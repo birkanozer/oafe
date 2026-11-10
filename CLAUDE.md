@@ -1,0 +1,54 @@
+# CLAUDE.md
+
+Guidance for working in this repo. Keep it SHORT: rules, invariants and traps only. Design and
+roadmap live in `docs/architecture.md`, history in `CHANGELOG.md` and git.
+
+## What this is
+
+Unofficial OAE mount controller: `firmware/` (OpenAstroTracker-Firmware v1.14.0 fork ported to
+the MKS Robin E3 v1.1, STM32F103RC), `bridge/` (ESP32-S3: BLE for Android, iPhone hotspot
+HTTPS/WSS), `app/` (PWA, EN/TR). Firmware owns motion, limits, homing and settings; the phone
+owns astronomy math and UI; the bridge is a transparent byte pipe.
+
+## Workflow
+
+Feature work follows the global **`feature-workflow`** skill. Keys it reads:
+
+- plans: plans/<slug>/
+- plans-after-ship: archive
+- ledger: plans/<slug>/progress.md
+- gate: bash tools/gate.sh
+- version-files: none
+- release: github
+- notes: `firmware/Version.h` is upstream OAT's version; leave it, our product version is the git tag.
+- notes: Never flash without the board on its 12/24 V supply (ST-Link alone back-powers it at ~2 V).
+
+## Commands
+
+- Tools live in this folder: `.venv/` (PlatformIO), `.pio-core/` (toolchains, OpenOCD), `.tools/`
+  (portable MinGW for native tests, put on PATH by `tools/gate.sh`). Call `.venv/Scripts/pio.exe`;
+  nothing global.
+- Firmware build/flash/test: see `README.md`. Flash goes to `0x08000000` over ST-Link (SWD).
+- Read-only chip probe: `.pio-core/packages/tool-openocd/bin/openocd.exe -s <pkg>/openocd/scripts
+  -f interface/stlink.cfg -c "transport select swd" -f target/stm32f1x.cfg -c "init; reset halt; flash probe 0; resume; shutdown"`.
+
+## Rules and traps
+
+- `firmware/CLAUDE.md` is upstream's guide to the OAT code base: read it before touching
+  firmware. `firmware/CHANGELOG.md` is upstream's; ours is the root `CHANGELOG.md`.
+- Upstream code style: clang-format v12 (`firmware/.clang-format`). Keep diffs to upstream files
+  small and guarded (`#if BOARD == BOARD_STM32_MKS_ROBIN_E3`) so future upstream merges stay easy.
+- `backup/robin_e3_factory_full.bin` is the only copy of the factory flash: never overwrite it.
+- Board pins and headers: `docs/wiring.md` is the single source; update it with every pin change.
+- Phone side: only stock Safari, Chrome and Firefox. No extra browsers, no native app.
+
+## Decisions
+
+- 2026-11-10 Board flashed at `0x08000000`; the ~31 KB factory image (likely the MKS bootloader)
+  is overwritten, SD-card updates are lost. Backup kept.
+- 2026-11-10 No RTOS on the STM32 (OAT is loop + timer ISR; 48 KB RAM).
+- 2026-11-10 Upstream pinned to tag v1.14.0, not `develop` (develop has a HAL refactor in flight
+  and reportedly broken envs).
+- 2026-11-10 ESP32 ↔ STM32 on USART2 (PA2/PA3); USART1 stays on USB for ASCOM / debug.
+- 2026-11-10 All motor/gear/driver settings editable from the phone and stored on the board,
+  stock OAE values as defaults.
