@@ -23,7 +23,9 @@ Timers: stepper ISR on TIM6 at the lowest interrupt priority; TMC SoftwareSerial
 | E | ALT | PB4 | PB3 | PB5 | PC11 |
 
 The Z socket carries AZ and the E socket carries ALT, both bipolar-modded 28BYJ-48 (below). The focuser
-is not on a socket: it is a stock 28BYJ-48 on a ULN2003 board (ULN group B, below).
+is not on a socket: it is a stock 28BYJ-48 on a ULN2003 board. Since 2026-11-26 that board lives in the
+camera module and is driven by the ESP32 (see "Focus motor in the camera module"); ULN group B on the
+Robin is kept as the fallback.
 
 Motor connectors XH2.54-4P (Ender-3 order ⚠).
 
@@ -37,16 +39,33 @@ pins 6–8 (PA7, PC4, PC5) are available here, as ULN group B; 9/10 are GND and 
 | Group | IN1 | IN2 | IN3 | IN4 | Power |
 |---|---|---|---|---|---|
 | A (unused) | PB13 (EXP2 2) | PB14 (EXP2 1) | PB15 (EXP2 6) | PA15 (EXP2) | ULN 5 V + GND from EXP1 9/10 |
-| B (focus) | PA7 (6) | PC4 (7) | PC5 (8) | PC10 (EXP2 7) | same |
+| B (focus, fallback) | PA7 (6) | PC4 (7) | PC5 (8) | PC10 (EXP2 7) | same |
 
 The 5 V rail on EXP1 is the board's buck output (MP1584, 3 A); two 28BYJ-48 draw ~240 mA each
 at 5 V. 3.3 V logic drives the ULN2003 inputs fine. **PA15 and PB3/PB4 are JTAG pins at reset:
 firmware disables JTAG and keeps SWD.**
 
-## Focus motor: stock 28BYJ-48 on a ULN2003 board (ULN group B)
+## Focus motor in the camera module (decision 2026-11-26, power amended 2026-11-27)
 
-The unmodified (unipolar, five-wire) 28BYJ-48 plugs into its ULN2003 board as shipped. Wire the
-board to ULN group B:
+The focus 28BYJ-48 (stock, unipolar, five-wire, 5 V) plugs into the ULN2003 board **inside the camera
+module** (`hardware/camera-cap/`), and the ESP32-S3 CAM drives that board with 4 GPIOs:
+
+- Motor plug: a JST-XH 5-pin side-entry header in the module's end wall (cradle and window in the model);
+  its five pins are wired to the ULN board's motor socket with a short pigtail.
+- ESP32 pins: IN1..IN4 on four free GPIOs, chosen per board in the bridge slice (the camera, the SD slot
+  and the bridge UART take many; never the board's own USB pins). ULN 5 V and GND come from the module's
+  own 5.1 V rail (the Mini-360 buck converter, below), not from the Robin.
+- Power budget: ESP32 with camera and WiFi about 0.5 A + 28BYJ-48 about 0.24 A = about 0.75 A at 5.1 V
+  (3.8 W), which is about 0.3 A at 15 V in the cable (see the bridge section).
+- Firmware: the Robin's focus code stays as a fallback. The ESP32 will serve the LX200 focus commands
+  (`:F...`) and the LCD Focus axis (the Robin queues LCD focus moves and the ESP32 picks them up in its
+  poll); the example config switches the Robin's focus off then. None of this is implemented yet
+  (bridge slice, BACKLOG).
+
+## Focus motor fallback: stock 28BYJ-48 on a ULN2003 board on the Robin (ULN group B)
+
+Still built and tested on the Robin side. The unmodified (unipolar, five-wire) 28BYJ-48 plugs into
+its ULN2003 board as shipped. Wire the board to ULN group B:
 
 | ULN2003 board | Robin E3 | Header pin |
 |---|---|---|
@@ -136,19 +155,38 @@ INPUT_PULLUP. PA11/PA12 are also the MCU's USB pins: unused, USB goes via the CH
 USART2 (`Serial2`) at 115200 baud, 3.3 V logic both sides, no level shifter. The ESP32-S3 CAM sits
 on the telescope and is linked to the Robin by a **standard USB-C (USB 2.0) cable** between two
 USB-C breakout boards that join both contact rows (the plug works either way round). The cable
-carries serial and 5 V, **not USB**: see the safety note in the [README](../README.md).
+carries serial and **15 V** (power for the camera module), **not USB**: see the safety note in the
+[README](../README.md).
 
 | USB-C line | Robin E3 end | ESP32-S3 CAM end |
 |---|---|---|
-| VBUS | 5 V (EXP1 pin 10) | 5V pin |
-| GND | GND (EXP1 pin 9) | GND |
+| VBUS | **15 V** from the fused PD-trigger output (after the 3 A fuse), not the Robin's EXP1 pin 10 | Mini-360 IN+ (never the ESP32's 5V pin) |
+| GND | GND (the Robin's GND, EXP1 pin 9; common with the 15 V return) | Mini-360 IN-, which is the module's ground |
 | D+ | PA2 (USART2 TX), NeoPixel header, through 220 Ω | RX: a free GPIO |
 | D- | PA3 (USART2 RX), J24 BLTouch servo (GND, VCC, PA3 ⚠ order), through 220 Ω | TX: a free GPIO |
 
 - One 220 Ω series resistor on each data line, at the Robin end.
 - ESP32 end: two free GPIOs, never the board's own USB-C port. They are chosen per board in the
   bridge slice: on Freenove-style ESP32-S3 CAM boards GPIO 17 and 18 are camera data lines.
-- Power: the Robin's 5 V rail (MP1584, 3 A) feeds the ESP32-S3 CAM (about 0.5 A).
+- Power: the Robin no longer powers the module. A **Mini-360 buck converter** (MP2307 type, about 17 x 11 x 4 mm,
+  input up to about 23 V, set to **5.1 V**) sits inside the camera module (`hardware/camera-cap/`). It is
+  fed with the system's 15 V (USB-PD trigger output, after the 3 A fuse) over the cable's VBUS and makes 5.1 V
+  for the ESP32-S3 CAM (about 0.5 A) and the ULN2003 + 28BYJ-48 (about 0.24 A): about 0.75 A at 5 V, about 0.3 A at
+  15 V in the cable (3.8 W, about 88 % efficient, about 0.5 W heat in the box, behind the wall vents).
+- Camera end: cable VBUS -> Mini-360 IN+; Mini-360 OUT+ (5.1 V) -> ESP32 5V pin and ULN2003 +; grounds
+  join at the Mini-360 (IN- and OUT- are one node).
+- Filter at the output: **100 uF electrolytic (16 V or more, 8 x 12 mm) plus 10 uF ceramic** across OUT+ / OUT-,
+  soldered at the Mini-360's output pads.
+- **Set 5.1 V before connecting anything**: the Mini-360's factory output can be anywhere up to the input
+  voltage and would destroy the ESP32. On the bench, power the bare board from the 15 V (nothing on its output
+  but the meter), turn the trim pot until a meter reads 5.10 V (5.0 to 5.2 V is fine), then **seal the pot**
+  (nail varnish or a drop of hot glue). The module has no access hole to the pot.
+- One ground path: the module's ground reaches the Robin only through the cable's GND. Do not tie the
+  module's ground to the telescope, the mount or a second cable; with the ESP32's own USB-C port unplugged there is
+  no other path.
+- Use **22 AWG** for the 15 V tap (supply to the cable's Robin-end breakout) and keep it short (it is
+  already behind the 3 A fuse). The Mini-360's input limit is about 23 V: use it only with the 15 V supply
+  setting, never tap a 20 or 24 V supply.
 - The CC1/CC2 pins carry nothing in this link (the breakouts only join the contact rows), so a breakout's own CC resistors do not matter for the serial link. They can make a USB-C charger switch VBUS on if the cable is plugged into one by mistake, which is why the README says never to.
 
 ## Onboard screen (stock Ender 3 LCD ENH12864Z-1) on the "Ender-3 EXP1" header
@@ -182,9 +220,40 @@ EXTI lines 0 and 11 are taken by the knob (PB0, PB11); no other pin numbered 0 o
 PB10 and PB11 are no longer reserved for a screen: PB11 is now encoder A, and PB10 is free (the
 filament-runout input is unused).
 
+## Supply sense (J8, bed thermistor, PA1)
+
+The board has no input-voltage sense, so a plug on the unused bed-thermistor socket **J8 (TB)** carries a
+divider (`SUPPLY_SENSE 1`, Settings > Supply **Auto**):
+
+| Part | From | To |
+|---|---|---|
+| R_top 100 kΩ 1 % | supply + **after the 3 A fuse** | J8 pin 1 (PA1 side) |
+| R_bot 4.7 kΩ 1 % | J8 pin 1 | J8 pin 2 (GND) |
+
+On the board: R20 4.7 kΩ pull-up to 3.3 V on the node, R21 100 Ω node → PA1, C20 to GND. The node reads
+about 1.89 V at 12 V, 1.96 V at 15 V, 2.07 V at 20 V, 2.16 V at 24 V and 2.30 V at 30 V (safe). Without
+the divider the pull-up holds PA1 at 3.3 V, read as "not fitted" (`Auto --`).
+
+- Use 1 % resistors and take the supply after the fuse. Fit **R_top at the supply end** (at the fuse tap), so the
+  lead to J8 carries only a 100 kΩ-limited signal: a bare supply lead touching J8 pin 1 would push 12-24 V through
+  R21 (100 Ω) into PA1. Polarity: supply + to R_top only; J8 pin 2 is the board's ground, never the supply. A
+  plug fitted the wrong way round is harmless: it reads invalid (`Auto --`).
+- Measure R_top and R_bot with a meter before fitting and check R20's value and tolerance on your board (cheap
+  boards may fit 5 % parts): the divider is sensitive (1 % on R_bot is about 0.4 V), so use the calibration below.
+- The firmware averages 16 reads every 500 ms, assumes the board's 3.3 V rail (no VREFINT) and only applies a
+  reading inside a window around 12 V (10.5–14.2 V), 15 V (14.2–16.5 V), 20 V (18.5–21.5 V) or 24 V
+  (22.5–25.5 V), once it has held for 2 s and never during a move. Readings in the gaps or out of range show
+  but change nothing. Moving from the applied choice to the other side of the 14.2 V edge needs 0.3 V more
+  (14.5 V up, 13.9 V down), so a 12 V battery on charge (13.2–14.4 V) stays on 12 V.
+- Calibrate once, at about 20 V (the wall adapter, not the power bank: the error is smallest around there): with
+  `SUPPLY_SENSE_CAL 1.0` read the voltage the row shows, measure the supply at the J8 plug's source with a
+  meter, then set `SUPPLY_SENSE_CAL` = meter volts / shown volts (a new value = old x meter / shown if it was not 1.0)
+  and rebuild and flash; it is a compile-time constant. Without a meter the windows still hold with 1 %
+  resistors, but check the row against the supply you plug in.
+
 ## Other
 
 - USB (mini-B) → CH340 → USART1 PA9/PA10 (`Serial`, 19200): LX200 for ASCOM / Stellarium desktop / debug.
 - AT24C32 EEPROM on I²C PB6 SCL / PB7 SDA ⚠ (verify by I²C scan).
-- Power input 12–24 V; set Settings > Supply (12, 15, 20 or 24 V) to match. Unused: heaters PC8/PC9, fan PA8, thermistors PA0/PA1, runout PB10,
+- Power input 12–24 V; set Settings > Supply (Auto with the J8 divider, or 12, 15, 20 or 24 V) to match. Unused: heaters PC8/PC9, fan PA8, thermistor PA0 (PA1 = supply sense), runout PB10,
   SD on SPI2 (EXP2).
