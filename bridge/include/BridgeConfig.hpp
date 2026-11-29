@@ -14,13 +14,24 @@ constexpr int kRobinRxPin       = 41;       // ESP32 RX <- Robin PA2 (USART2 TX)
 constexpr int kRobinTxPin       = 42;       // ESP32 TX -> Robin PA3 (USART2 RX)
 constexpr uint32_t kRobinBaud   = 115200;   // must match the Robin's USART2, 8N1
 
-// ---- Focus ULN2003 IN1..IN4 (reserved for slice focus-esp32, not driven yet) ----
-constexpr int kFocusIn1Pin = 1;
-constexpr int kFocusIn2Pin = 14;
-constexpr int kFocusIn3Pin = 21;
-constexpr int kFocusIn4Pin = 47;
+// ---- Focus: stock 28BYJ-48 on the camera module's ULN2003, IN1..IN4 (docs/wiring.md) ----
+constexpr bool kFocusOnBridge  = true;    // false: the bridge leaves the motor alone and forwards :F... to the Robin's focus
+constexpr int kFocusIn1Pin     = 1;
+constexpr int kFocusIn2Pin     = 14;
+constexpr int kFocusIn3Pin     = 21;
+constexpr int kFocusIn4Pin     = 47;
+constexpr bool kFocusInvert    = false;   // true: the motor turns the other way (instead of swapping IN1/IN4 and IN2/IN3)
+constexpr float kFocusSpeed    = 800;     // half steps/s at rate 4 (:F4#, :FF#); the 28BYJ-48 at 5 V stalls near 1000/s
+constexpr float kFocusAccel    = 1000;    // half steps/s^2, start and stop ramps
+constexpr int32_t kFocusMaxSteps = 100000;  // position limit: moves stay within 0..this; 4096 half steps per output turn
+constexpr int32_t kFocusStartPos = 50000;   // position on a fresh NVS (as OAT's focuser): room both ways until set zero
+constexpr uint32_t kFocusHoldMs  = 500;     // coils stay on this long after a move, then all four pins go low
+constexpr uint32_t kXnFocusPollMs = 250;    // :XNF poll (focus position to the Robin, LCD focus moves back)
+constexpr uint32_t kXnFocusBackoffMs = 30000;  // this many unanswered :XNF in a row (Robin firmware without it)...
+constexpr uint8_t kXnFocusMisses     = 3;      // ...pause the poll kXnFocusBackoffMs
 
-// ---- Camera (reserved for slice camera-live; Freenove ESP32-S3 WROOM CAM map, -1 = not wired) ----
+// ---- Camera (hw/Cam; Freenove ESP32-S3 WROOM CAM map, -1 = not wired; pins worked in the spike) ----
+// The driver also takes LEDC timer 0 / channel 0 (XCLK) and I2C port 1 (SCCB).
 constexpr int kCamXclkPin  = 15;
 constexpr int kCamSiodPin  = 4;   // SCCB SDA
 constexpr int kCamSiocPin  = 5;   // SCCB SCL
@@ -37,6 +48,23 @@ constexpr int kCamHrefPin  = 7;
 constexpr int kCamPclkPin  = 13;
 constexpr int kCamPwdnPin  = -1;
 constexpr int kCamResetPin = -1;
+constexpr uint32_t kCamXclkHz         = 20000000;  // sensor clock, as in the spike; the driver's sensor timings assume 20 MHz
+constexpr const char *kCamStreamSize  = "VGA";     // live view frame size at boot, a core/CamApi kCamFramesize name
+constexpr int kCamJpegQuality         = 12;        // JPEG quality at boot, 4..63 (lower = better and bigger)
+constexpr uint16_t kCamStreamPort     = 81;        // MJPEG live view http://<bridge>:81/stream, one viewer
+constexpr uint32_t kCamFrameMs        = 2000;      // a viewer that has not taken a whole frame within this is dropped
+constexpr uint32_t kCamRequestMs      = 1000;      // a live view connection must send its request head within this
+constexpr uint8_t kCamCaptureDrop     = 3;         // frames dropped after the switch to full size, before the capture frame
+constexpr uint32_t kCamIdlePollMs     = 50;        // live view task's poll for a new viewer / request while it streams nothing
+
+// ---- Autofocus (hw/Autofocus, core/Autofocus) ----
+constexpr int kAfCrop             = 256;    // square centre crop (pixels of the live view frame) searched for the star
+constexpr int32_t kAfBacklash     = 200;    // half steps: each sample and the final move are approached upward from this far below
+constexpr int kAfMinSamples       = 5;      // positions per sweep after the clamp to 0..kFocusMaxSteps; fewer or more = 400
+constexpr int kAfMaxSamples       = 41;
+constexpr uint32_t kAfSettleMs    = 300;    // after a move, before the frame request (vibration)
+constexpr uint8_t kAfDropFrames   = 2;      // frames the camera task drops before the one it hands over (may predate the stop)
+constexpr uint32_t kAfFrameTimeoutMs = 10000;  // one frame request, drops included
 
 // ---- microSD (SDMMC 1-bit; Freenove layout, unverified on the bench board until a card is fitted) ----
 constexpr int kSdCmdPin            = 38;
@@ -67,8 +95,9 @@ constexpr uint8_t kWsOutbox          = 8;             // replies waiting per Web
 constexpr uint32_t kWsPingMs         = 5000;          // a WebSocket PING goes to each client this often
 constexpr uint32_t kWsPongTimeoutMs  = 12000;         // no frame (pong or other) this long closes the client and frees its slot
 // httpd session pool (page loads + WebSocket clients); LWIP_MAX_SOCKETS is 16: this + 3 httpd-internal + the :4030
-// listener, its clients and one being refused must fit. Idle HTTP sessions are purged (LRU) when the pool is full.
-constexpr uint16_t kHttpMaxSockets = 7;
+// listener, its clients and one being refused + the live view's listener, viewer and one being refused must fit.
+// Idle HTTP sessions are purged (LRU) when the pool is full.
+constexpr uint16_t kHttpMaxSockets = 6;
 // TCP keepalive on httpd and :4030 sockets: a vanished peer (phone gone, no FIN) is closed after about
 // idle + interval * count = 11 s, which frees its client slot.
 constexpr int kKeepIdleS     = 5;

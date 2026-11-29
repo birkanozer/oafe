@@ -52,6 +52,7 @@ core::MountState UiMountAdapter::state()
     if (_mount.mountStatus() & STATUS_SLEWING_MANUAL)
         return MountState::Jogging;
     // AZ, ALT and Focus step moves (Adjust page) run on their own steppers: count them as moving so a click is STOP.
+    // The bridge's focus motor is not mount motion: it goes into the snapshot as focusMoving (fill()).
     if (_mount.isAxisRunning(AZIMUTH_STEPS) || _mount.isAxisRunning(ALTITUDE_STEPS) || _mount.isAxisRunning(FOCUS_STEPS))
         return MountState::Jogging;
     if (_mount.isSlewingRAorDEC())
@@ -126,13 +127,21 @@ void UiMountAdapter::fill(core::MountSnapshot &s)
     s.stepsPerDeg[1]  = _mount.getStepsPerDegree(DEC_STEPS);
     s.stepsPerDeg[2]  = s.hasAz ? _mount.getStepsPerDegree(AZIMUTH_STEPS) : 0.0f;
     s.stepsPerDeg[3]  = 0.0f;  // Focus: steps only
+    #if FOCUS_ON_BRIDGE == 1
+    s.hasFocus    = _bridgeFocus.fresh(millis());  // the Focus axis shows while the bridge reports its motor
+    s.focusFault  = false;
+    s.focusMoving = _bridgeFocus.moving(millis());  // as the bridge last reported it (or a move just handed out)
+    s.axisPos[3]  = _bridgeFocus.position();
+    #endif
     s.stepsPerDeg[4]  = s.hasAlt ? _mount.getStepsPerDegree(ALTITUDE_STEPS) : 0.0f;
     #if MOUNT_DRIVER_CHECK
     const core::DriverCheck &dc = _mount.driverCheck();  // results only: the check reads the drivers in Mount::loop()
     for (uint8_t i = 0; i < core::DriverCheck::kAxes; ++i)
     {
         s.drvHealth[i] = static_cast<uint8_t>(dc.result(i));
-        s.drvRaw[i]    = dc.rawStatus(i);
+        s.drvN[i]      = dc.validSamples(i);
+        s.drvOlaN[i]   = dc.flaggedA(i);
+        s.drvOlbN[i]   = dc.flaggedB(i);
         s.drvGstat[i]  = dc.rawGstat(i);
     }
     #endif
@@ -149,6 +158,15 @@ void UiMountAdapter::apply(const core::UiAction &a)
             _mount.stopSlewing(AZIMUTH_STEPS);  // stopAll() only covers RA, DEC and tracking
             _mount.stopSlewing(ALTITUDE_STEPS);
             _mount.stopSlewing(FOCUS_STEPS);
+    #if FOCUS_ON_BRIDGE == 1
+            _bridgeFocus.pushStop(millis());
+    #endif
+            break;
+        case Kind::StopFocus:  // only the focus moves: tracking and the rest go on
+            _mount.stopSlewing(FOCUS_STEPS);
+    #if FOCUS_ON_BRIDGE == 1
+            _bridgeFocus.pushStop(millis());
+    #endif
             break;
         case Kind::TrackOn:
             _goingHome = false;
@@ -206,17 +224,28 @@ void UiMountAdapter::apply(const core::UiAction &a)
             _goingHome = true;
             break;
         case Kind::SetHome:  // b = axis; the UI offers it only when idle: the Mount waits for the axis
+    #if FOCUS_ON_BRIDGE == 1
+            if (a.b == 3)
+                _bridgeFocus.pushZero(millis());
+    #endif
             _mount.setHomeAxis(a.b);
             if (a.b < 2)  // RA or DEC: the sky reference changed
                 _synced = false;
             break;
         case Kind::SetHomeAll:  // as SetHome, plus the AZ, ALT and Focus counters
-            _mount.setHomeAll();
+            _mount.setHomeAll();  // a bridge focus keeps its zero (its 0 is the inner limit): only Set Focus home sets it
             _synced = false;
             break;
         case Kind::MoveSteps:  // same call as the LX200 :MX command
         {
             static const StepperAxis axes[5] = {RA_STEPS, DEC_STEPS, AZIMUTH_STEPS, FOCUS_STEPS, ALTITUDE_STEPS};
+    #if FOCUS_ON_BRIDGE == 1
+            if (a.b == 3)
+            {
+                _bridgeFocus.pushMove(a.a, millis());  // the bridge picks it up with its next :XNF poll
+                break;
+            }
+    #endif
             if (a.b >= 0 && a.b < 5)
             {
                 _goingHome = false;

@@ -152,7 +152,7 @@ Added during `bridge-core` (rulings R8-R20 in `progress.md`):
 ## 7. Web UI (`app/`)
 
 Plain HTML/CSS/JS ES modules, no build step (architecture §7), served gzipped by the bridge. EN/TR text table with
-the LCD's wording. `astronomy-engine` (MIT) for Sun/Moon/planets; a compact offline catalog (bright stars, Messier,
+the LCD's wording. The project's own `app/astro.js` (shipped choice) for Sun/Moon/planets; a compact offline catalog (bright stars, Messier,
 bright NGC/IC).
 
 Page map (mirrors the LCD, D5 extras in italics):

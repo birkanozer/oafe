@@ -14,4 +14,11 @@ bool jsonFlatString(const char *json, size_t n, const char *key, char *out, size
 // Writes `in` as a JSON string body (no quotes): '"' and '\\' escaped, control bytes as \u00XX. False when it does not
 // fit `cap` (with NUL).
 bool jsonEscape(const char *in, char *out, size_t cap);
+
+// Like jsonFlatString for a key whose value is an integer: optional '-', 1..9 digits, nothing else (no fraction,
+// exponent or leading '+'). A string, true/false/null or any other number there makes it false.
+bool jsonFlatInt(const char *json, size_t n, const char *key, long &out, bool &found);
+
+// Like jsonFlatString for a key whose value is true or false.
+bool jsonFlatBool(const char *json, size_t n, const char *key, bool &out, bool &found);
 }  // namespace bridge

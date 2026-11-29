@@ -110,4 +110,95 @@ uint8_t lcdUiOwnWifi()
     return static_cast<uint8_t>(ui.settings().get(core::SettingId::OwnWifi));
 }
 
+namespace
+{
+char body[127];  // the last :XU / :XC body: at most 126 characters, so body + '#' fits MeadeResponse (127 + NUL)
+
+// Fresh, not the last tick's: a :XU or :MS right after :CM or :SC must see it.
+core::MountSnapshot freshSnapshot()
+{
+    core::MountSnapshot snap{};
+    adapter.fill(snap);
+    core::expireNet(net, millis());
+    snap.net = net;
+    return snap;
+}
+}  // namespace
+
+const char *lcdUiState()
+{
+    const core::MountSnapshot snap = freshSnapshot();
+    int32_t ra = 0, dec = 0;
+    bool have = ui.lastTarget(ra, dec);
+    if (snap.hasTarget)  // slewing to it now (the UI latches it at its next tick)
+    {
+        have = true;
+        ra   = snap.targetRaSeconds;
+        dec  = snap.targetDecArcSec;
+    }
+    core::formatUiState(body, sizeof body, snap, have, ra, dec, ui.belowMinAlt());
+    return body;
+}
+
+const char *lcdUiSettingRow(uint8_t id)
+{
+    if (core::formatSettingRow(body, sizeof body, id, ui.settings()) == 0)
+        body[0] = '\0';
+    return body;
+}
+
+bool lcdUiSettingGet(uint8_t id, int &value)
+{
+    if (id >= static_cast<uint8_t>(core::SettingId::Count))
+        return false;
+    value = ui.settings().get(static_cast<core::SettingId>(id));
+    return true;
+}
+
+bool lcdUiSettingSet(uint8_t id, int value)
+{
+    return id < static_cast<uint8_t>(core::SettingId::Count) && ui.applySetting(static_cast<core::SettingId>(id), value);
+}
+
+const char *lcdUiAdjustSteps(uint8_t axis)
+{
+    if (core::formatAdjustSteps(body, sizeof body, axis, freshSnapshot()) == 0)
+        body[0] = '\0';
+    return body;
+}
+
+core::GotoVerdict lcdUiGotoCheck(int32_t raSeconds, int32_t decArcSec)
+{
+    return core::gotoVerdict(freshSnapshot(), raSeconds, decArcSec, ui.settings().get(core::SettingId::MinAlt));
+}
+
+void lcdUiGotoStarted(int32_t raSeconds, int32_t decArcSec)
+{
+    adapter.gotoStarted();
+    ui.noteTarget(raSeconds, decArcSec);
+}
+
+void lcdUiSyncedTo(int32_t raSeconds, int32_t decArcSec)
+{
+    adapter.setSynced(true);
+    ui.noteTarget(raSeconds, decArcSec);
+}
+
+void lcdUiGoingHome()
+{
+    adapter.goingHome();
+}
+
+void lcdUiSyncCleared()
+{
+    adapter.setSynced(false);
+}
+
+    #if FOCUS_ON_BRIDGE == 1
+core::FocusLink &lcdUiFocus()
+{
+    return adapter.bridgeFocus();
+}
+    #endif
+
 #endif

@@ -98,7 +98,7 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     bool onFocusGetState() override;
 
     // IMeadeMovementHandlers overrides.
-    void onStartSlewToTarget() override;
+    oat::core::meade::MeadeGotoResult onStartSlewToTarget() override;
     void onTrackingOn() override;
     void onTrackingOff() override;
     void onGuidePulse(oat::core::meade::MoveDirection dir, int durationMs) override;
@@ -165,6 +165,15 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     void onNetIp(const uint8_t ip[4]) override;
     void onNetName(const char *ssid) override;
     uint8_t onNetOwnWifi() override;
+    void onNetFocus(long pos, bool moving, char *orders, size_t cap) override;
+
+    // IMeadeUiHandlers overrides (:XU, :XC; the LCD's state and settings table).
+    const char *onUiState() override;
+    uint8_t onSettingCount() override;
+    const char *onSettingRow(uint8_t id) override;
+    bool onSettingGet(uint8_t id, int &value) override;
+    bool onSettingSet(uint8_t id, int value) override;
+    const char *onAdjustSteps(uint8_t axis) override;
 
     Mount *_mount;
     LcdMenu *_lcdMenu;

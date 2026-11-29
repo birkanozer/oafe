@@ -83,6 +83,24 @@ int UiController::loadSettings(const uint8_t *block)
     return ok && supply ? kSupplyVolts[supply - 1] : 0;
 }
 
+// The LCD's own rules for each row: Language switches the texts at once, a manual Supply applies the voltage (else tick()
+// would mirror the old one back), Auto needs the sense input and applies itself once the reading is stable.
+bool UiController::applySetting(SettingId id, int v)
+{
+    if (id >= SettingId::Count || !UiSettings::inRange(id, v))
+        return false;
+    if (id == SettingId::Supply)
+    {
+        if (moving() || (v == 0 && !_m.supplySense))
+            return false;
+        if (v != 0 && kSupplyVolts[v - 1] != _m.supplyVoltage)
+            push(UiAction::Kind::SetSupplyVoltage, kSupplyVolts[v - 1]);
+    }
+    _settings.set(id, v);
+    _lang = _settings.get(SettingId::Language) ? Lang::TR : Lang::EN;
+    return true;
+}
+
 // ---- actions ----
 
 void UiController::push(UiAction::Kind k, int32_t a, int32_t b)
@@ -150,10 +168,20 @@ void UiController::stop(uint32_t nowMs)
     push(UiAction::Kind::Stop);  // stops all motors
     push(UiAction::Kind::BeepLong);
     showTransient(TextId::HdrStopped, kStoppedMs, nowMs);
-    _stepLatch = false;
+    _stepLatch = _focusLatch = false;
     _saver = false;
     if (_screen != Screen::Adjust)  // Adjust stays: the next step move follows
         _screen = Screen::Status;
+}
+
+// Only the focus motor moves (a phone focus move, an autofocus run, an LCD Focus step): the mount keeps its motion and
+// the screen stays.
+void UiController::stopFocus()
+{
+    push(UiAction::Kind::StopFocus);
+    push(UiAction::Kind::BeepLong);
+    _focusLatch = false;
+    _saver = false;
 }
 
 // Inputs are only queued; tick() applies them after it has seen the new snapshot, so a click
@@ -200,6 +228,8 @@ void UiController::applyClick(uint32_t nowMs)
     _lastInputMs = nowMs;
     if (moving())  // M1: any click on any screen stops
         return stop(nowMs);
+    if (focusMoving())  // only the focus motor moves: stop it, leave the mount (tracking) alone
+        return stopFocus();
     if (_saver)  // M3: first input only wakes
     {
         _saver = false;
@@ -222,6 +252,8 @@ void UiController::applyHold(uint32_t nowMs)
     _lastInputMs = nowMs;
     if (moving())
         return stop(nowMs);
+    if (focusMoving())
+        return stopFocus();
     if (_saver)
     {
         _saver = false;
@@ -620,6 +652,8 @@ bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
 
     if (_stepLatch && (mountMoving() || !within(nowMs, _stepMs, kStepLatchMs)))  // the snapshot caught up, or the move was too short to show
         _stepLatch = false;
+    if (_focusLatch && (m.focusMoving || mountMoving() || !within(nowMs, _stepMs, kStepLatchMs)))  // mountMoving: the Robin's own focus
+        _focusLatch = false;
 
     // Expire latches (after the inputs, which may carry older stamps), so a signed difference never
     // sees them again after 2^31 ms.
@@ -666,8 +700,8 @@ bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
             push(UiAction::Kind::Beep);
     _low = low;
 
-    // M3: saver only while idle or tracking, never over the fault page; leaves at once otherwise.
-    if (_faultPage || (m.state != MountState::Idle && m.state != MountState::Tracking))
+    // M3: saver only while idle or tracking (and the focus at rest), never over the fault page; leaves at once otherwise.
+    if (_faultPage || (m.state != MountState::Idle && m.state != MountState::Tracking) || focusMoving())
         _saver = false;
     else if (static_cast<int32_t>(nowMs - _lastInputMs) >= static_cast<int32_t>(kSaverMs))
     {
@@ -770,10 +804,10 @@ void UiController::bar(Canvas &c, int16_t y0, int16_t y1, int16_t ty, const char
     center(c, Font::F6x10, ty, s, true);
 }
 
-// One footer scheme: STOP bar while moving (M1), else a 2 s message, else the hint.
+// One footer scheme: STOP bar while moving (M1) or the focus moves, else a 2 s message, else the hint.
 void UiController::footer(Canvas &c, const char *hint) const
 {
-    if (moving())
+    if (stopBar())
         bar(c, 53, 63, 54, t(TextId::FootStop));
     else if (messageActive())
         bar(c, 53, 63, 54, t(_message));
@@ -843,7 +877,7 @@ void UiController::renderStatus(Canvas &c) const
     c.text(Font::F6x10, 0, 43, l, false);
 
     const TextId w = warning();
-    if (!moving() && w != TextId::Count)
+    if (!stopBar() && w != TextId::Count)
         bar(c, 53, 63, 54, t(w));
     else
         footer(c, t(TextId::FootMenu));
@@ -871,7 +905,7 @@ void UiController::renderMenu(Canvas &c) const
 void UiController::list(Canvas &c, TextId title, const Item *it, uint8_t n, uint8_t sel) const
 {
     header(c, t(title), nullptr);
-    const bool barShown = moving() || messageActive();
+    const bool barShown = stopBar() || messageActive();
     const int vis = barShown ? 4 : 5;  // the bottom bar covers the fifth row
     const int top = sel < vis ? 0 : sel - vis + 1;
     for (int i = 0; i < vis && top + i < n; ++i)

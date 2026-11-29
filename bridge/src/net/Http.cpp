@@ -3,6 +3,7 @@
 #include <esp_http_server.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <lwip/sockets.h>
 
 #include <cstdio>
 #include <cstring>
@@ -13,6 +14,9 @@
 #include "core/OriginCheck.hpp"
 #include "core/Version.hpp"
 #include "core/WifiPolicy.hpp"
+#include "hw/Autofocus.hpp"
+#include "hw/Cam.hpp"
+#include "hw/Focus.hpp"
 #include "hw/Sd.hpp"
 #include "net/NetView.hpp"
 #include "net/Update.hpp"
@@ -272,7 +276,7 @@ bool begin()
     httpd_config_t c     = HTTPD_DEFAULT_CONFIG();
     c.server_port        = cfg::kHttpPort;
     c.max_open_sockets   = cfg::kHttpMaxSockets;
-    c.max_uri_handlers   = 16;    // 10 routes today (/* last); raise with each new route
+    c.max_uri_handlers   = 24;    // 17 routes today (/* last): room for later ones; raise with each new route
     c.stack_size         = 8192;  // /api/update (Update library) needs more than the default
     // One server task reads every session: while it waits on a slow peer, an upload or the loop (POST /api/wifi),
     // WebSocket frames are not read, so a WebSocket STOP waits too (TCP :4030 STOP does not). Hence short timeouts.
@@ -295,6 +299,10 @@ bool begin()
            add("/api/wifi", HTTP_POST, postWifi) &&
            add("/api/update", HTTP_POST, update::handle) && add("/update", HTTP_GET, getUpdatePage) &&
            add("/api/sd", HTTP_GET, sd::getSd) && add("/api/sd/format", HTTP_POST, sd::postFormat) &&
+           add("/api/cam", HTTP_GET, cam::getCam) && add("/api/cam", HTTP_POST, cam::postCam) &&
+           add("/api/cam/capture", HTTP_POST, cam::postCapture) &&
+           add("/api/focus", HTTP_GET, focus::getFocus) && add("/api/focus", HTTP_POST, focus::postFocus) &&
+           add("/api/focus/auto", HTTP_GET, autofocus::getAuto) && add("/api/focus/auto", HTTP_POST, autofocus::postAuto) &&
            add("/*", HTTP_GET, getStatic);
 }
 
@@ -336,14 +344,18 @@ esp_err_t sendJson(httpd_req_t *req, const char *status, const char *body)
 int readPost(httpd_req_t *req, char *buf, size_t cap)
 {
     // Refused before the body is read: reply, then close (ESP_FAIL), so the server does not purge a large body itself.
+    // The reply is followed by a FIN first: a plain close with the body still unread makes lwIP send a RST and drop
+    // the reply not yet sent, so the phone saw a network error instead of the 403/400 (bench self-test).
     if (!requestAllowed(req, true))
     {
         sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"origin\"}");
+        shutdown(httpd_req_to_sockfd(req), SHUT_WR);
         return -1;
     }
     if (req->content_len == 0 || req->content_len > cap)
     {
         sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"size\"}");
+        shutdown(httpd_req_to_sockfd(req), SHUT_WR);
         return -1;
     }
     size_t got       = 0;

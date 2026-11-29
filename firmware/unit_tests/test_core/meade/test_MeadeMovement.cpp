@@ -45,9 +45,11 @@ class FakeHandlers : public meade::IMeadeMovementHandlers
     bool homeRaResult          = true;
     bool homeDecResult         = true;
 
-    void onStartSlewToTarget() override
+    meade::MeadeGotoResult gotoResult = meade::MeadeGotoResult::Ok;
+    meade::MeadeGotoResult onStartSlewToTarget() override
     {
         ++slewToTargetCalls;
+        return gotoResult;
     }
     void onTrackingOn() override
     {
@@ -138,6 +140,29 @@ TEST(MeadeMovement, slew_to_target_emits_zero_and_calls_handler)
     FakeHandlers h;
     EXPECT_STREQ("0", run("S", h));
     EXPECT_EQ(1, h.slewToTargetCalls);
+}
+
+// A refused GoTo is Meade's "1<reason>#" (the bridge's GotoReply shape ends on a first byte other than '1').
+TEST(MeadeMovement, refused_slew_replies_one_reason_hash)
+{
+    const struct
+    {
+        meade::MeadeGotoResult result;
+        const char *reply;
+    } cases[] = {
+        {meade::MeadeGotoResult::BelowMinAlt, "1Below minimum altitude#"},
+        {meade::MeadeGotoResult::NearSun, "1Too close to the Sun#"},
+        {meade::MeadeGotoResult::NoClock, "1Set date and time first#"},
+        {meade::MeadeGotoResult::Fault, "1Driver fault#"},
+        {meade::MeadeGotoResult::Invalid, "1Invalid target#"},
+    };
+    for (const auto &c : cases)
+    {
+        FakeHandlers h;
+        h.gotoResult = c.result;
+        EXPECT_STREQ(c.reply, run("S", h));
+        EXPECT_EQ(1, h.slewToTargetCalls);
+    }
 }
 
 TEST(MeadeMovement, slew_with_trailing_bytes_is_unknown)

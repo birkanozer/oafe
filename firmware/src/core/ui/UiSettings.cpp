@@ -7,11 +7,11 @@ namespace {
 
 // Same order as SettingId.
 const SettingRow kRows[] = {
-    {SettingId::Language, TextId::LangRow, SettingType::Enum, 0, 1, 0},
-    {SettingId::MinAlt, TextId::MinAlt, SettingType::Int, -10, 30, 0},
-    {SettingId::Beep, TextId::BeepRow, SettingType::Bool, 0, 1, 1},
-    {SettingId::Supply, TextId::SupplyRow, SettingType::Enum, 0, 4, 0},  // Auto (no sense input: mirrored)
-    {SettingId::OwnWifi, TextId::NetOwnWifi, SettingType::Enum, 0, 2, 1},  // On
+    {SettingId::Language, TextId::LangRow, SettingType::Enum, 0, 1, 0, "lang", "", SettingGroup::Settings},
+    {SettingId::MinAlt, TextId::MinAlt, SettingType::Int, -10, 30, 0, "minalt", "deg", SettingGroup::Settings},
+    {SettingId::Beep, TextId::BeepRow, SettingType::Bool, 0, 1, 1, "beep", "", SettingGroup::Settings},
+    {SettingId::Supply, TextId::SupplyRow, SettingType::Enum, 0, 4, 0, "supply", "", SettingGroup::Settings},  // Auto (no sense input: mirrored)
+    {SettingId::OwnWifi, TextId::NetOwnWifi, SettingType::Enum, 0, 2, 1, "ownwifi", "", SettingGroup::Network},  // On
 };
 
 static_assert(sizeof(kRows) / sizeof(kRows[0]) == static_cast<unsigned>(SettingId::Count), "kRows must match SettingId");
@@ -27,6 +27,33 @@ UiSettings::UiSettings()
 {
     for (const SettingRow &r : kRows)
         _v[static_cast<uint8_t>(r.id)] = r.def;
+}
+
+const char *settingChoice(SettingId id, int v, Lang lang)
+{
+    static const char *const kVolts[] = {"12 V", "15 V", "20 V", "24 V"};
+    static const TextId kOwn[] = {TextId::Auto, TextId::On, TextId::Off};
+    if (id >= SettingId::Count || !UiSettings::inRange(id, v))
+        return "";
+    switch (id)
+    {
+        case SettingId::Language:  // each language by its own name
+            return uiText(TextId::LangName, v ? Lang::TR : Lang::EN);
+        case SettingId::Beep:
+            return uiText(v ? TextId::On : TextId::Off, lang);
+        case SettingId::Supply:
+            return v == 0 ? uiText(TextId::Auto, lang) : kVolts[v - 1];
+        case SettingId::OwnWifi:
+            return uiText(kOwn[v], lang);
+        default:  // Int rows
+            return "";
+    }
+}
+
+bool UiSettings::inRange(SettingId id, int v)
+{
+    const SettingRow &r = settingRow(id);
+    return v >= r.min && v <= r.max;
 }
 
 void UiSettings::set(SettingId id, int v)

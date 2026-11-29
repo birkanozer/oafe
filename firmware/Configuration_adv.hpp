@@ -787,6 +787,11 @@
 #ifndef USE_LCD_UI
     #define USE_LCD_UI 0
 #endif
+// Focus motor on the ESP32 bridge (camera module, docs/wiring.md): the LCD's Focus axis drives it through the bridge's
+// :XNF poll (needs USE_LCD_UI). The Robin's own focuser (FOCUS_STEPPER_TYPE) stays usable over LX200 as a fallback.
+#ifndef FOCUS_ON_BRIDGE
+    #define FOCUS_ON_BRIDGE 0
+#endif
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3
     #ifndef LCD_SPI_HALF_PERIOD_NS
         #define LCD_SPI_HALF_PERIOD_NS 500  // ST7920 clock half period; raise it if the screen shows garbage

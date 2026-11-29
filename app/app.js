@@ -1,0 +1,254 @@
+// Entry: router, header, pinned STOP, the mount polls, Status, Main menu, banners and the automatic clock.
+import { t, getLang, setLang } from "./text.js";
+import { link, onLink, send, stop, connect, stopPending, onStopOwed } from "./lx.js";
+import { $, S, L, parseXu, on, emit, ask, fillGrid, fmtDeg, getJson, postJson } from "./ui.js";
+import * as A from "./astro.js";
+import "./point.js";
+import "./adjust.js";
+import "./cam.js";
+import "./setup.js";
+import "./net.js";
+
+const PAGES = ["status", "menu", "point", "adjust", "camera", "settings"];
+const TITLE = { status: "pStatus", menu: "pMenu", point: "pPoint", adjust: "pAdjust", camera: "pCamera", settings: "pSettings" };
+
+// ---- router: #page; the hop's #loc= return is taken by setup.js first ----
+function route() {
+  const name = location.hash.slice(1);
+  const page = PAGES.includes(name) ? name : "status";
+  for (const s of document.querySelectorAll("section[data-page]")) s.hidden = s.dataset.page !== page;
+  if (S.page !== page) {
+    S.page = page;
+    emit("page", page);
+  }
+  render();
+}
+addEventListener("hashchange", route);
+
+// ---- pinned STOP: :Q# with priority (the bridge writes it at once; it also stops its focuser) ----
+// With the link down lx.js latches it and sends it first on the reconnect; the banner shows it pending till then.
+$("stop").onclick = async () => {
+  emit("stop");
+  if (!stop(":Q#")) postJson("/api/focus", { stop: true }); // the mount is out of reach; the bridge's focuser may not be
+};
+onStopOwed(() => banner());
+
+// ---- polls: :XU#, :GR#, :GD# about once a second while the page is visible ----
+let polling = false;
+async function poll() {
+  if (polling || !link.up || document.hidden) return;
+  polling = true;
+  try {
+    const xu = parseXu(await send(":XU#"));
+    if (xu) {
+      S.xu = xu;
+      S.xuAt = Date.now();
+    }
+    const ra = await send(":GR#"), dec = await send(":GD#");
+    S.ra = ra ? A.parseSexa(ra) * 15 : null;
+    S.dec = dec ? A.parseSexa(dec) : null;
+    if (xu) clockGuard();
+  } finally {
+    polling = false;
+  }
+  emit("xu");
+  render();
+}
+setInterval(poll, 1000);
+
+// Site and UTC offset: :Gt# "sDD*MM", :Gg# "sDDD*MM" (west-positive on the wire), :GG# hours to add to local for UTC.
+export async function readSite() {
+  const lat = A.parseSexa(await send(":Gt#") || ""), lon = A.parseSexa(await send(":Gg#") || "");
+  const gg = parseInt(await send(":GG#"), 10);
+  S.site = isNaN(lat) || isNaN(lon) ? null : { lat, lonEast: -lon || 0 };
+  S.utcOff = isNaN(gg) ? null : -gg;
+  emit("site");
+  render();
+}
+on("siteChanged", readSite);
+
+onLink(async (up) => {
+  render();
+  if (!up) return;
+  S.xu = null;
+  await poll();
+  await readSite();
+  await checkClock();
+  emit("linkUp");
+});
+
+// ---- automatic time (design section 7) ----
+let lastPush = 0;
+// Phone clock -> :SG, :SC, :SL. The board keeps whole-hour offsets only: the local time it gets is UTC plus the rounded
+// offset, so its UTC (what the sky math uses) is right even in a half-hour zone.
+export async function pushTime() {
+  lastPush = Date.now();
+  const tz = Math.max(-12, Math.min(14, Math.round(-new Date().getTimezoneOffset() / 60)));
+  // :SG is the hours to add to local time to get UTC (the negative of the zone): UTC+3 -> :SG-03#.
+  if ((await send(":SG" + (tz > 0 ? "-" : "+") + A.pad(Math.abs(tz)) + "#")) !== "1") return false;
+  const d = new Date(Math.round((Date.now() + 100) / 1000) * 1000 + tz * 3600e3); // UTC fields = board local time
+  const [a, b] = await Promise.all([
+    send(":SC" + A.pad(d.getUTCMonth() + 1) + "/" + A.pad(d.getUTCDate()) + "/" + A.pad(d.getUTCFullYear() % 100) + "#"),
+    send(":SL" + A.pad(d.getUTCHours()) + ":" + A.pad(d.getUTCMinutes()) + ":" + A.pad(d.getUTCSeconds()) + "#"),
+  ]);
+  S.clockOff = 0;
+  await readSite();
+  render();
+  return a === "1" && b === "1";
+}
+
+on("pushTime", pushTime);
+
+// Board clock minus phone clock, seconds; null when unreadable.
+async function boardOffset() {
+  const c = await send(":GC#"), t0 = Date.now(), l = await send(":GL#"), t1 = Date.now(), g = await send(":GG#");
+  const dm = /^(\d\d)\/(\d\d)\/(\d\d)$/.exec(c || ""), tm = /^(\d\d):(\d\d):(\d\d)$/.exec(l || ""), gg = parseInt(g, 10);
+  if (!dm || !tm || isNaN(gg)) return null;
+  const board = Date.UTC(2000 + +dm[3], dm[1] - 1, +dm[2], +tm[1], +tm[2], +tm[3]) + gg * 3600e3 + 500; // mid-second
+  return (board - (t0 + t1) / 2) / 1000;
+}
+
+// On connect: unset since boot -> push at once. Off by more than 2 s -> push silently when idle and not synced, else
+// offer it (it clears a Sync). Read twice before acting, so a read across midnight is not taken for a wrong clock.
+async function checkClock() {
+  if (!S.xu) return;
+  if (!S.xu.date || !S.xu.time) return pushTime();
+  let off = await boardOffset();
+  if (off !== null && Math.abs(off) > 2) {
+    await new Promise((r) => setTimeout(r, 1500));
+    off = await boardOffset();
+  }
+  if (off === null || Math.abs(off) <= 2) S.clockOff = 0;
+  else if (L.idle() && !S.xu.synced) return pushTime();
+  else S.clockOff = off;
+  render();
+}
+// The Robin rebooted while connected (its clock is unset again): push once more, at most every 10 s.
+function clockGuard() {
+  if ((!S.xu.date || !S.xu.time) && Date.now() - lastPush > 10000) pushTime();
+}
+
+// ---- Status ----
+const STATES = ["stIdle", "stTracking", "stSlewing", "stJogging", "stParking", "stHoming", "stParked", "stFault"];
+function hms(deg) {
+  return deg == null || isNaN(deg) ? "-" : A.fmtRa(deg);
+}
+function renderStatus() {
+  const xu = S.xu, now = new Date(), jd = A.jdOf(now);
+  const stale = link.up && Date.now() - S.xuAt > 4000;
+  $("stState").textContent = !link.up ? t("connDown") : stale || !xu ? t("noReply") :
+    xu.fault ? t("stFault") + ": " + faultText(xu) : t(STATES[xu.state] || "stIdle");
+  const rows = [];
+  const utc = now.toISOString().slice(11, 19);
+  if (S.utcOff !== null) rows.push([t("localTime"), new Date(now.getTime() + S.utcOff * 3600e3).toISOString().slice(11, 19)]);
+  rows.push([t("utc"), utc]);
+  let lstDeg = null;
+  if (S.site) {
+    lstDeg = A.lst(jd, S.site.lonEast);
+    rows.push([t("lst"), hms(lstDeg)]);
+  }
+  rows.push([t("ra"), hms(S.ra)], [t("dec"), S.dec == null || isNaN(S.dec) ? "-" : A.fmtDec(S.dec, "°").replace(":", "′") + "″"]);
+  if (lstDeg !== null && S.ra != null && S.dec != null) {
+    const ha = A.norm360(lstDeg - S.ra + 180) - 180;
+    rows.push([t("ha"), (ha < 0 ? "-" : "") + A.fmtRa(Math.abs(ha)).slice(0, 5)]);
+    const h = A.altAz(S.ra, S.dec, S.site.lat, lstDeg);
+    rows.push([t("alt"), fmtDeg(h.alt)], [t("az"), fmtDeg(h.az)]);
+  }
+  if (S.site) rows.push([t("site"), fmtDeg(S.site.lat, 2) + " " + fmtDeg(S.site.lonEast, 2)]);
+  fillGrid($("stGrid"), rows);
+  const flags = [];
+  if (xu) {
+    if (xu.synced) flags.push(t("fSynced"));
+    if (xu.target) flags.push(t("fTarget", A.fmtRa(xu.tgtRa / 240), A.fmtDec(xu.tgtDec / 3600)));
+  }
+  $("stFlags").textContent = flags.join(" · ");
+}
+export function faultText(xu) {
+  if (xu.fault === 1) return t("fltRa");
+  if (xu.fault === 2) return t("fltDec");
+  const names = ["RA", "DEC", "AZ", "Focus", "ALT"];
+  const bad = names.filter((n, i) => xu.axisFaults[i] === "1");
+  return bad.length ? t("fltAxes", bad.join(", ")) : t("fltMount", xu.fault);
+}
+
+// ---- Main menu ----
+function renderMenu() {
+  const tracking = S.xu && S.xu.state === 1;
+  $("mTrack").textContent = tracking ? t("trackStop") : t("trackHere");
+  $("mTrack").disabled = !link.up || (!tracking && !L.goto());
+}
+$("mTrack").onclick = async () => {
+  const tracking = S.xu && S.xu.state === 1;
+  const r = await send(tracking ? ":MT0#" : ":MT1#");
+  $("mMsg").textContent = r === "1" ? "" : t("refused");
+  poll();
+};
+$("mStop").onclick = () => $("stop").onclick();
+
+// ---- banners ----
+function banner() {
+  const b = [];
+  if (stopPending()) b.push([t("stopPending")]);
+  if (!link.up) b.push([t("connDown")]);
+  else if (S.xu) {
+    if (S.xu.fault || S.xu.state === 7) b.push([t("stFault") + ": " + faultText(S.xu)]);
+    if (!L.clock()) b.push([t("bClock")]);
+    if (S.xu.low) b.push([t("bLow")]);
+  }
+  if (S.clockOff) b.push([t("bClockOff", Math.round(S.clockOff)), t("bClockFix"), async () => {
+    if (await ask(t("askClock"), t("bClockFix"))) pushTime();
+  }]);
+  if (S.info && S.info.defaultPass) b.push([t("defaultPass")]);
+  $("banners").replaceChildren(...b.map(([text, btn, fn]) => {
+    const d = document.createElement("div");
+    d.className = "banner";
+    d.textContent = text;
+    if (btn) {
+      const k = document.createElement("button");
+      k.type = "button";
+      k.textContent = btn;
+      k.onclick = fn;
+      d.append(" ", k);
+    }
+    return d;
+  }));
+}
+
+// ---- render ----
+export function render() {
+  document.documentElement.lang = getLang();
+  document.title = "OAE · " + t(TITLE[S.page]);
+  for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+  $("pageTitle").textContent = t(TITLE[S.page]);
+  $("lang").textContent = t("lang");
+  $("menuBtn").hidden = S.page === "menu";
+  $("dot").className = "dot " + (link.up ? "up" : "wait");
+  $("dot").title = link.up ? t("connUp") : t("connDown");
+  $("dot").setAttribute("aria-label", $("dot").title);
+  if (S.page === "status") renderStatus();
+  if (S.page === "menu") renderMenu();
+  banner();
+  emit("render");
+}
+on("info", render);
+setInterval(() => { if (S.page === "status") renderStatus(); }, 1000);
+
+$("lang").onclick = () => {
+  setLang(getLang() === "tr" ? "en" : "tr");
+  render();
+  emit("lang");
+};
+// Leaving the page releases everything held (adjust.js, cam.js listen); coming back polls at once.
+document.addEventListener("visibilitychange", () => {
+  emit(document.hidden ? "hide" : "show");
+  if (!document.hidden) poll();
+});
+addEventListener("pagehide", () => emit("hide"));
+
+// First run: the info for the banner, then the page.
+(async () => {
+  S.info = await getJson("/api/info");
+  emit("info");
+})();
+route();
+connect();

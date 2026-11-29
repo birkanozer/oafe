@@ -405,6 +405,20 @@ TEST_F(ArbiterTest, GotoReplyBothForms)
     EXPECT_EQ(sink.got, (Replies{{1, "0"}, {1, "1Below horizon#"}}));
 }
 
+// fw-ui-protocol replies (docs/lx200-extensions.md): the refused :MS form and the longest :XCL row arrive whole.
+TEST_F(ArbiterTest, FirmwareUiRepliesPassWhole)
+{
+    const std::string row = "3,E,0,4,0,0,S,supply,|Supply|Besleme|Auto/12 V/15 V/20 V/24 V|Otomatik/12 V/15 V/20 V/24 V#";
+    submit(1, ":MS#");
+    submit(1, ":XCL3#");
+    submit(1, ":XU#");
+    tick();
+    robin("1Too close to the Sun#");
+    robin(row.c_str());
+    robin("1,1,1,0,0,0,0,00000,11000,1,45296,-163800#");
+    EXPECT_EQ(sink.got, (Replies{{1, "1Too close to the Sun#"}, {1, row}, {1, "1,1,1,0,0,0,0,00000,11000,1,45296,-163800#"}}));
+}
+
 TEST_F(ArbiterTest, DateReplyWaitsForSecondHash)
 {
     submit(1, ":SC11/28/26#");
@@ -877,4 +891,114 @@ TEST_F(ArbiterTest, TailAfterReplyInSameChunkIsStray)
     EXPECT_EQ(port.writes, (Writes{":GR#", ":GD#"}));
     robin("+10*00'00#");
     EXPECT_EQ(sink.got, (Replies{{1, "12:00:00#"}, {2, "+10*00'00#"}}));
+}
+
+// ---- a client's jog is stopped when it goes ----
+
+TEST_F(ArbiterTest, JogThenDisconnectStopsIt)
+{
+    submit(1, ":Me#");
+    submit(1, ":Mn#");
+    tick();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":Me#", ":Mn#", ":Qe#", ":Qn#"}));
+    arb.disconnect(1);  // a second end (kick then disconnect, a reopened slot) writes nothing more
+    EXPECT_EQ(port.writes.size(), 4u);
+}
+
+TEST_F(ArbiterTest, JogStopWrittenWithReplyInFlight)
+{
+    submit(1, ":Mw#");
+    submit(2, ":GR#");
+    tick();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":Mw#", ":GR#", ":Qw#"}));
+    robin("12:00:00#");
+    EXPECT_EQ(sink.got, (Replies{{2, "12:00:00#"}}));  // the reply in flight still goes to its owner
+}
+
+TEST_F(ArbiterTest, QueuedJogNeverSentStopsNothing)
+{
+    submit(1, ":GR#");
+    tick();
+    submit(2, ":Ms#");
+    arb.disconnect(2);
+    robin("12:00:00#");
+    EXPECT_EQ(port.writes, (Writes{":GR#"}));
+}
+
+TEST_F(ArbiterTest, StopsEndJogOwnership)
+{
+    submit(1, ":Me#");
+    submit(1, ":Mn#");
+    submit(2, ":Mw#");
+    submit(2, ":Ms#");
+    tick();
+    submit(1, ":Qe#");  // its own direction
+    submit(3, ":Qw#");  // another client's direction stop ends that jog too
+    arb.disconnect(1);
+    arb.disconnect(2);
+    EXPECT_EQ(port.writes, (Writes{":Me#", ":Mw#", ":Mn#", ":Ms#", ":Qe#", ":Qw#", ":Qn#", ":Qs#"}));  // round robin
+}
+
+TEST_F(ArbiterTest, OtherClientsStopAllClearsEveryJog)
+{
+    submit(1, ":Me#");
+    submit(2, ":Mn#");
+    tick();
+    submit(3, ":Q#");
+    arb.disconnect(1);
+    arb.disconnect(2);
+    EXPECT_EQ(port.writes, (Writes{":Me#", ":Mn#", ":Q#"}));
+}
+
+TEST_F(ArbiterTest, QaClearsJogs)
+{
+    submit(1, ":Me#");
+    submit(1, ":Qa#");
+    tick();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":Me#", ":Qa#"}));
+}
+
+TEST_F(ArbiterTest, LastJoggerOwnsTheDirection)
+{
+    submit(1, ":Me#");
+    tick();
+    submit(2, ":Me#");
+    tick();
+    arb.disconnect(1);  // client 2's jog east is still held: not stopped
+    EXPECT_EQ(port.writes, (Writes{":Me#", ":Me#"}));
+    arb.disconnect(2);
+    EXPECT_EQ(port.writes, (Writes{":Me#", ":Me#", ":Qe#"}));
+}
+
+TEST_F(ArbiterTest, JogSpellingsAsTheFirmwareReadsThem)
+{
+    submit(1, ":MSe#");  // the parser consumes the 'S' and slews east (an Unknown here: ends on silence)
+    submit(1, ":Mwx#");  // anything after the letter is ignored
+    submit(1, ":MS#");   // a GoTo, not a jog
+    tick();
+    tick(200);
+    robin("0");
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":MSe#", ":Mwx#", ":MS#", ":Qe#", ":Qw#"}));
+}
+
+TEST_F(ArbiterTest, KickedClientsJogStopped)
+{
+    submit(1, ":Me#");
+    tick();
+    arb.kicked(1);
+    tick();
+    EXPECT_EQ(port.writes, (Writes{":Me#", ":Qe#"}));
+}
+
+TEST_F(ArbiterTest, StopFromOddIdClearsJogsSafely)
+{
+    submit(1, ":Ms#");
+    tick();
+    submit(7, ":Qs#");
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":Ms#", ":Qs#"}));
 }

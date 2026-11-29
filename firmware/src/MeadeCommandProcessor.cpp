@@ -285,6 +285,10 @@ bool MeadeCommandProcessor::onStartGpsAcquisition(const char *timeoutPayload)
 void MeadeCommandProcessor::onSyncToTarget()
 {
     _mount->syncPosition(_mount->targetRA(), _mount->targetDEC());
+#if USE_LCD_UI == 1
+    lcdUiSyncedTo(_mount->targetRA().getTotalSeconds(),
+                  ::core::Declination::axisToCelestialSeconds(_mount->targetDEC().getTotalSeconds(), inNorthernHemisphere));
+#endif
 }
 
 /////////////////////////////
@@ -308,6 +312,9 @@ bool MeadeCommandProcessor::onSetLocalSiderealTime(meade::MeadeLocalTime lst)
 {
     LOG(DEBUG_MEADE, "[MEADE]: SetInfo: Received LST: %u:%u:%u", lst.hours, lst.minutes, lst.seconds);
     _mount->setLST(DayTime(static_cast<int>(lst.hours), static_cast<int>(lst.minutes), static_cast<int>(lst.seconds)));
+#if USE_LCD_UI == 1
+    lcdUiSyncCleared();
+#endif
     return true;
 }
 
@@ -315,6 +322,9 @@ bool MeadeCommandProcessor::onSetHomePoint()
 {
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3
     _mount->setHomeHere();
+    #if USE_LCD_UI == 1
+    lcdUiSyncCleared();
+    #endif
 #else
     _mount->setHome(false);
 #endif
@@ -325,6 +335,9 @@ bool MeadeCommandProcessor::onSetHourAngle(uint8_t hours, uint8_t minutes)
 {
     LOG(DEBUG_MEADE, "[MEADE]: SetInfo: Received HA: %u:%u:0", hours, minutes);
     _mount->setHA(DayTime(static_cast<int>(hours), static_cast<int>(minutes), 0));
+#if USE_LCD_UI == 1
+    lcdUiSyncCleared();
+#endif
     return true;
 }
 
@@ -333,6 +346,9 @@ bool MeadeCommandProcessor::onSyncCoordinates(meade::DecCoordinate dec, meade::R
     Declination decValue = decFromWire(dec);
     DayTime raValue(static_cast<int>(ra.hours), static_cast<int>(ra.minutes), static_cast<int>(ra.seconds));
     _mount->syncPosition(raValue, decValue);
+#if USE_LCD_UI == 1
+    lcdUiSyncedTo(raValue.getTotalSeconds(), ::core::Declination::axisToCelestialSeconds(decValue.getTotalSeconds(), inNorthernHemisphere));
+#endif
     return true;
 }
 
@@ -351,6 +367,9 @@ bool MeadeCommandProcessor::onSetSiteLongitude(meade::MeadeLongitude lon)
     _mount->setLongitude(value);
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3
     _mount->applyPendingHomeReference();
+    #if USE_LCD_UI == 1
+    lcdUiSyncCleared();  // as the LCD's Setup: date, time, UTC offset and longitude drop a Sync (latitude does not)
+    #endif
 #endif
     return true;
 }
@@ -362,6 +381,9 @@ bool MeadeCommandProcessor::onSetUtcOffset(int hours)
     _mount->setLocalUtcOffset(-hours);
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3
     _mount->applyPendingHomeReference();
+    #if USE_LCD_UI == 1
+    lcdUiSyncCleared();  // as the LCD's Setup: date, time, UTC offset and longitude drop a Sync (latitude does not)
+    #endif
 #endif
     return true;
 }
@@ -371,6 +393,9 @@ bool MeadeCommandProcessor::onSetLocalTime(meade::MeadeLocalTime t)
     _mount->setLocalStartTime(DayTime(static_cast<int>(t.hours), static_cast<int>(t.minutes), static_cast<int>(t.seconds)));
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3
     _mount->applyPendingHomeReference();
+    #if USE_LCD_UI == 1
+    lcdUiSyncCleared();  // as the LCD's Setup: date, time, UTC offset and longitude drop a Sync (latitude does not)
+    #endif
 #endif
     return true;
 }
@@ -380,6 +405,9 @@ bool MeadeCommandProcessor::onSetLocalDate(meade::MeadeLocalDate d)
     _mount->setLocalStartDate(static_cast<int>(d.year), static_cast<int>(d.month), static_cast<int>(d.day));
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3
     _mount->applyPendingHomeReference();
+    #if USE_LCD_UI == 1
+    lcdUiSyncCleared();  // as the LCD's Setup: date, time, UTC offset and longitude drop a Sync (latitude does not)
+    #endif
 #endif
     /*
     From https://www.astro.louisville.edu/software/xmtel/archive/xmtel-indi-6.0/xmtel-6.0l/support/lx200/CommandSet.html :
@@ -402,6 +430,9 @@ void MeadeCommandProcessor::onPark()
     _mount->stopSlewing(TRACKING);  // also when RA is already at home and no slew follows
     _mount->startSlewingToHome();
     _mount->suppressTrackingOnArrival();
+    #if USE_LCD_UI == 1
+    lcdUiGoingHome();
+    #endif
 #else
     _mount->park();
 #endif
@@ -410,6 +441,9 @@ void MeadeCommandProcessor::onPark()
 void MeadeCommandProcessor::onSlewToHome()
 {
     _mount->startSlewingToHome();
+#if USE_LCD_UI == 1
+    lcdUiGoingHome();
+#endif
 }
 
 void MeadeCommandProcessor::onUnpark()
@@ -444,6 +478,7 @@ void MeadeCommandProcessor::onFactoryReset()
     _mount->clearConfiguration();
 #if USE_LCD_UI == 1
     lcdUiReloadSettings();  // the LCD keeps its own copy of the Settings: it must not write it back
+    lcdUiSyncCleared();
 #endif
 }
 
@@ -789,6 +824,80 @@ uint8_t MeadeCommandProcessor::onNetOwnWifi()
 #endif
 }
 
+// :XU / :XC: the LCD's state and settings table (adapters/LcdUi.cpp; formats in docs/lx200-extensions.md).
+const char *MeadeCommandProcessor::onUiState()
+{
+#if USE_LCD_UI == 1
+    return lcdUiState();
+#else
+    return "";
+#endif
+}
+
+uint8_t MeadeCommandProcessor::onSettingCount()
+{
+#if USE_LCD_UI == 1
+    return static_cast<uint8_t>(::core::SettingId::Count);
+#else
+    return 0;
+#endif
+}
+
+const char *MeadeCommandProcessor::onSettingRow(uint8_t id)
+{
+#if USE_LCD_UI == 1
+    return lcdUiSettingRow(id);
+#else
+    (void) id;
+    return "";
+#endif
+}
+
+bool MeadeCommandProcessor::onSettingGet(uint8_t id, int &value)
+{
+#if USE_LCD_UI == 1
+    return lcdUiSettingGet(id, value);
+#else
+    (void) id;
+    (void) value;
+    return false;
+#endif
+}
+
+bool MeadeCommandProcessor::onSettingSet(uint8_t id, int value)
+{
+#if USE_LCD_UI == 1
+    return lcdUiSettingSet(id, value);
+#else
+    (void) id;
+    (void) value;
+    return false;
+#endif
+}
+
+const char *MeadeCommandProcessor::onAdjustSteps(uint8_t axis)
+{
+#if USE_LCD_UI == 1
+    return lcdUiAdjustSteps(axis);
+#else
+    (void) axis;
+    return "";
+#endif
+}
+
+void MeadeCommandProcessor::onNetFocus(long pos, bool moving, char *orders, size_t cap)
+{
+#if USE_LCD_UI == 1 && FOCUS_ON_BRIDGE == 1
+    ::core::FocusLink &f = lcdUiFocus();
+    f.report(static_cast<int32_t>(pos), moving, millis());
+    f.take(orders, cap, millis());
+#else
+    (void) pos;
+    (void) moving;
+    strncpy(orders, "0", cap);  // the LCD drives no bridge focus: never any orders
+#endif
+}
+
 /////////////////////////////
 // QUIT
 /////////////////////////////
@@ -949,9 +1058,34 @@ byte toMountDirection(oat::core::meade::MoveDirection dir)
 }
 }  // namespace
 
-void MeadeCommandProcessor::onStartSlewToTarget()
+#if USE_LCD_UI == 1
+static_assert(static_cast<int>(::core::GotoVerdict::Ok) == static_cast<int>(meade::MeadeGotoResult::Ok)
+                  && static_cast<int>(::core::GotoVerdict::BelowMinAlt) == static_cast<int>(meade::MeadeGotoResult::BelowMinAlt)
+                  && static_cast<int>(::core::GotoVerdict::NearSun) == static_cast<int>(meade::MeadeGotoResult::NearSun)
+                  && static_cast<int>(::core::GotoVerdict::Invalid) == static_cast<int>(meade::MeadeGotoResult::Invalid)
+                  && static_cast<int>(::core::GotoVerdict::NoClock) == static_cast<int>(meade::MeadeGotoResult::NoClock)
+                  && static_cast<int>(::core::GotoVerdict::Fault) == static_cast<int>(meade::MeadeGotoResult::Fault),
+              "GotoVerdict and MeadeGotoResult must match");
+#endif
+
+// :MS runs the LCD's GoTo checks (min altitude, Sun, date and time, fault) first: a refused GoTo moves nothing.
+meade::MeadeGotoResult MeadeCommandProcessor::onStartSlewToTarget()
 {
+#if USE_LCD_UI == 1
+    const int32_t ra  = _mount->targetRA().getTotalSeconds();
+    const int32_t dec = ::core::Declination::axisToCelestialSeconds(_mount->targetDEC().getTotalSeconds(), inNorthernHemisphere);
+    const ::core::GotoVerdict v = lcdUiGotoCheck(ra, dec);
+    if (v != ::core::GotoVerdict::Ok)
+    {
+        LOG(DEBUG_MEADE, "[MEADE]: GoTo refused (%d)", static_cast<int>(v));
+        return static_cast<meade::MeadeGotoResult>(v);
+    }
     _mount->startSlewingToTarget();
+    lcdUiGotoStarted(ra, dec);
+#else
+    _mount->startSlewingToTarget();
+#endif
+    return meade::MeadeGotoResult::Ok;
 }
 
 void MeadeCommandProcessor::onTrackingOn()

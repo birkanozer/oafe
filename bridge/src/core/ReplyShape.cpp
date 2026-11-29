@@ -78,8 +78,8 @@ constexpr Entry kTable[] = {
                                        // malformed answers "0" (145): localReply() keeps those off the wire
     {"MHD", Shape::OneChar, kMove},    // hpp:524; Movement.cpp:84-100 -> MCP:1058 findHomeByHallSensor
     {"MHR", Shape::OneChar, kMove},    // hpp:503; Movement.cpp:66-82 -> MCP:1041
-    {"MS#", Shape::GotoReply, kMove},  // hpp:449 "0"; Meade's refused slew is "1<msg>#", so both forms are allowed;
-                                       // Movement.cpp:29-34 -> MCP:952 startSlewingToTarget
+    {"MS#", Shape::GotoReply, kMove},  // hpp:449 "0", or "1<reason>#" when the LCD's GoTo checks refuse it (always '1',
+                                       // never Meade's '2'); Movement.cpp:27-55 -> MCP onStartSlewToTarget
     {"MT", Shape::OneChar},            // hpp:471 "1"; :MT0# Movement.cpp:115-121 stops tracking, other "0" (122)
     {"MT1", Shape::OneChar, kMove},    // Movement.cpp:108-114 -> MCP:957 startSlewing(TRACKING)
     {"MX", Shape::OneChar, kMove},     // hpp:492 "1" scheduled, else "0"; Movement.cpp:150-179 -> MCP:1018 moveStepperBy
@@ -104,8 +104,12 @@ constexpr Entry kTable[] = {
     {"Sg", Shape::OneChar},     // hpp:330
     {"Sr", Shape::OneChar},     // hpp:304
     {"St", Shape::OneChar},     // hpp:317
+    {"XC", Shape::Hash},        // :XCN :XCL :XCG :XCS :XCA settings table; MeadeParserUi.cpp: every reply, unknown leaf
+                                // included, ends with '#' (docs/lx200-extensions.md). Not motion: a Supply set is refused
+                                // while moving
     {"XD", Shape::None, kMove}, // hpp:686 drift alignment, returns nothing; Extra.cpp:377-381 -> MCP:450 slews when
                                 // SUPPORT_DRIFT_ALIGNMENT == 1
+    {"XNF", Shape::Hash},       // :XNF<pos>,<m># focus to the Robin, "[S][Z]<n>#" LCD focus moves back (OAE, MeadeParserNetwork.cpp)
     {"XNI", Shape::OneChar},    // hpp:665 "1" or "0"
     {"XNM", Shape::OneChar},    // hpp:655 "1" or "0"
     {"XNN", Shape::OneChar},    // hpp:671 "1"
@@ -115,6 +119,7 @@ constexpr Entry kTable[] = {
     {"XSX", Shape::None, kSpeed},  // Extra.cpp:269-272 -> MCP:657 setSpeed(RA), runs in manual mode (Mount.cpp:3265-3268);
                                    // 0 halts the axis, which a STOP cannot (runSpeed ignores AccelStepper::stop())
     {"XSY", Shape::None, kSpeed},  // Extra.cpp:274-277 -> MCP:661 setSpeed(DEC), as XSX
+    {"XU", Shape::Hash},        // :XU# UI state; MeadeParserUi.cpp: any :XU... ends with '#' (docs/lx200-extensions.md)
     {"gT", Shape::OneChar},     // hpp:54,66 "1" or "0"
     {"hF#", Shape::None, kMove},  // hpp:586; Home.cpp:27-29 -> MCP:410 startSlewingToHome
     {"hP#", Shape::None, kMove},  // hpp:576; Home.cpp:24-26 -> MCP:398-407 OAE: slew to home

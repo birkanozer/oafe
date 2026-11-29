@@ -23,17 +23,45 @@ enum class SettingType : uint8_t
     Bool
 };
 
+// Where a row lives on the LCD: the Settings list (rows in SettingId order, before every Network row) or the Network page.
+enum class SettingGroup : uint8_t
+{
+    Settings,
+    Network
+};
+
+// The one settings table: the LCD's Settings list and the phone's settings page (:XC, docs/lx200-extensions.md) both
+// come from it. Append new rows at the end (the ids are on the wire and in the EEPROM block).
 struct SettingRow
 {
     SettingId id;
     TextId label;
     SettingType type;
     int8_t min, max, def;
+    const char *key;   // stable ASCII name for the phone, [a-z]
+    const char *unit;  // ASCII unit of an Int row ("deg"), "" otherwise
+    SettingGroup group;
 };
 
 const SettingRow &settingRow(SettingId id);
 
 constexpr int kSupplyVolts[] = {12, 15, 20, 24};  // motor supply choices (15 V: USB-PD power banks)
+
+// The text of value v of an Enum or Bool row ("Auto", "15 V", "On"), ASCII, never containing '|', '/', ',' or '#'.
+// "" for an Int row or a value outside the row's range.
+const char *settingChoice(SettingId id, int v, Lang lang);
+
+// Adjust step sizes in steps, per axis id (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT): the LCD's Adjust page and :XCA.
+// At most 127 detents * 300000 fits int32_t.
+constexpr uint8_t kAdjustAxes = 5;
+constexpr uint8_t kAdjustSizes = 5;
+constexpr uint8_t kAdjustDefaultSize = 2;  // index the LCD starts on, per axis
+constexpr int32_t kAdjustSteps[kAdjustAxes][kAdjustSizes] = {{10, 100, 1000, 10000, 50000},
+                                                             {10, 100, 1000, 10000, 50000},
+                                                             {100, 1000, 10000, 60000, 300000},
+                                                             {1, 10, 100, 1000, 10000},
+                                                             {100, 1000, 10000, 60000, 300000}};
+constexpr char kAdjustLetters[kAdjustAxes + 1] = "rdzfl";  // the :MX<letter> of each axis id
 
 class UiSettings
 {
@@ -41,6 +69,7 @@ class UiSettings
     UiSettings();
     int8_t get(SettingId id) const { return _v[static_cast<uint8_t>(id)]; }
     void set(SettingId id, int v);  // clamped to the row's range
+    static bool inRange(SettingId id, int v);
     // Next value for Enum/Bool rows (wraps), the same value for Int rows.
     int8_t next(SettingId id) const;
 

@@ -23,6 +23,9 @@ POP_NO_WARNINGS
 #include "Utility.hpp"
 #include "EPROMStore.hpp"
 #include "a_inits.hpp"
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    #include "adapters/RobinClock.hpp"
+#endif
 #if USE_LCD_UI == 1
     #include "adapters/LcdUi.hpp"
 #endif
@@ -183,6 +186,10 @@ void setup()
     #else
     LOG(DEBUG_ANY, "[SYSTEM]: Hello, universe, this is OAT Firmware %s!", VERSION);
     #endif
+#endif
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    LOG(DEBUG_ANY, "[SYSTEM]: Core clock %lu Hz (%s)", static_cast<unsigned long>(SystemCoreClock),
+        robinClockPath == ROBIN_CLOCK_HSE_PLL_72MHZ ? "HSE crystal PLL" : "HSI PLL, crystal not used");
 #endif
 
 #if (INFO_DISPLAY_TYPE != INFO_DISPLAY_TYPE_NONE)

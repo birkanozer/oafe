@@ -1,29 +1,17 @@
-import { t, errText, getLang, setLang } from "./text.js";
+// Settings > Network (bridge info, saved hotspots, own WiFi password), SD card and Update. Bridge HTTP API only.
+import { t, errText, getLang } from "./text.js";
+import { $, S, on, emit, getJson, postJson } from "./ui.js";
 
-const $ = (id) => document.getElementById(id);
-const state = { ws: "connecting", mount: null, info: null, nets: null, max: 5, sd: null, sdAsk: false };
-
+const state = { nets: null, max: 5, sd: null, sdAsk: false };
 const fmtMB = (n) => (typeof n !== "number" ? "?" : n >= 1024 ? (n / 1024).toLocaleString(getLang(), { maximumFractionDigits: 1 }) + " GB" : n + " MB");
+let sub = "setup";
 
-// ---- rendering (all text from text.js, re-run on a language change) ----
 function render() {
-  document.documentElement.lang = getLang();
-  document.title = t("title");
-  for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
-  $("lang").textContent = t("lang");
-
-  const up = state.ws === "open";
-  $("dot").className = "dot " + (up ? "up" : "wait");
-  $("connText").textContent = up ? t("connUp") : state.ws === "connecting" ? t("connConnecting") : t("connDown");
-  $("mount").textContent = state.mount === null ? "-" : state.mount === "" ? t("noReply") : state.mount;
-
-  const i = state.info;
+  const i = S.info;
   $("ver").textContent = i ? i.version : "-";
   $("mode").textContent = i ? t("modes")[i.mode] || String(i.mode) : "-";
   $("ip").textContent = i ? i.ip : "-";
   $("ssid").textContent = i && i.ssid ? i.ssid : "-";
-  $("banner").hidden = !(i && i.defaultPass);
-  $("banner").textContent = t("defaultPass");
   renderNets();
   renderSd();
 }
@@ -32,7 +20,7 @@ function render() {
 function renderNets() {
   const nets = state.nets || [];
   $("netsEmpty").hidden = state.nets === null || nets.length > 0;
-  const hotspot = state.info ? state.info.sta : null;  // the joined hotspot, in On mode too ("" when none)
+  const hotspot = S.info ? S.info.sta : null; // the joined hotspot, in On mode too ("" when none)
   $("nets").replaceChildren(...nets.map((name, idx) => {
     const li = document.createElement("li");
     const label = document.createElement("span");
@@ -71,106 +59,27 @@ function renderSd() {
   $("sdYes").textContent = t("sdYes", usable ? fmtMB(sd.sizeMB) : "");
 }
 
-// ---- WebSocket to the bridge, reconnect with backoff ----
-let backoff = 500;
-function connect() {
-  state.ws = "connecting";
-  render();
-  let sock;
-  try {
-    sock = new WebSocket("ws://" + location.host + "/ws");
-  } catch (e) {
-    return retry();
-  }
-  sock.binaryType = "arraybuffer";
-  let buf = "";
-  sock.onopen = () => {
-    backoff = 500;
-    state.ws = "open";
-    buf = "";
-    sock.send(":GVP#");
-    render();
-    loadInfo();
-    loadNets();
-    loadSd();
-  };
-  sock.onmessage = (ev) => {
-    buf += typeof ev.data === "string" ? ev.data : new TextDecoder().decode(ev.data);
-    const end = buf.indexOf("#");
-    if (end >= 0) {
-      state.mount = buf.slice(0, end);
-      buf = buf.slice(end + 1);
-      render();
-    }
-  };
-  sock.onclose = () => {
-    state.ws = "closed";
-    state.mount = null;
-    render();
-    retry();
-  };
-  sock.onerror = () => sock.close();
-}
-function retry() {
-  setTimeout(connect, backoff);
-  backoff = Math.min(backoff * 2, 8000);
-}
-
-// The bridge checks Host against its live IPs, which it republishes within ~50 ms of a WiFi change: a 403 right after
-// joining a hotspot is retried once (the request was not acted on).
-function timeoutSignal(ms) {
-  if (AbortSignal.timeout) return AbortSignal.timeout(ms);
-  const c = new AbortController(); // older Safari
-  setTimeout(() => c.abort(), ms);
-  return c.signal;
-}
-// Every request gets 8 s; a thrown error (timeout, link down) reaches the caller.
-async function fetchApi(url, opts) {
-  const r = await fetch(url, { ...opts, signal: timeoutSignal(8000) });
-  if (r.status !== 403) return r;
-  await new Promise((ok) => setTimeout(ok, 500));
-  return fetch(url, { ...opts, signal: timeoutSignal(8000) });
-}
-
-// ---- /api/info ----
+// ---- /api/info (the default-password banner needs it on every page) ----
 async function loadInfo() {
-  try {
-    const r = await fetchApi("/api/info", { cache: "no-store" });
-    if (!r.ok) throw new Error(r.status);
-    state.info = await r.json();
-  } catch (e) {
-    state.info = null;
-  }
+  S.info = await getJson("/api/info");
+  emit("info");
   render();
 }
 
 // ---- saved networks (GET /api/wifi carries no passwords) ----
 async function loadNets() {
-  try {
-    const r = await fetchApi("/api/wifi", { cache: "no-store" });
-    if (!r.ok) throw new Error(r.status);
-    const j = await r.json();
-    if (Array.isArray(j.nets)) {
-      state.nets = j.nets;
-      state.max = j.max || state.max;
-    }
-  } catch (e) { /* keep the list we have */ }
+  const j = await getJson("/api/wifi");
+  if (j && Array.isArray(j.nets)) {
+    state.nets = j.nets;
+    state.max = j.max || state.max;
+  }
   render();
 }
 
 // Resolves to {ok} or {ok:false, error} where error is the bridge's code, the HTTP status, or "network" (no reply).
 async function postWifi(body) {
-  try {
-    const r = await fetchApi("/api/wifi", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const j = await r.json().catch(() => ({}));
-    return r.ok && j.ok ? { ok: true } : { ok: false, error: j.error ?? r.status };
-  } catch (e) {
-    return { ok: false, error: "network" };
-  }
+  const r = await postJson("/api/wifi", body);
+  return r.status === 200 && r.j.ok ? { ok: true } : { ok: false, error: r.j.error ?? r.status };
 }
 function wifiMsg(j) {
   $("netMsg").textContent = j.ok ? t("saved") : j.error === "invalid" ? t("invalid")
@@ -201,6 +110,7 @@ $("hotspotForm").addEventListener("submit", async (e) => {
 $("apForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   wifiMsg(await postWifi({ apPass: $("apPass").value }));
+  loadInfo();
 });
 
 // ---- SD card (GET /api/sd is cached by the bridge; polled once a second while it formats) ----
@@ -208,14 +118,11 @@ let sdTimer = 0;
 async function loadSd() {
   clearTimeout(sdTimer);
   const wasBusy = !!(state.sd && state.sd.busy);
-  try {
-    const r = await fetchApi("/api/sd", { cache: "no-store" });
-    if (!r.ok) throw new Error(r.status);
-    state.sd = await r.json();
-    if (wasBusy && !state.sd.busy && !state.sd.error) $("sdMsg").textContent = t("sdDone");
-  } catch (e) {
-    if (!wasBusy) state.sd = null; // while formatting, keep waiting through a failed poll
-  }
+  const sd = await getJson("/api/sd");
+  if (sd) {
+    state.sd = sd;
+    if (wasBusy && !sd.busy && !sd.error) $("sdMsg").textContent = t("sdDone");
+  } else if (!wasBusy) state.sd = null; // while formatting, keep waiting through a failed poll
   render();
   if (state.sd && state.sd.busy) sdTimer = setTimeout(loadSd, 1000);
 }
@@ -234,26 +141,10 @@ $("sdYes").addEventListener("click", async () => {
   formatting = true;
   state.sdAsk = false;
   render(); // the confirm is gone at once
-  let msg;
-  try {
-    const r = await fetchApi("/api/sd/format", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ confirm: "format" }),
-    });
-    if (r.status === 202) {
-      msg = t("sdStarted");
-      state.sd = { ...state.sd, busy: true };
-    } else {
-      const j = await r.json().catch(() => ({}));
-      msg = r.status === 409 ? t("sdBusyErr") : t("fail", errText(j.error ?? r.status));
-    }
-  } catch (e) {
-    msg = t("fail", errText("network"));
-  } finally {
-    formatting = false;
-  }
-  $("sdMsg").textContent = msg;
+  const r = await postJson("/api/sd/format", { confirm: "format" });
+  formatting = false;
+  if (r.status === 202) state.sd = { ...state.sd, busy: true };
+  $("sdMsg").textContent = r.status === 202 ? t("sdStarted") : r.status === 409 ? t("sdBusyErr") : t("fail", errText(r.j.error ?? r.status));
   loadSd();
 });
 
@@ -308,15 +199,17 @@ async function upload(input) {
 }
 $("fwForm").addEventListener("submit", (e) => { e.preventDefault(); upload($("fwFile")); });
 
-$("lang").addEventListener("click", () => {
-  setLang(getLang() === "tr" ? "en" : "tr");
+// Settings sub-page shown: load what it shows. The info is refreshed every 10 s anyway (banner).
+on("sub", (name) => {
+  sub = name;
+  if (name === "net") loadNets();
+  if (name === "sd") loadSd();
   render();
 });
-
-render();
-connect();
+on("lang", render);
 setInterval(() => {
+  if (document.hidden) return;
   loadInfo();
-  loadNets();
-  if (!(state.sd && state.sd.busy)) loadSd(); // a busy card is already polled every second
+  if (S.page === "settings" && sub === "net") loadNets();
+  if (S.page === "settings" && sub === "sd" && !(state.sd && state.sd.busy)) loadSd(); // a busy card is polled every second
 }, 10000);

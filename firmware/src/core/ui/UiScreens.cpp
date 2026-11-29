@@ -9,6 +9,7 @@
 #include "core/DriverCheck.hpp"
 #include "core/ui/UiController.hpp"
 #include "core/ui/UiDraw.hpp"
+#include "core/ui/UiProtocol.hpp"
 
 namespace core {
 
@@ -17,12 +18,6 @@ using namespace draw;
 namespace {
 
 constexpr float kBigJumpDeg = 5.0f;  // M5
-// Adjust step sizes in steps, per axis id (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT); at most 127 detents * 300000 fits int32_t.
-constexpr int32_t kStepSizes[5][5] = {{10, 100, 1000, 10000, 50000},
-                                      {10, 100, 1000, 10000, 50000},
-                                      {100, 1000, 10000, 60000, 300000},
-                                      {1, 10, 100, 1000, 10000},
-                                      {100, 1000, 10000, 60000, 300000}};
 const TextId kAxisNames[5] = {TextId::LabelRa, TextId::LabelDec, TextId::LabelAz, TextId::AxisFocus, TextId::LabelAlt};  // by axis id
 
 int32_t wrapHalfDay(int32_t s)  // seconds -> (-43200, 43200]
@@ -33,6 +28,17 @@ int32_t wrapHalfDay(int32_t s)  // seconds -> (-43200, 43200]
     if (s <= -43200)
         s += 86400;
     return s;
+}
+
+// Share of flagged samples in % for the Drivers footer: never 0 for a flagged one, never 100 unless all are.
+unsigned olPercent(uint16_t flagged, uint16_t valid)
+{
+    if (flagged == 0)
+        return 0;
+    if (flagged >= valid)
+        return 100;
+    const unsigned p = (flagged * 100u + valid / 2u) / valid;
+    return p < 1 ? 1 : (p > 99 ? 99 : p);
 }
 
 }  // namespace
@@ -223,7 +229,7 @@ void UiController::evalGoto()
     const CalendarDate utc = localToUtcDate({_m.year, _m.month, _m.day}, _m.localSeconds, _m.utcOffsetHours);
     const int32_t utcSec = ((_m.localSeconds - _m.utcOffsetHours * 3600) % 86400 + 86400) % 86400;
     const float ra = _ra / 3600.0f, dec = _dec / 3600.0f, lst = _m.lstSeconds / 3600.0f, lat = _m.latArcSec / 3600.0f;
-    _check = checkTarget(ra, dec, lst, lat, _settings.get(SettingId::MinAlt), utc.year, utc.month, utc.day, utcSec / 3600.0f);
+    _check = gotoTargetCheck(_m, _ra, _dec, _settings.get(SettingId::MinAlt));  // the same check as LX200 :MS
     const AltAz h = equatorialToHorizontal(lst - ra, dec, lat);
     _alt = static_cast<int>(lroundf(h.altDeg));
     _az = static_cast<int>(lroundf(h.azDeg)) % 360;
@@ -278,17 +284,26 @@ uint8_t UiController::items(Item *out) const
             add(t(TextId::UtcOffset), v, false);
             formatEdit(v, sizeof v, FieldKind::Latitude, _m.latArcSec);
             add(t(TextId::Latitude), v, false);
+            polarText(v, sizeof v);
+            add(t(TextId::PolarAlt), v, false);  // kPolarRow: read-only, a click does nothing
             formatEdit(v, sizeof v, FieldKind::Longitude, _m.lonArcSec);
             add(t(TextId::Longitude), v, false);
             break;
         case Screen::Settings:
             add(t(TextId::Setup), nullptr, false);  // Date, time, UTC offset, position live under Settings
-            add(t(TextId::LangRow), t(TextId::LangName), false);
-            snprintf(v, sizeof v, "%d%s", (int)_settings.get(SettingId::MinAlt), kDeg);  // S16: 0 not +0
-            add(t(TextId::MinAlt), v, false);
-            add(t(TextId::BeepRow), t(_settings.get(SettingId::Beep) ? TextId::On : TextId::Off), false);
-            supplyText(v, sizeof v);
-            add(t(TextId::SupplyRow), v, false);
+            for (uint8_t i = 0; i < static_cast<uint8_t>(SettingId::Count); ++i)  // the table's Settings rows (row = id + 1)
+            {
+                const SettingRow &r = settingRow(static_cast<SettingId>(i));
+                if (r.group != SettingGroup::Settings)
+                    continue;
+                if (r.id == SettingId::Supply)
+                    supplyText(v, sizeof v);  // the applied and measured voltage, not just the choice
+                else if (r.type == SettingType::Int)  // S16: 0 not +0
+                    snprintf(v, sizeof v, "%d%s", (int)_settings.get(r.id), strcmp(r.unit, "deg") == 0 ? kDeg : r.unit);
+                else
+                    snprintf(v, sizeof v, "%s", settingChoice(r.id, _settings.get(r.id), _lang));
+                add(t(r.label), v, false);
+            }
             add(t(TextId::NetworkRow), nullptr, false);  // kNetworkRow
             add(t(TextId::DriversRow), nullptr, false);  // kDriversRow
             break;
@@ -397,7 +412,7 @@ void UiController::clickAdjustOptions(uint8_t r)
             nextAxis(true);
             break;
         case 1:  // next size of the Axis row axis
-            _stepSel[_axis] = static_cast<uint8_t>((_stepSel[_axis] + 1) % 5);
+            _stepSel[_axis] = static_cast<uint8_t>((_stepSel[_axis] + 1) % kAdjustSizes);
             break;
         case 2:
             push(UiAction::Kind::Sync, _tgtRa, _tgtDec);
@@ -456,7 +471,7 @@ void UiController::turnAdjust(int8_t detents, uint32_t nowMs)
     }
     push(UiAction::Kind::MoveSteps, detents * stepSize(), _axis);
     _moved = _axis;
-    _stepLatch = true;  // a click in the same tick must STOP this move, not cycle the axis
+    (_axis == 3 ? _focusLatch : _stepLatch) = true;  // a click in the same tick must stop this move, not cycle the axis
     _stepMs = nowMs;
 }
 
@@ -476,10 +491,20 @@ void UiController::clickSetup(uint8_t r)
         case 3:
             openEditor(Edit::Lat, _m.latArcSec);
             break;
+        case kPolarRow:  // read-only: follows the latitude
+            break;
         default:
             openEditor(Edit::Lon, _m.lonArcSec);
             break;
     }
+}
+
+// Polar alt: |latitude| to 0.1 degree (the mount's polar axis elevation), integer maths.
+void UiController::polarText(char *out, size_t n) const
+{
+    const int32_t a = _m.latArcSec < 0 ? -_m.latArcSec : _m.latArcSec;
+    const int32_t tenths = (a + 180) / 360;
+    snprintf(out, n, "%d.%d%s", (int)(tenths / 10), (int)(tenths % 10), kDeg);
 }
 
 void UiController::clickSettings(uint8_t r)
@@ -538,7 +563,7 @@ void UiController::clickSettings(uint8_t r)
 
 int32_t UiController::stepSize() const
 {
-    return kStepSizes[_axis][_stepSel[_axis]];
+    return kAdjustSteps[_axis][_stepSel[_axis]];
 }
 
 char UiController::letter(bool positive, bool lat) const
@@ -679,7 +704,7 @@ void UiController::renderConfirm(Canvas &c) const
             c.frame(x0, top, x1, 52);
         c.text(Font::F6x10, static_cast<int16_t>(x0 + (x1 - x0 + 1 - 6 * cols(label)) / 2), 43, label, on);
     }
-    if (armed && !moving() && !messageActive())
+    if (armed && !stopBar() && !messageActive())
         bar(c, 53, 63, 54, t(_pointSync ? TextId::ClickSync : TextId::ClickGo));
     else
         footer(c, t(TextId::FootCancel));
@@ -767,7 +792,6 @@ void UiController::renderRefused(Canvas &c) const
 void UiController::renderNetwork(Canvas &c) const
 {
     static const TextId kModes[] = {TextId::Off, TextId::NetHotspot, TextId::NetOwnWifi, TextId::NetConnecting};
-    static const TextId kOwn[] = {TextId::Auto, TextId::On, TextId::Off};
     const NetStatus &n = _m.net;
     const bool up = n.seen && within(_now, n.atMs, kNoBridgeMs);
     char l[48];
@@ -789,15 +813,17 @@ void UiController::renderNetwork(Canvas &c) const
             snprintf(l, sizeof l, "%s: %u", t(TextId::NetClients), n.clients % 10u);
         c.text(Font::F6x10, 0, 43, l, false);
     }
-    snprintf(l, sizeof l, "%s: %s", t(TextId::NetOwnWifi), t(kOwn[_settings.get(SettingId::OwnWifi)]));
-    if (moving() || messageActive())
+    snprintf(l, sizeof l, "%s: %s", t(TextId::NetOwnWifi), settingChoice(SettingId::OwnWifi, _settings.get(SettingId::OwnWifi), _lang));
+    if (stopBar() || messageActive())
         footer(c, "");
     else
         bar(c, 53, 63, 54, l);
 }
 
 // Drivers: one row per axis with its result word ("test" on the axis under test); the footer shows the selected axis'
-// raw DRV_STATUS and GSTAT in hex, or the hint while there is nothing to show. A running check draws the STOP bar.
+// open-load samples per coil as the flagged share and the valid count (e.g. "A 20% B 0% n60", the count capped at 999 so
+// the line fits 21 characters) and GSTAT in hex, or the hint while there is nothing to show. A running check draws the
+// STOP bar.
 void UiController::renderDrivers(Canvas &c) const
 {
     const TextId names[kAxes] = {TextId::LabelRa, TextId::LabelDec, TextId::LabelAz, TextId::AxisFocus, TextId::LabelAlt};
@@ -811,14 +837,18 @@ void UiController::renderDrivers(Canvas &c) const
     }
     const uint8_t sel = _sel < kDriverRows ? _sel : kDriverRows - 1, ax = kAxisOrder[sel];
     list(c, TextId::HdrDrivers, it, kDriverRows, sel);
-    if (moving() || messageActive())  // list() drew the bar
+    if (stopBar() || messageActive())  // list() drew the bar
         return;
     char l[32];
     const uint8_t h = _m.drvHealth[ax];
     if (h == static_cast<uint8_t>(DriverHealth::Unknown) || h == static_cast<uint8_t>(DriverHealth::NotFitted))
         snprintf(l, sizeof l, "%s", t(TextId::FootCheck));
+    else if (_m.drvN[ax] == 0)
+        snprintf(l, sizeof l, "A - B - n0 G%x", _m.drvGstat[ax] & 0xF);
     else
-        snprintf(l, sizeof l, "DS %08lx G %x", static_cast<unsigned long>(_m.drvRaw[ax]), _m.drvGstat[ax] & 0xF);
+        snprintf(l, sizeof l, "A %u%% B %u%% n%u G%x", olPercent(_m.drvOlaN[ax], _m.drvN[ax]),
+                 olPercent(_m.drvOlbN[ax], _m.drvN[ax]), _m.drvN[ax] > 999 ? 999u : static_cast<unsigned>(_m.drvN[ax]),
+                 _m.drvGstat[ax] & 0xF);
     footer(c, l);
 }
 

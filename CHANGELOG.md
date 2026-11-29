@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.11.0] - 2026-11-29
+
+### Added
+
+- Phone pages: Status, Main menu, Point (offline catalog of 110 Messier objects and 120 bright stars, Sun, Moon and planets, GO and SYNC), Adjust (step lists, hold-to-move pad, focuser, autofocus), Camera, and Settings (Setup with the clock set automatically from the phone and the site taken through the GitHub Pages GPS hop, which sends only after a tap, or typed; Mount settings from the firmware table; Network; SD; Update). STOP is on every page. English and Turkish.
+- Robin: the `:XU` UI state, the `:XC` settings table and the step lists (`docs/lx200-extensions.md`), and a Polar alt row on the LCD Setup screen.
+- Camera live view (MJPEG on port 81, one viewer), `GET`/`POST /api/cam`, and `POST /api/cam/capture`, which saves full-resolution JPEGs to the SD card's `DCIM/`.
+- The bridge drives the camera module's focus motor (ULN2003 on GPIO 1/14/21/47) and answers the LX200 focus commands itself. The LCD Focus axis drives it through the new `:XNF` poll. `GET`/`POST /api/focus`. The Robin's own focus output is off in the example config.
+- Autofocus: `POST`/`GET /api/focus/auto` sweeps the focuser, measures the star HFD in the live view, fits the V-curve and moves to best focus. STOP ends it.
+- GitHub Pages workflow for the GPS hop (enable Settings > Pages > Source: GitHub Actions, and allow `main` in the github-pages environment).
+- On-device self-test build (`-DOAE_SELFTEST`).
+
+### Changed
+
+- Motor currents and coil resistances for the fitted motors. `RA_STEPPER_SPR` is now 200 * 9 (RA moved and tracked at 2x before). A stored RA steps/deg equal to the old default is dropped at boot.
+- The Robin runs at 72 MHz from the HSE crystal and falls back to 64 MHz from the HSI. The ADC clock is within spec.
+- LX200 `:MS` runs the LCD's GoTo checks (date and time set, no driver fault, minimum altitude, Sun) and replies `1<reason>#` when it refuses. Synced and the last target follow LX200 syncs and time and site changes.
+- The Drivers page shows per-coil open-load percentages and the sample count.
+- The HTTP session pool goes from 7 to 6 sockets to make room for the live view.
+
+### Fixed
+
+- A client's held jog or focus run stops when that client disconnects. GoTo, tracking, park and home always continue on the Robin.
+- The page latches STOP while offline and sends owed stops again after a dropped link.
+- An LCD click during a phone focus move or autofocus stops only the focus.
+- LCD focus STOP is repeated until confirmed and never delivered late.
+- Refused POST replies reach the phone instead of a TCP reset.
+- A capture too big for the camera buffer retries at a coarser JPEG quality.
+- USB log prints no longer block for 2 s when the PC stops reading.
+- Live view frames have a 2 s deadline, so a slow viewer cannot stall the camera.
+
 ## [v0.10.0] - 2026-11-29
 
 ### Added

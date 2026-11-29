@@ -81,3 +81,9 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-11-29 Own WiFi has a fixed default name and password, `OAE-Bridge` / `oae12345`, documented and changeable from
   the app (D7); the app warns while the default is in use.
 - 2026-11-29 ESP32 end of the Robin UART: GPIO41 RX, GPIO42 TX (UART1); GPIO43/44 carry the ROM boot log, 17/18 are camera data.
+- 2026-11-29 Focus is driven by the bridge (`FOCUS_ON_BRIDGE`) and the bridge answers the LX200 `:F...` commands; the
+  Robin's own focus output is off in the example config.
+- 2026-11-29 Motion ownership: phone and Stellarium are optional, the Robin owns motion. Stellarium only sends the target
+  (`:Sr`/`:Sd`/`:MS`); the Robin does the GoTo and the tracking. A client disconnect stops only a jog or focus run that
+  client was holding.
+- 2026-11-29 The phone astronomy is the project's own `app/astro.js` (Sun, Moon, planets); no astronomy-engine.

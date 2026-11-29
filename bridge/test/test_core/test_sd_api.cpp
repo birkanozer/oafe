@@ -103,3 +103,54 @@ TEST(SdApiTest, AllocUnitKeepsFat32ClusterCount)
     EXPECT_EQ(sdAllocUnit(16ull << 20, 32768), 512u);          // tiny: floor at one sector
     EXPECT_EQ(sdAllocUnit(62333952ull * 512, 65536), 65536u);
 }
+
+TEST(SdApiTest, CaptureVerdict)
+{
+    using bridge::CaptureVerdict;
+    using bridge::sdCaptureVerdict;
+    EXPECT_EQ(sdCaptureVerdict(true, true, false, false, 1), CaptureVerdict::Start);
+    EXPECT_EQ(sdCaptureVerdict(true, true, false, false, 9999), CaptureVerdict::Start);
+    EXPECT_EQ(sdCaptureVerdict(true, true, false, false, 10000), CaptureVerdict::Full);
+    EXPECT_EQ(sdCaptureVerdict(true, true, true, false, 1), CaptureVerdict::Busy);   // a format runs
+    EXPECT_EQ(sdCaptureVerdict(true, true, false, true, 1), CaptureVerdict::Busy);   // a capture runs
+    EXPECT_EQ(sdCaptureVerdict(false, false, true, false, 0), CaptureVerdict::Busy); // busy first, as the format verdict
+    EXPECT_EQ(sdCaptureVerdict(false, false, false, false, 0), CaptureVerdict::NoCard);
+    EXPECT_EQ(sdCaptureVerdict(true, false, false, false, 1), CaptureVerdict::NoCard);  // unformatted / mount failed
+    EXPECT_EQ(sdCaptureVerdict(true, true, false, false, 0), CaptureVerdict::NoCard);   // index not scanned yet
+}
+
+TEST(SdApiTest, CaptureFileNames)
+{
+    char out[24];
+    ASSERT_TRUE(bridge::captureFileName(7, out, sizeof(out)));
+    EXPECT_STREQ(out, "DCIM/OAE_0007.jpg");
+    ASSERT_TRUE(bridge::captureFileName(9999, out, sizeof(out)));
+    EXPECT_STREQ(out, "DCIM/OAE_9999.jpg");
+    EXPECT_FALSE(bridge::captureFileName(7, out, 17));  // 17 chars need 18 bytes
+    EXPECT_TRUE(bridge::captureFileName(7, out, 18));
+}
+
+TEST(SdApiTest, CaptureIndexOfName)
+{
+    using bridge::captureIndexOf;
+    EXPECT_EQ(captureIndexOf("OAE_0007.jpg"), 7u);
+    EXPECT_EQ(captureIndexOf("OAE_0007.JPG"), 7u);  // FAT short name
+    EXPECT_EQ(captureIndexOf("oae_9999.Jpg"), 9999u);
+    EXPECT_EQ(captureIndexOf("OAE_0000.jpg"), 0u);
+    EXPECT_EQ(captureIndexOf("OAE_007.jpg"), 0u);
+    EXPECT_EQ(captureIndexOf("OAE_00071.jpg"), 0u);
+    EXPECT_EQ(captureIndexOf("OAE_00a7.jpg"), 0u);
+    EXPECT_EQ(captureIndexOf("IMG_0007.jpg"), 0u);
+    EXPECT_EQ(captureIndexOf("OAE_0007.png"), 0u);
+    EXPECT_EQ(captureIndexOf(""), 0u);
+    EXPECT_EQ(captureIndexOf(nullptr), 0u);
+}
+
+TEST(SdApiTest, CaptureStateNames)
+{
+    using bridge::CaptureState;
+    EXPECT_STREQ(bridge::captureStateName(CaptureState::Idle), "idle");
+    EXPECT_STREQ(bridge::captureStateName(CaptureState::Busy), "busy");
+    EXPECT_STREQ(bridge::captureStateName(CaptureState::Saved), "saved");
+    EXPECT_STREQ(bridge::captureStateName(CaptureState::Failed), "failed");
+}

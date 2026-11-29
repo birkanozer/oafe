@@ -6,6 +6,9 @@ POP_NO_WARNINGS
 #include "../Configuration.hpp"
 #include "Utility.hpp"
 #include "EPROMStore.hpp"
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    #include "core/storage/RaStepsMigration.hpp"
+#endif
 
 // The platform-independant EEPROM class
 
@@ -513,7 +516,20 @@ float EEPROMStore::getRAStepsPerDegree()
     {
         // Latest version stores 100x steps/deg for 256 MS
         const float factor = SteppingStorageNormalized / RA_SLEW_MICROSTEPPING;
-        raStepsPerDegree   = readInt32(RA_NORM_STEPS_DEGREE_ADDR) / factor;
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        // One-time migration (core/storage/RaStepsMigration.hpp): the old 400 * 9 default stored by a bench :XSR is
+        // dropped (marker cleared) so the 200 * 9 default applies; any other stored value is a calibration and stays.
+        const float oldDefault = RA_TRANSMISSION * (400 * 9) * RA_SLEW_MICROSTEPPING / 360.0f;
+        if (RA_STEPPER_SPR != 400 * 9 && core::isOldRaStepsDefault(readInt32(RA_NORM_STEPS_DEGREE_ADDR), oldDefault, factor))
+        {
+            // A failed read latches busFailed: the update below then writes nothing.
+            updateUint16(EXTENDED_FLAGS_ADDR, static_cast<uint16_t>(readUint16(EXTENDED_FLAGS_ADDR) & ~RA_NORM_STEPS_MARKER_FLAG));
+            commit();
+            LOG(DEBUG_EEPROM, "[EEPROM]: Stored RA steps/deg was the old 400 * 9 default: dropped");
+            return raStepsPerDegree;
+        }
+#endif
+        raStepsPerDegree = readInt32(RA_NORM_STEPS_DEGREE_ADDR) / factor;
         LOG(DEBUG_EEPROM, "[EEPROM]: RA Normed Marker Present! RA steps/deg is %f", raStepsPerDegree);
     }
     else if (isPresent(RA_STEPS_FLAG))

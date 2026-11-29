@@ -98,6 +98,42 @@ TEST(ReplyShapeTest, EveryAppCommandKnown)
         {":hF#", Shape::None},
         {":hP#", Shape::None},
         {":XGAA#", Shape::Hash},
+        // fw-ui-protocol (docs/lx200-extensions.md): every reply ends with '#'
+        {":XU#", Shape::Hash},
+        {":XCN#", Shape::Hash},
+        {":XCL0#", Shape::Hash},
+        {":XCG1#", Shape::Hash},
+        {":XCS1,-10#", Shape::Hash},
+        {":XCS3,2#", Shape::Hash},
+        {":XCA4#", Shape::Hash},
+        // webui-core (app/lx.js shapeOf mirrors these): site, clock, tracking, jog pad, set home
+        {":GG#", Shape::Hash},
+        {":SG-03#", Shape::OneChar},
+        {":SC11/29/26#", Shape::DateReply},
+        {":St-33*52#", Shape::OneChar},
+        {":Sg+073*59#", Shape::OneChar},
+        {":Sd-05*23:00#", Shape::OneChar},
+        {":MT1#", Shape::OneChar},
+        {":MT0#", Shape::OneChar},
+        {":MXr-1000#", Shape::OneChar},
+        {":Qe#", Shape::None},
+        {":Qw#", Shape::None},
+        {":Qn#", Shape::None},
+        {":Qs#", Shape::None},
+        {":RG#", Shape::None},
+        {":RC#", Shape::None},
+        {":RM#", Shape::None},
+        {":RS#", Shape::None},
+        {":hZ#", Shape::OneChar},
+        {":XCL4#", Shape::Hash},
+        {":XCG4#", Shape::Hash},
+        {":XCS4,2#", Shape::Hash},
+        {":XCA0#", Shape::Hash},
+        // focus hold pad (fix round 3): rate, run, halt; lx.js shapeOf has them silent
+        {":F4#", Shape::None},
+        {":F+#", Shape::None},
+        {":F-#", Shape::None},
+        {":FQ#", Shape::None},
     };
     for (const Case &c : cases)
         EXPECT_EQ(shapeOf(c.cmd), c.shape) << c.cmd;
@@ -127,7 +163,8 @@ TEST(ReplyShapeTest, MotionCommandsComeFromTheTable)
         EXPECT_TRUE(motion(c)) << c;
     // Queries and settings in the same families do not move.
     for (const char *c : {":MT0#", ":MT#", ":FB#", ":Fp#", ":FP100#", ":F1#", ":F4#", ":FF#", ":FS#", ":FQ#", ":hU#", ":hZ#",
-                          ":XSR12.5#", ":XGAA#", ":XNG#", ":GR#", ":Q#", ":Sr12:00:00#", ":CM#", ":hPx#", ":XSX0#", ":XSM0#"})
+                          ":XSR12.5#", ":XGAA#", ":XNG#", ":GR#", ":Q#", ":Sr12:00:00#", ":CM#", ":hPx#", ":XSX0#", ":XSM0#",
+                          ":XU#", ":XCN#", ":XCL3#", ":XCG3#", ":XCS3,2#", ":XCA0#"})
         EXPECT_FALSE(motion(c)) << c;
 }
 

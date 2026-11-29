@@ -66,7 +66,7 @@ DriverCheck::DriverCheck()
 void DriverCheck::reset()
 {
     for (uint8_t i = 0; i < kAxes; ++i)
-        _res[i] = DriverHealth::Unknown, _raw[i] = 0, _gstat[i] = 0;
+        _res[i] = DriverHealth::Unknown, _last[i] = DriverAccum(), _gstat[i] = 0;
     _res[3] = DriverHealth::NotFitted;
     _idx = 0;
     _phase = Phase::Begin;
@@ -182,7 +182,7 @@ void DriverCheck::step(DriverPort &p, uint32_t nowMs)
                     p.setTestChopper(ax, false);
                     _chopper = false;
                 }
-                _raw[ax] = _acc.orBits;
+                _last[ax] = _acc;
                 _res[ax] = _refused ? DriverHealth::Unknown : decodeDriver(!_noUart, _gstat[ax], _acc);
                 next();
                 return;

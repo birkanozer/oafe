@@ -133,6 +133,8 @@ TEST(UiFlowsTest, SetupIsUnderSettings)
     EXPECT_TRUE(starts(u, "Time"));
     EXPECT_TRUE(starts(u, "UTC offset"));
     EXPECT_TRUE(starts(u, "Latitude"));
+    EXPECT_TRUE(u.drew(row("Polar alt", std::string("41.0") + kDeg).c_str()));  // |latitude| 41 01' to 0.1 degree
+    u.turn(5);  // the list scrolls: Longitude is the sixth row
     EXPECT_TRUE(starts(u, "Longitude"));
     u.hold();  // back to Settings, cursor on Setup
     EXPECT_TRUE(u.drew("SETTINGS"));
@@ -157,8 +159,8 @@ TEST(UiFlowsTest, LongPressBacksOutOfEveryScreen)
     EXPECT_TRUE(s.drew("click: menu"));
     EXPECT_TRUE(s.actions().empty());
 
-    // Every Setup editor on its first group cancels to the Setup list; Min alt to Settings.
-    for (int r = 0; r < 5; ++r)
+    // Every Setup editor on its first group cancels to the Setup list; Min alt to Settings. Row 4 (Polar alt) has none.
+    for (int r : {0, 1, 2, 3, 5})
     {
         Ui v;
         v.tick();
@@ -677,7 +679,7 @@ TEST(UiFlowsTest, ClearsSyncConfirmBeforeTimeChange)
     EXPECT_TRUE(Ui::has(u.actions(), Kind::SetTime));
 
     // Date, UTC offset and longitude ask too; latitude does not.
-    for (int r : {0, 2, 4})
+    for (int r : {0, 2, 5})
     {
         Ui v;
         v.m.synced = true;
@@ -763,8 +765,9 @@ TEST(UiFlowsTest, LatLonUseHemisphereLetters)
     u.tick();
     setup(u);
     EXPECT_TRUE(u.drew(row("Latitude", std::string("41") + kDeg + "01'N").c_str()));
+    u.turn(5);
     EXPECT_TRUE(u.drew(row("Longitude", std::string("028") + kDeg + "58'E").c_str()));
-    u.turn(3);
+    u.turn(-2);
     u.click();
     EXPECT_TRUE(u.drew("SETUP LAT"));
     clicks(u, 2);
@@ -778,7 +781,7 @@ TEST(UiFlowsTest, LatLonUseHemisphereLetters)
     ASSERT_TRUE(f);
     EXPECT_EQ(-(41 * 3600 + 60), a.a);
 
-    u.turn(1);
+    u.turn(2);  // over Polar alt
     u.click();  // Longitude
     EXPECT_TRUE(u.drew("SETUP LON"));
     clicks(u, 2);
@@ -795,14 +798,16 @@ TEST(UiFlowsTest, LatLonUseHemisphereLetters)
     toggleLang(t);
     setup(t);
     EXPECT_TRUE(t.drew(row("Enlem", std::string("41") + kDeg + "01'K").c_str()));
+    EXPECT_TRUE(t.drew(row("Kutup yuk.", std::string("41.0") + kDeg).c_str()));
+    t.turn(5);
     EXPECT_TRUE(t.drew(row("Boylam", std::string("028") + kDeg + "58'D").c_str()));
-    t.turn(3);
+    t.turn(-2);
     t.click();
     clicks(t, 2);
     t.turn(1);
     EXPECT_TRUE(t.inv("G"));
     t.click();
-    t.turn(1);
+    t.turn(2);
     t.click();
     clicks(t, 2);
     t.turn(1);
@@ -1593,7 +1598,7 @@ int walk(Ui &u)
     // Setup list and every editor, Clears Sync.
     u.tick(10);
     setup(u);
-    for (int r = 0; r < 5; ++r)
+    for (int r = 0; r < 6; ++r)  // row 4, Polar alt, is read-only: its clicks do nothing
     {
         u.click();
         for (int i = 0; i < 3; ++i)
@@ -3075,25 +3080,25 @@ TEST(UiFlowsTest, DriversPageShowsEveryResultWordInBothLanguages)
     }
 }
 
-TEST(UiFlowsTest, DriversKnobSelectsAnAxisAndTheFooterShowsItsRawValues)
+TEST(UiFlowsTest, DriversKnobSelectsAnAxisAndTheFooterShowsItsOpenLoadCounts)
 {
     Ui u;
     u.m.state = MountState::Idle;
     u.m.drvHealth[1] = 4;  // DEC Ok
-    u.m.drvRaw[1] = 0x00ab12cd;
+    u.m.drvN[1] = 60, u.m.drvOlaN[1] = 12, u.m.drvOlbN[1] = 0;
     u.m.drvGstat[1] = 1;
     u.m.drvHealth[4] = 7;
-    u.m.drvRaw[4] = 0x000100c0;
+    u.m.drvN[4] = 58, u.m.drvOlaN[4] = 58, u.m.drvOlbN[4] = 3;
     u.m.drvGstat[4] = 0;
     u.tick();
     drivers(u);
     EXPECT_TRUE(u.drew("click: check"));  // RA: Unknown
     u.turn(1);
     EXPECT_TRUE(u.inv(row("DEC", "OK").c_str()));
-    EXPECT_TRUE(u.drew("DS 00ab12cd G 1"));
+    EXPECT_TRUE(u.drew("A 20% B 0% n60 G1"));
     u.turn(10);  // clamps on ALT, axis id 4
     EXPECT_TRUE(u.inv(row("ALT", "Open A").c_str()));
-    EXPECT_TRUE(u.drew("DS 000100c0 G 0"));
+    EXPECT_TRUE(u.drew("A 100% B 5% n58 G0"));
     u.turn(-10);
     EXPECT_TRUE(u.inv(row("RA", "--").c_str()));
 }
@@ -3210,4 +3215,112 @@ TEST(UiFlowsTest, DriversLongPressGoesBackToItsRow)
     EXPECT_TRUE(u.inv("Drivers"));
     u.click();  // opens at the top again
     EXPECT_TRUE(u.inv(row("RA", "--").c_str()));
+}
+
+TEST(UiFlowsTest, DriversFooterFitsAnyCount)
+{
+    struct Case
+    {
+        uint16_t n, a, b;
+        uint8_t g;
+        const char *text;
+    };
+    const Case cases[] = {
+        {412, 412, 412, 7, "A 100% B 100% n412 G7"},
+        {65535, 65535, 65534, 0xF, "A 100% B 99% n999 Gf"},  // never 100 unless all, the count capped
+        {65535, 1, 0, 1, "A 1% B 0% n999 G1"},               // never 0 for a flagged one
+        {0, 0, 0, 2, "A - B - n0 G2"},                       // no valid sample
+    };
+    for (const Case &k : cases)
+    {
+        Ui u;
+        u.m.state = MountState::Idle;
+        u.m.drvHealth[0] = 4;
+        u.m.drvN[0] = k.n, u.m.drvOlaN[0] = k.a, u.m.drvOlbN[0] = k.b;
+        u.m.drvGstat[0] = k.g;
+        u.tick();
+        drivers(u);
+        EXPECT_TRUE(u.drew(k.text)) << k.text;
+        EXPECT_LE(std::strlen(k.text), 21u);
+        EXPECT_EQ(0, u.c.violations) << k.text;
+    }
+}
+
+// ---------------- The bridge's focus motor ----------------
+
+TEST(UiFlowsTest, FocusMotionAloneClickStopsOnlyTheFocus)
+{
+    for (MountState s : {MountState::Tracking, MountState::Idle})
+    {
+        Ui u;
+        u.m.state = s;
+        u.m.focusMoving = true;
+        u.tick();
+        EXPECT_TRUE(u.inv("click: STOP"));  // the STOP bar: a click stops what moves
+        u.actions();
+        u.click();
+        auto a = u.actions();
+        EXPECT_TRUE(Ui::has(a, Kind::StopFocus));
+        EXPECT_TRUE(Ui::has(a, Kind::BeepLong));
+        EXPECT_FALSE(Ui::has(a, Kind::Stop));  // tracking goes on
+        u.hold();
+        a = u.actions();
+        EXPECT_TRUE(Ui::has(a, Kind::StopFocus));
+        EXPECT_FALSE(Ui::has(a, Kind::Stop));
+    }
+}
+
+TEST(UiFlowsTest, MountMotionWithFocusMotionClickStopsAll)
+{
+    for (MountState s : {MountState::Slewing, MountState::Jogging, MountState::Homing})
+    {
+        Ui u;
+        u.m.state = s;
+        u.m.focusMoving = true;
+        u.tick();
+        u.actions();
+        u.click();
+        const auto a = u.actions();
+        EXPECT_TRUE(Ui::has(a, Kind::Stop));  // the adapter's Stop stops the focus too
+        EXPECT_FALSE(Ui::has(a, Kind::StopFocus));
+    }
+}
+
+TEST(UiFlowsTest, FocusStepThenClickStopsOnlyTheFocus)
+{
+    Ui u;
+    u.m.hasFocus = true;
+    u.tick();
+    adjust(u);
+    clicks(u, 2);  // RA -> DEC -> Focus
+    EXPECT_TRUE(u.inv("FOCUS"));
+    u.actions();
+    u.turn(1);
+    bool f;
+    const UiAction m = get(u, Kind::MoveSteps, f);
+    EXPECT_TRUE(f);
+    EXPECT_EQ(3, m.b);
+    u.click();  // before the snapshot shows the move
+    auto a = u.actions();
+    EXPECT_TRUE(Ui::has(a, Kind::StopFocus));
+    EXPECT_FALSE(Ui::has(a, Kind::Stop));
+    EXPECT_TRUE(u.inv("FOCUS"));  // still on Adjust, on Focus
+    u.turn(1);  // another step follows
+    get(u, Kind::MoveSteps, f);
+    EXPECT_TRUE(f);
+}
+
+TEST(UiFlowsTest, FocusMotionKeepsSupplyAndArrival)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.m.focusMoving = true;
+    u.tick();
+    EXPECT_TRUE(u.ui.applySetting(SettingId::Supply, 1));  // not refused as "while moving"
+    Ui v;
+    v.m.state = MountState::Slewing;
+    v.tick();
+    v.m.focusMoving = true;
+    v.state(MountState::Tracking);
+    EXPECT_TRUE(v.drew("ARRIVED"));
 }

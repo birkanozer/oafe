@@ -198,6 +198,7 @@ const Entry kTable[] = {
     {"Overtemp", "Asiri isi"},
     {"Short A", "Kisa A"},
     {"Short B", "Kisa B"},
+    {"Polar alt", "Kutup yuk."},
 };
 
 static_assert(sizeof(kTable) / sizeof(kTable[0]) == static_cast<size_t>(TextId::Count), "kTable must match TextId");

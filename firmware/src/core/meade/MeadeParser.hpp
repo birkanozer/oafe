@@ -621,13 +621,27 @@ enum class MoveDirection
     West,
 };
 
+/**
+ * @brief Outcome of `:MS#`: the LCD's GoTo checks (docs/lx200-extensions.md). Anything but `Ok` is refused
+ *        and nothing moves; the parser replies `0` or `1<reason>#` (Meade's refused-slew form).
+ */
+enum class MeadeGotoResult : uint8_t
+{
+    Ok,
+    BelowMinAlt,
+    NearSun,
+    Invalid,
+    NoClock,
+    Fault,
+};
+
 class IMeadeMovementHandlers
 {
   public:
     virtual ~IMeadeMovementHandlers() = default;
 
-    /** @brief `:MS#` — start slew to current target coordinates. */
-    virtual void onStartSlewToTarget() = 0;
+    /** @brief `:MS#` — check the target, then start the slew to it (only when `Ok`). */
+    virtual MeadeGotoResult onStartSlewToTarget() = 0;
     /** @brief `:MT1#` — engage sidereal tracking. */
     virtual void onTrackingOn() = 0;
     /** @brief `:MT0#` — disengage sidereal tracking. */
@@ -790,6 +804,9 @@ class IMeadeExtraHandlers
     virtual void onNetName(const char *ssid) = 0;
     /** @brief `:XNG#` — the Own WiFi setting: 0 Auto, 1 On, 2 Off. */
     virtual uint8_t onNetOwnWifi() = 0;
+    /** @brief `:XNF<pos>,<moving>#` — the bridge's focus motor (pos -99999999..99999999, moving 0/1). Writes the LCD's focus
+     *  orders queued for the bridge, "[S][Z]<n>" (core/FocusLink.hpp), or "0" when there are none; cap >= 12. */
+    virtual void onNetFocus(long pos, bool moving, char *orders, size_t cap) = 0;
 };
 
 /**
@@ -803,6 +820,34 @@ void handleMeadeExtra(MeadeResponse &r, const char *suffix, IMeadeExtraHandlers 
 
 /** @brief The `:XN...` network leaves (MeadeParserNetwork.cpp); `leaf` follows the `N`. */
 void handleMeadeExtraNet(MeadeResponse &r, const char *leaf, IMeadeExtraHandlers &handlers);
+
+// ---------------------------------------------------------------------------
+// UI family (`:XU`, `:XC`, MeadeParserUi.cpp): the LCD's state and settings table for the phone.
+// Wire formats: docs/lx200-extensions.md. Handlers return reply bodies without the `#` (the parser
+// frames them); a body must not contain `#`.
+// ---------------------------------------------------------------------------
+
+class IMeadeUiHandlers
+{
+  public:
+    virtual ~IMeadeUiHandlers() = default;
+
+    /** @brief `:XU#` — UI state body; "" when the board has no LCD UI. */
+    virtual const char *onUiState() = 0;
+    /** @brief `:XCN#` — number of settings rows (ids 0..n-1). */
+    virtual uint8_t onSettingCount() = 0;
+    /** @brief `:XCL<id>#` — one settings row; "" for an unknown id. */
+    virtual const char *onSettingRow(uint8_t id) = 0;
+    /** @brief `:XCG<id>#` — false for an unknown id. */
+    virtual bool onSettingGet(uint8_t id, int &value) = 0;
+    /** @brief `:XCS<id>,<value>#` — false when refused (unknown id, out of range, not now). */
+    virtual bool onSettingSet(uint8_t id, int value) = 0;
+    /** @brief `:XCA<axis>#` — the Adjust step list of axis 0..4; "" for an unknown axis. */
+    virtual const char *onAdjustSteps(uint8_t axis) = 0;
+};
+
+/** @brief `:XU...` / `:XC...`; `suffix` follows the `X` (e.g. "U", "CL0"). Every reply ends with `#`. */
+void handleMeadeExtraUi(MeadeResponse &r, const char *suffix, IMeadeUiHandlers &handlers);
 
 // ---------------------------------------------------------------------------
 // Aggregate handler interface
@@ -824,7 +869,8 @@ class IMeadeHandlers : public IMeadeGetHandlers,
                        public IMeadeGpsHandlers,
                        public IMeadeFocusHandlers,
                        public IMeadeMovementHandlers,
-                       public IMeadeExtraHandlers
+                       public IMeadeExtraHandlers,
+                       public IMeadeUiHandlers
 {
   public:
     virtual ~IMeadeHandlers() = default;

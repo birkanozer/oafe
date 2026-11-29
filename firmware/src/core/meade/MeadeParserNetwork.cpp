@@ -3,7 +3,7 @@
  * @brief `:XN...` network leaves: the ESP32 bridge reports its WiFi state, the Robin shows it on the LCD.
  *
  * The bridge is a trust boundary: every value is checked strictly (digits, ranges, separators, nothing
- * after the last field) before a handler is called. A malformed M or I command replies `0`.
+ * after the last field) before a handler is called. A malformed M or I command replies `0`, a malformed F `#`.
  */
 
 #include "MeadeParser.hpp"
@@ -108,6 +108,19 @@ void handleMeadeExtraNet(MeadeResponse &r, const char *leaf, IMeadeExtraHandlers
             ssid[n] = '\0';
             h.onNetName(ssid);
             fillSetSuccessResponse(r, true);
+            return;
+        }
+        case 'F':  // <pos>,<moving>: the bridge's focus motor; the reply carries the LCD's focus orders
+        {
+            const bool negative = expect(p, '-');
+            unsigned pos = 0, moving = 0;
+            const bool ok = readUnsigned(p, 8, 99999999, pos) && expect(p, ',') && readUnsigned(p, 1, 1, moving) && *p == '\0';
+            char orders[12] = "";
+            if (ok)
+            {
+                h.onNetFocus(negative ? -static_cast<long>(pos) : static_cast<long>(pos), moving == 1, orders, sizeof orders);
+            }
+            fillFramedTextResponse(r, orders);  // "#" alone when malformed: nothing taken
             return;
         }
         case 'G':

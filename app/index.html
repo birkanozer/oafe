@@ -9,82 +9,231 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="OAE">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>OAE bridge</title>
+<title>OAE</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1 data-t="title">OAE bridge</h1>
-  <button id="lang" type="button"></button>
+  <a href="#menu" class="hbtn" id="menuBtn" data-t="menu"></a>
+  <h1 id="pageTitle"></h1>
+  <span id="dot" class="dot" role="img"></span>
+  <button id="lang" type="button" class="hbtn"></button>
 </header>
+<div id="banners"></div>
 <main>
-  <div id="banner" class="banner" hidden></div>
 
-  <section>
-    <h2 data-t="conn"></h2>
-    <p><span id="dot" class="dot"></span> <span id="connText"></span></p>
-    <p><span data-t="mount"></span>: <b id="mount">-</b></p>
+  <section data-page="status">
+    <p class="big" id="stState">-</p>
+    <dl class="grid" id="stGrid"></dl>
+    <p id="stFlags" class="hint"></p>
   </section>
 
-  <section>
-    <h2 data-t="bridge"></h2>
-    <dl>
-      <dt data-t="version"></dt><dd id="ver">-</dd>
-      <dt data-t="mode"></dt><dd id="mode">-</dd>
-      <dt data-t="ip"></dt><dd id="ip">-</dd>
-      <dt data-t="ssid"></dt><dd id="ssid">-</dd>
-    </dl>
-  </section>
-
-  <section>
-    <h2 data-t="network"></h2>
-    <p class="hint" data-t="netsHint"></p>
-    <ul id="nets" class="nets"></ul>
-    <p id="netsEmpty" class="hint" data-t="netsEmpty" hidden></p>
-    <p class="hint" data-t="netsOrder"></p>
-    <form id="hotspotForm" autocomplete="off">
-      <label><span data-t="hotspotName"></span><input id="hsName" maxlength="32" autocapitalize="none" spellcheck="false"></label>
-      <label><span data-t="hotspotPass"></span><input id="hsPass" type="password" maxlength="63"></label>
-      <button type="submit" data-t="saveHotspot"></button>
-    </form>
-    <form id="apForm" autocomplete="off">
-      <label><span data-t="apPass"></span><input id="apPass" type="password" maxlength="63" minlength="8"></label>
-      <button type="submit" data-t="saveAp"></button>
-    </form>
-    <p id="netMsg" class="msg" role="status"></p>
-  </section>
-
-  <section>
-    <h2 data-t="sd"></h2>
-    <p id="sdInfo"></p>
-    <button id="sdFormat" type="button" data-t="sdFormat"></button>
-    <div id="sdConfirm" class="confirm" hidden>
-      <p id="sdWarn" class="hint"></p>
-      <button id="sdYes" type="button"></button>
-      <button id="sdNo" type="button" data-t="cancel"></button>
+  <section data-page="menu">
+    <div class="row">
+      <button id="mTrack" type="button"></button>
+      <button id="mStop" type="button" class="danger" data-t="stop"></button>
     </div>
-    <p id="sdMsg" class="msg" role="status"></p>
+    <nav class="menu">
+      <a href="#status" data-t="pStatus"></a>
+      <a href="#point" data-t="pPoint"></a>
+      <a href="#adjust" data-t="pAdjust"></a>
+      <a href="#camera" data-t="pCamera"></a>
+      <a href="#settings" data-t="pSettings"></a>
+    </nav>
+    <p id="mMsg" class="msg" role="status"></p>
   </section>
 
-  <section>
-    <h2 data-t="update"></h2>
-    <form id="fwForm">
-      <label><span data-t="fwFile"></span><input id="fwFile" type="file"></label>
-      <button type="submit" data-t="upload"></button>
-    </form>
-    <progress id="prog" max="100" value="0" hidden></progress>
-    <p id="updMsg" class="msg" role="status"></p>
+  <section data-page="point">
+    <h2 data-t="ptCoords"></h2>
+    <label><span data-t="ra"></span><input id="ptRa" inputmode="decimal" autocomplete="off" placeholder="12:34:56"></label>
+    <label><span data-t="dec"></span><input id="ptDec" inputmode="decimal" autocomplete="off" placeholder="+45:30:00"></label>
+    <p class="hint" data-t="ptNow"></p>
+    <button id="ptCheck" type="button" data-t="ptCheck"></button>
+    <h2 data-t="ptCatalog"></h2>
+    <input id="ptSearch" type="search" autocomplete="off" spellcheck="false">
+    <label class="inline"><input id="ptUp" type="checkbox" checked> <span data-t="ptUpOnly"></span></label>
+    <ul id="ptList" class="list"></ul>
+    <div id="ptConfirm" class="card" hidden>
+      <h2 id="ptName"></h2>
+      <dl class="grid" id="ptInfo"></dl>
+      <p id="ptWarn" class="warn"></p>
+      <div class="row">
+        <button id="ptGo" type="button" data-t="go"></button>
+        <button id="ptSync" type="button" data-t="sync"></button>
+        <button id="ptCancel" type="button" data-t="cancel"></button>
+      </div>
+    </div>
+    <p id="ptMsg" class="msg" role="status"></p>
   </section>
 
-  <section>
-    <h2 data-t="home"></h2>
-    <p data-t="homeIos"></p>
-    <p data-t="homeAndroid"></p>
-    <p class="hint" data-t="homeNote"></p>
+  <section data-page="adjust">
+    <div class="tabs" id="adTabs"></div>
+    <div id="adAxis">
+      <p id="adLock" class="warn"></p>
+      <div class="steps" id="adSteps"></div>
+      <div class="row big">
+        <button id="adMinus" type="button">−</button>
+        <button id="adPlus" type="button">+</button>
+      </div>
+      <div id="adPadBox">
+        <h2 data-t="adHold"></h2>
+        <div class="pad" id="adPad">
+          <button type="button" data-dir="n" class="pn">N</button>
+          <button type="button" data-dir="w" class="pw">W</button>
+          <button type="button" data-dir="e" class="pe">E</button>
+          <button type="button" data-dir="s" class="ps">S</button>
+        </div>
+        <label><span data-t="adSpeed"></span><select id="adRate"></select></label>
+      </div>
+      <div id="adFocus" hidden>
+        <dl class="grid"><dt data-t="fcPos"></dt><dd id="fcPos">-</dd></dl>
+        <div class="row">
+          <button type="button" id="fcIn" data-t="fcIn"></button>
+          <button type="button" id="fcOut" data-t="fcOut"></button>
+        </div>
+        <form id="fcTo" class="row" autocomplete="off">
+          <input id="fcTarget" type="number" inputmode="numeric" min="0">
+          <button type="submit" data-t="fcGo"></button>
+          <button type="button" id="fcZero" data-t="fcZero"></button>
+        </form>
+        <h2 data-t="afTitle"></h2>
+        <form id="afForm" class="row" autocomplete="off">
+          <label><span data-t="afRange"></span><input id="afRange" type="number" inputmode="numeric" min="1" value="2000"></label>
+          <label><span data-t="afStep"></span><input id="afStep" type="number" inputmode="numeric" min="1" value="200"></label>
+          <button type="submit" id="afStart" data-t="afStart"></button>
+          <button type="button" id="afStop" data-t="afStop"></button>
+        </form>
+        <p class="hint" data-t="afHint"></p>
+        <p id="afState" class="hint"></p>
+        <svg id="afPlot" viewBox="0 0 300 120" class="plot" hidden></svg>
+      </div>
+    </div>
+    <h2 data-t="adOptions"></h2>
+    <div class="col">
+      <button id="adSyncT" type="button" data-t="adSyncTarget"></button>
+      <button id="adHomeRD" type="button" data-t="adHomeRD"></button>
+      <button id="adHomeAA" type="button" data-t="adHomeAA"></button>
+      <button id="adHomeAll" type="button" data-t="adHomeAll"></button>
+      <button id="adGoHome" type="button" data-t="adGoHome"></button>
+    </div>
+    <p id="adMsg" class="msg" role="status"></p>
   </section>
+
+  <section data-page="camera">
+    <div class="live"><img id="camImg" alt=""><p id="camNote" class="hint"></p></div>
+    <div class="row">
+      <button id="camShot" type="button" data-t="camCapture"></button>
+      <button id="camRetry" type="button" data-t="camRetry" hidden></button>
+    </div>
+    <p id="camMsg" class="msg" role="status"></p>
+    <div id="camCtl">
+      <label><span data-t="camSize"></span><select id="camSize"></select></label>
+      <label><span data-t="camQuality"></span><input id="camQuality" type="range" min="4" max="63"></label>
+      <label class="inline"><input id="camAec" type="checkbox"> <span data-t="camAec"></span></label>
+      <label><span data-t="camExposure"></span><input id="camExposure" type="range" min="0"></label>
+      <label class="inline"><input id="camAgc" type="checkbox"> <span data-t="camAgc"></span></label>
+      <label><span data-t="camGain"></span><input id="camGain" type="range" min="0"></label>
+      <label class="inline"><input id="camVflip" type="checkbox"> <span data-t="camVflip"></span></label>
+      <label class="inline"><input id="camHmirror" type="checkbox"> <span data-t="camHmirror"></span></label>
+    </div>
+    <p id="camInfo" class="hint"></p>
+  </section>
+
+  <section data-page="settings">
+    <div class="tabs" id="setTabs">
+      <button type="button" data-sub="setup" data-t="sSetup"></button>
+      <button type="button" data-sub="mount" data-t="sMount"></button>
+      <button type="button" data-sub="net" data-t="network"></button>
+      <button type="button" data-sub="sd" data-t="sd"></button>
+      <button type="button" data-sub="upd" data-t="update"></button>
+    </div>
+
+    <div data-sub="setup">
+      <dl class="grid" id="suGrid"></dl>
+      <div class="row">
+        <button id="suTime" type="button" data-t="suPushTime"></button>
+        <button id="suLoc" type="button" data-t="suPhoneLoc"></button>
+      </div>
+      <p class="hint" data-t="suLocHint"></p>
+      <form id="suSite" autocomplete="off">
+        <label><span data-t="suLat"></span><input id="suLat" inputmode="decimal" placeholder="41.0082"></label>
+        <label><span data-t="suLon"></span><input id="suLon" inputmode="decimal" placeholder="28.9784"></label>
+        <button type="submit" data-t="suTyped"></button>
+      </form>
+      <div id="suConfirm" class="card" hidden>
+        <p id="suAsk"></p>
+        <div class="row">
+          <button id="suYes" type="button" data-t="apply"></button>
+          <button id="suNo" type="button" data-t="cancel"></button>
+        </div>
+      </div>
+      <p id="suMsg" class="msg" role="status"></p>
+    </div>
+
+    <div data-sub="mount">
+      <div id="rowsS" class="rows"></div>
+      <p id="rowsMsg" class="msg" role="status"></p>
+    </div>
+
+    <div data-sub="net">
+      <dl class="grid">
+        <dt data-t="version"></dt><dd id="ver">-</dd>
+        <dt data-t="mode"></dt><dd id="mode">-</dd>
+        <dt data-t="ip"></dt><dd id="ip">-</dd>
+        <dt data-t="ssid"></dt><dd id="ssid">-</dd>
+      </dl>
+      <div id="rowsN" class="rows"></div>
+      <h2 data-t="netsTitle"></h2>
+      <p class="hint" data-t="netsHint"></p>
+      <ul id="nets" class="nets"></ul>
+      <p id="netsEmpty" class="hint" data-t="netsEmpty" hidden></p>
+      <p class="hint" data-t="netsOrder"></p>
+      <form id="hotspotForm" autocomplete="off">
+        <label><span data-t="hotspotName"></span><input id="hsName" maxlength="32" autocapitalize="none" spellcheck="false"></label>
+        <label><span data-t="hotspotPass"></span><input id="hsPass" type="password" maxlength="63"></label>
+        <button type="submit" data-t="saveHotspot"></button>
+      </form>
+      <form id="apForm" autocomplete="off">
+        <label><span data-t="apPass"></span><input id="apPass" type="password" maxlength="63" minlength="8"></label>
+        <button type="submit" data-t="saveAp"></button>
+      </form>
+      <p id="netMsg" class="msg" role="status"></p>
+    </div>
+
+    <div data-sub="sd">
+      <p id="sdInfo"></p>
+      <button id="sdFormat" type="button" data-t="sdFormat"></button>
+      <div id="sdConfirm" class="confirm" hidden>
+        <p id="sdWarn" class="hint"></p>
+        <button id="sdYes" type="button"></button>
+        <button id="sdNo" type="button" data-t="cancel"></button>
+      </div>
+      <p id="sdMsg" class="msg" role="status"></p>
+    </div>
+
+    <div data-sub="upd">
+      <form id="fwForm">
+        <label><span data-t="fwFile"></span><input id="fwFile" type="file"></label>
+        <button type="submit" data-t="upload"></button>
+      </form>
+      <progress id="prog" max="100" value="0" hidden></progress>
+      <p id="updMsg" class="msg" role="status"></p>
+      <h2 data-t="home"></h2>
+      <p data-t="homeIos"></p>
+      <p data-t="homeAndroid"></p>
+      <p class="hint" data-t="homeNote"></p>
+    </div>
+  </section>
+
 </main>
-<script type="module" src="net.js"></script>
+<div id="ask" class="overlay" hidden>
+  <div class="card"><p id="askText"></p>
+    <div class="row"><button id="askYes" type="button"></button><button id="askNo" type="button" data-t="cancel"></button></div>
+  </div>
+</div>
+<footer class="stopbar"><button id="stop" type="button" data-t="stop"></button></footer>
+<script type="module" src="app.js"></script>
 </body>
 </html>

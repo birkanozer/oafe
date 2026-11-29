@@ -129,7 +129,10 @@ void dispatchMeadeCommand(MeadeResponse &r, const char *input, IMeadeHandlers &h
             handleMeadeDistance(r, parsed.payload.c_str(), h);
             break;
         case 'X':
-            handleMeadeExtra(r, parsed.payload.c_str(), h);
+            if (parsed.payload.c_str()[0] == 'U' || parsed.payload.c_str()[0] == 'C')  // :XU, :XC (MeadeParserUi.cpp)
+                handleMeadeExtraUi(r, parsed.payload.c_str(), h);
+            else
+                handleMeadeExtra(r, parsed.payload.c_str(), h);
             break;
         case 'F':
             handleMeadeFocus(r, parsed.payload.c_str(), h);

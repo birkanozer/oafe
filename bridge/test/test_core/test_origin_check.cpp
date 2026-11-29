@@ -91,6 +91,17 @@ TEST(OriginCheckTest, HostHeader)
     EXPECT_FALSE(bridge::hostAllowed("oae.local.evil.com", kSta, kAp));
 }
 
+TEST(OriginCheckTest, HostHeaderOnOtherPort)
+{
+    EXPECT_TRUE(bridge::hostAllowed("oae.local:81", kSta, kAp, 81));
+    EXPECT_TRUE(bridge::hostAllowed("192.168.4.1:81", 0, kAp, 81));
+    EXPECT_TRUE(bridge::hostAllowed(nullptr, 0, 0, 81));
+    EXPECT_FALSE(bridge::hostAllowed("oae.local", kSta, kAp, 81));  // only port 80 may be left out
+    EXPECT_FALSE(bridge::hostAllowed("oae.local:80", kSta, kAp, 81));
+    EXPECT_FALSE(bridge::hostAllowed("evil.com:81", kSta, kAp, 81));
+    EXPECT_FALSE(bridge::hostAllowed("oae.local:81", kSta, kAp));  // the main server wants :80
+}
+
 TEST(OriginCheckTest, ToPrintable)
 {
     char s[] = {'1', 'a', 0x06, 0x01, '\n', '\x7f', '\xc3', '\xa7', '#', 0};

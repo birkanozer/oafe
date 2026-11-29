@@ -94,3 +94,46 @@ TEST(JsonLiteTest, EscapeForOutput)
     EXPECT_FALSE(jsonEscape("abcdef", out, 6));
     EXPECT_TRUE(jsonEscape("abcde", out, 6));
 }
+
+TEST(JsonLiteTest, FlatInt)
+{
+    const auto num = [](const std::string &body, const char *key, long &out, bool &found) {
+        return bridge::jsonFlatInt(body.data(), body.size(), key, out, found);
+    };
+    long v     = 0;
+    bool found = false;
+    ASSERT_TRUE(num(R"({"quality":12,"aec":true,"framesize":"VGA"})", "quality", v, found));
+    EXPECT_TRUE(found);
+    EXPECT_EQ(v, 12);
+    ASSERT_TRUE(num(R"({ "exposure" : -40 })", "exposure", v, found));
+    EXPECT_EQ(v, -40);
+    ASSERT_TRUE(num(R"({"gain":3})", "quality", v, found));
+    EXPECT_FALSE(found);
+    EXPECT_FALSE(num(R"({"quality":"12"})", "quality", v, found));    // a string is not a number
+    EXPECT_FALSE(num(R"({"quality":1.5})", "quality", v, found));     // no fractions
+    EXPECT_FALSE(num(R"({"quality":1e3})", "quality", v, found));
+    EXPECT_FALSE(num(R"({"quality":true})", "quality", v, found));
+    EXPECT_FALSE(num(R"({"quality":1234567890})", "quality", v, found));  // more than 9 digits
+    EXPECT_FALSE(num(R"({"quality":-})", "quality", v, found));
+    EXPECT_FALSE(num(R"({"quality":1,"quality":2})", "quality", v, found));
+    EXPECT_FALSE(num(R"({"quality":1)", "quality", v, found));
+}
+
+TEST(JsonLiteTest, FlatBool)
+{
+    const auto flag = [](const std::string &body, const char *key, bool &out, bool &found) {
+        return bridge::jsonFlatBool(body.data(), body.size(), key, out, found);
+    };
+    bool v     = false;
+    bool found = false;
+    ASSERT_TRUE(flag(R"({"vflip":true,"quality":10})", "vflip", v, found));
+    EXPECT_TRUE(found);
+    EXPECT_TRUE(v);
+    ASSERT_TRUE(flag(R"({"vflip":false})", "vflip", v, found));
+    EXPECT_FALSE(v);
+    ASSERT_TRUE(flag(R"({})", "vflip", v, found));
+    EXPECT_FALSE(found);
+    EXPECT_FALSE(flag(R"({"vflip":1})", "vflip", v, found));
+    EXPECT_FALSE(flag(R"({"vflip":"true"})", "vflip", v, found));
+    EXPECT_FALSE(flag(R"({"vflip":null})", "vflip", v, found));
+}

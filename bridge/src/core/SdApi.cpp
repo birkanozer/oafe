@@ -1,5 +1,6 @@
 #include "core/SdApi.hpp"
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 
@@ -44,5 +45,57 @@ uint32_t sdAllocUnit(uint64_t cardBytes, uint32_t maxAu)
     while (au > 512 && cardBytes / au < kMinClusters)
         au /= 2;
     return au;
+}
+const char *captureStateName(CaptureState s)
+{
+    switch (s)
+    {
+    case CaptureState::Busy:
+        return "busy";
+    case CaptureState::Saved:
+        return "saved";
+    case CaptureState::Failed:
+        return "failed";
+    case CaptureState::Idle:
+        break;
+    }
+    return "idle";
+}
+
+CaptureVerdict sdCaptureVerdict(bool present, bool mounted, bool busy, bool captureActive, uint32_t nextIndex)
+{
+    if (busy || captureActive)
+        return CaptureVerdict::Busy;
+    if (!present || !mounted || nextIndex == 0)
+        return CaptureVerdict::NoCard;
+    return nextIndex > kCaptureMaxIndex ? CaptureVerdict::Full : CaptureVerdict::Start;
+}
+
+bool captureFileName(uint32_t index, char *out, size_t cap)
+{
+    const int n = std::snprintf(out, cap, "DCIM/OAE_%04lu.jpg", static_cast<unsigned long>(index));
+    return n > 0 && static_cast<size_t>(n) < cap;
+}
+
+uint32_t captureIndexOf(const char *name)
+{
+    // exactly "OAE_" + 4 digits + ".jpg", case-insensitive
+    if (name == nullptr || std::strlen(name) != 12)
+        return 0;
+    static const char kPattern[] = "oae_####.jpg";
+    uint32_t index               = 0;
+    for (size_t i = 0; i < 12; ++i)
+    {
+        const char c = static_cast<char>(std::tolower(static_cast<unsigned char>(name[i])));
+        if (kPattern[i] == '#')
+        {
+            if (c < '0' || c > '9')
+                return 0;
+            index = index * 10 + static_cast<uint32_t>(c - '0');
+        }
+        else if (c != kPattern[i])
+            return 0;
+    }
+    return index;
 }
 }  // namespace bridge

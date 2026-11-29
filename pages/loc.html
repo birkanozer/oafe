@@ -1,0 +1,118 @@
+<!doctype html>
+<!-- OAE location hop (design section 8), published on GitHub Pages. The bridge page is plain HTTP, so the browser gives
+     it no GPS; this HTTPS page asks for the fix and hands it back: to window.opener with postMessage (aimed at the return
+     origin, never "*"), else by navigating to <return address>#loc=<lat>,<lon>,<alt>,<acc>,<time> (the fragment never
+     reaches a server). It returns only to http:// addresses in 10/8, 172.16/12, 192.168/16 or *.local: no open redirect.
+     Nothing is sent without a tap on Send under the return address shown (any LAN page could open this hop with
+     itself as the return), and the reply carries back the nonce the bridge page passed, which the page checks. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>OAE location</title>
+<style>
+  body { margin:0; padding:24px 16px; background:#000; color:#dd4444; font:17px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:30rem; margin:0 auto; }
+  h1 { font-size:1.2rem; margin:0 0 12px; }
+  button { font:inherit; padding:12px 16px; min-height:48px; color:#dd4444; background:#140606; border:1px solid #822; border-radius:6px; }
+  p { margin:10px 0; } .dim { color:#c83c3c; font-size:.9rem; } .big { font-size:1.3rem; font-weight:700; word-break:break-all; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="h"></h1>
+  <p id="msg"></p>
+  <p id="to" class="big" hidden></p>
+  <p><button id="send" type="button" hidden></button> <button id="cancel" type="button" hidden></button></p>
+  <p class="dim" id="note"></p>
+</main>
+<script>
+"use strict";
+var TR = (navigator.language || "").toLowerCase().indexOf("tr") === 0;
+var T = TR ? {
+  h: "OAE konum", q: "Konumunuz şu adrese gönderilsin mi?", send: "Gönder", cancel: "Vazgeç",
+  cancelled: "Gönderilmedi. Bu sekmeyi kapatabilirsiniz.", ask: "Konum izni isteniyor…", sent: "Konum köprü sayfasına gönderildi. Bu sekmeyi kapatabilirsiniz.",
+  back: "Köprü sayfasına dönülüyor…", bad: "Dönüş adresi geçersiz: bu sayfa yalnızca yerel ağdaki OAE köprüsüne döner.",
+  denied: "Konum alınamadı: ",
+  note: "Konumunuz yalnızca köprü sayfasına gider; bu site hiçbir şey kaydetmez veya göndermez."
+} : {
+  h: "OAE location", q: "Send your location to this address?", send: "Send", cancel: "Cancel",
+  cancelled: "Not sent. You can close this tab.", ask: "Asking for your location…", sent: "Location sent to the bridge page. You can close this tab.",
+  back: "Going back to the bridge page…", bad: "Bad return address: this page only returns to an OAE bridge on the local network.",
+  denied: "No location: ",
+  note: "Your position goes only to the bridge page; this site stores and sends nothing."
+};
+var $ = function (id) { return document.getElementById(id); };
+$("h").textContent = T.h;
+$("note").textContent = T.note;
+$("send").textContent = T.send;
+$("cancel").textContent = T.cancel;
+
+// The return address: http:// only, no user info, a private IPv4 (after the URL parser's normalising) or a .local name.
+function returnUrl(r) {
+  var u;
+  try { u = new URL(r); } catch (e) { return null; }
+  if (u.protocol !== "http:" || u.username || u.password) return null;
+  var h = u.hostname, m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (m) {
+    var a = +m[1], b = +m[2];
+    if (+m[3] > 255 || +m[4] > 255) return null;
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ? u : null;
+  }
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.local$/i.test(h) ? u : null;
+}
+
+var q = new URLSearchParams(location.search);
+var ret = returnUrl(q.get("r") || "");
+var nonce = /^[0-9a-f]{32}$/.test(q.get("n") || "") ? q.get("n") : null;  // made by the bridge page, echoed back
+
+function send(pos) {
+  var c = pos.coords, fix = {
+    type: "oae-loc", nonce: nonce, lat: +c.latitude.toFixed(6), lon: +c.longitude.toFixed(6),
+    alt: c.altitude == null ? null : Math.round(c.altitude), acc: c.accuracy == null ? null : Math.round(c.accuracy),
+    time: pos.timestamp
+  };
+  var op = null;
+  try { op = window.opener && !window.opener.closed ? window.opener : null; } catch (e) { op = null; }
+  if (op) {
+    op.postMessage(fix, ret.origin);  // delivered only if the opener is still on that origin
+    $("msg").textContent = T.sent;
+    setTimeout(function () { window.close(); }, 800);
+    return;
+  }
+  $("msg").textContent = T.back;
+  location.replace(ret.origin + ret.pathname + "#loc=" + [fix.lat, fix.lon, fix.alt == null ? "" : fix.alt,
+    fix.acc == null ? "" : fix.acc, fix.time, nonce].join(","));
+}
+
+// Only after the tap on Send: the address the fix goes to is the one shown.
+function ask() {
+  $("send").hidden = $("cancel").hidden = true;
+  $("msg").textContent = T.ask;
+  if (!navigator.geolocation) return fail({ message: "Geolocation" });
+  navigator.geolocation.getCurrentPosition(send, fail, { enableHighAccuracy: true, timeout: 30000, maximumAge: 60000 });
+}
+function fail(e) {
+  $("msg").textContent = T.denied + (e && e.message ? e.message : "?");
+  $("send").hidden = $("cancel").hidden = false;
+}
+
+$("send").onclick = ask;
+$("cancel").onclick = function () {
+  $("send").hidden = $("cancel").hidden = $("to").hidden = true;
+  $("msg").textContent = T.cancelled;
+};
+if (!ret || !nonce) $("msg").textContent = T.bad;
+else {
+  $("msg").textContent = T.q;
+  $("to").textContent = ret.host;
+  $("to").hidden = $("send").hidden = $("cancel").hidden = false;
+}
+
+// Offline after the first visit (best effort: a phone on the bridge's WiFi may still have cellular data).
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+</script>
+</body>
+</html>

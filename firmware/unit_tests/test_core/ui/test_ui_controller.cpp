@@ -390,6 +390,16 @@ TEST(UiControllerTest, SaverNeverWhileMoving)
     EXPECT_TRUE(Ui::has(v.actions(), Kind::Stop));
 }
 
+TEST(UiControllerTest, SaverNeverWhileTheFocusMoves)
+{
+    Ui u;
+    u.m.focusMoving = true;  // tracking, the bridge's focus motor moving
+    u.tick();
+    u.tick(200000);
+    EXPECT_FALSE(u.drew("turn to wake"));
+    EXPECT_TRUE(u.inv("click: STOP"));
+}
+
 TEST(UiControllerTest, FirstInputOnlyWakes)
 {
     Ui u;
@@ -679,7 +689,9 @@ TEST(UiControllerTest, SnapshotDefaultsHaveNoAzFocus)
     for (int i = 0; i < 5; i++)
     {
         EXPECT_EQ(s.drvHealth[i], 0);  // DriverHealth::Unknown
-        EXPECT_EQ(s.drvRaw[i], 0u);
+        EXPECT_EQ(s.drvN[i], 0u);
+        EXPECT_EQ(s.drvOlaN[i], 0u);
+        EXPECT_EQ(s.drvOlbN[i], 0u);
         EXPECT_EQ(s.drvGstat[i], 0);
     }
 }

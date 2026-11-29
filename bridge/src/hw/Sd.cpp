@@ -9,6 +9,12 @@
 #include <freertos/task.h>
 #include <sdmmc_cmd.h>
 
+#include <dirent.h>
+#include <sys/stat.h>
+
+#include <cstdio>
+#include <cstdlib>
+
 #include "BridgeConfig.hpp"
 #include "core/SdApi.hpp"
 #include "net/Http.hpp"
@@ -21,8 +27,9 @@ constexpr const char *kMount = "/sd";
 constexpr size_t kMaxBody    = 64;  // {"confirm":"format"} is 20 bytes
 // Idle priority on core 0: the loop (priority 1) runs on core 1 and never waits for it; httpd (5), lwIP and WiFi
 // preempt it. Mount, probe and format block on the card's DMA most of the time. 6 KB: FatFs keeps LFN buffers on the
-// stack here and esp_vfs_fat's mount/format call chain is deep.
-constexpr uint32_t kStack      = 6144;
+// stack here and esp_vfs_fat's mount/format call chain is deep; 8 KB since it also scans DCIM and writes captures (the
+// capture log line prints the stack left, to trim it from bench numbers).
+constexpr uint32_t kStack      = 8192;
 constexpr UBaseType_t kPrio    = tskIDLE_PRIORITY;
 constexpr BaseType_t kCore     = 0;
 
@@ -32,6 +39,14 @@ portMUX_TYPE lock    = portMUX_INITIALIZER_UNLOCKED;
 SdStatus shared{};          // what GET /api/sd answers
 bool formatQueued    = false;
 TaskHandle_t task    = nullptr;
+// Camera captures. Only the httpd task reserves (one handler at a time); the camera task hands the frame over (capBuf)
+// or gives up; only the SD task (or a give-up) ends it.
+uint32_t nextIndex    = 0;        // next OAE_nnnn.jpg; 0 = no FAT mounted (scanned at each mount, 1 after a format)
+bool capActive        = false;    // from the reservation until the write ends
+CaptureState capState = CaptureState::Idle;
+uint32_t capIndex     = 0;        // the last reserved file
+uint8_t *capBuf       = nullptr;  // the frame waiting for the SD task (heap_caps_malloc'd by the camera task)
+size_t capLen         = 0;
 
 // SD task only.
 sdmmc_card_t *card  = nullptr;  // the mounted card (the FAT VFS owns it); nullptr = nothing mounted
@@ -43,12 +58,6 @@ int seenSerial      = 0;
 // IDF maps FR_DISK_ERR / FR_NOT_READY to ESP_FAIL too, so one read glitch must not make a card with data "unformatted".
 constexpr uint8_t kNoFatTries = 3;
 uint64_t cardBytes  = 0;
-
-// ponytail: stub until slice camera-live writes frames to the card; then true while a capture runs (format refused).
-bool captureActive()
-{
-    return false;
-}
 
 sdmmc_host_t hostConfig()
 {
@@ -125,14 +134,68 @@ uint32_t freeMB()
     return esp_vfs_fat_info(kMount, &total, &avail) == ESP_OK ? bytesToMB(avail) : 0;
 }
 
-// Card fields only: `busy` belongs to the format handshake.
-void publish(bool present, uint32_t freeMb, const char *error)
+// Card fields only: `busy` belongs to the format handshake. next: the next capture index (0 = no FAT mounted).
+void publish(bool present, uint32_t freeMb, const char *error, uint32_t next = 0)
 {
     portENTER_CRITICAL(&lock);
     shared.present = present;
     shared.sizeMB  = present ? bytesToMB(cardBytes) : 0;
     shared.freeMB  = freeMb;
     shared.error   = error;
+    nextIndex      = next;
+    portEXIT_CRITICAL(&lock);
+}
+
+// The index after the highest DCIM/OAE_nnnn.jpg on the mounted card (1 when there is none).
+uint32_t scanNextIndex()
+{
+    DIR *d = opendir("/sd/DCIM");
+    if (d == nullptr)
+        return 1;
+    uint32_t max = 0;
+    while (const dirent *e = readdir(d))
+    {
+        const uint32_t i = captureIndexOf(e->d_name);
+        max              = i > max ? i : max;
+    }
+    closedir(d);
+    return max + 1;
+}
+
+void writeCapture()
+{
+    portENTER_CRITICAL(&lock);
+    uint8_t *buf       = capBuf;
+    const size_t len   = capLen;
+    const uint32_t idx = capIndex;
+    capBuf             = nullptr;
+    portEXIT_CRITICAL(&lock);
+    char name[24];
+    char path[32];
+    captureFileName(idx, name, sizeof(name));
+    std::snprintf(path, sizeof(path), "%s/%s", kMount, name);
+    bool ok = false;
+    if (card)  // nullptr: gone since the reservation (a failed format remount); a pulled card fails at fopen/fwrite
+    {
+        mkdir("/sd/DCIM", 0775);  // EEXIST is fine; any other failure shows at fopen
+        FILE *f = std::fopen(path, "wb");
+        if (f)
+        {
+            ok = std::fwrite(buf, 1, len, f) == len;
+            ok = std::fclose(f) == 0 && ok;
+            if (!ok)
+                std::remove(path);  // no half file
+        }
+    }
+    std::free(buf);
+    const uint32_t freeMb = ok ? freeMB() : 0;
+    Serial.printf("sd: capture %s %s, %u bytes, sd stack left %u\n", path, ok ? "saved" : "FAILED",
+                  static_cast<unsigned>(len), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+    portENTER_CRITICAL(&lock);
+    if (ok)
+        shared.freeMB = freeMb;
+    capState  = ok ? CaptureState::Saved : CaptureState::Failed;
+    capActive = false;
     portEXIT_CRITICAL(&lock);
 }
 
@@ -177,7 +240,8 @@ void probe()
     noFat             = fatFails >= kNoFatTries;  // until then (and on other errors) it retries on the next probe
     Serial.printf("sd: card %lu MB, %s\n", static_cast<unsigned long>(bytesToMB(cardBytes)),
                   e == ESP_OK ? "mounted" : noFat ? "no FAT" : "mount failed");
-    publish(true, e == ESP_OK ? freeMB() : 0, e == ESP_OK ? nullptr : noFat ? "unformatted" : "mount failed");
+    publish(true, e == ESP_OK ? freeMB() : 0, e == ESP_OK ? nullptr : noFat ? "unformatted" : "mount failed",
+            e == ESP_OK ? scanNextIndex() : 0);
 }
 
 void format()
@@ -230,6 +294,7 @@ void format()
         shared.sizeMB  = bytesToMB(cardBytes);
         shared.freeMB  = freeMb;
         shared.error   = nullptr;
+        nextIndex      = 1;  // DCIM went with the rest
     }
     else
     {
@@ -237,6 +302,7 @@ void format()
         shared.sizeMB  = 0;
         shared.freeMB  = 0;
         shared.error   = "format failed";
+        nextIndex      = 0;
     }
     shared.busy  = false;
     formatQueued = false;
@@ -249,16 +315,75 @@ void run(void *)
     {
         portENTER_CRITICAL(&lock);
         const bool doFormat = formatQueued;
+        const bool doWrite  = capBuf != nullptr;
         portEXIT_CRITICAL(&lock);
+        // Never both: a format is refused while a capture is reserved, a capture while a format is queued.
         if (doFormat)
             format();
+        else if (doWrite)
+            writeCapture();
         else
             probe();
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(cfg::kSdProbeMs));  // a queued format wakes it early
+        if (!doWrite)  // after a capture: probe at once (the card may be gone), then the period again
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(cfg::kSdProbeMs));  // a queued format or capture wakes it early
     }
 }
 
 }  // namespace
+
+bool captureActive()
+{
+    portENTER_CRITICAL(&lock);
+    const bool active = capActive;
+    portEXIT_CRITICAL(&lock);
+    return active;
+}
+
+CaptureVerdict reserveCapture(char *file, size_t cap)
+{
+    portENTER_CRITICAL(&lock);
+    const CaptureVerdict v =
+        sdCaptureVerdict(shared.present, shared.present && shared.error == nullptr, shared.busy, capActive, nextIndex);
+    if (v == CaptureVerdict::Start)
+    {
+        capIndex  = nextIndex++;
+        capActive = true;
+        capState  = CaptureState::Busy;
+    }
+    const uint32_t idx = capIndex;
+    portEXIT_CRITICAL(&lock);
+    if (v == CaptureVerdict::Start)
+        captureFileName(idx, file, cap);
+    return v;
+}
+
+void submitCapture(uint8_t *jpeg, size_t len)
+{
+    portENTER_CRITICAL(&lock);
+    capBuf = jpeg;
+    capLen = len;
+    portEXIT_CRITICAL(&lock);
+    xTaskNotifyGive(task);
+}
+
+void abortCapture()
+{
+    portENTER_CRITICAL(&lock);
+    capState  = CaptureState::Failed;
+    capActive = false;
+    portEXIT_CRITICAL(&lock);
+}
+
+CaptureState captureStatus(char *file, size_t cap)
+{
+    portENTER_CRITICAL(&lock);
+    const CaptureState st = capState;
+    const uint32_t idx    = capIndex;
+    portEXIT_CRITICAL(&lock);
+    if (st == CaptureState::Idle || !captureFileName(idx, file, cap))
+        file[0] = '\0';
+    return st;
+}
 
 esp_err_t getSd(httpd_req_t *req)
 {

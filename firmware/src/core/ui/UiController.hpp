@@ -69,12 +69,15 @@ struct MountSnapshot
     // axisPos: current step position (slew-mode steps). stepsPerDeg: 0 = unknown or none (Focus).
     bool hasAz, hasFocus, hasAlt;  // that motor is configured
     bool azFault, focusFault, altFault;  // its driver failed the UART test: never move it
+    // The bridge's focus motor moves (FOCUS_ON_BRIDGE). Not mount motion: state stays as it is, and a click then stops
+    // only the focus (StopFocus).
+    bool focusMoving;
     int32_t axisPos[5];
     float stepsPerDeg[5];
-    // Drivers page (same axis ids). drvHealth: DriverHealth values; drvRaw/drvGstat: OR of the DRV_STATUS samples and
-    // the GSTAT of the last check.
+    // Drivers page (same axis ids). drvHealth: DriverHealth values; drvN/drvOlaN/drvOlbN: valid DRV_STATUS samples and
+    // how many flagged open load on coil A / B; drvGstat: GSTAT of the last check.
     uint8_t drvHealth[5];
-    uint32_t drvRaw[5];
+    uint16_t drvN[5], drvOlaN[5], drvOlbN[5];
     uint8_t drvGstat[5];
     NetStatus net;
 };
@@ -103,7 +106,8 @@ struct UiAction
         BeepLong,
         SetSupplyVoltage,  // a = volts (12, 15, 20 or 24)
         MoveSteps,  // a = signed steps, b = axis (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT)
-        DriverCheck  // start the driver check of RA, DEC, AZ and ALT
+        DriverCheck,  // start the driver check of RA, DEC, AZ and ALT
+        StopFocus  // stop the focus motor only (the bridge's, or the Robin's own); the mount keeps tracking
     };
     Kind kind;
     // Goto/Sync: raSeconds; SetDate: yyyymmdd; SetTime: seconds of day;
@@ -133,6 +137,20 @@ class UiController
     // Returns the stored manual supply volts to apply, 0 = none (Auto or no block: keep SUPPLY_VOLTAGE).
     int loadSettings(const uint8_t *block);
     const UiSettings &settings() const { return _settings; }
+    // A setting from LX200 :XCS, with the LCD's side effects (language, supply voltage). False, and nothing changes, for
+    // a value outside the row's range, Supply while moving, or Supply Auto without a sense input.
+    bool applySetting(SettingId id, int v);
+    // The last GoTo/Sync target (LCD Point, the one the snapshot reports while slewing, or noteTarget). False: none yet.
+    bool lastTarget(int32_t &raSeconds, int32_t &decArcSec) const
+    {
+        raSeconds = _tgtRa, decArcSec = _tgtDec;
+        return _haveTarget;
+    }
+    void noteTarget(int32_t raSeconds, int32_t decArcSec)  // an LX200 GoTo or Sync: the target for Sync on target
+    {
+        _haveTarget = true, _tgtRa = raSeconds, _tgtDec = decArcSec;
+    }
+    bool belowMinAlt() const { return _low; }  // the BELOW MIN ALT warning (tracking, 1 degree hysteresis)
 
   private:
     enum class Screen : uint8_t
@@ -173,6 +191,7 @@ class UiController
     // Settings rows: Setup, Language .. Supply (row = SettingId + 1), Network, Drivers, Back.
     static constexpr uint8_t kNetworkRow = static_cast<uint8_t>(SettingId::Supply) + 2;
     static constexpr uint8_t kDriversRow = kNetworkRow + 1;
+    static constexpr uint8_t kPolarRow = 4;  // Setup: Date, Time, UTC offset, Latitude, Polar alt (read-only), Longitude, Back
     // Main menu rows, fixed indices (row 0 = motion slot).
     enum Row : uint8_t
     {
@@ -203,6 +222,9 @@ class UiController
     void applyTurn(int8_t detents, int16_t extra, uint32_t nowMs);
     bool mountMoving() const;  // from the snapshot
     bool moving() const { return mountMoving() || _stepLatch; }  // an own step move not reported yet counts
+    bool focusMoving() const { return _m.focusMoving || _focusLatch; }  // as moving(), for the focus motor alone
+    bool stopBar() const { return moving() || focusMoving(); }  // a click is STOP (all, or the focus)
+    void stopFocus();
     void stop(uint32_t nowMs);
     void clickScreen(uint32_t nowMs);
     void holdScreen();
@@ -280,6 +302,7 @@ class UiController
     void renderRefused(Canvas &c) const;
     void renderAdjust(Canvas &c) const;
     void stepText(char *out, size_t n) const;  // "1000"
+    void polarText(char *out, size_t n) const;  // "41.0" + degree sign: |latitude|
     void supplyText(char *out, size_t n) const;  // "Auto 15 15.1", "Auto 15 --", "Auto --", "15 V (15.1)" or "15 V"
     void renderSmallConfirm(Canvas &c, TextId hdr, const char *msg) const;
     void renderNetwork(Canvas &c) const;
@@ -318,8 +341,10 @@ class UiController
     uint8_t _axis = 0;  // Adjust: axis id, 0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT; the Options rows' axis too (the Axis row sets it)
     uint8_t _moved = 0;  // the axis last moved by a turn on Adjust: the Axis row starts there
     bool _stop = false;  // Adjust shows the Options stop (after the last fitted axis) instead of an axis
-    uint8_t _stepSel[kAxes] = {2, 2, 2, 2, 2};  // Adjust: index 0..4 into the axis's step list, per axis id
+    uint8_t _stepSel[kAxes] = {kAdjustDefaultSize, kAdjustDefaultSize, kAdjustDefaultSize, kAdjustDefaultSize,
+                               kAdjustDefaultSize};  // Adjust: index into the axis's kAdjustSteps list, per axis id
     bool _stepLatch = false;  // own MoveSteps emitted, snapshot not moving yet (cleared on motion or after kStepLatchMs)
+    bool _focusLatch = false;  // the same for an own Focus step move (a click then stops only the focus)
     uint32_t _stepMs = 0;
     UiSettings _settings;
     int32_t _savedDate;

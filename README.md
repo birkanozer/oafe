@@ -72,9 +72,14 @@ Own WiFi is **On** by default, so a fresh bridge starts its own access point.
   to the board, STOP always goes first, and a GoTo target (`:Sr`, `:Sd`, then `:MS`) is held for its sender for 2 s.
   Up to 2 browser pages and 2 Stellarium connections.
 - **Stellarium** (Mobile or desktop): telescope type Meade LX200, host the bridge's IP, port **4030**.
-- **Location.** A plain-HTTP page gets no GPS from the browser. The app gets it through one GitHub Pages page when
-  the phone has internet; otherwise type the site (the board remembers the last one). Not built yet, see
-  `docs/architecture.md` §6.
+- **Location.** A plain-HTTP page gets no GPS from the browser. Settings > Setup > Use phone location opens one
+  GitHub Pages page (`pages/loc.html`) when the phone has internet; it asks for GPS and hands the position back.
+  `.github/workflows/pages.yml` publishes `pages/` on every push to `main` (or run it by hand). Once, the repo owner
+  sets Settings > Pages > Source: GitHub Actions, and allows `main` under Settings > Environments > github-pages
+  (only the default branch, `dev`, may deploy there at first).
+  Otherwise type the site (the board remembers the last one). See `docs/architecture.md` §6.
+- **Clock.** On connect the app sets the board's date, time and UTC offset from the phone when the board has none, and
+  silently when it is more than 2 s off while idle and not synced; otherwise it offers the update (it clears a Sync).
 - **Home-screen icon.** The app is a bookmark with an icon, not an installed app (plain HTTP cannot be installed).
   iPhone: open it in Safari, Share, Add to Home Screen. Android: in Chrome, ⋮, Add to home screen. The page is a night
   theme (black and dim red) so it does not spoil dark adaptation. Icons: `bridge/tools/make_icon.py` writes
@@ -117,14 +122,18 @@ into the board's "Ender-3 EXP1" header; pins in [docs/wiring.md](docs/wiring.md)
   **Axis** (starts on the axis you last moved; click picks another), **Step size** for that axis (RA
   and DEC 10 to 50 000 steps, AZ and ALT 100 to 300 000, Focus 1 to 10 000), Sync on target,
   **Set <axis> home** (that axis only), **Set home all** (every axis; AZ and ALT are kept across power
-  cycles, Focus until the next boot) and Go home. Hold or Back on the options, and either home
+  cycles, the Robin's own Focus until the next boot; the bridge's focus keeps its zero, set only by Set Focus home
+  and kept across power cycles, since its 0 is the inner end of travel) and Go home. Hold or Back on the options, and either home
   confirm, return to Adjust on the chosen axis. Use it to line the mount up with the OAE markers, then
   set home (only while idle; it works before date and time are set). Sync on target uses the last
   Point coordinates.
 - **Point and Track here stay locked** until both date and time are set since boot. The status
   screen names what is missing; click the warning to go straight to Date, then Time.
 - **GoTo refuses** targets below the minimum altitude or within 15° of the Sun. The refused screen
-  returns to the editor with the values kept.
+  returns to the editor with the values kept. LX200 GoTos (Stellarium, the phone) get the same checks, plus
+  date and time set: set the clock and site before the first GoTo.
+- **Setup** (under Settings) shows a read-only **Polar alt**, the latitude without its sign, for setting the
+  mount's polar axis elevation.
 - **Settings** has language (EN/TR), minimum altitude, beep, and supply (Auto, 12, 15, 20 or 24 V,
   default Auto with the supply sense, else 24 V; 15 V suits USB-PD power banks). Supply sets the TMC2209 starting values and caps slew
   speed at 70 % on 12 V and 87.5 % on 15 V (full speed from 20 V). Language, minimum altitude, beep,

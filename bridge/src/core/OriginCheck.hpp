@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "BridgeConfig.hpp"
+
 namespace bridge
 {
 // True when a browser request may drive the mount (WebSocket upgrade, POST /api/wifi, POST /api/update): no Origin
@@ -13,8 +15,9 @@ namespace bridge
 bool originAllowed(const char *origin /*nullable*/, uint32_t staIp, uint32_t apIp);
 
 // Same accepted names for the Host header of /api/* requests (anti DNS rebinding: a page on evil.com that rebinds its
-// name to the bridge still sends Host: evil.com). No Host header (HTTP/1.0 tools) is allowed.
-bool hostAllowed(const char *host /*nullable*/, uint32_t staIp, uint32_t apIp);
+// name to the bridge still sends Host: evil.com). No Host header (HTTP/1.0 tools) is allowed. `port`: the server the
+// request reached (cfg::kCamStreamPort for the live view); only port 80 may be left out of the header.
+bool hostAllowed(const char *host /*nullable*/, uint32_t staIp, uint32_t apIp, uint16_t port = cfg::kHttpPort);
 
 // Replaces bytes a WebSocket text frame or the SSID shown to the app must not carry with '?': bytes >= 0x80 (invalid
 // UTF-8 closes the socket in browsers), control bytes and DEL. keepAck keeps 0x06 (the LX200 ACK reply byte).

@@ -6,6 +6,23 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Next
 
+- **v0.11.0 bench test (Robin flashed; the bridge was only self-tested over USB).**
+  - Robin over the bridge: `:XU#`, `:XCN#`/`:XCL`/`:XCS`, `:MS` refusals, the Polar alt row on the LCD Setup screen, the
+    Drivers footer, RA moving 15° in 1 h, no skips in Adjust and GoTo (if AZ still skips: `AZ_STEPPER_SPEED` 400 → ~250,
+    then spreadCycle on AZ/ALT), motor heat (touch-check DEC after a long session), and `:XGR#` showing 881.2 after the upgrade.
+  - Phone pages on iPhone Safari and Android Chrome: every page, GO M31 then SYNC, the hold pad with release and with the
+    WiFi dropped mid-hold, the automatic clock, the GPS hop after enabling Pages, catalog spot checks.
+  - Focus motor direction and `kFocusInvert`, LCD focus moves over `:XNF`, autofocus on a real star with manual exposure.
+  - Live view on phones.
+- **Camera stacking re-decision.** The OV5640 exposes at most about one frame (60-110 ms) through the esp32-camera
+  driver, so stacking faint objects needs longer exposures (register hacks) or another sensor. Decide before `camera-stack`.
+- **Smaller follow-ups (v0.11.0):**
+  - `:XSX`/`:XSY` manual slews are not stopped when a client disconnects.
+  - `net/Update.cpp` refusal past its drain limit can still reset the socket.
+  - The catalog rows were typed from memory: check them row by row.
+  - Motor and gear settings are not rows in the `:XC` table yet.
+  - One unexplained USB log stall seen in a self-test run.
+  - `:XU` state 3 no longer covers bridge focus (note only, in case it matters for a client).
 - **Bridge bench test (bridge core, needs the ESP32 on the Robin and phones).** First run: join `OAE-Bridge`, open
   `http://192.168.4.1` and `http://oae.local` on iPhone Safari and Android Chrome and Firefox; change the password, the
   banner goes; store a hotspot, the bridge joins it within seconds without a reboot (and again after a reboot; Auto: AP only after ~20 s without it); a new AP password restarts the AP and the phone must rejoin. `:GVP#` over the WebSocket and over :4030
@@ -35,9 +52,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   bridge. Read the real moving state from the Robin (`:XU` in `fw-ui-protocol`, or `:GU#`/slewing status) and refuse
   updates and the reboot while it moves. The same state should gate WiFi hotspot scans (v0.10.0 works around it:
   no periodic scans while a phone is on the access point).
-- **Phone pages (slice `webui-core`).** Today the bridge serves only the first-run page (connection, Network, SD card, Update).
-  The pages that mirror the LCD (status, Point/GoTo, Adjust, Setup with time and location, Settings, Network) are the
-  `webui-core` slice, after `fw-ui-protocol` adds `:XU`/`:XC` (`plans/bridge-webui/design.md` §11).
 - **Firmware, found by reading (bench needed):** `:Q#` during a manual slew (`:XSX/:XSY`) may not stop it
   (AccelStepper `stop()` does not halt `runSpeed`) and may wait in `waitUntilAllStopped()` (`Mount.cpp`); the Robin's
   64-byte UART RX buffer may overflow on a burst of silent commands.
@@ -87,10 +101,6 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 - Slice 3 `runtime-config` (settings struct, `:XC` commands).
 - Slice 4 `homing` (microswitch homing, startup sequence).
-- Bridge slice, focus in the camera module (decision 2026-11-26, `docs/wiring.md`): the ESP32 drives the
-  module's ULN2003 (4 GPIOs, pins chosen per board) and serves the LX200 focus commands (`:F...`); LCD
-  focus moves go through a queue on the Robin that the ESP32 picks up in its poll (new `:XN` command). The
-  example config then switches the Robin's focus (ULN group B) off; the Robin focus code stays as a fallback.
 - Telescope: National Geographic (Bresser) 76/700 EQ Newtonian, f/9.2, 1.25" focuser; eyepieces 25,
   12.5, 8 mm; 3x Barlow. Camera plan: OV5640 afocal behind the 12.5 mm (exit pupil 1.4 mm < ~1.5 mm
   module lens opening: full light, ~f/2.6 effective, ~1 deg field in a ~0.9 deg circle, 1.4"/px) or 8 mm
@@ -104,11 +114,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   calibration, drifting with temperature: coarse setting only; final polar alignment from the stars
   (later: camera plate solving). Upgrade path if not enough: Murata SCL3300 inclinometer (SPI, new
   driver). Azimuth stays manual (magnetometers are useless near steel and motors).
-- Bridge and phone app slices (`fw-ui-protocol`, `camera-live`, `webui-core`, `camera-stack`, `focus-esp32`,
-  `planes`): `docs/architecture.md` §8 and `plans/bridge-webui/design.md` §11. The bridge core (HTTP, `/ws`, TCP :4030,
-  arbiter, WiFi, phone updates) shipped in v0.9.0.
-- Autofocus (user 2026-11-29), after `focus-esp32` and the camera focus aid: step the focuser, measure the star width
-  (HFD/FWHM) per step, fit the V-curve and go to its minimum. Bridge only (no Robin LCD part).
+- Bridge and phone app slices: `fw-ui-protocol`, `camera-live`, `webui-core` and `focus-esp32` shipped in v0.11.0;
+  `camera-stack` and `planes` remain (`docs/architecture.md` §8 and `plans/bridge-webui/design.md` §11). The bridge core
+  (HTTP, `/ws`, TCP :4030, arbiter, WiFi, phone updates) shipped in v0.9.0.
 - Small built-in object list on the screen (Messier + bright stars in flash) for GoTo without
   a phone.
 
@@ -118,14 +126,13 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 - Step move during a GoTo started from idle makes the GoTo end idle (accepted in point-adjust).
 - DEC and ALT motors buzz from the first step and barely turn (bench 2026-11-28). The fault follows the motor to
-  any socket (swap test), and spreadCycle or half speed did not help, so it is the motor, its cable or a coil: ohm
-  both coil pairs at the plug against the good twin (RA for DEC, AZ for ALT); for the ALT 28BYJ-48 swap the two
-  wires of one coil (`docs/wiring.md`). DEC already stuck at places on v0.6.1. Code check:
-  `plans/archive/adjust-per-axis/stall-investigation.md`.
-- Firmware never reads TMC2209 status after boot (DRV_STATUS open-load ola/olb, GSTAT, IFCNT), so an open coil or
-  driver reset looks healthy. A driver check page on the LCD would have shown this fault.
+  any socket (swap test), and spreadCycle or half speed did not help. 2026-11-29: Settings > Drivers reads OK on all
+  four axes (no open coil, short, overtemp or reset), and the ohm check found every coil pair correct (RA 2.9 Ω,
+  DEC 6.3 Ω, ALT 42 Ω; AZ read 42 Ω on all pairs = centre trace not cut, since fixed on both 28BYJ-48). Open-load
+  flags flicker on healthy axes too at these currents, so the check cannot separate a weak motor. Most likely too
+  little current (the fitted-motor currents shipped in v0.11.0, see its bench test in Next). Still to try: run DEC/ALT unloaded; smooth free = torque,
+  buzz free = motor or gearbox. Code check: `plans/archive/adjust-per-axis/stall-investigation.md`.
 
-- `robin_e3` core runs at 64 MHz (measured over SWD) while `F_CPU` says 72 MHz, likely HSI instead of the 8 MHz HSE crystal. LCD DWT delays use `F_CPU` (12.5 % long, harmless); switch them to `SystemCoreClock` and consider running the PLL from HSE at 72 MHz.
 
 ## Debate
 

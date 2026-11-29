@@ -450,9 +450,9 @@
 //      Description:
 //        Start Slew to Target (Asynchronously)
 //      Information:
-//        This starts slewing the scope to the target RA and DEC coordinates and returns immediately.
+//        Starts slewing to the target RA and DEC and returns at once. OAE: refused first by the LCD's GoTo checks.
 //      Returns:
-//        "0"
+//        "0" if slewing, else "1<reason>#" and nothing moves (OAE fork, docs/lx200-extensions.md)
 //
 //------------------------------------------------------------------
 // MOVEMENT EXTENSIONS
@@ -682,6 +682,17 @@
 //        Get the Own WiFi setting chosen on the LCD (OAE fork)
 //      Returns:
 //        "0#" Auto, "1#" On, "2#" Off
+//
+// :XNFp,m#
+//      Description:
+//        Focus motor status from the ESP32 bridge, LCD focus orders back (OAE fork)
+//      Information:
+//        p is the bridge focus position in half steps (-99999999..99999999), m 1 while it moves. With FOCUS_ON_BRIDGE
+//        the LCD shows them on the Adjust page (Focus axis, hidden after 5 s without this command) and queues its Focus
+//        moves, STOP and Set home for the bridge, which polls about every 250 ms. Checked strictly.
+//      Returns:
+//        "[S][Z]n#": S = stop, then Z = set zero, then move by n half steps (n may be 0), e.g. "0#", "-120#", "SZ40#".
+//        "0#" without FOCUS_ON_BRIDGE. "#" if malformed (nothing taken).
 //
 // :XDnnn#
 //      Description:
@@ -1231,6 +1242,14 @@
 //        Stops the stepper motor of the focuser.
 //      Returns:
 //        nothing
+//
+//------------------------------------------------------------------
+// OAE UI FAMILY (OAE fork) - the LCD's state and settings table for the phone page
+//
+// :XU#   UI state            :XCN#  settings row count     :XCL<id>#  one settings row
+// :XCG<id>#  get a setting   :XCS<id>,<value>#  set one    :XCA<axis>#  Adjust step list of an axis
+//      Returns:
+//        text ending in "#" (exact formats and examples: docs/lx200-extensions.md)
 //
 //------------------------------------------------------------------
 /////////////////////////////////////////////////////////////////////////////////////////

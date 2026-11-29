@@ -186,8 +186,8 @@
 #ifndef RA_WHEEL_CIRCUMFERENCE
     #define RA_WHEEL_CIRCUMFERENCE 704.97f
 #endif
-// OAE DEC is a geared motor with no belt: DEC_STEPPER_SPR below already holds the whole reduction, so the
-// transmission is 1. Not written as wheel / pulley teeth: Configuration.hpp defines DEC_PULLEY_TEETH 16 before this
+// DEC is a plain 1.8 deg motor (200 steps) on a 50:1 worm and 4.5:1 pulleys: DEC_STEPPER_SPR below already holds the
+// whole reduction (200 * 50 * 4.5), so the transmission is 1. Not written as wheel / pulley teeth: Configuration.hpp defines DEC_PULLEY_TEETH 16 before this
 // file is included, so upstream's (DEC_WHEEL_CIRCUMFERENCE / DEC_PULLEY_TEETH) gave 1/16 and 125 steps/deg instead of 2000.
 #ifndef DEC_TRANSMISSION
     #define DEC_TRANSMISSION 1.0f
@@ -205,10 +205,10 @@
     #define DEC_WHEEL_CIRCUMFERENCE 1.0f
 #endif
 #ifndef RA_STEPPER_SPR
-    #define RA_STEPPER_SPR (400 * 9)  // change to (200 * 9) for 1.8° stepper
+    #define RA_STEPPER_SPR (200 * 9)  // 1.8 deg motor (Ender 3 V2 extruder); the 9 is the two pulley stages. 400 * 9 for a 0.9 deg motor
 #endif
 #ifndef DEC_STEPPER_SPR
-    #define DEC_STEPPER_SPR (200 * 50 * 4.5f)  // change to (200 * 9) for 1.8° stepper
+    #define DEC_STEPPER_SPR (200 * 50 * 4.5f)  // 1.8 deg motor, 50:1 worm, 4.5:1 pulleys: 2000 steps/deg
 #endif
 #ifndef DEC_PULLEY_TEETH
     #define DEC_PULLEY_TEETH 1

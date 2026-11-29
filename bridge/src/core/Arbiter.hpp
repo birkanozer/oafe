@@ -31,6 +31,17 @@ struct ClientSink
     virtual void kick(ClientId c) = 0;
 };
 
+// A command the bridge answers itself instead of the Robin (the focus motor, core/FocusApi). Called from submit():
+// the command's effect is immediate, its reply waits for the sender's earlier replies (R16).
+struct LocalResponder
+{
+    // -1: not ours, it goes to the Robin. Else the reply's length written to out (0 = silent); cap >= Arbiter::kCmd.
+    virtual int answer(const char *cmd, size_t len, char *out, size_t cap) = 0;
+    // Halts the focus: a client sent :Q# (the firmware's onStopAll stops every motor), or a client whose :F+#/:F-# run
+    // was going left.
+    virtual void stopAll() = 0;
+};
+
 class Arbiter
 {
   public:
@@ -57,7 +68,11 @@ class Arbiter
     static constexpr uint32_t kSilenceMs    = cfg::kSilenceMs;
 
     Arbiter(RobinPort &robin, ClientSink &sink) : robin_(robin), sink_(sink) {}
+    void setLocal(LocalResponder *local) { local_ = local; }  // before the first submit; nullptr = everything to the Robin
     void submit(ClientId c, const char *cmd, size_t len);  // a complete command from a framer
+    // Drops c's queue. A jog direction whose :Me/:Mw/:Mn/:Ms# c was the last to send to the Robin (not stopped since by
+    // :Qx#, :Qa# or :Q# from anyone) gets its :Qx# written at once, as a STOP; c's focus run is halted (responder, or
+    // :FQ# to the Robin without one). Every end of a client (disconnect, kick, ring overflow) goes through here.
     void disconnect(ClientId c);
     // A transport ending client c from inside a ClientSink callback (e.g. its reply could not be queued): only sets a
     // flag, so it is safe there. Before anything else is sent, c's queue is dropped and its reply in flight discarded,
@@ -76,7 +91,7 @@ class Arbiter
     {
         uint8_t len;
         char text[kCmd];
-        const char *canned;  // not null: answered with this when it reaches the head, never sent
+        const char *canned;  // not null: answered with this when it reaches the head, never sent (kOwnText: text is the reply)
     };
     struct Queue
     {
@@ -98,13 +113,22 @@ class Arbiter
     void finish(uint32_t now);
     void deliver();
     void drain(uint32_t from);
+    void noteStop(const char *cmd, size_t len);
+    void noteFocus(ClientId c, const char *cmd, size_t len);
 
     RobinPort &robin_;
     ClientSink &sink_;
+    LocalResponder *local_ = nullptr;
     Queue q_[kClients];
     ClientId rr_ = 0;  // last client (1..4) served
     uint8_t kickedMask_ = 0;  // bit c: kicked() from a callback, not dropped yet
     bool motionSent_    = false;
+    // Runs a client leaves behind are stopped (drop): per jog direction (e w n s) the client whose :Mx# went out last,
+    // and the client whose :F+#/:F-# runs the focus; 0 = none (the bridge itself never jogs).
+    // ponytail: a jog ended another way (a GoTo, a limit, the LCD) still owns its direction, so that client's later end
+    // writes a needless :Qx#; it only stops, never moves. :XSX/:XSY manual slews are not tracked.
+    ClientId jog_[4]   = {};
+    ClientId focusRun_ = 0;
     uint32_t motionMs_  = 0;  // last motion command sent
 
     // the command in flight

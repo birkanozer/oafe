@@ -212,6 +212,8 @@ enum class TextId : uint8_t
     DrvOvertemp,
     DrvShortA,
     DrvShortB,
+    // Setup
+    PolarAlt,  // read-only row: |latitude|
     Count
 };
 

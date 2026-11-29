@@ -67,7 +67,10 @@ class DriverCheck
     bool running() const { return _running; }
     uint8_t axis() const { return kOrder[_idx]; }  // axis under test (valid while running)
     DriverHealth result(uint8_t axis) const { return _res[axis]; }
-    uint32_t rawStatus(uint8_t axis) const { return _raw[axis]; }  // OR of DRV_STATUS samples of the last check
+    // Open-load counts of the last check: valid samples, and how many of them flagged coil A / coil B (0 before a check)
+    uint16_t validSamples(uint8_t axis) const { return _last[axis].n; }
+    uint16_t flaggedA(uint8_t axis) const { return _last[axis].olaN; }
+    uint16_t flaggedB(uint8_t axis) const { return _last[axis].olbN; }
     uint8_t rawGstat(uint8_t axis) const { return _gstat[axis]; }
 
   private:
@@ -93,7 +96,7 @@ class DriverCheck
     }
 
     DriverHealth _res[kAxes];
-    uint32_t _raw[kAxes];
+    DriverAccum _last[kAxes];  // the accumulator of the last finished check, per axis
     uint8_t _gstat[kAxes];
     bool _running = false;
     Phase _phase = Phase::Begin;

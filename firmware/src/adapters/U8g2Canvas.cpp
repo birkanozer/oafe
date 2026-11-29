@@ -35,7 +35,7 @@ void lcdDelayNs(uint8_t argNs)
     const uint32_t arg  = argNs;
     const uint32_t half = LCD_SPI_HALF_PERIOD_NS;
     const uint32_t ns   = arg < half ? half : arg;  // U8g2 asks for 20 ns (setup) and 140 ns (pulse); both get a half period
-    const uint32_t cycles = (ns * (F_CPU / 1000000UL) + 999) / 1000;
+    const uint32_t cycles = (ns * (SystemCoreClock / 1000000UL) + 999) / 1000;
     const uint32_t start  = DWT->CYCCNT;
     while (DWT->CYCCNT - start < cycles)
     {

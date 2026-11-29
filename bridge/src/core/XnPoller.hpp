@@ -25,14 +25,36 @@ size_t buildXni(uint32_t ip, char *out, size_t cap);        // ":XNI192.168.4.1#
 size_t buildXnn(const char *ssid, char *out, size_t cap);   // ":XNN<ssid>#", at most 20 chars, bytes outside 0x20..0x7E and '#' become '?'
 bool parseXng(const char *reply, size_t n, OwnWifi &out);   // "0#" "1#" "2#"
 
+// :XNF<pos>,<moving># reports the focus motor to the Robin (LCD Adjust page); the reply carries the LCD's focus moves
+// queued since the last poll: [S][Z]<n># = stop first (S), then set zero (Z), then move by n half steps (n may be 0),
+// e.g. "0#", "-120#", "S0#", "SZ40#". "#" alone: the Robin refused a malformed poll, nothing taken.
+struct FocusOrders
+{
+    bool stop;
+    bool zero;
+    int32_t move;
+};
+size_t buildXnf(int32_t pos, bool moving, char *out, size_t cap);  // ":XNF50000,0#"; pos clamped to -99999999..99999999
+bool parseXnf(const char *reply, size_t n, FocusOrders &out);     // false: malformed or "#" (do nothing)
+
 // One command slot every 250 ms, rotating M, I, N, G: M and G every second, I and N only when changed or every 10 s.
 class XnPoller
 {
   public:
     // Writes the due command to `out` and returns its length, or 0 when nothing is due.
     size_t next(const NetState &s, uint32_t nowMs, char *out, size_t cap);
+    // The :XNF poll, on its own cfg::kXnFocusPollMs period ahead of the rotation; 0 when not due or backing off.
+    size_t nextFocus(int32_t pos, bool moving, uint32_t nowMs, char *out, size_t cap);
+    // The last :XNF got no reply. After cfg::kXnFocusMisses in a row (a Robin without it costs a reply cap per poll)
+    // the poll pauses cfg::kXnFocusBackoffMs; a single lost reply does not stall the LCD's focus.
+    void focusUnanswered(uint32_t nowMs);
+    void focusAnswered() { fMisses_ = 0; }
 
   private:
+    bool fStarted_  = false;
+    uint32_t fMs_   = 0;
+    uint32_t fWait_ = 0;  // period of the next :XNF: the poll period, or the backoff
+    uint8_t fMisses_ = 0;  // :XNF polls unanswered in a row
     bool started_   = false;
     uint8_t slot_   = 0;  // 0 M, 1 I, 2 N, 3 G
     uint32_t tickMs_ = 0;

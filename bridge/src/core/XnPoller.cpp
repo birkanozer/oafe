@@ -66,6 +66,76 @@ bool parseXng(const char *reply, size_t n, OwnWifi &out)
     return true;
 }
 
+size_t buildXnf(int32_t pos, bool moving, char *out, size_t cap)
+{
+    const long p = pos > 99999999 ? 99999999L : (pos < -99999999 ? -99999999L : static_cast<long>(pos));
+    return finish(std::snprintf(out, cap, ":XNF%ld,%d#", p, moving ? 1 : 0), cap);
+}
+
+bool parseXnf(const char *reply, size_t n, FocusOrders &out)
+{
+    if (reply == nullptr || n < 2 || reply[n - 1] != '#')
+    {
+        return false;
+    }
+    size_t i      = 0;
+    FocusOrders o{false, false, 0};
+    if (reply[i] == 'S')
+    {
+        o.stop = true;
+        ++i;
+    }
+    if (reply[i] == 'Z')
+    {
+        o.zero = true;
+        ++i;
+    }
+    const bool neg = reply[i] == '-';
+    if (neg)
+    {
+        ++i;
+    }
+    const size_t digits = n - 1 - i;
+    if (digits == 0 || digits > 8)
+    {
+        return false;
+    }
+    int32_t v = 0;
+    for (; i < n - 1; ++i)
+    {
+        if (reply[i] < '0' || reply[i] > '9')
+        {
+            return false;
+        }
+        v = v * 10 + (reply[i] - '0');
+    }
+    o.move = neg ? -v : v;
+    out    = o;
+    return true;
+}
+
+size_t XnPoller::nextFocus(int32_t pos, bool moving, uint32_t nowMs, char *out, size_t cap)
+{
+    if (fStarted_ && nowMs - fMs_ < fWait_)
+    {
+        return 0;
+    }
+    fStarted_ = true;
+    fMs_      = nowMs;
+    fWait_    = cfg::kXnFocusPollMs;
+    return buildXnf(pos, moving, out, cap);
+}
+
+void XnPoller::focusUnanswered(uint32_t nowMs)
+{
+    if (++fMisses_ < cfg::kXnFocusMisses)
+        return;
+    fMisses_  = 0;
+    fStarted_ = true;
+    fMs_      = nowMs;
+    fWait_    = cfg::kXnFocusBackoffMs;
+}
+
 size_t XnPoller::next(const NetState &s, uint32_t nowMs, char *out, size_t cap)
 {
     if (started_ && nowMs - tickMs_ < kSlotMs)

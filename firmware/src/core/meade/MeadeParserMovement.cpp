@@ -25,11 +25,31 @@ void handleMeadeMovement(MeadeResponse &r, const char *suffix, IMeadeMovementHan
 
     Cursor c(suffix);
 
-    // `:MS#` — exact match only ("S123" is not a slew-to-target).
+    // `:MS#` — exact match only ("S123" is not a slew-to-target). Refused: "1<reason>#", Meade's
+    // refused-slew form (the bridge ends a GoTo reply on a first byte other than '1').
     if (c.peek() == 'S' && c.match('S') && c.atEnd())
     {
-        h.onStartSlewToTarget();
-        fillSetSuccessResponse(r, false);
+        switch (h.onStartSlewToTarget())
+        {
+            case MeadeGotoResult::Ok:
+                fillSetSuccessResponse(r, false);
+                break;
+            case MeadeGotoResult::BelowMinAlt:
+                fillLiteralResponse(r, "1Below minimum altitude#");
+                break;
+            case MeadeGotoResult::NearSun:
+                fillLiteralResponse(r, "1Too close to the Sun#");
+                break;
+            case MeadeGotoResult::NoClock:
+                fillLiteralResponse(r, "1Set date and time first#");
+                break;
+            case MeadeGotoResult::Fault:
+                fillLiteralResponse(r, "1Driver fault#");
+                break;
+            default:
+                fillLiteralResponse(r, "1Invalid target#");
+                break;
+        }
         return;
     }
 

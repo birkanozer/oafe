@@ -284,6 +284,15 @@ class FakeExtra : public meade::IMeadeExtraHandlers
     {
         return ownWifi;
     }
+    long focusPos       = -1;
+    int focusMoving     = -1;  // -1 = not called
+    std::string orders  = "S-12";
+    void onNetFocus(long pos, bool moving, char *out, size_t cap) override
+    {
+        focusPos    = pos;
+        focusMoving = moving ? 1 : 0;
+        snprintf(out, cap, "%s", orders.c_str());
+    }
 };
 
 const char *dispatch(const char *suffix, FakeExtra &h)
@@ -658,6 +667,33 @@ TEST(MeadeExtra, net_own_wifi_get)
         EXPECT_EQ(std::to_string(v) + "#", dispatch("NG", h));
     }
     EXPECT_STREQ("", dispatch("NGx", h));
+}
+
+TEST(MeadeExtra, net_focus_reports_and_returns_orders)
+{
+    FakeExtra h;
+    EXPECT_STREQ("S-12#", dispatch("NF50000,1", h));
+    EXPECT_EQ(50000, h.focusPos);
+    EXPECT_EQ(1, h.focusMoving);
+    h.orders = "0";
+    EXPECT_STREQ("0#", dispatch("NF-99999999,0", h));
+    EXPECT_EQ(-99999999, h.focusPos);
+    EXPECT_EQ(0, h.focusMoving);
+    EXPECT_STREQ("0#", dispatch("NF0,0", h));
+    EXPECT_EQ(0, h.focusPos);
+}
+
+TEST(MeadeExtra, net_focus_malformed_replies_hash_only)
+{
+    const char *bad[] = {"NF",         "NF1",        "NF1,",      "NF1,2",       "NF,1",        "NF-,1",
+                         "NF1,1x",     "NF1,1,",     "NF+1,1",    "NF123456789,0", "NF1;0",      "NF 1,0",
+                         "NF1, 0",     "NF--1,0",    "NFa,0",     "NF1,01",      "NF99999999999999999999,0"};
+    for (const char *c : bad)
+    {
+        FakeExtra h;
+        EXPECT_STREQ("#", dispatch(c, h)) << c;
+        EXPECT_EQ(-1, h.focusMoving) << c;
+    }
 }
 
 TEST(MeadeExtra, net_unknown_leaf_emits_empty)

@@ -68,10 +68,14 @@ module** (`hardware/camera-cap/`), and the ESP32-S3 CAM drives that board with 4
   own 5.1 V rail (the Mini-360 buck converter, below), not from the Robin.
 - Power budget: ESP32 with camera and WiFi about 0.5 A + 28BYJ-48 about 0.24 A = about 0.75 A at 5.1 V
   (3.8 W), which is about 0.3 A at 15 V in the cable (see the bridge section).
-- Firmware: the Robin's focus code stays as a fallback. The ESP32 will serve the LX200 focus commands
-  (`:F...`) and the LCD Focus axis (the Robin queues LCD focus moves and the ESP32 picks them up in its
-  poll); the example config switches the Robin's focus off then. None of this is implemented yet
-  (bridge slice, BACKLOG).
+- ESP32 pins: IN1 GPIO1, IN2 GPIO14, IN3 GPIO21, IN4 GPIO47 (`bridge/include/BridgeConfig.hpp`). Same half-step
+  coil order as the Robin's ULN2003 focuser below, so a motor that turns the right way there does here too; if it
+  turns the wrong way set `kFocusInvert` (or swap IN1 with IN4 and IN2 with IN3). All four pins go low 0.5 s after a
+  move.
+- Firmware: the ESP32 serves the LX200 focus commands (`:F...`, `:MXf`) and the LCD Focus axis (the Robin queues
+  LCD focus moves and the ESP32 picks them up with its `:XNF` poll); the robin_e3 example config switches the
+  Robin's focus off (`FOCUS_ON_BRIDGE 1`, `FOCUS_STEPPER_TYPE STEPPER_TYPE_NONE`). The Robin's focus code stays as
+  a fallback (docs/architecture.md section 6).
 
 ## Focus motor fallback: stock 28BYJ-48 on a ULN2003 board on the Robin (ULN group B)
 
@@ -97,10 +101,10 @@ IN3.
 ## ALT motor: bipolar-modded 28BYJ-48 on the E socket (TMC2209, UART)
 
 Same motor mod, coil pairs (find them by continuity), current formula and safety rules as the AZ
-motor below, on the E socket (PB4 step, PB3 dir, PB5 EN, PC11 UART, address 0). Peak 150 mA = about
-91 mA RMS (`ALT_MOTOR_CURRENT_RATING` is a peak value, RMS = rating x `ALT_OPERATING_CURRENT_SETTING` % / 1.414),
+motor below, on the E socket (PB4 step, PB3 dir, PB5 EN, PC11 UART, address 0). Peak 230 mA = about
+153 mA RMS (`ALT_MOTOR_CURRENT_RATING` is a peak value, RMS = rating x `ALT_OPERATING_CURRENT_SETTING` % / 1.414),
 hold 30 % (`ALT_MOTOR_HOLD_SETTING`), released when idle (`ALT_ALWAYS_ON 0`), coil resistance
-`ALT_COIL_RESISTANCE_OHM` (default 50 ohm). EN stays high until the UART current is set. If the ALT
+`ALT_COIL_RESISTANCE_OHM` (example config 42 ohm, firmware default 50 ohm). EN stays high until the UART current is set. If the ALT
 UART does not answer at boot, every ALT move is refused (no motion, no position change).
 `UART_CONNECTION_TEST_TXRX 1` is mandatory (`#error` otherwise). 2048 steps per turn, 16 microsteps,
 200 full steps/s and 100 full steps/s^2; steps per degree from upstream's OAE ALT formula (130 mm
@@ -132,8 +136,9 @@ move is refused (no motion, no position change), so it never runs on the board's
   Set rating = Irms x 1.414 at 100 %.
 - The TMC2209 library programs the current in coarse steps. With R_SENSE 0.11 Ω (+0.02 Ω internal)
   at this low current it uses vsense = 1: IRUN 1 = 61 mA, **IRUN 2 = 91 mA**, IRUN 3 = 122 mA,
-  IRUN 4 = 153 mA RMS. Any request of 92-122 mA gives IRUN 2. The default (150 mA peak, 106 mA
-  RMS requested) therefore lands on **91 mA RMS**. Pick a request that falls inside the bin you want.
+  IRUN 4 = 153 mA, IRUN 5 = 184 mA RMS. Any request of 92-122 mA gives IRUN 2. The example config
+  (230 mA peak, 163 mA RMS requested, motor with R_half 21 ohm and a ~167 mA thermal limit) lands on
+  **IRUN 4 = 153 mA RMS**. Pick a request that falls inside the bin you want.
 - Hold is 30 % (`AZ_MOTOR_HOLD_SETTING`, rounds to IHOLD 0 here) and `AZ_ALWAYS_ON 0` releases EN
   when the axis is idle, so nothing is powered at rest. The motor can still run warm during moves.
 - Quiet settings like RA and DEC: stealthChop, PWM at 47 kHz (`TMC_PWM_FREQ`), TOFF 3 with TBL 2
@@ -187,8 +192,10 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
   38-40 (SD card, below) and the strapping pins 0, 3, 45, 46.
 - microSD (the board's own slot): SDMMC 1-bit, CMD GPIO38, CLK GPIO39, D0 GPIO40 (Freenove layout, not yet
   checked with a card on the bench board); D1-D3 are not used, no card-detect line (the bridge re-probes every 3 s).
-- Focus ULN2003 IN1-IN4 (camera module, slice `focus-esp32`, reserved, not driven yet): GPIO1, GPIO14, GPIO21,
-  GPIO47.
+- Camera (the board's 24-pin DVP socket, driven since `camera-live`; the map that worked in the spike): XCLK GPIO15
+  (20 MHz), SCCB SDA GPIO4 / SCL GPIO5, Y2..Y9 = GPIO11, 9, 8, 10, 12, 18, 17, 16, VSYNC GPIO6, HREF GPIO7, PCLK
+  GPIO13, no PWDN/RESET line. The driver also takes LEDC timer 0 / channel 0 (XCLK) and I2C port 1 (SCCB).
+- Focus ULN2003 IN1-IN4 (camera module): GPIO1, GPIO14, GPIO21, GPIO47.
 - Power: the Robin no longer powers the module. A **Mini-360 buck converter** (MP2307 type, about 17 x 11 x 4 mm,
   input up to about 23 V, set to **5.1 V**) sits inside the camera module (`hardware/camera-cap/`). It is
   fed with the system's 15 V (USB-PD trigger output, after the 3 A fuse) over the cable's VBUS and makes 5.1 V

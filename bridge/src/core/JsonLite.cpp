@@ -204,4 +204,102 @@ bool jsonEscape(const char *in, char *out, size_t cap)
     out[n] = '\0';
     return true;
 }
+
+namespace
+{
+// Walks a flat object like jsonFlatString, but copies the raw scalar token (number, true, false, null) of `key`; a
+// string value there is refused.
+bool flatScalar(const char *json, size_t n, const char *key, char *out, size_t cap, bool &found)
+{
+    found = false;
+    if (json == nullptr || key == nullptr)
+        return false;
+    Cursor c{json, json + n};
+    if (!c.eat('{'))
+        return false;
+    if (!c.eat('}'))
+    {
+        for (;;)
+        {
+            char name[32];
+            bool fits    = true;
+            Cursor probe = c;  // a key longer than `name` cannot be `key`: validate it, then skip it
+            if (!readString(probe, name, sizeof(name)))
+            {
+                fits = false;
+                if (!readString(c, nullptr, 0))
+                    return false;
+            }
+            else
+                c = probe;
+            if (!c.eat(':'))
+                return false;
+            c.ws();
+            const bool mine = fits && std::strcmp(name, key) == 0;
+            if (mine && found)
+                return false;  // duplicate key
+            if (c.p < c.e && *c.p == '"')
+            {
+                if (mine || !readString(c, nullptr, 0))
+                    return false;
+            }
+            else
+            {
+                const char *start = c.p;
+                if (!skipScalar(c))
+                    return false;
+                if (mine)
+                {
+                    const size_t len = static_cast<size_t>(c.p - start);
+                    if (len >= cap)
+                        return false;
+                    std::memcpy(out, start, len);
+                    out[len] = '\0';
+                    found    = true;
+                }
+            }
+            if (c.eat('}'))
+                break;
+            if (!c.eat(','))
+                return false;
+        }
+    }
+    c.ws();
+    return c.p == c.e;
+}
+}  // namespace
+
+bool jsonFlatInt(const char *json, size_t n, const char *key, long &out, bool &found)
+{
+    char tok[16];
+    if (!flatScalar(json, n, key, tok, sizeof(tok), found))
+        return false;
+    if (!found)
+        return true;
+    const char *p       = tok + (tok[0] == '-');
+    const size_t digits = std::strlen(p);
+    if (digits == 0 || digits > 9 || std::strspn(p, "0123456789") != digits)
+        return false;
+    long v = 0;
+    for (; *p; ++p)
+        v = v * 10 + (*p - '0');
+    out = tok[0] == '-' ? -v : v;
+    return true;
+}
+
+bool jsonFlatBool(const char *json, size_t n, const char *key, bool &out, bool &found)
+{
+    char tok[8];
+    if (!flatScalar(json, n, key, tok, sizeof(tok), found))
+        return false;
+    if (!found)
+        return true;
+    if (std::strcmp(tok, "true") == 0)
+        out = true;
+    else if (std::strcmp(tok, "false") == 0)
+        out = false;
+    else
+        return false;
+    return true;
+}
 }  // namespace bridge

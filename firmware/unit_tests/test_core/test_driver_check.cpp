@@ -457,7 +457,7 @@ TEST(DriverCheckTest, TheLegTimeoutHoldsAcrossTheMillisWrap)
     EXPECT_EQ(H::Ok, c.result(0));
 }
 
-TEST(DriverCheckTest, RawValuesAreOrOfSamplesAndGstat)
+TEST(DriverCheckTest, CountsAndGstatAreKeptPerAxis)
 {
     DriverCheck c;
     FakePort p;
@@ -468,8 +468,27 @@ TEST(DriverCheckTest, RawValuesAreOrOfSamplesAndGstat)
     run(c, p);
     EXPECT_EQ(H::ShortB, c.result(0));
     EXPECT_EQ(1, p.count("M0+100"));
-    EXPECT_EQ(kS2gb | (1u << 16), c.rawStatus(0));
+    EXPECT_GE(c.validSamples(0), 2);
+    EXPECT_EQ(0, c.flaggedA(0));
+    EXPECT_EQ(0, c.flaggedB(0));
     EXPECT_EQ(2, c.rawGstat(0));
+}
+
+TEST(DriverCheckTest, FlaggedCountsPerCoilAreKeptAndClearedByTheNextStart)
+{
+    DriverCheck c;
+    FakePort p;
+    only(p, 0);
+    p.drv[0] = kOla;  // coil A flagged in every sample, coil B in none
+    c.start();
+    run(c, p);
+    EXPECT_EQ(H::OpenA, c.result(0));
+    EXPECT_GE(c.validSamples(0), 2);
+    EXPECT_EQ(c.validSamples(0), c.flaggedA(0));
+    EXPECT_EQ(0, c.flaggedB(0));
+    c.start();
+    EXPECT_EQ(0, c.validSamples(0));
+    EXPECT_EQ(0, c.flaggedA(0));
 }
 
 TEST(DriverCheckTest, ResetIsReportedNotCleared)

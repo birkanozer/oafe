@@ -31,7 +31,7 @@ them), plate solving, autoguiding, a native iOS/Android app.
  ─────────────                   ───────────────────────────────    ───────────────────────────────
  Safari / Chrome / ── WiFi ────► WiFi STA on the phone's  ─UART─►   OAT firmware port (LX200 parser,
  Firefox (page served             hotspot, or its own       USART2    mount model, limits, homing)
-  by the ESP32 over plain         access point (Own WiFi    USB-C   ├ TMC2209 X  → RA   (NEMA17 0.9°)
+  by the ESP32 over plain         access point (Own WiFi    USB-C   ├ TMC2209 X  → RA   (Ender 3 V2 extruder, 1.8°)
   HTTP, WebSocket /ws)            Auto/On/Off): HTTP app    cable   ├ TMC2209 Y  → DEC
  Stellarium ── TCP :4030 ─────►   + WS pipe + TCP :4030,            ├ TMC2209 Z  → AZ    (bipolar 28BYJ-48)
                                   all through one arbiter;          ├ TMC2209 E  → ALT   (bipolar 28BYJ-48)
@@ -52,6 +52,10 @@ astronomy math, catalogs, plane data and UI. The ESP32 is a thin bridge (it fram
 the one Robin link through an arbiter, and adds only its own `:XN` polls) so the firmware protocol
 stays the single source of truth and USB clients (ASCOM, Stellarium desktop, N.I.N.A.) keep working
 unchanged.
+
+**Motion ownership.** The phone and Stellarium are optional: the Robin owns motion. Stellarium only sends the target
+(`:Sr`/`:Sd`/`:MS`) and the Robin does the GoTo and the tracking, so closing the app or dropping the WiFi never stops a
+GoTo, tracking, park or home. A client's disconnect stops only a jog or focus run that client was holding (§6).
 
 ## 3. Firmware (`firmware/`)
 
@@ -76,7 +80,8 @@ Upgrade work (later slices):
   (TMC X/Y/Z/E, ULN2003 A/B, none), motor steps/rev, gear chain (pulley teeth, gearbox ratio,
   worm ratio, belt pitch / wheel circumference, lead-screw pitch), microstepping (slew / track),
   run current, hold %, direction invert, max speed, acceleration, backlash; plus limits, home
-  offsets, site, tracking calibration. Exposed through new `:XC…#` get/set commands. Changing a
+  offsets, site, tracking calibration. Exposed through the `:XC…#` get/set commands (today they
+  serve the LCD's Settings rows, [lx200-extensions.md](lx200-extensions.md)). Changing a
   driver slot takes effect after reboot.
 - **One settings table, two UIs.** Every setting is a row in one firmware table (id, EN/TR
   name, group, type, min/max/step, unit, default). The onboard screen's Settings menu is
@@ -116,7 +121,8 @@ logic lives in `src/core/ui/` (host-tested); the STM32 glue is in `src/adapters/
   The LX200 list below is what the phone uses for the same moves.
 - **LX200 for Adjust, Sync and home** (same `Mount` calls as the screen; replies in brackets):
   - Move by steps, signed, microsteps of that axis in slew mode: `:MXr<n>#` RA, `:MXd<n>#` DEC,
-    `:MXz<n>#` AZ, `:MXl<n>#` ALT (upstream's letter), `:MXf<n>#` Focus, e.g. `:MXr-100#` [`1`]. RA
+    `:MXz<n>#` AZ, `:MXl<n>#` ALT (upstream's letter), `:MXf<n>#` Focus (answered by the bridge when it drives the
+    focus, section 6), e.g. `:MXr-100#` [`1`]. RA
     keeps tracking when it was on and stays idle when it was not. AZ, ALT and a TMC2209 Focus refuse while their
     driver failed its UART test (a ULN2003 Focus has no fault detection). Upstream's ALT commands (`:MAL`, `:MAAH`) keep working.
   - Sync to coordinates: `:SrHH:MM:SS#` then `:SdsDD*MM:SS#` then `:CM#`, or in one go
@@ -125,8 +131,14 @@ logic lives in `src/core/ui/` (host-tested); the STM32 glue is in `src/adapters/
     both are set) and drops any Sync offset.
   - Go home: `:hF#` goes home and keeps or starts tracking; `:hP#` (the old park) goes home and
     ends untracked. `:hU#` (unpark) only replies `1`.
-- **Settings**: language, minimum altitude, beep, supply voltage (12, 15, 20 or 24 V) and Network (Own
-  WiFi). They are kept across power cycles in the EEPROM store (written on change only, never at boot).
+  - GoTo: `:MS#` runs Point's checks (fault, date and time set, 15° from the Sun, minimum altitude) and
+    replies `1<reason>#` instead of slewing when one fails, so Stellarium cannot bypass them.
+  - The phone reads the screen's state (`:XU#`) and settings table (`:XC…#`) and gets the Adjust step
+    lists from it; formats in [lx200-extensions.md](lx200-extensions.md).
+- **Settings**: Setup (date, time, UTC offset, latitude, a read-only Polar alt = |latitude|, longitude),
+  language, minimum altitude, beep, supply voltage (12, 15, 20 or 24 V) and Network (Own WiFi). The rows
+  come from one settings table the phone reads too (`:XC`). They are kept across power cycles in the EEPROM
+  store (written on change only, never at boot).
 - **Safety**: any click stops motion; GoTo, Sync and Track need date and time set since boot; a
   driver fault shows a fault page with motors stopped.
 
@@ -144,7 +156,8 @@ command shows up on both.
 - The phone checks every target before sending it: below the horizon (with a settable minimum
   altitude), outside RA/DEC reach, or **within N° of the Sun (default 15°)** → refused, with
   "reachable at HH:MM" when it rises into reach.
-- The firmware rejects GoTo until time, site and home are set (no slewing from a random state).
+- The firmware refuses a GoTo, from the screen or LX200 `:MS#`, without date and time set since boot, under a
+  driver fault, within 15° of the Sun or below the minimum altitude ([lx200-extensions.md](lx200-extensions.md)).
 
 ### Endstop placement (four inputs: X- PA12, Y- PA11, Z- PC6, Z+ PB1)
 
@@ -192,10 +205,10 @@ share (below):
   `/ws` on the same origin, and TCP :4030 carries raw LX200 for Stellarium. No HTTPS, no project CA,
   nothing to install on the phone. Because the page is plain HTTP there is no service worker (the app
   loads from the bridge each time) and the browser gives it no GPS (see the Pages hop below).
-  Guards: `/ws`, `POST /api/wifi`, `POST /api/update` and `POST /api/sd/format` accept a browser request only when its
+  Guards: `/ws` and every `POST /api/*` (wifi, update, sd/format, cam, cam/capture, focus, focus/auto) accept a browser request only when its
   `Origin` is the bridge itself (`http://oae.local`, the station or access-point IP), so a page from
   another site open on the phone cannot drive the mount; `/api/*` also checks `Host` (anti DNS
-  rebinding). A device on the WiFi is stopped by the WiFi password, not by these checks. A TCP :4030
+  rebinding), and so does the camera's live view on :81. A device on the WiFi is stopped by the WiFi password, not by these checks. A TCP :4030
   connection whose first byte is not `:`, `#` or `0x06` is closed (a web page cannot fetch it).
   At most 2 WebSocket and 2 TCP clients.
   The bridge pings each WebSocket client every 5 s and closes one that sent no frame for 12 s (a locked phone),
@@ -219,6 +232,21 @@ share (below):
   (202, `busy` until done; 409 while busy or while a capture runs, 503 with no card); it TRIMs the whole card, so it
   may take a while on a big card. FatFs here has no exFAT, so a new card over 32 GB shows `"error":"unformatted"`
   (after 3 failed mounts in a row) until it is formatted.
+- **Camera (`/api/cam`, live view on :81).** esp32-camera from the Arduino core (Apache-2.0), sensor detected at
+  init (OV5640, OV2640, OV3660 and the driver's others), JPEG, two frame buffers in PSRAM sized for the sensor's
+  largest frame. One camera task on core 0 owns the sensor: init (at boot; after a failure only on
+  `POST /api/cam {"init":true}`), settings, frame grabs, the MJPEG live view and captures. The live view
+  (`http://<bridge>:81/stream`, `multipart/x-mixed-replace`) is its own small raw-socket server, not the main httpd,
+  so a slow viewer (dropped when a frame has not gone out within 2 s) never holds up a page, a WebSocket STOP or the loop; one viewer,
+  another connection gets 503. `GET /api/cam` reports sensor, frame size, quality, exposure, gain, flips, viewer and
+  the last capture; `POST /api/cam` changes them (202, applied between frames). `POST /api/cam/capture` takes one
+  frame at the sensor's full resolution (coarser JPEG quality when the live view's does not fit the ~1 MB frame buffer)
+  and the SD task writes it as `DCIM/OAE_nnnn.jpg` (202 with the name; 503 with
+  no card); a format is refused meanwhile. No camera, or a failed init: `ok:false`, everything else works. The
+  driver's exposure ceiling is about one frame time (OV5640/OV3660: the frame length; OV2640: 1200 lines), about a
+  tenth of a second or less as computed from the driver source (not yet measured on the bench): live view of bright
+  targets, not long exposures (`camera-stack` is re-decided on that).
+  Socket budget: lwIP has 16 sockets; httpd takes 6 + 3, :4030 4, the live view 3.
 - **One arbiter for all clients (D6).** Web app(s), Stellarium and the bridge's own polls share the
   Robin link:
   - Client bytes are framed into `:…#` commands (and the `0x06` ACK query); other bytes are dropped,
@@ -233,11 +261,16 @@ share (below):
   - **STOP first.** `:Q#`, `:Qe#`, `:Qw#`, `:Qn#`, `:Qs#` are written at once, even with a reply in
     flight (the Robin answers in order and a STOP has no reply), and queued motion commands are
     dropped. Budget: within 20 ms of reaching the bridge.
+  - **A client's runs end with it.** When a client goes (disconnect, a WebSocket silent for 12 s, a kick), each jog
+    direction whose `:Me/:Mw/:Mn/:Ms#` it was the last to send to the Robin gets its `:Qe/:Qw/:Qn/:Qs#` written at
+    once (as a STOP), and a focus run it started with `:F+#`/`:F-#` is halted (the motor stops, which also ends an
+    autofocus run). A later `:Qx#`, `:Qa#`, `:FQ#` or `:Q#` from anyone clears what it stopped, so nothing is
+    stopped twice; a jog still queued when the client went was never sent and needs nothing.
   - **Target hold.** `:Sr`/`:Sd` hold the target for the sender until its `:MS`/`:CM` or 2 s
     (paused while the holder's command waits for a reply); another client's target commands wait,
     reads and moves pass.
   - A reply the Robin never gives is given up after 3 s and the link drains to 150 ms of silence; a
-    client that disconnects loses its queue; one that falls 16 commands behind is kicked.
+    client that disconnects loses its queue (and its runs, above); one that falls 16 commands behind is kicked.
   - Tunables (hold, caps, queue sizes, ports, pins, WiFi defaults) are compile-time constants in
     `bridge/include/BridgeConfig.hpp`: change, rebuild and flash.
 - **Status to the Robin (`:XN`).** The Robin stays a plain LX200 command server; the ESP32 polls it
@@ -249,12 +282,16 @@ share (below):
   | `:XNI<a.b.c.d>#` | IPv4 address | `1`, `0` if malformed |
   | `:XNN<ssid>#` | WiFi name, cut to 20 printable ASCII characters by the ESP32 (it must replace `#`, 0x06 and every other control byte, which the Robin's serial reader would drop or act on, with `?`); spaces are kept | `1` |
   | `:XNG#` | the Own WiFi choice from the LCD | `0#` Auto, `1#` On, `2#` Off |
+  | `:XNF<pos>,<m>#` | the bridge's focus motor: position in half steps, m 1 while moving (every 250 ms, its own period ahead of the rotation) | the LCD's focus orders since the last poll, `[S][Z]<n>#`: S stop, then Z set zero, then move by n (n may be 0), e.g. `0#`, `-120#`, `S0#` (repeated until confirmed), `Z40#`; `0#` without `FOCUS_ON_BRIDGE`; `#` if malformed |
 
   The bridge is not a pure byte pipe: its polls share the stream with client traffic, so it sends one
   only between complete commands, with one command in flight at a time (the Robin buffers up to `#`,
   and the `1`/`0` replies have no terminator, so a poll sent mid-command or before a reply has fully
   arrived would corrupt both). `:XN` is accepted on USB serial too; it is meant for the bridge port
   only (the values are bounded and only displayed).
+
+  An `:XNF` that gets no reply (Robin firmware without it) pauses that poll for 30 s instead of costing a 3 s
+  reply cap every 250 ms.
 
   The LCD's Settings > Network page shows the status and **No bridge** after 5 s without `:XNM`.
   The values are untrusted (the bridge is a trust boundary): the Robin checks digits, ranges and
@@ -265,17 +302,52 @@ share (below):
   on GitHub Pages (`pages/loc.html`, slice `webui-core`) that asks for GPS and hands the position back
   to the bridge page (`postMessage`, or a `#loc=` fragment redirect) to private addresses only
   (10/8, 172.16/12, 192.168/16, `*.local`, `http://`). It needs the phone to have internet; with none,
-  the site is typed (the board keeps the last one). Not built yet.
+  the site is typed (the board keeps the last one). The hop sends nothing until the user taps Send under the return address it shows, and the
+  reply carries back a one-time nonce the app made. It posts the fix only to the window that opened it (aimed
+  at its origin), and the app takes messages only from the Pages origin and that window. Publishing it needs the
+  GitHub Actions Pages source (branch deploys serve only `/` or `/docs`).
 
-- **Camera module and focus (decision 2026-11-26, docs only so far).** The ESP32-S3 CAM, its OV5640, a
-  ULN2003 board and the USB-C breakout sit in one magnetic module that snaps onto a kinematic ring left on
-  each eyepiece (`hardware/camera-cap/`). The focus 28BYJ-48 plugs into that ULN2003 and the ESP32 drives it
-  with 4 GPIOs (pins chosen per board in the bridge slice). The ESP32 then serves the LX200 focus commands
-  (`:F...`) from clients, and the LCD's Focus axis through the poll: the Robin queues LCD focus moves and the
-  ESP32 picks them up with its status poll. The Robin's own focus code stays as a fallback and the example
-  config switches it off when the bridge slice lands. Power: about 0.5 A ESP32 + 0.24 A motor = about 0.75 A
-  at 5.1 V from the module's own Mini-360, fed with 15 V (about 0.3 A) over the USB-C cable's VBUS
-  ([wiring.md](wiring.md)).
+- **Camera module and focus (decision 2026-11-26; camera since `camera-live`, focus since `focus-esp32`).** The ESP32-S3 CAM, its OV5640, a ULN2003 board and the
+  USB-C breakout sit in one magnetic module that snaps onto a kinematic ring left on each eyepiece
+  (`hardware/camera-cap/`). The focus 28BYJ-48 plugs into that ULN2003 and the ESP32 drives it (IN1..IN4 on
+  GPIO 1, 14, 21, 47; [wiring.md](wiring.md)). Power: about 0.5 A ESP32 + 0.24 A motor = about 0.75 A at 5.1 V
+  from the module's own Mini-360, fed with 15 V (about 0.3 A) over the USB-C cable's VBUS.
+  - **Motor (`bridge/src/hw/Focus`, `core/FocusStepper`).** Half steps from an `esp_timer` (never the loop), with
+    a start and stop ramp (800 half steps/s at rate 4, 1000/s^2); `:F1#`..`:F4#` pick 5, 20, 50 or 100 % of the
+    speed as on the Robin. Moves stay within 0..`kFocusMaxSteps` (100 000 by default; a fresh board starts at 50 000,
+    as OAT's focuser, so set zero at the racked-in end). The position (and the coil phase) goes to NVS when a move
+    ends or zero is set, never per step; the coils go low 0.5 s after a move. All in `BridgeConfig.hpp`.
+  - **LX200.** The bridge answers every `:F...` command and `:MXf<n>#` itself, with the firmware's reply forms
+    (`:Fp#` `nnn#`, `:FB#` `0`/`1`, `:FP<n>#` `1`, `:MXf<n>#` `1`, the rest silent): they never reach the Robin. The
+    effect is immediate, the reply waits for the client's earlier replies. `:Q#` stops the focus too (as the
+    firmware's stop-all; `:Qe#` etc. do not). A client's `:F+#`/`:F-#` run is halted when it disconnects. While an
+    autofocus run is live, `:XNF` reports moving the whole time (gaps between samples too), so an LCD click then is a
+    focus STOP. With `kFocusOnBridge` false they go to the Robin as before.
+  - **LCD.** With `FOCUS_ON_BRIDGE` (the robin_e3 example config; the Robin's own focuser off there, its code kept as
+    the fallback) the LCD's Focus axis shows the bridge's position from `:XNF` and is hidden after 5 s without it;
+    its Focus moves, STOP and Set Focus home are queued on the Robin and handed over in the `:XNF` reply (Set home
+    all leaves the bridge focus zero alone). The bridge's focus motion is not mount motion: while only it moves, the
+    LCD shows the STOP bar and a click stops just the focus (tracking goes on); a mount STOP stops the focus too.
+  - **`GET /api/focus`** returns `{"pos":n,"moving":bool,"target":n,"max":n}`. **`POST /api/focus`** with exactly
+    one of `{"move":n}` (relative), `{"to":n}` (absolute), `{"stop":true}`, `{"zero":true}` (halts and sets 0)
+    returns 200 `{"ok":true}`; else `{"ok":false,"error":...}`: 400 `invalid`, 403 `host`/origin, 503 `off` (focus
+    not on the bridge). The `:XNF` poll is in [lx200-extensions.md](lx200-extensions.md).
+  - **Autofocus (`bridge/src/hw/Autofocus`, `core/Autofocus`; since `autofocus`).** Its own task (core 0, priority 1:
+    above the SD task, below the camera task and httpd) sweeps the focuser from pos-range/2 to pos+range/2 (clamped to 0..max) every `step`, 5 to 41 positions.
+    At each it waits for rest, 0.3 s, then asks the camera task for a live view frame (two dropped first, so it began
+    after the move) and decodes only the centre 256x256 crop at full resolution to gray with the ROM's TJpgDec (the
+    sensor stays in JPEG at the user's size, exposure and gain; the live view keeps running). The brightest star there
+    (3x3 box after a hot-pixel filter; the aperture grows until the ring around it is flat; local ring background)
+    gives HFD = 2 x the flux-weighted mean radius (2.5 sigma for a Gaussian). HFD^2 against position is a parabola
+    for the V-curve's hyperbola: a weighted least-squares fit on the samples within 2.5x of the smallest HFD gives the
+    best position. Every sample and the final move are approached upward from 200 half steps below (backlash).
+    Fails cleanly back to the start position: `nostar` (fewer than 3 samples with a star), `saturated` (a fitted
+    sample's star >= 250), `nominimum` (smallest HFD at an end, a flat curve, no vertex inside), `frame`. `:Q#`, `:FQ#`,
+    the LCD's focus STOP and `POST /api/focus {"stop":true}` end it as `stopped` with no further move; another focus
+    move ends it as `interrupted`. **`POST /api/focus/auto`** `{"start":true,"range":n,"step":n}` → 202
+    `{"ok":true}`, `{"stop":true}` → 200 `{"ok":true}`; 400 `invalid`, 409 `busy` (a run, or the focus moving), 503
+    `off` / `nocam`. **`GET /api/focus/auto`** → `{"state":"idle|running|done|failed","samples":[[pos,hfd],...],
+    "best":n|null,"error":"..."}` (`error` only when failed). Phone updates wait while it runs.
 
 Open risks (spiked in the bridge slice): CORS on the ADS-B APIs from the ESP32 origin, Android
 Chrome's `.local` resolution, and WiFi throughput with the camera streaming.
@@ -285,17 +357,27 @@ Chrome's `.local` resolution, and WiFi throughput with the camera streaming.
 One plain web app (HTML, CSS, ES modules), served over plain HTTP by the ESP32 from its firmware image and loaded
 from it each time ("Add to Home Screen" is only a shortcut). There is no service worker (a plain-HTTP origin
 cannot register one) and no PWA install; offline works because the app lives on the bridge. No framework
-build step unless it earns its place. Today `app/` is the first-run page: connection state, Network form,
-default-password banner, saved-network list (add, remove, move up), SD card section (size, free space,
-format), Update form (EN/TR). The full pages come with slice `webui-core`.
+build step unless it earns its place. Pages (slice `webui-core`, they mirror the LCD, §3a): Status, Main menu (Track
+here / Stop tracking / STOP), Point (RA/Dec editors, catalog search, confirm with Alt, Az and Sun distance, GO / SYNC),
+Adjust (axis tabs, the LCD's step lists from `:XCA`, one-step moves, a hold-to-move pad, the bridge focuser and
+autofocus, Options), Camera (live view, settings, capture to SD) and Settings (Setup with the clock and site, Mount rows
+and the Own WiFi row from `:XC`, Network, SD card, Update). STOP (`:Q#`) is pinned on every page; the locks come
+from `:XU` (lx200-extensions.md). EN/TR, night theme. Modules: `lx.js` (LX200 link), `astro.js`, `catalog.js`,
+`app.js` (router, Status, menu, clock) and one module per page. `tools/astro_check.html` checks `astro.js`.
 
-- **Transport** behind one interface (`send(bytes)`, `onData`):
-  - Both phones (Chrome, Safari, Firefox): WebSocket `ws://` to `/ws` on the page's own origin.
+- **Transport:** WebSocket `ws://` to `/ws` on the page's own origin (all phones). The socket carries raw reply bytes,
+  so `lx.js` frames each reply by the command's shape (as `bridge/src/core/ReplyShape.cpp`), one reply-bearing command
+  in flight. The jog pad starts `:Me/:Mw/:Mn/:Ms#` and releases with the matching `:Qe/:Qw/:Qn/:Qs#` (`:Q#` would also
+  stop tracking) on pointer up, page hide and blur; the focus hold pad sends `:F4#` then `:F+#` (in) or `:F-#` (out)
+  and releases with `:FQ#` (taps and Go use `POST /api/focus`). The bridge stops a gone client's jog and focus run
+  (§6); the page also owes every stop it sends (a release, STOP, the held run's stop when the socket drops) until the
+  reply to a later command proves it went out, and writes the owed ones first on every reconnect. A STOP pressed with
+  the link down is latched that way and shown in a banner until it goes out.
 - **Setup:** time from the phone → firmware; GPS through the Pages hop (§6) or typed; homing; status.
 - **Manual:** jog pad with speed steps per axis, stop button always visible.
-- **GoTo:** offline catalog (bright stars, Messier, bright NGC/IC, named objects) + Sun, Moon
-  and planets computed on the phone (`astronomy-engine`); search, "visible now" filter,
-  reachability marked per object.
+- **GoTo:** offline catalog (Messier and about 120 bright stars, J2000, precessed to date) + Sun, Moon (topocentric)
+  and planets computed on the phone (`astro.js`, own code: JPL approximate Keplerian elements, truncated Meeus lunar
+  series; a few arc-minutes); search, "above the horizon" filter.
 - **Planes:** with internet, adsb.lol / airplanes.live within a radius → list, select → poll
   every few seconds, dead-reckon between fixes, stream target updates to the mount.
 - **Settings:** every firmware setting (§3) with stock defaults and reset; site; Sun avoidance;
@@ -321,4 +403,9 @@ are specified in `plans/bridge-webui/design.md` §11 (the rows marked – follow
 | – | `webui-core`: the pages (Status, Point, Adjust, Settings, ...), Pages location hop, EN/TR | after `fw-ui-protocol`, `bridge-core` |
 | – | `camera-stack`: ESP32 stacking, preview, phone stretch | after `camera-live` (re-decided if the camera test says so) |
 | – | `focus-esp32`: the bridge drives the camera module's focus motor, LCD focus queue | after `bridge-core` |
+| – | `autofocus`: HFD V-curve sweep on the bridge, `/api/focus/auto` | after `camera-live`, `focus-esp32` |
 | later | `planes` (ADS-B), MPU-6050 ALT, built-in object list | |
+
+Shipped in v0.11.0: `fw-ui-protocol`, `camera-live`, `webui-core`, `focus-esp32` and `autofocus`, on top of `bridge-core`
+(v0.9.0) and slices 0-4. Open: `camera-stack` (to be re-decided: the OV5640 exposes about one frame, 60-110 ms, through
+the driver, so stacking faint objects needs longer exposures or another sensor) and `planes`.

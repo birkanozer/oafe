@@ -12,6 +12,39 @@ const char *zero(Shape s)
 {
     return s == Shape::Hash ? "0#" : "0";
 }
+
+// Marks a slot whose own text is the reply (a LocalResponder answer); compared by address only.
+const char kOwnText[] = "";
+
+constexpr char kDirs[]    = "ewns";
+const char *const kQx[4] = {":Qe#", ":Qw#", ":Qn#", ":Qs#"};
+
+// The jog direction (index in kDirs) of a command as the firmware's Movement parser reads it: the letter right after
+// ":M", or after an 'S' it consumed (:MSe# slews east), anything after ignored. -1: not a jog.
+int jogDir(const char *cmd, size_t len)
+{
+    if (len < 3 || cmd[0] != ':' || cmd[1] != 'M')
+        return -1;
+    size_t i = cmd[2] == 'S' ? 3 : 2;
+    if (i >= len)
+        return -1;
+    const char *d = std::strchr(kDirs, cmd[i]);
+    return d && *d ? static_cast<int>(d - kDirs) : -1;
+}
+
+// As core/FocusApi's focusLx reads :F...: 1 a run (:F+#, :F-#, also :Fn+#), 2 a halt (:FQ#, :FnQ#), else 0.
+int focusKind(const char *cmd, size_t len)
+{
+    const size_t end = cmd[len - 1] == '#' ? len - 1 : len;
+    if (end < 3 || cmd[0] != ':' || cmd[1] != 'F')
+        return 0;
+    size_t i = 2;
+    if (cmd[i] >= '1' && cmd[i] <= '4')
+        ++i;
+    if (i >= end)
+        return 0;
+    return cmd[i] == '+' || cmd[i] == '-' ? 1 : cmd[i] == 'Q' ? 2 : 0;
+}
 }  // namespace
 
 void Arbiter::submit(ClientId c, const char *cmd, size_t len)
@@ -24,10 +57,25 @@ void Arbiter::submit(ClientId c, const char *cmd, size_t len)
         // R20: out at once, even with a reply in flight. The Robin answers strictly in order and a STOP has no reply,
         // so the reply in flight is still framed and goes to its owner.
         robin_.write(cmd, len);
+        if (local_ && len == 3 && std::memcmp(cmd, ":Q#", 3) == 0)
+            local_->stopAll();
+        noteStop(cmd, len);
         return;
     }
     if (c >= kClients)
         return;
+    if (local_)
+    {
+        char r[kCmd];
+        const int n = local_->answer(cmd, len, r, sizeof(r));
+        if (n >= 0)
+        {
+            noteFocus(c, cmd, len);
+            if (n > 0)  // its effect is done; the reply waits its turn like a canned one
+                enqueue(c, r, static_cast<size_t>(n) < sizeof(r) ? static_cast<size_t>(n) : sizeof(r), kOwnText);
+            return;
+        }
+    }
     // R10: :XN is the bridge's own status channel; a client may not speak on it.
     const bool xn      = c != 0 && len >= 3 && std::memcmp(cmd, ":XN", 3) == 0;
     const char *canned = xn ? zero(replyShape(cmd, len)) : localReply(cmd, len);
@@ -108,6 +156,23 @@ void Arbiter::disconnect(ClientId c)
 
 void Arbiter::drop(ClientId c)
 {
+    if (c != 0)
+    {
+        for (int d = 0; d < 4; ++d)
+            if (jog_[d] == c)
+            {
+                jog_[d] = 0;
+                robin_.write(kQx[d], 4);  // as a STOP (R20): silent, so safe with a reply in flight
+            }
+        if (focusRun_ == c)
+        {
+            focusRun_ = 0;
+            if (local_)
+                local_->stopAll();
+            else
+                robin_.write(":FQ#", 4);  // silent too
+        }
+    }
     q_[c].count = 0;
     if (held_ && holder_ == c)
         held_ = false;
@@ -249,10 +314,14 @@ void Arbiter::flushCanned()
         Queue &q = q_[c];
         while (q.count && q.items[q.head].canned && !(busy_ && !drain_ && owner_ == c) && !(kickedMask_ & (1u << c)))
         {
-            const char *r = q.items[q.head].canned;
-            q.head        = static_cast<uint8_t>((q.head + 1) % kSlots);
+            const Cmd &item = q.items[q.head];
+            const bool own  = item.canned == kOwnText;
+            char r[kCmd];  // copied out: the reply callback may submit, which reuses the slot
+            const size_t n = own ? item.len : std::strlen(item.canned);
+            std::memcpy(r, own ? item.text : item.canned, n);
+            q.head = static_cast<uint8_t>((q.head + 1) % kSlots);
             --q.count;
-            sink_.reply(c, r, std::strlen(r));
+            sink_.reply(c, r, n);
         }
     }
 }
@@ -314,6 +383,11 @@ void Arbiter::send(ClientId c, uint32_t now)
     --q.count;
 
     robin_.write(cmd.text, cmd.len);
+    const int dir = jogDir(cmd.text, cmd.len);
+    if (dir >= 0)
+        jog_[dir] = c;
+    noteStop(cmd.text, cmd.len);  // :Qa# comes this way
+    noteFocus(c, cmd.text, cmd.len);  // no local responder: the Robin runs the focus
     if (isMotion(cmd.text, cmd.len))
     {
         motionSent_ = true;
@@ -355,6 +429,29 @@ void Arbiter::deliver()
 {
     if (!orphan_ && got_ > 0 && got_ <= kReply)
         sink_.reply(owner_, reply_, got_);
+}
+
+// A stop went out (from anyone): the runs it ended are nobody's any more. :Q# ends all, :Qa# every jog, :Qx# its one.
+void Arbiter::noteStop(const char *cmd, size_t len)
+{
+    if (len < 3 || cmd[0] != ':' || cmd[1] != 'Q')
+        return;
+    if (len == 3 && cmd[2] == '#')
+        focusRun_ = 0;
+    const bool all = (len == 3 && cmd[2] == '#') || (len == 4 && cmd[2] == 'a' && cmd[3] == '#');
+    const char *d  = len == 4 && cmd[3] == '#' ? std::strchr(kDirs, cmd[2]) : nullptr;
+    for (int i = 0; i < 4; ++i)
+        if (all || (d && *d && d - kDirs == i))
+            jog_[i] = 0;
+}
+
+void Arbiter::noteFocus(ClientId c, const char *cmd, size_t len)
+{
+    const int k = focusKind(cmd, len);
+    if (k == 1)
+        focusRun_ = c;
+    else if (k == 2)
+        focusRun_ = 0;  // halted, whoever ran it
 }
 
 void Arbiter::drain(uint32_t from)
