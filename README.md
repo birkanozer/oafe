@@ -21,7 +21,7 @@ Design and roadmap: [docs/architecture.md](docs/architecture.md). Wiring:
 |---|---|
 | `firmware/` | OAT firmware fork, STM32 port (PlatformIO, Arduino/STM32duino) |
 | `bridge/` | ESP32-S3 CAM WiFi bridge: phone hotspot or own access point (PlatformIO, Arduino) |
-| `app/` | Phone PWA (English / Turkish) |
+| `app/` | Phone web app (English / Turkish), served by the bridge over plain HTTP |
 | `hardware/` | Printed parts: endstop brackets and cams, camera module with eyepiece rings, focus motor mount |
 | `backup/` | Factory flash image of the board (git-ignored) |
 
@@ -46,7 +46,47 @@ cd firmware
 ..\.venv\Scripts\pio.exe test -e native             # host unit tests
 ```
 
-Full gate (native tests + `robin_e3` build), from the repo root: `bash tools/gate.sh`.
+Full gate (firmware and bridge native tests, `robin_e3` and `esp32s3cam` builds), from the repo root:
+`bash tools/gate.sh`.
+
+## Bridge: first run, Stellarium, updates
+
+The ESP32 bridge serves the app over plain HTTP: no HTTPS, no certificates, nothing to install on the phone.
+Own WiFi is **On** by default, so a fresh bridge starts its own access point.
+
+1. Power the bridge and join the WiFi **`OAE-Bridge`**, password **`oae12345`** (the fixed default, the same on
+   every unit).
+2. Open **`http://192.168.4.1`** (or `http://oae.local`) in Safari, Chrome or Firefox. The app shows a banner
+   "WiFi password is the default" until you change it.
+3. **Change the WiFi password** on the Network page (anyone on the WiFi can drive the mount). The access point
+   restarts with the new password a moment later, so your phone drops off and must rejoin with it. To use your
+   phone's hotspot as well, enter its name and password on the same page: the bridge starts joining it within a
+   second or so (no reboot) and keeps the credentials across reboots. With Own WiFi **On** (the default) the access
+   point stays up beside the hotspot; **Auto** tries the hotspot first and starts the access point after about 20 s
+   without it; **Off** is hotspot only. Own WiFi is set on the LCD under Settings > Network.
+
+- **Several clients at once.** The web app and Stellarium share the mount: the bridge sends one command at a time
+  to the board, STOP always goes first, and a GoTo target (`:Sr`, `:Sd`, then `:MS`) is held for its sender for 2 s.
+  Up to 2 browser pages and 2 Stellarium connections.
+- **Stellarium** (Mobile or desktop): telescope type Meade LX200, host the bridge's IP, port **4030**.
+- **Location.** A plain-HTTP page gets no GPS from the browser. The app gets it through one GitHub Pages page when
+  the phone has internet; otherwise type the site (the board remembers the last one). Not built yet, see
+  `docs/architecture.md` §6.
+- **Updates from the phone, no PC.** Put the bridge firmware (`firmware.bin`, from `pio run -e esp32s3cam`) and the
+  app image (`littlefs.bin`, from `bash bridge/tools/build_fs.sh`) on the phone, open the app's Update form, pick the
+  file, upload. The bridge checks the file type, keeps the old image on a wrong one, and reboots after a good one.
+- **Build and flash** (once over USB, the board's own USB-C port with the Robin link cable unplugged; first read the
+  safety note below):
+
+  ```powershell
+  cd bridge
+  ..\.venv\Scripts\pio.exe run -e esp32s3cam -t upload   # build and flash
+  ..\.venv\Scripts\pio.exe test -e native                # host unit tests (.tools\mingw64\bin on PATH)
+  ```
+
+  Pins, ports, the default WiFi name and password and other tunables are constants in
+  `bridge/include/BridgeConfig.hpp` (rebuild and flash to change). Wiring: `docs/wiring.md` "ESP32-S3 CAM bridge"
+  (the ESP32 end of the Robin link is GPIO41 RX, GPIO42 TX).
 
 ## Onboard screen
 

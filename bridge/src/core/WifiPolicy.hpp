@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "BridgeConfig.hpp"
 #include "core/XnPoller.hpp"
 
 // WiFi policy (docs/architecture.md section 6): Off = phone hotspot only, retried forever; On = own access point always;
@@ -18,9 +19,9 @@ struct WifiInputs
 
 enum class WifiAction : uint8_t { None, StartSta, StartAp, StopAp };
 
-constexpr const char *kDefaultApSsid = "OAE-Bridge";
-constexpr const char *kDefaultApPass = "oae12345";
-constexpr uint32_t kStaTimeoutMs     = 20000;
+constexpr const char *kDefaultApSsid = cfg::kApSsid;
+constexpr const char *kDefaultApPass = cfg::kApPassDefault;
+constexpr uint32_t kStaTimeoutMs     = cfg::kStaTimeoutMs;
 
 bool validApPass(const char *pass);                      // WPA2: 8..63 printable ASCII chars (0x20..0x7E)
 bool validStaCreds(const char *ssid, const char *pass);  // ssid 1..32 chars; pass empty (open hotspot) or 8..63

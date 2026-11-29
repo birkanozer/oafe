@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [v0.9.0] - 2026-11-29
+
+### Added
+
+- ESP32-S3 bridge (`bridge/`), first full build, host-tested and booted on the board (own access point up); not yet bench-tested with a phone and the Robin: it serves the app over plain HTTP at `http://oae.local` or `http://<ip>` (no HTTPS, no certificates, nothing to install on the phone) and carries the mount's LX200 commands over a WebSocket (`/ws`) and over TCP :4030 for Stellarium. Phones and Stellarium share the mount at once: the bridge sends one command at a time to the board, STOP always goes first, a GoTo target is held for the client that set it (2 s), and a silent or vanished client never stalls the others. Up to 2 browser pages and 2 Stellarium connections.
+- Own WiFi default name and password: **`OAE-Bridge`** / **`oae12345`**. First run: join it, open `http://192.168.4.1` (or `http://oae.local`) and change the password on the Network page, where the phone hotspot name and password are also stored; a banner warns while the default password is in use. Own WiFi stays **On** by default.
+- App page (`app/`, English and Turkish): connection state, Network form, default-password banner, version mismatch warning and an Update form.
+- Updates from the phone with no PC: upload the bridge firmware `.bin` or the app's LittleFS image on the Update form (`/api/update`); a wrong file is refused and the old image keeps running. `bridge/tools/build_fs.sh` builds the app image.
+- One config header, `bridge/include/BridgeConfig.hpp`, holds the bridge's pins and tunables (rebuild and flash to change). The ESP32 end of the Robin link is GPIO41 (RX) and GPIO42 (TX).
+- A page from another website open on the phone cannot drive the mount: the WebSocket and the update and WiFi calls accept a browser only from the bridge's own address, and TCP :4030 closes connections that do not start like LX200.
+
+### Changed
+
+- Updates refuse while the mount was moving in the last 5 s, an upload is capped at 120 s, and the bridge's built-in page (shown when no app is loaded) has its own update form, so a failed app upload never needs a PC.
+- Docs: the bridge is plain HTTP with no certificate authority (replaces the HTTPS/WSS plan), phone GPS is planned through one GitHub Pages page or typed, and several clients share the link (replaces one client at a time). `bridge/CLAUDE.md` added.
+
 ## [v0.8.1] - 2026-11-29
 
 ### Fixed

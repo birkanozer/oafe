@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "BridgeConfig.hpp"
 #include "core/ReplyShape.hpp"
 
 // Shares the one Robin serial link between the bridge and its clients (design section 6): one command in flight,
@@ -33,33 +34,41 @@ struct ClientSink
 class Arbiter
 {
   public:
-    static constexpr uint8_t kClients = 5;  // ids 0..4
-    static constexpr uint8_t kQueue   = 8;  // real commands per client; over -> refused in turn (silent non-motion: kept)
+    static constexpr uint8_t kClients = 1 + cfg::kMaxWsClients + cfg::kMaxTcpClients;  // ids 0..4 by default
+    // real commands per client; over -> refused in turn (silent non-motion: kept)
+    static constexpr uint8_t kQueue = cfg::kQueue;
     // ponytail: refusals and silent non-motion commands past kQueue wait in the slots above it; a client that submits
     // one more with kSlots waiting is kicked (R18, ClientSink::kick). Raise kSlots if a real client ever pipelines that deep.
-    static constexpr uint8_t kSlots = 16;
+    static constexpr uint8_t kSlots = cfg::kSlots;
     static constexpr size_t kCmd    = 31;  // longest command, as the framer
     // ponytail: :SC's long form is ~57 bytes; a longer reply is consumed to its end and dropped. Raise if :XC rows outgrow it.
     static constexpr size_t kReply        = 128;
-    static constexpr uint32_t kHoldMs = 2000;
+    static constexpr uint32_t kHoldMs = cfg::kHoldMs;
     // R20: silence never ends a known-shape reply (the Robin reads nothing while it decelerates after :Q#); only this
     // cap does, then the link drains to kSilenceMs of silence.
     // ponytail: 3 s is a guess at the Robin's worst reply time, deceleration included; a reply later than cap + 150 ms
     // lands on the next command. Tune from the spike bench (worst-case reply time, deafness after :Q# at slew speed).
-    static constexpr uint32_t kReplyCapMs = 3000;
+    static constexpr uint32_t kReplyCapMs = cfg::kReplyCapMs;
     // An Unknown ends on '#' or kSilenceMs of silence, capped at kUnknownCapMs while bytes trickle.
     // ponytail: an Unknown sent while the Robin is still deaf from a STOP ends on that silence, and its late reply can
     // land on the next command. Ceiling: Unknowns are rare (the app sends only table commands). Upgrade: refuse Unknowns
     // locally until a later command is answered after a STOP.
-    static constexpr uint32_t kUnknownCapMs = 1000;
-    static constexpr uint32_t kSilenceMs    = 150;
+    static constexpr uint32_t kUnknownCapMs = cfg::kUnknownCapMs;
+    static constexpr uint32_t kSilenceMs    = cfg::kSilenceMs;
 
     Arbiter(RobinPort &robin, ClientSink &sink) : robin_(robin), sink_(sink) {}
     void submit(ClientId c, const char *cmd, size_t len);  // a complete command from a framer
     void disconnect(ClientId c);
+    // A transport ending client c from inside a ClientSink callback (e.g. its reply could not be queued): only sets a
+    // flag, so it is safe there. Before anything else is sent, c's queue is dropped and its reply in flight discarded,
+    // as disconnect() does; the transport must stop feeding c.
+    void kicked(ClientId c);
     void onRobinBytes(const uint8_t *p, size_t n, uint32_t nowMs);
     void tick(uint32_t nowMs);  // timeouts, next send
     bool idle() const;          // nothing in flight or queued (bridge polls only then)
+    // No client command queued or in flight (the bridge's own polls do not count) and no motion command sent in the
+    // last `ms`. Gate for a reboot after an update.
+    bool quiet(uint32_t nowMs, uint32_t ms) const;
 
   private:
     struct Cmd
@@ -80,9 +89,12 @@ class Arbiter
     void expire(uint32_t now);
     void pump(uint32_t now);
     void flushCanned();
+    void settleKicks();
     void dropMotion();
+    void expireTarget(ClientId c);
     bool blocked(ClientId c) const;
     void send(ClientId c, uint32_t now);
+    void finish(uint32_t now);
     void deliver();
     void drain(uint32_t from);
 
@@ -90,6 +102,9 @@ class Arbiter
     ClientSink &sink_;
     Queue q_[kClients];
     ClientId rr_ = 0;  // last client (1..4) served
+    uint8_t kickedMask_ = 0;  // bit c: kicked() from a callback, not dropped yet
+    bool motionSent_    = false;
+    uint32_t motionMs_  = 0;  // last motion command sent
 
     // the command in flight
     bool busy_       = false;
@@ -106,6 +121,7 @@ class Arbiter
     // target hold
     bool held_       = false;
     ClientId holder_ = 0;
-    uint32_t holdMs_ = 0;
+    uint32_t holdMs_ = 0;  // hold start, moved later by the holder's time in flight (R24)
+    uint32_t holdStartMs_ = 0;  // hold start, fixed: the absolute cap counts from here
 };
 }  // namespace bridge

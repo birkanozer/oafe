@@ -67,6 +67,34 @@ void Arbiter::enqueue(ClientId c, const char *cmd, size_t len, const char *canne
     ++q.count;
 }
 
+void Arbiter::kicked(ClientId c)
+{
+    if (c < kClients)
+        kickedMask_ = static_cast<uint8_t>(kickedMask_ | (1u << c));
+}
+
+void Arbiter::settleKicks()
+{
+    for (ClientId c = 0; kickedMask_ && c < kClients; ++c)
+    {
+        if (kickedMask_ & (1u << c))
+        {
+            kickedMask_ = static_cast<uint8_t>(kickedMask_ & ~(1u << c));
+            drop(c);
+        }
+    }
+}
+
+bool Arbiter::quiet(uint32_t nowMs, uint32_t ms) const
+{
+    if (busy_ && owner_ != 0)
+        return false;
+    for (ClientId c = 1; c < kClients; ++c)
+        if (q_[c].count)
+            return false;
+    return !motionSent_ || nowMs - motionMs_ >= ms;
+}
+
 void Arbiter::disconnect(ClientId c)
 {
     if (c < kClients)
@@ -120,7 +148,7 @@ void Arbiter::onRobinBytes(const uint8_t *p, size_t n, uint32_t nowMs)
         }
         if (done)
         {
-            busy_ = false;
+            finish(nowMs);
             deliver();
         }
     }
@@ -145,21 +173,33 @@ bool Arbiter::idle() const
 
 void Arbiter::expire(uint32_t now)
 {
-    if (held_ && now - holdMs_ >= kHoldMs)
-        held_ = false;
+    // R24: paused while the holder waits for a reply. Never ended while the holder has a command in flight (another
+    // client's :Sr/:Sd would then slip in before its :MS and mix the targets).
+    if (held_ && !(busy_ && owner_ == holder_))
+    {
+        if (now - holdMs_ >= kHoldMs)
+            held_ = false;
+        else if (now - holdStartMs_ >= kHoldMs + kReplyCapMs)
+        {
+            // Absolute cap from the hold start, so back-to-back commands in flight cannot hold the target forever. The
+            // holder's queued :MS/:CM would slew to a target others may now change: refused, as a STOP drops them.
+            held_ = false;
+            expireTarget(holder_);
+        }
+    }
     if (!busy_)
         return;
     if (drain_)
     {
         if (now - lastMs_ >= kSilenceMs)
-            busy_ = false;
+            finish(now);
         return;
     }
     if (shape_ == Shape::Unknown)
     {
         if (now - lastMs_ >= kSilenceMs)  // its own silence: a normal end, no drain needed
         {
-            busy_ = false;
+            finish(now);
             deliver();
         }
         else if (now - sentMs_ >= kUnknownCapMs)  // capped while bytes still trickle: deliver what came, then drain
@@ -176,7 +216,9 @@ void Arbiter::pump(uint32_t now)
 {
     for (;;)
     {
+        settleKicks();  // a client kicked inside deliver() or flushCanned() never gets its next head sent
         flushCanned();
+        settleKicks();
         if (busy_)
             return;
         ClientId next = 0;  // every head is a real command now
@@ -200,7 +242,7 @@ void Arbiter::flushCanned()
     for (ClientId c = 0; c < kClients; ++c)
     {
         Queue &q = q_[c];
-        while (q.count && q.items[q.head].canned && !(busy_ && !drain_ && owner_ == c))
+        while (q.count && q.items[q.head].canned && !(busy_ && !drain_ && owner_ == c) && !(kickedMask_ & (1u << c)))
         {
             const char *r = q.items[q.head].canned;
             q.head        = static_cast<uint8_t>((q.head + 1) % kSlots);
@@ -236,6 +278,21 @@ void Arbiter::dropMotion()
     }
 }
 
+// The hold cap fired: c's queued target ends answer failure in their own shape instead of going out.
+void Arbiter::expireTarget(ClientId c)
+{
+    Queue &q = q_[c];
+    for (uint8_t i = 0; i < q.count; ++i)
+    {
+        Cmd &cmd = q.items[(q.head + i) % kSlots];
+        if (!cmd.canned && endsTarget(cmd.text, cmd.len))
+        {
+            const Shape s = replyShape(cmd.text, cmd.len);
+            cmd.canned    = s == Shape::GotoReply ? "1Target expired#" : zero(s);
+        }
+    }
+}
+
 bool Arbiter::blocked(ClientId c) const
 {
     const Queue &q = q_[c];
@@ -252,8 +309,15 @@ void Arbiter::send(ClientId c, uint32_t now)
     --q.count;
 
     robin_.write(cmd.text, cmd.len);
+    if (isMotion(cmd.text, cmd.len))
+    {
+        motionSent_ = true;
+        motionMs_   = now;
+    }
     if (isTargetSet(cmd.text, cmd.len))
     {
+        if (!held_ || holder_ != c)
+            holdStartMs_ = now;  // a new hold; the holder re-sending :Sr/:Sd does not restart the cap
         held_   = true;
         holder_ = c;
         holdMs_ = now;
@@ -271,6 +335,15 @@ void Arbiter::send(ClientId c, uint32_t now)
     sentMs_ = lastMs_ = now;
     got_              = 0;
     hashes_           = 0;
+}
+
+// The command in flight is over. R24: the holder's time in flight does not count against its target hold, so a slow
+// reply under kReplyCapMs cannot let another client's target in between the holder's :Sr/:Sd and its :MS/:CM.
+void Arbiter::finish(uint32_t now)
+{
+    busy_ = false;
+    if (held_ && owner_ == holder_)
+        holdMs_ += now - sentMs_;
 }
 
 void Arbiter::deliver()

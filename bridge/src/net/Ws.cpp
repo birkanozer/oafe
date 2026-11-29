@@ -1,0 +1,457 @@
+#include "net/Ws.hpp"
+
+#include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <lwip/sockets.h>
+
+#include <cerrno>
+#include <cstring>
+
+#include "BridgeConfig.hpp"
+#include "core/Lx200Framer.hpp"
+#include "core/OriginCheck.hpp"
+#include "core/UpgradeGate.hpp"
+#include "net/NetView.hpp"
+
+namespace bridge::ws
+{
+namespace
+{
+constexpr ClientId kFirstId    = 1;
+constexpr uint32_t kRepostMs   = 100;  // a flush work item not run by then is posted again (the server's ctrl mailbox drops when full)
+
+// ---- shared between the server task and the loop task (under `lock`) ----
+struct Out
+{
+    uint8_t len;
+    char data[Arbiter::kReply];
+};
+struct Slot
+{
+    bool open   = false;  // granted to a session and not closed yet
+    uint8_t gen = 0;      // bumped at every grant: bytes and replies of an earlier session never reach the next one
+    int fd      = -1;
+    // Replies for the current generation, sent by the server task in order (one flush work item drains them all).
+    Out out[cfg::kWsOutbox];
+    uint8_t outHead  = 0;
+    uint8_t outCount = 0;
+    bool closeReq    = false;  // kicked: close the session after what is queued
+    bool flushPosted = false;  // a flush work item is (believed to be) in the server's queue
+};
+portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+Slot slots[cfg::kMaxWsClients];
+
+struct Chunk  // server task -> loop: client bytes
+{
+    uint8_t slot;
+    uint8_t gen;
+    uint8_t len;
+    uint8_t data[61];
+};
+constexpr UBaseType_t kInboxDepth = 32;
+QueueHandle_t inbox               = nullptr;
+
+httpd_handle_t server = nullptr;
+
+// ---- server task only ----
+enum class Verdict : uint8_t { Pending, NotWs, Forbidden, Busy, Granted };
+struct Session
+{
+    UpgradeGate gate;
+    Verdict verdict = Verdict::Pending;
+};
+Session sessions[CONFIG_LWIP_MAX_SOCKETS];
+int currentFd = -1;  // the session the server last read from: the one whose request it is matching now
+uint8_t frame[512];  // one WebSocket frame; a bigger one closes the client (LX200 commands are <= 31 bytes)
+
+Session *session(int fd)
+{
+    const int i = fd - LWIP_SOCKET_OFFSET;
+    return i >= 0 && i < CONFIG_LWIP_MAX_SOCKETS ? &sessions[i] : nullptr;
+}
+
+Verdict verdictOf(int fd)
+{
+    const Session *s = session(fd);
+    return s ? s->verdict : Verdict::Pending;
+}
+
+// The session's first request has ended its header block: judge it once.
+void decide(int fd, Session &s)
+{
+    if (!s.gate.wsPath())
+    {
+        s.verdict = Verdict::NotWs;
+        return;
+    }
+    const netview::View v       = netview::read();
+    const UpgradeGate::Origin o = s.gate.origin();
+    if (o == UpgradeGate::Origin::Unreadable ||
+        !originAllowed(o == UpgradeGate::Origin::Present ? s.gate.originValue() : nullptr, v.staIp, v.apIp))
+    {
+        s.verdict = Verdict::Forbidden;
+        return;
+    }
+    s.verdict = Verdict::Busy;
+    portENTER_CRITICAL(&lock);
+    for (Slot &slot : slots)
+    {
+        if (!slot.open)
+        {
+            slot.open     = true;
+            slot.fd       = fd;
+            slot.outHead  = 0;
+            slot.outCount = 0;
+            slot.closeReq = false;
+            ++slot.gen;
+            s.verdict = Verdict::Granted;
+            break;
+        }
+    }
+    portEXIT_CRITICAL(&lock);
+}
+
+int recvHook(httpd_handle_t, int fd, char *buf, size_t len, int flags)
+{
+    if (buf == nullptr)
+        return HTTPD_SOCK_ERR_INVALID;
+    const int n = recv(fd, buf, len, flags);
+    if (n < 0)
+        return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR ? HTTPD_SOCK_ERR_TIMEOUT : HTTPD_SOCK_ERR_FAIL;
+    currentFd  = fd;
+    Session *s = session(fd);
+    if (s && n > 0 && !(flags & MSG_PEEK) && !s->gate.done())
+    {
+        s->gate.feed(buf, static_cast<size_t>(n));
+        if (s->gate.done())
+            decide(fd, *s);
+    }
+    return n;
+}
+
+bool slotOf(int fd, uint8_t &index, uint8_t &gen)
+{
+    bool found = false;
+    portENTER_CRITICAL(&lock);
+    for (uint8_t i = 0; i < cfg::kMaxWsClients; ++i)
+    {
+        if (slots[i].open && slots[i].fd == fd)
+        {
+            index = i;
+            gen   = slots[i].gen;
+            found = true;
+            break;
+        }
+    }
+    portEXIT_CRITICAL(&lock);
+    return found;
+}
+
+// Server task work: sends the slot's queued replies in order, then closes it if kicked. Runs where onClose runs, so the
+// fd it reads under the lock is still that session's.
+void flush(void *arg)
+{
+    const uint8_t i = static_cast<uint8_t>(reinterpret_cast<uintptr_t>(arg));
+    if (i >= cfg::kMaxWsClients)
+        return;
+    for (;;)
+    {
+        Out out;
+        portENTER_CRITICAL(&lock);
+        Slot &s      = slots[i];
+        const int fd = s.fd;
+        if (!s.open || s.outCount == 0)
+        {
+            const bool closeIt = s.open && s.closeReq;
+            s.flushPosted      = false;
+            portEXIT_CRITICAL(&lock);
+            if (closeIt)
+                shutdown(fd, SHUT_RDWR);  // the server then reads EOF and ends the session (onClose); no mailbox needed
+            return;
+        }
+        out       = s.out[s.outHead];
+        s.outHead = static_cast<uint8_t>((s.outHead + 1) % cfg::kWsOutbox);
+        --s.outCount;
+        portEXIT_CRITICAL(&lock);
+        httpd_ws_frame_t f{};
+        f.type    = HTTPD_WS_TYPE_TEXT;
+        f.payload = reinterpret_cast<uint8_t *>(out.data);
+        f.len     = out.len;
+        if (httpd_ws_send_frame_async(server, fd, &f) != ESP_OK)
+        {
+            portENTER_CRITICAL(&lock);
+            s.outCount    = 0;
+            s.flushPosted = false;
+            portEXIT_CRITICAL(&lock);
+            shutdown(fd, SHUT_RDWR);  // a lost reply would shift every later one: end the client
+            return;
+        }
+    }
+}
+
+// ---- loop task only ----
+struct Peer
+{
+    uint8_t gen     = 0;
+    bool live       = false;  // false once closed or kicked: its bytes are dropped until a new generation opens the slot
+    uint32_t postMs = 0;      // when the last flush work item was posted
+    Lx200Framer framer;
+};
+Peer peers[cfg::kMaxWsClients];
+
+ClientId idOf(uint8_t index)
+{
+    return static_cast<ClientId>(kFirstId + index);
+}
+
+void adopt(uint8_t index, uint8_t gen, Arbiter &arbiter)
+{
+    Peer &p = peers[index];
+    arbiter.disconnect(idOf(index));  // whatever the previous session left
+    p.gen      = gen;
+    p.live     = true;
+    p.framer   = Lx200Framer{};
+}
+
+// Posts a flush work item when the slot has something to do and none is pending, or the pending one went stale.
+void ensureFlush(uint8_t index)
+{
+    const uint32_t now = millis();
+    Peer &p            = peers[index];
+    portENTER_CRITICAL(&lock);
+    Slot &s         = slots[index];
+    const bool post = s.open && (s.outCount || s.closeReq) && (!s.flushPosted || now - p.postMs >= kRepostMs);
+    if (post)
+        s.flushPosted = true;
+    portEXIT_CRITICAL(&lock);
+    if (!post)
+        return;
+    p.postMs = now;
+    if (httpd_queue_work(server, flush, reinterpret_cast<void *>(static_cast<uintptr_t>(index))) != ESP_OK)
+    {
+        portENTER_CRITICAL(&lock);
+        slots[index].flushPosted = false;  // retried on the next poll
+        portEXIT_CRITICAL(&lock);
+    }
+}
+}  // namespace
+
+void attach(httpd_handle_t hd)
+{
+    server = hd;
+}
+
+esp_err_t onOpen(httpd_handle_t hd, int fd)
+{
+    Session *s = session(fd);
+    if (s == nullptr)
+        return ESP_FAIL;
+    *s = Session{};
+    return httpd_sess_set_recv_override(hd, fd, recvHook);
+}
+
+// Every session end passes here: client close, keepalive timeout, LRU purge, a handler's ESP_FAIL, a kick.
+void onClose(httpd_handle_t, int fd)
+{
+    portENTER_CRITICAL(&lock);
+    for (Slot &slot : slots)
+    {
+        if (slot.open && slot.fd == fd)
+        {
+            slot.open     = false;
+            slot.fd       = -1;
+            slot.outCount = 0;
+            slot.closeReq = false;
+        }
+    }
+    portEXIT_CRITICAL(&lock);
+    if (Session *s = session(fd))
+        *s = Session{};
+    if (currentFd == fd)
+        currentFd = -1;
+    close(fd);  // a custom close_fn must close the socket itself
+}
+
+// Also called by httpd_register_uri_handler's duplicate check, outside any session: currentFd is then -1 or a closed
+// session's, whose verdict is Pending, so the answer there is fixed.
+bool match(const char *reference, const char *uri, size_t len)
+{
+    const bool isWs = len == 3 && std::memcmp(uri, "/ws", 3) == 0;
+    if (std::strcmp(reference, kUri) == 0)
+        return isWs && verdictOf(currentFd) == Verdict::Granted;
+    if (std::strcmp(reference, kRefusedUri) == 0)
+        return isWs;
+    return httpd_uri_match_wildcard(reference, uri, len);
+}
+
+esp_err_t handler(httpd_req_t *req)
+{
+    const int fd = httpd_req_to_sockfd(req);
+    if (httpd_ws_get_fd_info(req->handle, fd) != HTTPD_WS_CLIENT_WEBSOCKET)
+    {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "WebSocket upgrade expected");  // plain GET /ws
+        return ESP_FAIL;  // closes the session, which frees its slot
+    }
+    uint8_t index = 0;
+    uint8_t gen   = 0;
+    if (!slotOf(fd, index, gen))
+        return ESP_FAIL;  // an upgrade nobody granted never feeds the arbiter
+    httpd_ws_frame_t f{};
+    if (httpd_ws_recv_frame(req, &f, 0) != ESP_OK || f.len > sizeof(frame))
+        return ESP_FAIL;
+    f.payload = frame;
+    if (f.len > 0 && httpd_ws_recv_frame(req, &f, f.len) != ESP_OK)
+        return ESP_FAIL;
+    if (f.type != HTTPD_WS_TYPE_TEXT && f.type != HTTPD_WS_TYPE_BINARY && f.type != HTTPD_WS_TYPE_CONTINUE)
+        return ESP_OK;
+    for (size_t off = 0; off < f.len;)
+    {
+        Chunk c;
+        c.slot = index;
+        c.gen  = gen;
+        c.len  = static_cast<uint8_t>(f.len - off < sizeof(c.data) ? f.len - off : sizeof(c.data));
+        std::memcpy(c.data, frame + off, c.len);
+        off += c.len;
+        if (xQueueSend(inbox, &c, pdMS_TO_TICKS(20)) != pdTRUE)
+            return ESP_FAIL;  // loop stalled: a dropped chunk would cut a command in half, so close instead
+    }
+    return ESP_OK;
+}
+
+esp_err_t refusedHandler(httpd_req_t *req)
+{
+    if (verdictOf(httpd_req_to_sockfd(req)) == Verdict::Busy)
+    {
+        httpd_resp_set_status(req, "503 Service Unavailable");
+        httpd_resp_sendstr(req, "Too many clients");
+    }
+    else
+    {
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_sendstr(req, "Forbidden");
+    }
+    return ESP_FAIL;  // closed at once
+}
+
+bool begin()
+{
+    inbox = xQueueCreate(kInboxDepth, sizeof(Chunk));
+    return inbox != nullptr;
+}
+
+void poll(Arbiter &arbiter)
+{
+    // Closes are acted on only as seen before the inbox is drained: a session's bytes are queued before its close, so a
+    // :Q# that arrived just ahead of the close frame still goes out (design section 6).
+    struct Seen
+    {
+        bool open;
+        uint8_t gen;
+    } seen[cfg::kMaxWsClients];
+    portENTER_CRITICAL(&lock);
+    for (uint8_t i = 0; i < cfg::kMaxWsClients; ++i)
+    {
+        seen[i].open = slots[i].open;
+        seen[i].gen  = slots[i].gen;
+    }
+    portEXIT_CRITICAL(&lock);
+
+    Chunk c;
+    while (inbox && xQueueReceive(inbox, &c, 0) == pdTRUE)
+    {
+        if (c.slot >= cfg::kMaxWsClients)
+            continue;
+        Peer &p = peers[c.slot];
+        if (c.gen != p.gen)
+        {
+            portENTER_CRITICAL(&lock);
+            // The slot's latest session, open or already closed (one that opened, sent :Q# and closed between two
+            // polls): its bytes still go in, then the close below (or on the next poll) disconnects it.
+            const bool current = slots[c.slot].gen == c.gen;
+            portEXIT_CRITICAL(&lock);
+            if (!current)
+                continue;  // an older session's bytes: a newer one holds the slot
+            adopt(c.slot, c.gen, arbiter);
+        }
+        if (!p.live)
+            continue;
+        const ClientId id = idOf(c.slot);
+        const uint8_t gen = c.gen;
+        // A kick inside submit() ends the client mid-chunk: every command re-checks it is still the same live client.
+        p.framer.feed(
+            c.data, c.len,
+            [&](const char *cmd, size_t len) {
+                if (p.live && p.gen == gen)
+                    arbiter.submit(id, cmd, len);
+            },
+            [] {});  // over-long command: dropped (a local '0' would overtake replies still queued in the arbiter)
+    }
+
+    for (uint8_t i = 0; i < cfg::kMaxWsClients; ++i)
+    {
+        Peer &p = peers[i];
+        portENTER_CRITICAL(&lock);
+        const bool open   = slots[i].open;
+        const uint8_t gen = slots[i].gen;
+        portEXIT_CRITICAL(&lock);
+        if (open && gen != p.gen)
+            adopt(i, gen, arbiter);  // opened, no bytes yet
+        else if (!seen[i].open && p.live && p.gen == seen[i].gen)
+        {
+            p.live = false;
+            arbiter.disconnect(idOf(i));
+        }
+        ensureFlush(i);  // also retries a kick's close until it is queued
+    }
+}
+
+bool reply(ClientId c, const char *p, size_t n)
+{
+    if (!owns(c) || n == 0 || n > Arbiter::kReply)
+        return true;
+    const uint8_t index = static_cast<uint8_t>(c - kFirstId);
+    Peer &peer          = peers[index];
+    if (!peer.live)
+        return true;
+    bool full = false;
+    portENTER_CRITICAL(&lock);
+    Slot &s = slots[index];
+    if (s.open && s.gen == peer.gen)
+    {
+        full = s.outCount == cfg::kWsOutbox;
+        if (!full)
+        {
+            Out &o = s.out[(s.outHead + s.outCount) % cfg::kWsOutbox];
+            o.len  = static_cast<uint8_t>(n);
+            std::memcpy(o.data, p, n);
+            toPrintable(o.data, n, true);  // text frames must be valid UTF-8
+            ++s.outCount;
+        }
+    }
+    portEXIT_CRITICAL(&lock);
+    if (full)
+        return false;  // it is not reading; a dropped reply would shift every later one: the caller kicks it
+    ensureFlush(index);
+    return true;
+}
+
+void kick(ClientId c)
+{
+    if (!owns(c))
+        return;
+    const uint8_t index = static_cast<uint8_t>(c - kFirstId);
+    Peer &p             = peers[index];
+    p.live              = false;  // from now on its bytes are dropped; the slot frees when the session closes
+    portENTER_CRITICAL(&lock);
+    if (slots[index].open && slots[index].gen == p.gen)
+        slots[index].closeReq = true;
+    portEXIT_CRITICAL(&lock);
+    ensureFlush(index);
+}
+
+bool owns(ClientId c)
+{
+    return c >= kFirstId && c < kFirstId + cfg::kMaxWsClients;
+}
+}  // namespace bridge::ws

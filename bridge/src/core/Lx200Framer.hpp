@@ -61,4 +61,12 @@ class Lx200Framer
     size_t len_         = 0;   // 0 = outside a command
     bool discarding_    = false;
 };
+
+// A raw LX200 TCP stream starts with ':' (a command), '#' (some apps clear the line first) or 0x06 (ACK query).
+// Anything else, such as an HTTP request line from a web page's fetch() to port 4030 (cross-protocol forgery, which
+// would put a command from the page's body on the mount), closes the connection before any byte is framed.
+inline bool lx200StreamStartOk(uint8_t first)
+{
+    return first == ':' || first == '#' || first == 0x06;
+}
 }  // namespace bridge

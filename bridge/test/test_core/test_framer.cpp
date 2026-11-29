@@ -169,3 +169,13 @@ TEST(FramerTest, ControlBytesInsideACommandAreDropped)
     ASSERT_EQ(r.cmds.size(), 1u);
     EXPECT_EQ(r.cmds[0], ":GR#");
 }
+
+TEST(FramerTest, StreamStartRejectsHttp)
+{
+    EXPECT_TRUE(bridge::lx200StreamStartOk(':'));
+    EXPECT_TRUE(bridge::lx200StreamStartOk('#'));
+    EXPECT_TRUE(bridge::lx200StreamStartOk(0x06));
+    for (const char *method : {"GET", "POST", "PUT", "OPTIONS", "HEAD", "PATCH", "DELETE"})
+        EXPECT_FALSE(bridge::lx200StreamStartOk(static_cast<uint8_t>(method[0]))) << method;
+    EXPECT_FALSE(bridge::lx200StreamStartOk(0x0D));  // CR
+}

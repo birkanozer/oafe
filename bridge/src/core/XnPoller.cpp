@@ -1,5 +1,7 @@
 #include "core/XnPoller.hpp"
 
+#include "BridgeConfig.hpp"
+
 #include <cstdio>
 #include <cstring>
 
@@ -7,8 +9,8 @@ namespace bridge
 {
 namespace
 {
-constexpr uint32_t kSlotMs    = 250;
-constexpr uint32_t kRefreshMs = 10000;
+constexpr uint32_t kSlotMs    = cfg::kXnPollPeriodMs / 4;  // four polls (M, I, N, G) per period
+constexpr uint32_t kRefreshMs = cfg::kXnRefreshMs;
 constexpr size_t kSsidMax     = 20;
 
 size_t finish(int n, size_t cap)

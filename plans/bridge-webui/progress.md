@@ -170,3 +170,30 @@ phones), so this run builds the host-testable part of bridge-core: B1-B5.
   startup flow ("XMC flash startup fail ... reboot!"). Spike fix 2507aa5: post-build script patch_xmc_bootloader.py
   patches bootloader.bin to skip that flow; flash mode dio / dio_opi (PSRAM 8 MB works). AP OAE-Bridge up, seen by a
   PC scan. B6 must apply the same workaround to bridge/platformio.ini (or a bootloader built with the XMC check off).
+
+## B6-B8 run (2026-11-29)
+- User 2026-11-29: phone joined OAE-Bridge and opened the spike page ("it works"); "continue the development, pick the
+  pins yourself, create a config file for easy manipulation of different variables".
+- Ruling R26: Robin UART = GPIO41 RX / GPIO42 TX (UART1); focus IN1-4 reserved GPIO1/14/21/47; GPIO43/44 avoided (ROM
+  boot log on 43 would reach the Robin), 17/18 camera — cost if wrong: one line in BridgeConfig.hpp; user to confirm
+  41/42 on the header silk before soldering.
+- Ruling R27: one compile-time header `bridge/include/BridgeConfig.hpp` holds pins and tunables (rebuild to change).
+- Ruling R28: the IDF core has no WS pre-handshake hook; accepted workaround: recv override + core/UpgradeGate judges the
+  first request, non-granted /ws → 403/503 handler (verified by disassembly in two reads) — bench-check 403/101/503.
+- Ruling R29: on the TCP 4030 link, a connection whose first byte is not ':' '#' or 0x06 closes (cross-protocol fetch from web pages).
+- Security review: /api/wifi and /api/update need no extra auth (joining the WiFi needs its password; Origin checked);
+  unsigned OTA images raised to the user as a decision (block while default pass / signed images).
+- Task B6: 22e5099 config, ee67a9d R24 hold pause, fad8c73 servers, 0c3ec7f security follow-up (119/119 native).
+- Task B7 part A: 59d29b6 (Update.cpp, app/ first-run page EN/TR, build_fs.sh); route registered in B6 fix round.
+- Task B6: review (opus) — spec ❌ C1 (lwIP before init → boot loop), Important I1 kick w/o disconnect, I2 queue_work
+  datagram loss, I3 STOP before close dropped, I4 httpd task bounds WS STOP latency; minors (hold cap, wifi seq, UTF-8,
+  SSID sanitise + Host check, EINTR). Fix round 1 dispatched (resume), with B7 route registration.
+- Task B6: fix round 1/5 — 31d4f3f, da3ffcb (absolute hold cap, not during holder flight; cap cans queued :MS/:CM),
+  365c126 (C1 Network.begin, I1-I4, seq on /api/wifi, printable frames/SSID, Host check, EINTR, /api/update route).
+- Task B8: 2e853dd docs pass (gate green).
+- Re-review (sonnet): C1/I2/M1-M5 ADDRESSED; I1/I3/I4 partial → N1 kick inside onRobinBytes, N2 upload stalls httpd,
+  N3 failed fs upload leaves no uploader; minors N5/N6.
+- Task B6: fix round 2/5 — c27ff11 (Arbiter::kicked, quiet), 5902f85 (upload deadline 120 s + 16 KB/s, 64 KB refuse
+  drain, 409 unless mount quiet 5 s, fallback uploader, I3 closed). 128/128 native.
+- Minor (deferred): "quiet" counts only motion the arbiter sent — a long GoTo still slewing does not block an update
+  after 5 s; later read the slewing state from the Robin (:XU in fw-ui-protocol).

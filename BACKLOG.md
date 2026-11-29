@@ -6,6 +6,23 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Next
 
+- **Bridge bench test (bridge core, needs the ESP32 on the Robin and phones).** First run: join `OAE-Bridge`, open
+  `http://192.168.4.1` and `http://oae.local` on iPhone Safari and Android Chrome and Firefox; change the password, the
+  banner goes; store a hotspot, the bridge joins it within seconds without a reboot (and again after a reboot; Auto: AP only after ~20 s without it); a new AP password restarts the AP and the phone must rejoin. `:GVP#` over the WebSocket and over :4030
+  (`nc`) at the same time. Upload a bridge `.bin` and a LittleFS image from each phone; a JPEG is refused and the old
+  image keeps running. Bench-check the WebSocket guards by status: `403` for a foreign Origin, `101` for the bridge's
+  own, `503` when a third client connects. Measure the STOP latency (within 20 ms at the bridge) while an upload is
+  running (the httpd task serves uploads and WebSocket frames; its 1 s timeouts bound the wait) and while a
+  long reply is streaming; the worst-case Robin reply time against the 3 s cap; Android keeping the bridge's WiFi
+  without internet.
+- **Bridge: WebSocket ping for locked phones.** A phone that locks drops its WebSocket without a close; the slot frees
+  only when TCP keepalive notices (~11 s). Send a WS ping so the slot frees sooner and the app can show it.
+- **Bridge: unsigned OTA images.** `/api/update` accepts any file that looks like an ESP image or a LittleFS image;
+  anyone who has the WiFi password can flash the bridge. Decide: refuse updates while the default password is in use,
+  and/or sign images.
+- **Firmware, found by reading (bench needed):** `:Q#` during a manual slew (`:XSX/:XSY`) may not stop it
+  (AccelStepper `stop()` does not halt `runSpeed`) and may wait in `waitUntilAllStopped()` (`Mount.cpp`); the Robin's
+  64-byte UART RX buffer may overflow on a burst of silent commands.
 - **Supply sense bench test.** Fit the J8 divider (100k from the supply after the fuse, 10k to GND, 1 %), check PA1 stays below 3.3 V at the highest supply, compare the shown `Auto` voltage with a meter on the power bank (15 V) and the wall adapter (20 V) and set `SUPPLY_SENSE_CAL` if it is off by more than ~0.3 V; check Auto switches 15 <-> 20 within a few seconds while idle or tracking but waits during a slew; check `Auto --` without the plug and that an old settings block (v0.5.0) keeps its values after the upgrade.
 - **Camera module fit test.** Print the 12.5 mm ring and the module base (PETG), glue the balls and magnets (polarity rule in `hardware/camera-cap/README.md`), check the module sits on the ring without rocking, the three magnets hold it upside down, the ESP32 / ULN / USB-C boards and the motor plug fit their seats, then measure the real eye relief per eyepiece and edit the table.
 - **v0.5.0 bench test.** Power-cycle: language, min altitude, beep, supply and Own WiFi come back; blank store / `:XFR` loads defaults with no write-back; `:XNM1,2,-60#`, `:XNI…#`, `:XNNMy iPhone#`, `:XNG#` over USART2 with a USB-UART adapter (page shows Hotspot, No bridge after 5 s); the USB-C serial cable (continuity both plug orientations, 220 ohm, ESP32 5 V current).
@@ -69,8 +86,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   calibration, drifting with temperature: coarse setting only; final polar alignment from the stars
   (later: camera plate solving). Upgrade path if not enough: Murata SCL3300 inclinometer (SPI, new
   driver). Azimuth stays manual (magnetometers are useless near steel and motors).
-- Slice 5 `esp32-bridge` (ESP32-S3 CAM: phone hotspot STA or own access point, HTTPS/WSS, `:XN` status polling; Robin side and protocol done). The LX200 parser is a trust boundary.
-- Slice 6 `pwa`, slice 7 `planes`, slice 8 `stellarium`.
+- Bridge and phone app slices (`fw-ui-protocol`, `camera-live`, `webui-core`, `camera-stack`, `focus-esp32`,
+  `planes`): `docs/architecture.md` §8 and `plans/bridge-webui/design.md` §11. The bridge core (HTTP, `/ws`, TCP :4030,
+  arbiter, WiFi, phone updates) is in `CHANGELOG.md` [Unreleased].
 - Small built-in object list on the screen (Messier + bright stars in flash) for GoTo without
   a phone.
 
@@ -109,7 +127,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   4-wire UART (TX, RX, GND, 5 V) to the Robin; (b) Raspberry Pi Zero 2 W + Pi HQ (IMX477) or
   IMX462 at prime focus for real RAW long exposures, serving images to the PWA over WiFi, with the
   ESP32-S3 kept as the LX200 bridge (~2 W more). Video needs WiFi on Android too (BLE is too slow).
-  Decide before the bridge/PWA slices.
+  Decide before the bridge/PWA slices. (Superseded 2026-11-29: no PWA and no HTTPS, the app is plain HTTP from the bridge.)
   2026-11-25: goal is faint objects; user rules out a Raspberry Pi (software upkeep), ESP32 only.
   Images go to the camera board's own SD card, never through the Robin (UART 11-200 KB/s, 48 KB RAM,
   step timer). XIAO ESP32S3 Sense not sold in Turkey: use any ESP32-S3 camera board with 8 MB octal

@@ -7,8 +7,10 @@ roadmap live in `docs/architecture.md`, history in `CHANGELOG.md` and git.
 
 Unofficial OAE mount controller: `firmware/` (OpenAstroTracker-Firmware v1.14.0 fork ported to
 the MKS Robin E3 v1.1, STM32F103RC), `bridge/` (ESP32-S3 CAM: phone hotspot or own access
-point, HTTPS/WSS), `app/` (PWA, EN/TR). Firmware owns motion, limits, homing and settings; the
-phone owns astronomy math and UI; the bridge pipes client bytes and adds its own `:XN` polls, one command in flight.
+point, plain HTTP + WebSocket + TCP :4030), `app/` (web page served by the bridge, EN/TR). Firmware owns
+motion, limits, homing and settings; the phone owns astronomy math and UI; the bridge frames client bytes,
+shares the Robin link between clients through an arbiter and adds its own `:XN` polls, one command in flight.
+Read `bridge/CLAUDE.md` before touching `bridge/`.
 
 ## Workflow
 
@@ -66,3 +68,12 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-11-27 The camera module has its own Mini-360 buck (5.1 V), fed with 15 V (fused PD-trigger output)
   over the cable's VBUS; the Robin no longer powers it. Focus stays a stock 5 V 28BYJ-48 on the ULN2003.
 - 2026-11-28 The LCD's Adjust page moves only by step sizes, one list per axis; continuous jog stays on the phone (LX200).
+- 2026-11-29 The bridge serves the app over plain HTTP (`http://oae.local`, `http://<ip>`) with `ws://` on the same
+  origin: no HTTPS, no project CA, no certificate on phones (D1). Supersedes the 2026-11-10 HTTPS/WSS + CA wording.
+- 2026-11-29 Phone GPS comes through one static GitHub Pages page (HTTPS, returns the fix to the bridge page); with no
+  internet the site is typed (D2). A plain-HTTP page gets no GPS from the browser.
+- 2026-11-29 Several clients at once (web app, Stellarium on TCP :4030, the bridge's polls) share the Robin through one
+  arbiter: one command in flight, STOP first, a 2 s target hold (D6). Supersedes "one client owns the pipe".
+- 2026-11-29 Own WiFi has a fixed default name and password, `OAE-Bridge` / `oae12345`, documented and changeable from
+  the app (D7); the app warns while the default is in use.
+- 2026-11-29 ESP32 end of the Robin UART: GPIO41 RX, GPIO42 TX (UART1); GPIO43/44 carry the ROM boot log, 17/18 are camera data.

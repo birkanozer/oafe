@@ -25,9 +25,13 @@ struct FakeSink : bridge::ClientSink
 {
     std::vector<std::pair<int, std::string>> got;
     std::vector<int> kicks;
+    bridge::Arbiter *arb = nullptr;  // set: kicks client kickOn at its first reply, as a transport whose send failed
+    int kickOn           = -1;
     void reply(ClientId c, const char *p, size_t n) override
     {
         got.emplace_back(c, std::string(p, n));
+        if (arb && c == kickOn)
+            arb->kicked(c);
     }
     void kick(ClientId c) override
     {
@@ -240,6 +244,133 @@ TEST_F(ArbiterTest, TargetHoldExpiresAfter2s)
     EXPECT_EQ(port.writes.size(), 1u);
     tick(1);
     EXPECT_EQ(port.writes, (Writes{":Sr12:00:00#", ":Sr01:00:00#"}));
+}
+
+TEST_F(ArbiterTest, HoldPausedWhileHolderInFlight)
+{
+    // R24: the holder's slow :Sr reply (under the reply cap) must not use up its 2 s hold.
+    submit(1, ":Sr12:00:00#");
+    tick();  // sent: hold starts, paused while this is in flight
+    submit(2, ":Sr01:00:00#");
+    tick(2500);
+    robin("1");  // answered after 2.5 s: the 2 s hold starts counting only now
+    EXPECT_EQ(port.writes, (Writes{":Sr12:00:00#"}));
+    tick(1999);
+    EXPECT_EQ(port.writes.size(), 1u);
+    tick(1);
+    EXPECT_EQ(port.writes, (Writes{":Sr12:00:00#", ":Sr01:00:00#"}));
+}
+
+TEST_F(ArbiterTest, HoldCappedWhileHolderStaysInFlight)
+{
+    // The pause cannot stretch the hold past kHoldMs + kReplyCapMs (5 s) from its start.
+    submit(1, ":Sr12:00:00#");
+    tick();  // t0: hold starts
+    submit(2, ":Sr01:00:00#");
+    submit(1, ":GR#");
+    tick(2900);
+    robin("1");  // :Sr answered under the cap; client 2 is held, so client 1's :GR# goes
+    EXPECT_EQ(port.writes, (Writes{":Sr12:00:00#", ":GR#"}));
+    tick(2000);
+    robin("12:00:00#");  // t0 + 4.9 s: paused time would keep the hold until t0 + 6.9 s
+    EXPECT_EQ(port.writes.size(), 2u);
+    tick(99);
+    EXPECT_EQ(port.writes.size(), 2u);
+    tick(1);  // t0 + 5 s: the cap ends it
+    EXPECT_EQ(port.writes, (Writes{":Sr12:00:00#", ":GR#", ":Sr01:00:00#"}));
+}
+
+TEST_F(ArbiterTest, HoldCapWaitsForHolderInFlight)
+{
+    // The cap never ends the hold under the holder's command in flight: its queued :MS goes before another's :Sr.
+    submit(1, ":Sr12:00:00#");
+    tick();  // t0
+    submit(2, ":Sr01:00:00#");
+    submit(1, ":GR#");
+    submit(1, ":MS#");
+    tick(2900);
+    robin("1");  // client 1's :GR# goes (client 2 is held)
+    tick(2200);  // t0 + 5.1 s: past the cap, :GR# still in flight
+    robin("12:00:00#");
+    EXPECT_EQ(port.writes, (Writes{":Sr12:00:00#", ":GR#", ":MS#"}));
+}
+
+TEST_F(ArbiterTest, HoldCapRefusesHoldersQueuedGoto)
+{
+    submit(1, ":Sr12:00:00#");
+    tick();  // t0
+    submit(2, ":Sr01:00:00#");
+    tick(2900);
+    robin("1");  // paused 2.9 s
+    submit(1, ":Sd+10*00:00#");
+    tick();
+    tick(1000);
+    submit(3, ":GR#");
+    robin("1");  // :Sd paused 1 s more; client 3's :GR# goes, the holder's :MS waits behind it
+    submit(1, ":MS#");
+    EXPECT_EQ(port.writes, (Writes{":Sr12:00:00#", ":Sd+10*00:00#", ":GR#"}));
+    tick(1099);
+    EXPECT_TRUE(sink.got.size() == 2u);
+    tick(1);  // t0 + 5 s: cap with the holder idle: its :MS is refused, never sent
+    EXPECT_EQ(sink.got.back(), (std::pair<int, std::string>{1, "1Target expired#"}));
+    robin("x#");
+    EXPECT_EQ(port.writes, (Writes{":Sr12:00:00#", ":Sd+10*00:00#", ":GR#", ":Sr01:00:00#"}));
+}
+
+TEST_F(ArbiterTest, ResentTargetDoesNotRestartCap)
+{
+    submit(1, ":Sr12:00:00#");
+    tick();  // t0: the cap counts from here
+    submit(2, ":Sr01:00:00#");
+    tick(2900);
+    robin("1");
+    submit(1, ":Sr12:30:00#");  // same holder, new :Sr at 2.9 s
+    tick();
+    tick(1000);
+    robin("1");  // the normal hold would now run to 5.9 s
+    tick(1099);
+    EXPECT_EQ(port.writes.size(), 2u);
+    tick(1);  // t0 + 5 s
+    EXPECT_EQ(port.writes, (Writes{":Sr12:00:00#", ":Sr12:30:00#", ":Sr01:00:00#"}));
+}
+
+TEST_F(ArbiterTest, KickedInDeliverNeverSendsItsQueue)
+{
+    sink.arb    = &arb;
+    sink.kickOn = 1;
+    submit(1, ":GR#");
+    submit(1, ":MS#");
+    submit(2, ":GD#");
+    tick();
+    robin("12:00:00#");  // its reply cannot reach the client: kicked inside deliver
+    EXPECT_EQ(port.writes, (Writes{":GR#", ":GD#"}));
+    robin("+10*00:00#");
+    tick(5000);
+    EXPECT_EQ(port.writes, (Writes{":GR#", ":GD#"}));
+}
+
+TEST_F(ArbiterTest, KickedInCannedReplyNeverSendsItsQueue)
+{
+    sink.arb    = &arb;
+    sink.kickOn = 1;
+    submit(1, ":XNM2,1,0#");  // refused locally (R10): its canned reply goes from flushCanned
+    submit(1, ":MS#");
+    tick();
+    EXPECT_TRUE(port.writes.empty());
+    EXPECT_TRUE(arb.idle());
+}
+
+TEST_F(ArbiterTest, QuietAfterMotionAndClients)
+{
+    EXPECT_TRUE(arb.quiet(now, 5000));
+    submit(1, ":Me#");
+    tick();  // a motion command goes out
+    EXPECT_FALSE(arb.quiet(now, 5000));
+    submit(0, ":XNG#");
+    tick(5000);
+    EXPECT_TRUE(arb.quiet(now, 5000));  // the bridge's own poll in flight does not count
+    submit(1, ":GR#");
+    EXPECT_FALSE(arb.quiet(now, 5000));
 }
 
 TEST_F(ArbiterTest, GotoReplyBothForms)
