@@ -5,28 +5,44 @@
 #include <Preferences.h>
 #include <WiFi.h>
 
+#include <esp_wifi.h>
+
+#include <atomic>
 #include <cstring>
 
 #include "BridgeConfig.hpp"
+#include "net/NetView.hpp"
 
 namespace bridge::wifi
 {
 namespace
 {
+constexpr const char *kNetsKey = "nets";  // SavedNets blob; "ssid"/"pass" held the single hotspot before it
+
 Preferences prefs;
 bool prefsOk = false;
 WifiPolicy policy;
-char staSsid[33];  // in use; haveCreds() and the policy read these
-char staPass[64];
+JoinCycle cycle;
+SavedNets nets;
+OwnWifi own   = OwnWifi::On;  // as last passed to loop(): removeNet() keeps the last network while it is Off
+bool haveNets = false;         // nets not empty, as last applied: the policy follows a list change kWifiApplyDelayMs later
+char linkSsid[33];      // the saved network the station tries or holds (a copy: the list may change meanwhile)
+char linkPass[64];
+// Where the last scan saw each saved network (by list index): the connect goes straight there, no second scan.
+int32_t seenChan[cfg::kMaxSavedNets];
+uint8_t seenBssid[cfg::kMaxSavedNets][6];
+// The driver has no "connecting" status: a connect is pending from our connect call until its next STA disconnect
+// event (failure, link loss or our own drop), and the driver is busy meanwhile (set_config and scans fail).
+std::atomic<uint32_t> staDiscs{0};  // STA disconnect events (Arduino event task)
+uint32_t discsAtConnect = 0;
+bool connectIssued      = false;
 char apPass[64];
 // Stored in NVS but applied kWifiApplyDelayMs later (applyStored()), so the HTTP reply that stored them goes out first.
-char newSsid[33];
-char newPass[64];
 char newApPass[64];
-bool staPending      = false;
-bool apPending       = false;
-uint32_t staStoredMs = 0;
-uint32_t apStoredMs  = 0;
+bool netsPending      = false;
+bool apPending        = false;
+uint32_t netsStoredMs = 0;
+uint32_t apStoredMs   = 0;
 bool staOn = false;
 bool apOn  = false;
 bool mdnsOn = false;
@@ -34,9 +50,14 @@ uint32_t mdnsTryMs = 0;
 bool apUp          = false;  // softAP() succeeded for the current apOn
 uint32_t apTryMs   = 0;
 
-bool haveCreds()
+void onStaDisconnected(arduino_event_id_t)
 {
-    return staSsid[0] != '\0';
+    staDiscs.fetch_add(1);
+}
+
+bool staBusy()
+{
+    return WiFi.STA.connected() || (connectIssued && staDiscs.load() == discsAtConnect);
 }
 
 void applyMode()
@@ -51,8 +72,17 @@ void apply(WifiAction a)
         case WifiAction::StartSta:
             staOn = true;
             applyMode();
-            WiFi.setAutoReconnect(true);  // retries forever
-            WiFi.begin(staSsid, staPass);
+            WiFi.setAutoReconnect(false);  // JoinCycle picks the network and retries; the driver would stick to one
+            cycle = JoinCycle{};           // its first step (next pass) scans
+            break;
+        case WifiAction::StopSta:
+            staOn = false;
+            cycle = JoinCycle{};
+            WiFi.disconnect(false, false, 0);
+            WiFi.scanDelete();
+            linkSsid[0]   = '\0';
+            connectIssued = false;
+            applyMode();
             break;
         case WifiAction::StartAp:
             apOn = true;
@@ -68,6 +98,105 @@ void apply(WifiAction a)
             break;
         case WifiAction::None: return;
     }
+}
+
+// ponytail: a scan visits every channel in turn (kScanChanMs each, 30 ms back on the home channel in between, IDF
+// default), so phones on the access point lose up to kScanChanMs of air time at a stretch. Hence scans only while the
+// mount is quiet, never periodically under AP clients (see JoinCycle::step), and aborted when a motion command goes out (reads such
+// as Stellarium's polls do not abort it: they only wait for the radio). Hidden hotspots are never seen, so never joined.
+// Upgrade path: a scan limited to the channels the saved hotspots were last seen on.
+void joinStep(JoinAction a)
+{
+    switch (a)
+    {
+        case JoinAction::Scan:
+            WiFi.disconnect(false, false, 0);  // a connect attempt still running makes the scan fail (ESP_ERR_WIFI_STATE)
+            if (WiFi.scanNetworks(true, false, false, cfg::kScanChanMs) == WIFI_SCAN_FAILED)
+                cycle.scanned(nullptr, 0);  // retried after the gap
+            break;
+        case JoinAction::StopScan:
+            esp_wifi_scan_stop();
+            WiFi.scanDelete();  // clears the library's scanning bit, else the next scanNetworks() would not start one
+            break;
+        case JoinAction::Try:
+        {
+            const uint8_t i = cycle.net();
+            // never: listChanged() empties the round on every edit; a held association would make connect block 1 s
+            if (i >= nets.count() || WiFi.STA.connected())
+            {
+                cycle.tryFailed();
+                return;
+            }
+            std::strcpy(linkSsid, nets[i].ssid);
+            std::strcpy(linkPass, nets[i].pass);
+            discsAtConnect = staDiscs.load();  // before the connect: a fast failure event counts
+            connectIssued  = true;
+            if (!WiFi.STA.begin() || !WiFi.STA.connect(linkSsid, linkPass, seenChan[i], seenBssid[i]))
+            {
+                connectIssued = false;
+                cycle.tryFailed();
+            }
+            break;
+        }
+        case JoinAction::Drop: WiFi.disconnect(false, false, 0); break;
+        case JoinAction::None: break;
+    }
+}
+
+// The async scan ended (or failed, or ran past setScanTimeout): hand the saved networks it saw to the cycle.
+void pollScan()
+{
+    if (!cycle.scanning()) return;
+    const int16_t r = WiFi.scanComplete();
+    if (r == WIFI_SCAN_RUNNING) return;
+    auto seen = [r](const char *ssid) {
+        for (int16_t i = 0; i < r; ++i)
+        {
+            const auto *ap = static_cast<const wifi_ap_record_t *>(WiFi.getScanInfoByIndex(i));
+            if (ap && std::strcmp(reinterpret_cast<const char *>(ap->ssid), ssid) == 0)
+            {
+                const int k = nets.find(ssid);  // the first record of an SSID is kept (several APs may share it)
+                seenChan[k] = ap->primary;
+                std::memcpy(seenBssid[k], ap->bssid, sizeof(seenBssid[k]));
+                return true;
+            }
+        }
+        return false;
+    };
+    uint8_t order[cfg::kMaxSavedNets];
+    const uint8_t n = r > 0 ? nets.seenInOrder(seen, order) : 0;
+    WiFi.scanDelete();
+    cycle.scanned(order, n);
+}
+
+void publishNets()
+{
+    netview::Nets v{};
+    v.count = nets.count();
+    for (uint8_t i = 0; i < v.count; ++i) std::strcpy(v.ssid[i], nets[i].ssid);
+    netview::publishNets(v);
+}
+
+// NVS first, then memory: a failed write changes nothing, and one blob never pairs a network with another's pass.
+NetEdit commit(const SavedNets &next)
+{
+    if (next == nets) return NetEdit::Ok;  // nothing changed (up on the first, same pass): no write, no new round
+    uint8_t blob[SavedNets::kBlobMax];
+    const size_t n = next.toBlob(blob);
+    if (!prefsOk || prefs.putBytes(kNetsKey, blob, n) != n) return NetEdit::Store;
+    nets = next;
+    publishNets();        // before the HTTP reply: the page reads the list right after
+    cycle.listChanged();  // the round's list indexes are stale now
+    netsPending  = true;
+    netsStoredMs = millis();
+    return NetEdit::Ok;
+}
+
+template <class Edit> NetEdit edit(Edit e)
+{
+    SavedNets next  = nets;
+    const NetEdit r = e(next);
+    return r == NetEdit::Ok ? commit(next) : r;
 }
 
 // A softAP() failure is a radio/driver fault (validApPass already keeps the stored pass acceptable to WPA2), so retry
@@ -92,12 +221,13 @@ void startMdns(uint32_t now)
 
 void applyStored(uint32_t now)
 {
-    if (staPending && now - staStoredMs >= cfg::kWifiApplyDelayMs)
+    if (netsPending && now - netsStoredMs >= cfg::kWifiApplyDelayMs)
     {
-        staPending = false;
-        std::strcpy(staSsid, newSsid);
-        std::strcpy(staPass, newPass);
-        if (staOn) WiFi.begin(staSsid, staPass);  // a station that is not running yet starts from the policy
+        netsPending = false;
+        haveNets    = nets.count() > 0;
+        // Keep a link whose network is still saved with the same pass; else (or while not joined) a round starts now.
+        const int i = nets.find(linkSsid);
+        if (!(cycle.linked() && i >= 0 && std::strcmp(nets[i].pass, linkPass) == 0)) cycle.restart();
     }
     if (apPending && now - apStoredMs >= cfg::kWifiApplyDelayMs)
     {
@@ -111,12 +241,30 @@ void applyStored(uint32_t now)
     }
 }
 
-// Empty = open hotspot: no key.
-bool putPass(const char *pass)
+void loadNets()
 {
-    if (pass[0] != '\0') return prefs.putString("pass", pass) != 0;
-    prefs.remove("pass");
-    return !prefs.isKey("pass");
+    uint8_t blob[SavedNets::kBlobMax];
+    if (prefs.isKey(kNetsKey))
+    {
+        nets.fromBlob(blob, prefs.getBytes(kNetsKey, blob, sizeof(blob)));  // 0 (empty list) when it does not fit
+    }
+    else
+    {
+        // First boot after the update: the single hotspot of earlier versions becomes entry 0, then its keys go.
+        char ssid[33] = "";
+        char pass[64] = "";
+        if (prefs.isKey("ssid")) prefs.getString("ssid", ssid, sizeof(ssid));
+        if (prefs.isKey("pass")) prefs.getString("pass", pass, sizeof(pass));
+        nets.adoptLegacy(ssid, pass);
+        const size_t n = nets.toBlob(blob);
+        if (prefsOk) prefs.putBytes(kNetsKey, blob, n);
+    }
+    // The single-hotspot keys go whenever the list is stored (kept for the next boot if that write failed).
+    if (prefs.isKey(kNetsKey))
+        for (const char *k : {"ssid", "pass"})
+            if (prefs.isKey(k)) prefs.remove(k);
+    haveNets = nets.count() > 0;
+    publishNets();
 }
 }  // namespace
 
@@ -126,38 +274,43 @@ void begin()
     prefsOk = prefs.begin(cfg::kNvsNamespace, false);
     WiFi.persistent(false);  // credentials live only in our NVS namespace, not also in the WiFi library's copy
     WiFi.setSleep(false);    // modem sleep adds 100-300 ms inbound latency, against the 20 ms STOP budget
-    prefs.getString("ssid", staSsid, sizeof(staSsid));
-    prefs.getString("pass", staPass, sizeof(staPass));
+    WiFi.setScanTimeout(cfg::kJoinTimeoutMs);  // a scan (about 2 s) still running after this is lost: retried after the gap
+    WiFi.onEvent(onStaDisconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+    loadNets();
     if (prefs.getString("appass", apPass, sizeof(apPass)) == 0 || !validApPass(apPass)) std::strcpy(apPass, kDefaultApPass);
 }
 
-void loop(OwnWifi ownWifi)
+void loop(OwnWifi ownWifi, bool quiet, bool moving, bool apClients)
 {
+    own = ownWifi;
     const uint32_t now = millis();
     applyStored(now);
-    apply(policy.step(WifiInputs{haveCreds(), staOn && WiFi.status() == WL_CONNECTED, ownWifi, now}));
+    const bool linked    = staOn && WiFi.status() == WL_CONNECTED;
+    const WifiAction act = policy.step(WifiInputs{haveNets, linked, ownWifi, now});
+    apply(act);
+    if (staOn && act == WifiAction::None)  // one radio change per pass: a scan right after a mode change can fail
+    {
+        pollScan();
+        joinStep(cycle.step(JoinInputs{linked, staBusy(), quiet, moving, apClients, now}));
+    }
     retryAp(now);
     startMdns(now);
 }
 
-bool setCreds(const char *ssid, const char *pass)
+NetEdit putNet(const char *ssid, const char *pass)
 {
-    if (!validStaCreds(ssid, pass) || !prefsOk) return false;
-    // pass before ssid, put back if the ssid write fails: NVS never pairs one network's ssid with another's pass
-    const char *storedPass = staPending ? newPass : staPass;
-    char oldPass[64];
-    std::strcpy(oldPass, storedPass);
-    if (!putPass(pass)) return false;
-    if (prefs.putString("ssid", ssid) == 0)
-    {
-        putPass(oldPass);
-        return false;
-    }
-    std::strcpy(newSsid, ssid);
-    std::strcpy(newPass, pass);
-    staPending  = true;
-    staStoredMs = millis();
-    return true;
+    return edit([&](SavedNets &l) { return l.put(ssid, pass); });
+}
+
+NetEdit removeNet(const char *ssid)
+{
+    // Own WiFi Off: the last network keeps the bridge reachable (removing it would turn the radio off)
+    return edit([&](SavedNets &l) { return l.remove(ssid, own == OwnWifi::Off); });
+}
+
+NetEdit upNet(const char *ssid)
+{
+    return edit([&](SavedNets &l) { return l.up(ssid); });
 }
 
 bool setApPass(const char *pass)
@@ -180,6 +333,11 @@ uint32_t staIp()
     return staOn && WiFi.status() == WL_CONNECTED ? static_cast<uint32_t>(WiFi.localIP()) : 0;
 }
 
+const char *staSsid()
+{
+    return staIp() ? linkSsid : "";
+}
+
 uint32_t apIp()
 {
     return apOn && apUp ? static_cast<uint32_t>(WiFi.softAPIP()) : 0;
@@ -199,7 +357,7 @@ NetState state()
     {
         s.rssi = static_cast<int8_t>(WiFi.RSSI());
         s.ipv4 = static_cast<uint32_t>(WiFi.localIP());
-        std::strncpy(s.ssid, staSsid, sizeof(s.ssid) - 1);
+        std::strncpy(s.ssid, linkSsid, sizeof(s.ssid) - 1);
     }
     return s;
 }

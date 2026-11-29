@@ -1,0 +1,16 @@
+# Ledger: bridge round 2
+
+- 2026-11-29 R1 User: T1 (page in firmware) included; if the page grows too big, the SD card may hold it later.
+- 2026-11-29 R2 User: saved WiFi networks are tried in list order (list order = priority).
+- 2026-11-29 R3 Advisor folded in: fallback `/update` page stays; `{"up":ssid}` instead of a full order array; scans gated
+  on mount quiet and backed off while AP has clients; SD probe/free count in SD task, cached; per-task registerRoutes.
+- 2026-11-29 Dispatched: t5 sonnet, t1 sonnet, t2 opus, t3 sonnet, t4 opus; worktrees ../oae-wt-t1..t5 (branches r2/t1..t5), integration ../oae-wt-int (feature/bridge-round2). Worktree gate proven green first. Backlog follow-up to add in docs pass: autofocus (after focus-esp32 + camera focus aid), user asked 2026-11-29.
+- 2026-11-29 R4 User: after round 2, build Robin firmware items (motor currents/RA SPR, driver counts, clock), phone pages slice (fw-ui-protocol then webui-core), camera and focus slices (camera-live, focus-esp32, autofocus). Not the bridge update items.
+- 2026-11-29 R5 t3 review: no bugs; ruling: WS timeout counts httpd reads, an httpd stall >12 s can flap a healthy idle client (reconnects) - accepted, ponytail note. t5 done 83474f6, in review.
+- 2026-11-29 R6 t1 review: fs form in app/ removed by t5; LittleFS begin(true) kept (plan; one-time erase only on blank partition); embed filename escaping not needed (fixed names); icon 1.6 KB so single send fine; getStatic without Host check accepted (no secrets, same as before).
+- 2026-11-29 t2 done (6bb705e,60e611b,5426e84; 151 tests). t4 done (4b56f34,0fab4bf,e501f11; +66 KB flash). Both in opus review. t2 open rulings pending review: no switch while joined; immediate scan on drop/edit; one blob; hidden SSIDs never; unknown -> 404. Scan can delay AP-client STOP up to 100 ms, only while quiet.
+- 2026-11-29 R7 t2 review: rulings 1-5 accepted (stay on link until drop; immediate scan on drop/edit; one blob; no hidden SSIDs; unknown -> 404). Fix round: connecting phase, BSSID/channel join, no-op edits, legacy keys, reject combined body, scan_stop when not quiet, raw ssid in /api/info. Page follow-ups (integration): 404 on remove = done, hint 'order applies on next join', Off+last removed warning, Android hidden hotspot note, 'mount failed' text.
+- 2026-11-29 R8 t4 review: HIGH double free after format_cfg fixed (esp_vfs_fat_info INVALID_STATE check, verified in disassembly); 3-strike unformatted latch; rootEmpty dropped, always format (double TRIM accepted).
+- 2026-11-29 R9 t2 fixes 5d694ac. Ruling: a running scan aborts only when a motion command starts (not on polls), so Stellarium polling over the AP doesn't block joining; start still gated on mountQuiet.
+- 2026-11-29 R10 Final review: ruling no periodic hotspot scans while AP has clients (scans only on boot/drop/edit then); /api/info gets sta field; Off-mode last-network removal refused 409 last; token/doc fixes; Sd.cpp reuse Http helpers. Gate green before this round (608 + 165).
+- 2026-11-29 Flash check: first full upload looked dead (no AP); bisect showed every build fine, cause was my serial RTS reset experiments, not the code. Final build full-uploaded: AP up 3/3. User declined the PC route check; routes stay a bench step.

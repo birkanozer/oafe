@@ -38,11 +38,23 @@ constexpr int kCamPclkPin  = 13;
 constexpr int kCamPwdnPin  = -1;
 constexpr int kCamResetPin = -1;
 
+// ---- microSD (SDMMC 1-bit; Freenove layout, unverified on the bench board until a card is fitted) ----
+constexpr int kSdCmdPin            = 38;
+constexpr int kSdClkPin            = 39;
+constexpr int kSdD0Pin             = 40;
+constexpr uint32_t kSdProbeMs      = 3000;   // card re-probe period (no card-detect line): insert, removal, swap
+constexpr uint32_t kSdAllocUnit    = 32768;  // format cluster size, 512..65536 (power of 2); bigger = smaller FAT, faster format
+
 // ---- Network ----
 constexpr const char *kApSsid        = "OAE-Bridge";  // own access point name; 1..32 chars
 constexpr const char *kApPassDefault = "oae12345";    // own access point default password; WPA2: 8..63 printable ASCII
 constexpr uint8_t kApChannel         = 1;             // own access point channel, 1..13 (follows the hotspot's while joined)
 constexpr uint32_t kStaTimeoutMs     = 20000;         // Own WiFi Auto: the access point starts after this long without the hotspot
+constexpr uint8_t kMaxSavedNets      = 5;             // saved phone hotspots, joined in list order; can grow (lowering it empties a longer stored list)
+constexpr uint32_t kJoinTimeoutMs    = 10000;         // one saved hotspot's join (association + DHCP) before the next is tried
+constexpr uint32_t kScanRetryMs      = 10000;         // gap between hotspot scans while nothing is joined and the access point has no clients
+constexpr uint32_t kScanChanMs       = 100;           // active scan time per channel: the longest the access point is off its channel
+constexpr uint32_t kWifiSettleMs     = 1000;          // longest wait after a drop for the driver's disconnect before the next connect/scan
 constexpr uint32_t kWifiRetryMs      = 1000;          // softAP / mDNS retry period after a failure
 constexpr uint32_t kWifiApplyDelayMs = 500;           // stored WiFi changes apply this long later, so the HTTP reply goes out first
 constexpr const char *kMdnsHost      = "oae";         // http://oae.local; lowercase letters, digits, '-'
@@ -52,6 +64,8 @@ constexpr uint16_t kLx200TcpPort     = 4030;          // raw LX200 for Stellariu
 constexpr uint8_t kMaxWsClients      = 2;             // WebSocket clients; a further one is refused at the upgrade
 constexpr uint8_t kMaxTcpClients     = 2;             // TCP :4030 clients; a further one is closed at once
 constexpr uint8_t kWsOutbox          = 8;             // replies waiting per WebSocket client for the server task; overflow kicks
+constexpr uint32_t kWsPingMs         = 5000;          // a WebSocket PING goes to each client this often
+constexpr uint32_t kWsPongTimeoutMs  = 12000;         // no frame (pong or other) this long closes the client and frees its slot
 // httpd session pool (page loads + WebSocket clients); LWIP_MAX_SOCKETS is 16: this + 3 httpd-internal + the :4030
 // listener, its clients and one being refused must fit. Idle HTTP sessions are purged (LRU) when the pool is full.
 constexpr uint16_t kHttpMaxSockets = 7;

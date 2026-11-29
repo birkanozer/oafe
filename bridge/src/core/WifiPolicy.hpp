@@ -6,18 +6,19 @@
 #include "core/XnPoller.hpp"
 
 // WiFi policy (docs/architecture.md section 6): Off = phone hotspot only, retried forever; On = own access point always;
-// Auto = hotspot first, own access point after 20 s without one, then it stays up until the next boot.
+// Auto = hotspot first, own access point after 20 s without one, then it stays up until the next boot. JoinCycle picks
+// which saved hotspot the station joins.
 namespace bridge
 {
 struct WifiInputs
 {
-    bool haveCreds;
+    bool haveCreds;  // at least one saved hotspot
     bool staConnected;
     OwnWifi ownWifi;
     uint32_t nowMs;
 };
 
-enum class WifiAction : uint8_t { None, StartSta, StartAp, StopAp };
+enum class WifiAction : uint8_t { None, StartSta, StopSta, StartAp, StopAp };
 
 constexpr const char *kDefaultApSsid = cfg::kApSsid;
 constexpr const char *kDefaultApPass = cfg::kApPassDefault;
@@ -41,5 +42,55 @@ class WifiPolicy
     bool staConnected_ = false;
     OwnWifi own_       = OwnWifi::On;  // the firmware default, assumed until the first :XNG# answer
     uint32_t sinceMs_  = 0;  // STA start, last time connected, or last Own WiFi change: the 20 s count from here
+};
+
+struct JoinInputs
+{
+    bool linked;      // joined with an IP
+    bool busy;        // the driver holds or attempts a connection: a connect or scan now fails (ESP_ERR_WIFI_STATE)
+    bool quiet;       // Arbiter::quiet: no client command and no recent motion (gates starting a scan or try)
+    bool moving;      // Arbiter::moved: a motion command in the quiet window (aborts a running scan)
+    bool apClients;   // phones on the own access point
+    uint32_t nowMs;
+};
+
+// Scan (the glue drops any association first), StopScan (abort it), Try saved network net(), Drop the connection.
+enum class JoinAction : uint8_t { None, Scan, StopScan, Try, Drop };
+
+// Station join rounds while it runs: scan, then try the saved hotspots the scan saw, in list order, each for
+// cfg::kJoinTimeoutMs; a dropped link starts a round at once. Scans and tries start only while the mount is quiet;
+// a scan is aborted when a motion command goes out (a phone's STOP must not wait for the radio to come back to its
+// channel), not for reads, so a client polling the mount does not block scans;
+// periodic rounds are cfg::kScanRetryMs apart and run only while the access point has no clients (with clients: boot,
+// a lost link, a list edit or an aborted scan only). After a drop the next
+// connect or scan waits until the driver is no longer busy, at most cfg::kWifiSettleMs.
+class JoinCycle
+{
+  public:
+    JoinAction step(const JoinInputs &in);  // one action per call, like WifiPolicy::step
+    // The scan ended: list indexes of the saved networks it saw, in list order (n 0 on a failed scan).
+    void scanned(const uint8_t *order, uint8_t n);
+    void tryFailed();    // the connect for Try was refused: that try ends at once
+    void listChanged();  // the saved list changed: forget this round's indexes at once (the current try runs out)
+    // Start a round now (after a list change): drops a link or try, next scan skips the gap. A running scan carries
+    // on: its result is matched against the new list.
+    void restart();
+    bool scanning() const { return state_ == State::Scanning; }
+    bool linked() const { return state_ == State::Linked; }
+    uint8_t net() const { return order_[k_]; }  // after Try: the list index to join
+
+  private:
+    enum class State : uint8_t { Idle, Scanning, Next, Trying, Linked };
+    JoinAction drop(uint32_t nowMs);
+
+    State state_ = State::Idle;
+    uint8_t order_[cfg::kMaxSavedNets]{};
+    uint8_t n_      = 0;
+    uint8_t k_      = 0;      // next or current entry of order_
+    bool scanNow_   = true;   // the next scan skips the gap (first round, dropped link, list change)
+    bool dropNow_   = false;  // restart(): the next step drops
+    bool failed_    = false;  // tryFailed(): the next step ends the try
+    uint32_t scanMs_  = 0;    // last scan start
+    uint32_t sinceMs_ = 0;    // try start or drop
 };
 }  // namespace bridge

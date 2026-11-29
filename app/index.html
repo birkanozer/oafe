@@ -4,7 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="OAE">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>OAE bridge</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,7 +21,6 @@
 </header>
 <main>
   <div id="banner" class="banner" hidden></div>
-  <div id="mismatch" class="warn" hidden></div>
 
   <section>
     <h2 data-t="conn"></h2>
@@ -34,6 +40,10 @@
 
   <section>
     <h2 data-t="network"></h2>
+    <p class="hint" data-t="netsHint"></p>
+    <ul id="nets" class="nets"></ul>
+    <p id="netsEmpty" class="hint" data-t="netsEmpty" hidden></p>
+    <p class="hint" data-t="netsOrder"></p>
     <form id="hotspotForm" autocomplete="off">
       <label><span data-t="hotspotName"></span><input id="hsName" maxlength="32" autocapitalize="none" spellcheck="false"></label>
       <label><span data-t="hotspotPass"></span><input id="hsPass" type="password" maxlength="63"></label>
@@ -47,17 +57,32 @@
   </section>
 
   <section>
+    <h2 data-t="sd"></h2>
+    <p id="sdInfo"></p>
+    <button id="sdFormat" type="button" data-t="sdFormat"></button>
+    <div id="sdConfirm" class="confirm" hidden>
+      <p id="sdWarn" class="hint"></p>
+      <button id="sdYes" type="button"></button>
+      <button id="sdNo" type="button" data-t="cancel"></button>
+    </div>
+    <p id="sdMsg" class="msg" role="status"></p>
+  </section>
+
+  <section>
     <h2 data-t="update"></h2>
     <form id="fwForm">
       <label><span data-t="fwFile"></span><input id="fwFile" type="file"></label>
       <button type="submit" data-t="upload"></button>
     </form>
-    <form id="fsForm">
-      <label><span data-t="fsFile"></span><input id="fsFile" type="file"></label>
-      <button type="submit" data-t="upload"></button>
-    </form>
     <progress id="prog" max="100" value="0" hidden></progress>
     <p id="updMsg" class="msg" role="status"></p>
+  </section>
+
+  <section>
+    <h2 data-t="home"></h2>
+    <p data-t="homeIos"></p>
+    <p data-t="homeAndroid"></p>
+    <p class="hint" data-t="homeNote"></p>
   </section>
 </main>
 <script type="module" src="net.js"></script>

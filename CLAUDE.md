@@ -43,6 +43,10 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - `backup/robin_e3_factory_full.bin` is the only copy of the factory flash: never overwrite it.
 - Board pins and headers: `docs/wiring.md` is the single source; update it with every pin change.
 - Phone side: only stock Safari, Chrome and Firefox. No extra browsers, no native app.
+- Robin ↔ bridge parity: every firmware change that touches something the bridge or phone page also handles (LX200
+  commands, `:XN`/`:XU`/`:XC`, settings, reply shapes in `bridge/src/core/ReplyShape.cpp`, motion/STOP rules) updates
+  the bridge side in the same change. The reverse is not required: the Robin LCD needs a bridge feature only when it
+  moves the rig (GoTo, jog, STOP, home, park, tracking); camera, SD card, WiFi lists etc. stay bridge-only.
 
 ## Decisions
 

@@ -373,6 +373,23 @@ TEST_F(ArbiterTest, QuietAfterMotionAndClients)
     EXPECT_FALSE(arb.quiet(now, 5000));
 }
 
+TEST_F(ArbiterTest, MovedOnlyByMotion)
+{
+    EXPECT_FALSE(arb.moved(now, 5000));
+    submit(1, ":GR#");
+    tick();  // a read in flight: not quiet, but nothing moved
+    EXPECT_FALSE(arb.quiet(now, 5000));
+    EXPECT_FALSE(arb.moved(now, 5000));
+    robin("12:00:00#");
+    submit(1, ":Me#");
+    tick();
+    EXPECT_TRUE(arb.moved(now, 5000));
+    tick(4999);
+    EXPECT_TRUE(arb.moved(now, 5000));
+    tick(1);
+    EXPECT_FALSE(arb.moved(now, 5000));
+}
+
 TEST_F(ArbiterTest, GotoReplyBothForms)
 {
     submit(1, ":MS#");

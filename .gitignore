@@ -27,6 +27,3 @@ Thumbs.db
 .DS_Store
 __pycache__/
 .superpowers/
-
-# Bridge LittleFS content generated from app/ by bridge/tools/build_fs.sh
-bridge/data/

@@ -59,9 +59,12 @@ Own WiFi is **On** by default, so a fresh bridge starts its own access point.
 2. Open **`http://192.168.4.1`** (or `http://oae.local`) in Safari, Chrome or Firefox. The app shows a banner
    "WiFi password is the default" until you change it.
 3. **Change the WiFi password** on the Network page (anyone on the WiFi can drive the mount). The access point
-   restarts with the new password a moment later, so your phone drops off and must rejoin with it. To use your
-   phone's hotspot as well, enter its name and password on the same page: the bridge starts joining it within a
-   second or so (no reboot) and keeps the credentials across reboots. With Own WiFi **On** (the default) the access
+   restarts with the new password a moment later, so your phone drops off and must rejoin with it. To use a
+   phone's hotspot as well, add its name and password on the same page: up to 5 hotspots are saved (kept across
+   reboots) and the bridge joins the first one in the list that is in range, so move the one you use most to the
+   top. A new hotspot is looked for at once (no reboot) and after a lost link; while nothing is joined the bridge
+   also looks again every 10 s, but not while a phone is on its own access point (a search briefly slows that
+   phone's link), and never while the mount is moving. With Own WiFi **On** (the default) the access
    point stays up beside the hotspot; **Auto** tries the hotspot first and starts the access point after about 20 s
    without it; **Off** is hotspot only. Own WiFi is set on the LCD under Settings > Network.
 
@@ -72,9 +75,17 @@ Own WiFi is **On** by default, so a fresh bridge starts its own access point.
 - **Location.** A plain-HTTP page gets no GPS from the browser. The app gets it through one GitHub Pages page when
   the phone has internet; otherwise type the site (the board remembers the last one). Not built yet, see
   `docs/architecture.md` §6.
-- **Updates from the phone, no PC.** Put the bridge firmware (`firmware.bin`, from `pio run -e esp32s3cam`) and the
-  app image (`littlefs.bin`, from `bash bridge/tools/build_fs.sh`) on the phone, open the app's Update form, pick the
-  file, upload. The bridge checks the file type, keeps the old image on a wrong one, and reboots after a good one.
+- **Home-screen icon.** The app is a bookmark with an icon, not an installed app (plain HTTP cannot be installed).
+  iPhone: open it in Safari, Share, Add to Home Screen. Android: in Chrome, ⋮, Add to home screen. The page is a night
+  theme (black and dim red) so it does not spoil dark adaptation. Icons: `bridge/tools/make_icon.py` writes
+  `app/icon-180.png`.
+- **Updates from the phone, no PC.** The phone page is built into the bridge firmware (gzipped from `app/` at build
+  time), so one file updates everything: put `firmware.bin` (from `pio run -e esp32s3cam`) on the phone, open the app's
+  Update form (or `http://oae.local/update`, a bare uploader that works even if the page is broken), pick the file,
+  upload. The bridge checks the file type, keeps the old image on a wrong one, and reboots after a good one.
+- **microSD card.** The app's SD section shows the card's size and free space and formats it (FAT32, after a confirm
+  step; this may take a while on a big card). A new card over 32 GB comes as exFAT, which the bridge cannot read until
+  it is formatted. The bridge never formats a card by itself. Not yet tried with a card on the bench board.
 - **Build and flash** (once over USB, the board's own USB-C port with the Robin link cable unplugged; first read the
   safety note below):
 

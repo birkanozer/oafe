@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.10.0] - 2026-11-29
+
+### Added
+
+- Bridge: the phone page is built into the firmware (`bridge/tools/embed_app.py` gzips `app/` at build time and the
+  page is served from flash), so one `firmware.bin` updates firmware and page together and they always match.
+  `http://oae.local/update` is a bare firmware uploader that works even if the page is broken.
+- Bridge: up to 5 phone hotspots are saved and the bridge joins the first one in the list that it can see (list order
+  is the priority; a new order applies at the next join). Add, remove and move up on the Network page
+  (`GET`/`POST /api/wifi`). The hotspot saved by earlier versions becomes the first entry. Hotspot scans wait while the
+  mount is moving, stop when a move starts, and run at most once a minute while a phone is on the bridge's own access point.
+- Bridge: microSD size, free space and format from the phone (`GET /api/sd`, `POST /api/sd/format`, FAT32 after a confirm
+  step; it may take a while on a big card). SDMMC 1-bit on GPIO 38-40. Bridge only, not on the Robin LCD. Not yet
+  tried with a card.
+- Bridge: WebSocket clients are pinged every 5 s; a client silent for 12 s (a locked phone) is dropped so its slot frees.
+- Phone page: night theme (black and dim red, no white areas), home-screen icon and web manifest with an "Add to Home
+  Screen" how-to (EN/TR; a bookmark, since plain HTTP cannot install), saved-networks list, SD section.
+
+### Changed
+
+- Bridge: `/api/update` takes the firmware only (`target=app`); the LittleFS page image, its upload and
+  `bridge/tools/build_fs.sh` are gone. LittleFS is kept for data and is formatted if it fails to mount.
+- Phone page: the page/firmware version-mismatch warning is gone (they ship in one image).
+- Bridge: `/api/info` reports the real bridge version (it said 0.1.0 since v0.9.0) and the joined hotspot (`sta`).
+
 ## [v0.9.0] - 2026-11-29
 
 ### Added

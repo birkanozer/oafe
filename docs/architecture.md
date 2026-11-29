@@ -177,32 +177,48 @@ data line at the Robin end; [wiring.md](wiring.md), safety note in the README). 
 GPIO41 (RX) and GPIO42 (TX) on UART1. WiFi feeds the Robin through one arbiter that several clients
 share (below):
 
-- **Network.** It joins the phone's hotspot as a station (SSID/password stored in NVS). Own
+- **Network.** It joins a phone's hotspot as a station: up to 5 saved hotspots (SSID/password, one NVS
+  blob; the single hotspot of earlier versions migrates on first boot). It scans, then tries the saved
+  hotspots the scan saw in list order (the list order is the priority, signal strength plays no part),
+  10 s each, straight to the channel and BSSID the scan found; a lost link starts a new round. Scans
+  wait while the mount is busy (a client command or motion in the last 5 s) and are aborted when a motion
+  command goes out (not for reads), and run every 10 s while nothing is joined. While phones are on the
+  access point there are no periodic scans (a scan takes the radio off its channel for up to 100 ms at a
+  time, and a long GoTo still looks quiet after 5 s): only at boot, after a lost link or a list edit. Own
   WiFi is **On** by default: it always runs the access point; with **Auto** it starts it only when no
   hotspot shows up within ~20 s, **Off** never does. Both phones are served the same way.
-- **Serving over plain HTTP, no certificates (D1).** The web app comes from LittleFS (gzip) over
+- **Serving over plain HTTP, no certificates (D1).** The web app is built into the firmware (gzipped from `app/` at build time) and served from flash over
   `http://<ip>` or `http://oae.local` (mDNS, both modes); the LX200 pipe is a WebSocket `ws://` at
   `/ws` on the same origin, and TCP :4030 carries raw LX200 for Stellarium. No HTTPS, no project CA,
   nothing to install on the phone. Because the page is plain HTTP there is no service worker (the app
   loads from the bridge each time) and the browser gives it no GPS (see the Pages hop below).
-  Guards: `/ws`, `POST /api/wifi` and `POST /api/update` accept a browser request only when its
+  Guards: `/ws`, `POST /api/wifi`, `POST /api/update` and `POST /api/sd/format` accept a browser request only when its
   `Origin` is the bridge itself (`http://oae.local`, the station or access-point IP), so a page from
   another site open on the phone cannot drive the mount; `/api/*` also checks `Host` (anti DNS
   rebinding). A device on the WiFi is stopped by the WiFi password, not by these checks. A TCP :4030
   connection whose first byte is not `:`, `#` or `0x06` is closed (a web page cannot fetch it).
   At most 2 WebSocket and 2 TCP clients.
+  The bridge pings each WebSocket client every 5 s and closes one that sent no frame for 12 s (a locked phone),
+  so its slot and arbiter state free in about that time instead of after the TCP keepalive.
 - **First run and default WiFi (D7).** With no hotspot stored, the own access point comes up at once
   as **`OAE-Bridge`**, password **`oae12345`**. Join it, open `http://192.168.4.1` (or
   `http://oae.local`) and change the password on the Network page (the app shows a banner while the
-  default is still in use). The hotspot name and password are entered there too and kept in NVS.
+  default is still in use). The phone hotspots are added, removed and reordered there too
+  (`GET`/`POST /api/wifi`; passwords never leave the bridge).
 - **Phone updates (`/api/update`).** The Update form uploads the bridge firmware `.bin`
-  (`target=app`) or the LittleFS image of the app (`target=fs`); the bridge checks the file type,
+  (`target=app`, the only target: the page is part of it); the bridge checks the file type,
   keeps the old image on a refusal and reboots after a good upload. An update is refused (409) while a
   client command is pending or the mount moved in the last 5 s, the reboot waits for the same, and an upload
-  slower than 120 s in all is dropped. With no app installed, the built-in page at `/` has the same two
-  uploads. `bridge/tools/build_fs.sh` makes
-  the LittleFS image from `app/`. App and bridge carry one version; the app warns on a mismatch with
-  `/api/info`. Images are not signed (backlog).
+  slower than 120 s in all is dropped. A built-in page at `/update` has the same upload, so a broken app page
+  never leaves USB as the only way back. `bridge/tools/embed_app.py` (a PlatformIO pre-script) gzips `app/` into
+  a generated header at every build. App and bridge ship in one image. Images are not signed (backlog).
+- **microSD (`/api/sd`).** The board's slot on SDMMC 1-bit, mounted at `/sd`, never formatted on its own. One
+  idle-priority task on core 0 owns the card: it probes every 3 s (no card-detect line), mounts, counts free space and
+  formats, so a slow card never holds the loop or the server task; `GET /api/sd` returns its cached
+  `{present,sizeMB,freeMB,busy,error?}`. `POST /api/sd/format` with `{"confirm":"format"}` queues a FAT32 format
+  (202, `busy` until done; 409 while busy or while a capture runs, 503 with no card); it TRIMs the whole card, so it
+  may take a while on a big card. FatFs here has no exFAT, so a new card over 32 GB shows `"error":"unformatted"`
+  (after 3 failed mounts in a row) until it is formatted.
 - **One arbiter for all clients (D6).** Web app(s), Stellarium and the bridge's own polls share the
   Robin link:
   - Client bytes are framed into `:…#` commands (and the `0x06` ACK query); other bytes are dropped,
@@ -266,11 +282,12 @@ Chrome's `.local` resolution, and WiFi throughput with the camera streaming.
 
 ## 7. Phone app (`app/`)
 
-One plain web app (HTML, CSS, ES modules), served over plain HTTP by the ESP32 from LittleFS and loaded
+One plain web app (HTML, CSS, ES modules), served over plain HTTP by the ESP32 from its firmware image and loaded
 from it each time ("Add to Home Screen" is only a shortcut). There is no service worker (a plain-HTTP origin
 cannot register one) and no PWA install; offline works because the app lives on the bridge. No framework
 build step unless it earns its place. Today `app/` is the first-run page: connection state, Network form,
-default-password banner, version warning, Update form (EN/TR). The full pages come with slice `webui-core`.
+default-password banner, saved-network list (add, remove, move up), SD card section (size, free space,
+format), Update form (EN/TR). The full pages come with slice `webui-core`.
 
 - **Transport** behind one interface (`send(bytes)`, `onData`):
   - Both phones (Chrome, Safari, Firefox): WebSocket `ws://` to `/ws` on the page's own origin.

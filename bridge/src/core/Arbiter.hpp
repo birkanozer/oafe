@@ -69,6 +69,7 @@ class Arbiter
     // No client command queued or in flight (the bridge's own polls do not count) and no motion command sent in the
     // last `ms`. Gate for a reboot after an update.
     bool quiet(uint32_t nowMs, uint32_t ms) const;
+    bool moved(uint32_t nowMs, uint32_t ms) const;  // a motion command was sent in the last `ms` (quiet's motion half)
 
   private:
     struct Cmd

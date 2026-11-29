@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "BridgeConfig.hpp"
 #include "core/XnPoller.hpp"
 
 // What the HTTP server task may know about the network: a copy the loop task publishes, so the server never touches
@@ -15,11 +16,21 @@ struct View
     char ssid[33];
     bool defaultPass;  // the access point password is still the public default
     uint32_t staIp;    // 0 = station not joined
+    char sta[33];      // joined hotspot SSID, "" when not joined (ssid above is OAE-Bridge in On mode)
     uint32_t apIp;     // 0 = access point not up
 };
 
 void publish(const View &v);  // loop task
 View read();                  // any task
+
+// The saved hotspot names, in list order (GET /api/wifi); never the passwords.
+struct Nets
+{
+    uint8_t count;
+    char ssid[cfg::kMaxSavedNets][33];
+};
+void publishNets(const Nets &n);  // loop task, whenever the list changes
+Nets readNets();                  // any task
 
 // Arbiter::quiet() as last seen by the loop (no client command, no recent motion): gates updates and their reboot.
 void setMountQuiet(bool quiet);  // loop task, every pass

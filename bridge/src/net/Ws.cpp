@@ -38,6 +38,8 @@ struct Slot
     uint8_t outCount = 0;
     bool closeReq    = false;  // kicked: close the session after what is queued
     bool flushPosted = false;  // a flush work item is (believed to be) in the server's queue
+    bool pingReq     = false;  // the loop wants a PING sent (by the flush work item, before the queued replies)
+    uint32_t rxMs    = 0;      // millis() of the last frame read from the client (any type) or of the grant
 };
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 Slot slots[cfg::kMaxWsClients];
@@ -104,6 +106,8 @@ void decide(int fd, Session &s)
             slot.outHead  = 0;
             slot.outCount = 0;
             slot.closeReq = false;
+            slot.pingReq  = false;
+            slot.rxMs     = millis();
             ++slot.gen;
             s.verdict = Verdict::Granted;
             break;
@@ -161,7 +165,7 @@ void flush(void *arg)
         portENTER_CRITICAL(&lock);
         Slot &s      = slots[i];
         const int fd = s.fd;
-        if (!s.open || s.outCount == 0)
+        if (!s.open || (s.outCount == 0 && !s.pingReq))
         {
             const bool closeIt = s.open && s.closeReq;
             s.flushPosted      = false;
@@ -170,21 +174,27 @@ void flush(void *arg)
                 shutdown(fd, SHUT_RDWR);  // the server then reads EOF and ends the session (onClose); no mailbox needed
             return;
         }
-        out       = s.out[s.outHead];
-        s.outHead = static_cast<uint8_t>((s.outHead + 1) % cfg::kWsOutbox);
-        --s.outCount;
+        const bool ping = s.pingReq;
+        if (ping)
+            s.pingReq = false;
+        else
+        {
+            out       = s.out[s.outHead];
+            s.outHead = static_cast<uint8_t>((s.outHead + 1) % cfg::kWsOutbox);
+            --s.outCount;
+        }
         portEXIT_CRITICAL(&lock);
         httpd_ws_frame_t f{};
-        f.type    = HTTPD_WS_TYPE_TEXT;
-        f.payload = reinterpret_cast<uint8_t *>(out.data);
-        f.len     = out.len;
+        f.type    = ping ? HTTPD_WS_TYPE_PING : HTTPD_WS_TYPE_TEXT;
+        f.payload = reinterpret_cast<uint8_t *>(out.data);  // ping: empty payload (len 0)
+        f.len     = ping ? 0 : out.len;
         if (httpd_ws_send_frame_async(server, fd, &f) != ESP_OK)
         {
             portENTER_CRITICAL(&lock);
             s.outCount    = 0;
             s.flushPosted = false;
             portEXIT_CRITICAL(&lock);
-            shutdown(fd, SHUT_RDWR);  // a lost reply would shift every later one: end the client
+            shutdown(fd, SHUT_RDWR);  // a lost reply (or ping) would shift every later one: end the client
             return;
         }
     }
@@ -196,6 +206,7 @@ struct Peer
     uint8_t gen     = 0;
     bool live       = false;  // false once closed or kicked: its bytes are dropped until a new generation opens the slot
     uint32_t postMs = 0;      // when the last flush work item was posted
+    uint32_t pingMs = 0;      // when the last PING was requested (or the session was adopted)
     Lx200Framer framer;
 };
 Peer peers[cfg::kMaxWsClients];
@@ -211,6 +222,7 @@ void adopt(uint8_t index, uint8_t gen, Arbiter &arbiter)
     arbiter.disconnect(idOf(index));  // whatever the previous session left
     p.gen      = gen;
     p.live     = true;
+    p.pingMs   = millis();
     p.framer   = Lx200Framer{};
 }
 
@@ -221,7 +233,7 @@ void ensureFlush(uint8_t index)
     Peer &p            = peers[index];
     portENTER_CRITICAL(&lock);
     Slot &s         = slots[index];
-    const bool post = s.open && (s.outCount || s.closeReq) && (!s.flushPosted || now - p.postMs >= kRepostMs);
+    const bool post = s.open && (s.outCount || s.closeReq || s.pingReq) && (!s.flushPosted || now - p.postMs >= kRepostMs);
     if (post)
         s.flushPosted = true;
     portEXIT_CRITICAL(&lock);
@@ -263,6 +275,7 @@ void onClose(httpd_handle_t, int fd)
             slot.fd       = -1;
             slot.outCount = 0;
             slot.closeReq = false;
+            slot.pingReq  = false;
         }
     }
     portEXIT_CRITICAL(&lock);
@@ -303,6 +316,20 @@ esp_err_t handler(httpd_req_t *req)
     f.payload = frame;
     if (f.len > 0 && httpd_ws_recv_frame(req, &f, f.len) != ESP_OK)
         return ESP_FAIL;
+    portENTER_CRITICAL(&lock);
+    slots[index].rxMs = millis();  // any frame (a browser's automatic PONG included) proves the client is there
+    portEXIT_CRITICAL(&lock);
+    // Control frames reach this handler (handle_ws_control_frames), so the server no longer answers them: do it here.
+    if (f.type == HTTPD_WS_TYPE_PING)
+    {
+        f.type = HTTPD_WS_TYPE_PONG;  // echoes the payload
+        return httpd_ws_send_frame(req, &f);
+    }
+    if (f.type == HTTPD_WS_TYPE_CLOSE)
+    {
+        httpd_ws_send_frame(req, &f);  // echo the close, then end the session (frees the slot via onClose)
+        return ESP_FAIL;
+    }
     if (f.type != HTTPD_WS_TYPE_TEXT && f.type != HTTPD_WS_TYPE_BINARY && f.type != HTTPD_WS_TYPE_CONTINUE)
         return ESP_OK;
     for (size_t off = 0; off < f.len;)
@@ -401,6 +428,29 @@ void poll(Arbiter &arbiter)
         {
             p.live = false;
             arbiter.disconnect(idOf(i));
+        }
+        if (open && gen == p.gen && p.live)
+        {
+            const uint32_t now = millis();
+            portENTER_CRITICAL(&lock);
+            const uint32_t rx = slots[i].rxMs;
+            portEXIT_CRITICAL(&lock);
+            // Signed: the server task may stamp rxMs a moment after `now` was read.
+            // ponytail: the 12 s counts httpd-task reads, so a stall over 12 s (upload, slow page download to another
+            // phone, POST /api/wifi waiting on the loop) can drop a healthy idle client, which then reconnects with
+            // backoff. Ceiling: accepted. Upgrade: stamp from the socket layer, or pause the clock while httpd stalls.
+            if (static_cast<int32_t>(now - rx) >= static_cast<int32_t>(cfg::kWsPongTimeoutMs))
+            {
+                arbiter.disconnect(idOf(i));  // once: kick() makes the peer not live, so the close below does not repeat it
+                kick(idOf(i));                // the client is gone (locked phone): shutdown frees the slot at once
+            }
+            else if (static_cast<int32_t>(now - p.pingMs) >= static_cast<int32_t>(cfg::kWsPingMs))
+            {
+                p.pingMs = now;
+                portENTER_CRITICAL(&lock);
+                slots[i].pingReq = true;
+                portEXIT_CRITICAL(&lock);
+            }
         }
         ensureFlush(i);  // also retries a kick's close until it is queued
     }

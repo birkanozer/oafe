@@ -1,23 +1,39 @@
-:root { --bg:#120808; --fg:#e8c8c0; --dim:#9a7a74; --card:#1d1010; --line:#4a2420; --acc:#d9442f; --warn:#e0a030; }
-* { box-sizing: border-box; }
+/* Night theme: near-black, dim red, no white anywhere (keeps dark adaptation at the eyepiece). */
+:root { color-scheme:dark; --bg:#000; --card:#0a0a0a; --fg:#dd4444; --dim:#c83c3c; --acc:#c93a3a; --line:#2a1212; --btn:#140606; --bd:#822; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { scrollbar-color:var(--bd) var(--bg); }
 body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; }
+::selection { background:var(--bd); color:var(--bg); }
+:focus-visible { outline:2px solid var(--bd); outline-offset:2px; }
 header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); }
 h1 { font-size:1.2rem; margin:0; }
 h2 { font-size:1rem; margin:0 0 8px; color:var(--acc); }
 main { max-width:32rem; margin:0 auto; padding:12px 16px 32px; }
 section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; margin:12px 0; }
-.banner, .warn { border-radius:8px; padding:10px 12px; margin:12px 0; font-weight:600; }
-.banner { background:#5a1a12; border:1px solid var(--acc); }
-.warn { background:#3a2a0c; border:1px solid var(--warn); color:var(--warn); }
+.banner { border-radius:8px; padding:10px 12px; margin:12px 0; font-weight:600; background:var(--btn); border:1px solid var(--bd); }
 [hidden] { display:none !important; }
 dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:0; }
 dt { color:var(--dim); } dd { margin:0; word-break:break-all; }
 label { display:block; margin:8px 0; color:var(--dim); font-size:.9rem; }
 input { display:block; width:100%; margin-top:4px; padding:10px; font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:6px; }
-button { font:inherit; padding:10px 14px; color:var(--fg); background:#3a1612; border:1px solid var(--acc); border-radius:6px; min-height:44px; }
-button:active { background:var(--acc); }
+input::placeholder { color:var(--dim); opacity:.6; }
+input:-webkit-autofill { -webkit-text-fill-color:var(--fg); box-shadow:0 0 0 100px var(--bg) inset; caret-color:var(--fg); }
+input::file-selector-button { font:inherit; margin-right:10px; padding:6px 10px; color:var(--fg); background:var(--btn); border:1px solid var(--bd); border-radius:6px; }
+button { font:inherit; padding:10px 14px; color:var(--fg); background:var(--btn); border:1px solid var(--bd); border-radius:6px; min-height:44px; }
+button:active { background:var(--bd); color:var(--bg); }
+button:disabled { color:var(--dim); border-color:var(--line); background:var(--bg); }
 form { margin-bottom:12px; }
-progress { width:100%; height:14px; accent-color:var(--acc); }
+progress { appearance:none; -webkit-appearance:none; width:100%; height:14px; accent-color:var(--bd); background:var(--btn); }
+progress::-webkit-progress-bar { background:var(--btn); border-radius:7px; }
+progress::-webkit-progress-value { background:var(--bd); border-radius:7px; }
+progress::-moz-progress-bar { background:var(--bd); }
 .msg { min-height:1.4em; margin:6px 0 0; color:var(--dim); }
-.dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--line); }
-.dot.up { background:#4ac06a; } .dot.wait { background:var(--warn); }
+.hint { color:var(--dim); font-size:.9rem; margin:4px 0 8px; }
+.dot { display:inline-block; width:10px; height:10px; border-radius:50%; border:1px solid var(--bd); }
+.dot.up { background:var(--fg); border-color:var(--fg); } .dot.wait { background:transparent; }
+.nets { list-style:none; margin:0 0 12px; padding:0; }
+.nets li { display:flex; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
+.nets .name { flex:1; min-width:0; word-break:break-all; }
+.nets button { min-width:44px; padding:6px 10px; }
+.confirm { margin:8px 0; display:flex; flex-wrap:wrap; gap:8px; }
+.confirm .hint { flex-basis:100%; margin:0; }

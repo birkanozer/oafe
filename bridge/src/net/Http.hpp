@@ -2,14 +2,20 @@
 
 #include <esp_http_server.h>
 
-// HTTP server (ESP-IDF esp_http_server) on cfg::kHttpPort: static app files from LittleFS (gzip when present),
-// GET /api/info, POST /api/wifi, POST /api/update (net/Update.hpp) and the WebSocket /ws (net/Ws.hpp).
+// HTTP server (ESP-IDF esp_http_server) on cfg::kHttpPort: the phone page from the firmware image (gzip table generated
+// from app/ by tools/embed_app.py), the built-in firmware uploader GET /update, GET /api/info, GET + POST /api/wifi
+// (saved hotspots, access point password),
+// POST /api/update (net/Update.hpp), /api/sd (hw/Sd.hpp) and the WebSocket /ws (net/Ws.hpp).
 namespace bridge::http
 {
-bool begin(bool fsMounted);  // starts the server task; false when it could not start or a handler did not register
-void poll();                 // loop task, every pass: carries out a pending POST /api/wifi (WiFi glue is loop-only)
+bool begin();  // starts the server task; false when it could not start or a handler did not register
+void poll();   // loop task, every pass: carries out a pending POST /api/wifi (WiFi glue is loop-only)
 
 // Server task, for /api/* handlers: Host names the bridge (anti DNS rebinding) and, for a state change, Origin passes
 // originAllowed. A header present but unreadable (too long) is refused. False: answer 403.
 bool requestAllowed(httpd_req_t *req, bool stateChange);
+esp_err_t sendJson(httpd_req_t *req, const char *status, const char *body);  // JSON reply, Cache-Control no-store
+// A state-changing POST's small body: requestAllowed (403), size 1..cap (400), then all of it read into buf. -1: refused
+// or unreadable, already answered: return ESP_FAIL so the session closes. Else the body length.
+int readPost(httpd_req_t *req, char *buf, size_t cap);
 }  // namespace bridge::http

@@ -10,6 +10,7 @@ namespace
 {
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 View view{};
+Nets nets{};
 std::atomic<bool> quiet{false};
 }  // namespace
 
@@ -36,5 +37,20 @@ View read()
     const View v = view;
     portEXIT_CRITICAL(&lock);
     return v;
+}
+
+void publishNets(const Nets &n)
+{
+    portENTER_CRITICAL(&lock);
+    nets = n;
+    portEXIT_CRITICAL(&lock);
+}
+
+Nets readNets()
+{
+    portENTER_CRITICAL(&lock);
+    const Nets n = nets;
+    portEXIT_CRITICAL(&lock);
+    return n;
 }
 }  // namespace bridge::netview

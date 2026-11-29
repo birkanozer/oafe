@@ -1,0 +1,105 @@
+#include <gtest/gtest.h>
+
+#include <cstring>
+#include <string>
+
+#include "core/SdApi.hpp"
+
+using bridge::bytesToMB;
+using bridge::sdAllocUnit;
+using bridge::SdFormatVerdict;
+using bridge::sdFormatVerdict;
+using bridge::SdStatus;
+using bridge::sdStatusJson;
+
+namespace
+{
+std::string json(const SdStatus &s)
+{
+    char out[128];
+    return sdStatusJson(s, out, sizeof(out)) ? std::string(out) : std::string("<no fit>");
+}
+
+SdFormatVerdict verdict(const std::string &body, bool present = true, bool busy = false, bool capture = false)
+{
+    return sdFormatVerdict(body.data(), body.size(), present, busy, capture);
+}
+}  // namespace
+
+TEST(SdApiTest, StatusJsonWithoutError)
+{
+    EXPECT_EQ(json({true, 30436, 30420, false, nullptr}),
+              R"({"present":true,"sizeMB":30436,"freeMB":30420,"busy":false})");
+    EXPECT_EQ(json({false, 0, 0, false, nullptr}), R"({"present":false,"sizeMB":0,"freeMB":0,"busy":false})");
+}
+
+TEST(SdApiTest, StatusJsonWithError)
+{
+    EXPECT_EQ(json({true, 59640, 0, true, "unformatted"}),
+              R"({"present":true,"sizeMB":59640,"freeMB":0,"busy":true,"error":"unformatted"})");
+}
+
+TEST(SdApiTest, StatusJsonTooSmallBufferFails)
+{
+    char out[20];
+    EXPECT_FALSE(sdStatusJson({true, 30436, 30420, false, nullptr}, out, sizeof(out)));
+}
+
+TEST(SdApiTest, FormatStartsOnExactConfirm)
+{
+    EXPECT_EQ(verdict(R"({"confirm":"format"})"), SdFormatVerdict::Start);
+    EXPECT_EQ(verdict(R"( { "confirm" : "format" } )"), SdFormatVerdict::Start);
+}
+
+TEST(SdApiTest, FormatRefusesBadBodies)
+{
+    EXPECT_EQ(verdict(""), SdFormatVerdict::BadRequest);
+    EXPECT_EQ(verdict("{}"), SdFormatVerdict::BadRequest);
+    EXPECT_EQ(verdict(R"({"confirm":"Format"})"), SdFormatVerdict::BadRequest);
+    EXPECT_EQ(verdict(R"({"confirm":"formatx"})"), SdFormatVerdict::BadRequest);
+    EXPECT_EQ(verdict(R"({"confirm":"formatting"})"), SdFormatVerdict::BadRequest);
+    EXPECT_EQ(verdict(R"({"confirm":true})"), SdFormatVerdict::BadRequest);
+    EXPECT_EQ(verdict(R"({"confirm":"format")"), SdFormatVerdict::BadRequest);
+    EXPECT_EQ(verdict(R"({"confirm":"format","confirm":"format"})"), SdFormatVerdict::BadRequest);
+    EXPECT_EQ(verdict(R"({"confirm":{"x":"format"}})"), SdFormatVerdict::BadRequest);
+    EXPECT_EQ(verdict("format"), SdFormatVerdict::BadRequest);
+}
+
+TEST(SdApiTest, BadBodyWinsOverCardState)
+{
+    EXPECT_EQ(verdict("{}", false, true, true), SdFormatVerdict::BadRequest);
+}
+
+TEST(SdApiTest, BusyOrCaptureIsConflict)
+{
+    EXPECT_EQ(verdict(R"({"confirm":"format"})", true, true, false), SdFormatVerdict::Busy);
+    EXPECT_EQ(verdict(R"({"confirm":"format"})", true, false, true), SdFormatVerdict::Busy);
+    EXPECT_EQ(verdict(R"({"confirm":"format"})", false, true, false), SdFormatVerdict::Busy);
+}
+
+TEST(SdApiTest, NoCard)
+{
+    EXPECT_EQ(verdict(R"({"confirm":"format"})", false), SdFormatVerdict::NoCard);
+}
+
+TEST(SdApiTest, BytesToMBUses64Bits)
+{
+    EXPECT_EQ(bytesToMB(0), 0u);
+    EXPECT_EQ(bytesToMB((1ull << 20) - 1), 0u);
+    EXPECT_EQ(bytesToMB(1ull << 20), 1u);
+    EXPECT_EQ(bytesToMB(62333952ull * 512), 30436u);    // a "32 GB" card: past 32 bits in bytes
+    EXPECT_EQ(bytesToMB(3906250000ull * 512), 1907348u);  // 2 TB SDXC
+}
+
+TEST(SdApiTest, AllocUnitKeepsFat32ClusterCount)
+{
+    EXPECT_EQ(sdAllocUnit(62333952ull * 512, 32768), 32768u);  // 32 GB
+    EXPECT_EQ(sdAllocUnit(72000ull * 32768, 32768), 32768u);   // just enough clusters, with headroom
+    EXPECT_EQ(sdAllocUnit(71999ull * 32768, 32768), 16384u);   // one short: halve
+    EXPECT_EQ(sdAllocUnit(65526ull * 32768, 32768), 16384u);   // FatFs minimum, but no headroom
+    EXPECT_EQ(sdAllocUnit(3862528ull * 512, 32768), 16384u);   // a "2 GB" card
+    EXPECT_EQ(sdAllocUnit(1ull << 30, 32768), 8192u);          // 1 GiB
+    EXPECT_EQ(sdAllocUnit(512ull << 20, 32768), 4096u);        // 512 MiB
+    EXPECT_EQ(sdAllocUnit(16ull << 20, 32768), 512u);          // tiny: floor at one sector
+    EXPECT_EQ(sdAllocUnit(62333952ull * 512, 65536), 65536u);
+}

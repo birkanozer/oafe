@@ -177,14 +177,16 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
 | D- | PA3 (USART2 RX), J24 BLTouch servo (GND, VCC, PA3 ⚠ order), through 220 Ω | GPIO42 (TX, UART1) |
 
 - Bench board (confirmed in the spike): ESP32-S3 rev v0.2, 16 MB flash (XMC, JEDEC 20 70 18), 8 MB PSRAM, native USB only (no UART bridge chip; firmware builds use USB CDC for `Serial`).
-- Flash layout: `bridge/partitions_8mb.csv` (two 3 MB OTA app slots + about 1.9 MB LittleFS for the app files) uses the first 8 MB of the 16 MB; the rest is free. Flash and serial monitor go over the board's own USB-C port (a COM port); unplug the Robin link cable first. Do not open that port with DTR/RTS asserted (it resets the board or enters download mode).
+- Flash layout: `bridge/partitions_8mb.csv` (two 3 MB OTA app slots + about 1.9 MB LittleFS for data; the phone page is in the firmware image) uses the first 8 MB of the 16 MB; the rest is free. Flash and serial monitor go over the board's own USB-C port (a COM port); unplug the Robin link cable first. Do not open that port with DTR/RTS asserted (it resets the board or enters download mode).
 - XMC bootloader workaround: that flash trips the IDF bootloader's XMC startup check (boot loop), so the build patches `bootloader.bin` (`bridge/tools/patch_xmc_bootloader.py`, dio flash mode) and fails loudly if the bootloader layout changes.
 - One 220 Ω series resistor on each data line, at the Robin end.
 - ESP32 end: GPIO41 (RX) and GPIO42 (TX) on UART1, never the board's own USB-C port. All bridge pins live in
   `bridge/include/BridgeConfig.hpp` (change them there and here together). Avoided on this Freenove-style
   ESP32-S3 WROOM CAM: GPIO 17 and 18 (camera data Y8/Y7; the camera uses 4-13 and 15-18), GPIO 43/44 (UART0: the
   ROM boot log goes out on 43 at every boot and would reach the Robin), 35-37 (octal PSRAM), 19/20 (USB),
-  38-40 (SD card) and the strapping pins 0, 3, 45, 46.
+  38-40 (SD card, below) and the strapping pins 0, 3, 45, 46.
+- microSD (the board's own slot): SDMMC 1-bit, CMD GPIO38, CLK GPIO39, D0 GPIO40 (Freenove layout, not yet
+  checked with a card on the bench board); D1-D3 are not used, no card-detect line (the bridge re-probes every 3 s).
 - Focus ULN2003 IN1-IN4 (camera module, slice `focus-esp32`, reserved, not driven yet): GPIO1, GPIO14, GPIO21,
   GPIO47.
 - Power: the Robin no longer powers the module. A **Mini-360 buck converter** (MP2307 type, about 17 x 11 x 4 mm,

@@ -1,6 +1,5 @@
 #include "net/Update.hpp"
 
-#include <LittleFS.h>
 #include <Update.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
@@ -19,12 +18,11 @@ namespace bridge::update
 namespace
 {
 constexpr size_t kChunk          = 2048;     // body read size
-constexpr size_t kHead           = 16;       // bytes read first: enough to tell an app image from a LittleFS one
+constexpr size_t kHead           = 16;       // bytes read first: enough to check the app image magic
 constexpr uint8_t kMaxTimeouts   = 3;        // consecutive recv timeouts (recv_wait_timeout 1 s each, ~3 s) before giving up
 constexpr uint32_t kRebootMs     = 1000;     // after the success reply
 constexpr size_t kDrainMax       = 64u << 10;  // a refused body is read and dropped up to this much, then the socket closes
 constexpr uint8_t kAppMagic      = 0xE9;     // ESP image header
-constexpr char kFsMagic[]        = "littlefs";  // littlefs superblock name at offset 8 of the image
 
 uint8_t buf[kChunk];  // httpd task only (one request at a time)
 bool rebooting = false;
@@ -134,28 +132,23 @@ esp_err_t handle(httpd_req_t *req)
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
         httpd_query_key_value(query, "target", target, sizeof(target)) != ESP_OK)
         return refuse(req, 0, "400 Bad Request", "{\"ok\":false,\"error\":\"target\"}");
-    const bool fs = std::strcmp(target, "fs") == 0;
-    if (!fs && std::strcmp(target, "app") != 0)
+    if (std::strcmp(target, "app") != 0)  // the page is built into the firmware: there is no other target
         return refuse(req, 0, "400 Bad Request", "{\"ok\":false,\"error\":\"target\"}");
 
-    const esp_partition_t *part = fs ? esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_LITTLEFS, nullptr)
-                                     : esp_ota_get_next_update_partition(nullptr);
+    const esp_partition_t *part = esp_ota_get_next_update_partition(nullptr);
     if (!part)
         return refuse(req, 0, "500 Internal Server Error", "{\"ok\":false,\"error\":\"partition\"}");
     const size_t total = req->content_len;
-    // An app image may be smaller than its slot; a filesystem image must fill the partition exactly (the build's does).
-    if (total < kHead || total > part->size || (fs && total != part->size))
+    // An app image may be smaller than its slot.
+    if (total < kHead || total > part->size)
         return refuse(req, 0, "400 Bad Request", "{\"ok\":false,\"error\":\"size\"}");
 
     if (!recvAll(req, buf, kHead))
         return ESP_FAIL;
-    const bool typeOk = fs ? std::memcmp(buf + 8, kFsMagic, sizeof(kFsMagic) - 1) == 0 : buf[0] == kAppMagic;
-    if (!typeOk)
+    if (buf[0] != kAppMagic)
         return refuse(req, kHead, "400 Bad Request", "{\"ok\":false,\"error\":\"type\"}");
 
-    if (fs)
-        LittleFS.end();  // the filesystem is being replaced; static files fall back to the built-in page meanwhile
-    bool ok = Update.begin(total, fs ? U_LITTLEFS : U_FLASH) && Update.write(buf, kHead) == kHead;
+    bool ok = Update.begin(total, U_FLASH) && Update.write(buf, kHead) == kHead;
     const char *err = "write";
     for (size_t done = kHead; ok && done < total;)
     {
@@ -179,8 +172,6 @@ esp_err_t handle(httpd_req_t *req)
     if (!ok)
     {
         Update.abort();
-        if (fs)
-            LittleFS.begin(false, "/littlefs", 10, "littlefs");  // best effort: back to the old files if untouched
         if (std::strcmp(err, "recv") == 0)
             return ESP_FAIL;  // the phone is gone or stalled: nobody to reply to
         char body[40];

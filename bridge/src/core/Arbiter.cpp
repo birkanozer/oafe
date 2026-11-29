@@ -92,7 +92,12 @@ bool Arbiter::quiet(uint32_t nowMs, uint32_t ms) const
     for (ClientId c = 1; c < kClients; ++c)
         if (q_[c].count)
             return false;
-    return !motionSent_ || nowMs - motionMs_ >= ms;
+    return !moved(nowMs, ms);
+}
+
+bool Arbiter::moved(uint32_t nowMs, uint32_t ms) const
+{
+    return motionSent_ && nowMs - motionMs_ < ms;
 }
 
 void Arbiter::disconnect(ClientId c)

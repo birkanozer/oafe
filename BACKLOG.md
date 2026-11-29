@@ -9,17 +9,35 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Bridge bench test (bridge core, needs the ESP32 on the Robin and phones).** First run: join `OAE-Bridge`, open
   `http://192.168.4.1` and `http://oae.local` on iPhone Safari and Android Chrome and Firefox; change the password, the
   banner goes; store a hotspot, the bridge joins it within seconds without a reboot (and again after a reboot; Auto: AP only after ~20 s without it); a new AP password restarts the AP and the phone must rejoin. `:GVP#` over the WebSocket and over :4030
-  (`nc`) at the same time. Upload a bridge `.bin` and a LittleFS image from each phone; a JPEG is refused and the old
+  (`nc`) at the same time. Upload a bridge `.bin` from each phone (the page's Update form and `/update`); a JPEG is refused and the old
   image keeps running. Bench-check the WebSocket guards by status: `403` for a foreign Origin, `101` for the bridge's
   own, `503` when a third client connects. Measure the STOP latency (within 20 ms at the bridge) while an upload is
   running (the httpd task serves uploads and WebSocket frames; its 1 s timeouts bound the wait) and while a
   long reply is streaming; the worst-case Robin reply time against the 3 s cap; Android keeping the bridge's WiFi
   without internet.
-- **Bridge: WebSocket ping for locked phones.** A phone that locks drops its WebSocket without a close; the slot frees
-  only when TCP keepalive notices (~11 s). Send a WS ping so the slot frees sooner and the app can show it.
-- **Bridge: unsigned OTA images.** `/api/update` accepts any file that looks like an ESP image or a LittleFS image;
-  anyone who has the WiFi password can flash the bridge. Decide: refuse updates while the default password is in use,
-  and/or sign images.
+- **Bridge v0.10.0 bench test.** Every route answers on a phone: `/`, `/update`, `/api/info`, `/api/wifi`, `/api/sd`,
+  `/manifest.json`, `/icon-180.png`. Saved hotspots: add three, the bridge joins the first one it sees, move up, remove,
+  a 6th is refused, the old single hotspot shows as entry 1 after the upgrade, Own WiFi Off refuses removing the last.
+  A locked phone frees its WebSocket slot in ~12 s. Night page: no white areas on iPhone Safari and Android Chrome;
+  Add to Home Screen shows the red icon. microSD (needs a card; pins 38-40 unverified): size and free match a PC,
+  a new exFAT card shows "unformatted", Format gives FAT32, a card pulled mid-format reports "format failed" and the
+  bridge keeps running, STOP stays fast during a format.
+- **Bridge updates only from GitHub releases (user 2026-11-29).** Updates come from the release files on GitHub
+  (`bridge-firmware.bin`, which carries the page too), not from any file on the phone. Plan how: the phone downloads the
+  release assets and the page uploads them, or the GitHub Pages page (the GPS hop) fetches the latest release and
+  pushes it to the bridge.
+- **Bridge: signed update images (later, after the GitHub-only flow).** `/api/update` accepts any file that looks
+  like an ESP image, so anyone with the WiFi password can flash the bridge. Sign release images
+  in the release step (private key outside the repo) and check the signature on the bridge with a public key built
+  into the firmware, for the firmware image.
+- **Bridge: a GoTo still slewing does not block an update.** The update gate ("mount quiet") counts only motion
+  commands the bridge sent in the last 5 s; a GoTo started earlier can still be moving when the update reboots the
+  bridge. Read the real moving state from the Robin (`:XU` in `fw-ui-protocol`, or `:GU#`/slewing status) and refuse
+  updates and the reboot while it moves. The same state should gate WiFi hotspot scans (v0.10.0 works around it:
+  no periodic scans while a phone is on the access point).
+- **Phone pages (slice `webui-core`).** Today the bridge serves only the first-run page (connection, Network, SD card, Update).
+  The pages that mirror the LCD (status, Point/GoTo, Adjust, Setup with time and location, Settings, Network) are the
+  `webui-core` slice, after `fw-ui-protocol` adds `:XU`/`:XC` (`plans/bridge-webui/design.md` §11).
 - **Firmware, found by reading (bench needed):** `:Q#` during a manual slew (`:XSX/:XSY`) may not stop it
   (AccelStepper `stop()` does not halt `runSpeed`) and may wait in `waitUntilAllStopped()` (`Mount.cpp`); the Robin's
   64-byte UART RX buffer may overflow on a burst of silent commands.
@@ -88,7 +106,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   driver). Azimuth stays manual (magnetometers are useless near steel and motors).
 - Bridge and phone app slices (`fw-ui-protocol`, `camera-live`, `webui-core`, `camera-stack`, `focus-esp32`,
   `planes`): `docs/architecture.md` §8 and `plans/bridge-webui/design.md` §11. The bridge core (HTTP, `/ws`, TCP :4030,
-  arbiter, WiFi, phone updates) is in `CHANGELOG.md` [Unreleased].
+  arbiter, WiFi, phone updates) shipped in v0.9.0.
+- Autofocus (user 2026-11-29), after `focus-esp32` and the camera focus aid: step the focuser, measure the star width
+  (HFD/FWHM) per step, fit the V-curve and go to its minimum. Bridge only (no Robin LCD part).
 - Small built-in object list on the screen (Messier + bright stars in flash) for GoTo without
   a phone.
 

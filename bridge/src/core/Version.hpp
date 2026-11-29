@@ -2,5 +2,5 @@
 
 namespace bridge
 {
-constexpr const char *kBridgeVersion = "0.1.0";
+constexpr const char *kBridgeVersion = "0.10.0";
 }  // namespace bridge
