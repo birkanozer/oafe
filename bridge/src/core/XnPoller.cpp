@@ -1,0 +1,113 @@
+#include "core/XnPoller.hpp"
+
+#include <cstdio>
+#include <cstring>
+
+namespace bridge
+{
+namespace
+{
+constexpr uint32_t kSlotMs    = 250;
+constexpr uint32_t kRefreshMs = 10000;
+constexpr size_t kSsidMax     = 20;
+
+size_t finish(int n, size_t cap)
+{
+    return (n > 0 && static_cast<size_t>(n) < cap) ? static_cast<size_t>(n) : 0;
+}
+}  // namespace
+
+size_t buildXnm(const NetState &s, char *out, size_t cap)
+{
+    const unsigned clients = s.clients > 9 ? 9 : s.clients;
+    const int rssi         = s.rssi > 0 ? 0 : (s.rssi < -127 ? -127 : s.rssi);
+    return finish(std::snprintf(out, cap, ":XNM%u,%u,%d#", static_cast<unsigned>(s.mode), clients, rssi), cap);
+}
+
+size_t buildXni(uint32_t ip, char *out, size_t cap)
+{
+    return finish(std::snprintf(out, cap, ":XNI%u.%u.%u.%u#", static_cast<unsigned>(ip & 0xFF), static_cast<unsigned>((ip >> 8) & 0xFF),
+                                static_cast<unsigned>((ip >> 16) & 0xFF), static_cast<unsigned>(ip >> 24)),
+                  cap);
+}
+
+// Trust boundary: the Robin's serial reader drops control bytes, treats 0x06 as ACK and ends a command at '#'.
+size_t buildXnn(const char *ssid, char *out, size_t cap)
+{
+    size_t len = 0;
+    while (ssid != nullptr && len < kSsidMax && ssid[len] != '\0')
+    {
+        ++len;
+    }
+    if (cap < 4 + len + 2)
+    {
+        return 0;
+    }
+    std::memcpy(out, ":XNN", 4);
+    for (size_t i = 0; i < len; ++i)
+    {
+        const unsigned char c = static_cast<unsigned char>(ssid[i]);
+        out[4 + i]            = (c >= 0x20 && c <= 0x7E && c != '#') ? static_cast<char>(c) : '?';
+    }
+    out[4 + len] = '#';
+    out[5 + len] = '\0';
+    return 5 + len;
+}
+
+bool parseXng(const char *reply, size_t n, OwnWifi &out)
+{
+    if (reply == nullptr || n != 2 || reply[1] != '#' || reply[0] < '0' || reply[0] > '2')
+    {
+        return false;
+    }
+    out = static_cast<OwnWifi>(reply[0] - '0');
+    return true;
+}
+
+size_t XnPoller::next(const NetState &s, uint32_t nowMs, char *out, size_t cap)
+{
+    if (started_ && nowMs - tickMs_ < kSlotMs)
+    {
+        return 0;
+    }
+    started_ = true;
+    tickMs_  = nowMs;
+    const uint8_t slot = slot_;
+    slot_              = (slot_ + 1) & 3;  // a skipped or failed slot is not retried before the next cycle
+
+    switch (slot)
+    {
+        case 0:
+            return buildXnm(s, out, cap);
+        case 1:
+            if (sentI_ && s.ipv4 == lastIp_ && nowMs - lastIpMs_ < kRefreshMs)
+            {
+                return 0;
+            }
+            if (const size_t n = buildXni(s.ipv4, out, cap))
+            {
+                sentI_    = true;
+                lastIp_   = s.ipv4;
+                lastIpMs_ = nowMs;
+                return n;
+            }
+            return 0;
+        case 2:
+            if (sentN_ && std::strncmp(s.ssid, lastSsid_, sizeof(lastSsid_) - 1) == 0 && nowMs - lastSsidMs_ < kRefreshMs)
+            {
+                return 0;
+            }
+            if (const size_t n = buildXnn(s.ssid, out, cap))
+            {
+                sentN_ = true;
+                std::strncpy(lastSsid_, s.ssid, sizeof(lastSsid_) - 1);
+                lastSsid_[sizeof(lastSsid_) - 1] = '\0';
+                lastSsidMs_                      = nowMs;
+                return n;
+            }
+            return 0;
+        default:
+            return finish(std::snprintf(out, cap, ":XNG#"), cap);
+    }
+}
+}  // namespace bridge

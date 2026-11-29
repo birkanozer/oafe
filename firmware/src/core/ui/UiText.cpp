@@ -181,6 +181,23 @@ const Entry kTable[] = {
     {"Clients", "Istemci"},
     {"Auto", "Otomatik"},
     {"Auto", "Oto"},
+    {"Drivers", "Suruculer"},
+    {"DRIVERS", "SURUCULER"},
+    {"--", "--"},
+    {"none", "yok"},
+    {"test", "test"},
+    {"No UART", "UART yok"},
+    {"OK", "Tamam"},
+    {"No data", "Veri yok"},
+    {"Hot", "Sicak"},
+    {"Open A", "Acik A"},
+    {"Open B", "Acik B"},
+    {"Open A+B", "Acik A+B"},
+    {"Reset", "Reset"},
+    {"Drv err", "Surucu hata"},
+    {"Overtemp", "Asiri isi"},
+    {"Short A", "Kisa A"},
+    {"Short B", "Kisa B"},
 };
 
 static_assert(sizeof(kTable) / sizeof(kTable[0]) == static_cast<size_t>(TextId::Count), "kTable must match TextId");

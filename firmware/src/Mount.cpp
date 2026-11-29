@@ -586,6 +586,9 @@ void Mount::configureRAdriver(uint16_t RA_SW_RX, uint16_t RA_SW_TX, float rsense
     _driverRA->fclktrim(4);
     _driverRA->TCOOLTHRS(0xFFFFF);  //xFFFFF);
     _driverRA->SGTHRS(stallvalue);
+        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    _driverRA->GSTAT(0b111);  // clear reset, drv_err, uv_cp: a later reset means the driver re-initialised (Settings > Drivers)
+        #endif
     if (UART_Rx_connected)
     {
         LOG(DEBUG_STEPPERS, "[MOUNT]: Actual RA motor rms_current: %d mA", _driverRA->rms_current());
@@ -690,6 +693,9 @@ void Mount::configureDECdriver(uint16_t DEC_SW_RX, uint16_t DEC_SW_TX, float rse
     _driverDEC->TCOOLTHRS(0xFFFFF);
     _driverDEC->semin(0);  //disable CoolStep so that current is consistent
     _driverDEC->SGTHRS(stallvalue);
+        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    _driverDEC->GSTAT(0b111);  // clear reset, drv_err, uv_cp: a later reset means the driver re-initialised (Settings > Drivers)
+        #endif
     if (UART_Rx_connected)
     {
         LOG(DEBUG_STEPPERS, "[MOUNT]: Actual DEC motor rms_current: %d mA", _driverDEC->rms_current());
@@ -784,6 +790,9 @@ void Mount::configureAZdriver(uint16_t AZ_SW_RX, uint16_t AZ_SW_TX, float rsense
     _driverAZ->TCOOLTHRS(0xFFFFF);                                        //xFFFFF);
     _driverAZ->semin(0);                                                  //disable CoolStep so that current is consistent
     _driverAZ->SGTHRS(stallvalue);
+        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    _driverAZ->GSTAT(0b111);  // clear reset, drv_err, uv_cp: a later reset means the driver re-initialised (Settings > Drivers)
+        #endif
     if (UART_Rx_connected)
     {
         LOG(DEBUG_STEPPERS, "[MOUNT]: Actual AZ motor rms_current: %d mA", _driverAZ->rms_current());
@@ -878,6 +887,9 @@ void Mount::configureALTdriver(uint16_t ALT_SW_RX, uint16_t ALT_SW_TX, float rse
     _driverALT->TCOOLTHRS(0xFFFFF);                                          //xFFFFF);
     _driverALT->semin(0);                                                    //disable CoolStep so that current is consistent
     _driverALT->SGTHRS(stallvalue);
+        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    _driverALT->GSTAT(0b111);  // clear reset, drv_err, uv_cp: a later reset means the driver re-initialised (Settings > Drivers)
+        #endif
         #if UART_CONNECTION_TEST_TXRX == 1
     if (UART_Rx_connected)
     {
@@ -2242,6 +2254,185 @@ bool Mount::isAxisRunning(StepperAxis axis)
     return false;
 }
 
+#if MOUNT_DRIVER_CHECK
+/////////////////////////////////
+//
+// Driver check (Settings > Drivers, core/DriverCheck.hpp)
+//
+/////////////////////////////////
+// Every TMC UART transaction (boot setup, microstep switches, supply PWM_OFS, this check) runs in loop() context, never
+// in the stepper ISR, so a check read never interleaves with another transaction.
+
+template <class S>
+static long stepMoveBase(S *stepper);  // below, with the Adjust step moves
+
+// Each leg: 150 full steps at 50 full steps/s, ~3 s. Slow, as open load (ola/olb) only reads right in slow motion.
+static constexpr int32_t kCheckFullSteps     = 150;
+static constexpr float kCheckFullStepsPerSec = 50.0f;
+
+// Axis ids as the UI: 0 RA, 1 DEC, 2 AZ, 3 Focus (never checked), 4 ALT.
+Mount::CheckAxis Mount::checkAxis(uint8_t axis) const
+{
+    switch (axis)
+    {
+    #if RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+        case 0:
+            return {_driverRA, _stepperRA, RA_SLEW_MICROSTEPPING, _driverFault == 1, RA_UART_STEALTH_MODE == 0};
+    #endif
+    #if DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+        case 1:
+            return {_driverDEC, _stepperDEC, DEC_SLEW_MICROSTEPPING, _driverFault == 2, DEC_UART_STEALTH_MODE == 0};
+    #endif
+    #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE) && (AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)
+        case 2:
+            return {_driverAZ, _stepperAZ, AZ_MICROSTEPPING, _azDriverFailed, false};
+    #endif
+    #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE) && (ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)
+        case 4:
+            return {_driverALT, _stepperALT, ALT_MICROSTEPPING, _altDriverFailed, false};
+    #endif
+        default:
+            return {nullptr, nullptr, 0, false, false};
+    }
+}
+
+void Mount::startDriverCheck()
+{
+    _drvStop = false;
+    _drvCheck.start();
+}
+
+const core::DriverCheck &Mount::driverCheck() const
+{
+    return _drvCheck;
+}
+
+// From loop() only. A STOP or motion the check did not start (UI, LX200, tracking, guiding, park, homing) ends the check:
+// chopper restored, axis under test Unknown.
+void Mount::driverCheckLoop()
+{
+    if (_drvRestore < core::DriverCheck::kAxes && !checkAxis(_drvRestore).stepper->isRunning())
+    {
+        restoreAfterCheck();
+    }
+    if (!_drvCheck.running())
+    {
+        return;
+    }
+    bool foreign = _drvStop || _stepperTRK->isRunning()
+                   || (_mountStatus
+                       & (STATUS_TRACKING | STATUS_GUIDE_PULSE | STATUS_SLEWING_MANUAL | STATUS_PARKING | STATUS_PARKING_POS
+                          | STATUS_FINDING_HOME));
+    #if FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE
+    foreign = foreign || _stepperFocus->isRunning();
+    #endif
+    for (uint8_t ax = 0; ax < core::DriverCheck::kAxes && !foreign; ++ax)
+    {
+        AccelStepper *s = checkAxis(ax).stepper;
+        foreign         = s != nullptr && s->isRunning() && (ax != _drvCheck.axis() || s->targetPosition() != _drvTarget);
+    }
+    if (foreign)
+    {
+        _drvCheck.cancel(*this);
+    }
+    else
+    {
+        _drvCheck.step(*this, millis());
+    }
+}
+
+bool Mount::readGstat(uint8_t axis, uint8_t &v)
+{
+    const CheckAxis a = checkAxis(axis);
+    if (a.drv == nullptr || a.failed)
+    {
+        return false;
+    }
+    v = a.drv->GSTAT();
+    return !a.drv->CRCerror;  // TMCStepper sets it on a bad CRC and on no reply
+}
+
+bool Mount::readIfcnt(uint8_t axis, uint8_t &v)  // only after readGstat() succeeded on this axis
+{
+    TMC2209Stepper *d = checkAxis(axis).drv;
+    v                 = d->IFCNT();
+    return !d->CRCerror;
+}
+
+bool Mount::readDrvStatus(uint8_t axis, uint32_t &v)
+{
+    TMC2209Stepper *d = checkAxis(axis).drv;
+    v                 = d->DRV_STATUS();
+    return !d->CRCerror;
+}
+
+// One GCONF write (IFCNT +1). TPWMTHRS is left alone: en_spreadCycle 1 overrides it. The restore also brings back the
+// max speed; both wait until the axis stands still (spreadCycle to stealthChop only at low speed).
+void Mount::setTestChopper(uint8_t axis, bool test)
+{
+    const CheckAxis a = checkAxis(axis);
+    if (test)
+    {
+        if (_drvRestore < core::DriverCheck::kAxes)  // the last axis is still decelerating (rare): restore it now
+        {
+            restoreAfterCheck();
+        }
+        _drvSpeed = a.stepper->maxSpeed();
+        a.drv->en_spreadCycle(true);
+        return;
+    }
+    if (a.stepper->isRunning() && a.stepper->targetPosition() == _drvTarget)
+    {
+        a.stepper->stop();  // cancel or leg timeout: end the check's own move (a move someone else started keeps going)
+    }
+    _drvRestore = axis;
+    if (!a.stepper->isRunning())
+    {
+        restoreAfterCheck();
+    }
+}
+
+void Mount::restoreAfterCheck()
+{
+    const CheckAxis a = checkAxis(_drvRestore);
+    a.stepper->setMaxSpeed(_drvSpeed);
+    a.drv->en_spreadCycle(a.spreadCycle);
+    _drvRestore = 0xFF;
+}
+
+bool Mount::startMove(uint8_t axis, int32_t steps)
+{
+    static const StepperAxis axes[core::DriverCheck::kAxes] = {RA_STEPS, DEC_STEPS, AZIMUTH_STEPS, FOCUS_STEPS, ALTITUDE_STEPS};
+    const CheckAxis a = checkAxis(axis);
+    a.stepper->setMaxSpeed(kCheckFullStepsPerSec * a.microsteps);  // restored by setTestChopper(false)
+    if (steps > 0)
+    {
+        _drvStart = stepMoveBase(a.stepper);
+    }
+    else  // the way back: to where the out leg started, also after a DEC limit clamp or a leg timeout
+    {
+        steps = _drvStart - stepMoveBase(a.stepper);
+    }
+    const bool pending = _homeReferencePending;  // an out-and-back is not a locate
+    moveStepperBy(axes[axis], steps);            // the UI MoveSteps call: enable pins, refusals, RA/DEC slew microsteps
+    _homeReferencePending = pending;
+    _drvTarget            = a.stepper->targetPosition();
+    return a.stepper->isRunning();  // false: AZ/ALT enable refused, or nothing to move (DEC at a limit)
+}
+
+bool Mount::moving(uint8_t axis)
+{
+    return checkAxis(axis).stepper->isRunning();
+}
+
+int32_t Mount::testSteps(uint8_t axis)  // the sequencer calls it as each axis begins
+{
+    const CheckAxis a = checkAxis(axis);
+    _drvTarget        = INT32_MIN;  // no own move on this axis yet: any motion on it is foreign
+    return a.drv == nullptr ? 0 : kCheckFullSteps * a.microsteps;
+}
+#endif
+
 #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE)
 /////////////////////////////////
 //
@@ -2923,6 +3114,12 @@ void Mount::startSlewing(int direction)
 void Mount::stopSlewing(int direction)
 {
     _parkPending = false;
+#if MOUNT_DRIVER_CHECK
+    if (direction & ALL_DIRECTIONS)  // not TRACKING alone: checkRALimit() sends that every 5 s while idle
+    {
+        _drvStop = true;  // a STOP ends a running driver check; loop() restores the chopper (this may run in an ISR)
+    }
+#endif
     if (direction & TRACKING)
     {
         // Turn off tracking
@@ -3342,6 +3539,10 @@ void Mount::loop()
     bool decStillRunning = false;
 
     unsigned long now = millis();
+
+#if MOUNT_DRIVER_CHECK
+    driverCheckLoop();  // before the guiding early return below
+#endif
 
     if (_parkPending && !_stepperRA->isRunning() && !_stepperDEC->isRunning())
     {

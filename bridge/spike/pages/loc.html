@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OAE location hop (spike)</title>
+<style>body{font:16px system-ui;margin:16px}pre{white-space:pre-wrap}.err{color:#b00}</style></head>
+<body>
+<h3>OAE location hop</h3>
+<pre id="out">starting...</pre>
+<script>
+const out = document.getElementById('out');
+const log = (s, err) => { out.textContent += '\n' + s; if (err) out.className = 'err'; };
+
+function allowed(u) {
+  if (u.protocol !== 'http:') return false;
+  const h = u.hostname;
+  if (h.endsWith('.local')) return true;
+  const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (!m) return false;
+  const [a, b] = [+m[1], +m[2]];
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+(function () {
+  const r = new URLSearchParams(location.search).get('r');
+  if (!r) return log('missing ?r=', true);
+  let u;
+  try { u = new URL(r); } catch (e) { return log('bad r: ' + r, true); }
+  if (!allowed(u)) return log('refused return address: ' + r, true);
+  log('return to ' + u.origin + ' (opener: ' + (window.opener ? 'yes' : 'no') + ')');
+  if (!navigator.geolocation) return log('no geolocation API', true);
+  navigator.geolocation.getCurrentPosition(function (p) {
+    const c = p.coords;
+    const loc = { lat: c.latitude, lon: c.longitude, alt: c.altitude, acc: c.accuracy, t: p.timestamp };
+    log('got ' + JSON.stringify(loc));
+    if (window.opener) {
+      try {
+        window.opener.postMessage(loc, u.origin);
+        log('posted to opener, closing');
+        window.close();
+        return;
+      } catch (e) { log('postMessage failed: ' + e, true); }
+    }
+    const base = r.split('#')[0];
+    log('redirecting');
+    location.replace(base + '#loc=' + [loc.lat, loc.lon, loc.alt == null ? '' : loc.alt, loc.acc].join(','));
+  }, function (e) {
+    log('geolocation error ' + e.code + ': ' + e.message, true);
+  }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 });
+})();
+</script></body></html>

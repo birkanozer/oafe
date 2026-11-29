@@ -1,0 +1,177 @@
+#include <gtest/gtest.h>
+
+#include <cstring>
+
+#include "core/ReplyShape.hpp"
+
+using bridge::Shape;
+
+namespace
+{
+Shape shapeOf(const char *cmd)
+{
+    return bridge::replyShape(cmd, std::strlen(cmd));
+}
+bool stop(const char *cmd)
+{
+    return bridge::isStop(cmd, std::strlen(cmd));
+}
+}  // namespace
+
+TEST(ReplyShapeTest, Samples)
+{
+    EXPECT_EQ(shapeOf(":GR#"), Shape::Hash);
+    EXPECT_EQ(shapeOf(":Q#"), Shape::None);
+    EXPECT_EQ(shapeOf(":Sr12:00:00#"), Shape::OneChar);
+    EXPECT_EQ(shapeOf(":MS#"), Shape::GotoReply);
+    EXPECT_EQ(shapeOf(":MXr-100#"), Shape::OneChar);
+    EXPECT_EQ(shapeOf(":XNM1,2,-60#"), Shape::OneChar);
+    EXPECT_EQ(shapeOf(":XUZZ#"), Shape::Hash);
+    EXPECT_EQ(shapeOf(":ZZ#"), Shape::Unknown);
+    EXPECT_EQ(bridge::replyShape("\x06", 1), Shape::Ack);
+}
+
+TEST(ReplyShapeTest, FixedCommandsAreExactAndPrefixCommandsTakeAPayload)
+{
+    EXPECT_EQ(shapeOf(":GRX#"), Shape::Unknown);  // :GR# takes no suffix
+    EXPECT_EQ(shapeOf(":GVP#"), Shape::Hash);
+    EXPECT_EQ(shapeOf(":GVZ#"), Shape::Unknown);
+    EXPECT_EQ(shapeOf(":Qe#"), Shape::None);
+    EXPECT_EQ(shapeOf(":XNI192.168.4.1#"), Shape::OneChar);
+    EXPECT_EQ(shapeOf(":XNNMy WiFi#"), Shape::OneChar);
+    EXPECT_EQ(shapeOf(":XNG#"), Shape::Hash);
+    EXPECT_EQ(shapeOf(":XSR12.5#"), Shape::None);
+    EXPECT_EQ(shapeOf(":XGAA#"), Shape::Hash);
+}
+
+TEST(ReplyShapeTest, MalformedInputIsUnknown)
+{
+    EXPECT_EQ(bridge::replyShape("", 0), Shape::Unknown);
+    EXPECT_EQ(bridge::replyShape(":", 1), Shape::Unknown);
+    EXPECT_EQ(bridge::replyShape("GR#", 3), Shape::Unknown);
+    EXPECT_EQ(bridge::replyShape("\x06\x06", 2), Shape::Unknown);
+}
+
+TEST(ReplyShapeTest, ScHasDateShape)
+{
+    EXPECT_EQ(shapeOf(":SC11/28/26#"), Shape::DateReply);
+}
+
+TEST(ReplyShapeTest, EveryAppCommandKnown)
+{
+    struct Case
+    {
+        const char *cmd;
+        Shape shape;
+    };
+    const Case cases[] = {
+        {":GVP#", Shape::Hash},
+        {":GX#", Shape::Hash},
+        {":GR#", Shape::Hash},
+        {":GD#", Shape::Hash},
+        {":GC#", Shape::Hash},
+        {":GL#", Shape::Hash},
+        {":GG#", Shape::Hash},
+        {":Gt#", Shape::Hash},
+        {":Gg#", Shape::Hash},
+        {":SC01/02/26#", Shape::DateReply},
+        {":SL12:00:00#", Shape::OneChar},
+        {":SG+03#", Shape::OneChar},
+        {":St+41*00#", Shape::OneChar},
+        {":Sg-029*00#", Shape::OneChar},
+        {":Sr12:00:00#", Shape::OneChar},
+        {":Sd+45*00:00#", Shape::OneChar},
+        {":MS#", Shape::GotoReply},
+        {":CM#", Shape::Hash},
+        {":SY+45*00:00.12:00:00#", Shape::OneChar},
+        {":Q#", Shape::None},
+        {":Me#", Shape::None},
+        {":Mw#", Shape::None},
+        {":Mn#", Shape::None},
+        {":Ms#", Shape::None},
+        {":MXr100#", Shape::OneChar},
+        {":MXd-100#", Shape::OneChar},
+        {":MXz5#", Shape::OneChar},
+        {":MXl5#", Shape::OneChar},
+        {":MXf5#", Shape::OneChar},
+        {":SHP#", Shape::OneChar},
+        {":hF#", Shape::None},
+        {":hP#", Shape::None},
+        {":XGAA#", Shape::Hash},
+    };
+    for (const Case &c : cases)
+        EXPECT_EQ(shapeOf(c.cmd), c.shape) << c.cmd;
+}
+
+TEST(ReplyShapeTest, StopCommands)
+{
+    for (const char *c : {":Q#", ":Qe#", ":Qw#", ":Qn#", ":Qs#"})
+        EXPECT_TRUE(stop(c)) << c;
+    for (const char *c : {":Qx#", ":QQ#", ":Me#", ":GR#", ":Qe", "Q#", ":Qe1#"})
+        EXPECT_FALSE(stop(c)) << c;
+    EXPECT_FALSE(bridge::isStop("\x06", 1));
+    EXPECT_TRUE(bridge::isStop(":Q#extra", 3));  // len bounds the command
+    EXPECT_FALSE(bridge::isStop(":Q#extra", 8));
+}
+
+TEST(ReplyShapeTest, MotionCommandsComeFromTheTable)
+{
+    auto motion = [](const char *c) { return bridge::isMotion(c, std::strlen(c)); };
+    // Every handler that starts motion, firmware lines in ReplyShape.cpp.
+    for (const char *c : {":MS#", ":MAAH#", ":MAZ+10#", ":MAL-5#", ":MHRR#", ":MHDU#", ":MT1#", ":MGe1000#", ":Mgw0500#",
+                          ":MXr100#", ":MXf-5#", ":Me#", ":Mw#", ":Mn#", ":Ms#", ":hP#", ":hF#", ":F+#", ":F-#", ":FM100#",
+                          ":XD5#", ":XSM1#", ":XSX1.5#", ":XSY-1.5#"})
+        EXPECT_TRUE(motion(c)) << c;
+    // Spellings the handlers still act on: the cursor keeps what it consumed and falls through.
+    for (const char *c : {":MSe#", ":F1+#", ":F2M50#", ":F+x#"})
+        EXPECT_TRUE(motion(c)) << c;
+    // Queries and settings in the same families do not move.
+    for (const char *c : {":MT0#", ":MT#", ":FB#", ":Fp#", ":FP100#", ":F1#", ":F4#", ":FF#", ":FS#", ":FQ#", ":hU#", ":hZ#",
+                          ":XSR12.5#", ":XGAA#", ":XNG#", ":GR#", ":Q#", ":Sr12:00:00#", ":CM#", ":hPx#", ":XSX0#", ":XSM0#"})
+        EXPECT_FALSE(motion(c)) << c;
+}
+
+// R17: a zero manual speed and manual mode off end a manual slew (the ISR's runSpeed ignores a STOP), so they are never
+// motion and never STOP class. The value is read as the firmware does: strtod (Extra.cpp:271, 276), '1' only (266).
+TEST(ReplyShapeTest, ManualSlewZeroIsNotMotion)
+{
+    auto motion = [](const char *c) { return bridge::isMotion(c, std::strlen(c)); };
+    for (const char *c : {":XSX0#", ":XSY0#", ":XSM0#", ":XSX0.0#", ":XSX-0#", ":XSX.0#", ":XSX#", ":XSY-0.00#", ":XSM#", ":XSM2#"})
+    {
+        EXPECT_FALSE(motion(c)) << c;
+        EXPECT_FALSE(stop(c)) << c;
+        EXPECT_EQ(shapeOf(c), Shape::None) << c;
+    }
+    for (const char *c : {":XSX0.5#", ":XSX-0.01#", ":XSY2#", ":XSY-1.5#", ":XSM1#"})
+        EXPECT_TRUE(motion(c)) << c;
+    EXPECT_FALSE(bridge::isMotion(":XSX0.5#", 5));  // len bounds the value: ":XSX0" reads 0
+    EXPECT_TRUE(bridge::isMotion(":XSX0.5#", 7));
+}
+
+TEST(ReplyShapeTest, LocalReplyForMalformedGuide)
+{
+    auto local = [](const char *c) { return bridge::localReply(c, std::strlen(c)); };
+    EXPECT_EQ(local(":MGe1000#"), nullptr);
+    EXPECT_EQ(local(":Mgn0001#"), nullptr);
+    EXPECT_EQ(local(":MG11234#"), nullptr);  // any direction character: the firmware takes it as East
+    for (const char *c : {":MGe100#", ":MGe10000#", ":MG#", ":Mg#", ":MGe1x00#", ":MGe#"})
+    {
+        ASSERT_NE(local(c), nullptr) << c;
+        EXPECT_STREQ(local(c), "0") << c;  // MeadeParserMovement.cpp:145
+    }
+    EXPECT_EQ(local(":GR#"), nullptr);
+    EXPECT_EQ(local(":Me#"), nullptr);
+}
+
+TEST(ReplyShapeTest, TargetSetAndEnds)
+{
+    EXPECT_TRUE(bridge::isTargetSet(":Sr12:00:00#", 12));
+    EXPECT_TRUE(bridge::isTargetSet(":Sd+45*00:00#", 13));
+    EXPECT_FALSE(bridge::isTargetSet(":St+41*00#", 10));
+    EXPECT_FALSE(bridge::isTargetSet(":GR#", 4));
+    EXPECT_FALSE(bridge::isTargetSet(":S", 2));
+    EXPECT_TRUE(bridge::endsTarget(":MS#", 4));
+    EXPECT_TRUE(bridge::endsTarget(":CM#", 4));
+    EXPECT_FALSE(bridge::endsTarget(":MXr10#", 7));
+    EXPECT_FALSE(bridge::endsTarget(":SY+45*00:00.12:00:00#", 22));
+}

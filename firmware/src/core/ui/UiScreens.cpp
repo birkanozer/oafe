@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include "core/CalendarMath.hpp"
+#include "core/DriverCheck.hpp"
 #include "core/ui/UiController.hpp"
 #include "core/ui/UiDraw.hpp"
 
@@ -35,6 +36,26 @@ int32_t wrapHalfDay(int32_t s)  // seconds -> (-43200, 43200]
 }
 
 }  // namespace
+
+// renderDrivers() finds a result word as DrvUnknown + DriverHealth.
+#define DRV_WORD(w, h) \
+    static_assert(static_cast<int>(TextId::w) - static_cast<int>(TextId::DrvUnknown) == static_cast<int>(DriverHealth::h), #h)
+DRV_WORD(DrvUnknown, Unknown);
+DRV_WORD(DrvNotFitted, NotFitted);
+DRV_WORD(DrvTest, Testing);
+DRV_WORD(DrvNoUart, NoUart);
+DRV_WORD(DrvOk, Ok);
+DRV_WORD(DrvNoSample, NoSample);
+DRV_WORD(DrvHot, Hot);
+DRV_WORD(DrvOpenA, OpenA);
+DRV_WORD(DrvOpenB, OpenB);
+DRV_WORD(DrvOpenAB, OpenAB);
+DRV_WORD(DrvReset, Reset);
+DRV_WORD(DrvDrvErr, DrvErr);
+DRV_WORD(DrvOvertemp, Overtemp);
+DRV_WORD(DrvShortA, ShortA);
+DRV_WORD(DrvShortB, ShortB);
+#undef DRV_WORD
 
 // ---- editors ----
 
@@ -269,6 +290,7 @@ uint8_t UiController::items(Item *out) const
             supplyText(v, sizeof v);
             add(t(TextId::SupplyRow), v, false);
             add(t(TextId::NetworkRow), nullptr, false);  // kNetworkRow
+            add(t(TextId::DriversRow), nullptr, false);  // kDriversRow
             break;
         case Screen::AdjustOptions:
             snprintf(v, sizeof v, t(TextId::AxisRow), t(kAxisNames[_axis]));
@@ -356,6 +378,15 @@ TextId UiController::optionLock(uint8_t row) const
         default:
             return TextId::Count;
     }
+}
+
+// The check moves every motor and owns the drivers' chopper: only from idle. A boot driver fault (1-3) does not lock it,
+// so the silent driver reads No UART here; any other fault does.
+TextId UiController::driversLock() const
+{
+    if (_m.state == MountState::Idle && _m.faultCode <= 3)
+        return TextId::Count;
+    return faultActive() ? faultText() : TextId::MsgStopFirst;
 }
 
 void UiController::clickAdjustOptions(uint8_t r)
@@ -462,6 +493,12 @@ void UiController::clickSettings(uint8_t r)
     if (r == kNetworkRow)
     {
         _screen = Screen::Network;
+        return;
+    }
+    if (r == kDriversRow)
+    {
+        _sel = 0;
+        _screen = Screen::Drivers;
         return;
     }
     const SettingId id = static_cast<SettingId>(r - 1);
@@ -757,6 +794,32 @@ void UiController::renderNetwork(Canvas &c) const
         footer(c, "");
     else
         bar(c, 53, 63, 54, l);
+}
+
+// Drivers: one row per axis with its result word ("test" on the axis under test); the footer shows the selected axis'
+// raw DRV_STATUS and GSTAT in hex, or the hint while there is nothing to show. A running check draws the STOP bar.
+void UiController::renderDrivers(Canvas &c) const
+{
+    const TextId names[kAxes] = {TextId::LabelRa, TextId::LabelDec, TextId::LabelAz, TextId::AxisFocus, TextId::LabelAlt};
+    Item it[kDriverRows];
+    for (uint8_t r = 0; r < kDriverRows; ++r)
+    {
+        const uint8_t h = _m.drvHealth[kAxisOrder[r]];
+        row(it[r].s, sizeof it[r].s, t(names[kAxisOrder[r]]),
+            t(static_cast<TextId>(static_cast<uint8_t>(TextId::DrvUnknown) + (h <= static_cast<uint8_t>(DriverHealth::ShortB) ? h : 0))));
+        it[r].lock = false;
+    }
+    const uint8_t sel = _sel < kDriverRows ? _sel : kDriverRows - 1, ax = kAxisOrder[sel];
+    list(c, TextId::HdrDrivers, it, kDriverRows, sel);
+    if (moving() || messageActive())  // list() drew the bar
+        return;
+    char l[32];
+    const uint8_t h = _m.drvHealth[ax];
+    if (h == static_cast<uint8_t>(DriverHealth::Unknown) || h == static_cast<uint8_t>(DriverHealth::NotFitted))
+        snprintf(l, sizeof l, "%s", t(TextId::FootCheck));
+    else
+        snprintf(l, sizeof l, "DS %08lx G %x", static_cast<unsigned long>(_m.drvRaw[ax]), _m.drvGstat[ax] & 0xF);
+    footer(c, l);
 }
 
 void UiController::renderSmallConfirm(Canvas &c, TextId hdr, const char *msg) const

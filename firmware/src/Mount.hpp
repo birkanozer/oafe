@@ -5,6 +5,16 @@
 #include "Latitude.hpp"
 #include "Longitude.hpp"
 #include "Types.hpp"
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3                                                                                                      \
+    && (RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART || DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART                                          \
+        || (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE && AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)                                            \
+        || (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE && ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)                                          \
+        || (FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE && FOCUS_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART))
+    #define MOUNT_DRIVER_CHECK 1  // Settings > Drivers: needs a TMC2209 UART driver (the same condition as pwmOfsFor)
+    #include "core/DriverCheck.hpp"
+#else
+    #define MOUNT_DRIVER_CHECK 0
+#endif
 
 #if (INFO_DISPLAY_TYPE != INFO_DISPLAY_TYPE_NONE)
 class InfoDisplayRender;
@@ -148,6 +158,9 @@ enum FocuserDirection
 //
 //////////////////////////////////////////////////////////////////
 class Mount
+#if MOUNT_DRIVER_CHECK
+    : private core::DriverPort  // the driver check's port (Mount.cpp, "Driver check")
+#endif
 {
   public:
     Mount(LcdMenu *lcdMenu);
@@ -372,6 +385,12 @@ class Mount
     void applyPendingHomeReference();
     bool azDriverFailed() const;
     bool altDriverFailed() const;
+#endif
+#if MOUNT_DRIVER_CHECK
+    // Settings > Drivers: checks the RA, DEC, AZ and ALT TMC2209s from loop() (core/DriverCheck.hpp). A STOP or any
+    // motion the check did not start ends it.
+    void startDriverCheck();
+    const core::DriverCheck &driverCheck() const;
 #endif
 
     // Set the DEC limit position to the given angle in degrees (saved as DEC steps).
@@ -734,6 +753,32 @@ class Mount
     bool _altDriverFailed = false;  // ALT UART did not answer: enableAltMotor() keeps EN high
     bool _homeReferencePending = false;  // Set home here ran before date and time: sky reference still to take
     bool _focusDriverFailed = false;  // Focus UART did not answer: enableFocusMotor() keeps EN high
+#if MOUNT_DRIVER_CHECK
+    struct CheckAxis
+    {
+        TMC2209Stepper *drv;  // nullptr: no fitted TMC2209 UART driver on this axis (not checked)
+        AccelStepper *stepper;
+        int32_t microsteps;  // moveStepperBy() units per full step
+        bool failed;         // failed the boot UART test: never moved, reads No UART
+        bool spreadCycle;    // the configured chopper mode, restored after the test
+    };
+    CheckAxis checkAxis(uint8_t axis) const;
+    void driverCheckLoop();
+    bool readGstat(uint8_t axis, uint8_t &v) override;
+    bool readIfcnt(uint8_t axis, uint8_t &v) override;
+    bool readDrvStatus(uint8_t axis, uint32_t &v) override;
+    void setTestChopper(uint8_t axis, bool test) override;
+    bool startMove(uint8_t axis, int32_t steps) override;
+    bool moving(uint8_t axis) override;
+    int32_t testSteps(uint8_t axis) override;
+    void restoreAfterCheck();
+    core::DriverCheck _drvCheck;
+    long _drvTarget        = 0;      // target of the check's own move: any other target means someone else moved the axis
+    long _drvStart         = 0;      // where the out leg started: the back leg returns there
+    float _drvSpeed        = 0;      // max speed of the axis under test before its legs
+    uint8_t _drvRestore    = 0xFF;   // axis whose speed and chopper wait for it to stand still (0xFF: none)
+    volatile bool _drvStop = false;  // stopSlewing() saw a STOP (maybe from an ISR): loop() ends the check
+#endif
 };
 
 #endif

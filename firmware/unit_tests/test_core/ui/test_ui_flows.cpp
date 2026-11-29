@@ -875,9 +875,10 @@ TEST(UiFlowsTest, SettingsFromTable)
     EXPECT_TRUE(u.drew(row("Dil/Lang", "English").c_str()));
     EXPECT_TRUE(u.drew(row("Min alt", deg(0)).c_str()));
     EXPECT_TRUE(u.drew(row("Beep", "On").c_str()));
-    u.turn(6);  // Back, with the Supply and Network rows above it
+    u.turn(7);  // Back, with the Supply, Network and Drivers rows above it
     EXPECT_TRUE(u.drew(row("Supply", "24 V").c_str()));
     EXPECT_TRUE(u.drew("Network"));
+    EXPECT_TRUE(u.drew("Drivers"));
     EXPECT_TRUE(u.drew("Back"));
     u.click();  // Back
     EXPECT_TRUE(u.drew("MENU"));
@@ -1377,13 +1378,15 @@ void bridge(Ui &u, uint8_t mode, const char *ssid)
 
 }  // namespace
 
-TEST(UiFlowsTest, NetworkRowSitsAboveBack)
+TEST(UiFlowsTest, NetworkRowSitsAboveDrivers)
 {
     Ui u;
     u.tick();
     menu(u, 3);
     u.turn(5);
     EXPECT_TRUE(u.inv("Network"));
+    u.turn(1);
+    EXPECT_TRUE(u.inv("Drivers"));
     u.turn(1);
     EXPECT_TRUE(u.inv("Back"));
 }
@@ -3011,4 +3014,200 @@ TEST(UiFlowsTest, OptionsStopHidesTheHomeSetTransient)
         EXPECT_FALSE(u.drew(lang ? "EV AYARLANDI" : "HOME SET"));
         EXPECT_EQ(0, u.c.violations);
     }
+}
+
+// ---------------- Settings > Drivers ----------------
+
+namespace {
+
+// Status -> Settings -> Drivers page.
+void drivers(Ui &u)
+{
+    menu(u, 3);
+    u.turn(6);
+    u.click();
+}
+
+const char *const kWordsEn[15] = {"--",   "none", "test",   "No UART",  "OK",       "No data",  "Hot",     "Open A",
+                                  "Open B", "Open A+B", "Reset", "Drv err", "Overtemp", "Short A", "Short B"};
+const char *const kWordsTr[15] = {"--",   "yok", "test",   "UART yok", "Tamam",    "Veri yok", "Sicak",   "Acik A",
+                                  "Acik B", "Acik A+B", "Reset", "Surucu hata", "Asiri isi", "Kisa A", "Kisa B"};
+
+}  // namespace
+
+TEST(UiFlowsTest, DriversRowOpensThePageWithFourAxes)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    drivers(u);
+    EXPECT_TRUE(u.drew("DRIVERS"));
+    EXPECT_TRUE(u.inv(row("RA", "--").c_str()));
+    EXPECT_TRUE(u.drew(row("DEC", "--").c_str()));
+    EXPECT_TRUE(u.drew(row("AZ", "--").c_str()));
+    EXPECT_TRUE(u.drew(row("ALT", "--").c_str()));
+    EXPECT_FALSE(starts(u, "FOCUS"));
+    EXPECT_TRUE(u.drew("click: check"));  // nothing to show for an unchecked axis
+    EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiFlowsTest, DriversPageShowsEveryResultWordInBothLanguages)
+{
+    for (int tr = 0; tr < 2; ++tr)
+    {
+        Ui u;
+        u.m.state = MountState::Idle;
+        u.tick();
+        if (tr)
+            toggleLang(u);
+        drivers(u);
+        for (int h = 0; h < 15; ++h)
+        {
+            for (int a = 0; a < 5; ++a)
+                u.m.drvHealth[a] = static_cast<uint8_t>(h);
+            u.tick(10);
+            const char *w = tr ? kWordsTr[h] : kWordsEn[h];
+            EXPECT_TRUE(u.drew(row("RA", w).c_str())) << w;
+            EXPECT_TRUE(u.drew(row("ALT", w).c_str())) << w;
+            EXPECT_EQ(0, u.c.violations) << w;
+        }
+        EXPECT_TRUE(u.drew(tr ? "SURUCULER" : "DRIVERS"));
+    }
+}
+
+TEST(UiFlowsTest, DriversKnobSelectsAnAxisAndTheFooterShowsItsRawValues)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.m.drvHealth[1] = 4;  // DEC Ok
+    u.m.drvRaw[1] = 0x00ab12cd;
+    u.m.drvGstat[1] = 1;
+    u.m.drvHealth[4] = 7;
+    u.m.drvRaw[4] = 0x000100c0;
+    u.m.drvGstat[4] = 0;
+    u.tick();
+    drivers(u);
+    EXPECT_TRUE(u.drew("click: check"));  // RA: Unknown
+    u.turn(1);
+    EXPECT_TRUE(u.inv(row("DEC", "OK").c_str()));
+    EXPECT_TRUE(u.drew("DS 00ab12cd G 1"));
+    u.turn(10);  // clamps on ALT, axis id 4
+    EXPECT_TRUE(u.inv(row("ALT", "Open A").c_str()));
+    EXPECT_TRUE(u.drew("DS 000100c0 G 0"));
+    u.turn(-10);
+    EXPECT_TRUE(u.inv(row("RA", "--").c_str()));
+}
+
+TEST(UiFlowsTest, DriversClickStartsTheCheck)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    drivers(u);
+    u.actions();
+    u.click();
+    const auto a = u.acts();
+    UiAction k{};
+    EXPECT_TRUE(Ui::find(a, Kind::DriverCheck, k));
+    EXPECT_FALSE(Ui::find(a, Kind::Stop, k));
+}
+
+TEST(UiFlowsTest, DriversCheckIsLockedWhileTrackingOrParked)
+{
+    for (MountState s : {MountState::Tracking, MountState::Parked})
+    {
+        Ui u;
+        u.m.state = s;
+        u.tick();
+        drivers(u);
+        u.actions();
+        u.click(600);
+        EXPECT_TRUE(u.drew("Stop the mount first"));
+        UiAction k{};
+        EXPECT_FALSE(Ui::find(u.acts(), Kind::DriverCheck, k));
+        EXPECT_TRUE(u.drew("DRIVERS"));  // stays on the page
+    }
+}
+
+// A boot driver fault must not lock the page: the silent driver then reads No UART there.
+TEST(UiFlowsTest, DriversCheckRunsWithADriverFault)
+{
+    for (uint8_t code : {1, 2, 3})
+    {
+        Ui u;
+        u.m.state = MountState::Idle;
+        u.m.faultCode = code;
+        u.tick();
+        u.click();  // the fault page
+        drivers(u);
+        u.actions();
+        u.click();
+        UiAction k{};
+        EXPECT_TRUE(Ui::find(u.acts(), Kind::DriverCheck, k)) << int(code);
+    }
+}
+
+TEST(UiFlowsTest, DriversCheckIsLockedByAMountFault)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.m.faultCode = 4;
+    u.tick();
+    u.click();  // the fault page
+    drivers(u);
+    u.actions();
+    u.click();
+    EXPECT_TRUE(u.drew("MOUNT FAULT"));
+    UiAction k{};
+    EXPECT_FALSE(Ui::find(u.acts(), Kind::DriverCheck, k));
+}
+
+TEST(UiFlowsTest, DriversClickDuringACheckWithADriverFaultIsTheStop)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.m.faultCode = 1;
+    u.tick();
+    u.click();  // the fault page
+    drivers(u);
+    u.state(MountState::Jogging);  // the adapter reports a running check as Jogging
+    u.actions();
+    u.click();
+    const auto a = u.acts();
+    UiAction k{};
+    EXPECT_TRUE(Ui::find(a, Kind::Stop, k));
+    EXPECT_FALSE(Ui::find(a, Kind::DriverCheck, k));
+}
+
+TEST(UiFlowsTest, DriversClickWhileMovingIsTheNormalStop)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    drivers(u);
+    u.state(MountState::Jogging);  // also what the adapter reports for a running check
+    u.m.drvHealth[1] = 2;  // Testing
+    u.tick(10);
+    EXPECT_TRUE(u.drew(row("DEC", "test").c_str()));  // the row shows the axis under test
+    EXPECT_EQ(0, u.c.violations);
+    u.actions();
+    u.click();
+    const auto a = u.acts();
+    UiAction k{};
+    EXPECT_TRUE(Ui::find(a, Kind::Stop, k));
+    EXPECT_FALSE(Ui::find(a, Kind::DriverCheck, k));
+}
+
+TEST(UiFlowsTest, DriversLongPressGoesBackToItsRow)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    drivers(u);
+    u.turn(2);
+    u.hold();
+    EXPECT_TRUE(u.drew("SETTINGS"));
+    EXPECT_TRUE(u.inv("Drivers"));
+    u.click();  // opens at the top again
+    EXPECT_TRUE(u.inv(row("RA", "--").c_str()));
 }

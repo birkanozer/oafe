@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local gate: native unit tests, then the STM32 build once [env:robin_e3] exists.
+# Local gate: firmware native tests and STM32 build, then bridge native tests and ESP32-S3 build.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PATH="$root/.tools/mingw64/bin:$PATH"
@@ -9,3 +9,6 @@ cd "$root/firmware"
 if grep -q '^\[env:robin_e3\]' platformio.ini; then
   "$pio" run -e robin_e3
 fi
+cd "$root/bridge"
+"$pio" test -e native
+"$pio" run -e esp32s3cam

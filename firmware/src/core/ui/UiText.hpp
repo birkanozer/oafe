@@ -194,6 +194,24 @@ enum class TextId : uint8_t
     NetClients,
     Auto,
     SupplyAuto,  // Supply row value, short (TR "Oto")
+    // Settings > Drivers
+    DriversRow,
+    HdrDrivers,
+    DrvUnknown,  // the result words, in DriverHealth order
+    DrvNotFitted,
+    DrvTest,
+    DrvNoUart,
+    DrvOk,
+    DrvNoSample,
+    DrvHot,
+    DrvOpenA,
+    DrvOpenB,
+    DrvOpenAB,
+    DrvReset,
+    DrvDrvErr,
+    DrvOvertemp,
+    DrvShortA,
+    DrvShortB,
     Count
 };
 

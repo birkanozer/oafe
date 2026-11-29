@@ -1,0 +1,111 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "core/ReplyShape.hpp"
+
+// Shares the one Robin serial link between the bridge and its clients (design section 6): one command in flight,
+// a STOP written at once (R20), round-robin across clients, the bridge only when no client command can go, target hold,
+// reply routed to the sender only. Each client gets one reply per reply-bearing command, in submission order (R16); the
+// exceptions are a command the Robin never answered within kReplyCapMs: it gets none; and a client that overflows its
+// ring, which is kicked (R18) and so is owed nothing.
+// Single-threaded: call everything from the same loop, tick() every pass, and never pass tick() or onRobinBytes() a
+// clock older than one passed before (an old stamp wraps the timers and gives a reply up at once).
+namespace bridge
+{
+using ClientId = uint8_t;  // 0 = bridge itself, 1..4 clients
+
+struct RobinPort
+{
+    virtual void write(const char *p, size_t n) = 0;
+};
+
+struct ClientSink
+{
+    virtual void reply(ClientId c, const char *p, size_t n) = 0;
+    // R18: c sent more than kSlots commands ahead of its replies. The arbiter has already dropped its state (as
+    // disconnect()); the transport closes it. Calling disconnect(c) from here is harmless. Commands submitted for c
+    // afterwards start a fresh queue, so the transport stops feeding them.
+    virtual void kick(ClientId c) = 0;
+};
+
+class Arbiter
+{
+  public:
+    static constexpr uint8_t kClients = 5;  // ids 0..4
+    static constexpr uint8_t kQueue   = 8;  // real commands per client; over -> refused in turn (silent non-motion: kept)
+    // ponytail: refusals and silent non-motion commands past kQueue wait in the slots above it; a client that submits
+    // one more with kSlots waiting is kicked (R18, ClientSink::kick). Raise kSlots if a real client ever pipelines that deep.
+    static constexpr uint8_t kSlots = 16;
+    static constexpr size_t kCmd    = 31;  // longest command, as the framer
+    // ponytail: :SC's long form is ~57 bytes; a longer reply is consumed to its end and dropped. Raise if :XC rows outgrow it.
+    static constexpr size_t kReply        = 128;
+    static constexpr uint32_t kHoldMs = 2000;
+    // R20: silence never ends a known-shape reply (the Robin reads nothing while it decelerates after :Q#); only this
+    // cap does, then the link drains to kSilenceMs of silence.
+    // ponytail: 3 s is a guess at the Robin's worst reply time, deceleration included; a reply later than cap + 150 ms
+    // lands on the next command. Tune from the spike bench (worst-case reply time, deafness after :Q# at slew speed).
+    static constexpr uint32_t kReplyCapMs = 3000;
+    // An Unknown ends on '#' or kSilenceMs of silence, capped at kUnknownCapMs while bytes trickle.
+    // ponytail: an Unknown sent while the Robin is still deaf from a STOP ends on that silence, and its late reply can
+    // land on the next command. Ceiling: Unknowns are rare (the app sends only table commands). Upgrade: refuse Unknowns
+    // locally until a later command is answered after a STOP.
+    static constexpr uint32_t kUnknownCapMs = 1000;
+    static constexpr uint32_t kSilenceMs    = 150;
+
+    Arbiter(RobinPort &robin, ClientSink &sink) : robin_(robin), sink_(sink) {}
+    void submit(ClientId c, const char *cmd, size_t len);  // a complete command from a framer
+    void disconnect(ClientId c);
+    void onRobinBytes(const uint8_t *p, size_t n, uint32_t nowMs);
+    void tick(uint32_t nowMs);  // timeouts, next send
+    bool idle() const;          // nothing in flight or queued (bridge polls only then)
+
+  private:
+    struct Cmd
+    {
+        uint8_t len;
+        char text[kCmd];
+        const char *canned;  // not null: answered with this when it reaches the head, never sent
+    };
+    struct Queue
+    {
+        Cmd items[kSlots];
+        uint8_t head  = 0;
+        uint8_t count = 0;
+    };
+
+    void enqueue(ClientId c, const char *cmd, size_t len, const char *canned);
+    void drop(ClientId c);
+    void expire(uint32_t now);
+    void pump(uint32_t now);
+    void flushCanned();
+    void dropMotion();
+    bool blocked(ClientId c) const;
+    void send(ClientId c, uint32_t now);
+    void deliver();
+    void drain(uint32_t from);
+
+    RobinPort &robin_;
+    ClientSink &sink_;
+    Queue q_[kClients];
+    ClientId rr_ = 0;  // last client (1..4) served
+
+    // the command in flight
+    bool busy_       = false;
+    bool orphan_     = false;  // sender gone: frame the reply to its end, deliver nothing
+    bool drain_      = false;  // reply given up (cap): swallow bytes until kSilenceMs of silence
+    ClientId owner_  = 0;
+    Shape shape_     = Shape::None;
+    uint32_t sentMs_ = 0;
+    uint32_t lastMs_ = 0;  // send, last byte or drain start: the silence rules count from here
+    size_t got_      = 0;  // bytes received; only the first kReply are kept
+    uint8_t hashes_  = 0;
+    char reply_[kReply];
+
+    // target hold
+    bool held_       = false;
+    ClientId holder_ = 0;
+    uint32_t holdMs_ = 0;
+};
+}  // namespace bridge

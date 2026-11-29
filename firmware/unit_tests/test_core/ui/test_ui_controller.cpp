@@ -675,4 +675,11 @@ TEST(UiControllerTest, SnapshotDefaultsHaveNoAzFocus)
         EXPECT_EQ(s.stepsPerDeg[i], 0.0f);
     }
     EXPECT_GT(static_cast<int>(core::UiAction::Kind::MoveSteps), static_cast<int>(core::UiAction::Kind::SetSupplyVoltage));
+    EXPECT_GT(static_cast<int>(core::UiAction::Kind::DriverCheck), static_cast<int>(core::UiAction::Kind::MoveSteps));
+    for (int i = 0; i < 5; i++)
+    {
+        EXPECT_EQ(s.drvHealth[i], 0);  // DriverHealth::Unknown
+        EXPECT_EQ(s.drvRaw[i], 0u);
+        EXPECT_EQ(s.drvGstat[i], 0);
+    }
 }

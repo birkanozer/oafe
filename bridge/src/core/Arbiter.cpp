@@ -1,0 +1,287 @@
+#include "core/Arbiter.hpp"
+
+#include <cstring>
+
+namespace bridge
+{
+namespace
+{
+// A local refusal in the command's own reply shape (R16): '#'-terminated for Hash, so a client that reads to '#' does
+// not glue it to its next reply. GotoReply callers pass their own "1<msg>#": a bare '0' to :MS reads "slew accepted".
+const char *zero(Shape s)
+{
+    return s == Shape::Hash ? "0#" : "0";
+}
+}  // namespace
+
+void Arbiter::submit(ClientId c, const char *cmd, size_t len)
+{
+    if (len == 0 || len > kCmd)
+        return;
+    if (isStop(cmd, len))  // any id: a STOP is never refused
+    {
+        dropMotion();  // R15: nothing submitted before it may move after it
+        // R20: out at once, even with a reply in flight. The Robin answers strictly in order and a STOP has no reply,
+        // so the reply in flight is still framed and goes to its owner.
+        robin_.write(cmd, len);
+        return;
+    }
+    if (c >= kClients)
+        return;
+    // R10: :XN is the bridge's own status channel; a client may not speak on it.
+    const bool xn      = c != 0 && len >= 3 && std::memcmp(cmd, ":XN", 3) == 0;
+    const char *canned = xn ? zero(replyShape(cmd, len)) : localReply(cmd, len);
+    if (!canned)
+    {
+        uint8_t real   = 0;
+        const Queue &q = q_[c];
+        for (uint8_t i = 0; i < q.count; ++i)
+            real += q.items[(q.head + i) % kSlots].canned == nullptr;
+        if (real >= kQueue)
+        {
+            const Shape s = replyShape(cmd, len);
+            if (s == Shape::Unknown || (s == Shape::None && isMotion(cmd, len)))
+                return;  // refused, and nothing to answer (an Unknown gets no guessed reply, as in dropMotion)
+            // A silent non-motion command (:XSX0# ends a manual slew, :FQ#, :Qa#) is never refused: it takes a slot past
+            // kQueue, still bounded by the ring (R18).
+            if (s != Shape::None)
+                canned = s == Shape::GotoReply ? "1Queue full#" : zero(s);
+        }
+    }
+    enqueue(c, cmd, len, canned);
+}
+
+void Arbiter::enqueue(ClientId c, const char *cmd, size_t len, const char *canned)
+{
+    Queue &q = q_[c];
+    if (q.count == kSlots)
+    {
+        drop(c);  // R18: it would be one reply short for good; state first, so kick() may call disconnect()
+        sink_.kick(c);
+        return;
+    }
+    Cmd &slot   = q.items[(q.head + q.count) % kSlots];
+    slot.len    = static_cast<uint8_t>(len);
+    slot.canned = canned;
+    std::memcpy(slot.text, cmd, len);
+    ++q.count;
+}
+
+void Arbiter::disconnect(ClientId c)
+{
+    if (c < kClients)
+        drop(c);
+}
+
+void Arbiter::drop(ClientId c)
+{
+    q_[c].count = 0;
+    if (held_ && holder_ == c)
+        held_ = false;
+    if (busy_ && owner_ == c)
+        orphan_ = true;  // keep framing its reply so the tail cannot answer the next command
+}
+
+void Arbiter::onRobinBytes(const uint8_t *p, size_t n, uint32_t nowMs)
+{
+    expire(nowMs);
+    for (size_t i = 0; i < n; ++i)
+    {
+        if (!busy_)
+            continue;  // R8: nothing in flight, so this is a stray tail; so is anything after a reply in this chunk
+        lastMs_ = nowMs;
+        if (drain_)
+            continue;  // given up: only silence ends it, never the reply's shape
+        const char b = static_cast<char>(p[i]);
+        if (got_ < kReply)
+            reply_[got_] = b;
+        ++got_;
+        if (b == '#')
+            ++hashes_;
+        bool done = false;
+        switch (shape_)
+        {
+            case Shape::OneChar:
+            case Shape::Ack:
+                done = true;
+                break;
+            case Shape::Hash:
+            case Shape::Unknown:
+                done = b == '#';
+                break;
+            case Shape::GotoReply:
+                done = (got_ == 1 && b != '1') || b == '#';
+                break;
+            case Shape::DateReply:
+                done = (got_ == 1 && b != '1') || hashes_ == 2;
+                break;
+            case Shape::None:
+                break;
+        }
+        if (done)
+        {
+            busy_ = false;
+            deliver();
+        }
+    }
+    pump(nowMs);
+}
+
+void Arbiter::tick(uint32_t nowMs)
+{
+    expire(nowMs);
+    pump(nowMs);
+}
+
+bool Arbiter::idle() const
+{
+    if (busy_)
+        return false;
+    for (const Queue &q : q_)
+        if (q.count)
+            return false;
+    return true;
+}
+
+void Arbiter::expire(uint32_t now)
+{
+    if (held_ && now - holdMs_ >= kHoldMs)
+        held_ = false;
+    if (!busy_)
+        return;
+    if (drain_)
+    {
+        if (now - lastMs_ >= kSilenceMs)
+            busy_ = false;
+        return;
+    }
+    if (shape_ == Shape::Unknown)
+    {
+        if (now - lastMs_ >= kSilenceMs)  // its own silence: a normal end, no drain needed
+        {
+            busy_ = false;
+            deliver();
+        }
+        else if (now - sentMs_ >= kUnknownCapMs)  // capped while bytes still trickle: deliver what came, then drain
+        {
+            deliver();
+            drain(now);
+        }
+    }
+    else if (now - sentMs_ >= kReplyCapMs)
+        drain(now);  // R20: only the cap gives a known reply up, never silence (the Robin is deaf while it decelerates)
+}
+
+void Arbiter::pump(uint32_t now)
+{
+    for (;;)
+    {
+        flushCanned();
+        if (busy_)
+            return;
+        ClientId next = 0;  // every head is a real command now
+        for (uint8_t i = 1; i < kClients && !next; ++i)
+        {
+            const ClientId c = static_cast<ClientId>((rr_ + i - 1) % (kClients - 1) + 1);
+            if (q_[c].count && !blocked(c))
+                next = c;
+        }
+        if (next)
+            rr_ = next;
+        else if (!q_[0].count || blocked(0))
+            return;
+        send(next, now);
+    }
+}
+
+// A canned reply goes once the sender's earlier commands are answered: only its own live flight can still be pending.
+void Arbiter::flushCanned()
+{
+    for (ClientId c = 0; c < kClients; ++c)
+    {
+        Queue &q = q_[c];
+        while (q.count && q.items[q.head].canned && !(busy_ && !drain_ && owner_ == c))
+        {
+            const char *r = q.items[q.head].canned;
+            q.head        = static_cast<uint8_t>((q.head + 1) % kSlots);
+            --q.count;
+            sink_.reply(c, r, std::strlen(r));
+        }
+    }
+}
+
+// R15/R16: a queued motion command never reaches the Robin after a STOP. One that expects a reply keeps its slot and
+// answers failure in turn; a silent (or Unknown: no guessed reply, as a queue-full refusal) one just goes.
+void Arbiter::dropMotion()
+{
+    for (ClientId c = 0; c < kClients; ++c)
+    {
+        Queue &q     = q_[c];
+        uint8_t kept = 0;
+        for (uint8_t i = 0; i < q.count; ++i)
+        {
+            Cmd &cmd = q.items[(q.head + i) % kSlots];
+            if (!cmd.canned && isMotion(cmd.text, cmd.len))
+            {
+                const Shape s = replyShape(cmd.text, cmd.len);
+                if (s == Shape::None || s == Shape::Unknown)
+                    continue;
+                cmd.canned = s == Shape::GotoReply ? "1Stopped#" : zero(s);
+                if (endsTarget(cmd.text, cmd.len) && held_ && holder_ == c)
+                    held_ = false;  // its GoTo will not come: free the target for the others now
+            }
+            q.items[(q.head + kept++) % kSlots] = cmd;  // kept <= i: compacting forward never overwrites an unread slot
+        }
+        q.count = kept;
+    }
+}
+
+bool Arbiter::blocked(ClientId c) const
+{
+    const Queue &q = q_[c];
+    const Cmd &cmd = q.items[q.head];
+    // Only the head is checked: a client's own commands never overtake each other (LX200 replies carry no ids).
+    return held_ && holder_ != c && (isTargetSet(cmd.text, cmd.len) || endsTarget(cmd.text, cmd.len));
+}
+
+void Arbiter::send(ClientId c, uint32_t now)
+{
+    Queue &q       = q_[c];
+    const Cmd &cmd = q.items[q.head];
+    q.head         = static_cast<uint8_t>((q.head + 1) % kSlots);
+    --q.count;
+
+    robin_.write(cmd.text, cmd.len);
+    if (isTargetSet(cmd.text, cmd.len))
+    {
+        held_   = true;
+        holder_ = c;
+        holdMs_ = now;
+    }
+    else if (held_ && holder_ == c && endsTarget(cmd.text, cmd.len))
+        held_ = false;
+
+    shape_ = replyShape(cmd.text, cmd.len);
+    if (shape_ == Shape::None)
+        return;  // silent: done on send
+    busy_   = true;
+    orphan_ = false;
+    drain_  = false;
+    owner_  = c;
+    sentMs_ = lastMs_ = now;
+    got_              = 0;
+    hashes_           = 0;
+}
+
+void Arbiter::deliver()
+{
+    if (!orphan_ && got_ > 0 && got_ <= kReply)
+        sink_.reply(owner_, reply_, got_);
+}
+
+void Arbiter::drain(uint32_t from)
+{
+    drain_  = true;
+    lastMs_ = from;  // the silence window restarts here: a Robin silent so far may still be about to answer
+}
+}  // namespace bridge

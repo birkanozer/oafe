@@ -29,6 +29,17 @@ Robin is kept as the fallback.
 
 Motor connectors XH2.54-4P (Ender-3 order ⚠).
 
+**Driver check (LCD Settings > Drivers).** Same for every TMC socket (X RA, Y DEC, Z AZ, E ALT): the board
+reads the driver over its UART pin and makes a short out-and-back move in spreadCycle (150 full steps each way at
+50 full steps/s, about 3 s a leg). The plug carries one coil per pair (pins 1-2 and 3-4); which pair the driver
+calls A is not verified here. **Open A / Open B / Open A+B**: no current in that coil: broken wire, bad crimp, open
+winding, or a coil not on its two pins. **Short A / Short B**: that coil's output is shorted to ground or to the
+supply. **No UART**: the driver does not answer on its UART pin, or a write to it did not land. **Reset**: the
+driver lost its settings since boot (supply dip); that axis is not moved. **Drv err** and **Reset** stay until the
+next reboot: the check reads GSTAT and never clears it. A crossed pair (the two coils' wires mixed on
+the plug) can still read OK, because current then flows through both coils by way of the other output; the
+motor only shakes. Find the pairs by continuity (AZ motor section below).
+
 ## ULN2003 (28BYJ-48, unipolar) on EXP1 and EXP2
 
 EXP1 (1–10): 1 PC1 · 2 PC3 · 3 PA4 · 4 PA5 · 5 PA6 · 6 PA7 · 7 PC4 · 8 PC5 · 9 GND · 10 5 V.

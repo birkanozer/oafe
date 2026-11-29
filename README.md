@@ -81,6 +81,9 @@ into the board's "Ender-3 EXP1" header; pins in [docs/wiring.md](docs/wiring.md)
   from the phone or the LCD.
 - **Supply Auto** picks 12, 15, 20 or 24 V by itself from the supply-sense plug on J8: see
   [Supply Auto: setup and calibration](#supply-auto-setup-and-calibration) below.
+- **Settings > Drivers** checks the RA, DEC, AZ and ALT TMC2209s: click, and each axis makes a short
+  out-and-back move while the board reads its driver; the page then names No UART, a reset, overtemperature, or an
+  open or shorted coil (a crossed coil pair is not detected, see [wiring](docs/wiring.md)). Any click stops it.
 - **Settings > Network** shows what the ESP32 bridge reports: mode (Hotspot, Own WiFi, Connecting,
   Off, or No bridge when it has been silent for 5 s), WiFi name, IP address, clients and, in Hotspot
   mode, the signal. Click to change **Own WiFi**: On (the default: always its own access point), Auto (own

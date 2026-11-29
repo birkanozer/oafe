@@ -42,6 +42,12 @@ core::MountState UiMountAdapter::state()
         _goingHome = false;
     if (_goingHome)
         return MountState::Homing;
+    // A driver check reports a move for its whole run, also between its legs: a click anywhere is STOP (which ends it), and
+    // nothing else (moves, Supply Auto) can start meanwhile.
+    #if MOUNT_DRIVER_CHECK
+    if (_mount.driverCheck().running())
+        return MountState::Jogging;
+    #endif
     // The mount sets STATUS_SLEWING_MANUAL for a manual (LX200) jog: report it as Jogging so Slewing->Tracking never beeps ARRIVED.
     if (_mount.mountStatus() & STATUS_SLEWING_MANUAL)
         return MountState::Jogging;
@@ -121,6 +127,15 @@ void UiMountAdapter::fill(core::MountSnapshot &s)
     s.stepsPerDeg[2]  = s.hasAz ? _mount.getStepsPerDegree(AZIMUTH_STEPS) : 0.0f;
     s.stepsPerDeg[3]  = 0.0f;  // Focus: steps only
     s.stepsPerDeg[4]  = s.hasAlt ? _mount.getStepsPerDegree(ALTITUDE_STEPS) : 0.0f;
+    #if MOUNT_DRIVER_CHECK
+    const core::DriverCheck &dc = _mount.driverCheck();  // results only: the check reads the drivers in Mount::loop()
+    for (uint8_t i = 0; i < core::DriverCheck::kAxes; ++i)
+    {
+        s.drvHealth[i] = static_cast<uint8_t>(dc.result(i));
+        s.drvRaw[i]    = dc.rawStatus(i);
+        s.drvGstat[i]  = dc.rawGstat(i);
+    }
+    #endif
 }
 
 void UiMountAdapter::apply(const core::UiAction &a)
@@ -130,7 +145,7 @@ void UiMountAdapter::apply(const core::UiAction &a)
     {
         case Kind::Stop:
             _goingHome = false;
-            _mount.stopAll();  // stays stopped: the arrival block does not restart tracking
+            _mount.stopAll();  // stays stopped: the arrival block does not restart tracking; also ends a driver check
             _mount.stopSlewing(AZIMUTH_STEPS);  // stopAll() only covers RA, DEC and tracking
             _mount.stopSlewing(ALTITUDE_STEPS);
             _mount.stopSlewing(FOCUS_STEPS);
@@ -216,6 +231,11 @@ void UiMountAdapter::apply(const core::UiAction &a)
         case Kind::Unpark:
             _goingHome = false;
             _mount.startSlewing(TRACKING);
+            break;
+        case Kind::DriverCheck:  // the UI offers it only when idle (a boot driver fault is allowed: it reads No UART)
+    #if MOUNT_DRIVER_CHECK
+            _mount.startDriverCheck();
+    #endif
             break;
         case Kind::SetSupplyVoltage:
             _mount.applySupplyVoltage(static_cast<uint8_t>(a.a));

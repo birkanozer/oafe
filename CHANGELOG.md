@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.8.0] - 2026-11-29
+
+### Added
+
+- Settings > Drivers: a TMC2209 check for RA, DEC, AZ and ALT. A click reads GSTAT over each driver's UART, proves a write lands (IFCNT), and makes a short out-and-back move in spreadCycle (150 full steps each way at 50 full steps/s, about 3 s a leg) while sampling DRV_STATUS, then restores the chopper mode and speed once the axis stands still. A driver that reports Reset is not moved. A boot driver fault does not lock the page: that driver reads No UART. Each axis shows No UART, Short A/B, Overtemp, Drv err, Reset, Open A/B/A+B, Hot, No data or OK, with the raw DRV_STATUS and GSTAT in the footer. Any STOP or other motion ends it. GSTAT is cleared at boot, so Reset means the driver lost its settings since then; Reset and Drv err stay until reboot.
+- ESP32-S3 bridge, in progress (not functional on the device yet): `bridge/` PlatformIO project with host-tested core — LX200 framer and reply-shape table, an arbiter that lets several clients (web app, Stellarium) share the Robin link with STOP first and one in-order reply per command, `:XN` status polls, WiFi Auto/On/Off policy with NVS credentials and `oae.local`. A bench test sketch in `bridge/spike/`. Design and plan: `plans/bridge-webui/`.
+
 ## [v0.7.3] - 2026-11-29
 
 ### Changed

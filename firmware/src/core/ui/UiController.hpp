@@ -71,6 +71,11 @@ struct MountSnapshot
     bool azFault, focusFault, altFault;  // its driver failed the UART test: never move it
     int32_t axisPos[5];
     float stepsPerDeg[5];
+    // Drivers page (same axis ids). drvHealth: DriverHealth values; drvRaw/drvGstat: OR of the DRV_STATUS samples and
+    // the GSTAT of the last check.
+    uint8_t drvHealth[5];
+    uint32_t drvRaw[5];
+    uint8_t drvGstat[5];
     NetStatus net;
 };
 
@@ -97,7 +102,8 @@ struct UiAction
         BeepError,
         BeepLong,
         SetSupplyVoltage,  // a = volts (12, 15, 20 or 24)
-        MoveSteps  // a = signed steps, b = axis (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT)
+        MoveSteps,  // a = signed steps, b = axis (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT)
+        DriverCheck  // start the driver check of RA, DEC, AZ and ALT
     };
     Kind kind;
     // Goto/Sync: raSeconds; SetDate: yyyymmdd; SetTime: seconds of day;
@@ -143,7 +149,8 @@ class UiController
         Adjust,  // step moves per detent on the selected axis
         AdjustOptions,  // axis, step size, sync on target, set home (axis, all), go home
         SetHomeConfirm,
-        Network  // under Settings: what the bridge reports, Own WiFi (click cycles it)
+        Network,  // under Settings: what the bridge reports, Own WiFi (click cycles it)
+        Drivers  // under Settings: result of the driver check per axis (click runs it)
     };
     enum class Edit : uint8_t
     {
@@ -163,8 +170,9 @@ class UiController
         bool lock;
     };
     static constexpr uint8_t kItems = 9;
-    // Settings rows: Setup, Language .. Supply (row = SettingId + 1), Network, Back.
+    // Settings rows: Setup, Language .. Supply (row = SettingId + 1), Network, Drivers, Back.
     static constexpr uint8_t kNetworkRow = static_cast<uint8_t>(SettingId::Supply) + 2;
+    static constexpr uint8_t kDriversRow = kNetworkRow + 1;
     // Main menu rows, fixed indices (row 0 = motion slot).
     enum Row : uint8_t
     {
@@ -225,10 +233,12 @@ class UiController
     void homeText(char *out, size_t n, bool all) const;  // "Set DEC home" or "Set home all"
     void turnAdjust(int8_t detents, uint32_t nowMs);
     TextId optionLock(uint8_t row) const;  // Adjust options: Count = unlocked, else message id
+    TextId driversLock() const;  // Drivers: Count = the check may start, else message id
     bool axisFaulted() const { return (_axis == 2 && _m.azFault) || (_axis == 3 && _m.focusFault) || (_axis == 4 && _m.altFault); }
     bool axisFitted(uint8_t a) const { return a < 2 || (a == 2 && _m.hasAz) || (a == 3 && _m.hasFocus) || (a == 4 && _m.hasAlt); }
     static constexpr uint8_t kAxes = 5;
     static constexpr uint8_t kAxisOrder[kAxes] = {0, 1, 2, 4, 3};  // display order RA, DEC, AZ, ALT, Focus (axis ids)
+    static constexpr uint8_t kDriverRows = 4;  // Drivers page: the first four of kAxisOrder (Focus is never checked)
     int32_t stepSize() const;  // steps per detent on the current axis
     int supplyVolts() const
     {
@@ -273,6 +283,7 @@ class UiController
     void supplyText(char *out, size_t n) const;  // "Auto 15 15.1", "Auto 15 --", "Auto --", "15 V (15.1)" or "15 V"
     void renderSmallConfirm(Canvas &c, TextId hdr, const char *msg) const;
     void renderNetwork(Canvas &c) const;
+    void renderDrivers(Canvas &c) const;
     void header(Canvas &c, const char *left, const char *right, bool inverted = false) const;
     void footer(Canvas &c, const char *hint) const;
     void bar(Canvas &c, int16_t y0, int16_t y1, int16_t ty, const char *s) const;

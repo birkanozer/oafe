@@ -348,6 +348,16 @@ void UiController::clickScreen(uint32_t nowMs)
             clickTick();
             _settings.set(SettingId::OwnWifi, _settings.next(SettingId::OwnWifi));
             break;
+        case Screen::Drivers:  // a running check reports Jogging: a click there is the global STOP, not this
+            if (driversLock() != TextId::Count)
+            {
+                push(UiAction::Kind::BeepError);
+                showMessage(driversLock(), kMessageMs, nowMs);
+                break;
+            }
+            clickTick();
+            push(UiAction::Kind::DriverCheck);
+            break;
         case Screen::ClearsSync:  // yes
             clickTick();
             for (uint8_t i = 0; i < _pendingN; ++i)
@@ -424,6 +434,10 @@ void UiController::holdScreen()
             _screen = Screen::Settings;
             _sel = kNetworkRow;
             break;
+        case Screen::Drivers:  // back to its row
+            _screen = Screen::Settings;
+            _sel = kDriversRow;
+            break;
         case Screen::AdjustOptions:  // on the Axis row axis
             _screen = Screen::Adjust;
             break;
@@ -462,6 +476,12 @@ void UiController::turnScreen(int8_t detents, uint32_t nowMs)
             Item it[kItems];
             const int s = _sel + detents, n = items(it);
             _sel = static_cast<uint8_t>(s < 0 ? 0 : (s >= n ? n - 1 : s));
+            break;
+        }
+        case Screen::Drivers:  // RA, DEC, AZ, ALT
+        {
+            const int s = _sel + detents;
+            _sel = static_cast<uint8_t>(s < 0 ? 0 : (s >= kDriverRows ? kDriverRows - 1 : s));
             break;
         }
         default:
@@ -721,6 +741,9 @@ void UiController::renderScreen(Canvas &c) const
         }
         case Screen::Network:
             renderNetwork(c);
+            break;
+        case Screen::Drivers:
+            renderDrivers(c);
             break;
     }
 }
