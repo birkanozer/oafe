@@ -11,7 +11,7 @@ const SettingRow kRows[] = {
     {SettingId::MinAlt, TextId::MinAlt, SettingType::Int, -10, 30, 0},
     {SettingId::Beep, TextId::BeepRow, SettingType::Bool, 0, 1, 1},
     {SettingId::Supply, TextId::SupplyRow, SettingType::Enum, 0, 4, 0},  // Auto (no sense input: mirrored)
-    {SettingId::OwnWifi, TextId::NetOwnWifi, SettingType::Enum, 0, 2, 0},
+    {SettingId::OwnWifi, TextId::NetOwnWifi, SettingType::Enum, 0, 2, 1},  // On
 };
 
 static_assert(sizeof(kRows) / sizeof(kRows[0]) == static_cast<unsigned>(SettingId::Count), "kRows must match SettingId");

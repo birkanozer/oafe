@@ -18,8 +18,8 @@ Phones and browsers are fixed: **only stock Safari, Chrome and Firefox** on the 
 browser, no native app. **Both phones link over WiFi** (no Bluetooth): the ESP32 joins **the
 phone's own hotspot** as a WiFi client, so the phone keeps its cellular internet. When no hotspot
 shows up within ~20 s (an iPhone hotspot may refuse joins without cellular signal), the ESP32 starts
-**its own access point** and the phone joins it, without internet (Own WiFi **Auto**; **On** forces
-the access point, **Off** never starts it; set on the LCD).
+**its own access point** and the phone joins it, without internet (Own WiFi **On** by default: always
+the access point; **Auto** tries the hotspot first, **Off** never starts it; set on the LCD).
 
 Non-goals (for now): ASCOM/INDI drivers of our own (OAT's LX200 over USB already works with
 them), plate solving, autoguiding, a native iOS/Android app.
@@ -174,9 +174,9 @@ that carries serial and 15 V (the camera module's own Mini-360 makes 5.1 V from 
 data line at the Robin end; [wiring.md](wiring.md), safety note in the README). WiFi feeds one byte
 pipe to the firmware (one client at a time owns it; others are refused):
 
-- **Network.** It joins the phone's hotspot as a station (SSID/password stored in NVS). With Own
-  WiFi **Auto** it starts its own access point when no hotspot shows up within ~20 s; **On** always
-  runs the access point, **Off** never does. Both phones are served the same way.
+- **Network.** It joins the phone's hotspot as a station (SSID/password stored in NVS). Own
+  WiFi is **On** by default: it always runs the access point; with **Auto** it starts it only when no
+  hotspot shows up within ~20 s, **Off** never does. Both phones are served the same way.
 - Serves the PWA from LittleFS over **HTTPS** and the byte pipe over **WSS** on the same origin.
   HTTPS is required for GPS and the service worker; it uses a project CA generated once and
   installed on each phone, and a device certificate for the hotspot / access-point address and

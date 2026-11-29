@@ -83,8 +83,8 @@ into the board's "Ender-3 EXP1" header; pins in [docs/wiring.md](docs/wiring.md)
   [Supply Auto: setup and calibration](#supply-auto-setup-and-calibration) below.
 - **Settings > Network** shows what the ESP32 bridge reports: mode (Hotspot, Own WiFi, Connecting,
   Off, or No bridge when it has been silent for 5 s), WiFi name, IP address, clients and, in Hotspot
-  mode, the signal. Click to change **Own WiFi**: Auto (own access point when no phone hotspot shows
-  up within about 20 s), On (always its own access point) or Off (phone hotspot only).
+  mode, the signal. Click to change **Own WiFi**: On (the default: always its own access point), Auto (own
+  access point when no phone hotspot shows up within about 20 s) or Off (phone hotspot only).
 
 ## Supply Auto: setup and calibration
 

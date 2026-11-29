@@ -12,7 +12,7 @@ enum class SettingId : uint8_t
     MinAlt,    // degrees
     Beep,      // 0 off, 1 on (click ticks only; safety beeps stay on)
     Supply,    // 0 Auto (supply sense), 1..4 = kSupplyVolts[v - 1]; manual: shown from the snapshot, set with SetSupplyVoltage
-    OwnWifi,   // 0 Auto (own access point when no hotspot is found), 1 On (always), 2 Off (hotspot only); on Network, read by :XNG
+    OwnWifi,   // 0 Auto (own access point when no hotspot is found), 1 On (always, the default), 2 Off (hotspot only); on Network, read by :XNG
     Count
 };
 

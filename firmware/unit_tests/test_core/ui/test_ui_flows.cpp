@@ -1397,7 +1397,7 @@ TEST(UiFlowsTest, NetworkPageWithoutBridge)
     EXPECT_TRUE(u.drew("Mode: No bridge"));
     EXPECT_FALSE(starts(u, "IP"));
     EXPECT_FALSE(starts(u, "Clients"));
-    EXPECT_TRUE(u.inv("Own WiFi: Auto"));
+    EXPECT_TRUE(u.inv("Own WiFi: On"));
     EXPECT_EQ(0, u.c.violations);
 }
 
@@ -1453,14 +1453,15 @@ TEST(UiFlowsTest, NetworkOwnWifiCyclesAndLongPressGoesBack)
     network(u);
     u.actions();
     u.click();
-    EXPECT_TRUE(u.inv("Own WiFi: On"));
-    EXPECT_EQ(1, u.ui.settings().get(SettingId::OwnWifi));
-    EXPECT_TRUE(Ui::has(u.actions(), Kind::Beep));  // the click tick
-    u.click();
     EXPECT_TRUE(u.inv("Own WiFi: Off"));
+    EXPECT_EQ(2, u.ui.settings().get(SettingId::OwnWifi));
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::Beep));  // the click tick
     u.click();
     EXPECT_TRUE(u.inv("Own WiFi: Auto"));
     EXPECT_EQ(0, u.ui.settings().get(SettingId::OwnWifi));
+    u.click();
+    EXPECT_TRUE(u.inv("Own WiFi: On"));
+    EXPECT_EQ(1, u.ui.settings().get(SettingId::OwnWifi));
     u.hold();
     EXPECT_TRUE(u.drew("SETTINGS"));
     EXPECT_TRUE(u.inv("Network"));  // back on the row it came from
@@ -1477,8 +1478,18 @@ TEST(UiFlowsTest, NetworkPageClickWhileMovingStops)
     u.actions();
     u.click();
     EXPECT_TRUE(Ui::has(u.actions(), Kind::Stop));
-    EXPECT_EQ(0, u.ui.settings().get(SettingId::OwnWifi));  // not changed
+    EXPECT_EQ(1, u.ui.settings().get(SettingId::OwnWifi));  // not changed
     EXPECT_TRUE(u.drew("STOPPED"));
+}
+
+TEST(UiFlowsTest, OwnWifiDefaultsToOn)
+{
+    UiSettings s;
+    EXPECT_EQ(1, s.get(SettingId::OwnWifi));
+    uint8_t blank[UiSettings::kStoreBytes];
+    memset(blank, 0, sizeof blank);  // blank / cleared store (:XFR)
+    EXPECT_FALSE(s.load(blank));
+    EXPECT_EQ(1, s.get(SettingId::OwnWifi));
 }
 
 TEST(UiFlowsTest, OwnWifiIsStored)
@@ -1486,8 +1497,7 @@ TEST(UiFlowsTest, OwnWifiIsStored)
     Ui u;
     u.tick();
     network(u);
-    u.click();
-    u.click();  // Off
+    u.click();  // On -> Off
     uint8_t b[UiSettings::kStoreBytes];
     u.ui.settings().save(b);
     UiSettings r;
