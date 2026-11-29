@@ -176,6 +176,8 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
 | D+ | PA2 (USART2 TX), NeoPixel header, through 220 Ω | RX: a free GPIO |
 | D- | PA3 (USART2 RX), J24 BLTouch servo (GND, VCC, PA3 ⚠ order), through 220 Ω | TX: a free GPIO |
 
+- Bench board (confirmed in the spike): ESP32-S3 rev v0.2, 16 MB flash (XMC, JEDEC 20 70 18), 8 MB PSRAM, native USB only (no UART bridge chip; firmware builds use USB CDC for `Serial`).
+- XMC bootloader workaround: that flash trips the IDF bootloader's XMC startup check (boot loop), so the build patches `bootloader.bin` (`bridge/tools/patch_xmc_bootloader.py`, dio flash mode) and fails loudly if the bootloader layout changes.
 - One 220 Ω series resistor on each data line, at the Robin end.
 - ESP32 end: two free GPIOs, never the board's own USB-C port. They are chosen per board in the
   bridge slice: on Freenove-style ESP32-S3 CAM boards GPIO 17 and 18 are camera data lines.

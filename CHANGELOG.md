@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.8.1] - 2026-11-29
+
+### Fixed
+
+- ESP32-S3 bridge and bench spike boot on the real board: its 16 MB XMC flash made the stock bootloader reboot in a loop (no app, no WiFi, no USB output). A build step (`bridge/tools/patch_xmc_bootloader.py`) patches the bootloader to skip that startup check and fails the build if the pattern is not found; flash mode is now `dio` with 8 MB OPI PSRAM, flash size 16 MB, serial on the native USB port. The spike prints a status line every 2 s. Board facts in `docs/wiring.md`.
+
 ## [v0.8.0] - 2026-11-29
 
 ### Added

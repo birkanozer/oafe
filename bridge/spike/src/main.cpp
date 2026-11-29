@@ -140,8 +140,8 @@ static void startNet() {
     Serial.printf("STA joined %s, IP %s\n", SPIKE_STA_SSID, WiFi.localIP().toString().c_str());
   } else {
     WiFi.mode(WIFI_AP);
-    WiFi.softAP(SPIKE_AP_SSID, SPIKE_AP_PASS);
-    Serial.printf("AP %s / %s, IP %s\n", SPIKE_AP_SSID, SPIKE_AP_PASS, WiFi.softAPIP().toString().c_str());
+    bool ok = WiFi.softAP(SPIKE_AP_SSID, SPIKE_AP_PASS);
+    Serial.printf("softAP=%d AP %s / %s, IP %s\n", ok, SPIKE_AP_SSID, SPIKE_AP_PASS, WiFi.softAPIP().toString().c_str());
 #if SPIKE_CAPTIVE_RESPONDER
     dns.start(53, "*", WiFi.softAPIP());
     Serial.println("DNS catch-all on");
@@ -208,7 +208,7 @@ static void startCamera() {
 
 void setup() {
   Serial.begin(115200);
-  delay(1500);
+  delay(300);  // do not rely on the host catching boot lines: loop() repeats everything (heartbeat)
   Serial.printf("\n== OAE bridge spike ==\nchip %s rev %d, %d cores\nflash %u bytes\nPSRAM %u bytes (free %u)\n",
                 ESP.getChipModel(), ESP.getChipRevision(), ESP.getChipCores(), (unsigned)ESP.getFlashChipSize(),
                 (unsigned)ESP.getPsramSize(), (unsigned)ESP.getFreePsram());
@@ -272,6 +272,15 @@ void loop() {
   if (wsClientId && (int32_t)(wsDeadline - millis()) <= 0) {
     if (wsReply.length()) { ws.text(wsClientId, wsReply); wsReply = ""; }
     wsClientId = 0;
+  }
+  static uint32_t hb = 0;
+  if (millis() - hb >= 2000) {
+    hb = millis();
+    Serial.printf("hb %lu ms mode=%d ap=%s clients=%d sta=%d ip=%s heap=%u psram=%u flash=%u reset=%d\n",
+                  (unsigned long)millis(), (int)WiFi.getMode(), WiFi.softAPIP().toString().c_str(),
+                  WiFi.softAPgetStationNum(), (int)WiFi.status(), WiFi.localIP().toString().c_str(),
+                  (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getPsramSize(), (unsigned)ESP.getFlashChipSize(),
+                  (int)esp_reset_reason());
   }
   static uint32_t tc = 0;
   if (millis() - tc > 2000) { tc = millis(); ws.cleanupClients(); }

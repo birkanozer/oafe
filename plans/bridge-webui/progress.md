@@ -166,3 +166,7 @@ phones), so this run builds the host-testable part of bridge-core: B1-B5.
   user chose a fixed default (D7) over the recommended random-on-LCD option after seeing the tradeoff; mitigation is
   the "default password — change it" banner in B7. Re-raise to the user in the run report.
 - Task B1: minor (deferred): report lacks raw output; first full gate at the end is the evidence.
+- Bench 2026-11-29: the board boot-looped — its 16 MB flash (JEDEC 20 70 18) trips the prebuilt IDF bootloader's XMC
+  startup flow ("XMC flash startup fail ... reboot!"). Spike fix 2507aa5: post-build script patch_xmc_bootloader.py
+  patches bootloader.bin to skip that flow; flash mode dio / dio_opi (PSRAM 8 MB works). AP OAE-Bridge up, seen by a
+  PC scan. B6 must apply the same workaround to bridge/platformio.ini (or a bootloader built with the XMC check off).
