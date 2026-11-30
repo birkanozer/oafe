@@ -12,11 +12,15 @@ function render() {
   $("mode").textContent = i ? t("modes")[i.mode] || String(i.mode) : "-";
   $("ip").textContent = i ? i.ip : "-";
   $("ssid").textContent = i && i.ssid ? i.ssid : "-";
+  // The station beside or instead of the own access point: name, signal, address, or what auto-join is doing.
+  const joined = i && i.staIp && i.staIp !== "0.0.0.0";
+  $("staLine").textContent = !i ? "-" : joined ? [i.sta, i.staRssi ? i.staRssi + " dBm" : "", i.staIp].filter(Boolean).join(", ")
+    : t(i.join === "scanning" ? "staScanning" : i.join === "joining" ? "staJoining" : "staNone");
   renderNets();
   renderSd();
 }
 
-// Saved hotspots, in priority order. SSIDs are the user's text: DOM nodes with textContent, never innerHTML.
+// Saved hotspots, in list order (the priority with Own WiFi off, the tie-break with it up). SSIDs are the user's text: DOM nodes with textContent, never innerHTML.
 function renderNets() {
   const nets = state.nets || [];
   $("netsEmpty").hidden = state.nets === null || nets.length > 0;

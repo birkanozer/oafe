@@ -10,6 +10,9 @@
     #include "U8g2Canvas.hpp"
     #include "UiMountAdapter.hpp"
     #include "EPROMStore.hpp"
+    #if USE_GYRO_LEVEL == 1
+        #include "LevelAdapter.hpp"
+    #endif
 
 extern Mount mount;
 
@@ -28,11 +31,59 @@ bool inputPending    = false;
 uint32_t lastFrameMs = 0;
 core::SettingsStoreLatch settingsLatch;  // the block last stored (or seen at boot)
 core::NetStatus net{};
+    #if USE_GYRO_LEVEL == 1
+LevelAdapter level;
+    #endif
 static_assert(core::UiSettings::kStoreBytes <= EEPROMStore::UI_SETTINGS_BYTES, "LCD Settings block outgrew its EEPROM slot");
 }  // namespace
 
 namespace
 {
+    #if USE_GYRO_LEVEL == 1
+// A level run's move, through the same calls as the LCD's Adjust step moves, Set RA home and STOP.
+void applyLevel(const core::LevelCmd &c)
+{
+    using Kind = core::UiAction::Kind;
+    switch (c.kind)
+    {
+        case core::LevelCmd::MoveRa:
+            adapter.apply({Kind::MoveSteps, c.steps, 0});
+            break;
+        case core::LevelCmd::MoveAlt:
+            adapter.apply({Kind::MoveSteps, c.steps, 4});
+            break;
+        case core::LevelCmd::SetRaHome:
+            adapter.apply({Kind::SetHome, 0, 0});
+            break;
+        case core::LevelCmd::Stop:
+            adapter.apply({Kind::Stop, 0, 0});
+            break;
+        default:
+            break;
+    }
+}
+
+// Calibration: stores the offsets as LCD settings (EEPROM on change, like a knob edit). False when refused.
+bool levelCalibrate(float knownAltDeg)
+{
+    core::MountSnapshot raw{};
+    adapter.fill(raw);
+    int ofs = 0, zero = 0;
+    if (level.calibrate(knownAltDeg, raw, ofs, zero) != core::LevelResult::Done)
+        return false;
+    return ui.applyLevelCalibration(ofs, zero);
+}
+
+bool levelStart(uint8_t mode)
+{
+    core::MountSnapshot raw{};
+    adapter.fill(raw);  // the mount's own state, not Homing
+    if (mode < 1 || mode > 3)
+        return false;
+    return level.start(static_cast<core::LevelMode>(mode), millis(), raw, ui.settings()) == core::LevelResult::Running;
+}
+    #endif
+
 // Loads the stored Settings block into the UI; a failed read means defaults. Returns the supply volts to apply, 0 = none.
 int loadStoredSettings()
 {
@@ -48,6 +99,9 @@ void lcdUiSetup()
     canvas.begin();
     knob.begin();
     adapter.begin();
+    #if USE_GYRO_LEVEL == 1
+    level.begin();
+    #endif
     const int volts = loadStoredSettings();
     if (volts != 0)
         mount.applySupplyVoltage(static_cast<uint8_t>(volts));  // the stored voltage wins over SUPPLY_VOLTAGE
@@ -69,6 +123,10 @@ void lcdUiUpdate()
     adapter.fill(snap);
     core::expireNet(net, now);
     snap.net = net;
+    #if USE_GYRO_LEVEL == 1
+    applyLevel(level.update(now, snap, ui.settings()));
+    level.fill(snap);
+    #endif
     framePending |= ui.tick(now, snap);
 
     core::UiAction a;
@@ -77,8 +135,20 @@ void lcdUiUpdate()
         using Kind = core::UiAction::Kind;
         if (a.kind == Kind::Beep || a.kind == Kind::BeepError || a.kind == Kind::BeepLong)  // not a range: later kinds are mount actions
             knob.beep(a.kind);
+    #if USE_GYRO_LEVEL == 1
+        else if (a.kind == Kind::LevelStart)
+            levelStart(static_cast<uint8_t>(a.a));
+        else if (a.kind == Kind::LevelCalibrate)
+            levelCalibrate(a.a / 100.0f);
+    #endif
         else
+        {
+    #if USE_GYRO_LEVEL == 1
+            if (a.kind == Kind::Stop)
+                level.abort();
+    #endif
             adapter.apply(a);
+        }
     }
 
     // Settings are stored on change only: the first pass just records them, so a boot never writes.
@@ -121,6 +191,9 @@ core::MountSnapshot freshSnapshot()
     adapter.fill(snap);
     core::expireNet(net, millis());
     snap.net = net;
+    #if USE_GYRO_LEVEL == 1
+    level.fill(snap);
+    #endif
     return snap;
 }
 }  // namespace
@@ -193,6 +266,33 @@ void lcdUiSyncCleared()
 {
     adapter.setSynced(false);
 }
+
+    #if USE_GYRO_LEVEL == 1
+const char *lcdUiLevelStatus()
+{
+    return level.status();
+}
+
+bool lcdUiLevelStart(uint8_t mode)
+{
+    return levelStart(mode);
+}
+
+bool lcdUiLevelCalibrate(float knownAltDeg)
+{
+    return levelCalibrate(knownAltDeg);
+}
+
+bool lcdUiLevelAbort()
+{
+    return level.abort();
+}
+
+bool lcdUiLevelRunning()
+{
+    return level.running();
+}
+    #endif
 
     #if FOCUS_ON_BRIDGE == 1
 core::FocusLink &lcdUiFocus()

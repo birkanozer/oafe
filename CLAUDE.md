@@ -87,3 +87,11 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   (`:Sr`/`:Sd`/`:MS`); the Robin does the GoTo and the tracking. A client disconnect stops only a jog or focus run that
   client was holding.
 - 2026-11-29 The phone astronomy is the project's own `app/astro.js` (Sun, Moon, planets); no astronomy-engine.
+- 2026-11-30 No microswitches. An MPU-6050 on the RA housing (turns with RA, I2C PB6/PB7) homes RA by gravity and
+  auto-levels ALT to |latitude| (accelerometer only, calibrated once with a typed polar-axis elevation at the RA home
+  mark); DEC homes by hand; limits are software limits. The startup runs RA home first, then ALT (the ALT calibration
+  holds at RA home). The built-in object list is dropped. Supersedes the 2026-11-10 microswitch decision.
+- 2026-11-30 The bridge keeps its own access point up and auto-joins the strongest saved network (-80 dBm or better) while
+  nobody is on the access point; it never searches or joins with a phone connected. Refines the 2026-11-25 hotspot-first order.
+- 2026-11-30 The phone page is phone-first: a bottom tab bar reaches every page and STOP is docked above it on all of them
+  (above the iOS keyboard too).

@@ -101,9 +101,10 @@ void apply(WifiAction a)
 }
 
 // ponytail: a scan visits every channel in turn (kScanChanMs each, 30 ms back on the home channel in between, IDF
-// default), so phones on the access point lose up to kScanChanMs of air time at a stretch. Hence scans only while the
-// mount is quiet, never periodically under AP clients (see JoinCycle::step), and aborted when a motion command goes out (reads such
-// as Stellarium's polls do not abort it: they only wait for the radio). Hidden hotspots are never seen, so never joined.
+// default), and a join moves the access point to the station's channel. Hence with the access point up nothing scans or
+// joins while it has clients (a client arriving aborts either, see JoinCycle::step), scans run only while the mount is
+// quiet, and a motion command aborts one (reads such as Stellarium's polls do not: they only wait for the radio).
+// Hidden hotspots are never seen, so never joined.
 // Upgrade path: a scan limited to the channels the saved hotspots were last seen on.
 void joinStep(JoinAction a)
 {
@@ -143,28 +144,27 @@ void joinStep(JoinAction a)
     }
 }
 
-// The async scan ended (or failed, or ran past setScanTimeout): hand the saved networks it saw to the cycle.
+// The async scan ended (or failed, or ran past setScanTimeout): hand the saved networks it saw to the cycle, in list
+// order while the access point is down, strongest first above cfg::kAutoJoinMinRssi while it is up (auto-join).
 void pollScan()
 {
     if (!cycle.scanning()) return;
     const int16_t r = WiFi.scanComplete();
     if (r == WIFI_SCAN_RUNNING) return;
-    auto seen = [r](const char *ssid) {
-        for (int16_t i = 0; i < r; ++i)
-        {
-            const auto *ap = static_cast<const wifi_ap_record_t *>(WiFi.getScanInfoByIndex(i));
-            if (ap && std::strcmp(reinterpret_cast<const char *>(ap->ssid), ssid) == 0)
-            {
-                const int k = nets.find(ssid);  // the first record of an SSID is kept (several APs may share it)
-                seenChan[k] = ap->primary;
-                std::memcpy(seenBssid[k], ap->bssid, sizeof(seenBssid[k]));
-                return true;
-            }
-        }
-        return false;
-    };
+    int16_t rssi[cfg::kMaxSavedNets];
+    for (int16_t &x : rssi) x = SavedNets::kNotSeen;
+    for (int16_t i = 0; i < r; ++i)  // several access points may share an SSID: the strongest record is kept
+    {
+        const auto *ap = static_cast<const wifi_ap_record_t *>(WiFi.getScanInfoByIndex(i));
+        const int k    = ap ? nets.find(reinterpret_cast<const char *>(ap->ssid)) : -1;
+        if (k < 0 || ap->rssi <= rssi[k]) continue;
+        rssi[k]     = ap->rssi;
+        seenChan[k] = ap->primary;
+        std::memcpy(seenBssid[k], ap->bssid, sizeof(seenBssid[k]));
+    }
     uint8_t order[cfg::kMaxSavedNets];
-    const uint8_t n = r > 0 ? nets.seenInOrder(seen, order) : 0;
+    const uint8_t n = apOn ? nets.byRssi(rssi, cfg::kAutoJoinMinRssi, order)
+                           : nets.seenInOrder([&](const char *ssid) { return rssi[nets.find(ssid)] != SavedNets::kNotSeen; }, order);
     WiFi.scanDelete();
     cycle.scanned(order, n);
 }
@@ -291,7 +291,7 @@ void loop(OwnWifi ownWifi, bool quiet, bool moving, bool apClients)
     if (staOn && act == WifiAction::None)  // one radio change per pass: a scan right after a mode change can fail
     {
         pollScan();
-        joinStep(cycle.step(JoinInputs{linked, staBusy(), quiet, moving, apClients, now}));
+        joinStep(cycle.step(JoinInputs{linked, staBusy(), quiet, moving, apClients, apOn, now}));
     }
     retryAp(now);
     startMdns(now);
@@ -336,6 +336,16 @@ uint32_t staIp()
 const char *staSsid()
 {
     return staIp() ? linkSsid : "";
+}
+
+int8_t staRssi()
+{
+    return staIp() ? static_cast<int8_t>(WiFi.RSSI()) : 0;
+}
+
+JoinPhase joinPhase()
+{
+    return staOn ? cycle.phase() : JoinPhase::Idle;
 }
 
 uint32_t apIp()

@@ -209,7 +209,7 @@ function renderAf() {
     (running ? " · " + t("afSamples", (af.samples || []).length) : "");
   const pts = (af && af.samples) || [];
   const svg = $("afPlot");
-  svg.hidden = pts.length < 2;
+  svg.toggleAttribute("hidden", pts.length < 2); // an SVG element has no .hidden property
   if (pts.length < 2) return;
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);

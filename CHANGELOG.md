@@ -5,7 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v0.12.0] - 2026-11-30
+
+### Added
+
+- `GET /api/info` adds `staIp`, `staRssi` and `join` (`idle`, `scanning`, `joining`), and the Network page shows the hotspot link (name, signal, address, or searching).
+- Imaging sessions on the camera: long RAW exposures (0.01-50 s, set through the OV5640's timing registers) saved to the SD card as FITS (`OAE/RAW/<id>/`, with a `session.txt` log), then stacked on the bridge by star alignment into a 32-bit FITS and a stretched JPEG preview (`OAE/STACK/`). `POST`/`GET /api/cam/session`, `POST /api/cam/stack`, `GET /api/cam/file`. Session panel on the Camera page (EN/TR).
+- Bench build `-DOAE_SESSIONTEST`: formats the card and runs a list of sessions over loopback.
+- Robin MPU-6050 on the RA axis: calibrate (typed polar-axis angle), Level ALT to the latitude, Home RA by gravity, and a startup Home + Level (LCD Settings > Level, phone Setup, `:XLGS#`, `:XLH#`, `:XLA#`, `:XLR#`, `:XLC<deg>#`).
+- Phone-first page: bottom tab bar, STOP pinned above it (and above the iOS keyboard), safe-area insets, 16 px inputs, 44 px targets, a sticky GO/SYNC card on Point, red sliders and checkboxes, and a live view that fits the screen.
+
+### Changed
+
+- Bridge auto-join with its own access point up (Own WiFi On, or Auto after its fallback): it looks for the saved hotspots 10 s after the access point comes up or empties, then every minute (was every 10 s), and joins the strongest one seen at -80 dBm or stronger (was list order; the order now only breaks ties) while the access point stays up. Nothing searches or joins while a phone is on the access point, not even after a lost link or a list edit, and a phone joining aborts a running search or join; a hotspot that fails 3 times in a row is skipped for 10 minutes. With Own WiFi Off nothing changes.
+- Photos use the sensor's best: captures start at the finest JPEG quality (coarser only when the frame buffer overflows); the frame size and quality settings are the live view's only.
+- The SD card runs at 40 MHz (about 2 MB/s writes instead of 1.5).
+- Camera settings, captures, autofocus, SD format and phone updates wait while an imaging session or its stacking runs.
+- Settings rows carry decimals (`:XCL` field 14) and `:XCN#` is 8; the stored settings block widens (marker 0xA4, old blocks still load; layout changes are power-cut safe).
+- Manual slew mode: `:XSM1#` arms it and a speed starts the run; any GoTo, home, park, MoveSteps or `:Mx` disarms it, and speeds are ignored while those run. The Robin UART RX buffer goes from 64 to 256 bytes.
+- An imaging session is refused (507 "space") when it would not fit the card; `/api/cam/file` is capped at 256 KB and refused during a capture write or format.
+
+### Removed
+
+- The microswitch homing plan and the built-in object list (user decision).
+
+### Fixed
+
+- `:Q#`, `:Qx#` and the LCD STOP ramp a manual slew down; `:Q#` can no longer hang the Robin; manual slew mode runs at all; a GoTo, park or home after a manual slew no longer creeps past its target.
+- The bridge stops a client's manual slew (`:Qe#`/`:Qn#`) when it disconnects.
+- Every STOP (`:Q#`, `:Qa#`, `:Qe/w/n/s#`, LCD, phone) ends a level or home run; Stop also cancels stacking.
+- The autofocus plot shows again.
 
 ## [v0.11.0] - 2026-11-29
 

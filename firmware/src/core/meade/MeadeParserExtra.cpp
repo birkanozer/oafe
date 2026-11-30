@@ -296,6 +296,39 @@ void handleExtraLevelLeaf(MeadeResponse &r, const char *leafInput, IMeadeExtraHa
         return;
     }
 
+    // MKS Robin E3 level leaves (before the G and S catch-alls below, which answer nothing).
+    if (isExact(leafInput, "GS"))
+    {
+        const char *body = h.onLevelStatus();
+        writeText(r, body != nullptr ? body : "");
+        writeTerminator(r);
+        return;
+    }
+    if (isExact(leafInput, "H") || isExact(leafInput, "A") || isExact(leafInput, "R"))
+    {
+        fillBooleanResponse(r, h.onLevelRun(leafInput[0] == 'H' ? 1 : (leafInput[0] == 'A' ? 2 : 3)));
+        return;
+    }
+    if (leafInput[0] == 'C')
+    {
+        // 1-2 digits, optionally '.' and 1-2 digits, nothing else: `:XLC41.25#`.
+        const char *p = leafInput + 1;
+        float v       = 0;
+        int whole = 0, frac = 0;
+        for (; *p >= '0' && *p <= '9' && whole < 2; ++p, ++whole)
+            v = v * 10 + static_cast<float>(*p - '0');
+        if (*p == '.')
+        {
+            float scale = 0.1f;
+            for (++p; *p >= '0' && *p <= '9' && frac < 2; ++p, ++frac, scale /= 10)
+                v += scale * static_cast<float>(*p - '0');
+            if (frac == 0)
+                whole = 0;  // "41." is malformed
+        }
+        fillBooleanResponse(r, whole > 0 && *p == '\0' && h.onLevelCalibrate(v));
+        return;
+    }
+
     if (startsWith(leafInput, "GR"))
     {
         ExtraPitchRoll pr = h.onLevelGetReferenceAngles();

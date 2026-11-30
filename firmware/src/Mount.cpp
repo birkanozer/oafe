@@ -8,6 +8,9 @@
 #include "Sidereal.hpp"
 #include "core/CalendarMath.hpp"
 #include "libs/MappedDict/MappedDict.hpp"
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+    #include "adapters/LcdUi.hpp"  // lcdUiLevelRunning(): a level run owns RA and ALT
+#endif
 
 PUSH_NO_WARNINGS
 #ifdef NEW_STEPPER_LIB
@@ -1620,6 +1623,7 @@ void Mount::syncPosition(DayTime ra, Declination dec)
 void Mount::startSlewingToTarget()
 {
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    endManualForMove();
     _homeReferencePending = false;  // located: the home reference is final
 #endif
     _suppressTrackingOnArrival = false;
@@ -1680,6 +1684,7 @@ void Mount::startSlewingToTarget()
 void Mount::startSlewingToHome()
 {
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    endManualForMove();
     _homeReferencePending = false;  // located: the home reference is final
 #endif
     _suppressTrackingOnArrival = false;
@@ -1995,6 +2000,9 @@ void Mount::setManualSlewMode(bool state)
         stopSlewing(ALL_DIRECTIONS);
         stopSlewing(TRACKING);
         waitUntilStopped(ALL_DIRECTIONS);
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        _manual.arm();  // loop() drops STATUS_SLEWING_MANUAL on its first idle pass: a speed (setSpeed) sets it again
+#endif
         setStatusFlag(STATUS_SLEWING | STATUS_SLEWING_MANUAL);
 #if RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
         LOG(DEBUG_STEPPERS, "[STEPPERS]: setManualSlewMode: Switching RA driver to microsteps(%d)", RA_SLEW_MICROSTEPPING);
@@ -2004,6 +2012,9 @@ void Mount::setManualSlewMode(bool state)
     else
     {
         clearStatusFlag(STATUS_SLEWING_MANUAL);
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        _manual.disarm();  // a STOP ramp still running ends here: stop() below takes over
+#endif
         stopSlewing(ALL_DIRECTIONS);
         waitUntilStopped(ALL_DIRECTIONS);
         LOG(DEBUG_STEPPERS, "[STEPPERS]: setManualSlewMode: Set RA  speed/accel:  %l  / %l", _maxRASpeed, _maxRAAcceleration);
@@ -2028,14 +2039,48 @@ void Mount::setSpeed(StepperAxis which, float speedDegsPerSec)
         float stepsPerSec = speedDegsPerSec * _stepsPerRADegree;  // deg/sec * u-steps/deg = u-steps/sec
         LOG(DEBUG_STEPPERS, "[STEPPERS]: setSpeed: Set RA speed %f degs/s, which is %f steps/s", speedDegsPerSec, stepsPerSec);
         // TODO: Are we already in slew mode?
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        if (!manualSpeedAccepted())
+        {
+            return;  // not armed (:XSM1#), or a positional move owns the axes: core::ManualSlewGate
+        }
+        _manual.ra.cancel();  // a new speed overrides a STOP ramp
+        if (stepsPerSec != 0.0f)
+        {
+            beginManualRun();
+        }
+#endif
         _stepperRA->setSpeed(stepsPerSec);
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        if (stepsPerSec == 0.0f && (_mountStatus & STATUS_SLEWING_MANUAL))
+        {
+            _stepperRA->setCurrentPosition(_stepperRA->currentPosition());  // target = here, or isRunning() stays true
+        }
+#endif
     }
     else if (which == DEC_STEPS)
     {
         float stepsPerSec = speedDegsPerSec * _stepsPerDECDegree;  // deg/sec * u-steps/deg = u-steps/sec
         LOG(DEBUG_STEPPERS, "[STEPPERS]: setSpeed: Set DEC speed %f degs/s, which is %f steps/s", speedDegsPerSec, stepsPerSec);
         // TODO: Are we already in slew mode?
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        if (!manualSpeedAccepted())
+        {
+            return;
+        }
+        _manual.dec.cancel();
+        if (stepsPerSec != 0.0f)
+        {
+            beginManualRun();
+        }
+#endif
         _stepperDEC->setSpeed(stepsPerSec);
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        if (stepsPerSec == 0.0f && (_mountStatus & STATUS_SLEWING_MANUAL))
+        {
+            _stepperDEC->setCurrentPosition(_stepperDEC->currentPosition());
+        }
+#endif
     }
 #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE)
     else if (which == AZIMUTH_STEPS)
@@ -3014,6 +3059,9 @@ void Mount::startSlewing(int direction)
         }
         else
         {
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+            endManualForMove();  // not for TRACKING: every arrival and :XSM0# start it, manual mode must survive that
+#endif
             // Start slewing
             int sign = inNorthernHemisphere ? 1 : -1;
 
@@ -3132,13 +3180,31 @@ void Mount::stopSlewing(int direction)
     if ((direction & (NORTH | SOUTH)) != 0)
     {
         LOG(DEBUG_STEPPERS, "[STEPPERS]: stopSlewing: DEC stepper stop()");
-        _stepperDEC->stop();
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        if (_mountStatus & STATUS_SLEWING_MANUAL)
+        {
+            _manual.dec.request();  // runSpeed() ignores stop(): interruptLoop() ramps the speed down
+        }
+        else
+#endif
+        {
+            _stepperDEC->stop();
+        }
     }
 
     if ((direction & (WEST | EAST)) != 0)
     {
         LOG(DEBUG_STEPPERS, "[STEPPERS]: stopSlewing: RA stepper stop()");
-        _stepperRA->stop();
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        if (_mountStatus & STATUS_SLEWING_MANUAL)
+        {
+            _manual.ra.request();
+        }
+        else
+#endif
+        {
+            _stepperRA->stop();
+        }
         if (isFindingHome())
         {
             clearStatusFlag(STATUS_FINDING_HOME);
@@ -3202,8 +3268,9 @@ void Mount::waitUntilStopped(byte direction)
 //
 /////////////////////////////////
 // Block until all steppers are stopped
-void Mount::waitUntilAllStopped()
+void Mount::waitUntilAllStopped(unsigned long maxMs)
 {
+    const unsigned long startMs = millis();
     while (_stepperRA->isRunning() || _stepperDEC->isRunning() || (((_mountStatus & STATUS_TRACKING) == 0) && _stepperTRK->isRunning())
 #if FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE
            || _stepperFocus->isRunning()
@@ -3216,6 +3283,10 @@ void Mount::waitUntilAllStopped()
 #endif
     )
     {
+        if (maxMs != 0 && millis() - startMs >= maxMs)
+        {
+            break;
+        }
         loop();
         yield();
     }
@@ -3432,6 +3503,73 @@ void Mount::delay(int ms)
     }
 }
 
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+// A non-zero manual speed arrived (manual mode is armed by :XSM1#): tracking off as before any slew, slew microsteps on RA,
+// and the manual flags up so the step ISR runs the axes with runSpeed(); loop() clears them again when both axes stand still.
+void Mount::beginManualRun()
+{
+    if (isSlewingTRK())
+    {
+        stopSlewing(TRACKING);
+    }
+    #if RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+    _driverRA->microsteps(RA_SLEW_MICROSTEPPING == 1 ? 0 : RA_SLEW_MICROSTEPPING);
+    #endif
+    setStatusFlag(STATUS_SLEWING | STATUS_SLEWING_MANUAL);
+}
+
+// Every positional RA/DEC move start (GoTo, home, park, MoveSteps, directional slew, level and homing moves): a manual run
+// still moving is ramped down first, then the manual flag, the arming and both ramps go, so the step ISR runs the move
+// with run() and stops at its target (core::ManualSlewGate).
+void Mount::endManualForMove()
+{
+    if ((_mountStatus & STATUS_SLEWING_MANUAL) && (_stepperRA->isRunning() || _stepperDEC->isRunning()))
+    {
+        _manual.ra.request();
+        _manual.dec.request();
+        waitUntilStopped(ALL_DIRECTIONS);
+    }
+    clearStatusFlag(STATUS_SLEWING_MANUAL);
+    _manual.positionalMove();
+}
+
+bool Mount::manualSpeedAccepted()
+{
+    #if USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+    const bool levelRun = lcdUiLevelRunning();
+    #else
+    const bool levelRun = false;
+    #endif
+    const bool axesRunning = _stepperRA->isRunning() || _stepperDEC->isRunning();
+    return _manual.accepts(core::ManualSlewGate::busy(_mountStatus & STATUS_SLEWING_TO_TARGET,
+                                                      isParking() || _parkPending,
+                                                      isFindingHome(),
+                                                      levelRun,
+                                                      axesRunning,
+                                                      _mountStatus & STATUS_SLEWING_MANUAL));
+}
+
+// From interruptLoop() (the step ISR) while a STOP is pending in manual slew mode: lower the axis speed by the axis
+// acceleration; at the end the axis stands still with target = position, so isRunning() is false and loop() takes over
+// (it clears the manual flags and restores tracking as after any slew).
+void Mount::stepManualRamp(AccelStepper *stepper, core::ManualSlewRamp &ramp, float accel)
+{
+    if (!ramp.active())
+    {
+        return;
+    }
+    const float v = ramp.advance(stepper->speed(), accel, micros());
+    if (v == 0.0f)
+    {
+        stepper->setCurrentPosition(stepper->currentPosition());
+    }
+    else
+    {
+        stepper->setSpeed(v);
+    }
+}
+#endif
+
 /////////////////////////////////
 //
 // interruptLoop()
@@ -3461,6 +3599,10 @@ void Mount::interruptLoop()
     {
         if (_mountStatus & STATUS_SLEWING_MANUAL)
         {
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+            stepManualRamp(_stepperRA, _manual.ra, static_cast<float>(_maxRAAcceleration));
+            stepManualRamp(_stepperDEC, _manual.dec, static_cast<float>(_maxDECAcceleration));
+#endif
             _stepperDEC->runSpeed();
             _stepperRA->runSpeed();
         }
@@ -4407,7 +4549,11 @@ void Mount::moveSteppersTo(float targetRASteps, float targetDECSteps, StepperAxi
 void Mount::moveStepperBy(StepperAxis direction, long steps)
 {
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3
-    _homeReferencePending = false;  // located: the home reference is final
+    if (direction == RA_STEPS || direction == DEC_STEPS)
+    {
+        _homeReferencePending = false;  // located: the home reference is final (AZ, ALT, Focus do not move the sky)
+        endManualForMove();
+    }
 #endif
     LOG(DEBUG_STEPPERS, "[STEPPERS]: moveStepperBy: %l", steps);
 

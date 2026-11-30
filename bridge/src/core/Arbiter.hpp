@@ -71,7 +71,8 @@ class Arbiter
     void setLocal(LocalResponder *local) { local_ = local; }  // before the first submit; nullptr = everything to the Robin
     void submit(ClientId c, const char *cmd, size_t len);  // a complete command from a framer
     // Drops c's queue. A jog direction whose :Me/:Mw/:Mn/:Ms# c was the last to send to the Robin (not stopped since by
-    // :Qx#, :Qa# or :Q# from anyone) gets its :Qx# written at once, as a STOP; c's focus run is halted (responder, or
+    // :Qx#, :Qa# or :Q# from anyone) gets its :Qx# written at once, as a STOP; so does an axis whose manual slew
+    // (:XSX/:XSY with a speed) c set last, as :Qe# (RA) or :Qn# (DEC); c's focus run is halted (responder, or
     // :FQ# to the Robin without one). Every end of a client (disconnect, kick, ring overflow) goes through here.
     void disconnect(ClientId c);
     // A transport ending client c from inside a ClientSink callback (e.g. its reply could not be queued): only sets a
@@ -125,9 +126,13 @@ class Arbiter
     bool motionSent_    = false;
     // Runs a client leaves behind are stopped (drop): per jog direction (e w n s) the client whose :Mx# went out last,
     // and the client whose :F+#/:F-# runs the focus; 0 = none (the bridge itself never jogs).
-    // ponytail: a jog ended another way (a GoTo, a limit, the LCD) still owns its direction, so that client's later end
-    // writes a needless :Qx#; it only stops, never moves. :XSX/:XSY manual slews are not tracked.
+    // ponytail: a jog or manual slew ended another way (a GoTo, a limit, the LCD) still has its owner, so that client's
+    // later end writes a needless :Qx#; it only stops, never moves (and ends a level run going then).
     ClientId jog_[4]   = {};
+    // The client whose non-zero :XSX/:XSY speed set a manual slew of RA / DEC last (0 = none): its end writes :Qe# / :Qn#,
+    // which ramps that axis down. A zero speed, :XSM0#, :Qa#, :Q# and :Qe#/:Qw# (:Qn#/:Qs#) from anyone clear it, and so
+    // do the moves that always end a manual slew in the firmware (a jog, :hF#, :hP#, :MXr/:MXd).
+    ClientId manual_[2] = {};
     ClientId focusRun_ = 0;
     uint32_t motionMs_  = 0;  // last motion command sent
 

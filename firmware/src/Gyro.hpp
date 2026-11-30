@@ -13,6 +13,15 @@ class Gyro
     static void shutdown();
     static angle_t getCurrentAngles();
     static float getCurrentTemperature();
+    #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    // MKS Robin E3 level (adapters/LevelAdapter): presence, and one raw read of the accelerometer and temperature
+    // registers. False on any I2C error (the caller treats the sensor as gone and probes again with startup()).
+    static bool present()
+    {
+        return isPresent;
+    }
+    static bool readRaw(int16_t &ax, int16_t &ay, int16_t &az, int16_t &temp);
+    #endif
 
   private:
     static void collectSample();

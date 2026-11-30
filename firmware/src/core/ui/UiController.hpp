@@ -35,6 +35,19 @@ struct NetStatus
     char ssid[21];  // printable ASCII, at most 20
 };
 
+// The MPU-6050 level (Settings > Level), filled by the level adapter (core/Level.hpp has the modes and results).
+struct LevelStatus
+{
+    bool built;      // compiled in (USE_GYRO_LEVEL): the Level row shows
+    uint8_t sensor;  // 0 none, 1 reading, 2 no usable reading (|g| implausible, bus error, polar axis near vertical)
+    float altDeg;    // calibrated polar-axis elevation (sensor 1)
+    float raDeg;     // RA angle from the calibrated home, -180..180 (sensor 1)
+    float rawAltDeg;  // the same without the ALT offset (the calibration editor starts from the calibrated one)
+    uint8_t mode;     // the axis a run seeks now: 0 none, 1 RA (Home RA), 2 ALT (Level ALT)
+    uint8_t result;   // LevelResult of the last run or calibration
+    uint8_t outcomes;  // counts finished runs and calibrations: the LCD shows each outcome once
+};
+
 constexpr uint32_t kNoBridgeMs = 5000;  // Network: No bridge after this long without a :XNM status
 
 // Latch it off once it is stale: a signed difference would turn positive again after 2^31 ms (about 24.8 days).
@@ -80,6 +93,7 @@ struct MountSnapshot
     uint16_t drvN[5], drvOlaN[5], drvOlbN[5];
     uint8_t drvGstat[5];
     NetStatus net;
+    LevelStatus level;
 };
 
 struct UiAction
@@ -107,7 +121,9 @@ struct UiAction
         SetSupplyVoltage,  // a = volts (12, 15, 20 or 24)
         MoveSteps,  // a = signed steps, b = axis (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT)
         DriverCheck,  // start the driver check of RA, DEC, AZ and ALT
-        StopFocus  // stop the focus motor only (the bridge's, or the Robin's own); the mount keeps tracking
+        StopFocus,  // stop the focus motor only (the bridge's, or the Robin's own); the mount keeps tracking
+        LevelStart,  // a = LevelMode: 1 Home RA, 2 Level ALT, 3 both (the startup sequence)
+        LevelCalibrate  // a = the polar-axis elevation now, hundredths of a degree (RA at the home mark)
     };
     Kind kind;
     // Goto/Sync: raSeconds; SetDate: yyyymmdd; SetTime: seconds of day;
@@ -140,6 +156,8 @@ class UiController
     // A setting from LX200 :XCS, with the LCD's side effects (language, supply voltage). False, and nothing changes, for
     // a value outside the row's range, Supply while moving, or Supply Auto without a sense input.
     bool applySetting(SettingId id, int v);
+    // A level calibration's offsets (lvlalt 0.01 deg, lvlra 0.1 deg): stored and marked calibrated. False when out of range.
+    bool applyLevelCalibration(int altOfs, int raZero);
     // The last GoTo/Sync target (LCD Point, the one the snapshot reports while slewing, or noteTarget). False: none yet.
     bool lastTarget(int32_t &raSeconds, int32_t &decArcSec) const
     {
@@ -168,7 +186,8 @@ class UiController
         AdjustOptions,  // axis, step size, sync on target, set home (axis, all), go home
         SetHomeConfirm,
         Network,  // under Settings: what the bridge reports, Own WiFi (click cycles it)
-        Drivers  // under Settings: result of the driver check per axis (click runs it)
+        Drivers,  // under Settings: result of the driver check per axis (click runs it)
+        Level  // under Settings: MPU-6050 readout, Home+level, Level ALT, Home RA, Calibrate, the level rows
     };
     enum class Edit : uint8_t
     {
@@ -179,7 +198,8 @@ class UiController
         Utc,
         Lat,
         Lon,
-        MinAlt
+        MinAlt,
+        LevelKnown  // Level > Calibrate: the polar-axis elevation measured another way
     };
     // A list screen row: text (label + right-aligned value) and whether it is locked.
     struct Item
@@ -187,10 +207,12 @@ class UiController
         char s[32];
         bool lock;
     };
-    static constexpr uint8_t kItems = 9;
+    static constexpr uint8_t kItems = 12;  // the longest list (Settings with Level) has 9 rows; items() drops any past this
     // Settings rows: Setup, Language .. Supply (row = SettingId + 1), Network, Drivers, Back.
     static constexpr uint8_t kNetworkRow = static_cast<uint8_t>(SettingId::Supply) + 2;
     static constexpr uint8_t kDriversRow = kNetworkRow + 1;
+    static constexpr uint8_t kLevelRow = kDriversRow + 1;  // only when m.level.built (then Back follows it)
+    static_assert(kLevelRow + 2 < kItems, "Settings (Level, Back) needs headroom in kItems");
     static constexpr uint8_t kPolarRow = 4;  // Setup: Date, Time, UTC offset, Latitude, Polar alt (read-only), Longitude, Back
     // Main menu rows, fixed indices (row 0 = motion slot).
     enum Row : uint8_t
@@ -256,6 +278,9 @@ class UiController
     void turnAdjust(int8_t detents, uint32_t nowMs);
     TextId optionLock(uint8_t row) const;  // Adjust options: Count = unlocked, else message id
     TextId driversLock() const;  // Drivers: Count = the check may start, else message id
+    TextId levelLock(uint8_t row) const;  // Level: Count = unlocked, else message id
+    void clickLevel(uint8_t row);
+    TextId levelWord() const;  // the header word of the Level page: the run going, else the last outcome
     bool axisFaulted() const { return (_axis == 2 && _m.azFault) || (_axis == 3 && _m.focusFault) || (_axis == 4 && _m.altFault); }
     bool axisFitted(uint8_t a) const { return a < 2 || (a == 2 && _m.hasAz) || (a == 3 && _m.hasFocus) || (a == 4 && _m.hasAlt); }
     static constexpr uint8_t kAxes = 5;
@@ -291,7 +316,7 @@ class UiController
     void renderScreen(Canvas &c) const;
     void renderStatus(Canvas &c) const;
     void renderMenu(Canvas &c) const;
-    void list(Canvas &c, TextId title, const Item *it, uint8_t n, uint8_t sel) const;
+    void list(Canvas &c, TextId title, const Item *it, uint8_t n, uint8_t sel, const char *right = nullptr) const;
     void renderRebooted(Canvas &c) const;
     void renderFault(Canvas &c) const;
     void renderSaver(Canvas &c) const;
@@ -368,6 +393,9 @@ class UiController
     uint8_t _supplyOrigin = 0;  // index in kSupplyVolts where the Supply cycle left Auto: a full lap ends back in Auto
     Input _inputs[kInputs];
     uint8_t _inCount = 0;
+
+    uint8_t _lvlOutcomes = 0;  // m.level.outcomes last seen
+    bool _lvlSeen = false;
 
     bool _drawn = false;
     uint32_t _hash = 0;

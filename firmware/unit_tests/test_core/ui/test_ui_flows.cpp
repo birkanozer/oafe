@@ -1049,6 +1049,173 @@ TEST(UiFlowsTest, SettingsBlockRoundTrip)
         EXPECT_EQ(s.get(static_cast<SettingId>(i)), r.get(static_cast<SettingId>(i))) << int(i);
 }
 
+TEST(UiFlowsTest, LevelRowsRoundTripWide)
+{
+    UiSettings s;
+    s.set(SettingId::LevelAltOfs, -1999);
+    s.set(SettingId::LevelRaZero, 1800);
+    s.set(SettingId::LevelTol, 25);
+    uint8_t b[UiSettings::kStoreBytes];
+    s.save(b);
+    UiSettings r;
+    ASSERT_TRUE(r.load(b));
+    EXPECT_EQ(-1999, r.get(SettingId::LevelAltOfs));
+    EXPECT_EQ(1800, r.get(SettingId::LevelRaZero));
+    EXPECT_EQ(25, r.get(SettingId::LevelTol));
+    b[1 + 2 * static_cast<uint8_t>(SettingId::LevelTol)] = 0xE8;  // 1000: out of range, default
+    b[2 + 2 * static_cast<uint8_t>(SettingId::LevelTol)] = 0x03;
+    ASSERT_TRUE(r.load(b));
+    EXPECT_EQ(10, r.get(SettingId::LevelTol));
+}
+
+// Blocks stored before the level rows (one byte per row) keep their five values; the new rows start at their defaults.
+TEST(UiFlowsTest, OlderNarrowBlocksStillLoad)
+{
+    uint8_t b[UiSettings::kStoreBytes];
+    memset(b, 0xFF, sizeof b);  // whatever followed the old 6-byte block
+    const uint8_t narrow[] = {UiSettings::kNarrowMarker, 1, static_cast<uint8_t>(-5), 0, 2, 2};
+    memcpy(b, narrow, sizeof narrow);
+    UiSettings r, d;
+    ASSERT_TRUE(r.load(b));
+    EXPECT_EQ(1, r.get(SettingId::Language));
+    EXPECT_EQ(-5, r.get(SettingId::MinAlt));
+    EXPECT_EQ(0, r.get(SettingId::Beep));
+    EXPECT_EQ(2, r.get(SettingId::Supply));
+    EXPECT_EQ(2, r.get(SettingId::OwnWifi));
+    for (SettingId id : {SettingId::LevelAltOfs, SettingId::LevelRaZero, SettingId::LevelTol})
+        EXPECT_EQ(d.get(id), r.get(id));
+    b[0] = UiSettings::kLegacyMarker;  // before Auto: Supply 0..3 loads as 1..4
+    ASSERT_TRUE(r.load(b));
+    EXPECT_EQ(3, r.get(SettingId::Supply));
+    EXPECT_EQ(-5, r.get(SettingId::MinAlt));
+    EXPECT_EQ(d.get(SettingId::LevelTol), r.get(SettingId::LevelTol));
+}
+
+// The flags byte after the rows: only 1 means calibrated. Wide blocks from before it (0xA3) keep the old rule (either
+// offset non-zero), so a mount calibrated then stays unlocked.
+TEST(UiFlowsTest, LevelCalibratedFlagRoundTripsAndMigrates)
+{
+    UiSettings s;
+    EXPECT_FALSE(s.levelCalibrated());
+    s.setLevelCalibrated(true);
+    uint8_t b[UiSettings::kStoreBytes];
+    s.save(b);
+    EXPECT_EQ(1, b[UiSettings::kStoreBytes - 1]);
+    UiSettings r;
+    ASSERT_TRUE(r.load(b));
+    EXPECT_TRUE(r.levelCalibrated());
+    b[UiSettings::kStoreBytes - 1] = 0xFF;  // a blank byte is not a flag
+    ASSERT_TRUE(r.load(b));
+    EXPECT_FALSE(r.levelCalibrated());
+
+    UiSettings w;  // an 0xA3 block: same rows, no flags byte
+    w.set(SettingId::LevelRaZero, -12);
+    w.save(b);
+    b[0] = UiSettings::kWideMarker;
+    b[UiSettings::kStoreBytes - 1] = 0xFF;  // never written by the old layout
+    ASSERT_TRUE(r.load(b));
+    EXPECT_EQ(-12, r.get(SettingId::LevelRaZero));
+    EXPECT_TRUE(r.levelCalibrated());
+    UiSettings z;
+    z.save(b);
+    b[0] = UiSettings::kWideMarker;
+    ASSERT_TRUE(r.load(b));
+    EXPECT_FALSE(r.levelCalibrated());  // both offsets 0: never calibrated under the old rule
+}
+
+namespace {
+
+// The EEPROM block as storeSettingsBlock writes it, cut after `budget` byte writes (a power cut).
+struct CutStore
+{
+    uint8_t mem[UiSettings::kStoreBytes];
+    int budget;
+    void write(const uint8_t *in)
+    {
+        core::storeSettingsBlock(mem[0], in, UiSettings::kStoreBytes, [this](uint8_t i, uint8_t v) {
+            if (budget-- > 0)
+                mem[i] = v;
+        });
+    }
+};
+
+bool sameSettings(const UiSettings &a, const UiSettings &b)
+{
+    for (uint8_t i = 0; i < static_cast<uint8_t>(SettingId::Count); ++i)
+        if (a.get(static_cast<SettingId>(i)) != b.get(static_cast<SettingId>(i)))
+            return false;
+    return a.levelCalibrated() == b.levelCalibrated();
+}
+
+}  // namespace
+
+// A layout change (narrow 0xA2 or wide 0xA3 to the current block) cut after any number of bytes loads as the old
+// settings, the defaults or the new ones, never a mix of layouts.
+TEST(UiFlowsTest, LayoutMigrationIsPowerCutSafe)
+{
+    UiSettings defaults;
+    for (uint8_t marker : {UiSettings::kNarrowMarker, UiSettings::kWideMarker})
+    {
+        uint8_t old[UiSettings::kStoreBytes];
+        memset(old, 0xFF, sizeof old);
+        UiSettings before;
+        if (marker == UiSettings::kNarrowMarker)
+        {
+            const uint8_t narrow[] = {UiSettings::kNarrowMarker, 1, static_cast<uint8_t>(-5), 0, 2, 2};
+            memcpy(old, narrow, sizeof narrow);
+        }
+        else
+        {
+            UiSettings w;
+            w.set(SettingId::MinAlt, 7);
+            w.set(SettingId::LevelAltOfs, 300);
+            w.save(old);
+            old[0] = UiSettings::kWideMarker;
+        }
+        ASSERT_TRUE(before.load(old));
+        UiSettings after = before;
+        after.set(SettingId::Beep, 1 - after.get(SettingId::Beep));
+        after.set(SettingId::LevelTol, 33);
+        after.setLevelCalibrated(true);
+        uint8_t next[UiSettings::kStoreBytes];
+        after.save(next);
+        for (int cut = 0; cut <= UiSettings::kStoreBytes + 1; ++cut)
+        {
+            CutStore st{{}, cut};
+            memcpy(st.mem, old, sizeof old);
+            st.write(next);
+            UiSettings got;
+            got.load(st.mem);
+            EXPECT_TRUE(sameSettings(got, before) || sameSettings(got, defaults) || sameSettings(got, after))
+                << int(marker) << " cut " << cut;
+        }
+        CutStore full{{}, 1000};
+        memcpy(full.mem, old, sizeof old);
+        full.write(next);
+        UiSettings got;
+        ASSERT_TRUE(got.load(full.mem));
+        EXPECT_TRUE(sameSettings(got, after));
+    }
+}
+
+// A plain change keeps the marker: no clearing write first.
+TEST(UiFlowsTest, SameLayoutStoreWritesNoInterimMarker)
+{
+    UiSettings s;
+    uint8_t mem[UiSettings::kStoreBytes];
+    s.save(mem);
+    s.set(SettingId::Beep, 0);
+    uint8_t next[UiSettings::kStoreBytes];
+    s.save(next);
+    int zeros = 0;
+    core::storeSettingsBlock(mem[0], next, UiSettings::kStoreBytes, [&](uint8_t i, uint8_t v) {
+        zeros += i == 0 && v == 0;
+        mem[i] = v;
+    });
+    EXPECT_EQ(0, zeros);
+    EXPECT_EQ(0, memcmp(mem, next, sizeof next));
+}
+
 TEST(UiFlowsTest, BlankOrClearedStoreKeepsDefaults)
 {
     for (uint8_t fill : {uint8_t(0x00), uint8_t(0xFF)})  // cleared store, blank chip (or a failed read)
@@ -1067,9 +1234,9 @@ TEST(UiFlowsTest, StoredValueOutOfRangeKeepsItsDefault)
     UiSettings s;
     uint8_t b[UiSettings::kStoreBytes];
     s.save(b);
-    b[1 + static_cast<uint8_t>(SettingId::Language)] = 1;
-    b[1 + static_cast<uint8_t>(SettingId::MinAlt)] = 100;
-    b[1 + static_cast<uint8_t>(SettingId::Supply)] = 9;
+    b[1 + 2 * static_cast<uint8_t>(SettingId::Language)] = 1;
+    b[1 + 2 * static_cast<uint8_t>(SettingId::MinAlt)] = 100;
+    b[1 + 2 * static_cast<uint8_t>(SettingId::Supply)] = 9;
     UiSettings r;
     ASSERT_TRUE(r.load(b));
     EXPECT_EQ(1, r.get(SettingId::Language));
@@ -1090,7 +1257,7 @@ TEST(UiFlowsTest, LoadedSettingsApplyBeforeTheFirstFrame)
     u.tick();
     EXPECT_TRUE(u.drew("TAKIPTE"));
     EXPECT_EQ(1, u.ui.settings().get(SettingId::Language));
-    b[1 + static_cast<uint8_t>(SettingId::Supply)] = 7;  // invalid: keep SUPPLY_VOLTAGE
+    b[1 + 2 * static_cast<uint8_t>(SettingId::Supply)] = 7;  // invalid: keep SUPPLY_VOLTAGE
     EXPECT_EQ(0, u.ui.loadSettings(b));
     s.save(b);
     b[0] = 0xFF;  // no block

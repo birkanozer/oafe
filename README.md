@@ -7,9 +7,10 @@
 
 Firmware and a phone app that run an **OpenAstroExplorer (OAE)** mount from an **MKS Robin E3
 v1.1** board (STM32F103RC, onboard TMC2209). An **ESP32-S3 CAM** on the telescope bridges the board
-to the phone over WiFi: it joins the phone's own hotspot, or starts its own access point when there
-is none. The app works with no internet: GoTo from an offline catalog, planets computed on the
-phone, manual jog, guided startup with microswitch homing, and every motor and gear setting editable and saved on
+to the phone over WiFi: it runs its own access point (the default) and also joins the strongest saved phone
+hotspot while nobody is on that access point. The app, a phone-first page with a bottom tab bar and STOP always in reach, works with no internet: GoTo from an offline catalog, planets computed on the
+phone, manual jog, a guided startup (an MPU-6050 on the RA axis homes RA and sets the polar axis to the latitude), and
+every motor and gear setting editable and saved on
 the board. With internet it can also track planes from free ADS-B data.
 
 Design and roadmap: [docs/architecture.md](docs/architecture.md). Wiring:
@@ -22,7 +23,7 @@ Design and roadmap: [docs/architecture.md](docs/architecture.md). Wiring:
 | `firmware/` | OAT firmware fork, STM32 port (PlatformIO, Arduino/STM32duino) |
 | `bridge/` | ESP32-S3 CAM WiFi bridge: phone hotspot or own access point (PlatformIO, Arduino) |
 | `app/` | Phone web app (English / Turkish), served by the bridge over plain HTTP |
-| `hardware/` | Printed parts: endstop brackets and cams, camera module with eyepiece rings, focus motor mount |
+| `hardware/` | Printed parts: camera module with eyepiece rings, camera arm, focus motor mount |
 | `backup/` | Factory flash image of the board (git-ignored) |
 
 ## Setup (Windows)
@@ -61,12 +62,16 @@ Own WiFi is **On** by default, so a fresh bridge starts its own access point.
 3. **Change the WiFi password** on the Network page (anyone on the WiFi can drive the mount). The access point
    restarts with the new password a moment later, so your phone drops off and must rejoin with it. To use a
    phone's hotspot as well, add its name and password on the same page: up to 5 hotspots are saved (kept across
-   reboots) and the bridge joins the first one in the list that is in range, so move the one you use most to the
-   top. A new hotspot is looked for at once (no reboot) and after a lost link; while nothing is joined the bridge
-   also looks again every 10 s, but not while a phone is on its own access point (a search briefly slows that
-   phone's link), and never while the mount is moving. With Own WiFi **On** (the default) the access
-   point stays up beside the hotspot; **Auto** tries the hotspot first and starts the access point after about 20 s
-   without it; **Off** is hotspot only. Own WiFi is set on the LCD under Settings > Network.
+   reboots). With Own WiFi **On** (the default) the access point always stays up, and while no phone is on it and
+   no hotspot is joined the bridge looks for the saved hotspots about 10 s after the access point empties and then
+   once a minute, and joins the strongest one it sees (-80 dBm or stronger; the list order only breaks ties). It never
+   searches or joins while a phone is on its own access point (joining moves the access point to the hotspot's
+   channel, which would drop that phone: so after adding a hotspot from a phone on `OAE-Bridge`, switch that phone
+   off `OAE-Bridge` or forget it, and the bridge joins about 10 s later), never while the mount is moving, and never roams once joined; a hotspot
+   that fails to join 3 times in a row is skipped for 10 minutes. The Network page shows the hotspot link (name,
+   signal, address) or whether the bridge is searching. **Auto** tries the hotspot first and starts the access point
+   after about 20 s without it (then as On); **Off** is hotspot only, tried in list order, every 10 s while nothing
+   is joined, so move the one you use most to the top. Own WiFi is set on the LCD under Settings > Network.
 
 - **Several clients at once.** The web app and Stellarium share the mount: the bridge sends one command at a time
   to the board, STOP always goes first, and a GoTo target (`:Sr`, `:Sd`, then `:MS`) is held for its sender for 2 s.
@@ -103,6 +108,24 @@ Own WiFi is **On** by default, so a fresh bridge starts its own access point.
   Pins, ports, the default WiFi name and password and other tunables are constants in
   `bridge/include/BridgeConfig.hpp` (rebuild and flash to change). Wiring: `docs/wiring.md` "ESP32-S3 CAM bridge"
   (the ESP32 end of the Robin link is GPIO41 RX, GPIO42 TX).
+
+### Camera: imaging sessions
+
+Camera page > Imaging session: exposure (0.01-50 s), frame count, gain (x1-x16) and a target name, then Start. The
+bridge takes long RAW exposures with the OV5640 (full driver frame, 8-bit RAW, Bayer BGGR), saves each to the SD card
+as FITS and stacks them when the last one is in; the page shows progress and then the stretched stack preview. Live
+view, captures and autofocus wait while it runs; Stop keeps (and stacks) the frames so far. On the card:
+
+```
+OAE/RAW/<id>/<id>_0001.fits ...   RAW frames (16-bit FITS, BAYERPAT BGGR), Siril / DeepSkyStacker ready
+OAE/RAW/<id>/session.txt          settings, sensor registers, per-frame light level and stats, alignment, noise check
+OAE/STACK/<id>_stack.fits         the mean (32-bit float, 0..1), still Bayer: debayer BGGR in Siril
+OAE/STACK/<id>_stack.jpg          small colour preview
+```
+
+`<id>` is `YYYYMMDD-HHMMSS_<target>_<exp>s_x<count>` (phone UTC time), or `S0001_<target>_...` without a time. Each
+frame takes about 2 x the exposure plus ~5 s to write (9.8 MB at about 2 MB/s). Limits of this board: 2556x1920 of the
+sensor's 2592x1944 and 8 of its 10 bits (`docs/architecture.md` "Photo rule").
 
 ## Onboard screen
 

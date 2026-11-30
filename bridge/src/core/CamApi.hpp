@@ -27,10 +27,11 @@ constexpr int kCamExposureMax = 65535;  // accepted; the driver clamps to the se
 
 // A full-resolution capture whose JPEG does not fit the driver's frame buffer (about 1 MB; a bright, detailed scene at
 // quality 12 on the OV5640's 5 MP already overflows it, bench self-test) never arrives. The capture then retries at a
-// coarser quality: attempt 0 is the live view's own `quality`, each next one doubles the number (at least +8), capped
+// coarser quality: attempt 0 is `quality` (hw/Cam passes the finest, kCamQualityMin: photos at the sensor's best),
+// each next one doubles the number (at least +8), capped
 // at kCamQualityMax; -1 = give up (kCamCaptureTries attempts in all, or nothing coarser left). Each missed attempt costs
 // the driver's 4 s frame timeout.
-constexpr int kCamCaptureTries = 3;
+constexpr int kCamCaptureTries = 4;
 int camCaptureQuality(int quality, int attempt);
 
 enum class CamState : uint8_t

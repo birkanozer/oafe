@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "BridgeConfig.hpp"
+#include "core/WifiPolicy.hpp"
 #include "core/XnPoller.hpp"
 
 // What the HTTP server task may know about the network: a copy the loop task publishes, so the server never touches
@@ -18,6 +19,8 @@ struct View
     uint32_t staIp;    // 0 = station not joined
     char sta[33];      // joined hotspot SSID, "" when not joined (ssid above is OAE-Bridge in On mode)
     uint32_t apIp;     // 0 = access point not up
+    int8_t staRssi;    // station signal (dBm) while joined, else 0
+    JoinPhase join;    // station join cycle: idle, scanning, joining
 };
 
 void publish(const View &v);  // loop task

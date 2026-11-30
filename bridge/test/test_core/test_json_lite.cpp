@@ -137,3 +137,31 @@ TEST(JsonLiteTest, FlatBool)
     EXPECT_FALSE(flag(R"({"vflip":"true"})", "vflip", v, found));
     EXPECT_FALSE(flag(R"({"vflip":null})", "vflip", v, found));
 }
+
+TEST(JsonLiteTest, FlatDecimal)
+{
+    const auto num = [](const std::string &body, const char *key, double &out, bool &found) {
+        return bridge::jsonFlatDecimal(body.data(), body.size(), key, out, found);
+    };
+    double v   = 0;
+    bool found = false;
+    ASSERT_TRUE(num(R"({"exp":0.5,"count":20})", "exp", v, found));
+    EXPECT_TRUE(found);
+    EXPECT_DOUBLE_EQ(v, 0.5);
+    ASSERT_TRUE(num(R"({"exp":4})", "exp", v, found));
+    EXPECT_DOUBLE_EQ(v, 4.0);
+    ASSERT_TRUE(num(R"({"exp":-12.25})", "exp", v, found));
+    EXPECT_DOUBLE_EQ(v, -12.25);
+    ASSERT_TRUE(num(R"({"exp":0.000001})", "exp", v, found));
+    EXPECT_NEAR(v, 1e-6, 1e-12);
+    ASSERT_TRUE(num(R"({"gain":3})", "exp", v, found));
+    EXPECT_FALSE(found);
+    EXPECT_FALSE(num(R"({"exp":"0.5"})", "exp", v, found));
+    EXPECT_FALSE(num(R"({"exp":.5})", "exp", v, found));
+    EXPECT_FALSE(num(R"({"exp":5.})", "exp", v, found));
+    EXPECT_FALSE(num(R"({"exp":1e3})", "exp", v, found));
+    EXPECT_FALSE(num(R"({"exp":0.1234567})", "exp", v, found));
+    EXPECT_FALSE(num(R"({"exp":1234567})", "exp", v, found));
+    EXPECT_FALSE(num(R"({"exp":1.2.3})", "exp", v, found));
+    EXPECT_FALSE(num(R"({"exp":true})", "exp", v, found));
+}

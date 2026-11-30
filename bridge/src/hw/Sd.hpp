@@ -32,4 +32,14 @@ void submitCapture(uint8_t *jpeg, size_t len);  // camera task: the reserved fra
 void abortCapture();                            // camera task: no frame for the reservation (state "failed")
 bool captureActive();                           // any task: from reserveCapture until the write ends (format refused)
 CaptureState captureStatus(char *file, size_t cap);  // any task: the last capture and its file ("" before the first)
+
+// Imaging sessions (hw/Session) do their card I/O as jobs this task runs between probes, so the card has one owner.
+// job(): runs fn(ctx) in the SD task and blocks the caller (camera or stack task, never the loop or httpd while a
+// session may write) until it returned; false when no FAT is mounted or fn failed. One job at a time.
+bool job(bool (*fn)(void *), void *ctx);
+bool mounted();                // any task: a card with a mounted FAT and no format running
+bool formatting();             // any task: a format is queued or running
+uint32_t freeSpaceMB();        // any task: the cached free space (GET /api/sd freeMB), 0 = none or unknown
+void refreshFreeSpace();       // camera or stack task (blocks like job()): count the free space again after a session
+uint32_t reserveSessionSeq();  // httpd task: the next free S nnnn session number (1..9999), 0 = none (no FAT, full)
 }  // namespace bridge::sd

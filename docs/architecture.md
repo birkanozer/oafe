@@ -9,7 +9,7 @@ Drive an **OpenAstroExplorer (OAE)** mount from an **MKS Robin E3 v1.1** board a
 entirely from a phone over **WiFi**, with no internet required:
 
 - manual jog and automatic GoTo to celestial objects, respecting the mount's mechanical limits;
-- a guided startup sequence (phone time + GPS → home on microswitches → ready to track);
+- a guided startup sequence (phone time + GPS → RA home and ALT level by an MPU-6050 on the RA axis → ready to track);
 - every motor / gear / driver parameter editable from the phone and persisted on the board;
 - optional plane tracking from free ADS-B data when the phone has internet;
 - optional Stellarium Mobile PLUS / desktop control.
@@ -39,7 +39,7 @@ them), plate solving, autoguiding, a native iOS/Android app.
  ephemerides, RA/Dec↔Az/Alt,                                        │
  GPS + time, plane fetch,                                           ├ ULN2003 A (PB13/PB14/PB15/PA15) → unused
  settings UI (EN/TR)                                                ├ ULN2003 B (PA7/PC4/PC5/PC10) → Focus fallback (now in the camera module)
-                                                                    ├ endstops X-/Y-/Z-/Z+ (microswitch)
+                                                                    ├ MPU-6050 on the RA housing (I²C, level + RA home)
                                                                     ├ stock Ender 3 LCD (ST7920, knob, buzzer)
                                                                     │   on the "Ender-3 EXP1" header
                                                                     ├ AT24C32 I²C EEPROM (settings)
@@ -91,9 +91,7 @@ Upgrade work (later slices):
 - **ULN2003 driver type** (AccelStepper `HALF4WIRE`) alongside TMC2209, selectable per axis. The
   focuser already uses it at compile time (`DRIVER_TYPE_ULN2003`, Robin E3 focus only). Since 2026-11-26 the
   focus ULN2003 lives in the camera module and the ESP32 drives it (section 6); this Robin focus is the fallback.
-- **Microswitch homing** for RA, DEC (and AZ). OAT's hall-sensor routine finds both edges of a
-  sensor zone and homes to the midpoint — a microswitch pressed by a printed cam of known width
-  gives the same two edges, so the routine is reused, with debounce tuned for contacts.
+- **Level and RA home by an MPU-6050** (decision 2026-11-30, no microswitches): see §4a.
 
 ## 3a. Onboard screen (stock Ender 3 LCD)
 
@@ -136,7 +134,8 @@ logic lives in `src/core/ui/` (host-tested); the STM32 glue is in `src/adapters/
   - The phone reads the screen's state (`:XU#`) and settings table (`:XC…#`) and gets the Adjust step
     lists from it; formats in [lx200-extensions.md](lx200-extensions.md).
 - **Settings**: Setup (date, time, UTC offset, latitude, a read-only Polar alt = |latitude|, longitude),
-  language, minimum altitude, beep, supply voltage (12, 15, 20 or 24 V) and Network (Own WiFi). The rows
+  language, minimum altitude, beep, supply voltage (12, 15, 20 or 24 V), Network (Own WiFi), Drivers and Level
+  (§4a: readout, Home+level, Level ALT, Home RA, Calibrate, Tolerance, the two offsets). The rows
   come from one settings table the phone reads too (`:XC`). They are kept across power cycles in the EEPROM
   store (written on change only, never at boot).
 - **Safety**: any click stops motion; GoTo, Sync and Track need date and time set since boot; a
@@ -150,36 +149,55 @@ command shows up on both.
 ## 4. Mechanical limits and safety
 
 - Software limits from OAT: RA ±1 h around the 6 h home (`RA_LIMIT_LEFT/RIGHT`), RA tracking
-  limit 6.75 h, DEC ±135° from home — all editable and persisted.
-- The home microswitches double as **sanity checks**: hitting one outside a homing run stops
-  the slew.
+  limit 6.75 h, DEC ±135° from home — all editable and persisted. There are no end switches (decision 2026-11-30):
+  the limits are software limits only.
 - The phone checks every target before sending it: below the horizon (with a settable minimum
   altitude), outside RA/DEC reach, or **within N° of the Sun (default 15°)** → refused, with
   "reachable at HH:MM" when it rises into reach.
 - The firmware refuses a GoTo, from the screen or LX200 `:MS#`, without date and time set since boot, under a
   driver fault, within 15° of the Sun or below the minimum altitude ([lx200-extensions.md](lx200-extensions.md)).
 
-### Endstop placement (four inputs: X- PA12, Y- PA11, Z- PC6, Z+ PB1)
+## 4a. Level and RA home (MPU-6050 on the RA axis)
 
-| Input | Use | Placement |
-|---|---|---|
-| X- | RA home | microswitch on the RA base, pressed by a printed cam on the RA ring at the OAE home marker (counterweight-down / meridian). Cam spans a few degrees so both edges are found. |
-| Y- | DEC home | microswitch on the DEC body, cam at DEC home (pointing at the pole). |
-| Z- | AZ home / centre | microswitch at the AZ centre position, cam on the moving AZ plate. |
-| Z+ | spare | ALT home, or a hard RA end-of-travel limit. |
+An MPU-6050 sits on the RA housing that turns with RA (it carries the DEC axis), its z axis along the polar axis as
+well as the mount allows; I²C PB6/PB7, shared with the AT24C32 ([wiring.md](wiring.md)). Accelerometer only (the gyro
+is unused): with g the gravity vector in the sensor frame, the polar-axis elevation is ALT = asin(|g_z|/|g|) whatever
+the RA angle, and the RA angle about the polar axis is atan2(g_x, g_y) plus the RA zero. The RA angle is refused above
+80° ALT (the part of g across the axis falls below 0.17 g). Expect 0.1-0.3° after calibration (offset drift with
+temperature): good for levelling and homing, not for tracking. Pure code: `firmware/src/core/Level.*` (host-tested);
+glue: `adapters/LevelAdapter` (25 ms reads, 16-sample averages, re-probe every 5 s while missing).
 
-Exact bracket geometry is a hardware task once the switches are in hand
-([wiring.md](wiring.md)).
+- **Calibrate** (once, again after the first auto-level): RA at the OAE home mark (counterweight down), the polar-axis
+  elevation measured another way (inclinometer, phone level app) near the site latitude and typed in. The ALT offset
+  makes the reading show that angle, the RA zero makes it read 0. A typed angle beats the two-position method (RA 0
+  and 180°): turning about the polar axis leaves g_z unchanged, so averaging cannot remove the accelerometer's own z
+  offset (up to ~80 mg, several degrees of ALT), and the OAE RA may not reach 180°. The offset is exact at RA home and
+  near the ALT where it was typed. Stored as settings rows (`lvlalt`, `lvlra`, `lvltol`, group L), so the LCD and the
+  phone both show them.
+- Runs are refused until a calibration is stored (both offsets still 0). Home RA is bounded only by the 120° cap and
+  STOP: the RA software limits count from a home that is not set yet.
+- **Home RA**: RA moves until the sensor's RA angle is 0 (within the tolerance), then RA home is set there the same way
+  as the LCD's Set RA home. DEC has no sensor: its home stays manual (DEC at the pole, Set DEC home).
+- **Level ALT**: ALT moves until the polar-axis elevation equals |latitude| (the site from the phone or typed), within
+  the tolerance (default 0.10°). Needs RA within 5° of home (Home RA first).
+- **The loop** (both): only from idle with no driver fault; settle 1 s, a fresh average, move by the error (the first
+  move a short probe: RA 3°, ALT 0.5°; then at most 30° RA or 2° ALT), check the sensor followed (gain 0.3..3; a
+  reversed first move flips the direction once), repeat. At most 16 moves, each with a timeout from its length and
+  speed (ALT is about 19 s per degree), a reading must arrive within 3 s, ALT goes at most 15° and RA at most 120°. STOP
+  from any source (LCD, `:Q#`, phone) ends it, and so does anything else moving the mount; a run shows as Homing
+  (`:XU` state 5). No sensor: the readout says so and the runs refuse; boot and motion are unaffected.
+- LX200: `:XLGS#`, `:XLC<alt>#`, `:XLH#`, `:XLA#`, `:XLR#` ([lx200-extensions.md](lx200-extensions.md)).
 
 ## 5. Startup sequence
 
-1. Power on → firmware boots, motors disabled, state `UNREADY`.
+1. Power on → firmware boots, motors disabled.
 2. Phone connects over WiFi → sends UTC time, date, UTC offset, latitude, longitude, altitude
-   (from phone GPS + clock).
-3. User confirms the mount is roughly level and polar-aligned (OAE ALT/AZ adjust) → **Home**:
-   RA then DEC seek their microswitches (bounded search, abort on timeout).
-4. Optional AZ home; optional polar-alignment helper.
-5. State `READY` → tracking on, GoTo enabled.
+   (from phone GPS + clock); or typed on the LCD.
+3. **Home + level** (LCD Settings > Level, phone Setup, LX200 `:XLR#`; skippable, every step also alone): RA home by
+   the MPU-6050, then ALT to |latitude| (§4a). RA first because the ALT calibration holds at RA home. Without the
+   sensor the step refuses and the user homes by hand.
+4. DEC home by hand (DEC at the pole, Set DEC home); AZ stays manual (no magnetometer near steel and motors).
+5. Track here / GoTo.
 
 ## 6. ESP32 bridge (`bridge/`)
 
@@ -192,14 +210,26 @@ share (below):
 
 - **Network.** It joins a phone's hotspot as a station: up to 5 saved hotspots (SSID/password, one NVS
   blob; the single hotspot of earlier versions migrates on first boot). It scans, then tries the saved
-  hotspots the scan saw in list order (the list order is the priority, signal strength plays no part),
-  10 s each, straight to the channel and BSSID the scan found; a lost link starts a new round. Scans
-  wait while the mount is busy (a client command or motion in the last 5 s) and are aborted when a motion
-  command goes out (not for reads), and run every 10 s while nothing is joined. While phones are on the
-  access point there are no periodic scans (a scan takes the radio off its channel for up to 100 ms at a
-  time, and a long GoTo still looks quiet after 5 s): only at boot, after a lost link or a list edit. Own
-  WiFi is **On** by default: it always runs the access point; with **Auto** it starts it only when no
-  hotspot shows up within ~20 s, **Off** never does. Both phones are served the same way.
+  hotspots the scan saw, 10 s each, straight to the channel and BSSID of the strongest record the scan
+  found; a lost link starts a new round. Scans wait while the mount is busy (a client command or motion in
+  the last 5 s) and are aborted when a motion command goes out (not for reads). Own WiFi is **On** by
+  default: it always runs the access point; with **Auto** it starts it only when no hotspot shows up within
+  ~20 s, **Off** never does. Both phones are served the same way (`core/WifiPolicy`: `WifiPolicy`, `JoinCycle`).
+  - *Access point down* (Off, Auto before its fallback): the station is the only way in. Saved hotspots in
+    list order (the priority), rounds every 10 s while nothing is joined, at once at boot, after a lost link
+    or a list edit.
+  - *Access point up: auto-join* (On, Auto after its fallback; the access point stays up, AP+STA). A join
+    moves the access point to the station's channel and a scan takes the radio off its channel for up to
+    100 ms at a time (a long GoTo also still looks quiet after 5 s), so nothing scans or joins while the
+    access point has a client, and a client arriving aborts a running scan or try (not a failure). The first
+    scan runs 10 s after the access point comes up or its last client leaves, then every 60 s
+    (`kAutoJoinFirstMs`, `kAutoJoinScanMs`); a lost link or a list edit skips the gap. The saved hotspots
+    seen at -80 dBm or stronger are tried strongest first, the list order breaking ties (`kAutoJoinMinRssi`);
+    a hotspot whose join timed out 3 times in a row is skipped for 10 min after its last failure
+    (`kAutoJoinMaxFails`, `kAutoJoinBackoffMs`; a list edit clears it). Once joined nothing scans (no
+    roaming). A hotspot added from a phone on the access point is joined only after that phone leaves.
+  - `GET /api/info` carries the station: `sta` (SSID), `staIp`, `staRssi` (0 when not joined) and `join`
+    (`idle`, `scanning`, `joining`); the Network page shows it as the hotspot link.
 - **Serving over plain HTTP, no certificates (D1).** The web app is built into the firmware (gzipped from `app/` at build time) and served from flash over
   `http://<ip>` or `http://oae.local` (mDNS, both modes); the LX200 pipe is a WebSocket `ws://` at
   `/ws` on the same origin, and TCP :4030 carries raw LX200 for Stellarium. No HTTPS, no project CA,
@@ -225,11 +255,12 @@ share (below):
   slower than 120 s in all is dropped. A built-in page at `/update` has the same upload, so a broken app page
   never leaves USB as the only way back. `bridge/tools/embed_app.py` (a PlatformIO pre-script) gzips `app/` into
   a generated header at every build. App and bridge ship in one image. Images are not signed (backlog).
-- **microSD (`/api/sd`).** The board's slot on SDMMC 1-bit, mounted at `/sd`, never formatted on its own. One
-  idle-priority task on core 0 owns the card: it probes every 3 s (no card-detect line), mounts, counts free space and
+- **microSD (`/api/sd`).** The board's slot on SDMMC 1-bit at 40 MHz, mounted at `/sd`, never formatted on its own. One
+  priority-1 task on core 0 owns the card (above the idle task, which halved its throughput when they shared a
+  priority): it probes every 3 s (no card-detect line), mounts, counts free space and
   formats, so a slow card never holds the loop or the server task; `GET /api/sd` returns its cached
   `{present,sizeMB,freeMB,busy,error?}`. `POST /api/sd/format` with `{"confirm":"format"}` queues a FAT32 format
-  (202, `busy` until done; 409 while busy or while a capture runs, 503 with no card); it TRIMs the whole card, so it
+  (202, `busy` until done; 409 while busy, while a capture runs or during an imaging session, 503 with no card); it TRIMs the whole card, so it
   may take a while on a big card. FatFs here has no exFAT, so a new card over 32 GB shows `"error":"unformatted"`
   (after 3 failed mounts in a row) until it is formatted.
 - **Camera (`/api/cam`, live view on :81).** esp32-camera from the Arduino core (Apache-2.0), sensor detected at
@@ -240,12 +271,60 @@ share (below):
   so a slow viewer (dropped when a frame has not gone out within 2 s) never holds up a page, a WebSocket STOP or the loop; one viewer,
   another connection gets 503. `GET /api/cam` reports sensor, frame size, quality, exposure, gain, flips, viewer and
   the last capture; `POST /api/cam` changes them (202, applied between frames). `POST /api/cam/capture` takes one
-  frame at the sensor's full resolution (coarser JPEG quality when the live view's does not fit the ~1 MB frame buffer)
-  and the SD task writes it as `DCIM/OAE_nnnn.jpg` (202 with the name; 503 with
-  no card); a format is refused meanwhile. No camera, or a failed init: `ok:false`, everything else works. The
-  driver's exposure ceiling is about one frame time (OV5640/OV3660: the frame length; OV2640: 1200 lines), about a
-  tenth of a second or less as computed from the driver source (not yet measured on the bench): live view of bright
-  targets, not long exposures (`camera-stack` is re-decided on that).
+  frame at the driver's largest size, starting at the finest JPEG quality (4) and coarser only when it does not fit
+  the ~1 MB frame buffer, and the SD task writes it as `DCIM/OAE_nnnn.jpg` (202 with the name; 503 with
+  no card; 409 during an imaging session); a format is refused meanwhile. No camera, or a failed init: `ok:false`,
+  everything else works. The frame size and quality in `/api/cam` are the live view's only.
+- **Photo rule: full frame, deepest bits.** Every photo the bridge keeps (session frames, captures) uses the sensor's
+  largest frame and the most bits the board can carry; it is the default in the code, not a setting. OV5640 limits
+  on this board (bench 2026-11-30): the sensor is 2592x1944 with a 10-bit ADC, but the prebuilt esp32-camera caps
+  it at 2560x1920 (QSXGA, also the frame buffer size; `5MP` is clamped to it, and the DMA must receive exactly that
+  many bytes), and the DVP bus has 8 data lines (sensor D9..D2), so RAW is 8-bit. A RAW10 mode packed over two DVP
+  bytes was not tested (none is known for this sensor's DVP port). A wider sensor window (2595 or 2596 columns)
+  came through sheared, not as a usable 2592-wide frame, so files stay at the sensor window 2560x1920 minus 4 invalid
+  columns. Upgrade path: esp32-camera built from source with the OV5640 at 5MP (5.04 MB buffer, fits the PSRAM).
+- **Imaging sessions (`/api/cam/session`, `/api/cam/stack`, `/api/cam/file`).** Long RAW exposures to the card,
+  then a stack (`hw/Session`, math in `core/Session`, `core/Stack`, `core/Fits`).
+  - RAW: the prebuilt driver has no `PIXFORMAT_RAW` on the S3, so the camera task re-inits it in GRAYSCALE (one byte
+    per pixel) at 2560x1920 with one 4.9 MB frame buffer and switches the sensor to SNR RAW (`0x501F=4`: no ISP lens
+    correction, colour gains or defect correction; Bayer BGGR, proven with the sensor's colour bar pattern), sensor
+    window 2560x1920 at (32,16) (SNR RAW skips the ISP crop), black level calibration off (with it on, the black level and
+    the clip point moved between runs and faint pixels clipped to 0, cause unknown; off, the raw black sits at about
+    67 ADU), no flip or
+    mirror (they move the Bayer phase). Files keep 2556 columns (the window's last 3 are invalid).
+  - Exposure: the driver's QSXGA PLL gives SYSCLK 10 MHz, a line is HTS/10 us (2844 -> 284.6 us, bench: VSYNC
+    every 560.1 ms at VTS 1968). Exposure (0x3500-02, whole lines) up to 65500 lines, VTS (0x380E/F) 8 lines more,
+    HTS stretched to 8191 past 18.6 s: 0.01 to 50 s. Frame timing measured on the bench equals VTS x line (1, 2, 4,
+    8 s); the level rises with exposure until the 8-bit clip. With one frame buffer the driver keeps every other frame
+    only, and the ~5 s card write per frame (9.8 MB at about 2 MB/s, SDMMC 1-bit at 40 MHz) comes on top: a frame
+    every exposure x 2 + write time or so.
+  - `POST /api/cam/session {"exp":s,"count":1..999,"gain":1..16,"target":"M42","time":"YYYYMMDDTHHMMSSZ"}` -> 202
+    `{"ok":true,"id":...}`; 409 busy (a session or its stacking, a capture, a format, autofocus), 503 nocam/nocard,
+    507 space (the frames, the stack and a 32 MB margin do not fit the card's free space; `/api/sd` `freeMB` is counted
+    again after each session and stack). `{"stop":true[,"stack":false]}` ends it; frames so far stay and are stacked
+    unless `"stack":false`. A stop while stacking ends the stack at its next strip or frame (`failed`, error `stopped`,
+    no stack files, noted in session.txt); `POST /api/cam/stack` redoes it from the frames.
+    `GET /api/cam/session` -> `{"state":"idle|exposing|saving|stacking|done|failed","id","exp","count","done",
+    "stacked","error"?,"stack":"OAE/STACK/<id>_stack.jpg"}`. Live view (503), captures, autofocus and camera settings
+    wait meanwhile (409); a phone update waits like for autofocus; the user's camera settings come back afterwards.
+    Mount STOP does not stop imaging.
+  - Files: id `YYYYMMDD-HHMMSS_<target>_<exp>s_x<count>` from the phone's UTC time, else `S<nnnn>_<target>_<exp>s_x<n>`
+    (next free number on the card); no target, no `_<target>` part. `/OAE/RAW/<id>/<id>_0001.fits ...` (BITPIX 16,
+    BZERO 32768, ADU << 8, BAYERPAT BGGR, EXPTIME, GAIN, DATE-OBS per frame when the phone sent a time, OBJECT),
+    `/OAE/RAW/<id>/session.txt` (settings, registers, timing, per frame: time, mean (the scene's light level), median,
+    sd, min, max, zero and clipped counts, stars, shift; then the stack's alignment, noise check and result),
+    `/OAE/STACK/<id>_stack.fits` (BITPIX -32, mean ADU / 255, STACKCNT) and `<id>_stack.jpg` (639x480 superpixel
+    colour preview, stretched). `GET /api/cam/file?path=OAE/STACK/...jpg` (or `DCIM/...jpg`) serves a JPEG up to 256 KB
+    (409 while a session, stacking, a capture write or a format runs; 413 above: the read and send hold the httpd task,
+    so WebSocket STOPs would wait; full-size DCIM captures are read from the card). All card I/O runs as jobs in the SD
+    task (`sd::job`).
+  - Stacking (its own idle+1 task after the last frame): stars on a 4x4-binned luminance (local maxima with a lit
+    neighbourhood, so a hot pixel is not a star), translation to frame 1 by pair voting, rounded to even pixels (the
+    Bayer pattern stays). Fewer than 3 stars in frame 1, too few agreeing pairs, or a shift over a tenth of the frame:
+    zero offset, logged, so noise or a lit scene never shifts a frame. Then the mean at full resolution in 128-row
+    strips read back from the card (a full-frame float sum does not fit the PSRAM), the float FITS and the preview.
+    Noise check in session.txt: one-frame temporal noise (frame 1 - 2) against the mean of half the frames (odd minus
+    even), expected sqrt(N/2) better. `POST /api/cam/stack {"id"}` stacks a session again, aligning from the files.
   Socket budget: lwIP has 16 sockets; httpd takes 6 + 3, :4030 4, the live view 3.
 - **One arbiter for all clients (D6).** Web app(s), Stellarium and the bridge's own polls share the
   Robin link:
@@ -263,8 +342,10 @@ share (below):
     dropped. Budget: within 20 ms of reaching the bridge.
   - **A client's runs end with it.** When a client goes (disconnect, a WebSocket silent for 12 s, a kick), each jog
     direction whose `:Me/:Mw/:Mn/:Ms#` it was the last to send to the Robin gets its `:Qe/:Qw/:Qn/:Qs#` written at
-    once (as a STOP), and a focus run it started with `:F+#`/`:F-#` is halted (the motor stops, which also ends an
-    autofocus run). A later `:Qx#`, `:Qa#`, `:FQ#` or `:Q#` from anyone clears what it stopped, so nothing is
+    once (as a STOP), so does an axis whose manual slew (`:XSX`/`:XSY` with a speed) it set last (`:Qe#` for RA, `:Qn#`
+    for DEC: the firmware ramps a manual slew down on any STOP and tracking comes back on arrival; a jog, `:hF#`, `:hP#`
+    or `:MXr`/`:MXd` from anyone ends the manual slew in the firmware and the owner with it), and a focus run it
+    started with `:F+#`/`:F-#` is halted (the motor stops, which also ends an autofocus run). A later `:Qx#`, `:Qa#`, `:FQ#` or `:Q#` from anyone clears what it stopped, so nothing is
     stopped twice; a jog still queued when the client went was never sent and needs nothing.
   - **Target hold.** `:Sr`/`:Sd` hold the target for the sender until its `:MS`/`:CM` or 2 s
     (paused while the holder's command waits for a reply); another client's target commands wait,
@@ -361,7 +442,8 @@ build step unless it earns its place. Pages (slice `webui-core`, they mirror the
 here / Stop tracking / STOP), Point (RA/Dec editors, catalog search, confirm with Alt, Az and Sun distance, GO / SYNC),
 Adjust (axis tabs, the LCD's step lists from `:XCA`, one-step moves, a hold-to-move pad, the bridge focuser and
 autofocus, Options), Camera (live view, settings, capture to SD) and Settings (Setup with the clock and site, Mount rows
-and the Own WiFi row from `:XC`, Network, SD card, Update). STOP (`:Q#`) is pinned on every page; the locks come
+and the Own WiFi row from `:XC`, Network, SD card, Update). Phone first: a bottom tab bar reaches every page and STOP
+(`:Q#`) is pinned above it on every page (lifted above the iOS keyboard, which also hides the tab bar); the locks come
 from `:XU` (lx200-extensions.md). EN/TR, night theme. Modules: `lx.js` (LX200 link), `astro.js`, `catalog.js`,
 `app.js` (router, Status, menu, clock) and one module per page. `tools/astro_check.html` checks `astro.js`.
 
@@ -373,7 +455,8 @@ from `:XU` (lx200-extensions.md). EN/TR, night theme. Modules: `lx.js` (LX200 li
   (§6); the page also owes every stop it sends (a release, STOP, the held run's stop when the socket drops) until the
   reply to a later command proves it went out, and writes the owed ones first on every reconnect. A STOP pressed with
   the link down is latched that way and shown in a banner until it goes out.
-- **Setup:** time from the phone → firmware; GPS through the Pages hop (§6) or typed; homing; status.
+- **Setup:** time from the phone → firmware; GPS through the Pages hop (§6) or typed; Level box (§4a: readout,
+  Home + level, Level ALT, Home RA, Calibrate, the level rows); status.
 - **Manual:** jog pad with speed steps per axis, stop button always visible.
 - **GoTo:** offline catalog (Messier and about 120 bright stars, J2000, precessed to date) + Sun, Moon (topocentric)
   and planets computed on the phone (`astro.js`, own code: JPL approximate Keplerian elements, truncated Meeus lunar
@@ -394,18 +477,18 @@ are specified in `plans/bridge-webui/design.md` §11 (the rows marked – follow
 | 1 | `stm32-port`: board env, pins, timer ISR, TMC UART, EEPROM, LX200 on USB + USART2 | board on a 12/24 V PSU |
 | 2 | `dwin-ui`: Ender 3 V2 screen driver + status, setup wizard, jog, point & track | screen wired (adapter cable) |
 | 3 | `runtime-config`: settings struct + `:XC` commands, ULN2003 driver type, screen settings page | slice 1 |
-| 4 | `homing`: microswitch homing, startup sequence (screen + LX200), end-stop sanity stops | switches mounted |
+| 4 | `robin-level`: MPU-6050 on the RA axis, ALT auto-level, RA home by the sensor, startup sequence (screen + LX200 + phone); replaces microswitch homing | sensor wired |
 | – | `spike-bridge`: throwaway bench spike (board facts, XMC flash fix, a phone joined `OAE-Bridge` 2026-11-29); its answers checklist is not written up | bench |
 | – | `fw-ui-protocol`: `:XU` UI state, `:XC` settings table, LX200 GoTo safety checks, polar altitude row | native tests + bench |
 | – | camera test: throwaway spike (longest exposure, MJPEG rate, stacking speed) | camera module on an eyepiece |
 | – | `bridge-core`: HTTP + `/ws` + TCP :4030 through the arbiter, WiFi, phone updates, first-run page | ESP32 wired (USB-C serial cable), bench |
 | – | `camera-live`: MJPEG live view, camera controls, frames to SD | after camera test, `bridge-core` |
 | – | `webui-core`: the pages (Status, Point, Adjust, Settings, ...), Pages location hop, EN/TR | after `fw-ui-protocol`, `bridge-core` |
-| – | `camera-stack`: ESP32 stacking, preview, phone stretch | after `camera-live` (re-decided if the camera test says so) |
+| – | `camera-stack`: long RAW exposures (register timing), sessions to SD as FITS, ESP32 stacking, preview | after `camera-live` |
 | – | `focus-esp32`: the bridge drives the camera module's focus motor, LCD focus queue | after `bridge-core` |
 | – | `autofocus`: HFD V-curve sweep on the bridge, `/api/focus/auto` | after `camera-live`, `focus-esp32` |
-| later | `planes` (ADS-B), MPU-6050 ALT, built-in object list | |
+| later | `planes` (ADS-B) | |
 
 Shipped in v0.11.0: `fw-ui-protocol`, `camera-live`, `webui-core`, `focus-esp32` and `autofocus`, on top of `bridge-core`
-(v0.9.0) and slices 0-4. Open: `camera-stack` (to be re-decided: the OV5640 exposes about one frame, 60-110 ms, through
-the driver, so stacking faint objects needs longer exposures or another sensor) and `planes`.
+(v0.9.0) and slices 0-4. `robin-level` (slice 4: MPU-6050 level and RA home) and `camera-stack` (long exposures by sensor
+registers up to 50 s, sessions, stacking) are built; open: `planes`.

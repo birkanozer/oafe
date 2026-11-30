@@ -32,6 +32,23 @@ int jogDir(const char *cmd, size_t len)
     return d && *d ? static_cast<int>(d - kDirs) : -1;
 }
 
+// A command the firmware always runs as a positional RA/DEC move, which ends any manual slew (Mount::endManualForMove):
+// :hF#, :hP#, :MXr..., :MXd... (a jog is told by jogDir). :MS# and the level runs may be refused, so they do not count.
+bool endsManualSlew(const char *cmd, size_t len)
+{
+    if ((len == 4 && (std::memcmp(cmd, ":hF#", 4) == 0 || std::memcmp(cmd, ":hP#", 4) == 0)))
+        return true;
+    return len >= 5 && std::memcmp(cmd, ":MX", 3) == 0 && (cmd[3] == 'r' || cmd[3] == 'd');
+}
+
+// The axis (0 RA, 1 DEC) a manual-slew speed command sets, :XSXn.nnn# or :XSYn.nnn#; -1: not one. (:XSM0# ends both.)
+int manualAxis(const char *cmd, size_t len)
+{
+    if (len < 4 || std::memcmp(cmd, ":XS", 3) != 0)
+        return -1;
+    return cmd[3] == 'X' ? 0 : cmd[3] == 'Y' ? 1 : -1;
+}
+
 // As core/FocusApi's focusLx reads :F...: 1 a run (:F+#, :F-#, also :Fn+#), 2 a halt (:FQ#, :FnQ#), else 0.
 int focusKind(const char *cmd, size_t len)
 {
@@ -163,6 +180,14 @@ void Arbiter::drop(ClientId c)
             {
                 jog_[d] = 0;
                 robin_.write(kQx[d], 4);  // as a STOP (R20): silent, so safe with a reply in flight
+            }
+        // A manual slew's axis is stopped like a jog's: :Qe#/:Qn# ramp it down (the firmware's manual-slew STOP) and the
+        // arrival restores tracking; :XSX0# would halt it dead and leave the mount in manual mode.
+        for (int a = 0; a < 2; ++a)
+            if (manual_[a] == c)
+            {
+                manual_[a] = 0;
+                robin_.write(kQx[2 * a], 4);
             }
         if (focusRun_ == c)
         {
@@ -386,6 +411,13 @@ void Arbiter::send(ClientId c, uint32_t now)
     const int dir = jogDir(cmd.text, cmd.len);
     if (dir >= 0)
         jog_[dir] = c;
+    if (dir >= 0 || endsManualSlew(cmd.text, cmd.len))
+        manual_[0] = manual_[1] = 0;  // that move ended both slews: their owners' ends must not stop it
+    const int axis = manualAxis(cmd.text, cmd.len);
+    if (axis >= 0)
+        manual_[axis] = isMotion(cmd.text, cmd.len) ? c : 0;  // a zero speed halts the axis, whoever set it
+    else if (cmd.len >= 4 && std::memcmp(cmd.text, ":XSM", 4) == 0 && !isMotion(cmd.text, cmd.len))
+        manual_[0] = manual_[1] = 0;  // :XSM with anything but 1 leaves manual mode: both slews end
     noteStop(cmd.text, cmd.len);  // :Qa# comes this way
     noteFocus(c, cmd.text, cmd.len);  // no local responder: the Robin runs the focus
     if (isMotion(cmd.text, cmd.len))
@@ -442,7 +474,10 @@ void Arbiter::noteStop(const char *cmd, size_t len)
     const char *d  = len == 4 && cmd[3] == '#' ? std::strchr(kDirs, cmd[2]) : nullptr;
     for (int i = 0; i < 4; ++i)
         if (all || (d && *d && d - kDirs == i))
-            jog_[i] = 0;
+        {
+            jog_[i]        = 0;
+            manual_[i / 2] = 0;  // :Qe#/:Qw# stop RA, :Qn#/:Qs# DEC: a manual slew of that axis ends with them
+        }
 }
 
 void Arbiter::noteFocus(ClientId c, const char *cmd, size_t len)

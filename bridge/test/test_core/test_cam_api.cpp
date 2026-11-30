@@ -208,10 +208,13 @@ TEST(CamApiTest, StreamRequest)
 TEST(CamApiTest, CaptureQualityLadder)
 {
     using bridge::camCaptureQuality;
-    EXPECT_EQ(camCaptureQuality(12, 0), 12);  // first try: the live view's own quality
+    EXPECT_EQ(camCaptureQuality(4, 0), 4);    // first try: the finest (hw/Cam always starts there)
+    EXPECT_EQ(camCaptureQuality(4, 3), 48);   // the fourth try still reaches 48
+    EXPECT_EQ(camCaptureQuality(4, 4), -1);   // kCamCaptureTries attempts in all
+    EXPECT_EQ(camCaptureQuality(12, 0), 12);
     EXPECT_EQ(camCaptureQuality(12, 1), 24);  // doubled
     EXPECT_EQ(camCaptureQuality(12, 2), 48);
-    EXPECT_EQ(camCaptureQuality(12, 3), -1);  // kCamCaptureTries attempts in all
+    EXPECT_EQ(camCaptureQuality(12, 3), 63);  // capped at kCamQualityMax
     EXPECT_EQ(camCaptureQuality(4, 1), 12);   // at least +8
     EXPECT_EQ(camCaptureQuality(4, 2), 24);
     EXPECT_EQ(camCaptureQuality(40, 1), 63);  // capped at kCamQualityMax

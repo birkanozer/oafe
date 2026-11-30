@@ -149,22 +149,36 @@ move is refused (no motion, no position change), so it never runs on the board's
 but STM32duino SoftwareSerial does not use `attachInterrupt` on the RX pin: it samples the pin
 from the `TIMER_SERIAL` (TIM7) tick at 3x oversampling, and with RX == TX it runs half-duplex. No
 pin EXTI line is used by TMC UART, so there is no conflict with the knob. The AZ UART (PC12) is on
-line 12 with the RA endstop PA12, and also does not use EXTI.
+line 12 with PA12 (the X- header, unused), and also does not use EXTI.
 
-## Endstops (microswitch, NC or NO set in firmware, active state configurable)
+## Endstop headers (unused)
 
-| Header | Pin | Use |
-|---|---|---|
-| X- | PA12 | RA home |
-| Y- | PA11 | DEC home |
-| Z- | PC6 | AZ home |
-| Z+ / probe | PB1 | spare (ALT home or RA hard limit; `ALT_DIAG_PIN`) |
+No microswitches (decision 2026-11-30): RA homes by the MPU-6050 below, DEC by hand, limits are software limits.
+The headers stay free: X- PA12, Y- PA11, Z- PC6, Z+ / probe PB1 (upstream's `*_DIAG_PIN`s; `b_setup` sets them `INPUT`,
+nothing reads them). PA11/PA12 are also the MCU's USB pins: unused, USB goes via the CH340.
 
-Wire switch between signal and GND. Treat inputs as 3.3 V.
+## MPU-6050 on the RA axis (I²C, shared with the AT24C32)
 
-Pins are defined as upstream `*_DIAG_PIN`s and are not read yet. Today `b_setup` only sets them
-`INPUT` (no internal pull-up), so a switch needs an external pull-up until the homing slice sets
-INPUT_PULLUP. PA11/PA12 are also the MCU's USB pins: unused, USB goes via the CH340.
+A GY-521 style MPU-6050 board on the RA housing that turns with RA (the part carrying the DEC axis), its z axis along
+the polar axis as well as the mount allows (sign and rotation about the axis do not matter: the calibration and the
+first move of each run take care of them). Firmware: `USE_GYRO_LEVEL 1` in the robin_e3 example config; a local
+`Configuration_local_robin_e3.hpp` copied from an older example still has `0` and builds without the feature.
+
+| MPU-6050 board | Robin E3 |
+|---|---|
+| VCC | 3.3 V |
+| GND | GND |
+| SCL | PB6 (I²C1 SCL, same line as the AT24C32) |
+| SDA | PB7 (I²C1 SDA) |
+| AD0 | GND or open (address 0x68) |
+| INT, XDA, XCL | not connected |
+
+- The cable runs through the RA rotation: leave a loop for the full RA travel and strain-relief both ends.
+- Addresses: MPU 0x68, AT24C32 0x50..0x57. Nothing else on the board's bus may sit at 0x68 (verify by I²C scan). Boards
+  whose WHO_AM_I is not 0x68 (MPU-6500 and other clones) read as No sensor.
+- A missing sensor never blocks boot or motion; it is looked for again every 5 s. A fault on the cable that holds SDA
+  or SCL low also stalls the AT24C32: the settings store then latches its write failure and stops writing until the
+  next reboot (settings changed meanwhile are lost). Keep the cable short of chafing points.
 
 ## ESP32-S3 CAM bridge (USART2, USB-C serial cable)
 
@@ -282,6 +296,6 @@ the divider the pull-up holds PA1 at 3.3 V, read as "not fitted" (`Auto --`).
 ## Other
 
 - USB (mini-B) → CH340 → USART1 PA9/PA10 (`Serial`, 19200): LX200 for ASCOM / Stellarium desktop / debug.
-- AT24C32 EEPROM on I²C PB6 SCL / PB7 SDA ⚠ (verify by I²C scan).
+- AT24C32 EEPROM on I²C PB6 SCL / PB7 SDA ⚠ (verify by I²C scan), shared with the MPU-6050 (above).
 - Power input 12–24 V; set Settings > Supply (Auto with the J8 divider, or 12, 15, 20 or 24 V) to match. Unused: heaters PC8/PC9, fan PA8, thermistor PA0 (PA1 = supply sense), runout PB10,
   SD on SPI2 (EXP2).

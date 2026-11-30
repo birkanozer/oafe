@@ -15,6 +15,7 @@
 #include "core/Autofocus.hpp"
 #include "hw/Cam.hpp"
 #include "hw/Focus.hpp"
+#include "hw/Session.hpp"
 #include "net/Http.hpp"
 
 namespace bridge::autofocus
@@ -373,6 +374,8 @@ esp_err_t postAuto(httpd_req_t *req)
         stop();
         return http::sendJson(req, "200 OK", "{\"ok\":true}");
     }
+    if (session::busy())  // an imaging session holds the camera
+        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     if (!cam::ready())
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
     const FocusState f = focus::port().state();

@@ -563,7 +563,7 @@ TEST_F(ArbiterTest, FullQueueKeepsTheEightAndSendsThemLater)
     EXPECT_EQ(port.writes, Writes(8, ":GR#"));
 }
 
-// I1: a full queue never refuses a silent non-motion command; :XSX0# is the only way to end a manual slew (R17).
+// I1: a full queue never refuses a silent non-motion command; :XSX0# ends a manual slew dead (R17).
 TEST_F(ArbiterTest, FullQueueStillTakesSlewEnd)
 {
     for (int i = 0; i < 8; ++i)
@@ -753,7 +753,7 @@ TEST_F(ArbiterTest, StopDropsHomeAndFocusMoves)
     EXPECT_EQ(sink.got, (Replies{{1, "12:00:00#"}, {2, "1"}}));
 }
 
-// R17: :XSX0# ends a manual slew (the STOP's AccelStepper::stop() does not halt runSpeed), so a STOP never drops it.
+// R17: :XSX0# and :XSM0# end a manual slew (a silent non-motion command), so a STOP never drops them.
 TEST_F(ArbiterTest, StopKeepsManualSlewEnd)
 {
     submit(1, ":GR#");
@@ -1001,4 +1001,144 @@ TEST_F(ArbiterTest, StopFromOddIdClearsJogsSafely)
     submit(7, ":Qs#");
     arb.disconnect(1);
     EXPECT_EQ(port.writes, (Writes{":Ms#", ":Qs#"}));
+}
+
+// ---- a client's manual slew (:XSX/:XSY) is stopped when it goes ----
+
+TEST_F(ArbiterTest, ManualSlewThenDisconnectStopsBothAxes)
+{
+    submit(1, ":XSM1#");
+    submit(1, ":XSX1.5#");
+    submit(1, ":XSY-0.5#");
+    tick();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":XSM1#", ":XSX1.5#", ":XSY-0.5#", ":Qe#", ":Qn#"}));
+    arb.disconnect(1);  // a second end writes nothing more
+    EXPECT_EQ(port.writes.size(), 5u);
+}
+
+TEST_F(ArbiterTest, ManualSlewStopWrittenWithReplyInFlight)
+{
+    submit(1, ":XSX2#");
+    submit(2, ":GR#");
+    tick();
+    arb.kicked(1);
+    tick();
+    EXPECT_EQ(port.writes, (Writes{":XSX2#", ":GR#", ":Qe#"}));
+    robin("12:00:00#");
+    EXPECT_EQ(sink.got, (Replies{{2, "12:00:00#"}}));
+}
+
+TEST_F(ArbiterTest, QueuedManualSlewNeverSentStopsNothing)
+{
+    submit(1, ":GR#");
+    tick();
+    submit(2, ":XSX1.5#");
+    arb.disconnect(2);
+    robin("12:00:00#");
+    EXPECT_EQ(port.writes, (Writes{":GR#"}));
+}
+
+TEST_F(ArbiterTest, ZeroSpeedEndsManualOwnership)
+{
+    submit(1, ":XSX1.5#");
+    submit(1, ":XSY1.5#");
+    tick();
+    submit(1, ":XSX0#");
+    tick();
+    submit(2, ":XSY0.0#");  // another client's zero halts the axis too
+    tick();
+    arb.disconnect(1);
+    arb.disconnect(2);
+    EXPECT_EQ(port.writes, (Writes{":XSX1.5#", ":XSY1.5#", ":XSX0#", ":XSY0.0#"}));
+}
+
+TEST_F(ArbiterTest, StopsEndManualOwnership)
+{
+    submit(1, ":XSX1#");
+    submit(1, ":XSY1#");
+    submit(2, ":XSX1#");
+    submit(2, ":XSY1#");
+    tick();
+    submit(3, ":Qw#");  // RA stop from anyone: RA slews end, DEC's go on
+    arb.disconnect(1);
+    arb.disconnect(2);
+    EXPECT_EQ(port.writes, (Writes{":XSX1#", ":XSX1#", ":XSY1#", ":XSY1#", ":Qw#", ":Qn#"}));  // only client 2 owns DEC now
+}
+
+TEST_F(ArbiterTest, StopAllAndQaAndManualModeOffClearManualOwnership)
+{
+    submit(1, ":XSX1#");
+    submit(2, ":XSY1#");
+    tick();
+    submit(3, ":Q#");
+    arb.disconnect(1);
+    arb.disconnect(2);
+    EXPECT_EQ(port.writes, (Writes{":XSX1#", ":XSY1#", ":Q#"}));
+
+    port.writes.clear();
+    submit(1, ":XSX1#");
+    submit(1, ":XSY1#");
+    submit(1, ":Qa#");
+    tick();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":XSX1#", ":XSY1#", ":Qa#"}));
+
+    port.writes.clear();
+    submit(1, ":XSX1#");
+    submit(1, ":XSY1#");
+    submit(1, ":XSM0#");  // leaves manual mode
+    tick();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":XSX1#", ":XSY1#", ":XSM0#"}));
+}
+
+TEST_F(ArbiterTest, LastSpeedSetterOwnsTheManualSlew)
+{
+    submit(1, ":XSX1#");
+    tick();
+    submit(2, ":XSX-1#");
+    tick();
+    arb.disconnect(1);  // client 2 turned it round: not 1's to stop
+    EXPECT_EQ(port.writes, (Writes{":XSX1#", ":XSX-1#"}));
+    arb.disconnect(2);
+    EXPECT_EQ(port.writes, (Writes{":XSX1#", ":XSX-1#", ":Qe#"}));
+}
+
+// The firmware ends a manual slew on any positional move (Mount::endManualForMove): after a park, home, :MXr/:MXd or a
+// jog from anyone, the slew's owner leaving must not stop that move. :MS# may be refused (the slew goes on): kept.
+TEST_F(ArbiterTest, PositionalMovesEndManualOwnership)
+{
+    for (const char *move : {":hP#", ":hF#", ":MXr100#", ":MXd-50#", ":Mw#"})
+    {
+        port.writes.clear();
+        submit(1, ":XSM1#");
+        submit(1, ":XSX1.5#");
+        submit(1, ":XSY1#");
+        tick();
+        submit(2, move);
+        tick();
+        robin("1");  // :MX's reply; the others are silent
+        arb.disconnect(1);
+        EXPECT_EQ(port.writes, (Writes{":XSM1#", ":XSX1.5#", ":XSY1#", move})) << move;
+        arb.disconnect(2);
+        tick();
+    }
+    port.writes.clear();
+    submit(1, ":XSX1.5#");
+    tick();
+    submit(2, ":MS#");
+    tick();
+    robin("1Below horizon#");  // refused: the slew still runs
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":XSX1.5#", ":MS#", ":Qe#"}));
+}
+
+TEST_F(ArbiterTest, JogAndManualSlewOfOneClientBothStopped)
+{
+    submit(1, ":Me#");
+    submit(1, ":XSX1#");
+    tick();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":Me#", ":XSX1#", ":Qe#", ":Qe#"}));  // harmless twice
 }

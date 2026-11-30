@@ -98,4 +98,19 @@ bool SavedNets::fromBlob(const uint8_t *blob, size_t n)
     }
     return true;
 }
+
+uint8_t SavedNets::byRssi(const int16_t *rssi, int16_t minRssi, uint8_t *out) const
+{
+    uint8_t k = 0;
+    for (uint8_t i = 0; i < n_; ++i)
+    {
+        if (rssi[i] == kNotSeen || rssi[i] < minRssi)
+            continue;
+        uint8_t j = k++;
+        for (; j > 0 && rssi[out[j - 1]] < rssi[i]; --j)  // insertion sort, stable: list order breaks ties
+            out[j] = out[j - 1];
+        out[j] = i;
+    }
+    return k;
+}
 }  // namespace bridge

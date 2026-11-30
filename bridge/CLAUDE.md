@@ -7,12 +7,14 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; MIT repo, no
 ## Layout
 
 - `src/core/` pure C++17, no Arduino includes, host-tested: framer, `ReplyShape`, `Arbiter`, `XnPoller`,
-  `WifiPolicy` (+ `JoinCycle`: scan and join rounds), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
-  `JsonLite`, `SdApi`, `FocusStepper` (half-step ramp), `FocusApi` (local `:F...` answers, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
+  `WifiPolicy` (+ `JoinCycle`: scan and join rounds, auto-join beside the access point), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
+  `JsonLite`, `SdApi`, `Fits`, `Session` (session body, ids, OV5640 timing), `Stack` (alignment, accumulation, preview), `FocusStepper` (half-step ramp), `FocusApi` (local `:F...` answers, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
   fit, `/api/focus/auto` bodies). New logic goes here first, with a test.
 - `src/net/` ESP32 glue: `Wifi` (STA/AP/mDNS, saved hotspots in NVS), `Http` (esp_http_server, `/api/*`, the page from flash), `Ws`, `Tcp4030`,
   `Update` (`/api/update`), `NetView` (state shared with the httpd task).
-- `src/hw/` `RobinUart`, `Sd` (microSD task: probe, mount, format, capture files; `GET /api/sd`, `POST /api/sd/format`),
+- `src/hw/` `RobinUart`, `Sd` (microSD task: probe, mount, format, capture files, jobs for sessions; `GET /api/sd`,
+  `POST /api/sd/format`), `Session` (imaging sessions: RAW exposures in the camera task, FITS to the card, the stack
+  task; `/api/cam/session`, `/api/cam/stack`, `/api/cam/file`),
   `Cam` (camera task: esp32-camera init, settings, MJPEG live view server on :81, captures; `/api/cam`), `Focus`
   (focus motor: esp_timer steps, NVS position task, `GET/POST /api/focus`), `Autofocus` (its own task: sweep, frames from
   `cam::grabJpeg`, ROM JPEG decode of the centre crop, `GET/POST /api/focus/auto`). `src/main.cpp` wires it all in the
@@ -41,7 +43,13 @@ Run from `bridge/` (PlatformIO is `../.venv/Scripts/pio.exe`) unless noted.
   `prev=[...]` on the START/SUMMARY lines is the previous run's breadcrumb (RTC memory, survives an esptool reset):
   last result, last health print vs a 1 s timer tick (print far behind tick = only the USB log stalled), longest print.
   Needs the access point up (Own WiFi On, the default) and no Robin (`:GVP#` must time out). It moves the focus motor
-  and leaves its counter where it found it. Read it with pyserial (serial-read trap below), e.g. log every line until
+  and leaves its counter where it found it. `-DOAE_SESSIONTEST` (`src/selftest/SessionRun.cpp`, add
+  `-DOAE_SESSIONTEST_QUICK` for one short run) waits for a `go` line on the serial port (a reboot never reformats),
+  then formats the card, checks the session interlocks, a stop, 8 s and 20 s sessions, a capture and the restored
+  camera settings, formats again, runs a fixed list of imaging sessions, dumps each stack preview as `SR JPG` hex lines
+  and leaves the sessions on the card (`SR DONE`). `-DOAE_CARDDUMP` (`src/selftest/CardDump.cpp`) copies the card's
+  `/OAE` and `/DCIM` to the PC read-only: `ls`, then `get <path>` (raw bytes framed by `BEGIN <size>` and
+  `END <crc32>`, about 0.75 MB/s). Flash the normal build afterwards. Read it with pyserial (serial-read trap below), e.g. log every line until
   `ST DONE`. Flash the normal build (no flag) afterwards.
 - The phone page is part of the firmware: `tools/embed_app.py` (a PlatformIO pre-script) gzips every file in `app/`
   into `.pio/build/esp32s3cam/generated/app_assets.hpp` at each build (a file type it does not know fails the build:
@@ -71,6 +79,17 @@ Run from `bridge/` (PlatformIO is `../.venv/Scripts/pio.exe`) unless noted.
 - **Sockets.** lwIP has 16 (`CONFIG_LWIP_MAX_SOCKETS`, fixed in the prebuilt core): httpd `kHttpMaxSockets` + 3,
   :4030 listener + clients + one refused, live view listener + viewer + one refused. A new server or client slot must
   take its sockets from one of these.
+- **Photos at the sensor's best.** Every photo the bridge keeps (session frames, captures, test frames left on the
+  card) uses the sensor's largest frame and the most bits the board carries, by default in the code, never a setting:
+  the frame size and quality in `/api/cam` are the live view's only. OV5640 here: the driver's 2560x1920 (2556 stored
+  in RAW, 3 invalid columns), 8-bit RAW (the DVP wires D9..D2; a packed RAW10 mode was not tested), JPEG captures from
+  quality 4 and coarser only on overflow. A limit that keeps a photo below the sensor's 2592x1944 / 10 bits is reported, never silent
+  (`docs/architecture.md` "Photo rule").
+- **Imaging sessions own the camera and the card while they run.** `hw/Session` runs the exposures inside the camera
+  task (deinit, RAW re-init, back to the live view setup), writes through `sd::job` (the SD task runs it) and stacks in
+  its own task; captures, autofocus, camera settings, live view, format and updates are refused or wait
+  (`session::busy()`); a new stop path for imaging goes through `POST /api/cam/session {"stop":true}`. The 4.9 MB RAW
+  frame buffer needs one free PSRAM block: keep long-lived PSRAM allocations small.
 - **Camera task owns the sensor.** Only `hw/Cam`'s task calls `esp_camera_*` and `sensor_t` functions; handlers
   leave requests for it. Captures go to the card through the SD task (`sd::reserveCapture` / `submitCapture`);
   autofocus gets its frames only through `cam::grabJpeg` (a PSRAM copy the camera task hands over).
@@ -87,6 +106,7 @@ Run from `bridge/` (PlatformIO is `../.venv/Scripts/pio.exe`) unless noted.
   slot), the LCD's `:XNF` S order and `POST /api/focus {"stop":true}` call `autofocus::stop()`; a new stop path must too. The autofocus task moves the motor only through its `command()`
   (under its mutex, refused after a stop) and blocks only in its own task (`focus::waitStopped`, `cam::grabJpeg`).
 - **A client's runs end with it.** The arbiter stops a client's jog (`:Qx#` for each direction whose `:Mx#` it sent
-  last) and its `:F+#`/`:F-#` focus run when it disconnects, is kicked or overflows; all go through `Arbiter::drop`.
+  last), the axis of its `:XSX`/`:XSY` manual slew (`:Qe#` RA, `:Qn#` DEC; forgotten once a jog, `:hF#`, `:hP#` or
+  `:MXr`/`:MXd` ended it in the firmware) and its `:F+#`/`:F-#` focus run when it disconnects, is kicked or overflows; all go through `Arbiter::drop`.
   A new way to start a continuous run must be tracked there too.
 - Credentials and keys never go in the repo.

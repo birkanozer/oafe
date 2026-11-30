@@ -287,6 +287,41 @@ bool jsonFlatInt(const char *json, size_t n, const char *key, long &out, bool &f
     return true;
 }
 
+bool jsonFlatDecimal(const char *json, size_t n, const char *key, double &out, bool &found)
+{
+    char tok[20];
+    if (!flatScalar(json, n, key, tok, sizeof(tok), found))
+        return false;
+    if (!found)
+        return true;
+    const char *p     = tok + (tok[0] == '-');
+    const size_t whole = std::strspn(p, "0123456789");
+    if (whole == 0 || whole > 6)
+        return false;
+    double v = 0;
+    for (size_t i = 0; i < whole; ++i)
+        v = v * 10 + (p[i] - '0');
+    p += whole;
+    if (*p == '.')
+    {
+        ++p;
+        const size_t frac = std::strspn(p, "0123456789");
+        if (frac == 0 || frac > 6)
+            return false;
+        double scale = 1;
+        for (size_t i = 0; i < frac; ++i)
+        {
+            scale /= 10;
+            v += (p[i] - '0') * scale;
+        }
+        p += frac;
+    }
+    if (*p != '\0')
+        return false;
+    out = tok[0] == '-' ? -v : v;
+    return true;
+}
+
 bool jsonFlatBool(const char *json, size_t n, const char *key, bool &out, bool &found)
 {
     char tok[8];

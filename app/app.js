@@ -17,6 +17,7 @@ function route() {
   const name = location.hash.slice(1);
   const page = PAGES.includes(name) ? name : "status";
   for (const s of document.querySelectorAll("section[data-page]")) s.hidden = s.dataset.page !== page;
+  document.documentElement.dataset.page = page; // the tab bar marks it (style.css)
   if (S.page !== page) {
     S.page = page;
     emit("page", page);
@@ -32,6 +33,27 @@ $("stop").onclick = async () => {
   if (!stop(":Q#")) postJson("/api/focus", { stop: true }); // the mount is out of reach; the bridge's focuser may not be
 };
 onStopOwed(() => banner());
+// iOS leaves fixed bars under the on-screen keyboard: --kb lifts the dock (STOP) above it and .kb hides the tab bar.
+// Android resizes the page itself (interactive-widget in the viewport meta), so --kb stays 0 there. Only while a text
+// field or picker has focus: a pinch zoom or a browser's own viewport quirk must not move the dock.
+const vv = window.visualViewport;
+if (vv) {
+  const typing = () => {
+    const e = document.activeElement;
+    return !!e && /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && !/^(checkbox|radio|range|button|submit|file)$/.test(e.type);
+  };
+  let tall = innerHeight; // the page height with no keyboard: a page Android shrank while typing has its keyboard up
+  const fit = () => {
+    const on = typing(), k = on ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
+    if (!on) tall = innerHeight;
+    document.documentElement.style.setProperty("--kb", k + "px");
+    document.documentElement.classList.toggle("kb", k > 60 || (on && innerHeight < tall - 120));
+  };
+  vv.addEventListener("resize", fit);
+  vv.addEventListener("scroll", fit);
+  addEventListener("focusin", fit);
+  addEventListener("focusout", () => setTimeout(fit, 50)); // after the focus has moved on
+}
 
 // ---- polls: :XU#, :GR#, :GD# about once a second while the page is visible ----
 let polling = false;

@@ -214,6 +214,31 @@ enum class TextId : uint8_t
     DrvShortB,
     // Setup
     PolarAlt,  // read-only row: |latitude|
+    // Settings > Level (MPU-6050 auto-level and RA home)
+    LvlAltOfs,  // the three level rows of the settings table
+    LvlRaZero,
+    LvlTol,
+    LevelRow,
+    HdrLevel,
+    LvlSequence,
+    LvlLevelAlt,
+    LvlHomeRa,
+    LvlCalibrate,
+    HdrLvlKnown,  // editor: the polar-axis elevation measured another way
+    SubHundredths,
+    LvlHomingRa,  // header while a run goes: Home RA, Level ALT
+    LvlLevelling,
+    LvlNone,  // the outcome words, in LevelResult order
+    LvlRunning,
+    LvlDone,
+    LvlStopped,
+    LvlNoSensor,
+    LvlTimeout,
+    LvlNoProgress,
+    LvlBusy,
+    LvlNotHome,
+    LvlRange,
+    LvlNotCal,
     Count
 };
 

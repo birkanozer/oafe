@@ -109,6 +109,13 @@ constexpr Entry kTable[] = {
                                 // while moving
     {"XD", Shape::None, kMove}, // hpp:686 drift alignment, returns nothing; Extra.cpp:377-381 -> MCP:450 slews when
                                 // SUPPORT_DRIFT_ALIGNMENT == 1
+    {"XL", Shape::Hash},        // hpp:707-767 digital level, every reply ends with '#' ("0#" without USE_GYRO_LEVEL); the G and S
+                                // catch-alls (Extra.cpp handleExtraLevelLeaf) answer nothing: only the leaves below are sent
+    {"XLA#", Shape::Hash, kMove},  // OAE level (docs/lx200-extensions.md): Level ALT run, "1#" started / "0#" refused
+    {"XLC", Shape::Hash},          // :XLC<alt># calibrate (stores offsets, moves nothing): "1#" / "0#"
+    {"XLGS#", Shape::Hash},        // "<sensor>,<alt>,<ra>,<temp>,<run>,<result>#"
+    {"XLH#", Shape::Hash, kMove},  // Home RA run (moves RA, sets RA home)
+    {"XLR#", Shape::Hash, kMove},  // Home RA then Level ALT (the startup sequence)
     {"XNF", Shape::Hash},       // :XNF<pos>,<m># focus to the Robin, "[S][Z]<n>#" LCD focus moves back (OAE, MeadeParserNetwork.cpp)
     {"XNI", Shape::OneChar},    // hpp:665 "1" or "0"
     {"XNM", Shape::OneChar},    // hpp:655 "1" or "0"
@@ -117,7 +124,10 @@ constexpr Entry kTable[] = {
     {"XSM1", Shape::None, kMove},  // Extra.cpp:264-267 -> MCP:653 setManualSlewMode: only '1' runs RA/DEC at the manual
                                    // speeds (Mount.cpp:1986, 3265-3268); any other :XSM ends the slew (Mount.cpp:1994-2003)
     {"XSX", Shape::None, kSpeed},  // Extra.cpp:269-272 -> MCP:657 setSpeed(RA), runs in manual mode (Mount.cpp:3265-3268);
-                                   // 0 halts the axis, which a STOP cannot (runSpeed ignores AccelStepper::stop())
+                                   // 0 halts the axis dead; a STOP ramps it down (Mount::stepManualRamp). Arbiter::drop
+                                   // ends a client's slew with :Qe# (RA) / :Qn# (DEC). Ignored unless :XSM1# armed it and
+                                   // no GoTo, home, park, MoveSteps or level run owns RA/DEC; each of those disarms (a new
+                                   // :XSM1# is needed, core::ManualSlewGate)
     {"XSY", Shape::None, kSpeed},  // Extra.cpp:274-277 -> MCP:661 setSpeed(DEC), as XSX
     {"XU", Shape::Hash},        // :XU# UI state; MeadeParserUi.cpp: any :XU... ends with '#' (docs/lx200-extensions.md)
     {"gT", Shape::OneChar},     // hpp:54,66 "1" or "0"
@@ -127,7 +137,7 @@ constexpr Entry kTable[] = {
     {"hU#", Shape::OneChar},    // hpp:598 "1"
     {"hZ#", Shape::OneChar},    // hpp:606 "1"
 };
-// ponytail: every other :X... (XG, XL, XFR, XNG, unknown) is Hash by the rule in replyShape, not listed; a leaf the firmware
+// ponytail: every other :X... (XG, XFR, XNG, unknown) is Hash by the rule in replyShape, not listed; a leaf the firmware
 // ignores costs one 3 s reply cap (Arbiter::kReplyCapMs). Upgrade: list it here if a silent one ever shows up.
 
 bool equals(const char *cmd, size_t len, const char *lit)

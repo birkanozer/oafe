@@ -78,8 +78,22 @@ JoinAction JoinCycle::drop(uint32_t nowMs)
     return JoinAction::Drop;
 }
 
+bool JoinCycle::backedOff(uint8_t i, uint32_t nowMs) const
+{
+    return fails_[i] >= cfg::kAutoJoinMaxFails && nowMs - failMs_[i] < cfg::kAutoJoinBackoffMs;
+}
+
 JoinAction JoinCycle::step(const JoinInputs &in)
 {
+    // The cycle is rebuilt at StartSta: the first-scan wait counts from its first step, or from the access point's start.
+    const bool held = in.apUp && in.apClients;  // a join would move the access point off its clients' channel
+    if (!started_ || (in.apUp && !apUp_) || held)
+    {
+        emptyMs_     = in.nowMs;
+        scannedIdle_ = false;
+    }
+    started_ = true;
+    apUp_    = in.apUp;
     if (dropNow_)
     {
         dropNow_ = false;
@@ -96,18 +110,31 @@ JoinAction JoinCycle::step(const JoinInputs &in)
         case State::Trying:
             if (in.linked)
             {
-                state_ = State::Linked;
+                fails_[order_[k_]] = 0;
+                state_             = State::Linked;
                 return JoinAction::None;
+            }
+            if (held)  // a phone joined the access point: give its channel back, not a failure; the round ends
+            {
+                n_ = 0;
+                return drop(in.nowMs);
             }
             if (!failed_ && in.nowMs - sinceMs_ < cfg::kJoinTimeoutMs)
                 return JoinAction::None;
+            if (!failed_ && in.apUp && k_ < n_)  // a timed-out join counts (k_ < n_: the list did not change meanwhile)
+            {
+                const uint8_t i = order_[k_];
+                if (fails_[i] < 0xFF)
+                    ++fails_[i];
+                failMs_[i] = in.nowMs;
+            }
             failed_ = false;
             ++k_;
             return drop(in.nowMs);
         case State::Scanning:
-            if (!in.moving)
+            if (!in.moving && !held)
                 return JoinAction::None;  // scanned() moves on
-            state_   = State::Idle;  // retried once the mount is quiet again
+            state_   = State::Idle;  // retried once the mount is quiet again (and the access point empty)
             scanNow_ = true;
             return JoinAction::StopScan;
         case State::Next:
@@ -115,14 +142,16 @@ JoinAction JoinCycle::step(const JoinInputs &in)
             // event must not stall the cycle (a refused connect ends its try, a failed scan waits for the gap).
             if (in.busy && in.nowMs - sinceMs_ < cfg::kWifiSettleMs)
                 return JoinAction::None;
-            if (k_ < n_ && in.quiet)
+            while (in.apUp && k_ < n_ && backedOff(order_[k_], in.nowMs))
+                ++k_;
+            if (k_ < n_ && in.quiet && !held)
             {
                 state_   = State::Trying;
                 sinceMs_ = in.nowMs;
                 failed_  = false;
                 return JoinAction::Try;
             }
-            n_     = 0;  // round over (or the mount got busy)
+            n_     = 0;  // round over (or the mount got busy, or a phone joined the access point)
             state_ = State::Idle;
             break;
         case State::Idle: break;
@@ -132,15 +161,20 @@ JoinAction JoinCycle::step(const JoinInputs &in)
         state_ = State::Linked;
         return JoinAction::None;
     }
-    // ponytail: quiet/moving only know "a motion command in the last 5 s"; a long GoTo or a slew from the LCD can still
-    // be moving, and a scan would delay a phone's STOP by up to kScanChanMs. So no periodic rounds while the access
-    // point has clients: a scan then starts only at boot, after a lost link or a list edit, or to redo an aborted one.
-    // Upgrade path: the Robin's real slewing state (backlog), then periodic rounds under clients too.
-    if (!in.quiet || !(scanNow_ || (!in.apClients && in.nowMs - scanMs_ >= cfg::kScanRetryMs)))
+    if (!in.quiet)
         return JoinAction::None;
-    scanNow_ = false;
-    scanMs_  = in.nowMs;
-    state_   = State::Scanning;
+    // ponytail: quiet/moving only know "a motion command in the last 5 s"; a long GoTo or a slew from the LCD can still
+    // be moving, and a scan would delay a phone's STOP by up to kScanChanMs. With the access point up that phone is on
+    // it, so nothing scans while it has clients. Upgrade path: the Robin's real slewing state (backlog).
+    const bool due = in.apUp ? !held && in.nowMs - emptyMs_ >= cfg::kAutoJoinFirstMs &&
+                                   (scanNow_ || !scannedIdle_ || in.nowMs - scanMs_ >= cfg::kAutoJoinScanMs)
+                             : scanNow_ || in.nowMs - scanMs_ >= cfg::kScanRetryMs;
+    if (!due)
+        return JoinAction::None;
+    scanNow_     = false;
+    scannedIdle_ = true;
+    scanMs_      = in.nowMs;
+    state_       = State::Scanning;
     return JoinAction::Scan;
 }
 
@@ -163,6 +197,15 @@ void JoinCycle::tryFailed()
 void JoinCycle::listChanged()
 {
     n_ = 0;
+    for (uint8_t i = 0; i < cfg::kMaxSavedNets; ++i)  // indexes shift, and an edited pass deserves a fresh try
+        fails_[i] = 0;
+}
+
+JoinPhase JoinCycle::phase() const
+{
+    if (state_ == State::Scanning)
+        return JoinPhase::Scanning;
+    return state_ == State::Trying || (state_ == State::Next && k_ < n_) ? JoinPhase::Joining : JoinPhase::Idle;
 }
 
 void JoinCycle::restart()

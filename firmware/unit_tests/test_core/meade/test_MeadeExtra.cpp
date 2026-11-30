@@ -254,6 +254,25 @@ class FakeExtra : public meade::IMeadeExtraHandlers
     {
         shutdownCalled = true;
     }
+    // MKS Robin E3 level leaves
+    const char *levelStatus = nullptr;
+    bool runOk = true, calOk = true;
+    int runMode = -1;
+    float calAlt = -1;
+    const char *onLevelStatus() override
+    {
+        return levelStatus;
+    }
+    bool onLevelRun(uint8_t mode) override
+    {
+        runMode = mode;
+        return runOk;
+    }
+    bool onLevelCalibrate(float alt) override
+    {
+        calAlt = alt;
+        return calOk;
+    }
 
     // Network leaves (:XN): captured values, -1 = not called
     int netMode    = -1;
@@ -586,6 +605,57 @@ TEST(MeadeExtra, level_get_temperature_numeric_float_when_available)
     h.levelAvailable  = true;
     h.gyroTemperature = 23.5f;
     EXPECT_STREQ("23.5#", dispatch("LGT", h));
+}
+
+TEST(MeadeExtra, level_status_is_the_body_with_a_hash)
+{
+    FakeExtra h;
+    h.levelAvailable = true;
+    EXPECT_STREQ("#", dispatch("LGS", h));  // no body: '#' alone, never silent
+    h.levelStatus = "1,41.23,-0.40,23,0,2";
+    EXPECT_STREQ("1,41.23,-0.40,23,0,2#", dispatch("LGS", h));
+    EXPECT_STREQ("", dispatch("LGSX", h));  // not GS: upstream's silent G catch-all
+    h.levelAvailable = false;
+    EXPECT_STREQ("0#", dispatch("LGS", h));
+}
+
+TEST(MeadeExtra, level_runs)
+{
+    FakeExtra h;
+    h.levelAvailable = true;
+    EXPECT_STREQ("1#", dispatch("LH", h));
+    EXPECT_EQ(1, h.runMode);
+    EXPECT_STREQ("1#", dispatch("LA", h));
+    EXPECT_EQ(2, h.runMode);
+    EXPECT_STREQ("1#", dispatch("LR", h));
+    EXPECT_EQ(3, h.runMode);
+    h.runOk = false;
+    EXPECT_STREQ("0#", dispatch("LA", h));
+    h.runMode = -1;
+    EXPECT_STREQ("Unknown Level command: XLHX#", dispatch("LHX", h));
+    EXPECT_EQ(-1, h.runMode);
+}
+
+TEST(MeadeExtra, level_calibrate_parses_strictly)
+{
+    FakeExtra h;
+    h.levelAvailable = true;
+    EXPECT_STREQ("1#", dispatch("LC41.25", h));
+    EXPECT_NEAR(41.25f, h.calAlt, 1e-4);
+    EXPECT_STREQ("1#", dispatch("LC9", h));
+    EXPECT_NEAR(9.0f, h.calAlt, 1e-4);
+    EXPECT_STREQ("1#", dispatch("LC40.5", h));
+    EXPECT_NEAR(40.5f, h.calAlt, 1e-4);
+    h.calOk = false;  // the handler refuses (out of range, no sensor, moving)
+    EXPECT_STREQ("0#", dispatch("LC41", h));
+    h.calOk = true;
+    const char *bad[] = {"LC", "LC.5", "LC41.", "LC141", "LC41.255", "LC-41", "LC41,2", "LC 41", "LC41x", "LC4a"};
+    for (const char *c : bad)
+    {
+        h.calAlt = -1;
+        EXPECT_STREQ("0#", dispatch(c, h)) << c;
+        EXPECT_EQ(-1, h.calAlt) << c;
+    }
 }
 
 // ---- Network leaves (:XN, from the ESP32 bridge: untrusted) -----------------

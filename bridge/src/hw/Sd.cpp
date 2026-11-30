@@ -6,6 +6,7 @@
 #include <esp_log.h>
 #include <esp_vfs_fat.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <sdmmc_cmd.h>
 
@@ -17,6 +18,8 @@
 
 #include "BridgeConfig.hpp"
 #include "core/SdApi.hpp"
+#include "core/Session.hpp"
+#include "hw/Session.hpp"
 #include "net/Http.hpp"
 
 namespace bridge::sd
@@ -25,12 +28,12 @@ namespace
 {
 constexpr const char *kMount = "/sd";
 constexpr size_t kMaxBody    = 64;  // {"confirm":"format"} is 20 bytes
-// Idle priority on core 0: the loop (priority 1) runs on core 1 and never waits for it; httpd (5), lwIP and WiFi
+// Priority 1 on core 0: the loop (priority 1) runs on core 1 and never waits for it; httpd (5), lwIP and WiFi
 // preempt it. Mount, probe and format block on the card's DMA most of the time. 6 KB: FatFs keeps LFN buffers on the
 // stack here and esp_vfs_fat's mount/format call chain is deep; 8 KB since it also scans DCIM and writes captures (the
 // capture log line prints the stack left, to trim it from bench numbers).
 constexpr uint32_t kStack      = 8192;
-constexpr UBaseType_t kPrio    = tskIDLE_PRIORITY;
+constexpr UBaseType_t kPrio    = tskIDLE_PRIORITY + 1;  // above IDLE0, which shared its time slices and halved card throughput
 constexpr BaseType_t kCore     = 0;
 
 // Shared with the httpd task. Only the httpd task sets busy (one handler at a time, so two POSTs never both get 202);
@@ -47,6 +50,13 @@ CaptureState capState = CaptureState::Idle;
 uint32_t capIndex     = 0;        // the last reserved file
 uint8_t *capBuf       = nullptr;  // the frame waiting for the SD task (heap_caps_malloc'd by the camera task)
 size_t capLen         = 0;
+uint32_t nextSession  = 0;        // next S nnnn session folder; 0 = no FAT mounted (scanned at each mount, 1 after a format)
+// Jobs (sd::job): one at a time (jobMutex, held by the caller until its job ran), run by this task between probes.
+SemaphoreHandle_t jobMutex = nullptr;
+SemaphoreHandle_t jobDone  = nullptr;
+bool (*jobFn)(void *)      = nullptr;
+void *jobCtx               = nullptr;
+bool jobResult             = false;
 
 // SD task only.
 sdmmc_card_t *card  = nullptr;  // the mounted card (the FAT VFS owns it); nullptr = nothing mounted
@@ -63,6 +73,7 @@ sdmmc_host_t hostConfig()
 {
     sdmmc_host_t h = SDMMC_HOST_DEFAULT();
     h.flags        = SDMMC_HOST_FLAG_1BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
+    h.max_freq_khz = cfg::kSdFreqKhz;
     return h;
 }
 
@@ -134,8 +145,9 @@ uint32_t freeMB()
     return esp_vfs_fat_info(kMount, &total, &avail) == ESP_OK ? bytesToMB(avail) : 0;
 }
 
-// Card fields only: `busy` belongs to the format handshake. next: the next capture index (0 = no FAT mounted).
-void publish(bool present, uint32_t freeMb, const char *error, uint32_t next = 0)
+// Card fields only: `busy` belongs to the format handshake. next: the next capture index, nextSeq the next session
+// number (0 = no FAT mounted).
+void publish(bool present, uint32_t freeMb, const char *error, uint32_t next = 0, uint32_t nextSeq = 0)
 {
     portENTER_CRITICAL(&lock);
     shared.present = present;
@@ -143,7 +155,24 @@ void publish(bool present, uint32_t freeMb, const char *error, uint32_t next = 0
     shared.freeMB  = freeMb;
     shared.error   = error;
     nextIndex      = next;
+    nextSession    = nextSeq;
     portEXIT_CRITICAL(&lock);
+}
+
+// The number after the highest /OAE/RAW/S nnnn_... session folder (1 when there is none).
+uint32_t scanNextSession()
+{
+    DIR *d = opendir("/sd/OAE/RAW");
+    if (d == nullptr)
+        return 1;
+    uint32_t max = 0;
+    while (const dirent *e = readdir(d))
+    {
+        const uint32_t i = sessionSeqOf(e->d_name);
+        max              = i > max ? i : max;
+    }
+    closedir(d);
+    return max + 1;
 }
 
 // The index after the highest DCIM/OAE_nnnn.jpg on the mounted card (1 when there is none).
@@ -241,7 +270,7 @@ void probe()
     Serial.printf("sd: card %lu MB, %s\n", static_cast<unsigned long>(bytesToMB(cardBytes)),
                   e == ESP_OK ? "mounted" : noFat ? "no FAT" : "mount failed");
     publish(true, e == ESP_OK ? freeMB() : 0, e == ESP_OK ? nullptr : noFat ? "unformatted" : "mount failed",
-            e == ESP_OK ? scanNextIndex() : 0);
+            e == ESP_OK ? scanNextIndex() : 0, e == ESP_OK ? scanNextSession() : 0);
 }
 
 void format()
@@ -295,6 +324,7 @@ void format()
         shared.freeMB  = freeMb;
         shared.error   = nullptr;
         nextIndex      = 1;  // DCIM went with the rest
+        nextSession    = 1;
     }
     else
     {
@@ -303,6 +333,7 @@ void format()
         shared.freeMB  = 0;
         shared.error   = "format failed";
         nextIndex      = 0;
+        nextSession    = 0;
     }
     shared.busy  = false;
     formatQueued = false;
@@ -316,7 +347,19 @@ void run(void *)
         portENTER_CRITICAL(&lock);
         const bool doFormat = formatQueued;
         const bool doWrite  = capBuf != nullptr;
+        bool (*fn)(void *)  = jobFn;
+        void *ctx           = jobCtx;
+        jobFn               = nullptr;
         portEXIT_CRITICAL(&lock);
+        if (fn)
+        {
+            // A job (session frames, session.txt, the stacker's reads and writes): only on a mounted card.
+            jobResult = card != nullptr && fn(ctx);
+            xSemaphoreGive(jobDone);
+            if (!jobResult && card && sdmmc_get_status(card) != ESP_OK)
+                probe();  // a failed job on a card that stopped answering: unmount now
+            continue;  // more jobs usually follow at once
+        }
         // Never both: a format is refused while a capture is reserved, a capture while a format is queued.
         if (doFormat)
             format();
@@ -410,7 +453,7 @@ esp_err_t postFormat(httpd_req_t *req)
     portEXIT_CRITICAL(&lock);
     // Parsed outside the lock. busy cannot turn true meanwhile (only this task sets it); a card pulled meanwhile makes
     // the format fail, which it reports.
-    switch (sdFormatVerdict(body, static_cast<size_t>(got), s.present, s.busy, captureActive()))
+    switch (sdFormatVerdict(body, static_cast<size_t>(got), s.present, s.busy, captureActive() || session::busy()))
     {
     case SdFormatVerdict::BadRequest:
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
@@ -429,8 +472,77 @@ esp_err_t postFormat(httpd_req_t *req)
     return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
 }
 
+bool job(bool (*fn)(void *), void *ctx)
+{
+    if (jobMutex == nullptr || xSemaphoreTake(jobMutex, portMAX_DELAY) != pdTRUE)
+        return false;
+    xSemaphoreTake(jobDone, 0);
+    portENTER_CRITICAL(&lock);
+    jobFn  = fn;
+    jobCtx = ctx;
+    portEXIT_CRITICAL(&lock);
+    xTaskNotifyGive(task);
+    xSemaphoreTake(jobDone, portMAX_DELAY);  // the SD task always finishes a job (card errors end it early)
+    const bool ok = jobResult;
+    xSemaphoreGive(jobMutex);
+    return ok;
+}
+
+bool mounted()
+{
+    portENTER_CRITICAL(&lock);
+    const bool m = shared.present && shared.error == nullptr && !shared.busy;
+    portEXIT_CRITICAL(&lock);
+    return m;
+}
+
+uint32_t freeSpaceMB()
+{
+    portENTER_CRITICAL(&lock);
+    const uint32_t f = shared.freeMB;
+    portEXIT_CRITICAL(&lock);
+    return f;
+}
+
+namespace
+{
+bool freeJob(void *)
+{
+    const uint32_t f = freeMB();
+    portENTER_CRITICAL(&lock);
+    shared.freeMB = f;
+    portEXIT_CRITICAL(&lock);
+    return true;
+}
+}  // namespace
+
+void refreshFreeSpace()
+{
+    job(freeJob, nullptr);
+}
+
+bool formatting()
+{
+    portENTER_CRITICAL(&lock);
+    const bool b = shared.busy;
+    portEXIT_CRITICAL(&lock);
+    return b;
+}
+
+uint32_t reserveSessionSeq()
+{
+    portENTER_CRITICAL(&lock);
+    const uint32_t seq = nextSession >= 1 && nextSession <= kSessionSeqMax ? nextSession++ : 0;
+    portEXIT_CRITICAL(&lock);
+    return seq;
+}
+
 bool begin()
 {
+    jobMutex = xSemaphoreCreateMutex();
+    jobDone  = xSemaphoreCreateBinary();
+    if (jobMutex == nullptr || jobDone == nullptr)
+        return false;
     esp_log_level_set("sdmmc_init", ESP_LOG_NONE);  // a probe with no card fails card init every kSdProbeMs; our own lines say what happened
     return xTaskCreatePinnedToCore(run, "sd", kStack, nullptr, kPrio, &task, kCore) == pdPASS;
 }

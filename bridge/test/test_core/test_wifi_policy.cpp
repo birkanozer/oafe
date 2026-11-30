@@ -149,11 +149,16 @@ TEST(WifiPolicyTest, LastNetworkRemovedStopsStation)
 
 namespace
 {
-// linked implies busy (the driver holds a connection)
-JoinInputs j(uint32_t now, bool linked = false, bool assoc = false, bool quiet = true, bool apClients = false,
-             bool moving = false)
+// Access point down (Off, Auto before its fallback); linked implies busy (the driver holds a connection)
+JoinInputs j(uint32_t now, bool linked = false, bool assoc = false, bool quiet = true, bool moving = false)
 {
-    return JoinInputs{linked, assoc || linked, quiet && !moving, moving, apClients, now};
+    return JoinInputs{linked, assoc || linked, quiet && !moving, moving, false, false, now};
+}
+// Access point up (auto-join)
+JoinInputs ap(uint32_t now, bool clients = false, bool linked = false, bool assoc = false, bool quiet = true,
+              bool moving = false)
+{
+    return JoinInputs{linked, assoc || linked, quiet && !moving, moving, clients, true, now};
 }
 }  // namespace
 
@@ -186,25 +191,20 @@ TEST(JoinCycleTest, LinkDropStartsRoundAtOnce)
     c.step(j(1000));
     c.step(j(2000, true));
     ASSERT_TRUE(c.linked());
-    EXPECT_EQ(c.step(j(3000, false, true, true, true)), JoinAction::Drop);  // stops the driver retrying on its own
-    EXPECT_EQ(c.step(j(3001, false, false, true, true)), JoinAction::Scan);  // at once, even with access point clients
+    EXPECT_EQ(c.step(j(3000, false, true)), JoinAction::Drop);  // stops the driver retrying on its own
+    EXPECT_EQ(c.step(j(3001)), JoinAction::Scan);              // at once
 }
 
-TEST(JoinCycleTest, RoundsAreSpacedAndStopWithApClients)
+TEST(JoinCycleTest, RoundsAreSpacedWhileApDown)
 {
     JoinCycle c;
-    EXPECT_EQ(c.step(j(0, false, false, true, true)), JoinAction::Scan);  // boot scans even with clients
+    EXPECT_EQ(c.step(j(0)), JoinAction::Scan);  // boot scans at once: the station is the only way in
     c.scanned(nullptr, 0);  // nothing saved in range (or the scan failed)
     EXPECT_EQ(c.step(j(cfg::kScanRetryMs - 1)), JoinAction::None);
     EXPECT_EQ(c.step(j(cfg::kScanRetryMs)), JoinAction::Scan);
     c.scanned(nullptr, 0);
-    const uint32_t t = cfg::kScanRetryMs;
-    for (uint32_t k = 1; k < 30; ++k)  // a long GoTo looks quiet after 5 s: no periodic scan under AP clients
-        EXPECT_EQ(c.step(j(t + k * cfg::kScanRetryMs, false, false, true, true)), JoinAction::None);
-    c.restart();  // a list edit still scans
-    EXPECT_EQ(c.step(j(t + 31 * cfg::kScanRetryMs, false, false, true, true)), JoinAction::Scan);
-    c.scanned(nullptr, 0);
-    EXPECT_EQ(c.step(j(t + 32 * cfg::kScanRetryMs)), JoinAction::Scan);  // clients gone: periodic again
+    c.restart();  // a list edit scans at once
+    EXPECT_EQ(c.step(j(cfg::kScanRetryMs + 1)), JoinAction::Scan);
 }
 
 TEST(JoinCycleTest, NothingStartsWhileMountBusy)
@@ -231,12 +231,12 @@ TEST(JoinCycleTest, ScanAbortedWhenMountMoves)
     EXPECT_EQ(c.step(j(0)), JoinAction::Scan);
     EXPECT_EQ(c.step(j(300, false, false, false)), JoinAction::None);  // a read in flight (Stellarium poll): scan goes on
     EXPECT_TRUE(c.scanning());
-    EXPECT_EQ(c.step(j(500, false, false, false, false, true)), JoinAction::StopScan);
+    EXPECT_EQ(c.step(j(500, false, false, false, true)), JoinAction::StopScan);
     EXPECT_FALSE(c.scanning());
     const uint8_t order[] = {0};
     c.scanned(order, 1);  // a late result of the aborted scan: ignored
-    EXPECT_EQ(c.step(j(600, false, false, false, true)), JoinAction::None);  // not quiet yet
-    EXPECT_EQ(c.step(j(5600, false, false, true, true)), JoinAction::Scan);  // retried once quiet, even with clients
+    EXPECT_EQ(c.step(j(600, false, false, false)), JoinAction::None);  // not quiet yet
+    EXPECT_EQ(c.step(j(5600)), JoinAction::Scan);                      // retried once quiet, no gap
 }
 
 TEST(JoinCycleTest, ListChangeDuringTryNeverUsesStaleIndex)
@@ -258,7 +258,7 @@ TEST(JoinCycleTest, RestartSkipsTheGap)
     c.scanned(nullptr, 0);
     EXPECT_EQ(c.step(j(100)), JoinAction::None);
     c.restart();  // a network was added from the page: scan now, not in 10 or 60 s
-    EXPECT_EQ(c.step(j(101, false, false, true, true)), JoinAction::Scan);
+    EXPECT_EQ(c.step(j(101)), JoinAction::Scan);
 }
 
 TEST(JoinCycleTest, RestartDropsLinkAndRescans)
@@ -328,4 +328,192 @@ TEST(JoinCycleTest, IdleAdoptsLateLinkAndIgnoresStrayScanResult)
     c.scanned(order, 1);  // not scanning: ignored
     EXPECT_EQ(c.step(j(0, true)), JoinAction::None);
     EXPECT_TRUE(c.linked());
+}
+
+// ---- auto-join: the access point is up (On, Auto after its fallback) ----
+
+TEST(JoinCycleTest, AutoJoinWaitsThenScansEveryMinute)
+{
+    JoinCycle c;
+    const uint32_t t0 = 5000;  // the cycle starts with the station, not at boot
+    EXPECT_EQ(c.step(ap(t0)), JoinAction::None);  // a phone may rejoin the access point first
+    EXPECT_EQ(c.step(ap(t0 + cfg::kAutoJoinFirstMs - 1)), JoinAction::None);
+    EXPECT_EQ(c.phase(), JoinPhase::Idle);
+    EXPECT_EQ(c.step(ap(t0 + cfg::kAutoJoinFirstMs)), JoinAction::Scan);
+    EXPECT_EQ(c.phase(), JoinPhase::Scanning);
+    c.scanned(nullptr, 0);
+    const uint32_t t1 = t0 + cfg::kAutoJoinFirstMs;
+    EXPECT_EQ(c.step(ap(t1 + cfg::kAutoJoinScanMs - 1)), JoinAction::None);
+    EXPECT_EQ(c.step(ap(t1 + cfg::kAutoJoinScanMs)), JoinAction::Scan);
+    const uint8_t order[] = {1};
+    c.scanned(order, 1);
+    EXPECT_EQ(c.phase(), JoinPhase::Joining);
+    EXPECT_EQ(c.step(ap(t1 + cfg::kAutoJoinScanMs + 2000)), JoinAction::Try);
+    EXPECT_EQ(c.net(), 1);
+    EXPECT_EQ(c.step(ap(t1 + cfg::kAutoJoinScanMs + 4000, false, true)), JoinAction::None);
+    EXPECT_TRUE(c.linked());
+    EXPECT_EQ(c.phase(), JoinPhase::Idle);
+    EXPECT_EQ(c.step(ap(t1 + 100 * cfg::kAutoJoinScanMs, false, true)), JoinAction::None);  // joined: no roaming scans
+}
+
+TEST(JoinCycleTest, AutoJoinNothingWhileApHasClients)
+{
+    JoinCycle c;
+    for (uint32_t t = 0; t < 10 * cfg::kAutoJoinScanMs; t += 1000)  // boot with a phone on the access point
+        ASSERT_EQ(c.step(ap(t, true)), JoinAction::None);
+    c.restart();  // a hotspot added from that phone: no scan while it is on the access point
+    const uint32_t t = 10 * cfg::kAutoJoinScanMs;
+    EXPECT_EQ(c.step(ap(t, true)), JoinAction::None);
+    EXPECT_EQ(c.step(ap(t + 1)), JoinAction::None);  // the phone left: wait for the first-scan delay
+    EXPECT_EQ(c.step(ap(t + cfg::kAutoJoinFirstMs - 1)), JoinAction::None);
+    EXPECT_EQ(c.step(ap(t + cfg::kAutoJoinFirstMs)), JoinAction::Scan);
+}
+
+TEST(JoinCycleTest, AutoJoinLostLinkWaitsForEmptyAp)
+{
+    JoinCycle c;
+    c.step(ap(0));
+    c.step(ap(cfg::kAutoJoinFirstMs));  // scan
+    const uint8_t order[] = {0};
+    c.scanned(order, 1);
+    c.step(ap(cfg::kAutoJoinFirstMs + 100));  // try
+    c.step(ap(cfg::kAutoJoinFirstMs + 200, false, true));
+    ASSERT_TRUE(c.linked());
+    const uint32_t t = 100000;
+    EXPECT_EQ(c.step(ap(t, true, true)), JoinAction::None);                // a phone joins the access point: the link stays
+    EXPECT_EQ(c.step(ap(t + 1000, true, false, true)), JoinAction::Drop);  // the link drops: stop the driver
+    EXPECT_EQ(c.step(ap(t + 2000, true)), JoinAction::None);               // no scan under that phone
+    EXPECT_EQ(c.step(ap(t + 3000)), JoinAction::None);                     // it left
+    EXPECT_EQ(c.step(ap(t + 3000 + cfg::kAutoJoinFirstMs)), JoinAction::Scan);
+
+    JoinCycle d;  // the link drops with the access point empty: a round at once
+    d.step(ap(0));
+    d.step(ap(cfg::kAutoJoinFirstMs));
+    d.scanned(order, 1);
+    d.step(ap(cfg::kAutoJoinFirstMs + 100));
+    d.step(ap(cfg::kAutoJoinFirstMs + 200, false, true));
+    EXPECT_EQ(d.step(ap(t, false, false, true)), JoinAction::Drop);
+    EXPECT_EQ(d.step(ap(t + 1)), JoinAction::Scan);
+}
+
+TEST(JoinCycleTest, AutoJoinClientAbortsScan)
+{
+    JoinCycle c;
+    c.step(ap(0));
+    EXPECT_EQ(c.step(ap(cfg::kAutoJoinFirstMs)), JoinAction::Scan);
+    EXPECT_EQ(c.step(ap(cfg::kAutoJoinFirstMs + 500, true)), JoinAction::StopScan);
+    EXPECT_EQ(c.phase(), JoinPhase::Idle);
+    const uint8_t order[] = {0};
+    c.scanned(order, 1);  // a late result of the aborted scan: ignored
+    const uint32_t t = 30000;
+    EXPECT_EQ(c.step(ap(t, true)), JoinAction::None);
+    EXPECT_EQ(c.step(ap(t + 1)), JoinAction::None);
+    EXPECT_EQ(c.step(ap(t + cfg::kAutoJoinFirstMs)), JoinAction::Scan);  // redone once the access point is empty again
+}
+
+TEST(JoinCycleTest, AutoJoinClientAbortsTryWithoutCountingIt)
+{
+    JoinCycle c;
+    const uint8_t order[] = {0, 1};
+    uint32_t t = 0;
+    c.step(ap(t));
+    for (int round = 0; round < cfg::kAutoJoinMaxFails + 2; ++round)
+    {
+        t += cfg::kAutoJoinFirstMs;
+        ASSERT_EQ(c.step(ap(t)), JoinAction::Scan);
+        c.scanned(order, 2);
+        ASSERT_EQ(c.step(ap(t + 100)), JoinAction::Try);
+        ASSERT_EQ(c.net(), 0);  // never backed off: an abort is not a failure
+        EXPECT_EQ(c.step(ap(t + 200, true, false, true)), JoinAction::Drop);  // a phone joins the access point
+        EXPECT_EQ(c.step(ap(t + 300, true)), JoinAction::None);               // round over: net 1 not tried
+        EXPECT_EQ(c.phase(), JoinPhase::Idle);
+        t += 300;
+    }
+}
+
+TEST(JoinCycleTest, AutoJoinBacksOffAFailingNetwork)
+{
+    JoinCycle c;
+    const uint8_t order[] = {0, 1};
+    c.step(ap(0));
+    uint32_t t = cfg::kAutoJoinFirstMs;
+    for (int round = 0; round < cfg::kAutoJoinMaxFails; ++round, t += cfg::kAutoJoinScanMs)
+    {
+        ASSERT_EQ(c.step(ap(t)), JoinAction::Scan);
+        c.scanned(order, 1);
+        ASSERT_EQ(c.step(ap(t + 100)), JoinAction::Try);
+        ASSERT_EQ(c.net(), 0);
+        ASSERT_EQ(c.step(ap(t + 100 + cfg::kJoinTimeoutMs)), JoinAction::Drop);  // timed out: counts
+        ASSERT_EQ(c.step(ap(t + 200 + cfg::kJoinTimeoutMs)), JoinAction::None);  // round over
+    }
+    const uint32_t lastFail = t - cfg::kAutoJoinScanMs + 100 + cfg::kJoinTimeoutMs;
+    ASSERT_EQ(c.step(ap(t)), JoinAction::Scan);
+    c.scanned(order, 2);
+    EXPECT_EQ(c.step(ap(t + 100)), JoinAction::Try);
+    EXPECT_EQ(c.net(), 1);  // 0 is backed off
+    c.tryFailed();          // refused at once: does not count
+    EXPECT_EQ(c.step(ap(t + 101)), JoinAction::Drop);
+    EXPECT_EQ(c.step(ap(t + 102)), JoinAction::None);
+
+    t = lastFail + cfg::kAutoJoinBackoffMs;  // backoff over: one more try
+    ASSERT_EQ(c.step(ap(t)), JoinAction::Scan);
+    c.scanned(order, 2);
+    EXPECT_EQ(c.step(ap(t + 100)), JoinAction::Try);
+    EXPECT_EQ(c.net(), 0);
+    EXPECT_EQ(c.step(ap(t + 100 + cfg::kJoinTimeoutMs)), JoinAction::Drop);  // fails again: backed off again at once
+    EXPECT_EQ(c.step(ap(t + 200 + cfg::kJoinTimeoutMs)), JoinAction::Try);
+    EXPECT_EQ(c.net(), 1);
+    EXPECT_EQ(c.step(ap(t + 300 + cfg::kJoinTimeoutMs, false, true)), JoinAction::None);  // joined
+    EXPECT_TRUE(c.linked());
+
+    c.listChanged();  // e.g. the pass of 0 was fixed: the backoff is forgotten
+    c.restart();
+    t += 100000;
+    EXPECT_EQ(c.step(ap(t, false, true)), JoinAction::Drop);
+    ASSERT_EQ(c.step(ap(t + 1)), JoinAction::Scan);
+    c.scanned(order, 2);
+    EXPECT_EQ(c.step(ap(t + 100)), JoinAction::Try);
+    EXPECT_EQ(c.net(), 0);
+}
+
+TEST(JoinCycleTest, NoBackoffWhileApDown)
+{
+    JoinCycle c;
+    const uint8_t order[] = {0};
+    uint32_t t = 0;
+    for (int round = 0; round < cfg::kAutoJoinMaxFails + 2; ++round, t += cfg::kScanRetryMs + cfg::kJoinTimeoutMs)
+    {
+        ASSERT_EQ(c.step(j(t)), JoinAction::Scan);
+        c.scanned(order, 1);
+        ASSERT_EQ(c.step(j(t + 100)), JoinAction::Try);  // the only way in: always tried
+        ASSERT_EQ(c.step(j(t + 100 + cfg::kJoinTimeoutMs)), JoinAction::Drop);
+    }
+}
+
+TEST(JoinCycleTest, AutoFallbackStartsTheFirstScanWait)
+{
+    JoinCycle c;  // Own WiFi Auto: station alone first, then the access point comes up
+    EXPECT_EQ(c.step(j(0)), JoinAction::Scan);
+    c.scanned(nullptr, 0);
+    EXPECT_EQ(c.step(j(cfg::kScanRetryMs)), JoinAction::Scan);
+    c.scanned(nullptr, 0);
+    const uint32_t t = cfg::kStaTimeoutMs;
+    EXPECT_EQ(c.step(ap(t)), JoinAction::None);  // access point up: phones get the first-scan delay to join it
+    EXPECT_EQ(c.step(ap(t + cfg::kAutoJoinFirstMs - 1)), JoinAction::None);
+    EXPECT_EQ(c.step(ap(t + cfg::kAutoJoinFirstMs)), JoinAction::Scan);
+    c.scanned(nullptr, 0);
+    EXPECT_EQ(c.step(ap(t + cfg::kAutoJoinFirstMs + cfg::kScanRetryMs)), JoinAction::None);  // now a minute apart
+    EXPECT_EQ(c.step(ap(t + cfg::kAutoJoinFirstMs + cfg::kAutoJoinScanMs)), JoinAction::Scan);
+}
+
+TEST(JoinCycleTest, AutoJoinClientBeforeFirstTryEndsRound)
+{
+    JoinCycle c;
+    c.step(ap(0));
+    ASSERT_EQ(c.step(ap(cfg::kAutoJoinFirstMs)), JoinAction::Scan);
+    const uint8_t order[] = {0, 1};
+    c.scanned(order, 2);
+    EXPECT_EQ(c.step(ap(cfg::kAutoJoinFirstMs + 100, true)), JoinAction::None);  // a phone joined: no Try
+    EXPECT_EQ(c.phase(), JoinPhase::Idle);
+    EXPECT_EQ(c.step(ap(cfg::kAutoJoinFirstMs + 200)), JoinAction::None);  // round over, first-scan wait again
 }

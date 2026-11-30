@@ -13,7 +13,8 @@ enum class FieldKind : uint8_t
     Latitude,
     Longitude,
     Date,
-    Int
+    Int,
+    Angle2  // unsigned degrees with two decimals, in hundredths: "41.30" + degree sign
 };
 
 // Edits one value group by group (hours/minutes/seconds, sign/degrees/..., year/month/day).
@@ -22,7 +23,8 @@ class FieldEditor
 {
   public:
     // Time/RA: seconds 0..86399. Dec: arc-seconds +-324000. Latitude: +-324000, Longitude: +-648000
-    // (both edited in minutes, seconds dropped). Date: yyyy*10000+mm*100+dd. Int: min..max.
+    // (both edited in minutes, seconds dropped). Date: yyyy*10000+mm*100+dd. Int: min..max. Angle2: hundredths of a
+    // degree, min..max within 0..9099 (groups: degrees, hundredths).
     void begin(FieldKind kind, int32_t value, int32_t min = 0, int32_t max = 0);
     // Changes the selected group, wrapping inside its range; nothing carries into other groups.
     void turn(int8_t detents);

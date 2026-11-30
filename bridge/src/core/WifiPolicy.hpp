@@ -7,7 +7,7 @@
 
 // WiFi policy (docs/architecture.md section 6): Off = phone hotspot only, retried forever; On = own access point always;
 // Auto = hotspot first, own access point after 20 s without one, then it stays up until the next boot. JoinCycle picks
-// which saved hotspot the station joins.
+// which saved network the station joins, and when (beside a running access point too: auto-join).
 namespace bridge
 {
 struct WifiInputs
@@ -51,37 +51,49 @@ struct JoinInputs
     bool quiet;       // Arbiter::quiet: no client command and no recent motion (gates starting a scan or try)
     bool moving;      // Arbiter::moved: a motion command in the quiet window (aborts a running scan)
     bool apClients;   // phones on the own access point
+    bool apUp;        // the own access point runs (auto-join rules, below)
     uint32_t nowMs;
 };
 
 // Scan (the glue drops any association first), StopScan (abort it), Try saved network net(), Drop the connection.
 enum class JoinAction : uint8_t { None, Scan, StopScan, Try, Drop };
 
-// Station join rounds while it runs: scan, then try the saved hotspots the scan saw, in list order, each for
-// cfg::kJoinTimeoutMs; a dropped link starts a round at once. Scans and tries start only while the mount is quiet;
+// What the cycle does now (GET /api/info "join"): Joining from a scan's result until its round ends.
+enum class JoinPhase : uint8_t { Idle, Scanning, Joining };
+
+// Station join rounds while it runs: scan, then try the saved networks the scan saw, each for cfg::kJoinTimeoutMs,
+// straight to where the scan saw it; a dropped link starts a round. Scans and tries start only while the mount is quiet;
 // a scan is aborted when a motion command goes out (a phone's STOP must not wait for the radio to come back to its
-// channel), not for reads, so a client polling the mount does not block scans;
-// periodic rounds are cfg::kScanRetryMs apart and run only while the access point has no clients (with clients: boot,
-// a lost link, a list edit or an aborted scan only). After a drop the next
-// connect or scan waits until the driver is no longer busy, at most cfg::kWifiSettleMs.
+// channel), not for reads, so a client polling the mount does not block scans. After a drop the next connect or scan
+// waits until the driver is no longer busy, at most cfg::kWifiSettleMs.
+// - Access point down (Off, Auto before its fallback): the station is the only way in. Saved networks in list order,
+//   rounds cfg::kScanRetryMs apart, at once at boot, after a lost link or a list edit.
+// - Access point up (auto-join): a join moves the access point to the station's channel, so nothing starts while it has
+//   clients, and a client arriving aborts a running scan or try (StopScan / Drop, not counted as a failure). The first
+//   scan runs cfg::kAutoJoinFirstMs after the access point came up or its last client left, then cfg::kAutoJoinScanMs
+//   apart (a lost link or a list edit skips the gap). The glue hands over the strongest first above the floor
+//   (SavedNets::byRssi); a network whose join timed out cfg::kAutoJoinMaxFails times in a row is skipped for
+//   cfg::kAutoJoinBackoffMs after its last failure. Once joined nothing scans (no roaming).
 class JoinCycle
 {
   public:
     JoinAction step(const JoinInputs &in);  // one action per call, like WifiPolicy::step
-    // The scan ended: list indexes of the saved networks it saw, in list order (n 0 on a failed scan).
+    // The scan ended: list indexes of the saved networks it saw, in try order (n 0 on a failed scan).
     void scanned(const uint8_t *order, uint8_t n);
     void tryFailed();    // the connect for Try was refused: that try ends at once
-    void listChanged();  // the saved list changed: forget this round's indexes at once (the current try runs out)
+    void listChanged();  // the saved list changed: forget this round's indexes and the backoff at once (the try runs out)
     // Start a round now (after a list change): drops a link or try, next scan skips the gap. A running scan carries
     // on: its result is matched against the new list.
     void restart();
     bool scanning() const { return state_ == State::Scanning; }
     bool linked() const { return state_ == State::Linked; }
     uint8_t net() const { return order_[k_]; }  // after Try: the list index to join
+    JoinPhase phase() const;
 
   private:
     enum class State : uint8_t { Idle, Scanning, Next, Trying, Linked };
     JoinAction drop(uint32_t nowMs);
+    bool backedOff(uint8_t i, uint32_t nowMs) const;
 
     State state_ = State::Idle;
     uint8_t order_[cfg::kMaxSavedNets]{};
@@ -92,5 +104,12 @@ class JoinCycle
     bool failed_    = false;  // tryFailed(): the next step ends the try
     uint32_t scanMs_  = 0;    // last scan start
     uint32_t sinceMs_ = 0;    // try start or drop
+    // Auto-join (access point up)
+    bool started_     = false;
+    bool apUp_        = false;  // as at the last step
+    bool scannedIdle_ = false;  // a scan started since the access point came up or last had clients
+    uint32_t emptyMs_ = 0;      // the access point came up or last had clients
+    uint8_t fails_[cfg::kMaxSavedNets]{};  // timed-out joins in a row, by list index
+    uint32_t failMs_[cfg::kMaxSavedNets]{};
 };
 }  // namespace bridge

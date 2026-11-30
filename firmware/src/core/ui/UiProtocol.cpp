@@ -108,7 +108,7 @@ size_t formatSettingRow(char *out, size_t n, uint8_t id, const UiSettings &s)
     size_t len = 0;
     out[0] = '\0';
     bool ok = append(out, n, len, "%u,%c,%d,%d,%d,%d,%c,%s,%s|%s|%s", static_cast<unsigned>(id), kType[static_cast<uint8_t>(r.type)], r.min,
-                     r.max, r.def, s.get(sid), r.group == SettingGroup::Network ? 'N' : 'S', r.key, r.unit, uiText(r.label, Lang::EN),
+                     r.max, r.def, s.get(sid), "SNL"[static_cast<uint8_t>(r.group)], r.key, r.unit, uiText(r.label, Lang::EN),
                      uiText(r.label, Lang::TR));
     static const Lang kLangs[] = {Lang::EN, Lang::TR};
     for (const Lang lang : kLangs)
@@ -117,6 +117,7 @@ size_t formatSettingRow(char *out, size_t n, uint8_t id, const UiSettings &s)
         for (int v = r.min; ok && r.type != SettingType::Int && v <= r.max; ++v)
             ok = append(out, n, len, "%s%s", v == r.min ? "" : "/", settingChoice(sid, v, lang));
     }
+    ok = ok && append(out, n, len, "|%u", static_cast<unsigned>(r.decimals));  // appended field: value = digits / 10^decimals
     return ok ? len : 0;
 }
 

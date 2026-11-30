@@ -1,4 +1,4 @@
-#ifdef OAE_SELFTEST
+#if defined(OAE_SELFTEST) || defined(OAE_SESSIONTEST)
 
 #include "selftest/StNet.hpp"
 

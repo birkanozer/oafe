@@ -15,6 +15,7 @@
 #include "BridgeConfig.hpp"
 #include "core/CamApi.hpp"
 #include "hw/Sd.hpp"
+#include "hw/Session.hpp"
 #include "net/Http.hpp"
 #include "net/NetView.hpp"
 
@@ -65,6 +66,7 @@ struct Incoming
 } incoming;
 uint32_t fpsMs   = 0;
 uint8_t fpsCount = 0;
+bool inSession   = false;  // an imaging session holds the sensor (hw/Session): the live view refuses
 
 void notify()
 {
@@ -272,13 +274,13 @@ void capture()
     size_t len     = 0;
     bool frame     = false;
     uint8_t *copy  = nullptr;
-    int q          = quality;
-    // No frame at all = it overflowed the JPEG buffer (or the sensor hiccuped): coarser, up to kCamCaptureTries.
-    for (int attempt = 0; !frame && (q = camCaptureQuality(quality, attempt)) >= 0; ++attempt)
+    int q          = kCamQualityMin;
+    // Captures start at the finest quality (rule: photos at the sensor's best). No frame at all = it overflowed the
+    // JPEG buffer (or the sensor hiccuped): coarser, up to kCamCaptureTries.
+    for (int attempt = 0; !frame && (q = camCaptureQuality(kCamQualityMin, attempt)) >= 0; ++attempt)
     {
-        if (attempt > 0)
-            s->set_quality(s, q);
-        copy = copyFrame(switched || attempt > 0 ? cfg::kCamCaptureDrop : 0, len, frame);
+        s->set_quality(s, q);
+        copy = copyFrame(cfg::kCamCaptureDrop, len, frame);
     }
     if (s->status.quality != quality)
         s->set_quality(s, quality);
@@ -286,8 +288,8 @@ void capture()
         s->set_framesize(s, was);
     if (copy)
     {
-        if (q != quality)
-            Serial.printf("cam: capture at quality %d (%d did not fit the frame buffer)\n", q, quality);
+        if (q != kCamQualityMin)
+            Serial.printf("cam: capture at quality %d (finer did not fit the frame buffer)\n", q);
         sd::submitCapture(copy, len);  // the SD task writes and frees it
     }
     else
@@ -458,7 +460,7 @@ void serviceIncoming(uint32_t now)
     }
     const int fd = incoming.fd;
     incoming.fd  = -1;
-    if (verdict == StreamRequest::Ok && viewerFd < 0 && state() == CamState::Ready)
+    if (verdict == StreamRequest::Ok && viewerFd < 0 && state() == CamState::Ready && !inSession)
         startViewer(fd);
     else
         refuse(fd, verdict == StreamRequest::Ok          ? "503 Service Unavailable"
@@ -500,6 +502,48 @@ void streamFrame(uint32_t now)
     }
 }
 
+// Live view connections while a session waits for a frame: answered (503) instead of left in the backlog.
+void sessionIdle()
+{
+    if (listenFd >= 0)
+        serviceIncoming(millis());
+}
+
+// An imaging session: the live view stops, hw/Session runs the exposures with the sensor in RAW, then the live view
+// setup comes back with the user's settings.
+void runSession(const session::Job &job)
+{
+    portENTER_CRITICAL(&lock);
+    const CamStatus was = shared;
+    portEXIT_CRITICAL(&lock);
+    if (viewerFd >= 0)
+        dropViewer();
+    inSession = true;
+    session::capture(job, sessionIdle);
+    startCamera();
+    inSession = false;
+    CamSettings c{};
+    c.hasFramesize = true;
+    c.framesize    = was.framesize;
+    c.hasQuality   = true;
+    c.quality      = was.quality;
+    c.hasAec       = true;
+    c.aec          = was.aec;
+    c.hasExposure  = true;
+    c.exposure     = was.exposure;
+    c.hasAgc       = true;
+    c.agc          = was.agc;
+    c.hasGain      = true;
+    c.gain         = was.gain;
+    c.hasVflip     = true;
+    c.vflip        = was.vflip;
+    c.hasHmirror   = true;
+    c.hmirror      = was.hmirror;
+    portENTER_CRITICAL(&lock);
+    camMerge(pending, c);  // applied below in the same pass
+    portEXIT_CRITICAL(&lock);
+}
+
 // ponytail: the sensor free-runs into its buffers with no viewer too (the driver has no pause short of deinit); a slow
 // viewer delays settings, captures and autofocus frames by up to kCamFrameMs once, then it is dropped. Upgrade path:
 // esp_camera_deinit after a while without a viewer if the heat or current shows on the bench.
@@ -519,6 +563,9 @@ void run(void *)
         portEXIT_CRITICAL(&lock);
         if (init && state() != CamState::Ready)
             startCamera();
+        session::Job job;
+        if (state() == CamState::Ready && session::take(job))
+            runSession(job);
         if (state() == CamState::Ready)
         {
             applySettings();
@@ -574,6 +621,8 @@ esp_err_t postCam(httpd_req_t *req)
     case CamPostVerdict::Apply:
         break;
     }
+    if (session::active())
+        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"session\"}");
     portENTER_CRITICAL(&lock);
     camMerge(pending, c);  // the camera task applies it between frames
     portEXIT_CRITICAL(&lock);
@@ -588,6 +637,8 @@ esp_err_t postCapture(httpd_req_t *req)
         return ESP_FAIL;
     if (state() != CamState::Ready)
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
+    if (session::busy())
+        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     char file[24];
     switch (sd::reserveCapture(file, sizeof(file)))
     {
@@ -612,7 +663,7 @@ esp_err_t postCapture(httpd_req_t *req)
 uint8_t *grabJpeg(size_t &len, uint32_t timeoutMs)
 {
     len = 0;
-    if (grabDone == nullptr || state() != CamState::Ready)
+    if (grabDone == nullptr || state() != CamState::Ready || session::active())
         return nullptr;
     xSemaphoreTake(grabDone, 0);  // a give left by a request that timed out
     portENTER_CRITICAL(&lock);
@@ -627,6 +678,11 @@ uint8_t *grabJpeg(size_t &len, uint32_t timeoutMs)
     grabBuf    = nullptr;
     portEXIT_CRITICAL(&lock);
     return p;
+}
+
+void wake()
+{
+    notify();
 }
 
 bool ready()

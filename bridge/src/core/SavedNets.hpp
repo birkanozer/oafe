@@ -5,7 +5,8 @@
 
 #include "BridgeConfig.hpp"
 
-// The saved phone hotspots (up to cfg::kMaxSavedNets), in the user's order: the order is the join priority.
+// The saved phone hotspots (up to cfg::kMaxSavedNets), in the user's order: the join priority while the access point is
+// down; while it is up the strongest goes first and the order only breaks ties.
 namespace bridge
 {
 struct SavedNet
@@ -41,7 +42,9 @@ class SavedNets
     // Replaces the list; false (list empty) on a bad header. Entries that are invalid, duplicate or past the cap drop.
     bool fromBlob(const uint8_t *blob, size_t n);
 
-    // Saved networks the scan saw, as list indexes in list order (the priority; signal strength plays no part).
+    static constexpr int16_t kNotSeen = -32768;  // rssi[] entry of a saved network the scan did not see
+
+    // Saved networks the scan saw, as list indexes in list order (signal strength plays no part).
     // seen(ssid) says whether the scan saw that SSID. Returns how many indexes went to out (holds kMaxSavedNets).
     template <class Seen> uint8_t seenInOrder(Seen seen, uint8_t *out) const
     {
@@ -51,6 +54,9 @@ class SavedNets
                 out[k++] = i;
         return k;
     }
+    // Saved networks seen at minRssi or stronger, as list indexes, strongest first (ties in list order). rssi[i] is the
+    // strongest record of entry i (kNotSeen when not seen), for i < count(). Returns how many went to out.
+    uint8_t byRssi(const int16_t *rssi, int16_t minRssi, uint8_t *out) const;
 
   private:
     SavedNet nets_[cfg::kMaxSavedNets]{};

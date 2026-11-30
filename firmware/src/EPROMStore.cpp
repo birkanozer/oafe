@@ -9,6 +9,9 @@ POP_NO_WARNINGS
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3
     #include "core/storage/RaStepsMigration.hpp"
 #endif
+#if USE_LCD_UI == 1
+    #include "core/ui/UiSettings.hpp"  // storeSettingsBlock
+#endif
 
 // The platform-independant EEPROM class
 
@@ -1098,11 +1101,12 @@ bool EEPROMStore::getUiSettings(uint8_t *out, uint8_t n)
 
 void EEPROMStore::storeUiSettings(const uint8_t *in, uint8_t n)
 {
-    // Values first, the marker (byte 0) last: a write cut short on a blank store leaves no valid-looking block.
-    for (uint8_t i = n < UI_SETTINGS_BYTES ? n : UI_SETTINGS_BYTES; i-- > 0;)
-    {
-        updateUint8(static_cast<ItemAddress>(UI_SETTINGS_ADDR + i), in[i]);
-    }
+    // Values first, the marker (byte 0) last, cleared first on a layout change: a write cut short never leaves a valid-looking
+    // block over the wrong layout (core::storeSettingsBlock).
+    core::storeSettingsBlock(readUint8(static_cast<ItemAddress>(UI_SETTINGS_ADDR)),
+                             in,
+                             n < UI_SETTINGS_BYTES ? n : UI_SETTINGS_BYTES,
+                             [](uint8_t i, uint8_t v) { updateUint8(static_cast<ItemAddress>(UI_SETTINGS_ADDR + i), v); });
     commit();  // Complete the transaction
 }
 #endif

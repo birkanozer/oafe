@@ -192,6 +192,11 @@
 // Baseline configuration without gyro is valid
 #elif defined(ESP32) || defined(__AVR_ATmega2560__)
 // Gyro is supported on ESP32 and ATmega
+#elif BOARD == BOARD_STM32_MKS_ROBIN_E3
+    // MKS Robin E3: MPU-6050 on the RA housing for auto-level and RA home (adapters/LevelAdapter, needs the LCD UI)
+    #if USE_LCD_UI != 1
+        #error USE_GYRO_LEVEL on the MKS Robin E3 needs USE_LCD_UI (the calibration lives in the LCD settings table).
+    #endif
 #else
     #error Unsupported gyro configuration. Use at own risk.
 #endif

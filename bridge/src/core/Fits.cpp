@@ -1,0 +1,196 @@
+#include "core/Fits.hpp"
+
+#include <cstdio>
+#include <cstring>
+
+namespace bridge
+{
+namespace
+{
+struct Cards
+{
+    char *out;
+    size_t cap;
+    size_t n  = 0;
+    bool ok   = true;
+
+    // One 80-char card from `text` (cut at 80, space-padded).
+    void raw(const char *text)
+    {
+        if (n + kFitsCard > cap)
+        {
+            ok = false;
+            return;
+        }
+        const size_t len = std::strlen(text);
+        std::memset(out + n, ' ', kFitsCard);
+        std::memcpy(out + n, text, len < kFitsCard ? len : kFitsCard);
+        n += kFitsCard;
+    }
+    // Fixed format: the value right-justified in columns 11-30.
+    void value(const char *key, const char *v, const char *comment)
+    {
+        char card[96];
+        std::snprintf(card, sizeof(card), "%-8.8s= %20s / %s", key, v, comment ? comment : "");
+        raw(card);
+    }
+    void integer(const char *key, long v, const char *comment)
+    {
+        char s[24];
+        std::snprintf(s, sizeof(s), "%ld", v);
+        value(key, s, comment);
+    }
+    void real(const char *key, double v, const char *comment)
+    {
+        char s[24];
+        std::snprintf(s, sizeof(s), "%.6G", v);
+        if (!std::strpbrk(s, ".E"))  // a FITS real needs a decimal point
+            std::strcat(s, ".");
+        value(key, s, comment);
+    }
+    // A string value: quoted from column 11, at least 8 chars inside the quotes, cut at 68.
+    void text(const char *key, const char *v, const char *comment)
+    {
+        for (const char *p = v; *p; ++p)
+            if (*p == '\'' || *p < 0x20 || *p > 0x7E)
+                ok = false;
+        char card[128];
+        std::snprintf(card, sizeof(card), "%-8.8s= '%-8.68s' / %s", key, v, comment ? comment : "");
+        raw(card);
+    }
+};
+}  // namespace
+
+size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
+{
+    if ((h.bitpix != 16 && h.bitpix != -32) || h.width <= 0 || h.height <= 0 || h.exptime < 0 || out == nullptr)
+        return 0;
+    Cards c{out, cap};
+    c.value("SIMPLE", "T", "FITS standard");
+    c.integer("BITPIX", h.bitpix, h.bitpix == 16 ? "16-bit integers" : "32-bit floats");
+    c.integer("NAXIS", 2, "2D image");
+    c.integer("NAXIS1", h.width, "width");
+    c.integer("NAXIS2", h.height, "height");
+    if (h.bitpix == 16)
+    {
+        c.real("BZERO", 32768, "unsigned 16-bit");
+        c.real("BSCALE", 1, "");
+        c.integer("DATAMIN", 0, "8-bit sensor ADU << 8");
+        c.integer("DATAMAX", 65280, "");
+    }
+    else
+    {
+        c.real("DATAMIN", 0, "mean 8-bit ADU / 255");
+        c.real("DATAMAX", 1, "");
+    }
+    c.real("EXPTIME", h.exptime, h.stackCount > 0 ? "s, one frame" : "s");
+    c.real("EXPOSURE", h.exptime, "s");
+    c.integer("GAIN", h.gain, "sensor gain multiplier (x1..x16)");
+    if (h.dateObs && *h.dateObs)
+        c.text("DATE-OBS", h.dateObs, "UTC, start (phone time)");
+    if (h.object && *h.object)
+        c.text("OBJECT", h.object, "");
+    if (h.bayer && *h.bayer)
+    {
+        c.text("BAYERPAT", h.bayer, "CFA pattern, top-left first");
+        c.integer("XBAYROFF", 0, "");
+        c.integer("YBAYROFF", 0, "");
+        c.text("ROWORDER", "TOP-DOWN", "");
+    }
+    c.text("IMAGETYP", h.imageType ? h.imageType : "LIGHT", "");
+    if (h.stackCount > 0)
+        c.integer("STACKCNT", h.stackCount, "frames in the mean");
+    c.text("INSTRUME", h.instrument ? h.instrument : "OAE OV5640", "");
+    c.text("SWCREATE", h.software ? h.software : "OAE bridge", "");
+    c.raw("END");
+    if (!c.ok)
+        return 0;
+    const size_t total = c.n + fitsPadding(c.n);
+    if (total > cap)
+        return 0;
+    std::memset(out + c.n, ' ', total - c.n);
+    return total;
+}
+
+size_t fitsPadding(size_t dataBytes)
+{
+    return (kFitsBlock - dataBytes % kFitsBlock) % kFitsBlock;
+}
+
+void fitsRow16(const uint8_t *adu, size_t n, uint8_t *out)
+{
+    for (size_t i = 0; i < n; ++i)
+    {
+        // (adu << 8) - 32768 as a big-endian int16: high byte adu ^ 0x80, low byte 0.
+        out[2 * i]     = static_cast<uint8_t>(adu[i] ^ 0x80);
+        out[2 * i + 1] = 0;
+    }
+}
+
+void fitsRowF32(const float *v, size_t n, uint8_t *out)
+{
+    for (size_t i = 0; i < n; ++i)
+    {
+        uint32_t b;
+        std::memcpy(&b, &v[i], 4);
+        out[4 * i]     = static_cast<uint8_t>(b >> 24);
+        out[4 * i + 1] = static_cast<uint8_t>(b >> 16);
+        out[4 * i + 2] = static_cast<uint8_t>(b >> 8);
+        out[4 * i + 3] = static_cast<uint8_t>(b);
+    }
+}
+
+bool fitsCard(const char *hdr, size_t n, const char *key, char *out, size_t cap)
+{
+    const size_t klen = std::strlen(key);
+    if (klen == 0 || klen > 8 || cap == 0)
+        return false;
+    for (size_t i = 0; i + kFitsCard <= n; i += kFitsCard)
+    {
+        const char *c = hdr + i;
+        if (std::strncmp(c, "END     ", 8) == 0)
+            return false;
+        if (std::strncmp(c, key, klen) != 0 || (klen < 8 && c[klen] != ' ') || c[8] != '=')
+            continue;
+        const char *v   = c + 10;
+        const char *end = c + kFitsCard;
+        while (v < end && *v == ' ')
+            ++v;
+        const char *stop;
+        if (v < end && *v == '\'')
+        {
+            ++v;
+            stop = static_cast<const char *>(std::memchr(v, '\'', static_cast<size_t>(end - v)));
+            if (stop == nullptr)
+                return false;
+            while (stop > v && stop[-1] == ' ')
+                --stop;
+        }
+        else
+        {
+            stop = v;
+            while (stop < end && *stop != ' ' && *stop != '/')
+                ++stop;
+        }
+        const size_t len = static_cast<size_t>(stop - v);
+        if (len >= cap)
+            return false;
+        std::memcpy(out, v, len);
+        out[len] = '\0';
+        return true;
+    }
+    return false;
+}
+
+bool fitsDate(const char *t, char *out, size_t cap)
+{
+    // YYYYMMDDTHHMMSSZ
+    if (t == nullptr || std::strlen(t) != 16 || t[8] != 'T' || t[15] != 'Z')
+        return false;
+    for (int i = 0; i < 15; ++i)
+        if (i != 8 && (t[i] < '0' || t[i] > '9'))
+            return false;
+    const int n = std::snprintf(out, cap, "%.4s-%.2s-%.2sT%.2s:%.2s:%.2s", t, t + 4, t + 6, t + 9, t + 11, t + 13);
+    return n == 19 && static_cast<size_t>(n) < cap;
+}
+}  // namespace bridge

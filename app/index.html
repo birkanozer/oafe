@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -47,14 +47,17 @@
 
   <section data-page="point">
     <h2 data-t="ptCoords"></h2>
-    <label><span data-t="ra"></span><input id="ptRa" inputmode="decimal" autocomplete="off" placeholder="12:34:56"></label>
-    <label><span data-t="dec"></span><input id="ptDec" inputmode="decimal" autocomplete="off" placeholder="+45:30:00"></label>
+    <div class="row">
+      <label><span data-t="ra"></span><input id="ptRa" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="12:34:56"></label>
+      <label><span data-t="dec"></span><input id="ptDec" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="+45:30:00"></label>
+    </div>
     <p class="hint" data-t="ptNow"></p>
     <button id="ptCheck" type="button" data-t="ptCheck"></button>
     <h2 data-t="ptCatalog"></h2>
     <input id="ptSearch" type="search" autocomplete="off" spellcheck="false">
     <label class="inline"><input id="ptUp" type="checkbox" checked> <span data-t="ptUpOnly"></span></label>
     <ul id="ptList" class="list"></ul>
+    <div class="sheet">
     <div id="ptConfirm" class="card" hidden>
       <h2 id="ptName"></h2>
       <dl class="grid" id="ptInfo"></dl>
@@ -66,6 +69,7 @@
       </div>
     </div>
     <p id="ptMsg" class="msg" role="status"></p>
+    </div>
   </section>
 
   <section data-page="adjust">
@@ -94,7 +98,7 @@
           <button type="button" id="fcOut" data-t="fcOut"></button>
         </div>
         <form id="fcTo" class="row" autocomplete="off">
-          <input id="fcTarget" type="number" inputmode="numeric" min="0">
+          <label><span data-t="fcTarget"></span><input id="fcTarget" type="number" inputmode="numeric" min="0"></label>
           <button type="submit" data-t="fcGo"></button>
           <button type="button" id="fcZero" data-t="fcZero"></button>
         </form>
@@ -139,6 +143,20 @@
       <label class="inline"><input id="camHmirror" type="checkbox"> <span data-t="camHmirror"></span></label>
     </div>
     <p id="camInfo" class="hint"></p>
+    <h2 data-t="sesTitle"></h2>
+    <p class="hint" data-t="sesHint"></p>
+    <div id="sesCtl">
+      <label><span data-t="sesExp"></span><input id="sesExp" type="number" min="0.01" max="50" step="0.01" value="2" inputmode="decimal"></label>
+      <label><span data-t="sesCount"></span><input id="sesCount" type="number" min="1" max="999" step="1" value="10" inputmode="numeric"></label>
+      <label><span data-t="sesGain"></span><input id="sesGain" type="number" min="1" max="16" step="1" value="1" inputmode="numeric"></label>
+      <label><span data-t="sesTarget"></span><input id="sesTarget" type="text" maxlength="16" autocapitalize="characters" spellcheck="false"></label>
+    </div>
+    <div class="row">
+      <button id="sesStart" type="button" data-t="sesStart"></button>
+      <button id="sesStop" type="button" data-t="sesStop" hidden></button>
+    </div>
+    <p id="sesMsg" class="msg" role="status"></p>
+    <div class="live"><img id="sesImg" alt=""></div>
   </section>
 
   <section data-page="settings">
@@ -158,8 +176,8 @@
       </div>
       <p class="hint" data-t="suLocHint"></p>
       <form id="suSite" autocomplete="off">
-        <label><span data-t="suLat"></span><input id="suLat" inputmode="decimal" placeholder="41.0082"></label>
-        <label><span data-t="suLon"></span><input id="suLon" inputmode="decimal" placeholder="28.9784"></label>
+        <label><span data-t="suLat"></span><input id="suLat" autocapitalize="none" spellcheck="false" placeholder="41.0082"></label>
+        <label><span data-t="suLon"></span><input id="suLon" autocapitalize="none" spellcheck="false" placeholder="28.9784"></label>
         <button type="submit" data-t="suTyped"></button>
       </form>
       <div id="suConfirm" class="card" hidden>
@@ -170,6 +188,20 @@
         </div>
       </div>
       <p id="suMsg" class="msg" role="status"></p>
+      <h2 data-t="lvTitle"></h2>
+      <dl class="grid" id="lvGrid"></dl>
+      <div class="row">
+        <button id="lvSeq" type="button" data-t="lvSeq"></button>
+        <button id="lvAlt" type="button" data-t="lvAlt"></button>
+        <button id="lvRa" type="button" data-t="lvRa"></button>
+      </div>
+      <form id="lvCal" autocomplete="off">
+        <label><span data-t="lvKnown"></span><input id="lvKnown" inputmode="decimal" placeholder="41.00"></label>
+        <button type="submit" data-t="lvCalibrate"></button>
+      </form>
+      <p class="hint" data-t="lvHint"></p>
+      <div id="rowsL" class="rows"></div>
+      <p id="lvMsg" class="msg" role="status"></p>
     </div>
 
     <div data-sub="mount">
@@ -183,6 +215,7 @@
         <dt data-t="mode"></dt><dd id="mode">-</dd>
         <dt data-t="ip"></dt><dd id="ip">-</dd>
         <dt data-t="ssid"></dt><dd id="ssid">-</dd>
+        <dt data-t="staLink"></dt><dd id="staLine">-</dd>
       </dl>
       <div id="rowsN" class="rows"></div>
       <h2 data-t="netsTitle"></h2>
@@ -233,7 +266,17 @@
     <div class="row"><button id="askYes" type="button"></button><button id="askNo" type="button" data-t="cancel"></button></div>
   </div>
 </div>
-<footer class="stopbar"><button id="stop" type="button" data-t="stop"></button></footer>
+<footer class="dock">
+  <button id="stop" type="button" data-t="stop"></button>
+  <nav class="tabbar">
+    <a href="#menu" data-t="menu"></a>
+    <a href="#status" data-t="pStatus"></a>
+    <a href="#point" data-t="pPoint"></a>
+    <a href="#adjust" data-t="pAdjust"></a>
+    <a href="#camera" data-t="pCamera"></a>
+    <a href="#settings" data-t="pSettings"></a>
+  </nav>
+</footer>
 <script type="module" src="app.js"></script>
 </body>
 </html>

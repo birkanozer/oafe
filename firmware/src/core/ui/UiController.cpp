@@ -101,6 +101,16 @@ bool UiController::applySetting(SettingId id, int v)
     return true;
 }
 
+bool UiController::applyLevelCalibration(int altOfs, int raZero)
+{
+    if (!UiSettings::inRange(SettingId::LevelAltOfs, altOfs) || !UiSettings::inRange(SettingId::LevelRaZero, raZero))
+        return false;
+    _settings.set(SettingId::LevelAltOfs, altOfs);
+    _settings.set(SettingId::LevelRaZero, raZero);
+    _settings.setLevelCalibrated(true);
+    return true;
+}
+
 // ---- actions ----
 
 void UiController::push(UiAction::Kind k, int32_t a, int32_t b)
@@ -120,7 +130,7 @@ void UiController::push(UiAction::Kind k, int32_t a, int32_t b)
     }
     _queue[_qCount++] = {k, a, b};
     using K = UiAction::Kind;
-    if (k == K::Goto || k == K::GoHome || k == K::Park || k == K::MoveSteps)
+    if (k == K::Goto || k == K::GoHome || k == K::Park || k == K::MoveSteps || k == K::LevelStart)
         _motionPushed = true;
 }
 
@@ -470,6 +480,10 @@ void UiController::holdScreen()
             _screen = Screen::Settings;
             _sel = kDriversRow;
             break;
+        case Screen::Level:  // back to its row
+            _screen = Screen::Settings;
+            _sel = kLevelRow;
+            break;
         case Screen::AdjustOptions:  // on the Axis row axis
             _screen = Screen::Adjust;
             break;
@@ -504,6 +518,7 @@ void UiController::turnScreen(int8_t detents, uint32_t nowMs)
         case Screen::Setup:
         case Screen::Settings:
         case Screen::AdjustOptions:
+        case Screen::Level:
         {
             Item it[kItems];
             const int s = _sel + detents, n = items(it);
@@ -650,6 +665,18 @@ bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
         !moving() && !_motionPushed)
         push(UiAction::Kind::SetSupplyVoltage, m.supplyAuto);
 
+    // A level run or calibration ended (from here or LX200): its word once in the bottom bar, the first tick only records.
+    if (!_lvlSeen || m.level.outcomes != _lvlOutcomes)
+    {
+        if (_lvlSeen)
+        {
+            showMessage(levelWord(), kMessageMs, nowMs);
+            push(m.level.result == 2 ? UiAction::Kind::Beep : UiAction::Kind::BeepError);  // 2 = LevelResult::Done
+        }
+        _lvlSeen = true;
+        _lvlOutcomes = m.level.outcomes;
+    }
+
     if (_stepLatch && (mountMoving() || !within(nowMs, _stepMs, kStepLatchMs)))  // the snapshot caught up, or the move was too short to show
         _stepLatch = false;
     if (_focusLatch && (m.focusMoving || mountMoving() || !within(nowMs, _stepMs, kStepLatchMs)))  // mountMoving: the Robin's own focus
@@ -760,6 +787,7 @@ void UiController::renderScreen(Canvas &c) const
         case Screen::Setup:
         case Screen::Settings:
         case Screen::AdjustOptions:
+        case Screen::Level:
             renderList(c);
             break;
         case Screen::Adjust:
@@ -902,9 +930,9 @@ void UiController::renderMenu(Canvas &c) const
 
 // List screen: header, up to five 6x10 rows (four while the bottom bar shows), selection bar,
 // locked rows dotted, scrollbar when the rows do not fit.
-void UiController::list(Canvas &c, TextId title, const Item *it, uint8_t n, uint8_t sel) const
+void UiController::list(Canvas &c, TextId title, const Item *it, uint8_t n, uint8_t sel, const char *right) const
 {
-    header(c, t(title), nullptr);
+    header(c, t(title), right);
     const bool barShown = stopBar() || messageActive();
     const int vis = barShown ? 4 : 5;  // the bottom bar covers the fifth row
     const int top = sel < vis ? 0 : sel - vis + 1;

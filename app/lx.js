@@ -16,7 +16,7 @@ export function shapeOf(cmd) {
   if (/^:(S[rdtgGLYH]|MX|MT|hZ)/.test(cmd)) return "1";
   return "#"; // :G..., :X..., :CM#
 }
-const isMotion = (cmd) => /^:(M|h[FP]|F[+-])/.test(cmd);
+const isMotion = (cmd) => /^:(M|h[FP]|F[+-]|XL[AHR]#)/.test(cmd);
 
 let sock = null, buf = "", timer = 0, backoff = 500, fast = 0;
 // Stops that must reach the bridge: written at once and again first on every open socket, until the reply to a command

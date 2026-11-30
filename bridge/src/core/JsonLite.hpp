@@ -19,6 +19,10 @@ bool jsonEscape(const char *in, char *out, size_t cap);
 // exponent or leading '+'). A string, true/false/null or any other number there makes it false.
 bool jsonFlatInt(const char *json, size_t n, const char *key, long &out, bool &found);
 
+// Like jsonFlatInt for a plain decimal: optional '-', 1..6 digits, optionally '.' and 1..6 digits (no exponent, no
+// leading '+' or '.').
+bool jsonFlatDecimal(const char *json, size_t n, const char *key, double &out, bool &found);
+
 // Like jsonFlatString for a key whose value is true or false.
 bool jsonFlatBool(const char *json, size_t n, const char *key, bool &out, bool &found);
 }  // namespace bridge

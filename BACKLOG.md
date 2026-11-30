@@ -6,6 +6,36 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Next
 
+- **Next round: plate solving and autoguiding (user 2026-11-30).** The MPU-6050 sets the polar axis to ~0.1-0.3 deg and
+  the steppers track at sidereal rate, but neither can see where the telescope really points or correct drift. Both
+  come from the camera (OV5640 behind the 12.5 mm eyepiece: ~1 deg field, ~1.4"/px).
+  - **Plate solving:** star centroids from a frame (the stacker and autofocus already find stars) matched against a
+    star catalog to get the real RA/DEC and field rotation, then sync the Robin (`:CM`) and correct GoTo errors. Near
+    solving only (the mount's own position is the hint, search a few degrees around it); a small catalog cut
+    (Tycho-2 / Gaia to ~mag 11-12 around the field size) on the SD card. Decide where it runs: the ESP32 (PSRAM,
+    catalog on SD) or the phone (JS, faster, but needs the frame). Use it for polar alignment too (solve at two RA
+    positions, show the azimuth/altitude error to turn the knobs; the ALT part can drive the ALT motor).
+  - **Autoguiding:** measure a guide star's drift every few seconds and send pulse-guide corrections to the Robin
+    (LX200 `:Mg<dir><ms>#`, OAT supports them; ReplyShape rows and the arbiter must allow them while imaging). One
+    camera does imaging and guiding, so guide between short frames (frame-to-frame offsets from the session's star
+    centroids) or from fast crops of the live stream between exposures; RA and DEC gains, min/max pulse, star-lost
+    handling, guiding graph on the phone. STOP and disconnect rules as for other runs.
+  - Builds on the camera-stack session pipeline (v0.12.0) and needs a night sky for the bench test.
+- **robin-level bench test (MPU-6050 on the RA housing, docs/wiring.md).** Flash robin_e3 (a local
+  `Configuration_local_robin_e3.hpp` copied from an older example needs `USE_GYRO_LEVEL 1`).
+  1. Without the sensor: boot, jog and GoTo as before; Settings > Level shows No sensor, its runs refuse; `:XLGS#` gives
+     `0,0.00,0.00,0,0,0#`. Plug it in: it shows within ~5 s.
+  2. I²C: the AT24C32 still works (change a setting, power-cycle, it stays) with the MPU on the bus.
+  3. Readout: tilt the RA housing by hand; ALT stays put while RA turns (within ~0.3 deg), the RA angle follows.
+  4. Calibrate at the home mark with an inclinometer or a phone level app on the polar axis; ALT and RA read the
+     typed angle and 0.00.
+  5. Home RA from about 20 deg each side: ends at the mark (check by eye), RA home set; first move goes the right way or
+     the run flips once.
+  6. Level ALT from 2-3 deg off: ends within the tolerance of |latitude|; time per degree (~19 s expected); direction
+     right or flipped once. Calibrate once more, then Level ALT again.
+  7. Home + level (LCD, phone `:XLR#`), and STOP mid-run from the LCD, the phone and `:Q#` each: stops at once, Stopped.
+  8. A GoTo or `:MXr` sent from another client mid-run ends it (Stopped); tracking on refuses a start.
+  9. Temperature drift: read ALT at the start and end of a night, note the change.
 - **v0.11.0 bench test (Robin flashed; the bridge was only self-tested over USB).**
   - Robin over the bridge: `:XU#`, `:XCN#`/`:XCL`/`:XCS`, `:MS` refusals, the Polar alt row on the LCD Setup screen, the
     Drivers footer, RA moving 15° in 1 h, no skips in Adjust and GoTo (if AZ still skips: `AZ_STEPPER_SPEED` 400 → ~250,
@@ -14,10 +44,31 @@ file. Slices and their order: `docs/architecture.md` §8.
     WiFi dropped mid-hold, the automatic clock, the GPS hop after enabling Pages, catalog spot checks.
   - Focus motor direction and `kFocusInvert`, LCD focus moves over `:XNF`, autofocus on a real star with manual exposure.
   - Live view on phones.
-- **Camera stacking re-decision.** The OV5640 exposes at most about one frame (60-110 ms) through the esp32-camera
-  driver, so stacking faint objects needs longer exposures (register hacks) or another sensor. Decide before `camera-stack`.
+- **Robin motion fixes bench test (manual slews, RX ring).** By reading, `:XSM1#` + `:XSX` never ran an axis before
+  (`Mount::loop()` cleared the manual flag on its first idle pass); now `:XSM1#` arms manual mode and a non-zero
+  `:XSX`/`:XSY` starts the run (tracking off, RA slew microsteps). Over the bridge (`nc` on `:4030` or the WebSocket):
+  `:XSM1#`, `:XSX1.0#`: RA turns. `:Q#`: RA ramps down within ~0.3 s, `:XU#` shows tracking again after it, and
+  `:GVP#` answers at once (the LCD STOP instead leaves tracking off, as after a GoTo STOP). Same with `:XSY1.0#`, with
+  both axes and `:Qe#` only (RA stops, DEC goes on until `:Qn#`), and `:XSX1.0#` then `:XSX0#` (RA stops dead, tracking
+  returns, mode stays armed: `:XSX1.0#` moves again). A speed without `:XSM1#` first does nothing; `:XSM0#` returns at
+  once. Open a client, `:XSM1#`, `:XSX1.0#`, `:XSY1.0#`, then close the tab or drop the WiFi: both axes ramp down within
+  the 12 s WebSocket timeout and tracking resumes. Burst: with `:GR#` polls running, send 60+ bytes of `:GVP#` at once
+  over USART2 (or `printf ':GVP#:GVN#...'` on USB) while the LCD redraws: every reply arrives, none lost.
+- **Camera-stack bench and follow-ups (v0.12.0 sessions ran only under the bench build).**
+  - The level above black halves within each session and restarts each session: sensor warm-up after the live view?
+    Discard ~60 s of frames first, then run a covered-sensor session to tell light from sensor.
+  - Frames show no scene even with the cap off: check focus, lens and light path.
+  - Open the FITS in Siril/DSS. The Bayer order is unconfirmed in the raw (SNR RAW) mode.
+  - Full 2592x1944 and 10-bit are not possible with the prebuilt driver (packed 10-bit untested); a 50 s exposure
+    never ran; sessions only ran under the bench build.
+  - Full-size `DCIM` captures cannot be fetched through `/api/cam/file` (413, 256 KB cap).
+- **Phone page left open (v0.12.0).** Try on a real iPhone Safari, Android Chrome and Firefox: keyboard lift, notch
+  insets, slider styling. A comma decimal in coordinates is refused by `parseCoord`; the landscape confirm card covers
+  the catalog; the tab bar is tappable under the confirm overlay.
+- **Manual slew: a client that sends only `:XSM1#` and drops leaves tracking off.**
+- **WiFi auto-join bench test.** Save a phone hotspot, keep the phone off the access point: the bridge joins within
+  ~1 min; with the phone on the access point no scans run; both interfaces serve `oae.local`, the page and :4030.
 - **Smaller follow-ups (v0.11.0):**
-  - `:XSX`/`:XSY` manual slews are not stopped when a client disconnects.
   - `net/Update.cpp` refusal past its drain limit can still reset the socket.
   - The catalog rows were typed from memory: check them row by row.
   - Motor and gear settings are not rows in the `:XC` table yet.
@@ -52,9 +103,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   bridge. Read the real moving state from the Robin (`:XU` in `fw-ui-protocol`, or `:GU#`/slewing status) and refuse
   updates and the reboot while it moves. The same state should gate WiFi hotspot scans (v0.10.0 works around it:
   no periodic scans while a phone is on the access point).
-- **Firmware, found by reading (bench needed):** `:Q#` during a manual slew (`:XSX/:XSY`) may not stop it
-  (AccelStepper `stop()` does not halt `runSpeed`) and may wait in `waitUntilAllStopped()` (`Mount.cpp`); the Robin's
-  64-byte UART RX buffer may overflow on a burst of silent commands.
 - **Supply sense bench test.** Fit the J8 divider (100k from the supply after the fuse, 10k to GND, 1 %), check PA1 stays below 3.3 V at the highest supply, compare the shown `Auto` voltage with a meter on the power bank (15 V) and the wall adapter (20 V) and set `SUPPLY_SENSE_CAL` if it is off by more than ~0.3 V; check Auto switches 15 <-> 20 within a few seconds while idle or tracking but waits during a slew; check `Auto --` without the plug and that an old settings block (v0.5.0) keeps its values after the upgrade.
 - **Camera module fit test.** Print the 12.5 mm ring and the module base (PETG), glue the balls and magnets (polarity rule in `hardware/camera-cap/README.md`), check the module sits on the ring without rocking, the three magnets hold it upside down, the ESP32 / ULN / USB-C boards and the motor plug fit their seats, then measure the real eye relief per eyepiece and edit the table.
 - **v0.5.0 bench test.** Power-cycle: language, min altitude, beep, supply and Own WiFi come back; blank store / `:XFR` loads defaults with no write-back; `:XNM1,2,-60#`, `:XNI…#`, `:XNNMy iPhone#`, `:XNG#` over USART2 with a USB-UART adapter (page shows Hotspot, No bridge after 5 s); the USB-C serial cable (continuity both plug orientations, 220 ohm, ESP32 5 V current).
@@ -100,25 +148,18 @@ file. Slices and their order: `docs/architecture.md` §8.
 ## Later
 
 - Slice 3 `runtime-config` (settings struct, `:XC` commands).
-- Slice 4 `homing` (microswitch homing, startup sequence).
 - Telescope: National Geographic (Bresser) 76/700 EQ Newtonian, f/9.2, 1.25" focuser; eyepieces 25,
   12.5, 8 mm; 3x Barlow. Camera plan: OV5640 afocal behind the 12.5 mm (exit pupil 1.4 mm < ~1.5 mm
   module lens opening: full light, ~f/2.6 effective, ~1 deg field in a ~0.9 deg circle, 1.4"/px) or 8 mm
   (f/4.1, 0.57 deg circle); 25 mm wastes ~70 %. 12.5 mm + 3x Barlow for Moon/planets. Needs a 3D-printed
   clamp on the 1.25" eyepiece barrel holding the board centred at eye relief, lens at infinity. Focus
   presets "Eyepiece"/"Camera" on the focus motor.
-- ALT auto-levelling with an MPU-6050 on the polar axis (I2C, shares PB6/PB7 with the AT24C32;
-  upstream OAT already supports the MPU-6050 and stores its pitch/roll offsets). The phone sends
-  latitude; the firmware moves ALT until the measured polar-axis tilt equals it. Needs a one-time
-  calibration (flip test or the phone's level app), stored on the board. Expected 0.1-0.3 deg after
-  calibration, drifting with temperature: coarse setting only; final polar alignment from the stars
-  (later: camera plate solving). Upgrade path if not enough: Murata SCL3300 inclinometer (SPI, new
+- DEC home by a second MPU-6050 at 0x69 (AD0 high) on the DEC body: DEC homes by hand today. Same I²C bus and
+  calibration idea; not built. Upgrade path if the MPU-6050 is not good enough: Murata SCL3300 inclinometer (SPI, new
   driver). Azimuth stays manual (magnetometers are useless near steel and motors).
-- Bridge and phone app slices: `fw-ui-protocol`, `camera-live`, `webui-core` and `focus-esp32` shipped in v0.11.0;
-  `camera-stack` and `planes` remain (`docs/architecture.md` §8 and `plans/bridge-webui/design.md` §11). The bridge core
+- Bridge and phone app slices: `fw-ui-protocol`, `camera-live`, `webui-core` and `focus-esp32` shipped in v0.11.0 and
+  `camera-stack` in v0.12.0; `planes` remains (`docs/architecture.md` §8 and `plans/bridge-webui/design.md` §11). The bridge core
   (HTTP, `/ws`, TCP :4030, arbiter, WiFi, phone updates) shipped in v0.9.0.
-- Small built-in object list on the screen (Messier + bright stars in flash) for GoTo without
-  a phone.
 
 ## Plans
 

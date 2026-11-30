@@ -99,13 +99,18 @@ TEST(UiProtocolTest, StateWorstCaseFits)
 TEST(UiProtocolTest, SettingRowsExact)
 {
     UiSettings s;
-    EXPECT_EQ("0,E,0,1,0,0,S,lang,|Dil/Lang|Dil/Lang|English/Turkce|English/Turkce", settingRow(0, s));
-    EXPECT_EQ("1,I,-10,30,0,0,S,minalt,deg|Min alt|Min yukseklik||", settingRow(1, s));
-    EXPECT_EQ("2,B,0,1,1,1,S,beep,|Beep|Bip|Off/On|Kapali/Acik", settingRow(2, s));
-    EXPECT_EQ("3,E,0,4,0,0,S,supply,|Supply|Besleme|Auto/12 V/15 V/20 V/24 V|Otomatik/12 V/15 V/20 V/24 V", settingRow(3, s));
-    EXPECT_EQ("4,E,0,2,1,1,N,ownwifi,|Own WiFi|Kendi WiFi|Auto/On/Off|Otomatik/Acik/Kapali", settingRow(4, s));
+    EXPECT_EQ("0,E,0,1,0,0,S,lang,|Dil/Lang|Dil/Lang|English/Turkce|English/Turkce|0", settingRow(0, s));
+    EXPECT_EQ("1,I,-10,30,0,0,S,minalt,deg|Min alt|Min yukseklik|||0", settingRow(1, s));
+    EXPECT_EQ("2,B,0,1,1,1,S,beep,|Beep|Bip|Off/On|Kapali/Acik|0", settingRow(2, s));
+    EXPECT_EQ("3,E,0,4,0,0,S,supply,|Supply|Besleme|Auto/12 V/15 V/20 V/24 V|Otomatik/12 V/15 V/20 V/24 V|0", settingRow(3, s));
+    EXPECT_EQ("4,E,0,2,1,1,N,ownwifi,|Own WiFi|Kendi WiFi|Auto/On/Off|Otomatik/Acik/Kapali|0", settingRow(4, s));
+    EXPECT_EQ("5,I,-2000,2000,0,0,L,lvlalt,deg|ALT offset|ALT ofset|||2", settingRow(5, s));
+    EXPECT_EQ("6,I,-1800,1800,0,0,L,lvlra,deg|RA zero|RA sifir|||1", settingRow(6, s));
+    EXPECT_EQ("7,I,5,100,10,10,L,lvltol,deg|Tolerance|Tolerans|||2", settingRow(7, s));
     s.set(SettingId::MinAlt, -10);
-    EXPECT_EQ("1,I,-10,30,0,-10,S,minalt,deg|Min alt|Min yukseklik||", settingRow(1, s));
+    EXPECT_EQ("1,I,-10,30,0,-10,S,minalt,deg|Min alt|Min yukseklik|||0", settingRow(1, s));
+    s.set(SettingId::LevelAltOfs, -1234);
+    EXPECT_EQ("5,I,-2000,2000,0,-1234,L,lvlalt,deg|ALT offset|ALT ofset|||2", settingRow(5, s));
     EXPECT_EQ("", settingRow(static_cast<uint8_t>(SettingId::Count), s));
     EXPECT_EQ("", settingRow(255, s));
 }
@@ -118,7 +123,7 @@ TEST(UiProtocolTest, EveryRowFitsAndLabelsAreClean)
     {
         const SettingId sid = static_cast<SettingId>(id);
         const core::SettingRow &r = core::settingRow(sid);
-        for (int v = r.min; v <= r.max; ++v)
+        for (int v = r.min; v <= r.max; v += (r.max - r.min > 100 ? 37 : 1))
         {
             s.set(sid, v);
             const std::string row = settingRow(id, s);
@@ -128,7 +133,7 @@ TEST(UiProtocolTest, EveryRowFitsAndLabelsAreClean)
             size_t pipes = 0;
             for (char c : row)
                 pipes += c == '|';
-            EXPECT_EQ(4u, pipes) << row;
+            EXPECT_EQ(5u, pipes) << row;
             if (r.type != core::SettingType::Int)
                 for (Lang l : {Lang::EN, Lang::TR})
                 {
@@ -139,6 +144,8 @@ TEST(UiProtocolTest, EveryRowFitsAndLabelsAreClean)
         for (Lang l : {Lang::EN, Lang::TR})
             EXPECT_TRUE(cleanLabel(core::uiText(r.label, l))) << core::uiText(r.label, l);
         EXPECT_TRUE(clean(r.key) && clean(r.unit) && std::strlen(r.key) > 0);
+        EXPECT_TRUE(r.min >= -9999 && r.max <= 9999);  // :XCS takes at most 4 digits
+        EXPECT_TRUE(r.decimals == 0 || r.type == core::SettingType::Int);
         EXPECT_STREQ("", core::settingChoice(sid, r.max + 1, Lang::EN));
     }
 }

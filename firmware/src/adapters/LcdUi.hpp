@@ -28,5 +28,14 @@ void lcdUiGotoStarted(int32_t raSeconds, int32_t decArcSec);              // an 
 void lcdUiSyncedTo(int32_t raSeconds, int32_t decArcSec);                 // :CM, :SY: synced, and the last target
 void lcdUiGoingHome();    // :hF, :hP: Homing (state 5) until the axes stop, as the LCD's Go home
 void lcdUiSyncCleared();  // :SC :SL :SG :Sg :SS :SH :SHP :XFR drop the Sync, as the LCD's Setup and Set home do
+    #if USE_GYRO_LEVEL == 1
+// MPU-6050 level (Settings > Level, adapters/LevelAdapter): :XLGS body, :XLH/:XLA/:XLR (mode 1 Home RA, 2 Level ALT,
+// 3 both), :XLC<known alt>, and STOP from LX200 (:Q#).
+const char *lcdUiLevelStatus();
+bool lcdUiLevelStart(uint8_t mode);  // true when the run started; a refusal shows in :XLGS <result>
+bool lcdUiLevelCalibrate(float knownAltDeg);
+bool lcdUiLevelAbort();    // true when a run was going (its axis may still be on its last move)
+bool lcdUiLevelRunning();  // Mount::setSpeed refuses manual speeds meanwhile
+    #endif
 
 #endif

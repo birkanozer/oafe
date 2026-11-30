@@ -13,6 +13,9 @@ enum class SettingId : uint8_t
     Beep,      // 0 off, 1 on (click ticks only; safety beeps stay on)
     Supply,    // 0 Auto (supply sense), 1..4 = kSupplyVolts[v - 1]; manual: shown from the snapshot, set with SetSupplyVoltage
     OwnWifi,   // 0 Auto (own access point when no hotspot is found), 1 On (always, the default), 2 Off (hotspot only); on Network, read by :XNG
+    LevelAltOfs,  // MPU-6050 calibration (Level page): ALT offset, 0.01 deg
+    LevelRaZero,  // RA zero, 0.1 deg
+    LevelTol,     // auto-level and Home RA tolerance, 0.01 deg
     Count
 };
 
@@ -23,11 +26,13 @@ enum class SettingType : uint8_t
     Bool
 };
 
-// Where a row lives on the LCD: the Settings list (rows in SettingId order, before every Network row) or the Network page.
+// Where a row lives on the LCD: the Settings list (rows in SettingId order, before every Network row), the Network page
+// or the Level page.
 enum class SettingGroup : uint8_t
 {
     Settings,
-    Network
+    Network,
+    Level
 };
 
 // The one settings table: the LCD's Settings list and the phone's settings page (:XC, docs/lx200-extensions.md) both
@@ -37,10 +42,11 @@ struct SettingRow
     SettingId id;
     TextId label;
     SettingType type;
-    int8_t min, max, def;
+    int16_t min, max, def;  // within +-9999: :XCS takes at most 4 digits
     const char *key;   // stable ASCII name for the phone, [a-z]
     const char *unit;  // ASCII unit of an Int row ("deg"), "" otherwise
     SettingGroup group;
+    uint8_t decimals = 0;  // Int rows: the value is in units of 10^-decimals of `unit` (2: 123 = 1.23 deg)
 };
 
 const SettingRow &settingRow(SettingId id);
@@ -67,25 +73,50 @@ class UiSettings
 {
   public:
     UiSettings();
-    int8_t get(SettingId id) const { return _v[static_cast<uint8_t>(id)]; }
+    int16_t get(SettingId id) const { return _v[static_cast<uint8_t>(id)]; }
     void set(SettingId id, int v);  // clamped to the row's range
     static bool inRange(SettingId id, int v);
     // Next value for Enum/Bool rows (wraps), the same value for Int rows.
-    int8_t next(SettingId id) const;
+    int16_t next(SettingId id) const;
 
-    // Stored block: a marker byte, then one byte per SettingId (a manual Supply mirrors the firmware's voltage, see
-    // UiController::tick).
-    static constexpr uint8_t kStoreMarker = 0xA2;  // never 0x00 (cleared store) or 0xFF (blank chip, failed read)
-    static constexpr uint8_t kLegacyMarker = 0xA1;  // before Auto: Supply was 0..3 (loads as 1..4)
-    static constexpr uint8_t kStoreBytes = 1 + static_cast<uint8_t>(SettingId::Count);
+    // Level calibration done (:XLC or the LCD's Calibrate): Home RA and Level ALT are refused before that. Not a row:
+    // editing lvlalt or lvlra by hand never sets it; defaults (and :XFR) clear it.
+    bool levelCalibrated() const { return _levelCal; }
+    void setLevelCalibrated(bool on) { _levelCal = on; }
+
+    // Stored block: a marker byte, two bytes per SettingId (low byte first; a manual Supply mirrors the firmware's
+    // voltage, see UiController::tick), then a flags byte (1 = level calibrated, anything else not).
+    static constexpr uint8_t kStoreMarker = 0xA4;  // never 0x00 (cleared store) or 0xFF (blank chip, failed read)
+    static constexpr uint8_t kWideMarker = 0xA3;    // before the flags byte: calibrated read as either offset non-zero
+    static constexpr uint8_t kNarrowMarker = 0xA2;  // before the level rows: one byte each for the first kNarrowRows
+    static constexpr uint8_t kLegacyMarker = 0xA1;  // before Auto: as kNarrowMarker, Supply was 0..3 (loads as 1..4)
+    static constexpr uint8_t kNarrowRows = static_cast<uint8_t>(SettingId::OwnWifi) + 1;
+    static constexpr uint8_t kStoreBytes = 2 + 2 * static_cast<uint8_t>(SettingId::Count);
     void save(uint8_t *out) const;
     // Always starts from the defaults. False on a blank, cleared or unknown block (all defaults). A value outside
     // its row's range falls back to that row's default.
     bool load(const uint8_t *in);
 
   private:
-    int8_t _v[static_cast<uint8_t>(SettingId::Count)];
+    int16_t _v[static_cast<uint8_t>(SettingId::Count)];
+    bool _levelCal = false;
 };
+
+// Writes a stored block through put(index, byte), power-cut safe: the values first, the marker (byte 0) last. When the
+// stored marker is another one (a layout change, e.g. 0xA2 narrow to wide), byte 0 is cleared to 0x00 first, so a cut
+// half way never leaves the old marker over new-layout bytes: it loads as defaults instead. A plain change of values
+// keeps its marker and costs no extra write.
+template <class Put>
+void storeSettingsBlock(uint8_t storedMarker, const uint8_t *in, uint8_t n, Put put)
+{
+    if (n == 0)
+        return;
+    if (storedMarker != in[0])
+        put(0, 0x00);
+    for (uint8_t i = n; i-- > 1;)
+        put(i, in[i]);
+    put(0, in[0]);
+}
 
 // Store-on-change latch: the first observe() only records the block (a boot never writes); later calls
 // return true when the block differs from the last one recorded, which is then the one to store.

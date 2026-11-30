@@ -18,6 +18,7 @@
 #include "hw/Cam.hpp"
 #include "hw/Focus.hpp"
 #include "hw/Sd.hpp"
+#include "hw/Session.hpp"
 #include "net/NetView.hpp"
 #include "net/Update.hpp"
 #include "net/Wifi.hpp"
@@ -107,15 +108,21 @@ esp_err_t getInfo(httpd_req_t *req)
         ssid[0] = '\0';
     if (!jsonEscape(v.sta, sta, sizeof(sta)))
         sta[0] = '\0';
-    char ip[16];
+    char ip[16], staIp[16];
     dotted(v.ip, ip, sizeof(ip));
-    char body[128 + 2 * sizeof(ssid)];
-    std::snprintf(body, sizeof(body), "{\"version\":\"%s\",\"mode\":%u,\"ip\":\"%s\",\"ssid\":\"%s\",\"sta\":\"%s\",\"defaultPass\":%s}",
-                  kBridgeVersion, static_cast<unsigned>(v.mode), ip, ssid, sta, v.defaultPass ? "true" : "false");
+    dotted(v.staIp, staIp, sizeof(staIp));
+    // staIp "0.0.0.0" and staRssi 0 while the station is not joined; join: what the station's join cycle does now.
+    static const char *const kJoin[] = {"idle", "scanning", "joining"};
+    char body[224 + 2 * sizeof(ssid)];
+    std::snprintf(body, sizeof(body),
+                  "{\"version\":\"%s\",\"mode\":%u,\"ip\":\"%s\",\"ssid\":\"%s\",\"sta\":\"%s\",\"staIp\":\"%s\",\"staRssi\":%d,"
+                  "\"join\":\"%s\",\"defaultPass\":%s}",
+                  kBridgeVersion, static_cast<unsigned>(v.mode), ip, ssid, sta, staIp, static_cast<int>(v.staRssi),
+                  kJoin[static_cast<uint8_t>(v.join) % 3], v.defaultPass ? "true" : "false");
     return sendJson(req, "200 OK", body);
 }
 
-// {"nets":["ssid1",...],"max":5}: the saved hotspots in list (join) order, raw SSID bytes JSON-escaped so the page can
+// {"nets":["ssid1",...],"max":5}: the saved hotspots in list order, raw SSID bytes JSON-escaped so the page can
 // send them back to remove/up; never the passwords.
 esp_err_t getWifi(httpd_req_t *req)
 {
@@ -276,7 +283,7 @@ bool begin()
     httpd_config_t c     = HTTPD_DEFAULT_CONFIG();
     c.server_port        = cfg::kHttpPort;
     c.max_open_sockets   = cfg::kHttpMaxSockets;
-    c.max_uri_handlers   = 24;    // 17 routes today (/* last): room for later ones; raise with each new route
+    c.max_uri_handlers   = 28;    // 21 routes today (/* last): room for later ones; raise with each new route
     c.stack_size         = 8192;  // /api/update (Update library) needs more than the default
     // One server task reads every session: while it waits on a slow peer, an upload or the loop (POST /api/wifi),
     // WebSocket frames are not read, so a WebSocket STOP waits too (TCP :4030 STOP does not). Hence short timeouts.
@@ -301,6 +308,9 @@ bool begin()
            add("/api/sd", HTTP_GET, sd::getSd) && add("/api/sd/format", HTTP_POST, sd::postFormat) &&
            add("/api/cam", HTTP_GET, cam::getCam) && add("/api/cam", HTTP_POST, cam::postCam) &&
            add("/api/cam/capture", HTTP_POST, cam::postCapture) &&
+           add("/api/cam/session", HTTP_GET, session::getSession) &&
+           add("/api/cam/session", HTTP_POST, session::postSession) &&
+           add("/api/cam/stack", HTTP_POST, session::postStack) && add("/api/cam/file", HTTP_GET, session::getFile) &&
            add("/api/focus", HTTP_GET, focus::getFocus) && add("/api/focus", HTTP_POST, focus::postFocus) &&
            add("/api/focus/auto", HTTP_GET, autofocus::getAuto) && add("/api/focus/auto", HTTP_POST, autofocus::postAuto) &&
            add("/*", HTTP_GET, getStatic);

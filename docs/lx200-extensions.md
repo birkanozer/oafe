@@ -1,4 +1,4 @@
-# LX200 extensions: UI state, settings table, GoTo safety
+# LX200 extensions: UI state, settings table, GoTo safety, level
 
 The Robin's own LX200 commands the phone page uses for the LCD's state, its settings table and the GoTo
 checks. This file is the contract: build the page from it, not from the firmware sources. Firmware:
@@ -102,14 +102,14 @@ example `ownwifi` on the Network page) and the type to pick the control.
 
 ### `:XCN#` — row count
 
-Reply `<n>#`; rows have ids `0`..`n-1`. Today: `5#`.
+Reply `<n>#`; rows have ids `0`..`n-1`. Today: `8#`.
 
 ### `:XCL<id>#` — one row
 
 `<id>` is 1 to 3 digits. Reply (one line):
 
 ```
-<id>,<type>,<min>,<max>,<def>,<value>,<group>,<key>,<unit>|<label EN>|<label TR>|<choices EN>|<choices TR>#
+<id>,<type>,<min>,<max>,<def>,<value>,<group>,<key>,<unit>|<label EN>|<label TR>|<choices EN>|<choices TR>|<decimals>#
 ```
 
 | Field | Meaning |
@@ -119,23 +119,27 @@ Reply `<n>#`; rows have ids `0`..`n-1`. Today: `5#`.
 | `min`, `max` | the allowed range of the value, inclusive |
 | `def` | the default value (after a factory reset) |
 | `value` | the current value |
-| `group` | `S` the LCD's Settings list, `N` the LCD's Network page |
+| `group` | `S` the LCD's Settings list, `N` the LCD's Network page, `L` the LCD's Level page (the phone's Setup level box) |
 | `key` | stable lower-case ASCII name: use it in code, not the id or the label |
 | `unit` | ASCII unit of an `I` row (`deg`), empty otherwise |
 | labels | the row's name on the LCD, English and Turkish |
 | choices | for `E` and `B`: the words of the values `min`..`max` in order, `/`-separated (English, Turkish); empty for `I` |
+| `decimals` | `I` rows: the value, `min`, `max` and `def` are in units of 10^-decimals of `unit` (`2`: `123` = 1.23 deg); `0` for the others. Added after the choices (an older firmware has no such field: read it as `0`) |
 
 `:XCL<id>#` for an unknown id replies `#`.
 
 Today's rows (defaults shown as `value`):
 
 ```
-:XCL0#  ->  0,E,0,1,0,0,S,lang,|Dil/Lang|Dil/Lang|English/Turkce|English/Turkce#
-:XCL1#  ->  1,I,-10,30,0,0,S,minalt,deg|Min alt|Min yukseklik||#
-:XCL2#  ->  2,B,0,1,1,1,S,beep,|Beep|Bip|Off/On|Kapali/Acik#
-:XCL3#  ->  3,E,0,4,0,0,S,supply,|Supply|Besleme|Auto/12 V/15 V/20 V/24 V|Otomatik/12 V/15 V/20 V/24 V#
-:XCL4#  ->  4,E,0,2,1,1,N,ownwifi,|Own WiFi|Kendi WiFi|Auto/On/Off|Otomatik/Acik/Kapali#
-:XCL5#  ->  #
+:XCL0#  ->  0,E,0,1,0,0,S,lang,|Dil/Lang|Dil/Lang|English/Turkce|English/Turkce|0#
+:XCL1#  ->  1,I,-10,30,0,0,S,minalt,deg|Min alt|Min yukseklik|||0#
+:XCL2#  ->  2,B,0,1,1,1,S,beep,|Beep|Bip|Off/On|Kapali/Acik|0#
+:XCL3#  ->  3,E,0,4,0,0,S,supply,|Supply|Besleme|Auto/12 V/15 V/20 V/24 V|Otomatik/12 V/15 V/20 V/24 V|0#
+:XCL4#  ->  4,E,0,2,1,1,N,ownwifi,|Own WiFi|Kendi WiFi|Auto/On/Off|Otomatik/Acik/Kapali|0#
+:XCL5#  ->  5,I,-2000,2000,0,0,L,lvlalt,deg|ALT offset|ALT ofset|||2#
+:XCL6#  ->  6,I,-1800,1800,0,0,L,lvlra,deg|RA zero|RA sifir|||1#
+:XCL7#  ->  7,I,5,100,10,10,L,lvltol,deg|Tolerance|Tolerans|||2#
+:XCL8#  ->  #
 ```
 
 | Key | Values |
@@ -145,6 +149,9 @@ Today's rows (defaults shown as `value`):
 | `beep` | `0` off, `1` on: the LCD's click ticks only (safety beeps always sound) |
 | `supply` | `0` Auto (supply-sense plug picks it), `1` 12 V, `2` 15 V, `3` 20 V, `4` 24 V. Without the sense plug the value follows the applied voltage (`1`..`4`) and Auto cannot be set |
 | `ownwifi` | `0` Auto (own access point only when no hotspot is found), `1` On (always, the default), `2` Off (hotspot only); the bridge reads it with `:XNG#` |
+| `lvlalt` | MPU-6050 ALT offset, 0.01 deg (`-2000`..`2000`); set by `:XLC` (Calibrate), editable |
+| `lvlra` | MPU-6050 RA zero, 0.1 deg (`-1800`..`1800`); set by `:XLC`, editable |
+| `lvltol` | Level ALT and Home RA tolerance, 0.01 deg (`5`..`100`, default `10` = 0.10 deg) |
 
 ### `:XCG<id>#` — get
 
@@ -152,7 +159,8 @@ Reply `<value>#` (e.g. `-5#`), or `#` for an unknown id.
 
 ### `:XCS<id>,<value>#` — set
 
-`<id>` 1 to 3 digits, `<value>` an optional `-` and 1 to 4 digits, nothing after it. Reply `1#` when applied,
+`<id>` 1 to 3 digits, `<value>` an optional `-` and 1 to 4 digits (the row's units: `:XCS7,20#` is 0.20 deg), nothing
+after it. Reply `1#` when applied,
 `0#` when refused. A set goes through the LCD's own rules and is stored in the EEPROM like an LCD change.
 
 Refused (`0#`, nothing changes):
@@ -231,6 +239,64 @@ The bridge may also answer `:MS#` itself with `1Queue full#`, `1Stopped#` or `1T
 
 This applies to every LX200 client, Stellarium included: set date, time and site (`:SC`, `:SL`, `:SG`, `:St`,
 `:Sg`) before the first GoTo, or `:MS#` refuses with `1Set date and time first#`.
+
+## `:XL` — level: MPU-6050 on the RA axis (Robin E3)
+
+The MPU-6050 on the RA housing gives the polar-axis elevation and the RA angle from home (architecture §4a). These are
+new leaves of upstream's digital-level family `:XL`; upstream's own `:XLGC#`, `:XLGR#`, `:XLGT#`, `:XLSP…#`,
+`:XLSR…#`, `:XL1#`, `:XL0#` still answer as upstream documents them (pitch/roll, not the values below). Every `:XL`
+reply ends with `#`; a firmware built without the sensor support (`USE_GYRO_LEVEL 0`) answers every `:XL` with `0#`.
+
+### `:XLGS#` — status
+
+Poll it while the level controls show (about once a second). Reply:
+
+```
+<sensor>,<alt>,<ra>,<temp>,<run>,<result>#
+```
+
+| Field | Values |
+|---|---|
+| `sensor` | `0` no sensor (looked for again every 5 s), `1` reading, `2` no usable reading (just started, implausible magnitude, or the polar axis above 80 deg) |
+| `alt` | calibrated polar-axis elevation, degrees, two decimals (`0.00` unless `sensor` is `1`) |
+| `ra` | RA angle from the calibrated home, `-180.00`..`180.00` (`0.00` unless `sensor` is `1`) |
+| `temp` | sensor temperature, whole deg C (`0` without a sensor) |
+| `run` | `0` none, `1` Home RA, `2` Level ALT, `3` Home RA then Level ALT |
+| `result` | the last run or calibration: `0` none since boot, `1` running, `2` done, `3` stopped (STOP, or something else moved the mount), `4` no sensor or no fresh reading, `5` timeout (16 moves, a move or a reading too long), `6` the sensor did not follow the move (stalled, scale far off), `7` refused: not idle or a driver fault, `8` refused: RA more than 5 deg from home (Home RA first), `9` out of range (target outside 5..80 deg, ALT more than 15 deg or RA more than 120 deg to go, calibration offsets too big), `10` refused: never calibrated (no `:XLC` or LCD Calibrate stored; editing `lvlalt`/`lvlra` by hand does not count) |
+
+While a run goes `:XU` `state` is `5` (Homing), also between its moves.
+
+### `:XLH#`, `:XLA#`, `:XLR#` — runs
+
+`:XLH#` Home RA (RA turns until the sensor reads 0, then RA home is set there, as the LCD's Set RA home; tracking stays
+off), `:XLA#` Level ALT (ALT moves until the polar-axis elevation equals |latitude| within `lvltol`; needs RA within 5
+deg of home), `:XLR#` both, RA first (the startup sequence). Reply `1#` started, `0#` refused (the reason is in `:XLGS`
+`result`). Only from idle (`:XU` `state` 0: not tracking) with no driver fault and a reading. Any STOP (`:Q#`, `:Qa#`,
+`:Qe#`, `:Qw#`, `:Qn#`, `:Qs#`, the LCD, the page) ends a run and halts the RA or ALT move it was on; motion commands for
+the axes during a run end it too, and manual speeds (`:XSX`/`:XSY`) are ignored meanwhile. Refused until a calibration
+(`:XLC` or the LCD's Calibrate) is stored: a calibration flag kept with the settings, not the offsets themselves. The
+bridge treats the three as motion.
+
+### `:XLC<alt>#` — calibrate
+
+RA at the OAE home mark (counterweight down), `<alt>` the polar-axis elevation measured another way, degrees: 1 or 2
+digits, optionally `.` and 1 or 2 digits (`:XLC41.25#`), 5..80. Stores `lvlalt` and `lvlra` (EEPROM, like an LCD
+change) so the reading shows `<alt>` and RA 0, and marks the level calibrated (unlocks the runs). Reply `1#` done, `0#` malformed or refused (no reading, not idle, offsets
+beyond the rows' range; the reason is in `:XLGS` `result`). Calibrate near the site latitude, and once more after the
+first Level ALT.
+
+```
+:XLGS#      ->  1,38.72,12.40,24,0,0#     reading, nothing run yet
+:XLC41.00#  ->  1#                        calibrated at the home mark: now 41.00 and 0.00
+:XLGS#      ->  1,41.00,0.00,24,0,2#      (calibration is an outcome too: result 2)
+                                          later, the mount moved and set up again:
+:XLGS#      ->  1,38.40,14.20,23,0,2#
+:XLR#       ->  1#                        started
+:XLGS#      ->  1,38.40,3.10,23,3,1#      homing RA (the run field stays 3 through both parts)
+:XLGS#      ->  1,41.06,0.02,24,0,2#      done
+:XLA#       ->  0#                        e.g. while tracking
+:XLGS#      ->  1,41.06,0.02,24,0,7#      refused: not idle
+```
 
 ## `:XNF<pos>,<moving>#` — the focus motor on the bridge (bridge only)
 

@@ -287,7 +287,7 @@ void testRoutes()
     jStr(body(r), "version", v, sizeof(v));
     jStr(body(r), "ip", ip, sizeof(ip));
     rec("http.info", ok && r.status == 200 && isJson(r) && std::strcmp(v, kBridgeVersion) == 0 && jHas(body(r), "mode") &&
-                         ip[0] && jHas(body(r), "ssid") && jHas(body(r), "sta") && jHas(body(r), "defaultPass"),
+                         ip[0] && jHas(body(r), "ssid") && jHas(body(r), "sta") && jHas(body(r), "join") && jHas(body(r), "defaultPass"),
         "status %d version %s ip %s body %.60s", r.status, v, ip, body(r));
     ok = request("GET", "/api/info", r, nullptr, nullptr, "evil.example");
     rec("http.host.foreign", ok && r.status == 403, "status %d", r.status);

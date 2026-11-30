@@ -1,13 +1,16 @@
-// Camera: live view (<img> on the bridge's MJPEG port), settings (POST /api/cam) and captures to the SD card.
+// Camera: live view (<img> on the bridge's MJPEG port), settings (POST /api/cam), captures to the SD card and imaging
+// sessions (POST/GET /api/cam/session: long RAW exposures to the card, stacked on the bridge, preview via /api/cam/file).
 // The live view takes one viewer only, so the stream is closed whenever this page is left or hidden.
 import { t, errText } from "./text.js";
 import { $, S, on, el, getJson, postJson } from "./ui.js";
 
-let cam = null, streaming = false, timer = 0;
+let cam = null, streaming = false, timer = 0, ses = null, sesShown = "";
 const img = $("camImg");
 
+const sesRunning = () => !!ses && ["exposing", "saving"].includes(ses.state);
+
 function startStream() {
-  if (!cam || !cam.ok || streaming || document.hidden || S.page !== "camera") return;
+  if (!cam || !cam.ok || streaming || document.hidden || S.page !== "camera" || sesRunning()) return;
   streaming = true;
   $("camNote").textContent = "";
   img.src = "http://" + location.hostname + ":" + cam.streamPort + "/stream?" + Date.now();
@@ -24,10 +27,56 @@ img.onerror = () => {
 };
 
 async function load() {
-  cam = await getJson("/api/cam");
+  [cam, ses] = await Promise.all([getJson("/api/cam"), getJson("/api/cam/session")]);
   render();
+  renderSession();
   startStream();
 }
+
+// ---- Imaging session ----
+function renderSession() {
+  const run = sesRunning(), busy = run || (!!ses && ses.state === "stacking");
+  $("sesStart").disabled = busy || !cam || !cam.ok;
+  $("sesStop").hidden = !busy; // also while stacking: a stop ends the stack (the frames stay)
+  $("camShot").disabled = $("camShot").disabled || busy;
+  if (run && streaming) stopStream();
+  if (run) $("camNote").textContent = t("camSession");
+  if (!ses) return;
+  const id = ses.id, n = ses.count, k = ses.done;
+  $("sesMsg").textContent =
+    ses.state === "idle" ? t("sesIdle")
+    : ses.state === "exposing" ? t("sesExposing", id, k + 1, n)
+    : ses.state === "saving" ? t("sesSaving", id, k + 1, n)
+    : ses.state === "stacking" ? t("sesStacking", id, k || ses.stacked)
+    : ses.state === "done" ? (ses.stack ? t("sesDone", id, k, n) : t("sesDoneNoStack", id, k, n))
+    : t("sesFailed", id, errText(ses.error), k);
+  if (ses.state === "done" && ses.stack && ses.stack !== sesShown) {
+    sesShown = ses.stack;
+    $("sesImg").src = "/api/cam/file?path=" + encodeURIComponent(ses.stack) + "&t=" + Date.now();
+  }
+}
+
+// The phone's UTC time for the session id and DATE-OBS: "20261129T210304Z".
+const utcNow = () => new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+
+$("sesStart").onclick = async () => {
+  const exp = +$("sesExp").value, count = +$("sesCount").value, gain = +$("sesGain").value;
+  const target = $("sesTarget").value.trim();
+  if (!(exp >= 0.01 && exp <= 50) || !Number.isInteger(count) || count < 1 || count > 999 || !Number.isInteger(gain) ||
+      gain < 1 || gain > 16 || !/^[A-Za-z0-9-]{0,16}$/.test(target))
+    return void ($("sesMsg").textContent = t("sesInvalid"));
+  const body = { exp: Math.round(exp * 1000) / 1000, count, gain, time: utcNow() };
+  if (target) body.target = target;
+  $("sesStart").disabled = true;
+  const r = await postJson("/api/cam/session", body);
+  if (r.status !== 202) $("sesMsg").textContent = t("fail", errText(r.j.error ?? r.status));
+  stopStream();
+  setTimeout(load, 500);
+};
+$("sesStop").onclick = async () => {
+  await postJson("/api/cam/session", { stop: true });
+  setTimeout(load, 500);
+};
 
 function render() {
   const ok = !!cam && cam.ok;
@@ -100,8 +149,17 @@ on("page", (p) => {
   if (p !== "camera") return stopStream();
   $("camMsg").textContent = "";
   load();
-  timer = setInterval(() => { if (!document.hidden) getJson("/api/cam").then((c) => { if (c) { cam = c; render(); } }); }, 3000);
+  timer = setInterval(async () => {
+    if (document.hidden) return;
+    const [c, s2] = await Promise.all([getJson("/api/cam"), getJson("/api/cam/session")]);
+    const wasRunning = sesRunning();
+    if (c) cam = c;
+    if (s2) ses = s2;
+    render();
+    renderSession();
+    if (wasRunning && !sesRunning()) startStream(); // the live view is back after the exposures
+  }, 3000);
 });
 on("hide", stopStream);
 on("show", () => { if (S.page === "camera") load(); });
-on("lang", () => { if (S.page === "camera") render(); });
+on("lang", () => { if (S.page === "camera") { render(); renderSession(); } });

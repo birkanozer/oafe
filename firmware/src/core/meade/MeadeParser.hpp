@@ -793,6 +793,24 @@ class IMeadeExtraHandlers
     virtual void onLevelSetReferenceRoll(float v)      = 0;
     virtual void onLevelStartup()                      = 0;
     virtual void onLevelShutdown()                     = 0;
+    // MKS Robin E3 level (MPU-6050 on the RA housing, docs/lx200-extensions.md). Defaults: not there.
+    /** @brief `:XLGS#` body without the '#', or nullptr (the reply is then `#` alone). */
+    virtual const char *onLevelStatus()
+    {
+        return nullptr;
+    }
+    /** @brief `:XLC<alt>#` — calibrate at the RA home mark with the polar-axis elevation measured another way, degrees. */
+    virtual bool onLevelCalibrate(float knownAltDeg)
+    {
+        (void) knownAltDeg;
+        return false;
+    }
+    /** @brief `:XLH#` (1 Home RA), `:XLA#` (2 Level ALT), `:XLR#` (3 both): true when the run started. */
+    virtual bool onLevelRun(uint8_t mode)
+    {
+        (void) mode;
+        return false;
+    }
 
     // ---- Network-leaves (:XN, the ESP32 bridge reports its WiFi) -------
     // The parser validates every value first (the bridge is a trust boundary); malformed commands never get here.

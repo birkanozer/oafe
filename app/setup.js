@@ -1,7 +1,7 @@
 // Settings > Setup (clock, site through the GitHub Pages hop or typed, Polar alt) and the firmware settings rows (:XC).
 import { t, getLang } from "./text.js";
 import { link, send } from "./lx.js";
-import { $, S, on, emit, ask, el, fillGrid, fmtDeg } from "./ui.js";
+import { $, S, L, on, emit, ask, el, fillGrid, fmtDeg } from "./ui.js";
 import { pad } from "./astro.js";
 
 // The location hop (pages/loc.html, design section 8). Only messages from this origin, from the window we opened, count.
@@ -144,15 +144,16 @@ takeLocHash();
 addEventListener("hashchange", takeLocHash);
 
 // ---- firmware settings rows (:XCN#, :XCL<id>#, :XCS<id>,<v>#) ----
-// <id>,<type>,<min>,<max>,<def>,<value>,<group>,<key>,<unit>|<label EN>|<label TR>|<choices EN>|<choices TR>
+// <id>,<type>,<min>,<max>,<def>,<value>,<group>,<key>,<unit>|<label EN>|<label TR>|<choices EN>|<choices TR>|<decimals>
 function parseRow(s) {
   const p = (s || "").split("|"), h = p[0].split(",");
   if (p.length < 5 || h.length < 9 || !"EIB".includes(h[1])) return null;
   return {
     id: +h[0], type: h[1], min: +h[2], max: +h[3], def: +h[4], value: +h[5], group: h[6], key: h[7], unit: h[8],
-    label: [p[1], p[2]], choices: [p[3] ? p[3].split("/") : [], p[4] ? p[4].split("/") : []],
+    label: [p[1], p[2]], choices: [p[3] ? p[3].split("/") : [], p[4] ? p[4].split("/") : []], dec: +(p[5] || 0) || 0,
   };
 }
+const scale = (r) => 10 ** r.dec; // an I row's value is digits / 10^dec of its unit
 async function loadRows() {
   const n = parseInt(await send(":XCN#"), 10);
   const rows = [];
@@ -166,11 +167,13 @@ async function loadRows() {
 }
 function renderRows() {
   const tr = getLang() === "tr" ? 1 : 0;
-  for (const [g, box] of [["S", "rowsS"], ["N", "rowsN"]])
+  for (const [g, box] of [["S", "rowsS"], ["N", "rowsN"], ["L", "rowsL"]])
     $(box).replaceChildren(...S.rows.filter((r) => r.group === g).map((r) => {
       let input;
       if (r.type === "I") {
-        input = el("input", { type: "number", inputmode: "numeric", min: r.min, max: r.max, value: r.value });
+        const k = scale(r);
+        input = el("input", { type: "number", inputmode: r.dec ? "decimal" : "numeric", min: r.min / k, max: r.max / k,
+          step: 1 / k, value: (r.value / k).toFixed(r.dec) });
         input.onchange = () => setRow(r, input);
       } else {
         const words = r.choices[tr].length ? r.choices[tr] : r.choices[0];
@@ -181,19 +184,63 @@ function renderRows() {
     }));
 }
 async function setRow(r, input) {
-  const v = parseInt(input.value, 10);
+  const k = r.type === "I" ? scale(r) : 1;
+  const v = Math.round(parseFloat(input.value) * k);
   const ok = v >= r.min && v <= r.max && (await send(":XCS" + r.id + "," + v + "#")) === "1";
   const back = parseInt(await send(":XCG" + r.id + "#"), 10);
   if (!isNaN(back)) r.value = back;
-  input.value = r.value;
-  $(r.group === "N" ? "netMsg" : "rowsMsg").textContent = ok ? t("savedRow") : t("refusedRow", r.min, r.max);
+  input.value = r.type === "I" ? (r.value / k).toFixed(r.dec) : r.value;
+  $({ N: "netMsg", L: "lvMsg" }[r.group] || "rowsMsg").textContent = ok ? t("savedRow") : t("refusedRow", r.min / k, r.max / k);
   emit("rows");
 }
+
+// ---- Level: the MPU-6050 on the RA housing (:XLGS#, :XLR#, :XLA#, :XLH#, :XLC<alt>#, docs/lx200-extensions.md) ----
+let lv = null; // {sensor, alt, ra, temp, run, result} from the last :XLGS#
+async function pollLevel() {
+  if (S.page !== "settings" || sub !== "setup" || !link.up) return;
+  const f = ((await send(":XLGS#")) || "").split(",");
+  lv = f.length >= 6 ? { sensor: +f[0], alt: +f[1], ra: +f[2], temp: +f[3], run: +f[4], result: +f[5] } : null;
+  renderLevel();
+}
+function renderLevel() {
+  const ok = !!lv && lv.sensor === 1, s = S.site;
+  const word = !lv ? "-" : lv.run ? t("lvRuns")[lv.run] : t("lvRes")[lv.result] || "-";
+  fillGrid($("lvGrid"), [
+    [t("lvSensor"), lv ? t("lvSensors")[lv.sensor] || "-" : "-"],
+    [t("lvPolarNow"), ok ? fmtDeg(lv.alt, 2) + (s ? " (" + t("suPolar") + " " + fmtDeg(Math.abs(s.lat), 2) + ")" : "") : "-"],
+    [t("lvRaAngle"), ok ? fmtDeg(lv.ra, 1) : "-"], [t("lvTemp"), lv && lv.sensor ? lv.temp + " °C" : "-"],
+    [t("lvLast"), word],
+  ]);
+  const can = link.up && ok && !lv.run && L.idle() && L.noFault();
+  for (const id of ["lvSeq", "lvAlt", "lvRa"]) $(id).disabled = !can;
+  $("lvCal").querySelector("button").disabled = !(link.up && ok && !lv.run && L.idle());
+}
+async function startLevel(cmd) {
+  const r = await send(cmd);
+  if (r === null) return void ($("lvMsg").textContent = t("noReply"));
+  await pollLevel();
+  $("lvMsg").textContent = r === "1" ? t("lvStarted") : t("lvRefused", lv ? t("lvRes")[lv.result] : "?");
+}
+$("lvSeq").onclick = () => startLevel(":XLR#");
+$("lvAlt").onclick = () => startLevel(":XLA#");
+$("lvRa").onclick = () => startLevel(":XLH#");
+$("lvCal").onsubmit = async (e) => {
+  e.preventDefault();
+  const v = parseFloat(String($("lvKnown").value).replace(",", "."));
+  if (!(v >= 5 && v <= 80)) return void ($("lvMsg").textContent = t("lvBad"));
+  if (!(await ask(t("lvAskCal"), t("lvCalibrate")))) return;
+  const r = await send(":XLC" + v.toFixed(2) + "#");
+  await pollLevel();
+  $("lvMsg").textContent = r === "1" ? t("lvCalOk") : t("lvRefused", lv ? t("lvRes")[lv.result] : "?");
+  if (r === "1") loadRows(); // the new offsets
+};
+renderLevel();
+setInterval(pollLevel, 1000);
 
 on("linkUp", loadRows);
 on("site", renderSetup);
 on("xu", renderSetup);
-on("lang", () => { renderRows(); renderSetup(); });
+on("lang", () => { renderRows(); renderSetup(); renderLevel(); });
 on("page", (p) => {
   if (p !== "settings") return;
   showSub(sub);

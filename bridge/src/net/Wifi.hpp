@@ -11,7 +11,7 @@ namespace bridge::wifi
 void begin();  // load NVS (migrating the single hotspot of earlier versions); call once from setup()
 // Call every pass; applies the policy's and the join cycle's actions and stored changes. quiet: Arbiter::quiet (scans
 // and joins wait for it); moving: Arbiter::moved (aborts a running scan); apClients: phones on the own access point
-// (no periodic scans then).
+// (while it runs, nothing scans or joins then and a running scan or join is aborted: JoinCycle auto-join).
 void loop(OwnWifi ownWifi, bool quiet, bool moving, bool apClients);
 // Saved hotspot list edits (SavedNets rules): stored to NVS first (Store when that fails, nothing changed), the list
 // and netview::readNets() change at once, the radio follows cfg::kWifiApplyDelayMs later.
@@ -22,6 +22,8 @@ bool setApPass(const char *pass);  // stores to NVS, applies cfg::kWifiApplyDela
 bool defaultApPass();              // the stored access point password is still the public default
 uint32_t staIp();                  // station IP while joined, else 0
 const char *staSsid();             // the joined hotspot's SSID (also in On mode beside the access point), else ""
+int8_t staRssi();                  // station signal (dBm) while joined, else 0
+JoinPhase joinPhase();             // what the join cycle does now (Idle while the station is off)
 uint32_t apIp();                   // access point IP while it runs, else 0
 NetState state();                  // mode, clients, rssi, ipv4 and ssid of whatever link is the current mode
 }  // namespace bridge::wifi

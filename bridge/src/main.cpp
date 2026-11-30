@@ -13,6 +13,7 @@
 #include "hw/Focus.hpp"
 #include "hw/RobinUart.hpp"
 #include "hw/Sd.hpp"
+#include "hw/Session.hpp"
 #include "net/Http.hpp"
 #include "net/NetView.hpp"
 #include "net/Tcp4030.hpp"
@@ -20,6 +21,15 @@
 #include "net/Ws.hpp"
 #ifdef OAE_SELFTEST
 #include "selftest/SelfTest.hpp"
+#endif
+#ifdef OAE_SESSIONTEST
+#include "selftest/SessionRun.hpp"
+#endif
+#ifdef OAE_CARDDUMP
+namespace bridge::carddump
+{
+void begin();  // selftest/CardDump.cpp: bench file copy to the PC over USB
+}
 #endif
 
 // Everything below runs in the Arduino loop task: arbiter, framers, poller and WiFi glue are single-threaded. The HTTP
@@ -123,6 +133,8 @@ void refreshState(uint32_t now)
     v.staIp       = wifi::staIp();
     std::strncpy(v.sta, wifi::staSsid(), sizeof(v.sta) - 1);
     v.apIp        = wifi::apIp();
+    v.staRssi     = wifi::staRssi();
+    v.join        = wifi::joinPhase();
     netview::publish(v);
 }
 }  // namespace
@@ -146,16 +158,23 @@ void setup()
     if (focusOn)
         arbiter.setLocal(&focusResponder);  // :F... and :MXf answered here, :Q# stops the focus (and autofocus) too
     const bool af = focusOn && autofocus::begin();
+    const bool stk = session::begin();  // imaging sessions: the camera task exposes, this task stacks
     Serial.printf("OAE bridge %s: Robin UART%u RX GPIO%d TX GPIO%d @%lu, fs %s, http %s, tcp %u %s, sd task %s, cam task %s\n",
                   kBridgeVersion, static_cast<unsigned>(cfg::kRobinUartNum), cfg::kRobinRxPin, cfg::kRobinTxPin,
                   static_cast<unsigned long>(cfg::kRobinBaud), fs ? "ok" : "none", web ? "ok" : "FAILED",
                   static_cast<unsigned>(cfg::kLx200TcpPort), lx ? "ok" : "FAILED", card ? "ok" : "FAILED",
                   cam ? "ok" : "FAILED");
-    Serial.printf("focus %s, autofocus %s\n",
+    Serial.printf("focus %s, autofocus %s, stack task %s\n",
                   focusOn ? "on the bridge" : cfg::kFocusOnBridge ? "FAILED, :F to the Robin" : "on the Robin",
-                  af ? "ok" : "off");
+                  af ? "ok" : "off", stk ? "ok" : "FAILED");
 #ifdef OAE_SELFTEST
     selftest::begin();  // test build only (bridge/CLAUDE.md "Self-test")
+#endif
+#ifdef OAE_SESSIONTEST
+    sessionrun::begin();  // bench sessions only (bridge/CLAUDE.md "Self-test")
+#endif
+#ifdef OAE_CARDDUMP
+    carddump::begin();  // bench file copy only
 #endif
 }
 
@@ -171,7 +190,8 @@ void loop()
     arbiter.tick(now);
     const bool quiet = arbiter.quiet(now, cfg::kUpdateQuietMs) && !(focusOn && focus::port().state().moving) &&
                        !autofocus::running();  // the motor rests between autofocus samples
-    netview::setMountQuiet(quiet);
+    // Phone updates also wait for an imaging session and its stacking (camera and card); WiFi scans do not.
+    netview::setMountQuiet(quiet && !session::busy());
     refreshState(now);
     if (arbiter.idle())
     {

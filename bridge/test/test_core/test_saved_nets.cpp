@@ -176,6 +176,28 @@ TEST(SavedNetsTest, TryOrderIsListOrderOfSeen)
     EXPECT_EQ(l.seenInOrder([](const char *) { return false; }, order), 0);
 }
 
+// Access point up: strongest saved network first, list order on a tie, none below the floor or unseen.
+TEST(SavedNetsTest, ByRssiStrongestFirstAboveFloor)
+{
+    SavedNets l;
+    l.put("Home", "12345678");
+    l.put("Phone", "12345678");
+    l.put("Car", "");
+    l.put("Van", "12345678");
+    l.put("Boat", "12345678");
+    const int16_t rssi[] = {-70, -50, SavedNets::kNotSeen, -70, -81};
+    uint8_t order[cfg::kMaxSavedNets];
+    ASSERT_EQ(l.byRssi(rssi, -80, order), 3);
+    EXPECT_EQ(order[0], 1);  // Phone -50
+    EXPECT_EQ(order[1], 0);  // Home -70 (before Van: list order)
+    EXPECT_EQ(order[2], 3);  // Van -70; Boat -81 is under the floor, Car not seen
+    const int16_t floorEdge[] = {-80, -79, SavedNets::kNotSeen, SavedNets::kNotSeen, SavedNets::kNotSeen};
+    ASSERT_EQ(l.byRssi(floorEdge, -80, order), 2);  // the floor itself counts
+    EXPECT_EQ(order[0], 1);
+    EXPECT_EQ(order[1], 0);
+    EXPECT_EQ(SavedNets{}.byRssi(rssi, -80, order), 0);
+}
+
 // GET /api/wifi sends raw SSID bytes through jsonEscape so the page can send them back to remove/up.
 TEST(SavedNetsTest, SsidRoundTripsThroughJson)
 {

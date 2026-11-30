@@ -15,6 +15,9 @@
 #else
     #define MOUNT_DRIVER_CHECK 0
 #endif
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    #include "core/ManualSlewRamp.hpp"
+#endif
 
 #if (INFO_DISPLAY_TYPE != INFO_DISPLAY_TYPE_NONE)
 class InfoDisplayRender;
@@ -353,7 +356,7 @@ class Mount
     void waitUntilStopped(byte direction);
 
     // Block until all motors are stopped
-    void waitUntilAllStopped();
+    void waitUntilAllStopped(unsigned long maxMs = 0);  // maxMs 0: until stopped, else gives up after maxMs
 
     // Same as Arduino delay() but keeps the tracker going.
     void delay(int ms);
@@ -778,6 +781,14 @@ class Mount
     float _drvSpeed        = 0;      // max speed of the axis under test before its legs
     uint8_t _drvRestore    = 0xFF;   // axis whose speed and chopper wait for it to stand still (0xFF: none)
     volatile bool _drvStop = false;  // stopSlewing() saw a STOP (maybe from an ISR): loop() ends the check
+#endif
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    // A STOP in manual slew mode (runSpeed() ignores AccelStepper::stop()): interruptLoop() ramps the axis speed down.
+    void stepManualRamp(AccelStepper *stepper, core::ManualSlewRamp &ramp, float accel);
+    void beginManualRun();
+    void endManualForMove();  // every positional RA/DEC move start: core::ManualSlewGate
+    bool manualSpeedAccepted();
+    core::ManualSlewGate _manual;  // :XSM1# armed (speeds accepted) and the two STOP ramps
 #endif
 };
 

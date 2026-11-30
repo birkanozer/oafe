@@ -778,6 +778,36 @@ void MeadeCommandProcessor::onLevelShutdown()
 #endif
 }
 
+// :XLGS / :XLC / :XLH :XLA :XLR: the MPU-6050 level on the RA housing (adapters/LevelAdapter via LcdUi).
+const char *MeadeCommandProcessor::onLevelStatus()
+{
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+    return lcdUiLevelStatus();
+#else
+    return nullptr;
+#endif
+}
+
+bool MeadeCommandProcessor::onLevelCalibrate(float knownAltDeg)
+{
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+    return lcdUiLevelCalibrate(knownAltDeg);
+#else
+    (void) knownAltDeg;
+    return false;
+#endif
+}
+
+bool MeadeCommandProcessor::onLevelRun(uint8_t mode)
+{
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+    return lcdUiLevelStart(mode);
+#else
+    (void) mode;
+    return false;
+#endif
+}
+
 // :XN: the ESP32 bridge reports its WiFi (values already validated by the parser); shown on the LCD's Network page.
 void MeadeCommandProcessor::onNetStatus(uint8_t mode, uint8_t clients, int8_t rssi)
 {
@@ -901,38 +931,62 @@ void MeadeCommandProcessor::onNetFocus(long pos, bool moving, char *orders, size
 /////////////////////////////
 // QUIT
 /////////////////////////////
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+namespace
+{
+// Every STOP (:Q#, :Qa#, :Qe#, :Qw#, :Qn#, :Qs#) ends a level run (Home RA, Level ALT) before it can issue its next move,
+// and halts the RA or ALT move it was on, whichever axis the STOP named.
+void stopLevelRun(Mount *mount)
+{
+    if (lcdUiLevelAbort())
+    {
+        mount->stopSlewing(EAST | WEST);
+        mount->stopSlewing(ALTITUDE_STEPS);
+    }
+}
+}  // namespace
+#else
+    #define stopLevelRun(mount) ((void) (mount))
+#endif
+
 void MeadeCommandProcessor::onStopAll()
 {
     // :Q# stops all motors but remains in Control mode.
+    stopLevelRun(_mount);
     _mount->stopSlewing(ALL_DIRECTIONS | TRACKING);
     _mount->stopSlewing(AZIMUTH_STEPS);
     _mount->stopSlewing(ALTITUDE_STEPS);
     _mount->stopSlewing(FOCUS_STEPS);
-    _mount->waitUntilAllStopped();
+    _mount->waitUntilAllStopped(2000);  // bounded: a motor that never reports stopped must not hang the command loop
 }
 
 void MeadeCommandProcessor::onStopDirectionalAll()
 {
+    stopLevelRun(_mount);
     _mount->stopSlewing(ALL_DIRECTIONS);
 }
 
 void MeadeCommandProcessor::onStopEast()
 {
+    stopLevelRun(_mount);
     _mount->stopSlewing(EAST);
 }
 
 void MeadeCommandProcessor::onStopWest()
 {
+    stopLevelRun(_mount);
     _mount->stopSlewing(WEST);
 }
 
 void MeadeCommandProcessor::onStopNorth()
 {
+    stopLevelRun(_mount);
     _mount->stopSlewing(NORTH);
 }
 
 void MeadeCommandProcessor::onStopSouth()
 {
+    stopLevelRun(_mount);
     _mount->stopSlewing(SOUTH);
 }
 

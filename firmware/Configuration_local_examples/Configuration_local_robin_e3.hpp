@@ -14,11 +14,13 @@
 #define OAE
 #define NORTHERN_HEMISPHERE 1
 
-// No display, GPS or gyro on this board.
+// No OAT display or GPS (the LCD is our own UI, USE_LCD_UI below). MPU-6050 on the RA housing (I2C PB6/PB7, shared
+// with the AT24C32): auto-level ALT and RA home from Settings > Level and :XL (docs/lx200-extensions.md). Without the
+// sensor the board boots and moves as before (Level shows No sensor).
 #define DISPLAY_TYPE      DISPLAY_TYPE_NONE
 #define INFO_DISPLAY_TYPE INFO_DISPLAY_TYPE_NONE
 #define USE_GPS           0
-#define USE_GYRO_LEVEL    0
+#define USE_GYRO_LEVEL    1
 
 #define RA_STEPPER_TYPE    STEPPER_TYPE_ENABLED
 #define DEC_STEPPER_TYPE   STEPPER_TYPE_ENABLED

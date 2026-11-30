@@ -1,0 +1,49 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+// FITS files for the camera's imaging sessions (hw/Session): 8-bit RAW CFA frames from the OV5640 stored as BITPIX 16
+// (BZERO 32768, the ADU left-justified: value << 8, as 12/14-bit astro cameras do) and stacks as BITPIX -32 (mean ADU
+// scaled to 0..1, Siril's float convention). One primary HDU: the header in 2880-byte blocks of 80-char cards, the
+// big-endian data, zero padding to a whole block. Read by Siril and DeepSkyStacker.
+namespace bridge
+{
+constexpr size_t kFitsBlock = 2880;
+constexpr size_t kFitsCard  = 80;
+
+struct FitsHeader
+{
+    int bitpix;               // 16 (RAW frame) or -32 (stack)
+    int width;                // NAXIS1
+    int height;               // NAXIS2
+    double exptime;           // s (a stack: one frame's exposure)
+    int gain;                 // the session gain multiplier, 1..16
+    const char *dateObs;      // "2026-11-29T21:03:04" (UTC), or nullptr when the phone sent no time
+    const char *object;       // target name, or nullptr / ""
+    const char *bayer;        // "RGGB", "BGGR", "GRBG", "GBRG", or nullptr (no CFA keys)
+    const char *imageType;    // IMAGETYP, e.g. "LIGHT"
+    int stackCount;           // STACKCNT, written when > 0
+    const char *instrument;   // INSTRUME
+    const char *software;     // SWCREATE
+};
+
+// The whole header (cards then END, space-padded to a 2880 multiple). Returns its length, 0 when it does not fit
+// `cap`, a field is out of range or a string holds a quote or a non-printable byte. Strings are cut at 68 chars.
+size_t fitsHeader(const FitsHeader &h, char *out, size_t cap);
+
+// Zero bytes after `dataBytes` of data to reach a whole block.
+size_t fitsPadding(size_t dataBytes);
+
+// n 8-bit ADU -> n big-endian int16 (2n bytes): (adu << 8) - 32768, read back with BZERO 32768.
+void fitsRow16(const uint8_t *adu, size_t n, uint8_t *out);
+// n floats -> n big-endian IEEE-754 singles (4n bytes).
+void fitsRowF32(const float *v, size_t n, uint8_t *out);
+
+// The value of `key` in a header (as written above): a string without its quotes and trailing blanks, a number as
+// text. False when the key is not among the cards before END or the value does not fit `cap`.
+bool fitsCard(const char *hdr, size_t n, const char *key, char *out, size_t cap);
+
+// "2026-11-29T21:03:04" from the phone's "20261129T210304Z" (core/Session time form). False when it is not that form.
+bool fitsDate(const char *compact, char *out, size_t cap);
+}  // namespace bridge

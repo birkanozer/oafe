@@ -7,6 +7,7 @@
 #include <cstring>
 #include "core/CalendarMath.hpp"
 #include "core/DriverCheck.hpp"
+#include "core/Level.hpp"
 #include "core/ui/UiController.hpp"
 #include "core/ui/UiDraw.hpp"
 #include "core/ui/UiProtocol.hpp"
@@ -63,6 +64,38 @@ DRV_WORD(DrvShortA, ShortA);
 DRV_WORD(DrvShortB, ShortB);
 #undef DRV_WORD
 
+// levelWord() finds an outcome word as LvlNone + LevelResult.
+#define LVL_WORD(w, r) \
+    static_assert(static_cast<int>(TextId::w) - static_cast<int>(TextId::LvlNone) == static_cast<int>(LevelResult::r), #r)
+LVL_WORD(LvlNone, None);
+LVL_WORD(LvlRunning, Running);
+LVL_WORD(LvlDone, Done);
+LVL_WORD(LvlStopped, Stopped);
+LVL_WORD(LvlNoSensor, NoSensor);
+LVL_WORD(LvlTimeout, Timeout);
+LVL_WORD(LvlNoProgress, NoProgress);
+LVL_WORD(LvlBusy, Busy);
+LVL_WORD(LvlNotHome, NotHome);
+LVL_WORD(LvlRange, Range);
+LVL_WORD(LvlNotCal, NotCalibrated);
+#undef LVL_WORD
+
+namespace {
+
+// "41.23" or "-0.4" plus the degree sign, decimals 1 or 2: integer maths (no float printf on the board).
+void degText(char *out, size_t n, float deg, int decimals, bool plus = false)
+{
+    const long scale = decimals == 1 ? 10 : 100;
+    const long v = std::lround(deg * static_cast<float>(scale)), a = v < 0 ? -v : v;
+    const char *sign = v < 0 ? "-" : (plus && v > 0 ? "+" : "");
+    if (decimals == 1)
+        snprintf(out, n, "%s%ld.%01ld%s", sign, a / scale, a % scale, kDeg);
+    else
+        snprintf(out, n, "%s%ld.%02ld%s", sign, a / scale, a % scale, kDeg);
+}
+
+}  // namespace
+
 // ---- editors ----
 
 void UiController::openEditor(Edit e, int32_t value, bool lastGroup)
@@ -97,6 +130,9 @@ void UiController::openEditor(Edit e, int32_t value, bool lastGroup)
             _editor.begin(FieldKind::Int, value, r.min, r.max);
             break;
         }
+        case Edit::LevelKnown:  // hundredths of a degree, the calibration's own range
+            _editor.begin(FieldKind::Angle2, value, static_cast<int32_t>(kLevelMinAltDeg * 100), static_cast<int32_t>(kLevelMaxAltDeg * 100));
+            break;
     }
     if (lastGroup)
         while (!_editor.click())
@@ -161,6 +197,10 @@ void UiController::editorDone()
             _settings.set(SettingId::MinAlt, v);
             _screen = Screen::Settings;
             break;
+        case Edit::LevelKnown:
+            push(UiAction::Kind::LevelCalibrate, v);
+            _screen = Screen::Level;
+            break;
     }
 }
 
@@ -197,6 +237,9 @@ void UiController::editorBack()
             break;
         case Edit::MinAlt:
             _screen = Screen::Settings;
+            break;
+        case Edit::LevelKnown:
+            _screen = Screen::Level;
             break;
         case Edit::PointRa:
             openMenu();
@@ -260,6 +303,8 @@ uint8_t UiController::items(Item *out) const
 {
     uint8_t n = 0;
     auto add = [&](const char *label, const char *value, bool lock) {
+        if (n >= kItems)
+            return;  // a list grew past kItems: its last rows are cut, never written past the caller's array
         if (value)
             row(out[n].s, sizeof out[n].s, label, value);
         else
@@ -306,7 +351,28 @@ uint8_t UiController::items(Item *out) const
             }
             add(t(TextId::NetworkRow), nullptr, false);  // kNetworkRow
             add(t(TextId::DriversRow), nullptr, false);  // kDriversRow
+            if (_m.level.built)
+                add(t(TextId::LevelRow), nullptr, false);  // kLevelRow
             break;
+        case Screen::Level:  // 0 Home+level, 1 Level ALT, 2 Home RA, 3 Calibrate, 4 Tolerance, 5 ALT offset, 6 RA zero
+        {
+            const bool read = _m.level.sensor == 1;
+            add(t(TextId::LvlSequence), nullptr, levelLock(0) != TextId::Count);
+            if (read)
+                degText(v, sizeof v, _m.level.altDeg, 2);
+            add(t(TextId::LvlLevelAlt), read ? v : "--", levelLock(1) != TextId::Count);
+            if (read)
+                degText(v, sizeof v, _m.level.raDeg, 1);
+            add(t(TextId::LvlHomeRa), read ? v : "--", levelLock(2) != TextId::Count);
+            add(t(TextId::LvlCalibrate), nullptr, levelLock(3) != TextId::Count);
+            degText(v, sizeof v, _settings.get(SettingId::LevelTol) / 100.0f, 2);
+            add(t(TextId::LvlTol), v, false);
+            degText(v, sizeof v, _settings.get(SettingId::LevelAltOfs) / 100.0f, 2, true);
+            add(t(TextId::LvlAltOfs), v, false);
+            degText(v, sizeof v, _settings.get(SettingId::LevelRaZero) / 10.0f, 1, true);
+            add(t(TextId::LvlRaZero), v, false);
+            break;
+        }
         case Screen::AdjustOptions:
             snprintf(v, sizeof v, t(TextId::AxisRow), t(kAxisNames[_axis]));
             add(v, nullptr, false);
@@ -355,7 +421,8 @@ void UiController::clickList(uint32_t nowMs)
     if (it[_sel].lock)
     {
         push(UiAction::Kind::BeepError);
-        showMessage(_screen == Screen::AdjustOptions ? optionLock(_sel) : faultText(), kMessageMs, nowMs);
+        showMessage(_screen == Screen::AdjustOptions ? optionLock(_sel) : (_screen == Screen::Level ? levelLock(_sel) : faultText()), kMessageMs,
+                    nowMs);
         return;
     }
     clickTick();
@@ -372,9 +439,68 @@ void UiController::clickList(uint32_t nowMs)
         case Screen::AdjustOptions:
             clickAdjustOptions(_sel);
             break;
+        case Screen::Level:
+            clickLevel(_sel);
+            break;
         default:
             break;
     }
+}
+
+// Level rows 0-2 start a run (only from idle, with a reading, no fault); 3 Calibrate needs a reading and a quiet mount.
+TextId UiController::levelLock(uint8_t row) const
+{
+    if (row > 3)
+        return TextId::Count;
+    if (_m.level.sensor != 1)
+        return TextId::LvlNoSensor;
+    if (row < 3 && faultActive())
+        return faultText();
+    if (row < 3 && !_settings.levelCalibrated())
+        return TextId::LvlNotCal;  // never calibrated (:XLC or Calibrate)
+    return _m.state == MountState::Idle ? TextId::Count : TextId::MsgStopFirst;
+}
+
+void UiController::clickLevel(uint8_t r)
+{
+    static const uint8_t kModes[3] = {static_cast<uint8_t>(LevelMode::Sequence), static_cast<uint8_t>(LevelMode::Level),
+                                      static_cast<uint8_t>(LevelMode::HomeRa)};
+    static const int16_t kTols[] = {5, 10, 20, 50, 100};  // Tolerance cycles these (hundredths of a degree)
+    switch (r)
+    {
+        case 0:
+        case 1:
+        case 2:
+            push(UiAction::Kind::LevelStart, kModes[r]);
+            break;
+        case 3:  // the editor starts from what the sensor reads now, calibrated
+            openEditor(Edit::LevelKnown, std::lround(_m.level.altDeg * 100.0f));
+            break;
+        case 4:
+        {
+            const int16_t now = _settings.get(SettingId::LevelTol);
+            uint8_t i = 0;
+            while (i < 5 && kTols[i] <= now)
+                ++i;
+            _settings.set(SettingId::LevelTol, kTols[i % 5]);
+            break;
+        }
+        default:  // ALT offset, RA zero: set by Calibrate (or the phone)
+            break;
+    }
+}
+
+TextId UiController::levelWord() const
+{
+    if (_m.level.mode == static_cast<uint8_t>(LevelMode::Level))
+        return TextId::LvlLevelling;
+    if (_m.level.mode != 0)
+        return TextId::LvlHomingRa;
+    if (_m.level.result == 0)  // no run yet: the sensor's state
+        return _m.level.sensor == 1 ? TextId::DrvOk : TextId::LvlNoSensor;
+    if (_m.level.result > static_cast<uint8_t>(LevelResult::NotCalibrated))
+        return TextId::LvlNone;
+    return static_cast<TextId>(static_cast<int>(TextId::LvlNone) + _m.level.result);
 }
 
 // Adjust options: 0 Axis, 1 Step size, 2 Sync on target, 3 Set <AXIS> home, 4 Set home all, 5 Go home (then Back).
@@ -526,6 +652,12 @@ void UiController::clickSettings(uint8_t r)
         _screen = Screen::Drivers;
         return;
     }
+    if (r == kLevelRow)  // only offered when built (else this index is Back)
+    {
+        _sel = 0;
+        _screen = Screen::Level;
+        return;
+    }
     const SettingId id = static_cast<SettingId>(r - 1);
     switch (id)
     {
@@ -594,6 +726,7 @@ void UiController::renderEdit(Canvas &c) const
     static const TextId kLat[] = {TextId::SubDegrees, TextId::SubMinutes, TextId::SubNorthSouth};
     static const TextId kLon[] = {TextId::SubDegrees, TextId::SubMinutes, TextId::SubEastWest};
     static const TextId kDeg1[] = {TextId::SubSign, TextId::SubDegrees};
+    static const TextId kDeg2[] = {TextId::SubDegrees, TextId::SubHundredths};
     const TextId *sub = kHms;
     uint8_t n = 3;
     TextId title = TextId::HdrSetupDate, last = TextId::FootSave;
@@ -627,6 +760,9 @@ void UiController::renderEdit(Canvas &c) const
         case Edit::MinAlt:
             title = TextId::HdrMinAlt, sub = kDeg1, n = 2;
             break;
+        case Edit::LevelKnown:
+            title = TextId::HdrLvlKnown, sub = kDeg2, n = 2;
+            break;
     }
     const uint8_t g = _editor.group() < n ? _editor.group() : n - 1;
     renderEditor(c, title, sub[g], g == n - 1 ? last : TextId::FootNextBack);
@@ -636,6 +772,8 @@ void UiController::renderList(Canvas &c) const
 {
     Item it[kItems];
     const uint8_t n = items(it);
+    if (_screen == Screen::Level)
+        return list(c, TextId::HdrLevel, it, n, _sel < n ? _sel : n - 1, t(levelWord()));
     const TextId title = _screen == Screen::Setup ? TextId::HdrSetup : (_screen == Screen::AdjustOptions ? TextId::HdrAdjust : TextId::HdrSettings);
     list(c, title, it, n, _sel < n ? _sel : n - 1);
 }

@@ -134,6 +134,14 @@ TEST(ReplyShapeTest, EveryAppCommandKnown)
         {":F+#", Shape::None},
         {":F-#", Shape::None},
         {":FQ#", Shape::None},
+        // robin-level (Setup > Level): MPU-6050 status, calibrate, runs
+        {":XLGS#", Shape::Hash},
+        {":XLC41.25#", Shape::Hash},
+        {":XLH#", Shape::Hash},
+        {":XLA#", Shape::Hash},
+        {":XLR#", Shape::Hash},
+        {":XCL7#", Shape::Hash},
+        {":XCS7,20#", Shape::Hash},
     };
     for (const Case &c : cases)
         EXPECT_EQ(shapeOf(c.cmd), c.shape) << c.cmd;
@@ -156,7 +164,7 @@ TEST(ReplyShapeTest, MotionCommandsComeFromTheTable)
     // Every handler that starts motion, firmware lines in ReplyShape.cpp.
     for (const char *c : {":MS#", ":MAAH#", ":MAZ+10#", ":MAL-5#", ":MHRR#", ":MHDU#", ":MT1#", ":MGe1000#", ":Mgw0500#",
                           ":MXr100#", ":MXf-5#", ":Me#", ":Mw#", ":Mn#", ":Ms#", ":hP#", ":hF#", ":F+#", ":F-#", ":FM100#",
-                          ":XD5#", ":XSM1#", ":XSX1.5#", ":XSY-1.5#"})
+                          ":XD5#", ":XSM1#", ":XSX1.5#", ":XSY-1.5#", ":XLH#", ":XLA#", ":XLR#"})
         EXPECT_TRUE(motion(c)) << c;
     // Spellings the handlers still act on: the cursor keeps what it consumed and falls through.
     for (const char *c : {":MSe#", ":F1+#", ":F2M50#", ":F+x#"})
@@ -164,7 +172,7 @@ TEST(ReplyShapeTest, MotionCommandsComeFromTheTable)
     // Queries and settings in the same families do not move.
     for (const char *c : {":MT0#", ":MT#", ":FB#", ":Fp#", ":FP100#", ":F1#", ":F4#", ":FF#", ":FS#", ":FQ#", ":hU#", ":hZ#",
                           ":XSR12.5#", ":XGAA#", ":XNG#", ":GR#", ":Q#", ":Sr12:00:00#", ":CM#", ":hPx#", ":XSX0#", ":XSM0#",
-                          ":XU#", ":XCN#", ":XCL3#", ":XCG3#", ":XCS3,2#", ":XCA0#"})
+                          ":XU#", ":XCN#", ":XCL3#", ":XCG3#", ":XCS3,2#", ":XCA0#", ":XLGS#", ":XLC41.25#", ":XLGC#", ":XL1#"})
         EXPECT_FALSE(motion(c)) << c;
 }
 

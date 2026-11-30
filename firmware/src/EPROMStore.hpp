@@ -76,7 +76,7 @@ class EEPROMStore
 
 #if USE_LCD_UI == 1
     // The onboard LCD's Settings block (core::UiSettings::save layout, its own marker in byte 0), at most UI_SETTINGS_BYTES.
-    static constexpr uint8_t UI_SETTINGS_BYTES = 8;
+    static constexpr uint8_t UI_SETTINGS_BYTES = 24;
     static bool getUiSettings(uint8_t *out, uint8_t n);  // false when a read failed: the block is not to be trusted
     static void storeUiSettings(const uint8_t *in, uint8_t n);
 #endif
@@ -234,8 +234,8 @@ class EEPROMStore
         _ALT_NORM_STEPS_DEGREE_ADDR_1,
         _ALT_NORM_STEPS_DEGREE_ADDR_2,
         _ALT_NORM_STEPS_DEGREE_ADDR_3,  // Int32
-        UI_SETTINGS_ADDR = 74,          // 8 bytes, USE_LCD_UI only
-        STORE_SIZE       = 82
+        UI_SETTINGS_ADDR = 74,          // 24 bytes (8 before the level rows), USE_LCD_UI only
+        STORE_SIZE       = 98
     };
 
     // Helper functions

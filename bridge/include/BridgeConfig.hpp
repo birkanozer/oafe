@@ -72,15 +72,26 @@ constexpr int kSdClkPin            = 39;
 constexpr int kSdD0Pin             = 40;
 constexpr uint32_t kSdProbeMs      = 3000;   // card re-probe period (no card-detect line): insert, removal, swap
 constexpr uint32_t kSdAllocUnit    = 32768;  // format cluster size, 512..65536 (power of 2); bigger = smaller FAT, faster format
+constexpr int kSdFreqKhz           = 40000;  // SDMMC clock (1-bit): 40 MHz high speed; bench: ~2 MB/s writes vs ~1.5 at 20 MHz
+// GET /api/cam/file answers at most this (413 above): the read and the send hold the httpd task, so WebSocket frames
+// (STOP) wait behind them. Stack previews are at most 128 KB; full-size DCIM captures are read from the card instead.
+constexpr uint32_t kCamFileMaxBytes = 256 * 1024;
 
 // ---- Network ----
 constexpr const char *kApSsid        = "OAE-Bridge";  // own access point name; 1..32 chars
 constexpr const char *kApPassDefault = "oae12345";    // own access point default password; WPA2: 8..63 printable ASCII
 constexpr uint8_t kApChannel         = 1;             // own access point channel, 1..13 (follows the hotspot's while joined)
 constexpr uint32_t kStaTimeoutMs     = 20000;         // Own WiFi Auto: the access point starts after this long without the hotspot
-constexpr uint8_t kMaxSavedNets      = 5;             // saved phone hotspots, joined in list order; can grow (lowering it empties a longer stored list)
+constexpr uint8_t kMaxSavedNets      = 5;             // saved phone hotspots; can grow (lowering it empties a longer stored list)
 constexpr uint32_t kJoinTimeoutMs    = 10000;         // one saved hotspot's join (association + DHCP) before the next is tried
-constexpr uint32_t kScanRetryMs      = 10000;         // gap between hotspot scans while nothing is joined and the access point has no clients
+constexpr uint32_t kScanRetryMs      = 10000;         // gap between hotspot scans while nothing is joined and the access point is down
+// Auto-join while the access point is up (On, Auto after its fallback): only while it has no clients and nothing is
+// joined; strongest saved network first.
+constexpr uint32_t kAutoJoinFirstMs   = 10000;   // first scan this long after the access point comes up or its last client leaves
+constexpr uint32_t kAutoJoinScanMs    = 60000;   // gap between the later scans
+constexpr int16_t kAutoJoinMinRssi    = -80;     // dBm: a saved network seen weaker than this is not tried
+constexpr uint8_t kAutoJoinMaxFails   = 3;       // timed-out joins in a row before a network is backed off
+constexpr uint32_t kAutoJoinBackoffMs = 600000;  // a backed-off network is skipped this long after its last failure
 constexpr uint32_t kScanChanMs       = 100;           // active scan time per channel: the longest the access point is off its channel
 constexpr uint32_t kWifiSettleMs     = 1000;          // longest wait after a drop for the driver's disconnect before the next connect/scan
 constexpr uint32_t kWifiRetryMs      = 1000;          // softAP / mDNS retry period after a failure
