@@ -69,8 +69,8 @@ function renderConfirm() {
   const jd = A.jdOf(new Date()), s = site(), p = target.get(jd), sun = A.sun(jd);
   const h = A.altAz(p.ra, p.dec, s.lat, A.lst(jd, s.lonEast)), sd = A.separation(p.ra, p.dec, sun.ra, sun.dec);
   $("ptName").textContent = target.name;
-  fillGrid($("ptInfo"), [[t("ra"), A.fmtRa(p.ra)], [t("dec"), A.fmtDec(p.dec, ":")], [t("alt"), fmtDeg(h.alt)],
-    [t("az"), fmtDeg(h.az)], [t("sunDist"), fmtDeg(sd)]]);
+  fillGrid($("ptInfo"), [[t("ra"), A.fmtRa(p.ra), "help_ra"], [t("dec"), A.fmtDec(p.dec, ":"), "help_dec"],
+    [t("alt"), fmtDeg(h.alt), "help_alt"], [t("az"), fmtDeg(h.az), "help_az"], [t("sunDist"), fmtDeg(sd), "help_sunDist"]]);
   const w = [];
   if (!S.site) w.push(t("wNoSite"));
   if (sd < SUN_LIMIT) w.push(t("wSun"));

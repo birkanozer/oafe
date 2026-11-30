@@ -1,6 +1,6 @@
 {
-  "name": "OAE",
-  "short_name": "OAE",
+  "name": "OpenAstroFirmware Extended",
+  "short_name": "OAFE",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#000000",

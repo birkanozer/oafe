@@ -5,17 +5,17 @@ pushing on. Details of each feature: [README](../README.md); open items: `BACKLO
 
 ## Before leaving
 
-- [ ] Copy `the `OAE` folder of a catalog you built` onto the card's **root** with a card reader (so `OAE/CATALOG/stars.bin`
-      exists). Put the card in the bridge.
+- [ ] Put a stars.bin you built on the card as `OAFE/CATALOG/stars.bin` (card reader, Settings > SD card > Star
+      catalog upload, or the bridge's own Tycho-2 build over a hotspot). Put the card in the bridge.
 - [ ] Charge the power bank (15 V PD) and the phone.
-- [ ] Phone hotspot with **mobile data** saved in the bridge (Settings > Network): needed for planes and for the
-      GitHub update check. Everything else works on `OAE-Bridge` alone.
+- [ ] Phone hotspot with **mobile data** saved in the bridge (Settings > Network): needed for the catalog build and the
+      GitHub update check. Everything else works on `OAFE-Bridge` alone.
 - [ ] Bridge is on v0.13.0 (Settings > Update shows `0.13.0`).
 
 ## Set-up
 
 - [ ] Power the Robin and the bridge (cable: 15 V, not USB; power the Robin off before plugging it).
-- [ ] Phone on `OAE-Bridge`, open `http://oae.local` (or `http://192.168.4.1`).
+- [ ] Phone on `OAFE-Bridge`, open `http://oafe.local` (or `http://192.168.4.1`).
 - [ ] Settings > Setup: time (automatic from the phone) and site (GPS hop or typed).
 - [ ] MPU-6050 fitted: Home + level (RA, then DEC if the second sensor is fitted, then ALT). Else align the mount to
       the OAE marks by eye and set home on the LCD.
@@ -33,7 +33,7 @@ pushing on. Details of each feature: [README](../README.md); open items: `BACKLO
 
 ## Plate solve test
 
-- [ ] Point at a star-rich field. Exposure 2-4 s, gain 8, **Solve**. Note the time, the scale (~1.4"/px expected),
+- [ ] Point at a star-rich field. Exposure 2-4 s, gain 8, **Solve**. Note the time, the scale (the Optics chip on Status / Camera shows the expected one: ~1.43"/px with the 12.5 mm; if it is off by a few %, **Use measured**),
       the rotation and the fit error. "Too few stars": try a brighter field or a longer exposure.
 - [ ] **Sync**, then slew a little away and use **Solve + GoTo again**: it should land on the target.
 
@@ -52,12 +52,12 @@ pushing on. Details of each feature: [README](../README.md); open items: `BACKLO
 ## Guiding
 
 - [ ] Point near the target (and near the meridian and the equator). Camera page > Guide: **Calibrate** (exposure 2 s).
-      Expect a minute or so, then "Calibrated" with the angle and scale.
+      Expect a minute or so, then "Calibrated" with the angle, the optics scale and the scale the calibration measured (close to it).
 - [ ] **Start** from short exposures, watch the graph and the RMS; then start an imaging session and Start guiding with
       the session as the source.
 - [ ] Check that STOP, a GoTo or tracking off ends it.
 
-## Planes (only with internet)
+## Planes (disabled for now: skip this section)
 
 - [ ] Hotspot with mobile data joined. Point page > Planes > Show planes. Pick a **high, slow plane in the east**.
 - [ ] Track it with **a hand on STOP**. It stops itself after 3 minutes or on the strict rules (stale data, low, too
@@ -70,7 +70,7 @@ pushing on. Details of each feature: [README](../README.md); open items: `BACKLO
 
 ## Save and report
 
-- [ ] `session.txt` of each session (SD card, `OAE/RAW/<id>/`), the stacks if they look wrong.
+- [ ] `session.txt` of each session (SD card, `OAFE/RAW/<id>/`), the stacks if they look wrong.
 - [ ] Solve results (time, scale, rotation, fit error, stars used) and the polar error before and after.
 - [ ] The guiding RMS and the calibration numbers (angle, px/s, scale).
 - [ ] What failed, with the time and what you did just before. The serial log is not needed.

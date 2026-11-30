@@ -2,8 +2,8 @@
 
 The Robin's own LX200 commands the phone page uses for the LCD's state, its settings table and the GoTo
 checks. This file is the contract: build the page from it, not from the firmware sources. Firmware:
-`firmware/src/core/meade/MeadeParserUi.cpp` (parsing), `firmware/src/core/ui/UiProtocol.cpp` (reply bodies),
-`firmware/src/core/ui/UiSettings.cpp` (the table). Bridge: `bridge/src/core/ReplyShape.cpp` (reply shapes).
+`firmware/robin/src/core/meade/MeadeParserUi.cpp` (parsing), `firmware/robin/src/core/ui/UiProtocol.cpp` (reply bodies),
+`firmware/robin/src/core/ui/UiSettings.cpp` (the table). Bridge: `firmware/esp32/src/core/ReplyShape.cpp` (reply shapes).
 
 The bridge's own `:XN` commands (WiFi status to the Robin) are in [architecture.md](architecture.md) §6; `:XNF`
 (the focus motor on the bridge) is below.
@@ -104,7 +104,7 @@ example `ownwifi` on the Network page) and the type to pick the control.
 
 ### `:XCN#` — row count
 
-Reply `<n>#`; rows have ids `0`..`n-1`. Today: `35#`.
+Reply `<n>#`; rows have ids `0`..`n-1`. Today: `39#`.
 
 ### `:XCL<id>#` — one row
 
@@ -153,7 +153,11 @@ Today's rows (defaults shown as `value`):
             22..27 azcur (162, 50..162), azhold (30), azchop, azinv, azspd (6400), azacc (3200, max 6400)
             28..33 altcur (162, 50..162), althold (30), altchop, altinv, altspd (3200, max 6400), altacc (1600, max 3200)
 :XCL34# ->  34,I,-1800,1800,0,0,L,lvldec,deg|DEC zero|DEC sifir|||1#
-:XCL35# ->  #
+:XCL35# ->  35,I,0,2000,0,0,M,rabl,st|RA Backlash|RA Bosluk|||0#
+:XCL36# ->  36,I,0,2000,0,0,M,decbl,st|DEC Backlash|DEC Bosluk|||0#
+:XCL37# ->  37,I,0,9999,0,0,M,azbl,st|AZ Backlash|AZ Bosluk|||0#
+:XCL38# ->  38,I,0,9999,0,0,M,altbl,st|ALT Backlash|ALT Bosluk|||0#
+:XCL39# ->  #
 ```
 
 The Motors rows' `def` (and the AZ/ALT current ceiling, the speed and acceleration maxima) are the board's own
@@ -175,6 +179,7 @@ compile-time values; the ones above are the Robin E3 example config's.
 | `rahold` ... `althold` | standstill current, % of the run current (`0`..`100`) |
 | `rachop` ... `altchop` | `0` Stealth (stealthChop; RA and DEC hand over to spreadCycle above `TMC_TPWMTHRS`), `1` Spread (spreadCycle always: more torque, louder) |
 | `rainv` ... `altinv` | `1` reverses the motor (the TMC2209 shaft bit) on top of the configured direction |
+| `rabl` `decbl` `azbl` `altbl` | gear backlash, slew microsteps (`0`..`2000` RA and DEC, `0`..`9999` AZ and ALT; `0` = off, the default): taken up uncounted on every reversal, so the counted position stays true (architecture, "Backlash"). The last row of each LCD motor page. `rabl` is also `:XGB#` / `:XSB<n>#` on the Robin. Guide pulses never get it: the bridge's guider owns DEC backlash on pulses |
 | `raspd` ... `altspd`, `raacc` ... `altacc` | slew max speed (microsteps/s; RA and DEC still scaled by the supply voltage) and acceleration (microsteps/s²), `100`..twice the configured value (at most `9999`) |
 
 Microstepping is not a row: the firmware's step maths (steps/deg storage, the RA tracking switch, the driver check) uses
@@ -194,7 +199,8 @@ Refused (`0#`, nothing changes):
 - unknown id, malformed command, value outside `min`..`max` (never clamped);
 - `supply` while the mount moves (`state` 2..5, or a step move just sent);
 - `supply` = `0` (Auto) on a board without the supply-sense plug;
-- an `M` row unless the mount is idle (`:XU` `state` `0`: not tracking, nothing moving).
+- an `M` row unless the mount is idle (`:XU` `state` `0`: not tracking, nothing moving); a backlash row (`rabl` ...
+  `altbl`) only while the mount moves (`state` 2..5): it may change while tracking, e.g. during guiding.
 
 Effects:
 - `lang` switches the LCD's texts at once.
@@ -202,6 +208,7 @@ Effects:
   pass; a `:XCG3#` sent in the same few milliseconds can still read the old value. `0` (Auto) applies the sensed
   voltage once the reading is stable and nothing moves.
 - `ownwifi`: the bridge sees it at its next `:XNG#` poll.
+- backlash rows apply at once (no driver write); a take-up already under way finishes with the old value.
 - `M` rows apply at once, without a reboot, from the main loop: only what changed is written to that motor's driver
   (a driver that failed its UART test gets nothing), speeds and accelerations take effect with the next move. A steps
   row is stored by the mount as `:XSR`/`:XSD` would; a `:XCG` sent in the same few milliseconds can still read the old
@@ -268,7 +275,7 @@ Meade's `2…#`, so the bridge's `GotoReply` shape ends on any first byte other 
 | `1Below minimum altitude#` | below the minimum altitude setting |
 
 The bridge may also answer `:MS#` itself with `1Queue full#`, `1Stopped#` or `1Target expired#` (arbiter, see
-`bridge/src/core/Arbiter.cpp`). Match the exact strings to show your own text (EN/TR).
+`firmware/esp32/src/core/Arbiter.cpp`). Match the exact strings to show your own text (EN/TR).
 
 This applies to every LX200 client, Stellarium included: set date, time and site (`:SC`, `:SL`, `:SG`, `:St`,
 `:Sg`) before the first GoTo, or `:MS#` refuses with `1Set date and time first#`.
@@ -362,7 +369,7 @@ v0.12.0 examples (now with `,0,0.00` appended when there is no DEC sensor):
 
 ## `:XNF<pos>,<moving>#` — the focus motor on the bridge (bridge only)
 
-The camera module's focus motor is driven by the bridge (`bridge/src/hw/Focus.cpp`), which answers every `:F...`
+The camera module's focus motor is driven by the bridge (`firmware/esp32/src/hw/Focus.cpp`), which answers every `:F...`
 command and `:MXf<n>#` itself; the page uses `GET/POST /api/focus` (architecture §6). The bridge sends this command
 to the Robin about every 250 ms, between client commands; clients are refused it like every `:XN`.
 
@@ -393,7 +400,7 @@ to the Robin about every 250 ms, between client commands; clients are refused it
 
 ## Commands the bridge sends for plate solving (bridge only)
 
-No new commands: the bridge's plate solver and polar alignment (`bridge/src/hw/Solve.cpp`, architecture §6) send
+No new commands: the bridge's plate solver and polar alignment (`firmware/esp32/src/hw/Solve.cpp`, architecture §6) send
 standard ones as the bridge's own, through the arbiter, one at a time between client commands:
 
 | Command | Reply the bridge expects | Use |

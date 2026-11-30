@@ -1,0 +1,28 @@
+#pragma once
+
+#include <esp_http_server.h>
+
+#include "core/FocusApi.hpp"
+
+// The camera module's focus motor: a stock 28BYJ-48 on a ULN2003, IN1..IN4 on cfg::kFocusIn*Pin (docs/wiring.md).
+// An esp_timer steps it (half steps, core/FocusStepper ramp), never the loop; a mutex guards the state, so port() may be
+// used from any task (loop: LX200 responder and :XNF orders; httpd: /api/focus; autofocus). The position goes to NVS
+// when a move ends or the counter is set (a low-priority task writes it, with the last direction and the backlash), not
+// per step; the coils go low
+// cfg::kFocusHoldMs after a move.
+// - GET /api/focus -> {"pos":n,"moving":bool,"target":n,"max":n,"backlash":n} (half steps; moves stay within 0..max)
+// - POST /api/focus, one of {"move":n} {"to":n} {"stop":true} {"zero":true} {"backlash":n} -> 200 {"ok":true}, else
+//   {"ok":false,"error":...}: 400 invalid, 403 host/origin, 503 off (cfg::kFocusOnBridge false or begin() failed).
+namespace bridge::focus
+{
+bool begin();       // setup(): pins low, position from NVS, timer and NVS task; false = not started (port() does nothing)
+FocusPort &port();  // thread-safe
+
+// For autofocus (its own task). moveTo/position: any task. waitStopped blocks (polls every 10 ms): never call it from
+// the loop or the httpd task. True once the motor is at rest, false on timeout or when focus is off.
+void moveTo(int32_t pos);  // absolute half steps, clamped to 0..cfg::kFocusMaxSteps
+int32_t position();
+bool waitStopped(uint32_t timeoutMs);
+esp_err_t getFocus(httpd_req_t *req);   // GET /api/focus (registered by http::begin())
+esp_err_t postFocus(httpd_req_t *req);  // POST /api/focus
+}  // namespace bridge::focus

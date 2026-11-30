@@ -5,6 +5,7 @@ import { send } from "./lx.js";
 import { $, S, on, fillGrid, getJson, postJson, stopMark, stopped } from "./ui.js";
 import * as A from "./astro.js";
 import { setTarget } from "./point.js";
+import { getOptics, useMeasured } from "./optics.js";
 
 let st = null, timer = 0, altRun = -1; // altRun: the polar result Correct ALT was sent for
 const busy = () => !!st && ["exposing", "solving", "moving"].includes(st.state);
@@ -24,6 +25,11 @@ function render() {
   $("slvSync").disabled = b || !st || st.state !== "done" || !st.ra;
   $("paAgain").disabled = b || !st || st.polarAlt === undefined;
   $("paAlt").disabled = b || !st || st.polarAlt === undefined || st.altDone || altRun === st.polarRun; // once per result
+  // The measured scale differs from the optics' by 1-30 % (more: likely solved with other optics): offer to correct
+  // the camera lens setting with it.
+  const o = getOptics(), dev = st && st.ra && o ? Math.abs(st.scale / o.scale - 1) : 0;
+  $("slvUseScale").hidden = b || o?.mode !== "afocal" || !(dev > 0.01 && dev < 0.3);
+  $("slvUseScale").textContent = st && st.scale ? t("optUseMeasured", st.scale.toFixed(3)) : "";
   if (!st) return;
   const s = st.state;
   $("slvMsg").textContent = s === "exposing" ? t("slvExposing") : s === "solving" ? t("slvSolving")
@@ -31,11 +37,12 @@ function render() {
     : s === "done" && st.ra ? t("slvDone", st.matched, st.stars) : "";
   const rows = [];
   if (st.ra) {
-    rows.push([t("ra"), st.ra], [t("dec"), st.dec], [t("slvRot"), st.rot.toFixed(1) + "°" + (st.mirror ? " " + t("slvMirror") : "")],
-      [t("slvScale"), st.scale.toFixed(3) + "″/px"], [t("slvRms"), st.rms.toFixed(1) + "″"]);
-    if (st.dRa !== undefined) rows.push([t("slvOff"), "RA " + st.dRa.toFixed(1) + "′ · Dec " + st.dDec.toFixed(1) + "′"]);
+    rows.push([t("ra"), st.ra, "help_ra"], [t("dec"), st.dec, "help_dec"],
+      [t("slvRot"), st.rot.toFixed(1) + "°" + (st.mirror ? " " + t("slvMirror") : ""), "help_slvRot"],
+      [t("slvScale"), st.scale.toFixed(3) + "″/px", "help_slvScale"], [t("slvRms"), st.rms.toFixed(1) + "″", "help_slvRms"]);
+    if (st.dRa !== undefined) rows.push([t("slvOff"), "RA " + st.dRa.toFixed(1) + "′ · Dec " + st.dDec.toFixed(1) + "′", "help_slvOff"]);
   }
-  if (st.sync !== "idle") rows.push([t("slvSync"), t("sync_" + st.sync) + (st.syncError ? " (" + errText(st.syncError) + ")" : "")]);
+  if (st.sync !== "idle") rows.push([t("slvSync"), t("sync_" + st.sync) + (st.syncError ? " (" + errText(st.syncError) + ")" : ""), "help_slvSyncRow"]);
   fillGrid($("slvGrid"), rows);
   if (st.polar) {
     const step = { first: "paFirst", moving: "paMoving", second: "paSecond", refresh: "slvExposing", failed: "", done: "" }[st.polar];
@@ -75,6 +82,7 @@ async function start(extra, msgId) {
 }
 
 $("slvGo").onclick = () => start({}, "slvMsg");
+$("slvUseScale").onclick = () => useMeasured(st.scale).then(render);
 $("slvStop").onclick = () => postJson("/api/cam/solve", { stop: true }).then(load);
 $("slvSync").onclick = async () => {
   const r = await postJson("/api/cam/solve", { sync: true });

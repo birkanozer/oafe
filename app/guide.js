@@ -2,6 +2,7 @@
 // short exposures, the RMS and a small graph of the last offsets (arcsec, RA and DEC).
 import { t, errText } from "./text.js";
 import { $, S, on, emit, getJson, postJson } from "./ui.js";
+import { link, send } from "./lx.js";
 
 let g = null, timer = 0;
 const running = () => !!g && ["calibrating", "guiding", "lost"].includes(g.state);
@@ -15,6 +16,17 @@ function graph() {
   $("gdRa").setAttribute("points", pts(0));
   $("gdDec").setAttribute("points", pts(1));
   $("gdScale").textContent = "±" + m.toFixed(1) + "″";
+}
+
+// The measured DEC backlash (ms of guide pulse) as DEC slew microsteps for the Robin's decbl row: the guide rate in px/s
+// times the scale in arcsec/px is the pulse rate in arcsec/s (the bridge's own assumed DEC guide rate), then the mount's
+// steps per degree. null without a calibration, the rows or a value.
+function blSteps() {
+  const bl = S.rows.find((r) => r.key === "decbl"), st = S.rows.find((r) => r.key === "decsteps");
+  if (!g || !g.calibrated || !bl || !st || !(g.backlash > 0)) return null;
+  const n = Math.round(g.backlash / 1000 * g.rateDec * g.scale / 3600 * (st.value / 10 ** st.dec));
+  // the calibration measures at most one 5 s pulse: at that ceiling the real backlash is larger (measure it by hand)
+  return n > 0 ? { row: bl, n: Math.min(n, bl.max), clamped: g.backlash >= 4990 } : null;
 }
 
 function render() {
@@ -32,8 +44,12 @@ function render() {
     : g.state === "guiding" ? t("gdWaiting")
     : g.state === "lost" ? t("gdLost", l ? l.stars : 0)
     : g.state === "failed" ? t("gdFailed", errText(g.error))
-    : g.calibrated ? t("gdCalInfo", g.angle.toFixed(0), g.rateRa.toFixed(1), g.rateDec.toFixed(1), Math.round(g.backlash), g.scale.toFixed(2))
+    : g.calibrated ? t("gdCalInfo", g.angle.toFixed(0), g.rateRa.toFixed(1), g.rateDec.toFixed(1), Math.round(g.backlash), g.scale.toFixed(2), (g.calScale ?? 0).toFixed(2))
     : t("gdNoCal");
+  const b = blSteps();
+  $("gdBlApply").hidden = !b || r;
+  if (b) $("gdBlApply").textContent = t(b.clamped ? "gdBlAtLeast" : "gdBlApply", b.n);
+  $("gdBlApply").disabled = !!b && b.clamped;
   $("gdRms").textContent = g.history.length ? t("gdRms", g.rms.ra.toFixed(2), g.rms.dec.toFixed(2), g.rms.total.toFixed(2)) : "";
   graph();
   const s = g.set;
@@ -70,6 +86,14 @@ $("gdStart").onclick = () => {
   post(source === "loop" ? { start: true, source, exp: exp() } : { start: true, source }, 202);
 };
 $("gdStop").onclick = () => post({ stop: true }, 200);
+// One tap: the measured DEC backlash into the Robin's DEC backlash row (GoTos, jogs; the guide pulses already use it).
+$("gdBlApply").onclick = async () => {
+  const b = blSteps();
+  if (!b || b.clamped || !link.up) return;
+  const ok = (await send(":XCS" + b.row.id + "," + b.n + "#")) === "1";
+  if (ok) { b.row.value = b.n; emit("rows"); }
+  $("gdMsg").textContent = ok ? t("gdBlApplied", b.n) : t("refusedRow", b.row.min, b.row.max);
+};
 for (const [id, key, int] of [["gdAggrRa", "aggrRa"], ["gdAggrDec", "aggrDec"], ["gdMinPx", "minPx"], ["gdMaxMs", "maxMs", true]])
   $(id).onchange = (e) => {
     const v = +e.target.value;

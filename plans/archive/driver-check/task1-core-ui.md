@@ -1,6 +1,6 @@
 # Task 1: driver check core + Settings > Drivers page (native, TDD)
 
-Repo worktree: `<repo>\.claude\worktrees\driver-check`, branch `feature/driver-check`.
+Repo worktree: `<repo>/.claude/worktrees/driver-check`, branch `feature/driver-check`.
 Read `plans/driver-check/design.md` first (bit layout, priorities, decisions). Read `firmware/CLAUDE.md` and the UI
 code you touch end to end (`firmware/src/core/ui/*`, tests in `firmware/unit_tests/test_core/ui/`).
 Native tests: `bash tools/gate.sh` (runs `pio test -e native` then the robin_e3 build). While iterating you may run

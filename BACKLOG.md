@@ -6,13 +6,28 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Next
 
+- **Rename the GitHub repository to `oafe`.** Deferred by the user (2026-11-30). When done: set `kReleaseRepo`
+  (`firmware/esp32/include/BridgeConfig.hpp`) and `HOP_URL` (`app/setup.js`) to the new name in the same release, check
+  the Pages URL (Pages does not redirect), update README links and the git remote.
+- **Re-enable planes (quota, key, UX).** Switched off 2026-11-30 (`OAFE_PLANES` 0 in `BridgeConfig.hpp`: no ADS-B
+  requests, plane routes 404 "disabled", the page hides the section). Before turning it back on: the adsb.lol daily
+  quota and the API-key flow, how the list and the track feel on a phone, then the bench steps of the planes entry below.
 - **v0.13.0 bench test (first night).** Nothing of v0.13.0 has run under a sky yet. The order and the steps are in
   `docs/first-night.md`; the per-feature entries below hold the details. Cross-cutting checks for the same night: STOP
   from the phone, `:Q#` and the LCD each ends guiding, a plane track, a solve run and a level run at once (the LCD's
   STOP is seen at the next `:XU#`, within ~1 s); both signed-update paths (below) before the rig goes out; the clock
   (SNTP over a joined hotspot, or the phone) before the first GoTo; free heap and the 5 httpd sockets with the live
   view, a download and a WebSocket open at once. Save `session.txt`, the solve results and the guiding RMS.
-- **Plate solve and polar alignment bench test.** Real scale (expected ~1.4"/px), parity, the vignetting mask radius
+- **Optics presets bench test.** After flashing over v0.13.0: Settings > Optics shows the old telescope and lists
+  (the 1x Barlow entry gone) and one preset, the eyepiece / Barlow selected before, in use, with the same "/px as
+  before (solve log `window ... (solve)` still). Tick 12.5 mm + 3x, switch from the Status chip (confirm, Cancel keeps
+  it), then try a switch during an imaging session and during guiding (refused with the message). Remove the eyepiece
+  of the preset in use (confirm names the one that takes over). Prime focus mode: one row, presets per Barlow. Reboot:
+  presets and the one in use come back. Phone: the matrix at 375 px with 5+ eyepieces and 3 Barlows (scrolls sideways
+  only inside the grid), Turkish names in presets.
+- **Plate solve and polar alignment bench test.** Real scale against the optics scale (12.5 mm: ~1.43"/px with the
+  3.6 mm lens default; **Use measured** once, then the solve log shows `window ... (solve)`), switching to the 8 mm or the
+  12.5 mm + 3x preset (Optics chip) before the next solve (`window ... (optics)`, still solves), parity, the vignetting mask radius
   `kSolveMaskPx`, ESP32 solve times (first solve slower, then a few seconds with the stored scale), the `:MAL` sign for
   Correct ALT, Sync and Solve + GoTo again landing on the target. "Too few stars" fields: how often Tycho-2 is too thin.
   Polar: a 60 deg turn, the arcmin error against a drift check, the hints (raise/lower, left/right) against the knobs.
@@ -20,18 +35,18 @@ file. Slices and their order: `docs/architecture.md` §8.
   1. Upgrade: power-cycle after flashing; Language, Min alt, Supply, Own WiFi and the level calibration (Settings > Level:
      runs not locked) come back from the old block; Settings > Motors > each motor shows the defaults (RA current 707 mA,
      hold 50 %, Stealth, Invert Off, speed 1200, accel 6000; AZ/ALT 162 mA, 30 %); `:XGR#` still shows 881.2 and RA
-     Steps the same; `:XCN#` gives `35#`.
+     Steps the same; `:XCN#` gives `39#` (35 before the backlash rows).
   2. At defaults nothing changes: motors as quiet and strong as before (no new driver writes at boot).
   3. LCD: Settings > Motors > DEC > Current, click, turn (10 mA per detent), click: `:XCG16#` shows it; the motor's hold
      torque changes by hand. Long press during an edit cancels it. While tracking the rows are locked ("Stop the mount
      first"), and `:XCS16,800#` answers `0#`.
-  4. Phone: Settings > Mount > Motors lists 26 rows with units; change DEC Mode to Spread, DEC slews louder and stronger;
+  4. Phone: Settings > Mount > Motors lists 30 rows with units; change DEC Mode to Spread, DEC slews louder and stronger;
      back to Stealth. Invert RA: a `:MXr1000#` goes the other way; invert back. RA Speed 600: a GoTo slews at half speed.
   5. DEC/ALT stall bug (Bugs): try Spread on DEC and ALT, and lower speeds (DEC 600, ALT 1600); note whether the buzz
      stops. Currents can only go down from the configured (rated) values; more current needs the config and a rebuild.
   6. `:XFR#`: every Motors row back to its default and applied once the motors stand still.
   7. Steps: set RA Steps to 881.0 on the phone, `:XGR#` shows 881.0, power-cycle: it stays; set it back to 881.2.
-  8. `:XSM1#` drop: open a client (`nc oae.local 4030`), send `:XSM1#` (tracking stops), close it: tracking comes back
+  8. `:XSM1#` drop: open a client (`nc oafe.local 4030`), send `:XSM1#` (tracking stops), close it: tracking comes back
      within a second (the bridge writes `:XSM0#`). With a second client holding `:XSY1#`, closing the first leaves DEC
      moving until the second closes. Start a GoTo from the LCD after `:XSM1#`, then close the client: the GoTo goes on.
   9. DEC sensor absent: `:XLGS#` ends `,0,0.00`; Level page DEC rows locked ("No DEC sensor"); Home + level is Home RA
@@ -40,10 +55,30 @@ file. Slices and their order: `docs/architecture.md` §8.
      Move DEC 30 deg by hand, Home DEC: DEC returns to the pole, DEC home is set (the LCD Point shows Dec +90 there).
      Change ALT by a degree: the DEC reading stays (within ~0.2 deg). Then Home + level from RA 15 deg and DEC 30 deg
      off: RA, DEC, then ALT. STOP mid DEC run from the LCD, the phone and `:Q#`: DEC stops at once.
+- **Backlash bench test (Motors rows rabl/decbl/azbl/altbl, focus backlash, guide pulses).** Flash robin_e3 and the
+  bridge together.
+  1. Boot: an old 0xA5 settings block loads with everything kept and all four backlash rows 0; `:XCN#` gives `39#`;
+     with backlash 0 every move behaves exactly as before.
+  2. Measure DEC: jog North, then MoveSteps South in 10-step taps while watching the live view: count the steps until the
+     stars move. Set Settings > Motors > DEC > Backlash to that. Now North 500, South 500 (`:MXd500#`, `:MXd-500#`): the
+     stars come back to the same pixel within a few; with 0 they stop short by the backlash.
+  3. GoTo a star from each side (East then West of it): it lands on the same pixel both times. STOP in the middle of a
+     reversal (tap a jog the other way and STOP at once): `:GD#` stays where it was.
+  4. RA: GoTo West of the current position, tracking on arrival: the RA motor turns briefly before tracking starts and
+     the star does not drift for the first minute. Same for AZ and ALT with `:MAZ`/`:MAL` both ways (polar alignment).
+  5. Guide: calibrate (it reports the DEC backlash in ms), tap **Use as DEC backlash**: `decbl` shows the steps. Guide
+     with decMode both directions: the DEC graph settles without the long dead time after each reversal. The
+     calibration measures at most 5000 ms (about 38", 20 DEC steps): a reading at that ceiling means more; then the
+     guide pulses get at most maxMs per reversal and North/South-only decMode is the better cure.
+  - Follow-ups: a longer first South in the calibration (or a dedicated backlash probe) to measure past 5 s; the
+    Mount wiring (aim sites, the RA take-up before tracking, the settle) is bench-tested only, the model is host-tested.
+  6. Focus: set the focus backlash (Adjust > Focus) to the gearbox slack (step in, then out in single taps until the
+     image changes). Autofocus twice from different sides: the same best position within a few half steps. Reboot: the
+     setting and the last direction are kept.
 - **Autoguide bench test and follow-ups (v0.13.0).**
   1. Point at a star field near the meridian and the equator, tracking on. Camera page > Guide: exposure 2 s, Calibrate.
      Expect 6 pulses in about a minute, then "Calibrated" with RA and DEC near 5 px/s each, an angle, a backlash and
-     about 1.4"/px. `nora`/`nodec`: tracking off or pulses not reaching the Robin (check its log for `[GUIDE]`).
+     a `calScale` near the optics scale (about 1.4"/px). `nora`/`nodec`: tracking off or pulses not reaching the Robin (check its log for `[GUIDE]`).
   2. Start guiding from short exposures: the graph stays near 0, RMS a few arcsec at most; STOP on the phone, a GoTo, a
      jog and tracking off each end it (stopped / moved / tracking). Turn tracking off on the LCD: the next correction
      ends it (`notracking`).
@@ -51,7 +86,7 @@ file. Slices and their order: `docs/architecture.md` §8.
      the session's dx/dy in session.txt stay small; stack sharper than an unguided run.
   4. Note the real px/s and scale, then tune aggressiveness, min move and max pulse.
   - Follow-ups: RA rate changes with cos(dec) between the calibration and the target (calibrate near the target until
-    the bridge rescales it from the mount's DEC); DEC backlash compensation (only measured today); a centre crop or a
+    the bridge rescales it from the mount's DEC); a centre crop or a
     smaller window for faster guide-loop frames; dithering between session frames; a "recalibrate" hint when the
     camera is rotated (from plate solving); `/api/guide` in the on-device self-test.
 - **robin-level bench test (MPU-6050 on the RA housing, docs/wiring.md).** Flash robin_e3 (a local
@@ -103,11 +138,11 @@ file. Slices and their order: `docs/architecture.md` §8.
   insets, slider styling. A comma decimal in coordinates is refused by `parseCoord`; the landscape confirm card covers
   the catalog; the tab bar is tappable under the confirm overlay.
 - **WiFi auto-join bench test.** Save a phone hotspot, keep the phone off the access point: the bridge joins within
-  ~1 min; with the phone on the access point no scans run; both interfaces serve `oae.local`, the page and :4030.
+  ~1 min; with the phone on the access point no scans run; both interfaces serve `oafe.local`, the page and :4030.
 - **Smaller follow-ups (v0.11.0):**
   - One unexplained USB log stall seen in a self-test run.
-- **Bridge bench test (bridge core, needs the ESP32 on the Robin and phones).** First run: join `OAE-Bridge`, open
-  `http://192.168.4.1` and `http://oae.local` on iPhone Safari and Android Chrome and Firefox; change the password, the
+- **Bridge bench test (bridge core, needs the ESP32 on the Robin and phones).** First run: join `OAFE-Bridge`, open
+  `http://192.168.4.1` and `http://oafe.local` on iPhone Safari and Android Chrome and Firefox; change the password, the
   banner goes; store a hotspot, the bridge joins it within seconds without a reboot (and again after a reboot; Auto: AP only after ~20 s without it); a new AP password restarts the AP and the phone must rejoin. `:GVP#` over the WebSocket and over :4030
   (`nc`) at the same time. Upload a bridge `.bin` from each phone (the page's Update form and `/update`); a JPEG is refused and the old
   image keeps running. Bench-check the WebSocket guards by status: `403` for a foreign Origin, `101` for the bridge's
@@ -131,8 +166,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   is refused (`type`); the bridge keeps running the old image each time. Both good paths must pass before the rig goes
   out (after v0.13.0 they are the only OTA routes): the offline form with the matching `.bin` + `.sig` (the page asks
   to confirm a same-version reinstall, then installs and restarts), and
-  `curl -X POST -H "Origin: http://oae.local" -H "Content-Type: application/json" -d '{"github":"v0.13.0","downgrade":true}' http://oae.local/api/update`
-  then `curl http://oae.local/api/update` until `done`. Without `downgrade` the same request ends `older`. Start a GoTo (or Go home, a level run, a
+  `curl -X POST -H "Origin: http://oafe.local" -H "Content-Type: application/json" -d '{"github":"v0.13.0","downgrade":true}' http://oafe.local/api/update`
+  then `curl http://oafe.local/api/update` until `done`. Without `downgrade` the same request ends `older`. Start a GoTo (or Go home, a level run, a
   manual slew from the Adjust page) and try to install: `mount busy`; a long GoTo still slewing after 5 s is still
   refused (the Robin's `:XU` state), and with an install already done the restart waits until the mount stops.
   With a phone on the access point the auto-join scans stay off; with none, a scan does not run during a GoTo. A
@@ -159,7 +194,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Slice 1 bench test (needs PSU).** Board on a 12/24 V PSU, then:
   - Re-probe over SWD with the PSU on: target voltage ≈ 3.3 V; dump flash again, compare SHA-256
     with `backup/robin_e3_factory_full.bin`.
-  - Flash: `cd firmware && ../.venv/Scripts/pio.exe run -e robin_e3 -t upload`. Then re-attach the ST-Link
+  - Flash: `cd firmware/robin && ../../.venv/Scripts/pio.exe run -e robin_e3 -t upload`. Then re-attach the ST-Link
     over SWD after the first boot (JTAG is remapped off at the top of `setup()`; SWD must still work;
     if not, recover with connect-under-reset).
   - Measure RA/DEC/Z/E EN pins and motor current at boot, before and after driver config. Z and E EN
@@ -173,7 +208,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     - `:XSR…#` then power-cycle; `:XGR#` returns the new value.
     - Same `:GVP#` over USART2 (PA2/PA3) with a USB-UART adapter at 115200.
   - **Debug build** for store and UART evidence: copy the example config to
-    `firmware/Configuration_local_robin_e3.hpp` and add
+    `firmware/robin/Configuration_local_robin_e3.hpp` and add
     `#define DEBUG_LEVEL (DEBUG_INFO|DEBUG_EEPROM|DEBUG_STEPPERS)` (default is `DEBUG_NONE`,
     Configuration_adv.hpp), then build/upload `robin_e3`. The log goes to USB Serial (19200);
     LX200 replies are muted on USB in this build, so run any LX200 check over Serial2
@@ -200,7 +235,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     zone from a setting if that matters. It sets the clock once per bridge boot, so a Robin reset while the bridge
     stays up waits for a phone.
 - Runtime config left out of the Motors rows: microstepping (compile-time throughout the step maths: steps/deg storage,
-  the RA tracking switch, the driver check), AZ/ALT steps/deg (past the 4-digit `:XCS`), driver slots, backlash, limits.
+  the RA tracking switch, the driver check), AZ/ALT steps/deg (past the 4-digit `:XCS`), driver slots, limits.
 - Telescope: National Geographic (Bresser) 76/700 EQ Newtonian, f/9.2, 1.25" focuser; eyepieces 25,
   12.5, 8 mm; 3x Barlow. Camera plan: OV5640 afocal behind the 12.5 mm (exit pupil 1.4 mm < ~1.5 mm
   module lens opening: full light, ~f/2.6 effective, ~1 deg field in a ~0.9 deg circle, 1.4"/px) or 8 mm
@@ -213,13 +248,20 @@ file. Slices and their order: `docs/architecture.md` §8.
   `camera-stack` in v0.12.0, and plate solving, autoguiding, `planes` (experimental), signed updates and Easy start in
   v0.13.0. The bridge core (HTTP, `/ws`, TCP :4030, arbiter, WiFi, phone updates) shipped in v0.9.0.
 - Imaging and catalog follow-ups: a deeper catalog (Gaia DR3 to G ~13, same `stars.bin` layout) if Tycho-2 is too thin
-  for the camera's reach; a 16-bit RGB FITS of the stack (NAXIS3 = 3; the CFA stack FITS is written today); white
-  balance for the colour JPEG; `POST /api/sd/upload` for the catalog if a card reader is a nuisance; refraction in the
-  polar error; DEC backlash compensation and the recalibrate hint (above, under Autoguide).
+  for the camera's reach; a 16-bit RGB FITS of the stack (NAXIS3 = 3; the CFA stack FITS is written today); a
+  white-balance calibration on a white target for the manual stack JPEG gains (grey world is the default); white
+  balance for the MJPEG live view (sensor AWB registers, needs the bench); refraction in the polar error; the
+  recalibrate hint (above, under Autoguide).
+- Star catalog and SD follow-ups (catalog upload, the on-bridge Tycho-2 build and the SD folder check shipped in
+  `sd-catalog`): bench the build on the board (time, TLS heap beside the live view, tinfl speed with its window in
+  PSRAM, the ROM CRC-32 against the gzip trailer: only logged until confirmed) and the 64 KB piece upload rate; a
+  build resumes per source file (a lost link costs at most one 8 MB file; HTTP Range could resume inside one); stacks
+  and JPEGs are still written in place (a power loss mid-stack leaves a cut file the folder check cannot tell from a
+  good one: temp names plus a rename would let it).
 - Pointing model: a real two/three-star model (cone, polar error) instead of OAT's single sync offset (under Easy
   start; plate solving makes it cheaper).
 - Sockets: lwIP has 16, all spoken for (httpd 5 + 3, :4030 4, live view 3, one outbound HTTPS): no headroom for another
-  listener or client class (`bridge/CLAUDE.md` "Sockets").
+  listener or client class (`firmware/esp32/CLAUDE.md` "Sockets").
 - LCD STOP and `:MS` race: an LCD STOP in the few ms between the bridge's `:XU#` check and its `:MS#` (plane track,
   Solve + GoTo) is overridden by that one GoTo; the next update then ends the track. A GoTo from another client in the
   window between the LCD STOP and the next `:XU#` is not seen either.

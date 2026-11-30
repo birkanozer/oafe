@@ -5,12 +5,13 @@ roadmap live in `docs/architecture.md`, history in `CHANGELOG.md` and git.
 
 ## What this is
 
-Unofficial OAE mount controller: `firmware/` (OpenAstroTracker-Firmware v1.14.0 fork ported to
-the MKS Robin E3 v1.1, STM32F103RC), `bridge/` (ESP32-S3 CAM: phone hotspot or own access
-point, plain HTTP + WebSocket + TCP :4030), `app/` (web page served by the bridge, EN/TR). Firmware owns
+OAFE (OpenAstroFirmware Extended), an unofficial OpenAstroExplorer (OAE) mount controller, not affiliated with
+OpenAstroTech: `firmware/robin/` (OpenAstroTracker-Firmware v1.14.0 fork ported to the MKS Robin E3 v1.1,
+STM32F103RC), `firmware/esp32/` (the bridge: ESP32-S3 CAM, phone hotspot or own access point, plain HTTP + WebSocket +
+TCP :4030), `app/` (web page served by the bridge, EN/TR), `pages/` (the GitHub Pages location hop). Firmware owns
 motion, limits, homing and settings; the phone owns astronomy math and UI; the bridge frames client bytes,
 shares the Robin link between clients through an arbiter and adds its own `:XN` polls, one command in flight.
-Read `bridge/CLAUDE.md` before touching `bridge/`.
+Read `firmware/esp32/CLAUDE.md` before touching `firmware/esp32/`.
 
 ## Workflow
 
@@ -22,14 +23,14 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - gate: bash tools/gate.sh
 - version-files: none
 - release: github
-- notes: `firmware/Version.h` is upstream OAT's version; leave it, our product version is the git tag.
+- notes: `firmware/robin/Version.h` is upstream OAT's version; leave it, our product version is the git tag.
 - notes: Never flash without the board on its 12/24 V supply (ST-Link alone back-powers it at ~2 V).
-- notes: Signed release (bridge updates take only signed images): set `OAE_BRIDGE_VERSION` to the tag, build
-  `esp32s3cam`, `cp bridge/.pio/build/esp32s3cam/firmware.bin bridge-firmware.bin`, `.venv/Scripts/python.exe
+- notes: Signed release (bridge updates take only signed images): set `OAFE_BRIDGE_VERSION` to the tag, build
+  `esp32s3cam`, `cp firmware/esp32/.pio/build/esp32s3cam/firmware.bin bridge-firmware.bin`, `.venv/Scripts/python.exe
   tools/sign_release.py sign bridge-firmware.bin` then `verify bridge-firmware.bin`, attach `bridge-firmware.bin`, its
   `.sig` and `robin-firmware.bin` to the GitHub release. Never rebuild after signing.
 - notes: Release assets: `bridge-firmware.bin` + `bridge-firmware.bin.sig` (+ `robin-firmware.bin`). Bump
-  `bridge/src/core/Version.hpp` to the tag first, build, copy `firmware.bin` to `bridge-firmware.bin`, then
+  `firmware/esp32/src/core/Version.hpp` to the tag first, build, copy `firmware.bin` to `bridge-firmware.bin`, then
   `.venv/Scripts/python.exe tools/sign_release.py sign bridge-firmware.bin` and `... verify ...` (key in `~/.oae-keys/`,
   never in the repo); no rebuild after signing. Bridges refuse an unsigned image.
 
@@ -44,15 +45,18 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 
 ## Rules and traps
 
-- `firmware/CLAUDE.md` is upstream's guide to the OAT code base: read it before touching
-  firmware. `firmware/CHANGELOG.md` is upstream's; ours is the root `CHANGELOG.md`.
-- Upstream code style: clang-format v12 (`firmware/.clang-format`). Keep diffs to upstream files
+- `firmware/robin/CLAUDE.md` is upstream's guide to the OAT code base: read it before touching
+  firmware. `firmware/robin/CHANGELOG.md` is upstream's; ours is the root `CHANGELOG.md`.
+- Upstream code style: clang-format v12 (`firmware/robin/.clang-format`). Keep diffs to upstream files
   small and guarded (`#if BOARD == BOARD_STM32_MKS_ROBIN_E3`) so future upstream merges stay easy.
 - `backup/robin_e3_factory_full.bin` is the only copy of the factory flash: never overwrite it.
 - Board pins and headers: `docs/wiring.md` is the single source; update it with every pin change.
 - Phone side: only stock Safari, Chrome and Firefox. No extra browsers, no native app.
+- GPL-3.0 project (`LICENSE`): GPL-3.0-compatible code may be used with its notice (record it in
+  `THIRD_PARTY_NOTICES.md`); keep upstream OAT files' MIT headers. Never add the Tycho-2 catalog (CC BY-NC) or
+  other non-commercial data to the repo or a release.
 - Robin ↔ bridge parity: every firmware change that touches something the bridge or phone page also handles (LX200
-  commands, `:XN`/`:XU`/`:XC`, settings, reply shapes in `bridge/src/core/ReplyShape.cpp`, motion/STOP rules) updates
+  commands, `:XN`/`:XU`/`:XC`, settings, reply shapes in `firmware/esp32/src/core/ReplyShape.cpp`, motion/STOP rules) updates
   the bridge side in the same change. The reverse is not required: the Robin LCD needs a bridge feature only when it
   moves the rig (GoTo, jog, STOP, home, park, tracking); camera, SD card, WiFi lists etc. stay bridge-only.
 
@@ -80,13 +84,13 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-11-27 The camera module has its own Mini-360 buck (5.1 V), fed with 15 V (fused PD-trigger output)
   over the cable's VBUS; the Robin no longer powers it. Focus stays a stock 5 V 28BYJ-48 on the ULN2003.
 - 2026-11-28 The LCD's Adjust page moves only by step sizes, one list per axis; continuous jog stays on the phone (LX200).
-- 2026-11-29 The bridge serves the app over plain HTTP (`http://oae.local`, `http://<ip>`) with `ws://` on the same
+- 2026-11-29 The bridge serves the app over plain HTTP (`http://oafe.local`, `http://<ip>`) with `ws://` on the same
   origin: no HTTPS, no project CA, no certificate on phones (D1). Supersedes the 2026-11-10 HTTPS/WSS + CA wording.
 - 2026-11-29 Phone GPS comes through one static GitHub Pages page (HTTPS, returns the fix to the bridge page); with no
   internet the site is typed (D2). A plain-HTTP page gets no GPS from the browser.
 - 2026-11-29 Several clients at once (web app, Stellarium on TCP :4030, the bridge's polls) share the Robin through one
   arbiter: one command in flight, STOP first, a 2 s target hold (D6). Supersedes "one client owns the pipe".
-- 2026-11-29 Own WiFi has a fixed default name and password, `OAE-Bridge` / `oae12345`, documented and changeable from
+- 2026-11-29 Own WiFi has a fixed default name and password, `OAFE-Bridge` / `oae12345`, documented and changeable from
   the app (D7); the app warns while the default is in use.
 - 2026-11-29 ESP32 end of the Robin UART: GPIO41 RX, GPIO42 TX (UART1); GPIO43/44 carry the ROM boot log, 17/18 are camera data.
 - 2026-11-29 Focus is driven by the bridge (`FOCUS_ON_BRIDGE`) and the bridge answers the LX200 `:F...` commands; the
@@ -112,3 +116,9 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-11-30 Plate solving and autoguiding run on the bridge (camera frames never go through the Robin); guide pulses and
   solve syncs are ordinary LX200 commands, and any STOP or move ends guiding.
 - 2026-11-30 Plane tracking runs on the bridge (its own GoTos, strict stops, 3 min cap), not as a firmware mode.
+- 2026-11-30 Renamed OAFE (OpenAstroFirmware Extended); Robin code in `firmware/robin/`, bridge in `firmware/esp32/`,
+  GitHub repo stays `oae-firmware` for now (rename later: then change `kReleaseRepo` and `HOP_URL`). Wire and disk formats keep their old names: the signed-image prefix `"oae-bridge "`, the catalog
+  magic `OAESTAR1`, `DCIM/OAE_nnnn.jpg`, NVS namespace `oae`, the page's `oae-*` storage keys (per origin: `oafe.local` starts empty) and the `oae-loc` hop
+  message, `~/.oae-keys/`. The bridge renames a card's `/OAE` to `/OAFE` at mount. "OAE" still names the mount.
+- 2026-11-30 Licence GPL-3.0-or-later for the project (AccelStepper is GPL-3.0, so the Robin image is GPL-3.0 anyway); upstream OAT files keep
+  their MIT notice. Tycho-2 is kept out of the repo and out of releases: users build `stars.bin` from CDS.

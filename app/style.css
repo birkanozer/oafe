@@ -24,6 +24,7 @@ section { padding:4px 0; }
 #banners { max-width:34rem; margin:0 auto; padding:0 calc(16px + var(--sar)) 0 calc(16px + var(--sal)); }
 .banner { border-radius:8px; padding:8px 12px; margin:8px 0; font-weight:600; background:var(--btn); border:1px solid var(--bd); }
 .banner button { min-height:44px; padding:4px 12px; margin-left:6px; }
+.badge::after { content:""; display:inline-block; width:8px; height:8px; margin-left:4px; border-radius:50%; background:var(--fg); vertical-align:middle; }
 dl.grid { display:grid; grid-template-columns:auto 1fr; gap:4px 14px; margin:8px 0; }
 dt { color:var(--dim); } dd { margin:0; word-break:break-word; font-variant-numeric:tabular-nums; }
 .big { font-size:1.4rem; font-weight:700; margin:8px 0; }
@@ -149,3 +150,36 @@ details summary { min-height:44px; padding:10px 0; color:var(--acc); cursor:poin
   .card dl.grid { grid-template-columns:repeat(3, auto 1fr); margin:4px 0; }
   .sheet .card { padding:8px 12px; }
 }
+/* Help ? buttons (help.js): small round button after a label, heading, status field or button; opens #helpSheet above the dock. */
+.hq { position:relative; flex:none; display:inline-grid; place-content:center; width:24px; height:24px; min-height:0; padding:0; margin:0 0 0 8px;
+  align-self:center; vertical-align:middle; border-radius:50%; border-color:var(--inb); background:transparent; color:var(--dim); font-size:.8rem; font-weight:700; line-height:1; }
+.hq::before { content:""; position:absolute; inset:-10px; } /* 44 px touch target around the 24 px circle */
+.hq[aria-expanded=true] { background:var(--bd); color:var(--bg); }
+.hq.blk { display:grid; margin:2px 0 6px auto; } /* after a block (list, plot, grid): own line, right-aligned */
+.hl { position:relative; }
+.hl > span:first-child { display:block; padding-right:34px; }
+.hl > .hq { position:absolute; top:-3px; right:0; margin:0; }
+label.inline > span:first-of-type { padding-right:0; }
+label.inline > .hq { position:static; margin:0 0 0 auto; }
+.col > .hq { align-self:flex-end; margin:-42px 10px 10px 0; } /* over the right end of the button above it */
+dt > .hq, h2 > .hq, summary > .hq { width:22px; height:22px; margin-left:6px; }
+#helpSheet { position:fixed; z-index:25; left:calc(12px + var(--sal)); right:calc(12px + var(--sar)); bottom:calc(var(--dock) + var(--kb) + 8px);
+  max-width:34rem; margin:0 auto; max-height:45vh; overflow:auto; display:flex; gap:10px; align-items:flex-start; padding:12px;
+  background:var(--card); border:1px solid var(--fg); border-radius:8px; }
+#helpSheet p { flex:1; margin:0; }
+#helpX { flex:none; min-width:44px; padding:4px 8px; }
+/* Optics presets (optics.js): the steps, the eyepiece x Barlow matrix and the preset list. */
+.step { border:0; padding:0; margin:0; min-width:0; }
+.step:disabled { opacity:.45; }
+.optchip { margin:4px 0; }
+.matrix { overflow-x:auto; margin:8px 0; }
+.matrix table { border-collapse:collapse; width:100%; font-size:.85rem; font-variant-numeric:tabular-nums; }
+.matrix th, .matrix td { border:1px solid var(--line); padding:4px 2px; text-align:center; font-weight:normal; color:var(--dim); }
+.matrix th[scope=row] { text-align:left; padding-left:6px; white-space:nowrap; }
+.matrix td input { margin:2px auto; }
+.matrix td small { display:block; font-size:.72rem; white-space:nowrap; color:var(--fg); }
+.presets .meta { display:block; color:var(--dim); font-size:.85rem; }
+.presets .name { word-break:normal; overflow-wrap:anywhere; }
+.presets .name.on { font-weight:700; }
+.presets input { margin:0; flex:1; }
+#optGo { color:var(--acc); }

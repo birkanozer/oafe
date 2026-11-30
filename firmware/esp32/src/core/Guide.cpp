@@ -1,0 +1,555 @@
+#include "core/Guide.hpp"
+
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "core/JsonLite.hpp"
+#include "core/ReplyShape.hpp"
+#include "core/Session.hpp"
+
+namespace bridge
+{
+namespace
+{
+constexpr float kPi = 3.14159265f;
+
+float len(float x, float y)
+{
+    return std::sqrt(x * x + y * y);
+}
+
+int clampMs(float v, int maxMs)
+{
+    long ms        = std::lround(v);
+    const long cap = maxMs < kGuidePulseMax ? maxMs : kGuidePulseMax;
+    if (ms > cap)
+        ms = cap;
+    if (ms < -cap)
+        ms = -cap;
+    return std::labs(ms) < cfg::kGuideMinPulseMs ? 0 : static_cast<int>(ms);
+}
+
+// Bounded appends for the GET body.
+struct Out
+{
+    char *p;
+    size_t cap;
+    size_t n = 0;
+    bool ok  = true;
+    void f(const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+};
+void Out::f(const char *fmt, ...)
+{
+    if (!ok)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    const int k = std::vsnprintf(p + n, cap - n, fmt, ap);
+    va_end(ap);
+    if (k < 0 || static_cast<size_t>(k) >= cap - n)
+        ok = false;
+    else
+        n += static_cast<size_t>(k);
+}
+
+// JSON has no NaN or infinity.
+float fin(float v)
+{
+    return std::isfinite(v) ? v : 0;
+}
+}  // namespace
+
+float guideAngle(const GuideCal &c)
+{
+    return std::atan2(c.raY, c.raX) * 180 / kPi;
+}
+
+float guideRateRa(const GuideCal &c)
+{
+    return len(c.raX, c.raY) * 1000;
+}
+
+float guideRateDec(const GuideCal &c)
+{
+    return len(c.decX, c.decY) * 1000;
+}
+
+float guideScale(const GuideCal &c)
+{
+    const float r = guideRateDec(c);
+    return c.valid && r > 0 ? cfg::kGuideDecRate * kSiderealArcsecPerS / r : 0;
+}
+
+GuidePulse guideCalPulse(int step)
+{
+    const int t = cfg::kGuideCalMs;
+    switch (step)
+    {
+        case 0:
+            return {t, 0};
+        case 1:
+            return {-t, 0};
+        case 2:
+        case 3:
+            return {0, t};
+        default:
+            return {0, -t};
+    }
+}
+
+const char *guideCalibrate(const float pos[kGuideCalSteps + 1][2], int ms, GuideCal &out)
+{
+    out = GuideCal{};
+    float s[kGuideCalSteps][2];
+    for (int i = 0; i < kGuideCalSteps; ++i)
+        for (int k = 0; k < 2; ++k)
+            s[i][k] = pos[i + 1][k] - pos[i][k];
+    const float t = 2.0f * ms;
+    GuideCal c{};
+    c.raX  = (s[0][0] - s[1][0]) / t;  // West minus East
+    c.raY  = (s[0][1] - s[1][1]) / t;
+    c.decX = (s[3][0] - s[5][0]) / t;  // second North minus second South
+    c.decY = (s[3][1] - s[5][1]) / t;
+    const float ra = len(c.raX, c.raY), dec = len(c.decX, c.decY);
+    if (!(ra * ms >= cfg::kGuideCalMinPx))
+        return "nora";
+    if (!(dec * ms >= cfg::kGuideCalMinPx))
+        return "nodec";
+    if (std::fabs((c.raX * c.decX + c.raY * c.decY) / (ra * dec)) > 0.5f)
+        return "axes";
+    // The first South starts by taking up the backlash the Norths left: it falls short by that much. Tracking drift per
+    // step, (second North + second South) / 2, comes off it first.
+    const float driftX = (s[3][0] + s[5][0]) / 2, driftY = (s[3][1] + s[5][1]) / 2;
+    const float south  = -((s[4][0] - driftX) * c.decX + (s[4][1] - driftY) * c.decY) / dec;  // px moved South
+    float b           = ms - south / dec;
+    c.backlashMs      = b < 0 ? 0 : b > ms ? static_cast<float>(ms) : b;
+    c.valid           = true;
+    out               = c;
+    return nullptr;
+}
+
+bool guideAxes(const GuideCal &c, float dx, float dy, GuideAxes &out)
+{
+    const float det = c.raX * c.decY - c.decX * c.raY;
+    if (!c.valid || !(std::fabs(det) > 1e-12f))
+        return false;
+    out.ra  = (dx * c.decY - dy * c.decX) / det;
+    out.dec = (c.raX * dy - c.raY * dx) / det;
+    return true;
+}
+
+GuidePulse guideCorrect(const GuideCal &c, const GuideSettings &s, const GuideAxes &a, float &raMemory)
+{
+    const float h       = cfg::kGuideHysteresis;
+    const float blended = (1 - h) * a.ra + h * raMemory;
+    raMemory            = blended;
+    GuidePulse p{};
+    if (std::fabs(a.ra) * len(c.raX, c.raY) >= s.minPx)
+        p.raMs = clampMs(-s.aggrRa * blended, s.maxMs);
+    if (std::fabs(a.dec) * len(c.decX, c.decY) >= s.minPx)
+        p.decMs = clampMs(-s.aggrDec * a.dec, s.maxMs);
+    if ((s.decMode == DecMode::North && p.decMs < 0) || (s.decMode == DecMode::South && p.decMs > 0))
+        p.decMs = 0;
+    return p;
+}
+
+int guideDecTakeUp(int decMs, int8_t &lastDir, float backlashMs, int capMs)
+{
+    if (decMs == 0)
+        return 0;
+    const int8_t dir = decMs > 0 ? 1 : -1;
+    const bool reversal = lastDir != 0 && dir != lastDir;
+    lastDir = dir;
+    if (!reversal || !(backlashMs > 0) || capMs <= 0)
+        return decMs;
+    const float add = backlashMs < static_cast<float>(capMs) ? backlashMs : static_cast<float>(capMs);
+    const int mag   = (decMs < 0 ? -decMs : decMs) + static_cast<int>(add + 0.5f);
+    return dir * (mag > kGuidePulseMax ? kGuidePulseMax : mag);
+}
+
+size_t guidePulseCmd(bool ra, int ms, char *out, size_t cap)
+{
+    if (ms == 0)
+        return 0;
+    const char d = ra ? (ms > 0 ? 'w' : 'e') : (ms > 0 ? 'n' : 's');
+    const int a  = ms < 0 ? -ms : ms;
+    const int k  = std::snprintf(out, cap, ":Mg%c%04d#", d, a > kGuidePulseMax ? kGuidePulseMax : a);
+    return k > 0 && static_cast<size_t>(k) < cap ? static_cast<size_t>(k) : 0;
+}
+
+const char *guideStopReason(const char *cmd, size_t len)
+{
+    if (len < 2 || cmd[0] != ':')
+        return nullptr;
+    if (cmd[1] == 'Q')
+        return "stopped";
+    if (len == 5 && std::memcmp(cmd, ":MT0#", 5) == 0)
+        return "tracking";
+    if (cmd[1] == 'F')
+        return nullptr;  // the focuser
+    if (len >= 3 && cmd[1] == 'M' && (cmd[2] == 'g' || cmd[2] == 'G' || cmd[2] == 'T'))
+        return nullptr;  // guide pulses (another guider's too), tracking on
+    return isMotion(cmd, len) ? "moved" : nullptr;
+}
+
+bool guideMountTracking(const char *reply, size_t n)
+{
+    return n >= 2 && reply[0] == '1' && reply[1] == ',';
+}
+
+const char *guideStateName(GuideState s)
+{
+    switch (s)
+    {
+        case GuideState::Calibrating:
+            return "calibrating";
+        case GuideState::Guiding:
+            return "guiding";
+        case GuideState::Lost:
+            return "lost";
+        case GuideState::Failed:
+            return "failed";
+        default:
+            return "idle";
+    }
+}
+
+// ---- Guider ----
+
+bool Guider::calibrate()
+{
+    if (running())
+        return false;
+    st_    = GuideState::Calibrating;
+    src_   = GuideSource::Loop;
+    err_   = nullptr;
+    step_  = 0;
+    fails_ = 0;
+    ++epoch_;
+    pending_ = asked_ = everSent_ = false;
+    hasLast_ = false;
+    return true;
+}
+
+bool Guider::start(GuideSource src)
+{
+    if (running() || !cal.valid)
+        return false;
+    st_    = GuideState::Guiding;
+    src_   = src;
+    err_   = nullptr;
+    fails_ = 0;
+    raMem_ = 0;
+    decDir_ = 0;
+    haveOk_ = false;
+    ++epoch_;
+    pending_ = asked_ = everSent_ = false;
+    hasLast_ = false;
+    histN_ = histHead_ = 0;
+    return true;
+}
+
+void Guider::stop(const char *error)
+{
+    if (!running() && error)
+        return;  // nothing to end: keep what the last run left
+    st_      = error ? GuideState::Failed : GuideState::Idle;
+    err_     = error;
+    pending_ = asked_ = false;
+}
+
+bool Guider::takeNewCal()
+{
+    const bool n = newCal_;
+    newCal_      = false;
+    return n;
+}
+
+void Guider::request(const GuidePulse &p)
+{
+    pending_ = true;
+    asked_   = false;
+    ++id_;
+    pulse_ = p;
+}
+
+bool Guider::ask(GuidePulse &p, uint32_t &id)
+{
+    if (!pending_ || asked_)
+        return false;
+    asked_ = true;
+    p      = pulse_;
+    id     = id_;
+    return true;
+}
+
+void Guider::sent(uint32_t id, uint32_t nowMs)
+{
+    if (!pending_ || id != id_)
+        return;
+    pending_ = asked_ = false;
+    everSent_         = true;
+    const int ra      = pulse_.raMs < 0 ? -pulse_.raMs : pulse_.raMs;
+    const int dec     = pulse_.decMs < 0 ? -pulse_.decMs : pulse_.decMs;
+    pulseStart_       = nowMs;
+    pulseEnd_         = nowMs + static_cast<uint32_t>(ra > dec ? ra : dec) + cfg::kGuideSettleMs;
+}
+
+void Guider::refused(uint32_t id, const char *error)
+{
+    if (pending_ && id == id_)
+        stop(error);
+}
+
+// A frame counts once the pulse before it went out and it ended after the pulse began, and the pulse (settle included)
+// covered at most maxOverlap of it (0: none at all).
+bool Guider::settled(const GuideFrame &f, float maxOverlap) const
+{
+    if (pending_)
+        return false;
+    if (!everSent_)
+        return true;
+    const int32_t ps = static_cast<int32_t>(pulseStart_ - f.startMs);
+    const int32_t pe = static_cast<int32_t>(pulseEnd_ - f.startMs);
+    const int32_t fe = static_cast<int32_t>(f.endMs - f.startMs);
+    if (fe <= ps)
+        return false;  // over before the pulse: it does not show it
+    const int32_t lo = ps > 0 ? ps : 0;
+    const int32_t hi = pe < fe ? pe : fe;
+    const int32_t ov = hi - lo;
+    if (ov <= 0)
+        return true;
+    return maxOverlap > 0 && static_cast<float>(ov) <= maxOverlap * static_cast<float>(fe > 0 ? fe : 1);
+}
+
+void Guider::onFrame(const GuideFrame &f)
+{
+    if (!running())
+        return;
+    if (st_ == GuideState::Calibrating)
+    {
+        if (!settled(f, 0))
+            return;
+        lastStars_ = f.stars;
+        if (!f.ok)
+        {
+            if (++fails_ >= cfg::kGuideMaxFails)
+                fail("nostar");
+            return;
+        }
+        fails_          = 0;
+        hasLast_        = true;
+        lastDx_         = f.dx;
+        lastDy_         = f.dy;
+        pos_[step_][0] = f.dx;
+        pos_[step_][1] = f.dy;
+        if (step_ == kGuideCalSteps)
+        {
+            GuideCal c{};
+            if (const char *e = guideCalibrate(pos_, cfg::kGuideCalMs, c))
+                return fail(e);
+            cal     = c;
+            newCal_ = true;
+            st_     = GuideState::Idle;
+            err_    = nullptr;
+            lastPulse_ = GuidePulse{};
+            return;
+        }
+        lastPulse_ = guideCalPulse(step_);
+        request(lastPulse_);
+        ++step_;
+        return;
+    }
+    if (!settled(f, cfg::kGuideMaxOverlap))
+        return;
+    lastStars_     = f.stars;
+    const float jx = f.dx - (haveOk_ ? okX_ : 0), jy = f.dy - (haveOk_ ? okY_ : 0);
+    const bool ok  = f.ok && len(f.dx, f.dy) <= cfg::kGuideMaxPx && (f.matches >= 3 || len(jx, jy) <= cfg::kGuideJumpPx);
+    if (!ok)
+    {
+        st_ = GuideState::Lost;
+        if (++fails_ >= cfg::kGuideMaxFails)
+            fail("lost");
+        return;
+    }
+    GuideAxes a{};
+    if (!guideAxes(cal, f.dx, f.dy, a))
+        return fail("uncalibrated");
+    fails_  = 0;
+    st_     = GuideState::Guiding;
+    haveOk_ = true;
+    okX_    = f.dx;
+    okY_    = f.dy;
+    GuidePulse p = guideCorrect(cal, set, a, raMem_);
+    p.decMs      = guideDecTakeUp(p.decMs, decDir_, cal.backlashMs, set.maxMs);  // capped by the longest correction
+    hasLast_   = true;
+    lastDx_    = f.dx;
+    lastDy_    = f.dy;
+    lastPulse_ = p;
+    const float k = scale();
+    float *h      = hist_[histHead_];
+    h[0]          = a.ra * len(cal.raX, cal.raY) * k;
+    h[1]          = a.dec * len(cal.decX, cal.decY) * k;
+    histHead_     = (histHead_ + 1) % cfg::kGuideHistory;
+    if (histN_ < cfg::kGuideHistory)
+        ++histN_;
+    if (p.raMs || p.decMs)
+        request(p);
+}
+
+void Guider::history(int i, float &ra, float &dec) const
+{
+    const int n     = cfg::kGuideHistory;
+    const float *h  = hist_[(histHead_ - histN_ + i + n) % n];
+    ra              = h[0];
+    dec             = h[1];
+}
+
+void Guider::rms(float &ra, float &dec, float &total) const
+{
+    double a = 0, d = 0;
+    for (int i = 0; i < histN_; ++i)
+    {
+        float r, e;
+        history(i, r, e);
+        a += static_cast<double>(r) * r;
+        d += static_cast<double>(e) * e;
+    }
+    const double n = histN_ > 0 ? histN_ : 1;
+    ra             = static_cast<float>(std::sqrt(a / n));
+    dec            = static_cast<float>(std::sqrt(d / n));
+    total          = static_cast<float>(std::sqrt((a + d) / n));
+}
+
+// ---- API ----
+
+GuideRequest parseGuidePost(const char *body, size_t n)
+{
+    GuideRequest r{};
+    const GuideRequest bad{};
+    bool cal = false, calF = false, start = false, startF = false, stop = false, stopF = false;
+    char source[12] = "", mode[8] = "";
+    bool srcF = false, modeF = false, expF = false, gainF = false;
+    double exp = 0, aRa = 0, aDec = 0, minPx = 0;
+    long gain = 0, maxMs = 0;
+    if (!jsonFlatBool(body, n, "calibrate", cal, calF) || !jsonFlatBool(body, n, "start", start, startF) ||
+        !jsonFlatBool(body, n, "stop", stop, stopF) || !jsonFlatString(body, n, "source", source, sizeof(source), srcF) ||
+        !jsonFlatString(body, n, "decMode", mode, sizeof(mode), modeF) ||
+        !jsonFlatDecimal(body, n, "exp", exp, expF) || !jsonFlatInt(body, n, "gain", gain, gainF) ||
+        !jsonFlatDecimal(body, n, "aggrRa", aRa, r.hasAggrRa) || !jsonFlatDecimal(body, n, "aggrDec", aDec, r.hasAggrDec) ||
+        !jsonFlatDecimal(body, n, "minPx", minPx, r.hasMinPx) || !jsonFlatInt(body, n, "maxMs", maxMs, r.hasMaxMs))
+        return bad;
+    r.hasDecMode = modeF;
+    if ((calF && !cal) || (startF && !start) || (stopF && !stop))
+        return bad;
+    const int ops  = calF + startF + stopF;
+    const int sets = r.hasAggrRa + r.hasAggrDec + r.hasMinPx + r.hasMaxMs + r.hasDecMode;
+    if (ops > 1 || (ops == 1 && sets > 0) || (ops == 0 && sets == 0))
+        return bad;
+    if (ops == 0)
+    {
+        if (srcF || expF || gainF)
+            return bad;
+        if ((r.hasAggrRa && !(aRa >= 0 && aRa <= 1)) || (r.hasAggrDec && !(aDec >= 0 && aDec <= 1)) ||
+            (r.hasMinPx && !(minPx >= 0 && minPx <= 10)) ||
+            (r.hasMaxMs && !(maxMs >= cfg::kGuideMinPulseMs && maxMs <= kGuidePulseMax)))
+            return bad;
+        r.set.aggrRa  = static_cast<float>(aRa);
+        r.set.aggrDec = static_cast<float>(aDec);
+        r.set.minPx   = static_cast<float>(minPx);
+        r.set.maxMs   = static_cast<int>(maxMs);
+        if (modeF)
+        {
+            if (std::strcmp(mode, "auto") == 0)
+                r.set.decMode = DecMode::Auto;
+            else if (std::strcmp(mode, "north") == 0)
+                r.set.decMode = DecMode::North;
+            else if (std::strcmp(mode, "south") == 0)
+                r.set.decMode = DecMode::South;
+            else
+                return bad;
+        }
+        r.op = GuideOp::Set;
+        return r;
+    }
+    if (stopF)
+    {
+        if (srcF || expF || gainF)
+            return bad;
+        r.op = GuideOp::Stop;
+        return r;
+    }
+    if (srcF)
+    {
+        if (calF)
+            return bad;  // calibration always uses the bridge's own exposures
+        if (std::strcmp(source, "loop") == 0)
+            r.source = GuideSource::Loop;
+        else if (std::strcmp(source, "session") == 0)
+            r.source = GuideSource::Session;
+        else
+            return bad;
+    }
+    if ((expF && !(exp >= cfg::kGuideExpMin && exp <= cfg::kGuideExpMax)) ||
+        (gainF && !(gain >= 1 && gain <= kSessionGainMax)))
+        return bad;
+    if (expF)
+        r.exp = exp;
+    if (gainF)
+        r.gain = static_cast<int>(gain);
+    r.op = calF ? GuideOp::Calibrate : GuideOp::Start;
+    return r;
+}
+
+void guideApply(const GuideRequest &r, GuideSettings &s)
+{
+    if (r.hasAggrRa)
+        s.aggrRa = r.set.aggrRa;
+    if (r.hasAggrDec)
+        s.aggrDec = r.set.aggrDec;
+    if (r.hasMinPx)
+        s.minPx = r.set.minPx;
+    if (r.hasMaxMs)
+        s.maxMs = r.set.maxMs;
+    if (r.hasDecMode)
+        s.decMode = r.set.decMode;
+}
+
+bool guideStatusJson(const Guider &g, char *out, size_t cap)
+{
+    if (cap == 0)
+        return false;
+    Out o{out, cap};
+    const GuideCal &c = g.cal;
+    o.f("{\"state\":\"%s\",\"source\":\"%s\",\"calibrated\":%s,\"angle\":%.1f,\"rateRa\":%.2f,\"rateDec\":%.2f,"
+        "\"backlash\":%.0f,\"scale\":%.2f,\"calScale\":%.2f,\"step\":%d,\"last\":",
+        guideStateName(g.state()), g.source() == GuideSource::Session ? "session" : "loop", c.valid ? "true" : "false",
+        fin(c.valid ? guideAngle(c) : 0), fin(c.valid ? guideRateRa(c) : 0), fin(c.valid ? guideRateDec(c) : 0),
+        fin(c.backlashMs), fin(g.scale()), fin(guideScale(c)), g.calStep());
+    if (g.hasLast())
+        o.f("{\"dx\":%.2f,\"dy\":%.2f,\"raMs\":%d,\"decMs\":%d,\"stars\":%d}", fin(g.lastDx()), fin(g.lastDy()),
+            g.lastPulse().raMs, g.lastPulse().decMs, g.lastStars());
+    else
+        o.f("null");
+    float ra, dec, total;
+    g.rms(ra, dec, total);
+    o.f(",\"rms\":{\"ra\":%.2f,\"dec\":%.2f,\"total\":%.2f},\"history\":[", fin(ra), fin(dec), fin(total));
+    for (int i = 0; i < g.historyCount(); ++i)
+    {
+        float r, d;
+        g.history(i, r, d);
+        o.f("%s[%.2f,%.2f]", i ? "," : "", fin(r), fin(d));
+    }
+    const GuideSettings &s = g.set;
+    o.f("],\"set\":{\"aggrRa\":%.2f,\"aggrDec\":%.2f,\"minPx\":%.2f,\"maxMs\":%d,\"decMode\":\"%s\"}", fin(s.aggrRa),
+        fin(s.aggrDec), fin(s.minPx), s.maxMs,
+        s.decMode == DecMode::North ? "north" : s.decMode == DecMode::South ? "south" : "auto");
+    if (g.error())
+        o.f(",\"error\":\"%s\"", g.error());
+    o.f("}");
+    return o.ok;
+}
+}  // namespace bridge

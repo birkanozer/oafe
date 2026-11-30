@@ -1,4 +1,4 @@
-// Compact positional astronomy for the phone page (MIT, own code). Angles in degrees, RA in degrees (0..360) unless a
+// Compact positional astronomy for the phone page (own code, GPL-3.0+). Angles in degrees, RA in degrees (0..360) unless a
 // name says hours. Accuracy: Sun ~0.01 deg, Moon ~0.05 deg (truncated Meeus ch. 47 series), planets a few arc-minutes
 // (JPL "Approximate Positions of the Planets", Keplerian elements valid 1800-2050). Coordinates "of date" are mean
 // equator and equinox of date (no nutation or aberration, both under 0.01 deg), as the LX200 :Sr/:Sd target expects.

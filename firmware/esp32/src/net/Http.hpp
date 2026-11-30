@@ -1,0 +1,24 @@
+#pragma once
+
+#include <esp_http_server.h>
+
+// HTTP server (ESP-IDF esp_http_server) on cfg::kHttpPort: the phone page from the firmware image (gzip table generated
+// from app/ by tools/embed_app.py), the built-in firmware uploader GET /update, GET /api/info, GET + POST /api/wifi
+// (saved hotspots, access point password),
+// GET + POST /api/update (net/Update.hpp), /api/sd (hw/Sd.hpp), /api/cam (hw/Cam.hpp), /api/focus (hw/Focus.hpp), /api/optics (hw/Optics.hpp), /api/guide
+// (hw/Guide.hpp), /api/planes (net/Planes.hpp) and the
+// WebSocket /ws (net/Ws.hpp). The camera's MJPEG live view is not here: it has its own server on cfg::kCamStreamPort
+// (hw/Cam.hpp).
+namespace bridge::http
+{
+bool begin();  // starts the server task; false when it could not start or a handler did not register
+void poll();   // loop task, every pass: carries out a pending POST /api/wifi (WiFi glue is loop-only)
+
+// Server task, for /api/* handlers: Host names the bridge (anti DNS rebinding) and, for a state change, Origin passes
+// originAllowed. A header present but unreadable (too long) is refused. False: answer 403.
+bool requestAllowed(httpd_req_t *req, bool stateChange);
+esp_err_t sendJson(httpd_req_t *req, const char *status, const char *body);  // JSON reply, Cache-Control no-store
+// A state-changing POST's small body: requestAllowed (403), size 1..cap (400), then all of it read into buf. -1: refused
+// or unreadable, already answered: return ESP_FAIL so the session closes. Else the body length.
+int readPost(httpd_req_t *req, char *buf, size_t cap);
+}  // namespace bridge::http

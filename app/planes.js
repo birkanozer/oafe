@@ -5,8 +5,10 @@
 import { t } from "./text.js";
 import { $, S, L, on, el, fillGrid, fmtDeg, ask, fetchApi, postJson, stopMark, stopped } from "./ui.js";
 
-const POLL_MS = 2000;
-let open = false, data = null, err = "", pick = null, timer = 0, busy = false;
+// adsb.lol allows ~500 requests a day per IP: the list every 15 s while the view is open (each GET is one bridge fetch),
+// every 2 s only while a track runs (the bridge fetches for it anyway) or the first list is loading.
+const LIST_MS = 15000, FAST_MS = 2000;
+let open = false, data = null, err = "", pick = null, timer = 0, busy = false, quota = null, keyed = false;
 
 const minAlt = () => {
   const r = S.rows.find((x) => x.key === "minalt");
@@ -25,10 +27,12 @@ function site() {
   return { lat: near ? p.lat : S.site.lat, lon: near ? p.lon : S.site.lonEast, h: Math.round(Math.max(-500, Math.min(9000, h))) };
 }
 const tracking = () => !!(data && data.track && data.track.state === "running");
+// The bridge builds planes in or not (GET /api/info "planes"); switched off, the section stays hidden and nothing polls.
+const enabled = () => !!(S.info && S.info.planes);
 const label = (p) => p.flight || p.hex.toUpperCase();
 
 async function poll() {
-  if (!open || busy || S.page !== "point" || document.hidden) return;
+  if (!enabled() || !open || busy || S.page !== "point" || document.hidden) return;
   const s = site();
   if (!s) return void ((err = "plNoSite"), render());
   busy = true;
@@ -37,6 +41,7 @@ async function poll() {
       "&h=" + s.h, { cache: "no-store" });
     const j = await r.json().catch(() => null);
     data = j && j.track ? j : data;
+    if (j && typeof j.quota === "number") { quota = j.quota; keyed = !!j.key; }
     err = !j ? "noBridge" : j.ok ? (j.error ? "plE_" + j.error : "") : "plE_" + j.error;
   } catch (e) {
     err = "noBridge";
@@ -44,14 +49,21 @@ async function poll() {
     busy = false;
   }
   render();
+  schedule();
+}
+function schedule() {
+  clearTimeout(timer);
+  if (open) timer = setTimeout(poll, tracking() || err === "plE_pending" ? FAST_MS : LIST_MS);
 }
 
 function render() {
   $("plShow").textContent = t(open ? "plHide" : "plShow");
   $("plList").hidden = !open;
+  $("plKeyBox").hidden = !open;
   const tr = data && data.track;
   const msg = [];
   if (open && err) msg.push(t(err));
+  if (open && quota !== null) msg.push(t(keyed ? "plQuotaKey" : "plQuota", quota));
   if (tr && tr.state === "running") msg.push(t("plTracking", tr.hex.toUpperCase(), fmtDeg(tr.el), fmtDeg(tr.az)));
   else if (tr && tr.state === "ended") msg.push(t("plEnded", t("plW_" + tr.end) + (tr.msg ? " (" + tr.msg + ")" : "")));
   $("plMsg").textContent = msg.join(" ");
@@ -69,9 +81,10 @@ function renderCard(list) {
   $("plCard").hidden = !pick || (!p && !on);
   if ($("plCard").hidden) return;
   $("plName").textContent = p ? label(p) + (p.flight ? " · " + p.hex.toUpperCase() : "") : pick.toUpperCase();
-  if (p) fillGrid($("plInfo"), [[t("alt"), fmtDeg(p.el)], [t("az"), fmtDeg(p.az)], [t("plDist"), p.dist.toFixed(1) + " km"],
-    [t("plAlt"), p.alt + " m"], [t("plSpeed"), p.gs == null ? "-" : p.gs + " km/h"],
-    [t("plHeading"), p.track == null ? "-" : p.track + "°"], [t("plSeen"), p.seen.toFixed(1) + " s"]]);
+  if (p) fillGrid($("plInfo"), [[t("alt"), fmtDeg(p.el), "help_alt"], [t("az"), fmtDeg(p.az), "help_az"],
+    [t("plDist"), p.dist.toFixed(1) + " km", "help_plDist"], [t("plAlt"), p.alt + " m", "help_plAlt"],
+    [t("plSpeed"), p.gs == null ? "-" : p.gs + " km/h", "help_plSpeed"],
+    [t("plHeading"), p.track == null ? "-" : p.track + "°", "help_plHeading"], [t("plSeen"), p.seen.toFixed(1) + " s", "help_plSeen"]]);
   const w = [t("plExp")];
   if (p && p.el < minAlt()) w.push(t("wLow", minAlt()));
   if (!L.clock()) w.push(t("bClock"));
@@ -105,12 +118,17 @@ $("plTrack").onclick = async () => {
 $("plClose").onclick = () => select(null);
 $("plShow").onclick = () => {
   open = !open;
-  clearInterval(timer);
-  if (open) {
-    timer = setInterval(poll, POLL_MS);
-    poll();
-  } else pick = null;
+  clearTimeout(timer);
+  if (open) poll();
+  else pick = null;
   render();
+};
+// Optional adsb.lol API key: stored on the bridge, sent only to adsb.lol; an empty field removes it.
+$("plKeyForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const r = await postJson("/api/planes", { key: $("plKey").value.trim() });
+  $("plMsg").textContent = r.status === 200 ? t("plSaved") : t("plE_" + (r.j.error || "network"));
+  if (r.status === 200) $("plKey").value = "";
 };
 $("plRadius").onchange = poll;
 
@@ -123,6 +141,7 @@ on("page", (p) => {
     data.track.end = "user";
   }
   if (p === "point") poll();
+  else clearTimeout(timer); // the list is polled only while the Planes view is on screen
 });
 addEventListener("pagehide", () => {
   if (tracking()) fetch("/api/planes/track", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
@@ -131,5 +150,10 @@ addEventListener("pagehide", () => {
 // The pinned STOP reaches the bridge's arbiter and ends the track there; this also covers a WebSocket that is down.
 on("stop", () => { if (tracking()) stopTrack(); });
 on("lang", () => { if (S.page === "point") render(); });
+on("info", () => {
+  $("plSec").hidden = !enabled();
+  if (!enabled()) { open = false; clearTimeout(timer); }
+});
+on("show", () => { if (S.page === "point") poll(); });
 on("xu", () => { if (S.page === "point" && pick) renderCard(open && data && data.planes ? data.planes : []); });
 render();

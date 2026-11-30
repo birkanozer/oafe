@@ -5,14 +5,14 @@
 
 # PlatformIO build output
 .pio/
-firmware/.pio/
-bridge/.pio/
+firmware/robin/.pio/
+firmware/esp32/.pio/
 
 # Factory flash image of the board: local only
 backup/
 
 # Bridge secrets (CA keys, WiFi credentials)
-bridge/certs/*.key
+firmware/esp32/certs/*.key
 .env
 .env.*
 
@@ -27,3 +27,10 @@ Thumbs.db
 .DS_Store
 __pycache__/
 .superpowers/
+
+# agent worktrees and local SD-card data (never committed)
+.worktrees/
+.sdcard/
+
+# Editor workspace files
+*.code-workspace

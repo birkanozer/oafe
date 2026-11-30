@@ -1,6 +1,6 @@
 // Settings > Network (bridge info, saved hotspots, own WiFi password), SD card and Update. Bridge HTTP API only.
 import { t, errText, getLang } from "./text.js";
-import { $, S, on, emit, getJson, postJson } from "./ui.js";
+import { $, S, on, emit, getJson, postJson, fetchApi } from "./ui.js";
 
 const state = { nets: null, max: 5, sd: null, sdAsk: false };
 const fmtMB = (n) => (typeof n !== "number" ? "?" : n >= 1024 ? (n / 1024).toLocaleString(getLang(), { maximumFractionDigits: 1 }) + " GB" : n + " MB");
@@ -55,6 +55,7 @@ function renderSd() {
     if (sd.error && !sd.busy) text += " " + t("sdError", errText(sd.error));
   }
   $("sdInfo").textContent = text;
+  $("sdCheck").textContent = sd && !sd.busy ? checkText(sd.check) : "";
   const usable = !!sd && sd.present && !sd.busy;
   if (!usable) state.sdAsk = false; // a card that comes back needs a fresh first tap
   $("sdFormat").disabled = !usable;
@@ -62,6 +63,113 @@ function renderSd() {
   $("sdWarn").textContent = t("sdWarn");
   $("sdYes").textContent = t("sdYes", usable ? fmtMB(sd.sizeMB) : "");
 }
+
+// The folder check the bridge ran when it mounted the card (GET /api/sd "check").
+function checkText(c) {
+  if (!c) return "";
+  if (c.state === "unreadable") return t("sdUnreadable");
+  let s = c.state === "errors" ? t("sdCheckErr", c.errors)
+    : c.state === "repaired" ? t("sdCheckFixed", c.created, c.renamed, c.removed) : t("sdCheckOk");
+  const names = c.sessions || [];
+  if (c.unstacked) s += " " + t("sdUnstacked", c.unstacked, names.join(", ") + (c.unstacked > names.length ? ", …" : ""));
+  return s;
+}
+
+// ---- Star catalog (GET /api/catalog; upload in pieces, or the bridge builds it from Tycho-2 itself) ----
+let cat = null, catTimer = 0, catUp = false;
+const fmtEta = (s) => (s >= 60 ? Math.round(s / 60) + " min" : s + " s");
+function buildText(c) {
+  const mb = Math.round(c.got / 1048576);
+  const stars = c.found.toLocaleString(getLang());
+  if (c.phase === "waiting") return t("catWaiting", errText(c.error), c.file, c.files);
+  if (c.step === "assemble") return t("catAssembling", stars);
+  return t("catBuilding", Math.min(c.file + 1, c.files), c.files, mb, stars) + (c.eta ? " " + t("catEta", fmtEta(c.eta)) : "");
+}
+function renderCat() {
+  const c = cat;
+  $("catInfo").textContent = !c ? "-" : !c.card ? t("sdNone") : !c.present ? t("catNone")
+    : t("catInfo", c.stars.toLocaleString(getLang()), c.mag.toFixed(1), (c.bytes / 1048576).toFixed(1));
+  const building = !!c && (c.phase === "build" || c.phase === "waiting");
+  $("catUpload").disabled = !c || !c.card || catUp || building;
+  $("catBuild").disabled = !c || !c.card || !c.internet || catUp || building;
+  $("catCancel").hidden = !building;
+  if (building && !catUp) {
+    const prog = $("catProg");
+    prog.hidden = false;
+    prog.value = c.step === "assemble" ? 100 : Math.floor((100 * c.file) / (c.files || 21));
+    $("catMsg").textContent = buildText(c);
+  }
+}
+async function loadCat() {
+  clearTimeout(catTimer);
+  const was = cat ? cat.phase : "";
+  const c = await getJson("/api/catalog");
+  if (c) {
+    cat = c;
+    if ((was === "build" || was === "waiting") && c.phase !== "build" && c.phase !== "waiting") {
+      $("catProg").hidden = true;
+      $("catMsg").textContent = c.phase === "done" ? t("catDone") : c.phase === "failed" ? t("fail", errText(c.error)) : "";
+    }
+  }
+  renderCat();
+  if (cat && (cat.phase === "build" || cat.phase === "waiting") && S.page === "settings" && sub === "sd") catTimer = setTimeout(loadCat, 2000);
+}
+// One piece per request, in order: the bridge writes each before it answers, so a STOP never waits behind the whole file.
+async function uploadCat() {
+  if (catUp) return;
+  const f = $("catFile").files[0], msg = $("catMsg"), prog = $("catProg");
+  if (!f) return void (msg.textContent = t("catPick"));
+  const magic = new Uint8Array(await f.slice(0, 8).arrayBuffer().catch(() => new ArrayBuffer(0)));
+  if (String.fromCharCode(...magic) !== "OAESTAR1") return void (msg.textContent = t("catWrong"));
+  catUp = true;
+  renderCat();
+  const piece = (cat && cat.piece) || 65536;
+  prog.value = 0;
+  prog.hidden = false;
+  msg.textContent = t("catUploading", 0);
+  let off = 0, err = null;
+  while (off < f.size) {
+    const body = f.slice(off, Math.min(off + piece, f.size));
+    let r = null, j = {};
+    try {
+      r = await fetchApi("/api/catalog/upload?offset=" + off + "&total=" + f.size,
+        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body });
+      j = await r.json().catch(() => ({}));
+    } catch (e) {
+      err = "network";
+      break;
+    }
+    if (!r.ok || !j.ok) {
+      err = j.error ?? r.status;
+      break;
+    }
+    off += body.size;
+    prog.value = Math.floor((100 * off) / f.size);
+    msg.textContent = t("catUploading", prog.value);
+  }
+  catUp = false;
+  prog.hidden = true;
+  msg.textContent = err === null ? t("catDone") : err === "type" ? t("catWrong") : t("fail", errText(err));
+  loadCat();
+}
+$("catUpload").addEventListener("click", uploadCat);
+// The build starts only on a tap: this button, or the "catalog missing" banner (app.js emits catBuild).
+async function buildCat() {
+  $("catBuild").disabled = true;
+  const r = await postJson("/api/catalog", { build: true });
+  $("catMsg").textContent = r.status !== 202 ? t("fail", errText(r.j.error ?? r.status))
+    : r.j.waiting ? t("catWaiting", errText(r.j.waiting), 0, 21) : t("catStarted");
+  loadInfo(); // the banner goes
+  loadCat();
+}
+$("catBuild").addEventListener("click", buildCat);
+on("catBuild", buildCat);
+$("catCancel").addEventListener("click", async () => {
+  if (!confirm(t("catCancelAsk"))) return;
+  const r = await postJson("/api/catalog", { cancel: true });
+  $("catMsg").textContent = r.status === 200 ? t("catCancelled") : t("fail", errText(r.j.error ?? r.status));
+  loadCat();
+});
 
 // ---- /api/info (the default-password banner needs it on every page) ----
 async function loadInfo() {
@@ -292,14 +400,15 @@ $("updInstall").addEventListener("click", () => upd && upd.latest && ghStart({ g
 on("sub", (name) => {
   sub = name;
   if (name === "net") loadNets();
-  if (name === "sd") loadSd();
+  if (name === "sd") { loadSd(); loadCat(); }
   if (name === "upd") loadUpd();
   render();
 });
-on("lang", () => { render(); renderUpd(); });
+on("lang", () => { render(); renderUpd(); renderCat(); });
 setInterval(() => {
   if (document.hidden) return;
   loadInfo();
   if (S.page === "settings" && sub === "net") loadNets();
   if (S.page === "settings" && sub === "sd" && !(state.sd && state.sd.busy)) loadSd(); // a busy card is polled every second
+  if (S.page === "settings" && sub === "sd" && !(cat && (cat.phase === "build" || cat.phase === "waiting"))) loadCat(); // a build: every 2 s
 }, 10000);

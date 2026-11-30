@@ -7,9 +7,9 @@
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="OAE">
+<meta name="apple-mobile-web-app-title" content="OAFE">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>OAE</title>
+<title>OAFE</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="style.css">
@@ -25,15 +25,17 @@
 <main>
 
   <section data-page="status">
-    <p class="big" id="stState">-</p>
+    <p class="big" id="stState" data-help="help_stState">-</p>
+    <label class="optchip"><span data-t="optChip"></span><select id="optChip" data-help="help_optChip"></select></label>
+    <p id="optChipMsg" class="msg" role="status"></p>
     <dl class="grid" id="stGrid"></dl>
-    <p id="stFlags" class="hint"></p>
+    <p id="stFlags" data-help="help_stFlags" class="hint"></p>
   </section>
 
   <section data-page="menu">
     <div class="row">
-      <button id="mTrack" type="button"></button>
-      <button id="mStop" type="button" class="danger" data-t="stop"></button>
+      <button id="mTrack" data-help="help_mTrack" type="button"></button>
+      <button id="mStop" data-help="help_stop" type="button" class="danger" data-t="stop"></button>
     </div>
     <nav class="menu">
       <a href="#start" data-t="pStart"></a>
@@ -51,8 +53,8 @@
     <div id="esLevel" class="card" hidden>
       <p id="esLevelAsk"></p>
       <div class="row">
-        <button id="esLevelGo" type="button" data-t="lvSeq"></button>
-        <button id="esLevelSkip" type="button" data-t="esSkip"></button>
+        <button id="esLevelGo" data-help="help_lvSeq" type="button" data-t="lvSeq"></button>
+        <button id="esLevelSkip" data-help="help_esSkip" type="button" data-t="esSkip"></button>
       </div>
       <p id="esLevelMsg" class="hint"></p>
     </div>
@@ -61,7 +63,7 @@
       <p id="esPickHint" class="hint"></p>
       <p id="esBright" class="warn"></p>
       <ul id="esList" class="list"></ul>
-      <button id="esFinish" type="button" data-t="esFinish" hidden></button>
+      <button id="esFinish" data-help="help_esFinish" type="button" data-t="esFinish" hidden></button>
     </div>
     <div id="esCentre" hidden>
       <h2 id="esBody"></h2>
@@ -69,56 +71,65 @@
       <div class="live xhair"><img id="esImg" alt=""><p id="esNote" class="hint"></p></div>
       <p id="esOff" class="big"></p>
       <div class="row">
-        <button id="esSolve" type="button" data-t="esSolve" hidden></button>
-        <button id="esSync" type="button" data-t="sync"></button>
+        <button id="esSolve" data-help="help_esSolve" type="button" data-t="esSolve" hidden></button>
+        <button id="esSync" data-help="help_sync" type="button" data-t="sync"></button>
       </div>
-      <div class="pad" id="esPad">
+      <div class="pad" id="esPad" data-help="help_pad">
         <button type="button" data-dir="n" class="pn">N</button>
         <button type="button" data-dir="w" class="pw">W</button>
         <button type="button" data-dir="e" class="pe">E</button>
         <button type="button" data-dir="s" class="ps">S</button>
       </div>
-      <label><span data-t="adSpeed"></span><select id="esRate"></select></label>
-      <button id="esOther" type="button" data-t="esOther"></button>
+      <label><span data-t="adSpeed"></span><select id="esRate" data-help="help_rate"></select></label>
+      <button id="esOther" data-help="help_esOther" type="button" data-t="esOther"></button>
     </div>
     <div id="esDone" hidden>
       <p id="esDoneText" class="big"></p>
       <div class="row">
         <a href="#point" class="hbtn" data-t="esGoPoint"></a>
-        <button id="esRestart" type="button" data-t="esRestart"></button>
+        <button id="esRestart" data-help="help_esRestart" type="button" data-t="esRestart"></button>
       </div>
     </div>
     <p id="esMsg" class="msg" role="status"></p>
   </section>
 
   <section data-page="point">
-    <h2 data-t="ptCoords"></h2>
+    <h2 data-t="ptCoords" data-help="help_ptCoords"></h2>
     <div class="row">
-      <label><span data-t="ra"></span><input id="ptRa" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="12:34:56"></label>
-      <label><span data-t="dec"></span><input id="ptDec" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="+45:30:00"></label>
+      <label><span data-t="ra"></span><input id="ptRa" data-help="help_ra" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="12:34:56"></label>
+      <label><span data-t="dec"></span><input id="ptDec" data-help="help_dec" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="+45:30:00"></label>
     </div>
     <p class="hint" data-t="ptNow"></p>
-    <button id="ptCheck" type="button" data-t="ptCheck"></button>
-    <h2 data-t="ptCatalog"></h2>
+    <button id="ptCheck" data-help="help_ptCheck" type="button" data-t="ptCheck"></button>
+    <h2 data-t="ptCatalog" data-help="help_ptCatalog"></h2>
     <input id="ptSearch" type="search" autocomplete="off" spellcheck="false">
-    <label class="inline"><input id="ptUp" type="checkbox" checked> <span data-t="ptUpOnly"></span></label>
+    <label class="inline"><input id="ptUp" data-help="help_ptUp" type="checkbox" checked> <span data-t="ptUpOnly"></span></label>
     <ul id="ptList" class="list"></ul>
-    <h2 data-t="plTitle"></h2>
+    <div id="plSec" hidden><!-- shown only when /api/info says "planes":true -->
+    <h2 data-t="plTitle" data-help="help_plTitle"></h2>
     <p class="hint" data-t="plHint"></p>
     <div class="row">
-      <button id="plShow" type="button"></button>
-      <select id="plRadius" aria-label="km"><option value="25">25 km</option><option value="50" selected>50 km</option><option value="100">100 km</option></select>
+      <button id="plShow" data-help="help_plShow" type="button"></button>
+      <select id="plRadius" data-help="help_plRadius" aria-label="km"><option value="25">25 km</option><option value="50" selected>50 km</option><option value="100">100 km</option></select>
     </div>
     <p id="plMsg" class="msg" role="status"></p>
     <ul id="plList" class="list" hidden></ul>
+    <details id="plKeyBox" hidden>
+      <summary data-t="plKeyTitle"></summary>
+      <form id="plKeyForm" class="row" autocomplete="off">
+        <label><span data-t="plKey"></span><input id="plKey" type="password" maxlength="64" data-help="help_plKey"></label>
+        <button type="submit" data-t="plSave"></button>
+      </form>
+    </details>
     <div id="plCard" class="card" hidden>
       <h2 id="plName"></h2>
       <dl class="grid" id="plInfo"></dl>
       <p id="plWarn" class="warn"></p>
       <div class="row">
-        <button id="plTrack" type="button"></button>
+        <button id="plTrack" data-help="help_plTrack" type="button"></button>
         <button id="plClose" type="button" data-t="cancel"></button>
       </div>
+    </div>
     </div>
     <div class="sheet">
     <div id="ptConfirm" class="card" hidden>
@@ -126,8 +137,8 @@
       <dl class="grid" id="ptInfo"></dl>
       <p id="ptWarn" class="warn"></p>
       <div class="row">
-        <button id="ptGo" type="button" data-t="go"></button>
-        <button id="ptSync" type="button" data-t="sync"></button>
+        <button id="ptGo" data-help="help_ptGo" type="button" data-t="go"></button>
+        <button id="ptSync" data-help="help_sync" type="button" data-t="sync"></button>
         <button id="ptCancel" type="button" data-t="cancel"></button>
       </div>
     </div>
@@ -136,137 +147,149 @@
   </section>
 
   <section data-page="adjust">
-    <div class="tabs" id="adTabs"></div>
+    <div class="tabs" id="adTabs" data-help="help_adTabs"></div>
     <div id="adAxis">
       <p id="adLock" class="warn"></p>
-      <div class="steps" id="adSteps"></div>
+      <div class="steps" id="adSteps" data-help="help_adSteps"></div>
       <div class="row big">
         <button id="adMinus" type="button">−</button>
         <button id="adPlus" type="button">+</button>
       </div>
       <div id="adPadBox">
-        <h2 data-t="adHold"></h2>
+        <h2 data-t="adHold" data-help="help_pad"></h2>
         <div class="pad" id="adPad">
           <button type="button" data-dir="n" class="pn">N</button>
           <button type="button" data-dir="w" class="pw">W</button>
           <button type="button" data-dir="e" class="pe">E</button>
           <button type="button" data-dir="s" class="ps">S</button>
         </div>
-        <label><span data-t="adSpeed"></span><select id="adRate"></select></label>
+        <label><span data-t="adSpeed"></span><select id="adRate" data-help="help_rate"></select></label>
       </div>
       <div id="adFocus" hidden>
-        <dl class="grid"><dt data-t="fcPos"></dt><dd id="fcPos">-</dd></dl>
+        <dl class="grid"><dt data-t="fcPos" data-help="help_fcPos"></dt><dd id="fcPos">-</dd></dl>
         <div class="row">
           <button type="button" id="fcIn" data-t="fcIn"></button>
-          <button type="button" id="fcOut" data-t="fcOut"></button>
+          <button type="button" id="fcOut" data-help="help_fcOut" data-t="fcOut"></button>
         </div>
         <form id="fcTo" class="row" autocomplete="off">
-          <label><span data-t="fcTarget"></span><input id="fcTarget" type="number" inputmode="numeric" min="0"></label>
+          <label><span data-t="fcTarget"></span><input id="fcTarget" data-help="help_fcTarget" type="number" inputmode="numeric" min="0"></label>
           <button type="submit" data-t="fcGo"></button>
-          <button type="button" id="fcZero" data-t="fcZero"></button>
+          <button type="button" id="fcZero" data-help="help_fcZero" data-t="fcZero"></button>
         </form>
-        <h2 data-t="afTitle"></h2>
+        <label><span data-t="fcBacklash"></span><input id="fcBacklash" data-help="help_fcBacklash" type="number" inputmode="numeric" min="0" max="2000" step="1"></label>
+        <h2 data-t="afTitle" data-help="help_afTitle"></h2>
         <form id="afForm" class="row" autocomplete="off">
-          <label><span data-t="afRange"></span><input id="afRange" type="number" inputmode="numeric" min="1" value="2000"></label>
-          <label><span data-t="afStep"></span><input id="afStep" type="number" inputmode="numeric" min="1" value="200"></label>
+          <label><span data-t="afRange"></span><input id="afRange" data-help="help_afRange" type="number" inputmode="numeric" min="1" value="2000"></label>
+          <label><span data-t="afStep"></span><input id="afStep" data-help="help_afStep" type="number" inputmode="numeric" min="1" value="200"></label>
           <button type="submit" id="afStart" data-t="afStart"></button>
           <button type="button" id="afStop" data-t="afStop"></button>
         </form>
         <p class="hint" data-t="afHint"></p>
+        <p id="afFov" class="hint"></p>
         <p id="afState" class="hint"></p>
-        <svg id="afPlot" viewBox="0 0 300 120" class="plot" hidden></svg>
+        <svg id="afPlot" data-help="help_afPlot" viewBox="0 0 300 120" class="plot" hidden></svg>
       </div>
     </div>
     <h2 data-t="adOptions"></h2>
     <div class="col">
-      <button id="adSyncT" type="button" data-t="adSyncTarget"></button>
-      <button id="adHomeRD" type="button" data-t="adHomeRD"></button>
-      <button id="adHomeAA" type="button" data-t="adHomeAA"></button>
-      <button id="adHomeAll" type="button" data-t="adHomeAll"></button>
-      <button id="adGoHome" type="button" data-t="adGoHome"></button>
+      <button id="adSyncT" data-help="help_adSyncT" type="button" data-t="adSyncTarget"></button>
+      <button id="adHomeRD" data-help="help_adHomeRD" type="button" data-t="adHomeRD"></button>
+      <button id="adHomeAA" data-help="help_adHomeAA" type="button" data-t="adHomeAA"></button>
+      <button id="adHomeAll" data-help="help_adHomeAll" type="button" data-t="adHomeAll"></button>
+      <button id="adGoHome" data-help="help_adGoHome" type="button" data-t="adGoHome"></button>
     </div>
     <p id="adMsg" class="msg" role="status"></p>
   </section>
 
   <section data-page="camera">
     <div class="live"><img id="camImg" alt=""><p id="camNote" class="hint"></p></div>
+    <p id="camFov" class="hint"></p>
     <div class="row">
-      <button id="camShot" type="button" data-t="camCapture"></button>
+      <button id="camShot" data-help="help_camShot" type="button" data-t="camCapture"></button>
       <button id="camRetry" type="button" data-t="camRetry" hidden></button>
     </div>
     <p id="camMsg" class="msg" role="status"></p>
     <div id="camCtl">
-      <label><span data-t="camSize"></span><select id="camSize"></select></label>
-      <label><span data-t="camQuality"></span><input id="camQuality" type="range" min="4" max="63"></label>
-      <label class="inline"><input id="camAec" type="checkbox"> <span data-t="camAec"></span></label>
-      <label><span data-t="camExposure"></span><input id="camExposure" type="range" min="0"></label>
-      <label class="inline"><input id="camAgc" type="checkbox"> <span data-t="camAgc"></span></label>
-      <label><span data-t="camGain"></span><input id="camGain" type="range" min="0"></label>
-      <label class="inline"><input id="camVflip" type="checkbox"> <span data-t="camVflip"></span></label>
-      <label class="inline"><input id="camHmirror" type="checkbox"> <span data-t="camHmirror"></span></label>
+      <label><span data-t="camSize"></span><select id="camSize" data-help="help_camSize"></select></label>
+      <label><span data-t="camQuality"></span><input id="camQuality" data-help="help_camQuality" type="range" min="4" max="63"></label>
+      <label class="inline"><input id="camAec" data-help="help_camAec" type="checkbox"> <span data-t="camAec"></span></label>
+      <label><span data-t="camExposure"></span><input id="camExposure" data-help="help_camExposure" type="range" min="0"></label>
+      <label class="inline"><input id="camAgc" data-help="help_camAgc" type="checkbox"> <span data-t="camAgc"></span></label>
+      <label><span data-t="camGain"></span><input id="camGain" data-help="help_gain" type="range" min="0"></label>
+      <label class="inline"><input id="camVflip" data-help="help_camVflip" type="checkbox"> <span data-t="camVflip"></span></label>
+      <label class="inline"><input id="camHmirror" data-help="help_camHmirror" type="checkbox"> <span data-t="camHmirror"></span></label>
     </div>
     <p id="camInfo" class="hint"></p>
+    <h2 data-t="optTitle"></h2>
+    <label class="optchip"><span data-t="optChip"></span><select id="optChipCam" data-help="help_optChip"></select></label>
+    <p id="optChipCamMsg" class="msg" role="status"></p>
+    <p id="optSum" class="hint"></p>
+    <p id="optWarn" class="warn"></p>
+    <p><a href="#settings" id="optGo" data-t="optGoSettings"></a></p>
     <h2 data-t="sesTitle"></h2>
     <p class="hint" data-t="sesHint"></p>
     <div id="sesCtl">
-      <label><span data-t="sesExp"></span><input id="sesExp" type="number" min="0.01" max="50" step="0.01" value="2" inputmode="decimal"></label>
-      <label><span data-t="sesCount"></span><input id="sesCount" type="number" min="1" max="999" step="1" value="10" inputmode="numeric"></label>
-      <label><span data-t="sesGain"></span><input id="sesGain" type="number" min="1" max="16" step="1" value="1" inputmode="numeric"></label>
-      <label><span data-t="sesTarget"></span><input id="sesTarget" type="text" maxlength="16" autocapitalize="characters" spellcheck="false"></label>
-      <label class="inline"><input id="sesDark" type="checkbox"> <span data-t="sesDark"></span></label>
+      <label><span data-t="sesExp"></span><input id="sesExp" data-help="help_sesExp" type="number" min="0.01" max="50" step="0.01" value="2" inputmode="decimal"></label>
+      <label><span data-t="sesCount"></span><input id="sesCount" data-help="help_sesCount" type="number" min="1" max="999" step="1" value="10" inputmode="numeric"></label>
+      <label><span data-t="sesGain"></span><input id="sesGain" data-help="help_gain" type="number" min="1" max="16" step="1" value="1" inputmode="numeric"></label>
+      <label><span data-t="sesTarget"></span><input id="sesTarget" data-help="help_sesTarget" type="text" maxlength="16" autocapitalize="characters" spellcheck="false"></label>
+      <label class="inline"><input id="sesDark" data-help="help_sesDark" type="checkbox"> <span data-t="sesDark"></span></label>
     </div>
     <div class="row">
       <button id="sesStart" type="button" data-t="sesStart"></button>
       <button id="sesStop" type="button" data-t="sesStop" hidden></button>
     </div>
     <p id="sesMsg" class="msg" role="status"></p>
+    <p id="sesOver" class="warn" hidden></p>
     <div class="live"><img id="sesImg" alt=""></div>
-    <div id="sesFiles" class="files"></div>
-    <h2 data-t="gdTitle"></h2>
+    <div id="sesFiles" data-help="help_sesFiles" class="files"></div>
+    <h2 data-t="gdTitle" data-help="help_gdTitle"></h2>
     <p class="hint" data-t="gdHint"></p>
-    <label><span data-t="gdSource"></span><select id="gdSource"><option value="loop" data-t="gdLoop"></option><option value="session" data-t="gdSession"></option></select></label>
-    <label><span data-t="gdExp"></span><input id="gdExp" type="number" min="0.1" max="10" step="0.1" value="2" inputmode="decimal"></label>
+    <label><span data-t="gdSource"></span><select id="gdSource" data-help="help_gdSource"><option value="loop" data-t="gdLoop"></option><option value="session" data-t="gdSession"></option></select></label>
+    <label><span data-t="gdExp"></span><input id="gdExp" data-help="help_gdExp" type="number" min="0.1" max="10" step="0.1" value="2" inputmode="decimal"></label>
     <div class="row">
-      <button id="gdCal" type="button" data-t="gdCal"></button>
-      <button id="gdStart" type="button" data-t="gdStart"></button>
+      <button id="gdCal" data-help="help_gdCal" type="button" data-t="gdCal"></button>
+      <button id="gdStart" data-help="help_gdStart" type="button" data-t="gdStart"></button>
       <button id="gdStop" type="button" data-t="gdStop" hidden></button>
     </div>
     <p id="gdMsg" class="msg" role="status"></p>
-    <p id="gdRms" class="hint"></p>
-    <svg id="gdGraph" viewBox="0 0 240 80" preserveAspectRatio="none"><line x1="0" y1="40" x2="240" y2="40"/><polyline id="gdRa" points=""/><polyline id="gdDec" points=""/></svg>
+    <button id="gdBlApply" data-help="help_gdBlApply" type="button" hidden></button>
+    <p id="gdRms" data-help="help_gdRms" class="hint"></p>
+    <svg id="gdGraph" data-help="help_gdGraph" viewBox="0 0 240 80" preserveAspectRatio="none"><line x1="0" y1="40" x2="240" y2="40"/><polyline id="gdRa" points=""/><polyline id="gdDec" points=""/></svg>
     <p class="hint"><span data-t="gdLegend"></span> <span id="gdScale"></span></p>
     <details>
-      <summary data-t="gdSettings"></summary>
-      <label><span data-t="gdAggrRa"></span><input id="gdAggrRa" type="number" min="0" max="1" step="0.05" inputmode="decimal"></label>
-      <label><span data-t="gdAggrDec"></span><input id="gdAggrDec" type="number" min="0" max="1" step="0.05" inputmode="decimal"></label>
-      <label><span data-t="gdMinPx"></span><input id="gdMinPx" type="number" min="0" max="10" step="0.1" inputmode="decimal"></label>
-      <label><span data-t="gdMaxMs"></span><input id="gdMaxMs" type="number" min="20" max="9999" step="10" inputmode="numeric"></label>
-      <label><span data-t="gdDecMode"></span><select id="gdDecMode"><option value="auto" data-t="gdAuto"></option><option value="north" data-t="gdNorth"></option><option value="south" data-t="gdSouth"></option></select></label>
+      <summary data-t="gdSettings" data-help="help_gdSettings"></summary>
+      <label><span data-t="gdAggrRa"></span><input id="gdAggrRa" data-help="help_gdAggr" type="number" min="0" max="1" step="0.05" inputmode="decimal"></label>
+      <label><span data-t="gdAggrDec"></span><input id="gdAggrDec" data-help="help_gdAggr" type="number" min="0" max="1" step="0.05" inputmode="decimal"></label>
+      <label><span data-t="gdMinPx"></span><input id="gdMinPx" data-help="help_gdMinPx" type="number" min="0" max="10" step="0.1" inputmode="decimal"></label>
+      <label><span data-t="gdMaxMs"></span><input id="gdMaxMs" data-help="help_gdMaxMs" type="number" min="20" max="9999" step="10" inputmode="numeric"></label>
+      <label><span data-t="gdDecMode"></span><select id="gdDecMode" data-help="help_gdDecMode"><option value="auto" data-t="gdAuto"></option><option value="north" data-t="gdNorth"></option><option value="south" data-t="gdSouth"></option></select></label>
     </details>
-    <h2 data-t="slvTitle"></h2>
+    <h2 data-t="slvTitle" data-help="help_slvTitle"></h2>
     <p class="hint" data-t="slvHint"></p>
     <div class="row">
-      <label><span data-t="slvExp"></span><input id="slvExp" type="number" min="0.01" max="50" step="0.5" value="2" inputmode="decimal"></label>
-      <label><span data-t="slvGain"></span><input id="slvGain" type="number" min="1" max="16" step="1" value="8" inputmode="numeric"></label>
+      <label><span data-t="slvExp"></span><input id="slvExp" data-help="help_slvExp" type="number" min="0.01" max="50" step="0.5" value="2" inputmode="decimal"></label>
+      <label><span data-t="slvGain"></span><input id="slvGain" data-help="help_gain" type="number" min="1" max="16" step="1" value="8" inputmode="numeric"></label>
     </div>
     <div class="row">
-      <button id="slvGo" type="button" data-t="slvGo"></button>
-      <button id="slvSync" type="button" data-t="slvSync" disabled></button>
-      <button id="slvRegoto" type="button" data-t="slvRegoto"></button>
+      <button id="slvGo" data-help="help_slvGo" type="button" data-t="slvGo"></button>
+      <button id="slvSync" data-help="help_slvSync" type="button" data-t="slvSync" disabled></button>
+      <button id="slvRegoto" data-help="help_slvRegoto" type="button" data-t="slvRegoto"></button>
       <button id="slvStop" type="button" data-t="sesStop" hidden></button>
+      <button id="slvUseScale" type="button" hidden></button>
     </div>
     <p id="slvMsg" class="msg" role="status"></p>
     <dl class="grid" id="slvGrid"></dl>
-    <h2 data-t="paTitle"></h2>
+    <h2 data-t="paTitle" data-help="help_paTitle"></h2>
     <p class="hint" data-t="paHint"></p>
     <div class="row">
-      <label><span data-t="paAngle"></span><input id="paAngle" type="number" min="-90" max="90" step="5" value="60" inputmode="numeric"></label>
-      <button id="paGo" type="button" data-t="paGo"></button>
+      <label><span data-t="paAngle"></span><input id="paAngle" data-help="help_paAngle" type="number" min="-90" max="90" step="5" value="60" inputmode="numeric"></label>
+      <button id="paGo" data-help="help_paGo" type="button" data-t="paGo"></button>
     </div>
     <p id="paAdvice" class="big" role="status"></p>
     <div class="row">
-      <button id="paAgain" type="button" data-t="paAgain" disabled></button>
-      <button id="paAlt" type="button" data-t="paAlt" disabled></button>
+      <button id="paAgain" data-help="help_paAgain" type="button" data-t="paAgain" disabled></button>
+      <button id="paAlt" data-help="help_paAlt" type="button" data-t="paAlt" disabled></button>
     </div>
     <p id="paMsg" class="msg" role="status"></p>
   </section>
@@ -275,6 +298,7 @@
     <div class="tabs" id="setTabs">
       <button type="button" data-sub="setup" data-t="sSetup"></button>
       <button type="button" data-sub="mount" data-t="sMount"></button>
+      <button type="button" data-sub="opt" data-t="optTab"></button>
       <button type="button" data-sub="net" data-t="network"></button>
       <button type="button" data-sub="sd" data-t="sd"></button>
       <button type="button" data-sub="upd" data-t="update"></button>
@@ -283,13 +307,13 @@
     <div data-sub="setup">
       <dl class="grid" id="suGrid"></dl>
       <div class="row">
-        <button id="suTime" type="button" data-t="suPushTime"></button>
-        <button id="suLoc" type="button" data-t="suPhoneLoc"></button>
+        <button id="suTime" data-help="help_suTime" type="button" data-t="suPushTime"></button>
+        <button id="suLoc" data-help="help_suLoc" type="button" data-t="suPhoneLoc"></button>
       </div>
       <p class="hint" data-t="suLocHint"></p>
       <form id="suSite" autocomplete="off">
-        <label><span data-t="suLat"></span><input id="suLat" autocapitalize="none" spellcheck="false" placeholder="41.0082"></label>
-        <label><span data-t="suLon"></span><input id="suLon" autocapitalize="none" spellcheck="false" placeholder="28.9784"></label>
+        <label><span data-t="suLat"></span><input id="suLat" data-help="help_suLat" autocapitalize="none" spellcheck="false" placeholder="41.0082"></label>
+        <label><span data-t="suLon"></span><input id="suLon" data-help="help_suLon" autocapitalize="none" spellcheck="false" placeholder="28.9784"></label>
         <button type="submit" data-t="suTyped"></button>
       </form>
       <div id="suConfirm" class="card" hidden>
@@ -300,17 +324,17 @@
         </div>
       </div>
       <p id="suMsg" class="msg" role="status"></p>
-      <h2 data-t="lvTitle"></h2>
+      <h2 data-t="lvTitle" data-help="help_lvTitle"></h2>
       <dl class="grid" id="lvGrid"></dl>
       <div class="row">
-        <button id="lvSeq" type="button" data-t="lvSeq"></button>
-        <button id="lvAlt" type="button" data-t="lvAlt"></button>
-        <button id="lvRa" type="button" data-t="lvRa"></button>
-        <button id="lvDec" type="button" data-t="lvDec"></button>
-        <button id="lvDecCal" type="button" data-t="lvDecCal"></button>
+        <button id="lvSeq" data-help="help_lvSeq" type="button" data-t="lvSeq"></button>
+        <button id="lvAlt" data-help="help_lvAlt" type="button" data-t="lvAlt"></button>
+        <button id="lvRa" data-help="help_lvRa" type="button" data-t="lvRa"></button>
+        <button id="lvDec" data-help="help_lvDec" type="button" data-t="lvDec"></button>
+        <button id="lvDecCal" data-help="help_lvDecCal" type="button" data-t="lvDecCal"></button>
       </div>
       <form id="lvCal" autocomplete="off">
-        <label><span data-t="lvKnown"></span><input id="lvKnown" inputmode="decimal" placeholder="41.00"></label>
+        <label><span data-t="lvKnown"></span><input id="lvKnown" data-help="help_lvKnown" inputmode="decimal" placeholder="41.00"></label>
         <button type="submit" data-t="lvCalibrate"></button>
       </form>
       <p class="hint" data-t="lvHint"></p>
@@ -321,65 +345,136 @@
     <div data-sub="mount">
       <div id="rowsS" class="rows"></div>
       <p id="rowsMsg" class="msg" role="status"></p>
-      <h2 data-t="motTitle"></h2>
+      <h2 data-t="motTitle" data-help="help_motTitle"></h2>
       <p class="hint" data-t="motHint"></p>
       <div id="rowsM" class="rows"></div>
       <p id="motMsg" class="msg" role="status"></p>
     </div>
 
+    <div data-sub="opt">
+      <h2 data-t="optStep1"></h2>
+      <form id="optTelForm" autocomplete="off">
+        <label><span data-t="optName"></span><input id="optName" maxlength="23" spellcheck="false" data-help="help_optName"></label>
+        <div class="row">
+          <label><span data-t="optTel"></span><input id="optTel" type="number" min="100" max="5000" step="any" inputmode="decimal" required data-help="help_optTel"></label>
+          <label><span data-t="optAp"></span><input id="optAp" type="number" min="20" max="500" step="any" inputmode="decimal" required data-help="help_optAp"></label>
+        </div>
+        <div class="row">
+          <button type="submit" data-t="optSave"></button>
+          <button id="optNew" type="button" data-t="optNew" data-help="help_optNew"></button>
+          <button id="optReset" type="button" data-t="optReset" data-help="help_optReset"></button>
+        </div>
+      </form>
+      <p id="optStart" class="hint" data-t="optStartHere" hidden></p>
+      <p id="optMsg1" class="msg" role="status"></p>
+      <fieldset id="optStep2" class="step">
+        <h2 data-t="optStep2"></h2>
+        <p class="hint" data-t="optEyes"></p>
+        <ul id="optEyes" class="nets"></ul>
+        <p id="optEyesEmpty" class="hint" data-t="optEyesEmpty" hidden></p>
+        <form id="optEyeForm" class="row" autocomplete="off">
+          <label><span data-t="optAddEye"></span><input id="optAddEye" type="number" min="2" max="60" step="any" inputmode="decimal" required data-help="help_optAddEye"></label>
+          <label><span data-t="optAfov"></span><input id="optAfov" type="number" min="20" max="120" step="any" inputmode="decimal" placeholder="50" data-help="help_optAfov"></label>
+          <button id="optEyeOk" type="submit" data-t="optAdd"></button>
+          <button id="optEyeCancel" type="button" data-t="cancel" hidden></button>
+        </form>
+        <p class="hint" data-t="optBarlows"></p>
+        <ul id="optBarlows" class="nets"></ul>
+        <p id="optBarlowsEmpty" class="hint" data-t="optBarlowsEmpty" hidden></p>
+        <form id="optBarlowForm" class="row" autocomplete="off">
+          <label><span data-t="optAddBarlow"></span><input id="optAddBarlow" type="number" min="0.2" max="6" step="any" inputmode="decimal" required data-help="help_optAddBarlow"></label>
+          <button id="optBarlowOk" type="submit" data-t="optAdd"></button>
+          <button id="optBarlowCancel" type="button" data-t="cancel" hidden></button>
+        </form>
+        <p id="optMsg2" class="msg" role="status"></p>
+      </fieldset>
+      <fieldset id="optStep3" class="step">
+        <h2 data-t="optStep3" data-help="help_optMatrix"></h2>
+        <p id="optMatrixHint" class="hint"></p>
+        <div class="matrix"><table id="optMatrix"></table></div>
+        <ul id="optPresets" class="nets presets" data-help="help_optPresets"></ul>
+        <p id="optPresetsEmpty" class="hint" data-t="optPresetsEmpty" hidden></p>
+        <p id="optMsg3" class="msg" role="status"></p>
+      </fieldset>
+      <h2 data-t="optCamera"></h2>
+      <label><span data-t="optMode"></span><select id="optMode" data-help="help_optMode"><option value="afocal" data-t="optAfocal"></option><option value="prime" data-t="optPrime"></option></select></label>
+      <form id="optCamForm" class="row" autocomplete="off">
+        <label><span data-t="optLens"></span><input id="optLens" type="number" min="1" max="100" step="any" inputmode="decimal" data-help="help_optLens"></label>
+        <label><span data-t="optPitch"></span><input id="optPitch" type="number" min="0.5" max="20" step="any" inputmode="decimal" data-help="help_optPitch"></label>
+        <label><span data-t="optWbR"></span><input id="optWbR" type="number" min="0" max="4" step="any" inputmode="decimal" data-help="help_optWb"></label>
+        <label><span data-t="optWbB"></span><input id="optWbB" type="number" min="0" max="4" step="any" inputmode="decimal" data-help="help_optWb"></label>
+        <button type="submit" data-t="optSave"></button>
+      </form>
+      <p id="optMsg" class="msg" role="status"></p>
+    </div>
+
     <div data-sub="net">
       <dl class="grid">
-        <dt data-t="version"></dt><dd id="ver">-</dd>
-        <dt data-t="mode"></dt><dd id="mode">-</dd>
-        <dt data-t="ip"></dt><dd id="ip">-</dd>
-        <dt data-t="ssid"></dt><dd id="ssid">-</dd>
-        <dt data-t="staLink"></dt><dd id="staLine">-</dd>
+        <dt data-t="version" data-help="help_version"></dt><dd id="ver">-</dd>
+        <dt data-t="mode" data-help="help_mode"></dt><dd id="mode">-</dd>
+        <dt data-t="ip" data-help="help_ip"></dt><dd id="ip">-</dd>
+        <dt data-t="ssid" data-help="help_ssid"></dt><dd id="ssid">-</dd>
+        <dt data-t="staLink" data-help="help_staLink"></dt><dd id="staLine">-</dd>
       </dl>
       <div id="rowsN" class="rows"></div>
-      <h2 data-t="netsTitle"></h2>
+      <h2 data-t="netsTitle" data-help="help_netsTitle"></h2>
       <p class="hint" data-t="netsHint"></p>
       <ul id="nets" class="nets"></ul>
       <p id="netsEmpty" class="hint" data-t="netsEmpty" hidden></p>
       <p class="hint" data-t="netsOrder"></p>
       <form id="hotspotForm" autocomplete="off">
-        <label><span data-t="hotspotName"></span><input id="hsName" maxlength="32" autocapitalize="none" spellcheck="false"></label>
-        <label><span data-t="hotspotPass"></span><input id="hsPass" type="password" maxlength="63"></label>
+        <label><span data-t="hotspotName"></span><input id="hsName" data-help="help_hsName" maxlength="32" autocapitalize="none" spellcheck="false"></label>
+        <label><span data-t="hotspotPass"></span><input id="hsPass" data-help="help_hsPass" type="password" maxlength="63"></label>
         <button type="submit" data-t="saveHotspot"></button>
       </form>
       <form id="apForm" autocomplete="off">
-        <label><span data-t="apPass"></span><input id="apPass" type="password" maxlength="63" minlength="8"></label>
+        <label><span data-t="apPass"></span><input id="apPass" data-help="help_apPass" type="password" maxlength="63" minlength="8"></label>
         <button type="submit" data-t="saveAp"></button>
       </form>
       <p id="netMsg" class="msg" role="status"></p>
     </div>
 
     <div data-sub="sd">
-      <p id="sdInfo"></p>
-      <button id="sdFormat" type="button" data-t="sdFormat"></button>
+      <p id="sdInfo" data-help="help_sdInfo"></p>
+      <button id="sdFormat" data-help="help_sdFormat" type="button" data-t="sdFormat"></button>
       <div id="sdConfirm" class="confirm" hidden>
         <p id="sdWarn" class="hint"></p>
         <button id="sdYes" type="button"></button>
         <button id="sdNo" type="button" data-t="cancel"></button>
       </div>
       <p id="sdMsg" class="msg" role="status"></p>
+      <p id="sdCheck" data-help="help_sdCheck" class="hint"></p>
+      <h2 data-t="catTitle" data-help="help_catTitle"></h2>
+      <p id="catInfo" data-help="help_catInfo"></p>
+      <label><span data-t="catFile"></span><input id="catFile" type="file" data-help="help_catFile"></label>
+      <div class="row">
+        <button id="catUpload" type="button" data-t="catUpload" data-help="help_catUpload"></button>
+        <button id="catBuild" type="button" data-t="catBuild" data-help="help_catBuild"></button>
+        <button id="catCancel" type="button" data-t="catCancel" data-help="help_catCancel" hidden></button>
+      </div>
+      <progress id="catProg" max="100" value="0" hidden></progress>
+      <p id="catMsg" class="msg" role="status"></p>
+      <p class="hint" data-t="catHint"></p>
     </div>
 
     <div data-sub="upd">
-      <p><span data-t="updCurrent"></span> <b id="updCur">-</b>, <span data-t="updLatest"></span> <b id="updLat">-</b></p>
-      <button type="button" id="updCheck" data-t="updCheck"></button>
-      <button type="button" id="updInstall" hidden></button>
+      <p data-help="help_updVersion"><span data-t="updCurrent"></span> <b id="updCur">-</b>, <span data-t="updLatest"></span> <b id="updLat">-</b></p>
+      <button type="button" id="updCheck" data-help="help_updCheck" data-t="updCheck"></button>
+      <button type="button" id="updInstall" data-help="help_updInstall" hidden></button>
       <progress id="prog" max="100" value="0" hidden></progress>
       <p id="updMsg" class="msg" role="status"></p>
-      <h2 data-t="updFile"></h2>
+      <h2 data-t="updFile" data-help="help_updFile"></h2>
       <form id="fwForm">
-        <label><span data-t="fwFile"></span><input id="fwFile" type="file"></label>
-        <label><span data-t="sigFile"></span><input id="sigFile" type="file"></label>
+        <label><span data-t="fwFile"></span><input id="fwFile" data-help="help_fwFile" type="file"></label>
+        <label><span data-t="sigFile"></span><input id="sigFile" data-help="help_sigFile" type="file"></label>
         <button type="submit" data-t="upload"></button>
       </form>
       <h2 data-t="home"></h2>
       <p data-t="homeIos"></p>
       <p data-t="homeAndroid"></p>
       <p class="hint" data-t="homeNote"></p>
+      <h2>OAFE</h2>
+      <p class="hint" data-t="about"></p>
     </div>
   </section>
 

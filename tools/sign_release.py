@@ -3,10 +3,11 @@
 
 The bridge accepts a new image only with an Ed25519 signature over SHA-512("oae-bridge " + version + NUL +
 SHA-512(file)), checked against the public key built into the firmware (cfg::kReleasePubKey in
-bridge/include/BridgeConfig.hpp); the version is the image's own marker (OAE_BRIDGE_VERSION=..., from
-bridge/src/core/Version.hpp), so an old image cannot pass as a new one (the bridge refuses images not newer than
+firmware/esp32/include/BridgeConfig.hpp); the version is the image's own marker (OAFE_BRIDGE_VERSION=..., from
+firmware/esp32/src/core/Version.hpp), so an old image cannot pass as a new one (the bridge refuses images not newer than
 itself). The private key never enters the repo: by default it lives in ~/.oae-keys/bridge-release-ed25519.pem (or
-$OAE_RELEASE_KEY).
+$OAFE_RELEASE_KEY; the older $OAE_RELEASE_KEY still works). The "oae-bridge " prefix and the ~/.oae-keys folder are kept
+from before the OAFE rename: bridges in the field verify that exact prefix, and the key stays where it is.
 
   python tools/sign_release.py sign bridge-firmware.bin   writes bridge-firmware.bin.sig ("<version>:<128 hex>" +
                                                           newline), after checking the key matches the firmware's
@@ -26,8 +27,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CONFIG = ROOT / "bridge" / "include" / "BridgeConfig.hpp"
-DEFAULT_KEY = Path(os.environ.get("OAE_RELEASE_KEY", Path.home() / ".oae-keys" / "bridge-release-ed25519.pem"))
+CONFIG = ROOT / "firmware" / "esp32" / "include" / "BridgeConfig.hpp"
+DEFAULT_KEY = Path(os.environ.get("OAFE_RELEASE_KEY") or os.environ.get("OAE_RELEASE_KEY")
+                   or Path.home() / ".oae-keys" / "bridge-release-ed25519.pem")
 
 try:
     from cryptography.hazmat.primitives import serialization
@@ -92,7 +94,7 @@ def verify_bytes(pub, data, sig, version):
         return False
 
 
-VERSION_RE = re.compile(rb"OAE_BRIDGE_VERSION=([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})\x00")
+VERSION_RE = re.compile(rb"OAFE_BRIDGE_VERSION=([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})\x00")
 
 
 def image_version(data):
@@ -104,7 +106,7 @@ def image_version(data):
 
 
 def source_version():
-    m = re.search(r'#define OAE_BRIDGE_VERSION "([^"]+)"', (ROOT / "bridge" / "src" / "core" / "Version.hpp").read_text(encoding="utf-8"))
+    m = re.search(r'#define OAFE_BRIDGE_VERSION "([^"]+)"', (ROOT / "firmware" / "esp32" / "src" / "core" / "Version.hpp").read_text(encoding="utf-8"))
     return m.group(1) if m else None
 
 

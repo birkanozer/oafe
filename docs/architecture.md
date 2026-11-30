@@ -1,4 +1,4 @@
-# Architecture — OAE on MKS Robin E3 (unofficial)
+# Architecture — OAFE (OpenAstroFirmware Extended): an OAE on the MKS Robin E3 (unofficial)
 
 The vision, architecture and roadmap. Read before non-trivial work. Settled decisions are in
 [CLAUDE.md](../CLAUDE.md) under `## Decisions`; wiring in [wiring.md](wiring.md).
@@ -11,7 +11,7 @@ entirely from a phone over **WiFi**, with no internet required:
 - manual jog and automatic GoTo to celestial objects, respecting the mount's mechanical limits;
 - a guided startup sequence (phone time + GPS → RA home and ALT level by an MPU-6050 on the RA axis → ready to track);
 - every motor / gear / driver parameter editable from the phone and persisted on the board;
-- optional plane tracking (experimental) from free ADS-B data when the bridge has internet (a joined hotspot);
+- optional plane tracking (experimental, disabled for now) from free ADS-B data when the bridge has internet (a joined hotspot);
 - optional Stellarium Mobile PLUS / desktop control.
 
 Phones and browsers are fixed: **only stock Safari, Chrome and Firefox** on the phone — no extra
@@ -58,7 +58,7 @@ unchanged.
 GoTo, tracking, park or home. A client's disconnect stops only a jog or focus run that client was holding (§6). A plane
 track is the bridge's own stream of targets (§6 "Planes"): it ends on its own, never with a client.
 
-## 3. Firmware (`firmware/`)
+## 3. Firmware (`firmware/robin/`)
 
 Fork of OpenAstroTracker-Firmware **v1.14.0** (MIT), imported at commit `6a40302`. Arduino
 framework on PlatformIO (`ststm32` platform, STM32duino core). **No RTOS**: OAT is a main loop
@@ -89,7 +89,23 @@ Upgrade work (later slices):
   `:XSR`/`:XSD`). All apply at runtime from the main loop (`Mount::applyMotorConfig`, only what changed, only while that
   motor stands still) and are refused unless the mount is idle; defaults are the compile-time values, so a board at
   defaults writes nothing new. Not rows: microstepping (compile-time throughout the step maths), driver slots, gear
-  chain parts (the steps rows cover them), backlash, limits.
+  chain parts (the steps rows cover them), limits.
+  **Backlash (rows `rabl` `decbl` `azbl` `altbl`, appended, the last row of each LCD motor page).** Gear slack per motor in
+  slew microsteps, 0 = off (the default). `core/Backlash` models the dead band of each motor: the RA, TRK, DEC, GUIDE, AZ
+  and ALT steppers are `CountingStepper`s that count every step they put out (immune to `setCurrentPosition`), and
+  `loop()` books the steps first thing every pass (RA tracking and DEC guide microsteps scaled to slew microsteps).
+  A counted step that only crossed the dead band becomes debt, taken off the counter once that motor stands still, so
+  any run (jog, manual slew, a STOP half way through the take-up, the driver check) ends with the counter on the axis'
+  real position; DEC guide steps move the slack only (they never reach the DEC position, as upstream). Positional moves
+  (GoTo, home, park, `:MX` step moves and the LCD's Adjust, level runs, AZ/ALT `:MAZ`/`:MAL`/`:MAAH`, the jog targets)
+  aim past their target by the take-up they cross (after the DEC limit clamp), so they stop on it. On an arrival that
+  resumes tracking with RA against the tracking direction, RA first takes up its slack at slew speed (it shows as
+  slewing for that moment), so tracking turns the axis from its first step; tracking switched on by hand after such a
+  move takes it up at the tracking rate (the position stays true, the sky drifts for that long). The side is unknown at
+  boot: the first move counts as already against its flank. During a move the counter can read up to the take-up
+  ahead of the axis; it is exact at rest. Backlash rows change at once, also while the mount tracks (no driver
+  write), never while it slews. Upstream's blocking RA overshoot (`_correctForBacklash`) is compiled out on the Robin;
+  `:XGB#`/`:XSB` read and set `rabl`. Guide pulses: the bridge owns DEC backlash (below, autoguiding).
 - **One settings table, two UIs.** Every setting is a row in one firmware table (id, EN/TR
   name, group, type, min/max/step, unit, default). The onboard screen's Settings menu is
   generated from it, and the phone app downloads the same table (`:XC` list command) and
@@ -173,7 +189,7 @@ well as the mount allows; I²C PB6/PB7, shared with the AT24C32 ([wiring.md](wir
 is unused): with g the gravity vector in the sensor frame, the polar-axis elevation is ALT = asin(|g_z|/|g|) whatever
 the RA angle, and the RA angle about the polar axis is atan2(g_x, g_y) plus the RA zero. The RA angle is refused above
 80° ALT (the part of g across the axis falls below 0.17 g). Expect 0.1-0.3° after calibration (offset drift with
-temperature): good for levelling and homing, not for tracking. Pure code: `firmware/src/core/Level.*` (host-tested);
+temperature): good for levelling and homing, not for tracking. Pure code: `firmware/robin/src/core/Level.*` (host-tested);
 glue: `adapters/LevelAdapter` (25 ms reads, 16-sample averages, re-probe every 5 s while missing).
 
 - **Calibrate** (once, again after the first auto-level): RA at the OAE home mark (counterweight down), the polar-axis
@@ -219,7 +235,7 @@ glue: `adapters/LevelAdapter` (25 ms reads, 16-sample averages, re-probe every 5
 5. Track here / GoTo. The phone's **Easy start** (Main menu) walks steps 3 and 5: it offers Home + level when the
    sensor reads the mount away from home or level, then aligns on one star and checks on a second (§7 "Alignment").
 
-## 6. ESP32 bridge (`bridge/`)
+## 6. ESP32 bridge (`firmware/esp32/`)
 
 One **ESP32-S3 CAM** board (8 MB PSRAM) on the telescope does camera and bridge. Arduino on
 PlatformIO (FreeRTOS underneath). It is linked to the Robin's USART2 by a **standard USB-C cable
@@ -250,14 +266,15 @@ share (below):
     (`kAutoJoinMaxFails`, `kAutoJoinBackoffMs`; a list edit clears it). Once joined nothing scans (no
     roaming). A hotspot added from a phone on the access point is joined only after that phone leaves.
   - `GET /api/info` carries the station: `sta` (SSID), `staIp`, `staRssi` (0 when not joined) and `join`
-    (`idle`, `scanning`, `joining`); the Network page shows it as the hotspot link.
+    (`idle`, `scanning`, `joining`); the Network page shows it as the hotspot link. `planes`: the plane feature is
+    built in (`cfg::kPlanesOn`; off for now).
 - **Serving over plain HTTP, no certificates (D1).** The web app is built into the firmware (gzipped from `app/` at build time) and served from flash over
-  `http://<ip>` or `http://oae.local` (mDNS, both modes); the LX200 pipe is a WebSocket `ws://` at
+  `http://<ip>` or `http://oafe.local` (mDNS, both modes); the LX200 pipe is a WebSocket `ws://` at
   `/ws` on the same origin, and TCP :4030 carries raw LX200 for Stellarium. No HTTPS, no project CA,
   nothing to install on the phone. Because the page is plain HTTP there is no service worker (the app
   loads from the bridge each time) and the browser gives it no GPS (see the Pages hop below).
   Guards: `/ws` and every `POST /api/*` (wifi, update, sd/format, cam, cam/capture, focus, focus/auto) accept a browser request only when its
-  `Origin` is the bridge itself (`http://oae.local`, the station or access-point IP), so a page from
+  `Origin` is the bridge itself (`http://oafe.local`, the station or access-point IP), so a page from
   another site open on the phone cannot drive the mount; `/api/*` also checks `Host` (anti DNS
   rebinding), and so does the camera's live view on :81. A device on the WiFi is stopped by the WiFi password, not by these checks. A TCP :4030
   connection whose first byte is not `:`, `#` or `0x06` is closed (a web page cannot fetch it).
@@ -265,17 +282,17 @@ share (below):
   The bridge pings each WebSocket client every 5 s and closes one that sent no frame for 12 s (a locked phone),
   so its slot and arbiter state free in about that time instead of after the TCP keepalive.
 - **First run and default WiFi (D7).** With no hotspot stored, the own access point comes up at once
-  as **`OAE-Bridge`**, password **`oae12345`**. Join it, open `http://192.168.4.1` (or
-  `http://oae.local`) and change the password on the Network page (the app shows a banner while the
+  as **`OAFE-Bridge`**, password **`oae12345`**. Join it, open `http://192.168.4.1` (or
+  `http://oafe.local`) and change the password on the Network page (the app shows a banner while the
   default is still in use). The phone hotspots are added, removed and reordered there too
   (`GET`/`POST /api/wifi`; passwords never leave the bridge).
 - **Phone updates (`/api/update`), signed images only.** App and bridge ship in one image
-  (`bridge/tools/embed_app.py`, a PlatformIO pre-script, gzips `app/` into a generated header at every build), published
+  (`firmware/esp32/tools/embed_app.py`, a PlatformIO pre-script, gzips `app/` into a generated header at every build), published
   as the GitHub release assets `bridge-firmware.bin` and `bridge-firmware.bin.sig`.
   - *Signature.* The release step signs the image with an Ed25519 key that never enters the repo
     (`tools/sign_release.py`, README "Releases"): the `.sig` is `<version>:<128 hex digits>`, the Ed25519 signature
     over SHA-512("oae-bridge " + version + NUL + SHA-512 of the whole `.bin`). The tool takes the version from the
-    image's own marker (`OAE_BRIDGE_VERSION=...`, `core/Version.hpp`), so the version cannot be swapped. The bridge
+    image's own marker (`OAFE_BRIDGE_VERSION=...`, `core/Version.hpp`), so the version cannot be swapped. The bridge
     hashes every image while it writes it to the OTA slot and selects the slot only when the signature checks out
     against `cfg::kReleasePubKey` (`core/ImageSig`, verify only, after TweetNaCl, public domain); an unsigned or
     wrongly signed image is refused (`signature`, `nosig`) and the old image keeps running (the Update library writes
@@ -292,7 +309,14 @@ share (below):
     certificate dates are not checked) in a task of its own; `GET /api/update` reports the phase (idle, checking,
     downloading, verifying, done, failed), current and latest version, bytes, `internet`, `quiet` and `rebooting`.
     No GitHub API (no JSON, no rate limit). The download takes one socket from the httpd pool. A release from before
-    signing (v0.12.0 and older) has no `.sig` and cannot be installed (`nosig`).
+    signing (v0.12.0 and older) has no `.sig` and cannot be installed (`nosig`). Only `vX.Y.Z` tags are firmware
+    versions: when the redirect names any other tag, the newest `vX.Y.Z` among the links of the releases Atom feed
+    (`/releases.atom`, `core/UpdateApi` `TagScan`) is the latest instead.
+  - *Background check.* The loop starts a check (`update::tick`, the same job, silent: it sets `latest`/`newer` and
+    never touches the page's phase or error) on each new hotspot connection and then every 6 h while joined; a failed
+    check is tried again after 10 min, a busy outbound slot after 30 s (`core/UpdateApi` `OnlineTimer`). It never
+    installs. `GET /api/info` carries `"newer":"vX.Y.Z"` (else `""`), so the page shows a banner and a dot on
+    Settings > Update.
   - *From files (offline).* The Update form and the built-in page `/update` (a broken app page never leaves USB as
     the only way back) take both files: the body is the `.bin`, the `.sig` text goes in the query
     (`?target=app&sig=<version>:<hex>`); a request without it, or an older version without `downgrade=1`, is refused
@@ -303,6 +327,7 @@ share (below):
     an imaging session. One image at a time (409 `busy`). An upload slower than 120 s in all is dropped. A refusal
     sends its reply, then a FIN, then reads and drops at most 64 KB of the body; a big body refused late can still
     end in a reset, so the page asks `GET /api/update` (`quiet`, `current`) before it uploads and stops on its own.
+    A catalog upload also refuses an install (409 `busy`): the reboot would cut it (a catalog build resumes after it).
 - **microSD (`/api/sd`).** The board's slot on SDMMC 1-bit at 40 MHz, mounted at `/sd`, never formatted on its own. One
   priority-1 task on core 0 owns the card (above the idle task, which halved its throughput when they shared a
   priority): it probes every 3 s (no card-detect line), mounts, counts free space and
@@ -311,6 +336,52 @@ share (below):
   (202, `busy` until done; 409 while busy, while a capture runs or during an imaging session, 503 with no card); it TRIMs the whole card, so it
   may take a while on a big card. FatFs here has no exFAT, so a new card over 32 GB shows `"error":"unformatted"`
   (after 3 failed mounts in a row) until it is formatted.
+  - *Folder check at every mount* (boot, card inserted, after a format; `core/SdCheck`, the SD task before the card is
+    published as mounted, so nothing else touches it yet). Expected tree `/OAFE`, `/OAFE/RAW`, `/OAFE/STACK`, `/OAFE/DARK`,
+    `/OAFE/CATALOG`, `/DCIM`: a missing folder is made; a file where a folder belongs is renamed `<name>.bad-<n>` and the
+    folder made; leftover `*.part` files (the catalog's) in those folders are removed (at mount no writer can hold one,
+    and the bridge has no clock to compare dates); a catalog swap cut by a power loss is finished or undone
+    (`stars.bin.old`); a session folder in `/OAFE/RAW` without `/OAFE/STACK/<id>_stack.jpg` or `.fits` is listed, never
+    removed. RAW frames, stacks, darks and DCIM photos are never deleted or renamed. The result goes to
+    `/OAFE/boot-check.txt` and into `GET /api/sd` as `"check":{"state":"ok|repaired|errors","created","renamed",
+    "removed","restored","unstacked","errors","sessions":[...]}`. A card that answers but does not mount is never
+    formatted on its own: `"check":{"state":"unreadable"}` and the page offers the Format (with its confirm).
+- **Star catalog (`/api/catalog`, `hw/Catalog`, `core/Catalog`, `core/Tycho`).** The plate solver's
+  `OAFE/CATALOG/stars.bin` lives on the bridge's card only (never the Robin). Tycho-2 is CC BY-NC 3.0 IGO data (credit
+  Høg et al. 2000, CDS), not under the code's licence, and the project never ships or redistributes it: the user's
+  own bridge downloads it from CDS and builds the file, or the user uploads or copies one made on a PC with
+  `make_catalog.py`. Every write goes to `stars.bin.part` through SD jobs, is checked (the header's layout must add up
+  to the exact file size) and hashed (SHA-256) on the way in, then swapped in (`stars.bin` -> `.old`, `.part` ->
+  `stars.bin`, `.old` removed) with a sidecar `stars.bin.sha256` (hash, size, date; a later card-reader copy is not
+  mistaken for it). A bridge-built file hashes the same as a PC build with the same defaults.
+  - *Build* `POST /api/catalog {"build":true}`, only on the user's tap (about 160 MB of their mobile data): while the
+    card has no good catalog and the hotspot is joined, `GET /api/info` says `"catMissing":true` and the page shows a
+    banner offering it. A started build that stops for now is tried again (a soft failure after 10 min, waiting after
+    30 s); after a reboot the user taps again and it resumes at the first unfinished file. Its own low-priority task, per source file
+    (`tyc2.dat.00..19.gz`, `suppl_1.dat.gz`, about 160 MB in all, from `https://cdsarc.cds.unistra.fr/ftp/I/259/`, the
+    CfA VizieR mirror second; the server that answered last is tried first): HTTPS through the one outbound socket (`net/Outbound`, taken per file, so the planes
+    fetch and firmware checks get it between files; `update::fetchUrl`), the gzip header parsed (`core/Tycho`), the
+    deflate stream through the ROM's tinfl into a 32 KB window (the stream's end ends the file; the gzip trailer's
+    length and CRC-32 are only logged, as the ROM tinfl keeps its read-ahead bytes), each 207-byte record parsed exactly as `make_catalog.py` (fields as Python's
+    `float()`, proper motion to 2027.0, VT else BT to 12.0, tile, half-to-even rounding) into 12-byte records in
+    `OAFE/CATALOG/tycNN.part`, renamed `tycNN.bin` when whole: the finished files are the progress record, so a reboot,
+    a lost link or a pause resumes at the first missing one. Then the assembly: counts per tile from one pass over the
+    temp files, header, band table and tile starts, then the stars tile range by tile range (as many as a 3 MB PSRAM
+    buffer holds, sorted as the script sorts), about 2.0 million stars, checked against the header and a minimum count,
+    swapped in, temp files removed. It runs only while the mount does not move and no session, solve or format runs
+    (checked at every 8 KB piece; it waits and resumes, `phase:"waiting"`); `{"cancel":true}` stops it and removes its
+    files. Host speed of the parser: 0.66 us per record (-O2, x86-64); on the ESP32-S3 (soft double maths) an
+    estimated 40-60 us, so 2-3 minutes of parsing for 2.56 million records, plus gunzip of about 520 MB and the
+    download: roughly 10-20 minutes in all (not yet timed on the board).
+  - *Upload* `POST /api/catalog/upload?offset=&total=`: the phone sends the file in 64 KB pieces, in order, one request
+    each; the httpd task receives and writes one piece, so a WebSocket STOP waits at most one piece (not 16 MB).
+    Offset 0 starts over; a piece out of step is 409 `offset`; the last one swaps the file in. An upload with no piece
+    for 30 s no longer counts (its `.part` goes at the next start or mount).
+  - *Interlocks.* Uploads and builds start only with no session, solve, format, capture or firmware update running.
+    During an upload, sessions, re-stacks, solves and firmware installs are refused (409 `busy`); a build steps aside
+    for them instead. Formats refuse both. `GET /api/catalog` → `{"card","present","stars","bytes","mag","source",
+    "sha","phase":"idle|upload|build|waiting|done|failed","got","total","auto","step":"download|assemble","file",
+    "files","found","eta","internet","piece","error"?}`.
 - **Camera (`/api/cam`, live view on :81).** esp32-camera from the Arduino core (Apache-2.0), sensor detected at
   init (OV5640, OV2640, OV3660 and the driver's others), JPEG, two frame buffers in PSRAM sized for the sensor's
   largest frame. One camera task on core 0 owns the sensor: init (at boot; after a failure only on
@@ -357,21 +428,22 @@ share (below):
     unless `"stack":false`. A stop while stacking ends the stack at its next strip or frame (`failed`, error `stopped`,
     no stack files, noted in session.txt); `POST /api/cam/stack` redoes it from the frames.
     `GET /api/cam/session` -> `{"state":"idle|exposing|saving|stacking|done|failed","id","exp","count","done",
-    "stacked","error"?,"stack":"OAE/STACK/<id>_stack.jpg","fits":"OAE/STACK/<id>_stack.fits"}` (`fits`: a dark
-    session's `OAE/DARK/...`; both "" until written). Live view (503), captures, autofocus and camera settings
+    "stacked","error"?,"stack":"OAFE/STACK/<id>_stack.jpg","fits":"OAFE/STACK/<id>_stack.fits","sat":%,"over":bool}`
+    (`fits`: a dark session's `OAFE/DARK/...`; both "" until written; `sat`: the last frame's pixels at 250 ADU or more,
+    percent, `over` above 1 %: the page warns "Overexposed"). Live view (503), captures, autofocus and camera settings
     wait meanwhile (409); a phone update waits like for autofocus; the user's camera settings come back afterwards.
     Mount STOP does not stop imaging (it stops guiding). The guide loop counts as a session here (409 busy).
   - Files: id `YYYYMMDD-HHMMSS_<target>_<exp>s_x<count>` from the phone's UTC time, else `S<nnnn>_<target>_<exp>s_x<n>`
-    (next free number on the card); no target, no `_<target>` part. `/OAE/RAW/<id>/<id>_0001.fits ...` (BITPIX 16,
+    (next free number on the card); no target, no `_<target>` part. `/OAFE/RAW/<id>/<id>_0001.fits ...` (BITPIX 16,
     BZERO 32768, ADU << 8, BAYERPAT BGGR, EXPTIME, GAIN, DATE-OBS per frame when the phone sent a time, OBJECT),
-    `/OAE/RAW/<id>/session.txt` (settings, registers, timing, per frame: time, mean (the scene's light level), median,
+    `/OAFE/RAW/<id>/session.txt` (settings, registers, timing, per frame: time, mean (the scene's light level), median,
     sd, min, max, zero and clipped counts, hot pixels (median + 20 ADU or more), stars, shift; then the stack's
     alignment, master dark, noise check, mean level and result),
-    `/OAE/STACK/<id>_stack.fits` (BITPIX -32, mean ADU / 255, STACKCNT) and `<id>_stack.jpg` (the full 2556x1920 in
+    `/OAFE/STACK/<id>_stack.fits` (BITPIX -32, mean ADU / 255, STACKCNT) and `<id>_stack.jpg` (the full 2556x1920 in
     colour: the stack read back from its FITS strip by strip, bilinear demosaic (`stackDebayerRow`), the stretch of a
-    4x4-binned preview through a 64 K table, baseline JPEG quality 90, 4:4:4, eight rows at a time (`core/Jpeg`, the
-    project's own encoder from ITU-T T.81); the phone shows it scaled by CSS). `GET /api/cam/file?path=...` sends any of `DCIM/<n>.jpg`, `OAE/STACK/<n>.jpg|.fits`,
-    `OAE/DARK/<n>.fits`, `OAE/RAW/<id>/<n>.fits|.txt` (`core/Session` `camFileType`) at full size, chunked
+    4x4-binned preview, white balance and stretch through one 64 K table per colour, baseline JPEG quality 90, 4:4:4, eight rows at a time (`core/Jpeg`, the
+    project's own encoder from ITU-T T.81); the phone shows it scaled by CSS). `GET /api/cam/file?path=...` sends any of `DCIM/<n>.jpg`, `OAFE/STACK/<n>.jpg|.fits`,
+    `OAFE/DARK/<n>.fits`, `OAFE/RAW/<id>/<n>.fits|.txt` (`core/Session` `camFileType`) at full size, chunked
     (`cfg::kCamFileChunk`, 16 KB per SD job): the handler hands the request to the `camfile` task
     (`httpd_req_async_handler_begin`), so the httpd task (WebSocket STOPs) stays free; JPEG inline, FITS and session.txt
     as downloads (`Content-Disposition`). One download at a time (503 busy), 409 while a capture is written or a format
@@ -386,14 +458,75 @@ share (below):
     Noise check in session.txt: one-frame temporal noise (frame 1 - 2) against the mean of half the frames (odd minus
     even), expected sqrt(N/2) better. `POST /api/cam/stack {"id"}` stacks a session again, aligning from the files.
   - Master darks: a session with `"dark":true` (cap on; no target: `DARK`) writes IMAGETYP DARK frames and stacks them
-    without alignment into `/OAE/DARK/<exp>s_g<gain>_dark.fits` (`core/Session` `darkName`: the exposure as set in
+    without alignment into `/OAFE/DARK/<exp>s_g<gain>_dark.fits` (`core/Session` `darkName`: the exposure as set in
     whole lines, so lights and darks of the same request meet; a newer dark replaces it, a failed one leaves none) instead of
-    `/OAE/STACK/<id>_stack.fits`; the colour JPEG stays in `/OAE/STACK`. A light stack looks for that file
+    `/OAFE/STACK/<id>_stack.fits`; the colour JPEG stays in `/OAFE/STACK`. A light stack looks for that file
     (`darkMatches`: float, 2556x1920, IMAGETYP DARK, same gain, exposure within 0.5 %) and subtracts it from each frame
     at the frame's own sensor pixels before the shift (`stackAddRowDark`), reading per 128-row strip the dark rows the
     frames' shifts need (ADU x 256 in PSRAM, at most 256 rows); frames drifting more than 128 rows apart, no memory, or no
-    match: not subtracted. session.txt says which; the stack FITS gets `HISTORY dark subtracted: OAE/DARK/...`. The mean
+    match: not subtracted. session.txt says which; the stack FITS gets `HISTORY dark subtracted: OAFE/DARK/...`. The mean
     may go below 0 after a dark (kept in the float FITS, 0 in the JPEG).
+  - White balance (`core/Stack` `stackWhiteBalance`), the colour JPEG only: per channel a black (the median of the
+    4x4-binned preview: the ~67 ADU black level or what a dark left, plus the sky background, which turns neutral) and
+    a grey-world gain over the blocks clearly above the background (R + 2G + B above the medians over 5 sigma: a block
+    holds 4 R, 8 G and 4 B pixels, so this pick favours no colour's noise), no channel at 250 ADU or more, G = 1,
+    clamped to 0.25..4; fewer than 20 such blocks (a dark, cap on, an empty field): no change. The optics settings'
+    `wbR`/`wbB` (both > 0) replace the measured gains. The FITS data is never changed: session.txt and a second `HISTORY` card (the header
+    written again in place, same size) give the gains and blacks. The MJPEG live view is the sensor's own ISP output
+    and is not white-balanced by the bridge (no sensor registers written for it).
+- **Optics (`/api/optics`, `hw/Optics`, `core/Optics`).** Settings > Optics on the phone builds the optics in three
+  steps: the telescope (name, focal length, aperture; `tel` 0 = none yet, and then the lists and presets are empty and
+  steps 2-3 are disabled), its eyepieces (up to 8, optional apparent field) and Barlows/reducers (up to 6 factors; "none"
+  is implicit, index -1, never a list entry), then the presets: a matrix of eyepiece x Barlow cells (prime focus: one
+  row, a preset per Barlow with no eyepiece, `e` -1), up to 16, unique, optionally named (23 UTF-8 bytes). The camera
+  block keeps the pixel pitch (1.4 um, the OV5640 datasheet), the module lens focal length (3.6 mm default: OV5640
+  modules ship 3.3-3.7 mm lenses; the old 1.4"/px estimate implied ~3.7 mm), afocal (default) or prime focus and the
+  stack JPEG white balance. One preset is active, always of the camera mode's kind (afocal presets have an eyepiece),
+  or none (`active` -1: scale 0, so the solver uses its fixed range, the guider its calibration's scale and the FITS no
+  optics cards). Stored as one NVS blob (layout `OPT3`; an `OPT2` blob from v0.13.0 is read once by `opticsFromV2`:
+  the Barlow list without its 1x entries, the eyepiece / Barlow selected then as the only preset, active, stored again
+  as `OPT3`), written by a short task of its own (never httpd's or the loop's); every task reads a copy under one lock.
+  Derived from the active preset: effective focal length (afocal `F x barlow / f_eye x f_lens`, prime `F x barlow`),
+  pixel scale `206.265 x pitch / EFL` "/px, the 2556x1920 field, f-ratio, visual magnification, exit pupil (`aperture
+  x f_eye / (F x barlow)`) and, with an apparent field, the true field and the eyepiece's field circle on the sensor
+  (`2 f_lens tan(afov/2) / pitch`). Warnings (afocal): `pupil` when the exit pupil is over 1.1x the lens opening
+  (`kOpticsLensOpeningMm`, ~1.5 mm: light lost, vignetting off the eye point), `field` when the circle is narrower than
+  the frame height. Defaults: the stock 76/700 kit, presets 25 / 12.5 / 8 mm without a Barlow, 12.5 mm active
+  (~1.43"/px, a 1.02 x 0.76 deg frame).
+  - Removing an eyepiece or Barlow removes its presets and shifts the others' indices; when the active preset goes,
+    the mode's first preset becomes active, or none. A camera mode change makes the new mode's first preset active (or
+    none). Adding a preset while none is active (of that kind) makes it active.
+  - Switching (phone): the Status and Camera pages carry an **Optics** chip (the mode's presets with their "/px). Every
+    change of the active preset (the chip, Use in the preset list, the camera mode, unticking the active cell, removing
+    what it rests on) re-reads `GET /api/optics` and refuses with a message while `busy`, else asks in the page's one
+    confirm box ("Switch to 12.5 mm + 3x? Pixel scale 0.48"/px, plate solving and guiding use it.") and POSTs only
+    after Switch; a removal that moved the active preset says what is in use now.
+  - Busy rule (bridge): a POST that changes the active preset's pixel scale (switch, mode, telescope, lens, pitch, an
+    edit or removal under the active preset, `measured`, reset, clear) is refused with 409 `inuse` while an imaging
+    session or the guide loop exposes (`session::active()`), a solve or polar run goes (`solve::busy()`) or guiding
+    runs (`guide::running()`); a session keeps the optics of its start anyway, but its guide loop and a solve read the
+    scale live.
+  - Consumers: plate solving searches the optics scale +-15 % first (or the last good solve's +-8 % while the optics
+    are the same: NVS `slvOpt` tags the stored `slvScale`; an untagged one from v0.13.0 counts while it lies in the
+    window), then `kSolveScaleMin..Max` stretched to hold that window (the catalog margin follows the largest scale).
+    After a solve 1-30 % off the optics scale the phone offers **Use measured**: `{"measured":"/px}` sets the lens
+    focal length that gives it (afocal, active preset only). Guiding converts px to arcsec with the optics scale (the
+    calibration's DEC-rate scale stays as `calScale`). Session frames and stacks get `TELESCOP`, `APTDIA`, `FOCALLEN`
+    (effective), `XPIXSZ`/`YPIXSZ`, `PIXSCALE` and `COMMENT optics: <eyepiece, Barlow, lens>` (lights only; the optics
+    at the session's start; a re-stack copies them from frame 1), session.txt one `optics:` line (names stay out of
+    FITS: ASCII only). The live view and autofocus show the full RAW frame's field and scale (not checked: whether
+    every live view size shows the whole sensor).
+  - **`POST /api/optics`** a flat body, all or nothing -> 200 with the GET body; 400 `invalid`, 409 `full` / `notel`
+    (no telescope yet) / `dup` (that preset exists) / `prime` / `nopreset` / `inuse`. Keys: `{"name":"..","tel":mm,
+    "ap":mm}`, `{"clear":true}`, `{"reset":true}`; `"pitch":um,"lens":mm,"mode":"afocal|prime","wbR":x,"wbB":x` (stack
+    JPEG white balance gains, 0 and 0 = grey world, else both 0.25..4), `"measured":"/px`; `"addEye":mm[,"afov":deg]`,
+    `"setEye":i,"fl":mm[,"afov":deg]`, `"delEye":i`, `"addBarlow":x`, `"setBarlow":i,"factor":x`, `"delBarlow":i`
+    (never 1); `{"addPreset":true,"pe":i|-1,"pb":i|-1[,"pname":".."]}`, `"delPreset":i`, `"preset":i` (active),
+    `{"namePreset":i,"pname":".."}`.
+    **`GET /api/optics`** -> `{"name","tel","ap","pitch","lens","mode" (the active preset's: "afocal"|"prime"|"" for
+    none),"camMode","eyes":[[fl,afov],...],"barlows":[...],"presets":[{"e","b","n","scale","fovW","fovH","mag",
+    "warn":[...]},...],"active","busy","opening","w","h","efl","scale","fovW","fovH","fRatio","exitPupil","mag",
+    "trueField","circlePx","wbR","wbB","warn":[...]}` (the derived values of the active preset, 0 with none).
 - **Autoguiding (`/api/guide`).** One camera images and guides: the bridge keeps a star field on the same pixels with
   LX200 guide pulses (`hw/Guide`, math and state machine in `core/Guide`). Its own idle+1 task runs the guider on what
   the camera task hands over (it never touches the sensor):
@@ -412,11 +545,18 @@ share (below):
     about 27 px at 1.4"/px); RA from (West - East) / 2 and DEC from the second North and South (tracking drift
     cancels), the DEC backlash from how short the first South fell (drift taken out). Fails on less than 6 px per step
     (`nora`, `nodec`: tracking off, pulses refused, RA near the pole) or axes more than 30 degrees off square (`axes`).
-    The arcsec scale is the DEC guide rate over the measured DEC px/s. Redo it after turning the camera (later: plate
-    solving can tell the rotation).
+    The graph and RMS convert px to arcsec with the optics' pixel scale (above); the DEC guide rate over the measured
+    DEC px/s is a second measure (`calScale`). Redo it after turning the camera (later: plate solving can tell the
+    rotation).
   - Correction per frame: the offset split along the calibrated axes (2x2 inverse), minus aggressiveness (default 0.7
     each) times the error (RA blended 10 % with the previous one), nothing inside the min move (0.5 px) or under 20 ms,
-    at most the max pulse (2000 ms), DEC optionally North or South only. A match of fewer than 3 stars counts only
+    at most the max pulse (2000 ms), DEC optionally North or South only. DEC backlash: a DEC pulse that reverses the
+    last one gets the calibration's backlash added (at most the max pulse); the first pulse of a run gets none. The
+    bridge is the only owner of guide-pulse backlash (the Robin never lengthens a pulse and only books the guide steps
+    for its own DEC slack). The page's **Use as DEC backlash** converts the measured ms to DEC steps (ms x rateDec x
+    scale / 3600 x `decsteps`) and stores it in the Robin's `decbl` row with `:XCS` (GoTos and jogs). The calibration
+    measures at most one 5 s pulse (about 38", 20 DEC steps): at that ceiling the page says "over n steps" and offers
+    nothing. Any stored calibration adds its backlash from the next guiding run on; North or South only avoids it. A match of fewer than 3 stars counts only
     within 8 px of the last offset, any offset over 200 px is a false match; 5 frames in a row without a usable star end
     guiding (`lost`; `lost` state meanwhile).
   - Pulses: the loop task asks the bridge's `:XU#` poll first (at once, between client commands) and sends
@@ -432,7 +572,7 @@ share (below):
     calibrating, or for the loop a session, its stacking, a capture or autofocus), `uncalibrated`, `nosession` (source
     session with no imaging session exposing), 503 `nocam`. **`GET /api/guide`** ->
     `{"state":"idle|calibrating|guiding|lost|failed","source","calibrated","angle" (deg),"rateRa","rateDec" (px/s),
-    "backlash" (ms),"scale" ("/px),"step","last":{"dx","dy" (px),"raMs","decMs","stars"}|null,"rms":{"ra","dec",
+    "backlash" (ms),"scale" ("/px, the optics'),"calScale" ("/px, the calibration's, 0 without),"step","last":{"dx","dy" (px),"raMs","decMs","stars"}|null,"rms":{"ra","dec",
     "total"},"history":[[ra,dec],...],"set":{...},"error"?}` (rms and the last 60 history points in arcsec along the
     axes; `error` after a failed run).
 - **Plate solving and polar alignment (`/api/cam/solve`, `hw/Solve`, `core/Solve`).** On the bridge, so it works
@@ -444,16 +584,16 @@ share (below):
     dropped, as a session does, so about 3x the exposure), or the last imaging session frame's stars
     (`"source":"session"`, allowed while a session runs). The stacker's star finder on the 4x4-binned luminance
     (hot pixels are not stars), brightest 40, those beyond `kSolveMaskPx` from the centre (vignetting) dropped.
-  - Catalog: `OAE/CATALOG/stars.bin` on the card (Tycho-2 to VT 12, 2 deg Dec bands of RA tiles, stars brightest first;
-    `bridge/tools/make_catalog.py`, README). The tiles within the radius plus a field are loaded into PSRAM, at most
+  - Catalog: `OAFE/CATALOG/stars.bin` on the card (Tycho-2 to VT 12, 2 deg Dec bands of RA tiles, stars brightest first;
+    `firmware/esp32/tools/make_catalog.py`, README; built on the bridge from CDS or uploaded, "Star catalog" above). The tiles within the radius plus a field are loaded into PSRAM, at most
     `kSolveDensity` stars per square degree.
   - Search: triangles of the 12 brightest image stars (side ratios: scale and rotation free, either parity) against
     triangles of the 16 brightest catalog stars in field-sized patches laid out from the hint outwards, every scale
-    band of `kSolveScaleMin..Max` at once; a match proposes a similarity, a quick check wants a 4th star, then the
+    band of the window at once (the optics window first, then the wide range, above); a match proposes a similarity, a quick check wants a 4th star, then the
     least-squares fit is refined three times with all stars (tolerance 3 %, 1.2 %, 0.6 % of the field radius; a radial
     distortion term from 8 pairs). Accepted with `kSolveMinMatch` stars and 30 % of the image's stars matched and the
-    rms under half the last tolerance. The scale and parity of a good solve go to NVS and are tried first next time
-    (about 10x faster). Host numbers: no false solution in 21 M tries on random star lists of 8-40 stars; real catalog, random
+    rms under half the last tolerance. The scale and parity of a good solve go to NVS (tagged with the optics scale)
+    and are tried first next time while the optics stay the same (about 10x faster). Host numbers: no false solution in 21 M tries on random star lists of 8-40 stars; real catalog, random
     fields, 1.4"/px: 33/40 solved when stars to mag 11.5 are detected, 18/40 to 10.5, 2/40 to 9.5 (Tycho-2 is thin:
     14-17 stars in a 0.45 deg circle at the galactic poles); 0.4 s per solve over the whole scale range, 0.04 s with
     the stored scale (host, -O2). The ESP32 is estimated 40-60x slower (single-precision FPU, 240 MHz).
@@ -509,7 +649,7 @@ share (below):
   - A reply the Robin never gives is given up after 3 s and the link drains to 150 ms of silence; a
     client that disconnects loses its queue (and its runs, above); one that falls 16 commands behind is kicked.
   - Tunables (hold, caps, queue sizes, ports, pins, WiFi defaults) are compile-time constants in
-    `bridge/include/BridgeConfig.hpp`: change, rebuild and flash.
+    `firmware/esp32/include/BridgeConfig.hpp`: change, rebuild and flash.
 - **Status to the Robin (`:XN`).** The Robin stays a plain LX200 command server; the ESP32 polls it
   about once a second. Every command fits the 31-character LX200 limit:
 
@@ -578,7 +718,7 @@ share (below):
   (`hardware/camera-cap/`). The focus 28BYJ-48 plugs into that ULN2003 and the ESP32 drives it (IN1..IN4 on
   GPIO 1, 14, 21, 47; [wiring.md](wiring.md)). Power: about 0.5 A ESP32 + 0.24 A motor = about 0.75 A at 5.1 V
   from the module's own Mini-360, fed with 15 V (about 0.3 A) over the USB-C cable's VBUS.
-  - **Motor (`bridge/src/hw/Focus`, `core/FocusStepper`).** Half steps from an `esp_timer` (never the loop), with
+  - **Motor (`firmware/esp32/src/hw/Focus`, `core/FocusStepper`).** Half steps from an `esp_timer` (never the loop), with
     a start and stop ramp (800 half steps/s at rate 4, 1000/s^2); `:F1#`..`:F4#` pick 5, 20, 50 or 100 % of the
     speed as on the Robin. Moves stay within 0..`kFocusMaxSteps` (100 000 by default; a fresh board starts at 50 000,
     as OAT's focuser, so set zero at the racked-in end). The position (and the coil phase) goes to NVS when a move
@@ -594,11 +734,11 @@ share (below):
     its Focus moves, STOP and Set Focus home are queued on the Robin and handed over in the `:XNF` reply (Set home
     all leaves the bridge focus zero alone). The bridge's focus motion is not mount motion: while only it moves, the
     LCD shows the STOP bar and a click stops just the focus (tracking goes on); a mount STOP stops the focus too.
-  - **`GET /api/focus`** returns `{"pos":n,"moving":bool,"target":n,"max":n}`. **`POST /api/focus`** with exactly
-    one of `{"move":n}` (relative), `{"to":n}` (absolute), `{"stop":true}`, `{"zero":true}` (halts and sets 0)
-    returns 200 `{"ok":true}`; else `{"ok":false,"error":...}`: 400 `invalid`, 403 `host`/origin, 503 `off` (focus
+  - **`GET /api/focus`** returns `{"pos":n,"moving":bool,"target":n,"max":n,"backlash":n}`. **`POST /api/focus`** with
+    exactly one of `{"move":n}` (relative), `{"to":n}` (absolute), `{"stop":true}`, `{"zero":true}` (halts and sets 0),
+    `{"backlash":n}` (half steps 0..2000, NVS; 0 = off, the default) returns 200 `{"ok":true}`; else `{"ok":false,"error":...}`: 400 `invalid`, 403 `host`/origin, 503 `off` (focus
     not on the bridge). The `:XNF` poll is in [lx200-extensions.md](lx200-extensions.md).
-  - **Autofocus (`bridge/src/hw/Autofocus`, `core/Autofocus`; since `autofocus`).** Its own task (core 0, priority 1:
+  - **Autofocus (`firmware/esp32/src/hw/Autofocus`, `core/Autofocus`; since `autofocus`).** Its own task (core 0, priority 1:
     above the SD task, below the camera task and httpd) sweeps the focuser from pos-range/2 to pos+range/2 (clamped to 0..max) every `step`, 5 to 41 positions.
     At each it waits for rest, 0.3 s, then asks the camera task for a live view frame (two dropped first, so it began
     after the move) and decodes only the centre 256x256 crop at full resolution to gray with the ROM's TJpgDec (the
@@ -606,7 +746,9 @@ share (below):
     (3x3 box after a hot-pixel filter; the aperture grows until the ring around it is flat; local ring background)
     gives HFD = 2 x the flux-weighted mean radius (2.5 sigma for a Gaussian). HFD^2 against position is a parabola
     for the V-curve's hyperbola: a weighted least-squares fit on the samples within 2.5x of the smallest HFD gives the
-    best position. Every sample and the final move are approached upward from 200 half steps below (backlash).
+    best position. Every sample and the final move are approached upward from 200 half steps below, or the focus
+    backlash setting when larger (`core/FocusStepper` also takes the slack up uncounted on every reversal; the
+    one-sided approach stays as the margin for a setting that is a little short).
     Fails cleanly back to the start position: `nostar` (fewer than 3 samples with a star), `saturated` (a fitted
     sample's star >= 250), `nominimum` (smallest HFD at an end, a flat curve, no vertex inside), `frame`. `:Q#`, `:FQ#`,
     the LCD's focus STOP and `POST /api/focus {"stop":true}` end it as `stopped` with no further move; another focus
@@ -615,22 +757,31 @@ share (below):
     `off` / `nocam`. **`GET /api/focus/auto`** → `{"state":"idle|running|done|failed","samples":[[pos,hfd],...],
     "best":n|null,"error":"..."}` (`error` only when failed). Phone updates wait while it runs.
 
-- **Planes** (slice `planes`, experimental; `net/Planes`, `core/Planes`, `core/PlaneTrack`). The phone usually sits on
-  the bridge's own WiFi with no internet, so the bridge fetches: a low-priority task, only while a phone asked in the last
-  10 s or a plane is tracked, every 2 s at most, GETs `https://api.adsb.lol/v2/point/<lat>/<lon>/<nm>` (airplanes.live
+- **Planes** (slice `planes`, experimental; `net/Planes`, `core/Planes`, `core/PlaneTrack`). **Disabled for now**:
+  `cfg::kPlanesOn` (`OAFE_PLANES`, default 0) keeps every route below at 404 `{"ok":false,"error":"disabled"}`, starts
+  no task, makes no request and never tracks (`planes::tracking()` false, so no update-gate or guide/solve interlock);
+  `GET /api/info` says `"planes":false` and the page hides the section. As built when on: the phone usually sits on
+  the bridge's own WiFi with no internet, so the bridge fetches: a low-priority task, once per phone GET and no closer
+  than 15 s (the page asks every 15 s while the list is open), every 2 s while a plane is tracked, GETs `https://api.adsb.lol/v2/point/<lat>/<lon>/<nm>` (airplanes.live
   as fallback; it answered 403 "contact us" to unregistered clients on 2026-11-30, and a 403 backs a host off an hour,
   429 a minute) over HTTPS with the IDF certificate bundle (no date check, so no clock needed) through the joined
   hotspot. The reply is cut into aircraft objects as it streams (no reply buffer); aircraft on the ground, without a
   position or altitude, or with out-of-range fields are dropped; the 40 highest are kept with their look angle from the
   phone's site (WGS84, `alt_geom` before `alt_baro`, no refraction). Not during an imaging session (busy), without a
   joined hotspot (offline) or with under 60 KB internal heap (mbedTLS takes ~35-40 KB there). One TCP socket.
+  adsb.lol allows 500 requests a day per IP without a key (day resets 00:00 UTC): every request counts against a
+  per-UTC-day budget (`core DailyQuota`; the day from SNTP, per boot until SNTP syncs) of 450, or 950 with an adsb.lol
+  API key (NVS `planesKey`, sent to api.adsb.lol only as `x-api-key`); above it nothing is fetched (`quota`).
   - **`GET /api/planes?lat=&lon=&r=<km 5..100>[&h=<m>]`** → 200 `{"ok":true,"age":ms,"src":"api.adsb.lol",
     ["error":..,]"track":{..},"planes":[{"hex","flight","el","az","dist" (km),"alt" (m),"gs" (km/h or null),
-    "track" (deg or null),"seen" (s)},...]}` highest first, while a list for that query is under 15 s old; else 503
-    `{"ok":false,"error":"pending|offline|upstream|busy|memory","track":{..}}`. `track` =
+    "track" (deg or null),"seen" (s)},...]}` highest first, while a list for that query is under 40 s old; else 503
+    `{"ok":false,"error":"pending|offline|upstream|busy|memory|quota","track":{..}}`. Both carry
+    `"quota":<requests left today>,"key":<a key is stored>` before `"track"`. `track` =
     `{"state":"idle|running|ended","hex","end","msg","el","az","n"}`.
   - **`POST /api/planes/track`** `{"hex","lat","lon","h","utc":"<ms as a string>","minAlt"}` → 202; `{"stop":true}` →
-    200; 400 invalid, 404 unknown (not in the current list), 409 busy, 503 offline.
+    200; 400 invalid, 404 unknown (not in the current list), 409 busy, 409 quota, 503 offline.
+  - **`POST /api/planes`** `{"key":"<adsb.lol API key>"}` (`""` removes it) → 200; 400 invalid, 500 store. Never read
+    back.
   - **Tracking runs on the bridge**, not the phone: phones lock their screens within a minute, mid-pass, and the bridge
     has the data first-hand, sits next to the arbiter (it sees every client's STOP) and its logic is host-tested. The
     tracker (loop task) sends as client 0 while the arbiter is idle, every second: the plane's position 1.5 s ahead
@@ -657,15 +808,16 @@ cannot register one) and no PWA install; offline works because the app lives on 
 build step unless it earns its place. Pages (slice `webui-core`, they mirror the LCD, §3a): Status, Main menu (Easy start, Track
 here / Stop tracking / STOP), Point (RA/Dec editors, catalog search, confirm with Alt, Az and Sun distance, GO / SYNC),
 Adjust (axis tabs, the LCD's step lists from `:XCA`, one-step moves, a hold-to-move pad, the bridge focuser and
-autofocus, Options), Camera (live view, settings, capture to SD, imaging sessions, the Guide panel: calibrate,
+autofocus, Options), Camera (live view, settings, capture to SD, the optics preset chip, imaging sessions, the Guide panel: calibrate,
 start/stop, RMS and a graph) and Settings (Setup with the clock and site, Mount rows
-and the Own WiFi row from `:XC`, Network, SD card, Update). Phone first: a bottom tab bar reaches every page and STOP
+and the Own WiFi row from `:XC`, Optics (telescope, eyepieces and Barlows, the preset matrix, the camera), Network, SD
+card, Update). Status carries the optics preset chip too. Phone first: a bottom tab bar reaches every page and STOP
 (`:Q#`) is pinned above it on every page (lifted above the iOS keyboard, which also hides the tab bar); the locks come
 from `:XU` (lx200-extensions.md). EN/TR, night theme. Modules: `lx.js` (LX200 link), `astro.js`, `catalog.js`,
 `app.js` (router, Status, menu, clock), `align.js` (the alignment pick) and one module per page. `tools/astro_check.html` checks `astro.js`.
 
 - **Transport:** WebSocket `ws://` to `/ws` on the page's own origin (all phones). The socket carries raw reply bytes,
-  so `lx.js` frames each reply by the command's shape (as `bridge/src/core/ReplyShape.cpp`), one reply-bearing command
+  so `lx.js` frames each reply by the command's shape (as `firmware/esp32/src/core/ReplyShape.cpp`), one reply-bearing command
   in flight. The jog pad starts `:Me/:Mw/:Mn/:Ms#` and releases with the matching `:Qe/:Qw/:Qn/:Qs#` (`:Q#` would also
   stop tracking) on pointer up, page hide and blur; the focus hold pad sends `:F4#` then `:F+#` (in) or `:F-#` (out)
   and releases with `:FQ#` (taps and Go use `POST /api/focus`). The bridge stops a gone client's jog and focus run
@@ -679,7 +831,8 @@ from `:XU` (lx200-extensions.md). EN/TR, night theme. Modules: `lx.js` (LX200 li
   and planets computed on the phone (`astro.js`, own code: JPL approximate Keplerian elements, truncated Meeus lunar
   series; a few arc-minutes); search, "above the horizon" filter.
   Catalog rows checked 2026-11-30: stars against Hipparcos (VizieR I/239) and the IAU star-name list, Messier positions
-  against OpenNGC (CC-BY-SA data, read only), magnitudes against the Wikipedia Messier table; sources in `app/catalog.js`.
+  checked against published lists, the 31 rows v0.13.0 had taken from OpenNGC re-derived from SIMBAD (no OpenNGC),
+  magnitudes against the Wikipedia Messier table; sources in `app/catalog.js`.
 - **Planes** (Point page, experimental): Show planes → the bridge's list within 25/50/100 km (Alt, Az, distance,
   height), a card per plane, Track / Stop tracking after a confirm; the bridge tracks (§6 "Planes"). The look angles use
   the full-precision site Setup stored on the phone (the mount keeps whole arc-minutes, ~1 km) and the GPS altitude.
@@ -713,7 +866,7 @@ are specified in `plans/bridge-webui/design.md` §11 (the rows marked – follow
 | 2 | `dwin-ui`: Ender 3 V2 screen driver + status, setup wizard, jog, point & track | screen wired (adapter cable) |
 | 3 | `runtime-config`: settings struct + `:XC` commands, ULN2003 driver type, screen settings page | slice 1 |
 | 4 | `robin-level`: MPU-6050 on the RA axis, ALT auto-level, RA home by the sensor, startup sequence (screen + LX200 + phone); replaces microswitch homing | sensor wired |
-| – | `spike-bridge`: throwaway bench spike (board facts, XMC flash fix, a phone joined `OAE-Bridge` 2026-11-29); its answers checklist is not written up | bench |
+| – | `spike-bridge`: throwaway bench spike (board facts, XMC flash fix, a phone joined `OAFE-Bridge` 2026-11-29); its answers checklist is not written up | bench |
 | – | `fw-ui-protocol`: `:XU` UI state, `:XC` settings table, LX200 GoTo safety checks, polar altitude row | native tests + bench |
 | – | camera test: throwaway spike (longest exposure, MJPEG rate, stacking speed) | camera module on an eyepiece |
 | – | `bridge-core`: HTTP + `/ws` + TCP :4030 through the arbiter, WiFi, phone updates, first-run page | ESP32 wired (USB-C serial cable), bench |

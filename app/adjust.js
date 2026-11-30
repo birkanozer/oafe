@@ -155,6 +155,7 @@ async function loadFocus() {
 function renderFocus() {
   $("fcPos").textContent = focus.pos + " / " + focus.max + (focus.moving ? " → " + focus.target : "");
   $("fcTarget").max = focus.max;
+  if (document.activeElement !== $("fcBacklash")) $("fcBacklash").value = focus.backlash ?? 0;
   $("adMinus").disabled = $("adPlus").disabled = focus.moving;
   renderAf();
 }
@@ -163,6 +164,13 @@ $("fcTo").onsubmit = async (e) => {
   const n = parseInt($("fcTarget").value, 10);
   if (isNaN(n)) return;
   const r = await postJson("/api/focus", { to: n });
+  say(r.j.ok ? "" : "fail", r.j.error ?? r.status);
+  loadFocus();
+};
+$("fcBacklash").onchange = async (e) => {
+  const n = parseInt(e.target.value, 10);
+  if (!(n >= 0 && n <= 2000)) return say("invalidNum");
+  const r = await postJson("/api/focus", { backlash: n });
   say(r.j.ok ? "" : "fail", r.j.error ?? r.status);
   loadFocus();
 };

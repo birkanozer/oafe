@@ -50,6 +50,9 @@ function renderSession() {
     : ses.state === "stacking" ? t("sesStacking", id, k || ses.stacked)
     : ses.state === "done" ? (ses.stack ? t("sesDone", id, k, n) : t("sesDoneNoStack", id, k, n))
     : t("sesFailed", id, errText(ses.error), k);
+  // More than ~1 % of the last frame at 250 ADU or more (the bridge says "over"): shorter exposure or less gain.
+  $("sesOver").hidden = !(run && ses.over);
+  if (run && ses.over) $("sesOver").textContent = t("sesOver", ses.sat.toFixed(1));
   renderFiles();
   if (ses.state === "done" && ses.stack && ses.stack !== sesShown) {
     sesShown = ses.stack;
@@ -76,11 +79,11 @@ function renderFiles() {
   };
   if (ses.stack) link(ses.stack, t("sesStackJpg"));
   if (ses.fits) link(ses.fits, t("sesStackFits"));
-  link(`OAE/RAW/${id}/session.txt`, "session.txt");
+  link(`OAFE/RAW/${id}/session.txt`, "session.txt");
   const d = document.createElement("details"), s = document.createElement("summary");
   s.textContent = t("sesFrames", n);
   d.append(s);
-  for (let k = 1; k <= n; k++) link(`OAE/RAW/${id}/${id}_${String(k).padStart(4, "0")}.fits`, String(k), d);
+  for (let k = 1; k <= n; k++) link(`OAFE/RAW/${id}/${id}_${String(k).padStart(4, "0")}.fits`, String(k), d);
   box.append(d);
 }
 

@@ -1,5 +1,5 @@
 // Settings > Setup (clock, site through the GitHub Pages hop or typed, Polar alt) and the firmware settings rows (:XC).
-import { t, getLang } from "./text.js";
+import { t, getLang, TEXT } from "./text.js";
 import { link, send } from "./lx.js";
 import { $, S, L, on, emit, ask, el, fillGrid, fmtDeg } from "./ui.js";
 import { pad } from "./astro.js";
@@ -36,10 +36,10 @@ function renderSetup() {
   const clock = !S.xu ? "-" : !(S.xu.date && S.xu.time) ? t("suClockUnset") : S.clockOff ? t("bClockOff", Math.round(S.clockOff)) : t("suClockOk");
   const alt = phoneAlt();
   fillGrid($("suGrid"), [
-    [t("suClock"), clock], [t("localTime"), local],
-    [t("suUtcOff"), S.utcOff === null ? "-" : (S.utcOff >= 0 ? "+" : "") + S.utcOff + " h"],
-    [t("suLat"), s ? fmtDeg(s.lat, 2) : "-"], [t("suPolar"), s ? fmtDeg(Math.abs(s.lat), 1) : "-"],
-    [t("suLon"), s ? fmtDeg(s.lonEast, 2) : "-"], [t("suElev"), alt === null ? "-" : Math.round(alt) + " m"],
+    [t("suClock"), clock, "help_suClock"], [t("localTime"), local, "help_localTime"],
+    [t("suUtcOff"), S.utcOff === null ? "-" : (S.utcOff >= 0 ? "+" : "") + S.utcOff + " h", "help_suUtcOff"],
+    [t("suLat"), s ? fmtDeg(s.lat, 2) : "-", "help_suLat"], [t("suPolar"), s ? fmtDeg(Math.abs(s.lat), 1) : "-", "help_suPolar"],
+    [t("suLon"), s ? fmtDeg(s.lonEast, 2) : "-", "help_suLon"], [t("suElev"), alt === null ? "-" : Math.round(alt) + " m", "help_suElev"],
   ]);
   $("suTime").disabled = $("suYes").disabled = !link.up;
   $("suConfirm").hidden = !pending;
@@ -168,6 +168,8 @@ async function loadRows() {
   emit("rows");
   renderRows();
 }
+// The help text of a table row: help_<key>, else the motor text of its kind (rasteps and decsteps share help_mot_steps).
+const rowHelp = (r) => ("help_" + r.key in TEXT.en ? "help_" + r.key : "help_mot_" + r.key.replace(/^(ra|dec|az|alt)/, ""));
 function renderRows() {
   const tr = getLang() === "tr" ? 1 : 0;
   for (const [g, box] of [["S", "rowsS"], ["N", "rowsN"], ["L", "rowsL"], ["M", "rowsM"]])
@@ -183,7 +185,7 @@ function renderRows() {
         input = el("select", null, ...words.map((w, i) => el("option", { value: r.min + i, selected: r.min + i === r.value }, w)));
         input.onchange = () => setRow(r, input);
       }
-      return el("label", null, el("span", null, r.label[tr] + (r.unit ? " (" + r.unit + ")" : "")), input);
+      return el("label", { "data-help": rowHelp(r) }, el("span", null, r.label[tr] + (r.unit ? " (" + r.unit + ")" : "")), input);
     }));
 }
 async function setRow(r, input) {
@@ -211,11 +213,11 @@ function renderLevel() {
   const ok = !!lv && lv.sensor === 1, s = S.site;
   const word = !lv ? "-" : lv.run ? t("lvRuns")[lv.run] : t("lvRes")[lv.result] || "-";
   fillGrid($("lvGrid"), [
-    [t("lvSensor"), lv ? t("lvSensors")[lv.sensor] || "-" : "-"],
-    [t("lvPolarNow"), ok ? fmtDeg(lv.alt, 2) + (s ? " (" + t("suPolar") + " " + fmtDeg(Math.abs(s.lat), 2) + ")" : "") : "-"],
-    [t("lvRaAngle"), ok ? fmtDeg(lv.ra, 1) : "-"], [t("lvTemp"), lv && lv.sensor ? lv.temp + " °C" : "-"],
-    [t("lvDecAngle"), !lv || !lv.decSensor ? t("lvSensors")[0] : lv.decSensor === 1 ? fmtDeg(lv.dec, 1) : t("lvSensors")[2]],
-    [t("lvLast"), word],
+    [t("lvSensor"), lv ? t("lvSensors")[lv.sensor] || "-" : "-", "help_lvSensor"],
+    [t("lvPolarNow"), ok ? fmtDeg(lv.alt, 2) + (s ? " (" + t("suPolar") + " " + fmtDeg(Math.abs(s.lat), 2) + ")" : "") : "-", "help_lvPolarNow"],
+    [t("lvRaAngle"), ok ? fmtDeg(lv.ra, 1) : "-", "help_lvRaAngle"], [t("lvTemp"), lv && lv.sensor ? lv.temp + " °C" : "-", "help_lvTemp"],
+    [t("lvDecAngle"), !lv || !lv.decSensor ? t("lvSensors")[0] : lv.decSensor === 1 ? fmtDeg(lv.dec, 1) : t("lvSensors")[2], "help_lvDecAngle"],
+    [t("lvLast"), word, "help_lvLast"],
   ]);
   const can = link.up && ok && !lv.run && L.idle() && L.noFault();
   for (const id of ["lvSeq", "lvAlt", "lvRa"]) $(id).disabled = !can;

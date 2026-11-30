@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [v0.14.0] - 2026-11-30
+
+### Added
+
+- Backlash compensation on the Robin for RA, DEC, ALT and AZ (settings rows, editable from the LCD and the phone); the bridge handles guide-pulse DEC backlash and the focuser takes up its own backlash.
+- Star catalog on the bridge's SD card (`/OAFE/CATALOG/stars.bin`): upload over WiFi from the page, or build it on the bridge from the original CDS Tycho-2 files (about 160 MB download, only after a tap on the "Star catalog missing" banner). The Tycho-2 data is never shipped with OAFE.
+- SD card check and repair at every boot: missing folders are created, a file sitting where a folder belongs is renamed `.bad-n`, leftover `*.part` files are removed, never any user data; the result is in `boot-check.txt` and `/api/sd`.
+- Release check: whenever the bridge gets internet (and every 6 h), it looks for a newer signed release and the page shows "Update available"; it never installs by itself.
+- Telescope, eyepiece, Barlow and camera optics settings: derived pixel scale, field of view and exit pupil feed plate solving, guiding and the FITS headers (FOCALLEN, PIXSCALE, XPIXSZ, TELESCOP).
+- White-balanced stack JPEG (grey-world gains from the stack, FITS data unchanged, gains in session.txt and a FITS HISTORY card; manual override in the optics settings) and an "Overexposed" warning when more than 1 % of a frame is near white.
+- Public README, `THIRD_PARTY_NOTICES.md` and `licenses/`; the project is licensed GPL-3.0-or-later (upstream OAT files keep their MIT notice).
+
+- Help everywhere on the phone page: a small ? button next to every control, heading and status field that is not self-evident (and on every row of the firmware settings table); a tap opens a short text in the current language above the STOP bar (Esc, X or a tap outside closes it, one at a time, desktop hover shows it as a tooltip). Any element with `data-help="<key>"` gets one (`app/help.js`); the texts (EN and TR, beginner level) are the `help_*` keys in `app/text.js`. `tools/check_app_text.py` checks that EN and TR have the same keys, that every help key the page uses exists and that every settings row has a text.
+- Optics presets: Settings > Optics sets up the telescope (name, focal length, aperture), then its eyepieces and Barlows (add, edit, remove; "none" is always there), then a matrix of eyepiece x Barlow cells where each ticked cell is a preset with its pixel scale, field, magnification and a vignetting warning (prime focus: one preset per Barlow). Steps 2 and 3 wait for a saved telescope; **New telescope** starts empty.
+- An **Optics** chip on the Status and Camera pages switches the preset in use. Every change of it (chip, Use, camera mode, unticking it, removing its eyepiece or Barlow) asks first with the new pixel scale; the bridge refuses it while an imaging session, a plate solve or guiding runs (`409 inuse`).
+
+### Changed
+
+- Exact library versions pinned for the Robin build; Messier positions that came from OpenNGC re-derived from SIMBAD.
+- The bridge stores the optics with presets (NVS `OPT3`); a v0.13.0 copy (`OPT2`) keeps its telescope and lists, and its eyepiece / Barlow selection becomes the first preset, in use. `/api/optics` takes presets (`addPreset`, `delPreset`, `preset`, `namePreset`), list edits (`setEye`, `setBarlow`), `name` and `clear`; the old `eye` / `barlow` selection keys are gone and the Barlow list no longer holds a 1x entry. Removing an eyepiece or Barlow removes its presets; with no preset in use the pixel scale is unknown (solver: full range, guider: calibration scale, FITS: no optics cards).
+- The project is now **OAFE (OpenAstroFirmware Extended)**, an unofficial project not affiliated with or endorsed by OpenAstroTech. The Robin code moved to `firmware/robin/`, the bridge to `firmware/esp32/`; the GitHub repository keeps its name `oae-firmware` for now. Entries below keep the old names (`OAE`, `bridge/`, `firmware/`).
+- The bridge's own WiFi is `OAFE-Bridge` (password unchanged: rejoin it once) and the page is at `http://oafe.local`.
+- SD card folder `/OAFE`: at the first mount the bridge renames an existing `/OAE` to `/OAFE` with all its data; when both exist it leaves `/OAE` alone and says so in `/OAFE/boot-check.txt`.
+- Planes are switched off for now (`OAFE_PLANES` 0): the bridge makes no ADS-B requests, the plane routes answer 404 "disabled" and the page hides the Planes section. The code stays.
+- Kept on purpose (formats in the field): the signed-image prefix, the `OAESTAR1` catalog header (old `stars.bin` files stay valid), `DCIM/OAE_nnnn.jpg`, the bridge's saved settings. The page's saved site and language survive only at `http://192.168.4.1` (a browser keeps them per address: `oafe.local` starts fresh, set the site once).
+
 ## [v0.13.0] - 2026-11-30
 
 ### Added

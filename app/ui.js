@@ -70,9 +70,25 @@ export function el(tag, attrs, ...kids) {
   return e;
 }
 
-// <dl> rows from [[label, value], ...].
+// <dl> rows from [[label, value, helpKey?], ...]. The same labels as last time only update the values, so the 1 Hz
+// Status grid keeps its ? buttons (and their keyboard focus).
 export function fillGrid(dl, rows) {
-  dl.replaceChildren(...rows.flatMap(([k, v]) => [el("dt", null, k), el("dd", null, v)]));
+  const key = rows.map((r) => r[0] + "\u0001" + (r[2] || "")).join("\u0002");
+  const dd = dl.querySelectorAll("dd");
+  if (dl._rows === key && dd.length === rows.length) {
+    rows.forEach((r, i) => { if (dd[i].textContent !== String(r[1])) dd[i].textContent = r[1]; });
+    return;
+  }
+  dl._rows = key;
+  dl.replaceChildren(...rows.flatMap(([k, v, h]) => [el("dt", h ? { "data-help": h } : null, k), el("dd", null, v)]));
+}
+
+// Sets an element's text without touching a ? button inside it (help.js appends one to headings and status fields).
+export function setText(e, v) {
+  const f = e.firstChild;
+  if (f && f.nodeType === 3) {
+    if (f.nodeValue !== v) f.nodeValue = v;
+  } else e.prepend(v);
 }
 
 export const fmtDeg = (d, n = 1) => (d == null || isNaN(d) ? "-" : d.toFixed(n) + "°");

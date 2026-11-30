@@ -1,6 +1,6 @@
 # Task 2: Mount port, adapter wiring, boot GSTAT clear, docs
 
-Repo worktree: `<repo>\.claude\worktrees\driver-check`, branch `feature/driver-check`.
+Repo worktree: `<repo>/.claude/worktrees/driver-check`, branch `feature/driver-check`.
 Consumes Task 1's `core/DriverCheck.hpp` (DriverPort, DriverCheck) and the snapshot/action fields it added.
 Read `plans/driver-check/design.md`, `firmware/CLAUDE.md`, and
 `plans/archive/adjust-per-axis/stall-investigation.md` (exact driver setup lines, ISR facts, pins).

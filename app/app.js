@@ -1,12 +1,14 @@
 // Entry: router, header, pinned STOP, the mount polls, Status, Main menu, banners and the automatic clock.
 import { t, getLang, setLang } from "./text.js";
 import { link, onLink, send, stop, connect, stopPending, onStopOwed } from "./lx.js";
-import { $, S, L, parseXu, on, emit, ask, fillGrid, fmtDeg, getJson, postJson } from "./ui.js";
+import { $, S, L, parseXu, on, emit, ask, fillGrid, fmtDeg, getJson, postJson, setText } from "./ui.js";
+import "./help.js";
 import * as A from "./astro.js";
 import "./point.js";
 import "./planes.js";
 import "./adjust.js";
 import "./cam.js";
+import "./optics.js";
 import "./guide.js";
 import "./solve.js";
 import "./setup.js";
@@ -166,32 +168,33 @@ function hms(deg) {
 function renderStatus() {
   const xu = S.xu, now = new Date(), jd = A.jdOf(now);
   const stale = link.up && Date.now() - S.xuAt > 4000;
-  $("stState").textContent = !link.up ? t("connDown") : stale || !xu ? t("noReply") :
-    xu.fault ? t("stFault") + ": " + faultText(xu) : t(STATES[xu.state] || "stIdle");
+  setText($("stState"), !link.up ? t("connDown") : stale || !xu ? t("noReply") :
+    xu.fault ? t("stFault") + ": " + faultText(xu) : t(STATES[xu.state] || "stIdle"));
   const rows = [];
   const utc = now.toISOString().slice(11, 19);
-  if (S.utcOff !== null) rows.push([t("localTime"), new Date(now.getTime() + S.utcOff * 3600e3).toISOString().slice(11, 19)]);
-  rows.push([t("utc"), utc]);
+  if (S.utcOff !== null) rows.push([t("localTime"), new Date(now.getTime() + S.utcOff * 3600e3).toISOString().slice(11, 19), "help_localTime"]);
+  rows.push([t("utc"), utc, "help_utc"]);
   let lstDeg = null;
   if (S.site) {
     lstDeg = A.lst(jd, S.site.lonEast);
-    rows.push([t("lst"), hms(lstDeg)]);
+    rows.push([t("lst"), hms(lstDeg), "help_lst"]);
   }
-  rows.push([t("ra"), hms(S.ra)], [t("dec"), S.dec == null || isNaN(S.dec) ? "-" : A.fmtDec(S.dec, "°").replace(":", "′") + "″"]);
+  rows.push([t("ra"), hms(S.ra), "help_ra"],
+    [t("dec"), S.dec == null || isNaN(S.dec) ? "-" : A.fmtDec(S.dec, "°").replace(":", "′") + "″", "help_dec"]);
   if (lstDeg !== null && S.ra != null && S.dec != null) {
     const ha = A.norm360(lstDeg - S.ra + 180) - 180;
-    rows.push([t("ha"), (ha < 0 ? "-" : "") + A.fmtRa(Math.abs(ha)).slice(0, 5)]);
+    rows.push([t("ha"), (ha < 0 ? "-" : "") + A.fmtRa(Math.abs(ha)).slice(0, 5), "help_ha"]);
     const h = A.altAz(S.ra, S.dec, S.site.lat, lstDeg);
-    rows.push([t("alt"), fmtDeg(h.alt)], [t("az"), fmtDeg(h.az)]);
+    rows.push([t("alt"), fmtDeg(h.alt), "help_alt"], [t("az"), fmtDeg(h.az), "help_az"]);
   }
-  if (S.site) rows.push([t("site"), fmtDeg(S.site.lat, 2) + " " + fmtDeg(S.site.lonEast, 2)]);
+  if (S.site) rows.push([t("site"), fmtDeg(S.site.lat, 2) + " " + fmtDeg(S.site.lonEast, 2), "help_site"]);
   fillGrid($("stGrid"), rows);
   const flags = [];
   if (xu) {
     if (xu.synced) flags.push(t("fSynced"));
     if (xu.target) flags.push(t("fTarget", A.fmtRa(xu.tgtRa / 240), A.fmtDec(xu.tgtDec / 3600)));
   }
-  $("stFlags").textContent = flags.join(" · ");
+  setText($("stFlags"), flags.join(" · "));
 }
 export function faultText(xu) {
   if (xu.fault === 1) return t("fltRa");
@@ -229,6 +232,17 @@ function banner() {
     if (await ask(t("askClock"), t("bClockFix"))) pushTime();
   }]);
   if (S.info && S.info.defaultPass) b.push([t("defaultPass")]);
+  // The bridge's background release check found a newer release: it is never installed on its own.
+  if (S.info && S.info.newer && S.page !== "settings") b.push([t("bUpdate", S.info.newer), t("bUpdateGo"), () => {
+    location.hash = "#settings";
+    document.querySelector("#setTabs [data-sub=upd]").click();
+  }]);
+  // No star catalog on the card and internet: the ~160 MB Tycho-2 build is offered, never started on its own.
+  if (S.info && S.info.catMissing && S.page !== "settings") b.push([t("bCatalog"), t("bCatalogGo"), () => {
+    location.hash = "#settings";
+    document.querySelector("#setTabs [data-sub=sd]").click();
+    emit("catBuild");
+  }]);
   $("banners").replaceChildren(...b.map(([text, btn, fn]) => {
     const d = document.createElement("div");
     d.className = "banner";
@@ -247,8 +261,11 @@ function banner() {
 // ---- render ----
 export function render() {
   document.documentElement.lang = getLang();
-  document.title = "OAE · " + t(TITLE[S.page]);
-  for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+  document.title = "OAFE · " + t(TITLE[S.page]);
+  for (const e of document.querySelectorAll("[data-t]")) setText(e, t(e.dataset.t)); // keeps a ? button inside it
+  const newer = !!(S.info && S.info.newer); // a dot on Settings and on its Update tab
+  document.querySelector('.tabbar a[href="#settings"]').classList.toggle("badge", newer);
+  document.querySelector("#setTabs [data-sub=upd]").classList.toggle("badge", newer);
   $("pageTitle").textContent = t(TITLE[S.page]);
   $("lang").textContent = t("lang");
   $("menuBtn").hidden = S.page === "menu";
