@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <cmath>
+#include <vector>
 #include "core/Level.hpp"
 
 using core::LevelAxis;
@@ -35,6 +36,8 @@ LevelReading at(float alt, float ra, float altOfs = 0, float raZero = 0)
 
 const LevelAxis kRa{881.2f, 4000.0f, 3.0f, 30.0f, 120.0f, 2.0f};
 const LevelAxis kAlt{59500.0f, 3200.0f, 0.5f, 2.0f, 15.0f, 0.4f};
+const LevelAxis kDec{2000.0f, 1300.0f, 3.0f, 30.0f, 120.0f, 2.0f};
+constexpr float kDecAxisElev = 49.0f;  // the DEC axis at RA home, 41 deg latitude: gravity across it is well conditioned
 
 // A mount with an RA axis and an ALT axis that the sensor follows. gain: sensor degrees per commanded degree (the sign is
 // the motor direction against the sensor). Moves take `moveTicks` ticks of 50 ms; a reading is published every 400 ms.
@@ -48,6 +51,12 @@ struct Sim
     bool sensor = true, stall = false, foreign = false;
     uint32_t now = 0, seq = 0, lastPub = 0;
     int moves = 0, homes = 0, stops = 0;
+    // The DEC sensor (off unless a test turns it on).
+    bool decSensor = false;
+    float dec = 0, decGain = 1;
+    int32_t decPos = 300, pendDec = 0;
+    int decHomes = 0;
+    std::vector<char> order;  // 'r' RA home, 'd' DEC home, 'a' an ALT move
 
     LevelInputs inputs() const
     {
@@ -59,6 +68,10 @@ struct Sim
         in.moving = busy > 0 || foreign;
         in.raPos = raPos;
         in.altPos = altPos;
+        in.decSensor = decSensor;
+        in.decSeq = decSensor ? seq : 0;
+        in.decReading = decSensor ? at(kDecAxisElev, dec) : LevelReading{};
+        in.decPos = decPos;
         return in;
     }
     void apply(const LevelCmd &c)
@@ -70,12 +83,21 @@ struct Sim
                 break;
             case LevelCmd::MoveAlt:
                 pendAlt = c.steps, busy = moveTicks, ++moves;
+                order.push_back('a');
                 break;
             case LevelCmd::SetRaHome:
                 raPos = 0, ++homes;
+                order.push_back('r');
                 break;
             case LevelCmd::Stop:
-                busy = 0, pendRa = pendAlt = 0, ++stops;
+                busy = 0, pendRa = pendAlt = pendDec = 0, ++stops;
+                break;
+            case LevelCmd::MoveDec:
+                pendDec = c.steps, busy = moveTicks, ++moves;
+                break;
+            case LevelCmd::SetDecHome:
+                decPos = 0, ++decHomes;
+                order.push_back('d');
                 break;
             default:
                 break;
@@ -86,13 +108,14 @@ struct Sim
         now += 50;
         if (busy > 0 && --busy == 0)
         {
-            raPos += pendRa, altPos += pendAlt;
+            raPos += pendRa, altPos += pendAlt, decPos += pendDec;
             if (!stall)
             {
                 ra = wrap180(ra + pendRa / kRa.stepsPerDeg * raGain);
                 alt += pendAlt / kAlt.stepsPerDeg * altGain;
+                dec = wrap180(dec + pendDec / kDec.stepsPerDeg * decGain);
             }
-            pendRa = pendAlt = 0;
+            pendRa = pendAlt = pendDec = 0;
         }
         if (now - lastPub >= 400)
             lastPub = now, ++seq;
@@ -111,6 +134,11 @@ struct Sim
 LevelResult start(LevelRun &r, Sim &s, LevelMode m, float target = 41.0f, float tol = 0.1f, bool idleOk = true)
 {
     return r.start(m, s.inputs(), idleOk, target, tol, kRa, kAlt);
+}
+
+LevelResult startDec(LevelRun &r, Sim &s, LevelMode m, bool withDec = true, const LevelAxis &dec = kDec)
+{
+    return r.start(m, s.inputs(), true, 41.0f, 0.1f, kRa, kAlt, dec, withDec);
 }
 
 }  // namespace
@@ -494,15 +522,123 @@ TEST(LevelStatusTest, Format)
 {
     char b[64];
     ASSERT_GT(core::formatLevelStatus(b, sizeof b, 1, 41.234f, -0.4f, 23, LevelMode::Idle, LevelResult::Done), 0u);
-    EXPECT_STREQ("1,41.23,-0.40,23,0,2", b);
+    EXPECT_STREQ("1,41.23,-0.40,23,0,2,0,0.00", b);  // no DEC sensor: its two fields are 0
     core::formatLevelStatus(b, sizeof b, 1, 9.005f, 179.996f, -5, LevelMode::Sequence, LevelResult::Running);
-    EXPECT_STREQ("1,9.01,180.00,-5,3,1", b);
+    EXPECT_STREQ("1,9.01,180.00,-5,3,1,0,0.00", b);
     core::formatLevelStatus(b, sizeof b, 1, -0.004f, -0.006f, 20, LevelMode::Level, LevelResult::Running);
-    EXPECT_STREQ("1,0.00,-0.01,20,2,1", b);
+    EXPECT_STREQ("1,0.00,-0.01,20,2,1,0,0.00", b);
     core::formatLevelStatus(b, sizeof b, 0, 41.0f, 3.0f, 99, LevelMode::Idle, LevelResult::None);
-    EXPECT_STREQ("0,0.00,0.00,0,0,0", b);
+    EXPECT_STREQ("0,0.00,0.00,0,0,0,0,0.00", b);
     core::formatLevelStatus(b, sizeof b, 2, 85.0f, 3.0f, 21, LevelMode::Idle, LevelResult::NoSensor);
-    EXPECT_STREQ("2,0.00,0.00,21,0,4", b);
+    EXPECT_STREQ("2,0.00,0.00,21,0,4,0,0.00", b);
+    core::formatLevelStatus(b, sizeof b, 1, 41.0f, 0.02f, 21, LevelMode::HomeDec, LevelResult::Running, 1, -12.345f);
+    EXPECT_STREQ("1,41.00,0.02,21,4,1,1,-12.35", b);
+    core::formatLevelStatus(b, sizeof b, 1, 41.0f, 0.02f, 21, LevelMode::Idle, LevelResult::Done, 2, -12.345f);
+    EXPECT_STREQ("1,41.00,0.02,21,0,2,2,0.00", b);  // DEC sensor without a usable reading
     EXPECT_EQ(0u, core::formatLevelStatus(b, 5, 1, 41.0f, 0, 20, LevelMode::Idle, LevelResult::None));
     EXPECT_STREQ("", b);
+}
+
+// ---- the optional DEC sensor (second MPU-6050 at 0x69) ----
+
+TEST(LevelAnglesTest, DecAngleDoesNotDependOnThePolarElevation)
+{
+    // RA at home: the DEC axis lies in the meridian plane, ALT tilts it within that plane, so gravity across it keeps its
+    // direction; only the split between along and across changes.
+    for (float axisElev : {30.0f, 49.0f, 60.0f})
+        EXPECT_NEAR(17.0f, at(axisElev, 17.0f).raDeg, 0.01f) << axisElev;
+}
+
+TEST(LevelRunTest, HomeDecConvergesAndSetsDecHome)
+{
+    Sim s;
+    s.decSensor = true;
+    s.dec = -35.0f;
+    s.decGain = -1;  // the motor runs against the sensor: the probe flips it once
+    LevelRun r;
+    ASSERT_EQ(LevelResult::Running, startDec(r, s, LevelMode::HomeDec));
+    EXPECT_TRUE(r.seekingDec());
+    EXPECT_EQ(LevelResult::Done, s.run(r));
+    EXPECT_NEAR(0.0f, s.dec, 0.1f);
+    EXPECT_EQ(1, s.decHomes);
+    EXPECT_EQ(0, s.homes);
+    EXPECT_EQ(0, s.decPos);
+    EXPECT_EQ(1000, s.raPos);  // RA and ALT untouched
+    EXPECT_EQ(-500, s.altPos);
+}
+
+TEST(LevelRunTest, SequenceHomesRaThenDecThenLevels)
+{
+    Sim s;
+    s.decSensor = true;
+    s.ra = 15.0f;
+    s.dec = 40.0f;
+    s.alt = 39.0f;
+    LevelRun r;
+    ASSERT_EQ(LevelResult::Running, startDec(r, s, LevelMode::Sequence));
+    EXPECT_EQ(LevelResult::Done, s.run(r));
+    EXPECT_NEAR(0.0f, s.ra, 0.1f);
+    EXPECT_NEAR(0.0f, s.dec, 0.1f);
+    EXPECT_NEAR(41.0f, s.alt, 0.1f);
+    ASSERT_GE(s.order.size(), 3u);
+    EXPECT_EQ('r', s.order[0]);
+    EXPECT_EQ('d', s.order[1]);
+    EXPECT_EQ('a', s.order[2]);
+}
+
+// No calibrated DEC sensor (withDec false): the sequence is Home RA then Level ALT as in v0.12.0.
+TEST(LevelRunTest, SequenceWithoutDecLeavesDecAlone)
+{
+    Sim s;
+    s.decSensor = true;
+    s.ra = 15.0f;
+    s.dec = 40.0f;
+    s.alt = 39.0f;
+    LevelRun r;
+    ASSERT_EQ(LevelResult::Running, startDec(r, s, LevelMode::Sequence, false));
+    EXPECT_EQ(LevelResult::Done, s.run(r));
+    EXPECT_EQ(0, s.decHomes);
+    EXPECT_FLOAT_EQ(40.0f, s.dec);
+    EXPECT_EQ(300, s.decPos);
+}
+
+TEST(LevelRunTest, HomeDecRefusals)
+{
+    LevelRun r;
+    Sim s;
+    EXPECT_EQ(LevelResult::NoSensor, startDec(r, s, LevelMode::HomeDec));  // no DEC sensor
+    s.decSensor = true;
+    s.ra = 2.0f;  // RA not at home: the DEC zero would be off by ~2.3 deg
+    EXPECT_EQ(LevelResult::NotHome, startDec(r, s, LevelMode::HomeDec));
+    s.ra = 0.5f;
+    s.dec = 150.0f;
+    EXPECT_EQ(LevelResult::Range, startDec(r, s, LevelMode::HomeDec));
+    s.dec = 10.0f;
+    LevelAxis none = kDec;
+    none.stepsPerDeg = 0;
+    EXPECT_EQ(LevelResult::Busy, startDec(r, s, LevelMode::HomeDec, true, none));
+    s.foreign = true;
+    EXPECT_EQ(LevelResult::Busy, startDec(r, s, LevelMode::HomeDec));
+    EXPECT_FALSE(r.running());
+}
+
+// A DEC sensor gone while its move runs ends the run and stops that move.
+TEST(LevelRunTest, DecSensorLostMidRunStops)
+{
+    Sim s;
+    s.decSensor = true;
+    s.dec = 60.0f;
+    LevelRun r;
+    ASSERT_EQ(LevelResult::Running, startDec(r, s, LevelMode::HomeDec));
+    for (int i = 0; i < 200 && s.moves == 0; ++i)
+    {
+        s.apply(r.tick(s.inputs()));
+        s.step();
+    }
+    ASSERT_EQ(1, s.moves);
+    s.decSensor = false;  // cable through the DEC rotation
+    s.apply(r.tick(s.inputs()));
+    EXPECT_EQ(LevelResult::NoSensor, r.result());
+    EXPECT_EQ(1, s.stops);  // its own move is stopped
+    EXPECT_FALSE(r.running());
 }

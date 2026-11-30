@@ -14,8 +14,10 @@
 
 #include "BridgeConfig.hpp"
 #include "core/CamApi.hpp"
+#include "core/Solve.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
+#include "hw/Solve.hpp"
 #include "net/Http.hpp"
 #include "net/NetView.hpp"
 
@@ -509,17 +511,9 @@ void sessionIdle()
         serviceIncoming(millis());
 }
 
-// An imaging session: the live view stops, hw/Session runs the exposures with the sensor in RAW, then the live view
-// setup comes back with the user's settings.
-void runSession(const session::Job &job)
+// The live view setup back with the user's settings after a RAW run (session or solve exposure).
+void restoreLiveView(const CamStatus &was)
 {
-    portENTER_CRITICAL(&lock);
-    const CamStatus was = shared;
-    portEXIT_CRITICAL(&lock);
-    if (viewerFd >= 0)
-        dropViewer();
-    inSession = true;
-    session::capture(job, sessionIdle);
     startCamera();
     inSession = false;
     CamSettings c{};
@@ -544,6 +538,36 @@ void runSession(const session::Job &job)
     portEXIT_CRITICAL(&lock);
 }
 
+// An imaging session: the live view stops, hw/Session runs the exposures with the sensor in RAW, then the live view
+// setup comes back with the user's settings.
+void runSession(const session::Job &job)
+{
+    portENTER_CRITICAL(&lock);
+    const CamStatus was = shared;
+    portEXIT_CRITICAL(&lock);
+    if (viewerFd >= 0)
+        dropViewer();
+    inSession = true;
+    session::capture(job, sessionIdle);
+    restoreLiveView(was);
+}
+
+// A plate solver exposure (hw/Solve): one RAW frame's stars, then the live view as before, on every path.
+void runSolveExposure(const solve::Exposure &e)
+{
+    portENTER_CRITICAL(&lock);
+    const CamStatus was = shared;
+    portEXIT_CRITICAL(&lock);
+    if (viewerFd >= 0)
+        dropViewer();
+    inSession = true;
+    Star stars[kSolveMaxImg];
+    const char *error = nullptr;
+    const int n = session::snapStars(e.exp, e.gain, stars, kSolveMaxImg, sessionIdle, solve::stopRequested, &error);
+    restoreLiveView(was);
+    solve::exposureDone(e.seq, stars, n, error);
+}
+
 // ponytail: the sensor free-runs into its buffers with no viewer too (the driver has no pause short of deinit); a slow
 // viewer delays settings, captures and autofocus frames by up to kCamFrameMs once, then it is dropped. Upgrade path:
 // esp_camera_deinit after a while without a viewer if the heat or current shows on the bench.
@@ -566,6 +590,9 @@ void run(void *)
         session::Job job;
         if (state() == CamState::Ready && session::take(job))
             runSession(job);
+        solve::Exposure se;
+        if (state() == CamState::Ready && solve::takeExposure(se))
+            runSolveExposure(se);
         if (state() == CamState::Ready)
         {
             applySettings();

@@ -5,7 +5,8 @@
 // HTTP server (ESP-IDF esp_http_server) on cfg::kHttpPort: the phone page from the firmware image (gzip table generated
 // from app/ by tools/embed_app.py), the built-in firmware uploader GET /update, GET /api/info, GET + POST /api/wifi
 // (saved hotspots, access point password),
-// POST /api/update (net/Update.hpp), /api/sd (hw/Sd.hpp), /api/cam (hw/Cam.hpp), /api/focus (hw/Focus.hpp) and the
+// GET + POST /api/update (net/Update.hpp), /api/sd (hw/Sd.hpp), /api/cam (hw/Cam.hpp), /api/focus (hw/Focus.hpp), /api/guide
+// (hw/Guide.hpp), /api/planes (net/Planes.hpp) and the
 // WebSocket /ws (net/Ws.hpp). The camera's MJPEG live view is not here: it has its own server on cfg::kCamStreamPort
 // (hw/Cam.hpp).
 namespace bridge::http

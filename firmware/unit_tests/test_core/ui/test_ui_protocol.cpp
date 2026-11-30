@@ -143,7 +143,7 @@ TEST(UiProtocolTest, EveryRowFitsAndLabelsAreClean)
         }
         for (Lang l : {Lang::EN, Lang::TR})
             EXPECT_TRUE(cleanLabel(core::uiText(r.label, l))) << core::uiText(r.label, l);
-        EXPECT_TRUE(clean(r.key) && clean(r.unit) && std::strlen(r.key) > 0);
+        EXPECT_TRUE(clean(r.key) && cleanLabel(r.unit) && !std::strchr(r.unit, ',') && std::strlen(r.key) > 0);  // "st/s" is fine
         EXPECT_TRUE(r.min >= -9999 && r.max <= 9999);  // :XCS takes at most 4 digits
         EXPECT_TRUE(r.decimals == 0 || r.type == core::SettingType::Int);
         EXPECT_STREQ("", core::settingChoice(sid, r.max + 1, Lang::EN));

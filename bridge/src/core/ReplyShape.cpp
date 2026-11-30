@@ -112,8 +112,9 @@ constexpr Entry kTable[] = {
     {"XL", Shape::Hash},        // hpp:707-767 digital level, every reply ends with '#' ("0#" without USE_GYRO_LEVEL); the G and S
                                 // catch-alls (Extra.cpp handleExtraLevelLeaf) answer nothing: only the leaves below are sent
     {"XLA#", Shape::Hash, kMove},  // OAE level (docs/lx200-extensions.md): Level ALT run, "1#" started / "0#" refused
-    {"XLC", Shape::Hash},          // :XLC<alt># calibrate (stores offsets, moves nothing): "1#" / "0#"
-    {"XLGS#", Shape::Hash},        // "<sensor>,<alt>,<ra>,<temp>,<run>,<result>#"
+    {"XLC", Shape::Hash},          // :XLC<alt># calibrate (stores offsets, moves nothing): "1#" / "0#"; :XLCD# the DEC sensor
+    {"XLD#", Shape::Hash, kMove},  // Home DEC run (the optional DEC sensor: moves DEC, sets DEC home)
+    {"XLGS#", Shape::Hash},        // "<sensor>,<alt>,<ra>,<temp>,<run>,<result>,<decSensor>,<dec>#"
     {"XLH#", Shape::Hash, kMove},  // Home RA run (moves RA, sets RA home)
     {"XLR#", Shape::Hash, kMove},  // Home RA then Level ALT (the startup sequence)
     {"XNF", Shape::Hash},       // :XNF<pos>,<m># focus to the Robin, "[S][Z]<n>#" LCD focus moves back (OAE, MeadeParserNetwork.cpp)
@@ -122,7 +123,9 @@ constexpr Entry kTable[] = {
     {"XNN", Shape::OneChar},    // hpp:671 "1"
     {"XS", Shape::None},        // hpp:987-1156 every :XS... set is silent (MeadeParserExtra.cpp:184)
     {"XSM1", Shape::None, kMove},  // Extra.cpp:264-267 -> MCP:653 setManualSlewMode: only '1' runs RA/DEC at the manual
-                                   // speeds (Mount.cpp:1986, 3265-3268); any other :XSM ends the slew (Mount.cpp:1994-2003)
+                                   // speeds (Mount.cpp:1986, 3265-3268); any other :XSM ends the slew (Mount.cpp:1994-2003),
+                                   // only while armed or manual (ManualSlewGate::leaveNeeded). Arbiter::drop writes :XSM0#
+                                   // for the client whose :XSM1# armed it last
     {"XSX", Shape::None, kSpeed},  // Extra.cpp:269-272 -> MCP:657 setSpeed(RA), runs in manual mode (Mount.cpp:3265-3268);
                                    // 0 halts the axis dead; a STOP ramps it down (Mount::stepManualRamp). Arbiter::drop
                                    // ends a client's slew with :Qe# (RA) / :Qn# (DEC). Ignored unless :XSM1# armed it and

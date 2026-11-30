@@ -102,6 +102,12 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
         c.integer("STACKCNT", h.stackCount, "frames in the mean");
     c.text("INSTRUME", h.instrument ? h.instrument : "OAE OV5640", "");
     c.text("SWCREATE", h.software ? h.software : "OAE bridge", "");
+    if (h.history && *h.history)
+    {
+        char card[96];
+        std::snprintf(card, sizeof(card), "HISTORY %.72s", h.history);
+        c.raw(card);
+    }
     c.raw("END");
     if (!c.ok)
         return 0;

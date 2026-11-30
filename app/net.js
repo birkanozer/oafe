@@ -163,23 +163,51 @@ function head(file) {
 }
 const looksLikeFirmware = (h) => h.length >= 16 && h[0] === 0xe9; // ESP image magic
 
-let uploading = false; // one upload at a time
+// The release's .sig file: "<version>:<128 hex>" (the bridge checks the signature; this only catches a wrong file).
+async function readSig(file) {
+  const txt = file ? (await file.text().catch(() => "")).trim() : "";
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3}):[0-9a-fA-F]{128}$/.exec(txt);
+  return m ? { text: txt, ver: [m[1], m[2], m[3]].join("."), parts: [+m[1], +m[2], +m[3]] } : null;
+}
+// a newer than b ("0.13.0" vs "0.12.0")
+function newerThan(a, b) {
+  const x = a, y = String(b).split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+
+let uploading = false; // one upload or GitHub install at a time
 async function upload(input) {
   if (uploading) return;
   const msg = $("updMsg");
   const file = input.files[0];
-  if (!file) return void (msg.textContent = t("pick"));
+  const sigFile = $("sigFile").files[0];
+  if (!file || !sigFile) return void (msg.textContent = t("pick"));
   uploading = true;
-  if (!looksLikeFirmware(await head(file))) {
+  const sig = await readSig(sigFile);
+  if (!looksLikeFirmware(await head(file)) || !sig) {
     uploading = false;
-    return void (msg.textContent = t("wrongFw"));
+    return void (msg.textContent = t(sig ? "wrongFw" : "wrongSig"));
+  }
+  // Ask first rather than send a megabyte the bridge refuses: the mount must be quiet, and an image not newer than
+  // this bridge (a rollback or reinstall) needs the user's confirm.
+  const u = await getJson("/api/update");
+  if (u && !u.quiet) {
+    uploading = false;
+    return void (msg.textContent = t("fail", errText("mount busy")));
+  }
+  const cur = u ? u.current : S.info ? S.info.version : "";
+  const down = !newerThan(sig.parts, cur);
+  if (down && !confirm(t("updDowngrade", sig.ver, cur))) {
+    uploading = false;
+    return void (msg.textContent = "");
   }
   const prog = $("prog");
   prog.value = 0;
   prog.hidden = false;
   msg.textContent = t("uploading", 0);
   const xhr = new XMLHttpRequest();
-  xhr.open("POST", "/api/update?target=app");
+  xhr.open("POST", "/api/update?target=app&sig=" + sig.text + (down ? "&downgrade=1" : ""));
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
   xhr.upload.onprogress = (ev) => {
     if (!ev.lengthComputable) return;
@@ -203,14 +231,72 @@ async function upload(input) {
 }
 $("fwForm").addEventListener("submit", (e) => { e.preventDefault(); upload($("fwFile")); });
 
+// GitHub releases: the bridge itself downloads over the joined hotspot (GET/POST /api/update).
+let upd = null; // last GET /api/update
+let updPoll = 0;
+function renderUpd() {
+  const u = upd;
+  $("updCur").textContent = u ? u.current : S.info ? S.info.version : "-";
+  $("updLat").textContent = u && u.latest ? u.latest : "-";
+  $("updCheck").disabled = !u || !u.internet || uploading;
+  const inst = $("updInstall");
+  inst.hidden = !(u && u.newer && u.internet) || u.rebooting;
+  inst.textContent = t("updInstall", u && u.latest ? u.latest : "");
+  inst.disabled = uploading;
+}
+async function loadUpd() {
+  upd = await getJson("/api/update");
+  renderUpd();
+  const msg = $("updMsg"), prog = $("prog");
+  if (!upd && updPoll) updPoll = setTimeout(loadUpd, 2000); // a missed poll while a job runs: ask again
+  if (!upd || uploading && !updPoll) return;
+  const p = upd.phase;
+  if (p === "checking" || p === "downloading" || p === "verifying") {
+    if (p !== "checking" && upd.total) {
+      prog.hidden = false;
+      prog.value = Math.floor((100 * upd.got) / upd.total);
+    }
+    msg.textContent = p === "checking" ? t("updChecking") : p === "verifying" ? t("updVerifying") : t("updDownloading", prog.value);
+    clearTimeout(updPoll);
+    updPoll = setTimeout(loadUpd, 1000);
+    return;
+  }
+  if (!updPoll) {
+    if (!upd.internet && !upd.rebooting) msg.textContent = t("updOffline");
+    return;
+  }
+  updPoll = 0;
+  uploading = false;
+  prog.hidden = p !== "done";
+  msg.textContent = p === "done" ? t(upd.quiet ? "done" : "updWaitMount")
+    : p === "failed" ? t("fail", errText(upd.error))
+    : upd.newer ? t("updNewer", upd.latest) : upd.latest ? t("updNone") : "";
+  renderUpd();
+}
+async function ghStart(body) {
+  if (uploading) return;
+  uploading = true;
+  renderUpd();
+  const r = await postJson("/api/update", body);
+  if (r.status !== 202) {
+    uploading = false;
+    $("updMsg").textContent = t("fail", errText(r.j.error ?? r.status));
+    return void renderUpd();
+  }
+  updPoll = setTimeout(loadUpd, 500);
+}
+$("updCheck").addEventListener("click", () => ghStart({ check: true }));
+$("updInstall").addEventListener("click", () => upd && upd.latest && ghStart({ github: upd.latest }));
+
 // Settings sub-page shown: load what it shows. The info is refreshed every 10 s anyway (banner).
 on("sub", (name) => {
   sub = name;
   if (name === "net") loadNets();
   if (name === "sd") loadSd();
+  if (name === "upd") loadUpd();
   render();
 });
-on("lang", render);
+on("lang", () => { render(); renderUpd(); });
 setInterval(() => {
   if (document.hidden) return;
   loadInfo();

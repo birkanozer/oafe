@@ -4,13 +4,17 @@ import { link, onLink, send, stop, connect, stopPending, onStopOwed } from "./lx
 import { $, S, L, parseXu, on, emit, ask, fillGrid, fmtDeg, getJson, postJson } from "./ui.js";
 import * as A from "./astro.js";
 import "./point.js";
+import "./planes.js";
 import "./adjust.js";
 import "./cam.js";
+import "./guide.js";
+import "./solve.js";
 import "./setup.js";
 import "./net.js";
+import "./start.js";
 
-const PAGES = ["status", "menu", "point", "adjust", "camera", "settings"];
-const TITLE = { status: "pStatus", menu: "pMenu", point: "pPoint", adjust: "pAdjust", camera: "pCamera", settings: "pSettings" };
+const PAGES = ["status", "menu", "start", "point", "adjust", "camera", "settings"];
+const TITLE = { status: "pStatus", menu: "pMenu", start: "pStart", point: "pPoint", adjust: "pAdjust", camera: "pCamera", settings: "pSettings" };
 
 // ---- router: #page; the hop's #loc= return is taken by setup.js first ----
 function route() {
@@ -140,8 +144,12 @@ async function checkClock() {
     await new Promise((r) => setTimeout(r, 1500));
     off = await boardOffset();
   }
-  if (off === null || Math.abs(off) <= 2) S.clockOff = 0;
-  else if (L.idle() && !S.xu.synced) return pushTime();
+  // A right clock with another UTC offset (the bridge's SNTP set keeps the board's stored one): the phone's zone, quietly.
+  const zone = Math.max(-12, Math.min(14, Math.round(-new Date().getTimezoneOffset() / 60)));
+  if (off === null || Math.abs(off) <= 2) {
+    S.clockOff = 0;
+    if (off !== null && S.utcOff !== null && S.utcOff !== zone && L.idle() && !S.xu.synced) return pushTime();
+  } else if (L.idle() && !S.xu.synced) return pushTime();
   else S.clockOff = off;
   render();
 }

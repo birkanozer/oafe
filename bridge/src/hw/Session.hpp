@@ -3,6 +3,7 @@
 #include <esp_http_server.h>
 
 #include "core/Session.hpp"
+#include "core/Stack.hpp"
 
 // Imaging sessions: long RAW exposures saved to the card as FITS, then stacked (core/Session, core/Stack, core/Fits).
 // - POST /api/cam/session core/Session sessionPostVerdict body -> 202 {"ok":true,"id":"..."}; 409 {"error":"busy"}
@@ -13,8 +14,9 @@
 //   frame: state "failed", error "stopped", no stack files (session.txt says so); POST /api/cam/stack redoes it.
 // - GET /api/cam/session -> core/Session sessionStatusJson.
 // - POST /api/cam/stack {"id":"<id>"} -> 202: stacks that session's frames again (alignment from the files).
-// - GET /api/cam/file?path=OAE/STACK/<id>_stack.jpg (or DCIM/...jpg) -> the JPEG; 400 path, 404, 409 while a session,
-//   stacking, a capture write or a format runs, 413 over cfg::kCamFileMaxBytes (full-size DCIM captures: read the card).
+// - GET /api/cam/file?path=<core/Session camFileType path> -> the file at full size, chunked (JPEG inline, FITS and
+//   session.txt as downloads), from its own task (httpd_req_async_handler_begin); 400 path, 404, 409 while a capture is
+//   written or a format runs, 503 while another download runs (one at a time). Sessions and stacking may run meanwhile.
 // The camera task runs the exposures (it owns the sensor: cam::run calls capture()); the frames go to the card as SD
 // jobs (hw/Sd); a low-priority task stacks them afterwards. Live view, captures and autofocus wait meanwhile.
 namespace bridge::session
@@ -23,16 +25,32 @@ struct Job
 {
     SessionStart req;
     char id[48];
+    bool loop = false;  // the autoguider's exposure loop (req.exp, req.gain): nothing saved, frames to hw/Guide
 };
 
 bool begin();  // setup(): starts the stack task
 bool active();  // any task: the camera is busy with a session (queued or exposing)
 bool busy();    // any task: active, or its frames are being stacked
+bool imaging(); // any task: an imaging session (not the guide loop) is queued or exposing
+// httpd task (hw/Guide): queues the autoguider's exposure loop as a session job (same interlocks: live view, captures,
+// autofocus, settings and sessions wait; POST /api/cam/session {"stop":true} ends it). False while busy().
+bool startLoop(double exp, int gain);
+bool fileBusy();  // any task: GET /api/cam/file is sending a file (a format waits)
 // Camera task only: a queued session, or false. Then capture(): the whole exposure run, between esp_camera_deinit of
 // the live view setup and back (the caller re-inits it). idle() is called while waiting for a frame (live view
-// refusals).
+// refusals). Each frame's star-field offset goes to the autoguider (hw/Guide onFrame); a loop job runs the guide
+// exposures instead (until hw/Guide loopContinue says no, or a stop).
 bool take(Job &job);
 void capture(const Job &job, void (*idle)());
+
+// For the plate solver (hw/Solve). Camera task only: one RAW exposure with the session setup (the caller deinits
+// nothing: the live view setup is deinit here and the caller re-inits it, as after capture()), then the stars of its
+// 4x4 binned luminance (core/Stack), brightest first. Returns the count, or -1 with `error` ("memory", "frame",
+// "stopped"). stopped() is polled while waiting for frames.
+int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*stopped)(), const char **error);
+// Any task: the stars of the last frame of the running or last session (binned, brightest first) and how many ms
+// ago that frame came (0xFFFFFFFF and 0 stars: none since boot).
+int lastStars(Star *out, int max, uint32_t &ageMs);
 
 esp_err_t getSession(httpd_req_t *req);
 esp_err_t postSession(httpd_req_t *req);

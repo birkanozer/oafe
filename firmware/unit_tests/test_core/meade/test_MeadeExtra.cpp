@@ -273,6 +273,12 @@ class FakeExtra : public meade::IMeadeExtraHandlers
         calAlt = alt;
         return calOk;
     }
+    int decCals = 0;
+    bool onLevelCalibrateDec() override
+    {
+        ++decCals;
+        return calOk;
+    }
 
     // Network leaves (:XN): captured values, -1 = not called
     int netMode    = -1;
@@ -629,6 +635,8 @@ TEST(MeadeExtra, level_runs)
     EXPECT_EQ(2, h.runMode);
     EXPECT_STREQ("1#", dispatch("LR", h));
     EXPECT_EQ(3, h.runMode);
+    EXPECT_STREQ("1#", dispatch("LD", h));  // Home DEC (the optional DEC sensor)
+    EXPECT_EQ(4, h.runMode);
     h.runOk = false;
     EXPECT_STREQ("0#", dispatch("LA", h));
     h.runMode = -1;
@@ -649,6 +657,14 @@ TEST(MeadeExtra, level_calibrate_parses_strictly)
     h.calOk = false;  // the handler refuses (out of range, no sensor, moving)
     EXPECT_STREQ("0#", dispatch("LC41", h));
     h.calOk = true;
+    EXPECT_STREQ("1#", dispatch("LCD", h));  // the DEC sensor: no argument
+    EXPECT_EQ(1, h.decCals);
+    h.calOk = false;
+    EXPECT_STREQ("0#", dispatch("LCD", h));
+    h.calOk = true;
+    EXPECT_STREQ("0#", dispatch("LCDX", h));
+    EXPECT_STREQ("0#", dispatch("LCD1", h));
+    EXPECT_EQ(2, h.decCals);
     const char *bad[] = {"LC", "LC.5", "LC41.", "LC141", "LC41.255", "LC-41", "LC41,2", "LC 41", "LC41x", "LC4a"};
     for (const char *c : bad)
     {

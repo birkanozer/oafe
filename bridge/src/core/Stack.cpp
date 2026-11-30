@@ -165,17 +165,22 @@ int stackEvenShift(float binned)
     return 2 * static_cast<int>(std::lround(binned * kStackBin / 2.0f));
 }
 
+bool stackConfident(int nRef, int nFrm, bool found, float fx, float fy, int matches, int binW, int binH)
+{
+    const int least = nRef < nFrm ? nRef : nFrm;
+    return nRef >= 3 && nFrm >= 3 && found && matches * 2 >= least && std::fabs(fx) <= binW / 10.0f &&
+           std::fabs(fy) <= binH / 10.0f;
+}
+
 bool stackAlign(const Star *ref, int nRef, const Star *frm, int nFrm, int binW, int binH, int &dx, int &dy)
 {
     dx = dy = 0;
     if (nRef < 3 || nFrm < 3)
         return false;
     float fx = 0, fy = 0;
-    int matches = 0;
-    if (!stackOffset(ref, nRef, frm, nFrm, 1.5f, fx, fy, matches))
-        return false;
-    const int least = nRef < nFrm ? nRef : nFrm;
-    if (matches * 2 < least || std::fabs(fx) > binW / 10.0f || std::fabs(fy) > binH / 10.0f)
+    int matches      = 0;
+    const bool found = stackOffset(ref, nRef, frm, nFrm, 1.5f, fx, fy, matches);
+    if (!stackConfident(nRef, nFrm, found, fx, fy, matches, binW, binH))
         return false;
     dx = stackEvenShift(fx);
     dy = stackEvenShift(fy);
@@ -200,6 +205,30 @@ void stackAddRow(const uint8_t *adu, int w, int dx, float *sum, uint16_t *count)
     }
 }
 
+void stackAddRowDark(const uint8_t *adu, const uint16_t *dark, int w, int dx, float *sum, uint16_t *count)
+{
+    const int x0 = dx < 0 ? -dx : 0;
+    const int x1 = dx > 0 ? w - dx : w;
+    for (int x = x0; x < x1; ++x)
+    {
+        sum[x] += adu[x + dx] - dark[x + dx] * (1.0f / 256);
+        ++count[x];
+    }
+}
+
+void stackDarkFrom32(const uint8_t *be32, size_t n, uint16_t *dark)
+{
+    for (size_t i = 0; i < n; ++i)
+    {
+        const uint32_t u = (static_cast<uint32_t>(be32[4 * i]) << 24) | (static_cast<uint32_t>(be32[4 * i + 1]) << 16) |
+                           (static_cast<uint32_t>(be32[4 * i + 2]) << 8) | be32[4 * i + 3];
+        float v;
+        std::memcpy(&v, &u, sizeof(v));
+        const float a = v * 255.0f * 256.0f + 0.5f;
+        dark[i]       = static_cast<uint16_t>(a > 65535.0f ? 65535.0f : a > 0 ? a : 0);  // NaN -> 0
+    }
+}
+
 void stackAduFrom16(const uint8_t *be16, size_t n, uint8_t *adu)
 {
     for (size_t i = 0; i < n; ++i)
@@ -221,9 +250,35 @@ void stackPreviewRow(const float *m, size_t stride, int w, uint16_t *rgb)
             r += o[1] + o[3];
         }
         const float k = 256.0f;
-        rgb[3 * i]     = static_cast<uint16_t>(std::fmin(65535.0f, r / 4 * k));
-        rgb[3 * i + 1] = static_cast<uint16_t>(std::fmin(65535.0f, g / 8 * k));
-        rgb[3 * i + 2] = static_cast<uint16_t>(std::fmin(65535.0f, b / 4 * k));
+        rgb[3 * i]     = static_cast<uint16_t>(std::fmin(65535.0f, std::fmax(0.0f, r / 4 * k)));
+        rgb[3 * i + 1] = static_cast<uint16_t>(std::fmin(65535.0f, std::fmax(0.0f, g / 8 * k)));
+        rgb[3 * i + 2] = static_cast<uint16_t>(std::fmin(65535.0f, std::fmax(0.0f, b / 4 * k)));
+    }
+}
+
+void stackDebayerRow(const uint16_t *up, const uint16_t *row, const uint16_t *down, int w, int y, uint16_t *rgb)
+{
+    const bool redRow = (y & 1) != 0;  // BGGR: even rows B G B G, odd rows G R G R
+    for (int x = 0; x < w; ++x)
+    {
+        const int l = x > 0 ? x - 1 : x + 1, r = x < w - 1 ? x + 1 : x - 1;
+        const uint32_t c = row[x];
+        const uint32_t h2 = (static_cast<uint32_t>(row[l]) + row[r] + 1) / 2;          // left, right
+        const uint32_t v2 = (static_cast<uint32_t>(up[x]) + down[x] + 1) / 2;          // up, down
+        const uint32_t x4 = (static_cast<uint32_t>(row[l]) + row[r] + up[x] + down[x] + 2) / 4;
+        const uint32_t d4 = (static_cast<uint32_t>(up[l]) + up[r] + down[l] + down[r] + 2) / 4;  // diagonals
+        uint32_t R, G, B;
+        if (!redRow && (x & 1) == 0)  // B
+            B = c, G = x4, R = d4;
+        else if (!redRow)  // G on a blue row: blue left and right, red above and below
+            G = c, B = h2, R = v2;
+        else if ((x & 1) == 0)  // G on a red row
+            G = c, R = h2, B = v2;
+        else  // R
+            R = c, G = x4, B = d4;
+        rgb[3 * x]     = static_cast<uint16_t>(R);
+        rgb[3 * x + 1] = static_cast<uint16_t>(G);
+        rgb[3 * x + 2] = static_cast<uint16_t>(B);
     }
 }
 
@@ -253,6 +308,17 @@ Stretch stackStretchFor(const uint16_t *rgb, size_t pixels)
     if (xm > 0 && xm < t)
         s.m = xm * (t - 1) / (2 * t * xm - t - xm);
     return s;
+}
+
+void stackStretchLut(const Stretch &s, uint8_t *lut)
+{
+    for (uint32_t v = 0; v < 65536; ++v)
+    {
+        const uint16_t one[3] = {static_cast<uint16_t>(v), 0, 0};
+        uint8_t out[3];
+        stackApplyStretch(one, 1, s, out);
+        lut[v] = out[0];
+    }
 }
 
 void stackApplyStretch(const uint16_t *rgb, size_t pixels, const Stretch &s, uint8_t *rgb8)

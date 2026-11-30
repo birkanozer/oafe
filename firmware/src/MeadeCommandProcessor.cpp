@@ -798,6 +798,15 @@ bool MeadeCommandProcessor::onLevelCalibrate(float knownAltDeg)
 #endif
 }
 
+bool MeadeCommandProcessor::onLevelCalibrateDec()
+{
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+    return lcdUiLevelCalibrateDec();
+#else
+    return false;
+#endif
+}
+
 bool MeadeCommandProcessor::onLevelRun(uint8_t mode)
 {
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
@@ -934,13 +943,13 @@ void MeadeCommandProcessor::onNetFocus(long pos, bool moving, char *orders, size
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
 namespace
 {
-// Every STOP (:Q#, :Qa#, :Qe#, :Qw#, :Qn#, :Qs#) ends a level run (Home RA, Level ALT) before it can issue its next move,
-// and halts the RA or ALT move it was on, whichever axis the STOP named.
+// Every STOP (:Q#, :Qa#, :Qe#, :Qw#, :Qn#, :Qs#) ends a level run (Home RA, Home DEC, Level ALT) before it can issue its
+// next move, and halts the RA, DEC or ALT move it was on, whichever axis the STOP named.
 void stopLevelRun(Mount *mount)
 {
     if (lcdUiLevelAbort())
     {
-        mount->stopSlewing(EAST | WEST);
+        mount->stopSlewing(EAST | WEST | NORTH | SOUTH);
         mount->stopSlewing(ALTITUDE_STEPS);
     }
 }

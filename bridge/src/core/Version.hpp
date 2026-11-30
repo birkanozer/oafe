@@ -1,6 +1,10 @@
 #pragma once
 
+// The bridge's product version (the release tag without its "v"). The macro also builds the image's version marker
+// (net/Update.cpp), which tools/sign_release.py reads from the built .bin and signs together with the image.
+#define OAE_BRIDGE_VERSION "0.13.0"
+
 namespace bridge
 {
-constexpr const char *kBridgeVersion = "0.12.0";
+constexpr const char *kBridgeVersion = OAE_BRIDGE_VERSION;
 }  // namespace bridge

@@ -17,9 +17,12 @@
 #include "hw/Autofocus.hpp"
 #include "hw/Cam.hpp"
 #include "hw/Focus.hpp"
+#include "hw/Guide.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
+#include "hw/Solve.hpp"
 #include "net/NetView.hpp"
+#include "net/Planes.hpp"
 #include "net/Update.hpp"
 #include "net/Wifi.hpp"
 #include "net/Ws.hpp"
@@ -223,13 +226,20 @@ esp_err_t getUpdatePage(httpd_req_t *req)
     static const char kTail[] =
         ".</p><p><a href=\"/\">App</a> &middot; <a href=\"/api/info\">/api/info</a></p>"
         "<h2>Update</h2>"
-        "<p>Bridge firmware (.bin, the app page is inside it): <input type=\"file\" id=\"f\"> "
-        "<button onclick=\"up()\">Upload</button></p>"
-        "<p id=\"st\"></p><script>"
-        "function up(){var f=document.getElementById('f').files[0],s=document.getElementById('st');"
-        "if(!f){s.textContent='Pick a file first.';return}s.textContent='Uploading...';"
-        "fetch('/api/update?target=app',{method:'POST',body:f}).then(function(r){return r.json()})"
-        ".then(function(j){s.textContent=j.ok?'Done. The bridge restarts.':'Failed: '+j.error})"
+        "<p>Signed release files only: bridge-firmware.bin and bridge-firmware.bin.sig (the app page is inside the .bin).</p>"
+        "<p>Firmware .bin: <input type=\"file\" id=\"f\"></p><p>Signature .sig: <input type=\"file\" id=\"g\"></p>"
+        "<p><button onclick=\"up()\">Upload</button></p>"
+        "<p id=\"st\"></p><script>var cur='" OAE_BRIDGE_VERSION "';"
+        "function up(){var f=document.getElementById('f').files[0],g=document.getElementById('g').files[0],"
+        "s=document.getElementById('st');if(!f||!g){s.textContent='Pick both files first.';return}"
+        "g.text().then(function(t){t=t.trim();if(!/^[0-9.]+:[0-9a-fA-F]{128}$/.test(t))throw 'not a .sig file';"
+        "var v=t.split(':')[0],d=v!==cur&&v.split('.').map(Number).reduce(function(a,x,i){return a!==0?a:"
+        "x-cur.split('.').map(Number)[i]},0)>0?'':'&downgrade=1';"
+        "if(d&&!confirm('Version '+v+' is not newer than this bridge ('+cur+'). Install anyway?'))throw 'cancelled';"
+        "s.textContent='Uploading...';"
+        "return fetch('/api/update?target=app&sig='+t+d,{method:'POST',body:f})})"
+        ".then(function(r){return r.json()})"
+        ".then(function(j){s.textContent=j.ok?'Done. The bridge restarts once the mount is quiet.':'Failed: '+j.error})"
         ".catch(function(e){s.textContent='Failed: '+e})}"
         "</script></body></html>";
     httpd_resp_set_type(req, "text/html; charset=utf-8");
@@ -283,8 +293,8 @@ bool begin()
     httpd_config_t c     = HTTPD_DEFAULT_CONFIG();
     c.server_port        = cfg::kHttpPort;
     c.max_open_sockets   = cfg::kHttpMaxSockets;
-    c.max_uri_handlers   = 28;    // 21 routes today (/* last): room for later ones; raise with each new route
-    c.stack_size         = 8192;  // /api/update (Update library) needs more than the default
+    c.max_uri_handlers   = 32;    // 28 routes today (/* last): room for later ones; raise with each new route
+    c.stack_size         = 10240; // /api/update: the Update library and the signature check (~3 KB) need more than the default
     // One server task reads every session: while it waits on a slow peer, an upload or the loop (POST /api/wifi),
     // WebSocket frames are not read, so a WebSocket STOP waits too (TCP :4030 STOP does not). Hence short timeouts.
     c.recv_wait_timeout  = 1;
@@ -304,15 +314,19 @@ bool begin()
     return add(ws::kUri, HTTP_GET, ws::handler, true) && add(ws::kRefusedUri, HTTP_GET, ws::refusedHandler) &&
            add("/api/info", HTTP_GET, getInfo) && add("/api/wifi", HTTP_GET, getWifi) &&
            add("/api/wifi", HTTP_POST, postWifi) &&
-           add("/api/update", HTTP_POST, update::handle) && add("/update", HTTP_GET, getUpdatePage) &&
+           add("/api/update", HTTP_POST, update::handle) && add("/api/update", HTTP_GET, update::get) &&
+           add("/update", HTTP_GET, getUpdatePage) &&
            add("/api/sd", HTTP_GET, sd::getSd) && add("/api/sd/format", HTTP_POST, sd::postFormat) &&
            add("/api/cam", HTTP_GET, cam::getCam) && add("/api/cam", HTTP_POST, cam::postCam) &&
            add("/api/cam/capture", HTTP_POST, cam::postCapture) &&
            add("/api/cam/session", HTTP_GET, session::getSession) &&
            add("/api/cam/session", HTTP_POST, session::postSession) &&
            add("/api/cam/stack", HTTP_POST, session::postStack) && add("/api/cam/file", HTTP_GET, session::getFile) &&
+           add("/api/cam/solve", HTTP_GET, solve::getSolve) && add("/api/cam/solve", HTTP_POST, solve::postSolve) &&
            add("/api/focus", HTTP_GET, focus::getFocus) && add("/api/focus", HTTP_POST, focus::postFocus) &&
            add("/api/focus/auto", HTTP_GET, autofocus::getAuto) && add("/api/focus/auto", HTTP_POST, autofocus::postAuto) &&
+           add("/api/guide", HTTP_GET, guide::getGuide) && add("/api/guide", HTTP_POST, guide::postGuide) &&
+           add("/api/planes", HTTP_GET, planes::getPlanes) && add("/api/planes/track", HTTP_POST, planes::postTrack) &&
            add("/*", HTTP_GET, getStatic);
 }
 

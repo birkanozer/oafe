@@ -880,10 +880,11 @@ TEST(UiFlowsTest, SettingsFromTable)
     EXPECT_TRUE(u.drew(row("Dil/Lang", "English").c_str()));
     EXPECT_TRUE(u.drew(row("Min alt", deg(0)).c_str()));
     EXPECT_TRUE(u.drew(row("Beep", "On").c_str()));
-    u.turn(7);  // Back, with the Supply, Network and Drivers rows above it
+    u.turn(8);  // Back, with the Supply, Network, Drivers and Motors rows above it
     EXPECT_TRUE(u.drew(row("Supply", "24 V").c_str()));
     EXPECT_TRUE(u.drew("Network"));
     EXPECT_TRUE(u.drew("Drivers"));
+    EXPECT_TRUE(u.drew("Motors"));
     EXPECT_TRUE(u.drew("Back"));
     u.click();  // Back
     EXPECT_TRUE(u.drew("MENU"));
@@ -1559,6 +1560,8 @@ TEST(UiFlowsTest, NetworkRowSitsAboveDrivers)
     EXPECT_TRUE(u.inv("Network"));
     u.turn(1);
     EXPECT_TRUE(u.inv("Drivers"));
+    u.turn(1);
+    EXPECT_TRUE(u.inv("Motors"));
     u.turn(1);
     EXPECT_TRUE(u.inv("Back"));
 }

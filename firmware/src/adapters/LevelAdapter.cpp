@@ -16,18 +16,21 @@ constexpr float kOneG = 16384.0f;  // counts per g at the MPU-6050's reset range
 // ALT and RA seek limits (core::LevelRun). RA: a 3 deg probe, then up to 30 deg a move. ALT (the OAE lead screw, about
 // 59,000 microsteps per degree at 3,200 per second: ~19 s per degree): a 0.5 deg probe, then up to 2 deg a move, 15 deg
 // in all.
-core::LevelAxis raAxis(const core::MountSnapshot &s)
+// Speeds from the Motors rows (the move timeouts follow a changed speed).
+core::LevelAxis raAxis(const core::MountSnapshot &s, const core::UiSettings &set)
 {
-    return {s.stepsPerDeg[0], static_cast<float>(RA_STEPPER_SPEED), 3.0f, 30.0f, core::LevelRun::kMaxRaDeg, 2.0f};
+    return {s.stepsPerDeg[0], static_cast<float>(set.get(core::SettingId::RaSpeed)), 3.0f, 30.0f, core::LevelRun::kMaxRaDeg, 2.0f};
 }
 
-core::LevelAxis altAxis(const core::MountSnapshot &s)
+// DEC (worm drive, ~2,000 microsteps per degree at 1,300 per second): like RA, a 3 deg probe, then up to 30 deg a move.
+core::LevelAxis decAxis(const core::MountSnapshot &s, const core::UiSettings &set)
 {
-    #if ALT_STEPPER_TYPE != STEPPER_TYPE_NONE
-    const float speed = static_cast<float>(ALT_STEPPER_SPEED);
-    #else
-    const float speed = 0;
-    #endif
+    return {s.stepsPerDeg[1], static_cast<float>(set.get(core::SettingId::DecSpeed)), 3.0f, 30.0f, core::LevelRun::kMaxRaDeg, 2.0f};
+}
+
+core::LevelAxis altAxis(const core::MountSnapshot &s, const core::UiSettings &set)
+{
+    const float speed = static_cast<float>(set.get(core::SettingId::AltSpeed));
     return {s.hasAlt && !s.altFault ? s.stepsPerDeg[4] : 0.0f, speed, 0.5f, 2.0f, 15.0f, 0.4f};
 }
 
@@ -43,6 +46,50 @@ void LevelAdapter::begin()
     _present     = Gyro::present();
     _lastProbe   = millis();
     _lastSample  = _lastProbe;
+    _decPresent    = Gyro::wake(Gyro::DEC_I2C_ADDR);
+    _decLastProbe  = _lastProbe;
+    _decLastSample = _lastProbe;
+}
+
+void LevelAdapter::sampleDec(uint32_t nowMs)
+{
+    if (!_decPresent)
+    {
+        if (nowMs - _decLastProbe >= kProbeMs)
+        {
+            _decLastProbe = nowMs;
+            _decPresent   = Gyro::wake(Gyro::DEC_I2C_ADDR);
+            _decN         = 0;
+        }
+        return;
+    }
+    if (nowMs - _decLastSample < kSampleMs)
+        return;
+    _decLastSample = nowMs;
+    int16_t ax, ay, az, t;
+    if (!Gyro::readRaw(ax, ay, az, t, Gyro::DEC_I2C_ADDR))
+    {
+        _decPresent   = false;
+        _decHaveAvg   = false;
+        _decLastProbe = nowMs;
+        return;
+    }
+    _decSum[0] += ax, _decSum[1] += ay, _decSum[2] += az;
+    if (++_decN < kSamples)
+        return;
+    for (uint8_t i = 0; i < 3; ++i)
+        _decAvg[i] = static_cast<float>(_decSum[i]) / kSamples;
+    _decSum[0] = _decSum[1] = _decSum[2] = 0;
+    _decN       = 0;
+    _decHaveAvg = true;
+    ++_decSeq;
+}
+
+uint8_t LevelAdapter::decState() const
+{
+    if (!_decPresent)
+        return 0;
+    return _decHaveAvg && _decReading.valid && _decReading.raValid ? 1 : 2;
 }
 
 void LevelAdapter::sample(uint32_t nowMs)
@@ -99,12 +146,17 @@ core::LevelInputs LevelAdapter::inputs(uint32_t nowMs, const core::MountSnapshot
     in.moving  = !quiet(snap);  // tracking counts: nothing else may move during a run
     in.raPos   = snap.axisPos[0];
     in.altPos  = snap.axisPos[4];
+    in.decSensor  = _decPresent && _decHaveAvg;
+    in.decSeq     = _decSeq;
+    in.decReading = _decReading;
+    in.decPos     = snap.axisPos[1];
     return in;
 }
 
 core::LevelCmd LevelAdapter::update(uint32_t nowMs, const core::MountSnapshot &snap, const core::UiSettings &s)
 {
     sample(nowMs);
+    sampleDec(nowMs);
     const float ofs = s.get(core::SettingId::LevelAltOfs) / 100.0f, zero = s.get(core::SettingId::LevelRaZero) / 10.0f;
     if (_haveAvg)
     {
@@ -113,6 +165,9 @@ core::LevelCmd LevelAdapter::update(uint32_t nowMs, const core::MountSnapshot &s
     }
     else
         _reading = core::LevelReading{};
+    // The DEC angle is the same maths about the DEC axis (raDeg); its ALT part means nothing and is not shown.
+    _decReading = _decHaveAvg ? core::levelAngles(_decAvg[0], _decAvg[1], _decAvg[2], kOneG, 0, s.get(core::SettingId::LevelDecZero) / 10.0f)
+                              : core::LevelReading{};
     if (!_run.running())
         return {};
     const core::LevelCmd c = _run.tick(inputs(nowMs, snap));
@@ -136,10 +191,17 @@ core::LevelResult LevelAdapter::start(core::LevelMode mode, uint32_t nowMs, cons
         outcome(core::LevelResult::NotCalibrated);  // no :XLC / Calibrate stored (hand-edited offsets do not count)
         return core::LevelResult::NotCalibrated;
     }
+    if (mode == core::LevelMode::HomeDec && !s.decCalibrated())
+    {
+        outcome(core::LevelResult::NotCalibrated);  // no :XLCD# / Calibrate DEC stored
+        return core::LevelResult::NotCalibrated;
+    }
     const int32_t lat = snap.latArcSec < 0 ? -snap.latArcSec : snap.latArcSec;
     const bool idleOk = quiet(snap) && snap.faultCode == 0;
-    const core::LevelResult r = _run.start(mode, inputs(nowMs, snap), idleOk, lat / 3600.0f,
-                                           s.get(core::SettingId::LevelTol) / 100.0f, raAxis(snap), altAxis(snap));
+    // The startup sequence homes DEC too when a calibrated DEC sensor reads; without one it is Home RA then Level ALT.
+    const bool withDec = s.decCalibrated() && decState() == 1;
+    const core::LevelResult r = _run.start(mode, inputs(nowMs, snap), idleOk, lat / 3600.0f, s.get(core::SettingId::LevelTol) / 100.0f,
+                                           raAxis(snap, s), altAxis(snap, s), decAxis(snap, s), withDec);
     if (r == core::LevelResult::Running)
         _status = r;
     else
@@ -169,6 +231,27 @@ core::LevelResult LevelAdapter::calibrate(float knownAltDeg, const core::MountSn
     return r;
 }
 
+core::LevelResult LevelAdapter::calibrateDec(const core::MountSnapshot &snap, const core::UiSettings &s, int &decZero)
+{
+    core::LevelResult r = core::LevelResult::Done;
+    const core::LevelReading raw = _decHaveAvg ? core::levelAngles(_decAvg[0], _decAvg[1], _decAvg[2], kOneG, 0, 0) : core::LevelReading{};
+    if (!_present || !_haveAvg || !_reading.valid || !_reading.raValid || !_decPresent || !raw.valid || !raw.raValid)
+        r = core::LevelResult::NoSensor;
+    else if (_run.running() || !quiet(snap))
+        r = core::LevelResult::Busy;
+    else if (!s.levelCalibrated() || fabsf(_reading.raDeg) > core::kDecNeedsRaDeg)
+        r = core::LevelResult::NotHome;  // the DEC zero holds at RA home only: calibrate the level (and Home RA) first
+    else
+    {
+        decZero = static_cast<int>(lroundf(-raw.raDeg * 10.0f));
+        if (!core::UiSettings::inRange(core::SettingId::LevelDecZero, decZero))
+            r = core::LevelResult::Range;
+    }
+    if (!_run.running())
+        outcome(r);
+    return r;
+}
+
 bool LevelAdapter::abort()
 {
     if (!_run.running())
@@ -186,7 +269,9 @@ void LevelAdapter::fill(core::MountSnapshot &snap) const
     l.altDeg    = _reading.altDeg;
     l.raDeg     = _reading.raDeg;
     l.rawAltDeg = _rawAlt;
-    l.mode      = _run.running() ? (_run.seekingRa() ? 1 : 2) : 0;  // the axis being sought (a Sequence shows both in turn)
+    l.mode      = _run.running() ? (_run.seekingRa() ? 1 : (_run.seekingDec() ? 4 : 2)) : 0;  // the axis sought (a Sequence shows each in turn)
+    l.decSensor = decState();
+    l.decDeg    = _decReading.raDeg;
     l.result    = static_cast<uint8_t>(_run.running() ? core::LevelResult::Running : _status);
     l.outcomes  = _outcomes;
     // A run holds Homing through its settle and measure gaps too, so the LCD, :XU and the phone treat it as moving.
@@ -198,7 +283,7 @@ const char *LevelAdapter::status()
 {
     const uint8_t sensor = sensorState();
     if (core::formatLevelStatus(_body, sizeof _body, sensor, _reading.altDeg, _reading.raDeg, _present ? _tempC : 0, _run.mode(),
-                                _run.running() ? core::LevelResult::Running : _status)
+                                _run.running() ? core::LevelResult::Running : _status, decState(), _decReading.raDeg)
         == 0)
         _body[0] = '\0';
     return _body;

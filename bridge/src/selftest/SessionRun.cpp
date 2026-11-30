@@ -10,11 +10,18 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <dirent.h>
+#include <esp_heap_caps.h>
+#include <img_converters.h>
+#include <unistd.h>
+#include <lwip/sockets.h>
+
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 
 #include "core/JsonLite.hpp"
+#include "hw/Sd.hpp"
 #include "net/NetView.hpp"
 #include "selftest/StNet.hpp"
 
@@ -61,6 +68,10 @@ void body(const Resp &r, char *out, size_t cap)
 
 bool format()
 {
+#ifdef OAE_SESSIONTEST_NOFORMAT
+    Serial.println("SR format SKIPPED (no-format build)");  // the card holds the user's sessions
+    return false;
+#endif
     Resp r;
     const int st = post("/api/sd/format", "{\"confirm\":\"format\"}", r);
     Serial.printf("SR format -> %d\n", st);
@@ -147,6 +158,325 @@ void checkRefusals()
     Serial.printf("SR refuse: bad body -> %d\n", post("/api/cam/session", "{\"exp\":100,\"count\":1}", r));
 }
 
+
+#ifdef OAE_SESSIONTEST_NOFORMAT
+// The no-format bench run (-DOAE_SESSIONTEST -DOAE_SESSIONTEST_NOFORMAT): never formats or deletes anything. The live
+// view streams for 60 s (sensor warm-up as at the telescope), then each body in OAE_SESSIONTEST_NIGHT_RUNS runs as a
+// session (target NIGHTTEST, so the folders are easy to find and remove), each followed by a live view check.
+#ifdef OAE_SESSIONTEST_DARKCHECK
+// The level over a session right after the live view (short frames, unclipped in a lit room), then a dark session and
+// a light one with the same settings: the light stack subtracts the new master dark (same scene: its level near 0).
+#define OAE_SESSIONTEST_NIGHT_RUNS \
+    "{\"exp\":0.1,\"count\":10,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":0.5,\"count\":3,\"gain\":1,\"target\":\"NIGHTTEST\",\"dark\":true}", \
+    "{\"exp\":0.5,\"count\":3,\"gain\":1,\"target\":\"NIGHTTEST\"}"
+#endif
+#ifndef OAE_SESSIONTEST_NIGHT_RUNS
+#define OAE_SESSIONTEST_NIGHT_RUNS \
+    "{\"exp\":5,\"count\":10,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":50,\"count\":2,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":20,\"count\":3,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":30,\"count\":3,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":5,\"count\":3,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":5,\"count\":3,\"gain\":4,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":10,\"count\":3,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":10,\"count\":3,\"gain\":4,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":20,\"count\":3,\"gain\":4,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":30,\"count\":3,\"gain\":4,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":50,\"count\":2,\"gain\":4,\"target\":\"NIGHTTEST\"}"
+#endif
+const char *const kNightRuns[] = {OAE_SESSIONTEST_NIGHT_RUNS};
+
+// Reads the MJPEG stream on :81 for `ms`; prints the bytes it got.
+void streamFor(uint32_t ms)
+{
+    const int fd = selftest::dial(81, 3000);
+    if (fd < 0)
+    {
+        Serial.println("SR stream: no connection");
+        return;
+    }
+    char req[96];
+    std::snprintf(req, sizeof(req), "GET /stream HTTP/1.1\r\nHost: %s:81\r\n\r\n", selftest::host());
+    selftest::sendStr(fd, req);
+    static uint8_t buf[2048];
+    size_t total      = 0;
+    const uint32_t t0 = millis();
+    while (millis() - t0 < ms)
+    {
+        const size_t n = selftest::readN(fd, buf, sizeof(buf));
+        total += n;
+        if (n == 0)
+            break;
+    }
+    ::close(fd);
+    Serial.printf("SR stream %lu s: %u bytes\n", static_cast<unsigned long>((millis() - t0) / 1000),
+                  static_cast<unsigned>(total));
+}
+
+// Read-only listing of a card folder (names only), through the SD task.
+bool listJob(void *p)
+{
+    const char *dir = static_cast<const char *>(p);
+    DIR *d          = opendir(dir);
+    if (!d)
+    {
+        Serial.printf("SR ls %s: none\n", dir);
+        return true;
+    }
+    while (dirent *e = readdir(d))
+        Serial.printf("SR ls %s/%s\n", dir, e->d_name);
+    closedir(d);
+    return true;
+}
+
+void listCard()
+{
+    for (const char *dir : {"/sd/OAE/RAW", "/sd/OAE/STACK", "/sd/OAE/DARK"})
+        sd::job(listJob, const_cast<char *>(dir));
+}
+
+#ifdef OAE_SESSIONTEST_FILECHECK
+// Downloads one file over loopback (raw socket): status, bytes, seconds, whether the chunked end came; halfway it
+// asks GET /api/sd on another connection and times it (the httpd task must stay free during a download).
+void download(const char *rel)
+{
+    const int fd = selftest::dial(80, 10000);
+    if (fd < 0)
+        return void(Serial.printf("SR file %s: no connection\n", rel));
+    char req[256];
+    std::snprintf(req, sizeof(req), "GET /api/cam/file?path=%s HTTP/1.1\r\nHost: %s\r\n\r\n", rel, selftest::host());
+    selftest::sendStr(fd, req);
+    char head[512];
+    selftest::readHead(fd, head, sizeof(head));
+    int status = 0;
+    std::sscanf(head, "HTTP/1.1 %d", &status);
+    static uint8_t buf[4096];
+    uint64_t total = 0;
+    uint8_t tail[5] = {};
+    const uint32_t t0 = millis();
+    bool probed = false;
+    for (;;)
+    {
+        const size_t n = selftest::readN(fd, buf, sizeof(buf));
+        if (n == 0)
+            break;
+        total += n;
+        for (size_t i = 0; i < n; ++i)
+        {
+            std::memmove(tail, tail + 1, 4);
+            tail[4] = buf[i];
+        }
+        if (!probed && total > 4u * 1024 * 1024)
+        {
+            probed = true;
+            Resp r;
+            const uint32_t p0 = millis();
+            get("/api/sd", r);
+            Serial.printf("SR file probe: GET /api/sd -> %d in %lu ms during the download\n", r.status,
+                          static_cast<unsigned long>(millis() - p0));
+        }
+        if (!std::memcmp(tail, "0\r\n\r\n", 5))
+            break;
+    }
+    ::close(fd);
+    const uint32_t ms = millis() - t0;
+    Serial.printf("SR file %s -> %d, %llu bytes (chunked), %lu ms, %.2f MB/s, end %s\n", rel, status,
+                  static_cast<unsigned long long>(total), static_cast<unsigned long>(ms),
+                  ms ? total / 1048.576 / ms : 0.0, !std::memcmp(tail, "0\r\n\r\n", 5) ? "ok" : "MISSING");
+}
+
+void fileCheck()
+{
+    download("OAE/RAW/S0012_NIGHTTEST_0.5s_x3/session.txt");
+    download("OAE/STACK/S0012_NIGHTTEST_0.5s_x3_stack.jpg");
+    download("OAE/RAW/S0012_NIGHTTEST_0.5s_x3/S0012_NIGHTTEST_0.5s_x3_0001.fits");
+    download("OAE/STACK/S0012_NIGHTTEST_0.5s_x3_stack.fits");
+    download("OAE/DARK/0.5s_g1_dark.fits");
+    download("OAE/STACK/nothere.jpg");
+    download("OAE/RAW/../x.fits");
+    Serial.println("SR DONE");
+}
+#endif
+
+#ifdef OAE_SESSIONTEST_CLEANUP
+// Removes the bench's own data only: names with "_NIGHTTEST_" in /OAE/RAW (folders and their files) and /OAE/STACK,
+// and the lit-room master dark /OAE/DARK/0.5s_g1_dark.fits. Never anything else.
+bool cleanJob(void *)
+{
+    for (const char *top : {"/sd/OAE/RAW", "/sd/OAE/STACK"})
+    {
+        DIR *d = opendir(top);
+        if (!d)
+            continue;
+        static char names[24][64];  // static: the SD task stack is small
+        int n = 0;
+        while (dirent *e = readdir(d))
+            if (std::strstr(e->d_name, "_NIGHTTEST_") && n < 24)
+                std::snprintf(names[n++], sizeof(names[0]), "%s", e->d_name);
+        closedir(d);
+        for (int i = 0; i < n; ++i)
+        {
+            char path[160];
+            std::snprintf(path, sizeof(path), "%s/%s", top, names[i]);
+            if (DIR *sub = opendir(path))
+            {
+                static char files[40][80];
+                int m = 0;
+                while (dirent *e = readdir(sub))
+                    if (m < 40)
+                        std::snprintf(files[m++], sizeof(files[0]), "%s", e->d_name);
+                closedir(sub);
+                for (int k = 0; k < m; ++k)
+                {
+                    char f[256];
+                    std::snprintf(f, sizeof(f), "%s/%s", path, files[k]);
+                    Serial.printf("SR rm %s -> %d\n", f, std::remove(f));
+                }
+                Serial.printf("SR rmdir %s -> %d\n", path, rmdir(path));
+            }
+            else
+                Serial.printf("SR rm %s -> %d\n", path, std::remove(path));
+        }
+    }
+    Serial.printf("SR rm /sd/OAE/DARK/0.5s_g1_dark.fits -> %d\n", std::remove("/sd/OAE/DARK/0.5s_g1_dark.fits"));
+    return true;
+}
+
+// Reads `cap` bytes of a card file from `off` (SD job).
+struct PartJob
+{
+    const char *path;
+    long off;
+    uint8_t *buf;
+    size_t cap;
+    size_t len;
+    long size;
+};
+bool partJob(void *p)
+{
+    auto *j = static_cast<PartJob *>(p);
+    FILE *f = std::fopen(j->path, "rb");
+    if (!f)
+        return false;
+    std::fseek(f, 0, SEEK_END);
+    j->size = std::ftell(f);
+    std::fseek(f, j->off, SEEK_SET);
+    j->len = std::fread(j->buf, 1, j->cap, f);
+    std::fclose(f);
+    return true;
+}
+
+// The stack JPEG of a session: size from SOF0, the end marker, then the bytes as hex lines ("SR JPG <offset> <hex>")
+// for a decoder on the PC. Read in 48 KB parts (no big buffer).
+void checkJpeg(const char *rel)
+{
+    char path[160];
+    std::snprintf(path, sizeof(path), "/sd/%s", rel);
+    constexpr size_t kPart = 48 * 1024;
+    auto *buf = static_cast<uint8_t *>(heap_caps_malloc(kPart, MALLOC_CAP_SPIRAM));
+    PartJob j{path, 0, buf, kPart, 0, 0};
+    if (!buf || !sd::job(partJob, &j))
+        return void(Serial.printf("SR jpeg %s: cannot read\n", rel));
+    int w = 0, h = 0;
+    for (size_t i = 0; i + 9 < j.len; ++i)
+        if (buf[i] == 0xFF && buf[i + 1] == 0xC0)
+        {
+            h = buf[i + 5] << 8 | buf[i + 6];
+            w = buf[i + 7] << 8 | buf[i + 8];
+            break;
+        }
+    const long size = j.size;
+    char line[160];
+    uint8_t last[2] = {};
+    for (long off = 0; off < size; off += kPart)
+    {
+        PartJob q{path, off, buf, kPart, 0, 0};
+        if (!sd::job(partJob, &q) || q.len == 0)
+            break;
+        for (size_t o = 0; o < q.len; o += 64)
+        {
+            int n = std::snprintf(line, sizeof(line), "SR JPG %lu ", static_cast<unsigned long>(off + o));
+            for (size_t i = o; i < o + 64 && i < q.len; ++i)
+                n += std::snprintf(line + n, sizeof(line) - n, "%02X", buf[i]);
+            Serial.println(line);
+        }
+        last[0] = q.len >= 2 ? buf[q.len - 2] : last[1];
+        last[1] = buf[q.len - 1];
+    }
+    Serial.printf("SR JPG END %ld\n", size);
+    Serial.printf("SR jpeg %s: %ld bytes, SOF %dx%d, EOI %s\n", rel, size, w, h,
+                  last[0] == 0xFF && last[1] == 0xD9 ? "ok" : "MISSING");
+    heap_caps_free(buf);
+}
+
+void cleanupRun()
+{
+    Resp r;
+    char b[320];
+    listCard();
+    sd::job(cleanJob, nullptr);
+    listCard();
+    // A short session for the colour JPEG, checked, then removed like the rest.
+    const int st = post("/api/cam/session", "{\"exp\":0.5,\"count\":3,\"gain\":1,\"target\":\"NIGHTTEST\"}", r);
+    body(r, b, sizeof(b));
+    Serial.printf("SR session -> %d %s\n", st, b);
+    if (st == 202 && waitSession(b, sizeof(b), 900000))
+    {
+        char stack[96];
+        bool found = false;
+        if (jsonFlatString(b, std::strlen(b), "stack", stack, sizeof(stack), found) && stack[0])
+            checkJpeg(stack);
+    }
+    else
+        Serial.printf("SR session FAILED: %s\n", b);
+    streamFor(3000);
+    sd::job(cleanJob, nullptr);
+    sd::refreshFreeSpace();
+    vTaskDelay(pdMS_TO_TICKS(2000));
+    get("/api/sd", r);
+    body(r, b, sizeof(b));
+    Serial.printf("SR card %s\n", b);
+    listCard();
+    Serial.println("SR DONE");
+}
+#endif
+
+void nightRun()
+{
+    Resp r;
+    char b[320];
+#ifdef OAE_SESSIONTEST_CLEANUP
+    return cleanupRun();
+#endif
+    listCard();
+#ifdef OAE_SESSIONTEST_FILECHECK
+    return fileCheck();
+#endif
+    streamFor(60000);
+    for (const char *req : kNightRuns)
+    {
+        const int st = post("/api/cam/session", req, r);
+        body(r, b, sizeof(b));
+        Serial.printf("SR session %s -> %d %s\n", req, st, b);
+        if (st != 202)
+            continue;
+        char id[48];
+        bool found = false;
+        jsonFlatString(b, std::strlen(b), "id", id, sizeof(id), found);
+        const uint32_t t0 = millis();
+        const bool ok     = waitSession(b, sizeof(b), 3600000);
+        Serial.printf("SR session %s %s in %lu s: %s\n", id, ok ? "ok" : "FAILED",
+                      static_cast<unsigned long>((millis() - t0) / 1000), b);
+        streamFor(3000);  // the live view is back
+    }
+    get("/api/sd", r);
+    body(r, b, sizeof(b));
+    Serial.printf("SR card %s\n", b);
+    Serial.println("SR DONE");
+}
+#endif
+
 void run(void *)
 {
     netview::View v{};
@@ -183,6 +513,12 @@ void run(void *)
     }
 start:
     vTaskDelay(pdMS_TO_TICKS(2000));
+#ifdef OAE_SESSIONTEST_NOFORMAT
+    Serial.printf("SR START host %s, no-format night run, %u sessions\n", dotted,
+                  static_cast<unsigned>(sizeof(kNightRuns) / sizeof(kNightRuns[0])));
+    nightRun();
+    vTaskDelete(nullptr);
+#endif
     Serial.printf("SR START host %s, %u runs\n", dotted, static_cast<unsigned>(sizeof(kRuns) / sizeof(kRuns[0])));
     if (!format())
     {

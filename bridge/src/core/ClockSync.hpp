@@ -1,0 +1,55 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+// The Robin's clock from SNTP when no phone sets it (docs/architecture.md "Time sources"). Once per bridge boot, after
+// SNTP has the time (the station is online): if the Robin's date and time were both never set since its boot (`:XU`
+// fields 2 and 3 are 0) and no client sent `:SC`, `:SL` or `:SG` since the bridge booted, the bridge sets the Robin's
+// local date and time (`:SC`, `:SL`) from UTC and the Robin's own stored UTC offset (`:GG#`). It never sends `:SG`: the
+// bridge knows no time zone, and the offset the phone or the LCD set last stays in the Robin's EEPROM. A clock someone
+// set (phone, LCD, Stellarium) is never touched, nor one under a Sync (`:XU` `synced` 1: a new clock would shift the
+// alignment; it ends for this boot); while the mount tracks or moves (`state` not 0) the step waits for a later read. Every command goes as the bridge's own (client 0), one at a time,
+// only while the arbiter is idle; an unanswered or refused one is sent again after cfg::kClockRetryMs (no cap: one
+// command every 30 s while the Robin is away costs nothing).
+namespace bridge
+{
+struct Civil
+{
+    int year, month, day, hour, minute, second;
+};
+Civil civilOf(int64_t unixSec);  // proleptic Gregorian, UTC (no gmtime_r on the host build)
+
+bool parseGg(const char *reply, size_t n, int &hoursToUtc);           // ":GG#" "-03#" -> -3 (local = UTC - hours)
+bool parseXuClock(const char *reply, size_t n, bool &date, bool &time);  // ":XU#" fields 2 and 3
+// ":XU#" fields 1 and 4: the state (0 idle, 1 tracking, ...) and synced.
+bool parseXuSync(const char *reply, size_t n, int &state, bool &synced);
+
+class ClockSync
+{
+  public:
+    enum class State : uint8_t { Wait, Xu, Gg, Date, Time, Done, Skipped };
+
+    // The command due now, written to out (its length), or 0. Call only while the arbiter is idle and submit the result
+    // as client 0. utcMs: the SNTP time in ms since 1970, 0 until SNTP has synced. clientClock: a client sent a clock
+    // command since boot (Arbiter::clientClock), which ends this for good.
+    size_t next(int64_t utcMs, bool clientClock, uint32_t nowMs, char *out, size_t cap);
+    void reply(const char *p, size_t n, uint32_t nowMs);  // the reply to the command next() gave last
+    void noReply(uint32_t nowMs);                         // that command got none (the arbiter gave up)
+    bool awaiting() const { return awaiting_; }
+    // The Xu step sends no command of its own: it waits for a fresh reply of the bridge's :XU# poll (main.cpp), given to
+    // reply() (its loss to noReply()).
+    bool wantsXu() const { return awaiting_ && state_ == State::Xu; }
+    State state() const { return state_; }
+
+  private:
+    void retry(uint32_t nowMs);
+
+    State state_   = State::Wait;
+    bool awaiting_ = false;
+    bool waitSet_  = false;  // retryMs_ holds a time to wait for
+    uint32_t retryMs_ = 0;
+    int gg_       = 0;
+    int64_t day_  = 0;  // the local day (days since 1970) the :SC carried
+};
+}  // namespace bridge

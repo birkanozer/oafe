@@ -65,7 +65,10 @@ async function applySite(p) {
   const a = await send(":St" + (p.lat < 0 ? "-" : "+") + dm(p.lat, 2) + "#");
   const b = await send(":Sg" + (p.lon > 0 ? "-" : "+") + dm(p.lon, 3) + "#");
   $("suMsg").textContent = a === "1" && b === "1" ? t("suApplied") : t("refused");
-  if (p.alt != null) try { localStorage.setItem("oae-alt", String(p.alt)); } catch (e) { /* not kept */ }
+  try { // full precision for the plane look angles (the mount keeps whole arc-minutes)
+    localStorage.setItem("oae-site", JSON.stringify({ lat: p.lat, lon: p.lon }));
+    if (p.alt != null) localStorage.setItem("oae-alt", String(p.alt));
+  } catch (e) { /* not kept */ }
   emit("siteChanged");
 }
 $("suYes").onclick = async () => {
@@ -167,7 +170,7 @@ async function loadRows() {
 }
 function renderRows() {
   const tr = getLang() === "tr" ? 1 : 0;
-  for (const [g, box] of [["S", "rowsS"], ["N", "rowsN"], ["L", "rowsL"]])
+  for (const [g, box] of [["S", "rowsS"], ["N", "rowsN"], ["L", "rowsL"], ["M", "rowsM"]])
     $(box).replaceChildren(...S.rows.filter((r) => r.group === g).map((r) => {
       let input;
       if (r.type === "I") {
@@ -190,16 +193,18 @@ async function setRow(r, input) {
   const back = parseInt(await send(":XCG" + r.id + "#"), 10);
   if (!isNaN(back)) r.value = back;
   input.value = r.type === "I" ? (r.value / k).toFixed(r.dec) : r.value;
-  $({ N: "netMsg", L: "lvMsg" }[r.group] || "rowsMsg").textContent = ok ? t("savedRow") : t("refusedRow", r.min / k, r.max / k);
+  $({ N: "netMsg", L: "lvMsg", M: "motMsg" }[r.group] || "rowsMsg").textContent = ok ? t("savedRow") : t("refusedRow", r.min / k, r.max / k);
   emit("rows");
 }
 
-// ---- Level: the MPU-6050 on the RA housing (:XLGS#, :XLR#, :XLA#, :XLH#, :XLC<alt>#, docs/lx200-extensions.md) ----
-let lv = null; // {sensor, alt, ra, temp, run, result} from the last :XLGS#
+// ---- Level: the MPU-6050 on the RA housing (:XLGS#, :XLR#, :XLA#, :XLH#, :XLD#, :XLC<alt>#, :XLCD#,
+// docs/lx200-extensions.md); the optional DEC sensor adds decSensor and dec (absent from older firmware: 0) ----
+let lv = null; // {sensor, alt, ra, temp, run, result, decSensor, dec} from the last :XLGS#
 async function pollLevel() {
   if (S.page !== "settings" || sub !== "setup" || !link.up) return;
   const f = ((await send(":XLGS#")) || "").split(",");
-  lv = f.length >= 6 ? { sensor: +f[0], alt: +f[1], ra: +f[2], temp: +f[3], run: +f[4], result: +f[5] } : null;
+  lv = f.length >= 6 ? { sensor: +f[0], alt: +f[1], ra: +f[2], temp: +f[3], run: +f[4], result: +f[5],
+    decSensor: +(f[6] || 0), dec: +(f[7] || 0) } : null;
   renderLevel();
 }
 function renderLevel() {
@@ -209,10 +214,15 @@ function renderLevel() {
     [t("lvSensor"), lv ? t("lvSensors")[lv.sensor] || "-" : "-"],
     [t("lvPolarNow"), ok ? fmtDeg(lv.alt, 2) + (s ? " (" + t("suPolar") + " " + fmtDeg(Math.abs(s.lat), 2) + ")" : "") : "-"],
     [t("lvRaAngle"), ok ? fmtDeg(lv.ra, 1) : "-"], [t("lvTemp"), lv && lv.sensor ? lv.temp + " °C" : "-"],
+    [t("lvDecAngle"), !lv || !lv.decSensor ? t("lvSensors")[0] : lv.decSensor === 1 ? fmtDeg(lv.dec, 1) : t("lvSensors")[2]],
     [t("lvLast"), word],
   ]);
   const can = link.up && ok && !lv.run && L.idle() && L.noFault();
   for (const id of ["lvSeq", "lvAlt", "lvRa"]) $(id).disabled = !can;
+  const dec = !!lv && lv.decSensor === 1;
+  $("lvDec").hidden = $("lvDecCal").hidden = !lv || !lv.decSensor; // only with the DEC sensor fitted
+  $("lvDec").disabled = !(can && dec);
+  $("lvDecCal").disabled = !(link.up && ok && dec && !lv.run && L.idle());
   $("lvCal").querySelector("button").disabled = !(link.up && ok && !lv.run && L.idle());
 }
 async function startLevel(cmd) {
@@ -224,6 +234,14 @@ async function startLevel(cmd) {
 $("lvSeq").onclick = () => startLevel(":XLR#");
 $("lvAlt").onclick = () => startLevel(":XLA#");
 $("lvRa").onclick = () => startLevel(":XLH#");
+$("lvDec").onclick = () => startLevel(":XLD#");
+$("lvDecCal").onclick = async () => {
+  if (!(await ask(t("lvAskDecCal"), t("lvDecCal")))) return;
+  const r = await send(":XLCD#");
+  await pollLevel();
+  $("lvMsg").textContent = r === "1" ? t("lvCalOk") : t("lvRefused", lv ? t("lvRes")[lv.result] : "?");
+  if (r === "1") loadRows(); // the new DEC zero
+};
 $("lvCal").onsubmit = async (e) => {
   e.preventDefault();
   const v = parseFloat(String($("lvKnown").value).replace(",", "."));

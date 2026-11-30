@@ -1,7 +1,7 @@
 // Point: RA/Dec editors, catalog search, the confirm card (Alt, Az, Sun distance) and GO / SYNC.
-import { t, getLang } from "./text.js";
+import { t, getLang, errText } from "./text.js";
 import { send } from "./lx.js";
-import { $, S, L, on, el, fillGrid, fmtDeg } from "./ui.js";
+import { $, S, L, on, el, fillGrid, fmtDeg, stopMark, stopped } from "./ui.js";
 import * as A from "./astro.js";
 import { OBJECTS } from "./catalog.js";
 
@@ -82,19 +82,22 @@ function renderConfirm() {
 }
 
 // :MS# refusals (docs/lx200-extensions.md), the firmware's and the bridge's own.
-const MS_REPLY = {
+export const MS_REPLY = {
   "1Driver fault": "msFault", "1Set date and time first": "bClock", "1Invalid target": "msInvalid",
   "1Too close to the Sun": "wSun", "1Below minimum altitude": "msLow", "1Queue full": "msQueue", "1Stopped": "msStopped",
   "1Target expired": "msExpired",
 };
-async function setTarget(p) {
-  return (await send(":Sr" + A.fmtRa(p.ra) + "#")) === "1" && (await send(":Sd" + A.fmtDec(p.dec) + "#")) === "1";
+// m: the caller's stopMark(); a STOP since sends nothing more (false).
+export async function setTarget(p, m) {
+  return !stopped(m) && (await send(":Sr" + A.fmtRa(p.ra) + "#")) === "1" && !stopped(m) &&
+    (await send(":Sd" + A.fmtDec(p.dec) + "#")) === "1" && !stopped(m);
 }
 $("ptGo").onclick = async () => {
   if (!target) return;
   const p = target.get(A.jdOf(new Date()));
   $("ptMsg").textContent = "…";
-  if (!(await setTarget(p))) return void ($("ptMsg").textContent = t("ptRefused"));
+  const m = stopMark();
+  if (!(await setTarget(p, m))) return void ($("ptMsg").textContent = stopped(m) ? t("fail", errText("stopped")) : t("ptRefused"));
   const r = await send(":MS#");
   $("ptMsg").textContent = r === "0" ? t("msOk", target.name) : r === null ? t("noReply") :
     MS_REPLY[r] ? t(MS_REPLY[r]) : t("msOther", r.slice(1));

@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Signs bridge release images (docs/architecture.md section 6 "Phone updates").
+
+The bridge accepts a new image only with an Ed25519 signature over SHA-512("oae-bridge " + version + NUL +
+SHA-512(file)), checked against the public key built into the firmware (cfg::kReleasePubKey in
+bridge/include/BridgeConfig.hpp); the version is the image's own marker (OAE_BRIDGE_VERSION=..., from
+bridge/src/core/Version.hpp), so an old image cannot pass as a new one (the bridge refuses images not newer than
+itself). The private key never enters the repo: by default it lives in ~/.oae-keys/bridge-release-ed25519.pem (or
+$OAE_RELEASE_KEY).
+
+  python tools/sign_release.py sign bridge-firmware.bin   writes bridge-firmware.bin.sig ("<version>:<128 hex>" +
+                                                          newline), after checking the key matches the firmware's
+                                                          public key and the image's version marker
+  python tools/sign_release.py verify bridge-firmware.bin checks bridge-firmware.bin.sig against the firmware's key
+  python tools/sign_release.py pubkey                     prints the public key (C array) and its SHA-256 fingerprint
+  python tools/sign_release.py genkey                     creates a new key; refuses to overwrite one
+
+Needs the `cryptography` package; PlatformIO's esptool ships one (.pio-core/packages/tool-esptoolpy/_contrib).
+Run it with the repo's Python: .venv/Scripts/python.exe tools/sign_release.py ...
+"""
+import argparse
+import hashlib
+import os
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG = ROOT / "bridge" / "include" / "BridgeConfig.hpp"
+DEFAULT_KEY = Path(os.environ.get("OAE_RELEASE_KEY", Path.home() / ".oae-keys" / "bridge-release-ed25519.pem"))
+
+try:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+except ImportError:
+    sys.path.insert(0, str(ROOT / ".pio-core" / "packages" / "tool-esptoolpy" / "_contrib"))
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+    except ImportError:
+        sys.exit("sign_release: the 'cryptography' package is missing (expected in PlatformIO's tool-esptoolpy/_contrib)")
+
+
+def raw_public(key):
+    return key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+
+def load_key(path):
+    try:
+        key = serialization.load_pem_private_key(Path(path).read_bytes(), password=None)
+    except FileNotFoundError:
+        sys.exit(f"sign_release: no key at {path}")
+    if not isinstance(key, Ed25519PrivateKey):
+        sys.exit(f"sign_release: {path} is not an Ed25519 key")
+    return key
+
+
+def firmware_public():
+    """cfg::kReleasePubKey from BridgeConfig.hpp, as 32 bytes."""
+    m = re.search(r"kReleasePubKey\[32\]\s*=\s*\{([^}]*)\}", CONFIG.read_text(encoding="utf-8"))
+    if not m:
+        sys.exit(f"sign_release: kReleasePubKey not found in {CONFIG}")
+    b = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})", m.group(1)))
+    if len(b) != 32:
+        sys.exit("sign_release: kReleasePubKey is not 32 bytes")
+    return b
+
+
+def c_array(pub):
+    rows = [", ".join(f"0x{v:02x}" for v in pub[i:i + 16]) for i in (0, 16)]
+    return "{" + ",\n ".join(rows) + "}"
+
+
+def fingerprint(pub):
+    return hashlib.sha256(pub).hexdigest()
+
+
+def signed_message(version, data):
+    """What is signed (core/ImageSig signedMessage): SHA-512("oae-bridge " + version + NUL + SHA-512(data))."""
+    return hashlib.sha512(b"oae-bridge " + version.encode("ascii") + bytes(1) + hashlib.sha512(data).digest()).digest()
+
+
+def sign_bytes(key, data, version):
+    return key.sign(signed_message(version, data))
+
+
+def verify_bytes(pub, data, sig, version):
+    try:
+        Ed25519PublicKey.from_public_bytes(pub).verify(sig, signed_message(version, data))
+        return True
+    except Exception:
+        return False
+
+
+VERSION_RE = re.compile(rb"OAE_BRIDGE_VERSION=([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})\x00")
+
+
+def image_version(data):
+    """The version marker built into the image (net/Update.cpp); exactly one."""
+    found = VERSION_RE.findall(data)
+    if len(found) != 1:
+        sys.exit(f"sign_release: {len(found)} version markers in the image (expected 1): not a bridge build?")
+    return found[0].decode("ascii")
+
+
+def source_version():
+    m = re.search(r'#define OAE_BRIDGE_VERSION "([^"]+)"', (ROOT / "bridge" / "src" / "core" / "Version.hpp").read_text(encoding="utf-8"))
+    return m.group(1) if m else None
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", choices=["sign", "verify", "pubkey", "genkey"])
+    ap.add_argument("file", nargs="?", help="image to sign or verify")
+    ap.add_argument("--key", default=str(DEFAULT_KEY), help=f"private key (default {DEFAULT_KEY})")
+    a = ap.parse_args()
+
+    if a.cmd == "genkey":
+        path = Path(a.key)
+        if path.exists():
+            sys.exit(f"sign_release: {path} exists; not overwritten")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        key = Ed25519PrivateKey.generate()
+        pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(pem)
+        pub = raw_public(key)
+        print(f"key written to {path} (keep it out of the repo, back it up offline)")
+        print(f"kReleasePubKey[32] = {c_array(pub)};")
+        print(f"fingerprint (SHA-256 of the public key): {fingerprint(pub)}")
+        return
+
+    if a.cmd == "pubkey":
+        pub = raw_public(load_key(a.key))
+        print(f"kReleasePubKey[32] = {c_array(pub)};")
+        print(f"fingerprint (SHA-256 of the public key): {fingerprint(pub)}")
+        print("matches BridgeConfig.hpp" if pub == firmware_public() else "DOES NOT match BridgeConfig.hpp")
+        return
+
+    if not a.file:
+        sys.exit("sign_release: name the image file")
+    data = Path(a.file).read_bytes()
+    if not data or data[0] != 0xE9:
+        sys.exit(f"sign_release: {a.file} is not an ESP app image")
+    sig_path = Path(a.file + ".sig")
+
+    version = image_version(data)
+    if a.cmd == "sign":
+        key = load_key(a.key)
+        if raw_public(key) != firmware_public():
+            sys.exit("sign_release: this key does not match kReleasePubKey in BridgeConfig.hpp; bridges would refuse it")
+        if version != source_version():
+            sys.exit(f"sign_release: the image says {version}, Version.hpp says {source_version()}: rebuild first")
+        sig = sign_bytes(key, data, version)
+        assert verify_bytes(firmware_public(), data, sig, version)
+        sig_path.write_text(f"{version}:{sig.hex()}\n", encoding="ascii", newline="\n")
+        print(f"{sig_path}: signed {len(data)} bytes as {version}, key {fingerprint(raw_public(key))[:16]}")
+        return
+
+    try:
+        sig_ver, sig_hex = sig_path.read_text(encoding="ascii").strip().split(":")
+        sig = bytes.fromhex(sig_hex)
+    except (FileNotFoundError, ValueError):
+        sys.exit(f"sign_release: {sig_path} missing or not <version>:<hex>")
+    if sig_ver != version or len(sig) != 64 or not verify_bytes(firmware_public(), data, sig, version):
+        sys.exit(f"sign_release: {sig_path} does NOT verify against BridgeConfig.hpp's key and the image's version")
+    print(f"{sig_path}: good signature for {len(data)} bytes, version {version}")
+
+
+if __name__ == "__main__":
+    main()

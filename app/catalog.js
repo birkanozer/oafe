@@ -1,6 +1,8 @@
 // Offline catalog: the Messier objects and about a hundred bright stars, J2000 (precess with astro.js before a GoTo).
-// Typed from memory of the SEDS Messier list and Hipparcos-based bright star lists (0.1 min for Messier, 0.1 s / 1" for
-// stars), not checked row by row against a reference: tools/astro_check.html covers 14 known separations (about 25 rows). Row: id|English name|Turkish name|type|RA "h m s"|Dec "d m s"|magnitude. Empty Turkish = the English one.
+// Checked row by row on 2026-11-30. Stars: Hipparcos (VizieR I/239, moved to J2000 by proper motion) and the IAU WGSN
+// star-name list (names and HIP numbers); all within 2", magnitudes within 0.1. Messier: positions from OpenNGC (NED/SIMBAD
+// based, CC-BY-SA 4.0 data, only read here), magnitudes from the Wikipedia Messier table and OpenNGC V. M20: Trifid centre
+// (SIMBAD) rather than the NGC 6514 point. Positions are 0.1 min / 1'; mags of clusters differ by source. Row: id|English name|Turkish name|type|RA "h m s"|Dec "d m s"|magnitude. Empty Turkish = the English one.
 // Types: gx galaxy, gc globular cluster, oc open cluster, neb nebula, pn planetary nebula, sn supernova remnant,
 // ds double star, ast asterism or star cloud, star.
 const M = `M1|Crab Nebula|Yengeç Bulutsusu|sn|05 34.5|+22 01|8.4
@@ -8,9 +10,9 @@ M2|||gc|21 33.5|-00 49|6.5
 M3|||gc|13 42.2|+28 23|6.2
 M4|||gc|16 23.6|-26 32|5.6
 M5|||gc|15 18.6|+02 05|5.6
-M6|Butterfly Cluster|Kelebek Kümesi|oc|17 40.1|-32 13|4.2
-M7|Ptolemy Cluster|Ptolemy Kümesi|oc|17 53.9|-34 49|3.3
-M8|Lagoon Nebula|Lagün Bulutsusu|neb|18 03.8|-24 23|6.0
+M6|Butterfly Cluster|Kelebek Kümesi|oc|17 40.3|-32 15|4.2
+M7|Ptolemy Cluster|Ptolemy Kümesi|oc|17 53.9|-34 48|3.3
+M8|Lagoon Nebula|Lagün Bulutsusu|neb|18 03.7|-24 23|5.8
 M9|||gc|17 19.2|-18 31|7.7
 M10|||gc|16 57.1|-04 06|6.6
 M11|Wild Duck Cluster|Yaban Ördeği Kümesi|oc|18 51.1|-06 16|5.8
@@ -18,17 +20,17 @@ M12|||gc|16 47.2|-01 57|6.7
 M13|Hercules Cluster|Herkül Kümesi|gc|16 41.7|+36 28|5.8
 M14|||gc|17 37.6|-03 15|7.6
 M15|||gc|21 30.0|+12 10|6.2
-M16|Eagle Nebula|Kartal Bulutsusu|neb|18 18.8|-13 47|6.0
+M16|Eagle Nebula|Kartal Bulutsusu|neb|18 18.8|-13 48|6.0
 M17|Omega Nebula|Omega Bulutsusu|neb|18 20.8|-16 11|6.0
-M18|||oc|18 19.9|-17 08|7.5
+M18|||oc|18 20.0|-17 06|7.5
 M19|||gc|17 02.6|-26 16|6.8
-M20|Trifid Nebula|Trifid Bulutsusu|neb|18 02.6|-23 02|6.3
-M21|||oc|18 04.6|-22 30|6.5
+M20|Trifid Nebula|Trifid Bulutsusu|neb|18 02.4|-23 02|6.3
+M21|||oc|18 04.2|-22 29|6.5
 M22|||gc|18 36.4|-23 54|5.1
-M23|||oc|17 56.8|-19 01|6.9
-M24|Sagittarius Star Cloud|Yay Yıldız Bulutu|ast|18 16.9|-18 29|4.6
-M25|||oc|18 31.6|-19 15|4.6
-M26|||oc|18 45.2|-09 24|8.0
+M23|||oc|17 57.1|-18 59|5.5
+M24|Sagittarius Star Cloud|Yay Yıldız Bulutu|ast|18 16.9|-18 31|4.6
+M25|||oc|18 31.8|-19 07|4.6
+M26|||oc|18 45.3|-09 23|8.0
 M27|Dumbbell Nebula|Dambıl Bulutsusu|pn|19 59.6|+22 43|7.4
 M28|||gc|18 24.5|-24 52|6.8
 M29|||oc|20 23.9|+38 31|7.1
@@ -36,25 +38,25 @@ M30|||gc|21 40.4|-23 11|7.2
 M31|Andromeda Galaxy|Andromeda Gökadası|gx|00 42.7|+41 16|3.4
 M32|||gx|00 42.7|+40 52|8.1
 M33|Triangulum Galaxy|Üçgen Gökadası|gx|01 33.9|+30 39|5.7
-M34|||oc|02 42.0|+42 47|5.5
-M35|||oc|06 08.9|+24 20|5.3
-M36|||oc|05 36.1|+34 08|6.3
-M37|||oc|05 52.4|+32 33|6.2
-M38|||oc|05 28.4|+35 50|7.4
-M39|||oc|21 32.2|+48 26|4.6
-M40|Winnecke 4||ds|12 22.4|+58 05|8.4
-M41|||oc|06 46.0|-20 44|4.5
-M42|Orion Nebula|Orion Bulutsusu|neb|05 35.4|-05 27|4.0
-M43|De Mairan's Nebula||neb|05 35.6|-05 16|9.0
-M44|Beehive Cluster|Arı Kovanı Kümesi|oc|08 40.1|+19 59|3.7
-M45|Pleiades|Ülker|oc|03 47.0|+24 07|1.6
+M34|||oc|02 42.1|+42 45|5.5
+M35|||oc|06 09.1|+24 20|5.3
+M36|||oc|05 36.3|+34 08|6.3
+M37|||oc|05 52.3|+32 33|6.2
+M38|||oc|05 28.7|+35 51|7.4
+M39|||oc|21 31.8|+48 26|4.6
+M40|Winnecke 4||ds|12 22.3|+58 05|8.4
+M41|||oc|06 46.0|-20 45|4.5
+M42|Orion Nebula|Orion Bulutsusu|neb|05 35.3|-05 23|4.0
+M43|De Mairan's Nebula||neb|05 35.5|-05 16|9.0
+M44|Beehive Cluster|Arı Kovanı Kümesi|oc|08 40.4|+19 40|3.7
+M45|Pleiades|Ülker|oc|03 47.5|+24 06|1.6
 M46|||oc|07 41.8|-14 49|6.1
-M47|||oc|07 36.6|-14 30|4.4
-M48|||oc|08 13.8|-05 48|5.8
+M47|||oc|07 36.6|-14 29|4.4
+M48|||oc|08 13.7|-05 45|5.8
 M49|||gx|12 29.8|+08 00|8.4
-M50|||oc|07 03.2|-08 20|5.9
+M50|||oc|07 02.7|-08 22|5.9
 M51|Whirlpool Galaxy|Girdap Gökadası|gx|13 29.9|+47 12|8.4
-M52|||oc|23 24.2|+61 35|7.3
+M52|||oc|23 24.8|+61 36|7.3
 M53|||gc|13 12.9|+18 10|7.6
 M54|||gc|18 55.1|-30 29|7.6
 M55|||gc|19 40.0|-30 58|6.3
@@ -80,8 +82,8 @@ M74|||gx|01 36.7|+15 47|9.4
 M75|||gc|20 06.1|-21 55|8.5
 M76|Little Dumbbell|Küçük Dambıl|pn|01 42.4|+51 34|10.1
 M77|||gx|02 42.7|-00 01|8.9
-M78|||neb|05 46.7|+00 03|8.3
-M79|||gc|05 24.5|-24 33|7.7
+M78|||neb|05 46.8|+00 05|8.3
+M79|||gc|05 24.2|-24 31|7.7
 M80|||gc|16 17.0|-22 59|7.3
 M81|Bode's Galaxy|Bode Gökadası|gx|09 55.6|+69 04|6.9
 M82|Cigar Galaxy|Puro Gökadası|gx|09 55.8|+69 41|8.4
@@ -95,7 +97,7 @@ M89|||gx|12 35.7|+12 33|9.8
 M90|||gx|12 36.8|+13 10|9.5
 M91|||gx|12 35.4|+14 30|10.2
 M92|||gc|17 17.1|+43 08|6.4
-M93|||oc|07 44.6|-23 52|6.0
+M93|||oc|07 44.5|-23 51|6.0
 M94|||gx|12 50.9|+41 07|8.2
 M95|||gx|10 44.0|+11 42|9.7
 M96|||gx|10 46.8|+11 49|9.2
@@ -105,7 +107,7 @@ M99|||gx|12 18.8|+14 25|9.9
 M100|||gx|12 22.9|+15 49|9.3
 M101|Pinwheel Galaxy|Fırıldak Gökadası|gx|14 03.2|+54 21|7.9
 M102|Spindle Galaxy|İğ Gökadası|gx|15 06.5|+55 46|9.9
-M103|||oc|01 33.2|+60 42|7.4
+M103|||oc|01 33.4|+60 39|7.4
 M104|Sombrero Galaxy|Sombrero Gökadası|gx|12 40.0|-11 37|8.0
 M105|||gx|10 47.8|+12 35|9.3
 M106|||gx|12 19.0|+47 18|8.4

@@ -68,8 +68,11 @@ void Arbiter::submit(ClientId c, const char *cmd, size_t len)
 {
     if (len == 0 || len > kCmd)
         return;
+    if (watch_ && c != 0)
+        watch_(cmd, len);
     if (isStop(cmd, len))  // any id: a STOP is never refused
     {
+        ++stops_;
         dropMotion();  // R15: nothing submitted before it may move after it
         // R20: out at once, even with a reply in flight. The Robin answers strictly in order and a STOP has no reply,
         // so the reply in flight is still framed and goes to its owner.
@@ -77,10 +80,14 @@ void Arbiter::submit(ClientId c, const char *cmd, size_t len)
         if (local_ && len == 3 && std::memcmp(cmd, ":Q#", 3) == 0)
             local_->stopAll();
         noteStop(cmd, len);
+        if (c != 0)
+            ++interventions_;
         return;
     }
     if (c >= kClients)
         return;
+    if (c != 0 && len >= 3 && cmd[1] == 'S' && (cmd[2] == 'C' || cmd[2] == 'L' || cmd[2] == 'G'))
+        clientClock_ = true;  // :SC date, :SL time, :SG UTC offset (not :Sg, the longitude)
     if (local_)
     {
         char r[kCmd];
@@ -189,6 +196,13 @@ void Arbiter::drop(ClientId c)
                 manual_[a] = 0;
                 robin_.write(kQx[2 * a], 4);
             }
+        if (armer_ == c)
+        {
+            const ClientId other = manual_[0] ? manual_[0] : manual_[1];  // c's own were cleared just above
+            armer_               = other;
+            if (other == 0)
+                robin_.write(":XSM0#", 6);  // silent; after the :Qx# ramps above, it ends them and restarts tracking
+        }
         if (focusRun_ == c)
         {
             focusRun_ = 0;
@@ -356,25 +370,30 @@ void Arbiter::flushCanned()
 void Arbiter::dropMotion()
 {
     for (ClientId c = 0; c < kClients; ++c)
+        dropMotionOf(c);
+}
+
+void Arbiter::dropMotionOf(ClientId c)
+{
+    if (c >= kClients)
+        return;
+    Queue &q     = q_[c];
+    uint8_t kept = 0;
+    for (uint8_t i = 0; i < q.count; ++i)
     {
-        Queue &q     = q_[c];
-        uint8_t kept = 0;
-        for (uint8_t i = 0; i < q.count; ++i)
+        Cmd &cmd = q.items[(q.head + i) % kSlots];
+        if (!cmd.canned && isMotion(cmd.text, cmd.len))
         {
-            Cmd &cmd = q.items[(q.head + i) % kSlots];
-            if (!cmd.canned && isMotion(cmd.text, cmd.len))
-            {
-                const Shape s = replyShape(cmd.text, cmd.len);
-                if (s == Shape::None || s == Shape::Unknown)
-                    continue;
-                cmd.canned = s == Shape::GotoReply ? "1Stopped#" : zero(s);
-                if (endsTarget(cmd.text, cmd.len) && held_ && holder_ == c)
-                    held_ = false;  // its GoTo will not come: free the target for the others now
-            }
-            q.items[(q.head + kept++) % kSlots] = cmd;  // kept <= i: compacting forward never overwrites an unread slot
+            const Shape s = replyShape(cmd.text, cmd.len);
+            if (s == Shape::None || s == Shape::Unknown)
+                continue;
+            cmd.canned = s == Shape::GotoReply ? "1Stopped#" : zero(s);
+            if (endsTarget(cmd.text, cmd.len) && held_ && holder_ == c)
+                held_ = false;  // its GoTo will not come: free the target for the others now
         }
-        q.count = kept;
+        q.items[(q.head + kept++) % kSlots] = cmd;  // kept <= i: compacting forward never overwrites an unread slot
     }
+    q.count = kept;
 }
 
 // The hold cap fired: c's queued target ends answer failure in their own shape instead of going out.
@@ -412,18 +431,25 @@ void Arbiter::send(ClientId c, uint32_t now)
     if (dir >= 0)
         jog_[dir] = c;
     if (dir >= 0 || endsManualSlew(cmd.text, cmd.len))
-        manual_[0] = manual_[1] = 0;  // that move ended both slews: their owners' ends must not stop it
+        manual_[0] = manual_[1] = armer_ = 0;  // that move ended both slews and the arming: their owners' ends must not stop it
     const int axis = manualAxis(cmd.text, cmd.len);
     if (axis >= 0)
         manual_[axis] = isMotion(cmd.text, cmd.len) ? c : 0;  // a zero speed halts the axis, whoever set it
-    else if (cmd.len >= 4 && std::memcmp(cmd.text, ":XSM", 4) == 0 && !isMotion(cmd.text, cmd.len))
-        manual_[0] = manual_[1] = 0;  // :XSM with anything but 1 leaves manual mode: both slews end
+    else if (cmd.len >= 4 && std::memcmp(cmd.text, ":XSM", 4) == 0)
+    {
+        if (isMotion(cmd.text, cmd.len))
+            armer_ = c;  // :XSM1#
+        else
+            manual_[0] = manual_[1] = armer_ = 0;  // :XSM with anything but 1 leaves manual mode: both slews end
+    }
     noteStop(cmd.text, cmd.len);  // :Qa# comes this way
     noteFocus(c, cmd.text, cmd.len);  // no local responder: the Robin runs the focus
     if (isMotion(cmd.text, cmd.len))
     {
         motionSent_ = true;
         motionMs_   = now;
+        if (c != 0 && cmd.text[1] != 'F')  // a focus move (to the Robin's focuser) leaves the mount alone
+            ++interventions_;
     }
     if (isTargetSet(cmd.text, cmd.len))
     {

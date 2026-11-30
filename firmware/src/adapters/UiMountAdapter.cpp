@@ -269,6 +269,12 @@ void UiMountAdapter::apply(const core::UiAction &a)
         case Kind::SetSupplyVoltage:
             _mount.applySupplyVoltage(static_cast<uint8_t>(a.a));
             break;
+        case Kind::SetStepsPerDeg:  // stored by the mount (EEPROM, as :XSR/:XSD); the UI mirrors it back
+            if (a.b == 1)
+                _mount.setStepsPerDegree(DEC_STEPS, static_cast<float>(a.a));
+            else
+                _mount.setStepsPerDegree(RA_STEPS, a.a / 10.0f);
+            break;
         default:  // Beep, BeepError, BeepLong
             break;
     }

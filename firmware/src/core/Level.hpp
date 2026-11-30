@@ -9,6 +9,13 @@ namespace core {
 // gravity vector in the sensor frame, the polar-axis elevation is asin(|g_z| / |g|) whatever the RA angle, and the RA
 // angle about the polar axis is atan2(g_x, g_y). |g_z| makes the sensor's z direction (towards or away from the pole)
 // irrelevant; the RA direction this gives is checked against the motor on the first move (LevelRun).
+//
+// Optional DEC sensor: a second MPU-6050 (I2C 0x69) on the DEC body, its z axis along the DEC axis. The same maths gives
+// the DEC angle (levelAngles' raDeg with the DEC zero; raValid = the axis is not near vertical). With RA at home
+// (counterweight down) the DEC axis lies in the meridian plane, so gravity across it points along the meridian whatever
+// the polar-axis elevation: the reading does not change with ALT, and DEC home (the tube along the polar axis, pointing
+// at the pole) reads the same before and after Level ALT. Off RA home it is off by about the RA error * cot(latitude),
+// so Home DEC needs RA within kDecNeedsRaDeg of home (after Home RA: within the tolerance).
 
 struct LevelReading
 {
@@ -39,7 +46,8 @@ enum class LevelMode : uint8_t
     Idle,
     HomeRa,   // RA until the sensor's RA angle is 0, then RA home is set there
     Level,    // ALT until the polar-axis elevation equals the target (|latitude|)
-    Sequence  // HomeRa then Level: the guided startup (the ALT calibration holds at RA home)
+    Sequence,  // HomeRa, HomeDec (with a calibrated DEC sensor), then Level: the guided startup
+    HomeDec    // DEC until the DEC sensor reads 0 (pointing at the pole), then DEC home is set there
 };
 
 // How the last run ended or why it was refused. Wire values of :XLGS <result>.
@@ -59,6 +67,7 @@ enum class LevelResult : uint8_t
 };
 
 constexpr float kLevelHomeDeg = 5.0f;
+constexpr float kDecNeedsRaDeg = 1.0f;  // Home DEC: RA this close to home (about 1.15 deg of DEC error at 41 deg latitude)
 
 // Per-axis limits of a seek.
 struct LevelAxis
@@ -80,6 +89,11 @@ struct LevelInputs
     LevelReading reading;  // the latest average
     bool moving;           // any mount motion (slew, jog, AZ/ALT/Focus, tracking, driver check)
     int32_t raPos, altPos;  // stepper positions (slew microsteps)
+    // The DEC sensor (all zero without one).
+    bool decSensor;
+    uint32_t decSeq;
+    LevelReading decReading;  // raDeg = the DEC angle from the calibrated pole
+    int32_t decPos;
 };
 
 struct LevelCmd
@@ -90,7 +104,9 @@ struct LevelCmd
         MoveRa,     // steps
         MoveAlt,    // steps
         SetRaHome,  // RA home here (sensor RA angle within tolerance of 0)
-        Stop        // a run failed while its own move ran: stop the mount
+        Stop,       // a run failed while its own move ran: stop the mount
+        MoveDec,    // steps
+        SetDecHome  // DEC home here (DEC sensor angle within tolerance of 0)
     } kind = None;
     int32_t steps = 0;
 };
@@ -106,16 +122,18 @@ class LevelRun
     static constexpr float kMaxRaDeg = 120.0f;        // Home RA refuses beyond this (the way may cross the limits)
 
     // idleOk: the mount is idle and no driver fault blocks the axes. targetAltDeg: |latitude| (Level, Sequence).
+    // dec: the DEC axis (HomeDec, and a Sequence with withDec: a calibrated DEC sensor is there).
     // Running when started, else the refusal (also kept as result()).
     LevelResult start(LevelMode mode, const LevelInputs &in, bool idleOk, float targetAltDeg, float tolDeg, const LevelAxis &ra,
-                      const LevelAxis &alt);
+                      const LevelAxis &alt, const LevelAxis &dec = LevelAxis{}, bool withDec = false);
     LevelCmd tick(const LevelInputs &in);
     void abort();  // STOP from any source: Stopped, no more commands
 
     LevelMode mode() const { return _mode; }
     LevelResult result() const { return _result; }
     bool running() const { return _mode != LevelMode::Idle; }
-    bool seekingRa() const { return running() && _ra; }  // a Sequence seeks RA first, then ALT
+    bool seekingRa() const { return running() && _seek == Seek::Ra; }  // a Sequence seeks RA, then DEC, then ALT
+    bool seekingDec() const { return running() && _seek == Seek::Dec; }
 
   private:
     enum class Phase : uint8_t
@@ -124,17 +142,26 @@ class LevelRun
         Measure,
         Moving
     };
+    enum class Seek : uint8_t
+    {
+        Ra,
+        Dec,
+        Alt
+    };
     LevelCmd fail(LevelResult r, bool ownMove = false);
-    void beginAxis(bool ra, const LevelInputs &in);
+    void beginAxis(Seek s, const LevelInputs &in);
     LevelCmd measured(const LevelInputs &in);
-    const LevelAxis &axis() const { return _ra ? _raAxis : _altAxis; }
+    LevelCmd axisDone(const LevelInputs &in);
+    const LevelAxis &axis() const { return _seek == Seek::Ra ? _raAxis : (_seek == Seek::Dec ? _decAxis : _altAxis); }
+    uint32_t seqOf(const LevelInputs &in) const { return _seek == Seek::Dec ? in.decSeq : in.seq; }
 
     LevelMode _mode = LevelMode::Idle;
     LevelResult _result = LevelResult::None;
     Phase _phase = Phase::Settle;
-    bool _ra = true;  // the axis being sought
+    Seek _seek = Seek::Ra;  // the axis being sought
+    bool _withDec = false;  // a Sequence homes DEC between RA and ALT
     float _target = 0, _tol = 0.1f;
-    LevelAxis _raAxis{}, _altAxis{};
+    LevelAxis _raAxis{}, _altAxis{}, _decAxis{};
     float _dir = 1;  // +1, or -1 after the first move went the wrong way
     bool _flipped = false;
     uint8_t _moves = 0;
@@ -143,12 +170,14 @@ class LevelRun
     uint32_t _from = 0;      // phase start
     uint32_t _needSeq = 0;   // Measure: the first reading that counts
     uint32_t _moveMs = 0;    // Moving: timeout
-    int32_t _expRa = 0, _expAlt = 0;  // positions the mount must be at (own moves only)
+    int32_t _expRa = 0, _expAlt = 0, _expDec = 0;  // positions the mount must be at (own moves only)
 };
 
-// :XLGS reply body without the '#': "<sensor>,<alt>,<ra>,<temp>,<run>,<result>" (docs/lx200-extensions.md). sensor 0 none,
-// 1 reading, 2 no usable reading; alt and ra in degrees with two decimals (0.00 unless sensor is 1); temp whole deg C (0
-// without a sensor); run = LevelMode, result = LevelResult. Integer maths only (no float printf on the board).
-size_t formatLevelStatus(char *out, size_t n, uint8_t sensor, float altDeg, float raDeg, int tempC, LevelMode run, LevelResult result);
+// :XLGS reply body without the '#': "<sensor>,<alt>,<ra>,<temp>,<run>,<result>,<decSensor>,<dec>" (docs/lx200-extensions.md).
+// sensor 0 none, 1 reading, 2 no usable reading; alt and ra in degrees with two decimals (0.00 unless sensor is 1); temp
+// whole deg C (0 without a sensor); run = LevelMode, result = LevelResult; decSensor and dec the same for the DEC sensor
+// (dec 0.00 unless decSensor is 1). Integer maths only (no float printf on the board).
+size_t formatLevelStatus(char *out, size_t n, uint8_t sensor, float altDeg, float raDeg, int tempC, LevelMode run, LevelResult result,
+                         uint8_t decSensor = 0, float decDeg = 0.0f);
 
 }  // namespace core

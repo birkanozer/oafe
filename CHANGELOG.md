@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.13.0] - 2026-11-30
+
+### Added
+
+- Plate solving on the bridge: a short RAW exposure matched against Tycho-2 (`OAE/CATALOG/stars.bin`, built by `bridge/tools/make_catalog.py`, copied with a card reader) near the mount's position; Sync and Solve + GoTo again on the Camera page (`/api/cam/solve`).
+- Polar alignment by plate solving: solve, turn RA (limit-checked), solve again; the ALT/AZ error in arcmin with direction hints; Correct ALT once per result through the ALT motor.
+- Autoguiding: calibration against RA/DEC, guide pulses (`:Mg`) from the imaging session's frames or short exposures (`/api/guide`), and a Guide panel with a graph. Any STOP, GoTo, park, home, jog or tracking off ends it.
+- Dark sessions (Session panel "Dark"): master darks in `/OAE/DARK/<exp>s_g<gain>_dark.fits`, subtracted from matching lights.
+- Every stack's JPEG is the full 2556x1920 frame in colour (bilinear demosaic, own baseline JPEG encoder, strip by strip); the phone shows and downloads full-size files (RAW frames, FITS, session.txt) through a chunked `/api/cam/file`.
+- Easy start: Home + level offer, the 3 best of 50 alignment stars plus the Moon and planets with Alt/Az and a compass hint, GoTo, centre (pad or Solve & Sync), SYNC, and a second body with its offset.
+- The bridge sets the Robin's date and time from SNTP over a joined hotspot when no phone set it and the mount is not synced.
+- Planes (experimental): ADS-B (adsb.lol) through the bridge, a list with Alt/Az, and bridge-side plane tracking with strict stops (any STOP, LCD, stale data, low, too fast, flip limit, 3 min).
+- Robin: Settings > Motors (LCD and phone): current, hold, Stealth/Spread, invert, speed and acceleration per motor, and the RA/DEC steps per degree; applied at once and stored (settings block 0xA5, power-cut safe migration).
+- Robin: an optional second MPU-6050 (0x69) on DEC (`:XLD#`, `:XLCD#`); Home + level runs RA, DEC, ALT.
+- Bridge updates from GitHub: Settings > Update checks and installs the latest release over a joined hotspot.
+
+### Changed
+
+- Bridge updates accept only Ed25519-signed images (the release key is kept outside the repo); the offline form takes the `.bin` and its `.sig`; an older or the same version needs a confirm naming both.
+- Updates, their reboot and WiFi scans wait while the mount moves (read from the Robin's `:XU`) and while guiding, plane tracking or a solve runs; phone updates also wait for imaging, stacking and downloads.
+- Sessions drop frames for the first 60 s (the sensor settles); session.txt logs hot pixels per frame.
+- One shared outbound HTTPS slot (GitHub, ADS-B); httpd sockets go from 6 to 5; the bridge has one `:XU#` poller.
+- The offline catalog was checked row by row against Hipparcos, IAU star names and OpenNGC: 31 Messier positions corrected (M44 was 19' off, M25 8.5', M50 8', M45 6.6') and the M8/M23 magnitudes fixed.
+
+### Fixed
+
+- A client that sent only `:XSM1#` and dropped no longer leaves tracking off.
+- A STOP can no longer be followed by a GoTo from Re-centre, Easy start, Point GO or Solve & Sync; the polar turn's Stop writes `:Q#` at once; Sync refuses a stale solve ("moved").
+
 ## [v0.12.0] - 2026-11-30
 
 ### Added

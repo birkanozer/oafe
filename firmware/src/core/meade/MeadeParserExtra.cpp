@@ -304,9 +304,14 @@ void handleExtraLevelLeaf(MeadeResponse &r, const char *leafInput, IMeadeExtraHa
         writeTerminator(r);
         return;
     }
-    if (isExact(leafInput, "H") || isExact(leafInput, "A") || isExact(leafInput, "R"))
+    if (isExact(leafInput, "H") || isExact(leafInput, "A") || isExact(leafInput, "R") || isExact(leafInput, "D"))
     {
-        fillBooleanResponse(r, h.onLevelRun(leafInput[0] == 'H' ? 1 : (leafInput[0] == 'A' ? 2 : 3)));
+        fillBooleanResponse(r, h.onLevelRun(leafInput[0] == 'H' ? 1 : (leafInput[0] == 'A' ? 2 : (leafInput[0] == 'R' ? 3 : 4))));
+        return;
+    }
+    if (isExact(leafInput, "CD"))
+    {
+        fillBooleanResponse(r, h.onLevelCalibrateDec());
         return;
     }
     if (leafInput[0] == 'C')

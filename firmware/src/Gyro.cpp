@@ -154,12 +154,34 @@ angle_t Gyro::getCurrentAngles()
 }
 
     #if BOARD == BOARD_STM32_MKS_ROBIN_E3
-bool Gyro::readRaw(int16_t &ax, int16_t &ay, int16_t &az, int16_t &temp)
+bool Gyro::wake(uint8_t addr)
+{
+    Wire.beginTransmission(addr);
+    Wire.write(MPU6050_REG_WHO_AM_I);
+    if (Wire.endTransmission(true) != 0 || Wire.requestFrom(addr, static_cast<uint8_t>(1)) != 1)
+    {
+        return false;
+    }
+    if (((Wire.read() >> 1) & 0x3F) != 0x34)
+    {
+        return false;
+    }
+    Wire.beginTransmission(addr);
+    Wire.write(MPU6050_REG_PWR_MGMT_1);
+    Wire.write(0);  // Disable sleep, 8 MHz clock
+    Wire.endTransmission(true);
+    Wire.beginTransmission(addr);
+    Wire.write(MPU6050_REG_CONFIG);
+    Wire.write(6);  // 5Hz bandwidth (lowest) for smoothing
+    return Wire.endTransmission(true) == 0;
+}
+
+bool Gyro::readRaw(int16_t &ax, int16_t &ay, int16_t &az, int16_t &temp, uint8_t addr)
 {
     // ACCEL_XOUT_H .. TEMP_OUT_L are 8 consecutive registers, big-endian pairs.
-    Wire.beginTransmission(MPU6050_I2C_ADDR);
+    Wire.beginTransmission(addr);
     Wire.write(MPU6050_REG_ACCEL_XOUT_H);
-    if (Wire.endTransmission(false) != 0 || Wire.requestFrom(static_cast<uint8_t>(MPU6050_I2C_ADDR), static_cast<uint8_t>(8)) != 8)
+    if (Wire.endTransmission(false) != 0 || Wire.requestFrom(addr, static_cast<uint8_t>(8)) != 8)
     {
         return false;
     }

@@ -9,12 +9,14 @@ Firmware and a phone app that run an **OpenAstroExplorer (OAE)** mount from an *
 v1.1** board (STM32F103RC, onboard TMC2209). An **ESP32-S3 CAM** on the telescope bridges the board
 to the phone over WiFi: it runs its own access point (the default) and also joins the strongest saved phone
 hotspot while nobody is on that access point. The app, a phone-first page with a bottom tab bar and STOP always in reach, works with no internet: GoTo from an offline catalog, planets computed on the
-phone, manual jog, a guided startup (an MPU-6050 on the RA axis homes RA and sets the polar axis to the latitude), and
+phone, manual jog, a guided startup (an MPU-6050 on the RA axis homes RA and sets the polar axis to the latitude; then
+Easy start aligns on a bright star and checks on a second one), and
 every motor and gear setting editable and saved on
-the board. With internet it can also track planes from free ADS-B data.
+the board. The camera on the bridge also plate-solves, helps with polar alignment and autoguides. When the bridge has internet (it joined a hotspot with mobile data) it can also list and track planes from
+free ADS-B data (experimental).
 
 Design and roadmap: [docs/architecture.md](docs/architecture.md). Wiring:
-[docs/wiring.md](docs/wiring.md).
+[docs/wiring.md](docs/wiring.md). First night under the sky: [docs/first-night.md](docs/first-night.md).
 
 ## Layout
 
@@ -85,14 +87,44 @@ Own WiFi is **On** by default, so a fresh bridge starts its own access point.
   Otherwise type the site (the board remembers the last one). See `docs/architecture.md` §6.
 - **Clock.** On connect the app sets the board's date, time and UTC offset from the phone when the board has none, and
   silently when it is more than 2 s off while idle and not synced; otherwise it offers the update (it clears a Sync).
+  With no phone, a bridge joined to a hotspot with internet takes UTC from SNTP and sets the board's date and time
+  once per boot, only when nobody has set them since the board booted, never under a Sync and not while the mount tracks; it keeps the board's stored UTC offset (a
+  fresh board shows UTC on the LCD until a phone connects while the mount is idle and not synced: the page then sends its zone). See `docs/architecture.md` §6 "Time sources".
+- **Easy start** (Main menu > Easy start), after the clock and the site are set:
+  1. If the level sensor is fitted and the mount is not homed and levelled, it offers **Home + level** first (or Skip).
+  2. It shows the 3 best alignment stars (or the Moon or a bright planet) now: well up, away from the Sun and the
+     Moon, bright, a short slew, with Alt/Az and a hint such as "low in the SE". Tap one: the mount slews there.
+  3. Centre it on the cross in the live view with the pad (or in the eyepiece), then **SYNC**. With plate solving in
+     the bridge, **Solve & Sync** does that by itself.
+  4. It offers a second star more than 60° away: GoTo, centre, and before its SYNC the page shows how far you had to
+     move it (arc-minutes): that is how good the alignment is. **Finish** skips it.
 - **Home-screen icon.** The app is a bookmark with an icon, not an installed app (plain HTTP cannot be installed).
   iPhone: open it in Safari, Share, Add to Home Screen. Android: in Chrome, ⋮, Add to home screen. The page is a night
   theme (black and dim red) so it does not spoil dark adaptation. Icons: `bridge/tools/make_icon.py` writes
   `app/icon-180.png`.
-- **Updates from the phone, no PC.** The phone page is built into the bridge firmware (gzipped from `app/` at build
-  time), so one file updates everything: put `firmware.bin` (from `pio run -e esp32s3cam`) on the phone, open the app's
-  Update form (or `http://oae.local/update`, a bare uploader that works even if the page is broken), pick the file,
-  upload. The bridge checks the file type, keeps the old image on a wrong one, and reboots after a good one.
+- **Updates from the phone, no PC.** The phone page is built into the bridge firmware, so one image updates
+  everything, and the bridge takes only images signed with the project's release key (anyone on its WiFi could flash
+  it otherwise). Settings > Update shows this bridge's version and the latest GitHub release:
+  - *Online:* join the bridge to a phone hotspot with mobile data (Network page), tap **Check for update**, then
+    **Install vX.Y.Z**. The bridge downloads the release itself, checks the signature and restarts.
+  - *Offline:* download `bridge-firmware.bin` and `bridge-firmware.bin.sig` from the release page onto the phone,
+    pick both in the Update form (or `http://oae.local/update`, a bare uploader that works even if the page is broken)
+    and upload.
+  Either way an unsigned or wrongly signed file is refused and the old version keeps running. A file not newer than
+  the bridge (going back to an older release, or reinstalling the same one) is installed only after you confirm the
+  versions the page shows. The update is refused
+  while the mount moves (GoTo, home, level run, manual slew), autofocus or an imaging session runs, and the restart
+  waits until it stands still. Releases v0.12.0 and older are not signed and cannot be installed this way; a board
+  still on v0.12.0 takes the first signed release from the Update form as before (only the `.bin`). A locally built
+  `firmware.bin` is unsigned: flash it over USB.
+- **Releases (maintainer).** The release key lives outside the repo in `~/.oae-keys/bridge-release-ed25519.pem`
+  (back it up offline; losing it means every bridge needs a USB flash with a new public key). For each release:
+  set `OAE_BRIDGE_VERSION` in `bridge/src/core/Version.hpp` to the tag (without `v`), build,
+  `cp bridge/.pio/build/esp32s3cam/firmware.bin bridge-firmware.bin`, then
+  `.venv/Scripts/python.exe tools/sign_release.py sign bridge-firmware.bin` (writes `bridge-firmware.bin.sig`,
+  `<version>:<hex>`, after checking the key matches `kReleasePubKey` in `bridge/include/BridgeConfig.hpp` and the
+  image's version matches `Version.hpp`), `... verify bridge-firmware.bin`, and attach both files (with
+  `robin-firmware.bin`) to the GitHub release. Do not rebuild after signing.
 - **microSD card.** The app's SD section shows the card's size and free space and formats it (FAT32, after a confirm
   step; this may take a while on a big card). A new card over 32 GB comes as exFAT, which the bridge cannot read until
   it is formatted. The bridge never formats a card by itself. Not yet tried with a card on the bench board.
@@ -109,23 +141,85 @@ Own WiFi is **On** by default, so a fresh bridge starts its own access point.
   `bridge/include/BridgeConfig.hpp` (rebuild and flash to change). Wiring: `docs/wiring.md` "ESP32-S3 CAM bridge"
   (the ESP32 end of the Robin link is GPIO41 RX, GPIO42 TX).
 
+### Planes (experimental)
+
+Point page > Planes > Show planes. The bridge needs internet: save a phone hotspot that has mobile data (Settings >
+Network); the bridge joins it while nobody is on its own WiFi, and the phone can stay on `OAE-Bridge`. The list (from
+adsb.lol, every 2 s) shows each plane's altitude and azimuth from your site, distance and height, highest first. Set
+the site from the phone's GPS once (Settings > Setup): the look angles use that full-precision fix and its altitude.
+
+Track (after a confirm) makes the bridge send the mount a new GoTo every second, aimed 1.5 s ahead of the plane. **The
+mount slews fast: keep a hand on STOP.** It stops on its own after 3 minutes, when the data is over 5 s old, the plane is
+below the minimum altitude + 2 deg, faster than 2 deg/s in RA or Dec, or within 1 h of the RA limit where the mount
+would flip (north: around 1 h east of the meridian), on any STOP (app, Stellarium, LCD) and when you leave the page. It
+keeps going if the phone locks.
+
 ### Camera: imaging sessions
 
-Camera page > Imaging session: exposure (0.01-50 s), frame count, gain (x1-x16) and a target name, then Start. The
+Camera page > Imaging session: exposure (0.01-50 s), frame count, gain (x1-x16), a target name and Dark, then Start. The
 bridge takes long RAW exposures with the OV5640 (full driver frame, 8-bit RAW, Bayer BGGR), saves each to the SD card
-as FITS and stacks them when the last one is in; the page shows progress and then the stretched stack preview. Live
+as FITS and stacks them when the last one is in; the page shows progress and then the stretched stack in colour (full size, scaled to the screen). Live
 view, captures and autofocus wait while it runs; Stop keeps (and stacks) the frames so far. On the card:
 
 ```
 OAE/RAW/<id>/<id>_0001.fits ...   RAW frames (16-bit FITS, BAYERPAT BGGR), Siril / DeepSkyStacker ready
 OAE/RAW/<id>/session.txt          settings, sensor registers, per-frame light level and stats, alignment, noise check
 OAE/STACK/<id>_stack.fits         the mean (32-bit float, 0..1), still Bayer: debayer BGGR in Siril
-OAE/STACK/<id>_stack.jpg          small colour preview
+OAE/STACK/<id>_stack.jpg          the stack in colour, full 2556x1920 (bilinear demosaic, stretched)
+OAE/DARK/<exp>s_g<gain>_dark.fits master dark (32-bit float), the stack of a Dark session
 ```
 
-`<id>` is `YYYYMMDD-HHMMSS_<target>_<exp>s_x<count>` (phone UTC time), or `S0001_<target>_...` without a time. Each
-frame takes about 2 x the exposure plus ~5 s to write (9.8 MB at about 2 MB/s). Limits of this board: 2556x1920 of the
+The Session panel links every file of the last session (stack JPEG and FITS, session.txt, each RAW frame) for download
+to the phone at full size.
+
+Darks: tick Dark, put the cap on and run a session with the exposure and gain of your lights (10+ frames). Its stack
+becomes the master dark for that exposure and gain (a newer one replaces it); every later light session with the same
+exposure and gain subtracts it before stacking (hot pixels and the ~67 ADU black level go), session.txt and the stack
+FITS (`HISTORY`) say so. No matching master dark: the stack is made as before.
+
+`<id>` is `YYYYMMDD-HHMMSS_<target>_<exp>s_x<count>` (phone UTC time), or `S0001_<target>_...` without a time. The
+first frame comes 60 s after Start (the sensor settles); then each frame takes one exposure (from about 10 s up)
+or 2 x the exposure plus ~5 s to write (9.8 MB at about 2 MB/s) for short ones. Limits of this board: 2556x1920 of the
 sensor's 2592x1944 and 8 of its 10 bits (`docs/architecture.md` "Photo rule").
+
+### Camera: plate solving and polar alignment
+
+The bridge finds where the telescope really points by matching a short RAW exposure against a star catalog on the SD
+card, near the mount's position (5 deg around it by default). Make the catalog once on a PC and copy it with a card
+reader (about 16 MB, 2.0 million stars, Tycho-2 to VT 12; about 170 MB download):
+
+```
+.venv/Scripts/python.exe bridge/tools/make_catalog.py --cache <download folder> --out <folder>/stars.bin
+```
+
+Copy `stars.bin` to the card as `OAE/CATALOG/stars.bin`. Source: the Tycho-2 Catalogue (Høg et al. 2000, A&A 355,
+L27), CDS catalogue I/259, read from the CfA VizieR mirror `https://vizier.cfa.harvard.edu/ftp/cats/I/259/` (the CDS
+primary `https://cdsarc.cds.unistra.fr/ftp/I/259/` is tried too; it did not resolve on 2026-11-30). Licence
+CC-BY-NC-3.0 IGO (non-commercial use with credit); the data is never committed here. Acknowledgement: this uses the
+VizieR catalogue access tool, CDS, Strasbourg, France.
+
+Camera page > Plate solve: exposure and gain, then **Solve** (about 3 x the exposure, then the search: a few seconds
+once a first solve has stored the image scale, longer the first time). The result shows RA/Dec (of date), the offset
+from the mount, rotation, scale and the fit error. **Sync** tells the Robin it points there; **Solve + GoTo again**
+reads the Robin's target, solves, syncs and goes to the target again. A solve needs about 8 or more stars in the frame:
+Tycho-2 has only 14-17 stars down to VT 12 in the ~1 deg field near the galactic poles, so pick a field with brighter
+stars (or the Milky Way) and a longer exposure if it says "too few stars".
+
+**Polar alignment** (same page): point roughly at the pole region (any field with stars works), set the RA turn
+(default 60 deg) and Start: the bridge solves, turns RA, solves again and shows "Raise/Lower ALT by x'" and "Turn AZ
+left/right by y'" (as seen from behind the mount, facing the pole). If the turn would pass the RA limit the bridge turns
+the other way, or says so (then GoTo nearer home first). Turn the knobs (or **Correct ALT**, which moves the ALT motor
+by the error, once per result), then **Solve again**; repeat until both are a few arcmin. Do not move DEC in between. The site
+(latitude, longitude) and the phone's time are needed. Refraction is not counted (about 1' at 40 deg).
+
+### Camera: autoguiding
+
+Camera page > Guide. Point near the target with tracking on, set the exposure (default 2 s) and **Calibrate**: the bridge
+sends guide pulses (`:Mg`) in RA and DEC and measures how the star field moves (about 6 pulses, a minute), giving the
+camera angle, the px/s of each axis, a DEC backlash and the scale. **Start** then corrects what drifts, from short guide
+exposures or from the frames of a running imaging session (one correction per frame); the panel graphs the error and the
+RMS. Calibrate near the declination you will image (the RA rate changes with cos dec) and again after turning the
+camera. **Any STOP, GoTo, park, home, jog or tracking off ends guiding**, from the app, Stellarium or the LCD.
 
 ## Onboard screen
 
@@ -157,6 +251,9 @@ into the board's "Ender-3 EXP1" header; pins in [docs/wiring.md](docs/wiring.md)
   date and time set: set the clock and site before the first GoTo.
 - **Setup** (under Settings) shows a read-only **Polar alt**, the latitude without its sign, for setting the
   mount's polar axis elevation.
+- **Settings > Motors** (also on the phone under Settings > Mount) sets, per motor, the run current, hold %, Stealth or
+  Spread, invert, speed and acceleration, plus the RA and DEC steps per degree. Changes apply at once and are stored; the
+  rows are locked while the mount tracks or moves. Currents can only go down from the configured (rated) values.
 - **Settings** has language (EN/TR), minimum altitude, beep, and supply (Auto, 12, 15, 20 or 24 V,
   default Auto with the supply sense, else 24 V; 15 V suits USB-PD power banks). Supply sets the TMC2209 starting values and caps slew
   speed at 70 % on 12 V and 87.5 % on 15 V (full speed from 20 V). Language, minimum altitude, beep,

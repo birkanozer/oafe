@@ -2011,6 +2011,12 @@ void Mount::setManualSlewMode(bool state)
     }
     else
     {
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        if (!_manual.leaveNeeded(_mountStatus & STATUS_SLEWING_MANUAL))
+        {
+            return;  // not in manual mode: a move that disarmed it goes on
+        }
+#endif
         clearStatusFlag(STATUS_SLEWING_MANUAL);
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3
         _manual.disarm();  // a STOP ramp still running ends here: stop() below takes over
@@ -2216,19 +2222,19 @@ void Mount::applySupplyVoltage(uint8_t volts)
     _maxRASpeed        = static_cast<uint32_t>(_cfgRASpeed * factor);
     _maxDECSpeed       = static_cast<uint32_t>(_cfgDECSpeed * factor);
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3 && RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
-    _driverRA->pwm_ofs(pwmOfsFor(RA_MOTOR_COIL_RESISTANCE, (RA_RMSCURRENT), _supplyVolts));
+    _driverRA->pwm_ofs(pwmOfsFor(RA_MOTOR_COIL_RESISTANCE, motorRms(0, RA_RMSCURRENT), _supplyVolts));
     _driverRA->pwm_autoscale(true);
 #endif
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3 && DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
-    _driverDEC->pwm_ofs(pwmOfsFor(DEC_MOTOR_COIL_RESISTANCE, (DEC_RMSCURRENT), _supplyVolts));
+    _driverDEC->pwm_ofs(pwmOfsFor(DEC_MOTOR_COIL_RESISTANCE, motorRms(1, DEC_RMSCURRENT), _supplyVolts));
     _driverDEC->pwm_autoscale(true);
 #endif
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3 && AZ_STEPPER_TYPE != STEPPER_TYPE_NONE && AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
-    _driverAZ->pwm_ofs(pwmOfsFor(AZ_COIL_RESISTANCE_OHM, (AZ_RMSCURRENT), _supplyVolts));
+    _driverAZ->pwm_ofs(pwmOfsFor(AZ_COIL_RESISTANCE_OHM, motorRms(2, AZ_RMSCURRENT), _supplyVolts));
     _driverAZ->pwm_autoscale(true);
 #endif
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3 && ALT_STEPPER_TYPE != STEPPER_TYPE_NONE && ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
-    _driverALT->pwm_ofs(pwmOfsFor(ALT_COIL_RESISTANCE_OHM, (ALT_RMSCURRENT), _supplyVolts));
+    _driverALT->pwm_ofs(pwmOfsFor(ALT_COIL_RESISTANCE_OHM, motorRms(3, ALT_RMSCURRENT), _supplyVolts));
     _driverALT->pwm_autoscale(true);
 #endif
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3 && FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE && FOCUS_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
@@ -2241,6 +2247,144 @@ uint8_t Mount::supplyVoltage() const
 {
     return _supplyVolts;
 }
+
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+core::MotorConfig Mount::motorDefaults()
+{
+    core::MotorConfig c;
+    // Currents as boot passes them to rms_current() (an int: truncated).
+    #if RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+    c.m[0] = {static_cast<int16_t>(RA_RMSCURRENT), RA_HOLD_PERCENT, RA_UART_STEALTH_MODE == 0, false, RA_STEPPER_SPEED, RA_STEPPER_ACCELERATION};
+    #endif
+    #if DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+    c.m[1]
+        = {static_cast<int16_t>(DEC_RMSCURRENT), DEC_HOLD_PERCENT, DEC_UART_STEALTH_MODE == 0, false, DEC_STEPPER_SPEED, DEC_STEPPER_ACCELERATION};
+    #endif
+    #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE) && (AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)
+    c.m[2] = {static_cast<int16_t>(AZ_RMSCURRENT), AZ_MOTOR_HOLD_SETTING, false, false, AZ_STEPPER_SPEED, AZ_STEPPER_ACCELERATION};
+    #endif
+    #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE) && (ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)
+    c.m[3] = {static_cast<int16_t>(ALT_RMSCURRENT), ALT_MOTOR_HOLD_SETTING, false, false, ALT_STEPPER_SPEED, ALT_STEPPER_ACCELERATION};
+    #endif
+    return c;
+}
+
+float Mount::motorRms(uint8_t m, float cfgRms) const
+{
+    const int16_t def = static_cast<int16_t>(cfgRms);
+    return def > 0 ? cfgRms * _motorCfg.m[m].currentMa / def : static_cast<float>(_motorCfg.m[m].currentMa);
+}
+
+// From loop() only (TMC UART). A motor that moves keeps its old values until it stands still: RA counts tracking, DEC
+// guiding. The UI refuses a change unless the mount is idle, so only a reload (:XFR) can find one moving.
+void Mount::applyMotorConfig(const core::MotorConfig &want)
+{
+    bool supply = false;
+    for (uint8_t m = 0; m < core::kMotors; ++m)
+    {
+        const core::MotorChange ch = core::motorChange(_motorCfg.m[m], want.m[m]);
+        if (!ch.any())
+        {
+            continue;
+        }
+        const core::MotorAxisConfig &w = want.m[m];
+        TMC2209Stepper *drv = nullptr;
+        bool fitted = false, running = false;
+        switch (m)
+        {
+    #if RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+            case 0:
+                fitted  = true;
+                running = _stepperRA->isRunning() || _stepperTRK->isRunning();
+                drv     = _driverFault == 1 ? nullptr : _driverRA;
+                break;
+    #endif
+    #if DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+            case 1:
+                fitted  = true;
+                running = _stepperDEC->isRunning() || _stepperGUIDE->isRunning();
+                drv     = _driverFault == 2 ? nullptr : _driverDEC;
+                break;
+    #endif
+    #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE) && (AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)
+            case 2:
+                fitted  = true;
+                running = _stepperAZ->isRunning();
+                drv     = _azDriverFailed ? nullptr : _driverAZ;
+                break;
+    #endif
+    #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE) && (ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)
+            case 3:
+                fitted  = true;
+                running = _stepperALT->isRunning();
+                drv     = _altDriverFailed ? nullptr : _driverALT;
+                break;
+    #endif
+            default:
+                break;
+        }
+        if (fitted && running)
+        {
+            continue;
+        }
+        if (drv != nullptr)
+        {
+            if (ch.current)
+            {
+                drv->rms_current(static_cast<uint16_t>(w.currentMa), w.holdPct / 100.0f);
+            }
+            if (ch.spread)
+            {
+                drv->en_spreadCycle(w.spread);  // RA/DEC keep TPWMTHRS: stealthChop still hands over above it
+            }
+            if (ch.invert)
+            {
+                drv->shaft(w.invert);
+            }
+        }
+        if (fitted && ch.motion)
+        {
+            switch (m)
+            {
+                case 0:
+                    _cfgRASpeed        = static_cast<uint32_t>(w.speed);  // _maxRASpeed below (supply factor)
+                    _maxRAAcceleration = static_cast<uint32_t>(w.accel);
+                    _stepperRA->setAcceleration(w.accel);
+                    break;
+                case 1:
+                    _cfgDECSpeed        = static_cast<uint32_t>(w.speed);
+                    _maxDECAcceleration = static_cast<uint32_t>(w.accel);
+                    _stepperDEC->setAcceleration(w.accel);
+                    break;
+    #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE)
+                case 2:
+                    _maxAZSpeed        = w.speed;
+                    _maxAZAcceleration = w.accel;
+                    _stepperAZ->setMaxSpeed(w.speed);
+                    _stepperAZ->setAcceleration(w.accel);
+                    break;
+    #endif
+    #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE)
+                case 3:
+                    _maxALTSpeed        = w.speed;
+                    _maxALTAcceleration = w.accel;
+                    _stepperALT->setMaxSpeed(w.speed);
+                    _stepperALT->setAcceleration(w.accel);
+                    break;
+    #endif
+                default:
+                    break;
+            }
+        }
+        supply         = supply || (fitted && (ch.current || ch.motion));
+        _motorCfg.m[m] = w;
+    }
+    if (supply)
+    {
+        applySupplyVoltage(_supplyVolts);  // RA/DEC max speed with the supply factor, PWM_OFS for the new currents
+    }
+}
+#endif
 
 void Mount::stopAll()
 {
@@ -2322,19 +2466,19 @@ Mount::CheckAxis Mount::checkAxis(uint8_t axis) const
     {
     #if RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
         case 0:
-            return {_driverRA, _stepperRA, RA_SLEW_MICROSTEPPING, _driverFault == 1, RA_UART_STEALTH_MODE == 0};
+            return {_driverRA, _stepperRA, RA_SLEW_MICROSTEPPING, _driverFault == 1, _motorCfg.m[0].spread};
     #endif
     #if DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
         case 1:
-            return {_driverDEC, _stepperDEC, DEC_SLEW_MICROSTEPPING, _driverFault == 2, DEC_UART_STEALTH_MODE == 0};
+            return {_driverDEC, _stepperDEC, DEC_SLEW_MICROSTEPPING, _driverFault == 2, _motorCfg.m[1].spread};
     #endif
     #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE) && (AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)
         case 2:
-            return {_driverAZ, _stepperAZ, AZ_MICROSTEPPING, _azDriverFailed, false};
+            return {_driverAZ, _stepperAZ, AZ_MICROSTEPPING, _azDriverFailed, _motorCfg.m[2].spread};
     #endif
     #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE) && (ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)
         case 4:
-            return {_driverALT, _stepperALT, ALT_MICROSTEPPING, _altDriverFailed, false};
+            return {_driverALT, _stepperALT, ALT_MICROSTEPPING, _altDriverFailed, _motorCfg.m[3].spread};
     #endif
         default:
             return {nullptr, nullptr, 0, false, false};

@@ -351,6 +351,15 @@ void testRoutes()
     rec("http.focus.auto", ok && r.status == 200 && isJson(r) && jHas(body(r), "state") && jHas(body(r), "samples") &&
                                jHas(body(r), "best"),
         "status %d %.80s", r.status, body(r));
+    ok = get("/api/cam/solve", r);
+    rec("http.solve", ok && r.status == 200 && isJson(r) && jHas(body(r), "state") && jHas(body(r), "sync"),
+        "status %d %.80s", r.status, body(r));
+
+    ok = get("/api/planes", r);
+    rec("http.planes.bad", ok && r.status == 400, "status %d %.40s", r.status, body(r));
+    ok = get("/api/planes?lat=50.03&lon=8.57&r=10", r);  // a neutral site; 503 offline/pending without a hotspot
+    rec("http.planes", ok && (r.status == 200 || r.status == 503) && isJson(r) && jHas(body(r), "track"),
+        "status %d %.80s", r.status, body(r));
 
     // POST refusals (bodies that never change anything)
     ok = request("POST", "/api/focus", r, "{\"stop\":true}", "http://evil.example");
@@ -371,8 +380,14 @@ void testRoutes()
     rec("post.bad.cam", ok && r.status == 400, "status %d", r.status);
     ok = post("/api/focus/auto", "{\"start\":true,\"range\":10,\"step\":200}", r);
     rec("post.bad.af", ok && r.status == 400, "status %d", r.status);
+    ok = post("/api/planes/track", "{\"hex\":\"ABC!\",\"lat\":1,\"lon\":2,\"utc\":\"1\"}", r);
+    rec("post.bad.planes", ok && r.status == 400, "status %d", r.status);
     ok = post("/api/focus", "not json", r);
     rec("post.bad.json", ok && r.status == 400, "status %d", r.status);
+    ok = post("/api/cam/solve", "{\"exp\":2,\"radius\":50}", r);
+    rec("post.bad.solve", ok && r.status == 400, "status %d", r.status);
+    ok = post("/api/cam/solve", "{\"sync\":true}", r);  // nothing solved since boot
+    rec("post.solve.nosolve", ok && r.status == 409, "status %d %.40s", r.status, body(r));
     // Oversize bodies, sent as a browser sends them (the whole body), and cut short (declared 100000, 512 sent).
     // esp_http_server calls the handler only once a first body byte is in, so a bare header with a big
     // Content-Length waits for its recv timeout (408): a harness lie, not a browser case, so it is only noted.

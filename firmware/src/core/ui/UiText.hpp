@@ -239,6 +239,24 @@ enum class TextId : uint8_t
     LvlNotHome,
     LvlRange,
     LvlNotCal,
+    // Settings > Motors (the Motors rows of the settings table, one page per motor)
+    MotorsRow,
+    HdrMotors,
+    MotSteps,
+    MotCurrent,
+    MotHold,
+    MotChop,
+    MotStealth,  // MotChop's choices
+    MotSpread,
+    MotInvert,
+    MotSpeed,
+    MotAccel,
+    // Settings > Level: the optional DEC sensor (second MPU-6050 at 0x69)
+    LvlHomeDec,
+    LvlCalDec,
+    LvlDecZero,
+    LvlHomingDec,
+    LvlNoDec,
     Count
 };
 

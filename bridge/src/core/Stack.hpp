@@ -39,6 +39,10 @@ int stackEvenShift(float binned);
 // shift over a tenth of the binned frame (binW x binH). Noise or a lit scene never shifts a frame by mistake.
 bool stackAlign(const Star *ref, int nRef, const Star *frm, int nFrm, int binW, int binH, int &dx, int &dy);
 
+// stackAlign's confidence rule on a stackOffset result (tolerance 1.5): `found` and its offset (binned) and matches.
+// The session computes the offset once and hands it to the guider too (core/Guide).
+bool stackConfident(int nRef, int nFrm, bool found, float fx, float fy, int matches, int binW, int binH);
+
 // The rows [ra, rb) of the reference strip [y0, y0+n) whose frame row (r + dy) lies inside 0..h-1. False when none.
 bool stackRowRange(int y0, int n, int dy, int h, int &ra, int &rb);
 
@@ -46,12 +50,25 @@ bool stackRowRange(int y0, int n, int dy, int h, int &ra, int &rb);
 // inside 0..w-1.
 void stackAddRow(const uint8_t *adu, int w, int dx, float *sum, uint16_t *count);
 
+// The same with a master dark row (`dark`, ADU * 256, the frame's own sensor columns): ref x takes frame x + dx minus
+// the dark at x + dx, so a hot pixel is removed where the sensor has it, before the shift.
+void stackAddRowDark(const uint8_t *adu, const uint16_t *dark, int w, int dx, float *sum, uint16_t *count);
+
+// Master dark rows as stored (core/Fits fitsRowF32: big-endian floats, mean ADU / 255) to ADU * 256, clamped to
+// 0..65535.
+void stackDarkFrom32(const uint8_t *be32, size_t n, uint16_t *dark);
+
 // Frame rows as stored (core/Fits fitsRow16, big-endian, BZERO 32768, ADU << 8) back to ADU.
 void stackAduFrom16(const uint8_t *be16, size_t n, uint8_t *adu);
 
 // One preview row from 4 rows of the mean (ADU, BGGR, `stride` floats apart, width w): per 4x4 block the mean R, G,
-// B as ADU * 256, w / 4 RGB triplets.
+// B as ADU * 256 (a negative mean, after a dark, is 0), w / 4 RGB triplets.
 void stackPreviewRow(const float *mean0, size_t stride, int w, uint16_t *rgb);
+
+// Bilinear demosaic of one row of the mean (BGGR, ADU * 256 as uint16, width w, w even): `up` and `down` are rows
+// y - 1 and y + 1 (at the top and bottom edge pass row y + 1 / y - 1 for both: same Bayer phase). Missing columns at
+// the edges mirror the same way. Out: w RGB triplets, ADU * 256.
+void stackDebayerRow(const uint16_t *up, const uint16_t *row, const uint16_t *down, int w, int y, uint16_t *rgb);
 
 // Linked stretch of the preview: black at the 0.1 % luminance point, white at 99.95 %, then a midtone curve that puts
 // the median at 25 % grey.
@@ -63,4 +80,6 @@ struct Stretch
 };
 Stretch stackStretchFor(const uint16_t *rgb, size_t pixels);
 void stackApplyStretch(const uint16_t *rgb, size_t pixels, const Stretch &s, uint8_t *rgb8);
+// The same stretch as a table over every ADU * 256 value (65536 entries): lut[v] == stackApplyStretch of v.
+void stackStretchLut(const Stretch &s, uint8_t *lut);
 }  // namespace bridge

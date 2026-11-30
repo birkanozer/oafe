@@ -353,6 +353,26 @@ uint8_t UiController::items(Item *out) const
             add(t(TextId::DriversRow), nullptr, false);  // kDriversRow
             if (_m.level.built)
                 add(t(TextId::LevelRow), nullptr, false);  // kLevelRow
+            add(t(TextId::MotorsRow), nullptr, false);  // motorsRow()
+            break;
+        case Screen::Motors:  // MotorConfig order
+            for (uint8_t i = 0; i < kMotors; ++i)
+                add(t(kAxisNames[kMotorAxisId[i]]), nullptr, false);
+            break;
+        case Screen::MotorAxis:  // locked unless the mount is idle (a set is refused then anyway)
+            for (uint8_t i = 0; i < kMotorRows[_motor]; ++i)
+            {
+                const SettingId id = motorRow(i);
+                const SettingRow &r = settingRow(id);
+                const int val = (_rowEdit && _sel == i) ? _rowVal : _settings.get(id);
+                if (r.type == SettingType::Int && r.decimals == 1)  // integer maths: no float printf on the board
+                    snprintf(v, sizeof v, "%s%d.%d%s", _rowEdit && _sel == i ? ">" : "", val / 10, val % 10, r.unit);
+                else if (r.type == SettingType::Int)
+                    snprintf(v, sizeof v, "%s%d%s", _rowEdit && _sel == i ? ">" : "", val, r.unit);
+                else
+                    snprintf(v, sizeof v, "%s", settingChoice(id, val, _lang));
+                add(t(r.label), v, motorLocked());
+            }
             break;
         case Screen::Level:  // 0 Home+level, 1 Level ALT, 2 Home RA, 3 Calibrate, 4 Tolerance, 5 ALT offset, 6 RA zero
         {
@@ -371,6 +391,14 @@ uint8_t UiController::items(Item *out) const
             add(t(TextId::LvlAltOfs), v, false);
             degText(v, sizeof v, _settings.get(SettingId::LevelRaZero) / 10.0f, 1, true);
             add(t(TextId::LvlRaZero), v, false);
+            // 7 Home DEC, 8 Calibrate DEC, 9 DEC zero: the optional DEC sensor (second MPU-6050 at 0x69)
+            const bool decRead = _m.level.decSensor == 1;
+            if (decRead)
+                degText(v, sizeof v, _m.level.decDeg, 1);
+            add(t(TextId::LvlHomeDec), decRead ? v : "--", levelLock(7) != TextId::Count);
+            add(t(TextId::LvlCalDec), nullptr, levelLock(8) != TextId::Count);
+            degText(v, sizeof v, _settings.get(SettingId::LevelDecZero) / 10.0f, 1, true);
+            add(t(TextId::LvlDecZero), v, false);
             break;
         }
         case Screen::AdjustOptions:
@@ -421,8 +449,11 @@ void UiController::clickList(uint32_t nowMs)
     if (it[_sel].lock)
     {
         push(UiAction::Kind::BeepError);
-        showMessage(_screen == Screen::AdjustOptions ? optionLock(_sel) : (_screen == Screen::Level ? levelLock(_sel) : faultText()), kMessageMs,
-                    nowMs);
+        showMessage(_screen == Screen::AdjustOptions ? optionLock(_sel)
+                    : _screen == Screen::Level       ? levelLock(_sel)
+                    : _screen == Screen::MotorAxis   ? TextId::MsgStopFirst
+                                                     : faultText(),
+                    kMessageMs, nowMs);
         return;
     }
     clickTick();
@@ -442,14 +473,54 @@ void UiController::clickList(uint32_t nowMs)
         case Screen::Level:
             clickLevel(_sel);
             break;
+        case Screen::Motors:
+            _motor = _sel;
+            _sel = 0;
+            _rowEdit = false;
+            _screen = Screen::MotorAxis;
+            break;
+        case Screen::MotorAxis:
+            clickMotorAxis(_sel);
+            break;
         default:
             break;
     }
 }
 
+SettingId UiController::motorRow(uint8_t row) const
+{
+    const uint8_t r = row < kMotorRows[_motor] ? row : static_cast<uint8_t>(kMotorRows[_motor] - 1);
+    return static_cast<SettingId>(static_cast<uint8_t>(kMotorFirst[_motor]) + r);
+}
+
+// A choice row cycles at once; a number row opens its edit (turn, click saves, hold cancels).
+void UiController::clickMotorAxis(uint8_t row)
+{
+    const SettingId id = motorRow(row);
+    if (settingRow(id).type != SettingType::Int)
+    {
+        applySetting(id, _settings.next(id));
+        return;
+    }
+    _rowVal = _settings.get(id);
+    _rowEdit = true;
+}
+
 // Level rows 0-2 start a run (only from idle, with a reading, no fault); 3 Calibrate needs a reading and a quiet mount.
 TextId UiController::levelLock(uint8_t row) const
 {
+    if (row == 7 || row == 8)  // Home DEC, Calibrate DEC: both sensors reading (Home DEC checks RA at home)
+    {
+        if (_m.level.sensor != 1)
+            return TextId::LvlNoSensor;
+        if (_m.level.decSensor != 1)
+            return TextId::LvlNoDec;
+        if (row == 7 && faultActive())
+            return faultText();
+        if (row == 7 && !_settings.decCalibrated())
+            return TextId::LvlNotCal;
+        return _m.state == MountState::Idle ? TextId::Count : TextId::MsgStopFirst;
+    }
     if (row > 3)
         return TextId::Count;
     if (_m.level.sensor != 1)
@@ -485,7 +556,13 @@ void UiController::clickLevel(uint8_t r)
             _settings.set(SettingId::LevelTol, kTols[i % 5]);
             break;
         }
-        default:  // ALT offset, RA zero: set by Calibrate (or the phone)
+        case 7:
+            push(UiAction::Kind::LevelStart, static_cast<uint8_t>(LevelMode::HomeDec));
+            break;
+        case 8:  // DEC pointing at the pole now
+            push(UiAction::Kind::LevelCalibrateDec);
+            break;
+        default:  // ALT offset, RA zero, DEC zero: set by Calibrate (or the phone)
             break;
     }
 }
@@ -494,6 +571,8 @@ TextId UiController::levelWord() const
 {
     if (_m.level.mode == static_cast<uint8_t>(LevelMode::Level))
         return TextId::LvlLevelling;
+    if (_m.level.mode == static_cast<uint8_t>(LevelMode::HomeDec))
+        return TextId::LvlHomingDec;
     if (_m.level.mode != 0)
         return TextId::LvlHomingRa;
     if (_m.level.result == 0)  // no run yet: the sensor's state
@@ -652,7 +731,13 @@ void UiController::clickSettings(uint8_t r)
         _screen = Screen::Drivers;
         return;
     }
-    if (r == kLevelRow)  // only offered when built (else this index is Back)
+    if (r == motorsRow())  // after Level when that is built
+    {
+        _sel = 0;
+        _screen = Screen::Motors;
+        return;
+    }
+    if (r == kLevelRow)  // only offered when built (else this index is Motors)
     {
         _sel = 0;
         _screen = Screen::Level;
@@ -774,6 +859,9 @@ void UiController::renderList(Canvas &c) const
     const uint8_t n = items(it);
     if (_screen == Screen::Level)
         return list(c, TextId::HdrLevel, it, n, _sel < n ? _sel : n - 1, t(levelWord()));
+    if (_screen == Screen::Motors || _screen == Screen::MotorAxis)
+        return list(c, TextId::HdrMotors, it, n, _sel < n ? _sel : n - 1,
+                    _screen == Screen::MotorAxis ? t(kAxisNames[kMotorAxisId[_motor]]) : nullptr);
     const TextId title = _screen == Screen::Setup ? TextId::HdrSetup : (_screen == Screen::AdjustOptions ? TextId::HdrAdjust : TextId::HdrSettings);
     list(c, title, it, n, _sel < n ? _sel : n - 1);
 }

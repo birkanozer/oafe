@@ -128,6 +128,11 @@ TEST(ReplyShapeTest, EveryAppCommandKnown)
         {":XCL4#", Shape::Hash},
         {":XCG4#", Shape::Hash},
         {":XCS4,2#", Shape::Hash},
+        // plate-solve: the phone's Solve + GoTo (target read back, re-sent, GoTo) and polar Correct ALT; the bridge's own
+        // :GR# :GD# :Sr :Sd :CM# :XCA0# :MXr :XU# are rows above
+        {":Gr#", Shape::Hash},
+        {":Gd#", Shape::Hash},
+        {":MAL-12.5#", Shape::None},
         {":XCA0#", Shape::Hash},
         // focus hold pad (fix round 3): rate, run, halt; lx.js shapeOf has them silent
         {":F4#", Shape::None},
@@ -140,6 +145,8 @@ TEST(ReplyShapeTest, EveryAppCommandKnown)
         {":XLH#", Shape::Hash},
         {":XLA#", Shape::Hash},
         {":XLR#", Shape::Hash},
+        {":XLD#", Shape::Hash},
+        {":XLCD#", Shape::Hash},
         {":XCL7#", Shape::Hash},
         {":XCS7,20#", Shape::Hash},
     };
@@ -164,7 +171,7 @@ TEST(ReplyShapeTest, MotionCommandsComeFromTheTable)
     // Every handler that starts motion, firmware lines in ReplyShape.cpp.
     for (const char *c : {":MS#", ":MAAH#", ":MAZ+10#", ":MAL-5#", ":MHRR#", ":MHDU#", ":MT1#", ":MGe1000#", ":Mgw0500#",
                           ":MXr100#", ":MXf-5#", ":Me#", ":Mw#", ":Mn#", ":Ms#", ":hP#", ":hF#", ":F+#", ":F-#", ":FM100#",
-                          ":XD5#", ":XSM1#", ":XSX1.5#", ":XSY-1.5#", ":XLH#", ":XLA#", ":XLR#"})
+                          ":XD5#", ":XSM1#", ":XSX1.5#", ":XSY-1.5#", ":XLH#", ":XLA#", ":XLR#", ":XLD#"})
         EXPECT_TRUE(motion(c)) << c;
     // Spellings the handlers still act on: the cursor keeps what it consumed and falls through.
     for (const char *c : {":MSe#", ":F1+#", ":F2M50#", ":F+x#"})
@@ -172,7 +179,7 @@ TEST(ReplyShapeTest, MotionCommandsComeFromTheTable)
     // Queries and settings in the same families do not move.
     for (const char *c : {":MT0#", ":MT#", ":FB#", ":Fp#", ":FP100#", ":F1#", ":F4#", ":FF#", ":FS#", ":FQ#", ":hU#", ":hZ#",
                           ":XSR12.5#", ":XGAA#", ":XNG#", ":GR#", ":Q#", ":Sr12:00:00#", ":CM#", ":hPx#", ":XSX0#", ":XSM0#",
-                          ":XU#", ":XCN#", ":XCL3#", ":XCG3#", ":XCS3,2#", ":XCA0#", ":XLGS#", ":XLC41.25#", ":XLGC#", ":XL1#"})
+                          ":XU#", ":XCN#", ":XCL3#", ":XCG3#", ":XCS3,2#", ":XCA0#", ":XLGS#", ":XLC41.25#", ":XLCD#", ":XLGC#", ":XL1#"})
         EXPECT_FALSE(motion(c)) << c;
 }
 

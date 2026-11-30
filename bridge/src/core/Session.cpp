@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "core/Fits.hpp"
@@ -25,18 +26,18 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
     SessionStart s{};
     double exp = 0;
     long count = 0, gain = 1;
-    bool stop = false, stk = true;
+    bool stop = false, stk = true, dark = false;
     bool hasExp = false, hasCount = false, hasGain = false, hasTarget = false, hasTime = false, hasStop = false,
-         hasStack = false;
+         hasStack = false, hasDark = false;
     if (!jsonFlatDecimal(body, n, "exp", exp, hasExp) || !jsonFlatInt(body, n, "count", count, hasCount) ||
         !jsonFlatInt(body, n, "gain", gain, hasGain) ||
         !jsonFlatString(body, n, "target", s.target, sizeof(s.target), hasTarget) ||
         !jsonFlatString(body, n, "time", s.time, sizeof(s.time), hasTime) ||
-        !jsonFlatBool(body, n, "stop", stop, hasStop) || !jsonFlatBool(body, n, "stack", stk, hasStack))
+        !jsonFlatBool(body, n, "stop", stop, hasStop) || !jsonFlatBool(body, n, "stack", stk, hasStack) || !jsonFlatBool(body, n, "dark", dark, hasDark))
         return SessionPost::BadRequest;
     if (hasStop)
     {
-        if (!stop || hasExp || hasCount || hasGain || hasTarget || hasTime)
+        if (!stop || hasExp || hasCount || hasGain || hasTarget || hasTime || hasDark)
             return SessionPost::BadRequest;
         stack = !hasStack || stk;
         return SessionPost::Stop;
@@ -50,6 +51,9 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
     s.exp   = exp;
     s.count = static_cast<int>(count);
     s.gain  = gain < 1 ? 1 : static_cast<int>(gain);
+    s.dark  = dark;
+    if (dark && !s.target[0])
+        std::snprintf(s.target, sizeof(s.target), "DARK");
     start   = s;
     return SessionPost::Start;
 }
@@ -154,9 +158,9 @@ bool sessionStatusJson(const SessionStatus &s, char *out, size_t cap)
         return false;
     const int n = std::snprintf(out, cap,
                                 "{\"state\":\"%s\",\"id\":\"%s\",\"exp\":%s,\"count\":%d,\"done\":%d,\"stacked\":%d%s,"
-                                "\"stack\":\"%s\"}",
+                                "\"stack\":\"%s\",\"fits\":\"%s\"}",
                                 sessionStateName(s.state), s.id ? s.id : "", exp, s.count, s.done, s.stacked, error,
-                                s.stack ? s.stack : "");
+                                s.stack ? s.stack : "", s.fits ? s.fits : "");
     return n > 0 && static_cast<size_t>(n) < cap;
 }
 
@@ -220,26 +224,103 @@ bool sessionFitsCard(int count, uint64_t frameBytes, uint64_t stackBytes, uint32
     return (need + kMB - 1) / kMB + kSessionMarginMB <= freeMB;
 }
 
-bool camFilePathOk(const char *path)
+bool darkName(double exposure, int gain, char *out, size_t cap)
+{
+    char exp[16];
+    if (!sessionExpText(exposure, exp, sizeof(exp)) || gain < 1 || gain > kSessionGainMax)
+        return false;
+    const int n = std::snprintf(out, cap, "%ss_g%d_dark.fits", exp, gain);
+    return n > 0 && static_cast<size_t>(n) < cap;
+}
+
+bool darkMatches(const char *hdr, size_t n, double exposure, int gain, int w, int h)
+{
+    char v[72];
+    auto num = [&](const char *key, double &out) {
+        if (!fitsCard(hdr, n, key, v, sizeof(v)))
+            return false;
+        char *end = nullptr;
+        out       = std::strtod(v, &end);
+        return end != v;
+    };
+    double bitpix = 0, w1 = 0, h1 = 0, e = 0, g = 0;
+    if (!num("BITPIX", bitpix) || !num("NAXIS1", w1) || !num("NAXIS2", h1) || !num("EXPTIME", e) || !num("GAIN", g))
+        return false;
+    if (!fitsCard(hdr, n, "IMAGETYP", v, sizeof(v)) || std::strcmp(v, "DARK") != 0)
+        return false;
+    const double tol = std::fmax(0.001, 0.005 * exposure);
+    return bitpix == -32 && w1 == w && h1 == h && g == gain && std::fabs(e - exposure) <= tol;
+}
+
+namespace
+{
+// One path part: [A-Za-z0-9._-], 1..96 chars, no "..". `end` = the part's end ('/' or the string's end).
+bool camFilePart(const char *p, const char *&end)
+{
+    end = p;
+    while (*end && *end != '/')
+    {
+        const char c = *end;
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+              c == '-'))
+            return false;
+        ++end;
+    }
+    const size_t len = static_cast<size_t>(end - p);
+    if (len < 1 || len > 96)
+        return false;
+    for (const char *q = p; q + 1 < end; ++q)
+        if (q[0] == '.' && q[1] == '.')
+            return false;
+    return true;
+}
+
+bool extIs(const char *name, size_t len, const char *ext)
+{
+    const size_t n = std::strlen(ext);
+    if (len <= n)
+        return false;
+    for (size_t i = 0; i < n; ++i)
+    {
+        char c = name[len - n + i];
+        c      = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+        if (c != ext[i])
+            return false;
+    }
+    return true;
+}
+}  // namespace
+
+CamFileType camFileType(const char *path)
 {
     if (path == nullptr)
-        return false;
+        return CamFileType::None;
     const char *name = nullptr;
-    if (std::strncmp(path, "OAE/STACK/", 10) == 0)
-        name = path + 10;
-    else if (std::strncmp(path, "DCIM/", 5) == 0)
-        name = path + 5;
+    bool jpg = false, fits = false, txt = false;
+    const char *end  = nullptr;
+    if (std::strncmp(path, "DCIM/", 5) == 0)
+        name = path + 5, jpg = true;
+    else if (std::strncmp(path, "OAE/STACK/", 10) == 0)
+        name = path + 10, jpg = fits = true;
+    else if (std::strncmp(path, "OAE/DARK/", 9) == 0)
+        name = path + 9, fits = true;
+    else if (std::strncmp(path, "OAE/RAW/", 8) == 0)
+    {
+        if (!camFilePart(path + 8, end) || *end != '/')
+            return CamFileType::None;
+        name = end + 1, fits = txt = true;
+    }
     else
-        return false;
-    const size_t len = std::strlen(name);
-    if (len < 5 || len > 96 || std::strstr(name, "..") != nullptr)
-        return false;
-    for (const char *p = name; *p; ++p)
-        if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '.' ||
-              *p == '_' || *p == '-'))
-            return false;
-    const char *ext = name + len - 4;
-    return ext[0] == '.' && (ext[1] == 'j' || ext[1] == 'J') && (ext[2] == 'p' || ext[2] == 'P') &&
-           (ext[3] == 'g' || ext[3] == 'G');
+        return CamFileType::None;
+    if (!camFilePart(name, end) || *end != '\0')
+        return CamFileType::None;
+    const size_t len = static_cast<size_t>(end - name);
+    if (jpg && extIs(name, len, ".jpg"))
+        return CamFileType::Jpeg;
+    if (fits && extIs(name, len, ".fits"))
+        return CamFileType::Fits;
+    if (txt && extIs(name, len, ".txt"))
+        return CamFileType::Text;
+    return CamFileType::None;
 }
 }  // namespace bridge

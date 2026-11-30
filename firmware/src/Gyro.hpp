@@ -20,7 +20,11 @@ class Gyro
     {
         return isPresent;
     }
-    static bool readRaw(int16_t &ax, int16_t &ay, int16_t &az, int16_t &temp);
+    static bool readRaw(int16_t &ax, int16_t &ay, int16_t &az, int16_t &temp, uint8_t addr = MPU6050_I2C_ADDR);
+    // The optional DEC sensor: a second MPU-6050 with AD0 high. wake(addr) probes the one at addr (WHO_AM_I reads 0x68 at
+    // either address), and wakes it with the same settings as startup(); false when it did not answer.
+    static constexpr uint8_t DEC_I2C_ADDR = 0x69;
+    static bool wake(uint8_t addr);
     #endif
 
   private:

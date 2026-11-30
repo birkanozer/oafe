@@ -24,6 +24,14 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - release: github
 - notes: `firmware/Version.h` is upstream OAT's version; leave it, our product version is the git tag.
 - notes: Never flash without the board on its 12/24 V supply (ST-Link alone back-powers it at ~2 V).
+- notes: Signed release (bridge updates take only signed images): set `OAE_BRIDGE_VERSION` to the tag, build
+  `esp32s3cam`, `cp bridge/.pio/build/esp32s3cam/firmware.bin bridge-firmware.bin`, `.venv/Scripts/python.exe
+  tools/sign_release.py sign bridge-firmware.bin` then `verify bridge-firmware.bin`, attach `bridge-firmware.bin`, its
+  `.sig` and `robin-firmware.bin` to the GitHub release. Never rebuild after signing.
+- notes: Release assets: `bridge-firmware.bin` + `bridge-firmware.bin.sig` (+ `robin-firmware.bin`). Bump
+  `bridge/src/core/Version.hpp` to the tag first, build, copy `firmware.bin` to `bridge-firmware.bin`, then
+  `.venv/Scripts/python.exe tools/sign_release.py sign bridge-firmware.bin` and `... verify ...` (key in `~/.oae-keys/`,
+  never in the repo); no rebuild after signing. Bridges refuse an unsigned image.
 
 ## Commands
 
@@ -87,6 +95,10 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   (`:Sr`/`:Sd`/`:MS`); the Robin does the GoTo and the tracking. A client disconnect stops only a jog or focus run that
   client was holding.
 - 2026-11-29 The phone astronomy is the project's own `app/astro.js` (Sun, Moon, planets); no astronomy-engine.
+- 2026-11-30 Bridge updates take only images signed with the release key (Ed25519, version signed with the image, key
+  outside the repo): downloaded by the bridge from the GitHub release over a joined hotspot, or uploaded as `.bin` +
+  `.sig`. An image not newer than the bridge needs an explicit downgrade confirm. Supersedes "firmware `.bin` only"
+  (2026-11-29). No eFuse anti-rollback (irreversible).
 - 2026-11-30 No microswitches. An MPU-6050 on the RA housing (turns with RA, I2C PB6/PB7) homes RA by gravity and
   auto-levels ALT to |latitude| (accelerometer only, calibrated once with a typed polar-axis elevation at the RA home
   mark); DEC homes by hand; limits are software limits. The startup runs RA home first, then ALT (the ALT calibration
@@ -95,3 +107,8 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   nobody is on the access point; it never searches or joins with a phone connected. Refines the 2026-11-25 hotspot-first order.
 - 2026-11-30 The phone page is phone-first: a bottom tab bar reaches every page and STOP is docked above it on all of them
   (above the iOS keyboard too).
+- 2026-11-30 Star data (Tycho-2 `stars.bin`, the alignment stars, the catalog) lives on the ESP32's SD card and in the phone
+  page, never in the Robin's flash or RAM.
+- 2026-11-30 Plate solving and autoguiding run on the bridge (camera frames never go through the Robin); guide pulses and
+  solve syncs are ordinary LX200 commands, and any STOP or move ends guiding.
+- 2026-11-30 Plane tracking runs on the bridge (its own GoTos, strict stops, 3 min cap), not as a firmware mode.

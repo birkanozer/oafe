@@ -55,6 +55,12 @@ void applyLevel(const core::LevelCmd &c)
         case core::LevelCmd::SetRaHome:
             adapter.apply({Kind::SetHome, 0, 0});
             break;
+        case core::LevelCmd::MoveDec:
+            adapter.apply({Kind::MoveSteps, c.steps, 1});
+            break;
+        case core::LevelCmd::SetDecHome:
+            adapter.apply({Kind::SetHome, 0, 1});
+            break;
         case core::LevelCmd::Stop:
             adapter.apply({Kind::Stop, 0, 0});
             break;
@@ -74,15 +80,47 @@ bool levelCalibrate(float knownAltDeg)
     return ui.applyLevelCalibration(ofs, zero);
 }
 
+// DEC calibration: stores the DEC zero as an LCD setting, like levelCalibrate. False when refused.
+bool levelCalibrateDec()
+{
+    core::MountSnapshot raw{};
+    adapter.fill(raw);
+    int zero = 0;
+    if (level.calibrateDec(raw, ui.settings(), zero) != core::LevelResult::Done)
+        return false;
+    return ui.applyDecCalibration(zero);
+}
+
 bool levelStart(uint8_t mode)
 {
     core::MountSnapshot raw{};
     adapter.fill(raw);  // the mount's own state, not Homing
-    if (mode < 1 || mode > 3)
+    if (mode < 1 || mode > 4)
         return false;
     return level.start(static_cast<core::LevelMode>(mode), millis(), raw, ui.settings()) == core::LevelResult::Running;
 }
     #endif
+
+// The Motors rows' defaults (and the AZ/ALT current ceiling) are this board's compile-time values, so a board at
+// defaults never writes anything new to its drivers.
+void setMotorRowDefaults()
+{
+    const core::MotorConfig d = Mount::motorDefaults();
+    for (uint8_t m = 0; m < core::kMotors; ++m)
+    {
+        const uint8_t base = static_cast<uint8_t>(static_cast<uint8_t>(core::kMotorFirst[m]) + (core::kMotorRows[m] == 7 ? 1 : 0));
+        const core::MotorAxisConfig &c = d.m[m];
+        auto row = [&](uint8_t k) { return static_cast<core::SettingId>(base + k); };
+        core::setRowDefault(row(0), c.currentMa, c.currentMa);  // never past the configured current (the motor's rating)
+        core::setRowDefault(row(1), c.holdPct, 100);
+        core::setRowDefault(row(2), c.spread ? 1 : 0, 1);
+        core::setRowDefault(row(3), 0, 1);
+        core::setRowDefault(row(4), c.speed, 2 * c.speed);
+        core::setRowDefault(row(5), c.accel, 2 * c.accel);
+    }
+    core::setRowDefault(core::SettingId::RaSteps, static_cast<int>(lroundf(RA_STEPS_PER_DEGREE * 10.0f)), 9999);
+    core::setRowDefault(core::SettingId::DecSteps, static_cast<int>(lroundf(DEC_STEPS_PER_DEGREE)), 9999);
+}
 
 // Loads the stored Settings block into the UI; a failed read means defaults. Returns the supply volts to apply, 0 = none.
 int loadStoredSettings()
@@ -102,6 +140,7 @@ void lcdUiSetup()
     #if USE_GYRO_LEVEL == 1
     level.begin();
     #endif
+    setMotorRowDefaults();
     const int volts = loadStoredSettings();
     if (volts != 0)
         mount.applySupplyVoltage(static_cast<uint8_t>(volts));  // the stored voltage wins over SUPPLY_VOLTAGE
@@ -140,6 +179,8 @@ void lcdUiUpdate()
             levelStart(static_cast<uint8_t>(a.a));
         else if (a.kind == Kind::LevelCalibrate)
             levelCalibrate(a.a / 100.0f);
+        else if (a.kind == Kind::LevelCalibrateDec)
+            levelCalibrateDec();
     #endif
         else
         {
@@ -150,6 +191,10 @@ void lcdUiUpdate()
             adapter.apply(a);
         }
     }
+
+    // The Motors rows reach the drivers here (loop context, like every TMC UART write): the mount writes only what
+    // differs from what it applied, per motor and only while that motor stands still. After :XFR the defaults apply.
+    mount.applyMotorConfig(core::motorConfigOf(ui.settings()));
 
     // Settings are stored on change only: the first pass just records them, so a boot never writes.
     uint8_t block[core::UiSettings::kStoreBytes];
@@ -281,6 +326,11 @@ bool lcdUiLevelStart(uint8_t mode)
 bool lcdUiLevelCalibrate(float knownAltDeg)
 {
     return levelCalibrate(knownAltDeg);
+}
+
+bool lcdUiLevelCalibrateDec()
+{
+    return levelCalibrateDec();
 }
 
 bool lcdUiLevelAbort()

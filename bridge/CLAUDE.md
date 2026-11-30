@@ -8,17 +8,26 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; MIT repo, no
 
 - `src/core/` pure C++17, no Arduino includes, host-tested: framer, `ReplyShape`, `Arbiter`, `XnPoller`,
   `WifiPolicy` (+ `JoinCycle`: scan and join rounds, auto-join beside the access point), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
-  `JsonLite`, `SdApi`, `Fits`, `Session` (session body, ids, OV5640 timing), `Stack` (alignment, accumulation, preview), `FocusStepper` (half-step ramp), `FocusApi` (local `:F...` answers, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
-  fit, `/api/focus/auto` bodies). New logic goes here first, with a test.
+  `JsonLite`, `ClockSync` (the Robin's clock from SNTP when no phone sets it), `SdApi`, `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
+  commands, tags, GitHub URLs, status body), `Planes` (ADS-B reader, look angle, `/api/planes` bodies), `PlaneTrack` (the bridge's own
+  GoTos to a plane and their end rules), `Session` (session body, ids, OV5640 timing), `Stack` (alignment, accumulation, darks, demosaic, stretch), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
+  `/api/guide` bodies), `FocusStepper` (half-step ramp), `FocusApi` (local `:F...` answers, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
+  fit, `/api/focus/auto` bodies), `Solve` (precession as astro.js, LX200 text, the `stars.bin` reader, the triangle
+  matcher, polar axis from two solves, `/api/cam/solve` bodies). New logic goes here first, with a test.
 - `src/net/` ESP32 glue: `Wifi` (STA/AP/mDNS, saved hotspots in NVS), `Http` (esp_http_server, `/api/*`, the page from flash), `Ws`, `Tcp4030`,
-  `Update` (`/api/update`), `NetView` (state shared with the httpd task).
+  `Update` (`/api/update`: signed uploads, GitHub release downloads in their own task), `NetView` (state shared with
+  the httpd task), `Planes` (ADS-B fetch task over HTTPS, `GET /api/planes`, `POST /api/planes/track`, the tracker's
+  loop side), `Sntp` (SNTP once the station has an address), `Outbound` (the one outbound HTTPS socket slot the GitHub download and the planes fetch share).
 - `src/hw/` `RobinUart`, `Sd` (microSD task: probe, mount, format, capture files, jobs for sessions; `GET /api/sd`,
   `POST /api/sd/format`), `Session` (imaging sessions: RAW exposures in the camera task, FITS to the card, the stack
   task; `/api/cam/session`, `/api/cam/stack`, `/api/cam/file`),
   `Cam` (camera task: esp32-camera init, settings, MJPEG live view server on :81, captures; `/api/cam`), `Focus`
   (focus motor: esp_timer steps, NVS position task, `GET/POST /api/focus`), `Autofocus` (its own task: sweep, frames from
-  `cam::grabJpeg`, ROM JPEG decode of the centre crop, `GET/POST /api/focus/auto`). `src/main.cpp` wires it all in the
-  loop task.
+  `cam::grabJpeg`, ROM JPEG decode of the centre crop, `GET/POST /api/focus/auto`), `Guide` (autoguider task: frames
+  from the session or its guide loop, calibration and settings in NVS, `GET/POST /api/guide`), `Solve` (its own task: plate solve
+  and polar alignment, the RAW exposure through the camera task, the catalog through `sd::job`, its LX200 commands
+  through the loop; `GET/POST /api/cam/solve`). `src/main.cpp` wires it all in the loop task (the bridge's own commands,
+  guide pulses and the one `:XU#` poll go out there).
 - `src/selftest/` the on-device self-test, built only with `-DOAE_SELFTEST` (Commands); never part of a release.
 - `include/BridgeConfig.hpp` the one place for pins and tunables (compile-time: rebuild and flash). Pure C++, so the
   native tests build it. Pin changes go to `docs/wiring.md` too. Protocol facts (31-char LX200, `:XN` limits) stay
@@ -47,15 +56,20 @@ Run from `bridge/` (PlatformIO is `../.venv/Scripts/pio.exe`) unless noted.
   `-DOAE_SESSIONTEST_QUICK` for one short run) waits for a `go` line on the serial port (a reboot never reformats),
   then formats the card, checks the session interlocks, a stop, 8 s and 20 s sessions, a capture and the restored
   camera settings, formats again, runs a fixed list of imaging sessions, dumps each stack preview as `SR JPG` hex lines
-  and leaves the sessions on the card (`SR DONE`). `-DOAE_CARDDUMP` (`src/selftest/CardDump.cpp`) copies the card's
+  and leaves the sessions on the card (`SR DONE`). Add `-DOAE_SESSIONTEST_NOFORMAT` and it never formats (its `format()`
+  refuses): it lists `/OAE/RAW`, `/OAE/STACK`, `/OAE/DARK`, streams the live view 60 s, runs the long-exposure ladder
+  (5-50 s, x1 and x4, target `NIGHTTEST`) and lists the card again; with `-DOAE_SESSIONTEST_DARKCHECK` too, a short
+  level check, a dark session and a light one that subtracts it; with `_FILECHECK`, full-size downloads; with `_CLEANUP`, it removes only the
+  bench's own `*_NIGHTTEST_*` folders and stacks (and the bench's 0.5 s master dark), then checks one colour JPEG. Use these on a card that holds real sessions. `-DOAE_CARDDUMP` (`src/selftest/CardDump.cpp`) copies the card's
   `/OAE` and `/DCIM` to the PC read-only: `ls`, then `get <path>` (raw bytes framed by `BEGIN <size>` and
   `END <crc32>`, about 0.75 MB/s). Flash the normal build afterwards. Read it with pyserial (serial-read trap below), e.g. log every line until
   `ST DONE`. Flash the normal build (no flag) afterwards.
 - The phone page is part of the firmware: `tools/embed_app.py` (a PlatformIO pre-script) gzips every file in `app/`
   into `.pio/build/esp32s3cam/generated/app_assets.hpp` at each build (a file type it does not know fails the build:
   add it to its `TYPES`). `Http.cpp` serves that table from flash; `/update` is a built-in uploader that works even
-  when the page is broken. Phones upload only `firmware.bin` (`/api/update?target=app`), no PC needed after the first
-  flash. LittleFS stays mounted for data only (formatted on a failed mount: it holds nothing precious).
+  when the page is broken. Phones install signed release images only: the bridge downloads them from GitHub over a
+  joined hotspot, or the phone uploads the `.bin` with its `.sig` (`/api/update?target=app&sig=<hex>`); no PC needed
+  after the first flash. A locally built `firmware.bin` is unsigned: flash it over USB (or sign it with the release key). LittleFS stays mounted for data only (formatted on a failed mount: it holds nothing precious).
 
 ## Rules and traps
 
@@ -76,9 +90,14 @@ Run from `bridge/` (PlatformIO is `../.venv/Scripts/pio.exe`) unless noted.
   never skip the patch. `platform` is pinned to `espressif32@8.0.0`.
 - **Partitions.** `partitions_8mb.csv` (two 3 MB OTA slots + 1.9 MB LittleFS) on 16 MB flash; it can grow.
 - **No GPIO 17/18/43/44.** Camera data and the ROM boot log (it would reach the Robin). See `BridgeConfig.hpp`.
-- **Sockets.** lwIP has 16 (`CONFIG_LWIP_MAX_SOCKETS`, fixed in the prebuilt core): httpd `kHttpMaxSockets` + 3,
-  :4030 listener + clients + one refused, live view listener + viewer + one refused. A new server or client slot must
-  take its sockets from one of these.
+- **Signed images only.** Every image reaches the OTA slot through `net/Update`'s `Writer` (hash while writing,
+  `imagesig::verifyDigest` against `cfg::kReleasePubKey`, then `Update.end`). A new way to install an image must use
+  it. The private key lives outside the repo (`~/.oae-keys/`, `tools/sign_release.py`); never commit it.
+- **Sockets.** lwIP has 16 (`CONFIG_LWIP_MAX_SOCKETS`, fixed in the prebuilt core), all spoken for: httpd
+  `kHttpMaxSockets` (5) + 3, :4030 listener + 2 clients + one refused, live view listener + viewer + one refused, and one
+  outbound HTTPS client (`net/Outbound`: the GitHub update download or the planes fetch, never both at once; the second
+  gets `busy`). SNTP, DNS and mDNS use lwIP pcbs; guiding and plate solving open none; a `GET /api/cam/file` download
+  keeps its httpd session. A new server or client slot must take its sockets from one of these.
 - **Photos at the sensor's best.** Every photo the bridge keeps (session frames, captures, test frames left on the
   card) uses the sensor's largest frame and the most bits the board carries, by default in the code, never a setting:
   the frame size and quality in `/api/cam` are the live view's only. OV5640 here: the driver's 2560x1920 (2556 stored
@@ -90,13 +109,38 @@ Run from `bridge/` (PlatformIO is `../.venv/Scripts/pio.exe`) unless noted.
   its own task; captures, autofocus, camera settings, live view, format and updates are refused or wait
   (`session::busy()`); a new stop path for imaging goes through `POST /api/cam/session {"stop":true}`. The 4.9 MB RAW
   frame buffer needs one free PSRAM block: keep long-lived PSRAM allocations small.
+- **A plate solve holds the camera for its exposure.** `hw/Solve` asks the camera task for one RAW frame
+  (`session::snapStars`, live view restored on every path); sessions, autofocus and captures are refused while it
+  runs and it is refused while they run (a `"source":"session"` solve only reads the session's last stars). Its LX200
+  commands go one at a time through `solve::nextCommand` in the loop (replies by `Poll::Solve`, a reply cap ends in
+  `solve::noReply`); a new one needs its `ReplyShape` row. Every STOP (`Arbiter::stops` changes) ends a solve or polar
+  run; a new stop path must call `solve::stop()`.
 - **Camera task owns the sensor.** Only `hw/Cam`'s task calls `esp_camera_*` and `sensor_t` functions; handlers
   leave requests for it. Captures go to the card through the SD task (`sd::reserveCapture` / `submitCapture`);
   autofocus gets its frames only through `cam::grabJpeg` (a PSRAM copy the camera task hands over).
 - **WebSocket control frames are ours.** `/ws` is registered with `handle_ws_control_frames`: the server no longer answers
   PING/CLOSE, `net/Ws` does, and any frame (pong included) stamps the slot. The loop pings every `kWsPingMs` and kicks
   a client silent for `kWsPongTimeoutMs` (arbiter disconnect once, then shutdown frees the slot).
+- **The bridge's own commands** go as client 0 only while the arbiter is idle, one at a time, STOP first; `main.cpp`'s
+  `Poll` kind routes each reply back (a new bridge command needs one). They are: the `:XN` polls, the one `:XU#` poll,
+  guide pulses (`:Mg`), plane-track `:Sr`/`:Sd`/`:MS`, the plate solver's `:GR`/`:GD`/`:Sr`/`:Sd`/`:CM`/`:XCA0`/`:GX`/
+  `:XGT`/`:MXr`/`:MAL` and the SNTP clock set (`:GG#`, `:SC`, `:SL`; `core/ClockSync`, once per boot, never over a clock
+  a client or the LCD set, nor under a Sync; not while the mount tracks or moves). A plane track or a polar run ending for its own reason
+  writes `:Q#` at once from the loop (`planes::takeStop`, `solve::takeStop`; it also halts the focus, as every `:Q#`):
+  a STOP never waits for the idle gate.
+- **The loop never waits for the guider's mutex** (`hw/Guide`: the guide task holding it can be preempted by the camera
+  task): `guide::running()` is a flag, `stop()` is left for the next holder, `ask()`/`confirm()` only try it and
+  `guide::settle()` (every pass) hands over a pulse answer held back.
+- **One `:XU#` sender.** Only `XnPoller::nextUi` sends `:XU#` (every second; the update gate's `RobinMotion`). A module
+  that needs the mount state newer than its own trigger (guide pulse, plane update, clock push, polar RA turn) waits for
+  it (`xuWanted` in `main.cpp`, `XnPoller::uiNow` sends the poll at once) and gets the reply of the poll that went out
+  after it asked; never add a second `:XU#` sender.
 - **`:XN` is the bridge's.** Clients are refused `:XN…`; the bridge sends its own polls only between client commands.
+- **Guiding stops on every STOP and every move.** Any client `:Q...`, GoTo, park, home, jog, manual slew, step move,
+  level run or `:MT0#` ends guiding at submit (`Arbiter::setWatch` -> `core/Guide guideStopReason`) and drops the
+  bridge's queued pulses (`Arbiter::dropMotionOf(0)`); a new way to move the mount must reach `guideStopReason` (an
+  `isMotion` row does). Pulses go only after an `:XU#` answer says Tracking, as the bridge's own commands between
+  client commands; the guide loop is a session job (`session::startLoop`), so the camera interlocks hold for it.
 - **Focus is the bridge's.** With `kFocusOnBridge` the arbiter's `LocalResponder` answers every `:F...` and `:MXf`
   (effect at submit, reply in the client's order) and `:Q#` stops the focus; they never reach the Robin. The motor
   state is shared by the esp_timer, loop, httpd and autofocus tasks under one mutex (`hw/Focus`); NVS writes only in
@@ -107,6 +151,12 @@ Run from `bridge/` (PlatformIO is `../.venv/Scripts/pio.exe`) unless noted.
   (under its mutex, refused after a stop) and blocks only in its own task (`focus::waitStopped`, `cam::grabJpeg`).
 - **A client's runs end with it.** The arbiter stops a client's jog (`:Qx#` for each direction whose `:Mx#` it sent
   last), the axis of its `:XSX`/`:XSY` manual slew (`:Qe#` RA, `:Qn#` DEC; forgotten once a jog, `:hF#`, `:hP#` or
-  `:MXr`/`:MXd` ended it in the firmware) and its `:F+#`/`:F-#` focus run when it disconnects, is kicked or overflows; all go through `Arbiter::drop`.
-  A new way to start a continuous run must be tracked there too.
+  `:MXr`/`:MXd` ended it in the firmware), the manual mode its `:XSM1#` armed last (`:XSM0#`, unless another client
+  still owns a manual slew) and its `:F+#`/`:F-#` focus run when it disconnects, is kicked or overflows; all go through `Arbiter::drop`.
+  A new way to start a continuous run must be tracked there too. **The one exception is a plane track** (`net/Planes`,
+  `core/PlaneTrack`): the bridge's own GoTos outlive the phone that started it (a screen locks mid-pass), so it is not
+  tied to a client; instead it ends on its own within `cfg::kTrackMaxMs` (3 min), on stale data, low, too fast or near
+  the RA flip limit, on any client's STOP or motion (`Arbiter::interventions()`), and when `:XU` shows the LCD stopped
+  or moved the mount. Residual race: an LCD STOP in the few ms between that `:XU#` and the `:MS#` is overridden by
+  that one GoTo (the next update then ends the track).
 - Credentials and keys never go in the repo.

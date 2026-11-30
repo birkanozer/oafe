@@ -66,6 +66,72 @@ constexpr uint32_t kAfSettleMs    = 300;    // after a move, before the frame re
 constexpr uint8_t kAfDropFrames   = 2;      // frames the camera task drops before the one it hands over (may predate the stop)
 constexpr uint32_t kAfFrameTimeoutMs = 10000;  // one frame request, drops included
 
+// ---- Autoguiding (hw/Guide, core/Guide) ----
+// Guide rate: the firmware's defaults (Configuration_adv.hpp RA_PULSE_MULTIPLIER 1.5, DEC_PULSE_MULTIPLIER 0.5) run RA
+// at 1.5x / 0.5x sidereal and DEC at 0.5x sidereal during a pulse: +-0.5x sidereal on both axes, about 7.5"/s. The
+// arcsec scale of the guide graph comes from the DEC calibration and this; change it with the firmware's multiplier.
+constexpr float kGuideDecRate      = 0.5f;    // DEC guide speed, fraction of sidereal
+constexpr float kGuideArcsecPerPx  = 1.4f;    // full-resolution pixel scale until a calibration measures it
+constexpr float kGuideAggrRa       = 0.7f;    // defaults of the phone's settings (stored in NVS with the calibration)
+constexpr float kGuideAggrDec      = 0.7f;
+constexpr float kGuideMinPx        = 0.5f;    // deadband per axis, full-resolution pixels
+constexpr int kGuideMaxMs          = 2000;    // longest correction pulse (the LX200 field takes 9999 at most)
+constexpr int kGuideMinPulseMs     = 20;      // shorter corrections are not sent (the Robin's loop sets the timing)
+constexpr float kGuideHysteresis   = 0.1f;    // RA: share of the previous error blended into each correction
+constexpr int kGuideCalMs          = 5000;    // calibration pulse per step (about 27 px at 1.4"/px on the equator)
+constexpr float kGuideCalMinPx     = 6;       // calibration fails when an axis moved less than this per step
+constexpr uint8_t kGuideMaxFails   = 5;       // frames in a row without the star before guiding stops ("lost")
+constexpr float kGuideJumpPx       = 8;       // a match of fewer than 3 stars counts only this close to the last offset
+constexpr float kGuideMaxPx        = 200;     // an offset beyond this is a false match
+constexpr float kGuideMaxOverlap   = 0.25f;   // a frame counts while guiding when a pulse covered at most this share of it
+constexpr uint32_t kGuideSettleMs  = 300;     // added to every pulse's end before frames count (Robin loop, gear)
+constexpr uint8_t kGuideHistory    = 60;      // graph points kept (GET /api/guide), also the RMS window
+constexpr double kGuideLoopExp     = 2.0;     // standalone loop exposure (s) and gain when the POST names none
+constexpr int kGuideLoopGain       = 16;
+constexpr double kGuideExpMin      = 0.1;     // standalone loop exposure range, s
+constexpr double kGuideExpMax      = 10;
+// ---- Planes (net/Planes, core/Planes, core/PlaneTrack): ADS-B through the bridge's internet (a joined hotspot) ----
+// Hosts of the readsb v2 API (/v2/point/<lat>/<lon>/<radius nm>), tried in order; the last one that answered goes first.
+// airplanes.live answered 403 "contact us" to unregistered clients (2026-11-30); a 403 backs a host off for an hour.
+constexpr const char *kPlanesHosts[] = {"api.adsb.lol", "api.airplanes.live"};
+constexpr int kPlanesMinKm           = 5;      // GET /api/planes radius r, km
+constexpr int kPlanesMaxKm           = 100;
+constexpr uint32_t kPlanesGapMs      = 2000;   // fetches at least this far apart (the reply cache; the APIs' rate limits)
+constexpr uint32_t kPlanesWantMs     = 10000;  // fetching stops this long after the last GET (unless a plane is tracked)
+constexpr uint32_t kPlanesKeepMs     = 15000;  // a cached list older than this is not served
+constexpr int kPlanesMax             = 40;     // planes in a reply: the highest ones
+constexpr int kPlanesTimeoutMs       = 5000;   // network timeout of one fetch step (connect, TLS, each read)
+constexpr uint32_t kPlanesMinInternal = 60000;  // free internal heap needed before a fetch (mbedTLS: ~35-40 KB internal)
+constexpr uint32_t kPlanesMinBlock    = 20000;  // largest free internal block needed (one 16 KB TLS record buffer)
+// Plane tracking (the bridge's own GoTos, core/PlaneTrack): ends on its own with any of these.
+constexpr uint32_t kTrackPeriodMs   = 1000;    // one :Sr/:Sd/:XU/:MS update at most this often
+constexpr uint32_t kTrackLeadMs     = 1500;    // each update aims where the plane will be this far ahead
+constexpr uint32_t kTrackStaleMs    = 5000;    // the plane's position older than this ends the track
+constexpr uint32_t kTrackMaxMs      = 180000;  // hard limit of one track. The Robin's arrival catch-up (a blocking TRK
+                                               // move as long as the GoTos ran) is ~2.4 % of it: ~4 s deaf at 3 min
+constexpr int kTrackAltMarginDeg    = 2;       // ends this far above the mount's minimum altitude (before :MS refuses)
+constexpr float kTrackMaxRateDegS   = 2.0f;    // RA or Dec faster than this (deg/s) ends it; the Robin slews 4 deg/s
+constexpr float kTrackFlipGuardH    = 1.0f;    // ends this close (hours) to the RA limits where the firmware flips
+constexpr float kRaLimitLeftH       = 5.0f;    // the firmware's RA_LIMIT_LEFT / RA_LIMIT_RIGHT (Robin E3 defaults)
+constexpr float kRaLimitRightH      = 7.0f;
+// ---- Plate solving and polar alignment (hw/Solve, core/Solve) ----
+// Optics (BACKLOG): 76/700 Newtonian, OV5640 afocal behind a 12.5 mm eyepiece: ~1.4"/px estimated, a ~0.9 deg circle.
+constexpr const char *kSolveCatalogPath = "/sd/OAE/CATALOG/stars.bin";  // bridge/tools/make_catalog.py writes it
+constexpr double kSolveScaleMin   = 0.7;    // arcsec/px searched (the last good scale from NVS is tried first)
+constexpr double kSolveScaleMax   = 3.0;
+constexpr double kSolveRadiusDeg  = 5;      // default search radius around the mount's position (POST "radius")
+constexpr double kSolveMaskPx     = 1100;   // stars farther than this from the frame centre are ignored (vignetting)
+constexpr int kSolveMinMatch      = 6;      // stars matched at the final tolerance before a solve is accepted
+constexpr double kSolveDensity    = 100;    // catalog stars loaded per square degree at most (brightest first)
+constexpr int kSolveMaxCatStars   = 40000;  // catalog stars in memory at most (12 bytes each, PSRAM)
+constexpr uint32_t kPolarMoveMs   = 120000; // polar alignment: the RA turn must end within this
+constexpr uint32_t kPolarSettleMs = 2000;   // after the RA turn, before the second exposure (vibration)
+constexpr float kRaPhysicalLimitH = 7.0f;  // the firmware's RA_PHYSICAL_LIMIT: the RA axis stops this far from home
+constexpr float kPolarLimitGuardH = 0.5f;  // the polar RA turn ends at least this far inside it (else the other way)
+constexpr double kSolveSyncMoveArcmin = 5;   // Sync refuses ("moved") when the mount moved more since the solve
+constexpr double kPolarAltMaxArcmin   = 120; // Correct ALT moves at most this far in one go
+constexpr uint32_t kSolveSessionAgeMs = 600000;  // "source":"session": a last frame older than this is refused ("noframe")
+
 // ---- microSD (SDMMC 1-bit; Freenove layout, unverified on the bench board until a card is fitted) ----
 constexpr int kSdCmdPin            = 38;
 constexpr int kSdClkPin            = 39;
@@ -73,9 +139,12 @@ constexpr int kSdD0Pin             = 40;
 constexpr uint32_t kSdProbeMs      = 3000;   // card re-probe period (no card-detect line): insert, removal, swap
 constexpr uint32_t kSdAllocUnit    = 32768;  // format cluster size, 512..65536 (power of 2); bigger = smaller FAT, faster format
 constexpr int kSdFreqKhz           = 40000;  // SDMMC clock (1-bit): 40 MHz high speed; bench: ~2 MB/s writes vs ~1.5 at 20 MHz
-// GET /api/cam/file answers at most this (413 above): the read and the send hold the httpd task, so WebSocket frames
-// (STOP) wait behind them. Stack previews are at most 128 KB; full-size DCIM captures are read from the card instead.
-constexpr uint32_t kCamFileMaxBytes = 256 * 1024;
+// GET /api/cam/file sends any size in chunks of this many bytes (internal RAM), each one SD job, from its own task.
+constexpr uint32_t kCamFileChunk = 16 * 1024;
+// Imaging sessions drop frames until this long after the RAW setup (the sensor is powered up anew for it): the level
+// above black, light and dark alike, falls after the setup, by about 20 % in 10 s and 47 % in 54 s (bench 2026-11-30,
+// 0.1 s and 0.5 s frames in a lit room; hot pixels 23800 -> 7200), so early frames would not match later ones or a dark.
+constexpr uint32_t kSessionSettleMs = 60000;
 
 // ---- Network ----
 constexpr const char *kApSsid        = "OAE-Bridge";  // own access point name; 1..32 chars
@@ -106,16 +175,27 @@ constexpr uint8_t kWsOutbox          = 8;             // replies waiting per Web
 constexpr uint32_t kWsPingMs         = 5000;          // a WebSocket PING goes to each client this often
 constexpr uint32_t kWsPongTimeoutMs  = 12000;         // no frame (pong or other) this long closes the client and frees its slot
 // httpd session pool (page loads + WebSocket clients); LWIP_MAX_SOCKETS is 16: this + 3 httpd-internal + the :4030
-// listener, its clients and one being refused + the live view's listener, viewer and one being refused must fit.
-// Idle HTTP sessions are purged (LRU) when the pool is full.
-constexpr uint16_t kHttpMaxSockets = 6;
+// listener, its clients and one being refused + the live view's listener, viewer and one being refused + one outbound
+// HTTPS client (net/Outbound: the GitHub update download or the planes fetch, one at a time) must fit: 5 + 3 + 4 + 3 + 1
+// = 16 of 16, nothing spare. SNTP, DNS and mDNS use lwIP pcbs, not sockets; guiding and plate solving open none, and a
+// GET /api/cam/file download keeps its httpd session. Idle HTTP sessions are purged (LRU) when the pool is full.
+constexpr uint16_t kHttpMaxSockets = 5;
 // TCP keepalive on httpd and :4030 sockets: a vanished peer (phone gone, no FIN) is closed after about
 // idle + interval * count = 11 s, which frees its client slot.
 constexpr int kKeepIdleS     = 5;
 constexpr int kKeepIntervalS = 2;
 constexpr int kKeepCount     = 3;
 
-// ---- Phone updates (POST /api/update) ----
+// ---- Phone updates (POST /api/update, net/Update) ----
+// Release key: every image (upload or GitHub download) must carry an Ed25519 signature by its private half, which never
+// enters the repo (tools/sign_release.py, README "Releases"). Fingerprint (SHA-256 of these 32 bytes):
+// 9790389a4a995fd41e522c517e7a659437fa2d636586a0156c01bcc1cafd428d
+constexpr uint8_t kReleasePubKey[32] = {0x5e, 0xf7, 0x6a, 0xf9, 0x43, 0xd5, 0x1c, 0x30, 0xc5, 0x0e, 0x54, 0xbb, 0x25, 0xb1, 0x10, 0x91,
+                                        0x8b, 0x05, 0x06, 0x10, 0xe4, 0xe8, 0xd5, 0x85, 0xe2, 0x7a, 0x36, 0x71, 0xf4, 0xc8, 0x16, 0x26};
+constexpr const char *kReleaseRepo = "birkanozer/oae-firmware";  // GitHub owner/repo whose releases the bridge installs
+constexpr const char *kReleaseAsset = "bridge-firmware.bin";    // release asset name; its signature is <name>.sig
+constexpr uint32_t kGhTimeoutMs    = 15000;   // one HTTPS request (connect, headers, a read) to GitHub
+constexpr uint32_t kGhStackBytes   = 12288;   // the download task (TLS handshake)
 constexpr uint32_t kUpdateQuietMs   = 5000;    // refused (409) and the reboot deferred unless no client command and no motion this long
 constexpr uint32_t kUpdateDeadlineMs = 120000;  // whole upload; the HTTP server task (and every WebSocket STOP) waits meanwhile
 constexpr uint32_t kUpdateMinRate   = 16384;   // bytes/s on average after the first 10 s, else the upload is dropped
@@ -131,6 +211,16 @@ constexpr uint8_t kSlots         = 16;    // per-client ring (refusals and silen
 // ---- :XN status polls to the Robin ----
 constexpr uint32_t kXnPollPeriodMs = 1000;   // one M, I, N, G cycle (one command slot every quarter of this)
 constexpr uint32_t kXnRefreshMs    = 10000;  // I (IP) and N (SSID) are resent at least this often even when unchanged
+// :XU# poll: the Robin's motion state (GoTo, jog, manual slew, home, level run) gates updates and WiFi scans.
+constexpr uint32_t kXuPollMs    = 1000;
+constexpr uint8_t kXuMisses     = 3;      // unanswered polls in a row (no Robin) before...
+constexpr uint32_t kXuBackoffMs = 10000;  // ...the poll pauses this long
+constexpr uint32_t kXuStaleMs   = 15000;  // a moving state with no reply since this long is forgotten (Robin gone)
+
+// ---- Robin clock from SNTP (core/ClockSync) ----
+constexpr const char *kNtpServer1 = "pool.ntp.org";     // SNTP once the station has an address (a hotspot with internet)
+constexpr const char *kNtpServer2 = "time.google.com";
+constexpr uint32_t kClockRetryMs  = 30000;              // an unanswered or refused clock command is sent again after this
 
 // ---- Main loop ----
 // Sleep per loop pass so the idle loop yields the CPU. A whole pass must stay under 5 ms: a STOP from a client reaches

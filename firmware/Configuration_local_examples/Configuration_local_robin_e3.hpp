@@ -48,6 +48,9 @@
 // the Robin, so no stored position needs setting again. A stored RA steps/deg (from :XSR) overrides the default: one
 // equal to the old default is dropped at boot, any other is kept as a calibration. Check :XGR# after flashing.
 // XXX_MOTOR_CURRENT_RATING is a PEAK value: Configuration_adv.hpp divides by 1.414 to get RMS.
+// Currents, hold %, stealth/spread, speeds and accelerations below are the defaults (and the current the ceiling) of
+// Settings > Motors (LCD, phone, :XC rows). A value changed there is stored on the board and wins over a later edit
+// here; :XFR# (factory reset) goes back to these.
 #define RA_MOTOR_CURRENT_RATING      1000  // mA, peak
 #define RA_OPERATING_CURRENT_SETTING 100   // %
 #define RA_MOTOR_COIL_RESISTANCE     2.9f  // ohms, for the stealthChop PWM_OFS start value

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "core/MotorConfig.hpp"
 #include "core/ui/UiText.hpp"
 
 namespace core {
@@ -16,8 +17,41 @@ enum class SettingId : uint8_t
     LevelAltOfs,  // MPU-6050 calibration (Level page): ALT offset, 0.01 deg
     LevelRaZero,  // RA zero, 0.1 deg
     LevelTol,     // auto-level and Home RA tolerance, 0.01 deg
+    // Motors page (group M), one block per motor in the order RA, DEC, AZ, ALT. Steps rows read and write the mount's own
+    // steps/deg (EEPROM, :XSR/:XSD): the UI mirrors them, the stored block's copy is never loaded back.
+    RaSteps,  // RA slew microsteps per degree, 0.1
+    RaCurrent,  // run current, mA RMS
+    RaHold,     // hold current, % of run
+    RaChop,     // 0 stealthChop (spreadCycle above TMC_TPWMTHRS), 1 spreadCycle
+    RaInvert,   // 0 as configured, 1 reversed (TMC2209 shaft bit)
+    RaSpeed,    // slew max speed, microsteps/s
+    RaAccel,    // microsteps/s^2
+    DecSteps,  // DEC slew microsteps per degree, whole steps
+    DecCurrent,
+    DecHold,
+    DecChop,
+    DecInvert,
+    DecSpeed,
+    DecAccel,
+    AzCurrent,  // AZ and ALT: no steps row (tens of thousands per degree, past the 4-digit :XCS)
+    AzHold,
+    AzChop,
+    AzInvert,
+    AzSpeed,
+    AzAccel,
+    AltCurrent,
+    AltHold,
+    AltChop,
+    AltInvert,
+    AltSpeed,
+    AltAccel,
+    LevelDecZero,  // Level page: the DEC sensor's zero (second MPU-6050 at 0x69), 0.1 deg
     Count
 };
+
+// Motors rows of each motor, in SettingId order: the first row and how many.
+constexpr SettingId kMotorFirst[kMotors] = {SettingId::RaSteps, SettingId::DecSteps, SettingId::AzCurrent, SettingId::AltCurrent};
+constexpr uint8_t kMotorRows[kMotors] = {7, 7, 6, 6};
 
 enum class SettingType : uint8_t
 {
@@ -32,7 +66,8 @@ enum class SettingGroup : uint8_t
 {
     Settings,
     Network,
-    Level
+    Level,
+    Motors  // Settings > Motors, one page per motor (SettingRow::axis)
 };
 
 // The one settings table: the LCD's Settings list and the phone's settings page (:XC, docs/lx200-extensions.md) both
@@ -47,9 +82,18 @@ struct SettingRow
     const char *unit;  // ASCII unit of an Int row ("deg"), "" otherwise
     SettingGroup group;
     uint8_t decimals = 0;  // Int rows: the value is in units of 10^-decimals of `unit` (2: 123 = 1.23 deg)
+    uint8_t axis = 0xFF;   // Motors rows: the UI axis id (0 RA, 1 DEC, 2 AZ, 4 ALT); its name prefixes the :XCL label
 };
 
 const SettingRow &settingRow(SettingId id);
+
+// The board's own default and maximum of a row, from its compile-time configuration (a Motors row's table values are
+// the stock OAE example config's). Call before UiSettings::load(), which starts from the defaults. max is capped at 9999
+// and ignored below min; a default outside min..max is clamped into it.
+void setRowDefault(SettingId id, int def, int max);
+
+// The Motors rows as the mount applies them.
+MotorConfig motorConfigOf(const class UiSettings &s);
 
 constexpr int kSupplyVolts[] = {12, 15, 20, 24};  // motor supply choices (15 V: USB-PD power banks)
 
@@ -83,14 +127,20 @@ class UiSettings
     // editing lvlalt or lvlra by hand never sets it; defaults (and :XFR) clear it.
     bool levelCalibrated() const { return _levelCal; }
     void setLevelCalibrated(bool on) { _levelCal = on; }
+    // The DEC sensor calibrated (:XLCD# or the LCD's Calibrate DEC): Home DEC is refused before that.
+    bool decCalibrated() const { return _decCal; }
+    void setDecCalibrated(bool on) { _decCal = on; }
 
     // Stored block: a marker byte, two bytes per SettingId (low byte first; a manual Supply mirrors the firmware's
-    // voltage, see UiController::tick), then a flags byte (1 = level calibrated, anything else not).
-    static constexpr uint8_t kStoreMarker = 0xA4;  // never 0x00 (cleared store) or 0xFF (blank chip, failed read)
+    // voltage, see UiController::tick), then a flags byte (bit 0 level calibrated, bit 1 DEC calibrated; any other bit
+    // set means a blank byte: none).
+    static constexpr uint8_t kStoreMarker = 0xA5;  // never 0x00 (cleared store) or 0xFF (blank chip, failed read)
+    static constexpr uint8_t kFlagsMarker = 0xA4;   // before the Motors rows: the level rows, then flags (1 = calibrated)
     static constexpr uint8_t kWideMarker = 0xA3;    // before the flags byte: calibrated read as either offset non-zero
     static constexpr uint8_t kNarrowMarker = 0xA2;  // before the level rows: one byte each for the first kNarrowRows
     static constexpr uint8_t kLegacyMarker = 0xA1;  // before Auto: as kNarrowMarker, Supply was 0..3 (loads as 1..4)
     static constexpr uint8_t kNarrowRows = static_cast<uint8_t>(SettingId::OwnWifi) + 1;
+    static constexpr uint8_t kLevelRows = static_cast<uint8_t>(SettingId::LevelTol) + 1;  // rows of an 0xA3 / 0xA4 block
     static constexpr uint8_t kStoreBytes = 2 + 2 * static_cast<uint8_t>(SettingId::Count);
     void save(uint8_t *out) const;
     // Always starts from the defaults. False on a blank, cleared or unknown block (all defaults). A value outside
@@ -100,6 +150,7 @@ class UiSettings
   private:
     int16_t _v[static_cast<uint8_t>(SettingId::Count)];
     bool _levelCal = false;
+    bool _decCal = false;
 };
 
 // Writes a stored block through put(index, byte), power-cut safe: the values first, the marker (byte 0) last. When the

@@ -1,0 +1,77 @@
+<!doctype html>
+<!-- Checks app/align.js (the Easy start pick). Serve the repo root over HTTP as for astro_check.html, e.g.
+     `python -m http.server -b 127.0.0.1 8765`, then open http://127.0.0.1:8765/tools/align_check.html. -->
+<meta charset="utf-8">
+<title>align.js check</title>
+<style>body{font:14px monospace;margin:16px} .f{color:#c00;font-weight:bold} .p{color:#080}</style>
+<h1>align.js check</h1>
+<pre id="out"></pre>
+<script type="module">
+import * as A from "../app/astro.js";
+import { ALIGN_STARS, MISSING, BODIES, RULES, rank, sunAlt, compass, offArcmin, position } from "../app/align.js";
+
+const out = [];
+let fails = 0;
+function ok(name, cond, detail = "") {
+  if (!cond) fails++;
+  out.push(`<span class="${cond ? "p" : "f"}">${cond ? "PASS" : "FAIL"}</span> ${name}${detail ? " (" + detail + ")" : ""}`);
+}
+const ist = { lat: 41.0, lonEast: 29.0 }; // Istanbul
+const ctx = (iso, extra = {}) => ({ jd: A.jdOf(new Date(iso)), lat: ist.lat, lonEast: ist.lonEast, minAlt: 0, ...extra });
+
+ok("50 alignment stars", ALIGN_STARS.length === 50, ALIGN_STARS.length);
+ok("all resolve in catalog.js", MISSING.length === 0, MISSING.join(", "));
+ok("no duplicates", new Set(ALIGN_STARS).size === 50);
+ok("Moon and 4 planets", BODIES.filter((b) => b.type !== "star").length === 5);
+
+// Every rule holds for every candidate, every 2 h over a year from Istanbul and from 36 N; something is always up.
+let empty = 0, n = 0, bad = "";
+for (const lat of [36, 41, 42]) for (let d = 0; d < 365; d += 7) for (let h = 0; h < 24; h += 2) {
+  const jd = A.jdOf(new Date(Date.UTC(2026, 0, 1) + d * 864e5 + h * 36e5));
+  if (sunAlt(jd, lat, 29) > -12) continue; // night only
+  const c = { jd, lat, lonEast: 29, minAlt: 10 };
+  const r = rank(BODIES, c), sun = A.sun(jd);
+  n++;
+  if (r.length < 3) empty++;
+  for (const x of r) {
+    if (x.alt < 20 - 1e-9) bad = `${x.b.id} at ${x.alt.toFixed(1)} deg`;
+    if (A.separation(x.ra, x.dec, sun.ra, sun.dec) < RULES.sunSep) bad = `${x.b.id} near the Sun`;
+  }
+  for (let i = 1; i < r.length; i++) if (r[i].cost < r[i - 1].cost) bad = "not sorted";
+  if (r.length) {
+    const far = rank(BODIES, { ...c, awayFrom: r[0] });
+    for (const x of far) if (A.separation(x.ra, x.dec, r[0].ra, r[0].dec) < 60) bad = `${x.b.id} under 60 deg from the first`;
+  }
+}
+ok("rules hold over a year of nights at 36/41/42 N", !bad, bad);
+ok("at least 3 candidates on every night sample", empty === 0, `${empty} of ${n} short`);
+
+// Brightest first: with no pointing hint and nothing near the meridian or low, Sirius beats a 2nd-magnitude star.
+const winter = rank(BODIES, ctx("2026-01-15T21:00:00Z"));
+ok("winter evening: a candidate list", winter.length >= 3, winter.slice(0, 5).map((x) => x.b.id + " " + x.cost.toFixed(1)).join(", "));
+const sirius = winter.find((x) => x.b.id === "Sirius"), mintaka = winter.find((x) => x.b.id === "Mintaka");
+ok("Sirius ranks above Mintaka", sirius && mintaka && winter.indexOf(sirius) < winter.indexOf(mintaka));
+// A short slew wins between near-equals: pointing at Vega's spot favours Vega over Arcturus (both ~0 mag) on a summer night.
+const jdS = A.jdOf(new Date("2026-07-15T20:00:00Z"));
+const vega = position(BODIES.find((b) => b.id === "Vega"), jdS, ist.lat, ist.lonEast);
+const summer = rank(BODIES, ctx("2026-07-15T20:00:00Z", { from: vega })).filter((x) => x.b.type === "star");
+const iv = summer.findIndex((x) => x.b.id === "Vega"), ia = summer.findIndex((x) => x.b.id === "Arcturus");
+ok("near the pointing wins between equals", iv >= 0 && (ia < 0 || iv < ia), summer.slice(0, 4).map((x) => x.b.id).join(", "));
+// The minimum altitude row moves the floor.
+const hi = rank(BODIES, ctx("2026-01-15T21:00:00Z", { minAlt: 40 }));
+ok("minAlt 40 -> nothing under 45", hi.every((x) => x.alt >= 45), hi.length + " left");
+// Daytime: nothing within 30 deg of the Sun.
+const noon = rank(BODIES, ctx("2026-06-21T10:00:00Z"));
+const sunN = A.sun(A.jdOf(new Date("2026-06-21T10:00:00Z")));
+ok("daytime: none near the Sun", noon.every((x) => A.separation(x.ra, x.dec, sunN.ra, sunN.dec) >= 30));
+ok("sunAlt at Istanbul noon > 60", sunAlt(A.jdOf(new Date("2026-06-21T10:10:00Z")), 41, 29) > 60);
+
+ok("compass 135/20 = SE low", JSON.stringify(compass(135, 20)) === JSON.stringify({ dir: 3, level: "low" }));
+ok("compass 350/70 = N high", JSON.stringify(compass(350, 70)) === JSON.stringify({ dir: 0, level: "high" }));
+ok("compass 250/45 = W", JSON.stringify(compass(250, 45)) === JSON.stringify({ dir: 6, level: "" }));
+ok("offArcmin 1 deg = 60", Math.abs(offArcmin({ ra: 10, dec: 0 }, { ra: 11, dec: 0 }) - 60) < 1e-6);
+
+out.push("", fails ? `<span class="f">${fails} FAILED</span>` : `<span class="p">ALL PASS</span>`);
+document.getElementById("out").innerHTML = out.join("\n");
+document.title = fails ? "FAIL" : "PASS";
+</script>

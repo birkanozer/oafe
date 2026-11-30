@@ -453,7 +453,7 @@ esp_err_t postFormat(httpd_req_t *req)
     portEXIT_CRITICAL(&lock);
     // Parsed outside the lock. busy cannot turn true meanwhile (only this task sets it); a card pulled meanwhile makes
     // the format fail, which it reports.
-    switch (sdFormatVerdict(body, static_cast<size_t>(got), s.present, s.busy, captureActive() || session::busy()))
+    switch (sdFormatVerdict(body, static_cast<size_t>(got), s.present, s.busy, captureActive() || session::busy() || session::fileBusy()))
     {
     case SdFormatVerdict::BadRequest:
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");

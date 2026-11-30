@@ -164,6 +164,7 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     // MKS Robin E3 level; elsewhere they answer as the parser's defaults (no status, refused)
     const char *onLevelStatus() override;
     bool onLevelCalibrate(float knownAltDeg) override;
+    bool onLevelCalibrateDec() override;
     bool onLevelRun(uint8_t mode) override;
     void onNetStatus(uint8_t mode, uint8_t clients, int8_t rssi) override;
     void onNetIp(const uint8_t ip[4]) override;

@@ -21,6 +21,7 @@ struct SessionStart
     int gain;            // x1..x16 (0 is taken as 1)
     char target[17];     // "" = none
     char time[17];       // phone UTC "YYYYMMDDTHHMMSSZ", "" = none
+    bool dark;           // a dark session (cap on): its stack is the master dark for this exposure and gain
 };
 
 enum class SessionPost
@@ -30,8 +31,9 @@ enum class SessionPost
     BadRequest,  // 400
 };
 
-// {"exp":0.5,"count":20,"gain":1,"target":"M42","time":"20261129T210304Z"} (gain, target and time optional) or
-// {"stop":true} / {"stop":true,"stack":false}. Anything else, another key mix or a value out of range: BadRequest.
+// {"exp":0.5,"count":20,"gain":1,"target":"M42","time":"20261129T210304Z","dark":false} (gain, target, time and dark
+// optional; a dark session with no target gets "DARK") or {"stop":true} / {"stop":true,"stack":false}. Anything else,
+// another key mix or a value out of range: BadRequest.
 SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, bool &stack);
 
 // The exposure as the id writes it: "0.5", "4", "30", "0.01", "2.25" (up to 3 decimals, trailing zeros dropped).
@@ -85,9 +87,10 @@ struct SessionStatus
     int stacked;        // frames in the stack
     const char *error;  // nullptr, or a fixed token
     const char *stack;  // "OAE/STACK/<id>_stack.jpg" once written, else ""
+    const char *fits;   // the stack FITS once written ("OAE/STACK/<id>_stack.fits", a dark's "OAE/DARK/..."), else ""
 };
 
-// {"state":"exposing","id":"...","exp":0.5,"count":20,"done":3,"stacked":0[,"error":"..."],"stack":""}
+// {"state":"exposing","id":"...","exp":0.5,"count":20,"done":3,"stacked":0[,"error":"..."],"stack":"","fits":""}
 bool sessionStatusJson(const SessionStatus &s, char *out, size_t cap);
 
 // DATE-OBS of a frame: the phone's "YYYYMMDDTHHMMSSZ" plus `seconds`, as "2026-11-29T21:03:04" (UTC, across days,
@@ -100,7 +103,24 @@ bool sessionTimeAfter(const char *compact, uint32_t seconds, char *out, size_t c
 constexpr uint32_t kSessionMarginMB = 32;
 bool sessionFitsCard(int count, uint64_t frameBytes, uint64_t stackBytes, uint32_t freeMB);
 
-// GET /api/cam/file?path=...: "OAE/STACK/<name>.jpg" or "DCIM/<name>.jpg" (name [A-Za-z0-9._-], no "..", case-
-// insensitive .jpg) only; anything else is refused.
-bool camFilePathOk(const char *path);
+// Master darks: /OAE/DARK/<darkName>, e.g. "5s_g1_dark.fits" (the exposure as the frames really had it, through
+// sessionExpText, so a light and a dark of the same request always meet). False when it does not fit `cap`.
+bool darkName(double exposure, int gain, char *out, size_t cap);
+
+// Whether a master dark's header fits a light stack: BITPIX -32, NAXIS1/2 = w/h, IMAGETYP DARK, the same GAIN and
+// EXPTIME within 0.5 % (at least 1 ms).
+bool darkMatches(const char *hdr, size_t n, double exposure, int gain, int w, int h);
+
+// GET /api/cam/file?path=...: the card files a phone may download, full size: "DCIM/<name>.jpg",
+// "OAE/STACK/<name>.jpg|.fits", "OAE/DARK/<name>.fits", "OAE/RAW/<dir>/<name>.fits|.txt" (names [A-Za-z0-9._-], 1..96
+// chars, no "..", extension case-insensitive). Anything else: None (refused).
+enum class CamFileType : uint8_t
+{
+    None,
+    Jpeg,  // image/jpeg, shown inline
+    Fits,  // application/fits, a download
+    Text,  // text/plain (session.txt)
+};
+CamFileType camFileType(const char *path);
+inline bool camFilePathOk(const char *path) { return camFileType(path) != CamFileType::None; }
 }  // namespace bridge

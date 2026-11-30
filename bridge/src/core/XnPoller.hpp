@@ -37,6 +37,25 @@ struct FocusOrders
 size_t buildXnf(int32_t pos, bool moving, char *out, size_t cap);  // ":XNF50000,0#"; pos clamped to -99999999..99999999
 bool parseXnf(const char *reply, size_t n, FocusOrders &out);     // false: malformed or "#" (do nothing)
 
+// :XU# (docs/lx200-extensions.md): the Robin's UI state. Only the first field is read, the motion state 0..7; false for
+// "#" alone (a firmware without the LCD UI) or anything malformed.
+bool parseXuState(const char *reply, size_t n, uint8_t &state);
+
+// Is the mount moving, from the Robin's own :XU state: Slewing (GoTo), Jogging (jog, step move, manual slew, driver
+// check), Parking or Homing (home, the level runs). Tracking is not moving. The last moving state holds until a fresh
+// reply says otherwise or no reply came for cfg::kXuStaleMs (a Robin gone or deaf while decelerating, a firmware
+// without :XU): without a Robin nothing moves. Gates phone updates, their reboot and WiFi scans (main.cpp).
+class RobinMotion
+{
+  public:
+    void onState(uint8_t state, uint32_t nowMs);
+    bool moving(uint32_t nowMs) const;
+
+  private:
+    bool moving_ = false;
+    uint32_t ms_ = 0;
+};
+
 // One command slot every 250 ms, rotating M, I, N, G: M and G every second, I and N only when changed or every 10 s.
 class XnPoller
 {
@@ -49,8 +68,21 @@ class XnPoller
     // the poll pauses cfg::kXnFocusBackoffMs; a single lost reply does not stall the LCD's focus.
     void focusUnanswered(uint32_t nowMs);
     void focusAnswered() { fMisses_ = 0; }
+    // The :XU# poll, every cfg::kXuPollMs ahead of the rotation (after :XNF); 0 when not due or backing off. Unanswered
+    // cfg::kXuMisses times in a row (no Robin: each costs a reply cap) it pauses cfg::kXuBackoffMs.
+    size_t nextUi(uint32_t nowMs, char *out, size_t cap);
+    void uiUnanswered(uint32_t nowMs);
+    void uiAnswered() { uMisses_ = 0; }
+    // Someone needs the mount state now (main.cpp: a guide pulse, a plane update, the clock push, the solver's RA turn):
+    // the next nextUi() sends at once, past the period and a backoff.
+    void uiNow() { uNow_ = true; }
 
   private:
+    bool uStarted_  = false;
+    bool uNow_      = false;
+    uint32_t uMs_   = 0;
+    uint32_t uWait_ = 0;
+    uint8_t uMisses_ = 0;
     bool fStarted_  = false;
     uint32_t fMs_   = 0;
     uint32_t fWait_ = 0;  // period of the next :XNF: the poll period, or the backoff

@@ -18,7 +18,7 @@ namespace
 {
 FitsHeader frame()
 {
-    return FitsHeader{16, 2556, 1920, 2.0, 4, "2026-11-29T21:03:04", "M42", "BGGR", "LIGHT", 0, nullptr, "OAE bridge 0.12.0"};
+    return FitsHeader{16, 2556, 1920, 2.0, 4, "2026-11-29T21:03:04", "M42", "BGGR", "LIGHT", 0, nullptr, "OAE bridge 0.12.0", nullptr};
 }
 
 std::string header(const FitsHeader &h)

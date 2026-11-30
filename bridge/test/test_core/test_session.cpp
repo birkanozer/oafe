@@ -1,9 +1,13 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
+#include "core/Fits.hpp"
+#include "core/Jpeg.hpp"
 #include "core/Session.hpp"
 #include "core/Stack.hpp"
 
@@ -83,11 +87,11 @@ TEST(SessionTest, ExpText)
 
 TEST(SessionTest, Ids)
 {
-    SessionStart s{0.5, 20, 1, "M42", "20261129T210304Z"};
+    SessionStart s{0.5, 20, 1, "M42", "20261129T210304Z", false};
     EXPECT_EQ(id(s), "20261129-210304_M42_0.5s_x20");
     s.target[0] = '\0';
     EXPECT_EQ(id(s), "20261129-210304_0.5s_x20");
-    SessionStart n{4, 10, 1, "NGC7000", ""};
+    SessionStart n{4, 10, 1, "NGC7000", "", false};
     EXPECT_EQ(id(n, 7), "S0007_NGC7000_4s_x10");
     EXPECT_EQ(id(n, 0), "<fail>");
     EXPECT_EQ(id(n, 10000), "<fail>");
@@ -148,27 +152,37 @@ TEST(SessionTest, GainReg)
 TEST(SessionTest, StatusJson)
 {
     char out[256];
-    ASSERT_TRUE(sessionStatusJson({SessionState::Exposing, "S0001_0.5s_x20", 0.5, 20, 3, 0, nullptr, ""}, out,
+    ASSERT_TRUE(sessionStatusJson({SessionState::Exposing, "S0001_0.5s_x20", 0.5, 20, 3, 0, nullptr, "", ""}, out,
                                   sizeof(out)));
-    EXPECT_STREQ(out, R"({"state":"exposing","id":"S0001_0.5s_x20","exp":0.5,"count":20,"done":3,"stacked":0,"stack":""})");
-    ASSERT_TRUE(sessionStatusJson({SessionState::Failed, "x", 2, 1, 0, 0, "nocard", ""}, out, sizeof(out)));
-    EXPECT_STREQ(out, R"({"state":"failed","id":"x","exp":2,"count":1,"done":0,"stacked":0,"error":"nocard","stack":""})");
-    ASSERT_TRUE(sessionStatusJson({SessionState::Idle, "", 0, 0, 0, 0, nullptr, ""}, out, sizeof(out)));
-    EXPECT_STREQ(out, R"({"state":"idle","id":"","exp":0,"count":0,"done":0,"stacked":0,"stack":""})");
+    EXPECT_STREQ(out, R"({"state":"exposing","id":"S0001_0.5s_x20","exp":0.5,"count":20,"done":3,"stacked":0,"stack":"","fits":""})");
+    ASSERT_TRUE(sessionStatusJson({SessionState::Failed, "x", 2, 1, 0, 0, "nocard", "", "OAE/STACK/x_stack.fits"}, out, sizeof(out)));
+    EXPECT_STREQ(out, R"({"state":"failed","id":"x","exp":2,"count":1,"done":0,"stacked":0,"error":"nocard","stack":"","fits":"OAE/STACK/x_stack.fits"})");
+    ASSERT_TRUE(sessionStatusJson({SessionState::Idle, "", 0, 0, 0, 0, nullptr, "", ""}, out, sizeof(out)));
+    EXPECT_STREQ(out, R"({"state":"idle","id":"","exp":0,"count":0,"done":0,"stacked":0,"stack":"","fits":""})");
 }
 
 TEST(SessionTest, FilePath)
 {
-    EXPECT_TRUE(camFilePathOk("OAE/STACK/S0001_M42_4s_x10_stack.jpg"));
-    EXPECT_TRUE(camFilePathOk("DCIM/OAE_0007.JPG"));
+    EXPECT_EQ(camFileType("OAE/STACK/S0001_M42_4s_x10_stack.jpg"), CamFileType::Jpeg);
+    EXPECT_EQ(camFileType("DCIM/OAE_0007.JPG"), CamFileType::Jpeg);
+    EXPECT_EQ(camFileType("OAE/STACK/x_stack.fits"), CamFileType::Fits);
+    EXPECT_EQ(camFileType("OAE/DARK/20s_g4_dark.fits"), CamFileType::Fits);
+    EXPECT_EQ(camFileType("OAE/RAW/S0001_M42_4s_x10/S0001_M42_4s_x10_0001.fits"), CamFileType::Fits);
+    EXPECT_EQ(camFileType("OAE/RAW/S0001_M42_4s_x10/session.txt"), CamFileType::Text);
     EXPECT_FALSE(camFilePathOk("OAE/STACK/../RAW/x.jpg"));
     EXPECT_FALSE(camFilePathOk("OAE/STACK/a/b.jpg"));
-    EXPECT_FALSE(camFilePathOk("OAE/RAW/x/x_0001.fits"));
-    EXPECT_FALSE(camFilePathOk("OAE/STACK/x_stack.fits"));
+    EXPECT_FALSE(camFilePathOk("OAE/RAW/x.fits"));          // no session folder
+    EXPECT_FALSE(camFilePathOk("OAE/RAW/a/b/c.fits"));      // one folder only
+    EXPECT_FALSE(camFilePathOk("OAE/RAW/../STACK/x.fits"));
+    EXPECT_FALSE(camFilePathOk("OAE/RAW/x/x.jpg"));         // RAW holds FITS and session.txt only
+    EXPECT_FALSE(camFilePathOk("OAE/DARK/x.jpg"));
+    EXPECT_FALSE(camFilePathOk("OAE/STACK/x.txt"));
+    EXPECT_FALSE(camFilePathOk("DCIM/x.fits"));
     EXPECT_FALSE(camFilePathOk("/OAE/STACK/x.jpg"));
     EXPECT_FALSE(camFilePathOk("DCIM/.jpg"));
     EXPECT_FALSE(camFilePathOk("DCIM/a b.jpg"));
     EXPECT_FALSE(camFilePathOk("DCIM/x..jpg"));
+    EXPECT_FALSE(camFilePathOk("OAE/RAW//x.fits"));
     EXPECT_FALSE(camFilePathOk(nullptr));
 }
 
@@ -388,4 +402,294 @@ TEST(SessionTest, FitsCardCountsFramesStackAndMargin)
     // 999 frames (about 9.4 GB) must not wrap in 32 bits: a 4 GB card is refused, a 16 GB one is fine.
     EXPECT_FALSE(sessionFitsCard(999, frame, stack, 4096));
     EXPECT_TRUE(sessionFitsCard(999, frame, stack, 16384));
+}
+
+TEST(SessionTest, DarkBodies)
+{
+    SessionStart s{};
+    bool stack = false;
+    ASSERT_EQ(post(R"({"exp":20,"count":10,"gain":4,"dark":true})", s, stack), SessionPost::Start);
+    EXPECT_TRUE(s.dark);
+    EXPECT_STREQ(s.target, "DARK");  // no target: the id says DARK
+    EXPECT_EQ(id(s), "S0001_DARK_20s_x10");
+    ASSERT_EQ(post(R"({"exp":20,"count":10,"dark":true,"target":"M42"})", s, stack), SessionPost::Start);
+    EXPECT_STREQ(s.target, "M42");
+    ASSERT_EQ(post(R"({"exp":20,"count":10,"dark":false})", s, stack), SessionPost::Start);
+    EXPECT_FALSE(s.dark);
+    EXPECT_STREQ(s.target, "");
+    EXPECT_EQ(post(R"({"stop":true,"dark":true})", s, stack), SessionPost::BadRequest);
+    EXPECT_EQ(post(R"({"exp":20,"count":10,"dark":1})", s, stack), SessionPost::BadRequest);
+}
+
+TEST(SessionTest, DarkNameFollowsTheRealExposure)
+{
+    char n[48];
+    ASSERT_TRUE(darkName(sessionTiming(5).exposure, 1, n, sizeof(n)));
+    EXPECT_STREQ(n, "5s_g1_dark.fits");
+    ASSERT_TRUE(darkName(sessionTiming(20).exposure, 4, n, sizeof(n)));
+    EXPECT_STREQ(n, "20s_g4_dark.fits");
+    ASSERT_TRUE(darkName(sessionTiming(50).exposure, 16, n, sizeof(n)));
+    EXPECT_STREQ(n, "50s_g16_dark.fits");
+    ASSERT_TRUE(darkName(sessionTiming(0.5).exposure, 2, n, sizeof(n)));
+    EXPECT_STREQ(n, "0.5s_g2_dark.fits");
+    EXPECT_FALSE(darkName(5, 0, n, sizeof(n)));
+    EXPECT_FALSE(darkName(5, 1, n, 8));
+}
+
+TEST(SessionTest, DarkMatchesOnlyItsSettings)
+{
+    static char hdr[kFitsBlock];
+    auto make = [&](int bitpix, int w, double exp, int gain, const char *type) {
+        FitsHeader h{bitpix, w, 1920, exp, gain, nullptr, "DARK", "BGGR", type, bitpix < 0 ? 10 : 0, nullptr, "t",
+                     nullptr};
+        return fitsHeader(h, hdr, sizeof(hdr));
+    };
+    const double e = sessionTiming(20).exposure;
+    ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
+    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));
+    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e * 1.004, 4, 2556, 1920));
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e * 1.01, 4, 2556, 1920));  // other exposure
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 1, 2556, 1920));         // other gain
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2560, 1920));         // other size
+    ASSERT_GT(make(-32, 2556, e, 4, "LIGHT"), 0u);
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));  // a light stack is no dark
+    ASSERT_GT(make(16, 2556, e, 4, "DARK"), 0u);
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));  // a single dark frame, not the master
+}
+
+TEST(StackTest, DarkFrom32ScalesAndClamps)
+{
+    const float v[4] = {67.0f / 255, 0.0f, -0.1f, 2.0f};
+    uint8_t be[16];
+    fitsRowF32(v, 4, be);
+    uint16_t d[4];
+    stackDarkFrom32(be, 4, d);
+    EXPECT_EQ(d[0], 67 * 256);
+    EXPECT_EQ(d[1], 0);
+    EXPECT_EQ(d[2], 0);
+    EXPECT_EQ(d[3], 65535);
+}
+
+TEST(StackTest, DarkIsSubtractedAtTheSensorPixelBeforeTheShift)
+{
+    // A hot pixel at sensor x = 4 (200 ADU in the frame, 190 in the dark), black 67, sky 10 above it. With a shift of 2
+    // the reference x = 2 takes sensor x = 4: the hot pixel goes away there, not at reference x = 4.
+    uint8_t adu[8]   = {77, 77, 77, 77, 200, 77, 77, 77};
+    uint16_t dark[8] = {};
+    for (auto &d : dark)
+        d = 67 * 256;
+    dark[4]         = 190 * 256;  // the hot pixel's dark level (black included)
+    float sum[8]    = {};
+    uint16_t cnt[8] = {};
+    stackAddRowDark(adu, dark, 8, 2, sum, cnt);
+    for (int x = 0; x < 6; ++x)
+        EXPECT_FLOAT_EQ(sum[x], 10) << x;
+    EXPECT_EQ(cnt[6], 0);
+    EXPECT_EQ(cnt[0], 1);
+}
+
+TEST(StackTest, PreviewClampsNegativeMeans)
+{
+    std::vector<float> m(4 * 4, -3.0f);
+    uint16_t rgb[3];
+    stackPreviewRow(m.data(), 4, 4, rgb);
+    EXPECT_EQ(rgb[0], 0);
+    EXPECT_EQ(rgb[1], 0);
+    EXPECT_EQ(rgb[2], 0);
+}
+
+TEST(StackTest, DebayerFlatColourIsExact)
+{
+    // BGGR mosaic of one colour: B 1000, G 2000, R 3000 everywhere -> every output pixel (3000, 2000, 1000).
+    const int w = 8, h = 4;
+    std::vector<uint16_t> m(w * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            m[y * w + x] = (y % 2 == 0) ? (x % 2 == 0 ? 1000 : 2000) : (x % 2 == 0 ? 2000 : 3000);
+    std::vector<uint16_t> rgb(3 * w);
+    for (int y = 0; y < h; ++y)
+    {
+        const uint16_t *up   = &m[(y > 0 ? y - 1 : y + 1) * w];
+        const uint16_t *down = &m[(y < h - 1 ? y + 1 : y - 1) * w];
+        stackDebayerRow(up, &m[y * w], down, w, y, rgb.data());
+        for (int x = 0; x < w; ++x)
+        {
+            EXPECT_EQ(rgb[3 * x], 3000) << x << "," << y;
+            EXPECT_EQ(rgb[3 * x + 1], 2000) << x << "," << y;
+            EXPECT_EQ(rgb[3 * x + 2], 1000) << x << "," << y;
+        }
+    }
+}
+
+TEST(StackTest, DebayerInterpolatesNeighbours)
+{
+    // Row 0 (B G B G ...): B at even x = 100 * x, G = 7; rows 1 (G R ...): R at odd x = 50.
+    const int w = 6;
+    uint16_t r0[w], r1[w];
+    for (int x = 0; x < w; ++x)
+    {
+        r0[x] = x % 2 == 0 ? static_cast<uint16_t>(100 * x + 100) : 7;
+        r1[x] = x % 2 == 0 ? 7 : 50;
+    }
+    uint16_t rgb[3 * w];
+    stackDebayerRow(r1, r0, r1, w, 0, rgb);
+    EXPECT_EQ(rgb[3 * 1 + 2], (100 + 300) / 2);  // B at the green x = 1: mean of its left and right blues
+    EXPECT_EQ(rgb[3 * 1], 50);                   // R there: mean of the reds above and below
+    EXPECT_EQ(rgb[3 * 2 + 1], 7);                // G at the blue x = 2: its four greens
+    EXPECT_EQ(rgb[3 * 2], 50);                   // R there: the diagonals
+    EXPECT_EQ(rgb[3 * 5 + 2], 500);              // right edge mirrors: the blue at x = 4 on both sides
+}
+
+TEST(StackTest, StretchLutMatchesApply)
+{
+    std::vector<uint16_t> rgb(3 * 1000);
+    for (int i = 0; i < 3000; ++i)
+        rgb[i] = static_cast<uint16_t>(500 + i * 13);
+    const Stretch s = stackStretchFor(rgb.data(), 1000);
+    std::vector<uint8_t> lut(65536), out(3000);
+    stackStretchLut(s, lut.data());
+    stackApplyStretch(rgb.data(), 1000, s, out.data());
+    for (int i = 0; i < 3000; ++i)
+        EXPECT_EQ(lut[rgb[i]], out[i]) << i;
+    EXPECT_EQ(lut[0], 0);
+    EXPECT_EQ(lut[65535], 255);
+}
+
+namespace
+{
+bool toVector(void *ctx, const uint8_t *d, size_t n)
+{
+    static_cast<std::vector<uint8_t> *>(ctx)->insert(static_cast<std::vector<uint8_t> *>(ctx)->end(), d, d + n);
+    return true;
+}
+bool failSink(void *, const uint8_t *, size_t) { return false; }
+}  // namespace
+
+TEST(JpegTest, BaselineStructureAndSize)
+{
+    // 37 x 21 (not multiples of 8): a colour gradient, fed in bands of 8 rows and a last band of 5.
+    const int w = 37, h = 21;
+    std::vector<uint8_t> img(3 * w * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+        {
+            img[3 * (y * w + x)]     = static_cast<uint8_t>(x * 255 / (w - 1));
+            img[3 * (y * w + x) + 1] = static_cast<uint8_t>(y * 255 / (h - 1));
+            img[3 * (y * w + x) + 2] = 128;
+        }
+    std::vector<uint8_t> out;
+    uint8_t buf[100];
+    JpegWriter j;
+    ASSERT_TRUE(j.begin(w, h, 90, buf, sizeof(buf), toVector, &out));
+    ASSERT_TRUE(j.addRows(img.data(), 3 * w, 8));
+    ASSERT_TRUE(j.addRows(img.data() + 3 * w * 8, 3 * w, 8));
+    ASSERT_TRUE(j.addRows(img.data() + 3 * w * 16, 3 * w, 5));
+    ASSERT_TRUE(j.end());
+    ASSERT_GT(out.size(), 600u);
+    EXPECT_EQ(out[0], 0xFF);
+    EXPECT_EQ(out[1], 0xD8);
+    EXPECT_EQ(out[out.size() - 2], 0xFF);
+    EXPECT_EQ(out[out.size() - 1], 0xD9);
+    // SOF0 carries the size.
+    size_t sof = 0;
+    for (size_t i = 0; i + 1 < out.size(); ++i)
+        if (out[i] == 0xFF && out[i + 1] == 0xC0)
+        {
+            sof = i;
+            break;
+        }
+    ASSERT_GT(sof, 0u);
+    EXPECT_EQ(out[sof + 5] << 8 | out[sof + 6], h);
+    EXPECT_EQ(out[sof + 7] << 8 | out[sof + 8], w);
+    // Entropy data never holds a marker: every FF is followed by 00, up to EOI.
+    size_t sos = 0;
+    for (size_t i = sof; i + 1 < out.size(); ++i)
+        if (out[i] == 0xFF && out[i + 1] == 0xDA)
+        {
+            sos = i;
+            break;
+        }
+    ASSERT_GT(sos, 0u);
+    for (size_t i = sos + 14; i + 2 < out.size(); ++i)
+    {
+        if (out[i] == 0xFF)
+        {
+            EXPECT_EQ(out[i + 1], 0x00) << i;
+        }
+    }
+    // For a look with a real decoder (bench): OAE_JPEG_OUT=path writes the file.
+    const char *path = std::getenv("OAE_JPEG_OUT");
+    FILE *f          = path ? std::fopen(path, "wb") : nullptr;
+    if (f)
+    {
+        std::fwrite(out.data(), 1, out.size(), f);
+        std::fclose(f);
+    }
+}
+
+TEST(JpegTest, RefusesBadUse)
+{
+    std::vector<uint8_t> out;
+    uint8_t buf[100], px[3 * 16 * 8] = {};
+    JpegWriter j;
+    EXPECT_FALSE(j.begin(0, 8, 90, buf, sizeof(buf), toVector, &out));
+    ASSERT_TRUE(j.begin(16, 16, 90, buf, sizeof(buf), toVector, &out));
+    EXPECT_FALSE(j.addRows(px, 3 * 16, 5));  // not the last band: a multiple of 8 needed
+    JpegWriter k;
+    ASSERT_TRUE(k.begin(16, 8, 90, buf, sizeof(buf), toVector, &out));
+    ASSERT_TRUE(k.addRows(px, 3 * 16, 8));
+    EXPECT_TRUE(k.end());
+    JpegWriter m;
+    ASSERT_TRUE(m.begin(16, 16, 90, buf, sizeof(buf), toVector, &out));
+    ASSERT_TRUE(m.addRows(px, 3 * 16, 8));
+    EXPECT_FALSE(m.end());  // 8 of 16 rows
+    JpegWriter f;
+    uint8_t small[64];
+    EXPECT_FALSE(f.begin(16, 8, 90, small, sizeof(small), failSink, nullptr));  // the sink refuses the headers
+}
+
+TEST(JpegTest, NoiseAndEdgesEncode)
+{
+    // Noise and hard edges (large coefficients, long zero runs) at quality 100 and 50: whole, marker-free streams.
+    const int w = 64, h = 48;
+    std::vector<uint8_t> img(3 * w * h);
+    uint32_t seed = 12345;
+    for (int i = 0; i < w * h; ++i)
+    {
+        seed     = seed * 1103515245u + 12345u;
+        const int x = i % w, y = i / w;
+        const bool edge = ((x / 8) + (y / 8)) % 2 == 0;
+        img[3 * i]     = static_cast<uint8_t>(y < h / 2 ? (seed >> 16) & 0xFF : edge ? 255 : 0);
+        img[3 * i + 1] = static_cast<uint8_t>(y < h / 2 ? (seed >> 8) & 0xFF : edge ? 0 : 255);
+        img[3 * i + 2] = static_cast<uint8_t>(y < h / 2 ? seed & 0xFF : 40);
+    }
+    for (int q : {100, 50})
+    {
+        std::vector<uint8_t> out;
+        uint8_t buf[256];
+        JpegWriter j;
+        ASSERT_TRUE(j.begin(w, h, q, buf, sizeof(buf), toVector, &out));
+        ASSERT_TRUE(j.addRows(img.data(), 3 * w, h));
+        ASSERT_TRUE(j.end());
+        EXPECT_EQ(out[out.size() - 1], 0xD9);
+        const char *dir = std::getenv("OAE_JPEG_DIR");
+        if (dir)
+        {
+            char path[512];
+            std::snprintf(path, sizeof(path), "%s/noise_q%d.jpg", dir, q);
+            FILE *f = std::fopen(path, "wb");
+            if (f)
+            {
+                std::fwrite(out.data(), 1, out.size(), f);
+                std::fclose(f);
+            }
+            std::snprintf(path, sizeof(path), "%s/noise.rgb", dir);
+            f = std::fopen(path, "wb");
+            if (f)
+            {
+                std::fwrite(img.data(), 1, img.size(), f);
+                std::fclose(f);
+            }
+        }
+    }
 }

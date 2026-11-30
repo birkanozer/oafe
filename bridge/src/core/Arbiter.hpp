@@ -69,10 +69,17 @@ class Arbiter
 
     Arbiter(RobinPort &robin, ClientSink &sink) : robin_(robin), sink_(sink) {}
     void setLocal(LocalResponder *local) { local_ = local; }  // before the first submit; nullptr = everything to the Robin
+    // Sees every client command (STOPs included, not the bridge's own) at submit, before anything else: the autoguider
+    // ends on a STOP, a GoTo, a park, home or tracking off (core/Guide guideStopReason). It may call dropMotionOf().
+    using Watch = void (*)(const char *cmd, size_t len);
+    void setWatch(Watch w) { watch_ = w; }
+    // Drops c's queued motion commands as a STOP drops everyone's (R15): the bridge's guide pulses, when guiding ends.
+    void dropMotionOf(ClientId c);
     void submit(ClientId c, const char *cmd, size_t len);  // a complete command from a framer
     // Drops c's queue. A jog direction whose :Me/:Mw/:Mn/:Ms# c was the last to send to the Robin (not stopped since by
     // :Qx#, :Qa# or :Q# from anyone) gets its :Qx# written at once, as a STOP; so does an axis whose manual slew
-    // (:XSX/:XSY with a speed) c set last, as :Qe# (RA) or :Qn# (DEC); c's focus run is halted (responder, or
+    // (:XSX/:XSY with a speed) c set last, as :Qe# (RA) or :Qn# (DEC); manual mode c armed last (:XSM1#) is left with
+    // :XSM0# (tracking back on) unless another client still owns a manual slew; c's focus run is halted (responder, or
     // :FQ# to the Robin without one). Every end of a client (disconnect, kick, ring overflow) goes through here.
     void disconnect(ClientId c);
     // A transport ending client c from inside a ClientSink callback (e.g. its reply could not be queued): only sets a
@@ -86,6 +93,14 @@ class Arbiter
     // last `ms`. Gate for a reboot after an update.
     bool quiet(uint32_t nowMs, uint32_t ms) const;
     bool moved(uint32_t nowMs, uint32_t ms) const;  // a motion command was sent in the last `ms` (quiet's motion half)
+    // Counts every STOP a client submits and every motion command (focus aside) a client's turn sends: the bridge's own
+    // GoTos (core/PlaneTrack) end when it moves. The bridge's own commands and the stops drop() writes do not count.
+    uint32_t interventions() const { return interventions_; }
+    // A client (not the bridge) submitted :SC, :SL or :SG since boot: the bridge leaves the Robin's clock alone
+    // (core/ClockSync).
+    bool clientClock() const { return clientClock_; }
+    // STOPs submitted so far (any client, any STOP form): the loop compares it to end the bridge's own runs (solve).
+    uint32_t stops() const { return stops_; }
 
   private:
     struct Cmd
@@ -120,10 +135,12 @@ class Arbiter
     RobinPort &robin_;
     ClientSink &sink_;
     LocalResponder *local_ = nullptr;
+    Watch watch_           = nullptr;
     Queue q_[kClients];
     ClientId rr_ = 0;  // last client (1..4) served
     uint8_t kickedMask_ = 0;  // bit c: kicked() from a callback, not dropped yet
     bool motionSent_    = false;
+    bool clientClock_   = false;
     // Runs a client leaves behind are stopped (drop): per jog direction (e w n s) the client whose :Mx# went out last,
     // and the client whose :F+#/:F-# runs the focus; 0 = none (the bridge itself never jogs).
     // ponytail: a jog or manual slew ended another way (a GoTo, a limit, the LCD) still has its owner, so that client's
@@ -133,8 +150,15 @@ class Arbiter
     // which ramps that axis down. A zero speed, :XSM0#, :Qa#, :Q# and :Qe#/:Qw# (:Qn#/:Qs#) from anyone clear it, and so
     // do the moves that always end a manual slew in the firmware (a jog, :hF#, :hP#, :MXr/:MXd).
     ClientId manual_[2] = {};
+    // The client whose :XSM1# armed manual mode last (0 = none): :XSM1# stops tracking, so its end writes :XSM0#, which
+    // brings tracking back (the Robin ignores :XSM0# once a GoTo, home, jog or level run has disarmed it). Cleared by any
+    // other :XSM and by the moves that disarm in the firmware (a jog, :hF#, :hP#, :MXr/:MXd). Skipped, and handed over,
+    // while another client still owns a manual slew: that client's end writes it.
+    ClientId armer_ = 0;
     ClientId focusRun_ = 0;
     uint32_t motionMs_  = 0;  // last motion command sent
+    uint32_t interventions_ = 0;
+    uint32_t stops_     = 0;
 
     // the command in flight
     bool busy_       = false;

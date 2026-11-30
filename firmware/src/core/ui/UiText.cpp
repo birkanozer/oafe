@@ -223,6 +223,22 @@ const Entry kTable[] = {
     {"Home RA 1st", "Once RA eve"},
     {"Out of range", "Aralik disi"},
     {"Calibrate 1st", "Once kalibre et"},
+    {"Motors", "Motorlar"},
+    {"MOTORS", "MOTORLAR"},
+    {"Steps", "Adim"},
+    {"Current", "Akim"},
+    {"Hold", "Tutma"},
+    {"Mode", "Mod"},
+    {"Stealth", "Sessiz"},
+    {"Spread", "Guclu"},
+    {"Invert", "Ters"},
+    {"Speed", "Hiz"},
+    {"Accel", "Ivme"},
+    {"Home DEC", "DEC eve"},
+    {"Calibrate DEC", "DEC kalibre et"},
+    {"DEC zero", "DEC sifir"},
+    {"Homing DEC", "DEC eve gidiyor"},
+    {"No DEC sensor", "DEC sensor yok"},
 };
 
 static_assert(sizeof(kTable) / sizeof(kTable[0]) == static_cast<size_t>(TextId::Count), "kTable must match TextId");

@@ -65,6 +65,8 @@ TEST(UiLevelTest, LevelRowOnlyWhenBuilt)
     u.turn(7);
     EXPECT_TRUE(u.inv("Level"));
     u.turn(1);
+    EXPECT_TRUE(u.inv("Motors"));
+    u.turn(1);
     EXPECT_TRUE(u.inv("Back"));
 }
 
@@ -284,4 +286,67 @@ TEST(UiLevelTest, TurkishFitsTheRows)
     EXPECT_TRUE(u.drew(row("ALT ayarla", std::string("41.23") + kDeg).c_str()));
     u.turn(8);
     EXPECT_EQ(0, u.c.violations);
+}
+
+// ---- the optional DEC sensor: Home DEC, Calibrate DEC, DEC zero after the RA rows ----
+
+TEST(UiLevelTest, DecRowsLockedWithoutTheDecSensor)
+{
+    Ui u;
+    idle(u);  // no DEC sensor
+    levelPage(u);
+    u.turn(7);
+    EXPECT_TRUE(u.inv(row("Home DEC", "--").c_str()));
+    u.acts();
+    u.click();
+    auto v = u.actions();
+    EXPECT_FALSE(Ui::has(v, Kind::LevelStart));
+    EXPECT_TRUE(Ui::has(v, Kind::BeepError));
+    EXPECT_TRUE(u.drew("No DEC sensor"));
+    u.turn(1);
+    u.click();  // Calibrate DEC
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::LevelCalibrateDec));
+    u.turn(1);
+    EXPECT_TRUE(u.inv(row("DEC zero", std::string("0.0") + kDeg).c_str()));
+}
+
+TEST(UiLevelTest, DecRowsStartHomeDecAndCalibrate)
+{
+    Ui u;
+    idle(u);
+    u.m.level.decSensor = 1;
+    u.m.level.decDeg = -12.34f;
+    u.tick();
+    levelPage(u);
+    u.turn(7);
+    EXPECT_TRUE(u.inv(row("Home DEC", std::string("-12.3") + kDeg).c_str()));
+    u.acts();
+    u.click();  // never calibrated: refused
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::BeepError));
+    u.turn(1);
+    u.click();  // Calibrate DEC
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::LevelCalibrateDec));
+    ASSERT_TRUE(u.ui.applyDecCalibration(123));  // what the adapter does when the calibration is done
+    EXPECT_TRUE(u.ui.settings().decCalibrated());
+    EXPECT_EQ(123, u.ui.settings().get(core::SettingId::LevelDecZero));
+    u.turn(-1);
+    u.click();  // Home DEC
+    bool found = false;
+    const UiAction a = first(u, Kind::LevelStart, found);
+    ASSERT_TRUE(found);
+    EXPECT_EQ(4, a.a);
+    EXPECT_FALSE(u.ui.applyDecCalibration(5000));  // out of range
+    EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiLevelTest, HomingDecShowsInTheHeader)
+{
+    Ui u;
+    idle(u);
+    u.m.level.decSensor = 1;
+    levelPage(u);
+    u.m.level.mode = 4;
+    u.m.state = MountState::Homing;
+    u.tick();
+    EXPECT_TRUE(u.drew("Homing DEC"));
 }

@@ -10,13 +10,13 @@ const notify = () => listeners.forEach((fn) => fn(link.up));
 
 // n silent, 1 one character, # text to '#', g :MS ('0' or '1<msg>#'), d :SC ('0' or '1...#...#').
 export function shapeOf(cmd) {
-  if (/^:(Q|M[ewns]#|R[SMCG]#|h[FP]#|F[1-4+\-QFS]#)/.test(cmd)) return "n";
+  if (/^:(Q|M[ewns]#|MA[LZ]|R[SMCG]#|h[FP]#|F[1-4+\-QFS]#)/.test(cmd)) return "n";
   if (cmd === ":MS#") return "g";
   if (cmd.startsWith(":SC")) return "d";
   if (/^:(S[rdtgGLYH]|MX|MT|hZ)/.test(cmd)) return "1";
   return "#"; // :G..., :X..., :CM#
 }
-const isMotion = (cmd) => /^:(M|h[FP]|F[+-]|XL[AHR]#)/.test(cmd);
+const isMotion = (cmd) => /^:(M|h[FP]|F[+-]|XL[AHRD]#)/.test(cmd);
 
 let sock = null, buf = "", timer = 0, backoff = 500, fast = 0;
 // Stops that must reach the bridge: written at once and again first on every open socket, until the reply to a command

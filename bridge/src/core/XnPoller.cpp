@@ -182,4 +182,46 @@ size_t XnPoller::next(const NetState &s, uint32_t nowMs, char *out, size_t cap)
             return finish(std::snprintf(out, cap, ":XNG#"), cap);
     }
 }
+size_t XnPoller::nextUi(uint32_t nowMs, char *out, size_t cap)
+{
+    static constexpr char kCmd[] = ":XU#";
+    if ((!uNow_ && uStarted_ && nowMs - uMs_ < uWait_) || cap < sizeof(kCmd))
+        return 0;
+    uNow_     = false;
+    uStarted_ = true;
+    uMs_      = nowMs;
+    uWait_    = cfg::kXuPollMs;
+    std::memcpy(out, kCmd, sizeof(kCmd));
+    return sizeof(kCmd) - 1;
+}
+
+void XnPoller::uiUnanswered(uint32_t nowMs)
+{
+    if (++uMisses_ < cfg::kXuMisses)
+        return;
+    uMisses_  = 0;
+    uStarted_ = true;
+    uMs_      = nowMs;
+    uWait_    = cfg::kXuBackoffMs;
+}
+
+bool parseXuState(const char *reply, size_t n, uint8_t &state)
+{
+    // "<state>,<date>,...#": one digit, a comma, and the reply ends with '#'.
+    if (reply == nullptr || n < 3 || reply[n - 1] != '#' || reply[0] < '0' || reply[0] > '9' || reply[1] != ',')
+        return false;
+    state = static_cast<uint8_t>(reply[0] - '0');
+    return true;
+}
+
+void RobinMotion::onState(uint8_t state, uint32_t nowMs)
+{
+    moving_ = state == 2 || state == 3 || state == 4 || state == 5;  // Slewing, Jogging, Parking, Homing
+    ms_     = nowMs;
+}
+
+bool RobinMotion::moving(uint32_t nowMs) const
+{
+    return moving_ && nowMs - ms_ < cfg::kXuStaleMs;
+}
 }  // namespace bridge

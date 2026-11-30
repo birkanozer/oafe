@@ -10,7 +10,7 @@ const img = $("camImg");
 const sesRunning = () => !!ses && ["exposing", "saving"].includes(ses.state);
 
 function startStream() {
-  if (!cam || !cam.ok || streaming || document.hidden || S.page !== "camera" || sesRunning()) return;
+  if (!cam || !cam.ok || streaming || document.hidden || S.page !== "camera" || sesRunning() || S.guideLoop) return;
   streaming = true;
   $("camNote").textContent = "";
   img.src = "http://" + location.hostname + ":" + cam.streamPort + "/stream?" + Date.now();
@@ -50,10 +50,38 @@ function renderSession() {
     : ses.state === "stacking" ? t("sesStacking", id, k || ses.stacked)
     : ses.state === "done" ? (ses.stack ? t("sesDone", id, k, n) : t("sesDoneNoStack", id, k, n))
     : t("sesFailed", id, errText(ses.error), k);
+  renderFiles();
   if (ses.state === "done" && ses.stack && ses.stack !== sesShown) {
     sesShown = ses.stack;
     $("sesImg").src = "/api/cam/file?path=" + encodeURIComponent(ses.stack) + "&t=" + Date.now();
   }
+}
+
+// Download links for the last session's files, full size from the card (GET /api/cam/file).
+let filesKey = "";
+function renderFiles() {
+  const id = ses.id, n = ses.done, end = ses.state === "done" || ses.state === "failed";
+  const key = end && id && n > 0 ? [id, n, ses.stack, ses.fits].join("|") : "";
+  if (key === filesKey) return;
+  filesKey = key;
+  const box = $("sesFiles");
+  box.textContent = "";
+  if (!key) return;
+  const link = (path, label, parent = box) => {
+    const a = document.createElement("a");
+    a.href = "/api/cam/file?path=" + encodeURIComponent(path);
+    a.textContent = label;
+    if (!path.endsWith(".jpg")) a.download = path.split("/").pop();
+    parent.append(a);
+  };
+  if (ses.stack) link(ses.stack, t("sesStackJpg"));
+  if (ses.fits) link(ses.fits, t("sesStackFits"));
+  link(`OAE/RAW/${id}/session.txt`, "session.txt");
+  const d = document.createElement("details"), s = document.createElement("summary");
+  s.textContent = t("sesFrames", n);
+  d.append(s);
+  for (let k = 1; k <= n; k++) link(`OAE/RAW/${id}/${id}_${String(k).padStart(4, "0")}.fits`, String(k), d);
+  box.append(d);
 }
 
 // The phone's UTC time for the session id and DATE-OBS: "20261129T210304Z".
@@ -67,6 +95,7 @@ $("sesStart").onclick = async () => {
     return void ($("sesMsg").textContent = t("sesInvalid"));
   const body = { exp: Math.round(exp * 1000) / 1000, count, gain, time: utcNow() };
   if (target) body.target = target;
+  if ($("sesDark").checked) body.dark = true;
   $("sesStart").disabled = true;
   const r = await postJson("/api/cam/session", body);
   if (r.status !== 202) $("sesMsg").textContent = t("fail", errText(r.j.error ?? r.status));
@@ -160,6 +189,16 @@ on("page", (p) => {
     if (wasRunning && !sesRunning()) startStream(); // the live view is back after the exposures
   }, 3000);
 });
+// The guide loop holds the camera (RAW exposures): no live view meanwhile, back after it.
+on("guide", () => {
+  if (S.guideLoop) {
+    stopStream();
+    $("camNote").textContent = t("gdLoopNote");
+  } else if (S.page === "camera") {
+    $("camNote").textContent = "";
+    setTimeout(load, 1500); // the camera task re-inits the live view first
+  }
+});
 on("hide", stopStream);
 on("show", () => { if (S.page === "camera") load(); });
-on("lang", () => { if (S.page === "camera") { render(); renderSession(); } });
+on("lang", () => { if (S.page === "camera") { filesKey = ""; render(); renderSession(); } });

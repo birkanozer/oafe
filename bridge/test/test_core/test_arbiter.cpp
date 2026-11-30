@@ -1012,9 +1012,84 @@ TEST_F(ArbiterTest, ManualSlewThenDisconnectStopsBothAxes)
     submit(1, ":XSY-0.5#");
     tick();
     arb.disconnect(1);
-    EXPECT_EQ(port.writes, (Writes{":XSM1#", ":XSX1.5#", ":XSY-0.5#", ":Qe#", ":Qn#"}));
+    EXPECT_EQ(port.writes, (Writes{":XSM1#", ":XSX1.5#", ":XSY-0.5#", ":Qe#", ":Qn#", ":XSM0#"}));
     arb.disconnect(1);  // a second end writes nothing more
-    EXPECT_EQ(port.writes.size(), 5u);
+    EXPECT_EQ(port.writes.size(), 6u);
+}
+
+// :XSM1# alone stops tracking: the arming client's end leaves manual mode, so tracking comes back.
+TEST_F(ArbiterTest, ArmOnlyThenDisconnectLeavesManualMode)
+{
+    submit(1, ":XSM1#");
+    tick();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":XSM1#", ":XSM0#"}));
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes.size(), 2u);
+}
+
+TEST_F(ArbiterTest, ArmWrittenOffWithReplyInFlight)
+{
+    submit(1, ":XSM1#");
+    submit(2, ":GR#");
+    tick();
+    arb.kicked(1);
+    tick();
+    EXPECT_EQ(port.writes, (Writes{":XSM1#", ":GR#", ":XSM0#"}));
+    robin("12:00:00#");
+    EXPECT_EQ(sink.got, (Replies{{2, "12:00:00#"}}));
+}
+
+TEST_F(ArbiterTest, QueuedArmNeverSentWritesNothing)
+{
+    submit(1, ":GR#");
+    tick();
+    submit(2, ":XSM1#");
+    arb.disconnect(2);
+    robin("12:00:00#");
+    EXPECT_EQ(port.writes, (Writes{":GR#"}));
+}
+
+TEST_F(ArbiterTest, ManualModeOffOrDisarmingMoveEndsArming)
+{
+    for (const char *end : {":XSM0#", ":Mw#", ":hF#", ":MXd10#"})
+    {
+        port.writes.clear();
+        submit(1, ":XSM1#");
+        tick();
+        submit(2, end);
+        tick();
+        robin("1");  // :MX's reply; the others are silent
+        arb.disconnect(1);
+        EXPECT_EQ(port.writes, (Writes{":XSM1#", end})) << end;
+        arb.disconnect(2);
+        tick();
+    }
+}
+
+TEST_F(ArbiterTest, LastArmerOwnsTheArming)
+{
+    submit(1, ":XSM1#");
+    tick();
+    submit(2, ":XSM1#");
+    tick();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":XSM1#", ":XSM1#"}));
+    arb.disconnect(2);
+    EXPECT_EQ(port.writes, (Writes{":XSM1#", ":XSM1#", ":XSM0#"}));
+}
+
+// Never leave manual mode under another client's slew: the arming passes to it, and its end writes :XSM0#.
+TEST_F(ArbiterTest, ArmerEndKeepsAnotherClientsSlew)
+{
+    submit(1, ":XSM1#");
+    tick();
+    submit(2, ":XSY1#");
+    tick();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":XSM1#", ":XSY1#"}));
+    arb.disconnect(2);
+    EXPECT_EQ(port.writes, (Writes{":XSM1#", ":XSY1#", ":Qn#", ":XSM0#"}));
 }
 
 TEST_F(ArbiterTest, ManualSlewStopWrittenWithReplyInFlight)
@@ -1141,4 +1216,89 @@ TEST_F(ArbiterTest, JogAndManualSlewOfOneClientBothStopped)
     tick();
     arb.disconnect(1);
     EXPECT_EQ(port.writes, (Writes{":Me#", ":XSX1#", ":Qe#", ":Qe#"}));  // harmless twice
+}
+
+namespace
+{
+std::vector<std::string> watched;
+void watchCmd(const char *cmd, size_t len)
+{
+    watched.emplace_back(cmd, len);
+}
+}  // namespace
+
+TEST_F(ArbiterTest, WatchSeesClientCommandsAndStopsNotTheBridges)
+{
+    watched.clear();
+    arb.setWatch(watchCmd);
+    submit(0, ":XU#");
+    submit(1, ":MS#");
+    submit(2, ":Q#");
+    submit(3, ":GR#");
+    EXPECT_EQ(watched, (Writes{":MS#", ":Q#", ":GR#"}));
+}
+
+TEST_F(ArbiterTest, DropMotionOfTheBridgeKeepsItsPolls)
+{
+    submit(1, ":GR#");  // in flight
+    tick();
+    submit(0, ":Mgw0500#");
+    submit(0, ":XNM2,1,0#");
+    submit(0, ":Mgn0300#");
+    arb.dropMotionOf(0);
+    robin("12:00:00#");
+    tick();
+    EXPECT_EQ(port.writes, (Writes{":GR#", ":XNM2,1,0#"}));
+}
+
+TEST_F(ArbiterTest, GuidePulsesGoAsSilentMotion)
+{
+    submit(0, ":Mgw0500#");
+    submit(0, ":Mgs0120#");
+    tick();
+    EXPECT_EQ(port.writes, (Writes{":Mgw0500#", ":Mgs0120#"}));
+    EXPECT_TRUE(arb.idle());
+    EXPECT_TRUE(arb.moved(now, 100));
+    EXPECT_TRUE(sink.got.empty());
+}
+
+TEST_F(ArbiterTest, InterventionsCountClientStopsAndMovesOnly)
+{
+    EXPECT_EQ(arb.interventions(), 0u);
+    submit(0, ":Sr12:00:00#");  // the bridge's own GoTo does not count
+    tick();
+    robin("1");
+    submit(0, ":MS#");
+    tick();
+    robin("0");
+    submit(0, ":Q#");
+    EXPECT_EQ(arb.interventions(), 0u);
+    submit(1, ":GR#");  // a client's poll does not either
+    tick();
+    robin("12:00:00#");
+    submit(1, ":F+#");  // nor a focus run (to the Robin here: no local responder)
+    tick();
+    EXPECT_EQ(arb.interventions(), 0u);
+    submit(2, ":Qe#");  // a client's STOP does
+    EXPECT_EQ(arb.interventions(), 1u);
+    submit(1, ":Mn#");  // and a client's motion command, once sent
+    EXPECT_EQ(arb.interventions(), 1u);
+    tick();
+    EXPECT_EQ(arb.interventions(), 2u);
+    submit(3, ":MS#");
+    tick();
+    EXPECT_EQ(arb.interventions(), 3u);
+}
+
+// Every STOP form from any client counts (the loop ends a running plate solve on a change); other commands do not.
+TEST_F(ArbiterTest, StopsCounted)
+{
+    EXPECT_EQ(arb.stops(), 0u);
+    submit(1, ":GR#");
+    submit(2, ":Q#");
+    submit(1, ":Qe#");
+    submit(0, ":Qn#");
+    EXPECT_EQ(arb.stops(), 3u);
+    arb.disconnect(1);  // its own end writes no STOP of a client
+    EXPECT_EQ(arb.stops(), 3u);
 }

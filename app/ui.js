@@ -34,6 +34,12 @@ export const L = {
 const subs = {};
 export const on = (ev, fn) => (subs[ev] ||= []).push(fn);
 export const emit = (ev, arg) => (subs[ev] || []).forEach((fn) => fn(arg));
+// The pinned STOP's count: a sequence that ends in motion takes stopMark() first and sends nothing once stopped(mark)
+// (a STOP pressed between its steps must not be followed by a GoTo); its waits end there too.
+let stops = 0;
+on("stop", () => { stops++; if (askDone) answer(false); });
+export const stopMark = () => stops;
+export const stopped = (m) => m !== stops;
 
 // One confirm box for the whole page. Resolves true on yes.
 let askDone = null;

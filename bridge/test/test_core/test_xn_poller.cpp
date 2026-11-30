@@ -3,6 +3,7 @@
 #include <cstring>
 #include <string>
 
+#include "BridgeConfig.hpp"
 #include "core/XnPoller.hpp"
 
 using namespace bridge;
@@ -163,4 +164,89 @@ TEST(XnTest, PollerCycleTiming)
     // Tiny buffer: nothing written, nothing consumed wrongly.
     XnPoller q;
     EXPECT_EQ(q.next(s, 0, buf, 3), 0u);
+}
+
+TEST(XnTest, ParseXuState)
+{
+    uint8_t st = 9;
+    EXPECT_TRUE(parseXuState("2,1,1,1,0,0,0,00000,11110,1,45296,-163800#", 42, st));
+    EXPECT_EQ(st, 2);
+    const char *idle = "0,0,0,0,1,0,0,00000,11111,0,0,0#";
+    EXPECT_TRUE(parseXuState(idle, std::strlen(idle), st));
+    EXPECT_EQ(st, 0);
+    EXPECT_FALSE(parseXuState("#", 1, st));        // firmware without the LCD UI
+    EXPECT_FALSE(parseXuState("2,1", 3, st));      // no '#'
+    EXPECT_FALSE(parseXuState("12,1#", 5, st));    // two digits
+    EXPECT_FALSE(parseXuState("x,1#", 4, st));
+    EXPECT_FALSE(parseXuState(nullptr, 0, st));
+    EXPECT_EQ(st, 0);  // untouched on failure
+}
+
+TEST(XnTest, RobinMotionStates)
+{
+    RobinMotion m;
+    EXPECT_FALSE(m.moving(0));  // nothing heard: no Robin, nothing moves
+    for (uint8_t s : {2, 3, 4, 5})  // Slewing, Jogging, Parking, Homing
+    {
+        m.onState(s, 1000);
+        EXPECT_TRUE(m.moving(1000)) << int(s);
+    }
+    for (uint8_t s : {0, 1, 6, 7})  // Idle, Tracking, Parked, Fault
+    {
+        m.onState(s, 1000);
+        EXPECT_FALSE(m.moving(1000)) << int(s);
+    }
+    m.onState(2, 1000);
+    EXPECT_TRUE(m.moving(1000 + cfg::kXuStaleMs - 1));  // no reply for a while: still moving
+    EXPECT_FALSE(m.moving(1000 + cfg::kXuStaleMs));     // gone or deaf too long: forgotten
+    m.onState(1, 2000);
+    EXPECT_FALSE(m.moving(2001));  // GoTo ended, tracking
+}
+
+TEST(XnTest, UiPollTimingAndBackoff)
+{
+    XnPoller p;
+    char buf[8];
+    EXPECT_EQ(p.nextUi(100, buf, sizeof(buf)), 4u);
+    EXPECT_STREQ(buf, ":XU#");
+    EXPECT_EQ(p.nextUi(100 + cfg::kXuPollMs - 1, buf, sizeof(buf)), 0u);
+    EXPECT_EQ(p.nextUi(100 + cfg::kXuPollMs, buf, sizeof(buf)), 4u);
+    // One or two misses keep the period; the third in a row backs off.
+    uint32_t t = 100 + cfg::kXuPollMs;
+    p.uiUnanswered(t);
+    p.uiUnanswered(t);
+    EXPECT_EQ(p.nextUi(t + cfg::kXuPollMs, buf, sizeof(buf)), 4u);
+    t += cfg::kXuPollMs;
+    p.uiUnanswered(t);
+    EXPECT_EQ(p.nextUi(t + cfg::kXuPollMs, buf, sizeof(buf)), 0u);
+    EXPECT_EQ(p.nextUi(t + cfg::kXuBackoffMs, buf, sizeof(buf)), 4u);
+    // An answer resets the count.
+    p.uiUnanswered(t);
+    p.uiAnswered();
+    p.uiUnanswered(t);
+    p.uiUnanswered(t);
+    EXPECT_EQ(p.nextUi(t + cfg::kXuBackoffMs + cfg::kXuPollMs, buf, sizeof(buf)), 4u);
+    // The rotation is not shifted by the :XU poll (own timer).
+    XnPoller q;
+    char b[40];
+    EXPECT_EQ(q.nextUi(0, b, 3), 0u);  // tiny buffer
+    NetState s = makeState();
+    EXPECT_GT(q.next(s, 1000, b, sizeof(b)), 0u);
+}
+
+// A module waiting for the mount state (main.cpp xuWanted) gets the poll at once, past the period and a backoff; once.
+TEST(XnTest, UiNowSendsAtOnce)
+{
+    XnPoller p;
+    char buf[8];
+    EXPECT_EQ(p.nextUi(100, buf, sizeof(buf)), 4u);
+    EXPECT_EQ(p.nextUi(150, buf, sizeof(buf)), 0u);
+    p.uiNow();
+    EXPECT_EQ(p.nextUi(150, buf, sizeof(buf)), 4u);
+    EXPECT_EQ(p.nextUi(160, buf, sizeof(buf)), 0u);  // then the period again
+    for (int i = 0; i < cfg::kXuMisses; ++i)
+        p.uiUnanswered(200);
+    EXPECT_EQ(p.nextUi(200 + cfg::kXuPollMs, buf, sizeof(buf)), 0u);  // backing off
+    p.uiNow();
+    EXPECT_EQ(p.nextUi(200 + cfg::kXuPollMs, buf, sizeof(buf)), 4u);
 }

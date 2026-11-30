@@ -805,7 +805,12 @@ class IMeadeExtraHandlers
         (void) knownAltDeg;
         return false;
     }
-    /** @brief `:XLH#` (1 Home RA), `:XLA#` (2 Level ALT), `:XLR#` (3 both): true when the run started. */
+    /** @brief `:XLCD#` — calibrate the DEC sensor: DEC pointing at the pole, RA at the home mark. */
+    virtual bool onLevelCalibrateDec()
+    {
+        return false;
+    }
+    /** @brief `:XLH#` (1 Home RA), `:XLA#` (2 Level ALT), `:XLR#` (3 the sequence), `:XLD#` (4 Home DEC): true when started. */
     virtual bool onLevelRun(uint8_t mode)
     {
         (void) mode;

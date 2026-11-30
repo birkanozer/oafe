@@ -17,6 +17,7 @@
 #endif
 #if BOARD == BOARD_STM32_MKS_ROBIN_E3
     #include "core/ManualSlewRamp.hpp"
+    #include "core/MotorConfig.hpp"
 #endif
 
 #if (INFO_DISPLAY_TYPE != INFO_DISPLAY_TYPE_NONE)
@@ -429,6 +430,13 @@ class Mount
     // Motor supply 12, 15, 20 or 24 V (else 24): scales the max slew speed and sets the TMC2209 stealthChop PWM_OFS start value
     void applySupplyVoltage(uint8_t volts);
     uint8_t supplyVoltage() const;
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    // The Motors settings rows (core/MotorConfig.hpp): the compile-time values (what boot writes), and a wanted set from
+    // loop(). Only what differs from the applied set is written, per motor and only while that motor stands still (the
+    // rest waits for it); a driver that failed its UART test gets no writes. Motors not fitted take the values unwritten.
+    static core::MotorConfig motorDefaults();
+    void applyMotorConfig(const core::MotorConfig &want);
+#endif
 
     // Runs the RA motor at twice the speed (or stops it), or the DEC motor at tracking speed for the given duration in ms.
     void guidePulse(byte direction, int duration);
@@ -612,6 +620,10 @@ class Mount
     float _stepsPerDECDegree;  // u-steps/degree when slewing (see DEC_STEPS_PER_DEGREE)
     uint32_t _cfgRASpeed  = 0;  // as configured, before the supply-voltage factor
     uint32_t _cfgDECSpeed = 0;
+#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    core::MotorConfig _motorCfg = motorDefaults();  // as applied (applyMotorConfig)
+    float motorRms(uint8_t m, float cfgRms) const;  // the applied run current, exactly cfgRms at its default
+#endif
     uint8_t _supplyVolts  = 24;
     uint32_t _maxRASpeed;
     uint32_t _maxDECSpeed;

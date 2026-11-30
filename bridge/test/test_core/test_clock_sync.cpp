@@ -1,0 +1,287 @@
+#include <gtest/gtest.h>
+
+#include <cstring>
+#include <string>
+
+#include "BridgeConfig.hpp"
+#include "core/Arbiter.hpp"
+#include "core/ClockSync.hpp"
+
+using bridge::ClockSync;
+using State = bridge::ClockSync::State;
+
+namespace
+{
+// 2026-11-30 18:45:10.000 UTC
+constexpr int64_t kUtcMs = 1796064310000LL;
+
+struct Steps
+{
+    ClockSync cs;
+    uint32_t now = 1000;
+    std::string next(int64_t utcMs = kUtcMs, bool clientClock = false)
+    {
+        char out[40];
+        const size_t n = cs.next(utcMs, clientClock, now, out, sizeof(out));
+        if (n == 0 && cs.wantsXu())  // the :XU step sends nothing: main.cpp's one :XU# poll answers it
+            return ":XU#";
+        return std::string(out, n);
+    }
+    void reply(const char *r) { cs.reply(r, std::strlen(r), now); }
+};
+}  // namespace
+
+TEST(ClockSyncTest, CivilDates)
+{
+    auto c = bridge::civilOf(0);
+    EXPECT_EQ(c.year, 1970);
+    EXPECT_EQ(c.month, 1);
+    EXPECT_EQ(c.day, 1);
+    c = bridge::civilOf(kUtcMs / 1000);
+    EXPECT_EQ(c.year, 2026);
+    EXPECT_EQ(c.month, 11);
+    EXPECT_EQ(c.day, 30);
+    EXPECT_EQ(c.hour, 18);
+    EXPECT_EQ(c.minute, 45);
+    EXPECT_EQ(c.second, 10);
+    c = bridge::civilOf(951782400);  // 2000-02-29 00:00:00, a leap day of a century leap year
+    EXPECT_EQ(c.month, 2);
+    EXPECT_EQ(c.day, 29);
+    c = bridge::civilOf(-1);  // 1969-12-31 23:59:59
+    EXPECT_EQ(c.year, 1969);
+    EXPECT_EQ(c.day, 31);
+    EXPECT_EQ(c.second, 59);
+}
+
+TEST(ClockSyncTest, ParseGg)
+{
+    int h = 99;
+    EXPECT_TRUE(bridge::parseGg("-03#", 4, h));
+    EXPECT_EQ(h, -3);
+    EXPECT_TRUE(bridge::parseGg("+05#", 4, h));
+    EXPECT_EQ(h, 5);
+    EXPECT_TRUE(bridge::parseGg("+7.0#", 5, h));
+    EXPECT_EQ(h, 7);
+    EXPECT_FALSE(bridge::parseGg("03#", 3, h));
+    EXPECT_FALSE(bridge::parseGg("#", 1, h));
+    EXPECT_FALSE(bridge::parseGg("-123#", 5, h));
+}
+
+TEST(ClockSyncTest, ParseXu)
+{
+    bool d = true, t = true;
+    const char *a = "0,0,0,0,1,0,0,00000,11111,0,0,0#";
+    EXPECT_TRUE(bridge::parseXuClock(a, std::strlen(a), d, t));
+    EXPECT_FALSE(d);
+    EXPECT_FALSE(t);
+    const char *b = "1,1,0,0,0,0,0,00000,11000,0,0,0#";
+    EXPECT_TRUE(bridge::parseXuClock(b, std::strlen(b), d, t));
+    EXPECT_TRUE(d);
+    EXPECT_FALSE(t);
+    EXPECT_FALSE(bridge::parseXuClock("#", 1, d, t));
+    EXPECT_FALSE(bridge::parseXuClock("0,2,0,#", 7, d, t));
+}
+
+// The :XU step waits for the bridge's :XU# poll (main.cpp): no command of its own, once.
+TEST(ClockSyncTest, XuComesFromTheSharedPoll)
+{
+    ClockSync cs;
+    char out[40];
+    EXPECT_EQ(cs.next(kUtcMs, false, 1000, out, sizeof(out)), 4u);  // :GG#
+    cs.reply("-03#", 4, 1000);
+    EXPECT_FALSE(cs.wantsXu());
+    EXPECT_EQ(cs.next(kUtcMs, false, 1000, out, sizeof(out)), 0u);
+    EXPECT_TRUE(cs.wantsXu());
+    EXPECT_EQ(cs.next(kUtcMs, false, 1000, out, sizeof(out)), 0u);
+    cs.noReply(1000);  // the poll got no reply: retried later
+    EXPECT_FALSE(cs.wantsXu());
+}
+
+TEST(ClockSyncTest, NothingBeforeSntp)
+{
+    Steps r;
+    EXPECT_EQ(r.next(0), "");
+    EXPECT_EQ(r.cs.state(), State::Wait);
+}
+
+// UTC+3 (:GG# "-03"): the Robin gets local time, UTC + 3 h.
+TEST(ClockSyncTest, SetsLocalDateAndTimeFromTheStoredOffset)
+{
+    Steps r;
+    EXPECT_EQ(r.next(), ":GG#");
+    EXPECT_EQ(r.next(), "");  // one command at a time
+    r.reply("-03#");
+    EXPECT_EQ(r.next(), ":XU#");
+    r.reply("0,0,0,0,1,0,0,00000,11111,0,0,0#");
+    EXPECT_EQ(r.next(), ":SC11/30/26#");
+    r.reply("1Updating Planetary Data#                              #");
+    EXPECT_EQ(r.next(kUtcMs + 2000), ":SL21:45:12#");  // built from the clock at submit time
+    r.reply("1");
+    EXPECT_EQ(r.cs.state(), State::Done);
+    EXPECT_EQ(r.next(), "");
+}
+
+TEST(ClockSyncTest, RoundsWithTheWayToTheRobin)
+{
+    Steps r;
+    r.next();
+    r.reply("+00#");
+    r.next();
+    r.reply("0,0,0,0,0,0,0,00000,11000,0,0,0#");
+    r.next();
+    r.reply("1Updating Planetary Data#                              #");
+    EXPECT_EQ(r.next(kUtcMs + 400), ":SL18:45:11#");  // .4 s + 0.1 s rounds up
+}
+
+TEST(ClockSyncTest, ASetClockIsLeftAlone)
+{
+    Steps r;
+    r.next();
+    r.reply("-03#");
+    r.next();
+    r.reply("1,1,1,0,0,0,0,00000,11000,0,0,0#");  // the phone or the LCD set it
+    EXPECT_EQ(r.cs.state(), State::Skipped);
+    EXPECT_EQ(r.next(), "");
+    Steps onlyDate;
+    onlyDate.next();
+    onlyDate.reply("-03#");
+    onlyDate.next();
+    onlyDate.reply("0,1,0,0,0,0,0,00000,11000,0,0,0#");
+    EXPECT_EQ(onlyDate.cs.state(), State::Skipped);
+}
+
+TEST(ClockSyncTest, AClientClockCommandEndsIt)
+{
+    Steps r;
+    EXPECT_EQ(r.next(kUtcMs, true), "");
+    EXPECT_EQ(r.cs.state(), State::Skipped);
+    Steps mid;  // between the bridge's commands
+    mid.next();
+    mid.reply("-03#");
+    mid.next();
+    mid.reply("0,0,0,0,0,0,0,00000,11000,0,0,0#");
+    EXPECT_EQ(mid.next(kUtcMs, true), "");
+    EXPECT_EQ(mid.cs.state(), State::Skipped);
+}
+
+TEST(ClockSyncTest, MidnightBetweenDateAndTimeResendsTheDate)
+{
+    Steps r;
+    const int64_t late = 1796083199000LL;  // 2026-11-30 23:59:59 UTC
+    r.next(late);
+    r.reply("+00#");
+    r.next(late);
+    r.reply("0,0,0,0,0,0,0,00000,11000,0,0,0#");
+    EXPECT_EQ(r.next(late), ":SC11/30/26#");
+    r.reply("1Updating Planetary Data#                              #");
+    EXPECT_EQ(r.next(late + 1000), ":SC12/01/26#");
+    r.reply("1Updating Planetary Data#                              #");
+    EXPECT_EQ(r.next(late + 1000), ":SL00:00:00#");
+}
+
+TEST(ClockSyncTest, NoReplyRetriesTheSameStepLater)
+{
+    Steps r;
+    r.next();
+    r.reply("-03#");
+    r.next();
+    r.reply("0,0,0,0,0,0,0,00000,11000,0,0,0#");
+    r.next();
+    r.reply("1Updating Planetary Data#                              #");
+    EXPECT_EQ(r.next().substr(0, 3), ":SL");
+    r.cs.noReply(r.now);
+    EXPECT_FALSE(r.cs.awaiting());
+    EXPECT_EQ(r.next(), "");
+    r.now += bridge::cfg::kClockRetryMs - 1;
+    EXPECT_EQ(r.next(), "");
+    r.now += 1;
+    EXPECT_EQ(r.next().substr(0, 3), ":SL");  // the date is set by now: the time must still go
+    r.reply("0");                             // refused: later again
+    EXPECT_EQ(r.next(), "");
+    r.now += bridge::cfg::kClockRetryMs;
+    EXPECT_EQ(r.next().substr(0, 3), ":SL");
+    r.reply("1");
+    EXPECT_EQ(r.cs.state(), State::Done);
+}
+
+TEST(ClockSyncTest, NoUiStateRetries)
+{
+    Steps r;
+    r.next();
+    r.reply("-03#");
+    r.next();
+    r.reply("#");  // a firmware without :XU
+    EXPECT_EQ(r.next(), "");
+    r.now += bridge::cfg::kClockRetryMs;
+    EXPECT_EQ(r.next(), ":XU#");
+}
+
+namespace
+{
+struct NullPort : bridge::RobinPort
+{
+    void write(const char *, size_t) override {}
+};
+struct NullSink : bridge::ClientSink
+{
+    void reply(bridge::ClientId, const char *, size_t) override {}
+    void kick(bridge::ClientId) override {}
+};
+}  // namespace
+
+TEST(ClockSyncTest, ArbiterSeesClientClockCommands)
+{
+    NullPort port;
+    NullSink sink;
+    bridge::Arbiter arb(port, sink);
+    arb.submit(0, ":SC11/30/26#", 12);  // the bridge's own
+    arb.submit(1, ":Sg-028*59#", 11);   // longitude
+    EXPECT_FALSE(arb.clientClock());
+    arb.submit(1, ":SG-03#", 7);
+    EXPECT_TRUE(arb.clientClock());
+    bridge::Arbiter arb2(port, sink);
+    arb2.submit(2, ":SL21:45:12#", 12);
+    EXPECT_TRUE(arb2.clientClock());
+}
+
+// A clock pushed under a Sync would shift the alignment: never then; tracking or moving: later.
+TEST(ClockSyncTest, NeverUnderASyncNotWhileTracking)
+{
+    {
+        Steps r;
+        r.next();
+        r.reply("-03#");
+        EXPECT_EQ(r.next(), ":XU#");
+        r.reply("0,0,0,1,0,0,0,00000,11000,0,0,0#");  // synced
+        EXPECT_EQ(r.cs.state(), State::Skipped);
+        EXPECT_EQ(r.next(), "");
+    }
+    for (const char *xu : {"1,0,0,0,0,0,0,00000,11000,0,0,0#", "2,0,0,0,0,0,0,00000,11000,0,0,0#"})
+    {
+        Steps r;
+        r.next();
+        r.reply("-03#");
+        r.next();
+        r.reply(xu);  // tracking (TRACK_ON_BOOT) or a GoTo: not now
+        EXPECT_EQ(r.next(), "") << xu;
+        r.now += bridge::cfg::kClockRetryMs;
+        EXPECT_EQ(r.next(), ":XU#");
+        r.reply("0,0,0,0,0,0,0,00000,11000,0,0,0#");
+        EXPECT_EQ(r.next(), ":SC11/30/26#");
+    }
+}
+
+TEST(ClockSyncTest, ParseXuSync)
+{
+    int st    = -1;
+    bool sync = false;
+    ASSERT_TRUE(bridge::parseXuSync("1,1,1,1,0,0,0,00000,11000,0,0,0#", std::strlen("1,1,1,1,0,0,0,00000,11000,0,0,0#"), st, sync));
+    EXPECT_EQ(st, 1);
+    EXPECT_TRUE(sync);
+    ASSERT_TRUE(bridge::parseXuSync("0,0,0,0,0", std::strlen("0,0,0,0,0"), st, sync));
+    EXPECT_EQ(st, 0);
+    EXPECT_FALSE(sync);
+    EXPECT_FALSE(bridge::parseXuSync("0,0,0,2,0", std::strlen("0,0,0,2,0"), st, sync));
+    EXPECT_FALSE(bridge::parseXuSync("0,0,0", std::strlen("0,0,0"), st, sync));
+    EXPECT_FALSE(bridge::parseXuSync("#", std::strlen("#"), st, sync));
+}

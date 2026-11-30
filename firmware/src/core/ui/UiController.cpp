@@ -78,6 +78,7 @@ void UiController::setLastSavedDate(int32_t yyyymmdd)
 int UiController::loadSettings(const uint8_t *block)
 {
     const bool ok = _settings.load(block);
+    _stepsMirrored = false;  // the steps rows show the mount's values again at the next tick, not the loaded ones
     _lang = _settings.get(SettingId::Language) ? Lang::TR : Lang::EN;
     const int8_t supply = _settings.get(SettingId::Supply);
     return ok && supply ? kSupplyVolts[supply - 1] : 0;
@@ -89,6 +90,13 @@ bool UiController::applySetting(SettingId id, int v)
 {
     if (id >= SettingId::Count || !UiSettings::inRange(id, v))
         return false;
+    if (settingRow(id).group == SettingGroup::Motors)
+    {
+        if (motorLocked())
+            return false;  // drivers and speeds change only on a mount at rest
+        if (id == SettingId::RaSteps || id == SettingId::DecSteps)
+            push(UiAction::Kind::SetStepsPerDeg, v, id == SettingId::DecSteps ? 1 : 0);
+    }
     if (id == SettingId::Supply)
     {
         if (moving() || (v == 0 && !_m.supplySense))
@@ -98,6 +106,15 @@ bool UiController::applySetting(SettingId id, int v)
     }
     _settings.set(id, v);
     _lang = _settings.get(SettingId::Language) ? Lang::TR : Lang::EN;
+    return true;
+}
+
+bool UiController::applyDecCalibration(int decZero)
+{
+    if (!UiSettings::inRange(SettingId::LevelDecZero, decZero))
+        return false;
+    _settings.set(SettingId::LevelDecZero, decZero);
+    _settings.setDecCalibrated(true);
     return true;
 }
 
@@ -407,6 +424,21 @@ void UiController::clickScreen(uint32_t nowMs)
             _pendingN = 0;
             _screen = _ret;
             break;
+        case Screen::MotorAxis:
+            if (_rowEdit)  // save the edited number (refused while the mount moves or tracks); unchanged writes nothing
+            {
+                _rowEdit = false;
+                if (_rowVal == _settings.get(motorRow(_sel)) || applySetting(motorRow(_sel), _rowVal))
+                    clickTick();
+                else
+                {
+                    push(UiAction::Kind::BeepError);
+                    showMessage(TextId::MsgStopFirst, kMessageMs, nowMs);
+                }
+                break;
+            }
+            clickList(nowMs);
+            break;
         default:  // list screens
             clickList(nowMs);
             break;
@@ -484,6 +516,19 @@ void UiController::holdScreen()
             _screen = Screen::Settings;
             _sel = kLevelRow;
             break;
+        case Screen::Motors:  // back to its row
+            _screen = Screen::Settings;
+            _sel = motorsRow();
+            break;
+        case Screen::MotorAxis:  // an edit is cancelled first, then back to the motor's row
+            if (_rowEdit)
+                _rowEdit = false;
+            else
+            {
+                _screen = Screen::Motors;
+                _sel = _motor;
+            }
+            break;
         case Screen::AdjustOptions:  // on the Axis row axis
             _screen = Screen::Adjust;
             break;
@@ -519,7 +564,20 @@ void UiController::turnScreen(int8_t detents, uint32_t nowMs)
         case Screen::Settings:
         case Screen::AdjustOptions:
         case Screen::Level:
+        case Screen::Motors:
+        case Screen::MotorAxis:
         {
+            if (_rowEdit && _screen == Screen::MotorAxis)  // one row step per detent (the knob's fast turns add more)
+            {
+                const SettingRow &r = settingRow(motorRow(_sel));
+                const int step = r.label == TextId::MotCurrent ? 10
+                                 : r.label == TextId::MotHold ? 5
+                                 : (r.label == TextId::MotSpeed || r.label == TextId::MotAccel) ? 100
+                                                                                                  : 1;
+                const int v = _rowVal + detents * step;
+                _rowVal = static_cast<int16_t>(v < r.min ? r.min : (v > r.max ? r.max : v));
+                break;
+            }
             Item it[kItems];
             const int s = _sel + detents, n = items(it);
             _sel = static_cast<uint8_t>(s < 0 ? 0 : (s >= n ? n - 1 : s));
@@ -631,6 +689,17 @@ bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
         for (uint8_t i = 0; i < 4; ++i)  // a manual Supply mirrors the firmware's voltage, so that is what gets stored
             if (kSupplyVolts[i] == m.supplyVoltage)
                 _settings.set(SettingId::Supply, i + 1);
+    // The steps rows mirror the mount's own steps/deg (EEPROM, :XSR/:XSD), taken when the mount's value changes: a set on
+    // its way to the mount (SetStepsPerDeg) is not undone first, and the stored block's copy never reaches the mount.
+    const long steps[2] = {lroundf(fabsf(m.stepsPerDeg[0]) * 10.0f), lroundf(fabsf(m.stepsPerDeg[1]))};
+    for (uint8_t a = 0; a < 2; ++a)
+    {
+        const int16_t v = static_cast<int16_t>(steps[a] > 9999 ? 9999 : steps[a]);
+        if (v > 0 && (!_stepsMirrored || v != _stepsSeen[a]))
+            _settings.set(a ? SettingId::DecSteps : SettingId::RaSteps, v);
+        _stepsSeen[a] = v;
+    }
+    _stepsMirrored = true;
     if (m.hasTarget)  // the adapter reports the target only while slewing: keep the last one
         _haveTarget = true, _tgtRa = m.targetRaSeconds, _tgtDec = m.targetDecArcSec;
     _row0 = row0Label();
@@ -788,6 +857,8 @@ void UiController::renderScreen(Canvas &c) const
         case Screen::Settings:
         case Screen::AdjustOptions:
         case Screen::Level:
+        case Screen::Motors:
+        case Screen::MotorAxis:
             renderList(c);
             break;
         case Screen::Adjust:

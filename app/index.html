@@ -36,6 +36,7 @@
       <button id="mStop" type="button" class="danger" data-t="stop"></button>
     </div>
     <nav class="menu">
+      <a href="#start" data-t="pStart"></a>
       <a href="#status" data-t="pStatus"></a>
       <a href="#point" data-t="pPoint"></a>
       <a href="#adjust" data-t="pAdjust"></a>
@@ -43,6 +44,51 @@
       <a href="#settings" data-t="pSettings"></a>
     </nav>
     <p id="mMsg" class="msg" role="status"></p>
+  </section>
+
+  <section data-page="start">
+    <p id="esCheck" class="warn"></p>
+    <div id="esLevel" class="card" hidden>
+      <p id="esLevelAsk"></p>
+      <div class="row">
+        <button id="esLevelGo" type="button" data-t="lvSeq"></button>
+        <button id="esLevelSkip" type="button" data-t="esSkip"></button>
+      </div>
+      <p id="esLevelMsg" class="hint"></p>
+    </div>
+    <div id="esPick" hidden>
+      <h2 id="esPickTitle"></h2>
+      <p id="esPickHint" class="hint"></p>
+      <p id="esBright" class="warn"></p>
+      <ul id="esList" class="list"></ul>
+      <button id="esFinish" type="button" data-t="esFinish" hidden></button>
+    </div>
+    <div id="esCentre" hidden>
+      <h2 id="esBody"></h2>
+      <p class="hint" data-t="esCentreHint"></p>
+      <div class="live xhair"><img id="esImg" alt=""><p id="esNote" class="hint"></p></div>
+      <p id="esOff" class="big"></p>
+      <div class="row">
+        <button id="esSolve" type="button" data-t="esSolve" hidden></button>
+        <button id="esSync" type="button" data-t="sync"></button>
+      </div>
+      <div class="pad" id="esPad">
+        <button type="button" data-dir="n" class="pn">N</button>
+        <button type="button" data-dir="w" class="pw">W</button>
+        <button type="button" data-dir="e" class="pe">E</button>
+        <button type="button" data-dir="s" class="ps">S</button>
+      </div>
+      <label><span data-t="adSpeed"></span><select id="esRate"></select></label>
+      <button id="esOther" type="button" data-t="esOther"></button>
+    </div>
+    <div id="esDone" hidden>
+      <p id="esDoneText" class="big"></p>
+      <div class="row">
+        <a href="#point" class="hbtn" data-t="esGoPoint"></a>
+        <button id="esRestart" type="button" data-t="esRestart"></button>
+      </div>
+    </div>
+    <p id="esMsg" class="msg" role="status"></p>
   </section>
 
   <section data-page="point">
@@ -57,6 +103,23 @@
     <input id="ptSearch" type="search" autocomplete="off" spellcheck="false">
     <label class="inline"><input id="ptUp" type="checkbox" checked> <span data-t="ptUpOnly"></span></label>
     <ul id="ptList" class="list"></ul>
+    <h2 data-t="plTitle"></h2>
+    <p class="hint" data-t="plHint"></p>
+    <div class="row">
+      <button id="plShow" type="button"></button>
+      <select id="plRadius" aria-label="km"><option value="25">25 km</option><option value="50" selected>50 km</option><option value="100">100 km</option></select>
+    </div>
+    <p id="plMsg" class="msg" role="status"></p>
+    <ul id="plList" class="list" hidden></ul>
+    <div id="plCard" class="card" hidden>
+      <h2 id="plName"></h2>
+      <dl class="grid" id="plInfo"></dl>
+      <p id="plWarn" class="warn"></p>
+      <div class="row">
+        <button id="plTrack" type="button"></button>
+        <button id="plClose" type="button" data-t="cancel"></button>
+      </div>
+    </div>
     <div class="sheet">
     <div id="ptConfirm" class="card" hidden>
       <h2 id="ptName"></h2>
@@ -150,6 +213,7 @@
       <label><span data-t="sesCount"></span><input id="sesCount" type="number" min="1" max="999" step="1" value="10" inputmode="numeric"></label>
       <label><span data-t="sesGain"></span><input id="sesGain" type="number" min="1" max="16" step="1" value="1" inputmode="numeric"></label>
       <label><span data-t="sesTarget"></span><input id="sesTarget" type="text" maxlength="16" autocapitalize="characters" spellcheck="false"></label>
+      <label class="inline"><input id="sesDark" type="checkbox"> <span data-t="sesDark"></span></label>
     </div>
     <div class="row">
       <button id="sesStart" type="button" data-t="sesStart"></button>
@@ -157,6 +221,54 @@
     </div>
     <p id="sesMsg" class="msg" role="status"></p>
     <div class="live"><img id="sesImg" alt=""></div>
+    <div id="sesFiles" class="files"></div>
+    <h2 data-t="gdTitle"></h2>
+    <p class="hint" data-t="gdHint"></p>
+    <label><span data-t="gdSource"></span><select id="gdSource"><option value="loop" data-t="gdLoop"></option><option value="session" data-t="gdSession"></option></select></label>
+    <label><span data-t="gdExp"></span><input id="gdExp" type="number" min="0.1" max="10" step="0.1" value="2" inputmode="decimal"></label>
+    <div class="row">
+      <button id="gdCal" type="button" data-t="gdCal"></button>
+      <button id="gdStart" type="button" data-t="gdStart"></button>
+      <button id="gdStop" type="button" data-t="gdStop" hidden></button>
+    </div>
+    <p id="gdMsg" class="msg" role="status"></p>
+    <p id="gdRms" class="hint"></p>
+    <svg id="gdGraph" viewBox="0 0 240 80" preserveAspectRatio="none"><line x1="0" y1="40" x2="240" y2="40"/><polyline id="gdRa" points=""/><polyline id="gdDec" points=""/></svg>
+    <p class="hint"><span data-t="gdLegend"></span> <span id="gdScale"></span></p>
+    <details>
+      <summary data-t="gdSettings"></summary>
+      <label><span data-t="gdAggrRa"></span><input id="gdAggrRa" type="number" min="0" max="1" step="0.05" inputmode="decimal"></label>
+      <label><span data-t="gdAggrDec"></span><input id="gdAggrDec" type="number" min="0" max="1" step="0.05" inputmode="decimal"></label>
+      <label><span data-t="gdMinPx"></span><input id="gdMinPx" type="number" min="0" max="10" step="0.1" inputmode="decimal"></label>
+      <label><span data-t="gdMaxMs"></span><input id="gdMaxMs" type="number" min="20" max="9999" step="10" inputmode="numeric"></label>
+      <label><span data-t="gdDecMode"></span><select id="gdDecMode"><option value="auto" data-t="gdAuto"></option><option value="north" data-t="gdNorth"></option><option value="south" data-t="gdSouth"></option></select></label>
+    </details>
+    <h2 data-t="slvTitle"></h2>
+    <p class="hint" data-t="slvHint"></p>
+    <div class="row">
+      <label><span data-t="slvExp"></span><input id="slvExp" type="number" min="0.01" max="50" step="0.5" value="2" inputmode="decimal"></label>
+      <label><span data-t="slvGain"></span><input id="slvGain" type="number" min="1" max="16" step="1" value="8" inputmode="numeric"></label>
+    </div>
+    <div class="row">
+      <button id="slvGo" type="button" data-t="slvGo"></button>
+      <button id="slvSync" type="button" data-t="slvSync" disabled></button>
+      <button id="slvRegoto" type="button" data-t="slvRegoto"></button>
+      <button id="slvStop" type="button" data-t="sesStop" hidden></button>
+    </div>
+    <p id="slvMsg" class="msg" role="status"></p>
+    <dl class="grid" id="slvGrid"></dl>
+    <h2 data-t="paTitle"></h2>
+    <p class="hint" data-t="paHint"></p>
+    <div class="row">
+      <label><span data-t="paAngle"></span><input id="paAngle" type="number" min="-90" max="90" step="5" value="60" inputmode="numeric"></label>
+      <button id="paGo" type="button" data-t="paGo"></button>
+    </div>
+    <p id="paAdvice" class="big" role="status"></p>
+    <div class="row">
+      <button id="paAgain" type="button" data-t="paAgain" disabled></button>
+      <button id="paAlt" type="button" data-t="paAlt" disabled></button>
+    </div>
+    <p id="paMsg" class="msg" role="status"></p>
   </section>
 
   <section data-page="settings">
@@ -194,6 +306,8 @@
         <button id="lvSeq" type="button" data-t="lvSeq"></button>
         <button id="lvAlt" type="button" data-t="lvAlt"></button>
         <button id="lvRa" type="button" data-t="lvRa"></button>
+        <button id="lvDec" type="button" data-t="lvDec"></button>
+        <button id="lvDecCal" type="button" data-t="lvDecCal"></button>
       </div>
       <form id="lvCal" autocomplete="off">
         <label><span data-t="lvKnown"></span><input id="lvKnown" inputmode="decimal" placeholder="41.00"></label>
@@ -207,6 +321,10 @@
     <div data-sub="mount">
       <div id="rowsS" class="rows"></div>
       <p id="rowsMsg" class="msg" role="status"></p>
+      <h2 data-t="motTitle"></h2>
+      <p class="hint" data-t="motHint"></p>
+      <div id="rowsM" class="rows"></div>
+      <p id="motMsg" class="msg" role="status"></p>
     </div>
 
     <div data-sub="net">
@@ -247,12 +365,17 @@
     </div>
 
     <div data-sub="upd">
-      <form id="fwForm">
-        <label><span data-t="fwFile"></span><input id="fwFile" type="file"></label>
-        <button type="submit" data-t="upload"></button>
-      </form>
+      <p><span data-t="updCurrent"></span> <b id="updCur">-</b>, <span data-t="updLatest"></span> <b id="updLat">-</b></p>
+      <button type="button" id="updCheck" data-t="updCheck"></button>
+      <button type="button" id="updInstall" hidden></button>
       <progress id="prog" max="100" value="0" hidden></progress>
       <p id="updMsg" class="msg" role="status"></p>
+      <h2 data-t="updFile"></h2>
+      <form id="fwForm">
+        <label><span data-t="fwFile"></span><input id="fwFile" type="file"></label>
+        <label><span data-t="sigFile"></span><input id="sigFile" type="file"></label>
+        <button type="submit" data-t="upload"></button>
+      </form>
       <h2 data-t="home"></h2>
       <p data-t="homeIos"></p>
       <p data-t="homeAndroid"></p>

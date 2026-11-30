@@ -5,8 +5,13 @@ namespace core {
 
 namespace {
 
-// Same order as SettingId.
-const SettingRow kRows[] = {
+constexpr auto M = SettingGroup::Motors;
+using T = SettingType;
+using I = TextId;
+using S = SettingId;
+
+// Same order as SettingId. Not const: setRowDefault() puts the board's compile-time defaults in (Motors rows).
+SettingRow kRows[] = {
     {SettingId::Language, TextId::LangRow, SettingType::Enum, 0, 1, 0, "lang", "", SettingGroup::Settings},
     {SettingId::MinAlt, TextId::MinAlt, SettingType::Int, -10, 30, 0, "minalt", "deg", SettingGroup::Settings},
     {SettingId::Beep, TextId::BeepRow, SettingType::Bool, 0, 1, 1, "beep", "", SettingGroup::Settings},
@@ -15,15 +20,80 @@ const SettingRow kRows[] = {
     {SettingId::LevelAltOfs, TextId::LvlAltOfs, SettingType::Int, -2000, 2000, 0, "lvlalt", "deg", SettingGroup::Level, 2},
     {SettingId::LevelRaZero, TextId::LvlRaZero, SettingType::Int, -1800, 1800, 0, "lvlra", "deg", SettingGroup::Level, 1},
     {SettingId::LevelTol, TextId::LvlTol, SettingType::Int, 5, 100, 10, "lvltol", "deg", SettingGroup::Level, 2},
+    // Motors (defaults: the Robin E3 example config; the board puts its own in). Currents in mA RMS, never above the
+    // configured value (it is already the motor's rating: RA/DEC 100 % of 1000 mA peak; AZ/ALT the 28BYJ-48's thermal
+    // limit). Speeds and accelerations up to twice the configured value (at most 9999).
+    {S::RaSteps, I::MotSteps, T::Int, 1000, 9999, 8812, "rasteps", "st/deg", M, 1, 0},
+    {S::RaCurrent, I::MotCurrent, T::Int, 100, 707, 707, "racur", "mA", M, 0, 0},
+    {S::RaHold, I::MotHold, T::Int, 0, 100, 50, "rahold", "%", M, 0, 0},
+    {S::RaChop, I::MotChop, T::Enum, 0, 1, 0, "rachop", "", M, 0, 0},
+    {S::RaInvert, I::MotInvert, T::Bool, 0, 1, 0, "rainv", "", M, 0, 0},
+    {S::RaSpeed, I::MotSpeed, T::Int, 100, 2400, 1200, "raspd", "st/s", M, 0, 0},
+    {S::RaAccel, I::MotAccel, T::Int, 100, 9999, 6000, "raacc", "st/s2", M, 0, 0},
+    {S::DecSteps, I::MotSteps, T::Int, 100, 9999, 2000, "decsteps", "st/deg", M, 0, 1},
+    {S::DecCurrent, I::MotCurrent, T::Int, 100, 707, 707, "deccur", "mA", M, 0, 1},
+    {S::DecHold, I::MotHold, T::Int, 0, 100, 50, "dechold", "%", M, 0, 1},
+    {S::DecChop, I::MotChop, T::Enum, 0, 1, 0, "decchop", "", M, 0, 1},
+    {S::DecInvert, I::MotInvert, T::Bool, 0, 1, 0, "decinv", "", M, 0, 1},
+    {S::DecSpeed, I::MotSpeed, T::Int, 100, 2600, 1300, "decspd", "st/s", M, 0, 1},
+    {S::DecAccel, I::MotAccel, T::Int, 100, 9999, 6000, "decacc", "st/s2", M, 0, 1},
+    {S::AzCurrent, I::MotCurrent, T::Int, 50, 162, 162, "azcur", "mA", M, 0, 2},
+    {S::AzHold, I::MotHold, T::Int, 0, 100, 30, "azhold", "%", M, 0, 2},
+    {S::AzChop, I::MotChop, T::Enum, 0, 1, 0, "azchop", "", M, 0, 2},
+    {S::AzInvert, I::MotInvert, T::Bool, 0, 1, 0, "azinv", "", M, 0, 2},
+    {S::AzSpeed, I::MotSpeed, T::Int, 100, 9999, 6400, "azspd", "st/s", M, 0, 2},
+    {S::AzAccel, I::MotAccel, T::Int, 100, 6400, 3200, "azacc", "st/s2", M, 0, 2},
+    {S::AltCurrent, I::MotCurrent, T::Int, 50, 162, 162, "altcur", "mA", M, 0, 4},
+    {S::AltHold, I::MotHold, T::Int, 0, 100, 30, "althold", "%", M, 0, 4},
+    {S::AltChop, I::MotChop, T::Enum, 0, 1, 0, "altchop", "", M, 0, 4},
+    {S::AltInvert, I::MotInvert, T::Bool, 0, 1, 0, "altinv", "", M, 0, 4},
+    {S::AltSpeed, I::MotSpeed, T::Int, 100, 6400, 3200, "altspd", "st/s", M, 0, 4},
+    {S::AltAccel, I::MotAccel, T::Int, 100, 3200, 1600, "altacc", "st/s2", M, 0, 4},
+    {S::LevelDecZero, I::LvlDecZero, T::Int, -1800, 1800, 0, "lvldec", "deg", SettingGroup::Level, 1},
 };
 
 static_assert(sizeof(kRows) / sizeof(kRows[0]) == static_cast<unsigned>(SettingId::Count), "kRows must match SettingId");
+static_assert(static_cast<uint8_t>(SettingId::DecSteps) == static_cast<uint8_t>(SettingId::RaSteps) + 7
+                  && static_cast<uint8_t>(SettingId::AzCurrent) == static_cast<uint8_t>(SettingId::DecSteps) + 7
+                  && static_cast<uint8_t>(SettingId::AltCurrent) == static_cast<uint8_t>(SettingId::AzCurrent) + 6
+                  && static_cast<uint8_t>(SettingId::LevelDecZero) == static_cast<uint8_t>(SettingId::AltCurrent) + 6,
+              "kMotorFirst / kMotorRows");
 
 }  // namespace
 
 const SettingRow &settingRow(SettingId id)
 {
     return kRows[static_cast<uint8_t>(id)];
+}
+
+void setRowDefault(SettingId id, int def, int max)
+{
+    if (id >= SettingId::Count)
+        return;
+    SettingRow &r = kRows[static_cast<uint8_t>(id)];
+    if (max > 9999)
+        max = 9999;  // :XCS takes four digits
+    if (max >= r.min)
+        r.max = static_cast<int16_t>(max);
+    r.def = static_cast<int16_t>(def < r.min ? r.min : (def > r.max ? r.max : def));
+}
+
+MotorConfig motorConfigOf(const UiSettings &s)
+{
+    MotorConfig c;
+    for (uint8_t m = 0; m < kMotors; ++m)
+    {
+        // The rows after a motor's optional steps row: current, hold, chop, invert, speed, accel.
+        const uint8_t base = static_cast<uint8_t>(static_cast<uint8_t>(kMotorFirst[m]) + (kMotorRows[m] == 7 ? 1 : 0));
+        auto v = [&](uint8_t k) { return s.get(static_cast<SettingId>(base + k)); };
+        c.m[m].currentMa = v(0);
+        c.m[m].holdPct = v(1);
+        c.m[m].spread = v(2) != 0;
+        c.m[m].invert = v(3) != 0;
+        c.m[m].speed = v(4);
+        c.m[m].accel = v(5);
+    }
+    return c;
 }
 
 UiSettings::UiSettings()
@@ -38,6 +108,11 @@ const char *settingChoice(SettingId id, int v, Lang lang)
     static const TextId kOwn[] = {TextId::Auto, TextId::On, TextId::Off};
     if (id >= SettingId::Count || !UiSettings::inRange(id, v))
         return "";
+    const TextId label = settingRow(id).label;
+    if (label == TextId::MotChop)
+        return uiText(v ? TextId::MotSpread : TextId::MotStealth, lang);
+    if (label == TextId::MotInvert)
+        return uiText(v ? TextId::On : TextId::Off, lang);
     switch (id)
     {
         case SettingId::Language:  // each language by its own name
@@ -74,28 +149,40 @@ void UiSettings::save(uint8_t *out) const
         out[1 + 2 * i] = static_cast<uint8_t>(u & 0xFF);
         out[2 + 2 * i] = static_cast<uint8_t>(u >> 8);
     }
-    out[kStoreBytes - 1] = _levelCal ? 1 : 0;
+    out[kStoreBytes - 1] = static_cast<uint8_t>((_levelCal ? 1 : 0) | (_decCal ? 2 : 0));
 }
 
 bool UiSettings::load(const uint8_t *in)
 {
-    const bool flags = in[0] == kStoreMarker, wide = flags || in[0] == kWideMarker, legacy = in[0] == kLegacyMarker;
+    const bool full = in[0] == kStoreMarker, flags = full || in[0] == kFlagsMarker;
+    const bool wide = flags || in[0] == kWideMarker, legacy = in[0] == kLegacyMarker;
     const bool ok = wide || legacy || in[0] == kNarrowMarker;
+    const uint8_t wideRows = full ? static_cast<uint8_t>(SettingId::Count) : kLevelRows;  // an older block: the rest at defaults
     for (const SettingRow &r : kRows)
     {
         const uint8_t i = static_cast<uint8_t>(r.id);
         bool have = ok;
         int v = 0;
-        if (wide)
+        if (wide && i < wideRows)
             v = static_cast<int16_t>(static_cast<uint16_t>(in[1 + 2 * i] | (in[2 + 2 * i] << 8)));
+        else if (wide)
+            have = false;
         else if (i < kNarrowRows)  // an older block: one byte per row, the rows after it at their defaults
             v = static_cast<int8_t>(in[1 + i]) + (legacy && r.id == SettingId::Supply);
         else
             have = false;
         _v[i] = static_cast<int16_t>((have && v >= r.min && v <= r.max) ? v : r.def);
     }
-    if (flags)
-        _levelCal = in[kStoreBytes - 1] == 1;
+    _decCal = false;
+    if (full)
+    {
+        const uint8_t f = in[kStoreBytes - 1];
+        const bool valid = (f & 0xFC) == 0;  // a blank 0xFF is not a flag
+        _levelCal = valid && (f & 1) != 0;
+        _decCal = valid && (f & 2) != 0;
+    }
+    else if (flags)
+        _levelCal = in[1 + 2 * kLevelRows] == 1;  // the 0xA4 flags byte, right after its level rows
     else  // a block from before the flag: the old rule, so a mount calibrated then stays unlocked
         _levelCal = wide && (get(SettingId::LevelAltOfs) != 0 || get(SettingId::LevelRaZero) != 0);
     return ok;

@@ -58,6 +58,10 @@ class ManualSlewGate
     void positionalMove() { disarm(); }
     bool armed() const { return _armed; }
     bool accepts(bool busy) const { return _armed && !busy; }  // a :XSX/:XSY speed may be applied
+    // :XSM0# does something (ends the slews, restarts tracking) only while armed or the manual flag is still up: once a
+    // GoTo, home, jog or level run disarmed it, a late :XSM0# (the bridge sends one when the arming client goes) must
+    // not stop that move.
+    bool leaveNeeded(bool manualFlag) const { return _armed || manualFlag; }
 
     // busy: a GoTo/home/MoveSteps move (to target), a park (pending or running), a homing, a level run, or RA/DEC
     // moving while the manual flag is down (a directional :Mx slew, a backlash move).

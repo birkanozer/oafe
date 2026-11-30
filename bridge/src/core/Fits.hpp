@@ -26,6 +26,7 @@ struct FitsHeader
     int stackCount;           // STACKCNT, written when > 0
     const char *instrument;   // INSTRUME
     const char *software;     // SWCREATE
+    const char *history;      // one HISTORY card, or nullptr
 };
 
 // The whole header (cards then END, space-padded to a 2880 multiple). Returns its length, 0 when it does not fit

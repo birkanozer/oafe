@@ -108,13 +108,18 @@ function holdable(btn, start) {
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) btn.addEventListener(ev, release);
   btn.addEventListener("contextmenu", (e) => e.preventDefault());
 }
-for (const b of $("adPad").children)
+// A hold-to-move pad button (data-dir n/w/e/s) at the rate rate() gives; the Easy start page uses it too (one held
+// run for the whole page: a page change, blur, hide or STOP releases it).
+export function jogButton(b, rate) {
   holdable(b, () => {
     held = { dir: b.dataset.dir };
     holdActive([":Q" + b.dataset.dir + "#"]);
-    send(":" + $("adRate").value + "#");
+    send(":" + rate() + "#");
     send(":M" + b.dataset.dir + "#");
   });
+}
+export const jogHeld = () => (held && !held.focus ? held.dir : null);
+for (const b of $("adPad").children) jogButton(b, () => $("adRate").value);
 // :F+# runs in (toward 0), :F-# out, as the firmware. Full rate first: the rate is the motor's one setting, shared with
 // taps, Go and autofocus, and full is its default.
 for (const [id, run] of [["fcIn", ":F+#"], ["fcOut", ":F-#"]])

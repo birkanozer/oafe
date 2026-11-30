@@ -214,3 +214,17 @@ TEST(ManualSlewGateTest, HomingRefuses)
     a.homing = true;
     EXPECT_FALSE(g.accepts(a.busy()));
 }
+
+TEST(ManualSlewGateTest, LeaveOnlyWhileArmedOrManual)
+{
+    ManualSlewGate g;
+    EXPECT_FALSE(g.leaveNeeded(false));  // never armed: :XSM0# must not stop a GoTo
+    EXPECT_TRUE(g.leaveNeeded(true));
+    g.arm();
+    EXPECT_TRUE(g.leaveNeeded(false));  // :XSM1# alone (tracking off): :XSM0# brings tracking back
+    g.positionalMove();
+    EXPECT_FALSE(g.leaveNeeded(false));  // a GoTo/home/jog/level run disarmed it
+    g.arm();
+    g.disarm();
+    EXPECT_FALSE(g.leaveNeeded(false));
+}
