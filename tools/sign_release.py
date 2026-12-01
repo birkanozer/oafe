@@ -379,6 +379,12 @@ def release(tag, key_path, upload):
     folder.mkdir(parents=True)
     print(f"{kind} {tag}: run {found['databaseId']} ({found.get('event')}, {sha[:12]}) -> {folder.relative_to(ROOT)}")
     run(["gh", "run", "download", str(found["databaseId"]), "--name", f"{ARTIFACT}-{kind}", "--dir", str(folder), *repo])
+    # upload-artifact keeps the `build-<tag>/` folder of release.yml's glob path: lift its files up.
+    nested = folder / f"build-{tag}"
+    if nested.is_dir():
+        for f in nested.iterdir():
+            f.rename(folder / f.name)
+        nested.rmdir()
     # The tag's own matrix: the checkout may be newer (an asset added or renamed since).
     assets = matrix_assets(text=run(["git", "-C", str(ROOT), "show", f"{sha}:tools/release_matrix.txt"]))
     files = sign_folder(folder, tag[1:], key_path, assets)
