@@ -9,7 +9,7 @@ namespace core {
 // The LCD's settings rows. Kept across power cycles: the adapter stores save()'s block and load()s it at boot.
 enum class SettingId : uint8_t
 {
-    Language,  // 0 = EN, 1 = TR
+    Language,  // 0 = the first LCD language (OAFE_LCD_LANG1), 1 = the second (en / tr by default); max 0 with one
     MinAlt,    // degrees
     Beep,      // 0 off, 1 on (click ticks only; safety beeps stay on)
     Supply,    // 0 Auto (supply sense), 1..4 = kSupplyVolts[v - 1]; manual: shown from the snapshot, set with SetSupplyVoltage
@@ -143,10 +143,14 @@ class UiSettings
     bool decCalibrated() const { return _decCal; }
     void setDecCalibrated(bool on) { _decCal = on; }
 
-    // Stored block: a marker byte, two bytes per SettingId (low byte first; a manual Supply mirrors the firmware's
-    // voltage, see UiController::tick), then a flags byte (bit 0 level calibrated, bit 1 DEC calibrated; any other bit
-    // set means a blank byte: none).
-    static constexpr uint8_t kStoreMarker = 0xA6;  // never 0x00 (cleared store) or 0xFF (blank chip, failed read)
+    // Stored block (0xA7, docs/architecture.md "LCD settings block"): byte 0 the marker; bytes 1..78 the first kA6Rows
+    // rows, two bytes each, low byte first (a manual Supply mirrors the firmware's voltage, see UiController::tick);
+    // byte 79 the flags (bit 0 level calibrated, bit 1 DEC calibrated; any other bit set means a blank byte: none);
+    // byte 80 the number of rows stored; then the rows from kA6Rows on, two bytes each. Bytes 0..79 are the 0xA6 block,
+    // so a row appended later needs no new marker: a block that stored fewer rows loads the rest at their defaults.
+    static constexpr uint8_t kStoreMarker = 0xA7;  // never 0x00 (cleared store) or 0xFF (blank chip, failed read)
+    static constexpr uint8_t kA6Marker = 0xA6;     // before the row count: every row up to AltBacklash, then flags
+    static constexpr uint8_t kA6Rows = 39;         // the rows of an 0xA6 block (SettingId::AltBacklash + 1), fixed
     static constexpr uint8_t kDecZeroMarker = 0xA5;  // before the backlash rows: rows up to LevelDecZero, then flags
     static constexpr uint8_t kFlagsMarker = 0xA4;   // before the Motors rows: the level rows, then flags (1 = calibrated)
     static constexpr uint8_t kWideMarker = 0xA3;    // before the flags byte: calibrated read as either offset non-zero
@@ -155,11 +159,17 @@ class UiSettings
     static constexpr uint8_t kNarrowRows = static_cast<uint8_t>(SettingId::OwnWifi) + 1;
     static constexpr uint8_t kLevelRows = static_cast<uint8_t>(SettingId::LevelTol) + 1;  // rows of an 0xA3 / 0xA4 block
     static constexpr uint8_t kDecZeroRows = static_cast<uint8_t>(SettingId::LevelDecZero) + 1;  // rows of an 0xA5 block
-    static constexpr uint8_t kStoreBytes = 2 + 2 * static_cast<uint8_t>(SettingId::Count);
+    static constexpr uint8_t kFlagsByte = 1 + 2 * kA6Rows;   // 79
+    static constexpr uint8_t kCountByte = kFlagsByte + 1;    // 80
+    static constexpr unsigned kStoreBytesWide = kCountByte + 1u + 2u * (static_cast<unsigned>(SettingId::Count) - kA6Rows);
+    static_assert(static_cast<uint8_t>(SettingId::Count) >= kA6Rows && kStoreBytesWide <= 255, "settings block layout");
+    static constexpr uint8_t kStoreBytes = static_cast<uint8_t>(kStoreBytesWide);
     void save(uint8_t *out) const;
     // Always starts from the defaults. False on a blank, cleared or unknown block (all defaults). A value outside
     // its row's range falls back to that row's default.
     bool load(const uint8_t *in);
+    // An older layout that loads (0xA1..0xA6): the caller writes save()'s block back once, at boot.
+    static bool needsMigration(const uint8_t *in) { return in[0] >= kLegacyMarker && in[0] <= kA6Marker; }
 
   private:
     int16_t _v[static_cast<uint8_t>(SettingId::Count)];
@@ -170,13 +180,14 @@ class UiSettings
 // Writes a stored block through put(index, byte), power-cut safe: the values first, the marker (byte 0) last. When the
 // stored marker is another one (a layout change, e.g. 0xA2 narrow to wide), byte 0 is cleared to 0x00 first, so a cut
 // half way never leaves the old marker over new-layout bytes: it loads as defaults instead. A plain change of values
-// keeps its marker and costs no extra write.
+// keeps its marker and costs no extra write, and so does 0xA6 -> 0xA7: the 0xA7 block starts with the 0xA6 layout, so
+// a cut leaves a valid 0xA6 block (old or new values) and the saved settings survive the migration.
 template <class Put>
 void storeSettingsBlock(uint8_t storedMarker, const uint8_t *in, uint8_t n, Put put)
 {
     if (n == 0)
         return;
-    if (storedMarker != in[0])
+    if (storedMarker != in[0] && !(storedMarker == UiSettings::kA6Marker && in[0] == UiSettings::kStoreMarker))
         put(0, 0x00);
     for (uint8_t i = n; i-- > 1;)
         put(i, in[i]);

@@ -12,7 +12,7 @@ using S = SettingId;
 
 // Same order as SettingId. Not const: setRowDefault() puts the board's compile-time defaults in (Motors rows).
 SettingRow kRows[] = {
-    {SettingId::Language, TextId::LangRow, SettingType::Enum, 0, 1, 0, "lang", "", SettingGroup::Settings},
+    {SettingId::Language, TextId::LangRow, SettingType::Enum, 0, 1, 0, "lang", "", SettingGroup::Settings},  // 0 / 1 = the first / second LCD language (setLcdLanguages)
     {SettingId::MinAlt, TextId::MinAlt, SettingType::Int, -10, 30, 0, "minalt", "deg", SettingGroup::Settings},
     {SettingId::Beep, TextId::BeepRow, SettingType::Bool, 0, 1, 1, "beep", "", SettingGroup::Settings},
     {SettingId::Supply, TextId::SupplyRow, SettingType::Enum, 0, 4, 0, "supply", "", SettingGroup::Settings},  // Auto (no sense input: mirrored)
@@ -123,8 +123,8 @@ const char *settingChoice(SettingId id, int v, Lang lang)
         return uiText(v ? TextId::On : TextId::Off, lang);
     switch (id)
     {
-        case SettingId::Language:  // each language by its own name
-            return uiText(TextId::LangName, v ? Lang::TR : Lang::EN);
+        case SettingId::Language:  // each LCD language by its own name
+            return uiText(TextId::LangName, lcdLang(static_cast<uint8_t>(v)));
         case SettingId::Beep:
             return uiText(v ? TextId::On : TextId::Off, lang);
         case SettingId::Supply:
@@ -148,33 +148,45 @@ void UiSettings::set(SettingId id, int v)
     _v[static_cast<uint8_t>(id)] = static_cast<int16_t>(v < r.min ? r.min : (v > r.max ? r.max : v));
 }
 
+namespace {
+// Where row i lives in an 0xA6 / 0xA7 block: the first kA6Rows rows before the flags, the rest after the row count.
+constexpr unsigned rowAt(uint8_t i)
+{
+    return i < UiSettings::kA6Rows ? 1u + 2u * i : UiSettings::kCountByte + 1u + 2u * (i - UiSettings::kA6Rows);
+}
+}  // namespace
+
 void UiSettings::save(uint8_t *out) const
 {
     out[0] = kStoreMarker;
     for (uint8_t i = 0; i < static_cast<uint8_t>(SettingId::Count); ++i)
     {
         const uint16_t u = static_cast<uint16_t>(_v[i]);
-        out[1 + 2 * i] = static_cast<uint8_t>(u & 0xFF);
-        out[2 + 2 * i] = static_cast<uint8_t>(u >> 8);
+        out[rowAt(i)] = static_cast<uint8_t>(u & 0xFF);
+        out[rowAt(i) + 1] = static_cast<uint8_t>(u >> 8);
     }
-    out[kStoreBytes - 1] = static_cast<uint8_t>((_levelCal ? 1 : 0) | (_decCal ? 2 : 0));
+    out[kFlagsByte] = static_cast<uint8_t>((_levelCal ? 1 : 0) | (_decCal ? 2 : 0));
+    out[kCountByte] = static_cast<uint8_t>(SettingId::Count);
 }
 
 bool UiSettings::load(const uint8_t *in)
 {
-    // full: rows then the flags byte (0xA6 every row, 0xA5 the rows before the backlash rows)
-    const bool decZero = in[0] == kDecZeroMarker, full = in[0] == kStoreMarker || decZero, flags = full || in[0] == kFlagsMarker;
+    // full: rows then the flags byte (0xA7 / 0xA6 the first kA6Rows rows, 0xA5 the rows before the backlash rows)
+    const bool a7 = in[0] == kStoreMarker, a6 = a7 || in[0] == kA6Marker;
+    const bool decZero = in[0] == kDecZeroMarker, full = a6 || decZero, flags = full || in[0] == kFlagsMarker;
     const bool wide = flags || in[0] == kWideMarker, legacy = in[0] == kLegacyMarker;
     const bool ok = wide || legacy || in[0] == kNarrowMarker;
-    // an older block: the rest at defaults
-    const uint8_t wideRows = in[0] == kStoreMarker ? static_cast<uint8_t>(SettingId::Count) : (decZero ? kDecZeroRows : kLevelRows);
+    // rows stored (the rest at defaults): an 0xA7 block says how many (never fewer than its 0xA6 part, rows past
+    // today's table are a newer firmware's and ignored)
+    const uint8_t stored = a7 ? (in[kCountByte] > kA6Rows ? in[kCountByte] : kA6Rows) : kA6Rows;
+    const uint8_t wideRows = a6 ? stored : (decZero ? kDecZeroRows : kLevelRows);
     for (const SettingRow &r : kRows)
     {
         const uint8_t i = static_cast<uint8_t>(r.id);
         bool have = ok;
         int v = 0;
         if (wide && i < wideRows)
-            v = static_cast<int16_t>(static_cast<uint16_t>(in[1 + 2 * i] | (in[2 + 2 * i] << 8)));
+            v = static_cast<int16_t>(static_cast<uint16_t>(in[rowAt(i)] | (in[rowAt(i) + 1] << 8)));
         else if (wide)
             have = false;
         else if (i < kNarrowRows)  // an older block: one byte per row, the rows after it at their defaults
@@ -186,7 +198,7 @@ bool UiSettings::load(const uint8_t *in)
     _decCal = false;
     if (full)
     {
-        const uint8_t f = in[1 + 2 * wideRows];
+        const uint8_t f = in[a6 ? kFlagsByte : 1 + 2 * wideRows];
         const bool valid = (f & 0xFC) == 0;  // a blank 0xFF is not a flag
         _levelCal = valid && (f & 1) != 0;
         _decCal = valid && (f & 2) != 0;

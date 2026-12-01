@@ -5,6 +5,11 @@
 #include <string>
 #include "UiHarness.hpp"
 #include "core/ui/SkyMath.hpp"
+#include "core/ui/lang/de.hpp"
+#include "core/ui/lang/en.hpp"
+#include "core/ui/lang/es.hpp"
+#include "core/ui/lang/fr.hpp"
+#include "core/ui/lang/tr.hpp"
 
 // L3/L4 + point-adjust: menu tree, Point, Setup, Settings, long press = back, Turkish, width lint.
 
@@ -1101,11 +1106,11 @@ TEST(UiFlowsTest, LevelCalibratedFlagRoundTripsAndMigrates)
     s.setLevelCalibrated(true);
     uint8_t b[UiSettings::kStoreBytes];
     s.save(b);
-    EXPECT_EQ(1, b[UiSettings::kStoreBytes - 1]);
+    EXPECT_EQ(1, b[UiSettings::kFlagsByte]);
     UiSettings r;
     ASSERT_TRUE(r.load(b));
     EXPECT_TRUE(r.levelCalibrated());
-    b[UiSettings::kStoreBytes - 1] = 0xFF;  // a blank byte is not a flag
+    b[UiSettings::kFlagsByte] = 0xFF;  // a blank byte is not a flag
     ASSERT_TRUE(r.load(b));
     EXPECT_FALSE(r.levelCalibrated());
 
@@ -1113,7 +1118,7 @@ TEST(UiFlowsTest, LevelCalibratedFlagRoundTripsAndMigrates)
     w.set(SettingId::LevelRaZero, -12);
     w.save(b);
     b[0] = UiSettings::kWideMarker;
-    b[UiSettings::kStoreBytes - 1] = 0xFF;  // never written by the old layout
+    b[UiSettings::kFlagsByte] = 0xFF;  // never written by the old layout
     ASSERT_TRUE(r.load(b));
     EXPECT_EQ(-12, r.get(SettingId::LevelRaZero));
     EXPECT_TRUE(r.levelCalibrated());
@@ -1196,6 +1201,122 @@ TEST(UiFlowsTest, LayoutMigrationIsPowerCutSafe)
         UiSettings got;
         ASSERT_TRUE(got.load(full.mem));
         EXPECT_TRUE(sameSettings(got, after));
+    }
+}
+
+namespace {
+
+// An 0xA6 block (boards in the field before the row count): the first 80 bytes of today's block under the old marker.
+void a6Block(const UiSettings &s, uint8_t *out)
+{
+    memset(out, 0xFF, UiSettings::kStoreBytes);  // past byte 79: never written by the 0xA6 layout
+    uint8_t b[UiSettings::kStoreBytes];
+    s.save(b);
+    memcpy(out, b, UiSettings::kCountByte);
+    out[0] = UiSettings::kA6Marker;
+}
+
+bool sameAll(const UiSettings &a, const UiSettings &b)
+{
+    return sameSettings(a, b) && a.decCalibrated() == b.decCalibrated();
+}
+
+}  // namespace
+
+TEST(UiFlowsTest, SettingsBlockLayout)
+{
+    EXPECT_EQ(0xA7, UiSettings::kStoreMarker);
+    EXPECT_EQ(39, static_cast<int>(SettingId::Count));  // a new row: bump this and check the rows below still load
+    EXPECT_EQ(79, UiSettings::kFlagsByte);
+    EXPECT_EQ(80, UiSettings::kCountByte);
+    EXPECT_EQ(81, UiSettings::kStoreBytes);
+    UiSettings s;
+    uint8_t b[UiSettings::kStoreBytes];
+    s.save(b);
+    EXPECT_EQ(static_cast<int>(SettingId::Count), b[UiSettings::kCountByte]);
+}
+
+// Boards in the field keep every saved value and both flags across the 0xA6 -> 0xA7 change.
+TEST(UiFlowsTest, A6BlockLoadsAndMigrates)
+{
+    UiSettings s;
+    s.set(SettingId::Language, 1);
+    s.set(SettingId::MinAlt, -7);
+    s.set(SettingId::LevelAltOfs, -1234);
+    s.set(SettingId::LevelDecZero, 77);
+    s.set(SettingId::RaCurrent, 500);
+    s.set(SettingId::AltBacklash, 4321);
+    s.setLevelCalibrated(true);
+    s.setDecCalibrated(true);
+    uint8_t old[UiSettings::kStoreBytes];
+    a6Block(s, old);
+    EXPECT_TRUE(UiSettings::needsMigration(old));
+    UiSettings r;
+    ASSERT_TRUE(r.load(old));
+    EXPECT_TRUE(sameAll(r, s));
+    uint8_t next[UiSettings::kStoreBytes];
+    r.save(next);
+    EXPECT_FALSE(UiSettings::needsMigration(next));
+    EXPECT_EQ(0, memcmp(old + 1, next + 1, UiSettings::kCountByte - 1));  // rows and flags stay where they were
+
+    // The migration write, cut after any number of bytes: an 0xA6 or 0xA7 block with the same values, never defaults.
+    for (int cut = 0; cut <= UiSettings::kStoreBytes + 1; ++cut)
+    {
+        CutStore st{{}, cut};
+        memcpy(st.mem, old, sizeof old);
+        st.write(next);
+        UiSettings got;
+        ASSERT_TRUE(got.load(st.mem)) << cut;
+        EXPECT_TRUE(sameAll(got, s)) << cut;
+    }
+    // A user change written over an 0xA6 block, cut anywhere: per row the old value or the new one (or, cut between a
+    // row's two bytes, whatever the range check makes of it: as for any store of a changed value).
+    UiSettings after = s;
+    after.set(SettingId::MinAlt, 12);
+    after.set(SettingId::DecBacklash, 99);
+    after.setDecCalibrated(false);
+    after.save(next);
+    for (int cut = 0; cut <= UiSettings::kStoreBytes + 1; ++cut)
+    {
+        CutStore st{{}, cut};
+        memcpy(st.mem, old, sizeof old);
+        st.write(next);
+        UiSettings got;
+        ASSERT_TRUE(got.load(st.mem)) << cut;
+        for (uint8_t i = 0; i < static_cast<uint8_t>(SettingId::Count); ++i)
+        {
+            const auto id = static_cast<SettingId>(i);
+            const int v = got.get(id);
+            EXPECT_TRUE(v == s.get(id) || v == after.get(id) || v == core::settingRow(id).def) << cut << " " << int(i);
+        }
+    }
+}
+
+// The row count: a block from a newer firmware (more rows) loads the rows this one knows; a count below the 0xA6 part
+// (a damaged byte) still reads that part.
+TEST(UiFlowsTest, A7RowCountBounds)
+{
+    UiSettings s;
+    s.set(SettingId::AltBacklash, 1234);
+    s.set(SettingId::MinAlt, 5);
+    uint8_t b[UiSettings::kStoreBytes];
+    s.save(b);
+    for (uint8_t count : {uint8_t(39), uint8_t(60), uint8_t(255), uint8_t(0), uint8_t(10)})
+    {
+        b[UiSettings::kCountByte] = count;
+        UiSettings r;
+        ASSERT_TRUE(r.load(b)) << int(count);
+        EXPECT_TRUE(sameAll(r, s)) << int(count);
+    }
+    for (uint8_t m : {uint8_t(0x00), uint8_t(0xFF), UiSettings::kStoreMarker})
+    {
+        b[0] = m;
+        EXPECT_FALSE(UiSettings::needsMigration(b)) << int(m);
+    }
+    for (uint8_t m = UiSettings::kLegacyMarker; m <= UiSettings::kA6Marker; ++m)
+    {
+        b[0] = m;
+        EXPECT_TRUE(UiSettings::needsMigration(b)) << int(m);
     }
 }
 
@@ -1954,6 +2075,49 @@ TEST(UiFlowsTest, AllScreensFit)
     EXPECT_EQ(1, c.violations);
     c.text(core::Font::F6x10, 2, 13, "12345678901234567890", false);  // 20 cols in a menu row
     EXPECT_EQ(2, c.violations);
+}
+
+// Every screen of the walk fits in each LCD language, as the first language and as the second (switched on the LCD).
+TEST(UiFlowsTest, AllScreensFitInEveryLanguage)
+{
+    for (const core::LangTable *xx : {&core::lang::fr, &core::lang::de, &core::lang::es})
+    {
+        const int lang = static_cast<int>(xx->lang);
+        core::setLcdLanguages(&core::lang::en, xx);
+        Ui u;
+        u.tick();
+        toggleLang(u);
+        EXPECT_EQ(1, u.ui.settings().get(core::SettingId::Language)) << lang;
+        EXPECT_EQ(0, walk(u)) << lang;
+        EXPECT_EQ(1u, u.c.seen.count(xx->text[static_cast<int>(core::TextId::HdrSettings)])) << lang;
+        EXPECT_EQ(1u, u.c.seen.count(xx->text[static_cast<int>(core::TextId::RefBelow)])) << lang;
+        core::setLcdLanguages(xx, &core::lang::tr);
+        Ui v;
+        v.tick();
+        EXPECT_EQ(0, walk(v)) << lang;
+        EXPECT_EQ(1u, v.c.seen.count(xx->text[static_cast<int>(core::TextId::FootMenu)])) << lang;
+    }
+    core::setLcdLanguages(&core::lang::en, &core::lang::tr);
+}
+
+// One LCD language: no Language row, and the rows after it still open their own screens.
+TEST(UiFlowsTest, OneLanguageHidesTheLanguageRow)
+{
+    core::setLcdLanguages(&core::lang::de, nullptr);
+    Ui u;
+    u.tick();
+    menu(u, 3);  // Settings
+    EXPECT_FALSE(u.drew(row("Sprache", "Deutsch").c_str()));
+    EXPECT_TRUE(u.drew(row("Piep", "An").c_str()));
+    u.turn(4);  // Setup, Min alt, Beep, Supply, Netzwerk: one row less than with two languages
+    EXPECT_TRUE(u.inv("Netzwerk"));
+    u.click();
+    EXPECT_TRUE(u.drew("NETZWERK"));
+    u.hold();  // back on its row
+    u.click();
+    EXPECT_TRUE(u.drew("NETZWERK"));
+    EXPECT_EQ(0, u.c.violations);
+    core::setLcdLanguages(&core::lang::en, &core::lang::tr);
 }
 
 // ---------------- final review fixes ----------------

@@ -30,7 +30,7 @@ void Gyro::startup()
 {
     // Initialize interface to the MPU6050
     LOG(DEBUG_INFO, "[GYRO]:: Starting");
-    #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    #if OAFE_STM32
     // The bus is already up (EEPROMStore::initialize set PB6/PB7 and began it, the AT24C32 shares it). startup() is
     // also the re-probe while the sensor is missing, so it must not re-initialise the bus each time.
     isPresent = false;
@@ -43,7 +43,7 @@ void Gyro::startup()
     Wire.beginTransmission(MPU6050_I2C_ADDR);
     Wire.write(MPU6050_REG_WHO_AM_I);
     Wire.endTransmission(true);
-    #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    #if OAFE_STM32
     if (Wire.requestFrom(static_cast<uint8_t>(MPU6050_I2C_ADDR), static_cast<uint8_t>(1)) != 1)
     {
         LOG(DEBUG_INFO, "[GYRO]:: Not found!");
@@ -153,7 +153,7 @@ angle_t Gyro::getCurrentAngles()
     return result;
 }
 
-    #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+    #if OAFE_STM32
 bool Gyro::wake(uint8_t addr)
 {
     Wire.beginTransmission(addr);

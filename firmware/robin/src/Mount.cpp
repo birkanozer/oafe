@@ -8,7 +8,7 @@
 #include "Sidereal.hpp"
 #include "core/CalendarMath.hpp"
 #include "libs/MappedDict/MappedDict.hpp"
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+#if OAFE_STM32 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
     #include "adapters/LcdUi.hpp"  // lcdUiLevelRunning(): a level run owns RA and ALT
 #endif
 
@@ -24,7 +24,7 @@ PUSH_NO_WARNINGS
     #include "SSD1306_128x64_Display.hpp"
 #endif
 #include <AccelStepper.h>
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     #include "CountingStepper.hpp"
 using MountStepper = CountingStepper;  // RA/TRK/DEC/GUIDE/AZ/ALT count their steps for the backlash model
     #define BACKLASH_AIM(m, stepper, target) backlashAim(m, stepper, target)
@@ -286,7 +286,7 @@ void Mount::configureHemisphere(bool inNorthern, bool force)
         LOG(DEBUG_ANY, "[SYSTEM]: Configured RA steppers, DIR Invert is %d", invertDir);
         _stepperRA->setPinsInverted(invertDir, false, false);
         _stepperTRK->setPinsInverted(invertDir, false, false);
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
         backlashObserve();
         _backlash[0].forget();  // the counter's direction sense flipped
 #endif
@@ -580,7 +580,7 @@ void Mount::configureRAdriver(uint16_t RA_SW_RX, uint16_t RA_SW_TX, float rsense
     _driverRA->I_scale_analog(false);
         #endif
     LOG(DEBUG_STEPPERS, "[MOUNT]: Requested RA motor rms_current: %d mA", rmscurrent);
-        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        #if OAFE_STM32
     _driverRA->rms_current(rmscurrent, RA_HOLD_PERCENT / 100.0f);  // lower current only at true standstill
     _driverRA->iholddelay(TMC_IHOLDDELAY);
     _driverRA->TPOWERDOWN(TMC_TPOWERDOWN);
@@ -603,7 +603,7 @@ void Mount::configureRAdriver(uint16_t RA_SW_RX, uint16_t RA_SW_TX, float rsense
     _driverRA->fclktrim(4);
     _driverRA->TCOOLTHRS(0xFFFFF);  //xFFFFF);
     _driverRA->SGTHRS(stallvalue);
-        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        #if OAFE_STM32
     _driverRA->GSTAT(0b111);  // clear reset, drv_err, uv_cp: a later reset means the driver re-initialised (Settings > Drivers)
         #endif
     if (UART_Rx_connected)
@@ -687,7 +687,7 @@ void Mount::configureDECdriver(uint16_t DEC_SW_RX, uint16_t DEC_SW_TX, float rse
     _driverDEC->I_scale_analog(false);
         #endif
     LOG(DEBUG_STEPPERS, "[MOUNT]: Requested DEC motor rms_current: %d mA", rmscurrent);
-        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        #if OAFE_STM32
     _driverDEC->rms_current(rmscurrent, DEC_HOLD_PERCENT / 100.0f);  // lower current only at true standstill
     _driverDEC->iholddelay(TMC_IHOLDDELAY);
     _driverDEC->TPOWERDOWN(TMC_TPOWERDOWN);
@@ -710,7 +710,7 @@ void Mount::configureDECdriver(uint16_t DEC_SW_RX, uint16_t DEC_SW_TX, float rse
     _driverDEC->TCOOLTHRS(0xFFFFF);
     _driverDEC->semin(0);  //disable CoolStep so that current is consistent
     _driverDEC->SGTHRS(stallvalue);
-        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        #if OAFE_STM32
     _driverDEC->GSTAT(0b111);  // clear reset, drv_err, uv_cp: a later reset means the driver re-initialised (Settings > Drivers)
         #endif
     if (UART_Rx_connected)
@@ -791,7 +791,7 @@ void Mount::configureAZdriver(uint16_t AZ_SW_RX, uint16_t AZ_SW_TX, float rsense
         #endif
     LOG(DEBUG_STEPPERS, "[MOUNT]: Requested AZ motor rms_current: %d mA", rmscurrent);
     _driverAZ->rms_current(rmscurrent, AZ_MOTOR_HOLD_SETTING / 100.0);  //holdMultiplier = 1 to set ihold = irun
-        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        #if OAFE_STM32
     _driverAZ->iholddelay(TMC_IHOLDDELAY);
     _driverAZ->TPOWERDOWN(TMC_TPOWERDOWN);
     _driverAZ->pwm_freq(TMC_PWM_FREQ);
@@ -807,7 +807,7 @@ void Mount::configureAZdriver(uint16_t AZ_SW_RX, uint16_t AZ_SW_TX, float rsense
     _driverAZ->TCOOLTHRS(0xFFFFF);                                        //xFFFFF);
     _driverAZ->semin(0);                                                  //disable CoolStep so that current is consistent
     _driverAZ->SGTHRS(stallvalue);
-        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        #if OAFE_STM32
     _driverAZ->GSTAT(0b111);  // clear reset, drv_err, uv_cp: a later reset means the driver re-initialised (Settings > Drivers)
         #endif
     if (UART_Rx_connected)
@@ -888,7 +888,7 @@ void Mount::configureALTdriver(uint16_t ALT_SW_RX, uint16_t ALT_SW_TX, float rse
         #endif
     LOG(DEBUG_STEPPERS, "[MOUNT]: Requested ALT motor rms_current: %d mA", rmscurrent);
     _driverALT->rms_current(rmscurrent, ALT_MOTOR_HOLD_SETTING / 100.0);  //holdMultiplier = 1 to set ihold = irun
-        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        #if OAFE_STM32
     _driverALT->iholddelay(TMC_IHOLDDELAY);
     _driverALT->TPOWERDOWN(TMC_TPOWERDOWN);
     _driverALT->pwm_freq(TMC_PWM_FREQ);
@@ -904,7 +904,7 @@ void Mount::configureALTdriver(uint16_t ALT_SW_RX, uint16_t ALT_SW_TX, float rse
     _driverALT->TCOOLTHRS(0xFFFFF);                                          //xFFFFF);
     _driverALT->semin(0);                                                    //disable CoolStep so that current is consistent
     _driverALT->SGTHRS(stallvalue);
-        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        #if OAFE_STM32
     _driverALT->GSTAT(0b111);  // clear reset, drv_err, uv_cp: a later reset means the driver re-initialised (Settings > Drivers)
         #endif
         #if UART_CONNECTION_TEST_TXRX == 1
@@ -945,7 +945,7 @@ void Mount::configureFocusDriver(Stream *serial, float rsense, byte driveraddres
         #endif
     LOG(DEBUG_STEPPERS | DEBUG_FOCUS, "[FOCUS]: Requested Focus motor rms_current: %d mA", rmscurrent);
     _driverFocus->rms_current(rmscurrent, FOCUSER_MOTOR_HOLD_SETTING / 100.f);  //holdMultiplier = 1 to set ihold = irun
-        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        #if OAFE_STM32
     _driverFocus->iholddelay(TMC_IHOLDDELAY);
     _driverFocus->TPOWERDOWN(TMC_TPOWERDOWN);
     _driverFocus->pwm_freq(TMC_PWM_FREQ);
@@ -972,7 +972,7 @@ void Mount::configureFocusDriver(Stream *serial, float rsense, byte driveraddres
 
         #if FOCUSER_ALWAYS_ON == 1
     LOG(DEBUG_FOCUS, "[FOCUS]: Always on -> TMC2209U enabling driver pin.");
-        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        #if OAFE_STM32
     if (!_focusDriverFailed)  // a failed UART test keeps EN high
         #endif
     {
@@ -1005,7 +1005,7 @@ void Mount::configureFocusDriver(
         #endif
     LOG(DEBUG_STEPPERS | DEBUG_FOCUS, "[FOCUS]: Requested Focus motor rms_current: %d mA", rmscurrent);
     _driverFocus->rms_current(rmscurrent, FOCUSER_MOTOR_HOLD_SETTING / 100.f);  //holdMultiplier = 1 to set ihold = irun
-        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        #if OAFE_STM32
     _driverFocus->iholddelay(TMC_IHOLDDELAY);
     _driverFocus->TPOWERDOWN(TMC_TPOWERDOWN);
     _driverFocus->pwm_freq(TMC_PWM_FREQ);
@@ -1031,7 +1031,7 @@ void Mount::configureFocusDriver(
         #endif
         #if FOCUSER_ALWAYS_ON == 1
     LOG(DEBUG_FOCUS, "[FOCUS]: Always on -> TMC2209U enabling driver pin.");
-        #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+        #if OAFE_STM32
     if (!_focusDriverFailed)  // a failed UART test keeps EN high
         #endif
     {
@@ -1565,7 +1565,7 @@ const Declination Mount::currentDEC() const
 // to be at the calculated positions (that they would be if we were slewing there).
 void Mount::syncPosition(DayTime ra, Declination dec)
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     _homeReferencePending = false;  // located: the home reference is final
 #endif
     long solutions[6];
@@ -1636,7 +1636,7 @@ void Mount::syncPosition(DayTime ra, Declination dec)
 // there. Must call loop() frequently to actually move.
 void Mount::startSlewingToTarget()
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     endManualForMove();
     _homeReferencePending = false;  // located: the home reference is final
 #endif
@@ -1697,7 +1697,7 @@ void Mount::startSlewingToTarget()
 // Takes any sync operations that have happened and tracking into account.
 void Mount::startSlewingToHome()
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     endManualForMove();
     _homeReferencePending = false;  // located: the home reference is final
 #endif
@@ -2014,7 +2014,7 @@ void Mount::setManualSlewMode(bool state)
         stopSlewing(ALL_DIRECTIONS);
         stopSlewing(TRACKING);
         waitUntilStopped(ALL_DIRECTIONS);
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
         _manual.arm();  // loop() drops STATUS_SLEWING_MANUAL on its first idle pass: a speed (setSpeed) sets it again
 #endif
         setStatusFlag(STATUS_SLEWING | STATUS_SLEWING_MANUAL);
@@ -2025,14 +2025,14 @@ void Mount::setManualSlewMode(bool state)
     }
     else
     {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
         if (!_manual.leaveNeeded(_mountStatus & STATUS_SLEWING_MANUAL))
         {
             return;  // not in manual mode: a move that disarmed it goes on
         }
 #endif
         clearStatusFlag(STATUS_SLEWING_MANUAL);
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
         _manual.disarm();  // a STOP ramp still running ends here: stop() below takes over
 #endif
         stopSlewing(ALL_DIRECTIONS);
@@ -2059,7 +2059,7 @@ void Mount::setSpeed(StepperAxis which, float speedDegsPerSec)
         float stepsPerSec = speedDegsPerSec * _stepsPerRADegree;  // deg/sec * u-steps/deg = u-steps/sec
         LOG(DEBUG_STEPPERS, "[STEPPERS]: setSpeed: Set RA speed %f degs/s, which is %f steps/s", speedDegsPerSec, stepsPerSec);
         // TODO: Are we already in slew mode?
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
         if (!manualSpeedAccepted())
         {
             return;  // not armed (:XSM1#), or a positional move owns the axes: core::ManualSlewGate
@@ -2071,7 +2071,7 @@ void Mount::setSpeed(StepperAxis which, float speedDegsPerSec)
         }
 #endif
         _stepperRA->setSpeed(stepsPerSec);
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
         if (stepsPerSec == 0.0f && (_mountStatus & STATUS_SLEWING_MANUAL))
         {
             _stepperRA->setCurrentPosition(_stepperRA->currentPosition());  // target = here, or isRunning() stays true
@@ -2083,7 +2083,7 @@ void Mount::setSpeed(StepperAxis which, float speedDegsPerSec)
         float stepsPerSec = speedDegsPerSec * _stepsPerDECDegree;  // deg/sec * u-steps/deg = u-steps/sec
         LOG(DEBUG_STEPPERS, "[STEPPERS]: setSpeed: Set DEC speed %f degs/s, which is %f steps/s", speedDegsPerSec, stepsPerSec);
         // TODO: Are we already in slew mode?
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
         if (!manualSpeedAccepted())
         {
             return;
@@ -2095,7 +2095,7 @@ void Mount::setSpeed(StepperAxis which, float speedDegsPerSec)
         }
 #endif
         _stepperDEC->setSpeed(stepsPerSec);
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
         if (stepsPerSec == 0.0f && (_mountStatus & STATUS_SLEWING_MANUAL))
         {
             _stepperDEC->setCurrentPosition(_stepperDEC->currentPosition());
@@ -2217,7 +2217,7 @@ void Mount::startPark()
     _parkPending = true;  // after stopSlewing(), which cancels it
 }
 
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3                                                                                                      \
+#if OAFE_STM32                                                                                                      \
     && (RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART || DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART                                          \
         || (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE && AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)                                            \
         || (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE && ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)                                          \
@@ -2236,23 +2236,23 @@ void Mount::applySupplyVoltage(uint8_t volts)
     const float factor = fminf(1.0f, SUPPLY_12V_SPEED_FACTOR * _supplyVolts / 12.0f);
     _maxRASpeed        = static_cast<uint32_t>(_cfgRASpeed * factor);
     _maxDECSpeed       = static_cast<uint32_t>(_cfgDECSpeed * factor);
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+#if OAFE_STM32 && RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
     _driverRA->pwm_ofs(pwmOfsFor(RA_MOTOR_COIL_RESISTANCE, motorRms(0, RA_RMSCURRENT), _supplyVolts));
     _driverRA->pwm_autoscale(true);
 #endif
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+#if OAFE_STM32 && DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
     _driverDEC->pwm_ofs(pwmOfsFor(DEC_MOTOR_COIL_RESISTANCE, motorRms(1, DEC_RMSCURRENT), _supplyVolts));
     _driverDEC->pwm_autoscale(true);
 #endif
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && AZ_STEPPER_TYPE != STEPPER_TYPE_NONE && AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+#if OAFE_STM32 && AZ_STEPPER_TYPE != STEPPER_TYPE_NONE && AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
     _driverAZ->pwm_ofs(pwmOfsFor(AZ_COIL_RESISTANCE_OHM, motorRms(2, AZ_RMSCURRENT), _supplyVolts));
     _driverAZ->pwm_autoscale(true);
 #endif
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && ALT_STEPPER_TYPE != STEPPER_TYPE_NONE && ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+#if OAFE_STM32 && ALT_STEPPER_TYPE != STEPPER_TYPE_NONE && ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
     _driverALT->pwm_ofs(pwmOfsFor(ALT_COIL_RESISTANCE_OHM, motorRms(3, ALT_RMSCURRENT), _supplyVolts));
     _driverALT->pwm_autoscale(true);
 #endif
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE && FOCUS_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+#if OAFE_STM32 && FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE && FOCUS_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
     _driverFocus->pwm_ofs(pwmOfsFor(FOCUS_COIL_RESISTANCE_OHM, (FOCUS_RMSCURRENT), _supplyVolts));
     _driverFocus->pwm_autoscale(true);
 #endif
@@ -2263,7 +2263,7 @@ uint8_t Mount::supplyVoltage() const
     return _supplyVolts;
 }
 
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
 core::MotorConfig Mount::motorDefaults()
 {
     core::MotorConfig c;
@@ -2664,7 +2664,7 @@ bool Mount::isRunningALT() const
 }
 #endif
 
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
 // Base of a relative step move: a stepper still running (or decelerating) is aimed from where it is already headed
 // (without the backlash take-up its target holds), so repeated Adjust moves add up instead of restarting from the
 // current position and losing distance.
@@ -2856,7 +2856,7 @@ void Mount::focusMoveBy(long steps)
     {
         return;  // Focus driver failed its UART test: refuse without changing position
     }
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     long targetPosition = stepMoveBase(_stepperFocus) + steps;
 #else
     long targetPosition = _stepperFocus->currentPosition() + steps;
@@ -3205,7 +3205,7 @@ bool Mount::isFindingHome() const
 /////////////////////////////////
 void Mount::startSlewing(int direction)
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     _homeReferencePending = false;  // located: the home reference is final
 #endif
     if (!isParking())
@@ -3227,7 +3227,7 @@ void Mount::startSlewing(int direction)
         }
         else
         {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
             endManualForMove();  // not for TRACKING: every arrival and :XSM0# start it, manual mode must survive that
 #endif
             // Start slewing
@@ -3348,7 +3348,7 @@ void Mount::stopSlewing(int direction)
     if ((direction & (NORTH | SOUTH)) != 0)
     {
         LOG(DEBUG_STEPPERS, "[STEPPERS]: stopSlewing: DEC stepper stop()");
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
         if (_mountStatus & STATUS_SLEWING_MANUAL)
         {
             _manual.dec.request();  // runSpeed() ignores stop(): interruptLoop() ramps the speed down
@@ -3363,7 +3363,7 @@ void Mount::stopSlewing(int direction)
     if ((direction & (WEST | EAST)) != 0)
     {
         LOG(DEBUG_STEPPERS, "[STEPPERS]: stopSlewing: RA stepper stop()");
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
         if (_mountStatus & STATUS_SLEWING_MANUAL)
         {
             _manual.ra.request();
@@ -3671,7 +3671,7 @@ void Mount::delay(int ms)
     }
 }
 
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
 // A non-zero manual speed arrived (manual mode is armed by :XSM1#): tracking off as before any slew, slew microsteps on RA,
 // and the manual flags up so the step ISR runs the axes with runSpeed(); loop() clears them again when both axes stand still.
 void Mount::beginManualRun()
@@ -3883,7 +3883,7 @@ void Mount::interruptLoop()
     {
         if (_mountStatus & STATUS_SLEWING_MANUAL)
         {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
             stepManualRamp(_stepperRA, _manual.ra, static_cast<float>(_maxRAAcceleration));
             stepManualRamp(_stepperDEC, _manual.dec, static_cast<float>(_maxDECAcceleration));
 #endif
@@ -3966,7 +3966,7 @@ void Mount::loop()
 
     unsigned long now = millis();
 
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     backlashObserve();  // first: a motor that stopped gets its counter true before anything reads it
 #endif
 #if MOUNT_DRIVER_CHECK
@@ -4091,7 +4091,7 @@ void Mount::loop()
 
         if (_stepperWasRunning)
         {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
             if (raTakeUpBeforeTracking())
             {
                 return;  // the arrival runs once RA has taken up its slack
@@ -4133,7 +4133,7 @@ void Mount::loop()
                 _driverRA->microsteps(RA_TRACKING_MICROSTEPPING == 1 ? 0 : RA_TRACKING_MICROSTEPPING);
             }
 #endif
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
             const bool stayIdle = _suppressTrackingOnArrival;  // STOP, jog from standstill, UI/:hP go home: no tracking, no catch-up
 #else
             const bool stayIdle = false;
@@ -4447,7 +4447,7 @@ void Mount::getDecLimitPositions(float &lowerLimit, float &upperLimit)
 /////////////////////////////////
 void Mount::setHome(bool clearZeroPos)
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     _homeReferencePending = false;  // located: the home reference is final
 #endif
     LOG(DEBUG_MOUNT, "[MOUNT]: setHome() called. Stopping steppers");
@@ -4484,7 +4484,7 @@ void Mount::setHome(bool clearZeroPos)
     //LOG(DEBUG_MOUNT_VERBOSE, "[MOUNT]: setHomePost: targetRA is %s", targetRA().ToString());
 }
 
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
 /////////////////////////////////
 //
 // setHomeHere / applyPendingHomeReference
@@ -4798,7 +4798,7 @@ void Mount::moveSteppersTo(float targetRASteps, float targetDECSteps, StepperAxi
 
     if ((direction == RA_AND_DEC_STEPS) || (direction == RA_STEPS))
     {
-#if BOARD != BOARD_STM32_MKS_ROBIN_E3  // the Robin takes up every axis' backlash itself (core/Backlash)
+#if !OAFE_STM32  // the Robin takes up every axis' backlash itself (core/Backlash)
         if ((_backlashCorrectionSteps != 0) && ((_stepperRA->currentPosition() - targetRASteps) > 0))
         {
             LOG(DEBUG_STEPPERS, "[STEPPERS]: MoveSteppersTo: Needs backlash correction of %d!", _backlashCorrectionSteps);
@@ -4845,7 +4845,7 @@ void Mount::moveSteppersTo(float targetRASteps, float targetDECSteps, StepperAxi
 /////////////////////////////////
 void Mount::moveStepperBy(StepperAxis direction, long steps)
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     if (direction == RA_STEPS || direction == DEC_STEPS)
     {
         _homeReferencePending = false;  // located: the home reference is final (AZ, ALT, Focus do not move the sky)
@@ -4861,7 +4861,7 @@ void Mount::moveStepperBy(StepperAxis direction, long steps)
             break;
 
         case RA_STEPS:
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
             // Tracking before the move (or stopped by an earlier step move still running): resume on arrival. Idle: stay idle.
             _suppressTrackingOnArrival = !(isSlewingTRK() || _compensateForTrackerOff);
 #endif
@@ -4885,11 +4885,11 @@ void Mount::moveStepperBy(StepperAxis direction, long steps)
             _driverRA->microsteps(RA_SLEW_MICROSTEPPING == 1 ? 0 : RA_SLEW_MICROSTEPPING);
 #endif
             setStatusFlag(STATUS_SLEWING | STATUS_SLEWING_TO_TARGET);
-#if BOARD != BOARD_STM32_MKS_ROBIN_E3
+#if !OAFE_STM32
             _suppressTrackingOnArrival = false;
 #endif
             _stepperWasRunning         = true;
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
             moveSteppersTo(stepMoveBase(_stepperRA) + steps, 0, direction);
 #else
             moveSteppersTo(_stepperRA->currentPosition() + steps, 0, direction);
@@ -4900,7 +4900,7 @@ void Mount::moveStepperBy(StepperAxis direction, long steps)
         case DEC_STEPS:
             {
                 setStatusFlag(STATUS_SLEWING | STATUS_SLEWING_TO_TARGET);
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
                 _suppressTrackingOnArrival = !(isSlewingTRK() || _compensateForTrackerOff);
 #else
                 _suppressTrackingOnArrival = false;
@@ -4911,7 +4911,7 @@ void Mount::moveStepperBy(StepperAxis direction, long steps)
                 _driverDEC->microsteps(DEC_SLEW_MICROSTEPPING == 1 ? 0 : DEC_SLEW_MICROSTEPPING);
 #endif
                 _stepperWasRunning = true;
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
                 moveSteppersTo(0, stepMoveBase(_stepperDEC) + steps, direction);
 #else
                 moveSteppersTo(0, _stepperDEC->currentPosition() + steps, direction);
@@ -4937,7 +4937,7 @@ void Mount::moveStepperBy(StepperAxis direction, long steps)
                         "[STEPPERS]: moveStepperBy: AZ from %l to %l",
                         _stepperAZ->currentPosition(),
                         _stepperAZ->currentPosition() + steps);
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
                     _stepperAZ->moveTo(backlashAim(2, _stepperAZ, stepMoveBase(_stepperAZ) + steps));
 #else
                     _stepperAZ->moveTo(_stepperAZ->currentPosition() + steps);
@@ -4956,7 +4956,7 @@ void Mount::moveStepperBy(StepperAxis direction, long steps)
                         "[STEPPERS]: moveStepperBy: ALT from %l to %l",
                         _stepperALT->currentPosition(),
                         _stepperALT->currentPosition() + steps);
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
                     _stepperALT->moveTo(backlashAim(3, _stepperALT, stepMoveBase(_stepperALT) + steps));
 #else
                     _stepperALT->moveTo(_stepperALT->currentPosition() + steps);

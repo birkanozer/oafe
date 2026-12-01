@@ -5,7 +5,7 @@
 #include "Latitude.hpp"
 #include "Longitude.hpp"
 #include "Types.hpp"
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3                                                                                                      \
+#if OAFE_STM32                                                                                                      \
     && (RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART || DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART                                          \
         || (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE && AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)                                            \
         || (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE && ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)                                          \
@@ -15,7 +15,7 @@
 #else
     #define MOUNT_DRIVER_CHECK 0
 #endif
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     #include "core/Backlash.hpp"
     #include "core/ManualSlewRamp.hpp"
     #include "core/MotorConfig.hpp"
@@ -381,7 +381,7 @@ class Mount
     // Set the current stepper positions to be home.
     void setHome(bool clearZeroPos);
 
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     // Set home at the current position (UI and LX200). Works without date and time: the sky reference of home
     // is then taken by applyPendingHomeReference() once both are set. Drops any Sync offset. Moves nothing.
     bool setHomeHere();
@@ -431,7 +431,7 @@ class Mount
     // Motor supply 12, 15, 20 or 24 V (else 24): scales the max slew speed and sets the TMC2209 stealthChop PWM_OFS start value
     void applySupplyVoltage(uint8_t volts);
     uint8_t supplyVoltage() const;
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     // The Motors settings rows (core/MotorConfig.hpp): the compile-time values (what boot writes), and a wanted set from
     // loop(). Only what differs from the applied set is written, per motor and only while that motor stands still (the
     // rest waits for it); a driver that failed its UART test gets no writes. Motors not fitted take the values unwritten.
@@ -621,7 +621,7 @@ class Mount
     float _stepsPerDECDegree;  // u-steps/degree when slewing (see DEC_STEPS_PER_DEGREE)
     uint32_t _cfgRASpeed  = 0;  // as configured, before the supply-voltage factor
     uint32_t _cfgDECSpeed = 0;
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     core::MotorConfig _motorCfg = motorDefaults();  // as applied (applyMotorConfig)
     float motorRms(uint8_t m, float cfgRms) const;  // the applied run current, exactly cfgRms at its default
 #endif
@@ -795,7 +795,7 @@ class Mount
     uint8_t _drvRestore    = 0xFF;   // axis whose speed and chopper wait for it to stand still (0xFF: none)
     volatile bool _drvStop = false;  // stopSlewing() saw a STOP (maybe from an ISR): loop() ends the check
 #endif
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     // A STOP in manual slew mode (runSpeed() ignores AccelStepper::stop()): interruptLoop() ramps the axis speed down.
     void stepManualRamp(AccelStepper *stepper, core::ManualSlewRamp &ramp, float accel);
     void beginManualRun();

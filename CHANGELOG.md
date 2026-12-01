@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.15.0] - 2026-12-01
+
+### Added
+
+- **Installer** for Windows, macOS and Linux: `install.ps1` / `install.sh` (one-liners in the README) find or install Python, set up PlatformIO and the toolchains inside the folder, ask for the boards and settings (axes, directions, currents, gears, MPU-6050, LCD and its languages, own WiFi, home WiFi, site) and write the git-ignored local config files, then build and flash the controller (ST-Link, refused below 3.0 V target voltage; SD-card steps for boards with a vendor bootloader) and/or the ESP32. `--check`, `--dry-run`, `--defaults`, `--config answers.json`, `--release` (signed release images). `docs/installer.md`.
+- Bridge: `OAFE_HOME_WIFI_SSID` / `OAFE_HOME_WIFI_PASS` in `Configuration_bridge_local.hpp` add a home network to the saved list once (a delete in the app sticks).
+- More controller boards, **built but not tested on hardware**: BIGTREETECH SKR Mini E3 V2.0 (`skr_mini_e3_v2`) and V1.2 (`skr_mini_e3_v1_2`), MKS Robin Nano V3.x (`robin_nano_v3`). Pins from the vendors' published pinouts; each keeps the vendor SD-card bootloader. `tools/build_boards.sh` builds them (the gate runs it).
+- Marlin-style configuration: a fully commented `Configuration_local_<board>.hpp` example per controller board (axes, drivers, directions, currents, mechanics, limits, backlash, sensors, LCD, serial), one `#define` per line; on the bridge a board pins file (`include/boards/esp32s3_cam.hpp`) and a user config (`include/Configuration_bridge.hpp`, your values in the git-ignored `Configuration_bridge_local.hpp`). Every option: `docs/configuration.md`.
+- Backlash defaults per motor (`RA_/DEC_/AZ_/ALT_BACKLASH_DEFAULT`) for Settings > Motors > Backlash.
+- Supported-boards table (README, `docs/boards.md`) and a porting guide for people and LLMs (`docs/porting-a-board.md`).
+- Phone page in French, German and Spanish besides English and Turkish: a language menu at the top right lists every language by its own name; the first visit follows the phone's language (English when it is not one of them), the choice is kept as before
+- Adding a language is one file: `app/lang/<code>.js` (a copy of `en.js`, translated) plus one entry in `LANGS` in `app/text.js`; guide in `docs/adding-a-language.md`. English fills any key a language lacks
+- `tools/check_app_text.py` compares every language with `en.js` (missing or extra keys, empty texts, sentences left in English, `{0}` placeholders, list lengths, the `LANGS` list) and checks that every key the page uses exists; it runs first in `tools/gate.sh`
+- LCD languages chosen at build: `OAFE_LCD_LANG1` / `OAFE_LCD_LANG2` in the board config (`en`, `tr`, `fr`, `de`, `es`; default English + Turkish; `none` as the second = one language and no Language row). French, German and Spanish LCD texts are new; one file per language (`firmware/robin/src/core/ui/lang/`), only the chosen ones are linked.
+- Link-time optimisation for the controller boards (`custom_oafe_lto` in `platformio.ini`, on by default).
+- **User guide wiki** (English, source in `docs/wiki/`): hardware, installer and manual installation for Windows, macOS and Linux, onboarding to the first GoTo and photo, every LCD screen and phone page with pictures, camera and imaging, star catalog, updates, a field reference of every field and setting, troubleshooting, FAQ, glossary. The README is now short: quick install, index, supported boards, languages, safety, credits, licence. The screens are rendered by tools: `tools/lcd_render` (the real LCD UI code on the host), `tools/wiki_shots` (the phone page on a mock bridge), `tools/wiki_fields.py` (field tables from the sources).
+
+### Changed
+
+- `app/text.js` holds only the language list and loader; the texts live in `app/lang/` (one file each). The page loads English plus the chosen language only (about 18 KB gzipped each)
+- Settings rows (firmware table) show their names and choices from the page's language file in every language but English, which still comes from the firmware
+- Robin flash 196.7 KB -> 182.9 KB (robin_e3): an own parser for LX200 numbers replaces newlib's `strtod` (-11 KB), unused LCD texts dropped, the language tables trimmed.
+- The LCD settings block grows from 80 to 182 bytes (101 free for later rows) with a stored row count (layout `0xA7`); boards keep their saved settings, the old block is rewritten once at boot (power-cut safe). The Language setting is now "first / second LCD language" (unchanged for English / Turkish builds).
+- The LCD's hemisphere letters come from the language file (Turkish K/G/D/B as before; French, German and Spanish keep N/S/E/W, like the phone page).
+
+### Fixed
+
+- Release images are built from a clean export of HEAD (`tools/build_release.sh`, `-DOAFE_RELEASE`): a git-ignored local config (the bridge's WiFi passwords, a personal controller setup) can never reach a public image; such a build stops with an error.
+- `robin-firmware.bin` is signed with the release key like the bridge image; `install --release` checks both signatures and the release version before flashing, keys its cache by tag and SHA-256 and downloads a changed file again. A release without the Robin `.sig` (v0.14.0 and older) is refused.
+- The installer's controller file includes the committed example and holds only your differences, so later fixes to the example reach your build; an older full copy is offered a conversion (backup kept).
+- Boards with flash-emulated EEPROM (SKR Mini E3 V1.2, Robin Nano V3, V2 without the chip) no longer stall the motors on a settings save: stores are written in one erase once the mount stands still and nothing tracks (a change made while tracking is lost at power-off until then). The Robin E3 (I2C EEPROM) is unchanged.
+- A corrected home WiFi password from a later install reaches the bridge's saved list.
+- Installer: gear values C would compute differently (`400 / 3`) are refused; passwords with `\"` and `//` read back exactly; LCD UI and bridge focus fall back to the firmware's defaults; a run with no terminal needs `--defaults` or `--config`; pyserial is never installed outside `.venv`; a Windows path with non-ASCII characters is refused early; it asks for the supply LED and warns about the ST-Link's 3V3 pin; the SKR Mini E3 V2 is flashed under reset; a controller-only run keeps the bridge's focus line in step.
+- Phone page: the WebSocket connects at once instead of waiting for the language file (at most 3 s, then English).
+
 ## [v0.14.0] - 2026-11-30
 
 ### Added

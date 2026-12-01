@@ -75,11 +75,20 @@ void UiController::setLastSavedDate(int32_t yyyymmdd)
     _savedDate = yyyymmdd;
 }
 
+Lang UiController::lang() const
+{
+    return lcdLang(static_cast<uint8_t>(_settings.get(SettingId::Language)));
+}
+
+const char *UiController::t(TextId id) const
+{
+    return uiText(id, lang());
+}
+
 int UiController::loadSettings(const uint8_t *block)
 {
     const bool ok = _settings.load(block);
     _stepsMirrored = false;  // the steps rows show the mount's values again at the next tick, not the loaded ones
-    _lang = _settings.get(SettingId::Language) ? Lang::TR : Lang::EN;
     const int8_t supply = _settings.get(SettingId::Supply);
     return ok && supply ? kSupplyVolts[supply - 1] : 0;
 }
@@ -105,7 +114,6 @@ bool UiController::applySetting(SettingId id, int v)
             push(UiAction::Kind::SetSupplyVoltage, kSupplyVolts[v - 1]);
     }
     _settings.set(id, v);
-    _lang = _settings.get(SettingId::Language) ? Lang::TR : Lang::EN;
     return true;
 }
 
@@ -506,19 +514,19 @@ void UiController::holdScreen()
             break;
         case Screen::Network:  // back to its row
             _screen = Screen::Settings;
-            _sel = kNetworkRow;
+            _sel = kNetworkRow - rowShift();
             break;
         case Screen::Drivers:  // back to its row
             _screen = Screen::Settings;
-            _sel = kDriversRow;
+            _sel = kDriversRow - rowShift();
             break;
         case Screen::Level:  // back to its row
             _screen = Screen::Settings;
-            _sel = kLevelRow;
+            _sel = kLevelRow - rowShift();
             break;
         case Screen::Motors:  // back to its row
             _screen = Screen::Settings;
-            _sel = motorsRow();
+            _sel = motorsRow() - rowShift();
             break;
         case Screen::MotorAxis:  // an edit is cancelled first, then back to the motor's row
             if (_rowEdit)

@@ -1,7 +1,8 @@
 # First night (v0.13.0)
 
 Nothing of v0.13.0 has run under a sky yet. Work through this in order; stop and note what failed rather than
-pushing on. Details of each feature: [README](../README.md); open items: `BACKLOG.md`.
+pushing on. Details of each feature: the wiki ([docs/wiki/](wiki/Home.md), the same checklist in Onboarding); open items:
+`BACKLOG.md`.
 
 ## Before leaving
 

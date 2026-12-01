@@ -72,7 +72,9 @@ TinyGPSPlus gps;
 #if (RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART) || (DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)                                          \
     || (AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART) || (ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)                                       \
     || (FOCUS_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)
-    #define R_SENSE 0.11f  // 0.11 for StepStick
+    #ifndef R_SENSE  // a board's pins file may set its own sense resistor
+        #define R_SENSE 0.11f  // 0.11 for StepStick
+    #endif
 #endif
 // End Driver Definitions ///////////////
 /////////////////////////////////////////

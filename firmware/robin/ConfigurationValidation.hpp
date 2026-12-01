@@ -137,7 +137,7 @@
     #endif
 
 #elif defined(ARDUINO_ARCH_STM32)
-// Valid (Robin E3, driver pins checked below)
+// Valid (OAFE STM32 boards, driver pins checked below)
 
 #else
     #warning Configuration does not support Focus. Use at own risk.
@@ -192,10 +192,13 @@
 // Baseline configuration without gyro is valid
 #elif defined(ESP32) || defined(__AVR_ATmega2560__)
 // Gyro is supported on ESP32 and ATmega
-#elif BOARD == BOARD_STM32_MKS_ROBIN_E3
-    // MKS Robin E3: MPU-6050 on the RA housing for auto-level and RA home (adapters/LevelAdapter, needs the LCD UI)
+#elif OAFE_STM32
+    // OAFE STM32 boards: MPU-6050 on the RA housing for auto-level and RA home (adapters/LevelAdapter, needs the LCD UI)
     #if USE_LCD_UI != 1
-        #error USE_GYRO_LEVEL on the MKS Robin E3 needs USE_LCD_UI (the calibration lives in the LCD settings table).
+        #error USE_GYRO_LEVEL needs USE_LCD_UI (the calibration lives in the LCD settings table).
+    #endif
+    #if !defined(I2C_SDA_PIN) || !defined(I2C_SCL_PIN)
+        #error USE_GYRO_LEVEL needs I2C_SDA_PIN and I2C_SCL_PIN in the pins file of the board (the MPU-6050 bus).
     #endif
 #else
     #error Unsupported gyro configuration. Use at own risk.
@@ -291,8 +294,8 @@
             #error Missing pin assignments for configured Focuser DRIVER_TYPE_A4988_GENERIC or DRIVER_TYPE_TMC2209_STANDALONE driver
         #endif
     #elif (FOCUS_DRIVER_TYPE == DRIVER_TYPE_ULN2003)
-        #if BOARD != BOARD_STM32_MKS_ROBIN_E3
-            #error The ULN2003 focuser is only supported on the MKS Robin E3
+        #if !OAFE_STM32
+            #error The ULN2003 focuser is only supported on the OAFE STM32 boards
         #endif
         #if !defined(FOCUS_ULN_PIN1) || !defined(FOCUS_ULN_PIN2) || !defined(FOCUS_ULN_PIN3) || !defined(FOCUS_ULN_PIN4)
             #error Missing pin assignments for the ULN2003 focuser (FOCUS_ULN_PIN1..4)
@@ -491,12 +494,15 @@
     #error SUPPLY_VOLTAGE must be 12, 15, 20 or 24.
 #endif
 
-#if USE_LCD_UI == 1 && BOARD != BOARD_STM32_MKS_ROBIN_E3
-    #error USE_LCD_UI is only supported on the MKS Robin E3.
+#if USE_LCD_UI == 1 && !OAFE_STM32
+    #error USE_LCD_UI is only supported on the OAFE STM32 boards.
 #endif
 
-#if SUPPLY_SENSE == 1 && (BOARD != BOARD_STM32_MKS_ROBIN_E3 || USE_LCD_UI != 1)
-    #error SUPPLY_SENSE needs the MKS Robin E3 and USE_LCD_UI (the Auto setting lives in the LCD Settings).
+#if SUPPLY_SENSE == 1 && (!OAFE_STM32 || USE_LCD_UI != 1)
+    #error SUPPLY_SENSE needs an OAFE STM32 board and USE_LCD_UI (the Auto setting lives in the LCD Settings).
+#endif
+#if SUPPLY_SENSE == 1 && !defined(SUPPLY_SENSE_PIN)
+    #error SUPPLY_SENSE needs SUPPLY_SENSE_PIN in the pins file of the board (a thermistor input with the divider, docs/wiring.md).
 #endif
 
 // For OAT, we must have DEC limits defined, otherwise free slew does not work.
@@ -510,19 +516,19 @@
 #endif
 
 // AZ on a TMC2209 UART must never run on the board's VREF current: a failed UART test keeps it disabled.
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && AZ_STEPPER_TYPE != STEPPER_TYPE_NONE && AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART                \
+#if OAFE_STM32 && AZ_STEPPER_TYPE != STEPPER_TYPE_NONE && AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART                \
     && UART_CONNECTION_TEST_TXRX != 1
-    #error AZ on a TMC2209 UART needs UART_CONNECTION_TEST_TXRX 1 on the Robin E3
+    #error AZ on a TMC2209 UART needs UART_CONNECTION_TEST_TXRX 1
 #endif
 
 // Same for ALT on the E socket.
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && ALT_STEPPER_TYPE != STEPPER_TYPE_NONE && ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART              \
+#if OAFE_STM32 && ALT_STEPPER_TYPE != STEPPER_TYPE_NONE && ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART              \
     && UART_CONNECTION_TEST_TXRX != 1
-    #error ALT on a TMC2209 UART needs UART_CONNECTION_TEST_TXRX 1 on the Robin E3
+    #error ALT on a TMC2209 UART needs UART_CONNECTION_TEST_TXRX 1
 #endif
 
 // Same for a focuser on a TMC2209 UART (a ULN2003 focuser has no UART and no test).
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE && FOCUS_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART            \
+#if OAFE_STM32 && FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE && FOCUS_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART            \
     && UART_CONNECTION_TEST_TXRX != 1
-    #error Focus on a TMC2209 UART needs UART_CONNECTION_TEST_TXRX 1 on the Robin E3
+    #error Focus on a TMC2209 UART needs UART_CONNECTION_TEST_TXRX 1
 #endif

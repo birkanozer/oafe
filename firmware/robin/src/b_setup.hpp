@@ -23,7 +23,7 @@ POP_NO_WARNINGS
 #include "Utility.hpp"
 #include "EPROMStore.hpp"
 #include "a_inits.hpp"
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32 && defined(STM32F1xx)
     #include "adapters/RobinClock.hpp"
 #endif
 #if USE_LCD_UI == 1
@@ -123,11 +123,16 @@ void updateConsoleText(int line, String newText)
 /////////////////////////////////
 void setup()
 {
-#if defined(ARDUINO_ARCH_STM32)
+#if defined(STM32F1xx)
     // JTAG off, SWD on, before anything else: PB3/PB4 (E stepper) and PA15 are JTAG pins at reset.
-    // STM32duino does not do this at boot. Keeps ST-Link (SWD) working.
+    // STM32duino does not do this at boot. Keeps ST-Link (SWD) working. F1 only: the AFIO remap does not exist on F4.
     __HAL_RCC_AFIO_CLK_ENABLE();
+    #if defined(OAFE_SWJ_DISABLE) && OAFE_SWJ_DISABLE == 1
+    // The pins file needs PA13/PA14 as GPIO (SKR Mini E3 V2: PA14 switches the USB D+ pull-up): SWD only under reset.
+    __HAL_AFIO_REMAP_SWJ_DISABLE();
+    #else
     __HAL_AFIO_REMAP_SWJ_NOJTAG();
+    #endif
 #endif
 #if defined(OAT_DEBUG_BUILD)
     #if BOARD < 1000
@@ -187,7 +192,7 @@ void setup()
     LOG(DEBUG_ANY, "[SYSTEM]: Hello, universe, this is OAT Firmware %s!", VERSION);
     #endif
 #endif
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32 && defined(STM32F1xx)
     LOG(DEBUG_ANY, "[SYSTEM]: Core clock %lu Hz (%s)", static_cast<unsigned long>(SystemCoreClock),
         robinClockPath == ROBIN_CLOCK_HSE_PLL_72MHZ ? "HSE crystal PLL" : "HSI PLL, crystal not used");
 #endif
@@ -724,7 +729,7 @@ void setup()
     mount.startSlewing(TRACKING);
 #endif
 
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     mount.applySupplyVoltage(SUPPLY_VOLTAGE);
 #endif
     mount.bootComplete();

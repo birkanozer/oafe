@@ -157,12 +157,23 @@ logic lives in `src/core/ui/` (host-tested); the STM32 glue is in `src/adapters/
   - The phone reads the screen's state (`:XU#`) and settings table (`:XC…#`) and gets the Adjust step
     lists from it; formats in [lx200-extensions.md](lx200-extensions.md).
 - **Settings**: Setup (date, time, UTC offset, latitude, a read-only Polar alt = |latitude|, longitude),
-  language, minimum altitude, beep, supply voltage (12, 15, 20 or 24 V), Network (Own WiFi), Drivers, Level
+  language (one of the two LCD languages picked at build: `OAFE_LCD_LANG1/2`, en, tr, fr, de, es; no row with one),
+  minimum altitude, beep, supply voltage (12, 15, 20 or 24 V), Network (Own WiFi), Drivers, Level
   (§4a: readout, Home+level, Level ALT, Home RA, Calibrate, Tolerance, the two offsets) and Motors (one page per motor:
   steps, current, hold, mode, invert, speed, acceleration; a click cycles a choice or edits a number: turn, click saves,
   long press cancels; locked unless the mount is idle). The rows
   come from one settings table the phone reads too (`:XC`). They are kept across power cycles in the EEPROM
-  store (written on change only, never at boot).
+  store (written on change only; at boot only once, to move an older block to the current layout).
+- **LCD settings block** (`EEPROMStore::UI_SETTINGS_ADDR` 74, up to 182 bytes = addresses 74..255, the most a `uint8_t`
+  address reaches; the AT24C32 or the 2 KB flash emulation page, both far larger). OAT's own items keep 0..73. Layout
+  `0xA7` (`core::UiSettings::save`): byte 0 marker; 1..78 rows 0..38, two bytes each, low byte first; 79 flags (bit 0
+  level calibrated, bit 1 DEC calibrated); 80 the number of rows stored; 81.. rows 39 on, two bytes each. 81 bytes
+  today, 101 free (50 more rows). A row appended later needs no new marker: a block with fewer rows loads the rest at
+  their defaults, a newer firmware's longer block loads the rows this one knows. Bytes 0..79 are the old `0xA6`
+  block, so the migration writes byte 80 and the marker and a power cut at any point leaves a valid `0xA6` or
+  `0xA7` block with the saved values; older markers (`0xA1`..`0xA5`) still load and are written back once, marker
+  cleared first. `:XFR#` zeroes 0..153 (OAT's `STORE_SIZE`), which clears the marker; the tail is rewritten with the
+  next store. Packing was not needed for the room (values stay `int16_t`).
 - **Safety**: any click stops motion; GoTo, Sync and Track need date and time set since boot; a
   driver fault shows a fault page with motors stopped.
 
@@ -288,15 +299,23 @@ share (below):
   (`GET`/`POST /api/wifi`; passwords never leave the bridge).
 - **Phone updates (`/api/update`), signed images only.** App and bridge ship in one image
   (`firmware/esp32/tools/embed_app.py`, a PlatformIO pre-script, gzips `app/` into a generated header at every build), published
-  as the GitHub release assets `bridge-firmware.bin` and `bridge-firmware.bin.sig`.
+  as the GitHub release assets `bridge-firmware.bin` and `bridge-firmware.bin.sig`. Release images come only from
+  `tools/build_release.sh`: it builds both images from a clean `git worktree` export of HEAD with `-DOAFE_RELEASE`,
+  which stops the build (`#error`) if a git-ignored local config (WiFi passwords, a personal controller setup) is
+  present, so none can reach a public image.
   - *Signature.* The release step signs the image with an Ed25519 key that never enters the repo
-    (`tools/sign_release.py`, README "Releases"): the `.sig` is `<version>:<128 hex digits>`, the Ed25519 signature
+    (`tools/sign_release.py`, wiki Updates "Releases", `docs/wiki/Updates.md`): the `.sig` is `<version>:<128 hex digits>`, the Ed25519 signature
     over SHA-512("oae-bridge " + version + NUL + SHA-512 of the whole `.bin`). The tool takes the version from the
     image's own marker (`OAFE_BRIDGE_VERSION=...`, `core/Version.hpp`), so the version cannot be swapped. The bridge
     hashes every image while it writes it to the OTA slot and selects the slot only when the signature checks out
     against `cfg::kReleasePubKey` (`core/ImageSig`, verify only, after TweetNaCl, public domain); an unsigned or
     wrongly signed image is refused (`signature`, `nosig`) and the old image keeps running (the Update library writes
     the image's first 16 bytes only at the end, so a refused one is never bootable).
+  - *Robin image.* `robin-firmware.bin` is signed with the same key over SHA-512("oafe-robin " + version + NUL +
+    SHA-512 of the file) (`robin-firmware.bin.sig`, same format; the version is the release's, from `Version.hpp`), so a
+    bridge signature never passes for a Robin image or the other way round. The Robin itself checks nothing (it is
+    flashed over SWD); `tools/installer.py --release` verifies the signature and the version before it flashes and
+    refuses a release without the `.sig` (v0.14.0 and older).
   - *No silent rollback.* An image whose signed version is not newer than the running bridge (an older release with
     known bugs, or a reinstall) is refused (`older`) unless the request says so (`"downgrade":true`, upload
     `&downgrade=1`); the page asks the user first and names both versions. A downloaded release's signed version
@@ -585,7 +604,7 @@ share (below):
     (`"source":"session"`, allowed while a session runs). The stacker's star finder on the 4x4-binned luminance
     (hot pixels are not stars), brightest 40, those beyond `kSolveMaskPx` from the centre (vignetting) dropped.
   - Catalog: `OAFE/CATALOG/stars.bin` on the card (Tycho-2 to VT 12, 2 deg Dec bands of RA tiles, stars brightest first;
-    `firmware/esp32/tools/make_catalog.py`, README; built on the bridge from CDS or uploaded, "Star catalog" above). The tiles within the radius plus a field are loaded into PSRAM, at most
+    `firmware/esp32/tools/make_catalog.py`, wiki Star Catalog; built on the bridge from CDS or uploaded, "Star catalog" above). The tiles within the radius plus a field are loaded into PSRAM, at most
     `kSolveDensity` stars per square degree.
   - Search: triangles of the 12 brightest image stars (side ratios: scale and rotation free, either parity) against
     triangles of the 16 brightest catalog stars in field-sized patches laid out from the hint outwards, every scale
@@ -648,8 +667,10 @@ share (below):
     reads and moves pass.
   - A reply the Robin never gives is given up after 3 s and the link drains to 150 ms of silence; a
     client that disconnects loses its queue (and its runs, above); one that falls 16 commands behind is kicked.
-  - Tunables (hold, caps, queue sizes, ports, pins, WiFi defaults) are compile-time constants in
-    `firmware/esp32/include/BridgeConfig.hpp`: change, rebuild and flash.
+  - Tunables (hold, caps, queue sizes, ports) are compile-time constants in
+    `firmware/esp32/include/BridgeConfig.hpp`; pins come from the board file (`include/boards/<board>.hpp`) and the
+    user options (WiFi defaults, focus, features, release repo) from `include/Configuration_bridge.hpp`
+    (`docs/configuration.md`): change, rebuild and flash.
 - **Status to the Robin (`:XN`).** The Robin stays a plain LX200 command server; the ESP32 polls it
   about once a second. Every command fits the 31-character LX200 limit:
 
@@ -813,7 +834,7 @@ start/stop, RMS and a graph) and Settings (Setup with the clock and site, Mount 
 and the Own WiFi row from `:XC`, Optics (telescope, eyepieces and Barlows, the preset matrix, the camera), Network, SD
 card, Update). Status carries the optics preset chip too. Phone first: a bottom tab bar reaches every page and STOP
 (`:Q#`) is pinned above it on every page (lifted above the iOS keyboard, which also hides the tab bar); the locks come
-from `:XU` (lx200-extensions.md). EN/TR, night theme. Modules: `lx.js` (LX200 link), `astro.js`, `catalog.js`,
+from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (`text.js` loads English plus the chosen one; `docs/adding-a-language.md`), night theme. Modules: `lx.js` (LX200 link), `astro.js`, `catalog.js`,
 `app.js` (router, Status, menu, clock), `align.js` (the alignment pick) and one module per page. `tools/astro_check.html` checks `astro.js`.
 
 - **Transport:** WebSocket `ws://` to `/ws` on the page's own origin (all phones). The socket carries raw reply bytes,

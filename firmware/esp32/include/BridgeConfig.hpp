@@ -3,28 +3,33 @@
 #include <cstdint>
 #include <cstddef>
 
-// One place for the bridge's pins and tunables. Protocol facts (LX200 command length, :XN field limits) stay with the
-// code that implements them; everything here can change without touching the logic. Pure C++: the native tests build it.
+// User options first (it reads Configuration_bridge_local.hpp first of all), so a pin set there wins over the board file.
+#include "Configuration_bridge.hpp"  // user options (WiFi defaults, features, focus, release repo): one #define each
+#include "BridgeBoard.hpp"           // board pins: include/boards/<board>.hpp, picked by OAFE_BRIDGE_BOARD
+
+// One place for the bridge's pins and tunables. Pins come from the board file, user options from
+// Configuration_bridge.hpp (docs/configuration.md); the constants below keep their names for the code. Protocol facts
+// (LX200 command length, :XN field limits) stay with the code that implements them; everything here can change without
+// touching the logic. Pure C++: the native tests build it.
 namespace bridge::cfg
 {
 // ---- Robin link (docs/wiring.md "ESP32-S3 CAM bridge") ----
-// Freenove-style ESP32-S3 WROOM CAM: camera 4-13 and 15-18, SD 38-40, octal PSRAM 35-37, USB 19/20, straps 0/3/45/46.
-// GPIO43/44 (UART0) are avoided: the ROM boot log goes out on 43 and would reach the Robin at every boot.
-constexpr uint8_t kRobinUartNum = 1;        // ESP32-S3 UART number for the Robin; 1 or 2 (0 carries the boot log)
-constexpr int kRobinRxPin       = 41;       // ESP32 RX <- Robin PA2 (USART2 TX); a free GPIO, not a camera/flash pin
-constexpr int kRobinTxPin       = 42;       // ESP32 TX -> Robin PA3 (USART2 RX)
-constexpr uint32_t kRobinBaud   = 115200;   // must match the Robin's USART2, 8N1
+// Pins: the board file (boards/esp32s3_cam.hpp: GPIO43/44 avoided, they carry the ROM boot log).
+constexpr uint8_t kRobinUartNum = OAFE_ROBIN_UART_NUM;  // ESP32-S3 UART number for the Robin; 1 or 2 (0 carries the boot log)
+constexpr int kRobinRxPin       = OAFE_ROBIN_RX_PIN;    // ESP32 RX <- Robin USART2 TX
+constexpr int kRobinTxPin       = OAFE_ROBIN_TX_PIN;    // ESP32 TX -> Robin USART2 RX
+constexpr uint32_t kRobinBaud   = OAFE_ROBIN_BAUD;      // must match the Robin's USART2, 8N1
 
 // ---- Focus: stock 28BYJ-48 on the camera module's ULN2003, IN1..IN4 (docs/wiring.md) ----
-constexpr bool kFocusOnBridge  = true;    // false: the bridge leaves the motor alone and forwards :F... to the Robin's focus
-constexpr int kFocusIn1Pin     = 1;
-constexpr int kFocusIn2Pin     = 14;
-constexpr int kFocusIn3Pin     = 21;
-constexpr int kFocusIn4Pin     = 47;
-constexpr bool kFocusInvert    = false;   // true: the motor turns the other way (instead of swapping IN1/IN4 and IN2/IN3)
-constexpr float kFocusSpeed    = 800;     // half steps/s at rate 4 (:F4#, :FF#); the 28BYJ-48 at 5 V stalls near 1000/s
-constexpr float kFocusAccel    = 1000;    // half steps/s^2, start and stop ramps
-constexpr int32_t kFocusMaxSteps = 100000;  // position limit: moves stay within 0..this; 4096 half steps per output turn
+constexpr bool kFocusOnBridge  = OAFE_FOCUS_ON_BRIDGE != 0;  // false: the bridge forwards :F... to the Robin's focus
+constexpr int kFocusIn1Pin     = OAFE_FOCUS_IN1_PIN;
+constexpr int kFocusIn2Pin     = OAFE_FOCUS_IN2_PIN;
+constexpr int kFocusIn3Pin     = OAFE_FOCUS_IN3_PIN;
+constexpr int kFocusIn4Pin     = OAFE_FOCUS_IN4_PIN;
+constexpr bool kFocusInvert    = OAFE_FOCUS_INVERT != 0;  // true: the motor turns the other way
+constexpr float kFocusSpeed    = OAFE_FOCUS_SPEED;        // half steps/s at rate 4 (:F4#, :FF#)
+constexpr float kFocusAccel    = OAFE_FOCUS_ACCEL;        // half steps/s^2, start and stop ramps
+constexpr int32_t kFocusMaxSteps = OAFE_FOCUS_MAX_STEPS;  // position limit: moves stay within 0..this
 constexpr int32_t kFocusStartPos = 50000;   // position on a fresh NVS (as OAT's focuser): room both ways until set zero
 constexpr uint32_t kFocusHoldMs  = 500;     // coils stay on this long after a move, then all four pins go low
 constexpr int32_t kFocusBacklashMax = 2000;  // focus backlash setting range 0..this half steps (0 = off, the default)
@@ -32,24 +37,24 @@ constexpr uint32_t kXnFocusPollMs = 250;    // :XNF poll (focus position to the 
 constexpr uint32_t kXnFocusBackoffMs = 30000;  // this many unanswered :XNF in a row (Robin firmware without it)...
 constexpr uint8_t kXnFocusMisses     = 3;      // ...pause the poll kXnFocusBackoffMs
 
-// ---- Camera (hw/Cam; Freenove ESP32-S3 WROOM CAM map, -1 = not wired; pins worked in the spike) ----
+// ---- Camera (hw/Cam; pins from the board file, -1 = not wired) ----
 // The driver also takes LEDC timer 0 / channel 0 (XCLK) and I2C port 1 (SCCB).
-constexpr int kCamXclkPin  = 15;
-constexpr int kCamSiodPin  = 4;   // SCCB SDA
-constexpr int kCamSiocPin  = 5;   // SCCB SCL
-constexpr int kCamD0Pin    = 11;  // Y2
-constexpr int kCamD1Pin    = 9;   // Y3
-constexpr int kCamD2Pin    = 8;   // Y4
-constexpr int kCamD3Pin    = 10;  // Y5
-constexpr int kCamD4Pin    = 12;  // Y6
-constexpr int kCamD5Pin    = 18;  // Y7
-constexpr int kCamD6Pin    = 17;  // Y8
-constexpr int kCamD7Pin    = 16;  // Y9
-constexpr int kCamVsyncPin = 6;
-constexpr int kCamHrefPin  = 7;
-constexpr int kCamPclkPin  = 13;
-constexpr int kCamPwdnPin  = -1;
-constexpr int kCamResetPin = -1;
+constexpr int kCamXclkPin = OAFE_CAM_XCLK_PIN;
+constexpr int kCamSiodPin = OAFE_CAM_SIOD_PIN;
+constexpr int kCamSiocPin = OAFE_CAM_SIOC_PIN;
+constexpr int kCamD0Pin = OAFE_CAM_D0_PIN;
+constexpr int kCamD1Pin = OAFE_CAM_D1_PIN;
+constexpr int kCamD2Pin = OAFE_CAM_D2_PIN;
+constexpr int kCamD3Pin = OAFE_CAM_D3_PIN;
+constexpr int kCamD4Pin = OAFE_CAM_D4_PIN;
+constexpr int kCamD5Pin = OAFE_CAM_D5_PIN;
+constexpr int kCamD6Pin = OAFE_CAM_D6_PIN;
+constexpr int kCamD7Pin = OAFE_CAM_D7_PIN;
+constexpr int kCamVsyncPin = OAFE_CAM_VSYNC_PIN;
+constexpr int kCamHrefPin = OAFE_CAM_HREF_PIN;
+constexpr int kCamPclkPin = OAFE_CAM_PCLK_PIN;
+constexpr int kCamPwdnPin = OAFE_CAM_PWDN_PIN;
+constexpr int kCamResetPin = OAFE_CAM_RESET_PIN;
 constexpr uint32_t kCamXclkHz         = 20000000;  // sensor clock, as in the spike; the driver's sensor timings assume 20 MHz
 constexpr const char *kCamStreamSize  = "VGA";     // live view frame size at boot, a core/CamApi kCamFramesize name
 constexpr int kCamJpegQuality         = 12;        // JPEG quality at boot, 4..63 (lower = better and bigger)
@@ -96,9 +101,6 @@ constexpr double kGuideExpMax      = 10;
 // Off for now (BACKLOG "Re-enable planes"): with OAFE_PLANES 0 the bridge makes no ADS-B request at all, its plane
 // routes answer 404 {"ok":false,"error":"disabled"}, no task starts, no track can run, and GET /api/info says
 // "planes":false so the page hides the section. Build with -DOAFE_PLANES=1 to turn it back on.
-#ifndef OAFE_PLANES
-#define OAFE_PLANES 0
-#endif
 constexpr bool kPlanesOn = OAFE_PLANES != 0;
 // Hosts of the readsb v2 API (/v2/point/<lat>/<lon>/<radius nm>), tried in order; the last one that answered goes first.
 // airplanes.live answered 403 "contact us" to unregistered clients (2026-11-30); a 403 backs a host off for an hour.
@@ -126,8 +128,8 @@ constexpr uint32_t kTrackMaxMs      = 180000;  // hard limit of one track. The R
 constexpr int kTrackAltMarginDeg    = 2;       // ends this far above the mount's minimum altitude (before :MS refuses)
 constexpr float kTrackMaxRateDegS   = 2.0f;    // RA or Dec faster than this (deg/s) ends it; the Robin slews 4 deg/s
 constexpr float kTrackFlipGuardH    = 1.0f;    // ends this close (hours) to the RA limits where the firmware flips
-constexpr float kRaLimitLeftH       = 5.0f;    // the firmware's RA_LIMIT_LEFT / RA_LIMIT_RIGHT (Robin E3 defaults)
-constexpr float kRaLimitRightH      = 7.0f;
+constexpr float kRaLimitLeftH       = OAFE_RA_LIMIT_LEFT_H;   // the firmware's RA_LIMIT_LEFT / RA_LIMIT_RIGHT
+constexpr float kRaLimitRightH      = OAFE_RA_LIMIT_RIGHT_H;
 // ---- Optics (hw/Optics, core/Optics): the phone's telescope, eyepiece, Barlow and camera settings ----
 // The OV5640 module lens opening (entrance pupil), mm: about 1.5 mm (a ~3.6 mm lens near f/2.4). An exit pupil larger
 // than this loses light (the lens stops the telescope down) and vignettes when the lens is off the eye point.
@@ -146,16 +148,16 @@ constexpr double kSolveDensity    = 100;    // catalog stars loaded per square d
 constexpr int kSolveMaxCatStars   = 40000;  // catalog stars in memory at most (12 bytes each, PSRAM)
 constexpr uint32_t kPolarMoveMs   = 120000; // polar alignment: the RA turn must end within this
 constexpr uint32_t kPolarSettleMs = 2000;   // after the RA turn, before the second exposure (vibration)
-constexpr float kRaPhysicalLimitH = 7.0f;  // the firmware's RA_PHYSICAL_LIMIT: the RA axis stops this far from home
+constexpr float kRaPhysicalLimitH = OAFE_RA_PHYSICAL_LIMIT_H;  // the firmware's RA_PHYSICAL_LIMIT: the RA axis stops this far from home
 constexpr float kPolarLimitGuardH = 0.5f;  // the polar RA turn ends at least this far inside it (else the other way)
 constexpr double kSolveSyncMoveArcmin = 5;   // Sync refuses ("moved") when the mount moved more since the solve
 constexpr double kPolarAltMaxArcmin   = 120; // Correct ALT moves at most this far in one go
 constexpr uint32_t kSolveSessionAgeMs = 600000;  // "source":"session": a last frame older than this is refused ("noframe")
 
-// ---- microSD (SDMMC 1-bit; Freenove layout, unverified on the bench board until a card is fitted) ----
-constexpr int kSdCmdPin            = 38;
-constexpr int kSdClkPin            = 39;
-constexpr int kSdD0Pin             = 40;
+// ---- microSD (SDMMC 1-bit; pins from the board file) ----
+constexpr int kSdCmdPin            = OAFE_SD_CMD_PIN;
+constexpr int kSdClkPin            = OAFE_SD_CLK_PIN;
+constexpr int kSdD0Pin             = OAFE_SD_D0_PIN;
 constexpr uint32_t kSdProbeMs      = 3000;   // card re-probe period (no card-detect line): insert, removal, swap
 constexpr uint32_t kSdAllocUnit    = 32768;  // format cluster size, 512..65536 (power of 2); bigger = smaller FAT, faster format
 constexpr int kSdFreqKhz           = 40000;  // SDMMC clock (1-bit): 40 MHz high speed; bench: ~2 MB/s writes vs ~1.5 at 20 MHz
@@ -167,9 +169,11 @@ constexpr uint32_t kCamFileChunk = 16 * 1024;
 constexpr uint32_t kSessionSettleMs = 60000;
 
 // ---- Network ----
-constexpr const char *kApSsid        = "OAFE-Bridge";  // own access point name; 1..32 chars
-constexpr const char *kApPassDefault = "oae12345";    // own access point default password; WPA2: 8..63 printable ASCII
-constexpr uint8_t kApChannel         = 1;             // own access point channel, 1..13 (follows the hotspot's while joined)
+constexpr const char *kApSsid        = OAFE_AP_SSID;          // own access point name; 1..32 chars
+constexpr const char *kApPassDefault = OAFE_AP_PASS_DEFAULT;  // own access point default password; WPA2: 8..63 printable ASCII
+constexpr const char *kHomeWifiSsid  = OAFE_HOME_WIFI_SSID;   // seeded once into the saved list ("" = none)
+constexpr const char *kHomeWifiPass  = OAFE_HOME_WIFI_PASS;
+constexpr uint8_t kApChannel         = OAFE_AP_CHANNEL;       // own access point channel, 1..13 (follows the hotspot's while joined)
 constexpr uint32_t kStaTimeoutMs     = 20000;         // Own WiFi Auto: the access point starts after this long without the hotspot
 constexpr uint8_t kMaxSavedNets      = 5;             // saved phone hotspots; can grow (lowering it empties a longer stored list)
 constexpr uint32_t kJoinTimeoutMs    = 10000;         // one saved hotspot's join (association + DHCP) before the next is tried
@@ -185,7 +189,7 @@ constexpr uint32_t kScanChanMs       = 100;           // active scan time per ch
 constexpr uint32_t kWifiSettleMs     = 1000;          // longest wait after a drop for the driver's disconnect before the next connect/scan
 constexpr uint32_t kWifiRetryMs      = 1000;          // softAP / mDNS retry period after a failure
 constexpr uint32_t kWifiApplyDelayMs = 500;           // stored WiFi changes apply this long later, so the HTTP reply goes out first
-constexpr const char *kMdnsHost      = "oafe";        // http://oafe.local; lowercase letters, digits, '-'
+constexpr const char *kMdnsHost      = OAFE_MDNS_HOST;  // http://oafe.local; lowercase letters, digits, '-'
 constexpr const char *kNvsNamespace  = "oae";         // Preferences namespace, at most 15 chars; kept from before OAFE (renamed = settings lost)
 constexpr uint16_t kHttpPort         = 80;            // plain HTTP app, API and WebSocket /ws (D1)
 constexpr uint16_t kLx200TcpPort     = 4030;          // raw LX200 for Stellarium and other planetarium apps
@@ -208,11 +212,11 @@ constexpr int kKeepCount     = 3;
 
 // ---- Phone updates (POST /api/update, net/Update) ----
 // Release key: every image (upload or GitHub download) must carry an Ed25519 signature by its private half, which never
-// enters the repo (tools/sign_release.py, README "Releases"). Fingerprint (SHA-256 of these 32 bytes):
+// enters the repo (tools/sign_release.py, docs/wiki/Updates.md "Releases"). Fingerprint (SHA-256 of these 32 bytes):
 // 9790389a4a995fd41e522c517e7a659437fa2d636586a0156c01bcc1cafd428d
 constexpr uint8_t kReleasePubKey[32] = {0x5e, 0xf7, 0x6a, 0xf9, 0x43, 0xd5, 0x1c, 0x30, 0xc5, 0x0e, 0x54, 0xbb, 0x25, 0xb1, 0x10, 0x91,
                                         0x8b, 0x05, 0x06, 0x10, 0xe4, 0xe8, 0xd5, 0x85, 0xe2, 0x7a, 0x36, 0x71, 0xf4, 0xc8, 0x16, 0x26};
-constexpr const char *kReleaseRepo = "birkanozer/oae-firmware";  // GitHub owner/repo whose releases the bridge installs (rename to oafe later, with HOP_URL)
+constexpr const char *kReleaseRepo = OAFE_RELEASE_REPO;  // GitHub owner/repo whose releases the bridge installs (rename to oafe later, with HOP_URL)
 constexpr const char *kReleaseAsset = "bridge-firmware.bin";    // release asset name; its signature is <name>.sig
 constexpr uint32_t kGhTimeoutMs    = 15000;   // one HTTPS request (connect, headers, a read) to GitHub
 constexpr uint32_t kGhStackBytes   = 12288;   // the download task (TLS handshake)

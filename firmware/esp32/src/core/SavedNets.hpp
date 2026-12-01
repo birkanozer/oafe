@@ -62,4 +62,14 @@ class SavedNets
     SavedNet nets_[cfg::kMaxSavedNets]{};
     uint8_t n_ = 0;
 };
+
+// The installer's home network (OAFE_HOME_WIFI_SSID / _PASS), seeded into the list at boot. NVS "seed" remembers a tag
+// of the name and password last applied ("h" + 8 hex of FNV-1a over ssid NUL pass), so a delete in the app sticks while
+// the build's values stay the same, and a new name or a corrected password from a later install is applied.
+constexpr size_t kSeedTagLen = 10;  // "h" + 8 hex + NUL
+void homeSeedTag(const char *ssid, const char *pass, char out[kSeedTagLen]);
+// Skip: already applied. Apply: put ssid/pass into the list (updates a saved entry's password), then store the tag.
+// stored is the "seed" key ("" when none; a bare SSID from an earlier test build counts as different: applied once).
+enum class SeedStep : uint8_t { Skip, Apply };
+SeedStep homeSeedStep(const char *stored, const char *tag);
 }  // namespace bridge

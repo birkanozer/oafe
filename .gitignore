@@ -11,7 +11,8 @@ firmware/esp32/.pio/
 # Factory flash image of the board: local only
 backup/
 
-# Bridge secrets (CA keys, WiFi credentials)
+# Bridge secrets (CA keys, WiFi credentials) and the bridge's local user config
+firmware/esp32/include/Configuration_bridge_local.hpp*
 firmware/esp32/certs/*.key
 .env
 .env.*
@@ -34,3 +35,14 @@ __pycache__/
 
 # Editor workspace files
 *.code-workspace
+
+# LCD screen renderer build output (tools/lcd_render/render.sh)
+tools/lcd_render/.build/
+
+# installer (tools/installer.py): log, answers without passwords, downloaded release images
+install.log
+install-answers.json
+.installer-cache/
+
+# release images (tools/build_release.sh)
+/release/

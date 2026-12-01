@@ -13,6 +13,11 @@ class EEPROMStore
   public:
     static void initialize();
     static void clearConfiguration();
+#if defined(ARDUINO_ARCH_STM32)
+    // Flash-emulated EEPROM (no AT24C32 answering): stores wait in RAM and reach flash in one erase from here, called by
+    // the main loop, once the mount is idle (core/storage/FlashCommit.hpp). Nothing to do with the I2C EEPROM.
+    static void service(bool mountIdle);
+#endif
 
     static DayTime getHATime();
     static void storeHATime(DayTime const &ha);
@@ -75,8 +80,11 @@ class EEPROMStore
     static void storeALTPosition(int32_t altPosition);
 
 #if USE_LCD_UI == 1
-    // The onboard LCD's Settings block (core::UiSettings::save layout, its own marker in byte 0), at most UI_SETTINGS_BYTES.
-    static constexpr uint8_t UI_SETTINGS_BYTES = 80;
+    // The onboard LCD's Settings block (core::UiSettings::save layout, its own marker in byte 0), at most UI_SETTINGS_BYTES:
+    // addresses 74..255, the most a uint8_t address reaches. Its tail runs past STORE_SIZE, which only the LCD UI's STM32
+    // stores have room for (2 KB flash emulation page, 4 KB AT24C32); clearConfiguration() zeroes its marker (74), which
+    // is all a reset needs.
+    static constexpr uint8_t UI_SETTINGS_BYTES = 182;
     static bool getUiSettings(uint8_t *out, uint8_t n);  // false when a read failed: the block is not to be trusted
     static void storeUiSettings(const uint8_t *in, uint8_t n);
 #endif
@@ -99,7 +107,7 @@ class EEPROMStore
     //     DEC stepper motor steps per degree (8/9) ------------+|
     //      RA stepper motor steps per degree (6/7) -------------+
     //
-    // Locations for HATime (1/2), Brightness (16), LCD Settings block (74-81, own marker in 74, no flag bit)
+    // Locations for HATime (1/2), Brightness (16), LCD Settings block (74-255, own marker in 74, no flag bit)
     //
     // If Location 5 is 0xCF, then an extended 16-bit flag is stored in 21/22 and
     // indicates the additional fields that have been stored: 0000 0000 0000 0000
@@ -234,9 +242,12 @@ class EEPROMStore
         _ALT_NORM_STEPS_DEGREE_ADDR_1,
         _ALT_NORM_STEPS_DEGREE_ADDR_2,
         _ALT_NORM_STEPS_DEGREE_ADDR_3,  // Int32
-        UI_SETTINGS_ADDR = 74,          // 80 bytes (18 before the Motors rows, 8 before the level rows), USE_LCD_UI only
+        UI_SETTINGS_ADDR = 74,          // up to 182 bytes (to 255), USE_LCD_UI only (OAFE STM32 boards)
         STORE_SIZE       = 154          // addresses are uint8_t: at most 256
     };
+#if USE_LCD_UI == 1
+    static_assert(UI_SETTINGS_ADDR + UI_SETTINGS_BYTES <= 256, "the LCD Settings block must end within uint8_t addresses");
+#endif
 
     // Helper functions
     static void displayContents();

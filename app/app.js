@@ -1,5 +1,5 @@
 // Entry: router, header, pinned STOP, the mount polls, Status, Main menu, banners and the automatic clock.
-import { t, getLang, setLang } from "./text.js";
+import { t, getLang, setLang, LANGS, ready } from "./text.js";
 import { link, onLink, send, stop, connect, stopPending, onStopOwed } from "./lx.js";
 import { $, S, L, parseXu, on, emit, ask, fillGrid, fmtDeg, getJson, postJson, setText } from "./ui.js";
 import "./help.js";
@@ -17,6 +17,8 @@ import "./start.js";
 
 const PAGES = ["status", "menu", "start", "point", "adjust", "camera", "settings"];
 const TITLE = { status: "pStatus", menu: "pMenu", start: "pStart", point: "pPoint", adjust: "pAdjust", camera: "pCamera", settings: "pSettings" };
+
+let routed = false; // the first route() (after the language file, or its timeout) draws the page; render() waits
 
 // ---- router: #page; the hop's #loc= return is taken by setup.js first ----
 function route() {
@@ -260,6 +262,7 @@ function banner() {
 
 // ---- render ----
 export function render() {
+  if (!routed) return;
   document.documentElement.lang = getLang();
   document.title = "OAFE · " + t(TITLE[S.page]);
   for (const e of document.querySelectorAll("[data-t]")) setText(e, t(e.dataset.t)); // keeps a ? button inside it
@@ -267,7 +270,8 @@ export function render() {
   document.querySelector('.tabbar a[href="#settings"]').classList.toggle("badge", newer);
   document.querySelector("#setTabs [data-sub=upd]").classList.toggle("badge", newer);
   $("pageTitle").textContent = t(TITLE[S.page]);
-  $("lang").textContent = t("lang");
+  $("lang").value = getLang();
+  $("lang").setAttribute("aria-label", t("langPick"));
   $("menuBtn").hidden = S.page === "menu";
   $("dot").className = "dot " + (link.up ? "up" : "wait");
   $("dot").title = link.up ? t("connUp") : t("connDown");
@@ -280,10 +284,13 @@ export function render() {
 on("info", render);
 setInterval(() => { if (S.page === "status") renderStatus(); }, 1000);
 
-$("lang").onclick = () => {
-  setLang(getLang() === "tr" ? "en" : "tr");
-  render();
-  emit("lang");
+// The language menu: every language in text.js by its own name.
+$("lang").replaceChildren(...Object.entries(LANGS).map(([code, name]) => new Option(name, code)));
+$("lang").onchange = async (e) => {
+  if (await setLang(e.target.value)) {
+    render();
+    emit("lang");
+  } else e.target.value = getLang(); // its file did not load
 };
 // Leaving the page releases everything held (adjust.js, cam.js listen); coming back polls at once.
 document.addEventListener("visibilitychange", () => {
@@ -292,10 +299,16 @@ document.addEventListener("visibilitychange", () => {
 });
 addEventListener("pagehide", () => emit("hide"));
 
-// First run: the info for the banner, then the page.
-(async () => {
-  S.info = await getJson("/api/info");
-  emit("info");
-})();
-route();
+// First run. The link comes up at once (a STOP owed from before goes out on open); the page waits for the language
+// file at most LANG_WAIT_MS, then shows in English and redraws when a slow file arrives (none: it stays English).
+const LANG_WAIT_MS = 3000;
 connect();
+Promise.race([ready, new Promise((r) => setTimeout(r, LANG_WAIT_MS))]).then(() => {
+  routed = true;
+  (async () => {
+    S.info = await getJson("/api/info");
+    emit("info");
+  })();
+  route();
+  ready.then(render);
+});

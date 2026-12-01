@@ -320,7 +320,7 @@ bool MeadeCommandProcessor::onSetLocalSiderealTime(meade::MeadeLocalTime lst)
 
 bool MeadeCommandProcessor::onSetHomePoint()
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     _mount->setHomeHere();
     #if USE_LCD_UI == 1
     lcdUiSyncCleared();
@@ -365,7 +365,7 @@ bool MeadeCommandProcessor::onSetSiteLongitude(meade::MeadeLongitude lon)
     Longitude value;
     value.addSeconds(siteSecondsFrom(lon.degrees, lon.minutes, lon.negative));
     _mount->setLongitude(value);
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     _mount->applyPendingHomeReference();
     #if USE_LCD_UI == 1
     lcdUiSyncCleared();  // as the LCD's Setup: date, time, UTC offset and longitude drop a Sync (latitude does not)
@@ -379,7 +379,7 @@ bool MeadeCommandProcessor::onSetUtcOffset(int hours)
     // Wire value is the local-time offset from UTC; the mount stores the
     // inverse so that "local + offset = UTC".
     _mount->setLocalUtcOffset(-hours);
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     _mount->applyPendingHomeReference();
     #if USE_LCD_UI == 1
     lcdUiSyncCleared();  // as the LCD's Setup: date, time, UTC offset and longitude drop a Sync (latitude does not)
@@ -391,7 +391,7 @@ bool MeadeCommandProcessor::onSetUtcOffset(int hours)
 bool MeadeCommandProcessor::onSetLocalTime(meade::MeadeLocalTime t)
 {
     _mount->setLocalStartTime(DayTime(static_cast<int>(t.hours), static_cast<int>(t.minutes), static_cast<int>(t.seconds)));
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     _mount->applyPendingHomeReference();
     #if USE_LCD_UI == 1
     lcdUiSyncCleared();  // as the LCD's Setup: date, time, UTC offset and longitude drop a Sync (latitude does not)
@@ -403,7 +403,7 @@ bool MeadeCommandProcessor::onSetLocalTime(meade::MeadeLocalTime t)
 bool MeadeCommandProcessor::onSetLocalDate(meade::MeadeLocalDate d)
 {
     _mount->setLocalStartDate(static_cast<int>(d.year), static_cast<int>(d.month), static_cast<int>(d.day));
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     _mount->applyPendingHomeReference();
     #if USE_LCD_UI == 1
     lcdUiSyncCleared();  // as the LCD's Setup: date, time, UTC offset and longitude drop a Sync (latitude does not)
@@ -425,7 +425,7 @@ bool MeadeCommandProcessor::onSetLocalDate(meade::MeadeLocalDate d)
 /////////////////////////////
 void MeadeCommandProcessor::onPark()
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
     // No park on the OAE: go home (the markers) and leave tracking off, like the LCD's Go home.
     _mount->stopSlewing(TRACKING);  // also when RA is already at home and no slew follows
     _mount->startSlewingToHome();
@@ -448,7 +448,7 @@ void MeadeCommandProcessor::onSlewToHome()
 
 void MeadeCommandProcessor::onUnpark()
 {
-#if BOARD != BOARD_STM32_MKS_ROBIN_E3  // nothing is parked on the OAE; the parser still replies "1"
+#if !OAFE_STM32  // nothing is parked on the OAE; the parser still replies "1"
     _mount->startSlewing(TRACKING);
 #endif
 }
@@ -550,7 +550,7 @@ float MeadeCommandProcessor::onGetTrackingSpeed()
 }
 int MeadeCommandProcessor::onGetBacklashSteps()
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1
+#if OAFE_STM32 && USE_LCD_UI == 1
     int v = 0;  // the RA backlash row (rabl): the Robin's own backlash model, not upstream's RA overshoot
     lcdUiSettingGet(static_cast<uint8_t>(core::SettingId::RaBacklash), v);
     return v;
@@ -705,7 +705,7 @@ void MeadeCommandProcessor::onSetDecManualSpeed(float v)
 }
 void MeadeCommandProcessor::onSetBacklashCorrection(int v)
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1
+#if OAFE_STM32 && USE_LCD_UI == 1
     lcdUiSettingSet(static_cast<uint8_t>(core::SettingId::RaBacklash), v);  // as :XCS of rabl (no reply either way)
 #else
     _mount->setBacklashCorrection(v);
@@ -791,7 +791,7 @@ void MeadeCommandProcessor::onLevelShutdown()
 // :XLGS / :XLC / :XLH :XLA :XLR: the MPU-6050 level on the RA housing (adapters/LevelAdapter via LcdUi).
 const char *MeadeCommandProcessor::onLevelStatus()
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+#if OAFE_STM32 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
     return lcdUiLevelStatus();
 #else
     return nullptr;
@@ -800,7 +800,7 @@ const char *MeadeCommandProcessor::onLevelStatus()
 
 bool MeadeCommandProcessor::onLevelCalibrate(float knownAltDeg)
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+#if OAFE_STM32 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
     return lcdUiLevelCalibrate(knownAltDeg);
 #else
     (void) knownAltDeg;
@@ -810,7 +810,7 @@ bool MeadeCommandProcessor::onLevelCalibrate(float knownAltDeg)
 
 bool MeadeCommandProcessor::onLevelCalibrateDec()
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+#if OAFE_STM32 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
     return lcdUiLevelCalibrateDec();
 #else
     return false;
@@ -819,7 +819,7 @@ bool MeadeCommandProcessor::onLevelCalibrateDec()
 
 bool MeadeCommandProcessor::onLevelRun(uint8_t mode)
 {
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+#if OAFE_STM32 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
     return lcdUiLevelStart(mode);
 #else
     (void) mode;
@@ -950,7 +950,7 @@ void MeadeCommandProcessor::onNetFocus(long pos, bool moving, char *orders, size
 /////////////////////////////
 // QUIT
 /////////////////////////////
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
+#if OAFE_STM32 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
 namespace
 {
 // Every STOP (:Q#, :Qa#, :Qe#, :Qw#, :Qn#, :Qs#) ends a level run (Home RA, Home DEC, Level ALT) before it can issue its

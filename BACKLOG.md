@@ -6,10 +6,36 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Next
 
-- **Rename the GitHub repository to `oafe`.** Deferred by the user (2026-11-30). When done: set `kReleaseRepo`
-  (`firmware/esp32/include/BridgeConfig.hpp`) and `HOP_URL` (`app/setup.js`) to the new name in the same release, check
+- **robin-size bench test (LTO, LCD languages, settings block 0xA7).** Flash the new robin_e3 over a board that runs
+  v0.14.0 with changed settings (a Motors current, a backlash, Language Turkish, Level calibrated): every value and
+  the Level/DEC calibration survive the first boot (the 0xA6 block is rewritten once as 0xA7: `:XCL` rows and the
+  LCD agree); power-cycle twice more. LTO: tracking for 10 min (RA steps steady, no stalls), slews on all four axes
+  with STOP mid-slew, the knob (all EXTI lines), the buzzer (TIM4), TMC UART reads on every driver (Settings >
+  Drivers check: SoftwareSerial on TIM7), USB and bridge serial both answering under load, the MPU-6050 and AT24C32
+  on I2C. Languages: switch EN <-> TR on the LCD; then build once with `OAFE_LCD_LANG1 fr` / `OAFE_LCD_LANG2 de` and
+  once with `OAFE_LCD_LANG2 none`, look at every screen (accents drawn, nothing cut off, no Language row with one).
+  Optional, size: `-Os` + LTO would bring robin_e3 to ~139 KB; only with the tracking and slew checks above.
+  Rollback warning: once the new image has booted, flashing v0.14.0 back reads the 0xA7 block as unknown and resets
+  every LCD setting (Level calibration included): note the values before the test. LTO also inlined the weak init
+  hooks (clock, tick): check the board boots, both serial ports run at their baud and the LCD clock ticks in time.
+- **Round 9 review follow-ups (deferred).** (1) The next release is the first with `robin-firmware.bin.sig`: until it
+  is out, `install --release` refuses the Robin image (fails closed); cut it with `tools/build_release.sh`. (2) Boards
+  with flash-emulated EEPROM (Nano V3, SKR Mini E3 V1.2, V2 without AT24C32) now keep stores in RAM until the mount
+  is idle: a change made while tracking is lost at power-off. Show "not saved yet" (LCD / `:XU`), note it in
+  `docs/boards.md`; on the F407 a 128 KB sector erase still blocks the loop ~1-2 s and wears (10k cycles): prefer an
+  I2C EEPROM there. Bench: change a setting while tracking, stop, power-cycle. (3) SKR Mini E3 V2 over ST-Link
+  connects under reset (NRST wired): untested. (4) A pre-0xA7 block (0xA1-0xA5) is migrated at the first boot with
+  the marker cleared first: a power cut in that window loses the LCD settings (only users who skip versions);
+  optionally migrate after a few seconds of uptime. (5) LTO may inline AccelStepper's non-volatile `_currentPos` /
+  `_speed` into the busy waits (`waitUntilStopped`): consider a compiler barrier in those loops or `-fno-lto` for
+  AccelStepper; the robin-size bench test above covers STOP mid-slew. (6) The LCD language value is a slot: swapping
+  `OAFE_LCD_LANG1`/`2` swaps the shown language; note it in `docs/configuration.md`. (7) `install.ps1` defaults to
+  `~\oafe`, which fails the installer's new ASCII-path check under a profile such as `C:\Users\Özlem`: default to
+  `C:\oafe` there.
+- **Rename the GitHub repository to `oafe`.** Deferred by the user (2026-11-30). When done: set `OAFE_RELEASE_REPO`
+  (`firmware/esp32/include/Configuration_bridge.hpp`) and `HOP_URL` (`app/setup.js`) to the new name in the same release, check
   the Pages URL (Pages does not redirect), update README links and the git remote.
-- **Re-enable planes (quota, key, UX).** Switched off 2026-11-30 (`OAFE_PLANES` 0 in `BridgeConfig.hpp`: no ADS-B
+- **Re-enable planes (quota, key, UX).** Switched off 2026-11-30 (`OAFE_PLANES` 0 in `Configuration_bridge.hpp`: no ADS-B
   requests, plane routes 404 "disabled", the page hides the section). Before turning it back on: the adsb.lol daily
   quota and the API-key flow, how the list and the track feel on a phone, then the bench steps of the planes entry below.
 - **v0.13.0 bench test (first night).** Nothing of v0.13.0 has run under a sky yet. The order and the steps are in
@@ -219,7 +245,20 @@ file. Slices and their order: `docs/architecture.md` §8.
       the motor holds noticeably softer than at VREF current.
   - Z socket pins (PC14/PC15/PB8) on the real `_0003` board.
 
+- **Bench-test the new controller boards.** SKR Mini E3 V2.0 / V1.2 and Robin Nano V3 build (`tools/build_boards.sh`)
+  but never ran on a board. Someone with the board follows `docs/porting-a-board.md` A8 (save the factory flash first)
+  and moves the status in `docs/boards.md` and the README to "Under testing", then "Fully supported". Open points to
+  watch: SKR V2 native USB needs PA14 (SWCLK) low for its D+ pull-up, so setup() turns SWJ off and ST-Link needs "connect
+  under reset"; the TFT header as USART2 PA2/PA3 and the V1.2's PC13 pull-up level are inferred; the
+  Robin Nano V3's generic F407 clock runs USB from the HSI (may not enumerate reliably: add an HSE clock setup like
+  `RobinClock.cpp` if so); the shared TMC bus on the SKR V2 (addresses 0-3) and the Robin Nano's plug-in modules need
+  the Settings > Drivers check; SD-card flashing behind the vendor bootloaders (0x7000 / 0xC000 offsets) is untested.
+
 ## Later
+
+- **More boards (docs/boards.md "Planned").** Robin E3D v1.1 (check it runs `robin_e3`), SKR Mini E3 V3.0 (G0B1:
+  replace the LCD's DWT delay, add a board json), SKR Pico (RP2040: OAFE LCD, storage and clock ports), a second camera
+  board (XIAO ESP32S3 Sense). Each through `docs/porting-a-board.md`.
 
 - **Easy start follow-ups (v0.13.0).**
   - Bench under the sky: the pick's weights (`app/align.js` `rank`) and the level thresholds (RA 1 deg, polar axis

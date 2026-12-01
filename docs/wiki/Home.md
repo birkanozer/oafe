@@ -1,0 +1,39 @@
+# OAFE Wiki
+
+> **Unofficial and highly opinionated personal project.** OAFE (OpenAstroFirmware Extended) is not affiliated with or
+> endorsed by OpenAstroTech.
+
+OAFE is firmware and a phone page that run an **OpenAstroExplorer (OAE)** mount from an **MKS Robin E3** board, with an
+**ESP32-S3 camera** on the telescope that links the board to your phone over WiFi. Point, GoTo, align, plate-solve,
+guide and take stacked images from a phone, or from the board's own small screen, with no internet in the field.
+
+![Phone page, Status](images/web-status.png) ![LCD, Status](images/lcd-status-tracking.png)
+
+## Start here
+
+1. [Hardware](Hardware): parts, wiring and the safety rules (the link cable carries 15 V and is **not USB**).
+2. Install: the [Installer](Installer) (one command on Windows, macOS and Linux) or the
+   [Manual Installation](Manual-Installation).
+3. [Onboarding](Onboarding): first power-up to the first GoTo and the first photo, and the first-night checklist.
+
+## Using it
+
+- [Robin LCD Guide](Robin-LCD-Guide): every screen of the onboard LCD.
+- [Bridge and Phone Guide](Bridge-and-Phone-Guide): WiFi, every page and box of the phone page, Stellarium.
+- [Camera and Imaging](Camera-and-Imaging): live view, optics presets, sessions, darks, plate solving, polar
+  alignment, guiding, autofocus.
+- [Star Catalog](Star-Catalog): the plate-solving catalog on the SD card.
+- [Field Reference](Field-Reference): every field and setting, its meaning, unit, range and default.
+- [Updates](Updates): signed bridge updates from the phone, Robin updates, releases.
+- [Troubleshooting](Troubleshooting) and [FAQ](FAQ).
+- [Glossary](Glossary): dark frame, backlash, plate solving, guiding, polar alignment, gain, FITS, LX200...
+
+## Building and extending
+
+- [Configuration](Configuration): every compile-time option of both boards.
+- [Supported Boards](Supported-Boards) and [Porting a Board](Porting-a-Board).
+- [Supply Sense](Supply-Sense): the optional plug that lets the board read its supply voltage.
+- [Adding a Language](Adding-a-Language): the phone page and the LCD.
+- [Contributing](Contributing): the rules, the gate, the project layout and how these pages and pictures are made.
+
+The project's code, releases and README: [birkanozer/oae-firmware](https://github.com/birkanozer/oae-firmware).

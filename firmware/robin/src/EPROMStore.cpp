@@ -23,7 +23,7 @@ const float SteppingStorageNormalized = 25600.0;
 
 #if USE_DUMMY_EEPROM == true
 
-static uint8_t dummyEepromStorage[EEPROMStore::STORE_SIZE];
+static uint8_t dummyEepromStorage[256];  // every uint8_t address (the LCD Settings block runs past STORE_SIZE)
 
 // Initialize the EEPROM object for ESP boards, setting aside storage
 void EEPROMStore::initialize()
@@ -33,6 +33,12 @@ void EEPROMStore::initialize()
 
     displayContents();  // Will always be empty at restart
 }
+
+    #if defined(ARDUINO_ARCH_STM32)
+void EEPROMStore::service(bool mountIdle)
+{
+}
+    #endif
 
 // Update the given location with the given value
 void EEPROMStore::update(uint8_t location, uint8_t value)
@@ -127,11 +133,12 @@ uint8_t EEPROMStore::read(uint8_t location)
 
 #elif defined(ARDUINO_ARCH_STM32)
 
-// AT24C32 on I2C (PB7 SDA / PB6 SCL) when it answers, else STM32duino's flash EEPROM
-// emulation. Wire calls are bounded by the core's I2C timeout, so an absent chip cannot
+// AT24C32 on I2C (the pins file's I2C_SDA_PIN / I2C_SCL_PIN, PB7 / PB6 on the Robin E3) when it answers, else
+// STM32duino's flash EEPROM emulation (always on a board whose pins file defines no I2C bus). Wire calls are bounded by the core's I2C timeout, so an absent chip cannot
 // hang boot: the probe just fails.
 #include <Wire.h>
 #include "core/storage/I2cEeprom.hpp"
+#include "core/storage/FlashCommit.hpp"
 
 namespace {
 struct WireBus
@@ -159,24 +166,46 @@ bool useI2cEeprom = false;
 // Latched on a failed read or write: a store that cannot be read must never be written, and a half-written
 // marker must not be rewritten, or updateFlags() would overwrite the existing flags with blank-looking data.
 bool busFailed    = false;
+// Flash emulation: reads and writes use the core's RAM copy (filled once at boot); a flush (one erase) happens only from
+// service(), with the mount idle (core/storage/FlashCommit.hpp). EEPROM.read()/update() would refill the copy from
+// flash or erase per byte, so they are not used.
+core::FlashCommit flashCommit;
 }  // namespace
 
 void EEPROMStore::initialize()
 {
+#if defined(I2C_SDA_PIN) && defined(I2C_SCL_PIN)
     Wire.setSDA(I2C_SDA_PIN);
     Wire.setSCL(I2C_SCL_PIN);
     Wire.begin();
     useI2cEeprom = i2cEeprom.probe();
+#endif
+    (void) EEPROM;  // the core's object stays unused: the buffered calls below replace it
+    if (!useI2cEeprom)
+        eeprom_buffer_fill();
     LOG(DEBUG_EEPROM, "[EEPROM]: STM32: Using %s", useI2cEeprom ? "AT24C32 (I2C)" : "flash emulation");
 
     displayContents();
+}
+
+void EEPROMStore::service(bool mountIdle)
+{
+    if (useI2cEeprom || !flashCommit.due(millis(), mountIdle))
+        return;
+    eeprom_buffer_flush();  // one erase + program for every byte changed since the last flush
+    flashCommit.flushed();
+    LOG(DEBUG_EEPROM, "[EEPROM]: STM32: flash copy written");
 }
 
 void EEPROMStore::update(uint8_t location, uint8_t value)
 {
     if (!useI2cEeprom)
     {
-        EEPROM.update(location, value);  // no flash page rewrite when unchanged
+        if (eeprom_buffered_read_byte(location) != value)  // no flash rewrite when unchanged
+        {
+            eeprom_buffered_write_byte(location, value);
+            flashCommit.noteWrite(millis());
+        }
         return;
     }
     if (busFailed)
@@ -196,7 +225,7 @@ void EEPROMStore::commit()
 uint8_t EEPROMStore::read(uint8_t location)
 {
     if (!useI2cEeprom)
-        return EEPROM.read(location);
+        return eeprom_buffered_read_byte(location);
     if (busFailed)
         return 0xFF;
     uint8_t value;

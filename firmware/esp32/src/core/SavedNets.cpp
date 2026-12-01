@@ -114,3 +114,26 @@ uint8_t SavedNets::byRssi(const int16_t *rssi, int16_t minRssi, uint8_t *out) co
     return k;
 }
 }  // namespace bridge
+
+namespace bridge
+{
+void homeSeedTag(const char *ssid, const char *pass, char out[kSeedTagLen])
+{
+    uint32_t h = 2166136261u;  // FNV-1a over ssid, NUL, pass
+    auto mix = [&h](const char *s, bool withNul) {
+        for (; *s; ++s) h = (h ^ static_cast<uint8_t>(*s)) * 16777619u;
+        if (withNul) h *= 16777619u;  // (h ^ 0) * prime
+    };
+    mix(ssid, true);
+    mix(pass, false);
+    static const char kHex[] = "0123456789abcdef";
+    out[0] = 'h';
+    for (int i = 0; i < 8; ++i) out[1 + i] = kHex[(h >> (28 - 4 * i)) & 0xF];
+    out[9] = 0;
+}
+
+SeedStep homeSeedStep(const char *stored, const char *tag)
+{
+    return std::strcmp(stored, tag) == 0 ? SeedStep::Skip : SeedStep::Apply;
+}
+}  // namespace bridge

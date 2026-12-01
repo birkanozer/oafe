@@ -11,6 +11,9 @@
 
 #include "core/meade/MeadeParserHelpers.hpp"
 
+#include <cstdlib>
+#include <cstring>
+
 namespace meade = oat::core::meade;
 
 namespace
@@ -134,4 +137,31 @@ TEST(MeadeParserHelpers, write_longitude_emits_greenwich_as_positive)
     meade::MeadeResponse r2;
     writeLongitude(r2, meade::MeadeLongitude {0, 0, true});
     EXPECT_STREQ("+000*00#", bytes(r2));
+}
+
+// parseDecimal replaces strtod for the LX200 number payloads: same float as static_cast<float>(strtod()) for every shape
+// the commands send, stopping at the first non-number character.
+TEST(MeadeParseDecimal, MatchesStrtodOnPayloadShapes)
+{
+    const char *cases[] = {"0",        "1",          "-1",        "+2.5",       "8812.5",     "881.2",    "2000",
+                           "-0",       "-0.0",       ".5",        "-.25",       "5.",         "  12.75",  "\t-3",
+                           "123.456*-45.5", "17.25*", "-12.5#",   "1e3",        "1.5E-2",     "2e+1",     "1e",
+                           "1e+",      "3.14159265", "0.000123",  "123456789",  "0.1",        "0.2",      "0.3",
+                           "6000",     "-179.99",    "89.999999", "1000000.5",  "15.0410686", "1.0027379", "99999.99"};
+    for (const char *c : cases)
+        EXPECT_EQ(static_cast<float>(strtod(c, nullptr)), meade::parseDecimal(c)) << c;
+}
+
+TEST(MeadeParseDecimal, NoDigitsIsZero)
+{
+    for (const char *c : {"", "-", "+", ".", "-.", "abc", "*12", " ", "e5"})
+        EXPECT_EQ(0.0f, meade::parseDecimal(c)) << c;
+    EXPECT_EQ(0.0f, meade::parseDecimal(nullptr));
+}
+
+TEST(MeadeParseDecimal, StopsAtTheSeparator)
+{
+    const char *p = "123.5*-45.25";
+    EXPECT_FLOAT_EQ(123.5f, meade::parseDecimal(p));
+    EXPECT_FLOAT_EQ(-45.25f, meade::parseDecimal(strchr(p, '*') + 1));
 }

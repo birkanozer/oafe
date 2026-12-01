@@ -99,7 +99,7 @@ TEST(UiMotorsTest, TableRowsAndWireFormat)
     EXPECT_EQ("36,I,0,2000,0,0,M,decbl,st|DEC Backlash|DEC Bosluk|||0", xcl(SettingId::DecBacklash, s));
     EXPECT_EQ("37,I,0,9999,0,0,M,azbl,st|AZ Backlash|AZ Bosluk|||0", xcl(SettingId::AzBacklash, s));
     EXPECT_EQ("38,I,0,9999,0,0,M,altbl,st|ALT Backlash|ALT Bosluk|||0", xcl(SettingId::AltBacklash, s));
-    EXPECT_EQ(80, UiSettings::kStoreBytes);  // the whole EEPROM slot (UI_SETTINGS_BYTES): no room left for another row
+    EXPECT_EQ(81, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot (UI_SETTINGS_BYTES): room for 50 more rows
 }
 
 TEST(UiMotorsTest, MotorConfigFollowsTheRows)
@@ -183,7 +183,7 @@ TEST(UiMotorsTest, FullBlockRoundTripsWithBothFlags)
     uint8_t b[UiSettings::kStoreBytes];
     s.save(b);
     EXPECT_EQ(UiSettings::kStoreMarker, b[0]);
-    EXPECT_EQ(3, b[UiSettings::kStoreBytes - 1]);
+    EXPECT_EQ(3, b[UiSettings::kFlagsByte]);
     UiSettings r;
     ASSERT_TRUE(r.load(b));
     EXPECT_EQ(500, r.get(SettingId::RaCurrent));
@@ -191,11 +191,11 @@ TEST(UiMotorsTest, FullBlockRoundTripsWithBothFlags)
     EXPECT_EQ(-1234, r.get(SettingId::LevelDecZero));
     EXPECT_TRUE(r.levelCalibrated());
     EXPECT_TRUE(r.decCalibrated());
-    b[UiSettings::kStoreBytes - 1] = 0xFF;  // a blank byte: neither
+    b[UiSettings::kFlagsByte] = 0xFF;  // a blank byte: neither
     ASSERT_TRUE(r.load(b));
     EXPECT_FALSE(r.levelCalibrated());
     EXPECT_FALSE(r.decCalibrated());
-    b[UiSettings::kStoreBytes - 1] = 2;
+    b[UiSettings::kFlagsByte] = 2;
     ASSERT_TRUE(r.load(b));
     EXPECT_FALSE(r.levelCalibrated());
     EXPECT_TRUE(r.decCalibrated());

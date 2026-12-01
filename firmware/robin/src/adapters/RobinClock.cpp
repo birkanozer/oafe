@@ -2,14 +2,11 @@
     #include "../../Configuration.hpp"
 #endif
 
-#if defined(ARDUINO_ARCH_STM32) && BOARD == BOARD_STM32_MKS_ROBIN_E3
+// F103 OAFE boards (Robin E3, SKR Mini E3): 8 MHz crystal. Other MCUs keep their variant's clock.
+#if defined(ARDUINO_ARCH_STM32) && OAFE_STM32 && defined(STM32F1xx)
 
     #include "stm32_def.h"  // HAL RCC and Error_Handler without Arduino.h (its Interrupts.h trips -Wshadow)
     #include "RobinClock.hpp"
-
-    #if defined(USBCON)
-        #error RobinClock.cpp sets no USB clock (48 MHz needs the PLL at 48 or 72 MHz): add it before enabling USB on this board
-    #endif
 
 // The core's own SystemClock_Config (variants/.../generic_clock.c) is WEAK and runs the PLL from the internal HSI, which
 // gives 64 MHz although F_CPU says 72. This strong definition replaces it: 8 MHz HSE crystal * 9 = 72 MHz when the
@@ -76,6 +73,11 @@ extern "C" void SystemClock_Config(void)
     RCC_PeriphCLKInitTypeDef periph = {};
     periph.PeriphClockSelection     = RCC_PERIPHCLK_ADC;
     periph.AdcClockSelection        = RCC_ADCPCLK2_DIV6;
+    #if defined(USBCON)
+    // Native USB (SKR Mini E3): 72 MHz / 1.5 = 48 MHz. On the HSI fallback (64 MHz) USB cannot enumerate.
+    periph.PeriphClockSelection |= RCC_PERIPHCLK_USB;
+    periph.UsbClockSelection = RCC_USBCLKSOURCE_PLL_DIV1_5;
+    #endif
     if (HAL_RCCEx_PeriphCLKConfig(&periph) != HAL_OK)
         Error_Handler();
 }

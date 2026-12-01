@@ -81,7 +81,7 @@ are estimates; measure them. The boards' sizes are typical, measure yours.
 | Steel (bearing) balls 5 mm, grade 100 or better (`ball_d`) | 3 | the V-groove seat needs round, hard balls; no plastic or glass |
 | ULN2003 driver board with 4 x M3 holes, about 35 x 32 mm | 1 | usually sold with the 28BYJ-48; `uln`, `uln_holes` (or a bare ULN2003A DIP-16 + perfboard for `driver = "dip"`) |
 | 28BYJ-48 (5 V, unipolar) | 1 | the focus motor, `hardware/focus-mount/`; plugs into the JST-XH header in the module's wall |
-| USB-C breakout (panel type, 16 pin or 6 pin, about 16 x 11 mm) | 1 | the Robin link cable plugs in here (serial + 15 V, not USB); a GX12 4-pin or JST-SM connector is the safer alternative, see the project README |
+| USB-C breakout (panel type, 16 pin or 6 pin, about 16 x 11 mm) | 1 | the Robin link cable plugs in here (serial + 15 V, not USB); a GX12 4-pin or JST-SM connector is the safer alternative, see the project README's Safety section |
 | Mini-360 buck converter (MP2307 type, about 17 x 11 x 4 mm, input up to 23 V) | 1 | 15 V in, 5.1 V out for the ESP32 and the driver; `mini_pcb`, `mini_h` (measure yours: the trim pot and the pad layout differ between batches) |
 | 100 uF electrolytic, 16 V or more, 8 x 12 mm (`cap_d`, `cap_l`) | 1 | output filter; lies in its cradle next to the Mini-360 |
 | 10 uF ceramic, 10 V or more (1206 SMD or 5 mm radial) | 1 | output filter, across the Mini-360 output pads |
@@ -264,6 +264,6 @@ you print with.
 
 The USB-C socket on the module is the Robin link: it carries the serial port and **15 V** on VBUS, **not USB**. Never
 plug a computer, phone, charger or power bank into it (15 V can destroy them), and never plug the link cable into the
-ESP32's own USB-C port. Label both ends "15 V - NOT USB"; a non-USB connector (GX12 4-pin, JST-SM) is the safer choice. Read the "Robin to ESP32 cable: not USB" section of the [project README](../../README.md)
+ESP32's own USB-C port. Label both ends "15 V - NOT USB"; a non-USB connector (GX12 4-pin, JST-SM) is the safer choice. Read the Safety section of the [project README](../../README.md) and the link cable section of the wiki's [Hardware](../../docs/wiki/Hardware.md) page
 before wiring it. To flash the ESP32 over its own port, open the lid and unplug the link cable first.
 The paper-method eye relief measurement above needs a telescope: never aim it at the Sun.

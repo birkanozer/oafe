@@ -8,7 +8,7 @@
 
 // Records every op and counts violations: anything outside the 128x64 screen, a line longer than its
 // font's column limit (6x10: 21, menu rows at x=2: 19; 10x20: 12; 7x13: 18; 5x7: 25), and two texts on
-// the same row that overlap (e.g. a header state running into the clock).
+// the same row that overlap (e.g. a header state running into the clock), and a text cut inside a UTF-8 sequence.
 struct FakeCanvas : core::Canvas
 {
     struct Text
@@ -34,7 +34,7 @@ struct FakeCanvas : core::Canvas
         const int chars = cols(s);
         const int w = core::fontWidth(f);
         const int limit = f == core::Font::F6x10 ? (x == 2 ? 19 : 21) : (f == core::Font::F10x20 ? 12 : (f == core::Font::F7x13B ? 18 : 25));
-        if (x < 0 || y < 0 || x + chars * w > 128 || y + core::fontHeight(f) > 64 || chars > limit)
+        if (x < 0 || y < 0 || x + chars * w > 128 || y + core::fontHeight(f) > 64 || chars > limit || !wellFormed(s))
             ++violations;
         for (const Text &o : texts)
             if (o.y == y && x < o.x + cols(o.s.c_str()) * core::fontWidth(o.font) && o.x < x + chars * w)
@@ -51,6 +51,22 @@ struct FakeCanvas : core::Canvas
             if (t.s == s)
                 return true;
         return false;
+    }
+
+    // UTF-8 without a cut sequence (a snprintf into a short buffer can end mid-character).
+    static bool wellFormed(const char *s)
+    {
+        for (const unsigned char *p = reinterpret_cast<const unsigned char *>(s); *p;)
+        {
+            const int n = *p < 0x80 ? 0 : (*p >= 0xC2 && *p <= 0xDF) ? 1 : (*p >= 0xE0 && *p <= 0xEF) ? 2 : (*p >= 0xF0 && *p <= 0xF4) ? 3 : -1;
+            if (n < 0)
+                return false;
+            ++p;
+            for (int i = 0; i < n; ++i, ++p)
+                if ((*p & 0xC0) != 0x80)
+                    return false;
+        }
+        return true;
     }
 
     static int cols(const char *s)

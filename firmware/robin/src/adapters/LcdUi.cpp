@@ -10,6 +10,12 @@
     #include "U8g2Canvas.hpp"
     #include "UiMountAdapter.hpp"
     #include "EPROMStore.hpp"
+    // Every LCD language; only the tables named by OAFE_LCD_LANG1 / OAFE_LCD_LANG2 are referenced, so only they are linked.
+    #include "core/ui/lang/de.hpp"
+    #include "core/ui/lang/en.hpp"
+    #include "core/ui/lang/es.hpp"
+    #include "core/ui/lang/fr.hpp"
+    #include "core/ui/lang/tr.hpp"
     #if USE_GYRO_LEVEL == 1
         #include "LevelAdapter.hpp"
     #endif
@@ -39,6 +45,36 @@ static_assert(core::UiSettings::kStoreBytes <= EEPROMStore::UI_SETTINGS_BYTES, "
 
 namespace
 {
+// OAFE_LCD_LANG1 / OAFE_LCD_LANG2 name a table of core::lang (en, tr, fr, de, es); LANG2 none = one language.
+struct NoLang
+{
+};
+constexpr NoLang none{};
+constexpr const core::LangTable *lcdTable(const core::LangTable &t)
+{
+    return &t;
+}
+constexpr const core::LangTable *lcdTable(NoLang)
+{
+    return nullptr;
+}
+constexpr bool isLang(const core::LangTable &)
+{
+    return true;
+}
+constexpr bool isLang(NoLang)
+{
+    return false;
+}
+namespace langs
+{
+using namespace core::lang;
+using ::none;
+static_assert(isLang(OAFE_LCD_LANG1), "OAFE_LCD_LANG1 must name a language (en, tr, fr, de, es)");
+constexpr const core::LangTable *kFirst  = lcdTable(OAFE_LCD_LANG1);
+constexpr const core::LangTable *kSecond = lcdTable(OAFE_LCD_LANG2);
+}  // namespace langs
+
     #if USE_GYRO_LEVEL == 1
 // A level run's move, through the same calls as the LCD's Adjust step moves, Set RA home and STOP.
 void applyLevel(const core::LevelCmd &c)
@@ -120,20 +156,41 @@ void setMotorRowDefaults()
     }
     core::setRowDefault(core::SettingId::RaSteps, static_cast<int>(lroundf(RA_STEPS_PER_DEGREE * 10.0f)), 9999);
     core::setRowDefault(core::SettingId::DecSteps, static_cast<int>(lroundf(DEC_STEPS_PER_DEGREE)), 9999);
+    // Backlash rows: the table's own default is 0, so only a configured non-zero value is put in (Configuration_adv.hpp).
+    #if RA_BACKLASH_DEFAULT != 0
+    core::setRowDefault(core::SettingId::RaBacklash, RA_BACKLASH_DEFAULT, 2000);
+    #endif
+    #if DEC_BACKLASH_DEFAULT != 0
+    core::setRowDefault(core::SettingId::DecBacklash, DEC_BACKLASH_DEFAULT, 2000);
+    #endif
+    #if AZ_BACKLASH_DEFAULT != 0
+    core::setRowDefault(core::SettingId::AzBacklash, AZ_BACKLASH_DEFAULT, 9999);
+    #endif
+    #if ALT_BACKLASH_DEFAULT != 0
+    core::setRowDefault(core::SettingId::AltBacklash, ALT_BACKLASH_DEFAULT, 9999);
+    #endif
 }
 
 // Loads the stored Settings block into the UI; a failed read means defaults. Returns the supply volts to apply, 0 = none.
+// An older layout is written back once in the current one (the only boot-time write; 0xA6 -> 0xA7 adds the row count).
 int loadStoredSettings()
 {
     uint8_t block[core::UiSettings::kStoreBytes];
     if (!EEPROMStore::getUiSettings(block, sizeof block))
         memset(block, 0, sizeof block);  // no marker: all defaults
-    return ui.loadSettings(block);
+    const int volts = ui.loadSettings(block);
+    if (core::UiSettings::needsMigration(block))
+    {
+        ui.settings().save(block);
+        EEPROMStore::storeUiSettings(block, sizeof block);
+    }
+    return volts;
 }
 }  // namespace
 
 void lcdUiSetup()
 {
+    core::setLcdLanguages(langs::kFirst, langs::kSecond);  // before the stored block loads (the Language row's range)
     canvas.begin();
     knob.begin();
     adapter.begin();
@@ -196,7 +253,7 @@ void lcdUiUpdate()
     // differs from what it applied, per motor and only while that motor stands still. After :XFR the defaults apply.
     mount.applyMotorConfig(core::motorConfigOf(ui.settings()));
 
-    // Settings are stored on change only: the first pass just records them, so a boot never writes.
+    // Settings are stored on change only: the first pass just records them (a boot writes only an old layout, once).
     uint8_t block[core::UiSettings::kStoreBytes];
     ui.settings().save(block);
     if (settingsLatch.observe(block))

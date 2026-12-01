@@ -1,5 +1,8 @@
 # Wiring — MKS Robin E3 v1.1
 
+Other controller boards (built, not tested): their pins file header is their wiring note until one is wired up
+(`docs/boards.md`, `docs/porting-a-board.md`).
+
 Single source for pins and headers. Sources: Marlin `pins_MKS_ROBIN_E3_common.h` /
 `pins_MKS_ROBIN_E3_V1_1_common.h`, Klipper `generic-mks-robin-e3.cfg`, makerbase schematic
 `MKS Robin E3 V1.1_004`. **Our board is `_0003`**: rows marked ⚠ are unverified on it.
@@ -68,7 +71,7 @@ module** (`hardware/camera-cap/`), and the ESP32-S3 CAM drives that board with 4
   own 5.1 V rail (the Mini-360 buck converter, below), not from the Robin.
 - Power budget: ESP32 with camera and WiFi about 0.5 A + 28BYJ-48 about 0.24 A = about 0.75 A at 5.1 V
   (3.8 W), which is about 0.3 A at 15 V in the cable (see the bridge section).
-- ESP32 pins: IN1 GPIO1, IN2 GPIO14, IN3 GPIO21, IN4 GPIO47 (`bridge/include/BridgeConfig.hpp`). Same half-step
+- ESP32 pins: IN1 GPIO1, IN2 GPIO14, IN3 GPIO21, IN4 GPIO47 (`firmware/esp32/include/boards/esp32s3_cam.hpp`). Same half-step
   coil order as the Robin's ULN2003 focuser below, so a motor that turns the right way there does here too; if it
   turns the wrong way set `kFocusInvert` (or swap IN1 with IN4 and IN2 with IN3). All four pins go low 0.5 s after a
   move.
@@ -219,7 +222,7 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
 - XMC bootloader workaround: that flash trips the IDF bootloader's XMC startup check (boot loop), so the build patches `bootloader.bin` (`bridge/tools/patch_xmc_bootloader.py`, dio flash mode) and fails loudly if the bootloader layout changes.
 - One 220 Ω series resistor on each data line, at the Robin end.
 - ESP32 end: GPIO41 (RX) and GPIO42 (TX) on UART1, never the board's own USB-C port. All bridge pins live in
-  `bridge/include/BridgeConfig.hpp` (change them there and here together). Avoided on this Freenove-style
+  `firmware/esp32/include/boards/esp32s3_cam.hpp` (change them there and here together). Avoided on this Freenove-style
   ESP32-S3 WROOM CAM: GPIO 17 and 18 (camera data Y8/Y7; the camera uses 4-13 and 15-18), GPIO 43/44 (UART0: the
   ROM boot log goes out on 43 at every boot and would reach the Robin), 35-37 (octal PSRAM), 19/20 (USB),
   38-40 (SD card, below) and the strapping pins 0, 3, 45, 46.

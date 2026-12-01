@@ -339,14 +339,14 @@ uint8_t UiController::items(Item *out) const
             for (uint8_t i = 0; i < static_cast<uint8_t>(SettingId::Count); ++i)  // the table's Settings rows (row = id + 1)
             {
                 const SettingRow &r = settingRow(static_cast<SettingId>(i));
-                if (r.group != SettingGroup::Settings)
+                if (r.group != SettingGroup::Settings || (r.id == SettingId::Language && rowShift()))
                     continue;
                 if (r.id == SettingId::Supply)
                     supplyText(v, sizeof v);  // the applied and measured voltage, not just the choice
                 else if (r.type == SettingType::Int)  // S16: 0 not +0
                     snprintf(v, sizeof v, "%d%s", (int)_settings.get(r.id), strcmp(r.unit, "deg") == 0 ? kDeg : r.unit);
                 else
-                    snprintf(v, sizeof v, "%s", settingChoice(r.id, _settings.get(r.id), _lang));
+                    snprintf(v, sizeof v, "%s", settingChoice(r.id, _settings.get(r.id), lang()));
                 add(t(r.label), v, false);
             }
             add(t(TextId::NetworkRow), nullptr, false);  // kNetworkRow
@@ -370,7 +370,7 @@ uint8_t UiController::items(Item *out) const
                 else if (r.type == SettingType::Int)
                     snprintf(v, sizeof v, "%s%d%s", _rowEdit && _sel == i ? ">" : "", val, r.unit);
                 else
-                    snprintf(v, sizeof v, "%s", settingChoice(id, val, _lang));
+                    snprintf(v, sizeof v, "%s", settingChoice(id, val, lang()));
                 add(t(r.label), v, isBacklashRow(id) ? moving() : motorLocked());
             }
             break;
@@ -721,6 +721,7 @@ void UiController::clickSettings(uint8_t r)
         _screen = Screen::Setup;
         return;
     }
+    r = static_cast<uint8_t>(r + rowShift());  // the list's row as counted with the Language row
     if (r == kNetworkRow)
     {
         _screen = Screen::Network;
@@ -774,7 +775,6 @@ void UiController::clickSettings(uint8_t r)
         }
         default:
             _settings.set(id, _settings.next(id));
-            _lang = _settings.get(SettingId::Language) ? Lang::TR : Lang::EN;
             break;
     }
 }
@@ -786,9 +786,8 @@ int32_t UiController::stepSize() const
 
 char UiController::letter(bool positive, bool lat) const
 {
-    if (_lang == Lang::TR)
-        return lat ? (positive ? 'K' : 'G') : (positive ? 'D' : 'B');
-    return lat ? (positive ? 'N' : 'S') : (positive ? 'E' : 'W');
+    // One ASCII letter per language file (TR K/G/D/B)
+    return t(lat ? (positive ? TextId::LtrNorth : TextId::LtrSouth) : (positive ? TextId::LtrEast : TextId::LtrWest))[0];
 }
 
 // The editor's own text for a value, so the Setup list and the editor always match.
@@ -1040,7 +1039,7 @@ void UiController::renderNetwork(Canvas &c) const
             snprintf(l, sizeof l, "%s: %u", t(TextId::NetClients), n.clients % 10u);
         c.text(Font::F6x10, 0, 43, l, false);
     }
-    snprintf(l, sizeof l, "%s: %s", t(TextId::NetOwnWifi), settingChoice(SettingId::OwnWifi, _settings.get(SettingId::OwnWifi), _lang));
+    snprintf(l, sizeof l, "%s: %s", t(TextId::NetOwnWifi), settingChoice(SettingId::OwnWifi, _settings.get(SettingId::OwnWifi), lang()));
     if (stopBar() || messageActive())
         footer(c, "");
     else

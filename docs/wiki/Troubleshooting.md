@@ -1,0 +1,85 @@
+# Troubleshooting
+
+Installing and flashing problems: [Installer](Installer#troubleshooting).
+
+## Connection
+
+| Problem | Fix |
+| --- | --- |
+| No `OAFE-Bridge` WiFi | Own WiFi may be Auto or Off (LCD: Settings > Network): set it On. Check the camera module gets power (the Mini-360's 5.1 V) and the link cable is in. LCD Network page saying **No bridge**: the bridge has been silent for 5 s. |
+| Joined, but `http://oafe.local` does not open | Use `http://192.168.4.1` (some Android phones do not resolve `.local`). Type `http://`, not `https://`. Turn off "mobile data while on WiFi" switches that route the page to the internet. |
+| The phone drops off `OAFE-Bridge` | Changing the WiFi password restarts the access point: rejoin with the new one. Joining a hotspot never happens while a phone is on the access point. |
+| The bridge does not join my hotspot | It only searches while no phone is on its own WiFi (switch your phone off `OAFE-Bridge`), joins at -80 dBm or stronger, and skips a hotspot for 10 minutes after 3 failures. Hidden hotspots cannot be joined. The name must match exactly. |
+| Page says "Not connected, retrying…" | The page's link to the bridge dropped; it reconnects by itself. STOP pressed meanwhile goes out first when the link is back: use the LCD knob now. |
+| "No reply from the mount" | The bridge hears nothing from the Robin: check the link cable's data lines (PA2/PA3 to GPIO41/42 through 220 Ω), that the Robin is powered, and that both sides use 115200 baud (`BRIDGE_SERIAL_BAUDRATE` = `OAFE_ROBIN_BAUD`). |
+| "Use phone location" does nothing | It needs internet on the phone (it opens a GitHub page for the GPS fix). Without internet type the site. |
+
+## Mount and motion
+
+| Problem | Fix |
+| --- | --- |
+| Point and Track here locked, `(time)` | Set the date and time (phone connect does it, or the LCD's SET DATE & TIME bar). The Robin has no clock battery. |
+| GoTo refused | Below the minimum altitude (Settings > Min alt), within 15° of the Sun, no clock, or a driver fault. The LCD and the page say which. |
+| An axis does not move | Its driver may not answer on UART (`No UART` on Settings > Drivers): every move of that axis is refused for safety. Check the driver and its UART pin. AZ and ALT also need `UART_CONNECTION_TEST_TXRX 1`. |
+| A motor only shakes | The coil pairs are crossed: find them by continuity ([Hardware](Hardware#az-and-alt-the-bipolar-28byj-48-mod)). Settings > Drivers can still read OK in that case. |
+| An axis turns the wrong way | Settings > Motors > Invert (stored), or `<AXIS>_INVERT_DIR` in the config. |
+| Fault page | `RA/DEC/ALT DRIVER FAULT`: run Settings > Drivers to see the coil; check wiring and the supply. `Reset` means the driver lost its settings in a supply dip. |
+| The board restarted (`REBOOTED - SET TIME`) | A supply dip. Check the power bank and the cable; set the clock again. |
+| Home RA says `Calibrate 1st` | Calibrate the level sensor once ([Onboarding](Onboarding#5-calibrate-the-level-sensor-once)). |
+| Home RA says `No sensor` | The MPU-6050 is not found at 0x68 (wiring, or a clone whose WHO_AM_I is not 0x68). It is looked for again every 5 s. |
+| Level ALT `Home RA 1st` | RA must be at home before ALT levels. |
+| Supply shows `Auto --` | No valid supply-sense reading: no plug, or the plug is wrong ([Supply Sense](Supply-Sense)). |
+| Slews are slow | 12 V caps slew speed at 70 %, 15 V at 87.5 %. Check Settings > Supply matches the real supply. |
+
+### Measuring backlash
+
+Backlash (Settings > Motors, the last row of each motor, in steps, 0 = off) is the gear slack the motor turns through
+first, uncounted, whenever it reverses. To measure it: jog the axis one way, then step it back in small Adjust steps
+while watching the live view (or a mark on the gear) and count the steps until the image starts to move; that count is
+the backlash. For DEC, after a guide calibration, **Use as DEC backlash** on the Guide panel fills it in (up to about 20
+DEC steps; a larger one shows as "over n steps": measure it by hand). The focuser has its own Backlash (half steps) on
+the Adjust page's Focus tab.
+
+### Motor noise (TMC2209)
+
+RA, DEC, AZ and ALT run stealthChop at idle, tracking and guiding, and spreadCycle only when moving fast. If a motor
+still hisses, set these as `#define`s in your local config: `TMC_PWM_FREQ` 3 (58 kHz) or 1 (35 kHz),
+`RA_HOLD_PERCENT` / `DEC_HOLD_PERCENT` lower (30) if the hiss is at standstill, `TMC_TOFF` 4 or 5, or `TMC_TPWMTHRS`
+raised (3000) to stay in stealthChop for faster moves. More hold means more torque and heat; less hold is quieter but a
+softer stop. Settings > Motors > Mode (Stealth or Spread) and Hold change some of this without a rebuild.
+
+## LCD
+
+| Problem | Fix |
+| --- | --- |
+| Blank or garbled screen | Check the cable is on the **"Ender-3 EXP1"** header with the key matched. Raise `LCD_SPI_HALF_PERIOD_NS` (for example 1000) and rebuild. |
+| Knob turns the wrong way | Flip `ENCODER_INVERT`. |
+| Knob skips or doubles | `ENCODER_COUNTS_PER_DETENT` (default 4). |
+| Turning does nothing | The mount moves: turning only works on Adjust while moving. A click is STOP. |
+
+## Camera
+
+| Problem | Fix |
+| --- | --- |
+| No live view | One viewer at a time: close the page on another phone. It pauses during a session and while the guider takes its own exposures. **Retry** restarts it. |
+| Stars do not show | Auto exposure and auto gain off, about 1 s exposure, gain up. Check focus. |
+| Session "Overexposed" | Shorter exposure or less gain. |
+| Solve says "too few stars" | Longer exposure, a richer field (Milky Way), correct optics preset (pixel scale). Needs the star catalog on the card. |
+| Solve takes long the first time | It searches the whole scale range once; after a good solve it stores the scale and is fast. **Use measured** fixes the camera lens focal length. |
+| Guiding "lost" | Clouds, a star leaving the frame or too short an exposure. Calibrate again after turning the camera. |
+| Autofocus "no minimum" | Widen the range; start nearer focus. "saturated": shorter exposure or less gain. |
+
+## SD card
+
+| Problem | Fix |
+| --- | --- |
+| Card not read | Cards over 32 GB come as exFAT: Settings > SD card > Format card (FAT32; erases it). |
+| Folder check reports errors | The card's folders were repaired at mount; `OAFE/boot-check.txt` has the details. Unstacked sessions can be re-stacked. |
+
+## Updates
+
+| Problem | Fix |
+| --- | --- |
+| Upload refused (signature) | Pick both `bridge-firmware.bin` and its `.sig` from the same release. A locally built image is unsigned: flash it over USB. |
+| Update refused, "mount busy" | Updates wait for the mount, autofocus and sessions to stop. |
+| Check for update greyed out | The bridge has no internet: join a hotspot with mobile data. |

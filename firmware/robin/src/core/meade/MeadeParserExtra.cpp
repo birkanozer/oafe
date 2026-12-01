@@ -116,8 +116,8 @@ void handleExtraGetLeaf(MeadeResponse &r, const char *leafInput, IMeadeExtraHand
         {
             return;
         }
-        const float raCoord    = static_cast<float>(strtod(payload, nullptr));
-        const float decCoord   = static_cast<float>(strtod(star + 1, nullptr));
+        const float raCoord    = parseDecimal(payload);
+        const float decCoord   = parseDecimal(star + 1);
         ExtraStepperCoords pos = h.onGetTargetCoordinatePositions(raCoord, decCoord);
         fillLongPairPipeResponse(r, pos.raPos, pos.decPos);
         return;
@@ -201,7 +201,7 @@ void handleExtraSetLeaf(MeadeResponse &r, const char *leafInput, IMeadeExtraHand
     {
         const char *payload    = leafInput + 3;
         const bool havePayload = payload[0] != '\0';
-        const float value      = havePayload ? static_cast<float>(strtod(payload, nullptr)) : 0.0f;
+        const float value      = havePayload ? parseDecimal(payload) : 0.0f;
         h.onSetDecLimitLower(havePayload, value);
         return;
     }
@@ -209,7 +209,7 @@ void handleExtraSetLeaf(MeadeResponse &r, const char *leafInput, IMeadeExtraHand
     {
         const char *payload    = leafInput + 3;
         const bool havePayload = payload[0] != '\0';
-        const float value      = havePayload ? static_cast<float>(strtod(payload, nullptr)) : 0.0f;
+        const float value      = havePayload ? parseDecimal(payload) : 0.0f;
         h.onSetDecLimitUpper(havePayload, value);
         return;
     }
@@ -229,7 +229,7 @@ void handleExtraSetLeaf(MeadeResponse &r, const char *leafInput, IMeadeExtraHand
     }
     if (startsWith(leafInput, "D") && leafInput[1] != '\0')
     {
-        const float v = static_cast<float>(strtod(leafInput + 1, nullptr));
+        const float v = parseDecimal(leafInput + 1);
         if (v > 0.0f)
         {
             h.onSetDecStepsPerDegree(v);
@@ -238,22 +238,22 @@ void handleExtraSetLeaf(MeadeResponse &r, const char *leafInput, IMeadeExtraHand
     }
     if (startsWith(leafInput, "R"))
     {
-        h.onSetRaStepsPerDegree(static_cast<float>(strtod(leafInput + 1, nullptr)));
+        h.onSetRaStepsPerDegree(parseDecimal(leafInput + 1));
         return;
     }
     if (startsWith(leafInput, "A"))
     {
-        h.onSetAzStepsPerDegree(static_cast<float>(strtod(leafInput + 1, nullptr)));
+        h.onSetAzStepsPerDegree(parseDecimal(leafInput + 1));
         return;
     }
     if (startsWith(leafInput, "L"))
     {
-        h.onSetAltStepsPerDegree(static_cast<float>(strtod(leafInput + 1, nullptr)));
+        h.onSetAltStepsPerDegree(parseDecimal(leafInput + 1));
         return;
     }
     if (startsWith(leafInput, "S"))
     {
-        h.onSetTrackingSpeedCalibration(static_cast<float>(strtod(leafInput + 1, nullptr)));
+        h.onSetTrackingSpeedCalibration(parseDecimal(leafInput + 1));
         return;
     }
     if (startsWith(leafInput, "T"))
@@ -268,12 +268,12 @@ void handleExtraSetLeaf(MeadeResponse &r, const char *leafInput, IMeadeExtraHand
     }
     if (startsWith(leafInput, "X"))
     {
-        h.onSetRaManualSpeed(static_cast<float>(strtod(leafInput + 1, nullptr)));
+        h.onSetRaManualSpeed(parseDecimal(leafInput + 1));
         return;
     }
     if (startsWith(leafInput, "Y"))
     {
-        h.onSetDecManualSpeed(static_cast<float>(strtod(leafInput + 1, nullptr)));
+        h.onSetDecManualSpeed(parseDecimal(leafInput + 1));
         return;
     }
     if (startsWith(leafInput, "B"))
@@ -357,13 +357,13 @@ void handleExtraLevelLeaf(MeadeResponse &r, const char *leafInput, IMeadeExtraHa
     }
     if (startsWith(leafInput, "SP"))
     {
-        h.onLevelSetReferencePitch(static_cast<float>(strtod(leafInput + 2, nullptr)));
+        h.onLevelSetReferencePitch(parseDecimal(leafInput + 2));
         fillBooleanResponse(r, true);
         return;
     }
     if (startsWith(leafInput, "SR"))
     {
-        h.onLevelSetReferenceRoll(static_cast<float>(strtod(leafInput + 2, nullptr)));
+        h.onLevelSetReferenceRoll(parseDecimal(leafInput + 2));
         fillBooleanResponse(r, true);
         return;
     }

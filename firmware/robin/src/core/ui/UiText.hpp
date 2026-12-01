@@ -1,35 +1,30 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace core {
 
+// The LCD's languages: one table per language in core/ui/lang/<code>.hpp. A build links one or two of them
+// (OAFE_LCD_LANG1 / OAFE_LCD_LANG2 in the board config, handed over by the adapter with setLcdLanguages) plus English,
+// which the :XCL rows always carry.
 enum class Lang : uint8_t
 {
     EN,
-    TR
+    TR,
+    FR,
+    DE,
+    ES
 };
 
 enum class TextId : uint8_t
 {
-    // Status states
-    StateIdle,
-    StateTracking,
-    StateSlewing,
-    StateParked,
     // Short labels
     LabelRa,
     LabelDec,
     LabelAlt,
     LabelAz,
-    LabelLst,
-    LabelDate,
-    LabelLat,
-    LabelLon,
-    LabelSunDist,
-    LabelMinAlt,
     // Menu
-    Menu,
     Stop,
     StopTracking,
     TrackHere,
@@ -47,31 +42,9 @@ enum class TextId : uint8_t
     UtcOffset,
     Latitude,
     Longitude,
-    SetBeforeSync,
     // Settings
-    Language,
     LangName,
-    Theme,
-    ThemeNight,
-    ThemeDay,
-    Brightness,
     MinAlt,
-    // Jog
-    Speed,
-    TurnLeftWest,
-    TurnRightEast,
-    Moving,
-    // GoTo / Sync
-    Goto,
-    Sync,
-    Confirm,
-    Refused,
-    BelowHorizon,
-    NearSun,
-    TracksOnArrival,
-    // Warning
-    SetDateTime,
-    SetDateTimeWhere,
     // Editor sub-labels
     SubHours,
     SubMinutes,
@@ -81,17 +54,6 @@ enum class TextId : uint8_t
     SubDay,
     SubMonth,
     SubYear,
-    // Hints
-    HintTurnMove,
-    HintTurnChange,
-    HintClickSelect,
-    HintClickMenu,
-    HintClickNext,
-    HintClickSpeed,
-    HintClickGo,
-    HintHoldBack,
-    HintHoldCancel,
-    HintClickOrHoldBack,
     // LCD v2 (status, menu, alerts, fault, saver)
     HdrIdle,
     HdrTracking,
@@ -115,7 +77,6 @@ enum class TextId : uint8_t
     FootStop,
     FootOk,
     FootSetTime,
-    FootHoldBack,
     FootNextBack,
     AlertDateTime,
     AlertDate,
@@ -258,10 +219,56 @@ enum class TextId : uint8_t
     LvlHomingDec,
     LvlNoDec,
     MotBacklash,  // Settings > Motors: gear backlash, slew microsteps
+    LtrNorth,     // the hemisphere letters of a typed latitude / longitude (TR K/G/D/B)
+    LtrSouth,
+    LtrEast,
+    LtrWest,
     Count
 };
 
-// Returns "" for an out-of-range id.
+// One language's texts, indexed by TextId. A language file lists {id, text} pairs so every line names its id;
+// makeLang() keeps only the texts and textOrderOk() proves at compile time that the pairs are complete and in order.
+struct LangText
+{
+    TextId id;
+    const char *s;
+};
+
+struct LangTable
+{
+    Lang lang;
+    const char *text[static_cast<size_t>(TextId::Count)];
+};
+
+template <size_t N>
+constexpr bool textOrderOk(const LangText (&t)[N])
+{
+    if (N != static_cast<size_t>(TextId::Count))
+        return false;
+    for (size_t i = 0; i < N; ++i)
+        if (t[i].id != static_cast<TextId>(i) || t[i].s == nullptr || t[i].s[0] == '\0')
+            return false;
+    return true;
+}
+
+template <size_t N>
+constexpr LangTable makeLang(Lang lang, const LangText (&t)[N])
+{
+    static_assert(N == static_cast<size_t>(TextId::Count), "a language needs one text per TextId");
+    LangTable r{lang, {}};
+    for (size_t i = 0; i < N; ++i)
+        r.text[i] = t[i].s;
+    return r;
+}
+
+// The LCD's languages, in the order of the Language setting's values (0 = first). second == nullptr (or the same table
+// as first): one language, the Language row is hidden on the LCD. first == nullptr keeps English. Also sets the
+// Language row's range. Until called: English only.
+void setLcdLanguages(const LangTable *first, const LangTable *second);
+uint8_t lcdLangCount();  // 1 or 2
+Lang lcdLang(uint8_t slot);  // the language of a Language value; an unknown slot is the first language
+
+// The text in lang when lang is one of the LCD's languages or English, else English. "" for an out-of-range id.
 const char *uiText(TextId id, Lang lang);
 
 }  // namespace core

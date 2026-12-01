@@ -126,6 +126,72 @@ bool startsWith(const char *input, const char *prefix)
     return true;
 }
 
+float parseDecimal(const char *s)
+{
+    if (s == nullptr)
+    {
+        return 0.0f;
+    }
+    while (*s == ' ' || *s == '	')
+    {
+        ++s;
+    }
+    const bool neg = *s == '-';
+    if (*s == '+' || *s == '-')
+    {
+        ++s;
+    }
+    // Up to 18 significant digits in an exact integer; later integer digits only scale, later fraction digits drop.
+    uint64_t mant = 0;
+    int exp10     = 0;
+    bool any      = false;
+    for (; *s >= '0' && *s <= '9'; ++s, any = true)
+    {
+        if (mant < 100000000000000000ULL)
+            mant = mant * 10 + static_cast<unsigned>(*s - '0');
+        else
+            ++exp10;
+    }
+    if (*s == '.')
+    {
+        for (++s; *s >= '0' && *s <= '9'; ++s, any = true)
+        {
+            if (mant < 100000000000000000ULL)
+            {
+                mant = mant * 10 + static_cast<unsigned>(*s - '0');
+                --exp10;
+            }
+        }
+    }
+    if (!any)
+    {
+        return 0.0f;
+    }
+    if (*s == 'e' || *s == 'E')  // an exponent counts only with a digit ("1e" is 1, like strtod)
+    {
+        const char *e    = s + 1;
+        const bool eNeg  = *e == '-';
+        e += (*e == '+' || *e == '-') ? 1 : 0;
+        int x = 0;
+        for (; *e >= '0' && *e <= '9'; ++e)
+        {
+            x = x < 1000 ? x * 10 + (*e - '0') : x;
+        }
+        if (e[-1] >= '0' && e[-1] <= '9')
+            exp10 += eNeg ? -x : x;
+    }
+    // Exact mantissa (up to 2^53) over an exact power of ten (up to 1e22): one correctly rounded step, as strtod.
+    double v = static_cast<double>(mant);
+    int n    = exp10 < 0 ? -exp10 : exp10;
+    double p = 1.0;
+    for (; n > 0 && p < 1e300; --n)
+    {
+        p *= 10.0;
+    }
+    v = exp10 < 0 ? v / p : v * p;
+    return static_cast<float>(neg ? -v : v);
+}
+
 // ---------------------------------------------------------------------------
 // Low-level write primitives
 // ---------------------------------------------------------------------------

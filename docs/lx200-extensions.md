@@ -124,7 +124,7 @@ Reply `<n>#`; rows have ids `0`..`n-1`. Today: `39#`.
 | `group` | `S` the LCD's Settings list, `N` the LCD's Network page, `L` the LCD's Level page (the phone's Setup level box), `M` the LCD's Motors pages (Settings > Motors > RA/DEC/AZ/ALT) |
 | `key` | stable lower-case ASCII name: use it in code, not the id or the label |
 | `unit` | ASCII unit of an `I` row (`deg`, `mA`, `%`, `st/s`), empty otherwise; may contain `/`, never `,` or `|` |
-| labels | the row's name on the LCD, English and Turkish (an `M` row's label starts with its motor: `RA Current`; the LCD shows it without, under the motor's own page) |
+| labels | the row's name on the LCD, English and Turkish (an `M` row's label starts with its motor: `RA Current`; the LCD shows it without, under the motor's own page). A build without Turkish on its LCD sends English in the Turkish slot; French, German and Spanish LCD texts never go on the wire |
 | choices | for `E` and `B`: the words of the values `min`..`max` in order, `/`-separated (English, Turkish); empty for `I` |
 | `decimals` | `I` rows: the value, `min`, `max` and `def` are in units of 10^-decimals of `unit` (`2`: `123` = 1.23 deg); `0` for the others. Added after the choices (an older firmware has no such field: read it as `0`) |
 
@@ -165,7 +165,7 @@ compile-time values; the ones above are the Robin E3 example config's.
 
 | Key | Values |
 |---|---|
-| `lang` | `0` English, `1` Turkish: the LCD's language (the page may follow it or keep its own) |
+| `lang` | the LCD's language: `0` the build's first LCD language, `1` its second (`OAFE_LCD_LANG1/2`, English and Turkish by default; the choices name them). A one-language build has `max` `0` and no row on the LCD. The page may follow it or keep its own |
 | `minalt` | minimum altitude for GoTo and the BELOW MIN ALT warning, degrees, `-10`..`30` |
 | `beep` | `0` off, `1` on: the LCD's click ticks only (safety beeps always sound) |
 | `supply` | `0` Auto (supply-sense plug picks it), `1` 12 V, `2` 15 V, `3` 20 V, `4` 24 V. Without the sense plug the value follows the applied voltage (`1`..`4`) and Auto cannot be set |

@@ -241,6 +241,26 @@ void applyStored(uint32_t now)
     }
 }
 
+// The installer's home network (OAFE_HOME_WIFI_SSID / _PASS): applied once per name and password, remembered under
+// "seed" as a tag (core/SavedNets homeSeedStep), so a delete in the app sticks and a new name or a corrected password
+// from a later install is applied. A full list or a bad name leaves it for the next boot.
+void seedHomeNet()
+{
+    if (!prefsOk || cfg::kHomeWifiSsid[0] == '\0') return;
+    char done[33] = "";
+    if (prefs.isKey("seed")) prefs.getString("seed", done, sizeof(done));
+    char tag[kSeedTagLen];
+    homeSeedTag(cfg::kHomeWifiSsid, cfg::kHomeWifiPass, tag);
+    if (homeSeedStep(done, tag) == SeedStep::Skip) return;
+    SavedNets next = nets;
+    if (next.put(cfg::kHomeWifiSsid, cfg::kHomeWifiPass) != NetEdit::Ok) return;  // updates a saved entry's password
+    uint8_t blob[SavedNets::kBlobMax];
+    const size_t n = next.toBlob(blob);
+    if (prefs.putBytes(kNetsKey, blob, n) != n) return;
+    nets = next;
+    prefs.putString("seed", tag);
+}
+
 void loadNets()
 {
     uint8_t blob[SavedNets::kBlobMax];
@@ -263,6 +283,7 @@ void loadNets()
     if (prefs.isKey(kNetsKey))
         for (const char *k : {"ssid", "pass"})
             if (prefs.isKey(k)) prefs.remove(k);
+    seedHomeNet();
     haveNets = nets.count() > 0;
     publishNets();
 }

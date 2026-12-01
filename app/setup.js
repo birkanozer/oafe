@@ -169,9 +169,20 @@ async function loadRows() {
   renderRows();
 }
 // The help text of a table row: help_<key>, else the motor text of its kind (rasteps and decsteps share help_mot_steps).
-const rowHelp = (r) => ("help_" + r.key in TEXT.en ? "help_" + r.key : "help_mot_" + r.key.replace(/^(ra|dec|az|alt)/, ""));
+const kind = (r) => r.key.replace(/^(ra|dec|az|alt)/, "");
+const rowHelp = (r) => ("help_" + r.key in TEXT.en ? "help_" + r.key : "help_mot_" + kind(r));
+// A row's name and choice words: English from the firmware table; any other language from its own file (row_<key> or
+// the axis plus row_mot_<kind>, opt_<key> or opt_mot_<kind>, same scheme as the help texts), else the firmware's English.
+function rowWords(r) {
+  const own = getLang() === "en" ? {} : TEXT[getLang()];
+  const opt = own["opt_" + r.key] ?? own["opt_mot_" + kind(r)];
+  const mot = own["row_mot_" + kind(r)] && (r.key.match(/^(ra|dec|az|alt)/) || [""])[0].toUpperCase();
+  return {
+    label: own["row_" + r.key] ?? (mot ? mot + " " + own["row_mot_" + kind(r)] : r.label[0]),
+    choices: Array.isArray(opt) && opt.length === r.choices[0].length ? opt : r.choices[0],
+  };
+}
 function renderRows() {
-  const tr = getLang() === "tr" ? 1 : 0;
   for (const [g, box] of [["S", "rowsS"], ["N", "rowsN"], ["L", "rowsL"], ["M", "rowsM"]])
     $(box).replaceChildren(...S.rows.filter((r) => r.group === g).map((r) => {
       let input;
@@ -181,11 +192,10 @@ function renderRows() {
           step: 1 / k, value: (r.value / k).toFixed(r.dec) });
         input.onchange = () => setRow(r, input);
       } else {
-        const words = r.choices[tr].length ? r.choices[tr] : r.choices[0];
-        input = el("select", null, ...words.map((w, i) => el("option", { value: r.min + i, selected: r.min + i === r.value }, w)));
+        input = el("select", null, ...rowWords(r).choices.map((w, i) => el("option", { value: r.min + i, selected: r.min + i === r.value }, w)));
         input.onchange = () => setRow(r, input);
       }
-      return el("label", { "data-help": rowHelp(r) }, el("span", null, r.label[tr] + (r.unit ? " (" + r.unit + ")" : "")), input);
+      return el("label", { "data-help": rowHelp(r) }, el("span", null, rowWords(r).label + (r.unit ? " (" + r.unit + ")" : "")), input);
     }));
 }
 async function setRow(r, input) {

@@ -117,6 +117,11 @@ void fillLevelUnknownResponse(MeadeResponse &r, const char *echoedCmd);
 bool isExact(const char *input, const char *key);
 bool startsWith(const char *input, const char *prefix);
 
+/// strtod() for the LX200 number payloads, without newlib's strtod (~6 KB of flash): leading blanks, an optional sign,
+/// digits with an optional '.' fraction and an optional exponent ("1.5e3"). Stops at the first other character (the
+/// '*' of "<ra>*<dec>"); 0 when there is no digit. Not handled: "inf", "nan" and hex floats (read as 0).
+float parseDecimal(const char *s);
+
 }  // namespace meade
 }  // namespace core
 }  // namespace oat

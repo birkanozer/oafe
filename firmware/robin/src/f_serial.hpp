@@ -30,6 +30,22 @@ void serialLoop()
     #endif
     mount.displayStepperPositionThrottled();
 
+    #if defined(ARDUINO_ARCH_STM32)
+    // Flash-emulated EEPROM: pending stores go to flash only while nothing moves (an erase stalls the stepper ISR).
+    // Only here, never from the blocking waits that run mount.loop().
+    bool mountIdle = !mount.isSlewingRAorDEC() && !mount.isSlewingTRK() && !mount.isGuiding() && !mount.isFindingHome();
+        #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE)
+    mountIdle = mountIdle && !mount.isRunningAZ();
+        #endif
+        #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE)
+    mountIdle = mountIdle && !mount.isRunningALT();
+        #endif
+        #if (FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE)
+    mountIdle = mountIdle && !mount.isRunningFocus();
+        #endif
+    EEPROMStore::service(mountIdle);
+    #endif
+
     #if defined(ESP32) || defined(ARDUINO_ARCH_STM32)
     processSerialData();
     #endif

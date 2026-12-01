@@ -38,7 +38,9 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
   or guiding runs). `src/main.cpp` wires it all in the loop task (the bridge's own commands,
   guide pulses and the one `:XU#` poll go out there).
 - `src/selftest/` the on-device self-test, built only with `-DOAFE_SELFTEST` (Commands); never part of a release.
-- `include/BridgeConfig.hpp` the one place for pins and tunables (compile-time: rebuild and flash). Pure C++, so the
+- `include/BridgeConfig.hpp` the one place the code reads pins and tunables from (`cfg::k...`, compile-time: rebuild and
+  flash); pins come from `include/boards/<board>.hpp` (picked by `OAFE_BRIDGE_BOARD` in `include/BridgeBoard.hpp`), user
+  options from `include/Configuration_bridge.hpp` (+ the git-ignored `Configuration_bridge_local.hpp`). Pure C++, so the
   native tests build it. Pin changes go to `docs/wiring.md` too. Protocol facts (31-char LX200, `:XN` limits) stay
   with their code.
 - `test/test_core/` GoogleTest. `tools/` `embed_app.py`, `make_icon.py` (writes `app/icon-180.png`), `make_catalog.py` (`stars.bin` and its `.sha256` from Tycho-2), `make_tycho_fixture.py` (the `core/Tycho` test fixture), `patch_xmc_bootloader.py`. `spike/` is the throwaway bench

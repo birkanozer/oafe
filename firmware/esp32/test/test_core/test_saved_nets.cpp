@@ -245,3 +245,39 @@ TEST(SavedNetsTest, KeepOneRefusesLastRemoval)
     EXPECT_EQ(l.count(), 1);
     EXPECT_EQ(l.remove("B"), NetEdit::Ok);
 }
+
+TEST(HomeSeed, TagDependsOnNameAndPassword)
+{
+    char a[kSeedTagLen], b[kSeedTagLen], c[kSeedTagLen], d[kSeedTagLen];
+    homeSeedTag("Home", "secret123", a);
+    homeSeedTag("Home", "secret124", b);
+    homeSeedTag("Hom", "esecret123", c);  // the NUL between them keeps these apart
+    homeSeedTag("Home", "secret123", d);
+    EXPECT_EQ(std::strlen(a), kSeedTagLen - 1);
+    EXPECT_EQ(a[0], 'h');
+    EXPECT_STRNE(a, b);
+    EXPECT_STRNE(a, c);
+    EXPECT_STREQ(a, d);
+}
+
+TEST(HomeSeed, Steps)
+{
+    char tag[kSeedTagLen];
+    homeSeedTag("Home", "secret123", tag);
+    EXPECT_EQ(homeSeedStep("", tag), SeedStep::Apply);      // first boot with a home network
+    EXPECT_EQ(homeSeedStep(tag, tag), SeedStep::Skip);      // applied; a delete in the app sticks
+    EXPECT_EQ(homeSeedStep("Home", tag), SeedStep::Apply);  // a bare-SSID seed (test builds): applied once
+    EXPECT_EQ(homeSeedStep("Other", tag), SeedStep::Apply); // a new name
+    char newPass[kSeedTagLen];
+    homeSeedTag("Home", "corrected1", newPass);
+    EXPECT_EQ(homeSeedStep(tag, newPass), SeedStep::Apply); // a corrected password reaches the list
+}
+
+TEST(HomeSeed, CorrectedPasswordUpdatesTheSavedEntry)
+{
+    SavedNets l;
+    ASSERT_EQ(l.put("Home", "wrongpass1"), NetEdit::Ok);
+    ASSERT_EQ(l.put("Home", "corrected1"), NetEdit::Ok);  // what an Apply does
+    EXPECT_EQ(l.count(), 1);
+    EXPECT_STREQ(l[0].pass, "corrected1");
+}

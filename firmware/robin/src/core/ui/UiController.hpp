@@ -223,6 +223,9 @@ class UiController
     static constexpr uint8_t kLevelRow = kDriversRow + 1;  // only when m.level.built (then Motors follows it)
     static_assert(kLevelRow + 3 < kItems, "Settings (Level, Motors, Back) needs headroom in kItems");
     uint8_t motorsRow() const { return _m.level.built ? kLevelRow + 1 : kLevelRow; }
+    // A one-language build shows no Language row: every Settings row after Setup moves up one (the k...Row indices above
+    // and motorsRow() count it; clickSettings adds this back).
+    static uint8_t rowShift() { return lcdLangCount() < 2 ? 1 : 0; }
     static constexpr uint8_t kPolarRow = 4;  // Setup: Date, Time, UTC offset, Latitude, Polar alt (read-only), Longitude, Back
     // Main menu rows, fixed indices (row 0 = motion slot).
     enum Row : uint8_t
@@ -348,10 +351,10 @@ class UiController
     void header(Canvas &c, const char *left, const char *right, bool inverted = false) const;
     void footer(Canvas &c, const char *hint) const;
     void bar(Canvas &c, int16_t y0, int16_t y1, int16_t ty, const char *s) const;
-    const char *t(TextId id) const { return uiText(id, _lang); }
+    Lang lang() const;
+    const char *t(TextId id) const;  // out of line: hundreds of call sites
 
     Canvas &_canvas;
-    Lang _lang = Lang::EN;
     MountSnapshot _m{};
     bool _started = false;
     uint32_t _now = 0;

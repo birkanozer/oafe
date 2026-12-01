@@ -27,8 +27,14 @@
 #define BOARD_RP2040_JACKW01  2101
 #define BOARD_RP2040_SKR_PICO 2201
 
-// STM32 based boards (3000-3999)
-#define BOARD_STM32_MKS_ROBIN_E3 3001
+// STM32 based boards (3000-3999). Every one runs the OAFE extensions (settings table, :X commands, LCD UI, level,
+// bridge link): code that is not tied to one board tests OAFE_STM32 below, not a board id. docs/porting-a-board.md
+#define BOARD_STM32_MKS_ROBIN_E3         3001
+#define BOARD_STM32_BTT_SKR_MINI_E3_V2   3002
+#define BOARD_STM32_BTT_SKR_MINI_E3_V1_2 3003
+#define BOARD_STM32_MKS_ROBIN_NANO_V3    3004
+// 1 on any OAFE controller board (BOARD is set by the local configuration, read where this is used)
+#define OAFE_STM32 ((BOARD >= 3000) && (BOARD <= 3999))
 
 /**
  * Supported keypad/display types. Use one of these values for DISPLAY_TYPE configuration matching your used display and keypad.

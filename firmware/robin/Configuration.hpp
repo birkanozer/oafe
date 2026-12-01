@@ -298,6 +298,10 @@
     #include "boards/RP2040_SKR_PICO/pins_RP2040_SKR_PICO.hpp"
 #elif (BOARD == BOARD_STM32_MKS_ROBIN_E3)
     #include "boards/STM32_MKS_ROBIN_E3/pins_MKS_ROBIN_E3.hpp"
+#elif (BOARD == BOARD_STM32_BTT_SKR_MINI_E3_V2) || (BOARD == BOARD_STM32_BTT_SKR_MINI_E3_V1_2)
+    #include "boards/STM32_BTT_SKR_MINI_E3/pins_BTT_SKR_MINI_E3.hpp"
+#elif (BOARD == BOARD_STM32_MKS_ROBIN_NANO_V3)
+    #include "boards/STM32_MKS_ROBIN_NANO_V3/pins_MKS_ROBIN_NANO_V3.hpp"
 #endif
 
 #include "Configuration_adv.hpp"

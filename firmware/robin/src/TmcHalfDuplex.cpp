@@ -1,7 +1,7 @@
 #include "../Configuration.hpp"
 #include "Utility.hpp"
 
-#if (BOARD == BOARD_STM32_MKS_ROBIN_E3) && (SW_SERIAL_UART == 1)                                                                           \
+#if (OAFE_STM32) && (SW_SERIAL_UART == 1)                                                                           \
     && (RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART || DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART                                          \
         || AZ_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART || ALT_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART                                       \
         || FOCUS_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)

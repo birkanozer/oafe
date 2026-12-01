@@ -71,8 +71,8 @@
     #define DEC_STEPPER_ACCELERATION 6000
 #endif
 
-// MKS Robin E3: quiet TMC2209 on RA and DEC (stealthChop while idle, tracking and guiding); AZ and ALT share the TMC_* values
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+// OAFE STM32 boards: quiet TMC2209 on RA and DEC (stealthChop while idle, tracking and guiding); AZ and ALT share the TMC_* values
+#if OAFE_STM32
     #ifndef RA_UART_STEALTH_MODE
         #define RA_UART_STEALTH_MODE 1
     #endif
@@ -783,7 +783,7 @@
     #define ALT_COIL_RESISTANCE_OHM 50.0f  // ohms, bipolar-modded 28BYJ-48 (same motor as AZ)
 #endif
 
-// Onboard 128x64 LCD + knob UI (Ender-3 header, robin_e3 only)
+// Onboard 128x64 LCD + knob UI (ST7920 on the board's LCD header, OAFE STM32 boards)
 #ifndef USE_LCD_UI
     #define USE_LCD_UI 0
 #endif
@@ -792,7 +792,29 @@
 #ifndef FOCUS_ON_BRIDGE
     #define FOCUS_ON_BRIDGE 0
 #endif
-#if BOARD == BOARD_STM32_MKS_ROBIN_E3
+#if OAFE_STM32
+    // Backlash defaults in motor steps (Settings > Motors > Backlash, LCD and phone; 0 = off). A value set there is stored
+    // on the board and wins; :XFR# goes back to these. RA/DEC up to 2000, AZ/ALT up to 9999.
+    #ifndef RA_BACKLASH_DEFAULT
+        #define RA_BACKLASH_DEFAULT 0
+    #endif
+    #ifndef DEC_BACKLASH_DEFAULT
+        #define DEC_BACKLASH_DEFAULT 0
+    #endif
+    #ifndef AZ_BACKLASH_DEFAULT
+        #define AZ_BACKLASH_DEFAULT 0
+    #endif
+    #ifndef ALT_BACKLASH_DEFAULT
+        #define ALT_BACKLASH_DEFAULT 0
+    #endif
+    // LCD languages, chosen at build: en, tr, fr, de or es (core/ui/lang/<code>.hpp). LANG2 none = one language and no
+    // Language row on the LCD. English is linked anyway (the phone's :XCL rows carry it).
+    #ifndef OAFE_LCD_LANG1
+        #define OAFE_LCD_LANG1 en
+    #endif
+    #ifndef OAFE_LCD_LANG2
+        #define OAFE_LCD_LANG2 tr
+    #endif
     #ifndef LCD_SPI_HALF_PERIOD_NS
         #define LCD_SPI_HALF_PERIOD_NS 500  // ST7920 clock half period; raise it if the screen shows garbage
     #endif

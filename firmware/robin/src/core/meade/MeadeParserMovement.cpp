@@ -66,14 +66,14 @@ void handleMeadeMovement(MeadeResponse &r, const char *suffix, IMeadeMovementHan
         if (c.peek() == 'Z')
         {
             c.match('Z');
-            const float arcMinutes = static_cast<float>(strtod(c.remaining(), nullptr));
+            const float arcMinutes = parseDecimal(c.remaining());
             h.onMoveAzimuth(arcMinutes);
             return;
         }
         if (c.peek() == 'L')
         {
             c.match('L');
-            const float arcMinutes = static_cast<float>(strtod(c.remaining(), nullptr));
+            const float arcMinutes = parseDecimal(c.remaining());
             h.onMoveAltitude(arcMinutes);
             return;
         }

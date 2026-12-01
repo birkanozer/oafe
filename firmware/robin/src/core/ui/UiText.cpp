@@ -1,257 +1,44 @@
 #include "core/ui/UiText.hpp"
 
-#include <cstddef>
+#include "core/ui/UiSettings.hpp"
+#include "core/ui/lang/en.hpp"
 
 namespace core {
 
 namespace {
 
-struct Entry
-{
-    const char *en;
-    const char *tr;  // ASCII only, no diacritics
-};
-
-// Same order as TextId.
-const Entry kTable[] = {
-    {"Idle", "Bosta"},
-    {"Tracking", "Takipte"},
-    {"Slewing", "Gidiyor"},
-    {"Parked", "Parkta"},
-    {"RA", "RA"},
-    {"DEC", "DEC"},
-    {"ALT", "ALT"},
-    {"AZ", "AZ"},
-    {"LST", "LST"},
-    {"DATE", "TARIH"},
-    {"LAT", "ENLEM"},
-    {"LON", "BOYLAM"},
-    {"SUN DIST", "GUNES ACI"},
-    {"MIN ALT", "MIN YUK"},
-    {"Menu", "Menu"},
-    {"STOP", "DUR"},
-    {"Stop tracking", "Takibi durdur"},
-    {"Track here", "Burayi takip et"},
-    {"Setup", "Kurulum"},
-    {"Settings", "Ayarlar"},
-    {"Point", "Hedef"},
-    {"Adjust", "Ayar"},
-    {"Go home", "Eve git"},
-    {"Set %s home", "%s evini ayarla"},
-    {"Set home all", "Tumunu eve ayarla"},
-    {"Date", "Tarih"},
-    {"Time", "Saat"},
-    {"UTC offset", "UTC farki"},
-    {"Latitude", "Enlem"},
-    {"Longitude", "Boylam"},
-    {"(set before Sync)", "(Esitlemeden once)"},
-    {"Language", "Dil"},
-    {"English", "Turkce"},
-    {"Theme", "Tema"},
-    {"Night", "Gece"},
-    {"Day", "Gunduz"},
-    {"Brightness", "Parlaklik"},
-    {"Min alt", "Min yukseklik"},
-    {"Speed", "Hiz"},
-    {"Left = West", "Sol = Bati"},
-    {"Right = East", "Sag = Dogu"},
-    {"moving", "hareket"},
-    {"GoTo", "Git"},
-    {"Sync", "Esitle"},
-    {"confirm", "onay"},
-    {"refused", "reddedildi"},
-    {"Below the horizon", "Ufkun altinda"},
-    {"Too near the Sun", "Gunese cok yakin"},
-    {"Tracks on arrival", "Varinca takip eder"},
-    {"Set date & time", "Tarih/saat ayarla"},
-    {"(Menu > Setup)", "(Menu > Kurulum)"},
-    {"hours", "saat"},
-    {"minutes", "dakika"},
-    {"seconds", "saniye"},
-    {"sign +/-", "isaret +/-"},
-    {"degrees", "derece"},
-    {"day", "gun"},
-    {"month", "ay"},
-    {"year", "yil"},
-    {"Turn: move", "Cevir: hareket"},
-    {"Turn: change", "Cevir: degistir"},
-    {"Click: select", "Tikla: sec"},
-    {"Click: menu", "Tikla: menu"},
-    {"Click: next", "Tikla: ileri"},
-    {"Click: speed", "Tikla: hiz"},
-    {"Click: GO", "Tikla: GIT"},
-    {"Hold: back", "Basili tut: geri"},
-    {"Hold: cancel", "Basili tut: iptal"},
-    {"Click/hold: back", "Tikla/tut: geri"},
-    {"IDLE", "BOSTA"},
-    {"TRACKING", "TAKIPTE"},
-    {"GOTO", "GIT"},
-    {"JOGGING", "KAYDIRILIYOR"},
-    {"PARKING", "PARK EDIYOR"},
-    {"HOMING", "EVE GIDIYOR"},
-    {"PARKED", "PARKTA"},
-    {"FAULT", "HATA"},
-    {"STOPPED", "DURDU"},
-    {"ARRIVED", "VARDI"},
-    {"SYNCED", "ESITLENDI"},
-    {"HOME SET", "EV AYARLANDI"},
-    {"WARNING", "UYARI"},
-    {"MENU", "MENU"},
-    {"SETUP DATE", "KURULUM TARIH"},
-    {"Alt", "Yks"},
-    {"Sync on target", "Hedefe esitle"},
-    {"Back", "Geri"},
-    {"click: menu", "tikla: menu"},
-    {"click: STOP", "tikla: DURDUR"},
-    {"click: ok", "tikla: tamam"},
-    {"click: set time", "tikla: saat gir"},
-    {"hold: back", "basili tut: geri"},
-    {"click:next hold:back", "tikla:ileri tut:geri"},
-    {"SET DATE & TIME", "TARIH/SAAT GIR"},
-    {"SET DATE", "TARIH GIR"},
-    {"SET TIME", "SAAT GIR"},
-    {"REBOOTED - SET TIME", "YENIDEN BASLADI"},
-    {"BELOW MIN ALT", "MIN YUKS. ALTINDA"},
-    {"Set date+time first", "Once tarih/saat gir"},
-    {"No GoTo target yet", "Henuz hedef yok"},
-    {"(time)", "(saat)"},
-    {"RA DRIVER FAULT", "RA SURUCU HATASI"},
-    {"DEC DRIVER FAULT", "DEC SURUCU HATASI"},
-    {"DRIVER FAULT", "SURUCU HATASI"},
-    {"ALT DRIVER FAULT", "ALT SURUCU HATASI"},
-    {"MOUNT FAULT", "MONTUR HATASI"},
-    {"Motors stopped", "Motorlar durdu"},
-    {"Date + time lost", "Tarih + saat silindi"},
-    {"turn to wake", "cevir: uyan"},
-    {"SYNC", "ESITLE"},
-    {"CONFIRM", "ONAY"},
-    {"POINT", "HEDEF"},
-    {"GO", "GIT"},
-    {"REFUSED", "REDDEDILDI"},
-    {"POINT RA", "HEDEF RA"},
-    {"POINT DEC", "HEDEF DEC"},
-    {"SETUP", "KURULUM"},
-    {"SETUP TIME", "KURULUM SAAT"},
-    {"SETUP UTC", "KURULUM UTC"},
-    {"SETUP LAT", "KURULUM ENLEM"},
-    {"SETUP LON", "KURULUM BOYLAM"},
-    {"HOME", "EV"},
-    {"SETTINGS", "AYARLAR"},
-    {"MIN ALT", "MIN YUKS"},
-    {"CLICK = GO", "TIKLA = GIT"},
-    {"CLICK = SYNC", "TIKLA = ESITLE"},
-    {"click = yes", "tikla = evet"},
-    {"hold: cancel", "basili tut: iptal"},
-    {"click: edit", "tikla: duzenle"},
-    {"click: check", "tikla: kontrol"},
-    {"click: save", "tikla: kaydet"},
-    {"BELOW HORIZON", "UFKUN ALTINDA"},
-    {"TOO CLOSE TO SUN", "GUNESE COK YAKIN"},
-    {"INVALID INPUT", "GECERSIZ"},
-    {"BIG JUMP - CHECK", "BUYUK FARK-KONTROL"},
-    {"Clears Sync. Sure?", "Esitleme silinsin?"},
-    {"Sun", "Gun"},
-    {"Move", "Fark"},
-    {"away", "uzak"},
-    {"> park position", "> park konumu"},
-    {"> home position", "> ev konumu"},
-    {"north / south", "kuzey / guney"},
-    {"east / west", "dogu / bati"},
-    {"Dil/Lang", "Dil/Lang"},
-    {"Beep", "Bip"},
-    {"Supply", "Besleme"},
-    {"On", "Acik"},
-    {"Off", "Kapali"},
-    {"ADJUST", "AYAR"},
-    {"FOCUS", "ODAK"},
-    {"Pos", "Konum"},
-    {"Step", "Adim"},
-    {"click:axis hold:menu", "tikla:eksen tut:menu"},
-    {"Stop the mount first", "Once durdur"},
-    {"Axis: %s", "Eksen: %s"},
-    {"OPTIONS", "SECENEKLER"},
-    {"click: options", "tikla: secenekler"},
-    {"Network", "Ag"},
-    {"NETWORK", "AG"},
-    {"Mode", "Mod"},
-    {"Hotspot", "Hotspot"},
-    {"Own WiFi", "Kendi WiFi"},
-    {"Connecting", "Baglaniyor"},
-    {"No bridge", "Kopru yok"},
-    {"Clients", "Istemci"},
-    {"Auto", "Otomatik"},
-    {"Auto", "Oto"},
-    {"Drivers", "Suruculer"},
-    {"DRIVERS", "SURUCULER"},
-    {"--", "--"},
-    {"none", "yok"},
-    {"test", "test"},
-    {"No UART", "UART yok"},
-    {"OK", "Tamam"},
-    {"No data", "Veri yok"},
-    {"Hot", "Sicak"},
-    {"Open A", "Acik A"},
-    {"Open B", "Acik B"},
-    {"Open A+B", "Acik A+B"},
-    {"Reset", "Reset"},
-    {"Drv err", "Surucu hata"},
-    {"Overtemp", "Asiri isi"},
-    {"Short A", "Kisa A"},
-    {"Short B", "Kisa B"},
-    {"Polar alt", "Kutup yuk."},
-    {"ALT offset", "ALT ofset"},
-    {"RA zero", "RA sifir"},
-    {"Tolerance", "Tolerans"},
-    {"Level", "Seviye"},
-    {"LEVEL", "SEVIYE"},
-    {"Home+level", "Ev+seviye"},
-    {"Level ALT", "ALT ayarla"},
-    {"Home RA", "RA eve"},
-    {"Calibrate", "Kalibre et"},
-    {"POLAR ALT NOW", "KUTUP YUK. SIMDI"},
-    {"hundredths", "yuzde"},
-    {"Homing RA", "RA eve gidiyor"},
-    {"Levelling", "Seviyeleniyor"},
-    {"--", "--"},
-    {"Running", "Calisiyor"},
-    {"Done", "Tamam"},
-    {"Stopped", "Durdu"},
-    {"No sensor", "Sensor yok"},
-    {"Timeout", "Zaman asimi"},
-    {"No move", "Hareket yok"},
-    {"Busy", "Mesgul"},
-    {"Home RA 1st", "Once RA eve"},
-    {"Out of range", "Aralik disi"},
-    {"Calibrate 1st", "Once kalibre et"},
-    {"Motors", "Motorlar"},
-    {"MOTORS", "MOTORLAR"},
-    {"Steps", "Adim"},
-    {"Current", "Akim"},
-    {"Hold", "Tutma"},
-    {"Mode", "Mod"},
-    {"Stealth", "Sessiz"},
-    {"Spread", "Guclu"},
-    {"Invert", "Ters"},
-    {"Speed", "Hiz"},
-    {"Accel", "Ivme"},
-    {"Home DEC", "DEC eve"},
-    {"Calibrate DEC", "DEC kalibre et"},
-    {"DEC zero", "DEC sifir"},
-    {"Homing DEC", "DEC eve gidiyor"},
-    {"No DEC sensor", "DEC sensor yok"},
-    {"Backlash", "Bosluk"},
-};
-
-static_assert(sizeof(kTable) / sizeof(kTable[0]) == static_cast<size_t>(TextId::Count), "kTable must match TextId");
+// English is always linked (the :XCL rows carry it); the other tables only when the adapter hands them over.
+const LangTable *gSlot[2] = {&lang::en, nullptr};
 
 }  // namespace
+
+void setLcdLanguages(const LangTable *first, const LangTable *second)
+{
+    gSlot[0] = first ? first : &lang::en;
+    gSlot[1] = (second && second != gSlot[0]) ? second : nullptr;
+    setRowDefault(SettingId::Language, 0, lcdLangCount() - 1);
+}
+
+uint8_t lcdLangCount()
+{
+    return gSlot[1] ? 2 : 1;
+}
+
+Lang lcdLang(uint8_t slot)
+{
+    return (slot == 1 && gSlot[1]) ? gSlot[1]->lang : gSlot[0]->lang;
+}
 
 const char *uiText(TextId id, Lang lang)
 {
     const size_t i = static_cast<size_t>(id);
     if (i >= static_cast<size_t>(TextId::Count))
         return "";
-    return lang == Lang::TR ? kTable[i].tr : kTable[i].en;
+    const LangTable *t = &lang::en;
+    for (const LangTable *s : gSlot)
+        if (s && s->lang == lang)
+            t = s;
+    return t->text[i];
 }
 
 }  // namespace core
