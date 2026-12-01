@@ -14,11 +14,11 @@
 | **Backlash** | Slack in the gears: after a reversal the motor turns a little before the axis moves. The firmware can take it up first. |
 | **Barlow** | A lens before the eyepiece that multiplies the focal length (2x, 3x). A reducer (0.5x) does the opposite. |
 | **Bayer (BGGR)** | The colour filter pattern on the sensor: each pixel sees one colour; debayering rebuilds the colour image. |
-| **Bridge** | The ESP32-S3 CAM on the telescope: serves the phone page, links phone and Stellarium to the Robin, does the camera work. |
 | **Calibration (guiding)** | The guider nudges RA and DEC to learn which way and how far a star moves per pulse. |
 | **Celestial pole** | The point in the sky the Earth's axis points at (near Polaris in the north). The mount's polar axis must point there. |
 | **Dark frame** | An exposure with the cap on: only the sensor's own noise and hot pixels. A master dark is subtracted from light frames of the same exposure and gain. |
 | **DEC / Declination** | The sky's latitude: +90° north celestial pole, 0° celestial equator, -90° south pole. |
+| **Drive (OAFE Drive)** | The mount controller firmware on the 3D-printer board (Robin E3 and the other supported boards), and that controller itself: motion, limits, homing, settings and the LCD. Called the Robin firmware up to v0.16. |
 | **Exit pupil** | Eyepiece focal length divided by the telescope's f-ratio: the width of the light beam leaving the eyepiece. Wider than the camera lens means light lost. |
 | **Field of view (FOV)** | How much sky a picture covers, in degrees. |
 | **FITS** | The standard image file format in astronomy (Siril, DeepSkyStacker, ASTAP read it). Keeps the raw data and a header. |
@@ -29,15 +29,16 @@
 | **HA / Hour angle** | Time since an object crossed the meridian; negative means it has not got there yet. |
 | **Home** | The axes' reference position (on the OAE: counterweight down, DEC at the pole). |
 | **JNow / J2000** | Coordinates of today's sky (JNow) or of the year 2000 catalogs (J2000). The mount uses JNow; the page converts catalog positions. |
+| **Link (OAFE Link)** | The firmware of the ESP32-S3 CAM on the telescope, and that module itself: serves the phone page, links phone and Stellarium to the Drive, does the camera work. Called the bridge up to v0.16. |
 | **LST / Local sidereal time** | The right ascension that is on the meridian right now. |
-| **LX200** | The Meade telescope command protocol (`:GR#`, `:MS#`, ...) the Robin speaks, extended with OAFE's `:X...` commands. Stellarium uses it. |
+| **LX200** | The Meade telescope command protocol (`:GR#`, `:MS#`, ...) the Drive speaks, extended with OAFE's `:X...` commands. Stellarium uses it. |
 | **Magnitude** | Star brightness: smaller is brighter (Vega 0, the faintest naked-eye stars about 6). |
 | **Meridian** | The north-south line through the point straight overhead. Objects are highest there. |
 | **Min alt** | The minimum altitude: GoTos below it are refused. |
 | **MPU-6050** | The accelerometer board that feels gravity: homes RA and levels ALT without switches. |
 | **OAE** | OpenAstroExplorer, the mount by OpenAstroTech that OAFE drives. |
 | **OAFE** | OpenAstroFirmware Extended: this project. |
-| **OAT** | OpenAstroTracker-Firmware, OpenAstroTech's firmware that the Robin firmware forks. |
+| **OAT** | OpenAstroTracker-Firmware, OpenAstroTech's firmware that the Drive firmware forks. |
 | **Pixel scale** | How much sky one pixel covers, in arc-seconds per pixel (″/px). Plate solving and guiding need it. |
 | **Plate solving** | Finding where the telescope really points by matching the stars in a picture against a star catalog. |
 | **Polar alignment** | Pointing the mount's RA axis exactly at the celestial pole, so stars do not drift during tracking. |

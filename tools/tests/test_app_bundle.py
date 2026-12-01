@@ -1,0 +1,268 @@
+"""Tests for firmware/link/tools/app_bundle.py (the phone page as the Link serves it: one bundled script, hashed names,
+ETags). No node here, so the bundle of the real app/ gets structural checks; the browser check is manual
+(firmware/link/CLAUDE.md).
+
+Run: .venv/Scripts/python.exe -m unittest discover -s tools/tests
+"""
+import hashlib
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "firmware/link/tools"))
+import app_bundle as B  # noqa: E402
+
+APP = REPO / "app"
+INDEX = '<!doctype html>\n<link rel="stylesheet" href="style.css">\n<script type="module" src="app.js"></script>\n'
+FRESH = 'export const PAGE = "@PAGE_FINGERPRINT@";\n'
+
+
+def by_path(files):
+    return {a["path"]: a for a in files}
+
+
+def bundle_of(files):
+    [b] = [a for a in files if re.fullmatch(r"/app\.[0-9a-f]{8}\.js", a["path"])]
+    return b["raw"].decode("utf-8")
+
+
+class RealApp(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.files, cls.fp = B.assets(str(APP))
+        cls.paths = by_path(cls.files)
+        cls.bundle = bundle_of(cls.files)
+
+    def test_every_module_once(self):
+        mods = re.findall(r"^" + re.escape(B.MODULE_MARK) + r"(\S+)$", self.bundle, re.M)
+        want = sorted(p.relative_to(APP).as_posix() for p in APP.glob("*.js")) + ["lang/en.js"]
+        self.assertEqual(sorted(mods), sorted(want))
+        self.assertEqual(len(mods), len(set(mods)))
+        self.assertEqual(self.bundle.count("__oafe_def['"), len(mods))
+        self.assertTrue(self.bundle.rstrip().endswith("__oafe_req('app.js');"))
+
+    def test_no_module_syntax_left(self):
+        for line in self.bundle.split("\n"):
+            self.assertIsNone(re.match(r"^\s*(import|export)\b", line), line)
+        self.assertEqual(self.bundle.count("import("), 1)
+        self.assertIn("import(__oafe_lang[l] + q)", self.bundle)
+        self.assertNotIn("@PAGE_FINGERPRINT@", self.bundle)
+        self.assertIn('const PAGE = "%s";' % self.fp, self.bundle)
+        # brackets balance outside strings would need a parser; the counts are a cheap tripwire
+        srcs = [p.read_text(encoding="utf-8") for p in list(APP.glob("*.js")) + [APP / "lang/en.js"]]
+        for o, c in ("{}", "()", "[]"):
+            self.assertEqual(self.bundle.count(o) - self.bundle.count(c), sum(s.count(o) - s.count(c) for s in srcs))
+
+    def test_served_files(self):
+        names = sorted(self.paths)
+        self.assertIn("/index.html", names)
+        self.assertIn("/manifest.json", names)
+        self.assertIn("/icon-180.png", names)
+        self.assertFalse(any(re.fullmatch(r"/[a-z]+\.js", p) for p in names), names)  # no loose modules
+        langs = [p for p in names if p.startswith("/lang/")]
+        self.assertEqual(sorted(re.sub(r"\.[0-9a-f]{8}\.js$", "", p) for p in langs),
+                         ["/lang/de", "/lang/es", "/lang/fr", "/lang/tr"])
+        for code, url in re.findall(r'"([a-z]{2})": "\.(/lang/[^"]+)"', self.bundle):
+            self.assertIn(url, self.paths, code)
+        html = self.paths["/index.html"]["raw"].decode("utf-8")
+        [src] = re.findall(r'<script type="module" src="([^"]+)"></script>', html)
+        [css] = re.findall(r'<link rel="stylesheet" href="([^"]+)">', html)
+        self.assertIn("/" + src, self.paths)
+        self.assertIn("/" + css, self.paths)
+        self.assertRegex(css, r"^style\.[0-9a-f]{8}\.css$")
+
+    def test_validators(self):
+        for a in self.files:
+            self.assertRegex(a["etag"], r'^"[0-9a-f]{16}"$')
+            immutable = bool(re.search(r"\.[0-9a-f]{8}\.(js|css)$", a["path"]))
+            want = B.IMMUTABLE if immutable else B.NO_CACHE if a["path"] == "/index.html" else B.SHELL_MAX_AGE
+            self.assertEqual(a["cache"], want, a["path"])
+            self.assertEqual(a["etag"], '"%s"' % hashlib.sha256(a["raw"]).hexdigest()[:16], a["path"])  # raw, not gzip
+            self.assertEqual(a["gz"][:2], b"\x1f\x8b")
+        self.assertRegex(self.fp, r"^[0-9a-f]{16}$")
+
+    def test_deterministic_and_no_paths(self):
+        again, fp = B.assets(str(APP))
+        self.assertEqual(fp, self.fp)
+        self.assertEqual([(a["path"], a["gz"]) for a in again], [(a["path"], a["gz"]) for a in self.files])
+        for a in self.files:
+            self.assertNotIn(str(REPO).encode("utf-8"), a["raw"])
+            self.assertNotIn(REPO.as_posix().encode("utf-8"), a["raw"])
+
+
+class Synthetic(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / "app"
+        (self.root / "lang").mkdir(parents=True)
+        self.write("index.html", INDEX)
+        self.write("style.css", "body{}\n")
+        self.write("fresh.js", FRESH)
+        self.write("lang/en.js", 'export default {\n  a: "A",\n};\n')
+        self.write("lang/tr.js", 'export default {\n  a: "Ä",\n};\n')
+        self.write("ui.js", 'export const $ = (id) => id;\nexport function f() { return 1; }\n'
+                            'export async function g() {}\nexport class K {}\n')
+        self.write("text.js", 'import en from "./lang/en.js";\nexport const T = { en };\n'
+                              'export async function load(l) { return (await import("./lang/" + l + ".js")).default; }\n')
+        self.write("app.js", 'import { $, f as ff } from "./ui.js"; // names\nimport * as X from "./text.js";\n'
+                             'import "./fresh.js";\nconst y = ff() + X.T.en.a;\n')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, rel, text):
+        (self.root / rel).write_text(text, encoding="utf-8", newline="")
+
+    def build(self):
+        return B.assets(str(self.root))
+
+    def fails(self, pattern):
+        with self.assertRaisesRegex(B.BundleError, pattern):
+            self.build()
+
+    def test_forms_rewritten(self):
+        files, fp = self.build()
+        b = bundle_of(files)
+        self.assertIn("const { $, f: ff } = __oafe_req('ui.js');", b)
+        self.assertIn("const X = __oafe_req('text.js');", b)
+        self.assertIn("const en = __oafe_req('lang/en.js').default;", b)
+        self.assertIn("__oafe_req('fresh.js');", b)
+        self.assertIn("return Object.freeze({ $: $, f: f, g: g, K: K });", b)
+        self.assertIn("const __oafe_default = {", b)
+        self.assertIn("return Object.freeze({ default: __oafe_default });", b)
+        self.assertIn("import(__oafe_lang[l])", b)
+        # dependencies are defined before their importers; the entry is required last
+        order = re.findall(r"^" + re.escape(B.MODULE_MARK) + r"(\S+)$", b, re.M)
+        self.assertEqual(order, ["ui.js", "lang/en.js", "text.js", "fresh.js", "app.js"])
+        tr = [a for a in files if a["path"].startswith("/lang/tr.")]
+        self.assertEqual(len(tr), 1)
+        self.assertIn('"tr": ".%s"' % tr[0]["path"], b)
+        self.assertEqual(tr[0]["raw"].decode("utf-8"), 'export default {\n  a: "Ä",\n};\n')
+        self.assertFalse(any(a["path"].startswith("/lang/en") for a in files))
+
+    def test_export_let_fails(self):
+        self.write("ui.js", "export let $ = 1;\n")
+        self.fails("form not understood")
+
+    def test_export_list_fails(self):
+        self.write("ui.js", "const $ = 1;\nexport { $ };\n")
+        self.fails("form not understood")
+
+    def test_multiline_import_fails(self):
+        self.write("app.js", 'import {\n  $,\n} from "./ui.js";\nimport * as X from "./text.js";\nimport "./fresh.js";\n')
+        self.fails("form not understood")
+
+    def test_bare_specifier_fails(self):
+        self.write("app.js", 'import x from "lodash";\nimport "./fresh.js";\n')
+        self.fails("form not understood")
+
+    def test_single_quotes_fail(self):
+        self.write("app.js", "import './fresh.js';\n")
+        self.fails("form not understood")
+
+    def test_cycle_fails(self):
+        self.write("ui.js", 'import { load } from "./text.js";\nexport const $ = 1;\nexport const f = 2;\n')
+        self.write("text.js", 'import { $ } from "./ui.js";\nimport en from "./lang/en.js";\nexport const T = { en };\n')
+        self.fails("import cycle")
+
+    def test_other_dynamic_import_fails(self):
+        self.write("ui.js", 'export const $ = () => import("./x" + 1);\nexport const f = 1;\n')
+        self.fails("dynamic import not understood")
+
+    def test_import_meta_fails(self):
+        self.write("ui.js", "export const $ = import.meta.url;\nexport const f = 1;\n")
+        self.fails("import.meta")
+
+    def test_top_level_await_fails(self):
+        self.write("fresh.js", FRESH + "await 1;\n")
+        self.fails("top-level await")
+
+    def test_missing_file_fails(self):
+        self.write("app.js", 'import "./nope.js";\n')
+        self.fails("no such file")
+
+    def test_unimported_module_fails(self):
+        self.write("stray.js", "export const s = 1;\n")
+        self.fails("neither imported")
+
+    def test_fingerprint_token_needed(self):
+        self.write("fresh.js", "export const PAGE = 1;\n")
+        self.fails("PAGE_FINGERPRINT")
+
+    def test_language_file_shape(self):
+        self.write("lang/tr.js", 'import x from "./en.js";\nexport default {};\n')
+        self.fails("language file")
+
+    def test_lang_import_with_query(self):
+        self.write("text.js", 'import en from "./lang/en.js";\nexport const T = { en };\n'
+                              'export async function load(l, q) { return import("./lang/" + l + ".js" + q); }\n')
+        self.assertIn("import(__oafe_lang[l] + q)", bundle_of(self.build()[0]))
+
+    def test_several_declarators_fail(self):
+        self.write("ui.js", "export const $ = 1, f = 2;\n")
+        self.fails("several names")
+
+    def test_several_declarators_multiline_fail(self):
+        self.write("ui.js", "export const $ = {\n  a: 1,\n},\n  f = 2;\n")
+        self.fails("several names")
+
+    def test_template_comma_then_declarator_fails(self):
+        self.write("ui.js", "export const $ = 1;\nexport const f = `x${[1, 2]}y`, g = 1;\n")
+        self.fails("several names")  # the template's comma is inside ${}, the one after it is not
+
+    def test_commas_inside_brackets_pass(self):
+        self.write("ui.js", 'export const $ = (a, b) => ({ a: 1, b: [2, 3] });\n'
+                            'export const f = /[(,]export/.test("import, export") ? `a${[1, 2]}` : \'b\';\n'
+                            "// export const nope = 1, x = 2;\n/* import x from 'y'; */\n"
+                            "export function g(x, y) { return x / y / 2; }\nexport async function h() { await 1; }\n"
+                            "export class K {}\n")
+        self.build()
+
+    def test_mid_line_export_fails(self):
+        self.write("ui.js", "export const $ = 1; export const f = 2;\n")
+        self.fails("form not understood")
+
+    def test_mid_line_import_fails(self):
+        self.write("fresh.js", FRESH + 'const z = 1; import "./ui.js";\n')
+        self.fails("form not understood")
+
+    def test_missing_named_export_fails(self):
+        self.write("app.js", 'import { $, nope } from "./ui.js";\nimport * as X from "./text.js";\nimport "./fresh.js";\n')
+        self.fails("does not export 'nope'")
+
+    def test_missing_default_export_fails(self):
+        self.write("app.js", 'import U from "./ui.js";\nimport * as X from "./text.js";\nimport "./fresh.js";\n')
+        self.fails("does not export 'default'")
+
+    def test_await_in_declaration_fails(self):
+        self.write("fresh.js", FRESH + "const x = await Promise.resolve(1);\n")
+        self.fails("top-level await")
+
+    def test_await_in_arrow_passes(self):
+        self.write("fresh.js", FRESH + "export const h = async () => await 1;\n")
+        self.build()
+
+    def test_unterminated_string_fails(self):
+        self.write("fresh.js", FRESH + 'const s = "abc;\n')
+        self.fails("unterminated string")
+
+    def test_unknown_type_fails(self):
+        self.write("notes.txt", "x")
+        self.fails("no content type")
+
+    def test_second_external_script_fails(self):
+        self.write("index.html", INDEX + '<script src="other.js"></script>\n')
+        self.fails("exactly one")
+
+    def test_fingerprint_follows_any_change(self):
+        _, fp1 = self.build()
+        self.write("style.css", "body{color:red}\n")
+        _, fp2 = self.build()
+        self.assertNotEqual(fp1, fp2)
+
+
+if __name__ == "__main__":
+    unittest.main()

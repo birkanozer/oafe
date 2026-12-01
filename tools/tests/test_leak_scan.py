@@ -19,10 +19,10 @@ class Scan(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name) / "repo"
-        (self.root / "firmware/esp32/include").mkdir(parents=True)
-        (self.root / "firmware/robin/Configuration_local_examples").mkdir(parents=True)
-        (self.root / "firmware/esp32/include/Configuration_bridge.hpp").write_text(
-            '#define OAFE_AP_SSID "OAFE-Bridge"\n#define OAFE_MDNS_HOST "oafe"\n#define OAFE_HOME_WIFI_SSID ""\n')
+        (self.root / "firmware/link/include").mkdir(parents=True)
+        (self.root / "firmware/drive/Configuration_local_examples").mkdir(parents=True)
+        (self.root / "firmware/link/include/Configuration_bridge.hpp").write_text(
+            '#define OAFE_AP_SSID "OAFE-Link"\n#define OAFE_MDNS_HOST "oafe"\n#define OAFE_HOME_WIFI_SSID ""\n')
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -63,10 +63,10 @@ class Scan(unittest.TestCase):
         self.assertNotIn("email", self.rules(b"user@host\x00"))  # no domain dot
 
     def test_local_config_strings(self):
-        (self.root / "firmware/esp32/include/Configuration_bridge_local.hpp").write_text(
+        (self.root / "firmware/link/include/Configuration_bridge_local.hpp").write_text(
             '#undef OAFE_HOME_WIFI_SSID\n#define OAFE_HOME_WIFI_SSID "Kitchen-5G"\n'
             '#define OAFE_HOME_WIFI_PASS "s3cretpass"  // "commentstring"\n#define OAFE_MDNS_HOST "oafe"\n')
-        (self.root / "firmware/robin/Configuration_local_robin_e3.hpp").write_text(
+        (self.root / "firmware/drive/Configuration_local_robin_e3.hpp").write_text(
             '#include "Configuration_local_examples/Configuration_local_robin_e3.hpp"\n#define SITE "Hilltop"\n')
         self.assertIn("local config Configuration_bridge_local.hpp", self.rules(b"kitchen-5g\x00"))
         self.assertIn("local config Configuration_bridge_local.hpp", self.rules(b"s3cretpass\x00"))
@@ -80,7 +80,7 @@ class Scan(unittest.TestCase):
 
     def test_allow_list(self):
         self.assertEqual(self.rules(b"birkanozer/oafe\x00https://birkanozer.github.io/oafe/loc.html\x00"
-                                    b"OAFE-Bridge\x00oae12345\x00", users={"birkanozer"}), set())
+                                    b"OAFE-Link\x00oafe12345\x00OAFE-Bridge\x00oae12345\x00", users={"birkanozer"}), set())
         # an allowed string inside a local path never hides the path (~/oafe is the installer's default folder)
         self.assertIn("posix path", self.rules(b"/home/birkanozer/oafe/x.c\x00", users={"birkanozer"}))
         self.assertIn("windows path", self.rules(b"C:/Users/birkanozer/oafe/x.c\x00", users={"birkanozer"}))

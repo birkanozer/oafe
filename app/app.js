@@ -14,6 +14,7 @@ import "./solve.js";
 import "./setup.js";
 import "./net.js";
 import "./start.js";
+import "./fresh.js";
 
 const PAGES = ["status", "menu", "start", "point", "adjust", "camera", "settings"];
 const TITLE = { status: "pStatus", menu: "pMenu", start: "pStart", point: "pPoint", adjust: "pAdjust", camera: "pCamera", settings: "pSettings" };
@@ -221,6 +222,8 @@ $("mTrack").onclick = async () => {
 $("mStop").onclick = () => $("stop").onclick();
 
 // ---- banners ----
+// A language whose file did not load (text.js retries it first): the page stays as it was and a banner says so.
+let langFail = null;
 function banner() {
   const b = [];
   if (stopPending()) b.push([t("stopPending")]);
@@ -233,6 +236,7 @@ function banner() {
   if (S.clockOff) b.push([t("bClockOff", Math.round(S.clockOff)), t("bClockFix"), async () => {
     if (await ask(t("askClock"), t("bClockFix"))) pushTime();
   }]);
+  if (langFail) b.push([t("langFail", LANGS[langFail]), t("langRetry"), () => switchLang(langFail)]);
   if (S.info && S.info.defaultPass) b.push([t("defaultPass")]);
   // The bridge's background release check found a newer release: it is never installed on its own.
   if (S.info && S.info.newer && S.page !== "settings") b.push([t("bUpdate", S.info.newer), t("bUpdateGo"), () => {
@@ -286,12 +290,18 @@ setInterval(() => { if (S.page === "status") renderStatus(); }, 1000);
 
 // The language menu: every language in text.js by its own name.
 $("lang").replaceChildren(...Object.entries(LANGS).map(([code, name]) => new Option(name, code)));
-$("lang").onchange = async (e) => {
-  if (await setLang(e.target.value)) {
-    render();
-    emit("lang");
-  } else e.target.value = getLang(); // its file did not load
-};
+// The language menu's switch (also the banner's retry).
+// The menu is disabled while a file loads (its retries take up to ~15 s), so a second pick cannot overtake the first.
+async function switchLang(code) {
+  $("lang").disabled = true;
+  const ok = await setLang(code);
+  $("lang").disabled = false;
+  langFail = ok ? null : code;
+  $("lang").value = getLang();
+  render(); // the banner, and the new language
+  if (ok) emit("lang");
+}
+$("lang").onchange = (e) => switchLang(e.target.value);
 // Leaving the page releases everything held (adjust.js, cam.js listen); coming back polls at once.
 document.addEventListener("visibilitychange", () => {
   emit(document.hidden ? "hide" : "show");
@@ -312,3 +322,5 @@ Promise.race([ready, new Promise((r) => setTimeout(r, LANG_WAIT_MS))]).then(() =
   route();
   ready.then(render);
 });
+// The page script ran: index.html's load watchdog stands down (and hides its message if the script was just slow).
+if (window.oafeLoad) window.oafeLoad.up();

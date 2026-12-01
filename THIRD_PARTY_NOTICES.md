@@ -1,14 +1,14 @@
 # Third-party notices
 
-This project (an unofficial OpenAstroExplorer controller: `firmware/robin/`, `firmware/esp32/`, `app/`, `pages/`, `tools/`,
+This project (an unofficial OpenAstroExplorer controller: `firmware/drive/`, `firmware/link/`, `app/`, `pages/`, `tools/`,
 `hardware/`, `docs/`) builds on the work below. Nothing here is a substitute for the licences themselves: the
 full texts are in the root [`LICENSE`](LICENSE) (GPL-3.0) and [`licenses/`](licenses/) (`LGPL-2.1.txt`,
 `Apache-2.0.txt`, and `OTHER-LICENSES.txt` for the rest). The upstream OpenAstroTracker-Firmware licence is
-[`firmware/robin/LICENSE`](firmware/robin/LICENSE).
+[`firmware/drive/LICENSE`](firmware/drive/LICENSE).
 
 **The project is GPL-3.0-or-later** (root `LICENSE`). Own code uses "or later"; AccelStepper says only "GPL V3", so the
-combined Robin image is effectively GPL-3.0. Upstream OpenAstroTracker-Firmware code is MIT and is combined here under
-GPL-3.0; its files keep their MIT notice (`firmware/robin/LICENSE`). Every other component below (LGPL-2.1+, Apache-2.0,
+combined Drive image is effectively GPL-3.0. Upstream OpenAstroTracker-Firmware code is MIT and is combined here under
+GPL-3.0; its files keep their MIT notice (`firmware/drive/LICENSE`). Every other component below (LGPL-2.1+, Apache-2.0,
 BSD, MIT, public domain) is GPL-3.0-compatible (Apache-2.0 is compatible with GPL-3.0, not with GPL-2.0-only).
 
 Checked on 2026-11-30 against the installed package files (`.pio/libdeps`, `.pio-core/packages`), the link maps
@@ -22,18 +22,18 @@ fetches it but no code from it reaches the image.
 |---|---|---|
 | `robin-firmware.bin` (Robin E3, STM32F103) | own code (GPL-3.0-or-later) + upstream OAT (MIT) + **AccelStepper (GPL-3.0)** + LGPL-2.1+ STM32duino parts + BSD/MIT/Apache parts | **GPL-3.0** |
 | `bridge-firmware.bin` (+ `.sig`) (ESP32-S3 CAM) | own code (GPL-3.0-or-later) + arduino-esp32 (LGPL-2.1+) + ESP-IDF (Apache-2.0 and permissive parts) | **GPL-3.0**; the LGPL core needs a relink path (below) |
-| `app/` page (built into the bridge image) | own JavaScript, HTML, CSS; no libraries | GPL-3.0-or-later |
+| `app/` page (built into the Link image) | own JavaScript, HTML, CSS; no libraries | GPL-3.0-or-later |
 
 ### `robin-firmware.bin`: GPL-3.0 (AccelStepper is GPL-3.0 too)
 
 AccelStepper (Mike McCauley) is offered under **GPL-3.0 or a paid commercial licence**, nothing else. The `robin_e3`
 image links it (`Mount.cpp` plans the RA, DEC, AZ and ALT motion with it), so the image may only be distributed under GPL-3.0, which is the project's licence anyway. The upstream OpenAstroTracker-Firmware v1.14.0 declares the same dependency
-(`waspinator/AccelStepper`), so this is not new with the Robin port. What you must do when you publish
+(`waspinator/AccelStepper`), so this is not new with the Drive port. What you must do when you publish
 `robin-firmware.bin`:
 
 - Say that it is licensed under GPL-3.0 (release notes and this file) and ship [`LICENSE`](LICENSE).
 - Offer the **complete corresponding source**: the repository at the release tag plus the exact library versions the
-  build used (the table below lists them; the `robin_e3` environment in `firmware/robin/platformio.ini` pins exactly
+  build used (the table below lists them; the `robin_e3` environment in `firmware/drive/platformio.ini` pins exactly
   these: AccelStepper 1.64, TMCStepper 0.7.3, U8g2 2.35.30, TinyGPSPlus 1.1.0, esp8266-oled-ssd1306 4.6.2), so the
   source is reproducible. A link to the tagged repository on the release page meets this for as long as it stays up.
 - Keep every copyright notice (this file, `licenses/OTHER-LICENSES.txt`): ST's HAL (BSD-3-Clause), U8g2 (BSD-2-Clause)
@@ -47,7 +47,7 @@ image links it (`Mount.cpp` plans the RA, DEC, AZ and ALT motion with it), so th
 
 - arduino-esp32 (the Arduino core and its WiFi, mDNS, Preferences, Update, LittleFS, FS libraries) is
   **LGPL-2.1-or-later** and statically linked. LGPL section 6 asks that users can modify the library and relink: the
-  full source of the bridge (this repository) and the build recipe (`firmware/esp32/platformio.ini`, PlatformIO with
+  full source of the Link (this repository) and the build recipe (`firmware/link/platformio.ini`, PlatformIO with
   `espressif32@8.0.0`) are public, and any build can be flashed over USB. Ship `licenses/LGPL-2.1.txt`. The in-app
   updater accepts only images signed with the project's release key; that restricts the phone update path, not
   USB flashing, and LGPL-2.1 (unlike LGPL-3.0) has no "installation information" rule.
@@ -55,7 +55,7 @@ image links it (`Mount.cpp` plans the RA, DEC, AZ and ALT motion with it), so th
   is used under Apache-2.0. Keep the permissive notices in this file for FreeRTOS, lwIP, wpa_supplicant, newlib
   and the others listed below.
 - libgcc and libstdc++ are GPL-3.0 **with the GCC Runtime Library Exception**, which allows linking them into
-  any program; no GPL obligation follows from them (same for the ARM toolchain's libgcc in the Robin image).
+  any program; no GPL obligation follows from them (same for the ARM toolchain's libgcc in the Drive image).
 - Espressif's closed-source Wi-Fi, PHY, coexistence and Bluetooth libraries are published by Espressif in
   binary form under Apache-2.0 (repositories `esp32-wifi-lib`, `esp-phy-lib`).
 
@@ -63,15 +63,15 @@ image links it (`Mount.cpp` plans the RA, DEC, AZ and ALT motion with it), so th
 
 | Component | Version | Licence | Copyright | Used for |
 |---|---|---|---|---|
-| This repository (everything outside `firmware/robin/`'s upstream files and the data below) | git tag | GPL-3.0-or-later (root [`LICENSE`](LICENSE)) | the repository's authors | the Robin port, the ESP32 bridge, the phone app, tools, docs |
-| [OpenAstroTracker-Firmware](https://github.com/OpenAstroTech/OpenAstroTracker-Firmware) | v1.14.0 (the `firmware/robin/` tree is a fork) | MIT, [`firmware/robin/LICENSE`](firmware/robin/LICENSE); combined here under GPL-3.0 | (c) 2020 OpenAstroTech | mount control, LX200 command set, menus, the base this firmware grew from |
-| `firmware/robin/src/libs/TimerInterrupt` (in the upstream tree) | as upstream | MIT, `firmware/robin/src/libs/TimerInterrupt/LICENSE` | (c) 2019 Khoi Hoang | AVR only: declared, not linked (`lib_ignore` in `robin_e3`) |
+| This repository (everything outside `firmware/drive/`'s upstream files and the data below) | git tag | GPL-3.0-or-later (root [`LICENSE`](LICENSE)) | the repository's authors | the Drive port, the OAFE Link (ESP32), the phone app, tools, docs |
+| [OpenAstroTracker-Firmware](https://github.com/OpenAstroTech/OpenAstroTracker-Firmware) | v1.14.0 (the `firmware/drive/` tree is a fork) | MIT, [`firmware/drive/LICENSE`](firmware/drive/LICENSE); combined here under GPL-3.0 | (c) 2020 OpenAstroTech | mount control, LX200 command set, menus, the base this firmware grew from |
+| `firmware/drive/src/libs/TimerInterrupt` (in the upstream tree) | as upstream | MIT, `firmware/drive/src/libs/TimerInterrupt/LICENSE` | (c) 2019 Khoi Hoang | AVR only: declared, not linked (`lib_ignore` in `robin_e3`) |
 
 The OpenAstroExplorer (OAE) mechanical design is by OpenAstroTech under **CC BY-NC 4.0**
 ([repository](https://github.com/OpenAstroTech/OpenAstroExplorer)). Nothing of it is redistributed here; the files in
 `hardware/` are own OpenSCAD designs for the camera module, camera arm and focus mount that fit an OAE.
 
-## 2. Robin E3 firmware (`firmware/robin/`, env `robin_e3`)
+## 2. Robin E3 firmware (`firmware/drive/`, env `robin_e3`)
 
 | Component | Version | Licence | Copyright | Used for / status |
 |---|---|---|---|---|
@@ -83,14 +83,14 @@ The OpenAstroExplorer (OAE) mechanical design is by OpenAstroTech under **CC BY-
 | [STM32duino Arduino core (Arduino_Core_STM32)](https://github.com/stm32duino/Arduino_Core_STM32) | 3.0.0 (PlatformIO `framework-arduinoststm32` 4.30000.0) | LGPL-2.1-or-later (`cores/arduino`, `Wire`, `SPI`, `SoftwareSerial`, `EEPROM`, `SrcWrapper`) | (c) Arduino LLC and contributors; STMicroelectronics | Arduino API, timers, UARTs, I2C, flash EEPROM. Linked |
 | STM32F1xx HAL driver (inside the core) | as core | BSD-3-Clause | (c) 2016 STMicroelectronics | peripheral drivers. Linked |
 | STM32F1xx CMSIS device files, CMSIS core headers | as core / `framework-cmsis` 2.60300.0 | Apache-2.0 | (c) STMicroelectronics, Arm Limited | startup code, register definitions |
-| ST USB middleware ("Ultimate Liberty License") | as core | n/a | STMicroelectronics | **not linked** (no USB device code in the map); the Robin's USB is a CH340 serial chip |
+| ST USB middleware ("Ultimate Liberty License") | as core | n/a | STMicroelectronics | **not linked** (no USB device code in the map); the Robin E3's USB is a CH340 serial chip |
 | newlib-nano (`libc_nano`, `libm`) | arm-none-eabi-gcc 12.3.1 toolchain | BSD-style, copyright held by the respective parties | Red Hat, Arm and others | C library. Linked |
 | libgcc, libstdc++ (nano) | GCC 12.3.1 | GPL-3.0 with GCC Runtime Library Exception | Free Software Foundation | compiler runtime. Linked |
 | [TinyGPSPlus](https://github.com/mikalhart/TinyGPSPlus) | 1.1.0 | LGPL-2.1-or-later | (c) 2008-2024 Mikal Hart | GPS parsing. **Declared, not linked** (`USE_GPS` is off). Would apply if enabled |
 | LiquidCrystal, LiquidTWI2 | n/a | n/a | n/a | in `[common]` for upstream's other boards only; not in the `robin_e3` environment |
 | [GoogleTest](https://github.com/google/googletest) | 1.17.0 | BSD-3-Clause | (c) 2008 Google Inc. | host unit tests only (`pio test -e native`); not in any binary |
 
-## 3. ESP32-S3 bridge (`firmware/esp32/`, env `esp32s3cam`)
+## 3. OAFE Link on the ESP32-S3 (`firmware/link/`, env `esp32s3cam`)
 
 | Component | Version | Licence | Copyright | Used for / status |
 |---|---|---|---|---|
@@ -112,18 +112,18 @@ The OpenAstroExplorer (OAE) mechanical design is by OpenAstroTech under **CC BY-
 | libgcc, libstdc++ | xtensa-esp-elf GCC | GPL-3.0 with GCC Runtime Library Exception | Free Software Foundation | compiler runtime. Linked |
 | TJpgDec (in the ESP32-S3 mask ROM, `esp32s3/rom/tjpgd.h`) | R0.01 | ChaN's free licence (`licenses/OTHER-LICENSES.txt`) | (c) 2011 ChaN | decodes the centre crop for autofocus. Code is in the chip, not in the image |
 | Mozilla CA certificate list (ESP-IDF certificate bundle, `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL`) | as ESP-IDF | MPL-2.0 (data) | Mozilla | trust roots for the HTTPS to GitHub and ADS-B hosts. Linked as data |
-| [TweetNaCl](https://tweetnacl.cr.yp.to/) | n/a (algorithm reference) | public domain | Daniel J. Bernstein, Wesley Janssen, Tanja Lange, Peter Schwabe and others | the Ed25519 signature check in `firmware/common/oafe_loader/src/OafeSig.cpp` (built into the bridge and the controller loader) follows its field and group code, verify side only. Own code, no files copied. SHA-512 there is an own implementation of FIPS 180-4 |
-| JPEG encoder (`firmware/esp32/src/core/Jpeg.cpp`) | n/a | own code | n/a | written from ITU-T T.81 (the Annex K tables, IJG-style quality scaling); no third-party source |
+| [TweetNaCl](https://tweetnacl.cr.yp.to/) | n/a (algorithm reference) | public domain | Daniel J. Bernstein, Wesley Janssen, Tanja Lange, Peter Schwabe and others | the Ed25519 signature check in `firmware/common/oafe_loader/src/OafeSig.cpp` (built into the Link and the controller loader) follows its field and group code, verify side only. Own code, no files copied. SHA-512 there is an own implementation of FIPS 180-4 |
+| JPEG encoder (`firmware/link/src/core/Jpeg.cpp`) | n/a | own code | n/a | written from ITU-T T.81 (the Annex K tables, IJG-style quality scaling); no third-party source |
 | GoogleTest | 1.17.0 | BSD-3-Clause | (c) 2008 Google Inc. | host unit tests only |
 
 The only NOTICE file in the installed packages (`libraries/BLE/NOTICE` of arduino-esp32) belongs to the BLE
-library, which the bridge does not use. Not used although the build tree contains them: `esp_https_ota` (the bridge downloads with
+library, which the Link does not use. Not used although the build tree contains them: `esp_https_ota` (the Link downloads with
 `esp_http_client` and writes the OTA partition itself), the `esp_jpeg` encoder.
 
 ## 4. Phone app (`app/`) and the page on GitHub Pages (`pages/`)
 
 Own HTML, CSS and JavaScript; no framework and no third-party library is loaded or copied. The icon
-(`app/icon-180.png`) is generated by `firmware/esp32/tools/make_icon.py`. `pages/loc.html` and `pages/sw.js` are own code.
+(`app/icon-180.png`) is generated by `firmware/link/tools/make_icon.py`. `pages/loc.html` and `pages/sw.js` are own code.
 
 Sources of numbers and formulas in `app/astro.js` and `app/catalog.js` (own code; facts and published algorithms):
 
@@ -150,8 +150,8 @@ numbers). NGC 2000.0 (VizieR VII/118) is not a source: its data is licensed for 
 
 | Data | Licence | How it is used here |
 |---|---|---|
-| **Tycho-2 Catalogue** (Hog et al. 2000, A&A 355, L27; CDS catalogue [I/259](https://cdsarc.cds.unistra.fr/viz-bin/cat/I/259)), from observations by the ESA Hipparcos satellite | **CC BY-NC 3.0 IGO** (stated in the catalogue ReadMe: "License: CC-BY-NC-3.0 IGO"): non-commercial use, credit required, changes must be indicated | `firmware/esp32/tools/make_catalog.py` downloads it and writes `stars.bin` (positions moved to the epoch, magnitudes, 2.0 million stars) for the plate solver; the file is made on the user's PC and copied to the SD card, never committed or attached to a release |
-| **adsb.lol** ADS-B data and API (<https://api.adsb.lol>) | **ODbL 1.0** (database licence, attribution and share-alike apply to the database, not to this program); API terms: free, **500 requests per day per IP without a key** (free keys raise it) | the bridge's experimental Planes list reads it over the hotspot's internet; nothing is stored or redistributed |
+| **Tycho-2 Catalogue** (Hog et al. 2000, A&A 355, L27; CDS catalogue [I/259](https://cdsarc.cds.unistra.fr/viz-bin/cat/I/259)), from observations by the ESA Hipparcos satellite | **CC BY-NC 3.0 IGO** (stated in the catalogue ReadMe: "License: CC-BY-NC-3.0 IGO"): non-commercial use, credit required, changes must be indicated | `firmware/link/tools/make_catalog.py` downloads it and writes `stars.bin` (positions moved to the epoch, magnitudes, 2.0 million stars) for the plate solver; the file is made on the user's PC and copied to the SD card, never committed or attached to a release |
+| **adsb.lol** ADS-B data and API (<https://api.adsb.lol>) | **ODbL 1.0** (database licence, attribution and share-alike apply to the database, not to this program); API terms: free, **500 requests per day per IP without a key** (free keys raise it) | the Link's experimental Planes list reads it over the hotspot's internet; nothing is stored or redistributed |
 | airplanes.live API (<https://api.airplanes.live>) | not verified (their API page refused an automated fetch; the API answers 403 to unregistered clients) | the second, fallback host of the Planes list |
 
 **Credit text for Tycho-2** (README and any page or release note that mentions the plate solver): "This product

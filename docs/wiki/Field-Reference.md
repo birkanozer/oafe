@@ -5,7 +5,7 @@ Every field on the phone page and every setting on the board, in one place. The 
 the settings rows come from the firmware's settings table, the phone page fields from `app/index.html` and the English
 help texts in `app/lang/en.js` (the texts behind the **?** buttons). Do not edit them by hand.
 
-Screens with pictures: [Robin LCD Guide](Robin-LCD-Guide) and [Bridge and Phone Guide](Bridge-and-Phone-Guide).
+Screens with pictures: [Drive LCD Guide](Drive-LCD-Guide) and [Link and Phone Guide](Link-and-Phone-Guide).
 Camera boxes: [Camera and Imaging](Camera-and-Imaging).
 
 ## Contents
@@ -16,7 +16,7 @@ Camera boxes: [Camera and Imaging](Camera-and-Imaging).
 
 ## LCD and board settings
 
-One table in the Robin firmware is the single source of these rows: the LCD's Settings, Network, Level and Motors pages
+One table in the Drive firmware is the single source of these rows: the LCD's Settings, Network, Level and Motors pages
 and the phone's Settings > Setup (level rows), Mount and Network pages are generated from it, so the two always match.
 Values are stored on the board and kept across power cycles; a factory reset (`:XFR#`) goes back to the defaults. On boards
 without an EEPROM chip (flash-emulated: SKR Mini E3 V1.2, Robin Nano V3) a change is written once the mount stands still
@@ -38,7 +38,7 @@ and nothing tracks: one made while tracking is lost if the power goes off first 
 | `minalt` | Settings | Min alt | number | -10 to 30 | 0 | deg |  | The mount refuses GoTos below this height above the horizon, to keep clear of the horizon and obstacles. |
 | `beep` | Settings | Beep | on/off |  | On |  | Off, On | The buzzer on the mount's LCD. |
 | `supply` | Settings | Supply | choice |  | Auto |  | Auto, 12 V, 15 V, 20 V, 24 V | The supply voltage the mount runs on. Auto reads it where the board can; otherwise pick the voltage of your power supply. |
-| `ownwifi` | Network | Own WiFi | choice |  | On |  | Auto, On, Off | The bridge's own WiFi network. On: always up. Auto: only when no saved hotspot is found. Off: never. |
+| `ownwifi` | Network | Own WiFi | choice |  | On |  | Auto, On, Off | The Link's own WiFi network. On: always up. Auto: only when no saved hotspot is found. Off: never. |
 | `lvlalt` | Level | ALT offset | number | -20.00 to 20.00 | 0.00 | deg |  | A trim, in degrees, added to the polar altitude that ALT levels to. Usually 0. |
 | `lvlra` | Level | RA zero | number | -180.0 to 180.0 | 0.0 | deg |  | The angle the sensor reads at RA home. Set by the calibration; change it only to correct the home mark. |
 | `lvltol` | Level | Tolerance | number | 0.05 to 1.00 | 0.10 | deg |  | Levelling counts as done when ALT is within this many degrees of the target. |
@@ -107,8 +107,8 @@ Not settings, but every line the LCD shows on its other screens:
 | Setup | UTC offset | Hours, -12 to +14. |
 | Setup | Latitude, Longitude | Site, degrees and arc-minutes with N/S, E/W. |
 | Setup | Polar alt | Read-only: the latitude without its sign, the polar axis elevation. |
-| Network | Mode | Own WiFi, Hotspot, Connecting, Off, No bridge (silent 5 s). |
-| Network | Name, IP, Clients | The bridge's WiFi name, address and phones on its access point; dBm signal in Hotspot mode. |
+| Network | Mode | Own WiFi, Hotspot, Connecting, Off, No Link (silent 5 s). |
+| Network | Name, IP, Clients | The Link's WiFi name, address and phones on its access point; dBm signal in Hotspot mode. |
 | Drivers | Per axis | `--`, none, test, OK, No UART, No data, Hot, Overtemp, Open A/B/A+B, Short A/B, Reset, Drv err. |
 | Drivers | Footer | `A x% B y% n<samples> G<gstat>` of the selected axis. |
 | Level | Header right | The run going (Homing RA, Levelling, Homing DEC) or the last outcome (OK, Done, Stopped, No sensor, Timeout, No move, Busy, Home RA 1st, Out of range, Calibrate 1st, No DEC sensor). |
@@ -153,7 +153,7 @@ enforces them.
 | Home + level | Level offer | Homes RA by gravity (counterweight down), then levels ALT so the polar axis stands at the polar altitude. The mount must be idle. It needs the level sensor. |  |
 | Skip | Level offer | Go on without homing and levelling. Use it when the mount is already set up. |  |
 | Finish | Pick a star | Ends the alignment. One star is enough; the second one only shows how good the alignment is. |  |
-| Solve & Sync | Centre it | Plate solving: the camera takes a picture, the bridge finds its stars in the catalog and works out where the telescope really points, then syncs the mount. It needs the star catalog and a few stars in view. |  |
+| Solve & Sync | Centre it | Plate solving: the camera takes a picture, the Link finds its stars in the catalog and works out where the telescope really points, then syncs the mount. It needs the star catalog and a few stars in view. |  |
 | SYNC | Centre it | SYNC tells the mount that what it points at right now is this object. It corrects the mount's idea of its position and does not move it. |  |
 | N / S / E / W pad | Centre it | Hold a button to move the mount; it stops when you let go. N, S, E, W are sky directions. The speed is chosen below. |  |
 | Speed | Centre it | Speed of the direction buttons: Guide is the slowest (fine nudges), then Center and Find, and Max for crossing the sky. | choice |
@@ -222,9 +222,9 @@ enforces them.
 | Autoguiding | Autoguiding | Autoguiding watches a star and corrects the mount's tracking with tiny RA and DEC pulses, so the star stays on the same pixel in long exposures. |  |
 | Guide from | Autoguiding | Where the guider gets its pictures: short exposures of its own, or the frames of the running imaging session. | choice |
 | Exposure for calibration and short exposures (s, 0.1–10) | Autoguiding | Exposure of the guide pictures and of the calibration, 0.1 to 10 s. A star must be clearly visible in it. | 0.1 to 10, step 0.1, default 2 |
-| Calibrate | Autoguiding | Calibration: the mount nudges RA and DEC so the bridge learns which way and how far the star moves per pulse. Do it once on a star field with tracking on, and again after turning the camera. |  |
+| Calibrate | Autoguiding | Calibration: the mount nudges RA and DEC so the Link learns which way and how far the star moves per pulse. Do it once on a star field with tracking on, and again after turning the camera. |  |
 | Start guiding | Autoguiding | Starts correcting. Calibrate first. Any STOP, GoTo or move ends guiding. |  |
-| Use as DEC backlash | Autoguiding | Stores the backlash the calibration measured in the Robin's DEC backlash setting (GoTos and jogs). |  |
+| Use as DEC backlash | Autoguiding | Stores the backlash the calibration measured in the Drive's DEC backlash setting (GoTos and jogs). |  |
 | RMS line | Autoguiding | Guiding error (RMS): the typical wobble of the star in arc-seconds, in RA, in DEC and together. Smaller is better. |  |
 | Guide graph | Autoguiding | The star's offset over the last 60 frames: solid line RA, dashed line DEC. A flat line near the middle is good guiding. |  |
 | Guide settings | Guide settings | Fine tuning of the guider. The defaults are a good start. |  |
@@ -283,7 +283,6 @@ enforces them.
 | Telescope focal length (mm) | 1 · Telescope | The telescope's focal length, printed on the tube (700 mm for the 76/700). | 100 to 5000 |
 | Aperture (mm) | 1 · Telescope | The main mirror or lens diameter (76 mm). Used for the exit pupil and the f-ratio. | 20 to 500 |
 | New telescope | 1 · Telescope | Starts empty: deletes the eyepieces, Barlows and presets so you can enter another telescope. |  |
-| Stock kit | 1 · Telescope | The stock kit's lists, presets and settings again. |  |
 | Eyepiece (mm) | 2 · Eyepieces and Barlows | Focal length printed on the eyepiece, mm. | 2 to 60 |
 | Apparent field (°, optional) | 2 · Eyepieces and Barlows | Apparent field of the eyepiece in degrees (Plössl about 50°). Leave empty when not known. | 20 to 120, e.g. 50 |
 | Factor (2 = 2× Barlow, 0.5 = reducer) | 2 · Eyepieces and Barlows | 2 for a 2× Barlow, 3 for 3×, 0.5 for a 0.5× reducer. No Barlow is always there. | 0.2 to 6 |
@@ -299,15 +298,15 @@ enforces them.
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| Bridge firmware |  | The version of the bridge firmware, the ESP32 that serves this page. |  |
-| Link |  | How this page reaches the bridge: through its own WiFi or through a phone hotspot. |  |
-| Address |  | The address of the bridge on the network, for example to type into a browser. |  |
-| WiFi name |  | The name of the WiFi network the bridge is on. |  |
-| Hotspot link |  | Whether the bridge is connected to a phone hotspot, and the signal if so. |  |
-| Phone hotspots | Phone hotspots | Hotspots the bridge may join, so it can reach the internet for updates, the star catalog and planes. |  |
+| OAFE Link |  | The version of OAFE Link, the firmware of the ESP32 that serves this page. |  |
+| Connection |  | How this page reaches the Link: through its own WiFi or through a phone hotspot. |  |
+| Address |  | The address of the Link on the network, for example to type into a browser. |  |
+| WiFi name |  | The name of the WiFi network the Link is on. |  |
+| Hotspot connection |  | Whether the Link is connected to a phone hotspot, and the signal if so. |  |
+| Phone hotspots | Phone hotspots | Hotspots the Link may join, so it can reach the internet for updates, the star catalog and planes. |  |
 | Phone hotspot name | Phone hotspots | The name of your phone's hotspot, exactly as it shows on the phone. | up to 32 characters |
 | Hotspot password (empty for an open hotspot) | Phone hotspots | The hotspot's password. Leave empty for an open hotspot. | up to 63 characters |
-| Own WiFi password (8 or more characters) | Own WiFi | The password of the bridge's own WiFi, 8 or more characters. Change it from the default. | up to 63 characters, at least 8 |
+| Own WiFi password (8 or more characters) | Own WiFi | The password of the Link's own WiFi, 8 or more characters. Change it from the default. | up to 63 characters, at least 8 |
 
 ### Settings > SD card
 
@@ -315,32 +314,32 @@ enforces them.
 | --- | --- | --- | --- |
 | Card size and free space |  | Size and free space of the SD card, where pictures, sessions and the star catalog live. |  |
 | Format card… |  | Erases the whole card and formats it. Everything on it is lost, so copy what you need first. |  |
-| Folder check |  | What the bridge found and repaired in the card's folders when it started. |  |
+| Folder check |  | What the Link found and repaired in the card's folders when it started. |  |
 | Star catalog (plate solving) | Star catalog (plate solving) | The star catalog is what plate solving matches its pictures against. It lives on the SD card. |  |
 | Catalog on the card | Star catalog (plate solving) | How many stars the catalog holds, down to which magnitude (smaller number = brighter), and its size. |  |
-| Catalog file (stars.bin) | Star catalog (plate solving) | A stars.bin made on a PC with firmware/esp32/tools/make_catalog.py. | file |
-| Upload to the card | Star catalog (plate solving) | Sends the chosen stars.bin to the bridge's card in small pieces. The old catalog stays until the new one is complete and checked. |  |
-| Build from Tycho-2 | Star catalog (plate solving) | The bridge downloads Tycho-2 from CDS over the joined hotspot (about 160 MB) and writes stars.bin itself. |  |
+| Catalog file (stars.bin) | Star catalog (plate solving) | A stars.bin made on a PC with firmware/link/tools/make_catalog.py. | file |
+| Upload to the card | Star catalog (plate solving) | Sends the chosen stars.bin to the Link's card in small pieces. The old catalog stays until the new one is complete and checked. |  |
+| Build from Tycho-2 | Star catalog (plate solving) | The Link downloads Tycho-2 from CDS over the joined hotspot (about 160 MB) and writes stars.bin itself. |  |
 | Cancel the build | Star catalog (plate solving) | Stops the build and deletes what it downloaded. |  |
 
 ### Settings > Update
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| This bridge / latest release |  | The bridge firmware you run now, and the newest release found on GitHub. |  |
-| Update channel |  | Stable gets the tested releases. Beta also gets test versions (pre-releases) before they become stable. The Robin's update follows the same channel. Going back to Stable never installs an older version on its own. |  |
-| Check for update |  | Asks GitHub for the newest release. The bridge needs internet through a hotspot. |  |
-| Install |  | Downloads the new release, checks its signature and installs it. The bridge restarts when the mount stands still. |  |
-| updOlder |  | Installs the latest stable release although this bridge runs a newer beta. Asks first. |  |
+| This Link / latest release |  | The OAFE Link firmware you run now, and the newest release found on GitHub. |  |
+| Update channel |  | Stable gets the tested releases. Beta also gets test versions (pre-releases) before they become stable. The Drive's update follows the same channel. Going back to Stable never installs an older version on its own. |  |
+| Check for update |  | Asks GitHub for the newest release. The Link needs internet through a hotspot. |  |
+| Install |  | Downloads the new release, checks its signature and installs it. The Link restarts when the mount stands still. |  |
+| updOlder |  | Installs the latest stable release although this Link runs a newer beta. Asks first. |  |
 | Update from files (offline) | Update from files (offline) | For updating without internet: choose the two release files from a computer, then Upload. |  |
-| Bridge firmware (bridge-firmware.bin), page included | Update from files (offline) | The bridge firmware file from the release: bridge-firmware.bin. | file |
-| Its signature (bridge-firmware.bin.sig) | Update from files (offline) | The signature file that goes with it, bridge-firmware.bin.sig. The bridge refuses files that are not signed. | file |
-| Robin firmware | Robin firmware | The firmware of the Robin (the controller board). The bridge updates it: the Robin restarts into its loader, takes the signed release and restarts. Custom builds and a Robin without the loader are updated with the installer. |  |
-| Check for update | Robin firmware | Asks GitHub whether the latest release has a newer Robin firmware. The bridge needs internet through a hotspot. |  |
-| Install on the Robin | Robin firmware | Saves every Robin setting to the card, then installs the firmware and compares the settings afterwards. The mount cannot move meanwhile. |  |
-| Bridge firmware (bridge-firmware.bin), page included | Robin firmware | Without internet: choose the release's robin-<board>-firmware.bin and its .sig, save them to the card, then install from the card. | file |
-| Its signature (bridge-firmware.bin.sig) | Robin firmware | Without internet: choose the release's robin-<board>-firmware.bin and its .sig, save them to the card, then install from the card. | file |
-| Restore Robin settings | Restore Robin settings | Writes a settings backup from the card back to the Robin. Backups are saved to /OAFE/BACKUP before every Robin update. |  |
-| Backup | Restore Robin settings | Writes a settings backup from the card back to the Robin. Backups are saved to /OAFE/BACKUP before every Robin update. | choice |
-| Restore | Restore Robin settings | Writes a settings backup from the card back to the Robin. Backups are saved to /OAFE/BACKUP before every Robin update. |  |
+| OAFE Link firmware (bridge-firmware.bin), page included | Update from files (offline) | The OAFE Link firmware file from the release: bridge-firmware.bin. | file |
+| Its signature (bridge-firmware.bin.sig) | Update from files (offline) | The signature file that goes with it, bridge-firmware.bin.sig. The Link refuses files that are not signed. | file |
+| OAFE Drive | OAFE Drive | OAFE Drive, the firmware of the controller board. The Link updates it: the board restarts into its loader, takes the signed release and restarts. Custom builds and a board without the loader are updated with the installer. |  |
+| Check for update | OAFE Drive | Asks GitHub whether the latest release has a newer OAFE Drive. The Link needs internet through a hotspot. |  |
+| Install on the Drive | OAFE Drive | Saves every Drive setting to the card, then installs the firmware and compares the settings afterwards. The mount cannot move meanwhile. |  |
+| OAFE Link firmware (bridge-firmware.bin), page included | OAFE Drive | Without internet: choose the release's robin-<board>-firmware.bin and its .sig, save them to the card, then install from the card. | file |
+| Its signature (bridge-firmware.bin.sig) | OAFE Drive | Without internet: choose the release's robin-<board>-firmware.bin and its .sig, save them to the card, then install from the card. | file |
+| Restore Drive settings | Restore Drive settings | Writes a settings backup from the card back to the Drive. Backups are saved to /OAFE/BACKUP before every Drive update. |  |
+| Backup | Restore Drive settings | Writes a settings backup from the card back to the Drive. Backups are saved to /OAFE/BACKUP before every Drive update. | choice |
+| Restore | Restore Drive settings | Writes a settings backup from the card back to the Drive. Backups are saved to /OAFE/BACKUP before every Drive update. |  |
 <!-- /generated:web-fields -->

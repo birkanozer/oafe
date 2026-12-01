@@ -131,14 +131,14 @@ PETG, 0.2 mm layers, 0.4 mm nozzle, 4 perimeters, 30 % infill, no supports. Blac
 possible: the inside of the cup must not reflect. Print orientation (`print_pose=true`):
 
 - **collar**: ring axis vertical, flat on the bed. Hinge tab, hub, stop and magnet pockets face up.
-  The hinge nut slot and the pinch nut pocket are 5.8 mm bridges (slow, fan on); the pinch nut pocket
+  The hinge nut slot and the pinch nut pocket are 5.8 mm Links (slow, fan on); the pinch nut pocket
   is open at the top.
 - **arm**: **lying on its side** on the face with the ESP32 plate and zip-tie slots (all features are
   flush with that plane). The Z marks and labels are on the top face. The dovetail flare, the stop lug
   and the foot chamfers are 45 degrees, so no supports. The magnet pocket and the axle hole are
   horizontal in this pose: ream them if the first layers squish them.
 - **cup**: skirt end on the bed, axis vertical. The nut slots are open at the top. The floor under the
-  carrier bore is an 8 mm bridge (slow, fan on). The dovetail groove runs vertically.
+  carrier bore is an 8 mm Link (slow, fan on). The dovetail groove runs vertically.
 - **carrier**: flipped, FPC-groove face on the bed, nose up. The module pocket opens upward.
 
 Fit tests: print the carrier and cup first and check the carrier floats freely; print a short piece of

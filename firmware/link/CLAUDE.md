@@ -1,0 +1,232 @@
+# CLAUDE.md (firmware/link/)
+
+OAFE Link (ESP32-S3 CAM): phone hotspot or own access point, plain HTTP app + WebSocket `/ws` + TCP :4030, one arbiter
+in front of the Robin E3's USART2. Design: `docs/architecture.md` §6, `plans/bridge-webui/design.md` §5-§6 (rulings
+in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 project (GPL-3.0-compatible code only, with its notice).
+
+## Layout
+
+- `src/core/` pure C++17, no Arduino includes, host-tested: framer, `ReplyShape`, `Arbiter`, `XnPoller`,
+  `WifiPolicy` (+ `JoinCycle`: scan and join rounds, auto-join beside the access point), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
+  `JsonLite`, `HttpCache` (If-None-Match against an ETag), `ClockSync` (the Drive's clock from SNTP when no phone sets it), `SdApi`, `SdCheck` (the card's folder check and repair at mount, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Tycho`
+  (Tycho-2 records to `stars.bin` exactly as `make_catalog.py`: fields, proper motion, tiles, order, header; gzip
+  header; tile ranges for the assembly), `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
+  commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Planes` (ADS-B reader, look angle, `/api/planes` bodies), `PlaneTrack` (the Link's own
+  GoTos to a plane and their end rules), `Session` (session body, ids, OV5640 timing), `Stack` (alignment, accumulation, darks, demosaic, stretch), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
+  `/api/guide` bodies), `FocusStepper` (half-step ramp, focus backlash take-up), `RobinFw` (the controller update: `:XNV#`, asset names, offer and refusals, settings backup and diff,
+  `/api/robin/update` body, the settings restore plan and backup list; the loader protocol itself is the shared
+  `firmware/common/oafe_loader`, also built here), `Console` (the USB console's line reader, parser, help, log ring),
+  `FocusApi` (local `:F...` answers, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
+  fit, `/api/focus/auto` bodies), `Solve` (precession as astro.js, LX200 text, the `stars.bin` reader, the triangle
+  matcher, polar axis from two solves, `/api/cam/solve` bodies), `Optics` (telescope, eyepieces, Barlows, the presets and
+  the active one, camera settings, the OPT2 migration, the derived pixel scale and field, the solver's scale window,
+  FITS optics cards, `/api/optics` bodies). New
+  logic goes here first, with a test.
+- `src/net/` ESP32 glue: `Wifi` (STA/AP/mDNS, saved hotspots in NVS), `Http` (esp_http_server, `/api/*`, the page from flash), `Ws`, `Tcp4030`,
+  `Update` (`/api/update`: signed uploads, GitHub release downloads in their own task, the background release check, `fetchUrl` for other HTTPS files), `NetView` (state shared with
+  the httpd task), `Planes` (switched off for now by `cfg::kPlanesOn` / `OAFE_PLANES`: routes 404, no task; ADS-B fetch task over HTTPS with its daily request budget, `GET`/`POST /api/planes`, `POST /api/planes/track`, the tracker's
+  loop side), `Sntp` (SNTP once the station has an address), `Outbound` (the one outbound HTTPS socket slot the GitHub download, the catalog fetch and the planes fetch share),
+  `Console` (the USB console on `Serial`, polled by the loop, a few bytes a pass; left out of `OAFE_SESSIONTEST` /
+  `OAFE_CARDDUMP`, which read the port themselves), `Log` (`blog::printf`: the USB log plus a ring for the console),
+  `TlsMem` (mbedTLS's allocator: big blocks to PSRAM; the heap numbers for logs and `status`).
+- `src/hw/` `RobinUart` (owned by `RobinUpdate` during a controller update), `RobinUpdate` (controller updates through
+  the OAFE loader in their own task: GitHub download, uploads to `/OAFE/FIRMWARE`, settings backup, `:XNB#`, the loader
+  session; `GET/POST /api/robin/update`), `Sd` (microSD task: probe, mount, the folder check at every mount, format, capture files, jobs
+  for sessions; `GET /api/sd`, `POST /api/sd/format`), `Catalog` (the star catalog: piece uploads in the httpd task, the
+  Tycho-2 build in its own task (download, ROM tinfl gunzip, parse, temp files, assembly), the swap through `sd::job`;
+  `/api/catalog`, `/api/catalog/upload`), `Session` (imaging sessions: RAW exposures in the camera task, FITS to the card, the stack
+  task; `/api/cam/session`, `/api/cam/stack`, `/api/cam/file`),
+  `Cam` (camera task: esp32-camera init, settings, MJPEG live view server on :81, captures; `/api/cam`), `Focus`
+  (focus motor: esp_timer steps, NVS position task, `GET/POST /api/focus`), `Autofocus` (its own task: sweep, frames from
+  `cam::grabJpeg`, ROM JPEG decode of the centre crop, `GET/POST /api/focus/auto`), `Guide` (autoguider task: frames
+  from the session or its guide loop, calibration and settings in NVS, `GET/POST /api/guide`), `Solve` (its own task: plate solve
+  and polar alignment, the RAW exposure through the camera task, the catalog through `sd::job`, its LX200 commands
+  through the loop; `GET/POST /api/cam/solve`), `Optics` (the optics settings in NVS, `OPT3`, an `OPT2` copy migrated at boot, saved by a short task of its own;
+`optics::get()` / `scale()` for any task; `GET/POST /api/optics`, refusing a pixel scale change while a session, solve
+  or guiding runs). `src/main.cpp` wires it all in the loop task (the Link's own commands,
+  guide pulses and the one `:XU#` poll go out there).
+- `src/selftest/` the on-device self-test, built only with `-DOAFE_SELFTEST` (Commands); never part of a release.
+- `include/BridgeConfig.hpp` the one place the code reads pins and tunables from (`cfg::k...`, compile-time: rebuild and
+  flash); pins come from `include/boards/<board>.hpp` (picked by `OAFE_BRIDGE_BOARD` in `include/BridgeBoard.hpp`), user
+  options from `include/Configuration_bridge.hpp` (+ the git-ignored `Configuration_bridge_local.hpp`). Pure C++, so the
+  native tests build it. Pin changes go to `docs/wiring.md` too. Protocol facts (31-char LX200, `:XN` limits) stay
+  with their code.
+- `test/test_core/` GoogleTest. `tools/` `embed_app.py` (+ `app_bundle.py`, tested by `tools/tests/test_app_bundle.py`), `make_icon.py` (writes `app/icon-180.png`), `make_catalog.py` (`stars.bin` and its `.sha256` from Tycho-2), `make_tycho_fixture.py` (the `core/Tycho` test fixture), `patch_xmc_bootloader.py`. `spike/` is the throwaway bench
+  sketch, never merged into `src/`.
+
+## Commands
+
+Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless noted.
+
+- Native tests: put `../../.tools/mingw64/bin` on PATH first, then `pio test -e native` (`-Wall -Wextra -Werror`).
+- Build: `pio run -e esp32s3cam`. The whole gate is `bash tools/gate.sh` from the repo root.
+- Flash: `pio run -e esp32s3cam -t upload` over the board's own native USB port (it shows up as a COM port, no UART
+  chip). Unplug the link cable first: it carries 15 V (README safety note).
+- **Self-test** (`src/selftest/`, compiled only with `-DOAFE_SELFTEST`; empty otherwise): from `firmware/link/`,
+  `PLATFORMIO_BUILD_FLAGS=-DOAFE_SELFTEST pio run -e esp32s3cam -t upload --upload-port COMx`. About 8 s after boot its
+  task drives the running Link over loopback (every HTTP route, POST refusals, `/ws` handshakes and keepalive, live
+  view :81, captures, SD file I/O and a **format of the card**, focus over HTTP/LX200, the arbiter with no Drive,
+  autofocus, its STOPs, one HTTPS session to api.github.com with the camera up when a hotspot is joined, else a skip note)
+  and prints `ST PASS|FAIL <name> <detail>`; `ST HEALTH` (internal heap, PSRAM, stack marks) every
+  5 s, then `ST SUMMARY` every 5 s and the whole table every 30 s, `ST DONE` after a 2-minute leak watch (~6 min in all).
+  `prev=[...]` on the START/SUMMARY lines is the previous run's breadcrumb (RTC memory, survives an esptool reset):
+  last result, last health print vs a 1 s timer tick (print far behind tick = only the USB log stalled), longest print.
+  Needs the access point up (Own WiFi On, the default) and no Drive (`:GVP#` must time out). It moves the focus motor
+  and leaves its counter where it found it. `-DOAFE_SESSIONTEST` (`src/selftest/SessionRun.cpp`, add
+  `-DOAFE_SESSIONTEST_QUICK` for one short run) waits for a `go` line on the serial port (a reboot never reformats),
+  then formats the card, checks the session interlocks, a stop, 8 s and 20 s sessions, a capture and the restored
+  camera settings, formats again, runs a fixed list of imaging sessions, dumps each stack preview as `SR JPG` hex lines
+  and leaves the sessions on the card (`SR DONE`). Add `-DOAFE_SESSIONTEST_NOFORMAT` and it never formats (its `format()`
+  refuses): it lists `/OAFE/RAW`, `/OAFE/STACK`, `/OAFE/DARK`, streams the live view 60 s, runs the long-exposure ladder
+  (5-50 s, x1 and x4, target `NIGHTTEST`) and lists the card again; with `-DOAFE_SESSIONTEST_DARKCHECK` too, a short
+  level check, a dark session and a light one that subtracts it; with `_FILECHECK`, full-size downloads; with `_CLEANUP`, it removes only the
+  bench's own `*_NIGHTTEST_*` folders and stacks (and the bench's 0.5 s master dark), then checks one colour JPEG. Use these on a card that holds real sessions. `-DOAFE_CARDDUMP` (`src/selftest/CardDump.cpp`) copies the card's
+  `/OAFE` and `/DCIM` to the PC read-only: `ls`, then `get <path>` (raw bytes framed by `BEGIN <size>` and
+  `END <crc32>`, about 0.75 MB/s). Flash the normal build afterwards. Read it with pyserial (serial-read trap below), e.g. log every line until
+  `ST DONE`. Flash the normal build (no flag) afterwards.
+- The phone page is part of the firmware: `tools/embed_app.py` (a PlatformIO pre-script) builds it from `app/` with
+  `tools/app_bundle.py` into `.pio/build/esp32s3cam/generated/app_assets.hpp` at each build (a file type it does not
+  know fails the build: add it to `TYPES` in `app_bundle.py`), plus a plain copy of the served tree in
+  `generated/app_dist/` (`python tools/wiki_shots/serve.py <that dir> 8790 <xcl file>` serves it with the mock API
+  for a browser check). `Http.cpp` serves that table from flash; `/update` is a built-in uploader that works even
+  when the page is broken. Phones install signed release images only: the Link downloads them from GitHub over a
+  joined hotspot, or the phone uploads the `.bin` with its `.sig` (`/api/update?target=app&sig=<hex>`); no PC needed
+  after the first flash. A locally built `firmware.bin` is unsigned: flash it over USB (or sign it with the release key). LittleFS stays mounted for data only (formatted on a failed mount: it holds nothing precious).
+
+## Rules and traps
+
+- **Bundler rule.** The Link serves the page as ONE script built from the module graph of `app/` (`tools/app_bundle.py`):
+  each module a function scope, so only these forms work, one per line at column 0 with double quotes:
+  `import { a, b as c } from "./x.js";`, `import * as X from "./x.js";`, `import x from "./x.js";`,
+  `import "./x.js";`, `export const|function|async function|class NAME`, `export default <expr>`, and the one
+  `import("./lang/" + l + ".js")` or `import("./lang/" + l + ".js" + q)` (language files stay separate,
+  content-hashed; `q` is the retry query). Anything else fails the build: `export let/var` (no live bindings),
+  `export const a = 1, b = 2`, `export { }`, `export *`, an import/export not at the start of its line, multi-line
+  imports, bare specifiers, `import.meta`, top-level await, cycles, a named import the module does not export, a `.js`
+  the page never imports. `app/fresh.js` holds the `"@PAGE_FINGERPRINT@"` string the build replaces. Static files:
+  ETag (SHA-256 of the raw bytes) + 304; hashed names immutable, index.html no-cache, manifest and icon 7 days; an
+  unknown `/app.*.js` (a shell from another build) gets a stub that refreshes the shell once. index.html's inline
+  watchdog (`window.oafeLoad`) shows a Reload message unless `app.js` calls `oafeLoad.up()` within 8 s.
+- **Reply-shape rule.** Every command a client may send needs a `ReplyShape` row (`core/ReplyShape.cpp`), so the arbiter
+  knows when the Drive's reply ends and whether the command moves anything (a STOP drops motion commands). An unknown
+  `:X…` command is `Hash`, any other unknown command is `Unknown` (ends on `#` or 150 ms of silence). A command the app
+  sends with no row fails `ReplyShapeTest.EveryAppCommandKnown`: add the row, with the firmware's reply form
+  (`firmware/drive/src/core/meade/`).
+- **Threading rule.** The arbiter, framers, poller and WiFi glue run only in the Arduino loop task. The httpd task
+  (esp_http_server: pages, `/api/*`, WebSocket frames) hands bytes over through queues and one pending-request slot
+  (`net/Ws`, `net/Http`); never call the arbiter or `wifi::*` from it. Keep a loop pass under 5 ms (STOP latency).
+- **Serial-read trap.** Opening the board's USB serial port with DTR/RTS asserted resets it or drops it into download
+  mode. With pyserial set `dtr`/`rts` to False before opening (`s = serial.Serial(); s.port = ...; s.dtr = False;
+  s.rts = False; s.open()`).
+- **XMC bootloader patch.** This board's 16 MB XMC-type flash (JEDEC 20 70 18) makes the stock IDF bootloader boot-loop
+  ("XMC flash startup fail"). `tools/patch_xmc_bootloader.py` patches the built `bootloader.bin` (needs `dio` flash mode)
+  and fails the build when its byte pattern is not found exactly once, e.g. after a platform upgrade: update the pattern,
+  never skip the patch. `platform` is pinned to `espressif32@8.0.0`.
+- **Partitions.** `partitions_8mb.csv` (two 3 MB OTA slots + 1.9 MB LittleFS) on 16 MB flash; it can grow.
+- **No GPIO 17/18/43/44.** Camera data and the ROM boot log (it would reach the Drive). See `BridgeConfig.hpp`.
+- **Signed images only.** Every image reaches the OTA slot through `net/Update`'s `Writer` (hash while writing,
+  `imagesig::verifyDigest` against `cfg::kReleasePubKey`, then `Update.end`). A new way to install an image must use
+  it. The private key lives outside the repo (`~/.oae-keys/`, `tools/sign_release.py`); never commit it.
+- **Sockets.** lwIP has 16 (`CONFIG_LWIP_MAX_SOCKETS`, fixed in the prebuilt core), all spoken for: httpd
+  `kHttpMaxSockets` (5) + 3, :4030 listener + 2 clients + one refused, live view listener + viewer + one refused, and one
+  outbound HTTPS client (`net/Outbound`: the GitHub update download or check, a catalog build file or the planes
+  fetch, one at a time; the next gets `busy`). SNTP, DNS and mDNS use lwIP pcbs; guiding and plate solving open none; a `GET /api/cam/file` download
+  keeps its httpd session. A new server or client slot must take its sockets from one of these.
+- **Internal RAM and TLS.** Internal RAM is what runs out first (task stacks, camera DMA, WiFi and lwIP buffers,
+  httpd), PSRAM has megabytes. The prebuilt core's mbedTLS is built for internal RAM only, so `net/TlsMem::begin()`
+  (first in `setup()`, before WiFi) replaces its allocator: blocks of `cfg::kTlsPsramFrom` or more from PSRAM first.
+  Keep it that way: no second allocator, no `esp_tls`/mbedTLS option that pins buffers internal. Every outbound
+  HTTPS session goes through `net/Update` `open()` (or Planes' own client) and logs `heap tls open` / `tls up (session
+  low N)`; a failure that is an allocation (`updapi::tlsNoMemory` or `tlsmem::fails()` grew) reports `tlsmem`, never
+  `net`. A task that writes flash or NVS (`oafe_gh`, `oafe_cat`, `oafe_rfw`, guide, focus, optics, the NVS savers)
+  keeps an internal stack; a PSRAM stack (`xTaskCreatePinnedToCoreWithCaps`) only for a task that never does. A TLS
+  session puts ~40 KB of short-lived blocks in PSRAM: the session RAW buffer's one 4.9 MB block must still fit, so keep
+  long-lived PSRAM allocations small. A new internal-RAM user of more than a few KB states its size and is checked
+  against the boot log's `heap tasks up` / `cam ready` lines and the self-test's `tls.github` margin.
+- **Photos at the sensor's best.** Every photo the Link keeps (session frames, captures, test frames left on the
+  card) uses the sensor's largest frame and the most bits the board carries, by default in the code, never a setting:
+  the frame size and quality in `/api/cam` are the live view's only. OV5640 here: the driver's 2560x1920 (2556 stored
+  in RAW, 3 invalid columns), 8-bit RAW (the DVP wires D9..D2; a packed RAW10 mode was not tested), JPEG captures from
+  quality 4 and coarser only on overflow. A limit that keeps a photo below the sensor's 2592x1944 / 10 bits is reported, never silent
+  (`docs/architecture.md` "Photo rule").
+- **Imaging sessions own the camera and the card while they run.** `hw/Session` runs the exposures inside the camera
+  task (deinit, RAW re-init, back to the live view setup), writes through `sd::job` (the SD task runs it) and stacks in
+  its own task; captures, autofocus, camera settings, live view, format and updates are refused or wait
+  (`session::busy()`); a new stop path for imaging goes through `POST /api/cam/session {"stop":true}`. The 4.9 MB RAW
+  frame buffer needs one free PSRAM block: keep long-lived PSRAM allocations small.
+- **A plate solve holds the camera for its exposure.** `hw/Solve` asks the camera task for one RAW frame
+  (`session::snapStars`, live view restored on every path); sessions, autofocus and captures are refused while it
+  runs and it is refused while they run (a `"source":"session"` solve only reads the session's last stars). Its LX200
+  commands go one at a time through `solve::nextCommand` in the loop (replies by `Poll::Solve`, a reply cap ends in
+  `solve::noReply`); a new one needs its `ReplyShape` row. Every STOP (`Arbiter::stops` changes) ends a solve or polar
+  run; a new stop path must call `solve::stop()`.
+- **Camera task owns the sensor.** Only `hw/Cam`'s task calls `esp_camera_*` and `sensor_t` functions; handlers
+  leave requests for it. Captures go to the card through the SD task (`sd::reserveCapture` / `submitCapture`);
+  autofocus gets its frames only through `cam::grabJpeg` (a PSRAM copy the camera task hands over).
+- **WebSocket control frames are ours.** `/ws` is registered with `handle_ws_control_frames`: the server no longer answers
+  PING/CLOSE, `net/Ws` does, and any frame (pong included) stamps the slot. The loop pings every `kWsPingMs` and kicks
+  a client silent for `kWsPongTimeoutMs` (arbiter disconnect once, then shutdown frees the slot).
+- **The Link's own commands** go as client 0 only while the arbiter is idle, one at a time, STOP first; `main.cpp`'s
+  `Poll` kind routes each reply back (a new Link command needs one). They are: the `:XN` polls, the one `:XU#` poll,
+  guide pulses (`:Mg`), plane-track `:Sr`/`:Sd`/`:MS`, the plate solver's `:GR`/`:GD`/`:Sr`/`:Sd`/`:CM`/`:XCA0`/`:GX`/
+  `:XGT`/`:MXr`/`:MAL` and the SNTP clock set (`:GG#`, `:SC`, `:SL`; `core/ClockSync`, once per boot, never over a clock
+  a client or the LCD set, nor under a Sync; not while the mount tracks or moves). A plane track or a polar run ending for its own reason
+  writes `:Q#` at once from the loop (`planes::takeStop`, `solve::takeStop`; it also halts the focus, as every `:Q#`):
+  a STOP never waits for the idle gate.
+- **The loop never waits for the guider's mutex** (`hw/Guide`: the guide task holding it can be preempted by the camera
+  task): `guide::running()` is a flag, `stop()` is left for the next holder, `ask()`/`confirm()` only try it and
+  `guide::settle()` (every pass) hands over a pulse answer held back.
+- **One `:XU#` sender.** Only `XnPoller::nextUi` sends `:XU#` (every second; the update gate's `RobinMotion`). A module
+  that needs the mount state newer than its own trigger (guide pulse, plane update, clock push, polar RA turn) waits for
+  it (`xuWanted` in `main.cpp`, `XnPoller::uiNow` sends the poll at once) and gets the reply of the poll that went out
+  after it asked; never add a second `:XU#` sender.
+- **`:XN` is the Link's.** Clients are refused `:XN…`; the Link sends its own polls only between client commands.
+- **Guiding stops on every STOP and every move.** Any client `:Q...`, GoTo, park, home, jog, manual slew, step move,
+  level run or `:MT0#` ends guiding at submit (`Arbiter::setWatch` -> `core/Guide guideStopReason`) and drops the
+  Link's queued pulses (`Arbiter::dropMotionOf(0)`); a new way to move the mount must reach `guideStopReason` (an
+  `isMotion` row does). Pulses go only after an `:XU#` answer says Tracking, as the Link's own commands between
+  client commands; the guide loop is a session job (`session::startLoop`), so the camera interlocks hold for it.
+- **Guide-pulse backlash is the Link's.** `core/Guide guideDecTakeUp` adds the calibrated DEC backlash to a DEC pulse
+  that reverses the last one; the Drive never lengthens a pulse (its own backlash model only books the guide steps). A
+  second compensation on either side would double it.
+- **Focus is the Link's.** With `kFocusOnBridge` the arbiter's `LocalResponder` answers every `:F...` and `:MXf`
+  (effect at submit, reply in the client's order) and `:Q#` stops the focus; they never reach the Drive. The motor
+  state is shared by the esp_timer, loop, httpd and autofocus tasks under one mutex (`hw/Focus`); NVS writes only in
+  its task.
+- **Every focus STOP ends autofocus.** The LX200 halts (`:Q#`, `:FQ#`) reach it through `main.cpp`'s `LxFocus` (the
+  motor as the local responder sees it: its `stop()` also calls `autofocus::stop()`; the arbiter has one responder
+  slot), the LCD's `:XNF` S order and `POST /api/focus {"stop":true}` call `autofocus::stop()`; a new stop path must too. The autofocus task moves the motor only through its `command()`
+  (under its mutex, refused after a stop) and blocks only in its own task (`focus::waitStopped`, `cam::grabJpeg`).
+- **A client's runs end with it.** The arbiter stops a client's jog (`:Qx#` for each direction whose `:Mx#` it sent
+  last), the axis of its `:XSX`/`:XSY` manual slew (`:Qe#` RA, `:Qn#` DEC; forgotten once a jog, `:hF#`, `:hP#` or
+  `:MXr`/`:MXd` ended it in the firmware), the manual mode its `:XSM1#` armed last (`:XSM0#`, unless another client
+  still owns a manual slew) and its `:F+#`/`:F-#` focus run when it disconnects, is kicked or overflows; all go through `Arbiter::drop`.
+  A new way to start a continuous run must be tracked there too. **The one exception is a plane track** (`net/Planes`,
+  `core/PlaneTrack`): the Link's own GoTos outlive the phone that started it (a screen locks mid-pass), so it is not
+  tied to a client; instead it ends on its own within `cfg::kTrackMaxMs` (3 min), on stale data, low, too fast or near
+  the RA flip limit, on any client's STOP or motion (`Arbiter::interventions()`), and when `:XU` shows the LCD stopped
+  or moved the mount. Residual race: an LCD STOP in the few ms between that `:XU#` and the `:MS#` is overridden by
+  that one GoTo (the next update then ends the track).
+- **A controller update owns the controller UART.** After its `:XNB#` (or for a recovery install, only when the Drive
+  answers neither `:XNV#` nor `:GVP#`: an app without the loader gets `noloader`, never a blind takeover) `hw/RobinUpdate` owns the
+  UART (`RobinUart::own`): `write()`/`read()` do nothing (a STOP `:Q...` still goes out), the arbiter is offline (every client command answered with a
+  refusal, nothing queued), the Link's polls wait, and only the update's task talks to the loader. Its LX200 commands
+  (`:XCN#`, `:XCL`, `:XNB#`, `:XNV#`, `:GVP#`) go through the loop as `Poll::Fw`. The mount gate stays shut (no Link reboot), card
+  formats and the catalog build wait (`robinfw::busy()`). Clients never reach the loader: `:XN` is refused to them and
+  bytes outside printable ASCII never pass the framer or the arbiter.
+- **The card's tree is the SD check's.** At every mount `core/SdCheck` makes the expected folders, removes `*.part`
+  and lists unfinished sessions before anything else sees the card; a new temp file must end in `.part` (removed at the
+  next mount) and a new folder the Link relies on goes into its list. It never deletes user data and never formats.
+- **The catalog is data with its own licence.** `stars.bin` (Tycho-2, CC BY-NC 3.0 IGO) is never committed, attached
+  to a release or otherwise shipped: the user's Link builds it from the original CDS files (`core/Tycho`, which must
+  stay byte-identical to `tools/make_catalog.py`: change both together and regenerate `tycho_fixture.inc` with
+  `tools/make_tycho_fixture.py`), or the user uploads or copies a PC-built one. Every catalog write goes through
+  `hw/Catalog` (`.part`, size and header checked, then the swap). Sessions, re-stacks, solves and firmware installs are
+  refused during an upload (`catalog::uploading()`); a build steps aside for them (it stops at the next piece and
+  resumes later), so a new heavy card writer must be in its `stopReason()`. Formats refuse both (`catalog::busy()`).
+- **Custom builds update over USB only.** `kBridgeOfficial` (`core/Version.hpp`, `OAFE_RELEASE`) gates every WiFi
+  install path (`net/Update` upload, GitHub install, `/update`); a new install path checks it too. The update channel
+  (`update::channel()`) drives every release lookup, the Drive's included.
+- **The console is the page's twin.** `net/Console` calls the same start functions as the HTTP handlers
+  (`update::consoleStart`, `robinfw::startJob`, `wifi::upNet`); never a second install path, never a password printed.
+- Credentials and keys never go in the repo.

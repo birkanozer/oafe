@@ -45,7 +45,7 @@ JOBS = [
     {"name": "help-sheet", "page": "status", "js": [help_btn("help_stState")]},
     {"name": "ask-optics", "page": "status", "js": [change("#optChip", "2")]},
     {"name": "banner-password", "page": "status", "mock": {"/api/info": {"version": "0.14.0", "ip": "192.168.4.1", "mode": 2,
-     "ssid": "OAFE-Bridge", "defaultPass": True, "sta": "", "staIp": "0.0.0.0", "join": "idle", "planes": False}},
+     "ssid": "OAFE-Link", "defaultPass": True, "sta": "", "staIp": "0.0.0.0", "join": "idle", "planes": False}},
      "clip": "header|#banners"},
     # camera page sections
     {"name": "camera-controls", "page": "camera", "clip": "#camImg|#camInfo|#camCtl"},

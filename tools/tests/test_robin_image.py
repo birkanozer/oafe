@@ -39,9 +39,9 @@ class Layout(unittest.TestCase):
         m = re.search(r"Layout kLayout\{0x08000000u, 256u \* 1024u, 0x08004000u, 2048u, 3001, kReleasePubKey, (\d+)u\}", loader)
         self.assertIsNotNone(m)
         self.assertEqual(int(m.group(1)), R.EEPROM_PAGE)
-        ld = (root / "firmware" / "robin" / "boards" / "STM32_MKS_ROBIN_E3" / "ldscript_oafe_app.ld").read_text(encoding="utf-8")
+        ld = (root / "firmware" / "drive" / "boards" / "STM32_MKS_ROBIN_E3" / "ldscript_oafe_app.ld").read_text(encoding="utf-8")
         self.assertIn(f"LENGTH = LD_MAX_SIZE - LD_FLASH_OFFSET - {R.EEPROM_PAGE}", ld)
-        fw = (root / "firmware" / "esp32" / "src" / "core" / "RobinFw.cpp").read_text(encoding="utf-8")
+        fw = (root / "firmware" / "link" / "src" / "core" / "RobinFw.cpp").read_text(encoding="utf-8")
         self.assertIn('{3001, "robin_e3", 0x08004000u, 256u * 1024u - 0x4000u - 2048u}', fw)
 
 
@@ -63,7 +63,7 @@ class LoaderId(unittest.TestCase):
 
 class ImageCrc(unittest.TestCase):
     def test_shared_vector(self):
-        # The same vector as firmware/esp32/test/test_core/test_loader.cpp LoaderImage.ImageCrcSharedVector.
+        # The same vector as firmware/link/test/test_core/test_loader.cpp LoaderImage.ImageCrcSharedVector.
         self.assertEqual(R.image_crc(bytes(i & 0xFF for i in range(0x300))), 0xA2359668)
 
     def test_commit_marker_does_not_change_it(self):

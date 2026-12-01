@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""The bridge's USB console from a PC (docs/wiki/Advanced-Usage.md): the ESP32-S3's own USB port, line commands.
+"""The OAFE Link USB console from a PC (docs/wiki/Advanced-Usage.md): the ESP32-S3's own USB port, line commands.
 
   python tools/oafe_console.py                       interactive (type help; Ctrl+C or "exit" leaves)
   python tools/oafe_console.py status                one command, prints the answer, exits
-  python tools/oafe_console.py update robin --yes
+  python tools/oafe_console.py update drive --yes
   python tools/oafe_console.py --port COM7 log 50
 
-Finds the bridge by its USB IDs (Espressif's USB Serial/JTAG, VID 0x303A) unless --port is given. Opens the port with
-DTR and RTS low, so it never resets the board or drops it into download mode (firmware/esp32/CLAUDE.md "Serial-read
+Finds the Link by its USB IDs (Espressif's USB Serial/JTAG, VID 0x303A) unless --port is given. Opens the port with
+DTR and RTS low, so it never resets the board or drops it into download mode (firmware/link/CLAUDE.md "Serial-read
 trap"). Needs pyserial (pip install pyserial; the project .venv has it with PlatformIO).
 
-Read the warning on the wiki page first: with the Robin link connected the camera module must not be powered from the
+Read the warning on the wiki page first: with the link cable connected the camera module must not be powered from the
 link and the PC at the same time.
 """
 import argparse
@@ -26,7 +26,7 @@ def find_port():
 
     hits = [p.device for p in list_ports.comports() if p.vid == ESPRESSIF_VID]
     if not hits:
-        sys.exit("oafe_console: no ESP32-S3 USB port found (plug the bridge's USB in, or give --port)")
+        sys.exit("oafe_console: no ESP32-S3 USB port found (plug the Link's USB in, or give --port)")
     if len(hits) > 1:
         sys.exit("oafe_console: several Espressif ports: " + ", ".join(hits) + " (give --port)")
     return hits[0]
@@ -83,10 +83,10 @@ def interactive(s):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="OAFE bridge USB console")
+    ap = argparse.ArgumentParser(description="OAFE Link USB console")
     ap.add_argument("--port", help="serial port (default: the one Espressif USB port found)")
     ap.add_argument("--wait", type=float, default=1.5, help="one-shot: seconds of silence that end the answer")
-    ap.add_argument("command", nargs=argparse.REMAINDER, help="one command, e.g. status or update robin --yes")
+    ap.add_argument("command", nargs=argparse.REMAINDER, help="one command, e.g. status or update drive --yes")
     a = ap.parse_args(argv)
     try:
         s = open_port(a.port or find_port())

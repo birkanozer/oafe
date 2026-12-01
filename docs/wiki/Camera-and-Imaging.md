@@ -1,8 +1,8 @@
 # Camera and Imaging
 
-The ESP32-S3 CAM on the eyepiece does all camera work on the bridge: live view, captures, long RAW exposures saved as
+The ESP32-S3 CAM on the eyepiece does all camera work on the Link: live view, captures, long RAW exposures saved as
 FITS and stacked on the board, dark frames, plate solving, polar alignment by solving, autoguiding and autofocus. Camera
-frames never go through the Robin; guide pulses and solve syncs are ordinary LX200 commands to it. Words you may not
+frames never go through the Drive; guide pulses and solve syncs are ordinary LX200 commands to it. Words you may not
 know: [Glossary](Glossary).
 
 ## Contents
@@ -37,10 +37,14 @@ know: [Glossary](Glossary).
 
 ## Telescope and optics
 
-The bridge works out the pixel scale and field of view from the telescope, the eyepiece, the Barlow and the camera
+The Link works out the pixel scale and field of view from the telescope, the eyepiece, the Barlow and the camera
 lens. Plate solving starts its search at that scale, guiding converts pixels to arc-seconds with it, and every FITS file
 gets `FOCALLEN`, `XPIXSZ`/`YPIXSZ`, `PIXSCALE`, `TELESCOP` and the eyepiece and Barlow in a comment (Siril and ASTAP read
 them).
+
+A fresh Link has none of this set up: no telescope, eyepieces, Barlows or presets. Until a telescope and a preset in use
+exist the pixel scale is unknown: plate solving and polar alignment refuse to start ("set up the telescope and a preset
+in Settings > Optics first"), FITS files get no optics cards, and guiding runs on its own calibration's scale.
 
 Settings > Optics sets it up in three steps:
 
@@ -50,8 +54,7 @@ Settings > Optics sets it up in three steps:
 
 1. **Telescope**: name (optional, up to 23 characters), **focal length** (100 to 5000 mm, 700 for the stock 76/700)
    and **aperture** (20 to 500 mm), then **Save**. Steps 2 and 3 stay greyed out until a telescope is saved. **New
-   telescope** starts empty (the lists and presets go, the camera settings stay); **Stock kit** brings back the
-   defaults.
+   telescope** starts empty (the lists and presets go, the camera settings stay).
 2. **Eyepieces and Barlows**: add, edit (pencil) or remove eyepieces (focal length 2 to 60 mm, optional apparent field
    20 to 120°; up to 8) and Barlows or reducers (factor 0.2 to 6, up to 6; "none" is always there). Removing one also
    removes the presets that use it.
@@ -59,7 +62,10 @@ Settings > Optics sets it up in three steps:
    a preset (up to 16), with its pixel scale. The list below shows each preset's pixel scale, field and magnification,
    and a ⚠ warning when the exit pupil is wider than the camera lens (about 1.5 mm: light lost, "vignetting likely",
    e.g. the 25 mm) or the eyepiece's field circle is narrower than the frame. **Use** switches to it; the pencil
-   renames it ("Moon", "Deep sky"). With the camera at prime focus the grid is one row: a preset per Barlow.
+   renames it ("Moon", "Deep sky"). With the camera at prime focus the grid is one row: a preset per Barlow. The same
+   eyepiece may be a preset with and without a Barlow (two cells). Each tick or untick waits for the Link's answer: the
+   lists dim and "Saving..." shows meanwhile, a tap with no answer is tried once more, and if the Link still does not
+   answer, "Not saved: no answer from the Link" shows and the grid goes back to what the Link has stored.
 
 ![Camera settings](images/web-settings-optics-camera.png)
 
@@ -79,12 +85,12 @@ The **Optics** chip on the Status page and on the Camera page shows the preset i
 Picking another opens a confirm ("Switch to 12.5 mm + 3x? Pixel scale 0.48″/px, plate solving and guiding use it.")
 and only **Switch** changes it. The same confirm comes with every other change of the preset in use (Use in the list,
 the camera mode, unticking it, removing its eyepiece or Barlow: the first other preset of the mode takes over, or none,
-and then plate solving searches its whole scale range). While an imaging session, a plate solve or guiding runs, the
-bridge refuses anything that would change the pixel scale (stop it first).
+and then plate solving is refused until a preset is in use). While an imaging session, a plate solve or guiding runs, the
+Link refuses anything that would change the pixel scale (stop it first).
 
-Defaults: the stock 76/700 kit with 25, 12.5 and 8 mm eyepieces, 2x and 3x Barlows and a 0.5x reducer; presets 25,
-12.5 (in use) and 8 mm without a Barlow; the OV5640 afocal behind the eyepiece through its ~3.6 mm lens: about
-1.43″/px and a 1.02 x 0.76° frame with the 12.5 mm.
+Defaults: nothing is set up (no telescope, eyepieces, Barlows or presets), only the camera's own values: the OV5640
+afocal behind the eyepiece through its ~3.6 mm lens, 1.4 µm pixels. Lists saved on the Link earlier stay as they are
+after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives about 1.43″/px and a 1.02 x 0.76° frame.
 
 ## Imaging sessions
 
@@ -105,7 +111,7 @@ Defaults: the stock 76/700 kit with 25, 12.5 and 8 mm eyepieces, 2x and 3x Barlo
 | Stack picture | The stretched stack in colour, full size, scaled to the screen. |
 | Files | **Stack JPEG**, **Stack FITS**, **session.txt**, and every **RAW frame**: downloads at full size. |
 
-The bridge takes long RAW exposures with the OV5640 (full driver frame, 8-bit RAW, Bayer BGGR), saves each to the card
+The Link takes long RAW exposures with the OV5640 (full driver frame, 8-bit RAW, Bayer BGGR), saves each to the card
 as FITS and stacks them (aligned on the stars) when the last one is in. Live view, captures and autofocus wait while it
 runs.
 
@@ -142,15 +148,15 @@ DCIM/OAE_nnnn.jpg                  Capture to SD pictures
 
 ![Plate solve](images/web-camera-solve.png)
 
-The bridge finds where the telescope really points by matching a short RAW exposure against the star catalog on the
+The Link finds where the telescope really points by matching a short RAW exposure against the star catalog on the
 card (`OAFE/CATALOG/stars.bin`, [Star Catalog](Star-Catalog)), near the mount's position (5° around it by default).
 
 | Field | What it is |
 | --- | --- |
 | **Exposure**, **Gain** | Of the solve picture: 2 to 4 s at gain 8 is a good start. |
 | **Solve** | Takes the picture and solves it (about 3 x the exposure, then the search: a few seconds once a first solve has stored the scale, longer the first time). Nothing moves. |
-| **Sync** | Tells the Robin it points at the solved position. |
-| **Solve + GoTo again** | Reads the Robin's target, solves, syncs and goes to the target again, so it lands closer. |
+| **Sync** | Tells the Drive it points at the solved position. |
+| **Solve + GoTo again** | Reads the Drive's target, solves, syncs and goes to the target again, so it lands closer. |
 | **Use measured** | After a solve whose scale differs from the preset's: sets the camera lens focal length from the measured scale. |
 | Result | **RA**, **Dec** (of date), **Rotation** (camera angle, "mirrored" when flipped), **Scale** (″/px), **Fit error** (″), **Off from the mount** (RA and Dec, arc-minutes), and the Sync state. |
 
@@ -164,7 +170,7 @@ field near the galactic poles, so pick a field with brighter stars (or the Milky
 
 1. Point roughly at the pole region (any field with stars works), set the **RA turn** (default 60°, a bigger turn is
    more accurate) and **Start**.
-2. The bridge solves, turns RA, solves again and shows **"Raise/Lower ALT by x′"** and **"Turn AZ left/right by y′"**
+2. The Link solves, turns RA, solves again and shows **"Raise/Lower ALT by x′"** and **"Turn AZ left/right by y′"**
    (as seen from behind the mount, facing the pole). If the turn would pass the RA limit it turns the other way, or says
    so (then GoTo nearer home first).
 3. Turn the knobs (or **Correct ALT**, which moves the ALT motor by the error, once per result), then **Solve again**.
@@ -182,7 +188,7 @@ Do not move DEC in between. The site and the phone's time are needed. Refraction
 | **Exposure** | Of the calibration and the short exposures, 0.1 to 10 s (default 2 s). |
 | **Calibrate** | Sends guide pulses (`:Mg`) in RA and DEC and measures how the star field moves (about 6 pulses, a minute): the camera angle, the px/s of each axis, a DEC backlash and the scale. |
 | **Start guiding** / **Stop guiding** | Starts correcting what drifts. Calibrate first. |
-| **Use as DEC backlash** | Stores the DEC backlash the calibration measured in the Robin's DEC Backlash setting (GoTos and jogs). It measures at most one 5 s pulse (about 38″ or 20 DEC steps on the stock gearing); a larger one shows as "over n steps": measure it by hand. |
+| **Use as DEC backlash** | Stores the DEC backlash the calibration measured in the Drive's DEC Backlash setting (GoTos and jogs). It measures at most one 5 s pulse (about 38″ or 20 DEC steps on the stock gearing); a larger one shows as "over n steps": measure it by hand. |
 | Status line | `Guiding on imaging session frames: offset 0.4 / -0.3 px, pulses RA 120 ms, DEC 0 ms, 9 stars.` |
 | **RMS** | The typical wobble of the star in arc-seconds, RA, DEC and total. Smaller is better. |
 | Graph | The star's offset over the last 60 frames: solid RA, dashed DEC, with the full scale. |
@@ -197,7 +203,7 @@ Each DEC correction that reverses direction starts with the measured backlash ex
 
 ## Autofocus
 
-On the Adjust page's Focus tab ([Bridge and Phone Guide](Bridge-and-Phone-Guide#adjust)):
+On the Adjust page's Focus tab ([Link and Phone Guide](Link-and-Phone-Guide#adjust)):
 
 ![Autofocus](images/web-adjust-focus.png)
 
@@ -206,10 +212,10 @@ On the Adjust page's Focus tab ([Bridge and Phone Guide](Bridge-and-Phone-Guide#
 2. **Range** (default 2000 steps) and **Step** (default 200): 5 to 41 positions in the sweep. Start with a range wide
    enough to pass through focus.
 3. **Start**. The focuser sweeps while the camera measures how sharp the star is, then goes to the sharpest position.
-   The curve shows the sharpness per position; the dashed line is the best. Bridge updates wait while it runs.
+   The curve shows the sharpness per position; the dashed line is the best. Link updates wait while it runs.
 
 Errors it may name: no star found, star saturated (shorter exposure or less gain), no minimum in the range (widen it),
-interrupted, focus off on the bridge.
+interrupted, focus off on the Link.
 
 ## Limits of this camera
 

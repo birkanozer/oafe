@@ -2,8 +2,8 @@
 
 The phone page (`app/`) keeps each language in one file, `app/lang/<code>.js`. English (`en.js`) is the reference:
 every other file has exactly its keys, and a key a file lacks shows the English text. The page loads `en.js` and the
-chosen language only. This guide is for the phone page. The Robin LCD has its own language files
-(`firmware/robin/src/core/ui/lang/`, up to five linked by `OAFE_LCD_LANG1..5`, all five in the official images; the
+chosen language only. This guide is for the phone page. The Drive LCD has its own language files
+(`firmware/drive/src/core/ui/lang/`, up to five linked by `OAFE_LCD_LANG1..5`, all five in the official images; the
 wiki copy of this page has the steps). README, wiki and docs stay in English.
 
 ## Steps
@@ -21,10 +21,13 @@ wiki copy of this page has the steps). README, wiki and docs stay in English.
 4. **Register it.** Add one entry to `LANGS` in `app/text.js`, the code with the language's own name (the menu shows
    that name):
    `export const LANGS = { en: "English", tr: "Türkçe", ..., it: "Italiano" };`
+   Optionally add the two texts of the load message ("Could not load the page from the Link.", "Reload") to the `T`
+   table of the inline script near the end of `app/index.html` (it runs before the language files, so it carries its
+   own copy; a language missing there gets English).
 5. **Check it:** `.venv/Scripts/python.exe tools/check_app_text.py`. It must end with no `FAIL` line. It lists:
    missing keys, keys that are not in `en.js`, empty texts, sentences left in English, placeholder and list-length
    differences, and a file without a `LANGS` entry (or the other way round). `bash tools/gate.sh` runs the same check.
-6. **Look at it on a phone width.** Serve the page from the bridge (build and flash `esp32s3cam`; the build embeds every
+6. **Look at it on a phone width.** Serve the page from the Link (build and flash `esp32s3cam`; the build embeds every
    file under `app/`), or from any local static server with the browser at 375 px. Pick the language in the menu at the
    top right. Check Status, Point, Adjust, Camera and every Settings tab, and look for buttons whose text no longer
    fits. Shorten those texts rather than changing the style.
@@ -34,12 +37,12 @@ wiki copy of this page has the steps). README, wiki and docs stay in English.
 - **Units and symbols:** `mm`, `µm`, `mA`, `st/s`, `°`, `′`, `″`, `″/px`, `px`, `ms`, `s`, `%`, `V`, `MB`, `°C`.
 - **Codes and names that are on the wire, on the card or on the board:** LX200 commands (`:XU#`, `:XCL`), file and folder
   names (`stars.bin`, `bridge-firmware.bin`, `.sig`, `OAFE/RAW`, `OAFE/CATALOG/stars.bin`,
-  `firmware/esp32/tools/make_catalog.py`), `FITS`, `JPEG`, `RAW`, `JNow`, `J2000`, `UTC`, `LST`, `RMS`, `MPU-6050`,
+  `firmware/link/tools/make_catalog.py`), `FITS`, `JPEG`, `RAW`, `JNow`, `J2000`, `UTC`, `LST`, `RMS`, `MPU-6050`,
   `OV5640`, `TMC2209`, `Tycho-2`, `CDS`, `GitHub`, `adsb.lol`, `ESP32`, `Robin`, `WiFi`.
 - **Axis and coordinate names as the LCD shows them:** `RA`, `DEC`, `AZ`, `ALT`, `N`/`S`/`E`/`W` in a typed site
   (`esDir`, the compass words, *is* translated).
 - **Product and project names:** `OAFE`, `OpenAstroFirmware Extended`, `OpenAstroTech`, `OpenAstroExplorer (OAE)`,
-  `OpenAstroTracker-Firmware`, `GPL-3.0-or-later`, and the stock kit `76/700`.
+  `OpenAstroTracker-Firmware`, `GPL-3.0-or-later`, and the example telescope `76/700`.
 - **Common terms of the trade:** `GoTo`, `Barlow`, `Plössl`, `FITS`. The big buttons (`stop`, `go`, `sync`) are
   translated where the language has a short word (TR `DUR`, `GİT`, `EŞİTLE`); keep them in capitals.
 - **Star names** come from `app/catalog.js` (English, plus Turkish), not from these files. Planet names (`b_*`) are

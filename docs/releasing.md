@@ -1,7 +1,7 @@
 # Releasing
 
 How an official OAFE release is made, and what keeps the maintainer's computer out of it. Users update with the
-images attached to a GitHub release (bridge: phone Updates page or the installer; Robin: `install --release`), so every
+images attached to a GitHub release (Link: phone Updates page or the installer; Drive: `install --release`), so every
 image there must be reproducible from the tag and carry nothing from the machine that built it.
 
 ## Branches and channels
@@ -17,19 +17,19 @@ image there must be reproducible from the tag and carry nothing from the machine
   commit, never a commit made on `main`), then tagging that commit `vX.Y.Z`. Every stable version therefore went out as
   at least one beta first, and its stable images are built again from the stable tag (the version inside differs).
 - Version strings: `X.Y.Z-beta.N` and `X.Y.Z`, the tag without the `v`, in `OAFE_BRIDGE_VERSION`
-  (`firmware/esp32/src/core/Version.hpp`), the bridge image's version marker and every `.sig` (`<version>:<hex>`).
+  (`firmware/link/src/core/Version.hpp`), the Link image's version marker and every `.sig` (`<version>:<hex>`).
   Semver order: `X.Y.Z-beta.1 < X.Y.Z-beta.2 < X.Y.Z`. At most **15 characters** (the devices sign over 15 and the
-  Robin header holds 15): `tools/sign_release.py` refuses a longer one, e.g. `0.16.10-beta.100`.
-- Asset names are the same on both channels: `bridge-firmware.bin`, `robin-robin_e3-firmware.bin` (the app the bridge
+  Drive header holds 15): `tools/sign_release.py` refuses a longer one, e.g. `0.16.10-beta.100`.
+- Asset names are the same on both channels: `bridge-firmware.bin`, `robin-robin_e3-firmware.bin` (the app the Link
   installs through the OAFE loader), `robin-robin_e3-full.bin` (loader + app, the first ST-Link install) and their
   `.sig` (the list is `tools/release_matrix.txt`). Download URL: `https://github.com/birkanozer/oafe/releases/download/<tag>/<asset>`.
   GitHub's `/releases/latest` never points at a pre-release, so `install --release` sees only stable releases.
-- **On the device** the bridge keeps an update channel (NVS, default Stable; phone Settings > Update, the USB console's
+- **On the device** the Link keeps an update channel (NVS, default Stable; phone Settings > Update, the USB console's
   `channel`, `tools/ota.py channel`). Stable follows `/releases/latest` (the releases Atom feed as fallback); Beta reads
   the feed, which lists pre-releases too, and takes the newest of both kinds by the semver order above. The release
-  check (each new hotspot connection, then every 6 h) and both installs (the bridge's own and the Robin's) follow it.
-  Switching Beta -> Stable never downgrades on its own: the page says the bridge runs a newer beta and offers the
-  stable release only as an explicit downgrade (the same confirm as any older image). Bridges before v0.17 know only
+  check (each new hotspot connection, then every 6 h) and both installs (the Link's own and the Drive's) follow it.
+  Switching Beta -> Stable never downgrades on its own: the page says the Link runs a newer beta and offers the
+  stable release only as an explicit downgrade (the same confirm as any older image). Links before v0.17 know only
   `X.Y.Z`: they ignore beta tags.
 
 ## The rules
@@ -44,12 +44,12 @@ image there must be reproducible from the tag and carry nothing from the machine
 - **Signing happens only on the maintainer's computer.** The Ed25519 release key lives in
   `~/.oae-keys/bridge-release-ed25519.pem` (or `$OAFE_RELEASE_KEY`), never in the repository and never in GitHub
   secrets. `tools/sign_release.py release <tag>` downloads the artifact, re-runs the same leak scan and refuses to sign
-  on a hit. Back the key up offline: losing it means every bridge needs a USB flash with a new public key.
+  on a hit. Back the key up offline: losing it means every Link needs a USB flash with a new public key.
 - **Never rebuild after signing**, and never attach the Tycho-2 star catalog (CC BY-NC) to a release.
 
 ## Steps
 
-1. Beta: on `dev`, set `OAFE_BRIDGE_VERSION` in `firmware/esp32/src/core/Version.hpp` to `X.Y.Z-beta.N`, commit and
+1. Beta: on `dev`, set `OAFE_BRIDGE_VERSION` in `firmware/link/src/core/Version.hpp` to `X.Y.Z-beta.N`, commit and
    push. Stable: on `dev`, set it to `X.Y.Z`, move the `CHANGELOG.md` [Unreleased] entries under `## [vX.Y.Z]`, commit,
    push, wait for CI, then fast-forward `main` (`git push origin dev:main`).
 2. Tag that commit (`vX.Y.Z-beta.N` on `dev`, `vX.Y.Z` on `main`) and push the tag. The release workflow starts; its
@@ -65,7 +65,7 @@ image there must be reproducible from the tag and carry nothing from the machine
      is what the workflow uploaded; the list travels in the same artifact, so it proves nothing more);
    - runs `tools/leak_scan.py` on every file, with this computer's user name, host name, home folder, repo path,
      local configs and personal list, and signs nothing on a hit;
-   - signs each image as the tag's version and verifies it (bridge image: domain `"oae-bridge "` over its own version
+   - signs each image as the tag's version and verifies it (Link image: domain `"oae-bridge "` over its own version
      marker, which must say the same; `robin-*` images: domain `"oafe-robin "`; see `tools/sign_release.py`). The
      public key it checks against is `kReleasePubKey` in this checkout's
      `firmware/common/oafe_loader/src/OafeReleaseKey.hpp`
@@ -76,7 +76,7 @@ image there must be reproducible from the tag and carry nothing from the machine
      image and its `.sig`.
 4. Read the draft and publish it on GitHub (or `gh release edit <tag> --draft=false`).
 
-`install --release` and the bridge refuse an image without a valid `.sig` for its release version.
+`install --release` and the Link refuse an image without a valid `.sig` for its release version.
 
 ## Trying a release build locally
 
@@ -89,8 +89,8 @@ tag; do not sign or publish its output.
 - **Paths stripped at build time.** `tools/pio_strip_paths.py` (a PlatformIO pre-script in both `platformio.ini`
   files, every env) passes `-ffile-prefix-map`, `-fmacro-prefix-map` and `-fdebug-prefix-map` for the project, the
   PlatformIO packages (frameworks and cores), the downloaded libraries and the repo root, so `__FILE__` in asserts and
-  log macros and the debug info say `./...` instead of `D:\...\.pio-core\packages\...`. v0.15.0's bridge image still
-  had such paths from the ESP32 Arduino core. Only the `.bin` images are released and scanned: the bridge's
+  log macros and the debug info say `./...` instead of `D:\...\.pio-core\packages\...`. v0.15.0's Link image still
+  had such paths from the ESP32 Arduino core. Only the `.bin` images are released and scanned: the Link's
   `firmware.elf` keeps Espressif's own build paths (`/home/runner/work/esp32-arduino-lib-builder/...`) in the debug
   info of the precompiled ESP-IDF libraries, which no flag of ours can change.
 - **Leak scan.** `tools/leak_scan.py FILE...` fails on absolute Windows, macOS and Linux paths, this computer's user
@@ -98,7 +98,7 @@ tag; do not sign or publish its output.
   committed default (WiFi names and passwords in `Configuration_bridge_local.hpp`, a personal
   `Configuration_local_<board>.hpp`), and each line of the git-ignored `.leak-scan-personal.txt` in the repo root (add
   your real name, town, home network names: anything you never want in an image). Expected public strings (the repo
-  name, its Pages host, the default access point `OAFE-Bridge` / `oae12345`) are allowed. It runs in
+  name, its Pages host, the default access point `OAFE-Link` / `oafe12345`) are allowed. It runs in
   `build_release.sh`, in the CI workflow on every push to `dev` and `main`, and in `sign_release.py release`.
 - **No local config in a release.** `-DOAFE_RELEASE` makes both firmwares `#error` when a git-ignored local config is
   present, and the clean export never contains one.
@@ -113,16 +113,17 @@ board gets its line when it moves to "Under testing" (`docs/boards.md`).
 
 While developing, the USB and ST-Link paths always work, whatever the loader and the update rules say:
 
-- **Bridge over its own USB port**: `cd firmware/esp32 && ../../.venv/Scripts/pio.exe run -e esp32s3cam -t upload`
-  (unplug the Robin link first: it carries 15 V). This is the only way for a custom (unsigned) bridge build: a custom
-  bridge refuses every WiFi update, and an official one refuses unsigned images.
-- **Robin over the ST-Link**: `pio run -e robin_e3 -t upload` (the app at `0x08004000`) or the installer; the board on
+- **Link over its own USB port**: `cd firmware/link && ../../.venv/Scripts/pio.exe run -e esp32s3cam -t upload`
+  (unplug the link cable first: it carries 15 V). This is the only way for a custom (unsigned) Link build: a custom
+  Link refuses every WiFi update, and an official one refuses unsigned images.
+- **Drive over the ST-Link**: `pio run -e robin_e3 -t upload` (the app at `0x08004000`) or the installer; the board on
   its 12/24 V supply. Custom builds go only this way: the OAFE loader commits only release-signed images.
-- **Over WiFi, for images the bridge accepts**: `tools/ota.py` pushes a release-signed bridge image (`bridge` with its
-  `.sig`), saves a signed Robin image to the bridge's card and installs it (`robin ... --install`), triggers the GitHub
-  installs (`github bridge|robin`), switches the channel (`channel beta`) and prints both status bodies (`status`).
-  It uses the same routes as the phone page, so the same gates apply (mount quiet, no session, official bridge).
-- **Over the bridge's USB console**: `tools/oafe_console.py update robin --yes` etc. with only the bridge's USB cable
+- **Over WiFi, for images the Link accepts**: `tools/ota.py` pushes a release-signed Link image (`link` with its
+  `.sig`), saves a signed Drive image to the Link's card and installs it (`drive ... --install`), triggers the GitHub
+  installs (`github link|drive`; the old names `bridge`/`robin` still work), switches the channel (`channel beta`) and
+  prints both status bodies (`status`).
+  It uses the same routes as the phone page, so the same gates apply (mount quiet, no session, official Link).
+- **Over the Link's USB console**: `tools/oafe_console.py update drive --yes` etc. with only the Link's USB cable
   in a PC (the wiki's Advanced Usage page: read its power warning first).
 
 ## GitHub Pages (location hop)

@@ -11,7 +11,7 @@ entirely from a phone over **WiFi**, with no internet required:
 - manual jog and automatic GoTo to celestial objects, respecting the mount's mechanical limits;
 - a guided startup sequence (phone time + GPS → RA home and ALT level by an MPU-6050 on the RA axis → ready to track);
 - every motor / gear / driver parameter editable from the phone and persisted on the board;
-- optional plane tracking (experimental, disabled for now) from free ADS-B data when the bridge has internet (a joined hotspot);
+- optional plane tracking (experimental, disabled for now) from free ADS-B data when the Link has internet (a joined hotspot);
 - optional Stellarium Mobile PLUS / desktop control.
 
 Phones and browsers are fixed: **only stock Safari, Chrome and Firefox** on the phone — no extra
@@ -48,17 +48,17 @@ them), blind plate solving, autoguiding, a native iOS/Android app.
 
 **Authority split.** The STM32 firmware owns motion, limits, homing and persistent settings — it
 is safe on its own (a dropped WiFi link never leaves a slew running unchecked). The phone owns
-astronomy math, catalogs and UI; the plane fetch and plane tracking are the bridge's (§6 "Planes"). The ESP32 is a thin bridge (it frames client bytes into LX200 commands, lets several clients share
-the one Robin link through an arbiter, and adds only its own `:XN`/`:XU` polls, guide pulses, plane-track GoTos, plate-solve syncs and a once-per-boot SNTP clock set, §6 "Time sources") so the firmware protocol
+astronomy math, catalogs and UI; the plane fetch and plane tracking are the Link's (§6 "Planes"). The ESP32 is a thin Link (it frames client bytes into LX200 commands, lets several clients share
+the one Drive link through an arbiter, and adds only its own `:XN`/`:XU` polls, guide pulses, plane-track GoTos, plate-solve syncs and a once-per-boot SNTP clock set, §6 "Time sources") so the firmware protocol
 stays the single source of truth and USB clients (ASCOM, Stellarium desktop, N.I.N.A.) keep working
 unchanged.
 
-**Motion ownership.** The phone and Stellarium are optional: the Robin owns motion. Stellarium only sends the target
-(`:Sr`/`:Sd`/`:MS`) and the Robin does the GoTo and the tracking, so closing the app or dropping the WiFi never stops a
+**Motion ownership.** The phone and Stellarium are optional: the Drive owns motion. Stellarium only sends the target
+(`:Sr`/`:Sd`/`:MS`) and the Drive does the GoTo and the tracking, so closing the app or dropping the WiFi never stops a
 GoTo, tracking, park or home. A client's disconnect stops only a jog or focus run that client was holding (§6). A plane
-track is the bridge's own stream of targets (§6 "Planes"): it ends on its own, never with a client.
+track is the Link's own stream of targets (§6 "Planes"): it ends on its own, never with a client.
 
-## 3. Firmware (`firmware/robin/`)
+## 3. Firmware (`firmware/drive/`)
 
 Fork of OpenAstroTracker-Firmware **v1.14.0** (MIT), imported at commit `6a40302`. Arduino
 framework on PlatformIO (`ststm32` platform, STM32duino core). **No RTOS**: OAT is a main loop
@@ -72,7 +72,7 @@ Port work:
 - settings on the onboard **AT24C32** (I²C PB6/PB7) — verify presence by I²C scan on the
   `_0003` board before relying on it; fall back to flash emulation;
 - LX200 on USB (USART1, PA9/PA10) **and** on USART2 (PA2 TX / PA3 RX, the NeoPixel and
-  BLTouch-servo headers) for the ESP32 bridge;
+  BLTouch-servo headers) for the OAFE Link (ESP32);
 - flashed at `0x08000000` over ST-Link (the factory image is backed up in `backup/`).
 
 Upgrade work (later slices):
@@ -104,8 +104,8 @@ Upgrade work (later slices):
   move takes it up at the tracking rate (the position stays true, the sky drifts for that long). The side is unknown at
   boot: the first move counts as already against its flank. During a move the counter can read up to the take-up
   ahead of the axis; it is exact at rest. Backlash rows change at once, also while the mount tracks (no driver
-  write), never while it slews. Upstream's blocking RA overshoot (`_correctForBacklash`) is compiled out on the Robin;
-  `:XGB#`/`:XSB` read and set `rabl`. Guide pulses: the bridge owns DEC backlash (below, autoguiding).
+  write), never while it slews. Upstream's blocking RA overshoot (`_correctForBacklash`) is compiled out on the Drive;
+  `:XGB#`/`:XSB` read and set `rabl`. Guide pulses: the Link owns DEC backlash (below, autoguiding).
 - **One settings table, two UIs.** Every setting is a row in one firmware table (id, EN/TR
   name, group, type, min/max/step, unit, default). The onboard screen's Settings menu is
   generated from it, and the phone app downloads the same table (`:XC` list command) and
@@ -113,7 +113,7 @@ Upgrade work (later slices):
   and grouping. Screen-only conveniences (language, beep) are rows too.
 - **ULN2003 driver type** (AccelStepper `HALF4WIRE`) alongside TMC2209, selectable per axis. The
   focuser already uses it at compile time (`DRIVER_TYPE_ULN2003`, Robin E3 focus only). Since 2026-11-26 the
-  focus ULN2003 lives in the camera module and the ESP32 drives it (section 6); this Robin focus is the fallback.
+  focus ULN2003 lives in the camera module and the ESP32 drives it (section 6); this Drive focus is the fallback.
 - **Level and RA home by an MPU-6050** (decision 2026-11-30, no microswitches): see §4a.
 
 ## 3a. Onboard screen (stock Ender 3 LCD)
@@ -142,7 +142,7 @@ logic lives in `src/core/ui/` (host-tested); the STM32 glue is in `src/adapters/
   The LX200 list below is what the phone uses for the same moves.
 - **LX200 for Adjust, Sync and home** (same `Mount` calls as the screen; replies in brackets):
   - Move by steps, signed, microsteps of that axis in slew mode: `:MXr<n>#` RA, `:MXd<n>#` DEC,
-    `:MXz<n>#` AZ, `:MXl<n>#` ALT (upstream's letter), `:MXf<n>#` Focus (answered by the bridge when it drives the
+    `:MXz<n>#` AZ, `:MXl<n>#` ALT (upstream's letter), `:MXf<n>#` Focus (answered by the Link when it drives the
     focus, section 6), e.g. `:MXr-100#` [`1`]. RA
     keeps tracking when it was on and stays idle when it was not. AZ, ALT and a TMC2209 Focus refuse while their
     driver failed its UART test (a ULN2003 Focus has no fault detection). Upstream's ALT commands (`:MAL`, `:MAAH`) keep working.
@@ -200,7 +200,7 @@ well as the mount allows; I²C PB6/PB7, shared with the AT24C32 ([wiring.md](wir
 is unused): with g the gravity vector in the sensor frame, the polar-axis elevation is ALT = asin(|g_z|/|g|) whatever
 the RA angle, and the RA angle about the polar axis is atan2(g_x, g_y) plus the RA zero. The RA angle is refused above
 80° ALT (the part of g across the axis falls below 0.17 g). Expect 0.1-0.3° after calibration (offset drift with
-temperature): good for levelling and homing, not for tracking. Pure code: `firmware/robin/src/core/Level.*` (host-tested);
+temperature): good for levelling and homing, not for tracking. Pure code: `firmware/drive/src/core/Level.*` (host-tested);
 glue: `adapters/LevelAdapter` (25 ms reads, 16-sample averages, re-probe every 5 s while missing).
 
 - **Calibrate** (once, again after the first auto-level): RA at the OAE home mark (counterweight down), the polar-axis
@@ -235,7 +235,7 @@ glue: `adapters/LevelAdapter` (25 ms reads, 16-sample averages, re-probe every 5
 
 1. Power on → firmware boots, motors disabled.
 2. Phone connects over WiFi → sends UTC time, date, UTC offset, latitude, longitude, altitude
-   (from phone GPS + clock); or typed on the LCD. With no phone, a bridge on a hotspot with internet sets the date
+   (from phone GPS + clock); or typed on the LCD. With no phone, a Link on a hotspot with internet sets the date
    and time from SNTP (§6 "Time sources"); the site stays the last one stored.
 3. **Home + level** (LCD Settings > Level, phone Setup, LX200 `:XLR#`; skippable, every step also alone): RA home by
    the MPU-6050, then DEC home by the optional DEC sensor (when calibrated), then ALT to |latitude| (§4a). RA first
@@ -246,13 +246,13 @@ glue: `adapters/LevelAdapter` (25 ms reads, 16-sample averages, re-probe every 5
 5. Track here / GoTo. The phone's **Easy start** (Main menu) walks steps 3 and 5: it offers Home + level when the
    sensor reads the mount away from home or level, then aligns on one star and checks on a second (§7 "Alignment").
 
-## 6. ESP32 bridge (`firmware/esp32/`)
+## 6. OAFE Link (ESP32, `firmware/link/`)
 
-One **ESP32-S3 CAM** board (8 MB PSRAM) on the telescope does camera and bridge. Arduino on
-PlatformIO (FreeRTOS underneath). It is linked to the Robin's USART2 by a **standard USB-C cable
+One **ESP32-S3 CAM** board (8 MB PSRAM) on the telescope does camera and Link. Arduino on
+PlatformIO (FreeRTOS underneath). It is linked to the Robin E3's USART2 by a **standard USB-C cable
 that carries serial and 15 V (the camera module's own Mini-360 makes 5.1 V from it), not USB** (two free GPIOs at the ESP32 end, 220 Ω on each
-data line at the Robin end; [wiring.md](wiring.md), safety note in the README). The ESP32 end is
-GPIO41 (RX) and GPIO42 (TX) on UART1. WiFi feeds the Robin through one arbiter that several clients
+data line at the controller end; [wiring.md](wiring.md), safety note in the README). The ESP32 end is
+GPIO41 (RX) and GPIO42 (TX) on UART1. WiFi feeds the Drive through one arbiter that several clients
 share (below):
 
 - **Network.** It joins a phone's hotspot as a station: up to 5 saved hotspots (SSID/password, one NVS
@@ -267,7 +267,7 @@ share (below):
     or a list edit.
   - *Access point up: auto-join* (On, Auto after its fallback; the access point stays up, AP+STA). A join
     moves the access point to the station's channel and a scan takes the radio off its channel for up to
-    100 ms at a time, so nothing scans while the mount moves (the Robin's own `:XU` state or a motion command in
+    100 ms at a time, so nothing scans while the mount moves (the Drive's own `:XU` state or a motion command in
     the last 5 s) and nothing scans or joins while the
     access point has a client, and a client arriving aborts a running scan or try (not a failure). The first
     scan runs 10 s after the access point comes up or its last client leaves, then every 60 s
@@ -283,22 +283,31 @@ share (below):
   `http://<ip>` or `http://oafe.local` (mDNS, both modes); the LX200 pipe is a WebSocket `ws://` at
   `/ws` on the same origin, and TCP :4030 carries raw LX200 for Stellarium. No HTTPS, no project CA,
   nothing to install on the phone. Because the page is plain HTTP there is no service worker (the app
-  loads from the bridge each time) and the browser gives it no GPS (see the Pages hop below).
+  loads from the Link each time) and the browser gives it no GPS (see the Pages hop below).
   Guards: `/ws` and every `POST /api/*` (wifi, update, sd/format, cam, cam/capture, focus, focus/auto) accept a browser request only when its
-  `Origin` is the bridge itself (`http://oafe.local`, the station or access-point IP), so a page from
+  `Origin` is the Link itself (`http://oafe.local`, the station or access-point IP), so a page from
   another site open on the phone cannot drive the mount; `/api/*` also checks `Host` (anti DNS
   rebinding), and so does the camera's live view on :81. A device on the WiFi is stopped by the WiFi password, not by these checks. A TCP :4030
   connection whose first byte is not `:`, `#` or `0x06` is closed (a web page cannot fetch it).
   At most 2 WebSocket and 2 TCP clients.
-  The bridge pings each WebSocket client every 5 s and closes one that sent no frame for 12 s (a locked phone),
+  The Link pings each WebSocket client every 5 s and closes one that sent no frame for 12 s (a locked phone),
   so its slot and arbiter state free in about that time instead of after the TCP keepalive.
 - **First run and default WiFi (D7).** With no hotspot stored, the own access point comes up at once
-  as **`OAFE-Bridge`**, password **`oae12345`**. Join it, open `http://192.168.4.1` (or
+  as **`OAFE-Link`**, password **`oafe12345`**. Join it, open `http://192.168.4.1` (or
   `http://oafe.local`) and change the password on the Network page (the app shows a banner while the
   default is still in use). The phone hotspots are added, removed and reordered there too
-  (`GET`/`POST /api/wifi`; passwords never leave the bridge).
-- **Phone updates (`/api/update`), signed images only.** App and bridge ship in one image
-  (`firmware/esp32/tools/embed_app.py`, a PlatformIO pre-script, gzips `app/` into a generated header at every build), published
+  (`GET`/`POST /api/wifi`; passwords never leave the Link).
+- **Phone updates (`/api/update`), signed images only.** App and Link ship in one image
+  (`firmware/link/tools/embed_app.py`, a PlatformIO pre-script, gzips `app/` into a generated header at every build:
+  `tools/app_bundle.py` turns the ES modules into one script, `app.<hash8>.js`, plus `style.<hash8>.css` and
+  `lang/<code>.<hash8>.js`, immutable; index.html is no-cache (revalidated on every open, a 304 of a few bytes, so a
+  cached shell never names a script the Link lacks, even after a rollback), manifest.json and the icon are cached 7
+  days; every file has an ETag (SHA-256 of its raw bytes) and answers If-None-Match with 304; `/api/info` `"page"`
+  carries the build fingerprint the bundle also holds, and `app/fresh.js` refreshes a shell from another build once
+  (a second guard); an unknown `/app.*.js` gets a stub that does the same; both retry and then show "Could not load the
+  page from the Link" with a Reload button instead of reloading blindly, and an inline watchdog in index.html shows the
+  same message when the script has not started within 8 s; a language file that fails is retried under a new URL
+  (`?r=n`), then a banner says so), published
   as the GitHub release assets `bridge-firmware.bin` and `bridge-firmware.bin.sig`. Release images are built only by GitHub Actions
   (`.github/workflows/release.yml`, from the tag) with `tools/build_release.sh`: a clean `git worktree` export with
   `-DOAFE_RELEASE`, which stops the build (`#error`) if a git-ignored local config (WiFi passwords, a personal
@@ -307,17 +316,17 @@ share (below):
   - *Signature.* The release step signs the image with an Ed25519 key that never enters the repo
     (`tools/sign_release.py`, wiki Updates "Releases", `docs/wiki/Updates.md`): the `.sig` is `<version>:<128 hex digits>`, the Ed25519 signature
     over SHA-512("oae-bridge " + version + NUL + SHA-512 of the whole `.bin`). The tool takes the version from the
-    image's own marker (`OAFE_BRIDGE_VERSION=...`, `core/Version.hpp`), so the version cannot be swapped. The bridge
+    image's own marker (`OAFE_BRIDGE_VERSION=...`, `core/Version.hpp`), so the version cannot be swapped. The Link
     hashes every image while it writes it to the OTA slot and selects the slot only when the signature checks out
     against `cfg::kReleasePubKey` (`core/ImageSig`, verify only, after TweetNaCl, public domain); an unsigned or
     wrongly signed image is refused (`signature`, `nosig`) and the old image keeps running (the Update library writes
     the image's first 16 bytes only at the end, so a refused one is never bootable).
-  - *Robin images.* `robin-robin_e3-firmware.bin` (the app) and `robin-robin_e3-full.bin` (loader + app) are signed with
+  - *Drive images.* `robin-robin_e3-firmware.bin` (the app) and `robin-robin_e3-full.bin` (loader + app) are signed with
     the same key over SHA-512("oafe-robin " + version + NUL + SHA-512 of the file) (same `.sig` format; the version is
-    the release's, from `Version.hpp`), so a bridge signature never passes for a Robin image or the other way round.
-    The bridge checks the app's signature before it installs it, and the OAFE loader checks it again before it commits
+    the release's, from `Version.hpp`), so a Link signature never passes for a Drive image or the other way round.
+    The Link checks the app's signature before it installs it, and the OAFE loader checks it again before it commits
     it (below); `tools/installer.py --release` verifies the full image before it flashes it.
-  - *No silent rollback.* An image whose signed version is not newer than the running bridge (an older release with
+  - *No silent rollback.* An image whose signed version is not newer than the running Link (an older release with
     known bugs, or a reinstall) is refused (`older`) unless the request says so (`"downgrade":true`, upload
     `&downgrade=1`); the page asks the user first and names both versions. A downloaded release's signed version
     must also match its tag. Hardware anti-rollback (the IDF secure-version eFuse) is not used: burning eFuses cannot
@@ -325,7 +334,7 @@ share (below):
   - *From GitHub (online).* With the station joined to a hotspot (the only way out; the access point alone has no
     internet) `POST /api/update {"check":true}` reads the latest release's tag from github.com's redirect of
     `/releases/latest`, and `{"github":"latest"}` or `{"github":"vX.Y.Z"}` downloads `/releases/download/<tag>/`
-    `bridge-firmware.bin.sig`, then the `.bin`, over HTTPS (the IDF certificate bundle; the bridge has no clock, so
+    `bridge-firmware.bin.sig`, then the `.bin`, over HTTPS (the IDF certificate bundle; the Link has no clock, so
     certificate dates are not checked) in a task of its own; `GET /api/update` reports the phase (idle, checking,
     downloading, verifying, done, failed), current and latest version, bytes, `internet`, `quiet` and `rebooting`.
     No GitHub API (no JSON, no rate limit). The download takes one socket from the httpd pool. A release from before
@@ -343,7 +352,7 @@ share (below):
     before the body is read.
   - *Gate.* An update (upload or GitHub install; a check is always allowed) is refused (409 `mount busy`) and its
     reboot waits while the mount is not quiet: a client command pending, a motion command in the last 5 s, the
-    Robin's `:XU` state moving (GoTo, park, home, level run, manual slew), the bridge's focus or autofocus moving, or
+    Drive's `:XU` state moving (GoTo, park, home, level run, manual slew), the Link's focus or autofocus moving, or
     an imaging session. One image at a time (409 `busy`). An upload slower than 120 s in all is dropped. A refusal
     sends its reply, then a FIN, then reads and drops at most 64 KB of the body; a big body refused late can still
     end in a reset, so the page asks `GET /api/update` (`quiet`, `current`) before it uploads and stops on its own.
@@ -360,20 +369,20 @@ share (below):
     published as mounted, so nothing else touches it yet). Expected tree `/OAFE`, `/OAFE/RAW`, `/OAFE/STACK`, `/OAFE/DARK`,
     `/OAFE/CATALOG`, `/DCIM`: a missing folder is made; a file where a folder belongs is renamed `<name>.bad-<n>` and the
     folder made; leftover `*.part` files (the catalog's) in those folders are removed (at mount no writer can hold one,
-    and the bridge has no clock to compare dates); a catalog swap cut by a power loss is finished or undone
+    and the Link has no clock to compare dates); a catalog swap cut by a power loss is finished or undone
     (`stars.bin.old`); a session folder in `/OAFE/RAW` without `/OAFE/STACK/<id>_stack.jpg` or `.fits` is listed, never
     removed. RAW frames, stacks, darks and DCIM photos are never deleted or renamed. The result goes to
     `/OAFE/boot-check.txt` and into `GET /api/sd` as `"check":{"state":"ok|repaired|errors","created","renamed",
     "removed","restored","unstacked","errors","sessions":[...]}`. A card that answers but does not mount is never
     formatted on its own: `"check":{"state":"unreadable"}` and the page offers the Format (with its confirm).
 - **Star catalog (`/api/catalog`, `hw/Catalog`, `core/Catalog`, `core/Tycho`).** The plate solver's
-  `OAFE/CATALOG/stars.bin` lives on the bridge's card only (never the Robin). Tycho-2 is CC BY-NC 3.0 IGO data (credit
+  `OAFE/CATALOG/stars.bin` lives on the Link's card only (never the Drive). Tycho-2 is CC BY-NC 3.0 IGO data (credit
   Høg et al. 2000, CDS), not under the code's licence, and the project never ships or redistributes it: the user's
-  own bridge downloads it from CDS and builds the file, or the user uploads or copies one made on a PC with
+  own Link downloads it from CDS and builds the file, or the user uploads or copies one made on a PC with
   `make_catalog.py`. Every write goes to `stars.bin.part` through SD jobs, is checked (the header's layout must add up
   to the exact file size) and hashed (SHA-256) on the way in, then swapped in (`stars.bin` -> `.old`, `.part` ->
   `stars.bin`, `.old` removed) with a sidecar `stars.bin.sha256` (hash, size, date; a later card-reader copy is not
-  mistaken for it). A bridge-built file hashes the same as a PC build with the same defaults.
+  mistaken for it). A Link-built file hashes the same as a PC build with the same defaults.
   - *Build* `POST /api/catalog {"build":true}`, only on the user's tap (about 160 MB of their mobile data): while the
     card has no good catalog and the hotspot is joined, `GET /api/info` says `"catMissing":true` and the page shows a
     banner offering it. A started build that stops for now is tried again (a soft failure after 10 min, waiting after
@@ -414,7 +423,7 @@ share (below):
   the ~1 MB frame buffer, and the SD task writes it as `DCIM/OAE_nnnn.jpg` (202 with the name; 503 with
   no card; 409 during an imaging session); a format is refused meanwhile. No camera, or a failed init: `ok:false`,
   everything else works. The frame size and quality in `/api/cam` are the live view's only.
-- **Photo rule: full frame, deepest bits.** Every photo the bridge keeps (session frames, captures) uses the sensor's
+- **Photo rule: full frame, deepest bits.** Every photo the Link keeps (session frames, captures) uses the sensor's
   largest frame and the most bits the board can carry; it is the default in the code, not a setting. OV5640 limits
   on this board (bench 2026-11-30): the sensor is 2592x1944 with a 10-bit ADC, but the prebuilt esp32-camera caps
   it at 2560x1920 (QSXGA, also the frame buffer size; `5MP` is clamped to it, and the DMA must receive exactly that
@@ -493,7 +502,7 @@ share (below):
     clamped to 0.25..4; fewer than 20 such blocks (a dark, cap on, an empty field): no change. The optics settings'
     `wbR`/`wbB` (both > 0) replace the measured gains. The FITS data is never changed: session.txt and a second `HISTORY` card (the header
     written again in place, same size) give the gains and blacks. The MJPEG live view is the sensor's own ISP output
-    and is not white-balanced by the bridge (no sensor registers written for it).
+    and is not white-balanced by the Link (no sensor registers written for it).
 - **Optics (`/api/optics`, `hw/Optics`, `core/Optics`).** Settings > Optics on the phone builds the optics in three
   steps: the telescope (name, focal length, aperture; `tel` 0 = none yet, and then the lists and presets are empty and
   steps 2-3 are disabled), its eyepieces (up to 8, optional apparent field) and Barlows/reducers (up to 6 factors; "none"
@@ -502,8 +511,8 @@ share (below):
   block keeps the pixel pitch (1.4 um, the OV5640 datasheet), the module lens focal length (3.6 mm default: OV5640
   modules ship 3.3-3.7 mm lenses; the old 1.4"/px estimate implied ~3.7 mm), afocal (default) or prime focus and the
   stack JPEG white balance. One preset is active, always of the camera mode's kind (afocal presets have an eyepiece),
-  or none (`active` -1: scale 0, so the solver uses its fixed range, the guider its calibration's scale and the FITS no
-  optics cards). Stored as one NVS blob (layout `OPT3`; an `OPT2` blob from v0.13.0 is read once by `opticsFromV2`:
+  or none (`active` -1: scale 0, so plate solving and polar alignment are refused with `nooptics`, the guider uses its
+  calibration's scale and the FITS get no optics cards). Stored as one NVS blob (layout `OPT3`; an `OPT2` blob from v0.13.0 is read once by `opticsFromV2`:
   the Barlow list without its 1x entries, the eyepiece / Barlow selected then as the only preset, active, stored again
   as `OPT3`), written by a short task of its own (never httpd's or the loop's); every task reads a copy under one lock.
   Derived from the active preset: effective focal length (afocal `F x barlow / f_eye x f_lens`, prime `F x barlow`),
@@ -511,8 +520,8 @@ share (below):
   x f_eye / (F x barlow)`) and, with an apparent field, the true field and the eyepiece's field circle on the sensor
   (`2 f_lens tan(afov/2) / pitch`). Warnings (afocal): `pupil` when the exit pupil is over 1.1x the lens opening
   (`kOpticsLensOpeningMm`, ~1.5 mm: light lost, vignetting off the eye point), `field` when the circle is narrower than
-  the frame height. Defaults: the stock 76/700 kit, presets 25 / 12.5 / 8 mm without a Barlow, 12.5 mm active
-  (~1.43"/px, a 1.02 x 0.76 deg frame).
+  the frame height. Defaults (`opticsDefaults()`): empty, no telescope, lists or presets, only the camera hardware's
+  pitch (1.4 um) and lens (3.6 mm); a stored `OPT3` blob is never replaced, there is no reset request. Upgrade: v0.16.0 and older stored the optics only after an edit, so a Link that has earlier firmware's keys in NVS (`nets`, `ssid`, `appass`, `updch`, read before `wifi::begin` writes anything), no optics blob and no `optboot` marker gets `opticsLegacyKit()` (the old 76/700 kit) once, saved at once; a fresh Link stays empty. The first boot writes `optboot` either way, so a later boot never decides again.
   - Removing an eyepiece or Barlow removes its presets and shifts the others' indices; when the active preset goes,
     the mode's first preset becomes active, or none. A camera mode change makes the new mode's first preset active (or
     none). Adding a preset while none is active (of that kind) makes it active.
@@ -521,8 +530,8 @@ share (below):
     what it rests on) re-reads `GET /api/optics` and refuses with a message while `busy`, else asks in the page's one
     confirm box ("Switch to 12.5 mm + 3x? Pixel scale 0.48"/px, plate solving and guiding use it.") and POSTs only
     after Switch; a removal that moved the active preset says what is in use now.
-  - Busy rule (bridge): a POST that changes the active preset's pixel scale (switch, mode, telescope, lens, pitch, an
-    edit or removal under the active preset, `measured`, reset, clear) is refused with 409 `inuse` while an imaging
+  - Busy rule (Link): a POST that changes the active preset's pixel scale (switch, mode, telescope, lens, pitch, an
+    edit or removal under the active preset, `measured`, clear) is refused with 409 `inuse` while an imaging
     session or the guide loop exposes (`session::active()`), a solve or polar run goes (`solve::busy()`) or guiding
     runs (`guide::running()`); a session keeps the optics of its start anyway, but its guide loop and a solve read the
     scale live.
@@ -538,7 +547,7 @@ share (below):
     every live view size shows the whole sensor).
   - **`POST /api/optics`** a flat body, all or nothing -> 200 with the GET body; 400 `invalid`, 409 `full` / `notel`
     (no telescope yet) / `dup` (that preset exists) / `prime` / `nopreset` / `inuse`. Keys: `{"name":"..","tel":mm,
-    "ap":mm}`, `{"clear":true}`, `{"reset":true}`; `"pitch":um,"lens":mm,"mode":"afocal|prime","wbR":x,"wbB":x` (stack
+    "ap":mm}`, `{"clear":true}`; `"pitch":um,"lens":mm,"mode":"afocal|prime","wbR":x,"wbB":x` (stack
     JPEG white balance gains, 0 and 0 = grey world, else both 0.25..4), `"measured":"/px`; `"addEye":mm[,"afov":deg]`,
     `"setEye":i,"fl":mm[,"afov":deg]`, `"delEye":i`, `"addBarlow":x`, `"setBarlow":i,"factor":x`, `"delBarlow":i`
     (never 1); `{"addPreset":true,"pe":i|-1,"pb":i|-1[,"pname":".."]}`, `"delPreset":i`, `"preset":i` (active),
@@ -547,7 +556,7 @@ share (below):
     none),"camMode","eyes":[[fl,afov],...],"barlows":[...],"presets":[{"e","b","n","scale","fovW","fovH","mag",
     "warn":[...]},...],"active","busy","opening","w","h","efl","scale","fovW","fovH","fRatio","exitPupil","mag",
     "trueField","circlePx","wbR","wbB","warn":[...]}` (the derived values of the active preset, 0 with none).
-- **Autoguiding (`/api/guide`).** One camera images and guides: the bridge keeps a star field on the same pixels with
+- **Autoguiding (`/api/guide`).** One camera images and guides: the Link keeps a star field on the same pixels with
   LX200 guide pulses (`hw/Guide`, math and state machine in `core/Guide`). Its own idle+1 task runs the guider on what
   the camera task hands over (it never touches the sensor):
   - Source `session` (the main use): after each imaging session frame, its star-field offset to the session's frame 1
@@ -572,20 +581,20 @@ share (below):
     each) times the error (RA blended 10 % with the previous one), nothing inside the min move (0.5 px) or under 20 ms,
     at most the max pulse (2000 ms), DEC optionally North or South only. DEC backlash: a DEC pulse that reverses the
     last one gets the calibration's backlash added (at most the max pulse); the first pulse of a run gets none. The
-    bridge is the only owner of guide-pulse backlash (the Robin never lengthens a pulse and only books the guide steps
+    Link is the only owner of guide-pulse backlash (the Drive never lengthens a pulse and only books the guide steps
     for its own DEC slack). The page's **Use as DEC backlash** converts the measured ms to DEC steps (ms x rateDec x
-    scale / 3600 x `decsteps`) and stores it in the Robin's `decbl` row with `:XCS` (GoTos and jogs). The calibration
+    scale / 3600 x `decsteps`) and stores it in the Drive's `decbl` row with `:XCS` (GoTos and jogs). The calibration
     measures at most one 5 s pulse (about 38", 20 DEC steps): at that ceiling the page says "over n steps" and offers
     nothing. Any stored calibration adds its backlash from the next guiding run on; North or South only avoids it. A match of fewer than 3 stars counts only
     within 8 px of the last offset, any offset over 200 px is a false match; 5 frames in a row without a usable star end
     guiding (`lost`; `lost` state meanwhile).
-  - Pulses: the loop task asks the bridge's `:XU#` poll first (at once, between client commands) and sends
+  - Pulses: the loop task asks the Link's `:XU#` poll first (at once, between client commands) and sends
     `:Mgw/e<ms>#` and `:Mgn/s<ms>#` only when the mount state is 1 (Tracking): the firmware ignores pulses while not
     tracking, and a pulse during a slew would hold the slew's steps. Not tracking ends guiding (`notracking`), no
     reply too (`norobin`). Pulses are silent motion commands: a STOP drops them from the queue.
   - Every client STOP (`:Q...`), GoTo, park, home, jog, manual slew, step move, level run and `:MT0#` ends guiding at
-    submit (`Arbiter::setWatch`, `guideStopReason`; errors `stopped`, `moved`, `tracking`) and the bridge's queued pulses
-    go with it (`Arbiter::dropMotionOf(0)`). Moves the bridge cannot see (the LCD) show up at the next `:XU#` check.
+    submit (`Arbiter::setWatch`, `guideStopReason`; errors `stopped`, `moved`, `tracking`) and the Link's queued pulses
+    go with it (`Arbiter::dropMotionOf(0)`). Moves the Link cannot see (the LCD) show up at the next `:XU#` check.
   - **`POST /api/guide`** `{"calibrate":true[,"exp":s,"gain":n]}`, `{"start":true[,"source":"loop|session","exp","gain"]}`
     -> 202 `{"ok":true}`; `{"stop":true}` -> 200; settings alone `{"aggrRa":0..1,"aggrDec":0..1,"minPx":0..10,
     "maxMs":20..9999,"decMode":"auto|north|south"}` (any subset) -> 200. 400 `invalid`, 409 `busy` (guiding or
@@ -595,9 +604,9 @@ share (below):
     "backlash" (ms),"scale" ("/px, the optics'),"calScale" ("/px, the calibration's, 0 without),"step","last":{"dx","dy" (px),"raMs","decMs","stars"}|null,"rms":{"ra","dec",
     "total"},"history":[[ra,dec],...],"set":{...},"error"?}` (rms and the last 60 history points in arcsec along the
     axes; `error` after a failed run).
-- **Plate solving and polar alignment (`/api/cam/solve`, `hw/Solve`, `core/Solve`).** On the bridge, so it works
+- **Plate solving and polar alignment (`/api/cam/solve`, `hw/Solve`, `core/Solve`).** On the Link, so it works
   without the phone's maths and for Stellarium users; its own idle+1 task. Near solving only (no blind solve):
-  - Hint: the mount's position, `:GR#`/`:GD#` sent as the bridge's own commands through the arbiter (one at a time,
+  - Hint: the mount's position, `:GR#`/`:GD#` sent as the Link's own commands through the arbiter (one at a time,
     between client commands), or `"ra"`/`"dec"` in the request (JNow). Precession JNow <-> J2000 as `app/astro.js`
     (`core/Solve` port, tested against astro.js numbers); the time is the phone's `"time"` plus the time since.
   - Stars: one RAW exposure taken by the camera task with the session setup (`session::snapStars`: two frames
@@ -605,7 +614,7 @@ share (below):
     (`"source":"session"`, allowed while a session runs). The stacker's star finder on the 4x4-binned luminance
     (hot pixels are not stars), brightest 40, those beyond `kSolveMaskPx` from the centre (vignetting) dropped.
   - Catalog: `OAFE/CATALOG/stars.bin` on the card (Tycho-2 to VT 12, 2 deg Dec bands of RA tiles, stars brightest first;
-    `firmware/esp32/tools/make_catalog.py`, wiki Star Catalog; built on the bridge from CDS or uploaded, "Star catalog" above). The tiles within the radius plus a field are loaded into PSRAM, at most
+    `firmware/link/tools/make_catalog.py`, wiki Star Catalog; built on the Link from CDS or uploaded, "Star catalog" above). The tiles within the radius plus a field are loaded into PSRAM, at most
     `kSolveDensity` stars per square degree.
   - Search: triangles of the 12 brightest image stars (side ratios: scale and rotation free, either parity) against
     triangles of the 16 brightest catalog stars in field-sized patches laid out from the hint outwards, every scale
@@ -617,17 +626,17 @@ share (below):
     fields, 1.4"/px: 33/40 solved when stars to mag 11.5 are detected, 18/40 to 10.5, 2/40 to 9.5 (Tycho-2 is thin:
     14-17 stars in a 0.45 deg circle at the galactic poles); 0.4 s per solve over the whole scale range, 0.04 s with
     the stored scale (host, -O2). The ESP32 is estimated 40-60x slower (single-precision FPU, 240 MHz).
-  - Sync: `:Sr`, `:Sd`, `:CM#` as the bridge's own commands, each only after the previous reply (`1`, `1`, `...#`), so
+  - Sync: `:Sr`, `:Sd`, `:CM#` as the Link's own commands, each only after the previous reply (`1`, `1`, `...#`), so
     a lost reply never shifts onto the next. A STOP from any client (`Arbiter::stops`, seen in the same loop pass) or the panel's Stop ends a run: a queued solver
     command is dropped and none but a STOP is handed out afterwards (`core/SolveLink`), so a STOP between `:XCA0#` and
     `:MXr` never lets the turn out; a turn already going gets `:Q#` on any end but the normal one (panel Stop, timeout,
-    a failed step), written by the loop at once (`solve::takeStop`, as the plane tracker's), never as a queued bridge
+    a failed step), written by the loop at once (`solve::takeStop`, as the plane tracker's), never as a queued Link
     command. A Sync to a stale solve is refused (`"syncError":"moved"`): a client's move or STOP since the solve
     (`Arbiter::interventions`, which also drops the solve at once), or the mount's `:GR`/`:GD` re-read before the
     Sync more than `kSolveSyncMoveArcmin` from the solve's (as it was, or with RA following the sky when tracking is
-    off), which covers the LCD and the bridge's own GoTos.
+    off), which covers the LCD and the Link's own GoTos.
   - Polar alignment: solve, turn RA by an angle (`:XCA0#` for the steps per degree, `:MXr<n>#`, `:XU#` until idle or
-    tracking), solve again. The firmware checks no limit on a step move, so before it the bridge reads the RA axis
+    tracking), solve again. The firmware checks no limit on a step move, so before it the Link reads the RA axis
     (`:GX#` RA and tracking steps, `:XGT#` tracking speed: hours from home as the firmware's own slew limits count
     them) and turns the other way (toward home) when the asked turn would end past `kRaPhysicalLimitH` -
     `kPolarLimitGuardH` (7 - 0.5 h), or fails with `limit` when neither way fits. Each solve is the camera's orientation in Earth-fixed axes (its centre and image-up vector,
@@ -635,100 +644,100 @@ share (below):
     did meanwhile, and that axis against the pole gives the ALT and AZ errors (arcmin). "Solve again" after turning
     the knobs: the axis moves with the frame (rotation between the last frame and the new one; DEC must not move).
     Refraction is not modelled (about 1' at 40 deg altitude): the axis is aimed at the true pole. Correct ALT
-    (`{"alt":true,"run":n}`) is sent by the bridge, `:MAL<arcmin>#` (positive raises, as the ALT motor's direction
+    (`{"alt":true,"run":n}`) is sent by the Link, `:MAL<arcmin>#` (positive raises, as the ALT motor's direction
     setting has it, at most 120'), once per polar result: each result counts up `polarRun`, a second Correct ALT for
     the same one (or an older one) is refused `altused`; it drops the last solve (no Sync to it).
   Socket budget: lwIP has 16 sockets, all spoken for: httpd 5 + 3, :4030 4, the live view 3, and one outbound HTTPS
   client shared by the GitHub update download and the planes fetch (`net/Outbound`, one at a time; the other gets busy).
-- **One arbiter for all clients (D6).** Web app(s), Stellarium and the bridge's own polls share the
-  Robin link:
+- **One arbiter for all clients (D6).** Web app(s), Stellarium and the Link's own polls share the
+  Drive link:
   - Client bytes are framed into `:…#` commands (and the `0x06` ACK query); other bytes are dropped,
     a command over 31 characters is dropped with no reply, up to its `#` (a local `0` would overtake
     replies still queued for that client).
-    Clients cannot send `:XN…` (the bridge's own).
+    Clients cannot send `:XN…` (the Link's own).
   - **One command in flight.** Its reply is collected by a per-command reply-shape table (built from
     the firmware's Meade parser; unknown `:X…` commands are `#`-terminated, other unknown commands
     end on `#` or 150 ms of silence) and goes back to the sender only, one reply per reply-bearing
     command in submission order. Order: STOP class first, then round-robin across clients, the
-    bridge's own commands (`:XN` and `:XU#` polls, guide pulses, plane-track and plate-solve commands, the SNTP clock set) only between commands.
+    Link's own commands (`:XN` and `:XU#` polls, guide pulses, plane-track and plate-solve commands, the SNTP clock set) only between commands.
   - **STOP first.** `:Q#`, `:Qe#`, `:Qw#`, `:Qn#`, `:Qs#` are written at once, even with a reply in
-    flight (the Robin answers in order and a STOP has no reply), and queued motion commands are
-    dropped. Budget: within 20 ms of reaching the bridge.
+    flight (the Drive answers in order and a STOP has no reply), and queued motion commands are
+    dropped. Budget: within 20 ms of reaching the Link.
   - **A client's runs end with it.** When a client goes (disconnect, a WebSocket silent for 12 s, a kick), each jog
-    direction whose `:Me/:Mw/:Mn/:Ms#` it was the last to send to the Robin gets its `:Qe/:Qw/:Qn/:Qs#` written at
+    direction whose `:Me/:Mw/:Mn/:Ms#` it was the last to send to the Drive gets its `:Qe/:Qw/:Qn/:Qs#` written at
     once (as a STOP), so does an axis whose manual slew (`:XSX`/`:XSY` with a speed) it set last (`:Qe#` for RA, `:Qn#`
     for DEC: the firmware ramps a manual slew down on any STOP and tracking comes back on arrival; a jog, `:hF#`, `:hP#`
     or `:MXr`/`:MXd` from anyone ends the manual slew in the firmware and the owner with it), manual mode it armed last
     with `:XSM1#` (which stops tracking) is left with `:XSM0#` so tracking comes back (skipped and handed over while
-    another client still owns a manual slew; the Robin ignores `:XSM0#` once a GoTo, home, jog or level run disarmed it),
+    another client still owns a manual slew; the Drive ignores `:XSM0#` once a GoTo, home, jog or level run disarmed it),
     and a focus run it started with `:F+#`/`:F-#` is halted (the motor stops, which also ends an autofocus run). A later `:Qx#`, `:Qa#`, `:FQ#` or `:Q#` from anyone clears what it stopped, so nothing is
     stopped twice; a jog still queued when the client went was never sent and needs nothing.
   - **Target hold.** `:Sr`/`:Sd` hold the target for the sender until its `:MS`/`:CM` or 2 s
     (paused while the holder's command waits for a reply); another client's target commands wait,
     reads and moves pass.
-  - A reply the Robin never gives is given up after 3 s and the link drains to 150 ms of silence; a
+  - A reply the Drive never gives is given up after 3 s and the link drains to 150 ms of silence; a
     client that disconnects loses its queue (and its runs, above); one that falls 16 commands behind is kicked.
   - Tunables (hold, caps, queue sizes, ports) are compile-time constants in
-    `firmware/esp32/include/BridgeConfig.hpp`; pins come from the board file (`include/boards/<board>.hpp`) and the
+    `firmware/link/include/BridgeConfig.hpp`; pins come from the board file (`include/boards/<board>.hpp`) and the
     user options (WiFi defaults, focus, features, release repo) from `include/Configuration_bridge.hpp`
     (`docs/configuration.md`): change, rebuild and flash.
-- **Status to the Robin (`:XN`).** The Robin stays a plain LX200 command server; the ESP32 polls it
+- **Status to the Drive (`:XN`).** The Drive stays a plain LX200 command server; the ESP32 polls it
   about once a second. Every command fits the 31-character LX200 limit:
 
   | Command | Meaning | Reply |
   |---|---|---|
   | `:XNM<m>,<clients>,<rssi>#` | status: m 0 Off, 1 Hotspot, 2 Own WiFi, 3 Connecting; clients 0..9; rssi -127..0 dBm (0 = unknown) | `1`, `0` if malformed |
   | `:XNI<a.b.c.d>#` | IPv4 address | `1`, `0` if malformed |
-  | `:XNN<ssid>#` | WiFi name, cut to 20 printable ASCII characters by the ESP32 (it must replace `#`, 0x06 and every other control byte, which the Robin's serial reader would drop or act on, with `?`); spaces are kept | `1` |
+  | `:XNN<ssid>#` | WiFi name, cut to 20 printable ASCII characters by the ESP32 (it must replace `#`, 0x06 and every other control byte, which the Drive's serial reader would drop or act on, with `?`); spaces are kept | `1` |
   | `:XNG#` | the Own WiFi choice from the LCD | `0#` Auto, `1#` On, `2#` Off |
-  | `:XNF<pos>,<m>#` | the bridge's focus motor: position in half steps, m 1 while moving (every 250 ms, its own period ahead of the rotation) | the LCD's focus orders since the last poll, `[S][Z]<n>#`: S stop, then Z set zero, then move by n (n may be 0), e.g. `0#`, `-120#`, `S0#` (repeated until confirmed), `Z40#`; `0#` without `FOCUS_ON_BRIDGE`; `#` if malformed |
+  | `:XNF<pos>,<m>#` | the Link's focus motor: position in half steps, m 1 while moving (every 250 ms, its own period ahead of the rotation) | the LCD's focus orders since the last poll, `[S][Z]<n>#`: S stop, then Z set zero, then move by n (n may be 0), e.g. `0#`, `-120#`, `S0#` (repeated until confirmed), `Z40#`; `0#` without `FOCUS_ON_BRIDGE`; `#` if malformed |
 
-  The bridge is not a pure byte pipe: its polls share the stream with client traffic, so it sends one
-  only between complete commands, with one command in flight at a time (the Robin buffers up to `#`,
+  The Link is not a pure byte pipe: its polls share the stream with client traffic, so it sends one
+  only between complete commands, with one command in flight at a time (the Drive buffers up to `#`,
   and the `1`/`0` replies have no terminator, so a poll sent mid-command or before a reply has fully
-  arrived would corrupt both). `:XN` is accepted on USB serial too; it is meant for the bridge port
+  arrived would corrupt both). `:XN` is accepted on USB serial too; it is meant for the Link port
   only (the values are bounded and only displayed).
 
-  An `:XNF` that gets no reply (Robin firmware without it) pauses that poll for 30 s instead of costing a 3 s
+  An `:XNF` that gets no reply (Drive firmware without it) pauses that poll for 30 s instead of costing a 3 s
   reply cap every 250 ms.
 
-  Beside the `:XN` polls the bridge reads the Robin's UI state `:XU#` (docs/lx200-extensions.md) every second
+  Beside the `:XN` polls the Link reads the Drive's UI state `:XU#` (docs/lx200-extensions.md) every second
   (`kXuPollMs`, its own timer; 3 unanswered in a row pause it 10 s). Its `state` field is the mount's real motion:
   Slewing, Jogging (jogs, step moves, manual slew, driver check), Parking or Homing (home, the level runs) gate
   phone updates, their reboot and WiFi scans (`core/XnPoller` `RobinMotion`), on top of the motion commands of the
-  last 5 s (a GoTo shows one poll late) and the bridge's own runs (guiding, a plane track, a plate solve or polar run;
-  an imaging session, its stacking and a file download hold phone updates only). Tracking does not. No Robin, or a
+  last 5 s (a GoTo shows one poll late) and the Link's own runs (guiding, a plane track, a plate solve or polar run;
+  an imaging session, its stacking and a file download hold phone updates only). Tracking does not. No Drive, or a
   firmware that answers `#`, counts as not moving once the last moving state is 15 s old (`kXuStaleMs`).
-  This is the bridge's only `:XU#`: guiding (tracking before each pulse), plane tracking (the LCD stopped or moved the
+  This is the Link's only `:XU#`: guiding (tracking before each pulse), plane tracking (the LCD stopped or moved the
   mount), the SNTP clock set (clock unset) and the polar run (RA turn over) wait for it instead of sending their own;
   `XnPoller::uiNow` sends the poll at once for them and each takes the reply of a poll sent after it asked. Guiding,
   plane tracking and polar runs refuse each other (409 busy).
 
-  The LCD's Settings > Network page shows the status and **No bridge** after 5 s without `:XNM`.
-  The values are untrusted (the bridge is a trust boundary): the Robin checks digits, ranges and
+  The LCD's Settings > Network page shows the status and **No Link** after 5 s without `:XNM`.
+  The values are untrusted (the Link is a trust boundary): the Drive checks digits, ranges and
   separators strictly and keeps them in fixed buffers.
 
-- **Time sources.** The Robin's clock (its crystal keeps it and the sidereal rate between sets) comes from:
+- **Time sources.** The Drive's clock (its crystal keeps it and the sidereal rate between sets) comes from:
   1. **The phone** (normal case): on connect the page sends `:SG` (UTC offset from the phone's zone), `:SC`, `:SL`
      when the board has no clock since boot, and silently re-sets it when it is over 2 s off while idle and not
      synced (§7). A phone, the LCD's Setup or Stellarium always win.
-  2. **SNTP on the bridge** (no phone needed, `core/ClockSync`, `net/Sntp`): once the station first has an address
-     (a hotspot with internet, auto-join included) the bridge starts SNTP (`pool.ntp.org`, `time.google.com`; lwIP's
-     raw UDP, no socket slot). After its first sync, once per bridge boot, it reads `:GG#` and a fresh `:XU#` poll as its own
-     commands (between client commands, like the `:XN` polls) and, only if `:XU` shows the Robin's date **and** time
+  2. **SNTP on the Link** (no phone needed, `core/ClockSync`, `net/Sntp`): once the station first has an address
+     (a hotspot with internet, auto-join included) the Link starts SNTP (`pool.ntp.org`, `time.google.com`; lwIP's
+     raw UDP, no socket slot). After its first sync, once per Link boot, it reads `:GG#` and a fresh `:XU#` poll as its own
+     commands (between client commands, like the `:XN` polls) and, only if `:XU` shows the Drive's date **and** time
      both unset since its boot and no Sync in effect (a new clock would shift the alignment; tracking or moving: it
-     reads again later), and no client has sent `:SC`, `:SL` or `:SG` since the bridge booted
-     (`Arbiter::clientClock`), sends `:SC<MM/DD/YY>#` and `:SL<HH:MM:SS>#` as UTC plus the Robin's own stored offset
-     (`local = UTC - :GG`). It never sends `:SG`: the bridge has no time zone, the offset the phone or the LCD set last
-     stays in the Robin's EEPROM (a fresh board keeps 0, so its LCD shows UTC until a phone connects; the page sends its zone when the board's differs, idle and not synced; the sky math
+     reads again later), and no client has sent `:SC`, `:SL` or `:SG` since the Link booted
+     (`Arbiter::clientClock`), sends `:SC<MM/DD/YY>#` and `:SL<HH:MM:SS>#` as UTC plus the Drive's own stored offset
+     (`local = UTC - :GG`). It never sends `:SG`: the Link has no time zone, the offset the phone or the LCD set last
+     stays in the Drive's EEPROM (a fresh board keeps 0, so its LCD shows UTC until a phone connects; the page sends its zone when the board's differs, idle and not synced; the sky math
      uses UTC either way). Midnight between `:SC` and `:SL` resends `:SC`; an unanswered or refused command is sent
      again after 30 s. With no internet (own access point only) nothing happens: the phone sets the clock as before.
   3. **The LCD** (Settings > Setup), by hand.
 
 - **Location: the GitHub Pages hop (D2).** A plain-HTTP page gets no GPS, and an HTTPS page cannot
-  talk to the HTTP bridge from Safari or Firefox. So "Use phone location" opens one static HTTPS page
+  talk to the HTTP Link from Safari or Firefox. So "Use phone location" opens one static HTTPS page
   on GitHub Pages (`pages/loc.html`, slice `webui-core`) that asks for GPS and hands the position back
-  to the bridge page (`postMessage`, or a `#loc=` fragment redirect) to private addresses only
+  to the Link page (`postMessage`, or a `#loc=` fragment redirect) to private addresses only
   (10/8, 172.16/12, 192.168/16, `*.local`, `http://`). It needs the phone to have internet; with none,
   the site is typed (the board keeps the last one). The hop sends nothing until the user taps Send under the return address it shows, and the
   reply carries back a one-time nonce the app made. It posts the fix only to the window that opened it (aimed
@@ -740,27 +749,27 @@ share (below):
   (`hardware/camera-cap/`). The focus 28BYJ-48 plugs into that ULN2003 and the ESP32 drives it (IN1..IN4 on
   GPIO 1, 14, 21, 47; [wiring.md](wiring.md)). Power: about 0.5 A ESP32 + 0.24 A motor = about 0.75 A at 5.1 V
   from the module's own Mini-360, fed with 15 V (about 0.3 A) over the USB-C cable's VBUS.
-  - **Motor (`firmware/esp32/src/hw/Focus`, `core/FocusStepper`).** Half steps from an `esp_timer` (never the loop), with
+  - **Motor (`firmware/link/src/hw/Focus`, `core/FocusStepper`).** Half steps from an `esp_timer` (never the loop), with
     a start and stop ramp (800 half steps/s at rate 4, 1000/s^2); `:F1#`..`:F4#` pick 5, 20, 50 or 100 % of the
-    speed as on the Robin. Moves stay within 0..`kFocusMaxSteps` (100 000 by default; a fresh board starts at 50 000,
+    speed as on the Drive. Moves stay within 0..`kFocusMaxSteps` (100 000 by default; a fresh board starts at 50 000,
     as OAT's focuser, so set zero at the racked-in end). The position (and the coil phase) goes to NVS when a move
     ends or zero is set, never per step; the coils go low 0.5 s after a move. All in `BridgeConfig.hpp`.
-  - **LX200.** The bridge answers every `:F...` command and `:MXf<n>#` itself, with the firmware's reply forms
-    (`:Fp#` `nnn#`, `:FB#` `0`/`1`, `:FP<n>#` `1`, `:MXf<n>#` `1`, the rest silent): they never reach the Robin. The
+  - **LX200.** The Link answers every `:F...` command and `:MXf<n>#` itself, with the firmware's reply forms
+    (`:Fp#` `nnn#`, `:FB#` `0`/`1`, `:FP<n>#` `1`, `:MXf<n>#` `1`, the rest silent): they never reach the Drive. The
     effect is immediate, the reply waits for the client's earlier replies. `:Q#` stops the focus too (as the
     firmware's stop-all; `:Qe#` etc. do not). A client's `:F+#`/`:F-#` run is halted when it disconnects. While an
     autofocus run is live, `:XNF` reports moving the whole time (gaps between samples too), so an LCD click then is a
-    focus STOP. With `kFocusOnBridge` false they go to the Robin as before.
-  - **LCD.** With `FOCUS_ON_BRIDGE` (the robin_e3 example config; the Robin's own focuser off there, its code kept as
-    the fallback) the LCD's Focus axis shows the bridge's position from `:XNF` and is hidden after 5 s without it;
-    its Focus moves, STOP and Set Focus home are queued on the Robin and handed over in the `:XNF` reply (Set home
-    all leaves the bridge focus zero alone). The bridge's focus motion is not mount motion: while only it moves, the
+    focus STOP. With `kFocusOnBridge` false they go to the Drive as before.
+  - **LCD.** With `FOCUS_ON_BRIDGE` (the robin_e3 example config; the Drive's own focuser off there, its code kept as
+    the fallback) the LCD's Focus axis shows the Link's position from `:XNF` and is hidden after 5 s without it;
+    its Focus moves, STOP and Set Focus home are queued on the Drive and handed over in the `:XNF` reply (Set home
+    all leaves the Link focus zero alone). The Link's focus motion is not mount motion: while only it moves, the
     LCD shows the STOP bar and a click stops just the focus (tracking goes on); a mount STOP stops the focus too.
   - **`GET /api/focus`** returns `{"pos":n,"moving":bool,"target":n,"max":n,"backlash":n}`. **`POST /api/focus`** with
     exactly one of `{"move":n}` (relative), `{"to":n}` (absolute), `{"stop":true}`, `{"zero":true}` (halts and sets 0),
     `{"backlash":n}` (half steps 0..2000, NVS; 0 = off, the default) returns 200 `{"ok":true}`; else `{"ok":false,"error":...}`: 400 `invalid`, 403 `host`/origin, 503 `off` (focus
-    not on the bridge). The `:XNF` poll is in [lx200-extensions.md](lx200-extensions.md).
-  - **Autofocus (`firmware/esp32/src/hw/Autofocus`, `core/Autofocus`; since `autofocus`).** Its own task (core 0, priority 1:
+    not on the Link). The `:XNF` poll is in [lx200-extensions.md](lx200-extensions.md).
+  - **Autofocus (`firmware/link/src/hw/Autofocus`, `core/Autofocus`; since `autofocus`).** Its own task (core 0, priority 1:
     above the SD task, below the camera task and httpd) sweeps the focuser from pos-range/2 to pos+range/2 (clamped to 0..max) every `step`, 5 to 41 positions.
     At each it waits for rest, 0.3 s, then asks the camera task for a live view frame (two dropped first, so it began
     after the move) and decodes only the centre 256x256 crop at full resolution to gray with the ROM's TJpgDec (the
@@ -783,14 +792,14 @@ share (below):
   `cfg::kPlanesOn` (`OAFE_PLANES`, default 0) keeps every route below at 404 `{"ok":false,"error":"disabled"}`, starts
   no task, makes no request and never tracks (`planes::tracking()` false, so no update-gate or guide/solve interlock);
   `GET /api/info` says `"planes":false` and the page hides the section. As built when on: the phone usually sits on
-  the bridge's own WiFi with no internet, so the bridge fetches: a low-priority task, once per phone GET and no closer
+  the Link's own WiFi with no internet, so the Link fetches: a low-priority task, once per phone GET and no closer
   than 15 s (the page asks every 15 s while the list is open), every 2 s while a plane is tracked, GETs `https://api.adsb.lol/v2/point/<lat>/<lon>/<nm>` (airplanes.live
   as fallback; it answered 403 "contact us" to unregistered clients on 2026-11-30, and a 403 backs a host off an hour,
   429 a minute) over HTTPS with the IDF certificate bundle (no date check, so no clock needed) through the joined
   hotspot. The reply is cut into aircraft objects as it streams (no reply buffer); aircraft on the ground, without a
   position or altitude, or with out-of-range fields are dropped; the 40 highest are kept with their look angle from the
   phone's site (WGS84, `alt_geom` before `alt_baro`, no refraction). Not during an imaging session (busy), without a
-  joined hotspot (offline) or with under 60 KB internal heap (mbedTLS takes ~35-40 KB there). One TCP socket.
+  joined hotspot (offline) or with under 24 KB internal heap (mbedTLS takes its big blocks from PSRAM, `net/TlsMem`). One TCP socket.
   adsb.lol allows 500 requests a day per IP without a key (day resets 00:00 UTC): every request counts against a
   per-UTC-day budget (`core DailyQuota`; the day from SNTP, per boot until SNTP syncs) of 450, or 950 with an adsb.lol
   API key (NVS `planesKey`, sent to api.adsb.lol only as `x-api-key`); above it nothing is fetched (`quota`).
@@ -804,39 +813,39 @@ share (below):
     200; 400 invalid, 404 unknown (not in the current list), 409 busy, 409 quota, 503 offline.
   - **`POST /api/planes`** `{"key":"<adsb.lol API key>"}` (`""` removes it) → 200; 400 invalid, 500 store. Never read
     back.
-  - **Tracking runs on the bridge**, not the phone: phones lock their screens within a minute, mid-pass, and the bridge
+  - **Tracking runs on the Link**, not the phone: phones lock their screens within a minute, mid-pass, and the Link
     has the data first-hand, sits next to the arbiter (it sees every client's STOP) and its logic is host-tested. The
     tracker (loop task) sends as client 0 while the arbiter is idle, every second: the plane's position 1.5 s ahead
-    (dead reckoning), converted to RA/Dec of date with the phone's clock (the bridge has none; the app keeps the
-    Robin's clock within 2 s of the phone's), then `:Sr`, `:Sd`, a fresh reply of the bridge's `:XU#` poll and `:MS#`. A retarget mid-slew is fine: `:MS#`
-    has no "moving" refusal and the firmware re-plans the slew. The Robin keeps its own slew speed (4 deg/s), limits
+    (dead reckoning), converted to RA/Dec of date with the phone's clock (the Link has none; the app keeps the
+    Drive's clock within 2 s of the phone's), then `:Sr`, `:Sd`, a fresh reply of the Link's `:XU#` poll and `:MS#`. A retarget mid-slew is fine: `:MS#`
+    has no "moving" refusal and the firmware re-plans the slew. The Drive keeps its own slew speed (4 deg/s), limits
     and `:MS` checks. Ends: user (stop, leaving the page, closing the tab; not a locked screen), interrupted (any
     client's STOP or motion), mount (`:XU` shows the mount idle after our GoTo, jogging, faulted or sent elsewhere: the
-    LCD's knob never passes the bridge), stale (no position within 5 s), low (under `minalt` + 2 deg), fast (RA or Dec
+    LCD's knob never passes the Link), stale (no position within 5 s), low (under `minalt` + 2 deg), fast (RA or Dec
     over 2 deg/s), limit (within 1 h of where the firmware flips the mount: target RA minus home RA outside
     -RA_LIMIT_LEFT..RA_LIMIT_RIGHT, home RA taken as LST + 6 h; north of the equator that is around hour angle -1 h and
     +6 h, so a plane crossing the meridian from the east ends there), refused (`:Sr`/`:Sd`/`:MS`), noreply, timeout
-    (3 min: the Robin's catch-up after a chain of GoTos is a blocking TRK move ~2.4 % as long, ~4 s deaf at 3 min). All
+    (3 min: the Drive's catch-up after a chain of GoTos is a blocking TRK move ~2.4 % as long, ~4 s deaf at 3 min). All
     but interrupted and mount write `:Q#`. Any non-finite number ends the track before a target is built.
 
 Open risks: Android Chrome's `.local` resolution and WiFi throughput with the camera streaming. (CORS on the ADS-B
-APIs is moot: the bridge fetches them.)
+APIs is moot: the Link fetches them.)
 
 ## 6a. Controller updates (OAFE loader)
 
 The Robin E3 runs our own loader in its first 16 KB (`firmware/loader/`, `robin_e3_loader`) and the app at
 `0x08004000`; protocol, header, commit marker and threat model in [loader-protocol.md](loader-protocol.md).
 
-- **Why.** BOOT0 is tied low on the board (no ROM bootloader) and the bridge link is RX/TX only: the loader is the only
+- **Why.** BOOT0 is tied low on the board (no ROM bootloader) and the Drive-Link cable is RX/TX only: the loader is the only
   way to reflash without an ST-Link.
-- **Update path.** Phone > `POST /api/robin/update` > bridge (`hw/RobinUpdate`): the signed release image
-  (`robin-<env>-firmware.bin` from GitHub or uploaded, kept in `/OAFE/FIRMWARE/`), checked against the board the Robin
+- **Update path.** Phone > `POST /api/robin/update` > Link (`hw/RobinUpdate`): the signed release image
+  (`robin-<env>-firmware.bin` from GitHub or uploaded, kept in `/OAFE/FIRMWARE/`), checked against the board the Drive
   reports (`:XNV#`); every settings row backed up to `/OAFE/BACKUP/`; `:XNB#` (refused while anything moves or tracks)
-  resets the Robin into its loader; the bridge owns the UART (the arbiter answers clients with refusals, so nothing can
+  resets the Drive into its loader; the Link owns the UART (the arbiter answers clients with refusals, so nothing can
   move) and runs the session (HELLO, START erases the image range, WRITE with the first page last, VERIFY, COMMIT with
   the signature, BOOT); then `:XNV#` and the rows again, and the page lists what changed.
-- **Recovery.** From START until COMMIT the Robin has no bootable app and waits in its loader; the image stays on the
-  card and the next install (or a power cycle: the loader listens 300 ms for the bridge at every boot) finishes it.
+- **Recovery.** From START until COMMIT the Drive has no bootable app and waits in its loader; the image stays on the
+  card and the next install (or a power cycle: the loader listens 300 ms for the Link at every boot) finishes it.
 - **First install** is the combined `robin-robin_e3-full.bin` at `0x08000000` by ST-Link (installer). Custom builds
   stay on the ST-Link (the app alone at `0x08004000`; the loader commits an ST-Link-written app by its CRC).
 - **Other boards** keep their vendor SD bootloader (no OAFE loader yet).
@@ -845,10 +854,10 @@ The Robin E3 runs our own loader in its first 16 KB (`firmware/loader/`, `robin_
 
 One plain web app (HTML, CSS, ES modules), served over plain HTTP by the ESP32 from its firmware image and loaded
 from it each time ("Add to Home Screen" is only a shortcut). There is no service worker (a plain-HTTP origin
-cannot register one) and no PWA install; offline works because the app lives on the bridge. No framework
+cannot register one) and no PWA install; offline works because the app lives on the Link. No framework
 build step unless it earns its place. Pages (slice `webui-core`, they mirror the LCD, §3a): Status, Main menu (Easy start, Track
 here / Stop tracking / STOP), Point (RA/Dec editors, catalog search, confirm with Alt, Az and Sun distance, GO / SYNC),
-Adjust (axis tabs, the LCD's step lists from `:XCA`, one-step moves, a hold-to-move pad, the bridge focuser and
+Adjust (axis tabs, the LCD's step lists from `:XCA`, one-step moves, a hold-to-move pad, the Link focuser and
 autofocus, Options), Camera (live view, settings, capture to SD, the optics preset chip, imaging sessions, the Guide panel: calibrate,
 start/stop, RMS and a graph) and Settings (Setup with the clock and site, Mount rows
 and the Own WiFi row from `:XC`, Optics (telescope, eyepieces and Barlows, the preset matrix, the camera), Network, SD
@@ -858,10 +867,10 @@ from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (
 `app.js` (router, Status, menu, clock), `align.js` (the alignment pick) and one module per page. `tools/astro_check.html` checks `astro.js`.
 
 - **Transport:** WebSocket `ws://` to `/ws` on the page's own origin (all phones). The socket carries raw reply bytes,
-  so `lx.js` frames each reply by the command's shape (as `firmware/esp32/src/core/ReplyShape.cpp`), one reply-bearing command
+  so `lx.js` frames each reply by the command's shape (as `firmware/link/src/core/ReplyShape.cpp`), one reply-bearing command
   in flight. The jog pad starts `:Me/:Mw/:Mn/:Ms#` and releases with the matching `:Qe/:Qw/:Qn/:Qs#` (`:Q#` would also
   stop tracking) on pointer up, page hide and blur; the focus hold pad sends `:F4#` then `:F+#` (in) or `:F-#` (out)
-  and releases with `:FQ#` (taps and Go use `POST /api/focus`). The bridge stops a gone client's jog and focus run
+  and releases with `:FQ#` (taps and Go use `POST /api/focus`). The Link stops a gone client's jog and focus run
   (§6); the page also owes every stop it sends (a release, STOP, the held run's stop when the socket drops) until the
   reply to a later command proves it went out, and writes the owed ones first on every reconnect. A STOP pressed with
   the link down is latched that way and shown in a banner until it goes out.
@@ -874,8 +883,8 @@ from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (
   Catalog rows checked 2026-11-30: stars against Hipparcos (VizieR I/239) and the IAU star-name list, Messier positions
   checked against published lists, the 31 rows v0.13.0 had taken from OpenNGC re-derived from SIMBAD (no OpenNGC),
   magnitudes against the Wikipedia Messier table; sources in `app/catalog.js`.
-- **Planes** (Point page, experimental): Show planes → the bridge's list within 25/50/100 km (Alt, Az, distance,
-  height), a card per plane, Track / Stop tracking after a confirm; the bridge tracks (§6 "Planes"). The look angles use
+- **Planes** (Point page, experimental): Show planes → the Link's list within 25/50/100 km (Alt, Az, distance,
+  height), a card per plane, Track / Stop tracking after a confirm; the Link tracks (§6 "Planes"). The look angles use
   the full-precision site Setup stored on the phone (the mount keeps whole arc-minutes, ~1 km) and the GPS altitude.
 - **Alignment (Easy start, `start.js` + `align.js`):** 50 bright, well-known stars named from the catalog (no second
   copy of their data; spread so a few stand well up in any season from 36-42 N) plus the Moon, Venus, Mars, Jupiter
@@ -884,7 +893,7 @@ from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (
   deg of slew from the mount's current position, 5 within 30 min of the meridian, up to 5 below 30 deg altitude and 15
   above Dec 75 (a sync there barely fixes RA). The top 3 show with Alt/Az and a compass hint. After the GoTo the user
   centres it on the live view's cross with the Adjust pad (`adjust.js` `jogButton`, the same held-run and owed-stop
-  path) and syncs with `:SY` (as Point), or uses Solve & Sync when the bridge answers `GET /api/cam/solve`
+  path) and syncs with `:SY` (as Point), or uses Solve & Sync when the Link answers `GET /api/cam/solve`
   (`POST {"exp":2,"gain":8,"time"}`, poll the GET while `state` is exposing, solving or moving, take `raDeg`/`decDeg`
   (JNow, degrees) from `done`, then `POST {"sync":true}` and poll until `sync` leaves busy). The second body must
   be over 60 deg from the first; the page shows its offset (fresh `:GR`/`:GD` against its position of date, or the
@@ -897,7 +906,7 @@ from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (
 
 ## 8. Roadmap (slices)
 
-Each slice is its own feature branch, plan, and release. The bridge and phone app slices (5 onward)
+Each slice is its own feature branch, plan, and release. The Link and phone app slices (5 onward)
 are specified in `plans/bridge-webui/design.md` §11 (the rows marked – follow its order).
 
 | # | Slice | Testable when |
@@ -907,21 +916,21 @@ are specified in `plans/bridge-webui/design.md` §11 (the rows marked – follow
 | 2 | `dwin-ui`: Ender 3 V2 screen driver + status, setup wizard, jog, point & track | screen wired (adapter cable) |
 | 3 | `runtime-config`: settings struct + `:XC` commands, ULN2003 driver type, screen settings page | slice 1 |
 | 4 | `robin-level`: MPU-6050 on the RA axis, ALT auto-level, RA home by the sensor, startup sequence (screen + LX200 + phone); replaces microswitch homing | sensor wired |
-| – | `spike-bridge`: throwaway bench spike (board facts, XMC flash fix, a phone joined `OAFE-Bridge` 2026-11-29); its answers checklist is not written up | bench |
+| – | `spike-bridge`: throwaway bench spike (board facts, XMC flash fix, a phone joined the spike's access point 2026-11-29); its answers checklist is not written up | bench |
 | – | `fw-ui-protocol`: `:XU` UI state, `:XC` settings table, LX200 GoTo safety checks, polar altitude row | native tests + bench |
 | – | camera test: throwaway spike (longest exposure, MJPEG rate, stacking speed) | camera module on an eyepiece |
 | – | `bridge-core`: HTTP + `/ws` + TCP :4030 through the arbiter, WiFi, phone updates, first-run page | ESP32 wired (USB-C serial cable), bench |
 | – | `camera-live`: MJPEG live view, camera controls, frames to SD | after camera test, `bridge-core` |
 | – | `webui-core`: the pages (Status, Point, Adjust, Settings, ...), Pages location hop, EN/TR | after `fw-ui-protocol`, `bridge-core` |
 | – | `camera-stack`: long RAW exposures (register timing), sessions to SD as FITS, ESP32 stacking, preview | after `camera-live` |
-| – | `focus-esp32`: the bridge drives the camera module's focus motor, LCD focus queue | after `bridge-core` |
-| – | `autofocus`: HFD V-curve sweep on the bridge, `/api/focus/auto` | after `camera-live`, `focus-esp32` |
+| – | `focus-esp32`: the Link drives the camera module's focus motor, LCD focus queue | after `bridge-core` |
+| – | `autofocus`: HFD V-curve sweep on the Link, `/api/focus/auto` | after `camera-live`, `focus-esp32` |
 | – | `autoguide`: guide pulses from the session's frames or a guide loop, calibration, `/api/guide`, phone graph | after `camera-stack`, night sky bench |
-| – | `plate-solve`: near plate solving on the bridge (Tycho-2 on the card), Sync, re-centre, polar alignment by two solves, `/api/cam/solve` | after `camera-stack` |
-| – | `planes`: ADS-B list through the bridge, plane tracking by the bridge's own GoTos (experimental) | bridge with internet |
+| – | `plate-solve`: near plate solving on the Link (Tycho-2 on the card), Sync, re-centre, polar alignment by two solves, `/api/cam/solve` | after `camera-stack` |
+| – | `planes`: ADS-B list through the Link, plane tracking by the Link's own GoTos (experimental) | Link with internet |
 
 Shipped in v0.11.0: `fw-ui-protocol`, `camera-live`, `webui-core`, `focus-esp32` and `autofocus`, on top of `bridge-core`
 (v0.9.0) and slices 0-4. `robin-level` (slice 4: MPU-6050 level and RA home) and `camera-stack` (long exposures by sensor
 registers up to 50 s, sessions, stacking) shipped in v0.12.0. v0.13.0 ships `autoguide`, `plate-solve` (with polar
-alignment), `planes` (experimental), Easy start, Motors rows, the DEC sensor and signed bridge updates; none of it has run
+alignment), `planes` (experimental), Easy start, Motors rows, the DEC sensor and signed Link updates; none of it has run
 under a sky yet (`docs/first-night.md`).

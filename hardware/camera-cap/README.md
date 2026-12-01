@@ -56,7 +56,7 @@ which way round the module sits on the ring and you can turn the ring on the eye
 one y strip beside the ESP32 (`usb_side`), the JST-XH motor header stands on its edge in the cradle in the other
 strip. The 28BYJ-48 plugs into that header; a short pigtail runs from it to the driver (below).
 
-**Power.** The Robin does not power the module. The USB-C cable carries **15 V** on VBUS (from the fused PD-trigger
+**Power.** The Drive does not power the module. The USB-C cable carries **15 V** on VBUS (from the fused PD-trigger
 output); the Mini-360 (MP2307 type, 17 x 11 x 4 mm, input up to about 23 V, set to **5.1 V**) turns it into 5.1 V for the
 ESP32-S3 CAM and the ULN2003 + 28BYJ-48: about 0.75 A at 5 V, about 0.3 A at 15 V in the cable. Wiring and the
 power budget are in [docs/wiring.md](../../docs/wiring.md). There is no access hole to the trim pot (the driver board sits over half
@@ -81,11 +81,11 @@ are estimates; measure them. The boards' sizes are typical, measure yours.
 | Steel (bearing) balls 5 mm, grade 100 or better (`ball_d`) | 3 | the V-groove seat needs round, hard balls; no plastic or glass |
 | ULN2003 driver board with 4 x M3 holes, about 35 x 32 mm | 1 | usually sold with the 28BYJ-48; `uln`, `uln_holes` (or a bare ULN2003A DIP-16 + perfboard for `driver = "dip"`) |
 | 28BYJ-48 (5 V, unipolar) | 1 | the focus motor, `hardware/focus-mount/`; plugs into the JST-XH header in the module's wall |
-| USB-C breakout (panel type, 16 pin or 6 pin, about 16 x 11 mm) | 1 | the Robin link cable plugs in here (serial + 15 V, not USB); a GX12 4-pin or JST-SM connector is the safer alternative, see the project README's Safety section |
+| USB-C breakout (panel type, 16 pin or 6 pin, about 16 x 11 mm) | 1 | the link cable plugs in here (serial + 15 V, not USB); a GX12 4-pin or JST-SM connector is the safer alternative, see the project README's Safety section |
 | Mini-360 buck converter (MP2307 type, about 17 x 11 x 4 mm, input up to 23 V) | 1 | 15 V in, 5.1 V out for the ESP32 and the driver; `mini_pcb`, `mini_h` (measure yours: the trim pot and the pad layout differ between batches) |
 | 100 uF electrolytic, 16 V or more, 8 x 12 mm (`cap_d`, `cap_l`) | 1 | output filter; lies in its cradle next to the Mini-360 |
 | 10 uF ceramic, 10 V or more (1206 SMD or 5 mm radial) | 1 | output filter, across the Mini-360 output pads |
-| 22 AWG wire, thin silicone wire (26 to 28 AWG) | | 22 AWG for the 15 V tap at the Robin end; thin wire inside the module |
+| 22 AWG wire, thin silicone wire (26 to 28 AWG) | | 22 AWG for the 15 V tap at the controller end; thin wire inside the module |
 | JST-XH 5-pin male header, side entry (2.5 mm, e.g. S5B-XH-A) | 1 | the motor socket in the wall; its five pins are wired to the driver's motor header (a 5-pin XH female pigtail plugged into the ULN board's own socket is the easy way; with `driver = "dip"` solder to the perfboard) |
 | OV5640 24-pin module with FPC, ESP32-S3 CAM board | 1 each | measure them (below) |
 | M3 x 16 thumbscrews + M3 nuts | 3 per ring | knurled head |
@@ -182,9 +182,9 @@ variants: `-D 'driver="dip"'`, `-D 'port_side="-x"'`, `-D usb_side=-1`.
   45 degrees, grooves and pockets open upward, the nut slots open at the top. Drop the nuts in before
   fitting the thumbscrews.
 - **module_base**: print as exported (`print_pose = true`): the nose end and the bottom edges of the walls
-  and skirt on the bed, the box opening upward, no supports. The island roof is a bridge of about 11 mm between the nose
-  flange and the skirt (slow it down, fan on); the 1.6 mm floor around the island bridges 2 to 16 mm between the skirt
-  and the walls; the ball and magnet pockets are 5-6 mm bridges, the key tab and flange have 45 degree
+  and skirt on the bed, the box opening upward, no supports. The island roof is a Link of about 11 mm between the nose
+  flange and the skirt (slow it down, fan on); the 1.6 mm floor around the island Links 2 to 16 mm between the skirt
+  and the walls; the ball and magnet pockets are 5-6 mm Links, the key tab and flange have 45 degree
   undersides. The posts, pads and the motor cradle all stand on that floor. If the roof sags, add a temporary
   support ring under it.
 - **module_lid**: print as exported (`print_pose = true`): plate on the bed, lip pointing up.
@@ -234,7 +234,7 @@ upside down to glue them.
    rails (OUT end toward the capacitor, the capacitor in its cradle against the wall). Set the
    ESP32 on its pads (a dab of glue; or on M2 screws if you listed `esp_holes`), fold the ribbon back over it
    and plug it into the socket. Screw the ULN2003 board on its four posts (M3, screws from above). Wire the
-   ULN2003 inputs to the ESP32 pins chosen in the bridge slice. Wire the USB-C breakout's VBUS to Mini-360 IN+
+   ULN2003 inputs to the ESP32 pins chosen in the Link slice. Wire the USB-C breakout's VBUS to Mini-360 IN+
    and GND to IN- (the wires run under the ESP32 board, in its 2.5 mm stand-off space, to the strip on the other side); from
    the Mini-360 OUT+ / OUT- (5.1 V) feed the ESP32's 5V / GND pins and the ULN2003's + / -, and wire the
    header's five pins to the driver's motor socket through the pigtail (see
@@ -262,7 +262,7 @@ you print with.
 
 ## Safety
 
-The USB-C socket on the module is the Robin link: it carries the serial port and **15 V** on VBUS, **not USB**. Never
+The USB-C socket on the module is the Drive link: it carries the serial port and **15 V** on VBUS, **not USB**. Never
 plug a computer, phone, charger or power bank into it (15 V can destroy them), and never plug the link cable into the
 ESP32's own USB-C port. Label both ends "15 V - NOT USB"; a non-USB connector (GX12 4-pin, JST-SM) is the safer choice. Read the Safety section of the [project README](../../README.md) and the link cable section of the wiki's [Hardware](../../docs/wiki/Hardware.md) page
 before wiring it. To flash the ESP32 over its own port, open the lid and unplug the link cable first.

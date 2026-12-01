@@ -363,7 +363,6 @@
         <div class="row">
           <button type="submit" data-t="optSave"></button>
           <button id="optNew" type="button" data-t="optNew" data-help="help_optNew"></button>
-          <button id="optReset" type="button" data-t="optReset" data-help="help_optReset"></button>
         </div>
       </form>
       <p id="optStart" class="hint" data-t="optStartHere" hidden></p>
@@ -520,6 +519,62 @@
     <a href="#settings" data-t="pSettings"></a>
   </nav>
 </footer>
+<script>
+// Load watchdog, a plain inline script so it runs even when the page script does not arrive: if app.js has not called
+// oafeLoad.up() within 8 s, a message with a Reload button replaces the empty page. app/fresh.js and the Link's refresh
+// stub (firmware/link/src/net/Http.cpp) call oafeLoad.fail() when they cannot fetch the page again. Inline styles only
+// (style.css may be what failed); the text in the five page languages (localStorage "oae-lang", else the browser's).
+window.oafeLoad = (function () {
+  var T = {
+    en: ["Could not load the page from the Link.", "Reload"],
+    tr: ["Sayfa Link'ten yüklenemedi.", "Yeniden yükle"],
+    fr: ["Impossible de charger la page depuis le Link.", "Recharger"],
+    de: ["Die Seite konnte nicht vom Link geladen werden.", "Neu laden"],
+    es: ["No se pudo cargar la página desde el Link.", "Recargar"]
+  };
+  var up = false;
+  function text() {
+    var l = [];
+    try { l.push(localStorage.getItem("oae-lang")); } catch (e) { /* storage blocked */ }
+    l = l.concat(navigator.languages || [navigator.language]);
+    for (var i = 0; i < l.length; i++) {
+      var c = String(l[i] || "").slice(0, 2).toLowerCase();
+      if (T.hasOwnProperty(c)) return T[c];
+    }
+    return T.en;
+  }
+  function fail() {
+    if (document.getElementById("loadFail")) return;
+    var m = text(), d = document.createElement("div"), p = document.createElement("p");
+    var b = document.createElement("button");
+    d.id = "loadFail";
+    d.setAttribute("role", "alert");
+    d.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:2147483647;padding:16px;background:#400;" +
+      "color:#fff;font:16px/1.4 system-ui,sans-serif;text-align:center";
+    p.style.margin = "0 0 12px";
+    p.textContent = m[0];
+    b.type = "button";
+    b.style.cssText = "font:inherit;min-height:44px;padding:8px 24px";
+    b.textContent = m[1];
+    b.onclick = function () {
+      try { sessionStorage.removeItem("oae-page-reload"); } catch (e) { /* no mark */ }
+      location.reload();
+    };
+    d.appendChild(p);
+    d.appendChild(b);
+    (document.body || document.documentElement).appendChild(d);
+  }
+  setTimeout(function () { if (!up) fail(); }, 8000);
+  return {
+    up: function () {
+      up = true;
+      var d = document.getElementById("loadFail");
+      if (d) d.parentNode.removeChild(d);
+    },
+    fail: fail
+  };
+})();
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

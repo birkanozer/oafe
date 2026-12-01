@@ -1,4 +1,4 @@
-// LCD screen renderer for the wiki: runs the real core::UiController (firmware/robin/src/core/ui) on the host with U8g2's
+// LCD screen renderer for the wiki: runs the real core::UiController (firmware/drive/src/core/ui) on the host with U8g2's
 // own full-frame ST7920 buffer in memory, drives it with knob inputs like the unit tests' UiHarness, and writes each
 // screen as a 128x64 PBM (png.py scales it to the wiki PNGs). Also prints the settings table for the Field Reference.
 //
@@ -34,7 +34,7 @@ using namespace core;
 
 namespace {
 
-// core::Canvas on U8g2's C API: the same calls as firmware/robin/src/adapters/U8g2Canvas.cpp.
+// core::Canvas on U8g2's C API: the same calls as firmware/drive/src/adapters/U8g2Canvas.cpp.
 struct MemCanvas : Canvas
 {
     u8g2_t u;
@@ -123,7 +123,7 @@ MountSnapshot base()
     m.net.mode = 2;
     m.net.clients = 1;
     m.net.ip[0] = 192, m.net.ip[1] = 168, m.net.ip[2] = 4, m.net.ip[3] = 1;
-    strcpy(m.net.ssid, "OAFE-Bridge");
+    strcpy(m.net.ssid, "OAFE-Link");
     m.level.built = true;
     m.level.sensor = 1;
     m.level.altDeg = 41.02f;

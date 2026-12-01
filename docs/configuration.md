@@ -45,7 +45,7 @@ the two-language builds), then `OAFE_LCD_LANG3..5`; swapping LANG1 and LANG2 in 
 
 ## Where things live
 
-| What | Controller (`firmware/robin/`) | Bridge (`firmware/esp32/`) |
+| What | Controller (`firmware/drive/`) | Link (`firmware/link/`) |
 | --- | --- | --- |
 | Your settings (edit this) | `Configuration_local_<board>.hpp` (includes the example, then your overrides; git-ignored) | `include/Configuration_bridge_local.hpp` (git-ignored) |
 | Committed example / defaults | `Configuration_local_examples/Configuration_local_<board>.hpp` | `include/Configuration_bridge.hpp` |
@@ -56,26 +56,26 @@ the two-language builds), then `OAFE_LCD_LANG3..5`; swapping LANG1 and LANG2 in 
 
 Order on the controller: your local file is read first (`LocalConfiguration.hpp`; without it, the committed example of
 the env's board), then `Configuration.hpp` and the board's pins file, then `Configuration_adv.hpp`. Every default
-after your file is `#ifndef`, so **any option defined in your file wins**, including a pin. On the bridge,
+after your file is `#ifndef`, so **any option defined in your file wins**, including a pin. On the Link,
 `Configuration_bridge_local.hpp` is read first, then `Configuration_bridge.hpp`'s `#ifndef` defaults, then the board
 file (also `#ifndef`).
 
 **Why OAT's pins-file scheme, not a new `boards/<vendor>_<board>/pins.hpp` tree:** upstream OAT already picks a pins
 file by `BOARD` in `Configuration.hpp` and a local file by board in `LocalConfiguration.hpp`. Adding boards the same way
 keeps the diff to upstream files at one line per board, so upstream merges stay easy, and an OAT user finds things where
-they expect them. On the bridge the board file is new (there was none): `include/boards/<board>.hpp` picked in
+they expect them. On the Link the board file is new (there was none): `include/boards/<board>.hpp` picked in
 `include/BridgeBoard.hpp`, so the `cfg::k...` names the code uses did not change.
 
 ## For the installer (script contract)
 
-- Controller: `firmware/robin/Configuration_local_<board>.hpp` is a small file that first
+- Controller: `firmware/drive/Configuration_local_<board>.hpp` is a small file that first
   `#include "Configuration_local_examples/Configuration_local_<board>.hpp"` (the committed example), then holds only
   the values that differ from it, each as `#undef NAME` + `#define NAME value`, in a block marked
   `// ---- Set by the installer (tools/installer.py) ----`. Lines a person adds between the `#include` and that block
   stay. No file is written while every value equals the example, and later fixes to the example still reach the build.
   An older full copy of the example is converted on request (its own edits kept, the old file backed up). Board file
   names: `robin_e3`, `skr_mini_e3_v2`, `skr_mini_e3_v1_2`, `robin_nano_v3`; the env has the same name.
-- Bridge: write `firmware/esp32/include/Configuration_bridge_local.hpp` with only the `#define`s that differ from
+- Link: write `firmware/link/include/Configuration_bridge_local.hpp` with only the `#define`s that differ from
   `Configuration_bridge.hpp` (strings in double quotes).
 - Lines are `#define NAME value` with optional `// comment`; never two options on one line. Units are in the comments.
 - The LCD languages are two value lines like any other option
@@ -102,7 +102,7 @@ Defaults are the Robin E3 example's values.
 | `NORTHERN_HEMISPHERE` | 1 | 1 north, 0 south |
 | `DISPLAY_TYPE`, `INFO_DISPLAY_TYPE` | NONE | OAT's own displays; OAFE uses its LCD UI instead (keep NONE) |
 | `USE_GPS` | 0 | OAT GPS module (the phone gives the site) |
-| `USE_GYRO_LEVEL` | 1 (Robin, SKR V2) | builds in the optional MPU-6050 add-on (auto-level and RA home); needs `USE_LCD_UI` 1 and the pins file's I2C pins. With no sensor fitted nothing faults: the level runs are hidden (Settings > System > MPU-6050) |
+| `USE_GYRO_LEVEL` | 1 (Drive, SKR V2) | builds in the optional MPU-6050 add-on (auto-level and RA home); needs `USE_LCD_UI` 1 and the pins file's I2C pins. With no sensor fitted nothing faults: the level runs are hidden (Settings > System > MPU-6050) |
 | `RA_/DEC_/AZ_/ALT_/FOCUS_STEPPER_TYPE` | ENABLED (focus NONE) | `STEPPER_TYPE_ENABLED` or `STEPPER_TYPE_NONE` |
 | `RA_/DEC_/AZ_/ALT_/FOCUS_DRIVER_TYPE` | TMC2209_UART (focus NONE) | `DRIVER_TYPE_TMC2209_UART`, `_TMC2209_STANDALONE`, `_A4988_GENERIC`, `_ULN2003` (focus, Robin E3 only), `_NONE` |
 | `UART_CONNECTION_TEST_TXRX` | 1 | a driver that does not answer on UART is disabled (required for AZ/ALT/focus on UART) |
@@ -122,7 +122,7 @@ Defaults are the Robin E3 example's values.
 | `AZ_/ALT_STEPPER_SPEED`, `_ACCELERATION` | 400/200 x16, 200/100 x16 | microsteps/s, microsteps/s^2 |
 | `AZ_/ALT_CORRECTION_FACTOR`, `AZ_/ALT_ROD_PITCH` | 1.0, 0.5 / 1.25 | gearbox calibration, mm per rod turn |
 | `FOCUS_STEPPER_SPR`, `FOCUS_MICROSTEPPING`, `FOCUS_STEPPER_SPEED`, `FOCUS_STEPPER_ACCELERATION`, `FOCUSER_ALWAYS_ON` | 4096, 1, 800, 1000, 0 | fallback focus on the controller |
-| `FOCUS_ON_BRIDGE` | 1 | the LCD's Focus axis drives the bridge's focus motor (`:XNF`) |
+| `FOCUS_ON_BRIDGE` | 1 | the LCD's Focus axis drives the Link's focus motor (`:XNF`) |
 | `RA_STEPPER_SPR`, `RA_WHEEL_CIRCUMFERENCE` | 200*9, 704.97 | RA gear (mechanics file) |
 | `DEC_STEPPER_SPR`, `DEC_TRANSMISSION` | 200*50*4.5, 1.0 | DEC gear (mechanics file) |
 | `RA_LIMIT_LEFT`, `RA_LIMIT_RIGHT`, `RA_TRACKING_LIMIT`, `RA_PHYSICAL_LIMIT` | 5, 7, 6.75, 7 | software limits, hours from home: first-boot defaults of the RA limit rows |
@@ -130,13 +130,13 @@ Defaults are the Robin E3 example's values.
 | `RA_/DEC_/AZ_/ALT_BACKLASH_DEFAULT` | 0 | backlash default in motor steps (Settings > Motors > Backlash) |
 | `TRACK_ON_BOOT` | 0 | start tracking at power-on: first-boot default of Settings > System > Start track |
 | `SUPPLY_VOLTAGE` | 24 | 12, 15, 20 or 24 V (LCD Settings too) |
-| `SUPPLY_SENSE` | 1 (Robin), 0 (others) | supply divider on the pins file's `SUPPLY_SENSE_PIN`; `SUPPLY_SENSE_RTOP/RBOT/RPULL/CAL` in `Configuration_adv.hpp` |
+| `SUPPLY_SENSE` | 1 (Drive), 0 (others) | supply divider on the pins file's `SUPPLY_SENSE_PIN`; `SUPPLY_SENSE_RTOP/RBOT/RPULL/CAL` in `Configuration_adv.hpp` |
 | `USE_LCD_UI` | 1 | OAFE's LCD UI (ST7920 128x64 + knob); the settings table lives in it |
-| `OAFE_LCD_LANG1` .. `OAFE_LCD_LANG5` | en, tr, fr, de, es | the LCD's languages, in the Language row's order: `en`, `tr`, `fr`, `de` or `es` (`firmware/robin/src/core/ui/lang/<code>.hpp`). Official images carry all five (measured on robin_e3: 8.4 KB more than en + tr, 197.3 KB of the 238 KB app area). A custom build may trim: `none` for LANG3..5 drops them; `OAFE_LCD_LANG2 none` = one language and no Language row (LANG3..5 ignored). English is always linked (the phone's `:XCL` rows carry it) |
+| `OAFE_LCD_LANG1` .. `OAFE_LCD_LANG5` | en, tr, fr, de, es | the LCD's languages, in the Language row's order: `en`, `tr`, `fr`, `de` or `es` (`firmware/drive/src/core/ui/lang/<code>.hpp`). Official images carry all five (measured on robin_e3: 8.4 KB more than en + tr, 197.3 KB of the 238 KB app area). A custom build may trim: `none` for LANG3..5 drops them; `OAFE_LCD_LANG2 none` = one language and no Language row (LANG3..5 ignored). English is always linked (the phone's `:XCL` rows carry it) |
 | `ENCODER_INVERT`, `ENCODER_COUNTS_PER_DETENT` | 1, 4 | knob direction (first-boot default of Settings > System > Knob invert) and counts |
 | `BEEP_TONE_HZ`, `BEEP_SCALE_PERCENT`, `LCD_SPI_HALF_PERIOD_NS` | 6000, 35, 500 | buzzer, LCD clock |
 | `SERIAL_BAUDRATE` | 19200 | USB serial (LX200 / ASCOM) |
-| `BRIDGE_SERIAL_BAUDRATE` | 115200 | bridge UART, equal to the bridge's `OAFE_ROBIN_BAUD` |
+| `BRIDGE_SERIAL_BAUDRATE` | 115200 | Link UART, equal to the Link's `OAFE_ROBIN_BAUD` |
 
 ### Pins file options (`boards/STM32_<BOARD>/pins_<BOARD>.hpp`, all `#ifndef`)
 
@@ -150,12 +150,12 @@ different EXTI lines), `KNOB_CLICK_PIN`, `BEEPER_PIN`; `FOCUS_ULN_PIN1..4` (Robi
 (`PIO_FRAMEWORK_ARDUINO_ENABLE_CDC`, `PIN_SERIALn_RX/TX`, `ENABLE_HWSERIALn`), `TIMER_SERIAL=TIM7`, `TIMER_TONE=TIM4`
 and the flash offset behind a vendor bootloader.
 
-## Bridge options (`include/Configuration_bridge_local.hpp`)
+## Link options (`include/Configuration_bridge_local.hpp`)
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `OAFE_AP_SSID` | `"OAFE-Bridge"` | own access point name, 1..32 chars |
-| `OAFE_AP_PASS_DEFAULT` | `"oae12345"` | its default password (WPA2, 8..63 chars); the app warns while it is in use |
+| `OAFE_AP_SSID` | `"OAFE-Link"` | own access point name, 1..32 chars |
+| `OAFE_AP_PASS_DEFAULT` | `"oafe12345"` | its default password (WPA2, 8..63 chars); the app warns while it is in use |
 | `OAFE_AP_CHANNEL` | 1 | 1..13 |
 | `OAFE_HOME_WIFI_SSID`, `OAFE_HOME_WIFI_PASS` | `""`, `""` | a home network added once to the saved list at boot (per name: a delete in the app sticks); the installer writes them; local file only (password) |
 | `OAFE_MDNS_HOST` | `"oafe"` | `http://oafe.local` |
@@ -166,10 +166,10 @@ and the flash offset behind a vendor bootloader.
 | `OAFE_FOCUS_MAX_STEPS` | 100000 | focus range 0..this |
 | `OAFE_PLANES` | 0 | ADS-B planes (off for now) |
 | `OAFE_RA_LIMIT_LEFT_H`, `OAFE_RA_LIMIT_RIGHT_H`, `OAFE_RA_PHYSICAL_LIMIT_H` | 5, 7, 7 | must equal the controller's RA limits (plane track, polar turn) |
-| `OAFE_RELEASE_REPO` | `"birkanozer/oafe"` | GitHub repo of the signed releases the bridge installs |
+| `OAFE_RELEASE_REPO` | `"birkanozer/oafe"` | GitHub repo of the signed releases the Link installs |
 | `OAFE_BRIDGE_BOARD` | `OAFE_BRIDGE_BOARD_ESP32S3_CAM` | set by the env, picks `include/boards/<board>.hpp` |
 
-### Bridge board file (`include/boards/<board>.hpp`, all `#ifndef`)
+### Link board file (`include/boards/<board>.hpp`, all `#ifndef`)
 
 `OAFE_ROBIN_UART_NUM` (1 or 2), `OAFE_ROBIN_RX_PIN`, `OAFE_ROBIN_TX_PIN`; `OAFE_FOCUS_IN1_PIN..IN4_PIN`;
 `OAFE_CAM_XCLK_PIN`, `_SIOD_`, `_SIOC_`, `_D0_`..`_D7_`, `_VSYNC_`, `_HREF_`, `_PCLK_`, `_PWDN_`, `_RESET_` (`-1` = not

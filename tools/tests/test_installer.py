@@ -283,8 +283,8 @@ class BridgeFile(unittest.TestCase):
         a, _ = I.validate(good_answers())
         text, changes = I.bridge_text(a, self.DEFAULTS, local)
         self.assertIn("#define OAFE_ROBIN_RX_PIN 5", text)
-        self.assertEqual(I.parse_defines(text)["OAFE_AP_SSID"][0], '"OAFE-Bridge"')
-        self.assertEqual(changes, [("OAFE_AP_SSID", '"Old"', '"OAFE-Bridge"')])
+        self.assertEqual(I.parse_defines(text)["OAFE_AP_SSID"][0], '"OAFE-Link"')
+        self.assertEqual(changes, [("OAFE_AP_SSID", '"Old"', '"OAFE-Link"')])
 
     def test_defaults_read_back_from_local_file(self):
         local = '#define OAFE_AP_SSID "Scope 2"\n#define OAFE_HOME_WIFI_SSID "Home"\n'
@@ -547,7 +547,7 @@ class Interactive(unittest.TestCase):
         self.assertEqual(sum("RA motor current" in p for p in asked), 2)
         self.assertEqual(a["lcd_langs"], ["de"])
         self.assertEqual(a["ap_ssid"], "Scope 1")
-        self.assertEqual(a["ap_pass"], "oae12345")  # Enter at the password keeps it
+        self.assertEqual(a["ap_pass"], "oafe12345")  # Enter at the password keeps it
         self.assertTrue(a["az"])
 
 

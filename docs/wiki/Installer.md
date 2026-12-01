@@ -43,7 +43,7 @@ bash install.sh [options]
 | --- | --- |
 | `--check` | Only checks: Python, PlatformIO, toolchains, OpenOCD, drivers, config files. Changes nothing; exit code 1 when something is missing. |
 | `--dry-run` | Runs the read-only checks and prints every command and file write instead of doing it. |
-| `--target robin\|esp32\|both` | Which boards to set up (asked when not given). |
+| `--target drive\|link\|both` | Which boards to set up (asked when not given). |
 | `--defaults` | No questions: every answer takes its default (your existing config files, else the board's example). |
 | `--config FILE` | No questions: answers from a JSON file (below); missing ones take their defaults. |
 | `--build-only` | Build, do not flash. |
@@ -58,20 +58,20 @@ bash install.sh [options]
    prints `OK`, `installing` or `FAILED` with a fix. Drivers: hints on Windows and macOS; on Linux it offers udev rules
    for the ST-Link and the USB serial chips (`/etc/udev/rules.d/60-oafe.rules`) and the `dialout` (or `uucp`) group.
    git is optional.
-2. **Questions** (Enter keeps the value in brackets): controller board (boards not tested on hardware warn), bridge
+2. **Questions** (Enter keeps the value in brackets): controller board (boards not tested on hardware warn), Link
    board, AZ and ALT motors fitted, focus on the camera module, motor directions, motor currents (mA peak), gears and
    steps (stock OAE unless you change them), LCD fitted and its languages (one or two of en, tr, fr, de, es; default
    en + tr), MPU-6050 (only on boards with the I2C bus, and only with the LCD), site latitude/longitude (optional),
-   own WiFi name and password (default `OAFE-Bridge` / `oae12345`: public, change it), a home WiFi the bridge also
+   own WiFi name and password (default `OAFE-Link` / `oafe12345`: public, change it), a home WiFi the Link also
    joins (optional). Passwords are typed without echo.
 3. **Config files.** It shows each change (`NAME: old -> new`; passwords only as `(set)` / `(changed)`), asks, backs
    up existing files (`<name>.bak-<date>`), then writes:
-   - `firmware/robin/Configuration_local_<board>.hpp`: a small file that `#include`s the board's committed example,
+   - `firmware/drive/Configuration_local_<board>.hpp`: a small file that `#include`s the board's committed example,
      then holds only the values that differ from it (`#undef NAME` + `#define NAME value`, in a block marked "Set by
      the installer"), so a later fix to the example still reaches your build. Nothing is written while every answer
      equals the example. Lines you add between the `#include` and the block stay. An older full copy of the example is
      offered a conversion (your own edits are carried over, the old file backed up); unattended runs keep it as it is.
-   - `firmware/esp32/include/Configuration_bridge_local.hpp`: only the values that differ from
+   - `firmware/link/include/Configuration_bridge_local.hpp`: only the values that differ from
      `Configuration_bridge.hpp`; other lines you added stay. Holds the WiFi passwords (mode 600 on macOS/Linux).
    - `install-answers.json`: your answers without the passwords, the defaults of the next run.
    All three are git-ignored. Every option: [Configuration](Configuration).
@@ -83,12 +83,12 @@ bash install.sh [options]
      reads the ST-Link's target voltage first and **refuses below 3.0 V** ("switch on the board's 12/24 V supply": the
      ST-Link alone back-powers it at about 2 V). Then it writes and verifies: on the Robin E3 the OAFE loader
      and the app in one image at 0x08000000 (it builds `robin_e3_loader` too and joins them with
-     `tools/robin_image.py combine`; from then on the phone updates the Robin over the bridge, docs/loader-protocol.md),
+     `tools/robin_image.py combine`; from then on the phone updates the Drive over the Link, docs/loader-protocol.md),
      on other boards at the env's `board_upload.offset_address`. Boards with a vendor SD-card bootloader (SKR Mini E3: `firmware.bin`,
      Robin Nano V3: `Robin_nano_v3.bin`) get the SD-card steps by default, or ST-Link behind the bootloader.
      The SKR Mini E3 V2 turns SWD off once OAFE runs (PA14 drives its USB pull-up): over ST-Link the installer
      connects under reset, so wire the board's NRST (RST) pin to the ST-Link's RST too.
-   - ESP32: unplug the Robin <-> ESP32 cable while the ESP32's own USB is connected, press Enter; it lists the USB
+   - ESP32: unplug the controller <-> ESP32 cable while the ESP32's own USB is connected, press Enter; it lists the USB
      serial ports (the ESP32-S3 is USB id 303A), uploads bootloader, partitions and app, then tells you the WiFi to
      join and to open `http://oafe.local` (or `http://192.168.4.1`).
 
@@ -111,19 +111,19 @@ Any subset; the rest take their defaults. Booleans are `true`/`false`, languages
   "az_stepper_spr": "2048", "alt_stepper_spr": "2048",
   "lcd": true, "lcd_langs": ["en", "tr"], "mpu6050": true,
   "lat": 41.0, "lon": 29.0,
-  "ap_ssid": "OAFE-Bridge", "ap_pass": "change-me-please",
+  "ap_ssid": "OAFE-Link", "ap_pass": "change-me-please",
   "home_ssid": "", "home_pass": ""
 }
 ```
 
-Controllers: `robin_e3`, `skr_mini_e3_v2`, `skr_mini_e3_v1_2`, `robin_nano_v3` ([Supported Boards](Supported-Boards)). Bridge:
+Controllers: `robin_e3`, `skr_mini_e3_v2`, `skr_mini_e3_v1_2`, `robin_nano_v3` ([Supported Boards](Supported-Boards)). Link:
 `esp32s3cam`. A file with passwords is yours to keep private.
 
 ## Notes
 
 - **Site.** The controller has no compile-time site: the latitude sets `NORTHERN_HEMISPHERE` only; enter the site in
   the app (Site) if the phone gives no GPS.
-- **Home WiFi.** Written as `OAFE_HOME_WIFI_SSID` / `OAFE_HOME_WIFI_PASS`; the bridge adds it to its saved networks
+- **Home WiFi.** Written as `OAFE_HOME_WIFI_SSID` / `OAFE_HOME_WIFI_PASS`; the Link adds it to its saved networks
   at boot, once per name and password: deleting it in the app sticks, and a corrected password from a later run
   updates the saved entry. Change saved networks in the app afterwards.
 - **LCD languages.** Written as `OAFE_LCD_LANG1` / `OAFE_LCD_LANG2` (bare codes, `none` for a single language: then
@@ -134,16 +134,16 @@ Controllers: `robin_e3`, `skr_mini_e3_v2`, `skr_mini_e3_v1_2`, `robin_nano_v3` (
   such a board: it writes the app alone at `0x08004000` and leaves the board unbootable. That upload now reads the
   loader's id over the ST-Link first and refuses without it, printing the full-image commands.
 - **Official or custom.** A build made here from source is a **custom build**: the LCD and the phone say so, and the
-  bridge turns its WiFi updates off for it (an official image would replace the configuration you compiled in). Update
+  Link turns its WiFi updates off for it (an official image would replace the configuration you compiled in). Update
   it by running the installer again. `--release` flashes the **official** images, which then update from the phone
   (Stable or Beta channel). Either way the setup stored on the board (motors, limits, language, sensor) stays; a
-  settings backup from the card can be written back on the phone (Settings > Update > Restore Robin settings).
+  settings backup from the card can be written back on the phone (Settings > Update > Restore Drive settings).
 - **Release images** (`--release`): built from the committed defaults, so your answers do not apply. The controller
   image is for the Robin E3 only: `robin-robin_e3-full.bin`, loader + app at 0x08000000. Both images are checked
   before flashing against the release key in `firmware/common/oafe_loader/src/OafeReleaseKey.hpp` (their `.sig`, as
-  `tools/sign_release.py verify` does) and must be signed as the release's own version; the Robin image must also be a
+  `tools/sign_release.py verify` does) and must be signed as the release's own version; the Drive image must also be a
   plausible STM32 image that fits the flash, with a good app part (header, length, CRC). A release without
-  `robin-robin_e3-full.bin` and its `.sig` (v0.15.0 and older) is refused: build from source instead. The bridge image holds the app
+  `robin-robin_e3-full.bin` and its `.sig` (v0.15.0 and older) is refused: build from source instead. The Link image holds the app
   only: it goes to an ESP32 that already runs OAFE (app0, with a blank otadata so it boots); a new ESP32 needs one
   normal build-and-flash first. Cached in `.installer-cache/<tag>/<SHA-256>/` (git-ignored): a cached file that no
   longer matches the release's SHA-256, or fails its signature, is downloaded again once.
@@ -161,9 +161,9 @@ Controllers: `robin_e3`, `skr_mini_e3_v2`, `skr_mini_e3_v1_2`, `robin_nano_v3` (
 | "target voltage ... below 3.0 V" | Switch on the board's 12/24 V supply. Never flash on the ST-Link's power alone, and never wire the ST-Link's 3V3 pin to the board. |
 | "chip does not answer" | Supply on but SWD wiring wrong or loose; check SWDIO/SWCLK/GND. |
 | No serial port for the ESP32 | Data-capable USB-C cable on the ESP32's USB port; hold BOOT, tap RESET, release BOOT; Linux: `dialout` group (log out and in). |
-| ESP32 upload fails halfway | Hold BOOT, tap RESET, release BOOT, run again; unplug the Robin cable. |
+| ESP32 upload fails halfway | Hold BOOT, tap RESET, release BOOT, run again; unplug the link cable. |
 | A build fails | `install.log` has the compiler output. A value you typed may not fit the board: compare with the board's example file. |
-| Start over with the config | Delete `firmware/robin/Configuration_local_<board>.hpp`, `firmware/esp32/include/Configuration_bridge_local.hpp` and `install-answers.json` (backups sit next to them). |
+| Start over with the config | Delete `firmware/drive/Configuration_local_<board>.hpp`, `firmware/link/include/Configuration_bridge_local.hpp` and `install-answers.json` (backups sit next to them). |
 
 ### udev rules (Linux, by hand)
 

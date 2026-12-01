@@ -7,16 +7,16 @@ pushing on. Details of each feature: the wiki ([docs/wiki/](wiki/Home.md), the s
 ## Before leaving
 
 - [ ] Put a stars.bin you built on the card as `OAFE/CATALOG/stars.bin` (card reader, Settings > SD card > Star
-      catalog upload, or the bridge's own Tycho-2 build over a hotspot). Put the card in the bridge.
+      catalog upload, or the Link's own Tycho-2 build over a hotspot). Put the card in the Link.
 - [ ] Charge the power bank (15 V PD) and the phone.
-- [ ] Phone hotspot with **mobile data** saved in the bridge (Settings > Network): needed for the catalog build and the
-      GitHub update check. Everything else works on `OAFE-Bridge` alone.
-- [ ] Bridge is on v0.13.0 (Settings > Update shows `0.13.0`).
+- [ ] Phone hotspot with **mobile data** saved in the Link (Settings > Network): needed for the catalog build and the
+      GitHub update check. Everything else works on `OAFE-Link` alone.
+- [ ] Link is on v0.13.0 (Settings > Update shows `0.13.0`).
 
 ## Set-up
 
-- [ ] Power the Robin and the bridge (cable: 15 V, not USB; power the Robin off before plugging it).
-- [ ] Phone on `OAFE-Bridge`, open `http://oafe.local` (or `http://192.168.4.1`).
+- [ ] Power the Drive and the Link (cable: 15 V, not USB; power the Drive off before plugging it).
+- [ ] Phone on `OAFE-Link`, open `http://oafe.local` (or `http://192.168.4.1`).
 - [ ] Settings > Setup: time (automatic from the phone) and site (GPS hop or typed).
 - [ ] MPU-6050 fitted: Home + level (RA, then DEC if the second sensor is fitted, then ALT). Else align the mount to
       the OAE marks by eye and set home on the LCD.
@@ -79,6 +79,6 @@ pushing on. Details of each feature: the wiki ([docs/wiki/](wiki/Home.md), the s
 ## Safety
 
 - STOP is on every page of the phone and on every screen of the LCD: use it first, then think.
-- The LCD's own STOP is seen by the bridge within about 1 s: guiding, a plane track and a solve end then.
+- The LCD's own STOP is seen by the Link within about 1 s: guiding, a plane track and a solve end then.
 - Keep a hand on STOP for planes and for the first guiding run; the mount slews fast.
-- Never plug the Robin cable into a computer, phone or charger (15 V on VBUS).
+- Never plug the link cable into a computer, phone or charger (15 V on VBUS).

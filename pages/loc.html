@@ -1,10 +1,10 @@
 <!doctype html>
-<!-- OAFE location hop (design section 8), published on GitHub Pages. The bridge page is plain HTTP, so the browser gives
+<!-- OAFE location hop (design section 8), published on GitHub Pages. The Link page is plain HTTP, so the browser gives
      it no GPS; this HTTPS page asks for the fix and hands it back: to window.opener with postMessage (aimed at the return
      origin, never "*"), else by navigating to <return address>#loc=<lat>,<lon>,<alt>,<acc>,<time> (the fragment never
      reaches a server). It returns only to http:// addresses in 10/8, 172.16/12, 192.168/16 or *.local: no open redirect.
      Nothing is sent without a tap on Send under the return address shown (any LAN page could open this hop with
-     itself as the return), and the reply carries back the nonce the bridge page passed, which the page checks. -->
+     itself as the return), and the reply carries back the nonce the Link page passed, which the page checks. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -33,16 +33,16 @@
 var TR = (navigator.language || "").toLowerCase().indexOf("tr") === 0;
 var T = TR ? {
   h: "OAFE konum", q: "Konumunuz şu adrese gönderilsin mi?", send: "Gönder", cancel: "Vazgeç",
-  cancelled: "Gönderilmedi. Bu sekmeyi kapatabilirsiniz.", ask: "Konum izni isteniyor…", sent: "Konum köprü sayfasına gönderildi. Bu sekmeyi kapatabilirsiniz.",
-  back: "Köprü sayfasına dönülüyor…", bad: "Dönüş adresi geçersiz: bu sayfa yalnızca yerel ağdaki OAFE köprüsüne döner.",
+  cancelled: "Gönderilmedi. Bu sekmeyi kapatabilirsiniz.", ask: "Konum izni isteniyor…", sent: "Konum OAFE Link sayfasına gönderildi. Bu sekmeyi kapatabilirsiniz.",
+  back: "OAFE Link sayfasına dönülüyor…", bad: "Dönüş adresi geçersiz: bu sayfa yalnızca yerel ağdaki OAFE Link'e döner.",
   denied: "Konum alınamadı: ",
-  note: "Konumunuz yalnızca köprü sayfasına gider; bu site hiçbir şey kaydetmez veya göndermez."
+  note: "Konumunuz yalnızca OAFE Link sayfasına gider; bu site hiçbir şey kaydetmez veya göndermez."
 } : {
   h: "OAFE location", q: "Send your location to this address?", send: "Send", cancel: "Cancel",
-  cancelled: "Not sent. You can close this tab.", ask: "Asking for your location…", sent: "Location sent to the bridge page. You can close this tab.",
-  back: "Going back to the bridge page…", bad: "Bad return address: this page only returns to an OAFE bridge on the local network.",
+  cancelled: "Not sent. You can close this tab.", ask: "Asking for your location…", sent: "Location sent to the OAFE Link page. You can close this tab.",
+  back: "Going back to the OAFE Link page…", bad: "Bad return address: this page only returns to an OAFE Link on the local network.",
   denied: "No location: ",
-  note: "Your position goes only to the bridge page; this site stores and sends nothing."
+  note: "Your position goes only to the OAFE Link page; this site stores and sends nothing."
 };
 var $ = function (id) { return document.getElementById(id); };
 $("h").textContent = T.h;
@@ -66,7 +66,7 @@ function returnUrl(r) {
 
 var q = new URLSearchParams(location.search);
 var ret = returnUrl(q.get("r") || "");
-var nonce = /^[0-9a-f]{32}$/.test(q.get("n") || "") ? q.get("n") : null;  // made by the bridge page, echoed back
+var nonce = /^[0-9a-f]{32}$/.test(q.get("n") || "") ? q.get("n") : null;  // made by the Link page, echoed back
 
 function send(pos) {
   var c = pos.coords, fix = {
@@ -111,7 +111,7 @@ else {
   $("to").hidden = $("send").hidden = $("cancel").hidden = false;
 }
 
-// Offline after the first visit (best effort: a phone on the bridge's WiFi may still have cellular data).
+// Offline after the first visit (best effort: a phone on the Link's WiFi may still have cellular data).
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
 </script>
 </body>

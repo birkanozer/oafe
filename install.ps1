@@ -6,7 +6,7 @@
 #
 # This script only finds or installs Python 3.10+ (winget, after asking) and makes the repo's .venv; everything else
 # (PlatformIO, config questions, build, flash) is tools/installer.py. Options go to it: --check, --dry-run,
-# --target robin|esp32|both, --defaults, --config FILE, --build-only, --flash, --release, --port COMx.
+# --target drive|link|both, --defaults, --config FILE, --build-only, --flash, --release, --port COMx.
 # Pure ASCII on purpose: Windows PowerShell 5.1 misreads UTF-8 files without a BOM.
 
 # $ErrorActionPreference is set inside the two entry functions only: under 'irm | iex' a top-level one would stay in

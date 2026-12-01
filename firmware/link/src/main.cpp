@@ -1,0 +1,431 @@
+#include <Arduino.h>
+#include <LittleFS.h>
+
+#include <cstring>
+
+#include "BridgeConfig.hpp"
+#include "core/Arbiter.hpp"
+#include "core/ClockSync.hpp"
+#include "core/FocusApi.hpp"
+#include "core/Guide.hpp"
+#include "core/Version.hpp"
+#include "core/XnPoller.hpp"
+#include "hw/Autofocus.hpp"
+#include "hw/Cam.hpp"
+#include "hw/Catalog.hpp"
+#include "hw/Focus.hpp"
+#include "hw/Guide.hpp"
+#include "hw/Optics.hpp"
+#include "hw/RobinUart.hpp"
+#include "hw/RobinUpdate.hpp"
+#include "hw/Sd.hpp"
+#include "hw/Session.hpp"
+#include "hw/Solve.hpp"
+#include "net/Console.hpp"
+#include "net/Http.hpp"
+#include "net/Log.hpp"
+#include "net/NetView.hpp"
+#include "net/Planes.hpp"
+#include "net/Sntp.hpp"
+#include "net/Tcp4030.hpp"
+#include "net/TlsMem.hpp"
+#include "net/Update.hpp"
+#include "net/Wifi.hpp"
+#include "net/Ws.hpp"
+#ifdef OAFE_SELFTEST
+#include "selftest/SelfTest.hpp"
+#endif
+#ifdef OAFE_SESSIONTEST
+#include "selftest/SessionRun.hpp"
+#endif
+#ifdef OAFE_CARDDUMP
+namespace bridge::carddump
+{
+void begin();  // selftest/CardDump.cpp: bench file copy to the PC over USB
+}
+#endif
+
+// Everything below runs in the Arduino loop task: arbiter, framers, poller and WiFi glue are single-threaded. The HTTP
+// server task reaches them only through net/Ws (byte queue) and net/Http (one pending WiFi request).
+namespace
+{
+using namespace bridge;
+
+constexpr uint32_t kStateMs = 50;  // NetState refresh for the polls and the server's view
+
+RobinUart robin;
+OwnWifi ownWifi = OwnWifi::On;  // the firmware default until the first :XNG# answer (B6 note)
+// The bridge's own command in flight: an :XNG# reply is the Own WiFi setting, an :XNF reply the LCD's focus orders, an
+// :XU# reply the mount state; a Plane reply goes to the plane tracker (net/Planes), a Clock reply to the SNTP clock push
+// (core/ClockSync), a Solve reply to the plate solver (hw/Solve), a Fw reply to the controller update (hw/RobinUpdate).
+enum class Poll : uint8_t { Other, G, F, U, Plane, Clock, Solve, Fw };
+Poll lastPoll   = Poll::Other;
+bool focusOn    = false;  // the bridge drives the focus motor and answers :F... itself
+Poll unanswered = Poll::Other;  // a command whose reply someone waits for went out and no reply came yet
+uint32_t stopsSeen = 0;         // Arbiter::stops() at the last pass: a new STOP ends a plate solve
+// One :XU# owner: the poller's poll (XnPoller::nextUi, every cfg::kXuPollMs) is the only :XU# the bridge sends. Every
+// reply feeds the update gate (robinMotion). A module that needs the mount state newer than its own trigger (a guide
+// pulse: tracking?; a plane update: did the LCD stop or move it?; the SNTP clock push: clock unset?; the plate solver's
+// RA turn: stopped yet?) asks for it (xuWanted): the poll goes at once (XnPoller::uiNow), and the reply (or its loss)
+// goes to the modules that were waiting when that poll went out, not to one that asked later.
+RobinMotion robinMotion;  // the Robin's own moving state, from :XU#
+enum : uint8_t { kXuGuide = 1, kXuPlane = 2, kXuClock = 4, kXuSolve = 8 };
+uint8_t xuWaiters = 0;      // who the :XU# in flight answers
+bool guideWaitsXu = false;  // a guide pulse was asked (guide::ask) and waits for the mount state
+uint32_t guideId  = 0;      // that pulse
+// The motor as the LX200 focus commands see it: every halt among them (:FQ#, :Fn Q#, and :Q# through the responder's
+// stopAll) also ends an autofocus run. The arbiter has one local responder slot, so the chain lives here.
+struct LxFocus : FocusPort
+{
+    FocusPort &m = focus::port();
+    void moveBy(int32_t s) override { m.moveBy(s); }
+    void moveTo(int32_t p) override { m.moveTo(p); }
+    void run(int8_t d) override { m.run(d); }
+    void stop() override
+    {
+        m.stop();
+        autofocus::stop();
+    }
+    void setRate(int r) override { m.setRate(r); }
+    void setPosition(int32_t p) override { m.setPosition(p); }
+    void setBacklash(int32_t n) override { m.setBacklash(n); }
+    FocusState state() override { return m.state(); }
+} lxFocus;
+FocusResponder focusResponder(lxFocus);
+
+struct Sink : ClientSink
+{
+    void reply(ClientId c, const char *p, size_t n) override;
+    void kick(ClientId c) override
+    {
+        if (ws::owns(c))
+            ws::kick(c);
+        else if (tcp4030::owns(c))
+            tcp4030::kick(c);
+    }
+} sink;
+
+Arbiter arbiter(robin, sink);
+XnPoller poller;
+ClockSync clockSync;  // the Robin's clock from SNTP when no phone sets it
+
+// A guide pulse the mount confirmed tracking for: both axes at once (the firmware times them separately).
+void sendPulse(const GuidePulse &p)
+{
+    char cmd[16];
+    size_t n;
+    if ((n = guidePulseCmd(true, p.raMs, cmd, sizeof(cmd))) > 0)
+        arbiter.submit(0, cmd, n);
+    if ((n = guidePulseCmd(false, p.decMs, cmd, sizeof(cmd))) > 0)
+        arbiter.submit(0, cmd, n);
+}
+
+// Every client command passes here at submit (Arbiter::setWatch): a STOP, GoTo, park, home, jog or tracking off ends
+// guiding, and the bridge's guide pulses still queued go with it.
+void watchClient(const char *cmd, size_t len)
+{
+    const char *why = guideStopReason(cmd, len);
+    if (why && guide::running())
+    {
+        guide::stop(why);
+        arbiter.dropMotionOf(0);
+    }
+}
+
+void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in flight got no reply
+{
+    const uint8_t w = xuWaiters;
+    xuWaiters       = 0;
+    uint8_t st;
+    if (p && parseXuState(p, n, st))  // "#" alone (no LCD UI): nothing known, the stale rule lets it go
+        robinMotion.onState(st, now);
+    if (w & kXuGuide)
+    {
+        guideWaitsXu = false;
+        GuidePulse g;  // no reply: no pulse (the guider stops with "norobin"); not tracking: it stops too
+        if (guide::confirm(guideId, p != nullptr, p && guideMountTracking(p, n), now, g))
+            sendPulse(g);  // queued behind nothing of the bridge's; clients' commands still go first
+    }
+    if (w & kXuPlane)
+    {
+        if (p)
+            planes::xuReply(p, n);
+        else
+            planes::xuUnanswered();
+    }
+    if (w & kXuClock)
+    {
+        if (p)
+            clockSync.reply(p, n, now);
+        else
+            clockSync.noReply(now);
+    }
+    if (w & kXuSolve)
+        solve::onXu(p, n);
+}
+
+uint8_t xuWanted()
+{
+    return (guideWaitsXu ? kXuGuide : 0) | (planes::wantsXu() ? kXuPlane : 0) | (clockSync.wantsXu() ? kXuClock : 0) |
+           (solve::wantsXu() ? kXuSolve : 0);
+}
+
+void Sink::reply(ClientId c, const char *p, size_t n)
+{
+    if (c == 0)
+    {
+        if (lastPoll == Poll::Plane)
+        {
+            unanswered = Poll::Other;
+            planes::reply(p, n);
+            return;
+        }
+        OwnWifi o;
+        FocusOrders f;
+        if (lastPoll == Poll::Solve)
+        {
+            unanswered = Poll::Other;
+            solve::onReply(p, n);
+        }
+        else if (lastPoll == Poll::Fw)
+        {
+            unanswered = Poll::Other;
+            robinfw::onReply(p, n);
+        }
+        else if (lastPoll == Poll::Clock)
+        {
+            unanswered = Poll::Other;
+            clockSync.reply(p, n, millis());
+        }
+        else if (lastPoll == Poll::G && parseXng(p, n, o))
+            ownWifi = o;
+        else if (lastPoll == Poll::U)
+        {
+            unanswered = Poll::Other;
+            poller.uiAnswered();
+            onXu(p, n, millis());
+        }
+        else if (lastPoll == Poll::F)
+        {
+            unanswered = Poll::Other;
+            poller.focusAnswered();
+            if (parseXnf(p, n, f))  // stop, then zero, then the move (core/XnPoller.hpp)
+            {
+                FocusPort &m = focus::port();
+                if (f.stop)
+                {
+                    m.stop();
+                    autofocus::stop();  // the LCD's STOP ends an autofocus run too
+                }
+                if (f.zero)
+                    m.setPosition(0);
+                if (f.move)
+                    m.moveBy(f.move);
+            }
+        }
+        return;
+    }
+    const bool sent = ws::owns(c) ? ws::reply(c, p, n) : tcp4030::owns(c) ? tcp4030::reply(c, p, n) : true;
+    if (!sent)  // a lost reply would shift every later one: end the client; the arbiter sends nothing more of it
+    {
+        arbiter.kicked(c);
+        kick(c);
+    }
+}
+NetState net{};
+uint32_t stateMs = 0;
+}  // namespace
+
+namespace bridge
+{
+RobinUart &robinUart()
+{
+    return robin;
+}
+}  // namespace bridge
+
+namespace
+{
+
+void refreshState(uint32_t now)
+{
+    if (now - stateMs < kStateMs && stateMs != 0)
+        return;
+    stateMs = now;
+    net     = wifi::state();
+    netview::View v{};
+    v.mode = net.mode;
+    v.ip   = net.ipv4;
+    std::memcpy(v.ssid, net.ssid, sizeof(v.ssid));
+    v.defaultPass = wifi::defaultApPass();
+    v.staIp       = wifi::staIp();
+    sntp::poll(v.staIp != 0);  // SNTP starts once the station first has an address
+    std::strncpy(v.sta, wifi::staSsid(), sizeof(v.sta) - 1);
+    v.apIp        = wifi::apIp();
+    v.staRssi     = wifi::staRssi();
+    v.join        = wifi::joinPhase();
+    netview::publish(v);
+}
+}  // namespace
+
+void setup()
+{
+    // USB CDC log: a PC that holds the port without reading it (monitor closed, cable still in) made every print block
+    // up to 20 x the TX timeout (100 ms default: 2 s), in whichever task printed (httpd error logs included; seen in the
+    // self-test). A 2 ms timeout caps that at 40 ms and then drops; the 4 KB ring takes bursts while the host reads.
+    Serial.setTxBufferSize(4096);
+    Serial.begin(115200);
+    Serial.setTxTimeoutMs(2);
+    tlsmem::begin();  // mbedTLS's big blocks to PSRAM, before the WiFi supplicant or any HTTPS session uses it
+    tlsmem::log("boot");
+    optics::begin();  // the optics settings from NVS, before anything reads the pixel scale; before wifi::begin (which
+                      // writes the hotspot list on a fresh Link): the upgrade check looks at keys earlier firmware left
+    robin.begin();
+    update::begin();   // the update channel from NVS
+    robinfw::begin();  // controller updates through the OAFE loader (its locks before the first HTTP request)
+    wifi::begin();
+    tlsmem::log("wifi up");
+    const bool fs   = LittleFS.begin(true, "/littlefs", 10, "littlefs");  // data only: a failed mount is formatted
+    const bool web  = http::begin();
+    tlsmem::log("httpd up");
+    const bool lx   = tcp4030::begin();
+    const bool card = sd::begin();
+    const bool cam  = cam::begin();  // its task inits the camera; no camera only logs and answers ok:false
+    focusOn         = cfg::kFocusOnBridge && focus::begin();
+    if (focusOn)
+        arbiter.setLocal(&focusResponder);  // :F... and :MXf answered here, :Q# stops the focus (and autofocus) too
+    const bool af = focusOn && autofocus::begin();
+    const bool stk = session::begin();  // imaging sessions: the camera task exposes, this task stacks
+    const bool gd  = guide::begin();    // autoguiding: its task reads the frames, the loop sends the pulses
+    arbiter.setWatch(watchClient);
+    planes::begin();                    // the lock; its fetch task starts with the first GET /api/planes
+    const bool slv = solve::begin();    // plate solving and polar alignment: its own task
+    blog::printf("OAFE Link %s (%s): Drive UART%u RX GPIO%d TX GPIO%d @%lu, fs %s, http %s, tcp %u %s, sd task %s, cam task %s\n",
+                  kBridgeVersion, kBridgeOfficial ? "official" : "custom build", static_cast<unsigned>(cfg::kRobinUartNum), cfg::kRobinRxPin, cfg::kRobinTxPin,
+                  static_cast<unsigned long>(cfg::kRobinBaud), fs ? "ok" : "none", web ? "ok" : "FAILED",
+                  static_cast<unsigned>(cfg::kLx200TcpPort), lx ? "ok" : "FAILED", card ? "ok" : "FAILED",
+                  cam ? "ok" : "FAILED");
+    blog::printf("focus %s, autofocus %s, stack task %s, guide task %s, solve task %s\n",
+                  focusOn ? "on the Link" : cfg::kFocusOnBridge ? "FAILED, :F to the Drive" : "on the Drive",
+                  af ? "ok" : "off", stk ? "ok" : "FAILED", gd ? "ok" : "FAILED", slv ? "ok" : "FAILED");
+    tlsmem::log("tasks up");  // the camera's own init (DMA buffers) follows in its task: "cam: ... ready" has its line
+#ifdef OAFE_SELFTEST
+    selftest::begin();  // test build only (firmware/link/CLAUDE.md "Self-test")
+#endif
+#ifdef OAFE_SESSIONTEST
+    sessionrun::begin();  // bench sessions only (firmware/link/CLAUDE.md "Self-test")
+#endif
+#ifdef OAFE_CARDDUMP
+    carddump::begin();  // bench file copy only
+#endif
+}
+
+void loop()
+{
+    uint8_t buf[64];
+    size_t n;
+    while ((n = robin.read(buf, sizeof(buf))) > 0)
+        arbiter.onRobinBytes(buf, n, millis());
+    // The controller update owns the Robin UART (its loader): clients get refusals, the bridge's polls wait.
+    const bool robinOffline = robinfw::offline();
+    arbiter.setOffline(robinOffline);
+    ws::poll(arbiter);
+    tcp4030::poll(arbiter);
+    const uint32_t now = millis();
+    arbiter.tick(now);
+    if (arbiter.stops() != stopsSeen)  // a STOP from any client ends a plate solve or polar run too
+    {
+        stopsSeen = arbiter.stops();
+        solve::stop();
+    }
+    // The mount moves: a motion command in the last 5 s (a GoTo shows in :XU one poll late) or the Robin says so (a
+    // GoTo, home, level run or manual slew started earlier, from any client or the LCD), or one of the bridge's own runs
+    // moves it: guiding (pulses), a plane track (GoTos), a plate solve or polar run (RA turn, sync).
+    const bool ownRun = guide::running() || planes::tracking() || solve::busy();
+    const bool moving = arbiter.moved(now, cfg::kUpdateQuietMs) || robinMotion.moving(now) || ownRun;
+    const bool quiet  = arbiter.quiet(now, cfg::kUpdateQuietMs) && !robinMotion.moving(now) && !ownRun &&
+                       !(focusOn && focus::port().state().moving) &&
+                       !autofocus::running();  // the motor rests between autofocus samples
+    // Phone updates also wait for an imaging session and its stacking (camera and card) and a file download; WiFi scans
+    // do not.
+    netview::setMountQuiet(quiet && !session::busy() && !session::fileBusy() && !robinfw::busy());
+    // A controller update starts only with the mount quiet and the camera jobs and the focus idle (hw/RobinUpdate).
+    robinfw::setGate(quiet && !session::fileBusy(), session::busy() || solve::busy() || guide::running() || autofocus::running(),
+                     focusOn && focus::port().state().moving);
+    netview::setMountMoving(moving);
+    refreshState(now);
+    // Plane tracking: the bridge's own GoTos (core/PlaneTrack). A track that ends for its own reason stops the mount.
+    planes::loop(now, arbiter.interventions());
+    solve::noteInterventions(arbiter.interventions());  // a client's move makes the last solve stale
+    const bool planeHalt = planes::takeStop();
+    if (solve::takeStop() || planeHalt)  // the polar RA turn halts at once too (panel Stop, timeout)
+        arbiter.submit(0, ":Q#", 3);  // a STOP: written at once, also halts the focus (as every :Q#)
+    GuidePulse settled;
+    if (guide::settle(settled))  // a pulse answer the guider's busy mutex held back (guide::confirm)
+        sendPulse(settled);
+    if (arbiter.idle() && !robinOffline)
+    {
+        // The arbiter gave a reply up (reply cap). A Robin without :XNF or :XU, or no Robin at all, backs off (3 in a
+        // row) instead of losing a reply cap every poll.
+        if (unanswered == Poll::Plane)
+            planes::unanswered();
+        else if (unanswered == Poll::F)
+            poller.focusUnanswered(now);
+        else if (unanswered == Poll::U)
+        {
+            poller.uiUnanswered(now);
+            onXu(nullptr, 0, now);
+        }
+        else if (unanswered == Poll::Solve)
+            solve::noReply();
+        else if (unanswered == Poll::Clock)
+            clockSync.noReply(now);
+        else if (unanswered == Poll::Fw)
+            robinfw::noReply();
+        unanswered = Poll::Other;
+        char cmd[40];
+        size_t len = 0;
+        Poll kind  = Poll::Other;
+        if ((len = robinfw::nextCommand(now, cmd, sizeof(cmd))) > 0)  // the update's own commands and the :XNV# poll
+            kind = Poll::Fw;
+        else if ((len = solve::nextCommand(cmd, sizeof(cmd))) > 0)
+            kind = Poll::Solve;
+        GuidePulse gp;
+        if (!guideWaitsXu && guide::ask(gp, guideId))  // a correction: ask the mount whether it tracks (no pulse otherwise)
+            guideWaitsXu = true;
+        if (!len && (len = planes::next(now, arbiter.interventions(), cmd, sizeof(cmd))) > 0)
+            kind = Poll::Plane;  // ahead of the polls: its updates are due on time
+        if (xuWanted())
+            poller.uiNow();  // someone waits for the mount state: the :XU# poll goes next
+        if (!len && focusOn)
+        {
+            const FocusState f = focus::port().state();
+            // A live autofocus run reports moving the whole time, gaps between samples included, so an LCD click in a
+            // gap is a focus STOP there, not a normal click.
+            if ((len = poller.nextFocus(f.pos, f.moving || autofocus::running(), now, cmd, sizeof(cmd))) > 0)
+                kind = Poll::F;
+        }
+        if (!len && (len = poller.nextUi(now, cmd, sizeof(cmd))) > 0)
+        {
+            kind      = Poll::U;
+            xuWaiters = xuWanted();
+        }
+        if (!len && (len = poller.next(net, now, cmd, sizeof(cmd))) > 0)
+            kind = std::strncmp(cmd, ":XNG", 4) == 0 ? Poll::G : Poll::Other;
+        if (!len && (len = clockSync.next(sntp::utcMs(), arbiter.clientClock(), now, cmd, sizeof(cmd))) > 0)
+            kind = Poll::Clock;
+        if (len)
+        {
+            lastPoll   = kind;
+            unanswered = kind == Poll::G || kind == Poll::Other ? Poll::Other : kind;
+            arbiter.submit(0, cmd, len);
+        }
+    }
+    wifi::loop(ownWifi, quiet, moving, net.clients > 0);  // net.clients: phones on the own access point (0 in other modes)
+    http::poll();
+    const bool online = netview::read().staIp != 0;  // a joined hotspot: the only way to GitHub
+    update::tick(now, online);                       // the background release check (never installs)
+    console::poll(now, moving, quiet);               // the USB console (net/Console): a few bytes a pass
+    catalog::tick(now, online);                      // the fetch of a missing star catalog
+    delay(cfg::kLoopSleepMs);
+}

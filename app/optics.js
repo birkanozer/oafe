@@ -6,6 +6,7 @@ import { t, errText } from "./text.js";
 import { $, on, el, ask, getJson, postJson } from "./ui.js";
 
 let o = null;
+let pending = 0; // changes in flight (post): steps 2 and 3 are disabled until the Link answers
 export const getOptics = () => o;
 
 const num = (v, n) => Math.round(v * 10 ** n) / 10 ** n; // the bridge reads at most 6 decimals
@@ -49,7 +50,7 @@ function fillChip(sel, msg) {
   sel.replaceChildren(...opts);
   sel.value = String(o.active);
   sel.disabled = !items.length;
-  msg.textContent = !items.length ? t("optChipNone") : o.active < 0 ? t("optNoActive") : "";
+  msg.textContent = o.tel === 0 ? t("optNoTel") : !items.length ? t("optChipNone") : o.active < 0 ? t("optNoActive") : "";
 }
 for (const [id, msg] of [["optChip", "optChipMsg"], ["optChipCam", "optChipCamMsg"]]) {
   $(id).onchange = (e) => {
@@ -75,12 +76,12 @@ function render() {
   fillChip($("optChip"), $("optChipMsg"));
   fillChip($("optChipCam"), $("optChipCamMsg"));
   const noTel = !o || o.tel === 0;
-  $("optStep2").disabled = $("optStep3").disabled = noTel;
+  $("optStep2").disabled = $("optStep3").disabled = noTel || pending > 0; // a change in flight: the lists wait for it
   $("optStart").hidden = !o || o.tel !== 0;
   $("optNew").hidden = noTel;
   if (!o) return void ($("optSum").textContent = t("noBridge"));
-  // The active preset's summary (Camera page).
-  if (o.active < 0) $("optSum").textContent = t("optNoActive");
+  // The active preset's summary (Camera page); the chip's message above says what is missing.
+  if (o.active < 0) $("optSum").textContent = noTel ? "" : t("optNoActive");
   else {
     const rows = [t("optActiveIs", presetName(o.presets[o.active])), t("optEfl", Math.round(o.efl), o.fRatio.toFixed(1)), fovText()];
     if (o.mode === "afocal") rows.push(t("optVisual", Math.round(o.mag), o.exitPupil.toFixed(1)) +
@@ -154,6 +155,7 @@ function renderPresets() {
 
 // ---- data ----
 export async function load() {
+  if (pending) return; // the change in flight renders its own answer; a refresh now would untick its box
   o = (await getJson("/api/optics")) || o;
   render();
 }
@@ -161,13 +163,46 @@ export async function load() {
 const ERR = { inuse: "optInUse", notel: "optErrNotel", dup: "optErrDup", nopreset: "optErrNoPreset" };
 // Identity of a preset that survives index shifts: its eyepiece and Barlow values.
 const ident = (s, p) => (p.e < 0 ? "p" : s.eyes[p.e][0]) + "/" + (p.b < 0 ? 1 : s.barlows[p.b]);
-// One change; the bridge answers with the new state. True when applied.
+// While a change is in flight steps 2 and 3 (lists, matrix, presets) are disabled, so a second tap cannot land on
+// indices that are about to shift, and a box the user ticked is not unticked by a refresh meanwhile.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const count = (s) => s.eyes.length + s.barlows.length + s.presets.length;
+const grows = (b) => "addEye" in b || "addBarlow" in b || "addPreset" in b;
+const shrinks = (b) => "delEye" in b || "delBarlow" in b || "delPreset" in b;
+// No answer at all (a starved socket, a dropped packet): the change may or may not have landed. One more try after a
+// short wait. A repeated set is harmless; an add or a delete (by index) would double, so the Link's state says first
+// whether it landed. A repeated addPreset that answers "dup" landed the first time.
+async function retry(body, snap) {
+  await sleep(800);
+  if (snap && (grows(body) || shrinks(body))) {
+    const s = await getJson("/api/optics");
+    if (!s) return { status: 0, j: { error: "network" } };
+    if (grows(body) ? count(s) > count(snap) : count(s) < count(snap)) return { status: 200, j: s };
+  }
+  const r = await postJson("/api/optics", body);
+  if (r.status === 409 && r.j.error === "dup" && "addPreset" in body) {
+    const s = await getJson("/api/optics");
+    if (s) return { status: 200, j: s };
+  }
+  return r;
+}
+// One change; the Link answers with the new state. True when applied.
 export async function post(body, msg = $("optMsg")) {
   const before = o && o.active >= 0 ? ident(o, o.presets[o.active]) : null;
-  const r = await postJson("/api/optics", body);
+  const snap = o;
+  pending++;
+  msg.textContent = t("optSaving");
+  $("optStep2").disabled = $("optStep3").disabled = true; // no render here: the ticked box stays as it is
+  let r;
+  try {
+    r = await postJson("/api/optics", body);
+    if (r.status === 0) r = await retry(body, snap);
+  } finally {
+    pending--;
+  }
   if (r.status !== 200) {
     const e = r.j.error ?? r.status;
-    msg.textContent = e === "inuse" ? t("optInUse") : t("fail", ERR[e] ? t(ERR[e]) : errText(e));
+    msg.textContent = r.status === 0 ? t("optNotSaved") : e === "inuse" ? t("optInUse") : t("fail", ERR[e] ? t(ERR[e]) : errText(e));
     render(); // a refused tick shows the stored state again
     return false;
   }
@@ -271,7 +306,6 @@ $("optNew").onclick = async () => {
   endEdit("b");
   post({ clear: true }, $("optMsg1"));
 };
-$("optReset").onclick = async () => { if (await ask(t("optAskReset"), t("optReset"))) post({ reset: true }, $("optMsg1")); };
 
 // The camera: the mode picks the other kind of preset, so it is a preset change too.
 $("optMode").onchange = async (e) => {

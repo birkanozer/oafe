@@ -22,7 +22,7 @@ Do the first run **indoors, with the mount unloaded**, and keep a hand on STOP.
 
 ## 1. Before you power up
 
-- Both ends of the link cable are labelled **"15 V – NOT USB"**, and it is plugged only into the Robin end and the
+- Both ends of the link cable are labelled **"15 V – NOT USB"**, and it is plugged only into the controller end and the
   camera module, never into the ESP32's own USB-C port.
 - The camera module's Mini-360 is set to 5.1 V.
 - The microSD card is in the ESP32 board (FAT32).
@@ -31,7 +31,7 @@ Do the first run **indoors, with the mount unloaded**, and keep a hand on STOP.
 
 ## 2. Power up
 
-Switch the supply on. The LCD shows the Status screen with **SET DATE & TIME** at the bottom: the Robin has no clock
+Switch the supply on. The LCD shows the Status screen with **SET DATE & TIME** at the bottom: the Drive has no clock
 battery, so the date and time are set at every power-up (by the phone, or on the LCD).
 
 ![Status with no clock](images/lcd-status-no-clock.png)
@@ -40,12 +40,12 @@ Point and Track here stay locked until they are set.
 
 ## 3. Connect the phone
 
-1. Join the WiFi **`OAFE-Bridge`**, password **`oae12345`**.
+1. Join the WiFi **`OAFE-Link`**, password **`oafe12345`**.
 2. Open **`http://oafe.local`** (or `http://192.168.4.1`) in Safari, Chrome or Firefox.
 3. **Change the WiFi password** on Settings > Network (8 or more characters). The access point restarts; rejoin with
    the new password.
 4. Optional: add your phone's hotspot (with mobile data) on the same page, for updates and the star catalog build.
-5. Optional: put the page on the home screen ([Bridge and Phone Guide](Bridge-and-Phone-Guide#home-screen-icon)).
+5. Optional: put the page on the home screen ([Link and Phone Guide](Link-and-Phone-Guide#home-screen-icon)).
 
 ## 4. Clock and site
 
@@ -96,7 +96,7 @@ points at the pole. A compass app is close enough for a start; step 11 refines i
 
 ## 8. Align on a star (Easy start)
 
-Menu > **Easy start** ([Bridge and Phone Guide](Bridge-and-Phone-Guide#easy-start)):
+Menu > **Easy start** ([Link and Phone Guide](Link-and-Phone-Guide#easy-start)):
 
 | Pick a star | Centre it |
 | --- | --- |
@@ -139,7 +139,7 @@ then **Solve again**, until both are a few arc-minutes. Do not move DEC in betwe
 3. Settings > Level > **Home+level** (or Adjust > Options > Set home all at the OAE marks).
 4. Menu > **Point**: type the RA and Dec of a bright star (of date), GO, centre it with Adjust, then Adjust > Options >
    **Sync on target**.
-5. Menu > Point for each target. [Robin LCD Guide](Robin-LCD-Guide).
+5. Menu > Point for each target. [Drive LCD Guide](Drive-LCD-Guide).
 
 ## First night checklist
 
@@ -149,11 +149,11 @@ Under the sky for the first time? Work through this in order; stop and note what
 
 - [ ] `stars.bin` on the card as `OAFE/CATALOG/stars.bin` ([Star Catalog](Star-Catalog)).
 - [ ] Power bank (15 V PD) and phone charged.
-- [ ] A phone hotspot with mobile data saved in the bridge (for the catalog build and updates; everything else works on
-      `OAFE-Bridge` alone).
-- [ ] Bridge on the latest release (Settings > Update).
+- [ ] A phone hotspot with mobile data saved in the Link (for the catalog build and updates; everything else works on
+      `OAFE-Link` alone).
+- [ ] Link on the latest release (Settings > Update).
 
-**Set-up**: power the Robin and the bridge (power off before plugging the cable), phone on `OAFE-Bridge`, clock and
+**Set-up**: power the Drive and the Link (power off before plugging the cable), phone on `OAFE-Link`, clock and
 site, Home + level (or the OAE marks and Set home).
 
 **Align**: Easy start, first star (SYNC), second star (note the offset).
@@ -179,5 +179,5 @@ session with that exposure and gain should say it subtracted the master dark.
 **Save and report**: each session's `session.txt`, the solve results, the polar error before and after, the guiding
 RMS and calibration numbers, and what failed with the time.
 
-**Safety**: STOP is on every page and every LCD screen: use it first, then think. The LCD's STOP reaches the bridge
+**Safety**: STOP is on every page and every LCD screen: use it first, then think. The LCD's STOP reaches the Link
 within about 1 s (guiding and a solve end then). Never plug the link cable into a computer, phone or charger.

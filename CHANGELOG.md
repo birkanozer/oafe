@@ -7,6 +7,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.17.0-beta.1] - 2026-12-02
+
+> **Updating from v0.16.0:**
+> (a) The telescope, eyepiece and Barlow lists you had are kept (including the built-in 76/700 kit if you never edited it).
+> (b) v0.16.0 cannot download this release itself (its HTTPS bug): on the phone, download `bridge-firmware.bin` and
+> its `.sig` from the release page and upload both on the Update page.
+> (c) After the Link update its own WiFi comes back as `OAFE-Link` / `oafe12345` (unless you changed the password):
+> join that network again on your phone, then update the Drive. To get the Drive image from a beta, the Link must be
+> on the **Beta** channel (Settings > Update; Stable never offers pre-releases).
+
+### Changed
+
+- **The two firmware parts are renamed: OAFE Drive (the mount controller, was "Robin firmware") and OAFE Link (the
+  ESP32-S3 camera module, was "bridge"),** on the phone page, the LCD (Network: "No Link", System: "Drive <version>"),
+  the USB console (`update link` / `update drive`; `update bridge` / `update robin` still work), the installer
+  (`--target drive|link|both`; `robin|esp32` still work), the docs and the wiki (Drive LCD Guide, Link and Phone
+  Guide). Folders `firmware/drive/` and `firmware/link/` (were `firmware/robin/`, `firmware/esp32/`). Unchanged:
+  release asset names, signatures, the NVS namespace, API paths, LX200 commands, `oafe.local`, SD paths.
+  Custom builds: move your git-ignored local configs to the new folders
+  (`firmware/drive/Configuration_local_<board>.hpp`, `firmware/link/include/Configuration_bridge_local.hpp`); git
+  keeps ignoring the old folders, so a file left there is simply no longer used.
+- **Own WiFi default is now `OAFE-Link` / `oafe12345`** (was `OAFE-Bridge` / `oae12345`). After the update a Link
+  that still used the default comes up under the new name and password: rejoin phones with them. A password you
+  changed is kept (the access point name was never stored, so it changes either way); a stored `oae12345` still
+  shows the default-password warning.
+- **A fresh Link has no optics defaults** (no telescope, eyepieces, Barlows or presets, only the camera's own 1.4 um
+  pixels and 3.6 mm lens); the Telescope page's **Stock kit** button and its `"reset":true` request are gone. Lists
+  already saved on the Link are kept as they are: v0.16.0 stored the optics only after an edit, so a Link that had
+  never edited them would have come up empty; the first boot of this version gives such an upgraded Link the old
+  76/700 kit once (a fresh Link stays empty). Plate solving and polar alignment refuse to start with "set up the
+  telescope and a preset first" while there is no pixel scale (guiding keeps its calibration's scale).
+
+### Fixed
+
+- **The phone page did not load on an iPhone** (WebKit: every label and button stayed empty). The page was about 20
+  separate script modules fetched at once, more than the Link's 5 web connections. The Link now serves one bundled
+  script (`firmware/link/tools/app_bundle.py` builds it from `app/` at build time; `app/` stays plain modules for local
+  work), so a first load is index.html, style, script and the manifest/icon. Every file has an ETag (304 when
+  unchanged); the script, style and language files have content-hashed names and are cached for good; index.html is
+  asked for on every open (a 304 of a few bytes), so a phone never keeps a page that names a script the Link no longer
+  has, even after rolling the Link back. If a page from another build is shown anyway, it notices (GET `/api/info`
+  `"page"`) and refreshes itself once.
+- **A page that cannot load now says so instead of staying blank:** if the script has not started within 8 s, or the
+  page cannot fetch itself again after a Link update (tried three times), a red bar "Could not load the page from the
+  Link." with **Reload** appears (in the phone's language).
+- **Switching the phone page to Français, Deutsch or Español did nothing** (the menu snapped back). The language file
+  is fetched from the Link at the switch; when that failed (all connections busy) the browser also remembered the
+  failure for the page, so trying again could not work. Now it is tried three times under a new address each time,
+  and if it still does not arrive a banner says so, with **Try again**.
+- **A preset tick on the Telescope page could untick itself with "no reply from the Link".** The page now dims the
+  lists while a change is being saved, tries once more when the Link gives no answer (an add or delete first asks the
+  Link whether it landed, so nothing doubles), and says "Not saved: no answer from the Link" before showing what the
+  Link stored. The same eyepiece with and without a Barlow was always allowed (two cells).
+- **Turkish: the Adjust page is "Hareket"** on the phone tab bar and the Drive LCD (was "Ayar", next to "Ayarlar" =
+  Settings); Spanish "Mover" on the phone and the LCD (was "Ajustar"/"Ajuste", next to "Ajustes").
+- **"Check for update" failed with "download failed" on a running Link** (Link and Drive updates from GitHub, any
+  other HTTPS): the prebuilt core's mbedTLS took every TLS buffer from internal RAM (~40 KB per session, two ~17 KB
+  blocks), which the Link with its camera, tasks and WiFi could not give (`mbedtls_ssl_setup returned -0x7F00`). The
+  Link now gives mbedTLS its own allocator (`net/TlsMem`): blocks of 256 bytes and more from PSRAM first, small ones
+  from internal RAM, each falling back to the other. A session that still runs out of memory says so ("no memory for
+  HTTPS", code `tlsmem`, retried like a network error) instead of "download failed". The boot log, every HTTPS
+  session (`heap tls open` / `tls up (session low N)`) and the USB console's `status` (`memory` line) show the free
+  internal RAM, its largest block and PSRAM; the self-test opens one session to api.github.com with the camera up and
+  checks the margin. The catalog build's and planes fetch's internal-RAM gates went from 60 KB to 24 KB.
+
 ## [v0.16.0] - 2026-12-01
 
 ### Added

@@ -1,21 +1,21 @@
 # LX200 extensions: UI state, settings table, GoTo safety, level
 
-The Robin's own LX200 commands the phone page uses for the LCD's state, its settings table and the GoTo
+The Drive's own LX200 commands the phone page uses for the LCD's state, its settings table and the GoTo
 checks. This file is the contract: build the page from it, not from the firmware sources. Firmware:
-`firmware/robin/src/core/meade/MeadeParserUi.cpp` (parsing), `firmware/robin/src/core/ui/UiProtocol.cpp` (reply bodies),
-`firmware/robin/src/core/ui/UiSettings.cpp` (the table). Bridge: `firmware/esp32/src/core/ReplyShape.cpp` (reply shapes).
+`firmware/drive/src/core/meade/MeadeParserUi.cpp` (parsing), `firmware/drive/src/core/ui/UiProtocol.cpp` (reply bodies),
+`firmware/drive/src/core/ui/UiSettings.cpp` (the table). Link: `firmware/link/src/core/ReplyShape.cpp` (reply shapes).
 
-The bridge's own `:XN` commands (WiFi status to the Robin) are in [architecture.md](architecture.md) §6; `:XNF`
-(the focus motor on the bridge) is below.
+The Link's own `:XN` commands (WiFi status to the Drive) are in [architecture.md](architecture.md) §6; `:XNF`
+(the focus motor on the Link) is below.
 
-`:XNV#` (firmware version, board, official/custom, loader) and `:XNB#` (restart into the OAFE loader) are bridge-only
+`:XNV#` (firmware version, board, official/custom, loader) and `:XNB#` (restart into the OAFE loader) are Link-only
 too; formats and rules in [loader-protocol.md](loader-protocol.md).
 
 ## General rules
 
-- A command is `:` + text + `#`, at most **31 characters** in all (the bridge's framer and the Robin's serial
+- A command is `:` + text + `#`, at most **31 characters** in all (the Link's framer and the Drive's serial
   buffer). Every command below is far shorter.
-- **Every reply ends with exactly one `#`**, and no `#` appears inside it. The bridge's arbiter ends the reply on
+- **Every reply ends with exactly one `#`**, and no `#` appears inside it. The Link's arbiter ends the reply on
   that `#` (shape `Hash`); a reply never exceeds 127 characters (126 plus the `#`).
 - Numbers are plain decimal ASCII. Negative numbers have a leading `-`, positive ones no sign. Text is ASCII
   (Turkish without diacritics, as on the LCD).
@@ -36,15 +36,15 @@ Used by `:XU` (the 5-character fields) and `:XCA`. The order is the firmware's a
 | 0 | RA | `:MXr<n>#` |
 | 1 | DEC | `:MXd<n>#` |
 | 2 | AZ | `:MXz<n>#` |
-| 3 | Focus (the bridge's motor with `FOCUS_ON_BRIDGE`, the example config; else the Robin's own) | `:MXf<n>#` (answered by the bridge when it drives the focus) |
+| 3 | Focus (the Link's motor with `FOCUS_ON_BRIDGE`, the example config; else the Drive's own) | `:MXf<n>#` (answered by the Link when it drives the focus) |
 | 4 | ALT | `:MXl<n>#` |
 
 `:MX` replies `1` (no `#`) when the move is scheduled, `0` otherwise (architecture §3a).
 
 ## `:XU#` — UI state
 
-Read it on connect and poll it (about once a second is plenty; it is cheap). The bridge polls it too, one poll for all its uses: once a second
-(its `state` gates bridge updates and WiFi scans, architecture §6) and at once before a guide pulse (only while
+Read it on connect and poll it (about once a second is plenty; it is cheap). The Link polls it too, one poll for all its uses: once a second
+(its `state` gates Link updates and WiFi scans, architecture §6) and at once before a guide pulse (only while
 Tracking), a plane-track update, the SNTP clock set and during a polar alignment's RA turn. It is built from a fresh snapshot of
 the mount, so it already shows a `:CM`, `:SC` or `:MS` sent just before.
 
@@ -56,7 +56,7 @@ Reply: 12 comma-separated fields, then `#`:
 
 | # | Field | Values |
 |---|---|---|
-| 1 | `state` | `0` Idle, `1` Tracking, `2` Slewing (GoTo), `3` Jogging (manual jog, a step move, AZ/ALT or the Robin's own Focus moving, or the driver check running; the bridge's focus motor never changes `state`: with `FOCUS_ON_BRIDGE` (the example config) a client that must know whether the focus moves asks the bridge, `GET /api/focus` `moving`), `4` Parking, `5` Homing (the LCD's Go home, `:hF#`, `:hP#`, until the axes stop), `6` Parked, `7` Fault. `4`, `6` and `7` do not occur on the Robin E3 (there is no park: `:hP#` goes home; a fault shows in `fault`, with `state` from the motion); treat them as moving, idle and fault if they ever appear |
+| 1 | `state` | `0` Idle, `1` Tracking, `2` Slewing (GoTo), `3` Jogging (manual jog, a step move, AZ/ALT or the Drive's own Focus moving, or the driver check running; the Link's focus motor never changes `state`: with `FOCUS_ON_BRIDGE` (the example config) a client that must know whether the focus moves asks the Link, `GET /api/focus` `moving`), `4` Parking, `5` Homing (the LCD's Go home, `:hF#`, `:hP#`, until the axes stop), `6` Parked, `7` Fault. `4`, `6` and `7` do not occur on the Robin E3 (there is no park: `:hP#` goes home; a fault shows in `fault`, with `state` from the motion); treat them as moving, idle and fault if they ever appear |
 | 2 | `date` | `1` the date was set since this boot, else `0` |
 | 3 | `time` | `1` the time was set since this boot, else `0` |
 | 4 | `synced` | `1` a Sync is in effect (LCD Point SYNC, LCD Sync on target, LX200 `:CM#` or `:SY…#`), else `0` |
@@ -64,7 +64,7 @@ Reply: 12 comma-separated fields, then `#`:
 | 6 | `low` | `1` the LCD shows BELOW MIN ALT: tracking with the mount under the minimum altitude (set below it, cleared 1° above it) |
 | 7 | `fault` | `0` none, `1` RA driver, `2` DEC driver, `3` another driver (see `axisFaults`), any other value a mount fault |
 | 8 | `axisFaults` | 5 characters `0`/`1` in axis-id order (RA, DEC, AZ, Focus, ALT): `1` = that driver failed its UART test at boot; never move that axis |
-| 9 | `fitted` | 5 characters `0`/`1` in axis-id order: `1` = the motor is configured on the Robin (RA and DEC always `1`). Focus `1` means the Robin's own focus motor, or with `FOCUS_ON_BRIDGE` the bridge's focuser while the bridge reports it (`:XNF` within 5 s) |
+| 9 | `fitted` | 5 characters `0`/`1` in axis-id order: `1` = the motor is configured on the Drive (RA and DEC always `1`). Focus `1` means the Drive's own focus motor, or with `FOCUS_ON_BRIDGE` the Link's focuser while the Link reports it (`:XNF` within 5 s) |
 | 10 | `target` | `1` there is a last target, else `0` |
 | 11 | `tgtRa` | last target RA in seconds of time, `0`..`86399` (`0` when `target` is `0`) |
 | 12 | `tgtDec` | last target Dec in arc-seconds, `-324000`..`324000` (`0` when `target` is `0`) |
@@ -181,7 +181,7 @@ compile-time values; the ones above are the Robin E3 example config's.
 | `minalt` | minimum altitude for GoTo and the BELOW MIN ALT warning, degrees, `-10`..`30` |
 | `beep` | `0` off, `1` on: the LCD's click ticks only (safety beeps always sound) |
 | `supply` | `0` Auto (supply-sense plug picks it), `1` 12 V, `2` 15 V, `3` 20 V, `4` 24 V. Without the sense plug the value follows the applied voltage (`1`..`4`) and Auto cannot be set |
-| `ownwifi` | `0` Auto (own access point only when no hotspot is found), `1` On (always, the default), `2` Off (hotspot only); the bridge reads it with `:XNG#` |
+| `ownwifi` | `0` Auto (own access point only when no hotspot is found), `1` On (always, the default), `2` Off (hotspot only); the Link reads it with `:XNG#` |
 | `lvlalt` | MPU-6050 ALT offset, 0.01 deg (`-2000`..`2000`); set by `:XLC` (Calibrate), editable |
 | `lvlra` | MPU-6050 RA zero, 0.1 deg (`-1800`..`1800`); set by `:XLC`, editable |
 | `lvltol` | Level ALT, Home RA and Home DEC tolerance, 0.01 deg (`5`..`100`, default `10` = 0.10 deg) |
@@ -191,12 +191,12 @@ compile-time values; the ones above are the Robin E3 example config's.
 | `rahold` ... `althold` | standstill current, % of the run current (`0`..`100`) |
 | `rachop` ... `altchop` | `0` Stealth (stealthChop; RA and DEC hand over to spreadCycle above `TMC_TPWMTHRS`), `1` Spread (spreadCycle always: more torque, louder) |
 | `rainv` ... `altinv` | `1` reverses the motor (the TMC2209 shaft bit) on top of the configured direction |
-| `rabl` `decbl` `azbl` `altbl` | gear backlash, slew microsteps (`0`..`2000` RA and DEC, `0`..`9999` AZ and ALT; `0` = off, the default): taken up uncounted on every reversal, so the counted position stays true (architecture, "Backlash"). The last row of each LCD motor page. `rabl` is also `:XGB#` / `:XSB<n>#` on the Robin. Guide pulses never get it: the bridge's guider owns DEC backlash on pulses |
+| `rabl` `decbl` `azbl` `altbl` | gear backlash, slew microsteps (`0`..`2000` RA and DEC, `0`..`9999` AZ and ALT; `0` = off, the default): taken up uncounted on every reversal, so the counted position stays true (architecture, "Backlash"). The last row of each LCD motor page. `rabl` is also `:XGB#` / `:XSB<n>#` on the Drive. Guide pulses never get it: the Link's guider owns DEC backlash on pulses |
 | `raspd` ... `altspd`, `raacc` ... `altacc` | slew max speed (microsteps/s; RA and DEC still scaled by the supply voltage) and acceleration (microsteps/s²), `100`..twice the configured value (at most `9999`) |
 
 | `raliml` `ralimr` | RA software limits left / right of home (as `RA_LIMIT_LEFT` / `RA_LIMIT_RIGHT`; which side is east depends on the hemisphere), 0.01 h (`100`..`900`): where a GoTo flips (`RA_LIMIT_LEFT` / `RA_LIMIT_RIGHT` the first-boot defaults); the mount takes a change at once (also while tracking, not while slewing) |
 | `ratrklim` | how far RA may track past home, 0.01 h (`RA_TRACKING_LIMIT`) |
-| `raphys` | where the RA ring ends, 0.01 h from home (`100`..`RA_PHYSICAL_LIMIT`: only shorter than built); slews stop there, and the bridge's polar RA turn reads it (`:XCL42#`) to stay inside it |
+| `raphys` | where the RA ring ends, 0.01 h from home (`100`..`RA_PHYSICAL_LIMIT`: only shorter than built); slews stop there, and the Link's polar RA turn reads it (`:XCL42#`) to stay inside it |
 | `declimu` `declimd` | DEC software limits up / down from home, whole degrees (`1`..`180`): the mount's own stored limits (as `:XSDLU`/`:XSDLL`, mirrored like the steps rows), `DEC_LIMIT_UP` / `DEC_LIMIT_DOWN` until set |
 | `trackboot` | `1` starts tracking at power-on (`TRACK_ON_BOOT` the first-boot default) |
 | `knobinv` | `1` reverses the LCD knob (`ENCODER_INVERT` the first-boot default) |
@@ -230,7 +230,7 @@ Effects:
 - `supply` `1`..`4` applies that voltage (motor current scaling and the slew speed cap) within one main-loop
   pass; a `:XCG3#` sent in the same few milliseconds can still read the old value. `0` (Auto) applies the sensed
   voltage once the reading is stable and nothing moves.
-- `ownwifi`: the bridge sees it at its next `:XNG#` poll.
+- `ownwifi`: the Link sees it at its next `:XNG#` poll.
 - backlash rows apply at once (no driver write); a take-up already under way finishes with the old value.
 - `M` rows apply at once, without a reboot, from the main loop: only what changed is written to that motor's driver
   (a driver that failed its UART test gets nothing), speeds and accelerations take effect with the next move. A steps
@@ -286,7 +286,7 @@ against the board's clock, site and the `minalt` setting:
 5. the target below `minalt` now → refused.
 
 Only an accepted GoTo moves anything. Replies (the refused form is Meade's `1<message>#`; the firmware never uses
-Meade's `2…#`, so the bridge's `GotoReply` shape ends on any first byte other than `1`):
+Meade's `2…#`, so the Link's `GotoReply` shape ends on any first byte other than `1`):
 
 | Reply | Meaning |
 |---|---|
@@ -297,8 +297,8 @@ Meade's `2…#`, so the bridge's `GotoReply` shape ends on any first byte other 
 | `1Too close to the Sun#` | within 15° of the Sun |
 | `1Below minimum altitude#` | below the minimum altitude setting |
 
-The bridge may also answer `:MS#` itself with `1Queue full#`, `1Stopped#` or `1Target expired#` (arbiter, see
-`firmware/esp32/src/core/Arbiter.cpp`). Match the exact strings to show your own text (EN/TR).
+The Link may also answer `:MS#` itself with `1Queue full#`, `1Stopped#` or `1Target expired#` (arbiter, see
+`firmware/link/src/core/Arbiter.cpp`). Match the exact strings to show your own text (EN/TR).
 
 This applies to every LX200 client, Stellarium included: set date, time and site (`:SC`, `:SL`, `:SG`, `:St`,
 `:Sg`) before the first GoTo, or `:MS#` refuses with `1Set date and time first#`.
@@ -347,7 +347,7 @@ calibrated DEC sensor reads (else DEC is left alone, as before), then Level ALT.
 the axes during a run end it too, and manual speeds (`:XSX`/`:XSY`) are ignored meanwhile. Refused until a calibration
 (`:XLC` or the LCD's Calibrate) is stored: a calibration flag kept with the settings, not the offsets themselves (Home
 DEC: `:XLCD#` or Calibrate DEC). DEC moves stop at the DEC software limits, counted from wherever DEC was at boot until
-DEC home is set: a Home DEC that ends Stopped near a limit needs DEC turned roughly home by hand first. The bridge
+DEC home is set: a Home DEC that ends Stopped near a limit needs DEC turned roughly home by hand first. The Link
 treats the four as motion.
 
 ### `:XLC<alt>#` — calibrate
@@ -390,28 +390,28 @@ v0.12.0 examples (now with `,0,0.00` appended when there is no DEC sensor):
 :XLGS#      ->  1,41.06,0.02,24,0,7#      refused: not idle
 ```
 
-## `:XNF<pos>,<moving>#` — the focus motor on the bridge (bridge only)
+## `:XNF<pos>,<moving>#` — the focus motor on the Link (Link only)
 
-The camera module's focus motor is driven by the bridge (`firmware/esp32/src/hw/Focus.cpp`), which answers every `:F...`
-command and `:MXf<n>#` itself; the page uses `GET/POST /api/focus` (architecture §6). The bridge sends this command
-to the Robin about every 250 ms, between client commands; clients are refused it like every `:XN`.
+The camera module's focus motor is driven by the Link (`firmware/link/src/hw/Focus.cpp`), which answers every `:F...`
+command and `:MXf<n>#` itself; the page uses `GET/POST /api/focus` (architecture §6). The Link sends this command
+to the Drive about every 250 ms, between client commands; clients are refused it like every `:XN`.
 
-- `pos`: the bridge's focus position in half steps, `-99999999..99999999` (in practice `0..kFocusMaxSteps`);
+- `pos`: the Link's focus position in half steps, `-99999999..99999999` (in practice `0..kFocusMaxSteps`);
   `moving`: `1` while it moves or an autofocus run is live, else `0`. Checked strictly (digits, one `-`, the `,`, nothing after).
 - With `FOCUS_ON_BRIDGE` (Robin E3 example config) the LCD's Adjust page shows this position and state on its Focus
-  axis (hidden after 5 s without the command) and queues its Focus moves, STOP and Set Focus home for the bridge.
+  axis (hidden after 5 s without the command) and queues its Focus moves, STOP and Set Focus home for the Link.
   `moving` is `1` for the whole autofocus run, gaps between samples included. It does not change `:XU` `state`: an LCD click then stops only the focus (and ends the autofocus run); a mount STOP stops it too.
 - Reply: the orders queued since the last poll, `[S][Z]<n>#`: `S` stop first, then `Z` set zero, then move by `n`
   half steps (`n` may be `0`). Moves add up; a STOP drops the moves queued before it. Examples: `0#` nothing,
   `-120#`, `S0#`, `Z40#`. At most `Z-99999999#`. Without `FOCUS_ON_BRIDGE`: `0#`. Malformed: `#` alone (nothing
-  taken). The Robin sends `S` only as `S0#`; the bridge still accepts the full form.
-- STOP delivery (`core/FocusLink.hpp`): a garbled reply must not lose a STOP, so the Robin repeats `S0#` in every reply
-  until a poll that came after at least two of them reports `moving` `0` (a repeated `S` is harmless: the bridge
-  stops again). A reply that never arrives makes the bridge pause the poll for 30 s, so the STOP expires
+  taken). The Drive sends `S` only as `S0#`; the Link still accepts the full form.
+- STOP delivery (`core/FocusLink.hpp`): a garbled reply must not lose a STOP, so the Drive repeats `S0#` in every reply
+  until a poll that came after at least two of them reports `moving` `0` (a repeated `S` is harmless: the Link
+  stops again). A reply that never arrives makes the Link pause the poll for 30 s, so the STOP expires
   undelivered. Zero and moves queued meanwhile wait for that. A STOP is never delivered late: one pressed while the
   link is stale (no poll for 5 s) is dropped, a pending one expires 2 s after the press, and the first poll after a
   stale gap drops every queued order.
-- A Robin firmware without the command never answers it: the bridge then pauses the poll for 30 s.
+- A Drive firmware without the command never answers it: the Link then pauses the poll for 30 s.
 
 ```
 :XNF50000,0#  ->  0#
@@ -421,12 +421,12 @@ to the Robin about every 250 ms, between client commands; clients are refused it
 :XNF50160,0#  ->  0#          stop confirmed
 ```
 
-## Commands the bridge sends for plate solving (bridge only)
+## Commands the Link sends for plate solving (Link only)
 
-No new commands: the bridge's plate solver and polar alignment (`firmware/esp32/src/hw/Solve.cpp`, architecture §6) send
-standard ones as the bridge's own, through the arbiter, one at a time between client commands:
+No new commands: the Link's plate solver and polar alignment (`firmware/link/src/hw/Solve.cpp`, architecture §6) send
+standard ones as the Link's own, through the arbiter, one at a time between client commands:
 
-| Command | Reply the bridge expects | Use |
+| Command | Reply the Link expects | Use |
 |---|---|---|
 | `:GR#`, `:GD#` | `HH:MM:SS#`, `sDD*MM'SS#` | the mount's position, the search hint (JNow) |
 | `:SrHH:MM:SS#`, `:SdsDD*MM:SS#`, `:CM#` | `1`, `1`, `NONE#` | Sync to the solved position, each only after the previous reply |

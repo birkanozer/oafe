@@ -2,14 +2,14 @@
 
 *This page mirrors [docs/porting-a-board.md](https://github.com/birkanozer/oafe/blob/dev/docs/porting-a-board.md) in the repository.*
 
-Step-by-step for a person or an LLM working alone: add a controller board (a 32-bit 3D printer board) or a bridge +
+Step-by-step for a person or an LLM working alone: add a controller board (a 32-bit 3D printer board) or a Link +
 camera board (ESP32-S3). Follow it in order; every file name is exact. The worked example is the MKS Robin E3 v1.1,
 the board OAFE was written on. Option names: [Configuration](Configuration). Board list and statuses: [Supported Boards](Supported-Boards).
 
 ## Never
 
 - **Never flash a board that is not on its 12/24 V supply.** An ST-Link alone back-powers it at ~2 V.
-- **Never overwrite a factory backup** (`backup/robin_e3_factory_full.bin` is the only copy of the Robin's). Read and
+- **Never overwrite a factory backup** (`backup/robin_e3_factory_full.bin` is the only copy of the Robin E3's). Read and
   save the new board's flash first (`openocd ... flash read_bank`), keep it outside the repo.
 - **Never copy code from Marlin, Klipper or other firmware**, and never copy their pins files. Pin *numbers* are facts:
   read them from the vendor's schematic, pin diagram or vendor-published firmware, cross-check with a second source
@@ -34,7 +34,7 @@ Check, from the vendor's schematic or pin diagram:
 2. **At least two TMC2209 drivers in UART mode** (RA and DEC; AZ and ALT need two more). Note the UART wiring: one pin
    per driver (single wire, address 0 each, like the Robin E3) or one shared bus with addresses (like the SKR Mini E3
    V2: TX and RX pins, addresses set by MS1/MS2 straps).
-3. **A free hardware UART on a header** for the bridge (3.3 V levels): TFT, WIFI or a spare serial header. Not the
+3. **A free hardware UART on a header** for the Link (3.3 V levels): TFT, WIFI or a spare serial header. Not the
    one wired to a USB-serial chip.
 4. **How the PC connects**: a USB-serial chip on a UART (Robin E3: CH340 on USART1) or native USB (SKR, Robin Nano:
    `PIO_FRAMEWORK_ARDUINO_ENABLE_CDC`, plus `USBD_ATTACH_PIN` when the board switches the D+ pull-up).
@@ -45,13 +45,13 @@ Check, from the vendor's schematic or pin diagram:
 
 ### A2. Board id
 
-`firmware/robin/Constants.hpp`: add `#define BOARD_STM32_<VENDOR>_<BOARD> 30xx` (next free number in 3000-3999). The
+`firmware/drive/Constants.hpp`: add `#define BOARD_STM32_<VENDOR>_<BOARD> 30xx` (next free number in 3000-3999). The
 range makes `OAFE_STM32` true, which turns on every OAFE extension (settings table, `:X` commands, LCD UI, level,
-bridge link). Code that is not board-specific tests `OAFE_STM32`, never a board id.
+Drive-Link cable). Code that is not board-specific tests `OAFE_STM32`, never a board id.
 
 ### A3. Pins file
 
-Create `firmware/robin/boards/STM32_<VENDOR>_<BOARD>/pins_<VENDOR>_<BOARD>.hpp`. Copy the *structure* of
+Create `firmware/drive/boards/STM32_<VENDOR>_<BOARD>/pins_<VENDOR>_<BOARD>.hpp`. Copy the *structure* of
 `boards/STM32_MKS_ROBIN_E3/pins_MKS_ROBIN_E3.hpp` (our own file) and fill in:
 
 - Header: board, MCU, status "built, NOT tested", source URLs (vendor schematic / pin diagram + one cross-check),
@@ -65,29 +65,29 @@ Create `firmware/robin/boards/STM32_<VENDOR>_<BOARD>/pins_<VENDOR>_<BOARD>.hpp`.
 - Serial: `DEBUG_SERIAL_PORT Serial`, `BRIDGE_SERIAL_PORT SerialN`, `BRIDGE_SERIAL_BAUDRATE 115200`.
 - Last line: `#include "../OAFE_COMMON/oae_mechanics.hpp"` (stock OAE mechanics).
 
-Then add it to `firmware/robin/Configuration.hpp` (the `#elif (BOARD == ...)` list of pins files).
+Then add it to `firmware/drive/Configuration.hpp` (the `#elif (BOARD == ...)` list of pins files).
 
 ### A4. User config template
 
 Copy `Configuration_local_examples/Configuration_local_skr_mini_e3_v2.hpp` to
 `Configuration_local_examples/Configuration_local_<board>.hpp`. Change `BOARD`, the header (status, env, how to flash),
 `USE_GYRO_LEVEL` (0 without I2C), `SUPPLY_SENSE` (0 unless tested), `ENCODER_INVERT` for its LCD. Keep one
-`#define` per line. Add two lines to `firmware/robin/LocalConfiguration.hpp` (the local file first, then the example),
+`#define` per line. Add two lines to `firmware/drive/LocalConfiguration.hpp` (the local file first, then the example),
 and the local file's name to its `OAFE_RELEASE` check (a release build refuses any git-ignored local file). Add the board
 to `CONTROLLERS` in `tools/installer.py`.
 
 ### A5. PlatformIO env
 
-In `firmware/robin/platformio.ini` add `[env:<board>]` extending `env:robin_e3`: `board = ...`,
+In `firmware/drive/platformio.ini` add `[env:<board>]` extending `env:robin_e3`: `board = ...`,
 `board_build.flash_offset` and `board_upload.offset_address` behind the vendor bootloader, and `build_flags` =
 `${env.build_flags}`, `-Wno-deprecated-declarations`, `-D BOARD=...`, `-D TIMER_SERIAL=TIM7`, `-D TIMER_TONE=TIM4`,
-the serial flags (native USB: `-D PIO_FRAMEWORK_ARDUINO_ENABLE_CDC`; the bridge UART: `-D ENABLE_HWSERIALn` unless the
+the serial flags (native USB: `-D PIO_FRAMEWORK_ARDUINO_ENABLE_CDC`; the Link UART: `-D ENABLE_HWSERIALn` unless the
 variant's default `SERIAL_UART_INSTANCE` already enables it, and `-D PIN_SERIALn_RX=.. -D PIN_SERIALn_TX=..`),
 `-D SERIAL_RX_BUFFER_SIZE=256`. Add the env to `BOARDS` in `tools/build_boards.sh`.
 
 ### A6. Build
 
-From `firmware/robin`: `../../.venv/Scripts/pio.exe run -e <board>`. Fix errors in the pins file or env, not by
+From `firmware/drive`: `../../.venv/Scripts/pio.exe run -e <board>`. Fix errors in the pins file or env, not by
 editing shared code; a real MCU difference gets a narrow guard (`#if defined(STM32F1xx)`, `#if defined(I2C_SDA_PIN)`).
 Then `bash tools/gate.sh` from the repo root (it runs `tools/build_boards.sh`) and check `robin_e3` still builds to the
 same size.
@@ -106,7 +106,7 @@ Without motors:
 3. LCD draws, the knob moves the cursor both ways (else `ENCODER_INVERT`), click and beeper work.
 4. Settings > Drivers: every enabled driver answers on UART (a silent one is disabled). Change a setting, power-cycle:
    it is kept.
-5. Bridge cable: the bridge's page shows the mount status; `:XN` and `:XU` replies appear (phone connected).
+5. Link cable: the Link's page shows the mount status; `:XN` and `:XU` replies appear (phone connected).
 6. MPU-6050 (if fitted): Settings > Level shows angles.
 
 With motors (one at a time, low current first, mount free to move):
@@ -118,36 +118,36 @@ With motors (one at a time, low current first, mount free to move):
 Report every step in an issue with the "Board report" template (`.github/ISSUE_TEMPLATE/board-report.md`): it is
 the evidence for the status moves in [Supported Boards](Supported-Boards#how-a-board-gets-on-the-list-and-moves-up) ("How a board gets on the list and moves up").
 
-## Part B: a bridge + camera board
+## Part B: a Link + camera board
 
 1. **Qualify**: ESP32-S3 with **8 MB PSRAM** (stacking and solving need it), a DVP camera port, a microSD slot, native
    USB, and 2 free GPIOs for the controller UART plus 4 for the focus ULN2003 that are not camera, flash/PSRAM, strap
    or boot-log pins (GPIO43 carries the ROM boot log).
-2. **Board file**: copy `firmware/esp32/include/boards/esp32s3_cam.hpp` to `include/boards/<board>.hpp`; set every
+2. **Board file**: copy `firmware/link/include/boards/esp32s3_cam.hpp` to `include/boards/<board>.hpp`; set every
    `OAFE_*_PIN` from the vendor's schematic or camera example (cite it), `-1` for an unwired camera line.
 3. **Select it**: in `include/BridgeBoard.hpp` add `#define OAFE_BRIDGE_BOARD_<BOARD> n` and its `#elif` include. In
-   `firmware/esp32/platformio.ini` add an env extending `env:esp32s3cam` with `board`, flash size, PSRAM type and
+   `firmware/link/platformio.ini` add an env extending `env:esp32s3cam` with `board`, flash size, PSRAM type and
    `-DOAFE_BRIDGE_BOARD=OAFE_BRIDGE_BOARD_<BOARD>` (the XMC bootloader patch applies only to that flash chip: check
    whether the new board needs it).
 4. **Build**: `../../.venv/Scripts/pio.exe run -e <env>` and the native tests (`pio test -e native`).
-5. **Bench**: flash over USB (Robin cable unplugged), the access point `OAFE-Bridge` appears, the page loads, live view
+5. **Bench**: flash over USB (link cable unplugged), the access point `OAFE-Link` appears, the page loads, live view
    streams, a capture lands on the card, the focus motor turns both ways, the controller link answers.
 6. **Docs**: [Supported Boards](Supported-Boards), the README table, `CHANGELOG.md`.
 
 ## Worked example: the MKS Robin E3 v1.1
 
 - A1: STM32F103RCT6 (`genericSTM32F103RC`); 4 on-board TMC2209, one single-wire UART pin each (PC7, PD2, PC12, PC11);
-  USART2 (PA2/PA3) free for the bridge; CH340 on USART1 (PA9/PA10) for the PC; the "Ender-3 EXP1" header carries the
+  USART2 (PA2/PA3) free for the Link; CH340 on USART1 (PA9/PA10) for the PC; the "Ender-3 EXP1" header carries the
   ST7920 (PA5 CS, PA6 SCK, PA4 data), encoder PB11/PB0 (EXTI 11 and 0), click PC3, beeper PC1; AT24C32 on I2C PB6/PB7
   (the MPU-6050 joins it); the factory bootloader was overwritten (flashed at 0x08000000, backup kept).
 - A2: `BOARD_STM32_MKS_ROBIN_E3 3001`. A3: `boards/STM32_MKS_ROBIN_E3/pins_MKS_ROBIN_E3.hpp` (X -> RA, Y -> DEC,
   Z -> AZ, E -> ALT, ULN2003 groups for a fallback focus, supply sense on PA1). A4:
   `Configuration_local_examples/Configuration_local_robin_e3.hpp`. A5: `[env:robin_e3]` (`SERIAL_UART_INSTANCE=1` and
-  `PIN_SERIAL_RX/TX` keep `Serial` on USART1, `ENABLE_HWSERIAL2` gives `Serial2` for the bridge). A7: [docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md).
+  `PIN_SERIAL_RX/TX` keep `Serial` on USART1, `ENABLE_HWSERIAL2` gives `Serial2` for the Link). A7: [docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md).
 
 ## Checklist
 
-- [ ] Board qualifies (A1): MCU, >= 2 TMC2209 UART, free bridge UART, PC link, LCD header, I2C (optional), bootloader.
+- [ ] Board qualifies (A1): MCU, >= 2 TMC2209 UART, free Link UART, PC link, LCD header, I2C (optional), bootloader.
 - [ ] Vendor source for every pin plus a cross-check where one exists, cited in the pins file header (single-source and
   inferred pins named); unconfirmed pins left undefined.
 - [ ] `Constants.hpp` id in 3000-3999; `Configuration.hpp` pins include; `LocalConfiguration.hpp` two lines.

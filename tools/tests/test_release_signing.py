@@ -48,9 +48,9 @@ class SignedMessage(unittest.TestCase):
         self.assertEqual(S.VERSION_RE.findall(b"OAFE_BRIDGE_VERSION=0.16.10-beta.10\x00"), [b"0.16.10-beta.10"])
 
     def test_robin_build_reads_beta_versions(self):
-        """firmware/robin/scripts/oafe_version.py takes every version sign_release.py signs (the beta channel too)."""
+        """firmware/drive/scripts/oafe_version.py takes every version sign_release.py signs (the beta channel too)."""
         import re
-        src = (Path(__file__).resolve().parents[2] / "firmware" / "robin" / "scripts" / "oafe_version.py").read_text(encoding="utf-8")
+        src = (Path(__file__).resolve().parents[2] / "firmware" / "drive" / "scripts" / "oafe_version.py").read_text(encoding="utf-8")
         pattern = re.search(r"re\.search\(r'(.+?)',\s*$", src, re.M).group(1)
         for v in ("0.16.0", "0.16.0-beta.1", "1.2.3-beta.100"):
             self.assertEqual(re.search(pattern, f'#define OAFE_BRIDGE_VERSION "{v}"').group(1), v)
@@ -235,8 +235,8 @@ class SignWorkflowImages(unittest.TestCase):
                     self.assertEqual(list(f.glob("*.sig")), [])
 
     def test_matrix_build_only_and_combine_lines(self):
-        text = "\n".join(["firmware/esp32 esp32s3cam bridge-firmware.bin",
-                          "firmware/robin robin_e3 robin-robin_e3-firmware.bin",
+        text = "\n".join(["firmware/link esp32s3cam bridge-firmware.bin",
+                          "firmware/drive robin_e3 robin-robin_e3-firmware.bin",
                           "firmware/loader robin_e3_loader -   # build only",
                           "=combine robin_e3_loader+robin_e3 robin-robin_e3-full.bin"])
         self.assertEqual(S.matrix_assets(text=text),
@@ -266,7 +266,7 @@ class SignWorkflowImages(unittest.TestCase):
             calls.append(cmd)
             if cmd[:2] == ["git", "-C"] and cmd[3] == "show":  # the tag's own matrix
                 self.assertEqual(cmd[4], "aaa:tools/release_matrix.txt")
-                return "# tag's list\nfirmware/esp32 esp32s3cam bridge-firmware.bin\nfirmware/robin robin_e3 robin-firmware.bin\n"
+                return "# tag's list\nfirmware/link esp32s3cam bridge-firmware.bin\nfirmware/drive robin_e3 robin-firmware.bin\n"
             if cmd[:2] == ["git", "-C"]:
                 return "aaa\n"
             if cmd[:3] == ["gh", "run", "list"]:
@@ -327,8 +327,8 @@ class SignWorkflowImages(unittest.TestCase):
 
     def test_matrix_file(self):
         m = self.dir / "m.txt"
-        m.write_text("# comment\n\nfirmware/esp32  esp32s3cam  bridge-firmware.bin\n"
-                     "firmware/robin robin_e3 robin-x-firmware.bin combined.bin  # loader + app\n")
+        m.write_text("# comment\n\nfirmware/link  esp32s3cam  bridge-firmware.bin\n"
+                     "firmware/drive robin_e3 robin-x-firmware.bin combined.bin  # loader + app\n")
         self.assertEqual(S.matrix_assets(m), ["bridge-firmware.bin", "robin-x-firmware.bin"])
         self.assertTrue(S.matrix_assets())  # the real one parses
         self.assertRegex(S.release_repo(), r"^[\w.-]+/[\w.-]+$")  # gh --repo

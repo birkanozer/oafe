@@ -8,8 +8,8 @@ What counts as a leak:
     /root/..., /Volumes/..., /tmp/..., /mnt/..., /media/..., /var/folders/...)
   - this machine: the user name (as a whole word), the host name, the home folder, the repo root
   - e-mail addresses
-  - every string in a git-ignored local config present here (firmware/esp32/include/Configuration_bridge_local.hpp:
-    WiFi names and passwords; firmware/robin/Configuration_local*.hpp) that is not also a committed default
+  - every string in a git-ignored local config present here (firmware/link/include/Configuration_bridge_local.hpp:
+    WiFi names and passwords; firmware/drive/Configuration_local*.hpp) that is not also a committed default
   - each line of the git-ignored personal list .leak-scan-personal.txt in the repo root (or --personal FILE): names,
     places, network names, anything you never want in an image; '#' starts a comment
 Public strings that are expected in an image (ALLOW: the repo name, the default access point) are blanked out first.
@@ -29,13 +29,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PERSONAL = ".leak-scan-personal.txt"
 
-# Expected public strings, blanked before the scan (case-insensitive): the GitHub repo the bridge updates from and its
+# Expected public strings, blanked before the scan (case-insensitive): the GitHub repo the Link updates from and its
 # Pages host (pages/loc.html), and the documented default access point name and password (CLAUDE.md D7). A repo
-# rename changes the first entry (OAFE_RELEASE_REPO in firmware/esp32/include/Configuration_bridge.hpp).
+# rename changes the first entry (OAFE_RELEASE_REPO in firmware/link/include/Configuration_bridge.hpp).
 ALLOW = (
     "birkanozer/oafe",
     "birkanozer.github.io",
-    "OAFE-Bridge",
+    "OAFE-Link",
+    "oafe12345",
+    "OAFE-Bridge",  # the defaults up to v0.16 (the Link still recognises a stored old password)
     "oae12345",
 )
 
@@ -79,11 +81,11 @@ def _path_forms(p):
 def config_strings(root):
     """String literals of the git-ignored local configs present under root that are not committed defaults."""
     root = Path(root)
-    local = [root / "firmware/esp32/include/Configuration_bridge_local.hpp"]
-    local += sorted((root / "firmware/robin").glob("Configuration_local*.hpp"))
+    local = [root / "firmware/link/include/Configuration_bridge_local.hpp"]
+    local += sorted((root / "firmware/drive").glob("Configuration_local*.hpp"))
     committed = ""
-    for f in [root / "firmware/esp32/include/Configuration_bridge.hpp",
-              *sorted((root / "firmware/robin/Configuration_local_examples").glob("*.hpp"))]:
+    for f in [root / "firmware/link/include/Configuration_bridge.hpp",
+              *sorted((root / "firmware/drive/Configuration_local_examples").glob("*.hpp"))]:
         if f.is_file():
             committed += f.read_text(encoding="utf-8", errors="replace")
     found = []

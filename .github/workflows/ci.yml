@@ -41,7 +41,7 @@ jobs:
           path: .pio-core
           key: pio-${{ runner.os }}-${{ hashFiles('firmware/*/platformio.ini') }}
 
-      # Boards last: a first build of another board in firmware/robin wipes the robin_e3 image the leak scan reads.
+      # Boards last: a first build of another board in firmware/drive wipes the robin_e3 image the leak scan reads.
       - name: Gate
         env:
           OAFE_GATE_SKIP_BOARDS: "1"
@@ -50,8 +50,8 @@ jobs:
       - name: Leak scan
         run: >-
           python tools/leak_scan.py
-          firmware/esp32/.pio/build/esp32s3cam/firmware.bin
-          firmware/robin/.pio/build/robin_e3/firmware.bin
+          firmware/link/.pio/build/esp32s3cam/firmware.bin
+          firmware/drive/.pio/build/robin_e3/firmware.bin
           firmware/loader/.pio/build/robin_e3_loader/firmware.bin
 
       - name: Other boards

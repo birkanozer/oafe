@@ -23,15 +23,31 @@ function pick() {
 }
 
 let lang = "en";
-// Loads lang/<l>.js once (not for en); false when it fails to load (the page stays in its language).
+// Loads lang/<l>.js once (not for en); false when it fails to load (the page stays in its language). A failed import
+// is remembered by the browser for the whole page (module map), so each retry asks for a new URL (?r=n; the Link
+// ignores the query). Each try is given LOAD_MS: a request the Link never answers (all its connections busy) would
+// otherwise hang the switch with no error.
+const RETRY_MS = [700, 2000];
+const LOAD_MS = 4000; // a language file is a few KB; worst case 3 tries + backoff is about 15 s
+const tries = {};
 async function load(l) {
   if (TEXT[l]) return true;
-  try {
-    TEXT[l] = (await import("./lang/" + l + ".js")).default;
-    return true;
-  } catch (e) {
-    return false;
+  for (let i = 0; i <= RETRY_MS.length; i++) {
+    if (i) await new Promise((r) => setTimeout(r, RETRY_MS[i - 1]));
+    const n = (tries[l] = (tries[l] || 0) + 1);
+    const q = n > 1 ? "?r=" + (n - 1) : "";
+    let timer;
+    try {
+      const late = new Promise((r, no) => { timer = setTimeout(() => no(new Error("timeout")), LOAD_MS); });
+      TEXT[l] = (await Promise.race([import("./lang/" + l + ".js" + q), late])).default;
+      return true;
+    } catch (e) {
+      /* the next try, with a new URL */
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  return false;
 }
 
 export const getLang = () => lang;

@@ -7,7 +7,7 @@
 #
 # This script only finds or installs Python 3.10+ (Homebrew / your package manager, after asking) and makes the repo's
 # .venv; everything else (PlatformIO, config questions, build, flash) is tools/installer.py. Options go to it:
-# --check, --dry-run, --target robin|esp32|both, --defaults, --config FILE, --build-only, --flash, --release, --port P.
+# --check, --dry-run, --target drive|link|both, --defaults, --config FILE, --build-only, --flash, --release, --port P.
 set -u
 
 OAFE_SLUG="birkanozer/oafe"

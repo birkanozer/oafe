@@ -5,15 +5,20 @@
 
 # PlatformIO build output
 .pio/
-firmware/robin/.pio/
-firmware/esp32/.pio/
+firmware/drive/.pio/
+firmware/link/.pio/
+
+# The old folder names (up to v0.16): what stays there after a pull is local only (move your local configs, see
+# CHANGELOG)
+firmware/robin/
+firmware/esp32/
 
 # Factory flash image of the board: local only
 backup/
 
-# Bridge secrets (CA keys, WiFi credentials) and the bridge's local user config
-firmware/esp32/include/Configuration_bridge_local.hpp*
-firmware/esp32/certs/*.key
+# OAFE Link secrets (CA keys, WiFi credentials) and its local user config
+firmware/link/include/Configuration_bridge_local.hpp*
+firmware/link/certs/*.key
 .env
 .env.*
 

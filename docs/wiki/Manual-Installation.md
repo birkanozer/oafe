@@ -1,6 +1,6 @@
 # Manual Installation
 
-Everything the [Installer](Installer) does, by hand (Windows, native Linux; macOS not tested; not WSL): get the tools, build both firmwares, flash the Robin over ST-Link
+Everything the [Installer](Installer) does, by hand (Windows, native Linux; macOS not tested; not WSL): get the tools, build both firmwares, flash the Drive over ST-Link
 and the ESP32 over USB, and put a star catalog on the card. Read [Hardware](Hardware) (the safety rules) first.
 
 Everything installs **inside the project folder** (`.venv/` for Python and PlatformIO, `.pio-core/` for the
@@ -13,8 +13,8 @@ toolchains): nothing global, nothing to uninstall elsewhere.
 - [3. USB drivers and permissions](#3-usb-drivers-and-permissions)
 - [4. Your configuration](#4-your-configuration)
 - [5. Build](#5-build)
-- [6. Flash the Robin (ST-Link)](#6-flash-the-robin-st-link)
-- [7. Flash the ESP32 bridge (USB)](#7-flash-the-esp32-bridge-usb)
+- [6. Flash the Drive (ST-Link)](#6-flash-the-drive-st-link)
+- [7. Flash the OAFE Link (ESP32, USB)](#7-flash-the-oafe-link-esp32-usb)
 - [8. Star catalog](#8-star-catalog)
 - [9. Host tests and the gate (developers)](#9-host-tests-and-the-gate-developers)
 - [Using the release images instead](#using-the-release-images-instead)
@@ -67,11 +67,11 @@ ESP32-S3 toolchains and OpenOCD into `.pio-core/` on the first build (a few hund
 both `platformio.ini` files.
 
 Below, `pio` means `..\..\.venv\Scripts\pio.exe` on Windows and `../../.venv/bin/pio` on macOS and Linux, run from
-`firmware/robin/` or `firmware/esp32/`.
+`firmware/drive/` or `firmware/link/`.
 
 ## 3. USB drivers and permissions
 
-| | ST-Link V2 (Robin) | ESP32-S3 (bridge) |
+| | ST-Link V2 (Drive) | ESP32-S3 (Link) |
 | --- | --- | --- |
 | Windows | ST's driver (STSW-LINK009), or WinUSB through Zadig, if OpenOCD cannot open it | Built in (native USB, id 303A). A CH340 or CP210x board needs the vendor driver. |
 | macOS (not tested) | None | None (CH340 / CP210x boards may need the vendor driver) |
@@ -99,7 +99,7 @@ and add yourself to the serial group: `sudo usermod -aG dialout $USER` (log out 
 Both boards are configured at build time, Marlin-style: one file per side, one `#define` per line. The committed
 examples build as they are for the stock rig; copy and edit only if yours differs.
 
-- Robin: make `firmware/robin/Configuration_local_robin_e3.hpp` that includes the committed example and changes only
+- Drive: make `firmware/drive/Configuration_local_robin_e3.hpp` that includes the committed example and changes only
   what differs, so later fixes to the example still reach your build:
 
   ```cpp
@@ -109,7 +109,7 @@ examples build as they are for the stock rig; copy and edit only if yours differ
   ```
 
   The example lists every option with a comment (motors fitted, directions, currents, LCD languages, MPU-6050).
-- Bridge: put only the values you change in `firmware/esp32/include/Configuration_bridge_local.hpp` (own WiFi name and
+- Link: put only the values you change in `firmware/link/include/Configuration_bridge_local.hpp` (own WiFi name and
   password, focus direction, ...).
 
 Both local files are git-ignored. Every option: [Configuration](Configuration).
@@ -117,18 +117,18 @@ Both local files are git-ignored. Every option: [Configuration](Configuration).
 ## 5. Build
 
 ```bash
-cd firmware/robin
+cd firmware/drive
 pio run -e robin_e3          # the controller app (other boards: skr_mini_e3_v2, skr_mini_e3_v1_2, robin_nano_v3)
 cd ../loader
-pio run -e robin_e3_loader   # the OAFE loader (Robin E3 only): starts the app, takes updates from the bridge
+pio run -e robin_e3_loader   # the OAFE loader (Robin E3 only): starts the app, takes updates from the Link
 cd ../..
 .venv/Scripts/python.exe tools/robin_image.py combine firmware/loader/.pio/build/robin_e3_loader/firmware.bin \
-    firmware/robin/.pio/build/robin_e3/firmware.bin robin-robin_e3-full.bin   # loader + app, for step 6
-cd firmware/esp32
-pio run -e esp32s3cam        # the bridge, with the phone page built in
+    firmware/drive/.pio/build/robin_e3/firmware.bin robin-robin_e3-full.bin   # loader + app, for step 6
+cd firmware/link
+pio run -e esp32s3cam        # the Link, with the phone page built in
 ```
 
-## 6. Flash the Robin (ST-Link)
+## 6. Flash the Drive (ST-Link)
 
 > **The board must be on its 12/24 V supply.** An ST-Link alone back-powers it at about 2 V: never flash then.
 > Flashing at `0x08000000` overwrites the factory image (about 31 KB, probably the MKS bootloader: SD-card updates stop
@@ -144,10 +144,10 @@ pio run -e esp32s3cam        # the bridge, with the phone page built in
    interface/stlink.cfg -c "transport select swd" -f target/stm32f1x.cfg -c "program {robin-robin_e3-full.bin}
    0x08000000 verify reset; shutdown"`, or any ST-Link tool (STM32CubeProgrammer, `st-flash`). The
    [Installer](Installer) does the same. The image holds the OAFE loader (16 KB at `0x08000000`) and the app behind it
-   (`0x08004000`): from then on the phone updates the Robin over the bridge ([Updates](Updates)), no ST-Link needed.
-4. Later, for a build of your own (a custom build: the bridge does not install it): `pio run -e robin_e3 -t upload` in
-   `firmware/robin/` writes the app alone at `0x08004000` (the loader stays); the loader checks it once and starts it.
-   > **On a Robin without the loader (anything flashed before v0.16) write the full image first (step 3).** The app
+   (`0x08004000`): from then on the phone updates the Drive over the Link ([Updates](Updates)), no ST-Link needed.
+4. Later, for a build of your own (a custom build: the Link does not install it): `pio run -e robin_e3 -t upload` in
+   `firmware/drive/` writes the app alone at `0x08004000` (the loader stays); the loader checks it once and starts it.
+   > **On a Drive without the loader (anything flashed before v0.16) write the full image first (step 3).** The app
    > alone at `0x08004000` over an old image leaves the board unbootable (blank LCD). The upload reads the loader's id
    > (`OAFELDR1` at `0x08000040`) over the ST-Link first and refuses without it, printing the commands for the full
    > image; `OAFE_SKIP_LOADER_CHECK=1` skips the check.
@@ -157,16 +157,16 @@ The SKR Mini E3 boards and the Robin Nano V3 keep their vendor SD-card bootloade
 power the board up with it, or flash over ST-Link behind the bootloader. These boards are built but not tested
 ([Supported Boards](Supported-Boards)).
 
-## 7. Flash the ESP32 bridge (USB)
+## 7. Flash the OAFE Link (ESP32, USB)
 
-> **Unplug the Robin link cable first.** It carries 15 V: never on the ESP32's own USB-C port or a computer.
+> **Unplug the link cable first.** It carries 15 V: never on the ESP32's own USB-C port or a computer.
 
 1. Unplug the link cable from the camera module.
 2. Connect the ESP32 board's own USB-C port to the computer with a data cable.
-3. In `firmware/esp32/`: `pio run -e esp32s3cam -t upload`. This writes the bootloader, the partition table and the
+3. In `firmware/link/`: `pio run -e esp32s3cam -t upload`. This writes the bootloader, the partition table and the
    app. If the upload does not start: hold BOOT, tap RESET, release BOOT, try again.
-4. Unplug the USB cable, power the Robin off, plug the link cable back in, power up.
-5. Join the WiFi **`OAFE-Bridge`** (password `oae12345`) and open `http://oafe.local` or `http://192.168.4.1`. Change
+4. Unplug the USB cable, power the Drive off, plug the link cable back in, power up.
+5. Join the WiFi **`OAFE-Link`** (password `oafe12345`) and open `http://oafe.local` or `http://192.168.4.1`. Change
    the password straight away: [Onboarding](Onboarding).
 
 The first install must be done over USB this way (only a PlatformIO build writes the bootloader and partition table).
@@ -175,11 +175,11 @@ over USB.
 
 ## 8. Star catalog
 
-Plate solving, polar alignment by solving and "Solve & Sync" need `OAFE/CATALOG/stars.bin` on the bridge's microSD
+Plate solving, polar alignment by solving and "Solve & Sync" need `OAFE/CATALOG/stars.bin` on the Link's microSD
 card. The project never ships it (the Tycho-2 data is CC BY-NC); you make it yourself:
 
-- **On the bridge:** join it to a phone hotspot with mobile data, then Settings > SD card > **Build from Tycho-2**.
-- **On a PC:** `.venv/Scripts/python.exe firmware/esp32/tools/make_catalog.py --cache <download folder> --out <folder>/stars.bin`
+- **On the Link:** join it to a phone hotspot with mobile data, then Settings > SD card > **Build from Tycho-2**.
+- **On a PC:** `.venv/Scripts/python.exe firmware/link/tools/make_catalog.py --cache <download folder> --out <folder>/stars.bin`
   (macOS / Linux: `.venv/bin/python`), then upload it from the phone or copy it with a card reader.
 
 Details: [Star Catalog](Star-Catalog).
@@ -192,8 +192,8 @@ portable MinGW-w64 from `.tools/mingw64/bin` for the host tests) and `.venv/bin`
 `gcc`/`g++`: `build-essential`, Xcode command line tools). The host tests alone:
 
 ```bash
-cd firmware/robin && pio test -e native
-cd firmware/esp32 && pio test -e native
+cd firmware/drive && pio test -e native
+cd firmware/link && pio test -e native
 ```
 
 See [Contributing](Contributing).
@@ -202,7 +202,7 @@ See [Contributing](Contributing).
 
 Each [release](https://github.com/birkanozer/oafe/releases/latest) has `robin-robin_e3-full.bin` (loader + app for the
 Robin E3, stock example config, write at `0x08000000` once), `robin-robin_e3-firmware.bin` (the app alone, which the
-bridge installs from the phone), `bridge-firmware.bin` (the bridge app, installed from the phone on a bridge that
+Link installs from the phone), `bridge-firmware.bin` (the Link app, installed from the phone on a Link that
 already runs OAFE), and a `.sig` for each. All are signed with the project's release key; the installer's `--release`
 checks the signatures before it flashes. A brand-new ESP32 still needs one USB flash from source
 (step 7) for its bootloader and partition table.

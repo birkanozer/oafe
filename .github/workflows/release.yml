@@ -1,5 +1,5 @@
 # Official release images (docs/releasing.md). A pushed tag builds every image in tools/release_matrix.txt on a fresh
-# runner with tools/build_release.sh (the bridge, the Robin E3 app, the OAFE loader and loader + app joined by
+# runner with tools/build_release.sh (OAFE Link, the OAFE Drive app for the Robin E3, the OAFE loader and loader + app joined by
 # tools/robin_image.py), which also leak-scans each image (tools/leak_scan.py) and fails on a hit, and
 # uploads the images plus SHA256SUMS as the artifact "release-images-<channel>":
 #   vX.Y.Z         stable (from main)  -> release-images-stable
@@ -63,8 +63,8 @@ jobs:
         run: |
           python tools/check_app_text.py
           python -m unittest discover -s tools/tests
-          (cd firmware/robin && pio test -e native)
-          (cd firmware/esp32 && pio test -e native)
+          (cd firmware/drive && pio test -e native)
+          (cd firmware/link && pio test -e native)
 
       - name: Build release images, leak scan, SHA-256 list
         env:

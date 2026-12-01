@@ -1,0 +1,45 @@
+#pragma once
+
+#include <cstdint>
+
+#include "BridgeConfig.hpp"
+#include "core/WifiPolicy.hpp"
+#include "core/XnPoller.hpp"
+
+// What the HTTP server task may know about the network: a copy the loop task publishes, so the server never touches
+// the WiFi glue or its policy (loop-only state).
+namespace bridge::netview
+{
+struct View
+{
+    Mode mode;
+    uint32_t ip;       // address of the current mode's link (NetState::ipv4)
+    char ssid[33];
+    bool defaultPass;  // the access point password is still the public default
+    uint32_t staIp;    // 0 = station not joined
+    char sta[33];      // joined hotspot SSID, "" when not joined (ssid above is OAFE-Link in On mode)
+    uint32_t apIp;     // 0 = access point not up
+    int8_t staRssi;    // station signal (dBm) while joined, else 0
+    JoinPhase join;    // station join cycle: idle, scanning, joining
+};
+
+void publish(const View &v);  // loop task
+View read();                  // any task
+
+// The saved hotspot names, in list order (GET /api/wifi); never the passwords.
+struct Nets
+{
+    uint8_t count;
+    char ssid[cfg::kMaxSavedNets][33];
+};
+void publishNets(const Nets &n);  // loop task, whenever the list changes
+Nets readNets();                  // any task
+
+// Arbiter::quiet() as last seen by the loop (no client command, no recent motion): gates updates and their reboot.
+void setMountQuiet(bool quiet);  // loop task, every pass
+bool mountQuiet();               // any task
+// The mount moves (a motion command in the last 5 s, the Robin's :XU moving state, or one of the bridge's own runs);
+// unlike mountQuiet() a client's status polls do not count. Gates the catalog build.
+void setMountMoving(bool moving);  // loop task, every pass
+bool mountMoving();                // any task
+}  // namespace bridge::netview

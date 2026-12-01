@@ -2,8 +2,8 @@
 # Builds every release image in tools/release_matrix.txt from a clean export of HEAD, never from the working tree, then
 # scans each one for leaked local data (tools/leak_scan.py) and writes their SHA-256 list (docs/releasing.md).
 # Official images come from .github/workflows/release.yml, which runs this script on a fresh runner from the tag; run it
-# here to try a release build. A git-ignored local config (firmware/esp32/include/Configuration_bridge_local.hpp holds
-# WiFi passwords, firmware/robin/Configuration_local_<board>.hpp a personal setup) is never in a fresh `git worktree`,
+# here to try a release build. A git-ignored local config (firmware/link/include/Configuration_bridge_local.hpp holds
+# WiFi passwords, firmware/drive/Configuration_local_<board>.hpp a personal setup) is never in a fresh `git worktree`,
 # and OAFE_RELEASE makes either build stop with #error if one shows up anyway.
 #
 #   bash tools/build_release.sh      -> release/build-v<version>/<asset>... and SHA256SUMS
@@ -12,14 +12,14 @@
 # asset, e.g. the OAFE loader); "=combine <loader env>+<app env> <asset>" joins two images built above into the loader +
 # app image for a first ST-Link install (tools/robin_image.py combine, docs/loader-protocol.md).
 #
-# OAFE_RELEASE_TAG=vX.Y.Z (set by the workflow on a tag) must match firmware/esp32/src/core/Version.hpp.
+# OAFE_RELEASE_TAG=vX.Y.Z (set by the workflow on a tag) must match firmware/link/src/core/Version.hpp.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$root/tools/pio_env.sh"
 sha="$(git -C "$root" rev-parse --short=12 HEAD)"
-version="$(sed -n 's/^#define OAFE_BRIDGE_VERSION "\([^"]*\)".*/\1/p' "$root/firmware/esp32/src/core/Version.hpp")"
+version="$(sed -n 's/^#define OAFE_BRIDGE_VERSION "\([^"]*\)".*/\1/p' "$root/firmware/link/src/core/Version.hpp")"
 if [ -z "$version" ]; then
-  echo "build_release: no OAFE_BRIDGE_VERSION in firmware/esp32/src/core/Version.hpp" >&2
+  echo "build_release: no OAFE_BRIDGE_VERSION in firmware/link/src/core/Version.hpp" >&2
   exit 1
 fi
 if [ -n "${OAFE_RELEASE_TAG:-}" ] && [ "$OAFE_RELEASE_TAG" != "v$version" ]; then
@@ -50,7 +50,7 @@ while IFS= read -r line; do
   read -r project env asset file _ <<< "${line%%#*}" || true
   [ -n "${project:-}" ] || continue
   if [ "$project" = "=combine" ]; then
-    # The app's firmware.bin already carries its header length and CRC (firmware/robin/scripts/oafe_image.py).
+    # The app's firmware.bin already carries its header length and CRC (firmware/drive/scripts/oafe_image.py).
     "$py" "$root/tools/robin_image.py" combine "${built[${env%%+*}]}" "${built[${env##*+}]}" "$out/$asset" < /dev/null
     assets+=("$asset")
     continue

@@ -10,11 +10,11 @@ what you need to build one.
 | --- | --- | --- |
 | Mount | OpenAstroExplorer (OAE) | Mechanical design by OpenAstroTech (CC BY-NC 4.0), not part of this project. |
 | Controller | MKS Robin E3 v1.1 (STM32F103RC, 4 onboard TMC2209) | Other boards: [Supported Boards](Supported-Boards). |
-| Flasher | ST-Link V2 (or clone) | For the controller, over SWD. Only needed to install or update the Robin firmware. |
+| Flasher | ST-Link V2 (or clone) | For the controller, over SWD. Only needed to install or update the Drive firmware. |
 | RA and DEC motors | The OAE's NEMA 17 steppers | On the X (RA) and Y (DEC) driver sockets. |
 | AZ and ALT motors | 28BYJ-48, modded to bipolar | On the Z (AZ) and E (ALT) sockets. Optional. |
 | Focus motor | Stock 5 V 28BYJ-48 on a ULN2003 board | Inside the camera module, driven by the ESP32. Optional. |
-| Bridge and camera | ESP32-S3 WROOM CAM (Freenove layout, 16 MB flash, 8 MB PSRAM) with an OV5640 | Serves the phone page and does all camera work. |
+| Link and camera | ESP32-S3 WROOM CAM (Freenove layout, 16 MB flash, 8 MB PSRAM) with an OV5640 | Serves the phone page and does all camera work. |
 | microSD card | Any, FAT32 | In the ESP32 board: photos, sessions, star catalog. |
 | Level sensor (**optional add-on**) | MPU-6050 board (GY-521) on the RA housing | Homes RA and levels ALT. Without it you home and level by hand (no faults, the level runs are hidden). A second one on DEC is optional too. |
 | Onboard screen | Stock Ender-3 LCD (ENH12864Z-1, 128x64, knob, buzzer) | Optional. Runs the mount without a phone. |
@@ -41,7 +41,7 @@ what you need to build one.
                                           phone ~~~ WiFi ~~~ ESP32
 ```
 
-The Robin owns all motion, limits and settings. The ESP32 bridge serves the phone page over WiFi, shares the Robin
+The Drive owns all motion, limits and settings. The OAFE Link (ESP32) serves the phone page over WiFi, shares the Drive
 between the phone, Stellarium and its own checks, and does everything with the camera. The phone does the sky maths
 and the user interface.
 
@@ -74,7 +74,7 @@ driver does not answer, so a 5 V motor on a 12 to 24 V board is safe. The exampl
 ### Focus motor
 
 The focus 28BYJ-48 plugs into the ULN2003 board inside the camera module; the ESP32 drives it on GPIO1, 14, 21 and 47
-(IN1 to IN4). If it turns the wrong way, set `OAFE_FOCUS_INVERT 1` in the bridge config. A fallback on the Robin
+(IN1 to IN4). If it turns the wrong way, set `OAFE_FOCUS_INVERT 1` in the Link config. A fallback on the Drive
 itself (ULN group B: PA7, PC4, PC5, PC10) still exists but is off in the example config.
 
 ### Level sensor (MPU-6050, optional add-on)
@@ -109,15 +109,15 @@ knob turns the wrong way, flip `ENCODER_INVERT`.
 ST-Link on the SWD header J1: SWDIO (PA13), SWCLK (PA14) and GND only. Leave the ST-Link's 3V3 pin unconnected (it would
 power the board's 3.3 V rail and hide a missing supply). Firmware goes to `0x08000000`.
 
-## The Robin to ESP32 link cable: not USB
+## The Drive to ESP32 link cable: not USB
 
-The Robin and the camera module are joined by an ordinary USB-C cable between two USB-C breakout boards. It carries the
-Robin's serial port and **15 V on VBUS** (the camera module makes its own 5.1 V from it). **It is not USB.**
+The Drive and the camera module are joined by an ordinary USB-C cable between two USB-C breakout boards. It carries the
+Drive's serial port and **15 V on VBUS** (the camera module makes its own 5.1 V from it). **It is not USB.**
 
-| Cable line | Robin end | Camera module end |
+| Cable line | controller end | Camera module end |
 | --- | --- | --- |
 | VBUS | 15 V from the fused PD-trigger output | Mini-360 IN+ (never the ESP32's 5 V pin) |
-| GND | Robin GND | Mini-360 IN-, the module's ground |
+| GND | Drive GND | Mini-360 IN-, the module's ground |
 | D+ | PA2 (USART2 TX) through 220 Ω | GPIO41 (RX) |
 | D- | PA3 (USART2 RX) through 220 Ω | GPIO42 (TX) |
 
@@ -130,7 +130,7 @@ Robin's serial port and **15 V on VBUS** (the camera module makes its own 5.1 V 
   else fits. The label is then a second line of defence.
 - The 220 Ω resistors on the data lines limit damage on those lines from a wrong plug; they do not make 15 V on VBUS
   safe.
-- **Power the Robin off** before connecting or disconnecting the cable.
+- **Power the Drive off** before connecting or disconnecting the cable.
 
 ## Camera module power
 
@@ -141,19 +141,19 @@ Robin's serial port and **15 V on VBUS** (the camera module makes its own 5.1 V 
   (5.0 to 5.2 V is fine), then seal the pot (nail varnish or hot glue).
 - **Feed it 15 V only.** Its input limit is about 23 V: never tap a 20 or 24 V supply.
 - Solder a 100 µF electrolytic (16 V or more) and a 10 µF ceramic across its output.
-- One ground path: the module's ground reaches the Robin only through the cable. Do not tie it to the telescope or the
+- One ground path: the module's ground reaches the Drive only through the cable. Do not tie it to the telescope or the
   mount.
 - Use 22 AWG for the 15 V tap and keep it short, after the 3 A fuse.
 
 ## Safety
 
-- **Flash the Robin only with the board on its 12/24 V supply**, and never wire the ST-Link's 3V3 pin. An ST-Link alone
+- **Flash the Drive only with the board on its 12/24 V supply**, and never wire the ST-Link's 3V3 pin. An ST-Link alone
   back-powers it at about 2 V.
   Flashing overwrites the board's factory image (about 31 KB at `0x08000000`, probably the MKS bootloader, so SD-card
   updates stop working); read the factory flash out first if you want to go back to it.
 - **Unplug the link cable before connecting the ESP32's own USB-C port** to a computer.
-- **Power the Robin off before connecting or disconnecting** the link cable or the supply-sense plug.
-- **Change the default WiFi password** (`OAFE-Bridge` / `oae12345`): anyone on the WiFi can drive the mount.
+- **Power the Drive off before connecting or disconnecting** the link cable or the supply-sense plug.
+- **Change the default WiFi password** (`OAFE-Link` / `oafe12345`): anyone on the WiFi can drive the mount.
 - **Keep a hand on STOP** during GoTos and any first test. Any STOP (phone, Stellarium, a click on the LCD) halts
   every motor.
 - Try homing, limits and the first GoTos with the mount **unloaded**.
@@ -162,6 +162,6 @@ Robin's serial port and **15 V on VBUS** (the camera module makes its own 5.1 V 
 
 - **Supply sense plug** on J8: lets Supply Auto follow a 15 V power bank or a 20 V adapter by itself.
   [Supply Sense](Supply-Sense).
-- **USB on the Robin** (mini-B, CH340, 19200 baud): LX200 for ASCOM, Stellarium desktop or debugging.
-- **USB console on the bridge** with the Robin link connected (a home PC that triggers updates): only with the
+- **USB on the Robin E3** (mini-B, CH340, 19200 baud): LX200 for ASCOM, Stellarium desktop or debugging.
+- **USB console on the Link** with the link cable connected (a home PC that triggers updates): only with the
   camera module's Mini-360 disconnected first. Read the warnings in [Advanced Usage](Advanced-Usage).

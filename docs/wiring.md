@@ -28,7 +28,7 @@ Timers: stepper ISR on TIM6 at the lowest interrupt priority; TMC SoftwareSerial
 The Z socket carries AZ and the E socket carries ALT, both bipolar-modded 28BYJ-48 (below). The focuser
 is not on a socket: it is a stock 28BYJ-48 on a ULN2003 board. Since 2026-11-26 that board lives in the
 camera module and is driven by the ESP32 (see "Focus motor in the camera module"); ULN group B on the
-Robin is kept as the fallback.
+Drive is kept as the fallback.
 
 Motor connectors XH2.54-4P (Ender-3 order ⚠).
 
@@ -66,23 +66,23 @@ module** (`hardware/camera-cap/`), and the ESP32-S3 CAM drives that board with 4
 
 - Motor plug: a JST-XH 5-pin side-entry header in the module's end wall (cradle and window in the model);
   its five pins are wired to the ULN board's motor socket with a short pigtail.
-- ESP32 pins: IN1..IN4 on four free GPIOs, chosen per board in the bridge slice (the camera, the SD slot
-  and the bridge UART take many; never the board's own USB pins). ULN 5 V and GND come from the module's
-  own 5.1 V rail (the Mini-360 buck converter, below), not from the Robin.
+- ESP32 pins: IN1..IN4 on four free GPIOs, chosen per board in the Link slice (the camera, the SD slot
+  and the Link UART take many; never the board's own USB pins). ULN 5 V and GND come from the module's
+  own 5.1 V rail (the Mini-360 buck converter, below), not from the Drive.
 - Power budget: ESP32 with camera and WiFi about 0.5 A + 28BYJ-48 about 0.24 A = about 0.75 A at 5.1 V
-  (3.8 W), which is about 0.3 A at 15 V in the cable (see the bridge section).
-- ESP32 pins: IN1 GPIO1, IN2 GPIO14, IN3 GPIO21, IN4 GPIO47 (`firmware/esp32/include/boards/esp32s3_cam.hpp`). Same half-step
-  coil order as the Robin's ULN2003 focuser below, so a motor that turns the right way there does here too; if it
+  (3.8 W), which is about 0.3 A at 15 V in the cable (see the Link section).
+- ESP32 pins: IN1 GPIO1, IN2 GPIO14, IN3 GPIO21, IN4 GPIO47 (`firmware/link/include/boards/esp32s3_cam.hpp`). Same half-step
+  coil order as the Drive's ULN2003 focuser below, so a motor that turns the right way there does here too; if it
   turns the wrong way set `kFocusInvert` (or swap IN1 with IN4 and IN2 with IN3). All four pins go low 0.5 s after a
   move.
-- Firmware: the ESP32 serves the LX200 focus commands (`:F...`, `:MXf`) and the LCD Focus axis (the Robin queues
+- Firmware: the ESP32 serves the LX200 focus commands (`:F...`, `:MXf`) and the LCD Focus axis (the Drive queues
   LCD focus moves and the ESP32 picks them up with its `:XNF` poll); the robin_e3 example config switches the
-  Robin's focus off (`FOCUS_ON_BRIDGE 1`, `FOCUS_STEPPER_TYPE STEPPER_TYPE_NONE`). The Robin's focus code stays as
+  Drive's focus off (`FOCUS_ON_BRIDGE 1`, `FOCUS_STEPPER_TYPE STEPPER_TYPE_NONE`). The Drive's focus code stays as
   a fallback (docs/architecture.md section 6).
 
-## Focus motor fallback: stock 28BYJ-48 on a ULN2003 board on the Robin (ULN group B)
+## Focus motor fallback: stock 28BYJ-48 on a ULN2003 board on the Robin E3 (ULN group B)
 
-Still built and tested on the Robin side. The unmodified (unipolar, five-wire) 28BYJ-48 plugs into
+Still built and tested on the Drive side. The unmodified (unipolar, five-wire) 28BYJ-48 plugs into
 its ULN2003 board as shipped. Wire the board to ULN group B:
 
 | ULN2003 board | Robin E3 | Header pin |
@@ -205,37 +205,37 @@ except AD0:
 - The cable runs through both the RA and the DEC rotation: leave loops for the full travel of each.
 - Without it (or with it unplugged) DEC homes by hand exactly as before; it is looked for again every 5 s.
 
-## ESP32-S3 CAM bridge (USART2, USB-C serial cable)
+## OAFE Link (ESP32-S3 CAM, USART2, USB-C serial cable)
 
 USART2 (`Serial2`) at 115200 baud, 3.3 V logic both sides, no level shifter. The ESP32-S3 CAM sits
-on the telescope and is linked to the Robin by a **standard USB-C (USB 2.0) cable** between two
+on the telescope and is linked to the Drive by a **standard USB-C (USB 2.0) cable** between two
 USB-C breakout boards that join both contact rows (the plug works either way round). The cable
 carries serial and **15 V** (power for the camera module), **not USB**: see the safety note in the
 [README](../README.md).
 
 | USB-C line | Robin E3 end | ESP32-S3 CAM end |
 |---|---|---|
-| VBUS | **15 V** from the fused PD-trigger output (after the 3 A fuse), not the Robin's EXP1 pin 10 | Mini-360 IN+ (never the ESP32's 5V pin) |
-| GND | GND (the Robin's GND, EXP1 pin 9; common with the 15 V return) | Mini-360 IN-, which is the module's ground |
+| VBUS | **15 V** from the fused PD-trigger output (after the 3 A fuse), not the Robin E3's EXP1 pin 10 | Mini-360 IN+ (never the ESP32's 5V pin) |
+| GND | GND (the Robin E3's GND, EXP1 pin 9; common with the 15 V return) | Mini-360 IN-, which is the module's ground |
 | D+ | PA2 (USART2 TX), NeoPixel header, through 220 Ω | GPIO41 (RX, UART1) |
 | D- | PA3 (USART2 RX), J24 BLTouch servo (GND, VCC, PA3 ⚠ order), through 220 Ω | GPIO42 (TX, UART1) |
 
-- Bench board (confirmed in the spike): ESP32-S3 rev v0.2, 16 MB flash (XMC, JEDEC 20 70 18), 8 MB PSRAM, native USB only (no UART bridge chip; firmware builds use USB CDC for `Serial`).
-- Flash layout: `bridge/partitions_8mb.csv` (two 3 MB OTA app slots + about 1.9 MB LittleFS for data; the phone page is in the firmware image) uses the first 8 MB of the 16 MB; the rest is free. Flash and serial monitor go over the board's own USB-C port (a COM port); unplug the Robin link cable first. Do not open that port with DTR/RTS asserted (it resets the board or enters download mode).
+- Bench board (confirmed in the spike): ESP32-S3 rev v0.2, 16 MB flash (XMC, JEDEC 20 70 18), 8 MB PSRAM, native USB only (no UART Link chip; firmware builds use USB CDC for `Serial`).
+- Flash layout: `bridge/partitions_8mb.csv` (two 3 MB OTA app slots + about 1.9 MB LittleFS for data; the phone page is in the firmware image) uses the first 8 MB of the 16 MB; the rest is free. Flash and serial monitor go over the board's own USB-C port (a COM port); unplug the link cable first. Do not open that port with DTR/RTS asserted (it resets the board or enters download mode).
 - XMC bootloader workaround: that flash trips the IDF bootloader's XMC startup check (boot loop), so the build patches `bootloader.bin` (`bridge/tools/patch_xmc_bootloader.py`, dio flash mode) and fails loudly if the bootloader layout changes.
-- One 220 Ω series resistor on each data line, at the Robin end.
-- ESP32 end: GPIO41 (RX) and GPIO42 (TX) on UART1, never the board's own USB-C port. All bridge pins live in
-  `firmware/esp32/include/boards/esp32s3_cam.hpp` (change them there and here together). Avoided on this Freenove-style
+- One 220 Ω series resistor on each data line, at the controller end.
+- ESP32 end: GPIO41 (RX) and GPIO42 (TX) on UART1, never the board's own USB-C port. All Link pins live in
+  `firmware/link/include/boards/esp32s3_cam.hpp` (change them there and here together). Avoided on this Freenove-style
   ESP32-S3 WROOM CAM: GPIO 17 and 18 (camera data Y8/Y7; the camera uses 4-13 and 15-18), GPIO 43/44 (UART0: the
-  ROM boot log goes out on 43 at every boot and would reach the Robin), 35-37 (octal PSRAM), 19/20 (USB),
+  ROM boot log goes out on 43 at every boot and would reach the Drive), 35-37 (octal PSRAM), 19/20 (USB),
   38-40 (SD card, below) and the strapping pins 0, 3, 45, 46.
 - microSD (the board's own slot): SDMMC 1-bit, CMD GPIO38, CLK GPIO39, D0 GPIO40 (Freenove layout, not yet
-  checked with a card on the bench board); D1-D3 are not used, no card-detect line (the bridge re-probes every 3 s).
+  checked with a card on the bench board); D1-D3 are not used, no card-detect line (the Link re-probes every 3 s).
 - Camera (the board's 24-pin DVP socket, driven since `camera-live`; the map that worked in the spike): XCLK GPIO15
   (20 MHz), SCCB SDA GPIO4 / SCL GPIO5, Y2..Y9 = GPIO11, 9, 8, 10, 12, 18, 17, 16, VSYNC GPIO6, HREF GPIO7, PCLK
   GPIO13, no PWDN/RESET line. The driver also takes LEDC timer 0 / channel 0 (XCLK) and I2C port 1 (SCCB).
 - Focus ULN2003 IN1-IN4 (camera module): GPIO1, GPIO14, GPIO21, GPIO47.
-- Power: the Robin no longer powers the module. A **Mini-360 buck converter** (MP2307 type, about 17 x 11 x 4 mm,
+- Power: the Drive no longer powers the module. A **Mini-360 buck converter** (MP2307 type, about 17 x 11 x 4 mm,
   input up to about 23 V, set to **5.1 V**) sits inside the camera module (`hardware/camera-cap/`). It is
   fed with the system's 15 V (USB-PD trigger output, after the 3 A fuse) over the cable's VBUS and makes 5.1 V
   for the ESP32-S3 CAM (about 0.5 A) and the ULN2003 + 28BYJ-48 (about 0.24 A): about 0.75 A at 5 V, about 0.3 A at
@@ -248,10 +248,10 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
   voltage and would destroy the ESP32. On the bench, power the bare board from the 15 V (nothing on its output
   but the meter), turn the trim pot until a meter reads 5.10 V (5.0 to 5.2 V is fine), then **seal the pot**
   (nail varnish or a drop of hot glue). The module has no access hole to the pot.
-- One ground path: the module's ground reaches the Robin only through the cable's GND. Do not tie the
+- One ground path: the module's ground reaches the Drive only through the cable's GND. Do not tie the
   module's ground to the telescope, the mount or a second cable; with the ESP32's own USB-C port unplugged there is
   no other path.
-- Use **22 AWG** for the 15 V tap (supply to the cable's Robin-end breakout) and keep it short (it is
+- Use **22 AWG** for the 15 V tap (supply to the cable's Drive-end breakout) and keep it short (it is
   already behind the 3 A fuse). The Mini-360's input limit is about 23 V: use it only with the 15 V supply
   setting, never tap a 20 or 24 V supply.
 - The CC1/CC2 pins carry nothing in this link (the breakouts only join the contact rows), so a breakout's own CC resistors do not matter for the serial link. They can make a USB-C charger switch VBUS on if the cable is plugged into one by mistake, which is why the README says never to.

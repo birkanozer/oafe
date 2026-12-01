@@ -35,8 +35,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(os.path.abspath(__file__)).parent.parent  # not resolve(): a junction / symlink path is what the tools see
-ROBIN_DIR = ROOT / "firmware" / "robin"
-ESP_DIR = ROOT / "firmware" / "esp32"
+ROBIN_DIR = ROOT / "firmware" / "drive"
+ESP_DIR = ROOT / "firmware" / "link"
 CORE_DIR = ROOT / ".pio-core"
 VENV = ROOT / ".venv"
 LOG_PATH = ROOT / "install.log"
@@ -50,7 +50,7 @@ BRIDGE_LOCAL = ESP_DIR / "include" / "Configuration_bridge_local.hpp"
 MAX_ROOT_WINDOWS = 80
 PIO_VERSION = "6.2.0"  # the version the repo's own .venv runs (wiki Manual Installation)
 REPO = "birkanozer/oafe"
-PUBLIC_AP_PASS = "oae12345"  # the documented default (D7): public, so never masked
+PUBLIC_AP_PASS = "oafe12345"  # the documented default (D7): public, so never masked
 MIN_TARGET_VOLTS = 3.0  # ST-Link alone back-powers the Robin at ~2 V: never flash then
 LANGS = ("en", "tr", "fr", "de", "es")
 ESP_VIDS = (0x303A,)  # Espressif native USB (ESP32-S3)
@@ -451,8 +451,8 @@ def defaults_for(env, bridge, robin_text=None, bridge_local_text=None):
         "mpu6050": CONTROLLERS[env]["i2c"] and _flag(d, "USE_GYRO_LEVEL", 0),
         "lcd": _flag(d, "USE_LCD_UI", 0),
         "lcd_langs": langs or ["en", "tr"],
-        "ap_ssid": bval("OAFE_AP_SSID", "OAFE-Bridge"),
-        "ap_pass": bval("OAFE_AP_PASS_DEFAULT", "oae12345"),
+        "ap_ssid": bval("OAFE_AP_SSID", "OAFE-Link"),
+        "ap_pass": bval("OAFE_AP_PASS_DEFAULT", PUBLIC_AP_PASS),
         "home_ssid": bval("OAFE_HOME_WIFI_SSID", ""),
         "home_pass": bval("OAFE_HOME_WIFI_PASS", ""),
         "lat": None,
@@ -653,7 +653,7 @@ def bridge_values(a):
 
 BRIDGE_LOCAL_HEAD = """#pragma once
 
-// Your bridge settings (git-ignored; docs/configuration.md "Bridge options"). Written by tools/installer.py: only the
+// Your OAFE Link settings (git-ignored; docs/configuration.md "Link options"). Written by tools/installer.py: only the
 // values that differ from include/Configuration_bridge.hpp. Holds WiFi passwords: never commit or share this file.
 """
 
@@ -1028,16 +1028,16 @@ def ask_answers(asker, d, sides):
         a["lat"] = asker.ask("Site latitude, degrees (+N/-S, optional)", d["lat"], VALIDATORS["lat"])
         a["lon"] = asker.ask("Site longitude, degrees (+E/-W, optional)", d["lon"], VALIDATORS["lon"])
     if "esp32" in sides:
-        OUT.say("\n== Bridge")
-        a["bridge"] = asker.choose("Bridge board", [(k, board_label(k, v)) for k, v in BRIDGES.items()], d["bridge"])
+        OUT.say("\n== OAFE Link (ESP32)")
+        a["bridge"] = asker.choose("OAFE Link board", [(k, board_label(k, v)) for k, v in BRIDGES.items()], d["bridge"])
         if "robin" not in sides:
             a["focus_on_bridge"] = asker.ask("Focus motor on the ESP32 camera module", d["focus_on_bridge"], _bool)
         a["ap_ssid"] = asker.ask("Own WiFi name", d["ap_ssid"], _ssid)
         a["ap_pass"] = asker.ask("Own WiFi password (8..63, Enter keeps it)", d["ap_pass"], _ap_pass, secret=True)
         OUT.secret(a["ap_pass"])
-        if a["ap_pass"] == "oae12345":
+        if a["ap_pass"] == PUBLIC_AP_PASS:
             OUT.say("  WARNING: the default password is public. Change it here or later in the app (Settings > Network).")
-        a["home_ssid"] = asker.ask("Home WiFi the bridge joins too (optional, Enter for none)", d["home_ssid"], _home_ssid)
+        a["home_ssid"] = asker.ask("Home WiFi the Link joins too (optional, Enter for none)", d["home_ssid"], _home_ssid)
         if a["home_ssid"]:
             a["home_pass"] = asker.ask(f"Password of {a['home_ssid']} (Enter keeps it, empty for open)", d["home_pass"],
                                        _home_pass, secret=True)
@@ -1117,8 +1117,8 @@ def flash_robin(env, image, asker, from_release=False):
     offset = install_offset(env)
     OUT.say(f"\n== Flash the controller ({info['name']}) at 0x{offset:08X}")
     if info.get("loader"):
-        OUT.say("  Loader + app in one image: from now on the phone updates this board over the bridge\n"
-                "  (Settings > Update > Robin firmware).")
+        OUT.say("  Loader + app in one image: from now on the phone updates this board over the Link\n"
+                "  (Settings > Update > OAFE Drive).")
     if info["sd_file"]:
         how = asker.choose("This board has a vendor SD-card bootloader. How do you want to flash it?",
                            [("sd", f"SD card: copy the image as {info['sd_file']} (keeps the bootloader, no ST-Link)"),
@@ -1168,7 +1168,7 @@ def pick_port(asker, given):
         kind = "ESP32-S3 native USB" if p.vid in ESP_VIDS else OTHER_VIDS.get(p.vid, p.description or "serial port")
         OUT.say(f"    {p.device}: {kind}" + (f" (USB {p.vid:04X}:{p.pid:04X})" if p.vid else ""))
     if not ports:
-        raise InstallError("no serial port found: connect the ESP32's USB-C (the port marked USB / OTG, not the Robin "
+        raise InstallError("no serial port found: connect the ESP32's USB-C (the port marked USB / OTG, not the link "
                            "cable) with a data cable; if it still does not show, hold BOOT, tap RESET, release BOOT")
     default = (esp[0] if esp else ports[0]).device
     if not asker.interactive:
@@ -1179,11 +1179,11 @@ def pick_port(asker, given):
 
 
 def flash_esp(image, asker, port, from_release=False):
-    OUT.say("\n== Flash the ESP32 bridge")
-    OUT.say("  Unplug the Robin <-> ESP32 cable while the ESP32's own USB is connected (two supplies, one board).")
+    OUT.say("\n== Flash OAFE Link (ESP32)")
+    OUT.say("  Unplug the controller <-> ESP32 cable while the ESP32's own USB is connected (two supplies, one board).")
     if asker.interactive:
         try:
-            input("  Press Enter when the Robin cable is unplugged and the ESP32's USB is in... ")
+            input("  Press Enter when the link cable is unplugged and the ESP32's USB is in... ")
         except EOFError:
             raise InstallError("no terminal input")
     port = pick_port(asker, port)
@@ -1199,13 +1199,13 @@ def flash_esp(image, asker, port, from_release=False):
         code, _ = run([pio_exe(), "run", "-d", ESP_DIR, "-e", "esp32s3cam", "-t", "upload", "--upload-port", port])
     if code != 0:
         raise InstallError("upload failed: hold BOOT, tap RESET, release BOOT and run again (install.log has the output)")
-    OUT.step("bridge flashed", "dry-run" if OUT.dry_run else "OK")
+    OUT.step("OAFE Link flashed", "dry-run" if OUT.dry_run else "OK")
 
 
 def wifi_help(a):
     host = c_unstring(parse_defines(BRIDGE_DEFAULTS.read_text(encoding="utf-8")).get("OAFE_MDNS_HOST", ('"oafe"', True))[0])
-    pw = "oae12345 (the public default: change it in the app)" if a["ap_pass"] == "oae12345" else "the password you chose"
-    OUT.say(f"\n  Plug the Robin <-> ESP32 cable back in and power the mount. On the phone, join the WiFi\n"
+    pw = f"{PUBLIC_AP_PASS} (the public default: change it in the app)" if a["ap_pass"] == PUBLIC_AP_PASS else "the password you chose"
+    OUT.say(f"\n  Plug the controller <-> ESP32 cable back in and power the mount. On the phone, join the WiFi\n"
             f"  \"{a['ap_ssid']}\" (password: {pw}) and open http://{host}.local (or http://192.168.4.1).")
     if a.get("lat") is not None:
         OUT.say(f"  Site: enter {a['lat']}, {a['lon'] if a['lon'] is not None else '?'} in the app (Site) if the phone"
@@ -1392,7 +1392,7 @@ def write_configs(a, sides, asker):
         if not same_value(cur, want["OAFE_FOCUS_ON_BRIDGE"]):
             text = set_define(local or BRIDGE_LOCAL_HEAD, "OAFE_FOCUS_ON_BRIDGE", want["OAFE_FOCUS_ON_BRIDGE"])
             plan.append((BRIDGE_LOCAL, text, [("OAFE_FOCUS_ON_BRIDGE", cur, want["OAFE_FOCUS_ON_BRIDGE"])], 0o600))
-            OUT.say("  Note: focus moves between the controller and the bridge: rebuild and flash the ESP32 too "
+            OUT.say("  Note: focus moves between the controller and the Link: rebuild and flash the ESP32 too "
                     "(install --target esp32), or both or neither will answer the focus commands.")
     OUT.say("\n== Configuration")
     if not plan:
@@ -1428,7 +1428,7 @@ def check_configs():
             OUT.step(f"{local.relative_to(ROOT)}", "full copy" if full else "present",
                      "a full copy of the example: run the installer to make it include the example" if full else None)
     OUT.step(f"{BRIDGE_LOCAL.relative_to(ROOT)}", "present" if BRIDGE_LOCAL.exists() else "not yet",
-             None if BRIDGE_LOCAL.exists() else "the bridge builds with Configuration_bridge.hpp's defaults")
+             None if BRIDGE_LOCAL.exists() else "the Link builds with Configuration_bridge.hpp's defaults")
 
 
 def load_answers_file(path):
@@ -1446,7 +1446,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--target", choices=["robin", "esp32", "both"])
+    ap.add_argument("--target", choices=["drive", "link", "both", "robin", "esp32"],
+                    help="drive (the controller), link (the ESP32) or both; robin/esp32 are the old names")
     ap.add_argument("--defaults", action="store_true")
     ap.add_argument("--config")
     ap.add_argument("--build-only", action="store_true")
@@ -1486,11 +1487,12 @@ def main(argv=None):
             target = args.target
         elif interactive:
             OUT.say("\nWhich boards do you want to set up?")
-            target = asker.choose("Boards", [("both", "Both: controller (Robin) and ESP32 bridge"),
-                                             ("robin", "Controller (Robin) only"), ("esp32", "ESP32 bridge only")], "both")
+            target = asker.choose("Boards", [("both", "Both: OAFE Drive (controller) and OAFE Link (ESP32)"),
+                                             ("robin", "OAFE Drive (controller) only"), ("esp32", "OAFE Link (ESP32) only")], "both")
         else:
             target = file_answers.pop("target", "both")
         file_answers.pop("target", None)
+        target = {"drive": "robin", "link": "esp32"}.get(target, target)  # the new names; robin/esp32 still work
         sides = ["robin", "esp32"] if target == "both" else [target]
 
         controller = file_answers.get("controller") or saved.get("controller") or "robin_e3"
@@ -1574,7 +1576,7 @@ def release_flow(sides, controller, asker, args):
     if "robin" in sides:
         flash_robin("robin_e3", files[REL_ROBIN], asker, from_release=True)
     if "esp32" in sides:
-        OUT.say("  The release has the app image only: this works on a bridge that already runs OAFE (bootloader and\n"
+        OUT.say("  The release has the app image only: this works on an ESP32 that already runs OAFE Link (bootloader and\n"
                 "  partition table in place). A new ESP32 needs one build-and-flash run first (without --release).")
         if not asker.yes("Does this ESP32 already run OAFE?", False):
             raise InstallError("build and flash the ESP32 once without --release")

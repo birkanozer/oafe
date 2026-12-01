@@ -111,7 +111,7 @@ def check(data, board=None):
 
 
 # The loader's id, 8 bytes right after its 16 core vectors (firmware/loader/src/main.cpp kLoaderId): what the robin_e3
-# upload reads over the ST-Link before it writes the app alone behind the loader (firmware/robin/scripts/oafe_image.py).
+# upload reads over the ST-Link before it writes the app alone behind the loader (firmware/drive/scripts/oafe_image.py).
 LOADER_ID = b"OAFELDR1"
 LOADER_ID_AT = FLASH_BASE + 0x40
 

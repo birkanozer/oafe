@@ -18,14 +18,14 @@ guide and take stacked images from a phone, or from the board's own small screen
 
 ## Using it
 
-- [Robin LCD Guide](Robin-LCD-Guide): every screen of the onboard LCD.
-- [Bridge and Phone Guide](Bridge-and-Phone-Guide): WiFi, every page and box of the phone page, Stellarium.
+- [Drive LCD Guide](Drive-LCD-Guide): every screen of the onboard LCD.
+- [Link and Phone Guide](Link-and-Phone-Guide): WiFi, every page and box of the phone page, Stellarium.
 - [Camera and Imaging](Camera-and-Imaging): live view, optics presets, sessions, darks, plate solving, polar
   alignment, guiding, autofocus.
 - [Star Catalog](Star-Catalog): the plate-solving catalog on the SD card.
 - [Field Reference](Field-Reference): every field and setting, its meaning, unit, range and default.
-- [Updates](Updates): signed bridge updates from the phone, Robin updates, channels, releases.
-- [Advanced Usage](Advanced-Usage): the bridge's USB console with the Robin link connected (read its power warning first).
+- [Updates](Updates): signed Link updates from the phone, Drive updates, channels, releases.
+- [Advanced Usage](Advanced-Usage): the Link's USB console with the link cable connected (read its power warning first).
 - [Troubleshooting](Troubleshooting) and [FAQ](FAQ).
 - [Glossary](Glossary): dark frame, backlash, plate solving, guiding, polar alignment, gain, FITS, LX200...
 

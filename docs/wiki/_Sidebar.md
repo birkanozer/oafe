@@ -7,8 +7,8 @@
 - [Onboarding](Onboarding)
 
 **Use**
-- [Robin LCD Guide](Robin-LCD-Guide)
-- [Bridge and Phone Guide](Bridge-and-Phone-Guide)
+- [Drive LCD Guide](Drive-LCD-Guide)
+- [Link and Phone Guide](Link-and-Phone-Guide)
 - [Camera and Imaging](Camera-and-Imaging)
 - [Star Catalog](Star-Catalog)
 - [Field Reference](Field-Reference)

@@ -28,7 +28,7 @@ for line in Path(sys.argv[3]).read_text().splitlines():
 SES_ID = "20261201-204512_M42_10s_x12"
 hist = [[round(1.2 * math.sin(i / 4.0) + 0.3 * math.cos(i * 1.7), 2), round(0.8 * math.cos(i / 5.0) - 0.2 * math.sin(i * 1.3), 2)] for i in range(60)]
 API = {
-    "/api/info": {"version": "0.14.0", "ip": "192.168.4.1", "mode": 2, "ssid": "OAFE-Bridge", "defaultPass": False,
+    "/api/info": {"version": "0.14.0", "ip": "192.168.4.1", "mode": 2, "ssid": "OAFE-Link", "defaultPass": False,
                   "sta": "Phone Hotspot", "staIp": "172.20.10.4", "staRssi": -61, "join": "idle", "planes": False},
     "/api/wifi": {"nets": ["Phone Hotspot", "Home WiFi"], "max": 5},
     "/api/sd": {"present": True, "sizeMB": 30436, "freeMB": 28911, "busy": False, "check": {"state": "ok", "unstacked": 0}},

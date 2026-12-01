@@ -21,7 +21,7 @@ PAGES = {"status": "Status", "menu": "Main menu", "start": "Easy start", "point"
 # Names for the few controls whose label is built by the page (no data-t), and blocks that start a section of their own.
 NAMES = {"help_stState": "State (big line)", "help_stFlags": "Synced / Target line", "help_mTrack": "Track here / Stop tracking",
          "help_adTabs": "Axis tabs", "help_adSteps": "Step sizes", "help_afPlot": "Autofocus curve", "help_pad": "N / S / E / W pad",
-         "help_plRadius": "Radius", "help_fcOut": "In (hold) / Out (hold)", "help_updVersion": "This bridge / latest release",
+         "help_plRadius": "Radius", "help_fcOut": "In (hold) / Out (hold)", "help_updVersion": "This Link / latest release",
          "help_sdInfo": "Card size and free space", "help_catInfo": "Catalog on the card", "help_sesFiles": "Session files",
          "help_sdCheck": "Folder check", "help_gdGraph": "Guide graph", "help_optPresets": "Preset list",
          "help_gdBlApply": "Use as DEC backlash", "help_gdRms": "RMS line"}

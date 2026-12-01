@@ -22,13 +22,13 @@ namespace
 {
 #if OAFE_LOADER_BOARD == 3001  // MKS Robin E3 v1.1: STM32F103RCT6, bridge on USART2 PA2 (TX) / PA3 (RX), 8 MHz crystal
 // The top 2 KB page is kept out of the app area (START refuses an image reaching it): STM32duino's EEPROM emulation,
-// the settings fallback without the AT24C32, must never share flash with the app (docs/loader-protocol.md). Same numbers: ldscript_oafe_app.ld, tools/robin_image.py BOARDS, firmware/esp32 RobinFw kBoards.
+// the settings fallback without the AT24C32, must never share flash with the app (docs/loader-protocol.md). Same numbers: ldscript_oafe_app.ld, tools/robin_image.py BOARDS, firmware/link RobinFw kBoards.
 constexpr Layout kLayout{0x08000000u, 256u * 1024u, 0x08004000u, 2048u, 3001, kReleasePubKey, 2048u};
 #else
     #error "OAFE_LOADER_BOARD: no layout for this board (docs/loader-protocol.md)"
 #endif
 constexpr const char *kVersion   = "1.0.0";  // the loader's own version (HELLO), not the firmware's
-constexpr uint32_t kBaud         = 115200;   // the bridge link's baud (firmware/esp32 OAFE_ROBIN_BAUD)
+constexpr uint32_t kBaud         = 115200;   // the bridge link's baud (firmware/link OAFE_ROBIN_BAUD)
 constexpr uint32_t BOOT_WINDOW_MS = 300;
 constexpr uint32_t IDLE_MS       = 30000;
 constexpr uint16_t kReqMagic1    = 0x4F41;   // "OA" in BKP DR1
@@ -299,7 +299,7 @@ extern "C"
         reinterpret_cast<void (*)()>(&_estack), Reset_Handler, Default_Handler, Default_Handler, Default_Handler,
         Default_Handler, Default_Handler, nullptr, nullptr, nullptr, nullptr, Default_Handler, Default_Handler, nullptr,
         Default_Handler, Default_Handler};
-    // At 0x08000040, right after the vectors (the linker script places it): firmware/robin's upload check
+    // At 0x08000040, right after the vectors (the linker script places it): firmware/drive's upload check
     // (scripts/oafe_image.py) reads it over the ST-Link before it writes an app alone behind the loader.
     __attribute__((section(".oafe_loader_id"), used)) const char kLoaderId[8] = {'O', 'A', 'F', 'E', 'L', 'D', 'R', '1'};
 }

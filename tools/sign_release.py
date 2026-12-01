@@ -6,7 +6,7 @@ docs/loader-protocol.md) and robin-robin_e3-full.bin (loader + app, checked by t
 The bridge accepts a new image only with an Ed25519 signature over SHA-512("oae-bridge " + version + NUL +
 SHA-512(file)), checked against the public key built into the firmware (oafe::kReleasePubKey in
 firmware/common/oafe_loader/src/OafeReleaseKey.hpp); the version is the image's own marker (OAFE_BRIDGE_VERSION=..., from
-firmware/esp32/src/core/Version.hpp), so an old image cannot pass as a new one (the bridge refuses images not newer than
+firmware/link/src/core/Version.hpp), so an old image cannot pass as a new one (the bridge refuses images not newer than
 itself). The private key never enters the repo: by default it lives in ~/.oae-keys/bridge-release-ed25519.pem (or
 $OAFE_RELEASE_KEY; the older $OAE_RELEASE_KEY still works). The "oae-bridge " prefix and the ~/.oae-keys folder are kept
 from before the OAFE rename: bridges in the field verify that exact prefix, and the key stays where it is.
@@ -161,12 +161,12 @@ def image_version(data):
     """The version marker built into the image (net/Update.cpp); exactly one."""
     found = VERSION_RE.findall(data)
     if len(found) != 1:
-        sys.exit(f"sign_release: {len(found)} version markers in the image (expected 1): not a bridge build?")
+        sys.exit(f"sign_release: {len(found)} version markers in the image (expected 1): not an OAFE Link build?")
     return found[0].decode("ascii")
 
 
 def source_version():
-    m = re.search(r'#define OAFE_BRIDGE_VERSION "([^"]+)"', (ROOT / "firmware" / "esp32" / "src" / "core" / "Version.hpp").read_text(encoding="utf-8"))
+    m = re.search(r'#define OAFE_BRIDGE_VERSION "([^"]+)"', (ROOT / "firmware" / "link" / "src" / "core" / "Version.hpp").read_text(encoding="utf-8"))
     return m.group(1) if m else None
 
 
@@ -203,7 +203,7 @@ def asset(cmd, path, data, key_path, version):
     if domain == ROBIN_DOMAIN:
         problem = stm32_image_problem(data)
         if problem:
-            sys.exit(f"sign_release: {path} does not look like a Robin image: {problem}")
+            sys.exit(f"sign_release: {path} does not look like an OAFE Drive image: {problem}")
     if cmd == "sign":
         version = version or source_version()
         if not version or not re.fullmatch(VERSION, version):
@@ -269,7 +269,7 @@ def run(cmd):
 
 def release_repo():
     """owner/repo of the releases: OAFE_RELEASE_REPO in Configuration_bridge.hpp (what bridges download from)."""
-    text = (ROOT / "firmware" / "esp32" / "include" / "Configuration_bridge.hpp").read_text(encoding="utf-8")
+    text = (ROOT / "firmware" / "link" / "include" / "Configuration_bridge.hpp").read_text(encoding="utf-8")
     m = re.search(r'#define OAFE_RELEASE_REPO "([^"/]+/[^"]+)"', text)
     if not m:
         sys.exit("sign_release: OAFE_RELEASE_REPO not found in Configuration_bridge.hpp")

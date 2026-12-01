@@ -74,8 +74,8 @@ PETG, 0.2 mm layers, 0.4 mm nozzle, 4 perimeters, 30 % infill (pulleys 100 %).
 `-D print_pose=true` puts the bracket and plate in print orientation.
 
 - **bracket**: outboard (+y) face down: the rails lie flat on the bed. **Supports needed** under the back
-  wall (the -y wall bridges about 40 mm) and under the root posts; use tree supports or accept a
-  slow, fan-on bridge. The M3 nut pockets open to the bed side.
+  wall (the -y wall Links about 40 mm) and under the root posts; use tree supports or accept a
+  slow, fan-on Link. The M3 nut pockets open to the bed side.
 - **motor_plate**: flat, belt side up.
 - **knob_pulley, motor_pulley**: lying flat as modelled (axis vertical).
 

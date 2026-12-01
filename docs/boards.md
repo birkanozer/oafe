@@ -1,7 +1,7 @@
 # Supported boards
 
-OAFE has two boards: a **controller** (a 32-bit 3D printer board that runs the OAT-based firmware in `firmware/robin/`
-and drives the motors) and a **bridge + camera** (an ESP32-S3 camera board running `firmware/esp32/`, which links the
+OAFE has two boards: a **controller** (a 32-bit 3D printer board that runs the OAT-based firmware in `firmware/drive/`
+and drives the motors) and a **Link + camera** (an ESP32-S3 camera board running `firmware/link/`, which links the
 controller to your phone and carries the camera). The README's "Supported boards" section shows the same table.
 
 | Status | Meaning |
@@ -17,26 +17,26 @@ controller to your phone and carries the camera). The README's "Supported boards
 | Board | Vendor | MCU | Role | Status | Env / notes |
 | --- | --- | --- | --- | --- | --- |
 | Robin E3 v1.1 | MKS (Makerbase) | STM32F103RCT6 | controller | **Fully supported** | `robin_e3`. 4 on-board TMC2209 (UART each), Ender-3 LCD header, AT24C32 + MPU-6050 on I2C. Wiring: `docs/wiring.md`. |
-| SKR Mini E3 V2.0 | BIGTREETECH | STM32F103RCT6 | controller | Built, not tested | `skr_mini_e3_v2`. 4 on-board TMC2209 on one UART bus (addresses 0-3), Ender-3 LCD on EXP1, bridge on the TFT header (USART2), USB native. SD bootloader kept (image at 0x08007000, `firmware.bin` on the card). |
+| SKR Mini E3 V2.0 | BIGTREETECH | STM32F103RCT6 | controller | Built, not tested | `skr_mini_e3_v2`. 4 on-board TMC2209 on one UART bus (addresses 0-3), Ender-3 LCD on EXP1, Link on the TFT header (USART2), USB native. SD bootloader kept (image at 0x08007000, `firmware.bin` on the card). |
 | SKR Mini E3 V1.2 | BIGTREETECH | STM32F103RCT6 | controller | Built, not tested | `skr_mini_e3_v1_2`. Like V2.0 but one UART pin per driver, no EEPROM and no I2C (no MPU-6050: no auto-level or RA home). |
-| Robin Nano V3.x | MKS (Makerbase) | STM32F407VET6 / VGT6 | controller | Built, not tested | `robin_nano_v3`. 5 plug-in sockets (TMC2209 in UART mode), ST7920 12864 on EXP1+EXP2 (Ender-3 LCD needs an adapter), bridge on the WIFI header (USART1), USB native, no I2C (no MPU-6050). SD bootloader kept (image at 0x0800C000, `Robin_nano_v3.bin`). |
+| Robin Nano V3.x | MKS (Makerbase) | STM32F407VET6 / VGT6 | controller | Built, not tested | `robin_nano_v3`. 5 plug-in sockets (TMC2209 in UART mode), ST7920 12864 on EXP1+EXP2 (Ender-3 LCD needs an adapter), Link on the WIFI header (USART1), USB native, no I2C (no MPU-6050). SD bootloader kept (image at 0x0800C000, `Robin_nano_v3.bin`). |
 | Robin E3D v1.1 | MKS (Makerbase) | STM32F103RCT6 | controller | Planned | Same MCU and pin map as the Robin E3 with plug-in driver sockets: expected to run `robin_e3` with TMC2209 modules in UART mode; to be checked against the vendor schematic. |
 | SKR Mini E3 V3.0 | BIGTREETECH | STM32G0B1RET6 | controller | Planned | Cortex-M0+: the LCD driver's cycle-counter delay (DWT) needs a replacement, and PlatformIO has no generic G0B1RE board (needs a board file). |
 | SKR Pico | BIGTREETECH | RP2040 | controller | Planned | Upstream OAT builds for it (`rp2040_skr_pico`, without the OAFE extensions); the OAFE LCD, storage and clock code is STM32-only so far. |
-| Creality v4.2.2 / v4.2.7 | Creality | STM32F103RET6 (or GD32F303) | controller | Not planned (for now) | Standalone TMC2208/TMC2225 (no current control from the settings, no driver check) and one enable line for all drivers (vendor pins: PC3). A bridge UART is the open question: USART1 is the CH340 USB and USART3 seems to be on the LCD connector (to confirm on the schematic). Could be revisited without the LCD or with a spare UART. |
+| Creality v4.2.2 / v4.2.7 | Creality | STM32F103RET6 (or GD32F303) | controller | Not planned (for now) | Standalone TMC2208/TMC2225 (no current control from the settings, no driver check) and one enable line for all drivers (vendor pins: PC3). A Link UART is the open question: USART1 is the CH340 USB and USART3 seems to be on the LCD connector (to confirm on the schematic). Could be revisited without the LCD or with a spare UART. |
 | RAMPS, MKS Gen L, Mega 2560 | various | ATmega2560 | controller | Not planned | 8 KB RAM: too small for the OAFE extensions. Upstream OAT supports them. |
 | ESP32 DevKit, OAE board v1 | various / OpenAstroTech | ESP32 | controller | Not planned | Upstream OAT's own targets; use upstream OAT on them. |
 
-## Bridge + camera boards
+## Link + camera boards
 
 | Board | Vendor | MCU | Role | Status | Notes |
 | --- | --- | --- | --- | --- | --- |
-| ESP32-S3 WROOM CAM | Freenove (and generic clones with the same pinout) | ESP32-S3, 16 MB flash, 8 MB PSRAM | bridge + camera | **Fully supported** | env `esp32s3cam`, pins `firmware/esp32/include/boards/esp32s3_cam.hpp`. OV2640/OV5640, microSD (SDMMC 1-bit), Robin link on GPIO41/42, focus ULN2003 on GPIO1/14/21/47. |
-| XIAO ESP32S3 Sense | Seeed Studio | ESP32-S3, 8 MB flash, 8 MB PSRAM | bridge + camera | Planned | Camera and SD on board; few spare GPIOs: the Robin UART and the four focus pins need checking. |
-| ESP32-CAM | AI-Thinker | ESP32 (not S3), 4 MB PSRAM | bridge + camera | Not planned | Not an S3 (no native USB, less RAM for stacking and solving), and camera + SD take nearly every GPIO: no room for the Robin UART and the focus motor. |
+| ESP32-S3 WROOM CAM | Freenove (and generic clones with the same pinout) | ESP32-S3, 16 MB flash, 8 MB PSRAM | Link + camera | **Fully supported** | env `esp32s3cam`, pins `firmware/link/include/boards/esp32s3_cam.hpp`. OV2640/OV5640, microSD (SDMMC 1-bit), Drive link on GPIO41/42, focus ULN2003 on GPIO1/14/21/47. |
+| XIAO ESP32S3 Sense | Seeed Studio | ESP32-S3, 8 MB flash, 8 MB PSRAM | Link + camera | Planned | Camera and SD on board; few spare GPIOs: the controller UART and the four focus pins need checking. |
+| ESP32-CAM | AI-Thinker | ESP32 (not S3), 4 MB PSRAM | Link + camera | Not planned | Not an S3 (no native USB, less RAM for stacking and solving), and camera + SD take nearly every GPIO: no room for the controller UART and the focus motor. |
 
 **Updates.** The Robin E3 runs the OAFE loader (first 16 KB of flash, `docs/loader-protocol.md`): after one ST-Link
-install of loader + app, the phone updates it through the bridge. The other controller boards keep their vendor
+install of loader + app, the phone updates it through the Link. The other controller boards keep their vendor
 SD-card bootloader and are updated by SD card or ST-Link.
 
 ## How a board gets on the list and moves up
@@ -48,25 +48,25 @@ back down (a regression found in testing) or to **Not planned** (a blocker, with
 
 | Move | What it needs | Where |
 | --- | --- | --- |
-| (new) -> **Planned** | Vendor, MCU, pinout or schematic link, and why it qualifies (`docs/porting-a-board.md` step A1: drivers on UART, a free UART for the bridge, LCD header, flash and RAM). | Issue with the "Board report" template |
+| (new) -> **Planned** | Vendor, MCU, pinout or schematic link, and why it qualifies (`docs/porting-a-board.md` step A1: drivers on UART, a free UART for the Link, LCD header, flash and RAM). | Issue with the "Board report" template |
 | Planned -> **Built, not tested** | A pins file with a vendor source cited for every pin, the board id, the commented example config, an env in `platformio.ini` and in `tools/build_boards.sh`, `bash tools/gate.sh` passing, the docs rows (`docs/porting-a-board.md` A2-A7). Custom builds only: no official image yet. | Pull request (its template has the checklist) |
 | Built, not tested -> **Under testing** | Someone with the board flashed a custom build and started the bench test (`docs/porting-a-board.md` A8) in a board report. The pull request adds the board's line to `tools/release_matrix.txt`; the release build passes for it and its image passes the leak scan (`bash tools/build_release.sh`, then the release workflow). From the next release on it has an official image. | Board report + pull request |
 | Under testing -> **Fully supported** | Every A8 step reported passing on the board, with the release or commit tested, logs or photos, and a night under the sky (tracking, a GoTo, STOP from the phone and the LCD); no open bug that moves the mount wrongly. | Board report + pull request |
 
 **Official board image or custom build.** An *official image* is built by GitHub Actions from a release tag with the
 committed example config (no local file), passes the leak scan, is signed by the maintainer and is attached to the
-release (`docs/releasing.md`); `install --release` and the bridge's phone update take only these. Only boards with a
+release (`docs/releasing.md`); `install --release` and the Link's phone update take only these. Only boards with a
 line in `tools/release_matrix.txt` (Under testing and Fully supported) get one. A *custom build* is what you build on
 your own computer from source (the installer or by hand) with your own `Configuration_local_<board>.hpp`, for any
-board with an env, "Built, not tested" included. It is not signed: the bridge refuses it as a phone update (flash a
-custom bridge build over USB), and running it is your own call.
+board with an env, "Built, not tested" included. It is not signed: the Link refuses it as a phone update (flash a
+custom Link build over USB), and running it is your own call.
 
 **How each image shows it.** The image header carries an OFFICIAL / CUSTOM flag (`docs/loader-protocol.md`), and both
-firmwares show it: the Robin LCD on its boot splash and on Settings > System ("Official build" or "Custom build", with
-the version and the board), the bridge on the phone's Settings > Update page for itself and for the Robin. **A custom
+firmwares show it: the Drive LCD on its boot splash and on Settings > System ("Official build" or "Custom build", with
+the version and the board), the Link on the phone's Settings > Update page for itself and for the Drive. **A custom
 build gets no WiFi updates**: the phone's update boxes are disabled with "Custom build: update with the installer", the
-bridge refuses its own GitHub, upload and `/update` installs, and it refuses an official Robin image over a custom
-Robin. That way an official image never replaces a configuration you compiled in. Update a custom build over USB (the
+Link refuses its own GitHub, upload and `/update` installs, and it refuses an official Drive image over a custom
+Drive. That way an official image never replaces a configuration you compiled in. Update a custom build over USB (the
 installer, `pio run -t upload`, the ST-Link). Your setup (motors, limits, languages, sensor) lives on the board either
 way, so moving from a custom build to the official image of your board keeps it (`docs/configuration.md`).
 
