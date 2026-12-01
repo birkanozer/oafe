@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.17.0] - 2026-12-02
+
+Stable release of v0.17.0-beta.1 (same code; see that section). Updating from v0.16.0: the notes at the top of
+v0.17.0-beta.1 apply (upload the Link image by hand once, rejoin `OAFE-Link` / `oafe12345`).
+
 ## [v0.17.0-beta.1] - 2026-12-02
 
 > **Updating from v0.16.0:**
