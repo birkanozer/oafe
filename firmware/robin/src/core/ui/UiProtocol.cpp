@@ -112,7 +112,7 @@ size_t formatSettingRow(char *out, size_t n, uint8_t id, const UiSettings &s)
     size_t len = 0;
     out[0] = '\0';
     bool ok = append(out, n, len, "%u,%c,%d,%d,%d,%d,%c,%s,%s|%s%s%s|%s%s%s", static_cast<unsigned>(id), kType[static_cast<uint8_t>(r.type)],
-                     r.min, r.max, r.def, s.get(sid), "SNLM"[static_cast<uint8_t>(r.group)], r.key, r.unit, axis, sep,
+                     r.min, r.max, r.def, s.get(sid), "SNLMS"[static_cast<uint8_t>(r.group)], r.key, r.unit, axis, sep,
                      uiText(r.label, Lang::EN), axis, sep, uiText(r.label, Lang::TR));
     static const Lang kLangs[] = {Lang::EN, Lang::TR};
     for (const Lang lang : kLangs)

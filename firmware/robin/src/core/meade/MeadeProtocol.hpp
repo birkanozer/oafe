@@ -694,6 +694,26 @@
 //        "[S][Z]n#": S = stop, then Z = set zero, then move by n half steps (n may be 0), e.g. "0#", "-120#", "SZ40#".
 //        "0#" without FOCUS_ON_BRIDGE. "#" if malformed (nothing taken).
 //
+:XNV#
+//      Description:
+//        The firmware, for the bridge's update box (OAFE)
+//      Information:
+//        version (the OAFE release, e.g. 0.16.0), the board id (BOARD, e.g. 3001), O for an official release build
+//        (tools/build_release.sh) or C for a custom build, and 1 when the board runs the OAFE loader
+//        (docs/loader-protocol.md). Sent by the bridge only (clients are refused :XN).
+//      Returns:
+//        "0.16.0,3001,O,1#"
+//
+// :XNB#
+//      Description:
+//        Restart into the OAFE loader for an update over the bridge (OAFE)
+//      Information:
+//        Refused while the mount slews, tracks, guides, homes, parks or any motor runs, and on a board without the
+//        loader. Accepted: the reply goes out, then the controller resets into the loader, which waits for the bridge
+//        (30 s without a frame: back to the app). Sent by the bridge's updater only.
+//      Returns:
+//        "1#" accepted, "0#" refused
+//
 // :XDnnn#
 //      Description:
 //        Run drift alignment (only supported if SUPPORT_DRIFT_ALIGNMENT is enabled)

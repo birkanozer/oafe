@@ -118,6 +118,7 @@
 #define ENCODER_INVERT 0  // 1 if the knob turns the wrong way
 #define OAFE_LCD_LANG1 en  // LCD languages: en, tr, fr, de, es
 #define OAFE_LCD_LANG2 tr  // none = one language (no Language row)
+// #define OAFE_LCD_LANG3 fr  // LANG3..5: more languages (official images: fr, de, es); none saves flash
 
 // ════ Serial ports ══════════════════════════════════════════════════════════
 // Serial = native USB (LX200 / ASCOM). Bridge on the WIFI header (USART1 PA9 TX / PA10 RX).

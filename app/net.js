@@ -1,6 +1,6 @@
 // Settings > Network (bridge info, saved hotspots, own WiFi password), SD card and Update. Bridge HTTP API only.
 import { t, errText, getLang } from "./text.js";
-import { $, S, on, emit, getJson, postJson, fetchApi } from "./ui.js";
+import { $, S, on, emit, el, getJson, postJson, fetchApi } from "./ui.js";
 
 const state = { nets: null, max: 5, sd: null, sdAsk: false };
 const fmtMB = (n) => (typeof n !== "number" ? "?" : n >= 1024 ? (n / 1024).toLocaleString(getLang(), { maximumFractionDigits: 1 }) + " GB" : n + " MB");
@@ -274,14 +274,18 @@ const looksLikeFirmware = (h) => h.length >= 16 && h[0] === 0xe9; // ESP image m
 // The release's .sig file: "<version>:<128 hex>" (the bridge checks the signature; this only catches a wrong file).
 async function readSig(file) {
   const txt = file ? (await file.text().catch(() => "")).trim() : "";
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3}):[0-9a-fA-F]{128}$/.exec(txt);
-  return m ? { text: txt, ver: [m[1], m[2], m[3]].join("."), parts: [+m[1], +m[2], +m[3]] } : null;
+  const m = /^(\d{1,3}\.\d{1,3}\.\d{1,3}(?:-beta\.[1-9]\d{0,2})?):[0-9a-fA-F]{128}$/.exec(txt);
+  return m ? { text: txt, ver: m[1] } : null;
 }
-// a newer than b ("0.13.0" vs "0.12.0")
-function newerThan(a, b) {
-  const x = a, y = String(b).split(".").map(Number);
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
-  return false;
+// Version order as the bridge's (core/UpdateApi): X.Y.Z-beta.1 < X.Y.Z-beta.2 < X.Y.Z. <0, 0, >0.
+function cmpVer(a, b) {
+  const p = (v) => {
+    const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(String(v)) || [0, 0, 0, 0, 0];
+    return [+m[1], +m[2], +m[3], m[4] ? +m[4] : Infinity];
+  };
+  const x = p(a), y = p(b);
+  for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] > y[i] ? 1 : -1;
+  return 0;
 }
 
 let uploading = false; // one upload or GitHub install at a time
@@ -304,8 +308,12 @@ async function upload(input) {
     uploading = false;
     return void (msg.textContent = t("fail", errText("mount busy")));
   }
+  if (u && u.official === false) {
+    uploading = false;
+    return void (msg.textContent = t("customBridge"));
+  }
   const cur = u ? u.current : S.info ? S.info.version : "";
-  const down = !newerThan(sig.parts, cur);
+  const down = cmpVer(sig.ver, cur) <= 0;
   if (down && !confirm(t("updDowngrade", sig.ver, cur))) {
     uploading = false;
     return void (msg.textContent = "");
@@ -344,13 +352,26 @@ let upd = null; // last GET /api/update
 let updPoll = 0;
 function renderUpd() {
   const u = upd;
-  $("updCur").textContent = u ? u.current : S.info ? S.info.version : "-";
+  const custom = !!u && u.official === false;
+  $("updCur").textContent = (u ? u.current : S.info ? S.info.version : "-") + (u ? " (" + t(custom ? "rfwCustom" : "rfwOfficial") + ")" : "");
   $("updLat").textContent = u && u.latest ? u.latest : "-";
   $("updCheck").disabled = !u || !u.internet || uploading;
+  if (u && u.channel) $("updChannel").value = u.channel;
+  $("updChannel").disabled = !u || uploading;
+  $("updCustom").hidden = !custom;
+  // A custom build installs nothing over WiFi (the bridge refuses too): the installer updates it over USB.
+  for (const b of $("fwForm").querySelectorAll("input, button")) b.disabled = custom;
   const inst = $("updInstall");
-  inst.hidden = !(u && u.newer && u.internet) || u.rebooting;
+  inst.hidden = !(u && u.newer && u.internet) || u.rebooting || custom;
   inst.textContent = t("updInstall", u && u.latest ? u.latest : "");
   inst.disabled = uploading;
+  // After a switch back to Stable on a newer beta: nothing is offered until a newer stable appears; an explicit
+  // downgrade to the latest stable stays possible (with the confirm).
+  const older = $("updOlder");
+  older.hidden = !(u && u.ahead && u.latest && u.internet) || u.rebooting || custom;
+  older.textContent = t("updInstallOlder", u && u.latest ? u.latest : "");
+  older.disabled = uploading;
+  $("updAhead").textContent = u && u.ahead && u.latest ? t("updAhead", u.current, u.latest) : "";
 }
 async function loadUpd() {
   upd = await getJson("/api/update");
@@ -395,16 +416,171 @@ async function ghStart(body) {
 }
 $("updCheck").addEventListener("click", () => ghStart({ check: true }));
 $("updInstall").addEventListener("click", () => upd && upd.latest && ghStart({ github: upd.latest }));
+$("updOlder").addEventListener("click", () => {
+  if (!upd || !upd.latest || !confirm(t("updDowngrade", upd.latest.replace(/^v/, ""), upd.current))) return;
+  ghStart({ github: upd.latest, downgrade: true });
+});
+// The update channel: Stable (vX.Y.Z releases) or Beta (vX.Y.Z-beta.N pre-releases and stable ones), kept by the
+// bridge; the Robin's update follows it too. A switch looks the channel's latest release up again.
+$("updChannel").addEventListener("change", async () => {
+  const r = await postJson("/api/update", { channel: $("updChannel").value });
+  $("updMsg").textContent = r.status === 200 ? t("updChannelSet", t($("updChannel").value === "beta" ? "chBeta" : "chStable")) : t("fail", errText(r.j.error ?? r.status));
+  await loadUpd();
+  if (r.status === 200 && upd && upd.internet) ghStart({ check: true });
+});
+
+// ---- Robin firmware: the controller, updated by the bridge through its loader (GET/POST /api/robin/update) ----
+const RFW_RUN = ["checking", "downloading", "verifying", "backup", "entering", "sync", "writing", "finishing", "starting", "readback"];
+const RFW_TEXT = { checking: "rfwChecking", downloading: "rfwDownloading", verifying: "rfwVerifying", backup: "rfwBackup",
+  entering: "rfwEntering", sync: "rfwSync", writing: "rfwWriting", finishing: "rfwFinishing", starting: "rfwStarting",
+  readback: "rfwReadback" };
+let rfw = null;       // last GET /api/robin/update
+let rfwPoll = 0;
+let rfwBusy = false;  // a job this page started and has not seen end
+let rfwJob = "";      // check, save or install: what the end message says
+function renderRfw() {
+  const r = rfw, rb = r && r.robin;
+  const kind = rb ? t(rb.official ? "rfwOfficial" : "rfwCustom") : "";
+  $("rfwInfo").textContent = !r ? "-" : !rb ? t("rfwNoRobin")
+    : t("rfwRobin", rb.version, kind) + (!rb.loader ? " " + t("rfwNoLoader") : !rb.official ? " " + t("rfwCustomMsg") : "");
+  $("rfwAvail").textContent = r && r.available ? r.available : "-";
+  $("rfwCardHas").textContent = r && r.card ? t("rfwCardHas", r.card) : "";
+  const running = !!r && RFW_RUN.includes(r.phase);
+  const robinOk = !rb || (rb.loader && rb.official); // a Robin that does not answer may wait in its loader
+  $("rfwCheck").disabled = !r || !r.internet || running || rfwBusy;
+  const inst = $("rfwInstall"), card = $("rfwCard");
+  inst.hidden = !(r && r.offer === "newer" && r.internet && robinOk);
+  inst.textContent = t("rfwInstall", (r && r.available) || "");
+  card.hidden = !(r && r.card && r.cardOfficial && robinOk);
+  card.textContent = t("rfwCardInstall", (r && r.card) || "");
+  inst.disabled = card.disabled = running || rfwBusy;
+  $("rfwBridge").textContent = r && "bridgeOfficial" in r ? t("rfwBridge", t(r.bridgeOfficial ? "rfwOfficial" : "rfwCustom"), t(r.channel === "beta" ? "chBeta" : "chStable")) : "";
+  renderRst();
+}
+
+// ---- Restore the Robin's settings from a backup on the card (/OAFE/BACKUP, GET /api/robin/backups) ----
+let rstFiles = null; // names, newest first
+let rstPoll = 0;
+async function loadRst() {
+  const j = await getJson("/api/robin/backups");
+  rstFiles = j && Array.isArray(j.files) ? j.files : [];
+  const sel = $("rstFile"), keep = sel.value;
+  sel.replaceChildren(...rstFiles.map((f) => el("option", { value: f, selected: f === keep }, f.replace(/^robin-settings-|\.json$/g, ""))));
+  renderRst();
+}
+function renderRst() {
+  const r = rfw, busy = !!r && (RFW_RUN.includes(r.phase) || r.restore === "running");
+  $("rstGo").disabled = !rstFiles || !rstFiles.length || !(r && r.robin) || busy || rfwBusy;
+  if (rstFiles && !rstFiles.length) $("rstMsg").textContent = t("rstNone");
+}
+async function pollRst() {
+  rfw = await getJson("/api/robin/update");
+  renderRfw();
+  if (rfw && rfw.restore === "running") return void (rstPoll = setTimeout(pollRst, 1000));
+  rstPoll = 0;
+  if (!rfw) return;
+  $("rstMsg").textContent = rfw.restore === "failed" ? t("fail", errText(rfw.restoreError))
+    : t("rstDone", rfw.restoreSet) + (rfw.restoreSkipped.length ? " " + t("rstSkipped", rfw.restoreSkipped.join(", ")) : "");
+}
+$("rstGo").addEventListener("click", async () => {
+  const f = $("rstFile").value;
+  if (!f || rstPoll || !confirm(t("rstConfirm", f))) return;
+  $("rstMsg").textContent = t("rstRunning");
+  const r = await postJson("/api/robin/update", { restore: f });
+  if (r.status !== 202) return void ($("rstMsg").textContent = t("fail", errText(r.j.error ?? r.status)));
+  rstPoll = setTimeout(pollRst, 700);
+});
+async function loadRfw() {
+  rfw = await getJson("/api/robin/update");
+  renderRfw();
+  const msg = $("rfwMsg"), prog = $("rfwProg");
+  if (!rfw) {
+    if (rfwPoll) rfwPoll = setTimeout(loadRfw, 2000); // the bridge was busy (or the loader session holds it): ask again
+    return;
+  }
+  if (RFW_RUN.includes(rfw.phase)) {
+    prog.hidden = rfw.phase !== "writing" && rfw.phase !== "downloading";
+    prog.value = rfw.percent;
+    msg.textContent = t(RFW_TEXT[rfw.phase], rfw.percent);
+    clearTimeout(rfwPoll);
+    rfwPoll = setTimeout(loadRfw, 1000);
+    return;
+  }
+  prog.hidden = true;
+  if (!rfwPoll) return;
+  rfwPoll = 0;
+  rfwBusy = false;
+  const rb = rfw.robin;
+  if (rfw.phase === "failed") msg.textContent = t("fail", errText(rfw.error));
+  else if (rfwJob === "save") msg.textContent = t("rfwSaved");
+  else if (rfw.phase === "done") msg.textContent = t("rfwDone", rb ? rb.version : "?");
+  else msg.textContent = rfw.offer === "newer" ? t("updNewer", rfw.available) : rfw.offer === "same" ? t("rfwUpToDate") : "";
+  $("rfwDiff").textContent = rfw.phase !== "done" || rfwJob === "save" ? ""
+    : (rfw.diff.length ? t("rfwDiff", rfw.diff.join(", ")) : t("rfwSame")) + (rfw.backup ? " " + t("rfwBackupAt", rfw.backup) : "");
+  renderRfw();
+}
+async function rfwStart(body, ver) {
+  if (rfwBusy) return;
+  if (body.install) {
+    const rb = rfw && rfw.robin;
+    if (rb && cmpVer(ver, rb.version) <= 0) { // Beta -> Stable never downgrades on its own: the user confirms
+      if (!confirm(t("rfwDowngrade", ver, rb.version))) return;
+      body.downgrade = true;
+    } else if (!confirm(t("rfwConfirm", ver))) return;
+  }
+  rfwBusy = true;
+  rfwJob = body.check ? "check" : "install";
+  $("rfwDiff").textContent = "";
+  renderRfw();
+  const r = await postJson("/api/robin/update", body);
+  if (r.status !== 202) {
+    rfwBusy = false;
+    $("rfwMsg").textContent = t("fail", errText(r.j.error ?? r.status));
+    return void renderRfw();
+  }
+  rfwPoll = setTimeout(loadRfw, 500);
+}
+$("rfwCheck").addEventListener("click", () => rfwStart({ check: true }));
+$("rfwInstall").addEventListener("click", () => rfw && rfwStart({ install: "github" }, rfw.available));
+$("rfwCard").addEventListener("click", () => rfw && rfwStart({ install: "card" }, rfw.card));
+// Offline: the release's robin-<board>-firmware.bin and its .sig go to the card first; the install is the card button.
+$("rfwForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = $("rfwMsg");
+  const file = $("rfwFile").files[0], sig = await readSig($("rfwSig").files[0]);
+  if (rfwBusy) return;
+  if (!file || !$("rfwSig").files[0]) return void (msg.textContent = t("pick"));
+  if (!sig) return void (msg.textContent = t("wrongSig"));
+  rfwBusy = true;
+  rfwJob = "save";
+  renderRfw();
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/robin/update?sig=" + sig.text);
+  xhr.setRequestHeader("Content-Type", "application/octet-stream");
+  xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) msg.textContent = t("uploading", Math.floor((100 * ev.loaded) / ev.total)); };
+  xhr.onload = () => {
+    let j = {};
+    try { j = JSON.parse(xhr.responseText); } catch (err) { /* not JSON */ }
+    if (!j.ok) {
+      rfwBusy = false;
+      msg.textContent = t("fail", errText(j.error ?? xhr.status));
+      return void renderRfw();
+    }
+    rfwPoll = setTimeout(loadRfw, 500);
+  };
+  xhr.onerror = xhr.ontimeout = () => { rfwBusy = false; msg.textContent = t("netErr"); renderRfw(); };
+  xhr.send(file);
+});
 
 // Settings sub-page shown: load what it shows. The info is refreshed every 10 s anyway (banner).
 on("sub", (name) => {
   sub = name;
   if (name === "net") loadNets();
   if (name === "sd") { loadSd(); loadCat(); }
-  if (name === "upd") loadUpd();
+  if (name === "upd") { loadUpd(); loadRfw(); loadRst(); }
   render();
 });
-on("lang", () => { render(); renderUpd(); renderCat(); });
+on("lang", () => { render(); renderUpd(); renderRfw(); renderCat(); });
 setInterval(() => {
   if (document.hidden) return;
   loadInfo();

@@ -7,6 +7,102 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.16.0] - 2026-12-01
+
+### Added
+
+- **Your setup is stored on the board and kept across updates.** New settings rows (LCD and phone, from the one
+  table): RA limits left / right, tracking limit and ring end (0.01 h; the ring end only shorter than built), DEC limits up / down (degrees, the mount's own stored
+  limits mirrored), Start tracking at power-on, Knob invert and MPU-6050 use (Settings > System). The compile-time
+  values (`RA_LIMIT_*`, `DEC_LIMIT_*`, `TRACK_ON_BOOT`, `ENCODER_INVERT`) are only first-boot defaults now; boards in
+  the field keep every saved row, new rows start at the build's default (block 0xA7, 48 rows, 99 of 182 bytes).
+  What stays compile-time and why (axes, driver types, microstepping, GPS, pins): `docs/configuration.md`.
+- **Official vs custom build, shown everywhere.** Robin LCD: a 3 s boot splash and Settings > System (version, board,
+  "Official build" / "Custom build"). Bridge: its own image is official only when built by the release workflow
+  (`-DOAFE_RELEASE`); the phone's Update page shows both boards' build and channel. **A custom build gets no WiFi
+  updates**: the page disables its boxes ("Custom build: update with the installer") and the bridge refuses its own
+  GitHub install, the `.bin` + `.sig` upload and `/update` (error `custom`), as it already refused an official Robin
+  image over a custom Robin.
+- **Update channels on the device.** Settings > Update > Update channel: Stable (`vX.Y.Z`, default) or Beta
+  (`vX.Y.Z-beta.N` pre-releases and stable ones, whichever is newer), kept in the bridge's NVS; the release check, the
+  bridge's install and the Robin's install follow it. Semver with `-beta.N` ordering in `core/UpdateApi` (tested).
+  Switching Beta -> Stable never downgrades on its own: the page explains and offers "Install X.Y.Z (older)" with the
+  downgrade confirm. `POST /api/update {"channel":"beta"}`; `GET /api/update` adds `channel`, `official`, `ahead`.
+- **Five LCD languages in the official images.** `OAFE_LCD_LANG3..5` (fr, de, es) join LANG1/2; the Language row picks
+  any of them (slots 0/1 keep their meaning, so a stored language survives). robin_e3: 197.2 KB (8.4 KB more than en +
+  tr), RAM 10528 bytes (+320). A custom build may trim them with `none`.
+- **Restore Robin settings** (Settings > Update): lists `/OAFE/BACKUP/robin-settings-*.json` (`GET /api/robin/backups`),
+  **Restore** writes one back after a confirm (`POST /api/robin/update {"restore":"<name>"}`): rows matched by key,
+  unknown or out-of-range rows skipped and listed.
+- **USB console on the bridge** (ESP32-S3 native USB, never the Robin UART): `help`, `status`, `channel`, `update
+  check|bridge|robin [--yes] [--downgrade] [--card]`, `progress`, `log [n]`, `wifi`, `wifi join`, `reboot`, with the
+  page's gates. `tools/oafe_console.py` (pyserial, DTR/RTS low, finds the ESP32 by VID). New wiki page Advanced Usage
+  (the console with the Robin link connected: disconnect the Mini-360 first).
+- `tools/ota.py`: pushes a release-signed bridge or Robin image over WiFi and triggers the GitHub installs and the
+  channel (custom builds go by USB / ST-Link: `docs/releasing.md` "Developer flashing").
+- The Robin image header reserves a **variant** field (+40, 0 = standard) for future language-pack images.
+- README: an Updates section and a Roadmap (planes, non-Latin LCD language variants, new boards); how to add a board
+  (`docs/boards.md`, wiki Supported Boards).
+
+- **Robin updates from the phone (OAFE loader).** The Robin E3 now runs a small loader of our own in the first 16 KB
+  of its flash (`firmware/loader/`, env `robin_e3_loader`, bare metal, 15.4 KB) and the firmware at `0x08004000`. The
+  bridge installs a signed release image over the existing cable: Settings > Update > **Robin firmware** checks the
+  release, downloads (or takes an upload of `robin-robin_e3-firmware.bin` + `.sig`), keeps it in `OAFE/FIRMWARE/` on the
+  card, saves every Robin setting to `OAFE/BACKUP/robin-settings-<date>.json`, restarts the Robin into its loader,
+  writes, verifies and starts the new firmware, then lists the settings that differ. The loader commits only images
+  signed with the release key (it checks the Ed25519 signature itself) and never erases itself; a power cut leaves the
+  Robin waiting in its loader, and the next install from the card finishes it. No motion is possible during the
+  update. Protocol, image header and threat model: `docs/loader-protocol.md`.
+- `:XNV#` (firmware version, board, official/custom build, loader) and `:XNB#` (restart into the loader, refused while
+  anything moves or tracks), both bridge-only. `GET/POST /api/robin/update` on the bridge.
+- Release assets `robin-robin_e3-firmware.bin` (the app, for the bridge) and `robin-robin_e3-full.bin` (loader + app,
+  the first ST-Link install), each with its `.sig`. `tools/robin_image.py` (image header, combined image).
+- **Release images built by GitHub Actions** (`.github/workflows/release.yml`): a pushed tag `vX.Y.Z` builds every image in `tools/release_matrix.txt` (one line per asset) on a fresh runner, scans each for leaked local data and uploads them with a SHA-256 list. The maintainer signs them locally with `tools/sign_release.py release vX.Y.Z --upload` (takes only a successful run built from the tag's commit, checks the list, scans again, signs, verifies and attaches); the key never goes to GitHub. `docs/releasing.md`.
+- `tools/leak_scan.py`: fails on absolute Windows/macOS/Linux paths, the computer's user and host names, home folder and repo path, e-mail addresses, strings from git-ignored local configs (WiFi names and passwords) and a git-ignored personal list (`.leak-scan-personal.txt`); runs in `tools/build_release.sh`, CI and before signing.
+- Two release channels: `dev` = beta (tags `vX.Y.Z-beta.N`, GitHub pre-releases), `main` = stable (tags `vX.Y.Z`); `main` only fast-forwards from `dev`. The release workflow builds both tag kinds; `sign_release.py release` checks the tag is on its branch and creates a draft release (pre-release for beta). Choosing the channel on the bridge comes later.
+- CI on every push and pull request to `dev` and `main` (`.github/workflows/ci.yml`): the gate on Linux plus the leak scan.
+- How a board moves Planned -> Built, not tested -> Under testing -> Fully supported, who decides, and official image vs custom build (`docs/boards.md`); board report issue template and a pull request template.
+
+### Changed
+
+- The MPU-6050 is marked an **optional add-on** everywhere: with no sensor (or Settings > System > MPU-6050 Off) the
+  Level page and the phone's level runs are hidden or greyed out with a hint, `:XLGS#` reports no sensor, nothing
+  faults; home and level by hand.
+- Bridge log lines also go to a ring buffer (`log` in the USB console).
+- Build paths are stripped from every image (`tools/pio_strip_paths.py`: `-ffile-prefix-map` and friends for the project, PlatformIO packages, libraries and repo root). The v0.15.0 bridge image carried the build machine's `.pio-core` path in ESP32 Arduino core strings.
+- `tools/gate.sh`, `tools/build_release.sh` and `tools/build_boards.sh` run on Windows and Linux (`.venv/Scripts`, `.venv/bin` or PATH). `tools/build_release.sh` writes `release/build-v<version>/` and checks `OAFE_RELEASE_TAG` against `Version.hpp`.
+- Linux means native Linux (the installer warns under WSL); macOS is marked "not tested" in the README, the installer docs and the installer itself.
+- The GitHub repository is now `birkanozer/oafe` (was `oae-firmware`; GitHub redirects the old address). The bridge's release check, the location page (`https://birkanozer.github.io/oafe/loc.html`), the installer one-liners, README and wiki links use the new name. Bridges on v0.15.0 still find updates through the redirect; their location page link needs the next update.
+- The Robin E3 firmware is linked at `0x08004000` behind the loader: the **first install of v0.16 needs the ST-Link
+  once** (the installer writes loader + app at `0x08000000`; settings in the EEPROM stay). `pio run -e robin_e3 -t
+  upload` now writes the app alone at `0x08004000`. Builds made by `tools/build_release.sh` say "official", all others
+  "custom"; the bridge never installs over a custom build.
+- The Ed25519/SHA-512 check moved into the shared core (`firmware/common/oafe_loader`), the release public key into
+  `OafeReleaseKey.hpp` (read by `tools/sign_release.py`).
+
+### Fixed
+
+- The Robin build reads beta versions (`x.y.z-beta.N`), so beta releases build.
+- The bridge frees the 256 KB Robin image buffer after every update job (PSRAM leaked once per job).
+- The Robin E3 app area stops 2 KB below the top of the 256 KB (238 KB): that page stays free for the settings' flash
+  fallback (the AT24C32 holds them; this core's fallback page is elsewhere, `docs/loader-protocol.md`). The loader
+  refuses an image reaching it before erasing anything; the linker, `tools/robin_image.py` and the bridge agree.
+- A recovery install (the Robin does not answer `:XNV#`) is refused with "noloader" when the Robin answers any LX200
+  command (an old firmware without the loader); STOP reaches the Robin even while an update owns the link; the
+  downgrade check of a recovery uses the version the Robin reported earlier.
+- The USB console's `reboot --yes` waits for a running controller update.
+- The RA GoTo window and tracking limit never go past the RA ring end (a shorter "Ring end" or a restore).
+- **`pio run -e robin_e3 -t upload` refuses a board without the OAFE loader** (it would be left unbootable): it reads
+  the loader's id (`OAFELDR1` at `0x08000040`) over the ST-Link first and prints the full-image commands otherwise.
+  Boards on v0.15.0 or older take loader + app once (`robin-robin_e3-full.bin`, the installer).
+- Signed versions are at most 15 characters everywhere (`tools/sign_release.py` and the bridge's `.sig` check); the
+  Robin upload's `.sig` fits a beta version and is no longer shared with a running job.
+
+### Security
+
+- Clients can never reach the loader: `:XNB#` is refused to them like every `:XN`, and the bridge drops every byte
+  outside printable ASCII from client commands, so no loader frame can ride inside one.
+
 ## [v0.15.0] - 2026-12-01
 
 ### Added

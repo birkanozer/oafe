@@ -309,6 +309,18 @@ class FakeExtra : public meade::IMeadeExtraHandlers
     {
         return ownWifi;
     }
+    std::string firmware = "0.16.0,3001,O,1";
+    bool loaderOk        = false;
+    int loaderAsked      = 0;
+    const char *onNetFirmware() override
+    {
+        return firmware.c_str();
+    }
+    bool onNetLoader() override
+    {
+        ++loaderAsked;
+        return loaderOk;
+    }
     long focusPos       = -1;
     int focusMoving     = -1;  // -1 = not called
     std::string orders  = "S-12";
@@ -753,6 +765,24 @@ TEST(MeadeExtra, net_own_wifi_get)
         EXPECT_EQ(std::to_string(v) + "#", dispatch("NG", h));
     }
     EXPECT_STREQ("", dispatch("NGx", h));
+}
+
+TEST(MeadeExtra, net_firmware_info)
+{
+    FakeExtra h;
+    EXPECT_STREQ("0.16.0,3001,O,1#", dispatch("NV", h));
+    EXPECT_STREQ("", dispatch("NVx", h));
+}
+
+TEST(MeadeExtra, net_enter_loader)
+{
+    FakeExtra h;
+    EXPECT_STREQ("0#", dispatch("NB", h));
+    h.loaderOk = true;
+    EXPECT_STREQ("1#", dispatch("NB", h));
+    EXPECT_EQ(2, h.loaderAsked);
+    EXPECT_STREQ("", dispatch("NB1", h));  // nothing after the B
+    EXPECT_EQ(2, h.loaderAsked);
 }
 
 TEST(MeadeExtra, net_focus_reports_and_returns_orders)

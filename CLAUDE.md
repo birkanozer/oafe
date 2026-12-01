@@ -25,20 +25,24 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - release: github
 - notes: `firmware/robin/Version.h` is upstream OAT's version; leave it, our product version is the git tag.
 - notes: Never flash without the board on its 12/24 V supply (ST-Link alone back-powers it at ~2 V).
-- notes: Release (bridge updates take only signed images; the installer checks the Robin's `.sig` too): bump
-  `firmware/esp32/src/core/Version.hpp` to the tag and commit, then `bash tools/build_release.sh` (builds both images
-  from a clean `git worktree` export of HEAD with `-DOAFE_RELEASE`, which `#error`s on any git-ignored local config:
-  never build release images in a working tree), then `.venv/Scripts/python.exe tools/sign_release.py sign` and
-  `verify` for `release/v<ver>/bridge-firmware.bin` and `robin-firmware.bin` (key in `~/.oae-keys/`, never in the
-  repo). Attach both `.bin` files and both `.sig` files to the GitHub release. Never rebuild after signing.
+- notes: Branches: feature branches -> `dev` (beta) -> `main` (stable). `main` only fast-forwards from `dev`
+  (`git push origin dev:main`), never a merge commit or a commit of its own.
+- notes: Release (`docs/releasing.md`): set `OAFE_BRIDGE_VERSION` (`firmware/esp32/src/core/Version.hpp`) to the tag
+  without `v`, commit, push; beta: tag `vX.Y.Z-beta.N` on `dev`; stable: fast-forward `main`, tag `vX.Y.Z` on it. Push
+  the tag -> `.github/workflows/release.yml` builds every image in `tools/release_matrix.txt` on a clean runner
+  (`tools/build_release.sh`, leak scan, SHA256SUMS) -> locally `.venv/Scripts/python.exe tools/sign_release.py release
+  <tag> --upload` (checks the tag is on its branch, downloads the run built from the tag's commit, re-runs the leak
+  scan, signs, verifies, creates a draft release, a pre-release for beta, and attaches) -> publish it. Key in
+  `~/.oae-keys/`, never in the repo or GitHub secrets. Never sign a local build; never rebuild after signing.
 
 ## Commands
 
 - Tools live in this folder: `.venv/` (PlatformIO), `.pio-core/` (toolchains, OpenOCD), `.tools/`
   (portable MinGW for native tests, put on PATH by `tools/gate.sh`). Call `.venv/Scripts/pio.exe`;
   nothing global.
-- Firmware build/flash/test: `docs/wiki/Manual-Installation.md` (or the installer, `docs/installer.md`). Flash goes to
-  `0x08000000` over ST-Link (SWD).
+- Firmware build/flash/test: `docs/wiki/Manual-Installation.md` (or the installer, `docs/installer.md`). Robin E3: loader
+  + app (`robin-robin_e3-full.bin`, `tools/robin_image.py combine`) at `0x08000000` over ST-Link (SWD) once; the app alone
+  goes to `0x08004000`. Loader: `firmware/loader/` (`robin_e3_loader`), protocol `docs/loader-protocol.md`.
 - Read-only chip probe: `.pio-core/packages/tool-openocd/bin/openocd.exe -s <pkg>/openocd/scripts
   -f interface/stlink.cfg -c "transport select swd" -f target/stm32f1x.cfg -c "init; reset halt; flash probe 0; resume; shutdown"`.
 
@@ -64,6 +68,10 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - GPL-3.0 project (`LICENSE`): GPL-3.0-compatible code may be used with its notice (record it in
   `THIRD_PARTY_NOTICES.md`); keep upstream OAT files' MIT headers. Never add the Tycho-2 catalog (CC BY-NC) or
   other non-commercial data to the repo or a release.
+- OAFE loader: it never erases its own 16 KB and commits only release-signed images (Ed25519, `OafeReleaseKey.hpp`);
+  the shared core (`firmware/common/oafe_loader`, tested in `firmware/esp32/test/test_core/test_loader.cpp`) is the one
+  implementation of the header, the protocol and both state machines. The app header's layout is fixed (loaders in the
+  field read it): append fields in the reserved bytes only. Keep the loader within 16 KB (the gate links it).
 - Robin ↔ bridge parity: every firmware change that touches something the bridge or phone page also handles (LX200
   commands, `:XN`/`:XU`/`:XC`, settings, reply shapes in `firmware/esp32/src/core/ReplyShape.cpp`, motion/STOP rules) updates
   the bridge side in the same change. The reverse is not required: the Robin LCD needs a bridge feature only when it
@@ -125,7 +133,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-11-30 Planes are switched off (`OAFE_PLANES 0`: no ADS-B requests, no Planes section). The code stays: free ADS-B
   from adsb.lol, tracking on the bridge (its own GoTos, strict stops, 3 min cap), not a firmware mode.
 - 2026-11-30 Renamed OAFE (OpenAstroFirmware Extended); Robin code in `firmware/robin/`, bridge in `firmware/esp32/`,
-  GitHub repo stays `oae-firmware` for now (rename later: then change `kReleaseRepo` and `HOP_URL`). Wire and disk
+  GitHub repo `birkanozer/oafe` (renamed from `oae-firmware` 2026-12-01; GitHub redirects the old name, Pages does not). Wire and disk
   formats keep their old names: the signed-image prefix `"oae-bridge "`, the catalog magic `OAESTAR1`,
   `DCIM/OAE_nnnn.jpg`, NVS namespace `oae`, the page's `oae-*` storage keys (per origin: `oafe.local` starts empty) and
   the `oae-loc` hop message, `~/.oae-keys/`. The bridge renames a card's `/OAE` to `/OAFE` at mount. "OAE" still names
@@ -140,7 +148,27 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   stay in `include/BridgeConfig.hpp`. All OAFE code is gated by `OAFE_STM32` (BOARD 3000-3999). New boards (SKR Mini E3
   V2.0/V1.2, Robin Nano V3) are built in `tools/build_boards.sh` (run by the gate) and stay "Built, not tested" until
   bench-tested.
-- 2026-12-01 Release images come only from `tools/build_release.sh` (a clean `git worktree` export of HEAD; `-DOAFE_RELEASE`
-  refuses any git-ignored local config). Every asset is signed with the release key: the bridge image with `"oae-bridge "`,
-  `robin-firmware.bin` with the domain `"oafe-robin "` and the release version; `install --release` refuses an unsigned
-  Robin image or one signed for another version.
+- 2026-12-01 Two channels: `main` = stable (`vX.Y.Z`, normal GitHub release), `dev` = beta (`vX.Y.Z-beta.N`, GitHub
+  pre-release); `main` only fast-forwards from `dev`. Same asset names on both; the version string is the tag without
+  `v` everywhere (Version.hpp, image marker, `.sig`). The device picks the channel (bridge NVS, default Stable; Beta sees
+  stable releases too, newest by semver with `-beta.N` < final); the Robin's update follows it; Beta -> Stable never
+  downgrades without the confirm.
+- 2026-12-01 Official release images are built only by GitHub Actions (`release.yml`, from the tag, fresh runner, no cache)
+  with `tools/build_release.sh` (clean `git worktree` export, `-DOAFE_RELEASE` refuses any git-ignored local config);
+  every image is path-stripped (`tools/pio_strip_paths.py`) and leak-scanned (`tools/leak_scan.py`), in CI and again
+  before signing. Signing stays on the maintainer's computer (key never on GitHub): the bridge image with
+  `"oae-bridge "`, the Robin images (`robin-<env>-firmware.bin`, `robin-<env>-full.bin`) with `"oafe-robin "` and the
+  release version; `install --release` refuses an
+  unsigned Robin image or one signed for another version.
+- 2026-12-01 OAFE loader at `0x08000000` (16 KB, our own, bare metal), Robin app at `0x08004000`; Robin updates go over
+  the bridge UART (BOOT0 is tied low on the Robin E3: no ROM bootloader; the link has no reset line). The loader commits
+  only release-signed images; custom builds and the first loader install stay on the ST-Link. Boards with a vendor SD
+  bootloader (SKR Mini E3, Robin Nano V3) do not use it.
+- 2026-12-01 Board profile (pins, MCU, driver objects, LCD hardware) stays compile-time, one official image per supported
+  board; the user's setup (motors, steps, limits, start tracking, knob, MPU-6050 use, LCD language) is settings rows
+  stored on the board, never overwritten by an update (compile-time values are first-boot defaults). Official images
+  carry all five LCD languages. A custom build (no `OAFE_RELEASE`) gets no WiFi updates on either board: update it with
+  the installer (USB, ST-Link). The MPU-6050 is an optional add-on: absent or switched off, nothing faults.
+- 2026-12-01 The bridge has a USB console (native USB CDC, loop task, same gates as the page) for a home PC with only the
+  bridge's USB in; then the camera module's Mini-360 must be disconnected first (wiki Advanced Usage). No automatic
+  protection circuit.

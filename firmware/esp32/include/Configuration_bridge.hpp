@@ -81,5 +81,5 @@
 
 // ---- Updates ----
 #ifndef OAFE_RELEASE_REPO
-#define OAFE_RELEASE_REPO "birkanozer/oae-firmware"  // GitHub owner/repo whose signed releases the bridge installs
+#define OAFE_RELEASE_REPO "birkanozer/oafe"  // GitHub owner/repo whose signed releases the bridge installs
 #endif

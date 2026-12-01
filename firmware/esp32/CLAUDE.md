@@ -13,7 +13,10 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
   header; tile ranges for the assembly), `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
   commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Planes` (ADS-B reader, look angle, `/api/planes` bodies), `PlaneTrack` (the bridge's own
   GoTos to a plane and their end rules), `Session` (session body, ids, OV5640 timing), `Stack` (alignment, accumulation, darks, demosaic, stretch), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
-  `/api/guide` bodies), `FocusStepper` (half-step ramp, focus backlash take-up), `FocusApi` (local `:F...` answers, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
+  `/api/guide` bodies), `FocusStepper` (half-step ramp, focus backlash take-up), `RobinFw` (the controller update: `:XNV#`, asset names, offer and refusals, settings backup and diff,
+  `/api/robin/update` body, the settings restore plan and backup list; the loader protocol itself is the shared
+  `firmware/common/oafe_loader`, also built here), `Console` (the USB console's line reader, parser, help, log ring),
+  `FocusApi` (local `:F...` answers, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
   fit, `/api/focus/auto` bodies), `Solve` (precession as astro.js, LX200 text, the `stars.bin` reader, the triangle
   matcher, polar axis from two solves, `/api/cam/solve` bodies), `Optics` (telescope, eyepieces, Barlows, the presets and
   the active one, camera settings, the OPT2 migration, the derived pixel scale and field, the solver's scale window,
@@ -22,8 +25,12 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
 - `src/net/` ESP32 glue: `Wifi` (STA/AP/mDNS, saved hotspots in NVS), `Http` (esp_http_server, `/api/*`, the page from flash), `Ws`, `Tcp4030`,
   `Update` (`/api/update`: signed uploads, GitHub release downloads in their own task, the background release check, `fetchUrl` for other HTTPS files), `NetView` (state shared with
   the httpd task), `Planes` (switched off for now by `cfg::kPlanesOn` / `OAFE_PLANES`: routes 404, no task; ADS-B fetch task over HTTPS with its daily request budget, `GET`/`POST /api/planes`, `POST /api/planes/track`, the tracker's
-  loop side), `Sntp` (SNTP once the station has an address), `Outbound` (the one outbound HTTPS socket slot the GitHub download, the catalog fetch and the planes fetch share).
-- `src/hw/` `RobinUart`, `Sd` (microSD task: probe, mount, the folder check at every mount, format, capture files, jobs
+  loop side), `Sntp` (SNTP once the station has an address), `Outbound` (the one outbound HTTPS socket slot the GitHub download, the catalog fetch and the planes fetch share),
+  `Console` (the USB console on `Serial`, polled by the loop, a few bytes a pass; left out of `OAFE_SESSIONTEST` /
+  `OAFE_CARDDUMP`, which read the port themselves), `Log` (`blog::printf`: the USB log plus a ring for the console).
+- `src/hw/` `RobinUart` (owned by `RobinUpdate` during a controller update), `RobinUpdate` (controller updates through
+  the OAFE loader in their own task: GitHub download, uploads to `/OAFE/FIRMWARE`, settings backup, `:XNB#`, the loader
+  session; `GET/POST /api/robin/update`), `Sd` (microSD task: probe, mount, the folder check at every mount, format, capture files, jobs
   for sessions; `GET /api/sd`, `POST /api/sd/format`), `Catalog` (the star catalog: piece uploads in the httpd task, the
   Tycho-2 build in its own task (download, ROM tinfl gunzip, parse, temp files, assembly), the swap through `sd::job`;
   `/api/catalog`, `/api/catalog/upload`), `Session` (imaging sessions: RAW exposures in the camera task, FITS to the card, the stack
@@ -173,6 +180,13 @@ Run from `firmware/esp32/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless 
   the RA flip limit, on any client's STOP or motion (`Arbiter::interventions()`), and when `:XU` shows the LCD stopped
   or moved the mount. Residual race: an LCD STOP in the few ms between that `:XU#` and the `:MS#` is overridden by
   that one GoTo (the next update then ends the track).
+- **A controller update owns the Robin UART.** After its `:XNB#` (or for a recovery install, only when the Robin
+  answers neither `:XNV#` nor `:GVP#`: an app without the loader gets `noloader`, never a blind takeover) `hw/RobinUpdate` owns the
+  UART (`RobinUart::own`): `write()`/`read()` do nothing (a STOP `:Q...` still goes out), the arbiter is offline (every client command answered with a
+  refusal, nothing queued), the bridge's polls wait, and only the update's task talks to the loader. Its LX200 commands
+  (`:XCN#`, `:XCL`, `:XNB#`, `:XNV#`, `:GVP#`) go through the loop as `Poll::Fw`. The mount gate stays shut (no bridge reboot), card
+  formats and the catalog build wait (`robinfw::busy()`). Clients never reach the loader: `:XN` is refused to them and
+  bytes outside printable ASCII never pass the framer or the arbiter.
 - **The card's tree is the SD check's.** At every mount `core/SdCheck` makes the expected folders, removes `*.part`
   and lists unfinished sessions before anything else sees the card; a new temp file must end in `.part` (removed at the
   next mount) and a new folder the bridge relies on goes into its list. It never deletes user data and never formats.
@@ -183,4 +197,9 @@ Run from `firmware/esp32/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless 
   `hw/Catalog` (`.part`, size and header checked, then the swap). Sessions, re-stacks, solves and firmware installs are
   refused during an upload (`catalog::uploading()`); a build steps aside for them (it stops at the next piece and
   resumes later), so a new heavy card writer must be in its `stopReason()`. Formats refuse both (`catalog::busy()`).
+- **Custom builds update over USB only.** `kBridgeOfficial` (`core/Version.hpp`, `OAFE_RELEASE`) gates every WiFi
+  install path (`net/Update` upload, GitHub install, `/update`); a new install path checks it too. The update channel
+  (`update::channel()`) drives every release lookup, the Robin's included.
+- **The console is the page's twin.** `net/Console` calls the same start functions as the HTTP handlers
+  (`update::consoleStart`, `robinfw::startJob`, `wifi::upNet`); never a second install path, never a password printed.
 - Credentials and keys never go in the repo.

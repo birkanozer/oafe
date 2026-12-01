@@ -129,6 +129,18 @@ void handleMeadeExtraNet(MeadeResponse &r, const char *leaf, IMeadeExtraHandlers
                 fillIntResponse(r, h.onNetOwnWifi());
             }
             return;
+        case 'V':  // the firmware's version, board, official/custom and loader
+            if (leaf[1] == '\0')
+            {
+                fillFramedTextResponse(r, h.onNetFirmware());
+            }
+            return;
+        case 'B':  // restart into the loader: "1#" accepted (reset after the reply), "0#" refused
+            if (leaf[1] == '\0')
+            {
+                fillIntResponse(r, h.onNetLoader() ? 1 : 0);
+            }
+            return;
         default:
             return;
     }

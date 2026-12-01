@@ -326,6 +326,7 @@
       <p id="suMsg" class="msg" role="status"></p>
       <h2 data-t="lvTitle" data-help="help_lvTitle"></h2>
       <dl class="grid" id="lvGrid"></dl>
+      <p id="lvHint" class="hint" data-t="lvOptional" hidden></p>
       <div class="row">
         <button id="lvSeq" data-help="help_lvSeq" type="button" data-t="lvSeq"></button>
         <button id="lvAlt" data-help="help_lvAlt" type="button" data-t="lvAlt"></button>
@@ -459,8 +460,13 @@
 
     <div data-sub="upd">
       <p data-help="help_updVersion"><span data-t="updCurrent"></span> <b id="updCur">-</b>, <span data-t="updLatest"></span> <b id="updLat">-</b></p>
+      <p id="updCustom" class="msg" data-t="customBridge" hidden></p>
+      <label data-help="help_updChannel"><span data-t="updChannel"></span>
+        <select id="updChannel"><option value="stable" data-t="chStable"></option><option value="beta" data-t="chBeta"></option></select></label>
       <button type="button" id="updCheck" data-help="help_updCheck" data-t="updCheck"></button>
       <button type="button" id="updInstall" data-help="help_updInstall" hidden></button>
+      <button type="button" id="updOlder" data-help="help_updOlder" hidden></button>
+      <p id="updAhead" class="hint"></p>
       <progress id="prog" max="100" value="0" hidden></progress>
       <p id="updMsg" class="msg" role="status"></p>
       <h2 data-t="updFile" data-help="help_updFile"></h2>
@@ -469,6 +475,25 @@
         <label><span data-t="sigFile"></span><input id="sigFile" data-help="help_sigFile" type="file"></label>
         <button type="submit" data-t="upload"></button>
       </form>
+      <h2 data-t="rfwTitle" data-help="help_rfw"></h2>
+      <p id="rfwInfo">-</p>
+      <p id="rfwBridge" class="hint"></p>
+      <p><span data-t="rfwAvail"></span> <b id="rfwAvail">-</b> <span id="rfwCardHas"></span></p>
+      <button type="button" id="rfwCheck" data-help="help_rfwCheck" data-t="updCheck"></button>
+      <button type="button" id="rfwInstall" data-help="help_rfwInstall" hidden></button>
+      <button type="button" id="rfwCard" data-help="help_rfwInstall" hidden></button>
+      <progress id="rfwProg" max="100" value="0" hidden></progress>
+      <p id="rfwMsg" class="msg" role="status"></p>
+      <p id="rfwDiff" class="hint"></p>
+      <form id="rfwForm">
+        <label><span data-t="fwFile"></span><input id="rfwFile" data-help="help_rfwFile" type="file"></label>
+        <label><span data-t="sigFile"></span><input id="rfwSig" data-help="help_rfwFile" type="file"></label>
+        <button type="submit" data-t="rfwUpload"></button>
+      </form>
+      <h2 data-t="rstTitle" data-help="help_rst"></h2>
+      <label><span data-t="rstPick"></span><select id="rstFile" data-help="help_rst"></select></label>
+      <button type="button" id="rstGo" data-help="help_rst" data-t="rstButton"></button>
+      <p id="rstMsg" class="msg" role="status"></p>
       <h2 data-t="home"></h2>
       <p data-t="homeIos"></p>
       <p data-t="homeAndroid"></p>

@@ -197,6 +197,19 @@ inline constexpr LangText kEnText[] = {
     {TextId::LtrSouth, "S"},
     {TextId::LtrEast, "E"},
     {TextId::LtrWest, "W"},
+    {TextId::LimLeft, "Limit L"},
+    {TextId::LimRight, "Limit R"},
+    {TextId::LimTrack, "Track lim"},
+    {TextId::LimPhys, "Ring end"},
+    {TextId::LimUp, "Limit up"},
+    {TextId::LimDown, "Limit dn"},
+    {TextId::SystemRow, "System"},
+    {TextId::HdrSystem, "SYSTEM"},
+    {TextId::TrackBootRow, "Start track"},
+    {TextId::KnobInvRow, "Knob invert"},
+    {TextId::MpuRow, "MPU-6050"},
+    {TextId::Official, "Official build"},
+    {TextId::CustomBuild, "Custom build"},
 };
 static_assert(textOrderOk(kEnText), "lang/en.hpp: one line per TextId, in TextId order");
 inline constexpr LangTable en = makeLang(Lang::EN, kEnText);

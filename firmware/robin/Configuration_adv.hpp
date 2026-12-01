@@ -815,6 +815,17 @@
     #ifndef OAFE_LCD_LANG2
         #define OAFE_LCD_LANG2 tr
     #endif
+    // More languages after the first two (the Language row offers them in this order). Official images carry all five;
+    // a custom build may trim them with none (and LANG2 none keeps a one-language build whatever these say).
+    #ifndef OAFE_LCD_LANG3
+        #define OAFE_LCD_LANG3 fr
+    #endif
+    #ifndef OAFE_LCD_LANG4
+        #define OAFE_LCD_LANG4 de
+    #endif
+    #ifndef OAFE_LCD_LANG5
+        #define OAFE_LCD_LANG5 es
+    #endif
     #ifndef LCD_SPI_HALF_PERIOD_NS
         #define LCD_SPI_HALF_PERIOD_NS 500  // ST7920 clock half period; raise it if the screen shows garbage
     #endif

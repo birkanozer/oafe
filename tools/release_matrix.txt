@@ -1,0 +1,11 @@
+# Release images: the ONE list tools/build_release.sh builds (locally and in .github/workflows/release.yml) and
+# tools/sign_release.py signs. A new release asset is one line here (docs/releasing.md, docs/boards.md).
+# <project dir>  <PlatformIO env>  <asset name>  [<file in .pio/build/<env>/>, default firmware.bin]
+# Asset "-": built for a line below, not released. "=combine <loader env>+<app env> <asset>": loader + app in one image
+# for the first ST-Link install (tools/robin_image.py combine). Controller assets: robin-<env>-firmware.bin (the app the
+# bridge installs through the OAFE loader) and robin-<env>-full.bin; tools/sign_release.py signs robin-* with
+# "oafe-robin " (docs/loader-protocol.md).
+firmware/esp32   esp32s3cam                 bridge-firmware.bin
+firmware/robin   robin_e3                   robin-robin_e3-firmware.bin
+firmware/loader  robin_e3_loader            -
+=combine         robin_e3_loader+robin_e3   robin-robin_e3-full.bin

@@ -1,6 +1,6 @@
 # Manual Installation
 
-Everything the [Installer](Installer) does, by hand: get the tools, build both firmwares, flash the Robin over ST-Link
+Everything the [Installer](Installer) does, by hand (Windows, native Linux; macOS not tested; not WSL): get the tools, build both firmwares, flash the Robin over ST-Link
 and the ESP32 over USB, and put a star catalog on the card. Read [Hardware](Hardware) (the safety rules) first.
 
 Everything installs **inside the project folder** (`.venv/` for Python and PlatformIO, `.pio-core/` for the
@@ -24,11 +24,11 @@ toolchains): nothing global, nothing to uninstall elsewhere.
 With git:
 
 ```bash
-git clone https://github.com/birkanozer/oae-firmware.git oafe
+git clone https://github.com/birkanozer/oafe.git oafe
 cd oafe
 ```
 
-Without git: download the source zip of the [latest release](https://github.com/birkanozer/oae-firmware/releases/latest)
+Without git: download the source zip of the [latest release](https://github.com/birkanozer/oafe/releases/latest)
 and unpack it. On Windows keep the folder path short (`C:\oafe`, at most about 80 characters): the ARM compiler builds
 long include paths and fails past Windows' 260-character limit.
 
@@ -39,7 +39,7 @@ You need **Python 3.10 or newer**.
 | System | Get Python |
 | --- | --- |
 | Windows | `winget install Python.Python.3.13`, or python.org (tick "Add python.exe to PATH"). Open a new terminal after. |
-| macOS | `brew install python@3.13`, or the python.org installer. |
+| macOS (not tested) | `brew install python@3.13`, or the python.org installer. |
 | Debian / Ubuntu | `sudo apt install python3 python3-venv python3-pip` |
 | Fedora | `sudo dnf install python3` |
 | Arch | `sudo pacman -S python` |
@@ -54,7 +54,7 @@ python -m venv .venv
 .venv\Scripts\pio.exe --version
 ```
 
-macOS / Linux:
+Linux / macOS (not tested):
 
 ```bash
 python3 -m venv .venv
@@ -74,7 +74,7 @@ Below, `pio` means `..\..\.venv\Scripts\pio.exe` on Windows and `../../.venv/bin
 | | ST-Link V2 (Robin) | ESP32-S3 (bridge) |
 | --- | --- | --- |
 | Windows | ST's driver (STSW-LINK009), or WinUSB through Zadig, if OpenOCD cannot open it | Built in (native USB, id 303A). A CH340 or CP210x board needs the vendor driver. |
-| macOS | None | None (CH340 / CP210x boards may need the vendor driver) |
+| macOS (not tested) | None | None (CH340 / CP210x boards may need the vendor driver) |
 | Linux | udev rules (below) | udev rules and the `dialout` group (`uucp` on Arch) |
 
 Linux: save these lines as `/etc/udev/rules.d/60-oafe.rules`, then
@@ -118,8 +118,13 @@ Both local files are git-ignored. Every option: [Configuration](Configuration).
 
 ```bash
 cd firmware/robin
-pio run -e robin_e3          # the controller (other boards: skr_mini_e3_v2, skr_mini_e3_v1_2, robin_nano_v3)
-cd ../esp32
+pio run -e robin_e3          # the controller app (other boards: skr_mini_e3_v2, skr_mini_e3_v1_2, robin_nano_v3)
+cd ../loader
+pio run -e robin_e3_loader   # the OAFE loader (Robin E3 only): starts the app, takes updates from the bridge
+cd ../..
+.venv/Scripts/python.exe tools/robin_image.py combine firmware/loader/.pio/build/robin_e3_loader/firmware.bin \
+    firmware/robin/.pio/build/robin_e3/firmware.bin robin-robin_e3-full.bin   # loader + app, for step 6
+cd firmware/esp32
 pio run -e esp32s3cam        # the bridge, with the phone page built in
 ```
 
@@ -134,10 +139,18 @@ pio run -e esp32s3cam        # the bridge, with the phone page built in
    The SKR Mini E3 V2 turns SWD off once OAFE runs: wire its NRST (RST) pin to the ST-Link's RST too and connect under
    reset.
 2. Switch the board's supply on.
-3. In `firmware/robin/`: `pio run -e robin_e3 -t upload`. PlatformIO writes at the env's address (`0x08000000` for the
-   Robin E3) with OpenOCD and verifies.
-
-Or write a downloaded `robin-firmware.bin` at `0x08000000` with any ST-Link tool (STM32CubeProgrammer, `st-flash`).
+3. **Robin E3: loader + app, once.** Write `robin-robin_e3-full.bin` (step 5, or the release's) at `0x08000000`:
+   `.pio-core/packages/tool-openocd/bin/openocd.exe -s .pio-core/packages/tool-openocd/openocd/scripts -f
+   interface/stlink.cfg -c "transport select swd" -f target/stm32f1x.cfg -c "program {robin-robin_e3-full.bin}
+   0x08000000 verify reset; shutdown"`, or any ST-Link tool (STM32CubeProgrammer, `st-flash`). The
+   [Installer](Installer) does the same. The image holds the OAFE loader (16 KB at `0x08000000`) and the app behind it
+   (`0x08004000`): from then on the phone updates the Robin over the bridge ([Updates](Updates)), no ST-Link needed.
+4. Later, for a build of your own (a custom build: the bridge does not install it): `pio run -e robin_e3 -t upload` in
+   `firmware/robin/` writes the app alone at `0x08004000` (the loader stays); the loader checks it once and starts it.
+   > **On a Robin without the loader (anything flashed before v0.16) write the full image first (step 3).** The app
+   > alone at `0x08004000` over an old image leaves the board unbootable (blank LCD). The upload reads the loader's id
+   > (`OAFELDR1` at `0x08000040`) over the ST-Link first and refuses without it, printing the commands for the full
+   > image; `OAFE_SKIP_LOADER_CHECK=1` skips the check.
 
 The SKR Mini E3 boards and the Robin Nano V3 keep their vendor SD-card bootloader: copy the built `firmware.bin`
 (SKR Mini E3, image at `0x08007000`) or `Robin_nano_v3.bin` (Robin Nano V3, image at `0x0800C000`) to an SD card and
@@ -174,9 +187,9 @@ Details: [Star Catalog](Star-Catalog).
 ## 9. Host tests and the gate (developers)
 
 The full gate (phone page text check, host tests of both firmwares, the `robin_e3` and `esp32s3cam` builds, the other
-controller boards) is `bash tools/gate.sh` from the project folder. It is written for Windows (it calls
-`.venv/Scripts/pio.exe` and puts a portable MinGW-w64 from `.tools/mingw64/bin` on the PATH); on macOS and Linux run its
-steps by hand with `.venv/bin/pio` and the system's `gcc`/`g++` (Xcode command line tools, `build-essential`):
+controller boards) is `bash tools/gate.sh` from the project folder. It uses `.venv/Scripts` on Windows (with the
+portable MinGW-w64 from `.tools/mingw64/bin` for the host tests) and `.venv/bin` on Linux and macOS (with the system's
+`gcc`/`g++`: `build-essential`, Xcode command line tools). The host tests alone:
 
 ```bash
 cd firmware/robin && pio test -e native
@@ -187,8 +200,9 @@ See [Contributing](Contributing).
 
 ## Using the release images instead
 
-Each [release](https://github.com/birkanozer/oae-firmware/releases/latest) has `robin-firmware.bin` and
-`robin-firmware.bin.sig` (Robin E3, stock example config, write at `0x08000000`), `bridge-firmware.bin` and
-`bridge-firmware.bin.sig` (the bridge app, installed from the phone on a bridge that already runs OAFE). Both images are
-signed with the project's release key; the installer's `--release` checks both signatures before it flashes. A brand-new ESP32 still needs one USB flash from source
+Each [release](https://github.com/birkanozer/oafe/releases/latest) has `robin-robin_e3-full.bin` (loader + app for the
+Robin E3, stock example config, write at `0x08000000` once), `robin-robin_e3-firmware.bin` (the app alone, which the
+bridge installs from the phone), `bridge-firmware.bin` (the bridge app, installed from the phone on a bridge that
+already runs OAFE), and a `.sig` for each. All are signed with the project's release key; the installer's `--release`
+checks the signatures before it flashes. A brand-new ESP32 still needs one USB flash from source
 (step 7) for its bootloader and partition table.

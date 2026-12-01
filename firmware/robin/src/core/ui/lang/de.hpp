@@ -197,6 +197,19 @@ inline constexpr LangText kDeText[] = {
     {TextId::LtrSouth, "S"},
     {TextId::LtrEast, "E"},
     {TextId::LtrWest, "W"},
+    {TextId::LimLeft, "Grenze L"},
+    {TextId::LimRight, "Grenze R"},
+    {TextId::LimTrack, "Track-Gr."},
+    {TextId::LimPhys, "Ringende"},
+    {TextId::LimUp, "Grenze ob"},
+    {TextId::LimDown, "Grenze un"},
+    {TextId::SystemRow, "System"},
+    {TextId::HdrSystem, "SYSTEM"},
+    {TextId::TrackBootRow, "Auto-Nachf."},
+    {TextId::KnobInvRow, "Knopf umk."},
+    {TextId::MpuRow, "MPU-6050"},
+    {TextId::Official, "Offiz. Build"},
+    {TextId::CustomBuild, "Eigener Build"},
 };
 static_assert(textOrderOk(kDeText), "lang/de.hpp: one line per TextId, in TextId order");
 inline constexpr LangTable de = makeLang(Lang::DE, kDeText);

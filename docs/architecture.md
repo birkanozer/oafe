@@ -167,8 +167,8 @@ logic lives in `src/core/ui/` (host-tested); the STM32 glue is in `src/adapters/
 - **LCD settings block** (`EEPROMStore::UI_SETTINGS_ADDR` 74, up to 182 bytes = addresses 74..255, the most a `uint8_t`
   address reaches; the AT24C32 or the 2 KB flash emulation page, both far larger). OAT's own items keep 0..73. Layout
   `0xA7` (`core::UiSettings::save`): byte 0 marker; 1..78 rows 0..38, two bytes each, low byte first; 79 flags (bit 0
-  level calibrated, bit 1 DEC calibrated); 80 the number of rows stored; 81.. rows 39 on, two bytes each. 81 bytes
-  today, 101 free (50 more rows). A row appended later needs no new marker: a block with fewer rows loads the rest at
+  level calibrated, bit 1 DEC calibrated); 80 the number of rows stored; 81.. rows 39 on, two bytes each. 99 bytes
+  today (48 rows: 39..47 are the user's setup rows, RA/DEC limits and the System page), 83 free (41 more rows). These rows are never reset by an update: a row appended later needs no new marker: a block with fewer rows loads the rest at
   their defaults, a newer firmware's longer block loads the rows this one knows. Bytes 0..79 are the old `0xA6`
   block, so the migration writes byte 80 and the marker and a power cut at any point leaves a valid `0xA6` or
   `0xA7` block with the saved values; older markers (`0xA1`..`0xA5`) still load and are written back once, marker
@@ -299,10 +299,11 @@ share (below):
   (`GET`/`POST /api/wifi`; passwords never leave the bridge).
 - **Phone updates (`/api/update`), signed images only.** App and bridge ship in one image
   (`firmware/esp32/tools/embed_app.py`, a PlatformIO pre-script, gzips `app/` into a generated header at every build), published
-  as the GitHub release assets `bridge-firmware.bin` and `bridge-firmware.bin.sig`. Release images come only from
-  `tools/build_release.sh`: it builds both images from a clean `git worktree` export of HEAD with `-DOAFE_RELEASE`,
-  which stops the build (`#error`) if a git-ignored local config (WiFi passwords, a personal controller setup) is
-  present, so none can reach a public image.
+  as the GitHub release assets `bridge-firmware.bin` and `bridge-firmware.bin.sig`. Release images are built only by GitHub Actions
+  (`.github/workflows/release.yml`, from the tag) with `tools/build_release.sh`: a clean `git worktree` export with
+  `-DOAFE_RELEASE`, which stops the build (`#error`) if a git-ignored local config (WiFi passwords, a personal
+  controller setup) is present; build paths are stripped and every image is leak-scanned before it is uploaded and
+  again before it is signed locally (`docs/releasing.md`).
   - *Signature.* The release step signs the image with an Ed25519 key that never enters the repo
     (`tools/sign_release.py`, wiki Updates "Releases", `docs/wiki/Updates.md`): the `.sig` is `<version>:<128 hex digits>`, the Ed25519 signature
     over SHA-512("oae-bridge " + version + NUL + SHA-512 of the whole `.bin`). The tool takes the version from the
@@ -311,11 +312,11 @@ share (below):
     against `cfg::kReleasePubKey` (`core/ImageSig`, verify only, after TweetNaCl, public domain); an unsigned or
     wrongly signed image is refused (`signature`, `nosig`) and the old image keeps running (the Update library writes
     the image's first 16 bytes only at the end, so a refused one is never bootable).
-  - *Robin image.* `robin-firmware.bin` is signed with the same key over SHA-512("oafe-robin " + version + NUL +
-    SHA-512 of the file) (`robin-firmware.bin.sig`, same format; the version is the release's, from `Version.hpp`), so a
-    bridge signature never passes for a Robin image or the other way round. The Robin itself checks nothing (it is
-    flashed over SWD); `tools/installer.py --release` verifies the signature and the version before it flashes and
-    refuses a release without the `.sig` (v0.14.0 and older).
+  - *Robin images.* `robin-robin_e3-firmware.bin` (the app) and `robin-robin_e3-full.bin` (loader + app) are signed with
+    the same key over SHA-512("oafe-robin " + version + NUL + SHA-512 of the file) (same `.sig` format; the version is
+    the release's, from `Version.hpp`), so a bridge signature never passes for a Robin image or the other way round.
+    The bridge checks the app's signature before it installs it, and the OAFE loader checks it again before it commits
+    it (below); `tools/installer.py --release` verifies the full image before it flashes it.
   - *No silent rollback.* An image whose signed version is not newer than the running bridge (an older release with
     known bugs, or a reinstall) is refused (`older`) unless the request says so (`"downgrade":true`, upload
     `&downgrade=1`); the page asks the user first and names both versions. A downloaded release's signed version
@@ -820,6 +821,25 @@ share (below):
 
 Open risks: Android Chrome's `.local` resolution and WiFi throughput with the camera streaming. (CORS on the ADS-B
 APIs is moot: the bridge fetches them.)
+
+## 6a. Controller updates (OAFE loader)
+
+The Robin E3 runs our own loader in its first 16 KB (`firmware/loader/`, `robin_e3_loader`) and the app at
+`0x08004000`; protocol, header, commit marker and threat model in [loader-protocol.md](loader-protocol.md).
+
+- **Why.** BOOT0 is tied low on the board (no ROM bootloader) and the bridge link is RX/TX only: the loader is the only
+  way to reflash without an ST-Link.
+- **Update path.** Phone > `POST /api/robin/update` > bridge (`hw/RobinUpdate`): the signed release image
+  (`robin-<env>-firmware.bin` from GitHub or uploaded, kept in `/OAFE/FIRMWARE/`), checked against the board the Robin
+  reports (`:XNV#`); every settings row backed up to `/OAFE/BACKUP/`; `:XNB#` (refused while anything moves or tracks)
+  resets the Robin into its loader; the bridge owns the UART (the arbiter answers clients with refusals, so nothing can
+  move) and runs the session (HELLO, START erases the image range, WRITE with the first page last, VERIFY, COMMIT with
+  the signature, BOOT); then `:XNV#` and the rows again, and the page lists what changed.
+- **Recovery.** From START until COMMIT the Robin has no bootable app and waits in its loader; the image stays on the
+  card and the next install (or a power cycle: the loader listens 300 ms for the bridge at every boot) finishes it.
+- **First install** is the combined `robin-robin_e3-full.bin` at `0x08000000` by ST-Link (installer). Custom builds
+  stay on the ST-Link (the app alone at `0x08004000`; the loader commits an ST-Link-written app by its CRC).
+- **Other boards** keep their vendor SD bootloader (no OAFE loader yet).
 
 ## 7. Phone app (`app/`)
 

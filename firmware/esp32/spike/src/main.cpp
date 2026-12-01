@@ -31,7 +31,7 @@
 
 // The GitHub Pages hop (see README). Origin is what the page checks event.origin against.
 #define PAGES_ORIGIN "https://birkanozer.github.io"
-#define PAGES_HOP_URL PAGES_ORIGIN "/oae-firmware/loc.html"
+#define PAGES_HOP_URL PAGES_ORIGIN "/oafe/loc.html"
 
 #if SPIKE_CAPTIVE_RESPONDER
 #include <DNSServer.h>

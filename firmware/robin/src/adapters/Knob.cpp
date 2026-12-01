@@ -55,9 +55,8 @@ void Knob::update(uint32_t nowMs, core::UiController &ui)
     _remainder -= detents * ENCODER_COUNTS_PER_DETENT;
     if (detents != 0)
     {
-    #if ENCODER_INVERT
-        detents = -detents;
-    #endif
+        if (_invert)  // Settings > System > Knob invert (ENCODER_INVERT is its first-boot default)
+            detents = -detents;
         // Raw detents plus a "fast" flag: the core applies the acceleration (editors, menus), Adjust never does
         const bool fast = _lastDetentMs != 0 && nowMs - _lastDetentMs < kFastGapMs;
         _lastDetentMs   = nowMs;

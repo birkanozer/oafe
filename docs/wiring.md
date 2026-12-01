@@ -161,7 +161,10 @@ MPU-6050 on the DEC body), limits are software limits.
 The headers stay free: X- PA12, Y- PA11, Z- PC6, Z+ / probe PB1 (upstream's `*_DIAG_PIN`s; `b_setup` sets them `INPUT`,
 nothing reads them). PA11/PA12 are also the MCU's USB pins: unused, USB goes via the CH340.
 
-## MPU-6050 on the RA axis (I²C, shared with the AT24C32)
+## MPU-6050 on the RA axis (I²C, shared with the AT24C32): optional add-on
+
+Optional: the firmware runs without it (manual home and levelling, no fault); with Settings > System > MPU-6050 Off a
+fitted one is ignored.
 
 A GY-521 style MPU-6050 board on the RA housing that turns with RA (the part carrying the DEC axis), its z axis along
 the polar axis as well as the mount allows (sign and rotation about the axis do not matter: the calibration and the

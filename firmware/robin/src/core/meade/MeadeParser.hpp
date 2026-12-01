@@ -830,6 +830,18 @@ class IMeadeExtraHandlers
     /** @brief `:XNF<pos>,<moving>#` — the bridge's focus motor (pos -99999999..99999999, moving 0/1). Writes the LCD's focus
      *  orders queued for the bridge, "[S][Z]<n>" (core/FocusLink.hpp), or "0" when there are none; cap >= 12. */
     virtual void onNetFocus(long pos, bool moving, char *orders, size_t cap) = 0;
+    /** @brief `:XNV#` — the firmware: "<version>,<board id>,<O official|C custom>,<loader 0/1>" (docs/loader-protocol.md);
+     *  "" when the board does not say. */
+    virtual const char *onNetFirmware()
+    {
+        return "";
+    }
+    /** @brief `:XNB#` — restart into the OAFE loader for an update over the bridge. True when accepted: the controller
+     *  resets once the reply is out. Refused (false) while anything moves or tracks, or without a loader. */
+    virtual bool onNetLoader()
+    {
+        return false;
+    }
 };
 
 /**

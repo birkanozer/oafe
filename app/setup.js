@@ -5,7 +5,7 @@ import { $, S, L, on, emit, ask, el, fillGrid, fmtDeg } from "./ui.js";
 import { pad } from "./astro.js";
 
 // The location hop (pages/loc.html, design section 8). Only messages from this origin, from the window we opened, count.
-const HOP_URL = "https://birkanozer.github.io/oae-firmware/loc.html";
+const HOP_URL = "https://birkanozer.github.io/oafe/loc.html";
 const HOP_ORIGIN = "https://birkanozer.github.io";
 let hopWin = null, pending = null; // pending: {lat, lon, alt, acc, src} waiting for the user's Apply
 let sub = "setup";
@@ -229,6 +229,7 @@ function renderLevel() {
     [t("lvDecAngle"), !lv || !lv.decSensor ? t("lvSensors")[0] : lv.decSensor === 1 ? fmtDeg(lv.dec, 1) : t("lvSensors")[2], "help_lvDecAngle"],
     [t("lvLast"), word, "help_lvLast"],
   ]);
+  $("lvHint").hidden = !(lv && lv.sensor === 0); // the MPU-6050 is an optional add-on: home and level by hand without it
   const can = link.up && ok && !lv.run && L.idle() && L.noFault();
   for (const id of ["lvSeq", "lvAlt", "lvRa"]) $(id).disabled = !can;
   const dec = !!lv && lv.decSensor === 1;

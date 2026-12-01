@@ -1,19 +1,21 @@
 # Installer
 
-`install.ps1` (Windows PowerShell 5.1+ and pwsh) and `install.sh` (macOS bash 3.2+, Linux) set up everything needed
+`install.ps1` (Windows PowerShell 5.1+ and pwsh) and `install.sh` (native Linux; macOS bash 3.2+, **not tested**) set up everything needed
 to build OAFE, ask for your configuration and flash the boards. The shells only find or install Python 3.10+ and make
 the folder's `.venv`; the rest is one Python script, `tools/installer.py`, so all three systems behave the same.
+Linux means native Linux: WSL is not supported (no USB to the ST-Link and the ESP32), use native Linux. macOS is
+**not tested**: the installer prints a warning there; please report what fails.
 
 ## Running it
 
 Without the project folder (it downloads it into a folder you pick, default `~/oafe`):
 
 ```powershell
-irm https://raw.githubusercontent.com/birkanozer/oae-firmware/dev/install.ps1 | iex
+irm https://raw.githubusercontent.com/birkanozer/oafe/dev/install.ps1 | iex
 ```
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/birkanozer/oae-firmware/dev/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/birkanozer/oafe/dev/install.sh | bash
 ```
 
 With git installed it clones the repository (default branch); without git it downloads the latest release's source
@@ -77,8 +79,10 @@ bash install.sh [options]
      with SWDIO, SWCLK and GND only (never its 3V3 pin: wired, it feeds the 3.3 V rail and the voltage check below
      reads about 3.3 V with the supply off, so it cannot catch a missing supply); the installer
      reads the ST-Link's target voltage first and **refuses below 3.0 V** ("switch on the board's 12/24 V supply": the
-     ST-Link alone back-powers it at about 2 V). Then it writes at the env's `board_upload.offset_address`
-     (0x08000000 on the Robin E3) and verifies. Boards with a vendor SD-card bootloader (SKR Mini E3: `firmware.bin`,
+     ST-Link alone back-powers it at about 2 V). Then it writes and verifies: on the Robin E3 the OAFE loader
+     and the app in one image at 0x08000000 (it builds `robin_e3_loader` too and joins them with
+     `tools/robin_image.py combine`; from then on the phone updates the Robin over the bridge, docs/loader-protocol.md),
+     on other boards at the env's `board_upload.offset_address`. Boards with a vendor SD-card bootloader (SKR Mini E3: `firmware.bin`,
      Robin Nano V3: `Robin_nano_v3.bin`) get the SD-card steps by default, or ST-Link behind the bootloader.
      The SKR Mini E3 V2 turns SWD off once OAFE runs (PA14 drives its USB pull-up): over ST-Link the installer
      connects under reset, so wire the board's NRST (RST) pin to the ST-Link's RST too.
@@ -121,12 +125,23 @@ Controllers: `robin_e3`, `skr_mini_e3_v2`, `skr_mini_e3_v1_2`, `robin_nano_v3` (
   at boot, once per name and password: deleting it in the app sticks, and a corrected password from a later run
   updates the saved entry. Change saved networks in the app afterwards.
 - **LCD languages.** Written as `OAFE_LCD_LANG1` / `OAFE_LCD_LANG2` (bare codes, `none` for a single language: then
-  the LCD shows no Language row). Only the chosen languages are linked into the Robin firmware.
+  the LCD shows no Language row). With two, the build also links `OAFE_LCD_LANG3..5` (fr, de, es by default, as the
+  official images); set those to `none` in the local config to save flash.
+- **Robin E3 from v0.15.0 or older: loader + app once.** Those boards have no OAFE loader; the installer writes
+  `robin-robin_e3-full.bin` (loader + app) at `0x08000000` over the ST-Link. Never `pio run -e robin_e3 -t upload` on
+  such a board: it writes the app alone at `0x08004000` and leaves the board unbootable. That upload now reads the
+  loader's id over the ST-Link first and refuses without it, printing the full-image commands.
+- **Official or custom.** A build made here from source is a **custom build**: the LCD and the phone say so, and the
+  bridge turns its WiFi updates off for it (an official image would replace the configuration you compiled in). Update
+  it by running the installer again. `--release` flashes the **official** images, which then update from the phone
+  (Stable or Beta channel). Either way the setup stored on the board (motors, limits, language, sensor) stays; a
+  settings backup from the card can be written back on the phone (Settings > Update > Restore Robin settings).
 - **Release images** (`--release`): built from the committed defaults, so your answers do not apply. The controller
-  image is for the Robin E3 only (0x08000000). Both images are checked before flashing against the release key in
-  `BridgeConfig.hpp` (their `.sig`, as `tools/sign_release.py verify` does) and must be signed as the release's own
-  version; the Robin image must also be a plausible STM32 image that fits the flash. A release without
-  `robin-firmware.bin.sig` (v0.14.0 and older) is refused: build from source instead. The bridge image holds the app
+  image is for the Robin E3 only: `robin-robin_e3-full.bin`, loader + app at 0x08000000. Both images are checked
+  before flashing against the release key in `firmware/common/oafe_loader/src/OafeReleaseKey.hpp` (their `.sig`, as
+  `tools/sign_release.py verify` does) and must be signed as the release's own version; the Robin image must also be a
+  plausible STM32 image that fits the flash, with a good app part (header, length, CRC). A release without
+  `robin-robin_e3-full.bin` and its `.sig` (v0.15.0 and older) is refused: build from source instead. The bridge image holds the app
   only: it goes to an ESP32 that already runs OAFE (app0, with a blank otadata so it boots); a new ESP32 needs one
   normal build-and-flash first. Cached in `.installer-cache/<tag>/<SHA-256>/` (git-ignored): a cached file that no
   longer matches the release's SHA-256, or fails its signature, is downloaded again once.

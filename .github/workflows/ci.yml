@@ -1,0 +1,58 @@
+# Checks every push and pull request to dev (beta) and main (stable) on a fresh runner: tools/gate.sh (phone page
+# texts, tool tests, native tests, every firmware build, the OAFE loader), then the leak scan on the main images
+# (docs/releasing.md). Release images come from release.yml.
+name: ci
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      # PlatformIO: the version the repo's .venv runs (tools/installer.py PIO_VERSION). cryptography: the signing tests.
+      - name: Install PlatformIO
+        run: python -m pip install "platformio==6.2.0" "cryptography==46.0.7"
+
+      # Toolchains, frameworks and libraries (core_dir = ../../.pio-core in both platformio.ini files).
+      - uses: actions/cache@v6
+        with:
+          path: .pio-core
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/*/platformio.ini') }}
+
+      # Boards last: a first build of another board in firmware/robin wipes the robin_e3 image the leak scan reads.
+      - name: Gate
+        env:
+          OAFE_GATE_SKIP_BOARDS: "1"
+        run: bash tools/gate.sh
+
+      - name: Leak scan
+        run: >-
+          python tools/leak_scan.py
+          firmware/esp32/.pio/build/esp32s3cam/firmware.bin
+          firmware/robin/.pio/build/robin_e3/firmware.bin
+          firmware/loader/.pio/build/robin_e3_loader/firmware.bin
+
+      - name: Other boards
+        run: bash tools/build_boards.sh

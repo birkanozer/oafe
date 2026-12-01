@@ -14,7 +14,7 @@ In `src/main.cpp`, top of file:
 | `SPIKE_AP_SSID` / `SPIKE_AP_PASS` | Default `OAE-Bridge` / `oae12345`. |
 | `SPIKE_CAPTIVE_RESPONDER` | `1` for the Android "stay connected?" test (DNS catch-all, `/generate_204`, `/hotspot-detect.html`). |
 | `SPIKE_CAMERA` | `1` for the MJPEG test (`http://<ip>:81/stream`, fps printed to serial). Pin map is a Freenove ESP32-S3 WROOM CAM placeholder: check your board. |
-| `PAGES_ORIGIN` / `PAGES_HOP_URL` | Already `https://birkanozer.github.io` and `/oae-firmware/loc.html`. |
+| `PAGES_ORIGIN` / `PAGES_HOP_URL` | Already `https://birkanozer.github.io` and `/oafe/loc.html`. |
 
 Serial output (flash size, PSRAM size, chip model) is at 115200 baud on the first boot lines.
 
@@ -43,7 +43,7 @@ if PSRAM reads 0 or it boot-loops, that is a checklist finding (try `qio_qspi` /
 
 ## 4. Publish the location hop on GitHub Pages
 
-`pages/loc.html` must end up at `https://birkanozer.github.io/oae-firmware/loc.html`. Simplest, a
+`pages/loc.html` must end up at `https://birkanozer.github.io/oafe/loc.html`. Simplest, a
 `gh-pages` branch with only that file (from the repo root):
 
 ```

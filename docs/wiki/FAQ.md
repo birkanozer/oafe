@@ -57,4 +57,4 @@ built (English and Turkish by default). Documentation: English. Adding one: [Add
 
 **What licence is it under?**
 GPL-3.0-or-later. Files from OpenAstroTracker-Firmware keep their MIT notice. Details are in the README and
-[THIRD_PARTY_NOTICES.md](https://github.com/birkanozer/oae-firmware/blob/dev/THIRD_PARTY_NOTICES.md).
+[THIRD_PARTY_NOTICES.md](https://github.com/birkanozer/oafe/blob/dev/THIRD_PARTY_NOTICES.md).

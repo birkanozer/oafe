@@ -134,6 +134,7 @@ void UiMountAdapter::fill(core::MountSnapshot &s)
     s.axisPos[3]  = _bridgeFocus.position();
     #endif
     s.stepsPerDeg[4]  = s.hasAlt ? _mount.getStepsPerDegree(ALTITUDE_STEPS) : 0.0f;
+    _mount.getDecLimitPositions(s.decLimitDeg[1], s.decLimitDeg[0]);  // lower (down), upper (up), degrees
     #if MOUNT_DRIVER_CHECK
     const core::DriverCheck &dc = _mount.driverCheck();  // results only: the check reads the drivers in Mount::loop()
     for (uint8_t i = 0; i < core::DriverCheck::kAxes; ++i)
@@ -274,6 +275,10 @@ void UiMountAdapter::apply(const core::UiAction &a)
                 _mount.setStepsPerDegree(DEC_STEPS, static_cast<float>(a.a));
             else
                 _mount.setStepsPerDegree(RA_STEPS, a.a / 10.0f);
+            break;
+        case Kind::SetDecLimit:  // stored by the mount (EEPROM, as :XSDLU/:XSDLL with an angle); the UI mirrors it back
+            if (a.a > 0)
+                _mount.setDecLimitPosition(a.b == 0, static_cast<float>(a.a));
             break;
         default:  // Beep, BeepError, BeepLong
             break;

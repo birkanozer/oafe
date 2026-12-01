@@ -44,10 +44,107 @@ TEST(UpdateApiTest, Versions)
     EXPECT_FALSE(validTag("0.13.0", 6));  // tags carry the v
 }
 
+TEST(UpdateApiTest, BetaVersions)
+{
+    Version a{}, b{};
+    ASSERT_TRUE(ver("0.16.0-beta.1", a));
+    EXPECT_EQ(a.beta, 1);
+    ASSERT_TRUE(ver("v0.16.0-beta.2", b));
+    EXPECT_LT(compare(a, b), 0);  // beta.1 < beta.2
+    ASSERT_TRUE(ver("0.16.0", b));
+    EXPECT_LT(compare(a, b), 0);  // a beta < its stable release
+    EXPECT_GT(compare(b, a), 0);
+    ASSERT_TRUE(ver("0.16.0-beta.10", b));
+    ASSERT_TRUE(ver("0.16.0-beta.9", a));
+    EXPECT_GT(compare(b, a), 0);  // numeric, not text
+    ASSERT_TRUE(ver("0.15.9", a));
+    EXPECT_GT(compare(b, a), 0);  // 0.16.0-beta.10 > 0.15.9
+    ASSERT_TRUE(ver("0.16.1-beta.1", a));
+    ASSERT_TRUE(ver("0.16.0", b));
+    EXPECT_GT(compare(a, b), 0);
+    for (const char *bad : {"0.16.0-beta", "0.16.0-beta.", "0.16.0-beta.0", "0.16.0-beta.01", "0.16.0-rc.1", "0.16.0-beta.1000",
+                            "0.16.0-beta.1x", "0.16.0-", "0.16.0beta.1", "0.16.0-BETA.1"})
+        EXPECT_FALSE(ver(bad, a)) << bad;
+    EXPECT_TRUE(validTag("v0.16.0-beta.3", 14));
+    char out[kTagCap];
+    ASSERT_TRUE(ver("999.999.999-beta.999", a));
+    ASSERT_TRUE(formatVersion(a, out, sizeof(out)));
+    EXPECT_STREQ(out, "999.999.999-beta.999");
+    EXPECT_EQ(std::strlen(out), kVersionMax);
+    EXPECT_FALSE(formatVersion(a, out, 10));
+    ASSERT_TRUE(ver("0.16.0", a));
+    ASSERT_TRUE(formatVersion(a, out, sizeof(out)));
+    EXPECT_STREQ(out, "0.16.0");
+}
+
+TEST(UpdateApiTest, Channels)
+{
+    Channel c = Channel::Beta;
+    EXPECT_TRUE(parseChannel("stable", 6, c));
+    EXPECT_EQ(c, Channel::Stable);
+    EXPECT_TRUE(parseChannel("beta", 4, c));
+    EXPECT_EQ(c, Channel::Beta);
+    EXPECT_FALSE(parseChannel("Beta", 4, c));
+    EXPECT_FALSE(parseChannel("", 0, c));
+    EXPECT_STREQ(channelName(Channel::Stable), "stable");
+    EXPECT_STREQ(channelName(Channel::Beta), "beta");
+    Version v{};
+    ASSERT_TRUE(ver("0.16.0-beta.1", v));
+    EXPECT_FALSE(inChannel(v, Channel::Stable));
+    EXPECT_TRUE(inChannel(v, Channel::Beta));
+    ASSERT_TRUE(ver("0.16.0", v));
+    EXPECT_TRUE(inChannel(v, Channel::Stable));
+    EXPECT_TRUE(inChannel(v, Channel::Beta));  // the beta channel sees stable releases too
+
+    // The feed: a stable bridge never sees a beta; a beta bridge takes whichever is newest.
+    const std::string feed = "<link href=\"https://github.com/o/r/releases/tag/v0.16.0-beta.2\"/>"
+                             "<link href=\"https://github.com/o/r/releases/tag/v0.15.0\"/>"
+                             "<link href=\"https://github.com/o/r/releases/tag/v0.16.0-beta.1\"/>";
+    char tag[kTagCap];
+    TagScan stable(Channel::Stable), beta(Channel::Beta);
+    stable.feed(feed.data(), feed.size());
+    beta.feed(feed.data(), feed.size());
+    ASSERT_TRUE(stable.best(tag, sizeof(tag)));
+    EXPECT_STREQ(tag, "v0.15.0");
+    ASSERT_TRUE(beta.best(tag, sizeof(tag)));
+    EXPECT_STREQ(tag, "v0.16.0-beta.2");
+    const std::string more = "<link href=\"https://github.com/o/r/releases/tag/v0.16.0\"/>";
+    beta.feed(more.data(), more.size());
+    ASSERT_TRUE(beta.best(tag, sizeof(tag)));
+    EXPECT_STREQ(tag, "v0.16.0");  // the stable release outranks its betas
+    TagScan none(Channel::Stable);
+    const std::string onlyBeta = "/releases/tag/v0.17.0-beta.1\"";
+    none.feed(onlyBeta.data(), onlyBeta.size());
+    EXPECT_FALSE(none.best(tag, sizeof(tag)));
+
+    // The channel command, and the "ahead" flag after a switch back to Stable.
+    char t[kTagCap] = "";
+    bool down = false;
+    Channel got = Channel::Stable;
+    EXPECT_EQ(parseCmd("{\"channel\":\"beta\"}", 18, t, sizeof(t), down, &got), Cmd::SetChannel);
+    EXPECT_EQ(got, Channel::Beta);
+    EXPECT_EQ(parseCmd("{\"channel\":\"nightly\"}", 21, t, sizeof(t), down, &got), Cmd::Invalid);
+    EXPECT_EQ(parseCmd("{\"channel\":\"beta\",\"check\":true}", 31, t, sizeof(t), down, &got), Cmd::Invalid);
+    EXPECT_EQ(parseCmd("{\"github\":\"v0.16.0-beta.1\"}", 27, t, sizeof(t), down, &got), Cmd::Tag);
+    EXPECT_STREQ(t, "v0.16.0-beta.1");
+    Status s{};
+    std::strcpy(s.latest, "v0.16.0");
+    s.channel  = Channel::Stable;
+    s.official = true;
+    char out[320];
+    ASSERT_GT(statusJson(s, "0.17.0-beta.1", out, sizeof(out)), 0u);
+    EXPECT_NE(std::strstr(out, "\"newer\":false"), nullptr);
+    EXPECT_NE(std::strstr(out, "\"channel\":\"stable\",\"official\":true,\"ahead\":true"), nullptr);
+    std::strcpy(s.latest, "v0.17.0");
+    ASSERT_GT(statusJson(s, "0.17.0-beta.1", out, sizeof(out)), 0u);
+    EXPECT_NE(std::strstr(out, "\"newer\":true"), nullptr);  // the stable release is newer than its beta
+    EXPECT_NE(std::strstr(out, "\"ahead\":false"), nullptr);
+}
+
 TEST(UpdateApiTest, TagFromLocation)
 {
     char tag[16];
-    EXPECT_TRUE(tagFromLocation("https://github.com/birkanozer/oae-firmware/releases/tag/v0.12.0", tag, sizeof(tag)));
+    EXPECT_TRUE(tagFromLocation("https://github.com/birkanozer/oafe/releases/tag/v0.12.0", tag, sizeof(tag)));
     EXPECT_STREQ(tag, "v0.12.0");
     EXPECT_TRUE(tagFromLocation("/o/r/releases/tag/v1.2.3?x=1", tag, sizeof(tag)));
     EXPECT_STREQ(tag, "v1.2.3");
@@ -104,7 +201,8 @@ TEST(UpdateApiTest, StatusJson)
     char out[256];
     ASSERT_GT(statusJson(s, "0.12.0", out, sizeof(out)), 0u);
     EXPECT_STREQ(out, "{\"phase\":\"downloading\",\"current\":\"0.12.0\",\"latest\":\"v0.13.0\",\"newer\":true,\"got\":1000,"
-                      "\"total\":2000,\"internet\":true,\"quiet\":true,\"rebooting\":false}");
+                      "\"total\":2000,\"internet\":true,\"quiet\":true,\"rebooting\":false,\"channel\":\"stable\","
+                      "\"official\":false,\"ahead\":false}");
     s.phase = Phase::Failed;
     s.error = "signature";
     std::strcpy(s.latest, "v0.12.0");
@@ -138,6 +236,28 @@ TEST(UpdateApiTest, SigFile)
                                    good + "x"})
         EXPECT_FALSE(parseSigFile(bad.c_str(), bad.size(), ver, sizeof(ver), sig)) << bad;
     EXPECT_FALSE(parseSigFile(good.c_str(), good.size(), ver, 6, sig));  // version does not fit
+}
+
+TEST(UpdateApiTest, BetaSigFile)
+{
+    char ver[kVersionMax + 1];
+    uint8_t sig[64];
+    const std::string good = std::string("0.16.0-beta.12:") + kHex;
+    EXPECT_TRUE(parseSigFile(good.c_str(), good.size(), ver, sizeof(ver), sig));
+    EXPECT_STREQ(ver, "0.16.0-beta.12");
+    // 15 characters are signed (OafeSig signedMessage, tools/sign_release.py VERSION_MAX): a longer version is refused.
+    const std::string longest = std::string("0.16.10-beta.10:") + kHex;
+    EXPECT_TRUE(parseSigFile(longest.c_str(), longest.size(), ver, sizeof(ver), sig));
+    for (const char *v : {"0.16.10-beta.100", "999.999.999-beta.999"})
+    {
+        const std::string tooLong = std::string(v) + ":" + kHex;
+        EXPECT_FALSE(parseSigFile(tooLong.c_str(), tooLong.size(), ver, sizeof(ver), sig)) << v;
+    }
+    EXPECT_EQ(versionAllowed("0.16.0-beta.2", "0.16.0-beta.1", false), Allow::Ok);
+    EXPECT_EQ(versionAllowed("0.16.0", "0.16.0-beta.3", false), Allow::Ok);
+    EXPECT_EQ(versionAllowed("0.16.0-beta.3", "0.16.0", false), Allow::NotNewer);  // back to a beta: confirm
+    EXPECT_EQ(versionAllowed("0.15.0", "0.16.0-beta.1", false), Allow::NotNewer);  // Beta -> Stable never auto-downgrades
+    EXPECT_EQ(versionAllowed("0.15.0", "0.16.0-beta.1", true), Allow::Ok);
 }
 
 TEST(UpdateApiTest, RollbackRule)

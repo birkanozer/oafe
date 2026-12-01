@@ -67,6 +67,8 @@ TEST(UiLevelTest, LevelRowOnlyWhenBuilt)
     u.turn(1);
     EXPECT_TRUE(u.inv("Motors"));
     u.turn(1);
+    EXPECT_TRUE(u.inv("System"));
+    u.turn(1);
     EXPECT_TRUE(u.inv("Back"));
 }
 

@@ -1,6 +1,6 @@
 # Porting OAFE to a new board
 
-*This page mirrors [docs/porting-a-board.md](https://github.com/birkanozer/oae-firmware/blob/dev/docs/porting-a-board.md) in the repository.*
+*This page mirrors [docs/porting-a-board.md](https://github.com/birkanozer/oafe/blob/dev/docs/porting-a-board.md) in the repository.*
 
 Step-by-step for a person or an LLM working alone: add a controller board (a 32-bit 3D printer board) or a bridge +
 camera board (ESP32-S3). Follow it in order; every file name is exact. The worked example is the MKS Robin E3 v1.1,
@@ -95,7 +95,7 @@ same size.
 ### A7. Docs
 
 [Supported Boards](Supported-Boards) and the README's "Supported boards" table (status "Built, not tested"), [Configuration](Configuration) if a
-new option appeared, `CHANGELOG.md` [Unreleased]. [docs/wiring.md](https://github.com/birkanozer/oae-firmware/blob/dev/docs/wiring.md) stays the Robin E3's wiring: for a new board the
+new option appeared, `CHANGELOG.md` [Unreleased]. [docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md) stays the Robin E3's wiring: for a new board the
 pins file header is its wiring note until someone wires one up (then add a section).
 
 ### A8. Bench test (with the user, board on its supply)
@@ -113,7 +113,10 @@ With motors (one at a time, low current first, mount free to move):
 7. Each axis jogs both ways from the LCD and the phone; direction right (else `<AXIS>_INVERT_DIR`).
 8. STOP from the LCD, the phone and `:Q#` halts every axis at once.
 9. Tracking runs at the right rate (RA steps/deg, `:XGR#`); a GoTo arrives; the software limits stop RA and DEC.
-10. Drivers stay cool after 30 minutes at run current. Then set the status to "Under testing" and report.
+10. Drivers stay cool after 30 minutes at run current.
+
+Report every step in an issue with the "Board report" template (`.github/ISSUE_TEMPLATE/board-report.md`): it is
+the evidence for the status moves in [Supported Boards](Supported-Boards#how-a-board-gets-on-the-list-and-moves-up) ("How a board gets on the list and moves up").
 
 ## Part B: a bridge + camera board
 
@@ -140,7 +143,7 @@ With motors (one at a time, low current first, mount free to move):
 - A2: `BOARD_STM32_MKS_ROBIN_E3 3001`. A3: `boards/STM32_MKS_ROBIN_E3/pins_MKS_ROBIN_E3.hpp` (X -> RA, Y -> DEC,
   Z -> AZ, E -> ALT, ULN2003 groups for a fallback focus, supply sense on PA1). A4:
   `Configuration_local_examples/Configuration_local_robin_e3.hpp`. A5: `[env:robin_e3]` (`SERIAL_UART_INSTANCE=1` and
-  `PIN_SERIAL_RX/TX` keep `Serial` on USART1, `ENABLE_HWSERIAL2` gives `Serial2` for the bridge). A7: [docs/wiring.md](https://github.com/birkanozer/oae-firmware/blob/dev/docs/wiring.md).
+  `PIN_SERIAL_RX/TX` keep `Serial` on USART1, `ENABLE_HWSERIAL2` gives `Serial2` for the bridge). A7: [docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md).
 
 ## Checklist
 
@@ -153,4 +156,6 @@ With motors (one at a time, low current first, mount free to move):
 - [ ] Env in `platformio.ini` and in `tools/build_boards.sh`; it builds; `bash tools/gate.sh` passes; `robin_e3` size unchanged.
 - [ ] [Supported Boards](Supported-Boards), README table, [Configuration](Configuration) (new options), `CHANGELOG.md` updated.
 - [ ] Nothing copied from GPL firmware; no backup overwritten; nothing flashed without the supply.
-- [ ] Bench test (A8) before the status leaves "Built, not tested".
+- [ ] Bench test (A8), reported in a "Board report" issue, before the status leaves "Built, not tested".
+- [ ] Moving to "Under testing": the board's line in `tools/release_matrix.txt`; `bash tools/build_release.sh` builds it
+  and its image passes the leak scan.

@@ -4,7 +4,7 @@
 # A board env added to firmware/robin/platformio.ini goes into BOARDS below.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-pio="$root/.venv/Scripts/pio.exe"
+. "$root/tools/pio_env.sh"
 BOARDS=(skr_mini_e3_v2 skr_mini_e3_v1_2 robin_nano_v3)
 cd "$root/firmware/robin"
 for env in "${BOARDS[@]}"; do

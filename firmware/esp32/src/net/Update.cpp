@@ -1,6 +1,7 @@
 #include "net/Update.hpp"
 
 #include <Arduino.h>
+#include <Preferences.h>
 #include <Update.h>
 #include <esp_crt_bundle.h>
 #include <esp_http_client.h>
@@ -24,6 +25,7 @@
 #include "core/Version.hpp"
 #include "hw/Catalog.hpp"
 #include "net/Http.hpp"
+#include "net/Log.hpp"
 #include "net/NetView.hpp"
 #include "net/Outbound.hpp"
 
@@ -70,6 +72,14 @@ void setProgress(uint32_t got, uint32_t total)
     st.got   = got;
     st.total = total;
     portEXIT_CRITICAL(&lock);
+}
+
+// The update channel (NVS "oae"/"updch": 0 Stable, 1 Beta), read at begin(), written by setChannel().
+std::atomic<uint8_t> channelNow{0};
+
+updapi::Channel chan()
+{
+    return channelNow.load() == 1 ? updapi::Channel::Beta : updapi::Channel::Stable;
 }
 
 void setLatest(const char *tag)
@@ -239,10 +249,12 @@ esp_err_t upload(httpd_req_t *req)
         return refuse(req, 0, "403 Forbidden", "{\"ok\":false,\"error\":\"origin\"}");
     if (rebooting)
         return refuse(req, 0, "503 Service Unavailable", "{\"ok\":false,\"error\":\"busy\"}");
+    if (!kBridgeOfficial)  // a custom build: an official image would replace its configuration; USB only
+        return refuse(req, 0, "409 Conflict", "{\"ok\":false,\"error\":\"custom\"}");
     if (!netview::mountQuiet())  // a mount moving or being driven is not rebooted under its clients
         return refuse(req, 0, "409 Conflict", "{\"ok\":false,\"error\":\"mount busy\"}");
 
-    char query[220], target[8], sigText[2 * imagesig::kSigLen + 16], version[12], down[4] = "";
+    char query[220], target[8], sigText[2 * imagesig::kSigLen + 32], version[updapi::kVersionMax + 1], down[4] = "";
     uint8_t sig[imagesig::kSigLen];
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
         httpd_query_key_value(query, "target", target, sizeof(target)) != ESP_OK)
@@ -321,7 +333,7 @@ esp_err_t upload(httpd_req_t *req)
 // JSON: only the release's tag and its two assets (the image and its .sig).
 enum class Job : uint8_t { Check, AutoCheck, Install };  // AutoCheck: the loop's background check, silent on the page
 Job job;
-char jobTag[16];        // Install: the tag, "" for the latest
+char jobTag[updapi::kTagCap];  // Install: the tag, "" for the latest
 bool jobDown = false;   // Install: an image not newer than this bridge is allowed (the page confirmed)
 
 struct Req
@@ -423,7 +435,8 @@ const char *fetchUrl(const char *url, uint8_t *buf, size_t cap, Sink &sink)
 namespace
 {
 
-// The newest vX.Y.Z among the releases Atom feed's tag links (core/UpdateApi TagScan). nullptr on success.
+// The newest release of the channel among the releases Atom feed's tag links (core/UpdateApi TagScan; the feed lists
+// pre-releases too). nullptr on success.
 constexpr size_t kFeedMax = 65536;  // the feed holds the last 10 releases; more is not read
 const char *feedTag(char *tag, size_t cap)
 {
@@ -435,7 +448,7 @@ const char *feedTag(char *tag, size_t cap)
     const int s = open(r, url, true, len);
     if (s != 200)
         return httpError(s);
-    updapi::TagScan scan;
+    updapi::TagScan scan(chan());
     char piece[512];
     size_t total = 0;
     for (int n; total < kFeedMax && (n = esp_http_client_read(r.c, piece, sizeof(piece))) > 0; total += static_cast<size_t>(n))
@@ -448,6 +461,8 @@ const char *feedTag(char *tag, size_t cap)
 // nullptr on success.
 const char *latestTag(char *tag, size_t cap)
 {
+    if (chan() == updapi::Channel::Beta)  // /releases/latest never names a pre-release: the feed has both kinds
+        return feedTag(tag, cap);
     char url[128];
     if (!updapi::latestUrl(cfg::kReleaseRepo, url, sizeof(url)))
         return "internal";
@@ -463,6 +478,18 @@ const char *latestTag(char *tag, size_t cap)
     return feedTag(tag, cap);
 }
 
+}  // namespace
+
+const char *lookupLatestTag(char *tag, size_t cap)
+{
+    const char *err = latestTag(tag, cap);
+    if (!err)
+        setLatest(tag);
+    return err;
+}
+
+namespace
+{
 const char *fetchSig(const char *tag, uint8_t sig[imagesig::kSigLen], char *version, size_t cap)
 {
     char url[192], name[48];
@@ -544,7 +571,7 @@ updapi::OnlineTimer autoTimer(cfg::kUpdateCheckMs, cfg::kUpdateRetryMs, cfg::kUp
 
 void ghTask(void *)
 {
-    char tag[16];
+    char tag[updapi::kTagCap];
     const char *err   = nullptr;
     const bool silent = job == Job::AutoCheck;  // the page's phase and error stay as they were
     if (!silent)
@@ -554,19 +581,19 @@ void ghTask(void *)
     else if ((err = latestTag(tag, sizeof(tag))) == nullptr)
         setLatest(tag);
     uint8_t sig[imagesig::kSigLen];
-    char version[12];
+    char version[updapi::kVersionMax + 1];
     if (!err && job == Job::Install && (err = fetchSig(tag, sig, version, sizeof(version))) == nullptr &&
         (err = fetchImage(tag, sig, version)) == nullptr)
     {
-        Serial.printf("update: %s signed and selected, reboot once the mount is quiet\n", tag);
+        blog::printf("update: %s signed and selected, reboot once the mount is quiet\n", tag);
         scheduleReboot();
     }
     if (!silent)
         setPhase(err ? updapi::Phase::Failed : job == Job::Check ? updapi::Phase::Idle : updapi::Phase::Done, err);
     if (err)
-        Serial.printf("update: %s %s failed: %s\n", job == Job::Install ? "install" : "check", jobTag[0] ? jobTag : "latest", err);
+        blog::printf("update: %s %s failed: %s\n", job == Job::Install ? "install" : "check", jobTag[0] ? jobTag : "latest", err);
     else if (silent)
-        Serial.printf("update: background check: latest %s\n", tag);
+        blog::printf("update: background check (%s): latest %s\n", updapi::channelName(chan()), tag);
     outbound::give();
     busy = false;
     if (silent)
@@ -577,30 +604,30 @@ void ghTask(void *)
     vTaskDelete(nullptr);
 }
 
-esp_err_t command(httpd_req_t *req)
+// Starts a GitHub check or install (the page's POST and the USB console): nullptr when started, else the refusal
+// code; *status gets its HTTP status line.
+const char *startJob(updapi::Cmd c, const char *tag, bool down, const char **status)
 {
-    char body[80], tag[16] = "";
-    const int n = http::readPost(req, body, sizeof(body));
-    if (n < 0)
-        return ESP_FAIL;
-    bool down           = false;
-    const updapi::Cmd c = updapi::parseCmd(body, static_cast<size_t>(n), tag, sizeof(tag), down);
-    if (c == updapi::Cmd::Invalid)
-        return reply(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
+    *status = "409 Conflict";
     if (rebooting)
-        return reply(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"busy\"}");
+    {
+        *status = "503 Service Unavailable";
+        return "busy";
+    }
+    if (c != updapi::Cmd::Check && !kBridgeOfficial)  // a custom build installs nothing over WiFi (USB only)
+        return "custom";
     if (netview::read().staIp == 0)  // the access point has no way out: only a joined hotspot reaches GitHub
-        return reply(req, "409 Conflict", "{\"ok\":false,\"error\":\"offline\"}");
+        return "offline";
     if (c != updapi::Cmd::Check && !netview::mountQuiet())
-        return reply(req, "409 Conflict", "{\"ok\":false,\"error\":\"mount busy\"}");
+        return "mount busy";
     if (c != updapi::Cmd::Check && catalog::uploading())  // the reboot would cut it (a build resumes after one)
-        return reply(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
+        return "busy";
     if (!claim())
-        return reply(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
+        return "busy";
     if (!outbound::take())  // the planes fetch holds the one outbound HTTPS socket
     {
         busy = false;
-        return reply(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
+        return "busy";
     }
     job = c == updapi::Cmd::Check ? Job::Check : Job::Install;
     std::strcpy(jobTag, c == updapi::Cmd::Tag ? tag : "");
@@ -608,12 +635,90 @@ esp_err_t command(httpd_req_t *req)
     if (xTaskCreatePinnedToCore(ghTask, "oafe_gh", cfg::kGhStackBytes, nullptr, 1, nullptr, 0) != pdPASS)
     {
         outbound::give();
-        busy = false;
-        return reply(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"memory\"}");
+        busy    = false;
+        *status = "500 Internal Server Error";
+        return "memory";
     }
-    return reply(req, "202 Accepted", "{\"ok\":true}");
+    *status = "202 Accepted";
+    return nullptr;
+}
+
+esp_err_t command(httpd_req_t *req)
+{
+    char body[96], tag[updapi::kTagCap] = "";
+    const int n = http::readPost(req, body, sizeof(body));
+    if (n < 0)
+        return ESP_FAIL;
+    bool down           = false;
+    updapi::Channel ch  = updapi::Channel::Stable;
+    const updapi::Cmd c = updapi::parseCmd(body, static_cast<size_t>(n), tag, sizeof(tag), down, &ch);
+    if (c == updapi::Cmd::Invalid)
+        return reply(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
+    if (c == updapi::Cmd::SetChannel)
+    {
+        setChannel(ch);
+        return reply(req, "200 OK", "{\"ok\":true}");
+    }
+    const char *status = nullptr;
+    const char *err    = startJob(c, tag, down, &status);
+    if (!err)
+        return reply(req, status, "{\"ok\":true}");
+    char out[48];
+    std::snprintf(out, sizeof(out), "{\"ok\":false,\"error\":\"%s\"}", err);
+    return reply(req, status, out);
 }
 }  // namespace
+
+void begin()
+{
+    Preferences p;
+    if (p.begin("oae", true))
+    {
+        channelNow = p.getUChar("updch", 0) == 1 ? 1 : 0;
+        p.end();
+    }
+}
+
+updapi::Channel channel()
+{
+    return chan();
+}
+
+void setChannel(updapi::Channel c)
+{
+    const uint8_t v = c == updapi::Channel::Beta ? 1 : 0;
+    if (channelNow.exchange(v) == v)
+        return;
+    Preferences p;
+    if (p.begin("oae", false))
+    {
+        p.putUChar("updch", v);
+        p.end();
+    }
+    setLatest("");  // the other channel's latest is not known yet: the next check finds it
+    blog::printf("update: channel %s\n", updapi::channelName(c));
+}
+
+const char *consoleStart(bool install, bool down)
+{
+    const char *status = nullptr;
+    startMs            = nowMs();
+    return startJob(install ? updapi::Cmd::Latest : updapi::Cmd::Check, "", down, &status);
+}
+
+void statusText(char *out, size_t cap)
+{
+    portENTER_CRITICAL(&lock);
+    updapi::Status s = st;
+    portEXIT_CRITICAL(&lock);
+    s.internet  = netview::read().staIp != 0;
+    s.quiet     = netview::mountQuiet();
+    s.rebooting = rebooting;
+    s.channel   = chan();
+    s.official  = kBridgeOfficial;
+    if (!updapi::statusJson(s, kCurrent, out, cap) && cap)
+        out[0] = '\0';
+}
 
 esp_err_t handle(httpd_req_t *req)
 {
@@ -633,6 +738,8 @@ bool newerRelease(char *tag, size_t cap)
     portENTER_CRITICAL(&lock);
     char latest[sizeof(st.latest)];
     std::memcpy(latest, st.latest, sizeof(latest));
+    if (latest[0] == 'v')
+        std::memmove(latest, latest + 1, sizeof(latest) - 1);
     portEXIT_CRITICAL(&lock);
     updapi::Version a{}, b{};
     const bool newer = updapi::parseVersion(latest, std::strlen(latest), a) &&
@@ -680,7 +787,9 @@ esp_err_t get(httpd_req_t *req)
     s.internet  = netview::read().staIp != 0;
     s.quiet     = netview::mountQuiet();
     s.rebooting = rebooting;
-    char out[256];
+    s.channel   = chan();
+    s.official  = kBridgeOfficial;
+    char out[320];
     if (!updapi::statusJson(s, kCurrent, out, sizeof(out)))
         return http::sendJson(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"internal\"}");
     return http::sendJson(req, "200 OK", out);

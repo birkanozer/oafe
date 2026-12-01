@@ -56,6 +56,17 @@ SettingRow kRows[] = {
     {S::DecBacklash, I::MotBacklash, T::Int, 0, 2000, 0, "decbl", "st", M, 0, 1},
     {S::AzBacklash, I::MotBacklash, T::Int, 0, 9999, 0, "azbl", "st", M, 0, 2},
     {S::AltBacklash, I::MotBacklash, T::Int, 0, 9999, 0, "altbl", "st", M, 0, 4},
+    // RA software limits, 0.01 h (the board puts its configured values in as defaults).
+    {S::RaLimitL, I::LimLeft, T::Int, 100, 900, 500, "raliml", "h", M, 2, 0},
+    {S::RaLimitR, I::LimRight, T::Int, 100, 900, 700, "ralimr", "h", M, 2, 0},
+    {S::RaTrackLimit, I::LimTrack, T::Int, 100, 900, 675, "ratrklim", "h", M, 2, 0},
+    {S::RaPhysLimit, I::LimPhys, T::Int, 100, 900, 700, "raphys", "h", M, 2, 0},
+    // DEC software limits, degrees from home (mirrored from the mount)
+    {S::DecLimitUp, I::LimUp, T::Int, 1, 180, 135, "declimu", "deg", M, 0, 1},
+    {S::DecLimitDown, I::LimDown, T::Int, 1, 180, 135, "declimd", "deg", M, 0, 1},
+    {S::TrackOnBoot, I::TrackBootRow, T::Bool, 0, 1, 0, "trackboot", "", SettingGroup::System},
+    {S::KnobInvert, I::KnobInvRow, T::Bool, 0, 1, 0, "knobinv", "", SettingGroup::System},
+    {S::MpuOn, I::MpuRow, T::Bool, 0, 1, 1, "mpu", "", SettingGroup::System},
 };
 
 static_assert(sizeof(kRows) / sizeof(kRows[0]) == static_cast<unsigned>(SettingId::Count), "kRows must match SettingId");
@@ -119,7 +130,7 @@ const char *settingChoice(SettingId id, int v, Lang lang)
     const TextId label = settingRow(id).label;
     if (label == TextId::MotChop)
         return uiText(v ? TextId::MotSpread : TextId::MotStealth, lang);
-    if (label == TextId::MotInvert)
+    if (label == TextId::MotInvert || settingRow(id).type == SettingType::Bool)
         return uiText(v ? TextId::On : TextId::Off, lang);
     switch (id)
     {

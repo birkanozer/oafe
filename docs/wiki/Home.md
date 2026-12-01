@@ -12,7 +12,7 @@ guide and take stacked images from a phone, or from the board's own small screen
 ## Start here
 
 1. [Hardware](Hardware): parts, wiring and the safety rules (the link cable carries 15 V and is **not USB**).
-2. Install: the [Installer](Installer) (one command on Windows, macOS and Linux) or the
+2. Install: the [Installer](Installer) (one command on Windows and native Linux; macOS not tested) or the
    [Manual Installation](Manual-Installation).
 3. [Onboarding](Onboarding): first power-up to the first GoTo and the first photo, and the first-night checklist.
 
@@ -24,7 +24,8 @@ guide and take stacked images from a phone, or from the board's own small screen
   alignment, guiding, autofocus.
 - [Star Catalog](Star-Catalog): the plate-solving catalog on the SD card.
 - [Field Reference](Field-Reference): every field and setting, its meaning, unit, range and default.
-- [Updates](Updates): signed bridge updates from the phone, Robin updates, releases.
+- [Updates](Updates): signed bridge updates from the phone, Robin updates, channels, releases.
+- [Advanced Usage](Advanced-Usage): the bridge's USB console with the Robin link connected (read its power warning first).
 - [Troubleshooting](Troubleshooting) and [FAQ](FAQ).
 - [Glossary](Glossary): dark frame, backlash, plate solving, guiding, polar alignment, gain, FITS, LX200...
 
@@ -36,4 +37,4 @@ guide and take stacked images from a phone, or from the board's own small screen
 - [Adding a Language](Adding-a-Language): the phone page and the LCD.
 - [Contributing](Contributing): the rules, the gate, the project layout and how these pages and pictures are made.
 
-The project's code, releases and README: [birkanozer/oae-firmware](https://github.com/birkanozer/oae-firmware).
+The project's code, releases and README: [birkanozer/oafe](https://github.com/birkanozer/oafe).

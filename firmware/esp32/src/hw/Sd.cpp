@@ -1,3 +1,5 @@
+#include "net/Log.hpp"
+#include "hw/RobinUpdate.hpp"
 #include "hw/Sd.hpp"
 
 #include <Arduino.h>
@@ -134,7 +136,7 @@ esp_err_t mount(bool formatIfNoFat)
     if (e != ESP_OK)
     {
         card = nullptr;
-        Serial.printf("sd: mount: %s\n", esp_err_to_name(e));
+        blog::printf("sd: mount: %s\n", esp_err_to_name(e));
     }
     return e;  // ESP_FAIL: the card answered but holds no FAT that mounts; anything else: card or driver error
 }
@@ -192,7 +194,7 @@ void checkCard()
     portENTER_CRITICAL(&lock);
     std::memcpy(checkJson, json, sizeof(checkJson));
     portEXIT_CRITICAL(&lock);
-    Serial.printf("sd: check: %d created, %d moved aside, %d temp removed, %d unstacked, %d errors (%lu ms)\n", r.created,
+    blog::printf("sd: check: %d created, %d moved aside, %d temp removed, %d unstacked, %d errors (%lu ms)\n", r.created,
                   r.renamed, r.removed, r.unstacked, r.errors, static_cast<unsigned long>(millis() - t0));
     catalog::onMount();
 }
@@ -285,7 +287,7 @@ void writeCapture()
     }
     std::free(buf);
     const uint32_t freeMb = ok ? freeMB() : 0;
-    Serial.printf("sd: capture %s %s, %u bytes, sd stack left %u\n", path, ok ? "saved" : "FAILED",
+    blog::printf("sd: capture %s %s, %u bytes, sd stack left %u\n", path, ok ? "saved" : "FAILED",
                   static_cast<unsigned>(len), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
     portENTER_CRITICAL(&lock);
     if (ok)
@@ -301,7 +303,7 @@ void probe()
     {
         if (sdmmc_get_status(card) == ESP_OK)
             return;
-        Serial.println("sd: card gone");
+        blog::printf("sd: card gone\n");
         unmount();
         seen     = false;
         noFat    = false;
@@ -315,7 +317,7 @@ void probe()
     {
         if (seen)
         {
-            Serial.println("sd: card gone");
+            blog::printf("sd: card gone\n");
             seen     = false;
             noFat    = false;
             fatFails = 0;
@@ -336,7 +338,7 @@ void probe()
     const esp_err_t e = mount(false);
     fatFails          = e == ESP_FAIL ? fatFails + 1 : 0;
     noFat             = fatFails >= kNoFatTries;  // until then (and on other errors) it retries on the next probe
-    Serial.printf("sd: card %lu MB, %s\n", static_cast<unsigned long>(bytesToMB(cardBytes)),
+    blog::printf("sd: card %lu MB, %s\n", static_cast<unsigned long>(bytesToMB(cardBytes)),
                   e == ESP_OK ? "mounted" : noFat ? "no FAT" : "mount failed");
     if (e == ESP_OK)
         checkCard();
@@ -370,13 +372,13 @@ void format()
         {
             card = nullptr;
             ok   = false;
-            Serial.println("sd: format: remount failed, card released by the IDF");
+            blog::printf("sd: format: remount failed, card released by the IDF\n");
         }
         else
         {
             ok = e == ESP_OK;
             if (!ok)
-                Serial.printf("sd: format: %s\n", esp_err_to_name(e));
+                blog::printf("sd: format: %s\n", esp_err_to_name(e));
         }
     }
     const uint32_t freeMb = ok ? freeMB() : 0;
@@ -388,7 +390,7 @@ void format()
     }
     noFat    = false;
     fatFails = 0;
-    Serial.printf("sd: format %s\n", ok ? "done" : "FAILED");
+    blog::printf("sd: format %s\n", ok ? "done" : "FAILED");
     if (ok)
         checkCard();  // the empty card gets its folders
     else
@@ -533,7 +535,8 @@ esp_err_t postFormat(httpd_req_t *req)
     portEXIT_CRITICAL(&lock);
     // Parsed outside the lock. busy cannot turn true meanwhile (only this task sets it); a card pulled meanwhile makes
     // the format fail, which it reports.
-    switch (sdFormatVerdict(body, static_cast<size_t>(got), s.present, s.busy, captureActive() || session::busy() || session::fileBusy() || catalog::busy()))
+    switch (sdFormatVerdict(body, static_cast<size_t>(got), s.present, s.busy, captureActive() || session::busy() || session::fileBusy() || catalog::busy() ||
+                                                                         robinfw::busy()))
     {
     case SdFormatVerdict::BadRequest:
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");

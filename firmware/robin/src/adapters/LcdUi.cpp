@@ -10,6 +10,7 @@
     #include "U8g2Canvas.hpp"
     #include "UiMountAdapter.hpp"
     #include "EPROMStore.hpp"
+    #include "LoaderLink.hpp"
     // Every LCD language; only the tables named by OAFE_LCD_LANG1 / OAFE_LCD_LANG2 are referenced, so only they are linked.
     #include "core/ui/lang/de.hpp"
     #include "core/ui/lang/en.hpp"
@@ -39,6 +40,7 @@ core::SettingsStoreLatch settingsLatch;  // the block last stored (or seen at bo
 core::NetStatus net{};
     #if USE_GYRO_LEVEL == 1
 LevelAdapter level;
+bool mpuWasOn = true;  // Settings > System > MPU-6050 as last seen
     #endif
 static_assert(core::UiSettings::kStoreBytes <= EEPROMStore::UI_SETTINGS_BYTES, "LCD Settings block outgrew its EEPROM slot");
 }  // namespace
@@ -71,9 +73,28 @@ namespace langs
 using namespace core::lang;
 using ::none;
 static_assert(isLang(OAFE_LCD_LANG1), "OAFE_LCD_LANG1 must name a language (en, tr, fr, de, es)");
-constexpr const core::LangTable *kFirst  = lcdTable(OAFE_LCD_LANG1);
-constexpr const core::LangTable *kSecond = lcdTable(OAFE_LCD_LANG2);
+// In the Language row's order: LANG1 and LANG2 keep slots 0 and 1 (a stored Language value survives an update from a
+// two-language build); official images link all five (Configuration_adv.hpp defaults). LANG2 none keeps a
+// one-language build (LANG3..5 are ignored then).
+constexpr bool kMore = isLang(OAFE_LCD_LANG2);
+constexpr const core::LangTable *kTables[core::kMaxLcdLangs] = {lcdTable(OAFE_LCD_LANG1), lcdTable(OAFE_LCD_LANG2),
+                                                                kMore ? lcdTable(OAFE_LCD_LANG3) : nullptr,
+                                                                kMore ? lcdTable(OAFE_LCD_LANG4) : nullptr,
+                                                                kMore ? lcdTable(OAFE_LCD_LANG5) : nullptr};
 }  // namespace langs
+
+// The board's name on the boot splash and Settings > System.
+    #if BOARD == BOARD_STM32_MKS_ROBIN_E3
+constexpr const char *kBoardName = "MKS Robin E3";
+    #elif BOARD == BOARD_STM32_BTT_SKR_MINI_E3_V2
+constexpr const char *kBoardName = "SKR Mini E3 V2";
+    #elif BOARD == BOARD_STM32_BTT_SKR_MINI_E3_V1_2
+constexpr const char *kBoardName = "SKR Mini E3 V1.2";
+    #elif BOARD == BOARD_STM32_MKS_ROBIN_NANO_V3
+constexpr const char *kBoardName = "MKS Robin Nano V3";
+    #else
+constexpr const char *kBoardName = "OAFE board";
+    #endif
 
     #if USE_GYRO_LEVEL == 1
 // A level run's move, through the same calls as the LCD's Adjust step moves, Set RA home and STOP.
@@ -169,6 +190,33 @@ void setMotorRowDefaults()
     #if ALT_BACKLASH_DEFAULT != 0
     core::setRowDefault(core::SettingId::AltBacklash, ALT_BACKLASH_DEFAULT, 9999);
     #endif
+    // The user's setup rows: this build's values are the first-boot defaults (docs/configuration.md).
+    core::setRowDefault(core::SettingId::RaLimitL, static_cast<int>(lroundf(RA_LIMIT_LEFT * 100.0f)), 900);
+    core::setRowDefault(core::SettingId::RaLimitR, static_cast<int>(lroundf(RA_LIMIT_RIGHT * 100.0f)), 900);
+    core::setRowDefault(core::SettingId::RaTrackLimit, static_cast<int>(lroundf(RA_TRACKING_LIMIT * 100.0f)), 900);
+    // The ring end can only go down from the configured mechanics (as the motor currents): a longer one needs a rebuild.
+    core::setRowDefault(core::SettingId::RaPhysLimit, static_cast<int>(lroundf(RA_PHYSICAL_LIMIT * 100.0f)),
+                        static_cast<int>(lroundf(RA_PHYSICAL_LIMIT * 100.0f)));
+    core::setRowDefault(core::SettingId::DecLimitUp, static_cast<int>(lroundf(DEC_LIMIT_UP)), 180);
+    core::setRowDefault(core::SettingId::DecLimitDown, static_cast<int>(lroundf(DEC_LIMIT_DOWN)), 180);
+    core::setRowDefault(core::SettingId::TrackOnBoot, TRACK_ON_BOOT == 1 ? 1 : 0, 1);
+    core::setRowDefault(core::SettingId::KnobInvert, ENCODER_INVERT ? 1 : 0, 1);
+    #if USE_GYRO_LEVEL == 1
+    core::setRowDefault(core::SettingId::MpuOn, 1, 1);
+    #else
+    core::setRowDefault(core::SettingId::MpuOn, 0, 0);  // no sensor code in this build: the row is not offered
+    #endif
+}
+
+// The setup rows that live in the mount's runtime variables, copied there each pass (plain stores, outside the stepper
+// interrupt): the RA limits, in hours, the GoTo window and the tracking limit clamped to the ring's end.
+void applySetupRows()
+{
+    const core::UiSettings &s = ui.settings();
+    const core::RaLimits r    = core::clampRaLimits(s.get(core::SettingId::RaLimitL), s.get(core::SettingId::RaLimitR),
+                                                 s.get(core::SettingId::RaTrackLimit), s.get(core::SettingId::RaPhysLimit));
+    mount.setRaLimits(r.left / 100.0f, r.right / 100.0f, r.tracking / 100.0f, r.physical / 100.0f);
+    knob.setInvert(s.get(core::SettingId::KnobInvert) != 0);
 }
 
 // Loads the stored Settings block into the UI; a failed read means defaults. Returns the supply volts to apply, 0 = none.
@@ -190,7 +238,10 @@ int loadStoredSettings()
 
 void lcdUiSetup()
 {
-    core::setLcdLanguages(langs::kFirst, langs::kSecond);  // before the stored block loads (the Language row's range)
+    core::setLcdLanguages(langs::kTables, core::kMaxLcdLangs);  // before the stored block loads (the Language row's range)
+    #if defined(ARDUINO_ARCH_STM32)
+    ui.setFirmware(oafeFirmwareVersion(), kBoardName, oafeFirmwareOfficial());
+    #endif
     canvas.begin();
     knob.begin();
     adapter.begin();
@@ -201,6 +252,12 @@ void lcdUiSetup()
     const int volts = loadStoredSettings();
     if (volts != 0)
         mount.applySupplyVoltage(static_cast<uint8_t>(volts));  // the stored voltage wins over SUPPLY_VOLTAGE
+    applySetupRows();
+}
+
+bool lcdUiTrackOnBoot()
+{
+    return ui.settings().get(core::SettingId::TrackOnBoot) != 0;
 }
 
 void lcdUiReloadSettings()
@@ -220,8 +277,15 @@ void lcdUiUpdate()
     core::expireNet(net, now);
     snap.net = net;
     #if USE_GYRO_LEVEL == 1
-    applyLevel(level.update(now, snap, ui.settings()));
-    level.fill(snap);
+    const bool mpu = ui.settings().get(core::SettingId::MpuOn) != 0;  // Off: no Level page, no sensor runs (startup homing too)
+    if (mpu)
+    {
+        applyLevel(level.update(now, snap, ui.settings()));
+        level.fill(snap);
+    }
+    else if (mpuWasOn)
+        level.abort();  // switched off during a run: it ends here
+    mpuWasOn = mpu;
     #endif
     framePending |= ui.tick(now, snap);
 
@@ -252,6 +316,7 @@ void lcdUiUpdate()
     // The Motors rows reach the drivers here (loop context, like every TMC UART write): the mount writes only what
     // differs from what it applied, per motor and only while that motor stands still. After :XFR the defaults apply.
     mount.applyMotorConfig(core::motorConfigOf(ui.settings()));
+    applySetupRows();
 
     // Settings are stored on change only: the first pass just records them (a boot writes only an old layout, once).
     uint8_t block[core::UiSettings::kStoreBytes];
@@ -294,7 +359,8 @@ core::MountSnapshot freshSnapshot()
     core::expireNet(net, millis());
     snap.net = net;
     #if USE_GYRO_LEVEL == 1
-    level.fill(snap);
+    if (ui.settings().get(core::SettingId::MpuOn) != 0)
+        level.fill(snap);
     #endif
     return snap;
 }
@@ -370,24 +436,36 @@ void lcdUiSyncCleared()
 }
 
     #if USE_GYRO_LEVEL == 1
+// Settings > System > MPU-6050 Off: the sensor is an optional add-on, so the phone sees "no sensor" (:XLGS sensor 0,
+// its Easy start offers no levelling) and every run or calibration is refused, without a fault.
+bool mpuOn()
+{
+    return ui.settings().get(core::SettingId::MpuOn) != 0;
+}
+
 const char *lcdUiLevelStatus()
 {
-    return level.status();
+    static char off[48];
+    if (mpuOn())
+        return level.status();
+    if (core::formatLevelStatus(off, sizeof off, 0, 0.0f, 0.0f, 0, core::LevelMode::Idle, core::LevelResult::NoSensor) == 0)
+        off[0] = '\0';
+    return off;
 }
 
 bool lcdUiLevelStart(uint8_t mode)
 {
-    return levelStart(mode);
+    return mpuOn() && levelStart(mode);
 }
 
 bool lcdUiLevelCalibrate(float knownAltDeg)
 {
-    return levelCalibrate(knownAltDeg);
+    return mpuOn() && levelCalibrate(knownAltDeg);
 }
 
 bool lcdUiLevelCalibrateDec()
 {
-    return levelCalibrateDec();
+    return mpuOn() && levelCalibrateDec();
 }
 
 bool lcdUiLevelAbort()

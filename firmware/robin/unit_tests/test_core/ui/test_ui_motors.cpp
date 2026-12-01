@@ -89,7 +89,7 @@ TEST(UiMotorsTest, TableRowsAndWireFormat)
         }
         EXPECT_LE(xcl(static_cast<SettingId>(i), s).size(), 126u);  // the bridge's kReply too (127 with the '#')
     }
-    EXPECT_EQ(30, motors);
+    EXPECT_EQ(36, motors);  // + the RA (4) and DEC (2) limit rows
     EXPECT_EQ("9,I,100,707,707,707,M,racur,mA|RA Current|RA Akim|||0", xcl(SettingId::RaCurrent, s));
     EXPECT_EQ("8,I,1000,9999,8812,8812,M,rasteps,st/deg|RA Steps|RA Adim|||1", xcl(SettingId::RaSteps, s));
     EXPECT_EQ("18,E,0,1,0,0,M,decchop,|DEC Mode|DEC Mod|Stealth/Spread|Sessiz/Guclu|0", xcl(SettingId::DecChop, s));
@@ -99,7 +99,13 @@ TEST(UiMotorsTest, TableRowsAndWireFormat)
     EXPECT_EQ("36,I,0,2000,0,0,M,decbl,st|DEC Backlash|DEC Bosluk|||0", xcl(SettingId::DecBacklash, s));
     EXPECT_EQ("37,I,0,9999,0,0,M,azbl,st|AZ Backlash|AZ Bosluk|||0", xcl(SettingId::AzBacklash, s));
     EXPECT_EQ("38,I,0,9999,0,0,M,altbl,st|ALT Backlash|ALT Bosluk|||0", xcl(SettingId::AltBacklash, s));
-    EXPECT_EQ(81, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot (UI_SETTINGS_BYTES): room for 50 more rows
+    // The user's setup rows (appended): RA limits in 0.01 h, DEC limits in degrees, the System rows (phone group S).
+    EXPECT_EQ("39,I,100,900,500,500,M,raliml,h|RA Limit L|RA Sinir sol|||2", xcl(SettingId::RaLimitL, s));
+    EXPECT_EQ("41,I,100,900,675,675,M,ratrklim,h|RA Track lim|RA Takip snr|||2", xcl(SettingId::RaTrackLimit, s));
+    EXPECT_EQ("43,I,1,180,135,135,M,declimu,deg|DEC Limit up|DEC Sinir ust|||0", xcl(SettingId::DecLimitUp, s));
+    EXPECT_EQ("45,B,0,1,0,0,S,trackboot,|Start track|Basta takip|Off/On|Kapali/Acik|0", xcl(SettingId::TrackOnBoot, s));
+    EXPECT_EQ("47,B,0,1,1,1,S,mpu,|MPU-6050|MPU-6050|Off/On|Kapali/Acik|0", xcl(SettingId::MpuOn, s));
+    EXPECT_EQ(99, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot (UI_SETTINGS_BYTES): room for 41 more rows
 }
 
 TEST(UiMotorsTest, MotorConfigFollowsTheRows)

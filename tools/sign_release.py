@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Signs release images: the bridge's (docs/architecture.md section 6 "Phone updates") and every other asset, such as
-robin-firmware.bin (checked by tools/installer.py --release before it flashes).
+robin-robin_e3-firmware.bin (the app the bridge installs; the OAFE loader checks the signature again before it commits,
+docs/loader-protocol.md) and robin-robin_e3-full.bin (loader + app, checked by tools/installer.py --release).
 
 The bridge accepts a new image only with an Ed25519 signature over SHA-512("oae-bridge " + version + NUL +
-SHA-512(file)), checked against the public key built into the firmware (cfg::kReleasePubKey in
-firmware/esp32/include/BridgeConfig.hpp); the version is the image's own marker (OAFE_BRIDGE_VERSION=..., from
+SHA-512(file)), checked against the public key built into the firmware (oafe::kReleasePubKey in
+firmware/common/oafe_loader/src/OafeReleaseKey.hpp); the version is the image's own marker (OAFE_BRIDGE_VERSION=..., from
 firmware/esp32/src/core/Version.hpp), so an old image cannot pass as a new one (the bridge refuses images not newer than
 itself). The private key never enters the repo: by default it lives in ~/.oae-keys/bridge-release-ed25519.pem (or
 $OAFE_RELEASE_KEY; the older $OAE_RELEASE_KEY still works). The "oae-bridge " prefix and the ~/.oae-keys folder are kept
@@ -14,10 +15,16 @@ from before the OAFE rename: bridges in the field verify that exact prefix, and 
                                                           newline), after checking the key matches the firmware's
                                                           public key and the image's version marker
   python tools/sign_release.py verify bridge-firmware.bin checks bridge-firmware.bin.sig against the firmware's key
-  python tools/sign_release.py sign robin-firmware.bin    any other asset (no ESP header): signed over
+  python tools/sign_release.py sign robin-robin_e3-firmware.bin  any other asset (no ESP header): signed over
                                                           SHA-512("oafe-robin " + version + NUL + SHA-512(file)) for
                                                           robin-*, "oafe-asset <name> " for other names; the version is
                                                           Version.hpp's (the release tag) or --version
+  python tools/sign_release.py release vX.Y.Z [--upload]  the official release (docs/releasing.md): downloads the
+                                                          images .github/workflows/release.yml built from the tag's
+                                                          commit (gh), checks them against its SHA256SUMS and
+                                                          tools/release_matrix.txt, re-runs tools/leak_scan.py, then
+                                                          signs and verifies each as X.Y.Z in release/vX.Y.Z/;
+                                                          --upload attaches them to the existing GitHub release
   python tools/sign_release.py pubkey                     prints the public key (C array) and its SHA-256 fingerprint
   python tools/sign_release.py genkey                     creates a new key; refuses to overwrite one
 
@@ -26,13 +33,16 @@ Run it with the repo's Python: .venv/Scripts/python.exe tools/sign_release.py ..
 """
 import argparse
 import hashlib
+import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CONFIG = ROOT / "firmware" / "esp32" / "include" / "BridgeConfig.hpp"
+CONFIG = ROOT / "firmware" / "common" / "oafe_loader" / "src" / "OafeReleaseKey.hpp"  # the bridge and the loader build it in
 DEFAULT_KEY = Path(os.environ.get("OAFE_RELEASE_KEY") or os.environ.get("OAE_RELEASE_KEY")
                    or Path.home() / ".oae-keys" / "bridge-release-ed25519.pem")
 
@@ -63,7 +73,7 @@ def load_key(path):
 
 
 def firmware_public():
-    """cfg::kReleasePubKey from BridgeConfig.hpp, as 32 bytes."""
+    """cfg::kReleasePubKey from OafeReleaseKey.hpp, as 32 bytes."""
     m = re.search(r"kReleasePubKey\[32\]\s*=\s*\{([^}]*)\}", CONFIG.read_text(encoding="utf-8"))
     if not m:
         sys.exit(f"sign_release: kReleasePubKey not found in {CONFIG}")
@@ -128,16 +138,23 @@ def stm32_image_problem(data, flash_size=ROBIN_FLASH):
     return None
 
 
+# A release version: X.Y.Z (stable, tag vX.Y.Z from main) or X.Y.Z-beta.N (beta, tag vX.Y.Z-beta.N from dev).
+# At most 15 characters (VERSION_MAX): the devices sign over that many (firmware/common/oafe_loader OafeSig.cpp
+# signedMessage, bridges in the field too) and the Robin image header holds 15, so a longer version is never signed.
+VERSION_MAX = 15
+VERSION = r"(?=[0-9a-z.\-]{5,15}(?![0-9a-z.\-]))[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(?:-beta\.[0-9]{1,3})?"
+
+
 def read_sig(path):
     """(version, signature bytes) from a .sig file ("<version>:<128 hex>"); raises ValueError / OSError."""
     ver, sig_hex = Path(path).read_text(encoding="ascii").strip().split(":")
     sig = bytes.fromhex(sig_hex)
-    if len(sig) != 64 or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", ver):
+    if len(sig) != 64 or not re.fullmatch(VERSION, ver):
         raise ValueError(f"{Path(path).name} is not <version>:<128 hex>")
     return ver, sig
 
 
-VERSION_RE = re.compile(rb"OAFE_BRIDGE_VERSION=([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})\x00")
+VERSION_RE = re.compile(rb"OAFE_BRIDGE_VERSION=(" + VERSION.encode() + rb")\x00")
 
 
 def image_version(data):
@@ -153,12 +170,242 @@ def source_version():
     return m.group(1) if m else None
 
 
+def bridge(cmd, path, data, key_path, expect):
+    """sign / verify a bridge image (ESP header, version marker inside). expect: the version the image must carry."""
+    sig_path = Path(str(path) + ".sig")
+    version = image_version(data)
+    if cmd == "sign":
+        key = load_key(key_path)
+        if raw_public(key) != firmware_public():
+            sys.exit("sign_release: this key does not match kReleasePubKey in OafeReleaseKey.hpp; bridges would refuse it")
+        if version != expect:
+            sys.exit(f"sign_release: the image says {version}, expected {expect}: rebuild first")
+        sig = sign_bytes(key, data, version)
+        assert verify_bytes(firmware_public(), data, sig, version)
+        sig_path.write_text(f"{version}:{sig.hex()}\n", encoding="ascii", newline="\n")
+        return f"{sig_path}: signed {len(data)} bytes as {version}, key {fingerprint(raw_public(key))[:16]}"
+    try:
+        sig_ver, sig_hex = sig_path.read_text(encoding="ascii").strip().split(":")
+        sig = bytes.fromhex(sig_hex)
+    except (FileNotFoundError, ValueError):
+        sys.exit(f"sign_release: {sig_path} missing or not <version>:<hex>")
+    if sig_ver != version or len(sig) != 64 or not verify_bytes(firmware_public(), data, sig, version):
+        sys.exit(f"sign_release: {sig_path} does NOT verify against OafeReleaseKey.hpp's key and the image's version")
+    if expect and version != expect:
+        sys.exit(f"sign_release: {sig_path} is for version {version}, not {expect}")
+    return f"{sig_path}: good signature for {len(data)} bytes, version {version}"
+
+
+def asset(cmd, path, data, key_path, version):
+    """sign / verify a non-bridge asset (no version marker inside: the version comes from Version.hpp or --version)."""
+    sig_path = Path(str(path) + ".sig")
+    domain = asset_domain(path)
+    if domain == ROBIN_DOMAIN:
+        problem = stm32_image_problem(data)
+        if problem:
+            sys.exit(f"sign_release: {path} does not look like a Robin image: {problem}")
+    if cmd == "sign":
+        version = version or source_version()
+        if not version or not re.fullmatch(VERSION, version):
+            sys.exit(f"sign_release: version {version!r} is not X.Y.Z or X.Y.Z-beta.N (give --version)")
+        key = load_key(key_path)
+        if raw_public(key) != firmware_public():
+            sys.exit("sign_release: this key does not match kReleasePubKey in OafeReleaseKey.hpp; the installer would refuse it")
+        sig = sign_bytes(key, data, version, domain)
+        assert verify_bytes(firmware_public(), data, sig, version, domain)
+        sig_path.write_text(f"{version}:{sig.hex()}\n", encoding="ascii", newline="\n")
+        return (f"{sig_path}: signed {len(data)} bytes as {domain.decode().strip()} {version}, "
+                f"key {fingerprint(raw_public(key))[:16]}")
+    try:
+        sig_version, sig = read_sig(sig_path)
+    except (OSError, ValueError):
+        sys.exit(f"sign_release: {sig_path} missing or not <version>:<hex>")
+    if version and version != sig_version:
+        sys.exit(f"sign_release: {sig_path} is for version {sig_version}, not {version}")
+    if not verify_bytes(firmware_public(), data, sig, sig_version, domain):
+        sys.exit(f"sign_release: {sig_path} does NOT verify against OafeReleaseKey.hpp's key")
+    return f"{sig_path}: good signature for {len(data)} bytes, {domain.decode().strip()} {sig_version}"
+
+
+def sign_or_verify(cmd, path, key_path, version=None):
+    """One file. version: what a bridge image must carry (default Version.hpp's when signing) and what an asset is
+    signed as or must be signed as."""
+    data = Path(path).read_bytes()
+    if data and data[0] == 0xE9:
+        return bridge(cmd, path, data, key_path, version or (source_version() if cmd == "sign" else None))
+    return asset(cmd, path, data, key_path, version)
+
+
+# ════ release <tag>: sign the images the release workflow built (docs/releasing.md) ═══════════════════════════════════
+MATRIX = ROOT / "tools" / "release_matrix.txt"
+WORKFLOW = "release.yml"
+ARTIFACT = "release-images"  # + "-stable" / "-beta": the upload names in .github/workflows/release.yml
+SUMS = "SHA256SUMS"
+
+
+def matrix_assets(path=MATRIX, text=None):
+    """Asset names in tools/release_matrix.txt (or in its text), in order."""
+    out = []
+    for line in (Path(path).read_text(encoding="utf-8") if text is None else text).splitlines():
+        cols = line.split("#")[0].split()
+        if cols:
+            if len(cols) < 3:
+                sys.exit(f"sign_release: bad line in {path}: {line!r}")
+            if cols[2] != "-":  # built for a later line (the OAFE loader for a =combine), not released
+                out.append(cols[2])
+    return out
+
+
+def run(cmd):
+    """stdout of a command (gh, git); exits with its error text when it fails."""
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    except FileNotFoundError:
+        sys.exit(f"sign_release: {cmd[0]} not found (GitHub CLI: https://cli.github.com, then `gh auth login`)")
+    if p.returncode:
+        sys.exit(f"sign_release: {' '.join(cmd)} failed: {(p.stderr or p.stdout).strip()}")
+    return p.stdout
+
+
+def release_repo():
+    """owner/repo of the releases: OAFE_RELEASE_REPO in Configuration_bridge.hpp (what bridges download from)."""
+    text = (ROOT / "firmware" / "esp32" / "include" / "Configuration_bridge.hpp").read_text(encoding="utf-8")
+    m = re.search(r'#define OAFE_RELEASE_REPO "([^"/]+/[^"]+)"', text)
+    if not m:
+        sys.exit("sign_release: OAFE_RELEASE_REPO not found in Configuration_bridge.hpp")
+    return m.group(1)
+
+
+def tag_commit(tag):
+    """The commit the local tag points to."""
+    return run(["git", "-C", str(ROOT), "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"]).strip()
+
+
+def find_run(tag, sha, runs):
+    """The newest successful release-workflow run built from the tag's commit. A run from any other commit (a manual
+    run on a branch, an older tag) never counts."""
+    ok = [r for r in runs if r.get("conclusion") == "success" and r.get("headSha") == sha]
+    if not ok:
+        sys.exit(f"sign_release: no successful {WORKFLOW} run for {tag} ({sha[:12]}): push the tag and wait for the "
+                 f"workflow (gh run list --workflow {WORKFLOW})")
+    ok.sort(key=lambda r: (r.get("headBranch") == tag, r.get("createdAt", "")), reverse=True)
+    return ok[0]
+
+
+def check_sums(folder, assets):
+    """Every matrix asset is in the folder, nothing else is listed, and each matches SHA256SUMS. This proves the
+    download is what the workflow uploaded, nothing more: the list comes in the same artifact."""
+    folder = Path(folder)
+    try:
+        lines = (folder / SUMS).read_text(encoding="ascii").splitlines()
+    except (OSError, ValueError):
+        sys.exit(f"sign_release: {folder / SUMS} missing or unreadable")
+    sums = {}
+    for line in lines:
+        if line.strip():
+            digest, _, name = line.strip().partition("  ")
+            sums[name.strip()] = digest.lower()
+    if sorted(sums) != sorted(assets):
+        sys.exit(f"sign_release: {SUMS} lists {sorted(sums)}, tools/release_matrix.txt says {sorted(assets)}")
+    for name in assets:
+        f = folder / name
+        if not f.is_file() or hashlib.sha256(f.read_bytes()).hexdigest() != sums[name]:
+            sys.exit(f"sign_release: {name} is missing or does not match {SUMS}: not signed")
+
+
+def sign_folder(folder, version, key_path, assets, patterns=None):
+    """check_sums and the leak scan first, then sign and verify every asset as version: nothing is signed unless every
+    check passes. Returns the files to attach (images and their .sig)."""
+    import leak_scan
+    folder = Path(folder)
+    check_sums(folder, assets)
+    files = [folder / a for a in assets]
+    if leak_scan.scan_files(files + [folder / SUMS], leak_scan.machine_patterns() if patterns is None else patterns):
+        sys.exit("sign_release: tools/leak_scan.py found local data in the images: not signed (docs/releasing.md)")
+    for f in files:
+        f.with_name(f.name + ".sig").unlink(missing_ok=True)
+    for f in files:
+        print(sign_or_verify("sign", f, key_path, version))
+    for f in files:
+        print(sign_or_verify("verify", f, key_path, version))
+    return files + [f.with_name(f.name + ".sig") for f in files]
+
+
+def channel(tag):
+    """'stable' for vX.Y.Z (from main), 'beta' for vX.Y.Z-beta.N (from dev); exits on anything else."""
+    m = re.fullmatch(r"v(" + VERSION + r")", tag or "")
+    if not m:
+        sys.exit(f"sign_release: {tag!r} is not a release tag (vX.Y.Z or vX.Y.Z-beta.N)")
+    return "beta" if "-beta." in tag else "stable"
+
+
+CHANNEL_BRANCH = {"stable": "main", "beta": "dev"}
+
+
+def succeeds(cmd):
+    """True when a command (git, gh) exits 0; its output is dropped."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8").returncode == 0
+    except FileNotFoundError:
+        sys.exit(f"sign_release: {cmd[0]} not found")
+
+
+def release_notes(tag):
+    """The CHANGELOG.md section of the tag, or None (then GitHub writes notes from the commits)."""
+    try:
+        text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    m = re.search(r"^## \[" + re.escape(tag) + r"\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.S | re.M)
+    return m.group(1).strip() if m else None
+
+
+def release(tag, key_path, upload):
+    """Downloads the release workflow's images for the tag, checks them, signs them; with upload, creates the GitHub
+    release when it does not exist (a draft; a pre-release for a beta tag) and attaches them."""
+    kind = channel(tag)
+    sha = tag_commit(tag)
+    branch = CHANNEL_BRANCH[kind]
+    if not succeeds(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", sha, f"origin/{branch}"]):
+        sys.exit(f"sign_release: {tag} ({sha[:12]}) is not on origin/{branch}: {kind} tags come from {branch} "
+                 f"(git fetch origin, docs/releasing.md)")
+    repo = ["--repo", release_repo()]
+    runs = json.loads(run(["gh", "run", "list", "--workflow", WORKFLOW, "--limit", "100", "--json",
+                           "databaseId,headSha,headBranch,conclusion,event,createdAt", *repo]))
+    found = find_run(tag, sha, runs)
+    folder = ROOT / "release" / tag
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True)
+    print(f"{kind} {tag}: run {found['databaseId']} ({found.get('event')}, {sha[:12]}) -> {folder.relative_to(ROOT)}")
+    run(["gh", "run", "download", str(found["databaseId"]), "--name", f"{ARTIFACT}-{kind}", "--dir", str(folder), *repo])
+    # The tag's own matrix: the checkout may be newer (an asset added or renamed since).
+    assets = matrix_assets(text=run(["git", "-C", str(ROOT), "show", f"{sha}:tools/release_matrix.txt"]))
+    files = sign_folder(folder, tag[1:], key_path, assets)
+    cmd = ["gh", "release", "upload", tag, *[f.relative_to(ROOT).as_posix() for f in files], "--clobber", *repo]
+    if not upload:
+        print("\nSigned. Attach them (or run this again with --upload):\n  " + " ".join(cmd))
+        return
+    if not succeeds(["gh", "release", "view", tag, "--json", "tagName", *repo]):
+        notes = release_notes(tag)
+        create = ["gh", "release", "create", tag, "--verify-tag", "--draft", "--title", tag, *repo]
+        create += ["--notes", notes] if notes else ["--generate-notes"]
+        if kind == "beta":
+            create.append("--prerelease")
+        run(create)
+        print(f"created the draft {'pre-release' if kind == 'beta' else 'release'} {tag}")
+    run(cmd)
+    print(f"attached {len(files)} files to the GitHub release {tag}; publish it on GitHub (or gh release edit {tag} "
+          "--draft=false)")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["sign", "verify", "pubkey", "genkey"])
-    ap.add_argument("file", nargs="?", help="image to sign or verify")
+    ap.add_argument("cmd", choices=["sign", "verify", "release", "pubkey", "genkey"])
+    ap.add_argument("file", nargs="?", help="image to sign or verify; release: the tag (vX.Y.Z or vX.Y.Z-beta.N)")
     ap.add_argument("--key", default=str(DEFAULT_KEY), help=f"private key (default {DEFAULT_KEY})")
-    ap.add_argument("--version", help="non-bridge assets: the version to sign or expect (default Version.hpp's)")
+    ap.add_argument("--version", help="the version to sign as or expect (default when signing: Version.hpp's)")
+    ap.add_argument("--upload", action="store_true", help="release: attach the signed files to the GitHub release")
     a = ap.parse_args()
 
     if a.cmd == "genkey":
@@ -181,67 +428,15 @@ def main():
         pub = raw_public(load_key(a.key))
         print(f"kReleasePubKey[32] = {c_array(pub)};")
         print(f"fingerprint (SHA-256 of the public key): {fingerprint(pub)}")
-        print("matches BridgeConfig.hpp" if pub == firmware_public() else "DOES NOT match BridgeConfig.hpp")
+        print("matches OafeReleaseKey.hpp" if pub == firmware_public() else "DOES NOT match OafeReleaseKey.hpp")
         return
+
+    if a.cmd == "release":
+        return release(a.file, a.key, a.upload)
 
     if not a.file:
         sys.exit("sign_release: name the image file")
-    data = Path(a.file).read_bytes()
-    sig_path = Path(a.file + ".sig")
-    if not data or data[0] != 0xE9:
-        return asset(a, data, sig_path)
-
-    version = image_version(data)
-    if a.cmd == "sign":
-        key = load_key(a.key)
-        if raw_public(key) != firmware_public():
-            sys.exit("sign_release: this key does not match kReleasePubKey in BridgeConfig.hpp; bridges would refuse it")
-        if version != source_version():
-            sys.exit(f"sign_release: the image says {version}, Version.hpp says {source_version()}: rebuild first")
-        sig = sign_bytes(key, data, version)
-        assert verify_bytes(firmware_public(), data, sig, version)
-        sig_path.write_text(f"{version}:{sig.hex()}\n", encoding="ascii", newline="\n")
-        print(f"{sig_path}: signed {len(data)} bytes as {version}, key {fingerprint(raw_public(key))[:16]}")
-        return
-
-    try:
-        sig_ver, sig_hex = sig_path.read_text(encoding="ascii").strip().split(":")
-        sig = bytes.fromhex(sig_hex)
-    except (FileNotFoundError, ValueError):
-        sys.exit(f"sign_release: {sig_path} missing or not <version>:<hex>")
-    if sig_ver != version or len(sig) != 64 or not verify_bytes(firmware_public(), data, sig, version):
-        sys.exit(f"sign_release: {sig_path} does NOT verify against BridgeConfig.hpp's key and the image's version")
-    print(f"{sig_path}: good signature for {len(data)} bytes, version {version}")
-
-
-def asset(a, data, sig_path):
-    """sign / verify for a non-bridge asset (no version marker inside: the version comes from Version.hpp or --version)."""
-    domain = asset_domain(a.file)
-    if domain == ROBIN_DOMAIN:
-        problem = stm32_image_problem(data)
-        if problem:
-            sys.exit(f"sign_release: {a.file} does not look like a Robin image: {problem}")
-    if a.cmd == "sign":
-        version = a.version or source_version()
-        if not version or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", version):
-            sys.exit(f"sign_release: version {version!r} is not x.y.z (give --version)")
-        key = load_key(a.key)
-        if raw_public(key) != firmware_public():
-            sys.exit("sign_release: this key does not match kReleasePubKey in BridgeConfig.hpp; the installer would refuse it")
-        sig = sign_bytes(key, data, version, domain)
-        assert verify_bytes(firmware_public(), data, sig, version, domain)
-        sig_path.write_text(f"{version}:{sig.hex()}\n", encoding="ascii", newline="\n")
-        print(f"{sig_path}: signed {len(data)} bytes as {domain.decode().strip()} {version}, key {fingerprint(raw_public(key))[:16]}")
-        return
-    try:
-        version, sig = read_sig(sig_path)
-    except (OSError, ValueError):
-        sys.exit(f"sign_release: {sig_path} missing or not <version>:<hex>")
-    if a.version and a.version != version:
-        sys.exit(f"sign_release: {sig_path} is for version {version}, not {a.version}")
-    if not verify_bytes(firmware_public(), data, sig, version, domain):
-        sys.exit(f"sign_release: {sig_path} does NOT verify against BridgeConfig.hpp's key")
-    print(f"{sig_path}: good signature for {len(data)} bytes, {domain.decode().strip()} {version}")
+    print(sign_or_verify(a.cmd, a.file, a.key, a.version))
 
 
 if __name__ == "__main__":

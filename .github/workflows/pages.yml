@@ -1,11 +1,15 @@
 # The location hop (pages/loc.html) on GitHub Pages: https://<owner>.github.io/<repo>/loc.html.
-# One-time setup by the repo owner: Settings > Pages > Source: GitHub Actions, and allow `main` under Settings >
-# Environments > github-pages (only the default branch may deploy there at first).
+# Deploys from the default branch (dev) when pages/ or this file change, or by hand. One-time setup by the repo owner:
+# Settings > Pages > Source: GitHub Actions. Nothing else is needed when deploying from the default branch (the
+# github-pages environment allows it by default).
 name: pages
 
 on:
   push:
-    branches: [main]
+    branches: [dev]
+    paths:
+      - "pages/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions: {}

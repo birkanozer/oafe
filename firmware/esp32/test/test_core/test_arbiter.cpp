@@ -1302,3 +1302,42 @@ TEST_F(ArbiterTest, StopsCounted)
     arb.disconnect(1);  // its own end writes no STOP of a client
     EXPECT_EQ(arb.stops(), 3u);
 }
+
+// Only the bridge's own updater talks to the controller's loader: a client can neither ask the Robin to enter it
+// (:XNB#, a bridge-only :XN leaf) nor put a loader frame (0xA5 0x5A ...) on the UART inside a command.
+TEST_F(ArbiterTest, ClientsCannotReachTheLoader)
+{
+    submit(1, ":XNB#");
+    tick();
+    EXPECT_TRUE(port.writes.empty());
+    EXPECT_EQ(sink.got, (Replies{{1, "0#"}}));
+    const char frame[] = ":\xA5" "Z\x01\x01\x04" "\x00OAFE#";
+    arb.submit(2, frame, sizeof frame - 1);
+    tick();
+    client(3, ":\xA5" "ZHELLO#");  // through the framer: the 0xA5 is dropped, the rest is plain text
+    tick();
+    for (const auto &w : port.writes)
+        for (char ch : w)
+            EXPECT_NE(static_cast<uint8_t>(ch), 0xA5);
+    tick(4000);  // :ZHELLO# (unknown) ends on silence
+    submit(0, ":XNB#");  // the bridge's own command goes
+    tick();
+    EXPECT_EQ(port.writes.back(), ":XNB#");
+}
+
+// While the controller is in its loader every client command is refused at once in its own shape; nothing is queued.
+TEST_F(ArbiterTest, OfflineRefusesClients)
+{
+    arb.setOffline(true);
+    submit(1, ":GR#");
+    submit(1, ":MS#");
+    submit(1, ":Sr12:00:00#");
+    submit(1, ":Me#");  // silent: nothing to answer
+    tick();
+    EXPECT_TRUE(port.writes.empty());
+    EXPECT_EQ(sink.got, (Replies{{1, "0#"}, {1, "1Robin update#"}, {1, "0"}}));
+    arb.setOffline(false);
+    submit(1, ":GR#");
+    tick();
+    EXPECT_EQ(port.writes, (Writes{":GR#"}));
+}

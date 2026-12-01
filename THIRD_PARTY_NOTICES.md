@@ -112,7 +112,7 @@ The OpenAstroExplorer (OAE) mechanical design is by OpenAstroTech under **CC BY-
 | libgcc, libstdc++ | xtensa-esp-elf GCC | GPL-3.0 with GCC Runtime Library Exception | Free Software Foundation | compiler runtime. Linked |
 | TJpgDec (in the ESP32-S3 mask ROM, `esp32s3/rom/tjpgd.h`) | R0.01 | ChaN's free licence (`licenses/OTHER-LICENSES.txt`) | (c) 2011 ChaN | decodes the centre crop for autofocus. Code is in the chip, not in the image |
 | Mozilla CA certificate list (ESP-IDF certificate bundle, `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL`) | as ESP-IDF | MPL-2.0 (data) | Mozilla | trust roots for the HTTPS to GitHub and ADS-B hosts. Linked as data |
-| [TweetNaCl](https://tweetnacl.cr.yp.to/) | n/a (algorithm reference) | public domain | Daniel J. Bernstein, Wesley Janssen, Tanja Lange, Peter Schwabe and others | the Ed25519 signature check in `firmware/esp32/src/core/ImageSig.cpp` follows its field and group code, verify side only. Own code, no files copied. SHA-512 there is an own implementation of FIPS 180-4 |
+| [TweetNaCl](https://tweetnacl.cr.yp.to/) | n/a (algorithm reference) | public domain | Daniel J. Bernstein, Wesley Janssen, Tanja Lange, Peter Schwabe and others | the Ed25519 signature check in `firmware/common/oafe_loader/src/OafeSig.cpp` (built into the bridge and the controller loader) follows its field and group code, verify side only. Own code, no files copied. SHA-512 there is an own implementation of FIPS 180-4 |
 | JPEG encoder (`firmware/esp32/src/core/Jpeg.cpp`) | n/a | own code | n/a | written from ITU-T T.81 (the Annex K tables, IJG-style quality scaling); no third-party source |
 | GoogleTest | 1.17.0 | BSD-3-Clause | (c) 2008 Google Inc. | host unit tests only |
 

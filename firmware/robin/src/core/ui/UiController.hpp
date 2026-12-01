@@ -89,6 +89,7 @@ struct MountSnapshot
     bool focusMoving;
     int32_t axisPos[5];
     float stepsPerDeg[5];
+    float decLimitDeg[2];  // the mount's DEC software limits up / down, degrees from home (0 = unknown)
     // Drivers page (same axis ids). drvHealth: DriverHealth values; drvN/drvOlaN/drvOlbN: valid DRV_STATUS samples and
     // how many flagged open load on coil A / B; drvGstat: GSTAT of the last check.
     uint8_t drvHealth[5];
@@ -127,7 +128,8 @@ struct UiAction
         LevelStart,  // a = LevelMode: 1 Home RA, 2 Level ALT, 3 both (the startup sequence)
         LevelCalibrate,  // a = the polar-axis elevation now, hundredths of a degree (RA at the home mark)
         SetStepsPerDeg,  // a = the steps row's value (RA 0.1 steps/deg, DEC whole steps/deg), b = axis (0 RA, 1 DEC)
-        LevelCalibrateDec  // DEC pointing at the pole, RA at the home mark: the DEC sensor's zero
+        LevelCalibrateDec,  // DEC pointing at the pole, RA at the home mark: the DEC sensor's zero
+        SetDecLimit  // a = degrees from home, b = 0 up, 1 down (the mount stores it, as :XSDLU/:XSDLL)
     };
     Kind kind;
     // Goto/Sync: raSeconds; SetDate: yyyymmdd; SetTime: seconds of day;
@@ -176,6 +178,15 @@ class UiController
         _haveTarget = true, _tgtRa = raSeconds, _tgtDec = decArcSec;
     }
     bool belowMinAlt() const { return _low; }  // the BELOW MIN ALT warning (tracking, 1 degree hysteresis)
+    // The firmware's release version, board name and build (official release or custom): the boot splash and
+    // Settings > System. The strings must outlive the controller.
+    void setFirmware(const char *version, const char *board, bool official)
+    {
+        _fwVersion = version ? version : "";
+        _fwBoard = board ? board : "";
+        _fwOfficial = official;
+    }
+    static constexpr uint32_t kSplashMs = 3000;  // the boot splash: version, board, Official / Custom build
 
   private:
     enum class Screen : uint8_t
@@ -196,7 +207,8 @@ class UiController
         Drivers,  // under Settings: result of the driver check per axis (click runs it)
         Level,  // under Settings: MPU-6050 readout, Home+level, Level ALT, Home RA, Calibrate, the level rows
         Motors,  // under Settings: RA, DEC, AZ, ALT
-        MotorAxis  // one motor's Motors rows: a click cycles a choice or edits a number (turn, click saves, hold cancels)
+        MotorAxis,  // one motor's Motors rows: a click cycles a choice or edits a number (turn, click saves, hold cancels)
+        System  // under Settings: the System rows (a click cycles them), then the firmware's version, board and build
     };
     enum class Edit : uint8_t
     {
@@ -216,13 +228,14 @@ class UiController
         char s[32];
         bool lock;
     };
-    static constexpr uint8_t kItems = 12;  // the longest lists (Settings, Level) have 11 rows; items() drops any past this
+    static constexpr uint8_t kItems = 14;  // the longest list (Motors > RA: 7 rows, Backlash, 4 limits, Back) has 13; items() drops any past this
     // Settings rows: Setup, Language .. Supply (row = SettingId + 1), Network, Drivers, Back.
     static constexpr uint8_t kNetworkRow = static_cast<uint8_t>(SettingId::Supply) + 2;
     static constexpr uint8_t kDriversRow = kNetworkRow + 1;
     static constexpr uint8_t kLevelRow = kDriversRow + 1;  // only when m.level.built (then Motors follows it)
-    static_assert(kLevelRow + 3 < kItems, "Settings (Level, Motors, Back) needs headroom in kItems");
+    static_assert(kLevelRow + 4 < kItems, "Settings (Level, Motors, System, Back) needs headroom in kItems");
     uint8_t motorsRow() const { return _m.level.built ? kLevelRow + 1 : kLevelRow; }
+    uint8_t systemRow() const { return motorsRow() + 1; }
     // A one-language build shows no Language row: every Settings row after Setup moves up one (the k...Row indices above
     // and motorsRow() count it; clickSettings adds this back).
     static uint8_t rowShift() { return lcdLangCount() < 2 ? 1 : 0; }
@@ -294,7 +307,12 @@ class UiController
     TextId levelLock(uint8_t row) const;  // Level: Count = unlocked, else message id
     void clickLevel(uint8_t row);
     void clickMotorAxis(uint8_t row);
+    void clickSystem(uint8_t row);
+    SettingId systemSetting(uint8_t row) const;  // the System page's setting on line `row`, Count for an info line
     SettingId motorRow(uint8_t row) const;  // the Motors row on line `row` of the MotorAxis page
+    uint8_t motorPageRows() const { return kMotorRows[_motor] + 1 + kMotorLimitRows[_motor]; }  // rows, backlash, limits
+    bool splash() const { return *_fwVersion && _started && within(_now, _bootMs, kSplashMs) && _screen == Screen::Status; }
+    void renderSplash(Canvas &c) const;
     bool motorLocked() const { return _m.state != MountState::Idle || moving(); }
     TextId levelWord() const;  // the header word of the Level page: the run going, else the last outcome
     bool axisFaulted() const { return (_axis == 2 && _m.azFault) || (_axis == 3 && _m.focusFault) || (_axis == 4 && _m.altFault); }
@@ -418,6 +436,12 @@ class UiController
     int16_t _rowVal = 0;
     int16_t _stepsSeen[2] = {};  // the mount's RA / DEC steps rows as last mirrored (the mount owns them)
     bool _stepsMirrored = false;
+    int16_t _decLimSeen[2] = {};  // the same for the DEC limit rows (up, down)
+    bool _decLimMirrored = false;
+    uint32_t _bootMs = 0;  // the first tick: the splash shows until kSplashMs after it
+    const char *_fwVersion = "";
+    const char *_fwBoard = "";
+    bool _fwOfficial = false;
 
     bool _drawn = false;
     uint32_t _hash = 0;

@@ -13,6 +13,7 @@
 - [Star Catalog](Star-Catalog)
 - [Field Reference](Field-Reference)
 - [Updates](Updates)
+- [Advanced Usage](Advanced-Usage)
 - [Troubleshooting](Troubleshooting)
 - [FAQ](FAQ)
 - [Glossary](Glossary)

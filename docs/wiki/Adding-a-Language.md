@@ -1,6 +1,6 @@
 # Adding a language to the phone page
 
-*This page mirrors [docs/adding-a-language.md](https://github.com/birkanozer/oae-firmware/blob/dev/docs/adding-a-language.md) in the repository.*
+*This page mirrors [docs/adding-a-language.md](https://github.com/birkanozer/oafe/blob/dev/docs/adding-a-language.md) in the repository.*
 
 The phone page (`app/`) keeps each language in one file, `app/lang/<code>.js`. English (`en.js`) is the reference:
 every other file has exactly its keys, and a key a file lacks shows the English text. The page loads `en.js` and the
@@ -60,8 +60,11 @@ firmware is built. README, wiki and docs stay in English.
 ## The Robin LCD
 
 The LCD has its own texts, one file per language in `firmware/robin/src/core/ui/lang/<code>.hpp` (en, tr, fr, de, es
-today). A build links one or two of them, picked with `OAFE_LCD_LANG1` / `OAFE_LCD_LANG2` in the board's config file
-(the [Installer](Installer) asks; default en + tr; `none` as the second = one language, no Language row). To add one:
+today). A build links up to five of them, `OAFE_LCD_LANG1` .. `OAFE_LCD_LANG5` in the board's config file (official
+images carry all five; the [Installer](Installer) asks for the first two; `none` as the second = one language, no
+Language row), and the LCD's Language row picks one at runtime. A sixth language also needs `kMaxLcdLangs`
+(`core/ui/UiText.hpp`) and the `kTables` list in `adapters/LcdUi.cpp` raised, and a measure of the flash it takes
+(about 2.8 KB a language on the Robin E3). To add one:
 
 1. Copy `lang/en.hpp` to `lang/<code>.hpp`; rename its table (`kEnText` -> `k<Code>Text`, `en` -> `<code>`) and
    translate every text. Keep one line per `TextId`, in order: the build fails otherwise.

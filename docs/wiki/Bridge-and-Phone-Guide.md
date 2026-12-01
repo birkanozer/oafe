@@ -193,7 +193,7 @@ alignment. Every box: [Camera and Imaging](Camera-and-Imaging).
 | **Use phone location** | A plain-HTTP page gets no GPS from the browser, so this opens one small GitHub Pages page (needs internet) that asks for GPS and hands the fix back. |
 | **Latitude**, **Longitude** (typed), **Use typed site** | Without internet type the site: decimal degrees, north and east positive, or add N/S, E/W. The board remembers the last one. A confirm card shows before it is applied. |
 | **Level (MPU-6050)** | Sensor (OK, none, no usable reading), **Polar axis now** (with the polar altitude it should match), **RA from home**, **Sensor temp.**, **DEC from pole** (second sensor), **Level** (last run's result). |
-| **Home + level**, **Level ALT**, **Home RA**, **Home DEC**, **Calibrate DEC** | The level runs, as on the LCD ([Robin LCD Guide](Robin-LCD-Guide#level-mpu-6050)). The mount must be idle. |
+| **Home + level**, **Level ALT**, **Home RA**, **Home DEC**, **Calibrate DEC** | The level runs, as on the LCD ([Robin LCD Guide](Robin-LCD-Guide#level-mpu-6050)). The mount must be idle. The MPU-6050 is an optional add-on: without it (or with MPU-6050 Off) they stay greyed out under a hint; home and level by hand. |
 | **Polar axis elevation now (°)**, **Calibrate** | The one-time calibration: with RA at the home mark, type the polar axis elevation measured with an inclinometer or a phone level app. |
 | **ALT offset**, **RA zero**, **Tolerance**, **DEC zero** | The level rows of the settings table ([Field Reference](Field-Reference#lcd-and-board-settings)). |
 
@@ -204,8 +204,10 @@ alignment. Every box: [Camera and Imaging](Camera-and-Imaging).
 | ![Mount](images/web-settings-mount.png) | ![Motors](images/web-settings-motors.png) |
 
 The same settings table as the LCD (one table in the firmware generates both): Language (of the LCD), Min alt, Beep,
-Supply, and per motor Steps, Current, Hold, Mode, Invert, Speed, Accel and Backlash. Changes apply at once and are
-stored on the board; motor rows are refused while the mount tracks or moves. Every row, range and default:
+Supply, Start tracking, Knob invert, MPU-6050, and per motor Steps, Current, Hold, Mode, Invert, Speed, Accel, Backlash
+and the software limits (RA limit L / R, track limit, ring end; DEC limit up / down). Changes apply at once and are
+stored on the board, and firmware updates keep them; motor rows are refused while the mount tracks or moves (backlash
+and limits only while it slews). Every row, range and default:
 [Field Reference](Field-Reference#lcd-and-board-settings).
 
 ## Settings > Optics
@@ -264,7 +266,11 @@ own. The last result is in `OAFE/boot-check.txt`.
 | **This bridge / latest release** | The version running and the newest found on GitHub. |
 | **Check for update** | Asks GitHub (the bridge needs internet through a hotspot). |
 | **Install X.Y.Z** | Downloads the release, checks its signature and installs it; the bridge restarts when the mount stands still. |
+| **Update channel** | Stable (tested releases) or Beta (pre-releases too); the Robin's update follows it. Back to Stable on a newer beta: nothing is offered until a newer stable is out; **Install X.Y.Z (older)** asks first. |
 | **Update from files (offline)**: **Bridge firmware**, **Its signature**, **Upload** | Pick `bridge-firmware.bin` and `bridge-firmware.bin.sig` from the release, then Upload. |
+| **Robin firmware** | The Robin's version and build (official / custom), the bridge's build and channel, its updates ([Updates](Updates#robin-from-the-phone-through-the-bridge)). |
+| **Restore Robin settings**: **Backup**, **Restore** | Writes a settings backup from the card back to the Robin after a confirm; skipped rows are listed. |
+| Custom build | On a custom build the update boxes are disabled ("Custom build: update with the installer"): update it over USB. |
 | Home screen icon | How to put the page on the home screen (below). |
 | OAFE | About the project. |
 

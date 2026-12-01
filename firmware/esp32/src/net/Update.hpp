@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/UpdateApi.hpp"
+
 // Bridge updates (docs/architecture.md section 6 "Phone updates"). Runs in the httpd task; GitHub jobs in their own.
 // Every image must carry the release signature (core/ImageSig): nothing is selected for boot otherwise.
 //
@@ -35,6 +37,18 @@ void tick(uint32_t nowMs, bool online);  // loop task, every pass: the backgroun
 bool running();                          // any task: an image upload or a GitHub job runs
 bool newerRelease(char *tag, size_t cap);  // any task: the latest known release is newer than this bridge (tag, else "")
 
+// The update channel (core/UpdateApi Channel): read from NVS at begin() (setup), set by POST {"channel":...}, the USB
+// console or setChannel (any task; the NVS write is short). The release check and both installs (this bridge and the
+// Robin's, hw/RobinUpdate) follow it. A switch forgets the latest release found on the other channel.
+void begin();
+updapi::Channel channel();
+void setChannel(updapi::Channel c);
+// The USB console (loop task): a GitHub check, or an install of the channel's latest. nullptr when started, else the
+// refusal (custom, offline, mount busy, busy, memory).
+const char *consoleStart(bool install, bool down);
+// The GET /api/update body (the console prints it).
+void statusText(char *out, size_t cap);
+
 // Any HTTPS file (hw/Catalog's Tycho-2 source files from CDS), streamed in the caller's own task, which holds
 // outbound::take(); redirects followed, the IDF certificate bundle. size() once with the Content-Length (0 = not sent,
 // chunked: read to the end), then data() per read of at most `cap` bytes into `buf`; a non-null return aborts with
@@ -46,4 +60,7 @@ struct Sink
     virtual const char *data(const uint8_t *p, size_t n) = 0;
 };
 const char *fetchUrl(const char *url, uint8_t *buf, size_t cap, Sink &sink);
+// The latest firmware release's tag ("v0.16.0"), as the bridge's own check finds it, in the caller's task, which holds
+// outbound::take() (hw/RobinUpdate: the controller image of the same release). nullptr on success, else as fetchUrl.
+const char *lookupLatestTag(char *tag, size_t cap);
 }  // namespace bridge::update

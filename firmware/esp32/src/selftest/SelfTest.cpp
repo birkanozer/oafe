@@ -340,6 +340,10 @@ void testRoutes()
     rec("http.sd", ok && r.status == 200 && isJson(r) && jHas(body(r), "present") && jHas(body(r), "sizeMB") &&
                        jHas(body(r), "freeMB") && jHas(body(r), "busy"),
         "status %d %.90s", r.status, body(r));
+    ok = get("/api/robin/update", r);  // no Robin in the self-test: robin null, offer unknown
+    rec("http.robinfw", ok && r.status == 200 && isJson(r) && jHas(body(r), "phase") && jHas(body(r), "offer") &&
+                            jHas(body(r), "robin") && jHas(body(r), "card"),
+        "status %d %.90s", r.status, body(r));
     ok = get("/api/cam", r);
     rec("http.cam", ok && r.status == 200 && isJson(r) && jHas(body(r), "ok") && jHas(body(r), "state") &&
                         jInt(body(r), "streamPort") == 81 && jHas(body(r), "capture") && jHas(body(r), "file"),
@@ -382,6 +386,11 @@ void testRoutes()
     rec("post.origin.focus", ok && r.status == 403, "status %d %.40s", r.status, body(r));
     ok = request("POST", "/api/wifi", r, "{\"ssid\":\"x\",\"pass\":\"12345678\"}", "http://evil.example");
     rec("post.origin.wifi", ok && r.status == 403, "status %d", r.status);
+    // The controller update: a page from another site must start nothing, neither a job nor an upload to the card.
+    ok = request("POST", "/api/robin/update", r, "{\"install\":\"card\"}", "http://evil.example");
+    rec("post.origin.robinfw", ok && r.status == 403, "status %d %.40s", r.status, body(r));
+    ok = request("POST", "/api/robin/update?sig=0.16.0:00", r, "x", "http://evil.example");
+    rec("post.origin.robinfw.upload", ok && r.status == 403, "status %d", r.status);
     ok = request("POST", "/api/sd/format", r, "{\"confirm\":\"format\"}", "http://192.168.4.1:8080");
     rec("post.origin.port", ok && r.status == 403, "status %d", r.status);
     ok = request("POST", "/api/focus", r, "{\"stop\":true}", "https://192.168.4.1");

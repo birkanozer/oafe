@@ -52,7 +52,7 @@ Anti-goals (a failure even if it works)
 - Bridge ↔ Robin: USART2 (PA2/PA3) at 115200 over the USB-C cable, LX200 replies unframed (`1`/`0` with no
   terminator, strings ending `#`, some commands silent), one command in flight.
 - ESP32-S3 CAM, 8 MB PSRAM, OV5640, microSD; dual core. Robin: 48 KB RAM, LX200 command server, no RTOS.
-- Repo is public (`birkanozer/oae-firmware`): GitHub Pages is free; no secrets in the repo.
+- Repo is public (`birkanozer/oafe`): GitHub Pages is free; no secrets in the repo.
 - MIT repo: no GPL code copied in.
 
 ## 4. Decisions (made with the user in the brainstorm, 2026-11-28)
@@ -187,7 +187,7 @@ Settings ── Setup (date, time, UTC offset, latitude, longitude, Polar alt re
 
 ## 8. GitHub Pages location hop (D2)
 
-- One static page in the repo published to Pages (e.g. `pages/loc.html` → `https://birkanozer.github.io/oae-firmware/loc.html`),
+- One static page in the repo published to Pages (e.g. `pages/loc.html` → `https://birkanozer.github.io/oafe/loc.html`),
   plus README/docs if wanted. Pages hosts nothing else (a full app copy there cannot reach the HTTP bridge from
   Safari/Firefox).
 - Flow: the bridge app opens the hop with `?r=<return address>`; the hop asks for GPS (it is HTTPS), then hands back

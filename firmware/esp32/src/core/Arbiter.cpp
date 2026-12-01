@@ -62,11 +62,23 @@ int focusKind(const char *cmd, size_t len)
         return 0;
     return cmd[i] == '+' || cmd[i] == '-' ? 1 : cmd[i] == 'Q' ? 2 : 0;
 }
+
+// A client command with a byte outside printable ASCII (the framer drops them; a second net path must not bring one).
+// The loader's frames start with 0xA5 (docs/loader-protocol.md): only the bridge's own updater writes them.
+bool clean(const char *cmd, size_t len)
+{
+    if (len == 1 && cmd[0] == 0x06)
+        return true;
+    for (size_t i = 0; i < len; ++i)
+        if (static_cast<uint8_t>(cmd[i]) < 0x20 || static_cast<uint8_t>(cmd[i]) > 0x7E)
+            return false;
+    return true;
+}
 }  // namespace
 
 void Arbiter::submit(ClientId c, const char *cmd, size_t len)
 {
-    if (len == 0 || len > kCmd)
+    if (len == 0 || len > kCmd || (c != 0 && !clean(cmd, len)))
         return;
     if (watch_ && c != 0)
         watch_(cmd, len);
@@ -86,7 +98,7 @@ void Arbiter::submit(ClientId c, const char *cmd, size_t len)
     }
     if (c >= kClients)
         return;
-    if (c != 0 && len >= 3 && cmd[1] == 'S' && (cmd[2] == 'C' || cmd[2] == 'L' || cmd[2] == 'G'))
+    if (c != 0 && !offline_ && len >= 3 && cmd[1] == 'S' && (cmd[2] == 'C' || cmd[2] == 'L' || cmd[2] == 'G'))
         clientClock_ = true;  // :SC date, :SL time, :SG UTC offset (not :Sg, the longitude)
     if (local_)
     {
@@ -99,6 +111,14 @@ void Arbiter::submit(ClientId c, const char *cmd, size_t len)
                 enqueue(c, r, static_cast<size_t>(n) < sizeof(r) ? static_cast<size_t>(n) : sizeof(r), kOwnText);
             return;
         }
+    }
+    // The controller is in its loader: refused here (the focus above is the bridge's own and still answers).
+    if (offline_ && c != 0)
+    {
+        const Shape s = replyShape(cmd, len);
+        if (s != Shape::None && s != Shape::Unknown)
+            enqueue(c, cmd, len, s == Shape::GotoReply ? "1Robin update#" : zero(s));
+        return;
     }
     // R10: :XN is the bridge's own status channel; a client may not speak on it.
     const bool xn      = c != 0 && len >= 3 && std::memcmp(cmd, ":XN", 3) == 0;

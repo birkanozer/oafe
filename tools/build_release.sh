@@ -1,20 +1,29 @@
 #!/usr/bin/env bash
-# Builds the two release images from a clean export of HEAD (CLAUDE.md "Release"), never from the working tree: a
-# git-ignored local config (firmware/esp32/include/Configuration_bridge_local.hpp holds WiFi passwords,
-# firmware/robin/Configuration_local_<board>.hpp a personal setup) is never in a fresh `git worktree`, and OAFE_RELEASE
-# makes either build stop with #error if one shows up anyway.
+# Builds every release image in tools/release_matrix.txt from a clean export of HEAD, never from the working tree, then
+# scans each one for leaked local data (tools/leak_scan.py) and writes their SHA-256 list (docs/releasing.md).
+# Official images come from .github/workflows/release.yml, which runs this script on a fresh runner from the tag; run it
+# here to try a release build. A git-ignored local config (firmware/esp32/include/Configuration_bridge_local.hpp holds
+# WiFi passwords, firmware/robin/Configuration_local_<board>.hpp a personal setup) is never in a fresh `git worktree`,
+# and OAFE_RELEASE makes either build stop with #error if one shows up anyway.
 #
-#   bash tools/build_release.sh      -> release/v<version>/bridge-firmware.bin and robin-firmware.bin
+#   bash tools/build_release.sh      -> release/build-v<version>/<asset>... and SHA256SUMS
 #
-# Bump firmware/esp32/src/core/Version.hpp to the tag and commit first: the export is HEAD, uncommitted edits are not in it.
+# Matrix lines: "<project> <env> <asset> [file]" builds an env and copies its image as <asset> ("-": build only, no
+# asset, e.g. the OAFE loader); "=combine <loader env>+<app env> <asset>" joins two images built above into the loader +
+# app image for a first ST-Link install (tools/robin_image.py combine, docs/loader-protocol.md).
+#
+# OAFE_RELEASE_TAG=vX.Y.Z (set by the workflow on a tag) must match firmware/esp32/src/core/Version.hpp.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-pio="$root/.venv/Scripts/pio.exe"
-[ -x "$pio" ] || pio="$root/.venv/bin/pio"
+. "$root/tools/pio_env.sh"
 sha="$(git -C "$root" rev-parse --short=12 HEAD)"
 version="$(sed -n 's/^#define OAFE_BRIDGE_VERSION "\([^"]*\)".*/\1/p' "$root/firmware/esp32/src/core/Version.hpp")"
 if [ -z "$version" ]; then
   echo "build_release: no OAFE_BRIDGE_VERSION in firmware/esp32/src/core/Version.hpp" >&2
+  exit 1
+fi
+if [ -n "${OAFE_RELEASE_TAG:-}" ] && [ "$OAFE_RELEASE_TAG" != "v$version" ]; then
+  echo "build_release: tag $OAFE_RELEASE_TAG but Version.hpp says $version: bump Version.hpp, commit, tag again" >&2
   exit 1
 fi
 if [ -n "$(git -C "$root" status --porcelain --untracked-files=no)" ]; then
@@ -23,7 +32,8 @@ fi
 
 # Inside the repo (git-ignored .worktrees/), not the temp folder: the ARM GCC fails past Windows' MAX_PATH on long roots.
 export_dir="$root/.worktrees/release-$sha"
-out="$root/release/v$version"
+# Not release/v<version>/: that is where tools/sign_release.py release puts the official images it signs.
+out="$root/release/build-v$version"
 cleanup() { git -C "$root" worktree remove --force "$export_dir" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 cleanup
@@ -32,26 +42,45 @@ git -C "$root" worktree add --detach "$export_dir" HEAD >/dev/null
 # The export has no .venv / .pio-core: this checkout's tools build it. PLATFORMIO_BUILD_FLAGS adds to every env's flags.
 export PLATFORMIO_CORE_DIR="$root/.pio-core"
 export PLATFORMIO_BUILD_FLAGS="-DOAFE_RELEASE"
-"$pio" run -d "$export_dir/firmware/esp32" -e esp32s3cam
-"$pio" run -d "$export_dir/firmware/robin" -e robin_e3
-
+rm -rf "$out"
 mkdir -p "$out"
-cp "$export_dir/firmware/esp32/.pio/build/esp32s3cam/firmware.bin" "$out/bridge-firmware.bin"
-# firmware.bin is PlatformIO's objcopy of firmware.elf (raw image for 0x08000000)
-cp "$export_dir/firmware/robin/.pio/build/robin_e3/firmware.bin" "$out/robin-firmware.bin"
-rm -f "$out"/*.sig
+assets=()
+declare -A built=()  # env -> its image in the export
+while IFS= read -r line; do
+  read -r project env asset file _ <<< "${line%%#*}" || true
+  [ -n "${project:-}" ] || continue
+  if [ "$project" = "=combine" ]; then
+    # The app's firmware.bin already carries its header length and CRC (firmware/robin/scripts/oafe_image.py).
+    "$py" "$root/tools/robin_image.py" combine "${built[${env%%+*}]}" "${built[${env##*+}]}" "$out/$asset" < /dev/null
+    assets+=("$asset")
+    continue
+  fi
+  # stdin from /dev/null: inside this loop it is the matrix file, and the ESP32 compilers hang reading it (Windows)
+  "$pio" run -d "$export_dir/$project" -e "$env" < /dev/null
+  built[$env]="$export_dir/$project/.pio/build/$env/${file:-firmware.bin}"
+  [ "$asset" != "-" ] || continue
+  cp "${built[$env]}" "$out/$asset"
+  case "$asset" in
+    robin-*-firmware.bin) "$py" "$root/tools/robin_image.py" check "$out/$asset" < /dev/null ;;  # header, length, CRC
+  esac
+  assets+=("$asset")
+done < "$root/tools/release_matrix.txt"
 
-py=".venv/Scripts/python.exe"
-[ -x "$root/$py" ] || py=".venv/bin/python"
+(cd "$out" && "$py" - "${assets[@]}" <<'EOF'
+import hashlib, sys
+with open("SHA256SUMS", "w", newline="\n") as f:
+    for name in sys.argv[1:]:
+        f.write(f"{hashlib.sha256(open(name, 'rb').read()).hexdigest()}  {name}\n")
+EOF
+)
+# --root: this checkout's local configs and path (the export has neither) are what must not be in the images.
+(cd "$out" && "$py" "$root/tools/leak_scan.py" --root "$root" "${assets[@]}" SHA256SUMS)
+
 echo
 echo "Release images for v$version (HEAD $sha) in ${out#"$root"/}:"
 ls -l "$out"
 cat <<EOF
 
-Next (no rebuild after signing):
-  $py tools/sign_release.py sign   ${out#"$root"/}/bridge-firmware.bin
-  $py tools/sign_release.py sign   ${out#"$root"/}/robin-firmware.bin
-  $py tools/sign_release.py verify ${out#"$root"/}/bridge-firmware.bin
-  $py tools/sign_release.py verify ${out#"$root"/}/robin-firmware.bin
-Then tag v$version on $sha and attach the two .bin files and their .sig files to the GitHub release.
+Official images come from the release workflow on the tag; sign those, not these (docs/releasing.md):
+  ${py#"$root"/} tools/sign_release.py release v$version --upload
 EOF

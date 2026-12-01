@@ -73,6 +73,11 @@ class Arbiter
     // ends on a STOP, a GoTo, a park, home or tracking off (core/Guide guideStopReason). It may call dropMotionOf().
     using Watch = void (*)(const char *cmd, size_t len);
     void setWatch(Watch w) { watch_ = w; }
+    // The controller is in its loader (hw/RobinUpdate owns the UART): every client command is answered here at once with
+    // a refusal in its own reply shape ("0", "0#", "1Robin update#" for a GoTo; nothing for silent ones), nothing is
+    // queued for the Robin. STOPs are still counted (they end the bridge's own runs) but nothing moves anyway.
+    void setOffline(bool off) { offline_ = off; }
+    bool offline() const { return offline_; }
     // Drops c's queued motion commands as a STOP drops everyone's (R15): the bridge's guide pulses, when guiding ends.
     void dropMotionOf(ClientId c);
     void submit(ClientId c, const char *cmd, size_t len);  // a complete command from a framer
@@ -140,6 +145,7 @@ class Arbiter
     ClientId rr_ = 0;  // last client (1..4) served
     uint8_t kickedMask_ = 0;  // bit c: kicked() from a callback, not dropped yet
     bool motionSent_    = false;
+    bool offline_       = false;
     bool clientClock_   = false;
     // Runs a client leaves behind are stopped (drop): per jog direction (e w n s) the client whose :Mx# went out last,
     // and the client whose :F+#/:F-# runs the focus; 0 = none (the bridge itself never jogs).

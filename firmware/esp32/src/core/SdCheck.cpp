@@ -8,7 +8,9 @@ namespace bridge::sdcheck
 {
 namespace
 {
-constexpr const char *kFolders[] = {"/OAFE", "/OAFE/RAW", "/OAFE/STACK", "/OAFE/DARK", "/OAFE/CATALOG", "/DCIM"};
+// FIRMWARE: controller images and their .sig (hw/RobinUpdate); BACKUP: the controller's settings before an update.
+constexpr const char *kFolders[] = {"/OAFE",         "/OAFE/RAW",      "/OAFE/STACK", "/OAFE/DARK",
+                                    "/OAFE/CATALOG", "/OAFE/FIRMWARE", "/OAFE/BACKUP", "/DCIM"};
 constexpr int kMaxBad             = 99;
 
 void note(Report &r, const std::string &line)

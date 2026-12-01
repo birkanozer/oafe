@@ -61,6 +61,10 @@ polar axis must have.
 
 ## 5. Calibrate the level sensor (once)
 
+The MPU-6050 is an **optional add-on**. Without it, skip this step: set RA (and DEC) home by hand with Adjust >
+Options > Set home, and level ALT by hand to the polar altitude; Easy start then offers no levelling and nothing
+faults.
+
 Needed once, so the MPU-6050 knows what "home" and "level" are. Until then Home RA and Level ALT are refused
 ("Calibrate 1st").
 

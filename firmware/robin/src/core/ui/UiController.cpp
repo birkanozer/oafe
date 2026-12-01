@@ -89,6 +89,7 @@ int UiController::loadSettings(const uint8_t *block)
 {
     const bool ok = _settings.load(block);
     _stepsMirrored = false;  // the steps rows show the mount's values again at the next tick, not the loaded ones
+    _decLimMirrored = false;  // so do the DEC limit rows
     const int8_t supply = _settings.get(SettingId::Supply);
     return ok && supply ? kSupplyVolts[supply - 1] : 0;
 }
@@ -101,10 +102,12 @@ bool UiController::applySetting(SettingId id, int v)
         return false;
     if (settingRow(id).group == SettingGroup::Motors)
     {
-        if (isBacklashRow(id) ? moving() : motorLocked())
-            return false;  // drivers and speeds change only on a mount at rest; backlash also while it tracks (guiding)
+        if ((isBacklashRow(id) || isLimitRow(id)) ? moving() : motorLocked())
+            return false;  // drivers and speeds change only on a mount at rest; backlash and limits also while it tracks
         if (id == SettingId::RaSteps || id == SettingId::DecSteps)
             push(UiAction::Kind::SetStepsPerDeg, v, id == SettingId::DecSteps ? 1 : 0);
+        if (id == SettingId::DecLimitUp || id == SettingId::DecLimitDown)
+            push(UiAction::Kind::SetDecLimit, v, id == SettingId::DecLimitDown ? 1 : 0);
     }
     if (id == SettingId::Supply)
     {
@@ -528,6 +531,10 @@ void UiController::holdScreen()
             _screen = Screen::Settings;
             _sel = motorsRow() - rowShift();
             break;
+        case Screen::System:  // back to its row
+            _screen = Screen::Settings;
+            _sel = systemRow() - rowShift();
+            break;
         case Screen::MotorAxis:  // an edit is cancelled first, then back to the motor's row
             if (_rowEdit)
                 _rowEdit = false;
@@ -574,14 +581,16 @@ void UiController::turnScreen(int8_t detents, uint32_t nowMs)
         case Screen::Level:
         case Screen::Motors:
         case Screen::MotorAxis:
+        case Screen::System:
         {
             if (_rowEdit && _screen == Screen::MotorAxis)  // one row step per detent (the knob's fast turns add more)
             {
                 const SettingRow &r = settingRow(motorRow(_sel));
+                const bool raLimit = motorRow(_sel) >= SettingId::RaLimitL && motorRow(_sel) <= SettingId::RaPhysLimit;
                 const int step = r.label == TextId::MotCurrent ? 10
                                  : r.label == TextId::MotHold ? 5
                                  : (r.label == TextId::MotSpeed || r.label == TextId::MotAccel) ? 100
-                                 : r.label == TextId::MotBacklash                               ? 5
+                                 : (r.label == TextId::MotBacklash || raLimit)                  ? 5
                                                                                                   : 1;
                 const int v = _rowVal + detents * step;
                 _rowVal = static_cast<int16_t>(v < r.min ? r.min : (v > r.max ? r.max : v));
@@ -709,6 +718,16 @@ bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
         _stepsSeen[a] = v;
     }
     _stepsMirrored = true;
+    // The DEC limit rows mirror the mount's own limits the same way (EEPROM, :XSDLU/:XSDLL, SetDecLimit).
+    for (uint8_t a = 0; a < 2; ++a)
+    {
+        const long d = std::isfinite(m.decLimitDeg[a]) ? lroundf(fabsf(m.decLimitDeg[a])) : 0;
+        const int16_t v = static_cast<int16_t>(d > 180 ? 180 : d);
+        if (v > 0 && (!_decLimMirrored || v != _decLimSeen[a]))
+            _settings.set(a ? SettingId::DecLimitDown : SettingId::DecLimitUp, v);
+        _decLimSeen[a] = v;
+    }
+    _decLimMirrored = true;
     if (m.hasTarget)  // the adapter reports the target only while slewing: keep the last one
         _haveTarget = true, _tgtRa = m.targetRaSeconds, _tgtDec = m.targetDecArcSec;
     _row0 = row0Label();
@@ -716,6 +735,7 @@ bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
     {
         _started = true;
         _lastInputMs = nowMs;
+        _bootMs = nowMs;
     }
     else if (_row0 != prevRow0)  // M2: row 0 changed under the cursor
     {
@@ -868,6 +888,7 @@ void UiController::renderScreen(Canvas &c) const
         case Screen::Level:
         case Screen::Motors:
         case Screen::MotorAxis:
+        case Screen::System:
             renderList(c);
             break;
         case Screen::Adjust:
@@ -926,8 +947,22 @@ void UiController::footer(Canvas &c, const char *hint) const
     }
 }
 
+// The boot splash (kSplashMs after the first tick, on the status screen only; the knob and the safety rules work as
+// always): OAFE, the version, the board and whether this is an official release build.
+void UiController::renderSplash(Canvas &c) const
+{
+    char l[32];
+    center(c, Font::F6x10, 12, "OAFE", false);
+    snprintf(l, sizeof l, "%s", _fwVersion);
+    center(c, Font::F6x10, 26, l, false);
+    center(c, Font::F6x10, 40, _fwBoard, false);
+    center(c, Font::F6x10, 54, t(_fwOfficial ? TextId::Official : TextId::CustomBuild), false);
+}
+
 void UiController::renderStatus(Canvas &c) const
 {
+    if (splash())
+        return renderSplash(c);
     char clock[16], l[64], a[24], b[24];
     const bool known = _m.timeSet;  // positions are meaningless without the time
     if (known)

@@ -8,6 +8,9 @@ checks. This file is the contract: build the page from it, not from the firmware
 The bridge's own `:XN` commands (WiFi status to the Robin) are in [architecture.md](architecture.md) §6; `:XNF`
 (the focus motor on the bridge) is below.
 
+`:XNV#` (firmware version, board, official/custom, loader) and `:XNB#` (restart into the OAFE loader) are bridge-only
+too; formats and rules in [loader-protocol.md](loader-protocol.md).
+
 ## General rules
 
 - A command is `:` + text + `#`, at most **31 characters** in all (the bridge's framer and the Robin's serial
@@ -104,7 +107,7 @@ example `ownwifi` on the Network page) and the type to pick the control.
 
 ### `:XCN#` — row count
 
-Reply `<n>#`; rows have ids `0`..`n-1`. Today: `39#`.
+Reply `<n>#`; rows have ids `0`..`n-1`. Today: `48#`.
 
 ### `:XCL<id>#` — one row
 
@@ -121,7 +124,7 @@ Reply `<n>#`; rows have ids `0`..`n-1`. Today: `39#`.
 | `min`, `max` | the allowed range of the value, inclusive |
 | `def` | the default value (after a factory reset) |
 | `value` | the current value |
-| `group` | `S` the LCD's Settings list, `N` the LCD's Network page, `L` the LCD's Level page (the phone's Setup level box), `M` the LCD's Motors pages (Settings > Motors > RA/DEC/AZ/ALT) |
+| `group` | `S` the LCD's Settings list, `N` the LCD's Network page, `L` the LCD's Level page (the phone's Setup level box), `M` the LCD's Motors pages (Settings > Motors > RA/DEC/AZ/ALT). The LCD's System page (Settings > System) sends `S` too: the phone lists those rows with the Settings ones |
 | `key` | stable lower-case ASCII name: use it in code, not the id or the label |
 | `unit` | ASCII unit of an `I` row (`deg`, `mA`, `%`, `st/s`), empty otherwise; may contain `/`, never `,` or `|` |
 | labels | the row's name on the LCD, English and Turkish (an `M` row's label starts with its motor: `RA Current`; the LCD shows it without, under the motor's own page). A build without Turkish on its LCD sends English in the Turkish slot; French, German and Spanish LCD texts never go on the wire |
@@ -157,7 +160,16 @@ Today's rows (defaults shown as `value`):
 :XCL36# ->  36,I,0,2000,0,0,M,decbl,st|DEC Backlash|DEC Bosluk|||0#
 :XCL37# ->  37,I,0,9999,0,0,M,azbl,st|AZ Backlash|AZ Bosluk|||0#
 :XCL38# ->  38,I,0,9999,0,0,M,altbl,st|ALT Backlash|ALT Bosluk|||0#
-:XCL39# ->  #
+:XCL39# ->  39,I,100,900,500,500,M,raliml,h|RA Limit L|RA Sinir sol|||2#
+:XCL40# ->  40,I,100,900,700,700,M,ralimr,h|RA Limit R|RA Sinir sag|||2#
+:XCL41# ->  41,I,100,900,675,675,M,ratrklim,h|RA Track lim|RA Takip snr|||2#
+:XCL42# ->  42,I,100,900,700,700,M,raphys,h|RA Ring end|RA Halka uc|||2#
+:XCL43# ->  43,I,1,180,135,135,M,declimu,deg|DEC Limit up|DEC Sinir ust|||0#
+:XCL44# ->  44,I,1,180,135,135,M,declimd,deg|DEC Limit dn|DEC Sinir alt|||0#
+:XCL45# ->  45,B,0,1,0,0,S,trackboot,|Start track|Basta takip|Off/On|Kapali/Acik|0#
+:XCL46# ->  46,B,0,1,1,1,S,knobinv,|Knob invert|Dugme ters|Off/On|Kapali/Acik|0#
+:XCL47# ->  47,B,0,1,1,1,S,mpu,|MPU-6050|MPU-6050|Off/On|Kapali/Acik|0#
+:XCL48# ->  #
 ```
 
 The Motors rows' `def` (and the AZ/ALT current ceiling, the speed and acceleration maxima) are the board's own
@@ -165,7 +177,7 @@ compile-time values; the ones above are the Robin E3 example config's.
 
 | Key | Values |
 |---|---|
-| `lang` | the LCD's language: `0` the build's first LCD language, `1` its second (`OAFE_LCD_LANG1/2`, English and Turkish by default; the choices name them). A one-language build has `max` `0` and no row on the LCD. The page may follow it or keep its own |
+| `lang` | the LCD's language, a slot: `0` `OAFE_LCD_LANG1`, `1` `OAFE_LCD_LANG2`, then `OAFE_LCD_LANG3..5` (official images: English, Turkish, French, German, Spanish, `max` `4`; the choices name them). A one-language build has `max` `0` and no row on the LCD. The page may follow it or keep its own |
 | `minalt` | minimum altitude for GoTo and the BELOW MIN ALT warning, degrees, `-10`..`30` |
 | `beep` | `0` off, `1` on: the LCD's click ticks only (safety beeps always sound) |
 | `supply` | `0` Auto (supply-sense plug picks it), `1` 12 V, `2` 15 V, `3` 20 V, `4` 24 V. Without the sense plug the value follows the applied voltage (`1`..`4`) and Auto cannot be set |
@@ -181,6 +193,17 @@ compile-time values; the ones above are the Robin E3 example config's.
 | `rainv` ... `altinv` | `1` reverses the motor (the TMC2209 shaft bit) on top of the configured direction |
 | `rabl` `decbl` `azbl` `altbl` | gear backlash, slew microsteps (`0`..`2000` RA and DEC, `0`..`9999` AZ and ALT; `0` = off, the default): taken up uncounted on every reversal, so the counted position stays true (architecture, "Backlash"). The last row of each LCD motor page. `rabl` is also `:XGB#` / `:XSB<n>#` on the Robin. Guide pulses never get it: the bridge's guider owns DEC backlash on pulses |
 | `raspd` ... `altspd`, `raacc` ... `altacc` | slew max speed (microsteps/s; RA and DEC still scaled by the supply voltage) and acceleration (microsteps/s²), `100`..twice the configured value (at most `9999`) |
+
+| `raliml` `ralimr` | RA software limits left / right of home (as `RA_LIMIT_LEFT` / `RA_LIMIT_RIGHT`; which side is east depends on the hemisphere), 0.01 h (`100`..`900`): where a GoTo flips (`RA_LIMIT_LEFT` / `RA_LIMIT_RIGHT` the first-boot defaults); the mount takes a change at once (also while tracking, not while slewing) |
+| `ratrklim` | how far RA may track past home, 0.01 h (`RA_TRACKING_LIMIT`) |
+| `raphys` | where the RA ring ends, 0.01 h from home (`100`..`RA_PHYSICAL_LIMIT`: only shorter than built); slews stop there, and the bridge's polar RA turn reads it (`:XCL42#`) to stay inside it |
+| `declimu` `declimd` | DEC software limits up / down from home, whole degrees (`1`..`180`): the mount's own stored limits (as `:XSDLU`/`:XSDLL`, mirrored like the steps rows), `DEC_LIMIT_UP` / `DEC_LIMIT_DOWN` until set |
+| `trackboot` | `1` starts tracking at power-on (`TRACK_ON_BOOT` the first-boot default) |
+| `knobinv` | `1` reverses the LCD knob (`ENCODER_INVERT` the first-boot default) |
+| `mpu` | `1` uses the optional MPU-6050 (Level page, `:XL...` runs), `0` ignores it: `:XLGS#` then reports no sensor and runs are refused. `max` `0` in a build without the sensor code. No sensor answering behaves as `0` without a fault |
+
+These rows are the user's setup: stored on the board, never overwritten by a firmware update (an update that adds a row
+starts it at the build's default; `docs/configuration.md`).
 
 Microstepping is not a row: the firmware's step maths (steps/deg storage, the RA tracking switch, the driver check) uses
 the compile-time values throughout. Motor steps per revolution and gear ratios are in the steps rows.

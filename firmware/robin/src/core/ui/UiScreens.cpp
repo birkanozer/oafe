@@ -354,24 +354,40 @@ uint8_t UiController::items(Item *out) const
             if (_m.level.built)
                 add(t(TextId::LevelRow), nullptr, false);  // kLevelRow
             add(t(TextId::MotorsRow), nullptr, false);  // motorsRow()
+            add(t(TextId::SystemRow), nullptr, false);  // systemRow()
+            break;
+        case Screen::System:  // the System rows (one with no choice is not shown), then the firmware's build
+            for (uint8_t i = 0; i < kItems - 4; ++i)
+            {
+                const SettingId id = systemSetting(i);
+                if (id == SettingId::Count)
+                    break;
+                add(t(settingRow(id).label), settingChoice(id, _settings.get(id), lang()), false);
+            }
+            snprintf(v, sizeof v, "OAFE %s", _fwVersion);
+            add(v, nullptr, false);
+            add(_fwBoard, nullptr, false);
+            add(t(_fwOfficial ? TextId::Official : TextId::CustomBuild), nullptr, false);
             break;
         case Screen::Motors:  // MotorConfig order
             for (uint8_t i = 0; i < kMotors; ++i)
                 add(t(kAxisNames[kMotorAxisId[i]]), nullptr, false);
             break;
         case Screen::MotorAxis:  // locked unless the mount is idle (a set is refused then anyway)
-            for (uint8_t i = 0; i <= kMotorRows[_motor]; ++i)  // its rows, then its backlash row
+            for (uint8_t i = 0; i < motorPageRows(); ++i)  // its rows, its backlash row, then its limit rows
             {
                 const SettingId id = motorRow(i);
                 const SettingRow &r = settingRow(id);
                 const int val = (_rowEdit && _sel == i) ? _rowVal : _settings.get(id);
                 if (r.type == SettingType::Int && r.decimals == 1)  // integer maths: no float printf on the board
                     snprintf(v, sizeof v, "%s%d.%d%s", _rowEdit && _sel == i ? ">" : "", val / 10, val % 10, r.unit);
+                else if (r.type == SettingType::Int && r.decimals == 2)  // the RA limits (never negative)
+                    snprintf(v, sizeof v, "%s%d.%02d%s", _rowEdit && _sel == i ? ">" : "", val / 100, val % 100, r.unit);
                 else if (r.type == SettingType::Int)
                     snprintf(v, sizeof v, "%s%d%s", _rowEdit && _sel == i ? ">" : "", val, r.unit);
                 else
                     snprintf(v, sizeof v, "%s", settingChoice(id, val, lang()));
-                add(t(r.label), v, isBacklashRow(id) ? moving() : motorLocked());
+                add(t(r.label), v, (isBacklashRow(id) || isLimitRow(id)) ? moving() : motorLocked());
             }
             break;
         case Screen::Level:  // 0 Home+level, 1 Level ALT, 2 Home RA, 3 Calibrate, 4 Tolerance, 5 ALT offset, 6 RA zero
@@ -482,6 +498,9 @@ void UiController::clickList(uint32_t nowMs)
         case Screen::MotorAxis:
             clickMotorAxis(_sel);
             break;
+        case Screen::System:
+            clickSystem(_sel);
+            break;
         default:
             break;
     }
@@ -489,9 +508,32 @@ void UiController::clickList(uint32_t nowMs)
 
 SettingId UiController::motorRow(uint8_t row) const
 {
-    if (row >= kMotorRows[_motor])
-        return kMotorBacklash[_motor];  // the page's last row
+    if (row > kMotorRows[_motor])  // the limit rows, after the backlash row
+        return static_cast<SettingId>(static_cast<uint8_t>(kMotorLimitFirst[_motor]) + (row - kMotorRows[_motor] - 1));
+    if (row == kMotorRows[_motor])
+        return kMotorBacklash[_motor];
     return static_cast<SettingId>(static_cast<uint8_t>(kMotorFirst[_motor]) + row);
+}
+
+SettingId UiController::systemSetting(uint8_t row) const
+{
+    for (uint8_t i = 0; i < static_cast<uint8_t>(SettingId::Count); ++i)
+    {
+        const SettingRow &r = settingRow(static_cast<SettingId>(i));
+        if (r.group != SettingGroup::System || r.max <= r.min)
+            continue;
+        if (row-- == 0)
+            return r.id;
+    }
+    return SettingId::Count;
+}
+
+// A System row cycles its choice; the version, board and build lines do nothing.
+void UiController::clickSystem(uint8_t row)
+{
+    const SettingId id = systemSetting(row);
+    if (id != SettingId::Count)
+        applySetting(id, _settings.next(id));
 }
 
 // A choice row cycles at once; a number row opens its edit (turn, click saves, hold cancels).
@@ -733,6 +775,12 @@ void UiController::clickSettings(uint8_t r)
         _screen = Screen::Drivers;
         return;
     }
+    if (r == systemRow())
+    {
+        _sel = 0;
+        _screen = Screen::System;
+        return;
+    }
     if (r == motorsRow())  // after Level when that is built
     {
         _sel = 0;
@@ -859,6 +907,8 @@ void UiController::renderList(Canvas &c) const
     const uint8_t n = items(it);
     if (_screen == Screen::Level)
         return list(c, TextId::HdrLevel, it, n, _sel < n ? _sel : n - 1, t(levelWord()));
+    if (_screen == Screen::System)
+        return list(c, TextId::HdrSystem, it, n, _sel < n ? _sel : n - 1);
     if (_screen == Screen::Motors || _screen == Screen::MotorAxis)
         return list(c, TextId::HdrMotors, it, n, _sel < n ? _sel : n - 1,
                     _screen == Screen::MotorAxis ? t(kAxisNames[kMotorAxisId[_motor]]) : nullptr);
@@ -944,7 +994,7 @@ void UiController::stepText(char *out, size_t n) const
 // Adjust: axis (header), the axis strip, position, step size with its degrees (RA, DEC, AZ, ALT; Focus has steps only).
 void UiController::renderAdjust(Canvas &c) const
 {
-    char l[48], v[24];
+    char l[64], v[24];
     // STOPPED and HOME SET stay on this page, but not on the Options stop (the header is too narrow for both texts)
     const bool own =
         !_stop && (_transient == TextId::HdrStopped || _transient == TextId::HdrHomeSet) && within(_now, _transientFrom, _transientMs);

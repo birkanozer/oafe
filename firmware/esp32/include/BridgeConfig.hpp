@@ -1,5 +1,6 @@
 #pragma once
 
+#include "OafeReleaseKey.hpp"
 #include <cstdint>
 #include <cstddef>
 
@@ -211,11 +212,9 @@ constexpr int kKeepIntervalS = 2;
 constexpr int kKeepCount     = 3;
 
 // ---- Phone updates (POST /api/update, net/Update) ----
-// Release key: every image (upload or GitHub download) must carry an Ed25519 signature by its private half, which never
-// enters the repo (tools/sign_release.py, docs/wiki/Updates.md "Releases"). Fingerprint (SHA-256 of these 32 bytes):
-// 9790389a4a995fd41e522c517e7a659437fa2d636586a0156c01bcc1cafd428d
-constexpr uint8_t kReleasePubKey[32] = {0x5e, 0xf7, 0x6a, 0xf9, 0x43, 0xd5, 0x1c, 0x30, 0xc5, 0x0e, 0x54, 0xbb, 0x25, 0xb1, 0x10, 0x91,
-                                        0x8b, 0x05, 0x06, 0x10, 0xe4, 0xe8, 0xd5, 0x85, 0xe2, 0x7a, 0x36, 0x71, 0xf4, 0xc8, 0x16, 0x26};
+// Release key: every image (upload or GitHub download) must carry an Ed25519 signature by its private half. The array
+// lives in the shared core, firmware/common/oafe_loader/src/OafeReleaseKey.hpp: the controller's loader checks it too.
+inline constexpr const uint8_t (&kReleasePubKey)[32] = oafe::kReleasePubKey;
 constexpr const char *kReleaseRepo = OAFE_RELEASE_REPO;  // GitHub owner/repo whose releases the bridge installs (rename to oafe later, with HOP_URL)
 constexpr const char *kReleaseAsset = "bridge-firmware.bin";    // release asset name; its signature is <name>.sig
 constexpr uint32_t kGhTimeoutMs    = 15000;   // one HTTPS request (connect, headers, a read) to GitHub

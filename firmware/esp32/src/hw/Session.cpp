@@ -1,3 +1,4 @@
+#include "net/Log.hpp"
 #include "hw/Session.hpp"
 
 #include <Arduino.h>
@@ -573,7 +574,7 @@ void logf(Stacker &s, const char *fmt, ...)
     va_start(ap, fmt);
     std::vsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
-    Serial.printf("session %s: %s", s.job.id, line);
+    blog::printf("session %s: %s", s.job.id, line);
     appendText(s.logPath, line);
 }
 
@@ -1061,7 +1062,7 @@ void stack(StackJob job)
         if (fitsStarted && !fitsWhole)
             sd::job(removeJob, fitsPath);  // a cut FITS whose header promises the whole image: never leave one behind
         const bool stopped = std::strcmp(error, "stopped") == 0;
-        Serial.printf("session %s: stack %s: %s\n", job.id, stopped ? "stopped" : "FAILED", error);
+        blog::printf("session %s: stack %s: %s\n", job.id, stopped ? "stopped" : "FAILED", error);
         char line[64];
         if (stopped)
             std::snprintf(line, sizeof(line), "stack stopped on request: no stack written\n");
@@ -1119,7 +1120,7 @@ void guideLoop(const Job &job, void (*idle)())
     auto *bin = static_cast<uint16_t *>(heap_caps_malloc(sizeof(uint16_t) * kBinW * kBinH, MALLOC_CAP_SPIRAM));
     if (!error && !bin)
         error = "memory";
-    Serial.printf("guide loop: %.4f s exposures (frame %.3f s), gain x%d%s%s\n", t.exposure, t.frame, job.req.gain,
+    blog::printf("guide loop: %.4f s exposures (frame %.3f s), gain x%d%s%s\n", t.exposure, t.frame, job.req.gain,
                   error ? ": " : "", error ? error : "");
     uint32_t lastReturn = millis();
     for (int i = 0; !error && i < 2; ++i)  // the frames that may predate the setup
@@ -1181,7 +1182,7 @@ void guideLoop(const Job &job, void (*idle)())
     loopJob            = false;
     portEXIT_CRITICAL(&lock);
     if (error)
-        Serial.printf("guide loop ended: %s\n", error);
+        blog::printf("guide loop ended: %s\n", error);
     guide::loopEnded(error ? error : stopped ? "stopped" : nullptr);
 }
 
@@ -1281,7 +1282,7 @@ void capture(const Job &job, void (*idle)())
     char dir[80], logPath[96];
     std::snprintf(dir, sizeof(dir), "/sd/OAFE/RAW/%s", job.id);
     std::snprintf(logPath, sizeof(logPath), "%s/session.txt", dir);
-    Serial.printf("session %s: %d x %.4f s (lines %d, HTS %d, VTS %d, frame %.3f s), gain x%d\n", job.id, q.count,
+    blog::printf("session %s: %d x %.4f s (lines %d, HTS %d, VTS %d, frame %.3f s), gain x%d\n", job.id, q.count,
                   t.exposure, t.lines, t.hts, t.vts, t.frame, q.gain);
     const char *error = nullptr;
     int done          = 0;
@@ -1295,7 +1296,7 @@ void capture(const Job &job, void (*idle)())
         const esp_err_t e = initRaw();
         if (e != ESP_OK)
         {
-            Serial.printf("session %s: RAW init %s, PSRAM largest free block %u (needs 4.9 MB)\n", job.id,
+            blog::printf("session %s: RAW init %s, PSRAM largest free block %u (needs 4.9 MB)\n", job.id,
                           esp_err_to_name(e), static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)));
             error = "memory";
         }
@@ -1357,7 +1358,7 @@ void capture(const Job &job, void (*idle)())
             break;
         }
         if (i < 3)  // no write in between: the frame period
-            Serial.printf("session %s: settle frame %d at %lu ms\n", job.id, i + 1,
+            blog::printf("session %s: settle frame %d at %lu ms\n", job.id, i + 1,
                           static_cast<unsigned long>(millis() - started));
         esp_camera_fb_return(fb);
         lastReturn = millis();
@@ -1429,7 +1430,7 @@ void capture(const Job &job, void (*idle)())
             idle();  // live view requests that came during the write
         esp_camera_fb_return(fb);
         lastReturn = millis();
-        Serial.printf("session %s: frame %d %s in %lu ms: %s", job.id, k, ok ? "saved" : "FAILED",
+        blog::printf("session %s: frame %d %s in %lu ms: %s", job.id, k, ok ? "saved" : "FAILED",
                       static_cast<unsigned long>(millis() - w0), line);
         if (!ok)
         {
@@ -1456,7 +1457,7 @@ void capture(const Job &job, void (*idle)())
         appendText(logPath, line);
     }
     if (error && done == 0)
-        Serial.printf("session %s: FAILED: %s\n", job.id, error);
+        blog::printf("session %s: FAILED: %s\n", job.id, error);
     else if (error)
     {
         char line[96];
@@ -1500,7 +1501,7 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
     const esp_err_t e = initRaw();
     if (e != ESP_OK)
     {
-        Serial.printf("solve: RAW init %s, PSRAM largest free block %u\n", esp_err_to_name(e),
+        blog::printf("solve: RAW init %s, PSRAM largest free block %u\n", esp_err_to_name(e),
                       static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)));
         esp_camera_deinit();
         *error = "memory";
@@ -1543,7 +1544,7 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
     }
     heap_caps_free(bin);
     esp_camera_deinit();
-    Serial.printf("solve: RAW %.3f s gain x%d: %d stars%s%s\n", t.exposure, gain, n, *error ? ", " : "",
+    blog::printf("solve: RAW %.3f s gain x%d: %d stars%s%s\n", t.exposure, gain, n, *error ? ", " : "",
                   *error ? *error : "");
     return n;
 }

@@ -9,6 +9,10 @@ images from your phone's browser (no app, no internet in the field), or run the 
 and knob with no phone at all. The Robin firmware is a fork of
 [OpenAstroTracker-Firmware](https://github.com/OpenAstroTech/OpenAstroTracker-Firmware) v1.14.0.
 
+Hardware: the Robin board, the OAE mount's motors, the ESP32-S3 camera module with its focus motor, and the stock
+Ender-3 LCD. **Optional add-on:** an MPU-6050 sensor on the RA housing for automatic RA homing and ALT levelling (without
+it you home and level by hand; nothing else changes). Details: [Hardware](https://github.com/birkanozer/oafe/wiki/Hardware).
+
 <!-- PHOTO: the mount with the camera module on the eyepiece and the phone page open (add images/hero.jpg, then replace this line with an image link) -->
 *Photo of the rig: to be added.*
 
@@ -17,13 +21,13 @@ and knob with no phone at all. The Robin firmware is a fork of
 One command, on a computer with the boards at hand. Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/birkanozer/oae-firmware/dev/install.ps1 | iex
+irm https://raw.githubusercontent.com/birkanozer/oafe/dev/install.ps1 | iex
 ```
 
-macOS / Linux:
+Linux (native Linux, not WSL) / macOS (not tested):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/birkanozer/oae-firmware/dev/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/birkanozer/oafe/dev/install.sh | bash
 ```
 
 What it does:
@@ -35,22 +39,30 @@ What it does:
   files.
 - Builds and flashes the Robin over ST-Link and/or the ESP32 over USB, with the safety checks below.
 
-Rather do it by hand? [Manual Installation](https://github.com/birkanozer/oae-firmware/wiki/Manual-Installation).
-Options and troubleshooting of the installer: [Installer](https://github.com/birkanozer/oae-firmware/wiki/Installer).
+Rather do it by hand? [Manual Installation](https://github.com/birkanozer/oafe/wiki/Manual-Installation).
+Options and troubleshooting of the installer: [Installer](https://github.com/birkanozer/oafe/wiki/Installer).
+
+## Updates
+
+After the first install both boards update from the phone (Settings > Update), over WiFi: **Stable** (tested releases,
+the default) or **Beta** (pre-releases first), chosen on the device; your setup (motors, limits, languages, sensor) is
+stored on the board and kept. **Official** images (one per supported board, built and signed from a release tag) update
+this way; a **custom build** (your own compile) does not: the bridge and the phone page say "Custom build" and its WiFi
+updates are off, so update it with the installer. Details: [Updates](https://github.com/birkanozer/oafe/wiki/Updates).
 
 ## Index
 
-Everything else lives in the [wiki](https://github.com/birkanozer/oae-firmware/wiki):
+Everything else lives in the [wiki](https://github.com/birkanozer/oafe/wiki):
 
 | Get started | Use | Build |
 | --- | --- | --- |
-| [Hardware](https://github.com/birkanozer/oae-firmware/wiki/Hardware) | [Robin LCD Guide](https://github.com/birkanozer/oae-firmware/wiki/Robin-LCD-Guide) | [Configuration](https://github.com/birkanozer/oae-firmware/wiki/Configuration) |
-| [Installer](https://github.com/birkanozer/oae-firmware/wiki/Installer) | [Bridge and Phone Guide](https://github.com/birkanozer/oae-firmware/wiki/Bridge-and-Phone-Guide) | [Supported Boards](https://github.com/birkanozer/oae-firmware/wiki/Supported-Boards) |
-| [Manual Installation](https://github.com/birkanozer/oae-firmware/wiki/Manual-Installation) | [Camera and Imaging](https://github.com/birkanozer/oae-firmware/wiki/Camera-and-Imaging) | [Porting a Board](https://github.com/birkanozer/oae-firmware/wiki/Porting-a-Board) |
-| [Onboarding](https://github.com/birkanozer/oae-firmware/wiki/Onboarding) | [Star Catalog](https://github.com/birkanozer/oae-firmware/wiki/Star-Catalog) | [Supply Sense](https://github.com/birkanozer/oae-firmware/wiki/Supply-Sense) |
-| | [Field Reference](https://github.com/birkanozer/oae-firmware/wiki/Field-Reference) | [Adding a Language](https://github.com/birkanozer/oae-firmware/wiki/Adding-a-Language) |
-| | [Updates](https://github.com/birkanozer/oae-firmware/wiki/Updates) | [Contributing](https://github.com/birkanozer/oae-firmware/wiki/Contributing) |
-| | [Troubleshooting](https://github.com/birkanozer/oae-firmware/wiki/Troubleshooting) · [FAQ](https://github.com/birkanozer/oae-firmware/wiki/FAQ) · [Glossary](https://github.com/birkanozer/oae-firmware/wiki/Glossary) | |
+| [Hardware](https://github.com/birkanozer/oafe/wiki/Hardware) | [Robin LCD Guide](https://github.com/birkanozer/oafe/wiki/Robin-LCD-Guide) | [Configuration](https://github.com/birkanozer/oafe/wiki/Configuration) |
+| [Installer](https://github.com/birkanozer/oafe/wiki/Installer) | [Bridge and Phone Guide](https://github.com/birkanozer/oafe/wiki/Bridge-and-Phone-Guide) | [Supported Boards](https://github.com/birkanozer/oafe/wiki/Supported-Boards) |
+| [Manual Installation](https://github.com/birkanozer/oafe/wiki/Manual-Installation) | [Camera and Imaging](https://github.com/birkanozer/oafe/wiki/Camera-and-Imaging) | [Porting a Board](https://github.com/birkanozer/oafe/wiki/Porting-a-Board) |
+| [Onboarding](https://github.com/birkanozer/oafe/wiki/Onboarding) | [Star Catalog](https://github.com/birkanozer/oafe/wiki/Star-Catalog) | [Supply Sense](https://github.com/birkanozer/oafe/wiki/Supply-Sense) |
+| | [Field Reference](https://github.com/birkanozer/oafe/wiki/Field-Reference) | [Adding a Language](https://github.com/birkanozer/oafe/wiki/Adding-a-Language) |
+| | [Updates](https://github.com/birkanozer/oafe/wiki/Updates) | [Contributing](https://github.com/birkanozer/oafe/wiki/Contributing) |
+| | [Troubleshooting](https://github.com/birkanozer/oafe/wiki/Troubleshooting) · [FAQ](https://github.com/birkanozer/oafe/wiki/FAQ) · [Glossary](https://github.com/birkanozer/oafe/wiki/Glossary) | |
 
 The wiki's source is [docs/wiki/](docs/wiki/) in this repository. Design and roadmap:
 [docs/architecture.md](docs/architecture.md). Pins: [docs/wiring.md](docs/wiring.md). What changed:
@@ -78,14 +90,32 @@ The wiki's source is [docs/wiki/](docs/wiki/) in this repository. Design and roa
 **Fully supported**: tested on hardware. **Built, not tested**: pins from the vendor's pinout, builds in the gate,
 never run on the board: bench-test it first. **Under testing**: being run on the board now. **Planned**, **Not
 planned**: reasons in [docs/boards.md](docs/boards.md).
+A board moves up with a pull request and a bench-test report (board report issue template); the maintainer
+decides. Only Under testing and Fully supported boards get official (signed) release images; the others are custom
+builds. Add your board: [how a board gets on the list](docs/boards.md#how-a-board-gets-on-the-list-and-moves-up)
+([wiki](https://github.com/birkanozer/oafe/wiki/Supported-Boards#how-a-board-gets-on-the-list-and-moves-up)), porting:
+[docs/porting-a-board.md](docs/porting-a-board.md).
 
 ## Languages
 
 | Part | Languages |
 | --- | --- |
 | Phone page | English, Turkish, French, German, Spanish (menu at the top right; the first visit follows the phone's language) |
-| Onboard LCD | One or two of English, Turkish, French, German, Spanish, chosen when the firmware is built (English and Turkish by default) |
+| Onboard LCD | English, Turkish, French, German, Spanish in the official images (Settings > Language picks one); a custom build may link fewer |
 | README, wiki, docs | English |
+
+## Roadmap
+
+Planned:
+
+- **Planes**: re-enable ADS-B plane tracking (switched off now) once the daily quota, an API key and the phone UX are
+  sorted out.
+- **Non-Latin LCD languages** (Cyrillic, Greek, ...): separate official image variants per board with a language pack
+  (own font glyph subset and texts, e.g. `robin-<board>-cyr-firmware.bin`), same settings and update channels; the
+  bridge offers the variant matching the installed one (the image header already reserves the variant field).
+- **New boards**: bench-test the SKR Mini E3 V2.0 / V1.2 and the Robin Nano V3 (built, never run), then the Robin E3D,
+  SKR Mini E3 V3, SKR Pico and the XIAO ESP32S3 Sense as a second camera board. Each through
+  [docs/porting-a-board.md](docs/porting-a-board.md).
 
 ## Safety
 
@@ -108,7 +138,7 @@ A motorised mount with a 12 to 24 V supply and a 15 V link cable. Before powerin
   Stellarium, a click on the LCD) halts every motor.
 - Try homing, limits and the first GoTos with the mount **unloaded**.
 
-Full rules and wiring: [Hardware](https://github.com/birkanozer/oae-firmware/wiki/Hardware).
+Full rules and wiring: [Hardware](https://github.com/birkanozer/oafe/wiki/Hardware).
 
 ## Credits
 

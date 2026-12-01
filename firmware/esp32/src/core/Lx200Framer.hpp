@@ -6,6 +6,8 @@
 // Splits a client's byte stream into LX200 commands (`:...#`, at most 31 characters) and the lone ACK byte 0x06.
 // One framer per client. Bytes outside a command are dropped, and so are control bytes inside one: the Robin drops
 // them too, except 0x06, which it takes for an ACK and answers with a character the arbiter does not expect.
+// Bytes above 0x7E are dropped as well: no LX200 command carries one, and the controller's loader frames start with
+// 0xA5 (docs/loader-protocol.md), so no client can put a loader frame on the Robin's UART inside a command.
 // Spaces inside a command are dropped too (R13): the Robin's parser strips them, so `:X NM#` or `: Q#` must reach the
 // arbiter as the `:XNM#` / `:Q#` the Robin will act on. Its one exception, `:XNN` payloads, never comes from a client.
 // Header-only: the callbacks are templates, so nothing needs a .cpp.
@@ -36,7 +38,7 @@ class Lx200Framer
                     buf_[len_++] = ':';
                 continue;  // anything else before a colon (CR, LF, stray '#') is dropped
             }
-            if (b <= ' ')
+            if (b <= ' ' || b > 0x7E)
                 continue;
             if (len_ == kMax)  // full without a '#': this byte makes it 32 or more
             {

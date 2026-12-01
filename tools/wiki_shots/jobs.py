@@ -82,5 +82,6 @@ JOBS = [
                                "step": "download", "file": 6, "files": 21, "got": 47185920, "found": 612304, "eta": 540, "piece": 65536}}},
     {"name": "settings-update", "page": "settings", "sub": "upd", "clip": "#setTabs|" + SET + "div[data-sub=upd] h2:last-of-type|" + SET + "div[data-sub=upd] p.hint:last-child"},
     {"name": "settings-update-newer", "page": "settings", "sub": "upd", "clip": "#setTabs|#updMsg|#updInstall",
-     "mock": {"/api/update": {"current": "0.14.0", "latest": "0.15.0", "internet": True, "newer": True, "quiet": True, "phase": "idle"}}},
+     "mock": {"/api/update": {"current": "0.15.0", "latest": "v0.16.0", "internet": True, "newer": True, "quiet": True, "phase": "idle",
+                              "channel": "stable", "official": True, "ahead": False}}},
 ]

@@ -3298,7 +3298,7 @@ void Mount::startSlewing(int direction)
             if (direction & EAST)
             {
                 // We need to subtract the distance tracked from the physical RA home coordinate
-                long targetEastPos = _stepsPerRADegree * 15.0 * (RA_PHYSICAL_LIMIT + trackedHours);
+                long targetEastPos = _stepsPerRADegree * 15.0 * (_raPhysicalLimit + trackedHours);
                 LOG(DEBUG_STEPPERS,
                     "[STEPPERS]: startSlewing(E): initial targetMoveTo is %l (adjusted for %fh tracked)",
                     -sign * targetEastPos,
@@ -3309,7 +3309,7 @@ void Mount::startSlewing(int direction)
             if (direction & WEST)
             {
                 // We need to add the distance tracked from the physical RA home coordinate
-                long targetWestPos = _stepsPerRADegree * 15.0 * (min(RA_PHYSICAL_LIMIT, RA_TRACKING_LIMIT) - trackedHours);
+                long targetWestPos = _stepsPerRADegree * 15.0 * (min(_raPhysicalLimit, _raTrackingLimit) - trackedHours);
                 LOG(DEBUG_STEPPERS,
                     "[STEPPERS]: startSlewing(W): initial targetMoveTo is %l (adjusted for %fh tracked)",
                     sign * targetWestPos,
@@ -4719,8 +4719,8 @@ void Mount::calculateRAandDECSteppers(long &targetRASteps, long &targetDECSteps,
   * sections around the home position of RA. The tracking time will still be limited to around 2h in
   * worst case if the target is located right before the 5h mark during slewing. 
   */
-    float const RALimitL = inNorthernHemisphere ? -RA_LIMIT_LEFT : -RA_LIMIT_RIGHT;
-    float const RALimitR = inNorthernHemisphere ? RA_LIMIT_RIGHT : RA_LIMIT_LEFT;
+    float const RALimitL = inNorthernHemisphere ? -_raLimitLeft : -_raLimitRight;
+    float const RALimitR = inNorthernHemisphere ? _raLimitRight : _raLimitLeft;
     LOG(DEBUG_COORD_CALC, "[MOUNT]: CalcSteppersIn: Limits are : %f to %f", RALimitL, RALimitR);
 
     if (pSolutions != nullptr)
@@ -5422,7 +5422,7 @@ float Mount::checkRALimit()
 {
     const float trackedHours = getTrackedHours();
     const float homeRA       = _zeroPosRA.getTotalHours() + trackedHours;
-    const float RALimit      = RA_TRACKING_LIMIT;
+    const float RALimit      = _raTrackingLimit;
     LOG(DEBUG_MOUNT_VERBOSE,
         "[MOUNT]: checkRALimit: homeRA: %f (ZeroPos: %f + TrkHrs: %f)",
         homeRA,

@@ -51,6 +51,22 @@ enum class SettingId : uint8_t
     DecBacklash,
     AzBacklash,
     AltBacklash,
+    // The user's setup (appended; docs/configuration.md "Setup stored on the board"): the build's values are only the
+    // first-boot defaults, an update never overwrites them. RA software limits, hours from home, 0.01 h (the mount
+    // takes them at once, Mount::setRaLimits): GoTo flip window west/east (RA_LIMIT_LEFT / RA_LIMIT_RIGHT), tracking
+    // limit (RA_TRACKING_LIMIT), the ring's end (RA_PHYSICAL_LIMIT).
+    RaLimitL,
+    RaLimitR,
+    RaTrackLimit,
+    RaPhysLimit,
+    // DEC software limits, whole degrees from home: mirrored from the mount's own (EEPROM, :XSDLU/:XSDLL), like the
+    // steps rows; a set goes to the mount (SetDecLimit).
+    DecLimitUp,
+    DecLimitDown,
+    // Settings > System
+    TrackOnBoot,  // 0 off, 1 start tracking at power-on (TRACK_ON_BOOT)
+    KnobInvert,   // 0 as wired, 1 reversed (ENCODER_INVERT)
+    MpuOn,        // 1 use the MPU-6050 (Level page, startup homing), 0 ignore it; fixed at 0 in a build without it
     Count
 };
 
@@ -63,6 +79,24 @@ constexpr SettingId kMotorBacklash[kMotors] = {SettingId::RaBacklash, SettingId:
 constexpr bool isBacklashRow(SettingId id)
 {
     return id >= SettingId::RaBacklash && id <= SettingId::AltBacklash;
+}
+// A motor page's limit rows, after its backlash row: RA four, DEC two, AZ/ALT none.
+constexpr SettingId kMotorLimitFirst[kMotors] = {SettingId::RaLimitL, SettingId::DecLimitUp, SettingId::Count, SettingId::Count};
+constexpr uint8_t kMotorLimitRows[kMotors] = {4, 2, 0, 0};
+constexpr bool isLimitRow(SettingId id)
+{
+    return id >= SettingId::RaLimitL && id <= SettingId::DecLimitDown;
+}
+// The RA limits the mount takes, 0.01 h from home: the GoTo window and the tracking limit never past the ring's end
+// (a shorter "Ring end" row, or a settings restore, can leave the stored rows above it).
+struct RaLimits
+{
+    int left, right, tracking, physical;
+};
+constexpr RaLimits clampRaLimits(int left, int right, int tracking, int physical)
+{
+    return RaLimits{left < physical ? left : physical, right < physical ? right : physical,
+                    tracking < physical ? tracking : physical, physical};
 }
 
 enum class SettingType : uint8_t
@@ -79,7 +113,8 @@ enum class SettingGroup : uint8_t
     Settings,
     Network,
     Level,
-    Motors  // Settings > Motors, one page per motor (SettingRow::axis)
+    Motors,  // Settings > Motors, one page per motor (SettingRow::axis)
+    System   // Settings > System (start-up, knob, sensor; the firmware's version and build)
 };
 
 // The one settings table: the LCD's Settings list and the phone's settings page (:XC, docs/lx200-extensions.md) both

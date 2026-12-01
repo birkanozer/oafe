@@ -885,11 +885,13 @@ TEST(UiFlowsTest, SettingsFromTable)
     EXPECT_TRUE(u.drew(row("Dil/Lang", "English").c_str()));
     EXPECT_TRUE(u.drew(row("Min alt", deg(0)).c_str()));
     EXPECT_TRUE(u.drew(row("Beep", "On").c_str()));
-    u.turn(8);  // Back, with the Supply, Network, Drivers and Motors rows above it
+    u.turn(4);
     EXPECT_TRUE(u.drew(row("Supply", "24 V").c_str()));
+    u.turn(5);  // Back, with the Network, Drivers, Motors and System rows above it
     EXPECT_TRUE(u.drew("Network"));
     EXPECT_TRUE(u.drew("Drivers"));
     EXPECT_TRUE(u.drew("Motors"));
+    EXPECT_TRUE(u.drew("System"));
     EXPECT_TRUE(u.drew("Back"));
     u.click();  // Back
     EXPECT_TRUE(u.drew("MENU"));
@@ -1226,10 +1228,10 @@ bool sameAll(const UiSettings &a, const UiSettings &b)
 TEST(UiFlowsTest, SettingsBlockLayout)
 {
     EXPECT_EQ(0xA7, UiSettings::kStoreMarker);
-    EXPECT_EQ(39, static_cast<int>(SettingId::Count));  // a new row: bump this and check the rows below still load
+    EXPECT_EQ(48, static_cast<int>(SettingId::Count));  // a new row: bump this and check the rows below still load
     EXPECT_EQ(79, UiSettings::kFlagsByte);
     EXPECT_EQ(80, UiSettings::kCountByte);
-    EXPECT_EQ(81, UiSettings::kStoreBytes);
+    EXPECT_EQ(99, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot
     UiSettings s;
     uint8_t b[UiSettings::kStoreBytes];
     s.save(b);
@@ -1683,6 +1685,8 @@ TEST(UiFlowsTest, NetworkRowSitsAboveDrivers)
     EXPECT_TRUE(u.inv("Drivers"));
     u.turn(1);
     EXPECT_TRUE(u.inv("Motors"));
+    u.turn(1);
+    EXPECT_TRUE(u.inv("System"));
     u.turn(1);
     EXPECT_TRUE(u.inv("Back"));
 }

@@ -6,9 +6,9 @@ controller to your phone and carries the camera). The README's "Supported boards
 
 | Status | Meaning |
 | --- | --- |
-| **Fully supported** | Runs on the project's own rig, tested on the bench and under the sky. |
+| **Fully supported** | Tested on the bench and under the sky (the project's rig or a reported one); official release images. |
 | **Built, not tested** | Pins written from the vendor's published pinout, the firmware builds in the gate (`tools/build_boards.sh`), but nobody has run it on the board yet. Bench-test it first (`docs/porting-a-board.md`, checklist). |
-| **Under testing** | Someone is running it on the board now; expect fixes. |
+| **Under testing** | Someone is running it on the board now and reporting the bench test; official release images from the next release; expect fixes. |
 | **Planned** | Wanted and looks possible; not written yet. |
 | **Not planned** | Does not fit (reason given). Upstream OAT may still support it without the OAFE extensions. |
 
@@ -34,6 +34,47 @@ controller to your phone and carries the camera). The README's "Supported boards
 | ESP32-S3 WROOM CAM | Freenove (and generic clones with the same pinout) | ESP32-S3, 16 MB flash, 8 MB PSRAM | bridge + camera | **Fully supported** | env `esp32s3cam`, pins `firmware/esp32/include/boards/esp32s3_cam.hpp`. OV2640/OV5640, microSD (SDMMC 1-bit), Robin link on GPIO41/42, focus ULN2003 on GPIO1/14/21/47. |
 | XIAO ESP32S3 Sense | Seeed Studio | ESP32-S3, 8 MB flash, 8 MB PSRAM | bridge + camera | Planned | Camera and SD on board; few spare GPIOs: the Robin UART and the four focus pins need checking. |
 | ESP32-CAM | AI-Thinker | ESP32 (not S3), 4 MB PSRAM | bridge + camera | Not planned | Not an S3 (no native USB, less RAM for stacking and solving), and camera + SD take nearly every GPIO: no room for the Robin UART and the focus motor. |
+
+**Updates.** The Robin E3 runs the OAFE loader (first 16 KB of flash, `docs/loader-protocol.md`): after one ST-Link
+install of loader + app, the phone updates it through the bridge. The other controller boards keep their vendor
+SD-card bootloader and are updated by SD card or ST-Link.
+
+## How a board gets on the list and moves up
+
+A status changes only in a pull request that updates this page, the README table and the wiki's Supported Boards page
+together, with the evidence below linked from it. The **maintainer** (the repository owner) decides and merges; a
+report from someone with the board is the evidence, not the decision. A board moves one step at a time and can move
+back down (a regression found in testing) or to **Not planned** (a blocker, with the reason in the table).
+
+| Move | What it needs | Where |
+| --- | --- | --- |
+| (new) -> **Planned** | Vendor, MCU, pinout or schematic link, and why it qualifies (`docs/porting-a-board.md` step A1: drivers on UART, a free UART for the bridge, LCD header, flash and RAM). | Issue with the "Board report" template |
+| Planned -> **Built, not tested** | A pins file with a vendor source cited for every pin, the board id, the commented example config, an env in `platformio.ini` and in `tools/build_boards.sh`, `bash tools/gate.sh` passing, the docs rows (`docs/porting-a-board.md` A2-A7). Custom builds only: no official image yet. | Pull request (its template has the checklist) |
+| Built, not tested -> **Under testing** | Someone with the board flashed a custom build and started the bench test (`docs/porting-a-board.md` A8) in a board report. The pull request adds the board's line to `tools/release_matrix.txt`; the release build passes for it and its image passes the leak scan (`bash tools/build_release.sh`, then the release workflow). From the next release on it has an official image. | Board report + pull request |
+| Under testing -> **Fully supported** | Every A8 step reported passing on the board, with the release or commit tested, logs or photos, and a night under the sky (tracking, a GoTo, STOP from the phone and the LCD); no open bug that moves the mount wrongly. | Board report + pull request |
+
+**Official board image or custom build.** An *official image* is built by GitHub Actions from a release tag with the
+committed example config (no local file), passes the leak scan, is signed by the maintainer and is attached to the
+release (`docs/releasing.md`); `install --release` and the bridge's phone update take only these. Only boards with a
+line in `tools/release_matrix.txt` (Under testing and Fully supported) get one. A *custom build* is what you build on
+your own computer from source (the installer or by hand) with your own `Configuration_local_<board>.hpp`, for any
+board with an env, "Built, not tested" included. It is not signed: the bridge refuses it as a phone update (flash a
+custom bridge build over USB), and running it is your own call.
+
+**How each image shows it.** The image header carries an OFFICIAL / CUSTOM flag (`docs/loader-protocol.md`), and both
+firmwares show it: the Robin LCD on its boot splash and on Settings > System ("Official build" or "Custom build", with
+the version and the board), the bridge on the phone's Settings > Update page for itself and for the Robin. **A custom
+build gets no WiFi updates**: the phone's update boxes are disabled with "Custom build: update with the installer", the
+bridge refuses its own GitHub, upload and `/update` installs, and it refuses an official Robin image over a custom
+Robin. That way an official image never replaces a configuration you compiled in. Update a custom build over USB (the
+installer, `pio run -t upload`, the ST-Link). Your setup (motors, limits, languages, sensor) lives on the board either
+way, so moving from a custom build to the official image of your board keeps it (`docs/configuration.md`).
+
+**Add your board to the list, step by step.** (1) Open a "Board report" issue with the vendor, MCU and pinout link
+(Planned). (2) Port it: pins file, board id, example config, env, `tools/build_boards.sh`, gate passing, the docs rows,
+all in one pull request (`docs/porting-a-board.md` A1-A7; Built, not tested). (3) Flash a custom build on your board,
+run the bench test (A8) and report it; the pull request adds the board to `tools/release_matrix.txt` (Under testing:
+official images from the next release). (4) A night under the sky and every A8 step passing: Fully supported.
 
 **Settings storage.** The Robin E3 stores its settings in an I2C EEPROM (AT24C32): a change is written at once. Boards
 without one (SKR Mini E3 V1.2, Robin Nano V3, an SKR Mini E3 V2 without its AT24C32) emulate the EEPROM in flash: a

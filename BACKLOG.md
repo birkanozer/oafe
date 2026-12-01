@@ -6,6 +6,33 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Next
 
+- **Camera calibration (with the user, before the bench tests).** Camera rotated 90 deg in the module: set the
+  orientation (rotate/flip) for live view, stacks and FITS. White balance: store measured R/B gains (`wbR`/`wbB`) from a
+  grey/white target and check the grey-world fallback; live-view white balance (sensor registers). Black level and a
+  hot/defect pixel map from cap-on darks; bias and dark library per gain/exposure (cap on, user present); flat field
+  (evenly lit target); gain check (lower gain + longer exposure for noise). Finish with a test stack, sent full size.
+- **Camera module fit test.** Print the 12.5 mm ring and the module base (PETG), glue the balls and magnets (polarity rule in `hardware/camera-cap/README.md`), check the module sits on the ring without rocking, the three magnets hold it upside down, the ESP32 / ULN / USB-C boards and the motor plug fit their seats, then measure the real eye relief per eyepiece and edit the table.
+- **OAFE loader bench test (Robin E3).** Nothing of the loader has run on hardware. (1) Board on its supply, ST-Link:
+  write `robin-robin_e3-full.bin` at `0x08000000`; the Robin boots as before (about 0.3 s later), settings intact,
+  `:XNV#` says `...,3001,O,1` for a release build. (2) Bridge on: Settings > Update > Robin firmware shows the version;
+  install a newer signed release from the card and from GitHub: backup file written, the arbiter refuses clients,
+  progress to 100 %, the Robin restarts, the diff list is right; time the COMMIT (the Ed25519 check on the 72 MHz M3:
+  the bridge waits 10 s). (3) Pull the Robin's power during WRITE: the LCD stays dark/frozen, the bridge's next "Install
+  from the card" (power the Robin first) finishes it. (4) Power-cycle with the bridge offering an update (HELLO within
+  300 ms). (5) A custom build (`pio run -e robin_e3 -t upload`) boots behind the loader and the page says custom.
+  (6) An unsigned image uploaded with a forged `.sig` is refused by the bridge; a session driven by hand with a wrong
+  signature leaves the Robin in its loader (BadSig). (7) HSE start on a cold board, the HSI fallback with the crystal
+  shorted out. (8) `RCC->CSR`: no "rebooted" warning after an update, still one after a watchdog reset.
+- **Round 10 setup bench test (setup rows, five languages, channels, console; nothing of it ran on hardware).** Flash
+  robin_e3 and the bridge over boards with saved settings: every old row survives, the new rows show the build's
+  defaults (Settings > Motors > RA/DEC limits, Settings > System); the boot splash says Custom build; Settings >
+  Language offers five languages and Deutsch/Espanol/Francais render. Change an RA limit, power-cycle: kept; a GoTo
+  past the new limit flips as expected; DEC limit rows follow `:XSDLU#`. Start track On: tracks after a power-up.
+  Knob invert flips the knob. MPU-6050 Off (and with no sensor plugged): no Level page, no fault, the phone's Easy
+  start offers no levelling. Phone: Update channel Beta then Stable (the "newer beta" note and Install (older)); a
+  custom bridge shows the disabled boxes and refuses `/update`. Restore a backup (a row out of range is listed). USB
+  console per the wiki's Advanced Usage page (Mini-360 disconnected first): `status`, `update check`, `log`, and check
+  opening the port with `tools/oafe_console.py` does not reset the ESP32 (a terminal that toggles DTR/RTS may).
 - **robin-size bench test (LTO, LCD languages, settings block 0xA7).** Flash the new robin_e3 over a board that runs
   v0.14.0 with changed settings (a Motors current, a backlash, Language Turkish, Level calibrated): every value and
   the Level/DEC calibration survive the first boot (the 0xA6 block is rewritten once as 0xA7: `:XCL` rows and the
@@ -18,26 +45,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   Rollback warning: once the new image has booted, flashing v0.14.0 back reads the 0xA7 block as unknown and resets
   every LCD setting (Level calibration included): note the values before the test. LTO also inlined the weak init
   hooks (clock, tick): check the board boots, both serial ports run at their baud and the LCD clock ticks in time.
-- **Round 9 review follow-ups (deferred).** (1) The next release is the first with `robin-firmware.bin.sig`: until it
-  is out, `install --release` refuses the Robin image (fails closed); cut it with `tools/build_release.sh`. (2) Boards
-  with flash-emulated EEPROM (Nano V3, SKR Mini E3 V1.2, V2 without AT24C32) now keep stores in RAM until the mount
-  is idle: a change made while tracking is lost at power-off. Show "not saved yet" (LCD / `:XU`), note it in
-  `docs/boards.md`; on the F407 a 128 KB sector erase still blocks the loop ~1-2 s and wears (10k cycles): prefer an
-  I2C EEPROM there. Bench: change a setting while tracking, stop, power-cycle. (3) SKR Mini E3 V2 over ST-Link
-  connects under reset (NRST wired): untested. (4) A pre-0xA7 block (0xA1-0xA5) is migrated at the first boot with
-  the marker cleared first: a power cut in that window loses the LCD settings (only users who skip versions);
-  optionally migrate after a few seconds of uptime. (5) LTO may inline AccelStepper's non-volatile `_currentPos` /
-  `_speed` into the busy waits (`waitUntilStopped`): consider a compiler barrier in those loops or `-fno-lto` for
-  AccelStepper; the robin-size bench test above covers STOP mid-slew. (6) The LCD language value is a slot: swapping
-  `OAFE_LCD_LANG1`/`2` swaps the shown language; note it in `docs/configuration.md`. (7) `install.ps1` defaults to
-  `~\oafe`, which fails the installer's new ASCII-path check under a profile such as `C:\Users\Özlem`: default to
-  `C:\oafe` there.
-- **Rename the GitHub repository to `oafe`.** Deferred by the user (2026-11-30). When done: set `OAFE_RELEASE_REPO`
-  (`firmware/esp32/include/Configuration_bridge.hpp`) and `HOP_URL` (`app/setup.js`) to the new name in the same release, check
-  the Pages URL (Pages does not redirect), update README links and the git remote.
-- **Re-enable planes (quota, key, UX).** Switched off 2026-11-30 (`OAFE_PLANES` 0 in `Configuration_bridge.hpp`: no ADS-B
-  requests, plane routes 404 "disabled", the page hides the section). Before turning it back on: the adsb.lol daily
-  quota and the API-key flow, how the list and the track feel on a phone, then the bench steps of the planes entry below.
 - **v0.13.0 bench test (first night).** Nothing of v0.13.0 has run under a sky yet. The order and the steps are in
   `docs/first-night.md`; the per-feature entries below hold the details. Cross-cutting checks for the same night: STOP
   from the phone, `:Q#` and the LCD each ends guiding, a plane track, a solve run and a level run at once (the LCD's
@@ -160,13 +167,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Full 2592x1944 and 10-bit are not possible with the prebuilt driver (packed 10-bit untested).
   - Downloads run at about 0.35 MB/s on loopback (a 9.8 MB RAW frame in 32 s): measure over WiFi on a phone.
   - A 16-bit RGB FITS of the stack (NAXIS3 = 3) is not written: the CFA stack FITS is full size, Siril debayers it.
-- **Phone page left open (v0.12.0).** Try on a real iPhone Safari, Android Chrome and Firefox: keyboard lift, notch
-  insets, slider styling. A comma decimal in coordinates is refused by `parseCoord`; the landscape confirm card covers
-  the catalog; the tab bar is tappable under the confirm overlay.
 - **WiFi auto-join bench test.** Save a phone hotspot, keep the phone off the access point: the bridge joins within
   ~1 min; with the phone on the access point no scans run; both interfaces serve `oafe.local`, the page and :4030.
-- **Smaller follow-ups (v0.11.0):**
-  - One unexplained USB log stall seen in a self-test run.
 - **Bridge bench test (bridge core, needs the ESP32 on the Robin and phones).** First run: join `OAFE-Bridge`, open
   `http://192.168.4.1` and `http://oafe.local` on iPhone Safari and Android Chrome and Firefox; change the password, the
   banner goes; store a hotspot, the bridge joins it within seconds without a reboot (and again after a reboot; Auto: AP only after ~20 s without it); a new AP password restarts the AP and the phone must rejoin. `:GVP#` over the WebSocket and over :4030
@@ -199,12 +201,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   With a phone on the access point the auto-join scans stay off; with none, a scan does not run during a GoTo. A
   refused large upload (e.g. while the mount moves) shows the error on the phone, not a network error. Note the
   internal heap during the HTTPS download (`ST HEALTH` in a self-test build) and how long a download takes.
-- **Bridge updates: follow-ups.** Hardware anti-rollback (IDF secure-version eFuse) only if ever wanted: irreversible,
-  decide with the user first. A refusal of a big upload after the 64 KB drain can still reset the socket (the page
-  now checks `quiet` and the version first; `/update` and other clients do not). TLS heap, the redirect handling and
-  the verify time are untested on the device.
 - **Supply sense bench test.** Fit the J8 divider (100k from the supply after the fuse, 10k to GND, 1 %), check PA1 stays below 3.3 V at the highest supply, compare the shown `Auto` voltage with a meter on the power bank (15 V) and the wall adapter (20 V) and set `SUPPLY_SENSE_CAL` if it is off by more than ~0.3 V; check Auto switches 15 <-> 20 within a few seconds while idle or tracking but waits during a slew; check `Auto --` without the plug and that an old settings block (v0.5.0) keeps its values after the upgrade.
-- **Camera module fit test.** Print the 12.5 mm ring and the module base (PETG), glue the balls and magnets (polarity rule in `hardware/camera-cap/README.md`), check the module sits on the ring without rocking, the three magnets hold it upside down, the ESP32 / ULN / USB-C boards and the motor plug fit their seats, then measure the real eye relief per eyepiece and edit the table.
 - **v0.5.0 bench test.** Power-cycle: language, min altitude, beep, supply and Own WiFi come back; blank store / `:XFR` loads defaults with no write-back; `:XNM1,2,-60#`, `:XNI…#`, `:XNNMy iPhone#`, `:XNG#` over USART2 with a USB-UART adapter (page shows Hotspot, No bridge after 5 s); the USB-C serial cable (continuity both plug orientations, 220 ohm, ESP32 5 V current).
 - **v0.4.0 bench test.** ALT on the E socket answers at boot (no DRIVER FAULT) and moves in Adjust; AZ and ALT quiet while moving (stealthChop at all speeds); Supply row 12/15/20/24 V. Before wiring the focus ULN2003: meter PC10 (EXP2 7), it may be the SD-card detect line on the board; then check coil order and direction, and that the coils go cold when idle.
 - **Slice 2 bench test (needs the LCD on the Ender-3 header).** Stock 12864 LCD on "Ender-3 EXP1"
@@ -244,21 +241,44 @@ file. Slices and their order: `docs/architecture.md` §8.
       (Mount.cpp:451). `:XGMS#` is not evidence: it returns compile-time strings. Cross-check that
       the motor holds noticeably softer than at VREF current.
   - Z socket pins (PC14/PC15/PB8) on the real `_0003` board.
-
-- **Bench-test the new controller boards.** SKR Mini E3 V2.0 / V1.2 and Robin Nano V3 build (`tools/build_boards.sh`)
-  but never ran on a board. Someone with the board follows `docs/porting-a-board.md` A8 (save the factory flash first)
-  and moves the status in `docs/boards.md` and the README to "Under testing", then "Fully supported". Open points to
-  watch: SKR V2 native USB needs PA14 (SWCLK) low for its D+ pull-up, so setup() turns SWJ off and ST-Link needs "connect
-  under reset"; the TFT header as USART2 PA2/PA3 and the V1.2's PC13 pull-up level are inferred; the
-  Robin Nano V3's generic F407 clock runs USB from the HSI (may not enumerate reliably: add an HSE clock setup like
-  `RobinClock.cpp` if so); the shared TMC bus on the SKR V2 (addresses 0-3) and the Robin Nano's plug-in modules need
-  the Settings > Drivers check; SD-card flashing behind the vendor bootloaders (0x7000 / 0xC000 offsets) is untested.
+- **Release pipeline: first real runs (round 10).** (1) `.github/workflows/ci.yml` and `release.yml` have never run:
+  no actionlint or YAML parser was at hand, and the scripts were tested on Windows only. Push to `dev`, watch `ci`
+  (Linux native tests, the gate, `.pio-core` cache); then a manual `release` run (artifact `release-images-test`), then
+  the first real tag through `tools/sign_release.py release <tag> --upload`. (2) No beta tag (`vX.Y.Z-beta.N`) until the
+  bridge's channel work lands (a Stable/Beta setting, the release check, `-beta.N` ordering, downgrade rules): current
+  bridges know only `X.Y.Z`. (3) GitHub Pages is not enabled (Settings > Pages > Source: GitHub Actions). (4) The leak
+  scan's path and e-mail patterns could hit by chance in compressed data (the gzipped app): an exact `ALLOW` entry, never
+  a broad one. (5) `actions/*` versions are pinned by major tag, not by commit SHA.
+- **Round 9 review follow-ups (deferred).** (1) The next release is the first with `robin-firmware.bin.sig`: until it
+  is out, `install --release` refuses the Robin image (fails closed); cut it with the release workflow (`docs/releasing.md`). (2) Boards
+  with flash-emulated EEPROM (Nano V3, SKR Mini E3 V1.2, V2 without AT24C32) now keep stores in RAM until the mount
+  is idle: a change made while tracking is lost at power-off. Show "not saved yet" (LCD / `:XU`), note it in
+  `docs/boards.md`; on the F407 a 128 KB sector erase still blocks the loop ~1-2 s and wears (10k cycles): prefer an
+  I2C EEPROM there. Bench: change a setting while tracking, stop, power-cycle. (3) SKR Mini E3 V2 over ST-Link
+  connects under reset (NRST wired): untested. (4) A pre-0xA7 block (0xA1-0xA5) is migrated at the first boot with
+  the marker cleared first: a power cut in that window loses the LCD settings (only users who skip versions);
+  optionally migrate after a few seconds of uptime. (5) LTO may inline AccelStepper's non-volatile `_currentPos` /
+  `_speed` into the busy waits (`waitUntilStopped`): consider a compiler barrier in those loops or `-fno-lto` for
+  AccelStepper; the robin-size bench test above covers STOP mid-slew. (6) The LCD language value is a slot: swapping
+  `OAFE_LCD_LANG1`/`2` swaps the shown language; note it in `docs/configuration.md`. (7) `install.ps1` defaults to
+  `~\oafe`, which fails the installer's new ASCII-path check under a profile such as `C:\Users\Özlem`: default to
+  `C:\oafe` there.
+- **Phone page left open (v0.12.0).** Try on a real iPhone Safari, Android Chrome and Firefox: keyboard lift, notch
+  insets, slider styling. A comma decimal in coordinates is refused by `parseCoord`; the landscape confirm card covers
+  the catalog; the tab bar is tappable under the confirm overlay.
+- **Smaller follow-ups (v0.11.0):**
+  - One unexplained USB log stall seen in a self-test run.
+- **Round 10 follow-ups.** (1) The polar RA turn reads the Robin's `raphys` (`:XCL42#`), but the plane track still
+  uses the compile-time `OAFE_RA_LIMIT_LEFT_H`/`RIGHT_H` mirrors (planes are off): read `raliml`/`ralimr` before
+  re-enabling planes. A `:MXr` step move is not checked against the RA limits by the firmware. (2) The installer could back up and restore the
+  Robin's settings over USB (`:XCL`/`:XCS` on USART1). (3) The Robin LCD has no Update channel row (phone only). (4)
+  The splash shows for 3 s at every boot, also after a watchdog reset.
+- **Bridge updates: follow-ups.** Hardware anti-rollback (IDF secure-version eFuse) only if ever wanted: irreversible,
+  decide with the user first. A refusal of a big upload after the 64 KB drain can still reset the socket (the page
+  now checks `quiet` and the version first; `/update` and other clients do not). TLS heap, the redirect handling and
+  the verify time are untested on the device.
 
 ## Later
-
-- **More boards (docs/boards.md "Planned").** Robin E3D v1.1 (check it runs `robin_e3`), SKR Mini E3 V3.0 (G0B1:
-  replace the LCD's DWT delay, add a board json), SKR Pico (RP2040: OAFE LCD, storage and clock ports), a second camera
-  board (XIAO ESP32S3 Sense). Each through `docs/porting-a-board.md`.
 
 - **Easy start follow-ups (v0.13.0).**
   - Bench under the sky: the pick's weights (`app/align.js` `rank`) and the level thresholds (RA 1 deg, polar axis
@@ -326,6 +346,15 @@ file. Slices and their order: `docs/architecture.md` §8.
   flags flicker on healthy axes too at these currents, so the check cannot separate a weak motor. Most likely too
   little current (the fitted-motor currents shipped in v0.11.0, see its bench test in Next). Still to try: run DEC/ALT unloaded; smooth free = torque,
   buzz free = motor or gearbox. Code check: `plans/archive/adjust-per-axis/stall-investigation.md`.
+- Settings flash fallback (no AT24C32): STM32duino puts the EEPROM-emulation page at `0x0807F800` (F103xE header,
+  512 KB bank), above the F103RC's specified 256 KB. It works only on chips that carry the extra flash. Decide: pin
+  `FLASH_BASE_ADDRESS` to `0x0803F800` (the page the loader layout already keeps free) or require the AT24C32.
+- Round 10 review lows left open: L3 a lost BOOT reply makes a good install report nosync (ask `:XNV#` before
+  retrying); L4 vector checks accept SP up to 0x20020000 (F103RC RAM ends 0x2000C000, per-board ramEnd); L5
+  `build_release.sh` sets `OAFE_RELEASE` on local and test runs too (only with `OAFE_RELEASE_TAG`); L6
+  `sign_release.find_run` could filter `event == push` (the `headBranch == tag` sort covers the usual case); L7 a
+  clear loader size message in the gate (the 16 KB link region already fails the build); L8 `:XNB#` accepted on
+  USART1 sends the board into a loader that listens on USART2 only (30 s, motors off).
 
 
 ## Debate

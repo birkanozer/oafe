@@ -11,30 +11,52 @@ namespace bridge::updapi
 struct Version
 {
     uint16_t major, minor, patch;
+    uint16_t beta;  // the N of "-beta.N" (1..999); 0 = a stable release
 };
 
-// "0.12.0" or "v0.12.0": three dot-separated numbers of 1..3 digits, nothing else.
-bool parseVersion(const char *s, size_t n, Version &out);
-int compare(const Version &a, const Version &b);  // <0, 0, >0
+// Version texts: at most "999.999.999-beta.999" (20 characters) as parsed from a tag or feed; a tag adds the "v".
+// Buffers holding either use these. Signed versions (.sig, images) are shorter: kSignedVersionMax.
+constexpr size_t kVersionMax = 20;
+// A signed version (.sig): at most 15 characters, all of them signed (OafeSig signedMessage, tools/sign_release.py).
+constexpr size_t kSignedVersionMax = 15;
+constexpr size_t kTagCap     = kVersionMax + 2;  // "v" + version + NUL
 
-// A release tag the bridge installs: "v" + a version, e.g. "v0.13.0".
+// "0.12.0", "v0.12.0" or "0.16.0-beta.2": three dot-separated numbers of 1..3 digits, optionally "-beta." and 1..3
+// digits (not 0), nothing else.
+bool parseVersion(const char *s, size_t n, Version &out);
+// <0, 0, >0. Semver order with the one pre-release kind: 0.16.0-beta.1 < 0.16.0-beta.2 < 0.16.0 < 0.16.1-beta.1.
+int compare(const Version &a, const Version &b);
+// "0.16.0" or "0.16.0-beta.2" (no "v"); false when `cap` is too small.
+bool formatVersion(const Version &v, char *out, size_t cap);
+
+// The update channel (docs/releasing.md): Stable = vX.Y.Z GitHub releases (from main); Beta = vX.Y.Z-beta.N
+// pre-releases (from dev) and the stable ones too, whichever is newest. Kept in NVS by the bridge (default Stable).
+enum class Channel : uint8_t { Stable, Beta };
+const char *channelName(Channel c);                        // "stable" / "beta"
+bool parseChannel(const char *s, size_t n, Channel &out);  // exactly "stable" or "beta"
+bool inChannel(const Version &v, Channel c);               // Stable: no -beta.N; Beta: any
+
+// A release tag the bridge installs: "v" + a version, e.g. "v0.13.0" or "v0.16.0-beta.1".
 bool validTag(const char *s, size_t n);
 
 // The tag from github.com's redirect of /releases/latest: ".../releases/tag/v0.13.0" (absolute or relative). False when
 // it is not that shape or the tag is not validTag. `cap` must hold the tag and its NUL.
 bool tagFromLocation(const char *loc, char *tag, size_t cap);
 
-// The newest firmware tag among the ".../releases/tag/<tag>" links of a page read in pieces (the releases Atom feed,
-// github.com/<repo>/releases.atom): the fallback when /releases/latest points at a release that is not a firmware
-// version (any tag other than vX.Y.Z, e.g. a data or test release). Only exact validTag tags count (vX.Y.Z; not
-// catalog-*, not v1.0.0-rc1). A link split between two pieces is still found.
+// The newest firmware tag of a channel among the ".../releases/tag/<tag>" links of a page read in pieces (the releases
+// Atom feed, github.com/<repo>/releases.atom, which lists pre-releases too): the beta channel's lookup, and the stable
+// one's fallback when /releases/latest points at a release that is not a firmware version (e.g. a data or test
+// release). Only validTag tags of the channel count (vX.Y.Z, plus vX.Y.Z-beta.N on Beta; not catalog-*, not
+// v1.0.0-rc1). A link split between two pieces is still found.
 class TagScan
 {
   public:
+    explicit TagScan(Channel c = Channel::Stable) : channel_(c) {}
     void feed(const char *p, size_t n);
     bool best(char *tag, size_t cap) const;  // false: no firmware tag seen
 
   private:
+    Channel channel_;
     std::string tail_;
     Version best_{};
     bool have_ = false;
@@ -42,13 +64,14 @@ class TagScan
 // https://github.com/<repo>/releases.atom. 0 when `cap` is too small.
 size_t feedUrl(const char *repo, char *out, size_t cap);
 
-enum class Cmd : uint8_t { Invalid, Check, Latest, Tag };
-// {"check":true} | {"github":"latest"} | {"github":"vX.Y.Z"}, the github forms optionally with "downgrade":true (an
-// image not newer than this bridge is refused without it). For Tag the tag is copied to `tag`.
-Cmd parseCmd(const char *json, size_t n, char *tag, size_t cap, bool &downgrade);
+enum class Cmd : uint8_t { Invalid, Check, Latest, Tag, SetChannel };
+// {"check":true} | {"github":"latest"} | {"github":"vX.Y.Z[-beta.N]"} | {"channel":"stable"|"beta"}, the github forms
+// optionally with "downgrade":true (an image not newer than this bridge is refused without it). For Tag the tag is
+// copied to `tag`; for SetChannel the channel goes to *channel (when given).
+Cmd parseCmd(const char *json, size_t n, char *tag, size_t cap, bool &downgrade, Channel *channel = nullptr);
 
 // A .sig file (or the upload's sig= value): "<version>:<128 hex digits>", then only optional whitespace; the version
-// as parseVersion without the "v", at most 11 characters. `version` gets it NUL-terminated (cap >= 12).
+// as parseVersion without the "v", at most kSignedVersionMax characters. `version` gets it NUL-terminated.
 bool parseSigFile(const char *s, size_t n, char *version, size_t cap, uint8_t sig[64]);
 
 // Rollback rule: an image is installed only when its (signed) version is newer than `current`, or with an explicit
@@ -66,14 +89,18 @@ enum class Phase : uint8_t { Idle, Checking, Downloading, Verifying, Done, Faile
 struct Status
 {
     Phase phase;
-    char latest[16];
+    char latest[kTagCap];  // the newest release of `channel`
     uint32_t got;    // bytes of the image downloaded so far
     uint32_t total;  // its size, 0 when not known
     const char *error;
     bool internet;   // the station is joined to a hotspot (the only way out)
     bool quiet;      // the mount is quiet: an update may start and the reboot may happen
     bool rebooting;  // a new image is selected; the bridge restarts once quiet
+    Channel channel; // the update channel the release check follows
+    bool official;   // this bridge is an official release build (OAFE_RELEASE): WiFi updates are allowed
 };
+// Also "channel", "official" and "ahead" (this bridge is newer than the channel's latest release, e.g. a beta after a
+// switch back to Stable: nothing is offered until a newer stable appears; a downgrade needs the explicit confirm).
 size_t statusJson(const Status &s, const char *current, char *out, size_t cap);
 
 // A refusal reads and drops at most `budget` more body bytes: the next read size, 0 when done.

@@ -46,3 +46,6 @@ install-answers.json
 
 # release images (tools/build_release.sh)
 /release/
+
+# personal strings tools/leak_scan.py must never find in an image (docs/releasing.md)
+/.leak-scan-personal.txt

@@ -9,6 +9,9 @@
 
 #if SUPPORT_SERIAL_CONTROL == 1
     #include "MeadeCommandProcessor.hpp"
+    #if OAFE_STM32
+        #include "adapters/LoaderLink.hpp"
+    #endif
 
 // One partial command per port. len == sizeof(data) marks an over-long command being discarded up to its '#'.
 struct SerialBuffer
@@ -190,6 +193,13 @@ void processSerialData(Stream &port, SerialBuffer &buf)
                     }
         #endif
                 }
+        #if OAFE_STM32
+                if (oafeLoaderPending())  // :XNB# accepted: the "1#" first, then the reset into the loader
+                {
+                    port.flush();
+                    oafeEnterLoader();
+                }
+        #endif
             }
         }
         else if (ch >= ' ')

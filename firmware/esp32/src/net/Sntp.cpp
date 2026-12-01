@@ -1,3 +1,4 @@
+#include "net/Log.hpp"
 #include "net/Sntp.hpp"
 
 #include <Arduino.h>
@@ -28,7 +29,7 @@ void poll(bool staUp)
     started = true;
     sntp_set_time_sync_notification_cb(onSync);
     configTime(0, 0, cfg::kNtpServer1, cfg::kNtpServer2);  // UTC; retries on its own while there is no internet
-    Serial.printf("sntp: started (%s, %s)\n", cfg::kNtpServer1, cfg::kNtpServer2);
+    blog::printf("sntp: started (%s, %s)\n", cfg::kNtpServer1, cfg::kNtpServer2);
 }
 
 int64_t utcMs()

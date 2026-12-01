@@ -1,3 +1,4 @@
+#include "net/Log.hpp"
 #include "hw/Autofocus.hpp"
 
 #include <Arduino.h>
@@ -250,7 +251,7 @@ void sweep()
         p     = plan;
         start = startPos;
     }
-    Serial.printf("af: %ld..%ld step %ld from %ld\n", static_cast<long>(p.first),
+    blog::printf("af: %ld..%ld step %ld from %ld\n", static_cast<long>(p.first),
                   static_cast<long>(p.first + (p.count - 1) * p.step), static_cast<long>(p.step), static_cast<long>(start));
     AfSample got[cfg::kAfMaxSamples];
     int n             = 0;
@@ -273,7 +274,7 @@ void sweep()
             fail = "frame";
             break;
         }
-        Serial.printf("af: %ld %s %.2f%s\n", static_cast<long>(pos), m.found ? "hfd" : "no star", static_cast<double>(m.hfd),
+        blog::printf("af: %ld %s %.2f%s\n", static_cast<long>(pos), m.found ? "hfd" : "no star", static_cast<double>(m.hfd),
                       m.saturated ? " saturated" : "");
         if (m.found)
         {
@@ -287,13 +288,13 @@ void sweep()
         const AfResult r = afFit(got, n);
         if (r.fit == AfFit::Ok)
         {
-            Serial.printf("af: best %ld\n", static_cast<long>(r.best));
+            blog::printf("af: best %ld\n", static_cast<long>(r.best));
             const Go g = approach(r.best);
             return g == Go::Ok ? finish(AfState::Done, nullptr, true, r.best) : finish(g);
         }
         fail = afFitError(r.fit);
     }
-    Serial.printf("af: failed (%s), back to %ld\n", fail, static_cast<long>(start));
+    blog::printf("af: failed (%s), back to %ld\n", fail, static_cast<long>(start));
     const Go g = approach(start);
     if (g != Go::Ok)
         return finish(g);

@@ -197,6 +197,19 @@ inline constexpr LangText kEsText[] = {
     {TextId::LtrSouth, "S"},
     {TextId::LtrEast, "E"},
     {TextId::LtrWest, "W"},
+    {TextId::LimLeft, "Límite I"},
+    {TextId::LimRight, "Límite D"},
+    {TextId::LimTrack, "Lím segui"},
+    {TextId::LimPhys, "Tope"},
+    {TextId::LimUp, "Lím sup"},
+    {TextId::LimDown, "Lím inf"},
+    {TextId::SystemRow, "Sistema"},
+    {TextId::HdrSystem, "SISTEMA"},
+    {TextId::TrackBootRow, "Seguim. auto"},
+    {TextId::KnobInvRow, "Perilla inv."},
+    {TextId::MpuRow, "MPU-6050"},
+    {TextId::Official, "Versión oficial"},
+    {TextId::CustomBuild, "Compil. propia"},
 };
 static_assert(textOrderOk(kEsText), "lang/es.hpp: one line per TextId, in TextId order");
 inline constexpr LangTable es = makeLang(Lang::ES, kEsText);

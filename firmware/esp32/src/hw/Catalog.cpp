@@ -1,3 +1,5 @@
+#include "net/Log.hpp"
+#include "hw/RobinUpdate.hpp"
 #include "hw/Catalog.hpp"
 
 #include <Arduino.h>
@@ -102,7 +104,7 @@ void scanFile()
                 catapi::shaHex(h, sha);
         }
         else
-            Serial.printf("catalog: %s is not a good stars.bin (%ld bytes)\n", kPath, static_cast<long>(sb.st_size));
+            blog::printf("catalog: %s is not a good stars.bin (%ld bytes)\n", kPath, static_cast<long>(sb.st_size));
     }
     portENTER_CRITICAL(&lock);
     st.card    = true;
@@ -347,7 +349,7 @@ const char *stopReason()
         return "cancelled";
     if (session::busy())
         return "session";
-    if (solve::busy() || sd::formatting() || !sd::mounted())
+    if (solve::busy() || robinfw::busy() || sd::formatting() || !sd::mounted())
         return sd::mounted() ? "busy" : "nocard";
     if (netview::mountMoving())
         return "mount busy";
@@ -434,7 +436,7 @@ struct SourceSink : update::Sink
                     return nullptr;
                 const uint32_t wantCrc = trailer[0] | trailer[1] << 8 | trailer[2] << 16 | uint32_t(trailer[3]) << 24;
                 const uint32_t wantLen = trailer[4] | trailer[5] << 8 | trailer[6] << 16 | uint32_t(trailer[7]) << 24;
-                Serial.printf("catalog: file %d: %lu bytes (gzip says %lu), CRC %08lx (gzip says %08lx)\n", file,
+                blog::printf("catalog: file %d: %lu bytes (gzip says %lu), CRC %08lx (gzip says %08lx)\n", file,
                               static_cast<unsigned long>(outLen), static_cast<unsigned long>(wantLen),
                               static_cast<unsigned long>(crc), static_cast<unsigned long>(wantCrc));
                 stage = Finished;
@@ -550,12 +552,12 @@ const char *buildSource(int k, int doneN, uint32_t eta, uint8_t *buf, uint8_t *o
                 return "card";
             kept     = s.kept;
             goodBase = bi;
-            Serial.printf("catalog: %s from %s: %lu stars kept, %lu bytes\n", name, base, static_cast<unsigned long>(kept),
+            blog::printf("catalog: %s from %s: %lu stars kept, %lu bytes\n", name, base, static_cast<unsigned long>(kept),
                           static_cast<unsigned long>(s.net));
             return nullptr;
         }
         sd::job(removeFile, part);
-        Serial.printf("catalog: %s from %s failed: %s\n", name, base, err);
+        blog::printf("catalog: %s from %s failed: %s\n", name, base, err);
         if (stopReason() || std::strcmp(err, "card") == 0)
             return err;  // stopping, or the card: the other server will not help
     }
@@ -796,7 +798,7 @@ void buildTask(void *)
     const bool stopForNow = err && updapi::resultOf(err) != updapi::OnlineTimer::Result::Hard;
     if (!err || std::strcmp(err, "cancelled") == 0 || std::strcmp(err, "count") == 0)
         sd::job(removeTemps, nullptr);  // done, cancelled, or the temp files do not add up: start clean next time
-    Serial.printf("catalog: build %s: %lu stars, %lu MB downloaded, %lu s\n", err ? err : "done", static_cast<unsigned long>(err ? found : stars),
+    blog::printf("catalog: build %s: %lu stars, %lu MB downloaded, %lu s\n", err ? err : "done", static_cast<unsigned long>(err ? found : stars),
                   static_cast<unsigned long>(net >> 20), static_cast<unsigned long>((millis() - t0) / 1000));
     setPhase(!err ? catapi::Phase::Done : stopForNow ? catapi::Phase::Waiting : catapi::Phase::Failed, err);
     cancelReq = false;
@@ -1074,7 +1076,7 @@ esp_err_t postUpload(httpd_req_t *req)
     portENTER_CRITICAL(&lock);
     const uint32_t stars = st.stars;
     portEXIT_CRITICAL(&lock);
-    Serial.printf("catalog: upload of %lu bytes in place, %lu stars\n", static_cast<unsigned long>(gotNow),
+    blog::printf("catalog: upload of %lu bytes in place, %lu stars\n", static_cast<unsigned long>(gotNow),
                   static_cast<unsigned long>(stars));
     std::snprintf(body, sizeof(body), "{\"ok\":true,\"done\":true,\"stars\":%lu}", static_cast<unsigned long>(stars));
     return http::sendJson(req, "200 OK", body);

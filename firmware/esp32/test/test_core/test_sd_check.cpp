@@ -69,7 +69,8 @@ class FakeFs : public Fs
 
 void fullTree(FakeFs &fs)
 {
-    for (const char *d : {"/sd/OAFE", "/sd/OAFE/RAW", "/sd/OAFE/STACK", "/sd/OAFE/DARK", "/sd/OAFE/CATALOG", "/sd/DCIM"})
+    for (const char *d : {"/sd/OAFE", "/sd/OAFE/RAW", "/sd/OAFE/STACK", "/sd/OAFE/DARK", "/sd/OAFE/CATALOG", "/sd/OAFE/FIRMWARE",
+                          "/sd/OAFE/BACKUP", "/sd/DCIM"})
         fs.dir(d);
 }
 }  // namespace
@@ -78,13 +79,14 @@ TEST(SdCheckTest, EmptyCardGetsTheWholeTree)
 {
     FakeFs fs;
     const Report r = check(fs, "/sd");
-    EXPECT_EQ(r.created, 6);
+    EXPECT_EQ(r.created, 8);
     EXPECT_EQ(r.errors, 0);
-    for (const char *d : {"/sd/OAFE", "/sd/OAFE/RAW", "/sd/OAFE/STACK", "/sd/OAFE/DARK", "/sd/OAFE/CATALOG", "/sd/DCIM"})
+    for (const char *d : {"/sd/OAFE", "/sd/OAFE/RAW", "/sd/OAFE/STACK", "/sd/OAFE/DARK", "/sd/OAFE/CATALOG", "/sd/OAFE/FIRMWARE",
+                          "/sd/OAFE/BACKUP", "/sd/DCIM"})
         EXPECT_EQ(fs.kind(d), Kind::Dir) << d;
     char json[512];
     ASSERT_TRUE(reportJson(r, json, sizeof(json)));
-    EXPECT_EQ(std::string(json), R"({"state":"repaired","created":6,"renamed":0,"removed":0,"restored":false,"unstacked":0,"errors":0,"sessions":[]})");
+    EXPECT_EQ(std::string(json), R"({"state":"repaired","created":8,"renamed":0,"removed":0,"restored":false,"unstacked":0,"errors":0,"sessions":[]})");
 }
 
 TEST(SdCheckTest, HealthyCardIsLeftAlone)
@@ -129,7 +131,7 @@ TEST(SdCheckTest, OafeAsAFileIsMovedAside)
     fs.dir("/sd/DCIM");
     const Report r = check(fs, "/sd");
     EXPECT_EQ(r.renamed, 1);
-    EXPECT_EQ(r.created, 5);
+    EXPECT_EQ(r.created, 7);
     EXPECT_EQ(fs.kind("/sd/OAFE.bad-1"), Kind::File);
     EXPECT_EQ(fs.kind("/sd/OAFE/CATALOG"), Kind::Dir);
 }
@@ -256,7 +258,7 @@ TEST(SdCheckTest, OldFolderBecomesOafe)
     EXPECT_TRUE(r.migrated);
     EXPECT_FALSE(r.oldKept);
     EXPECT_EQ(r.errors, 0);
-    EXPECT_EQ(r.created, 1);  // only /OAFE/DARK was missing
+    EXPECT_EQ(r.created, 3);  // only /OAFE/DARK, /OAFE/FIRMWARE and /OAFE/BACKUP were missing
     EXPECT_EQ(r.unstacked, 0);
     EXPECT_EQ(fs.kind("/sd/OAE"), Kind::None);
     EXPECT_EQ(fs.kind("/sd/OAFE/RAW/S0001_M42/S0001_M42_0001.fits"), Kind::File);

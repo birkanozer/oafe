@@ -25,6 +25,7 @@
 #include "hw/Solve.hpp"
 #include "net/NetView.hpp"
 #include "net/Planes.hpp"
+#include "hw/RobinUpdate.hpp"
 #include "net/Update.hpp"
 #include "net/Wifi.hpp"
 #include "net/Ws.hpp"
@@ -241,14 +242,14 @@ esp_err_t getUpdatePage(httpd_req_t *req)
         "<p id=\"st\"></p><script>var cur='" OAFE_BRIDGE_VERSION "';"
         "function up(){var f=document.getElementById('f').files[0],g=document.getElementById('g').files[0],"
         "s=document.getElementById('st');if(!f||!g){s.textContent='Pick both files first.';return}"
-        "g.text().then(function(t){t=t.trim();if(!/^[0-9.]+:[0-9a-fA-F]{128}$/.test(t))throw 'not a .sig file';"
-        "var v=t.split(':')[0],d=v!==cur&&v.split('.').map(Number).reduce(function(a,x,i){return a!==0?a:"
-        "x-cur.split('.').map(Number)[i]},0)>0?'':'&downgrade=1';"
-        "if(d&&!confirm('Version '+v+' is not newer than this bridge ('+cur+'). Install anyway?'))throw 'cancelled';"
-        "s.textContent='Uploading...';"
-        "return fetch('/api/update?target=app&sig='+t+d,{method:'POST',body:f})})"
-        ".then(function(r){return r.json()})"
-        ".then(function(j){s.textContent=j.ok?'Done. The bridge restarts once the mount is quiet.':'Failed: '+j.error})"
+        "g.text().then(function(t){t=t.trim();if(!/^[0-9][0-9a-z.-]*:[0-9a-fA-F]{128}$/.test(t))throw 'not a .sig file';"
+        "var v=t.split(':')[0],send=function(d){s.textContent='Uploading...';"
+        "return fetch('/api/update?target=app&sig='+t+d,{method:'POST',body:f}).then(function(r){return r.json()})};"
+        "return send('').then(function(j){if(j.error!=='older')return j;"
+        "if(!confirm('Version '+v+' is not newer than this bridge ('+cur+'). Install anyway?'))throw 'cancelled';"
+        "return send('&downgrade=1')})})"
+        ".then(function(j){s.textContent=j.ok?'Done. The bridge restarts once the mount is quiet.':j.error==='custom'?"
+        "'Custom build: update it with the installer (USB).':'Failed: '+j.error})"
         ".catch(function(e){s.textContent='Failed: '+e})}"
         "</script></body></html>";
     httpd_resp_set_type(req, "text/html; charset=utf-8");
@@ -302,7 +303,7 @@ bool begin()
     httpd_config_t c     = HTTPD_DEFAULT_CONFIG();
     c.server_port        = cfg::kHttpPort;
     c.max_open_sockets   = cfg::kHttpMaxSockets;
-    c.max_uri_handlers   = 36;    // 34 routes today (/* last): room for later ones; raise with each new route
+    c.max_uri_handlers   = 40;    // 37 routes today (/* last): room for later ones; raise with each new route
     c.stack_size         = 10240; // /api/update: the Update library and the signature check (~3 KB) need more than the default
     // One server task reads every session: while it waits on a slow peer, an upload or the loop (POST /api/wifi),
     // WebSocket frames are not read, so a WebSocket STOP waits too (TCP :4030 STOP does not). Hence short timeouts.
@@ -324,6 +325,8 @@ bool begin()
            add("/api/info", HTTP_GET, getInfo) && add("/api/wifi", HTTP_GET, getWifi) &&
            add("/api/wifi", HTTP_POST, postWifi) &&
            add("/api/update", HTTP_POST, update::handle) && add("/api/update", HTTP_GET, update::get) &&
+           add("/api/robin/update", HTTP_POST, robinfw::post) && add("/api/robin/update", HTTP_GET, robinfw::get) &&
+           add("/api/robin/backups", HTTP_GET, robinfw::backups) &&
            add("/update", HTTP_GET, getUpdatePage) &&
            add("/api/sd", HTTP_GET, sd::getSd) && add("/api/sd/format", HTTP_POST, sd::postFormat) &&
            add("/api/catalog", HTTP_GET, catalog::getCatalog) && add("/api/catalog", HTTP_POST, catalog::postCatalog) &&

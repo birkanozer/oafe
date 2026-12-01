@@ -73,6 +73,15 @@ and nothing tracks: one made while tracking is lost if the power goes off first 
 | `decbl` | Motors > DEC | DEC Backlash | number | 0 to 2000 | 0 | st |  | DEC gear slack in steps: taken up uncounted on every reversal. The guider's calibration can fill it in. |
 | `azbl` | Motors > AZ | AZ Backlash | number | 0 to 9999 | 0 | st |  | AZ gear slack in steps: taken up uncounted on every reversal. 0 = off. |
 | `altbl` | Motors > ALT | ALT Backlash | number | 0 to 9999 | 0 | st |  | ALT gear slack in steps: taken up uncounted on every reversal. 0 = off. |
+| `raliml` | Motors > RA | RA Limit L | number | 1.00 to 9.00 | 5.00 | h |  | RA software limit on one side of home (RA_LIMIT_LEFT), in hours: where a GoTo flips sides. |
+| `ralimr` | Motors > RA | RA Limit R | number | 1.00 to 9.00 | 7.00 | h |  | RA software limit on the other side of home (RA_LIMIT_RIGHT), in hours: where a GoTo flips sides. |
+| `ratrklim` | Motors > RA | RA Track lim | number | 1.00 to 9.00 | 6.75 | h |  | How far RA may track past home, in hours, before tracking stops. |
+| `raphys` | Motors > RA | RA Ring end | number | 1.00 to 9.00 | 7.00 | h |  | Where the RA ring physically ends, in hours from home. Slews never go past it. |
+| `declimu` | Motors > DEC | DEC Limit up | number | 1 to 180 | 135 | deg |  | How far DEC may move up from home, in degrees. |
+| `declimd` | Motors > DEC | DEC Limit dn | number | 1 to 180 | 135 | deg |  | How far DEC may move down from home, in degrees. |
+| `trackboot` | System | Start track | on/off |  | Off |  | Off, On | Start tracking as soon as the controller powers on. |
+| `knobinv` | System | Knob invert | on/off |  | Off |  | Off, On | Reverses the direction of the LCD knob. |
+| `mpu` | System | MPU-6050 | on/off |  | On |  | Off, On | Use the optional MPU-6050 sensor for RA homing and ALT levelling. Off, or no sensor fitted: home and level by hand. |
 <!-- /generated:lcd-settings -->
 
 ## LCD screens
@@ -243,7 +252,7 @@ enforces them.
 | Use phone location |  | Gets your position from the phone's GPS through a small GitHub page (needs internet), then sets the mount's site. |  |
 | Latitude |  | Latitude in degrees, north positive. Decimal degrees, or add N or S. | e.g. 41.0082 |
 | Longitude |  | Longitude in degrees, east positive. Decimal degrees, or add E or W. | e.g. 28.9784 |
-| Level (MPU-6050) | Level (MPU-6050) | The level sensor (MPU-6050) feels gravity, so the mount can home RA and level ALT without switches. |  |
+| Level (MPU-6050) | Level (MPU-6050) | The level sensor (MPU-6050) feels gravity, so the mount can home RA and level ALT without switches. It is an optional add-on: without it, home and level by hand. |  |
 | Home + level | Level (MPU-6050) | Homes RA by gravity (counterweight down), then levels ALT so the polar axis stands at the polar altitude. The mount must be idle. It needs the level sensor. |  |
 | Level ALT | Level (MPU-6050) | Moves ALT until the polar axis stands at the polar altitude. RA must be at home first. |  |
 | Home RA | Level (MPU-6050) | Turns RA until the sensor reads home (counterweight down). |  |
@@ -319,9 +328,19 @@ enforces them.
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
 | This bridge / latest release |  | The bridge firmware you run now, and the newest release found on GitHub. |  |
+| Update channel |  | Stable gets the tested releases. Beta also gets test versions (pre-releases) before they become stable. The Robin's update follows the same channel. Going back to Stable never installs an older version on its own. |  |
 | Check for update |  | Asks GitHub for the newest release. The bridge needs internet through a hotspot. |  |
 | Install |  | Downloads the new release, checks its signature and installs it. The bridge restarts when the mount stands still. |  |
+| updOlder |  | Installs the latest stable release although this bridge runs a newer beta. Asks first. |  |
 | Update from files (offline) | Update from files (offline) | For updating without internet: choose the two release files from a computer, then Upload. |  |
 | Bridge firmware (bridge-firmware.bin), page included | Update from files (offline) | The bridge firmware file from the release: bridge-firmware.bin. | file |
 | Its signature (bridge-firmware.bin.sig) | Update from files (offline) | The signature file that goes with it, bridge-firmware.bin.sig. The bridge refuses files that are not signed. | file |
+| Robin firmware | Robin firmware | The firmware of the Robin (the controller board). The bridge updates it: the Robin restarts into its loader, takes the signed release and restarts. Custom builds and a Robin without the loader are updated with the installer. |  |
+| Check for update | Robin firmware | Asks GitHub whether the latest release has a newer Robin firmware. The bridge needs internet through a hotspot. |  |
+| Install on the Robin | Robin firmware | Saves every Robin setting to the card, then installs the firmware and compares the settings afterwards. The mount cannot move meanwhile. |  |
+| Bridge firmware (bridge-firmware.bin), page included | Robin firmware | Without internet: choose the release's robin-<board>-firmware.bin and its .sig, save them to the card, then install from the card. | file |
+| Its signature (bridge-firmware.bin.sig) | Robin firmware | Without internet: choose the release's robin-<board>-firmware.bin and its .sig, save them to the card, then install from the card. | file |
+| Restore Robin settings | Restore Robin settings | Writes a settings backup from the card back to the Robin. Backups are saved to /OAFE/BACKUP before every Robin update. |  |
+| Backup | Restore Robin settings | Writes a settings backup from the card back to the Robin. Backups are saved to /OAFE/BACKUP before every Robin update. | choice |
+| Restore | Restore Robin settings | Writes a settings backup from the card back to the Robin. Backups are saved to /OAFE/BACKUP before every Robin update. |  |
 <!-- /generated:web-fields -->

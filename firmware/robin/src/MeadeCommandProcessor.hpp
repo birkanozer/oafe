@@ -171,6 +171,8 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     void onNetName(const char *ssid) override;
     uint8_t onNetOwnWifi() override;
     void onNetFocus(long pos, bool moving, char *orders, size_t cap) override;
+    const char *onNetFirmware() override;
+    bool onNetLoader() override;
 
     // IMeadeUiHandlers overrides (:XU, :XC; the LCD's state and settings table).
     const char *onUiState() override;

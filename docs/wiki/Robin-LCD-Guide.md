@@ -18,6 +18,7 @@ pictures below are the real screens, drawn by the firmware's own UI code (`tools
 - [Drivers](#drivers)
 - [Level (MPU-6050)](#level-mpu-6050)
 - [Motors](#motors)
+- [System](#system)
 - [Warnings, faults and the screen saver](#warnings-faults-and-the-screen-saver)
 
 ## The knob
@@ -160,11 +161,14 @@ Use Adjust to line the mount up with the OAE marks, then set home. It works befo
 | **Supply** | Auto, 12, 15, 20, 24 V | The motor supply: sets the TMC2209 starting values and caps slew speed (70 % on 12 V, 87.5 % on 15 V). The row shows the applied and measured voltage (`Auto 15 15.1`). See [Supply Sense](Supply-Sense). |
 | **Network** | | What the ESP32 bridge reports; Own WiFi. |
 | **Drivers** | | Checks the four TMC2209 drivers. |
-| **Level** | | The MPU-6050 page (only when built with it). |
-| **Motors** | | Currents, speeds, steps and backlash per motor. |
+| **Level** | | The MPU-6050 page (only when built with it and Settings > System > MPU-6050 is On; the sensor is an optional add-on). |
+| **Motors** | | Currents, speeds, steps, backlash and the software limits per motor (RA: limit L / R, track limit, ring end in hours; DEC: limit up / down in degrees). |
+| **System** | | Start track (at power-on), Knob invert, MPU-6050 (use the optional sensor), then the firmware: `OAFE <version>`, the board, **Official build** or **Custom build**. |
 
-Language, minimum altitude, beep, supply and Own WiFi are kept across power cycles; the date and time are not (no
-clock battery).
+Language, minimum altitude, beep, supply, Own WiFi and every Motors and System row are kept across power cycles and
+firmware updates; the date and time are not (no clock battery). At power-on the LCD shows a boot splash for 3 s: OAFE,
+the version, the board and Official build / Custom build. Official images offer five LCD languages (English, Türkçe,
+Français, Deutsch, Español).
 
 ![Min alt editor](images/lcd-edit-minalt.png)
 
@@ -237,6 +241,9 @@ check the pairs by continuity ([Hardware](Hardware)).
 
 ## Level (MPU-6050)
 
+The MPU-6050 is an **optional add-on**. Without one (or with Settings > System > MPU-6050 Off) this page is not
+shown, or its runs are greyed out with `No sensor`; no fault page appears. Home by hand: Adjust > Options > Set home.
+
 | Top | Bottom | Calibrate |
 | --- | --- | --- |
 | ![Level](images/lcd-level.png) | ![Level 2](images/lcd-level-2.png) | ![Calibrate](images/lcd-level-calibrate.png) |
@@ -265,13 +272,13 @@ A run is stopped by any click, as every motion is.
 | --- | --- | --- |
 | ![Motors](images/lcd-motors.png) | ![RA](images/lcd-motor-ra.png) | ![RA 2](images/lcd-motor-ra-2.png) |
 
-| Editing a number | ALT rows |
-| --- | --- |
-| ![Editing](images/lcd-motor-ra-edit.png) | ![ALT](images/lcd-motor-alt.png) |
+| Editing a number | ALT rows | RA limits |
+| --- | --- | --- |
+| ![Editing](images/lcd-motor-ra-edit.png) | ![ALT](images/lcd-motor-alt.png) | ![RA limits](images/lcd-motor-ra-limits.png) |
 
 Pick a motor (RA, DEC, AZ, ALT), then its rows. A click on a choice row switches it; a click on a number row starts an
 edit (`>` before the value): turn changes it, click saves, hold cancels. Changes apply at once and are stored. The rows
-are locked (dotted) while the mount tracks or moves; Backlash can change while tracking.
+are locked (dotted) while the mount tracks or moves; Backlash and the limits can change while tracking.
 
 | Row | Unit | What it is |
 | --- | --- | --- |
@@ -283,9 +290,32 @@ are locked (dotted) while the mount tracks or moves; Backlash can change while t
 | **Speed** | st/s | Maximum slew speed. |
 | **Accel** | st/s² | Acceleration. |
 | **Backlash** | st | Gear slack turned through first, uncounted, on every reversal, so positions stay true. 0 = off. |
+| **Limit L**, **Limit R** (RA) | h | Software limits on either side of home (`RA_LIMIT_LEFT` / `RA_LIMIT_RIGHT`; which one is east depends on the hemisphere): where a GoTo flips sides. Turn steps 0.05 h. |
+| **Track lim** (RA) | h | How far RA may track past home before tracking stops. |
+| **Ring end** (RA) | h | Where the RA ring ends; slews never go past it. |
+| **Limit up**, **Limit dn** (DEC) | ° | How far DEC may move up / down from home (the mount's stored limits). |
+
+All of these are your setup, stored on the board: a firmware update keeps them (the build's values are only the
+first-boot defaults, [Configuration](Configuration#setup-stored-on-the-board-kept-across-updates)).
 
 Ranges and defaults: [Field Reference](Field-Reference#lcd-and-board-settings). Measuring backlash:
 [Troubleshooting](Troubleshooting#measuring-backlash).
+
+## System
+
+| Boot splash | System |
+| --- | --- |
+| ![Splash](images/lcd-splash.png) | ![System](images/lcd-system.png) |
+
+At power-on the LCD shows OAFE, the version, the board and **Official build** (a signed release image) or **Custom
+build** (your own compile: it updates only with the installer) for 3 s. Settings > System:
+
+| Row | What it is |
+| --- | --- |
+| **Start track** | Start tracking at power-on. |
+| **Knob invert** | Reverses the knob. |
+| **MPU-6050** | Use the optional level sensor (not shown in a build without it). Off: no Level page, nothing faults. |
+| `OAFE 0.16.0`, board, build | The firmware: version, board, Official build / Custom build. |
 
 ## Warnings, faults and the screen saver
 

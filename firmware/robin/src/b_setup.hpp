@@ -723,7 +723,7 @@ void setup()
     LOG(DEBUG_ANY, "[SYSTEM]: Setting %s hemisphere...", inNorthernHemisphere ? "northern" : "southern");
     mount.configureHemisphere(inNorthernHemisphere, true);
 
-#if TRACK_ON_BOOT == 1
+#if TRACK_ON_BOOT == 1 && USE_LCD_UI != 1  // with the LCD UI: its Start track setting, after lcdUiSetup() below
     // Start the tracker.
     LOG(DEBUG_ANY, "[SYSTEM]: Start Tracking...");
     mount.startSlewing(TRACKING);
@@ -735,6 +735,11 @@ void setup()
     mount.bootComplete();
 #if USE_LCD_UI == 1
     lcdUiSetup();
+    if (lcdUiTrackOnBoot())  // Settings > System > Start track, stored on the board (TRACK_ON_BOOT: first-boot default)
+    {
+        LOG(DEBUG_ANY, "[SYSTEM]: Start Tracking...");
+        mount.startSlewing(TRACKING);
+    }
 #endif
     LOG(DEBUG_ANY, "[SYSTEM]: Boot complete!");
     addConsoleText(F("BOOT COMPLETE!"));

@@ -1,7 +1,7 @@
 # OAFE installer for Windows (PowerShell 5.1+ and pwsh). docs/installer.md
 #
 # From the repo folder:   powershell -ExecutionPolicy Bypass -File install.ps1 [options]
-# Without the repo:       irm https://raw.githubusercontent.com/birkanozer/oae-firmware/dev/install.ps1 | iex
+# Without the repo:       irm https://raw.githubusercontent.com/birkanozer/oafe/dev/install.ps1 | iex
 #   (downloads the repo into a folder you pick, default ~\oafe, then runs this script from there)
 #
 # This script only finds or installs Python 3.10+ (winget, after asking) and makes the repo's .venv; everything else
@@ -12,7 +12,7 @@
 # $ErrorActionPreference is set inside the two entry functions only: under 'irm | iex' a top-level one would stay in
 # the user's session.
 $OafeArgs = @($args)
-$OafeSlug = 'birkanozer/oae-firmware'
+$OafeSlug = 'birkanozer/oafe'
 $OafeRepoUrl = if ($env:OAFE_REPO_URL) { $env:OAFE_REPO_URL } else { "https://github.com/$OafeSlug.git" }
 $OafeCheckOnly = ($OafeArgs -contains '--check') -or ($OafeArgs -contains '--dry-run')
 $OafeQuiet = ($OafeArgs -contains '--defaults') -or ($OafeArgs -contains '--config')

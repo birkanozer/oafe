@@ -223,6 +223,21 @@ enum class TextId : uint8_t
     LtrSouth,
     LtrEast,
     LtrWest,
+    // Settings > Motors: the RA / DEC software limit rows (the user's setup, stored on the board)
+    LimLeft,
+    LimRight,
+    LimTrack,
+    LimPhys,
+    LimUp,
+    LimDown,
+    // Settings > System: the start-up, knob and sensor rows, then the firmware's build (also the boot splash)
+    SystemRow,
+    HdrSystem,
+    TrackBootRow,
+    KnobInvRow,
+    MpuRow,
+    Official,     // an official release build (tools/build_release.sh, OAFE_RELEASE)
+    CustomBuild,  // anything else: official updates over WiFi are refused, update with the installer
     Count
 };
 
@@ -265,7 +280,12 @@ constexpr LangTable makeLang(Lang lang, const LangText (&t)[N])
 // as first): one language, the Language row is hidden on the LCD. first == nullptr keeps English. Also sets the
 // Language row's range. Until called: English only.
 void setLcdLanguages(const LangTable *first, const LangTable *second);
-uint8_t lcdLangCount();  // 1 or 2
+// Up to kMaxLcdLangs tables in the Language row's order (official images: en, tr, fr, de, es; slots 0 and 1 keep their
+// meaning from the two-language builds, so a stored Language value survives an update). nullptr entries and repeats
+// are skipped; none at all keeps English.
+constexpr uint8_t kMaxLcdLangs = 5;
+void setLcdLanguages(const LangTable *const *tables, uint8_t n);
+uint8_t lcdLangCount();  // 1..kMaxLcdLangs
 Lang lcdLang(uint8_t slot);  // the language of a Language value; an unknown slot is the first language
 
 // The text in lang when lang is one of the LCD's languages or English, else English. "" for an out-of-range id.

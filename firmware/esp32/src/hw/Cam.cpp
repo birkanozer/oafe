@@ -1,3 +1,4 @@
+#include "net/Log.hpp"
 #include "hw/Cam.hpp"
 
 #include <Arduino.h>
@@ -168,7 +169,7 @@ void startCamera()
     const esp_err_t e  = esp_camera_init(&c);  // releases everything itself when it fails
     if (e != ESP_OK)
     {
-        Serial.printf("cam: init: %s\n", esp_err_to_name(e));
+        blog::printf("cam: init: %s\n", esp_err_to_name(e));
         setState(CamState::Failed, esp_err_to_name(e));
         return;
     }
@@ -177,7 +178,7 @@ void startCamera()
     if (info == nullptr || !info->support_jpeg)
     {
         esp_camera_deinit();
-        Serial.println("cam: init: sensor without JPEG");
+        blog::printf("cam: init: sensor without JPEG\n");
         setState(CamState::Failed, "nojpeg");
         return;
     }
@@ -191,7 +192,7 @@ void startCamera()
     portEXIT_CRITICAL(&lock);
     publishSensor();
     setState(CamState::Ready, nullptr);
-    Serial.printf("cam: %s ready, max %s, live view on :%u/stream, PSRAM free %u\n", info->name,
+    blog::printf("cam: %s ready, max %s, live view on :%u/stream, PSRAM free %u\n", info->name,
                   kCamFramesize[max].name, static_cast<unsigned>(cfg::kCamStreamPort),
                   static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
 }
@@ -291,12 +292,12 @@ void capture()
     if (copy)
     {
         if (q != kCamQualityMin)
-            Serial.printf("cam: capture at quality %d (finer did not fit the frame buffer)\n", q);
+            blog::printf("cam: capture at quality %d (finer did not fit the frame buffer)\n", q);
         sd::submitCapture(copy, len);  // the SD task writes and frees it
     }
     else
     {
-        Serial.printf("cam: capture failed: %s\n", frame ? "no PSRAM" : "no frame");
+        blog::printf("cam: capture failed: %s\n", frame ? "no PSRAM" : "no frame");
         sd::abortCapture();
     }
 }
@@ -574,7 +575,7 @@ void runSolveExposure(const solve::Exposure &e)
 void run(void *)
 {
     if (!openListener())
-        Serial.printf("cam: live view port %u FAILED\n", static_cast<unsigned>(cfg::kCamStreamPort));
+        blog::printf("cam: live view port %u FAILED\n", static_cast<unsigned>(cfg::kCamStreamPort));
     startCamera();  // the boot try; after that only on POST {"init":true}
     for (;;)
     {

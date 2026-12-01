@@ -1,0 +1,12 @@
+{
+  "name": "oafe_loader",
+  "version": "1.0.0",
+  "description": "OAFE loader: controller image header, loader wire protocol, loader and bridge state machines (pure C++17, no Arduino). docs/loader-protocol.md",
+  "license": "GPL-3.0-or-later",
+  "frameworks": "*",
+  "platforms": "*",
+  "build": {
+    "srcDir": "src",
+    "includeDir": "src"
+  }
+}

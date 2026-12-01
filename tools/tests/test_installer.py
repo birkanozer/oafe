@@ -303,7 +303,9 @@ class FlashSafety(unittest.TestCase):
         self.assertLess(I.parse_target_voltage("Target voltage: 2.03"), I.MIN_TARGET_VOLTS)
 
     def test_flash_offsets_from_platformio_ini(self):
-        self.assertEqual(I.flash_offset("robin_e3"), 0x08000000)
+        self.assertEqual(I.flash_offset("robin_e3"), 0x08004000)  # the app alone, behind the OAFE loader
+        self.assertEqual(I.install_offset("robin_e3"), 0x08000000)  # the installer writes loader + app
+        self.assertEqual(I.install_offset("skr_mini_e3_v2"), 0x08007000)
         self.assertEqual(I.flash_offset("skr_mini_e3_v2"), 0x08007000)
         self.assertEqual(I.flash_offset("skr_mini_e3_v1_2"), 0x08007000)  # via extends
         self.assertEqual(I.flash_offset("robin_nano_v3"), 0x0800C000)
@@ -475,7 +477,8 @@ class RobinFlashGuard(unittest.TestCase):
         self.flash(fake)
         self.assertEqual(len(self.writes(fake)), 1)
         self.assertIn("init; shutdown", fake.cmds[0])  # the probe comes first
-        self.assertIn("upload", fake.cmds[1])
+        # the Robin E3 gets loader + app in one image at 0x08000000, OpenOCD directly (pio's upload writes the app alone)
+        self.assertIn("program {firmware.bin} 0x08000000 verify reset; shutdown", fake.cmds[1])
 
 
 class SwdOffBoard(unittest.TestCase):
@@ -546,6 +549,14 @@ class Interactive(unittest.TestCase):
         self.assertEqual(a["ap_ssid"], "Scope 1")
         self.assertEqual(a["ap_pass"], "oae12345")  # Enter at the password keeps it
         self.assertTrue(a["az"])
+
+
+class OsWarnings(unittest.TestCase):
+    def test_macos_not_tested_and_wsl_refers_to_native_linux(self):
+        self.assertIn("macOS: not tested", I.os_warnings("Darwin", "24.1.0")[0])
+        self.assertIn("native Linux", I.os_warnings("Linux", "6.6.87.2-microsoft-standard-WSL2")[0])
+        self.assertEqual(I.os_warnings("Linux", "6.8.0-48-generic"), [])
+        self.assertEqual(I.os_warnings("Windows", "11"), [])
 
 
 if __name__ == "__main__":

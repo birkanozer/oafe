@@ -1,7 +1,7 @@
 # Hardware
 
 What OAFE runs on, how the parts connect and the rules that keep them alive. The pin-by-pin source for the Robin E3 is
-[docs/wiring.md](https://github.com/birkanozer/oae-firmware/blob/dev/docs/wiring.md) in the repository; this page has
+[docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md) in the repository; this page has
 what you need to build one.
 
 ## Parts list
@@ -16,7 +16,7 @@ what you need to build one.
 | Focus motor | Stock 5 V 28BYJ-48 on a ULN2003 board | Inside the camera module, driven by the ESP32. Optional. |
 | Bridge and camera | ESP32-S3 WROOM CAM (Freenove layout, 16 MB flash, 8 MB PSRAM) with an OV5640 | Serves the phone page and does all camera work. |
 | microSD card | Any, FAT32 | In the ESP32 board: photos, sessions, star catalog. |
-| Level sensor | MPU-6050 board (GY-521) on the RA housing | Homes RA and levels ALT. A second one on DEC is optional. |
+| Level sensor (**optional add-on**) | MPU-6050 board (GY-521) on the RA housing | Homes RA and levels ALT. Without it you home and level by hand (no faults, the level runs are hidden). A second one on DEC is optional too. |
 | Onboard screen | Stock Ender-3 LCD (ENH12864Z-1, 128x64, knob, buzzer) | Optional. Runs the mount without a phone. |
 | Power | 12 to 24 V supply, for example a USB-PD trigger (ZY12PDN) giving 15 V from a power bank | Behind a 3 A fuse. |
 | Camera module power | Mini-360 buck converter, set to 5.1 V | Inside the camera module, fed with 15 V over the link cable. |
@@ -77,7 +77,12 @@ The focus 28BYJ-48 plugs into the ULN2003 board inside the camera module; the ES
 (IN1 to IN4). If it turns the wrong way, set `OAFE_FOCUS_INVERT 1` in the bridge config. A fallback on the Robin
 itself (ULN group B: PA7, PC4, PC5, PC10) still exists but is off in the example config.
 
-### Level sensor (MPU-6050)
+### Level sensor (MPU-6050, optional add-on)
+
+Fit it any time: the firmware runs without it (home RA and DEC by hand with Adjust, type the polar alignment values),
+and finds it at the next power-up (or within seconds of plugging it in). Settings > System > MPU-6050 switches its use
+off.
+
 
 A GY-521 board on the RA housing, the part that turns with RA, its z axis roughly along the polar axis (sign and
 rotation do not matter: the calibration takes care of them).
@@ -158,3 +163,5 @@ Robin's serial port and **15 V on VBUS** (the camera module makes its own 5.1 V 
 - **Supply sense plug** on J8: lets Supply Auto follow a 15 V power bank or a 20 V adapter by itself.
   [Supply Sense](Supply-Sense).
 - **USB on the Robin** (mini-B, CH340, 19200 baud): LX200 for ASCOM, Stellarium desktop or debugging.
+- **USB console on the bridge** with the Robin link connected (a home PC that triggers updates): only with the
+  camera module's Mini-360 disconnected first. Read the warnings in [Advanced Usage](Advanced-Usage).

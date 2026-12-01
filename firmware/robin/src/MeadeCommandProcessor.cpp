@@ -7,6 +7,9 @@
 #include "WifiControl.hpp"
 #include "Gyro.hpp"
 #include "core/meade/MeadeParser.hpp"
+#if OAFE_STM32
+    #include "adapters/LoaderLink.hpp"
+#endif
 #if USE_LCD_UI == 1
     #include "adapters/LcdUi.hpp"
 #endif
@@ -870,6 +873,36 @@ uint8_t MeadeCommandProcessor::onNetOwnWifi()
     return lcdUiOwnWifi();
 #else
     return 0;  // Auto
+#endif
+}
+
+// :XNV / :XNB: the firmware and the OAFE loader (adapters/LoaderLink.cpp, docs/loader-protocol.md).
+const char *MeadeCommandProcessor::onNetFirmware()
+{
+#if OAFE_STM32
+    return oafeFirmwareInfo();
+#else
+    return "";
+#endif
+}
+
+bool MeadeCommandProcessor::onNetLoader()
+{
+#if OAFE_STM32
+    bool idle = !_mount->isSlewingRAorDEC() && !_mount->isSlewingTRK() && !_mount->isGuiding() && !_mount->isFindingHome() &&
+                !_mount->isParking();
+    #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE)
+    idle = idle && !_mount->isRunningAZ();
+    #endif
+    #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE)
+    idle = idle && !_mount->isRunningALT();
+    #endif
+    #if (FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE)
+    idle = idle && !_mount->isRunningFocus();
+    #endif
+    return idle && oafeRequestLoader();
+#else
+    return false;
 #endif
 }
 

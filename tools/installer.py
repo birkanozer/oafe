@@ -49,7 +49,7 @@ BRIDGE_LOCAL = ESP_DIR / "include" / "Configuration_bridge_local.hpp"
 # 172 characters past the folder and fails past MAX_PATH (260) even with long paths enabled. 80 leaves room.
 MAX_ROOT_WINDOWS = 80
 PIO_VERSION = "6.2.0"  # the version the repo's own .venv runs (wiki Manual Installation)
-REPO = "birkanozer/oae-firmware"
+REPO = "birkanozer/oafe"
 PUBLIC_AP_PASS = "oae12345"  # the documented default (D7): public, so never masked
 MIN_TARGET_VOLTS = 3.0  # ST-Link alone back-powers the Robin at ~2 V: never flash then
 LANGS = ("en", "tr", "fr", "de", "es")
@@ -60,8 +60,11 @@ OTHER_VIDS = {0x1A86: "CH340 (a controller board's USB, or an ESP32 with a CH340
 # Controller boards (docs/boards.md). env = PlatformIO env = Configuration_local_<env>.hpp. sd_file: the vendor SD-card
 # bootloader's file name (None: no bootloader, ST-Link only). i2c: the pins file has the MPU-6050 bus. swd_off: the pins
 # file sets OAFE_SWJ_DISABLE (setup() turns SWD off), so OpenOCD must connect under reset (NRST wired to the ST-Link).
+# loader: the OAFE loader's env (firmware/loader, docs/loader-protocol.md): the ST-Link writes loader + app in one image at
+# 0x08000000 (tools/robin_image.py combine); later updates go over the bridge.
 CONTROLLERS = {
-    "robin_e3": dict(name="MKS Robin E3 v1.1", tested=True, target="stm32f1x", sd_file=None, i2c=True),
+    "robin_e3": dict(name="MKS Robin E3 v1.1", tested=True, target="stm32f1x", sd_file=None, i2c=True,
+                     loader="robin_e3_loader"),
     "skr_mini_e3_v2": dict(name="BIGTREETECH SKR Mini E3 V2.0", tested=False, target="stm32f1x", sd_file="firmware.bin", i2c=True,
                            swd_off=True),
     "skr_mini_e3_v1_2": dict(name="BIGTREETECH SKR Mini E3 V1.2", tested=False, target="stm32f1x", sd_file="firmware.bin", i2c=False),
@@ -69,8 +72,10 @@ CONTROLLERS = {
 }
 BRIDGES = {"esp32s3cam": dict(name="Freenove ESP32-S3 WROOM CAM (and same-pinout clones)", tested=True)}
 
-# Release assets (CLAUDE.md "Release assets") and where they go.
-REL_BRIDGE, REL_ROBIN = "bridge-firmware.bin", "robin-firmware.bin"
+# Release assets (CLAUDE.md "Release assets") and where they go. REL_ROBIN is the loader + app image the ST-Link writes
+# at 0x08000000; the app alone (robin-robin_e3-firmware.bin) is the bridge's to install over the UART.
+REL_BRIDGE, REL_ROBIN = "bridge-firmware.bin", "robin-robin_e3-full.bin"
+LOADER_DIR = ROOT / "firmware" / "loader"
 ESP_APP_OFFSET, ESP_OTADATA_OFFSET, ESP_OTADATA_SIZE = 0x10000, 0xE000, 0x2000  # partitions_8mb.csv
 
 
@@ -695,7 +700,13 @@ def pio_env_option(project_dir, env, key, default=None):
 
 
 def flash_offset(env):
+    """Where `pio run -t upload` writes the env's own image (the app alone behind the OAFE loader on the Robin E3)."""
     return int(pio_env_option(ROBIN_DIR, env, "board_upload.offset_address", "0x08000000"), 0)
+
+
+def install_offset(env):
+    """Where the installer writes: a board with the OAFE loader gets loader + app in one image at 0x08000000."""
+    return 0x08000000 if CONTROLLERS.get(env, {}).get("loader") else flash_offset(env)
 
 
 def parse_target_voltage(text):
@@ -846,6 +857,17 @@ SUBSYSTEMS=="usb", ATTRS{idVendor}=="303a", MODE="0660", TAG+="uaccess"
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", MODE="0660", TAG+="uaccess"
 """
 UDEV_PATH = "/etc/udev/rules.d/60-oafe.rules"
+
+
+def os_warnings(system=None, release=None):
+    """Lines to show first: macOS is not tested, and Linux means native Linux (docs/installer.md)."""
+    system = system or platform.system()
+    release = (release if release is not None else platform.release()).lower()
+    if system == "Darwin":
+        return ["macOS: not tested. The installer should work, but nobody has run it on a Mac yet: report what fails."]
+    if system == "Linux" and ("microsoft" in release or "wsl" in release):
+        return ["Use native Linux: this looks like WSL, which is not supported (USB to the ST-Link and the ESP32)."]
+    return []
 
 
 def drivers_step(sides, install, ask_yes):
@@ -1032,7 +1054,26 @@ def build(side, env):
     code, _ = run([pio_exe(), "run", "-d", proj, "-e", env])
     if code != 0:
         raise InstallError(f"the {env} build failed: install.log has the compiler output")
-    return proj / ".pio" / "build" / env / "firmware.bin"
+    image = proj / ".pio" / "build" / env / "firmware.bin"
+    loader = CONTROLLERS.get(env, {}).get("loader") if side == "robin" else None
+    if not loader:
+        return image
+    OUT.say(f"\n== Build the OAFE loader ({loader})")
+    code, _ = run([pio_exe(), "run", "-d", LOADER_DIR, "-e", loader])
+    if code != 0:
+        raise InstallError(f"the {loader} build failed: install.log has the compiler output")
+    full = image.with_name(f"robin-{env}-full.bin")
+    if OUT.dry_run:
+        return full
+    sys.path.insert(0, str(ROOT / "tools"))
+    import robin_image
+    try:
+        data = robin_image.combine((LOADER_DIR / ".pio" / "build" / loader / "firmware.bin").read_bytes(), image.read_bytes())
+    except (robin_image.ImageError, OSError) as e:
+        raise InstallError(f"loader + app image: {e}")
+    full.write_bytes(data)
+    OUT.step(f"loader + app image {full.name}", f"{len(data)} bytes")
+    return full
 
 
 def openocd_cmd(env):
@@ -1073,8 +1114,11 @@ def stlink_probe(env):
 
 def flash_robin(env, image, asker, from_release=False):
     info = CONTROLLERS[env]
-    offset = flash_offset(env)
+    offset = install_offset(env)
     OUT.say(f"\n== Flash the controller ({info['name']}) at 0x{offset:08X}")
+    if info.get("loader"):
+        OUT.say("  Loader + app in one image: from now on the phone updates this board over the bridge\n"
+                "  (Settings > Update > Robin firmware).")
     if info["sd_file"]:
         how = asker.choose("This board has a vendor SD-card bootloader. How do you want to flash it?",
                            [("sd", f"SD card: copy the image as {info['sd_file']} (keeps the bootloader, no ST-Link)"),
@@ -1091,7 +1135,9 @@ def flash_robin(env, image, asker, from_release=False):
                      True):
         raise InstallError("controller not flashed")
     stlink_probe(env)
-    if from_release or info.get("swd_off"):  # pio's upload does not connect under reset: OpenOCD directly
+    # OpenOCD directly: a release image, a board whose SWD is off (pio's upload does not connect under reset), or loader +
+    # app (pio's upload writes the app alone at its own offset)
+    if from_release or info.get("swd_off") or info.get("loader"):
         img = str(image).replace("\\", "/")
         code, out = run(openocd_cmd(env) + ["-c", f"program {{{img}}} 0x{offset:08X} verify reset; shutdown"],
                         capture=True)
@@ -1221,7 +1267,7 @@ def sha256_file(path):
 
 
 def _signer():
-    """tools/sign_release.py (its checks and the public key in BridgeConfig.hpp)."""
+    """tools/sign_release.py (its checks and the public key in firmware/common/oafe_loader/src/OafeReleaseKey.hpp)."""
     sys.path.insert(0, str(ROOT / "tools"))
     try:
         import sign_release
@@ -1235,7 +1281,7 @@ def release_version(tag):
 
 
 def verify_bridge_image(path, sig_path=None, tag=None):
-    """Checks the bridge image's .sig against the public key in BridgeConfig.hpp (tools/sign_release.py's own check)
+    """Checks the bridge image's .sig against the public key in OafeReleaseKey.hpp (tools/sign_release.py's own check)
     and, with a tag, that it is that release's version."""
     sr = _signer()
     try:
@@ -1255,8 +1301,9 @@ def verify_bridge_image(path, sig_path=None, tag=None):
         raise InstallError(f"signature check: {e}")
 
 
-def verify_robin_image(path, sig_path, tag):
-    """Checks robin-firmware.bin before it is flashed: a plausible STM32 image for 0x08000000 that fits the flash, and
+def verify_robin_image(path, sig_path, tag, app_at=None):
+    """Checks the Robin's release image before it is flashed: a plausible STM32 image for 0x08000000 that fits the
+    flash, with app_at its app part (loader + app: the OAFH header, length, vectors and CRC, tools/robin_image.py), and
     its .sig (tools/sign_release.py, domain "oafe-robin ") from the release key, signed as this release's version (an
     older signed image cannot pass as the latest)."""
     sr = _signer()
@@ -1264,6 +1311,10 @@ def verify_robin_image(path, sig_path, tag):
     try:
         data = Path(path).read_bytes()
         problem = sr.stm32_image_problem(data)
+        if not problem and app_at is not None:
+            sys.path.insert(0, str(ROOT / "tools"))
+            import robin_image
+            problem = robin_image.check(data[app_at:], 3001)
         if problem:
             raise InstallError(f"{name}: not a Robin E3 image ({problem}): not flashed")
         ver, sig = sr.read_sig(sig_path)
@@ -1282,7 +1333,7 @@ def check_release(files, tag, sides):
     """Every image of the chosen sides verified; returns [(name, version)]. Raises InstallError on the first failure."""
     done = []
     if "robin" in sides:
-        done.append((REL_ROBIN, verify_robin_image(files[REL_ROBIN], files[REL_ROBIN + ".sig"], tag)))
+        done.append((REL_ROBIN, verify_robin_image(files[REL_ROBIN], files[REL_ROBIN + ".sig"], tag, app_at=0x4000)))
     if "esp32" in sides:
         done.append((REL_BRIDGE, verify_bridge_image(files[REL_BRIDGE], files[REL_BRIDGE + ".sig"], tag)))
     return done
@@ -1415,6 +1466,8 @@ def main(argv=None):
     interactive = not (args.defaults or args.config) and sys.stdin.isatty()
     asker = Asker(interactive)
     OUT.say(f"OAFE installer ({platform.system()} {platform.machine()}, repo {ROOT})" + ("  [dry run]" if args.dry_run else ""))
+    for line in os_warnings():
+        OUT.say(f"  WARNING: {line}")
 
     try:
         if args.check:

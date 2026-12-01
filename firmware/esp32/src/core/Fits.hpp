@@ -19,8 +19,8 @@ struct FitsOptics
     double aperture;     // APTDIA, mm
     double pixelUm;      // XPIXSZ, YPIXSZ, um
     double scale;        // PIXSCALE, arcsec/px
-    char telescope[24];  // TELESCOP, e.g. "76/700 mm"
-    char note[64];       // one COMMENT card "optics: <note>" (eyepiece, Barlow, camera lens)
+    char telescope[32];  // TELESCOP, e.g. "76/700 mm" (room for two %g of any size)
+    char note[128];      // one COMMENT card "optics: <note>", cut to 63 characters in the card (eyepiece, Barlow, camera lens)
 };
 
 struct FitsHeader

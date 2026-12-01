@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# OAFE installer for macOS and Linux (bash 3.2+). docs/installer.md
+# OAFE installer for native Linux and macOS (not tested) (bash 3.2+). docs/installer.md
 #
 # From the repo folder:   bash install.sh [options]
-# Without the repo:       curl -fsSL https://raw.githubusercontent.com/birkanozer/oae-firmware/dev/install.sh | bash
+# Without the repo:       curl -fsSL https://raw.githubusercontent.com/birkanozer/oafe/dev/install.sh | bash
 #   (downloads the repo into a folder you pick, default ~/oafe, then runs this script from there)
 #
 # This script only finds or installs Python 3.10+ (Homebrew / your package manager, after asking) and makes the repo's
@@ -10,7 +10,7 @@
 # --check, --dry-run, --target robin|esp32|both, --defaults, --config FILE, --build-only, --flash, --release, --port P.
 set -u
 
-OAFE_SLUG="birkanozer/oae-firmware"
+OAFE_SLUG="birkanozer/oafe"
 OAFE_REPO_URL="${OAFE_REPO_URL:-https://github.com/$OAFE_SLUG.git}"
 
 say() { printf '%s\n' "$*"; }

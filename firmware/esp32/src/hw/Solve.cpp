@@ -1,3 +1,4 @@
+#include "net/Log.hpp"
 #include "hw/Solve.hpp"
 
 #include <Arduino.h>
@@ -12,6 +13,7 @@
 #include <cstring>
 
 #include "BridgeConfig.hpp"
+#include "core/RobinFw.hpp"
 #include "core/Solve.hpp"
 #include "hw/Autofocus.hpp"
 #include "hw/Cam.hpp"
@@ -391,7 +393,7 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame)
     if (!r.ok && !stopped())
         r = plateSolve(img, n, cat, cj.count, hint, p, cancelCb, &yieldMs);
     heap_caps_free(cat);
-    Serial.printf("solve: %d stars, %d catalog stars (load %lu ms), window %.3f-%.3f (%s), %s in %lu ms (%ld patches, "
+    blog::printf("solve: %d stars, %d catalog stars (load %lu ms), window %.3f-%.3f (%s), %s in %lu ms (%ld patches, "
                   "%ld tries), scale %.3f par %d matched %d rms %.1f\"\n",
                   n, cj.count, static_cast<unsigned long>(t1 - t0), win.lo, win.hi, win.fromSolve ? "solve" : "optics",
                   r.ok ? "solved" : "no match",
@@ -454,7 +456,7 @@ void publishPolar(double angle)
     ++st.polarRun;  // a new result: Correct ALT may go once for it
     st.altDone = false;
     portEXIT_CRITICAL(&lock);
-    Serial.printf("polar: axis %.1f' %s, %.1f' %s (RA turned %.1f deg)\n", std::fabs(e.alt),
+    blog::printf("polar: axis %.1f' %s, %.1f' %s (RA turned %.1f deg)\n", std::fabs(e.alt),
                   e.alt > 0 ? "high" : "low", std::fabs(e.az), e.az > 0 ? "right" : "left", angle);
 }
 
@@ -484,10 +486,17 @@ const char *turnRa(double angle, double lat)
         !command(":XGT#", r, sizeof(r)) || !lxParseTrackingSpeed(r, std::strlen(r), trkSpeed))
         return stopped() ? "stopped" : "move";
     const double axisH = raAxisHours(raSteps, spd, trkSteps, trkSpeed, lat);
-    double use         = 0;
-    if (!polarTurnFits(axisH, angle, lat, cfg::kRaPhysicalLimitH - cfg::kPolarLimitGuardH, use))
+    // The Robin's own ring end (its raphys setting, the user's, kept across updates) when it is shorter than the
+    // bridge's compile-time mirror: the firmware does not check a step move, so this is the only guard.
+    double ringH = cfg::kRaPhysicalLimitH, robinH = 0;
+    char q[16];
+    std::snprintf(q, sizeof(q), ":XCL%d#", robinfw::kRaPhysRowId);
+    if (command(q, r, sizeof(r)) && robinfw::ringEndHours(r, std::strlen(r), robinH) && robinH < ringH)
+        ringH = robinH;
+    double use = 0;
+    if (!polarTurnFits(axisH, angle, lat, ringH - cfg::kPolarLimitGuardH, use))
     {
-        Serial.printf("polar: RA axis at %.2f h, a %.0f deg turn would pass the RA limit\n", axisH, angle);
+        blog::printf("polar: RA axis at %.2f h, a %.0f deg turn would pass the RA limit\n", axisH, angle);
         return "limit";
     }
     if (stopped())  // a STOP since: no move (SolveLink refuses it too)
@@ -605,7 +614,7 @@ void runSync()
     char sr[24], sd[24], r[64];
     if (const char *why = syncStale())
     {
-        Serial.printf("solve: sync refused (%s)\n", why);
+        blog::printf("solve: sync refused (%s)\n", why);
         portENTER_CRITICAL(&lock);
         st.sync      = SyncState::Failed;
         st.syncError = why;
@@ -620,7 +629,7 @@ void runSync()
     const bool ok = command(sr, r, sizeof(r)) && std::strcmp(r, "1") == 0 && command(sd, r, sizeof(r)) &&
                     std::strcmp(r, "1") == 0 && command(":CM#", r, sizeof(r)) && r[0] && r[std::strlen(r) - 1] == '#' &&
                     std::strncmp(r, "FAIL", 4) != 0;
-    Serial.printf("solve: sync to %s %s %s\n", sr, sd, ok ? "done" : "FAILED");
+    blog::printf("solve: sync to %s %s %s\n", sr, sd, ok ? "done" : "FAILED");
     portENTER_CRITICAL(&lock);
     st.sync = ok ? SyncState::Ok : SyncState::Failed;
     if (ok)
@@ -641,7 +650,7 @@ void runAlt()
     if (lxBuildMal(alt, cfg::kPolarAltMaxArcmin, mal, sizeof(mal)) > 0)
         command(mal, r, sizeof(r));
     const bool sent = !stopped();
-    Serial.printf("polar: correct ALT %s %s\n", mal, sent ? "sent" : "stopped");
+    blog::printf("polar: correct ALT %s %s\n", mal, sent ? "sent" : "stopped");
     portENTER_CRITICAL(&lock);
     st.solved = st.hasMount = false;  // the mount moved: no Sync to the last solve
     portEXIT_CRITICAL(&lock);

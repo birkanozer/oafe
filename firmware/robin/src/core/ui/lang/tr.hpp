@@ -197,6 +197,19 @@ inline constexpr LangText kTrText[] = {
     {TextId::LtrSouth, "G"},
     {TextId::LtrEast, "D"},
     {TextId::LtrWest, "B"},
+    {TextId::LimLeft, "Sinir sol"},
+    {TextId::LimRight, "Sinir sag"},
+    {TextId::LimTrack, "Takip snr"},
+    {TextId::LimPhys, "Halka uc"},
+    {TextId::LimUp, "Sinir ust"},
+    {TextId::LimDown, "Sinir alt"},
+    {TextId::SystemRow, "Sistem"},
+    {TextId::HdrSystem, "SISTEM"},
+    {TextId::TrackBootRow, "Basta takip"},
+    {TextId::KnobInvRow, "Dugme ters"},
+    {TextId::MpuRow, "MPU-6050"},
+    {TextId::Official, "Resmi surum"},
+    {TextId::CustomBuild, "Ozel derleme"},
 };
 static_assert(textOrderOk(kTrText), "lang/tr.hpp: one line per TextId, in TextId order");
 inline constexpr LangTable tr = makeLang(Lang::TR, kTrText);

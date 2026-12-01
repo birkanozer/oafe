@@ -197,6 +197,19 @@ inline constexpr LangText kFrText[] = {
     {TextId::LtrSouth, "S"},
     {TextId::LtrEast, "E"},
     {TextId::LtrWest, "W"},
+    {TextId::LimLeft, "Limite G"},
+    {TextId::LimRight, "Limite D"},
+    {TextId::LimTrack, "Lim suivi"},
+    {TextId::LimPhys, "Butee"},
+    {TextId::LimUp, "Lim haut"},
+    {TextId::LimDown, "Lim bas"},
+    {TextId::SystemRow, "Système"},
+    {TextId::HdrSystem, "SYSTÈME"},
+    {TextId::TrackBootRow, "Suivi auto"},
+    {TextId::KnobInvRow, "Bouton inv."},
+    {TextId::MpuRow, "MPU-6050"},
+    {TextId::Official, "Version offic."},
+    {TextId::CustomBuild, "Build perso"},
 };
 static_assert(textOrderOk(kFrText), "lang/fr.hpp: one line per TextId, in TextId order");
 inline constexpr LangTable fr = makeLang(Lang::FR, kFrText);

@@ -190,8 +190,12 @@
 #define USE_LCD_UI 1
 
 // LCD languages: en, tr, fr, de or es. OAFE_LCD_LANG2 none = one language (no Language row on the LCD).
+// LANG3..5 add more (official images: fr, de, es); set them to none to save flash in a custom build.
 #define OAFE_LCD_LANG1 en
 #define OAFE_LCD_LANG2 tr
+// #define OAFE_LCD_LANG3 fr
+// #define OAFE_LCD_LANG4 de
+// #define OAFE_LCD_LANG5 es
 
 // The stock Ender-3 LCD knob turns the wrong way without this.
 #define ENCODER_INVERT 1

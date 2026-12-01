@@ -44,7 +44,19 @@ bool parseVersion(const char *s, size_t n, Version &out)
     size_t i = (n > 0 && s[0] == 'v') ? 1 : 0;
     Version v{};
     if (!number(s, n, i, v.major) || i >= n || s[i++] != '.' || !number(s, n, i, v.minor) || i >= n || s[i++] != '.' ||
-        !number(s, n, i, v.patch) || i != n)
+        !number(s, n, i, v.patch))
+        return false;
+    static constexpr char kBeta[] = "-beta.";
+    constexpr size_t kBetaLen     = sizeof(kBeta) - 1;
+    if (i < n)
+    {
+        if (n - i <= kBetaLen || std::memcmp(s + i, kBeta, kBetaLen) != 0)
+            return false;
+        i += kBetaLen;
+        if (s[i] == '0' || !number(s, n, i, v.beta) || v.beta == 0)
+            return false;
+    }
+    if (i != n)
         return false;
     out = v;
     return true;
@@ -58,7 +70,41 @@ int compare(const Version &a, const Version &b)
         return a.minor < b.minor ? -1 : 1;
     if (a.patch != b.patch)
         return a.patch < b.patch ? -1 : 1;
+    if (a.beta != b.beta)  // a stable release (0) is newer than any of its betas
+    {
+        if (a.beta == 0 || b.beta == 0)
+            return a.beta == 0 ? 1 : -1;
+        return a.beta < b.beta ? -1 : 1;
+    }
     return 0;
+}
+
+bool formatVersion(const Version &v, char *out, size_t cap)
+{
+    const int n = v.beta ? std::snprintf(out, cap, "%u.%u.%u-beta.%u", v.major, v.minor, v.patch, v.beta)
+                         : std::snprintf(out, cap, "%u.%u.%u", v.major, v.minor, v.patch);
+    return n > 0 && static_cast<size_t>(n) < cap;
+}
+
+const char *channelName(Channel c)
+{
+    return c == Channel::Beta ? "beta" : "stable";
+}
+
+bool parseChannel(const char *s, size_t n, Channel &out)
+{
+    if (s && n == 6 && std::memcmp(s, "stable", 6) == 0)
+        out = Channel::Stable;
+    else if (s && n == 4 && std::memcmp(s, "beta", 4) == 0)
+        out = Channel::Beta;
+    else
+        return false;
+    return true;
+}
+
+bool inChannel(const Version &v, Channel c)
+{
+    return c == Channel::Beta || v.beta == 0;
 }
 
 bool validTag(const char *s, size_t n)
@@ -101,7 +147,8 @@ void TagScan::feed(const char *p, size_t n)
             break;
         }
         Version v{};
-        if (end - t > 0 && w[t] == 'v' && parseVersion(w.data() + t, end - t, v) && (!have_ || compare(v, best_) > 0))
+        if (end - t > 0 && w[t] == 'v' && parseVersion(w.data() + t, end - t, v) && inChannel(v, channel_) &&
+            (!have_ || compare(v, best_) > 0))
         {
             best_ = v;
             have_ = true;
@@ -112,10 +159,10 @@ void TagScan::feed(const char *p, size_t n)
 
 bool TagScan::best(char *tag, size_t cap) const
 {
-    if (!have_)
+    if (!have_ || cap < 2)
         return false;
-    const int n = std::snprintf(tag, cap, "v%u.%u.%u", best_.major, best_.minor, best_.patch);
-    return n > 0 && static_cast<size_t>(n) < cap;
+    tag[0] = 'v';
+    return formatVersion(best_, tag + 1, cap - 1);
 }
 
 size_t feedUrl(const char *repo, char *out, size_t cap)
@@ -124,13 +171,22 @@ size_t feedUrl(const char *repo, char *out, size_t cap)
     return n > 0 && static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : 0;
 }
 
-Cmd parseCmd(const char *json, size_t n, char *tag, size_t cap, bool &downgrade)
+Cmd parseCmd(const char *json, size_t n, char *tag, size_t cap, bool &downgrade, Channel *channel)
 {
-    bool check = false, foundCheck = false, foundGh = false, down = false, foundDown = false;
-    char gh[16];
+    bool check = false, foundCheck = false, foundGh = false, down = false, foundDown = false, foundCh = false;
+    char gh[kTagCap], ch[8];
     if (!jsonFlatBool(json, n, "check", check, foundCheck) || !jsonFlatString(json, n, "github", gh, sizeof(gh), foundGh) ||
-        !jsonFlatBool(json, n, "downgrade", down, foundDown))
+        !jsonFlatBool(json, n, "downgrade", down, foundDown) || !jsonFlatString(json, n, "channel", ch, sizeof(ch), foundCh))
         return Cmd::Invalid;
+    if (foundCh)  // the channel alone
+    {
+        Channel c;
+        if (foundCheck || foundGh || foundDown || !parseChannel(ch, std::strlen(ch), c))
+            return Cmd::Invalid;
+        if (channel)
+            *channel = c;
+        return Cmd::SetChannel;
+    }
     if (foundCheck == foundGh || (foundCheck && foundDown))  // neither or both; a check installs nothing
         return Cmd::Invalid;
     downgrade = down;
@@ -150,10 +206,10 @@ bool parseSigFile(const char *s, size_t n, char *version, size_t cap, uint8_t si
     if (s == nullptr)
         return false;
     size_t c = 0;
-    while (c < n && c < 12 && s[c] != ':')
+    while (c < n && c <= kVersionMax && s[c] != ':')
         ++c;
     Version v;
-    if (c >= n || s[c] != ':' || c + 1 > cap || !parseVersion(s, c, v) || s[0] == 'v' ||
+    if (c >= n || s[c] != ':' || c > kSignedVersionMax || c + 1 > cap || !parseVersion(s, c, v) || s[0] == 'v' ||
         !imagesig::parseSigHex(s + c + 1, n - c - 1, sig))
         return false;
     std::memcpy(version, s, c);
@@ -185,17 +241,20 @@ size_t statusJson(const Status &s, const char *current, char *out, size_t cap)
 {
     // "newer": the latest release is newer than this bridge (false until a check found one).
     Version cur{}, lat{};
-    const bool newer = parseVersion(current, std::strlen(current), cur) &&
-                       parseVersion(s.latest, std::strlen(s.latest), lat) && compare(lat, cur) > 0;
+    const bool both  = parseVersion(current, std::strlen(current), cur) && parseVersion(s.latest, std::strlen(s.latest), lat);
+    const bool newer = both && compare(lat, cur) > 0;
+    const bool ahead = both && compare(lat, cur) < 0;
     char err[48] = "";
     if (s.phase == Phase::Failed && s.error)
         std::snprintf(err, sizeof(err), ",\"error\":\"%s\"", s.error);  // fixed ASCII codes, no escaping needed
     const int n = std::snprintf(out, cap,
                                 "{\"phase\":\"%s\",\"current\":\"%s\",\"latest\":\"%s\",\"newer\":%s,\"got\":%lu,"
-                                "\"total\":%lu,\"internet\":%s,\"quiet\":%s,\"rebooting\":%s%s}",
+                                "\"total\":%lu,\"internet\":%s,\"quiet\":%s,\"rebooting\":%s,\"channel\":\"%s\","
+                                "\"official\":%s,\"ahead\":%s%s}",
                                 phaseName(s.phase), current, s.latest, newer ? "true" : "false",
                                 static_cast<unsigned long>(s.got), static_cast<unsigned long>(s.total),
-                                s.internet ? "true" : "false", s.quiet ? "true" : "false", s.rebooting ? "true" : "false", err);
+                                s.internet ? "true" : "false", s.quiet ? "true" : "false", s.rebooting ? "true" : "false",
+                                channelName(s.channel), s.official ? "true" : "false", ahead ? "true" : "false", err);
     return n > 0 && static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : 0;
 }
 

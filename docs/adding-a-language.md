@@ -2,8 +2,9 @@
 
 The phone page (`app/`) keeps each language in one file, `app/lang/<code>.js`. English (`en.js`) is the reference:
 every other file has exactly its keys, and a key a file lacks shows the English text. The page loads `en.js` and the
-chosen language only. This guide is for the phone page. The Robin LCD has its own language files, chosen when the
-firmware is built. README, wiki and docs stay in English.
+chosen language only. This guide is for the phone page. The Robin LCD has its own language files
+(`firmware/robin/src/core/ui/lang/`, up to five linked by `OAFE_LCD_LANG1..5`, all five in the official images; the
+wiki copy of this page has the steps). README, wiki and docs stay in English.
 
 ## Steps
 

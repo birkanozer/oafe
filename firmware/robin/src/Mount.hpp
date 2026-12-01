@@ -437,6 +437,12 @@ class Mount
     // rest waits for it); a driver that failed its UART test gets no writes. Motors not fitted take the values unwritten.
     static core::MotorConfig motorDefaults();
     void applyMotorConfig(const core::MotorConfig &want);
+    // The RA software limits in hours from home (the LCD's setup rows; RA_LIMIT_LEFT, RA_LIMIT_RIGHT, RA_TRACKING_LIMIT,
+    // RA_PHYSICAL_LIMIT until set): taken by the next GoTo, slew and limit check.
+    void setRaLimits(float left, float right, float tracking, float physical)
+    {
+        _raLimitLeft = left, _raLimitRight = right, _raTrackingLimit = tracking, _raPhysicalLimit = physical;
+    }
 #endif
 
     // Runs the RA motor at twice the speed (or stops it), or the DEC motor at tracking speed for the given duration in ms.
@@ -640,6 +646,10 @@ class Mount
     int _moveRate;
     long _decLowerLimit;  // Movement limit in slewing steps
     long _decUpperLimit;  // Movement limit in slewing steps
+    float _raLimitLeft     = RA_LIMIT_LEFT;  // hours from home (setRaLimits)
+    float _raLimitRight    = RA_LIMIT_RIGHT;
+    float _raTrackingLimit = RA_TRACKING_LIMIT;
+    float _raPhysicalLimit = RA_PHYSICAL_LIMIT;
 
 #if USE_GYRO_LEVEL == 1
     float _pitchCalibrationAngle;

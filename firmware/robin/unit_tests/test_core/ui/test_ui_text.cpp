@@ -51,6 +51,10 @@ const Room kRoomy[] = {
     {8,
      {I::MotCurrent, I::MotHold, I::MotChop, I::MotInvert, I::MotSpeed, I::MotAccel, I::MotBacklash, I::Time,
       I::LangName, I::HdrPoint, I::NetClients, I::TagTime}},
+    {9, {I::LimLeft, I::LimRight, I::LimTrack, I::LimPhys, I::LimUp, I::LimDown}},  // label + ">9.00h" / ">180deg"
+    {12, {I::TrackBootRow, I::KnobInvRow, I::MpuRow}},                              // label + "Kapali", as Beep
+    {15, {I::SystemRow, I::Official, I::CustomBuild}},                              // a whole row / splash line
+    {14, {I::HdrSystem}},
     {6, {I::MotSteps}},  // RA Steps edits as ">999.9st/deg": 12 columns, a space, of the row's 19
     {6, {I::ModeRow}},
 };

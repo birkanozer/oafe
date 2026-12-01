@@ -22,6 +22,10 @@ void sha512(const uint8_t *msg, size_t n, uint8_t out[kDigestLen]);
 // .sig file ("0.13.0"), at most 15 characters.
 void signedMessage(const char *version, const uint8_t digest[kDigestLen], uint8_t out[kDigestLen]);
 
+// The same for a controller image (domain "oafe-robin "): the bridge checks a Robin image before it sends it, and the
+// loader checks it again before it commits (docs/loader-protocol.md).
+void robinMessage(const char *version, const uint8_t digest[kDigestLen], uint8_t out[kDigestLen]);
+
 // True when `sig` is the Ed25519 signature of the 64-byte message `digest` under `pub`.
 bool verifyDigest(const uint8_t digest[kDigestLen], const uint8_t sig[kSigLen], const uint8_t pub[kPubLen]);
 

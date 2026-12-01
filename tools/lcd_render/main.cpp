@@ -270,6 +270,12 @@ const std::vector<Scene> &scenes()
              u.m.state = MountState::Idle, u.tick(), toSettings(u, 8), u.click(), u.click(), u.turn(1), u.click(), u.turn(-3);
          }},
         {"motor-alt", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 8), u.click(), u.turn(3), u.click(); }},
+        {"motor-ra-limits", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 8), u.click(), u.click(), u.turn(12); }},
+        {"system", [](Ui &u) {
+             u.ui.setFirmware("0.16.0", "MKS Robin E3", true);
+             u.m.state = MountState::Idle, u.tick(UiController::kSplashMs + 10), toSettings(u, 9), u.click();
+         }},
+        {"splash", [](Ui &u) { u.ui.setFirmware("0.16.0", "MKS Robin E3", true), u.tick(); }},
     };
     return s;
 }
@@ -277,7 +283,7 @@ const std::vector<Scene> &scenes()
 int settingsMarkdown()
 {
     // Group, key, LCD label (English), type, range and default (in display units), unit, choices.
-    static const char *const kGroups[] = {"Settings", "Network", "Level", "Motors"};
+    static const char *const kGroups[] = {"Settings", "Network", "Level", "Motors", "System"};
     static const char *const kAxis[] = {"RA", "DEC", "AZ", "Focus", "ALT"};
     printf("| Key | Where | Label (LCD and phone) | Type | Range | Default | Unit | Values |\n");
     printf("| --- | --- | --- | --- | --- | --- | --- | --- |\n");

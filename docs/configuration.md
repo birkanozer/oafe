@@ -5,6 +5,44 @@ defaults, one `#define` per line. Change a value, rebuild, flash. Values the pho
 (Settings > Motors, Level, Network) take the compile-time value as their **default** and keep what you set there
 (stored on the board); `:XFR#` (factory reset) goes back to the compile-time defaults.
 
+## Setup stored on the board (kept across updates)
+
+The board profile (pins, MCU, which driver objects exist, the LCD hardware) is compile-time: **one official image per
+supported board**. Your **setup** is stored on the board (the LCD Settings block, EEPROM) and is **never overwritten
+by an update**: the compile-time values below are only its **first-boot defaults** (and what `:XFR#` goes back to). A
+board in the field keeps every saved row when it updates; a row new in that version starts at the build's default.
+Change them on the LCD (Settings) or the phone (Settings), both made from the one settings table.
+
+| Setting (LCD / phone key) | First-boot default from | Where |
+| --- | --- | --- |
+| Motor currents, hold, chopper mode, direction (invert), speed, acceleration, backlash (`racur` ... `altbl`) | the `*_MOTOR_CURRENT_RATING`, `*_HOLD_PERCENT`, `*_UART_STEALTH_MODE`, `*_STEPPER_SPEED`, `*_ACCELERATION`, `*_BACKLASH_DEFAULT` options | Settings > Motors > axis |
+| Steps per degree, the gear ratio (`rasteps`, `decsteps`) | `RA_STEPPER_SPR`, `RA_WHEEL_CIRCUMFERENCE`, `DEC_STEPPER_SPR`, `DEC_TRANSMISSION` and the slew microsteps | Settings > Motors > RA / DEC |
+| RA limits left / right (`RA_LIMIT_LEFT` / `RIGHT`), tracking limit, ring end (`raliml`, `ralimr`, `ratrklim`, `raphys`, 0.01 h) | `RA_LIMIT_LEFT`, `RA_LIMIT_RIGHT`, `RA_TRACKING_LIMIT`, `RA_PHYSICAL_LIMIT` | Settings > Motors > RA |
+| DEC limits up / down (`declimu`, `declimd`, degrees) | `DEC_LIMIT_UP`, `DEC_LIMIT_DOWN` (the mount's own stored limits, `:XSDLU`/`:XSDLL`, mirrored) | Settings > Motors > DEC |
+| Start tracking at power-on (`trackboot`) | `TRACK_ON_BOOT` | Settings > System |
+| Knob direction (`knobinv`) | `ENCODER_INVERT` | Settings > System |
+| Use the MPU-6050 (`mpu`): an optional add-on; Off, or no sensor answering, hides the level runs without a fault | On when the build has `USE_GYRO_LEVEL` 1 (the row is not offered without it) | Settings > System |
+| LCD language (`lang`) | slot 0 (`OAFE_LCD_LANG1`) | Settings |
+| Minimum altitude, beep, supply voltage, Own WiFi, level calibration | their table defaults, `SUPPLY_VOLTAGE` | Settings, Network, Level |
+
+The Language row stores a slot, not a language: slots 0 and 1 are always `OAFE_LCD_LANG1` and `OAFE_LCD_LANG2` (as in
+the two-language builds), then `OAFE_LCD_LANG3..5`; swapping LANG1 and LANG2 in a custom build swaps the language shown.
+
+**Stays compile-time, and why:**
+
+- Which axes exist (`*_STEPPER_TYPE`), the driver types (`*_DRIVER_TYPE`) and `UART_CONNECTION_TEST_TXRX`: they decide
+  which driver and stepper objects are built and how their pins are set up at boot; a runtime switch would leave pins
+  and UART buses half configured.
+- Microstepping (`RA_SLEW_MICROSTEPPING`, `RA_TRACKING_MICROSTEPPING`, `DEC_SLEW_MICROSTEPPING`, `DEC_GUIDE_MICROSTEPPING`,
+  `AZ_/ALT_MICROSTEPPING`): used in about 90 places, including the stepper interrupt's slew/track mode switch and the
+  stored steps normalisation; the steps-per-degree rows already cover a different gear.
+- `USE_GPS` (a serial port and its parser), `USE_GYRO_LEVEL` (the I2C code and pins; the `mpu` row switches its use),
+  `USE_LCD_UI`, `FOCUS_ON_BRIDGE`, `SUPPLY_SENSE`: they add or remove code and pin modes.
+- Pins, serial ports and baud rates, `R_SENSE`, the LCD and knob hardware (`LCD_*`, `KNOB_*`, `ENCODER_COUNTS_PER_DETENT`,
+  `BEEPER_PIN`): board facts.
+- The coil resistances and the AZ/ALT rod pitch and correction factor: rarely changed engineering values (AZ/ALT have no
+  steps row because their tens of thousands of steps per degree do not fit the 4-digit `:XCS`).
+
 ## Where things live
 
 | What | Controller (`firmware/robin/`) | Bridge (`firmware/esp32/`) |
@@ -64,7 +102,7 @@ Defaults are the Robin E3 example's values.
 | `NORTHERN_HEMISPHERE` | 1 | 1 north, 0 south |
 | `DISPLAY_TYPE`, `INFO_DISPLAY_TYPE` | NONE | OAT's own displays; OAFE uses its LCD UI instead (keep NONE) |
 | `USE_GPS` | 0 | OAT GPS module (the phone gives the site) |
-| `USE_GYRO_LEVEL` | 1 (Robin, SKR V2) | MPU-6050 auto-level and RA home; needs `USE_LCD_UI` 1 and the pins file's I2C pins |
+| `USE_GYRO_LEVEL` | 1 (Robin, SKR V2) | builds in the optional MPU-6050 add-on (auto-level and RA home); needs `USE_LCD_UI` 1 and the pins file's I2C pins. With no sensor fitted nothing faults: the level runs are hidden (Settings > System > MPU-6050) |
 | `RA_/DEC_/AZ_/ALT_/FOCUS_STEPPER_TYPE` | ENABLED (focus NONE) | `STEPPER_TYPE_ENABLED` or `STEPPER_TYPE_NONE` |
 | `RA_/DEC_/AZ_/ALT_/FOCUS_DRIVER_TYPE` | TMC2209_UART (focus NONE) | `DRIVER_TYPE_TMC2209_UART`, `_TMC2209_STANDALONE`, `_A4988_GENERIC`, `_ULN2003` (focus, Robin E3 only), `_NONE` |
 | `UART_CONNECTION_TEST_TXRX` | 1 | a driver that does not answer on UART is disabled (required for AZ/ALT/focus on UART) |
@@ -87,15 +125,15 @@ Defaults are the Robin E3 example's values.
 | `FOCUS_ON_BRIDGE` | 1 | the LCD's Focus axis drives the bridge's focus motor (`:XNF`) |
 | `RA_STEPPER_SPR`, `RA_WHEEL_CIRCUMFERENCE` | 200*9, 704.97 | RA gear (mechanics file) |
 | `DEC_STEPPER_SPR`, `DEC_TRANSMISSION` | 200*50*4.5, 1.0 | DEC gear (mechanics file) |
-| `RA_LIMIT_LEFT`, `RA_LIMIT_RIGHT`, `RA_TRACKING_LIMIT`, `RA_PHYSICAL_LIMIT` | 5, 7, 6.75, 7 | software limits, hours from home |
-| `DEC_LIMIT_UP`, `DEC_LIMIT_DOWN` | 135, 135 | software limits, degrees from home |
+| `RA_LIMIT_LEFT`, `RA_LIMIT_RIGHT`, `RA_TRACKING_LIMIT`, `RA_PHYSICAL_LIMIT` | 5, 7, 6.75, 7 | software limits, hours from home: first-boot defaults of the RA limit rows |
+| `DEC_LIMIT_UP`, `DEC_LIMIT_DOWN` | 135, 135 | software limits, degrees from home: first-boot defaults of the DEC limit rows |
 | `RA_/DEC_/AZ_/ALT_BACKLASH_DEFAULT` | 0 | backlash default in motor steps (Settings > Motors > Backlash) |
-| `TRACK_ON_BOOT` | 0 | start tracking at power-on |
+| `TRACK_ON_BOOT` | 0 | start tracking at power-on: first-boot default of Settings > System > Start track |
 | `SUPPLY_VOLTAGE` | 24 | 12, 15, 20 or 24 V (LCD Settings too) |
 | `SUPPLY_SENSE` | 1 (Robin), 0 (others) | supply divider on the pins file's `SUPPLY_SENSE_PIN`; `SUPPLY_SENSE_RTOP/RBOT/RPULL/CAL` in `Configuration_adv.hpp` |
 | `USE_LCD_UI` | 1 | OAFE's LCD UI (ST7920 128x64 + knob); the settings table lives in it |
-| `OAFE_LCD_LANG1`, `OAFE_LCD_LANG2` | en, tr | the LCD's languages, chosen at build: `en`, `tr`, `fr`, `de` or `es` (`firmware/robin/src/core/ui/lang/<code>.hpp`). `OAFE_LCD_LANG2 none` = one language and no Language row on the LCD. Only the chosen tables are linked, plus English (the phone's `:XCL` rows carry English) |
-| `ENCODER_INVERT`, `ENCODER_COUNTS_PER_DETENT` | 1, 4 | knob direction and counts |
+| `OAFE_LCD_LANG1` .. `OAFE_LCD_LANG5` | en, tr, fr, de, es | the LCD's languages, in the Language row's order: `en`, `tr`, `fr`, `de` or `es` (`firmware/robin/src/core/ui/lang/<code>.hpp`). Official images carry all five (measured on robin_e3: 8.4 KB more than en + tr, 197.3 KB of the 238 KB app area). A custom build may trim: `none` for LANG3..5 drops them; `OAFE_LCD_LANG2 none` = one language and no Language row (LANG3..5 ignored). English is always linked (the phone's `:XCL` rows carry it) |
+| `ENCODER_INVERT`, `ENCODER_COUNTS_PER_DETENT` | 1, 4 | knob direction (first-boot default of Settings > System > Knob invert) and counts |
 | `BEEP_TONE_HZ`, `BEEP_SCALE_PERCENT`, `LCD_SPI_HALF_PERIOD_NS` | 6000, 35, 500 | buzzer, LCD clock |
 | `SERIAL_BAUDRATE` | 19200 | USB serial (LX200 / ASCOM) |
 | `BRIDGE_SERIAL_BAUDRATE` | 115200 | bridge UART, equal to the bridge's `OAFE_ROBIN_BAUD` |
@@ -128,7 +166,7 @@ and the flash offset behind a vendor bootloader.
 | `OAFE_FOCUS_MAX_STEPS` | 100000 | focus range 0..this |
 | `OAFE_PLANES` | 0 | ADS-B planes (off for now) |
 | `OAFE_RA_LIMIT_LEFT_H`, `OAFE_RA_LIMIT_RIGHT_H`, `OAFE_RA_PHYSICAL_LIMIT_H` | 5, 7, 7 | must equal the controller's RA limits (plane track, polar turn) |
-| `OAFE_RELEASE_REPO` | `"birkanozer/oae-firmware"` | GitHub repo of the signed releases the bridge installs |
+| `OAFE_RELEASE_REPO` | `"birkanozer/oafe"` | GitHub repo of the signed releases the bridge installs |
 | `OAFE_BRIDGE_BOARD` | `OAFE_BRIDGE_BOARD_ESP32S3_CAM` | set by the env, picks `include/boards/<board>.hpp` |
 
 ### Bridge board file (`include/boards/<board>.hpp`, all `#ifndef`)
