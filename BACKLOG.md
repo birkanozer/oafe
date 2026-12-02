@@ -51,6 +51,102 @@ file. Slices and their order: `docs/architecture.md` §8.
   report, then retouch `app/style.css` (design tokens: spacing, radii, font sizes as CSS variables) and the markup
   where needed; re-shoot and compare before/after; update the wiki shots. Shorten translations that do not fit rather
   than shrinking text.
+- **v0.18: "Create dark frames" button with preset pairs (user request 2026-12-02).** Drop the **Dark** tickbox from
+  the session form (`sesDark`). Camera page gets one **Create dark frames** button: it runs a dark session (cap on, 10+
+  frames each) for every exposure/gain pair in a preset list, back to back, one master dark per pair
+  (`OAFE/DARK/<exp>s_g<gain>_dark.fits` as today). The list is editable (Settings > Optics > Camera or next to the
+  button), with defaults covering the usual light exposures (e.g. 10/20/30/50 s at x1/x4/x8; pick from the bench).
+  When a light session starts with an exposure/gain that has no master dark, a modal offers "Make the dark now (cap
+  on, ~N min)" / "Later" / "Skip" (Later: after the session, ask to cap and run it). Progress shows pair k of n and
+  frame i of m; Stop keeps the darks finished so far. One confirm ("cap on?") before the run, not one per pair. All 5
+  languages, help texts, wiki (Camera and Imaging, first-night checklist).
+- **v0.18 (discuss): MPU-6050 vs plate solving for home (user question 2026-12-02).** The sensor is already optional;
+  the user wants the default flow to be: set home at the OAE marks by eye (Adjust > Set home), then fine-tune with the
+  camera only. Plate solving covers RA/DEC pointing (Solve & Sync corrects any home error) and polar alignment covers
+  ALT/AZ; what the MPU-6050 still adds is levelling ALT without stars (daylight, cloud, no camera) and an exact RA home
+  for the RA limits and the meridian flip (a wrong home by a few degrees shifts the limits; a sync fixes pointing, not
+  the step position of home). Proposal: make "marks + solve" the documented default (wiki, Easy start without the
+  level offer leads with Solve & Sync), keep the MPU-6050 as an add-on, and consider "Set home from solve" (after a
+  solve near home, correct the RA/DEC home step position, not only the sync offset) so limits stay right too.
+- **v0.18: dismiss the default WiFi password warning (user request 2026-12-02).** The `defaultPass` banner gets an
+  **Ignore** button (stored on the Link, so every phone sees it gone; shows again if the password changes back to a
+  default). Keep the hint on Settings > Network.
+- **v0.18: one STOP, with the mount state and a state-dependent action (user request 2026-12-02).** Today there are
+  six: the docked bar (`#stop`), the main menu's `mStop`, and the task stops `afStop`, `sesStop`, `gdStop`,
+  `slvStop`; touching one by accident is easy. Keep the docked bar as the only mount button and drop `mStop`. The
+  bar shows the state (Idle, Tracking, Moving / GoTo, Parking, Homing, Guiding, Parked, Fault) and its action follows
+  it: moving for any reason (GoTo, jog, step move, park, home, level, polar turn) = STOP (`:Q#`, as today, always
+  first); tracking = Stop tracking (asks or needs a long press, so a stray tap does not end a session's tracking);
+  idle = Start tracking at the current position; parked = Unpark. The task stops (session, guide, solve, autofocus)
+  stay as each card's own Cancel but are not red and not labelled STOP. Safety: a moving mount must stop with one tap
+  from every page, even while the state is stale or the link is lost (offline: the bar is STOP, latched as today);
+  never a start action from a stale state. Ask the user for the screenshot of the bar before the design.
+- **v0.18 bug: an Adjust step move leaves the mount tracking (user report 2026-12-02).** After a step move (`:MX`) or a
+  pad jog from idle, the mount goes into tracking by itself. Find the path (likely `Mount.cpp` ~2046 leaving manual
+  slew mode calls `startSlewing(TRACKING)`, or the step move's end); a move from idle must end idle, a move while
+  tracking must go back to tracking. Host test for both; check the LCD Adjust page too.
+- **v0.18: optics dropdown ignores the night colours on iOS (user report 2026-12-02).** The `<select>`s (`optChip`,
+  `optChipCam`, and the others: `lang`, `adRate`, `esRate`, `camSize`, `gdSource`, `gdDecMode`, `optMode`, `plRadius`)
+  open the iOS native picker, which uses system colours (white sheet in the red night theme). CSS cannot style the iOS
+  picker: replace them with the page's own sheet/list (a bottom sheet in the night palette, 44 px rows, keyboard and
+  screen-reader accessible), at least for the optics chips; check Android Chrome/Firefox too.
+- **v0.18: optics presets of eyepiece + Barlow only (user request 2026-12-02, corrected).** The user wants to keep only
+  eyepiece + Barlow presets (e.g. 12.5 mm + 3x) with no eyepiece-alone preset, and could not. Reading the code it should
+  work: every matrix cell (`app/optics.js` `renderMatrix`/`toggle`) ticks and unticks on its own, and the Link
+  (`core/Optics.cpp` `addPreset`/`delPreset`) needs no eyepiece-alone preset. So reproduce first, on the mock
+  (`tools/wiki_shots/serve.py`) and on the Link: tick the Barlow cell, untick the eyepiece-alone cell that is in use
+  (the confirm, then the switch to the next preset), and check that the Optics chips list only the Barlow preset. Suspects:
+  unticking the preset in use (it needs the confirm, and is refused with `optInUse` while a session, solve or guiding runs),
+  the migrated preset coming back after a reboot (`OPT2` migration, `firstOfMode`), or the chip offering the
+  eyepiece-alone combination anyway. Ask the user what they saw (the message, or nothing happened) if it does not
+  reproduce.
+- **v0.18: tracking a star on four axes, RA, DEC, ALT and AZ (user request 2026-12-02/03; Focus stays manual).** Goal:
+  while the mount tracks one star, the Link corrects every error it can measure from the frames, with all four
+  motors. Three parts, in this order:
+  1. **Correct AZ** next to Correct ALT in polar alignment (`hw/Solve.cpp` `runAlt` has only `:MAL`; the AZ error is
+     already computed): send `:MAZ` with the error, once per result. Bench: the sign ("right" turns right), arc-minutes
+     per step, and the AZ skip note (v0.11.0 bench test: `AZ_STEPPER_SPEED`).
+  2. **Automatic polar loop**: solve, correct ALT and AZ, solve again, until both are under a set error (a few
+     arc-minutes) or N rounds; STOP ends it; no DEC move in between (as today).
+  3. **Polar correction during guiding**: a steady DEC drift in the guide log is a polar error (the drift method).
+     Fit the drift over minutes (the DEC rate against the hour angle gives the ALT and AZ parts), then nudge ALT/AZ by a
+     small capped amount **between frames only** (never during an exposure), re-centre the star with RA/DEC, and keep
+     guiding (the calibration stays valid: ALT/AZ moves do not rotate the RA/DEC axes against the camera). Logged in
+     session.txt; a limit on the total correction per night; any STOP ends it.
+  Limits to state in the UI and wiki: RA/DEC guiding fixes the short-term errors (periodic error, gear slop, wind);
+  ALT/AZ fixes the polar error, which is the cause of slow DEC drift and of field rotation. Field rotation already in
+  the frames cannot be undone by moving the mount (the stack aligns it out); a good polar alignment keeps it small.
+  Focus stays manual (user decision 2026-12-03): no automatic refocus while tracking; autofocus runs only when the user
+  starts it. Host tests for the drift fit and the nudge rules
+  (`core/Guide`); bench under the sky.
+- **v0.18: simpler Camera page, a new Align tab (user request 2026-12-02; layout proposed by Fable, to confirm with the
+  user).** The Camera page has seven stacked blocks: live view, optics, session, guiding, guide tuning, plate solve and
+  polar. The user suggested moving auto-alignment, solving and guiding into Adjust as "Auto | Manual". Fable advises
+  against that: Adjust already has an axis tab strip (`adTabs`), so it would be two tab levels on a phone; Easy start is
+  also auto-alignment; and guiding belongs with imaging (`gdSource` = session, the guide loop pauses the Camera
+  stream). Proposal, the same idea at tab level, **Align = auto, Adjust = manual**: the single STOP empties the Menu
+  tab (`mTrack`, `mStop` go, the rest duplicates the tabs), so Menu becomes **Align** and the bar stays at six (Status,
+  Align, Point, Adjust, Camera, Settings). Align reuses `data-page="start"`, which keeps `start.js`'s stream gate.
+  - **Align** (collapsed cards, one open at a time): Home (`adHomeRD`/`adHomeAA`/`adHomeAll` move here: set at the
+    marks, then "Refine by solving"), Easy start (the wizard with `esSolve`), Solve & sync (`slvGo`, `slvSync`,
+    `slvRegoto`, `slvGrid`), Polar alignment (`paGo`, `paAdvice`, `paAgain`, `paAlt`), Advanced (`slvExp`, `slvGain`,
+    solve radius, `paAngle`, `slvUseScale`).
+  - **Adjust**: `adTabs`, steps, ±, pad, focus and autofocus, then `adSyncT` and `adGoHome`. Advanced: `fcBacklash`,
+    `afRange`, `afStep`.
+  - **Camera**: live view and `camShot`; Session, with a "Guide during session" row (`gdStart`, `gdRms`, `gdGraph`);
+    **Create dark frames** (replaces `sesDark`); Advanced: `camCtl`, the optics chip, `gdCal`, `gdSource`, `gdExp`, the
+    five guide tuning fields, `gdBlApply`.
+  - Risks: (1) STOP meaning. Fable suggests the one STOP acts on the top item in the order job, then moving, then
+    tracking, then idle, and its label says which ("Session 4/10 · STOP"). Jobs listen to `emit("stop")`
+    (`app.js:41`), as `planes.js:151` does. Decide this together with the one-STOP item above, where the task stops
+    stay as card Cancels. (2) The live view stream: keep the two owners (`cam.js:13`, `start.js:212`). Solve and polar
+    take their own exposures, so add no third. Opening a solve card while `esCentre` streams calls `stopStream()`
+    first. (3) Hard-coded page checks: `solve.js:147,151`, `optics.js:340`, `PAGES`/`TITLE` in `app.js:19-20`, the
+    tab highlight in `style.css:137-138`. (4) Text: help is keyed by `data-help`, so moves cost nothing. There are
+    about 10-15 new keys in all 5 languages; `sesDark`, `help_sesDark`, `pMenu` and the per-job stop strings are
+    deleted. (5) Wiki: rewrite Camera and Imaging (Plate solving, Polar alignment, Dark frames, Autoguiding). In the
+    Link and Phone Guide, Main menu goes and Easy start, Adjust, Camera and Page layout change. Re-shoot
+    (`tools/wiki_shots`). Do this together with the UI audit item.
 - **Files on the phone (user request 2026-12-02): there is no file explorer; at least the long-exposure sessions must
   be viewable.** Today the SD card (`/OAFE/RAW`, `/OAFE/STACK`, `/OAFE/DARK`, `/DCIM`, `/OAFE/BACKUP`,
   `/OAFE/FIRMWARE`) is only reachable by taking the card out; the Link has `/api/sd` (status, format) but no listing
