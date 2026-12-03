@@ -25,6 +25,7 @@ namespace bridge::sd
 {
 bool begin();                        // setup(): starts the SD task; false when it could not start
 esp_err_t getSd(httpd_req_t *req);       // GET /api/sd handler (registered by http::begin())
+const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/sd's body, its status line
 esp_err_t postFormat(httpd_req_t *req);  // POST /api/sd/format handler
 
 CaptureVerdict reserveCapture(char *file, size_t cap);  // httpd task: Start = file holds "DCIM/OAE_nnnn.jpg", now active

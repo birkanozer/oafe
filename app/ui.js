@@ -17,6 +17,7 @@ export function parseXu(s) {
   return {
     state: +f[0], date: b(1), time: b(2), synced: b(3), rebooted: b(4), low: b(5), fault: +f[6], axisFaults: f[7],
     fitted: f[8], target: b(9), tgtRa: +f[10], tgtDec: +f[11],
+    unsaved: b(12), // v0.18 Drive: a settings change waits for the flash write (absent from older Drives: false)
   };
 }
 
@@ -48,10 +49,13 @@ export function ask(text, yesLabel) {
   $("askText").textContent = text;
   $("askYes").textContent = yesLabel || t("ok");
   $("ask").hidden = false;
+  tabbar.inert = true; // the box answers first; STOP above it stays live
   return new Promise((res) => (askDone = res));
 }
+const tabbar = document.querySelector(".tabbar");
 function answer(v) {
   $("ask").hidden = true;
+  tabbar.inert = false;
   const d = askDone;
   askDone = null;
   if (d) d(v);
@@ -116,12 +120,19 @@ export async function getJson(url) {
     return null;
   }
 }
+// Told about each POST: fn(url, done) before it goes (done false) and once it answered or failed (done true).
+// push.js holds that route's pushes meanwhile, so a frame built before the change cannot overwrite the fresher state.
+const postHooks = [];
+export const onPost = (fn) => postHooks.push(fn);
 // POST JSON -> {status, j} (status 0: no reply).
 export async function postJson(url, body) {
+  postHooks.forEach((fn) => fn(url, false));
   try {
     const r = await fetchApi(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     return { status: r.status, j: await r.json().catch(() => ({})) };
   } catch (e) {
     return { status: 0, j: { error: "network" } };
+  } finally {
+    postHooks.forEach((fn) => fn(url, true));
   }
 }

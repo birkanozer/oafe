@@ -292,6 +292,16 @@ share (below):
   At most 2 WebSocket and 2 TCP clients.
   The Link pings each WebSocket client every 5 s and closes one that sent no frame for 12 s (a locked phone),
   so its slot and arbiter state free in about that time instead of after the TCP keepalive.
+  Status pushes (`core/Push`, `net/Ws`, `app/push.js`): the page holds no HTTP polls. It names the topics it shows in one
+  text frame, `{push info,cam,ses}` (info on every page; camera, session, guide and solve on Camera; focus and
+  autofocus on Adjust; saved networks, SD card and catalog on their Settings tabs; nothing while hidden), and the Link
+  sends each topic's GET body as a binary frame `<topic> <json>` at once, when it changes (checked every second; info's
+  `staRssi` jitter does not count) and at least every 10 s; one frame per httpd work item, never while LX200 replies
+  wait, each send waiting at most 100 ms (nothing taken: next round; part taken: the client is closed); the guider's
+  state is read only if its mutex is free. LX200 replies stay text frames and an unsubscribed socket (a v0.17 page) gets
+  no push. A page that gets no push, or none for a topic for 25 s, polls the GET routes as before; after its own POST to
+  a route it ignores that topic's pushes until 1.5 s after the answer. Update progress (`/api/update`,
+  `/api/robin/...`) stays on HTTP polls.
 - **First run and default WiFi (D7).** With no hotspot stored, the own access point comes up at once
   as **`OAFE-Link`**, password **`oafe12345`**. Join it, open `http://192.168.4.1` (or
   `http://oafe.local`) and change the password on the Network page (the app shows a banner while the
@@ -299,9 +309,10 @@ share (below):
   (`GET`/`POST /api/wifi`; passwords never leave the Link).
 - **Phone updates (`/api/update`), signed images only.** App and Link ship in one image
   (`firmware/link/tools/embed_app.py`, a PlatformIO pre-script, gzips `app/` into a generated header at every build:
-  `tools/app_bundle.py` turns the ES modules into one script, `app.<hash8>.js`, plus `style.<hash8>.css` and
-  `lang/<code>.<hash8>.js`, immutable; index.html is no-cache (revalidated on every open, a 304 of a few bytes, so a
-  cached shell never names a script the Link lacks, even after a rollback), manifest.json and the icon are cached 7
+  `tools/app_bundle.py` turns the ES modules into one script and puts it, with `style.css`, inline into index.html: the
+  whole page is one request (the Link has few sockets); the other languages stay `lang/<code>.<hash8>.js`, loaded on
+  demand, immutable; index.html is no-cache (revalidated on every open, a 304 of a few bytes, so a
+  cached page never outlives the Link's, even after a rollback), manifest.json and the icon are cached 7
   days; every file has an ETag (SHA-256 of its raw bytes) and answers If-None-Match with 304; `/api/info` `"page"`
   carries the build fingerprint the bundle also holds, and `app/fresh.js` refreshes a shell from another build once
   (a second guard); an unknown `/app.*.js` gets a stub that does the same; both retry and then show "Could not load the
@@ -451,7 +462,7 @@ share (below):
     after the setup (about 20 % in 10 s, 47 % in 54 s; hot pixels too), so early frames matched neither later ones
     nor a dark.
   - `POST /api/cam/session {"exp":s,"count":1..999,"gain":1..16,"target":"M42","time":"YYYYMMDDTHHMMSSZ","dark":bool}` -> 202
-    `{"ok":true,"id":...}`; 409 busy (a session or its stacking, a capture, a format, autofocus), 503 nocam/nocard,
+    `{"ok":true,"id":...}`; 409 busy (a session or its stacking, a capture, a format, autofocus), 503 nocam/nocard/lowmem (no room for the RAW frame),
     507 space (the frames, the stack and a 32 MB margin do not fit the card's free space; `/api/sd` `freeMB` is counted
     again after each session and stack). `{"stop":true[,"stack":false]}` ends it; frames so far stay and are stacked
     unless `"stack":false`. A stop while stacking ends the stack at its next strip or frame (`failed`, error `stopped`,
@@ -471,13 +482,8 @@ share (below):
     `/OAFE/STACK/<id>_stack.fits` (BITPIX -32, mean ADU / 255, STACKCNT) and `<id>_stack.jpg` (the full 2556x1920 in
     colour: the stack read back from its FITS strip by strip, bilinear demosaic (`stackDebayerRow`), the stretch of a
     4x4-binned preview, white balance and stretch through one 64 K table per colour, baseline JPEG quality 90, 4:4:4, eight rows at a time (`core/Jpeg`, the
-    project's own encoder from ITU-T T.81); the phone shows it scaled by CSS). `GET /api/cam/file?path=...` sends any of `DCIM/<n>.jpg`, `OAFE/STACK/<n>.jpg|.fits`,
-    `OAFE/DARK/<n>.fits`, `OAFE/RAW/<id>/<n>.fits|.txt` (`core/Session` `camFileType`) at full size, chunked
-    (`cfg::kCamFileChunk`, 16 KB per SD job): the handler hands the request to the `camfile` task
-    (`httpd_req_async_handler_begin`), so the httpd task (WebSocket STOPs) stays free; JPEG inline, FITS and session.txt
-    as downloads (`Content-Disposition`). One download at a time (503 busy), 409 while a capture is written or a format
-    runs (a format waits for a download); sessions and stacking may run meanwhile (their card jobs interleave). The phone
-    lists the last session's files (stack JPEG and FITS, session.txt, every RAW frame) as links. All card I/O runs as
+    project's own encoder from ITU-T T.81); the phone shows it scaled by CSS). The card's files go out through `net/Files` (below): the phone
+    lists the last session's files (stack JPEG and FITS, session.txt, every RAW frame) as download links. All card I/O runs as
     jobs in the SD task (`sd::job`).
   - Stacking (its own idle+1 task after the last frame): stars on a 4x4-binned luminance (local maxima with a lit
     neighbourhood, so a hot pixel is not a star), translation to frame 1 by pair voting, rounded to even pixels (the
@@ -485,7 +491,7 @@ share (below):
     zero offset, logged, so noise or a lit scene never shifts a frame. Then the mean at full resolution in 128-row
     strips read back from the card (a full-frame float sum does not fit the PSRAM), the float FITS, then the colour JPEG.
     Noise check in session.txt: one-frame temporal noise (frame 1 - 2) against the mean of half the frames (odd minus
-    even), expected sqrt(N/2) better. `POST /api/cam/stack {"id"}` stacks a session again, aligning from the files.
+    even), expected sqrt(N/2) better. `POST /api/cam/stack {"id"}` stacks a session again, aligning from the files (503 `lowmem` when the stack buffers do not fit).
   - Master darks: a session with `"dark":true` (cap on; no target: `DARK`) writes IMAGETYP DARK frames and stacks them
     without alignment into `/OAFE/DARK/<exp>s_g<gain>_dark.fits` (`core/Session` `darkName`: the exposure as set in
     whole lines, so lights and darks of the same request meet; a newer dark replaces it, a failed one leaves none) instead of
@@ -503,6 +509,38 @@ share (below):
     `wbR`/`wbB` (both > 0) replace the measured gains. The FITS data is never changed: session.txt and a second `HISTORY` card (the header
     written again in place, same size) give the gains and blacks. The MJPEG live view is the sensor's own ISP output
     and is not white-balanced by the Link (no sensor registers written for it).
+- **Card files (`/api/cam/file`, `/api/files`, `/api/sessions`; `net/Files`, rules in `core/Files`).** The phone's
+  Files page (and the Camera page's session links) reach the card's `OAFE/RAW` (one level of session folders),
+  `OAFE/STACK`, `OAFE/DARK`, `DCIM`, `OAFE/BACKUP` and `OAFE/FIRMWARE`, nothing else: card-relative paths of
+  `[A-Za-z0-9._-]` parts (1..96 chars, no leading or trailing dot, no `..`), checked after %-decoding. One worker task
+  (the old `camfile` task; now a 6 KB stack in PSRAM, as it never writes flash or NVS, logging its low-water mark)
+  does every request, one at a time with one more waiting (503 busy beyond that; each holds its httpd session); GETs reach it through `httpd_req_async_handler_begin`, so the httpd task never touches the card and a
+  WebSocket STOP never waits behind it; each card step is its own SD job, so session frame writes interleave.
+  `session::fileBusy()` (= `files::busy()`) holds a card format and the Link's reboot gate while it works.
+  - `GET /api/cam/file?path=` the file at full size in 16 KB chunks (`cfg::kCamFileChunk`, a PSRAM buffer per
+    download, 4 KB internal only when PSRAM has none: no standing internal buffer, the RAW re-init needs a ~30 KB
+    internal DMA block), always
+    `Content-Disposition: attachment; filename="<name>"` (a JPEG too: iOS Safari saves it instead of leaving the page).
+  - `GET /api/files?dir=&after=&n=` one page (1..50, default 20) of a folder, names largest first (newest first for
+    `OAE_nnnn.jpg`, dated session ids and numbered frames; numbered `S0007_...` sessions sort before dated ones). FAT
+    keeps no order, so each page reads the whole folder through FatFs `f_readdir` (name, size and date in one pass, 64
+    entries per SD job; a stat per name would rescan the folder) and keeps only the page (`core/Files` `Page`, PSRAM);
+    the next page starts below the last name. Dates come from FAT and count only when the Link's clock was set (SNTP
+    over a hotspot with internet), else `time` is 0.
+  - `GET /api/sessions?after=&n=` one page (1..20, default 10) of `OAFE/RAW` folders, newest first: date, target,
+    exposure and requested count from the id, the `.fits` count from the folder, the gain from `session.txt`'s first
+    KB, the stack files from `OAFE/STACK`. The running session (exposing or stacking) is listed as `"running":true`
+    only.
+  - `POST /api/files {"delete":"<path>"}` (a file, or an `OAFE/RAW/<folder>`: that whole session, as below) or `{"session":"<id>"}`
+    (its folder and `OAFE/STACK/<id>_stack.jpg/.fits`; a dark's master in `OAFE/DARK` stays) answers 202 and deletes in
+    the worker, a file per SD job (FAT rescans the folder for every unlink, so a 999-frame folder takes tens of
+    seconds); the routes answer 503 busy until it is done, and `GET /api/files` with no `dir` answers (from the httpd
+    task, no card access) `{"busy","deleting","last":"ok|failed|"}` for the page to wait on. A delete starts only when the worker is idle, so it never
+    races a download (FatFs file locking is off).
+  - Refusals: 409 `writing` for a folder being written (compared with ASCII case folded, as FAT does; the session's own folder while it exposes, `OAFE/STACK` and
+    `OAFE/DARK` too while it stacks, `DCIM` during a capture, `OAFE/FIRMWARE` and `OAFE/BACKUP` during a controller
+    update, everything during a format; a guide loop writes nothing), 503 `nocard`, 400 `path`, 404 `gone`, 403
+    `origin` for a delete from another page.
 - **Optics (`/api/optics`, `hw/Optics`, `core/Optics`).** Settings > Optics on the phone builds the optics in three
   steps: the telescope (name, focal length, aperture; `tel` 0 = none yet, and then the lists and presets are empty and
   steps 2-3 are disabled), its eyepieces (up to 8, optional apparent field) and Barlows/reducers (up to 6 factors; "none"
@@ -599,7 +637,7 @@ share (below):
     -> 202 `{"ok":true}`; `{"stop":true}` -> 200; settings alone `{"aggrRa":0..1,"aggrDec":0..1,"minPx":0..10,
     "maxMs":20..9999,"decMode":"auto|north|south"}` (any subset) -> 200. 400 `invalid`, 409 `busy` (guiding or
     calibrating, or for the loop a session, its stacking, a capture or autofocus), `uncalibrated`, `nosession` (source
-    session with no imaging session exposing), 503 `nocam`. **`GET /api/guide`** ->
+    session with no imaging session exposing), 503 `nocam`, `lowmem` (the loop's RAW frame does not fit). **`GET /api/guide`** ->
     `{"state":"idle|calibrating|guiding|lost|failed","source","calibrated","angle" (deg),"rateRa","rateDec" (px/s),
     "backlash" (ms),"scale" ("/px, the optics'),"calScale" ("/px, the calibration's, 0 without),"step","last":{"dx","dy" (px),"raMs","decMs","stars"}|null,"rms":{"ra","dec",
     "total"},"history":[[ra,dec],...],"set":{...},"error"?}` (rms and the last 60 history points in arcsec along the
@@ -647,6 +685,8 @@ share (below):
     (`{"alt":true,"run":n}`) is sent by the Link, `:MAL<arcmin>#` (positive raises, as the ALT motor's direction
     setting has it, at most 120'), once per polar result: each result counts up `polarRun`, a second Correct ALT for
     the same one (or an older one) is refused `altused`; it drops the last solve (no Sync to it).
+  - Memory: `POST` is refused 503 `lowmem` when the frame or the catalog does not fit; a run can still end with error
+    `lowmem` (RAW init, catalog load) or `catstars` (more catalog stars in the cone than the room sized for them).
   Socket budget: lwIP has 16 sockets, all spoken for: httpd 5 + 3, :4030 4, the live view 3, and one outbound HTTPS
   client shared by the GitHub update download and the planes fetch (`net/Outbound`, one at a time; the other gets busy).
 - **One arbiter for all clients (D6).** Web app(s), Stellarium and the Link's own polls share the

@@ -13,6 +13,7 @@
 #include "core/HttpCache.hpp"
 #include "core/JsonLite.hpp"
 #include "core/OriginCheck.hpp"
+#include "core/Push.hpp"
 #include "core/Version.hpp"
 #include "core/WifiPolicy.hpp"
 #include "hw/Autofocus.hpp"
@@ -24,6 +25,7 @@
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
+#include "net/Files.hpp"
 #include "net/NetView.hpp"
 #include "net/Planes.hpp"
 #include "hw/RobinUpdate.hpp"
@@ -100,10 +102,11 @@ void dotted(uint32_t ip, char *out, size_t cap)
 }
 
 
-esp_err_t getInfo(httpd_req_t *req)
+constexpr size_t kInfoBody = 320 + 2 * ((sizeof(netview::View::ssid) - 1) * 6 + 1);  // ssid and sta: each byte at worst \u00XX
+constexpr size_t kNetsBody = 32 + cfg::kMaxSavedNets * (32 * 6 + 3);  // every SSID byte at worst a 6-byte \u00XX escape
+
+const char *infoBody(char *out, size_t cap)
 {
-    if (!requestAllowed(req, false))
-        return sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     netview::View v = netview::read();
     v.ssid[sizeof(v.ssid) - 1] = '\0';
     v.sta[sizeof(v.sta) - 1]   = '\0';
@@ -128,37 +131,51 @@ esp_err_t getInfo(httpd_req_t *req)
     // planes: the plane feature is built in (cfg::kPlanesOn); the page shows its section only then.
     // page: the phone page's build fingerprint (embed_app.py); a cached page shell from another build refreshes itself
     // (app/fresh.js).
-    char body[320 + 2 * sizeof(ssid)];
-    std::snprintf(body, sizeof(body),
+    const int n = std::snprintf(out, cap,
                   "{\"version\":\"%s\",\"page\":\"%s\",\"mode\":%u,\"ip\":\"%s\",\"ssid\":\"%s\",\"sta\":\"%s\",\"staIp\":\"%s\",\"staRssi\":%d,"
                   "\"join\":\"%s\",\"defaultPass\":%s,\"newer\":\"%s\",\"catMissing\":%s,\"planes\":%s}",
                   kBridgeVersion, assets::kPageFingerprint, static_cast<unsigned>(v.mode), ip, ssid, sta, staIp, static_cast<int>(v.staRssi),
                   kJoin[static_cast<uint8_t>(v.join) % 3], v.defaultPass ? "true" : "false", hasNewer ? newer : "",
                   catMissing ? "true" : "false", cfg::kPlanesOn ? "true" : "false");
-    return sendJson(req, "200 OK", body);
+    return n > 0 && static_cast<size_t>(n) < cap ? "200 OK" : nullptr;
+}
+
+esp_err_t getInfo(httpd_req_t *req)
+{
+    if (!requestAllowed(req, false))
+        return sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
+    char body[kInfoBody];
+    return sendBody(req, infoBody(body, sizeof(body)), body);
 }
 
 // {"nets":["ssid1",...],"max":5}: the saved hotspots in list order, raw SSID bytes JSON-escaped so the page can
 // send them back to remove/up; never the passwords.
+const char *netsBody(char *out, size_t cap)
+{
+    const netview::Nets nets = netview::readNets();
+    if (cap < kNetsBody)
+        return nullptr;
+    size_t n = std::snprintf(out, cap, "{\"nets\":[");
+    for (uint8_t i = 0; i < nets.count; ++i)
+    {
+        if (i)
+            out[n++] = ',';
+        out[n++] = '"';
+        if (!jsonEscape(nets.ssid[i], out + n, cap - n))
+            return nullptr;  // never: sized above
+        n += std::strlen(out + n);
+        out[n++] = '"';
+    }
+    std::snprintf(out + n, cap - n, "],\"max\":%u}", static_cast<unsigned>(cfg::kMaxSavedNets));
+    return "200 OK";
+}
+
 esp_err_t getWifi(httpd_req_t *req)
 {
     if (!requestAllowed(req, false))
         return sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    const netview::Nets nets = netview::readNets();
-    char body[32 + cfg::kMaxSavedNets * (32 * 6 + 3)];  // every SSID byte at worst a 6-byte \u00XX escape
-    size_t n = std::snprintf(body, sizeof(body), "{\"nets\":[");
-    for (uint8_t i = 0; i < nets.count; ++i)
-    {
-        if (i)
-            body[n++] = ',';
-        body[n++] = '"';
-        if (!jsonEscape(nets.ssid[i], body + n, sizeof(body) - n))
-            return sendJson(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"size\"}");  // never: sized above
-        n += std::strlen(body + n);
-        body[n++] = '"';
-    }
-    std::snprintf(body + n, sizeof(body) - n, "],\"max\":%u}", static_cast<unsigned>(cfg::kMaxSavedNets));
-    return sendJson(req, "200 OK", body);
+    char body[kNetsBody];
+    return sendBody(req, netsBody(body, sizeof(body)), body);
 }
 
 // One change per body: {"ssid":"...","pass":"..."} adds (at the end) or updates, {"remove":"ssid"}, {"up":"ssid"}
@@ -266,9 +283,10 @@ esp_err_t getUpdatePage(httpd_req_t *req)
 
 // The phone page, from the table tools/embed_app.py generates: exact path (query ignored), "/" is /index.html, the rest
 // 404. Always gzip: every stock browser sends Accept-Encoding gzip, so it is not negotiated. Every file has a strong
-// ETag (a hash of its raw bytes) and its own Cache-Control: content-hashed names (the bundle, style, language files)
-// are immutable, index.html is no-cache (asked on every open, so it never names a script the Link lacks), manifest.json
-// and the icon are kept 7 days; If-None-Match naming the ETag gets 304 (with the file's own Content-Type).
+// ETag (a hash of its raw bytes) and its own Cache-Control: index.html holds the whole page (the bundled script and the
+// CSS inline, one request) and is no-cache (asked on every open: a 304 of a few bytes when unchanged), the
+// content-hashed language files are immutable, manifest.json and the icon are kept 7 days; If-None-Match naming the
+// ETag gets 304 (with the file's own Content-Type).
 esp_err_t getStatic(httpd_req_t *req)
 {
     size_t n         = std::strcspn(req->uri, "?#");
@@ -295,8 +313,10 @@ esp_err_t getStatic(httpd_req_t *req)
             return httpd_resp_send(req, reinterpret_cast<const char *>(a.data), static_cast<ssize_t>(a.len));
         }
     // A shell from another build names a script this build does not have (one restored from the back/forward cache,
-    // or from an earlier build of the v0.17.0 beta work, which cached index.html 7 days): instead of a 404 that leaves the
-    // page blank, a stub fetches the shell again (one at a time, each tried 3 times, 6 s each) and reloads once; the
+    // an earlier build of the v0.17.0 beta work, which cached index.html 7 days, or any v0.17 page: since v0.18 the
+    // script is inline and no app.<hash>.js is served at all): instead of a 404 that leaves the
+    // page blank, a stub fetches the page again (the URL this tab reloads: "/" and "/index.html" are the same file, ~94 KB;
+    // tried 3 times, 6 s each) and reloads once; the
     // same sessionStorage mark as app/fresh.js (which clears it on a good load), set only after a good fetch. When the
     // fetch fails or the mark says a reload already happened, it shows "Could not load the page" with a Reload button
     // (index.html's oafeLoad.fail() when the shell has it, else its own) instead of reloading blindly.
@@ -317,7 +337,7 @@ esp_err_t getStatic(httpd_req_t *req)
             "const c=new AbortController(),t=setTimeout(()=>c.abort(),6000);"
             "try{if((await fetch(u,{cache:'reload',signal:c.signal})).ok)return 1}catch(e){}finally{clearTimeout(t)}}"
             "return 0};"
-            "if(!(await get('/'))||!(await get('/index.html')))return fail();"
+            "if(!(await get(location.pathname==='/index.html'?'/index.html':'/')))return fail();"
             "try{sessionStorage.setItem(k,'stub')}catch(e){return fail()}location.reload()})();";
         httpd_resp_set_type(req, "text/javascript; charset=utf-8");
         httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -346,7 +366,7 @@ bool begin()
     httpd_config_t c     = HTTPD_DEFAULT_CONFIG();
     c.server_port        = cfg::kHttpPort;
     c.max_open_sockets   = cfg::kHttpMaxSockets;
-    c.max_uri_handlers   = 40;    // 37 routes today (/* last): room for later ones; raise with each new route
+    c.max_uri_handlers   = 44;    // 40 routes today (/* last): room for later ones; raise with each new route
     c.stack_size         = 10240; // /api/update: the Update library and the signature check (~3 KB) need more than the default
     // One server task reads every session: while it waits on a slow peer, an upload or the loop (POST /api/wifi),
     // WebSocket frames are not read, so a WebSocket STOP waits too (TCP :4030 STOP does not). Hence short timeouts.
@@ -378,7 +398,9 @@ bool begin()
            add("/api/cam/capture", HTTP_POST, cam::postCapture) &&
            add("/api/cam/session", HTTP_GET, session::getSession) &&
            add("/api/cam/session", HTTP_POST, session::postSession) &&
-           add("/api/cam/stack", HTTP_POST, session::postStack) && add("/api/cam/file", HTTP_GET, session::getFile) &&
+           add("/api/cam/stack", HTTP_POST, session::postStack) && add("/api/cam/file", HTTP_GET, files::getFile) &&
+           add("/api/files", HTTP_GET, files::getList) && add("/api/files", HTTP_POST, files::postFiles) &&
+           add("/api/sessions", HTTP_GET, files::getSessions) &&
            add("/api/cam/solve", HTTP_GET, solve::getSolve) && add("/api/cam/solve", HTTP_POST, solve::postSolve) &&
            add("/api/focus", HTTP_GET, focus::getFocus) && add("/api/focus", HTTP_POST, focus::postFocus) &&
            add("/api/focus/auto", HTTP_GET, autofocus::getAuto) && add("/api/focus/auto", HTTP_POST, autofocus::postAuto) &&
@@ -422,6 +444,33 @@ esp_err_t sendJson(httpd_req_t *req, const char *status, const char *body)
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_sendstr(req, body);
+}
+
+esp_err_t sendBody(httpd_req_t *req, const char *status, const char *body)
+{
+    if (status == nullptr)
+        return sendJson(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"internal\"}");
+    return sendJson(req, status, body);
+}
+
+size_t pushBody(uint8_t topic, char *out, size_t cap)
+{
+    const char *st = nullptr;
+    switch (topic)
+    {
+        case push::Info: st = infoBody(out, cap); break;
+        case push::Nets: st = netsBody(out, cap); break;
+        case push::Cam: st = cam::statusBody(out, cap); break;
+        case push::Ses: st = session::statusBody(out, cap); break;
+        case push::Guide: st = guide::statusBody(out, cap, false); break;  // never waits for the guide task
+        case push::Solve: st = solve::statusBody(out, cap); break;
+        case push::Focus: st = focus::statusBody(out, cap); break;
+        case push::Af: st = autofocus::statusBody(out, cap); break;
+        case push::Sd: st = sd::statusBody(out, cap); break;
+        case push::Cat: st = catalog::statusBody(out, cap); break;
+        default: break;
+    }
+    return st ? std::strlen(out) : 0;
 }
 
 int readPost(httpd_req_t *req, char *buf, size_t cap)

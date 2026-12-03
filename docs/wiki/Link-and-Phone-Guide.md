@@ -69,10 +69,10 @@ phone can stay on `OAFE-Link` meanwhile.
 | Page title | The page you are on. |
 | Dot | Link to the Link: filled when connected, an empty ring while it reconnects. |
 | Language menu (top right) | English, Türkçe, Français, Deutsch, Español. The first visit follows the phone's language. A language is fetched from the Link when you pick it (tried three times); if it does not arrive the page stays as it was and a banner says so. |
-| Banners | Default password, board clock off ("Board clock off by 11 s" with **Update**), a newer release, a missing star catalog, a language that did not load (with **Try again**). |
+| Banners | Default password, board clock off ("Board clock off by 11 s" with **Update**), a newer release, a missing star catalog, a language that did not load (with **Try again**), "Settings not saved yet: written once the mount stops." (a settings change the Drive keeps until the mount is quiet). |
 | **STOP** (docked) | Stops everything at once: the mount, a GoTo, hand moves, the focuser and guiding. On every page, above the iOS keyboard too. If the link is down it is queued and goes out first when the link is back: use the LCD knob meanwhile. |
-| Tab bar | Menu, Status, Point, Adjust, Camera, Settings. |
-| **?** buttons | Open a short explanation at the bottom of the screen. |
+| Tab bar | Menu, Status, Point, Adjust, Camera, Settings. While a confirm box is open the tab bar is greyed out and does nothing (answer the box first); STOP still works. |
+| **?** buttons | Open a short explanation at the bottom of the screen. Next to a button the **?** sits in the button's right end. |
 
 ![Help sheet](images/web-help-sheet.png)
 
@@ -108,7 +108,8 @@ Switching the optics preset asks first, because plate solving and guiding use it
 
 - **Track here / Stop tracking**: starts or stops sidereal tracking (needs the clock and the site).
 - **STOP**: the same as the docked STOP.
-- Links to every page: Easy start, Status, Point, Adjust, Camera, Settings.
+- Links to every page: Easy start, Status, Point, Adjust, Camera, Files, Settings. **Files** (the sessions and files on
+  the SD card) has no tab of its own: [Files and Sessions](Files-and-Sessions).
 
 ## Easy start
 
@@ -139,12 +140,12 @@ The guided alignment, after the clock and the site are set ([Onboarding](Onboard
 
 | Field | What it is |
 | --- | --- |
-| **RA**, **Dec** | Type a position, of date (JNow) as on the LCD (`12:34:56`, `+45:30:00`). |
+| **RA**, **Dec** | Type a position, of date (JNow) as on the LCD (`12:34:56`, `+45:30:00`); a decimal comma works too (`12,5`). |
 | **Check target** | Checks it (altitude, Sun distance, minimum altitude) and opens the target card. Nothing moves yet. |
 | **Catalog** search | Stars, planets, the Moon and deep-sky objects by name or number (M31, Vega, Jupiter). Catalog positions are converted to JNow for you. |
 | **Above the horizon only** | Hides objects below the horizon now. |
 | List | Each object with its type, magnitude and altitude. Tap one for its card. |
-| Target card | RA, Dec, Alt, Az, **Sun distance**, a warning line (no site, too close to the Sun, below the minimum altitude), then **GO** (GoTo, then track), **SYNC** (the mount points there now: corrects its position, no move) and **Cancel**. Never point a telescope at the Sun. |
+| Target card | RA, Dec, Alt, Az, **Sun distance**, a warning line (no site, too close to the Sun, below the minimum altitude), then **GO** (GoTo, then track), **SYNC** (the mount points there now: corrects its position, no move) and **Cancel**. It stays above STOP while the list scrolls; with the phone sideways it sits beside the list. Never point a telescope at the Sun. |
 
 The mount refuses targets below the minimum altitude or within 15° of the Sun, and any GoTo before the date and time
 are set.
@@ -191,7 +192,7 @@ alignment. Every box: [Camera and Imaging](Camera-and-Imaging).
 | **Elevation (phone only)** | Height from the phone's GPS; it stays on the phone. |
 | **Set clock from phone** | Sends the phone's date, time and time zone. |
 | **Use phone location** | A plain-HTTP page gets no GPS from the browser, so this opens one small GitHub Pages page (needs internet) that asks for GPS and hands the fix back. |
-| **Latitude**, **Longitude** (typed), **Use typed site** | Without internet type the site: decimal degrees, north and east positive, or add N/S, E/W. The board remembers the last one. A confirm card shows before it is applied. |
+| **Latitude**, **Longitude** (typed), **Use typed site** | Without internet type the site: decimal degrees (a decimal comma works too: `41,0082`), north and east positive, or add N/S, E/W. The board remembers the last one. A confirm card shows before it is applied. |
 | **Level (MPU-6050)** | Sensor (OK, none, no usable reading), **Polar axis now** (with the polar altitude it should match), **RA from home**, **Sensor temp.**, **DEC from pole** (second sensor), **Level** (last run's result). |
 | **Home + level**, **Level ALT**, **Home RA**, **Home DEC**, **Calibrate DEC** | The level runs, as on the LCD ([Drive LCD Guide](Drive-LCD-Guide#level-mpu-6050)). The mount must be idle. The MPU-6050 is an optional add-on: without it (or with MPU-6050 Off) they stay greyed out under a hint; home and level by hand. |
 | **Polar axis elevation now (°)**, **Calibrate** | The one-time calibration: with RA at the home mark, type the polar axis elevation measured with an inclinometer or a phone level app. |

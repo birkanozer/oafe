@@ -16,6 +16,7 @@
 #include "BridgeConfig.hpp"
 #include "core/CamApi.hpp"
 #include "core/Solve.hpp"
+#include "hw/Mem.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
@@ -553,6 +554,7 @@ void runSession(const session::Job &job)
     inSession = true;
     session::capture(job, sessionIdle);
     restoreLiveView(was);
+    mem::log("live view back after the session");
 }
 
 // A plate solver exposure (hw/Solve): one RAW frame's stars, then the live view as before, on every path.
@@ -568,6 +570,7 @@ void runSolveExposure(const solve::Exposure &e)
     const char *error = nullptr;
     const int n = session::snapStars(e.exp, e.gain, stars, kSolveMaxImg, sessionIdle, solve::stopRequested, &error);
     restoreLiveView(was);
+    mem::log("live view back after the solve exposure");
     solve::exposureDone(e.seq, stars, n, error);
 }
 
@@ -616,20 +619,23 @@ void run(void *)
 }
 }  // namespace
 
-esp_err_t getCam(httpd_req_t *req)
+const char *statusBody(char *out, size_t cap)
 {
-    if (!http::requestAllowed(req, false))
-        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     portENTER_CRITICAL(&lock);
     CamStatus s = shared;
     portEXIT_CRITICAL(&lock);
     char file[24];
     s.capture = sd::captureStatus(file, sizeof(file));
     s.file    = file;
+    return camStatusJson(s, cfg::kCamStreamPort, out, cap) ? "200 OK" : nullptr;
+}
+
+esp_err_t getCam(httpd_req_t *req)
+{
+    if (!http::requestAllowed(req, false))
+        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     char body[768];
-    if (!camStatusJson(s, cfg::kCamStreamPort, body, sizeof(body)))
-        return http::sendJson(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"internal\"}");
-    return http::sendJson(req, "200 OK", body);
+    return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
 esp_err_t postCam(httpd_req_t *req)

@@ -11,7 +11,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <cctype>
 #include <cmath>
 #include <cstdarg>
 #include <cstdlib>
@@ -29,9 +28,11 @@
 #include "hw/Cam.hpp"
 #include "hw/Catalog.hpp"
 #include "hw/Guide.hpp"
+#include "hw/Mem.hpp"
 #include "hw/Optics.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Solve.hpp"
+#include "net/Files.hpp"
 #include "net/Http.hpp"
 
 namespace bridge::session
@@ -62,11 +63,18 @@ constexpr const char *kBayer = "BGGR";
 constexpr size_t kRowBytes   = kW * 2;           // a stored frame row
 constexpr int kIoRows        = 4;                // rows per card transfer (internal DMA buffer)
 constexpr uint32_t kStackStack = 8192;
+constexpr size_t kTextCap      = 3072;           // session.txt's header (PSRAM)
 // Card room per session (sessionFitsCard): a 16-bit frame FITS, and the stack's 32-bit FITS plus its full-size colour
 // JPEG (counted at the uncompressed size, more than it ever takes).
 constexpr uint64_t fitsRound(uint64_t bytes) { return (bytes + kFitsBlock - 1) / kFitsBlock * kFitsBlock; }
 constexpr uint64_t kFrameFileBytes = kFitsBlock + fitsRound(static_cast<uint64_t>(kW) * kH * 2);
 constexpr uint64_t kStackFileBytes = kFitsBlock + fitsRound(static_cast<uint64_t>(kW) * kH * 4) + static_cast<uint64_t>(kW) * kH * 3;
+// core/MemBudget's sizes are these buffers'.
+static_assert(kMemRawFrame == static_cast<uint32_t>(kFbW) * kH, "RAW frame");
+static_assert(kMemCardIo == kIoRows * kRowBytes && kMemCardIoHalf == static_cast<size_t>(kW) * 4, "card buffer");
+static_assert(kMemBinned == sizeof(uint16_t) * kBinW * kBinH && kMemStackPreview == 3 * kMemBinned, "binned");
+static_assert(kStripRows == 128 && kCrop == 256, "stack buffers (kMemStackPsram)");
+static_assert(kMemSessionPsram == kMemBinned + kTextCap, "session buffers");
 
 struct FrameInfo
 {
@@ -101,7 +109,8 @@ struct StackJob
     char id[48];
     SessionStart req;
     int frames;          // 0 = count the files (re-stack)
-    FrameInfo *info;     // nullptr = align from the files; else heap_caps_malloc'd, the stack task frees it
+    FrameInfo *info;     // nullptr = align from the files; else the session's (mem::port), the stack task frees it
+    uint8_t *io;         // the session's card buffer (kMemCardIo, mem::port) handed on, or nullptr: the stack takes one
     double exposure;     // s, 0 = from the first frame's header
     int gain;
     FitsOptics optics;   // the session's optics (snapshot at its start); focalLen 0 = from the first frame's header
@@ -544,6 +553,7 @@ void queueStack(const StackJob &j)
     stackJob    = j;
     stackQueued = true;
     stackCancel = false;
+    capturing   = false;  // in the same section: busy() never reads false between a session and its stack
     state       = SessionState::Stacking;
     curStacked  = 0;
     portEXIT_CRITICAL(&lock);
@@ -579,7 +589,7 @@ void logf(Stacker &s, const char *fmt, ...)
 }
 
 // Re-stack: frames counted on the card, exposure/gain from frame 1's header, alignment from the files.
-bool prepareFromFiles(Stacker &s, uint8_t *strip, uint16_t *bin)
+bool prepareFromFiles(Stacker &s, BufSet &bufs, uint8_t *strip, uint16_t *bin)
 {
     int frames = 0;
     for (int k = 1; k <= kSessionCountMax; ++k)
@@ -594,7 +604,7 @@ bool prepareFromFiles(Stacker &s, uint8_t *strip, uint16_t *bin)
     if (frames == 0)
         return false;
     s.job.frames = frames;
-    s.job.info   = static_cast<FrameInfo *>(heap_caps_calloc(frames, sizeof(FrameInfo), MALLOC_CAP_SPIRAM));
+    s.job.info   = bufs.get<FrameInfo>(frames, MemKind::PsramZero);
     if (!s.job.info)
         return false;
     static Star ref[kMaxStars];
@@ -688,19 +698,22 @@ bool jpegSink(void *ctx, const uint8_t *data, size_t n)
 
 // Reads the stack FITS back (rows with one above and below), demosaics, stretches through a table and encodes.
 // Returns nullptr or an error token.
+// The card buffer is split: its first half takes the FITS rows read back (one float row each), its second half is the
+// encoder's output (internal, so no second internal block for the JPEG).
 const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, const Stretch &st, const WhiteBal &wb,
                        size_t &bytes)
 {
-    constexpr size_t kOut = 8192;
-    auto *rows = static_cast<uint16_t *>(heap_caps_malloc(sizeof(uint16_t) * kW * (kStripRows + 2), MALLOC_CAP_SPIRAM));
-    auto *rgb16 = static_cast<uint16_t *>(heap_caps_malloc(sizeof(uint16_t) * 3 * kW, MALLOC_CAP_SPIRAM));
-    auto *rgb8  = static_cast<uint8_t *>(heap_caps_malloc(static_cast<size_t>(3) * kW * 8, MALLOC_CAP_SPIRAM));
-    auto *lut   = static_cast<uint8_t *>(heap_caps_malloc(3 * 65536, MALLOC_CAP_SPIRAM));  // R, G, B tables
-    auto *out   = static_cast<uint8_t *>(heap_caps_malloc(kOut, MALLOC_CAP_INTERNAL));
+    constexpr size_t kOut = kMemCardIo - kMemCardIoHalf;
+    BufSet bufs(mem::port());
+    auto *rows  = bufs.get<uint16_t>(static_cast<size_t>(kW) * (kStripRows + 2), MemKind::Psram);
+    auto *rgb16 = bufs.get<uint16_t>(static_cast<size_t>(3) * kW, MemKind::Psram);
+    auto *rgb8  = bufs.get<uint8_t>(static_cast<size_t>(3) * kW * 8, MemKind::Psram);
+    auto *lut   = bufs.get<uint8_t>(3 * 65536, MemKind::Psram);  // R, G, B tables
+    uint8_t *out = s.io + kMemCardIoHalf;
     const char *error = nullptr;
     OutFile of{jpgPath, nullptr};
-    if (!rows || !rgb16 || !rgb8 || !lut || !out)
-        error = "memory";
+    if (!bufs.ok())
+        error = "lowmem";
     else if (!sd::job(outOpenJob, &of))
         error = "card";
     JpegSinkCtx ctx{of.f, 0};
@@ -720,7 +733,7 @@ const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, co
         }
         const int n  = kH - y0 < kStripRows ? kH - y0 : kStripRows;
         const int r0 = y0 > 0 ? y0 - 1 : 0, r1 = y0 + n < kH ? y0 + n + 1 : kH;  // rows [r0, r1) in `rows`
-        DarkReadJob rj{fitsPath, r0, r1 - r0, rows, s.io, kIoRows * kRowBytes};  // float FITS -> ADU * 256
+        DarkReadJob rj{fitsPath, r0, r1 - r0, rows, s.io, kMemCardIoHalf};  // float FITS -> ADU * 256
         if (!sd::job(darkReadJob, &rj))
         {
             error = "read";
@@ -747,11 +760,6 @@ const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, co
     if (of.f && !sd::job(outCloseJob, of.f) && !error)
         error = "card";
     bytes = ctx.bytes;
-    heap_caps_free(rows);
-    heap_caps_free(rgb16);
-    heap_caps_free(rgb8);
-    heap_caps_free(lut);
-    heap_caps_free(out);
     return error;
 }
 
@@ -762,23 +770,31 @@ void stack(StackJob job)
     std::snprintf(s.logPath, sizeof(s.logPath), "/sd/OAFE/RAW/%s/session.txt", job.id);
     const uint32_t t0 = millis();
     uint32_t readMs = 0, readBytes = 0, writeMs = 0;
-    s.io        = static_cast<uint8_t *>(heap_caps_malloc(kIoRows * kRowBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-    auto *sum   = static_cast<float *>(heap_caps_malloc(sizeof(float) * kStripRows * kW, MALLOC_CAP_SPIRAM));
-    auto *cnt   = static_cast<uint16_t *>(heap_caps_malloc(sizeof(uint16_t) * kStripRows * kW, MALLOC_CAP_SPIRAM));
-    auto *strip = static_cast<uint8_t *>(heap_caps_malloc(static_cast<size_t>(kStripRows) * kW, MALLOC_CAP_SPIRAM));
-    auto *prev  = static_cast<uint16_t *>(heap_caps_malloc(sizeof(uint16_t) * 3 * kBinW * kBinH, MALLOC_CAP_SPIRAM));
-    auto *cropA = static_cast<float *>(heap_caps_calloc(kCrop * kCrop, sizeof(float), MALLOC_CAP_SPIRAM));  // odd frames
-    auto *cropB = static_cast<float *>(heap_caps_calloc(kCrop * kCrop, sizeof(float), MALLOC_CAP_SPIRAM));  // even
-    auto *crop1 = static_cast<uint8_t *>(heap_caps_calloc(kCrop * kCrop, 2, MALLOC_CAP_SPIRAM));  // frames 1 and 2
+    // Every buffer of the stack is the set's (freed on every path out); the session's card buffer and frame list come
+    // with the job (bench check: DMA largest in `heap stack end` against the session's `heap session start`).
+    BufSet bufs(mem::port());
+    bufs.adopt(job.io);
+    bufs.adopt(job.info);
+    s.io        = job.io ? job.io : bufs.get<uint8_t>(kMemCardIo, MemKind::Dma);
+    auto *sum   = bufs.get<float>(static_cast<size_t>(kStripRows) * kW, MemKind::Psram);
+    auto *cnt   = bufs.get<uint16_t>(static_cast<size_t>(kStripRows) * kW, MemKind::Psram);
+    auto *strip = bufs.get<uint8_t>(static_cast<size_t>(kStripRows) * kW, MemKind::Psram);
+    auto *prev  = bufs.get<uint16_t>(static_cast<size_t>(3) * kBinW * kBinH, MemKind::Psram);
+    auto *cropA = bufs.get<float>(kCrop * kCrop, MemKind::PsramZero);  // odd frames
+    auto *cropB = bufs.get<float>(kCrop * kCrop, MemKind::PsramZero);  // even
+    auto *crop1 = bufs.get<uint8_t>(kCrop * kCrop * 2, MemKind::PsramZero);  // frames 1 and 2
     const char *error = nullptr;
-    if (!s.io || !sum || !cnt || !strip || !prev || !cropA || !cropB || !crop1)
-        error = "memory";
+    static char memLine[200];  // stack task only (off its 8 KB stack)
+    mem::log("stack buffers taken", memLine, sizeof(memLine));
+    appendText(s.logPath, memLine);
+    if (!bufs.ok())
+        error = "lowmem";
     if (!error && s.job.info == nullptr)
     {
-        auto *bin = static_cast<uint16_t *>(heap_caps_malloc(sizeof(uint16_t) * kBinW * kBinH, MALLOC_CAP_SPIRAM));
-        if (!bin || !prepareFromFiles(s, strip, bin))
-            error = !bin ? "memory" : stackCancelled() ? "stopped" : "frames";
-        heap_caps_free(bin);
+        auto *bin = bufs.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
+        if (!bin || !prepareFromFiles(s, bufs, strip, bin))
+            error = !bufs.ok() ? "lowmem" : stackCancelled() ? "stopped" : "frames";
+        bufs.drop(bin);
         if (!error)
             logf(s, "re-stack: %d frames found, alignment from the files\n", s.job.frames);
     }
@@ -836,8 +852,7 @@ void stack(StackJob job)
                      kStripRows, darkFile);
             else
             {
-                darkBuf = static_cast<uint16_t *>(heap_caps_malloc(
-                    sizeof(uint16_t) * kW * (kStripRows + dyMax - dyMin), MALLOC_CAP_SPIRAM));
+                darkBuf = bufs.maybe<uint16_t>(static_cast<size_t>(kW) * (kStripRows + dyMax - dyMin), MemKind::Psram);
                 if (!darkBuf)
                     logf(s, "dark: no memory for OAFE/DARK/%s, not subtracted\n", darkFile);
                 else
@@ -999,13 +1014,10 @@ void stack(StackJob job)
              kCrop, kCrop, s1, halves / 2, sh, sh > 0 ? s1 / sh : 0.0, halves / 2, std::sqrt(half), N,
              s1 / std::sqrt(static_cast<double>(N)));
     }
-    heap_caps_free(sum);
-    heap_caps_free(cnt);
-    heap_caps_free(strip);
-    heap_caps_free(cropA);
-    heap_caps_free(cropB);
-    heap_caps_free(crop1);
-    heap_caps_free(darkBuf);
+    for (void *p : {static_cast<void *>(sum), static_cast<void *>(cnt), static_cast<void *>(strip),
+                    static_cast<void *>(cropA), static_cast<void *>(cropB), static_cast<void *>(crop1),
+                    static_cast<void *>(darkBuf)})
+        bufs.drop(p);  // PSRAM for the colour JPEG
     sum = nullptr;
     // The colour JPEG at full size: the stretch of the binned preview, the stack read back strip by strip from its FITS,
     // bilinear demosaic, encoded eight rows at a time (core/Jpeg).
@@ -1054,9 +1066,10 @@ void stack(StackJob job)
         else
             sd::job(removeJob, jpgPath);  // no cut JPEG
     }
-    heap_caps_free(prev);
-    heap_caps_free(s.io);
-    heap_caps_free(s.job.info);
+    bufs.release();
+    s.io = nullptr;
+    mem::log("stack end", memLine, sizeof(memLine));
+    appendText(s.logPath, memLine);
     if (error)
     {
         if (fitsStarted && !fitsWhole)
@@ -1111,15 +1124,20 @@ void guideLoop(const Job &job, void (*idle)())
     const SessionTiming t  = sessionTiming(job.req.exp);
     const uint32_t frameMs = static_cast<uint32_t>(t.frame * 1000);
     const char *error      = nullptr;
+    mem::log("guide loop start");
     esp_camera_deinit();  // the live view setup; the camera task re-inits it after this returns
     if (initRaw() != ESP_OK)
-        error = "memory";
+    {
+        mem::log("guide loop RAW init failed");
+        error = "lowmem";
+    }
     char regs[400] = "";
     if (!error)
         setupRaw(t, sessionGainReg(job.req.gain), regs, sizeof(regs));
-    auto *bin = static_cast<uint16_t *>(heap_caps_malloc(sizeof(uint16_t) * kBinW * kBinH, MALLOC_CAP_SPIRAM));
+    BufSet bufs(mem::port());
+    auto *bin = error ? nullptr : bufs.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
     if (!error && !bin)
-        error = "memory";
+        error = "lowmem";
     blog::printf("guide loop: %.4f s exposures (frame %.3f s), gain x%d%s%s\n", t.exposure, t.frame, job.req.gain,
                   error ? ": " : "", error ? error : "");
     uint32_t lastReturn = millis();
@@ -1173,7 +1191,8 @@ void guideLoop(const Job &job, void (*idle)())
         guide::onFrame(f, GuideSource::Loop);
     }
     esp_camera_deinit();
-    heap_caps_free(bin);
+    bufs.release();
+    mem::log("guide loop end (RAW released)");
     portENTER_CRITICAL(&lock);
     const bool stopped = stopReq;
     stopReq            = false;
@@ -1198,14 +1217,9 @@ bool idOk(const char *id)
 }
 }  // namespace
 
-namespace
-{
-bool startFileTask();  // the download task (below)
-}  // namespace
-
 bool begin()
 {
-    return startFileTask() &&
+    return files::begin() &&
            xTaskCreatePinnedToCore(stackRun, "stack", kStackStack, nullptr, tskIDLE_PRIORITY + 1, &stackTask, 0) ==
                pdPASS;
 }
@@ -1286,7 +1300,10 @@ void capture(const Job &job, void (*idle)())
                   t.exposure, t.lines, t.hts, t.vts, t.frame, q.gain);
     const char *error = nullptr;
     int done          = 0;
-    FrameInfo *info   = nullptr;
+    static char memStart[200], memRaw[200];  // camera task only (off its stack: esp_camera_init runs below)
+    memRaw[0]          = '\0';
+    bool headerWritten = false;  // session.txt exists
+    mem::log("session start", memStart, sizeof(memStart));  // the live view still up
     DirsJob dj{dir};
     if (!sd::job(dirsJob, &dj))
         error = "card";
@@ -1296,21 +1313,34 @@ void capture(const Job &job, void (*idle)())
         const esp_err_t e = initRaw();
         if (e != ESP_OK)
         {
-            blog::printf("session %s: RAW init %s, PSRAM largest free block %u (needs 4.9 MB)\n", job.id,
-                          esp_err_to_name(e), static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)));
-            error = "memory";
+            // The driver needs one PSRAM block for the frame (kMemRawFrame) and one internal DMA block (kMemRawDma).
+            blog::printf("session %s: RAW init %s (needs a %lu PSRAM block and a %lu internal DMA block)\n", job.id,
+                         esp_err_to_name(e), static_cast<unsigned long>(kMemRawFrame),
+                         static_cast<unsigned long>(kMemRawDma));
+            mem::log("RAW init failed");
+            error = "lowmem";
         }
     }
     char regs[400] = "";
     if (!error)
         setupRaw(t, gainReg, regs, sizeof(regs));
-    // Session buffers after the frame buffer, so they never split the 4.9 MB block it needs.
-    uint8_t *io    = static_cast<uint8_t *>(heap_caps_malloc(kIoRows * kRowBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-    uint16_t *bin  = static_cast<uint16_t *>(heap_caps_malloc(sizeof(uint16_t) * kBinW * kBinH, MALLOC_CAP_SPIRAM));
-    info           = static_cast<FrameInfo *>(heap_caps_calloc(q.count, sizeof(FrameInfo), MALLOC_CAP_SPIRAM));
-    char *text     = static_cast<char *>(heap_caps_malloc(2048, MALLOC_CAP_SPIRAM));
-    if (!error && (!io || !bin || !info || !text))
-        error = "memory";
+    // Session buffers after the frame buffer, so they never split the 4.9 MB block it needs. All of them are the set's;
+    // the card buffer and the frame list go on to the stack.
+    BufSet bufs(mem::port());
+    uint8_t *io     = nullptr;
+    uint16_t *bin   = nullptr;
+    FrameInfo *info = nullptr;
+    char *text      = nullptr;
+    if (!error)
+    {
+        io   = bufs.get<uint8_t>(kMemCardIo, MemKind::Dma);
+        bin  = bufs.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
+        info = bufs.get<FrameInfo>(q.count, MemKind::PsramZero);
+        text = bufs.get<char>(kTextCap, MemKind::Psram);
+        mem::log("session RAW and buffers", memRaw, sizeof(memRaw));
+        if (!bufs.ok())
+            error = "lowmem";
+    }
     // The optics at the start (the phone may switch the eyepiece during a session): FITS cards and session.txt.
     static FitsOptics fo;      // camera task only
     static char optLine[224];
@@ -1324,7 +1354,7 @@ void capture(const Job &job, void (*idle)())
     {
         char exp[16];
         sessionExpText(q.exp, exp, sizeof(exp));
-        std::snprintf(text, 2048,
+        std::snprintf(text, kTextCap,
                       "OAFE imaging session %s\n"
                       "OAFE Link %s, OV5640 RAW8 %s (SNR RAW: no lens, colour or defect correction)\n"
                       "target: %s\nphone time (UTC): %s\n"
@@ -1333,14 +1363,15 @@ void capture(const Job &job, void (*idle)())
                       "frame: sensor window 2560x1920 at (32,16), files 2556x1920 (last 3 columns invalid); the bus "
                       "carries 8 of the sensor's 10 bits; full 2592x1944 does not fit the driver's 2560x1920 buffer\n"
                       "registers: %s\n"
-                      "%s"
+                      "%s%s%s"
                       "per frame: t = ms after start; mean/median/sd/min/max/zero/sat (>=250)/hot (>= median + 20) in ADU over the "
                       "frame (mean = the frame's level: scene light plus black and sensor glow); stars on the binned frame; dx/dy = shift to frame 1\n",
                       job.id, kBridgeVersion, kBayer, q.target[0] ? q.target : "(none)",
                       q.time[0] ? q.time : "(none, folder numbered)", exp, t.exposure, t.lines, t.hts, t.frame, q.count,
-                      q.gain, gainReg, regs, optLine);
+                      q.gain, gainReg, regs, optLine, memStart, memRaw);
         TextJob tj{logPath, text, "w"};
-        if (!sd::job(textJob, &tj))
+        headerWritten = sd::job(textJob, &tj);
+        if (!headerWritten)
             error = "card";
     }
     // Two frames out first: the one left in the buffer from before the setup, and one that may straddle it; then more
@@ -1464,28 +1495,35 @@ void capture(const Job &job, void (*idle)())
         std::snprintf(line, sizeof(line), "ended early: %s after %d frames\n", error, done);
         appendText(logPath, line);
     }
-    heap_caps_free(io);
-    heap_caps_free(bin);
-    heap_caps_free(text);
     sd::refreshFreeSpace();  // GET /api/sd showed the free space from before the frames
     const bool stackIt = done >= 1 && wantStack && !(error && std::strcmp(error, "card") == 0 && done == 0);
+    StackJob sj{};
+    // The card buffer and the frame list move on to the stack (no free and malloc in between). Bench check: the DMA
+    // largest in `heap live view back after the session` and `heap stack end` (the live view's re-init lands beside
+    // the held card buffer); if it splits the RAW block, free io here before the live view comes back instead.
     if (stackIt)
     {
-        StackJob sj{};
+        sj.io   = bufs.take(io);
+        sj.info = bufs.take(info);
+    }
+    bufs.release();  // the rest before the stack starts
+    {
+        char line[200];
+        mem::log("session end (RAW released)", line, sizeof(line));
+        if (headerWritten)
+            appendText(logPath, line);
+    }
+    if (stackIt)
+    {
         std::snprintf(sj.id, sizeof(sj.id), "%s", job.id);
         sj.req      = q;
         sj.frames   = done;
-        sj.info     = info;
         sj.exposure = t.exposure;
         sj.gain     = q.gain;
         sj.optics   = fo;
-        portENTER_CRITICAL(&lock);
-        capturing = false;
-        portEXIT_CRITICAL(&lock);
-        queueStack(sj);
+        queueStack(sj);  // clears `capturing` in its own section
         return;
     }
-    heap_caps_free(info);
     portENTER_CRITICAL(&lock);
     capturing = false;
     state     = done >= 1 && !error ? SessionState::Done : done >= 1 && stopped ? SessionState::Done : SessionState::Failed;
@@ -1497,22 +1535,24 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
 {
     const SessionTiming t = sessionTiming(exp);
     *error                = nullptr;
+    mem::log("solve exposure start");
     esp_camera_deinit();  // the live view setup; the camera task re-inits it after this returns
     const esp_err_t e = initRaw();
     if (e != ESP_OK)
     {
-        blog::printf("solve: RAW init %s, PSRAM largest free block %u\n", esp_err_to_name(e),
-                      static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)));
+        blog::printf("solve: RAW init %s\n", esp_err_to_name(e));
+        mem::log("solve RAW init failed");
         esp_camera_deinit();
-        *error = "memory";
+        *error = "lowmem";
         return -1;
     }
     char regs[400];
     setupRaw(t, sessionGainReg(gain), regs, sizeof(regs));
-    auto *bin = static_cast<uint16_t *>(heap_caps_malloc(sizeof(uint16_t) * kBinW * kBinH, MALLOC_CAP_SPIRAM));
+    BufSet bufs(mem::port());
+    auto *bin = bufs.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
     int n     = -1;
     if (!bin)
-        *error = "memory";
+        *error = "lowmem";
     // Two frames out first (the one from before the setup and one that may straddle it), as a session does.
     const uint32_t frameMs = static_cast<uint32_t>(t.frame * 1000);
     for (int i = 0; bin && i < 3; ++i)
@@ -1542,8 +1582,9 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
         }
         esp_camera_fb_return(fb);
     }
-    heap_caps_free(bin);
+    bufs.release();
     esp_camera_deinit();
+    mem::log("solve exposure end (RAW released)");
     blog::printf("solve: RAW %.3f s gain x%d: %d stars%s%s\n", t.exposure, gain, n, *error ? ", " : "",
                   *error ? *error : "");
     return n;
@@ -1559,10 +1600,8 @@ int lastStars(Star *out, int max, uint32_t &ageMs)
     return n;
 }
 
-esp_err_t getSession(httpd_req_t *req)
+const char *statusBody(char *out, size_t cap)
 {
-    if (!http::requestAllowed(req, false))
-        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     char id[48], stackPath[96];
     portENTER_CRITICAL(&lock);
     SessionStatus s{state, nullptr, curExp, curCount, curDone, curStacked, curError, nullptr, nullptr, curSat};
@@ -1574,10 +1613,15 @@ esp_err_t getSession(httpd_req_t *req)
     s.id    = id;
     s.stack = stackPath;
     s.fits  = fitsPath;
+    return sessionStatusJson(s, out, cap) ? "200 OK" : nullptr;
+}
+
+esp_err_t getSession(httpd_req_t *req)
+{
+    if (!http::requestAllowed(req, false))
+        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     char body[512];  // the longest id (47), stack and FITS paths (95 each), an error and the fixed text fit
-    if (!sessionStatusJson(s, body, sizeof(body)))
-        return http::sendJson(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"internal\"}");
-    return http::sendJson(req, "200 OK", body);
+    return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
 esp_err_t postSession(httpd_req_t *req)
@@ -1607,7 +1651,8 @@ esp_err_t postSession(httpd_req_t *req)
         break;
     }
     if (busy() || sd::captureActive() || sd::formatting() || autofocus::running() || solve::busy() ||
-        catalog::uploading())  // a catalog upload writes the card (a catalog build steps aside instead)
+        catalog::uploading() ||  // a catalog upload writes the card (a catalog build steps aside instead)
+        files::deleting())       // net/Files removes files meanwhile
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     if (!cam::ready())
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
@@ -1615,6 +1660,12 @@ esp_err_t postSession(httpd_req_t *req)
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
     if (!sessionFitsCard(q.count, kFrameFileBytes, kStackFileBytes, sd::freeSpaceMB()))
         return http::sendJson(req, "507 Insufficient Storage", "{\"ok\":false,\"error\":\"space\"}");
+    // A loose PSRAM total (the live view's buffers come back first; none while a catalog build runs, which steps aside
+    // and gives its PSRAM back: mem::refusal); the RAW init and the session's buffers are the exact check (internal RAM
+    // too) and end the session with "lowmem".
+    if (mem::refusal("session", memNeedRaw(kMemSessionPsram + static_cast<uint32_t>(q.count * sizeof(FrameInfo)))) ||
+        (stackIt && mem::refusal("session stack", memNeedStack(false))))
+        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
     const uint32_t seq = q.time[0] ? 0 : sd::reserveSessionSeq();
     Job j{};
     j.req = q;
@@ -1653,10 +1704,12 @@ esp_err_t postStack(httpd_req_t *req)
     bool found = false;
     if (!jsonFlatString(body, static_cast<size_t>(got), "id", id, sizeof(id), found) || !found || !idOk(id))
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
-    if (busy() || sd::captureActive() || sd::formatting() || catalog::uploading())
+    if (busy() || sd::captureActive() || sd::formatting() || catalog::uploading() || files::deleting())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     if (!sd::mounted())
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+    if (mem::refusal("re-stack", memNeedStack(true)))
+        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
     StackJob sj{};
     std::memcpy(sj.id, id, sizeof(sj.id));
     portENTER_CRITICAL(&lock);
@@ -1673,173 +1726,18 @@ esp_err_t postStack(httpd_req_t *req)
     return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
 }
 
-namespace
-{
-// ---- File downloads (GET /api/cam/file): full size, chunk by chunk ----
-// The handler hands the request over (httpd_req_async_handler_begin) to the file task, so the httpd task (WebSocket
-// STOPs among its work) is free while a big file goes out. The card is touched only in SD jobs, one chunk each.
-struct FileOpen
-{
-    const char *path;
-    FILE *f;
-};
-bool fileOpenJob(void *p)
-{
-    auto *j = static_cast<FileOpen *>(p);
-    j->f    = std::fopen(j->path, "rb");
-    return j->f != nullptr;
-}
-struct FileRead
-{
-    FILE *f;
-    uint8_t *buf;
-    size_t cap;
-    size_t got;
-};
-bool fileReadJob(void *p)
-{
-    auto *j = static_cast<FileRead *>(p);
-    j->got  = std::fread(j->buf, 1, j->cap, j->f);
-    return !std::ferror(j->f);
-}
-bool fileCloseJob(void *p)
-{
-    std::fclose(static_cast<FILE *>(p));
-    return true;
-}
+bool fileBusy() { return files::busy(); }
 
-struct FileSend
+bool writingTo(char *id, size_t cap, bool &exposing, bool &stacking)
 {
-    httpd_req_t *req;  // the async copy
-    char path[128];
-    char name[100];
-    CamFileType type;
-};
-QueueHandle_t fileQueue = nullptr;
-bool fileSending        = false;  // under `lock`: one download at a time
-
-void fileRun(void *)
-{
-    uint8_t *buf = nullptr;
-    for (;;)
-    {
-        FileSend j{};
-        xQueueReceive(fileQueue, &j, portMAX_DELAY);
-        if (!buf)
-            buf = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCamFileChunk, MALLOC_CAP_INTERNAL));
-        FileOpen o{j.path, nullptr};
-        httpd_req_t *req = j.req;
-        if (!buf || !sd::job(fileOpenJob, &o))
-            http::sendJson(req, "404 Not Found", "{\"ok\":false,\"error\":\"nofile\"}");
-        else
-        {
-            char disp[128];
-            httpd_resp_set_type(req, j.type == CamFileType::Jpeg   ? "image/jpeg"
-                                     : j.type == CamFileType::Fits ? "application/fits"
-                                                                   : "text/plain");
-            httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-            std::snprintf(disp, sizeof(disp), "%s; filename=\"%s\"",
-                          j.type == CamFileType::Jpeg ? "inline" : "attachment", j.name);
-            httpd_resp_set_hdr(req, "Content-Disposition", disp);
-            bool ok = true;
-            for (;;)
-            {
-                FileRead r{o.f, buf, cfg::kCamFileChunk, 0};
-                if (!sd::job(fileReadJob, &r))
-                {
-                    ok = false;
-                    break;
-                }
-                if (r.got == 0)
-                    break;
-                if (httpd_resp_send_chunk(req, reinterpret_cast<const char *>(buf), static_cast<ssize_t>(r.got)) !=
-                    ESP_OK)
-                {
-                    ok = false;  // the phone went away
-                    break;
-                }
-            }
-            sd::job(fileCloseJob, o.f);
-            if (ok)
-                httpd_resp_send_chunk(req, nullptr, 0);
-        }
-        httpd_req_async_handler_complete(req);
-        portENTER_CRITICAL(&lock);
-        fileSending = false;
-        portEXIT_CRITICAL(&lock);
-    }
-}
-// %XX decoding in place ('/' may come as %2F).
-void urlDecode(char *s)
-{
-    char *o = s;
-    for (const char *p = s; *p; ++p)
-    {
-        if (p[0] == '%' && std::isxdigit(static_cast<unsigned char>(p[1])) && std::isxdigit(static_cast<unsigned char>(p[2])))
-        {
-            const char hex[3] = {p[1], p[2], 0};
-            *o++              = static_cast<char>(std::strtol(hex, nullptr, 16));
-            p += 2;
-        }
-        else
-            *o++ = *p;
-    }
-    *o = '\0';
-}
-bool startFileTask()
-{
-    fileQueue = xQueueCreate(1, sizeof(FileSend));
-    return fileQueue && xTaskCreatePinnedToCore(fileRun, "camfile", 4096, nullptr, tskIDLE_PRIORITY + 1, nullptr, 0) == pdPASS;
-}
-}  // namespace
-
-bool fileBusy()
-{
+    char cur[sizeof(curId)];
     portENTER_CRITICAL(&lock);
-    const bool b = fileSending;
+    exposing = (queued || capturing) && !loopJob;
+    stacking = stackQueued || state == SessionState::Stacking;
+    std::memcpy(cur, curId, sizeof(cur));
     portEXIT_CRITICAL(&lock);
-    return b;
-}
-
-esp_err_t getFile(httpd_req_t *req)
-{
-    if (!http::requestAllowed(req, false))
-        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    char query[200];
-    FileSend j{};
-    char rel[sizeof(j.path) - 4];
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
-        httpd_query_key_value(query, "path", rel, sizeof(rel)) != ESP_OK)
-        return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"path\"}");
-    urlDecode(rel);
-    j.type = camFileType(rel);
-    if (j.type == CamFileType::None)
-        return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"path\"}");
-    // A capture being written or a format: the file may be half there or about to go.
-    if (sd::captureActive() || sd::formatting())
-        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
-    std::snprintf(j.path, sizeof(j.path), "/sd/%s", rel);
-    const char *slash = std::strrchr(rel, '/');
-    std::snprintf(j.name, sizeof(j.name), "%s", slash ? slash + 1 : rel);
-    long size = 0;
-    if (!sd::mounted() || !fileSize(j.path, size) || size < 0)
-        return http::sendJson(req, "404 Not Found", "{\"ok\":false,\"error\":\"nofile\"}");
-    portENTER_CRITICAL(&lock);
-    const bool free = fileQueue != nullptr && !fileSending;
-    if (free)
-        fileSending = true;
-    portEXIT_CRITICAL(&lock);
-    if (!free)
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"busy\"}");
-    if (httpd_req_async_handler_begin(req, &j.req) != ESP_OK || xQueueSend(fileQueue, &j, 0) != pdTRUE)
-    {
-        if (j.req)
-            httpd_req_async_handler_complete(j.req);
-        portENTER_CRITICAL(&lock);
-        fileSending = false;
-        portEXIT_CRITICAL(&lock);
-        return j.req ? ESP_OK : http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"busy\"}");
-    }
-    return ESP_OK;
+    cur[sizeof(cur) - 1] = '\0';
+    std::snprintf(id, cap, "%s", exposing || stacking ? cur : "");
+    return exposing || stacking;
 }
 }  // namespace bridge::session

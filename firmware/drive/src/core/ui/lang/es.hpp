@@ -65,6 +65,7 @@ inline constexpr LangText kEsText[] = {
     {TextId::AlertTime, "HORA ?"},
     {TextId::AlertRebooted, "REINICIO - HORA"},
     {TextId::AlertBelowMinAlt, "BAJO ALT MÍN"},
+    {TextId::AlertNotSaved, "AÚN SIN GUARDAR"},
     {TextId::MsgDateTimeFirst, "Antes fecha/hora"},
     {TextId::MsgNoTarget, "Aún sin objetivo"},
     {TextId::TagTime, "(hora)"},

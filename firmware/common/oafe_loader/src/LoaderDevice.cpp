@@ -37,7 +37,7 @@ AppState checkApp(const Flash &f, const Layout &l, Header *out)
     if (!parseHeader(hb, h) || checkHeader(h, Target{l.boardId, l.appBase, l.appMax()}) != Check::Ok)
         return AppState::Invalid;
     f.read(l.appBase, v, sizeof v);
-    if (!vectorsOk(v, l.appBase, h.length))
+    if (!vectorsOk(v, l.appBase, h.length, l.boardId))
         return AppState::Invalid;
     if (out)
         *out = h;

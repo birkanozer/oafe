@@ -193,8 +193,7 @@ void handleMeadeMovement(MeadeResponse &r, const char *suffix, IMeadeMovementHan
         }
         c.match(c.peek());
         const long steps = strtol(c.remaining(), nullptr, 10);
-        h.onMoveStepper(axis, steps);
-        fillSetSuccessResponse(r, true);
+        fillSetSuccessResponse(r, h.onMoveStepper(axis, steps));
         return;
     }
 

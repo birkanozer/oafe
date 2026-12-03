@@ -1,6 +1,7 @@
 // Settings > Network (bridge info, saved hotspots, own WiFi password), SD card and Update. Bridge HTTP API only.
 import { t, errText, getLang } from "./text.js";
 import { $, S, on, emit, el, getJson, postJson, fetchApi } from "./ui.js";
+import { pushed, wantPush } from "./push.js";
 
 const state = { nets: null, max: 5, sd: null, sdAsk: false };
 const fmtMB = (n) => (typeof n !== "number" ? "?" : n >= 1024 ? (n / 1024).toLocaleString(getLang(), { maximumFractionDigits: 1 }) + " GB" : n + " MB");
@@ -21,10 +22,14 @@ function render() {
 }
 
 // Saved hotspots, in list order (the priority with Own WiFi off, the tie-break with it up). SSIDs are the user's text: DOM nodes with textContent, never innerHTML.
+let netsKey = ""; // what the list shows: rebuilt only when it changes, so a tap on ↑ or Remove is never lost to a redraw
 function renderNets() {
   const nets = state.nets || [];
   $("netsEmpty").hidden = state.nets === null || nets.length > 0;
   const hotspot = S.info ? S.info.sta : null; // the joined hotspot, in On mode too ("" when none)
+  const key = JSON.stringify([nets, hotspot, getLang()]);
+  if (key === netsKey) return;
+  netsKey = key;
   $("nets").replaceChildren(...nets.map((name, idx) => {
     const li = document.createElement("li");
     const label = document.createElement("span");
@@ -102,8 +107,11 @@ function renderCat() {
 }
 async function loadCat() {
   clearTimeout(catTimer);
+  showCat(await getJson("/api/catalog"));
+  if (cat && (cat.phase === "build" || cat.phase === "waiting") && S.page === "settings" && sub === "sd" && !pushed("cat")) catTimer = setTimeout(loadCat, 2000);
+}
+function showCat(c) {
   const was = cat ? cat.phase : "";
-  const c = await getJson("/api/catalog");
   if (c) {
     cat = c;
     if ((was === "build" || was === "waiting") && c.phase !== "build" && c.phase !== "waiting") {
@@ -112,7 +120,6 @@ async function loadCat() {
     }
   }
   renderCat();
-  if (cat && (cat.phase === "build" || cat.phase === "waiting") && S.page === "settings" && sub === "sd") catTimer = setTimeout(loadCat, 2000);
 }
 // One piece per request, in order: the bridge writes each before it answers, so a STOP never waits behind the whole file.
 async function uploadCat() {
@@ -173,14 +180,19 @@ $("catCancel").addEventListener("click", async () => {
 
 // ---- /api/info (the default-password banner needs it on every page) ----
 async function loadInfo() {
-  S.info = await getJson("/api/info");
+  showInfo(await getJson("/api/info"));
+}
+function showInfo(i) {
+  S.info = i;
   emit("info");
   render();
 }
 
 // ---- saved networks (GET /api/wifi carries no passwords) ----
 async function loadNets() {
-  const j = await getJson("/api/wifi");
+  showNets(await getJson("/api/wifi"));
+}
+function showNets(j) {
   if (j && Array.isArray(j.nets)) {
     state.nets = j.nets;
     state.max = j.max || state.max;
@@ -229,14 +241,16 @@ $("apForm").addEventListener("submit", async (e) => {
 let sdTimer = 0;
 async function loadSd() {
   clearTimeout(sdTimer);
+  showSd(await getJson("/api/sd"));
+  if (state.sd && state.sd.busy && !pushed("sd")) sdTimer = setTimeout(loadSd, 1000);
+}
+function showSd(sd) {
   const wasBusy = !!(state.sd && state.sd.busy);
-  const sd = await getJson("/api/sd");
   if (sd) {
     state.sd = sd;
     if (wasBusy && !sd.busy && !sd.error) $("sdMsg").textContent = t("sdDone");
   } else if (!wasBusy) state.sd = null; // while formatting, keep waiting through a failed poll
   render();
-  if (state.sd && state.sd.busy) sdTimer = setTimeout(loadSd, 1000);
 }
 $("sdFormat").addEventListener("click", () => {
   state.sdAsk = true;
@@ -572,9 +586,22 @@ $("rfwForm").addEventListener("submit", async (e) => {
   xhr.send(file);
 });
 
+// The Link's pushes (push.js): info on every page, the rest while their Settings tab is open.
+const tabs = () => {
+  const shown = S.page === "settings";
+  wantPush("nets", shown && sub === "net");
+  wantPush("sd", shown && sub === "sd");
+  wantPush("cat", shown && sub === "sd");
+};
+on("page", tabs);
+on("push:info", showInfo);
+on("push:nets", showNets);
+on("push:sd", showSd);
+on("push:cat", showCat);
 // Settings sub-page shown: load what it shows. The info is refreshed every 10 s anyway (banner).
 on("sub", (name) => {
   sub = name;
+  tabs();
   if (name === "net") loadNets();
   if (name === "sd") { loadSd(); loadCat(); }
   if (name === "upd") { loadUpd(); loadRfw(); loadRst(); }
@@ -583,8 +610,8 @@ on("sub", (name) => {
 on("lang", () => { render(); renderUpd(); renderRfw(); renderCat(); });
 setInterval(() => {
   if (document.hidden) return;
-  loadInfo();
-  if (S.page === "settings" && sub === "net") loadNets();
-  if (S.page === "settings" && sub === "sd" && !(state.sd && state.sd.busy)) loadSd(); // a busy card is polled every second
-  if (S.page === "settings" && sub === "sd" && !(cat && (cat.phase === "build" || cat.phase === "waiting"))) loadCat(); // a build: every 2 s
+  if (!pushed("info")) loadInfo();
+  if (S.page === "settings" && sub === "net" && !pushed("nets")) loadNets();
+  if (S.page === "settings" && sub === "sd" && !pushed("sd") && !(state.sd && state.sd.busy)) loadSd(); // a busy card is polled every second
+  if (S.page === "settings" && sub === "sd" && !pushed("cat") && !(cat && (cat.phase === "build" || cat.phase === "waiting"))) loadCat(); // a build: every 2 s
 }, 10000);

@@ -59,16 +59,16 @@ bool parseXuLite(const char *p, size_t n, XuLite &out)
         return false;
     std::memcpy(b, p, n - 1);
     b[n - 1] = '\0';
-    const char *f[12];
+    const char *f[13];  // 12 fields, 13 from v0.18 (unsaved, not read here)
     int k    = 0;
     f[k++]   = b;
-    for (char *c = b; *c && k < 12; ++c)
+    for (char *c = b; *c && k < 13; ++c)
         if (*c == ',')
         {
             *c     = '\0';
             f[k++] = c + 1;
         }
-    if (k != 12)
+    if (k != 12 && k != 13)
         return false;
     out.state  = std::atoi(f[0]);
     out.clock  = f[1][0] == '1' && f[2][0] == '1';

@@ -16,13 +16,16 @@
 # brackets counted) checks what the line patterns cannot see.
 #
 # assets(): every served file with its gzip bytes, a strong ETag (SHA-256 of the raw bytes, so independent of the zlib
-# build) and its Cache-Control. The bundle, style.css and the language files get content-hashed names (app.<hash8>.js,
-# style.<hash8>.css, lang/<l>.<hash8>.js) and are immutable; index.html (rewritten to those names) is no-cache: the
-# browser asks on every open and gets a 304 of a few bytes, so a cached shell never names a script the Link no longer
-# has (a Link rolled back, a firmware without the stub). manifest.json and the icon keep their names and are cached
-# SHELL_MAX_AGE. The page fingerprint (SHA-256 of every app/ file and of this file, 16 hex) replaces the one
-# FINGERPRINT_TOKEN string in the bundle; the Link reports the same value in GET /api/info "page", so a page from
-# another build (a shell kept anyway, e.g. from the back/forward cache) refreshes itself (app/fresh.js).
+# build) and its Cache-Control. index.html is the whole page in one file: the bundle goes inline into its
+# <script type="module"> and style.css into a <style> (fewer requests, so fewer of the Link's few sockets), and it is
+# no-cache: the browser asks on every open and gets a 304 of a few bytes, so a cached page never outlives the Link's.
+# The language files (except the bundled en) stay separate, loaded on demand, with content-hashed names
+# (lang/<l>.<hash8>.js), immutable: each is ~21 KB gzip, so inlining all of them would add ~85 KB to every full load.
+# manifest.json and the icon keep their names and are cached SHELL_MAX_AGE. The page fingerprint (SHA-256 of every app/
+# file and of this file, 16 hex) replaces the one FINGERPRINT_TOKEN string in the bundle; the Link reports the same
+# value in GET /api/info "page", so a page from another build (one kept anyway, e.g. from the back/forward cache)
+# refreshes itself (app/fresh.js). An old page that still names a hashed app.<hash8>.js gets the Link's stub
+# (net/Http.cpp), which fetches the page again.
 import gzip
 import hashlib
 import os
@@ -387,6 +390,20 @@ def _type(rel):
     return TYPES[ext]
 
 
+def _inline(html, tag, element, content, what):
+    """html with its one `tag` replaced by <element>content</element>. Content that would end the element early or
+    switch the HTML parser's script state (</script, <!--, <script; </style in CSS) fails the build."""
+    name = element.split()[0]
+    low = content.lower()
+    for bad in (["</" + name] + (["<!--", "<script"] if name == "script" else [])):
+        if bad in low:
+            raise BundleError("%s holds %r, which cannot be inlined into index.html" % (what, bad))
+    parts = html.split(tag)
+    if len(parts) != 2:
+        raise BundleError("index.html needs %s exactly once, found %d" % (tag, len(parts) - 1))
+    return parts[0] + "<%s>\n%s</%s>" % (element, content, name) + parts[1]
+
+
 def fingerprint_of(root, files):
     """Every app/ file and this bundler (a bundler change renames the bundle too)."""
     h = hashlib.sha256()
@@ -430,9 +447,6 @@ def assets(root):
         out.append(a)
         lang_urls[f[5:7]] = "." + a["path"]
     text, order = bundle(root, entry, lang_urls, fp)
-    bundled = _asset("", TYPES[".js"], text.encode("utf-8"), IMMUTABLE)
-    bundled["path"] = "/" + _hashed(entry, bundled["digest"])
-    out.append(bundled)
     for f in files:
         if f.endswith(".js") and f not in graph and f not in lang_files:
             raise BundleError("app/%s is neither imported by the page nor a language file (app/lang/<code>.js)" % f)
@@ -440,12 +454,9 @@ def assets(root):
     for css in styles:
         if css not in files:
             raise BundleError("index.html links %s, which is not in app/" % css)
-        a = _asset("", _type(css), _bytes(root, css), IMMUTABLE)
-        a["path"] = "/" + _hashed(css, a["digest"])
-        out.append(a)
-        html = html.replace('<link rel="stylesheet" href="%s">' % css, '<link rel="stylesheet" href="%s">' % a["path"][1:])
-    html = html.replace('<script type="module" src="%s"></script>' % entry,
-                        '<script type="module" src="%s"></script>' % bundled["path"][1:])
+        html = _inline(html, '<link rel="stylesheet" href="%s">' % css, "style", _read(os.path.join(root, css)),
+                       "app/" + css)
+    html = _inline(html, '<script type="module" src="%s"></script>' % entry, 'script type="module"', text, "the bundle")
     out.append(_asset("/index.html", TYPES[".html"], html.encode("utf-8"), NO_CACHE))
 
     done = graph | set(lang_files) | set(styles) | {"index.html"}

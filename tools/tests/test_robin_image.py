@@ -97,6 +97,14 @@ class Check(unittest.TestCase):
         bad[3000] ^= 1
         self.assertEqual(R.check(bytes(bad), 3001), "CRC mismatch")
         self.assertIn("vectors", R.check(R.patch(raw_app(base=0x08000000)), 3001))  # an image linked for 0x08000000
+        high = bytearray(raw_app())
+        struct.pack_into("<I", high, 0, 0x2000C004)  # a stack above the F103RC's 48 KB
+        self.assertIn("vectors", R.check(R.patch(bytes(high)), 3001))
+
+    def test_ram_end_matches_the_shared_core(self):
+        root = Path(__file__).resolve().parents[2]
+        src = (root / "firmware" / "common" / "oafe_loader" / "src" / "OafeImage.cpp").read_text(encoding="utf-8")
+        self.assertIn("return boardId == 3001 ? 0x%08Xu" % R.RAM_END[3001], src)
 
 
 class Combine(unittest.TestCase):

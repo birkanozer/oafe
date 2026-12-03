@@ -80,7 +80,17 @@ void Host::tick(uint32_t now)
     if (now - sentMs_ < waitMs_)
         return;
     if (++tries_ > o_.retries)
+    {
+        if (phase_ == Phase::Boot)
+        {
+            // COMMIT was acknowledged: the image is in and signed. A lost BOOT (or its reply) changes nothing, the loader
+            // starts a committed app by itself after 30 s without a frame; the caller's :XNV# wait tells. Another HELLO
+            // round would only find the new app and call a good install "nosync".
+            phase_ = Phase::Done;
+            return;
+        }
         return fail("noreply");
+    }
     resend(now);
 }
 
@@ -98,7 +108,7 @@ void Host::onReply(const uint8_t *p, size_t n, uint32_t now)
                 return fail("board");
             if (n_ > hello_.appMax)
                 return fail("toobig");
-            if (!vectorsOk(img_, hello_.appBase, n_) || !hello_.pageSize || hello_.pageSize % 4 || hello_.maxChunk < 4)
+            if (!vectorsOk(img_, hello_.appBase, n_, board_) || !hello_.pageSize || hello_.pageSize % 4 || hello_.maxChunk < 4)
                 return fail("base");
             chunk_ = hello_.maxChunk < kMaxChunk ? hello_.maxChunk & ~3u : static_cast<uint32_t>(kMaxChunk);
             phase_ = Phase::Start;

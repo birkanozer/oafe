@@ -2,6 +2,9 @@
 
 #include <esp_http_server.h>
 
+#include <cstddef>
+#include <cstdint>
+
 // HTTP server (ESP-IDF esp_http_server) on cfg::kHttpPort: the phone page from the firmware image (gzip table generated
 // from app/ by tools/embed_app.py), the built-in firmware uploader GET /update, GET /api/info, GET + POST /api/wifi
 // (saved hotspots, access point password),
@@ -18,6 +21,11 @@ void poll();   // loop task, every pass: carries out a pending POST /api/wifi (W
 // originAllowed. A header present but unreadable (too long) is refused. False: answer 403.
 bool requestAllowed(httpd_req_t *req, bool stateChange);
 esp_err_t sendJson(httpd_req_t *req, const char *status, const char *body);  // JSON reply, Cache-Control no-store
+// sendJson with a module's statusBody() result: status nullptr (the body could not be built) answers 500 internal.
+esp_err_t sendBody(httpd_req_t *req, const char *status, const char *body);
+// Server task (net/Ws's push work): the GET body of push topic `topic` (core/Push) into out; its length, 0 when there
+// is none this round (not built, or the module's state is busy this moment).
+size_t pushBody(uint8_t topic, char *out, size_t cap);
 // A state-changing POST's small body: requestAllowed (403), size 1..cap (400), then all of it read into buf. -1: refused
 // or unreadable, already answered: return ESP_FAIL so the session closes. Else the body length.
 int readPost(httpd_req_t *req, char *buf, size_t cap);

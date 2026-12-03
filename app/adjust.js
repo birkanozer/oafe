@@ -4,6 +4,7 @@
 import { t } from "./text.js";
 import { link, onLink, send, stop, holdActive } from "./lx.js";
 import { $, S, L, on, ask, el, fetchApi, getJson, postJson } from "./ui.js";
+import { pushed, wantPush } from "./push.js";
 import * as A from "./astro.js";
 
 const ORDER = [0, 1, 2, 4, 3]; // display order RA DEC AZ ALT Focus; ids are the firmware's (docs/lx200-extensions.md)
@@ -146,7 +147,9 @@ onLink((up) => {
 
 // ---- focuser (bridge: GET/POST /api/focus) ----
 async function loadFocus() {
-  const f = await getJson("/api/focus");
+  showFocus(await getJson("/api/focus"));
+}
+function showFocus(f) {
   const had = !!focus;
   focus = f && typeof f.pos === "number" ? f : null;
   if (had !== !!focus) renderAdjust();
@@ -211,8 +214,14 @@ async function loadAf() {
     af = null;
   }
   renderAf();
-  if (af && af.state === "running" && S.page === "adjust") afPoll = setTimeout(loadAf, 1000);
+  if (af && af.state === "running" && S.page === "adjust" && !pushed("af")) afPoll = setTimeout(loadAf, 1000);
 }
+// The Link's pushes while the Adjust page is open: the GET bodies (503 "off" bodies included).
+on("push:focus", showFocus);
+on("push:af", (j) => {
+  af = j && j.error === "off" ? { state: "off" } : j && typeof j.state === "string" ? j : null;
+  renderAf();
+});
 function renderAf() {
   const running = !!af && af.state === "running";
   $("afStart").disabled = running || (!!af && af.state === "off");
@@ -273,11 +282,13 @@ $("adGoHome").onclick = async () => {
 };
 
 on("page", (p) => {
+  wantPush("focus", p === "adjust");
+  wantPush("af", p === "adjust");
   if (p !== "adjust") return clearInterval(focusPoll);
   say("");
   loadFocus().then(loadAf);
   clearInterval(focusPoll);
-  focusPoll = setInterval(() => { if (!document.hidden && bridgeFocus()) loadFocus(); }, 1000);
+  focusPoll = setInterval(() => { if (!document.hidden && bridgeFocus() && !pushed("focus")) loadFocus(); }, 1000);
   renderAdjust();
 });
 on("xu", renderAdjust);

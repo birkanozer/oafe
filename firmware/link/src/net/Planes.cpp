@@ -133,7 +133,7 @@ Err fetchOne(int host, const PlanesQuery &q, Ctx &ctx, int &status)
     c.buffer_size           = kChunk;
     c.buffer_size_tx        = 512;
     c.disable_auto_redirect = true;
-    const uint32_t fails0      = tlsmem::fails();
+    const uint32_t fails0      = tlsmem::taskFails();
     tlsmem::log("tls open (planes)");
     esp_http_client_handle_t h = esp_http_client_init(&c);
     if (!h)
@@ -168,7 +168,7 @@ Err fetchOne(int host, const PlanesQuery &q, Ctx &ctx, int &status)
     {
         int mbed = 0, flags = 0;
         const int esp = static_cast<int>(esp_http_client_get_and_clear_last_tls_error(h, &mbed, &flags));
-        if (updapi::tlsNoMemory(esp, mbed) || tlsmem::fails() != fails0)
+        if (updapi::tlsNoMemory(esp, mbed) || tlsmem::taskFails() > fails0)
         {
             tlsmem::log("tls out of memory (planes)");
             e = Err::Memory;

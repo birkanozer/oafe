@@ -136,10 +136,15 @@ Check checkHeader(const Header &h, const Target &t)
     return Check::Ok;
 }
 
-bool vectorsOk(const uint8_t first8[8], uint32_t appBase, uint32_t length)
+uint32_t ramEnd(uint16_t boardId)
+{
+    return boardId == 3001 ? 0x2000C000u : 0x20020000u;
+}
+
+bool vectorsOk(const uint8_t first8[8], uint32_t appBase, uint32_t length, uint16_t boardId)
 {
     const uint32_t sp = rd32(first8), reset = rd32(first8 + 4);
-    if (sp <= 0x20000000u || sp > 0x20020000u)
+    if (sp <= 0x20000000u || sp > ramEnd(boardId))
         return false;
     const uint32_t pc = reset & ~1u;
     return (reset & 1u) && pc >= appBase + kMinImage && pc < appBase + length;
@@ -154,7 +159,7 @@ Check checkImage(const uint8_t *img, size_t n, const Target &t, Header &h)
         return c;
     if (h.length != n)
         return Check::BadLength;
-    if (!vectorsOk(img, t.appBase, h.length))
+    if (!vectorsOk(img, t.appBase, h.length, t.boardId))
         return Check::BadVectors;
     ImageCrc crc;
     crc.add(img, n);

@@ -8,11 +8,11 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
 
 - `src/core/` pure C++17, no Arduino includes, host-tested: framer, `ReplyShape`, `Arbiter`, `XnPoller`,
   `WifiPolicy` (+ `JoinCycle`: scan and join rounds, auto-join beside the access point), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
-  `JsonLite`, `HttpCache` (If-None-Match against an ETag), `ClockSync` (the Drive's clock from SNTP when no phone sets it), `SdApi`, `SdCheck` (the card's folder check and repair at mount, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Tycho`
+  `JsonLite`, `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows), `ClockSync` (the Drive's clock from SNTP when no phone sets it), `SdApi`, `SdCheck` (the card's folder check and repair at mount, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Tycho`
   (Tycho-2 records to `stars.bin` exactly as `make_catalog.py`: fields, proper motion, tiles, order, header; gzip
   header; tile ranges for the assembly), `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
   commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Planes` (ADS-B reader, look angle, `/api/planes` bodies), `PlaneTrack` (the Link's own
-  GoTos to a plane and their end rules), `Session` (session body, ids, OV5640 timing), `Stack` (alignment, accumulation, darks, demosaic, stretch), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
+  GoTos to a plane and their end rules), `Session` (session body, ids, OV5640 timing), `MemBudget` (the imaging runs' buffer sizes, the loose `lowmem` check before a run, the heap line, `BufSet`: one owner per run's buffers, handed on with `take`/`adopt`), `Stack` (alignment, accumulation, darks, demosaic, stretch), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
   `/api/guide` bodies), `FocusStepper` (half-step ramp, focus backlash take-up), `RobinFw` (the controller update: `:XNV#`, asset names, offer and refusals, settings backup and diff,
   `/api/robin/update` body, the settings restore plan and backup list; the loader protocol itself is the shared
   `firmware/common/oafe_loader`, also built here), `Console` (the USB console's line reader, parser, help, log ring),
@@ -28,14 +28,15 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
   loop side), `Sntp` (SNTP once the station has an address), `Outbound` (the one outbound HTTPS socket slot the GitHub download, the catalog fetch and the planes fetch share),
   `Console` (the USB console on `Serial`, polled by the loop, a few bytes a pass; left out of `OAFE_SESSIONTEST` /
   `OAFE_CARDDUMP`, which read the port themselves), `Log` (`blog::printf`: the USB log plus a ring for the console),
-  `TlsMem` (mbedTLS's allocator: big blocks to PSRAM; the heap numbers for logs and `status`).
-- `src/hw/` `RobinUart` (owned by `RobinUpdate` during a controller update), `RobinUpdate` (controller updates through
+  `TlsMem` (mbedTLS's allocator: big blocks to PSRAM; the heap numbers for logs and `status`), `Files` (one worker task for
+  `GET /api/cam/file`, `GET`/`POST /api/files`, `GET /api/sessions`: downloads, folder pages, deletes, off the httpd task).
+- `src/hw/` `Mem` (`core/MemBudget` on the board: heap_caps as `BufSet`'s port, `mem::view()`, `mem::log()`'s `heap <step>:` lines, `mem::refusal()`), `RobinUart` (owned by `RobinUpdate` during a controller update), `RobinUpdate` (controller updates through
   the OAFE loader in their own task: GitHub download, uploads to `/OAFE/FIRMWARE`, settings backup, `:XNB#`, the loader
   session; `GET/POST /api/robin/update`), `Sd` (microSD task: probe, mount, the folder check at every mount, format, capture files, jobs
   for sessions; `GET /api/sd`, `POST /api/sd/format`), `Catalog` (the star catalog: piece uploads in the httpd task, the
   Tycho-2 build in its own task (download, ROM tinfl gunzip, parse, temp files, assembly), the swap through `sd::job`;
   `/api/catalog`, `/api/catalog/upload`), `Session` (imaging sessions: RAW exposures in the camera task, FITS to the card, the stack
-  task; `/api/cam/session`, `/api/cam/stack`, `/api/cam/file`),
+  task; `/api/cam/session`, `/api/cam/stack`; its files go out through `net/Files`),
   `Cam` (camera task: esp32-camera init, settings, MJPEG live view server on :81, captures; `/api/cam`), `Focus`
   (focus motor: esp_timer steps, NVS position task, `GET/POST /api/focus`), `Autofocus` (its own task: sweep, frames from
   `cam::grabJpeg`, ROM JPEG decode of the centre crop, `GET/POST /api/focus/auto`), `Guide` (autoguider task: frames
@@ -95,7 +96,10 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 
 ## Rules and traps
 
-- **Bundler rule.** The Link serves the page as ONE script built from the module graph of `app/` (`tools/app_bundle.py`):
+- **Bundler rule.** The Link serves the page as ONE file: index.html with ONE script built from the module graph of
+  `app/` (`tools/app_bundle.py`) inline in its `<script type="module">` and `style.css` inline in a `<style>` (a
+  `</script`, `<!--` or `<script` in the bundle, or `</style` in the CSS, fails the build; `app/index.html` itself keeps
+  the `src`/`href` tags, so `app/` still runs as plain modules):
   each module a function scope, so only these forms work, one per line at column 0 with double quotes:
   `import { a, b as c } from "./x.js";`, `import * as X from "./x.js";`, `import x from "./x.js";`,
   `import "./x.js";`, `export const|function|async function|class NAME`, `export default <expr>`, and the one
@@ -104,8 +108,8 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `export const a = 1, b = 2`, `export { }`, `export *`, an import/export not at the start of its line, multi-line
   imports, bare specifiers, `import.meta`, top-level await, cycles, a named import the module does not export, a `.js`
   the page never imports. `app/fresh.js` holds the `"@PAGE_FINGERPRINT@"` string the build replaces. Static files:
-  ETag (SHA-256 of the raw bytes) + 304; hashed names immutable, index.html no-cache, manifest and icon 7 days; an
-  unknown `/app.*.js` (a shell from another build) gets a stub that refreshes the shell once. index.html's inline
+  ETag (SHA-256 of the raw bytes) + 304; hashed language files immutable, index.html no-cache, manifest and icon 7 days; an
+  unknown `/app.*.js` (a shell from another build, any v0.17 page) gets a stub that refreshes the shell once. index.html's inline
   watchdog (`window.oafeLoad`) shows a Reload message unless `app.js` calls `oafeLoad.up()` within 8 s.
 - **Reply-shape rule.** Every command a client may send needs a `ReplyShape` row (`core/ReplyShape.cpp`), so the arbiter
   knows when the Drive's reply ends and whether the command moves anything (a STOP drops motion commands). An unknown
@@ -130,15 +134,15 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 - **Sockets.** lwIP has 16 (`CONFIG_LWIP_MAX_SOCKETS`, fixed in the prebuilt core), all spoken for: httpd
   `kHttpMaxSockets` (5) + 3, :4030 listener + 2 clients + one refused, live view listener + viewer + one refused, and one
   outbound HTTPS client (`net/Outbound`: the GitHub update download or check, a catalog build file or the planes
-  fetch, one at a time; the next gets `busy`). SNTP, DNS and mDNS use lwIP pcbs; guiding and plate solving open none; a `GET /api/cam/file` download
-  keeps its httpd session. A new server or client slot must take its sockets from one of these.
+  fetch, one at a time; the next gets `busy`). SNTP, DNS and mDNS use lwIP pcbs; guiding and plate solving open none; a `net/Files` request (download,
+  listing) keeps its httpd session while it runs or waits (at most 2). A new server or client slot must take its sockets from one of these.
 - **Internal RAM and TLS.** Internal RAM is what runs out first (task stacks, camera DMA, WiFi and lwIP buffers,
   httpd), PSRAM has megabytes. The prebuilt core's mbedTLS is built for internal RAM only, so `net/TlsMem::begin()`
   (first in `setup()`, before WiFi) replaces its allocator: blocks of `cfg::kTlsPsramFrom` or more from PSRAM first.
   Keep it that way: no second allocator, no `esp_tls`/mbedTLS option that pins buffers internal. Every outbound
   HTTPS session goes through `net/Update` `open()` (or Planes' own client) and logs `heap tls open` / `tls up (session
-  low N)`; a failure that is an allocation (`updapi::tlsNoMemory` or `tlsmem::fails()` grew) reports `tlsmem`, never
-  `net`. A task that writes flash or NVS (`oafe_gh`, `oafe_cat`, `oafe_rfw`, guide, focus, optics, the NVS savers)
+  low N)`; a failure that is an allocation (`updapi::tlsNoMemory` or its own task's `tlsmem::taskFails()` grew; `fails()` is the
+  total, for the console) reports `tlsmem`, never `net`. A task that writes flash or NVS (`oafe_gh`, `oafe_cat`, `oafe_rfw`, guide, focus, optics, the NVS savers)
   keeps an internal stack; a PSRAM stack (`xTaskCreatePinnedToCoreWithCaps`) only for a task that never does. A TLS
   session puts ~40 KB of short-lived blocks in PSRAM: the session RAW buffer's one 4.9 MB block must still fit, so keep
   long-lived PSRAM allocations small. A new internal-RAM user of more than a few KB states its size and is checked
@@ -166,6 +170,12 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 - **WebSocket control frames are ours.** `/ws` is registered with `handle_ws_control_frames`: the server no longer answers
   PING/CLOSE, `net/Ws` does, and any frame (pong included) stamps the slot. The loop pings every `kWsPingMs` and kicks
   a client silent for `kWsPongTimeoutMs` (arbiter disconnect once, then shutdown frees the slot).
+- **Status pushes are opt-in and binary.** A `/ws` text frame starting with `{` is a push subscription
+  (`core/Push`), never LX200; pushes are binary frames, built in the httpd task by `http::pushBody` from the same
+  `statusBody()` the GET route uses (a new pushed topic: a name in `core/Push`, a case there, its module in
+  `app/push.js` users), one frame per work item, never ahead of a queued reply, each send capped at
+  `cfg::kWsPushSendMs` (never the server's 1 s: another client's STOP waits behind it). Never push to a socket that did not
+  subscribe: a page from before pushes reads every frame as LX200 bytes.
 - **The Link's own commands** go as client 0 only while the arbiter is idle, one at a time, STOP first; `main.cpp`'s
   `Poll` kind routes each reply back (a new Link command needs one). They are: the `:XN` polls, the one `:XU#` poll,
   guide pulses (`:Mg`), plane-track `:Sr`/`:Sd`/`:MS`, the plate solver's `:GR`/`:GD`/`:Sr`/`:Sd`/`:CM`/`:XCA0`/`:GX`/

@@ -56,16 +56,24 @@ bool cleanLabel(const char *s)  // a label sits between '|'s ("Dil/Lang" is fine
 TEST(UiProtocolTest, StateFieldsInOrder)
 {
     MountSnapshot m = base();  // Tracking, date and time set, nothing fitted beyond RA and DEC
-    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,0", state(m));
     m.synced = true;
     m.rebooted = true;
     m.hasAz = m.hasAlt = m.hasFocus = true;
     m.state = MountState::Parked;
-    EXPECT_EQ("6,1,1,1,1,1,0,00000,11111,1,45296,-163800", state(m, true, 45296, -163800, true));
+    EXPECT_EQ("6,1,1,1,1,1,0,00000,11111,1,45296,-163800,0", state(m, true, 45296, -163800, true));
     m.dateSet = false;
     m.timeSet = false;
     m.state = MountState::Idle;
-    EXPECT_EQ("0,0,0,1,1,0,0,00000,11111,0,0,0", state(m, false, 45296, -163800));  // no target: zeros
+    EXPECT_EQ("0,0,0,1,1,0,0,00000,11111,0,0,0,0", state(m, false, 45296, -163800));  // no target: zeros
+}
+
+// Field 13 (v0.18): a settings change still waits for the flash write. Appended, so a 12-field reader still parses.
+TEST(UiProtocolTest, StateUnsavedField)
+{
+    MountSnapshot m = base();
+    m.unsaved = true;
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,1", state(m));
 }
 
 TEST(UiProtocolTest, StateAxisFaults)
@@ -73,12 +81,12 @@ TEST(UiProtocolTest, StateAxisFaults)
     MountSnapshot m = base();
     m.hasAz = m.hasAlt = m.hasFocus = true;
     m.faultCode = 1;
-    EXPECT_EQ("1,1,1,0,0,0,1,10000,11111,0,0,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,1,10000,11111,0,0,0,0", state(m));
     m.faultCode = 2;
-    EXPECT_EQ("1,1,1,0,0,0,2,01000,11111,0,0,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,2,01000,11111,0,0,0,0", state(m));
     m.faultCode = 3;  // another driver: which one is in its own flag (axis ids 2 AZ, 3 Focus, 4 ALT)
     m.azFault = m.focusFault = m.altFault = true;
-    EXPECT_EQ("1,1,1,0,0,0,3,00111,11111,0,0,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,3,00111,11111,0,0,0,0", state(m));
 }
 
 TEST(UiProtocolTest, StateWorstCaseFits)

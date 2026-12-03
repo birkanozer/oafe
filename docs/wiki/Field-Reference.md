@@ -96,7 +96,7 @@ Not settings, but every line the LCD shows on its other screens:
 | Status | DE | Declination (° ′ ″). |
 | Status | Alt, Az | Altitude and azimuth of the pointing from the site (degrees). |
 | Status | LST, UTC | Local sidereal time and the UTC offset; during a GoTo the target, while parking or homing `> park/home position`. |
-| Status | Bottom bar | `click: menu`, `click: STOP` while moving, or the warning: SET DATE & TIME, SET DATE, SET TIME, REBOOTED - SET TIME, BELOW MIN ALT, a driver fault. |
+| Status | Bottom bar | `click: menu`, `click: STOP` while moving, or the warning: SET DATE & TIME, SET DATE, SET TIME, REBOOTED - SET TIME, BELOW MIN ALT, NOT SAVED YET (a setting waits for the flash write until the mount is idle), a driver fault. |
 | Point confirm | Alt, Az, Sun | Altitude, azimuth and Sun distance of the target (GO). |
 | Point confirm | Move dRA dDE | The correction a SYNC makes (h:m, degrees); BIG JUMP - CHECK above 5°. |
 | Refused | Reason | BELOW HORIZON (altitude and minimum), TOO CLOSE TO SUN (distance, minimum 15°), INVALID INPUT. |
@@ -243,6 +243,13 @@ enforces them.
 | Start | Polar alignment | Starts: solve, turn RA, solve again. Then it tells you how to turn the AZ and ALT adjusters. |  |
 | Solve again | Polar alignment | Solves again after you turned an adjuster, to show the error that is left. |  |
 | Correct ALT | Polar alignment | Moves ALT by the advised amount with its motor, when the ALT axis is fitted. |  |
+
+### Files
+
+| Field | Section | What it is | Values |
+| --- | --- | --- | --- |
+| Imaging sessions | Imaging sessions | The long-exposure sessions on the SD card, newest first. Tap one for its stack, its frames and downloads. Files are saved at full size, exactly as stored. |  |
+| Files on the card | Files on the card | Every folder the Link writes. View shows a JPEG or FITS at full size; Download saves the file to the phone; Delete removes it from the card for good. A folder a session or an update is writing to waits until it is done. |  |
 
 ### Settings > Setup
 

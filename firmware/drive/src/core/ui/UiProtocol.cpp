@@ -91,9 +91,9 @@ size_t formatUiState(char *out, size_t n, const MountSnapshot &m, bool haveTarge
         tgtRa = tgtDec = 0;
     size_t len = 0;
     out[0] = '\0';
-    return append(out, n, len, "%u,%d,%d,%d,%d,%d,%u,%s,%s,%d,%ld,%ld", static_cast<unsigned>(m.state), m.dateSet, m.timeSet, m.synced,
-                  m.rebooted, belowMinAlt, static_cast<unsigned>(m.faultCode), faults, fitted, haveTarget, static_cast<long>(tgtRa),
-                  static_cast<long>(tgtDec))
+    return append(out, n, len, "%u,%d,%d,%d,%d,%d,%u,%s,%s,%d,%ld,%ld,%d", static_cast<unsigned>(m.state), m.dateSet, m.timeSet,
+                  m.synced, m.rebooted, belowMinAlt, static_cast<unsigned>(m.faultCode), faults, fitted, haveTarget,
+                  static_cast<long>(tgtRa), static_cast<long>(tgtDec), m.unsaved)
                ? len
                : 0;
 }

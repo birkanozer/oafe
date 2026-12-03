@@ -109,7 +109,8 @@ after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives ab
 | Progress line | `exposing frame 5 of 12…`, `saving`, `stacking`, `done, 12 of 12 frames, stack below`. |
 | **Overexposed** warning | More than about 1 % of the last frame at full scale: use a shorter exposure or less gain. |
 | Stack picture | The stretched stack in colour, full size, scaled to the screen. |
-| Files | **Stack JPEG**, **Stack FITS**, **session.txt**, and every **RAW frame**: downloads at full size. |
+| Files | **Stack JPEG**, **Stack FITS**, **session.txt**, and every **RAW frame**: downloads at full size (saved to the phone, the page stays). |
+| **All sessions and files on the card** | Opens the Files page: every session, previews, downloads, delete ([Files and Sessions](Files-and-Sessions)). |
 
 The Link takes long RAW exposures with the OV5640 (full driver frame, 8-bit RAW, Bayer BGGR), saves each to the card
 as FITS and stacks them (aligned on the stars) when the last one is in. Live view, captures and autofocus wait while it
@@ -132,6 +133,8 @@ the sensor's colours; its header and session.txt record the gains. Settings > Op
 gains instead (0 and 0 = automatic).
 
 ## Files on the card
+
+All of these can be viewed, downloaded and deleted from the phone: [Files and Sessions](Files-and-Sessions).
 
 `<id>` is `YYYYMMDD-HHMMSS_<target>_<exp>s_x<count>` (phone UTC time), or `S0001_<target>_...` without a time.
 

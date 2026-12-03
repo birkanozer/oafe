@@ -20,6 +20,7 @@ guide and take stacked images from a phone, or from the board's own small screen
 
 - [Drive LCD Guide](Drive-LCD-Guide): every screen of the onboard LCD.
 - [Link and Phone Guide](Link-and-Phone-Guide): WiFi, every page and box of the phone page, Stellarium.
+- [Files and Sessions](Files-and-Sessions): the sessions and files on the Link's SD card: view, download, delete.
 - [Camera and Imaging](Camera-and-Imaging): live view, optics presets, sessions, darks, plate solving, polar
   alignment, guiding, autofocus.
 - [Star Catalog](Star-Catalog): the plate-solving catalog on the SD card.

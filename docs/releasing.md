@@ -38,13 +38,17 @@ image there must be reproducible from the tag and carry nothing from the machine
   every pushed tag (or by hand) on a fresh runner without a cache: it works out the channel from the tag (`vX.Y.Z`
   stable, `vX.Y.Z-beta.N` beta, any other tag fails; a manual run on a branch is "test"), runs the tests, then
   `tools/build_release.sh`, which builds every image in `tools/release_matrix.txt` from a clean `git worktree` export of
-  the tag with `-DOAFE_RELEASE` (that `#error`s on any git-ignored local config), scans each image with
+  the tag with `-DOAFE_RELEASE` (official images; it `#error`s on any git-ignored local config; a manual run or a local
+  try has no tag and builds custom images), scans each image with
   `tools/leak_scan.py` and fails on a hit, and writes `SHA256SUMS`. The images and the list are uploaded as the
   workflow artifact `release-images-stable`, `release-images-beta` or `release-images-test` (never signed).
 - **Signing happens only on the maintainer's computer.** The Ed25519 release key lives in
   `~/.oae-keys/bridge-release-ed25519.pem` (or `$OAFE_RELEASE_KEY`), never in the repository and never in GitHub
   secrets. `tools/sign_release.py release <tag>` downloads the artifact, re-runs the same leak scan and refuses to sign
   on a hit. Back the key up offline: losing it means every Link needs a USB flash with a new public key.
+- **Actions pinned by commit.** Every `uses: actions/...` in `.github/workflows/` names a commit SHA with its release
+  in a comment (`@<sha>  # v7.0.1`), so a moved tag cannot change what builds a release; bump the SHA and the comment
+  together (`gh api repos/actions/<name>/git/ref/tags/<tag>`).
 - **Never rebuild after signing**, and never attach the Tycho-2 star catalog (CC BY-NC) to a release.
 
 ## Steps
@@ -59,8 +63,8 @@ image there must be reproducible from the tag and carry nothing from the machine
    and prints the `gh release upload` command. It:
    - refuses a tag that is not `vX.Y.Z` / `vX.Y.Z-beta.N`, and a stable tag that is not on `origin/main` or a beta tag
      that is not on `origin/dev`;
-   - takes the newest **successful** release-workflow run built from **the tag's commit** (a manual run on a branch or
-     an older tag never counts) and downloads its `release-images-<channel>` artifact into `release/<tag>/`;
+   - takes the newest **successful** release-workflow run **started by the tag's push** and built from **the tag's
+     commit** (a manual run, even on the same commit, or an older tag never counts) and downloads its `release-images-<channel>` artifact into `release/<tag>/`;
    - checks every file against `SHA256SUMS` and the tag's `tools/release_matrix.txt` (this proves the download
      is what the workflow uploaded; the list travels in the same artifact, so it proves nothing more);
    - runs `tools/leak_scan.py` on every file, with this computer's user name, host name, home folder, repo path,

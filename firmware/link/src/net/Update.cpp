@@ -343,14 +343,14 @@ struct Req
 {
     esp_http_client_handle_t c = nullptr;
     char location[160]        = "";  // Location of the last response (cut when longer; only the tag redirect is read)
-    uint32_t fails0           = 0;   // tlsmem::fails() when the session opened
+    uint32_t fails0           = 0;   // tlsmem::taskFails() when the session opened (this task's own count)
     // A failed connect, handshake or read: kNoMemory when it ran out of memory (an mbedTLS or esp-tls allocation
     // failure, or an allocation the TLS allocator could not serve since the open), else -1. Logs the heap then.
     int failure()
     {
         int mbed = 0, flags = 0;
         const int esp = c ? static_cast<int>(esp_http_client_get_and_clear_last_tls_error(c, &mbed, &flags)) : 0;
-        if (!updapi::tlsNoMemory(esp, mbed) && tlsmem::fails() == fails0)
+        if (!updapi::tlsNoMemory(esp, mbed) && tlsmem::taskFails() <= fails0)  // grew: ours (a slot reuse only lowers it)
             return -1;
         tlsmem::log("tls out of memory");
         return kNoMemory;
@@ -392,7 +392,7 @@ bool isRedirect(int s)
 // "Internal RAM and TLS").
 int open(Req &r, const char *url, bool follow, int64_t &len)
 {
-    r.fails0 = tlsmem::fails();
+    r.fails0 = tlsmem::taskFails();
     tlsmem::log("tls open");
     tlsmem::lowReset();
     esp_http_client_config_t c{};

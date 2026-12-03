@@ -173,7 +173,9 @@ export function fmtDec(dec, sep = "*") {
 }
 // "12:34:56", "12 34 56", "12h34m56s", "12.58", "-5*27'00", "-5 27" -> number (hours or degrees) or NaN.
 export function parseSexa(text) {
-  const t = String(text).trim().replace(/[hdms°'"*:,]+/gi, " ").trim();
+  let t = String(text).trim();
+  if (t.split(",").length === 2) t = t.replace(/(\d),(\d)/, "$1.$2"); // the only comma between digits: a decimal comma
+  t = t.replace(/[hdms°'"*:,]+/gi, " ").trim();
   if (!/^[+-]?\d+(\.\d+)?( \d+(\.\d+)?){0,2}$/.test(t)) return NaN;
   const neg = t.startsWith("-");
   const [a, b = 0, c = 0] = t.replace(/^[+-]/, "").split(" ").map(Number);

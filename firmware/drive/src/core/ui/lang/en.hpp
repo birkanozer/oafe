@@ -65,6 +65,7 @@ inline constexpr LangText kEnText[] = {
     {TextId::AlertTime, "SET TIME"},
     {TextId::AlertRebooted, "REBOOTED - SET TIME"},
     {TextId::AlertBelowMinAlt, "BELOW MIN ALT"},
+    {TextId::AlertNotSaved, "NOT SAVED YET"},
     {TextId::MsgDateTimeFirst, "Set date+time first"},
     {TextId::MsgNoTarget, "No GoTo target yet"},
     {TextId::TagTime, "(time)"},

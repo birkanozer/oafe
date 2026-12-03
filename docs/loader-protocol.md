@@ -17,14 +17,17 @@ reset or BOOT line. The factory MKS SD bootloader was overwritten by the first O
 | --- | --- |
 | `0x08000000`..`0x08003FFF` (16 KB) | the loader (`robin_e3_loader`, about 15.4 KB). Never erased by the loader itself. |
 | `0x08004000`..`0x0803F7FF` (238 KB) | the app (`robin_e3`, linked here, `VECT_TAB_OFFSET` 0x4000) |
-| `0x0803F800`..`0x0803FFFF` (2 KB) | kept free: never part of the app (START refuses an image reaching it) |
+| `0x0803F800`..`0x0803FFFF` (2 KB) | the settings page of the flash EEPROM emulation: never part of the app (START refuses an image reaching it), never erased by the loader |
 
-The settings live in the board's I2C EEPROM (AT24C32). Without one the firmware falls back to STM32duino's flash
-emulation, whose page this core puts at `0x0807F800` (the F103xE header's bank end, seen in the built image), above
-the 256 KB the F103RC is specified for; the top 2 KB of the 256 KB are
-kept out of the app anyway, so a core or variant that put it at the 256 KB end could not land in the app. The numbers
-are the same in the loader (`kLayout`), the app linker script, `tools/robin_image.py` and the Link (`RobinFw`
-`kBoards`), pinned by `tools/tests/test_robin_image.py`.
+The settings live in the board's I2C EEPROM (AT24C32). Without one answering at boot the firmware falls back to
+STM32duino's flash emulation, pinned to the page `0x0803F800` (`FLASH_BASE_ADDRESS` in the F103RC envs). Until v0.17 it
+sat at the core's default `0x0807F800` (the F103xE header's bank end), above the 256 KB the F103RC is specified for,
+which works only on chips that carry the extra flash. The first boot of a newer image takes the settings from the old
+page once (`core/storage/FlashPageMove.hpp`): every complete write of the new page ends with a sentinel in its last byte,
+so the move runs while the sentinel is missing (also again after a power cut during the move) and the new page does
+not read as a factory reset; the old page is read behind a bus-fault guard and never written. The numbers are the same in the loader
+(`kLayout`), the app linker script, `tools/robin_image.py` and the Link (`RobinFw` `kBoards`), pinned by
+`tools/tests/test_robin_image.py`.
 
 The loader carries an id, `OAFELDR1` at `0x08000040` (right after its 16 core vectors): `pio run -e robin_e3 -t
 upload` reads it over the ST-Link and refuses to write the app alone on a board without the loader.
@@ -106,7 +109,9 @@ The Link's order (`oafe::ldr::Host`): HELLO every 100 ms until answered; checks 
 image; START (timeout grows with the pages it erases, 40 ms each); WRITE from the second page to the end, then the first
 page (vectors and header) last; VERIFY; COMMIT (timeout 10 s: the Ed25519 check takes seconds on a 72 MHz Cortex-M3);
 BOOT. A frame without a reply is sent again up to 6 times; a session that ends in no reply runs again from HELLO (three
-sessions per install).
+sessions per install). A BOOT left unanswered after the acknowledged COMMIT still ends the session as done: the image is
+committed and the loader starts it after 30 s without a frame, and the Link then waits for the app's `:XNV#` (up to
+60 s) instead of a new HELLO round, which would only meet the new app and report `nosync`.
 
 Power cut at any point: before START the old app is untouched; from START until COMMIT there is no bootable app and the
 loader waits for the Link (the next session starts from HELLO); after COMMIT the new app runs. The native tests cut the
@@ -123,8 +128,9 @@ power after every single frame and check exactly that.
 - No WiFi or TCP client reaches the loader: `:XNB#` is an `:XN` leaf, which the arbiter refuses to clients, and the
   framer and arbiter drop every byte outside printable ASCII, so a loader frame (`A5 5A ...`) cannot ride inside an
   LX200 command. Only the Link's updater writes to the UART while it owns it.
-- Someone with a wire on USART2 (or USART1, USB) can send `:XNB#` and keep the Drive in its loader (a denial of service
-  until the power is cycled) but cannot install unsigned code. Physical SWD access (ST-Link) can of course write
+- Someone with a wire on USART2 can send `:XNB#` and keep the Drive in its loader (a denial of service until the power
+  is cycled) but cannot install unsigned code. `:XNB#` from any other port (USART1, USB) is refused (`0#`): the loader
+  listens on the Link's UART only. Physical SWD access (ST-Link) can of course write
   anything: an app written by ST-Link (marker as built) is committed by its CRC alone, which is how custom builds run.
 - Downgrades: the loader accepts any signed release; the Link asks the user before an image not newer than the Drive.
   No anti-rollback in the chip.
@@ -133,7 +139,7 @@ power after every single frame and check exactly that.
 
 - `:XNV#` -> `<version>,<board id>,<O|C>,<loader 0/1>#`, e.g. `0.16.0,3001,O,1#`.
 - `:XNB#` -> `1#` and the reset into the loader once the reply is out; `0#` while anything slews, tracks, guides, homes,
-  parks or a motor runs, and on a board without the loader. Both are Link-only (`:XN`).
+  parks or a motor runs, on a board without the loader, and from any port but the Link's. Both are Link-only (`:XN`).
 
 ## The Link's side
 

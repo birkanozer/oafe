@@ -2,7 +2,8 @@
 #
 # From the repo folder:   powershell -ExecutionPolicy Bypass -File install.ps1 [options]
 # Without the repo:       irm https://raw.githubusercontent.com/birkanozer/oafe/dev/install.ps1 | iex
-#   (downloads the repo into a folder you pick, default ~\oafe, then runs this script from there)
+#   (downloads the repo into a folder you pick, default ~\oafe, or C:\oafe when the profile path is not ASCII, then
+#   runs this script from there)
 #
 # This script only finds or installs Python 3.10+ (winget, after asking) and makes the repo's .venv; everything else
 # (PlatformIO, config questions, build, flash) is tools/installer.py. Options go to it: --check, --dry-run,
@@ -171,6 +172,9 @@ function Invoke-OafeBootstrap {
     $ErrorActionPreference = 'Stop'
     Write-Host 'OAFE installer: getting the repository first.'
     $default = Join-Path $HOME 'oafe'
+    # A profile path with non-ASCII letters (a user name with accents) fails the installer's ASCII-path check: default
+    # to a short ASCII folder on the system drive then.
+    if ($default -match '[^\x20-\x7E]') { $default = Join-Path ($env:SystemDrive + '\') 'oafe' }
     if ($env:OAFE_DIR) { $default = $env:OAFE_DIR }
     $dir = $default
     if (-not $OafeQuiet) {

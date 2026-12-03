@@ -6,6 +6,8 @@
 #include <esp_timer.h>
 #include <freertos/semphr.h>
 
+#include <cstdio>
+
 #include "BridgeConfig.hpp"
 #include "core/FocusStepper.hpp"
 #include "hw/Autofocus.hpp"
@@ -223,16 +225,22 @@ bool waitStopped(uint32_t timeoutMs)
     return true;
 }
 
+const char *statusBody(char *out, size_t cap)
+{
+    if (!started)
+    {
+        std::snprintf(out, cap, "{\"ok\":false,\"error\":\"off\"}");
+        return "503 Service Unavailable";
+    }
+    return focusStatusJson(motor.state(), out, cap) ? "200 OK" : nullptr;
+}
+
 esp_err_t getFocus(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    if (!started)
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"off\"}");
     char body[128];
-    if (!focusStatusJson(motor.state(), body, sizeof(body)))
-        return http::sendJson(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"internal\"}");
-    return http::sendJson(req, "200 OK", body);
+    return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
 esp_err_t postFocus(httpd_req_t *req)

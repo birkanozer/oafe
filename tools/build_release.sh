@@ -12,7 +12,8 @@
 # asset, e.g. the OAFE loader); "=combine <loader env>+<app env> <asset>" joins two images built above into the loader +
 # app image for a first ST-Link install (tools/robin_image.py combine, docs/loader-protocol.md).
 #
-# OAFE_RELEASE_TAG=vX.Y.Z (set by the workflow on a tag) must match firmware/link/src/core/Version.hpp.
+# OAFE_RELEASE_TAG=vX.Y.Z (set by the workflow on a tag) must match firmware/link/src/core/Version.hpp; only then are the
+# images official (-DOAFE_RELEASE).
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$root/tools/pio_env.sh"
@@ -40,8 +41,16 @@ cleanup
 git -C "$root" worktree add --detach "$export_dir" HEAD >/dev/null
 
 # The export has no .venv / .pio-core: this checkout's tools build it. PLATFORMIO_BUILD_FLAGS adds to every env's flags.
+# OAFE_RELEASE (the OFFICIAL flag, WiFi updates allowed) only for a tag build: a local try or a manual workflow run makes
+# custom images (no local config can be in the clean export either way), so nothing official exists that was not built
+# from a release tag.
 export PLATFORMIO_CORE_DIR="$root/.pio-core"
-export PLATFORMIO_BUILD_FLAGS="-DOAFE_RELEASE"
+if [ -n "${OAFE_RELEASE_TAG:-}" ]; then
+  export PLATFORMIO_BUILD_FLAGS="-DOAFE_RELEASE"
+else
+  export PLATFORMIO_BUILD_FLAGS=""
+  echo "build_release: no OAFE_RELEASE_TAG: custom images (the OFFICIAL flag is set only for a release tag)"
+fi
 rm -rf "$out"
 mkdir -p "$out"
 assets=()

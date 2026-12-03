@@ -1,15 +1,23 @@
 """Mock bridge for the wiki screenshots: serves app/ (argv[1]) on PORT, every /api the page reads, a WebSocket /ws
 answering LX200 like a Robin E3 (tracking M42, clock and site set; settings rows and step lists from lcd_render --xcl in
-argv[3], a file of `lcd_render --xcl` lines), and stars.jpg (a made-up star field) as the live view on PORT+1.
-Stdlib only. Started by tools/wiki_shots/run.sh."""
+argv[3], a file of `lcd_render --xcl` lines), and stars.jpg (a made-up star field) as the live view on PORT+1 (an
+MJPEG stream, the same frame twice a second). Stdlib only. Started by tools/wiki_shots/run.sh.
+
+Like the Link, /ws answers LX200 in text frames and pushes the subscribed topics' API bodies in binary frames
+(firmware/link/src/core/Push.hpp; MOCK_NOPUSH=1 in the environment: no pushes, the page's HTTP polls). A served tree
+with a headers.json ({path: [type, cache, etag]}, e.g. the Link's generated app_dist plus that file) is served with
+the Link's headers and 304s. GET /mockstats (not counted) tells the requests and connections the mock has seen per
+path and port, for a socket count."""
 import base64
 import datetime
 import hashlib
 import json
 import math
+import os
 import struct
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -20,24 +28,60 @@ STARS = (HERE / "stars.jpg").read_bytes()
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css",
          ".json": "application/json", ".png": "image/png"}
 
+HEADERS = json.loads((APP / "headers.json").read_text()) if (APP / "headers.json").is_file() else {}
+NOPUSH = os.environ.get("MOCK_NOPUSH") == "1"
+PUSH = {"info": "/api/info", "nets": "/api/wifi", "cam": "/api/cam", "ses": "/api/cam/session", "guide": "/api/guide",
+        "solve": "/api/cam/solve", "focus": "/api/focus", "af": "/api/focus/auto", "sd": "/api/sd", "cat": "/api/catalog"}
+STATS = {"requests": {}, "open": {}, "opened": {}, "peak": {}}
+STATS_LOCK = threading.Lock()
+
+
+def count(kind, key, d=1):
+    with STATS_LOCK:
+        m = STATS[kind]
+        m[key] = m.get(key, 0) + d
+        if kind == "open":
+            STATS["peak"][key] = max(STATS["peak"].get(key, 0), m[key])
+
 XCL, XCA = {}, {}
 for line in Path(sys.argv[3]).read_text().splitlines():
     k, body = line.split(" ", 1)
     (XCL if k.startswith("XCL") else XCA)[int(k[3:])] = body
 
+
+
+def fake_fits(w=320, h=240):
+    """A small 16-bit FITS like a session frame (BZERO 32768, ADU << 8): noise and a few stars, for the Files preview."""
+    cards = ["SIMPLE  =                    T", "BITPIX  =                   16", "NAXIS   =                    2",
+             "NAXIS1  = %20d" % w, "NAXIS2  = %20d" % h, "BZERO   =              32768.0", "END"]
+    head = "".join(c.ljust(80) for c in cards).ljust(2880).encode()
+    stars = [(37, 51, 120), (210, 90, 180), (150, 170, 90), (280, 30, 60), (90, 200, 140), (250, 210, 100)]
+    px = bytearray()
+    for y in range(h):
+        for x in range(w):
+            v = 70 + ((x * 7919 + y * 104729) % 13)
+            for sx, sy, a in stars:
+                d2 = (x - sx) ** 2 + (y - sy) ** 2
+                if d2 < 40:
+                    v += int(a * math.exp(-d2 / 4.0))
+            px += struct.pack(">h", (min(v, 255) << 8) - 32768)
+    return head + bytes(px).ljust((len(px) + 2879) // 2880 * 2880, b"\0")
+
+
+FITS = fake_fits()
 SES_ID = "20261201-204512_M42_10s_x12"
 hist = [[round(1.2 * math.sin(i / 4.0) + 0.3 * math.cos(i * 1.7), 2), round(0.8 * math.cos(i / 5.0) - 0.2 * math.sin(i * 1.3), 2)] for i in range(60)]
 API = {
-    "/api/info": {"version": "0.14.0", "ip": "192.168.4.1", "mode": 2, "ssid": "OAFE-Link", "defaultPass": False,
+    "/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2, "ssid": "OAFE-Link", "defaultPass": False,
                   "sta": "Phone Hotspot", "staIp": "172.20.10.4", "staRssi": -61, "join": "idle", "planes": False},
     "/api/wifi": {"nets": ["Phone Hotspot", "Home WiFi"], "max": 5},
     "/api/sd": {"present": True, "sizeMB": 30436, "freeMB": 28911, "busy": False, "check": {"state": "ok", "unstacked": 0}},
     "/api/catalog": {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes": 16100672, "internet": True,
                      "phase": "idle", "piece": 65536},
-    "/api/update": {"current": "0.16.0", "latest": "v0.16.0", "internet": True, "newer": False, "quiet": True, "phase": "idle",
+    "/api/update": {"current": "0.18.0", "latest": "v0.18.0", "internet": True, "newer": False, "quiet": True, "phase": "idle",
                     "channel": "stable", "official": True, "ahead": False},
-    "/api/robin/update": {"phase": "idle", "percent": 0, "robin": {"version": "0.16.0", "board": 3001, "official": True,
-                          "loader": True}, "available": "0.16.0", "card": "", "cardOfficial": False, "offer": "same",
+    "/api/robin/update": {"phase": "idle", "percent": 0, "robin": {"version": "0.18.0", "board": 3001, "official": True,
+                          "loader": True}, "available": "0.18.0", "card": "", "cardOfficial": False, "offer": "same",
                           "backup": "", "diff": [], "quiet": True, "internet": True, "restore": "", "restoreSet": 0,
                           "restoreSkipped": [], "bridgeOfficial": True, "channel": "stable"},
     "/api/robin/backups": {"files": ["robin-settings-20261201-213000.json", "robin-settings-20261115-201512.json"]},
@@ -55,6 +99,15 @@ API = {
                    "scale": 1.43, "calScale": 1.45, "history": hist, "rms": {"ra": 0.86, "dec": 0.61, "total": 1.05},
                    "last": {"dx": 0.4, "dy": -0.3, "raMs": 120, "decMs": 0, "stars": 9},
                    "set": {"aggrRa": 0.7, "aggrDec": 0.7, "minPx": 0.2, "maxMs": 2000, "decMode": "auto"}, "source": "loop", "step": 0},
+    "/api/sessions": {"sessions": [
+        {"id": SES_ID, "date": "20261201-204512", "target": "M42", "exp": 10, "count": 12, "frames": 12, "gain": 4,
+         "stack": "OAFE/STACK/%s_stack.jpg" % SES_ID, "fits": "OAFE/STACK/%s_stack.fits" % SES_ID, "running": False},
+        {"id": "20261130-221004_M31_20s_x30", "date": "20261130-221004", "target": "M31", "exp": 20, "count": 30,
+         "frames": 30, "gain": 8, "stack": "OAFE/STACK/20261130-221004_M31_20s_x30_stack.jpg",
+         "fits": "OAFE/STACK/20261130-221004_M31_20s_x30_stack.fits", "running": False},
+        {"id": "20261130-214512_DARK_20s_x10", "date": "20261130-214512", "target": "DARK", "exp": 20, "count": 10,
+         "frames": 10, "gain": 8, "stack": "OAFE/STACK/20261130-214512_DARK_20s_x10_stack.jpg", "fits": "",
+         "running": False}], "more": False},
     "/api/focus": {"pos": 2500, "max": 100000, "moving": False, "target": 2500, "backlash": 20},
     "/api/focus/auto": {"state": "done", "best": 2480, "samples": [[1500, 9.1], [1700, 7.4], [1900, 5.6], [2100, 4.2], [2300, 3.3],
                                                                    [2500, 3.0], [2700, 3.4], [2900, 4.4], [3100, 5.9], [3300, 7.6], [3500, 9.4]]},
@@ -129,6 +182,18 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def setup(self):
+        super().setup()
+        self.port = self.server.server_address[1]
+        count("open", self.port)
+        count("opened", self.port)
+
+    def finish(self):
+        try:
+            super().finish()
+        finally:
+            count("open", self.port, -1)
+
     def send(self, code, body, ctype):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -139,11 +204,20 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path, _, query = self.path.partition("?")
+        if path == "/mockstats":
+            with STATS_LOCK:
+                body = json.dumps(STATS).encode()
+            return self.send(200, body, "application/json")
+        count("requests", "%d %s" % (self.port, path))
+        if path == "/stream" and self.port == PORT + 1:
+            return self.mjpeg()
         if path == "/ws":
             try:
                 return self.ws()
             except OSError:  # the page navigated away
                 return
+        if path == "/api/cam/file" and ".fits" in query.lower():
+            return self.send(200, FITS, "application/fits")
         if path in ("/stream", "/api/cam/file"):
             return self.send(200, STARS, "image/jpeg")
         if path == "/fake":
@@ -165,13 +239,59 @@ class H(BaseHTTPRequestHandler):
             else:
                 STATE["overrides"].pop(api, None)
             return self.send(200, b"ok", "text/plain")
+        if path == "/api/files" and path not in STATE["overrides"]:  # GET /api/files?dir=...: a folder by its name
+            from urllib.parse import unquote
+            d = unquote(dict(p.split("=", 1) for p in query.split("&") if "=" in p).get("dir", ""))
+            if d == "OAFE/RAW":
+                es = [{"name": s["id"], "dir": True, "size": 0, "time": 0} for s in API["/api/sessions"]["sessions"]]
+            elif d.startswith("OAFE/RAW/"):
+                sid = d[9:]
+                es = [{"name": "session.txt", "dir": False, "size": 6120, "time": 1796165112}] + [
+                    {"name": "%s_%04d.fits" % (sid, k), "dir": False, "size": 9826560, "time": 1796165112 + 25 * k}
+                    for k in range(12, 0, -1)]
+            else:
+                es = [{"name": "OAE_%04d.jpg" % k, "dir": False, "size": 912384 + 1000 * k, "time": 1796164000 + 60 * k}
+                      for k in range(8, 0, -1)]
+            return self.send(200, json.dumps({"dir": d, "entries": es, "more": False}).encode(), "application/json")
         if path.startswith("/api/"):
             j = STATE["overrides"].get(path, API.get(path, {}))
             return self.send(200, json.dumps(j).encode(), "application/json")
         f = APP / ("index.html" if path == "/" else path.lstrip("/"))
         if not f.is_file() or APP not in f.resolve().parents:
             return self.send(404, b"not found", "text/plain")
+        h = HEADERS.get("/index.html" if path == "/" else path)
+        if h:  # the Link's headers: its type, Cache-Control, ETag and 304
+            if self.headers.get("If-None-Match") == h[2]:
+                self.send_response(304)
+                self.send_header("ETag", h[2])
+                self.send_header("Cache-Control", h[1])
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            body = f.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", h[0])
+            self.send_header("Cache-Control", h[1])
+            self.send_header("ETag", h[2])
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self.send(200, f.read_bytes(), TYPES.get(f.suffix, "application/octet-stream"))
+
+    def mjpeg(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=oaeframe")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            while True:
+                self.wfile.write(b"--oaeframe\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(STARS))
+                self.wfile.write(STARS + b"\r\n")
+                self.wfile.flush()
+                time.sleep(0.5)
+        except OSError:  # the page closed the stream
+            self.close_connection = True
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -188,6 +308,40 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.flush()
         r, w = self.rfile, self.wfile
+        wlock = threading.Lock()
+        sub = {"topics": set(), "sent": {}, "alive": True}
+
+        def frame(op, data):
+            with wlock:
+                n = len(data)
+                w.write(bytes([0x80 | op, n]) if n < 126 else bytes([0x80 | op, 126]) + struct.pack(">H", n))
+                w.write(data)
+                w.flush()
+
+        def pusher():  # as the Link: every second, each subscribed topic that changed or went 10 s unsent, one frame each
+            while sub["alive"]:
+                for t in sorted(sub["topics"]):
+                    api = PUSH.get(t)
+                    if not api:
+                        continue
+                    body = json.dumps(STATE["overrides"].get(api, API.get(api, {})))
+                    last = sub["sent"].get(t)
+                    if not last or last[0] != body or time.time() - last[1] >= 10:
+                        try:
+                            frame(2, (t + " " + body).encode())
+                        except (OSError, ValueError):
+                            return
+                        sub["sent"][t] = (body, time.time())
+                time.sleep(1)
+
+        if not NOPUSH:
+            threading.Thread(target=pusher, daemon=True).start()
+        try:
+            self.ws_loop(r, frame, sub)
+        finally:
+            sub["alive"] = False
+
+    def ws_loop(self, r, frame, sub):
         buf = ""
         while True:
             h = r.read(2)
@@ -204,15 +358,17 @@ class H(BaseHTTPRequestHandler):
                 return
             if op == 9:
                 continue
+            if op == 1 and data[:1] == b"{":  # a push subscription: "{push info,cam}"
+                text = data.decode("latin-1")
+                sub["topics"] = set(n for n in text[5:-1].replace(",", " ").split()) if text.startswith("{push") else set()
+                sub["sent"] = {}
+                continue
             buf += data.decode("latin-1")
             while "#" in buf:
                 j = buf.index("#")
                 cmd, buf = buf[: j + 1], buf[j + 1:]
                 cmd = cmd[cmd.index(":"):] if ":" in cmd else cmd
-                out = lx(cmd).encode("latin-1")
-                w.write(bytes([0x82, len(out)]) if len(out) < 126 else bytes([0x82, 126]) + struct.pack(">H", len(out)))
-                w.write(out)
-                w.flush()
+                frame(1, lx(cmd).encode("latin-1"))  # text, as the Link
 
 
 class Server(ThreadingHTTPServer):

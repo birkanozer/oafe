@@ -109,7 +109,7 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     void onSlewWest() override;
     void onSlewNorth() override;
     void onSlewSouth() override;
-    void onMoveStepper(oat::core::meade::MovementAxis axis, long steps) override;
+    bool onMoveStepper(oat::core::meade::MovementAxis axis, long steps) override;
     bool onHomeRa(int direction, const char *distancePayload) override;
     bool onHomeDec(int direction, const char *distancePayload) override;
 

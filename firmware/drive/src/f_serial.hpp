@@ -178,7 +178,17 @@ void processSerialData(Stream &port, SerialBuffer &buf)
                 buf.len            = 0;
                 LOG(DEBUG_SERIAL, "[SERIAL]: ReceivedCommand(%d chars): [%s]", inCmd.length(), inCmd.c_str());
 
+        #if OAFE_STM32
+                // :XNB# only from the Link's port: the loader listens on that UART alone, so from any other port it would
+                // only hold the board in the loader for 30 s with the motors off. Spaces dropped as the parser drops them.
+                String bare = inCmd;
+                bare.replace(" ", "");
+                const char *retVal = (&port != &BRIDGE_SERIAL_PORT && bare == ":XNB")
+                                         ? "0#"
+                                         : MeadeCommandProcessor::instance()->processCommand(inCmd);
+        #else
                 const char *retVal = MeadeCommandProcessor::instance()->processCommand(inCmd);
+        #endif
                 if (retVal[0] != '\0')
                 {
                     LOG(DEBUG_SERIAL, "[SERIAL]: RepliedWith:  [%s]", retVal);

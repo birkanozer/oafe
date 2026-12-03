@@ -6,6 +6,7 @@
 
     #include "UiMountAdapter.hpp"
     #include "inc/Globals.hpp"
+    #include "EPROMStore.hpp"
 
 void UiMountAdapter::begin()
 {
@@ -99,6 +100,7 @@ void UiMountAdapter::fill(core::MountSnapshot &s)
     s.timeSet         = _mount.isTimeSet();
     s.rebooted        = _rebooted;
     s.synced          = _synced;
+    s.unsaved         = EEPROMStore::unsaved();
     s.faultCode       = _mount.driverFault();
     s.supplyVoltage   = _mount.supplyVoltage();
     #if SUPPLY_SENSE == 1

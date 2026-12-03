@@ -17,7 +17,7 @@ APP = ROOT / "app"
 WIKI = ROOT / "docs" / "wiki" / "Field-Reference.md"
 
 PAGES = {"status": "Status", "menu": "Main menu", "start": "Easy start", "point": "Point", "adjust": "Adjust",
-         "camera": "Camera", "settings": "Settings"}
+         "camera": "Camera", "files": "Files", "settings": "Settings"}
 # Names for the few controls whose label is built by the page (no data-t), and blocks that start a section of their own.
 NAMES = {"help_stState": "State (big line)", "help_stFlags": "Synced / Target line", "help_mTrack": "Track here / Stop tracking",
          "help_adTabs": "Axis tabs", "help_adSteps": "Step sizes", "help_afPlot": "Autofocus curve", "help_pad": "N / S / E / W pad",

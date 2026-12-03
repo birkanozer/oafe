@@ -1255,12 +1255,19 @@ void MeadeCommandProcessor::onSlewSouth()
     _mount->startSlewing(SOUTH);
 }
 
-void MeadeCommandProcessor::onMoveStepper(oat::core::meade::MovementAxis axis, long steps)
+bool MeadeCommandProcessor::onMoveStepper(oat::core::meade::MovementAxis axis, long steps)
 {
     LOG(DEBUG_MEADE, "[MEADE]: MoveStepper: %l steps on axis %d", steps, static_cast<int>(axis));
     switch (axis)
     {
         case oat::core::meade::MovementAxis::Ra:
+#if OAFE_STM32
+            if (!_mount->raStepMoveAllowed(steps))
+            {
+                LOG(DEBUG_MEADE, "[MEADE]: MoveStepper: RA past its limit, refused");
+                return false;
+            }
+#endif
             _mount->moveStepperBy(RA_STEPS, steps);
             break;
         case oat::core::meade::MovementAxis::Dec:
@@ -1276,6 +1283,7 @@ void MeadeCommandProcessor::onMoveStepper(oat::core::meade::MovementAxis axis, l
             _mount->moveStepperBy(FOCUS_STEPS, steps);
             break;
     }
+    return true;
 }
 
 bool MeadeCommandProcessor::onHomeRa(int direction, const char *distancePayload)

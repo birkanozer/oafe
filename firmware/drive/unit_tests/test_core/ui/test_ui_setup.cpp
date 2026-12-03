@@ -181,6 +181,16 @@ TEST(UiSetupTest, SystemPageAndSplash)
     EXPECT_TRUE(selected(u, "System"));  // back on its row
     EXPECT_EQ(0, u.c.violations);
 
+    Ui r;  // after a watchdog reset: the REBOOTED page, and no splash behind it
+    r.ui.setFirmware("0.17.0", "MKS Robin E3", true);
+    r.m.rebooted = true;
+    r.m.timeSet = r.m.dateSet = false;
+    r.tick();
+    EXPECT_TRUE(r.drew("REBOOTED - SET TIME"));
+    r.hold();  // back to the status screen within the splash time
+    EXPECT_FALSE(r.drew("OAFE"));
+    EXPECT_TRUE(r.inv("REBOOTED - SET TIME"));  // its warning bar
+
     Ui o;
     o.ui.setFirmware("0.17.0", "MKS Robin E3", true);
     o.tick();

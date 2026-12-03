@@ -38,6 +38,7 @@
 namespace bridge::catalog
 {
 esp_err_t getCatalog(httpd_req_t *req);   // GET /api/catalog
+const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/catalog's body, its status line
 esp_err_t postCatalog(httpd_req_t *req);  // POST /api/catalog
 esp_err_t postUpload(httpd_req_t *req);   // POST /api/catalog/upload
 void tick(uint32_t nowMs, bool online);   // loop task, every pass: starts (again) a build the user asked for

@@ -38,6 +38,11 @@ void EEPROMStore::initialize()
 void EEPROMStore::service(bool mountIdle)
 {
 }
+
+bool EEPROMStore::unsaved()
+{
+    return false;
+}
     #endif
 
 // Update the given location with the given value
@@ -139,6 +144,7 @@ uint8_t EEPROMStore::read(uint8_t location)
 #include <Wire.h>
 #include "core/storage/I2cEeprom.hpp"
 #include "core/storage/FlashCommit.hpp"
+#include "core/storage/FlashPageMove.hpp"
 
 namespace {
 struct WireBus
@@ -170,6 +176,57 @@ bool busFailed    = false;
 // service(), with the mount idle (core/storage/FlashCommit.hpp). EEPROM.read()/update() would refill the copy from
 // flash or erase per byte, so they are not used.
 core::FlashCommit flashCommit;
+
+// Writes the RAM copy to the flash page. The F103RC boards stamp the sentinel first (core/storage/FlashPageMove.hpp):
+// it is the page's last byte, programmed last, so only a complete flush leaves it set.
+void flushPage()
+{
+    #if defined(STM32F1xx) && defined(FLASH_BASE_ADDRESS)
+    eeprom_buffered_write_byte(core::FlashPageMove::kSentinelAt, core::FlashPageMove::kSentinel);
+    #endif
+    eeprom_buffer_flush();
+}
+
+    #if defined(STM32F1xx) && defined(FLASH_BASE_ADDRESS)
+static_assert(FLASH_BASE_ADDRESS == core::FlashPageMove::kNewPage, "F103 settings page: core/storage/FlashPageMove.hpp");
+static_assert(E2END == core::FlashPageMove::kSentinelAt, "the sentinel is the emulation page's last byte");
+
+// Reads flash that may not exist (the old page sits above the F103RC's specified 256 KB): with FAULTMASK set (priority
+// -1) and CCR.BFHFNMIGN, a data bus fault on the load is ignored instead of taken, and BFSR says whether one happened.
+bool probeRead(uint32_t addr, uint8_t *out, size_t n)
+{
+    const uint32_t ccr = SCB->CCR;
+    SCB->CFSR          = SCB_CFSR_BUSFAULTSR_Msk;  // write-one-to-clear
+    __disable_fault_irq();
+    SCB->CCR = ccr | SCB_CCR_BFHFNMIGN_Msk;
+    __DSB();
+    __ISB();
+    for (size_t i = 0; i < n; i++)
+        out[i] = reinterpret_cast<const volatile uint8_t *>(addr)[i];
+    __DSB();
+    const bool fault = (SCB->CFSR & SCB_CFSR_BUSFAULTSR_Msk) != 0;
+    SCB->CCR         = ccr;
+    __ISB();
+    __enable_fault_irq();
+    SCB->CFSR = SCB_CFSR_BUSFAULTSR_Msk;
+    return !fault;
+}
+
+// Once, at boot: settings saved by an older image in STM32duino's old default page move into the pinned page
+// (core/storage/FlashPageMove.hpp). The old page is only read.
+void moveOldFlashPage()
+{
+    uint8_t old[core::FlashPageMove::kBytesUsed];
+    const bool readable = probeRead(core::FlashPageMove::kOldPage, old, sizeof old);
+    const uint8_t *now = reinterpret_cast<const uint8_t *>(FLASH_BASE_ADDRESS);
+    if (!core::FlashPageMove::shouldMove(now, now[core::FlashPageMove::kSentinelAt], readable ? old : nullptr))
+        return;
+    for (uint16_t i = 0; i < sizeof old; i++)
+        eeprom_buffered_write_byte(i, old[i]);
+    flushPage();  // at boot, before anything moves; a power cut here leaves the sentinel erased: moved again next boot
+    LOG(DEBUG_EEPROM, "[EEPROM]: STM32: settings moved from the old flash page");
+}
+    #endif
 }  // namespace
 
 void EEPROMStore::initialize()
@@ -182,7 +239,12 @@ void EEPROMStore::initialize()
 #endif
     (void) EEPROM;  // the core's object stays unused: the buffered calls below replace it
     if (!useI2cEeprom)
+    {
         eeprom_buffer_fill();
+    #if defined(STM32F1xx) && defined(FLASH_BASE_ADDRESS)
+        moveOldFlashPage();
+    #endif
+    }
     LOG(DEBUG_EEPROM, "[EEPROM]: STM32: Using %s", useI2cEeprom ? "AT24C32 (I2C)" : "flash emulation");
 
     displayContents();
@@ -192,9 +254,14 @@ void EEPROMStore::service(bool mountIdle)
 {
     if (useI2cEeprom || !flashCommit.due(millis(), mountIdle))
         return;
-    eeprom_buffer_flush();  // one erase + program for every byte changed since the last flush
+    flushPage();  // one erase + program for every byte changed since the last flush
     flashCommit.flushed();
     LOG(DEBUG_EEPROM, "[EEPROM]: STM32: flash copy written");
+}
+
+bool EEPROMStore::unsaved()
+{
+    return !useI2cEeprom && flashCommit.pending();
 }
 
 void EEPROMStore::update(uint8_t location, uint8_t value)

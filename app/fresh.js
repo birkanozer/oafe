@@ -1,5 +1,6 @@
 // Page freshness after a Link update. index.html is revalidated on every open (no-cache + ETag: a 304 of a few bytes)
-// and the script, style and language files have content-hashed names, so a normal open already gets the Link's page.
+// and holds the script and the style inline (the language files have content-hashed names), so a normal open already
+// gets the Link's page.
 // This is the second guard, for a shell the browser kept anyway (the back/forward cache, or an earlier build of the
 // v0.17.0 beta work, which cached index.html 7 days): the build writes its page fingerprint over PAGE below (firmware/link/tools/app_bundle.py) and
 // GET /api/info reports the Link's as "page"; when they differ the shell files are fetched again (cache: "reload"
@@ -12,7 +13,9 @@ import { S, on } from "./ui.js";
 
 export const PAGE = "@PAGE_FINGERPRINT@";
 const MARK = "oae-page-reload";
-const SHELL = ["/", "/index.html"]; // must refresh; manifest.json and the icon are refreshed if they come
+// The URL this tab will reload: "/" and "/index.html" are the same file on the Link (the whole page, ~94 KB), so only
+// that one is fetched again. manifest.json and the icon are refreshed if they come.
+const shell = () => (location.pathname === "/index.html" ? "/index.html" : "/");
 const EXTRA = ["/manifest.json", "/icon-180.png"];
 const RETRY_MS = [700, 2000];
 const FETCH_MS = 6000; // a request the Link never answers (all connections busy) counts as failed
@@ -56,8 +59,7 @@ async function check() {
   if (act === "fresh" && tried) sessionStorage.removeItem(MARK);
   if (act !== "reload") return;
   busy = true;
-  let ok = true;
-  for (const u of SHELL) ok = (await refetch(u, RETRY_MS.length + 1)) && ok;
+  const ok = await refetch(shell(), RETRY_MS.length + 1);
   for (const u of EXTRA) await refetch(u, 1);
   busy = false;
   if (!ok) {

@@ -20,6 +20,7 @@
 #include "hw/Catalog.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Guide.hpp"
+#include "hw/Mem.hpp"
 #include "hw/Optics.hpp"
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
@@ -31,7 +32,7 @@ namespace
 {
 constexpr int kW = 2556, kH = 1920;  // the RAW frame (hw/Session)
 constexpr uint32_t kStack = 12288;
-constexpr size_t kIoBytes = 4096;
+constexpr size_t kIoBytes = kMemCatalogIo;
 
 enum class Kind : uint8_t
 {
@@ -206,7 +207,12 @@ bool catJob(void *p)
                         : nullptr;
     constexpr int kMaxTiles = 2000;
     auto *tiles = static_cast<CatTile *>(heap_caps_malloc(sizeof(CatTile) * kMaxTiles, MALLOC_CAP_SPIRAM));
-    ok = ok && bands && tiles && std::fseek(f, static_cast<long>(catBandsOffset()), SEEK_SET) == 0;
+    if (ok && (!bands || !tiles))
+    {
+        j->error = "lowmem";
+        ok       = false;
+    }
+    ok = ok && std::fseek(f, static_cast<long>(catBandsOffset()), SEEK_SET) == 0;
     for (uint32_t b = 0; ok && b < cf.bands; ++b)
     {
         ok       = std::fread(j->io, 1, 8, f) == 8;
@@ -240,7 +246,7 @@ bool catJob(void *p)
                 if (j->count >= j->cap)
                 {
                     ok       = false;
-                    j->error = "memory";
+                    j->error = "catstars";  // more stars in the cone than the room sized for it
                     break;
                 }
                 j->out[j->count++] = catDecode(cf, bands, tiles[t], j->io + kCatStarBytes * k);
@@ -371,7 +377,7 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame)
     const int capCat = static_cast<int>(std::fmin(cfg::kSolveMaxCatStars, 1.5 * PI * rr * rr * cfg::kSolveDensity + 2000));
     auto *cat = static_cast<CatStar *>(heap_caps_malloc(sizeof(CatStar) * capCat, MALLOC_CAP_SPIRAM));
     auto *io  = static_cast<uint8_t *>(heap_caps_malloc(kIoBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-    CatJob cj{hint, rr, cat, capCat, 0, io, "memory"};
+    CatJob cj{hint, rr, cat, capCat, 0, io, cat && io ? "catalog" : "lowmem"};  // the job sets its own error
     const bool loaded = cat && io && sd::job(catJob, &cj);
     heap_caps_free(io);
     if (!loaded)
@@ -481,13 +487,14 @@ const char *turnRa(double angle, double lat)
     long raSteps = 0, trkSteps = 0;
     if (!command(":XCA0#", r, sizeof(r)) || !lxParseStepsPerDeg(r, std::strlen(r), spd))
         return stopped() ? "stopped" : "move";
-    // Where the RA axis is now: the firmware does not check a step move against its RA limits, so the bridge does.
+    // Where the RA axis is now: a v0.17 Drive does not check a step move against its RA limits, so the bridge does.
     if (!command(":GX#", r, sizeof(r)) || !lxParseGx(r, std::strlen(r), raSteps, trkSteps) ||
         !command(":XGT#", r, sizeof(r)) || !lxParseTrackingSpeed(r, std::strlen(r), trkSpeed))
         return stopped() ? "stopped" : "move";
     const double axisH = raAxisHours(raSteps, spd, trkSteps, trkSpeed, lat);
     // The Robin's own ring end (its raphys setting, the user's, kept across updates) when it is shorter than the
-    // bridge's compile-time mirror: the firmware does not check a step move, so this is the only guard.
+    // bridge's compile-time mirror. A v0.18 Drive checks a step move itself (it answers 0, reported as `move`); against
+    // a v0.17 Drive, which does not, this is the only guard.
     double ringH = cfg::kRaPhysicalLimitH, robinH = 0;
     char q[16];
     std::snprintf(q, sizeof(q), ":XCL%d#", robinfw::kRaPhysRowId);
@@ -685,6 +692,8 @@ void run(void *)
             const char *e = solveOnce(j, now, rot, jd);
             setState(e ? SolveState::Failed : SolveState::Done, e);
         }
+        if (j.kind != Kind::Sync && j.kind != Kind::Alt)
+            mem::log("solve end");
         portENTER_CRITICAL(&lock);
         running = false;
         stopReq = false;
@@ -880,17 +889,20 @@ void noReply()
         xSemaphoreGive(cmdSem);
 }
 
+const char *statusBody(char *out, size_t cap)
+{
+    portENTER_CRITICAL(&lock);
+    const SolveStatus s = st;
+    portEXIT_CRITICAL(&lock);
+    return solveStatusJson(s, out, cap) ? "200 OK" : nullptr;
+}
+
 esp_err_t getSolve(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    portENTER_CRITICAL(&lock);
-    const SolveStatus s = st;
-    portEXIT_CRITICAL(&lock);
     char body[600];
-    if (!solveStatusJson(s, body, sizeof(body)))
-        return http::sendJson(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"internal\"}");
-    return http::sendJson(req, "200 OK", body);
+    return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
 esp_err_t postSolve(httpd_req_t *req)
@@ -975,6 +987,11 @@ esp_err_t postSolve(httpd_req_t *req)
         // The stat waits behind session frame writes: only when no session runs (the task reports it otherwise).
         if (!session::busy() && !catalogPresent())
             return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocatalog\"}");
+        // Loose totals (core/MemBudget): the catalog stars at their cap and one DMA block, and the RAW exposure's PSRAM
+        // from the live view; PSRAM unchecked while a catalog build runs (it steps aside: mem::refusal).
+        if (mem::refusal("solve", memNeedCatalog(static_cast<uint32_t>(sizeof(CatStar) * cfg::kSolveMaxCatStars))) ||
+            (camera && mem::refusal("solve exposure", memNeedRaw(kMemBinned))))
+            return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
     }
     if (!queue(j))
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");

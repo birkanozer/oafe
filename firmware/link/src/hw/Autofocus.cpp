@@ -9,6 +9,7 @@
 #include <freertos/task.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -16,6 +17,7 @@
 #include "core/Autofocus.hpp"
 #include "hw/Cam.hpp"
 #include "hw/Focus.hpp"
+#include "hw/Mem.hpp"
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
 #include "net/Http.hpp"
@@ -307,6 +309,7 @@ void run(void *)
     {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         sweep();
+        mem::log("autofocus end");
     }
 }
 }  // namespace
@@ -343,12 +346,13 @@ bool running()
     return st == AfState::Running;
 }
 
-esp_err_t getAuto(httpd_req_t *req)
+const char *statusBody(char *out, size_t cap)
 {
-    if (!http::requestAllowed(req, false))
-        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     if (!started)
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"off\"}");
+    {
+        std::snprintf(out, cap, "{\"ok\":false,\"error\":\"off\"}");
+        return "503 Service Unavailable";
+    }
     AfSample copy[cfg::kAfMaxSamples];
     AfStatus s{};
     {
@@ -356,10 +360,15 @@ esp_err_t getAuto(httpd_req_t *req)
         std::memcpy(copy, samples, sizeof(AfSample) * static_cast<size_t>(count));
         s = AfStatus{st, copy, count, hasBest, best, err};
     }
+    return afStatusJson(s, out, cap) ? "200 OK" : nullptr;
+}
+
+esp_err_t getAuto(httpd_req_t *req)
+{
+    if (!http::requestAllowed(req, false))
+        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     char body[1024];  // the largest sweep fits (core test StatusJsonFitsTheLargestSweep)
-    if (!afStatusJson(s, body, sizeof(body)))
-        return http::sendJson(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"internal\"}");
-    return http::sendJson(req, "200 OK", body);
+    return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
 esp_err_t postAuto(httpd_req_t *req)

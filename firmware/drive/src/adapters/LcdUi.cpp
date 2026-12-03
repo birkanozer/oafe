@@ -309,6 +309,13 @@ void lcdUiUpdate()
             if (a.kind == Kind::Stop)
                 level.abort();
     #endif
+            // The Adjust page's RA step: not past the RA limits, as :MXr. Only the knob's moves: a level run's RA homing
+            // (applyLevel) starts before the home reference is known, so it must not be held to the limits.
+            if (a.kind == Kind::MoveSteps && a.b == 0 && !mount.raStepMoveAllowed(a.a))
+            {
+                knob.beep(Kind::BeepError);  // refused: the error beep, nothing moves
+                continue;
+            }
             adapter.apply(a);
         }
     }

@@ -1,4 +1,4 @@
-# PlatformIO pre-script: builds the phone page from app/ (tools/app_bundle.py: one bundled script, content-hashed names,
+# PlatformIO pre-script: builds the phone page from app/ (tools/app_bundle.py: index.html with the bundled script and CSS inline, hashed language files,
 # gzip, ETags) and writes $BUILD_DIR/generated/app_assets.hpp, a table {path, content type, gzip bytes, ETag,
 # Cache-Control} plus kPageFingerprint that net/Http.cpp serves from flash. A plain copy of the served tree goes to
 # $BUILD_DIR/generated/app_dist/ (local checks: tools/wiki_shots/serve.py can serve it). Runs on every build; the header

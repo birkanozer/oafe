@@ -66,6 +66,7 @@ softer stop. Settings > Motors > Mode (Stealth or Spread) and Hold change some o
 | No live view | One viewer at a time: close the page on another phone. It pauses during a session and while the guider takes its own exposures. **Retry** restarts it. |
 | Stars do not show | Auto exposure and auto gain off, about 1 s exposure, gain up. Check focus. |
 | Session "Overexposed" | Shorter exposure or less gain. |
+| "not enough memory on the Link" | A session, stack, plate solve or guide loop found too little free memory and did not start, or ran out part way (the RAW frame setup, the stack buffers, the star catalog load); frames already on the card stay and can be re-stacked later. Wait for a download or update to finish and try again; if it keeps coming, restart the Link and send the USB console's `log` (its `heap ...` lines) with an issue. |
 | Solve says "too few stars" | Longer exposure, a richer field (Milky Way), correct optics preset (pixel scale). Needs the star catalog on the card. |
 | Solve says "set up the telescope and a preset first" | The Link has no pixel scale yet: set up the telescope and a preset in use in Settings > Optics ([Camera and Imaging](Camera-and-Imaging#telescope-and-optics)). |
 | Solve takes long the first time | It searches the whole scale range once; after a good solve it stores the scale and is fast. **Use measured** fixes the camera lens focal length. |

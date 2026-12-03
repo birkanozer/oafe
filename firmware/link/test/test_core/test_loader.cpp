@@ -194,6 +194,23 @@ TEST(LoaderImage, HeaderRoundTripAndChecks)
     EXPECT_EQ(checkImage(pre.data(), pre.size(), t, h), Check::Ok);
 }
 
+// The initial stack must lie in the board's own SRAM: 48 KB (up to 0x2000C000) on the Robin E3's F103RC.
+TEST(LoaderImage, StackInsideTheBoardsRam)
+{
+    uint8_t v[8];
+    wr32(&v[4], kApp + 0x301u);
+    wr32(&v[0], 0x2000C000u);  // the F103RC's RAM end, as the robin_e3 app is linked
+    EXPECT_TRUE(vectorsOk(v, kApp, 4096, kBoard));
+    wr32(&v[0], 0x2000C004u);
+    EXPECT_FALSE(vectorsOk(v, kApp, 4096, kBoard));
+    EXPECT_TRUE(vectorsOk(v, kApp, 4096, 3003));  // a 128 KB board
+    wr32(&v[0], 0x20020004u);
+    EXPECT_FALSE(vectorsOk(v, kApp, 4096, 3003));
+    wr32(&v[0], 0x20000000u);
+    EXPECT_FALSE(vectorsOk(v, kApp, 4096, kBoard));
+    EXPECT_EQ(ramEnd(kBoard), 0x2000C000u);
+}
+
 // The loader + app image for the first ST-Link install is never an app image: offset 0x200 is inside the loader and its
 // vectors point at the loader.
 TEST(LoaderImage, CombinedImageRefused)
@@ -451,6 +468,40 @@ TEST(LoaderSession, WholeUpdateWithLostFrames)
     auto inFlash = std::vector<uint8_t>(f.mem.begin() + (kApp - kBase), f.mem.begin() + (kApp - kBase) + img.size());
     wr32(&inFlash[kCommitAt], kErasedWord);
     EXPECT_EQ(inFlash, img);
+}
+
+// A lost BOOT (or every reply to it) after the acknowledged COMMIT is not a failure: the app is committed and the loader
+// starts it after its idle timeout; a retry with HELLOs would only meet the new app and report "nosync".
+TEST(LoaderSession, LostBootAfterCommitStillEndsDone)
+{
+    auto img  = makeImage(kSmallLen, "0.16.0", kBoard, 9);
+    int total = 0;
+    {
+        FakeFlash f;
+        install(f, makeImage(12288, "0.15.0", kBoard, 3), true);
+        Device d(f, kLayout, "1.0.0", Reason::Requested);
+        Link l;
+        Host h(l);
+        l.dev        = &d;
+        uint32_t now = 0;
+        h.begin(img.data(), img.size(), kSigSmall, kBoard, now);
+        ASSERT_EQ(run(h, l, now), Host::Phase::Done);
+        total = l.sent;  // the last frame is the BOOT
+    }
+    FakeFlash f;
+    install(f, makeImage(12288, "0.15.0", kBoard, 3), true);
+    Device d(f, kLayout, "1.0.0", Reason::Requested);
+    Link l;
+    Host h(l);
+    l.dev = &d;
+    for (int i = total - 1; i < total + 20; ++i)
+        l.drop.push_back(i);  // the BOOT and every resend of it
+    uint32_t now = 0;
+    h.begin(img.data(), img.size(), kSigSmall, kBoard, now);
+    EXPECT_EQ(run(h, l, now), Host::Phase::Done) << (h.error() ? h.error() : "");
+    EXPECT_GT(l.sent, total);  // it did resend the BOOT first
+    EXPECT_FALSE(d.bootNow());
+    EXPECT_EQ(checkApp(f, kLayout), AppState::Committed);
 }
 
 TEST(LoaderSession, HostRefusesWrongBoardBeforeStart)

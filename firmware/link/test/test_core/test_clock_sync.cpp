@@ -281,6 +281,12 @@ TEST(ClockSyncTest, ParseXuSync)
     ASSERT_TRUE(bridge::parseXuSync("0,0,0,0,0", std::strlen("0,0,0,0,0"), st, sync));
     EXPECT_EQ(st, 0);
     EXPECT_FALSE(sync);
+    const char *xu13 = "1,1,1,1,0,0,0,00000,11000,0,0,0,1#";  // a v0.18 Drive: the unsaved field appended
+    ASSERT_TRUE(bridge::parseXuSync(xu13, std::strlen(xu13), st, sync));
+    EXPECT_TRUE(sync);
+    bool d = false, t = false;
+    ASSERT_TRUE(bridge::parseXuClock(xu13, std::strlen(xu13), d, t));
+    EXPECT_TRUE(d && t);
     EXPECT_FALSE(bridge::parseXuSync("0,0,0,2,0", std::strlen("0,0,0,2,0"), st, sync));
     EXPECT_FALSE(bridge::parseXuSync("0,0,0", std::strlen("0,0,0"), st, sync));
     EXPECT_FALSE(bridge::parseXuSync("#", std::strlen("#"), st, sync));

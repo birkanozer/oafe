@@ -43,5 +43,8 @@ void stop(const char *error);  // any task, never waits: nullptr = idle (the use
 bool running();                // any task, never waits (a flag kept at each unlock, false once stop() was called)
 
 esp_err_t getGuide(httpd_req_t *req);   // GET /api/guide (registered by http::begin())
+// httpd task: GET /api/guide's body and its status line; nullptr when it could not be built, or (wait false) the
+// guide task holds the state this moment (the push asks again next round).
+const char *statusBody(char *out, size_t cap, bool wait = true);
 esp_err_t postGuide(httpd_req_t *req);  // POST /api/guide
 }  // namespace bridge::guide

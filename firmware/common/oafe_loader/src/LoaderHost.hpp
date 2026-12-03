@@ -11,7 +11,7 @@
 // Order: HELLO (repeated every helloEveryMs until the loader answers: after :XNB#, or while the user power-cycles the
 // controller), START (checks the header and erases the image's range: the old app is gone from here), WRITE from the
 // second page to the end and the first page (vectors + header) last, VERIFY (the loader checks the header CRC), COMMIT,
-// BOOT.
+// BOOT. A BOOT that gets no reply after the retries still ends Done (the image was committed; the loader starts it).
 namespace oafe::ldr
 {
 struct HostPort

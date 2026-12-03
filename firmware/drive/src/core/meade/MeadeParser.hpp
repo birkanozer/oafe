@@ -662,8 +662,9 @@ class IMeadeMovementHandlers
     virtual void onSlewNorth() = 0;
     /** @brief `:Ms#` — begin continuous slew south. */
     virtual void onSlewSouth() = 0;
-    /** @brief `:MX<axis><steps>#` — move a stepper by raw step count. */
-    virtual void onMoveStepper(MovementAxis axis, long steps) = 0;
+    /** @brief `:MX<axis><steps>#` — move a stepper by raw step count. False: refused (OAFE: an RA move past the RA
+     * limits), the reply is then `0`. */
+    virtual bool onMoveStepper(MovementAxis axis, long steps) = 0;
     /**
      * @brief `:MHR<R|L>[degrees]#` — search for the RA Hall-sensor home.
      * @param direction `+1` for L, `-1` for R.

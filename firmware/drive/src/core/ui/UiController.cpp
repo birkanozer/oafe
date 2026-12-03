@@ -693,7 +693,9 @@ TextId UiController::warning() const
             return TextId::AlertDateTime;
         return _m.dateSet ? TextId::AlertTime : TextId::AlertDate;
     }
-    return _low ? TextId::AlertBelowMinAlt : TextId::Count;
+    if (_low)
+        return TextId::AlertBelowMinAlt;
+    return _m.unsaved ? TextId::AlertNotSaved : TextId::Count;
 }
 
 bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)

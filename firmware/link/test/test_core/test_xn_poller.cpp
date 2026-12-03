@@ -171,6 +171,8 @@ TEST(XnTest, ParseXuState)
     uint8_t st = 9;
     EXPECT_TRUE(parseXuState("2,1,1,1,0,0,0,00000,11110,1,45296,-163800#", 42, st));
     EXPECT_EQ(st, 2);
+    EXPECT_TRUE(parseXuState("3,1,1,1,0,0,0,00000,11110,1,45296,-163800,1#", 44, st));  // v0.18: field 13 appended
+    EXPECT_EQ(st, 3);
     const char *idle = "0,0,0,0,1,0,0,00000,11111,0,0,0#";
     EXPECT_TRUE(parseXuState(idle, std::strlen(idle), st));
     EXPECT_EQ(st, 0);

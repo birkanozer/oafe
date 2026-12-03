@@ -3,6 +3,7 @@
 // The live view takes one viewer only, so the stream is closed whenever this page is left or hidden.
 import { t, errText } from "./text.js";
 import { $, S, on, el, getJson, postJson } from "./ui.js";
+import { pushed, wantPush } from "./push.js";
 
 let cam = null, streaming = false, timer = 0, ses = null, sesShown = "";
 const img = $("camImg");
@@ -60,7 +61,7 @@ function renderSession() {
   }
 }
 
-// Download links for the last session's files, full size from the card (GET /api/cam/file).
+// Download links for the last session's files, full size from the card (GET /api/cam/file, always an attachment).
 let filesKey = "";
 function renderFiles() {
   const id = ses.id, n = ses.done, end = ses.state === "done" || ses.state === "failed";
@@ -74,7 +75,7 @@ function renderFiles() {
     const a = document.createElement("a");
     a.href = "/api/cam/file?path=" + encodeURIComponent(path);
     a.textContent = label;
-    if (!path.endsWith(".jpg")) a.download = path.split("/").pop();
+    a.download = path.split("/").pop(); // saved to the phone, never opened in place of the page
     parent.append(a);
   };
   if (ses.stack) link(ses.stack, t("sesStackJpg"));
@@ -176,20 +177,27 @@ $("camShot").onclick = async () => {
   render();
 };
 
+// A new status (the 3 s poll, or the Link's push while this page is open).
+function update(c, s2) {
+  const wasRunning = sesRunning();
+  if (c) cam = c;
+  if (s2) ses = s2;
+  render();
+  renderSession();
+  if (wasRunning && !sesRunning()) startStream(); // the live view is back after the exposures
+}
+on("push:cam", (c) => update(c, null));
+on("push:ses", (s2) => update(null, s2));
 on("page", (p) => {
   clearInterval(timer);
+  wantPush("cam", p === "camera");
+  wantPush("ses", p === "camera");
   if (p !== "camera") return stopStream();
   $("camMsg").textContent = "";
   load();
   timer = setInterval(async () => {
-    if (document.hidden) return;
-    const [c, s2] = await Promise.all([getJson("/api/cam"), getJson("/api/cam/session")]);
-    const wasRunning = sesRunning();
-    if (c) cam = c;
-    if (s2) ses = s2;
-    render();
-    renderSession();
-    if (wasRunning && !sesRunning()) startStream(); // the live view is back after the exposures
+    if (document.hidden || (pushed("cam") && pushed("ses"))) return;
+    update(...(await Promise.all([getJson("/api/cam"), getJson("/api/cam/session")])));
   }, 3000);
 });
 // The guide loop holds the camera (RAW exposures): no live view meanwhile, back after it.

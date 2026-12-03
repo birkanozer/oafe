@@ -10,6 +10,7 @@
 - [Drive LCD Guide](Drive-LCD-Guide)
 - [Link and Phone Guide](Link-and-Phone-Guide)
 - [Camera and Imaging](Camera-and-Imaging)
+- [Files and Sessions](Files-and-Sessions)
 - [Star Catalog](Star-Catalog)
 - [Field Reference](Field-Reference)
 - [Updates](Updates)

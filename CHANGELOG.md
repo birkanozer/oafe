@@ -7,6 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.18.0-beta.1] - 2026-12-03
+
+> **Update notes:** Install this beta over the air from v0.17.0 (Settings > Update). The Link must be on the **Beta**
+> channel to see a beta. The Link updates first, then offers the Drive update. A v0.17 page cached on your phone
+> reloads by itself after the Link update. A Drive board without an answering AT24C32 EEPROM moves its settings once
+> to the new flash page on the first boot of the new image.
+
+### Added
+
+- **Files page on the phone** (Main menu > Files, or the Camera page's "All sessions and files on the card"): every
+  imaging session on the SD card, newest first, with date, target, frames, exposure, gain and whether it is stacked;
+  open one for its full-size stack, frames, downloads and delete. A plain browser of OAFE/RAW, OAFE/STACK, OAFE/DARK,
+  DCIM, OAFE/BACKUP and OAFE/FIRMWARE: size, date, view, download, delete with a confirm, no upload; JPEG and FITS
+  previews at full size. Link: `GET /api/files`, `GET /api/sessions`, `POST /api/files` (delete), served by one worker
+  task off the web server so a STOP never waits for the card, and refused in a folder being written.
+- **"Not enough memory on the Link"** (`lowmem`) instead of a run failing half way: sessions, stacks, plate solves
+  and guide loops check memory before they start. The USB console `log` and each session.txt show the heap at every
+  step. The catalog star cap has its own message (`catstars`).
+- `:XU#` has a 13th field `unsaved`: a settings change still waits for the flash write on a board without an I2C
+  EEPROM; the LCD shows NOT SAVED YET and the phone page shows a banner.
+
+### Changed
+
+- **The phone page is one file:** index.html carries the page script and style (language files stay separate and load
+  on demand), so opening the page takes fewer requests and connections on the Link.
+- **The page no longer polls the Link over HTTP.** Status, camera, imaging session, guiding, plate solve, focus,
+  autofocus, SD card, catalog and saved networks come as pushes over the page's WebSocket, only for what the open page
+  shows and only when they change (Camera page idle: about 112 requests in 2 minutes before, none now). Update
+  progress still polls; an older page or Link falls back to the polls.
+- Session files (stack JPEG, stack FITS, session.txt, RAW frames) save to the phone instead of opening in place of the
+  page; `/api/cam/file` always answers as an attachment.
+- Phone page: the **?** help buttons are always round (24 px, 44 px touch area) and sit inside the right end of the
+  button they explain, so a row can no longer stretch them into ovals or wrap them away (not on the red STOP buttons).
+- Phone page: one spacing, radius and type scale; selected tabs and step sizes are outlined (were black on dark red);
+  headings, hints, STOP and the red buttons at 4.5:1 contrast or more; links in the theme red; Settings tabs a 3 x 2
+  grid; target card values no longer broken mid-number.
+- Point page: with the phone sideways the target card sits beside the catalog instead of over it; the tab bar is
+  greyed out and does nothing while a confirm box is open.
+- German: the Settings page is called "Setup" (fits the tab bar at 360 px).
+- `:MXr` and the LCD Adjust RA step are refused past the RA ring end; a move back inside is always taken.
+- Release builds: only a tag build is official; `sign_release.py` signs only runs started by the tag's push; GitHub
+  Actions are pinned by commit SHA; the gate states the loader's size.
+
+### Fixed
+
+- **A second imaging session no longer runs out of memory** after the first one's result was shown: a file download
+  kept 16 KB of internal RAM for good (a download now holds its buffer only while it runs, in PSRAM during a session), and a session's stack no longer takes internal RAM of
+  its own.
+- Drive settings without an I2C EEPROM on the F103RC boards now live in the top 2 KB page of the 256 KB flash
+  (0x0803F800), kept out of the firmware image, instead of 0x0807F800 above the specified flash; the first boot of the
+  new image takes them from the old page once.
+- A lost reply to the loader's BOOT after a successful COMMIT no longer reports a good Drive update as `nosync`.
+- The loader, the Link and the release tools check an image's initial stack against the board's own RAM (48 KB on the
+  Robin E3).
+- `:XNB#` is refused on every port but the Link's.
+- The LCD boot splash no longer shows after an unplanned (watchdog) reset.
+- `install.ps1` defaults to `C:\oafe` when the user profile path has non-ASCII letters.
+- A Link HTTPS session reports `tlsmem` only for an allocation failure in its own task (the console keeps the total).
+- Compiler barrier in the Drive's AccelStepper busy waits (LTO).
+- Typed coordinates accept a decimal comma (`41,0082`, `12,5`); before, `41,5` was read as 41° 05′.
+- Tools: `tools/wiki_shots` has a UI audit mode (`SHOT_AUDIT=1`); the shooter stops headless Edge and deletes its
+  profile after a run (it used to fill the system drive).
+
 ## [v0.17.0] - 2026-12-02
 
 Stable release of v0.17.0-beta.1 (same code; see that section). Updating from v0.16.0: the notes at the top of

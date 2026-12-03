@@ -8,6 +8,7 @@ import "./point.js";
 import "./planes.js";
 import "./adjust.js";
 import "./cam.js";
+import "./files.js";
 import "./optics.js";
 import "./guide.js";
 import "./solve.js";
@@ -16,8 +17,8 @@ import "./net.js";
 import "./start.js";
 import "./fresh.js";
 
-const PAGES = ["status", "menu", "start", "point", "adjust", "camera", "settings"];
-const TITLE = { status: "pStatus", menu: "pMenu", start: "pStart", point: "pPoint", adjust: "pAdjust", camera: "pCamera", settings: "pSettings" };
+const PAGES = ["status", "menu", "start", "point", "adjust", "camera", "files", "settings"];
+const TITLE = { status: "pStatus", menu: "pMenu", start: "pStart", point: "pPoint", adjust: "pAdjust", camera: "pCamera", files: "pFiles", settings: "pSettings" };
 
 let routed = false; // the first route() (after the language file, or its timeout) draws the page; render() waits
 
@@ -232,6 +233,7 @@ function banner() {
     if (S.xu.fault || S.xu.state === 7) b.push([t("stFault") + ": " + faultText(S.xu)]);
     if (!L.clock()) b.push([t("bClock")]);
     if (S.xu.low) b.push([t("bLow")]);
+    if (S.xu.unsaved) b.push([t("bUnsaved")]);
   }
   if (S.clockOff) b.push([t("bClockOff", Math.round(S.clockOff)), t("bClockFix"), async () => {
     if (await ask(t("askClock"), t("bClockFix"))) pushTime();

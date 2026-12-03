@@ -65,6 +65,7 @@ inline constexpr LangText kTrText[] = {
     {TextId::AlertTime, "SAAT GIR"},
     {TextId::AlertRebooted, "YENIDEN BASLADI"},
     {TextId::AlertBelowMinAlt, "MIN YUKS. ALTINDA"},
+    {TextId::AlertNotSaved, "HENUZ KAYDEDILMEDI"},
     {TextId::MsgDateTimeFirst, "Once tarih/saat gir"},
     {TextId::MsgNoTarget, "Henuz hedef yok"},
     {TextId::TagTime, "(saat)"},

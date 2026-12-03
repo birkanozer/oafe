@@ -2,6 +2,7 @@
 // short exposures, the RMS and a small graph of the last offsets (arcsec, RA and DEC).
 import { t, errText } from "./text.js";
 import { $, S, on, emit, getJson, postJson } from "./ui.js";
+import { pushed, wantPush } from "./push.js";
 import { link, send } from "./lx.js";
 
 let g = null, timer = 0;
@@ -101,12 +102,18 @@ for (const [id, key, int] of [["gdAggrRa", "aggrRa"], ["gdAggrDec", "aggrDec"], 
   };
 $("gdDecMode").onchange = (e) => post({ decMode: e.target.value }, 200);
 
+// The Link's push while the Camera page is open: the same body as GET (its 503 "off" body: no guider, as load()).
+on("push:guide", (b) => {
+  g = b && b.ok === false ? null : b;
+  render();
+});
 on("page", (p) => {
   clearInterval(timer);
+  wantPush("guide", p === "camera");
   if (p !== "camera") return;
   load();
   let n = 0;
-  timer = setInterval(() => { if (!document.hidden && (running() || ++n % 3 === 0)) load(); }, 2000); // 2 s while guiding
+  timer = setInterval(() => { if (!document.hidden && !pushed("guide") && (running() || ++n % 3 === 0)) load(); }, 2000); // 2 s while guiding
 });
 on("show", () => { if (S.page === "camera") load(); });
 on("lang", () => { if (S.page === "camera") render(); });

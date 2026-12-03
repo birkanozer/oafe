@@ -60,6 +60,7 @@ class SignedMessage(unittest.TestCase):
         self.assertIsNone(S.stm32_image_problem(robin_image()))
         self.assertIn("bytes", S.stm32_image_problem(robin_image(size=S.ROBIN_FLASH + 4)))
         self.assertIn("stack", S.stm32_image_problem((0x12345678).to_bytes(4, "little") + robin_image()[4:]))
+        self.assertIn("stack", S.stm32_image_problem((0x2000C004).to_bytes(4, "little") + robin_image()[4:]))  # past 48 KB
         bad_reset = robin_image()[:4] + (0x08000100).to_bytes(4, "little") + robin_image()[8:]
         self.assertIn("reset", S.stm32_image_problem(bad_reset))
 
@@ -248,14 +249,22 @@ class SignWorkflowImages(unittest.TestCase):
 
     def test_run_must_be_built_from_the_tag_commit(self):
         runs = [
-            {"databaseId": 1, "headSha": "aaa", "headBranch": "v1.2.3", "conclusion": "failure", "createdAt": "3"},
-            {"databaseId": 2, "headSha": "bbb", "headBranch": "dev", "conclusion": "success", "createdAt": "4"},
-            {"databaseId": 3, "headSha": "aaa", "headBranch": "v1.2.3", "conclusion": "success", "createdAt": "2"},
-            {"databaseId": 4, "headSha": "aaa", "headBranch": "v1.2.3", "conclusion": "success", "createdAt": "1"},
+            {"databaseId": 1, "headSha": "aaa", "headBranch": "v1.2.3", "conclusion": "failure", "event": "push", "createdAt": "3"},
+            {"databaseId": 2, "headSha": "bbb", "headBranch": "dev", "conclusion": "success", "event": "push", "createdAt": "4"},
+            {"databaseId": 3, "headSha": "aaa", "headBranch": "v1.2.3", "conclusion": "success", "event": "push", "createdAt": "2"},
+            {"databaseId": 4, "headSha": "aaa", "headBranch": "v1.2.3", "conclusion": "success", "event": "push", "createdAt": "1"},
+            # a manual run on a branch at the same commit: custom images (no tag), never signed
+            {"databaseId": 5, "headSha": "aaa", "headBranch": "dev", "conclusion": "success", "event": "workflow_dispatch",
+             "createdAt": "5"},
         ]
         self.assertEqual(S.find_run("v1.2.3", "aaa", runs)["databaseId"], 3)
         with self.assertRaises(SystemExit):
             S.find_run("v1.2.3", "ccc", runs)
+        manual = [{"databaseId": 6, "headSha": "ddd", "headBranch": "v1.2.4", "conclusion": "success",
+                   "event": "workflow_dispatch", "createdAt": "6"}]
+        with self.assertRaises(SystemExit) as e:
+            S.find_run("v1.2.4", "ddd", manual)
+        self.assertIn("by hand", str(e.exception.code))
 
     def release(self, tag, upload, on_branch=True, release_exists=False):
         """Runs S.release with git/gh faked; returns (commands run, printed text)."""

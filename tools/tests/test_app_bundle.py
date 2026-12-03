@@ -1,5 +1,5 @@
-"""Tests for firmware/link/tools/app_bundle.py (the phone page as the Link serves it: one bundled script, hashed names,
-ETags). No node here, so the bundle of the real app/ gets structural checks; the browser check is manual
+"""Tests for firmware/link/tools/app_bundle.py (the phone page as the Link serves it: index.html with the bundled script
+and the CSS inline, hashed language files, ETags). No node here, so the bundle of the real app/ gets structural checks; the browser check is manual
 (firmware/link/CLAUDE.md).
 
 Run: .venv/Scripts/python.exe -m unittest discover -s tools/tests
@@ -25,8 +25,9 @@ def by_path(files):
 
 
 def bundle_of(files):
-    [b] = [a for a in files if re.fullmatch(r"/app\.[0-9a-f]{8}\.js", a["path"])]
-    return b["raw"].decode("utf-8")
+    html = by_path(files)["/index.html"]["raw"].decode("utf-8")
+    [b] = re.findall(r'<script type="module">\n(.*?)</script>', html, re.S)
+    return b
 
 
 class RealApp(unittest.TestCase):
@@ -68,11 +69,14 @@ class RealApp(unittest.TestCase):
         for code, url in re.findall(r'"([a-z]{2})": "\.(/lang/[^"]+)"', self.bundle):
             self.assertIn(url, self.paths, code)
         html = self.paths["/index.html"]["raw"].decode("utf-8")
-        [src] = re.findall(r'<script type="module" src="([^"]+)"></script>', html)
-        [css] = re.findall(r'<link rel="stylesheet" href="([^"]+)">', html)
-        self.assertIn("/" + src, self.paths)
-        self.assertIn("/" + css, self.paths)
-        self.assertRegex(css, r"^style\.[0-9a-f]{8}\.css$")
+        # one file: the bundle and the CSS inline, nothing else the page needs at load (no app.*.js, no style.*.css)
+        self.assertFalse(any(re.fullmatch(r"/(app|style)\.[0-9a-f]{8}\.(js|css)", p) for p in names), names)
+        self.assertNotIn("<script type=\"module\" src=", html)
+        self.assertNotIn('<link rel="stylesheet"', html)
+        self.assertEqual(html.count('<script type="module">'), 1)
+        [css] = re.findall(r"<style>\n(.*?)</style>", html, re.S)
+        self.assertEqual(css, (APP / "style.css").read_text(encoding="utf-8"))
+        self.assertLess(html.index("window.oafeLoad"), html.index('<script type="module">'))  # the watchdog first
 
     def test_validators(self):
         for a in self.files:
@@ -256,6 +260,30 @@ class Synthetic(unittest.TestCase):
     def test_second_external_script_fails(self):
         self.write("index.html", INDEX + '<script src="other.js"></script>\n')
         self.fails("exactly one")
+
+    def test_script_end_in_bundle_fails(self):
+        self.write("ui.js", 'export const $ = (id) => id;\nexport const f = 1;\nconst h = "</scr" + "ipt>";\n'
+                   'const k = "</SCRIPT>";\n')
+        self.fails("cannot be inlined")
+
+    def test_split_script_end_passes(self):
+        self.write("ui.js", 'export const $ = (id) => id;\nexport const f = 1;\nconst h = "</scr" + "ipt>";\n')
+        self.build()
+
+    def test_comment_open_in_bundle_fails(self):
+        self.write("ui.js", 'export const $ = (id) => id;\nexport const f = 1;\nconst k = "<!--";\n')
+        self.fails("cannot be inlined")
+
+    def test_style_end_in_css_fails(self):
+        self.write("style.css", "body{}\n/* </style> */\n")
+        self.fails("cannot be inlined")
+
+    def test_inline_page(self):
+        files, _ = self.build()
+        html = by_path(files)["/index.html"]["raw"].decode("utf-8")
+        self.assertIn("<style>\nbody{}\n</style>", html)
+        self.assertIn("__oafe_req('app.js');", bundle_of(files))
+        self.assertEqual([p for p in sorted(by_path(files)) if not p.startswith("/lang/")], ["/index.html"])
 
     def test_fingerprint_follows_any_change(self):
         _, fp1 = self.build()

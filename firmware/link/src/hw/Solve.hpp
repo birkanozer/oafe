@@ -63,5 +63,6 @@ bool wantsXu();
 void onXu(const char *p, size_t n);
 
 esp_err_t getSolve(httpd_req_t *req);
+const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/cam/solve's body, its status line
 esp_err_t postSolve(httpd_req_t *req);
 }  // namespace bridge::solve

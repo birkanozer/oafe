@@ -14,9 +14,12 @@ namespace bridge::tlsmem
 {
 void begin();  // setup(), before wifi::begin()
 
-// mbedTLS allocations that found no memory anywhere since boot (any task): a session that fails while it grew failed
-// for memory.
+// mbedTLS allocations that found no memory anywhere since boot, in any task (the console's `status`, the logs).
 uint32_t fails();
+// The same, made by the calling task only (core/TlsFails): a session that fails while its own task's count grew failed
+// for memory. mbedTLS runs in the task that opened the esp_http_client session (blocking calls), so the handshake's
+// allocations are counted there.
+uint32_t taskFails();
 
 struct Heap
 {

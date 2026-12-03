@@ -908,10 +908,8 @@ bool offerBuild()
     return missing && !building && !buildWanted;
 }
 
-esp_err_t getCatalog(httpd_req_t *req)
+const char *statusBody(char *out, size_t cap)
 {
-    if (!http::requestAllowed(req, false))
-        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     portENTER_CRITICAL(&lock);
     if (upActive && !uploadLive())  // the phone stopped sending
     {
@@ -922,10 +920,15 @@ esp_err_t getCatalog(httpd_req_t *req)
     catapi::Status s = st;
     portEXIT_CRITICAL(&lock);
     s.internet = netview::read().staIp != 0;
-    char out[512];
-    if (!catapi::statusJson(s, cfg::kCatPieceBytes, out, sizeof(out)))
-        return http::sendJson(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"internal\"}");
-    return http::sendJson(req, "200 OK", out);
+    return catapi::statusJson(s, cfg::kCatPieceBytes, out, cap) ? "200 OK" : nullptr;
+}
+
+esp_err_t getCatalog(httpd_req_t *req)
+{
+    if (!http::requestAllowed(req, false))
+        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
+    char body[512];
+    return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
 esp_err_t postCatalog(httpd_req_t *req)

@@ -109,9 +109,12 @@ const char *checkName(Check c);
 
 // The header's own fields against a target (no CRC, no vectors).
 Check checkHeader(const Header &h, const Target &t);
-// The first 8 image bytes: initial SP in SRAM (0x20000000..0x2001FFFF), reset vector a Thumb address inside
-// [appBase + kMinImage, appBase + length).
-bool vectorsOk(const uint8_t first8[8], uint32_t appBase, uint32_t length);
+// The end of the board's SRAM (the highest initial SP): 0x2000C000 for the Robin E3 (3001, F103RC 48 KB), else
+// 0x20020000 (128 KB, the largest of the OAFE boards). Same numbers: tools/robin_image.py RAM_END.
+uint32_t ramEnd(uint16_t boardId);
+// The first 8 image bytes: initial SP in the board's SRAM (above 0x20000000, at most ramEnd(board)), reset vector a
+// Thumb address inside [appBase + kMinImage, appBase + length).
+bool vectorsOk(const uint8_t first8[8], uint32_t appBase, uint32_t length, uint16_t boardId);
 // A whole image file in memory: header, length == n, vectors, CRC. `h` is filled whenever a header parsed.
 Check checkImage(const uint8_t *img, size_t n, const Target &t, Header &h);
 }  // namespace oafe

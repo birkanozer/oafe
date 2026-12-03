@@ -97,9 +97,11 @@ $("suSite").onsubmit = (e) => {
   e.preventDefault();
   offer({ lat: parseCoord($("suLat").value, "NS"), lon: parseCoord($("suLon").value, "EW") });
 };
-// "41.0082", "41 0 29", "41°00'29\" N", "28.97 E", "-73.98"; a trailing S or W makes it negative.
+// "41.0082", "41,0082", "41 0 29", "41°00'29\" N", "28.97 E", "-73.98"; a trailing S or W makes it negative. A comma
+// between two digits is a decimal comma when it is the only comma (phones in tr/fr/de/es type one); "41,0,29" stays fields.
 function parseCoord(text, hemis) {
   let s = String(text).trim().toUpperCase();
+  if (s.split(",").length === 2) s = s.replace(/(\d),(\d)/, "$1.$2");
   let sign = 1;
   if (s.endsWith(hemis[1])) sign = -1;
   if (s.endsWith(hemis[0]) || s.endsWith(hemis[1])) s = s.slice(0, -1).trim();

@@ -65,6 +65,7 @@ inline constexpr LangText kFrText[] = {
     {TextId::AlertTime, "HEURE ?"},
     {TextId::AlertRebooted, "REDÉMARRÉ - HEURE"},
     {TextId::AlertBelowMinAlt, "SOUS L'ALT MIN"},
+    {TextId::AlertNotSaved, "PAS ENCORE SAUVÉ"},
     {TextId::MsgDateTimeFirst, "Date/heure d'abord"},
     {TextId::MsgNoTarget, "Pas encore de cible"},
     {TextId::TagTime, "(heure)"},

@@ -124,6 +124,8 @@ def verify_bytes(pub, data, sig, version, domain=BRIDGE_DOMAIN):
 
 
 ROBIN_FLASH = 256 * 1024  # STM32F103RC: the Robin E3 release image is written at 0x08000000
+ROBIN_RAM_END = 0x2000C000  # its 48 KB SRAM ends here: the highest initial stack pointer. It must follow the board the
+# signed image is for: another signed board (an F407 with 128 KB) needs its own value (robin_image.py RAM_END).
 
 
 def stm32_image_problem(data, flash_size=ROBIN_FLASH):
@@ -131,7 +133,7 @@ def stm32_image_problem(data, flash_size=ROBIN_FLASH):
     if not 1024 <= len(data) <= flash_size:
         return f"{len(data)} bytes, expected 1 KiB..{flash_size // 1024} KiB"
     sp, reset = int.from_bytes(data[0:4], "little"), int.from_bytes(data[4:8], "little")
-    if not 0x20000000 < sp <= 0x20020000:
+    if not 0x20000000 < sp <= ROBIN_RAM_END:
         return f"initial stack pointer 0x{sp:08X} is not in RAM"
     if not (reset & 1 and 0x08000000 <= reset < 0x08000000 + flash_size):
         return f"reset vector 0x{reset:08X} is not a Thumb address in flash"
@@ -282,9 +284,14 @@ def tag_commit(tag):
 
 
 def find_run(tag, sha, runs):
-    """The newest successful release-workflow run built from the tag's commit. A run from any other commit (a manual
-    run on a branch, an older tag) never counts."""
-    ok = [r for r in runs if r.get("conclusion") == "success" and r.get("headSha") == sha]
+    """The newest successful release-workflow run started by the tag's push and built from its commit. A run from any
+    other commit (an older tag) or a manual run (on a branch custom images, on the tag still not the push) never counts."""
+    same = [r for r in runs if r.get("conclusion") == "success" and r.get("headSha") == sha]
+    ok = [r for r in same if r.get("event") == "push"]
+    if not ok and same:
+        sys.exit(f"sign_release: the only successful {WORKFLOW} run for {tag} ({sha[:12]}) was started by hand "
+                 f"({same[0].get('event')}), not by the tag's push: only a push run is signed. Re-run the tag's push run "
+                 f"in GitHub (or delete and push the tag again), then sign")
     if not ok:
         sys.exit(f"sign_release: no successful {WORKFLOW} run for {tag} ({sha[:12]}): push the tag and wait for the "
                  f"workflow (gh run list --workflow {WORKFLOW})")

@@ -1,11 +1,14 @@
 // The LX200 link: WebSocket /ws on the page's own origin, through the bridge's arbiter to the Robin.
 // The socket carries raw reply bytes, so the page frames them itself by the command's reply shape (the bridge's
-// core/ReplyShape.cpp, docs/lx200-extensions.md): one reply-bearing command in flight, replies in order.
+// core/ReplyShape.cpp, docs/lx200-extensions.md): one reply-bearing command in flight, replies in order. Replies come
+// as text frames; binary frames are the Link's status pushes (push.js), which come only after the page asked for them.
 const REPLY_MS = 10000; // longer than the bridge's own wait (3 s reply cap after a queue of other clients' commands)
 
 const listeners = new Set();
 export const link = { up: false };
 export const onLink = (fn) => listeners.add(fn);
+const pushListeners = new Set();
+export const onPush = (fn) => pushListeners.add(fn); // fn(topic, body) for each "<topic> <json>" binary frame
 const notify = () => listeners.forEach((fn) => fn(link.up));
 
 // n silent, 1 one character, # text to '#', g :MS ('0' or '1<msg>#'), d :SC ('0' or '1...#...#').
@@ -75,6 +78,24 @@ function prove(s, list) {
   });
 }
 
+// A frame that is not an LX200 command (push.js's subscription): written as is, never queued. False: link down.
+export function sendRaw(text) {
+  if (!link.up) return false;
+  sock.send(text);
+  return true;
+}
+
+function onPushFrame(data) {
+  const s = new TextDecoder().decode(data), i = s.indexOf(" ");
+  let body;
+  try {
+    body = JSON.parse(s.slice(i + 1));
+  } catch (e) {
+    return; // not a push we read
+  }
+  if (i > 0) pushListeners.forEach((fn) => fn(s.slice(0, i), body));
+}
+
 function pump() {
   while (!inflight && outbox.length && link.up) {
     const c = outbox.shift();
@@ -139,7 +160,7 @@ export function connect() {
     flushOwed(); // before anything else the page sends
     notify();
   };
-  sock.onmessage = (ev) => onBytes(typeof ev.data === "string" ? ev.data : new TextDecoder().decode(ev.data));
+  sock.onmessage = (ev) => (typeof ev.data === "string" ? onBytes(ev.data) : onPushFrame(ev.data));
   sock.onclose = () => {
     const was = link.up;
     link.up = false;

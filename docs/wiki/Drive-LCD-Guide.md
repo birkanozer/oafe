@@ -69,6 +69,9 @@ During a GoTo the LST line shows the target instead (`> 18:36:56 +38°47'`); whi
   the date editor, then the time editor. The phone sets the clock by itself when it connects.
 - **BELOW MIN ALT**: the mount tracks something that has sunk below the minimum altitude (Settings > Min alt). Three
   beeps when it starts; it clears 1° above the limit.
+- **NOT SAVED YET**: only on a board without an I2C EEPROM (settings in flash): a setting changed while the mount moves
+  or tracks is written once it stands still. Cutting the power before that loses the change. The phone page shows the
+  same note.
 
 ## Main menu
 
@@ -120,7 +123,9 @@ hold goes back. RA and Dec are **of date (JNow)**, as the phone shows them.
 | `Step 1000 = 1.13°` | One knob detent moves this many steps, and what that is in degrees (arc-seconds when tiny). |
 | `RA DEC AZ ALT FOCUS` | The fitted axes; the selected one inverted. AZ, ALT and FOCUS show only when configured. |
 
-**Turn** moves the selected axis by one step size per detent (the mount must not be busy with a GoTo, park or home).
+**Turn** moves the selected axis by one step size per detent (the mount must not be busy with a GoTo, park or home). An
+RA step that would pass the RA ring end (Settings > Motors > RA Ring end) does not move (error beep); a step back inside
+always does.
 **Click** picks the next axis; after the last axis comes an **OPTIONS** stop; click there opens the options. **Hold**
 goes back to the menu. A click while a step move runs stops it and stays on Adjust.
 
@@ -166,8 +171,9 @@ Use Adjust to line the mount up with the OAE marks, then set home. It works befo
 | **System** | | Start track (at power-on), Knob invert, MPU-6050 (use the optional sensor), then the firmware: `Drive <version>`, the board, **Official build** or **Custom build**. |
 
 Language, minimum altitude, beep, supply, Own WiFi and every Motors and System row are kept across power cycles and
-firmware updates; the date and time are not (no clock battery). At power-on the LCD shows a boot splash for 3 s: OAFE,
-the version, the board and Official build / Custom build. Official images offer five LCD languages (English, Türkçe,
+firmware updates; the date and time are not (no clock battery). At power-on (and after the reset button or an update)
+the LCD shows a boot splash for 3 s: OAFE, the version, the board and Official build / Custom build; after an unplanned
+reset (watchdog) it goes straight to the REBOOTED page. Official images offer five LCD languages (English, Türkçe,
 Français, Deutsch, Español).
 
 ![Min alt editor](images/lcd-edit-minalt.png)

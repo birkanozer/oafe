@@ -39,7 +39,10 @@ Used by `:XU` (the 5-character fields) and `:XCA`. The order is the firmware's a
 | 3 | Focus (the Link's motor with `FOCUS_ON_BRIDGE`, the example config; else the Drive's own) | `:MXf<n>#` (answered by the Link when it drives the focus) |
 | 4 | ALT | `:MXl<n>#` |
 
-`:MX` replies `1` (no `#`) when the move is scheduled, `0` otherwise (architecture §3a).
+`:MX` replies `1` (no `#`) when the move is scheduled, `0` otherwise (architecture §3a). From v0.18 an `:MXr` whose
+target lies past the RA ring ends (`raphys` on both sides of home, shifted by the hours tracked) is refused with `0`
+and nothing moves; a move back inside from beyond a limit is always taken. Like an accepted one, a refused `:MXr` ends
+a running manual slew (`:XSM1#` + `:XSX`) first. Older Drives move anyway.
 
 ## `:XU#` — UI state
 
@@ -48,10 +51,11 @@ Read it on connect and poll it (about once a second is plenty; it is cheap). The
 Tracking), a plane-track update, the SNTP clock set and during a polar alignment's RA turn. It is built from a fresh snapshot of
 the mount, so it already shows a `:CM`, `:SC` or `:MS` sent just before.
 
-Reply: 12 comma-separated fields, then `#`:
+Reply: 13 comma-separated fields, then `#` (a Drive before v0.18 sends the first 12; read field 13 as `0` when it is
+missing, and accept more fields than you know):
 
 ```
-<state>,<date>,<time>,<synced>,<rebooted>,<low>,<fault>,<axisFaults>,<fitted>,<target>,<tgtRa>,<tgtDec>#
+<state>,<date>,<time>,<synced>,<rebooted>,<low>,<fault>,<axisFaults>,<fitted>,<target>,<tgtRa>,<tgtDec>,<unsaved>#
 ```
 
 | # | Field | Values |
@@ -68,6 +72,7 @@ Reply: 12 comma-separated fields, then `#`:
 | 10 | `target` | `1` there is a last target, else `0` |
 | 11 | `tgtRa` | last target RA in seconds of time, `0`..`86399` (`0` when `target` is `0`) |
 | 12 | `tgtDec` | last target Dec in arc-seconds, `-324000`..`324000` (`0` when `target` is `0`) |
+| 13 | `unsaved` | `1` a settings change waits in RAM for the flash write (a board without an I2C EEPROM writes once the mount is idle: lost if the power goes first; the LCD shows NOT SAVED YET), else `0` (always `0` with the AT24C32) |
 
 The last target is the last of: an LCD Point GO or SYNC, an accepted LX200 `:MS#`, `:CM#` or `:SY…#`. It stays
 until reboot.
@@ -80,10 +85,10 @@ those while `synced` is `1`; the firmware does not ask.
 Examples:
 
 ```
-:XU#  ->  1,1,1,0,0,0,0,00000,11000,0,0,0#                 tracking, clock set, RA and DEC only, no target
-:XU#  ->  2,1,1,1,0,0,0,00000,11110,1,45296,-163800#       slewing to 12:34:56 -45:30:00, synced, AZ and Focus fitted
-:XU#  ->  0,0,0,0,1,0,0,00000,11111,0,0,0#                 idle after an unplanned reset: set date and time
-:XU#  ->  0,1,1,0,0,0,3,00100,11111,0,0,0#                 idle, the AZ driver failed: fault page on the LCD
+:XU#  ->  1,1,1,0,0,0,0,00000,11000,0,0,0,0#                 tracking, clock set, RA and DEC only, no target
+:XU#  ->  2,1,1,1,0,0,0,00000,11110,1,45296,-163800,0#       slewing to 12:34:56 -45:30:00, synced, AZ and Focus fitted
+:XU#  ->  0,0,0,0,1,0,0,00000,11111,0,0,0,0#                 idle after an unplanned reset: set date and time
+:XU#  ->  0,1,1,0,0,0,3,00100,11111,0,0,0,0#                 idle, the AZ driver failed: fault page on the LCD
 ```
 
 ### The LCD's locks, from `:XU`

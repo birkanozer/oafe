@@ -10,7 +10,8 @@ Linux means native Linux: WSL is not supported (no USB to the ST-Link and the ES
 
 ## Running it
 
-Without the project folder (it downloads it into a folder you pick, default `~/oafe`):
+Without the project folder (it downloads it into a folder you pick, default `~/oafe`; on Windows `C:\oafe` when the
+profile path has non-ASCII letters, which the build cannot use):
 
 ```powershell
 irm https://raw.githubusercontent.com/birkanozer/oafe/dev/install.ps1 | iex

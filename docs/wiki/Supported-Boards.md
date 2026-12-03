@@ -82,6 +82,16 @@ official images from the next release). (4) A night under the sky and every A8 s
 without one (SKR Mini E3 V1.2, Robin Nano V3, an SKR Mini E3 V2 without its AT24C32) emulate the EEPROM in flash: a
 change waits in RAM and is written in one flash erase once the mount stands still and nothing tracks (a flash erase
 would stall the motors). A setting changed while the mount tracks is therefore lost if the power goes off before the
-mount stops.
+mount stops. On the F103RC boards (Robin E3 without an answering AT24C32, SKR Mini E3) the flash page is the top 2 KB of
+the 256 KB, `0x0803F800`, kept out of the firmware image; images up to v0.17 used `0x0807F800`, above the specified
+flash, and the first boot of a newer image takes the settings from there once (`docs/loader-protocol.md`). The old
+copy stays where it is: if the new page is erased again later (a reinstall that erases the whole flash, the hidden part
+above 256 KB excepted), the next boot moves that stale copy in again; after a v0.18 -> v0.17 -> v0.18 round trip the
+board keeps the v0.18 settings it had and the changes made under v0.17 stay in the old page (moved in only if v0.18
+had never written its page). While a
+change waits, the LCD's status bar says NOT SAVED YET and the phone page shows the same note (`:XU` field `unsaved`).
+On the F407 (Robin Nano V3) each write erases a 128 KB sector, which stalls the main loop for about 1-2 s and wears the
+flash (10,000 erases): an I2C EEPROM is the better store there. An SKR Mini
+E3 keeps them only if its SD bootloader does not erase that page when it flashes a new `firmware.bin` (untested).
 
 Adding a board: [Porting a Board](Porting-a-Board). Every option and where it lives: [Configuration](Configuration).

@@ -43,6 +43,7 @@
       <a href="#point" data-t="pPoint"></a>
       <a href="#adjust" data-t="pAdjust"></a>
       <a href="#camera" data-t="pCamera"></a>
+      <a href="#files" data-t="pFiles"></a>
       <a href="#settings" data-t="pSettings"></a>
     </nav>
     <p id="mMsg" class="msg" role="status"></p>
@@ -94,6 +95,7 @@
   </section>
 
   <section data-page="point">
+    <div><!-- left column in landscape, the confirm card (.sheet) beside it -->
     <h2 data-t="ptCoords" data-help="help_ptCoords"></h2>
     <div class="row">
       <label><span data-t="ra"></span><input id="ptRa" data-help="help_ra" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="12:34:56"></label>
@@ -129,6 +131,7 @@
         <button id="plTrack" data-help="help_plTrack" type="button"></button>
         <button id="plClose" type="button" data-t="cancel"></button>
       </div>
+    </div>
     </div>
     </div>
     <div class="sheet">
@@ -243,6 +246,7 @@
     <p id="sesOver" class="warn" hidden></p>
     <div class="live"><img id="sesImg" alt=""></div>
     <div id="sesFiles" data-help="help_sesFiles" class="files"></div>
+    <p><a href="#files" data-t="sesAll"></a></p>
     <h2 data-t="gdTitle" data-help="help_gdTitle"></h2>
     <p class="hint" data-t="gdHint"></p>
     <label><span data-t="gdSource"></span><select id="gdSource" data-help="help_gdSource"><option value="loop" data-t="gdLoop"></option><option value="session" data-t="gdSession"></option></select></label>
@@ -292,6 +296,33 @@
       <button id="paAlt" data-help="help_paAlt" type="button" data-t="paAlt" disabled></button>
     </div>
     <p id="paMsg" class="msg" role="status"></p>
+  </section>
+
+  <section data-page="files">
+    <div id="fsSesBox">
+      <h2 data-t="fsSessions" data-help="help_fsSessions"></h2>
+      <ul id="fsSesList" class="list"></ul>
+      <button id="fsSesMore" type="button" data-t="fsMore" hidden></button>
+      <p id="fsSesMsg" class="msg" role="status"></p>
+    </div>
+    <div id="fsSes" class="card" hidden>
+      <div class="row"><button id="fsSesBack" type="button" data-t="fsBack"></button><button id="fsSesDel" type="button" class="danger" data-t="fsDelete"></button></div>
+      <h2 id="fsSesTitle" class="name"></h2>
+      <dl class="grid" id="fsSesGrid"></dl>
+      <div class="live"><img id="fsSesImg" alt=""></div>
+      <div id="fsSesLinks" class="files"></div>
+      <p id="fsSesMsg2" class="msg" role="status"></p>
+      <h2 data-t="fsFramesL"></h2>
+      <ul id="fsFrames" class="list"></ul>
+      <button id="fsFramesMore" type="button" data-t="fsMore" hidden></button>
+    </div>
+    <h2 data-t="fsFiles" data-help="help_fsFiles"></h2>
+    <label><span data-t="fsFolder"></span><select id="fsDir"></select></label>
+    <div class="row"><button id="fsUp" type="button" data-t="fsUp" hidden></button></div>
+    <p id="fsPath" class="hint"></p>
+    <ul id="fsList" class="list"></ul>
+    <button id="fsMore" type="button" data-t="fsMore" hidden></button>
+    <p id="fsMsg" class="msg" role="status"></p>
   </section>
 
   <section data-page="settings">
@@ -508,6 +539,12 @@
     <div class="row"><button id="askYes" type="button"></button><button id="askNo" type="button" data-t="cancel"></button></div>
   </div>
 </div>
+<div id="fsView" class="overlay" hidden>
+  <div class="card"><p id="fsViewName" class="hint name"></p>
+    <div class="live"><img id="fsImg" alt=""><canvas id="fsCanvas" hidden></canvas><p id="fsViewMsg" class="hint"></p></div>
+    <div class="row"><a id="fsViewDl" class="hbtn" data-t="fsDownload"></a><button id="fsViewClose" type="button" data-t="fsClose"></button></div>
+  </div>
+</div>
 <footer class="dock">
   <button id="stop" type="button" data-t="stop"></button>
   <nav class="tabbar">
@@ -520,7 +557,8 @@
   </nav>
 </footer>
 <script>
-// Load watchdog, a plain inline script so it runs even when the page script does not arrive: if app.js has not called
+// Load watchdog, a plain inline script so it runs even when the page script does not run (the Link inlines the bundle
+// below at build time; a cut-off download or a script error leaves it dead): if app.js has not called
 // oafeLoad.up() within 8 s, a message with a Reload button replaces the empty page. app/fresh.js and the Link's refresh
 // stub (firmware/link/src/net/Http.cpp) call oafeLoad.fail() when they cannot fetch the page again. Inline styles only
 // (style.css may be what failed); the text in the five page languages (localStorage "oae-lang", else the browser's).

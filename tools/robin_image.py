@@ -36,6 +36,8 @@ FLASH_BASE = 0x08000000
 # the bridge's RobinFw kBoards use the same numbers.
 EEPROM_PAGE = 2048
 BOARDS = {3001: (0x08004000, 256 * 1024 - 0x4000 - EEPROM_PAGE, 0x4000)}  # MKS Robin E3 v1.1 (STM32F103RC)
+# The end of each board's SRAM, the highest initial stack pointer (firmware/common/oafe_loader OafeImage.cpp ramEnd).
+RAM_END = {3001: 0x2000C000}  # 48 KB
 
 
 class ImageError(Exception):
@@ -83,10 +85,10 @@ def patch_file(path):
     return parse_header(data)
 
 
-def vectors_ok(data, app_base, length):
+def vectors_ok(data, app_base, length, ram_end):
     sp, reset = struct.unpack_from("<II", data, 0)
     pc = reset & ~1
-    return 0x20000000 < sp <= 0x20020000 and bool(reset & 1) and app_base + MIN_IMAGE <= pc < app_base + length
+    return 0x20000000 < sp <= ram_end and bool(reset & 1) and app_base + MIN_IMAGE <= pc < app_base + length
 
 
 def check(data, board=None):
@@ -103,7 +105,7 @@ def check(data, board=None):
         return f"{h['length']} bytes, the app area holds {app_max}"
     if h["length"] != len(data) or h["length"] % 4 or h["length"] < MIN_IMAGE:
         return f"header length {h['length']} does not match the file ({len(data)} bytes)"
-    if not vectors_ok(data, base, h["length"]):
+    if not vectors_ok(data, base, h["length"], RAM_END[h["board"]]):
         return f"vectors do not point into the app at 0x{base:08X} (a loader + app image, or an old image for 0x08000000)"
     if image_crc(data) != h["crc"]:
         return "CRC mismatch"
@@ -136,7 +138,7 @@ def combine(loader, app):
     if not 64 <= len(loader) <= slot:
         raise ImageError(f"loader is {len(loader)} bytes, its slot holds {slot}")
     sp, reset = struct.unpack_from("<II", loader, 0)
-    if not (0x20000000 < sp <= 0x20020000 and reset & 1 and FLASH_BASE <= (reset & ~1) < FLASH_BASE + len(loader)):
+    if not (0x20000000 < sp <= RAM_END[board] and reset & 1 and FLASH_BASE <= (reset & ~1) < FLASH_BASE + len(loader)):
         raise ImageError("loader vectors do not point into the loader at 0x08000000")
     return bytes(loader) + b"\xff" * (slot - len(loader)) + bytes(app)
 

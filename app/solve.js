@@ -3,6 +3,7 @@
 import { t, errText } from "./text.js";
 import { send } from "./lx.js";
 import { $, S, on, fillGrid, getJson, postJson, stopMark, stopped } from "./ui.js";
+import { pushed, wantPush } from "./push.js";
 import * as A from "./astro.js";
 import { setTarget } from "./point.js";
 import { getOptics, useMeasured } from "./optics.js";
@@ -59,8 +60,14 @@ async function load() {
   st = (await getJson("/api/cam/solve")) || st;
   render();
   clearTimeout(timer);
-  if (busy() || (st && st.sync === "busy")) timer = setTimeout(load, 1500);
+  if ((busy() || (st && st.sync === "busy")) && !pushed("solve")) timer = setTimeout(load, 1500);
 }
+// The Link's push while the Camera page is open. Only shown: a run's own wait (settle) reads GET, so a push built
+// before its POST can never pass for the run's result.
+on("push:solve", (b) => {
+  st = b;
+  render();
+});
 // Waits for the run to end; resolves to the final status (null: no bridge, or a STOP since mark m).
 async function settle(m) {
   for (;;) {
@@ -146,6 +153,7 @@ $("paAlt").onclick = async () => {
 
 on("page", (p) => {
   clearTimeout(timer);
+  wantPush("solve", p === "camera");
   if (p === "camera") load();
 });
 on("lang", () => { if (S.page === "camera") render(); });

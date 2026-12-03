@@ -42,9 +42,13 @@ JOBS = [
      "clip": "#adTabs|#afPlot|#afState"},
     {"name": "adjust-options", "page": "adjust", "clip": "section[data-page=adjust] h2[data-t=adOptions]|#adMsg|#adGoHome"},
     {"name": "camera", "page": "camera"},
+    {"name": "files", "page": "files"},
+    {"name": "files-session", "page": "files", "js": [click("#fsSesList li")], "step_wait": 1.5},
+    {"name": "files-view", "page": "files", "js": [click("#fsSesList li"), "document.querySelectorAll('#fsFrames li')[1].querySelector('button').click()"],
+     "step_wait": 1.5},
     {"name": "help-sheet", "page": "status", "js": [help_btn("help_stState")]},
     {"name": "ask-optics", "page": "status", "js": [change("#optChip", "2")]},
-    {"name": "banner-password", "page": "status", "mock": {"/api/info": {"version": "0.14.0", "ip": "192.168.4.1", "mode": 2,
+    {"name": "banner-password", "page": "status", "mock": {"/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2,
      "ssid": "OAFE-Link", "defaultPass": True, "sta": "", "staIp": "0.0.0.0", "join": "idle", "planes": False}},
      "clip": "header|#banners"},
     # camera page sections
@@ -82,6 +86,29 @@ JOBS = [
                                "step": "download", "file": 6, "files": 21, "got": 47185920, "found": 612304, "eta": 540, "piece": 65536}}},
     {"name": "settings-update", "page": "settings", "sub": "upd", "clip": "#setTabs|" + SET + "div[data-sub=upd] h2:last-of-type|" + SET + "div[data-sub=upd] p.hint:last-child"},
     {"name": "settings-update-newer", "page": "settings", "sub": "upd", "clip": "#setTabs|#updMsg|#updInstall",
-     "mock": {"/api/update": {"current": "0.15.0", "latest": "v0.16.0", "internet": True, "newer": True, "quiet": True, "phase": "idle",
+     "mock": {"/api/update": {"current": "0.17.0", "latest": "v0.18.0", "internet": True, "newer": True, "quiet": True, "phase": "idle",
                               "channel": "stable", "official": True, "ahead": False}}},
+]
+
+# The UI audit (shoot.py with SHOT_AUDIT=1): every page and state as a whole page, in every language and phone size.
+# full: False shoots the screen (fixed layers: the help sheet, the confirm box, the Point card); size: one size only.
+UNSAVED = {":XU#": "1,1,1,1,0,0,0,00000,11111,1,20117,-19408,1#"}
+_BY = {j["name"]: j for j in JOBS}
+AUDIT_JOBS = [
+    {**_BY["status"], "name": "a-status-banners", "mock_lx": UNSAVED, "mock": _BY["banner-password"]["mock"]},
+    _BY["menu"], _BY["start-pick"], _BY["start-centre"], _BY["start-level"], _BY["point"],
+    {**_BY["point-confirm"], "full": False},
+    {**_BY["point-confirm"], "name": "point-confirm-land", "full": False, "size": (812, 375)},
+    _BY["adjust"], {**_BY["adjust-focus"], "clip": None},
+    _BY["camera"],
+    {"name": "camera-running", "page": "camera", "mock": _BY["camera-session-running"]["mock"]},
+    {"name": "camera-lowmem", "page": "camera", "mock": {"/api/cam/session": {"state": "failed", "id": "20261201-204512_M42_10s_x12",
+     "count": 12, "done": 0, "error": "lowmem", "over": False, "sat": 0.0}}},
+    {**_BY["camera-guide"], "clip": None},
+    _BY["files"], _BY["files-session"], {**_BY["files-view"], "full": False},
+    {"name": "files-delete", "page": "files", "full": False, "js": [click("#fsSesList li"), click("#fsSesDel")], "step_wait": 1.5},
+    {"name": "help-sheet", "page": "camera", "full": False, "js": [help_btn("help_gdStart")]},
+    {**_BY["ask-optics"], "full": False},
+] + [{"name": "settings-" + s, "page": "settings", "sub": s} for s in ("setup", "mount", "opt", "net", "sd", "upd")] + [
+    {**_BY["settings-sd-format"], "clip": None}, {**_BY["settings-update-newer"], "clip": None},
 ]

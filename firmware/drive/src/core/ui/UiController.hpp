@@ -74,6 +74,7 @@ struct MountSnapshot
     int32_t latArcSec, lonArcSec;
     MountState state;
     bool dateSet, timeSet, rebooted, synced;
+    bool unsaved;  // a settings change waits for the flash write (flash-emulated store: until the mount is idle)
     uint8_t faultCode;  // 0 = none
     uint8_t supplyVoltage;  // applied: 12, 15, 20 or 24 (0 = unknown, shown as the default)
     // Supply sense (SUPPLY_SENSE): built in, smoothed reading in mV (0 = none), choice stable for 2 s (0 = none).
@@ -311,7 +312,12 @@ class UiController
     SettingId systemSetting(uint8_t row) const;  // the System page's setting on line `row`, Count for an info line
     SettingId motorRow(uint8_t row) const;  // the Motors row on line `row` of the MotorAxis page
     uint8_t motorPageRows() const { return kMotorRows[_motor] + 1 + kMotorLimitRows[_motor]; }  // rows, backlash, limits
-    bool splash() const { return *_fwVersion && _started && within(_now, _bootMs, kSplashMs) && _screen == Screen::Status; }
+    // Not after an unplanned reset (watchdog, software, low power: `rebooted`): only a power-on or the reset pin shows it
+    // (an update's reset is planned: the loader clears the reset flags).
+    bool splash() const
+    {
+        return *_fwVersion && _started && !_m.rebooted && within(_now, _bootMs, kSplashMs) && _screen == Screen::Status;
+    }
     void renderSplash(Canvas &c) const;
     bool motorLocked() const { return _m.state != MountState::Idle || moving(); }
     TextId levelWord() const;  // the header word of the Level page: the run going, else the last outcome

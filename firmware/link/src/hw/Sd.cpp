@@ -507,20 +507,23 @@ CaptureState captureStatus(char *file, size_t cap)
     return st;
 }
 
-esp_err_t getSd(httpd_req_t *req)
+const char *statusBody(char *out, size_t cap)
 {
-    if (!http::requestAllowed(req, false))
-        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     char check[sizeof(checkJson)];
     portENTER_CRITICAL(&lock);
     SdStatus s = shared;
     std::memcpy(check, checkJson, sizeof(check));
     portEXIT_CRITICAL(&lock);
     s.check = check[0] && s.present && !s.busy ? check : nullptr;
+    return sdStatusJson(s, out, cap) ? "200 OK" : nullptr;
+}
+
+esp_err_t getSd(httpd_req_t *req)
+{
+    if (!http::requestAllowed(req, false))
+        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     char body[128 + sizeof(checkJson)];
-    if (!sdStatusJson(s, body, sizeof(body)))
-        return http::sendJson(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"internal\"}");
-    return http::sendJson(req, "200 OK", body);
+    return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
 esp_err_t postFormat(httpd_req_t *req)

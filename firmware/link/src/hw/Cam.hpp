@@ -24,6 +24,7 @@ namespace bridge::cam
 {
 bool begin();  // setup(): starts the camera task (it inits the camera itself); false when the task could not start
 esp_err_t getCam(httpd_req_t *req);         // GET /api/cam (registered by http::begin())
+const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/cam's body, its status line (nullptr: none)
 esp_err_t postCam(httpd_req_t *req);        // POST /api/cam
 esp_err_t postCapture(httpd_req_t *req);    // POST /api/cam/capture
 

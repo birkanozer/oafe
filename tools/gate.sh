@@ -12,8 +12,13 @@ cd "$root/firmware/drive"
 if grep -q '^\[env:robin_e3\]' platformio.ini; then
   "$pio" run -e robin_e3
 fi
-# The OAFE loader (docs/loader-protocol.md): built in its own project, bare metal, must fit its 16 KB slot
-"$pio" run -d "$root/firmware/loader" -e robin_e3_loader
+# The OAFE loader (docs/loader-protocol.md): built in its own project, bare metal, must fit its 16 KB slot (its linker
+# region is 16 KB, so an overflow fails the link; say why, and print the margin either way)
+if ! "$pio" run -d "$root/firmware/loader" -e robin_e3_loader; then
+  echo "gate: the OAFE loader did not build. 'region FLASH overflowed' above means it no longer fits its 16 KB slot"     "(docs/loader-protocol.md): make it smaller, the slot cannot grow (loaders in the field)." >&2
+  exit 1
+fi
+echo "gate: OAFE loader $(wc -c < "$root/firmware/loader/.pio/build/robin_e3_loader/firmware.bin") of 16384 bytes"
 cd "$root/firmware/link"
 "$pio" test -e native
 "$pio" run -e esp32s3cam

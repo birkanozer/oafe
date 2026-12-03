@@ -6,51 +6,11 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Next
 
-- **v0.18: per-session TLS out-of-memory test.** `tlsmem::fails()` is one global counter; `net/Update.cpp` (open, ~350) and
-  `net/Planes.cpp` (~171) call a failed session "tlsmem" when it rose since the session opened, so an allocation failure in
-  another task (the WiFi supplicant, a parallel session) during that time is blamed on it. Count per calling task instead
-  (a task-local counter bumped in `tlsCalloc`, read by the session task); needs a bench check that the handshake allocates
-  in the session's own task before it replaces the global one. Cosmetic: only the error text differs.
-- **v0.18: out-of-memory errors on the Link (user report 2026-12-02).** Too many out-of-memory errors; e.g. after one
-  image session the second one fails. To do: (1) measure: free and largest block of internal RAM and PSRAM at session
-  start/end, after each stack, after a solve/guide run, in the USB console `status` and the session log (v0.17 adds the
-  first heap logging for TLS); find what a session leaves behind (buffers not freed, task stacks, a frame queue, a
-  fragmented PSRAM block too small for the next full-size frame) and free it at session end; allocate the big
-  per-session buffers once and reuse them instead of malloc/free per session; a native test that runs two sessions
-  back to back over the fake camera and checks the heap returns to its start value. (2) fewer phone connections: the
-  whole page in ONE file (index.html with the bundled script and the CSS inlined at build; language files stay
-  separate and load on demand, or inline them if the size is fine: ~12 KB gzip each); merge the page's HTTP polls into
-  pushes over the one WebSocket; the live view (:81 MJPEG, one socket held open) only while the Camera page is visible
-  and stopped when the page is hidden. (3) a "low memory" state shown on the page instead of a generic failure, and
-  the Link refusing a new session with a clear reason rather than crashing it. Decision: no Preact or other framework:
-  it would not reduce requests or Link memory (the bundle already makes one script), it adds a dependency to the
-  build, and the page is plain modules today.
-- **v0.18: "?" help buttons stretched into ovals (user report 2026-12-02).** Guiding card (Calibrate / Start guiding
-  row): the two "?" next to the buttons are wide ovals instead of circles. The button is `.hq` (`app/help.js:24`,
-  `app/style.css:155`: 24 × 24 px, `flex:none`), but a row rule for buttons (a `button` width/flex/min-width rule in
-  that row's container) wins over it. Fix: fixed size that no row rule can override (`flex:0 0 24px; width:24px;
-  min-width:24px; max-width:24px; aspect-ratio:1`, raise specificity or scope the row rule to `button:not(.hq)`);
-  check every page (`tools/wiki_shots`) for other stretched or squashed "?" buttons, and keep the 44 px touch target.
-- **v0.18: session file links must download, not open (user report 2026-12-02).** Camera page, finished session:
-  "Stack JPEG" opens the image in the same page (leaving the app); the user wants it saved to the phone, and "Stack
-  FITS" and "session.txt" must download too. Cause: `app/cam.js:77` sets `download` on every link except `.jpg`, and
-  `hw/Session.cpp:1741` sends the JPEG as `Content-Disposition: inline` (FITS/txt are already `attachment`). Fix: all
-  three (and the RAW frame links) get `download` with the file name, the Link sends `attachment; filename=...` for
-  every type, and the page never navigates away (iOS Safari: a same-origin `download` link with an attachment response
-  goes to Files/Downloads; check Chrome/Firefox on iOS and Android). Full-size files only, never a downscaled copy.
-  Keep the stack preview image on the page as is. Belongs with the session viewer item above.
-- **v0.18: UI audit and retouch of every page in every language on phone sizes (user request 2026-12-02).** Render
-  every page and state (tabs, cards, open help sheets, dialogs, error/empty/busy states, Easy start, Update, Telescope,
-  Camera with a finished session, Guiding, Settings rows) in all 5 languages at phone viewports (375 × 812 iPhone,
-  390 × 844, 430 × 932, 360 × 800 Android; plus iOS large text if practical), with the existing mock Link
-  (`tools/wiki_shots/serve.py`, `shoot.py`, `jobs.py`: extend jobs to languages × viewports, output to a scratch
-  folder, not the wiki). Analyse for consistency: one spacing scale, one type scale, button heights and widths,
-  "?" sizes (see the stretched-help item), input widths, card padding, alignment of label/field/help, wrapping and
-  truncation of long German/French/Spanish strings, overflow and horizontal scroll, the STOP dock and tab bar overlap,
-  tap targets >= 44 px, contrast in the red night mode and the normal mode. Write the findings (with screenshots) to a
-  report, then retouch `app/style.css` (design tokens: spacing, radii, font sizes as CSS variables) and the markup
-  where needed; re-shoot and compare before/after; update the wiki shots. Shorten translations that do not fit rather
-  than shrinking text.
+- **v0.18 bench: memory.** Confirm the RAW DMA block with the heap lines (`log` after two sessions back to back; `heap session start` DMA largest vs `heap session RAW and buffers`); `esp_camera_set_psram_mode` for the RAW run if it is the limit. If the DMA largest in `heap live view back after the session` / `heap stack end` shows the live-view re-init splitting the RAW block, free the session's card buffer before the live view comes back (the stack then takes its own).
+- **Phone connections.** Run the page-entry loads one after another or close idle HTTP keep-alive sessions on the Link (bench: handshakes, TIME_WAIT pcbs). Bench: push rate, STOP latency while guiding with the Camera page open, Safari/Firefox binary frames and MJPEG close.
+- **v0.18 fixes bench test.** (1) A Robin E3 on flash emulation (no AT24C32 answering): v0.17 with changed settings, then v0.18 over the air: settings kept (log "settings moved from the old flash page"), not moved again, a factory reset not undone; note which store the board logs at boot. (2) Flash-emulated board: change a setting while tracking: LCD NOT SAVED YET and the phone banner, gone once the mount stops. (3) `:MXr` past the RA ring end answers `0` and does not move, a step back inside moves; LCD Adjust RA at the limit does nothing; level RA home and a mid-range polar turn still work. (4) No splash after a watchdog reset (nor after a long press on REBOOTED); splash after power-on, the reset button and an update. (5) An allocation failure in an update session still reports `tlsmem` (per-task count).
+- **Files page bench check.** Delete speed of 999-frame sessions, list speed of a big DCIM, STOP latency during downloads/deletes, iOS/Android download behaviour, FITS preview of a full frame on a phone; selftest coverage of /api/files and /api/sessions; refuse a re-stack while its session is being deleted.
+- **UI audit follow-ups.** iOS large text not rendered yet (the audit runs `SHOT_AUDIT=1 tools/wiki_shots/shoot.py`); the lone "?" lines under the Adjust tabs/steps and the session files could move into their headings.
 - **v0.18: "Create dark frames" button with preset pairs (user request 2026-12-02).** Drop the **Dark** tickbox from
   the session form (`sesDark`). Camera page gets one **Create dark frames** button: it runs a dark session (cap on, 10+
   frames each) for every exposure/gain pair in a preset list, back to back, one master dark per pair
@@ -160,18 +120,6 @@ file. Slices and their order: `docs/architecture.md` §8.
     deleted. (5) Wiki: rewrite Camera and Imaging (Plate solving, Polar alignment, Dark frames, Autoguiding). In the
     Link and Phone Guide, Main menu goes and Easy start, Adjust, Camera and Page layout change. Re-shoot
     (`tools/wiki_shots`). Do this together with the UI audit item.
-- **Files on the phone (user request 2026-12-02): there is no file explorer; at least the long-exposure sessions must
-  be viewable.** Today the SD card (`/OAFE/RAW`, `/OAFE/STACK`, `/OAFE/DARK`, `/DCIM`, `/OAFE/BACKUP`,
-  `/OAFE/FIRMWARE`) is only reachable by taking the card out; the Link has `/api/sd` (status, format) but no listing
-  or download. Minimum: a Sessions view (Camera page or its own tab) listing each long-exposure session (date, target,
-  frame count, exposure, gain, stacked or not) with a full-size preview of the stack and single frames, download of the
-  stack and frames at full resolution and bit depth (FITS/TIFF as stored; never a downscaled copy as the download),
-  and delete with a confirm. Then a plain file browser for the folders above (list, size, date, download, delete with
-  confirm; no upload except where a flow already accepts one). Mind the Link: list in pages, stream files in chunks
-  through the 5 HTTP sockets without blocking the WebSocket/STOP path (the bundle review noted big responses delay
-  WebSocket frames), no listing or download while a session writes to the same folder, path checks so nothing outside
-  the card's OAFE/DCIM tree is reachable. Previews: generate small JPEG thumbnails on the Link (PSRAM) or reuse the
-  stack's preview if one is stored. All 5 languages, wiki page.
 - **Camera calibration (with the user, before the bench tests).** Camera rotated 90 deg in the module: set the
   orientation (rotate/flip) for live view, stacks and FITS. White balance: store measured R/B gains (`wbR`/`wbB`) from a
   grey/white target and check the grey-world fallback; live-view white balance (sensor registers). Black level and a
@@ -407,38 +355,12 @@ file. Slices and their order: `docs/architecture.md` §8.
       (Mount.cpp:451). `:XGMS#` is not evidence: it returns compile-time strings. Cross-check that
       the motor holds noticeably softer than at VREF current.
   - Z socket pins (PC14/PC15/PB8) on the real `_0003` board.
-- **Release pipeline: first real runs (round 10).** (1) `.github/workflows/ci.yml` and `release.yml` have never run:
-  no actionlint or YAML parser was at hand, and the scripts were tested on Windows only. Push to `dev`, watch `ci`
-  (Linux native tests, the gate, `.pio-core` cache); then a manual `release` run (artifact `release-images-test`), then
-  the first real tag through `tools/sign_release.py release <tag> --upload`. (2) No beta tag (`vX.Y.Z-beta.N`) until the
-  Link's channel work lands (a Stable/Beta setting, the release check, `-beta.N` ordering, downgrade rules): current
-  Links know only `X.Y.Z`. (3) GitHub Pages is not enabled (Settings > Pages > Source: GitHub Actions). (4) The leak
-  scan's path and e-mail patterns could hit by chance in compressed data (the gzipped app): an exact `ALLOW` entry, never
-  a broad one. (5) `actions/*` versions are pinned by major tag, not by commit SHA.
-- **Round 9 review follow-ups (deferred).** (1) The next release is the first with `robin-firmware.bin.sig`: until it
-  is out, `install --release` refuses the Drive image (fails closed); cut it with the release workflow (`docs/releasing.md`). (2) Boards
-  with flash-emulated EEPROM (Nano V3, SKR Mini E3 V1.2, V2 without AT24C32) now keep stores in RAM until the mount
-  is idle: a change made while tracking is lost at power-off. Show "not saved yet" (LCD / `:XU`), note it in
-  `docs/boards.md`; on the F407 a 128 KB sector erase still blocks the loop ~1-2 s and wears (10k cycles): prefer an
-  I2C EEPROM there. Bench: change a setting while tracking, stop, power-cycle. (3) SKR Mini E3 V2 over ST-Link
-  connects under reset (NRST wired): untested. (4) A pre-0xA7 block (0xA1-0xA5) is migrated at the first boot with
-  the marker cleared first: a power cut in that window loses the LCD settings (only users who skip versions);
-  optionally migrate after a few seconds of uptime. (5) LTO may inline AccelStepper's non-volatile `_currentPos` /
-  `_speed` into the busy waits (`waitUntilStopped`): consider a compiler barrier in those loops or `-fno-lto` for
-  AccelStepper; the robin-size bench test above covers STOP mid-slew. (6) The LCD language value is a slot: swapping
-  `OAFE_LCD_LANG1`/`2` swaps the shown language; note it in `docs/configuration.md`. (7) `install.ps1` defaults to
-  `~\oafe`, which fails the installer's new ASCII-path check under a profile such as `C:\Users\Özlem`: default to
-  `C:\oafe` there.
-- **Phone page left open (v0.12.0).** Try on a real iPhone Safari, Android Chrome and Firefox: keyboard lift, notch
-  insets, slider styling. A comma decimal in coordinates is refused by `parseCoord`; the landscape confirm card covers
-  the catalog; the tab bar is tappable under the confirm overlay.
+- **Release pipeline (round 10).** (3) GitHub Pages is not enabled (Settings > Pages > Source: GitHub Actions). (4) The leak scan's path and e-mail patterns could hit by chance in compressed data (the gzipped app): an exact `ALLOW` entry, never a broad one.
+- **Round 9 review follow-ups (deferred).** (3) SKR Mini E3 V2 over ST-Link connects under reset (NRST wired): untested. (4) A pre-0xA7 block (0xA1-0xA5) is migrated at the first boot with the marker cleared first: a power cut in that window loses the LCD settings (only users who skip versions); optionally migrate after a few seconds of uptime.
+- **Phone page left open (v0.12.0).** Try on a real iPhone Safari, Android Chrome and Firefox: keyboard lift, notch insets, slider styling, the landscape Point layout (card beside the list, uses `:has`), the inert tab bar under the confirm box, the "?" inside buttons (`:has`; older browsers keep it beside the button).
 - **Smaller follow-ups (v0.11.0):**
   - One unexplained USB log stall seen in a self-test run.
-- **Round 10 follow-ups.** (1) The polar RA turn reads the Drive's `raphys` (`:XCL42#`), but the plane track still
-  uses the compile-time `OAFE_RA_LIMIT_LEFT_H`/`RIGHT_H` mirrors (planes are off): read `raliml`/`ralimr` before
-  re-enabling planes. A `:MXr` step move is not checked against the RA limits by the firmware. (2) The installer could back up and restore the
-  Drive's settings over USB (`:XCL`/`:XCS` on USART1). (3) The Drive LCD has no Update channel row (phone only). (4)
-  The splash shows for 3 s at every boot, also after a watchdog reset.
+- **Round 10 follow-ups.** (1) The polar RA turn reads the Drive's `raphys` (`:XCL42#`), but the plane track still uses the compile-time `OAFE_RA_LIMIT_LEFT_H`/`RIGHT_H` mirrors (planes are off): read `raliml`/`ralimr` before re-enabling planes. (2) The installer could back up and restore the Drive's settings over USB (`:XCL`/`:XCS` on USART1). (3) The Drive LCD has no Update channel row (phone only).
 - **Link updates: follow-ups.** Hardware anti-rollback (IDF secure-version eFuse) only if ever wanted: irreversible,
   decide with the user first. A refusal of a big upload after the 64 KB drain can still reset the socket (the page
   now checks `quiet` and the version first; `/update` and other clients do not). TLS heap, the redirect handling and
@@ -526,15 +448,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   flags flicker on healthy axes too at these currents, so the check cannot separate a weak motor. Most likely too
   little current (the fitted-motor currents shipped in v0.11.0, see its bench test in Next). Still to try: run DEC/ALT unloaded; smooth free = torque,
   buzz free = motor or gearbox. Code check: `plans/archive/adjust-per-axis/stall-investigation.md`.
-- Settings flash fallback (no AT24C32): STM32duino puts the EEPROM-emulation page at `0x0807F800` (F103xE header,
-  512 KB bank), above the F103RC's specified 256 KB. It works only on chips that carry the extra flash. Decide: pin
-  `FLASH_BASE_ADDRESS` to `0x0803F800` (the page the loader layout already keeps free) or require the AT24C32.
-- Round 10 review lows left open: L3 a lost BOOT reply makes a good install report nosync (ask `:XNV#` before
-  retrying); L4 vector checks accept SP up to 0x20020000 (F103RC RAM ends 0x2000C000, per-board ramEnd); L5
-  `build_release.sh` sets `OAFE_RELEASE` on local and test runs too (only with `OAFE_RELEASE_TAG`); L6
-  `sign_release.find_run` could filter `event == push` (the `headBranch == tag` sort covers the usual case); L7 a
-  clear loader size message in the gate (the 16 KB link region already fails the build); L8 `:XNB#` accepted on
-  USART1 sends the board into a loader that listens on USART2 only (30 s, motors off).
 
 
 ## Debate

@@ -474,6 +474,22 @@ TEST(UiControllerTest, BelowMinAltAlertWhileTracking)
     EXPECT_TRUE(u.drew("!"));
 }
 
+// A flash-emulated store holds a change until the mount is idle: the status bar says so (after the other warnings).
+TEST(UiControllerTest, NotSavedYetWhileAChangeWaits)
+{
+    Ui u;
+    u.m.unsaved = true;
+    u.tick();
+    EXPECT_TRUE(u.inv("NOT SAVED YET"));
+    u.m.decArcSec = -60 * 3600;  // below the horizon too: that warning first
+    u.tick(10);
+    EXPECT_TRUE(u.inv("BELOW MIN ALT"));
+    EXPECT_FALSE(u.drew("NOT SAVED YET"));
+    Ui w;
+    w.tick();
+    EXPECT_FALSE(w.drew("NOT SAVED YET"));  // written: nothing to say
+}
+
 TEST(UiControllerTest, L2ScreensFitWidth)
 {
     // Width lint across L2 screens (EN); L4 adds the language switch and the TR pass.

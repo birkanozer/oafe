@@ -24,5 +24,6 @@ void moveTo(int32_t pos);  // absolute half steps, clamped to 0..cfg::kFocusMaxS
 int32_t position();
 bool waitStopped(uint32_t timeoutMs);
 esp_err_t getFocus(httpd_req_t *req);   // GET /api/focus (registered by http::begin())
+const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/focus's body, its status line
 esp_err_t postFocus(httpd_req_t *req);  // POST /api/focus
 }  // namespace bridge::focus

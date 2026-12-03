@@ -26,13 +26,18 @@ PUSH_NO_WARNINGS
 #include <AccelStepper.h>
 #if OAFE_STM32
     #include "CountingStepper.hpp"
+    #include "core/RaStepLimit.hpp"
 using MountStepper = CountingStepper;  // RA/TRK/DEC/GUIDE/AZ/ALT count their steps for the backlash model
     #define BACKLASH_AIM(m, stepper, target) backlashAim(m, stepper, target)
     #define BACKLASH_SETTLE()                backlashObserve()  // before a counter is re-based: no old debt survives it
+    // The stepper ISR (TIM6) moves AccelStepper's plain, non-volatile position and speed. Under LTO a busy wait's calls can
+    // all be inlined into one loop with no barrier left, so each pass forces a fresh read of them.
+    #define ISR_BARRIER() __asm__ __volatile__("" ::: "memory")
 #else
 using MountStepper = AccelStepper;
     #define BACKLASH_AIM(m, stepper, target) (target)
     #define BACKLASH_SETTLE()
+    #define ISR_BARRIER()
 #endif
 
 #if (RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART) || (DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART)                                          \
@@ -1788,6 +1793,7 @@ void Mount::stopGuiding(bool ra, bool dec)
         {
             _stepperGUIDE->run();
             _stepperTRK->runSpeed();
+            ISR_BARRIER();
         }
 #endif
 
@@ -2668,6 +2674,33 @@ bool Mount::isRunningALT() const
 // Base of a relative step move: a stepper still running (or decelerating) is aimed from where it is already headed
 // (without the backlash take-up its target holds), so repeated Adjust moves add up instead of restarting from the
 // current position and losing distance.
+bool Mount::raStepMoveAllowed(long steps)
+{
+    struct Axis
+    {
+        Mount &m;
+        void endManual()
+        {
+            m.endManualForMove();  // a running manual slew stops here (waits for it), refused move or not
+        }
+        long base()
+        {
+            return m.stepMoveBase(m._stepperRA);
+        }
+        // The RA ring ends (raphys) on both sides, shifted by the hours tracked since home, as startSlewing(EAST / WEST)
+        // does. Not the jog's West tracking limit: a step move there is physically safe, and the Link's polar turn
+        // guards only the ring end (cfg::kPolarLimitGuardH inside it).
+        void ends(long &east, long &west)
+        {
+            const int sign           = inNorthernHemisphere ? 1 : -1;
+            const float trackedHours = m.getTrackedHours();
+            east                     = -sign * static_cast<long>(m._stepsPerRADegree * 15.0f * (m._raPhysicalLimit + trackedHours));
+            west                     = sign * static_cast<long>(m._stepsPerRADegree * 15.0f * (m._raPhysicalLimit - trackedHours));
+        }
+    } axis{*this};
+    return core::raStepMoveAllowedNow(axis, steps);
+}
+
 long Mount::stepMoveBase(AccelStepper *stepper)
 {
     backlashObserve();  // a motor that just stopped: its settled counter
@@ -2728,6 +2761,7 @@ void Mount::disableAzAltMotors()
     while (_stepperAZ->isRunning())
     {
         loop();
+        ISR_BARRIER();
     }
     #endif
 
@@ -2735,6 +2769,7 @@ void Mount::disableAzAltMotors()
     while (_stepperALT->isRunning())
     {
         loop();
+        ISR_BARRIER();
     }
     #endif
 
@@ -3427,6 +3462,7 @@ void Mount::waitUntilStopped(byte direction)
     {
         loop();
         yield();
+        ISR_BARRIER();
     }
 }
 
@@ -3457,6 +3493,7 @@ void Mount::waitUntilAllStopped(unsigned long maxMs)
         }
         loop();
         yield();
+        ISR_BARRIER();
     }
 }
 

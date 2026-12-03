@@ -33,6 +33,7 @@ class FakeHandlers : public meade::IMeadeMovementHandlers
     int slewE = 0, slewW = 0, slewN = 0, slewS = 0;
 
     int moveStepperCalls         = 0;
+    bool moveStepperResult       = true;
     meade::MovementAxis lastAxis = meade::MovementAxis::Ra;
     long lastSteps               = 0;
 
@@ -95,11 +96,12 @@ class FakeHandlers : public meade::IMeadeMovementHandlers
     {
         ++slewS;
     }
-    void onMoveStepper(meade::MovementAxis axis, long steps) override
+    bool onMoveStepper(meade::MovementAxis axis, long steps) override
     {
         ++moveStepperCalls;
         lastAxis  = axis;
         lastSteps = steps;
+        return moveStepperResult;
     }
     bool onHomeRa(int direction, const char *distancePayload) override
     {
@@ -299,6 +301,14 @@ TEST(MeadeMovement, move_stepper_each_axis)
         EXPECT_EQ(static_cast<int>(c.axis), static_cast<int>(h.lastAxis));
         EXPECT_EQ(c.steps, h.lastSteps);
     }
+}
+
+TEST(MeadeMovement, move_stepper_refused_returns_zero)
+{
+    FakeHandlers h;
+    h.moveStepperResult = false;  // OAFE: an RA move past the RA limits
+    EXPECT_STREQ("0", run("Xr90000", h));
+    EXPECT_EQ(1, h.moveStepperCalls);
 }
 
 TEST(MeadeMovement, move_stepper_invalid_axis_returns_zero)

@@ -443,6 +443,11 @@ class Mount
     {
         _raLimitLeft = left, _raLimitRight = right, _raTrackingLimit = tracking, _raPhysicalLimit = physical;
     }
+    // An RA step move of `steps` stays within the RA ring ends (raphys), or heads back inside (core/RaStepLimit). Ends a
+    // running manual slew first (as the move itself would), so a refused :MXr still stops it.
+    // Checked for :MXr and the LCD's Adjust page (adapters/LcdUi); the driver check, homing and level runs (RA home by
+    // gravity starts before the home reference is known) move without it.
+    bool raStepMoveAllowed(long steps);
 #endif
 
     // Runs the RA motor at twice the speed (or stops it), or the DEC motor at tracking speed for the given duration in ms.

@@ -1,6 +1,8 @@
 #include "net/TlsMem.hpp"
 
 #include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <mbedtls/platform.h>
 
 #include <atomic>
@@ -8,14 +10,21 @@
 #include <cstdio>
 
 #include "BridgeConfig.hpp"
+#include "core/TlsFails.hpp"
 #include "net/Log.hpp"
 
 namespace bridge::tlsmem
 {
 namespace
 {
-std::atomic<uint32_t> failCount{0};
+TlsFails failCount;  // per task and in total, under failLock (any task allocates)
+portMUX_TYPE failLock = portMUX_INITIALIZER_UNLOCKED;
 std::atomic<uint32_t> lowWater{UINT32_MAX};
+
+uintptr_t thisTask()
+{
+    return reinterpret_cast<uintptr_t>(xTaskGetCurrentTaskHandle());
+}
 
 constexpr uint32_t kPsram    = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 constexpr uint32_t kInternal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
@@ -30,7 +39,12 @@ void *tlsCalloc(size_t n, size_t size)
     const bool big = bytes >= cfg::kTlsPsramFrom;
     void *p        = heap_caps_calloc_prefer(n, size, 2, big ? kPsram : kInternal, big ? kInternal : kPsram);
     if (p == nullptr && bytes != 0)
-        failCount.fetch_add(1, std::memory_order_relaxed);
+    {
+        const uintptr_t task = thisTask();
+        portENTER_CRITICAL(&failLock);
+        failCount.note(task);
+        portEXIT_CRITICAL(&failLock);
+    }
     const uint32_t f = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL));  // a few heaps summed
     for (uint32_t w = lowWater.load(std::memory_order_relaxed); f < w && !lowWater.compare_exchange_weak(w, f);)
     {
@@ -51,7 +65,19 @@ void begin()
 
 uint32_t fails()
 {
-    return failCount.load(std::memory_order_relaxed);
+    portENTER_CRITICAL(&failLock);
+    const uint32_t n = failCount.total();
+    portEXIT_CRITICAL(&failLock);
+    return n;
+}
+
+uint32_t taskFails()
+{
+    const uintptr_t task = thisTask();
+    portENTER_CRITICAL(&failLock);
+    const uint32_t n = failCount.of(task);
+    portEXIT_CRITICAL(&failLock);
+    return n;
 }
 
 void lowReset()

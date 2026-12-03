@@ -4,7 +4,7 @@
 #include <cstdint>
 
 // The pure half of the camera's imaging sessions (hw/Session): the POST /api/cam/session body, session ids and
-// folders, the OV5640 RAW timing for an exposure, the GET body and the file route's path check.
+// folders, the OV5640 RAW timing for an exposure and the GET body (the file routes' path check: core/Files).
 namespace bridge
 {
 constexpr double kSessionExpMin    = 0.01;  // s
@@ -115,16 +115,4 @@ bool darkName(double exposure, int gain, char *out, size_t cap);
 // EXPTIME within 0.5 % (at least 1 ms).
 bool darkMatches(const char *hdr, size_t n, double exposure, int gain, int w, int h);
 
-// GET /api/cam/file?path=...: the card files a phone may download, full size: "DCIM/<name>.jpg",
-// "OAFE/STACK/<name>.jpg|.fits", "OAFE/DARK/<name>.fits", "OAFE/RAW/<dir>/<name>.fits|.txt" (names [A-Za-z0-9._-], 1..96
-// chars, no "..", extension case-insensitive). Anything else: None (refused).
-enum class CamFileType : uint8_t
-{
-    None,
-    Jpeg,  // image/jpeg, shown inline
-    Fits,  // application/fits, a download
-    Text,  // text/plain (session.txt)
-};
-CamFileType camFileType(const char *path);
-inline bool camFilePathOk(const char *path) { return camFileType(path) != CamFileType::None; }
 }  // namespace bridge

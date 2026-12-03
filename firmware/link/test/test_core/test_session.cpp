@@ -167,31 +167,6 @@ TEST(SessionTest, StatusJson)
     EXPECT_NE(std::strstr(out, R"("over":false)"), nullptr);
 }
 
-TEST(SessionTest, FilePath)
-{
-    EXPECT_EQ(camFileType("OAFE/STACK/S0001_M42_4s_x10_stack.jpg"), CamFileType::Jpeg);
-    EXPECT_EQ(camFileType("DCIM/OAE_0007.JPG"), CamFileType::Jpeg);
-    EXPECT_EQ(camFileType("OAFE/STACK/x_stack.fits"), CamFileType::Fits);
-    EXPECT_EQ(camFileType("OAFE/DARK/20s_g4_dark.fits"), CamFileType::Fits);
-    EXPECT_EQ(camFileType("OAFE/RAW/S0001_M42_4s_x10/S0001_M42_4s_x10_0001.fits"), CamFileType::Fits);
-    EXPECT_EQ(camFileType("OAFE/RAW/S0001_M42_4s_x10/session.txt"), CamFileType::Text);
-    EXPECT_FALSE(camFilePathOk("OAFE/STACK/../RAW/x.jpg"));
-    EXPECT_FALSE(camFilePathOk("OAFE/STACK/a/b.jpg"));
-    EXPECT_FALSE(camFilePathOk("OAFE/RAW/x.fits"));          // no session folder
-    EXPECT_FALSE(camFilePathOk("OAFE/RAW/a/b/c.fits"));      // one folder only
-    EXPECT_FALSE(camFilePathOk("OAFE/RAW/../STACK/x.fits"));
-    EXPECT_FALSE(camFilePathOk("OAFE/RAW/x/x.jpg"));         // RAW holds FITS and session.txt only
-    EXPECT_FALSE(camFilePathOk("OAFE/DARK/x.jpg"));
-    EXPECT_FALSE(camFilePathOk("OAFE/STACK/x.txt"));
-    EXPECT_FALSE(camFilePathOk("DCIM/x.fits"));
-    EXPECT_FALSE(camFilePathOk("/OAFE/STACK/x.jpg"));
-    EXPECT_FALSE(camFilePathOk("DCIM/.jpg"));
-    EXPECT_FALSE(camFilePathOk("DCIM/a b.jpg"));
-    EXPECT_FALSE(camFilePathOk("DCIM/x..jpg"));
-    EXPECT_FALSE(camFilePathOk("OAFE/RAW//x.fits"));
-    EXPECT_FALSE(camFilePathOk(nullptr));
-}
-
 // ---- Stack math ----
 
 namespace

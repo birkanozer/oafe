@@ -14,6 +14,9 @@
 // closes. Bytes reach the arbiter only from a session holding a slot.
 // Threads: the server-task functions (onOpen, onClose, match, handlers) hand bytes to the loop through a queue tagged
 // with the slot's generation; poll/reply/kick run in the loop task only.
+// Status pushes (core/Push): a text frame starting with '{' is a subscription, never LX200; the subscribed topics' GET
+// bodies (http::pushBody) go out as binary frames, built and sent by server work items (one frame each) that the loop
+// posts every cfg::kWsPushMs and after a subscription, only while the slot has no reply queued. LX200 replies stay text.
 namespace bridge::ws
 {
 constexpr const char *kUri        = "/ws";

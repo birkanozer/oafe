@@ -13,6 +13,7 @@
 #include "BridgeConfig.hpp"
 #include "hw/Autofocus.hpp"
 #include "hw/Cam.hpp"
+#include "hw/Mem.hpp"
 #include "hw/Optics.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
@@ -258,22 +259,30 @@ bool running()
     return mtx && runFlag && !owed();
 }
 
+const char *statusBody(char *out, size_t cap, bool wait)
+{
+    if (!mtx)
+    {
+        std::snprintf(out, cap, "{\"ok\":false,\"error\":\"off\"}");
+        return "503 Service Unavailable";
+    }
+    static Guider copy;  // httpd task only; too big for comfort on its stack next to the body
+    {
+        Lock l(wait ? portMAX_DELAY : pdMS_TO_TICKS(2));
+        if (!l.held)
+            return nullptr;  // the guide task holds it: the push asks again next round
+        copy = g;
+    }
+    copy.arcsecPerPx = static_cast<float>(optics::scale());
+    return guideStatusJson(copy, out, cap) ? "200 OK" : nullptr;
+}
+
 esp_err_t getGuide(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    if (!mtx)
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"off\"}");
-    static Guider copy;  // httpd task only; too big for comfort on its stack next to the body
-    {
-        Lock l;
-        copy = g;
-    }
-    copy.arcsecPerPx = static_cast<float>(optics::scale());
     char body[2048];  // a full history fits (core test StatusJsonFitsAFullHistory)
-    if (!guideStatusJson(copy, body, sizeof(body)))
-        return http::sendJson(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"internal\"}");
-    return http::sendJson(req, "200 OK", body);
+    return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
 esp_err_t postGuide(httpd_req_t *req)
@@ -325,8 +334,11 @@ esp_err_t postGuide(httpd_req_t *req)
             // The loop source: the one still running keeps going (its exposure stays), else a new one is queued.
             if (!loopOn)
             {
-                if (session::busy() || sd::captureActive() || autofocus::running() ||
-                    !session::startLoop(r.exp, r.gain))
+                if (session::busy() || sd::captureActive() || autofocus::running())
+                    err = "busy";
+                else if (mem::refusal("guide loop", memNeedRaw(kMemBinned)))  // loose: the RAW init is the check
+                    err = "lowmem";
+                else if (!session::startLoop(r.exp, r.gain))
                     err = "busy";
                 else
                     loopOn = true;
@@ -339,7 +351,8 @@ esp_err_t postGuide(httpd_req_t *req)
     {
         char reply[48];
         std::snprintf(reply, sizeof(reply), "{\"ok\":false,\"error\":\"%s\"}", err);
-        return http::sendJson(req, "409 Conflict", reply);
+        // lowmem: 503 like the session, stack and solve refusals (the page shows the same text); the rest 409
+        return http::sendJson(req, std::strcmp(err, "lowmem") == 0 ? "503 Service Unavailable" : "409 Conflict", reply);
     }
     return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
 }

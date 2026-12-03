@@ -160,7 +160,7 @@ constexpr int kSdD0Pin             = OAFE_SD_D0_PIN;
 constexpr uint32_t kSdProbeMs      = 3000;   // card re-probe period (no card-detect line): insert, removal, swap
 constexpr uint32_t kSdAllocUnit    = 32768;  // format cluster size, 512..65536 (power of 2); bigger = smaller FAT, faster format
 constexpr int kSdFreqKhz           = 40000;  // SDMMC clock (1-bit): 40 MHz high speed; bench: ~2 MB/s writes vs ~1.5 at 20 MHz
-// GET /api/cam/file sends any size in chunks of this many bytes (internal RAM), each one SD job, from its own task.
+// GET /api/cam/file sends any size in chunks of this many bytes (PSRAM, per download), each one SD job, from net/Files' task.
 constexpr uint32_t kCamFileChunk = 16 * 1024;
 // Imaging sessions drop frames until this long after the RAW setup (the sensor is powered up anew for it): the level
 // above black, light and dark alike, falls after the setup, by about 20 % in 10 s and 47 % in 54 s (bench 2026-11-30,
@@ -197,11 +197,18 @@ constexpr uint8_t kMaxTcpClients     = 2;             // TCP :4030 clients; a fu
 constexpr uint8_t kWsOutbox          = 8;             // replies waiting per WebSocket client for the server task; overflow kicks
 constexpr uint32_t kWsPingMs         = 5000;          // a WebSocket PING goes to each client this often
 constexpr uint32_t kWsPongTimeoutMs  = 12000;         // no frame (pong or other) this long closes the client and frees its slot
+// Status pushes (core/Push, net/Ws): each subscribed topic's GET body is checked this often and sent when it changed;
+// one frame per server work item, so WebSocket reads (STOP) and LX200 replies go between them. The frame buffer (PSRAM,
+// allocated once) holds the largest body, GET /api/guide's 2048, with its topic name and header.
+constexpr uint32_t kWsPushMs         = 1000;
+constexpr size_t kWsPushBytes        = 2112;
+constexpr uint32_t kWsPushSendMs     = 100;  // a push send waits at most this (replies keep the server's 1 s): a slow phone never holds the httpd task
 // httpd session pool (page loads + WebSocket clients); LWIP_MAX_SOCKETS is 16: this + 3 httpd-internal + the :4030
 // listener, its clients and one being refused + the live view's listener, viewer and one being refused + one outbound
 // HTTPS client (net/Outbound: the GitHub update download or check, the catalog build or the planes fetch, one at a
 // time) must fit: 5 + 3 + 4 + 3 + 1 = 16 of 16, nothing spare. SNTP, DNS and mDNS use lwIP pcbs, not sockets; guiding and plate solving open none, and a
-// GET /api/cam/file download keeps its httpd session. Idle HTTP sessions are purged (LRU) when the pool is full.
+// net/Files request keeps its httpd session while the worker serves it (one running + one waiting: at most 2 held).
+// Idle HTTP sessions are purged (LRU) when the pool is full.
 // 5 is tight, not ample: since the page is one bundled script (tools/app_bundle.py) a first load is index.html, style,
 // script, manifest, apple-touch-icon and /favicon.ico (404), then the WebSocket (held for the whole visit), /api/info,
 // /api/optics and the language file; a cached open is the index.html revalidation (304) and the API calls. Browsers

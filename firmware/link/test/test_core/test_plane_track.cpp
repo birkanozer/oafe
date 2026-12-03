@@ -332,6 +332,11 @@ TEST(PlaneTrackTest, RaSolutionAndXu)
     EXPECT_TRUE(x.target);
     EXPECT_EQ(x.tgtRa, 45296);
     EXPECT_EQ(x.tgtDec, -163800);
+    const char *xu13 = "2,1,1,1,0,0,0,00000,11110,1,45296,-163800,1#";  // a v0.18 Drive: the unsaved field appended
+    x                = XuLite{};
+    ASSERT_TRUE(parseXuLite(xu13, std::strlen(xu13), x));
+    EXPECT_EQ(x.state, 2);
+    EXPECT_EQ(x.tgtDec, -163800);
     EXPECT_FALSE(parseXuLite("2,1,1#", 6, x));
     EXPECT_FALSE(parseXuLite(xu, std::strlen(xu) - 1, x));  // no '#'
     EXPECT_STREQ(trackEndName(TrackEnd::Limit), "limit");

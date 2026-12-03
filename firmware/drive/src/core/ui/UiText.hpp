@@ -83,6 +83,7 @@ enum class TextId : uint8_t
     AlertTime,
     AlertRebooted,
     AlertBelowMinAlt,
+    AlertNotSaved,  // a settings change waits for the flash write (boards without an I2C EEPROM)
     MsgDateTimeFirst,
     MsgNoTarget,
     TagTime,

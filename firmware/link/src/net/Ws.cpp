@@ -1,6 +1,7 @@
 #include "net/Ws.hpp"
 
 #include <Arduino.h>
+#include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <lwip/sockets.h>
@@ -11,7 +12,9 @@
 #include "BridgeConfig.hpp"
 #include "core/Lx200Framer.hpp"
 #include "core/OriginCheck.hpp"
+#include "core/Push.hpp"
 #include "core/UpgradeGate.hpp"
+#include "net/Http.hpp"
 #include "net/NetView.hpp"
 
 namespace bridge::ws
@@ -40,6 +43,11 @@ struct Slot
     bool flushPosted = false;  // a flush work item is (believed to be) in the server's queue
     bool pingReq     = false;  // the loop wants a PING sent (by the flush work item, before the queued replies)
     uint32_t rxMs    = 0;      // millis() of the last frame read from the client (any type) or of the grant
+    // Status pushes (core/Push): the topics the page subscribed to (0: none, never anything unasked), what went out.
+    uint16_t pushMask = 0;
+    push::Sent sent;
+    bool pushDue    = false;  // a topic may have changed: the loop posts push work items until one finds nothing
+    bool pushPosted = false;  // a push work item is (believed to be) in the server's queue
 };
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 Slot slots[cfg::kMaxWsClients];
@@ -66,6 +74,7 @@ struct Session
 Session sessions[CONFIG_LWIP_MAX_SOCKETS];
 int currentFd = -1;  // the session the server last read from: the one whose request it is matching now
 uint8_t frame[512];  // one WebSocket frame; a bigger one closes the client (LX200 commands are <= 31 bytes)
+char *pushBuf = nullptr;  // cfg::kWsPushBytes (PSRAM, from begin()): one push frame, header in its first 4 bytes
 
 Session *session(int fd)
 {
@@ -108,6 +117,9 @@ void decide(int fd, Session &s)
             slot.closeReq = false;
             slot.pingReq  = false;
             slot.rxMs     = millis();
+            slot.pushMask = 0;
+            slot.pushDue  = false;
+            slot.sent.clear();
             ++slot.gen;
             s.verdict = Verdict::Granted;
             break;
@@ -200,6 +212,71 @@ void flush(void *arg)
     }
 }
 
+// Server task work: sends the next subscribed topic whose body changed since it last went out, as one binary frame
+// `<topic> <json>` (core/Push), and returns: the loop posts the next item while pushDue holds, so WebSocket reads (a
+// STOP) and reply flushes run between frames. Never while the slot has replies queued (they go first) or is kicked.
+// The send waits at most cfg::kWsPushSendMs (the socket's timeout is lowered for this frame only), so a phone that
+// is not reading never holds the httpd task (another client's STOP) for the server's 1 s: nothing taken -> skipped,
+// tried again next round; part of the frame taken -> the stream is broken, the client is closed (as for a lost reply).
+void pushWork(void *arg)
+{
+    const uint8_t i = static_cast<uint8_t>(reinterpret_cast<uintptr_t>(arg));
+    if (i >= cfg::kMaxWsClients)
+        return;
+    portENTER_CRITICAL(&lock);
+    Slot &s              = slots[i];
+    const int fd         = s.fd;
+    const uint16_t mask  = s.pushMask;
+    const uint8_t gen    = s.gen;
+    const push::Sent was = s.sent;
+    const bool go        = s.open && mask && s.outCount == 0 && !s.closeReq && pushBuf;
+    if (!go)
+        s.pushPosted = false;
+    portEXIT_CRITICAL(&lock);
+    if (!go)
+        return;
+    size_t len             = 0;
+    uint32_t h             = 0;
+    constexpr size_t kHead = 4;
+    const uint32_t now     = millis();
+    const uint8_t t        = push::nextChanged(mask, was, now, pushBuf + kHead, cfg::kWsPushBytes - kHead, len, h,
+                                               [](push::Topic topic, char *out, size_t cap) { return http::pushBody(topic, out, cap); });
+    if (t == push::kTopics)
+    {
+        portENTER_CRITICAL(&lock);
+        if (s.gen == gen)
+            s.pushDue = false;
+        s.pushPosted = false;
+        portEXIT_CRITICAL(&lock);
+        return;
+    }
+    uint8_t head[kHead];
+    const size_t hl = push::frameHeader(len, head);
+    std::memcpy(pushBuf + kHead - hl, head, hl);
+    // Runs where onClose runs, so fd is still this session's. httpd_socket_send returns what send() took.
+    timeval keep{}, quick{};
+    quick.tv_usec    = static_cast<suseconds_t>(cfg::kWsPushSendMs * 1000);
+    socklen_t kl     = sizeof(keep);
+    const bool timed = getsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &keep, &kl) == 0 &&
+                       setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &quick, sizeof(quick)) == 0;
+    const int n = httpd_socket_send(server, fd, pushBuf + kHead - hl, hl + len, timed ? 0 : MSG_DONTWAIT);
+    if (timed)
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &keep, sizeof(keep));
+    const push::SendResult r = push::sendResult(n, hl + len);
+    portENTER_CRITICAL(&lock);
+    if (r == push::SendResult::Sent && s.gen == gen)
+    {
+        s.sent.hash[t] = h;
+        s.sent.at[t]   = now;
+    }
+    if (r == push::SendResult::Skip && s.gen == gen)
+        s.pushDue = false;  // the phone is not reading: next round
+    s.pushPosted = false;
+    portEXIT_CRITICAL(&lock);
+    if (r == push::SendResult::Cut)
+        shutdown(fd, SHUT_RDWR);
+}
+
 // ---- loop task only ----
 struct Peer
 {
@@ -207,6 +284,7 @@ struct Peer
     bool live       = false;  // false once closed or kicked: its bytes are dropped until a new generation opens the slot
     uint32_t postMs = 0;      // when the last flush work item was posted
     uint32_t pingMs = 0;      // when the last PING was requested (or the session was adopted)
+    uint32_t pushMs = 0;      // when the last push work item was posted
     Lx200Framer framer;
 };
 Peer peers[cfg::kMaxWsClients];
@@ -247,6 +325,29 @@ void ensureFlush(uint8_t index)
         portEXIT_CRITICAL(&lock);
     }
 }
+// Posts a push work item when the slot's pushes are due, no replies wait and none is pending (or it went stale).
+void ensurePush(uint8_t index)
+{
+    const uint32_t now = millis();
+    Peer &p            = peers[index];
+    portENTER_CRITICAL(&lock);
+    Slot &s         = slots[index];
+    const bool post = s.open && s.pushMask && s.pushDue && s.outCount == 0 && !s.closeReq &&
+                      (!s.pushPosted || now - p.pushMs >= cfg::kWsPushMs);
+    if (post)
+        s.pushPosted = true;
+    portEXIT_CRITICAL(&lock);
+    if (!post)
+        return;
+    p.pushMs = now;
+    if (httpd_queue_work(server, pushWork, reinterpret_cast<void *>(static_cast<uintptr_t>(index))) != ESP_OK)
+    {
+        portENTER_CRITICAL(&lock);
+        slots[index].pushPosted = false;  // retried on the next poll
+        portEXIT_CRITICAL(&lock);
+    }
+}
+uint32_t pushTickMs = 0;  // the last round that marked every subscribed slot due
 }  // namespace
 
 void attach(httpd_handle_t hd)
@@ -276,6 +377,8 @@ void onClose(httpd_handle_t, int fd)
             slot.outCount = 0;
             slot.closeReq = false;
             slot.pingReq  = false;
+            slot.pushMask = 0;
+            slot.pushDue  = false;
         }
     }
     portEXIT_CRITICAL(&lock);
@@ -332,6 +435,20 @@ esp_err_t handler(httpd_req_t *req)
     }
     if (f.type != HTTPD_WS_TYPE_TEXT && f.type != HTTPD_WS_TYPE_BINARY && f.type != HTTPD_WS_TYPE_CONTINUE)
         return ESP_OK;
+    // A push subscription (core/Push: a text frame starting with '{', never LX200): the topics, all sent again at once.
+    uint16_t mask = 0;
+    if (f.type == HTTPD_WS_TYPE_TEXT && push::parseSubscribe(reinterpret_cast<const char *>(frame), f.len, mask))
+    {
+        portENTER_CRITICAL(&lock);
+        if (slots[index].open && slots[index].gen == gen)
+        {
+            slots[index].pushMask = pushBuf ? mask : 0;  // no frame buffer (out of memory): no pushes, the page polls
+            slots[index].pushDue  = slots[index].pushMask != 0;
+            slots[index].sent.clear();
+        }
+        portEXIT_CRITICAL(&lock);
+        return ESP_OK;
+    }
     for (size_t off = 0; off < f.len;)
     {
         Chunk c;
@@ -364,6 +481,10 @@ esp_err_t refusedHandler(httpd_req_t *req)
 bool begin()
 {
     inbox = xQueueCreate(kInboxDepth, sizeof(Chunk));
+    // The push frame buffer: PSRAM (internal RAM is what runs out first); without it, no pushes (the page polls).
+    pushBuf = static_cast<char *>(heap_caps_malloc(cfg::kWsPushBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!pushBuf)
+        pushBuf = static_cast<char *>(heap_caps_malloc(cfg::kWsPushBytes, MALLOC_CAP_8BIT));
     return inbox != nullptr;
 }
 
@@ -415,6 +536,16 @@ void poll(Arbiter &arbiter)
             [] {});  // over-long command: dropped (a local '0' would overtake replies still queued in the arbiter)
     }
 
+    const uint32_t tick = millis();
+    if (tick - pushTickMs >= cfg::kWsPushMs)
+    {
+        pushTickMs = tick;
+        portENTER_CRITICAL(&lock);
+        for (Slot &slot : slots)
+            if (slot.open && slot.pushMask)
+                slot.pushDue = true;
+        portEXIT_CRITICAL(&lock);
+    }
     for (uint8_t i = 0; i < cfg::kMaxWsClients; ++i)
     {
         Peer &p = peers[i];
@@ -453,6 +584,7 @@ void poll(Arbiter &arbiter)
             }
         }
         ensureFlush(i);  // also retries a kick's close until it is queued
+        ensurePush(i);
     }
 }
 

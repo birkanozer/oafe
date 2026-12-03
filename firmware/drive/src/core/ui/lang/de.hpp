@@ -65,6 +65,7 @@ inline constexpr LangText kDeText[] = {
     {TextId::AlertTime, "ZEIT ?"},
     {TextId::AlertRebooted, "NEUSTART - ZEIT"},
     {TextId::AlertBelowMinAlt, "UNTER MIN. HÖHE"},
+    {TextId::AlertNotSaved, "NICHT GESPEICHERT"},
     {TextId::MsgDateTimeFirst, "Erst Datum/Zeit"},
     {TextId::MsgNoTarget, "Noch kein Ziel"},
     {TextId::TagTime, "(Zeit)"},

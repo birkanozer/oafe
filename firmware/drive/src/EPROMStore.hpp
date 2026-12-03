@@ -17,6 +17,9 @@ class EEPROMStore
     // Flash-emulated EEPROM (no AT24C32 answering): stores wait in RAM and reach flash in one erase from here, called by
     // the main loop, once the mount is idle (core/storage/FlashCommit.hpp). Nothing to do with the I2C EEPROM.
     static void service(bool mountIdle);
+    // A change waits in that RAM copy for the flash write (lost if the power goes before the mount is idle): the LCD's
+    // NOT SAVED YET and the :XU unsaved field. Always false with the I2C EEPROM (written at once).
+    static bool unsaved();
 #endif
 
     static DayTime getHATime();
