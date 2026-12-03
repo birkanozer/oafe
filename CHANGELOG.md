@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.18.0] - 2026-12-03
+
+Stable release of v0.18.0-beta.1 (same code; see that section). Updating from v0.17.0 over the air: update the Link
+first (Settings > Update), then the Drive (Settings > Update > Drive firmware). If the Drive's GitHub download fails
+with `net` on your network, upload `robin-robin_e3-firmware.bin` and its `.sig` from the phone instead (BACKLOG).
+
 ## [v0.18.0-beta.1] - 2026-12-03
 
 > **Update notes:** Install this beta over the air from v0.17.0 (Settings > Update). The Link must be on the **Beta**
