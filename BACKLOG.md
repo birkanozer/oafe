@@ -6,6 +6,26 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Next
 
+- **v0.18: one update for both parts, Drive first (user request 2026-12-03).** After the Link update the page's update
+  banner went away while the Drive was still on the old version, so a user can forget the Drive. Make it one automated
+  flow ("Update all" in Settings > Update and the banner, and the console's `update all`), run by the Link that is
+  already installed: (1) download and verify both signed images before touching anything: the Link image into the
+  inactive OTA slot (not selected yet), the Drive image to `/OAFE/FIRMWARE`; any failure stops here with nothing
+  changed; (2) Drive: settings backup, the loader install, wait for `:XNV#` to report the new version (skip when the
+  Drive is already current); (3) Link: select the new slot and restart. A failure in (2) leaves the Link unchanged and
+  says so; the Drive can be retried. Drive first because the installing code is the Link that is already running, and
+  the new Link then boots next to a matching Drive (mixed versions stay supported both ways, since a failed step can
+  leave either mix). Until both match, the banner stays: "Drive firmware update available" whenever the Drive is older
+  than the Link or the latest release on the channel (also after a Link-only update or an upload). Takes effect from the
+  first Link that carries it (the update after that one is the first automated one); v0.17 -> v0.18 stays two steps.
+- **v0.18 bug: the Drive update cannot download from GitHub on some networks (field 2026-12-03, v0.18.0-beta.1).** On
+  `home-wifi`, three tries: the release lookup (api.github.com) worked (6-17 s handshakes), then the signature
+  download (`fetchSig` -> `update::fetchUrl`, github.com release asset, redirected to release-assets.githubusercontent.com)
+  failed every time after 18-23 s with `transport_base: Failed to open a new connection` / `HTTP_CLIENT: Connection
+  failed, sock < 0` -> `net`; memory fine (internal 50 KB free, no TLS allocation failures). Find out whether the
+  redirect host is unreachable from that network or the Link's second connection fails (log the host and the step in
+  `fetchUrl`, check the outbound slot and socket count between the two sessions, compare with the Link's own GitHub
+  install), and retry once on a network error. Workaround: upload the `.bin` + `.sig` from the phone.
 - **v0.18 bench: memory.** Confirm the RAW DMA block with the heap lines (`log` after two sessions back to back; `heap session start` DMA largest vs `heap session RAW and buffers`); `esp_camera_set_psram_mode` for the RAW run if it is the limit. If the DMA largest in `heap live view back after the session` / `heap stack end` shows the live-view re-init splitting the RAW block, free the session's card buffer before the live view comes back (the stack then takes its own).
 - **Phone connections.** Run the page-entry loads one after another or close idle HTTP keep-alive sessions on the Link (bench: handshakes, TIME_WAIT pcbs). Bench: push rate, STOP latency while guiding with the Camera page open, Safari/Firefox binary frames and MJPEG close.
 - **v0.18 fixes bench test.** (1) A Robin E3 on flash emulation (no AT24C32 answering): v0.17 with changed settings, then v0.18 over the air: settings kept (log "settings moved from the old flash page"), not moved again, a factory reset not undone; note which store the board logs at boot. (2) Flash-emulated board: change a setting while tracking: LCD NOT SAVED YET and the phone banner, gone once the mount stops. (3) `:MXr` past the RA ring end answers `0` and does not move, a step back inside moves; LCD Adjust RA at the limit does nothing; level RA home and a mid-range polar turn still work. (4) No splash after a watchdog reset (nor after a long press on REBOOTED); splash after power-on, the reset button and an update. (5) An allocation failure in an update session still reports `tlsmem` (per-task count).
