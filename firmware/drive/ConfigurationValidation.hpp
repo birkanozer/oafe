@@ -192,14 +192,6 @@
 // Baseline configuration without gyro is valid
 #elif defined(ESP32) || defined(__AVR_ATmega2560__)
 // Gyro is supported on ESP32 and ATmega
-#elif OAFE_STM32
-    // OAFE STM32 boards: MPU-6050 on the RA housing for auto-level and RA home (adapters/LevelAdapter, needs the LCD UI)
-    #if USE_LCD_UI != 1
-        #error USE_GYRO_LEVEL needs USE_LCD_UI (the calibration lives in the LCD settings table).
-    #endif
-    #if !defined(I2C_SDA_PIN) || !defined(I2C_SCL_PIN)
-        #error USE_GYRO_LEVEL needs I2C_SDA_PIN and I2C_SCL_PIN in the pins file of the board (the MPU-6050 bus).
-    #endif
 #else
     #error Unsupported gyro configuration. Use at own risk.
 #endif

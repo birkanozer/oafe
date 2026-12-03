@@ -5,7 +5,7 @@
 //   - DriftAlignment  (`:XD<duration>`)    → "" (no-op on the dispatcher level)
 //   - Get-leaves      (`:XG...`)           → diverse tag shapes
 //   - Set-leaves      (`:XS...`)           → "" with side-effects on handler
-//   - Level-leaves    (`:XL...`)           → SetSuccess / pair / fallback
+//   - Level-leaves    (`:XL...`)           → SetSuccess / pair / fallback (upstream's gyro only)
 //
 // Compile-time hardware guards live in the overrides; the dispatcher itself
 // is hardware-agnostic and exercised directly here via a fake handler.
@@ -253,31 +253,6 @@ class FakeExtra : public meade::IMeadeExtraHandlers
     void onLevelShutdown() override
     {
         shutdownCalled = true;
-    }
-    // MKS Robin E3 level leaves
-    const char *levelStatus = nullptr;
-    bool runOk = true, calOk = true;
-    int runMode = -1;
-    float calAlt = -1;
-    const char *onLevelStatus() override
-    {
-        return levelStatus;
-    }
-    bool onLevelRun(uint8_t mode) override
-    {
-        runMode = mode;
-        return runOk;
-    }
-    bool onLevelCalibrate(float alt) override
-    {
-        calAlt = alt;
-        return calOk;
-    }
-    int decCals = 0;
-    bool onLevelCalibrateDec() override
-    {
-        ++decCals;
-        return calOk;
     }
 
     // Network leaves (:XN): captured values, -1 = not called
@@ -625,65 +600,17 @@ TEST(MeadeExtra, level_get_temperature_numeric_float_when_available)
     EXPECT_STREQ("23.5#", dispatch("LGT", h));
 }
 
-TEST(MeadeExtra, level_status_is_the_body_with_a_hash)
+// The MPU-6050 level leaves (:XLGS, :XLH, :XLA, :XLR, :XLD, :XLC<alt>, :XLCD) are gone: the boards build without the
+// gyro (one '0#'), and with upstream's gyro they reach its unknown-command reply, never a run.
+TEST(MeadeExtra, oafe_level_leaves_are_gone)
 {
     FakeExtra h;
-    h.levelAvailable = true;
-    EXPECT_STREQ("#", dispatch("LGS", h));  // no body: '#' alone, never silent
-    h.levelStatus = "1,41.23,-0.40,23,0,2";
-    EXPECT_STREQ("1,41.23,-0.40,23,0,2#", dispatch("LGS", h));
-    EXPECT_STREQ("", dispatch("LGSX", h));  // not GS: upstream's silent G catch-all
     h.levelAvailable = false;
-    EXPECT_STREQ("0#", dispatch("LGS", h));
-}
-
-TEST(MeadeExtra, level_runs)
-{
-    FakeExtra h;
-    h.levelAvailable = true;
-    EXPECT_STREQ("1#", dispatch("LH", h));
-    EXPECT_EQ(1, h.runMode);
-    EXPECT_STREQ("1#", dispatch("LA", h));
-    EXPECT_EQ(2, h.runMode);
-    EXPECT_STREQ("1#", dispatch("LR", h));
-    EXPECT_EQ(3, h.runMode);
-    EXPECT_STREQ("1#", dispatch("LD", h));  // Home DEC (the optional DEC sensor)
-    EXPECT_EQ(4, h.runMode);
-    h.runOk = false;
-    EXPECT_STREQ("0#", dispatch("LA", h));
-    h.runMode = -1;
-    EXPECT_STREQ("Unknown Level command: XLHX#", dispatch("LHX", h));
-    EXPECT_EQ(-1, h.runMode);
-}
-
-TEST(MeadeExtra, level_calibrate_parses_strictly)
-{
-    FakeExtra h;
-    h.levelAvailable = true;
-    EXPECT_STREQ("1#", dispatch("LC41.25", h));
-    EXPECT_NEAR(41.25f, h.calAlt, 1e-4);
-    EXPECT_STREQ("1#", dispatch("LC9", h));
-    EXPECT_NEAR(9.0f, h.calAlt, 1e-4);
-    EXPECT_STREQ("1#", dispatch("LC40.5", h));
-    EXPECT_NEAR(40.5f, h.calAlt, 1e-4);
-    h.calOk = false;  // the handler refuses (out of range, no sensor, moving)
-    EXPECT_STREQ("0#", dispatch("LC41", h));
-    h.calOk = true;
-    EXPECT_STREQ("1#", dispatch("LCD", h));  // the DEC sensor: no argument
-    EXPECT_EQ(1, h.decCals);
-    h.calOk = false;
-    EXPECT_STREQ("0#", dispatch("LCD", h));
-    h.calOk = true;
-    EXPECT_STREQ("0#", dispatch("LCDX", h));
-    EXPECT_STREQ("0#", dispatch("LCD1", h));
-    EXPECT_EQ(2, h.decCals);
-    const char *bad[] = {"LC", "LC.5", "LC41.", "LC141", "LC41.255", "LC-41", "LC41,2", "LC 41", "LC41x", "LC4a"};
-    for (const char *c : bad)
-    {
-        h.calAlt = -1;
+    for (const char *c : {"LGS", "LH", "LA", "LR", "LD", "LC41.25", "LCD"})
         EXPECT_STREQ("0#", dispatch(c, h)) << c;
-        EXPECT_EQ(-1, h.calAlt) << c;
-    }
+    h.levelAvailable = true;
+    EXPECT_STREQ("Unknown Level command: XLH#", dispatch("LH", h));
+    EXPECT_STREQ("Unknown Level command: XLC41.25#", dispatch("LC41.25", h));
 }
 
 // ---- Network leaves (:XN, from the ESP32 bridge: untrusted) -----------------

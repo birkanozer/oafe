@@ -176,7 +176,7 @@ void UiMountAdapter::apply(const core::UiAction &a)
             _mount.startSlewing(TRACKING);
             break;
         case Kind::TrackOff:
-            _mount.stopSlewing(TRACKING);
+            _mount.stopTracking();
             break;
         case Kind::Goto:
             _goingHome = false;

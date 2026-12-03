@@ -6,140 +6,120 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Next
 
-- **v0.18: one update for both parts, Drive first (user request 2026-12-03).** After the Link update the page's update
-  banner went away while the Drive was still on the old version, so a user can forget the Drive. Make it one automated
-  flow ("Update all" in Settings > Update and the banner, and the console's `update all`), run by the Link that is
-  already installed: (1) download and verify both signed images before touching anything: the Link image into the
-  inactive OTA slot (not selected yet), the Drive image to `/OAFE/FIRMWARE`; any failure stops here with nothing
-  changed; (2) Drive: settings backup, the loader install, wait for `:XNV#` to report the new version (skip when the
-  Drive is already current); (3) Link: select the new slot and restart. A failure in (2) leaves the Link unchanged and
-  says so; the Drive can be retried. Drive first because the installing code is the Link that is already running, and
-  the new Link then boots next to a matching Drive (mixed versions stay supported both ways, since a failed step can
-  leave either mix). Until both match, the banner stays: "Drive firmware update available" whenever the Drive is older
-  than the Link or the latest release on the channel (also after a Link-only update or an upload). Takes effect from the
-  first Link that carries it (the update after that one is the first automated one); v0.17 -> v0.18 stays two steps.
-- **v0.18 bug: the Drive update cannot download from GitHub on some networks (field 2026-12-03, v0.18.0-beta.1).** On
-  `home-wifi`, three tries: the release lookup (api.github.com) worked (6-17 s handshakes), then the signature
-  download (`fetchSig` -> `update::fetchUrl`, github.com release asset, redirected to release-assets.githubusercontent.com)
-  failed every time after 18-23 s with `transport_base: Failed to open a new connection` / `HTTP_CLIENT: Connection
-  failed, sock < 0` -> `net`; memory fine (internal 50 KB free, no TLS allocation failures). Find out whether the
-  redirect host is unreachable from that network or the Link's second connection fails (log the host and the step in
-  `fetchUrl`, check the outbound slot and socket count between the two sessions, compare with the Link's own GitHub
-  install), and retry once on a network error. Workaround: upload the `.bin` + `.sig` from the phone.
+- **v0.19: Drive update download from GitHub on some networks: logging + one retry shipped, field check pending
+  (field 2026-12-03, v0.18.0-beta.1).** On `home-wifi` the release lookup worked (6-17 s handshakes) but the
+  signature download (github.com release asset, redirected to release-assets.githubusercontent.com) failed after
+  18-23 s with `Failed to open a new connection` -> `net`; memory fine. v0.19 logs every hop (`update: <step> <host>
+  status|failed: esp .. mbed .. errno .. after .. ms`, USB console `log`) and retries a failed connection once after
+  2 s. The Link's own install goes through the same `open()` and would fail the same way. Field check, on that network
+  (or any that failed): Settings > Update > Drive firmware, then `log`: (a) `status 200` on the second try: the retry
+  fixed it; (b) both tries fail on the redirect host at ~15000 ms: raise `kGhTimeoutMs` for the redirect hop, or the
+  network blocks the host (then only the phone upload works: say so in the error text); (c) errno 0 / esp 0x8001-class
+  at once: DNS for that host fails there. Also: a normal home network still updates both parts, and the 2 s pause shows
+  in the log only after a real failure. Workaround meanwhile: upload the `.bin` + `.sig` from the phone. Delete the
+  item once (a) or the text of (b)/(c) is settled.
+- **v0.19 bench test (nothing of v0.19 ran on hardware or on a real phone; host tests, builds and the page on the mock
+  only).** Flash the Drive and the Link together unless stated.
+  1. Move from idle ends idle (F1). Idle mount, tracking off: `:MXr1000#`, `:MXd-500#`, the LCD Adjust step moves, a phone
+     pad hold and release of each direction: all end idle (`:XU#`, LCD IDLE). `nc oafe.local 4030`: `:XSM1#`, `:XSX1.0#`,
+     `:XSX0#`, `:XSM0#` stays idle; `:Q#` after a manual slew from idle stays idle. The same with tracking on: each ends
+     TRACKING. `:XSM1#` while tracking, then `:MXd10#` or a pad jog: ends tracking. `:XSM1#` while tracking, then LCD
+     STOP (and separately `:MT0#`, LCD Park), then `:MXd10#`: ends idle; `:XSM1#`, `:XSX1.0#`, LCD STOP, `:XSX1.0#`,
+     `:XSM0#`: stays off. **A lone step move from idle is unexplained** (the code path already ended idle): if it still
+     ends tracking on the bench, log the sequence (Link `:XU` polls, the LCD path), the cause is not in `moveStepperBy`.
+     Known narrow cases, no change planned: `:MT0#` during a manual run armed from tracking restarts tracking at
+     arrival; the `checkRALimit` stop does not clear the record.
+  2. Default-password banner (F3). Tap Ignore on one phone: the banner goes on a second phone (push) and stays after a
+     Link reboot; set the AP password to `oafe12345` again: the banner returns; Settings > Network keeps its note while
+     dismissed; `POST /api/wifi {"ignoreDefault":false}` answers 400.
+  3. Own WiFi Auto (F4). Auto tears the access point down at run time for the first time: with a saved hotspot linked
+     for ~20 s and the mount at rest, the AP goes, the station link survives `softAPdisconnect` + the mode change, and
+     `oafe.local` resolves on the hotspot right after (`MDNS.end()` + restart, ~1 s of re-probing); the phone rejoins
+     through the hotspot. Hotspot off: the AP returns ~20 s later; on again: the first scan 10 s after the AP is up, then
+     once a minute, with a phone on the AP. A marginal hotspot must not bounce the phone (join, 20 s stable, AP down, link
+     lost, 20 s, AP up, 10 s, join): watch the period (>= ~55 s expected; backoff counts only timed-out joins).
+     Nothing joins or tears down during motion, a session, a download or an update (a download that starts in the
+     middle of a ~10 s try is still cut). **STOP latency from a phone on the Auto fallback AP during a scan** (a scan
+     takes ~100 ms per channel, each failed try pulls the AP off-channel up to 10 s; estimate 0.2-1 s from the TCP
+     retransmit). On with a phone on the AP: no scans, as before.
+  4. Update all (S1). End to end, Drive and Link both behind (v0.19 Link + v0.19 Drive after a test release), Drive only,
+     Link only; after the Link update from v0.18 the banner's Update all installs the Drive part. The order is Drive
+     download, Link download (staged in the spare slot, not selected), Drive install, Link select + restart:
+     force a failure at each step (pull the hotspot during each download, cut the Drive cable during the install) -> the
+     Link unchanged and the message says so, the Drive retries from the card; a power cut between stage and select boots
+     the old Link; `Update.end()` still works minutes after the last write (after a real Drive install); the page may
+     miss "done" (the Link restarts ~1 s after select) and just reconnect. The Drive install waits for `:XNV#` to report
+     the new version (`noanswer` otherwise); with the AP on and the hotspot joined, check the Link keeps serving the page.
+  5. Set home from solve and the MPU-6050 removal (S2). (a) A board with level rows set and calibrated on v0.18 updated
+     to v0.19, from a v0.18 Link and from a v0.19 Link: every setting kept, the diff says "All settings kept", restoring
+     an old backup works, no fault with the sensor plugged in. (b) Under the sky: Set home at the marks, Go home, tracking
+     on, DEC 15-30 deg off home with N on the pad, fine polar alignment first, Solve, Set home from solve: shifts plausible,
+     a GoTo lands better, the RA limit / flip points moved by the RA shift (e.g. `:MXr` to the ring end stops where
+     expected). Repeat after idling a few minutes (the drift term), with the DEC on both sides (the wrong side answers the
+     hint and moves nothing) and idle (answers "start tracking first"). `Mount::homeFromSolve` re-bases the RA counter while
+     the TRK stepper runs (`setHomeAxis(0)` stops and restarts tracking first): watch for a tracking glitch. A v0.18
+     Drive does not answer `:XHC` (one ~10 s queue wait per solve, then no button).
+  6. Mount bar (S3), iPhone Safari and Android Chrome: every state (MOVING, TRACKING, IDLE, PARKED, FAULT, NO REPLY, NOT
+     CONNECTED), the Stop tracking confirm, a quick double tap after STOP starts nothing, the offline STOP latch, landscape
+     text, German and French width. Motion the page did not send (LCD, Stellarium, Link moves) reaches the bar with the `:XU`
+     poll lag (~1 s, 2 s with the queue busy). **Grey band** (user's iPhone screenshot, Settings > Mount, not connected):
+     the page draws nothing there, cause unverified (an empty Mount tab, or the iOS picker with the `--kb` lift, which S7
+     removed); the page now has `html { background }` and an empty-state line: check on the iPhone and close it.
+  7. Select sheet (S7), real iPhone (Safari) and Android (Chrome, Firefox): open every kind of select (optics chips, language,
+     rates, camera size, guiding, settings rows, update channel), the sheet sits above the dock, the on-screen keyboard
+     case (`--kb`), VoiceOver/TalkBack read name + value + listbox, Escape / back gesture, a poll that changes the value
+     while the sheet is open. Not run on any real browser; the 390/360 px sweep was on the mock only.
+  8. Polar, Link side (S4a; the page controls are S5's): the **`:MAZ` sign** (`kMazRightSign`): Correct AZ once, the AZ error
+     must shrink, else flip the constant; the **`:MAZ` unit** (AZ-axis arcmin divided by cos lat: if the Drive's AZ
+     calibration already counts sky arcmin it overshoots by 1/cos lat, which the loop shows as oscillation or divergence
+     at high latitude); `:XU#` returns to Tracking after `:MAL`/`:MAZ` and `:MXr` (the Link fails `stopped` and writes `:Q#`
+     if tracking reads off twice); the automatic loop end to end (rounds, convergence, `diverging`, STOP from the phone and
+     from the LCD mid-round); the AZ skip note (`AZ_STEPPER_SPEED`, v0.11.0 bench). **LCD STOP during Correct ALT/AZ or the
+     polar RA turn started from idle is missed** (`:XU#` reads idle either way; the loop and the guide nudge need tracking
+     and see it): confirm, then the STOP counter below.
+  9. Drift correction (S4a), over a night, `polarFix` on: the 5 min / 20 frame window and thresholds, the nudge sign, the
+     re-centring (~12 frames of 2 s after a 2' nudge at 1.4"/px, longer with session frames), the session.txt line, no
+     smeared light frame, `diverging` after a wrong sign; that `:Mgn` moves toward celestial north on both pier sides (the
+     drift sign assumes it); the Drive's `:XGL#` LST matches the phone's LST and the mount's RA is right (synced or
+     homed), else the nudge splits wrongly.
+  10. Optional (S8): NVS persistence of an untick: tick 12.5 mm + 3x, untick every eyepiece-alone preset, reboot: they
+     stay gone (`hw/Optics.cpp` `save()` failures are silent).
+  11. Align tab and the polar controls (S5), iPhone Safari and Android Chrome/Firefox, with a real Link: the five cards open
+     one at a time (`<details name>`, the `toggle` fallback on an older browser), Easy start's live view stops when its card
+     closes, another opens or a solve/polar job holds the camera, and comes back after it; Correct AZ, Automatic (round k of n,
+     Cancel, `diverging`), the polarFix toggle and its drift line; **Start guiding under a running session guides from the
+     session's frames** (no `busy`, one correction per frame) and with no session from Guide from; Home > Refine by solving;
+     the Files link on Camera and Settings > SD card. German tab label "Abgleich": ask a native speaker (it clips less
+     than "Ausrichten" at 360 px, but may not be the word). es/fr/tr at 360 and 390 px were not re-audited after the last
+     layout fixes (`SHOT_AUDIT=1 tools/wiki_shots/shoot.py`, all five languages); iOS large text.
+  12. Create dark frames (S6), real card and camera: the default 12 pairs back to back (about 88 min estimated: compare
+     `session.txt` with the constants of `darkPairSeconds`: init 5 s, write 3 s/frame, stack 60 s; the 60 s settle is real),
+     one "Lens cap on?" confirm with the GB shown matching the RAW folders on the card (frames x pairs x 9.8 MB), Cancel in each
+     state (exposing, stacking, between pairs, during the busy retry) keeping the finished masters and stacking no partial
+     one, the card-space refusal visible on the page, memory between pairs (RAW deinit/init 12 times; `log` `heap` line before
+     pair 1, the run task's 4 KB stack high-water mark), **a second run right after the first** (the PSRAM-stack run task is
+     suspended at its end and deleted by the next start: no crash, no 503 `lowmem`), a capture tapped between pairs (busy
+     retry), the phone locked during the run, a mount STOP not stopping it. A light start with no master dark: the box keeps
+     [Make now][Later][Skip] across the 1 s poll (a fix of the final review, only checked on the mock), at 360 px; Now ->
+     cap off -> session starts; Later -> prompt after a complete session; Escape or STOP starts nothing.
+  13. Open points of the final review (no change made, decide on the bench). (a) A phone/Link `:Q#` during a move begun
+     while tracking returns to tracking after the ramp-down and a blocking catch-up (upstream behaviour, `onStopAll`; the LCD
+     STOP leaves tracking off): a 60 s GoTo gives ~15' and ~1.4 s deaf; the wiki now says so. Consider changing `onStopAll`
+     (clear `_compensateForTrackerOff`, set `_suppressTrackingOnArrival` while an axis runs, as `Mount::stopAll()`); no host
+     test covers `:Q#` mid-slew. (b) `:Q#` does not clear the manual-slew record when no axis runs (`_manual.resumed()` is only
+     in the LCD `stopAll()`): a client arms `:XSM1#` from tracking, sends `:Q#`, disconnects: `:XSM0#` restarts tracking after
+     the user's STOP; the fix is `_manual.resumed()` in `onStopAll`. (c) The bar's STOP during a Link focuser move while
+     tracking sends `:Q#` and ends tracking (no confirm); documented; a focus-only stop (`:FQ#`) would not. (d) Update all holds
+     the Update library's 4 KB internal buffer from the Link stage through the whole Drive install, beside `oafe_rfw`'s 12 KB
+     stack: read `heap tasks up` and the heap lines of a real Update all. (e) Add a reply-shape test for `:XGL#` (no `XG` row:
+     it is framed as text by the rule for unknown `:X` commands; `:XGT#` the same). (f) F4 `idle` now also covers the Link's own
+     update, an upload and a catalog build: bench an AP-side Link upload under Auto with the hotspot linked (the AP must stay).
+     (g) The banner's Update all asks in the page's box: with the mount moving, a STOP on the bar closes it in one tap.
 - **v0.18 bench: memory.** Confirm the RAW DMA block with the heap lines (`log` after two sessions back to back; `heap session start` DMA largest vs `heap session RAW and buffers`); `esp_camera_set_psram_mode` for the RAW run if it is the limit. If the DMA largest in `heap live view back after the session` / `heap stack end` shows the live-view re-init splitting the RAW block, free the session's card buffer before the live view comes back (the stack then takes its own).
 - **Phone connections.** Run the page-entry loads one after another or close idle HTTP keep-alive sessions on the Link (bench: handshakes, TIME_WAIT pcbs). Bench: push rate, STOP latency while guiding with the Camera page open, Safari/Firefox binary frames and MJPEG close.
-- **v0.18 fixes bench test.** (1) A Robin E3 on flash emulation (no AT24C32 answering): v0.17 with changed settings, then v0.18 over the air: settings kept (log "settings moved from the old flash page"), not moved again, a factory reset not undone; note which store the board logs at boot. (2) Flash-emulated board: change a setting while tracking: LCD NOT SAVED YET and the phone banner, gone once the mount stops. (3) `:MXr` past the RA ring end answers `0` and does not move, a step back inside moves; LCD Adjust RA at the limit does nothing; level RA home and a mid-range polar turn still work. (4) No splash after a watchdog reset (nor after a long press on REBOOTED); splash after power-on, the reset button and an update. (5) An allocation failure in an update session still reports `tlsmem` (per-task count).
+- **v0.18 fixes bench test.** (1) A Robin E3 on flash emulation (no AT24C32 answering): v0.17 with changed settings, then v0.18 over the air: settings kept (log "settings moved from the old flash page"), not moved again, a factory reset not undone; note which store the board logs at boot. (2) Flash-emulated board: change a setting while tracking: LCD NOT SAVED YET and the phone banner, gone once the mount stops. (3) `:MXr` past the RA ring end answers `0` and does not move, a step back inside moves; LCD Adjust RA at the limit does nothing; a mid-range polar turn still works. (4) No splash after a watchdog reset (nor after a long press on REBOOTED); splash after power-on, the reset button and an update. (5) An allocation failure in an update session still reports `tlsmem` (per-task count).
 - **Files page bench check.** Delete speed of 999-frame sessions, list speed of a big DCIM, STOP latency during downloads/deletes, iOS/Android download behaviour, FITS preview of a full frame on a phone; selftest coverage of /api/files and /api/sessions; refuse a re-stack while its session is being deleted.
-- **UI audit follow-ups.** iOS large text not rendered yet (the audit runs `SHOT_AUDIT=1 tools/wiki_shots/shoot.py`); the lone "?" lines under the Adjust tabs/steps and the session files could move into their headings.
-- **v0.18: "Create dark frames" button with preset pairs (user request 2026-12-02).** Drop the **Dark** tickbox from
-  the session form (`sesDark`). Camera page gets one **Create dark frames** button: it runs a dark session (cap on, 10+
-  frames each) for every exposure/gain pair in a preset list, back to back, one master dark per pair
-  (`OAFE/DARK/<exp>s_g<gain>_dark.fits` as today). The list is editable (Settings > Optics > Camera or next to the
-  button), with defaults covering the usual light exposures (e.g. 10/20/30/50 s at x1/x4/x8; pick from the bench).
-  When a light session starts with an exposure/gain that has no master dark, a modal offers "Make the dark now (cap
-  on, ~N min)" / "Later" / "Skip" (Later: after the session, ask to cap and run it). Progress shows pair k of n and
-  frame i of m; Stop keeps the darks finished so far. One confirm ("cap on?") before the run, not one per pair. All 5
-  languages, help texts, wiki (Camera and Imaging, first-night checklist).
-- **v0.18: remove the MPU-6050 (user decision 2026-12-03).** Home is set at the OAE marks by eye (Adjust > Set home),
-  then plate solving refines it: Solve & Sync for RA/DEC, polar alignment (Correct ALT/AZ, the automatic loop) for
-  ALT/AZ. Remove: the Drive's level code (`USE_GYRO_LEVEL`, the RA/DEC sensors, Home RA/DEC, Level ALT, calibration),
-  the LCD Level page and Settings > System > MPU-6050 row, the `:XL...` commands (with their `ReplyShape` rows and
-  the Link's handling: Drive <-> Link parity), the phone's Settings > Level card and Easy start's level offer, the
-  first-night/wiki steps, `docs/wiring.md` (I2C PB6/PB7 sensor lines; the AT24C32 stays), `docs/configuration.md` and
-  its wiki copy, the board examples. Keep the settings table's row ids and the store layout readable: retire the level
-  rows (ids reserved, never reused) so a board updated from v0.17 keeps every other setting. Add **Set home from
-  solve**: after a solve near home, correct the RA/DEC home step position (not only the sync offset), so the RA
-  limits and the meridian flip stay right. Update the 2026-11-30 "No microswitches. An MPU-6050..." decision in
-  `CLAUDE.md` when it ships, and the robin-level / DEC sensor bench items leave the backlog.
-- **v0.18: dismiss the default WiFi password warning (user request 2026-12-02).** The `defaultPass` banner gets an
-  **Ignore** button (stored on the Link, so every phone sees it gone; shows again if the password changes back to a
-  default). Keep the hint on Settings > Network.
-- **v0.18: one STOP, with the mount state and a state-dependent action (user request 2026-12-02).** Today there are
-  six: the docked bar (`#stop`), the main menu's `mStop`, and the task stops `afStop`, `sesStop`, `gdStop`,
-  `slvStop`; touching one by accident is easy. Keep the docked bar as the only mount button and drop `mStop`. The
-  bar shows the state (Idle, Tracking, Moving / GoTo, Parking, Homing, Guiding, Parked, Fault) and its action follows
-  it: moving for any reason (GoTo, jog, step move, park, home, level, polar turn) = STOP (`:Q#`, as today, always
-  first); tracking = Stop tracking (asks or needs a long press, so a stray tap does not end a session's tracking);
-  idle = Start tracking at the current position; parked = Unpark. The task stops (session, guide, solve, autofocus)
-  stay as each card's own Cancel but are not red and not labelled STOP. Safety: a moving mount must stop with one tap
-  from every page, even while the state is stale or the link is lost (offline: the bar is STOP, latched as today);
-  never a start action from a stale state. **The bar shows and acts on the mount's mechanical state only** (user
-  decision 2026-12-03): software jobs (session, guiding, solve, polar run, autofocus, catalog build) never change its
-  label or action; each job keeps its own Cancel on its card, and a mount STOP still ends the jobs that move the mount
-  (guiding, polar turn) as today.
-  Screenshot from the user (2026-12-03, iPhone, Settings > Mount, not connected): the dock is a full-width red
-  `STOP` with the tab bar under it, and above it an empty grey band (roughly 230 px on a 390 px wide screen) that
-  holds nothing: the user's arrow points at it. Find what draws it (the dock's
-  background or padding, the `.kb` keyboard lift, the safe-area inset, the help sheet's reserved space) and remove
-  it, so the page content runs down to the bar. Design: the bar's text is the state and the action in one line
-  (`TRACKING · Stop tracking`, `MOVING · STOP`, `IDLE · Start tracking`, `PARKED · Unpark`), colour by kind (red =
-  stop, neutral = start), the same height as today (44 px or more); offline (as in the screenshot) it is a plain
-  STOP, latched as today, with the "Not connected" state shown on it instead of a start action.
-- **v0.18 bug: an Adjust step move leaves the mount tracking (user report 2026-12-02).** After a step move (`:MX`) or a
-  pad jog from idle, the mount goes into tracking by itself. Find the path (likely `Mount.cpp` ~2046 leaving manual
-  slew mode calls `startSlewing(TRACKING)`, or the step move's end); a move from idle must end idle, a move while
-  tracking must go back to tracking. Host test for both; check the LCD Adjust page too.
-- **v0.18: optics dropdown ignores the night colours on iOS (user report 2026-12-02).** The `<select>`s (`optChip`,
-  `optChipCam`, and the others: `lang`, `adRate`, `esRate`, `camSize`, `gdSource`, `gdDecMode`, `optMode`, `plRadius`)
-  open the iOS native picker, which uses system colours (white sheet in the red night theme). CSS cannot style the iOS
-  picker: replace them with the page's own sheet/list (a bottom sheet in the night palette, 44 px rows, keyboard and
-  screen-reader accessible), at least for the optics chips; check Android Chrome/Firefox too.
-- **v0.18: optics presets of eyepiece + Barlow only (user request 2026-12-02, corrected).** The user wants to keep only
-  eyepiece + Barlow presets (e.g. 12.5 mm + 3x) with no eyepiece-alone preset, and could not. Reading the code it should
-  work: every matrix cell (`app/optics.js` `renderMatrix`/`toggle`) ticks and unticks on its own, and the Link
-  (`core/Optics.cpp` `addPreset`/`delPreset`) needs no eyepiece-alone preset. So reproduce first, on the mock
-  (`tools/wiki_shots/serve.py`) and on the Link: tick the Barlow cell, untick the eyepiece-alone cell that is in use
-  (the confirm, then the switch to the next preset), and check that the Optics chips list only the Barlow preset. Suspects:
-  unticking the preset in use (it needs the confirm, and is refused with `optInUse` while a session, solve or guiding runs),
-  the migrated preset coming back after a reboot (`OPT2` migration, `firstOfMode`), or the chip offering the
-  eyepiece-alone combination anyway. Ask the user what they saw (the message, or nothing happened) if it does not
-  reproduce.
-- **v0.18: tracking a star on four axes, RA, DEC, ALT and AZ (user request 2026-12-02/03; Focus stays manual).** Goal:
-  while the mount tracks one star, the Link corrects every error it can measure from the frames, with all four
-  motors. Three parts, in this order:
-  1. **Correct AZ** next to Correct ALT in polar alignment (`hw/Solve.cpp` `runAlt` has only `:MAL`; the AZ error is
-     already computed): send `:MAZ` with the error, once per result. Bench: the sign ("right" turns right), arc-minutes
-     per step, and the AZ skip note (v0.11.0 bench test: `AZ_STEPPER_SPEED`).
-  2. **Automatic polar loop**: solve, correct ALT and AZ, solve again, until both are under a set error (a few
-     arc-minutes) or N rounds; STOP ends it; no DEC move in between (as today).
-  3. **Polar correction during guiding**: a steady DEC drift in the guide log is a polar error (the drift method).
-     Fit the drift over minutes (the DEC rate against the hour angle gives the ALT and AZ parts), then nudge ALT/AZ by a
-     small capped amount **between frames only** (never during an exposure), re-centre the star with RA/DEC, and keep
-     guiding (the calibration stays valid: ALT/AZ moves do not rotate the RA/DEC axes against the camera). Logged in
-     session.txt; a limit on the total correction per night; any STOP ends it.
-  Limits to state in the UI and wiki: RA/DEC guiding fixes the short-term errors (periodic error, gear slop, wind);
-  ALT/AZ fixes the polar error, which is the cause of slow DEC drift and of field rotation. Field rotation already in
-  the frames cannot be undone by moving the mount (the stack aligns it out); a good polar alignment keeps it small.
-  Focus stays manual (user decision 2026-12-03): no automatic refocus while tracking; autofocus runs only when the user
-  starts it. Host tests for the drift fit and the nudge rules
-  (`core/Guide`); bench under the sky.
-- **v0.18: simpler Camera page, a new Align tab (user request 2026-12-02; layout proposed by Fable, confirmed by the user
-  2026-12-03).** The Camera page has seven stacked blocks: live view, optics, session, guiding, guide tuning, plate solve and
-  polar. The user suggested moving auto-alignment, solving and guiding into Adjust as "Auto | Manual". Fable advises
-  against that: Adjust already has an axis tab strip (`adTabs`), so it would be two tab levels on a phone; Easy start is
-  also auto-alignment; and guiding belongs with imaging (`gdSource` = session, the guide loop pauses the Camera
-  stream). Proposal, the same idea at tab level, **Align = auto, Adjust = manual**: the single STOP empties the Menu
-  tab (`mTrack`, `mStop` go, the rest duplicates the tabs), so Menu becomes **Align** and the bar stays at six (Status,
-  Align, Point, Adjust, Camera, Settings). Align reuses `data-page="start"`, which keeps `start.js`'s stream gate.
-  - **Align** (collapsed cards, one open at a time): Home (`adHomeRD`/`adHomeAA`/`adHomeAll` move here: set at the
-    marks, then "Refine by solving"), Easy start (the wizard with `esSolve`), Solve & sync (`slvGo`, `slvSync`,
-    `slvRegoto`, `slvGrid`), Polar alignment (`paGo`, `paAdvice`, `paAgain`, `paAlt`), Advanced (`slvExp`, `slvGain`,
-    solve radius, `paAngle`, `slvUseScale`).
-  - **Adjust**: `adTabs`, steps, ±, pad, focus and autofocus, then `adSyncT` and `adGoHome`. Advanced: `fcBacklash`,
-    `afRange`, `afStep`.
-  - **Camera**: live view and `camShot`; Session, with a "Guide during session" row (`gdStart`, `gdRms`, `gdGraph`);
-    **Create dark frames** (replaces `sesDark`); Advanced: `camCtl`, the optics chip, `gdCal`, `gdSource`, `gdExp`, the
-    five guide tuning fields, `gdBlApply`.
-  - Risks: (1) STOP meaning: decided, the bar follows the mount's mechanical state only (one-STOP item above); Fable's
-    job-first STOP is not taken. Jobs keep a Cancel on their card and still end on a mount STOP via `emit("stop")`
-    (`app.js:41`), as `planes.js:151` does. (2) The live view stream: keep the two owners (`cam.js:13`, `start.js:212`). Solve and polar
-    take their own exposures, so add no third. Opening a solve card while `esCentre` streams calls `stopStream()`
-    first. (3) Hard-coded page checks: `solve.js:147,151`, `optics.js:340`, `PAGES`/`TITLE` in `app.js:19-20`, the
-    tab highlight in `style.css:137-138`. (4) Text: help is keyed by `data-help`, so moves cost nothing. There are
-    about 10-15 new keys in all 5 languages; `sesDark`, `help_sesDark`, `pMenu` and the per-job stop strings are
-    deleted. (5) Wiki: rewrite Camera and Imaging (Plate solving, Polar alignment, Dark frames, Autoguiding). In the
-    Link and Phone Guide, Main menu goes and Easy start, Adjust, Camera and Page layout change. Re-shoot
-    (`tools/wiki_shots`). Do this together with the UI audit item.
+- **UI audit follow-ups.** iOS large text not rendered yet (the audit runs `SHOT_AUDIT=1 tools/wiki_shots/shoot.py`).
 - **Camera calibration (with the user, before the bench tests).** Camera rotated 90 deg in the module: set the
   orientation (rotate/flip) for live view, stacks and FITS. White balance: store measured R/B gains (`wbR`/`wbB`) from a
   grey/white target and check the grey-world fallback; live-view white balance (sensor registers). Black level and a
@@ -162,26 +142,25 @@ file. Slices and their order: `docs/architecture.md` §8.
   defaults (Settings > Motors > RA/DEC limits, Settings > System); the boot splash says Custom build; Settings >
   Language offers five languages and Deutsch/Espanol/Francais render. Change an RA limit, power-cycle: kept; a GoTo
   past the new limit flips as expected; DEC limit rows follow `:XSDLU#`. Start track On: tracks after a power-up.
-  Knob invert flips the knob. MPU-6050 Off (and with no sensor plugged): no Level page, no fault, the phone's Easy
-  start offers no levelling. Phone: Update channel Beta then Stable (the "newer beta" note and Install (older)); a
+  Knob invert flips the knob. Phone: Update channel Beta then Stable (the "newer beta" note and Install (older)); a
   custom Link shows the disabled boxes and refuses `/update`. Restore a backup (a row out of range is listed). USB
   console per the wiki's Advanced Usage page (Mini-360 disconnected first): `status`, `update check`, `log`, and check
   opening the port with `tools/oafe_console.py` does not reset the ESP32 (a terminal that toggles DTR/RTS may).
 - **robin-size bench test (LTO, LCD languages, settings block 0xA7).** Flash the new robin_e3 over a board that runs
-  v0.14.0 with changed settings (a Motors current, a backlash, Language Turkish, Level calibrated): every value and
-  the Level/DEC calibration survive the first boot (the 0xA6 block is rewritten once as 0xA7: `:XCL` rows and the
+  v0.14.0 with changed settings (a Motors current, a backlash, Language Turkish): every value
+  survives the first boot (the 0xA6 block is rewritten once as 0xA7: `:XCL` rows and the
   LCD agree); power-cycle twice more. LTO: tracking for 10 min (RA steps steady, no stalls), slews on all four axes
   with STOP mid-slew, the knob (all EXTI lines), the buzzer (TIM4), TMC UART reads on every driver (Settings >
-  Drivers check: SoftwareSerial on TIM7), USB and Link serial both answering under load, the MPU-6050 and AT24C32
+  Drivers check: SoftwareSerial on TIM7), USB and Link serial both answering under load, the AT24C32
   on I2C. Languages: switch EN <-> TR on the LCD; then build once with `OAFE_LCD_LANG1 fr` / `OAFE_LCD_LANG2 de` and
   once with `OAFE_LCD_LANG2 none`, look at every screen (accents drawn, nothing cut off, no Language row with one).
   Optional, size: `-Os` + LTO would bring robin_e3 to ~139 KB; only with the tracking and slew checks above.
   Rollback warning: once the new image has booted, flashing v0.14.0 back reads the 0xA7 block as unknown and resets
-  every LCD setting (Level calibration included): note the values before the test. LTO also inlined the weak init
+  every LCD setting: note the values before the test. LTO also inlined the weak init
   hooks (clock, tick): check the board boots, both serial ports run at their baud and the LCD clock ticks in time.
 - **v0.13.0 bench test (first night).** Nothing of v0.13.0 has run under a sky yet. The order and the steps are in
   `docs/first-night.md`; the per-feature entries below hold the details. Cross-cutting checks for the same night: STOP
-  from the phone, `:Q#` and the LCD each ends guiding, a plane track, a solve run and a level run at once (the LCD's
+  from the phone, `:Q#` and the LCD each ends guiding, a plane track and a solve run at once (the LCD's
   STOP is seen at the next `:XU#`, within ~1 s); both signed-update paths (below) before the rig goes out; the clock
   (SNTP over a joined hotspot, or the phone) before the first GoTo; free heap and the 5 httpd sockets with the live
   view, a download and a WebSocket open at once. Save `session.txt`, the solve results and the guiding RMS.
@@ -198,9 +177,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   `kSolveMaskPx`, ESP32 solve times (first solve slower, then a few seconds with the stored scale), the `:MAL` sign for
   Correct ALT, Sync and Solve + GoTo again landing on the target. "Too few stars" fields: how often Tycho-2 is too thin.
   Polar: a 60 deg turn, the arcmin error against a drift check, the hints (raise/lower, left/right) against the knobs.
-- **robin-config bench test (Motors rows, DEC sensor, `:XSM1#` drop; v0.13.0).** Flash robin_e3 and the Link together.
-  1. Upgrade: power-cycle after flashing; Language, Min alt, Supply, Own WiFi and the level calibration (Settings > Level:
-     runs not locked) come back from the old block; Settings > Motors > each motor shows the defaults (RA current 707 mA,
+- **robin-config bench test (Motors rows, `:XSM1#` drop; v0.13.0).** Flash robin_e3 and the Link together.
+  1. Upgrade: power-cycle after flashing; Language, Min alt, Supply and Own WiFi
+     come back from the old block; Settings > Motors > each motor shows the defaults (RA current 707 mA,
      hold 50 %, Stealth, Invert Off, speed 1200, accel 6000; AZ/ALT 162 mA, 30 %); `:XGR#` still shows 881.2 and RA
      Steps the same; `:XCN#` gives `39#` (35 before the backlash rows).
   2. At defaults nothing changes: motors as quiet and strong as before (no new driver writes at boot).
@@ -213,15 +192,10 @@ file. Slices and their order: `docs/architecture.md` §8.
      stops. Currents can only go down from the configured (rated) values; more current needs the config and a rebuild.
   6. `:XFR#`: every Motors row back to its default and applied once the motors stand still.
   7. Steps: set RA Steps to 881.0 on the phone, `:XGR#` shows 881.0, power-cycle: it stays; set it back to 881.2.
-  8. `:XSM1#` drop: open a client (`nc oafe.local 4030`), send `:XSM1#` (tracking stops), close it: tracking comes back
-     within a second (the Link writes `:XSM0#`). With a second client holding `:XSY1#`, closing the first leaves DEC
+  8. `:XSM1#` drop: open a client (`nc oafe.local 4030`), with tracking on send `:XSM1#` (tracking stops), close it:
+     tracking comes back within a second (the Link writes `:XSM0#`); with tracking off before `:XSM1#` it stays off
+     (v0.19). With a second client holding `:XSY1#`, closing the first leaves DEC
      moving until the second closes. Start a GoTo from the LCD after `:XSM1#`, then close the client: the GoTo goes on.
-  9. DEC sensor absent: `:XLGS#` ends `,0,0.00`; Level page DEC rows locked ("No DEC sensor"); Home + level is Home RA
-     then Level ALT as before. With a second GY-521 at 0x69 (AD0 to 3.3 V, docs/wiring.md) on the DEC body: it shows
-     within 5 s; `:XLGS#` field 7 is `1`. Home RA, point at the pole by eye, Calibrate DEC (LCD or phone): DEC reads 0.0.
-     Move DEC 30 deg by hand, Home DEC: DEC returns to the pole, DEC home is set (the LCD Point shows Dec +90 there).
-     Change ALT by a degree: the DEC reading stays (within ~0.2 deg). Then Home + level from RA 15 deg and DEC 30 deg
-     off: RA, DEC, then ALT. STOP mid DEC run from the LCD, the phone and `:Q#`: DEC stops at once.
 - **Backlash bench test (Motors rows rabl/decbl/azbl/altbl, focus backlash, guide pulses).** Flash robin_e3 and the
   Link together.
   1. Boot: an old 0xA5 settings block loads with everything kept and all four backlash rows 0; `:XCN#` gives `39#`;
@@ -256,21 +230,6 @@ file. Slices and their order: `docs/architecture.md` §8.
     the Link rescales it from the mount's DEC); a centre crop or a
     smaller window for faster guide-loop frames; dithering between session frames; a "recalibrate" hint when the
     camera is rotated (from plate solving); `/api/guide` in the on-device self-test.
-- **robin-level bench test (MPU-6050 on the RA housing, docs/wiring.md).** Flash robin_e3 (a local
-  `Configuration_local_robin_e3.hpp` copied from an older example needs `USE_GYRO_LEVEL 1`).
-  1. Without the sensor: boot, jog and GoTo as before; Settings > Level shows No sensor, its runs refuse; `:XLGS#` gives
-     `0,0.00,0.00,0,0,0#`. Plug it in: it shows within ~5 s.
-  2. I²C: the AT24C32 still works (change a setting, power-cycle, it stays) with the MPU on the bus.
-  3. Readout: tilt the RA housing by hand; ALT stays put while RA turns (within ~0.3 deg), the RA angle follows.
-  4. Calibrate at the home mark with an inclinometer or a phone level app on the polar axis; ALT and RA read the
-     typed angle and 0.00.
-  5. Home RA from about 20 deg each side: ends at the mark (check by eye), RA home set; first move goes the right way or
-     the run flips once.
-  6. Level ALT from 2-3 deg off: ends within the tolerance of |latitude|; time per degree (~19 s expected); direction
-     right or flipped once. Calibrate once more, then Level ALT again.
-  7. Home + level (LCD, phone `:XLR#`), and STOP mid-run from the LCD, the phone and `:Q#` each: stops at once, Stopped.
-  8. A GoTo or `:MXr` sent from another client mid-run ends it (Stopped); tracking on refuses a start.
-  9. Temperature drift: read ALT at the start and end of a night, note the change.
 - **v0.11.0 bench test (Drive flashed; the Link was only self-tested over USB).**
   - Drive over the Link: `:XU#`, `:XCN#`/`:XCL`/`:XCS`, `:MS` refusals, the Polar alt row on the LCD Setup screen, the
     Drivers footer, RA moving 15° in 1 h, no skips in Adjust and GoTo (if AZ still skips: `AZ_STEPPER_SPEED` 400 → ~250,
@@ -282,12 +241,13 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Drive motion fixes bench test (manual slews, RX ring).** By reading, `:XSM1#` + `:XSX` never ran an axis before
   (`Mount::loop()` cleared the manual flag on its first idle pass); now `:XSM1#` arms manual mode and a non-zero
   `:XSX`/`:XSY` starts the run (tracking off, RA slew microsteps). Over the Link (`nc` on `:4030` or the WebSocket):
-  `:XSM1#`, `:XSX1.0#`: RA turns. `:Q#`: RA ramps down within ~0.3 s, `:XU#` shows tracking again after it, and
+  `:XSM1#`, `:XSX1.0#`: RA turns. `:Q#`: RA ramps down within ~0.3 s, `:XU#` shows tracking again after it (only when tracking was on before
+  `:XSM1#`; from idle it stays idle, v0.19), and
   `:GVP#` answers at once (the LCD STOP instead leaves tracking off, as after a GoTo STOP). Same with `:XSY1.0#`, with
   both axes and `:Qe#` only (RA stops, DEC goes on until `:Qn#`), and `:XSX1.0#` then `:XSX0#` (RA stops dead, tracking
   returns, mode stays armed: `:XSX1.0#` moves again). A speed without `:XSM1#` first does nothing; `:XSM0#` returns at
-  once. Open a client, `:XSM1#`, `:XSX1.0#`, `:XSY1.0#`, then close the tab or drop the WiFi: both axes ramp down within
-  the 12 s WebSocket timeout and tracking resumes. Burst: with `:GR#` polls running, send 60+ bytes of `:GVP#` at once
+  once (tracking restarts only if it was on). Open a client, `:XSM1#`, `:XSX1.0#`, `:XSY1.0#`, then close the tab or drop the WiFi: both axes ramp down within
+  the 12 s WebSocket timeout and tracking resumes (only if it was on). Burst: with `:GR#` polls running, send 60+ bytes of `:GVP#` at once
   over USART2 (or `printf ':GVP#:GVN#...'` on USB) while the LCD redraws: every reply arrives, none lost.
 - **Camera-stack bench and follow-ups.** Bench 2026-11-30 (indoors, lit room): 5-50 s sessions run and stack, frame
   period +0.13 % of the set one; master darks subtract (same scene: 150 -> 1.9 ADU); full-size downloads and the
@@ -329,7 +289,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   out (after v0.13.0 they are the only OTA routes): the offline form with the matching `.bin` + `.sig` (the page asks
   to confirm a same-version reinstall, then installs and restarts), and
   `curl -X POST -H "Origin: http://oafe.local" -H "Content-Type: application/json" -d '{"github":"v0.13.0","downgrade":true}' http://oafe.local/api/update`
-  then `curl http://oafe.local/api/update` until `done`. Without `downgrade` the same request ends `older`. Start a GoTo (or Go home, a level run, a
+  then `curl http://oafe.local/api/update` until `done`. Without `downgrade` the same request ends `older`. Start a GoTo (or Go home, a
   manual slew from the Adjust page) and try to install: `mount busy`; a long GoTo still slewing after 5 s is still
   refused (the Drive's `:XU` state), and with an install already done the restart waits until the mount stops.
   With a phone on the access point the auto-join scans stay off; with none, a scan does not run during a GoTo. A
@@ -388,9 +348,50 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Later
 
+- **v0.19 follow-ups.**
+  - Drive: a STOP counter field in `:XU#` so the Link sees every LCD STOP (today only a tracking mount shows it: Correct
+    ALT/AZ and the plain polar RA turn from idle miss it). Drive <-> Link parity: both sides in one change.
+  - Update downloads: if the log shows read-phase `net` failures, restart a Drive download whose read broke mid-way from the
+    start (reset its `BufSink`); the Link image and catalog downloads would need their own restart (`Writer` / `Update` slot).
+    Worst case per failed step is now about a minute (two passes + 2 s).
+  - Own WiFi Auto: hysteresis for a marginal hotspot if the bench shows bouncing; abort a running scan or try when a
+    download/session starts (today `idle` gates only the start, a cut is bounded by the ~10 s try); a STOP from a phone on the
+    fallback AP can wait up to `kScanChanMs` in a scan.
+  - Update all: the failure rules of `allJob` (order of calls on TLS, `Update`, the SD task, the loader session) have no host
+    test (no seam); after a failed install that leaves the Drive in its loader Update all refuses `norobin`, the retry is the
+    Drive box's "Install from the card"; a custom or loader-less Drive older than the Link keeps the banner although Update
+    all refuses it (the reason is shown); the `older` text reads "not newer than this Link" also when the Drive is the part
+    ahead; the banner's check refused (`busy`) leaves `#allMsg` empty (optional fallback); a corrupt-but-signed Link image
+    would only surface as `end` after the Drive was updated (not possible with a correct signature).
+  - Set home from solve: the RA home estimate carries cone error and polar misalignment / sin(pole distance), about 3x the polar
+    error at 20 deg: consider a two-point fit if the sky test shows scatter. Southern sites are refused (upstream's `currentRA`
+    +12 h rule and its GoTo flip disagree there; look at it when a southern user appears). Retired settings rows stay listed in
+    `:XCL` (ids reserved, never reused) so a v0.18 Link's diff stays quiet; drop them from the list in a later release.
+  - Mount bar: `:XU#` has no guiding-pulse state (the bar cannot say "Guiding pulse"); parking, parked and fault (4/6/7) do not
+    occur on the Robin E3 (Unpark sends `:hU#`, a no-op there).
+  - Polar loop and drift: "per night" is per Link boot (a reboot resets the 20' budget); the divergence check looks only at the
+    first window after a nudge, and only when it is significant; the drift fit takes one window's drift along one direction (minimum
+    norm), not a two-axis fit across hour angles; session frames offset by the re-centring pulses may smear.
+  - Select sheet: browser Back / Android back gesture does not close it (no history entry); no typeahead; a disabled trigger
+    (language load) loses keyboard focus; no JS test runner in the repo for it.
+  - Optics (S8, only if it comes up again): unticking the preset in use falls to another eyepiece-alone preset, so three such presets
+    mean three confirms in a row; prefer an eyepiece + Barlow preset as the fallback or hint at it. `tools/wiki_shots/serve.py`
+    does not model POST /api/optics.
+  - Tooling: `.venv/Scripts/pio.exe` fails in this checkout and every worktree ("uv trampoline failed to canonicalize script path";
+    `python.exe -m platformio` works): reinstall the venv shim. The native tests need MinGW on PATH (a first run errored without it).
+  - Align/Camera page: Easy start's Solve & Sync still uses a fixed 2 s at gain 8, not the Align > Advanced exposure and gain;
+    `gdExpBad` and `gdNoCal` do not say the fields are under Advanced; the autofocus curve's "?" still sits on its own line;
+    **Use measured** lives only in the usually closed Align > Advanced card, so the offer after a solve is easy to miss (a
+    one-line hint on the Solve card); `cam.js` starts the live view when the user opens Camera while an Automatic loop exposes
+    (no gate there, as before the Align tab).
+  - Dark frames: a dark run leaves ~1.2 GB of RAW (`OAFE/RAW/S...DARK...`, 120 x 9.8 MB): offer deleting a pair's RAW folder once
+    its master exists (never for a stopped or failed pair); no "Stack again" button on the page (only `POST /api/cam/stack`), so a
+    light session made before its dark stays without it ("Later" says so); the Later prompt fires only while the Camera page is
+    open and is dropped when a different session ends first; `chk` is one global slot, so two clients checking at once can read
+    each other's answer, and a check already in flight starts the light session without the box; darks carry no DATE-OBS
+    (numbered ids, no phone time); `session::active()` (not `busy()`) is false between pairs, so camera settings can change there.
 - **Easy start follow-ups (v0.13.0).**
-  - Bench under the sky: the pick's weights (`app/align.js` `rank`) and the level thresholds (RA 1 deg, polar axis
-    0.5 deg) are first guesses; Easy start's Solve & Sync (`/api/cam/solve`) needs its first run under the sky.
+  - Bench under the sky: the pick's weights (`app/align.js` `rank`) are a first guess; Easy start's Solve & Sync (`/api/cam/solve`) needs its first run under the sky.
   - A real two/three-star pointing model (cone, polar error) instead of OAT's single sync offset; the second star only
     checks and re-syncs today. Plate solving makes this cheaper (many solved points).
   - Meridian side: the cost only avoids bodies within 30 min of the meridian; read the firmware's side rule and
@@ -409,8 +410,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   (f/4.1, 0.57 deg circle); 25 mm wastes ~70 %. 12.5 mm + 3x Barlow for Moon/planets. Needs a 3D-printed
   clamp on the 1.25" eyepiece barrel holding the board centred at eye relief, lens at infinity. Focus
   presets "Eyepiece"/"Camera" on the focus motor.
-- Upgrade path if the MPU-6050 is not good enough: Murata SCL3300 inclinometer (SPI, new driver). Azimuth stays manual
-  (magnetometers are useless near steel and motors).
 - Link and phone app slices: `fw-ui-protocol`, `camera-live`, `webui-core` and `focus-esp32` shipped in v0.11.0,
   `camera-stack` in v0.12.0, and plate solving, autoguiding, `planes` (experimental), signed updates and Easy start in
   v0.13.0. The Link core (HTTP, `/ws`, TCP :4030, arbiter, WiFi, phone updates) shipped in v0.9.0.
@@ -460,7 +459,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   8 KB internal buffers are taken before the per-file gate (`cfg::kTlsMinInternal`, 24 KB free): if the boot lines
   show only ~40-50 KB free, the build may stop with `memory` (Waiting) and log `heap catalog: too little for HTTPS`;
   then move those two buffers to PSRAM (card writes through the SD task) or lower the gate.
-- Step move during a GoTo started from idle makes the GoTo end idle (accepted in point-adjust).
+- Step move during a GoTo started from idle makes the GoTo end idle (accepted in point-adjust). A pad jog from idle while a GoTo that started from idle runs now
+  ends idle too (F1), same family.
 - DEC and ALT motors buzz from the first step and barely turn (bench 2026-11-28). The fault follows the motor to
   any socket (swap test), and spreadCycle or half speed did not help. 2026-11-29: Settings > Drivers reads OK on all
   four axes (no open coil, short, overtemp or reset), and the ohm check found every coil pair correct (RA 2.9 Ω,

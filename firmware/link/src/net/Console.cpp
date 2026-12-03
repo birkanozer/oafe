@@ -144,6 +144,23 @@ void run(const Command &c, bool moving, bool quiet)
             out("update drive: started; see progress\n");
             return;
         }
+        case Kind::UpdateAll:
+        {
+            if (!c.yes)
+            {
+                outf("update all: would install the newest %s release on the Link and the Drive:\n",
+                     updapi::channelName(update::channel()));
+                out("  both images downloaded first, then the Drive (settings backup, OAFE loader), then the Link restarts.\n"
+                    "  A part already on that release is skipped.\n"
+                    "  add --yes to go ahead (--downgrade to allow going back to an older release)\n");
+                return;
+            }
+            const char *st = nullptr;
+            if (const char *e = robinfw::startAll(c.downgrade, &st))
+                return refused("update all", e);
+            out("update all: started; see progress (\"all\": step, name, percent)\n");
+            return;
+        }
         case Kind::Progress:
         {
             char u[320];

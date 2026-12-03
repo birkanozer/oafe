@@ -17,9 +17,6 @@
     #include "core/ui/lang/es.hpp"
     #include "core/ui/lang/fr.hpp"
     #include "core/ui/lang/tr.hpp"
-    #if USE_GYRO_LEVEL == 1
-        #include "LevelAdapter.hpp"
-    #endif
 
 extern Mount mount;
 
@@ -38,10 +35,6 @@ bool inputPending    = false;
 uint32_t lastFrameMs = 0;
 core::SettingsStoreLatch settingsLatch;  // the block last stored (or seen at boot)
 core::NetStatus net{};
-    #if USE_GYRO_LEVEL == 1
-LevelAdapter level;
-bool mpuWasOn = true;  // Settings > System > MPU-6050 as last seen
-    #endif
 static_assert(core::UiSettings::kStoreBytes <= EEPROMStore::UI_SETTINGS_BYTES, "LCD Settings block outgrew its EEPROM slot");
 }  // namespace
 
@@ -96,68 +89,6 @@ constexpr const char *kBoardName = "MKS Robin Nano V3";
 constexpr const char *kBoardName = "OAFE board";
     #endif
 
-    #if USE_GYRO_LEVEL == 1
-// A level run's move, through the same calls as the LCD's Adjust step moves, Set RA home and STOP.
-void applyLevel(const core::LevelCmd &c)
-{
-    using Kind = core::UiAction::Kind;
-    switch (c.kind)
-    {
-        case core::LevelCmd::MoveRa:
-            adapter.apply({Kind::MoveSteps, c.steps, 0});
-            break;
-        case core::LevelCmd::MoveAlt:
-            adapter.apply({Kind::MoveSteps, c.steps, 4});
-            break;
-        case core::LevelCmd::SetRaHome:
-            adapter.apply({Kind::SetHome, 0, 0});
-            break;
-        case core::LevelCmd::MoveDec:
-            adapter.apply({Kind::MoveSteps, c.steps, 1});
-            break;
-        case core::LevelCmd::SetDecHome:
-            adapter.apply({Kind::SetHome, 0, 1});
-            break;
-        case core::LevelCmd::Stop:
-            adapter.apply({Kind::Stop, 0, 0});
-            break;
-        default:
-            break;
-    }
-}
-
-// Calibration: stores the offsets as LCD settings (EEPROM on change, like a knob edit). False when refused.
-bool levelCalibrate(float knownAltDeg)
-{
-    core::MountSnapshot raw{};
-    adapter.fill(raw);
-    int ofs = 0, zero = 0;
-    if (level.calibrate(knownAltDeg, raw, ofs, zero) != core::LevelResult::Done)
-        return false;
-    return ui.applyLevelCalibration(ofs, zero);
-}
-
-// DEC calibration: stores the DEC zero as an LCD setting, like levelCalibrate. False when refused.
-bool levelCalibrateDec()
-{
-    core::MountSnapshot raw{};
-    adapter.fill(raw);
-    int zero = 0;
-    if (level.calibrateDec(raw, ui.settings(), zero) != core::LevelResult::Done)
-        return false;
-    return ui.applyDecCalibration(zero);
-}
-
-bool levelStart(uint8_t mode)
-{
-    core::MountSnapshot raw{};
-    adapter.fill(raw);  // the mount's own state, not Homing
-    if (mode < 1 || mode > 4)
-        return false;
-    return level.start(static_cast<core::LevelMode>(mode), millis(), raw, ui.settings()) == core::LevelResult::Running;
-}
-    #endif
-
 // The Motors rows' defaults (and the AZ/ALT current ceiling) are this board's compile-time values, so a board at
 // defaults never writes anything new to its drivers.
 void setMotorRowDefaults()
@@ -201,11 +132,6 @@ void setMotorRowDefaults()
     core::setRowDefault(core::SettingId::DecLimitDown, static_cast<int>(lroundf(DEC_LIMIT_DOWN)), 180);
     core::setRowDefault(core::SettingId::TrackOnBoot, TRACK_ON_BOOT == 1 ? 1 : 0, 1);
     core::setRowDefault(core::SettingId::KnobInvert, ENCODER_INVERT ? 1 : 0, 1);
-    #if USE_GYRO_LEVEL == 1
-    core::setRowDefault(core::SettingId::MpuOn, 1, 1);
-    #else
-    core::setRowDefault(core::SettingId::MpuOn, 0, 0);  // no sensor code in this build: the row is not offered
-    #endif
 }
 
 // The setup rows that live in the mount's runtime variables, copied there each pass (plain stores, outside the stepper
@@ -245,9 +171,6 @@ void lcdUiSetup()
     canvas.begin();
     knob.begin();
     adapter.begin();
-    #if USE_GYRO_LEVEL == 1
-    level.begin();
-    #endif
     setMotorRowDefaults();
     const int volts = loadStoredSettings();
     if (volts != 0)
@@ -276,17 +199,6 @@ void lcdUiUpdate()
     adapter.fill(snap);
     core::expireNet(net, now);
     snap.net = net;
-    #if USE_GYRO_LEVEL == 1
-    const bool mpu = ui.settings().get(core::SettingId::MpuOn) != 0;  // Off: no Level page, no sensor runs (startup homing too)
-    if (mpu)
-    {
-        applyLevel(level.update(now, snap, ui.settings()));
-        level.fill(snap);
-    }
-    else if (mpuWasOn)
-        level.abort();  // switched off during a run: it ends here
-    mpuWasOn = mpu;
-    #endif
     framePending |= ui.tick(now, snap);
 
     core::UiAction a;
@@ -295,22 +207,9 @@ void lcdUiUpdate()
         using Kind = core::UiAction::Kind;
         if (a.kind == Kind::Beep || a.kind == Kind::BeepError || a.kind == Kind::BeepLong)  // not a range: later kinds are mount actions
             knob.beep(a.kind);
-    #if USE_GYRO_LEVEL == 1
-        else if (a.kind == Kind::LevelStart)
-            levelStart(static_cast<uint8_t>(a.a));
-        else if (a.kind == Kind::LevelCalibrate)
-            levelCalibrate(a.a / 100.0f);
-        else if (a.kind == Kind::LevelCalibrateDec)
-            levelCalibrateDec();
-    #endif
         else
         {
-    #if USE_GYRO_LEVEL == 1
-            if (a.kind == Kind::Stop)
-                level.abort();
-    #endif
-            // The Adjust page's RA step: not past the RA limits, as :MXr. Only the knob's moves: a level run's RA homing
-            // (applyLevel) starts before the home reference is known, so it must not be held to the limits.
+            // The Adjust page's RA step: not past the RA limits, as :MXr.
             if (a.kind == Kind::MoveSteps && a.b == 0 && !mount.raStepMoveAllowed(a.a))
             {
                 knob.beep(Kind::BeepError);  // refused: the error beep, nothing moves
@@ -365,10 +264,6 @@ core::MountSnapshot freshSnapshot()
     adapter.fill(snap);
     core::expireNet(net, millis());
     snap.net = net;
-    #if USE_GYRO_LEVEL == 1
-    if (ui.settings().get(core::SettingId::MpuOn) != 0)
-        level.fill(snap);
-    #endif
     return snap;
 }
 }  // namespace
@@ -442,49 +337,21 @@ void lcdUiSyncCleared()
     adapter.setSynced(false);
 }
 
-    #if USE_GYRO_LEVEL == 1
-// Settings > System > MPU-6050 Off: the sensor is an optional add-on, so the phone sees "no sensor" (:XLGS sensor 0,
-// its Easy start offers no levelling) and every run or calibration is refused, without a fault.
-bool mpuOn()
+const char *lcdUiHomeFromSolve(bool apply, int32_t raSeconds, int32_t decArcSec)
 {
-    return ui.settings().get(core::SettingId::MpuOn) != 0;
+    const core::MountSnapshot snap = freshSnapshot();
+    core::HomeFixOut o;  // Refused
+    if (snap.dateSet && snap.timeSet && snap.faultCode == 0
+        && (snap.state == core::MountState::Idle || snap.state == core::MountState::Tracking))
+    {
+        o = mount.homeFromSolve(raSeconds / 3600.0f, decArcSec / 3600.0f, apply);
+        if (apply && o.result == core::HomeFixResult::Done)
+            lcdUiSyncedTo(raSeconds, decArcSec);
+    }
+    if (core::formatHomeFix(body, sizeof body, o) == 0)
+        body[0] = '\0';
+    return body;
 }
-
-const char *lcdUiLevelStatus()
-{
-    static char off[48];
-    if (mpuOn())
-        return level.status();
-    if (core::formatLevelStatus(off, sizeof off, 0, 0.0f, 0.0f, 0, core::LevelMode::Idle, core::LevelResult::NoSensor) == 0)
-        off[0] = '\0';
-    return off;
-}
-
-bool lcdUiLevelStart(uint8_t mode)
-{
-    return mpuOn() && levelStart(mode);
-}
-
-bool lcdUiLevelCalibrate(float knownAltDeg)
-{
-    return mpuOn() && levelCalibrate(knownAltDeg);
-}
-
-bool lcdUiLevelCalibrateDec()
-{
-    return mpuOn() && levelCalibrateDec();
-}
-
-bool lcdUiLevelAbort()
-{
-    return level.abort();
-}
-
-bool lcdUiLevelRunning()
-{
-    return level.running();
-}
-    #endif
 
     #if FOCUS_ON_BRIDGE == 1
 core::FocusLink &lcdUiFocus()

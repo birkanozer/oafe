@@ -156,12 +156,15 @@ bool sessionStatusJson(const SessionStatus &s, char *out, size_t cap)
     char exp[16] = "0";
     if (s.exp > 0 && !sessionExpText(s.exp, exp, sizeof(exp)))
         return false;
+    char pair[48] = "";
+    if (s.pairs > 0)
+        std::snprintf(pair, sizeof(pair), ",\"pair\":%d,\"pairs\":%d,\"gain\":%d", s.pair, s.pairs, s.gain);
     const int n = std::snprintf(out, cap,
                                 "{\"state\":\"%s\",\"id\":\"%s\",\"exp\":%s,\"count\":%d,\"done\":%d,\"stacked\":%d%s,"
-                                "\"stack\":\"%s\",\"fits\":\"%s\",\"sat\":%.2f,\"over\":%s}",
+                                "\"stack\":\"%s\",\"fits\":\"%s\",\"sat\":%.2f,\"over\":%s%s}",
                                 sessionStateName(s.state), s.id ? s.id : "", exp, s.count, s.done, s.stacked, error,
                                 s.stack ? s.stack : "", s.fits ? s.fits : "", static_cast<double>(s.sat),
-                                s.sat > kSessionOverPct ? "true" : "false");
+                                s.sat > kSessionOverPct ? "true" : "false", pair);
     return n > 0 && static_cast<size_t>(n) < cap;
 }
 

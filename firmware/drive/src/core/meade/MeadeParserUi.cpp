@@ -1,6 +1,7 @@
 /**
  * @file MeadeParserUi.cpp
- * @brief `:XU...` / `:XC...` leaves: the LCD's UI state and settings table for the phone page.
+ * @brief `:XU...` / `:XC...` / `:XH...` leaves: the LCD's UI state and settings table for the phone page, and set home
+ * from a plate solve.
  *
  * Wire formats: docs/lx200-extensions.md. Every reply ends with `#`, so the bridge's arbiter ends it on
  * the terminator; numbers are checked strictly (digits, ranges, nothing after the last field).
@@ -111,6 +112,19 @@ void handleMeadeExtraUi(MeadeResponse &r, const char *suffix, IMeadeUiHandlers &
     if (startsWith(suffix, "CA"))
     {
         fillFramedTextResponse(r, readId(suffix + 2, id) ? h.onAdjustSteps(id) : "");
+        return;
+    }
+    if (startsWith(suffix, "HC") || startsWith(suffix, "HS"))  // <raSec 0..86399>,<decArcSec -324000..324000>
+    {
+        const char *p = suffix + 2;
+        int ra = 0, dec = 0;
+        bool ok = readInt(p, 5, false, ra) && ra <= 86399 && *p == ',';
+        if (ok)
+        {
+            ++p;
+            ok = readInt(p, 6, true, dec) && dec >= -324000 && dec <= 324000 && *p == '\0';
+        }
+        fillFramedTextResponse(r, ok ? h.onHomeFromSolve(suffix[1] == 'S', ra, dec) : "0,0,0");
         return;
     }
     fillFramedTextResponse(r, "");  // an unknown :XU/:XC leaf still ends with '#'

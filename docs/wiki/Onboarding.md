@@ -10,13 +10,12 @@ Do the first run **indoors, with the mount unloaded**, and keep a hand on STOP.
 - [2. Power up](#2-power-up)
 - [3. Connect the phone](#3-connect-the-phone)
 - [4. Clock and site](#4-clock-and-site)
-- [5. Calibrate the level sensor (once)](#5-calibrate-the-level-sensor-once)
-- [6. Home and level](#6-home-and-level)
-- [7. Rough polar alignment](#7-rough-polar-alignment)
-- [8. Align on a star (Easy start)](#8-align-on-a-star-easy-start)
-- [9. First GoTo](#9-first-goto)
-- [10. First photo](#10-first-photo)
-- [11. Fine polar alignment by solving](#11-fine-polar-alignment-by-solving)
+- [5. Set home at the OAE marks](#5-set-home-at-the-oae-marks)
+- [6. Rough polar alignment](#6-rough-polar-alignment)
+- [7. Align on a star (Easy start)](#7-align-on-a-star-easy-start)
+- [8. First GoTo](#8-first-goto)
+- [9. First photo](#9-first-photo)
+- [10. Fine polar alignment by solving](#10-fine-polar-alignment-by-solving)
 - [Without a phone (LCD only)](#without-a-phone-lcd-only)
 - [First night checklist](#first-night-checklist)
 
@@ -59,44 +58,29 @@ Point and Track here stay locked until they are set.
 **Polar alt** on that page (and on the LCD under Settings > Setup) is your latitude without its sign: the elevation the
 polar axis must have.
 
-## 5. Calibrate the level sensor (once)
+## 5. Set home at the OAE marks
 
-The MPU-6050 is an **optional add-on**. Without it, skip this step: set RA (and DEC) home by hand with Adjust >
-Options > Set home, and level ALT by hand to the polar altitude; Easy start then offers no levelling and nothing
-faults.
+There are no switches and no level sensor: home is set by eye, and plate solving refines it later.
 
-Needed once, so the MPU-6050 knows what "home" and "level" are. Until then Home RA and Level ALT are refused
-("Calibrate 1st").
+1. Turn RA (by hand with the clutch, or with Adjust) until the mount sits at the **RA home mark** of the OAE
+   (counterweight straight down).
+2. Turn DEC until the telescope points along the polar axis (the DEC home mark).
+3. Set ALT by eye to the polar altitude (Polar alt above), with the ALT knob or the ALT motor on Adjust.
+4. LCD: Adjust > Options > **Set home all**, or on the phone Align > **Home** > **Set home all**. The mount must be
+   idle (not tracking).
 
-1. Turn RA by hand or with Adjust until the mount sits at the **RA home mark** of the OAE (counterweight straight down).
-2. Measure the real elevation of the polar axis with an inclinometer or a phone level app laid along it.
-3. Phone: Settings > Setup > Level > **Polar axis elevation now (°)**, type it, **Calibrate**. LCD: Settings > Level >
-   **Calibrate**, enter it.
+Solve & Sync corrects RA and DEC later, polar alignment (step 10) corrects ALT and AZ, and after it Set home from solve
+corrects home itself (step 10).
 
-With the optional DEC sensor: after Home RA, point the telescope along the polar axis by hand and press **Calibrate
-DEC** once.
-
-## 6. Home and level
-
-Phone: Settings > Setup > **Home + level** (or Easy start offers it). LCD: Settings > Level > **Home+level**. The mount
-must be idle (not tracking).
-
-1. **Home RA**: RA turns until the sensor reads home (counterweight down).
-2. **Home DEC**: with the DEC sensor, DEC moves to the pole; without it, set DEC to the pole by hand.
-3. **Level ALT**: the ALT motor moves until the polar axis stands at the polar altitude.
-
-Any STOP (or a click on the LCD) stops it. Without the level sensor: line the mount up with the OAE marks by eye, then
-LCD Adjust > Options > **Set home all** (or the phone's Adjust > **Set home all**).
-
-## 7. Rough polar alignment
+## 6. Rough polar alignment
 
 Point the polar axis at the celestial pole: north (Polaris) in the northern hemisphere, south in the southern. ALT is
-already at the polar altitude after step 6; turn the AZ adjuster (or the AZ motor on Adjust) until the polar axis
-points at the pole. A compass app is close enough for a start; step 11 refines it.
+already near the polar altitude after step 5; turn the AZ adjuster (or the AZ motor on Adjust) until the polar axis
+points at the pole. A compass app is close enough for a start; step 10 refines it.
 
-## 8. Align on a star (Easy start)
+## 7. Align on a star (Easy start)
 
-Menu > **Easy start** ([Link and Phone Guide](Link-and-Phone-Guide#easy-start)):
+Align > **Easy start** ([Link and Phone Guide](Link-and-Phone-Guide#easy-start)):
 
 | Pick a star | Centre it |
 | --- | --- |
@@ -108,7 +92,7 @@ Menu > **Easy start** ([Link and Phone Guide](Link-and-Phone-Guide#easy-start)):
 3. Take the second star when offered; the offset it shows (arc-minutes) is how good the alignment is. **Finish** skips
    it.
 
-## 9. First GoTo
+## 8. First GoTo
 
 Point page: search "M42" (or anything above the horizon), tap it, read the card (altitude, Sun distance, warnings), then
 **GO**. The mount slews and starts tracking on arrival. **Never point a telescope at the Sun**: the mount refuses
@@ -116,27 +100,34 @@ targets within 15° of it, but check anyway.
 
 ![Target card](images/web-point-confirm.png)
 
-## 10. First photo
+## 9. First photo
 
-1. Camera page: live view on a bright star. Switch **Auto exposure** and **Auto gain** off; about 1 s exposure shows
-   stars.
+1. Camera page: live view on a bright star. Under **Advanced**, switch **Auto exposure** and **Auto gain** off; about
+   1 s exposure shows stars.
 2. Check that the **Optics** chip shows the eyepiece and Barlow you use ([Camera and Imaging](Camera-and-Imaging#telescope-and-optics)).
 3. Focus: by hand first, then Adjust > Focus > **Autofocus** on the same star.
 4. **Imaging session**: exposure 5 s, 10 frames, gain 1, a target name, **Start session**. The first frame comes 60 s
    after Start. When it ends, the stack shows on the page; download the JPEG, the FITS and session.txt.
-5. Later: dark frames with the cap on (tick **Dark**), longer exposures, guiding.
+5. Later: dark frames with the cap on (**Create dark frames**), longer exposures, guiding.
 
-## 11. Fine polar alignment by solving
+## 10. Fine polar alignment by solving
 
-With the star catalog on the card ([Star Catalog](Star-Catalog)): Camera page > **Polar alignment**. Point near the pole
-region, RA turn 60°, **Start**. Follow "Raise/Lower ALT by x′" and "Turn AZ left/right by y′" (or **Correct ALT**),
-then **Solve again**, until both are a few arc-minutes. Do not move DEC in between.
+With the star catalog on the card ([Star Catalog](Star-Catalog)): Align > **Polar alignment**. Point near the pole
+region, **Start** (RA turn 60°, under Align > Advanced). Follow "Raise/Lower ALT by x′" and "Turn AZ left/right by y′"
+(or **Correct ALT** and **Correct AZ** with the motors), then **Solve again**, until both are a few arc-minutes. With
+both motors and tracking on, **Automatic** repeats this by itself until both are under 3′. Do not move DEC in between.
+
+Then correct home itself (only now: before fine polar alignment the polar error would land in the RA home): Adjust >
+Go home, start tracking, turn DEC 15-30° off home with **N** on the pad (RA stays at home), then Align > Home > **Refine
+by solving** (it opens Solve & sync): **Solve**, then **Set home from solve**
+([Camera and Imaging](Camera-and-Imaging#plate-solving)). The RA limits and the meridian
+flip then count from the corrected home.
 
 ## Without a phone (LCD only)
 
 1. Status > click the **SET DATE & TIME** bar: enter the date, then the time.
 2. Settings > Setup: UTC offset, latitude, longitude.
-3. Settings > Level > **Home+level** (or Adjust > Options > Set home all at the OAE marks).
+3. At the OAE marks: Adjust > Options > **Set home all**.
 4. Menu > **Point**: type the RA and Dec of a bright star (of date), GO, centre it with Adjust, then Adjust > Options >
    **Sync on target**.
 5. Menu > Point for each target. [Drive LCD Guide](Drive-LCD-Guide).
@@ -154,7 +145,7 @@ Under the sky for the first time? Work through this in order; stop and note what
 - [ ] Link on the latest release (Settings > Update).
 
 **Set-up**: power the Drive and the Link (power off before plugging the cable), phone on `OAFE-Link`, clock and
-site, Home + level (or the OAE marks and Set home).
+site, the OAE marks and Set home.
 
 **Align**: Easy start, first star (SYNC), second star (note the offset).
 
@@ -164,7 +155,9 @@ site, Home + level (or the OAE marks and Set home).
 the 12.5 mm; if a few % off, **Use measured**), the rotation and the fit error. **Sync**, slew a little away, **Solve +
 GoTo again**: it should land on the target.
 
-**Polar alignment**: near the pole, turn 60°, Start, follow the hints, **Correct ALT** once, **Solve again**.
+**Polar alignment** (Align): near the pole, turn 60°, Start, follow the hints, **Correct ALT** and **Correct AZ** once,
+**Solve again** (note whether the AZ error shrank: if it grew, the AZ motor turns the wrong way). Then **Automatic** with
+tracking on; note the rounds and the end.
 
 **Imaging**: gain x1, 5 s, 10 s, 20 s, 10 frames each. The background in session.txt should be about 130 to 170 of
 255 (more exposure or gain if lower, less if it clips). Look at the stack JPEG; download the FITS and session.txt.
@@ -173,11 +166,11 @@ GoTo again**: it should land on the target.
 then "Calibrated" with the angle and scale. **Start** from short exposures, watch the graph and the RMS; then guide on
 an imaging session's frames. Check that STOP, a GoTo or tracking off ends it.
 
-**Darks last**: cap on, a session with **Dark** ticked at the lights' exposure and gain, 10+ frames. The next light
-session with that exposure and gain should say it subtracted the master dark.
+**Darks last**: cap on, Camera page > **Create dark frames** (about an hour and a half for the default 12 pairs). The next
+light session with one of those exposures and gains should say it subtracted the master dark.
 
 **Save and report**: each session's `session.txt`, the solve results, the polar error before and after, the guiding
 RMS and calibration numbers, and what failed with the time.
 
-**Safety**: STOP is on every page and every LCD screen: use it first, then think. The LCD's STOP reaches the Link
+**Safety**: the docked mount bar on every phone page is STOP whenever the mount moves, and a click on the LCD always stops: use it first, then think (a phone STOP during a move that began while tracking is followed by tracking again; the LCD's click leaves it off). The LCD's STOP reaches the Link
 within about 1 s (guiding and a solve end then). Never plug the link cable into a computer, phone or charger.

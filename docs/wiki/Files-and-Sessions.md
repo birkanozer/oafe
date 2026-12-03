@@ -1,8 +1,9 @@
 # Files and Sessions
 
 The **Files** page shows what the Link keeps on its SD card: your imaging sessions and every folder the Link writes.
-You can view, download and delete files from the phone, without taking the card out. Open it from the **Main menu**
-(**Files**), or from the Camera page (**All sessions and files on the card**, under the session's files).
+You can view, download and delete files from the phone, without taking the card out. It has no tab of its own: open
+it from the Camera page (**All sessions and files on the card**, under the session's files) or from Settings > SD card
+(the same link). The tab bar marks Camera meanwhile.
 
 ## Contents
 

@@ -38,7 +38,6 @@ const afterText = (next) => (next ? t("optInstead", presetName(next), next.scale
 
 // ---- the chips (Status, Camera) ----
 function fillChip(sel, msg) {
-  if (document.activeElement === sel) return; // a refresh must not close the picker under the finger
   if (!o) {
     sel.replaceChildren(el("option", { value: "" }, t("noBridge")));
     sel.disabled = true;
@@ -56,7 +55,6 @@ for (const [id, msg] of [["optChip", "optChipMsg"], ["optChipCam", "optChipCamMs
   $(id).onchange = (e) => {
     const i = +e.target.value;
     e.target.value = String(o ? o.active : ""); // only a confirmed switch changes it
-    e.target.blur(); // a focused picker is never refilled (fillChip), so the switch would not show
     switchTo(i, $(msg));
   };
 }
@@ -330,14 +328,15 @@ $("optGo").onclick = (e) => {
   document.querySelector("#setTabs [data-sub=opt]").click();
 };
 
-// After a plate solve: set the camera lens so the derived scale matches the measured one (afocal only).
-export async function useMeasured(scale) {
+// After a plate solve: set the camera lens so the derived scale matches the measured one (afocal only); the answer goes
+// to msg (the Align page's Advanced card).
+export async function useMeasured(scale, msg) {
   if (!o || o.mode !== "afocal") return;
   if (!(await ask(t("optAskMeasured", scale.toFixed(3), mm(o.lens), mm((o.lens * o.scale) / scale)), t("apply")))) return;
-  await post({ measured: num(scale, 4) }, $("optChipCamMsg"));
+  await post({ measured: num(scale, 4) }, msg);
 }
 
-on("page", (p) => { if (p === "status" || p === "camera" || p === "adjust") load(); });
+on("page", (p) => { if (["status", "start", "camera", "adjust"].includes(p)) load(); }); // start: Align's Use measured
 on("sub", (s) => { if (s === "opt") load(); });
 on("lang", () => { formMode("e"); formMode("b"); render(); });
 load();

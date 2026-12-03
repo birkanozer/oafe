@@ -176,31 +176,6 @@ enum class TextId : uint8_t
     DrvShortB,
     // Setup
     PolarAlt,  // read-only row: |latitude|
-    // Settings > Level (MPU-6050 auto-level and RA home)
-    LvlAltOfs,  // the three level rows of the settings table
-    LvlRaZero,
-    LvlTol,
-    LevelRow,
-    HdrLevel,
-    LvlSequence,
-    LvlLevelAlt,
-    LvlHomeRa,
-    LvlCalibrate,
-    HdrLvlKnown,  // editor: the polar-axis elevation measured another way
-    SubHundredths,
-    LvlHomingRa,  // header while a run goes: Home RA, Level ALT
-    LvlLevelling,
-    LvlNone,  // the outcome words, in LevelResult order
-    LvlRunning,
-    LvlDone,
-    LvlStopped,
-    LvlNoSensor,
-    LvlTimeout,
-    LvlNoProgress,
-    LvlBusy,
-    LvlNotHome,
-    LvlRange,
-    LvlNotCal,
     // Settings > Motors (the Motors rows of the settings table, one page per motor)
     MotorsRow,
     HdrMotors,
@@ -213,12 +188,6 @@ enum class TextId : uint8_t
     MotInvert,
     MotSpeed,
     MotAccel,
-    // Settings > Level: the optional DEC sensor (second MPU-6050 at 0x69)
-    LvlHomeDec,
-    LvlCalDec,
-    LvlDecZero,
-    LvlHomingDec,
-    LvlNoDec,
     MotBacklash,  // Settings > Motors: gear backlash, slew microsteps
     LtrNorth,     // the hemisphere letters of a typed latitude / longitude (TR K/G/D/B)
     LtrSouth,
@@ -231,12 +200,11 @@ enum class TextId : uint8_t
     LimPhys,
     LimUp,
     LimDown,
-    // Settings > System: the start-up, knob and sensor rows, then the firmware's build (also the boot splash)
+    // Settings > System: the start-up and knob rows, then the firmware's build (also the boot splash)
     SystemRow,
     HdrSystem,
     TrackBootRow,
     KnobInvRow,
-    MpuRow,
     Official,     // an official release build (tools/build_release.sh, OAFE_RELEASE)
     CustomBuild,  // anything else: official updates over WiFi are refused, update with the installer
     Count

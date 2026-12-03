@@ -17,6 +17,7 @@
 #endif
 #if OAFE_STM32
     #include "core/Backlash.hpp"
+    #include "core/HomeFix.hpp"
     #include "core/ManualSlewRamp.hpp"
     #include "core/MotorConfig.hpp"
 #endif
@@ -388,6 +389,10 @@ class Mount
     bool setHomeAll();
     void setHomeAxis(int axis);  // zero one axis only: 0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT
     void applyPendingHomeReference();
+    // Set home from a plate solve near home (core/HomeFix, :XHC / :XHS): the RA and DEC counters move so the mount
+    // shows the solved position (JNow) with the sky reference at home. apply false only checks. Moves nothing; the
+    // caller checks the mount is idle or tracking, the clock set and no fault (idle answers HomeFixResult::Idle).
+    core::HomeFixOut homeFromSolve(float raHours, float decDeg, bool apply);
     bool azDriverFailed() const;
     bool altDriverFailed() const;
 #endif
@@ -422,6 +427,8 @@ class Mount
     // Onboard-UI STOP: stops every motor including tracking and stays stopped. Unlike stopSlewing(), the
     // arrival block does not restart tracking once the axes have decelerated.
     void stopAll();
+    // Tracking off by the user (:MT0#, the LCD's Stop tracking), unlike stopSlewing(TRACKING) which every move start uses.
+    void stopTracking();
     // Next arrival (end of a jog started from standstill) leaves tracking off. Cleared by any new slew or tracking start.
     void suppressTrackingOnArrival();
 

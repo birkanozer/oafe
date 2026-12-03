@@ -42,26 +42,40 @@ on("stop", () => { stops++; if (askDone) answer(false); });
 export const stopMark = () => stops;
 export const stopped = (m) => m !== stops;
 
-// One confirm box for the whole page. Resolves true on yes.
-let askDone = null;
-export function ask(text, yesLabel) {
+// One confirm box for the whole page. Resolves true on yes, false on the last button, STOP, Escape or another box over
+// it. altLabel adds a middle button (resolves "alt", stacked) and then the last one (noLabel, default Cancel) resolves
+// "no", so false is only an abort.
+let askDone = null, askFrom = null; // askFrom: where the focus was, back there on close
+export function ask(text, yesLabel, altLabel, noLabel) {
   if (askDone) askDone(false);
   $("askText").textContent = text;
   $("askYes").textContent = yesLabel || t("ok");
+  $("askAlt").hidden = !altLabel;
+  $("askAlt").textContent = altLabel || "";
+  $("askNo").textContent = noLabel || t("cancel");
+  $("askRow").className = altLabel ? "col" : "row";
   $("ask").hidden = false;
   tabbar.inert = true; // the box answers first; STOP above it stays live
+  askFrom = document.activeElement;
+  $("askNo").focus(); // keyboard and screen readers land in the box, on the safe answer
+  emit("ask");
   return new Promise((res) => (askDone = res));
 }
 const tabbar = document.querySelector(".tabbar");
 function answer(v) {
   $("ask").hidden = true;
   tabbar.inert = false;
+  if (askFrom && askFrom.isConnected && $("ask").contains(document.activeElement)) askFrom.focus({ preventScroll: true });
+  askFrom = null;
+  emit("ask");
   const d = askDone;
   askDone = null;
   if (d) d(v);
 }
 $("askYes").onclick = () => answer(true);
-$("askNo").onclick = () => answer(false);
+$("askAlt").onclick = () => answer("alt");
+$("askNo").onclick = () => answer($("askAlt").hidden ? false : "no");
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && askDone) answer(false); });
 
 // Element builder: el("li", {class: "x", onclick}, "text", child). Text always as text nodes.
 export function el(tag, attrs, ...kids) {
@@ -136,3 +150,134 @@ export async function postJson(url, body) {
     postHooks.forEach((fn) => fn(url, true));
   }
 }
+
+// Own picker instead of the native <select> sheet (iOS draws that one in system colours, a white sheet in the night
+// theme; CSS cannot restyle it). Each <select> stays in the DOM, hidden, as the value store: .value, .selectedIndex,
+// options added or renamed later, .disabled and the "change" event all keep working. A button in front of it shows the
+// current text and opens one bottom sheet (listbox: 44 px rows, the current one marked, arrows / Home / End / Enter /
+// Escape, focus back on the button). A select with an aria-label but no <label> takes its name from that.
+let pickN = 0, pk = null, pkOpen = null; // pk: the sheet's elements, built on first use; pkOpen: {sel, btn} while open
+let pkDown = false, pkLate = false; // a finger is down on the list; a re-render waits for it (a tap on a replaced row gives no click)
+
+function pickBuild() {
+  const title = el("div", { id: "pickTitle" });
+  const list = el("ul", { id: "pickList", role: "listbox", "aria-labelledby": "pickTitle" });
+  const root = el("div", { id: "pick", hidden: true },
+    el("div", { id: "pickBack", onclick: () => pickClose(true) }),
+    el("div", { id: "pickPanel", role: "dialog", "aria-labelledby": "pickTitle" }, title, list));
+  list.onclick = (ev) => {
+    const li = ev.target.closest("li");
+    if (li) pickChoose([...list.children].indexOf(li));
+  };
+  document.body.append(root);
+  // A tap on the dock (STOP) or anywhere outside closes it and still goes through; the backdrop's own tap only closes.
+  document.addEventListener("pointerdown", (ev) => {
+    if (pkOpen && !root.contains(ev.target)) pickClose(false);
+    else if (list.contains(ev.target)) pkDown = true;
+  }, true);
+  const up = () => { // after the click that follows, so a tapped row is still there for it
+    pkDown = false;
+    setTimeout(() => { if (pkLate && pkOpen) pickRender(false); pkLate = false; });
+  };
+  document.addEventListener("pointerup", up, true);
+  document.addEventListener("pointercancel", up, true);
+  document.addEventListener("keydown", (ev) => {
+    if (!pkOpen || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    const items = [...list.children], at = items.indexOf(document.activeElement);
+    const next = (from, d) => {
+      for (let k = from + d; k >= 0 && k < items.length; k += d) if (items[k].getAttribute("aria-disabled") !== "true") return k;
+      return from;
+    };
+    const go = (k) => { if (items[k]) items[k].focus(); ev.preventDefault(); };
+    if (ev.key === "Escape") pickClose(true);
+    else if (ev.key === "Tab") pickClose(true); // on to the next control, like the native menu
+    else if (ev.key === "ArrowDown") go(next(at, 1));
+    else if (ev.key === "ArrowUp") go(next(at < 0 ? items.length : at, -1));
+    else if (ev.key === "Home") go(next(-1, 1));
+    else if (ev.key === "End") go(next(items.length, -1));
+    else if (ev.key === " ") ev.preventDefault(); // chosen on keyup: a Space chosen on keydown would click the trigger it returns to
+    else if (ev.key === "Enter" && at >= 0 && !ev.repeat) { ev.preventDefault(); pickChoose(at); }
+  });
+  document.addEventListener("keyup", (ev) => {
+    if (pkOpen && ev.key === " " && pk.list.contains(document.activeElement)) pickChoose([...pk.list.children].indexOf(document.activeElement));
+  });
+  on("page", () => pickClose(false));
+  on("ask", () => pickClose(false));
+  return { root, title, list };
+}
+
+function pickRender(focusFirst) {
+  const { sel } = pkOpen, i = sel.selectedIndex, items = [...pk.list.children];
+  const was = items.indexOf(document.activeElement);
+  pk.title.textContent = sel._pkName() || sel.options[i]?.text || "–"; // never empty: the dialog and the list are named by it
+  pk.list.replaceChildren(...[...sel.options].map((o, k) => el("li", {
+    role: "option", tabindex: -1, class: k === i ? "on" : null, "aria-selected": String(k === i), "aria-disabled": o.disabled ? "true" : null,
+  }, o.text)));
+  const li = pk.list.children[focusFirst || was < 0 ? (i < 0 ? 0 : i) : was];
+  if (!li) return;
+  li.focus({ preventScroll: true });
+  pk.list.scrollTop = li.offsetTop - (pk.list.clientHeight - li.offsetHeight) / 2;
+}
+
+function pickOpen(sel, btn) {
+  pk ||= pickBuild();
+  pickClose(false);
+  pkOpen = { sel, btn };
+  btn.setAttribute("aria-expanded", "true");
+  pk.root.hidden = false;
+  pickRender(true);
+}
+
+function pickClose(refocus) {
+  if (!pkOpen) return;
+  const { btn } = pkOpen;
+  pkOpen = null;
+  btn.setAttribute("aria-expanded", "false");
+  pk.root.hidden = true;
+  if (refocus && btn.isConnected) btn.focus({ preventScroll: true });
+}
+
+function pickChoose(k) {
+  const { sel } = pkOpen, o = sel.options[k];
+  if (!o || o.disabled) return;
+  pickClose(true); // before the handlers run: one that opens the confirm box or moves the focus wins
+  if (k === sel.selectedIndex) return;
+  sel.selectedIndex = k;
+  sel.dispatchEvent(new Event("input", { bubbles: true }));
+  sel.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function pickEnhance(sel) {
+  const n = ++pickN, span = sel.closest("label") && sel.closest("label").querySelector("span");
+  sel._pkName = () => sel.getAttribute("aria-label") || (span ? span.textContent : ""); // the sheet's title
+  const val = el("span", { class: "pv" });
+  const btn = el("button", { type: "button", class: "pickbtn " + sel.className, id: "pk" + n, "aria-haspopup": "listbox", "aria-expanded": "false" }, val);
+  if (span) { span.id ||= "pl" + n; btn.setAttribute("aria-labelledby", span.id + " pk" + n); } // a label click opens it too (first control in the label)
+  btn.onclick = () => (pkOpen && pkOpen.sel === sel ? pickClose(true) : pickOpen(sel, btn));
+  sel.before(btn);
+  sel.classList.add("pickv");
+  const sync = () => { // the button follows the select; nothing changes (and an open sheet is not rebuilt) unless the select did
+    const o = [...sel.options], i = sel.selectedIndex;
+    const sig = [i, sel.disabled, sel.getAttribute("aria-label"), ...o.map((x) => x.value + "\u0001" + x.text + "\u0001" + x.disabled)].join("\u0002");
+    if (sig === sel._pk) return;
+    sel._pk = sig;
+    val.textContent = i < 0 ? "–" : o[i].text;
+    btn.disabled = sel.disabled || !o.length;
+    if (!span && sel.getAttribute("aria-label")) btn.setAttribute("aria-label", sel.getAttribute("aria-label") + ": " + val.textContent);
+    if (pkOpen && pkOpen.sel === sel) { if (btn.disabled) pickClose(false); else if (pkDown) pkLate = true; else pickRender(false); }
+  };
+  for (const p of ["value", "selectedIndex"]) { // set from code: no event, no mutation, so the setters tell the button
+    const d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, p);
+    Object.defineProperty(sel, p, { configurable: true, get() { return d.get.call(this); }, set(v) { d.set.call(this, v); sync(); } });
+  }
+  new MutationObserver(sync).observe(sel, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["disabled", "selected", "label", "value", "aria-label"] });
+  sel.addEventListener("change", sync);
+  sync();
+}
+// Every select on the page, now and later (setup.js builds its choice rows as selects); an open sheet's select that leaves the page closes it.
+const pickScan = (n) => { for (const s of n.tagName === "SELECT" ? [n] : n.querySelectorAll("select")) if (!s.classList.contains("pickv")) pickEnhance(s); };
+new MutationObserver((recs) => {
+  for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1) pickScan(n);
+  if (pkOpen && !pkOpen.sel.isConnected) pickClose(false);
+}).observe(document.body, { subtree: true, childList: true });
+pickScan(document.body);

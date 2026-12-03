@@ -16,10 +16,10 @@ export function shapeOf(cmd) {
   if (/^:(Q|M[ewns]#|MA[LZ]|R[SMCG]#|h[FP]#|F[1-4+\-QFS]#)/.test(cmd)) return "n";
   if (cmd === ":MS#") return "g";
   if (cmd.startsWith(":SC")) return "d";
-  if (/^:(S[rdtgGLYH]|MX|MT|hZ)/.test(cmd)) return "1";
+  if (/^:(S[rdtgGLYH]|MX|MT|h[ZU])/.test(cmd)) return "1";
   return "#"; // :G..., :X..., :CM#
 }
-const isMotion = (cmd) => /^:(M|h[FP]|F[+-]|XL[AHRD]#)/.test(cmd);
+const isMotion = (cmd) => /^:(M|h[FPU]|F[+-])/.test(cmd);
 
 let sock = null, buf = "", timer = 0, backoff = 500, fast = 0;
 // Stops that must reach the bridge: written at once and again first on every open socket, until the reply to a command
@@ -33,13 +33,26 @@ export const stopPending = () => !link.up && owed.has(":Q#"); // a STOP latched 
 let outbox = []; // {cmd, shape, res} not yet written
 let inflight = null; // the reply-bearing command written, waiting for its reply
 
+// The page's own motion: a held run, or a move sent in the last 2 s (the :XU# poll may not show it yet). The STOP bar
+// offers STOP at once on it (onMove). Tracking on/off (:MT) and unpark (:hU) are not moves.
+let movedAt = 0;
+const moveListeners = new Set();
+export const onMove = (fn) => moveListeners.add(fn);
+export const pageMoving = () => !!holdStops || Date.now() - movedAt < 2000;
+const moved = () => moveListeners.forEach((fn) => fn());
+
 // Sends one command; resolves to its reply ("" for a silent one) or null (link down, dropped, no reply).
 export function send(cmd) {
   if (!link.up) return Promise.resolve(null);
-  return new Promise((res) => {
+  const p = new Promise((res) => {
     outbox.push({ cmd, shape: shapeOf(cmd), res });
     pump();
   });
+  if (isMotion(cmd) && !/^:(MT|hU)/.test(cmd)) {
+    movedAt = Date.now();
+    moved();
+  }
+  return p;
 }
 
 // STOP class: written at once, ahead of the page's own queue, whose motion commands are dropped (as the bridge does).
@@ -55,6 +68,7 @@ export function stop(cmd = ":Q#") {
 // it is held, they are owed: the first thing after the reconnect.
 export function holdActive(stops) {
   holdStops = stops;
+  moved();
 }
 
 function flushOwed() {

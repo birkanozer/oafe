@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "BridgeConfig.hpp"
+#include "core/Solve.hpp"
 
 // Autoguiding, the pure half (hw/Guide runs it): calibration of the camera against the RA/DEC axes, the correction for a
 // star offset, the guider's state machine, the LX200 pulse commands, which client commands end guiding, and the
@@ -12,6 +13,7 @@
 namespace bridge
 {
 constexpr float kSiderealArcsecPerS = 15.0411f;
+constexpr double kSiderealRad       = 7.2921158553e-5;  // the sidereal rate, rad/s
 constexpr int kGuidePulseMax        = 9999;  // :Mg takes four digits
 
 enum class DecMode : uint8_t
@@ -83,11 +85,47 @@ int guideDecTakeUp(int decMs, int8_t &lastDir, float backlashMs, int capMs);
 size_t guidePulseCmd(bool ra, int ms, char *out, size_t cap);
 
 // Why a client command ends guiding, or nullptr: "stopped" any :Q..., "tracking" :MT0#, "moved" any other command that
-// moves the mount (GoTo, park, home, jog, manual slew, step moves, level runs) except guide pulses, tracking on and focus.
+// moves the mount (GoTo, park, home, jog, manual slew, step moves) except guide pulses, tracking on and focus.
 const char *guideStopReason(const char *cmd, size_t len);
 
 // :XU# state field 1 = Tracking (docs/lx200-extensions.md): the only state guide pulses are sent in.
 bool guideMountTracking(const char *reply, size_t n);
+
+// ---- Polar correction from the DEC drift (opt-in "polarFix"; host-tested only, not bench-verified) ----
+// The drift method. With the polar axis off by E (ALT, > 0 too high) and A (AZ, > 0 right of the pole facing it, an
+// angle on the sky), as core/Solve PolarError, a star at hour angle H drifts in declination against the mount
+// (north positive) at
+//     dDec/dt = -w * (s * E * sin(H) + A * cos(H))
+// with w the sidereal rate (rad/s) and s = +1 north of the equator, -1 south (small angles; the star's declination
+// drops out). Near the meridian (H ~ 0) the drift is the AZ error, near the east or west horizon (H ~ +-90 deg) the ALT
+// error. One rate measured at one H gives the error's component along the unit vector u = (s sin H, cos H):
+// e.u = -rate / w. driftPolarError returns that component as an error (E, A) = (e.u) u, the smallest error that
+// explains the drift: taking it out never overshoots the true error, and later windows at other hour angles see the
+// rest. decRate in arcsec/s, the result in arcmin.
+PolarError driftPolarError(double decRateArcsecPerS, double haDeg, double latDeg);
+// A least-squares line through (t, y), kept as running sums (no sample buffer).
+struct DriftFit
+{
+    int n     = 0;
+    double st = 0, sy = 0, stt = 0, sty = 0, syy = 0;
+    void add(double t, double y);
+    bool slope(double &b, double &sigma) const;  // slope and its standard error; false under 3 samples or no spread
+};
+// The nudge for an estimated error: at most perNudge (both axes scaled together, as the length hypot(alt, az)) and at
+// most what is left of the night's total.
+PolarError driftNudgeCap(PolarError e, double perNudge, double left);
+// A nudge the guider wants: the window's DEC rate (arcsec/s), the most it may move (arcmin, the caps applied) and the
+// window's middle (millis). Its size |rate| / w is the same at any hour angle; the split into ALT and AZ needs the hour
+// angle, which the Link reads from the Drive when the nudge goes (hw/Solve: :XGL# LST, :GR# RA, :Gt# latitude).
+struct DriftNudge
+{
+    double rate;
+    double cap;
+    uint32_t midMs;
+};
+// The move for a nudge: the hour angle at the window's middle (LST - RA now, back-dated from nowMs to midMs at the
+// sidereal rate, -180..180, west positive) into haMid, then driftPolarError capped at n.cap.
+PolarError driftNudge(const DriftNudge &n, double lstDeg, double raDeg, uint32_t nowMs, double latDeg, double &haMid);
 
 enum class GuideState : uint8_t
 {
@@ -138,6 +176,37 @@ class Guider
     // A new calibration since the last call (hw/Guide stores it).
     bool takeNewCal();
 
+    // Polar correction from the DEC drift (driftPolarError). Opt-in; the setting is kept in its own NVS key (GuideSettings
+    // and the stored layout stay as they are). While guiding (not lost) each counted frame adds the star's DEC position
+    // without the guider's corrections (the offset minus the DEC pulses sent, the backlash take-up left out) to a fit;
+    // a window of cfg::kGuideDriftWindowMs and cfg::kGuideDriftMinSamples whose slope stands cfg::kGuideDriftSigmas
+    // standard errors clear of zero, worth at least cfg::kGuideDriftMinArcmin, makes a nudge due (capped:
+    // cfg::kGuideNudgeMaxArcmin, a field shift of half kGuideMaxPx, and the night's cfg::kGuideNudgeNightArcmin, counted
+    // over this Guider's life: one Link boot). A due nudge holds new pulses back; the camera task takes it between frames
+    // (takeNudge: never with a pulse pending or settling), frames are ignored until nudgeEnd; the guider re-centres the
+    // star with RA/DEC pulses as usual (the calibration stays valid; a lone star must follow the pulses as the
+    // calibration predicts, within cfg::kGuideRecentreFrames frames) and a new window starts once
+    // it is back near the reference (the re-centring reverses DEC: its backlash stays out of the fit). The first window
+    // after a nudge must show a smaller drift along the same direction, else the correction turns off ("diverging").
+    bool polarFix = false;
+    bool nudgeDue() const { return nudgeDue_; }
+    bool nudging() const { return nudging_; }
+    // Camera task, between frames: the nudge due, once; it counts against the night from here.
+    bool takeNudge(uint32_t nowMs, DriftNudge &out);
+    // The nudge is over: error nullptr = done (a new window, then the check); moved false = nothing moved (refunded);
+    // "nomotor" / "noclock" / "nosite" turn the correction off for this run (guiding goes on); any other error ends
+    // guiding with it. applied / haDeg: the move made and the hour angle it was split at (status).
+    void nudgeEnd(const char *error, bool moved, PolarError applied, double haDeg);
+    // off idle nomotor noclock nosite diverging budget nudging due collecting
+    const char *driftState() const;
+    double nightUsed() const { return used_; }
+    int nudges() const { return nudges_; }
+    PolarError lastNudge() const { return lastNudge_; }
+    double lastRate() const { return rate_; }  // arcsec/s, the last window's fit
+    double lastHa() const { return rateHa_; }  // deg, the hour angle the last nudge was split at
+    const DriftFit &fit() const { return fit_; }
+    uint32_t windowMs() const { return fit_.n ? lastMs_ - winMs_ : 0; }  // the current window's span so far
+
     void onFrame(const GuideFrame &f);
 
     // The pulse waiting for the loop task, once (it then asks the mount and calls sent() or refused()).
@@ -173,6 +242,28 @@ class Guider
     uint8_t fails_    = 0;
     float raMem_      = 0;
     int8_t decDir_    = 0;  // the last DEC pulse sent while guiding: -1 South, +1 North, 0 none yet
+    // drift
+    void driftSample(const GuideFrame &f, float aDec);
+    int decEff_       = 0;    // the pending pulse's DEC ms without the backlash take-up
+    double decSum_    = 0;    // DEC ms sent since start(), take-up left out (North positive)
+    DriftFit fit_{};
+    uint32_t winMs_   = 0;    // the window's first sample (frame middle)
+    uint32_t lastMs_  = 0;    // the last sample
+    bool nudgeDue_    = false;
+    bool nudging_     = false;
+    const char *off_  = nullptr;  // the correction is off for this run: nomotor, noclock, nosite, diverging
+    bool recentre_    = false;  // after a nudge: no samples until the star is back within kGuideJumpPx / 2
+    bool recFirst_    = false;  // the first frame after a nudge: taken where it is
+    int recFrames_    = 0;      // frames since the nudge while re-centring (cfg::kGuideRecentreFrames)
+    float predX_ = 0, predY_ = 0;  // the move the pulses sent since the last counted frame should make, px
+    DriftNudge due_{};
+    double charge_    = 0;    // arcmin the due nudge counts against the night
+    bool check_       = false;  // the first window after a nudge checks it
+    double checkRate_ = 0;      // that nudge's DEC rate
+    PolarError lastNudge_{};
+    double used_      = 0;    // arcmin moved (or owed) this Link boot
+    int nudges_       = 0;
+    double rate_ = 0, rateHa_ = 0;
     bool haveOk_      = false;
     float okX_ = 0, okY_ = 0;  // last accepted offset
     // pulses
@@ -211,15 +302,21 @@ struct GuideRequest
     // Set: any subset
     bool hasAggrRa = false, hasAggrDec = false, hasMinPx = false, hasMaxMs = false, hasDecMode = false;
     GuideSettings set{};
+    bool hasPolarFix = false;  // Set: the polar correction on or off (Guider::polarFix, its own NVS key)
+    bool polarFix    = false;
 };
 // POST /api/guide: {"calibrate":true[,"exp":s,"gain":n]}, {"start":true[,"source":"loop|session","exp":s,"gain":n]},
-// {"stop":true}, or settings alone {"aggrRa":0.7,"aggrDec":0.7,"minPx":0.5,"maxMs":2000,"decMode":"auto|north|south"}
-// (any subset). exp cfg::kGuideExpMin..kGuideExpMax, gain 1..16. Anything else or out of range: Bad.
+// {"stop":true}, or settings
+// alone {"aggrRa":0.7,"aggrDec":0.7,"minPx":0.5,"maxMs":2000,"decMode":"auto|north|south","polarFix":false} (any
+// subset). exp cfg::kGuideExpMin..kGuideExpMax, gain 1..16. Anything else or out of range: Bad.
 GuideRequest parseGuidePost(const char *body, size_t n);
 void guideApply(const GuideRequest &r, GuideSettings &s);  // the Set keys present
 
 // GET /api/guide: {"state":"...","source":"loop|session","calibrated":bool,"angle":deg,"rateRa":px/s,"rateDec":px/s,
 // "backlash":ms,"scale":"/px (the optics', else the calibration's),"calScale":"/px (the calibration's, 0 without),"step":n,"last":{"dx","dy","raMs","decMs","stars"}|null,"rms":{"ra","dec","total"},
-// "history":[[ra,dec],...],"set":{...}[,"error":"..."]} (rms and history in arcsec). False when it does not fit cap.
+// "history":[[ra,dec],...],"set":{...,"polarFix":bool},"drift":{"state":"...","samples":n,"windowS":s,"rate":"/min,
+// "ha":deg,"nudges":n,"used":',"lastAlt":',"lastAz":'}[,"error":"..."]} (rms and history in arcsec; drift:
+// Guider::driftState, the current window, the last fit's DEC rate, the hour angle of the last nudge, the nudges and
+// arcmin of this Link boot, the last nudge). False when it does not fit cap.
 bool guideStatusJson(const Guider &g, char *out, size_t cap);
 }  // namespace bridge

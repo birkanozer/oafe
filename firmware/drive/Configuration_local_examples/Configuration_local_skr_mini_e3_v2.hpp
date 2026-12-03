@@ -26,12 +26,10 @@
 #define NORTHERN_HEMISPHERE 1   // 1 north, 0 south
 
 // ════ Display, sensors ══════════════════════════════════════════════════════
-// MPU-6050 on the RA housing, on I2C PB6/PB7 with the board's AT24C32 EEPROM (no I2C header on the board: solder to the
-// EEPROM's SDA/SCL or its pull-ups; check the schematic). 0 if you fit no sensor (the board boots fine either way).
+// Settings are stored in the board's AT24C32 EEPROM (I2C PB6/PB7).
 #define DISPLAY_TYPE      DISPLAY_TYPE_NONE
 #define INFO_DISPLAY_TYPE INFO_DISPLAY_TYPE_NONE
 #define USE_GPS           0
-#define USE_GYRO_LEVEL    1
 
 // ════ Axes and drivers ══════════════════════════════════════════════════════
 #define RA_STEPPER_TYPE    STEPPER_TYPE_ENABLED   // X socket

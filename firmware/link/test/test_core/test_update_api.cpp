@@ -189,6 +189,39 @@ TEST(UpdateApiTest, Urls)
     EXPECT_EQ(assetUrl("o/r", "v1.2.3", "bridge-firmware.bin", u, 20), 0u);
 }
 
+TEST(UpdateApiTest, HostOf)
+{
+    char h[48];
+    EXPECT_TRUE(hostOf("https://github.com/o/r/releases/download/v1/x.sig", h, sizeof(h)));
+    EXPECT_STREQ(h, "github.com");
+    EXPECT_TRUE(hostOf("https://release-assets.githubusercontent.com/github-production-release-asset/1?sp=r&sig=a%2F", h, sizeof(h)));
+    EXPECT_STREQ(h, "release-assets.githubusercontent.com");
+    EXPECT_TRUE(hostOf("http://mirror.example:8080/a", h, sizeof(h)));  // the port is not part of the host
+    EXPECT_STREQ(h, "mirror.example");
+    EXPECT_TRUE(hostOf("https://github.com", h, sizeof(h)));  // no path
+    EXPECT_STREQ(h, "github.com");
+    EXPECT_TRUE(hostOf("https://github.com?x=1", h, sizeof(h)));
+    EXPECT_STREQ(h, "github.com");
+    EXPECT_FALSE(hostOf("/o/r/releases/tag/v1", h, sizeof(h)));  // a relative Location has no host
+    EXPECT_FALSE(hostOf("github.com/o", h, sizeof(h)));
+    EXPECT_FALSE(hostOf("https:///x", h, sizeof(h)));
+    EXPECT_FALSE(hostOf("https://github.com/o", h, 6));  // does not fit
+    EXPECT_FALSE(hostOf(nullptr, h, sizeof(h)));
+}
+
+TEST(UpdateApiTest, OnlyAFailedConnectionIsRetried)
+{
+    EXPECT_TRUE(retryOpen(-1));    // connection, handshake or timeout failed
+    EXPECT_FALSE(retryOpen(-2));   // out of memory: a retry cannot help
+    EXPECT_FALSE(retryOpen(-3));   // a refused redirect fails again
+    EXPECT_FALSE(retryOpen(200));
+    EXPECT_FALSE(retryOpen(302));
+    EXPECT_FALSE(retryOpen(404));  // no such asset
+    EXPECT_FALSE(retryOpen(403));
+    EXPECT_FALSE(retryOpen(429));
+    EXPECT_FALSE(retryOpen(500));
+}
+
 TEST(UpdateApiTest, StatusJson)
 {
     Status s{};

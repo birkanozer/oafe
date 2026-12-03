@@ -33,6 +33,13 @@ void fmtRaText(double raDeg, char *out);
 void fmtDecText(double decDeg, char sep, char *out);
 size_t lxBuildSr(double raDeg, char *out, size_t cap);   // ":SrHH:MM:SS#"
 size_t lxBuildSd(double decDeg, char *out, size_t cap);  // ":SdsDD*MM:SS#"
+// Set home from the solve (the Drive's :XHS, docs/lx200-extensions.md): ":XHS<raSec>,<decArcSec>#" from JNow degrees.
+size_t lxBuildHomeFix(double raDeg, double decDeg, char *out, size_t cap);
+// Its reply "<result>,<raShift>,<decShift>#": nullptr when taken, else the error token: "homerefused" (not idle or
+// tracking, no clock, a fault), "homefar" (not near home), "homepole" (near the pole), "homebig" (correction over
+// 5 deg), "homeside" (DEC turned the other way from home, or a southern site), "hometrack" (the mount does not track),
+// "nohome" (no or another reply: a Drive before v0.19).
+const char *homeFixVerdict(const char *reply, size_t n);
 // :XCA0# "r,1,1422.2,2|..." -> slew microsteps per degree of RA (non-zero), false when unknown.
 bool lxParseStepsPerDeg(const char *reply, size_t n, double &stepsPerDeg);
 // :XU# "<state>,..." -> the state field (0 idle .. 7 fault), false when malformed.
@@ -58,11 +65,71 @@ bool polarTurnFits(double axisH, double angleDeg, double latDeg, double limitH, 
 bool syncMountMoved(RaDec atSolve, RaDec now, double elapsedS, double maxArcmin);
 
 // ---- Correct ALT: once per polar result ----
-// polarRun: the bridge's count of polar results; run: the one the phone saw; altDone: Correct ALT already sent for the
-// current one. nullptr = go, "nopolar" (no result), "altused" (sent already, or an older result).
-const char *polarAltVerdict(bool polarKnown, uint32_t polarRun, bool altDone, long run);
+// polarRun: the bridge's count of polar results; run: the one the phone saw; done: Correct ALT (az false) or Correct AZ
+// (az true) already sent for the current one. nullptr = go, "nopolar" (no result), "altused" / "azused" (sent
+// already, or an older result).
+const char *polarAltVerdict(bool polarKnown, uint32_t polarRun, bool done, long run, bool az);
 // ":MAL<arcmin>#" from the measured ALT error (polarAlt > 0: too high, so the motor lowers it), clamped to maxArcmin.
 size_t lxBuildMal(double polarAltArcmin, double maxArcmin, char *out, size_t cap);
+
+// ---- Correct AZ: once per polar result, as Correct ALT (polarAltVerdict with azDone) ----
+// The sign of :MAZ: +1 = a positive :MAZ turns the polar axis right, seen from behind the mount facing the pole (the
+// firmware's doc says only "left or right"; its AZ motor direction setting decides). NOT bench-verified: if Correct AZ
+// makes the AZ error grow (the automatic loop then stops with "diverging"), flip it here.
+constexpr int kMazRightSign = 1;
+// ":MAZ<arcmin>#" from the measured AZ error (polarAz > 0: the axis points right of the pole, so it turns left). The
+// error is an angle on the sky (polarError scales by cos(alt)); :MAZ turns the AZ axis, the whole mount about the
+// vertical, which moves the polar axis by that turn times cos(alt): sent as polarAz / cos(|lat|) AZ-axis arcmin,
+// clamped to maxArcmin. 0 when cap is short or |lat| is within 1 deg of 90 (the AZ axis no longer moves the axis).
+size_t lxBuildMaz(double polarAzArcmin, double latDeg, double maxArcmin, char *out, size_t cap);
+// :XU# "<state>,<date>,<time>,...,<fault>,<axisFaults>,<fitted>,..." -> the state, whether the AZ and ALT motors are
+// usable (fitted and no driver fault: axis-id order RA, DEC, AZ, Focus, ALT) and whether date and time are set. False
+// when malformed or too short (a Drive without the LCD UI answers "#").
+struct XuMotors
+{
+    int state;
+    bool azOk;
+    bool altOk;
+    bool clock;
+};
+bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out);
+// :XGL# "HHMMSS#" (the Drive's local sidereal time) -> degrees. False when malformed.
+bool lxParseCompactHms(const char *reply, size_t n, double &deg);
+
+// ---- The Link's ALT/AZ moves (hw/Solve moveAltAz: Correct ALT/AZ, the automatic loop, the guider's nudge) ----
+// The gate before every :MAL/:MAZ, from a fresh :XU#. moved: a client's move or STOP since the caller's snapshot
+// (Arbiter::interventions). nullptr = go, else in this order "moved", "nomotor" (a motor asked for is not fitted or its
+// driver failed), "noclock" (clock asked for: date or time not set), then with `tracking` the mount must track:
+// "stopped" when it is idle after it was seen tracking (`wasTracking`: the LCD's STOP is stopAll, tracking off),
+// "notracking" when idle otherwise; "busy" for any state but idle or tracking.
+struct AltAzAsk
+{
+    bool alt;
+    bool az;
+    bool tracking;
+    bool wasTracking;
+    bool clock;
+};
+const char *altAzGate(const XuMotors &xu, const AltAzAsk &ask, bool moved);
+// The wait after a move the Link started (:XU# state 3 while the motors run), one :XU# read at a time (read false: no
+// reply). Done once the state from before the move (-1: idle or tracking) reads twice after 1.5 s; Stopped when it
+// went from tracking to idle, read twice in a row (the LCD's STOP; from idle it cannot be told from the end); Timeout
+// after timeoutMs.
+enum class MoveWaitStep : uint8_t
+{
+    Wait,
+    Done,
+    Stopped,
+    Timeout,
+};
+struct MoveWait
+{
+    int before;
+    uint32_t timeoutMs;
+    int off   = 0;
+    int still = 0;
+    MoveWaitStep step(bool read, int state, uint32_t elapsedMs);
+};
 
 // ---- Catalog file (firmware/link/tools/make_catalog.py writes it; keep both in step) ----
 constexpr size_t kCatHeaderBytes = 64;
@@ -211,6 +278,26 @@ struct PolarError
 };
 PolarError polarError(const double axis[3], double latDeg);
 
+// ---- The automatic polar loop (hw/Solve): measure, Correct ALT + AZ, refresh, until good enough ----
+// Called after each measurement (the first one, then each refresh after a correction). Done: both errors under
+// targetArcmin; Diverging: the total error (hypot of both) grew in two rounds in a row (the :MAZ or :MAL sign may be
+// wrong; also for a non-finite error, never a move from it); Rounds: maxRounds corrections and still not there; else
+// Correct (round counts up: the correction about to go). Host-tested only, not bench-verified.
+struct PolarLoop
+{
+    int round   = 0;   // corrections made (the one in progress included)
+    int grew    = 0;   // rounds in a row in which the total grew
+    double last = -1;  // the last total, arcmin (-1: none yet)
+};
+enum class PolarLoopStep : uint8_t
+{
+    Done,
+    Correct,
+    Rounds,
+    Diverging,
+};
+PolarLoopStep polarLoopNext(PolarLoop &s, PolarError e, double targetArcmin, int maxRounds);
+
 // ---- /api/cam/solve bodies ----
 constexpr double kSolveRadiusMax  = 10;  // deg
 constexpr double kSolveRadiusMin  = 0.5;
@@ -222,7 +309,9 @@ enum class SolvePost
     Session,     // the last imaging session frame's stars
     Polar,       // polar alignment: solve, turn RA by angle, solve again
     PolarAgain,  // polar alignment: one more solve, the axis follows the knobs
+    PolarAuto,   // polar alignment, then Correct ALT + AZ and refresh until good enough (the automatic loop)
     Alt,         // Correct ALT by the polar result "run"
+    Az,          // Correct AZ by the polar result "run"
     Sync,
     Stop,
     BadRequest,
@@ -240,11 +329,13 @@ struct SolveRequest
     bool hasSite;      // polar: lat/lon given
     double lat;
     double lon;        // east positive
-    long run;          // alt: the polar result (SolveStatus polarRun) the phone saw
+    long run;          // alt / az: the polar result (SolveStatus polarRun) the phone saw
+    bool home;         // sync: set home from the solve (:XHS) instead of a Sync
 };
 // {"exp":2,"gain":4,"radius":5,"time":"...","ra":..,"dec":..} (gain, radius, time, ra+dec optional);
 // {"source":"session",...radius/time/ra/dec}; {"polar":true,"exp":..,"lat":..,"lon":..,"time":..,"angle":60,...};
-// {"polar":true,"refresh":true,"exp":..,...}; {"alt":true,"run":n}; {"sync":true}; {"stop":true}. Anything else:
+// {"polar":true,"refresh":true,"exp":..,...}; {"polar":true,"auto":true,"exp":..,... as polar}; {"alt":true,"run":n};
+// {"az":true,"run":n}; {"sync":true} (with "home":true: set home from the solve); {"stop":true}. Anything else:
 // BadRequest.
 SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, SolveRequest &out);
 
@@ -284,13 +375,17 @@ struct SolveStatus
     SyncState sync;
     const char *syncError;  // nullptr or a token ("moved", "nomount") when sync is Failed
     bool polar;         // polar fields follow
-    int polarStep;      // 0 none, 1 first frame, 2 moving, 3 second frame, 4 done, 5 failed, 6 refreshing
+    int polarStep;      // 0 none, 1 first frame, 2 moving, 3 second frame, 4 done, 5 failed, 6 refreshing,
+                        // 7 correcting (the automatic loop's ALT/AZ move)
     bool polarKnown;
     double polarAlt;    // arcmin
     double polarAz;
     double polarAngle;  // deg turned (measured)
     uint32_t polarRun;  // counts polar results (a new axis or a refresh): Correct ALT goes once per value
     bool altDone;       // Correct ALT sent for this polarRun
+    bool azDone;        // Correct AZ sent for this polarRun
+    int autoRound;      // the automatic loop: the correction in progress (0: the first measurement)
+    int autoRounds;     // its most corrections; 0 = not the automatic loop (no round fields)
 };
 bool solveStatusJson(const SolveStatus &s, char *out, size_t cap);
 }  // namespace bridge

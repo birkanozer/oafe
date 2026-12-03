@@ -177,6 +177,83 @@ TEST(RobinFw, StatusBody)
     Status n{"failed", 0, nullptr, "", "", false, "noloader", "", nullptr, false, false};
     EXPECT_NE(statusJson(n).find("\"robin\":null"), std::string::npos);
     EXPECT_NE(statusJson(n).find("\"error\":\"noloader\""), std::string::npos);
+    EXPECT_NE(statusJson(n).find("\"all\":{\"phase\":\"idle\",\"step\":0,\"steps\":0,\"name\":\"\",\"percent\":0,\"link\":false,\"drive\":false}"),
+              std::string::npos);
+    // Update all, step 2 of 4 (download Link) at 40 %, then a failed install
+    s.allPhase   = "running";
+    s.allPlan    = allPlan("0.18.0", &f, "0.19.0", false);
+    s.allStep    = AllStep::Link;
+    s.allPercent = 40;
+    EXPECT_NE(statusJson(s).find("\"all\":{\"phase\":\"running\",\"step\":2,\"steps\":4,\"name\":\"link\",\"percent\":40,\"link\":true,\"drive\":true}"),
+              std::string::npos);
+    s.allPhase = "failed";
+    s.allStep  = AllStep::Install;
+    s.allError = "nosync";
+    EXPECT_NE(statusJson(s).find("\"step\":3,\"steps\":4,\"name\":\"install\",\"percent\":40,\"link\":true,\"drive\":true,\"error\":\"nosync\"}"),
+              std::string::npos);
+}
+
+TEST(RobinFw, UpdateAllPlan)
+{
+    FwInfo d = fw("0.18.0");
+    // both behind: download Drive (PSRAM, card), download Link (streamed into the slot), install Drive, restart Link
+    AllPlan p = allPlan("0.18.0", &d, "0.19.0", false);
+    EXPECT_EQ(p.refusal, nullptr);
+    EXPECT_TRUE(p.link && p.drive);
+    EXPECT_EQ(allSteps(p), 4);
+    EXPECT_EQ(allStepNo(p, AllStep::Drive), 1);
+    EXPECT_EQ(allStepNo(p, AllStep::Link), 2);
+    EXPECT_EQ(allStepNo(p, AllStep::Install), 3);
+    EXPECT_EQ(allStepNo(p, AllStep::Restart), 4);
+    EXPECT_STREQ(allStepName(AllStep::Restart), "restart");
+    // after a Link-only update: the Drive alone, no restart
+    p = allPlan("0.19.0", &d, "0.19.0", false);
+    EXPECT_TRUE(!p.link && p.drive && !p.refusal);
+    EXPECT_EQ(allSteps(p), 2);
+    EXPECT_EQ(allStepNo(p, AllStep::Drive), 1);
+    EXPECT_EQ(allStepNo(p, AllStep::Install), 2);
+    EXPECT_EQ(allStepNo(p, AllStep::Link), 0);
+    EXPECT_EQ(allStepNo(p, AllStep::Restart), 0);
+    // the Drive already current (a Drive-only update before): the Link alone
+    FwInfo cur = fw("0.19.0-beta.1");
+    p = allPlan("0.18.0", &cur, "0.19.0-beta.1", false);
+    EXPECT_TRUE(p.link && !p.drive && !p.refusal);
+    EXPECT_EQ(allStepNo(p, AllStep::Link), 1);
+    EXPECT_EQ(allStepNo(p, AllStep::Install), 0);
+    EXPECT_EQ(allStepNo(p, AllStep::Restart), 2);
+    // both current: nothing to do; the same version with downgrade is still skipped (no reinstall)
+    p = allPlan("0.19.0", &cur, "0.19.0-beta.1", true);
+    EXPECT_TRUE(p.link && !p.drive);  // 0.19.0 > 0.19.0-beta.1: the Link goes back, confirmed
+    p = allPlan("0.19.0-beta.1", &cur, "0.19.0-beta.1", true);
+    EXPECT_TRUE(!p.link && !p.drive && !p.refusal);
+    EXPECT_EQ(allSteps(p), 0);
+    // a part ahead of the release (Beta -> Stable) goes back only with the confirm
+    FwInfo ahead = fw("0.20.0-beta.2");
+    EXPECT_STREQ(allPlan("0.18.0", &ahead, "0.19.0", false).refusal, "older");
+    EXPECT_STREQ(allPlan("0.20.0-beta.2", &d, "0.19.0", false).refusal, "older");
+    p = allPlan("0.20.0-beta.2", &ahead, "0.19.0", true);
+    EXPECT_TRUE(p.link && p.drive && !p.refusal);
+    // the Drive must answer with the loader and an official build: the single updates stay for the rest
+    FwInfo noLoader = fw("0.18.0", true, false), custom = fw("0.18.0", false);
+    EXPECT_STREQ(allPlan("0.18.0", nullptr, "0.19.0", false).refusal, "norobin");
+    EXPECT_STREQ(allPlan("0.18.0", &noLoader, "0.19.0", false).refusal, "noloader");
+    EXPECT_STREQ(allPlan("0.18.0", &custom, "0.19.0", false).refusal, "custom");
+    EXPECT_STREQ(allPlan("0.18.0", &d, "x", false).refusal, "internal");
+    FwInfo bad = fw("weird");
+    EXPECT_STREQ(allPlan("0.18.0", &bad, "0.19.0", false).refusal, "internal");
+}
+
+TEST(RobinFw, DriveBehind)
+{
+    FwInfo d = fw("0.18.0");
+    EXPECT_FALSE(driveBehind(nullptr, "0.19.0", "v0.19.0"));  // no Drive answers: nothing to say
+    EXPECT_TRUE(driveBehind(&d, "0.19.0", ""));               // after a Link-only update or an upload
+    EXPECT_TRUE(driveBehind(&d, "0.18.0", "v0.19.0"));        // a newer release on the channel
+    EXPECT_TRUE(driveBehind(&d, "0.18.0", "0.18.1"));
+    EXPECT_FALSE(driveBehind(&d, "0.18.0", "v0.18.0"));
+    EXPECT_FALSE(driveBehind(&d, "0.17.0", "v0.17.0"));       // the Drive ahead of both
+    FwInfo custom = fw("0.17.0", false);
+    EXPECT_TRUE(driveBehind(&custom, "0.18.0", ""));
 }
 
 TEST(RobinFw, BackupList)

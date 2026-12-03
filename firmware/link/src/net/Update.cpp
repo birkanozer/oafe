@@ -116,7 +116,7 @@ void scheduleReboot()
 }
 
 // The one way an image reaches the OTA slot: hashed while written, selected only after its signature checks out. The
-// Update library keeps the first 16 bytes back until end(), so an aborted image is never bootable.
+// Update library keeps the first 16 bytes back until end(), so an aborted or a staged image is never bootable.
 class Writer
 {
   public:
@@ -130,9 +130,9 @@ class Writer
     {
         return mbedtls_sha512_update(&sha_, p, n) == 0 && Update.write(p, n) == n;
     }
-    // nullptr when the image is signed (with `version`) and selected for the next boot, else the error code; nothing
-    // changes then.
-    const char *finish(const uint8_t sig[imagesig::kSigLen], const char *version)
+    // nullptr when the whole image is written and signed (with `version`): it waits, not bootable, for commit() (or
+    // abort()). Else "signature" and the image is dropped.
+    const char *verify(const uint8_t sig[imagesig::kSigLen], const char *version)
     {
         uint8_t digest[imagesig::kDigestLen], msg[imagesig::kDigestLen];
         const bool hashed = mbedtls_sha512_finish(&sha_, digest) == 0;
@@ -144,12 +144,23 @@ class Writer
             Update.abort();
             return "signature";
         }
+        return nullptr;
+    }
+    // A verified image selected for the next boot: nullptr, else "end" (nothing changes then).
+    static const char *commit()
+    {
         if (!Update.end(true))  // true: a short image is fine; end() also checks the app image and selects its slot
         {
             Update.abort();
             return "end";
         }
         return nullptr;
+    }
+    // verify(), then commit(): nullptr when the image is signed and selected, else the error code; nothing changes then.
+    const char *finish(const uint8_t sig[imagesig::kSigLen], const char *version)
+    {
+        const char *e = verify(sig, version);
+        return e ? e : commit();
     }
     void abort()
     {
@@ -337,19 +348,26 @@ Job job;
 char jobTag[updapi::kTagCap];  // Install: the tag, "" for the latest
 bool jobDown = false;   // Install: an image not newer than this bridge is allowed (the page confirmed)
 
-constexpr int kNoMemory = -2;  // open(): the session ran out of memory ("tlsmem")
+constexpr int kNoMemory        = -2;  // open(): the session ran out of memory ("tlsmem")
+constexpr int kRedirectRefused = -3;  // open(): the client refused a redirect (reported as "net", never retried)
 
 struct Req
 {
     esp_http_client_handle_t c = nullptr;
     char location[160]        = "";  // Location of the last response (cut when longer; only the tag redirect is read)
     uint32_t fails0           = 0;   // tlsmem::taskFails() when the session opened (this task's own count)
+    const char *step          = "";  // the log label ("link sig", "drive image", ...)
+    char host[64]             = "";  // the host being connected: the URL's, then each redirect's
+    uint32_t t0               = 0;   // when the hop in flight started
     // A failed connect, handshake or read: kNoMemory when it ran out of memory (an mbedTLS or esp-tls allocation
-    // failure, or an allocation the TLS allocator could not serve since the open), else -1. Logs the heap then.
+    // failure, or an allocation the TLS allocator could not serve since the open), else -1. Logs the esp, mbedTLS and
+    // socket errors and the time spent, then the heap when it ran out.
     int failure()
     {
         int mbed = 0, flags = 0;
         const int esp = c ? static_cast<int>(esp_http_client_get_and_clear_last_tls_error(c, &mbed, &flags)) : 0;
+        blog::printf("update: %s %s failed: esp 0x%x mbed %d errno %d after %lu ms\n", step, host, esp, mbed,
+                     c ? esp_http_client_get_errno(c) : 0, static_cast<unsigned long>(nowMs() - t0));
         if (!updapi::tlsNoMemory(esp, mbed) && tlsmem::taskFails() <= fails0)  // grew: ours (a slot reuse only lowers it)
             return -1;
         tlsmem::log("tls out of memory");
@@ -386,13 +404,16 @@ bool isRedirect(int s)
     return s == 301 || s == 302 || s == 303 || s == 307 || s == 308;
 }
 
-// Opens `url` and reads the response headers, following up to 4 redirects when `follow`. Returns the HTTP status, or
-// -1 when the connection or TLS failed, kNoMemory when it ran out of memory. `len` gets the Content-Length (-1 or 0
-// when not sent). Logs the heap before the first connection and once the last one is up (firmware/link/CLAUDE.md
-// "Internal RAM and TLS").
-int open(Req &r, const char *url, bool follow, int64_t &len)
+// One connection attempt: opens `url` and reads the response headers, following up to 4 redirects when `follow`.
+// Returns the HTTP status, or -1 when the connection or TLS failed, kNoMemory when it ran out of memory,
+// kRedirectRefused when the client refused a redirect. `len` gets the
+// Content-Length (-1 or 0 when not sent). Logs the heap before the first connection and once the last one is up
+// (firmware/link/CLAUDE.md "Internal RAM and TLS"), and each hop: step, host, HTTP status, time.
+int openOnce(Req &r, const char *url, bool follow, int64_t &len)
 {
     r.fails0 = tlsmem::taskFails();
+    if (!updapi::hostOf(url, r.host, sizeof r.host))
+        std::strcpy(r.host, "?");
     tlsmem::log("tls open");
     tlsmem::lowReset();
     esp_http_client_config_t c{};
@@ -414,12 +435,14 @@ int open(Req &r, const char *url, bool follow, int64_t &len)
     for (int hop = 0; hop < 5; ++hop)
     {
         r.location[0] = '\0';
+        r.t0          = nowMs();
         if (esp_http_client_open(r.c, 0) != ESP_OK)
             return r.failure();
         len          = esp_http_client_fetch_headers(r.c);
         const int st = esp_http_client_get_status_code(r.c);
         if (len < 0 && st <= 0)
             return r.failure();
+        blog::printf("update: %s %s status %d after %lu ms\n", r.step, r.host, st, static_cast<unsigned long>(nowMs() - r.t0));
         if (!follow || !isRedirect(st) || hop == 4)
         {
             char where[40];
@@ -428,10 +451,36 @@ int open(Req &r, const char *url, bool follow, int64_t &len)
             return st;
         }
         esp_http_client_close(r.c);  // a fresh connection for the next hop (another host as a rule)
+        updapi::hostOf(r.location, r.host, sizeof r.host);  // a relative Location keeps the host
         if (esp_http_client_set_redirection(r.c) != ESP_OK)
-            return -1;
+        {
+            blog::printf("update: %s %s: redirect refused\n", r.step, r.host);
+            return kRedirectRefused;
+        }
     }
     return -1;
+}
+
+// A failed connection is tried once more after a pause (a hop that timed out, a handshake that did not finish on a slow
+// link); the first client is cleaned up first, so the retry holds no second socket. Not for memory failures or HTTP
+// statuses (updapi::retryOpen).
+int open(Req &r, const char *url, bool follow, int64_t &len, const char *step)
+{
+    r.step = step;
+    int s  = openOnce(r, url, follow, len);
+    if (updapi::retryOpen(s))
+    {
+        blog::printf("update: %s %s: connection failed, retrying in %lu ms\n", step, r.host, static_cast<unsigned long>(cfg::kGhRetryPauseMs));
+        if (r.c)
+        {
+            esp_http_client_close(r.c);
+            esp_http_client_cleanup(r.c);
+            r.c = nullptr;
+        }
+        vTaskDelay(pdMS_TO_TICKS(cfg::kGhRetryPauseMs));
+        s = openOnce(r, url, follow, len);
+    }
+    return s;
 }
 
 const char *httpError(int st)
@@ -440,11 +489,11 @@ const char *httpError(int st)
 }
 }  // namespace
 
-const char *fetchUrl(const char *url, uint8_t *buf, size_t cap, Sink &sink)
+const char *fetchUrl(const char *url, uint8_t *buf, size_t cap, Sink &sink, const char *step)
 {
     Req r;
     int64_t len = 0;
-    const int s = open(r, url, true, len);
+    const int s = open(r, url, true, len, step);
     if (s != 200)
         return httpError(s);
     const bool known = len > 0;  // chunked: read to the end
@@ -471,14 +520,14 @@ namespace
 // The newest release of the channel among the releases Atom feed's tag links (core/UpdateApi TagScan; the feed lists
 // pre-releases too). nullptr on success.
 constexpr size_t kFeedMax = 65536;  // the feed holds the last 10 releases; more is not read
-const char *feedTag(char *tag, size_t cap)
+const char *feedTag(char *tag, size_t cap, const char *step)
 {
     char url[128];
     if (!updapi::feedUrl(cfg::kReleaseRepo, url, sizeof(url)))
         return "internal";
     Req r;
     int64_t len = 0;
-    const int s = open(r, url, true, len);
+    const int s = open(r, url, true, len, step);
     if (s != 200)
         return httpError(s);
     updapi::TagScan scan(chan());
@@ -492,30 +541,30 @@ const char *feedTag(char *tag, size_t cap)
 // The latest firmware release's tag, from the redirect. When /releases/latest points at a release that is not a
 // firmware version (any other tag; only vX.Y.Z tags are firmware), the newest vX.Y.Z from the feed instead.
 // nullptr on success.
-const char *latestTag(char *tag, size_t cap)
+const char *latestTag(char *tag, size_t cap, const char *step)
 {
     if (chan() == updapi::Channel::Beta)  // /releases/latest never names a pre-release: the feed has both kinds
-        return feedTag(tag, cap);
+        return feedTag(tag, cap, step);
     char url[128];
     if (!updapi::latestUrl(cfg::kReleaseRepo, url, sizeof(url)))
         return "internal";
     {
         Req r;  // closed before the feed is opened: one TLS connection at a time
         int64_t len = 0;
-        const int s = open(r, url, false, len);
+        const int s = open(r, url, false, len, step);
         if (!isRedirect(s))
             return httpError(s == 200 ? 404 : s);  // 200 = the release list page: no release yet
         if (updapi::tagFromLocation(r.location, tag, cap))
             return nullptr;
     }
-    return feedTag(tag, cap);
+    return feedTag(tag, cap, step);
 }
 
 }  // namespace
 
-const char *lookupLatestTag(char *tag, size_t cap)
+const char *lookupLatestTag(char *tag, size_t cap, const char *step)
 {
-    const char *err = latestTag(tag, cap);
+    const char *err = latestTag(tag, cap, step);
     if (!err)
         setLatest(tag);
     return err;
@@ -531,7 +580,7 @@ const char *fetchSig(const char *tag, uint8_t sig[imagesig::kSigLen], char *vers
         return "internal";
     Req r;
     int64_t len = 0;
-    const int s = open(r, url, true, len);
+    const int s = open(r, url, true, len, "link sig");
     if (s == 404)
         return "nosig";  // a release from before signing (v0.12.0 and older) cannot be installed
     if (s != 200)
@@ -548,7 +597,8 @@ const char *fetchSig(const char *tag, uint8_t sig[imagesig::kSigLen], char *vers
     return updapi::versionAllowed(version, kCurrent, jobDown) == updapi::Allow::Ok ? nullptr : "older";
 }
 
-const char *fetchImage(const char *tag, const uint8_t sig[imagesig::kSigLen], const char *version)
+// `select`: the image becomes the next boot; else it is staged (written and signed, not bootable) for select().
+const char *fetchImage(const char *tag, const uint8_t sig[imagesig::kSigLen], const char *version, bool select = true)
 {
     char url[192];
     if (!updapi::assetUrl(cfg::kReleaseRepo, tag, cfg::kReleaseAsset, url, sizeof(url)))
@@ -558,7 +608,7 @@ const char *fetchImage(const char *tag, const uint8_t sig[imagesig::kSigLen], co
         return "partition";
     Req r;
     int64_t len = 0;
-    const int s = open(r, url, true, len);
+    const int s = open(r, url, true, len, "link image");
     if (s != 200)
         return httpError(s);
     if (len < static_cast<int64_t>(kHead) || len > static_cast<int64_t>(part->size))
@@ -593,9 +643,13 @@ const char *fetchImage(const char *tag, const uint8_t sig[imagesig::kSigLen], co
         done += static_cast<size_t>(n);
         setProgress(static_cast<uint32_t>(done), static_cast<uint32_t>(total));
     }
+    if (!select)
+        return w.verify(sig, version);
     setPhase(updapi::Phase::Verifying);
     return w.finish(sig, version);
 }
+
+bool staged = false;  // Update all: a verified Link image waits in the Update library for select() (its task only)
 
 // Background release check (the loop's tick): its result for the loop's timer.
 std::atomic<uint8_t> autoState{0};  // 0 idle, 1 running, 2 done (autoErr holds the result)
@@ -611,7 +665,7 @@ void ghTask(void *)
         setPhase(job == Job::Install ? updapi::Phase::Downloading : updapi::Phase::Checking);
     if (job == Job::Install && jobTag[0])
         std::strcpy(tag, jobTag);
-    else if ((err = latestTag(tag, sizeof(tag))) == nullptr)
+    else if ((err = latestTag(tag, sizeof(tag), "link lookup")) == nullptr)
         setLatest(tag);
     uint8_t sig[imagesig::kSigLen];
     char version[updapi::kVersionMax + 1];
@@ -739,6 +793,55 @@ const char *consoleStart(bool install, bool down)
     return startJob(install ? updapi::Cmd::Latest : updapi::Cmd::Check, "", down, &status);
 }
 
+bool hold()
+{
+    return !rebooting && claim();
+}
+
+const char *stage(const char *tag, bool down)
+{
+    uint8_t sig[imagesig::kSigLen];
+    char version[updapi::kVersionMax + 1];
+    jobDown = down;  // fetchSig's rollback rule
+    setProgress(0, 0);
+    const char *err = fetchSig(tag, sig, version, sizeof(version));
+    if (!err)
+        err = fetchImage(tag, sig, version, false);
+    staged = err == nullptr;
+    blog::printf("update: %s link image %s\n", tag, err ? err : "signed, staged (not selected yet)");
+    return err;
+}
+
+uint8_t stagePercent()
+{
+    portENTER_CRITICAL(&lock);
+    const uint32_t got = st.got, total = st.total;
+    portEXIT_CRITICAL(&lock);
+    return total ? static_cast<uint8_t>(static_cast<uint64_t>(got) * 100 / total) : 0;
+}
+
+const char *select()
+{
+    if (!staged)
+        return "internal";
+    staged          = false;
+    const char *err = Writer::commit();
+    if (err)
+        return err;
+    setPhase(updapi::Phase::Done);
+    blog::printf("update: staged link image selected, reboot once the mount is quiet\n");
+    scheduleReboot();
+    return nullptr;
+}
+
+void release()
+{
+    if (staged)
+        Update.abort();  // never selected: the old image boots as before
+    staged = false;
+    busy   = false;
+}
+
 void statusText(char *out, size_t cap)
 {
     portENTER_CRITICAL(&lock);
@@ -764,6 +867,16 @@ esp_err_t handle(httpd_req_t *req)
 bool running()
 {
     return busy;
+}
+
+void latest(char *tag, size_t cap)
+{
+    char t[sizeof(st.latest)];
+    portENTER_CRITICAL(&lock);
+    std::memcpy(t, st.latest, sizeof(t));
+    portEXIT_CRITICAL(&lock);
+    t[sizeof(t) - 1] = '\0';
+    std::snprintf(tag, cap, "%s", t);
 }
 
 bool newerRelease(char *tag, size_t cap)

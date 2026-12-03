@@ -17,9 +17,10 @@ SettingRow kRows[] = {
     {SettingId::Beep, TextId::BeepRow, SettingType::Bool, 0, 1, 1, "beep", "", SettingGroup::Settings},
     {SettingId::Supply, TextId::SupplyRow, SettingType::Enum, 0, 4, 0, "supply", "", SettingGroup::Settings},  // Auto (no sense input: mirrored)
     {SettingId::OwnWifi, TextId::NetOwnWifi, SettingType::Enum, 0, 2, 1, "ownwifi", "", SettingGroup::Network},  // On
-    {SettingId::LevelAltOfs, TextId::LvlAltOfs, SettingType::Int, -2000, 2000, 0, "lvlalt", "deg", SettingGroup::Level, 2},
-    {SettingId::LevelRaZero, TextId::LvlRaZero, SettingType::Int, -1800, 1800, 0, "lvlra", "deg", SettingGroup::Level, 1},
-    {SettingId::LevelTol, TextId::LvlTol, SettingType::Int, 5, 100, 10, "lvltol", "deg", SettingGroup::Level, 2},
+    // Retired (SettingId): ranges kept, so a stored value loads as before.
+    {S::RetiredLvlAlt, I::Count, T::Int, -2000, 2000, 0, "lvlalt", "deg", SettingGroup::Retired, 2},
+    {S::RetiredLvlRa, I::Count, T::Int, -1800, 1800, 0, "lvlra", "deg", SettingGroup::Retired, 1},
+    {S::RetiredLvlTol, I::Count, T::Int, 5, 100, 10, "lvltol", "deg", SettingGroup::Retired, 2},
     // Motors (defaults: the Robin E3 example config; the board puts its own in). Currents in mA RMS, never above the
     // configured value (it is already the motor's rating: RA/DEC 100 % of 1000 mA peak; AZ/ALT the 28BYJ-48's thermal
     // limit). Speeds and accelerations up to twice the configured value (at most 9999).
@@ -49,7 +50,7 @@ SettingRow kRows[] = {
     {S::AltInvert, I::MotInvert, T::Bool, 0, 1, 0, "altinv", "", M, 0, 4},
     {S::AltSpeed, I::MotSpeed, T::Int, 100, 6400, 3200, "altspd", "st/s", M, 0, 4},
     {S::AltAccel, I::MotAccel, T::Int, 100, 3200, 1600, "altacc", "st/s2", M, 0, 4},
-    {S::LevelDecZero, I::LvlDecZero, T::Int, -1800, 1800, 0, "lvldec", "deg", SettingGroup::Level, 1},
+    {S::RetiredLvlDec, I::Count, T::Int, -1800, 1800, 0, "lvldec", "deg", SettingGroup::Retired, 1},  // retired
     // Gear backlash, slew microsteps, 0 = off: RA ~880 st/deg and DEC ~2000 st/deg (2000 = about 1-2 deg), AZ/ALT tens
     // of thousands per degree.
     {S::RaBacklash, I::MotBacklash, T::Int, 0, 2000, 0, "rabl", "st", M, 0, 0},
@@ -66,15 +67,20 @@ SettingRow kRows[] = {
     {S::DecLimitDown, I::LimDown, T::Int, 1, 180, 135, "declimd", "deg", M, 0, 1},
     {S::TrackOnBoot, I::TrackBootRow, T::Bool, 0, 1, 0, "trackboot", "", SettingGroup::System},
     {S::KnobInvert, I::KnobInvRow, T::Bool, 0, 1, 0, "knobinv", "", SettingGroup::System},
-    {S::MpuOn, I::MpuRow, T::Bool, 0, 1, 1, "mpu", "", SettingGroup::System},
+    {S::RetiredMpu, I::Count, T::Bool, 0, 1, 1, "mpu", "", SettingGroup::Retired},  // retired
 };
 
 static_assert(sizeof(kRows) / sizeof(kRows[0]) == static_cast<unsigned>(SettingId::Count), "kRows must match SettingId");
+// The ids are on the wire and in the stored block: the retired ones stay where they were.
+static_assert(static_cast<uint8_t>(SettingId::RetiredLvlAlt) == 5 && static_cast<uint8_t>(SettingId::RetiredLvlTol) == 7
+                  && static_cast<uint8_t>(SettingId::RetiredLvlDec) == 34 && static_cast<uint8_t>(SettingId::RetiredMpu) == 47
+                  && static_cast<uint8_t>(SettingId::Count) == 48,
+              "retired settings ids");
 static_assert(static_cast<uint8_t>(SettingId::DecSteps) == static_cast<uint8_t>(SettingId::RaSteps) + 7
                   && static_cast<uint8_t>(SettingId::AzCurrent) == static_cast<uint8_t>(SettingId::DecSteps) + 7
                   && static_cast<uint8_t>(SettingId::AltCurrent) == static_cast<uint8_t>(SettingId::AzCurrent) + 6
-                  && static_cast<uint8_t>(SettingId::LevelDecZero) == static_cast<uint8_t>(SettingId::AltCurrent) + 6
-                  && static_cast<uint8_t>(SettingId::RaBacklash) == static_cast<uint8_t>(SettingId::LevelDecZero) + 1,
+                  && static_cast<uint8_t>(SettingId::RetiredLvlDec) == static_cast<uint8_t>(SettingId::AltCurrent) + 6
+                  && static_cast<uint8_t>(SettingId::RaBacklash) == static_cast<uint8_t>(SettingId::RetiredLvlDec) + 1,
               "kMotorFirst / kMotorRows / kMotorBacklash");
 
 }  // namespace
@@ -176,16 +182,16 @@ void UiSettings::save(uint8_t *out) const
         out[rowAt(i)] = static_cast<uint8_t>(u & 0xFF);
         out[rowAt(i) + 1] = static_cast<uint8_t>(u >> 8);
     }
-    out[kFlagsByte] = static_cast<uint8_t>((_levelCal ? 1 : 0) | (_decCal ? 2 : 0));
+    out[kFlagsByte] = 0;  // the level flags, retired
     out[kCountByte] = static_cast<uint8_t>(SettingId::Count);
 }
 
 bool UiSettings::load(const uint8_t *in)
 {
-    // full: rows then the flags byte (0xA7 / 0xA6 the first kA6Rows rows, 0xA5 the rows before the backlash rows)
-    const bool a7 = in[0] == kStoreMarker, a6 = a7 || in[0] == kA6Marker;
-    const bool decZero = in[0] == kDecZeroMarker, full = a6 || decZero, flags = full || in[0] == kFlagsMarker;
-    const bool wide = flags || in[0] == kWideMarker, legacy = in[0] == kLegacyMarker;
+    // wide: two bytes per row (0xA7 / 0xA6 the first kA6Rows rows, 0xA5 the rows before the backlash rows, 0xA4 / 0xA3
+    // the rows up to the level rows); the flags byte after them is no longer read
+    const bool a7 = in[0] == kStoreMarker, a6 = a7 || in[0] == kA6Marker, decZero = in[0] == kDecZeroMarker;
+    const bool wide = a6 || decZero || in[0] == kFlagsMarker || in[0] == kWideMarker, legacy = in[0] == kLegacyMarker;
     const bool ok = wide || legacy || in[0] == kNarrowMarker;
     // rows stored (the rest at defaults): an 0xA7 block says how many (never fewer than its 0xA6 part, rows past
     // today's table are a newer firmware's and ignored)
@@ -206,18 +212,6 @@ bool UiSettings::load(const uint8_t *in)
             have = false;
         _v[i] = static_cast<int16_t>((have && v >= r.min && v <= r.max) ? v : r.def);
     }
-    _decCal = false;
-    if (full)
-    {
-        const uint8_t f = in[a6 ? kFlagsByte : 1 + 2 * wideRows];
-        const bool valid = (f & 0xFC) == 0;  // a blank 0xFF is not a flag
-        _levelCal = valid && (f & 1) != 0;
-        _decCal = valid && (f & 2) != 0;
-    }
-    else if (flags)
-        _levelCal = in[1 + 2 * kLevelRows] == 1;  // the 0xA4 flags byte, right after its level rows
-    else  // a block from before the flag: the old rule, so a mount calibrated then stays unlocked
-        _levelCal = wide && (get(SettingId::LevelAltOfs) != 0 || get(SettingId::LevelRaZero) != 0);
     return ok;
 }
 

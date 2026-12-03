@@ -12,14 +12,26 @@
 //   while it runs, and POST /api/cam/session {"stop":true} ends it.
 // Pulses go to the Robin as the bridge's own commands between client commands: the loop task asks the mount :XU# first
 // and sends :Mg only while its state is Tracking (main.cpp). Every client STOP (:Q...), GoTo, park, home, jog, manual
-// slew, step move, level run and :MT0# ends guiding (core/Guide guideStopReason through Arbiter::setWatch). The
+// slew, step move and :MT0# ends guiding (core/Guide guideStopReason through Arbiter::setWatch). The
 // calibration and the settings are kept in NVS.
 // - POST /api/guide core/Guide parseGuidePost: {"calibrate":true[,"exp","gain"]} / {"start":true[,"source","exp",
-//   "gain"]} -> 202 {"ok":true}; {"stop":true} -> 200; settings -> 200. 400 invalid, 403 origin, 409 {"error":"busy"}
+//   "gain"]} -> 202 {"ok":true}; {"stop":true} -> 200; settings (with "polarFix") -> 200. 400 invalid, 403
+//   origin, 409 {"error":"busy"}
 //   (guiding or calibrating already, or for the loop a session, its stacking, a capture or autofocus holds the camera),
 //   {"error":"uncalibrated"}, {"error":"nosession"} (source session without an imaging session exposing),
 //   503 {"error":"nocam"}, {"error":"off"} (the guide task did not start: also for GET).
 // - GET /api/guide -> core/Guide guideStatusJson.
+// Polar correction from the DEC drift (opt-in "polarFix", default off, kept in NVS; core/Guide Guider::takeNudge). A
+// nudge due is taken by the camera task between frames (nudgeHold): hw/Solve reads the hour angle and latitude from the
+// Drive (:XGL# LST, :GR# RA, :Gt#; "nosite" when they do not come), splits the nudge into ALT and AZ (core driftNudge)
+// and sends :MAL/:MAZ only while guiding runs, the mount tracks, its clock is set and no client moved it since; it waits
+// for the motors and a settle. The camera waits for it (no exposure during the move), then one frame period, and drops
+// the frame held in the buffer; the guider then re-centres the star with RA/DEC pulses. Each nudge is logged (USB log;
+// the imaging session's session.txt with the session source). Any STOP ends it (a client's STOP ends guiding and the
+// nudge's move with the halt; the LCD's STOP shows as tracking off). POST {"stop":true} lets a move already going end.
+// A nudge that never ends within cfg::kGuideNudgeHoldMs halts the motors (:Q#, tracking off), stops guiding (error
+// "nudge", kept when the solve task's own end comes later) and stops the imaging session through its stop path
+// (session::stop: the frames taken are stacked), with the reason in its session.txt.
 namespace bridge::guide
 {
 bool begin();  // setup(): loads NVS, starts the task
@@ -38,6 +50,16 @@ void sessionEnded();                // an imaging session's exposures ended: ses
 bool ask(GuidePulse &p, uint32_t &id);
 bool confirm(uint32_t id, bool answered, bool tracking, uint32_t nowMs, GuidePulse &p);
 bool settle(GuidePulse &p);
+
+// Camera task, between two frames (after the last buffer went back): a polar nudge that is due goes now. Returns false at
+// once when none is due (or it could not be queued); else true after the move, its settle and one frame period
+// (bounded by cfg::kGuideNudgeHoldMs; `stopped` ends the wait early, e.g. a session stop): the caller drops the next
+// frame (exposed during the move). `line` (cap bytes, may be nullptr) gets the session.txt line.
+bool nudgeHold(void (*idle)(), bool (*stopped)(), uint32_t frameMs, char *line, size_t cap);
+// hw/Solve's task: the nudge is over (nullptr, or its error token: "nomotor", "noclock", "nosite" turn the correction
+// off for this run, others end guiding); moved false: nothing was sent (refunded); applied / haDeg: the move and the
+// hour angle it was split at.
+void nudgeDone(const char *error, bool moved, PolarError applied, double haDeg);
 
 void stop(const char *error);  // any task, never waits: nullptr = idle (the user's stop), else failed with that token
 bool running();                // any task, never waits (a flag kept at each unlock, false once stop() was called)

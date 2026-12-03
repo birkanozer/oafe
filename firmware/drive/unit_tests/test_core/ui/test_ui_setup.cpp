@@ -76,7 +76,7 @@ TEST(UiSetupTest, OldBlockKeepsRowsAndNewRowsTakeTheBuildDefaults)
     EXPECT_EQ(450, r.get(SettingId::RaLimitL));
     EXPECT_EQ(700, r.get(SettingId::RaLimitR));
     EXPECT_EQ(1, r.get(SettingId::TrackOnBoot));
-    EXPECT_EQ(1, r.get(SettingId::MpuOn));
+    EXPECT_EQ(1, r.get(SettingId::RetiredMpu));  // retired: kept as stored
 
     // Once saved, a later boot of a build with other defaults keeps the user's values (an update never resets them).
     r.set(SettingId::RaLimitL, 600);
@@ -197,10 +197,9 @@ TEST(UiSetupTest, SystemPageAndSplash)
     EXPECT_TRUE(shows(o, "Official build"));
 }
 
-TEST(UiSetupTest, SystemRowWithoutAChoiceIsHidden)
+// The retired MPU-6050 row (SettingId::RetiredMpu) is on no page.
+TEST(UiSetupTest, RetiredMpuRowIsNotOnTheSystemPage)
 {
-    RowGuard g(SettingId::MpuOn);
-    core::setRowDefault(SettingId::MpuOn, 0, 0);  // a build without the MPU-6050 code
     Ui u;
     u.m.state = MountState::Idle;
     u.tick();

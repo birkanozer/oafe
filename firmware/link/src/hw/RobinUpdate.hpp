@@ -19,9 +19,14 @@
 // settings that differ.
 //
 // GET  /api/robin/update -> core/RobinFw statusJson.
-// POST /api/robin/update {"check":true} | {"install":"github"|"card"[,"downgrade":true]}: 202 started; 400 invalid;
-//      403 origin; 409 busy, mount busy, offline (github without a joined hotspot), nocard, norobin, custom, noloader,
-//      board, older (the page asks, then sends downgrade).
+// POST /api/robin/update {"check":true} | {"install":"github"|"card"|"all"[,"downgrade":true]}: 202 started; 400
+//      invalid; 403 origin; 409 busy, mount busy, offline (github without a joined hotspot), nocard, norobin, custom,
+//      noloader, board, older (the page asks, then sends downgrade).
+// Update all ({"install":"all"}, startAll): both parts from the channel's latest release in one job, the Drive first:
+//      download Drive (PSRAM, the card), download Link (net/Update stage: the inactive slot, signed, not selected),
+//      install Drive (as above, until :XNV# reports the new version), restart Link (net/Update select). Steps for a part
+//      already on the release are skipped; a part ahead of it goes back only with downgrade. Any failure before the
+//      restart leaves the Link as it was. Progress in GET's "all" object (core/RobinFw Status).
 // POST /api/robin/update?sig=<version>:<128 hex> with the image as the body: kept in PSRAM, checked and saved to the
 //      card by the task (GET shows it as "card"); 202, or 400 nosig/size, 403, 409 busy.
 namespace bridge::robinfw
@@ -47,6 +52,12 @@ void setGate(bool quiet, bool camBusy, bool focusMoving);
 // card's image: the page's POST and the USB console go through it. nullptr when started, else the refusal (offline,
 // nocard, mount busy, noloader, custom, busy, memory); *status gets the HTTP status line.
 const char *startJob(bool check, bool github, bool down, const char **status);
+// Update all (the page's POST and the USB console): nullptr when started, else the refusal (custom, offline, nocard,
+// mount busy, norobin, noloader, busy, memory); the job's own errors (GET "all".error) are the single updates' codes.
+const char *startAll(bool down, const char **status);
+// GET /api/info "driveOld" (any task; takes the state lock briefly): the Drive answers and is older than
+// this Link or than the channel's latest release (core/RobinFw driveBehind).
+bool driveBehind();
 // A settings restore from /OAFE/BACKUP/<name> (core/RobinFw restorePlan, rows matched by key; the page confirms first):
 // POST /api/robin/update {"restore":"<name>"}. nullptr when started, else invalid, nocard, norobin, busy, memory.
 const char *startRestore(const char *name);

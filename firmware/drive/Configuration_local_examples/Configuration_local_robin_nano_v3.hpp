@@ -25,12 +25,10 @@
 #define NORTHERN_HEMISPHERE 1   // 1 north, 0 south
 
 // ════ Display, sensors ══════════════════════════════════════════════════════
-// No MPU-6050: no I2C bus on a header of this board, so auto-level and RA home are off. Settings are stored in flash
-// emulation.
+// Settings are stored in flash emulation (no I2C EEPROM on this board).
 #define DISPLAY_TYPE      DISPLAY_TYPE_NONE
 #define INFO_DISPLAY_TYPE INFO_DISPLAY_TYPE_NONE
 #define USE_GPS           0
-#define USE_GYRO_LEVEL    0
 
 // ════ Axes and drivers ══════════════════════════════════════════════════════
 // Fit the UART jumpers of each used socket (MKS manual). E1 is free: a TMC2209 focus there needs FOCUS_* ENABLED / TMC2209_UART.

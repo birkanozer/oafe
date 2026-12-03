@@ -16,6 +16,7 @@ struct View
     uint32_t ip;       // address of the current mode's link (NetState::ipv4)
     char ssid[33];
     bool defaultPass;  // the access point password is still the public default
+    bool defaultPassIgnored;  // its banner was dismissed (the page keeps the hint on Settings > Network)
     uint32_t staIp;    // 0 = station not joined
     char sta[33];      // joined hotspot SSID, "" when not joined (ssid above is OAFE-Link in On mode)
     uint32_t apIp;     // 0 = access point not up

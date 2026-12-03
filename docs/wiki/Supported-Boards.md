@@ -18,10 +18,10 @@ controller to your phone and carries the camera). The README's "Supported boards
 
 | Board | Vendor | MCU | Role | Status | Env / notes |
 | --- | --- | --- | --- | --- | --- |
-| Robin E3 v1.1 | MKS (Makerbase) | STM32F103RCT6 | controller | **Fully supported** | `robin_e3`. 4 on-board TMC2209 (UART each), Ender-3 LCD header, AT24C32 + MPU-6050 on I2C. Wiring: [docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md). |
+| Robin E3 v1.1 | MKS (Makerbase) | STM32F103RCT6 | controller | **Fully supported** | `robin_e3`. 4 on-board TMC2209 (UART each), Ender-3 LCD header, AT24C32 EEPROM on I2C. Wiring: [docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md). |
 | SKR Mini E3 V2.0 | BIGTREETECH | STM32F103RCT6 | controller | Built, not tested | `skr_mini_e3_v2`. 4 on-board TMC2209 on one UART bus (addresses 0-3), Ender-3 LCD on EXP1, Link on the TFT header (USART2), USB native. SD bootloader kept (image at 0x08007000, `firmware.bin` on the card). |
-| SKR Mini E3 V1.2 | BIGTREETECH | STM32F103RCT6 | controller | Built, not tested | `skr_mini_e3_v1_2`. Like V2.0 but one UART pin per driver, no EEPROM and no I2C (no MPU-6050: no auto-level or RA home). |
-| Robin Nano V3.x | MKS (Makerbase) | STM32F407VET6 / VGT6 | controller | Built, not tested | `robin_nano_v3`. 5 plug-in sockets (TMC2209 in UART mode), ST7920 12864 on EXP1+EXP2 (Ender-3 LCD needs an adapter), Link on the WIFI header (USART1), USB native, no I2C (no MPU-6050). SD bootloader kept (image at 0x0800C000, `Robin_nano_v3.bin`). |
+| SKR Mini E3 V1.2 | BIGTREETECH | STM32F103RCT6 | controller | Built, not tested | `skr_mini_e3_v1_2`. Like V2.0 but one UART pin per driver, no EEPROM and no I2C (settings in flash). |
+| Robin Nano V3.x | MKS (Makerbase) | STM32F407VET6 / VGT6 | controller | Built, not tested | `robin_nano_v3`. 5 plug-in sockets (TMC2209 in UART mode), ST7920 12864 on EXP1+EXP2 (Ender-3 LCD needs an adapter), Link on the WIFI header (USART1), USB native, no I2C (settings in flash). SD bootloader kept (image at 0x0800C000, `Robin_nano_v3.bin`). |
 | Robin E3D v1.1 | MKS (Makerbase) | STM32F103RCT6 | controller | Planned | Same MCU and pin map as the Robin E3 with plug-in driver sockets: expected to run `robin_e3` with TMC2209 modules in UART mode; to be checked against the vendor schematic. |
 | SKR Mini E3 V3.0 | BIGTREETECH | STM32G0B1RET6 | controller | Planned | Cortex-M0+: the LCD driver's cycle-counter delay (DWT) needs a replacement, and PlatformIO has no generic G0B1RE board (needs a board file). |
 | SKR Pico | BIGTREETECH | RP2040 | controller | Planned | Upstream OAT builds for it (`rp2040_skr_pico`, without the OAFE extensions); the OAFE LCD, storage and clock code is STM32-only so far. |

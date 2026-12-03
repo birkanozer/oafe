@@ -11,8 +11,8 @@ and knob with no phone at all. Two firmware parts: **OAFE Drive** runs the mount
 runs the ESP32-S3 camera module (WiFi, phone page, camera).
 
 Hardware: the controller board, the OAE mount's motors, the ESP32-S3 camera module with its focus motor, and the stock
-Ender-3 LCD. **Optional add-on:** an MPU-6050 sensor on the RA housing for automatic RA homing and ALT levelling (without
-it you home and level by hand; nothing else changes). Details: [Hardware](https://github.com/birkanozer/oafe/wiki/Hardware).
+Ender-3 LCD. Home is set at the OAE marks by eye, then plate solving refines it. Details:
+[Hardware](https://github.com/birkanozer/oafe/wiki/Hardware).
 
 <!-- PHOTO: the mount with the camera module on the eyepiece and the phone page open (add images/hero.jpg, then replace this line with an image link) -->
 *Photo of the rig: to be added.*
@@ -36,7 +36,7 @@ What it does:
 - Downloads the project into a folder you pick (default `~/oafe`) and installs Python, PlatformIO and the toolchains
   inside it (nothing outside it without asking you first).
 - Checks the USB drivers and permissions for the ST-Link and the ESP32.
-- Asks for your boards and settings (motors, LCD languages, level sensor, WiFi name and password) and writes the config
+- Asks for your boards and settings (motors, LCD languages, WiFi name and password) and writes the config
   files.
 - Builds and flashes the Drive over ST-Link and/or the ESP32 over USB, with the safety checks below.
 
@@ -78,8 +78,8 @@ The wiki's source is [docs/wiki/](docs/wiki/) in this repository. Design and roa
 | Robin E3 v1.1 | MKS | STM32F103RCT6 | controller | **Fully supported** | env `robin_e3`; the project's rig |
 | ESP32-S3 WROOM CAM | Freenove / clones | ESP32-S3 (8 MB PSRAM) | Link + camera | **Fully supported** | env `esp32s3cam` |
 | SKR Mini E3 V2.0 | BIGTREETECH | STM32F103RCT6 | controller | Built, not tested | env `skr_mini_e3_v2`; Link on the TFT header |
-| SKR Mini E3 V1.2 | BIGTREETECH | STM32F103RCT6 | controller | Built, not tested | env `skr_mini_e3_v1_2`; no MPU-6050 (no I2C) |
-| Robin Nano V3.x | MKS | STM32F407VET6/VGT6 | controller | Built, not tested | env `robin_nano_v3`; Link on the WIFI header; no MPU-6050 |
+| SKR Mini E3 V1.2 | BIGTREETECH | STM32F103RCT6 | controller | Built, not tested | env `skr_mini_e3_v1_2` |
+| Robin Nano V3.x | MKS | STM32F407VET6/VGT6 | controller | Built, not tested | env `robin_nano_v3`; Link on the WIFI header |
 | Robin E3D v1.1 | MKS | STM32F103RCT6 | controller | Planned | expected to run `robin_e3` (same pin map) |
 | SKR Mini E3 V3.0 | BIGTREETECH | STM32G0B1RET6 | controller | Planned | Cortex-M0+ LCD timing, board file |
 | SKR Pico | BIGTREETECH | RP2040 | controller | Planned | upstream OAT only so far |

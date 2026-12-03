@@ -112,13 +112,14 @@ TEST(UiProtocolTest, SettingRowsExact)
     EXPECT_EQ("2,B,0,1,1,1,S,beep,|Beep|Bip|Off/On|Kapali/Acik|0", settingRow(2, s));
     EXPECT_EQ("3,E,0,4,0,0,S,supply,|Supply|Besleme|Auto/12 V/15 V/20 V/24 V|Otomatik/12 V/15 V/20 V/24 V|0", settingRow(3, s));
     EXPECT_EQ("4,E,0,2,1,1,N,ownwifi,|Own WiFi|Kendi WiFi|Auto/On/Off|Otomatik/Acik/Kapali|0", settingRow(4, s));
-    EXPECT_EQ("5,I,-2000,2000,0,0,L,lvlalt,deg|ALT offset|ALT ofset|||2", settingRow(5, s));
-    EXPECT_EQ("6,I,-1800,1800,0,0,L,lvlra,deg|RA zero|RA sifir|||1", settingRow(6, s));
-    EXPECT_EQ("7,I,5,100,10,10,L,lvltol,deg|Tolerance|Tolerans|||2", settingRow(7, s));
+    // Retired (the MPU-6050 level): key, range and value kept, no label, group L
+    EXPECT_EQ("5,I,-2000,2000,0,0,L,lvlalt,deg|||||2", settingRow(5, s));
+    EXPECT_EQ("6,I,-1800,1800,0,0,L,lvlra,deg|||||1", settingRow(6, s));
+    EXPECT_EQ("7,I,5,100,10,10,L,lvltol,deg|||||2", settingRow(7, s));
     s.set(SettingId::MinAlt, -10);
     EXPECT_EQ("1,I,-10,30,0,-10,S,minalt,deg|Min alt|Min yukseklik|||0", settingRow(1, s));
-    s.set(SettingId::LevelAltOfs, -1234);
-    EXPECT_EQ("5,I,-2000,2000,0,-1234,L,lvlalt,deg|ALT offset|ALT ofset|||2", settingRow(5, s));
+    s.set(SettingId::RetiredLvlAlt, -1234);
+    EXPECT_EQ("5,I,-2000,2000,0,-1234,L,lvlalt,deg|||||2", settingRow(5, s));
     EXPECT_EQ("", settingRow(static_cast<uint8_t>(SettingId::Count), s));
     EXPECT_EQ("", settingRow(255, s));
 }

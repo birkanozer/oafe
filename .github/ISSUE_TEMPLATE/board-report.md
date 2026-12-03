@@ -36,11 +36,10 @@ Mark each step and add a note where it failed or needed a change.
 - [ ] 3. LCD draws; knob both ways; click and beeper
 - [ ] 4. Every enabled driver answers (Settings > Drivers); a changed setting survives a power cycle
 - [ ] 5. Link connection: mount status on the phone page
-- [ ] 6. MPU-6050 (if fitted): Settings > Level shows angles
-- [ ] 7. Each axis jogs both ways from the LCD and the phone, right direction
-- [ ] 8. STOP from the LCD, the phone and `:Q#` halts every axis at once
-- [ ] 9. Tracking rate right; a GoTo arrives; software limits stop RA and DEC
-- [ ] 10. Drivers cool after 30 minutes at run current
+- [ ] 6. Each axis jogs both ways from the LCD and the phone, right direction
+- [ ] 7. STOP from the LCD, the phone and `:Q#` halts every axis at once
+- [ ] 8. Tracking rate right; a GoTo arrives; software limits stop RA and DEC
+- [ ] 9. Drivers cool after 30 minutes at run current
 
 ## Under the sky (for Fully supported)
 

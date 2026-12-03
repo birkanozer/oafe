@@ -119,8 +119,6 @@ class Validation(unittest.TestCase):
 
     def test_rules(self):
         cases = {
-            "mpu6050": (dict(controller="robin_nano_v3", mpu6050=True), "no I2C"),
-            "mpu6050 ": (dict(lcd=False, mpu6050=True), "needs the LCD"),
             "lcd_langs": (dict(lcd_langs="en,tr,de"), "one or two"),
             "ap_pass": (dict(ap_pass="short"), "8..63"),
             "ap_ssid": (dict(ap_ssid="x" * 33), "1..32"),
@@ -168,7 +166,7 @@ class RobinFile(unittest.TestCase):
 
     def test_choices(self):
         ex = I.robin_paths("robin_e3")[0].read_text(encoding="utf-8")
-        a, errors = I.validate(dict(good_answers(), az=False, lcd=False, mpu6050=False, ra_invert=True,
+        a, errors = I.validate(dict(good_answers(), az=False, lcd=False, ra_invert=True,
                                     ra_stepper_spr="(400 * 9)", lat=-30))
         self.assertEqual(errors, [])
         d = I.parse_defines(I.apply_values(ex, I.robin_values(a, ex))[0])
@@ -176,7 +174,6 @@ class RobinFile(unittest.TestCase):
         self.assertEqual(d["AZ_DRIVER_TYPE"], ("DRIVER_TYPE_NONE", True))
         self.assertEqual(d["USE_LCD_UI"], ("0", True))
         self.assertEqual(d["SUPPLY_SENSE"], ("0", True))  # needs the LCD UI
-        self.assertEqual(d["USE_GYRO_LEVEL"], ("0", True))
         self.assertEqual(d["RA_INVERT_DIR"], ("1", True))
         self.assertEqual(d["RA_STEPPER_SPR"], ("(400 * 9)", True))
         self.assertEqual(d["NORTHERN_HEMISPHERE"], ("0", True))
@@ -561,3 +558,30 @@ class OsWarnings(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Retired(unittest.TestCase):
+    """v0.19 removed the MPU-6050 level: an older answers file or local config still holding it keeps working."""
+
+    def test_old_answers_file_with_mpu6050(self):
+        a, errors = I.validate(dict(good_answers(), mpu6050=True))
+        self.assertEqual(errors, [])
+        self.assertNotIn("mpu6050", a)
+
+    def test_use_gyro_level_dropped_from_a_local_file(self):
+        old = "\n".join(["#define BOARD BOARD_X", "#undef USE_GYRO_LEVEL", "#define USE_GYRO_LEVEL    1  // sensor",
+                         "#define RA_INVERT_DIR 0", ""])
+        text, gone = I.drop_retired(old)
+        self.assertNotIn("USE_GYRO_LEVEL", text)
+        self.assertIn("#define RA_INVERT_DIR 0", text)
+        self.assertEqual(gone, [("USE_GYRO_LEVEL", "1", "(removed: retired in v0.19)")])
+        self.assertEqual(I.drop_retired("#define RA_INVERT_DIR 0\n"), ("#define RA_INVERT_DIR 0\n", []))
+        self.assertEqual(I.drop_retired(None), (None, []))
+
+    def test_migrated_full_copy_keeps_no_use_gyro_level(self):
+        ex = I.robin_paths("robin_e3")[0].read_text(encoding="utf-8")
+        old = ex + "\n#define USE_GYRO_LEVEL    1\n"
+        local, _ = I.drop_retired(old)
+        a, _ = I.validate(good_answers())
+        text, _ = I.robin_override_text("robin_e3", ex, I.robin_values(a, ex), local)
+        self.assertNotIn("USE_GYRO_LEVEL", text)

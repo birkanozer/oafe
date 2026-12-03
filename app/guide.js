@@ -1,5 +1,6 @@
 // Autoguiding on the bridge (GET/POST /api/guide): calibrate, guide from the imaging session's frames or the bridge's own
-// short exposures, the RMS and a small graph of the last offsets (arcsec, RA and DEC).
+// short exposures, the RMS and a small graph of the last offsets (arcsec, RA and DEC), and the opt-in polar correction
+// from the guide drift ("polarFix": ALT/AZ nudges between frames, at most 20' per Link boot) with its state.
 import { t, errText } from "./text.js";
 import { $, S, on, emit, getJson, postJson } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
@@ -59,6 +60,20 @@ function render() {
   val("gdMinPx", s.minPx);
   val("gdMaxMs", s.maxMs);
   val("gdDecMode", s.decMode);
+  $("gdPfix").checked = !!s.polarFix;
+  $("gdDrift").textContent = driftText(g.drift);
+}
+
+// The drift correction's state: what it does now, then the corrections and the night's budget used. off, idle,
+// collecting, due, nudging have a line of their own; budget, nomotor, noclock, nosite, diverging (off for this run)
+// are the error texts.
+function driftText(d) {
+  if (!d || d.state === "off") return "";
+  const now = ["idle", "collecting", "due", "nudging"].includes(d.state)
+    ? t("gdPf_" + d.state, d.samples, Math.round(d.windowS / 60)) : t("gdPfOff", errText(d.state));
+  const parts = [now];
+  if (d.nudges) parts.push(t("gdPfDone", d.nudges, d.used.toFixed(1), d.lastAlt.toFixed(1), d.lastAz.toFixed(1)));
+  return parts.join(" · ");
 }
 
 async function load() {
@@ -81,12 +96,17 @@ $("gdCal").onclick = () => {
   if (exp() == null) return void ($("gdMsg").textContent = t("gdExpBad"));
   post({ calibrate: true, exp: exp() }, 202);
 };
-$("gdStart").onclick = () => {
-  const source = $("gdSource").value;
+$("gdStart").onclick = async () => {
+  // The row sits under the session: while a session is imaging it guides from its frames (the Link refuses its own
+  // exposures then); without one, as Guide from (Advanced) says.
+  const ses = await getJson("/api/cam/session");
+  const source = ses && ["exposing", "saving"].includes(ses.state) ? "session" : $("gdSource").value;
   if (source === "loop" && exp() == null) return void ($("gdMsg").textContent = t("gdExpBad"));
   post(source === "loop" ? { start: true, source, exp: exp() } : { start: true, source }, 202);
 };
 $("gdStop").onclick = () => post({ stop: true }, 200);
+// The docked STOP ends guiding on the Link's arbiter; this also covers a WebSocket that is down (as planes.js).
+on("stop", () => { if (running()) postJson("/api/guide", { stop: true }); });
 // One tap: the measured DEC backlash into the Robin's DEC backlash row (GoTos, jogs; the guide pulses already use it).
 $("gdBlApply").onclick = async () => {
   const b = blSteps();
@@ -101,6 +121,7 @@ for (const [id, key, int] of [["gdAggrRa", "aggrRa"], ["gdAggrDec", "aggrDec"], 
     post({ [key]: int ? Math.round(v) : Math.round(v * 100) / 100 }, 200);
   };
 $("gdDecMode").onchange = (e) => post({ decMode: e.target.value }, 200);
+$("gdPfix").onchange = (e) => post({ polarFix: e.target.checked }, 200); // stored on the Link, off by default
 
 // The Link's push while the Camera page is open: the same body as GET (its 503 "off" body: no guider, as load()).
 on("push:guide", (b) => {

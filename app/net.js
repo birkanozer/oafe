@@ -1,6 +1,6 @@
 // Settings > Network (bridge info, saved hotspots, own WiFi password), SD card and Update. Bridge HTTP API only.
 import { t, errText, getLang } from "./text.js";
-import { $, S, on, emit, el, getJson, postJson, fetchApi } from "./ui.js";
+import { $, S, on, emit, el, ask, getJson, postJson, fetchApi } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 
 const state = { nets: null, max: 5, sd: null, sdAsk: false };
@@ -17,6 +17,7 @@ function render() {
   const joined = i && i.staIp && i.staIp !== "0.0.0.0";
   $("staLine").textContent = !i ? "-" : joined ? [i.sta, i.staRssi ? i.staRssi + " dBm" : "", i.staIp].filter(Boolean).join(", ")
     : t(i.join === "scanning" ? "staScanning" : i.join === "joining" ? "staJoining" : "staNone");
+  $("apDefNote").hidden = !(i && i.defaultPass); // stays after Ignore on the banner
   renderNets();
   renderSd();
 }
@@ -172,7 +173,7 @@ async function buildCat() {
 $("catBuild").addEventListener("click", buildCat);
 on("catBuild", buildCat);
 $("catCancel").addEventListener("click", async () => {
-  if (!confirm(t("catCancelAsk"))) return;
+  if (!(await ask(t("catCancelAsk")))) return;
   const r = await postJson("/api/catalog", { cancel: true });
   $("catMsg").textContent = r.status === 200 ? t("catCancelled") : t("fail", errText(r.j.error ?? r.status));
   loadCat();
@@ -328,7 +329,7 @@ async function upload(input) {
   }
   const cur = u ? u.current : S.info ? S.info.version : "";
   const down = cmpVer(sig.ver, cur) <= 0;
-  if (down && !confirm(t("updDowngrade", sig.ver, cur))) {
+  if (down && !(await ask(t("updDowngrade", sig.ver, cur)))) {
     uploading = false;
     return void (msg.textContent = "");
   }
@@ -369,7 +370,7 @@ function renderUpd() {
   const custom = !!u && u.official === false;
   $("updCur").textContent = (u ? u.current : S.info ? S.info.version : "-") + (u ? " (" + t(custom ? "rfwCustom" : "rfwOfficial") + ")" : "");
   $("updLat").textContent = u && u.latest ? u.latest : "-";
-  $("updCheck").disabled = !u || !u.internet || uploading;
+  $("updCheck").disabled = !u || !u.internet || uploading || allRunning();
   if (u && u.channel) $("updChannel").value = u.channel;
   $("updChannel").disabled = !u || uploading;
   $("updCustom").hidden = !custom;
@@ -378,14 +379,15 @@ function renderUpd() {
   const inst = $("updInstall");
   inst.hidden = !(u && u.newer && u.internet) || u.rebooting || custom;
   inst.textContent = t("updInstall", u && u.latest ? u.latest : "");
-  inst.disabled = uploading;
+  inst.disabled = uploading || allRunning();
   // After a switch back to Stable on a newer beta: nothing is offered until a newer stable appears; an explicit
   // downgrade to the latest stable stays possible (with the confirm).
   const older = $("updOlder");
   older.hidden = !(u && u.ahead && u.latest && u.internet) || u.rebooting || custom;
   older.textContent = t("updInstallOlder", u && u.latest ? u.latest : "");
-  older.disabled = uploading;
+  older.disabled = uploading || allRunning();
   $("updAhead").textContent = u && u.ahead && u.latest ? t("updAhead", u.current, u.latest) : "";
+  renderAll();
 }
 async function loadUpd() {
   upd = await getJson("/api/update");
@@ -430,8 +432,8 @@ async function ghStart(body) {
 }
 $("updCheck").addEventListener("click", () => ghStart({ check: true }));
 $("updInstall").addEventListener("click", () => upd && upd.latest && ghStart({ github: upd.latest }));
-$("updOlder").addEventListener("click", () => {
-  if (!upd || !upd.latest || !confirm(t("updDowngrade", upd.latest.replace(/^v/, ""), upd.current))) return;
+$("updOlder").addEventListener("click", async () => {
+  if (!upd || !upd.latest || !(await ask(t("updDowngrade", upd.latest.replace(/^v/, ""), upd.current)))) return;
   ghStart({ github: upd.latest, downgrade: true });
 });
 // The update channel: Stable (vX.Y.Z releases) or Beta (vX.Y.Z-beta.N pre-releases and stable ones), kept by the
@@ -452,6 +454,9 @@ let rfw = null;       // last GET /api/robin/update
 let rfwPoll = 0;
 let rfwBusy = false;  // a job this page started and has not seen end
 let rfwJob = "";      // check, save or install: what the end message says
+let allPoll = 0;      // Update all (below): its poll
+let allBusy = false;  // Update all watched by this page (started here or found running) and not seen end yet
+const allRunning = () => !!(rfw && rfw.all && (rfw.all.phase === "checking" || rfw.all.phase === "running"));
 function renderRfw() {
   const r = rfw, rb = r && r.robin;
   const kind = rb ? t(rb.official ? "rfwOfficial" : "rfwCustom") : "";
@@ -470,6 +475,7 @@ function renderRfw() {
   inst.disabled = card.disabled = running || rfwBusy;
   $("rfwBridge").textContent = r && "bridgeOfficial" in r ? t("rfwBridge", t(r.bridgeOfficial ? "rfwOfficial" : "rfwCustom"), t(r.channel === "beta" ? "chBeta" : "chStable")) : "";
   renderRst();
+  renderAll();
 }
 
 // ---- Restore the Robin's settings from a backup on the card (/OAFE/BACKUP, GET /api/robin/backups) ----
@@ -498,7 +504,7 @@ async function pollRst() {
 }
 $("rstGo").addEventListener("click", async () => {
   const f = $("rstFile").value;
-  if (!f || rstPoll || !confirm(t("rstConfirm", f))) return;
+  if (!f || rstPoll || !(await ask(t("rstConfirm", f)))) return;
   $("rstMsg").textContent = t("rstRunning");
   const r = await postJson("/api/robin/update", { restore: f });
   if (r.status !== 202) return void ($("rstMsg").textContent = t("fail", errText(r.j.error ?? r.status)));
@@ -510,6 +516,14 @@ async function loadRfw() {
   const msg = $("rfwMsg"), prog = $("rfwProg");
   if (!rfw) {
     if (rfwPoll) rfwPoll = setTimeout(loadRfw, 2000); // the bridge was busy (or the loader session holds it): ask again
+    return;
+  }
+  if (allRunning()) { // Update all's own lines (loadAll) say where it is
+    prog.hidden = true;
+    msg.textContent = "";
+    rfwPoll = 0;
+    allBusy = true; // its end is shown here too
+    if (!allPoll) allPoll = setTimeout(loadAll, 1000);
     return;
   }
   if (RFW_RUN.includes(rfw.phase)) {
@@ -538,9 +552,9 @@ async function rfwStart(body, ver) {
   if (body.install) {
     const rb = rfw && rfw.robin;
     if (rb && cmpVer(ver, rb.version) <= 0) { // Beta -> Stable never downgrades on its own: the user confirms
-      if (!confirm(t("rfwDowngrade", ver, rb.version))) return;
+      if (!(await ask(t("rfwDowngrade", ver, rb.version)))) return;
       body.downgrade = true;
-    } else if (!confirm(t("rfwConfirm", ver))) return;
+    } else if (!(await ask(t("rfwConfirm", ver)))) return;
   }
   rfwBusy = true;
   rfwJob = body.check ? "check" : "install";
@@ -584,6 +598,115 @@ $("rfwForm").addEventListener("submit", async (e) => {
   };
   xhr.onerror = xhr.ontimeout = () => { rfwBusy = false; msg.textContent = t("netErr"); renderRfw(); };
   xhr.send(file);
+});
+
+// ---- Update all: both parts from the channel's latest release in one job of the Link, the Drive first (POST
+// /api/robin/update {"install":"all"}, progress in GET's "all": step k of n, its name, percent) ----
+const ALL_STEP = { link: "allLink", drive: "allDrive", install: "allInstall", restart: "allRestart" };
+// The release Update all goes to ("0.19.0"), "" when there is nothing for it: one part at least must be behind it.
+function allTarget() {
+  const u = upd, rb = rfw && rfw.robin;
+  if (!u || !u.latest || !u.internet || u.official === false || u.rebooting || !rb || !rb.loader || !rb.official) return "";
+  const v = u.latest.replace(/^v/, "");
+  return cmpVer(v, u.current) > 0 || cmpVer(v, rb.version) > 0 ? v : "";
+}
+function renderAll() {
+  const v = allTarget(), b = $("updAll");
+  b.hidden = !v;
+  b.textContent = t("updAll", v);
+  b.disabled = allBusy || allRunning() || uploading || rfwBusy || !!(rfw && RFW_RUN.includes(rfw.phase));
+}
+// The step's name ("download the Link 40%"); `live`: with the Drive's own phase while it installs.
+function allStepText(a, live) {
+  const k = ALL_STEP[a.name];
+  if (!k) return "";
+  const s = t(k, a.percent);
+  return live && a.name === "install" && RFW_TEXT[rfw.phase] ? s + " (" + t(RFW_TEXT[rfw.phase], rfw.percent) + ")" : s;
+}
+async function loadAll() {
+  rfw = await getJson("/api/robin/update");
+  if (!rfw) return void (allPoll = setTimeout(loadAll, 2000)); // the Link was busy: ask again
+  renderRfw();
+  renderUpd();
+  const a = rfw.all, msg = $("allMsg"), prog = $("allProg");
+  if (!a) return void (allPoll = 0);
+  if (allRunning()) {
+    allBusy = true;
+    msg.textContent = a.phase === "checking" ? t("allChecking") : t("allStep", a.step, a.steps, allStepText(a, true));
+    prog.hidden = !(a.name === "link" || a.name === "drive" || (a.name === "install" && rfw.phase === "writing"));
+    prog.value = a.name === "install" ? rfw.percent : a.percent;
+    allPoll = setTimeout(loadAll, 1000);
+    return;
+  }
+  allPoll = 0;
+  prog.hidden = true;
+  if (!allBusy) return;
+  allBusy = false;
+  if (a.phase === "failed") {
+    // Every failure leaves the Link as it was (a failed select never sets the boot slot). An install that failed may
+    // leave the Drive in its loader, where Update all cannot reach it: its image is on the card for the Drive box.
+    const rb = rfw.robin;
+    msg.textContent = (a.step ? t("allFailedAt", a.step, a.steps, allStepText(a, false), errText(a.error)) : t("allFailed", errText(a.error)))
+      + " " + t("allLinkKept")
+      + (a.name === "install" && rfw.card ? " " + t("allCardRetry", t("rfwCardInstall", rfw.card)) : "")
+      + (a.name === "restart" && rb ? " " + t("rfwDone", rb.version) : "");
+  } else if (a.phase === "done") {
+    msg.textContent = !a.link && !a.drive ? t("allNone") : a.link ? t("updWaitMount") : t("rfwDone", rfw.robin ? rfw.robin.version : "?");
+    $("rfwDiff").textContent = !a.drive ? "" : (rfw.diff.length ? t("rfwDiff", rfw.diff.join(", ")) : t("rfwSame")) + (rfw.backup ? " " + t("rfwBackupAt", rfw.backup) : "");
+  }
+  renderAll();
+  loadUpd();
+}
+async function allStart() {
+  const v = allTarget();
+  if (!v || allBusy || allRunning()) return;
+  // What moves (the server skips a part already on the release); going back needs the confirm, as for one part.
+  const parts = [], back = [];
+  for (const [name, cur] of [["OAFE Drive", rfw.robin.version], ["OAFE Link", upd.current]]) {
+    const c = cmpVer(v, cur);
+    if (c !== 0) parts.push(name + " " + cur + " → " + v);
+    if (c < 0) back.push(name + " " + cur);
+  }
+  const down = back.length > 0;
+  if (!(await ask(down ? t("allDowngrade", parts.join(", "), back.join(", ")) : t("allConfirm", parts.join(", "))))) return;
+  allBusy = true;
+  $("rfwDiff").textContent = "";
+  renderAll();
+  const r = await postJson("/api/robin/update", down ? { install: "all", downgrade: true } : { install: "all" });
+  if (r.status !== 202) {
+    allBusy = false;
+    $("allMsg").textContent = t("fail", errText(r.j.error ?? r.status));
+    return void renderAll();
+  }
+  $("allMsg").textContent = t("allChecking");
+  allPoll = setTimeout(loadAll, 500);
+}
+$("updAll").addEventListener("click", allStart);
+// Why Update all has nothing to start ("" when it can start, or nothing better to say than the boxes below).
+function allReason() {
+  const u = upd, rb = rfw && rfw.robin;
+  if (!u || !rfw) return t("fail", errText("network"));
+  if (u.rebooting) return t("updWaitMount");
+  if (!u.internet) return t("updOffline");
+  if (u.official === false) return t("customBridge");
+  if (!rb) return t("fail", errText("norobin"));
+  if (!rb.loader) return t("fail", errText("noloader"));
+  if (!rb.official) return t("fail", errText("custom"));
+  if (!u.latest) return u.error ? t("fail", errText(u.error)) : ""; // the lookup failed: the Update box says why too
+  // The banner also stands for a Drive older than this Link while already on the channel's latest release.
+  if (cmpVer(rb.version, u.latest) === 0 && cmpVer(rb.version, u.current) < 0) return t("allDriveCurrent", rb.version);
+  return t("allNone");
+}
+// The banner's Update all (app.js): the Update tab is open; start once both boxes are loaded. Never a dead button:
+// a release not known yet is looked up first, anything else that stops it is said in #allMsg.
+on("updAll", async () => {
+  await Promise.all([loadUpd(), loadRfw()]);
+  if (upd && upd.internet && !upd.latest && !uploading && upd.official !== false) {
+    await ghStart({ check: true });
+    for (let i = 0; updPoll && i < 120; i++) await new Promise((r) => setTimeout(r, 500)); // the check's own poll ends it
+  }
+  if (allTarget()) return allStart();
+  $("allMsg").textContent = allReason();
 });
 
 // The Link's pushes (push.js): info on every page, the rest while their Settings tab is open.

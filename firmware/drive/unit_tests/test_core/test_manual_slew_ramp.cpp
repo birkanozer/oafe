@@ -125,8 +125,8 @@ namespace {
 // The mount's state as Mount::manualSpeedAccepted() feeds it.
 struct Axes
 {
-    bool toTarget = false, parking = false, homing = false, levelRun = false, running = false, manualFlag = false;
-    bool busy() const { return ManualSlewGate::busy(toTarget, parking, homing, levelRun, running, manualFlag); }
+    bool toTarget = false, parking = false, homing = false, running = false, manualFlag = false;
+    bool busy() const { return ManualSlewGate::busy(toTarget, parking, homing, running, manualFlag); }
 };
 
 }  // namespace
@@ -136,7 +136,7 @@ TEST(ManualSlewGateTest, SpeedsNeedXsm1)
     ManualSlewGate g;
     Axes idle;
     EXPECT_FALSE(g.accepts(idle.busy()));
-    g.arm();
+    g.arm(false);
     EXPECT_TRUE(g.accepts(idle.busy()));
     g.disarm();
     EXPECT_FALSE(g.accepts(idle.busy()));
@@ -145,7 +145,7 @@ TEST(ManualSlewGateTest, SpeedsNeedXsm1)
 TEST(ManualSlewGateTest, ManualThenGotoDisarmsAndRefusesLaterSpeeds)
 {
     ManualSlewGate g;
-    g.arm();
+    g.arm(false);
     Axes a;
     a.running = a.manualFlag = true;  // jogging
     EXPECT_TRUE(g.accepts(a.busy()));
@@ -167,7 +167,7 @@ TEST(ManualSlewGateTest, GotoThenManualSpeedIsRefused)
     Axes a;
     a.toTarget = a.running = true;
     EXPECT_FALSE(g.accepts(a.busy()));  // never armed
-    g.arm();                            // armed while the move still shows (before loop() saw it end)
+    g.arm(false);  // armed while the move still shows (before loop() saw it end)
     EXPECT_FALSE(g.accepts(a.busy()));
     a.toTarget = false;  // a directional :Mx slew: RA/DEC running with the manual flag down
     EXPECT_TRUE(a.busy());
@@ -179,7 +179,7 @@ TEST(ManualSlewGateTest, GotoThenManualSpeedIsRefused)
 TEST(ManualSlewGateTest, ManualThenParkDisarms)
 {
     ManualSlewGate g;
-    g.arm();
+    g.arm(false);
     Axes a;
     a.parking = true;  // :hP# while armed: park() ramps the run down, then startSlewingToHome() calls positionalMove()
     EXPECT_FALSE(g.accepts(a.busy()));
@@ -193,23 +193,10 @@ TEST(ManualSlewGateTest, ManualThenParkDisarms)
     EXPECT_FALSE(g.accepts(a.busy()));
 }
 
-TEST(ManualSlewGateTest, ManualThenLevelRunIsRefused)
-{
-    ManualSlewGate g;
-    g.arm();
-    Axes a;
-    a.levelRun = true;  // between the run's moves nothing runs, yet the run owns RA and ALT
-    EXPECT_FALSE(g.accepts(a.busy()));
-    g.positionalMove();  // the run's MoveSteps
-    EXPECT_FALSE(g.armed());
-    a.levelRun = false;
-    EXPECT_FALSE(g.accepts(a.busy()));
-}
-
 TEST(ManualSlewGateTest, HomingRefuses)
 {
     ManualSlewGate g;
-    g.arm();
+    g.arm(false);
     Axes a;
     a.homing = true;
     EXPECT_FALSE(g.accepts(a.busy()));
@@ -220,11 +207,99 @@ TEST(ManualSlewGateTest, LeaveOnlyWhileArmedOrManual)
     ManualSlewGate g;
     EXPECT_FALSE(g.leaveNeeded(false));  // never armed: :XSM0# must not stop a GoTo
     EXPECT_TRUE(g.leaveNeeded(true));
-    g.arm();
+    g.arm(false);
     EXPECT_TRUE(g.leaveNeeded(false));  // :XSM1# alone (tracking off): :XSM0# brings tracking back
     g.positionalMove();
     EXPECT_FALSE(g.leaveNeeded(false));  // a GoTo/home/jog/level run disarmed it
-    g.arm();
+    g.arm(false);
     g.disarm();
     EXPECT_FALSE(g.leaveNeeded(false));
+}
+
+// ---- Tracking after a manual slew or a positional move (F1: a move from idle ends idle, one from tracking resumes) ----
+
+TEST(ManualSlewGateTest, ManualSlewFromIdleNeverResumesTracking)
+{
+    ManualSlewGate g;
+    g.arm(false);  // :XSM1# with tracking off
+    EXPECT_FALSE(g.resumeTracking());  // no tracking was stopped: the arrival and :XSM0# stay idle
+    g.arm(false);  // a second :XSM1#
+    EXPECT_FALSE(g.resumeTracking());
+}
+
+TEST(ManualSlewGateTest, ManualSlewFromTrackingResumesAtTheEnd)
+{
+    ManualSlewGate g;
+    g.arm(true);  // :XSM1# while tracking: it stops tracking
+    EXPECT_TRUE(g.resumeTracking());
+    g.arm(false);  // a second :XSM1# (tracking is off now) must not forget it
+    EXPECT_TRUE(g.resumeTracking());
+    g.resumed();  // :XSM0# or the arrival brought tracking back
+    EXPECT_FALSE(g.resumeTracking());
+}
+
+TEST(ManualSlewGateTest, SpeedThatStopsTrackingStartedAfterArmingResumesToo)
+{
+    ManualSlewGate g;
+    g.arm(false);  // armed from idle, then tracking was started and a speed stopped it
+    g.trackingStopped();
+    EXPECT_TRUE(g.resumeTracking());
+}
+
+TEST(ManualSlewGateTest, ARearmAfterTheEndStartsFresh)
+{
+    ManualSlewGate g;
+    g.arm(true);
+    g.disarm();
+    g.resumed();
+    g.arm(false);  // the next session starts from idle
+    EXPECT_FALSE(g.resumeTracking());
+}
+
+TEST(ManualSlewGateTest, MoveFromIdleEndsIdleAndFromTrackingResumes)
+{
+    ManualSlewGate g;
+    EXPECT_FALSE(g.resumesAfterMove(false, false));  // step move or jog from idle: idle at its end
+    EXPECT_TRUE(g.resumesAfterMove(true, false));    // tracking on: resumes
+    EXPECT_TRUE(g.resumesAfterMove(false, true));    // tracking stopped by a move still running (a second jog axis)
+}
+
+TEST(ManualSlewGateTest, MoveThatDisarmsAManualSlewFromTrackingResumes)
+{
+    ManualSlewGate g;
+    g.arm(true);  // tracking stopped by :XSM1#
+    g.positionalMove();  // :MXd or a jog: disarms
+    EXPECT_FALSE(g.armed());
+    EXPECT_TRUE(g.resumesAfterMove(false, false));  // tracking was on before the manual slew
+    g.resumed();  // its arrival
+    EXPECT_FALSE(g.resumesAfterMove(false, false));  // later move from idle: idle
+}
+
+// Mount::stopAll (LCD STOP), stopTracking (:MT0#, LCD Stop tracking), startPark and the GoTo starts call resumed(): the
+// record of a manual slew armed from tracking must not outlive them, or a later move from idle would end tracking.
+TEST(ManualSlewGateTest, StopTrackingOrParkForgetsTheManualRecord)
+{
+    ManualSlewGate g;
+    g.arm(true);  // :XSM1# while tracking, then the LCD STOP / Stop tracking / Park
+    g.resumed();
+    g.positionalMove();  // a later step move or jog from idle
+    EXPECT_FALSE(g.resumeTracking());
+    EXPECT_FALSE(g.resumesAfterMove(false, false));
+}
+
+TEST(ManualSlewGateTest, StopDuringARunThenANewSpeedStaysIdle)
+{
+    ManualSlewGate g;
+    g.arm(true);
+    g.trackingStopped();
+    g.resumed();                       // LCD STOP in the ramp window
+    EXPECT_FALSE(g.resumeTracking());  // a new :XSX (beginManualRun) and :XSM0# find nothing to resume
+}
+
+TEST(ManualSlewGateTest, MoveThatDisarmsAManualSlewFromIdleStaysIdle)
+{
+    ManualSlewGate g;
+    g.arm(false);
+    g.positionalMove();
+    EXPECT_FALSE(g.resumesAfterMove(false, false));
 }

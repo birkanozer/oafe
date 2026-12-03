@@ -291,7 +291,8 @@ void testRoutes()
     jStr(body(r), "version", v, sizeof(v));
     jStr(body(r), "ip", ip, sizeof(ip));
     rec("http.info", ok && r.status == 200 && isJson(r) && std::strcmp(v, kBridgeVersion) == 0 && jHas(body(r), "mode") &&
-                         ip[0] && jHas(body(r), "ssid") && jHas(body(r), "sta") && jHas(body(r), "join") && jHas(body(r), "defaultPass"),
+                         ip[0] && jHas(body(r), "ssid") && jHas(body(r), "sta") && jHas(body(r), "join") &&
+                         jHas(body(r), "defaultPass") && jHas(body(r), "defaultPassIgnored"),
         "status %d version %s ip %s body %.60s", r.status, v, ip, body(r));
     ok = request("GET", "/api/info", r, nullptr, nullptr, "evil.example");
     rec("http.host.foreign", ok && r.status == 403, "status %d", r.status);
@@ -391,6 +392,13 @@ void testRoutes()
     ok = get("/api/cam/solve", r);
     rec("http.solve", ok && r.status == 200 && isJson(r) && jHas(body(r), "state") && jHas(body(r), "sync"),
         "status %d %.80s", r.status, body(r));
+    ok = get("/api/cam/darks", r);
+    rec("http.darks", ok && r.status == 200 && isJson(r) && jHas(body(r), "state") && jHas(body(r), "pairs") &&
+                          jHas(body(r), "chk"),
+        "status %d %.80s", r.status, body(r));
+    ok = post("/api/cam/darks", "{\"start\":true,\"exp\":100,\"gain\":1}", r);  // refused, nothing runs
+    rec("post.bad.darks", ok && r.status == 400 && std::strstr(body(r), "\"invalid\""), "status %d %.40s", r.status,
+        body(r));
     ok = get("/api/optics", r);
     rec("http.optics", ok && r.status == 200 && isJson(r) && jHas(body(r), "scale") && jHas(body(r), "eyes") &&
                            jHas(body(r), "presets") && jHas(body(r), "warn"),

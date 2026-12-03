@@ -29,15 +29,8 @@ void lcdUiGotoStarted(int32_t raSeconds, int32_t decArcSec);              // an 
 void lcdUiSyncedTo(int32_t raSeconds, int32_t decArcSec);                 // :CM, :SY: synced, and the last target
 void lcdUiGoingHome();    // :hF, :hP: Homing (state 5) until the axes stop, as the LCD's Go home
 void lcdUiSyncCleared();  // :SC :SL :SG :Sg :SS :SH :SHP :XFR drop the Sync, as the LCD's Setup and Set home do
-    #if USE_GYRO_LEVEL == 1
-// MPU-6050 level (Settings > Level, adapters/LevelAdapter): :XLGS body, :XLH/:XLA/:XLR/:XLD (mode 1 Home RA, 2 Level ALT,
-// 3 the sequence, 4 Home DEC), :XLC<known alt>, :XLCD (the DEC sensor), and STOP from LX200 (:Q#).
-const char *lcdUiLevelStatus();
-bool lcdUiLevelStart(uint8_t mode);  // true when the run started; a refusal shows in :XLGS <result>
-bool lcdUiLevelCalibrate(float knownAltDeg);
-bool lcdUiLevelCalibrateDec();
-bool lcdUiLevelAbort();    // true when a run was going (its axis may still be on its last move)
-bool lcdUiLevelRunning();  // Mount::setSpeed refuses manual speeds meanwhile
-    #endif
+// :XHC / :XHS set home from a plate solve (Mount::homeFromSolve): the reply body "<result>,<raShift>,<decShift>".
+// Refused (0) unless the mount is idle or tracking, the clock set and no fault; a taken one counts as a Sync.
+const char *lcdUiHomeFromSolve(bool apply, int32_t raSeconds, int32_t decArcSec);
 
 #endif

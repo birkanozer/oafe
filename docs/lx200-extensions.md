@@ -1,4 +1,4 @@
-# LX200 extensions: UI state, settings table, GoTo safety, level
+# LX200 extensions: UI state, settings table, GoTo safety
 
 The Drive's own LX200 commands the phone page uses for the LCD's state, its settings table and the GoTo
 checks. This file is the contract: build the page from it, not from the firmware sources. Firmware:
@@ -77,6 +77,8 @@ missing, and accept more fields than you know):
 The last target is the last of: an LCD Point GO or SYNC, an accepted LX200 `:MS#`, `:CM#` or `:SY…#`. It stays
 until reboot.
 
+`:XHS` (a taken Set home from solve) sets `synced` like a Sync.
+
 `synced` drops to `0` on `:SC` (date), `:SL` (time), `:SG` (UTC offset), `:Sg` (longitude), `:SS` (LST), `:SH`
 (hour angle), `:SHP#` (set home here), `:XFR#` (factory reset), and on the LCD's matching Setup edits and Set home.
 Latitude (`:St`) does **not** clear it (the LCD does the same). Ask "Clears Sync" on the page before sending one of
@@ -129,7 +131,7 @@ Reply `<n>#`; rows have ids `0`..`n-1`. Today: `48#`.
 | `min`, `max` | the allowed range of the value, inclusive |
 | `def` | the default value (after a factory reset) |
 | `value` | the current value |
-| `group` | `S` the LCD's Settings list, `N` the LCD's Network page, `L` the LCD's Level page (the phone's Setup level box), `M` the LCD's Motors pages (Settings > Motors > RA/DEC/AZ/ALT). The LCD's System page (Settings > System) sends `S` too: the phone lists those rows with the Settings ones |
+| `group` | `S` the LCD's Settings list, `N` the LCD's Network page, `L` a retired row (the MPU-6050 level, removed in v0.19: kept in the table and the stored block, shown nowhere, no label; ignore it), `M` the LCD's Motors pages (Settings > Motors > RA/DEC/AZ/ALT). The LCD's System page (Settings > System) sends `S` too: the phone lists those rows with the Settings ones |
 | `key` | stable lower-case ASCII name: use it in code, not the id or the label |
 | `unit` | ASCII unit of an `I` row (`deg`, `mA`, `%`, `st/s`), empty otherwise; may contain `/`, never `,` or `|` |
 | labels | the row's name on the LCD, English and Turkish (an `M` row's label starts with its motor: `RA Current`; the LCD shows it without, under the motor's own page). A build without Turkish on its LCD sends English in the Turkish slot; French, German and Spanish LCD texts never go on the wire |
@@ -146,9 +148,9 @@ Today's rows (defaults shown as `value`):
 :XCL2#  ->  2,B,0,1,1,1,S,beep,|Beep|Bip|Off/On|Kapali/Acik|0#
 :XCL3#  ->  3,E,0,4,0,0,S,supply,|Supply|Besleme|Auto/12 V/15 V/20 V/24 V|Otomatik/12 V/15 V/20 V/24 V|0#
 :XCL4#  ->  4,E,0,2,1,1,N,ownwifi,|Own WiFi|Kendi WiFi|Auto/On/Off|Otomatik/Acik/Kapali|0#
-:XCL5#  ->  5,I,-2000,2000,0,0,L,lvlalt,deg|ALT offset|ALT ofset|||2#
-:XCL6#  ->  6,I,-1800,1800,0,0,L,lvlra,deg|RA zero|RA sifir|||1#
-:XCL7#  ->  7,I,5,100,10,10,L,lvltol,deg|Tolerance|Tolerans|||2#
+:XCL5#  ->  5,I,-2000,2000,0,0,L,lvlalt,deg|||||2#           retired
+:XCL6#  ->  6,I,-1800,1800,0,0,L,lvlra,deg|||||1#            retired
+:XCL7#  ->  7,I,5,100,10,10,L,lvltol,deg|||||2#              retired
 :XCL8#  ->  8,I,1000,9999,8812,8812,M,rasteps,st/deg|RA Steps|RA Adim|||1#
 :XCL9#  ->  9,I,100,707,707,707,M,racur,mA|RA Current|RA Akim|||0#
 :XCL10# ->  10,I,0,100,50,50,M,rahold,%|RA Hold|RA Tutma|||0#
@@ -160,7 +162,7 @@ Today's rows (defaults shown as `value`):
             16..21 deccur (707, 100..707), dechold, decchop, decinv, decspd (1300, max 2600), decacc (6000) as RA's
             22..27 azcur (162, 50..162), azhold (30), azchop, azinv, azspd (6400), azacc (3200, max 6400)
             28..33 altcur (162, 50..162), althold (30), altchop, altinv, altspd (3200, max 6400), altacc (1600, max 3200)
-:XCL34# ->  34,I,-1800,1800,0,0,L,lvldec,deg|DEC zero|DEC sifir|||1#
+:XCL34# ->  34,I,-1800,1800,0,0,L,lvldec,deg|||||1#          retired
 :XCL35# ->  35,I,0,2000,0,0,M,rabl,st|RA Backlash|RA Bosluk|||0#
 :XCL36# ->  36,I,0,2000,0,0,M,decbl,st|DEC Backlash|DEC Bosluk|||0#
 :XCL37# ->  37,I,0,9999,0,0,M,azbl,st|AZ Backlash|AZ Bosluk|||0#
@@ -173,7 +175,7 @@ Today's rows (defaults shown as `value`):
 :XCL44# ->  44,I,1,180,135,135,M,declimd,deg|DEC Limit dn|DEC Sinir alt|||0#
 :XCL45# ->  45,B,0,1,0,0,S,trackboot,|Start track|Basta takip|Off/On|Kapali/Acik|0#
 :XCL46# ->  46,B,0,1,1,1,S,knobinv,|Knob invert|Dugme ters|Off/On|Kapali/Acik|0#
-:XCL47# ->  47,B,0,1,1,1,S,mpu,|MPU-6050|MPU-6050|Off/On|Kapali/Acik|0#
+:XCL47# ->  47,B,0,1,1,1,L,mpu,|||Off/On|Kapali/Acik|0#     retired
 :XCL48# ->  #
 ```
 
@@ -186,11 +188,8 @@ compile-time values; the ones above are the Robin E3 example config's.
 | `minalt` | minimum altitude for GoTo and the BELOW MIN ALT warning, degrees, `-10`..`30` |
 | `beep` | `0` off, `1` on: the LCD's click ticks only (safety beeps always sound) |
 | `supply` | `0` Auto (supply-sense plug picks it), `1` 12 V, `2` 15 V, `3` 20 V, `4` 24 V. Without the sense plug the value follows the applied voltage (`1`..`4`) and Auto cannot be set |
-| `ownwifi` | `0` Auto (own access point only when no hotspot is found), `1` On (always, the default), `2` Off (hotspot only); the Link reads it with `:XNG#` |
-| `lvlalt` | MPU-6050 ALT offset, 0.01 deg (`-2000`..`2000`); set by `:XLC` (Calibrate), editable |
-| `lvlra` | MPU-6050 RA zero, 0.1 deg (`-1800`..`1800`); set by `:XLC`, editable |
-| `lvltol` | Level ALT, Home RA and Home DEC tolerance, 0.01 deg (`5`..`100`, default `10` = 0.10 deg) |
-| `lvldec` | DEC sensor zero (the optional second MPU-6050), 0.1 deg (`-1800`..`1800`); set by `:XLCD#`, editable |
+| `ownwifi` | `0` Auto (hotspot first: own access point only while no saved hotspot is joined), `1` On (always, the default), `2` Off (hotspot only); the Link reads it with `:XNG#` |
+| `lvlalt` `lvlra` `lvltol` `lvldec` `mpu` | retired (group `L`): the MPU-6050 level of v0.17/v0.18. Their ids, ranges and stored values stay (a board updated from v0.18 loads every row as before, and a backup's diff sees no change); nothing reads them. Ids never reused |
 | `rasteps`, `decsteps` | slew microsteps per degree: RA in 0.1 (`1000`..`9999` = 100.0..999.9), DEC whole (`100`..`9999`). The mount's own value (the same as `:XGR#`/`:XGD#`, stored by the mount, set by `:XSR`/`:XSD` too); the row follows it. AZ and ALT have no steps row (tens of thousands per degree, past four digits) |
 | `racur` `deccur` `azcur` `altcur` | TMC2209 run current, mA RMS requested (the driver rounds to its 1/32 steps). RA/DEC from `100`, AZ/ALT from `50`, never above the configured value (already the motor's rating: lower only; a higher ceiling needs the config changed and a rebuild) |
 | `rahold` ... `althold` | standstill current, % of the run current (`0`..`100`) |
@@ -205,7 +204,6 @@ compile-time values; the ones above are the Robin E3 example config's.
 | `declimu` `declimd` | DEC software limits up / down from home, whole degrees (`1`..`180`): the mount's own stored limits (as `:XSDLU`/`:XSDLL`, mirrored like the steps rows), `DEC_LIMIT_UP` / `DEC_LIMIT_DOWN` until set |
 | `trackboot` | `1` starts tracking at power-on (`TRACK_ON_BOOT` the first-boot default) |
 | `knobinv` | `1` reverses the LCD knob (`ENCODER_INVERT` the first-boot default) |
-| `mpu` | `1` uses the optional MPU-6050 (Level page, `:XL...` runs), `0` ignores it: `:XLGS#` then reports no sensor and runs are refused. `max` `0` in a build without the sensor code. No sensor answering behaves as `0` without a fault |
 
 These rows are the user's setup: stored on the board, never overwritten by a firmware update (an update that adds a row
 starts it at the build's default; `docs/configuration.md`).
@@ -308,92 +306,44 @@ The Link may also answer `:MS#` itself with `1Queue full#`, `1Stopped#` or `1Tar
 This applies to every LX200 client, Stellarium included: set date, time and site (`:SC`, `:SL`, `:SG`, `:St`,
 `:Sg`) before the first GoTo, or `:MS#` refuses with `1Set date and time first#`.
 
-## `:XL` — level: MPU-6050 on the RA axis (Robin E3)
+## `:XHC<raSec>,<decArcSec>#`, `:XHS<raSec>,<decArcSec>#` — set home from a plate solve
 
-The MPU-6050 on the RA housing gives the polar-axis elevation and the RA angle from home (architecture §4a). These are
-new leaves of upstream's digital-level family `:XL`; upstream's own `:XLGC#`, `:XLGR#`, `:XLGT#`, `:XLSP…#`,
-`:XLSR…#`, `:XL1#`, `:XL0#` still answer as upstream documents them (pitch/roll, not the values below). Every `:XL`
-reply ends with `#`; a firmware built without the sensor support (`USE_GYRO_LEVEL 0`) answers every `:XL` with `0#`.
+Home is set at the OAE marks by eye. A Sync (`:CM#`) then only shifts the sky reference; the step counters stay on the
+home set by eye, and the RA software limits and the meridian flip count from there. `:XHS` moves the counters instead:
+with the sky reference back at its home value (DEC 0; RA the LST + 6 h, less what tracking turned since home), the RA
+and DEC counters become what the mount needs to show the given position. In effect home = current position minus the
+solved offset. Moves no motor. `:XHC` answers the same without changing anything (the phone asks it to decide
+whether to offer the button).
 
-### `:XLGS#` — status
-
-Poll it while the level controls show (about once a second). Reply:
+`<raSec>`: the solved RA (JNow) in seconds of time, `0`..`86399`; `<decArcSec>`: the solved Dec in arc-seconds,
+`-324000`..`324000` (as `:XU`'s `tgtRa`/`tgtDec`). Reply:
 
 ```
-<sensor>,<alt>,<ra>,<temp>,<run>,<result>,<decSensor>,<dec>#
+<result>,<raShift>,<decShift>#
 ```
 
 | Field | Values |
 |---|---|
-| `sensor` | `0` no sensor (looked for again every 5 s), `1` reading, `2` no usable reading (just started, implausible magnitude, or the polar axis above 80 deg) |
-| `alt` | calibrated polar-axis elevation, degrees, two decimals (`0.00` unless `sensor` is `1`) |
-| `ra` | RA angle from the calibrated home, `-180.00`..`180.00` (`0.00` unless `sensor` is `1`) |
-| `temp` | sensor temperature, whole deg C (`0` without a sensor) |
-| `run` | `0` none, `1` Home RA, `2` Level ALT, `3` the startup sequence (Home RA, Home DEC when a calibrated DEC sensor reads, Level ALT), `4` Home DEC |
-| `result` | the last run or calibration: `0` none since boot, `1` running, `2` done, `3` stopped (STOP, or something else moved the mount), `4` no sensor or no fresh reading, `5` timeout (16 moves, a move or a reading too long), `6` the sensor did not follow the move (stalled, scale far off), `7` refused: not idle or a driver fault, `8` refused: RA more than 5 deg from home (Home RA first), `9` out of range (target outside 5..80 deg, ALT more than 15 deg or RA more than 120 deg to go, calibration offsets too big), `10` refused: never calibrated (no `:XLC` or LCD Calibrate stored; editing `lvlalt`/`lvlra` by hand does not count) |
+| `result` | `1` taken (`:XHS`) / would be taken (`:XHC`); `0` refused: the mount not idle or tracking, the clock not set, or a fault (also a malformed command); `2` not near home: an axis more than 30° from home by the counters (RA with the tracked hours); `3` the solve within 15° of the pole (the RA angle cannot be read there: move DEC 15-30° from home); `4` the correction over 5° on an axis (a home set by eye is not that far off: a bad solve or the other side of the pole); `5` DEC turned the other way from home than GoTos turn it, or a southern site (there the mount's position model, +12 h when DEC is below home, and its GoTo maths disagree, upstream: the corrected counters would not be where a GoTo goes); `6` the mount does not track: start tracking, then solve (the solve was taken a while before `:XHS`; tracking cancels the sky's turn meanwhile, idle nothing would: 0.25° of RA home a minute) |
+| `raShift`, `decShift` | how far the counters move (or would move, for `2`..`5`; `0` for `6`), axis arc-minutes, signed (`0` when `result` is `0`) |
 
-| `decSensor` | the optional DEC sensor (second MPU-6050 at I²C 0x69 on the DEC body): `0` none (looked for again every 5 s), `1` reading, `2` no usable reading. Added after v0.12.0 (v0.12.0 sends six fields: read the two as `0`) |
-| `dec` | DEC angle from the calibrated pole, `-180.00`..`180.00` (`0.00` unless `decSensor` is `1`) |
-
-For Home DEC the `result` codes mean: `4` the DEC (or RA) sensor has no reading, `8` RA more than 1 deg from home (Home
-RA first), `9` more than 120 deg to go, `10` the DEC sensor was never calibrated (`:XLCD#`).
-
-While a run goes `:XU` `state` is `5` (Homing), also between its moves.
-
-### `:XLH#`, `:XLA#`, `:XLR#`, `:XLD#` — runs
-
-`:XLH#` Home RA (RA turns until the sensor reads 0, then RA home is set there, as the LCD's Set RA home; tracking stays
-off), `:XLA#` Level ALT (ALT moves until the polar-axis elevation equals |latitude| within `lvltol`; needs RA within 5
-deg of home), `:XLD#` Home DEC (needs the DEC sensor, calibrated: DEC turns until it reads 0, then DEC home is set there,
-as the LCD's Set DEC home; needs RA within 1 deg of home), `:XLR#` the startup sequence: Home RA, then Home DEC when a
-calibrated DEC sensor reads (else DEC is left alone, as before), then Level ALT. Reply `1#` started, `0#` refused (the reason is in `:XLGS`
-`result`). Only from idle (`:XU` `state` 0: not tracking) with no driver fault and a reading. Any STOP (`:Q#`, `:Qa#`,
-`:Qe#`, `:Qw#`, `:Qn#`, `:Qs#`, the LCD, the page) ends a run and halts the RA, DEC or ALT move it was on; motion commands for
-the axes during a run end it too, and manual speeds (`:XSX`/`:XSY`) are ignored meanwhile. Refused until a calibration
-(`:XLC` or the LCD's Calibrate) is stored: a calibration flag kept with the settings, not the offsets themselves (Home
-DEC: `:XLCD#` or Calibrate DEC). DEC moves stop at the DEC software limits, counted from wherever DEC was at boot until
-DEC home is set: a Home DEC that ends Stopped near a limit needs DEC turned roughly home by hand first. The Link
-treats the four as motion.
-
-### `:XLC<alt>#` — calibrate
-
-RA at the OAE home mark (counterweight down), `<alt>` the polar-axis elevation measured another way, degrees: 1 or 2
-digits, optionally `.` and 1 or 2 digits (`:XLC41.25#`), 5..80. Stores `lvlalt` and `lvlra` (EEPROM, like an LCD
-change) so the reading shows `<alt>` and RA 0, and marks the level calibrated (unlocks the runs). Reply `1#` done, `0#` malformed or refused (no reading, not idle, offsets
-beyond the rows' range; the reason is in `:XLGS` `result`). Calibrate near the site latitude, and once more after the
-first Level ALT.
-
-### `:XLCD#` — calibrate the DEC sensor
-
-RA at home (Home RA first) and the telescope pointing at the pole (along the polar axis), set by hand or by eye: stores
-`lvldec` so the DEC sensor reads 0 there, and marks it calibrated (unlocks Home DEC and DEC in the sequence). Reply `1#`
-done, `0#` refused (no reading on either sensor, not idle, RA level never calibrated or RA more than 1 deg from home,
-the zero beyond the row's range; the reason is in `:XLGS` `result`). The zero holds whatever the polar-axis elevation:
-with RA at home the DEC axis lies in the meridian plane, so Level ALT does not change the DEC reading.
-
-Examples (the two DEC fields follow the six of v0.12.0):
+A taken one counts as a Sync (`:XU` `synced` 1, the position is the last target) and makes the home reference final.
+A Drive before v0.19 does not answer: treat no reply as not supported. The Link sends `:XHS` itself for the Align
+page (`POST /api/cam/solve {"sync":true,"home":true}`, after the same "moved since the solve" check as a Sync). A STOP does not drop a `:XHS` already queued in the arbiter
+(it moves no motor, so it is not a motion command): it still applies after the STOP.
 
 ```
-:XLGS#      ->  1,38.72,12.40,24,0,0,0,0.00#     reading, nothing run yet, no DEC sensor
-:XLGS#      ->  1,41.06,0.02,24,0,2,1,-23.40#    with the DEC sensor: DEC 23.4 deg from the pole
-:XLCD#      ->  1#                                pointing at the pole now: DEC reads 0.00
-:XLD#       ->  1#                                later: Home DEC started (run 4)
+:XHC20117,252000#  ->  1,118,-34#    DEC 20° from home: the counters would move RA +1.97°, DEC -0.57°
+:XHS20117,252000#  ->  1,118,-34#    done
+:XHC20117,288000#  ->  3,412,-35#    Dec 80°: too near the pole (refused; the shifts say what it would move)
 ```
 
-v0.12.0 examples (now with `,0,0.00` appended when there is no DEC sensor):
+## `:XL` — removed
 
-```
-:XLGS#      ->  1,38.72,12.40,24,0,0#     reading, nothing run yet
-:XLC41.00#  ->  1#                        calibrated at the home mark: now 41.00 and 0.00
-:XLGS#      ->  1,41.00,0.00,24,0,2#      (calibration is an outcome too: result 2)
-                                          later, the mount moved and set up again:
-:XLGS#      ->  1,38.40,14.20,23,0,2#
-:XLR#       ->  1#                        started
-:XLGS#      ->  1,38.40,3.10,23,3,1#      homing RA (the run field stays 3 through both parts)
-:XLGS#      ->  1,41.06,0.02,24,0,2#      done
-:XLA#       ->  0#                        e.g. while tracking
-:XLGS#      ->  1,41.06,0.02,24,0,7#      refused: not idle
-```
+The MPU-6050 level commands of v0.12-v0.18 (`:XLGS#`, `:XLH#`, `:XLA#`, `:XLR#`, `:XLD#`, `:XLC<alt>#`, `:XLCD#`) were
+removed in v0.19 with the sensor. Every `:XL...` now answers `0#` (upstream's digital-level family, never built on these
+boards); none of them moves anything. Home is set at the OAE marks (`:SHP#`, the LCD's Set home) and refined by plate
+solving.
 
 ## `:XNF<pos>,<moving>#` — the focus motor on the Link (Link only)
 
@@ -428,19 +378,22 @@ to the Drive about every 250 ms, between client commands; clients are refused it
 
 ## Commands the Link sends for plate solving (Link only)
 
-No new commands: the Link's plate solver and polar alignment (`firmware/link/src/hw/Solve.cpp`, architecture §6) send
+No new commands but `:XHS` (above): the Link's plate solver and polar alignment (`firmware/link/src/hw/Solve.cpp`, architecture §6) send
 standard ones as the Link's own, through the arbiter, one at a time between client commands:
 
 | Command | Reply the Link expects | Use |
 |---|---|---|
 | `:GR#`, `:GD#` | `HH:MM:SS#`, `sDD*MM'SS#` | the mount's position, the search hint (JNow) |
 | `:SrHH:MM:SS#`, `:SdsDD*MM:SS#`, `:CM#` | `1`, `1`, `NONE#` | Sync to the solved position, each only after the previous reply |
+| `:XHS<raSec>,<decArcSec>#` | `<result>,<raShift>,<decShift>#` | Set home from solve (above): instead of the Sync triple |
 | `:XCA0#` | `r,1,<stepsPerDeg>,...#` | polar alignment: RA microsteps per degree |
 | `:GX#`, `:XGT#` | `<state>,<motion>,<raSteps>,<decSteps>,<trkSteps>,...#`, `<float>#` | polar alignment: where the RA axis is (steps + tracked hours), so the turn stays inside the RA limit |
 | `:MXr<n>#` | `1` | polar alignment: the RA turn between the two frames |
-| `:XU#` | `<state>,...#` | polar alignment: wait for `state` 0 or 1 after the turn |
-| `:MAL<arcmin>#` | none (silent) | Correct ALT, once per polar result (positive raises if the ALT motor's direction is set right) |
-| `:Q#` | none | the RA turn's halt on a panel Stop, a timeout or a failed step (written at once, outside the idle gate) |
+| `:XU#` | `<state>,...#` | polar alignment: wait for `state` 0 or 1 after the turn; before an ALT/AZ move `fitted` and `axisFaults` (AZ, ALT usable), then wait until the state before the move is back (tracking -> idle meanwhile = the LCD's STOP) |
+| `:MAL<arcmin>#` | none (silent) | Correct ALT, once per polar result (positive raises if the ALT motor's direction is set right); also each round of the automatic polar loop and the guider's polar nudge |
+| `:MAZ<arcmin>#` | none (silent) | Correct AZ, once per polar result, in AZ-axis arcmin (the sky error / cos latitude; positive turns right, `kMazRightSign`, not bench-verified); also the automatic loop and the guider's nudge |
+| `:XGL#`, `:Gt#` | `HHMMSS#`, `sDD*MM#` | the guider's polar nudge: the Drive's LST and latitude (with `:GR#`: the hour angle of the guided field) |
+| `:Q#` | none | the halt of the RA turn or an ALT/AZ move on a panel Stop, a timeout or a failed step (written at once, outside the idle gate) |
 
 The phone adds `:Gr#`/`:Gd#` (the target, for Solve + GoTo again). A STOP from any client ends a running solve or
 polar run.

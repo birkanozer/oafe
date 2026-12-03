@@ -11,8 +11,10 @@ namespace bridge::wifi
 void begin();  // load NVS (migrating the single hotspot of earlier versions); call once from setup()
 // Call every pass; applies the policy's and the join cycle's actions and stored changes. quiet: Arbiter::quiet (scans
 // and joins wait for it); moving: Arbiter::moved (aborts a running scan); apClients: phones on the own access point
-// (while it runs, nothing scans or joins then and a running scan or join is aborted: JoinCycle auto-join).
-void loop(OwnWifi ownWifi, bool quiet, bool moving, bool apClients);
+// (while it runs, nothing scans or joins then and a running scan or join is aborted: JoinCycle auto-join; not so for Own
+// WiFi Auto's fallback access point, see JoinCycle). idle: quiet and no imaging session, file download, catalog build or update: under
+// Auto's access point a join starts only then, and Auto drops its access point only then.
+void loop(OwnWifi ownWifi, bool quiet, bool moving, bool apClients, bool idle);
 // Saved hotspot list edits (SavedNets rules): stored to NVS first (Store when that fails, nothing changed), the list
 // and netview::readNets() change at once, the radio follows cfg::kWifiApplyDelayMs later.
 NetEdit putNet(const char *ssid, const char *pass);
@@ -20,6 +22,8 @@ NetEdit removeNet(const char *ssid);
 NetEdit upNet(const char *ssid);
 bool setApPass(const char *pass);  // stores to NVS, applies cfg::kWifiApplyDelayMs later; a running access point restarts with it
 bool defaultApPass();              // the stored access point password is still the public default
+bool ignoreDefaultPass();          // dismiss the banner for it (NVS, so every phone): setApPass() clears it
+bool defaultPassIgnored();         // the banner was dismissed and the password was not set since
 uint32_t staIp();                  // station IP while joined, else 0
 const char *staSsid();             // the joined hotspot's SSID (also in On mode beside the access point), else ""
 int8_t staRssi();                  // station signal (dBm) while joined, else 0

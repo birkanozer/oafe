@@ -7,12 +7,13 @@ Installing and flashing problems: [Installer](Installer#troubleshooting).
 | Problem | Fix |
 | --- | --- |
 | No `OAFE-Link` WiFi | Own WiFi may be Auto or Off (LCD: Settings > Network): set it On. Check the camera module gets power (the Mini-360's 5.1 V) and the link cable is in. LCD Network page saying **No Link**: the Link has been silent for 5 s. |
-| Joined, but `http://oafe.local` does not open | Use `http://192.168.4.1` (some Android phones do not resolve `.local`). Type `http://`, not `https://`. Turn off "mobile data while on WiFi" switches that route the page to the internet. |
-| The phone drops off `OAFE-Link` | Changing the WiFi password restarts the access point: rejoin with the new one. Joining a hotspot never happens while a phone is on the access point. |
-| The Link does not join my hotspot | It only searches while no phone is on its own WiFi (switch your phone off `OAFE-Link`), joins at -80 dBm or stronger, and skips a hotspot for 10 minutes after 3 failures. Hidden hotspots cannot be joined. The name must match exactly. |
+| Joined, but `http://oafe.local` does not open | Use `http://192.168.4.1` on `OAFE-Link` (some Android phones do not resolve `.local`); with Own WiFi Auto joined to your hotspot, use the IP on the LCD Network page instead (a page opened by IP starts with empty stored settings). Type `http://`, not `https://`. Turn off "mobile data while on WiFi" switches that route the page to the internet. |
+| The phone drops off `OAFE-Link` | Changing the WiFi password restarts the access point: rejoin with the new one. With Own WiFi Auto the access point also goes down when the Link joins a saved hotspot: join the same hotspot with the phone. With On it never joins a hotspot while a phone is on the access point. |
+| The Link does not join my hotspot | With Own WiFi On it only searches while no phone is on its own WiFi (switch your phone off `OAFE-Link`; Auto searches regardless), it joins at -80 dBm or stronger, and skips a hotspot for 10 minutes after 3 failures. Hidden hotspots cannot be joined. The name must match exactly. |
 | Red bar "Could not load the page from the Link." with **Reload** | The page's script did not arrive within 8 s, or the page could not fetch itself again after a Link update (the Link's few web connections were busy). Tap **Reload**. If it keeps coming back, close other pages open on the Link (another phone, the live view, Stellarium) and try again; `http://<ip>/update` still works for an update. |
 | Banner "Could not load Français from the Link" | The language file did not arrive after three tries; the page stays in its language. Tap **Try again** (or pick the language again). |
-| Page says "Not connected, retrying…" | The page's link to the Link dropped; it reconnects by itself. STOP pressed meanwhile goes out first when the link is back: use the LCD knob now. |
+| Page says "Not connected, retrying…" (the mount bar: `NOT CONNECTED · STOP`) | The page's link to the Link dropped; it reconnects by itself. STOP pressed meanwhile goes out first when the link is back: use the LCD knob now. |
+| Mount bar says `NO REPLY · STOP` | The page has had no state from the mount for over 4 s (the link is up but the Drive does not answer, or the page was in the background): the bar offers only STOP until a fresh reply. |
 | "No reply from the mount" | The Link hears nothing from the Drive: check the link cable's data lines (PA2/PA3 to GPIO41/42 through 220 Ω), that the Drive is powered, and that both sides use 115200 baud (`BRIDGE_SERIAL_BAUDRATE` = `OAFE_ROBIN_BAUD`). |
 | "Use phone location" does nothing | It needs internet on the phone (it opens a GitHub page for the GPS fix). Without internet type the site. |
 
@@ -20,16 +21,15 @@ Installing and flashing problems: [Installer](Installer#troubleshooting).
 
 | Problem | Fix |
 | --- | --- |
-| Point and Track here locked, `(time)` | Set the date and time (phone connect does it, or the LCD's SET DATE & TIME bar). The Drive has no clock battery. |
+| Point and Track here locked, `(time)`; the phone's mount bar shows `IDLE · STOP` instead of Start tracking | Set the date and time (phone connect does it, or the LCD's SET DATE & TIME bar). The Drive has no clock battery. |
+| Tracking came back after a phone STOP | A STOP from the phone or Stellarium during a move that began while tracking ramps the axes down and then resumes tracking (the Drive's own rule). The LCD's STOP leaves tracking off; on the phone tap Stop tracking afterwards. |
 | GoTo refused | Below the minimum altitude (Settings > Min alt), within 15° of the Sun, no clock, or a driver fault. The LCD and the page say which. |
 | An axis does not move | Its driver may not answer on UART (`No UART` on Settings > Drivers): every move of that axis is refused for safety. Check the driver and its UART pin. AZ and ALT also need `UART_CONNECTION_TEST_TXRX 1`. |
+| Build stops with `Unsupported gyro configuration` | Your `Configuration_local_<board>.hpp` still has `#define USE_GYRO_LEVEL 1` from v0.18 or earlier (the MPU-6050 level was removed in v0.19). Delete the line, or run the installer: it removes it ([Configuration](Configuration)). |
 | A motor only shakes | The coil pairs are crossed: find them by continuity ([Hardware](Hardware#az-and-alt-the-bipolar-28byj-48-mod)). Settings > Drivers can still read OK in that case. |
 | An axis turns the wrong way | Settings > Motors > Invert (stored), or `<AXIS>_INVERT_DIR` in the config. |
 | Fault page | `RA/DEC/ALT DRIVER FAULT`: run Settings > Drivers to see the coil; check wiring and the supply. `Reset` means the driver lost its settings in a supply dip. |
 | The board restarted (`REBOOTED - SET TIME`) | A supply dip. Check the power bank and the cable; set the clock again. |
-| Home RA says `Calibrate 1st` | Calibrate the level sensor once ([Onboarding](Onboarding#5-calibrate-the-level-sensor-once)). |
-| Home RA says `No sensor` | The MPU-6050 is not found at 0x68 (wiring, or a clone whose WHO_AM_I is not 0x68). It is looked for again every 5 s. |
-| Level ALT `Home RA 1st` | RA must be at home before ALT levels. |
 | Supply shows `Auto --` | No valid supply-sense reading: no plug, or the plug is wrong ([Supply Sense](Supply-Sense)). |
 | Slews are slow | 12 V caps slew speed at 70 %, 15 V at 87.5 %. Check Settings > Supply matches the real supply. |
 

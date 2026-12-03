@@ -49,6 +49,22 @@ const char *consoleStart(bool install, bool down);
 // The GET /api/update body (the console prints it).
 void statusText(char *out, size_t cap);
 
+// Update all (hw/RobinUpdate's task runs the flow; docs/wiki/Updates.md). hold() claims the image slot for the whole
+// flow (false while an upload, a GitHub job or a reboot is under way; running() is true from then on). stage() fetches
+// the release's .sig and Link image into the inactive slot, signed and checked but NOT selected (not bootable), in the
+// caller's task, which holds outbound::take(); errors as the GitHub install's (net, tlsmem, notfound, nosig, older,
+// signature, size, type, write, ...). stagePercent(): its download, 0..100. select() makes the staged image the next
+// boot ("end" when the slot check fails, "internal" with nothing staged) and restarts once the mount is quiet.
+// release() ends the hold; a staged image not selected is dropped and the running one stays the boot image. All but
+// hold() and stagePercent() in the flow's task only.
+bool hold();
+const char *stage(const char *tag, bool down);
+uint8_t stagePercent();
+const char *select();
+void release();
+// The newest release of the channel the background check found ("v0.19.0"; "" = not known yet).
+void latest(char *tag, size_t cap);
+
 // Any HTTPS file (hw/Catalog's Tycho-2 source files from CDS), streamed in the caller's own task, which holds
 // outbound::take(); redirects followed, the IDF certificate bundle. size() once with the Content-Length (0 = not sent,
 // chunked: read to the end), then data() per read of at most `cap` bytes into `buf`; a non-null return aborts with
@@ -59,8 +75,11 @@ struct Sink
     virtual const char *size(uint64_t total)              = 0;
     virtual const char *data(const uint8_t *p, size_t n) = 0;
 };
-const char *fetchUrl(const char *url, uint8_t *buf, size_t cap, Sink &sink);
+// `step` labels the update log lines ("drive sig", "catalog"): the step, the host (and a redirect's host), the HTTP
+// status, the esp-tls and socket errors and the time of each connection. A failed connection is retried once after
+// cfg::kGhRetryPauseMs.
+const char *fetchUrl(const char *url, uint8_t *buf, size_t cap, Sink &sink, const char *step = "fetch");
 // The latest firmware release's tag ("v0.16.0"), as the bridge's own check finds it, in the caller's task, which holds
 // outbound::take() (hw/RobinUpdate: the controller image of the same release). nullptr on success, else as fetchUrl.
-const char *lookupLatestTag(char *tag, size_t cap);
+const char *lookupLatestTag(char *tag, size_t cap, const char *step = "link lookup");
 }  // namespace bridge::update

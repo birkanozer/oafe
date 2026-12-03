@@ -33,7 +33,7 @@ int jogDir(const char *cmd, size_t len)
 }
 
 // A command the firmware always runs as a positional RA/DEC move, which ends any manual slew (Mount::endManualForMove):
-// :hF#, :hP#, :MXr..., :MXd... (a jog is told by jogDir). :MS# and the level runs may be refused, so they do not count.
+// :hF#, :hP#, :MXr..., :MXd... (a jog is told by jogDir). :MS# may be refused, so it does not count.
 bool endsManualSlew(const char *cmd, size_t len)
 {
     if ((len == 4 && (std::memcmp(cmd, ":hF#", 4) == 0 || std::memcmp(cmd, ":hP#", 4) == 0)))

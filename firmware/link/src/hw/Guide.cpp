@@ -19,6 +19,7 @@
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
 #include "net/Http.hpp"
+#include "net/Log.hpp"
 #include "net/Planes.hpp"
 
 namespace bridge::guide
@@ -30,6 +31,7 @@ constexpr UBaseType_t kPrio = 1;  // below the camera task (2) and httpd (5)
 constexpr BaseType_t kCore  = 0;  // the loop runs on core 1
 constexpr size_t kMaxBody   = 192;
 constexpr const char *kKey  = "guide";
+constexpr const char *kFixKey = "gdPfix";  // Guider::polarFix, its own key: Stored's layout stays readable
 constexpr uint32_t kMagic   = 0x31454447;  // "GDE1": layout of Stored
 
 struct Stored
@@ -53,6 +55,9 @@ GuidePulse asked{};
 // runFlag, tries the mutex without waiting, and leaves a stop or a pulse answer it could not hand over in a slot that
 // the next holder (or a later loop pass) applies.
 std::atomic<bool> runFlag{false};  // g.running() at the last unlock
+// A polar nudge queued with hw/Solve and not over yet (nudgeHold waits for it, nudgeDone clears it).
+std::atomic<bool> nudgeBusy{false};
+char nudgeText[200];  // under mtx: the last nudge's session.txt / log line
 portMUX_TYPE owedMux = portMUX_INITIALIZER_UNLOCKED;
 bool stopOwed        = false;  // under owedMux: a stop() not applied to g yet
 const char *owedWhy  = nullptr;
@@ -115,6 +120,7 @@ void run(void *)
     {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         bool save = false;
+        bool fix  = false;
         Stored s{kMagic, {}, {}};
         {
             Lock l;
@@ -128,9 +134,13 @@ void run(void *)
             settingsNew = false;
             s.cal       = g.cal;
             s.set       = g.set;
+            fix         = g.polarFix;
         }
         if (save && ok)
+        {
             prefs.putBytes(kKey, &s, sizeof(s));
+            prefs.putBool(kFixKey, fix);
+        }
     }
 }
 }  // namespace
@@ -150,6 +160,7 @@ bool begin()
             g.cal = s.cal;
             g.set = s.set;
         }
+        g.polarFix = prefs.getBool(kFixKey, false);  // opt-in: off unless the user turned it on
         prefs.end();
     }
     if (xTaskCreatePinnedToCore(run, "guide", kStack, nullptr, kPrio, &task, kCore) == pdPASS)
@@ -259,6 +270,78 @@ bool running()
     return mtx && runFlag && !owed();
 }
 
+bool nudgeHold(void (*idle)(), bool (*stopped)(), uint32_t frameMs, char *line, size_t cap)
+{
+    if (!mtx)
+        return false;
+    DriftNudge n{};
+    {
+        Lock l;
+        if (!g.takeNudge(millis(), n))
+            return false;
+        nudgeText[0] = '\0';  // nudgeDone writes this nudge's line
+    }
+    nudgeBusy = true;
+    if (!solve::nudge(n))  // a solve runs: this window's nudge is dropped, the next window tries again
+    {
+        nudgeBusy = false;
+        Lock l;
+        g.nudgeEnd(nullptr, false, {}, 0);
+        return false;
+    }
+    const auto wait = [&](uint32_t ms, bool untilDone) {
+        const uint32_t t0 = millis();
+        while (millis() - t0 < ms && (!untilDone || nudgeBusy) && !(stopped && stopped()))
+        {
+            if (idle)
+                idle();
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+    };
+    wait(cfg::kGuideNudgeHoldMs, true);
+    // Never came back: halt the motors (solve's stop owes the :Q#, which also stops tracking), end guiding and the
+    // imaging session (its frames would trail; those taken are stacked); its session.txt says why.
+    const bool lost = nudgeBusy && !(stopped && stopped());
+    if (lost)
+    {
+        solve::stop();
+        stop("nudge");
+        session::stop(true);
+        Lock l;
+        std::snprintf(nudgeText, sizeof(nudgeText),
+                      "polar nudge: no end within %lu s: ALT/AZ halted (tracking off), guiding and the session stopped\n",
+                      static_cast<unsigned long>(cfg::kGuideNudgeHoldMs / 1000));
+    }
+    if (line && cap)
+    {
+        Lock l;
+        std::snprintf(line, cap, "%s", nudgeText);
+    }
+    if (lost)
+        blog::printf("guide: %s", line && cap ? line : "polar nudge: no end, halted\n");
+    wait(frameMs, false);  // the next exposure begins after the move (the caller drops the frame held in the buffer)
+    return true;
+}
+
+void nudgeDone(const char *error, bool moved, PolarError applied, double haDeg)
+{
+    if (!mtx)
+        return;
+    char text[sizeof(nudgeText)];
+    {
+        Lock l;
+        g.nudgeEnd(error, moved, applied, haDeg);
+        std::snprintf(nudgeText, sizeof(nudgeText),
+                      "polar nudge: ALT %+.2f' AZ %+.2f' from a DEC drift of %+.2f\"/min at HA %+.1f deg: %s%s (night %.1f "
+                      "of %.0f')\n",
+                      applied.alt, applied.az, g.lastRate() * 60, haDeg, error ? error : "done",
+                      moved ? "" : ", nothing moved", g.nightUsed(), cfg::kGuideNudgeNightArcmin);
+        std::memcpy(text, nudgeText, sizeof(text));
+    }
+    nudgeBusy = false;
+    blog::printf("guide: %s", text);  // after the lock: the USB log may stall
+}
+
 const char *statusBody(char *out, size_t cap, bool wait)
 {
     if (!mtx)
@@ -305,6 +388,8 @@ esp_err_t postGuide(httpd_req_t *req)
         {
             Lock l;
             guideApply(r, g.set);
+            if (r.hasPolarFix)
+                g.polarFix = r.polarFix;
             settingsNew = true;
         }
             xTaskNotifyGive(task);

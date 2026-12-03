@@ -84,8 +84,9 @@ class Arbiter
     // Drops c's queue. A jog direction whose :Me/:Mw/:Mn/:Ms# c was the last to send to the Robin (not stopped since by
     // :Qx#, :Qa# or :Q# from anyone) gets its :Qx# written at once, as a STOP; so does an axis whose manual slew
     // (:XSX/:XSY with a speed) c set last, as :Qe# (RA) or :Qn# (DEC); manual mode c armed last (:XSM1#) is left with
-    // :XSM0# (tracking back on) unless another client still owns a manual slew; c's focus run is halted (responder, or
-    // :FQ# to the Robin without one). Every end of a client (disconnect, kick, ring overflow) goes through here.
+    // :XSM0# (tracking back on if it was on before :XSM1#) unless another client still owns a manual slew; c's focus
+    // run is halted (responder, or :FQ# to the Robin without one). Every end of a client (disconnect, kick, ring
+    // overflow) goes through here.
     void disconnect(ClientId c);
     // A transport ending client c from inside a ClientSink callback (e.g. its reply could not be queued): only sets a
     // flag, so it is safe there. Before anything else is sent, c's queue is dropped and its reply in flight discarded,
@@ -150,16 +151,17 @@ class Arbiter
     // Runs a client leaves behind are stopped (drop): per jog direction (e w n s) the client whose :Mx# went out last,
     // and the client whose :F+#/:F-# runs the focus; 0 = none (the bridge itself never jogs).
     // ponytail: a jog or manual slew ended another way (a GoTo, a limit, the LCD) still has its owner, so that client's
-    // later end writes a needless :Qx#; it only stops, never moves (and ends a level run going then).
+    // later end writes a needless :Qx#; it only stops, never moves.
     ClientId jog_[4]   = {};
     // The client whose non-zero :XSX/:XSY speed set a manual slew of RA / DEC last (0 = none): its end writes :Qe# / :Qn#,
     // which ramps that axis down. A zero speed, :XSM0#, :Qa#, :Q# and :Qe#/:Qw# (:Qn#/:Qs#) from anyone clear it, and so
     // do the moves that always end a manual slew in the firmware (a jog, :hF#, :hP#, :MXr/:MXd).
     ClientId manual_[2] = {};
     // The client whose :XSM1# armed manual mode last (0 = none): :XSM1# stops tracking, so its end writes :XSM0#, which
-    // brings tracking back (the Robin ignores :XSM0# once a GoTo, home, jog or level run has disarmed it). Cleared by any
-    // other :XSM and by the moves that disarm in the firmware (a jog, :hF#, :hP#, :MXr/:MXd). Skipped, and handed over,
-    // while another client still owns a manual slew: that client's end writes it.
+    // brings tracking back if it was on before :XSM1# (from idle the Drive stays idle; the Robin ignores :XSM0# once a
+    // GoTo, home or jog has disarmed it). Cleared by any other :XSM and by the moves that disarm in the
+    // firmware (a jog, :hF#, :hP#, :MXr/:MXd). Skipped, and handed over, while another client still owns a manual slew:
+    // that client's end writes it.
     ClientId armer_ = 0;
     ClientId focusRun_ = 0;
     uint32_t motionMs_  = 0;  // last motion command sent

@@ -1,0 +1,265 @@
+#include "core/Darks.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+#include "BridgeConfig.hpp"
+#include "core/JsonLite.hpp"
+
+namespace bridge
+{
+namespace
+{
+// Bench estimates (hw/Session logs: "frame N saved in .. ms", "stack done .. in .. s"); calibrate with a real run.
+constexpr double kInitS  = 5;   // RAW init and setup
+constexpr double kSaveS  = 3;   // one frame's card write beyond its exposure
+constexpr double kStackS = 60;  // frame reads, the float master dark, its JPEG
+
+const char kDefaultText[] = "10x1,10x4,10x8,20x1,20x4,20x8,30x1,30x4,30x8,50x1,50x4,50x8";
+
+bool pairOk(const DarkPair &p)
+{
+    char name[40];
+    return p.exp >= kSessionExpMin - 1e-9 && p.exp <= kSessionExpMax + 1e-9 && p.gain >= 1 &&
+           p.gain <= kSessionGainMax && darkNameFor(p.exp, p.gain, name, sizeof(name));
+}
+
+// One token <exp>x<gain> without its spaces; [b, e) is trimmed by the caller.
+bool pairFrom(const char *b, const char *e, DarkPair &out)
+{
+    char buf[24];
+    size_t n = 0;
+    for (const char *p = b; p < e; ++p)
+        if (*p != ' ' && *p != '\t' && *p != '\r')
+        {
+            if (n + 1 >= sizeof(buf))
+                return false;
+            buf[n++] = *p;
+        }
+    buf[n] = '\0';
+    const char *x = std::strpbrk(buf, "xX");
+    if (!x || x == buf || !x[1])
+        return false;
+    long milli = 0;
+    int whole = 0, frac = -1;
+    for (const char *p = buf; p < x; ++p)
+    {
+        if (*p == '.')
+        {
+            if (frac >= 0 || p == buf)
+                return false;
+            frac = 0;
+        }
+        else if (*p >= '0' && *p <= '9')
+        {
+            if (frac >= 0)
+            {
+                if (++frac > 3)
+                    return false;
+                milli = milli * 10 + (*p - '0');
+            }
+            else if (++whole > 3)
+                return false;
+            else
+                milli = milli * 10 + (*p - '0');
+        }
+        else
+            return false;
+    }
+    if (frac == 0)
+        return false;  // "10." is not a number here
+    for (int i = frac < 0 ? 0 : frac; i < 3; ++i)
+        milli *= 10;
+    long gain = 0;
+    int gd    = 0;
+    for (const char *p = x + 1; *p; ++p)
+    {
+        if (*p < '0' || *p > '9' || ++gd > 2)
+            return false;
+        gain = gain * 10 + (*p - '0');
+    }
+    out = DarkPair{milli / 1000.0, static_cast<int>(gain)};
+    return pairOk(out);
+}
+}  // namespace
+
+void darkPlanDefault(DarkPlan &p)
+{
+    p        = DarkPlan{};
+    p.frames = kDarkFramesDefault;
+    darkPairsParse(kDefaultText, p);
+}
+
+bool darkPairsParse(const char *text, DarkPlan &plan)
+{
+    bool blank = true;
+    for (const char *p = text; *p; ++p)
+        blank = blank && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n');
+    if (blank)
+        text = kDefaultText;
+    DarkPlan q{};
+    const char *b = text;
+    for (;;)
+    {
+        const char *e = b;
+        while (*e && *e != ',' && *e != ';' && *e != '\n')
+            ++e;
+        DarkPair pr{};
+        if (!pairFrom(b, e, pr))
+            return false;
+        char name[40], other[40];
+        darkNameFor(pr.exp, pr.gain, name, sizeof(name));
+        bool dup = false;
+        for (int i = 0; i < q.n && !dup; ++i)
+            dup = darkNameFor(q.pair[i].exp, q.pair[i].gain, other, sizeof(other)) && std::strcmp(name, other) == 0;
+        if (!dup)
+        {
+            if (q.n >= kDarkPairsMax)
+                return false;
+            q.pair[q.n++] = pr;
+        }
+        if (!*e)
+            break;
+        b = e + 1;
+    }
+    std::memcpy(plan.pair, q.pair, sizeof(plan.pair));
+    plan.n = q.n;
+    return true;
+}
+
+bool darkPairsText(const DarkPlan &plan, char *out, size_t cap)
+{
+    size_t n = 0;
+    for (int i = 0; i < plan.n; ++i)
+    {
+        char exp[16];
+        if (!sessionExpText(plan.pair[i].exp, exp, sizeof(exp)))
+            return false;
+        const int w = std::snprintf(out + n, cap - n, "%s%sx%d", i ? "," : "", exp, plan.pair[i].gain);
+        if (w < 0 || n + static_cast<size_t>(w) >= cap)
+            return false;
+        n += static_cast<size_t>(w);
+    }
+    if (n == 0 && cap)
+        out[0] = '\0';
+    return cap > 0;
+}
+
+bool darkNameFor(double exp, int gain, char *out, size_t cap)
+{
+    return exp > 0 && darkName(sessionTiming(exp).exposure, gain, out, cap);
+}
+
+int darkTodo(const DarkPlan &plan, bool (*have)(void *, const char *), void *ctx, uint8_t *idx)
+{
+    int n = 0;
+    for (int i = 0; i < plan.n; ++i)
+    {
+        char name[40];
+        if (!darkNameFor(plan.pair[i].exp, plan.pair[i].gain, name, sizeof(name)) || !have(ctx, name))
+            idx[n++] = static_cast<uint8_t>(i);
+    }
+    return n;
+}
+
+uint32_t darkPairSeconds(double exp, int frames)
+{
+    const double frame = sessionTiming(exp).frame;
+    int settle         = static_cast<int>(std::ceil(cfg::kSessionSettleMs / 1000.0 / frame));
+    if (settle < 2)
+        settle = 2;  // the two frames that may predate the setup
+    const double s = kInitS + settle * frame + frames * (frame + kSaveS) + kStackS;
+    return static_cast<uint32_t>(std::ceil(s));
+}
+
+uint32_t darkRunSeconds(const DarkPlan &plan, const uint8_t *idx, int n)
+{
+    uint32_t s = 0;
+    for (int i = 0; i < n; ++i)
+        s += darkPairSeconds(plan.pair[idx[i]].exp, plan.frames);
+    return s;
+}
+
+SessionStart darkStart(const DarkPair &p, int frames)
+{
+    SessionStart s{};
+    s.exp   = p.exp;
+    s.count = frames;
+    s.gain  = p.gain;
+    s.dark  = true;
+    std::snprintf(s.target, sizeof(s.target), "DARK");
+    return s;
+}
+
+DarksPost darksPostVerdict(const char *body, size_t n, DarksReq &req)
+{
+    DarksReq r{};
+    bool start = false, check = false, stop = false;
+    bool hasStart = false, hasCheck = false, hasStop = false, hasExp = false, hasGain = false, hasPairs = false,
+         hasFrames = false;
+    double exp = 0;
+    long gain = 0, frames = 0;
+    if (!jsonFlatBool(body, n, "start", start, hasStart) || !jsonFlatBool(body, n, "check", check, hasCheck) ||
+        !jsonFlatBool(body, n, "stop", stop, hasStop) || !jsonFlatDecimal(body, n, "exp", exp, hasExp) ||
+        !jsonFlatInt(body, n, "gain", gain, hasGain) ||
+        !jsonFlatString(body, n, "pairs", r.pairs, sizeof(r.pairs), hasPairs) ||
+        !jsonFlatInt(body, n, "frames", frames, hasFrames))
+        return DarksPost::BadRequest;
+    if ((hasStart && !start) || (hasCheck && !check) || (hasStop && !stop) || hasExp != hasGain)
+        return DarksPost::BadRequest;
+    if (hasExp)
+    {
+        r.hasPair = true;
+        r.pair    = DarkPair{exp, static_cast<int>(gain)};
+        if (gain < 1 || gain > kSessionGainMax || !pairOk(r.pair))
+            return DarksPost::BadRequest;
+    }
+    const int kinds = hasStart + hasCheck + hasStop + (hasPairs || hasFrames);
+    if (kinds != 1)
+        return DarksPost::BadRequest;
+    if (hasStart || hasCheck)
+    {
+        if (hasPairs || hasFrames)
+            return DarksPost::BadRequest;
+        req = r;
+        return hasStart ? DarksPost::Start : DarksPost::Check;
+    }
+    if (r.hasPair)
+        return DarksPost::BadRequest;
+    if (hasStop)
+    {
+        req = r;
+        return DarksPost::Stop;
+    }
+    if (hasFrames)
+    {
+        if (frames < 1 || frames > kDarkFramesMax)
+            return DarksPost::BadRequest;
+        r.frames = static_cast<int>(frames);
+    }
+    if (hasPairs)
+    {
+        DarkPlan scratch{};
+        if (!darkPairsParse(r.pairs, scratch))
+            return DarksPost::BadRequest;
+        r.hasPairs = true;
+    }
+    req = r;
+    return DarksPost::Set;
+}
+
+bool darksStatusJson(const DarksStatus &s, char *out, size_t cap)
+{
+    char error[48] = "";
+    if (s.error)
+        std::snprintf(error, sizeof(error), ",\"error\":\"%s\"", s.error);
+    const int n = std::snprintf(out, cap,
+                                "{\"state\":\"%s\",\"pairs\":\"%s\",\"frames\":%d,\"todo\":%d,\"made\":%d,\"skipped\":%d%s,"
+                                "\"chk\":{\"seq\":%lu,\"todo\":%d,\"skip\":%d,\"secs\":%lu}}",
+                                s.state, s.pairs ? s.pairs : "", s.frames, s.todo, s.made, s.skipped, error,
+                                static_cast<unsigned long>(s.chkSeq), s.chkTodo, s.chkSkip,
+                                static_cast<unsigned long>(s.chkSecs));
+    return n > 0 && static_cast<size_t>(n) < cap;
+}
+}  // namespace bridge

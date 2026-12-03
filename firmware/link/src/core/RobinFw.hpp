@@ -118,6 +118,29 @@ RestorePlan restorePlan(const std::vector<Row> &backup, const std::vector<Row> &
 // The :XCS command of one set: ":XCS<id>,<value>#"; 0 when the value does not fit :XCS (4 digits) or cap is small.
 size_t setCommand(int id, long value, char *out, size_t cap);
 
+// ---- Update all (hw/RobinUpdate: both parts from one release of the channel, the Drive first) ----
+// The steps in their order: download Drive (PSRAM, then /OAFE/FIRMWARE), download Link (streamed into the inactive
+// slot, signed and checked, not selected; last, so the Update library's internal buffer is not held through the Drive's
+// TLS sessions), install Drive (backup, loader, :XNV# reports the new version), restart Link (the slot selected).
+enum class AllStep : uint8_t { Drive, Link, Install, Restart };
+const char *allStepName(AllStep s);  // "drive", "link", "install", "restart"
+struct AllPlan
+{
+    bool link           = false;  // the Link goes to the release: download Link, restart Link
+    bool drive          = false;  // the Drive goes to the release: download Drive, install Drive
+    const char *refusal = nullptr;
+};
+// Which parts move to `release` ("0.19.0", no "v"). A part already on it is skipped (never reinstalled); one newer than
+// it (Beta -> Stable) goes back only with `downgrade`, else "older". The Drive must answer, with the loader, as an
+// official build, else norobin, noloader, custom (the single updates stay for those). A version that does not parse:
+// "internal". Mixed versions are fine: nothing here refuses a Link and a Drive that differ.
+AllPlan allPlan(const char *link, const FwInfo *drive, const char *release, bool downgrade);
+int allSteps(const AllPlan &p);              // 0..4
+int allStepNo(const AllPlan &p, AllStep s);  // s's number (from 1) among p's steps, 0 when p skips it
+// The Drive is behind (GET /api/info "driveOld", the page's banner): it answers and runs a version older than the
+// Link's or than the channel's latest release (`latest` with or without "v", "" = not known).
+bool driveBehind(const FwInfo *drive, const char *link, const char *latest);
+
 // GET /api/robin/update.
 struct Status
 {
@@ -141,6 +164,13 @@ struct Status
     // The bridge's own build and channel (the page shows both boards' status in one box).
     bool bridgeOfficial = false;
     const char *channel = "stable";
+    // Update all, as "all":{phase,step,steps,name,percent,link,drive[,error]}: phase idle, checking (the release
+    // lookup, no steps yet), running, done, failed (allError says why, at step allStep).
+    const char *allPhase = "idle";
+    AllPlan allPlan{};
+    AllStep allStep    = AllStep::Drive;
+    uint8_t allPercent = 0;  // within the step
+    const char *allError = nullptr;
 };
 std::string statusJson(const Status &s);
 }  // namespace bridge::robinfw

@@ -794,29 +794,6 @@ class IMeadeExtraHandlers
     virtual void onLevelSetReferenceRoll(float v)      = 0;
     virtual void onLevelStartup()                      = 0;
     virtual void onLevelShutdown()                     = 0;
-    // MKS Robin E3 level (MPU-6050 on the RA housing, docs/lx200-extensions.md). Defaults: not there.
-    /** @brief `:XLGS#` body without the '#', or nullptr (the reply is then `#` alone). */
-    virtual const char *onLevelStatus()
-    {
-        return nullptr;
-    }
-    /** @brief `:XLC<alt>#` — calibrate at the RA home mark with the polar-axis elevation measured another way, degrees. */
-    virtual bool onLevelCalibrate(float knownAltDeg)
-    {
-        (void) knownAltDeg;
-        return false;
-    }
-    /** @brief `:XLCD#` — calibrate the DEC sensor: DEC pointing at the pole, RA at the home mark. */
-    virtual bool onLevelCalibrateDec()
-    {
-        return false;
-    }
-    /** @brief `:XLH#` (1 Home RA), `:XLA#` (2 Level ALT), `:XLR#` (3 the sequence), `:XLD#` (4 Home DEC): true when started. */
-    virtual bool onLevelRun(uint8_t mode)
-    {
-        (void) mode;
-        return false;
-    }
 
     // ---- Network-leaves (:XN, the ESP32 bridge reports its WiFi) -------
     // The parser validates every value first (the bridge is a trust boundary); malformed commands never get here.
@@ -880,9 +857,12 @@ class IMeadeUiHandlers
     virtual bool onSettingSet(uint8_t id, int value) = 0;
     /** @brief `:XCA<axis>#` — the Adjust step list of axis 0..4; "" for an unknown axis. */
     virtual const char *onAdjustSteps(uint8_t axis) = 0;
+    /** @brief `:XHC<raSec>,<decArcSec>#` (check, apply false) / `:XHS...#` (set home from a plate solve): the body
+     * "<result>,<raShift>,<decShift>" (core/HomeFix). The parser checks the numbers first. */
+    virtual const char *onHomeFromSolve(bool apply, long raSeconds, long decArcSec) = 0;
 };
 
-/** @brief `:XU...` / `:XC...`; `suffix` follows the `X` (e.g. "U", "CL0"). Every reply ends with `#`. */
+/** @brief `:XU...` / `:XC...` / `:XH...`; `suffix` follows the `X` (e.g. "U", "CL0"). Every reply ends with `#`. */
 void handleMeadeExtraUi(MeadeResponse &r, const char *suffix, IMeadeUiHandlers &handlers);
 
 // ---------------------------------------------------------------------------

@@ -5,6 +5,11 @@ FITS and stacked on the board, dark frames, plate solving, polar alignment by so
 frames never go through the Drive; guide pulses and solve syncs are ordinary LX200 commands to it. Words you may not
 know: [Glossary](Glossary).
 
+Where it is on the phone: the **Camera** page has the live view, **Capture to SD**, the imaging session and guiding
+during it; its **Advanced** box (collapsed) holds the live view controls, the optics in use and the guide calibration
+and tuning. Plate solving and polar alignment are on the **Align** tab (Solve & sync, Polar alignment and its Advanced
+card), autofocus on Adjust > Focus.
+
 ## Contents
 
 - [Live view and captures](#live-view-and-captures)
@@ -16,12 +21,16 @@ know: [Glossary](Glossary).
 - [Plate solving](#plate-solving)
 - [Polar alignment by solving](#polar-alignment-by-solving)
 - [Autoguiding](#autoguiding)
+  - [Polar correction from the guide drift](#polar-correction-from-the-guide-drift)
 - [Autofocus](#autofocus)
 - [Limits of this camera](#limits-of-this-camera)
 
 ## Live view and captures
 
 ![Live view and controls](images/web-camera-controls.png)
+
+The live view, Capture to SD and the sensor line are at the top of the Camera page; the controls from **Live view size**
+down are under **Advanced**.
 
 | Field | What it is |
 | --- | --- |
@@ -78,7 +87,8 @@ Settings > Optics sets it up in three steps:
 | **Pixel size** | 1.4 µm on the OV5640. |
 | **Stack JPEG red gain**, **blue gain** | White balance of the stack's colour JPEG only (0 and 0 = automatic). |
 
-The **Optics** chip on the Status page and on the Camera page shows the preset in use with its pixel scale:
+The **Optics** chip on the Status page and on the Camera page (under Advanced) shows the preset in use with its pixel
+scale:
 
 ![Optics on the Camera page](images/web-camera-optics.png)
 
@@ -104,13 +114,14 @@ after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives ab
 | **Frames** | 1 to 999. They are stacked at the end: more frames, less noise. |
 | **Gain** | x1 to x16. Higher shows fainter stars sooner but adds noise. |
 | **Target name** | Letters, digits and dashes, up to 16; names the session folder. |
-| **Dark** | Makes this session a dark-frame session (cap on), see below. |
-| **Start session** / **Stop** | Stop keeps (and stacks) the frames so far; during stacking it ends the stack (the frames stay). |
+| **Start session** / **Cancel** | Cancel keeps (and stacks) the frames so far; during stacking it ends the stack (the frames stay). The mount bar's STOP does not end a session. |
+| **Create dark frames** | Makes the master darks for a list of exposure and gain pairs, see [Dark frames](#dark-frames). |
 | Progress line | `exposing frame 5 of 12…`, `saving`, `stacking`, `done, 12 of 12 frames, stack below`. |
 | **Overexposed** warning | More than about 1 % of the last frame at full scale: use a shorter exposure or less gain. |
 | Stack picture | The stretched stack in colour, full size, scaled to the screen. |
 | Files | **Stack JPEG**, **Stack FITS**, **session.txt**, and every **RAW frame**: downloads at full size (saved to the phone, the page stays). |
 | **All sessions and files on the card** | Opens the Files page: every session, previews, downloads, delete ([Files and Sessions](Files-and-Sessions)). |
+| **Guide during the session** | Start guiding and its Cancel, status line, RMS and graph, and the opt-in polar correction from the guide drift: [Autoguiding](#autoguiding). |
 
 The Link takes long RAW exposures with the OV5640 (full driver frame, 8-bit RAW, Bayer BGGR), saves each to the card
 as FITS and stacks them (aligned on the stars) when the last one is in. Live view, captures and autofocus wait while it
@@ -121,10 +132,37 @@ Timing: the first frame comes **60 s after Start** (the sensor settles); then ea
 
 ## Dark frames
 
-Tick **Dark**, put the cap on and run a session with the exposure and gain of your lights (10 frames or more). Its stack
-becomes the **master dark** for that exposure and gain (a newer one replaces it). Every later light session with the
-same exposure and gain subtracts it before stacking (hot pixels and the ~67 ADU black level go); session.txt and the
-stack FITS (`HISTORY`) say so. No matching master dark: the stack is made without.
+A **master dark** is the stack of frames taken with the lens cap on at one exposure and gain. Every later light
+session with the same exposure and gain subtracts it before stacking (hot pixels and the ~67 ADU black level go);
+session.txt and the stack FITS (`HISTORY`) say so. No matching master dark: the stack is made without.
+
+**Create dark frames** (Camera page, under **Start session**) makes them for a whole list of exposure and gain pairs:
+
+1. Put the lens cap on.
+2. Tap **Create dark frames**. The page asks once, "Lens cap on?", and says how many master darks it will make,
+   about how long that takes and how much RAW data it writes to the card. The default list is 10, 20, 30 and 50 s at x1, x4 and x8 (12 pairs of 10 frames), about an
+   hour and a half (an estimate).
+3. The Link runs one dark session per pair, back to back, and the phone may lock meanwhile. The progress line reads
+   `Dark frames: pair 3 of 12 (20 s, x4), frame 4 of 10`. Each pair ends in
+   `OAFE/DARK/<exp>s_g<gain>_dark.fits`.
+4. **Cancel** stops the run: the master darks finished so far stay, the pair that was running is dropped (a few frames
+   never stand in for a master dark). The same holds for any dark session that ends early on an error.
+
+A pair that already has a master dark is **skipped**. To make one again, delete it under Files (`OAFE/DARK`) and run
+Create dark frames again.
+
+The list is under **Advanced > Dark frames** on the Camera page, kept on the Link: pairs written seconds x gain, such
+as `10x1, 10x4, 30x1` (up to 24, 0.01 to 50 s, gain 1 to 16), and the frames per pair (1 to 99, default 10). Leave the
+pairs empty to get the defaults back.
+
+**A light session without a dark.** When you tap **Start session** with an exposure and gain that have no master dark,
+the page offers three choices (Escape or the mount bar's STOP closes the box without starting anything; the last button, **Skip**, goes ahead without a dark): **Make the dark now** (cap on; it makes that one pair, then asks you to take the cap off
+and start the session), **Later** (the session starts; when it ends the page asks you to cap the scope and make the
+dark) or **Skip**. A dark made after a session applies to later sessions only; that session's stack stays as it is.
+
+Every frame is a 9.8 MB file, so the default list puts about 1.2 GB into `OAFE/RAW` (one folder per pair, named like
+`S0007_DARK_10s_x10`); the run checks the card has room first. Delete those sessions under Files when you like: the
+master darks stay.
 
 ## White balance of the stack JPEG
 
@@ -149,19 +187,24 @@ DCIM/OAE_nnnn.jpg                  Capture to SD pictures
 
 ## Plate solving
 
-![Plate solve](images/web-camera-solve.png)
+| Solve & sync | Advanced |
+| --- | --- |
+| ![Plate solve](images/web-align-solve.png) | ![Advanced](images/web-align-advanced.png) |
 
-The Link finds where the telescope really points by matching a short RAW exposure against the star catalog on the
-card (`OAFE/CATALOG/stars.bin`, [Star Catalog](Star-Catalog)), near the mount's position (5° around it by default).
+Align > **Solve & sync**. The Link finds where the telescope really points by matching a short RAW exposure against the
+star catalog on the card (`OAFE/CATALOG/stars.bin`, [Star Catalog](Star-Catalog)), near the mount's position.
 
 | Field | What it is |
 | --- | --- |
-| **Exposure**, **Gain** | Of the solve picture: 2 to 4 s at gain 8 is a good start. |
+| **Exposure**, **Gain** (Align > Advanced) | Of the solve picture: 2 to 4 s at gain 8 is a good start. |
+| **Search radius** (Align > Advanced) | How far around the mount's position the solver looks, 0.5 to 10° (default 5°). Wider finds a mount that is far off, but takes longer. |
 | **Solve** | Takes the picture and solves it (about 3 x the exposure, then the search: a few seconds once a first solve has stored the scale, longer the first time). Nothing moves. |
 | **Sync** | Tells the Drive it points at the solved position. |
+| **Set home from solve** | Use it after fine polar alignment (below), with tracking on: Go home, turn DEC 15-30° off home with N on the pad, Solve, then this. Shown only after a solve near home: both axes within 30° of home, DEC 15° or more off the pole on the N side, a correction under 5°, the mount tracking; northern sites only. Otherwise a line under the result says what to change. It moves the home you set by eye at the marks (after a confirm that shows by how much), so the RA limits and the meridian flip count from the true home, not only the pointing. Nothing moves. |
 | **Solve + GoTo again** | Reads the Drive's target, solves, syncs and goes to the target again, so it lands closer. |
-| **Use measured** | After a solve whose scale differs from the preset's: sets the camera lens focal length from the measured scale. |
-| Result | **RA**, **Dec** (of date), **Rotation** (camera angle, "mirrored" when flipped), **Scale** (″/px), **Fit error** (″), **Off from the mount** (RA and Dec, arc-minutes), and the Sync state. |
+| **Cancel** | Shown while a solve (or a polar run) goes: ends it. The mount bar's STOP ends it too. |
+| **Use measured** (Align > Advanced) | After a solve whose scale differs from the preset's by 1 to 30 %: sets the camera lens focal length from the measured scale. |
+| Result | **RA**, **Dec** (of date), **Rotation** (camera angle, "mirrored" when flipped), **Scale** (″/px), **Fit error** (″), **Off from the mount** (RA and Dec, arc-minutes), and the Sync (or Set home from solve) state. |
 
 A solve needs about **8 or more stars** in the frame. Tycho-2 has only 14 to 17 stars down to magnitude 12 in the ~1°
 field near the galactic poles, so pick a field with brighter stars (or the Milky Way) and a longer exposure if it says
@@ -169,40 +212,93 @@ field near the galactic poles, so pick a field with brighter stars (or the Milky
 
 ## Polar alignment by solving
 
-![Polar alignment](images/web-camera-polar.png)
+| Polar alignment | Automatic, running |
+| --- | --- |
+| ![Polar alignment](images/web-align-polar.png) | ![Automatic](images/web-align-polar-auto.png) |
 
-1. Point roughly at the pole region (any field with stars works), set the **RA turn** (default 60°, a bigger turn is
-   more accurate) and **Start**.
+Align > **Polar alignment**. The site and the phone's time are needed; the **RA turn** (default 60°, 15 to 90° either
+way, a bigger turn is more accurate) is under Align > Advanced.
+
+1. Point roughly at the pole region (any field with stars works) and press **Start**.
 2. The Link solves, turns RA, solves again and shows **"Raise/Lower ALT by x′"** and **"Turn AZ left/right by y′"**
    (as seen from behind the mount, facing the pole). If the turn would pass the RA limit it turns the other way, or says
    so (then GoTo nearer home first).
-3. Turn the knobs (or **Correct ALT**, which moves the ALT motor by the error, once per result), then **Solve again**.
-   Repeat until both are a few arc-minutes.
+3. Turn the knobs, or let the motors do it: **Correct ALT** and **Correct AZ** each move their axis by the error, once
+   per result, and wait until the motor has stopped (the AZ value is turned into AZ-axis arc-minutes, divided by
+   cos latitude). Then **Solve again**. Repeat until both are a few arc-minutes.
 
-Do not move DEC in between. The site and the phone's time are needed. Refraction is not counted (about 1′ at 40°).
+**Automatic** does steps 1 to 3 by itself: a polar run, then ALT and AZ together by the error and a fresh solve, round
+after round, until both errors are under 3′ (at most 5 rounds). The line shows "Automatic, round 2 of 5: Moving ALT and
+AZ…" and the advice line the last errors. It needs the ALT and AZ motors and a **tracking** mount (it says "the mount is
+not tracking" otherwise). It ends:
+
+- **done**: both under 3′;
+- **5 rounds did not bring both under 3′**: finish by hand (gear backlash on ALT/AZ is the usual cause);
+- **the error grew after a correction**: the error grew twice in a row; a motor may turn the wrong way (the AZ
+  direction is not yet checked under the sky: tell us, it is one constant in the Link);
+- on any STOP (the mount bar, the LCD's STOP, Stellarium), or when a client moves the mount ("a client moved or stopped
+  the mount meanwhile"); the motors are halted.
+
+Each card has its own **Cancel** while a run or a move goes (not red: it ends the job; the mount bar's STOP stops the
+mount too). Errors it may name besides the solve's own: the ALT or AZ motor is not fitted or its driver failed, the mount
+is moving, no position from the mount, a motor move did not end in time.
+
+Do not move DEC in between. Refraction is not counted (about 1′ at 40°). Correct AZ, Automatic and the drift
+correction below are tested on the host only so far, not under the sky.
 
 ## Autoguiding
 
-![Autoguiding](images/web-camera-guide.png)
+| Guide during the session | Guide settings (Advanced) |
+| --- | --- |
+| ![Autoguiding](images/web-camera-guide.png) | ![Guide settings](images/web-camera-guide-settings.png) |
+
+**Start guiding**, its status and graph sit under the imaging session (Guide during the session); the calibration, the
+source and the tuning are under Camera > **Advanced** (Guide settings). While a session is imaging, Start guiding
+guides from its frames; without a session it uses what **Guide from** under Advanced says (short exposures of its own by
+default).
 
 | Field | What it is |
 | --- | --- |
-| **Guide from** | **short exposures** (the guider's own; no live view meanwhile) or **imaging session frames** (one correction per frame). |
-| **Exposure** | Of the calibration and the short exposures, 0.1 to 10 s (default 2 s). |
-| **Calibrate** | Sends guide pulses (`:Mg`) in RA and DEC and measures how the star field moves (about 6 pulses, a minute): the camera angle, the px/s of each axis, a DEC backlash and the scale. |
-| **Start guiding** / **Stop guiding** | Starts correcting what drifts. Calibrate first. |
-| **Use as DEC backlash** | Stores the DEC backlash the calibration measured in the Drive's DEC Backlash setting (GoTos and jogs). It measures at most one 5 s pulse (about 38″ or 20 DEC steps on the stock gearing); a larger one shows as "over n steps": measure it by hand. |
+| **Start guiding** / **Cancel** | Starts correcting what drifts, or ends it: from the session's frames while a session is imaging, otherwise as Guide from says. Calibrate first. |
 | Status line | `Guiding on imaging session frames: offset 0.4 / -0.3 px, pulses RA 120 ms, DEC 0 ms, 9 stars.` |
 | **RMS** | The typical wobble of the star in arc-seconds, RA, DEC and total. Smaller is better. |
 | Graph | The star's offset over the last 60 frames: solid RA, dashed DEC, with the full scale. |
-| **Guide settings**: RA / DEC aggressiveness | How much of the error is corrected each time, 0 to 1 (default 0.7). |
-| **Min move (px)** | Offsets smaller than this are ignored, so the mount does not chase noise (default 0.2). |
-| **Max pulse (ms)** | The longest single correction, 20 to 9999 ms (default 2000). |
-| **DEC corrections** | Both directions, north only or south only (one direction can help with DEC backlash). |
+| **Correct the polar error from the guide drift** | Opt-in, off by default (below). |
+| Advanced: **Guide from** | For guiding without a running session: **short exposures** (the guider's own; no live view meanwhile) or **imaging session frames** (one correction per frame; waits for a session). |
+| Advanced: **Exposure** | Of the calibration and the short exposures, 0.1 to 10 s (default 2 s). |
+| Advanced: **Calibrate** | Sends guide pulses (`:Mg`) in RA and DEC and measures how the star field moves (about 6 pulses, a minute): the camera angle, the px/s of each axis, a DEC backlash and the scale. |
+| Advanced: RA / DEC aggressiveness | How much of the error is corrected each time, 0 to 1 (default 0.7). |
+| Advanced: **Min move (px)** | Offsets smaller than this are ignored, so the mount does not chase noise (default 0.2). |
+| Advanced: **Max pulse (ms)** | The longest single correction, 20 to 9999 ms (default 2000). |
+| Advanced: **DEC corrections** | Both directions, north only or south only (one direction can help with DEC backlash). |
+| Advanced: **Use as DEC backlash** | Stores the DEC backlash the calibration measured in the Drive's DEC Backlash setting (GoTos and jogs). It measures at most one 5 s pulse (about 38″ or 20 DEC steps on the stock gearing); a larger one shows as "over n steps": measure it by hand. |
 
 Calibrate near the declination you will image (the RA rate changes with cos dec) and again after turning the camera.
 Each DEC correction that reverses direction starts with the measured backlash extra (at most the max pulse).
 **Any STOP, GoTo, park, home, jog or tracking off ends guiding**, from the phone, Stellarium or the LCD.
+
+### Polar correction from the guide drift
+
+With **Correct the polar error from the guide drift** ticked (stored on the Link, off by default), the Link watches the
+slow DEC drift that the guider keeps cancelling while it guides (from the session's frames or its own), over windows of
+5 minutes and at least 20 frames. When the drift is clear (3 sigma, at least 1′ of implied error) it moves ALT and AZ a
+little **between frames**, never during one: the guider then re-centres the star with ordinary pulses and goes on. The
+line under it shows what it does ("measuring the drift (14 frames, 4 min)", "moving ALT/AZ"), how many corrections were
+made and how much of the 20′ is used.
+
+Limits:
+
+- **RA/DEC guiding fixes short-term errors**: periodic error, gear slop, wind. **ALT/AZ fixes the polar error**, which
+  causes the slow DEC drift and field rotation.
+- At most 2′ a correction (less at fine image scales, so the guider still finds the star) and **20′ until the Link
+  restarts**.
+- **Field rotation already in the frames is not undone**; the stack aligns it out.
+- It needs the ALT and AZ motors and the Drive's date and time (the hour angle comes from the Drive's clock and RA: sync
+  or home the mount first).
+- It turns itself off for the rest of the guiding run when the first window after a correction drifted more the same way
+  ("the error grew after a correction"), when a motor is missing, or without the Drive's clock or site. A correction
+  that does not end within 150 s halts the motors (tracking off) and ends guiding and the session.
+- Not yet tested under the sky; session.txt records each correction.
 
 ## Autofocus
 

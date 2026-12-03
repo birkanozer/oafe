@@ -536,7 +536,7 @@ const char *buildSource(int k, int doneN, uint32_t eta, uint8_t *buf, uint8_t *o
         s.doneN     = doneN;
         s.eta       = eta;
         tinfl_init(inf);
-        err = update::fetchUrl(url, buf, cfg::kCatChunk, s);
+        err = update::fetchUrl(url, buf, cfg::kCatChunk, s, "catalog");
         if (err && std::strcmp(err, "github") == 0)
             err = "server";  // another HTTP status from CDS or the mirror
         if (!err)

@@ -60,8 +60,7 @@ bash install.sh [options]
 2. **Questions** (Enter keeps the value in brackets): controller board (boards not tested on hardware warn), Link
    board, AZ and ALT motors fitted, focus on the camera module, motor directions, motor currents (mA peak), gears and
    steps (stock OAE unless you change them), LCD fitted and its languages (one or two of en, tr, fr, de, es; default
-   en + tr), MPU-6050 (only on boards with the I2C bus, and only with the LCD), site latitude/longitude (optional),
-   own WiFi name and password (default `OAFE-Link` / `oafe12345`: public, change it), a home WiFi the Link also
+   en + tr), site latitude/longitude (optional), own WiFi name and password (default `OAFE-Link` / `oafe12345`: public, change it), a home WiFi the Link also
    joins (optional). Passwords are typed without echo.
 3. **Config files.** It shows each change (`NAME: old -> new`; passwords only as `(set)` / `(changed)`), asks, backs
    up existing files (`<name>.bak-<date>`), then writes:
@@ -69,7 +68,9 @@ bash install.sh [options]
      then holds only the values that differ from it (`#undef NAME` + `#define NAME value`, in a block marked "Set by
      the installer"), so a later fix to the example still reaches your build. Nothing is written while every answer
      equals the example. Lines you add between the `#include` and the block stay. An older full copy of the example is
-     offered a conversion (your own edits are carried over, the old file backed up); unattended runs keep it as it is.
+     offered a conversion (your own edits are carried over, the old file backed up); unattended runs keep it as it is. Options retired in
+     v0.19 (`USE_GYRO_LEVEL`, the MPU-6050 level) are removed from a local file it writes, and an answers file
+     (`--config`) from an older installer may still hold `"mpu6050"`: it is ignored.
    - `firmware/link/include/Configuration_bridge_local.hpp`: only the values that differ from
      `Configuration_bridge.hpp`; other lines you added stay. Holds the WiFi passwords (mode 600 on macOS/Linux).
    - `install-answers.json`: your answers without the passwords, the defaults of the next run.
@@ -108,7 +109,7 @@ Any subset; the rest take their defaults. Booleans are `true`/`false`, languages
   "ra_current_ma": 1000, "dec_current_ma": 1000, "az_current_ma": 230, "alt_current_ma": 230,
   "ra_stepper_spr": "(200 * 9)", "ra_wheel_circumference": "704.97f", "dec_stepper_spr": "(200 * 50 * 4.5f)",
   "az_stepper_spr": "2048", "alt_stepper_spr": "2048",
-  "lcd": true, "lcd_langs": ["en", "tr"], "mpu6050": true,
+  "lcd": true, "lcd_langs": ["en", "tr"],
   "lat": 41.0, "lon": 29.0,
   "ap_ssid": "OAFE-Link", "ap_pass": "change-me-please",
   "home_ssid": "", "home_pass": ""

@@ -90,6 +90,12 @@ constexpr int kGuideCalMs          = 5000;    // calibration pulse per step (abo
 constexpr float kGuideCalMinPx     = 6;       // calibration fails when an axis moved less than this per step
 constexpr uint8_t kGuideMaxFails   = 5;       // frames in a row without the star before guiding stops ("lost")
 constexpr float kGuideJumpPx       = 8;       // a match of fewer than 3 stars counts only this close to the last offset
+// Re-centring after a polar nudge (core/Guide): a match of fewer than 3 stars counts only within this many px plus this
+// share of the move the calibration predicts for the pulses sent since the last counted frame; it ends "lost" when the
+// star is not back near the reference within kGuideRecentreFrames frames.
+constexpr float kGuideRecentreTolPx    = 3;
+constexpr float kGuideRecentreTolShare = 0.3f;
+constexpr int kGuideRecentreFrames     = 30;
 constexpr float kGuideMaxPx        = 200;     // an offset beyond this is a false match
 constexpr float kGuideMaxOverlap   = 0.25f;   // a frame counts while guiding when a pulse covered at most this share of it
 constexpr uint32_t kGuideSettleMs  = 300;     // added to every pulse's end before frames count (Robin loop, gear)
@@ -98,6 +104,17 @@ constexpr double kGuideLoopExp     = 2.0;     // standalone loop exposure (s) an
 constexpr int kGuideLoopGain       = 16;
 constexpr double kGuideExpMin      = 0.1;     // standalone loop exposure range, s
 constexpr double kGuideExpMax      = 10;
+// Polar correction from the guide log's DEC drift (opt-in "polarFix", core/Guide drift*): a fit over each window, a
+// nudge of ALT/AZ between frames when the drift says the axis is off by at least kGuideDriftMinArcmin (and the slope
+// stands kGuideDriftSigmas standard errors clear of zero), each nudge at most kGuideNudgeMaxArcmin, all nudges of a
+// Link boot (a night) at most kGuideNudgeNightArcmin. Host-tested only, not bench-verified.
+constexpr uint32_t kGuideDriftWindowMs   = 300000;  // one fit per 5 min of guiding
+constexpr int kGuideDriftMinSamples      = 20;      // counted frames in a window before it is fitted
+constexpr double kGuideDriftMinArcmin    = 1.0;
+constexpr double kGuideDriftSigmas       = 3.0;
+constexpr double kGuideNudgeMaxArcmin    = 2.0;
+constexpr double kGuideNudgeNightArcmin  = 20.0;
+constexpr uint32_t kGuideNudgeHoldMs     = 150000;  // the camera waits at most this for a nudge (move + settle)
 // ---- Planes (net/Planes, core/Planes, core/PlaneTrack): ADS-B through the bridge's internet (a joined hotspot) ----
 // Off for now (BACKLOG "Re-enable planes"): with OAFE_PLANES 0 the bridge makes no ADS-B request at all, its plane
 // routes answer 404 {"ok":false,"error":"disabled"}, no task starts, no track can run, and GET /api/info says
@@ -151,6 +168,12 @@ constexpr float kRaPhysicalLimitH = OAFE_RA_PHYSICAL_LIMIT_H;  // the firmware's
 constexpr float kPolarLimitGuardH = 0.5f;  // the polar RA turn ends at least this far inside it (else the other way)
 constexpr double kSolveSyncMoveArcmin = 5;   // Sync refuses ("moved") when the mount moved more since the solve
 constexpr double kPolarAltMaxArcmin   = 120; // Correct ALT moves at most this far in one go
+constexpr double kPolarAzMaxArcmin    = 120; // Correct AZ turns the AZ axis at most this far in one go
+// The automatic polar loop (POST {"polar":true,"auto":true}): Correct ALT + AZ and solve again until both errors are
+// under the target, at most this many corrections, and it stops when the total error grew twice in a row (core/Solve
+// polarLoopNext). Host-tested only, not bench-verified (nor is the :MAZ sign, core/Solve kMazRightSign).
+constexpr double kPolarLoopTargetArcmin = 3;
+constexpr int kPolarLoopRounds          = 5;
 constexpr uint32_t kSolveSessionAgeMs = 600000;  // "source":"session": a last frame older than this is refused ("noframe")
 
 // ---- microSD (SDMMC 1-bit; pins from the board file) ----
@@ -177,8 +200,8 @@ constexpr uint32_t kStaTimeoutMs     = 20000;         // Own WiFi Auto: the acce
 constexpr uint8_t kMaxSavedNets      = 5;             // saved phone hotspots; can grow (lowering it empties a longer stored list)
 constexpr uint32_t kJoinTimeoutMs    = 10000;         // one saved hotspot's join (association + DHCP) before the next is tried
 constexpr uint32_t kScanRetryMs      = 10000;         // gap between hotspot scans while nothing is joined and the access point is down
-// Auto-join while the access point is up (On, Auto after its fallback): only while it has no clients and nothing is
-// joined; strongest saved network first.
+// Auto-join while the access point is up (On, Auto after its fallback): only while nothing is joined (On: and the access
+// point has no clients; Auto's fallback access point is searched with clients too); strongest saved network first.
 constexpr uint32_t kAutoJoinFirstMs   = 10000;   // first scan this long after the access point comes up or its last client leaves
 constexpr uint32_t kAutoJoinScanMs    = 60000;   // gap between the later scans
 constexpr int16_t kAutoJoinMinRssi    = -80;     // dBm: a saved network seen weaker than this is not tried
@@ -228,6 +251,7 @@ inline constexpr const uint8_t (&kReleasePubKey)[32] = oafe::kReleasePubKey;
 constexpr const char *kReleaseRepo = OAFE_RELEASE_REPO;  // GitHub owner/repo whose releases the bridge installs (rename to oafe later, with HOP_URL)
 constexpr const char *kReleaseAsset = "bridge-firmware.bin";    // release asset name; its signature is <name>.sig
 constexpr uint32_t kGhTimeoutMs    = 15000;   // one HTTPS request (connect, headers, a read) to GitHub
+constexpr uint32_t kGhRetryPauseMs = 2000;    // before a failed connection is tried once more
 constexpr uint32_t kGhStackBytes   = 12288;   // the download task (TLS handshake)
 // Outbound HTTPS (net/TlsMem): mbedTLS allocations of kTlsPsramFrom bytes or more come from PSRAM first (the two
 // ~17 KB record buffers, certificates, the handshake), smaller ones from internal RAM first; each falls back to the
@@ -273,7 +297,7 @@ constexpr uint8_t kSlots         = 16;    // per-client ring (refusals and silen
 // ---- :XN status polls to the Robin ----
 constexpr uint32_t kXnPollPeriodMs = 1000;   // one M, I, N, G cycle (one command slot every quarter of this)
 constexpr uint32_t kXnRefreshMs    = 10000;  // I (IP) and N (SSID) are resent at least this often even when unchanged
-// :XU# poll: the Robin's motion state (GoTo, jog, manual slew, home, level run) gates updates and WiFi scans.
+// :XU# poll: the Robin's motion state (GoTo, jog, manual slew, home) gates updates and WiFi scans.
 constexpr uint32_t kXuPollMs    = 1000;
 constexpr uint8_t kXuMisses     = 3;      // unanswered polls in a row (no Robin) before...
 constexpr uint32_t kXuBackoffMs = 10000;  // ...the poll pauses this long

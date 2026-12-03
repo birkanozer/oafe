@@ -25,12 +25,10 @@
 #define NORTHERN_HEMISPHERE 1   // 1 north, 0 south
 
 // ════ Display, sensors ══════════════════════════════════════════════════════
-// No MPU-6050: the V1.2 has no free I2C bus (PB6/PB7 carry the LCD), so auto-level and RA home are off. Settings are
-// stored in flash emulation (no EEPROM chip on this board).
+// Settings are stored in flash emulation (no EEPROM chip on this board; PB6/PB7 carry the LCD).
 #define DISPLAY_TYPE      DISPLAY_TYPE_NONE
 #define INFO_DISPLAY_TYPE INFO_DISPLAY_TYPE_NONE
 #define USE_GPS           0
-#define USE_GYRO_LEVEL    0
 
 // ════ Axes and drivers ══════════════════════════════════════════════════════
 #define RA_STEPPER_TYPE    STEPPER_TYPE_ENABLED   // X socket

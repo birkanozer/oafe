@@ -40,14 +40,19 @@ enum class Kind : uint8_t
     Session,
     Polar,
     PolarAgain,
+    PolarAuto,
     Alt,
+    Az,
     Sync,
+    Nudge,  // the guider's polar nudge (hw/Guide): ALT/AZ between frames, nothing in the solve status but `solved`
 };
 struct Job
 {
     Kind kind;
     SolveRequest req;
     uint32_t postMs;  // millis() at the POST: the phone time plus the time since
+    DriftNudge nudge;  // Nudge: the guider's window (core/Guide driftNudge splits it into ALT and AZ)
+    uint32_t iv;       // Alt, Az, Nudge: Arbiter::interventions when queued (a client's move since refuses the move)
 };
 
 // ---- Shared state (lock) ----
@@ -459,8 +464,9 @@ void publishPolar(double angle)
     st.polarAlt   = e.alt;
     st.polarAz    = e.az;
     st.polarAngle = angle;
-    ++st.polarRun;  // a new result: Correct ALT may go once for it
+    ++st.polarRun;  // a new result: Correct ALT and Correct AZ may go once each for it
     st.altDone = false;
+    st.azDone  = false;
     portEXIT_CRITICAL(&lock);
     blog::printf("polar: axis %.1f' %s, %.1f' %s (RA turned %.1f deg)\n", std::fabs(e.alt),
                   e.alt > 0 ? "high" : "low", std::fabs(e.az), e.az > 0 ? "right" : "left", angle);
@@ -478,9 +484,55 @@ void setTurning(bool on)
     portEXIT_CRITICAL(&lock);
 }
 
+// After a move this task started (the RA turn, an ALT/AZ correction): the mount state from the Link's one :XU# poll,
+// each read judged by core MoveWait (back in the state `before` it, -1: idle or tracking; tracking -> idle twice is the
+// LCD's STOP). Fails "stopped" (a stop, the LCD's STOP) or "move" (cfg::kPolarMoveMs). The caller owes the halt.
+const char *waitStill(int before)
+{
+    const uint32_t t0 = millis();
+    MoveWait w{before, cfg::kPolarMoveMs};
+    char r[96];
+    for (;;)
+    {
+        if (stopped())
+            return "stopped";
+        vTaskDelay(pdMS_TO_TICKS(500));
+        int state       = -1;
+        const bool read = readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), state);
+        switch (w.step(read, state, millis() - t0))
+        {
+            case MoveWaitStep::Done: return nullptr;
+            case MoveWaitStep::Timeout: return "move";
+            case MoveWaitStep::Stopped:
+                blog::printf("polar: tracking went off during the move (LCD STOP)\n");
+                return "stopped";
+            case MoveWaitStep::Wait: break;
+        }
+    }
+}
+
+// A client's move or STOP since the snapshot `iv` (Arbiter::interventions, noted by the loop every pass).
+bool movedSince(uint32_t iv)
+{
+    portENTER_CRITICAL(&lock);
+    const bool m = interv != iv;
+    portEXIT_CRITICAL(&lock);
+    return m;
+}
+uint32_t intervNow()
+{
+    portENTER_CRITICAL(&lock);
+    const uint32_t n = interv;
+    portEXIT_CRITICAL(&lock);
+    return n;
+}
+
+const char *halt(const char *why);
+
 // RA turns by `angle` degrees through the arbiter (or the other way when that one would pass the RA limit); back when
-// the mount is idle or tracking again.
-const char *turnRa(double angle, double lat)
+// the mount is back in its state `before` it (waitStill; -1: idle or tracking). The Drive resumes tracking after a step
+// move begun while tracking (Mount::moveStepperBy), so tracking -> idle meanwhile is the LCD's STOP.
+const char *turnRa(double angle, double lat, int before)
 {
     char r[96], cmd[32];
     double spd = 0, trkSpeed = 0;
@@ -510,31 +562,154 @@ const char *turnRa(double angle, double lat)
         return "stopped";
     std::snprintf(cmd, sizeof(cmd), ":MXr%ld#", std::lround(use * spd));
     // Any end but the normal one halts the turn at once: the loop writes :Q# (takeStop), outside the idle gate.
-    auto halt = [](const char *why) {
-        portENTER_CRITICAL(&lock);
-        link.haltTurn();  // once: nothing when a stop() already owed it
-        portEXIT_CRITICAL(&lock);
-        return why;
-    };
     setTurning(true);  // from here a stop() owes the halt too
     if (!command(cmd, r, sizeof(r)) || std::strcmp(r, "1") != 0)
         return halt(stopped() ? "stopped" : "move");
-    const uint32_t t0 = millis();
-    int idleReads     = 0;
-    while (idleReads < 2)
-    {
-        if (stopped())
-            return halt("stopped");
-        if (millis() - t0 > cfg::kPolarMoveMs)
-            return halt("move");
-        vTaskDelay(pdMS_TO_TICKS(500));
-        int state = -1;
-        if (readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), state))
-            idleReads = (state == 0 || state == 1) && millis() - t0 > 1500 ? idleReads + 1 : 0;
-    }
+    if (const char *e = waitStill(before))
+        return halt(e);
     setTurning(false);
     vTaskDelay(pdMS_TO_TICKS(cfg::kPolarSettleMs));
     return nullptr;
+}
+
+// The halt owed by a move this task started (setTurning(true) before it): once, on any end but the normal one.
+const char *halt(const char *why)
+{
+    portENTER_CRITICAL(&lock);
+    link.haltTurn();  // once: nothing when a stop() already owed it
+    portEXIT_CRITICAL(&lock);
+    return why;
+}
+
+// The ALT and AZ motors take out (part of) a polar error: a fresh :XU# and the gate (core altAzGate: a client's move
+// since `iv`, a missing motor or clock, the mount's state as `ask` needs it), then :MAL and :MAZ (both silent: a "no
+// reply" is the normal end), then the wait until they stopped. A stop, a timeout or an LCD STOP ends it with the halt
+// (:Q#). `sent`: something went to the Drive. A Drive without the LCD UI (:XU# "#") gets "nomount".
+const char *moveAltAz(double altErr, double azErr, double lat, const AltAzAsk &ask, uint32_t iv, bool &sent)
+{
+    char r[96], mal[24] = "", maz[24] = "";
+    sent = false;
+    XuMotors xu{};
+    if (!readXu(r, sizeof(r)) || !lxParseXuMotors(r, std::strlen(r), xu))
+        return stopped() ? "stopped" : "nomount";
+    if (const char *why = altAzGate(xu, ask, movedSince(iv)))
+        return why;
+    const bool doAlt = ask.alt && lxBuildMal(altErr, cfg::kPolarAltMaxArcmin, mal, sizeof(mal)) > 0;
+    const bool doAz  = ask.az && lxBuildMaz(azErr, lat, cfg::kPolarAzMaxArcmin, maz, sizeof(maz)) > 0;
+    if (stopped())  // a STOP since: no move (SolveLink refuses it too)
+        return "stopped";
+    setTurning(true);  // from here a stop() owes the halt too
+    sent = doAlt || doAz;
+    if (doAlt)
+        command(mal, r, sizeof(r));
+    if (doAz)
+        command(maz, r, sizeof(r));
+    blog::printf("polar: %s %s\n", mal, maz);
+    if (const char *e = stopped() ? "stopped" : waitStill(xu.state))
+        return halt(e);
+    setTurning(false);
+    vTaskDelay(pdMS_TO_TICKS(cfg::kPolarSettleMs));
+    return nullptr;
+}
+
+// One more solve after the mount moved (knobs, ALT/AZ motors; DEC must not): the axis follows the frame.
+const char *refresh(const Job &j)
+{
+    RaDec now{};
+    double rot = 0, jd = 0;
+    setPolarStep(6);
+    const char *e = solveOnce(j, now, rot, jd);
+    if (e)
+        return e;
+    const Orient o = solveOrient(now, rot, lstOf(jd, j.req.lon));
+    polarFollow(lastOrient, o, axis);
+    lastOrient = o;
+    publishPolar(polarTurn);
+    return nullptr;
+}
+
+// The axis from scratch: solve, turn RA, solve again.
+const char *measure(const Job &j)
+{
+    RaDec now{};
+    double rot = 0, jd = 0;
+    axisKnown = false;
+    setPolarStep(1);
+    const char *e = solveOnce(j, now, rot, jd);
+    if (e)
+        return e;
+    const Orient o1 = solveOrient(now, rot, lstOf(jd, j.req.lon));
+    setPolarStep(2);
+    setState(SolveState::Moving);
+    char r[96];
+    int before = -1;  // the mount state before the RA turn (waitStill); unknown: idle or tracking
+    if (!(readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), before) && (before == 0 || before == 1)))
+        before = -1;
+    if ((e = turnRa(j.req.angle, j.req.lat, before)) != nullptr)
+        return e;
+    setPolarStep(3);
+    if ((e = solveOnce(j, now, rot, jd)) != nullptr)
+        return e;
+    const Orient o2 = solveOrient(now, rot, lstOf(jd, j.req.lon));
+    double angle    = 0;
+    if (!polarAxis(o1, o2, j.req.lat, axis, angle))
+        return "noaxis";
+    axisKnown  = true;
+    lastOrient = o2;
+    polarTurn  = angle;
+    publishPolar(angle);
+    return nullptr;
+}
+
+// The automatic loop: the axis, then rounds of Correct ALT + AZ and a refresh until both errors are under
+// cfg::kPolarLoopTargetArcmin, cfg::kPolarLoopRounds rounds, or the error grew twice in a row (core polarLoopNext).
+// DEC never moves. It needs a tracking mount: the LCD's STOP is stopAll (tracking off), so it shows at the gate before
+// every move ("stopped"), wherever it came (exposure, solve, settle); the Link's own moves keep tracking (Mount::moveBy,
+// moveStepperBy). A client's move or STOP since the start ends it ("moved"): it would spoil the axis.
+const char *autoLoop(const Job &j)
+{
+    const uint32_t iv = intervNow();
+    char r[96];
+    XuMotors xu{};
+    if (!readXu(r, sizeof(r)) || !lxParseXuMotors(r, std::strlen(r), xu))
+        return stopped() ? "stopped" : "nomount";
+    if (xu.state != 1)
+        return xu.state == 0 ? "notracking" : "busy";
+    const char *e = measure(j);
+    PolarLoop loop{};
+    while (!e)
+    {
+        if (movedSince(iv))
+            return "moved";
+        const PolarError pe = polarError(axis, siteLat);
+        const PolarLoopStep next = polarLoopNext(loop, pe, cfg::kPolarLoopTargetArcmin, cfg::kPolarLoopRounds);
+        blog::printf("polar loop: round %d, ALT %.1f' AZ %.1f': %s\n", loop.round, pe.alt, pe.az,
+                      next == PolarLoopStep::Done        ? "done"
+                      : next == PolarLoopStep::Correct   ? "correct"
+                      : next == PolarLoopStep::Rounds    ? "rounds"
+                                                         : "diverging");
+        if (next == PolarLoopStep::Done)
+            return nullptr;
+        if (next != PolarLoopStep::Correct)
+            return next == PolarLoopStep::Rounds ? "rounds" : "diverging";
+        portENTER_CRITICAL(&lock);
+        st.autoRound = loop.round;
+        st.polarStep = 7;
+        st.state     = SolveState::Moving;
+        portEXIT_CRITICAL(&lock);
+        bool sent = false;
+        e         = moveAltAz(pe.alt, pe.az, siteLat, AltAzAsk{true, true, true, true, false}, iv, sent);
+        if (sent)
+        {
+            portENTER_CRITICAL(&lock);
+            st.altDone = st.azDone = true;  // this result is used
+            st.solved = st.hasMount = false;  // the mount moved: no Sync to the last solve
+            portEXIT_CRITICAL(&lock);
+        }
+        if (!e)
+            e = refresh(j);
+    }
+    return e;
 }
 
 void runPolar(const Job &j)
@@ -542,58 +717,17 @@ void runPolar(const Job &j)
     siteLat = j.req.lat;
     portENTER_CRITICAL(&lock);
     st.polar = true;
-    if (j.kind == Kind::Polar)
+    if (j.kind != Kind::PolarAgain)
         st.polarKnown = false;
     portEXIT_CRITICAL(&lock);
-    RaDec now{};
-    double rot = 0, jd = 0;
     if (j.kind == Kind::PolarAgain)
     {
-        setPolarStep(6);
-        const char *e = solveOnce(j, now, rot, jd);
-        if (e)
-        {
-            setPolarStep(4);  // the axis from before stays shown
-            setState(SolveState::Failed, e);
-            return;
-        }
-        const Orient o = solveOrient(now, rot, lstOf(jd, j.req.lon));
-        polarFollow(lastOrient, o, axis);
-        lastOrient = o;
-        publishPolar(polarTurn);
-        setPolarStep(4);
-        setState(SolveState::Done);
+        const char *e = refresh(j);
+        setPolarStep(4);  // on a failure the axis from before stays shown
+        setState(e ? SolveState::Failed : SolveState::Done, e);
         return;
     }
-    axisKnown = false;
-    setPolarStep(1);
-    const char *e = solveOnce(j, now, rot, jd);
-    if (!e)
-    {
-        const Orient o1 = solveOrient(now, rot, lstOf(jd, j.req.lon));
-        setPolarStep(2);
-        setState(SolveState::Moving);
-        e = turnRa(j.req.angle, j.req.lat);
-        if (!e)
-        {
-            setPolarStep(3);
-            e = solveOnce(j, now, rot, jd);
-        }
-        if (!e)
-        {
-            const Orient o2 = solveOrient(now, rot, lstOf(jd, j.req.lon));
-            double angle    = 0;
-            if (!polarAxis(o1, o2, j.req.lat, axis, angle))
-                e = "noaxis";
-            else
-            {
-                axisKnown  = true;
-                lastOrient = o2;
-                polarTurn = angle;
-                publishPolar(angle);
-            }
-        }
-    }
+    const char *e = j.kind == Kind::PolarAuto ? autoLoop(j) : measure(j);
     setPolarStep(e ? 5 : 4);
     setState(e ? SolveState::Failed : SolveState::Done, e);
 }
@@ -616,7 +750,8 @@ const char *syncStale()
     return syncMountMoved(at, m, (millis() - atMs) / 1000.0, cfg::kSolveSyncMoveArcmin) ? "moved" : nullptr;
 }
 
-void runSync()
+// home: set home from the solve instead (the Drive's :XHS moves its step counters; core/Solve homeFixVerdict).
+void runSync(bool home)
 {
     char sr[24], sd[24], r[64];
     if (const char *why = syncStale())
@@ -627,6 +762,26 @@ void runSync()
         st.syncError = why;
         if (std::strcmp(why, "moved") == 0)
             st.solved = st.hasMount = false;  // stale for good
+        portEXIT_CRITICAL(&lock);
+        return;
+    }
+    if (home)
+    {
+        char xhs[32];
+        const bool got = lxBuildHomeFix(lastNow.ra, lastNow.dec, xhs, sizeof(xhs)) > 0 && command(xhs, r, sizeof(r));
+        // A reply is the Drive's verdict even if a STOP came after it (the home moved then); no reply: stopped or none.
+        const char *why = got ? homeFixVerdict(r, std::strlen(r)) : stopped() ? "stopped" : "nohome";
+        blog::printf("solve: set home from %s %s\n", xhs, why ? why : "done");
+        portENTER_CRITICAL(&lock);
+        st.sync      = why ? SyncState::Failed : SyncState::Ok;
+        st.syncError = why;
+        if (!why)
+        {
+            st.hasMount = false;
+            st.dRa = st.dDec = 0;
+            solvedMount = lastNow;  // the mount reads the solve now: a Sync after it is not "moved"
+            solvedMs    = millis();
+        }
         portEXIT_CRITICAL(&lock);
         return;
     }
@@ -643,25 +798,63 @@ void runSync()
     {
         st.hasMount = false;
         st.dRa = st.dDec = 0;
+        solvedMount = lastNow;  // the mount reads the solve now: a Set home from solve after it is not "moved"
+        solvedMs    = millis();
     }
     portEXIT_CRITICAL(&lock);
 }
 
-// Correct ALT once (postSolve checked the result): the firmware's :MAL is silent, so a "no reply" is the normal end.
-void runAlt()
+// Correct ALT or AZ once (postSolve checked the result): the motor moves by the polar result's error, then it waits
+// until the motor stopped (moveAltAz). A refusal that sent nothing gives the result back (altDone / azDone false).
+void runCorrect(bool alt, uint32_t iv)
 {
-    char mal[24] = "", r[8];
     portENTER_CRITICAL(&lock);
-    const double alt = st.polarAlt;
+    const double a = st.polarAlt, z = st.polarAz;
     portEXIT_CRITICAL(&lock);
-    if (lxBuildMal(alt, cfg::kPolarAltMaxArcmin, mal, sizeof(mal)) > 0)
-        command(mal, r, sizeof(r));
-    const bool sent = !stopped();
-    blog::printf("polar: correct ALT %s %s\n", mal, sent ? "sent" : "stopped");
+    AltAzAsk ask{};
+    ask.alt       = alt;
+    ask.az        = !alt;
+    bool sent     = false;
+    const char *e = moveAltAz(a, z, siteLat, ask, iv, sent);
     portENTER_CRITICAL(&lock);
-    st.solved = st.hasMount = false;  // the mount moved: no Sync to the last solve
+    if (sent)
+        st.solved = st.hasMount = false;  // the mount moved: no Sync to the last solve
+    else
+        (alt ? st.altDone : st.azDone) = false;
     portEXIT_CRITICAL(&lock);
-    setState(sent ? SolveState::Done : SolveState::Failed, sent ? nullptr : "stopped");
+    blog::printf("polar: correct %s %s\n", alt ? "ALT" : "AZ", e ? e : "done");
+    setState(e ? SolveState::Failed : SolveState::Done, e);
+}
+
+// The guider's nudge (hw/Guide): refused when guiding ended or a client moved the mount since it was queued; the hour
+// angle and latitude from the Drive (:XGL# LST, :GR# RA, :Gt#), the split into ALT and AZ (core driftNudge), the move
+// only while the mount tracks with its clock set. The result goes back to the guider.
+void runNudge(const Job &j)
+{
+    char r[64];
+    double lst = 0, ra = 0, lat = 0, ha = 0;
+    PolarError m{};
+    bool sent     = false;
+    const char *e = nullptr;
+    if (!guide::running())
+        e = "stopped";
+    else if (movedSince(j.iv))
+        e = "moved";
+    else if (!(command(":XGL#", r, sizeof(r)) && lxParseCompactHms(r, std::strlen(r), lst) && command(":GR#", r, sizeof(r)) &&
+               lxParseRa(r, std::strlen(r), ra) && command(":Gt#", r, sizeof(r)) && lxParseDec(r, std::strlen(r), lat)))
+        e = stopped() ? "stopped" : "nosite";
+    else
+    {
+        m = driftNudge(j.nudge, lst, ra, millis(), lat, ha);
+        e = moveAltAz(m.alt, m.az, lat, AltAzAsk{true, true, true, true, true}, j.iv, sent);
+    }
+    if (sent)
+    {
+        portENTER_CRITICAL(&lock);
+        st.solved = st.hasMount = false;  // the mount moved: no Sync to the last solve
+        portEXIT_CRITICAL(&lock);
+    }
+    guide::nudgeDone(e, sent, m, ha);
 }
 
 void run(void *)
@@ -677,10 +870,12 @@ void run(void *)
         if (!have)
             continue;
         if (j.kind == Kind::Sync)
-            runSync();
-        else if (j.kind == Kind::Alt)
-            runAlt();
-        else if (j.kind == Kind::Polar || j.kind == Kind::PolarAgain)
+            runSync(j.req.home);
+        else if (j.kind == Kind::Alt || j.kind == Kind::Az)
+            runCorrect(j.kind == Kind::Alt, j.iv);
+        else if (j.kind == Kind::Nudge)
+            runNudge(j);
+        else if (j.kind == Kind::Polar || j.kind == Kind::PolarAgain || j.kind == Kind::PolarAuto)
             runPolar(j);
         else
         {
@@ -692,7 +887,7 @@ void run(void *)
             const char *e = solveOnce(j, now, rot, jd);
             setState(e ? SolveState::Failed : SolveState::Done, e);
         }
-        if (j.kind != Kind::Sync && j.kind != Kind::Alt)
+        if (j.kind != Kind::Sync && j.kind != Kind::Alt && j.kind != Kind::Az && j.kind != Kind::Nudge)
             mem::log("solve end");
         portENTER_CRITICAL(&lock);
         running = false;
@@ -717,14 +912,16 @@ bool queue(const Job &j)
             st.sync      = SyncState::Busy;
             st.syncError = nullptr;
         }
-        else if (j.kind == Kind::Alt)
+        else if (j.kind == Kind::Alt || j.kind == Kind::Az)
         {
-            st.state   = SolveState::Moving;
-            st.error   = nullptr;
-            st.altDone = true;  // once per polar result (postSolve checked it is the current one)
+            st.state = SolveState::Moving;
+            st.error = nullptr;
+            (j.kind == Kind::Alt ? st.altDone : st.azDone) = true;  // once per polar result (postSolve checked it)
         }
-        else
+        else if (j.kind != Kind::Nudge)  // a nudge leaves the status as it is
         {
+            st.autoRound  = 0;
+            st.autoRounds = j.kind == Kind::PolarAuto ? cfg::kPolarLoopRounds : 0;
             st.state    = j.kind == Kind::Session ? SolveState::Solving : SolveState::Exposing;
             st.error    = nullptr;
             st.stars    = 0;
@@ -788,6 +985,17 @@ void stop()
 bool stopRequested()
 {
     return stopped();
+}
+
+bool nudge(const DriftNudge &n)
+{
+    Job j{};
+    j.kind      = Kind::Nudge;
+    j.nudge     = n;
+    j.nudge.cap = std::fmin(n.cap, cfg::kGuideNudgeMaxArcmin);  // never more than a nudge, whoever asks
+    j.iv        = intervNow();
+    j.postMs    = millis();
+    return task && queue(j);
 }
 
 bool takeStop()
@@ -935,12 +1143,19 @@ esp_err_t postSolve(httpd_req_t *req)
     case SolvePost::PolarAgain:
         j.kind = Kind::PolarAgain;
         break;
+    case SolvePost::PolarAuto:
+        j.kind = Kind::PolarAuto;
+        break;
     case SolvePost::Alt:
         j.kind = Kind::Alt;
         break;
+    case SolvePost::Az:
+        j.kind = Kind::Az;
+        break;
     }
-    // A plane track owns the mount; a polar run's RA turn or the ALT motor would also break guiding.
-    const bool polar = j.kind == Kind::Polar || j.kind == Kind::PolarAgain || j.kind == Kind::Alt;
+    // A plane track owns the mount; a polar run's RA turn or the ALT/AZ motors would also break guiding.
+    const bool polar = j.kind == Kind::Polar || j.kind == Kind::PolarAgain || j.kind == Kind::PolarAuto ||
+                       j.kind == Kind::Alt || j.kind == Kind::Az;
     if (busy() || planes::tracking() || (polar && guide::running()))
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     if (j.kind == Kind::Sync)
@@ -951,11 +1166,13 @@ esp_err_t postSolve(httpd_req_t *req)
         if (!solved)
             return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"nosolve\"}");
     }
-    else if (j.kind == Kind::Alt)
+    else if (j.kind == Kind::Alt || j.kind == Kind::Az)
     {
+        const bool alt = j.kind == Kind::Alt;
         portENTER_CRITICAL(&lock);
-        const char *why = polarAltVerdict(st.polarKnown, st.polarRun, st.altDone, j.req.run);
+        const char *why = polarAltVerdict(st.polarKnown, st.polarRun, alt ? st.altDone : st.azDone, j.req.run, !alt);
         portEXIT_CRITICAL(&lock);
+        j.iv = intervNow();
         if (why)
         {
             char reply[48];

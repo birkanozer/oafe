@@ -1,7 +1,7 @@
 // Settings > Setup (clock, site through the GitHub Pages hop or typed, Polar alt) and the firmware settings rows (:XC).
 import { t, getLang, TEXT } from "./text.js";
 import { link, send } from "./lx.js";
-import { $, S, L, on, emit, ask, el, fillGrid, fmtDeg } from "./ui.js";
+import { $, S, on, emit, ask, el, fillGrid, fmtDeg } from "./ui.js";
 import { pad } from "./astro.js";
 
 // The location hop (pages/loc.html, design section 8). Only messages from this origin, from the window we opened, count.
@@ -185,7 +185,8 @@ function rowWords(r) {
   };
 }
 function renderRows() {
-  for (const [g, box] of [["S", "rowsS"], ["N", "rowsN"], ["L", "rowsL"], ["M", "rowsM"]])
+  $("rowsNone").hidden = S.rows.length > 0; // the Mount tab without a link (rows load on link up)
+  for (const [g, box] of [["S", "rowsS"], ["N", "rowsN"], ["M", "rowsM"]]) // group L: the retired level rows, not shown
     $(box).replaceChildren(...S.rows.filter((r) => r.group === g).map((r) => {
       let input;
       if (r.type === "I") {
@@ -207,73 +208,14 @@ async function setRow(r, input) {
   const back = parseInt(await send(":XCG" + r.id + "#"), 10);
   if (!isNaN(back)) r.value = back;
   input.value = r.type === "I" ? (r.value / k).toFixed(r.dec) : r.value;
-  $({ N: "netMsg", L: "lvMsg", M: "motMsg" }[r.group] || "rowsMsg").textContent = ok ? t("savedRow") : t("refusedRow", r.min / k, r.max / k);
+  $({ N: "netMsg", M: "motMsg" }[r.group] || "rowsMsg").textContent = ok ? t("savedRow") : t("refusedRow", r.min / k, r.max / k);
   emit("rows");
 }
-
-// ---- Level: the MPU-6050 on the RA housing (:XLGS#, :XLR#, :XLA#, :XLH#, :XLD#, :XLC<alt>#, :XLCD#,
-// docs/lx200-extensions.md); the optional DEC sensor adds decSensor and dec (absent from older firmware: 0) ----
-let lv = null; // {sensor, alt, ra, temp, run, result, decSensor, dec} from the last :XLGS#
-async function pollLevel() {
-  if (S.page !== "settings" || sub !== "setup" || !link.up) return;
-  const f = ((await send(":XLGS#")) || "").split(",");
-  lv = f.length >= 6 ? { sensor: +f[0], alt: +f[1], ra: +f[2], temp: +f[3], run: +f[4], result: +f[5],
-    decSensor: +(f[6] || 0), dec: +(f[7] || 0) } : null;
-  renderLevel();
-}
-function renderLevel() {
-  const ok = !!lv && lv.sensor === 1, s = S.site;
-  const word = !lv ? "-" : lv.run ? t("lvRuns")[lv.run] : t("lvRes")[lv.result] || "-";
-  fillGrid($("lvGrid"), [
-    [t("lvSensor"), lv ? t("lvSensors")[lv.sensor] || "-" : "-", "help_lvSensor"],
-    [t("lvPolarNow"), ok ? fmtDeg(lv.alt, 2) + (s ? " (" + t("suPolar") + " " + fmtDeg(Math.abs(s.lat), 2) + ")" : "") : "-", "help_lvPolarNow"],
-    [t("lvRaAngle"), ok ? fmtDeg(lv.ra, 1) : "-", "help_lvRaAngle"], [t("lvTemp"), lv && lv.sensor ? lv.temp + " °C" : "-", "help_lvTemp"],
-    [t("lvDecAngle"), !lv || !lv.decSensor ? t("lvSensors")[0] : lv.decSensor === 1 ? fmtDeg(lv.dec, 1) : t("lvSensors")[2], "help_lvDecAngle"],
-    [t("lvLast"), word, "help_lvLast"],
-  ]);
-  $("lvHint").hidden = !(lv && lv.sensor === 0); // the MPU-6050 is an optional add-on: home and level by hand without it
-  const can = link.up && ok && !lv.run && L.idle() && L.noFault();
-  for (const id of ["lvSeq", "lvAlt", "lvRa"]) $(id).disabled = !can;
-  const dec = !!lv && lv.decSensor === 1;
-  $("lvDec").hidden = $("lvDecCal").hidden = !lv || !lv.decSensor; // only with the DEC sensor fitted
-  $("lvDec").disabled = !(can && dec);
-  $("lvDecCal").disabled = !(link.up && ok && dec && !lv.run && L.idle());
-  $("lvCal").querySelector("button").disabled = !(link.up && ok && !lv.run && L.idle());
-}
-async function startLevel(cmd) {
-  const r = await send(cmd);
-  if (r === null) return void ($("lvMsg").textContent = t("noReply"));
-  await pollLevel();
-  $("lvMsg").textContent = r === "1" ? t("lvStarted") : t("lvRefused", lv ? t("lvRes")[lv.result] : "?");
-}
-$("lvSeq").onclick = () => startLevel(":XLR#");
-$("lvAlt").onclick = () => startLevel(":XLA#");
-$("lvRa").onclick = () => startLevel(":XLH#");
-$("lvDec").onclick = () => startLevel(":XLD#");
-$("lvDecCal").onclick = async () => {
-  if (!(await ask(t("lvAskDecCal"), t("lvDecCal")))) return;
-  const r = await send(":XLCD#");
-  await pollLevel();
-  $("lvMsg").textContent = r === "1" ? t("lvCalOk") : t("lvRefused", lv ? t("lvRes")[lv.result] : "?");
-  if (r === "1") loadRows(); // the new DEC zero
-};
-$("lvCal").onsubmit = async (e) => {
-  e.preventDefault();
-  const v = parseFloat(String($("lvKnown").value).replace(",", "."));
-  if (!(v >= 5 && v <= 80)) return void ($("lvMsg").textContent = t("lvBad"));
-  if (!(await ask(t("lvAskCal"), t("lvCalibrate")))) return;
-  const r = await send(":XLC" + v.toFixed(2) + "#");
-  await pollLevel();
-  $("lvMsg").textContent = r === "1" ? t("lvCalOk") : t("lvRefused", lv ? t("lvRes")[lv.result] : "?");
-  if (r === "1") loadRows(); // the new offsets
-};
-renderLevel();
-setInterval(pollLevel, 1000);
 
 on("linkUp", loadRows);
 on("site", renderSetup);
 on("xu", renderSetup);
-on("lang", () => { renderRows(); renderSetup(); renderLevel(); });
+on("lang", () => { renderRows(); renderSetup(); });
 on("page", (p) => {
   if (p !== "settings") return;
   showSub(sub);

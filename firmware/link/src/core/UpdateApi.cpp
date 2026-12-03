@@ -237,6 +237,27 @@ size_t assetUrl(const char *repo, const char *tag, const char *asset, char *out,
     return n > 0 && static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : 0;
 }
 
+bool hostOf(const char *url, char *out, size_t cap)
+{
+    const char *p = url ? std::strstr(url, "://") : nullptr;
+    if (!p)
+        return false;
+    p += 3;
+    size_t n = 0;
+    while (p[n] && p[n] != '/' && p[n] != ':' && p[n] != '?' && p[n] != '#')
+        ++n;
+    if (n == 0 || n >= cap)
+        return false;
+    std::memcpy(out, p, n);
+    out[n] = '\0';
+    return true;
+}
+
+bool retryOpen(int status)
+{
+    return status == -1;
+}
+
 size_t statusJson(const Status &s, const char *current, char *out, size_t cap)
 {
     // "newer": the latest release is newer than this bridge (false until a check found one).

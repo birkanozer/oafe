@@ -67,6 +67,11 @@ struct State
     const char *restoreError = nullptr;
     std::vector<std::string> restoreSkipped;
     size_t restoreSet = 0;
+    // Update all (core/RobinFw Status allPhase ...)
+    const char *allPhase = "idle";
+    AllPlan allPlan{};
+    AllStep allStep      = AllStep::Drive;
+    const char *allError = nullptr;
 } st;
 
 struct Locked
@@ -86,7 +91,7 @@ void phase(const char *p, const char *err = nullptr)
 std::atomic<bool> gQuiet{false}, gCam{false}, gFocus{false};
 
 // ---- jobs ----
-enum class Job : uint8_t { Check, Github, Card, Save, Scan, Restore };
+enum class Job : uint8_t { Check, Github, Card, Save, Scan, Restore, All };
 char restoreName[72];  // Restore: the backup file's name (validBackupName)
 std::atomic<bool> running{false};
 std::atomic<bool> inst{false};
@@ -381,7 +386,7 @@ const char *fetchSig(const char *tag, uint16_t board, Image &img)
         return "internal";
     uint8_t text[256], piece[256];
     BufSink s(text, sizeof text - 1, false);
-    const char *err = update::fetchUrl(url, piece, sizeof piece, s);
+    const char *err = update::fetchUrl(url, piece, sizeof piece, s, "drive sig");
     if (err)
         return std::strcmp(err, "notfound") == 0 ? "nosig" : err;
     if (!updapi::parseSigFile(reinterpret_cast<const char *>(text), s.len, img.version, sizeof img.version, img.sig))
@@ -398,7 +403,7 @@ const char *fetchImage(const char *tag, uint16_t board, Image &img)
         return "memory";
     uint8_t piece[2048];
     BufSink s(img.data, kMaxImage, true);
-    const char *err = update::fetchUrl(url, piece, sizeof piece, s);
+    const char *err = update::fetchUrl(url, piece, sizeof piece, s, "drive image");
     img.len         = s.len;
     return err;
 }
@@ -427,7 +432,7 @@ const char *refusal(const Image &img, bool down)
     c.quiet        = gQuiet;
     c.camBusy      = gCam;
     c.focusMoving  = gFocus;
-    c.otherJob     = update::running() || catalog::uploading();
+    c.otherJob     = (update::running() && job != Job::All) || catalog::uploading();  // Update all holds the Link's slot
     return startRefusal(c);
 }
 
@@ -551,11 +556,12 @@ const char *install(Image &img, bool down)
         return err;
     phase("starting");
     FwInfo after{};
-    bool back = false;
-    for (int i = 0; i < 20 && !back; ++i)  // the app boots and runs its startup
+    bool back = false, current = false;
+    for (int i = 0; i < 20 && !current; ++i)  // the app boots, runs its startup and reports the new version
     {
         vTaskDelay(pdMS_TO_TICKS(3000));
-        back = askInfo(after);
+        back    = askInfo(after);
+        current = back && std::strcmp(after.version, img.hdr.version) == 0;
     }
     {
         Locked l;
@@ -563,8 +569,8 @@ const char *install(Image &img, bool down)
         if (back)
             st.robin = after;
     }
-    if (!back)
-        return "noanswer";
+    if (!current)  // silent, or still the old version after 60 s: the new firmware did not come up ("did not answer
+        return "noanswer";  // after the update"); no closer code exists, and with loader-era images both versions are OAFE_FW_VERSION
     if (known)
     {
         phase("readback");
@@ -630,6 +636,88 @@ const char *restoreJob()
     return nullptr;
 }
 
+void allAt(AllStep s)
+{
+    Locked l;
+    st.allStep = s;
+    st.percent = 0;
+}
+
+// Update all: both parts from the channel's latest release, the Drive first (core/RobinFw allPlan). Both images are
+// downloaded and checked before anything changes: the Drive's first (PSRAM, then the card), then the Link's streamed
+// into its inactive slot, signed but not selected (net/Update stage; last, so the Update library's 4 KB internal
+// buffer is not held through the Drive's TLS sessions). A failure before the restart step leaves the Link as it was (the staged
+// image is dropped by update::release()); a Drive install that failed can run again. The caller holds update::hold()
+// and outbound::take(); the slot goes back here once both downloads are done.
+const char *allJob(Image &img)
+{
+    {
+        Locked l;
+        st.allPhase = "checking";
+        st.allPlan  = AllPlan{};
+        st.allStep  = AllStep::Drive;
+        st.allError = nullptr;
+        st.diff.clear();
+        st.backup.clear();
+    }
+    FwInfo d{};
+    const bool have = askInfo(d);  // the Drive as it is now, not as the last poll saw it
+    {
+        Locked l;
+        st.haveRobin = have;
+        if (have)
+            st.robin = d;
+    }
+    char tag[updapi::kTagCap] = "";
+    const char *err = update::lookupLatestTag(tag, sizeof tag);
+    AllPlan p{};
+    if (!err)
+    {
+        p   = allPlan(kBridgeVersion, have ? &d : nullptr, tag + 1, jobDown);
+        err = p.refusal;
+    }
+    {
+        Locked l;
+        st.allPlan = p;
+        if (!err)
+            st.allPhase = "running";
+    }
+    if (!err && p.drive)
+    {
+        allAt(AllStep::Drive);
+        phase("downloading");
+        if ((err = fetchSig(tag, d.board, img)) == nullptr)
+        {
+            Locked l;
+            st.available = img.version;
+        }
+        if (!err && (err = fetchImage(tag, d.board, img)) == nullptr)
+        {
+            phase("verifying");
+            if ((err = checkImage(img)) == nullptr)
+                err = saveCard(img);
+        }
+    }
+    if (!err && p.link)
+    {
+        allAt(AllStep::Link);
+        err = update::stage(tag, jobDown);
+    }
+    outbound::give();  // both downloads done (or failed): the install needs no internet
+    if (!err && p.drive)
+    {
+        allAt(AllStep::Install);
+        err = install(img, jobDown);
+    }
+    if (!err && p.link)
+    {
+        allAt(AllStep::Restart);
+        err = update::select();
+    }
+    blog::printf("update all %s: %s\n", tag, err ? err : p.link ? "done, the Link restarts once the mount is quiet" : "done");
+    return err;
+}
+
 // The job body: img (up to 256 KB of PSRAM) is freed when this returns, before task() deletes itself (vTaskDelete
 // never returns, so a local of task() would never be destroyed).
 void runJob()
@@ -648,7 +736,7 @@ void runJob()
             phase(job == Job::Check ? "checking" : "downloading");
             char tag[updapi::kTagCap];
             const uint16_t board = cardBoard();
-            if ((err = update::lookupLatestTag(tag, sizeof tag)) == nullptr && (err = fetchSig(tag, board, img)) == nullptr)
+            if ((err = update::lookupLatestTag(tag, sizeof tag, "drive lookup")) == nullptr && (err = fetchSig(tag, board, img)) == nullptr)
             {
                 Locked l;
                 st.available = img.version;
@@ -690,8 +778,28 @@ void runJob()
             else if ((err = checkImage(img)) == nullptr)
                 err = saveCard(img);
             break;
+        case Job::All:
+            err = allJob(img);
+            update::release();  // a staged Link image not selected is dropped: the Link stays as it was
+            {
+                Locked l;
+                st.allPhase = err ? "failed" : "done";
+                st.allError = err;
+            }
+            break;
     }
-    if (job != Job::Scan && job != Job::Restore)
+    if (job == Job::All)
+    {
+        // The Drive's own phase tells only about the Drive: failed when a Drive step failed, done once its install
+        // went through, else idle (the Link's steps, a refusal, nothing to do for the Drive).
+        Locked l;
+        const bool drive  = st.allPlan.drive;
+        const bool failed = err && drive && (st.allStep == AllStep::Drive || st.allStep == AllStep::Install);
+        const bool done   = drive && ((st.allStep == AllStep::Install && !err) || st.allStep == AllStep::Restart);
+        st.phase          = failed ? "failed" : done ? "done" : "idle";
+        st.error          = failed ? err : nullptr;
+    }
+    else if (job != Job::Scan && job != Job::Restore)
     {
         phase(err ? "failed" : job == Job::Check || job == Job::Save ? "idle" : "done", err);
         if (err)
@@ -896,19 +1004,7 @@ esp_err_t get(httpd_req_t *req)
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"origin\"}");
     std::string body;
-    {
-        Locked l;
-        Status s{st.phase, st.percent, st.haveRobin ? &st.robin : nullptr, st.available.c_str(), st.card.c_str(),
-                 st.cardOfficial, st.error, st.backup.c_str(), &st.diff, gQuiet && !gCam && !gFocus,
-                 netview::read().staIp != 0};
-        s.restore        = st.restore;
-        s.restoreError   = st.restoreError;
-        s.restoreSkipped = &st.restoreSkipped;
-        s.restoreSet     = st.restoreSet;
-        s.bridgeOfficial = kBridgeOfficial;
-        s.channel        = updapi::channelName(update::channel());
-        body = statusJson(s);
-    }
+    statusText(body);
     return http::sendJson(req, "200 OK", body.c_str());
 }
 
@@ -944,10 +1040,11 @@ esp_err_t post(httpd_req_t *req)
     if (!jsonFlatBool(body, static_cast<size_t>(n), "check", check, found) ||
         !jsonFlatString(body, static_cast<size_t>(n), "install", what, sizeof what, f2) ||
         !jsonFlatBool(body, static_cast<size_t>(n), "downgrade", down, f3) || (!check && !f2) ||
-        (f2 && std::strcmp(what, "github") != 0 && std::strcmp(what, "card") != 0))
+        (f2 && std::strcmp(what, "github") != 0 && std::strcmp(what, "card") != 0 && std::strcmp(what, "all") != 0))
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
     const char *status = nullptr;
-    const char *err    = startJob(check, check || std::strcmp(what, "github") == 0, down, &status);
+    const char *err    = !check && std::strcmp(what, "all") == 0 ? startAll(down, &status)
+                                                                 : startJob(check, check || std::strcmp(what, "github") == 0, down, &status);
     if (!err)
         return http::sendJson(req, status, "{\"ok\":true}");
     char out[48];
@@ -1046,6 +1143,7 @@ esp_err_t backups(httpd_req_t *req)
 
 void statusText(std::string &out)
 {
+    const uint8_t linkPercent = update::stagePercent();
     Locked l;
     Status s{st.phase, st.percent, st.haveRobin ? &st.robin : nullptr, st.available.c_str(), st.card.c_str(),
              st.cardOfficial, st.error, st.backup.c_str(), &st.diff, gQuiet && !gCam && !gFocus,
@@ -1056,6 +1154,76 @@ void statusText(std::string &out)
     s.restoreSet     = st.restoreSet;
     s.bridgeOfficial = kBridgeOfficial;
     s.channel        = updapi::channelName(update::channel());
+    s.allPhase       = st.allPhase;
+    s.allPlan        = st.allPlan;
+    s.allStep        = st.allStep;
+    s.allPercent     = st.allStep == AllStep::Link ? linkPercent : st.percent;  // the Link's download is net/Update's
+    s.allError       = st.allError;
     out = statusJson(s);
+}
+
+bool driveBehind()
+{
+    char latest[updapi::kTagCap];
+    update::latest(latest, sizeof latest);
+    Locked l;
+    return robinfw::driveBehind(st.haveRobin ? &st.robin : nullptr, kBridgeVersion, latest);
+}
+
+const char *startAll(bool down, const char **status)
+{
+    *status = "409 Conflict";
+    if (!kBridgeOfficial)  // a custom Link installs nothing over WiFi (USB only)
+        return "custom";
+    if (netview::read().staIp == 0)
+        return "offline";
+    if (!sd::mounted())  // the Drive image goes through the card
+        return "nocard";
+    if (!netview::mountQuiet() || !gQuiet || gCam || gFocus)
+        return "mount busy";
+    {
+        Locked l;
+        if (!st.haveRobin)
+            return "norobin";
+        if (!st.robin.loader)
+            return "noloader";
+        if (!st.robin.official)
+            return "custom";
+    }
+    if (catalog::uploading() || !update::hold())  // an upload, a GitHub job or a reboot of the Link
+        return "busy";
+    if (!claim())
+    {
+        update::release();
+        return "busy";
+    }
+    if (!outbound::take())
+    {
+        running = false;
+        update::release();
+        return "busy";
+    }
+    {
+        Locked l;
+        st.percent  = 0;
+        st.error    = nullptr;
+        st.phase    = "checking";
+        st.allPhase = "checking";
+        st.allPlan  = AllPlan{};
+        st.allError = nullptr;
+    }
+    if (!start(Job::All, down))
+    {
+        outbound::give();
+        update::release();
+        {
+            Locked l;
+            st.phase = st.allPhase = "idle";
+        }
+        *status = "500 Internal Server Error";
+        return "memory";
+    }
+    *status = "202 Accepted";
+    return nullptr;
 }
 }  // namespace bridge::robinfw

@@ -72,7 +72,7 @@ FITS = fake_fits()
 SES_ID = "20261201-204512_M42_10s_x12"
 hist = [[round(1.2 * math.sin(i / 4.0) + 0.3 * math.cos(i * 1.7), 2), round(0.8 * math.cos(i / 5.0) - 0.2 * math.sin(i * 1.3), 2)] for i in range(60)]
 API = {
-    "/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2, "ssid": "OAFE-Link", "defaultPass": False,
+    "/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2, "ssid": "OAFE-Link", "defaultPass": False, "defaultPassIgnored": False,
                   "sta": "Phone Hotspot", "staIp": "172.20.10.4", "staRssi": -61, "join": "idle", "planes": False},
     "/api/wifi": {"nets": ["Phone Hotspot", "Home WiFi"], "max": 5},
     "/api/sd": {"present": True, "sizeMB": 30436, "freeMB": 28911, "busy": False, "check": {"state": "ok", "unstacked": 0}},
@@ -92,13 +92,17 @@ API = {
     "/api/cam/session": {"state": "done", "id": SES_ID, "count": 12, "done": 12, "stacked": 12,
                          "stack": "OAFE/STACK/%s_stack.jpg" % SES_ID, "fits": "OAFE/STACK/%s_stack.fits" % SES_ID,
                          "over": False, "sat": 0.0},
+    "/api/cam/darks": {"state": "idle", "pairs": "10x1,10x4,10x8,20x1,20x4,20x8,30x1,30x4,30x8,50x1,50x4,50x8", "frames": 10,
+                       "todo": 0, "made": 0, "skipped": 0, "chk": {"seq": 0, "todo": 12, "skip": 0, "secs": 5280}},
     "/api/cam/solve": {"state": "done", "ra": "05:35:21", "dec": "-05°23′10″", "rot": 12.4, "mirror": False, "scale": 1.431,
                        "rms": 2.1, "dRa": 1.2, "dDec": -0.8, "matched": 18, "stars": 41, "sync": "idle",
-                       "polar": "done", "polarAlt": 4.2, "polarAz": -2.6, "polarRun": 1, "altDone": False},
+                       "polar": "done", "polarAlt": 4.2, "polarAz": -2.6, "polarRun": 1, "altDone": False, "azDone": False},
     "/api/guide": {"state": "idle", "calibrated": True, "angle": 12, "rateRa": 3.1, "rateDec": 2.9, "backlash": 120,
                    "scale": 1.43, "calScale": 1.45, "history": hist, "rms": {"ra": 0.86, "dec": 0.61, "total": 1.05},
                    "last": {"dx": 0.4, "dy": -0.3, "raMs": 120, "decMs": 0, "stars": 9},
-                   "set": {"aggrRa": 0.7, "aggrDec": 0.7, "minPx": 0.2, "maxMs": 2000, "decMode": "auto"}, "source": "loop", "step": 0},
+                   "set": {"aggrRa": 0.7, "aggrDec": 0.7, "minPx": 0.2, "maxMs": 2000, "decMode": "auto", "polarFix": False},
+                   "drift": {"state": "off", "samples": 0, "windowS": 0, "rate": 0, "ha": 0, "nudges": 0, "used": 0,
+                             "lastAlt": 0, "lastAz": 0}, "source": "loop", "step": 0},
     "/api/sessions": {"sessions": [
         {"id": SES_ID, "date": "20261201-204512", "target": "M42", "exp": 10, "count": 12, "frames": 12, "gain": 4,
          "stack": "OAFE/STACK/%s_stack.jpg" % SES_ID, "fits": "OAFE/STACK/%s_stack.fits" % SES_ID, "running": False},
@@ -167,8 +171,6 @@ def lx(cmd):
         return XCL[int(cmd[4:-1])].split(",")[5] + "#"
     if cmd.startswith(":XCA"):
         return XCA.get(int(cmd[4:-1]), "") + "#"
-    if cmd == ":XLGS#":
-        return "1,41.02,-0.4,24,0,2,0,0#"
     if cmd == ":FQ#" or cmd == ":Fp#":
         return "2500#"
     if cmd.startswith(":S") or cmd.startswith(":XCS"):
@@ -296,7 +298,9 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
         self.rfile.read(n)
-        self.send(200, b'{"ok":true}', "application/json")
+        # the job routes answer 202 Accepted, as on the Link (solve.js, cam.js check it); settings 200
+        accepted = self.path.split("?")[0] in ("/api/cam/solve", "/api/cam/session", "/api/cam/darks")
+        self.send(202 if accepted else 200, b'{"ok":true}', "application/json")
 
     def ws(self):
         key = self.headers["Sec-WebSocket-Key"]

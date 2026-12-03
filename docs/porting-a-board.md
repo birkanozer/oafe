@@ -38,13 +38,13 @@ Check, from the vendor's schematic or pin diagram:
    `PIO_FRAMEWORK_ARDUINO_ENABLE_CDC`, plus `USBD_ATTACH_PIN` when the board switches the D+ pull-up).
 5. **LCD header** with the ST7920 lines (CS, SCK, data), an encoder (A, B on two different EXTI line numbers, i.e.
    different pin numbers), click and beeper. Pins shared with the PC's UART cannot also be the PC port.
-6. **I2C pins** reachable for the MPU-6050 (optional; without them no auto-level or RA home, settings go to flash).
+6. **I2C pins** of an on-board EEPROM (optional; without one, settings go to flash).
 7. **Vendor bootloader** size (the SD-card updater): the image is linked behind it.
 
 ### A2. Board id
 
 `firmware/drive/Constants.hpp`: add `#define BOARD_STM32_<VENDOR>_<BOARD> 30xx` (next free number in 3000-3999). The
-range makes `OAFE_STM32` true, which turns on every OAFE extension (settings table, `:X` commands, LCD UI, level,
+range makes `OAFE_STM32` true, which turns on every OAFE extension (settings table, `:X` commands, LCD UI,
 Drive-Link cable). Code that is not board-specific tests `OAFE_STM32`, never a board id.
 
 ### A3. Pins file
@@ -69,7 +69,7 @@ Then add it to `firmware/drive/Configuration.hpp` (the `#elif (BOARD == ...)` li
 
 Copy `Configuration_local_examples/Configuration_local_skr_mini_e3_v2.hpp` to
 `Configuration_local_examples/Configuration_local_<board>.hpp`. Change `BOARD`, the header (status, env, how to flash),
-`USE_GYRO_LEVEL` (0 without I2C), `SUPPLY_SENSE` (0 unless tested), `ENCODER_INVERT` for its LCD. Keep one
+`SUPPLY_SENSE` (0 unless tested), `ENCODER_INVERT` for its LCD. Keep one
 `#define` per line. Add two lines to `firmware/drive/LocalConfiguration.hpp` (the local file first, then the example),
 and the local file's name to its `OAFE_RELEASE` check (a release build refuses any git-ignored local file). Add the board
 to `CONTROLLERS` in `tools/installer.py`.
@@ -105,13 +105,12 @@ Without motors:
 4. Settings > Drivers: every enabled driver answers on UART (a silent one is disabled). Change a setting, power-cycle:
    it is kept.
 5. Link cable: the Link's page shows the mount status; `:XN` and `:XU` replies appear (phone connected).
-6. MPU-6050 (if fitted): Settings > Level shows angles.
 
 With motors (one at a time, low current first, mount free to move):
-7. Each axis jogs both ways from the LCD and the phone; direction right (else `<AXIS>_INVERT_DIR`).
-8. STOP from the LCD, the phone and `:Q#` halts every axis at once.
-9. Tracking runs at the right rate (RA steps/deg, `:XGR#`); a GoTo arrives; the software limits stop RA and DEC.
-10. Drivers stay cool after 30 minutes at run current.
+6. Each axis jogs both ways from the LCD and the phone; direction right (else `<AXIS>_INVERT_DIR`).
+7. STOP from the LCD, the phone and `:Q#` halts every axis at once.
+8. Tracking runs at the right rate (RA steps/deg, `:XGR#`); a GoTo arrives; the software limits stop RA and DEC.
+9. Drivers stay cool after 30 minutes at run current.
 
 Report every step in an issue with the "Board report" template (`.github/ISSUE_TEMPLATE/board-report.md`): it is
 the evidence for the status moves in `docs/boards.md` ("How a board gets on the list and moves up").
@@ -136,8 +135,7 @@ the evidence for the status moves in `docs/boards.md` ("How a board gets on the 
 
 - A1: STM32F103RCT6 (`genericSTM32F103RC`); 4 on-board TMC2209, one single-wire UART pin each (PC7, PD2, PC12, PC11);
   USART2 (PA2/PA3) free for the Link; CH340 on USART1 (PA9/PA10) for the PC; the "Ender-3 EXP1" header carries the
-  ST7920 (PA5 CS, PA6 SCK, PA4 data), encoder PB11/PB0 (EXTI 11 and 0), click PC3, beeper PC1; AT24C32 on I2C PB6/PB7
-  (the MPU-6050 joins it); the factory bootloader was overwritten (flashed at 0x08000000, backup kept).
+  ST7920 (PA5 CS, PA6 SCK, PA4 data), encoder PB11/PB0 (EXTI 11 and 0), click PC3, beeper PC1; AT24C32 on I2C PB6/PB7; the factory bootloader was overwritten (flashed at 0x08000000, backup kept).
 - A2: `BOARD_STM32_MKS_ROBIN_E3 3001`. A3: `boards/STM32_MKS_ROBIN_E3/pins_MKS_ROBIN_E3.hpp` (X -> RA, Y -> DEC,
   Z -> AZ, E -> ALT, ULN2003 groups for a fallback focus, supply sense on PA1). A4:
   `Configuration_local_examples/Configuration_local_robin_e3.hpp`. A5: `[env:robin_e3]` (`SERIAL_UART_INSTANCE=1` and

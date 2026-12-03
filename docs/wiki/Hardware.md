@@ -16,7 +16,6 @@ what you need to build one.
 | Focus motor | Stock 5 V 28BYJ-48 on a ULN2003 board | Inside the camera module, driven by the ESP32. Optional. |
 | Link and camera | ESP32-S3 WROOM CAM (Freenove layout, 16 MB flash, 8 MB PSRAM) with an OV5640 | Serves the phone page and does all camera work. |
 | microSD card | Any, FAT32 | In the ESP32 board: photos, sessions, star catalog. |
-| Level sensor (**optional add-on**) | MPU-6050 board (GY-521) on the RA housing | Homes RA and levels ALT. Without it you home and level by hand (no faults, the level runs are hidden). A second one on DEC is optional too. |
 | Onboard screen | Stock Ender-3 LCD (ENH12864Z-1, 128x64, knob, buzzer) | Optional. Runs the mount without a phone. |
 | Power | 12 to 24 V supply, for example a USB-PD trigger (ZY12PDN) giving 15 V from a power bank | Behind a 3 A fuse. |
 | Camera module power | Mini-360 buck converter, set to 5.1 V | Inside the camera module, fed with 15 V over the link cable. |
@@ -29,8 +28,7 @@ what you need to build one.
 
 ```
  12-24 V supply ──3 A fuse──┬── Robin E3 ── RA, DEC (TMC2209), AZ, ALT (TMC2209)
-   (15 V PD trigger)        │      │ ├── Ender-3 LCD + knob (Ender-3 EXP1 header)
-                            │      │ └── MPU-6050 (I2C, PB6/PB7)
+   (15 V PD trigger)        │      │ └── Ender-3 LCD + knob (Ender-3 EXP1 header)
                             │      │
                             │   USART2 (PA2/PA3)
                             │      │
@@ -77,26 +75,11 @@ The focus 28BYJ-48 plugs into the ULN2003 board inside the camera module; the ES
 (IN1 to IN4). If it turns the wrong way, set `OAFE_FOCUS_INVERT 1` in the Link config. A fallback on the Drive
 itself (ULN group B: PA7, PC4, PC5, PC10) still exists but is off in the example config.
 
-### Level sensor (MPU-6050, optional add-on)
+### Home: no sensor
 
-Fit it any time: the firmware runs without it (home RA and DEC by hand with Adjust, type the polar alignment values),
-and finds it at the next power-up (or within seconds of plugging it in). Settings > System > MPU-6050 switches its use
-off.
-
-
-A GY-521 board on the RA housing, the part that turns with RA, its z axis roughly along the polar axis (sign and
-rotation do not matter: the calibration takes care of them).
-
-| MPU-6050 | Robin E3 |
-| --- | --- |
-| VCC | 3.3 V |
-| GND | GND |
-| SCL | PB6 |
-| SDA | PB7 |
-| AD0 | GND or open (address 0x68) |
-
-An optional second board on the DEC body homes DEC too: same four wires, but **AD0 to 3.3 V** (address 0x69). Leave a
-cable loop for the full RA (and DEC) travel and strain-relieve both ends. A missing sensor never blocks the mount.
+There are no switches and no level sensor: you set home at the OAE marks by eye (RA counterweight down, DEC along the
+polar axis; the phone's Align > Home or the LCD's Adjust > Set home) and plate solving refines it
+([Onboarding](Onboarding)). An MPU-6050 left from v0.18 is ignored: unplug it.
 
 ### Onboard screen
 

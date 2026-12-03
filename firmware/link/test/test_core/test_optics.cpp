@@ -330,6 +330,29 @@ TEST(OpticsTest, Presets)
     EXPECT_STREQ(apply(f, "{\"addPreset\":true,\"pe\":3,\"pb\":-1}"), "full");
 }
 
+// Eyepiece + Barlow presets only: every eyepiece-alone preset can go (the active one too), the Barlow preset takes
+// over and the state stays storable (begin() takes a stored copy only when opticsValid).
+TEST(OpticsTest, OnlyEyepieceBarlowPresetsStayWhenTheAloneOnesGo)
+{
+    Optics o = kit();  // presets 25, 12.5 (active), 8 mm, no Barlow
+    ASSERT_EQ(apply(o, "{\"addPreset\":true,\"pe\":1,\"pb\":1}"), nullptr);  // 12.5 mm + 3x
+    for (int round = 0; round < 3; ++round)
+    {
+        int i = 0;
+        while (o.presets[i].barlowIdx >= 0)
+            ++i;
+        char body[40];
+        std::snprintf(body, sizeof(body), "{\"delPreset\":%d}", i);
+        ASSERT_EQ(apply(o, body), nullptr);
+        EXPECT_TRUE(opticsValid(o));
+    }
+    ASSERT_EQ(o.nPresets, 1);
+    EXPECT_EQ(o.presets[0].barlowIdx, 1);
+    EXPECT_EQ(o.activeIdx, 0);
+    EXPECT_NEAR(scaleOf(o), 206.264806 * 1.4 / 604.8, 1e-6);
+    EXPECT_STREQ(apply(o, "{\"addPreset\":true,\"pe\":1,\"pb\":1}"), "dup");
+}
+
 TEST(OpticsTest, DeletingAnEntryRemovesItsPresets)
 {
     Optics o = kit();  // presets 25, 12.5 (active), 8 mm

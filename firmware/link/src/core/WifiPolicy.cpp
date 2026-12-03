@@ -31,6 +31,7 @@ WifiAction WifiPolicy::step(const WifiInputs &in)
         own_     = in.ownWifi;
         sinceMs_ = in.nowMs;
     }
+    if (in.staConnected && !staConnected_) linkedSinceMs_ = in.nowMs;
     staConnected_ = in.staConnected;
     if (in.ownWifi != own_)
     {
@@ -54,6 +55,13 @@ WifiAction WifiPolicy::step(const WifiInputs &in)
         staOn_   = true;
         sinceMs_ = in.nowMs;
         return WifiAction::StartSta;
+    }
+    // Auto prefers the hotspot: linked for a full timeout (a marginal hotspot must not bounce the phone), and with the
+    // mount at rest and nothing running that a phone on the access point is using, the access point goes down.
+    if (own_ == OwnWifi::Auto && in.staConnected && apOn_ && !in.busy && in.nowMs - linkedSinceMs_ >= kStaTimeoutMs)
+    {
+        apOn_ = false;
+        return WifiAction::StopAp;
     }
     bool wantAp = own_ == OwnWifi::On || (own_ == OwnWifi::Auto && (!in.haveCreds || in.nowMs - sinceMs_ >= kStaTimeoutMs));
     if (wantAp && !apOn_)
@@ -86,7 +94,9 @@ bool JoinCycle::backedOff(uint8_t i, uint32_t nowMs) const
 JoinAction JoinCycle::step(const JoinInputs &in)
 {
     // The cycle is rebuilt at StartSta: the first-scan wait counts from its first step, or from the access point's start.
-    const bool held = in.apUp && in.apClients;  // a join would move the access point off its clients' channel
+    // A join would move the access point off its clients' channel. Not so in Auto, where the join ends the access point,
+    // unless the mount moves: that phone's jog or STOP must not lose its channel.
+    const bool held = in.apUp && in.apClients && (!in.autoAp || in.moving);
     if (!started_ || (in.apUp && !apUp_) || held)
     {
         emptyMs_     = in.nowMs;
@@ -165,7 +175,9 @@ JoinAction JoinCycle::step(const JoinInputs &in)
         return JoinAction::None;
     // ponytail: quiet/moving only know "a motion command in the last 5 s"; a long GoTo or a slew from the LCD can still
     // be moving, and a scan would delay a phone's STOP by up to kScanChanMs. With the access point up that phone is on
-    // it, so nothing scans while it has clients. Upgrade path: the Robin's real slewing state (backlog).
+    // it, so nothing scans while it has clients, except under Own WiFi Auto's fallback (autoAp): there the search for
+    // the hotspot wins. A scan drops frames while off the phone's channel (up to kScanChanMs a burst, 13 bursts), and a
+    // lost frame waits for a TCP retransmit: a STOP from the phone in a scan can take ~0.2-1 s (estimate, bench item). Upgrade path: the Robin's real slewing state (backlog).
     const bool due = in.apUp ? !held && in.nowMs - emptyMs_ >= cfg::kAutoJoinFirstMs &&
                                    (scanNow_ || !scannedIdle_ || in.nowMs - scanMs_ >= cfg::kAutoJoinScanMs)
                              : scanNow_ || in.nowMs - scanMs_ >= cfg::kScanRetryMs;

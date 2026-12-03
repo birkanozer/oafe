@@ -50,6 +50,15 @@ class FakeUi : public meade::IMeadeUiHandlers
     {
         return axis == 0 ? "r,1,1422.2,2|10,100,1000,10000,50000" : "";
     }
+    int homeCalls = 0;
+    bool homeApply = false;
+    long homeRa = -1, homeDec = 0;
+    const char *onHomeFromSolve(bool apply, long raSeconds, long decArcSec) override
+    {
+        ++homeCalls;
+        homeApply = apply, homeRa = raSeconds, homeDec = decArcSec;
+        return "1,120,-91";
+    }
 };
 
 std::string run(const char *suffix, FakeUi &h)
@@ -122,4 +131,22 @@ TEST(MeadeUi, unknown_leaf_still_ends_with_hash)
     {
         EXPECT_EQ("#", run(s, h)) << s;
     }
+}
+
+// Set home from a plate solve: check (:XHC) and set (:XHS), RA in seconds of time, DEC in arc-seconds, strictly.
+TEST(MeadeUi, home_from_solve)
+{
+    FakeUi h;
+    EXPECT_EQ("1,120,-91#", run("HC20117,-19408", h));
+    EXPECT_FALSE(h.homeApply);
+    EXPECT_EQ(20117, h.homeRa);
+    EXPECT_EQ(-19408, h.homeDec);
+    EXPECT_EQ("1,120,-91#", run("HS0,324000", h));
+    EXPECT_TRUE(h.homeApply);
+    EXPECT_EQ(324000, h.homeDec);
+    EXPECT_EQ(2, h.homeCalls);
+    for (const char *bad : {"HC", "HS86400,0", "HS1,324001", "HS1,-324001", "HS1", "HS1,", "HS,1", "HS1,2,3", "HS1,2x",
+                            "HS-1,2", "HS123456,0", "HX1,2"})
+        EXPECT_EQ(bad[1] == 'X' ? "#" : "0,0,0#", run(bad, h)) << bad;  // never reaches the handler
+    EXPECT_EQ(2, h.homeCalls);
 }

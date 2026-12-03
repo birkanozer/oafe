@@ -16,7 +16,6 @@ pictures below are the real screens, drawn by the firmware's own UI code (`tools
 - [Setup: date, time, site](#setup-date-time-site)
 - [Network](#network)
 - [Drivers](#drivers)
-- [Level (MPU-6050)](#level-mpu-6050)
 - [Motors](#motors)
 - [System](#system)
 - [Warnings, faults and the screen saver](#warnings-faults-and-the-screen-saver)
@@ -84,7 +83,7 @@ During a GoTo the LST line shows the target instead (`> 18:36:56 +38°47'`); whi
 | **Track here** / **Stop tracking** / **STOP** | Starts sidereal tracking where the mount points, stops it, or (while anything moves) stops everything. |
 | **Point** | Type RA and Dec, then GO (GoTo) or SYNC. |
 | **Adjust** | Move one axis by fixed steps; set home; go home. |
-| **Settings** | Clock and site, language, minimum altitude, beep, supply, network, drivers, level, motors. |
+| **Settings** | Clock and site, language, minimum altitude, beep, supply, network, drivers, motors, system. |
 
 A dotted underline means the row is locked; clicking it shows why (`Set date+time first`). Hold goes back to Status.
 
@@ -166,9 +165,8 @@ Use Adjust to line the mount up with the OAE marks, then set home. It works befo
 | **Supply** | Auto, 12, 15, 20, 24 V | The motor supply: sets the TMC2209 starting values and caps slew speed (70 % on 12 V, 87.5 % on 15 V). The row shows the applied and measured voltage (`Auto 15 15.1`). See [Supply Sense](Supply-Sense). |
 | **Network** | | What the OAFE Link (ESP32) reports; Own WiFi. |
 | **Drivers** | | Checks the four TMC2209 drivers. |
-| **Level** | | The MPU-6050 page (only when built with it and Settings > System > MPU-6050 is On; the sensor is an optional add-on). |
 | **Motors** | | Currents, speeds, steps, backlash and the software limits per motor (RA: limit L / R, track limit, ring end in hours; DEC: limit up / down in degrees). |
-| **System** | | Start track (at power-on), Knob invert, MPU-6050 (use the optional sensor), then the firmware: `Drive <version>`, the board, **Official build** or **Custom build**. |
+| **System** | | Start track (at power-on), Knob invert, then the firmware: `Drive <version>`, the board, **Official build** or **Custom build**. |
 
 Language, minimum altitude, beep, supply, Own WiFi and every Motors and System row are kept across power cycles and
 firmware updates; the date and time are not (no clock battery). At power-on (and after the reset button or an update)
@@ -218,7 +216,7 @@ cancel): the Sync is no longer valid then. The phone sets all of this for you wh
 | Second line | The WiFi name. |
 | **IP** | The Link's address (`192.168.4.1` on its own WiFi). |
 | **Clients** | Phones on its own WiFi; in Hotspot mode also the signal (dBm, closer to 0 is stronger). |
-| **Own WiFi** (bottom bar) | Click to change: **On** (default: the Link's own access point always up), **Auto** (own access point only when no saved hotspot shows up within about 20 s), **Off** (phone hotspot only). |
+| **Own WiFi** (bottom bar) | Click to change: **On** (default: the Link's own access point always up), **Auto** (hotspot first: the own access point only when no saved hotspot links within about 20 s, and it goes down again when one does), **Off** (phone hotspot only). |
 
 ## Drivers
 
@@ -244,33 +242,6 @@ leg) while the board reads its driver. Any click stops it. Turn moves between th
 The footer shows the selected axis's samples: `A 0% B 0% n60 G0` = share of samples with coil A / coil B open, the
 number of valid samples, and the driver's GSTAT bits. A crossed coil pair can still read OK (the motor only shakes):
 check the pairs by continuity ([Hardware](Hardware)).
-
-## Level (MPU-6050)
-
-The MPU-6050 is an **optional add-on**. Without one (or with Settings > System > MPU-6050 Off) this page is not
-shown, or its runs are greyed out with `No sensor`; no fault page appears. Home by hand: Adjust > Options > Set home.
-
-| Top | Bottom | Calibrate |
-| --- | --- | --- |
-| ![Level](images/lcd-level.png) | ![Level 2](images/lcd-level-2.png) | ![Calibrate](images/lcd-level-calibrate.png) |
-
-The header right shows the run going (`Homing RA`, `Levelling`, `Homing DEC`) or the last outcome: `OK`, `Done`,
-`Stopped`, `No sensor`, `Timeout`, `No move`, `Busy`, `Home RA 1st`, `Out of range`, `Calibrate 1st`, `No DEC sensor`.
-
-| Row | What it does |
-| --- | --- |
-| **Home+level** | The startup sequence: Home RA, then Home DEC (with the DEC sensor), then Level ALT. Mount idle. |
-| **Level ALT** `41.02°` | Moves ALT until the polar axis stands at the polar altitude (the latitude without its sign). Shows the polar-axis elevation now. RA must be home. |
-| **Home RA** `-0.4°` | Turns RA until the sensor reads home (counterweight down). Shows the RA angle from home now. |
-| **Calibrate** | Once, with RA at the home mark: type the real polar-axis elevation measured another way (inclinometer, phone level app). Home RA and Level ALT are refused until this is done. |
-| **Tolerance** | How close Level ALT and Home RA must get, 0.05 to 1.00°, default 0.10°. |
-| **ALT offset** | Trim added by the calibration, -20 to +20°. |
-| **RA zero** | The angle the sensor reads at RA home, set by the calibration. |
-| **Home DEC** | Moves DEC to the pole (optional second sensor at 0x69). |
-| **Calibrate DEC** | Once: RA at home, telescope along the polar axis; tells the DEC sensor this is the pole. |
-| **DEC zero** | The DEC sensor's zero, set by Calibrate DEC. |
-
-A run is stopped by any click, as every motion is.
 
 ## Motors
 
@@ -320,7 +291,6 @@ build** (your own compile: it updates only with the installer) for 3 s. Settings
 | --- | --- |
 | **Start track** | Start tracking at power-on. |
 | **Knob invert** | Reverses the knob. |
-| **MPU-6050** | Use the optional level sensor (not shown in a build without it). Off: no Level page, nothing faults. |
 | `Drive 0.16.0`, board, build | The firmware: version, board, Official build / Custom build. |
 
 ## Warnings, faults and the screen saver

@@ -33,26 +33,23 @@ const Room kRoomy[] = {
     {17, {I::FaultRa, I::FaultDec, I::FaultDriver, I::FaultAlt, I::FaultMount}},
     {15,
      {I::GoHome, I::Point, I::Adjust, I::Setup, I::Settings, I::StopTracking, I::TrackHere, I::SyncOnTarget, I::MotorsRow,
-      I::NetworkRow, I::DriversRow, I::LevelRow, I::LvlSequence, I::LvlCalibrate, I::LvlCalDec, I::Back, I::SetHomeAll,
-      I::AlertDate, I::AlertTime, I::LvlRunning, I::LvlDone, I::LvlStopped, I::LvlNoSensor, I::LvlTimeout, I::LvlNoProgress,
-      I::LvlBusy, I::LvlNotHome, I::LvlRange, I::LvlNotCal}},
-    {14, {I::HdrSetup, I::HdrSettings, I::HdrNetwork, I::HdrDrivers, I::HdrLevel, I::HdrMotors, I::HdrHome, I::HdrWarning}},
+      I::NetworkRow, I::DriversRow, I::Back, I::SetHomeAll, I::AlertDate, I::AlertTime}},
+    {14, {I::HdrSetup, I::HdrSettings, I::HdrNetwork, I::HdrDrivers, I::HdrMotors, I::HdrHome, I::HdrWarning}},
     {13,
-     {I::SubHours, I::SubMinutes, I::SubSeconds, I::SubSign, I::SubDegrees, I::SubDay, I::SubMonth, I::SubYear, I::SubHundredths,
-      I::SubNorthSouth, I::SubEastWest}},
+     {I::SubHours, I::SubMinutes, I::SubSeconds, I::SubSign, I::SubDegrees, I::SubDay, I::SubMonth, I::SubYear, I::SubNorthSouth,
+      I::SubEastWest}},
     {12,
      {I::DrvNotFitted, I::DrvTest, I::DrvNoUart, I::DrvOk, I::DrvNoSample, I::DrvHot, I::DrvOpenA, I::DrvOpenB, I::DrvOpenAB,
       I::DrvReset, I::DrvDrvErr, I::DrvOvertemp, I::DrvShortA, I::DrvShortB, I::UtcOffset, I::HdrIdle, I::HdrTracking, I::HdrGoto,
       I::HdrJogging, I::HdrParking, I::HdrHoming, I::HdrParked, I::HdrFault, I::HdrStopped, I::HdrArrived, I::HdrSynced,
       I::HdrHomeSet, I::NetNoBridge, I::NetConnecting, I::NetOwnWifi, I::BeepRow}},
-    {11, {I::LvlLevelAlt, I::LvlHomeRa, I::LvlHomeDec, I::LvlTol, I::LvlAltOfs, I::LvlRaZero, I::LvlDecZero}},
     {10, {I::PolarAlt, I::HdrConfirm}},
     {9, {I::MotStealth, I::MotSpread}},
     {8,
      {I::MotCurrent, I::MotHold, I::MotChop, I::MotInvert, I::MotSpeed, I::MotAccel, I::MotBacklash, I::Time,
       I::LangName, I::HdrPoint, I::NetClients, I::TagTime}},
     {9, {I::LimLeft, I::LimRight, I::LimTrack, I::LimPhys, I::LimUp, I::LimDown}},  // label + ">9.00h" / ">180deg"
-    {12, {I::TrackBootRow, I::KnobInvRow, I::MpuRow}},                              // label + "Kapali", as Beep
+    {12, {I::TrackBootRow, I::KnobInvRow}},                                         // label + "Kapali", as Beep
     {15, {I::SystemRow, I::Official, I::CustomBuild}},                              // a whole row / splash line
     {14, {I::HdrSystem}},
     {6, {I::MotSteps}},  // RA Steps edits as ">999.9st/deg": 12 columns, a space, of the row's 19

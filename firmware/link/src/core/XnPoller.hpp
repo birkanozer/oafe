@@ -42,7 +42,7 @@ bool parseXnf(const char *reply, size_t n, FocusOrders &out);     // false: malf
 bool parseXuState(const char *reply, size_t n, uint8_t &state);
 
 // Is the mount moving, from the Robin's own :XU state: Slewing (GoTo), Jogging (jog, step move, manual slew, driver
-// check), Parking or Homing (home, the level runs). Tracking is not moving. The last moving state holds until a fresh
+// check), Parking or Homing (home). Tracking is not moving. The last moving state holds until a fresh
 // reply says otherwise or no reply came for cfg::kXuStaleMs (a Robin gone or deaf while decelerating, a firmware
 // without :XU): without a Robin nothing moves. Gates phone updates, their reboot and WiFi scans (main.cpp).
 class RobinMotion

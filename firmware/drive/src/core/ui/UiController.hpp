@@ -35,21 +35,6 @@ struct NetStatus
     char ssid[21];  // printable ASCII, at most 20
 };
 
-// The MPU-6050 level (Settings > Level), filled by the level adapter (core/Level.hpp has the modes and results).
-struct LevelStatus
-{
-    bool built;      // compiled in (USE_GYRO_LEVEL): the Level row shows
-    uint8_t sensor;  // 0 none, 1 reading, 2 no usable reading (|g| implausible, bus error, polar axis near vertical)
-    float altDeg;    // calibrated polar-axis elevation (sensor 1)
-    float raDeg;     // RA angle from the calibrated home, -180..180 (sensor 1)
-    float rawAltDeg;  // the same without the ALT offset (the calibration editor starts from the calibrated one)
-    uint8_t mode;     // the axis a run seeks now: 0 none, 1 RA (Home RA), 2 ALT (Level ALT), 4 DEC (Home DEC)
-    uint8_t result;   // LevelResult of the last run or calibration
-    uint8_t outcomes;  // counts finished runs and calibrations: the LCD shows each outcome once
-    uint8_t decSensor;  // the optional DEC sensor (0x69): 0 none, 1 reading, 2 no usable reading
-    float decDeg;       // DEC angle from the calibrated pole, -180..180 (decSensor 1)
-};
-
 constexpr uint32_t kNoBridgeMs = 5000;  // Network: No bridge after this long without a :XNM status
 
 // Latch it off once it is stale: a signed difference would turn positive again after 2^31 ms (about 24.8 days).
@@ -97,7 +82,6 @@ struct MountSnapshot
     uint16_t drvN[5], drvOlaN[5], drvOlbN[5];
     uint8_t drvGstat[5];
     NetStatus net;
-    LevelStatus level;
 };
 
 struct UiAction
@@ -126,10 +110,7 @@ struct UiAction
         MoveSteps,  // a = signed steps, b = axis (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT)
         DriverCheck,  // start the driver check of RA, DEC, AZ and ALT
         StopFocus,  // stop the focus motor only (the bridge's, or the Robin's own); the mount keeps tracking
-        LevelStart,  // a = LevelMode: 1 Home RA, 2 Level ALT, 3 both (the startup sequence)
-        LevelCalibrate,  // a = the polar-axis elevation now, hundredths of a degree (RA at the home mark)
         SetStepsPerDeg,  // a = the steps row's value (RA 0.1 steps/deg, DEC whole steps/deg), b = axis (0 RA, 1 DEC)
-        LevelCalibrateDec,  // DEC pointing at the pole, RA at the home mark: the DEC sensor's zero
         SetDecLimit  // a = degrees from home, b = 0 up, 1 down (the mount stores it, as :XSDLU/:XSDLL)
     };
     Kind kind;
@@ -164,10 +145,6 @@ class UiController
     // a value outside the row's range, Supply while moving, Supply Auto without a sense input, or a Motors row while the
     // mount is not idle (tracking included). A steps row is handed to the mount (SetStepsPerDeg) and mirrored back.
     bool applySetting(SettingId id, int v);
-    // A level calibration's offsets (lvlalt 0.01 deg, lvlra 0.1 deg): stored and marked calibrated. False when out of range.
-    bool applyLevelCalibration(int altOfs, int raZero);
-    // The DEC sensor's zero (lvldec, 0.1 deg): stored and marked DEC calibrated. False when out of range.
-    bool applyDecCalibration(int decZero);
     // The last GoTo/Sync target (LCD Point, the one the snapshot reports while slewing, or noteTarget). False: none yet.
     bool lastTarget(int32_t &raSeconds, int32_t &decArcSec) const
     {
@@ -206,7 +183,6 @@ class UiController
         SetHomeConfirm,
         Network,  // under Settings: what the bridge reports, Own WiFi (click cycles it)
         Drivers,  // under Settings: result of the driver check per axis (click runs it)
-        Level,  // under Settings: MPU-6050 readout, Home+level, Level ALT, Home RA, Calibrate, the level rows
         Motors,  // under Settings: RA, DEC, AZ, ALT
         MotorAxis,  // one motor's Motors rows: a click cycles a choice or edits a number (turn, click saves, hold cancels)
         System  // under Settings: the System rows (a click cycles them), then the firmware's version, board and build
@@ -220,8 +196,7 @@ class UiController
         Utc,
         Lat,
         Lon,
-        MinAlt,
-        LevelKnown  // Level > Calibrate: the polar-axis elevation measured another way
+        MinAlt
     };
     // A list screen row: text (label + right-aligned value) and whether it is locked.
     struct Item
@@ -233,10 +208,9 @@ class UiController
     // Settings rows: Setup, Language .. Supply (row = SettingId + 1), Network, Drivers, Back.
     static constexpr uint8_t kNetworkRow = static_cast<uint8_t>(SettingId::Supply) + 2;
     static constexpr uint8_t kDriversRow = kNetworkRow + 1;
-    static constexpr uint8_t kLevelRow = kDriversRow + 1;  // only when m.level.built (then Motors follows it)
-    static_assert(kLevelRow + 4 < kItems, "Settings (Level, Motors, System, Back) needs headroom in kItems");
-    uint8_t motorsRow() const { return _m.level.built ? kLevelRow + 1 : kLevelRow; }
-    uint8_t systemRow() const { return motorsRow() + 1; }
+    static constexpr uint8_t motorsRow() { return kDriversRow + 1; }
+    static_assert(kDriversRow + 3 < kItems, "Settings (Motors, System, Back) needs headroom in kItems");
+    static constexpr uint8_t systemRow() { return motorsRow() + 1; }
     // A one-language build shows no Language row: every Settings row after Setup moves up one (the k...Row indices above
     // and motorsRow() count it; clickSettings adds this back).
     static uint8_t rowShift() { return lcdLangCount() < 2 ? 1 : 0; }
@@ -305,8 +279,6 @@ class UiController
     void turnAdjust(int8_t detents, uint32_t nowMs);
     TextId optionLock(uint8_t row) const;  // Adjust options: Count = unlocked, else message id
     TextId driversLock() const;  // Drivers: Count = the check may start, else message id
-    TextId levelLock(uint8_t row) const;  // Level: Count = unlocked, else message id
-    void clickLevel(uint8_t row);
     void clickMotorAxis(uint8_t row);
     void clickSystem(uint8_t row);
     SettingId systemSetting(uint8_t row) const;  // the System page's setting on line `row`, Count for an info line
@@ -320,7 +292,6 @@ class UiController
     }
     void renderSplash(Canvas &c) const;
     bool motorLocked() const { return _m.state != MountState::Idle || moving(); }
-    TextId levelWord() const;  // the header word of the Level page: the run going, else the last outcome
     bool axisFaulted() const { return (_axis == 2 && _m.azFault) || (_axis == 3 && _m.focusFault) || (_axis == 4 && _m.altFault); }
     bool axisFitted(uint8_t a) const { return a < 2 || (a == 2 && _m.hasAz) || (a == 3 && _m.hasFocus) || (a == 4 && _m.hasAlt); }
     static constexpr uint8_t kAxes = 5;
@@ -434,8 +405,6 @@ class UiController
     Input _inputs[kInputs];
     uint8_t _inCount = 0;
 
-    uint8_t _lvlOutcomes = 0;  // m.level.outcomes last seen
-    bool _lvlSeen = false;
 
     uint8_t _motor = 0;  // Motors page: 0 RA, 1 DEC, 2 AZ, 3 ALT (MotorConfig order)
     bool _rowEdit = false;  // MotorAxis: the selected number row is being edited

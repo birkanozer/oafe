@@ -116,6 +116,13 @@ struct StackJob
     FitsOptics optics;   // the session's optics (snapshot at its start); focalLen 0 = from the first frame's header
 };
 bool stackQueued = false;
+// A dark run (hw/Darks) holds the camera across its pairs: busy() stays true between one session's end and the next
+// one's start, so nothing else slips in. Cancel (any stop) ends the run, not only the pair.
+bool hold        = false;
+bool holdCancel  = false;
+int holdPair     = 0;
+int holdPairs    = 0;
+int holdGain     = 0;
 StackJob stackJob{};
 Star lastStar[kMaxStars];  // the last session frame's stars (lock), for the plate solver
 int lastStarCount = 0;
@@ -1159,6 +1166,13 @@ void guideLoop(const Job &job, void (*idle)())
     bool haveRef   = false;
     while (!error && !stopRequested() && guide::loopContinue())
     {
+        if (guide::nudgeHold(idle, stopRequested, frameMs, nullptr, 0))  // a polar nudge went between two frames
+        {
+            if (camera_fb_t *old = nextFrame(millis() + 3 * frameMs + 10000, idle, true))  // exposed during the move
+                esp_camera_fb_return(old);
+            lastReturn = millis();
+            continue;
+        }
         camera_fb_t *fb = nextFrame(millis() + 3 * frameMs + 10000, idle, true);
         if (!fb)
         {
@@ -1215,6 +1229,12 @@ bool idOk(const char *id)
             return false;
     return std::strstr(id, "..") == nullptr;
 }
+
+// A session or its stack is queued or running (not counting a dark run's hold).
+bool working()
+{
+    return queued || capturing || stackQueued || state == SessionState::Stacking;  // under lock
+}
 }  // namespace
 
 bool begin()
@@ -1235,7 +1255,7 @@ bool active()
 bool busy()
 {
     portENTER_CRITICAL(&lock);
-    const bool b = queued || capturing || stackQueued || state == SessionState::Stacking;
+    const bool b = working() || hold;
     portEXIT_CRITICAL(&lock);
     return b;
 }
@@ -1256,7 +1276,7 @@ bool startLoop(double exp, int gain)
     j.req.gain = gain;
     std::snprintf(j.id, sizeof(j.id), "guide");
     portENTER_CRITICAL(&lock);
-    const bool ok = !(queued || capturing || stackQueued || state == SessionState::Stacking);
+    const bool ok = !(working() || hold);
     if (ok)
     {
         pending   = j;
@@ -1401,6 +1421,18 @@ void capture(const Job &job, void (*idle)())
     for (int k = 1; !error && k <= q.count && !stopRequested(); ++k)
     {
         setState(SessionState::Exposing);
+        // A polar nudge goes between frames only: no light frame sees the ALT/AZ move.
+        char nudgeLine[200];
+        if (guide::nudgeHold(idle, stopRequested, frameMs, nudgeLine, sizeof(nudgeLine)))
+        {
+            if (camera_fb_t *old = nextFrame(millis() + 3 * frameMs + 10000, idle, true))  // exposed during the move
+                esp_camera_fb_return(old);
+            lastReturn = millis();
+            if (nudgeLine[0])  // empty when a session stop ended the wait before the nudge did
+                appendText(logPath, nudgeLine);
+            if (stopRequested())
+                break;  // the motors may still move: frame k would show it
+        }
         camera_fb_t *fb = nextFrame(millis() + 3 * frameMs + 10000, idle, true);
         if (!fb)
         {
@@ -1496,7 +1528,10 @@ void capture(const Job &job, void (*idle)())
         appendText(logPath, line);
     }
     sd::refreshFreeSpace();  // GET /api/sd showed the free space from before the frames
-    const bool stackIt = done >= 1 && wantStack && !(error && std::strcmp(error, "card") == 0 && done == 0);
+    // A dark session that ended early (an error, a stop) makes no master dark: a few frames would stand in for a good one
+    // and the run would count the pair as made.
+    const bool stackIt = done >= 1 && wantStack && !(q.dark && (error || stopped)) &&
+                         !(error && std::strcmp(error, "card") == 0 && done == 0);
     StackJob sj{};
     // The card buffer and the frame list move on to the stack (no free and malloc in between). Bench check: the DMA
     // largest in `heap live view back after the session` and `heap stack end` (the live view's re-init lands beside
@@ -1605,6 +1640,9 @@ const char *statusBody(char *out, size_t cap)
     char id[48], stackPath[96];
     portENTER_CRITICAL(&lock);
     SessionStatus s{state, nullptr, curExp, curCount, curDone, curStacked, curError, nullptr, nullptr, curSat};
+    s.pair  = holdPair;
+    s.pairs = hold ? holdPairs : 0;
+    s.gain  = holdGain;
     char fitsPath[96];
     std::memcpy(fitsPath, curFits, sizeof(fitsPath));
     std::memcpy(id, curId, sizeof(id));
@@ -1624,54 +1662,53 @@ esp_err_t getSession(httpd_req_t *req)
     return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
-esp_err_t postSession(httpd_req_t *req)
+void stop(bool stack)
 {
-    char body[256];
-    const int got = http::readPost(req, body, sizeof(body));
-    if (got < 0)
-        return ESP_FAIL;
-    SessionStart q{};
-    bool stackIt = true;
-    switch (sessionPostVerdict(body, static_cast<size_t>(got), q, stackIt))
+    portENTER_CRITICAL(&lock);
+    if (hold)
+        holdCancel = true;  // the run ends with the pair, or between pairs
+    if (queued || capturing)
     {
-    case SessionPost::BadRequest:
-        return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
-    case SessionPost::Stop:
-        portENTER_CRITICAL(&lock);
-        if (queued || capturing)
-        {
-            stopReq   = true;
-            stopStack = stackIt;
-        }
-        else if (stackQueued || state == SessionState::Stacking)
-            stackCancel = true;  // the frames stay on the card; POST /api/cam/stack stacks them again
-        portEXIT_CRITICAL(&lock);
-        return http::sendJson(req, "200 OK", "{\"ok\":true}");
-    case SessionPost::Start:
-        break;
+        stopReq   = true;
+        stopStack = stack;
     }
-    if (busy() || sd::captureActive() || sd::formatting() || autofocus::running() || solve::busy() ||
+    else if (stackQueued || state == SessionState::Stacking)
+        stackCancel = true;  // the frames stay on the card; POST /api/cam/stack stacks them again
+    portEXIT_CRITICAL(&lock);
+}
+
+StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
+{
+    portENTER_CRITICAL(&lock);
+    const bool held = working() || (hold && !chain);
+    portEXIT_CRITICAL(&lock);
+    if (held || sd::captureActive() || sd::formatting() || autofocus::running() || solve::busy() ||
         catalog::uploading() ||  // a catalog upload writes the card (a catalog build steps aside instead)
         files::deleting())       // net/Files removes files meanwhile
-        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
+        return StartResult::Busy;
     if (!cam::ready())
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
+        return StartResult::NoCam;
     if (!sd::mounted())
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+        return StartResult::NoCard;
     if (!sessionFitsCard(q.count, kFrameFileBytes, kStackFileBytes, sd::freeSpaceMB()))
-        return http::sendJson(req, "507 Insufficient Storage", "{\"ok\":false,\"error\":\"space\"}");
-    // A loose PSRAM total (the live view's buffers come back first; none while a catalog build runs, which steps aside
-    // and gives its PSRAM back: mem::refusal); the RAW init and the session's buffers are the exact check (internal RAM
-    // too) and end the session with "lowmem".
+        return StartResult::Space;
+    // A loose PSRAM total (the live view's buffers come back first; none while a catalog build runs, which steps aside and
+    // gives its PSRAM back: mem::refusal); the RAW init and the session's buffers are the exact check (internal RAM too)
+    // and end the session with "lowmem".
     if (mem::refusal("session", memNeedRaw(kMemSessionPsram + static_cast<uint32_t>(q.count * sizeof(FrameInfo)))) ||
-        (stackIt && mem::refusal("session stack", memNeedStack(false))))
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
+        mem::refusal("session stack", memNeedStack(false)))
+        return StartResult::LowMem;
     const uint32_t seq = q.time[0] ? 0 : sd::reserveSessionSeq();
     Job j{};
     j.req = q;
     if ((!q.time[0] && seq == 0) || !sessionId(q, seq, j.id, sizeof(j.id)))
-        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"full\"}");
+        return StartResult::Full;
     portENTER_CRITICAL(&lock);
+    if (working() || (hold && !chain))  // another task started one since the check above
+    {
+        portEXIT_CRITICAL(&lock);
+        return StartResult::Busy;
+    }
     pending    = j;
     queued     = true;
     loopJob    = false;
@@ -1689,8 +1726,110 @@ esp_err_t postSession(httpd_req_t *req)
     std::memcpy(curId, j.id, sizeof(curId));
     portEXIT_CRITICAL(&lock);
     cam::wake();
+    std::snprintf(id, idCap, "%s", j.id);
+    return StartResult::Ok;
+}
+
+bool roomFor(int frames)
+{
+    return sd::mounted() && sessionFitsCard(frames, kFrameFileBytes, kStackFileBytes, sd::freeSpaceMB());
+}
+
+bool holdBegin()
+{
+    portENTER_CRITICAL(&lock);
+    const bool ok = !(working() || hold);
+    if (ok)
+    {
+        hold       = true;
+        holdCancel = false;
+        holdPair   = 0;
+        holdPairs  = 0;
+        holdGain   = 0;
+    }
+    portEXIT_CRITICAL(&lock);
+    return ok;
+}
+
+void holdAt(int pair, int pairs, int gain)
+{
+    portENTER_CRITICAL(&lock);
+    holdPair  = pair;
+    holdPairs = pairs;
+    holdGain  = gain;
+    portEXIT_CRITICAL(&lock);
+}
+
+void holdEnd()
+{
+    portENTER_CRITICAL(&lock);
+    hold      = false;
+    holdPair  = 0;
+    holdPairs = 0;
+    holdGain  = 0;
+    portEXIT_CRITICAL(&lock);
+}
+
+bool holdCancelled()
+{
+    portENTER_CRITICAL(&lock);
+    const bool c = holdCancel;
+    portEXIT_CRITICAL(&lock);
+    return c;
+}
+
+bool pairBusy()
+{
+    portENTER_CRITICAL(&lock);
+    const bool b = working();
+    portEXIT_CRITICAL(&lock);
+    return b;
+}
+
+bool lastDone(const char **error)
+{
+    portENTER_CRITICAL(&lock);
+    const bool ok = state == SessionState::Done && curDone == curCount && curStacked == curCount;
+    *error        = ok ? nullptr : curError ? curError : "frames";
+    portEXIT_CRITICAL(&lock);
+    return ok;
+}
+
+esp_err_t postSession(httpd_req_t *req)
+{
+    char body[256];
+    const int got = http::readPost(req, body, sizeof(body));
+    if (got < 0)
+        return ESP_FAIL;
+    SessionStart q{};
+    bool stackIt = true;
+    switch (sessionPostVerdict(body, static_cast<size_t>(got), q, stackIt))
+    {
+    case SessionPost::BadRequest:
+        return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
+    case SessionPost::Stop:
+        stop(stackIt);
+        return http::sendJson(req, "200 OK", "{\"ok\":true}");
+    case SessionPost::Start:
+        break;
+    }
+    char id[48];
+    switch (start(q, false, id, sizeof(id)))
+    {
+    case StartResult::Ok: break;
+    case StartResult::Busy: return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
+    case StartResult::NoCam:
+        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
+    case StartResult::NoCard:
+        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+    case StartResult::Space:
+        return http::sendJson(req, "507 Insufficient Storage", "{\"ok\":false,\"error\":\"space\"}");
+    case StartResult::LowMem:
+        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
+    case StartResult::Full: return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"full\"}");
+    }
     char reply[96];
-    std::snprintf(reply, sizeof(reply), "{\"ok\":true,\"id\":\"%s\"}", j.id);
+    std::snprintf(reply, sizeof(reply), "{\"ok\":true,\"id\":\"%s\"}", id);
     return http::sendJson(req, "202 Accepted", reply);
 }
 

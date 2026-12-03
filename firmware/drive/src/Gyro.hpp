@@ -13,19 +13,6 @@ class Gyro
     static void shutdown();
     static angle_t getCurrentAngles();
     static float getCurrentTemperature();
-    #if OAFE_STM32
-    // MKS Robin E3 level (adapters/LevelAdapter): presence, and one raw read of the accelerometer and temperature
-    // registers. False on any I2C error (the caller treats the sensor as gone and probes again with startup()).
-    static bool present()
-    {
-        return isPresent;
-    }
-    static bool readRaw(int16_t &ax, int16_t &ay, int16_t &az, int16_t &temp, uint8_t addr = MPU6050_I2C_ADDR);
-    // The optional DEC sensor: a second MPU-6050 with AD0 high. wake(addr) probes the one at addr (WHO_AM_I reads 0x68 at
-    // either address), and wakes it with the same settings as startup(); false when it did not answer.
-    static constexpr uint8_t DEC_I2C_ADDR = 0x69;
-    static bool wake(uint8_t addr);
-    #endif
 
   private:
     static void collectSample();

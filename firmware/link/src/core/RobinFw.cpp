@@ -166,6 +166,63 @@ const char *recoveryRefusal(Probe xnv, Probe gvp, const char *lastVersion, const
     return nullptr;
 }
 
+const char *allStepName(AllStep s)
+{
+    static const char *const kNames[] = {"drive", "link", "install", "restart"};
+    return kNames[static_cast<uint8_t>(s) & 3];
+}
+
+AllPlan allPlan(const char *link, const FwInfo *drive, const char *release, bool downgrade)
+{
+    AllPlan p;
+    p.refusal = !drive ? "norobin" : !drive->loader ? "noloader" : !drive->official ? "custom" : nullptr;
+    if (p.refusal)
+        return p;
+    updapi::Version r{}, l{}, d{};
+    if (!release || !link || !updapi::parseVersion(release, std::strlen(release), r) ||
+        !updapi::parseVersion(link, std::strlen(link), l) || !updapi::parseVersion(drive->version, std::strlen(drive->version), d))
+    {
+        p.refusal = "internal";
+        return p;
+    }
+    const int cl = updapi::compare(r, l), cd = updapi::compare(r, d);
+    if ((cl < 0 || cd < 0) && !downgrade)
+    {
+        p.refusal = "older";
+        return p;
+    }
+    p.link  = cl != 0;
+    p.drive = cd != 0;
+    return p;
+}
+
+int allSteps(const AllPlan &p)
+{
+    return (p.link ? 2 : 0) + (p.drive ? 2 : 0);
+}
+
+int allStepNo(const AllPlan &p, AllStep s)
+{
+    const int d = p.drive ? 1 : 0, l = p.link ? 1 : 0;
+    switch (s)
+    {
+        case AllStep::Drive: return d;
+        case AllStep::Link: return l ? d + 1 : 0;
+        case AllStep::Install: return d ? l + 2 : 0;
+        case AllStep::Restart: return l ? allSteps(p) : 0;
+    }
+    return 0;
+}
+
+bool driveBehind(const FwInfo *drive, const char *link, const char *latest)
+{
+    updapi::Version d{}, v{};
+    if (!drive || !updapi::parseVersion(drive->version, std::strlen(drive->version), d))
+        return false;
+    const auto older = [&](const char *s) { return s && updapi::parseVersion(s, std::strlen(s), v) && updapi::compare(d, v) < 0; };
+    return older(link) || older(latest);
+}
+
 bool parseRow(const char *reply, size_t n, Row &out)
 {
     if (n < 2 || reply[n - 1] != '#')
@@ -447,7 +504,17 @@ std::string statusJson(const Status &s)
         for (size_t i = 0; i < s.restoreSkipped->size(); ++i)
             j += std::string(i ? "," : "") + "\"" + esc((*s.restoreSkipped)[i]) + "\"";
     j += std::string("],\"bridgeOfficial\":") + (s.bridgeOfficial ? "true" : "false");
-    j += std::string(",\"channel\":\"") + esc(s.channel ? s.channel : "stable") + "\"}";
+    j += std::string(",\"channel\":\"") + esc(s.channel ? s.channel : "stable") + "\"";
+    const char *ap = s.allPhase ? s.allPhase : "idle";
+    // no steps while idle or looking the release up
+    const int no = std::strcmp(ap, "idle") != 0 && std::strcmp(ap, "checking") != 0 ? allStepNo(s.allPlan, s.allStep) : 0;
+    std::snprintf(b, sizeof b, "\",\"step\":%d,\"steps\":%d,\"name\":\"%s\",\"percent\":%u", no, no ? allSteps(s.allPlan) : 0,
+                  no ? allStepName(s.allStep) : "", static_cast<unsigned>(s.allPercent));
+    j += std::string(",\"all\":{\"phase\":\"") + esc(ap) + b;
+    j += std::string(",\"link\":") + (s.allPlan.link ? "true" : "false") + ",\"drive\":" + (s.allPlan.drive ? "true" : "false");
+    if (s.allError)
+        j += std::string(",\"error\":\"") + esc(s.allError) + "\"";
+    j += "}}";
     return j;
 }
 }  // namespace bridge::robinfw

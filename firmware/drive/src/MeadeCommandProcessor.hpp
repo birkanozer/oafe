@@ -161,11 +161,6 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     void onLevelSetReferenceRoll(float v) override;
     void onLevelStartup() override;
     void onLevelShutdown() override;
-    // MKS Robin E3 level; elsewhere they answer as the parser's defaults (no status, refused)
-    const char *onLevelStatus() override;
-    bool onLevelCalibrate(float knownAltDeg) override;
-    bool onLevelCalibrateDec() override;
-    bool onLevelRun(uint8_t mode) override;
     void onNetStatus(uint8_t mode, uint8_t clients, int8_t rssi) override;
     void onNetIp(const uint8_t ip[4]) override;
     void onNetName(const char *ssid) override;
@@ -181,6 +176,7 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     bool onSettingGet(uint8_t id, int &value) override;
     bool onSettingSet(uint8_t id, int value) override;
     const char *onAdjustSteps(uint8_t axis) override;
+    const char *onHomeFromSolve(bool apply, long raSeconds, long decArcSec) override;
 
     Mount *_mount;
     LcdMenu *_lcdMenu;

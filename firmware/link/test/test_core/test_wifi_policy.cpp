@@ -8,9 +8,9 @@ using namespace bridge;
 
 namespace
 {
-WifiInputs in(bool creds, bool sta, OwnWifi own, uint32_t now)
+WifiInputs in(bool creds, bool sta, OwnWifi own, uint32_t now, bool busy = false)
 {
-    return WifiInputs{creds, sta, own, now};
+    return WifiInputs{creds, sta, own, busy, now};
 }
 }  // namespace
 
@@ -67,14 +67,74 @@ TEST(WifiPolicyTest, OffNeverAp)
     EXPECT_EQ(q.mode(), Mode::Off);
 }
 
-TEST(WifiPolicyTest, ApDoesNotFlapWhenStaReturns)
+TEST(WifiPolicyTest, AutoStopsApWhenHotspotLinks)
 {
     WifiPolicy p;
     p.step(in(true, false, OwnWifi::Auto, 0));
     EXPECT_EQ(p.step(in(true, false, OwnWifi::Auto, kStaTimeoutMs)), WifiAction::StartAp);
-    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, kStaTimeoutMs + 1000)), WifiAction::None);
-    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, kStaTimeoutMs + 60000)), WifiAction::None);
-    EXPECT_EQ(p.step(in(true, false, OwnWifi::Auto, kStaTimeoutMs + 61000)), WifiAction::None);
+    const uint32_t up = kStaTimeoutMs + 1000;  // linked from here
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, up)), WifiAction::None);
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, up + kStaTimeoutMs - 1)), WifiAction::None);  // debounced
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, up + kStaTimeoutMs)), WifiAction::StopAp);    // the hotspot only
+    EXPECT_EQ(p.mode(), Mode::Hotspot);
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, up + kStaTimeoutMs + 1000)), WifiAction::None);
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, up + 60000)), WifiAction::None);
+    // Link lost: the access point returns after the same timeout, counted from the last time connected.
+    const uint32_t lost = up + 60000;
+    EXPECT_EQ(p.step(in(true, false, OwnWifi::Auto, lost + 1000)), WifiAction::None);
+    EXPECT_EQ(p.mode(), Mode::Connecting);
+    EXPECT_EQ(p.step(in(true, false, OwnWifi::Auto, lost + kStaTimeoutMs - 1)), WifiAction::None);
+    EXPECT_EQ(p.step(in(true, false, OwnWifi::Auto, lost + kStaTimeoutMs)), WifiAction::StartAp);
+    EXPECT_EQ(p.mode(), Mode::OwnWifi);
+    EXPECT_EQ(p.step(in(true, false, OwnWifi::Auto, lost + 5 * kStaTimeoutMs)), WifiAction::None);  // stays up until it links
+}
+
+TEST(WifiPolicyTest, AutoFlappingLinkNeverTakesTheAp)
+{
+    WifiPolicy p;  // a marginal hotspot: the link must hold kStaTimeoutMs before the access point (and its phone) goes
+    p.step(in(true, false, OwnWifi::Auto, 0));
+    ASSERT_EQ(p.step(in(true, false, OwnWifi::Auto, kStaTimeoutMs)), WifiAction::StartAp);
+    uint32_t t = kStaTimeoutMs;
+    for (int i = 0; i < 4; ++i)
+    {
+        t += 1000;
+        EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, t)), WifiAction::None);
+        t += kStaTimeoutMs - 1000;  // 19 s linked
+        EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, t)), WifiAction::None);
+        t += 100;
+        EXPECT_EQ(p.step(in(true, false, OwnWifi::Auto, t)), WifiAction::None);  // dropped: the clock restarts
+    }
+    EXPECT_EQ(p.mode(), Mode::OwnWifi);
+}
+
+TEST(WifiPolicyTest, AutoStopApWaitsForTheMountAndTheJobsToRest)
+{
+    WifiPolicy p;
+    p.step(in(true, false, OwnWifi::Auto, 0));
+    ASSERT_EQ(p.step(in(true, false, OwnWifi::Auto, kStaTimeoutMs)), WifiAction::StartAp);
+    const uint32_t up = kStaTimeoutMs + 1000;
+    p.step(in(true, true, OwnWifi::Auto, up));
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, up + kStaTimeoutMs, true)), WifiAction::None);  // a jog is held, or a session / download / update runs
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, up + kStaTimeoutMs + 5000, true)), WifiAction::None);
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, up + kStaTimeoutMs + 6000)), WifiAction::StopAp);
+}
+
+TEST(WifiPolicyTest, AutoLinkedAtBootNeverStartsAp)
+{
+    WifiPolicy p;  // saved network found inside the 20 s window: no access point at all
+    EXPECT_EQ(p.step(in(true, false, OwnWifi::Auto, 0)), WifiAction::StartSta);
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, 8000)), WifiAction::None);
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, kStaTimeoutMs + 5000)), WifiAction::None);
+    EXPECT_EQ(p.mode(), Mode::Hotspot);
+}
+
+TEST(WifiPolicyTest, OnKeepsApWhenHotspotLinks)
+{
+    WifiPolicy p;
+    p.step(in(true, false, OwnWifi::On, 0));
+    EXPECT_EQ(p.step(in(true, false, OwnWifi::On, 10)), WifiAction::StartAp);
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::On, 5000)), WifiAction::None);
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::On, 500000)), WifiAction::None);
     EXPECT_EQ(p.mode(), Mode::OwnWifi);
 }
 
@@ -100,6 +160,9 @@ TEST(WifiPolicyTest, OwnWifiChangeFromLcdApplies)
     EXPECT_EQ(p.step(in(true, true, OwnWifi::Off, 3000)), WifiAction::StopAp);
     EXPECT_EQ(p.mode(), Mode::Hotspot);
     EXPECT_EQ(p.step(in(true, true, OwnWifi::Off, 4000)), WifiAction::None);
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::On, 5000)), WifiAction::StartAp);
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, 6000)), WifiAction::None);  // linked 5 s: not yet
+    EXPECT_EQ(p.step(in(true, true, OwnWifi::Auto, 1000 + kStaTimeoutMs)), WifiAction::StopAp);  // linked hotspot wins in Auto
 }
 
 // WPA2 passphrases are 8..63 printable ASCII characters; a Turkish keyboard's "şifre123" is not one. SSIDs stay raw
@@ -152,13 +215,19 @@ namespace
 // Access point down (Off, Auto before its fallback); linked implies busy (the driver holds a connection)
 JoinInputs j(uint32_t now, bool linked = false, bool assoc = false, bool quiet = true, bool moving = false)
 {
-    return JoinInputs{linked, assoc || linked, quiet && !moving, moving, false, false, now};
+    return JoinInputs{linked, assoc || linked, quiet && !moving, moving, false, false, false, now};
 }
-// Access point up (auto-join)
+// Access point up (auto-join; On: clients hold the cycle)
 JoinInputs ap(uint32_t now, bool clients = false, bool linked = false, bool assoc = false, bool quiet = true,
               bool moving = false)
 {
-    return JoinInputs{linked, assoc || linked, quiet && !moving, moving, clients, true, now};
+    return JoinInputs{linked, assoc || linked, quiet && !moving, moving, clients, true, false, now};
+}
+// Access point up as Own WiFi Auto's fallback: clients do not hold the cycle
+JoinInputs apAuto(uint32_t now, bool clients = false, bool linked = false, bool assoc = false, bool quiet = true,
+                  bool moving = false)
+{
+    return JoinInputs{linked, assoc || linked, quiet && !moving, moving, clients, true, true, now};
 }
 }  // namespace
 
@@ -516,4 +585,95 @@ TEST(JoinCycleTest, AutoJoinClientBeforeFirstTryEndsRound)
     EXPECT_EQ(c.step(ap(cfg::kAutoJoinFirstMs + 100, true)), JoinAction::None);  // a phone joined: no Try
     EXPECT_EQ(c.phase(), JoinPhase::Idle);
     EXPECT_EQ(c.step(ap(cfg::kAutoJoinFirstMs + 200)), JoinAction::None);  // round over, first-scan wait again
+}
+
+// ---- Own WiFi Auto's fallback access point: a phone on it does not stop the search for a saved network ----
+
+TEST(JoinCycleTest, AutoApWithClientsStillScansAndJoins)
+{
+    JoinCycle c;
+    const uint32_t t0 = 20000;  // the access point came up with a phone on it
+    EXPECT_EQ(c.step(apAuto(t0, true)), JoinAction::None);
+    EXPECT_EQ(c.step(apAuto(t0 + cfg::kAutoJoinFirstMs - 1, true)), JoinAction::None);
+    const uint32_t t1 = t0 + cfg::kAutoJoinFirstMs;
+    EXPECT_EQ(c.step(apAuto(t1, true)), JoinAction::Scan);
+    const uint8_t order[] = {1};
+    c.scanned(order, 1);
+    EXPECT_EQ(c.step(apAuto(t1 + 2000, true)), JoinAction::Try);  // the phone stays: not a reason to hold off
+    EXPECT_EQ(c.net(), 1);
+    EXPECT_EQ(c.step(apAuto(t1 + 3000, true)), JoinAction::None);  // a second phone arriving does not abort the try
+    EXPECT_EQ(c.step(apAuto(t1 + 4000, true, true)), JoinAction::None);
+    EXPECT_TRUE(c.linked());
+}
+
+TEST(JoinCycleTest, AutoApWithClientsKeepsTheScanGap)
+{
+    JoinCycle c;
+    c.step(apAuto(0, true));
+    ASSERT_EQ(c.step(apAuto(cfg::kAutoJoinFirstMs, true)), JoinAction::Scan);
+    c.scanned(nullptr, 0);
+    // A phone on the access point is not disturbed more than once per cfg::kAutoJoinScanMs (60 s).
+    for (uint32_t t = cfg::kAutoJoinFirstMs + 1000; t < cfg::kAutoJoinFirstMs + cfg::kAutoJoinScanMs; t += 1000)
+        ASSERT_EQ(c.step(apAuto(t, true)), JoinAction::None);
+    EXPECT_EQ(c.step(apAuto(cfg::kAutoJoinFirstMs + cfg::kAutoJoinScanMs, true)), JoinAction::Scan);
+}
+
+TEST(JoinCycleTest, AutoApClientArrivingDoesNotAbortAScanOrTry)
+{
+    JoinCycle c;
+    c.step(apAuto(0));
+    ASSERT_EQ(c.step(apAuto(cfg::kAutoJoinFirstMs)), JoinAction::Scan);
+    EXPECT_EQ(c.step(apAuto(cfg::kAutoJoinFirstMs + 500, true)), JoinAction::None);  // no StopScan
+    EXPECT_EQ(c.phase(), JoinPhase::Scanning);
+    const uint8_t order[] = {0};
+    c.scanned(order, 1);
+    EXPECT_EQ(c.step(apAuto(cfg::kAutoJoinFirstMs + 1000, true)), JoinAction::Try);
+    EXPECT_EQ(c.step(apAuto(cfg::kAutoJoinFirstMs + 2000, true)), JoinAction::None);  // no Drop
+    EXPECT_EQ(c.phase(), JoinPhase::Joining);
+}
+
+TEST(JoinCycleTest, AutoApWithClientsKeepsTheMountGates)
+{
+    JoinCycle c;
+    c.step(apAuto(0, true));
+    EXPECT_EQ(c.step(apAuto(cfg::kAutoJoinFirstMs, true, false, false, false)), JoinAction::None);  // not quiet: no scan
+    ASSERT_EQ(c.step(apAuto(cfg::kAutoJoinFirstMs + 1, true)), JoinAction::Scan);
+    EXPECT_EQ(c.step(apAuto(cfg::kAutoJoinFirstMs + 2, true, false, false, true, true)), JoinAction::StopScan);  // motion aborts
+    EXPECT_EQ(c.step(apAuto(cfg::kAutoJoinFirstMs + 3, true)), JoinAction::None);  // motion with a phone on it: the wait restarts
+    EXPECT_EQ(c.step(apAuto(2 * cfg::kAutoJoinFirstMs + 2, true)), JoinAction::Scan);  // retried once quiet for that long
+
+    JoinCycle d;  // a try is not started while the mount is busy
+    d.step(apAuto(0, true));
+    ASSERT_EQ(d.step(apAuto(cfg::kAutoJoinFirstMs, true)), JoinAction::Scan);
+    const uint8_t order[] = {0};
+    d.scanned(order, 1);
+    EXPECT_EQ(d.step(apAuto(cfg::kAutoJoinFirstMs + 100, true, false, false, false)), JoinAction::None);
+    EXPECT_EQ(d.phase(), JoinPhase::Idle);
+}
+
+TEST(JoinCycleTest, OnApWithClientsStaysHeld)
+{
+    JoinCycle c;  // On: unchanged, no scan or join under a phone
+    for (uint32_t t = 0; t < 3 * cfg::kAutoJoinScanMs; t += 1000)
+        ASSERT_EQ(c.step(ap(t, true)), JoinAction::None);
+}
+
+TEST(JoinCycleTest, AutoApMotionAbortsATryWithoutCountingIt)
+{
+    JoinCycle c;  // a phone on Auto's access point is jogging: a join must give its channel back, as for On
+    const uint8_t order[] = {0, 1};
+    uint32_t t = 0;
+    c.step(apAuto(t, true));
+    for (int round = 0; round < cfg::kAutoJoinMaxFails + 2; ++round)
+    {
+        t += cfg::kAutoJoinFirstMs;
+        ASSERT_EQ(c.step(apAuto(t, true)), JoinAction::Scan);
+        c.scanned(order, 2);
+        ASSERT_EQ(c.step(apAuto(t + 100, true)), JoinAction::Try);
+        ASSERT_EQ(c.net(), 0);  // never backed off: an abort is not a failure
+        EXPECT_EQ(c.step(apAuto(t + 200, true, false, true, true, true)), JoinAction::Drop);  // the mount moves
+        EXPECT_EQ(c.step(apAuto(t + 300, true)), JoinAction::None);  // round over: net 1 not tried
+        EXPECT_EQ(c.phase(), JoinPhase::Idle);
+        t += 300;
+    }
 }

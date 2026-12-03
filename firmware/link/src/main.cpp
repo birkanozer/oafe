@@ -19,6 +19,7 @@
 #include "hw/RobinUart.hpp"
 #include "hw/RobinUpdate.hpp"
 #include "hw/Sd.hpp"
+#include "hw/Darks.hpp"
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
 #include "net/Console.hpp"
@@ -258,6 +259,7 @@ void refreshState(uint32_t now)
     v.ip   = net.ipv4;
     std::memcpy(v.ssid, net.ssid, sizeof(v.ssid));
     v.defaultPass = wifi::defaultApPass();
+    v.defaultPassIgnored = wifi::defaultPassIgnored();
     v.staIp       = wifi::staIp();
     sntp::poll(v.staIp != 0);  // SNTP starts once the station first has an address
     std::strncpy(v.sta, wifi::staSsid(), sizeof(v.sta) - 1);
@@ -300,14 +302,15 @@ void setup()
     arbiter.setWatch(watchClient);
     planes::begin();                    // the lock; its fetch task starts with the first GET /api/planes
     const bool slv = solve::begin();    // plate solving and polar alignment: its own task
+    const bool drk = darks::begin();    // the dark-frame list from NVS (the batch runs in on-demand tasks)
     blog::printf("OAFE Link %s (%s): Drive UART%u RX GPIO%d TX GPIO%d @%lu, fs %s, http %s, tcp %u %s, sd task %s, cam task %s\n",
                   kBridgeVersion, kBridgeOfficial ? "official" : "custom build", static_cast<unsigned>(cfg::kRobinUartNum), cfg::kRobinRxPin, cfg::kRobinTxPin,
                   static_cast<unsigned long>(cfg::kRobinBaud), fs ? "ok" : "none", web ? "ok" : "FAILED",
                   static_cast<unsigned>(cfg::kLx200TcpPort), lx ? "ok" : "FAILED", card ? "ok" : "FAILED",
                   cam ? "ok" : "FAILED");
-    blog::printf("focus %s, autofocus %s, stack task %s, guide task %s, solve task %s\n",
+    blog::printf("focus %s, autofocus %s, stack task %s, guide task %s, solve task %s, darks %s\n",
                   focusOn ? "on the Link" : cfg::kFocusOnBridge ? "FAILED, :F to the Drive" : "on the Drive",
-                  af ? "ok" : "off", stk ? "ok" : "FAILED", gd ? "ok" : "FAILED", slv ? "ok" : "FAILED");
+                  af ? "ok" : "off", stk ? "ok" : "FAILED", gd ? "ok" : "FAILED", slv ? "ok" : "FAILED", drk ? "ok" : "FAILED");
     tlsmem::log("tasks up");  // the camera's own init (DMA buffers) follows in its task: "cam: ... ready" has its line
 #ifdef OAFE_SELFTEST
     selftest::begin();  // test build only (firmware/link/CLAUDE.md "Self-test")
@@ -339,7 +342,7 @@ void loop()
         solve::stop();
     }
     // The mount moves: a motion command in the last 5 s (a GoTo shows in :XU one poll late) or the Robin says so (a
-    // GoTo, home, level run or manual slew started earlier, from any client or the LCD), or one of the bridge's own runs
+    // GoTo, home or manual slew started earlier, from any client or the LCD), or one of the bridge's own runs
     // moves it: guiding (pulses), a plane track (GoTos), a plate solve or polar run (RA turn, sync).
     const bool ownRun = guide::running() || planes::tracking() || solve::busy();
     const bool moving = arbiter.moved(now, cfg::kUpdateQuietMs) || robinMotion.moving(now) || ownRun;
@@ -348,7 +351,8 @@ void loop()
                        !autofocus::running();  // the motor rests between autofocus samples
     // Phone updates also wait for an imaging session and its stacking (camera and card) and a file download; WiFi scans
     // do not.
-    netview::setMountQuiet(quiet && !session::busy() && !session::fileBusy() && !robinfw::busy());
+    const bool idle = quiet && !session::busy() && !session::fileBusy() && !robinfw::busy();
+    netview::setMountQuiet(idle);
     // A controller update starts only with the mount quiet and the camera jobs and the focus idle (hw/RobinUpdate).
     robinfw::setGate(quiet && !session::fileBusy(), session::busy() || solve::busy() || guide::running() || autofocus::running(),
                      focusOn && focus::port().state().moving);
@@ -421,7 +425,9 @@ void loop()
             arbiter.submit(0, cmd, len);
         }
     }
-    wifi::loop(ownWifi, quiet, moving, net.clients > 0);  // net.clients: phones on the own access point (0 in other modes)
+    // Auto drops its access point only with nothing running: idle plus the Link's own update or upload and the catalog
+    // (kept out of mountQuiet, which their own gates read).
+    wifi::loop(ownWifi, quiet, moving, net.clients > 0, idle && !update::running() && !catalog::busy());  // net.clients: phones on the own access point (0 in other modes)
     http::poll();
     const bool online = netview::read().staIp != 0;  // a joined hotspot: the only way to GitHub
     update::tick(now, online);                       // the background release check (never installs)

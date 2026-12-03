@@ -15,7 +15,7 @@ wiki copy of this page has the steps). README, wiki and docs stay in English.
    - Strings in double quotes only, no `'...'` or `` `...` ``. Escape an inner `"` as `\"`, or use typographic quotes
      (`“ ”`, `« »`, `„ “`).
    - Keep every placeholder `{0}`, `{1}`, ... with the same numbers. The order may change to suit the grammar.
-   - Lists (`esDir`, `lvSensors`, `lvRuns`, `lvRes`, `modes`, `opt_*`) keep their length and order.
+   - Lists (`esDir`, `modes`, `opt_*`) keep their length and order.
    - The `errors` block is translated like the rest. Keep its keys, including the quoted ones such as
      `"mount busy"`.
 4. **Register it.** Add one entry to `LANGS` in `app/text.js`, the code with the language's own name (the menu shows
@@ -37,7 +37,7 @@ wiki copy of this page has the steps). README, wiki and docs stay in English.
 - **Units and symbols:** `mm`, `µm`, `mA`, `st/s`, `°`, `′`, `″`, `″/px`, `px`, `ms`, `s`, `%`, `V`, `MB`, `°C`.
 - **Codes and names that are on the wire, on the card or on the board:** LX200 commands (`:XU#`, `:XCL`), file and folder
   names (`stars.bin`, `bridge-firmware.bin`, `.sig`, `OAFE/RAW`, `OAFE/CATALOG/stars.bin`,
-  `firmware/link/tools/make_catalog.py`), `FITS`, `JPEG`, `RAW`, `JNow`, `J2000`, `UTC`, `LST`, `RMS`, `MPU-6050`,
+  `firmware/link/tools/make_catalog.py`), `FITS`, `JPEG`, `RAW`, `JNow`, `J2000`, `UTC`, `LST`, `RMS`,
   `OV5640`, `TMC2209`, `Tycho-2`, `CDS`, `GitHub`, `adsb.lol`, `ESP32`, `Robin`, `WiFi`.
 - **Axis and coordinate names as the LCD shows them:** `RA`, `DEC`, `AZ`, `ALT`, `N`/`S`/`E`/`W` in a typed site
   (`esDir`, the compass words, *is* translated).

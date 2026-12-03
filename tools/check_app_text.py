@@ -136,7 +136,8 @@ def main():
 
     # Settings rows: the page asks help_<key>, else help_mot_<key without the axis prefix> (setup.js); same for row_.
     cpp = (root / "firmware/drive/src/core/ui/UiSettings.cpp").read_text(encoding="utf-8")
-    rowkeys = re.findall(r'^\s*\{[^"\n]*?"([a-z0-9]+)",\s*"[^"]*",\s*(?:SettingGroup::\w+|M)', cpp, re.M)
+    # (not the retired rows: kept in the table for the store, shown nowhere)
+    rowkeys = re.findall(r'^\s*\{[^"\n]*?"([a-z0-9]+)",\s*"[^"]*",\s*(?:SettingGroup::(?!Retired)\w+|M)', cpp, re.M)
     if len(rowkeys) < 30:
         bad.append("settings table keys not found in UiSettings.cpp (%d)" % len(rowkeys))
     for k in rowkeys:

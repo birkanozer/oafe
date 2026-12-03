@@ -86,8 +86,8 @@ struct MemCanvas : Canvas
     }
 };
 
-// A mount as the snapshot reports it: tracking, clock and site set (Istanbul), RA/DEC/AZ/ALT/Focus fitted, the level
-// sensor reading, the bridge on its own access point with one phone, supply sense on a 15 V power bank.
+// A mount as the snapshot reports it: tracking, clock and site set (Istanbul), RA/DEC/AZ/ALT/Focus fitted, the bridge
+// on its own access point with one phone, supply sense on a 15 V power bank.
 MountSnapshot base()
 {
     MountSnapshot m{};
@@ -124,11 +124,6 @@ MountSnapshot base()
     m.net.clients = 1;
     m.net.ip[0] = 192, m.net.ip[1] = 168, m.net.ip[2] = 4, m.net.ip[3] = 1;
     strcpy(m.net.ssid, "OAFE-Link");
-    m.level.built = true;
-    m.level.sensor = 1;
-    m.level.altDeg = 41.02f;
-    m.level.raDeg = -0.4f;
-    m.level.rawAltDeg = 40.85f;
     return m;
 }
 
@@ -142,12 +137,6 @@ struct Ui
     uint32_t t = 1000;
     Ui()
     {
-        UiSettings s;  // the level sensor calibrated, so its runs are not locked
-        s.set(SettingId::LevelAltOfs, 17);
-        s.setLevelCalibrated(true);
-        uint8_t b[UiSettings::kStoreBytes];
-        s.save(b);
-        ui.loadSettings(b);
         tick();
     }
     void tick(uint32_t dt = 0)
@@ -231,7 +220,7 @@ const std::vector<Scene> &scenes()
          }},
         // Settings
         {"settings", [](Ui &u) { toSettings(u, 0); }},
-        {"settings-2", [](Ui &u) { toSettings(u, 9); }},
+        {"settings-2", [](Ui &u) { toSettings(u, 8); }},
         {"setup", [](Ui &u) { toSettings(u, 0), u.click(); }},
         {"setup-2", [](Ui &u) { toSettings(u, 0), u.click(), u.turn(6); }},
         {"edit-date", [](Ui &u) { toSettings(u, 0), u.click(), u.click(); }},
@@ -260,20 +249,17 @@ const std::vector<Scene> &scenes()
              u.m.drvN[0] = 60, u.m.drvN[2] = 60, u.m.drvOlaN[2] = 60;
              u.tick(), toSettings(u, 6), u.click();
          }},
-        {"level", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(); }},
-        {"level-2", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(), u.turn(10); }},
-        {"level-calibrate", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(), u.turn(3), u.click(); }},
-        {"motors", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 8), u.click(); }},
-        {"motor-ra", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 8), u.click(), u.click(); }},
-        {"motor-ra-2", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 8), u.click(), u.click(), u.turn(8); }},
+        {"motors", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(); }},
+        {"motor-ra", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(), u.click(); }},
+        {"motor-ra-2", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(), u.click(), u.turn(8); }},
         {"motor-ra-edit", [](Ui &u) {
-             u.m.state = MountState::Idle, u.tick(), toSettings(u, 8), u.click(), u.click(), u.turn(1), u.click(), u.turn(-3);
+             u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(), u.click(), u.turn(1), u.click(), u.turn(-3);
          }},
-        {"motor-alt", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 8), u.click(), u.turn(3), u.click(); }},
-        {"motor-ra-limits", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 8), u.click(), u.click(), u.turn(12); }},
+        {"motor-alt", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(), u.turn(3), u.click(); }},
+        {"motor-ra-limits", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(), u.click(), u.turn(12); }},
         {"system", [](Ui &u) {
              u.ui.setFirmware("0.16.0", "MKS Robin E3", true);
-             u.m.state = MountState::Idle, u.tick(UiController::kSplashMs + 10), toSettings(u, 9), u.click();
+             u.m.state = MountState::Idle, u.tick(UiController::kSplashMs + 10), toSettings(u, 8), u.click();
          }},
         {"splash", [](Ui &u) { u.ui.setFirmware("0.16.0", "MKS Robin E3", true), u.tick(); }},
     };
@@ -283,7 +269,7 @@ const std::vector<Scene> &scenes()
 int settingsMarkdown()
 {
     // Group, key, LCD label (English), type, range and default (in display units), unit, choices.
-    static const char *const kGroups[] = {"Settings", "Network", "Level", "Motors", "System"};
+    static const char *const kGroups[] = {"Settings", "Network", "Retired", "Motors", "System"};
     static const char *const kAxis[] = {"RA", "DEC", "AZ", "Focus", "ALT"};
     printf("| Key | Where | Label (LCD and phone) | Type | Range | Default | Unit | Values |\n");
     printf("| --- | --- | --- | --- | --- | --- | --- | --- |\n");
@@ -291,6 +277,8 @@ int settingsMarkdown()
     {
         const SettingId id = static_cast<SettingId>(i);
         const SettingRow &r = settingRow(id);
+        if (r.group == SettingGroup::Retired)
+            continue;  // kept in the store and :XCL, shown nowhere
         std::string where = kGroups[static_cast<uint8_t>(r.group)];
         std::string label = uiText(r.label, Lang::EN);
         if (r.axis < 5)

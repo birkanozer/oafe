@@ -18,18 +18,19 @@ pushing on. Details of each feature: the wiki ([docs/wiki/](wiki/Home.md), the s
 - [ ] Power the Drive and the Link (cable: 15 V, not USB; power the Drive off before plugging it).
 - [ ] Phone on `OAFE-Link`, open `http://oafe.local` (or `http://192.168.4.1`).
 - [ ] Settings > Setup: time (automatic from the phone) and site (GPS hop or typed).
-- [ ] MPU-6050 fitted: Home + level (RA, then DEC if the second sensor is fitted, then ALT). Else align the mount to
-      the OAE marks by eye and set home on the LCD.
+- [ ] Align the mount to the OAE marks by eye (RA counterweight down, DEC along the polar axis) and set home (LCD
+      Adjust > Set home all, or the phone's Align > Home > Set home all). Plate solving refines it: Solve & Sync for RA/DEC, polar
+      alignment for ALT/AZ, then Set home from solve for home itself (below, after polar alignment).
 
 ## Easy start (align)
 
-- [ ] Main menu > Easy start. Take one of the 3 offered bodies, GoTo, centre it on the cross (pad, or **Solve & Sync**
+- [ ] Align > Easy start. Take one of the 3 offered bodies, GoTo, centre it on the cross (pad, or **Solve & Sync**
       once the solver is trusted), SYNC.
 - [ ] Take the second body when offered; note the offset it shows (arc-minutes).
 
 ## Focus
 
-- [ ] Camera page: live view on a bright star (1 s exposure shows it). Focus by hand, then autofocus on the same star.
+- [ ] Camera page: live view on a bright star (1 s exposure, under Advanced, shows it). Focus by hand, then autofocus on the same star.
       Note whether it ends sharper than by hand.
 
 ## Plate solve test
@@ -40,8 +41,15 @@ pushing on. Details of each feature: the wiki ([docs/wiki/](wiki/Home.md), the s
 
 ## Polar alignment
 
-- [ ] Point near the pole region. Turn 60 deg, Start. Read the ALT/AZ error and its hints.
-- [ ] Turn the knobs, **Correct ALT** once, then **Solve again**; repeat until both are a few arcmin. Do not move DEC.
+- [ ] Align > Polar alignment. Point near the pole region. Turn 60 deg (Align > Advanced), Start. Read the ALT/AZ
+      error and its hints.
+- [ ] Turn the knobs, **Correct ALT** and **Correct AZ** once, then **Solve again**; repeat until both are a few arcmin.
+      Do not move DEC. Note whether Correct AZ made the AZ error smaller (if it grew, the `:MAZ` sign is wrong).
+- [ ] With tracking on, **Automatic**: note the rounds, the errors per round and how it ends (done / rounds /
+      diverging).
+- [ ] Then correct home itself (needs the fine polar alignment first: the polar error would land in the RA home):
+      Go home, tracking on, turn DEC 15-30° off home with N on the pad (RA stays at home), **Solve**, then **Set home
+      from solve** (Align > Solve & sync, or Home > Refine by solving). Note the shifts the confirm showed.
 
 ## Imaging
 
@@ -52,11 +60,13 @@ pushing on. Details of each feature: the wiki ([docs/wiki/](wiki/Home.md), the s
 
 ## Guiding
 
-- [ ] Point near the target (and near the meridian and the equator). Camera page > Guide: **Calibrate** (exposure 2 s).
+- [ ] Point near the target (and near the meridian and the equator). Camera > Advanced: **Calibrate** (exposure 2 s).
       Expect a minute or so, then "Calibrated" with the angle, the optics scale and the scale the calibration measured (close to it).
-- [ ] **Start** from short exposures, watch the graph and the RMS; then start an imaging session and Start guiding with
-      the session as the source.
+- [ ] **Start guiding** with no session running (short exposures), watch the graph and the RMS; then start an imaging
+      session and press Start guiding again: it guides from the session's frames.
 - [ ] Check that STOP, a GoTo or tracking off ends it.
+- [ ] Polar correction from the guide drift: tick it, guide an imaging session for 20+ minutes, note the drift line,
+      each correction in session.txt and whether the star stays found after it.
 
 ## Planes (disabled for now: skip this section)
 
@@ -66,8 +76,10 @@ pushing on. Details of each feature: the wiki ([docs/wiki/](wiki/Home.md), the s
 
 ## Darks last
 
-- [ ] Cap on the camera. Session with **Dark** ticked, the same exposure and gain as the lights, 10+ frames.
-- [ ] Next light session with that exposure and gain should say it subtracted the master dark.
+- [ ] Cap on the camera. Camera page > **Create dark frames**: confirm "Lens cap on?", let it run (about an hour and a
+      half for the default 12 pairs; **Cancel** keeps the pairs finished so far).
+- [ ] Next light session with one of those exposures and gains should say it subtracted the master dark. A light
+      session started with a pair that has none offers the dark first (now, later or skip).
 
 ## Save and report
 

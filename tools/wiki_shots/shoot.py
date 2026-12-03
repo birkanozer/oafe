@@ -108,7 +108,8 @@ RECT = """(sel => {
 # The audit's checks, run in the page after each job's steps, at the phone's viewport (fixed layers where they sit).
 AUDIT_JS = r"""(() => {
   const W = document.documentElement.clientWidth, out = [];
-  const vis = (e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[hidden]');
+  const vis = (e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[hidden]') &&
+    !e.closest('details:not([open]) > :not(summary)'); // a closed <details> box's content still reports boxes
   const id = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.dataset.t ? '[' + e.dataset.t + ']' : '') +
     (e.dataset.k ? '[' + e.dataset.k + ']' : '') + (typeof e.className === 'string' && e.className ? '.' + e.className.split(' ')[0] : '');
   if (document.documentElement.scrollWidth > W + 1) out.push('HSCROLL ' + document.documentElement.scrollWidth);
@@ -122,7 +123,7 @@ AUDIT_JS = r"""(() => {
       if (r.height + 2 * ins < 43.5) out.push('SMALLHQ ' + id(e) + ' ' + Math.round(r.height + 2 * ins));
       continue;
     }
-    if (e.tagName === 'A' && !e.closest('.tabbar, .menu') && !e.classList.contains('hbtn')) continue; // links in text
+    if (e.tagName === 'A' && !e.closest('.tabbar') && !e.classList.contains('hbtn')) continue; // links in text
     if (r.height < 43.5 || r.width < 43.5) out.push('SMALL ' + id(e) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
     if (r.right > W + 0.5 || r.left < -0.5) out.push('OUT ' + id(e) + ' ' + Math.round(r.left) + '..' + Math.round(r.right));
   }

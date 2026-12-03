@@ -30,28 +30,14 @@ void Gyro::startup()
 {
     // Initialize interface to the MPU6050
     LOG(DEBUG_INFO, "[GYRO]:: Starting");
-    #if OAFE_STM32
-    // The bus is already up (EEPROMStore::initialize set PB6/PB7 and began it, the AT24C32 shares it). startup() is
-    // also the re-probe while the sensor is missing, so it must not re-initialise the bus each time.
-    isPresent = false;
-    #else
     Wire.begin();
-    #endif
 
     // Execute 1 byte read from MPU6050_REG_WHO_AM_I
     // This is a read-only register which should have the value 0x68
     Wire.beginTransmission(MPU6050_I2C_ADDR);
     Wire.write(MPU6050_REG_WHO_AM_I);
     Wire.endTransmission(true);
-    #if OAFE_STM32
-    if (Wire.requestFrom(static_cast<uint8_t>(MPU6050_I2C_ADDR), static_cast<uint8_t>(1)) != 1)
-    {
-        LOG(DEBUG_INFO, "[GYRO]:: Not found!");
-        return;
-    }
-    #else
     Wire.requestFrom(MPU6050_I2C_ADDR, 1, 1);
-    #endif
     byte id   = (Wire.read() >> 1) & 0x3F;
     isPresent = (id == 0x34);
     if (!isPresent)
@@ -152,51 +138,6 @@ angle_t Gyro::getCurrentAngles()
 
     return result;
 }
-
-    #if OAFE_STM32
-bool Gyro::wake(uint8_t addr)
-{
-    Wire.beginTransmission(addr);
-    Wire.write(MPU6050_REG_WHO_AM_I);
-    if (Wire.endTransmission(true) != 0 || Wire.requestFrom(addr, static_cast<uint8_t>(1)) != 1)
-    {
-        return false;
-    }
-    if (((Wire.read() >> 1) & 0x3F) != 0x34)
-    {
-        return false;
-    }
-    Wire.beginTransmission(addr);
-    Wire.write(MPU6050_REG_PWR_MGMT_1);
-    Wire.write(0);  // Disable sleep, 8 MHz clock
-    Wire.endTransmission(true);
-    Wire.beginTransmission(addr);
-    Wire.write(MPU6050_REG_CONFIG);
-    Wire.write(6);  // 5Hz bandwidth (lowest) for smoothing
-    return Wire.endTransmission(true) == 0;
-}
-
-bool Gyro::readRaw(int16_t &ax, int16_t &ay, int16_t &az, int16_t &temp, uint8_t addr)
-{
-    // ACCEL_XOUT_H .. TEMP_OUT_L are 8 consecutive registers, big-endian pairs.
-    Wire.beginTransmission(addr);
-    Wire.write(MPU6050_REG_ACCEL_XOUT_H);
-    if (Wire.endTransmission(false) != 0 || Wire.requestFrom(addr, static_cast<uint8_t>(8)) != 8)
-    {
-        return false;
-    }
-    uint8_t b[8];
-    for (uint8_t i = 0; i < 8; i++)
-    {
-        b[i] = static_cast<uint8_t>(Wire.read());
-    }
-    ax   = static_cast<int16_t>((b[0] << 8) | b[1]);
-    ay   = static_cast<int16_t>((b[2] << 8) | b[3]);
-    az   = static_cast<int16_t>((b[4] << 8) | b[5]);
-    temp = static_cast<int16_t>((b[6] << 8) | b[7]);
-    return true;
-}
-    #endif
 
 float Gyro::getCurrentTemperature()
 /* Returns MPU-6050 device temperature in degree C.

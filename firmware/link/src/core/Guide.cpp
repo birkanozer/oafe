@@ -217,6 +217,162 @@ const char *guideStateName(GuideState s)
     }
 }
 
+// ---- Polar correction from the DEC drift ----
+
+PolarError driftPolarError(double decRateArcsecPerS, double haDeg, double latDeg)
+{
+    constexpr double kD2R = 3.14159265358979323846 / 180;
+    const double s        = latDeg >= 0 ? 1 : -1;
+    const double eu       = -decRateArcsecPerS / kSiderealRad / 60;  // arcsec/s over rad/s = arcsec of error along u; arcmin
+    return {eu * s * std::sin(haDeg * kD2R), eu * std::cos(haDeg * kD2R)};
+}
+
+void DriftFit::add(double t, double y)
+{
+    ++n;
+    st += t;
+    sy += y;
+    stt += t * t;
+    sty += t * y;
+    syy += y * y;
+}
+
+bool DriftFit::slope(double &b, double &sigma) const
+{
+    if (n < 3)
+        return false;
+    const double vt = stt - st * st / n, cty = sty - st * sy / n, vy = syy - sy * sy / n;
+    if (!(vt > 1e-9))
+        return false;
+    b              = cty / vt;
+    const double r = (vy - b * cty) / (n - 2);  // residual variance
+    sigma          = std::sqrt(r > 0 ? r / vt : 0);
+    return std::isfinite(b);
+}
+
+PolarError driftNudgeCap(PolarError e, double perNudge, double left)
+{
+    const double len = std::hypot(e.alt, e.az);
+    const double cap = std::fmax(0.0, std::fmin(perNudge, left));
+    if (!(len > cap))
+        return std::isfinite(len) ? e : PolarError{0, 0};
+    return {e.alt * cap / len, e.az * cap / len};
+}
+
+PolarError driftNudge(const DriftNudge &n, double lstDeg, double raDeg, uint32_t nowMs, double latDeg, double &haMid)
+{
+    const double ha = lstDeg - raDeg - 360.98564736629 / 86400000.0 * static_cast<int32_t>(nowMs - n.midMs);
+    haMid           = std::fmod(std::fmod(ha, 360.0) + 540.0, 360.0) - 180.0;
+    return driftNudgeCap(driftPolarError(n.rate, haMid, latDeg), n.cap, n.cap);
+}
+
+// One counted frame of guiding: the star's DEC position without the corrections, arcsec, north positive. a.dec > 0 is an
+// offset as a North pulse makes it (the telescope moved north: the star sits south of the reference), and each North
+// pulse sent moved it that way by its length (the DEC take-up only took up slack). The window closes once it spans
+// cfg::kGuideDriftWindowMs AND holds cfg::kGuideDriftMinSamples (long session frames: it keeps collecting).
+void Guider::driftSample(const GuideFrame &f, float aDec)
+{
+    if (recentre_ && len(f.dx, f.dy) <= cfg::kGuideJumpPx / 2)
+        recentre_ = false;  // back near the reference after a nudge: the re-centring pulses are over
+    if (!polarFix || off_ || nudgeDue_ || recentre_)
+        return;
+    const uint32_t mid = f.startMs + (f.endMs - f.startMs) / 2;
+    const double k     = len(cal.decX, cal.decY) * scale();  // arcsec per North ms
+    if (fit_.n == 0)
+        winMs_ = mid;
+    lastMs_ = mid;
+    fit_.add((mid - winMs_) / 1000.0, -(aDec - decSum_) * k);
+    if (mid - winMs_ < cfg::kGuideDriftWindowMs || fit_.n < cfg::kGuideDriftMinSamples)
+        return;
+    double b = 0, sigma = 0;
+    const DriftFit fit = fit_;
+    fit_               = DriftFit{};  // the next window starts with the next frame
+    const bool after   = check_;      // the first window after a nudge: did it work?
+    check_             = false;
+    if (!(k > 0) || !fit.slope(b, sigma))
+        return;
+    rate_           = b;
+    const bool sure = std::fabs(b) >= cfg::kGuideDriftSigmas * sigma;
+    // The error's component along u is -rate / w (driftPolarError); u hardly turns between two windows (1.25 deg of
+    // hour angle per 5 min), so the same sign and a larger rate means the nudge made it worse: a wrong motor sign, ALT
+    // direction or pier side. No more nudges this run.
+    if (after && sure && (b > 0) == (checkRate_ > 0) && std::fabs(b) > std::fabs(checkRate_))
+    {
+        off_ = "diverging";
+        return;
+    }
+    const double err = std::fabs(b) / kSiderealRad / 60;  // arcmin: |e.u|, the same at any hour angle
+    if (!sure || !(err >= cfg::kGuideDriftMinArcmin))
+        return;
+    // At most 2', within what is left of the night, and a field shift (cap * 60 / scale px) well inside kGuideMaxPx so
+    // the guider still finds the star after the move.
+    const double cap = std::fmin(std::fmin(cfg::kGuideNudgeMaxArcmin, cfg::kGuideNudgeNightArcmin - used_),
+                                 0.5 * cfg::kGuideMaxPx * scale() / 60);
+    if (!(cap >= 0.05))
+        return;  // the night's total is spent
+    due_      = DriftNudge{b, cap, winMs_ + (mid - winMs_) / 2};
+    charge_   = std::fmin(err, cap);
+    nudgeDue_ = true;
+}
+
+bool Guider::takeNudge(uint32_t nowMs, DriftNudge &out)
+{
+    if (!nudgeDue_ || !polarFix || st_ != GuideState::Guiding || pending_ ||
+        (everSent_ && static_cast<int32_t>(nowMs - pulseEnd_) < 0))
+        return false;
+    nudgeDue_ = false;
+    nudging_  = true;
+    out       = due_;
+    used_ += charge_;  // the length driftNudge will move: |e.u| capped, the same at any hour angle
+    return true;
+}
+
+void Guider::nudgeEnd(const char *error, bool moved, PolarError applied, double haDeg)
+{
+    if (!nudging_)
+        return;
+    nudging_  = false;
+    fit_      = DriftFit{};
+    recentre_  = moved;  // the star jumped with the axis: the next window starts once it is back (see onFrame)
+    recFirst_  = moved;
+    recFrames_ = 0;
+    predX_ = predY_ = 0;
+    const bool turnsOff = error && (std::strcmp(error, "nomotor") == 0 || std::strcmp(error, "noclock") == 0 ||
+                                    std::strcmp(error, "nosite") == 0);
+    if (!moved)
+        used_ -= charge_;  // nothing moved: refunded
+    if (moved)
+    {
+        lastNudge_ = applied;
+        rateHa_    = haDeg;
+    }
+    if (turnsOff)
+        off_ = error;  // this run goes on guiding without the correction
+    else if (error && running())
+        stop(error);  // not over an earlier stop's error (a nudge timeout's "nudge" stays)
+    else if (!error && moved)
+    {
+        ++nudges_;
+        check_     = true;
+        checkRate_ = due_.rate;
+    }
+}
+
+const char *Guider::driftState() const
+{
+    if (!polarFix)
+        return "off";
+    if (nudging_)
+        return "nudging";
+    if (!running() || st_ == GuideState::Calibrating)
+        return "idle";
+    if (off_)
+        return off_;
+    if (nudgeDue_)
+        return "due";
+    return cfg::kGuideNudgeNightArcmin - used_ < 0.05 ? "budget" : "collecting";
+}
+
 // ---- Guider ----
 
 bool Guider::calibrate()
@@ -244,6 +400,14 @@ bool Guider::start(GuideSource src)
     fails_ = 0;
     raMem_ = 0;
     decDir_ = 0;
+    decSum_   = 0;
+    fit_      = DriftFit{};
+    nudgeDue_ = false;
+    off_      = nullptr;
+    recentre_ = false;
+    recFirst_ = false;
+    check_    = false;
+    predX_ = predY_ = 0;
     haveOk_ = false;
     ++epoch_;
     pending_ = asked_ = everSent_ = false;
@@ -259,6 +423,7 @@ void Guider::stop(const char *error)
     st_      = error ? GuideState::Failed : GuideState::Idle;
     err_     = error;
     pending_ = asked_ = false;
+    nudgeDue_ = false;  // a nudge already going ends with nudgeEnd
 }
 
 bool Guider::takeNewCal()
@@ -292,6 +457,12 @@ void Guider::sent(uint32_t id, uint32_t nowMs)
         return;
     pending_ = asked_ = false;
     everSent_         = true;
+    if (st_ != GuideState::Calibrating)
+    {
+        decSum_ += decEff_;
+        predX_ += pulse_.raMs * cal.raX + decEff_ * cal.decX;  // where the star should go (the take-up moves nothing)
+        predY_ += pulse_.raMs * cal.raY + decEff_ * cal.decY;
+    }
     const int ra      = pulse_.raMs < 0 ? -pulse_.raMs : pulse_.raMs;
     const int dec     = pulse_.decMs < 0 ? -pulse_.decMs : pulse_.decMs;
     pulseStart_       = nowMs;
@@ -327,7 +498,7 @@ bool Guider::settled(const GuideFrame &f, float maxOverlap) const
 
 void Guider::onFrame(const GuideFrame &f)
 {
-    if (!running())
+    if (!running() || nudging_)  // frames during a nudge show the move: none counts
         return;
     if (st_ == GuideState::Calibrating)
     {
@@ -365,9 +536,19 @@ void Guider::onFrame(const GuideFrame &f)
     }
     if (!settled(f, cfg::kGuideMaxOverlap))
         return;
-    lastStars_     = f.stars;
+    lastStars_ = f.stars;
+    if (recentre_ && ++recFrames_ > cfg::kGuideRecentreFrames)
+        return fail("lost");  // never back near the reference after the nudge: not the star (or not following)
     const float jx = f.dx - (haveOk_ ? okX_ : 0), jy = f.dy - (haveOk_ ? okY_ : 0);
-    const bool ok  = f.ok && len(f.dx, f.dy) <= cfg::kGuideMaxPx && (f.matches >= 3 || len(jx, jy) <= cfg::kGuideJumpPx);
+    // After a nudge the field jumped by an unknown amount and the re-centring pulses move it by more than kGuideJumpPx a
+    // frame: the first frame after the nudge is taken as it is, each later one only where the calibration puts the star
+    // after the pulses sent since the last counted frame. A detection that does not move with the mount (a hot cluster,
+    // glow) is refused and ends "lost"; a sparse field (fewer than 3 matches) still re-centres.
+    const float mx = jx - predX_, my = jy - predY_;
+    const bool predicted =
+        recFirst_ || len(mx, my) <= cfg::kGuideRecentreTolPx + cfg::kGuideRecentreTolShare * len(predX_, predY_);
+    const bool ok = f.ok && len(f.dx, f.dy) <= cfg::kGuideMaxPx &&
+                    (f.matches >= 3 || (recentre_ ? predicted : len(jx, jy) <= cfg::kGuideJumpPx));
     if (!ok)
     {
         st_ = GuideState::Lost;
@@ -378,13 +559,21 @@ void Guider::onFrame(const GuideFrame &f)
     GuideAxes a{};
     if (!guideAxes(cal, f.dx, f.dy, a))
         return fail("uncalibrated");
-    fails_  = 0;
-    st_     = GuideState::Guiding;
-    haveOk_ = true;
-    okX_    = f.dx;
-    okY_    = f.dy;
+    fails_    = 0;
+    st_       = GuideState::Guiding;
+    haveOk_   = true;
+    okX_      = f.dx;
+    okY_      = f.dy;
+    recFirst_ = false;
+    predX_ = predY_ = 0;
+    if (!polarFix)
+        nudgeDue_ = false;  // switched off meanwhile: never hold the pulses back for it
+    driftSample(f, a.dec);
     GuidePulse p = guideCorrect(cal, set, a, raMem_);
-    p.decMs      = guideDecTakeUp(p.decMs, decDir_, cal.backlashMs, set.maxMs);  // capped by the longest correction
+    if (nudgeDue_)
+        p = GuidePulse{};  // held back: the camera takes the nudge at the next frame boundary, with no pulse going
+    const int eff = p.decMs;
+    p.decMs       = guideDecTakeUp(p.decMs, decDir_, cal.backlashMs, set.maxMs);  // capped by the longest correction
     hasLast_   = true;
     lastDx_    = f.dx;
     lastDy_    = f.dy;
@@ -397,7 +586,10 @@ void Guider::onFrame(const GuideFrame &f)
     if (histN_ < cfg::kGuideHistory)
         ++histN_;
     if (p.raMs || p.decMs)
+    {
         request(p);
+        decEff_ = eff;
+    }
 }
 
 void Guider::history(int i, float &ra, float &dec) const
@@ -440,13 +632,14 @@ GuideRequest parseGuidePost(const char *body, size_t n)
         !jsonFlatString(body, n, "decMode", mode, sizeof(mode), modeF) ||
         !jsonFlatDecimal(body, n, "exp", exp, expF) || !jsonFlatInt(body, n, "gain", gain, gainF) ||
         !jsonFlatDecimal(body, n, "aggrRa", aRa, r.hasAggrRa) || !jsonFlatDecimal(body, n, "aggrDec", aDec, r.hasAggrDec) ||
-        !jsonFlatDecimal(body, n, "minPx", minPx, r.hasMinPx) || !jsonFlatInt(body, n, "maxMs", maxMs, r.hasMaxMs))
+        !jsonFlatDecimal(body, n, "minPx", minPx, r.hasMinPx) || !jsonFlatInt(body, n, "maxMs", maxMs, r.hasMaxMs) ||
+        !jsonFlatBool(body, n, "polarFix", r.polarFix, r.hasPolarFix))
         return bad;
     r.hasDecMode = modeF;
     if ((calF && !cal) || (startF && !start) || (stopF && !stop))
         return bad;
     const int ops  = calF + startF + stopF;
-    const int sets = r.hasAggrRa + r.hasAggrDec + r.hasMinPx + r.hasMaxMs + r.hasDecMode;
+    const int sets = r.hasAggrRa + r.hasAggrDec + r.hasMinPx + r.hasMaxMs + r.hasDecMode + r.hasPolarFix;
     if (ops > 1 || (ops == 1 && sets > 0) || (ops == 0 && sets == 0))
         return bad;
     if (ops == 0)
@@ -544,9 +737,15 @@ bool guideStatusJson(const Guider &g, char *out, size_t cap)
         o.f("%s[%.2f,%.2f]", i ? "," : "", fin(r), fin(d));
     }
     const GuideSettings &s = g.set;
-    o.f("],\"set\":{\"aggrRa\":%.2f,\"aggrDec\":%.2f,\"minPx\":%.2f,\"maxMs\":%d,\"decMode\":\"%s\"}", fin(s.aggrRa),
-        fin(s.aggrDec), fin(s.minPx), s.maxMs,
-        s.decMode == DecMode::North ? "north" : s.decMode == DecMode::South ? "south" : "auto");
+    o.f("],\"set\":{\"aggrRa\":%.2f,\"aggrDec\":%.2f,\"minPx\":%.2f,\"maxMs\":%d,\"decMode\":\"%s\",\"polarFix\":%s}",
+        fin(s.aggrRa), fin(s.aggrDec), fin(s.minPx), s.maxMs,
+        s.decMode == DecMode::North ? "north" : s.decMode == DecMode::South ? "south" : "auto",
+        g.polarFix ? "true" : "false");
+    const PolarError ln = g.lastNudge();
+    o.f(",\"drift\":{\"state\":\"%s\",\"samples\":%d,\"windowS\":%lu,\"rate\":%.3f,\"ha\":%.1f,\"nudges\":%d,"
+        "\"used\":%.1f,\"lastAlt\":%.2f,\"lastAz\":%.2f}",
+        g.driftState(), g.fit().n, static_cast<unsigned long>(g.windowMs() / 1000), fin(g.lastRate() * 60),
+        fin(g.lastHa()), g.nudges(), fin(g.nightUsed()), fin(ln.alt), fin(ln.az));
     if (g.error())
         o.f(",\"error\":\"%s\"", g.error());
     o.f("}");

@@ -791,45 +791,6 @@ void MeadeCommandProcessor::onLevelShutdown()
 #endif
 }
 
-// :XLGS / :XLC / :XLH :XLA :XLR: the MPU-6050 level on the RA housing (adapters/LevelAdapter via LcdUi).
-const char *MeadeCommandProcessor::onLevelStatus()
-{
-#if OAFE_STM32 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
-    return lcdUiLevelStatus();
-#else
-    return nullptr;
-#endif
-}
-
-bool MeadeCommandProcessor::onLevelCalibrate(float knownAltDeg)
-{
-#if OAFE_STM32 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
-    return lcdUiLevelCalibrate(knownAltDeg);
-#else
-    (void) knownAltDeg;
-    return false;
-#endif
-}
-
-bool MeadeCommandProcessor::onLevelCalibrateDec()
-{
-#if OAFE_STM32 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
-    return lcdUiLevelCalibrateDec();
-#else
-    return false;
-#endif
-}
-
-bool MeadeCommandProcessor::onLevelRun(uint8_t mode)
-{
-#if OAFE_STM32 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
-    return lcdUiLevelStart(mode);
-#else
-    (void) mode;
-    return false;
-#endif
-}
-
 // :XN: the ESP32 bridge reports its WiFi (values already validated by the parser); shown on the LCD's Network page.
 void MeadeCommandProcessor::onNetStatus(uint8_t mode, uint8_t clients, int8_t rssi)
 {
@@ -967,6 +928,18 @@ const char *MeadeCommandProcessor::onAdjustSteps(uint8_t axis)
 #endif
 }
 
+const char *MeadeCommandProcessor::onHomeFromSolve(bool apply, long raSeconds, long decArcSec)
+{
+#if USE_LCD_UI == 1
+    return lcdUiHomeFromSolve(apply, static_cast<int32_t>(raSeconds), static_cast<int32_t>(decArcSec));
+#else
+    (void) apply;
+    (void) raSeconds;
+    (void) decArcSec;
+    return "0,0,0";
+#endif
+}
+
 void MeadeCommandProcessor::onNetFocus(long pos, bool moving, char *orders, size_t cap)
 {
 #if USE_LCD_UI == 1 && FOCUS_ON_BRIDGE == 1
@@ -983,28 +956,9 @@ void MeadeCommandProcessor::onNetFocus(long pos, bool moving, char *orders, size
 /////////////////////////////
 // QUIT
 /////////////////////////////
-#if OAFE_STM32 && USE_LCD_UI == 1 && USE_GYRO_LEVEL == 1
-namespace
-{
-// Every STOP (:Q#, :Qa#, :Qe#, :Qw#, :Qn#, :Qs#) ends a level run (Home RA, Home DEC, Level ALT) before it can issue its
-// next move, and halts the RA, DEC or ALT move it was on, whichever axis the STOP named.
-void stopLevelRun(Mount *mount)
-{
-    if (lcdUiLevelAbort())
-    {
-        mount->stopSlewing(EAST | WEST | NORTH | SOUTH);
-        mount->stopSlewing(ALTITUDE_STEPS);
-    }
-}
-}  // namespace
-#else
-    #define stopLevelRun(mount) ((void) (mount))
-#endif
-
 void MeadeCommandProcessor::onStopAll()
 {
     // :Q# stops all motors but remains in Control mode.
-    stopLevelRun(_mount);
     _mount->stopSlewing(ALL_DIRECTIONS | TRACKING);
     _mount->stopSlewing(AZIMUTH_STEPS);
     _mount->stopSlewing(ALTITUDE_STEPS);
@@ -1014,31 +968,26 @@ void MeadeCommandProcessor::onStopAll()
 
 void MeadeCommandProcessor::onStopDirectionalAll()
 {
-    stopLevelRun(_mount);
     _mount->stopSlewing(ALL_DIRECTIONS);
 }
 
 void MeadeCommandProcessor::onStopEast()
 {
-    stopLevelRun(_mount);
     _mount->stopSlewing(EAST);
 }
 
 void MeadeCommandProcessor::onStopWest()
 {
-    stopLevelRun(_mount);
     _mount->stopSlewing(WEST);
 }
 
 void MeadeCommandProcessor::onStopNorth()
 {
-    stopLevelRun(_mount);
     _mount->stopSlewing(NORTH);
 }
 
 void MeadeCommandProcessor::onStopSouth()
 {
-    stopLevelRun(_mount);
     _mount->stopSlewing(SOUTH);
 }
 
@@ -1201,7 +1150,7 @@ void MeadeCommandProcessor::onTrackingOn()
 
 void MeadeCommandProcessor::onTrackingOff()
 {
-    _mount->stopSlewing(TRACKING);
+    _mount->stopTracking();
 }
 
 void MeadeCommandProcessor::onGuidePulse(oat::core::meade::MoveDirection dir, int durationMs)

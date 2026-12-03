@@ -38,6 +38,8 @@ std::atomic<uint32_t> staDiscs{0};  // STA disconnect events (Arduino event task
 uint32_t discsAtConnect = 0;
 bool connectIssued      = false;
 char apPass[64];
+constexpr const char *kIgnoreKey = "apign";  // the banner for a default password was dismissed; any new password clears it
+bool defaultIgnored = false;
 // Stored in NVS but applied kWifiApplyDelayMs later (applyStored()), so the HTTP reply that stored them goes out first.
 char newApPass[64];
 bool netsPending      = false;
@@ -94,6 +96,8 @@ void apply(WifiAction a)
         case WifiAction::StopAp:
             apOn = false;
             apUp = false;
+            if (mdnsOn) MDNS.end();  // Auto stops the access point at runtime: startMdns() begins again for the interface left
+            mdnsOn = false;
             WiFi.softAPdisconnect(true);
             applyMode();
             break;
@@ -103,8 +107,11 @@ void apply(WifiAction a)
 
 // ponytail: a scan visits every channel in turn (kScanChanMs each, 30 ms back on the home channel in between, IDF
 // default), and a join moves the access point to the station's channel. Hence with the access point up nothing scans or
-// joins while it has clients (a client arriving aborts either, see JoinCycle::step), scans run only while the mount is
-// quiet, and a motion command aborts one (reads such as Stellarium's polls do not: they only wait for the radio).
+// joins while it has clients (a client arriving aborts either, see JoinCycle::step; Own WiFi Auto's fallback access point
+// is the exception: there a phone is rejoined through the hotspot, one scan a kAutoJoinScanMs, and a motion command
+// holds it), scans run only while the mount is quiet, and a motion command aborts one (reads such as Stellarium's polls
+// do not: they only wait for the radio). A scan drops frames off the phone's channel: a STOP in one waits for a TCP
+// retransmit (~0.2-1 s, estimate).
 // Hidden hotspots are never seen, so never joined.
 // Upgrade path: a scan limited to the channels the saved hotspots were last seen on.
 void joinStep(JoinAction a)
@@ -210,8 +217,9 @@ void retryAp(uint32_t now)
 }
 
 // ponytail: one MDNS.begin for both interfaces, retried each second until it succeeds; the stack follows later interface
-// changes itself. Ceiling: one name, cfg::kMdnsHost, on both interfaces. Upgrade: MDNS.end() + begin() on each interface change
-// if the bench shows oafe.local dying after a mode change.
+// changes itself, except that apply(StopAp) (Own WiFi Auto, at runtime) ends it so this begins again for the interface
+// left. Ceiling: one name, cfg::kMdnsHost, on both interfaces. Upgrade: MDNS.end() + begin() on every interface change
+// if the bench shows oafe.local dying after another mode change.
 void startMdns(uint32_t now)
 {
     if (mdnsOn || !(staOn || apOn) || now - mdnsTryMs < cfg::kWifiRetryMs) return;
@@ -300,20 +308,24 @@ void begin()
     WiFi.onEvent(onStaDisconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     loadNets();
     if (prefs.getString("appass", apPass, sizeof(apPass)) == 0 || !validApPass(apPass)) std::strcpy(apPass, kDefaultApPass);
+    defaultIgnored = prefs.getBool(kIgnoreKey, false);
 }
 
-void loop(OwnWifi ownWifi, bool quiet, bool moving, bool apClients)
+void loop(OwnWifi ownWifi, bool quiet, bool moving, bool apClients, bool idle)
 {
     own = ownWifi;
     const uint32_t now = millis();
     applyStored(now);
     const bool linked    = staOn && WiFi.status() == WL_CONNECTED;
-    const WifiAction act = policy.step(WifiInputs{haveNets, linked, ownWifi, now});
+    const WifiAction act = policy.step(WifiInputs{haveNets, linked, ownWifi, !idle, now});
     apply(act);
     if (staOn && act == WifiAction::None)  // one radio change per pass: a scan right after a mode change can fail
     {
         pollScan();
-        joinStep(cycle.step(JoinInputs{linked, staBusy(), quiet, moving, apClients, apOn, now}));
+        // A join under Auto's access point with a phone on it also waits for a session, a download or an update (idle):
+        // it would cut them.
+        const bool autoAp = apOn && ownWifi == OwnWifi::Auto;
+        joinStep(cycle.step(JoinInputs{linked, staBusy(), autoAp && apClients ? idle : quiet, moving, apClients, apOn, autoAp, now}));
     }
     retryAp(now);
     startMdns(now);
@@ -338,7 +350,10 @@ NetEdit upNet(const char *ssid)
 bool setApPass(const char *pass)
 {
     if (!validApPass(pass)) return false;
-    if (!prefsOk || prefs.putString("appass", pass) == 0) return false;
+    if (!prefsOk) return false;
+    defaultIgnored = false;  // a password set again that is a default shows the banner again; erased first, so a power loss
+    if (prefs.isKey(kIgnoreKey)) prefs.remove(kIgnoreKey);  // between the two writes never leaves a stale flag
+    if (prefs.putString("appass", pass) == 0) return false;
     std::strcpy(newApPass, pass);
     apPending  = true;
     apStoredMs = millis();
@@ -349,6 +364,19 @@ bool defaultApPass()
 {
     const char *p = apPending ? newApPass : apPass;
     return std::strcmp(p, kDefaultApPass) == 0 || std::strcmp(p, kOldDefaultApPass) == 0;
+}
+
+bool ignoreDefaultPass()
+{
+    if (!defaultApPass()) return true;  // nothing to dismiss
+    if (!prefsOk || prefs.putBool(kIgnoreKey, true) == 0) return false;
+    defaultIgnored = true;
+    return true;
+}
+
+bool defaultPassIgnored()
+{
+    return defaultIgnored;
 }
 
 uint32_t staIp()

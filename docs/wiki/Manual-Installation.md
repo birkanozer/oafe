@@ -108,7 +108,7 @@ examples build as they are for the stock rig; copy and edit only if yours differ
   #define OAFE_LCD_LANG2 de
   ```
 
-  The example lists every option with a comment (motors fitted, directions, currents, LCD languages, MPU-6050).
+  The example lists every option with a comment (motors fitted, directions, currents, LCD languages).
 - Link: put only the values you change in `firmware/link/include/Configuration_bridge_local.hpp` (own WiFi name and
   password, focus direction, ...).
 

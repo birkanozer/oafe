@@ -6,8 +6,9 @@
 #include "core/XnPoller.hpp"
 
 // WiFi policy (docs/architecture.md section 6): Off = phone hotspot only, retried forever; On = own access point always;
-// Auto = hotspot first, own access point after 20 s without one, then it stays up until the next boot. JoinCycle picks
-// which saved network the station joins, and when (beside a running access point too: auto-join).
+// Auto = hotspot first: the own access point starts after 20 s without one, keeps looking for a saved network (JoinCycle,
+// phones on it or not) and goes down again once one has stayed linked for 20 s with the mount at rest and no session, download, catalog build or update running. JoinCycle picks which saved network the station joins, and
+// when (beside a running access point too: auto-join).
 namespace bridge
 {
 struct WifiInputs
@@ -15,6 +16,7 @@ struct WifiInputs
     bool haveCreds;  // at least one saved hotspot
     bool staConnected;
     OwnWifi ownWifi;
+    bool busy;  // the mount moves or a session, download, catalog build or update runs (not main's idle): Auto keeps its access point
     uint32_t nowMs;
 };
 
@@ -42,6 +44,7 @@ class WifiPolicy
     bool staConnected_ = false;
     OwnWifi own_       = OwnWifi::On;  // the firmware default, assumed until the first :XNG# answer
     uint32_t sinceMs_  = 0;  // STA start, last time connected, or last Own WiFi change: the 20 s count from here
+    uint32_t linkedSinceMs_ = 0;  // the station's link came up (rising edge): Auto drops its access point 20 s later
 };
 
 struct JoinInputs
@@ -52,6 +55,7 @@ struct JoinInputs
     bool moving;      // Arbiter::moved: a motion command in the quiet window (aborts a running scan)
     bool apClients;   // phones on the own access point
     bool apUp;        // the own access point runs (auto-join rules, below)
+    bool autoAp;      // ... as Own WiFi Auto's fallback: clients do not hold the cycle (a join ends the access point)
     uint32_t nowMs;
 };
 
@@ -69,7 +73,10 @@ enum class JoinPhase : uint8_t { Idle, Scanning, Joining };
 // - Access point down (Off, Auto before its fallback): the station is the only way in. Saved networks in list order,
 //   rounds cfg::kScanRetryMs apart, at once at boot, after a lost link or a list edit.
 // - Access point up (auto-join): a join moves the access point to the station's channel, so nothing starts while it has
-//   clients, and a client arriving aborts a running scan or try (StopScan / Drop, not counted as a failure). The first
+//   clients, and a client arriving aborts a running scan or try (StopScan / Drop, not counted as a failure). Not so
+//   for Auto's fallback access point (autoAp): there a joined hotspot replaces the access point (WifiPolicy::step
+//   stops it), so clients alone hold nothing; they hold it only while the mount moves (a jog or STOP from that phone
+//   must not lose its channel). The scan gap below keeps a phone on it undisturbed. The first
 //   scan runs cfg::kAutoJoinFirstMs after the access point came up or its last client left, then cfg::kAutoJoinScanMs
 //   apart (a lost link or a list edit skips the gap). The glue hands over the strongest first above the floor
 //   (SavedNets::byRssi); a network whose join timed out cfg::kAutoJoinMaxFails times in a row is skipped for

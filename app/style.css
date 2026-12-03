@@ -9,7 +9,7 @@
   --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px); --sal:env(safe-area-inset-left,0px); --sar:env(safe-area-inset-right,0px);
   --kb:0px; --stopH:56px; --navH:48px; --dock:calc(var(--stopH) + var(--navH) + 20px + var(--sab)); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { scrollbar-color:var(--bd) var(--bg); -webkit-text-size-adjust:100%; text-size-adjust:100%; overscroll-behavior-y:none; }
+html { background:var(--bg); scrollbar-color:var(--bd) var(--bg); -webkit-text-size-adjust:100%; text-size-adjust:100%; overscroll-behavior-y:none; }
 body { margin:0; background:var(--bg); color:var(--fg); font:var(--fs-m)/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; }
 ::selection { background:var(--bd); color:var(--bg); }
 :focus-visible { outline:2px solid var(--fg); outline-offset:2px; }
@@ -21,10 +21,9 @@ button, .tabbar a { user-select:none; -webkit-user-select:none; -webkit-touch-ca
 header { position:sticky; top:0; z-index:5; display:flex; gap:var(--s3); align-items:center; background:var(--bg); border-bottom:1px solid var(--line);
   padding:calc(var(--s1) + var(--sat)) calc(var(--s4) + var(--sar)) var(--s1) calc(var(--s4) + var(--sal)); }
 header h1 { flex:1; font-size:var(--fs-l); margin:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-#menuBtn { display:none; } /* the tab bar has Menu */
 .hbtn { padding:var(--s1) var(--s3); min-height:var(--tap); display:inline-flex; align-items:center; text-decoration:none; color:var(--fg); background:var(--btn); border:1px solid var(--bd); border-radius:var(--r1); font:inherit; }
-select.hbtn { display:block; width:auto; margin:0; padding:var(--s1) var(--s2); font-size:var(--fs-m); }
-h2 { font-size:var(--fs-m); margin:var(--s4) 0 var(--s2); color:var(--acc); }
+h2, h3 { font-size:var(--fs-m); margin:var(--s4) 0 var(--s2); color:var(--acc); }
+h3 { font-size:var(--fs-s); }
 main { max-width:34rem; margin:0 auto; padding:var(--s2) calc(var(--s4) + var(--sar)) calc(var(--dock) + var(--s4)) calc(var(--s4) + var(--sal)); }
 section { padding:var(--s1) 0; }
 #banners { max-width:34rem; margin:0 auto; padding:0 calc(var(--s4) + var(--sar)) 0 calc(var(--s4) + var(--sal)); }
@@ -37,8 +36,8 @@ dt { color:var(--dim); display:flex; align-items:center; justify-content:space-b
 label { display:block; margin:var(--s2) 0; color:var(--dim); font-size:var(--fs-s); }
 label.inline { display:flex; gap:var(--s3); align-items:center; min-height:var(--tap); margin:var(--s1) 0; font-size:var(--fs-m); }
 label.inline input { margin:0; }
-input, select { display:block; width:100%; min-height:var(--tap); margin-top:var(--s1); padding:10px; font:inherit; font-size:var(--fs-m); color:var(--fg); background:var(--bg); border:1px solid var(--inb); border-radius:var(--r1); }
-input:focus, select:focus { border-color:var(--fg); outline:none; }
+input { display:block; width:100%; min-height:var(--tap); margin-top:var(--s1); padding:10px; font:inherit; font-size:var(--fs-m); color:var(--fg); background:var(--bg); border:1px solid var(--inb); border-radius:var(--r1); }
+input:focus { border-color:var(--fg); outline:none; }
 input[type=range] { -webkit-appearance:none; appearance:none; height:var(--tap); padding:0; border:0; background:transparent; }
 input[type=range]::-webkit-slider-runnable-track { height:6px; border-radius:3px; background:var(--inb); }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:28px; height:28px; margin-top:-11px; border-radius:50%; background:var(--bd); border:2px solid var(--fg); }
@@ -54,6 +53,25 @@ input:-webkit-autofill { -webkit-text-fill-color:var(--fg); box-shadow:0 0 0 100
 input[type=file] { padding:var(--s1); }
 input::file-selector-button { font:inherit; margin-right:var(--s3); padding:var(--s1) var(--s3); min-height:34px; color:var(--fg); background:var(--btn); border:1px solid var(--bd); border-radius:var(--r1); }
 button { font:inherit; padding:10px var(--s3); color:var(--fg); background:var(--btn); border:1px solid var(--bd); border-radius:var(--r1); min-height:var(--tap); }
+/* The select picker (ui.js pickEnhance): a button looking like the old <select>, the select itself hidden; one bottom sheet above the dock. */
+select.pickv { display:none !important; }
+.pickbtn { display:flex; align-items:center; justify-content:space-between; gap:var(--s2); width:100%; margin-top:var(--s1); padding:10px; text-align:left; font-size:var(--fs-m); color:var(--fg); background:var(--bg); border:1px solid var(--inb); }
+.pickbtn::after { content:"▾"; content:"▾" / ""; flex:none; color:var(--dim); }
+.pickbtn .pv { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pickbtn.hbtn { width:auto; margin:0; padding:var(--s1) var(--s2); }
+#pick { position:fixed; inset:0; z-index:22; }
+#pickBack { position:absolute; inset:0; background:rgba(0,0,0,.6); touch-action:none; }
+#pickPanel { z-index:1; max-height:min(28rem, calc(100vh - var(--dock) - var(--kb) - var(--sat) - var(--s4)));
+  max-height:min(28rem, calc(100dvh - var(--dock) - var(--kb) - var(--sat) - var(--s4))); display:flex; flex-direction:column; padding:var(--s2) var(--s3); }
+#pickTitle { flex:none; margin:var(--s1) 0 var(--s2); font-size:var(--fs-s); font-weight:700; color:var(--dim); }
+#pickList { position:relative; flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; list-style:none; margin:0; padding:0; border-top:1px solid var(--line); }
+#pickList li { display:flex; align-items:center; justify-content:space-between; gap:var(--s3); min-height:var(--tap); padding:var(--s2) var(--s1); border-bottom:1px solid var(--line); cursor:pointer; }
+#pickList li:last-child { border-bottom:0; }
+#pickList li:active { background:var(--btn); }
+#pickList li:focus-visible { outline-offset:-2px; }
+#pickList li.on { font-weight:700; }
+#pickList li.on::after { content:"✓"; content:"✓" / ""; flex:none; }
+#pickList li[aria-disabled=true] { opacity:.5; cursor:default; }
 /* Selected (.on: a tab, a step size): outlined and bold, the tab bar's look. */
 button:active { background:var(--bd); color:var(--bg); } /* dim on purpose: a held jog button must not flash bright */
 button.on { background:var(--btn); color:var(--fg); border-color:var(--fg); box-shadow:inset 0 0 0 1px var(--fg); font-weight:700; }
@@ -75,8 +93,6 @@ progress::-moz-progress-bar { background:var(--bd); }
 #afForm > button:not(.hq) { flex:1 1 40%; }
 .row.big button:not(.hq) { font-size:var(--fs-xxl); min-height:60px; }
 .col { display:flex; flex-direction:column; gap:var(--s2); }
-.menu { display:flex; flex-direction:column; gap:var(--s2); margin:var(--s3) 0; }
-.menu a { display:block; padding:var(--s3) var(--s4); color:var(--fg); text-decoration:none; background:var(--btn); border:1px solid var(--bd); border-radius:var(--r1); font-size:var(--fs-l); }
 .danger { background:var(--stop); color:var(--stopfg); font-weight:700; }
 .card { background:var(--card); border:1px solid var(--bd); border-radius:var(--r2); padding:var(--s3); margin:var(--s3) 0; }
 .card h2 { margin-top:0; }
@@ -117,6 +133,10 @@ progress::-moz-progress-bar { background:var(--bd); }
 details summary { display:flex; align-items:center; min-height:var(--tap); padding:var(--s2) 0; color:var(--acc); cursor:pointer; }
 details summary::before { content:"▸"; margin-right:var(--s2); } details[open] > summary::before { content:"▾"; }
 details summary::-webkit-details-marker { display:none; }
+/* Align: collapsed cards, one open at a time (the summary is the card's heading, a 44 px target) */
+.acc { padding:0 var(--s3); }
+.acc > summary { font-weight:700; font-size:var(--fs-l); }
+.acc[open] { padding-bottom:var(--s3); }
 .xhair { position:relative; } /* Easy start: the centre cross over the live view */
 .xhair::before, .xhair::after { content:""; position:absolute; background:var(--fg); opacity:.6; pointer-events:none; }
 .xhair::before { left:50%; top:0; bottom:0; width:1px; } .xhair::after { top:50%; left:0; right:0; height:1px; }
@@ -149,14 +169,17 @@ details summary::-webkit-details-marker { display:none; }
 .dock { position:fixed; left:0; right:0; bottom:var(--kb); z-index:30; display:flex; flex-direction:column; gap:var(--s1); align-items:center;
   padding:var(--s2) calc(var(--s3) + var(--sar)) calc(var(--s1) + var(--sab)) calc(var(--s3) + var(--sal)); background:var(--bg); border-top:1px solid var(--line); will-change:transform; }
 .dock > * { width:100%; max-width:34rem; }
-#stop { display:block; min-height:var(--stopH); font-size:var(--fs-xl); font-weight:800; letter-spacing:.1em; background:var(--stop); color:var(--stopfg); border-color:var(--fg); }
+/* The bar: the mount's state and its action on one line (two when a language needs it); red for a stop, neutral for a start. */
+#stop { display:block; min-height:var(--stopH); padding:var(--s1) var(--s2); font-size:var(--fs-l); font-weight:800; line-height:1.2; background:var(--stop); color:var(--stopfg); border-color:var(--fg); }
+#stop.go { background:var(--btn); color:var(--fg); border-color:var(--bd); }
+#stop .st { text-transform:uppercase; }
 .tabbar { display:flex; gap:2px; height:var(--navH); }
 .tabbar[inert] { opacity:.4; } /* under the confirm box (ui.js ask) */
 .tabbar a { flex:1 1 0; min-width:0; display:block; line-height:calc(var(--navH) - 3px); padding:0 1px; border-radius:var(--r1); border-top:3px solid transparent;
   color:var(--dim); text-decoration:none; font-size:var(--fs-xs); font-weight:600; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .tabbar a:active { background:var(--btn); }
-[data-page=menu] .tabbar a[href="#menu"], [data-page=status] .tabbar a[href="#status"], [data-page=point] .tabbar a[href="#point"],
-[data-page=adjust] .tabbar a[href="#adjust"], [data-page=camera] .tabbar a[href="#camera"], [data-page=settings] .tabbar a[href="#settings"] {
+[data-page=start] .tabbar a[href="#start"], [data-page=status] .tabbar a[href="#status"], [data-page=point] .tabbar a[href="#point"],
+[data-page=adjust] .tabbar a[href="#adjust"], [data-page=camera] .tabbar a[href="#camera"], [data-page=files] .tabbar a[href="#camera"], [data-page=settings] .tabbar a[href="#settings"] {
   color:var(--fg); background:var(--btn); border-top-color:var(--fg); }
 .kb .tabbar { display:none; }
 .kb { --dock:calc(var(--stopH) + 14px); }
@@ -168,7 +191,7 @@ details summary::-webkit-details-marker { display:none; }
   .dock { flex-direction:row; justify-content:center; }
   .dock > * { max-width:none; }
   .tabbar { flex:1 1 auto; max-width:40rem; order:1; }
-  #stop { flex:0 0 34%; max-width:16rem; order:2; }
+  #stop { flex:0 0 34%; max-width:16rem; order:2; font-size:var(--fs-s); }
   .live img { max-height:calc(100vh - var(--dock) - 24px); max-height:calc(100dvh - var(--dock) - 24px); }
   .sheet .card { padding:var(--s2) var(--s3); }
   .sheet .card h2 { margin-bottom:var(--s1); } .sheet dl.grid { gap:0 var(--s3); margin:var(--s1) 0; } .sheet .row { margin:var(--s1) 0 0; }
@@ -201,9 +224,9 @@ label.inline > .hq { position:static; margin:0 0 0 auto; }
 }
 .col > button + .hq { align-self:flex-end; margin:-42px 10px 10px 0; }
 dt > .hq, h2 > .hq, summary > .hq { margin-left:var(--s2); }
-#helpSheet { position:fixed; z-index:25; left:calc(var(--s3) + var(--sal)); right:calc(var(--s3) + var(--sar)); bottom:calc(var(--dock) + var(--kb) + var(--s2));
-  max-width:34rem; margin:0 auto; max-height:45vh; overflow:auto; display:flex; gap:var(--s3); align-items:flex-start; padding:var(--s3);
-  background:var(--card); border:1px solid var(--fg); border-radius:var(--r2); }
+#helpSheet, #pickPanel { position:fixed; left:calc(var(--s3) + var(--sal)); right:calc(var(--s3) + var(--sar)); bottom:calc(var(--dock) + var(--kb) + var(--s2));
+  max-width:34rem; margin:0 auto; background:var(--card); border:1px solid var(--fg); border-radius:var(--r2); } /* the select picker (ui.js) uses the same panel */
+#helpSheet { z-index:25; max-height:45vh; overflow:auto; display:flex; gap:var(--s3); align-items:flex-start; padding:var(--s3); }
 #helpSheet p { flex:1; margin:0; }
 #helpX { flex:none; min-width:var(--tap); padding:var(--s1) var(--s2); }
 /* Optics presets (optics.js): the steps, the eyepiece x Barlow matrix and the preset list. */

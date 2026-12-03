@@ -13,8 +13,9 @@ Settings > SD card > **Star catalog** shows what is on the card ([Link and Phone
 
 ### 1. Build it on the Link
 
-1. Save a phone hotspot that has **mobile data** (Settings > Network) and let the Link join it (it joins while no
-   phone is on its own WiFi; your phone can rejoin `OAFE-Link` after).
+1. Save a phone hotspot that has **mobile data** (Settings > Network) and let the Link join it (with Own WiFi On it joins while no
+   phone is on its own WiFi, and your phone can rejoin `OAFE-Link` after; with Auto it joins at once and its access
+   point goes down, so put the phone on the same hotspot).
 2. Settings > SD card > **Build from Tycho-2**.
 
 The Link downloads the original Tycho-2 files from CDS (`tyc2.dat.00..19.gz` and `suppl_1.dat.gz`, about 160 MB of

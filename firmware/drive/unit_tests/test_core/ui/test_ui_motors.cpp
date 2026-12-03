@@ -26,7 +26,7 @@ std::string row(const std::string &label, const std::string &value)
     return label + std::string(19 - label.size() - value.size(), ' ') + value;
 }
 
-// A block as v0.12.0 stored it: marker 0xA4, the eight rows up to LevelTol, then the flags byte.
+// A block as v0.12.0 stored it: marker 0xA4, the eight rows up to the level tolerance, then the flags byte.
 void oldBlock(uint8_t *b, const UiSettings &s, uint8_t flags)
 {
     uint8_t now[UiSettings::kStoreBytes];
@@ -37,7 +37,7 @@ void oldBlock(uint8_t *b, const UiSettings &s, uint8_t flags)
     b[1 + 2 * UiSettings::kLevelRows] = flags;
 }
 
-// A block as v0.13.0 stored it: marker 0xA5, the rows up to LevelDecZero, then the flags byte.
+// A block as v0.13.0 stored it: marker 0xA5, the rows up to lvldec, then the flags byte.
 void decZeroBlock(uint8_t *b, const UiSettings &s, uint8_t flags)
 {
     uint8_t now[UiSettings::kStoreBytes];
@@ -57,7 +57,7 @@ Ui &idleUi(Ui &u)
     return u;
 }
 
-// Status -> Settings -> Motors (Level not built: Motors sits where Level would) -> the motor on row `motor`.
+// Status -> Settings -> Motors -> the motor on row `motor`.
 void motorPage(Ui &u, int motor)
 {
     u.click();
@@ -94,7 +94,7 @@ TEST(UiMotorsTest, TableRowsAndWireFormat)
     EXPECT_EQ("8,I,1000,9999,8812,8812,M,rasteps,st/deg|RA Steps|RA Adim|||1", xcl(SettingId::RaSteps, s));
     EXPECT_EQ("18,E,0,1,0,0,M,decchop,|DEC Mode|DEC Mod|Stealth/Spread|Sessiz/Guclu|0", xcl(SettingId::DecChop, s));
     EXPECT_EQ("25,B,0,1,0,0,M,azinv,|AZ Invert|AZ Ters|Off/On|Kapali/Acik|0", xcl(SettingId::AzInvert, s));
-    EXPECT_EQ("34,I,-1800,1800,0,0,L,lvldec,deg|DEC zero|DEC sifir|||1", xcl(SettingId::LevelDecZero, s));
+    EXPECT_EQ("34,I,-1800,1800,0,0,L,lvldec,deg|||||1", xcl(SettingId::RetiredLvlDec, s));  // retired: no label
     EXPECT_EQ("35,I,0,2000,0,0,M,rabl,st|RA Backlash|RA Bosluk|||0", xcl(SettingId::RaBacklash, s));
     EXPECT_EQ("36,I,0,2000,0,0,M,decbl,st|DEC Backlash|DEC Bosluk|||0", xcl(SettingId::DecBacklash, s));
     EXPECT_EQ("37,I,0,9999,0,0,M,azbl,st|AZ Backlash|AZ Bosluk|||0", xcl(SettingId::AzBacklash, s));
@@ -104,7 +104,7 @@ TEST(UiMotorsTest, TableRowsAndWireFormat)
     EXPECT_EQ("41,I,100,900,675,675,M,ratrklim,h|RA Track lim|RA Takip snr|||2", xcl(SettingId::RaTrackLimit, s));
     EXPECT_EQ("43,I,1,180,135,135,M,declimu,deg|DEC Limit up|DEC Sinir ust|||0", xcl(SettingId::DecLimitUp, s));
     EXPECT_EQ("45,B,0,1,0,0,S,trackboot,|Start track|Basta takip|Off/On|Kapali/Acik|0", xcl(SettingId::TrackOnBoot, s));
-    EXPECT_EQ("47,B,0,1,1,1,S,mpu,|MPU-6050|MPU-6050|Off/On|Kapali/Acik|0", xcl(SettingId::MpuOn, s));
+    EXPECT_EQ("47,B,0,1,1,1,L,mpu,|||Off/On|Kapali/Acik|0", xcl(SettingId::RetiredMpu, s));  // retired
     EXPECT_EQ(99, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot (UI_SETTINGS_BYTES): room for 41 more rows
 }
 
@@ -157,54 +157,46 @@ TEST(UiMotorsTest, BoardDefaultsReplaceTheTableOnes)
     EXPECT_EQ(saved.max, core::settingRow(SettingId::AzCurrent).max);
 }
 
-// v0.12.0's 0xA4 block keeps its eight rows and the calibration; the Motors rows and the DEC zero start at defaults.
+// v0.12.0's 0xA4 block keeps its eight rows; the Motors rows and the DEC zero start at defaults.
 TEST(UiMotorsTest, OldFlagsBlockLoadsWithMotorDefaults)
 {
     UiSettings old, d;
     old.set(SettingId::MinAlt, 12);
-    old.set(SettingId::LevelRaZero, -33);
+    old.set(SettingId::RetiredLvlRa, -33);
     uint8_t b[UiSettings::kStoreBytes];
     oldBlock(b, old, 1);
     UiSettings r;
     ASSERT_TRUE(r.load(b));
     EXPECT_EQ(12, r.get(SettingId::MinAlt));
-    EXPECT_EQ(-33, r.get(SettingId::LevelRaZero));
-    EXPECT_TRUE(r.levelCalibrated());
-    EXPECT_FALSE(r.decCalibrated());
+    EXPECT_EQ(-33, r.get(SettingId::RetiredLvlRa));
     for (uint8_t i = UiSettings::kLevelRows; i < static_cast<uint8_t>(SettingId::Count); ++i)
         EXPECT_EQ(d.get(static_cast<SettingId>(i)), r.get(static_cast<SettingId>(i))) << int(i);
-    oldBlock(b, old, 0);
-    ASSERT_TRUE(r.load(b));
-    EXPECT_FALSE(r.levelCalibrated());
 }
 
-TEST(UiMotorsTest, FullBlockRoundTripsWithBothFlags)
+// The flags byte (the retired level calibration) is written 0 and read by nothing.
+TEST(UiMotorsTest, FullBlockRoundTripsFlagsIgnored)
 {
     UiSettings s;
     s.set(SettingId::RaCurrent, 500);
     s.set(SettingId::AltAccel, 900);
-    s.set(SettingId::LevelDecZero, -1234);
-    s.setLevelCalibrated(true);
-    s.setDecCalibrated(true);
+    s.set(SettingId::RetiredLvlDec, -1234);
     uint8_t b[UiSettings::kStoreBytes];
     s.save(b);
     EXPECT_EQ(UiSettings::kStoreMarker, b[0]);
-    EXPECT_EQ(3, b[UiSettings::kFlagsByte]);
+    EXPECT_EQ(0, b[UiSettings::kFlagsByte]);
     UiSettings r;
     ASSERT_TRUE(r.load(b));
     EXPECT_EQ(500, r.get(SettingId::RaCurrent));
     EXPECT_EQ(900, r.get(SettingId::AltAccel));
-    EXPECT_EQ(-1234, r.get(SettingId::LevelDecZero));
-    EXPECT_TRUE(r.levelCalibrated());
-    EXPECT_TRUE(r.decCalibrated());
-    b[UiSettings::kFlagsByte] = 0xFF;  // a blank byte: neither
-    ASSERT_TRUE(r.load(b));
-    EXPECT_FALSE(r.levelCalibrated());
-    EXPECT_FALSE(r.decCalibrated());
-    b[UiSettings::kFlagsByte] = 2;
-    ASSERT_TRUE(r.load(b));
-    EXPECT_FALSE(r.levelCalibrated());
-    EXPECT_TRUE(r.decCalibrated());
+    EXPECT_EQ(-1234, r.get(SettingId::RetiredLvlDec));
+    for (uint8_t f : {uint8_t(0xFF), uint8_t(2)})
+    {
+        b[UiSettings::kFlagsByte] = f;
+        UiSettings g;
+        ASSERT_TRUE(g.load(b));
+        EXPECT_EQ(500, g.get(SettingId::RaCurrent));
+        EXPECT_EQ(-1234, g.get(SettingId::RetiredLvlDec));
+    }
 }
 
 // 0xA4 to 0xA5 cut after any number of byte writes: the old settings, the defaults or the new ones, never a mix.
@@ -212,7 +204,7 @@ TEST(UiMotorsTest, MigrationFromTheOldBlockIsPowerCutSafe)
 {
     UiSettings old, defaults;
     old.set(SettingId::Beep, 0);
-    old.set(SettingId::LevelAltOfs, 250);
+    old.set(SettingId::RetiredLvlAlt, 250);
     uint8_t before[UiSettings::kStoreBytes];
     oldBlock(before, old, 1);
     UiSettings was;
@@ -225,7 +217,7 @@ TEST(UiMotorsTest, MigrationFromTheOldBlockIsPowerCutSafe)
         for (uint8_t i = 0; i < static_cast<uint8_t>(SettingId::Count); ++i)
             if (a.get(static_cast<SettingId>(i)) != b.get(static_cast<SettingId>(i)))
                 return false;
-        return a.levelCalibrated() == b.levelCalibrated() && a.decCalibrated() == b.decCalibrated();
+        return true;
     };
     for (int cut = 0; cut <= UiSettings::kStoreBytes + 1; ++cut)
     {
@@ -242,26 +234,20 @@ TEST(UiMotorsTest, MigrationFromTheOldBlockIsPowerCutSafe)
     }
 }
 
-// v0.13.0's 0xA5 block keeps every row and both flags; the backlash rows start at 0 (off).
+// v0.13.0's 0xA5 block keeps every row; the backlash rows start at 0 (off).
 TEST(UiMotorsTest, DecZeroBlockLoadsWithBacklashOff)
 {
     UiSettings old;
     old.set(SettingId::RaCurrent, 500);
-    old.set(SettingId::LevelDecZero, -77);
+    old.set(SettingId::RetiredLvlDec, -77);
     uint8_t b[UiSettings::kStoreBytes];
     decZeroBlock(b, old, 3);
     UiSettings r;
     ASSERT_TRUE(r.load(b));
     EXPECT_EQ(500, r.get(SettingId::RaCurrent));
-    EXPECT_EQ(-77, r.get(SettingId::LevelDecZero));
-    EXPECT_TRUE(r.levelCalibrated());
-    EXPECT_TRUE(r.decCalibrated());
+    EXPECT_EQ(-77, r.get(SettingId::RetiredLvlDec));
     for (SettingId id : core::kMotorBacklash)
         EXPECT_EQ(0, r.get(id));
-    decZeroBlock(b, old, 2);
-    ASSERT_TRUE(r.load(b));
-    EXPECT_FALSE(r.levelCalibrated());
-    EXPECT_TRUE(r.decCalibrated());
 }
 
 // 0xA5 to 0xA6 cut after any number of byte writes: the old settings, the defaults or the new ones, never a mix.
@@ -269,7 +255,6 @@ TEST(UiMotorsTest, MigrationToTheBacklashBlockIsPowerCutSafe)
 {
     UiSettings old, defaults;
     old.set(SettingId::DecAccel, 4000);
-    old.setLevelCalibrated(true);
     uint8_t before[UiSettings::kStoreBytes];
     decZeroBlock(before, old, 1);
     UiSettings was;
@@ -282,7 +267,7 @@ TEST(UiMotorsTest, MigrationToTheBacklashBlockIsPowerCutSafe)
         for (uint8_t i = 0; i < static_cast<uint8_t>(SettingId::Count); ++i)
             if (a.get(static_cast<SettingId>(i)) != b.get(static_cast<SettingId>(i)))
                 return false;
-        return a.levelCalibrated() == b.levelCalibrated() && a.decCalibrated() == b.decCalibrated();
+        return true;
     };
     for (int cut = 0; cut <= UiSettings::kStoreBytes + 1; ++cut)
     {

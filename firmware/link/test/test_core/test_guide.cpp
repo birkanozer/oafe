@@ -1,11 +1,13 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <string>
 
 #include "core/Guide.hpp"
 #include "core/ReplyShape.hpp"
+#include "core/Solve.hpp"
 
 using namespace bridge;
 
@@ -55,12 +57,12 @@ GuideCal calOf(float angleDeg, float raRate, float decRate)  // rates px/s, DEC 
 
 // Runs frames of `expMs` back to back; a requested pulse goes out 20 ms after the frame that asked for it. The frame's
 // offset is the star's position (the reference is the origin at t = 0, pulses start from x = y = 0). Returns the time reached.
-uint32_t run(Guider &g, Sim &s, uint32_t t, int frames, uint32_t expMs, bool tracking = true)
+uint32_t run(Guider &g, Sim &s, uint32_t t, int frames, uint32_t expMs, bool tracking = true, int matches = 10)
 {
     for (int i = 0; i < frames; ++i)
     {
         const uint32_t end = t + expMs;
-        GuideFrame f{true, s.px(end), s.py(end), 10, 10, t, end};
+        GuideFrame f{true, s.px(end), s.py(end), matches, matches, t, end};
         g.onFrame(f);
         t = end;
         GuidePulse p;
@@ -224,7 +226,7 @@ TEST(GuideTest, StopReasons)
     EXPECT_EQ(r(":XSM1#"), "moved");
     EXPECT_EQ(r(":XSX0.5#"), "moved");
     EXPECT_EQ(r(":MXr100#"), "moved");
-    EXPECT_EQ(r(":XLH#"), "moved");
+    EXPECT_EQ(r(":XLH#"), "-");  // the removed level run: the Drive answers "0#"
     EXPECT_EQ(r(":MAZ+1.0#"), "moved");
     EXPECT_EQ(r(":Mgw0100#"), "-");  // another guider's pulse
     EXPECT_EQ(r(":MGn0100#"), "-");
@@ -437,6 +439,7 @@ TEST(GuideTest, StatusJsonFitsAFullHistory)
     EXPECT_NE(std::strstr(body, "\"state\":\"idle\""), nullptr);
     EXPECT_NE(std::strstr(body, "\"last\":null"), nullptr);
     ASSERT_TRUE(g.start(GuideSource::Session));
+    g.polarFix = true;  // the drift object at its longest too
     run(g, s, 0, 200, 2000);
     ASSERT_EQ(g.historyCount(), cfg::kGuideHistory);
     ASSERT_TRUE(guideStatusJson(g, body, sizeof(body))) << body;
@@ -448,4 +451,563 @@ TEST(GuideTest, StatusJsonFitsAFullHistory)
     ASSERT_TRUE(guideStatusJson(g, body, sizeof(body)));
     EXPECT_NE(std::strstr(body, "\"error\":\"lost\""), nullptr);
     EXPECT_FALSE(guideStatusJson(g, body, 64));
+}
+
+// ---------------------------------------------------------------- polar correction from the DEC drift
+namespace
+{
+constexpr double kD2R      = 3.14159265358979323846 / 180;
+constexpr double kSidereal = 7.2921158553e-5;  // rad/s
+constexpr double kArcsec   = 206264.806;
+
+// The polar axis (Earth-fixed equatorial: x to the meridian at the equator, y east, z to the north pole) from its
+// altitude and azimuth (from north through east), as test_solve.cpp builds it.
+void axisAltAz(double alt, double az, double lat, double v[3])
+{
+    const double N = std::cos(alt * kD2R) * std::cos(az * kD2R), E = std::cos(alt * kD2R) * std::sin(az * kD2R),
+                 Up = std::sin(alt * kD2R), l = lat * kD2R;
+    v[0] = -N * std::sin(l) + Up * std::cos(l);
+    v[1] = E;
+    v[2] = N * std::cos(l) + Up * std::sin(l);
+}
+
+// A star drifting along the DEC axis in the frame: `southArcsecPerS` > 0 moves it as a North pulse does (the telescope
+// gains on it northward: the star goes south against the mount), plus an RA drift that keeps the guider pulsing.
+Sim driftSim(const GuideCal &c, double southArcsecPerS, float arcsecPerPx, float raPxPerS)
+{
+    Sim s{c.raX, c.raY, c.decX, c.decY};
+    const float dl = std::hypot(c.decX, c.decY), rl = std::hypot(c.raX, c.raY);
+    const float v  = static_cast<float>(southArcsecPerS) / arcsecPerPx;
+    s.driftX       = c.decX / dl * v + c.raX / rl * raPxPerS;
+    s.driftY       = c.decY / dl * v + c.raY / rl * raPxPerS;
+    return s;
+}
+
+// Frames of expMs back to back as run(), until a nudge is due (at most `frames`). Returns the time reached.
+uint32_t runToDue(Guider &g, Sim &s, uint32_t t, int frames, uint32_t expMs)
+{
+    for (int i = 0; i < frames && !g.nudgeDue(); ++i)
+        t = run(g, s, t, 1, expMs);
+    return t;
+}
+
+// Guides until a nudge is due (at most `frames`), then takes it past the last pulse and its settle.
+bool guideToNudge(Guider &g, Sim &s, uint32_t &t, DriftNudge &n, int frames = 400)
+{
+    t = runToDue(g, s, t, frames, 2000);
+    if (!g.nudgeDue())
+        return false;
+    t += 2500;
+    return g.takeNudge(t, n);
+}
+
+// A new drift from time t on, the star where it is.
+void redrift(Sim &s, const Sim &to, uint32_t t)
+{
+    s.x += (s.driftX - to.driftX) * t / 1000.0f;
+    s.y += (s.driftY - to.driftY) * t / 1000.0f;
+    s.driftX = to.driftX;
+    s.driftY = to.driftY;
+}
+
+// The move for a nudge whose window's middle was at the meridian (RA 0, the LST that far on).
+PolarError atMeridian(const DriftNudge &n, uint32_t now, double lat, double &ha)
+{
+    return driftNudge(n, 360.98564736629 / 86400000.0 * (now - n.midMs), 0, now, lat, ha);
+}
+}  // namespace
+
+// The formula's signs and the cos(lat) factor against the polar axis geometry and core/Solve polarError's conventions:
+// the star's angle from the axis' north end changes as dDec/dt, and driftPolarError gives back exactly the error's
+// component along u = (s sin H, cos H), nothing across it.
+TEST(GuideDrift, FormulaMatchesTheAxisGeometry)
+{
+    for (const double lat : {41.0, -33.9, 60.0})
+        for (const auto &err : {std::pair<double, double>{10, 0}, {0, 10}, {6, -8}, {-12, 4}})
+            for (const double h : {-80.0, -30.0, 0.0, 45.0, 90.0, 150.0})
+                for (const double dec : {-20.0, 20.0, 70.0})
+                {
+                    const double sg = lat >= 0 ? 1 : -1;
+                    const double alt = std::fabs(lat) + err.first / 60;
+                    double a[3];
+                    axisAltAz(alt, (lat >= 0 ? 0 : 180) + err.second / 60 / std::cos(alt * kD2R), lat, a);
+                    const PolarError pe = polarError(a, lat);  // the reference convention (~err)
+                    const double n[3] = {sg * a[0], sg * a[1], sg * a[2]};  // the axis' north end
+                    const auto mountDec = [&](double hd) {
+                        const double hr = hd * kD2R, d = dec * kD2R;
+                        return std::asin(std::cos(d) * std::cos(hr) * n[0] - std::cos(d) * std::sin(hr) * n[1] +
+                                         std::sin(d) * n[2]);
+                    };
+                    // dH/dt = the sidereal rate
+                    const double rate = (mountDec(h + 0.01) - mountDec(h - 0.01)) / (0.02 * kD2R) * kSidereal * kArcsec;
+                    const PolarError e = driftPolarError(rate, h, lat);
+                    const double ux = sg * std::sin(h * kD2R), uy = std::cos(h * kD2R);
+                    EXPECT_NEAR(e.alt * ux + e.az * uy, pe.alt * ux + pe.az * uy, 0.2)  // second order: error^2 tan(dec)
+                        << lat << " " << err.first << "," << err.second << " H " << h << " dec " << dec;
+                    EXPECT_NEAR(e.alt * uy - e.az * ux, 0, 1e-9);
+                }
+    // At the meridian the drift is the AZ error, 6 h from it the ALT error: 10' of AZ drifts 2.6"/min at H = 0.
+    const PolarError az = driftPolarError(-10 * 60 * kSidereal, 0, 41);
+    EXPECT_NEAR(az.az, 10, 1e-9);
+    EXPECT_NEAR(az.alt, 0, 1e-9);
+    const PolarError alt = driftPolarError(-10 * 60 * kSidereal, 90, 41);
+    EXPECT_NEAR(alt.alt, 10, 1e-9);
+    EXPECT_NEAR(alt.az, 0, 1e-9);
+}
+
+TEST(GuideDrift, FitSlopeAndItsError)
+{
+    DriftFit f;
+    double b = 0, sigma = 0;
+    EXPECT_FALSE(f.slope(b, sigma));
+    f.add(0, 1);
+    f.add(0, 2);
+    f.add(0, 3);
+    EXPECT_FALSE(f.slope(b, sigma));  // no spread in t
+    DriftFit g;
+    for (int i = 0; i < 100; ++i)
+        g.add(i * 3.0, 4 + 0.02 * i * 3.0 + ((i % 2) ? 0.5 : -0.5));
+    ASSERT_TRUE(g.slope(b, sigma));
+    EXPECT_NEAR(b, 0.02, 0.001);
+    EXPECT_GT(sigma, 0);
+    EXPECT_LT(sigma, 0.002);
+}
+
+TEST(GuideDrift, NudgeCappedPerNudgeAndByWhatIsLeft)
+{
+    PolarError m = driftNudgeCap({3, 4}, 2, 20);
+    EXPECT_NEAR(m.alt, 1.2, 1e-9);
+    EXPECT_NEAR(m.az, 1.6, 1e-9);
+    m = driftNudgeCap({3, 4}, 2, 0.5);
+    EXPECT_NEAR(std::hypot(m.alt, m.az), 0.5, 1e-9);
+    m = driftNudgeCap({1, -1}, 2, 20);  // under the cap: as it is
+    EXPECT_NEAR(m.alt, 1, 1e-9);
+    EXPECT_NEAR(m.az, -1, 1e-9);
+    m = driftNudgeCap({3, 4}, 2, -1);  // nothing left
+    EXPECT_EQ(m.alt, 0);
+    EXPECT_EQ(m.az, 0);
+    m = driftNudgeCap({std::nan(""), 1}, 2, 20);
+    EXPECT_EQ(m.alt, 0);
+    EXPECT_EQ(m.az, 0);
+}
+
+// Guiding cancels the drift, yet the fit sees it (offset minus the pulses sent): at the meridian a star falling south
+// at 0.0219"/s is a 5' AZ error; the nudge is capped at 2', only between frames (never with a pulse settling: frames
+// with one pending do not count, so none is pending once it is due), and frames during it do not count.
+TEST(GuideDrift, GuidedDriftMakesANudgeDueBetweenFramesOnly)
+{
+    const GuideCal cal = calOf(30, 5.4f, 5.4f);
+    Sim s              = driftSim(cal, 5 * 60 * kSidereal, 1.4f, 0.5f);
+    s.backlashMs       = 200;
+    Guider g;
+    g.cal            = cal;
+    g.cal.backlashMs = 200;
+    g.arcsecPerPx    = 1.4f;
+    g.polarFix       = true;
+    ASSERT_TRUE(g.start(GuideSource::Loop));
+    EXPECT_STREQ(g.driftState(), "collecting");
+    uint32_t t = runToDue(g, s, 0, 400, 2000);
+    ASSERT_TRUE(g.nudgeDue()) << g.lastRate();
+    EXPECT_STREQ(g.driftState(), "due");
+    EXPECT_NEAR(g.lastRate(), -5 * 60 * kSidereal, 0.1 * 5 * 60 * kSidereal);
+    EXPECT_GE(t, cfg::kGuideDriftWindowMs);
+    EXPECT_LT(std::hypot(s.px(t), s.py(t)), 2.5f);  // it was guided all along
+    DriftNudge n{};
+    EXPECT_FALSE(g.takeNudge(0, n));  // before the last pulse and its settle ended
+    // Further frames ask no pulse while the nudge is due (the star still drifts: it would).
+    GuidePulse p;
+    uint32_t id;
+    for (int i = 0; i < 3; ++i, t += 2000)
+    {
+        g.onFrame(GuideFrame{true, s.px(t + 2000), s.py(t + 2000), 10, 10, t, t + 2000});
+        EXPECT_FALSE(g.ask(p, id));
+    }
+    t += 2500;
+    ASSERT_TRUE(g.takeNudge(t, n));
+    EXPECT_NEAR(n.cap, 2, 1e-9);
+    EXPECT_NEAR(g.nightUsed(), 2, 1e-9);
+    EXPECT_FALSE(g.takeNudge(t, n));  // once
+    double ha     = 99;
+    PolarError m = atMeridian(n, t, 41, ha);
+    EXPECT_NEAR(ha, 0, 1e-6);
+    EXPECT_NEAR(m.az, 2, 0.01);  // too far right: the axis turns left by the capped 2'
+    EXPECT_NEAR(m.alt, 0, 1e-6);
+    EXPECT_STREQ(g.driftState(), "nudging");
+    const float lastDx = g.lastDx();
+    g.onFrame(GuideFrame{true, 150, 150, 10, 10, t, t + 2000});  // the move shows: ignored
+    EXPECT_FLOAT_EQ(g.lastDx(), lastDx);
+    EXPECT_FALSE(g.ask(p, id));
+    g.nudgeEnd(nullptr, true, m, ha);
+    EXPECT_EQ(g.nudges(), 1);
+    EXPECT_EQ(g.state(), GuideState::Guiding);
+    EXPECT_STREQ(g.driftState(), "collecting");
+    EXPECT_EQ(g.fit().n, 0);  // a new window
+
+    // The 2' move shifted the field by up to ~85 px at 1.4"/px: here 60 px across and 40 px along DEC. The guider keeps
+    // guiding and re-centres with ordinary pulses; the next window starts only once the star is back near the reference.
+    s.x += 60;
+    s.y -= 40;
+    int frames = 0;
+    for (; frames < 40 && std::hypot(s.px(t), s.py(t)) > cfg::kGuideJumpPx / 2; ++frames)
+    {
+        t = run(g, s, t, 1, 2000);
+        ASSERT_EQ(g.state(), GuideState::Guiding) << frames;
+        if (std::hypot(s.px(t), s.py(t)) > cfg::kGuideJumpPx)
+        {
+            EXPECT_EQ(g.fit().n, 0) << frames;  // no samples while re-centring
+        }
+    }
+    EXPECT_LT(frames, 30);  // 2 s frames, pulses of at most cfg::kGuideMaxMs
+    t = run(g, s, t, 20, 2000);
+    EXPECT_GE(g.fit().n, 8);  // samples again (frames a pulse overlapped do not count)
+    EXPECT_LT(std::hypot(s.px(t), s.py(t)), 2.5f);
+    std::printf("re-centred after a 72 px nudge shift in %d frames of 2 s\n", frames);
+}
+
+// A sparse field: one matched star. The shifted star after a nudge (and each re-centring step, over kGuideJumpPx) is
+// still accepted: guiding goes on.
+TEST(GuideDrift, SparseFieldKeepsGuidingAfterANudge)
+{
+    const GuideCal cal = calOf(-40, 5.4f, 5.4f);
+    Sim s              = driftSim(cal, 5 * 60 * kSidereal, 1.4f, 0.5f);
+    Guider g;
+    g.cal         = cal;
+    g.arcsecPerPx = 1.4f;
+    g.polarFix    = true;
+    ASSERT_TRUE(g.start(GuideSource::Loop));
+    uint32_t t = 0;
+    DriftNudge n{};
+    ASSERT_TRUE(guideToNudge(g, s, t, n));
+    double ha = 0;
+    g.nudgeEnd(nullptr, true, atMeridian(n, t, 41, ha), ha);
+    s.x -= 50;
+    s.y += 30;
+    int frames = 0;
+    for (; frames < 40 && std::hypot(s.px(t), s.py(t)) > 2; ++frames)
+    {
+        t = run(g, s, t, 1, 2000, true, 1);  // one star matched
+        ASSERT_EQ(g.state(), GuideState::Guiding) << frames;
+    }
+    EXPECT_LT(frames, 30);
+    // Back in place: the jump rule holds again for a lone star (a 30 px jump is a false match).
+    t = run(g, s, t, 5, 2000, true, 1);
+    g.onFrame(GuideFrame{true, s.px(t) + 30, s.py(t), 1, 1, t, t + 2000});
+    EXPECT_EQ(g.state(), GuideState::Lost);
+}
+
+// After a nudge in a sparse field, a detection that does not move with the mount (a hot cluster, glow) must never be
+// guided on: the first frame is taken, the next one is not where the pulse should have put it, and guiding ends "lost"
+// within the bound instead of pulsing the mount away.
+TEST(GuideDrift, AStillDetectionAfterANudgeEndsLost)
+{
+    const GuideCal cal = calOf(20, 5.4f, 5.4f);
+    Sim s              = driftSim(cal, 5 * 60 * kSidereal, 1.4f, 0.5f);
+    Guider g;
+    g.cal         = cal;
+    g.arcsecPerPx = 1.4f;
+    g.polarFix    = true;
+    ASSERT_TRUE(g.start(GuideSource::Loop));
+    uint32_t t = 0;
+    DriftNudge n{};
+    ASSERT_TRUE(guideToNudge(g, s, t, n));
+    double ha = 0;
+    g.nudgeEnd(nullptr, true, atMeridian(n, t, 41, ha), ha);
+    int frames  = 0;
+    int pulses  = 0;
+    for (; frames < 40 && g.running(); ++frames, t += 2000)
+    {
+        g.onFrame(GuideFrame{true, 60, -45, 1, 1, t, t + 2000});  // where it is, whatever the pulses do
+        GuidePulse p;
+        uint32_t id;
+        if (g.ask(p, id))
+        {
+            ++pulses;
+            g.sent(id, t + 2020);
+        }
+    }
+    EXPECT_EQ(g.state(), GuideState::Failed);
+    EXPECT_STREQ(g.error(), "lost");
+    EXPECT_LE(frames, cfg::kGuideRecentreFrames);
+    EXPECT_LE(pulses, 1);  // one pulse from the first frame, then nothing more
+}
+
+// The bound: even a detection the guider keeps accepting (3 matches: no prediction check) that never comes back near the
+// reference ends "lost" after cfg::kGuideRecentreFrames frames.
+TEST(GuideDrift, RecentringEndsAfterItsFrameBound)
+{
+    const GuideCal cal = calOf(20, 5.4f, 5.4f);
+    Sim s              = driftSim(cal, 5 * 60 * kSidereal, 1.4f, 0.5f);
+    Guider g;
+    g.cal         = cal;
+    g.arcsecPerPx = 1.4f;
+    g.polarFix    = true;
+    ASSERT_TRUE(g.start(GuideSource::Loop));
+    uint32_t t = 0;
+    DriftNudge n{};
+    ASSERT_TRUE(guideToNudge(g, s, t, n));
+    double ha = 0;
+    g.nudgeEnd(nullptr, true, atMeridian(n, t, 41, ha), ha);
+    int frames = 0;
+    for (; frames < 100 && g.running(); ++frames, t += 2000)
+    {
+        g.onFrame(GuideFrame{true, 60, -45, 3, 3, t, t + 2000});
+        GuidePulse p;
+        uint32_t id;
+        if (g.ask(p, id))
+            g.sent(id, t + 2020);
+    }
+    EXPECT_STREQ(g.error(), "lost");
+    EXPECT_GE(frames, cfg::kGuideRecentreFrames / 2);  // pulse frames do not count, the rest do
+    EXPECT_LE(frames, 2 * cfg::kGuideRecentreFrames + 2);
+}
+
+// A nudge timeout stops guiding with "nudge"; the solve task's own end ("stopped") comes later and keeps it.
+TEST(GuideDrift, ALaterNudgeEndKeepsTheTimeoutError)
+{
+    const GuideCal cal = calOf(20, 5.4f, 5.4f);
+    Sim s              = driftSim(cal, 5 * 60 * kSidereal, 1.4f, 0.5f);
+    Guider g;
+    g.cal         = cal;
+    g.arcsecPerPx = 1.4f;
+    g.polarFix    = true;
+    ASSERT_TRUE(g.start(GuideSource::Loop));
+    uint32_t t = 0;
+    DriftNudge n{};
+    ASSERT_TRUE(guideToNudge(g, s, t, n));
+    g.stop("nudge");
+    g.nudgeEnd("stopped", true, {}, 0);
+    EXPECT_STREQ(g.error(), "nudge");
+    EXPECT_FALSE(g.nudging());
+}
+
+// At 0.5"/px 2' would shift the field 240 px, beyond kGuideMaxPx (a false match): the nudge is capped to half of it.
+TEST(GuideDrift, FineImageScaleCapsTheNudge)
+{
+    const GuideCal cal = calOf(10, 5.4f, 5.4f);
+    Sim s              = driftSim(cal, 10 * 60 * kSidereal, 0.5f, 0.5f);
+    Guider g;
+    g.cal         = cal;
+    g.arcsecPerPx = 0.5f;
+    g.polarFix    = true;
+    ASSERT_TRUE(g.start(GuideSource::Loop));
+    uint32_t t = 0;
+    DriftNudge n{};
+    ASSERT_TRUE(guideToNudge(g, s, t, n));
+    EXPECT_NEAR(n.cap, 0.5 * cfg::kGuideMaxPx * 0.5 / 60, 1e-6);  // 0.83'
+    double ha = 0;
+    const PolarError m = atMeridian(n, t, 41, ha);
+    EXPECT_LE(std::hypot(m.alt, m.az) * 60 / 0.5, 0.5 * cfg::kGuideMaxPx + 1e-6);
+}
+
+// Session frames of 30 s: a 5 min window holds only ~10 frames, so it keeps collecting until it has 20.
+TEST(GuideDrift, LongSessionFramesStillMakeAWindow)
+{
+    const GuideCal cal = calOf(30, 5.4f, 5.4f);
+    Sim s              = driftSim(cal, 5 * 60 * kSidereal, 1.4f, 0.05f);
+    Guider g;
+    g.cal         = cal;
+    g.arcsecPerPx = 1.4f;
+    g.polarFix    = true;
+    ASSERT_TRUE(g.start(GuideSource::Session));
+    const uint32_t t = runToDue(g, s, 0, 60, 30000);
+    ASSERT_TRUE(g.nudgeDue()) << g.fit().n;
+    EXPECT_GE(t, cfg::kGuideDriftMinSamples * 30000u);
+    EXPECT_NEAR(g.lastRate(), -5 * 60 * kSidereal, 0.15 * 5 * 60 * kSidereal);
+}
+
+// A nudge that made the drift worse (a wrong motor sign, ALT direction or pier side): the next window shows a larger
+// drift the same way and the correction turns off for the run; guiding goes on.
+TEST(GuideDrift, ANudgeThatMadeItWorseTurnsTheCorrectionOff)
+{
+    const GuideCal cal = calOf(30, 5.4f, 5.4f);
+    Sim s              = driftSim(cal, 5 * 60 * kSidereal, 1.4f, 0.5f);
+    Guider g;
+    g.cal         = cal;
+    g.arcsecPerPx = 1.4f;
+    g.polarFix    = true;
+    ASSERT_TRUE(g.start(GuideSource::Loop));
+    uint32_t t = 0;
+    DriftNudge n{};
+    ASSERT_TRUE(guideToNudge(g, s, t, n));
+    double ha = 0;
+    g.nudgeEnd(nullptr, true, atMeridian(n, t, 41, ha), ha);
+    redrift(s, driftSim(cal, 7 * 60 * kSidereal, 1.4f, 0.5f), t);  // the axis went the wrong way: 7' now
+    t = runToDue(g, s, t, 400, 2000);
+    EXPECT_FALSE(g.nudgeDue());
+    EXPECT_STREQ(g.driftState(), "diverging");
+    EXPECT_EQ(g.state(), GuideState::Guiding);
+
+    Guider ok;  // a nudge that helped: the next window drifts less, the next nudge follows
+    ok.cal         = cal;
+    ok.arcsecPerPx = 1.4f;
+    ok.polarFix    = true;
+    s              = driftSim(cal, 5 * 60 * kSidereal, 1.4f, 0.5f);
+    t              = 0;
+    ASSERT_TRUE(ok.start(GuideSource::Loop));
+    ASSERT_TRUE(guideToNudge(ok, s, t, n));
+    ok.nudgeEnd(nullptr, true, atMeridian(n, t, 41, ha), ha);
+    redrift(s, driftSim(cal, 3 * 60 * kSidereal, 1.4f, 0.5f), t);
+    t = runToDue(ok, s, t, 400, 2000);
+    EXPECT_TRUE(ok.nudgeDue());
+}
+
+TEST(GuideDrift, SwitchedOffWhileDueNeverHoldsThePulses)
+{
+    const GuideCal cal = calOf(30, 5.4f, 5.4f);
+    Sim s              = driftSim(cal, 10 * 60 * kSidereal, 1.4f, 0.5f);
+    Guider g;
+    g.cal         = cal;
+    g.arcsecPerPx = 1.4f;
+    g.polarFix    = true;
+    ASSERT_TRUE(g.start(GuideSource::Loop));
+    uint32_t t = runToDue(g, s, 0, 400, 2000);
+    ASSERT_TRUE(g.nudgeDue());
+    g.polarFix = false;  // the user turns it off before the camera took it
+    t          = run(g, s, t, 60, 2000);
+    EXPECT_FALSE(g.nudgeDue());
+    DriftNudge n{};
+    EXPECT_FALSE(g.takeNudge(t + 5000, n));
+    EXPECT_LT(std::hypot(s.px(t), s.py(t)), 2.5f);  // still guided
+    EXPECT_STREQ(g.driftState(), "off");
+}
+
+TEST(GuideDrift, NoNudgeWhenOffCalibratingOrLost)
+{
+    const GuideCal cal = calOf(-60, 5.4f, 5.4f);
+    {
+        Sim s = driftSim(cal, 20 * 60 * kSidereal, 1.4f, 0.5f);
+        Guider g;
+        g.cal         = cal;
+        g.arcsecPerPx = 1.4f;
+        ASSERT_TRUE(g.start(GuideSource::Loop));
+        runToDue(g, s, 0, 400, 2000);
+        EXPECT_FALSE(g.nudgeDue());
+        EXPECT_STREQ(g.driftState(), "off");
+    }
+    // Lost: the due nudge is not taken while the star is lost.
+    Sim s = driftSim(cal, 20 * 60 * kSidereal, 1.4f, 0.5f);
+    Guider g;
+    g.cal         = cal;
+    g.arcsecPerPx = 1.4f;
+    g.polarFix    = true;
+    ASSERT_TRUE(g.start(GuideSource::Loop));
+    uint32_t t = runToDue(g, s, 0, 400, 2000);
+    ASSERT_TRUE(g.nudgeDue());
+    g.onFrame(GuideFrame{false, 0, 0, 0, 0, t, t + 2000});
+    ASSERT_EQ(g.state(), GuideState::Lost);
+    DriftNudge n{};
+    EXPECT_FALSE(g.takeNudge(t + 9000, n));
+    g.stop(nullptr);  // any stop drops a due nudge
+    EXPECT_FALSE(g.nudgeDue());
+    EXPECT_STREQ(g.driftState(), "idle");
+    ASSERT_TRUE(g.calibrate());
+    EXPECT_STREQ(g.driftState(), "idle");
+    EXPECT_FALSE(g.takeNudge(t + 9000, n));
+}
+
+// 2' per nudge, 20' per Link boot: the total outlives a guiding restart; a nudge that moved nothing is refunded;
+// nomotor / noclock / nosite turn the correction off (guiding goes on); any other failure ends guiding (the move may
+// have happened: it stays counted).
+TEST(GuideDrift, NightTotalAndNudgeEnds)
+{
+    const GuideCal cal = calOf(15, 5.4f, 5.4f);
+    Sim s              = driftSim(cal, 30 * 60 * kSidereal, 1.4f, 0.5f);  // 30': every nudge is capped
+    Guider g;
+    g.cal         = cal;
+    g.arcsecPerPx = 1.4f;
+    g.polarFix    = true;
+    uint32_t t    = 0;
+    DriftNudge n{};
+    double ha = 0;
+    ASSERT_TRUE(g.start(GuideSource::Loop));
+    ASSERT_TRUE(guideToNudge(g, s, t, n));
+    g.nudgeEnd(nullptr, false, {}, 0);  // the solve task was busy: never went
+    EXPECT_NEAR(g.nightUsed(), 0, 1e-9);
+    EXPECT_EQ(g.nudges(), 0);
+    for (int k = 0; k < 10; ++k)
+    {
+        if (k == 4)  // a new guiding run the same night
+        {
+            g.stop(nullptr);
+            ASSERT_TRUE(g.start(GuideSource::Loop));
+        }
+        ASSERT_TRUE(guideToNudge(g, s, t, n)) << k;
+        const PolarError m = atMeridian(n, t, 41, ha);
+        EXPECT_NEAR(std::hypot(m.alt, m.az), 2, 1e-6);
+        g.nudgeEnd(nullptr, true, m, ha);
+        // The sky drift does not change in this sim (the move is not simulated): skip the check of each nudge.
+        g.stop(nullptr);
+        ASSERT_TRUE(g.start(GuideSource::Loop));
+    }
+    EXPECT_NEAR(g.nightUsed(), 20, 1e-6);
+    EXPECT_EQ(g.nudges(), 10);
+    EXPECT_FALSE(guideToNudge(g, s, t, n));  // spent
+    EXPECT_STREQ(g.driftState(), "budget");
+    EXPECT_EQ(g.state(), GuideState::Guiding);
+
+    for (const char *off : {"nomotor", "noclock", "nosite"})
+    {
+        s = driftSim(cal, 30 * 60 * kSidereal, 1.4f, 0.5f);  // a fresh sky for each guider
+        Guider o;
+        o.cal         = cal;
+        o.arcsecPerPx = 1.4f;
+        o.polarFix    = true;
+        t             = 0;
+        ASSERT_TRUE(o.start(GuideSource::Loop));
+        ASSERT_TRUE(guideToNudge(o, s, t, n));
+        o.nudgeEnd(off, false, {}, 0);
+        EXPECT_NEAR(o.nightUsed(), 0, 1e-9);
+        EXPECT_STREQ(o.driftState(), off);
+        EXPECT_EQ(o.state(), GuideState::Guiding);
+        EXPECT_FALSE(guideToNudge(o, s, t, n));
+    }
+
+    s = driftSim(cal, 30 * 60 * kSidereal, 1.4f, 0.5f);
+    Guider f;  // an LCD STOP during the move (or a timeout): guiding ends with it, the move stays counted
+    f.cal         = cal;
+    f.arcsecPerPx = 1.4f;
+    f.polarFix    = true;
+    t             = 0;
+    ASSERT_TRUE(f.start(GuideSource::Loop));
+    ASSERT_TRUE(guideToNudge(f, s, t, n));
+    f.nudgeEnd("stopped", true, atMeridian(n, t, 41, ha), ha);
+    EXPECT_EQ(f.state(), GuideState::Failed);
+    EXPECT_STREQ(f.error(), "stopped");
+    EXPECT_NEAR(f.nightUsed(), 2, 1e-6);
+    Guider r = f;  // refused before anything went ("moved", "notracking"): refunded, guiding ends
+    r.nudgeEnd("moved", false, {}, 0);
+}
+
+// The hour angle at the window's middle from the Drive's LST and RA read later: back-dated at the sidereal rate.
+TEST(GuideDrift, HourAngleFromTheDrive)
+{
+    const DriftNudge n{-5 * 60 * kSidereal, 2, 100000};
+    double ha = 0;
+    // 10 min after the window's middle the LST is 2.507 deg further on.
+    PolarError m = driftNudge(n, 30 + 360.98564736629 / 86400.0 * 600, 0, 700000, 41, ha);
+    EXPECT_NEAR(ha, 30, 1e-6);  // LST - RA, west positive
+    EXPECT_NEAR(std::hypot(m.alt, m.az), 2, 1e-9);
+    EXPECT_GT(m.alt, 0);  // west of the meridian a southward drift is partly ALT (too high)
+    driftNudge(n, 350, 10, 100000, 41, ha);
+    EXPECT_NEAR(ha, -20, 1e-9);  // wrapped to -180..180
+    driftNudge(n, 10, 200, 100000, -33, ha);
+    EXPECT_NEAR(ha, 170, 1e-9);
+}
+
+TEST(GuideDrift, ParsePostAndStatus)
+{
+    const auto p = [](const char *b) { return parseGuidePost(b, std::strlen(b)); };
+    GuideRequest r = p("{\"polarFix\":true}");
+    ASSERT_EQ(r.op, GuideOp::Set);
+    EXPECT_TRUE(r.hasPolarFix);
+    EXPECT_TRUE(r.polarFix);
+    for (const char *bad : {"{\"start\":true,\"polarFix\":true}", "{\"polarFix\":1}"})
+        EXPECT_EQ(p(bad).op, GuideOp::Bad) << bad;
+
+    Guider g;
+    char body[2048];
+    ASSERT_TRUE(guideStatusJson(g, body, sizeof(body)));
+    EXPECT_NE(std::strstr(body, "\"polarFix\":false}"), nullptr) << body;
+    EXPECT_NE(std::strstr(body, "\"drift\":{\"state\":\"off\",\"samples\":0,\"windowS\":0,"), nullptr) << body;
+    EXPECT_NE(std::strstr(body, "\"used\":0.0,\"lastAlt\":0.00,"), nullptr) << body;
 }

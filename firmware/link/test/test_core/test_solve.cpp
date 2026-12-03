@@ -825,7 +825,7 @@ TEST(SolveApi, StatusJson)
     EXPECT_STREQ(out, R"({"state":"done","stars":31,"ra":"05:35:17","dec":"-05:23:28","raDeg":83.82208,)"
                       R"("decDeg":-5.39111,"rot":12.35,"scale":1.4123,"mirror":false,"matched":17,"rms":1.23,)"
                       R"("seconds":2.2,"dRa":-12.50,"dDec":3.25,"sync":"ok","polar":"done","polarAlt":12.3,)"
-                      R"("polarAz":-5.5,"polarAngle":60.0,"polarRun":0,"altDone":false})");
+                      R"("polarAz":-5.5,"polarAngle":60.0,"polarRun":0,"altDone":false,"azDone":false})");
     s.sync      = SyncState::Failed;
     s.syncError = "moved";
     s.polarRun  = 3;
@@ -833,7 +833,30 @@ TEST(SolveApi, StatusJson)
     s.solved    = false;
     ASSERT_TRUE(solveStatusJson(s, out, sizeof(out)));
     EXPECT_STREQ(out, R"({"state":"done","stars":31,"sync":"failed","syncError":"moved","polar":"done",)"
-                      R"("polarAlt":12.3,"polarAz":-5.5,"polarAngle":60.0,"polarRun":3,"altDone":true})");
+                      R"("polarAlt":12.3,"polarAz":-5.5,"polarAngle":60.0,"polarRun":3,"altDone":true,"azDone":false})");
+    // The automatic loop: round k of n, the ALT/AZ motors moving.
+    s.state      = SolveState::Moving;
+    s.polarStep  = 7;
+    s.azDone     = true;
+    s.autoRound  = 2;
+    s.autoRounds = 5;
+    ASSERT_TRUE(solveStatusJson(s, out, sizeof(out)));
+    EXPECT_STREQ(out, R"({"state":"moving","stars":31,"sync":"failed","syncError":"moved","polar":"correcting",)"
+                      R"("polarAlt":12.3,"polarAz":-5.5,"polarAngle":60.0,"polarRun":3,"altDone":true,"azDone":true,)"
+                      R"("polarRound":2,"polarRounds":5})");
+    // The longest body fits the GET buffer (hw/Solve getSolve: 600).
+    s.solved   = true;
+    s.hasMount = true;
+    s.error    = "diverging";
+    s.now      = {359.99999, -89.99999};
+    s.rot = 359.99;
+    s.dRa = s.dDec = -9999.99;
+    s.polarAlt = s.polarAz = -9999.9;
+    s.polarAngle = -90;
+    s.polarRun   = 4294967295u;
+    s.autoRound  = 5;
+    ASSERT_TRUE(solveStatusJson(s, out, sizeof(out)));
+    s.error = nullptr;
     s.sync      = SyncState::Ok;
     s.syncError = nullptr;
     s.state = SolveState::Failed;
@@ -1009,10 +1032,11 @@ TEST(SyncCheck, MountMovedSinceTheSolve)
 // ---------------------------------------------------------------- Correct ALT once per polar result
 TEST(PolarAlt, OncePerResult)
 {
-    EXPECT_STREQ(polarAltVerdict(false, 0, false, 0), "nopolar");
-    EXPECT_EQ(polarAltVerdict(true, 2, false, 2), nullptr);
-    EXPECT_STREQ(polarAltVerdict(true, 2, true, 2), "altused");   // sent already
-    EXPECT_STREQ(polarAltVerdict(true, 3, false, 2), "altused");  // the phone saw an older result
+    EXPECT_STREQ(polarAltVerdict(false, 0, false, 0, false), "nopolar");
+    EXPECT_EQ(polarAltVerdict(true, 2, false, 2, false), nullptr);
+    EXPECT_STREQ(polarAltVerdict(true, 2, true, 2, false), "altused");   // sent already
+    EXPECT_STREQ(polarAltVerdict(true, 3, false, 2, false), "altused");  // the phone saw an older result
+    EXPECT_STREQ(polarAltVerdict(true, 2, true, 2, true), "azused");     // Correct AZ
     char out[24];
     ASSERT_GT(lxBuildMal(12.34, 120, out, sizeof(out)), 0u);
     EXPECT_STREQ(out, ":MAL-12.3#");  // too high: lower
@@ -1028,6 +1052,163 @@ TEST(PolarAlt, OncePerResult)
     EXPECT_EQ(vpost(R"({"alt":true,"run":-1})", q), SolvePost::BadRequest);
     EXPECT_EQ(vpost(R"({"alt":true,"run":4,"sync":true})", q), SolvePost::BadRequest);
     EXPECT_EQ(vpost(R"({"alt":true,"run":4,"exp":1})", q), SolvePost::BadRequest);
+}
+
+// ---------------------------------------------------------------- Correct AZ once per polar result
+TEST(PolarAz, BuildsMazInAzAxisArcmin)
+{
+    char out[24];
+    // Right of the pole by 10' on the sky at latitude 60: the AZ axis turns left by 10 / cos 60 = 20'.
+    ASSERT_GT(lxBuildMaz(10, 60, 120, out, sizeof(out)), 0u);
+    EXPECT_STREQ(out, kMazRightSign > 0 ? ":MAZ-20.0#" : ":MAZ20.0#");
+    lxBuildMaz(-10, -60, 120, out, sizeof(out));  // the southern hemisphere: the same rule facing the south pole
+    EXPECT_STREQ(out, kMazRightSign > 0 ? ":MAZ20.0#" : ":MAZ-20.0#");
+    lxBuildMaz(-500, 41, 120, out, sizeof(out));
+    EXPECT_STREQ(out, kMazRightSign > 0 ? ":MAZ120.0#" : ":MAZ-120.0#");  // clamped
+    EXPECT_EQ(lxBuildMaz(1, 41, 120, out, 6), 0u);
+    EXPECT_EQ(lxBuildMaz(1, 90, 120, out, sizeof(out)), 0u);  // at a pole the AZ axis does not move the polar axis
+}
+
+TEST(PolarAz, ActionBodies)
+{
+    SolveRequest q{};
+    ASSERT_EQ(vpost(R"({"az":true,"run":7})", q), SolvePost::Az);
+    EXPECT_EQ(q.run, 7);
+    EXPECT_EQ(vpost(R"({"az":true})", q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"az":false,"run":7})", q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"az":true,"alt":true,"run":7})", q), SolvePost::BadRequest);  // one action per POST
+    EXPECT_EQ(vpost(R"({"az":true,"run":7,"exp":1})", q), SolvePost::BadRequest);
+    // The automatic loop: a full polar run, then rounds of Correct ALT + AZ and a refresh.
+    ASSERT_EQ(vpost(R"({"polar":true,"auto":true,"exp":2,"lat":41,"lon":29,"time":"20261130T200000Z","angle":45})", q),
+              SolvePost::PolarAuto);
+    EXPECT_DOUBLE_EQ(q.angle, 45);
+    EXPECT_EQ(vpost(R"({"polar":true,"auto":true,"refresh":true,"exp":2,"lat":41,"lon":29,"time":"20261130T200000Z"})",
+                    q),
+              SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"polar":true,"auto":false,"exp":2,"lat":41,"lon":29,"time":"20261130T200000Z"})", q),
+              SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"auto":true,"exp":2})", q), SolvePost::BadRequest);
+}
+
+TEST(PolarAz, ParsesTheMotorsAndTheClockFromXu)
+{
+    XuMotors x{};
+    const char *a = "1,1,1,0,0,0,0,00000,11101,0,0,0,0#";  // tracking, clock set, AZ and ALT fitted
+    ASSERT_TRUE(lxParseXuMotors(a, std::strlen(a), x));
+    EXPECT_EQ(x.state, 1);
+    EXPECT_TRUE(x.azOk);
+    EXPECT_TRUE(x.altOk);
+    EXPECT_TRUE(x.clock);
+    const char *b = "3,1,0,0,0,0,3,00100,11111,0,0,0#";  // jogging, time not set, the AZ driver failed (12 fields)
+    ASSERT_TRUE(lxParseXuMotors(b, std::strlen(b), x));
+    EXPECT_EQ(x.state, 3);
+    EXPECT_FALSE(x.azOk);
+    EXPECT_TRUE(x.altOk);
+    EXPECT_FALSE(x.clock);
+    const char *c = "0,1,1,0,0,0,0,00000,11000,0,0,0,0#";  // RA and DEC only
+    ASSERT_TRUE(lxParseXuMotors(c, std::strlen(c), x));
+    EXPECT_FALSE(x.azOk);
+    EXPECT_FALSE(x.altOk);
+    EXPECT_FALSE(lxParseXuMotors("#", 1, x));  // no LCD UI (USE_LCD_UI 0): the ALT/AZ moves answer nomount
+    EXPECT_FALSE(lxParseXuMotors("1,1,1,0,0,0,0,000", 17, x));
+}
+
+// Before every :MAL/:MAZ: a client's move since the snapshot, a missing motor, the mount's state.
+TEST(PolarMove, GateBeforeEveryMove)
+{
+    const XuMotors track{1, true, true, true}, idle{0, true, true, true}, jog{3, true, true, true};
+    const XuMotors noAz{1, false, true, true}, noClock{1, true, true, false};
+    AltAzAsk correct{};  // Correct ALT / AZ: from idle or tracking
+    correct.alt = true;
+    EXPECT_EQ(altAzGate(track, correct, false), nullptr);
+    EXPECT_EQ(altAzGate(idle, correct, false), nullptr);
+    EXPECT_STREQ(altAzGate(jog, correct, false), "busy");
+    EXPECT_STREQ(altAzGate(track, correct, true), "moved");
+    correct.alt = false;
+    correct.az  = true;
+    EXPECT_STREQ(altAzGate(noAz, correct, false), "nomotor");
+    AltAzAsk loop{true, true, true, true, false};  // the automatic loop's rounds: tracking was required at its start
+    EXPECT_EQ(altAzGate(track, loop, false), nullptr);
+    EXPECT_STREQ(altAzGate(idle, loop, false), "stopped");  // an LCD STOP between rounds (stopAll: tracking off)
+    EXPECT_STREQ(altAzGate(track, loop, true), "moved");    // a client's GoTo or jog between rounds
+    EXPECT_STREQ(altAzGate(jog, loop, false), "busy");
+    AltAzAsk first = loop;  // tracking asked for, never seen yet
+    first.wasTracking = false;
+    EXPECT_STREQ(altAzGate(idle, first, false), "notracking");
+    AltAzAsk nudge{true, true, true, true, true};  // the guider's nudge also needs the clock (the Drive's LST)
+    EXPECT_STREQ(altAzGate(noClock, nudge, false), "noclock");
+    EXPECT_EQ(altAzGate(track, nudge, false), nullptr);
+    EXPECT_STREQ(altAzGate(noAz, nudge, true), "moved");  // a move since wins over everything
+}
+
+// The wait after a move: done once the state before it reads twice after 1.5 s; tracking -> idle read twice is the
+// LCD's STOP; a single idle read is not; the timeout.
+TEST(PolarMove, WaitAfterTheMove)
+{
+    MoveWait w{1, 120000};
+    EXPECT_EQ(w.step(true, 3, 500), MoveWaitStep::Wait);  // jogging
+    EXPECT_EQ(w.step(true, 1, 1000), MoveWaitStep::Wait);  // back, but inside the 1.5 s guard
+    EXPECT_EQ(w.step(true, 1, 2000), MoveWaitStep::Wait);
+    EXPECT_EQ(w.step(true, 1, 2500), MoveWaitStep::Done);
+    MoveWait s{1, 120000};
+    EXPECT_EQ(s.step(true, 3, 500), MoveWaitStep::Wait);
+    EXPECT_EQ(s.step(true, 0, 1000), MoveWaitStep::Wait);  // one idle read: the instant a move hands back
+    EXPECT_EQ(s.step(true, 1, 2000), MoveWaitStep::Wait);
+    EXPECT_EQ(s.step(true, 0, 2500), MoveWaitStep::Wait);
+    EXPECT_EQ(s.step(false, 0, 3000), MoveWaitStep::Wait);  // no reply: nothing known
+    EXPECT_EQ(s.step(true, 0, 3500), MoveWaitStep::Stopped);  // idle twice in a row: the LCD's STOP
+    MoveWait i{0, 120000};  // from idle an LCD STOP cannot be told from the end
+    EXPECT_EQ(i.step(true, 3, 500), MoveWaitStep::Wait);
+    EXPECT_EQ(i.step(true, 0, 2000), MoveWaitStep::Wait);
+    EXPECT_EQ(i.step(true, 0, 2500), MoveWaitStep::Done);
+    MoveWait any{-1, 120000};  // either idle or tracking
+    any.step(true, 1, 2000);
+    EXPECT_EQ(any.step(true, 0, 2500), MoveWaitStep::Done);
+    MoveWait t{1, 120000};
+    EXPECT_EQ(t.step(true, 3, 119000), MoveWaitStep::Wait);
+    EXPECT_EQ(t.step(false, 0, 120001), MoveWaitStep::Timeout);
+}
+
+TEST(PolarMove, LstFromTheDrive)
+{
+    double d = 0;
+    ASSERT_TRUE(lxParseCompactHms("123456#", 7, d));
+    EXPECT_NEAR(d, (12 + 34 / 60.0 + 56 / 3600.0) * 15, 1e-9);
+    ASSERT_TRUE(lxParseCompactHms("000000#", 7, d));
+    EXPECT_EQ(d, 0);
+    EXPECT_FALSE(lxParseCompactHms("12:34:56#", 9, d));
+    EXPECT_FALSE(lxParseCompactHms("246000#", 7, d));
+    EXPECT_FALSE(lxParseCompactHms("1234#", 5, d));
+}
+
+// ---------------------------------------------------------------- the automatic polar loop's verdict
+TEST(PolarLoopTest, ConvergesStopsAfterRoundsOrWhenTheErrorGrowsTwice)
+{
+    PolarLoop s{};
+    EXPECT_EQ(polarLoopNext(s, {12, -9}, 3, 5), PolarLoopStep::Correct);  // the first measurement
+    EXPECT_EQ(s.round, 1);
+    EXPECT_EQ(polarLoopNext(s, {4, -2}, 3, 5), PolarLoopStep::Correct);
+    EXPECT_EQ(polarLoopNext(s, {2.9, -2.9}, 3, 5), PolarLoopStep::Done);  // both under 3'
+    EXPECT_EQ(s.round, 2);
+
+    PolarLoop g{};  // grows once: one more round; twice in a row: the sign may be wrong
+    EXPECT_EQ(polarLoopNext(g, {10, 0}, 3, 5), PolarLoopStep::Correct);
+    EXPECT_EQ(polarLoopNext(g, {11, 0}, 3, 5), PolarLoopStep::Correct);
+    EXPECT_EQ(polarLoopNext(g, {9, 0}, 3, 5), PolarLoopStep::Correct);  // shrank: the count starts again
+    EXPECT_EQ(polarLoopNext(g, {9, 5}, 3, 5), PolarLoopStep::Correct);
+    EXPECT_EQ(polarLoopNext(g, {12, 5}, 3, 5), PolarLoopStep::Diverging);
+
+    PolarLoop r{};  // slow: at most 5 corrections
+    double e = 40;
+    for (int k = 0; k < 5; ++k, e *= 0.8)
+        EXPECT_EQ(polarLoopNext(r, {e, 0}, 3, 5), PolarLoopStep::Correct) << k;
+    EXPECT_EQ(polarLoopNext(r, {e, 0}, 3, 5), PolarLoopStep::Rounds);
+    EXPECT_EQ(r.round, 5);
+
+    PolarLoop one{};  // one axis under the target is not enough
+    EXPECT_EQ(polarLoopNext(one, {0.5, 3.5}, 3, 5), PolarLoopStep::Correct);
+    PolarLoop nan{};
+    EXPECT_EQ(polarLoopNext(nan, {std::nan(""), 0}, 3, 5), PolarLoopStep::Diverging);  // never a move from a NaN
 }
 
 // The RA turn's halt is one :Q#: a panel Stop or a timeout during the turn owes exactly one, and the bridge's own :Q#
@@ -1058,4 +1239,36 @@ TEST(SolveLinkTest, TurnHaltIsOneShot)
     EXPECT_FALSE(l.takeHalt());
     l.stop();  // no turn at all
     EXPECT_FALSE(l.takeHalt());
+}
+
+// Set home from the solve: {"sync":true,"home":true} is the Sync job sending the Drive's :XHS instead of :Sr/:Sd/:CM.
+TEST(SolveApi, HomeFromSolve)
+{
+    SolveRequest q{};
+    ASSERT_EQ(vpost(R"({"sync":true,"home":true})", q), SolvePost::Sync);
+    EXPECT_TRUE(q.home);
+    ASSERT_EQ(vpost(R"({"sync":true})", q), SolvePost::Sync);
+    EXPECT_FALSE(q.home);
+    EXPECT_EQ(vpost(R"({"home":true})", q), SolvePost::BadRequest);  // only with sync
+    EXPECT_EQ(vpost(R"({"sync":true,"home":false})", q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"stop":true,"home":true})", q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"exp":1,"home":true})", q), SolvePost::BadRequest);
+
+    char cmd[32];
+    ASSERT_EQ(lxBuildHomeFix(83.8221, -5.3911, cmd, sizeof(cmd)), 17u);
+    EXPECT_STREQ(cmd, ":XHS20117,-19408#");
+    ASSERT_GT(lxBuildHomeFix(359.9999, 90, cmd, sizeof(cmd)), 0u);
+    EXPECT_STREQ(cmd, ":XHS0,324000#");  // RA rounds into the next day
+    EXPECT_EQ(lxBuildHomeFix(1, 1, cmd, 8), 0u);
+
+    EXPECT_EQ(homeFixVerdict("1,118,-34#", 10), nullptr);
+    EXPECT_STREQ(homeFixVerdict("0,0,0#", 6), "homerefused");
+    EXPECT_STREQ(homeFixVerdict("2,0,0#", 6), "homefar");
+    EXPECT_STREQ(homeFixVerdict("3,412,-35#", 10), "homepole");
+    EXPECT_STREQ(homeFixVerdict("4,600,0#", 8), "homebig");
+    EXPECT_STREQ(homeFixVerdict("5,10,10#", 8), "homeside");
+    EXPECT_STREQ(homeFixVerdict("6,0,0#", 6), "hometrack");
+    EXPECT_STREQ(homeFixVerdict("", 0), "nohome");  // a Drive before v0.19: no reply
+    EXPECT_STREQ(homeFixVerdict("#", 1), "nohome");
+    EXPECT_STREQ(homeFixVerdict("9,0,0#", 6), "nohome");
 }

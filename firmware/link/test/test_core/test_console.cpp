@@ -57,6 +57,17 @@ TEST(ConsoleTest, Commands)
     EXPECT_EQ(p("update bridge").kind, Kind::UpdateBridge);  // the names up to v0.16 still work
     EXPECT_EQ(p("update robin --yes").kind, Kind::UpdateRobin);
     EXPECT_STREQ(usage(Kind::UpdateRobin), "update drive [--yes] [--downgrade] [--card]");
+    c = p("update all");
+    EXPECT_EQ(c.kind, Kind::UpdateAll);
+    EXPECT_FALSE(c.yes);
+    c = p("update all --downgrade --yes");
+    EXPECT_EQ(c.kind, Kind::UpdateAll);
+    EXPECT_TRUE(c.yes && c.downgrade);
+    c = p("update all --card");  // both images come from the release
+    EXPECT_EQ(c.kind, Kind::BadArgs);
+    EXPECT_EQ(c.about, Kind::UpdateAll);
+    EXPECT_STREQ(usage(Kind::UpdateAll), "update all [--yes] [--downgrade]");
+    EXPECT_NE(std::string(helpText()).find("update all"), std::string::npos);
 
     c = p("log");
     EXPECT_EQ(c.kind, Kind::Log);

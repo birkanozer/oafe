@@ -1,11 +1,10 @@
 // The screens the full walk (test_ui_flows AllScreensFitInEveryLanguage) does not reach, in French, German and
 // Spanish as the first LCD language: Settings > Drivers with every result word, Settings > Motors with every row selected
-// and edited at its widest value, Settings > Level with every outcome. FakeCanvas counts any text past its row.
+// and edited at its widest value. FakeCanvas counts any text past its row.
 #include <gtest/gtest.h>
 #include <cstring>
 #include <string>
 #include "UiHarness.hpp"
-#include "core/Level.hpp"
 #include "core/ui/UiProtocol.hpp"
 #include "core/ui/lang/de.hpp"
 #include "core/ui/lang/en.hpp"
@@ -20,8 +19,8 @@ namespace {
 
 const core::LangTable *const kOthers[] = {&core::lang::fr, &core::lang::de, &core::lang::es};
 
-// Status -> Settings -> the row `row` (two LCD languages: Setup 0, Language 1 .. Supply 4, Network 5, Drivers 6, then
-// Level 7 when built, then Motors).
+// Status -> Settings -> the row `row` (two LCD languages: Setup 0, Language 1 .. Supply 4, Network 5, Drivers 6,
+// Motors 7).
 void settingsRow(Ui &u, int row)
 {
     u.click();
@@ -89,7 +88,7 @@ TEST(UiLanguagesTest, MotorPagesFitEveryRowAndEdit)
             u.m.stepsPerDeg[1] = 2000.0f;
             u.tick();
             widest(u);
-            settingsRow(u, 7);  // Motors (Level not built)
+            settingsRow(u, 7);  // Motors
             u.turn(static_cast<int8_t>(motor));
             u.click();
             for (int r = 0; r <= core::kMotorRows[motor]; ++r)
@@ -104,35 +103,6 @@ TEST(UiLanguagesTest, MotorPagesFitEveryRowAndEdit)
                 u.tick(10);
             }
             EXPECT_EQ(0, u.c.violations) << static_cast<int>(xx->lang) << " motor " << motor;
-        }
-    }
-}
-
-TEST(UiLanguagesTest, LevelPageFitsEveryOutcome)
-{
-    for (const core::LangTable *xx : kOthers)
-    {
-        LangGuard g(xx);
-        Ui u;
-        u.m.state = MountState::Idle;
-        u.m.level.built = true;
-        u.m.level.sensor = 1;
-        u.m.level.decSensor = 1;
-        u.m.level.altDeg = -89.99f;
-        u.m.level.raDeg = -179.9f;
-        u.m.level.decDeg = -179.9f;
-        u.tick();
-        settingsRow(u, 7);  // Level
-        EXPECT_TRUE(u.drew(xx->text[static_cast<int>(core::TextId::HdrLevel)]));
-        for (int r = 0; r < 11; ++r)
-        {
-            for (uint8_t res = 0; res <= static_cast<uint8_t>(core::LevelResult::NotCalibrated); ++res)
-            {
-                u.m.level.result = res;
-                u.tick(10);
-                EXPECT_EQ(0, u.c.violations) << static_cast<int>(xx->lang) << " row " << r << " result " << int(res);
-            }
-            u.turn(1, 600);
         }
     }
 }

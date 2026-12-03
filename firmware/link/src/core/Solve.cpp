@@ -234,6 +234,31 @@ size_t lxBuildSd(double decDeg, char *out, size_t cap)
     return n > 0 && static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : 0;
 }
 
+size_t lxBuildHomeFix(double raDeg, double decDeg, char *out, size_t cap)
+{
+    const long ra  = std::lround(raDeg * 240.0) % 86400;  // seconds of time
+    const long dec = std::lround(std::fmax(-90.0, std::fmin(90.0, decDeg)) * 3600.0);
+    const int n    = std::snprintf(out, cap, ":XHS%ld,%ld#", ra < 0 ? ra + 86400 : ra, dec);
+    return n > 0 && static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : 0;
+}
+
+const char *homeFixVerdict(const char *reply, size_t n)
+{
+    if (n < 3 || reply[1] != ',' || reply[n - 1] != '#')
+        return "nohome";
+    switch (reply[0])
+    {
+    case '1': return nullptr;
+    case '0': return "homerefused";
+    case '2': return "homefar";
+    case '3': return "homepole";
+    case '4': return "homebig";
+    case '5': return "homeside";
+    case '6': return "hometrack";
+    default: return "nohome";
+    }
+}
+
 bool lxParseStepsPerDeg(const char *p, size_t n, double &spd)
 {
     char buf[48];
@@ -316,11 +341,13 @@ bool syncMountMoved(RaDec atSolve, RaDec now, double elapsedS, double maxArcmin)
     return !(d * 60 <= maxArcmin);
 }
 
-const char *polarAltVerdict(bool polarKnown, uint32_t polarRun, bool altDone, long run)
+const char *polarAltVerdict(bool polarKnown, uint32_t polarRun, bool done, long run, bool az)
 {
     if (!polarKnown)
         return "nopolar";
-    return altDone || run != static_cast<long>(polarRun) ? "altused" : nullptr;
+    if (done || run != static_cast<long>(polarRun))
+        return az ? "azused" : "altused";
+    return nullptr;
 }
 
 size_t lxBuildMal(double polarAltArcmin, double maxArcmin, char *out, size_t cap)
@@ -328,6 +355,85 @@ size_t lxBuildMal(double polarAltArcmin, double maxArcmin, char *out, size_t cap
     const double a = std::fmax(-maxArcmin, std::fmin(maxArcmin, -polarAltArcmin));
     const int w    = std::snprintf(out, cap, ":MAL%.1f#", a);
     return w > 0 && static_cast<size_t>(w) < cap ? static_cast<size_t>(w) : 0;
+}
+
+size_t lxBuildMaz(double polarAzArcmin, double latDeg, double maxArcmin, char *out, size_t cap)
+{
+    const double c = std::cos(std::fabs(latDeg) * kD2R);
+    if (!(c > std::cos(89 * kD2R)))
+        return 0;
+    const double a = std::fmax(-maxArcmin, std::fmin(maxArcmin, -kMazRightSign * polarAzArcmin / c));
+    const int w    = std::snprintf(out, cap, ":MAZ%.1f#", a);
+    return w > 0 && static_cast<size_t>(w) < cap ? static_cast<size_t>(w) : 0;
+}
+
+bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out)
+{
+    // Fields 1 (state), 8 (axisFaults), 9 (fitted); the 5-character ones in axis-id order RA, DEC, AZ, Focus, ALT.
+    const char *f[9];
+    size_t len[9];
+    size_t k = 0, start = 0;
+    for (size_t i = 0; i <= n && k < 9; ++i)
+        if (i == n || reply[i] == ',' || reply[i] == '#')
+        {
+            f[k]   = reply + start;
+            len[k] = i - start;
+            ++k;
+            start = i + 1;
+            if (i < n && reply[i] == '#')
+                break;
+        }
+    if (k < 9 || len[0] != 1 || f[0][0] < '0' || f[0][0] > '9' || len[7] != 5 || len[8] != 5)
+        return false;
+    out.state = f[0][0] - '0';
+    out.azOk  = f[8][2] == '1' && f[7][2] == '0';
+    out.altOk = f[8][4] == '1' && f[7][4] == '0';
+    out.clock = len[1] == 1 && f[1][0] == '1' && len[2] == 1 && f[2][0] == '1';
+    return true;
+}
+
+bool lxParseCompactHms(const char *reply, size_t n, double &deg)
+{
+    if (n < 6 || (n > 6 && reply[6] != '#'))
+        return false;
+    for (int i = 0; i < 6; ++i)
+        if (reply[i] < '0' || reply[i] > '9')
+            return false;
+    const int h = (reply[0] - '0') * 10 + reply[1] - '0', m = (reply[2] - '0') * 10 + reply[3] - '0',
+              s = (reply[4] - '0') * 10 + reply[5] - '0';
+    if (h > 23 || m > 59 || s > 59)
+        return false;
+    deg = (h + m / 60.0 + s / 3600.0) * 15;
+    return true;
+}
+
+const char *altAzGate(const XuMotors &xu, const AltAzAsk &ask, bool moved)
+{
+    if (moved)
+        return "moved";
+    if ((ask.alt && !xu.altOk) || (ask.az && !xu.azOk))
+        return "nomotor";
+    if (ask.clock && !xu.clock)
+        return "noclock";
+    if (ask.tracking && xu.state == 0)
+        return ask.wasTracking ? "stopped" : "notracking";
+    if (xu.state != 1 && !(xu.state == 0 && !ask.tracking))
+        return "busy";
+    return nullptr;
+}
+
+MoveWaitStep MoveWait::step(bool read, int state, uint32_t elapsedMs)
+{
+    if (elapsedMs > timeoutMs)
+        return MoveWaitStep::Timeout;
+    if (!read)
+        return MoveWaitStep::Wait;
+    off = before == 1 && state == 0 ? off + 1 : 0;
+    if (off >= 2)  // twice: never one read in the instant a move hands back to tracking
+        return MoveWaitStep::Stopped;
+    const bool same = off == 0 && (before < 0 ? state == 0 || state == 1 : state == before);
+    still           = same && elapsedMs > 1500 ? still + 1 : 0;
+    return still >= 2 ? MoveWaitStep::Done : MoveWaitStep::Wait;
 }
 
 // ---------------------------------------------------------------- catalog file
@@ -1202,6 +1308,23 @@ PolarError polarError(const double axis[3], double latDeg)
     return {(alt - std::fabs(latDeg)) * 60, dAz * std::cos(alt * kD2R) * 60};
 }
 
+PolarLoopStep polarLoopNext(PolarLoop &s, PolarError e, double targetArcmin, int maxRounds)
+{
+    const double total = std::hypot(e.alt, e.az);
+    if (!std::isfinite(total))
+        return PolarLoopStep::Diverging;
+    if (std::fabs(e.alt) < targetArcmin && std::fabs(e.az) < targetArcmin)
+        return PolarLoopStep::Done;
+    s.grew = s.last >= 0 && total > s.last ? s.grew + 1 : 0;
+    s.last = total;
+    if (s.grew >= 2)
+        return PolarLoopStep::Diverging;
+    if (s.round >= maxRounds)
+        return PolarLoopStep::Rounds;
+    ++s.round;
+    return PolarLoopStep::Correct;
+}
+
 // ---------------------------------------------------------------- API bodies
 SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, SolveRequest &out)
 {
@@ -1211,8 +1334,9 @@ SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, Sol
     q.angle  = 60;
     double exp = 0, radius = 0, ra = 0, dec = 0, angle = 0, lat = 0, lon = 0;
     long gain = 1, run = 0;
-    bool stop = false, sync = false, polar = false, refresh = false, alt = false;
-    bool hExp, hGain, hRad, hRa, hDec, hTime, hStop, hSync, hSrc, hPolar, hRefresh, hAngle, hLat, hLon, hAlt, hRun;
+    bool stop = false, sync = false, polar = false, refresh = false, alt = false, az = false, aut = false, home = false;
+    bool hExp, hGain, hRad, hRa, hDec, hTime, hStop, hSync, hSrc, hPolar, hRefresh, hAngle, hLat, hLon, hAlt, hRun, hAz,
+        hAuto, hHome;
     char src[16] = "";
     if (!jsonFlatDecimal(body, n, "exp", exp, hExp) || !jsonFlatInt(body, n, "gain", gain, hGain) ||
         !jsonFlatDecimal(body, n, "radius", radius, hRad) || !jsonFlatDecimal(body, n, "ra", ra, hRa) ||
@@ -1222,23 +1346,28 @@ SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, Sol
         !jsonFlatString(body, n, "source", src, sizeof(src), hSrc) || !jsonFlatBool(body, n, "polar", polar, hPolar) ||
         !jsonFlatBool(body, n, "refresh", refresh, hRefresh) || !jsonFlatDecimal(body, n, "angle", angle, hAngle) ||
         !jsonFlatDecimal(body, n, "lat", lat, hLat) || !jsonFlatDecimal(body, n, "lon", lon, hLon) ||
-        !jsonFlatBool(body, n, "alt", alt, hAlt) || !jsonFlatInt(body, n, "run", run, hRun))
+        !jsonFlatBool(body, n, "alt", alt, hAlt) || !jsonFlatInt(body, n, "run", run, hRun) ||
+        !jsonFlatBool(body, n, "az", az, hAz) || !jsonFlatBool(body, n, "auto", aut, hAuto) ||
+        !jsonFlatBool(body, n, "home", home, hHome))
+        return SolvePost::BadRequest;
+    if (hHome && (!home || !hSync))  // set home from the solve: a Sync variant only
         return SolvePost::BadRequest;
     const bool any = hExp || hGain || hRad || hRa || hDec || hTime || hSrc || hPolar || hRefresh || hAngle || hLat ||
-                     hLon;
-    if (hAlt || hRun)
+                     hLon || hAuto;
+    if (hAlt || hAz || hRun)
     {
-        if (!hAlt || !alt || !hRun || run < 0 || any || hStop || hSync)
+        if (hAlt == hAz || (hAlt && !alt) || (hAz && !az) || !hRun || run < 0 || any || hStop || hSync)
             return SolvePost::BadRequest;
         q.run = run;
         out   = q;
-        return SolvePost::Alt;
+        return hAlt ? SolvePost::Alt : SolvePost::Az;
     }
     if (hStop || hSync)
     {
         if ((hStop && hSync) || any || (hStop && !stop) || (hSync && !sync))
             return SolvePost::BadRequest;
-        out = q;
+        q.home = hHome;
+        out    = q;
         return hStop ? SolvePost::Stop : SolvePost::Sync;
     }
     if (hRa != hDec || (hRa && (ra < 0 || ra >= 360 || dec < -90 || dec > 90)))
@@ -1255,7 +1384,7 @@ SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, Sol
         q.radius = radius;
     if (hSrc)
     {
-        if (std::strcmp(src, "session") != 0 || hExp || hGain || hPolar || hRefresh || hAngle || hLat || hLon)
+        if (std::strcmp(src, "session") != 0 || hExp || hGain || hPolar || hRefresh || hAngle || hLat || hLon || hAuto)
             return SolvePost::BadRequest;
         out = q;
         return SolvePost::Session;
@@ -1266,13 +1395,13 @@ SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, Sol
     q.gain = gain < 1 ? 1 : static_cast<int>(gain);
     if (!hPolar)
     {
-        if (hRefresh || hAngle || hLat || hLon)
+        if (hRefresh || hAngle || hLat || hLon || hAuto)
             return SolvePost::BadRequest;
         out = q;
         return SolvePost::Start;
     }
     if (!polar || !hLat || !hLon || lat < -90 || lat > 90 || lon < -180 || lon > 180 || !q.time[0] ||
-        (hRefresh && hAngle) || (hRefresh && !refresh))
+        (hRefresh && hAngle) || (hRefresh && !refresh) || (hAuto && (!aut || hRefresh)))
         return SolvePost::BadRequest;
     if (hAngle && (std::fabs(angle) < kPolarAngleMin || std::fabs(angle) > kPolarAngleMax))
         return SolvePost::BadRequest;
@@ -1282,7 +1411,7 @@ SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, Sol
     q.lat     = lat;
     q.lon     = lon;
     out       = q;
-    return hRefresh ? SolvePost::PolarAgain : SolvePost::Polar;
+    return hRefresh ? SolvePost::PolarAgain : hAuto ? SolvePost::PolarAuto : SolvePost::Polar;
 }
 
 const char *solveStateName(SolveState s)
@@ -1307,8 +1436,8 @@ const char *syncName(SyncState s)
 }
 const char *polarStepName(int s)
 {
-    static const char *k[] = {"none", "first", "moving", "second", "done", "failed", "refresh"};
-    return s >= 0 && s <= 6 ? k[s] : "none";
+    static const char *k[] = {"none", "first", "moving", "second", "done", "failed", "refresh", "correcting"};
+    return s >= 0 && s <= 7 ? k[s] : "none";
 }
 }  // namespace
 
@@ -1345,8 +1474,11 @@ bool solveStatusJson(const SolveStatus &s, char *out, size_t cap)
     {
         put(",\"polar\":\"%s\"", polarStepName(s.polarStep));
         if (s.polarKnown)
-            put(",\"polarAlt\":%.1f,\"polarAz\":%.1f,\"polarAngle\":%.1f,\"polarRun\":%lu,\"altDone\":%s", s.polarAlt,
-                s.polarAz, s.polarAngle, static_cast<unsigned long>(s.polarRun), s.altDone ? "true" : "false");
+            put(",\"polarAlt\":%.1f,\"polarAz\":%.1f,\"polarAngle\":%.1f,\"polarRun\":%lu,\"altDone\":%s,\"azDone\":%s",
+                s.polarAlt, s.polarAz, s.polarAngle, static_cast<unsigned long>(s.polarRun), s.altDone ? "true" : "false",
+                s.azDone ? "true" : "false");
+        if (s.autoRounds > 0)
+            put(",\"polarRound\":%d,\"polarRounds\":%d", s.autoRound, s.autoRounds);
     }
     put("%s", "}");
     return ok;

@@ -16,17 +16,17 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "app"
 WIKI = ROOT / "docs" / "wiki" / "Field-Reference.md"
 
-PAGES = {"status": "Status", "menu": "Main menu", "start": "Easy start", "point": "Point", "adjust": "Adjust",
+PAGES = {"status": "Status", "start": "Align", "point": "Point", "adjust": "Adjust",
          "camera": "Camera", "files": "Files", "settings": "Settings"}
 # Names for the few controls whose label is built by the page (no data-t), and blocks that start a section of their own.
-NAMES = {"help_stState": "State (big line)", "help_stFlags": "Synced / Target line", "help_mTrack": "Track here / Stop tracking",
+NAMES = {"help_stState": "State (big line)", "help_stFlags": "Synced / Target line",
          "help_adTabs": "Axis tabs", "help_adSteps": "Step sizes", "help_afPlot": "Autofocus curve", "help_pad": "N / S / E / W pad",
          "help_plRadius": "Radius", "help_fcOut": "In (hold) / Out (hold)", "help_updVersion": "This Link / latest release",
-         "help_sdInfo": "Card size and free space", "help_catInfo": "Catalog on the card", "help_sesFiles": "Session files",
+         "help_sdInfo": "Card size and free space", "help_catInfo": "Catalog on the card",
          "help_sdCheck": "Folder check", "help_gdGraph": "Guide graph", "help_optPresets": "Preset list",
-         "help_gdBlApply": "Use as DEC backlash", "help_gdRms": "RMS line"}
-BLOCKS = {"esLevel": "Level offer", "esPick": "Pick a star", "esCentre": "Centre it", "esDone": "Done", "ptConfirm": "Target card",
-          "adAxis": "Axis", "adFocus": "Focus tab", "suConfirm": "Site confirm", "camCtl": "Live view",
+         "help_gdBlApply": "Use as DEC backlash", "help_gdRms": "RMS line", "help_slvUseScale": "Use measured"}
+BLOCKS = {"esPick": "Pick a star", "esCentre": "Centre it", "esDone": "Done", "ptConfirm": "Target card",
+          "adAxis": "Axis", "adFocus": "Focus tab", "suConfirm": "Site confirm", "camCtl": "Advanced: live view",
           "apForm": "Own WiFi"}
 SKIP = {"plSec"}  # the Planes section: switched off in this build (OAFE_PLANES 0)
 SUBS = {"setup": "Settings > Setup", "mount": "Settings > Mount", "opt": "Settings > Optics", "net": "Settings > Network",
@@ -69,7 +69,7 @@ class Page(HTMLParser):
             self.sub, self.heading = a["data-sub"], None
         if a.get("id") in BLOCKS:
             self.heading = BLOCKS[a["id"]]
-        if tag in ("h2", "summary") and a.get("data-t"):
+        if tag in ("h2", "h3", "summary") and a.get("data-t"):
             self.heading = EN.get(a["data-t"], a["data-t"])
         skipped = any(pa.get("id") in SKIP for _, pa in self.stack)
         if tag == "dl" and a.get("id") and "grid" in a.get("class", "") and not skipped:

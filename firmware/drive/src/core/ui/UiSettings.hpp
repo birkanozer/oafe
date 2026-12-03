@@ -7,16 +7,20 @@
 namespace core {
 
 // The LCD's settings rows. Kept across power cycles: the adapter stores save()'s block and load()s it at boot.
+// Retired rows keep their id and their place in the stored block, never reused: 5 lvlalt, 6 lvlra, 7 lvltol, 34 lvldec,
+// 47 mpu (the MPU-6050 level, removed in v0.19). They stay in :XCL with their key and range (group L, no label), so a
+// board updated from v0.17/v0.18 loads every row as before and a Link's settings backup and diff see nothing change;
+// nothing reads them, no screen shows them.
 enum class SettingId : uint8_t
 {
     Language,  // 0 = the first LCD language (OAFE_LCD_LANG1), 1 = the second (en / tr by default); max 0 with one
     MinAlt,    // degrees
     Beep,      // 0 off, 1 on (click ticks only; safety beeps stay on)
     Supply,    // 0 Auto (supply sense), 1..4 = kSupplyVolts[v - 1]; manual: shown from the snapshot, set with SetSupplyVoltage
-    OwnWifi,   // 0 Auto (own access point when no hotspot is found), 1 On (always, the default), 2 Off (hotspot only); on Network, read by :XNG
-    LevelAltOfs,  // MPU-6050 calibration (Level page): ALT offset, 0.01 deg
-    LevelRaZero,  // RA zero, 0.1 deg
-    LevelTol,     // auto-level and Home RA tolerance, 0.01 deg
+    OwnWifi,   // 0 Auto (hotspot first: own access point only while none is linked), 1 On (always, the default), 2 Off (hotspot only); on Network, read by :XNG
+    RetiredLvlAlt,  // retired (was the MPU-6050 ALT offset)
+    RetiredLvlRa,   // retired (RA zero)
+    RetiredLvlTol,  // retired (level tolerance)
     // Motors page (group M), one block per motor in the order RA, DEC, AZ, ALT. Steps rows read and write the mount's own
     // steps/deg (EEPROM, :XSR/:XSD): the UI mirrors them, the stored block's copy is never loaded back.
     RaSteps,  // RA slew microsteps per degree, 0.1
@@ -45,7 +49,7 @@ enum class SettingId : uint8_t
     AltInvert,
     AltSpeed,
     AltAccel,
-    LevelDecZero,  // Level page: the DEC sensor's zero (second MPU-6050 at 0x69), 0.1 deg
+    RetiredLvlDec,  // retired (the DEC sensor's zero)
     // Motors pages again (appended): gear backlash per motor, slew microsteps, 0 = off (core/Backlash)
     RaBacklash,
     DecBacklash,
@@ -66,7 +70,7 @@ enum class SettingId : uint8_t
     // Settings > System
     TrackOnBoot,  // 0 off, 1 start tracking at power-on (TRACK_ON_BOOT)
     KnobInvert,   // 0 as wired, 1 reversed (ENCODER_INVERT)
-    MpuOn,        // 1 use the MPU-6050 (Level page, startup homing), 0 ignore it; fixed at 0 in a build without it
+    RetiredMpu,   // retired (MPU-6050 on/off)
     Count
 };
 
@@ -106,13 +110,13 @@ enum class SettingType : uint8_t
     Bool
 };
 
-// Where a row lives on the LCD: the Settings list (rows in SettingId order, before every Network row), the Network page
-// or the Level page.
+// Where a row lives on the LCD: the Settings list (rows in SettingId order, before every Network row), the Network page,
+// the Motors or System pages. The order is on the wire (:XCL's group letter, "SNLMS").
 enum class SettingGroup : uint8_t
 {
     Settings,
     Network,
-    Level,
+    Retired,  // 'L': the retired rows (was the Level page), shown nowhere
     Motors,  // Settings > Motors, one page per motor (SettingRow::axis)
     System   // Settings > System (start-up, knob, sensor; the firmware's version and build)
 };
@@ -170,30 +174,22 @@ class UiSettings
     // Next value for Enum/Bool rows (wraps), the same value for Int rows.
     int16_t next(SettingId id) const;
 
-    // Level calibration done (:XLC or the LCD's Calibrate): Home RA and Level ALT are refused before that. Not a row:
-    // editing lvlalt or lvlra by hand never sets it; defaults (and :XFR) clear it.
-    bool levelCalibrated() const { return _levelCal; }
-    void setLevelCalibrated(bool on) { _levelCal = on; }
-    // The DEC sensor calibrated (:XLCD# or the LCD's Calibrate DEC): Home DEC is refused before that.
-    bool decCalibrated() const { return _decCal; }
-    void setDecCalibrated(bool on) { _decCal = on; }
-
     // Stored block (0xA7, docs/architecture.md "LCD settings block"): byte 0 the marker; bytes 1..78 the first kA6Rows
     // rows, two bytes each, low byte first (a manual Supply mirrors the firmware's voltage, see UiController::tick);
-    // byte 79 the flags (bit 0 level calibrated, bit 1 DEC calibrated; any other bit set means a blank byte: none);
+    // byte 79 the flags (was bit 0 level calibrated, bit 1 DEC calibrated: written 0, read by nothing);
     // byte 80 the number of rows stored; then the rows from kA6Rows on, two bytes each. Bytes 0..79 are the 0xA6 block,
     // so a row appended later needs no new marker: a block that stored fewer rows loads the rest at their defaults.
     static constexpr uint8_t kStoreMarker = 0xA7;  // never 0x00 (cleared store) or 0xFF (blank chip, failed read)
     static constexpr uint8_t kA6Marker = 0xA6;     // before the row count: every row up to AltBacklash, then flags
     static constexpr uint8_t kA6Rows = 39;         // the rows of an 0xA6 block (SettingId::AltBacklash + 1), fixed
-    static constexpr uint8_t kDecZeroMarker = 0xA5;  // before the backlash rows: rows up to LevelDecZero, then flags
-    static constexpr uint8_t kFlagsMarker = 0xA4;   // before the Motors rows: the level rows, then flags (1 = calibrated)
-    static constexpr uint8_t kWideMarker = 0xA3;    // before the flags byte: calibrated read as either offset non-zero
+    static constexpr uint8_t kDecZeroMarker = 0xA5;  // before the backlash rows: rows up to RetiredLvlDec, then flags
+    static constexpr uint8_t kFlagsMarker = 0xA4;   // before the Motors rows: the level rows, then flags
+    static constexpr uint8_t kWideMarker = 0xA3;    // before the flags byte: the level rows
     static constexpr uint8_t kNarrowMarker = 0xA2;  // before the level rows: one byte each for the first kNarrowRows
     static constexpr uint8_t kLegacyMarker = 0xA1;  // before Auto: as kNarrowMarker, Supply was 0..3 (loads as 1..4)
     static constexpr uint8_t kNarrowRows = static_cast<uint8_t>(SettingId::OwnWifi) + 1;
-    static constexpr uint8_t kLevelRows = static_cast<uint8_t>(SettingId::LevelTol) + 1;  // rows of an 0xA3 / 0xA4 block
-    static constexpr uint8_t kDecZeroRows = static_cast<uint8_t>(SettingId::LevelDecZero) + 1;  // rows of an 0xA5 block
+    static constexpr uint8_t kLevelRows = static_cast<uint8_t>(SettingId::RetiredLvlTol) + 1;  // rows of an 0xA3 / 0xA4 block
+    static constexpr uint8_t kDecZeroRows = static_cast<uint8_t>(SettingId::RetiredLvlDec) + 1;  // rows of an 0xA5 block
     static constexpr uint8_t kFlagsByte = 1 + 2 * kA6Rows;   // 79
     static constexpr uint8_t kCountByte = kFlagsByte + 1;    // 80
     static constexpr unsigned kStoreBytesWide = kCountByte + 1u + 2u * (static_cast<unsigned>(SettingId::Count) - kA6Rows);
@@ -208,8 +204,6 @@ class UiSettings
 
   private:
     int16_t _v[static_cast<uint8_t>(SettingId::Count)];
-    bool _levelCal = false;
-    bool _decCal = false;
 };
 
 // Writes a stored block through put(index, byte), power-cut safe: the values first, the marker (byte 0) last. When the

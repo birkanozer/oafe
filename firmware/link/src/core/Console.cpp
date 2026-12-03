@@ -138,6 +138,13 @@ Command parse(const char *line, size_t n)
             c.kind = Kind::UpdateRobin;
             return c;
         }
+        if (w.n >= 2 && is(w.w[1], "all"))
+        {
+            if (!flags(w, 2, c, true, false))
+                return bad(Kind::UpdateAll);
+            c.kind = Kind::UpdateAll;
+            return c;
+        }
         return bad(Kind::UpdateCheck);
     }
     if (is(cmd, "log"))
@@ -197,9 +204,11 @@ const char *usage(Kind k)
         case Kind::Help: return "help";
         case Kind::Status: return "status";
         case Kind::Channel: return "channel [stable|beta]";
-        case Kind::UpdateCheck: return "update check | update link [--yes] [--downgrade] | update drive [--yes] [--downgrade] [--card]";
+        case Kind::UpdateCheck:
+            return "update check | update all [--yes] [--downgrade] | update link [--yes] [--downgrade] | update drive [--yes] [--downgrade] [--card]";
         case Kind::UpdateBridge: return "update link [--yes] [--downgrade]";
         case Kind::UpdateRobin: return "update drive [--yes] [--downgrade] [--card]";
+        case Kind::UpdateAll: return "update all [--yes] [--downgrade]";
         case Kind::Progress: return "progress";
         case Kind::Log: return "log [n]";
         case Kind::Wifi: return "wifi | wifi join <saved network name>";
@@ -216,6 +225,8 @@ const char *helpText()
            "  status                       versions, official/custom, channel, WiFi, internet, mount, memory\n"
            "  channel [stable|beta]        show or set the update channel\n"
            "  update check                 look up the channel's latest release (Link and Drive)\n"
+           "  update all [--yes] [--downgrade]\n"
+           "                               both from the channel's latest release: the Drive first, then the Link\n"
            "  update link [--yes] [--downgrade]\n"
            "                               install the channel's latest OAFE Link image from GitHub\n"
            "  update drive [--yes] [--downgrade] [--card]\n"

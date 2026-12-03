@@ -156,54 +156,16 @@ line 12 with PA12 (the X- header, unused), and also does not use EXTI.
 
 ## Endstop headers (unused)
 
-No microswitches (decision 2026-11-30): RA homes by the MPU-6050 below, DEC by hand (or by the optional second
-MPU-6050 on the DEC body), limits are software limits.
+No microswitches and no level sensor: home is set at the OAE marks by eye (Adjust > Set home) and refined by plate
+solving (Set home from solve on the Align page); limits are software limits.
 The headers stay free: X- PA12, Y- PA11, Z- PC6, Z+ / probe PB1 (upstream's `*_DIAG_PIN`s; `b_setup` sets them `INPUT`,
 nothing reads them). PA11/PA12 are also the MCU's USB pins: unused, USB goes via the CH340.
 
-## MPU-6050 on the RA axis (I²C, shared with the AT24C32): optional add-on
+## I²C (PB6 SCL / PB7 SDA): the on-board AT24C32
 
-Optional: the firmware runs without it (manual home and levelling, no fault); with Settings > System > MPU-6050 Off a
-fitted one is ignored.
-
-A GY-521 style MPU-6050 board on the RA housing that turns with RA (the part carrying the DEC axis), its z axis along
-the polar axis as well as the mount allows (sign and rotation about the axis do not matter: the calibration and the
-first move of each run take care of them). Firmware: `USE_GYRO_LEVEL 1` in the robin_e3 example config; a local
-`Configuration_local_robin_e3.hpp` copied from an older example still has `0` and builds without the feature.
-
-| MPU-6050 board | Robin E3 |
-|---|---|
-| VCC | 3.3 V |
-| GND | GND |
-| SCL | PB6 (I²C1 SCL, same line as the AT24C32) |
-| SDA | PB7 (I²C1 SDA) |
-| AD0 | GND or open (address 0x68) |
-| INT, XDA, XCL | not connected |
-
-- The cable runs through the RA rotation: leave a loop for the full RA travel and strain-relief both ends.
-- Addresses: MPU 0x68, AT24C32 0x50..0x57. Nothing else on the board's bus may sit at 0x68 (verify by I²C scan). Boards
-  whose WHO_AM_I is not 0x68 (MPU-6500 and other clones) read as No sensor.
-- A missing sensor never blocks boot or motion; it is looked for again every 5 s. A fault on the cable that holds SDA
-  or SCL low also stalls the AT24C32: the settings store then latches its write failure and stops writing until the
-  next reboot (settings changed meanwhile are lost). Keep the cable short of chafing points.
-
-## Optional second MPU-6050 on the DEC axis (I²C 0x69, same bus)
-
-A second GY-521 board on the DEC body (the part that turns with DEC: the saddle or the tube side of the DEC axis), its z
-axis along the DEC axis as well as the mount allows (sign and rotation about the axis do not matter: Calibrate DEC and
-the first move of each run take care of them). Same wiring as the RA sensor, daisy-chained on the same four lines,
-except AD0:
-
-| MPU-6050 board (DEC) | Robin E3 |
-|---|---|
-| VCC, GND, SCL, SDA | as the RA sensor (3.3 V, GND, PB6, PB7) |
-| AD0 | **3.3 V** (address 0x69) |
-| INT, XDA, XCL | not connected |
-
-- Addresses on the bus then: 0x68 (RA), 0x69 (DEC), AT24C32 0x50..0x57. Two boards with pull-ups in parallel (each
-  GY-521 has 2.2k-4.7k to 3.3 V) stay within I²C limits; with a third pull-up board remove one set.
-- The cable runs through both the RA and the DEC rotation: leave loops for the full travel of each.
-- Without it (or with it unplugged) DEC homes by hand exactly as before; it is looked for again every 5 s.
+The AT24C32 EEPROM (settings store, 0x50..0x57) is the only device on the bus. The MPU-6050 level sensor (RA housing,
+optional second one at 0x69 on DEC) was removed in v0.19: a sensor still wired there is ignored; unplug it (a fault on
+its cable that holds SDA or SCL low would also stall the EEPROM).
 
 ## OAFE Link (ESP32-S3 CAM, USART2, USB-C serial cable)
 
@@ -321,6 +283,6 @@ the divider the pull-up holds PA1 at 3.3 V, read as "not fitted" (`Auto --`).
 ## Other
 
 - USB (mini-B) → CH340 → USART1 PA9/PA10 (`Serial`, 19200): LX200 for ASCOM / Stellarium desktop / debug.
-- AT24C32 EEPROM on I²C PB6 SCL / PB7 SDA ⚠ (verify by I²C scan), shared with the MPU-6050 (above).
+- AT24C32 EEPROM on I²C PB6 SCL / PB7 SDA ⚠ (verify by I²C scan), alone on the bus (above).
 - Power input 12–24 V; set Settings > Supply (Auto with the J8 divider, or 12, 15, 20 or 24 V) to match. Unused: heaters PC8/PC9, fan PA8, thermistor PA0 (PA1 = supply sense), runout PB10,
   SD on SPI2 (EXP2).

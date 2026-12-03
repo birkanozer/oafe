@@ -16,14 +16,15 @@ Camera boxes: [Camera and Imaging](Camera-and-Imaging).
 
 ## LCD and board settings
 
-One table in the Drive firmware is the single source of these rows: the LCD's Settings, Network, Level and Motors pages
-and the phone's Settings > Setup (level rows), Mount and Network pages are generated from it, so the two always match.
+One table in the Drive firmware is the single source of these rows: the LCD's Settings, Network, Motors and System
+pages and the phone's Settings > Mount and Network pages are generated from it, so the two always match.
 Values are stored on the board and kept across power cycles; a factory reset (`:XFR#`) goes back to the defaults. On boards
 without an EEPROM chip (flash-emulated: SKR Mini E3 V1.2, Robin Nano V3) a change is written once the mount stands still
 and nothing tracks: one made while tracking is lost if the power goes off first ([Supported Boards](Supported-Boards)).
 
-- **Where**: the LCD page (Settings, Settings > Network, Settings > Level, Settings > Motors > axis). On the phone:
-  Settings > Mount (Settings and Motors rows), Settings > Setup (Level rows), Settings > Network (Own WiFi).
+- **Where**: the LCD page (Settings, Settings > Network, Settings > Motors > axis, Settings > System). On the phone:
+  Settings > Mount (Settings, System and Motors rows), Settings > Network (Own WiFi). The retired MPU-6050 level rows
+  (`lvlalt`, `lvlra`, `lvltol`, `lvldec`, `mpu`) stay in the board's store and are shown nowhere.
 - **Range** and **Default** are in the unit shown; the Motors defaults and maxima are the stock OAE example config's
   (a board built with other motor values gets its own). Currents can only go below the configured (rated) value; speeds
   and accelerations up to twice the configured one.
@@ -38,10 +39,7 @@ and nothing tracks: one made while tracking is lost if the power goes off first 
 | `minalt` | Settings | Min alt | number | -10 to 30 | 0 | deg |  | The mount refuses GoTos below this height above the horizon, to keep clear of the horizon and obstacles. |
 | `beep` | Settings | Beep | on/off |  | On |  | Off, On | The buzzer on the mount's LCD. |
 | `supply` | Settings | Supply | choice |  | Auto |  | Auto, 12 V, 15 V, 20 V, 24 V | The supply voltage the mount runs on. Auto reads it where the board can; otherwise pick the voltage of your power supply. |
-| `ownwifi` | Network | Own WiFi | choice |  | On |  | Auto, On, Off | The Link's own WiFi network. On: always up. Auto: only when no saved hotspot is found. Off: never. |
-| `lvlalt` | Level | ALT offset | number | -20.00 to 20.00 | 0.00 | deg |  | A trim, in degrees, added to the polar altitude that ALT levels to. Usually 0. |
-| `lvlra` | Level | RA zero | number | -180.0 to 180.0 | 0.0 | deg |  | The angle the sensor reads at RA home. Set by the calibration; change it only to correct the home mark. |
-| `lvltol` | Level | Tolerance | number | 0.05 to 1.00 | 0.10 | deg |  | Levelling counts as done when ALT is within this many degrees of the target. |
+| `ownwifi` | Network | Own WiFi | choice |  | On |  | Auto, On, Off | The Link's own WiFi network. On: always up. Auto: the saved hotspot first, its own WiFi only while none is joined. Off: never. |
 | `rasteps` | Motors > RA | RA Steps | number | 100.0 to 999.9 | 881.2 | st/deg |  | Microsteps per degree of the axis: motor steps times microstepping times gear ratio, divided by 360. A wrong value makes GoTo miss. |
 | `racur` | Motors > RA | RA Current | number | 100 to 707 | 707 | mA |  | Motor run current in mA. Higher is stronger but hotter; too low loses steps. |
 | `rahold` | Motors > RA | RA Hold | number | 0 to 100 | 50 | % |  | Current kept while standing still, as a percent of the run current. Lower runs cooler. |
@@ -68,7 +66,6 @@ and nothing tracks: one made while tracking is lost if the power goes off first 
 | `altinv` | Motors > ALT | ALT Invert | on/off |  | Off |  | Off, On | Reverses the motor direction. Use it when the axis turns the wrong way. |
 | `altspd` | Motors > ALT | ALT Speed | number | 100 to 6400 | 3200 | st/s |  | Top speed of the axis in microsteps per second. Lower it if the motor stalls. |
 | `altacc` | Motors > ALT | ALT Accel | number | 100 to 3200 | 1600 | st/s2 |  | How quickly the axis speeds up and slows down, in microsteps per second squared. Lower is gentler. |
-| `lvldec` | Level | DEC zero | number | -180.0 to 180.0 | 0.0 | deg |  | The angle the DEC sensor reads at the pole. Set by Calibrate DEC. |
 | `rabl` | Motors > RA | RA Backlash | number | 0 to 2000 | 0 | st |  | RA gear slack in steps: taken up uncounted on every reversal. Reverse a jog and count the dead steps. |
 | `decbl` | Motors > DEC | DEC Backlash | number | 0 to 2000 | 0 | st |  | DEC gear slack in steps: taken up uncounted on every reversal. The guider's calibration can fill it in. |
 | `azbl` | Motors > AZ | AZ Backlash | number | 0 to 9999 | 0 | st |  | AZ gear slack in steps: taken up uncounted on every reversal. 0 = off. |
@@ -81,7 +78,6 @@ and nothing tracks: one made while tracking is lost if the power goes off first 
 | `declimd` | Motors > DEC | DEC Limit dn | number | 1 to 180 | 135 | deg |  | How far DEC may move down from home, in degrees. |
 | `trackboot` | System | Start track | on/off |  | Off |  | Off, On | Start tracking as soon as the controller powers on. |
 | `knobinv` | System | Knob invert | on/off |  | Off |  | Off, On | Reverses the direction of the LCD knob. |
-| `mpu` | System | MPU-6050 | on/off |  | On |  | Off, On | Use the optional MPU-6050 sensor for RA homing and ALT levelling. Off, or no sensor fitted: home and level by hand. |
 <!-- /generated:lcd-settings -->
 
 ## LCD screens
@@ -111,9 +107,6 @@ Not settings, but every line the LCD shows on its other screens:
 | Network | Name, IP, Clients | The Link's WiFi name, address and phones on its access point; dBm signal in Hotspot mode. |
 | Drivers | Per axis | `--`, none, test, OK, No UART, No data, Hot, Overtemp, Open A/B/A+B, Short A/B, Reset, Drv err. |
 | Drivers | Footer | `A x% B y% n<samples> G<gstat>` of the selected axis. |
-| Level | Header right | The run going (Homing RA, Levelling, Homing DEC) or the last outcome (OK, Done, Stopped, No sensor, Timeout, No move, Busy, Home RA 1st, Out of range, Calibrate 1st, No DEC sensor). |
-| Level | Level ALT, Home RA, Home DEC values | Polar axis elevation now, RA angle from home, DEC angle from the pole (`--` without a reading). |
-| Level calibrate | POLAR ALT NOW | The polar axis elevation measured another way, hundredths of a degree. |
 | Saver | | Clock, state, RA/DEC (or the warning); after 2 minutes idle or tracking. |
 
 ## Phone page fields
@@ -139,19 +132,16 @@ enforces them.
 | Az |  | Azimuth: the compass direction in degrees. 0 is north, 90 east, 180 south, 270 west. | shown |
 | Site |  | Your latitude and longitude as stored in the mount (east is positive). The sky maths and GoTo need it. | shown |
 
-### Main menu
+### Align
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| Track here / Stop tracking |  | Tracking turns RA slowly against the Earth's spin so the stars stay in place. It needs the clock and the site. Press again to stop. |  |
-| STOP |  | Stops everything at once: the mount, a GoTo, hand moves, the focuser and guiding. The red STOP bar at the bottom does the same on every page. |  |
-
-### Easy start
-
-| Field | Section | What it is | Values |
-| --- | --- | --- | --- |
-| Home + level | Level offer | Homes RA by gravity (counterweight down), then levels ALT so the polar axis stands at the polar altitude. The mount must be idle. It needs the level sensor. |  |
-| Skip | Level offer | Go on without homing and levelling. Use it when the mount is already set up. |  |
+| Home | Home | Home is the position every axis counts from, the RA limits and the meridian flip too. Set it by eye at the OAE marks; after fine polar alignment, refine it by plate solving. |  |
+| Set RA/DEC home | Home | Takes where RA and DEC are now as their home (zero). Do it only with the mount in its home position. |  |
+| Set AZ/ALT home | Home | Takes where AZ and ALT are now as their home position. |  |
+| Set home all | Home | Takes the current position of every axis as home. |  |
+| Refine by solving | Home | Opens Solve & sync, where Set home from solve corrects the home you set by eye, so the RA limits and the meridian flip count from the true home. |  |
+| Easy start | Easy start | A guided alignment on one or two bright stars: GoTo, centre it on the cross (pad or plate solving), SYNC. |  |
 | Finish | Pick a star | Ends the alignment. One star is enough; the second one only shows how good the alignment is. |  |
 | Solve & Sync | Centre it | Plate solving: the camera takes a picture, the Link finds its stars in the catalog and works out where the telescope really points, then syncs the mount. It needs the star catalog and a few stars in view. |  |
 | SYNC | Centre it | SYNC tells the mount that what it points at right now is this object. It corrects the mount's idea of its position and does not move it. |  |
@@ -159,6 +149,22 @@ enforces them.
 | Speed | Centre it | Speed of the direction buttons: Guide is the slowest (fine nudges), then Center and Find, and Max for crossing the sky. | choice |
 | Pick another | Centre it | Shows another suitable star, for when you cannot see this one. |  |
 | Start over | Done | Starts the alignment again from the first star. |  |
+| Solve & sync | Solve & sync | Plate solving finds out where the telescope really points by matching the stars in a camera picture against the star catalog on the SD card. |  |
+| Solve | Solve & sync | Takes a picture and solves it: shows the real position, the rotation and the pixel scale. Nothing moves. |  |
+| Sync | Solve & sync | Tells the mount its position is the solved one. It corrects the mount without moving it. |  |
+| Set home from solve | Solve & sync | Use it after fine polar alignment (the polar error would land in the RA home), with tracking on. Shown after a solve near home (both axes within 30° of home, DEC turned 15-30° off the pole with N on the pad, a correction under 5°; northern sites only). It corrects the home you set by eye at the marks, so the RA limits and the meridian flip count from the true home, not only the pointing. Nothing moves. |  |
+| Solve + GoTo again | Solve & sync | Syncs to the solved position, then sends the mount to the target again so it lands closer. |  |
+| Polar alignment | Polar alignment | Polar alignment points the RA axis at the celestial pole. That keeps stars from drifting in long exposures and eases guiding. It uses plate solving. |  |
+| Start | Polar alignment | Starts: solve, turn RA, solve again. Then it tells you how to turn the AZ and ALT adjusters. |  |
+| Automatic | Polar alignment | Polar alignment, then the ALT and AZ motors move by the error and it solves again, until both are under 3′ (at most 5 rounds). Needs both motors and a tracking mount. Any STOP ends it; it stops by itself when the error grows twice in a row. |  |
+| Solve again | Polar alignment | Solves again after you turned an adjuster, to show the error that is left. |  |
+| Correct ALT | Polar alignment | Moves ALT by the advised amount with its motor, when the ALT axis is fitted, and waits until it stops. Once per result; then Solve again. |  |
+| Correct AZ | Polar alignment | Moves AZ by the advised amount with its motor, when the AZ axis is fitted, and waits until it stops. Once per result; then Solve again. |  |
+| Exposure (s) | Advanced | Exposure of the solve picture. 2 to 4 s at gain 8 is a good start; it needs about 8 stars. | 0.01 to 50, step 0.5, default 2 |
+| Gain (×1–×16) | Advanced | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | 1 to 16, step 1, default 8 |
+| Search radius (°, 0.5–10) | Advanced | How far from the mount's position the solver looks, in degrees (default 5). Wider finds a mount that is far off but takes longer. | 0.5 to 10, step 0.5, default 5 |
+| RA turn (°) | Advanced | How far RA turns between the two solves, 15 to 90 degrees. A bigger turn is more accurate. | -90 to 90, step 5, default 60 |
+| Use measured | Advanced | Sets the camera lens focal length so the optics give the scale the last solve measured. |  |
 
 ### Point
 
@@ -180,23 +186,20 @@ enforces them.
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| Axis tabs |  | Choose the axis to move: RA and DEC are the main axes, AZ and ALT adjust the polar alignment, Focus is the focuser. |  |
-| Step sizes | Axis | Step sizes for the minus and plus buttons below: tap a size, then minus or plus moves the axis by that amount. |  |
+| Axis tabs | Axis | Choose the axis to move: RA and DEC are the main axes, AZ and ALT adjust the polar alignment, Focus is the focuser. |  |
+| Step sizes | Step size | Step sizes for the minus and plus buttons below: tap a size, then minus or plus moves the axis by that amount. |  |
 | N / S / E / W pad | Hold to move | Hold a button to move the mount; it stops when you let go. N, S, E, W are sky directions. The speed is chosen below. |  |
 | Speed | Hold to move | Speed of the direction buttons: Guide is the slowest (fine nudges), then Center and Find, and Max for crossing the sky. | choice |
 | Position | Focus tab | The focuser's position in half steps, counted from its zero. Set the zero wherever suits you. |  |
 | In (hold) / Out (hold) | Focus tab | Hold In or Out to run the focuser; it stops when you let go. For small changes use the Go to field. |  |
 | Target position | Focus tab | The focuser position to run to, in half steps. | from 0 |
 | Set zero | Focus tab | Calls the focuser's current position zero. |  |
-| Backlash (half steps) | Focus tab | Gearbox slack: on a reversal the motor turns this far first without counting it. 0 = off. | 0 to 2000, step 1 |
 | Autofocus | Autofocus | Autofocus: the focuser sweeps through a range while the camera measures how sharp a star is, then it goes to the sharpest position. |  |
-| Range (steps) | Autofocus | How far the focuser sweeps in total, in steps. Start with a range wide enough to pass through focus. | from 1, default 2000 |
-| Step | Autofocus | The distance between two measurements, in steps. A smaller step is finer but slower. | from 1, default 200 |
 | Autofocus curve | Autofocus | Star sharpness at each focuser position. The peak is the best focus. |  |
+| Backlash (half steps) | Advanced | Gearbox slack: on a reversal the motor turns this far first without counting it. 0 = off. | 0 to 2000, step 1 |
+| Range (steps) | Advanced | How far the focuser sweeps in total, in steps. Start with a range wide enough to pass through focus. | from 1, default 2000 |
+| Step | Advanced | The distance between two measurements, in steps. A smaller step is finer but slower. | from 1, default 200 |
 | Sync on target | Options | Tells the mount it points exactly at the last target (SYNC). Use it after centring the object by hand. |  |
-| Set RA/DEC home | Options | Takes where RA and DEC are now as their home (zero). Do it only with the mount in its home position. |  |
-| Set AZ/ALT home | Options | Takes where AZ and ALT are now as their home position. |  |
-| Set home all | Options | Takes the current position of every axis as home. |  |
 | Go home | Options | Moves every axis back to its home position. |  |
 
 ### Camera
@@ -204,45 +207,39 @@ enforces them.
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
 | Capture to SD |  | Saves one picture of the live view to the SD card as a JPEG. |  |
-| Live view size | Live view | Size of the live view picture. Bigger is sharper but slower over WiFi. | choice |
-| Live view JPEG quality (lower = better) | Live view | JPEG compression of the live view. A lower number means better quality and bigger pictures. | 4 to 63 |
-| Auto exposure | Live view | Auto exposure: the camera picks the exposure time itself. Switch it off for a fixed exposure, as you need at night. | on/off |
-| Exposure | Live view | Exposure time of the live view when auto exposure is off. Longer shows fainter stars but updates more slowly. | from 0 |
-| Auto gain | Live view | Auto gain: the camera picks the sensor amplification itself. Switch it off for a fixed gain. | on/off |
-| Gain | Live view | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | from 0 |
-| Flip vertical | Live view | Turns the picture upside down. Use it when the camera sits the other way up. | on/off |
-| Mirror | Live view | Mirrors the picture left to right. A diagonal or mirror in the light path reverses the view. | on/off |
-| Optics | Telescope & optics | The eyepiece and Barlow in the light path now. Plate solving, guiding and the FITS headers use its pixel scale; switching asks first. | choice |
+| Imaging session | Imaging session | Long exposures saved to the SD card and stacked at the end. The results come under the progress line: a stack is the frames lined up on the stars and averaged into one cleaner picture, a JPEG to look at and a FITS for astro software; RAW frames are the single exposures. |  |
 | Exposure (s, 0.01–50) | Imaging session | Exposure time of each frame, 0.01 to 50 s. Longer shows fainter stars, but stars trail if tracking or the polar alignment is poor. | 0.01 to 50, step 0.01, default 2 |
 | Frames (1–999) | Imaging session | How many frames to take. They are stacked at the end: more frames mean less noise. | 1 to 999, step 1, default 10 |
 | Gain (×1–×16) | Imaging session | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | 1 to 16, step 1, default 1 |
 | Target name (letters, digits, -) | Imaging session | A name for the session; it names its folder on the SD card. Letters, digits and dashes only. | up to 16 characters |
-| Dark frames (cap on): the stack becomes the master dark for this exposure and gain; later sessions with the same settings subtract it | Imaging session | Dark frames: take them with the cap on. They record the sensor's own noise and hot pixels. The result is stored and subtracted from later sessions with the same exposure and gain. | on/off |
-| Session files | Imaging session | Results on the SD card. A stack is the frames lined up on the stars and averaged into one cleaner picture: a JPEG to look at and a FITS for astro software. RAW frames are the single exposures. |  |
-| Autoguiding | Autoguiding | Autoguiding watches a star and corrects the mount's tracking with tiny RA and DEC pulses, so the star stays on the same pixel in long exposures. |  |
-| Guide from | Autoguiding | Where the guider gets its pictures: short exposures of its own, or the frames of the running imaging session. | choice |
-| Exposure for calibration and short exposures (s, 0.1–10) | Autoguiding | Exposure of the guide pictures and of the calibration, 0.1 to 10 s. A star must be clearly visible in it. | 0.1 to 10, step 0.1, default 2 |
-| Calibrate | Autoguiding | Calibration: the mount nudges RA and DEC so the Link learns which way and how far the star moves per pulse. Do it once on a star field with tracking on, and again after turning the camera. |  |
-| Start guiding | Autoguiding | Starts correcting. Calibrate first. Any STOP, GoTo or move ends guiding. |  |
-| Use as DEC backlash | Autoguiding | Stores the backlash the calibration measured in the Drive's DEC backlash setting (GoTos and jogs). |  |
-| RMS line | Autoguiding | Guiding error (RMS): the typical wobble of the star in arc-seconds, in RA, in DEC and together. Smaller is better. |  |
-| Guide graph | Autoguiding | The star's offset over the last 60 frames: solid line RA, dashed line DEC. A flat line near the middle is good guiding. |  |
+| Create dark frames | Imaging session | Makes the master darks for a list of exposure and gain pairs, one after another, with the lens cap on. The list is under Advanced (default: 10, 20, 30 and 50 s at x1, x4 and x8). Each pair is a dark session of its frames; a pair that already has a master dark is skipped, so delete one under Files to make it again. Cancel keeps the pairs finished so far. It runs on the Link, so the phone may lock meanwhile. |  |
+| Guide during the session | Guide during the session | Autoguiding watches a star and corrects the mount's tracking with tiny RA and DEC pulses, so the star stays on the same pixel in long exposures. |  |
+| Start guiding | Guide during the session | Starts correcting: from the session's frames while a session is imaging, otherwise as Guide from (Advanced) says. Calibrate first (Advanced). Any STOP, GoTo or move ends guiding. |  |
+| RMS line | Guide during the session | Guiding error (RMS): the typical wobble of the star in arc-seconds, in RA, in DEC and together. Smaller is better. |  |
+| Guide graph | Guide during the session | The star's offset over the last 60 frames: solid line RA, dashed line DEC. A flat line near the middle is good guiding. |  |
+| Correct the polar error from the guide drift (ALT/AZ motors) | Guide during the session | While guiding, the Link measures the slow DEC drift the guider keeps cancelling and moves ALT/AZ a little between frames to remove the polar error behind it. Off by default; needs the ALT and AZ motors and the Drive's clock. It turns itself off when a correction made the drift worse. | on/off |
+| Live view size | Advanced: live view | Size of the live view picture. Bigger is sharper but slower over WiFi. | choice |
+| Live view JPEG quality (lower = better) | Advanced: live view | JPEG compression of the live view. A lower number means better quality and bigger pictures. | 4 to 63 |
+| Auto exposure | Advanced: live view | Auto exposure: the camera picks the exposure time itself. Switch it off for a fixed exposure, as you need at night. | on/off |
+| Exposure | Advanced: live view | Exposure time of the live view when auto exposure is off. Longer shows fainter stars but updates more slowly. | from 0 |
+| Auto gain | Advanced: live view | Auto gain: the camera picks the sensor amplification itself. Switch it off for a fixed gain. | on/off |
+| Gain | Advanced: live view | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | from 0 |
+| Flip vertical | Advanced: live view | Turns the picture upside down. Use it when the camera sits the other way up. | on/off |
+| Mirror | Advanced: live view | Mirrors the picture left to right. A diagonal or mirror in the light path reverses the view. | on/off |
+| Optics | Telescope & optics | The eyepiece and Barlow in the light path now. Plate solving, guiding and the FITS headers use its pixel scale; switching asks first. | choice |
+| Dark frames | Dark frames | Makes the master darks for a list of exposure and gain pairs, one after another, with the lens cap on. The list is under Advanced (default: 10, 20, 30 and 50 s at x1, x4 and x8). Each pair is a dark session of its frames; a pair that already has a master dark is skipped, so delete one under Files to make it again. Cancel keeps the pairs finished so far. It runs on the Link, so the phone may lock meanwhile. |  |
+| Pairs (seconds x gain) | Dark frames | The exposure and gain pairs Create dark frames makes, written seconds x gain and separated by commas, for example 10x1, 10x4, 30x1. Up to 24 pairs, 0.01 to 50 s, gain 1 to 16. Leave it empty to get the defaults back. | e.g. 10x1, 10x4, 20x1 |
+| Frames per pair | Dark frames | How many frames each dark session takes (1 to 99, default 10). More frames mean less noise in the master dark. | 1 to 99, step 1 |
 | Guide settings | Guide settings | Fine tuning of the guider. The defaults are a good start. |  |
+| Guide from | Guide settings | Where the guider gets its pictures: short exposures of its own, or the frames of the running imaging session. | choice |
+| Exposure for calibration and short exposures (s, 0.1–10) | Guide settings | Exposure of the guide pictures and of the calibration, 0.1 to 10 s. A star must be clearly visible in it. | 0.1 to 10, step 0.1, default 2 |
+| Calibrate | Guide settings | Calibration: the mount nudges RA and DEC so the Link learns which way and how far the star moves per pulse. Do it once on a star field with tracking on, and again after turning the camera. |  |
 | RA aggressiveness (0–1) | Guide settings | How much of the measured error is corrected each time, 0 to 1. Lower is gentler and slower; 1 corrects it all at once and can overshoot. | 0 to 1, step 0.05 |
 | DEC aggressiveness (0–1) | Guide settings | How much of the measured error is corrected each time, 0 to 1. Lower is gentler and slower; 1 corrects it all at once and can overshoot. | 0 to 1, step 0.05 |
 | Min move (px) | Guide settings | Offsets smaller than this, in pixels, are ignored so the mount does not chase noise. | 0 to 10, step 0.1 |
 | Max pulse (ms, 20–9999) | Guide settings | The longest single correction pulse, in milliseconds. | 20 to 9999, step 10 |
 | DEC corrections | Guide settings | Which DEC directions may be corrected. North only or South only can help with DEC backlash; both directions is the normal choice. | choice |
-| Plate solve | Plate solve | Plate solving finds out where the telescope really points by matching the stars in a camera picture against the star catalog on the SD card. |  |
-| Exposure (s) | Plate solve | Exposure of the solve picture. 2 to 4 s at gain 8 is a good start; it needs about 8 stars. | 0.01 to 50, step 0.5, default 2 |
-| Solve | Plate solve | Takes a picture and solves it: shows the real position, the rotation and the pixel scale. Nothing moves. |  |
-| Sync | Plate solve | Tells the mount its position is the solved one. It corrects the mount without moving it. |  |
-| Solve + GoTo again | Plate solve | Syncs to the solved position, then sends the mount to the target again so it lands closer. |  |
-| Polar alignment | Polar alignment | Polar alignment points the RA axis at the celestial pole. That keeps stars from drifting in long exposures and eases guiding. It uses plate solving. |  |
-| RA turn (°) | Polar alignment | How far RA turns between the two solves, 15 to 90 degrees. A bigger turn is more accurate. | -90 to 90, step 5, default 60 |
-| Start | Polar alignment | Starts: solve, turn RA, solve again. Then it tells you how to turn the AZ and ALT adjusters. |  |
-| Solve again | Polar alignment | Solves again after you turned an adjuster, to show the error that is left. |  |
-| Correct ALT | Polar alignment | Moves ALT by the advised amount with its motor, when the ALT axis is fitted. |  |
+| Use as DEC backlash | Guide settings | Stores the backlash the calibration measured in the Drive's DEC backlash setting (GoTos and jogs). |  |
 
 ### Files
 
@@ -259,22 +256,11 @@ enforces them.
 | Use phone location |  | Gets your position from the phone's GPS through a small GitHub page (needs internet), then sets the mount's site. |  |
 | Latitude |  | Latitude in degrees, north positive. Decimal degrees, or add N or S. | e.g. 41.0082 |
 | Longitude |  | Longitude in degrees, east positive. Decimal degrees, or add E or W. | e.g. 28.9784 |
-| Level (MPU-6050) | Level (MPU-6050) | The level sensor (MPU-6050) feels gravity, so the mount can home RA and level ALT without switches. It is an optional add-on: without it, home and level by hand. |  |
-| Home + level | Level (MPU-6050) | Homes RA by gravity (counterweight down), then levels ALT so the polar axis stands at the polar altitude. The mount must be idle. It needs the level sensor. |  |
-| Level ALT | Level (MPU-6050) | Moves ALT until the polar axis stands at the polar altitude. RA must be at home first. |  |
-| Home RA | Level (MPU-6050) | Turns RA until the sensor reads home (counterweight down). |  |
-| Home DEC | Level (MPU-6050) | Moves DEC to the pole. Needs the optional DEC sensor. |  |
-| Calibrate DEC | Level (MPU-6050) | Tells the DEC sensor that this is the pole. Do it once, with RA at home and the telescope along the polar axis. |  |
-| Polar axis elevation now (°) | Level (MPU-6050) | The real height of the polar axis above the horizon, measured with an inclinometer or a phone level app. Typed once to calibrate ALT, with RA at its home mark. | e.g. 41.00 |
 | Clock |  | Whether the mount knows the date and time. GoTo needs it. Set clock from phone fills it in. | shown |
 | Local time |  | Local time at your site, from the clock and the time zone stored in the mount. | shown |
 | UTC offset |  | Hours between UTC and your local time, in whole hours. | shown |
 | Polar alt |  | The height the polar axis must have above the horizon: it equals your latitude. | shown |
 | Elevation (phone only) |  | Height above sea level from the phone's GPS. It stays on the phone. | shown |
-| Polar axis now | Level (MPU-6050) | How high the polar axis stands above the horizon now. It should match the polar altitude. | shown |
-| RA from home | Level (MPU-6050) | How far RA is turned from its home position (counterweight down). | shown |
-| Sensor temp. | Level (MPU-6050) | Temperature inside the sensor chip. | shown |
-| Level | Level (MPU-6050) | The result of the last level or home run. | shown |
 
 ### Settings > Mount
 
@@ -336,6 +322,7 @@ enforces them.
 | This Link / latest release |  | The OAFE Link firmware you run now, and the newest release found on GitHub. |  |
 | Update channel |  | Stable gets the tested releases. Beta also gets test versions (pre-releases) before they become stable. The Drive's update follows the same channel. Going back to Stable never installs an older version on its own. |  |
 | Check for update |  | Asks GitHub for the newest release. The Link needs internet through a hotspot. |  |
+| Update all to |  | Updates the Drive and this Link to the channel's latest release in one go: both files are downloaded and checked first, then the Drive is updated (every setting saved to the card first, the mount cannot move meanwhile), then the Link restarts once the mount stands still. A part already on that release is skipped; if a step fails, the Link stays as it was. |  |
 | Install |  | Downloads the new release, checks its signature and installs it. The Link restarts when the mount stands still. |  |
 | updOlder |  | Installs the latest stable release although this Link runs a newer beta. Asks first. |  |
 | Update from files (offline) | Update from files (offline) | For updating without internet: choose the two release files from a computer, then Upload. |  |

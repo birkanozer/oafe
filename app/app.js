@@ -1,12 +1,12 @@
-// Entry: router, header, pinned STOP, the mount polls, Status, Main menu, banners and the automatic clock.
-import { t, getLang, setLang, LANGS, ready } from "./text.js";
-import { link, onLink, send, stop, connect, stopPending, onStopOwed } from "./lx.js";
-import { $, S, L, parseXu, on, emit, ask, fillGrid, fmtDeg, getJson, postJson, setText } from "./ui.js";
+// Entry: router, header, the docked STOP bar, the mount polls, Status, banners and the automatic clock.
+import { t, errText, getLang, setLang, LANGS, ready } from "./text.js";
+import { link, onLink, send, stop, connect, stopPending, onStopOwed, pageMoving, onMove } from "./lx.js";
+import { $, S, L, parseXu, on, emit, ask, el, fillGrid, fmtDeg, getJson, postJson, setText, stopMark, stopped } from "./ui.js";
 import "./help.js";
 import * as A from "./astro.js";
 import "./point.js";
 import "./planes.js";
-import "./adjust.js";
+import { focusMoving } from "./adjust.js";
 import "./cam.js";
 import "./files.js";
 import "./optics.js";
@@ -17,8 +17,8 @@ import "./net.js";
 import "./start.js";
 import "./fresh.js";
 
-const PAGES = ["status", "menu", "start", "point", "adjust", "camera", "files", "settings"];
-const TITLE = { status: "pStatus", menu: "pMenu", start: "pStart", point: "pPoint", adjust: "pAdjust", camera: "pCamera", files: "pFiles", settings: "pSettings" };
+const PAGES = ["status", "start", "point", "adjust", "camera", "files", "settings"]; // "start" is the Align tab
+const TITLE = { status: "pStatus", start: "pAlign", point: "pPoint", adjust: "pAdjust", camera: "pCamera", files: "pFiles", settings: "pSettings" };
 
 let routed = false; // the first route() (after the language file, or its timeout) draws the page; render() waits
 
@@ -36,12 +36,82 @@ function route() {
 }
 addEventListener("hashchange", route);
 
-// ---- pinned STOP: :Q# with priority (the bridge writes it at once; it also stops its focuser) ----
-// With the link down lx.js latches it and sends it first on the reconnect; the banner shows it pending till then.
-$("stop").onclick = async () => {
+// ---- the docked bar: the mount's mechanical state and the one action it offers ----
+// STOP (:Q# with priority; the bridge writes it at once and also stops its focuser) whenever anything moves, on a fault,
+// with no fresh :XU# (over 4 s old, or none yet) and with the link down (lx.js latches it and sends it first on the
+// reconnect; the banner shows it pending till then). Otherwise tracking offers Stop tracking (after a confirm), idle
+// Start tracking, parked Unpark (the starts only LINGER_MS after the last STOP reason or tap, and only after a fresh
+// :XU# read at the tap still gives them). The Link focuser's own Go to and tap moves count as moving (:Q# stops it too).
+// Software jobs (session, guiding, solve, autofocus, catalog) never change it.
+const LINGER_MS = 2500; // after motion, a fault or any bar tap a start action waits this long: a panic second tap starts nothing
+let stopUntil = 0, barErr = "";
+const stale = () => !S.xu || Date.now() - S.xuAt > 4000;
+const ACT = { stop: ["stop", ":Q#"], track0: ["trackStop", ":MT0#"], track1: ["trackStart", ":MT1#"], unpark: ["unpark", ":hU#"] };
+function barNow() { // [state text key, action]
+  const xu = S.xu;
+  if (!link.up) return ["barOff", "stop"];
+  if (stale()) return ["barStale", "stop"];
+  if (xu.fault || xu.state === 7) return ["stFault", "stop"];
+  if (L.moving() || pageMoving() || focusMoving()) return [xu.state === 4 ? "stParking" : xu.state === 5 ? "stHoming" : "barMoving", "stop"];
+  if (xu.state === 1) return ["stTracking", "track0"];
+  if (xu.state === 6) return ["stParked", "unpark"];
+  return ["stIdle", L.goto() ? "track1" : "stop"]; // Start tracking needs the clock (L.goto); a STOP is never wrong
+}
+function barFace() {
+  const [st, act] = barNow();
+  if (act === "stop") stopUntil = Date.now() + LINGER_MS;
+  if (!$("ask").hidden) return [st, "stop"]; // a tap while a confirm box is open is a STOP (and closes the box)
+  return [st, Date.now() < stopUntil && act !== "track0" ? "stop" : act]; // Stop tracking keeps its confirm
+}
+function renderBar() {
+  const [st, act] = barFace(), b = $("stop");
+  const face = getLang() + st + act;
+  if (b.dataset.face !== face) { // the state upper-cased by CSS (lang-aware); screen readers get "State: action"
+    b.dataset.face = face;
+    b.replaceChildren(el("span", { class: "st" }, t(st)), el("span", { "aria-hidden": "true" }, " · "), t(ACT[act][0]));
+    b.setAttribute("aria-label", t(st) + ": " + t(ACT[act][0]));
+  }
+  b.dataset.act = act;
+  b.classList.toggle("go", act === "track1" || act === "unpark"); // neutral: a start; red: a stop
+}
+function halt() {
   emit("stop");
   if (!stop(":Q#")) postJson("/api/focus", { stop: true }); // the mount is out of reach; the bridge's focuser may not be
+  stopUntil = Date.now() + LINGER_MS;
+  renderBar();
+}
+$("stop").onclick = async () => {
+  const shown = $("stop").dataset.act, act = barFace()[1];
+  // What it shows is what it does; a state that changed since (or the confirm box open) gives STOP.
+  if (act === "stop" || act !== shown) return halt();
+  if (act === "track0") {
+    if (!(await ask(t("askTrackStop"), t("trackStop")))) return;
+    if (barFace()[1] !== "track0") return halt(); // asked for tracking off, and something changed: :Q# ends it too
+  }
+  stopUntil = Date.now() + LINGER_MS; // a second tap from here on is a STOP
+  renderBar();
+  const m = stopMark(); // a STOP from here on (the bar, any page) sends nothing more
+  if (act !== "track0") { // a start never acts on an old state: read it again, a STOP unless it still offers this start
+    const xu = parseXu(await send(":XU#"));
+    if (stopped(m)) return;
+    if (!xu) return halt();
+    S.xu = xu;
+    S.xuAt = Date.now();
+    if (barNow()[1] !== act) return halt();
+  }
+  if (stopped(m)) return;
+  const r = await send(ACT[act][1]);
+  if (stopped(m)) return; // a STOP dropped or overtook it: no "refused"
+  barErr = r === "1" ? "" : t("refused");
+  if (barErr) setTimeout(() => { barErr = ""; banner(); }, 6000);
+  banner();
+  poll();
 };
+setInterval(renderBar, 1000); // also while the polls stall: the age of the last :XU# turns it to STOP
+onMove(renderBar);
+on("ask", renderBar);
+on("focus", renderBar);
+renderBar(); // STOP until the first state arrives
 onStopOwed(() => banner());
 // iOS leaves fixed bars under the on-screen keyboard: --kb lifts the dock (STOP) above it and .kb hides the tab bar.
 // Android resizes the page itself (interactive-widget in the viewport meta), so --kb stays 0 there. Only while a text
@@ -171,8 +241,7 @@ function hms(deg) {
 }
 function renderStatus() {
   const xu = S.xu, now = new Date(), jd = A.jdOf(now);
-  const stale = link.up && Date.now() - S.xuAt > 4000;
-  setText($("stState"), !link.up ? t("connDown") : stale || !xu ? t("noReply") :
+  setText($("stState"), !link.up ? t("connDown") : stale() ? t("noReply") :
     xu.fault ? t("stFault") + ": " + faultText(xu) : t(STATES[xu.state] || "stIdle"));
   const rows = [];
   const utc = now.toISOString().slice(11, 19);
@@ -208,26 +277,14 @@ export function faultText(xu) {
   return bad.length ? t("fltAxes", bad.join(", ")) : t("fltMount", xu.fault);
 }
 
-// ---- Main menu ----
-function renderMenu() {
-  const tracking = S.xu && S.xu.state === 1;
-  $("mTrack").textContent = tracking ? t("trackStop") : t("trackHere");
-  $("mTrack").disabled = !link.up || (!tracking && !L.goto());
-}
-$("mTrack").onclick = async () => {
-  const tracking = S.xu && S.xu.state === 1;
-  const r = await send(tracking ? ":MT0#" : ":MT1#");
-  $("mMsg").textContent = r === "1" ? "" : t("refused");
-  poll();
-};
-$("mStop").onclick = () => $("stop").onclick();
-
 // ---- banners ----
 // A language whose file did not load (text.js retries it first): the page stays as it was and a banner says so.
 let langFail = null;
+let ignoreErr = ""; // why the last Ignore on the default-password banner failed
 function banner() {
   const b = [];
   if (stopPending()) b.push([t("stopPending")]);
+  if (barErr) b.push([barErr]);
   if (!link.up) b.push([t("connDown")]);
   else if (S.xu) {
     if (S.xu.fault || S.xu.state === 7) b.push([t("stFault") + ": " + faultText(S.xu)]);
@@ -239,11 +296,22 @@ function banner() {
     if (await ask(t("askClock"), t("bClockFix"))) pushTime();
   }]);
   if (langFail) b.push([t("langFail", LANGS[langFail]), t("langRetry"), () => switchLang(langFail)]);
-  if (S.info && S.info.defaultPass) b.push([t("defaultPass")]);
-  // The bridge's background release check found a newer release: it is never installed on its own.
-  if (S.info && S.info.newer && S.page !== "settings") b.push([t("bUpdate", S.info.newer), t("bUpdateGo"), () => {
+  // Ignore is stored on the Link (every phone); it shows again when the password is set to a default later.
+  if (S.info && S.info.defaultPass && !S.info.defaultPassIgnored) b.push([t("defaultPass") + ignoreErr, t("bIgnore"), async () => {
+    const r = await postJson("/api/wifi", { ignoreDefault: true });
+    const ok = r.status === 200 && r.j.ok;
+    ignoreErr = ok ? "" : " " + t("fail", errText(r.j.error ?? r.status));
+    if (ok) S.info.defaultPassIgnored = true;
+    render();
+  }]);
+  // The Link's background release check found a newer release, or the Drive is older than the Link or that release
+  // (also after a Link-only update): the banner stays until both match. Nothing is installed on its own; Update all
+  // opens Settings > Update and asks there (net.js).
+  const newer = S.info && S.info.newer, driveOld = S.info && S.info.driveOld;
+  if ((newer || driveOld) && S.page !== "settings") b.push([[newer ? t("bUpdate", newer) : "", driveOld ? t("bDrive") : ""].filter(Boolean).join(" "), t("bUpdateAll"), () => {
     location.hash = "#settings";
     document.querySelector("#setTabs [data-sub=upd]").click();
+    emit("updAll");
   }]);
   // No star catalog on the card and internet: the ~160 MB Tycho-2 build is offered, never started on its own.
   if (S.info && S.info.catMissing && S.page !== "settings") b.push([t("bCatalog"), t("bCatalogGo"), () => {
@@ -272,18 +340,17 @@ export function render() {
   document.documentElement.lang = getLang();
   document.title = "OAFE · " + t(TITLE[S.page]);
   for (const e of document.querySelectorAll("[data-t]")) setText(e, t(e.dataset.t)); // keeps a ? button inside it
-  const newer = !!(S.info && S.info.newer); // a dot on Settings and on its Update tab
+  const newer = !!(S.info && (S.info.newer || S.info.driveOld)); // a dot on Settings and on its Update tab
   document.querySelector('.tabbar a[href="#settings"]').classList.toggle("badge", newer);
   document.querySelector("#setTabs [data-sub=upd]").classList.toggle("badge", newer);
   $("pageTitle").textContent = t(TITLE[S.page]);
   $("lang").value = getLang();
   $("lang").setAttribute("aria-label", t("langPick"));
-  $("menuBtn").hidden = S.page === "menu";
   $("dot").className = "dot " + (link.up ? "up" : "wait");
   $("dot").title = link.up ? t("connUp") : t("connDown");
   $("dot").setAttribute("aria-label", $("dot").title);
   if (S.page === "status") renderStatus();
-  if (S.page === "menu") renderMenu();
+  renderBar();
   banner();
   emit("render");
 }
@@ -307,6 +374,7 @@ $("lang").onchange = (e) => switchLang(e.target.value);
 // Leaving the page releases everything held (adjust.js, cam.js listen); coming back polls at once.
 document.addEventListener("visibilitychange", () => {
   emit(document.hidden ? "hide" : "show");
+  renderBar(); // back from the background: the old state is stale now (timers may have slept)
   if (!document.hidden) poll();
 });
 addEventListener("pagehide", () => emit("hide"));

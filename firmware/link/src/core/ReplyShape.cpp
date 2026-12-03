@@ -109,14 +109,12 @@ constexpr Entry kTable[] = {
                                 // while moving
     {"XD", Shape::None, kMove}, // hpp:686 drift alignment, returns nothing; Extra.cpp:377-381 -> MCP:450 slews when
                                 // SUPPORT_DRIFT_ALIGNMENT == 1
-    {"XL", Shape::Hash},        // hpp:707-767 digital level, every reply ends with '#' ("0#" without USE_GYRO_LEVEL); the G and S
-                                // catch-alls (Extra.cpp handleExtraLevelLeaf) answer nothing: only the leaves below are sent
-    {"XLA#", Shape::Hash, kMove},  // OAFE level (docs/lx200-extensions.md): Level ALT run, "1#" started / "0#" refused
-    {"XLC", Shape::Hash},          // :XLC<alt># calibrate (stores offsets, moves nothing): "1#" / "0#"; :XLCD# the DEC sensor
-    {"XLD#", Shape::Hash, kMove},  // Home DEC run (the optional DEC sensor: moves DEC, sets DEC home)
-    {"XLGS#", Shape::Hash},        // "<sensor>,<alt>,<ra>,<temp>,<run>,<result>,<decSensor>,<dec>#"
-    {"XLH#", Shape::Hash, kMove},  // Home RA run (moves RA, sets RA home)
-    {"XLR#", Shape::Hash, kMove},  // Home RA then Level ALT (the startup sequence)
+    {"XH", Shape::Hash},        // :XHC/:XHS<raSec>,<decArcSec># set home from a plate solve (OAFE, MeadeParserUi.cpp):
+                                // "<result>,<raShift>,<decShift>#", any :XH... ends with '#'. Not motion: moves the
+                                // step counters, no motor
+    {"XL", Shape::Hash},        // hpp:707-767 upstream's digital level, never built on the OAFE boards: every :XL... gets
+                                // "0#" (Extra.cpp handleExtraLevelLeaf, no USE_GYRO_LEVEL). OAFE's own level leaves
+                                // (:XLGS, :XLH, :XLA, :XLR, :XLD, :XLC) were removed in v0.19: nothing here moves
     {"XNF", Shape::Hash},       // :XNF<pos>,<m># focus to the Robin, "[S][Z]<n>#" LCD focus moves back (OAFE, MeadeParserNetwork.cpp)
     {"XNI", Shape::OneChar},    // hpp:665 "1" or "0"
     {"XNM", Shape::OneChar},    // hpp:655 "1" or "0"
@@ -131,7 +129,7 @@ constexpr Entry kTable[] = {
     {"XSX", Shape::None, kSpeed},  // Extra.cpp:269-272 -> MCP:657 setSpeed(RA), runs in manual mode (Mount.cpp:3265-3268);
                                    // 0 halts the axis dead; a STOP ramps it down (Mount::stepManualRamp). Arbiter::drop
                                    // ends a client's slew with :Qe# (RA) / :Qn# (DEC). Ignored unless :XSM1# armed it and
-                                   // no GoTo, home, park, MoveSteps or level run owns RA/DEC; each of those disarms (a new
+                                   // no GoTo, home, park or MoveSteps owns RA/DEC; each of those disarms (a new
                                    // :XSM1# is needed, core::ManualSlewGate)
     {"XSY", Shape::None, kSpeed},  // Extra.cpp:274-277 -> MCP:661 setSpeed(DEC), as XSX
     {"XU", Shape::Hash},        // :XU# UI state; MeadeParserUi.cpp: any :XU... ends with '#' (docs/lx200-extensions.md)

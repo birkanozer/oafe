@@ -115,16 +115,19 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-11-29 The phone astronomy is the project's own `app/astro.js` (Sun, Moon, planets); no astronomy-engine.
 - 2026-11-30 Phones link over WiFi only. Own WiFi (LCD Settings > Network, read by the Link over `:XNG`) defaults to On:
   the Link's own access point stays up and it auto-joins the strongest saved network (-80 dBm or better) while nobody
-  is on the access point, never searching or joining with a phone connected. Auto (own access point only when no saved
-  network appears within ~20 s) and Off stay selectable.
+  is on the access point, never searching or joining with a phone connected. Auto and Off stay selectable. Auto is
+  hotspot first (changed 2026-12-03): saved networks at boot, the own access point only when none links within ~20 s;
+  it keeps searching about once a minute (phone on it or not) and goes down once a saved network has held ~20 s with the
+  mount at rest and no session, download or update; it comes back ~20 s after the link is lost.
 - 2026-11-30 Link updates take only images signed with the release key (Ed25519, version signed with the image, key
   outside the repo in `~/.oae-keys/`, never committed): downloaded by the Link from the GitHub release over a joined
   hotspot, or uploaded as `.bin` + `.sig`. An image not newer than the Link needs an explicit downgrade confirm. No
   eFuse anti-rollback (irreversible).
-- 2026-11-30 No microswitches. An MPU-6050 on the RA housing (turns with RA, I2C PB6/PB7) homes RA by gravity and
-  auto-levels ALT to |latitude| (accelerometer only, calibrated once with a typed polar-axis elevation at the RA home
-  mark); DEC homes by hand, or by an optional second MPU-6050 on DEC (0x69); limits are software limits. The startup
-  runs RA home first, then ALT. No built-in object list on the Drive.
+- 2026-11-30 No microswitches; limits are software limits. No built-in object list on the Drive.
+- 2026-12-03 No level sensor (the MPU-6050 level of 2026-11-30 is removed): home is set at the OAE marks by eye
+  (Adjust > Set home), then refined by plate solving: Solve & Sync for RA/DEC, polar alignment (Correct ALT/AZ, the
+  automatic loop) for ALT/AZ, and Set home from solve (`:XHC`/`:XHS`, tracking on, northern sites, after polar
+  alignment) moves the RA/DEC home step position. Retired settings rows keep their id and store slot, never reused.
 - 2026-11-30 The phone page is phone-first: a bottom tab bar reaches every page and STOP is docked above it on all of them
   (above the iOS keyboard too).
 - 2026-11-30 Star data (Tycho-2 `stars.bin`, the alignment stars, the catalog) lives on the ESP32's SD card and in the phone
@@ -166,10 +169,10 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   only release-signed images; custom builds and the first loader install stay on the ST-Link. Boards with a vendor SD
   bootloader (SKR Mini E3, Robin Nano V3) do not use it.
 - 2026-12-01 Board profile (pins, MCU, driver objects, LCD hardware) stays compile-time, one official image per supported
-  board; the user's setup (motors, steps, limits, start tracking, knob, MPU-6050 use, LCD language) is settings rows
+  board; the user's setup (motors, steps, limits, start tracking, knob, LCD language) is settings rows
   stored on the board, never overwritten by an update (compile-time values are first-boot defaults). Official images
   carry all five LCD languages. A custom build (no `OAFE_RELEASE`) gets no WiFi updates on either board: update it with
-  the installer (USB, ST-Link). The MPU-6050 is an optional add-on: absent or switched off, nothing faults.
+  the installer (USB, ST-Link).
 - 2026-12-01 The Link has a USB console (native USB CDC, loop task, same gates as the page) for a home PC with only the
   Link's USB in; then the camera module's Mini-360 must be disconnected first (wiki Advanced Usage). No automatic
   protection circuit.

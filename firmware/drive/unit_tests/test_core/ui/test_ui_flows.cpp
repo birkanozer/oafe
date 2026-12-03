@@ -1057,23 +1057,24 @@ TEST(UiFlowsTest, SettingsBlockRoundTrip)
         EXPECT_EQ(s.get(static_cast<SettingId>(i)), r.get(static_cast<SettingId>(i))) << int(i);
 }
 
-TEST(UiFlowsTest, LevelRowsRoundTripWide)
+// The retired level rows keep their values in the block (a board updated from v0.18 stores the same bytes).
+TEST(UiFlowsTest, RetiredRowsRoundTripWide)
 {
     UiSettings s;
-    s.set(SettingId::LevelAltOfs, -1999);
-    s.set(SettingId::LevelRaZero, 1800);
-    s.set(SettingId::LevelTol, 25);
+    s.set(SettingId::RetiredLvlAlt, -1999);
+    s.set(SettingId::RetiredLvlRa, 1800);
+    s.set(SettingId::RetiredLvlTol, 25);
     uint8_t b[UiSettings::kStoreBytes];
     s.save(b);
     UiSettings r;
     ASSERT_TRUE(r.load(b));
-    EXPECT_EQ(-1999, r.get(SettingId::LevelAltOfs));
-    EXPECT_EQ(1800, r.get(SettingId::LevelRaZero));
-    EXPECT_EQ(25, r.get(SettingId::LevelTol));
-    b[1 + 2 * static_cast<uint8_t>(SettingId::LevelTol)] = 0xE8;  // 1000: out of range, default
-    b[2 + 2 * static_cast<uint8_t>(SettingId::LevelTol)] = 0x03;
+    EXPECT_EQ(-1999, r.get(SettingId::RetiredLvlAlt));
+    EXPECT_EQ(1800, r.get(SettingId::RetiredLvlRa));
+    EXPECT_EQ(25, r.get(SettingId::RetiredLvlTol));
+    b[1 + 2 * static_cast<uint8_t>(SettingId::RetiredLvlTol)] = 0xE8;  // 1000: out of range, default
+    b[2 + 2 * static_cast<uint8_t>(SettingId::RetiredLvlTol)] = 0x03;
     ASSERT_TRUE(r.load(b));
-    EXPECT_EQ(10, r.get(SettingId::LevelTol));
+    EXPECT_EQ(10, r.get(SettingId::RetiredLvlTol));
 }
 
 // Blocks stored before the level rows (one byte per row) keep their five values; the new rows start at their defaults.
@@ -1090,45 +1091,85 @@ TEST(UiFlowsTest, OlderNarrowBlocksStillLoad)
     EXPECT_EQ(0, r.get(SettingId::Beep));
     EXPECT_EQ(2, r.get(SettingId::Supply));
     EXPECT_EQ(2, r.get(SettingId::OwnWifi));
-    for (SettingId id : {SettingId::LevelAltOfs, SettingId::LevelRaZero, SettingId::LevelTol})
+    for (SettingId id : {SettingId::RetiredLvlAlt, SettingId::RetiredLvlRa, SettingId::RetiredLvlTol})
         EXPECT_EQ(d.get(id), r.get(id));
     b[0] = UiSettings::kLegacyMarker;  // before Auto: Supply 0..3 loads as 1..4
     ASSERT_TRUE(r.load(b));
     EXPECT_EQ(3, r.get(SettingId::Supply));
     EXPECT_EQ(-5, r.get(SettingId::MinAlt));
-    EXPECT_EQ(d.get(SettingId::LevelTol), r.get(SettingId::LevelTol));
+    EXPECT_EQ(d.get(SettingId::RetiredLvlTol), r.get(SettingId::RetiredLvlTol));
 }
 
-// The flags byte after the rows: only 1 means calibrated. Wide blocks from before it (0xA3) keep the old rule (either
-// offset non-zero), so a mount calibrated then stays unlocked.
-TEST(UiFlowsTest, LevelCalibratedFlagRoundTripsAndMigrates)
+// v0.19 retired the MPU-6050 level: a stored block with the level rows set and either calibration flag (0xA7, and the
+// older 0xA5 / 0xA4 / 0xA3 layouts, whose flags followed the level rows) loads every other row unchanged; the flags byte
+// is no longer read and is written 0.
+TEST(UiFlowsTest, OldStoreWithLevelRowsLoadsEveryOtherRow)
 {
     UiSettings s;
-    EXPECT_FALSE(s.levelCalibrated());
-    s.setLevelCalibrated(true);
+    s.set(SettingId::Language, 1);
+    s.set(SettingId::MinAlt, -7);
+    s.set(SettingId::OwnWifi, 2);
+    s.set(SettingId::RetiredLvlAlt, -1234);
+    s.set(SettingId::RetiredLvlRa, 321);
+    s.set(SettingId::RetiredLvlTol, 25);
+    s.set(SettingId::RaSteps, 9000);
+    s.set(SettingId::AltAccel, 1000);
+    s.set(SettingId::RetiredLvlDec, 77);
+    s.set(SettingId::RaBacklash, 120);
+    s.set(SettingId::RaLimitL, 450);
+    s.set(SettingId::KnobInvert, 0);
+    s.set(SettingId::RetiredMpu, 0);
     uint8_t b[UiSettings::kStoreBytes];
     s.save(b);
-    EXPECT_EQ(1, b[UiSettings::kFlagsByte]);
-    UiSettings r;
-    ASSERT_TRUE(r.load(b));
-    EXPECT_TRUE(r.levelCalibrated());
-    b[UiSettings::kFlagsByte] = 0xFF;  // a blank byte is not a flag
-    ASSERT_TRUE(r.load(b));
-    EXPECT_FALSE(r.levelCalibrated());
+    EXPECT_EQ(0, b[UiSettings::kFlagsByte]);
+    for (uint8_t flags : {uint8_t(1), uint8_t(2), uint8_t(3), uint8_t(0xFF)})
+    {
+        b[UiSettings::kFlagsByte] = flags;  // as v0.17 / v0.18 wrote it after a Calibrate
+        UiSettings r;
+        ASSERT_TRUE(r.load(b));
+        for (uint8_t i = 0; i < static_cast<uint8_t>(SettingId::Count); ++i)
+            EXPECT_EQ(s.get(static_cast<SettingId>(i)), r.get(static_cast<SettingId>(i))) << int(flags) << " row " << int(i);
+    }
+    // Older layouts: the rows they held (up to the level rows, or up to lvldec), the flags byte right after them.
+    UiSettings d;
+    for (uint8_t marker : {UiSettings::kDecZeroMarker, UiSettings::kFlagsMarker, UiSettings::kWideMarker})
+    {
+        const uint8_t rows = marker == UiSettings::kDecZeroMarker ? UiSettings::kDecZeroRows : UiSettings::kLevelRows;
+        uint8_t old[UiSettings::kStoreBytes];
+        memset(old, 0xFF, sizeof old);
+        memcpy(old, b, 1 + 2 * rows);
+        old[0] = marker;
+        old[1 + 2 * rows] = 3;  // both calibration flags
+        UiSettings r;
+        ASSERT_TRUE(r.load(old)) << int(marker);
+        for (uint8_t i = 0; i < static_cast<uint8_t>(SettingId::Count); ++i)
+        {
+            const auto id = static_cast<SettingId>(i);
+            EXPECT_EQ(i < rows ? s.get(id) : d.get(id), r.get(id)) << int(marker) << " row " << int(i);
+        }
+    }
+}
 
-    UiSettings w;  // an 0xA3 block: same rows, no flags byte
-    w.set(SettingId::LevelRaZero, -12);
-    w.save(b);
-    b[0] = UiSettings::kWideMarker;
-    b[UiSettings::kFlagsByte] = 0xFF;  // never written by the old layout
-    ASSERT_TRUE(r.load(b));
-    EXPECT_EQ(-12, r.get(SettingId::LevelRaZero));
-    EXPECT_TRUE(r.levelCalibrated());
-    UiSettings z;
-    z.save(b);
-    b[0] = UiSettings::kWideMarker;
-    ASSERT_TRUE(r.load(b));
-    EXPECT_FALSE(r.levelCalibrated());  // both offsets 0: never calibrated under the old rule
+// A literal block as v0.18 stored it (0xA7: rows 0..38 two bytes each low first, the flags byte 79 at 3 = level and DEC
+// calibrated, the row count 48 at byte 80, rows 39..47): independent of today's save(). Every row loads with its value,
+// the retired ones included (they keep their place and range).
+TEST(UiFlowsTest, LiteralV018BlockLoads)
+{
+    const int16_t want[48] = {0, -7, 0, 2, 2, -1234, 321, 25, 9000, 500, 40, 1, 1, 1100, 5000, 2100, 600, 45, 1, 0, 1200, 5500, 150, 25, 1, 1, 6000, 3000, 140, 20, 0, 1, 3000, 1500, 77, 120, 80, 500, 600, 450, 650, 600, 650, 120, 110, 1, 0, 1};
+    const uint8_t v018[99] = {
+        0xA7, 0x00, 0x00, 0xF9, 0xFF, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x2E, 0xFB, 0x41, 0x01, 0x19,
+        0x00, 0x28, 0x23, 0xF4, 0x01, 0x28, 0x00, 0x01, 0x00, 0x01, 0x00, 0x4C, 0x04, 0x88, 0x13, 0x34,
+        0x08, 0x58, 0x02, 0x2D, 0x00, 0x01, 0x00, 0x00, 0x00, 0xB0, 0x04, 0x7C, 0x15, 0x96, 0x00, 0x19,
+        0x00, 0x01, 0x00, 0x01, 0x00, 0x70, 0x17, 0xB8, 0x0B, 0x8C, 0x00, 0x14, 0x00, 0x00, 0x00, 0x01,
+        0x00, 0xB8, 0x0B, 0xDC, 0x05, 0x4D, 0x00, 0x78, 0x00, 0x50, 0x00, 0xF4, 0x01, 0x58, 0x02, 0x03,
+        0x30, 0xC2, 0x01, 0x8A, 0x02, 0x58, 0x02, 0x8A, 0x02, 0x78, 0x00, 0x6E, 0x00, 0x01, 0x00, 0x00,
+        0x00, 0x01, 0x00,
+    };
+    UiSettings r;
+    ASSERT_TRUE(r.load(v018));
+    EXPECT_FALSE(UiSettings::needsMigration(v018));
+    for (uint8_t i = 0; i < 48; ++i)
+        EXPECT_EQ(want[i], r.get(static_cast<SettingId>(i))) << "row " << int(i);
 }
 
 namespace {
@@ -1152,7 +1193,7 @@ bool sameSettings(const UiSettings &a, const UiSettings &b)
     for (uint8_t i = 0; i < static_cast<uint8_t>(SettingId::Count); ++i)
         if (a.get(static_cast<SettingId>(i)) != b.get(static_cast<SettingId>(i)))
             return false;
-    return a.levelCalibrated() == b.levelCalibrated();
+    return true;
 }
 
 }  // namespace
@@ -1176,15 +1217,14 @@ TEST(UiFlowsTest, LayoutMigrationIsPowerCutSafe)
         {
             UiSettings w;
             w.set(SettingId::MinAlt, 7);
-            w.set(SettingId::LevelAltOfs, 300);
+            w.set(SettingId::RetiredLvlAlt, 300);
             w.save(old);
             old[0] = UiSettings::kWideMarker;
         }
         ASSERT_TRUE(before.load(old));
         UiSettings after = before;
         after.set(SettingId::Beep, 1 - after.get(SettingId::Beep));
-        after.set(SettingId::LevelTol, 33);
-        after.setLevelCalibrated(true);
+        after.set(SettingId::RetiredLvlTol, 33);
         uint8_t next[UiSettings::kStoreBytes];
         after.save(next);
         for (int cut = 0; cut <= UiSettings::kStoreBytes + 1; ++cut)
@@ -1218,11 +1258,6 @@ void a6Block(const UiSettings &s, uint8_t *out)
     out[0] = UiSettings::kA6Marker;
 }
 
-bool sameAll(const UiSettings &a, const UiSettings &b)
-{
-    return sameSettings(a, b) && a.decCalibrated() == b.decCalibrated();
-}
-
 }  // namespace
 
 TEST(UiFlowsTest, SettingsBlockLayout)
@@ -1238,24 +1273,22 @@ TEST(UiFlowsTest, SettingsBlockLayout)
     EXPECT_EQ(static_cast<int>(SettingId::Count), b[UiSettings::kCountByte]);
 }
 
-// Boards in the field keep every saved value and both flags across the 0xA6 -> 0xA7 change.
+// Boards in the field keep every saved value across the 0xA6 -> 0xA7 change.
 TEST(UiFlowsTest, A6BlockLoadsAndMigrates)
 {
     UiSettings s;
     s.set(SettingId::Language, 1);
     s.set(SettingId::MinAlt, -7);
-    s.set(SettingId::LevelAltOfs, -1234);
-    s.set(SettingId::LevelDecZero, 77);
+    s.set(SettingId::RetiredLvlAlt, -1234);
+    s.set(SettingId::RetiredLvlDec, 77);
     s.set(SettingId::RaCurrent, 500);
     s.set(SettingId::AltBacklash, 4321);
-    s.setLevelCalibrated(true);
-    s.setDecCalibrated(true);
     uint8_t old[UiSettings::kStoreBytes];
     a6Block(s, old);
     EXPECT_TRUE(UiSettings::needsMigration(old));
     UiSettings r;
     ASSERT_TRUE(r.load(old));
-    EXPECT_TRUE(sameAll(r, s));
+    EXPECT_TRUE(sameSettings(r, s));
     uint8_t next[UiSettings::kStoreBytes];
     r.save(next);
     EXPECT_FALSE(UiSettings::needsMigration(next));
@@ -1269,14 +1302,13 @@ TEST(UiFlowsTest, A6BlockLoadsAndMigrates)
         st.write(next);
         UiSettings got;
         ASSERT_TRUE(got.load(st.mem)) << cut;
-        EXPECT_TRUE(sameAll(got, s)) << cut;
+        EXPECT_TRUE(sameSettings(got, s)) << cut;
     }
     // A user change written over an 0xA6 block, cut anywhere: per row the old value or the new one (or, cut between a
     // row's two bytes, whatever the range check makes of it: as for any store of a changed value).
     UiSettings after = s;
     after.set(SettingId::MinAlt, 12);
     after.set(SettingId::DecBacklash, 99);
-    after.setDecCalibrated(false);
     after.save(next);
     for (int cut = 0; cut <= UiSettings::kStoreBytes + 1; ++cut)
     {
@@ -1308,7 +1340,7 @@ TEST(UiFlowsTest, A7RowCountBounds)
         b[UiSettings::kCountByte] = count;
         UiSettings r;
         ASSERT_TRUE(r.load(b)) << int(count);
-        EXPECT_TRUE(sameAll(r, s)) << int(count);
+        EXPECT_TRUE(sameSettings(r, s)) << int(count);
     }
     for (uint8_t m : {uint8_t(0x00), uint8_t(0xFF), UiSettings::kStoreMarker})
     {

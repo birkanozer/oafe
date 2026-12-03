@@ -9,7 +9,7 @@ Drive an **OpenAstroExplorer (OAE)** mount from an **MKS Robin E3 v1.1** board a
 entirely from a phone over **WiFi**, with no internet required:
 
 - manual jog and automatic GoTo to celestial objects, respecting the mount's mechanical limits;
-- a guided startup sequence (phone time + GPS → RA home and ALT level by an MPU-6050 on the RA axis → ready to track);
+- a guided startup sequence (phone time + GPS → home set at the OAE marks, refined by plate solving → ready to track);
 - every motor / gear / driver parameter editable from the phone and persisted on the board;
 - optional plane tracking (experimental, disabled for now) from free ADS-B data when the Link has internet (a joined hotspot);
 - optional Stellarium Mobile PLUS / desktop control.
@@ -19,7 +19,7 @@ browser, no native app. **Both phones link over WiFi** (no Bluetooth): the ESP32
 phone's own hotspot** as a WiFi client, so the phone keeps its cellular internet. When no hotspot
 shows up within ~20 s (an iPhone hotspot may refuse joins without cellular signal), the ESP32 starts
 **its own access point** and the phone joins it, without internet (Own WiFi **On** by default: always
-the access point; **Auto** tries the hotspot first, **Off** never starts it; set on the LCD).
+the access point; **Auto** tries the hotspot first and drops the access point once one has stayed linked (~20 s, mount at rest, no session, download or update), **Off** never starts it; set on the LCD).
 
 Non-goals (for now): ASCOM/INDI drivers of our own (OAT's LX200 over USB already works with
 them), blind plate solving, autoguiding, a native iOS/Android app.
@@ -39,7 +39,6 @@ them), blind plate solving, autoguiding, a native iOS/Android app.
  ephemerides, RA/Dec↔Az/Alt,                                        │
  GPS + time,                                                        ├ ULN2003 A (PB13/PB14/PB15/PA15) → unused
  settings UI (EN/TR)                                                ├ ULN2003 B (PA7/PC4/PC5/PC10) → Focus fallback (now in the camera module)
-                                                                    ├ MPU-6050 on the RA housing (I²C, level + RA home)
                                                                     ├ stock Ender 3 LCD (ST7920, knob, buzzer)
                                                                     │   on the "Ender-3 EXP1" header
                                                                     ├ AT24C32 I²C EEPROM (settings)
@@ -97,7 +96,7 @@ Upgrade work (later slices):
   A counted step that only crossed the dead band becomes debt, taken off the counter once that motor stands still, so
   any run (jog, manual slew, a STOP half way through the take-up, the driver check) ends with the counter on the axis'
   real position; DEC guide steps move the slack only (they never reach the DEC position, as upstream). Positional moves
-  (GoTo, home, park, `:MX` step moves and the LCD's Adjust, level runs, AZ/ALT `:MAZ`/`:MAL`/`:MAAH`, the jog targets)
+  (GoTo, home, park, `:MX` step moves and the LCD's Adjust, AZ/ALT `:MAZ`/`:MAL`/`:MAAH`, the jog targets)
   aim past their target by the take-up they cross (after the DEC limit clamp), so they stop on it. On an arrival that
   resumes tracking with RA against the tracking direction, RA first takes up its slack at slew speed (it shows as
   slewing for that moment), so tracking turns the axis from its first step; tracking switched on by hand after such a
@@ -114,7 +113,7 @@ Upgrade work (later slices):
 - **ULN2003 driver type** (AccelStepper `HALF4WIRE`) alongside TMC2209, selectable per axis. The
   focuser already uses it at compile time (`DRIVER_TYPE_ULN2003`, Robin E3 focus only). Since 2026-11-26 the
   focus ULN2003 lives in the camera module and the ESP32 drives it (section 6); this Drive focus is the fallback.
-- **Level and RA home by an MPU-6050** (decision 2026-11-30, no microswitches): see §4a.
+- **Home by eye, refined by plate solving** (no microswitches, no level sensor since v0.19): see §4a.
 
 ## 3a. Onboard screen (stock Ender 3 LCD)
 
@@ -158,17 +157,17 @@ logic lives in `src/core/ui/` (host-tested); the STM32 glue is in `src/adapters/
     lists from it; formats in [lx200-extensions.md](lx200-extensions.md).
 - **Settings**: Setup (date, time, UTC offset, latitude, a read-only Polar alt = |latitude|, longitude),
   language (one of the two LCD languages picked at build: `OAFE_LCD_LANG1/2`, en, tr, fr, de, es; no row with one),
-  minimum altitude, beep, supply voltage (12, 15, 20 or 24 V), Network (Own WiFi), Drivers, Level
-  (§4a: readout, Home+level, Level ALT, Home RA, Calibrate, Tolerance, the two offsets) and Motors (one page per motor:
+  minimum altitude, beep, supply voltage (12, 15, 20 or 24 V), Network (Own WiFi), Drivers and Motors (one page per motor:
   steps, current, hold, mode, invert, speed, acceleration; a click cycles a choice or edits a number: turn, click saves,
   long press cancels; locked unless the mount is idle). The rows
   come from one settings table the phone reads too (`:XC`). They are kept across power cycles in the EEPROM
   store (written on change only; at boot only once, to move an older block to the current layout).
 - **LCD settings block** (`EEPROMStore::UI_SETTINGS_ADDR` 74, up to 182 bytes = addresses 74..255, the most a `uint8_t`
   address reaches; the AT24C32 or the 2 KB flash emulation page, both far larger). OAT's own items keep 0..73. Layout
-  `0xA7` (`core::UiSettings::save`): byte 0 marker; 1..78 rows 0..38, two bytes each, low byte first; 79 flags (bit 0
-  level calibrated, bit 1 DEC calibrated); 80 the number of rows stored; 81.. rows 39 on, two bytes each. 99 bytes
-  today (48 rows: 39..47 are the user's setup rows, RA/DEC limits and the System page), 83 free (41 more rows). These rows are never reset by an update: a row appended later needs no new marker: a block with fewer rows loads the rest at
+  `0xA7` (`core::UiSettings::save`): byte 0 marker; 1..78 rows 0..38, two bytes each, low byte first; 79 flags (was bit 0
+  level calibrated, bit 1 DEC calibrated: written 0, no longer read); 80 the number of rows stored; 81.. rows 39 on, two bytes each. 99 bytes
+  today (48 rows: 39..47 are the user's setup rows, RA/DEC limits and the System page; 5, 6, 7, 34 and 47 are the retired
+  level rows, kept in place so every other row loads after an update from v0.18), 83 free (41 more rows). These rows are never reset by an update: a row appended later needs no new marker: a block with fewer rows loads the rest at
   their defaults, a newer firmware's longer block loads the rows this one knows. Bytes 0..79 are the old `0xA6`
   block, so the migration writes byte 80 and the marker and a power cut at any point leaves a valid `0xA6` or
   `0xA7` block with the saved values; older markers (`0xA1`..`0xA5`) still load and are written back once, marker
@@ -193,43 +192,28 @@ command shows up on both.
 - The firmware refuses a GoTo, from the screen or LX200 `:MS#`, without date and time set since boot, under a
   driver fault, within 15° of the Sun or below the minimum altitude ([lx200-extensions.md](lx200-extensions.md)).
 
-## 4a. Level and RA home (MPU-6050 on the RA axis)
+## 4a. Home
 
-An MPU-6050 sits on the RA housing that turns with RA (it carries the DEC axis), its z axis along the polar axis as
-well as the mount allows; I²C PB6/PB7, shared with the AT24C32 ([wiring.md](wiring.md)). Accelerometer only (the gyro
-is unused): with g the gravity vector in the sensor frame, the polar-axis elevation is ALT = asin(|g_z|/|g|) whatever
-the RA angle, and the RA angle about the polar axis is atan2(g_x, g_y) plus the RA zero. The RA angle is refused above
-80° ALT (the part of g across the axis falls below 0.17 g). Expect 0.1-0.3° after calibration (offset drift with
-temperature): good for levelling and homing, not for tracking. Pure code: `firmware/drive/src/core/Level.*` (host-tested);
-glue: `adapters/LevelAdapter` (25 ms reads, 16-sample averages, re-probe every 5 s while missing).
+No microswitches and no level sensor (the MPU-6050 level of v0.12-v0.18 was removed in v0.19). Home is set at the OAE
+marks by eye: RA with the counterweight down, DEC with the tube along the polar axis (LCD Adjust > Set home, the
+phone's Align > Home, `:SHP#`); the step counters are zeroed there and the RA software limits and the meridian
+flip count from it. Plate solving then refines the pointing: Solve & Sync for RA/DEC (an OAT sync offset), polar
+alignment (Correct ALT/AZ, the automatic loop) for ALT/AZ. ALT and AZ are set by the knobs or their motors.
 
-- **Calibrate** (once, again after the first auto-level): RA at the OAE home mark (counterweight down), the polar-axis
-  elevation measured another way (inclinometer, phone level app) near the site latitude and typed in. The ALT offset
-  makes the reading show that angle, the RA zero makes it read 0. A typed angle beats the two-position method (RA 0
-  and 180°): turning about the polar axis leaves g_z unchanged, so averaging cannot remove the accelerometer's own z
-  offset (up to ~80 mg, several degrees of ALT), and the OAE RA may not reach 180°. The offset is exact at RA home and
-  near the ALT where it was typed. Stored as settings rows (`lvlalt`, `lvlra`, `lvltol`, group L), so the LCD and the
-  phone both show them.
-- Runs are refused until a calibration is stored (both offsets still 0). Home RA is bounded only by the 120° cap and
-  STOP: the RA software limits count from a home that is not set yet.
-- **Home RA**: RA moves until the sensor's RA angle is 0 (within the tolerance), then RA home is set there the same way
-  as the LCD's Set RA home.
-- **Home DEC (optional second MPU-6050 at 0x69 on the DEC body, z along the DEC axis)**: the same angle maths about the
-  DEC axis. With RA at home the DEC axis lies in the meridian plane, so gravity across it keeps its direction whatever
-  the polar-axis elevation: the reading does not change with ALT, and DEC home (the tube along the polar axis) holds
-  before and after Level ALT. Off RA home it errs by about the RA error x cot(latitude) (1.15x at 41 deg), so Home DEC
-  needs RA within 1 deg of home. Calibrate DEC once: after Home RA, point at the pole by eye, Calibrate DEC (stores
-  `lvldec`). DEC then moves until the sensor reads 0 and DEC home is set there, as the LCD's Set DEC home. Without the
-  sensor (or uncalibrated) DEC homes by hand as before.
-- **Level ALT**: ALT moves until the polar-axis elevation equals |latitude| (the site from the phone or typed), within
-  the tolerance (default 0.10°). Needs RA within 5° of home (Home RA first).
-- **The loop** (both): only from idle with no driver fault; settle 1 s, a fresh average, move by the error (the first
-  move a short probe: RA 3°, ALT 0.5°; then at most 30° RA or 2° ALT), check the sensor followed (gain 0.3..3; a
-  reversed first move flips the direction once), repeat. At most 16 moves, each with a timeout from its length and
-  speed (ALT is about 19 s per degree), a reading must arrive within 3 s, ALT goes at most 15° and RA at most 120°. STOP
-  from any source (LCD, `:Q#`, phone) ends it, and so does anything else moving the mount; a run shows as Homing
-  (`:XU` state 5). No sensor: the readout says so and the runs refuse; boot and motion are unaffected.
-- LX200: `:XLGS#`, `:XLC<alt>#`, `:XLCD#`, `:XLH#`, `:XLA#`, `:XLD#`, `:XLR#` ([lx200-extensions.md](lx200-extensions.md)).
+**Set home from solve** (Align > Solve & sync, `:XHC`/`:XHS`, [lx200-extensions.md](lx200-extensions.md)): a Sync shifts only
+the sky reference, so the limits and the flip would keep counting from the home set by eye. After a solve near home the
+Drive moves the RA and DEC step counters instead (`core/HomeFix`, host-tested): with the sky reference at its home
+value (DEC 0; RA = LST + 6 h - tracked hours, what the mechanical home faces now) the counters become what the mount's
+own model (`currentRA`/`currentDEC` and the Sync's DEC rule) needs to show the solved position, so home = current
+position - solved offset. "Near home": both axes within 30° of home by the counters (a steps-per-degree error adds
+little), the solve at least 15° from the pole (at home the tube points at the pole, where the frame's centre does not
+show the RA angle and the polar alignment error would land in the RA home: move DEC 15-30° off home first), the
+correction at most 5° per axis (more is a bad solve or the other side of the pole), DEC turned the way GoTos turn it
+(north: the DEC counter up; on the other side upstream's `currentRA` (+12 h below home) and its GoTo maths disagree, and
+in the south on both sides, so it is refused there: a host test checks that a GoTo to the solve after the fix asks for
+the new counters), and only while the mount tracks (the solve was exposed a while before `:XHS`; the tracked hours
+cancel the sky's turn meanwhile, idle nothing would). Use it after fine polar alignment: the polar error, scaled by
+1/sin(15-30°), would otherwise land in the RA home. It counts as a Sync.
 
 ## 5. Startup sequence
 
@@ -237,14 +221,10 @@ glue: `adapters/LevelAdapter` (25 ms reads, 16-sample averages, re-probe every 5
 2. Phone connects over WiFi → sends UTC time, date, UTC offset, latitude, longitude, altitude
    (from phone GPS + clock); or typed on the LCD. With no phone, a Link on a hotspot with internet sets the date
    and time from SNTP (§6 "Time sources"); the site stays the last one stored.
-3. **Home + level** (LCD Settings > Level, phone Setup, LX200 `:XLR#`; skippable, every step also alone): RA home by
-   the MPU-6050, then DEC home by the optional DEC sensor (when calibrated), then ALT to |latitude| (§4a). RA first
-   because the ALT calibration and the DEC reading hold at RA home. Without the sensor the step refuses and the user
-   homes by hand.
-4. Without the DEC sensor, DEC home by hand (DEC at the pole, Set DEC home); AZ stays manual (no magnetometer near steel
-   and motors).
-5. Track here / GoTo. The phone's **Easy start** (Main menu) walks steps 3 and 5: it offers Home + level when the
-   sensor reads the mount away from home or level, then aligns on one star and checks on a second (§7 "Alignment").
+3. **Home** at the OAE marks by eye (§4a): RA counterweight down, DEC along the polar axis, Set home; ALT to |latitude|
+   and AZ by the knobs (polar alignment refines both later).
+4. Track here / GoTo. The phone's **Easy start** (Align tab) aligns on one star and checks on a second (§7
+   "Alignment").
 
 ## 6. OAFE Link (ESP32, `firmware/link/`)
 
@@ -261,21 +241,22 @@ share (below):
   found; a lost link starts a new round. Scans wait while the mount is busy (a client command or motion in
   the last 5 s) and are aborted when a motion command goes out (not for reads). Own WiFi is **On** by
   default: it always runs the access point; with **Auto** it starts it only when no hotspot shows up within
-  ~20 s, **Off** never does. Both phones are served the same way (`core/WifiPolicy`: `WifiPolicy`, `JoinCycle`).
+  ~20 s and stops it again once one has stayed linked for ~20 s with the mount at rest and no session, download, catalog build or update running, **Off** never starts it. Both phones are served the same way (`core/WifiPolicy`: `WifiPolicy`, `JoinCycle`).
   - *Access point down* (Off, Auto before its fallback): the station is the only way in. Saved hotspots in
     list order (the priority), rounds every 10 s while nothing is joined, at once at boot, after a lost link
     or a list edit.
-  - *Access point up: auto-join* (On, Auto after its fallback; the access point stays up, AP+STA). A join
+  - *Access point up: auto-join* (On, Auto after its fallback; AP+STA until a join; On keeps the access point, Auto stops it). A join
     moves the access point to the station's channel and a scan takes the radio off its channel for up to
     100 ms at a time, so nothing scans while the mount moves (the Drive's own `:XU` state or a motion command in
     the last 5 s) and nothing scans or joins while the
-    access point has a client, and a client arriving aborts a running scan or try (not a failure). The first
+    access point has a client, and a client arriving aborts a running scan or try (not a failure); **Auto's** fallback
+    access point is the exception (a join ends it, so clients hold nothing: the phone rejoins through the hotspot). The first
     scan runs 10 s after the access point comes up or its last client leaves, then every 60 s
     (`kAutoJoinFirstMs`, `kAutoJoinScanMs`); a lost link or a list edit skips the gap. The saved hotspots
     seen at -80 dBm or stronger are tried strongest first, the list order breaking ties (`kAutoJoinMinRssi`);
     a hotspot whose join timed out 3 times in a row is skipped for 10 min after its last failure
     (`kAutoJoinMaxFails`, `kAutoJoinBackoffMs`; a list edit clears it). Once joined nothing scans (no
-    roaming). A hotspot added from a phone on the access point is joined only after that phone leaves.
+    roaming). With On, a hotspot added from a phone on the access point is joined only after that phone leaves.
   - `GET /api/info` carries the station: `sta` (SSID), `staIp`, `staRssi` (0 when not joined) and `join`
     (`idle`, `scanning`, `joining`); the Network page shows it as the hotspot link. `planes`: the plane feature is
     built in (`cfg::kPlanesOn`; off for now).
@@ -356,14 +337,27 @@ share (below):
     never touches the page's phase or error) on each new hotspot connection and then every 6 h while joined; a failed
     check is tried again after 10 min, a busy outbound slot after 30 s (`core/UpdateApi` `OnlineTimer`). It never
     installs. `GET /api/info` carries `"newer":"vX.Y.Z"` (else `""`), so the page shows a banner and a dot on
-    Settings > Update.
+    Settings > Update. It also carries `"driveOld"`: the Drive (its `:XNV#`) is older than this Link or than that
+    latest release, so the banner ("Drive firmware update available") stays after a Link-only update or an upload
+    until both match.
+  - *Update all.* One job of the Link (`hw/RobinUpdate` `Job::All`; the page's **Update all**, `POST
+    /api/robin/update {"install":"all"}`, the console's `update all`) takes both parts to the channel's latest release,
+    the Drive first. Both images are downloaded and checked before anything changes: the Drive image first (PSRAM,
+    then `/OAFE/FIRMWARE`), then the Link image streamed into the inactive OTA slot, signed but not selected
+    (`net/Update` `stage`: the Update library still holds its first 16 bytes, so it is not bootable; staged last so its
+    4 KB internal sector buffer is not held through the Drive's TLS sessions). Then the Drive install (settings backup,
+    loader, until `:XNV#` reports the new version), then `update::select()` selects the slot and the Link restarts
+    once the mount is quiet. A part already on the release is skipped (`core/RobinFw` `allPlan`); one ahead of it
+    goes back only with `downgrade`. Any failure before the restart drops the staged image: the Link stays as it was
+    and the Drive can be retried. Mixed versions stay allowed both ways. `GET /api/robin/update` reports it as
+    `"all":{phase,step,steps,name,percent,link,drive,error}` (steps `link`, `drive`, `install`, `restart`).
   - *From files (offline).* The Update form and the built-in page `/update` (a broken app page never leaves USB as
     the only way back) take both files: the body is the `.bin`, the `.sig` text goes in the query
     (`?target=app&sig=<version>:<hex>`); a request without it, or an older version without `downgrade=1`, is refused
     before the body is read.
   - *Gate.* An update (upload or GitHub install; a check is always allowed) is refused (409 `mount busy`) and its
     reboot waits while the mount is not quiet: a client command pending, a motion command in the last 5 s, the
-    Drive's `:XU` state moving (GoTo, park, home, level run, manual slew), the Link's focus or autofocus moving, or
+    Drive's `:XU` state moving (GoTo, park, home, manual slew), the Link's focus or autofocus moving, or
     an imaging session. One image at a time (409 `busy`). An upload slower than 120 s in all is dropped. A refusal
     sends its reply, then a FIN, then reads and drops at most 64 KB of the body; a big body refused late can still
     end in a reset, so the page asks `GET /api/update` (`quiet`, `current`) before it uploads and stops on its own.
@@ -461,6 +455,19 @@ share (below):
     dropped for `cfg::kSessionSettleMs` (60 s) after the RAW setup: the level above black, light and dark alike, falls
     after the setup (about 20 % in 10 s, 47 % in 54 s; hot pixels too), so early frames matched neither later ones
     nor a dark.
+  - `GET`/`POST /api/cam/darks` (`hw/Darks`, `core/Darks`): Create dark frames. `GET` -> `{"state":"idle|running|done|stopped|failed",
+    "pairs":"10x1,...","frames":10,"todo","made","skipped"[,"error"],"chk":{"seq","todo","skip","secs"}}`. `POST`:
+    `{"start":true[,"exp","gain"]}` (the list, or one pair) -> 202 | 409 busy | 503 nocam/nocard; `{"check":true[,"exp","gain"]}`
+    -> 202 and the answer in `chk` (a new `seq`: pairs without a master dark, estimated seconds; the card is read by the
+    module's own task, never the httpd task); `{"stop":true}`; `{"pairs":"10x1,20x4","frames":10}` stores the list in NVS
+    (`darkpairs`, `darkfrm`; blank pairs = the defaults). The run is an on-demand task with a 4 KB PSRAM stack (it never writes flash; it suspends itself at its end and the
+    next start deletes it with `vTaskDeleteWithCaps`), the check and the NVS save are short self-deleting tasks with an
+    internal stack, like Optics' saver, created by the request; 503 lowmem when it cannot be created, and then nothing is held) calling `session::start(chain)` for
+    each pair without a master dark (one `dark` session of `frames` frames, target `DARK`, numbered folder), under
+    `session::holdBegin()` so `busy()` stays true between pairs; any stop (`POST /api/cam/session {"stop"}`) ends the
+    pair and the run (`holdCancelled`). A dark session that ends early or is stopped is not stacked (no partial master
+    dark). `GET /api/cam/session` carries `"pair","pairs","gain"` while a run holds the camera, from the 202 on (`pair` 0 =
+    starting), so a run that fails before its first pair still reaches the page.
   - `POST /api/cam/session {"exp":s,"count":1..999,"gain":1..16,"target":"M42","time":"YYYYMMDDTHHMMSSZ","dark":bool}` -> 202
     `{"ok":true,"id":...}`; 409 busy (a session or its stacking, a capture, a format, autofocus), 503 nocam/nocard/lowmem (no room for the RAW frame),
     507 space (the frames, the stack and a 32 MB margin do not fit the card's free space; `/api/sd` `freeMB` is counted
@@ -563,7 +570,7 @@ share (below):
   - Removing an eyepiece or Barlow removes its presets and shifts the others' indices; when the active preset goes,
     the mode's first preset becomes active, or none. A camera mode change makes the new mode's first preset active (or
     none). Adding a preset while none is active (of that kind) makes it active.
-  - Switching (phone): the Status and Camera pages carry an **Optics** chip (the mode's presets with their "/px). Every
+  - Switching (phone): the Status and Camera (Advanced) pages carry an **Optics** chip (the mode's presets with their "/px). Every
     change of the active preset (the chip, Use in the preset list, the camera mode, unticking the active cell, removing
     what it rests on) re-reads `GET /api/optics` and refuses with a message while `busy`, else asks in the page's one
     confirm box ("Switch to 12.5 mm + 3x? Pixel scale 0.48"/px, plate solving and guiding use it.") and POSTs only
@@ -630,7 +637,7 @@ share (below):
     `:Mgw/e<ms>#` and `:Mgn/s<ms>#` only when the mount state is 1 (Tracking): the firmware ignores pulses while not
     tracking, and a pulse during a slew would hold the slew's steps. Not tracking ends guiding (`notracking`), no
     reply too (`norobin`). Pulses are silent motion commands: a STOP drops them from the queue.
-  - Every client STOP (`:Q...`), GoTo, park, home, jog, manual slew, step move, level run and `:MT0#` ends guiding at
+  - Every client STOP (`:Q...`), GoTo, park, home, jog, manual slew, step move and `:MT0#` ends guiding at
     submit (`Arbiter::setWatch`, `guideStopReason`; errors `stopped`, `moved`, `tracking`) and the Link's queued pulses
     go with it (`Arbiter::dropMotionOf(0)`). Moves the Link cannot see (the LCD) show up at the next `:XU#` check.
   - **`POST /api/guide`** `{"calibrate":true[,"exp":s,"gain":n]}`, `{"start":true[,"source":"loop|session","exp","gain"]}`
@@ -673,6 +680,10 @@ share (below):
     (`Arbiter::interventions`, which also drops the solve at once), or the mount's `:GR`/`:GD` re-read before the
     Sync more than `kSolveSyncMoveArcmin` from the solve's (as it was, or with RA following the sky when tracking is
     off), which covers the LCD and the Link's own GoTos.
+  - Set home from solve: `POST {"sync":true,"home":true}` is the same job with the same stale check, sending the
+    Drive's `:XHS<raSec>,<decArcSec>#` instead of the Sync triple (§4a); its refusals come back as `syncError`
+    (`homerefused`, `homefar`, `homepole`, `homebig`, `homeside`, `hometrack`, `nohome` for a Drive without it). The Align page asks `:XHC`
+    itself after each solve and offers the button only when it says the solve is near home.
   - Polar alignment: solve, turn RA by an angle (`:XCA0#` for the steps per degree, `:MXr<n>#`, `:XU#` until idle or
     tracking), solve again. The firmware checks no limit on a step move, so before it the Link reads the RA axis
     (`:GX#` RA and tracking steps, `:XGT#` tracking speed: hours from home as the firmware's own slew limits count
@@ -684,7 +695,24 @@ share (below):
     Refraction is not modelled (about 1' at 40 deg altitude): the axis is aimed at the true pole. Correct ALT
     (`{"alt":true,"run":n}`) is sent by the Link, `:MAL<arcmin>#` (positive raises, as the ALT motor's direction
     setting has it, at most 120'), once per polar result: each result counts up `polarRun`, a second Correct ALT for
-    the same one (or an older one) is refused `altused`; it drops the last solve (no Sync to it).
+    the same one (or an older one) is refused `altused`; it drops the last solve (no Sync to it). Correct AZ
+    (`{"az":true,"run":n}`, `azused`) is the same with `:MAZ<arcmin>#` (the sky error over cos latitude, as AZ-axis
+    arcmin; the sign is `kMazRightSign`, not bench-verified). Both first read `:XU#` (`nomotor` when the motor is not
+    fitted or its driver failed; `nomount` with a Drive built with `USE_LCD_UI 0`, whose `:XU#` is `#`; `moved` when a
+    client moved or stopped the mount since the POST) and wait until the motor stopped; a refusal that sent nothing
+    gives the result back. The automatic loop (`{"polar":true,"auto":true}`) needs a tracking mount (`notracking`):
+    the polar alignment, then Correct ALT + AZ and a refresh, until both errors are under 3', at most 5 rounds, or
+    stops with `diverging` when the total error grew twice in a row (`rounds` when not there after the last one).
+    Before every move a fresh `:XU#` goes through `core/Solve altAzGate`: the LCD's STOP (stopAll, tracking off) ends
+    it `stopped` wherever it came, a client's move or STOP since the start (`Arbiter::interventions`) ends it `moved`.
+  - Polar correction while guiding (opt-in `polarFix`, `core/Guide`): the DEC drift without the guider's corrections,
+    fitted over windows of 5 min and 20 frames, is the polar error's component along (s sin H, cos H) (drift method:
+    dDec/dt = -w (s E sin H + A cos H)); its size needs no hour angle. A nudge of at most 2' (and a field shift of half
+    the guider's 200 px; 20' per Link boot) goes through hw/Solve between frames only (the camera task waits): it reads
+    the Drive's LST (`:XGL#`), RA (`:GR#`) and latitude (`:Gt#`) for the hour angle at the window's middle, splits the
+    nudge into ALT and AZ and moves only while guiding runs, the mount tracks with its clock set and no client moved
+    it. RA/DEC guiding then re-centres the star (no jump rule meanwhile). The first window after a nudge must drift
+    less the same way, else the correction turns off (`diverging`). Host-tested only.
   - Memory: `POST` is refused 503 `lowmem` when the frame or the catalog does not fit; a run can still end with error
     `lowmem` (RAW init, catalog load) or `catstars` (more catalog stars in the cone than the room sized for them).
   Socket budget: lwIP has 16 sockets, all spoken for: httpd 5 + 3, :4030 4, the live view 3, and one outbound HTTPS
@@ -708,8 +736,8 @@ share (below):
     once (as a STOP), so does an axis whose manual slew (`:XSX`/`:XSY` with a speed) it set last (`:Qe#` for RA, `:Qn#`
     for DEC: the firmware ramps a manual slew down on any STOP and tracking comes back on arrival; a jog, `:hF#`, `:hP#`
     or `:MXr`/`:MXd` from anyone ends the manual slew in the firmware and the owner with it), manual mode it armed last
-    with `:XSM1#` (which stops tracking) is left with `:XSM0#` so tracking comes back (skipped and handed over while
-    another client still owns a manual slew; the Drive ignores `:XSM0#` once a GoTo, home, jog or level run disarmed it),
+    with `:XSM1#` (which stops tracking) is left with `:XSM0#` so tracking comes back if it was on before (skipped and handed over while
+    another client still owns a manual slew; the Drive ignores `:XSM0#` once a GoTo, home or jog disarmed it),
     and a focus run it started with `:F+#`/`:F-#` is halted (the motor stops, which also ends an autofocus run). A later `:Qx#`, `:Qa#`, `:FQ#` or `:Q#` from anyone clears what it stopped, so nothing is
     stopped twice; a jog still queued when the client went was never sent and needs nothing.
   - **Target hold.** `:Sr`/`:Sd` hold the target for the sender until its `:MS`/`:CM` or 2 s
@@ -743,7 +771,7 @@ share (below):
 
   Beside the `:XN` polls the Link reads the Drive's UI state `:XU#` (docs/lx200-extensions.md) every second
   (`kXuPollMs`, its own timer; 3 unanswered in a row pause it 10 s). Its `state` field is the mount's real motion:
-  Slewing, Jogging (jogs, step moves, manual slew, driver check), Parking or Homing (home, the level runs) gate
+  Slewing, Jogging (jogs, step moves, manual slew, driver check), Parking or Homing (home) gate
   phone updates, their reboot and WiFi scans (`core/XnPoller` `RobinMotion`), on top of the motion commands of the
   last 5 s (a GoTo shows one poll late) and the Link's own runs (guiding, a plane track, a plate solve or polar run;
   an imaging session, its stacking and a file download hold phone updates only). Tracking does not. No Drive, or a
@@ -895,16 +923,23 @@ The Robin E3 runs our own loader in its first 16 KB (`firmware/loader/`, `robin_
 One plain web app (HTML, CSS, ES modules), served over plain HTTP by the ESP32 from its firmware image and loaded
 from it each time ("Add to Home Screen" is only a shortcut). There is no service worker (a plain-HTTP origin
 cannot register one) and no PWA install; offline works because the app lives on the Link. No framework
-build step unless it earns its place. Pages (slice `webui-core`, they mirror the LCD, §3a): Status, Main menu (Easy start, Track
-here / Stop tracking / STOP), Point (RA/Dec editors, catalog search, confirm with Alt, Az and Sun distance, GO / SYNC),
-Adjust (axis tabs, the LCD's step lists from `:XCA`, one-step moves, a hold-to-move pad, the Link focuser and
-autofocus, Options), Camera (live view, settings, capture to SD, the optics preset chip, imaging sessions, the Guide panel: calibrate,
-start/stop, RMS and a graph) and Settings (Setup with the clock and site, Mount rows
+build step unless it earns its place. Pages (slice `webui-core`, they mirror the LCD, §3a): Status, Align (the automatic side, collapsed
+cards one open at a time: Home, Easy start, Solve & sync, Polar alignment with Correct ALT/AZ and the automatic loop,
+Advanced), Point (RA/Dec editors, catalog search, confirm with Alt, Az and Sun distance, GO / SYNC),
+Adjust (the manual side: axis tabs, the LCD's step lists from `:XCA`, one-step moves, a hold-to-move pad, the
+Link focuser and autofocus, Sync on target, Go home), Camera (live view, capture to SD, imaging sessions with guiding
+during them and the opt-in drift polar correction; Advanced: live view settings, the optics preset chip, the guide
+calibration and tuning), Files (no tab: from Camera and Settings > SD card) and Settings (Setup with the clock and site, Mount rows
 and the Own WiFi row from `:XC`, Optics (telescope, eyepieces and Barlows, the preset matrix, the camera), Network, SD
-card, Update). Status carries the optics preset chip too. Phone first: a bottom tab bar reaches every page and STOP
-(`:Q#`) is pinned above it on every page (lifted above the iOS keyboard, which also hides the tab bar); the locks come
+card, Update). Status carries the optics preset chip too. Phone first: a bottom tab bar reaches every page and the mount bar
+is pinned above it on every page (lifted above the iOS keyboard, which also hides the tab bar): the only mount button,
+showing the `:XU` state and one action, STOP (`:Q#`) while anything moves (the page's own moves and holds at once,
+`lx.js` `pageMoving`; the Link focuser's Go to and tap moves, `focus.moving` without autofocus), while a confirm box
+is open, on a fault, with `:XU` older than 4 s and with the link down (latched); otherwise Stop tracking
+(`:MT0#`, after a confirm), Start tracking (`:MT1#`, needs the clock) or Unpark (`:hU#`), the two starts only 2.5 s
+after the last motion or tap and only after a fresh `:XU#` read at the tap still offers them (else STOP). Software jobs never change it; their own buttons are each card's Cancel. The locks come
 from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (`text.js` loads English plus the chosen one; `docs/adding-a-language.md`), night theme. Modules: `lx.js` (LX200 link), `astro.js`, `catalog.js`,
-`app.js` (router, Status, menu, clock), `align.js` (the alignment pick) and one module per page. `tools/astro_check.html` checks `astro.js`.
+`app.js` (router, Status, mount bar, clock), `align.js` (the alignment pick) and one module per page. `tools/astro_check.html` checks `astro.js`.
 
 - **Transport:** WebSocket `ws://` to `/ws` on the page's own origin (all phones). The socket carries raw reply bytes,
   so `lx.js` frames each reply by the command's shape (as `firmware/link/src/core/ReplyShape.cpp`), one reply-bearing command
@@ -914,8 +949,7 @@ from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (
   (§6); the page also owes every stop it sends (a release, STOP, the held run's stop when the socket drops) until the
   reply to a later command proves it went out, and writes the owed ones first on every reconnect. A STOP pressed with
   the link down is latched that way and shown in a banner until it goes out.
-- **Setup:** time from the phone → firmware; GPS through the Pages hop (§6) or typed; Level box (§4a: readout,
-  Home + level, Level ALT, Home RA, Calibrate, the level rows); status.
+- **Setup:** time from the phone → firmware; GPS through the Pages hop (§6) or typed; status.
 - **Manual:** jog pad with speed steps per axis, stop button always visible.
 - **GoTo:** offline catalog (Messier and about 120 bright stars, J2000, precessed to date) + Sun, Moon (topocentric)
   and planets computed on the phone (`astro.js`, own code: JPL approximate Keplerian elements, truncated Meeus lunar
@@ -938,9 +972,7 @@ from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (
   (JNow, degrees) from `done`, then `POST {"sync":true}` and poll until `sync` leaves busy). The second body must
   be over 60 deg from the first; the page shows its offset (fresh `:GR`/`:GD` against its position of date, or the
   solved position) in arc-minutes before its Sync. OAT keeps one sync offset, not a pointing model, so the second
-  body checks and refines the first; it does not add terms. Before the first pick, with the MPU-6050 reading and the
-  mount not synced, it offers `:XLR#` when RA is over 1 deg from home or the polar axis over 0.5 deg from |latitude|
-  (skippable; a never-calibrated sensor says so). `tools/align_check.html` checks the pick.
+  body checks and refines the first; it does not add terms. `tools/align_check.html` checks the pick.
 - **Settings:** every firmware setting (§3) with stock defaults and reset; site; Sun avoidance;
   language **English / Turkish**.
 
@@ -955,7 +987,7 @@ are specified in `plans/bridge-webui/design.md` §11 (the rows marked – follow
 | 1 | `stm32-port`: board env, pins, timer ISR, TMC UART, EEPROM, LX200 on USB + USART2 | board on a 12/24 V PSU |
 | 2 | `dwin-ui`: Ender 3 V2 screen driver + status, setup wizard, jog, point & track | screen wired (adapter cable) |
 | 3 | `runtime-config`: settings struct + `:XC` commands, ULN2003 driver type, screen settings page | slice 1 |
-| 4 | `robin-level`: MPU-6050 on the RA axis, ALT auto-level, RA home by the sensor, startup sequence (screen + LX200 + phone); replaces microswitch homing | sensor wired |
+| 4 | `robin-level`: MPU-6050 on the RA axis, ALT auto-level, RA home by the sensor, startup sequence (screen + LX200 + phone); replaces microswitch homing. Removed in v0.19 (home by eye, refined by plate solving) | sensor wired |
 | – | `spike-bridge`: throwaway bench spike (board facts, XMC flash fix, a phone joined the spike's access point 2026-11-29); its answers checklist is not written up | bench |
 | – | `fw-ui-protocol`: `:XU` UI state, `:XC` settings table, LX200 GoTo safety checks, polar altitude row | native tests + bench |
 | – | camera test: throwaway spike (longest exposure, MJPEG rate, stacking speed) | camera module on an eyepiece |

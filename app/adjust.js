@@ -1,9 +1,10 @@
 // Adjust: axis tabs, the LCD's step lists (:XCA), one-step moves (:MX), the hold-to-move pad (:Me/:Mw/:Mn/:Ms, released
 // with the matching :Qe/:Qw/:Qn/:Qs so tracking keeps running), the bridge focuser (hold: :F+#/:F-# released with :FQ# over
-// the socket, so the bridge stops it if the phone goes; taps and Go: /api/focus; autofocus) and Options.
+// the socket, so the bridge stops it if the phone goes; taps and Go: /api/focus; autofocus) and Options (Sync on target,
+// Go home; Set home is on the Align page, start.js).
 import { t } from "./text.js";
 import { link, onLink, send, stop, holdActive } from "./lx.js";
-import { $, S, L, on, ask, el, fetchApi, getJson, postJson } from "./ui.js";
+import { $, S, L, on, emit, ask, el, fetchApi, getJson, postJson } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import * as A from "./astro.js";
 
@@ -25,6 +26,9 @@ on("linkUp", async () => {
 });
 
 const bridgeFocus = () => axis === 3 && focus;
+// The Link focuser's own run (Go to, tap moves; not autofocus, a job with its Cancel): the mount bar offers STOP for it
+// on every page, so it is watched (push, else a poll) until it ends wherever the page is.
+export const focusMoving = () => !!focus && !!focus.moving && !(af && af.state === "running");
 const fitted = (id) => (id === 3 && focus) || (S.steps[id] && S.steps[id].fitted);
 const sizeOf = () => {
   const st = S.steps[axis];
@@ -61,8 +65,6 @@ function renderAdjust() {
   // Options
   const xu = S.xu;
   $("adSyncT").disabled = !(xu && xu.target && L.goto()) || L.moving();
-  $("adHomeRD").disabled = $("adHomeAll").disabled = !L.idle();
-  $("adHomeAA").disabled = !L.idle() || !(fitted(2) || fitted(4));
   $("adGoHome").disabled = !link.up || !L.noFault();
 }
 
@@ -152,6 +154,8 @@ async function loadFocus() {
 function showFocus(f) {
   const had = !!focus;
   focus = f && typeof f.pos === "number" ? f : null;
+  if (S.page !== "adjust" && !focusMoving()) wantPush("focus", false);
+  emit("focus");
   if (had !== !!focus) renderAdjust();
   else if (bridgeFocus()) renderFocus();
 }
@@ -253,7 +257,6 @@ function renderAf() {
 }
 
 // ---- Options ----
-const clears = (k) => t(k) + (S.xu && S.xu.synced ? " " + t("clearsSync") : "");
 async function one(cmd) {
   const r = await send(cmd);
   return r === "1";
@@ -264,17 +267,6 @@ $("adSyncT").onclick = async () => {
   const ok = await one(":SY" + A.fmtDec(x.tgtDec / 3600) + "." + A.fmtRa(x.tgtRa / 240) + "#");
   say(ok ? "syncOk" : "refused", t("lastTarget"));
 };
-$("adHomeRD").onclick = async () => {
-  if (await ask(clears("askHomeRD"), t("adHomeRD"))) say((await one(":SHP#")) ? "done2" : "refused");
-};
-$("adHomeAA").onclick = async () => {
-  if (await ask(t("askHomeAA"), t("adHomeAA"))) say((await one(":hZ#")) ? "done2" : "refused");
-};
-$("adHomeAll").onclick = async () => {
-  if (!(await ask(clears("askHomeAll"), t("adHomeAll")))) return;
-  const a = await one(":SHP#"), b = !(fitted(2) || fitted(4)) || (await one(":hZ#"));
-  say(a && b ? "done2" : "refused");
-};
 $("adGoHome").onclick = async () => {
   if (!(await ask(t("askGoHome"), t("adGoHome")))) return;
   await send(":hP#"); // silent: the LCD's Go home (ends idle at the markers); :XU shows Homing
@@ -282,13 +274,15 @@ $("adGoHome").onclick = async () => {
 };
 
 on("page", (p) => {
-  wantPush("focus", p === "adjust");
+  wantPush("focus", p === "adjust" || focusMoving());
   wantPush("af", p === "adjust");
-  if (p !== "adjust") return clearInterval(focusPoll);
+  clearInterval(focusPoll);
+  focusPoll = setInterval(() => {
+    if (!document.hidden && (p === "adjust" ? bridgeFocus() : focusMoving()) && !pushed("focus")) loadFocus();
+  }, 1000);
+  if (p !== "adjust") return;
   say("");
   loadFocus().then(loadAf);
-  clearInterval(focusPoll);
-  focusPoll = setInterval(() => { if (!document.hidden && bridgeFocus() && !pushed("focus")) loadFocus(); }, 1000);
   renderAdjust();
 });
 on("xu", renderAdjust);

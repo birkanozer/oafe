@@ -20,7 +20,6 @@ const Grp kLat[] = {{0, 1, 0}, {0, 90, 3600}, {0, 59, 60}};
 const Grp kLon[] = {{0, 1, 0}, {0, 180, 3600}, {0, 59, 60}};
 const Grp kDate[] = {{2000, 2099, 10000}, {1, 12, 100}, {1, 31, 1}};
 const Grp kInt[] = {{0, 1, 0}, {0, 0, 1}};  // magnitude hi comes from _intHi
-const Grp kAngle2[] = {{0, 90, 100}, {0, 99, 1}};
 
 const Grp *table(FieldKind k)
 {
@@ -36,8 +35,6 @@ const Grp *table(FieldKind k)
             return kDate;
         case FieldKind::Int:
             return kInt;
-        case FieldKind::Angle2:
-            return kAngle2;
         default:
             return kTime;
     }
@@ -121,7 +118,7 @@ void FieldEditor::begin(FieldKind kind, int32_t value, int32_t min, int32_t max)
     _group = 0;
     _letters[0] = _letters[1] = 0;
     _signed = kind == FieldKind::Dec || kind == FieldKind::Latitude || kind == FieldKind::Longitude || kind == FieldKind::Int;
-    _n = kind == FieldKind::Dec ? 4 : ((kind == FieldKind::Int || kind == FieldKind::Angle2) ? 2 : 3);
+    _n = kind == FieldKind::Dec ? 4 : (kind == FieldKind::Int ? 2 : 3);
     switch (kind)
     {
         case FieldKind::Dec:
@@ -143,9 +140,6 @@ void FieldEditor::begin(FieldKind kind, int32_t value, int32_t min, int32_t max)
                 std::swap(min, max);
             _min = min, _max = max;
             _intHi = absv(min) > absv(max) ? absv(min) : absv(max);
-            break;
-        case FieldKind::Angle2:
-            _min = min < 0 ? 0 : min, _max = max > 9099 ? 9099 : max;
             break;
         default:
             _min = 0, _max = 86399;
@@ -220,9 +214,6 @@ void FieldEditor::format(char *out, size_t len) const
             break;
         case FieldKind::Int:
             snprintf(out, len, "%c%d", sg, (int)_g[1]);
-            break;
-        case FieldKind::Angle2:
-            snprintf(out, len, "%d.%02d°", (int)_g[0], (int)_g[1]);
             break;
         default:
             snprintf(out, len, "%02d:%02d:%02d", (int)_g[0], (int)_g[1], (int)_g[2]);

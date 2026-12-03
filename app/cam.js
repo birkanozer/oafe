@@ -2,13 +2,16 @@
 // sessions (POST/GET /api/cam/session: long RAW exposures to the card, stacked on the bridge, preview via /api/cam/file).
 // The live view takes one viewer only, so the stream is closed whenever this page is left or hidden.
 import { t, errText } from "./text.js";
-import { $, S, on, el, getJson, postJson } from "./ui.js";
+import { $, S, on, el, ask, getJson, postJson, stopMark, stopped } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 
-let cam = null, streaming = false, timer = 0, ses = null, sesShown = "";
+let cam = null, streaming = false, timer = 0, ses = null, sesShown = "", darks = null, darkNote = "";
 const img = $("camImg");
 
-const sesRunning = () => !!ses && ["exposing", "saving"].includes(ses.state);
+// A dark run (Create dark frames, or the one pair of the box below) keeps the camera between its sessions: "pairs" is in
+// the session status while it runs.
+const darkRunning = () => !!ses && ses.pairs > 0;
+const sesRunning = () => !!ses && (["exposing", "saving"].includes(ses.state) || darkRunning());
 
 function startStream() {
   if (!cam || !cam.ok || streaming || document.hidden || S.page !== "camera" || sesRunning() || S.guideLoop) return;
@@ -28,8 +31,9 @@ img.onerror = () => {
 };
 
 async function load() {
-  [cam, ses] = await Promise.all([getJson("/api/cam"), getJson("/api/cam/session")]);
+  [cam, ses, darks] = await Promise.all([getJson("/api/cam"), getJson("/api/cam/session"), getJson("/api/cam/darks")]);
   render();
+  renderDarkSet();
   renderSession();
   startStream();
 }
@@ -38,6 +42,7 @@ async function load() {
 function renderSession() {
   const run = sesRunning(), busy = run || (!!ses && ses.state === "stacking");
   $("sesStart").disabled = busy || !cam || !cam.ok;
+  $("darkMake").disabled = busy || !cam || !cam.ok;
   $("sesStop").hidden = !busy; // also while stacking: a stop ends the stack (the frames stay)
   $("camShot").disabled = $("camShot").disabled || busy;
   if (run && streaming) stopStream();
@@ -51,6 +56,13 @@ function renderSession() {
     : ses.state === "stacking" ? t("sesStacking", id, k || ses.stacked)
     : ses.state === "done" ? (ses.stack ? t("sesDone", id, k, n) : t("sesDoneNoStack", id, k, n))
     : t("sesFailed", id, errText(ses.error), k);
+  if (darkRunning())
+    $("sesMsg").textContent =
+      ses.pair === 0 ? t("darkStarting")
+      : ses.state === "exposing" || ses.state === "saving" ? t("darkProgress", ses.pair, ses.pairs, ses.exp, ses.gain, k + 1, n)
+      : ses.state === "stacking" ? t("darkStacking", ses.pair, ses.pairs)
+      : t("darkNext", ses.pair, ses.pairs);
+  else if (darkNote && !run && ses.state !== "stacking") $("sesMsg").textContent = darkNote;
   // More than ~1 % of the last frame at 250 ADU or more (the bridge says "over"): shorter exposure or less gain.
   $("sesOver").hidden = !(run && ses.over);
   if (run && ses.over) $("sesOver").textContent = t("sesOver", ses.sat.toFixed(1));
@@ -91,6 +103,112 @@ function renderFiles() {
 // The phone's UTC time for the session id and DATE-OBS: "20261129T210304Z".
 const utcNow = () => new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
 
+async function startSession(body) {
+  $("sesStart").disabled = true;
+  const r = await postJson("/api/cam/session", body);
+  if (r.status !== 202) $("sesMsg").textContent = t("fail", errText(r.j.error ?? r.status));
+  stopStream();
+  setTimeout(load, 500);
+  return r.status === 202 ? r.j.id : "";
+}
+
+// ---- Dark frames: Create dark frames (the preset pairs), and the box that offers one pair for a light session ----
+const minutes = (secs) => Math.max(1, Math.ceil(secs / 60));
+let darkLater = null, lightAfterDark = null; // darkLater {exp, gain, id} (kept over a reload): ask when session id ends
+try { darkLater = JSON.parse(localStorage.getItem("oae-darklater")); } catch (e) { /* none */ }
+const keepLater = (v) => {
+  darkLater = v;
+  try { v ? localStorage.setItem("oae-darklater", JSON.stringify(v)) : localStorage.removeItem("oae-darklater"); } catch (e) { /* not kept */ }
+};
+
+// Which pairs (the list's, or {exp, gain}) lack a master dark, and how long they take: {todo, skip, secs}, or null. The
+// card is read by the Link's own task, so the answer comes in the next status with a new chk.seq.
+async function darkCheck(pair) {
+  const base = ((await getJson("/api/cam/darks")) || {}).chk;
+  if (!base) return null; // a Link without dark frames
+  const r = await postJson("/api/cam/darks", pair ? { check: true, ...pair } : { check: true });
+  if (r.status !== 202) return null;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((ok) => setTimeout(ok, 250));
+    const d = await getJson("/api/cam/darks");
+    if (d && d.chk.seq !== base.seq) return d.chk;
+  }
+  return null;
+}
+
+// `light`: the session request that starts once this run is done (the "make it now" choice), else null.
+let darkWatch = false; // a start was accepted and its run not seen to end yet (a run can end before the page sees it)
+async function runDarks(pair, light = null) {
+  darkNote = "";
+  lightAfterDark = light;
+  $("darkMake").disabled = true;
+  const r = await postJson("/api/cam/darks", pair ? { start: true, ...pair } : { start: true });
+  if (r.status !== 202) {
+    lightAfterDark = null;
+    darkNote = t("fail", errText(r.j.error ?? r.status));
+    $("sesMsg").textContent = darkNote;
+  } else darkWatch = true;
+  stopStream();
+  setTimeout(load, 500);
+}
+
+$("darkMake").onclick = async () => {
+  $("sesMsg").textContent = "";
+  $("darkMake").disabled = true; // the check takes a moment
+  let started = false;
+  try {
+    const c = await darkCheck(null);
+    if (!c) return void ($("sesMsg").textContent = t("fail", errText("timeout")));
+    if (!c.todo) return void ($("sesMsg").textContent = t("darkAllThere", c.skip));
+    const gb = Math.max(0.1, (c.todo * (darks ? darks.frames : 10) * 9.8) / 1000).toFixed(1); // 9.8 MB per RAW frame
+    const q = t("darkAsk", c.todo, minutes(c.secs), gb) + (c.skip ? t("darkAskSkip", c.skip) : "");
+    if (await ask(q, t("darkCapOn"))) {
+      started = true; // the buttons stay off until the next status shows the run (or its refusal)
+      await runDarks(null);
+    }
+  } finally {
+    if (!started) renderSession();
+  }
+};
+
+// A dark run ended (the session status lost "pairs"): what it did, and what waits for it.
+let darkEnding = false;
+async function darkEnded() {
+  if (darkEnding) return;
+  darkEnding = true;
+  try {
+    await darkEndedNow();
+  } finally {
+    darkEnding = false;
+  }
+}
+async function darkEndedNow() {
+  darks = (await getJson("/api/cam/darks")) || darks;
+  if (!darks || darks.state === "running") return; // not over yet: the next status asks again
+  darkWatch = false;
+  darkNote =
+    darks.state === "done" ? t("darkDone", darks.made, darks.skipped)
+    : darks.state === "stopped" ? t("darkStopped", darks.made)
+    : t("darkFailed", darks.made, errText(darks.error));
+  $("sesMsg").textContent = darkNote;
+  const light = lightAfterDark;
+  lightAfterDark = null;
+  if (light && darks.state === "done" && (await ask(t("darkThenLight"), t("sesStart")))) {
+    darkNote = "";
+    startSession({ ...light, time: utcNow() });
+  }
+}
+
+// A light session ended and the user chose Later: the dark for its exposure and gain, now with the cap on.
+async function darkLaterAsk() {
+  const d = darkLater;
+  keepLater(null);
+  const c = await darkCheck({ exp: d.exp, gain: d.gain });
+  const m = stopMark();
+  if (c && c.todo && (await ask(t("darkLaterAsk", d.exp, d.gain, minutes(c.secs)), t("darkCapOn"))) && !stopped(m))
+    runDarks({ exp: d.exp, gain: d.gain });
+}
+
 $("sesStart").onclick = async () => {
   const exp = +$("sesExp").value, count = +$("sesCount").value, gain = +$("sesGain").value;
   const target = $("sesTarget").value.trim();
@@ -99,12 +217,20 @@ $("sesStart").onclick = async () => {
     return void ($("sesMsg").textContent = t("sesInvalid"));
   const body = { exp: Math.round(exp * 1000) / 1000, count, gain, time: utcNow() };
   if (target) body.target = target;
-  if ($("sesDark").checked) body.dark = true;
+  darkNote = "";
+  // No master dark for this exposure and gain: make it now, later, or go without.
   $("sesStart").disabled = true;
-  const r = await postJson("/api/cam/session", body);
-  if (r.status !== 202) $("sesMsg").textContent = t("fail", errText(r.j.error ?? r.status));
-  stopStream();
-  setTimeout(load, 500);
+  $("darkMake").disabled = true;
+  const c = await darkCheck({ exp: body.exp, gain });
+  let later = false;
+  if (c && c.todo) {
+    const a = await ask(t("darkNeed", body.exp, gain), t("darkNow", minutes(c.secs)), t("darkLater"), t("darkSkip"));
+    if (a === true) return runDarks({ exp: body.exp, gain }, body);
+    if (a === "alt") later = true;
+    else if (a !== "no") return renderSession(); // Escape, STOP or another box over it: nothing starts
+  }
+  const id = await startSession(body);
+  if (id && later) keepLater({ exp: body.exp, gain, id });
 };
 $("sesStop").onclick = async () => {
   await postJson("/api/cam/session", { stop: true });
@@ -139,7 +265,23 @@ function render() {
   $("camHmirror").checked = cam.hmirror;
 }
 
-// A periodic refresh must not move a control under the user's finger.
+function renderDarkSet() {
+  if (!darks) return;
+  val("darkPairs", darks.pairs);
+  val("darkFrames", darks.frames);
+}
+async function setDarks(body) {
+  const r = await postJson("/api/cam/darks", body);
+  $("darkSetMsg").textContent = r.status === 200 ? "" : r.status === 400 ? t("darkBadPairs") : t("fail", errText(r.j.error ?? r.status));
+  if (r.status !== 200) return;
+  darks = r.j;
+  $("darkPairs").value = darks.pairs; // a blank list came back as the defaults
+  $("darkFrames").value = darks.frames;
+}
+$("darkPairs").onchange = (e) => setDarks({ pairs: e.target.value });
+$("darkFrames").onchange = (e) => setDarks({ frames: +e.target.value });
+
+// A periodic refresh must not move a field or slider under the user's finger (a select's open sheet is ui.js's: rebuilt only when the select changed).
 const val = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
 
 async function set(body) {
@@ -179,12 +321,18 @@ $("camShot").onclick = async () => {
 
 // A new status (the 3 s poll, or the Link's push while this page is open).
 function update(c, s2) {
-  const wasRunning = sesRunning();
+  const wasRunning = sesRunning(), wasDark = darkRunning();
   if (c) cam = c;
   if (s2) ses = s2;
   render();
   renderSession();
   if (wasRunning && !sesRunning()) startStream(); // the live view is back after the exposures
+  if ((wasDark || darkWatch) && !darkRunning()) darkEnded();
+  else if (darkLater && ses && ses.id === darkLater.id && !sesRunning() && ["done", "failed"].includes(ses.state)) {
+    // Only after a session that made all its frames: a failed or cancelled one drops the offer.
+    if (ses.state === "done" && ses.done === ses.count) darkLaterAsk();
+    else keepLater(null);
+  }
 }
 on("push:cam", (c) => update(c, null));
 on("push:ses", (s2) => update(null, s2));

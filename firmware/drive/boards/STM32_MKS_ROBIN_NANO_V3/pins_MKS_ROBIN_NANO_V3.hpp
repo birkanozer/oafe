@@ -25,7 +25,7 @@
  * LCD: a 12864 ST7920 display on EXP1 + EXP2 (RepRapDiscount Full Graphic layout). The stock Ender-3 LCD has a single
  * 10-pin cable in a different order: it needs an adapter cable.
  *
- * No I2C bus on a header (no MPU-6050, settings in flash emulation) and no ULN2003 group.
+ * No I2C bus on a header (settings in flash emulation) and no ULN2003 group.
  */
 
 #pragma once

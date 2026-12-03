@@ -14,7 +14,8 @@
 //   {"stop":true[,"stack":false]} -> 200 {"ok":true}: ends the exposures after the current frame is dropped; frames
 //   on the card stay and are stacked unless "stack":false. While stacking, a stop ends the stack at its next strip or
 //   frame: state "failed", error "stopped", no stack files (session.txt says so); POST /api/cam/stack redoes it.
-// - GET /api/cam/session -> core/Session sessionStatusJson.
+// - GET /api/cam/session -> core/Session sessionStatusJson ("pair", "pairs", "gain" too while a dark run (hw/Darks) holds
+//   the camera). A dark session that ends early (an error, a stop) makes no master dark.
 // - POST /api/cam/stack {"id":"<id>"} -> 202: stacks that session's frames again (alignment from the files); 503
 //   {"error":"lowmem"} (memNeedStack).
 // - The files (GET /api/cam/file, /api/files, /api/sessions): net/Files, whose worker starts with begin() here.
@@ -29,6 +30,18 @@ struct Job
     bool loop = false;  // the autoguider's exposure loop (req.exp, req.gain): nothing saved, frames to hw/Guide
 };
 
+// Why start() refused (POST /api/cam/session: 409 busy, 503 nocam, 503 nocard, 507 space, 503 lowmem, 409 full).
+enum class StartResult
+{
+    Ok,
+    Busy,
+    NoCam,
+    NoCard,
+    Space,
+    LowMem,
+    Full,
+};
+
 bool begin();  // setup(): starts the stack task
 bool active();  // any task: the camera is busy with a session (queued or exposing)
 bool busy();    // any task: active, or its frames are being stacked
@@ -36,6 +49,27 @@ bool imaging(); // any task: an imaging session (not the guide loop) is queued o
 // httpd task (hw/Guide): queues the autoguider's exposure loop as a session job (same interlocks: live view, captures,
 // autofocus, settings and sessions wait; POST /api/cam/session {"stop":true} ends it). False while busy().
 bool startLoop(double exp, int gain);
+// Any task: POST /api/cam/session {"stop":true[,"stack":false]}'s stop (the exposures end after the current frame, the
+// frames taken are stacked unless stack is false; while stacking it cancels the stack). Also hw/Guide after a nudge that
+// never ended (tracking off: the frames would trail).
+void stop(bool stack);
+// Any task: queues a session (the work of POST /api/cam/session after its body check): every refusal above, else the id
+// of the new session in `id`. `chain`: the dark run (hold below) starts it; any other start is Busy while a run holds.
+StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap);
+// Any task: whether `frames` frames, a stack and the margin fit the card's free space.
+bool roomFor(int frames);
+// The dark run (hw/Darks) claims the camera for all its pairs: holdBegin() false while a session or stack runs or a run
+// holds; then busy() stays true until holdEnd(), also between one pair's end and the next one's start(chain = true).
+// holdAt() says which pair (1-based of `pairs`, at `gain`) the status shows. Any stop (POST /api/cam/session {"stop"},
+// the page's Cancel) ends the running pair and sets holdCancelled(), which the run reads between pairs.
+bool holdBegin();
+void holdAt(int pair, int pairs, int gain);
+void holdEnd();
+bool holdCancelled();
+bool pairBusy();  // any task: a session or its stack is queued or running (a hold alone does not count)
+// Any task, once busy() is false for the pair: whether the last session made all its frames and its stack; else false
+// with `error` (a fixed token).
+bool lastDone(const char **error);
 bool fileBusy();  // any task: net/Files is sending, listing or deleting (a format and a Link reboot wait)
 // Any task: true while an imaging session exposes (not the guide loop) or a stack runs, with its id in `id` ("" else).
 bool writingTo(char *id, size_t cap, bool &exposing, bool &stacking);

@@ -25,13 +25,11 @@
 #define NORTHERN_HEMISPHERE 1   // 1 north, 0 south
 
 // ════ Display, sensors ══════════════════════════════════════════════════════
-// No OAT display or GPS (the LCD is our own UI, USE_LCD_UI below). MPU-6050 on the RA housing (I2C PB6/PB7, shared
-// with the AT24C32): auto-level ALT and RA home from Settings > Level and :XL (docs/lx200-extensions.md). Without the
-// sensor the board boots and moves as before (Level shows No sensor). Second sensor (DEC) at 0x69 (AD0 high), optional.
+// No OAT display or GPS (the LCD is our own UI, USE_LCD_UI below). Home is set at the OAE marks (Adjust > Set home),
+// plate solving refines it (docs/first-night.md).
 #define DISPLAY_TYPE      DISPLAY_TYPE_NONE
 #define INFO_DISPLAY_TYPE INFO_DISPLAY_TYPE_NONE
 #define USE_GPS           0
-#define USE_GYRO_LEVEL    1
 
 // ════ Axes and drivers ══════════════════════════════════════════════════════
 // STEPPER_TYPE_ENABLED or STEPPER_TYPE_NONE per axis.

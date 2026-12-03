@@ -1,9 +1,11 @@
-// Easy start (Main menu): home + level when the sensor says so, then a first star (pick, GoTo, centre on the live view's
-// cross with the pad or by plate solving, Sync), then a second star far away whose offset before its Sync shows how good
-// the alignment is. The pick is align.js; the target commands and GoTo replies are point.js's; the pad is adjust.js's.
+// Align page (section "start"): its cards (one open at a time), the Home card and Easy start. Solve & sync, Polar
+// alignment and Advanced are solve.js's.
+// Easy start: with home set at the OAE marks (the Home card), a first star (pick, GoTo, centre on the live view's cross
+// with the pad or by plate solving, Sync), then a second star far away whose offset before its Sync shows how good the
+// alignment is. The pick is align.js; the target commands and GoTo replies are point.js's; the pad is adjust.js's.
 import { t, getLang, errText } from "./text.js";
 import { link, send } from "./lx.js";
-import { $, S, L, on, el, fmtDeg, getJson, postJson, stopMark, stopped } from "./ui.js";
+import { $, S, L, on, ask, el, fmtDeg, getJson, postJson, stopMark, stopped } from "./ui.js";
 import * as A from "./astro.js";
 import { BODIES, position, rank, sunAlt, compass, offArcmin } from "./align.js";
 import { MS_REPLY, setTarget } from "./point.js";
@@ -12,9 +14,7 @@ import { jogButton, jogHeld } from "./adjust.js";
 const RATES = [["RG", "rGuide"], ["RC", "rCenter"], ["RM", "rFind"]];
 const SOLVING = ["exposing", "solving", "moving"]; // GET /api/cam/solve states of a run still going (no other "busy")
 let step = "pick1"; // pick1, centre1, pick2, centre2, done
-let lv = null, lvBusy = false, levelOff = false; // :XLGS# fields; the user skipped the level offer
 let list = [], bright = false, listKey = ""; // the top 3 now; the Sun above -6 degrees; what the list shows
-let lvMine = false; // a level run started here: its success ends the offer
 let cur = null; // the body being centred: {b, name, at (GoTo time), seen (moving seen), wait (slew not over)}
 let first = null, second = null, secondOff = null; // the synced bodies; the second one's offset before its Sync
 let solveOk = false, solving = false, streaming = false;
@@ -33,31 +33,6 @@ async function mountNow() {
   const ra = A.parseSexa((await send(":GR#")) || ""), dec = A.parseSexa((await send(":GD#")) || "");
   return isNaN(ra) || isNaN(dec) ? null : { ra: ra * 15, dec };
 }
-
-// ---- level offer (:XLGS#, :XLR#; docs/lx200-extensions.md) ----
-async function readLevel() {
-  if (lvBusy) return;
-  lvBusy = true;
-  const f = ((await send(":XLGS#")) || "").split(",");
-  lvBusy = false;
-  lv = f.length >= 6 ? { sensor: +f[0], alt: +f[1], ra: +f[2], run: +f[4], result: +f[5] } : null;
-  if (lvMine && lv && !lv.run) {
-    lvMine = false;
-    if (lv.result === 2) levelOff = true; // done (within the firmware's own tolerance, which may be wider than ours)
-  }
-}
-const levelled = () => Math.abs(lv.ra) < 1 && Math.abs(lv.alt - Math.abs(S.site.lat)) < 0.5;
-const offerLevel = () => !levelOff && step === "pick1" && !!lv && lv.sensor === 1 && !S.xu.synced && (!!lv.run || !levelled());
-$("esLevelGo").onclick = async () => {
-  lvMine = (await send(":XLR#")) === "1"; // a refusal shows as the run's result (:XLGS#)
-  await readLevel();
-  render();
-};
-$("esLevelSkip").onclick = () => {
-  levelOff = true;
-  computeList();
-  render();
-};
 
 // ---- pick ----
 function computeList() {
@@ -95,7 +70,6 @@ async function goto(b) {
   const r = await send(":MS#");
   if (r !== "0") return void ($("esMsg").textContent = r === null ? t("noReply") : MS_REPLY[r] ? t(MS_REPLY[r]) : t("msOther", r.slice(1)));
   cur = { b, name, at: Date.now(), seen: false, wait: true };
-  levelOff = true; // RA has left home now: no level offer on the way back to the pick
   step = step === "pick1" ? "centre1" : "centre2";
   say("esSlewing", name);
   render();
@@ -187,7 +161,7 @@ $("esSolve").onclick = async () => {
   $("esMsg").textContent = t("esSolving");
   try {
     const sm = stopMark();
-    const r = await postJson("/api/cam/solve", { exp: 2, gain: 8, time: utcNow() }); // the Camera page's defaults
+    const r = await postJson("/api/cam/solve", { exp: 2, gain: 8, time: utcNow() }); // the Solve card's defaults
     if (r.status !== 202) throw r.j.error ?? r.status;
     const j = await solveUntil((x) => !SOLVING.includes(x.state), sm);
     if (j.state !== "done" || typeof j.raDeg !== "number") throw j.error || "failed";
@@ -207,9 +181,10 @@ $("esSolve").onclick = async () => {
   }
 };
 
-// ---- live view (one viewer: closed on leaving the page, on hide and while solving) ----
+// ---- live view (one viewer: closed on leaving the page, on hide, while solving, while a solve.js job runs and while
+// the Easy start card is closed: the Solve and Polar cards take their own exposures) ----
 async function startStream() {
-  if (streaming || document.hidden || S.page !== "start") return;
+  if (streaming || document.hidden || S.page !== "start" || !$("alEasy").open || S.solveBusy) return;
   streaming = true;
   const cam = await getJson("/api/cam");
   if (!streaming) return;
@@ -225,20 +200,49 @@ img.onerror = () => {
   if (streaming && img.getAttribute("src")) $("esNote").textContent = t("esNoCam");
 };
 
+// ---- the cards: one open at a time (<details name> does it where supported; this covers the other browsers) ----
+const cards = [...document.querySelectorAll("section[data-page=start] > details")];
+for (const c of cards)
+  c.addEventListener("toggle", () => {
+    if (c.open) for (const o of cards) if (o !== c && o.open) o.open = false;
+    if (c === $("alEasy")) c.open ? render() : stopStream(); // the live view only with Easy start open
+  });
+function openCard(c) {
+  if (c !== $("alEasy")) stopStream(); // before the toggle event: a solve never meets the live view
+  c.open = true;
+  c.scrollIntoView({ block: "start", behavior: "smooth" });
+  c.querySelector("summary").focus({ preventScroll: true });
+}
+$("alRefine").onclick = () => openCard($("alSolve"));
+
+// ---- Home: the position now as home (the LCD's Set home; at the OAE marks, the mount idle) ----
+const sayHome = (k) => ($("alHomeMsg").textContent = t(k));
+const clears = (k) => t(k) + (S.xu && S.xu.synced ? " " + t("clearsSync") : "");
+const altAz = () => [2, 4].some((id) => S.steps[id] && S.steps[id].fitted); // the AZ or ALT motor is there
+const one = async (cmd) => (await send(cmd)) === "1";
+function renderHome() {
+  $("adHomeRD").disabled = $("adHomeAll").disabled = !L.idle();
+  $("adHomeAA").disabled = !L.idle() || !altAz();
+}
+$("adHomeRD").onclick = async () => {
+  if (await ask(clears("askHomeRD"), t("adHomeRD"))) sayHome((await one(":SHP#")) ? "done2" : "refused");
+};
+$("adHomeAA").onclick = async () => {
+  if (await ask(t("askHomeAA"), t("adHomeAA"))) sayHome((await one(":hZ#")) ? "done2" : "refused");
+};
+$("adHomeAll").onclick = async () => {
+  if (!(await ask(clears("askHomeAll"), t("adHomeAll")))) return;
+  const a = await one(":SHP#"), b = !altAz() || (await one(":hZ#"));
+  sayHome(a && b ? "done2" : "refused");
+};
+
 // ---- page ----
 function render() {
   if (S.page !== "start") return;
+  renderHome();
   const ready = link.up && L.clock() && !!S.site;
   $("esCheck").textContent = !link.up ? t("connDown") : ready ? "" : t("esCheck");
-  const lvl = ready && offerLevel();
-  $("esLevel").hidden = !lvl;
-  if (lvl) {
-    $("esLevelAsk").textContent = t(lv.result === 10 ? "esLevelUncal" : "esLevelAsk");
-    $("esLevelGo").disabled = !!lv.run || lv.result === 10 || !L.idle() || !L.noFault();
-    if (lv.run) $("esLevelMsg").textContent = t("lvRuns")[lv.run] + "…";
-    else $("esLevelMsg").textContent = lv.result > 2 ? t("lvLast") + ": " + t("lvRes")[lv.result] : "";
-  }
-  const pick = ready && !lvl && (step === "pick1" || step === "pick2");
+  const pick = ready && (step === "pick1" || step === "pick2");
   $("esPick").hidden = !pick;
   if (pick) renderPick();
   const centre = ready && !!cur && (step === "centre1" || step === "centre2");
@@ -253,15 +257,11 @@ function render() {
 $("esRestart").onclick = () => {
   step = "pick1";
   cur = first = second = secondOff = null;
-  levelOff = false;
   say("");
   enter();
 };
 async function enter() {
-  if (link.up) {
-    await readLevel();
-    await checkSolve();
-  }
+  if (link.up) await checkSolve();
   computeList();
   render();
 }
@@ -273,12 +273,12 @@ on("page", (p) => {
 on("xu", () => {
   if (S.page !== "start") return;
   slewCheck();
-  if (lv && lv.run) readLevel(); // follow a level run; its end shows on the next poll
   render();
 });
 on("linkUp", () => { if (S.page === "start") enter(); });
 on("site", () => { if (S.page === "start") { computeList(); render(); } });
 on("lang", render);
+on("solve", () => (S.solveBusy ? stopStream() : render())); // a solve or polar job (its moves included) holds the camera
 on("hide", stopStream);
 on("show", render);
 setInterval(() => {

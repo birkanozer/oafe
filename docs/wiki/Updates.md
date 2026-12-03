@@ -13,13 +13,41 @@
 - **A custom build** (your own compile) gets **no WiFi updates**: the boxes are disabled with "Custom build: update
   with the installer", and the Link refuses its own GitHub, upload and `/update` installs and an official Drive image
   over a custom Drive. Update it with the [Installer](Installer) (USB, ST-Link).
-- **Your setup stays**: motors, limits, languages, the level sensor and the other settings live on the board and an
+- **Your setup stays**: motors, limits, languages and the other settings live on the board and an
   update never overwrites them ([Configuration](Configuration#setup-stored-on-the-board-kept-across-updates)).
 - **Restore settings**: every Drive update saves all settings to the card first. Settings > Update > **Restore Drive
   settings** lists those backups (`/OAFE/BACKUP/robin-settings-*.json`); **Restore** writes one back after a confirm.
   Rows are matched by name; rows this firmware does not know, or whose value is now out of range, are skipped and listed.
 - **From a PC**: [Advanced Usage](Advanced-Usage) (the Link's USB console) and `tools/ota.py` (WiFi, for images the
   Link accepts) trigger the same updates; custom builds go by USB and ST-Link.
+
+## Update all (both parts, the Drive first)
+
+Settings > Update > **Update all to X.Y.Z** (also the update banner's **Update all**, and `update all --yes` on the
+[USB console](Advanced-Usage)) takes the Link and the Drive to the same release of your channel in one go, so the
+Drive is not forgotten after a Link update. It is shown when the Link has internet (a joined hotspot) and at least one
+part is older than the channel's latest release. The Link that is already installed runs it:
+
+1. **Download Drive**, **download Link**: both files are downloaded and their signatures checked before anything
+   changes. The Drive image goes to the card (`OAFE/FIRMWARE/`); the Link image goes into the Link's spare slot but is
+   **not** started yet.
+2. **Install Drive**: settings backup, the OAFE loader, then the Link waits until the Drive reports the new version
+   (exactly as [below](#drive-from-the-phone-through-the-link)).
+3. **Restart Link**: the new Link image is selected and the Link restarts once the mount stands still.
+
+The page shows "Update all, step 2 of 4: download the Link 40%" and so on. A part already on that release is skipped
+(after a Link-only update it is only the Drive's two steps). If a step fails, the Link stays as it was and the page
+says so. If the Drive's install failed, its image is on the card: the page points to **Install X.Y.Z from the card** in
+the Drive box (a Drive left waiting in its loader no longer answers, so Update all cannot reach it). When Update all has
+nothing to start (no internet, a custom build, a Drive without the loader, or a Drive already on the channel's latest
+release but older than the Link), the page says why. A part that is newer
+than the release (back from Beta to Stable) goes back only after you confirm the versions. A Drive that does not
+answer, has no loader or runs a custom build is not part of it: use its own box below. The same gates apply as for
+each update alone (the mount must stand still, nothing installs over a custom build).
+
+**Banner:** while the Drive is older than the Link or than the channel's latest release, every page shows "Drive
+firmware update available" (with the Link's own "update available" when there is one) and **Update all**, until both
+match, also after a Link-only update or an upload. Mixed versions keep working either way.
 
 ## Link (from the phone, no PC)
 
@@ -41,10 +69,11 @@ Either way:
 - An unsigned or wrongly signed file is refused and the old version keeps running.
 - A file **not newer** than the Link (going back to an older release, or reinstalling the same one) is installed only
   after you confirm the versions the page shows.
-- The update is refused while the mount moves (GoTo, home, level run, hand move), autofocus or an imaging session
+- The update is refused while the mount moves (GoTo, home, hand move), autofocus or an imaging session
   runs, and the restart waits until the mount stands still.
 - Whenever the Link has internet it also checks for a newer release by itself (at each hotspot connection, then
-  every 6 hours) and shows a banner. It never installs on its own.
+  every 6 hours) and shows a banner with **Update all** ([above](#update-all-both-parts-the-drive-first)). It never
+  installs on its own.
 - Releases v0.12.0 and older are not signed. A Link still on v0.12.0 takes the first signed release from the Update
   form (the `.bin` only).
 - A locally built `firmware.bin` is unsigned: flash it over USB ([Manual Installation](Manual-Installation#7-flash-the-oafe-link-esp32-usb)).

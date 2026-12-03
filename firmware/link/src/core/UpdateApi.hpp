@@ -129,6 +129,16 @@ class OnlineTimer
 // bad file, a SHA-256 mismatch) Hard, so mobile data is not spent on the same failure again.
 OnlineTimer::Result resultOf(const char *error);
 
+// The host of an absolute "scheme://host[:port]/..." URL (a download or a redirect's Location) for the update log lines;
+// false for a relative one or when it does not fit `cap`.
+bool hostOf(const char *url, char *out, size_t cap);
+
+// One connection attempt of a download (net/Update open(): all its redirect hops) ended with `status` (an HTTP status,
+// -1 connection, handshake or timeout failure, -2 out of memory, -3 a redirect the client refused). Only a failed
+// connection (-1) is retried, once, after a short pause (the caller does the one retry); never a memory failure, a
+// refused redirect (it would fail again) or an HTTP status (404, 429, ...).
+bool retryOpen(int status);
+
 // The error code a failed HTTPS session reports when it ran out of memory (the page says "no memory for HTTPS").
 constexpr const char *kTlsNoMemory = "tlsmem";
 // A failed TLS session's esp-tls error (`espErr`, esp_err_t: ESP_ERR_NO_MEM 0x101 when esp-tls itself could not

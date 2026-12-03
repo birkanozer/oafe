@@ -170,8 +170,8 @@
     #define R_SENSE 0.11f
 #endif
 
-// ── I2C1 (V2.0 only: on-board AT24C32 EEPROM on PB6 SCL / PB7 SDA, also the MPU-6050 bus) ─
-// V1.2 has no EEPROM and uses PB6/PB7 for the LCD: no I2C bus, settings go to flash emulation, no MPU-6050.
+// ── I2C1 (V2.0 only: on-board AT24C32 EEPROM on PB6 SCL / PB7 SDA) ───────────────────────
+// V1.2 has no EEPROM and uses PB6/PB7 for the LCD: no I2C bus, settings go to flash emulation.
 #if SKR_MINI_E3_V2_0
     #ifndef I2C_SCL_PIN
         #define I2C_SCL_PIN PB6

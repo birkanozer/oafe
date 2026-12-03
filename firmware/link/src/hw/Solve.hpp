@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Guide.hpp"
 #include "core/Stack.hpp"
 
 // Plate solving and polar alignment (the math is core/Solve). Its own low-priority task: the mount's position as the
@@ -20,17 +21,34 @@
 //   (:MXr through the arbiter), wait for the move (the bridge's :XU# poll), solve again, the RA axis against the pole;
 //   {"polar":true,"refresh":true,...} one more solve after turning the knobs (the axis follows the frame; DEC must not
 //   have moved); {"alt":true,"run":n} -> 202: Correct ALT (:MAL by the polar result's ALT error, at most
-//   cfg::kPolarAltMaxArcmin) once per polar result n (status "polarRun"); {"sync":true} -> 202: syncs the Robin to
+//   cfg::kPolarAltMaxArcmin) once per polar result n (status "polarRun", "altDone"); {"az":true,"run":n} -> 202:
+//   Correct AZ the same way (:MAZ by the AZ error as AZ-axis arcmin, core/Solve lxBuildMaz and its kMazRightSign, at
+//   most cfg::kPolarAzMaxArcmin; "azDone"); both read :XU# first and wait until the motor stopped (state "moving",
+//   then "done" or "failed" with "nomotor": not fitted or its driver failed, "busy": the mount moves, "moved": a client
+//   moved or stopped the mount since the POST, "stopped", "move": timeout, "nomount": no parsable :XU# reply, also every
+//   time with a Drive built with USE_LCD_UI 0, whose :XU# is "#"); a refusal that sent nothing leaves altDone / azDone
+//   false (the button may go again); {"polar":true,"auto":true,... as polar} the automatic loop (the mount must track:
+//   "notracking" at the start; an LCD STOP, tracking off, ends it "stopped" at the next move; a client's move or STOP
+//   since the start ends it "moved"): the polar run, then up to
+//   cfg::kPolarLoopRounds rounds of Correct ALT + AZ (status "polar":"correcting") and a refresh ("refresh"), "done"
+//   once both errors are under cfg::kPolarLoopTargetArcmin, else "failed" with "rounds" (not there after the last
+//   round) or "diverging" (the total error grew twice in a row: a motor sign may be wrong), plus "polarRound" (the
+//   correction in progress, 0 = the first measurement) and "polarRounds"; {"sync":true} -> 202: syncs the Robin to
 //   the last solve (:Sr, :Sd, :CM#, each after the previous reply) unless the mount moved since (a client's move or
-//   STOP, or :GR/:GD off by more than cfg::kSolveSyncMoveArcmin: "sync":"failed","syncError":"moved"); {"stop":true}
+//   STOP, or :GR/:GD off by more than cfg::kSolveSyncMoveArcmin: "sync":"failed","syncError":"moved");
+//   {"sync":true,"home":true}: the same, but sets home from the solve (the Drive's :XHS: its step counters move; the
+//   refusals "homerefused", "homefar", "homepole", "homebig", "homeside", "hometrack", "nohome" in
+//   syncError); {"stop":true}
 //   -> 200. 400 invalid, 403 origin, 409 {"error":"busy"} (a solve, session, capture, format or autofocus) /
 //   {"error":"nosolve"} (sync with nothing solved) / {"error":"nopolar"} (refresh or alt before a polar result) /
-//   {"error":"altused"} (alt already sent for that result, or an older one), 503 {"error":"nocam"|"nocard"|
+//   {"error":"altused"} / {"error":"azused"} (alt / az already sent for that result, or an older one), 503
+//   {"error":"nocam"|"nocard"|
 //   "nocatalog"}. The polar RA turn first reads the RA axis (:GX#, :XGT#) and turns the other way, or fails with
 //   "limit", when the turn would pass cfg::kRaPhysicalLimitH - cfg::kPolarLimitGuardH from home.
 // - GET /api/cam/solve -> core/Solve solveStatusJson.
-// A STOP from any client (main.cpp: Arbiter::stops) ends a run: state failed, error "stopped". A client's move or STOP
-// (Arbiter::interventions) drops the last solve (no Sync to it).
+// A STOP from any client (main.cpp: Arbiter::stops) ends a run: state failed, error "stopped"; so does the LCD's STOP
+// during a move the Link started while the mount tracked (:XU# state from tracking to idle; from idle it cannot be told
+// from a normal end). A client's move or STOP (Arbiter::interventions) drops the last solve (no Sync to it).
 namespace bridge::solve
 {
 bool begin();  // setup(): loads the NVS hints, starts the task
@@ -47,6 +65,11 @@ struct Exposure
 bool takeExposure(Exposure &e);
 void exposureDone(uint32_t seq, const Star *stars, int n, const char *error);
 bool stopRequested();  // any task (the camera task polls it while waiting for frames)
+// Any task (hw/Guide, from the camera task between frames): the guider's polar nudge (core/Guide DriftNudge, its cap
+// clamped to cfg::kGuideNudgeMaxArcmin here too). The task reads :XGL#, :GR#, :Gt# for the hour angle and latitude and
+// moves only while guiding runs, the mount tracks with its clock set and no client moved it since this call. False
+// when a run is going (nothing queued). The result goes to guide::nudgeDone.
+bool nudge(const DriftNudge &n);
 // Loop task, every pass: true once when the RA turn must halt now (panel Stop, timeout, a failed step): the caller
 // writes :Q# at once (Arbiter::submit, outside the idle gate).
 bool takeStop();

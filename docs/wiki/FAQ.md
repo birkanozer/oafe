@@ -24,7 +24,7 @@ every setting ([Drive LCD Guide](Drive-LCD-Guide)). The camera features need the
 **Can I use it without the camera, or without the LCD?**
 Without the camera module there is no Link, so no phone page: use the LCD, or the Drive's USB port with ASCOM or
 Stellarium desktop. Without the LCD the phone does everything, but note that `USE_LCD_UI 0` also builds without the
-settings table and the level sensor (they live in the LCD code; the installer turns the MPU-6050 off with the LCD).
+settings table (it lives in the LCD code).
 <!-- check: whether a build with USE_LCD_UI 1 and no screen plugged in runs fine (software SPI only writes). -->
 
 **Does it work with Stellarium?**
@@ -49,7 +49,8 @@ with the board on the ST-Link's power alone: switch its 12/24 V supply on.
 the link cable unplugged). [Hardware](Hardware#the-drive-to-esp32-link-cable-not-usb).
 
 **Why does my WiFi password warning not go away?**
-The Link still uses the default `oafe12345`. Change it on Settings > Network.
+The Link still uses the default `oafe12345`. Change it on Settings > Network, or tap **Ignore** on the banner to hide
+it (on every phone; it comes back if the password is set again to a default).
 
 **Which languages are there?**
 Phone page: English, Turkish, French, German, Spanish. LCD: one or two of the same five, chosen when the firmware is

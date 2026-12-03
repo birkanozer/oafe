@@ -18,6 +18,7 @@ enum class Kind : uint8_t
     UpdateCheck,   // update check: look up the channel's latest release (bridge and Robin)
     UpdateBridge,  // update bridge [--yes] [--downgrade]: install the channel's latest bridge image from GitHub
     UpdateRobin,   // update robin [--yes] [--downgrade] [--card]: the Robin's, from GitHub (or the card's image)
+    UpdateAll,     // update all [--yes] [--downgrade]: both from the channel's latest release, the Drive first
     Progress,      // progress: both update jobs' phase and percent
     Log,           // log [n]: the last n log lines (default 20, at most kLogLines)
     Wifi,          // wifi: the saved networks (names only, never a password) and the link

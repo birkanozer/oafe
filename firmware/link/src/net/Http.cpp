@@ -23,6 +23,7 @@
 #include "hw/Guide.hpp"
 #include "hw/Optics.hpp"
 #include "hw/Sd.hpp"
+#include "hw/Darks.hpp"
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
 #include "net/Files.hpp"
@@ -51,6 +52,7 @@ struct WifiRequest
     char pass[64];  // Put
     bool ap;
     char apPass[64];
+    bool ignore;  // {"ignoreDefault":true}: dismiss the default-password banner
 };
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 WifiRequest pending{};
@@ -102,7 +104,7 @@ void dotted(uint32_t ip, char *out, size_t cap)
 }
 
 
-constexpr size_t kInfoBody = 320 + 2 * ((sizeof(netview::View::ssid) - 1) * 6 + 1);  // ssid and sta: each byte at worst \u00XX
+constexpr size_t kInfoBody = 372 + 2 * ((sizeof(netview::View::ssid) - 1) * 6 + 1);  // ssid and sta: each byte at worst \u00XX
 constexpr size_t kNetsBody = 32 + cfg::kMaxSavedNets * (32 * 6 + 3);  // every SSID byte at worst a 6-byte \u00XX escape
 
 const char *infoBody(char *out, size_t cap)
@@ -126,6 +128,9 @@ const char *infoBody(char *out, size_t cap)
     // newer: the background release check (net/Update) found a release newer than this bridge, "newer" its tag.
     char newer[16];
     const bool hasNewer = update::newerRelease(newer, sizeof(newer));
+    // driveOld: the Drive is older than this Link or than the channel's latest release (the page's "Drive firmware
+    // update available" banner, until both match).
+    const bool driveOld = robinfw::driveBehind();
     // catMissing: no star catalog on the card and a way out: the page offers the Tycho-2 build (never started alone).
     const bool catMissing = v.staIp != 0 && catalog::offerBuild();
     // planes: the plane feature is built in (cfg::kPlanesOn); the page shows its section only then.
@@ -133,10 +138,10 @@ const char *infoBody(char *out, size_t cap)
     // (app/fresh.js).
     const int n = std::snprintf(out, cap,
                   "{\"version\":\"%s\",\"page\":\"%s\",\"mode\":%u,\"ip\":\"%s\",\"ssid\":\"%s\",\"sta\":\"%s\",\"staIp\":\"%s\",\"staRssi\":%d,"
-                  "\"join\":\"%s\",\"defaultPass\":%s,\"newer\":\"%s\",\"catMissing\":%s,\"planes\":%s}",
+                  "\"join\":\"%s\",\"defaultPass\":%s,\"defaultPassIgnored\":%s,\"newer\":\"%s\",\"driveOld\":%s,\"catMissing\":%s,\"planes\":%s}",
                   kBridgeVersion, assets::kPageFingerprint, static_cast<unsigned>(v.mode), ip, ssid, sta, staIp, static_cast<int>(v.staRssi),
-                  kJoin[static_cast<uint8_t>(v.join) % 3], v.defaultPass ? "true" : "false", hasNewer ? newer : "",
-                  catMissing ? "true" : "false", cfg::kPlanesOn ? "true" : "false");
+                  kJoin[static_cast<uint8_t>(v.join) % 3], v.defaultPass ? "true" : "false", v.defaultPassIgnored ? "true" : "false", hasNewer ? newer : "",
+                  driveOld ? "true" : "false", catMissing ? "true" : "false", cfg::kPlanesOn ? "true" : "false");
     return n > 0 && static_cast<size_t>(n) < cap ? "200 OK" : nullptr;
 }
 
@@ -179,7 +184,8 @@ esp_err_t getWifi(httpd_req_t *req)
 }
 
 // One change per body: {"ssid":"...","pass":"..."} adds (at the end) or updates, {"remove":"ssid"}, {"up":"ssid"}
-// moves it one place up, or {"apPass":"..."} sets the access point password.
+// moves it one place up, {"apPass":"..."} sets the access point password, or {"ignoreDefault":true} dismisses the
+// default-password banner (until a password is set again).
 // Replies 200 ok, 400 invalid, 404 unknown (remove/up of an SSID not saved), 409 full, 409 last (removing the only
 // network while Own WiFi is Off), 500 store. Changes reach the radio cfg::kWifiApplyDelayMs after they are stored,
 // so this reply reaches the phone first.
@@ -199,9 +205,11 @@ esp_err_t postWifi(httpd_req_t *req)
                         jsonFlatString(body, got, "remove", w.ssid, sizeof(w.ssid), hasRemove) &&
                         jsonFlatString(body, got, "up", w.ssid, sizeof(w.ssid), hasUp) &&
                         jsonFlatString(body, got, "apPass", w.apPass, sizeof(w.apPass), w.ap);
+    bool ignoreVal = false;
+    const bool ignoreOk = jsonFlatBool(body, got, "ignoreDefault", ignoreVal, w.ignore);
     w.op = hasSsid ? NetOp::Put : hasRemove ? NetOp::Remove : hasUp ? NetOp::Up : NetOp::None;
     // Exactly one change; validStaCreds(ssid, "") checks a bare SSID (1..32 bytes) for remove/up.
-    if (!parsed || hasSsid != hasPass || hasSsid + hasRemove + hasUp + w.ap != 1 ||
+    if (!parsed || !ignoreOk || (w.ignore && !ignoreVal) || hasSsid != hasPass || hasSsid + hasRemove + hasUp + w.ap + w.ignore != 1 ||
         (w.op != NetOp::None && !validStaCreds(w.ssid, w.op == NetOp::Put ? w.pass : "")) || (w.ap && !validApPass(w.apPass)))
         return sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
 
@@ -366,7 +374,7 @@ bool begin()
     httpd_config_t c     = HTTPD_DEFAULT_CONFIG();
     c.server_port        = cfg::kHttpPort;
     c.max_open_sockets   = cfg::kHttpMaxSockets;
-    c.max_uri_handlers   = 44;    // 40 routes today (/* last): room for later ones; raise with each new route
+    c.max_uri_handlers   = 44;    // 42 routes today (/* last): room for later ones; raise with each new route
     c.stack_size         = 10240; // /api/update: the Update library and the signature check (~3 KB) need more than the default
     // One server task reads every session: while it waits on a slow peer, an upload or the loop (POST /api/wifi),
     // WebSocket frames are not read, so a WebSocket STOP waits too (TCP :4030 STOP does not). Hence short timeouts.
@@ -398,6 +406,7 @@ bool begin()
            add("/api/cam/capture", HTTP_POST, cam::postCapture) &&
            add("/api/cam/session", HTTP_GET, session::getSession) &&
            add("/api/cam/session", HTTP_POST, session::postSession) &&
+           add("/api/cam/darks", HTTP_GET, darks::getDarks) && add("/api/cam/darks", HTTP_POST, darks::postDarks) &&
            add("/api/cam/stack", HTTP_POST, session::postStack) && add("/api/cam/file", HTTP_GET, files::getFile) &&
            add("/api/files", HTTP_GET, files::getList) && add("/api/files", HTTP_POST, files::postFiles) &&
            add("/api/sessions", HTTP_GET, files::getSessions) &&
@@ -427,6 +436,7 @@ void poll()
     const NetEdit r = w.op == NetOp::Put      ? wifi::putNet(w.ssid, w.pass)
                       : w.op == NetOp::Remove ? wifi::removeNet(w.ssid)
                       : w.op == NetOp::Up     ? wifi::upNet(w.ssid)
+                      : w.ignore              ? (wifi::ignoreDefaultPass() ? NetEdit::Ok : NetEdit::Store)
                       : wifi::setApPass(w.apPass) ? NetEdit::Ok
                                                   : NetEdit::Store;
     portENTER_CRITICAL(&lock);

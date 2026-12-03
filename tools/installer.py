@@ -58,17 +58,16 @@ OTHER_VIDS = {0x1A86: "CH340 (a controller board's USB, or an ESP32 with a CH340
               0x10C4: "CP210x (an ESP32 dev board's USB bridge)", 0x0483: "STMicroelectronics (a controller's native USB)"}
 
 # Controller boards (docs/boards.md). env = PlatformIO env = Configuration_local_<env>.hpp. sd_file: the vendor SD-card
-# bootloader's file name (None: no bootloader, ST-Link only). i2c: the pins file has the MPU-6050 bus. swd_off: the pins
-# file sets OAFE_SWJ_DISABLE (setup() turns SWD off), so OpenOCD must connect under reset (NRST wired to the ST-Link).
+# bootloader's file name (None: no bootloader, ST-Link only). swd_off: the pins file sets OAFE_SWJ_DISABLE (setup() turns SWD off), so OpenOCD must connect under reset (NRST wired to the ST-Link).
 # loader: the OAFE loader's env (firmware/loader, docs/loader-protocol.md): the ST-Link writes loader + app in one image at
 # 0x08000000 (tools/robin_image.py combine); later updates go over the bridge.
 CONTROLLERS = {
-    "robin_e3": dict(name="MKS Robin E3 v1.1", tested=True, target="stm32f1x", sd_file=None, i2c=True,
+    "robin_e3": dict(name="MKS Robin E3 v1.1", tested=True, target="stm32f1x", sd_file=None,
                      loader="robin_e3_loader"),
-    "skr_mini_e3_v2": dict(name="BIGTREETECH SKR Mini E3 V2.0", tested=False, target="stm32f1x", sd_file="firmware.bin", i2c=True,
+    "skr_mini_e3_v2": dict(name="BIGTREETECH SKR Mini E3 V2.0", tested=False, target="stm32f1x", sd_file="firmware.bin",
                            swd_off=True),
-    "skr_mini_e3_v1_2": dict(name="BIGTREETECH SKR Mini E3 V1.2", tested=False, target="stm32f1x", sd_file="firmware.bin", i2c=False),
-    "robin_nano_v3": dict(name="MKS Robin Nano V3.x", tested=False, target="stm32f4x", sd_file="Robin_nano_v3.bin", i2c=False),
+    "skr_mini_e3_v1_2": dict(name="BIGTREETECH SKR Mini E3 V1.2", tested=False, target="stm32f1x", sd_file="firmware.bin"),
+    "robin_nano_v3": dict(name="MKS Robin Nano V3.x", tested=False, target="stm32f4x", sd_file="Robin_nano_v3.bin"),
 }
 BRIDGES = {"esp32s3cam": dict(name="Freenove ESP32-S3 WROOM CAM (and same-pinout clones)", tested=True)}
 
@@ -369,6 +368,29 @@ def robin_effective(env, example_text=None, local_text=None, read=True):
     return overlay_defines(parse_defines(example_text), local_text)
 
 
+# Retired options and answers (v0.19 removed the MPU-6050 level): an older local config or answers file may still hold
+# them. The answer is dropped quietly; the define is removed from a local file the installer writes (USE_GYRO_LEVEL 1
+# would stop the build: ConfigurationValidation.hpp).
+RETIRED_ANSWERS = ("mpu6050",)
+RETIRED_DEFINES = ("USE_GYRO_LEVEL",)
+_RETIRED_RE = re.compile(r"^\s*#\s*(?:define|undef)\s+(" + "|".join(RETIRED_DEFINES) + r")\b")
+
+
+def drop_retired(text):
+    """(text without the retired options' #define / #undef lines, [(name, old value, note)] for each one dropped)."""
+    if text is None:
+        return None, []
+    defs, kept, gone = parse_defines(text), [], []
+    for line in text.split("\n"):
+        m = _RETIRED_RE.match(line)
+        if not m:
+            kept.append(line)
+        elif m.group(1) not in [g[0] for g in gone]:
+            old = defs.get(m.group(1))
+            gone.append((m.group(1), old[0] if old and old[1] else None, "(removed: retired in v0.19)"))
+    return "\n".join(kept), gone
+
+
 def migrated_lines(example_text, old_text, skip):
     """The #undef / #define lines that keep an old full copy's own changes (names in skip are the installer's)."""
     ex, old, lines = parse_defines(example_text), parse_defines(old_text), []
@@ -448,7 +470,6 @@ def defaults_for(env, bridge, robin_text=None, bridge_local_text=None):
         "dec_stepper_spr": _val(d, "DEC_STEPPER_SPR", "(200 * 50 * 4.5f)"),
         "az_stepper_spr": _val(d, "AZ_STEPPER_SPR", "2048"),
         "alt_stepper_spr": _val(d, "ALT_STEPPER_SPR", "2048"),
-        "mpu6050": CONTROLLERS[env]["i2c"] and _flag(d, "USE_GYRO_LEVEL", 0),
         "lcd": _flag(d, "USE_LCD_UI", 0),
         "lcd_langs": langs or ["en", "tr"],
         "ap_ssid": bval("OAFE_AP_SSID", "OAFE-Link"),
@@ -558,7 +579,7 @@ VALIDATORS = {
     "az_current_ma": _int_range(50, 600), "alt_current_ma": _int_range(50, 600),
     "ra_stepper_spr": _expr, "ra_wheel_circumference": _expr, "dec_stepper_spr": _expr,
     "az_stepper_spr": _expr, "alt_stepper_spr": _expr,
-    "mpu6050": _bool, "lcd": _bool, "lcd_langs": _langs,
+    "lcd": _bool, "lcd_langs": _langs,
     "ap_ssid": _ssid, "ap_pass": _ap_pass, "home_ssid": _home_ssid, "home_pass": _home_pass,
     "lat": _coord(-90, 90), "lon": _coord(-180, 180),
 }
@@ -566,8 +587,9 @@ SECRET_KEYS = ("ap_pass", "home_pass")
 
 
 def validate(answers):
-    """(clean answers, errors). Applies the cross rules: no MPU-6050 without I2C or the LCD UI."""
+    """(clean answers, errors). Applies the cross rules."""
     clean, errors = {}, []
+    answers = {k: v for k, v in answers.items() if k not in RETIRED_ANSWERS}  # an older installer's answers file
     for key, fn in VALIDATORS.items():
         if key not in answers:
             errors.append(f"{key}: missing")
@@ -579,11 +601,6 @@ def validate(answers):
     unknown = sorted(set(answers) - set(VALIDATORS))
     errors += [f"{k}: unknown answer" for k in unknown]
     if not errors:
-        board = CONTROLLERS[clean["controller"]]
-        if clean["mpu6050"] and not board["i2c"]:
-            errors.append(f"mpu6050: {board['name']} has no I2C bus for the MPU-6050")
-        if clean["mpu6050"] and not clean["lcd"]:
-            errors.append("mpu6050: needs the LCD (its calibration lives in the LCD settings)")
         if clean["home_pass"] and not clean["home_ssid"]:
             errors.append("home_pass: given without home_ssid")
     return clean, errors
@@ -613,7 +630,6 @@ def robin_values(a, example_text):
         "DEC_STEPPER_SPR": a["dec_stepper_spr"],
         "AZ_STEPPER_SPR": a["az_stepper_spr"],
         "ALT_STEPPER_SPR": a["alt_stepper_spr"],
-        "USE_GYRO_LEVEL": "1" if a["mpu6050"] else "0",
         "USE_LCD_UI": "1" if a["lcd"] else "0",
     }
     if not a["lcd"]:
@@ -1021,10 +1037,6 @@ def ask_answers(asker, d, sides):
         a["lcd"] = asker.ask("Ender-3 LCD (128x64 + knob) fitted", d["lcd"], _bool)
         if a["lcd"]:
             a["lcd_langs"] = asker.ask(f"LCD languages, one or two of {'/'.join(LANGS)}", d["lcd_langs"], _langs)
-        if CONTROLLERS[a["controller"]]["i2c"] and a["lcd"]:
-            a["mpu6050"] = asker.ask("MPU-6050 on the RA housing (auto-level, RA home)", d["mpu6050"], _bool)
-        else:
-            a["mpu6050"] = False
         a["lat"] = asker.ask("Site latitude, degrees (+N/-S, optional)", d["lat"], VALIDATORS["lat"])
         a["lon"] = asker.ask("Site longitude, degrees (+E/-W, optional)", d["lon"], VALIDATORS["lon"])
     if "esp32" in sides:
@@ -1355,7 +1367,8 @@ def write_configs(a, sides, asker):
     plan = []
     if "robin" in sides:
         env = a["controller"]
-        example, local = robin_texts(env)
+        example, orig = robin_texts(env)
+        local, retired = drop_retired(orig)
         values, path = robin_values(a, example), robin_paths(env)[1]
         if local is not None and not is_override_file(local, env):
             OUT.say(f"\n  {path.relative_to(ROOT)} is a full copy of the example (an older installer or a manual copy):\n"
@@ -1363,16 +1376,16 @@ def write_configs(a, sides, asker):
                     "  and keeps only your differences (the old file is backed up first).")
             if asker.interactive and asker.yes("Convert it?", True):
                 text, changes = robin_override_text(env, example, values, local)
-                plan.append((path, text, changes + [("(converted to include the example)", None, "")], None))
+                plan.append((path, text, retired + changes + [("(converted to include the example)", None, "")], None))
             else:
                 OUT.say("  Kept as a full copy (edited in place).")
                 text, changes = apply_values(local, values)
-                if changes:
-                    plan.append((path, text, changes, None))
+                if changes or retired:
+                    plan.append((path, text, retired + changes, None))
         else:
             text, changes = robin_override_text(env, example, values, local)
-            if changes or (local is not None and text != local):
-                plan.append((path, text, changes, None))
+            if changes or retired or (orig is not None and text != orig):
+                plan.append((path, text, retired + changes, None))
     if "esp32" in sides:
         local = BRIDGE_LOCAL.read_text(encoding="utf-8") if BRIDGE_LOCAL.exists() else ""
         for name, (value, _) in parse_defines(local).items():

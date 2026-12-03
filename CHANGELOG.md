@@ -7,6 +7,147 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.19.0-beta.1] - 2026-12-04
+
+> **Update notes:** Install this beta over the air from v0.18.0 (Settings > Update). The Link must be on the **Beta**
+> channel to see a beta. v0.18 -> v0.19 is still **two steps: the Link first** (Settings > Update), **then the Drive**
+> (the banner after the Link update, or Settings > Update > Drive firmware). **Update all** (below) is in this Link, but
+> the Link that runs an update is the one already installed, so the first automated both-parts update is the **next**
+> one, not this one. The **MPU-6050 is no longer used**: remove it or leave it plugged in and ignored; your other
+> settings load unchanged (the old Level rows stay stored, unused and hidden). A local `Configuration_local_*.hpp`
+> that sets `USE_GYRO_LEVEL 1` now stops the build with upstream's "Unsupported gyro configuration": delete that line
+> (the installer drops it by itself). **Set home from solve** needs tracking, a northern site, and comes after polar
+> alignment (see Added). Nothing in this beta has been run on hardware or on a real phone yet (each entry says what
+> was checked: host tests, builds, the page against a mock); the bench list is in BACKLOG.
+
+### Added
+
+- **Update all** (Settings > Update, the update banner, USB console `update all`): the Link and the Drive go to the
+  same release of the channel in one job, the Drive first. Both images are downloaded and checked before anything
+  changes (the Link's waits in its spare slot, not selected); a failed step leaves the Link as it was and says so, and
+  a Drive image that was already downloaded stays on the card for "Install from the card". The page shows step k of 4
+  and the Drive's own progress; a part already on the release is skipped, a part ahead of it asks for the downgrade
+  confirm. It needs a Drive that answers, with the loader, official builds on both parts; the single updates stay for
+  everything else. The banner's button asks through the page's own box, not the browser's: a STOP on the docked bar
+  closes it, also while the mount moves. Not run on hardware.
+- **Set home from solve** (plate solve card): after a solve near home the Drive moves its RA and DEC home, not only
+  its pointing, so the RA limits and the meridian flip count from the true home. Do it after fine polar alignment,
+  with tracking on, with DEC turned 15-30 degrees off home (at home the tube points at the pole, where a solve cannot
+  read the RA angle) and N on the pad. Refused with a hint when the mount is idle ("start tracking first"), at a
+  southern site, within 15 degrees of the pole, beyond 30 degrees from home or for a correction over 5 degrees.
+  New LX200 `:XHC`/`:XHS` (`docs/lx200-extensions.md`), Link `{"sync":true,"home":true}`. Host-tested against the
+  mount's own GoTo maths; not yet run under the sky.
+- **Default WiFi password banner: Ignore button.** The choice is kept on the Link (every phone sees the banner go) and
+  the banner returns if the password is set to a default again. Settings > Network keeps a note while the default is
+  in use. Not yet tried in a browser on the Link.
+- **Correct AZ** next to Correct ALT in polar alignment (`:MAZ`, once per result, in AZ-axis arcmin). The sign is
+  **not bench-verified**.
+- **Automatic polar loop** (`POST /api/cam/solve {"polar":true,"auto":true}`): polar run, then Correct ALT + AZ and a
+  re-solve until both errors are under 3', at most 5 rounds. It needs a tracking mount, ends `diverging` when the error
+  grows twice in a row, and ends on any STOP (the LCD's too, seen in `:XU#`). Host-tested only.
+- **Polar correction while guiding** (opt-in setting `polarFix`, off by default): the DEC drift without the guider's
+  corrections is fitted over windows of 5 minutes and 20 frames (drift method, hour angle from the Drive's LST and
+  RA); ALT/AZ are nudged between frames only, at most 2' a nudge (less at fine image scales) and 20' per Link boot,
+  logged in session.txt. It turns itself off when a nudge made the drift worse, and a nudge that does not end within
+  150 s halts the motors and also stops the imaging session. Limits: RA/DEC guiding fixes short-term errors; ALT/AZ
+  fixes the polar error (slow DEC drift, field rotation); field rotation already in frames is not undone. Host-tested
+  only.
+- **Page controls for the polar work** (Align > Polar alignment, Camera): **Correct AZ** next to Correct ALT,
+  **Automatic** (round k of n, the last ALT/AZ errors, its own Cancel, not red) and, under the session's guiding row, the
+  opt-in **polar correction from the guide drift** with its state line (collecting, due, nudging, corrections and
+  arcmin used of 20') and its limits. A polar line is drawn from the Link's status alone, so a reload mid-run shows the
+  same text. Correct ALT/AZ give the button back after a refusal that sent nothing. New error texts in all five
+  languages (`nomotor`, `diverging`, `rounds`, `azused`, `noclock`, `nosite`, `budget`, `nudge`; a moving mount reads
+  "the mount is moving: wait until it stands still"); a new solve search radius (0.5-10 degrees, default 5) in
+  Align > Advanced. Checked on the mock page for every state, not against a real Link.
+- **Create dark frames** (Camera, under Start session): one run on the Link makes the master darks for a list of
+  exposure/gain pairs back to back, `OAFE/DARK/<exp>s_g<gain>_dark.fits` as before. Default list 10/20/30/50 s at
+  x1/x4/x8, 10 frames each (12 pairs; the estimate is about an hour and a half, from constants that are guesses). One
+  "Lens cap on?" confirm shows the pairs, the minutes, how many pairs are skipped and the RAW size (about 1.2 GB for
+  the default run); a pair that already has a master is skipped (delete the file under Files to redo it). Progress
+  reads "pair k of n (10 s, x4), frame i of m"; **Cancel** (the session's, not red) keeps the pairs finished so far;
+  a mount STOP does not stop it. The list and the frames per pair are editable in Camera > Advanced > Dark frames and
+  stored on the Link. Starting a light session with an exposure and gain that has no master dark opens a box:
+  **Make now** (a one-pair dark run, then it asks to take the cap off and starts the session), **Later** (the session
+  starts; when it ends complete, the page asks to cap and run the dark) or **Skip**. The RAW frames of a dark run stay
+  in `OAFE/RAW` (delete them under Files; the masters stay). Link: `GET/POST /api/cam/darks`, `/api/cam/session`
+  carries `pair`/`pairs`/`gain` during a run, the run task has a 4 KB stack in PSRAM (suspended between runs, deleted
+  by the next start). Host-tested for the pair list, the lookup, the estimate and the replies; the dark run itself
+  has not run on hardware.
+
+### Changed
+
+- **One mount bar on the phone page.** The docked bar is the only mount button and shows the mount's state with the one
+  action it offers: `MOVING · STOP`, `TRACKING · Stop tracking` (after a confirm), `IDLE · Start tracking`,
+  `PARKED · Unpark`; a plain STOP on a fault, with no fresh reply from the mount and offline (`NOT CONNECTED`,
+  `NO REPLY`). Start tracking and Unpark appear only 2.5 s after the last motion or tap, and read the mount's state
+  again first, so a panic double tap starts nothing. The Link focuser's own moves show as `MOVING · STOP`. The Main
+  menu's Track here and STOP are gone; the session, guiding, solve and autofocus stop buttons are now each card's
+  **Cancel**. A mount STOP also ends guiding and a solve or polar run over HTTP when the WebSocket is down. Settings >
+  Mount says "Connect to the mount to see its settings." while the page has no link. Checked on the mock page only,
+  not on an iPhone: the empty grey band above the bar in the report from the iPhone is not drawn by the page's CSS
+  (cause unverified; the page background is now set on `html` and the empty Mount tab has a line).
+- **The phone page's drop-downs open its own bottom sheet** (optics, language, rates, camera size, guiding, settings
+  choices, update channel) in the night palette instead of the iOS/Android system picker (a white sheet in the red
+  theme): 44 px rows, above the STOP bar, keyboard and screen-reader friendly. Browser Back does not close it. Checked
+  on the mock page, not on a real phone.
+- **Own WiFi Auto prefers the hotspot.** When a saved hotspot has linked for about 20 s, the Link's own access point
+  goes down (the phone rejoins through the hotspot, and reaches the Link at `oafe.local` or the address on the LCD; the
+  page's stored settings start empty on an IP address); if the hotspot is lost, the access point returns after about
+  20 s. The access point never goes down, and a join is never tried, while the mount moves or a session, download or
+  update runs. While the access point is up as Auto's fallback the Link looks for a saved hotspot once a minute, even
+  with a phone on it. On (the default) and Off are unchanged. Host-tested; the teardown at run time has not run on
+  hardware. The access point also stays up while the Link updates itself (a GitHub install or an uploaded image) or a
+  catalog is uploaded or built.
+- Drive and Link updates: every GitHub download step logs its host (also the redirect host), HTTP status, error codes
+  and time in the USB console `log`, and a failed connection or handshake is tried once more after 2 s. A network that
+  blocks `release-assets.githubusercontent.com` still needs the phone upload; the field case on `home-wifi`
+  is not yet re-checked.
+- The update banner stays as "Drive firmware update available" while the Drive is older than the Link or the channel's
+  latest release, also after a Link-only update or an upload; its button is **Update all**.
+- A Drive install now waits until the Drive reports the new version (`noanswer` otherwise).
+- Correct ALT and Correct AZ now wait until the motor has stopped, and refuse a motor that is not fitted or whose
+  driver failed (`nomotor`), a client's move since the press (`moved`) and a Drive without a parsable `:XU#`
+  (`nomount`); a refusal that sent nothing leaves the button usable. The polar run's RA turn ends `stopped` (and
+  halts the motors) when tracking reads off twice in a row during the turn after it was on (the LCD's STOP); before,
+  that counted as a normal end. From idle an LCD STOP during Correct ALT/AZ or the RA turn is still not seen.
+- Easy start goes straight to the first star (no level offer).
+- **The Align tab replaces the Menu tab** (the tab bar stays six: Status, Align, Point, Adjust, Camera, Settings; Align is
+  the automatic side, Adjust the manual one). Five collapsed cards, one open at a time: Home (Set home at the marks,
+  **Refine by solving**), Easy start, Solve & sync (with Set home from solve), Polar alignment, Advanced (solve
+  exposure, gain, search radius, RA turn, Use measured). Easy start's live view runs only while its card is open and
+  waits while a solve or polar job holds the camera. An old `#menu` bookmark lands on Status. **Files** is reached
+  from the Camera page ("All sessions and files on the card") and Settings > SD card.
+- **Camera and Adjust keep the essentials.** Camera: live view, Capture, the imaging session with guiding under it;
+  the live view controls, optics, guide calibration and tuning moved into its Advanced box. Adjust: axes, steps, pad,
+  focus and autofocus, Sync on target, Go home; focus backlash, autofocus range and step under its Advanced. **Start
+  guiding under a session guides from the session's own frames** while it images (before: it refused with "Link
+  busy" unless Guide from said so); with no session it follows Advanced > Guide from. The lone "?" lines under the
+  Adjust tabs and steps and the session files are now in their headings (UI audit). German calls the tab "Abgleich"
+  ("Ausrichten" clipped at 360 px): a native speaker may prefer another word. Checked on the mock page at 390 and
+  360 px, not on a real phone; the five-language audit was re-run after its last fix for German and English only.
+
+### Fixed
+
+- **A pad jog or a manual slew from idle no longer leaves the mount tracking.** `:Me/:Mw/:Mn/:Ms` and `:XSM1#` +
+  `:XSX/:XSY` started from idle end idle; started while tracking they still return to tracking; `:XSM0#` restarts
+  tracking only if it was on. LCD STOP, Stop tracking (`:MT0#`), park, GoTo and Go home forget that a manual slew
+  stopped tracking; `:Q#` after a manual slew armed from tracking still brings tracking back. The reported case, a lone
+  Adjust step move from idle (`:MXr/:MXd`, LCD Adjust), could not be traced in the code (its path already ended idle):
+  it is on the bench list. Host-tested for the gate logic; the Mount wiring is verified by reading and builds only.
+
+### Removed
+
+- **The MPU-6050 level sensor** (Drive, LCD, phone, Link): Settings > Level, Settings > System > MPU-6050, Easy start's
+  Home + level, the phone's Level card, the `:XLGS/:XLH/:XLA/:XLR/:XLD/:XLC/:XLCD` commands and the installer's
+  MPU-6050 question. Home is set at the OAE marks by eye (Adjust > Set home) and refined by plate solving (Solve & sync
+  for RA/DEC, polar alignment for ALT/AZ, Set home from solve for the home counters). The retired settings rows keep
+  their ids and store slots, so a board updated from v0.17 or v0.18 keeps every other setting (the Link's
+  "Settings that differ now" list stays "All settings kept"). A v0.18 Link's page beside a v0.19 Drive shows the
+  retired rows in its old Level card with empty labels, and its level buttons do nothing, until the Link is updated.
+- **The Dark tickbox** (`sesDark`) leaves the session form: darks are made with Create dark frames (see Added). A
+  dark session that ends early or is stopped is no longer stacked, so no partial master dark counts as "exists" later.
+
 ## [v0.18.0] - 2026-12-03
 
 Stable release of v0.18.0-beta.1 (same code; see that section). Updating from v0.17.0 over the air: update the Link

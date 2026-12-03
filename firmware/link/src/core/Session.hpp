@@ -89,12 +89,15 @@ struct SessionStatus
     const char *stack;  // "OAFE/STACK/<id>_stack.jpg" once written, else ""
     const char *fits;   // the stack FITS once written ("OAFE/STACK/<id>_stack.fits", a dark's "OAFE/DARK/..."), else ""
     float sat;          // the last frame's pixels at 250 ADU or more, percent (0 before the first)
+    int pair  = 0;      // a dark run (hw/Darks) is on: this is its pair k of `pairs` (1-based) at `gain`; pairs 0 = none
+    int pairs = 0;
+    int gain  = 0;
 };
 
 // Over this share of pixels at 250 ADU or more (percent) a frame counts as overexposed ("over":true).
 constexpr float kSessionOverPct = 1.0f;
 // {"state":"exposing","id":"...","exp":0.5,"count":20,"done":3,"stacked":0[,"error":"..."],"stack":"","fits":"",
-// "sat":0.12,"over":false}
+// "sat":0.12,"over":false[,"pair":2,"pairs":9,"gain":4]}   (the last three only during a dark run)
 bool sessionStatusJson(const SessionStatus &s, char *out, size_t cap);
 
 // DATE-OBS of a frame: the phone's "YYYYMMDDTHHMMSSZ" plus `seconds`, as "2026-11-29T21:03:04" (UTC, across days,
