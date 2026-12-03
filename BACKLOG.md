@@ -60,14 +60,17 @@ file. Slices and their order: `docs/architecture.md` §8.
   on, ~N min)" / "Later" / "Skip" (Later: after the session, ask to cap and run it). Progress shows pair k of n and
   frame i of m; Stop keeps the darks finished so far. One confirm ("cap on?") before the run, not one per pair. All 5
   languages, help texts, wiki (Camera and Imaging, first-night checklist).
-- **v0.18 (discuss): MPU-6050 vs plate solving for home (user question 2026-12-02).** The sensor is already optional;
-  the user wants the default flow to be: set home at the OAE marks by eye (Adjust > Set home), then fine-tune with the
-  camera only. Plate solving covers RA/DEC pointing (Solve & Sync corrects any home error) and polar alignment covers
-  ALT/AZ; what the MPU-6050 still adds is levelling ALT without stars (daylight, cloud, no camera) and an exact RA home
-  for the RA limits and the meridian flip (a wrong home by a few degrees shifts the limits; a sync fixes pointing, not
-  the step position of home). Proposal: make "marks + solve" the documented default (wiki, Easy start without the
-  level offer leads with Solve & Sync), keep the MPU-6050 as an add-on, and consider "Set home from solve" (after a
-  solve near home, correct the RA/DEC home step position, not only the sync offset) so limits stay right too.
+- **v0.18: remove the MPU-6050 (user decision 2026-12-03).** Home is set at the OAE marks by eye (Adjust > Set home),
+  then plate solving refines it: Solve & Sync for RA/DEC, polar alignment (Correct ALT/AZ, the automatic loop) for
+  ALT/AZ. Remove: the Drive's level code (`USE_GYRO_LEVEL`, the RA/DEC sensors, Home RA/DEC, Level ALT, calibration),
+  the LCD Level page and Settings > System > MPU-6050 row, the `:XL...` commands (with their `ReplyShape` rows and
+  the Link's handling: Drive <-> Link parity), the phone's Settings > Level card and Easy start's level offer, the
+  first-night/wiki steps, `docs/wiring.md` (I2C PB6/PB7 sensor lines; the AT24C32 stays), `docs/configuration.md` and
+  its wiki copy, the board examples. Keep the settings table's row ids and the store layout readable: retire the level
+  rows (ids reserved, never reused) so a board updated from v0.17 keeps every other setting. Add **Set home from
+  solve**: after a solve near home, correct the RA/DEC home step position (not only the sync offset), so the RA
+  limits and the meridian flip stay right. Update the 2026-11-30 "No microswitches. An MPU-6050..." decision in
+  `CLAUDE.md` when it ships, and the robin-level / DEC sensor bench items leave the backlog.
 - **v0.18: dismiss the default WiFi password warning (user request 2026-12-02).** The `defaultPass` banner gets an
   **Ignore** button (stored on the Link, so every phone sees it gone; shows again if the password changes back to a
   default). Keep the hint on Settings > Network.
@@ -80,7 +83,18 @@ file. Slices and their order: `docs/architecture.md` §8.
   idle = Start tracking at the current position; parked = Unpark. The task stops (session, guide, solve, autofocus)
   stay as each card's own Cancel but are not red and not labelled STOP. Safety: a moving mount must stop with one tap
   from every page, even while the state is stale or the link is lost (offline: the bar is STOP, latched as today);
-  never a start action from a stale state. Ask the user for the screenshot of the bar before the design.
+  never a start action from a stale state. **The bar shows and acts on the mount's mechanical state only** (user
+  decision 2026-12-03): software jobs (session, guiding, solve, polar run, autofocus, catalog build) never change its
+  label or action; each job keeps its own Cancel on its card, and a mount STOP still ends the jobs that move the mount
+  (guiding, polar turn) as today.
+  Screenshot from the user (2026-12-03, iPhone, Settings > Mount, not connected): the dock is a full-width red
+  `STOP` with the tab bar under it, and above it an empty grey band (roughly 230 px on a 390 px wide screen) that
+  holds nothing: the user's arrow points at it. Find what draws it (the dock's
+  background or padding, the `.kb` keyboard lift, the safe-area inset, the help sheet's reserved space) and remove
+  it, so the page content runs down to the bar. Design: the bar's text is the state and the action in one line
+  (`TRACKING · Stop tracking`, `MOVING · STOP`, `IDLE · Start tracking`, `PARKED · Unpark`), colour by kind (red =
+  stop, neutral = start), the same height as today (44 px or more); offline (as in the screenshot) it is a plain
+  STOP, latched as today, with the "Not connected" state shown on it instead of a start action.
 - **v0.18 bug: an Adjust step move leaves the mount tracking (user report 2026-12-02).** After a step move (`:MX`) or a
   pad jog from idle, the mount goes into tracking by itself. Find the path (likely `Mount.cpp` ~2046 leaving manual
   slew mode calls `startSlewing(TRACKING)`, or the step move's end); a move from idle must end idle, a move while
@@ -119,8 +133,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   Focus stays manual (user decision 2026-12-03): no automatic refocus while tracking; autofocus runs only when the user
   starts it. Host tests for the drift fit and the nudge rules
   (`core/Guide`); bench under the sky.
-- **v0.18: simpler Camera page, a new Align tab (user request 2026-12-02; layout proposed by Fable, to confirm with the
-  user).** The Camera page has seven stacked blocks: live view, optics, session, guiding, guide tuning, plate solve and
+- **v0.18: simpler Camera page, a new Align tab (user request 2026-12-02; layout proposed by Fable, confirmed by the user
+  2026-12-03).** The Camera page has seven stacked blocks: live view, optics, session, guiding, guide tuning, plate solve and
   polar. The user suggested moving auto-alignment, solving and guiding into Adjust as "Auto | Manual". Fable advises
   against that: Adjust already has an axis tab strip (`adTabs`), so it would be two tab levels on a phone; Easy start is
   also auto-alignment; and guiding belongs with imaging (`gdSource` = session, the guide loop pauses the Camera
@@ -136,10 +150,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   - **Camera**: live view and `camShot`; Session, with a "Guide during session" row (`gdStart`, `gdRms`, `gdGraph`);
     **Create dark frames** (replaces `sesDark`); Advanced: `camCtl`, the optics chip, `gdCal`, `gdSource`, `gdExp`, the
     five guide tuning fields, `gdBlApply`.
-  - Risks: (1) STOP meaning. Fable suggests the one STOP acts on the top item in the order job, then moving, then
-    tracking, then idle, and its label says which ("Session 4/10 · STOP"). Jobs listen to `emit("stop")`
-    (`app.js:41`), as `planes.js:151` does. Decide this together with the one-STOP item above, where the task stops
-    stay as card Cancels. (2) The live view stream: keep the two owners (`cam.js:13`, `start.js:212`). Solve and polar
+  - Risks: (1) STOP meaning: decided, the bar follows the mount's mechanical state only (one-STOP item above); Fable's
+    job-first STOP is not taken. Jobs keep a Cancel on their card and still end on a mount STOP via `emit("stop")`
+    (`app.js:41`), as `planes.js:151` does. (2) The live view stream: keep the two owners (`cam.js:13`, `start.js:212`). Solve and polar
     take their own exposures, so add no third. Opening a solve card while `esCentre` streams calls `stopStream()`
     first. (3) Hard-coded page checks: `solve.js:147,151`, `optics.js:340`, `PAGES`/`TITLE` in `app.js:19-20`, the
     tab highlight in `style.css:137-138`. (4) Text: help is keyed by `data-help`, so moves cost nothing. There are
