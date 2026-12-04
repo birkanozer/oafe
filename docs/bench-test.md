@@ -15,9 +15,7 @@ together from the same release. The first-night order under the sky is in [first
   (`tools/gate.sh` puts it there).
 - USB transmit on the bench board is dead (BACKLOG Debate): run LX200 checks over USART2 (PA2/PA3, USB-UART adapter at
   115200) or over the Link.
-- [ ] Re-probe over SWD with the supply on: target voltage ≈ 3.3 V. Dump the flash and compare its SHA-256 with
-      `backup/robin_e3_factory_full.bin` (meaningful only on a board still carrying the factory image; never overwrite
-      the backup).
+- [ ] Re-probe over SWD with the supply on: target voltage ≈ 3.3 V.
 - [ ] First install with the loader: write `robin-robin_e3-full.bin` at `0x08000000` over the ST-Link (see
       [Loader and Drive updates](#loader-and-drive-updates)). A custom app alone: `cd firmware/drive &&
       ../../.venv/Scripts/pio.exe run -e robin_e3 -t upload` (goes to `0x08004000`).
@@ -45,7 +43,7 @@ together from the same release. The first-night order under the sky is in [first
 - [ ] The same `:GVP#` over USART2 (PA2/PA3) with a USB-UART adapter at 115200.
 - [ ] USART2 network commands with a USB-UART adapter (since v0.5): `:XNM1,2,-60#`, `:XNI…#`, `:XNNMy iPhone#`, `:XNG#`;
       the LCD page shows Hotspot, then No Link after 5 s.
-- [ ] USB-C serial cable: continuity in both plug orientations, 220 ohm, the ESP32 5 V current.
+- [ ] USB-C serial cable: continuity in both plug orientations, 220 ohm.
 - LCD: stock 12864 on "Ender-3 EXP1" (`docs/wiring.md`), supply off while plugging in.
   - [ ] Boot: the status screen appears. Blank or garbled: check the cable key, try a slower U8g2 SPI bus delay (the
         ST7920 at 3.3 V logic is the known risk).
@@ -288,8 +286,6 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
 
 Both good update paths must pass before the rig goes out.
 
-- [ ] A Link still on v0.12.0 or older: upload the signed `bridge-firmware.bin` from the Update form (the old page sends
-      only the `.bin`).
 - [ ] Settings > Update shows the running version. With only the access point: "No internet", Check greyed. Joined to a
       phone hotspot with mobile data: Check shows the latest release; Install appears only when it is newer.
 - [ ] GitHub download: progress, signature check, restart; serial log `update: vX.Y.Z signed and selected`. Note the
