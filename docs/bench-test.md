@@ -82,6 +82,14 @@ together from the same release. The first-night order under the sky is in [first
 
 ## Drive motion
 
+- [ ] Next round (once driver check results reach the phone, BACKLOG Next): run Settings > Drivers, then Claude reads
+      the results from the PC over the Link API and reviews every axis (result, A %, B %, n, GSTAT). AZ/ALT are loud
+      during the check (spreadCycle at 50 full steps/s): expected. Coil pairs and JST plugs already passed continuity.
+
+- [ ] Direction of every axis (for the help texts, BACKLOG Adjust redesign): from the Step page, move each axis + and −
+      and write down the turn, looking at each axis head on (as the OAE wiki's "Verifying direction"). Expected: RA +
+      anticlockwise, DEC + anticlockwise (DEC − clockwise), ALT + the telescope looks higher, AZ + the telescope looks
+      right (clockwise from above), focus Out + lengthens. Fix a wrong one with Invert, not in the text.
 - [ ] Manual slew (`:Q#`, Slice 1): RA and DEC both ways; `:Q#` stops. Watch for missed or garbled driver writes when a
       slew starts with Serial2 traffic flowing.
 - [ ] LCD jog RA and DEC: let go and it stops within ~0.3 s; a click while moving, on any screen, is STOP.
@@ -135,7 +143,7 @@ together from the same release. The first-night order under the sky is in [first
         speed.
   - [ ] `:XFR#`: every Motors row back to its default, applied once the motors stand still.
   - [ ] RA Steps 881.0 from the phone: `:XGR#` shows 881.0; power-cycle: it stays; set it back to 881.2.
-- DEC/ALT buzz (BACKLOG Bugs). Bench 2026-11-28: DEC and ALT buzz from the first step and barely turn; the fault
+- DEC/ALT buzz: **closed 2026-12-04** (no buzz at standstill any more; history kept below). Bench 2026-11-28: DEC and ALT buzz from the first step and barely turn; the fault
   follows the motor to any socket (swap test); spreadCycle or half speed did not help. 2026-11-29: Settings > Drivers
   reads OK on all four axes (no open coil, short, overtemp or reset); the ohm check found every coil pair correct (RA
   2.9 Ω, DEC 6.3 Ω, ALT 42 Ω; AZ read 42 Ω on all pairs = centre trace not cut, since fixed on both 28BYJ-48).
