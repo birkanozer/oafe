@@ -6,6 +6,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$root/tools/pio_env.sh"  # $pio, $py: .venv on Windows / Linux / macOS, else PATH (CI)
 "$py" "$root/tools/check_app_text.py"  # phone page texts, every language (seconds)
+"$py" "$root/tools/check_images.py"  # every committed PNG decodes (seconds)
 "$py" -m unittest discover -s "$root/tools/tests"  # installer, signing and leak scan tests
 cd "$root/firmware/drive"
 "$pio" test -e native
