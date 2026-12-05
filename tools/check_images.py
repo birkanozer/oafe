@@ -1,6 +1,6 @@
 """Fails when a committed PNG is damaged (e.g. a line-ending conversion stripped the CR from its signature).
 
-Walks every tracked *.png: signature, chunk CRCs, IEND and the image data must inflate. Run by tools/gate.sh."""
+Walks every tracked *.png (as checked out in the working tree): signature, chunk CRCs, IEND and the image data must inflate. Run by tools/gate.sh."""
 import struct
 import subprocess
 import sys
@@ -35,8 +35,20 @@ def problem(data: bytes) -> str:
 
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
-    files = subprocess.run(["git", "ls-files", "*.png"], cwd=root, capture_output=True, text=True, check=True).stdout.split()
-    bad = [(f, p) for f in files if (p := problem((root / f).read_bytes()))]
+    try:
+        out = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError) as e:
+        print(f"check_images: cannot list the tracked files: {e}", file=sys.stderr)
+        return 1
+    files = [f for f in out.decode("utf-8").split("\0") if f.lower().endswith(".png")]
+    bad = []
+    for f in files:
+        try:
+            p = problem((root / f).read_bytes())
+        except OSError as e:
+            p = f"cannot read: {e.strerror}"
+        if p:
+            bad.append((f, p))
     for f, p in bad:
         print(f"check_images: {f}: {p}", file=sys.stderr)
     print(f"check_images: {len(files)} PNGs, {len(bad)} damaged")
