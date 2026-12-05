@@ -3,9 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 
-// The Robin's clock from SNTP when no phone sets it (docs/architecture.md "Time sources"). Once per bridge boot, after
+// The Robin's clock from SNTP when no phone sets it (docs/architecture.md "Time sources"). Once per Robin boot (the Link's
+// own boot or a Robin reset with the Link up, seen as `:XU` date and time unset after they were set: observeXu), after
 // SNTP has the time (the station is online): if the Robin's date and time were both never set since its boot (`:XU`
-// fields 2 and 3 are 0) and no client sent `:SC`, `:SL` or `:SG` since the bridge booted, the bridge sets the Robin's
+// fields 2 and 3 are 0) and no client sent `:SC`, `:SL` or `:SG` since then, the bridge sets the Robin's
 // local date and time (`:SC`, `:SL`) from UTC and the Robin's own stored UTC offset (`:GG#`). It never sends `:SG`: the
 // bridge knows no time zone, and the offset the phone or the LCD set last stays in the Robin's EEPROM. A clock someone
 // set (phone, LCD, Stellarium) is never touched, nor one under a Sync (`:XU` `synced` 1: a new clock would shift the
@@ -32,11 +33,15 @@ class ClockSync
 
     // The command due now, written to out (its length), or 0. Call only while the arbiter is idle and submit the result
     // as client 0. utcMs: the SNTP time in ms since 1970, 0 until SNTP has synced. clientClock: a client sent a clock
-    // command since boot (Arbiter::clientClock), which ends this for good.
+    // command since the Robin's boot (Arbiter::clientClock, cleared by main.cpp when observeXu re-arms), which ends this step.
     size_t next(int64_t utcMs, bool clientClock, uint32_t nowMs, char *out, size_t cap);
     void reply(const char *p, size_t n, uint32_t nowMs);  // the reply to the command next() gave last
     void noReply(uint32_t nowMs);                         // that command got none (the arbiter gave up)
     bool awaiting() const { return awaiting_; }
+    // Every :XU# reply of the shared poll (main.cpp), whatever asked for it. A Drive that reported a clock set (or got
+    // one from us) and now reports date and time both unset has reset: start over (true, so main.cpp forgets the client
+    // clock commands of the old Drive boot). Never while a step runs; an unset Drive never seen set re-arms nothing.
+    bool observeXu(const char *p, size_t n);
     // The Xu step sends no command of its own: it waits for a fresh reply of the bridge's :XU# poll (main.cpp), given to
     // reply() (its loss to noReply()).
     bool wantsXu() const { return awaiting_ && state_ == State::Xu; }
@@ -48,6 +53,7 @@ class ClockSync
     State state_   = State::Wait;
     bool awaiting_ = false;
     bool waitSet_  = false;  // retryMs_ holds a time to wait for
+    bool clockSeen_ = false;  // the Drive's clock was seen set (or set by us) since the last unset reading
     uint32_t retryMs_ = 0;
     int gg_       = 0;
     int64_t day_  = 0;  // the local day (days since 1970) the :SC carried

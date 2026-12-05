@@ -86,6 +86,18 @@ TEST(ConsoleTest, Commands)
     EXPECT_EQ(p("wifi join 123456789012345678901234567890123").kind, Kind::BadArgs);  // 33 characters
     EXPECT_EQ(p("wifi forget x").kind, Kind::BadArgs);
 
+    EXPECT_EQ(p("cam off").kind, Kind::CamOff);
+    EXPECT_EQ(p("cam on").kind, Kind::CamOn);
+    EXPECT_EQ(p("  cam   off ").kind, Kind::CamOff);
+    c = p("cam");
+    EXPECT_EQ(c.kind, Kind::BadArgs);
+    EXPECT_STREQ(usage(c.about), "cam off | cam on");
+    EXPECT_EQ(p("cam toggle").kind, Kind::BadArgs);
+    EXPECT_EQ(p("cam off now").kind, Kind::BadArgs);
+    EXPECT_EQ(p("cam on --yes").kind, Kind::BadArgs);
+    EXPECT_EQ(p("Cam off").kind, Kind::Unknown);
+    EXPECT_NE(std::string(helpText()).find("cam off | cam on"), std::string::npos);
+
     c = p("reboot");
     EXPECT_EQ(c.kind, Kind::Reboot);
     EXPECT_FALSE(c.yes);

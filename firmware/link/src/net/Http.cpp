@@ -1,5 +1,6 @@
 #include "net/Http.hpp"
 
+#include <Arduino.h>
 #include <esp_http_server.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -97,12 +98,6 @@ bool readHeader(httpd_req_t *req, const char *name, char *out, size_t cap, bool 
     return e == ESP_OK || e == ESP_ERR_NOT_FOUND;  // anything else (truncated): unreadable
 }
 
-void dotted(uint32_t ip, char *out, size_t cap)
-{
-    std::snprintf(out, cap, "%u.%u.%u.%u", static_cast<unsigned>(ip & 0xFF), static_cast<unsigned>((ip >> 8) & 0xFF),
-                  static_cast<unsigned>((ip >> 16) & 0xFF), static_cast<unsigned>(ip >> 24));
-}
-
 
 constexpr size_t kInfoBody = 372 + 2 * ((sizeof(netview::View::ssid) - 1) * 6 + 1);  // ssid and sta: each byte at worst \u00XX
 constexpr size_t kNetsBody = 32 + cfg::kMaxSavedNets * (32 * 6 + 3);  // every SSID byte at worst a 6-byte \u00XX escape
@@ -121,8 +116,8 @@ const char *infoBody(char *out, size_t cap)
     if (!jsonEscape(v.sta, sta, sizeof(sta)))
         sta[0] = '\0';
     char ip[16], staIp[16];
-    dotted(v.ip, ip, sizeof(ip));
-    dotted(v.staIp, staIp, sizeof(staIp));
+    netview::dotted(v.ip, ip, sizeof(ip));
+    netview::dotted(v.staIp, staIp, sizeof(staIp));
     // staIp "0.0.0.0" and staRssi 0 while the station is not joined; join: what the station's join cycle does now.
     static const char *const kJoin[] = {"idle", "scanning", "joining"};
     // newer: the background release check (net/Update) found a release newer than this bridge, "newer" its tag.
@@ -181,6 +176,23 @@ esp_err_t getWifi(httpd_req_t *req)
         return sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     char body[kNetsBody];
     return sendBody(req, netsBody(body, sizeof(body)), body);
+}
+
+// {"xu":"...","ra":"...","dec":"...","age":ms}: the Link's own last :XU#, :GR#, :GD# replies and the age of that :XU#
+// (core/Push mntBody; push topic mnt, a heartbeat every second).
+const char *mountBody(char *out, size_t cap)
+{
+    const netview::Mount m = netview::readMount();
+    const int32_t age      = m.xuMs ? static_cast<int32_t>(millis() - m.xuMs) : -1;
+    return push::mntBody(m.xu, m.ra, m.dec, age, out, cap) ? "200 OK" : nullptr;
+}
+
+esp_err_t getMount(httpd_req_t *req)
+{
+    if (!requestAllowed(req, false))
+        return sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
+    char body[push::kMntBody];
+    return sendBody(req, mountBody(body, sizeof(body)), body);
 }
 
 // One change per body: {"ssid":"...","pass":"..."} adds (at the end) or updates, {"remove":"ssid"}, {"up":"ssid"}
@@ -374,7 +386,7 @@ bool begin()
     httpd_config_t c     = HTTPD_DEFAULT_CONFIG();
     c.server_port        = cfg::kHttpPort;
     c.max_open_sockets   = cfg::kHttpMaxSockets;
-    c.max_uri_handlers   = 44;    // 42 routes today (/* last): room for later ones; raise with each new route
+    c.max_uri_handlers   = 44;    // 43 routes today (/* last): room for later ones; raise with each new route
     c.stack_size         = 10240; // /api/update: the Update library and the signature check (~3 KB) need more than the default
     // One server task reads every session: while it waits on a slow peer, an upload or the loop (POST /api/wifi),
     // WebSocket frames are not read, so a WebSocket STOP waits too (TCP :4030 STOP does not). Hence short timeouts.
@@ -393,7 +405,7 @@ bool begin()
     ws::attach(server);
     // Order matters: the first match wins. A /ws request matches kUri only with a granted slot, else kRefusedUri.
     return add(ws::kUri, HTTP_GET, ws::handler, true) && add(ws::kRefusedUri, HTTP_GET, ws::refusedHandler) &&
-           add("/api/info", HTTP_GET, getInfo) && add("/api/wifi", HTTP_GET, getWifi) &&
+           add("/api/info", HTTP_GET, getInfo) && add("/api/mount", HTTP_GET, getMount) && add("/api/wifi", HTTP_GET, getWifi) &&
            add("/api/wifi", HTTP_POST, postWifi) &&
            add("/api/update", HTTP_POST, update::handle) && add("/api/update", HTTP_GET, update::get) &&
            add("/api/robin/update", HTTP_POST, robinfw::post) && add("/api/robin/update", HTTP_GET, robinfw::get) &&
@@ -478,6 +490,7 @@ size_t pushBody(uint8_t topic, char *out, size_t cap)
         case push::Af: st = autofocus::statusBody(out, cap); break;
         case push::Sd: st = sd::statusBody(out, cap); break;
         case push::Cat: st = catalog::statusBody(out, cap); break;
+        case push::Mnt: st = mountBody(out, cap); break;
         default: break;
     }
     return st ? std::strlen(out) : 0;

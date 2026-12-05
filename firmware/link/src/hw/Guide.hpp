@@ -56,7 +56,7 @@ bool settle(GuidePulse &p);
 // (bounded by cfg::kGuideNudgeHoldMs; `stopped` ends the wait early, e.g. a session stop): the caller drops the next
 // frame (exposed during the move). `line` (cap bytes, may be nullptr) gets the session.txt line.
 bool nudgeHold(void (*idle)(), bool (*stopped)(), uint32_t frameMs, char *line, size_t cap);
-// hw/Solve's task: the nudge is over (nullptr, or its error token: "nomotor", "noclock", "nosite" turn the correction
+// hw/Solve's task: the nudge is over (nullptr, or its error token: "nomotor", "noclock", "nosite", "altazlimit" turn the correction
 // off for this run, others end guiding); moved false: nothing was sent (refunded); applied / haDeg: the move and the
 // hour angle it was split at.
 void nudgeDone(const char *error, bool moved, PolarError applied, double haDeg);

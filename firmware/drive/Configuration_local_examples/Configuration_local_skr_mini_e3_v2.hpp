@@ -60,8 +60,8 @@
 #define DEC_MOTOR_CURRENT_RATING      1000  // mA, peak
 #define DEC_OPERATING_CURRENT_SETTING 100   // %
 #define DEC_MOTOR_COIL_RESISTANCE     6.3f  // ohms
-// #define RA_HOLD_PERCENT            50
-// #define DEC_HOLD_PERCENT           50
+// #define RA_HOLD_PERCENT            30
+// #define DEC_HOLD_PERCENT           30
 // #define RA_SLEW_MICROSTEPPING      8
 // #define RA_TRACKING_MICROSTEPPING  256
 // #define DEC_SLEW_MICROSTEPPING     16

@@ -8,7 +8,7 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
 
 - `src/core/` pure C++17, no Arduino includes, host-tested: framer, `ReplyShape`, `Arbiter`, `XnPoller`,
   `WifiPolicy` (+ `JoinCycle`: scan and join rounds, auto-join beside the access point), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
-  `JsonLite`, `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows), `ClockSync` (the Drive's clock from SNTP when no phone sets it), `SdApi`, `SdCheck` (the card's folder check and repair at mount, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Tycho`
+  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows), `ClockSync` (the Drive's clock from SNTP when no phone sets it), `SdApi`, `SdCheck` (the card's folder check and repair at mount, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Tycho`
   (Tycho-2 records to `stars.bin` exactly as `make_catalog.py`: fields, proper motion, tiles, order, header; gzip
   header; tile ranges for the assembly), `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
   commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Planes` (ADS-B reader, look angle, `/api/planes` bodies), `PlaneTrack` (the Link's own
@@ -16,7 +16,7 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
   `/api/guide` bodies), `FocusStepper` (half-step ramp, focus backlash take-up), `RobinFw` (the controller update: `:XNV#`, asset names, offer and refusals, settings backup and diff,
   `/api/robin/update` body, the settings restore plan and backup list; the loader protocol itself is the shared
   `firmware/common/oafe_loader`, also built here), `Console` (the USB console's line reader, parser, help, log ring),
-  `FocusApi` (local `:F...` answers, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
+  `FocusApi` (local `:F...` and `:XCM3` answers, the focus mm settings, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
   fit, `/api/focus/auto` bodies), `Solve` (precession as astro.js, LX200 text, the `stars.bin` reader, the triangle
   matcher, polar axis from two solves, `/api/cam/solve` bodies), `Optics` (telescope, eyepieces, Barlows, the presets and
   the active one, camera settings, the OPT2 migration, the derived pixel scale and field, the solver's scale window,
@@ -72,7 +72,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   5 s, then `ST SUMMARY` every 5 s and the whole table every 30 s, `ST DONE` after a 2-minute leak watch (~6 min in all).
   `prev=[...]` on the START/SUMMARY lines is the previous run's breadcrumb (RTC memory, survives an esptool reset):
   last result, last health print vs a 1 s timer tick (print far behind tick = only the USB log stalled), longest print.
-  Needs the access point up (Own WiFi On, the default) and no Drive (`:GVP#` must time out). It moves the focus motor
+  Needs the access point up (Own WiFi On, which the Link assumes with no Drive to answer `:XNG#`) and no Drive (`:GVP#` must time out). It moves the focus motor
   and leaves its counter where it found it. `-DOAFE_SESSIONTEST` (`src/selftest/SessionRun.cpp`, add
   `-DOAFE_SESSIONTEST_QUICK` for one short run) waits for a `go` line on the serial port (a reboot never reformats),
   then formats the card, checks the session interlocks, a stop, 8 s and 20 s sessions, a capture and the restored
@@ -169,7 +169,12 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   runs and it is refused while they run (a `"source":"session"` solve only reads the session's last stars). Its LX200
   commands go one at a time through `solve::nextCommand` in the loop (replies by `Poll::Solve`, a reply cap ends in
   `solve::noReply`); a new one needs its `ReplyShape` row. Every STOP (`Arbiter::stops` changes) ends a solve or polar
-  run; a new stop path must call `solve::stop()`.
+  run; a new stop path must call `solve::stop()`. A run started with `"lease":true` (solve, autofocus) stops when no GET
+  of its status came for `cfg::kRunLeaseMs` (`solve::tick`/`autofocus::tick` in the loop): a page that holds a lease
+  polls GET (pushes do not renew it); only the phone that started the run renews it (`?run=<n>`, other phones do not).
+  The automatic alignment (`Align` in `hw/Solve`, v0.20) moves the mount itself: a fresh `:XU#` (`core/Solve` `alignMoveGate`,
+  `altAzGate`) must show it still tracking and no client move or STOP since the start (`Arbiter::interventions`) before every
+  one of its moves and before `:XHS`; an LCD STOP (tracking off) ends it `trackoff`. A new move in that run needs the gate.
 - **Camera task owns the sensor.** Only `hw/Cam`'s task calls `esp_camera_*` and `sensor_t` functions; handlers
   leave requests for it. Captures go to the card through the SD task (`sd::reserveCapture` / `submitCapture`);
   autofocus gets its frames only through `cam::grabJpeg` (a PSRAM copy the camera task hands over).
@@ -181,11 +186,20 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `statusBody()` the GET route uses (a new pushed topic: a name in `core/Push`, a case there, its module in
   `app/push.js` users), one frame per work item, never ahead of a queued reply, each send capped at
   `cfg::kWsPushSendMs` (never the server's 1 s: another client's STOP waits behind it). Never push to a socket that did not
-  subscribe: a page from before pushes reads every frame as LX200 bytes.
+  subscribe: a page from before pushes reads every frame as LX200 bytes. `mnt` (the mount state: the `:XU#` poll's
+  reply, `:GR#`/`:GD#`, the reply's age) is a heartbeat (`push::keepMs`: every round even unchanged; its `age` is left
+  out of the change hash), pushed at once after each reply pair (`ws::pushNow`); the page stops its own mount polls
+  while it comes (and polls again 5 s after it stops).
 - **The Link's own commands** go as client 0 only while the arbiter is idle, one at a time, STOP first; `main.cpp`'s
-  `Poll` kind routes each reply back (a new Link command needs one). They are: the `:XN` polls, the one `:XU#` poll,
+  `Poll` kind routes each reply back (a new Link command needs one). They are: the `:XN` polls (`:XNF` fast only while
+  the focus moves or just after an LCD order), the one `:XU#` poll, `:GR#`/`:GD#` after each answered `:XU#` while a page
+  subscribes to `mnt` (`XnPoller::nextPos`),
   guide pulses (`:Mg`), plane-track `:Sr`/`:Sd`/`:MS`, the plate solver's `:GR`/`:GD`/`:Sr`/`:Sd`/`:CM`/`:XHS`/`:XCA0`/`:GX`/
-  `:XGT`/`:MXr`/`:MAL`/`:MAZ` (also the guider's polar nudge, run by the solve task, with `:XGL#`/`:Gt#`) and the SNTP clock set (`:GG#`, `:SC`, `:SL`; `core/ClockSync`, once per boot, never over a clock
+  `:XGT`/`:MXr`/`:MAL`/`:MAZ` (also the guider's polar nudge, run by the solve task, with `:XGL#`/`:Gt#`) and the
+  automatic alignment's `:hF#`/`:XCA1#`/`:MXd` (v0.20), `:XNZ#` after a
+  client zeroed the focus (fire and forget, `Poll::Other`; the Drive's Focus home flag), `:XNP<n>#` (the focus half steps per mm
+  for the LCD's Focus sizes: at boot, on a Focus card change and once the Drive answers after a lost `:XU#`; fire and forget, only to a Drive
+  whose `:XU#` has the lock field, as `:XNZ#`) and the SNTP clock set (`:GG#`, `:SC`, `:SL`; `core/ClockSync`, once per Drive boot: the Link's own, or a Drive reset with the Link up seen as `:XU` date and time unset after set (`observeXu`, which also forgets the old boot's client clock commands); never over a clock
   a client or the LCD set, nor under a Sync; not while the mount tracks or moves). A plane track or a polar run ending for its own reason
   writes `:Q#` at once from the loop (`planes::takeStop`, `solve::takeStop`; it also halts the focus, as every `:Q#`):
   a STOP never waits for the idle gate.
@@ -205,7 +219,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 - **Guide-pulse backlash is the Link's.** `core/Guide guideDecTakeUp` adds the calibrated DEC backlash to a DEC pulse
   that reverses the last one; the Drive never lengthens a pulse (its own backlash model only books the guide steps). A
   second compensation on either side would double it.
-- **Focus is the Link's.** With `kFocusOnBridge` the arbiter's `LocalResponder` answers every `:F...` and `:MXf`
+- **Focus is the Link's.** With `kFocusOnBridge` the arbiter's `LocalResponder` answers every `:F...`, `:MXf` and `:XCM3,...` (micrometres, v0.20)
   (effect at submit, reply in the client's order) and `:Q#` stops the focus; they never reach the Drive. The motor
   state is shared by the esp_timer, loop, httpd and autofocus tasks under one mutex (`hw/Focus`); NVS writes only in
   its task.
@@ -216,7 +230,8 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 - **A client's runs end with it.** The arbiter stops a client's jog (`:Qx#` for each direction whose `:Mx#` it sent
   last), the axis of its `:XSX`/`:XSY` manual slew (`:Qe#` RA, `:Qn#` DEC; forgotten once a jog, `:hF#`, `:hP#` or
   `:MXr`/`:MXd` ended it in the firmware), the manual mode its `:XSM1#` armed last (`:XSM0#`, unless another client
-  still owns a manual slew) and its `:F+#`/`:F-#` focus run when it disconnects, is kicked or overflows; all go through `Arbiter::drop`.
+  still owns a manual slew), its AZ/ALT hold run (`:XCR`, stopped with the silent `:XSQ<id>#`, v0.20; `:XSQ2#`/`:XSQ4#` are STOP class for their client: written at once, a queued `:XCR` of that client is answered `0#`) and its
+  `:F+#`/`:F-#` focus run when it disconnects, is kicked or overflows; all go through `Arbiter::drop`.
   A new way to start a continuous run must be tracked there too. **The one exception is a plane track** (`net/Planes`,
   `core/PlaneTrack`): the Link's own GoTos outlive the phone that started it (a screen locks mid-pass), so it is not
   tied to a client; instead it ends on its own within `cfg::kTrackMaxMs` (3 min), on stale data, low, too fast or near

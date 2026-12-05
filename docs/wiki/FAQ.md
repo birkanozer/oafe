@@ -11,7 +11,7 @@ hotspot the Link joins) is only needed for updates, building the star catalog on
 the clock without a phone.
 
 **Do I need to install an app?**
-No. Safari, Chrome or Firefox on any phone. You can add the page to the home screen.
+No. Safari, Chrome or Firefox on any phone. You can add the page to the phone as an icon.
 
 **Why plain `http://` and not `https://`?**
 The Link serves the page on your own WiFi with no certificate to install. The only cost: browsers give a plain-HTTP

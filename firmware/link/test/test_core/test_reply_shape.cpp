@@ -106,6 +106,7 @@ TEST(ReplyShapeTest, EveryAppCommandKnown)
         {":XCS1,-10#", Shape::Hash},
         {":XCS3,2#", Shape::Hash},
         {":XCA4#", Shape::Hash},
+        {":XCD0#", Shape::Hash},  // v0.20 driver check result: "<health>,<A%>,<B%>,<n>,<gstat>#" (v0.19: "#")
         // webui-core (app/lx.js shapeOf mirrors these): site, clock, tracking, jog pad, set home
         {":GG#", Shape::Hash},
         {":SG-03#", Shape::OneChar},
@@ -144,6 +145,19 @@ TEST(ReplyShapeTest, EveryAppCommandKnown)
         // set home from a plate solve (the Camera page asks :XHC, the Link sends :XHS)
         {":XHC20117,-19408#", Shape::Hash},
         {":XHS20117,-19408#", Shape::Hash},
+        // v0.20 per-axis set home ("1#"/"0#") and the Link's own focus zero report ("1#"; a v0.19 Drive is silent)
+        {":XHP0#", Shape::Hash},
+        {":XHP3#", Shape::Hash},
+        {":XHPA#", Shape::Hash},
+        {":XNZ#", Shape::Hash},
+        // v0.20 move by angle: the sizes and the move ("1#"/"0#", "#" on a v0.19 Drive); the Link's focus scale ("1#")
+        {":XCI0#", Shape::Hash},
+        {":XCM0,5,1#", Shape::Hash},
+        {":XCM4,-7200,3#", Shape::Hash},
+        {":XNP8192#", Shape::Hash},
+        // v0.20 AZ/ALT hold run: the start answers ("1#"/"0#", "#" on a v0.19 Drive), the stop is silent
+        {":XCR2+1#", Shape::Hash},
+        {":XSQ2#", Shape::None},
     };
     for (const Case &c : cases)
         EXPECT_EQ(shapeOf(c.cmd), c.shape) << c.cmd;
@@ -166,7 +180,8 @@ TEST(ReplyShapeTest, MotionCommandsComeFromTheTable)
     // Every handler that starts motion, firmware lines in ReplyShape.cpp.
     for (const char *c : {":MS#", ":MAAH#", ":MAZ+10#", ":MAL-5#", ":MHRR#", ":MHDU#", ":MT1#", ":MGe1000#", ":Mgw0500#",
                           ":MXr100#", ":MXf-5#", ":Me#", ":Mw#", ":Mn#", ":Ms#", ":hP#", ":hF#", ":F+#", ":F-#", ":FM100#",
-                          ":XD5#", ":XSM1#", ":XSX1.5#", ":XSY-1.5#"})
+                          ":XD5#", ":XSM1#", ":XSX1.5#", ":XSY-1.5#", ":XCM0,5,1#", ":XCM2,-60,3#", ":XCM3,500,0#",
+                          ":XCR2+1#", ":XCR4-3#"})
         EXPECT_TRUE(motion(c)) << c;
     // Spellings the handlers still act on: the cursor keeps what it consumed and falls through.
     for (const char *c : {":MSe#", ":F1+#", ":F2M50#", ":F+x#"})
@@ -176,7 +191,10 @@ TEST(ReplyShapeTest, MotionCommandsComeFromTheTable)
                           ":XSR12.5#", ":XGAA#", ":XNG#", ":GR#", ":Q#", ":Sr12:00:00#", ":CM#", ":hPx#", ":XSX0#", ":XSM0#",
                           ":XU#", ":XCN#", ":XCL3#", ":XCG3#", ":XCS3,2#", ":XCA0#", ":XLGS#", ":XLC41.25#", ":XLCD#", ":XLGC#", ":XL1#",
                           ":XLH#", ":XLA#", ":XLR#", ":XLD#",  // the removed level runs: the Drive answers "0#"
-                          ":XHC20117,-19408#", ":XHS20117,-19408#"})  // set home from a solve: counters, no motor
+                          ":XHC20117,-19408#", ":XHS20117,-19408#",  // set home from a solve: counters, no motor
+                          ":XHP0#", ":XHPA#", ":XNZ#",               // set home per axis, focus zeroed: counters only
+                          ":XCI0#", ":XNP8192#",                      // the angle sizes, the focus scale
+                          ":XSQ2#", ":XSQ4#"})                        // the hold run's stop
         EXPECT_FALSE(motion(c)) << c;
 }
 

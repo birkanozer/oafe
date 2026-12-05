@@ -1,5 +1,7 @@
 #include "core/DriverCheck.hpp"
 
+#include <cstdio>
+
 namespace core {
 
 namespace {
@@ -188,6 +190,27 @@ void DriverCheck::step(DriverPort &p, uint32_t nowMs)
                 return;
         }
     }
+}
+
+unsigned flaggedPercent(uint16_t flagged, uint16_t valid)
+{
+    if (flagged == 0)
+        return 0;
+    if (flagged >= valid)
+        return 100;
+    const unsigned p = (flagged * 100u + valid / 2u) / valid;
+    return p < 1 ? 1 : (p > 99 ? 99 : p);
+}
+
+size_t formatDriverResult(char *out, size_t cap, const DriverCheck &c, uint8_t axis)
+{
+    if (axis >= DriverCheck::kAxes)
+        return 0;
+    const int len = snprintf(out, cap, "%u,%u,%u,%u,%u", static_cast<unsigned>(c.result(axis)),
+                             flaggedPercent(c.flaggedA(axis), c.validSamples(axis)),
+                             flaggedPercent(c.flaggedB(axis), c.validSamples(axis)), static_cast<unsigned>(c.validSamples(axis)),
+                             static_cast<unsigned>(c.rawGstat(axis)));
+    return len > 0 && static_cast<size_t>(len) < cap ? static_cast<size_t>(len) : 0;
 }
 
 }  // namespace core

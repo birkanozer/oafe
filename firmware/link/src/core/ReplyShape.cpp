@@ -106,12 +106,22 @@ constexpr Entry kTable[] = {
     {"St", Shape::OneChar},     // hpp:317
     {"XC", Shape::Hash},        // :XCN :XCL :XCG :XCS :XCA settings table; MeadeParserUi.cpp: every reply, unknown leaf
                                 // included, ends with '#' (docs/lx200-extensions.md). Not motion: a Supply set is refused
-                                // while moving
+                                // while moving. :XCD<id># (v0.20) reads a driver check result, "#" on a v0.19 Drive:
+                                // covered here, no row of its own. :XCI<id># (v0.20) the angle step sizes, "#" on a v0.19
+                                // Drive: covered here too
+    {"XCM", Shape::Hash, kMove},  // :XCM<id>,<size>,<rate># move by an angle (v0.20, MeadeParserUi.cpp): "1#" taken, "0#"
+                                  // refused or malformed, "#" on a v0.19 Drive. Motion: a STOP drops it, guiding ends at it;
+                                  // :XCM3,... (Focus) the Link answers itself (core/FocusApi) when it drives the focus
+    {"XCR", Shape::Hash, kMove},  // :XCR<id><+|-><rate># AZ/ALT hold run start (v0.20, MeadeParserUi.cpp): "1#" started,
+                                  // "0#" refused, "#" on a v0.19 Drive. Motion; Arbiter::drop ends a client's run with the
+                                  // silent :XSQ<id># (the "XS" row: every :XS is silent, a v0.19 Drive ignores it too)
     {"XD", Shape::None, kMove}, // hpp:686 drift alignment, returns nothing; Extra.cpp:377-381 -> MCP:450 slews when
                                 // SUPPORT_DRIFT_ALIGNMENT == 1
     {"XH", Shape::Hash},        // :XHC/:XHS<raSec>,<decArcSec># set home from a plate solve (OAFE, MeadeParserUi.cpp):
                                 // "<result>,<raShift>,<decShift>#", any :XH... ends with '#'. Not motion: moves the
                                 // step counters, no motor
+    {"XHP", Shape::Hash},       // :XHP<id># / :XHPA# set home per axis (v0.20, MeadeParserUi.cpp): "1#" done, "0#" refused
+                                // or malformed. Not motion: zeroes counters (the Link's focus zero is queued, as the LCD's)
     {"XL", Shape::Hash},        // hpp:707-767 upstream's digital level, never built on the OAFE boards: every :XL... gets
                                 // "0#" (Extra.cpp handleExtraLevelLeaf, no USE_GYRO_LEVEL). OAFE's own level leaves
                                 // (:XLGS, :XLH, :XLA, :XLR, :XLD, :XLC) were removed in v0.19: nothing here moves
@@ -121,6 +131,10 @@ constexpr Entry kTable[] = {
     {"XNN", Shape::OneChar},    // hpp:671 "1"
     {"XNV#", Shape::Hash},      // "0.16.0,3001,O,1#" firmware info (OAFE, MeadeParserNetwork.cpp); bridge only
     {"XNB#", Shape::Hash},      // "1#" restart into the OAFE loader / "0#" refused (OAFE); the bridge's updater only
+    {"XNP", Shape::Hash},       // :XNP<n># the Link's focus half steps per mm * 10 (v0.20, MeadeParserNetwork.cpp): "1#",
+                                // "0#" malformed; sent only to a Drive whose :XU# has the lock field. Bridge only
+    {"XNZ#", Shape::Hash},      // "1#" the Link zeroed its focus for a client: the Drive's Focus home flag (v0.20,
+                                // MeadeParserNetwork.cpp); a v0.19 Drive is silent (one reply cap): the Link never waits on it
     {"XS", Shape::None},        // hpp:987-1156 every :XS... set is silent (MeadeParserExtra.cpp:184)
     {"XSM1", Shape::None, kMove},  // Extra.cpp:264-267 -> MCP:653 setManualSlewMode: only '1' runs RA/DEC at the manual
                                    // speeds (Mount.cpp:1986, 3265-3268); any other :XSM ends the slew (Mount.cpp:1994-2003),

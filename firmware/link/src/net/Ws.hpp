@@ -36,4 +36,18 @@ void poll(Arbiter &arbiter);
 bool reply(ClientId c, const char *p, size_t n);  // false: could not be queued; kick c (Arbiter::kicked + kick)
 void kick(ClientId c);
 bool owns(ClientId c);
+// Some open socket subscribes to push topic `topic` (core/Push): the loop sends the polls only it needs (mnt's :GR#/:GD#).
+bool subscribed(uint8_t topic);
+// Loop task: the slots subscribed to `topic` push it at once (not at the next round): the mnt state after a fresh reply.
+void pushNow(uint8_t topic);
+
+// Network diagnosis (console `status`): the open slots now and, since boot, the clients ended for each reason. Any task.
+struct Counts
+{
+    uint8_t clients;
+    uint32_t kickOutbox;   // the 8-reply outbox was full (the phone was not reading)
+    uint32_t kickSilent;   // no frame for cfg::kWsPongTimeoutMs
+    uint32_t refused;      // an upgrade with every slot taken (503)
+};
+Counts counts();
 }  // namespace bridge::ws

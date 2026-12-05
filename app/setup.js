@@ -61,10 +61,23 @@ function dm(v, w) {
   let a = Math.round(Math.abs(v) * 60);
   return pad(Math.floor(a / 60), w) + "*" + pad(a % 60);
 }
+// The site to the Drive (lon east-positive): true when both halves were taken.
+async function sendSite(lat, lon) {
+  const a = await send(":St" + (lat < 0 ? "-" : "+") + dm(lat, 2) + "#");
+  const b = await send(":Sg" + (lon > 0 ? "-" : "+") + dm(lon, 3) + "#");
+  return a === "1" && b === "1";
+}
+// One tap from the "Set the site first" banner (the LCD's one-click SET SITE): the Drive's own stored site, read by
+// :Gt/:Gg, sent back so it counts since this boot. The phone's full-precision copy (oae-site) is left as it is.
+export async function confirmSite() {
+  const s = S.site;
+  if (!s) return false;
+  if (S.xu && S.xu.synced && !(await ask(t("clearsSync"), t("lkSiteUse", fmtDeg(s.lat, 2), fmtDeg(s.lonEast, 2))))) return true;
+  return sendSite(s.lat, s.lonEast);
+}
 async function applySite(p) {
-  const a = await send(":St" + (p.lat < 0 ? "-" : "+") + dm(p.lat, 2) + "#");
-  const b = await send(":Sg" + (p.lon > 0 ? "-" : "+") + dm(p.lon, 3) + "#");
-  $("suMsg").textContent = a === "1" && b === "1" ? t("suApplied") : t("refused");
+  const ok = await sendSite(p.lat, p.lon);
+  $("suMsg").textContent = ok ? t("suApplied") : t("refused");
   try { // full precision for the plane look angles (the mount keeps whole arc-minutes)
     localStorage.setItem("oae-site", JSON.stringify({ lat: p.lat, lon: p.lon }));
     if (p.alt != null) localStorage.setItem("oae-alt", String(p.alt));
@@ -212,10 +225,35 @@ async function setRow(r, input) {
   emit("rows");
 }
 
+// ---- Drivers: the last driver check (:XCD<id>#; started on the LCD, Settings > Drivers) ----
+const DRV_AXES = [[0, "RA"], [1, "DEC"], [2, "AZ"], [4, "ALT"]]; // firmware axis ids; Focus is never checked
+let drv = null; // the last read: [[axis name, :XCD reply]]; null before the first
+// "<health>,<A %>,<B %>,<n>,<gstat>" in words; a health number past the list shows as the number
+function drvText(r) {
+  const f = (r || "").split(",");
+  return f.length === 5 ? (t("drvRes")[+f[0]] ?? f[0]) + " (" + t("drvLine", f[1], f[2], f[3], f[4]) + ")" : "-";
+}
+function renderDrv() {
+  const none = drv && drv.every(([, r]) => r === ""), down = drv && drv.every(([, r]) => r === null); // "" = a v0.19 Drive (no :XCD)
+  $("drvMsg").textContent = none ? t("drvNone") : down ? t("noReply") : "";
+  fillGrid($("drvGrid"), drv && !none && !down ? drv.map(([name, r]) => [name, drvText(r)]) : []); // a failed row shows "-"
+}
+$("drvRead").onclick = async () => {
+  $("drvRead").disabled = true; // one read at a time
+  try {
+    const rows = [];
+    for (const [id, name] of DRV_AXES) if (!(S.xu && S.xu.fitted[id] === "0")) rows.push([name, await send(":XCD" + id + "#")]);
+    drv = rows.length ? rows : null;
+    renderDrv();
+  } finally {
+    $("drvRead").disabled = false;
+  }
+};
+
 on("linkUp", loadRows);
 on("site", renderSetup);
 on("xu", renderSetup);
-on("lang", () => { renderRows(); renderSetup(); });
+on("lang", () => { renderRows(); renderSetup(); renderDrv(); });
 on("page", (p) => {
   if (p !== "settings") return;
   showSub(sub);

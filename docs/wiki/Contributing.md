@@ -60,7 +60,7 @@ bash tools/wiki_shots/run.sh       # phone page screens -> docs/wiki/images/web-
 - `tools/wiki_fields.py` (run by `render.sh`) rewrites the generated tables in `Field-Reference.md` from
   `app/index.html`, `app/lang/en.js` and the firmware settings table.
 
-The phone page's home-screen icon `app/icon-180.png` is drawn by `firmware/link/tools/make_icon.py`.
+The phone page's icon `app/icon-180.png` is drawn by `firmware/link/tools/make_icon.py`.
 
 ## Publishing the wiki
 

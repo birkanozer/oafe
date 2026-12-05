@@ -60,7 +60,7 @@ monitor that toggles them can reset the ESP32 or put it into download mode). Lin
 | Command | What it does |
 | --- | --- |
 | `help` | The command list. |
-| `status` | Both boards' versions, official or custom build, the update channel, WiFi and internet, the mount state, free memory (internal RAM, PSRAM: what an HTTPS update needs). |
+| `status` | Both boards' versions, official or custom build, the update channel, WiFi and internet, the network facts (station and access point address, radio channel, station signal, the WiFi power-save mode), the WebSocket clients and how many were kicked or refused since boot, the mount state, free memory (internal RAM, PSRAM: what an HTTPS update needs). |
 | `channel stable` / `channel beta` | Shows or sets the update channel (the phone shows the same setting). |
 | `update check` | Looks up the channel's latest release for the Link, then the Drive. |
 | `update all --yes` | Both parts to the channel's latest release, the Drive first: both images downloaded and checked, then the Drive, then the Link restarts; a part already on it is skipped, a failed step leaves the Link as it was (`--downgrade` to go back to an older release). |
@@ -68,7 +68,8 @@ monitor that toggles them can reset the ESP32 or put it into download mode). Lin
 | `update drive --yes` | Saves the Drive's settings to the card, then installs its latest release through the OAFE loader; `--card` uses the image already on the card (`update robin` still works). |
 | `progress` | Phase and percent of both update jobs; `"all"` shows Update all's step, its name and percent. |
 | `log [n]` | The last n Link log lines (default 20). Sessions, stacks, plate solves, guide loops and autofocus runs log `heap <step>: internal free ... largest ... DMA ..., PSRAM free ... largest ...` at their start and end (each session's `session.txt` has the same lines). |
-| `wifi` / `wifi join <name>` | The saved networks (never a password) / moves one to the top so the Link joins it next. |
+| `wifi` / `wifi join <name>` | The saved networks (never a password) and the network facts / moves one to the top so the Link joins it next. |
+| `cam off` / `cam on` | Stops the camera completely (the sensor is deinitialised, the live view closes) / starts it again. For finding network stalls; `cam off` is refused (with the reason) while a session, plate solve, autofocus, dark frames, guiding or capture runs. The Camera page then shows the camera as failed ("off"); its Retry button, like `cam on`, starts it. |
 | `reboot --yes` | Restarts the Link once the mount is quiet. |
 
 Without `--yes` an install or reboot only says what it would do. `--downgrade` allows an older or equal version (like

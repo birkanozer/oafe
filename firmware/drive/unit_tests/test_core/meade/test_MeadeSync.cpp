@@ -16,9 +16,11 @@ class FakeHandlers : public meade::IMeadeSyncControlHandlers
 {
   public:
     int callCount = 0;
-    void onSyncToTarget() override
+    bool result   = true;
+    bool onSyncToTarget() override
     {
         ++callCount;
+        return result;
     }
 };
 
@@ -36,6 +38,15 @@ TEST(MeadeSync, to_target_emits_none)
 {
     FakeHandlers h;
     EXPECT_STREQ("NONE#", dispatch("M", h));
+    EXPECT_EQ(1, h.callCount);
+}
+
+// v0.20: refused by the setup locks: "FAIL#", the family's "not done" (same Hash shape as NONE#).
+TEST(MeadeSync, refused_emits_fail)
+{
+    FakeHandlers h;
+    h.result = false;
+    EXPECT_STREQ("FAIL#", dispatch("M", h));
     EXPECT_EQ(1, h.callCount);
 }
 

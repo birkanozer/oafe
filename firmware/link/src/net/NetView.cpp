@@ -3,6 +3,7 @@
 #include <freertos/FreeRTOS.h>
 
 #include <atomic>
+#include <cstdio>
 
 namespace bridge::netview
 {
@@ -11,9 +12,16 @@ namespace
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 View view{};
 Nets nets{};
+Mount mount{};
 std::atomic<bool> quiet{false};
 std::atomic<bool> moving{false};
 }  // namespace
+
+void dotted(uint32_t ip, char *out, size_t cap)
+{
+    std::snprintf(out, cap, "%u.%u.%u.%u", static_cast<unsigned>(ip & 0xFF), static_cast<unsigned>((ip >> 8) & 0xFF),
+                  static_cast<unsigned>((ip >> 16) & 0xFF), static_cast<unsigned>(ip >> 24));
+}
 
 void setMountQuiet(bool q)
 {
@@ -55,6 +63,21 @@ void publishNets(const Nets &n)
     portENTER_CRITICAL(&lock);
     nets = n;
     portEXIT_CRITICAL(&lock);
+}
+
+void publishMount(const Mount &m)
+{
+    portENTER_CRITICAL(&lock);
+    mount = m;
+    portEXIT_CRITICAL(&lock);
+}
+
+Mount readMount()
+{
+    portENTER_CRITICAL(&lock);
+    const Mount m = mount;
+    portEXIT_CRITICAL(&lock);
+    return m;
 }
 
 Nets readNets()

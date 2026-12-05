@@ -149,3 +149,15 @@ TEST(FocusLinkTest, ClampsAndSmallBufferKeepsOrders)
     EXPECT_STREQ("", small);
     EXPECT_EQ("Z-99999999", take(f));  // 10 characters, the longest move reply
 }
+
+// v0.20: the Link's focus half steps per mm (times 10, :XNP) for the LCD's Focus sizes in mm; 819.2 until told.
+TEST(FocusLinkTest, StepsPerMmDefaultsUntilTheLinkTellsIt)
+{
+    FocusLink f;
+    EXPECT_EQ(8192, f.perMmX10());
+    f.setPerMm(10240);
+    EXPECT_EQ(10240, f.perMmX10());
+    f.setPerMm(0);  // never zero or negative: kept
+    f.setPerMm(-5);
+    EXPECT_EQ(10240, f.perMmX10());
+}

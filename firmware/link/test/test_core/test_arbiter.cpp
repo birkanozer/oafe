@@ -1209,6 +1209,184 @@ TEST_F(ArbiterTest, PositionalMovesEndManualOwnership)
     EXPECT_EQ(port.writes, (Writes{":XSX1.5#", ":MS#", ":Qe#"}));
 }
 
+// v0.20 move by angle: :XCM on RA or DEC ends a manual slew in the firmware (Mount::moveByAngle -> endManualForMove), as
+// :MXr/:MXd; on AZ, ALT or Focus it does not.
+TEST_F(ArbiterTest, AngleMovesOnRaDecEndManualOwnership)
+{
+    for (const char *move : {":XCM0,5,1#", ":XCM1,-600,3#"})
+    {
+        port.writes.clear();
+        submit(1, ":XSM1#");
+        submit(1, ":XSX1.5#");
+        tick();
+        submit(2, move);
+        tick();
+        robin("1#");
+        arb.disconnect(1);
+        EXPECT_EQ(port.writes, (Writes{":XSM1#", ":XSX1.5#", move})) << move;
+        arb.disconnect(2);
+        tick();
+    }
+    port.writes.clear();
+    submit(1, ":XSX1.5#");
+    tick();
+    submit(2, ":XCM2,60,3#");  // AZ: the RA slew goes on
+    tick();
+    robin("1#");
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":XSX1.5#", ":XCM2,60,3#", ":Qe#"}));
+    // A malformed one never reaches moveByAngle in the firmware (its parser answers 0#): the slew goes on, still owned.
+    for (const char *bad : {":XCM0,0,1#", ":XCM1,5,4#", ":XCM0,1234567,1#", ":XCM0,5#", ":XCM1,+5,1#", ":XCM0,5,1,#"})
+    {
+        port.writes.clear();
+        submit(1, ":XSX1.5#");
+        tick();
+        submit(2, bad);
+        tick();
+        robin("0#");
+        arb.disconnect(1);
+        EXPECT_EQ(port.writes, (Writes{":XSX1.5#", bad, ":Qe#"})) << bad;
+        arb.disconnect(2);
+        tick();
+    }
+}
+
+// v0.20 AZ/ALT hold run: the client that started a run last (:XCR<id>...) has it stopped with the silent :XSQ<id># when
+// it disconnects, is kicked or overflows; a stop from anyone (:XSQ<id>#, :Q#) clears that.
+TEST_F(ArbiterTest, HoldRunEndsWithItsClient)
+{
+    const uint32_t before = arb.interventions();
+    submit(1, ":XCR2+1#");
+    tick();
+    EXPECT_EQ(arb.interventions(), before + 1);  // a client's run: a plane track ends at it
+    robin("1#");
+    submit(1, ":XCR4-0#");
+    tick();
+    robin("1#");
+    port.writes.clear();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":XSQ2#", ":XSQ4#"}));
+    port.writes.clear();
+    arb.disconnect(1);  // once only
+    EXPECT_TRUE(port.writes.empty());
+}
+
+TEST_F(ArbiterTest, HoldRunTakenOverOrStoppedIsNotStoppedAgain)
+{
+    submit(1, ":XCR2+1#");
+    tick();
+    robin("1#");
+    submit(2, ":XCR2-1#");  // client 2 turned it round: not 1's to stop
+    tick();
+    robin("1#");
+    port.writes.clear();
+    arb.disconnect(1);
+    EXPECT_TRUE(port.writes.empty());
+    submit(3, ":XCR4+2#");
+    tick();
+    robin("1#");
+    submit(3, ":XSQ4#");  // stopped by its own button
+    submit(2, ":XSQ2#");
+    tick();
+    port.writes.clear();
+    arb.disconnect(2);
+    arb.disconnect(3);
+    EXPECT_TRUE(port.writes.empty());
+    submit(1, ":XCR2+1#");
+    tick();
+    robin("1#");
+    submit(2, ":Q#");  // every STOP ends it
+    tick();
+    port.writes.clear();
+    arb.disconnect(1);
+    EXPECT_TRUE(port.writes.empty());
+}
+
+// Only a started run ("1#") is its client's: a refused (0#) or v0.19-answered (#) :XCR leaves the real owner's alone.
+TEST_F(ArbiterTest, HoldRunRefusedLeavesTheOwner)
+{
+    submit(1, ":XCR2+1#");
+    tick();
+    robin("1#");
+    submit(2, ":XCR2-1#");
+    tick();
+    robin("0#");  // refused
+    submit(3, ":XCR2-1#");
+    tick();
+    robin("#");  // a v0.19 Drive
+    port.writes.clear();
+    arb.disconnect(2);
+    arb.disconnect(3);
+    EXPECT_TRUE(port.writes.empty());
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":XSQ2#"}));
+}
+
+// A client that goes while its :XCR reply is still in flight gets the stop too (the run may have started).
+TEST_F(ArbiterTest, HoldRunStartInFlightWhenItsClientGoes)
+{
+    submit(1, ":XCR4+2#");
+    tick();
+    port.writes.clear();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":XSQ4#"}));
+    robin("1#");  // the orphaned reply: framed, nobody owns the run
+    tick();
+    port.writes.clear();
+    arb.disconnect(1);
+    EXPECT_TRUE(port.writes.empty());
+}
+
+TEST_F(ArbiterTest, HoldRunStopGoesOutBesideAReplyInFlight)
+{
+    submit(1, ":XCR2+1#");
+    tick();
+    robin("1#");
+    submit(2, ":GR#");  // in flight
+    tick();
+    port.writes.clear();
+    arb.disconnect(1);
+    EXPECT_EQ(port.writes, (Writes{":XSQ2#"}));  // silent, so the :GR# reply still goes to client 2
+    robin("12:00:00#");
+    tick();
+    EXPECT_EQ(sink.got.back(), (std::pair<int, std::string>{2, "12:00:00#"}));
+}
+
+// A release (:XSQ) is STOP class for its own client: an :XCR still queued behind another client's command never goes out
+// after it (it answers 0#), the stop goes out at once beside the reply in flight, and the run is nobody's.
+TEST_F(ArbiterTest, HoldRunStopCancelsItsQueuedStart)
+{
+    submit(2, ":GR#");  // in flight
+    tick();
+    submit(1, ":XCR2+1#");  // queued behind it
+    port.writes.clear();
+    submit(1, ":XSQ2#");  // the finger lifts
+    EXPECT_EQ(port.writes, (Writes{":XSQ2#"}));
+    robin("12:00:00#");
+    for (int i = 0; i < 5; ++i)
+        tick();
+    EXPECT_EQ(port.writes, (Writes{":XSQ2#"}));  // the :XCR never reached the Drive
+    EXPECT_EQ(sink.got.back(), (std::pair<int, std::string>{1, "0#"}));
+    port.writes.clear();
+    arb.disconnect(1);
+    EXPECT_TRUE(port.writes.empty());  // no run of client 1 to stop
+}
+
+// An :XSQ after its :XCR went out: written right behind it, and the start's late "1#" does not make the run the client's.
+TEST_F(ArbiterTest, HoldRunStopRightBehindItsStartInFlight)
+{
+    submit(1, ":XCR4-2#");
+    tick();
+    port.writes.clear();
+    submit(1, ":XSQ4#");
+    EXPECT_EQ(port.writes, (Writes{":XSQ4#"}));
+    robin("1#");
+    tick();
+    port.writes.clear();
+    arb.disconnect(1);
+    EXPECT_TRUE(port.writes.empty());
+}
+
 TEST_F(ArbiterTest, JogAndManualSlewOfOneClientBothStopped)
 {
     submit(1, ":Me#");

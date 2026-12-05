@@ -29,8 +29,17 @@ def help_btn(key):
 
 
 CAM = "section[data-page=camera] "
-POLAR_AUTO = {"state": "moving", "stars": 34, "sync": "idle", "polar": "correcting", "polarAlt": 3.4, "polarAz": -1.9,
-              "polarRun": 3, "altDone": True, "azDone": True, "polarRound": 2, "polarRounds": 5}
+
+
+ALIGN = click("#adSub [data-sub=align]")  # Adjust's Align tab
+
+
+def run(q):
+    """The automatic alignment played by the mock (serve.py /mockrun: speed, fail, error), then its button."""
+    return "fetch('/mockrun?%s').then(() => %s)" % (q, click("#alGo"))
+
+
+NOT_READY = {":XU#": "1,1,1,1,0,0,0,00000,11111,1,20117,-19408,0,0,10101,0,s#"}  # site not set since boot, home missing
 GUIDE = {"state": "guiding", "calibrated": True, "angle": 12, "rateRa": 3.1, "rateDec": 2.9, "backlash": 120,
          "scale": 1.43, "calScale": 1.45, "history": [[round(1.1 * math.sin(i / 4.0), 2),
                                                        round(0.7 * math.cos(i / 5.0), 2)] for i in range(60)],
@@ -45,17 +54,13 @@ SET = "section[data-page=settings] "
 JOBS = [
     # whole screens (375 x 812, the dock and tab bar included)
     {"name": "status", "page": "status"},
-    {"name": "align", "page": "start"},
-    {"name": "align-home", "page": "start", "js": [opened("#alHome")], "clip": "#alHome"},
-    {"name": "start-pick", "page": "start", "js": [opened("#alEasy")]},
-    {"name": "start-centre", "page": "start", "js": [opened("#alEasy"), click("#esList li")], "step_wait": 5,
-     "mock_lx": {":GR#": "05:15:52#", ":GD#": "-08*10:02#"}},
     {"name": "point", "page": "point"},
     {"name": "point-confirm", "page": "point", "js": [typ("#ptSearch", "M42"), click("#ptList li")], "step_wait": 1.5},
     {"name": "adjust", "page": "adjust"},
     {"name": "adjust-focus", "page": "adjust", "js": ["[...document.querySelectorAll('#adTabs button')].pop().click()"],
      "clip": "#adTabs|#afPlot|#afState"},
-    {"name": "adjust-options", "page": "adjust", "clip": "section[data-page=adjust] h2[data-t=adOptions]|#adMsg|#adGoHome"},
+    {"name": "adjust-hold", "page": "adjust", "js": [click("#adSub [data-sub=hold]")]},
+    {"name": "adjust-align", "page": "adjust", "js": [ALIGN]},
     {"name": "camera", "page": "camera"},
     {"name": "files", "page": "files"},
     {"name": "files-session", "page": "files", "js": [click("#fsSesList li")], "step_wait": 1.5},
@@ -76,15 +81,21 @@ JOBS = [
     {"name": "camera-guide", "page": "camera", "clip": CAM + "h3[data-t=gdRow]|#gdDrift", "mock": {"/api/guide": GUIDE}},
     {"name": "camera-guide-settings", "page": "camera", "js": [opened("#camAdv")], "clip": CAM + "h3[data-t=gdSettings]|#gdDecMode"},
     # Align cards
-    {"name": "align-solve", "page": "start", "js": [opened("#alSolve")], "clip": "#alSolve"},
-    {"name": "align-polar", "page": "start", "js": [opened("#alPolar")], "clip": "#alPolar"},
-    {"name": "align-polar-auto", "page": "start", "js": [opened("#alPolar")], "clip": "#alPolar",
-     "mock": {"/api/cam/solve": POLAR_AUTO}},
-    {"name": "align-advanced", "page": "start", "js": [opened("#alAdv")], "clip": "#alAdv"},
+    {"name": "align-auto", "page": "adjust", "js": [ALIGN, run("speed=1")], "step_wait": 13,
+     "clip": "#alSolve > h2|#alStages|#alMsg"},
+    {"name": "align-auto-done", "page": "adjust", "js": [ALIGN, run("speed=6")], "step_wait": 12, "clip": "#alSolve > h2|#alTest"},
+    {"name": "align-auto-failed", "page": "adjust", "js": [ALIGN, run("speed=6&fail=homesolve&error=homeside")], "step_wait": 10,
+     "clip": "#alStages|#alMsg"},
+    {"name": "align-ready", "page": "adjust", "js": [ALIGN], "mock_lx": NOT_READY, "clip": "#alSolve > h2|#alGo",
+     "mock": {"/api/catalog": {"card": True, "present": False, "internet": False, "phase": "idle"}}},
+    {"name": "align-camera", "page": "adjust", "js": [ALIGN, opened("#alCam")], "clip": "#alCam|#slvAdvMsg"},
     # settings
     {"name": "settings-setup", "page": "settings", "sub": "setup", "clip": "#suGrid|#suMsg|#suSite"},
     {"name": "settings-mount", "page": "settings", "sub": "mount", "clip": "#setTabs|#rowsS|#rowsMsg"},
     {"name": "settings-motors", "page": "settings", "sub": "mount", "clip": SET + "h2[data-t=motTitle]|#motMsg|#rowsM"},
+    {"name": "settings-drivers", "page": "settings", "sub": "mount", "js": [click("#drvRead")], "step_wait": 1.5,
+     "mock_lx": {":XCD0#": "4,0,0,214,0#", ":XCD1#": "4,0,0,214,0#", ":XCD2#": "4,0,0,196,0#", ":XCD4#": "4,0,0,196,0#"},
+     "clip": SET + "h2[data-t=drvTitle]|#drvMsg|#drvGrid"},
     {"name": "settings-optics-1", "page": "settings", "sub": "opt", "clip": "#setTabs|#optMsg1|#optTelForm"},
     {"name": "settings-optics-2", "page": "settings", "sub": "opt", "clip": "#optStep2"},
     {"name": "settings-optics-3", "page": "settings", "sub": "opt", "clip": "#optStep3"},
@@ -107,14 +118,12 @@ UNSAVED = {":XU#": "1,1,1,1,0,0,0,00000,11111,1,20117,-19408,1#"}
 _BY = {j["name"]: j for j in JOBS}
 AUDIT_JOBS = [
     {**_BY["status"], "name": "a-status-banners", "mock_lx": UNSAVED, "mock": _BY["banner-password"]["mock"]},
-    _BY["align"], {**_BY["align-home"], "clip": None}, _BY["start-pick"], _BY["start-centre"],
-    {**_BY["align-solve"], "clip": None}, {**_BY["align-polar"], "clip": None}, {**_BY["align-polar-auto"], "clip": None},
-    {"name": "align-polar-failed", "page": "start", "js": [opened("#alPolar")],
-     "mock": {"/api/cam/solve": {**POLAR_AUTO, "state": "failed", "polar": "failed", "error": "diverging"}}},
-    {**_BY["align-advanced"], "clip": None}, _BY["point"],
+    _BY["adjust-align"],
+    {**_BY["align-auto"], "clip": None}, {**_BY["align-auto-done"], "clip": None}, {**_BY["align-auto-failed"], "clip": None},
+    {**_BY["align-ready"], "clip": None}, {**_BY["align-camera"], "clip": None}, _BY["point"],
     {**_BY["point-confirm"], "full": False},
     {**_BY["point-confirm"], "name": "point-confirm-land", "full": False, "size": (812, 375)},
-    _BY["adjust"], {**_BY["adjust-focus"], "clip": None},
+    _BY["adjust"], _BY["adjust-hold"], {**_BY["adjust-focus"], "clip": None},
     {**_BY["adjust-focus"], "name": "adjust-focus-adv", "clip": None, "js": _BY["adjust-focus"]["js"] + [opened("#adAdv")]},
     _BY["camera"],
     {"name": "camera-running", "page": "camera", "mock": _BY["camera-session-running"]["mock"]},

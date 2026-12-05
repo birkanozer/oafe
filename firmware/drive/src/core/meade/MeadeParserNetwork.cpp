@@ -135,6 +135,24 @@ void handleMeadeExtraNet(MeadeResponse &r, const char *leaf, IMeadeExtraHandlers
                 fillFramedTextResponse(r, h.onNetFirmware());
             }
             return;
+        case 'Z':  // the bridge zeroed its focus for a client: the Focus home is set (v0.20)
+            if (leaf[1] == '\0')
+            {
+                h.onNetFocusZero();
+                fillIntResponse(r, 1);
+            }
+            return;
+        case 'P':  // <half steps per mm * 10>: the bridge's focus scale for the LCD's Focus sizes (v0.20)
+        {
+            unsigned v    = 0;
+            const bool ok = readUnsigned(p, 7, 9999999, v) && v > 0 && *p == '\0';
+            if (ok)
+            {
+                h.onNetFocusScale(static_cast<long>(v));
+            }
+            fillIntResponse(r, ok ? 1 : 0);
+            return;
+        }
         case 'B':  // restart into the loader: "1#" accepted (reset after the reply), "0#" refused
             if (leaf[1] == '\0')
             {

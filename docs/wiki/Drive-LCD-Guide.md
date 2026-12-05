@@ -35,8 +35,9 @@ The bottom line of every screen says what a click and a hold do there (`click: m
 - **Any click or hold stops motion.** While the mount slews, jogs, parks or homes, a click or hold on any screen is
   STOP: every motor halts, tracking included. The footer then shows `click: STOP`.
 - Turning the knob does nothing during motion, except on the Adjust screen.
-- **Point and Track here stay locked** until both the date and the time are set since the board booted (the Drive has
-  no clock battery). The menu tags them `(time)`.
+- **Point and Track here stay locked** until the date and time, the site and home are all set since the board booted
+  (the Drive has no clock battery and keeps no home). The menu tags them with the first one missing: `(time)`, `(site)`
+  or `(home)`.
 - **GoTo refuses** targets below the minimum altitude or within 15° of the Sun. GoTos from the phone and Stellarium get
   the same checks.
 - A driver fault stops everything and shows the fault page.
@@ -65,7 +66,21 @@ During a GoTo the LST line shows the target instead (`> 18:36:56 +38°47'`); whi
 | ![Idle](images/lcd-status-idle.png) | ![GoTo](images/lcd-status-goto.png) | ![No clock](images/lcd-status-no-clock.png) | ![Low](images/lcd-status-low.png) |
 
 - **SET DATE & TIME** (or SET DATE, SET TIME): the board has no clock since it booted. Click the bar to go straight to
-  the date editor, then the time editor. The phone sets the clock by itself when it connects.
+  the date editor, then the time editor. The phone sets the clock by itself when it connects, and so does the Link when
+  it is on a hotspot with internet (a few seconds after **Connecting to Link**).
+- **SET SITE**: the site was not sent since power-up (the stored one loads but does not count). Click the bar: the
+  latitude editor opens on the stored value with the cursor on N/S, click once, then the longitude the same way; both
+  are applied together. Hold goes back to change a field; on the latitude's first field it opens the menu without
+  applying anything. The phone's Use phone location or Use typed site does it too.
+- **SET HOME**: home is not set on every axis since power-up (with the Link connected Focus counts too). Click the bar to
+  open Adjust: line the mount up with the OAE marks, then Set home in the options.
+- The bars come in this order: a fault, `REBOOTED - SET TIME`, `SET DATE & TIME`, `SET SITE`, `SET HOME`, then
+  `BELOW MIN ALT` and `NOT SAVED YET`.
+
+| SET SITE | Its latitude editor | SET HOME |
+| --- | --- | --- |
+| ![SET SITE](images/lcd-status-set-site.png) | ![Site editor](images/lcd-edit-site.png) | ![SET HOME](images/lcd-status-set-home.png) |
+
 - **BELOW MIN ALT**: the mount tracks something that has sunk below the minimum altitude (Settings > Min alt). Three
   beeps when it starts; it clears 1° above the limit.
 - **NOT SAVED YET**: only on a board without an I2C EEPROM (settings in flash): a setting changed while the mount moves
@@ -74,18 +89,27 @@ During a GoTo the LST line shows the target instead (`> 18:36:56 +38°47'`); whi
 
 ## Main menu
 
-| Idle | Tracking | No clock | Moving |
-| --- | --- | --- | --- |
-| ![Menu](images/lcd-menu.png) | ![Menu tracking](images/lcd-menu-tracking.png) | ![Menu locked](images/lcd-menu-locked.png) | ![Menu moving](images/lcd-menu-moving.png) |
+| Idle (home set) | Home not set | Scrolled to Status |
+| --- | --- | --- |
+| ![Menu](images/lcd-menu.png) | ![Menu, Set home](images/lcd-menu-sethome.png) | ![Menu, Status](images/lcd-menu-status.png) |
+
+| Tracking | No clock | Moving |
+| --- | --- | --- |
+| ![Menu tracking](images/lcd-menu-tracking.png) | ![Menu locked](images/lcd-menu-locked.png) | ![Menu moving](images/lcd-menu-moving.png) |
 
 | Row | What it does |
 | --- | --- |
 | **Track here** / **Stop tracking** / **STOP** | Starts sidereal tracking where the mount points, stops it, or (while anything moves) stops everything. |
 | **Point** | Type RA and Dec, then GO (GoTo) or SYNC. |
 | **Adjust** | Move one axis by fixed steps; set home; go home. |
+| **Set home** / **Go home** | Reads Set home until home is set on every axis since power-up: it opens Adjust (jog to the OAE marks, then Set home in the options). Then it reads Go home: every axis moves back to home. No clock or site needed. |
 | **Settings** | Clock and site, language, minimum altitude, beep, supply, network, drivers, motors, system. |
+| **Status** | Back to the status screen (as a hold does). |
 
-A dotted underline means the row is locked; clicking it shows why (`Set date+time first`). Hold goes back to Status.
+Six rows: five show at a time (four over the STOP or message bar), the list scrolls. A dotted underline means the row is
+locked; clicking it shows why: `Set date+time first`, `Set the site first` or `Set home first`. Track here and Point
+wait for all three after every power-up. While anything moves only STOP, Settings and Status are live (any click is STOP
+anyway); a fault locks Point, Adjust and Set home / Go home. Hold goes back to Status.
 
 ## Point (GoTo and Sync)
 
@@ -118,19 +142,24 @@ hold goes back. RA and Dec are **of date (JNow)**, as the phone shows them.
 | Line | Meaning |
 | --- | --- |
 | Header right | The selected axis. |
-| `Pos 1234` | The axis position in motor steps from its home. |
-| `Step 1000 = 1.13°` | One knob detent moves this many steps, and what that is in degrees (arc-seconds when tiny). |
-| `RA DEC AZ ALT FOCUS` | The fitted axes; the selected one inverted. AZ, ALT and FOCUS show only when configured. |
+| `Pos 1234` | The axis position in motor steps from its home. RA counts + east (the direction RA increases, as the phone's RA +), so it rises while RA + turns. |
+| `Step 2'` | One knob detent moves the axis this far: an angle (`5"`, `2'`, `1°`), Focus in mm of drawtube (`0.5 mm`). |
+| `RA DEC AZ ALT FOCUS ≡` | The axes in use, then the options cell `≡`; the selected one inverted. AZ and ALT show only when configured, FOCUS only while the Link reports its focus motor (or the Drive drives its own). |
 
-**Turn** moves the selected axis by one step size per detent (the mount must not be busy with a GoTo, park or home). An
-RA step that would pass the RA ring end (Settings > Motors > RA Ring end) does not move (error beep); a step back inside
-always does.
-**Click** picks the next axis; after the last axis comes an **OPTIONS** stop; click there opens the options. **Hold**
-goes back to the menu. A click while a step move runs stops it and stays on Adjust.
+**Turn** moves the selected axis by one step size per detent (the mount must not be busy with a GoTo, park or home). RA
+and DEC moves of 2' or less run at the fine microstepping (the tracking / guide microsteps), so even 5" is a real move
+(about 40 steps instead of 1). Focus sizes in mm use the Link's focus settings (phone: Adjust > Focus > Advanced; 819.2
+half steps per mm until set). An RA step that would pass the RA ring end (Settings > Motors > RA Ring end) does not move (error beep); a step back inside
+always does. An AZ or ALT step whose target would pass that axis's **Limit** (Settings > Motors > AZ / ALT, default 5° each
+way from home) does not move either: error beep and "Past the limit" in the footer; a step back toward home always moves.
+**Click** picks the next axis; after the last axis comes the options cell `≡` (the footer then reads
+`click:open hold:menu`): it lists what the options hold, and a click opens them. **Hold** goes back to the menu. A click
+while a step move runs stops it and stays on Adjust. If the Link goes quiet while FOCUS is selected, the selection moves
+to `≡` (a turn moves nothing there).
 
-| ALT selected | Options stop |
+| ALT selected | Options cell |
 | --- | --- |
-| ![Adjust ALT](images/lcd-adjust-alt.png) | ![Options stop](images/lcd-adjust-options-stop.png) |
+| ![Adjust ALT](images/lcd-adjust-alt.png) | ![Options cell](images/lcd-adjust-options-stop.png) |
 
 ### Adjust options
 
@@ -141,12 +170,13 @@ goes back to the menu. A click while a step move runs stops it and stays on Adju
 | Row | What it does |
 | --- | --- |
 | **Axis: RA** | The axis the rows below act on; starts on the axis you last moved. Click picks the next one. |
-| **Step** | Step size of that axis per detent. RA and DEC: 10, 100, 1000, 10000, 50000; AZ and ALT: 100, 1000, 10000, 60000, 300000; Focus: 1, 10, 100, 1000, 10000. Default the middle one. |
-| **Sync on target** | Tells the mount it points exactly at the last Point (or phone) target. Use it after centring by hand. |
+| **Step** | Step size of that axis per detent. RA and DEC: 5" 30" 2' 10' 1° 10°; AZ and ALT: 1" 10" 1' 10' 1° 2°; Focus: 0.1 0.5 1 2 5 mm. Default the third one (RA/DEC 2', AZ/ALT 1', Focus 1 mm). |
 | **Set RA home** (the Axis row's axis) | That axis's position now becomes its home (zero). Only while idle; asks first. |
-| **Set home all** | Every axis's position now becomes home. AZ and ALT keep it across power cycles; the Drive's own focus until the next boot; the Link's focus keeps its zero (set only by Set Focus home) across power cycles. |
-| **Go home** | Moves every axis back to home. |
+| **Set home all** | Every axis's position now becomes home. Home counts until the power goes off: set it again after every power-up (Track here, Point and Go home wait for it). AZ and ALT keep their counters meanwhile (their limits count from the last home); the Link's focus keeps its zero (set only by Set Focus home, or by the phone's Set zero). |
+| **Go home** | Moves every axis back to home. Locked until home is set on every axis since power-up (no clock or site needed). |
 | **Back** | Back to Adjust. |
+
+To sync on a star after centring it by hand, use Point > SYNC (or the phone's sync).
 
 Use Adjust to line the mount up with the OAE marks, then set home. It works before the date and time are set.
 
@@ -165,13 +195,14 @@ Use Adjust to line the mount up with the OAE marks, then set home. It works befo
 | **Supply** | Auto, 12, 15, 20, 24 V | The motor supply: sets the TMC2209 starting values and caps slew speed (70 % on 12 V, 87.5 % on 15 V). The row shows the applied and measured voltage (`Auto 15 15.1`). See [Supply Sense](Supply-Sense). |
 | **Network** | | What the OAFE Link (ESP32) reports; Own WiFi. |
 | **Drivers** | | Checks the four TMC2209 drivers. |
-| **Motors** | | Currents, speeds, steps, backlash and the software limits per motor (RA: limit L / R, track limit, ring end in hours; DEC: limit up / down in degrees). |
-| **System** | | Start track (at power-on), Knob invert, then the firmware: `Drive <version>`, the board, **Official build** or **Custom build**. |
+| **Motors** | | Currents, speeds, steps, backlash and the software limits per motor (RA: limit L / R, track limit, ring end in hours; DEC: limit up / down in degrees; AZ and ALT: one limit in degrees). |
+| **System** | | Start track (once setup is ready), Knob invert, then the firmware: `Drive <version>`, the board, **Official build** or **Custom build**. |
 
 Language, minimum altitude, beep, supply, Own WiFi and every Motors and System row are kept across power cycles and
 firmware updates; the date and time are not (no clock battery). At power-on (and after the reset button or an update)
-the LCD shows a boot splash for 3 s: OAFE, the version, the board and Official build / Custom build; after an unplanned
-reset (watchdog) it goes straight to the REBOOTED page. Official images offer five LCD languages (English, Türkçe,
+the LCD shows a boot splash for 3 s: OAFE, the version, the board and Official build / Custom build, then
+**Connecting to Link** until the Link answers (15 s at most; any input skips it; with no Link the status screen follows as
+before); after an unplanned reset (watchdog) it goes straight to the REBOOTED page, with neither. Official images offer five LCD languages (English, Türkçe,
 Français, Deutsch, Español).
 
 ![Min alt editor](images/lcd-edit-minalt.png)
@@ -190,6 +221,8 @@ Français, Deutsch, Español).
 | **Latitude** | Site latitude, degrees and arc-minutes, N or S. |
 | **Polar alt** | Read-only: the latitude without its sign. Set the mount's polar axis to this elevation. |
 | **Longitude** | Site longitude, degrees and arc-minutes, E or W. |
+
+The stored site loads at every power-up, but GoTo, tracking and Sync wait until both Latitude and Longitude are set or confirmed again (the status screen's SET SITE bar does both in two clicks; or open each here and click through) or the phone sends the site.
 
 Each row opens its editor:
 
@@ -212,18 +245,21 @@ cancel): the Sync is no longer valid then. The phone sets all of this for you wh
 
 | Line | Meaning |
 | --- | --- |
-| **Mode** | `Own WiFi` (its own access point), `Hotspot` (joined to a phone hotspot), `Connecting`, `Off`, or `No bridge` when the Link has been silent for 5 s. |
+| **Mode** | `Own WiFi` (its own access point), `Hotspot` (joined to a phone hotspot), `Connecting`, `Off`, or `No Link` when the Link has been silent for 5 s. |
 | Second line | The WiFi name. |
 | **IP** | The Link's address (`192.168.4.1` on its own WiFi). |
 | **Clients** | Phones on its own WiFi; in Hotspot mode also the signal (dBm, closer to 0 is stronger). |
-| **Own WiFi** (bottom bar) | Click to change: **On** (default: the Link's own access point always up), **Auto** (hotspot first: the own access point only when no saved hotspot links within about 20 s, and it goes down again when one does), **Off** (phone hotspot only). |
+| **Own WiFi** (bottom bar) | Click to change: **Auto** (default since v0.20: hotspot first, the own access point only when no saved hotspot links within about 20 s, and it goes down again when one does), **On** (the Link's own access point always up), **Off** (phone hotspot only). A choice you stored before v0.20 is kept. |
 
 ## Drivers
 
 ![Drivers](images/lcd-drivers.png)
 
 Click runs a check of the RA, DEC, AZ and ALT TMC2209 drivers: each axis makes a short out-and-back move (about 3 s a
-leg) while the board reads its driver. Any click stops it. Turn moves between the rows.
+leg) while the board reads its driver. Any click stops it. Turn moves between the rows. During the check the motors
+run in spreadCycle at 50 full steps a second, so AZ and ALT are much louder than in normal (stealthChop) use: that is
+expected, not a fault. The phone (Settings > Mount > Drivers) and a PC (`:XCD0#` to `:XCD4#` over TCP :4030) read the
+same results.
 
 | Result | Meaning |
 | --- | --- |
@@ -271,6 +307,7 @@ are locked (dotted) while the mount tracks or moves; Backlash and the limits can
 | **Track lim** (RA) | h | How far RA may track past home before tracking stops. |
 | **Ring end** (RA) | h | Where the RA ring ends; slews never go past it. |
 | **Limit up**, **Limit dn** (DEC) | ° | How far DEC may move up / down from home (the mount's stored limits). |
+| **Limit** (AZ, ALT) | ° | How far the axis may move from home, each way (1 to 15, default 5: the OAE's AZ and ALT turn about 5°). A step, `:MAZ`/`:MAL` or the polar loop's correction that would end past it is refused whole; a step back toward home is always taken. It counts from the axis's home, so set home first, and from the counted position: the gear backlash comes on top. |
 
 All of these are your setup, stored on the board: a firmware update keeps them (the build's values are only the
 first-boot defaults, [Configuration](Configuration#setup-stored-on-the-board-kept-across-updates)).
@@ -280,16 +317,20 @@ Ranges and defaults: [Field Reference](Field-Reference#lcd-and-board-settings). 
 
 ## System
 
-| Boot splash | System |
-| --- | --- |
-| ![Splash](images/lcd-splash.png) | ![System](images/lcd-system.png) |
+| Boot splash | Connecting to Link | System |
+| --- | --- | --- |
+| ![Splash](images/lcd-splash.png) | ![Connecting](images/lcd-connecting.png) | ![System](images/lcd-system.png) |
 
 At power-on the LCD shows OAFE, the version, the board and **Official build** (a signed release image) or **Custom
-build** (your own compile: it updates only with the installer) for 3 s. Settings > System:
+build** (your own compile: it updates only with the installer) for 3 s. Then **Connecting to Link** waits for the
+Link (the camera module) to answer: it ends at the first answer, after 15 s, or on any input (a click or the knob). With the Link on a phone
+hotspot with internet, the clock arrives by itself a few seconds later and the SET DATE & TIME bar clears (SET SITE and
+SET HOME follow); with no Link the screen goes on to the status screen after 15 s and you set the clock by hand. After a
+power-up with the Link already running (a Drive reset), the Link sets the clock again. Settings > System:
 
 | Row | What it is |
 | --- | --- |
-| **Start track** | Start tracking at power-on. |
+| **Start track** | Start tracking once, as soon as the date and time, the site and home are set after power-on (if the mount is idle then). |
 | **Knob invert** | Reverses the knob. |
 | `Drive 0.16.0`, board, build | The firmware: version, board, Official build / Custom build. |
 
@@ -304,4 +345,5 @@ build** (your own compile: it updates only with the installer) for 3 s. Settings
   are stopped; click acknowledges. Motion rows stay locked while the fault lasts; Stop tracking and Settings stay live.
   Run Settings > Drivers to see which coil.
 - **Screen saver**: after 2 minutes without input while idle or tracking: big clock, state and position (or the active
-  warning). The first turn or click only wakes it.
+  warning). The first turn, click or hold wakes it to the status screen and does nothing else (a STOP while moving
+  still comes first).

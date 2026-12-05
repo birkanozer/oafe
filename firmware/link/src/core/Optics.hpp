@@ -117,6 +117,10 @@ struct OpticsDerived
 // guiding: the calibration's own scale; FITS: no optics cards).
 OpticsDerived opticsDerive(const Optics &o, double lensOpeningMm);
 OpticsDerived opticsDerivePreset(const Optics &o, int preset, double lensOpeningMm);  // any preset, by its own kind
+// The focal ratio of the light cone at the focuser: telescope focal length x the active preset's Barlow / aperture (the
+// depth of focus the drawtube sees, afocal or prime; fRatio above is the camera's, afocal behind the eyepiece). 0 with no
+// telescope, aperture or active preset.
+double opticsFocusRatio(const Optics &o);
 
 // POST /api/optics, one change per body (a flat object):
 // - telescope: "name" (string), "tel" and "ap" (mm), "clear":true (no telescope, no lists or presets; the camera

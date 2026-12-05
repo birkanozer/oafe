@@ -298,6 +298,9 @@ void testRoutes()
     rec("http.host.foreign", ok && r.status == 403, "status %d", r.status);
     ok = request("GET", "/api/info", r, nullptr, nullptr, "");
     rec("http.host.absent", ok && r.status == 200, "status %d (no Host: not a browser, allowed)", r.status);
+    ok = get("/api/mount", r);  // no Drive: xu "" and age -1 (or a reply's text when one is wired)
+    rec("http.mount", ok && r.status == 200 && isJson(r) && jHas(body(r), "xu") && jHas(body(r), "age"), "status %d body %.60s",
+        r.status, body(r));
 
     // Every embedded file, byte for byte.
     // Validators: the ETag and Cache-Control from the table; the same request with If-None-Match is 304 with no body
@@ -1508,7 +1511,7 @@ void run(void *)
 {
     sleepMs(8000);
     Serial.printf("ST START prev=[%s]\n", prevRun);
-    // The Host header must name a live interface: wait for the access point (Own WiFi On by default).
+    // The Host header must name a live interface: wait for the access point (no Drive answers :XNG#, so Own WiFi stays On).
     uint32_t t0 = millis();
     netview::View v{};
     while (millis() - t0 < 60000 && (v = netview::read()).apIp == 0 && v.staIp == 0)

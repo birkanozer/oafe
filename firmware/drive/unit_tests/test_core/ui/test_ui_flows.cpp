@@ -44,7 +44,7 @@ void openOptions(Ui &u)
 // Status -> Settings -> Setup list.
 void setup(Ui &u)
 {
-    menu(u, 3);
+    menu(u, 4);
     u.click();
 }
 
@@ -80,7 +80,7 @@ UiAction get(Ui &u, Kind k, bool &found)
 // Status -> Settings -> toggle language -> status.
 void toggleLang(Ui &u)
 {
-    menu(u, 3);
+    menu(u, 4);
     u.turn(1);
     u.click();
     u.hold();
@@ -99,37 +99,13 @@ void gotoConfirm(Ui &u)
 
 // ---------------- Menu tree ----------------
 
-TEST(UiFlowsTest, MainMenuIsMotionPointAdjustSettings)
-{
-    Ui u;
-    u.m.state = MountState::Idle;
-    u.tick();
-    u.click();
-    EXPECT_TRUE(u.drew("MENU"));
-    const char *rows[] = {"Track here", "Point", "Adjust", "Settings"};
-    int prev = -1;
-    for (const char *r : rows)
-    {
-        int y = -1;
-        for (const auto &x : u.c.texts)
-            if (x.s == r)
-                y = x.y;
-        EXPECT_GE(y, 0) << r;
-        EXPECT_GT(y, prev) << r;  // drawn in this order
-        prev = y;
-    }
-    EXPECT_FALSE(u.drew("Back"));
-    EXPECT_FALSE(u.drew("Jog"));
-    u.turn(9);  // no wrap, no Back row: Settings is the last
-    EXPECT_TRUE(u.inv("Settings"));
-    EXPECT_EQ(0, u.c.violations);
-}
+// The six rows (Track here, Point, Adjust, Set home | Go home, Settings, Status): MainMenuSixRowsScrollsToStatus (v0.20).
 
 TEST(UiFlowsTest, SetupIsUnderSettings)
 {
     Ui u;
     u.tick();
-    menu(u, 3);
+    menu(u, 4);
     EXPECT_TRUE(u.drew("SETTINGS"));
     EXPECT_TRUE(u.inv("Setup"));
     u.click();
@@ -179,7 +155,7 @@ TEST(UiFlowsTest, LongPressBacksOutOfEveryScreen)
     }
     Ui w;
     w.tick();
-    menu(w, 3);
+    menu(w, 4);
     w.turn(2);
     w.click();
     EXPECT_TRUE(w.drew("MIN ALT"));
@@ -232,7 +208,7 @@ TEST(UiFlowsTest, LongPressWhileMovingIsStop)
     {
         Ui u;
         u.tick();
-        menu(u, 3);
+        menu(u, 4);
         EXPECT_TRUE(u.drew("SETTINGS"));
         u.actions();
         u.state(s);
@@ -879,7 +855,7 @@ TEST(UiFlowsTest, SettingsFromTable)
 {
     Ui u;
     u.tick();
-    menu(u, 3);
+    menu(u, 4);
     EXPECT_TRUE(u.drew("SETTINGS"));
     EXPECT_TRUE(u.inv("Setup"));
     EXPECT_TRUE(u.drew(row("Dil/Lang", "English").c_str()));
@@ -902,7 +878,7 @@ TEST(UiFlowsTest, LanguageSwitchRedrawsTurkish)
 {
     Ui u;
     u.tick();
-    menu(u, 3);
+    menu(u, 4);
     u.turn(1);
     u.click();
     EXPECT_TRUE(u.drew("AYARLAR"));
@@ -930,7 +906,7 @@ TEST(UiFlowsTest, MinAltUsedByPoint)
     EXPECT_TRUE(u.drew("CONFIRM"));
     u.hold();
     u.hold();  // status
-    menu(u, 3);
+    menu(u, 4);
     u.turn(2);
     u.click();  // Min alt editor
     EXPECT_TRUE(u.drew("MIN ALT"));
@@ -954,7 +930,7 @@ TEST(UiFlowsTest, BeepOffSilencesTicksOnly)
     u.tick();
     u.click();  // alert -> date editor
     u.hold();   // menu
-    u.turn(7);
+    u.turn(4);
     u.click();  // Settings
     u.turn(3);
     u.click();  // Beep -> Off
@@ -983,7 +959,7 @@ TEST(UiFlowsTest, SupplyRowEmitsAction)
 {
     Ui u;
     u.tick();
-    menu(u, 3);
+    menu(u, 4);
     u.turn(4);
     u.actions();
     u.click();
@@ -1011,7 +987,7 @@ TEST(UiFlowsTest, SupplyRowUnknownVoltageGoesTo12)
     Ui u;
     u.m.supplyVoltage = 18;  // not a choice: treated as 24, the next is 12
     u.tick();
-    menu(u, 3);
+    menu(u, 4);
     u.turn(4);
     u.actions();
     u.click();
@@ -1026,7 +1002,7 @@ TEST(UiFlowsTest, SupplyRowShowsSnapshotValue)
     Ui u;
     u.m.supplyVoltage = 12;
     u.tick();
-    menu(u, 3);
+    menu(u, 4);
     u.turn(4);
     EXPECT_TRUE(u.drew(row("Supply", "12 V").c_str()));
     u.click();  // asks for 24 V; the row waits for the firmware
@@ -1263,10 +1239,10 @@ void a6Block(const UiSettings &s, uint8_t *out)
 TEST(UiFlowsTest, SettingsBlockLayout)
 {
     EXPECT_EQ(0xA7, UiSettings::kStoreMarker);
-    EXPECT_EQ(48, static_cast<int>(SettingId::Count));  // a new row: bump this and check the rows below still load
+    EXPECT_EQ(50, static_cast<int>(SettingId::Count));  // a new row: bump this and check the rows below still load
     EXPECT_EQ(79, UiSettings::kFlagsByte);
     EXPECT_EQ(80, UiSettings::kCountByte);
-    EXPECT_EQ(99, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot
+    EXPECT_EQ(103, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot
     UiSettings s;
     uint8_t b[UiSettings::kStoreBytes];
     s.save(b);
@@ -1439,7 +1415,7 @@ namespace {
 // Status -> Settings, cursor on the Supply row.
 void supplyRow(Ui &u)
 {
-    menu(u, 3);
+    menu(u, 4);
     u.turn(4);
 }
 
@@ -1686,7 +1662,7 @@ namespace {
 // Status -> Settings -> Network page.
 void network(Ui &u)
 {
-    menu(u, 3);
+    menu(u, 4);
     u.turn(5);
     u.click();
 }
@@ -1710,7 +1686,7 @@ TEST(UiFlowsTest, NetworkRowSitsAboveDrivers)
 {
     Ui u;
     u.tick();
-    menu(u, 3);
+    menu(u, 4);
     u.turn(5);
     EXPECT_TRUE(u.inv("Network"));
     u.turn(1);
@@ -1732,7 +1708,7 @@ TEST(UiFlowsTest, NetworkPageWithoutBridge)
     EXPECT_TRUE(u.drew("Mode: No Link"));
     EXPECT_FALSE(starts(u, "IP"));
     EXPECT_FALSE(starts(u, "Clients"));
-    EXPECT_TRUE(u.inv("Own WiFi: On"));
+    EXPECT_TRUE(u.inv("Own WiFi: Auto"));
     EXPECT_EQ(0, u.c.violations);
 }
 
@@ -1787,16 +1763,17 @@ TEST(UiFlowsTest, NetworkOwnWifiCyclesAndLongPressGoesBack)
     u.tick();
     network(u);
     u.actions();
-    u.click();
-    EXPECT_TRUE(u.inv("Own WiFi: Off"));
-    EXPECT_EQ(2, u.ui.settings().get(SettingId::OwnWifi));
-    EXPECT_TRUE(Ui::has(u.actions(), Kind::Beep));  // the click tick
-    u.click();
-    EXPECT_TRUE(u.inv("Own WiFi: Auto"));
-    EXPECT_EQ(0, u.ui.settings().get(SettingId::OwnWifi));
+    EXPECT_TRUE(u.inv("Own WiFi: Auto"));  // the default
     u.click();
     EXPECT_TRUE(u.inv("Own WiFi: On"));
     EXPECT_EQ(1, u.ui.settings().get(SettingId::OwnWifi));
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::Beep));  // the click tick
+    u.click();
+    EXPECT_TRUE(u.inv("Own WiFi: Off"));
+    EXPECT_EQ(2, u.ui.settings().get(SettingId::OwnWifi));
+    u.click();
+    EXPECT_TRUE(u.inv("Own WiFi: Auto"));
+    EXPECT_EQ(0, u.ui.settings().get(SettingId::OwnWifi));
     u.hold();
     EXPECT_TRUE(u.drew("SETTINGS"));
     EXPECT_TRUE(u.inv("Network"));  // back on the row it came from
@@ -1813,18 +1790,26 @@ TEST(UiFlowsTest, NetworkPageClickWhileMovingStops)
     u.actions();
     u.click();
     EXPECT_TRUE(Ui::has(u.actions(), Kind::Stop));
-    EXPECT_EQ(1, u.ui.settings().get(SettingId::OwnWifi));  // not changed
+    EXPECT_EQ(0, u.ui.settings().get(SettingId::OwnWifi));  // not changed
     EXPECT_TRUE(u.drew("STOPPED"));
 }
 
-TEST(UiFlowsTest, OwnWifiDefaultsToOn)
+// Auto since v0.20 (was On): a fresh store and a reset load it, a stored choice is kept.
+TEST(UiFlowsTest, OwnWifiDefaultsToAuto)
 {
     UiSettings s;
-    EXPECT_EQ(1, s.get(SettingId::OwnWifi));
+    EXPECT_EQ(0, s.get(SettingId::OwnWifi));
     uint8_t blank[UiSettings::kStoreBytes];
     memset(blank, 0, sizeof blank);  // blank / cleared store (:XFR)
     EXPECT_FALSE(s.load(blank));
-    EXPECT_EQ(1, s.get(SettingId::OwnWifi));
+    EXPECT_EQ(0, s.get(SettingId::OwnWifi));
+    UiSettings on;
+    on.set(SettingId::OwnWifi, 1);  // a board that stored On keeps it
+    uint8_t b[UiSettings::kStoreBytes];
+    on.save(b);
+    UiSettings r;
+    ASSERT_TRUE(r.load(b));
+    EXPECT_EQ(1, r.get(SettingId::OwnWifi));
 }
 
 TEST(UiFlowsTest, OwnWifiIsStored)
@@ -1832,6 +1817,7 @@ TEST(UiFlowsTest, OwnWifiIsStored)
     Ui u;
     u.tick();
     network(u);
+    u.click();  // Auto -> On
     u.click();  // On -> Off
     uint8_t b[UiSettings::kStoreBytes];
     u.ui.settings().save(b);
@@ -1867,7 +1853,7 @@ int walk(Ui &u)
     u.m.timeSet = true;
     u.tick(10);
 
-    for (int r = 0; r < 4; ++r)  // menu, every row in view
+    for (int r = 0; r < 6; ++r)  // menu, every row in view (it scrolls to Status)
     {
         u.click(1000);
         u.turn(static_cast<int8_t>(r));
@@ -1939,7 +1925,7 @@ int walk(Ui &u)
     u.hold();  // status
 
     // Settings with min alt -10, its editor.
-    menu(u, 3);
+    menu(u, 4);
     u.turn(2);
     u.click();
     u.turn(1);
@@ -1953,7 +1939,7 @@ int walk(Ui &u)
     u.hold();  // status
 
     // Network: no bridge, every mode with the longest name, address and signal, Own WiFi through its values, the STOP bar.
-    menu(u, 3);
+    menu(u, 4);
     u.turn(5);
     u.click();
     u.m.net.seen = true;
@@ -1997,14 +1983,14 @@ int walk(Ui &u)
         u.click();  // next axis
     }
     openOptions(u);
-    u.turn(3);
+    u.turn(2);
     u.click();  // Set <AXIS> home: confirm
     u.hold();
     u.state(MountState::Tracking);
     u.tick(600);  // past the row 0 click ignore
     u.click();  // locked: stop first
-    u.turn(-1);
-    u.click();  // Sync on target: emits, status
+    u.turn(2);
+    u.click();  // Go home: emits, status
     u.state(MountState::Idle);
     u.tick(600);
     menu(u, 2);
@@ -2041,6 +2027,34 @@ int walk(Ui &u)
     u.hold();
     u.m.timeSet = true;
     u.state(MountState::Idle);
+    // v0.20: the SET SITE bar and its editors (Clears Sync first: synced), the menu's (site) and (home) tags and messages,
+    // the Set home row, the SET HOME bar and its Adjust.
+    for (int i = 0; i < 3; ++i)
+        u.hold(2100);  // the status screen, from whatever the locked rows opened
+    u.m.siteSet = false;
+    u.tick(10);
+    u.click();  // latitude
+    u.click();  // longitude
+    u.click();  // both
+    if (u.drew("Clears Sync. Sure?") || u.drew("Esitleme silinsin?"))
+        u.click();
+    u.m.siteSet = true;
+    u.tick(10);
+    u.click(2100);  // menu
+    u.m.siteSet = false;
+    u.tick(10);
+    u.click(2100);  // locked: Set the site first
+    u.m.siteSet = true;
+    u.m.homeSet = 0;
+    u.tick(2100);
+    u.click(2100);  // locked: Set home first
+    u.turn(3);
+    u.tick(2100);
+    u.hold();  // status: SET HOME
+    u.click();  // Adjust
+    u.hold();
+    u.hold();
+    u.m.homeSet = 0x1F;
     u.m.rebooted = true;
     u.m.dateSet = false;
     u.tick(10);  // rebooted page
@@ -2070,8 +2084,9 @@ TEST(UiFlowsTest, AllScreensFit)
                           "BIG JUMP - CHECK", "SYNCED", "SETUP", "SETUP DATE", "SETUP TIME", "SETUP UTC", "SETUP LAT", "SETUP LON",
                           "Clears Sync. Sure?", "SETTINGS", "MIN ALT", "PARKING", "HOMING", "> park position",
                           "Set date+time first", "REBOOTED - SET TIME", "DEC DRIVER FAULT", "turn to wake", "click: STOP", "ADJUST", "FOCUS",
-                          "Set FOCUS home?", "Stop the mount first", "click:axis hold:menu", "DRIVER FAULT", "Sync on target", "NETWORK",
-                          "OPTIONS", "click: options", "Axis: AZ",
+                          "Set FOCUS home?", "Stop the mount first", "click:axis hold:menu", "DRIVER FAULT", "NETWORK", "OPTIONS",
+                          "click:open hold:menu", "Axis: AZ", "Go home", "Set home", "Status", "SET SITE", "SET HOME",
+                          "Set the site first", "Set home first",
                           "Mode: No Link", "Mode: Connecting", "Own WiFi: Off", "IP: 255.255.255.255", "Clients: 9  -127 dBm"})
         EXPECT_EQ(1u, u.c.seen.count(s)) << s;
     u.c.seen.clear();
@@ -2081,8 +2096,8 @@ TEST(UiFlowsTest, AllScreensFit)
     for (const char *s : {"HEDEF RA", "HEDEF DEC", "TIKLA = GIT", "TIKLA = ESITLE", "UFKUN ALTINDA", "GUNESE COK YAKIN", "GECERSIZ",
                           "BUYUK FARK-KONTROL", "ESITLENDI", "KURULUM BOYLAM", "Esitleme silinsin?", "AYARLAR", "MIN YUKS",
                           "PARK EDIYOR", "EVE GIDIYOR", "Once tarih/saat gir", "cevir: uyan", "tikla: DURDUR", "HAREKET", "ODAK",
-                          "ODAK evini ayarla?", "Once durdur", "tikla:eksen tut:menu", "SURUCU HATASI", "Hedefe esitle", "AG",
-                          "SECENEKLER", "tikla: secenekler", "Eksen: AZ",
+                          "ODAK evini ayarla?", "Once durdur", "tikla:eksen tut:menu", "SURUCU HATASI", "AG", "SECENEKLER",
+                          "tikla:ac tut:menu", "Eksen: AZ", "Eve git", "Evi ayarla", "Durum", "KONUM GIR", "EVI AYARLA",
                           "Mod: Link yok", "Mod: Baglaniyor", "Kendi WiFi: Otomatik", "Istemci: 9  -127 dBm"})
         EXPECT_EQ(1u, u.c.seen.count(s)) << s;
 
@@ -2142,7 +2157,7 @@ TEST(UiFlowsTest, OneLanguageHidesTheLanguageRow)
     core::setLcdLanguages(&core::lang::de, nullptr);
     Ui u;
     u.tick();
-    menu(u, 3);  // Settings
+    menu(u, 4);  // Settings
     EXPECT_FALSE(u.drew(row("Sprache", "Deutsch").c_str()));
     EXPECT_TRUE(u.drew(row("Piep", "An").c_str()));
     u.turn(4);  // Setup, Min alt, Beep, Supply, Netzwerk: one row less than with two languages
@@ -2211,7 +2226,7 @@ void adjust(Ui &u)
     menu(u, 2);
 }
 
-// Adjust options list with the cursor on `row` (0 Axis, 1 Step, 2 Sync on target, 3 Set <AXIS> home, 4 Set home all, 5 Go home).
+// Adjust options list with the cursor on `row` (0 Axis, 1 Step, 2 Set <AXIS> home, 3 Set home all, 4 Go home).
 void options(Ui &u, int row)
 {
     openOptions(u);
@@ -2227,7 +2242,7 @@ void setStep(Ui &u, int idx, const char *axisRow = nullptr)
     for (int i = 0; axisRow && i < 6 && !u.drew(axisRow); ++i)
         u.click();
     u.turn(1);  // Step
-    clicks(u, (idx - 2 + 5) % 5);
+    clicks(u, (idx - 2 + 6) % 6);  // RA, DEC, AZ, ALT: six sizes
     u.hold();  // back to Adjust
 }
 
@@ -2241,7 +2256,7 @@ bool contains(const Ui &u, const std::string &p)
 
 }  // namespace
 
-TEST(UiFlowsTest, AdjustTurnEmitsMoveSteps)
+TEST(UiFlowsTest, AdjustTurnEmitsMoveAngle)
 {
     Ui u;
     u.tick();
@@ -2250,14 +2265,29 @@ TEST(UiFlowsTest, AdjustTurnEmitsMoveSteps)
     u.actions();
     u.turn(1);
     bool f;
-    UiAction a = get(u, Kind::MoveSteps, f);
+    UiAction a = get(u, Kind::MoveAngle, f);
     EXPECT_TRUE(f);
-    EXPECT_EQ(1000, a.a);
+    EXPECT_EQ(120, a.a);  // 2', in arc-seconds (v0.20: the LCD moves by angles)
     EXPECT_EQ(0, a.b);
     u.turn(-1);
-    a = get(u, Kind::MoveSteps, f);
+    a = get(u, Kind::MoveAngle, f);
     EXPECT_TRUE(f);
-    EXPECT_EQ(-1000, a.a);
+    EXPECT_EQ(-120, a.a);
+    EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiFlowsTest, ARefusedAdjustStepShowsThePastLimitMessage)  // the Drive refused it (AZ/ALT software limit)
+{
+    Ui u;
+    u.tick();
+    adjust(u);
+    u.turn(1);  // the step was queued, the STOP bar waits for the mount to move
+    u.ui.moveRefused(u.t);
+    u.tick();
+    EXPECT_FALSE(u.drew("STOP"));  // the latch is released: nothing moves
+    EXPECT_TRUE(u.drew("Past the limit"));
+    u.tick(2100);
+    EXPECT_FALSE(u.drew("Past the limit"));
     EXPECT_EQ(0, u.c.violations);
 }
 
@@ -2266,7 +2296,7 @@ TEST(UiFlowsTest, AdjustDetentsCoalescePerTick)
     Ui u;
     u.tick();
     adjust(u);
-    setStep(u, 3);  // RA 10000
+    setStep(u, 3);  // RA 10'(600")
     u.actions();
     for (int i = 0; i < 7; ++i)
     {
@@ -2277,10 +2307,10 @@ TEST(UiFlowsTest, AdjustDetentsCoalescePerTick)
     const auto v = u.acts();
     int n = 0;
     for (const UiAction &a : v)
-        if (a.kind == Kind::MoveSteps)
+        if (a.kind == Kind::MoveAngle)
         {
             ++n;
-            EXPECT_EQ(70000, a.a);
+            EXPECT_EQ(7 * 600, a.a);
         }
     EXPECT_EQ(1, n);
 }
@@ -2324,20 +2354,21 @@ TEST(UiFlowsTest, AdjustClickCyclesAxes)
     EXPECT_TRUE(v.drew("OPTIONS"));
 }
 
-// The step lists per axis id (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT).
-const int32_t kLists[5][5] = {{10, 100, 1000, 10000, 50000},
-                              {10, 100, 1000, 10000, 50000},
-                              {100, 1000, 10000, 60000, 300000},
-                              {1, 10, 100, 1000, 10000},
-                              {100, 1000, 10000, 60000, 300000}};
+// The angle lists per axis id (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT): arc-seconds, Focus micrometres (five sizes).
+const int32_t kLists[5][6] = {{5, 30, 120, 600, 3600, 36000},
+                              {5, 30, 120, 600, 3600, 36000},
+                              {1, 10, 60, 600, 3600, 7200},
+                              {100, 500, 1000, 2000, 5000, 0},
+                              {1, 10, 60, 600, 3600, 7200}};
+const int kSizes[5] = {6, 6, 6, 5, 6};
 
-// One detent on the current axis: the MoveSteps steps (0 = none emitted for that axis).
+// One detent on the current axis: the MoveAngle size (0 = none emitted for that axis).
 int32_t oneDetent(Ui &u, int axis)
 {
     u.actions();
     u.turn(1);
     bool f;
-    const UiAction a = get(u, Kind::MoveSteps, f);
+    const UiAction a = get(u, Kind::MoveAngle, f);
     u.tick(400);  // the step latch expires
     return f && a.b == axis ? a.a : 0;
 }
@@ -2353,13 +2384,13 @@ TEST(UiFlowsTest, AdjustStepListsPerAxisDefaultMiddle)
     {
         const int ax = order[i];
         EXPECT_EQ(kLists[ax][2], oneDetent(u, ax)) << ax;  // every axis starts at the middle entry
-        for (int k = 3; k < 8; ++k)  // click on the step option cycles 0..4 for this axis only, wrapping
+        for (int k = 3; k < 9; ++k)  // click on the step option cycles its sizes for this axis only, wrapping
         {
             openOptions(u);  // on the axis just moved
             u.turn(1);
             u.click();
             u.hold();
-            EXPECT_EQ(kLists[ax][k % 5], oneDetent(u, ax)) << ax << " " << k;
+            EXPECT_EQ(kLists[ax][k % kSizes[ax]], oneDetent(u, ax)) << ax << " " << k;
         }
         u.click();  // next axis
     }
@@ -2371,24 +2402,24 @@ TEST(UiFlowsTest, AdjustStepSizeIsKeptPerAxis)
     u.m.hasAz = true;
     u.tick();
     adjust(u);
-    setStep(u, 4);  // RA 50000
-    u.click();  // DEC still 1000
-    EXPECT_EQ(1000, oneDetent(u, 1));
+    setStep(u, 4);  // RA 1 deg
+    u.click();  // DEC still 2'
+    EXPECT_EQ(120, oneDetent(u, 1));
     u.click();  // AZ
-    setStep(u, 0, "Axis: AZ");  // 100
-    EXPECT_EQ(100, oneDetent(u, 2));
-    openOptions(u);  // RA again through the Axis row: still 50000
+    setStep(u, 0, "Axis: AZ");  // 1"
+    EXPECT_EQ(1, oneDetent(u, 2));
+    openOptions(u);  // RA again through the Axis row: still 1 deg
     while (!u.drew("Axis: RA"))
         u.click();
     u.hold();
-    EXPECT_EQ(50000, oneDetent(u, 0));
+    EXPECT_EQ(3600, oneDetent(u, 0));
     u.hold();  // leave Adjust (main menu, status) and come back: still kept
     u.hold();
     menu(u, 2);
-    EXPECT_EQ(50000, oneDetent(u, 0));
+    EXPECT_EQ(3600, oneDetent(u, 0));
     u.click();
     u.click();
-    EXPECT_EQ(100, oneDetent(u, 2));
+    EXPECT_EQ(1, oneDetent(u, 2));
 }
 
 TEST(UiFlowsTest, AdjustLargestMoveFitsInt32)
@@ -2399,15 +2430,15 @@ TEST(UiFlowsTest, AdjustLargestMoveFitsInt32)
     adjust(u);
     u.click();
     u.click();  // AZ
-    setStep(u, 4, "Axis: AZ");  // 300000
+    setStep(u, 5, "Axis: AZ");  // 2 deg
     u.actions();
     u.t += 10;
     u.ui.onTurn(127, u.t);
     u.tick();
     bool f;
-    const UiAction a = get(u, Kind::MoveSteps, f);
+    const UiAction a = get(u, Kind::MoveAngle, f);
     ASSERT_TRUE(f);
-    EXPECT_EQ(127 * 300000, a.a);
+    EXPECT_EQ(127 * 7200, a.a);
     EXPECT_EQ(2, a.b);
 }
 
@@ -2423,7 +2454,6 @@ TEST(UiFlowsTest, AdjustOptionsStopOpensTheOptionsList)
     openOptions(u);
     EXPECT_TRUE(starts(u, "Axis:"));
     EXPECT_TRUE(starts(u, "Step"));
-    EXPECT_TRUE(u.drew("Sync on target"));
     EXPECT_TRUE(u.drew("Set RA home"));
     EXPECT_TRUE(u.drew("Set home all"));
     u.hold();  // long press returns to Adjust, not the main menu
@@ -2471,20 +2501,20 @@ TEST(UiFlowsTest, AdjustTurnDuringStopDecelerationIsIgnored)
     u.click();  // STOP: stays on Adjust, STOPPED shows, the mount still decelerates
     u.actions();
     u.turn(1);  // a stray detent must not start a new move
-    EXPECT_FALSE(Ui::has(u.actions(), Kind::MoveSteps));
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::MoveAngle));
     u.state(MountState::Idle);
     u.tick(2100);  // STOPPED is over: turning moves again
     u.turn(1);
-    EXPECT_TRUE(Ui::has(u.actions(), Kind::MoveSteps));
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::MoveAngle));
 }
 
 TEST(UiFlowsTest, AdjustOtherTransientsKeepTheAdjustHeader)
 {
     Ui u;
     u.tick();
-    adjust(u);
-    options(u, 2);
-    u.click();  // Sync on target: SYNCED goes to Status
+    gotoConfirm(u);
+    u.turn(1);
+    u.click(700);  // Point SYNC: SYNCED on the status screen
     EXPECT_TRUE(u.drew("SYNCED"));
     u.click();  // menu
     u.turn(2);
@@ -2502,7 +2532,7 @@ TEST(UiFlowsTest, StopFromOtherScreensGoesToStatus)
     u.state(MountState::Slewing);
     u.click();
     EXPECT_TRUE(u.drew("STOPPED"));
-    EXPECT_FALSE(u.drew("Sync on target"));
+    EXPECT_FALSE(u.drew("Set home all"));
     EXPECT_FALSE(contains(u, "Pos"));
 }
 
@@ -2517,7 +2547,7 @@ TEST(UiFlowsTest, AdjustLongPressWhileMovingIsStop)
         u.actions();
         u.hold();
         EXPECT_TRUE(Ui::has(u.actions(), Kind::Stop));
-        EXPECT_FALSE(u.drew("Sync on target"));
+        EXPECT_FALSE(u.drew("Set home all"));
         EXPECT_TRUE(u.drew("STOPPED"));
         Ui w;  // the options list too
         w.tick();
@@ -2544,7 +2574,7 @@ TEST(UiFlowsTest, AdjustRefusesFailedDriver)
     u.turn(1);
     const auto a = u.actions();
     EXPECT_TRUE(Ui::has(a, Kind::BeepError));
-    EXPECT_FALSE(Ui::has(a, Kind::MoveSteps));
+    EXPECT_FALSE(Ui::has(a, Kind::MoveAngle));
     EXPECT_TRUE(u.drew("DRIVER FAULT"));
     u.tick(2100);
     EXPECT_FALSE(u.drew("DRIVER FAULT"));
@@ -2557,7 +2587,7 @@ TEST(UiFlowsTest, AdjustRefusesFailedDriver)
     clicks(v, 2);  // RA -> DEC -> Focus
     v.actions();
     v.turn(-1);
-    EXPECT_FALSE(Ui::has(v.actions(), Kind::MoveSteps));
+    EXPECT_FALSE(Ui::has(v.actions(), Kind::MoveAngle));
     EXPECT_TRUE(v.drew("DRIVER FAULT"));
 }
 
@@ -2608,7 +2638,7 @@ TEST(UiFlowsTest, AdjustAltMovesAxis4AndItsFaultLocksOnlyAlt)
     u.turn(1);
     const auto refused = u.actions();
     EXPECT_TRUE(Ui::has(refused, Kind::BeepError));
-    EXPECT_FALSE(Ui::has(refused, Kind::MoveSteps));
+    EXPECT_FALSE(Ui::has(refused, Kind::MoveAngle));
     EXPECT_TRUE(u.drew("ALT DRIVER FAULT"));
     u.tick(2100);
     openOptions(u);  // the Axis row starts on RA (nothing moved yet)
@@ -2616,7 +2646,7 @@ TEST(UiFlowsTest, AdjustAltMovesAxis4AndItsFaultLocksOnlyAlt)
     u.actions();
     u.turn(1);
     bool f;
-    UiAction a = get(u, Kind::MoveSteps, f);
+    UiAction a = get(u, Kind::MoveAngle, f);
     EXPECT_TRUE(f);
     EXPECT_EQ(0, a.b);
     u.tick(400);  // past the step latch
@@ -2624,7 +2654,7 @@ TEST(UiFlowsTest, AdjustAltMovesAxis4AndItsFaultLocksOnlyAlt)
     ASSERT_TRUE(u.inv("AZ"));
     u.actions();
     u.turn(1);
-    a = get(u, Kind::MoveSteps, f);
+    a = get(u, Kind::MoveAngle, f);
     EXPECT_TRUE(f);
     EXPECT_EQ(2, a.b);
     u.tick(400);
@@ -2633,10 +2663,10 @@ TEST(UiFlowsTest, AdjustAltMovesAxis4AndItsFaultLocksOnlyAlt)
     ASSERT_TRUE(u.inv("ALT"));
     u.actions();
     u.turn(-1);
-    a = get(u, Kind::MoveSteps, f);
+    a = get(u, Kind::MoveAngle, f);
     EXPECT_TRUE(f);
     EXPECT_EQ(4, a.b);
-    EXPECT_EQ(-10000, a.a);  // ALT default: the middle of its list
+    EXPECT_EQ(-60, a.a);  // ALT default: 1' (index 2 of its list)
 }
 
 TEST(UiFlowsTest, AdjustShowsAltPositionAndDegrees)
@@ -2650,54 +2680,8 @@ TEST(UiFlowsTest, AdjustShowsAltPositionAndDegrees)
     clicks(u, 2);  // RA -> DEC -> ALT
     ASSERT_TRUE(u.inv("ALT"));
     EXPECT_TRUE(contains(u, "4242"));
-    EXPECT_TRUE(contains(u, "1.00"));
+    EXPECT_TRUE(contains(u, "Step 1'"));  // the size as an angle (v0.20)
     EXPECT_EQ(0, u.c.violations);
-}
-
-TEST(UiFlowsTest, SyncOnTargetNeedsTargetAndClock)
-{
-    Ui u;  // no target, never reported
-    u.m.hasTarget = false;
-    u.tick();
-    adjust(u);
-    options(u, 2);
-    u.actions();
-    u.click();
-    const auto na = u.actions();
-    EXPECT_TRUE(Ui::has(na, Kind::BeepError));
-    EXPECT_FALSE(Ui::has(na, Kind::Sync));
-    EXPECT_TRUE(u.drew("No GoTo target yet"));
-
-    Ui v;  // no clock
-    v.m.dateSet = v.m.timeSet = false;
-    v.tick();
-    v.click();  // date editor
-    v.hold();  // menu
-    v.turn(2);
-    v.click();
-    options(v, 2);
-    v.actions();
-    v.click();
-    const auto a = v.actions();
-    EXPECT_TRUE(Ui::has(a, Kind::BeepError));
-    EXPECT_FALSE(Ui::has(a, Kind::Sync));
-    EXPECT_TRUE(v.drew("Set date+time first"));
-
-    Ui w;  // target and clock
-    w.m.targetRaSeconds = 3600;
-    w.m.targetDecArcSec = 7200;
-    w.tick();
-    w.m.hasTarget = false;  // the adapter reports it only while slewing: the UI keeps it
-    w.tick(10);
-    adjust(w);
-    options(w, 2);
-    w.actions();
-    w.click();
-    bool f;
-    const UiAction s = get(w, Kind::Sync, f);
-    EXPECT_TRUE(f);
-    EXPECT_EQ(3600, s.a);
-    EXPECT_EQ(7200, s.b);
 }
 
 TEST(UiFlowsTest, SetHomeNeedsIdle)
@@ -2705,7 +2689,7 @@ TEST(UiFlowsTest, SetHomeNeedsIdle)
     Ui u;  // tracking: locked
     u.tick();
     adjust(u);
-    options(u, 3);
+    options(u, 2);
     u.actions();
     u.click();
     EXPECT_TRUE(Ui::has(u.actions(), Kind::BeepError));
@@ -2716,7 +2700,7 @@ TEST(UiFlowsTest, SetHomeNeedsIdle)
     v.m.state = MountState::Idle;
     v.tick();
     adjust(v);
-    options(v, 3);
+    options(v, 2);
     v.click();
     EXPECT_TRUE(v.drew("Set RA home?"));
     v.actions();
@@ -2732,7 +2716,7 @@ TEST(UiFlowsTest, SetHomeNeedsIdle)
     w.m.state = MountState::Idle;
     w.tick();
     adjust(w);
-    options(w, 3);
+    options(w, 2);
     w.click();
     w.hold();
     EXPECT_TRUE(w.inv("Set RA home"));
@@ -2746,7 +2730,7 @@ TEST(UiFlowsTest, SetHomeAllRowConfirmAndLock)
     t.tick();
     toggleLang(t);
     adjust(t);
-    options(t, 4);
+    options(t, 3);
     EXPECT_TRUE(t.inv("Tumunu eve ayarla"));
     t.click();
     EXPECT_TRUE(t.drew("Tumunu eve ayarla?"));
@@ -2754,7 +2738,7 @@ TEST(UiFlowsTest, SetHomeAllRowConfirmAndLock)
     Ui u;  // tracking: locked
     u.tick();
     adjust(u);
-    options(u, 4);
+    options(u, 3);
     EXPECT_TRUE(u.inv("Set home all"));
     u.actions();
     u.click();
@@ -2766,7 +2750,7 @@ TEST(UiFlowsTest, SetHomeAllRowConfirmAndLock)
     v.m.state = MountState::Idle;
     v.tick();
     adjust(v);
-    options(v, 4);
+    options(v, 3);
     v.click();
     EXPECT_TRUE(v.drew("Set home all?"));
     v.actions();
@@ -2781,7 +2765,7 @@ TEST(UiFlowsTest, SetHomeAllRowConfirmAndLock)
     w.m.state = MountState::Idle;
     w.tick();
     adjust(w);
-    options(w, 4);
+    options(w, 3);
     w.click();
     w.actions();
     w.hold();
@@ -2792,7 +2776,7 @@ TEST(UiFlowsTest, SetHomeAllRowConfirmAndLock)
     x.m.state = MountState::Idle;
     x.tick();
     adjust(x);
-    options(x, 4);
+    options(x, 3);
     x.click();
     x.state(MountState::Tracking);
     x.actions();
@@ -2810,7 +2794,7 @@ TEST(UiFlowsTest, SetHomeAxisConfirmStillSetsTheAxis)
     u.m.state = MountState::Idle;
     u.tick();
     adjust(u);
-    options(u, 4);
+    options(u, 3);
     u.click();
     u.hold();
     u.turn(-1);
@@ -2831,7 +2815,7 @@ TEST(UiFlowsTest, GoHomeAllowedFromTracking)
         u.m.state = s;
         u.tick();
         adjust(u);
-        options(u, 5);
+        options(u, 4);
         u.actions();
         u.click();
         EXPECT_TRUE(Ui::has(u.actions(), Kind::GoHome));
@@ -2851,15 +2835,15 @@ TEST(UiFlowsTest, AdjustWorksWithoutDateTime)
     EXPECT_TRUE(u.drew("ADJUST"));
     u.actions();
     u.turn(1);
-    EXPECT_TRUE(Ui::has(u.actions(), Kind::MoveSteps));
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::MoveAngle));
     u.tick(400);  // the step move latch has expired
-    options(u, 3);
+    options(u, 2);
     u.click();
     u.click();
     EXPECT_TRUE(Ui::has(u.actions(), Kind::SetHome));
 }
 
-TEST(UiFlowsTest, AdjustShowsDegreesForStep)
+TEST(UiFlowsTest, AdjustShowsTheStepAsAnAngle)  // v0.20: the sizes are angles (Focus mm), the position stays in steps
 {
     Ui u;
     u.m.hasFocus = true;
@@ -2868,13 +2852,12 @@ TEST(UiFlowsTest, AdjustShowsDegreesForStep)
     u.m.axisPos[3] = -77;
     u.tick();
     adjust(u);
-    EXPECT_TRUE(contains(u, "1000"));
-    EXPECT_TRUE(contains(u, "1.00"));
+    EXPECT_TRUE(contains(u, "Step 2'"));
     EXPECT_TRUE(contains(u, "12345"));
-    clicks(u, 2);  // Focus: steps only
+    clicks(u, 2);  // Focus
     EXPECT_TRUE(u.inv("FOCUS"));
     EXPECT_TRUE(contains(u, "-77"));
-    EXPECT_FALSE(contains(u, "1.00"));
+    EXPECT_TRUE(contains(u, "Step 1 mm"));
     EXPECT_EQ(0, u.c.violations);
 }
 
@@ -2892,14 +2875,14 @@ TEST(UiFlowsTest, TurningWhileMovingOnlyWorksOnAdjust)
     v.state(MountState::Slewing);
     v.actions();
     v.turn(1);
-    EXPECT_TRUE(Ui::has(v.actions(), Kind::MoveSteps));
+    EXPECT_TRUE(Ui::has(v.actions(), Kind::MoveAngle));
     Ui w;  // but not while homing
     w.tick();
     adjust(w);
     w.state(MountState::Homing);
     w.actions();
     w.turn(1);
-    EXPECT_FALSE(Ui::has(w.actions(), Kind::MoveSteps));
+    EXPECT_FALSE(Ui::has(w.actions(), Kind::MoveAngle));
 }
 
 TEST(UiFlowsTest, AdjustClickRightAfterAMoveIsNotIgnored)
@@ -2929,15 +2912,15 @@ TEST(UiFlowsTest, AdjustIgnoresKnobAcceleration)
 {
     Ui u;
     u.tick();
-    adjust(u);  // RA, step 1000
+    adjust(u);  // RA, step 2'
     u.actions();
     u.t += 10;
     u.ui.onTurn(2, u.t, true);  // fast detents: exactly detents * step
     u.tick();
     bool f = false;
-    UiAction a = get(u, Kind::MoveSteps, f);
+    UiAction a = get(u, Kind::MoveAngle, f);
     EXPECT_TRUE(f);
-    EXPECT_EQ(2000, a.a);
+    EXPECT_EQ(240, a.a);
 
     Ui e;  // an editor still accelerates
     e.m.targetRaSeconds = 10 * 3600;
@@ -2961,7 +2944,7 @@ TEST(UiFlowsTest, ClickRightAfterStepMoveIsStop)
     u.ui.onClick(u.t);
     u.tick();
     const auto v = u.actions();
-    EXPECT_TRUE(Ui::has(v, Kind::MoveSteps));
+    EXPECT_TRUE(Ui::has(v, Kind::MoveAngle));
     EXPECT_TRUE(Ui::has(v, Kind::Stop));
     EXPECT_TRUE(u.drew("STOPPED"));
 }
@@ -3082,7 +3065,7 @@ TEST(UiFlowsTest, AdjustLongPressOpensMainMenuOnEveryStop)
         u.hold();
         EXPECT_TRUE(u.drew("MENU")) << stop;
         EXPECT_TRUE(u.inv("Stop tracking")) << stop;  // opens at row 0
-        EXPECT_FALSE(u.drew("Sync on target")) << stop;
+        EXPECT_FALSE(u.drew("Set home all")) << stop;
     }
 }
 
@@ -3112,7 +3095,7 @@ TEST(UiFlowsTest, AdjustClickCyclesFittedAxesThenTheOptionsStop)
             {
                 EXPECT_TRUE(u.drew("OPTIONS"));
                 EXPECT_TRUE(u.drew("ADJUST"));
-                EXPECT_TRUE(u.drew("click: options"));
+                EXPECT_TRUE(u.drew("click:open hold:menu"));
                 EXPECT_FALSE(contains(u, "Pos"));
             }
             else
@@ -3128,7 +3111,7 @@ TEST(UiFlowsTest, AdjustClickCyclesFittedAxesThenTheOptionsStop)
     adjust(t);
     clicks(t, 2);
     EXPECT_TRUE(t.drew("SECENEKLER"));
-    EXPECT_TRUE(t.drew("tikla: secenekler"));
+    EXPECT_TRUE(t.drew("tikla:ac tut:menu"));
     EXPECT_EQ(0, t.c.violations);
 }
 
@@ -3153,7 +3136,7 @@ TEST(UiFlowsTest, OptionsRowsAndNoMainMenuRow)
     adjust(u);
     openOptions(u);
     EXPECT_TRUE(u.inv("Axis: RA"));
-    const char *rows[] = {"Step", "Sync on target", "Set RA home", "Set home all", "Go home", "Back"};
+    const char *rows[] = {"Step", "Set RA home", "Set home all", "Go home", "Back"};
     for (const char *r : rows)
     {
         u.turn(1);
@@ -3217,7 +3200,7 @@ TEST(UiFlowsTest, StepSizeAndHomeRowFollowTheAxisRow)
             for (int i = 0; i < 6 && !u.drew(axisRow.c_str()); ++i)
                 u.click();
             ASSERT_TRUE(u.drew(axisRow.c_str())) << k.name;
-            u.turn(3);
+            u.turn(2);
             EXPECT_TRUE(u.inv(lang ? k.homeTr : k.home)) << k.name;
             EXPECT_EQ(0, u.c.violations) << k.name;
             u.click();  // confirm
@@ -3256,7 +3239,7 @@ TEST(UiFlowsTest, HomeAllConfirmReturnsToAdjust)
     adjust(u);
     openOptions(u);
     u.click();  // Axis: DEC
-    u.turn(4);
+    u.turn(3);
     EXPECT_TRUE(u.inv("Set home all"));
     u.click();
     EXPECT_TRUE(u.drew("Set home all?"));
@@ -3274,14 +3257,14 @@ TEST(UiFlowsTest, HomeAllConfirmReturnsToAdjust)
     toggleLang(t);
     adjust(t);
     openOptions(t);
-    t.turn(4);
+    t.turn(3);
     t.click();
     EXPECT_TRUE(t.drew("Tumunu eve ayarla?"));
 }
 
 TEST(UiFlowsTest, HomeRowsLockedUnlessIdleAndRecheckedAtTheClick)
 {
-    for (int row : {3, 4})
+    for (int row : {2, 3})
     {
         Ui u;  // tracking: locked
         u.tick();
@@ -3329,7 +3312,7 @@ TEST(UiFlowsTest, LeavingOptionsLandsOnTheAxisRowsAxis)
         }
         else
         {
-            u.turn(3);
+            u.turn(2);
             u.click();
             u.click();
         }
@@ -3340,11 +3323,11 @@ TEST(UiFlowsTest, LeavingOptionsLandsOnTheAxisRowsAxis)
         u.tick(400);
         u.turn(1);  // the next turn moves AZ
         bool f;
-        const UiAction a = get(u, Kind::MoveSteps, f);
+        const UiAction a = get(u, Kind::MoveAngle, f);
         ASSERT_TRUE(f) << how;
         EXPECT_EQ(2, a.b) << how;
     }
-    for (int row : {2, 5})  // Sync on target and Go home still go to Status
+    for (int row : {4})  // Go home still goes to Status
     {
         Ui u;
         idleAllAxes(u);
@@ -3359,7 +3342,7 @@ TEST(UiFlowsTest, LeavingOptionsLandsOnTheAxisRowsAxis)
     idleAllAxes(v);
     adjust(v);
     openOptions(v);
-    v.turn(3);
+    v.turn(2);
     v.click();
     v.hold();
     EXPECT_TRUE(v.inv("Set RA home"));
@@ -3379,7 +3362,7 @@ TEST(UiFlowsTest, OptionsStopHidesTheHomeSetTransient)
         openOptions(u);
         for (int i = 0; i < 4 && !u.drew(lang ? "Eksen: ODAK" : "Axis: FOCUS"); ++i)
             u.click();
-        u.turn(3);
+        u.turn(2);
         u.click();  // confirm
         u.click();  // HOME SET on the Adjust page of the last fitted axis
         EXPECT_TRUE(u.drew(lang ? "EV AYARLANDI" : "HOME SET"));
@@ -3398,7 +3381,7 @@ namespace {
 // Status -> Settings -> Drivers page.
 void drivers(Ui &u)
 {
-    menu(u, 3);
+    menu(u, 4);
     u.turn(6);
     u.click();
 }
@@ -3667,7 +3650,7 @@ TEST(UiFlowsTest, FocusStepThenClickStopsOnlyTheFocus)
     u.actions();
     u.turn(1);
     bool f;
-    const UiAction m = get(u, Kind::MoveSteps, f);
+    const UiAction m = get(u, Kind::MoveAngle, f);
     EXPECT_TRUE(f);
     EXPECT_EQ(3, m.b);
     u.click();  // before the snapshot shows the move
@@ -3676,7 +3659,7 @@ TEST(UiFlowsTest, FocusStepThenClickStopsOnlyTheFocus)
     EXPECT_FALSE(Ui::has(a, Kind::Stop));
     EXPECT_TRUE(u.inv("FOCUS"));  // still on Adjust, on Focus
     u.turn(1);  // another step follows
-    get(u, Kind::MoveSteps, f);
+    get(u, Kind::MoveAngle, f);
     EXPECT_TRUE(f);
 }
 
@@ -3693,4 +3676,488 @@ TEST(UiFlowsTest, FocusMotionKeepsSupplyAndArrival)
     v.m.focusMoving = true;
     v.state(MountState::Tracking);
     EXPECT_TRUE(v.drew("ARRIVED"));
+}
+
+// v0.20: Adjust options' Go home waits for home on every counted axis (no clock, no site). Set home itself is never locked
+// by the setup (idle only, as before).
+TEST(UiFlowsTest, AdjustOptionsSetupLocks)
+{
+    Ui u;
+    idleAllAxes(u);
+    adjust(u);  // opened while ready: with the site or home missing a status click follows the bar
+    u.m.siteSet = false;
+    u.m.homeSet = 0x1F & ~0x10;  // ALT home missing
+    u.tick(10);
+    options(u, 4);  // Go home
+    u.actions();
+    u.click(1000);
+    auto a = u.actions();
+    EXPECT_TRUE(Ui::has(a, Kind::BeepError));
+    EXPECT_FALSE(Ui::has(a, Kind::GoHome));
+    EXPECT_TRUE(u.inv("Set home first"));
+    u.m.homeSet = 0x1F;  // home on every axis, still no site: Go home runs
+    u.tick(2001);
+    u.click(1000);
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::GoHome));
+
+    Ui s;
+    idleAllAxes(s);
+    adjust(s);
+    s.m.homeSet = 0x0F;  // ALT missing
+    s.tick(10);
+    options(s, 2);  // Set <AXIS> home: idle is all it needs
+    s.actions();
+    s.click(1000);
+    EXPECT_FALSE(Ui::has(s.actions(), Kind::BeepError));
+    EXPECT_EQ(0, u.c.violations + s.c.violations);
+}
+
+// v0.20: Point's GO and SYNC check the setup lock again at the click (as rowLock does when Point opens): readiness lost
+// while the coordinates were typed (the Link's unhomed focus appearing) refuses with the lock's message.
+TEST(UiFlowsTest, PointConfirmRechecksTheSetupLock)
+{
+    for (bool sync : {false, true})
+    {
+        Ui u;
+        u.tick();
+        gotoConfirm(u);
+        if (sync)
+            u.turn(1);
+        u.tick(700);
+        u.actions();
+        u.m.hasFocus = true;  // the Link's focus appears, its home not set
+        u.m.homeSet = 0x17;
+        u.click();
+        auto a = u.actions();
+        EXPECT_TRUE(Ui::has(a, Kind::BeepError)) << sync;
+        EXPECT_FALSE(Ui::has(a, Kind::Goto)) << sync;
+        EXPECT_FALSE(Ui::has(a, Kind::Sync)) << sync;
+        EXPECT_TRUE(u.inv("Set home first")) << sync;
+        EXPECT_TRUE(u.drew("CONFIRM")) << sync;  // still on the confirm screen
+        u.m.homeSet = 0x1F;
+        u.tick(2001);
+        u.click();
+        EXPECT_TRUE(Ui::has(u.actions(), sync ? Kind::Sync : Kind::Goto)) << sync;
+        EXPECT_EQ(0, u.c.violations) << sync;
+    }
+}
+
+// ---------------- v0.20: six-row menu, setup bars, the options cell, Focus with the Link ----------------
+
+namespace {
+
+// x of the first text `s` drawn on row y (-1: none).
+int xAt(const Ui &u, const char *s, int y)
+{
+    for (const auto &x : u.c.texts)
+        if (x.s == s && x.y == y)
+            return x.x;
+    return -1;
+}
+
+// Home missing on RA: a status click opens Adjust (the SET HOME bar), a long press there is the menu.
+void menuWithoutHome(Ui &u)
+{
+    u.m.state = MountState::Idle;
+    u.m.homeSet = 0x1E;
+    u.tick();
+    u.click();
+    u.hold();
+}
+
+}  // namespace
+
+TEST(UiFlowsTest, MainMenuSixRowsScrollsToStatus)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    u.click();
+    const char *rows[] = {"Track here", "Point", "Adjust", "Go home", "Settings"};  // five in view
+    int prev = -1;
+    for (const char *r : rows)
+    {
+        int y = -1;
+        for (const auto &x : u.c.texts)
+            if (x.s == r)
+                y = x.y;
+        EXPECT_GT(y, prev) << r;
+        prev = y;
+    }
+    EXPECT_FALSE(u.drew("Status"));
+    EXPECT_FALSE(u.drew("Back"));
+    u.turn(9);  // clamped: Status is the last row, scrolled into view
+    EXPECT_TRUE(u.inv("Status"));
+    EXPECT_FALSE(u.drew("Track here"));
+    EXPECT_EQ(0, u.c.violations);
+    u.actions();
+    u.click();  // back to the status screen, nothing sent
+    EXPECT_TRUE(u.drew("click: menu"));
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::GoHome));
+
+    Ui t;  // Turkish: Durum
+    t.tick();
+    toggleLang(t);
+    t.click();
+    t.turn(9);
+    EXPECT_TRUE(t.inv("Durum"));
+    EXPECT_EQ(0, t.c.violations);
+}
+
+TEST(UiFlowsTest, MenuHomeRowReadsSetHomeThenGoHome)
+{
+    Ui u;
+    menuWithoutHome(u);
+    EXPECT_TRUE(u.drew("MENU"));
+    EXPECT_TRUE(u.drew("Set home"));
+    EXPECT_FALSE(u.drew("Go home"));
+    EXPECT_TRUE(u.inv(row("Track here", "(home)").c_str()));
+    EXPECT_TRUE(u.drew(row("Point", "(home)").c_str()));
+    u.turn(3);
+    u.actions();
+    u.click();  // Set home: the Adjust axis screen, no motion
+    EXPECT_TRUE(u.drew("ADJUST"));
+    EXPECT_TRUE(u.inv("RA"));
+    const auto a = u.actions();
+    EXPECT_FALSE(Ui::has(a, Kind::GoHome));
+    EXPECT_FALSE(Ui::has(a, Kind::BeepError));
+
+    for (MountState s : {MountState::Idle, MountState::Tracking})  // home ready: Go home, from idle or tracking
+    {
+        Ui v;
+        v.m.state = s;
+        v.tick();
+        v.click();
+        v.turn(3);
+        EXPECT_TRUE(v.inv("Go home"));
+        v.actions();
+        v.click();
+        EXPECT_TRUE(Ui::has(v.actions(), Kind::GoHome));
+        EXPECT_TRUE(contains(v, "LST"));  // the status screen
+    }
+
+    Ui w;  // no clock: Go home does not wait for it
+    w.m.state = MountState::Idle;
+    w.tick();
+    w.click();
+    w.m.dateSet = w.m.timeSet = false;
+    w.tick(10);
+    w.turn(3);
+    w.actions();
+    w.click(600);
+    EXPECT_TRUE(Ui::has(w.actions(), Kind::GoHome));
+
+    Ui f;  // a fault locks it like the other motion rows
+    f.m.state = MountState::Idle;
+    f.tick();
+    f.click();
+    f.m.faultCode = 4;
+    f.tick(10);
+    f.click();  // fault page ok
+    f.click();  // menu
+    f.turn(3);
+    f.actions();
+    f.click(1000);
+    const auto b = f.actions();
+    EXPECT_TRUE(Ui::has(b, Kind::BeepError));
+    EXPECT_FALSE(Ui::has(b, Kind::GoHome));
+    EXPECT_TRUE(f.inv("MOUNT FAULT"));
+    EXPECT_EQ(0, u.c.violations + w.c.violations + f.c.violations);
+}
+
+TEST(UiFlowsTest, MenuWhileMovingKeepsStopAndScrolls)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    u.click();
+    u.turn(5);
+    u.state(MountState::Slewing, 1000);  // the cursor goes to row 0 (STOP), four rows over the STOP bar
+    EXPECT_TRUE(u.inv("STOP"));
+    EXPECT_TRUE(u.inv("click: STOP"));
+    EXPECT_TRUE(u.drew("Go home"));
+    EXPECT_FALSE(u.drew("Settings"));
+    EXPECT_EQ(0, u.c.violations);
+    u.actions();
+    u.click();
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::Stop));
+}
+
+TEST(UiFlowsTest, MenuHomeRowFlipIgnoresTheClick)  // the phone sets home under the cursor: a Set home click must not go home
+{
+    Ui u;
+    menuWithoutHome(u);
+    u.turn(3);
+    u.actions();
+    u.m.homeSet = 0x1F;
+    u.click(100);
+    EXPECT_TRUE(u.actions().empty());
+    EXPECT_TRUE(u.inv("Go home"));
+    u.click(600);
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::GoHome));
+}
+
+TEST(UiFlowsTest, LockedRowsTagWhatIsMissing)
+{
+    struct Case
+    {
+        bool time, site;
+        uint8_t home;
+        const char *tag, *msg;
+    };
+    const Case cases[] = {{false, false, 0, "(time)", "Set date+time first"},
+                          {true, false, 0, "(site)", "Set the site first"},
+                          {true, true, 0x1D, "(home)", "Set home first"}};
+    for (const Case &k : cases)
+    {
+        Ui u;
+        u.m.state = MountState::Idle;
+        u.tick();
+        u.click();  // the menu, opened while ready
+        u.m.timeSet = k.time;
+        u.m.siteSet = k.site;
+        u.m.homeSet = k.home ? k.home : u.m.homeSet;
+        u.tick(10);
+        EXPECT_TRUE(u.inv(row("Track here", k.tag).c_str())) << k.tag;
+        EXPECT_TRUE(u.drew(row("Point", k.tag).c_str())) << k.tag;
+        u.actions();
+        u.click(600);
+        EXPECT_TRUE(Ui::has(u.actions(), Kind::BeepError)) << k.tag;
+        EXPECT_TRUE(u.inv(k.msg)) << k.tag;
+        EXPECT_EQ(0, u.c.violations) << k.tag;
+    }
+}
+
+TEST(UiFlowsTest, StatusBarsComeInOrder)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.m.dateSet = u.m.timeSet = u.m.siteSet = false;
+    u.m.homeSet = 0;
+    u.tick();
+    EXPECT_TRUE(u.inv("SET DATE & TIME"));
+    u.m.dateSet = u.m.timeSet = true;
+    u.tick(10);
+    EXPECT_TRUE(u.inv("SET SITE"));
+    EXPECT_TRUE(u.drew("!"));
+    u.m.siteSet = true;
+    u.tick(10);
+    EXPECT_TRUE(u.inv("SET HOME"));
+    u.m.faultCode = 4;  // a fault comes first
+    u.tick(10);
+    u.click();  // the fault page: ok
+    EXPECT_TRUE(u.inv("MOUNT FAULT"));
+    u.m.faultCode = 0;
+    u.m.rebooted = true;  // and an unplanned reset with the clock lost
+    u.m.dateSet = u.m.timeSet = false;
+    u.tick(10);
+    u.hold();  // the rebooted page: back to the status screen
+    EXPECT_TRUE(u.inv("REBOOTED - SET TIME"));
+    u.m.rebooted = false;
+    u.m.dateSet = u.m.timeSet = true;
+    u.m.homeSet = 0x1F;
+    u.tick(10);
+    EXPECT_FALSE(u.drew("SET HOME"));
+    EXPECT_TRUE(u.drew("click: menu"));
+    EXPECT_EQ(0, u.c.violations);
+
+    Ui s;  // the saver shows the same slot
+    s.m.state = MountState::Idle;
+    s.m.siteSet = false;
+    s.tick();
+    s.tick(120000);
+    EXPECT_TRUE(s.drew("turn to wake"));
+    EXPECT_TRUE(s.inv("SET SITE"));
+    s.m.siteSet = true;
+    s.m.homeSet = 0;
+    s.tick(10);
+    EXPECT_TRUE(s.inv("SET HOME"));
+    EXPECT_EQ(0, s.c.violations);
+}
+
+TEST(UiFlowsTest, SetSiteBarConfirmsTheStoredSiteInTwoClicks)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.m.siteSet = false;
+    u.tick();
+    u.actions();
+    u.click();  // the latitude editor on the stored value, on its last group
+    EXPECT_TRUE(u.drew("SETUP LAT"));
+    EXPECT_TRUE(u.inv("N"));
+    EXPECT_TRUE(u.drew("north / south"));
+    EXPECT_TRUE(u.drew("click:next hold:back"));
+    u.click();
+    EXPECT_TRUE(u.drew("SETUP LON"));
+    EXPECT_TRUE(u.inv("E"));
+    EXPECT_TRUE(u.drew("click: save"));
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::SetLatitude));  // applied together at the end
+    u.click();
+    const auto a = u.acts();
+    UiAction lat{}, lon{};
+    ASSERT_TRUE(Ui::find(a, Kind::SetLatitude, lat));
+    ASSERT_TRUE(Ui::find(a, Kind::SetLongitude, lon));
+    EXPECT_EQ(41 * 3600 + 60, lat.a);
+    EXPECT_EQ(28 * 3600 + 58 * 60, lon.a);
+    EXPECT_TRUE(contains(u, "LST"));  // back on the status screen
+    EXPECT_EQ(0, u.c.violations);
+
+    Ui v;  // hold walks back: longitude's groups, the latitude's last group, its groups, then the menu (as Date's)
+    v.m.state = MountState::Idle;
+    v.m.siteSet = false;
+    v.tick();
+    v.click();
+    v.click();
+    for (int i = 0; i < 3; ++i)
+        v.hold();
+    EXPECT_TRUE(v.drew("SETUP LAT"));
+    EXPECT_TRUE(v.inv("N"));
+    for (int i = 0; i < 3; ++i)
+        v.hold();
+    EXPECT_TRUE(v.drew("MENU"));  // the menu stays reachable without confirming the site
+    EXPECT_FALSE(Ui::has(v.actions(), Kind::SetLatitude));
+    v.turn(4);
+    v.click();
+    EXPECT_TRUE(v.drew("SETTINGS"));
+}
+
+TEST(UiFlowsTest, SetHomeBarOpensAdjust)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.m.homeSet = 0x02;  // RA missing
+    u.tick();
+    EXPECT_TRUE(u.inv("SET HOME"));
+    u.click();
+    EXPECT_TRUE(u.drew("ADJUST"));
+    EXPECT_TRUE(u.drew("click:axis hold:menu"));
+    EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiFlowsTest, SaverWakesToStatus)
+{
+    for (int how = 0; how < 3; ++how)  // click, turn, hold
+    {
+        Ui u;
+        u.tick();
+        menu(u, 4);  // Settings
+        EXPECT_TRUE(u.drew("SETTINGS"));
+        u.tick(120000);
+        EXPECT_TRUE(u.drew("turn to wake"));
+        u.actions();
+        if (how == 0)
+            u.click();
+        else if (how == 1)
+            u.turn(1);
+        else
+            u.hold();
+        EXPECT_TRUE(u.drew("click: menu")) << how;  // the status screen, not Settings
+        EXPECT_FALSE(u.drew("SETTINGS")) << how;
+        EXPECT_TRUE(u.actions().empty()) << how;  // the first input only wakes
+    }
+}
+
+TEST(UiFlowsTest, AdjustStripEndsWithTheOptionsCell)
+{
+    Ui u;
+    idleAllAxes(u);
+    adjust(u);
+    EXPECT_EQ(2, xAt(u, "RA", 33));  // 4 px gaps
+    EXPECT_EQ(18, xAt(u, "DEC", 33));
+    EXPECT_EQ(40, xAt(u, "AZ", 33));
+    EXPECT_EQ(56, xAt(u, "ALT", 33));
+    EXPECT_EQ(78, xAt(u, "FOCUS", 33));
+    EXPECT_TRUE(u.drew("click:axis hold:menu"));
+    clicks(u, 5);  // DEC, AZ, ALT, FOCUS, then the cell
+    EXPECT_TRUE(u.drew("OPTIONS"));
+    EXPECT_TRUE(u.drew("click:open hold:menu"));
+    EXPECT_TRUE(u.drew("Step"));  // what the options hold, as plain text
+    EXPECT_TRUE(u.drew("Set home"));
+    EXPECT_TRUE(u.drew("Go home"));
+    EXPECT_EQ(2, xAt(u, "RA", 43));  // the strip one line lower, no axis selected
+    EXPECT_FALSE(u.inv("RA") || u.inv("FOCUS"));
+    EXPECT_FALSE(contains(u, "Pos"));
+    EXPECT_EQ(0, u.c.violations);
+    u.hold();  // hold stays the menu
+    EXPECT_TRUE(u.drew("MENU"));
+    u.turn(2);
+    u.click();  // Adjust again (on the last axis)
+    for (int i = 0; i < 6 && !u.drew("click:open hold:menu"); ++i)
+        u.click();
+    u.click();  // the cell opens the options
+    EXPECT_TRUE(u.inv("Axis: RA"));
+
+    Ui t;  // Turkish
+    t.m.hasFocus = true;
+    t.tick();
+    toggleLang(t);
+    adjust(t);
+    EXPECT_TRUE(t.drew("tikla:eksen tut:menu"));
+    clicks(t, 3);
+    EXPECT_TRUE(t.drew("tikla:ac tut:menu"));
+    EXPECT_TRUE(t.drew("Evi ayarla"));
+    EXPECT_EQ(0, t.c.violations);
+}
+
+TEST(UiFlowsTest, OptionsHaveNoSyncOnTarget)
+{
+    Ui u;
+    idleAllAxes(u);
+    adjust(u);
+    openOptions(u);
+    const char *rows[] = {"Step", "Set RA home", "Set home all", "Go home", "Back"};
+    for (const char *r : rows)
+    {
+        u.turn(1);
+        EXPECT_TRUE(contains(u, r)) << r;
+    }
+    EXPECT_FALSE(contains(u, "Sync"));
+    u.turn(-3);  // Set RA home
+    u.click();
+    EXPECT_TRUE(u.drew("Set RA home?"));
+}
+
+TEST(UiFlowsTest, FocusShowsOnlyWithTheLink)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    adjust(u);
+    EXPECT_FALSE(u.drew("FOCUS"));
+    u.m.hasFocus = true;  // the Link reports its focus
+    u.tick(10);
+    EXPECT_TRUE(u.drew("FOCUS"));
+    clicks(u, 2);
+    EXPECT_TRUE(u.inv("FOCUS"));
+    u.turn(1);  // Focus moved: the options would open on it
+    u.tick(400);
+    u.m.hasFocus = false;  // the Link goes quiet
+    u.tick(10);
+    EXPECT_FALSE(u.drew("FOCUS"));
+    EXPECT_TRUE(u.drew("OPTIONS"));  // on the cell: a turn moves nothing
+    u.actions();
+    u.turn(1);
+    EXPECT_TRUE(u.actions().empty());
+    u.click();
+    EXPECT_TRUE(u.drew("Axis: RA"));
+    u.turn(2);
+    EXPECT_TRUE(u.inv("Set RA home"));
+
+    Ui v;  // the Set FOCUS home question goes back to the options when Focus goes
+    v.m.state = MountState::Idle;
+    v.m.hasFocus = true;
+    v.tick();
+    adjust(v);
+    clicks(v, 2);
+    v.turn(1);
+    openOptions(v);
+    v.turn(2);
+    v.click();
+    EXPECT_TRUE(v.drew("Set FOCUS home?"));
+    v.m.hasFocus = false;
+    v.tick(10);
+    v.actions();
+    EXPECT_TRUE(v.drew("Axis: RA"));
+    v.click(600);
+    EXPECT_FALSE(Ui::has(v.actions(), Kind::SetHome));
 }

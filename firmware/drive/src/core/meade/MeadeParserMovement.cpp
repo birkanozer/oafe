@@ -46,6 +46,12 @@ void handleMeadeMovement(MeadeResponse &r, const char *suffix, IMeadeMovementHan
             case MeadeGotoResult::Fault:
                 fillLiteralResponse(r, "1Driver fault#");
                 break;
+            case MeadeGotoResult::NoSite:
+                fillLiteralResponse(r, "1Set the site first#");
+                break;
+            case MeadeGotoResult::NoHome:
+                fillLiteralResponse(r, "1Set home first#");
+                break;
             default:
                 fillLiteralResponse(r, "1Invalid target#");
                 break;
@@ -128,8 +134,7 @@ void handleMeadeMovement(MeadeResponse &r, const char *suffix, IMeadeMovementHan
         if (c.peek() == '1')
         {
             c.match('1');
-            h.onTrackingOn();
-            fillSetSuccessResponse(r, true);
+            fillSetSuccessResponse(r, h.onTrackingOn());  // refused (OAFE setup locks): "0"
             return;
         }
         if (c.peek() == '0')

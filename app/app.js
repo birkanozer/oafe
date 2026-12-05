@@ -1,24 +1,24 @@
 // Entry: router, header, the docked STOP bar, the mount polls, Status, banners and the automatic clock.
 import { t, errText, getLang, setLang, LANGS, ready } from "./text.js";
-import { link, onLink, send, stop, connect, stopPending, onStopOwed, pageMoving, onMove } from "./lx.js";
-import { $, S, L, parseXu, on, emit, ask, el, fillGrid, fmtDeg, getJson, postJson, setText, stopMark, stopped } from "./ui.js";
+import { link, onLink, send, stop, connect, stopPending, onStopOwed, pageMoving, onMove, lastAct } from "./lx.js";
+import { $, S, L, parseXu, lockText, on, emit, ask, el, fillGrid, fmtDeg, getJson, postJson, setText, stopMark, stopped } from "./ui.js";
 import "./help.js";
 import * as A from "./astro.js";
 import "./point.js";
 import "./planes.js";
 import { focusMoving } from "./adjust.js";
+import { pushed } from "./push.js";
 import "./cam.js";
 import "./files.js";
 import "./optics.js";
 import "./guide.js";
 import "./solve.js";
-import "./setup.js";
+import { confirmSite } from "./setup.js";
 import "./net.js";
-import "./start.js";
 import "./fresh.js";
 
-const PAGES = ["status", "start", "point", "adjust", "camera", "files", "settings"]; // "start" is the Align tab
-const TITLE = { status: "pStatus", start: "pAlign", point: "pPoint", adjust: "pAdjust", camera: "pCamera", files: "pFiles", settings: "pSettings" };
+const PAGES = ["status", "point", "adjust", "camera", "files", "settings"]; // Align is Adjust's third tab
+const TITLE = { status: "pStatus", point: "pPoint", adjust: "pAdjust", camera: "pCamera", files: "pFiles", settings: "pSettings" };
 
 let routed = false; // the first route() (after the language file, or its timeout) draws the page; render() waits
 
@@ -42,17 +42,30 @@ addEventListener("hashchange", route);
 // reconnect; the banner shows it pending till then). Otherwise tracking offers Stop tracking (after a confirm), idle
 // Start tracking, parked Unpark (the starts only LINGER_MS after the last STOP reason or tap, and only after a fresh
 // :XU# read at the tap still gives them). The Link focuser's own Go to and tap moves count as moving (:Q# stops it too).
-// Software jobs (session, guiding, solve, autofocus, catalog) never change it.
+// Software jobs (session, guiding, solve, autofocus, catalog) never change it, but while a job of the Align card runs
+// (S.autoRun, solve.js: the automatic alignment moves the mount between its solves) the action is STOP. A network stall (link down or no fresh
+// :XU#) keeps the last state words for GRACE_MS, but the action is STOP from its first moment (what it shows is what it
+// does: a tap then stops, never starts); after that "Not connected" / "No reply".
 const LINGER_MS = 2500; // after motion, a fault or any bar tap a start action waits this long: a panic second tap starts nothing
-let stopUntil = 0, barErr = "";
+const GRACE_MS = 3000;
+let stopUntil = 0, barErr = "", graceSt = "", badSince = 0; // graceSt: the last state key from a live, fresh state
 const stale = () => !S.xu || Date.now() - S.xuAt > 4000;
 const ACT = { stop: ["stop", ":Q#"], track0: ["trackStop", ":MT0#"], track1: ["trackStart", ":MT1#"], unpark: ["unpark", ":hU#"] };
 function barNow() { // [state text key, action]
-  const xu = S.xu;
-  if (!link.up) return ["barOff", "stop"];
-  if (stale()) return ["barStale", "stop"];
+  if (!link.up || stale()) { // one bad stretch from its start, across a reconnect (which clears S.xu) until a fresh state
+    if (!badSince) badSince = Date.now();
+    if (graceSt && Date.now() - badSince < GRACE_MS) return [graceSt, "stop"];
+    return [link.up ? "barStale" : "barOff", "stop"];
+  }
+  badSince = 0;
+  const f = barLive(S.xu);
+  graceSt = f[0];
+  return f;
+}
+function barLive(xu) {
   if (xu.fault || xu.state === 7) return ["stFault", "stop"];
   if (L.moving() || pageMoving() || focusMoving()) return [xu.state === 4 ? "stParking" : xu.state === 5 ? "stHoming" : "barMoving", "stop"];
+  if (S.autoRun) return [xu.state === 1 ? "stTracking" : "stIdle", "stop"]; // a job of the Align card runs: STOP ends it (solve.js)
   if (xu.state === 1) return ["stTracking", "track0"];
   if (xu.state === 6) return ["stParked", "unpark"];
   return ["stIdle", L.goto() ? "track1" : "stop"]; // Start tracking needs the clock (L.goto); a STOP is never wrong
@@ -102,7 +115,7 @@ $("stop").onclick = async () => {
   if (stopped(m)) return;
   const r = await send(ACT[act][1]);
   if (stopped(m)) return; // a STOP dropped or overtook it: no "refused"
-  barErr = r === "1" ? "" : t("refused");
+  barErr = r === "1" ? "" : lockText() || t("refused"); // :MT1# "0": the setup lock says why (v0.20 Drive)
   if (barErr) setTimeout(() => { barErr = ""; banner(); }, 6000);
   banner();
   poll();
@@ -135,10 +148,30 @@ if (vv) {
   addEventListener("focusout", () => setTimeout(fit, 50)); // after the focus has moved on
 }
 
-// ---- polls: :XU#, :GR#, :GD# about once a second while the page is visible ----
+// ---- the mount state: pushed by the Link (topic mnt: its own :XU# poll, :GR#, :GD#, every second with the age of the
+// :XU#), else polled here (:XU#, :GR#, :GD# about once a second while the page is visible; a Link without the topic) ----
+on("push:mnt", (b) => {
+  const xu = parseXu(b.xu), at = Date.now() - (b.age || 0);
+  // Never over a newer state (the tap-time read), nor one read before the page's own last move, :MT or :hU (it would
+  // show the state from before it for up to ~2 s; the next frame follows within a second). ponytail: `at` is the
+  // phone's clock minus the Link's age, off by the frame's network delay (biased to accept). Upgrade: a sequence
+  // number in :XU#.
+  if (xu && at >= S.xuAt && at >= lastAct()) {
+    S.xu = xu;
+    S.xuAt = at; // stale() counts the Link's age of it plus the time since the frame came
+  }
+  if (b.age > 4000) S.ra = S.dec = null; // a deaf Drive: no frozen position (as the poll's missed reply)
+  else {
+    if (b.ra) S.ra = A.parseSexa(b.ra) * 15; // empty: no reply yet since this subscription; keep the last
+    if (b.dec) S.dec = A.parseSexa(b.dec);
+  }
+  if (S.xu) clockGuard();
+  emit("xu");
+  render();
+});
 let polling = false;
 async function poll() {
-  if (polling || !link.up || document.hidden) return;
+  if (polling || !link.up || document.hidden || pushed("mnt")) return;
   polling = true;
   try {
     const xu = parseXu(await send(":XU#"));
@@ -173,6 +206,7 @@ onLink(async (up) => {
   render();
   if (!up) return;
   S.xu = null;
+  S.xuAt = 0; // a pushed state may be older than the last one of the previous socket
   await poll();
   await readSite();
   await checkClock();
@@ -288,7 +322,13 @@ function banner() {
   if (!link.up) b.push([t("connDown")]);
   else if (S.xu) {
     if (S.xu.fault || S.xu.state === 7) b.push([t("stFault") + ": " + faultText(S.xu)]);
-    if (!L.clock()) b.push([t("bClock")]);
+    // date/time, site, home (v0.20 Drive; the clock alone before). The site: one tap confirms the stored one (as the LCD).
+    if (S.xu.lock === "s" && S.site) b.push([lockText(), t("lkSiteUse", fmtDeg(S.site.lat, 2), fmtDeg(S.site.lonEast, 2)), async () => {
+      barErr = (await confirmSite()) ? "" : t("refused");
+      if (barErr) setTimeout(() => { barErr = ""; banner(); }, 6000);
+      render();
+    }]);
+    else if (lockText()) b.push([lockText()]);
     if (S.xu.low) b.push([t("bLow")]);
     if (S.xu.unsaved) b.push([t("bUnsaved")]);
   }

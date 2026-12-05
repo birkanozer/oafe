@@ -78,13 +78,19 @@ bool writingTo(char *id, size_t cap, bool &exposing, bool &stacking);
 // refusals). Each frame's star-field offset goes to the autoguider (hw/Guide onFrame); a loop job runs the guide
 // exposures instead (until hw/Guide loopContinue says no, or a stop).
 bool take(Job &job);
+// Camera task only, while the camera is not Ready (cam off, a failed init): a queued run (session, guide loop, dark
+// pair) that start() queued just before can never be taken, so it ends here with `error` ("nocam") like any run that
+// fails: its claim is released and the guide loop / dark run hear of it. false when none was queued.
+bool refuseQueued(const char *error);
 void capture(const Job &job, void (*idle)());
 
 // For the plate solver (hw/Solve). Camera task only: one RAW exposure with the session setup (the caller deinits
 // nothing: the live view setup is deinit here and the caller re-inits it, as after capture()), then the stars of its
 // 4x4 binned luminance (core/Stack), brightest first. Returns the count, or -1 with `error` ("lowmem", "frame",
-// "stopped"). stopped() is polled while waiting for frames.
-int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*stopped)(), const char **error);
+// "stopped"). stopped() is polled while waiting for frames. satPct: the frame's pixels at 250 ADU or more, percent (Auto
+// exposure lowers the exposure on it).
+int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*stopped)(), const char **error,
+              double *satPct);
 // Any task: the stars of the last frame of the running or last session (binned, brightest first) and how many ms
 // ago that frame came (0xFFFFFFFF and 0 stars: none since boot).
 int lastStars(Star *out, int max, uint32_t &ageMs);

@@ -13,7 +13,7 @@ enum class Kind : uint8_t
 {
     Empty,         // a blank line: nothing
     Help,          // help
-    Status,        // status: both boards' versions, official/custom, channel, WiFi/internet, mount state
+    Status,        // status: both boards' versions, official/custom, channel, WiFi/internet, mount state, network facts
     Channel,       // channel            (show) | channel stable|beta (set; `arg` the channel)
     UpdateCheck,   // update check: look up the channel's latest release (bridge and Robin)
     UpdateBridge,  // update bridge [--yes] [--downgrade]: install the channel's latest bridge image from GitHub
@@ -23,6 +23,8 @@ enum class Kind : uint8_t
     Log,           // log [n]: the last n log lines (default 20, at most kLogLines)
     Wifi,          // wifi: the saved networks (names only, never a password) and the link
     WifiJoin,      // wifi join <name>: join a saved network now (`arg` the name)
+    CamOff,        // cam off: stop the camera completely (esp_camera_deinit) until cam on; for network diagnosis
+    CamOn,         // cam on: start it again (as POST /api/cam {"init":true})
     Reboot,        // reboot [--yes]
     Unknown,       // not a command: "unknown command, try help"
     BadArgs,       // a known command with arguments it does not take: its usage line

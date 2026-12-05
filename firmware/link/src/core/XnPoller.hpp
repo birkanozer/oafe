@@ -62,17 +62,34 @@ class XnPoller
   public:
     // Writes the due command to `out` and returns its length, or 0 when nothing is due.
     size_t next(const NetState &s, uint32_t nowMs, char *out, size_t cap);
-    // The :XNF poll, on its own cfg::kXnFocusPollMs period ahead of the rotation; 0 when not due or backing off.
+    // The :XNF poll, on its own period ahead of the rotation; 0 when not due or backing off. The period is chosen at
+    // each call: cfg::kXnFocusPollMs while moving (motor or autofocus run) or for cfg::kXnFocusBusyMs after an order,
+    // else cfg::kXnFocusIdleMs (a run that starts just after an idle poll is reported at the fast period, and so is
+    // its end).
     size_t nextFocus(int32_t pos, bool moving, uint32_t nowMs, char *out, size_t cap);
     // The last :XNF got no reply. After cfg::kXnFocusMisses in a row (a Robin without it costs a reply cap per poll)
     // the poll pauses cfg::kXnFocusBackoffMs; a single lost reply does not stall the LCD's focus.
     void focusUnanswered(uint32_t nowMs);
-    void focusAnswered() { fMisses_ = 0; }
+    // A reply came; order: it carried one (S, Z or a non-zero move).
+    void focusAnswered(bool order, uint32_t nowMs)
+    {
+        fMisses_ = 0;
+        if (order)
+        {
+            fOrder_   = true;
+            fOrderMs_ = nowMs;
+        }
+    }
     // The :XU# poll, every cfg::kXuPollMs ahead of the rotation (after :XNF); 0 when not due or backing off. Unanswered
     // cfg::kXuMisses times in a row (no Robin: each costs a reply cap) it pauses cfg::kXuBackoffMs.
     size_t nextUi(uint32_t nowMs, char *out, size_t cap);
     void uiUnanswered(uint32_t nowMs);
-    void uiAnswered() { uMisses_ = 0; }
+    // A reply came. wantPos: a page subscribes to the mnt push, so :GR# and :GD# follow (nextPos), at most once per
+    // half poll period (a uiNow burst adds none; the next regular poll, a little early, still does).
+    void uiAnswered(bool wantPos, uint32_t nowMs);
+    // RA and DEC for the mnt push: ":GR#", then ":GD#" after an answered :XU# (uiAnswered); 0 otherwise. They follow
+    // the :XU# answers, so a deaf Drive (or the :XU# backoff) costs no reply cap for them.
+    size_t nextPos(char *out, size_t cap);
     // Someone needs the mount state now (main.cpp: a guide pulse, a plane update, the clock push, the solver's RA turn):
     // the next nextUi() sends at once, past the period and a backoff.
     void uiNow() { uNow_ = true; }
@@ -83,10 +100,16 @@ class XnPoller
     uint32_t uMs_   = 0;
     uint32_t uWait_ = 0;
     uint8_t uMisses_ = 0;
+    uint8_t pNext_  = 0;  // 1: :GR# due, 2: :GD# due, 0: none
+    bool pStarted_  = false;
+    uint32_t pMs_   = 0;  // the answer that last started a pair
     bool fStarted_  = false;
     uint32_t fMs_   = 0;
-    uint32_t fWait_ = 0;  // period of the next :XNF: the poll period, or the backoff
-    uint8_t fMisses_ = 0;  // :XNF polls unanswered in a row
+    bool fBackoff_  = false;  // the next :XNF waits cfg::kXnFocusBackoffMs
+    bool fMoving_   = false;  // the moving flag of the last :XNF sent
+    uint8_t fMisses_ = 0;     // :XNF polls unanswered in a row
+    bool fOrder_    = false;
+    uint32_t fOrderMs_ = 0;   // the last reply that carried an order
     bool started_   = false;
     uint8_t slot_   = 0;  // 0 M, 1 I, 2 N, 3 G
     uint32_t tickMs_ = 0;

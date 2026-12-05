@@ -8,6 +8,7 @@ import { onLink, onPush, sendRaw } from "./lx.js";
 import { emit, onPost, fetchApi } from "./ui.js";
 
 const SILENT_MS = 25000; // the Link repeats every topic at least every 10 s
+const MNT_SILENT_MS = 5000; // mnt comes every second: the page's own mount polls return soon after it stops
 const HOLD_MS = 1500; // after the page's own POST to a topic's route
 // The topics each POST route changes (a push built before the POST must not overwrite the fresher state).
 const ROUTES = {
@@ -15,16 +16,17 @@ const ROUTES = {
   "/api/cam/solve": ["solve"], "/api/guide": ["guide"], "/api/focus": ["focus", "af"], "/api/focus/auto": ["af", "focus"],
   "/api/sd/format": ["sd"], "/api/catalog": ["cat"], "/api/wifi": ["nets", "info"],
 };
-const want = new Set(["info"]); // info: every page (banners, the page fingerprint)
+// info: every page (banners, the page fingerprint); mnt: the mount state from the Link's own polls (app.js, the STOP bar)
+const want = new Set(["info", "mnt"]);
 const at = {}; // topic -> Date.now() of its last push on the current socket
 const hold = {}; // topic -> pushes ignored until then (Infinity while its POST is under way)
 const missed = {}; // topic -> a push was dropped by its hold: the route is read once when the hold ends
 const GET = { info: "/api/info", nets: "/api/wifi", cam: "/api/cam", ses: "/api/cam/session", guide: "/api/guide",
-  solve: "/api/cam/solve", focus: "/api/focus", af: "/api/focus/auto", sd: "/api/sd", cat: "/api/catalog" };
+  solve: "/api/cam/solve", focus: "/api/focus", af: "/api/focus/auto", sd: "/api/sd", cat: "/api/catalog", mnt: "/api/mount" };
 let sent = null, queued = false;
 
 // True when the topic's body comes by push now: its module's own polls stand down.
-export const pushed = (topic) => want.has(topic) && Date.now() - (at[topic] || -Infinity) < SILENT_MS;
+export const pushed = (topic) => want.has(topic) && Date.now() - (at[topic] || -Infinity) < (topic === "mnt" ? MNT_SILENT_MS : SILENT_MS);
 
 // A module shows the topic (its page or sub-page is open), or no longer does.
 export function wantPush(topic, yes) {

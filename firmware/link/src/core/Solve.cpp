@@ -8,6 +8,7 @@
 #include <cstring>
 #include <vector>
 
+#include "BridgeConfig.hpp"
 #include "core/JsonLite.hpp"
 #include "core/ReplyShape.hpp"
 #include "core/Stack.hpp"
@@ -259,6 +260,26 @@ const char *homeFixVerdict(const char *reply, size_t n)
     }
 }
 
+bool homeFixShifts(const char *reply, size_t n, double &raArcmin, double &decArcmin)
+{
+    char buf[32];
+    if (n < 6 || n >= sizeof(buf) || homeFixVerdict(reply, n) != nullptr)
+        return false;
+    std::memcpy(buf, reply + 2, n - 3);  // between "1," and '#'
+    buf[n - 3] = '\0';
+    char *end   = nullptr;
+    const long ra = std::strtol(buf, &end, 10);
+    if (end == buf || *end != ',')
+        return false;
+    char *d        = end + 1;
+    const long dec = std::strtol(d, &end, 10);
+    if (end == d || *end != '\0')
+        return false;
+    raArcmin  = static_cast<double>(ra);
+    decArcmin = static_cast<double>(dec);
+    return true;
+}
+
 bool lxParseStepsPerDeg(const char *p, size_t n, double &spd)
 {
     char buf[48];
@@ -369,11 +390,12 @@ size_t lxBuildMaz(double polarAzArcmin, double latDeg, double maxArcmin, char *o
 
 bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out)
 {
-    // Fields 1 (state), 8 (axisFaults), 9 (fitted); the 5-character ones in axis-id order RA, DEC, AZ, Focus, ALT.
-    const char *f[9];
-    size_t len[9];
+    // Fields 1 (state), 8 (axisFaults), 9 (fitted), 14 (limit refusals), 17 (setup lock); the 5-character ones in axis-id
+    // order RA, DEC, AZ, Focus, ALT. Later fields are not read.
+    const char *f[17];
+    size_t len[17];
     size_t k = 0, start = 0;
-    for (size_t i = 0; i <= n && k < 9; ++i)
+    for (size_t i = 0; i <= n && k < 17; ++i)
         if (i == n || reply[i] == ',' || reply[i] == '#')
         {
             f[k]   = reply + start;
@@ -385,11 +407,34 @@ bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out)
         }
     if (k < 9 || len[0] != 1 || f[0][0] < '0' || f[0][0] > '9' || len[7] != 5 || len[8] != 5)
         return false;
-    out.state = f[0][0] - '0';
-    out.azOk  = f[8][2] == '1' && f[7][2] == '0';
-    out.altOk = f[8][4] == '1' && f[7][4] == '0';
-    out.clock = len[1] == 1 && f[1][0] == '1' && len[2] == 1 && f[2][0] == '1';
+    out.state   = f[0][0] - '0';
+    out.azOk    = f[8][2] == '1' && f[7][2] == '0';
+    out.altOk   = f[8][4] == '1' && f[7][4] == '0';
+    out.clock   = len[1] == 1 && f[1][0] == '1' && len[2] == 1 && f[2][0] == '1';
+    out.refused = k >= 14 && len[13] == 1 && f[13][0] >= '0' && f[13][0] <= '9' ? f[13][0] - '0' : -1;
+    out.lock    = k == 17 && len[16] == 1 ? f[16][0] : 0;
     return true;
+}
+
+const char *lxLockVerdict(char lock)
+{
+    switch (lock)
+    {
+    case 'c': return "noclock";  // the existing token: the polar ALT/AZ gate says the same
+    case 's': return "locksite";
+    case 'h': return "lockhome";
+    default: return nullptr;
+    }
+}
+
+int lxLimitRefusals(int before, int after)
+{
+    return before < 0 || after < 0 ? -1 : (after - before + 10) % 10;
+}
+
+const char *altAzLimitVerdict(int refused)
+{
+    return refused > 0 ? "altazlimit" : nullptr;
 }
 
 bool lxParseCompactHms(const char *reply, size_t n, double &deg)
@@ -420,6 +465,15 @@ const char *altAzGate(const XuMotors &xu, const AltAzAsk &ask, bool moved)
     if (xu.state != 1 && !(xu.state == 0 && !ask.tracking))
         return "busy";
     return nullptr;
+}
+
+const char *alignMoveGate(bool read, int state, bool moved)
+{
+    if (moved)
+        return "moved";
+    if (!read)
+        return "nomount";
+    return state == 1 ? nullptr : state == 0 ? "trackoff" : "busy";
 }
 
 MoveWaitStep MoveWait::step(bool read, int state, uint32_t elapsedMs)
@@ -1326,6 +1380,42 @@ PolarLoopStep polarLoopNext(PolarLoop &s, PolarError e, double targetArcmin, int
 }
 
 // ---------------------------------------------------------------- API bodies
+AutoExpStep autoExposureNext(AutoExposure &a, int stars, double satPct)
+{
+    ++a.tries;
+    const double top = a.ceil > 0 ? std::fmin(a.ceil, cfg::kAutoExpMax) : cfg::kAutoExpMax;
+    if (a.tries >= cfg::kAutoExpTries)
+        return AutoExpStep::Use;
+    if (satPct > cfg::kAutoExpSatPct)
+    {
+        if (a.autoExp && a.exp > cfg::kAutoExpMin)
+        {
+            a.ceil = a.exp / 2;
+            a.exp  = std::fmax(cfg::kAutoExpMin, a.exp / 2);
+            return AutoExpStep::Again;
+        }
+        if (a.autoGain && a.gain > 1)
+        {
+            a.gain = a.gain / 2 < 1 ? 1 : a.gain / 2;
+            return AutoExpStep::Again;
+        }
+        return AutoExpStep::Use;
+    }
+    if (stars >= cfg::kAutoExpStars)
+        return AutoExpStep::Use;
+    if (a.autoExp && a.exp < top - 1e-9)
+    {
+        a.exp = std::fmin(top, a.exp * 2);
+        return AutoExpStep::Again;
+    }
+    if (a.autoGain && a.gain < 16)
+    {
+        a.gain = a.gain * 2 > 16 ? 16 : a.gain * 2;
+        return AutoExpStep::Again;
+    }
+    return AutoExpStep::Use;
+}
+
 SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, SolveRequest &out)
 {
     SolveRequest q{};
@@ -1335,8 +1425,10 @@ SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, Sol
     double exp = 0, radius = 0, ra = 0, dec = 0, angle = 0, lat = 0, lon = 0;
     long gain = 1, run = 0;
     bool stop = false, sync = false, polar = false, refresh = false, alt = false, az = false, aut = false, home = false;
+    bool align = false, lease = false;
+    long since = 0;
     bool hExp, hGain, hRad, hRa, hDec, hTime, hStop, hSync, hSrc, hPolar, hRefresh, hAngle, hLat, hLon, hAlt, hRun, hAz,
-        hAuto, hHome;
+        hAuto, hHome, hAlign, hLease, hSince;
     char src[16] = "";
     if (!jsonFlatDecimal(body, n, "exp", exp, hExp) || !jsonFlatInt(body, n, "gain", gain, hGain) ||
         !jsonFlatDecimal(body, n, "radius", radius, hRad) || !jsonFlatDecimal(body, n, "ra", ra, hRa) ||
@@ -1348,12 +1440,13 @@ SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, Sol
         !jsonFlatDecimal(body, n, "lat", lat, hLat) || !jsonFlatDecimal(body, n, "lon", lon, hLon) ||
         !jsonFlatBool(body, n, "alt", alt, hAlt) || !jsonFlatInt(body, n, "run", run, hRun) ||
         !jsonFlatBool(body, n, "az", az, hAz) || !jsonFlatBool(body, n, "auto", aut, hAuto) ||
-        !jsonFlatBool(body, n, "home", home, hHome))
+        !jsonFlatBool(body, n, "home", home, hHome) || !jsonFlatBool(body, n, "align", align, hAlign) ||
+        !jsonFlatBool(body, n, "lease", lease, hLease) || !jsonFlatInt(body, n, "since", since, hSince))
         return SolvePost::BadRequest;
     if (hHome && (!home || !hSync))  // set home from the solve: a Sync variant only
         return SolvePost::BadRequest;
     const bool any = hExp || hGain || hRad || hRa || hDec || hTime || hSrc || hPolar || hRefresh || hAngle || hLat ||
-                     hLon || hAuto;
+                     hLon || hAuto || hAlign || hLease || hSince;
     if (hAlt || hAz || hRun)
     {
         if (hAlt == hAz || (hAlt && !alt) || (hAz && !az) || !hRun || run < 0 || any || hStop || hSync)
@@ -1380,38 +1473,44 @@ SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, Sol
     q.hasHint = hRa;
     q.ra      = ra;
     q.dec     = dec;
+    q.lease   = lease;
     if (hRad)
         q.radius = radius;
     if (hSrc)
     {
-        if (std::strcmp(src, "session") != 0 || hExp || hGain || hPolar || hRefresh || hAngle || hLat || hLon || hAuto)
+        if (std::strcmp(src, "session") != 0 || hExp || hGain || hPolar || hRefresh || hAngle || hLat || hLon || hAuto ||
+            hAlign || hSince)
             return SolvePost::BadRequest;
         out = q;
         return SolvePost::Session;
     }
-    if (!hExp || exp < 0.01 || exp > 50 || gain < 0 || gain > 16)
+    // No "exp" / "gain" (or gain 0): Auto (core autoExposureNext); a typed one is used as it is.
+    if ((hExp && (exp < 0.01 || exp > 50)) || (hGain && (gain < 0 || gain > 16)))
         return SolvePost::BadRequest;
-    q.exp  = exp;
-    q.gain = gain < 1 ? 1 : static_cast<int>(gain);
+    q.exp  = hExp ? exp : 0;
+    q.gain = hGain ? static_cast<int>(gain) : 0;
     if (!hPolar)
     {
-        if (hRefresh || hAngle || hLat || hLon || hAuto)
+        if (hRefresh || hAngle || hLat || hLon || hAuto || hAlign || hSince)
             return SolvePost::BadRequest;
         out = q;
         return SolvePost::Start;
     }
     if (!polar || !hLat || !hLon || lat < -90 || lat > 90 || lon < -180 || lon > 180 || !q.time[0] ||
-        (hRefresh && hAngle) || (hRefresh && !refresh) || (hAuto && (!aut || hRefresh)))
+        (hRefresh && hAngle) || (hRefresh && !refresh) || (hAuto && (!aut || hRefresh)) ||
+        (hAlign && (!align || !hAuto)) || (hSince && (!hAlign || since < 0)))
         return SolvePost::BadRequest;
     if (hAngle && (std::fabs(angle) < kPolarAngleMin || std::fabs(angle) > kPolarAngleMax))
         return SolvePost::BadRequest;
     if (hAngle)
         q.angle = angle;
-    q.hasSite = true;
+    q.hasSince = hSince;
+    q.since    = since;
+    q.hasSite  = true;
     q.lat     = lat;
     q.lon     = lon;
     out       = q;
-    return hRefresh ? SolvePost::PolarAgain : hAuto ? SolvePost::PolarAuto : SolvePost::Polar;
+    return hRefresh ? SolvePost::PolarAgain : hAlign ? SolvePost::Align : hAuto ? SolvePost::PolarAuto : SolvePost::Polar;
 }
 
 const char *solveStateName(SolveState s)
@@ -1436,8 +1535,9 @@ const char *syncName(SyncState s)
 }
 const char *polarStepName(int s)
 {
-    static const char *k[] = {"none", "first", "moving", "second", "done", "failed", "refresh", "correcting"};
-    return s >= 0 && s <= 7 ? k[s] : "none";
+    static const char *k[] = {"none",    "first",      "moving",  "second",    "done",     "failed",
+                              "refresh", "correcting", "homing",  "decturn",   "homesolve", "return"};
+    return s >= 0 && s <= 11 ? k[s] : "none";
 }
 }  // namespace
 
@@ -1456,6 +1556,8 @@ bool solveStatusJson(const SolveStatus &s, char *out, size_t cap)
     if (s.error)
         put(",\"error\":\"%s\"", s.error);
     put(",\"stars\":%d", s.stars);
+    if (s.exp > 0)
+        put(",\"exp\":%.2f,\"gain\":%d", s.exp, s.gain);
     if (s.solved)
     {
         char ra[9], dec[10];
@@ -1479,7 +1581,13 @@ bool solveStatusJson(const SolveStatus &s, char *out, size_t cap)
                 s.azDone ? "true" : "false");
         if (s.autoRounds > 0)
             put(",\"polarRound\":%d,\"polarRounds\":%d", s.autoRound, s.autoRounds);
+        if (s.failStep > 0)
+            put(",\"polarAt\":\"%s\"", polarStepName(s.failStep));
+        if (s.homeFixed)
+            put(",\"homeRa\":%.0f,\"homeDec\":%.0f", s.homeRa, s.homeDec);
     }
+    if (s.iv)
+        put(",\"iv\":%lu", static_cast<unsigned long>(s.iv));
     put("%s", "}");
     return ok;
 }

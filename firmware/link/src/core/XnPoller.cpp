@@ -116,13 +116,17 @@ bool parseXnf(const char *reply, size_t n, FocusOrders &out)
 
 size_t XnPoller::nextFocus(int32_t pos, bool moving, uint32_t nowMs, char *out, size_t cap)
 {
-    if (fStarted_ && nowMs - fMs_ < fWait_)
+    // Fast also while the last report differs (the stop's m=0 goes out at the fast period, the LCD leaves "moving").
+    const bool busy     = moving || moving != fMoving_ || (fOrder_ && nowMs - fOrderMs_ < cfg::kXnFocusBusyMs);
+    const uint32_t wait = fBackoff_ ? cfg::kXnFocusBackoffMs : busy ? cfg::kXnFocusPollMs : cfg::kXnFocusIdleMs;
+    if (fStarted_ && nowMs - fMs_ < wait)
     {
         return 0;
     }
     fStarted_ = true;
     fMs_      = nowMs;
-    fWait_    = cfg::kXnFocusPollMs;
+    fBackoff_ = false;
+    fMoving_  = moving;
     return buildXnf(pos, moving, out, cap);
 }
 
@@ -133,7 +137,7 @@ void XnPoller::focusUnanswered(uint32_t nowMs)
     fMisses_  = 0;
     fStarted_ = true;
     fMs_      = nowMs;
-    fWait_    = cfg::kXnFocusBackoffMs;
+    fBackoff_ = true;
 }
 
 size_t XnPoller::next(const NetState &s, uint32_t nowMs, char *out, size_t cap)
@@ -193,6 +197,26 @@ size_t XnPoller::nextUi(uint32_t nowMs, char *out, size_t cap)
     uWait_    = cfg::kXuPollMs;
     std::memcpy(out, kCmd, sizeof(kCmd));
     return sizeof(kCmd) - 1;
+}
+
+void XnPoller::uiAnswered(bool wantPos, uint32_t nowMs)
+{
+    uMisses_ = 0;
+    if (wantPos && (!pStarted_ || nowMs - pMs_ >= cfg::kXuPollMs / 2))
+    {
+        pStarted_ = true;
+        pMs_      = nowMs;
+        pNext_    = 1;
+    }
+}
+
+size_t XnPoller::nextPos(char *out, size_t cap)
+{
+    if (pNext_ == 0 || cap < 5)
+        return 0;
+    std::memcpy(out, pNext_ == 1 ? ":GR#" : ":GD#", 5);
+    pNext_ = pNext_ == 1 ? 2 : 0;
+    return 4;
 }
 
 void XnPoller::uiUnanswered(uint32_t nowMs)

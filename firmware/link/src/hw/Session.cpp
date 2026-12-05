@@ -1305,6 +1305,32 @@ bool take(Job &job)
     return have;
 }
 
+bool refuseQueued(const char *error)
+{
+    portENTER_CRITICAL(&lock);
+    const bool have = queued;
+    const bool loop = loopJob;
+    if (have)
+    {
+        queued  = false;
+        loopJob = false;
+        stopReq = false;
+        if (!loop)
+        {
+            state    = SessionState::Failed;
+            curError = error;
+        }
+    }
+    portEXIT_CRITICAL(&lock);
+    if (have)
+    {
+        blog::printf("session: queued run refused: %s\n", error);
+        if (loop)
+            guide::loopEnded(error);
+    }
+    return have;
+}
+
 void capture(const Job &job, void (*idle)())
 {
     if (job.loop)
@@ -1566,10 +1592,12 @@ void capture(const Job &job, void (*idle)())
     portEXIT_CRITICAL(&lock);
 }
 
-int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*stopped)(), const char **error)
+int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*stopped)(), const char **error,
+              double *satPct)
 {
     const SessionTiming t = sessionTiming(exp);
     *error                = nullptr;
+    *satPct               = 0;
     mem::log("solve exposure start");
     esp_camera_deinit();  // the live view setup; the camera task re-inits it after this returns
     const esp_err_t e = initRaw();
@@ -1614,14 +1642,15 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
             const int ns = binnedStars(fb->buf, kFbW, bin, s);
             n            = ns < max ? ns : max;
             std::memcpy(out, s, sizeof(Star) * n);
+            *satPct = 100.0 * static_cast<double>(frameStats(fb->buf).sat) / (static_cast<double>(kW) * kH);
         }
         esp_camera_fb_return(fb);
     }
     bufs.release();
     esp_camera_deinit();
     mem::log("solve exposure end (RAW released)");
-    blog::printf("solve: RAW %.3f s gain x%d: %d stars%s%s\n", t.exposure, gain, n, *error ? ", " : "",
-                  *error ? *error : "");
+    blog::printf("solve: RAW %.3f s gain x%d: %d stars, %.2f %% clipped%s%s\n", t.exposure, gain, n, *satPct,
+                  *error ? ", " : "", *error ? *error : "");
     return n;
 }
 

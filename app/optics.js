@@ -336,7 +336,7 @@ export async function useMeasured(scale, msg) {
   await post({ measured: num(scale, 4) }, msg);
 }
 
-on("page", (p) => { if (["status", "start", "camera", "adjust"].includes(p)) load(); }); // start: Align's Use measured
+on("page", (p) => { if (["status", "camera", "adjust"].includes(p)) load(); }); // adjust: Align's Use measured
 on("sub", (s) => { if (s === "opt") load(); });
 on("lang", () => { formMode("e"); formMode("b"); render(); });
 load();

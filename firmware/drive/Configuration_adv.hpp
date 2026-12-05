@@ -83,10 +83,10 @@
         #define TMC_PWM_FREQ 2  // stealthChop PWM: 0 = 11.7 kHz (audible), 1 = 35 kHz, 2 = 47 kHz, 3 = 58 kHz
     #endif
     #ifndef RA_HOLD_PERCENT
-        #define RA_HOLD_PERCENT 50  // % of run current at standstill
+        #define RA_HOLD_PERCENT 30  // % of run current at standstill (50 ran the motors hot on the bench)
     #endif
     #ifndef DEC_HOLD_PERCENT
-        #define DEC_HOLD_PERCENT 50
+        #define DEC_HOLD_PERCENT 30
     #endif
     #ifndef TMC_IHOLDDELAY
         #define TMC_IHOLDDELAY 10  // current ramp-down steps (2^18 clocks each) from run to hold
@@ -791,6 +791,12 @@
 // :XNF poll (needs USE_LCD_UI). The Robin's own focuser (FOCUS_STEPPER_TYPE) stays usable over LX200 as a fallback.
 #ifndef FOCUS_ON_BRIDGE
     #define FOCUS_ON_BRIDGE 0
+#endif
+// The Drive's own focus motor (FOCUS_STEPPER_TYPE, not FOCUS_ON_BRIDGE): its steps per mm of drawtube, times 10, for the
+// Focus sizes in mm (LCD Adjust, :XCM3). Default: 4096 steps per motor turn * 4 (gear) / 20 mm per knob turn, assumed
+// until measured. The Link's own focus motor has its own three settings (phone Focus card).
+#ifndef FOCUS_STEPS_PER_MM_X10
+    #define FOCUS_STEPS_PER_MM_X10 8192
 #endif
 #if OAFE_STM32
     // Backlash defaults in motor steps (Settings > Motors > Backlash, LCD and phone; 0 = off). A value set there is stored

@@ -51,12 +51,29 @@ together from the same release. The first-night order under the sky is in [first
         System > Knob invert flips it.
   - [ ] Buzzer beeps on click.
   - [ ] Fast path: click the alert, set date and time, GoTo unlocks.
-  - [ ] GoTo a star, confirm: ARRIVED then TRACKING; Sync on target.
+  - [ ] GoTo a star, confirm: ARRIVED then TRACKING; centre it, Point > SYNC.
+  - [ ] Menu, bars and the options cell (v0.20, Drive board and LCD, no phone):
+    - [ ] Power-up bars in order: `SET DATE & TIME`, then (after the fast path) `SET SITE`, then `SET HOME`; a click on
+          `SET SITE` shows the stored latitude with N/S selected, one click, the stored longitude, one click: the bar
+          moves on to `SET HOME` (the site counts); a click on `SET HOME` opens Adjust.
+    - [ ] The menu has six rows and scrolls to Status: Track here and Point tagged `(home)` before home is set; the
+          fourth row reads Set home (opens Adjust), after Set home all it reads Go home (moves home); Status returns to
+          the status screen. Moving: STOP on row 0, four rows over the STOP bar, a click stops.
+    - [ ] Adjust: the strip reads `RA DEC AZ ALT FOCUS ≡` (FOCUS only with the Link connected), nothing cut off; on `≡`
+          the footer reads `click:open hold:menu`, Step / Set home / Go home are listed and the `≡` cell is inverted
+          (three dark lines on light); a click opens the options (Step, Set home, Go home only). Unplug the Link cable while
+          FOCUS is selected: within ~5 s FOCUS leaves the strip and the selection moves to `≡`.
+    - [ ] Screen saver: from Settings, wait 2 min, turn the knob: the status screen, not Settings or the menu.
   - [ ] Park: PARKING screen; click: STOP works mid-park.
   - [ ] Setup screen shows the Polar alt row; Settings > Drivers shows its footer (since v0.11).
   - [ ] Splash (since v0.18): shown after power-on, the reset button and an update; not after a watchdog reset, nor after
         a long press on REBOOTED. The boot splash of a custom build says Custom build.
   - [ ] Start track On (Settings > System): the mount tracks after a power-up.
+  - [ ] Boot with the Link (v0.20, Own WiFi Auto, a saved hotspot with internet): splash, then **Connecting to Link**,
+        then the status screen within ~15 s with the clock set by the Link by itself (SET DATE & TIME clears, SET SITE
+        shows). Press the reset button with the Link left on: the Link sets the clock again within a few seconds
+        (no phone). A clock set from the phone or the LCD is never overwritten. No Link (cable out): Connecting to
+        Link for 15 s, then the status screen with SET DATE & TIME as before; a click during it skips at once.
 - [ ] ALT on the E socket answers at boot (no DRIVER FAULT) and moves in Adjust; AZ and ALT quiet while moving
       (stealthChop at all speeds) (since v0.4).
 - [ ] Supply row offers 12/15/20/24 V (and Auto).
@@ -82,14 +99,50 @@ together from the same release. The first-night order under the sky is in [first
 
 ## Drive motion
 
-- [ ] Next round (once driver check results reach the phone, BACKLOG Next): run Settings > Drivers, then Claude reads
-      the results from the PC over the Link API and reviews every axis (result, A %, B %, n, GSTAT). AZ/ALT are loud
-      during the check (spreadCycle at 50 full steps/s): expected. Coil pairs and JST plugs already passed continuity.
+- [ ] Driver check results (v0.20): run Settings > Drivers on the LCD (mount idle), then Claude reads `:XCD0#`,
+      `:XCD1#`, `:XCD2#`, `:XCD3#`, `:XCD4#` over TCP :4030 (reply `<health>,<A%>,<B%>,<n>,<gstat>#`, health numbers in
+      docs/lx200-extensions.md) and reviews every axis. The health word and A % / B % match the LCD page, and the sample count
+      too up to 999 (the LCD footer caps `n` at 999 and shows `A - B - n0` when there are no samples); GSTAT is a
+      decimal number on the wire and the low hex nibble (`G<x>`) on the LCD. The phone's Settings > Mount > Drivers >
+      Read results shows the same as the wire. A v0.19 Drive answers `#` and the card
+      says so. AZ/ALT are loud during the check (spreadCycle at 50 full steps/s): expected. Coil pairs and JST plugs
+      already passed continuity.
 
+- [ ] Move by angle (v0.20): on the LCD's Adjust page RA and DEC at `5"`: each detent visibly moves the ring a little
+      (about 40 fine steps), never nothing; 10 detents one way then 10 back return to the same mark; `2'` is still fine,
+      `10'` runs at slew microsteps. Repeat from tracking (it resumes after each move, `:XU#` state 1) and from idle (stays
+      idle). `:XCM0,5,0#` over TCP :4030 answers `1#`; `:GR#` changes by about 0.3 s of RA once the
+      move ends. A STOP during a 2' move at Guide (`:XCM0,120,0#`, ~4 s) stops it. AZ/ALT at `1"` and `2°`: `2°` past the limit
+      answers `0#` and does not move. Focus `0.5 mm` on the LCD moves the Link's focus by ~410 half steps (819.2 / mm).
+      Claude reads the axis positions and `:XCI0#`..`:XCI4#`; the user watches the rings and the RA tracking.
+      Set home during a fine move: from tracking, `:XCM0,120,0#` (~4 s), then `:SHP#` mid-move: afterwards `:XU#`
+      positions read RA 0 / DEC 0 and a GoTo and Go home land where expected (the fine move is booked before the reset).
+      Same with `:XCM1,120,0#` and Set home DEC on the LCD. A DEC `:XCM1,600,3#` during an RA `:XCM0,120,0#` leaves the
+      RA move to finish.
+- [ ] AZ/ALT hold run (v0.20): over TCP :4030 `:XCR2+1#` (`1#`): AZ runs and stops by itself at +azlim (5° from home by
+      default, `:XU#` position); `:XCR2+1#` there answers `0#`; `:XCR2-3#` runs back; `:XSQ2#` stops it at once (ramps down);
+      `:Q#` and an LCD click stop it too. Same for ALT (`:XCR4...`). Close the :4030 connection (or drop a phone's WiFi)
+      mid-run: the Link writes `:XSQ2#` and the run stops within a second. A `:MAZ` from the polar loop after a run is not
+      stopped by that client's later disconnect. Claude reads `:XU#` positions; the user watches the adjusters.
 - [ ] Direction of every axis (for the help texts, BACKLOG Adjust redesign): from the Step page, move each axis + and −
       and write down the turn, looking at each axis head on (as the OAE wiki's "Verifying direction"). Expected: RA +
       anticlockwise, DEC + anticlockwise (DEC − clockwise), ALT + the telescope looks higher, AZ + the telescope looks
       right (clockwise from above), focus Out + lengthens. Fix a wrong one with Invert, not in the text.
+- [ ] Phone Adjust Step and Hold tabs (v0.20): on the Hold pad hold each of the nine squares and check the turn against
+      its help text (the OAE wording: RA + anticlockwise and RA − clockwise looking at the RA ring head on; DEC + toward
+      the pole, anticlockwise at its home marker; ALT + the telescope looks higher; AZ + the telescope looks right,
+      clockwise from above; Focus Out + lengthens). Each stops within ~0.3 s of letting go, of a finger sliding off and
+      lifting, of locking the phone and of the STOP bar; AZ/ALT also while another client's command is in flight (the
+      Link writes the `:XSQ` at once). With the phone's WiFi switched off mid-hold the page cannot send: the Link stops
+      the run when it drops the client (a socket error, else its 12 s pong timeout), unless the page saw the loss first. AZ and ALT held at Max stop
+      by themselves at ±azlim / ±altlim (5° from home by default) and the square there then answers "Refused by the
+      mount." At once. The readout under the pad rises on the + square of each axis and falls on − (RA + is east, as `:Me#`,
+      on both tabs and the LCD: to confirm on the bench) (Claude reads `:GX#`
+      and `:XGAA#`). Step: RA 5″ at Guide moves visibly, 10° at Max slews; the speed bar's choice shows on both tabs and
+      in the pad's centre. Set home for ALT sets only ALT (`:XU#` field 15); Go home stays grey with "Set home first"
+      under it until every axis has its home. With home unset and the site not confirmed, the banner's "Use <lat>,
+      <lon>" button sends the Drive's stored site and the lock moves on to home. On a v0.19 Drive the Step sizes are
+      motor steps, AZ/ALT squares are grey and the top line asks for a Drive update.
 - [ ] Manual slew (`:Q#`, Slice 1): RA and DEC both ways; `:Q#` stops. Watch for missed or garbled driver writes when a
       slew starts with Serial2 traffic flowing.
 - [ ] LCD jog RA and DEC: let go and it stops within ~0.3 s; a click while moving, on any screen, is STOP.
@@ -131,9 +184,38 @@ together from the same release. The first-night order under the sky is in [first
         does nothing; a mid-range polar turn still works (since v0.18).
   - [ ] Change an RA limit (Settings > Motors > RA limits), power-cycle: kept; a GoTo past the new limit flips as
         expected. DEC limit rows follow `:XSDLU#`.
-- Motors rows (since v0.13). Defaults: RA current 707 mA, hold 50 %, Stealth, Invert Off, speed 1200, accel 6000;
+  - [ ] AZ/ALT limits (Settings > Motors > AZ / ALT > Limit, default 5 deg from home, v0.20): step AZ and ALT toward
+        +-5 deg from home, the move past it is refused on the LCD (error beep, "Past the limit") and over `:MAZ`
+        (nothing moves; `:MXz<n>#` answers `0`; `:XU#` field 14 counts up). A step back toward home is taken; lower the
+        limit below where the axis stands: only steps toward home move. Check that 5 deg of the OAE's AZ/ALT really is
+        free travel before relying on the default. Settings > Drivers with an axis within about 150 full steps of its +
+        limit: the check's out leg reads "refused" (the driver is not at fault); move it toward home first.
+- Setup locks (v0.20: date and time, site and home since power-up):
+  - [ ] Power up with the Link connected and Start track On: nothing tracks or slews. LCD Track here and Point say
+        `Set date+time first`, then (clock set) `Set the site first` (still after Latitude alone), then (site set; on
+        the LCD open Settings > Setup > Latitude and Longitude and click through each) `Set home first`; Go home stays locked until home is set, without clock or site.
+        `:XU#` fields 15-17 follow (`00000,0,c` ... `11111,1,0`; Focus `-` with the Link unplugged).
+  - [ ] Over LX200 before setup: `:MT1#` answers `0`, `:CM#` `FAIL#`, `:MS#` `1Set the site first#` / `1Set home first#`,
+        `:hF#`/`:hP#` silent and nothing moves, `:MAA#` `1` and nothing moves. Stellarium shows the refused GoTo. Stop,
+        jogs, `:MX` steps and Adjust still move.
+  - [ ] Per-axis home: `:XHP0#` .. `:XHP4#` answer `1#` while idle (`0#` while tracking, `:XHP2#` with no AZ motor), each
+        sets its `:XU#` field-15 digit; `:XHPA#` all of them. Phone focus Set zero sets the Focus digit (the Link's `:XNZ#`).
+        Once the last one is set with Start track On, tracking starts once (not again after unplugging and replugging
+        the Link, which drops and restores the Focus count).
+  - [ ] Phone: the banner and Point say `Set the site first.` / `Set home first.`; the mount bar offers STOP, not Start
+        tracking; Adjust > Go home says `Set home first.`; Adjust > Set home for all sets every axis (Focus included);
+        Adjust > Align's readiness row and the automatic alignment show the lock reason, not a Drive error.
+        Adjust > Set home for all while tracking says `Stop tracking first: ...` and sends nothing.
+  - [ ] Version skew (Update all installs the Drive first): v0.20 Drive with the v0.19 Link and page. The v0.19 Link
+        reports its focus, so Focus counts, but neither the v0.19 page's Set home all nor its focus zero sets the Focus
+        flag (no `:XNZ#`, no `:XHPA#`): the page shows `Set home first` as a raw refusal and Start tracking as plain
+        "refused". Clear it on the LCD (Adjust > `≡` > Set Focus home or Set home all) or finish Update all (the Link
+        installs right after the Drive). The v0.20 Link sends `:XNZ#` only to a Drive whose `:XU#` has the lock field.
+- Motors rows (since v0.13). Defaults: RA current 707 mA, hold 30 % (50 % until v0.20), Stealth, Invert Off, speed 1200, accel 6000;
   AZ/ALT 162 mA, hold 30 %. Currents only go down from the configured (rated) value; more needs the config and a rebuild.
-  - [ ] After the upgrade each motor (Settings > Motors) shows these defaults.
+  - [ ] After the upgrade each motor (Settings > Motors) shows these defaults; RA and DEC Hold show 30 % after `:XFR#`
+        or on a fresh board (a board that stored 50 keeps it: set it by hand). A long tracking session at 707 mA run
+        current: recheck the RA and DEC motors for heat (hold only matters at standstill, DEC most of the time).
   - [ ] At defaults nothing changes: motors as quiet and strong as before (no new driver writes at boot).
   - [ ] LCD: Settings > Motors > DEC > Current, click, turn (10 mA per detent), click: `:XCG16#` shows it; the hold torque
         changes by hand. A long press during an edit cancels it. While tracking the rows are locked ("Stop the mount
@@ -176,7 +258,7 @@ every LCD setting. Note the values before an upgrade test.
       After the upgrade `:XGR#` still shows 881.2 and RA Steps the same.
 - [ ] From v0.14.0 with changed settings (a Motors current, a backlash, Language Turkish): every value survives the first
       boot (the 0xA6 block is rewritten once as 0xA7: `:XCL` rows and the LCD agree); power-cycle twice more.
-- [ ] `:XCN#` gives the row count of the build: `48#` on v0.19 (39 on v0.13, 35 before the backlash rows); retired rows
+- [ ] `:XCN#` gives the row count of the build: `50#` on v0.20 (`48#` on v0.19, 39 on v0.13, 35 before the backlash rows); retired rows
       keep their id and stay listed.
 - [ ] Over a board with saved settings (since Round 10): every old row survives; the new rows show the build's defaults
       (Settings > Motors > RA/DEC limits, Settings > System).
@@ -213,7 +295,7 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
 
 - [ ] First run: join `OAFE-Link`, open `http://192.168.4.1` and `http://oafe.local`; a new AP password restarts the AP
       and the phone must rejoin.
-- [ ] Every route answers on a phone: `/`, `/update`, `/api/info`, `/api/wifi`, `/api/sd`, `/manifest.json`,
+- [ ] Every route answers on a phone: `/`, `/update`, `/api/info`, `/api/mount`, `/api/wifi`, `/api/sd`, `/manifest.json`,
       `/icon-180.png`.
 - [ ] `:GVP#` over the WebSocket and over :4030 (`nc`) at the same time.
 - [ ] Drive over the Link: `:XU#`, `:XCN#`, `:XCL`, `:XCS`.
@@ -226,6 +308,27 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
 - [ ] Phone connections: handshakes and TIME_WAIT pcbs at page entry; push rate; STOP latency while guiding with the
       Camera page open; Safari/Firefox binary frames and MJPEG close.
 - [ ] Sockets: free heap and the 5 httpd sockets with the live view, a download and a WebSocket open at once.
+- Network stalls (60 s bursts; USB console, `docs/wiki/Advanced-Usage.md`): the Link answers pings 0.5-1.9 s late in ~20 s
+  bursts on an exact 60 s period while the loop task stays responsive (console replies ~55 ms).
+  - [ ] Link on the bench, PC on its WiFi, phone pages closed. Run `status` and `wifi`: note the station and access
+        point addresses, the channel, the station RSSI, the **power-save mode** and the `ws` line (clients, kicks by
+        outbox and silence, refused).
+  - [ ] With the camera on: 130 s of pings 0.5 s apart from the PC (`ping -c 260 -i 0.5 <ip>` on Linux or macOS;
+        Windows `ping` cannot go faster than 1 s, so there `ping -n 130 <ip>`, which still shows 20 s bursts); note the
+        slow replies and when they start.
+  - [ ] `cam off` (the console prints `cam: off by console`; `status` still shows the Link, the Camera page says the camera
+        is off), then the same 130 s of pings. Then `cam on` (`cam: on by console`) and check the camera comes back.
+  - [ ] `cam off` during an autofocus run or an imaging session is refused with its reason (`cam off: refused: ...`); the
+        camera and the run go on. `cam off` then `cam on` leaves no session, guide loop or dark run stuck as queued.
+  - [ ] Mount bar through a stall (v0.20): one phone on Status, mount tracking. During a ping burst (a 1-2 s stall) the
+        bar keeps `TRACKING`, its action turns to STOP and back without `NOT CONNECTED` / `NO REPLY` flashes; a tap in
+        that time stops (tracking ends, no start). The page sends no `:XU#`/`:GR#`/`:GD#` of its own (the `mnt` push;
+        Stellarium's polls are its own). `:XNF` goes about once a second with the focus idle and 4/s while it moves or
+        after an LCD Focus click. After an idle hour with that one phone, `status`'s `ws` line shows no kicks.
+  - [ ] Read the outcome: the bursts **gone with the camera off** = camera DMA or PSRAM traffic (next: lower the frame
+        rate or size, or deinitialise the camera when idle); **unchanged** = the radio or driver side (next suspects: the
+        WiFi power-save mode in `status`, then the router's rekey or broadcast interval, and the channel). `ws` kicks
+        during the run point at a client, not the radio. Record the numbers in BACKLOG.
 - [ ] Every page (since v0.11): GO M31 then SYNC; the hold pad with release and with the WiFi dropped mid-hold; the
       automatic clock (SNTP over a joined hotspot, or the phone); the GPS hop after Pages is enabled; catalog spot
       checks.
@@ -251,14 +354,12 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
         the sheet sits above the dock; the on-screen keyboard case (`--kb`).
   - [ ] VoiceOver/TalkBack read name + value + listbox; Escape and the back gesture; a poll that changes the value while
         the sheet is open.
-- Align tab (S5, since v0.19), with a real Link:
-  - [ ] The five cards open one at a time (`<details name>`, the `toggle` fallback on an older browser).
-  - [ ] Easy start's live view stops when its card closes, another opens or a solve/polar job holds the camera, and
-        comes back after it.
-  - [ ] Correct AZ, Automatic (round k of n, Cancel, `diverging`), the polarFix toggle and its drift line.
+- Adjust > Align (v0.20, was the Align tab), with a real Link:
+  - [ ] The Step · Hold · Align tabs: a held pad button stops when switching to Align or leaving the page; the speed bar
+        hides on Align; Go home and Set home for all under every tab.
   - [ ] Start guiding under a running session guides from the session's frames (no `busy`, one correction per frame);
         with no session it guides from Guide from.
-  - [ ] Home > Refine by solving; the Files link on Camera and on Settings > SD card.
+  - [ ] The polarFix toggle and its drift line; the Files link on Camera and on Settings > SD card.
   - [ ] German tab label "Abgleich": ask a native speaker (it clips less than "Ausrichten" at 360 px, but may not be the
         word).
 - UI audit:
@@ -271,7 +372,7 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
 - [ ] Hotspots: store a hotspot, the Link joins it within seconds without a reboot, and again after a reboot.
 - [ ] Saved hotspots: add three, the Link joins the first one it sees; move up, remove; a 6th is refused; the old single
       hotspot shows as entry 1 after the upgrade; Own WiFi Off refuses removing the last.
-- Own WiFi On (default):
+- Own WiFi On (set on the LCD; Auto is the default since v0.20, a fresh or reset board loads it):
   - [ ] Save a phone hotspot, keep the phone off the access point: the Link joins within ~1 min (strongest, -80 dBm or
         better). With a phone on the access point no scans run.
   - [ ] Both interfaces serve `oafe.local`, the page and :4030.
@@ -289,6 +390,72 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
         middle of a ~10 s try is still cut).
   - [ ] STOP latency from a phone on the Auto fallback AP during a scan (a scan takes ~100 ms per channel; each failed
         try pulls the AP off-channel up to 10 s; estimate 0.2-1 s from the TCP retransmit).
+
+## Network stalls
+
+The bench showed ping bursts of 0.5-2 s stalls and a few percent loss, ~20 s long on an exact 60 s period, joined to the
+home router (design of round v0.20, section 1). Ruled out already: the camera (`cam off`), loop starvation, the Link's
+own WiFi logic, power save, the router for other devices. These four tests say which side of the radio path it is.
+Run them in order; each takes 5 min. Link console: `.venv/Scripts/python.exe tools/oafe_console.py` over the Link's USB
+COM port (the camera module's Mini-360 disconnected, see the wiki's Advanced Usage). `<link-ip>` is the Link's address
+as `status` prints it (`net     station ...`); keep the mount idle and no phone page open during a run.
+
+PowerShell on the PC, one run (`<link-ip>` and the file name change per test; Windows ping sends one echo a second):
+
+```powershell
+$f = "stall-1.txt"   # stall-2.txt, stall-3.txt, ...
+ping.exe -n 300 -w 1000 <link-ip> | ForEach-Object { if ($_ -match 'time|timed out|unreachable|failed') { "{0:HH:mm:ss} {1}" -f (Get-Date), $_ } } | Tee-Object -FilePath $f
+$t   = Get-Content $f
+$ms  = $t | Select-String 'time[=<](\d+)ms' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value }
+"lost {0} of 300, max {1} ms, over 200 ms: {2}" -f ($t | Select-String 'timed out|unreachable|failed').Count, ($ms | Measure-Object -Maximum).Maximum, ($ms | Where-Object { $_ -gt 200 }).Count
+```
+
+A clean run is 0-1 lost, nothing over ~100 ms. A stalled run shows bursts of timeouts and slow replies about 60 s
+apart in the time-stamped file. The reference (home router, PC on it): 3-7 lost of 130 s, max ~2.3 s.
+
+1. **Link's own access point.** On the Link set Own WiFi On (LCD) and make sure `wifi` says `not joined` (switch the
+   router's WiFi off or move to a place where no saved network is in range), so only the access point path runs. Join
+   the PC to `OAFE-Link` (password `oafe12345`, unless changed) and run the ping against `192.168.4.1`.
+   - [ ] Stalls here: the Link or its ESP32 radio side (driver, lwIP, antenna), not the router. Go to test 4.
+   - [ ] None: the Link's radio and the PC's WiFi card are fine; the problem is in the station path (router) or its
+         ARP/DHCP handling. Go to tests 2 and 3.
+2. **Phone hotspot instead of the router.** Save the phone's hotspot on the Link (phone page, WiFi; remove or move down
+   the home network), `wifi` shows `joined <hotspot>`. Join the PC to the same hotspot, read the Link's address from
+   `status` and ping it.
+   - [ ] No reply at all: the hotspot isolates clients, the test is void (try another phone).
+   - [ ] Stalls gone: the home router (group-key rekey, broadcast or multicast interval, its client table).
+   - [ ] Stalls still there on a different network: the Link's station side (driver or lwIP), same as test 1.
+3. **Static ARP entry.** Back on the home router with the stalls reproduced, put the Link's address in the PC's ARP
+   table by hand. In an **administrator** PowerShell:
+
+   ```powershell
+   Get-NetNeighbor -IPAddress <link-ip>                      # State and LinkLayerAddress (the Link's MAC, aa-bb-cc-dd-ee-ff)
+   Get-NetIPInterface -AddressFamily IPv4                    # the PC WiFi adapter's name, e.g. Wi-Fi
+   netsh interface ipv4 add neighbors "Wi-Fi" <link-ip> aa-bb-cc-dd-ee-ff
+   Get-NetNeighbor -IPAddress <link-ip>                      # State must read Permanent
+   # ... run the 5 min ping ...
+   netsh interface ipv4 delete neighbors "Wi-Fi" <link-ip>   # remove it afterwards (a reboot or reconnect also clears it)
+   ```
+
+   Keep the Link's address fixed for the run (a DHCP reservation, or check `status` first).
+   - [ ] Stalls gone: ARP resolution (the Link answers ARP requests late or not at all, or the PC's entry goes stale
+         and re-probes near the burst). Run `Get-NetNeighbor -IPAddress <link-ip>` in a loop during an unmodified run to
+         see the state change, and look at the router's ARP/DHCP lease handling.
+   - [ ] Unchanged: not ARP; the frames themselves are lost or delayed (driver or air).
+4. **Link facts across a burst.** The Link console has no WiFi driver counters line: espressif32 8.0.0 only has
+   `esp_wifi_statis_dump`, which prints many lines to the IDF log (not to the console), and lwIP's own statistics are
+   compiled out (`CONFIG_LWIP_STATS` is not set). So read the existing facts: in the Link console run `status` just
+   before a run, again within a few seconds of a burst starting (watch the ping window), and again after it ends. Note
+   the `wifi` line (joined or not, access point up or down), the `net` line (station address, channel, `rssi`, power
+   save), the `ws` kicks and the free internal RAM. The Link logs no WiFi joins or drops, so a re-association shows only
+   as `not joined` or a changed station address.
+   - [ ] `not joined`, or a new station address, at a burst: the Link re-associates or renews its lease on the 60 s
+         period; look at the router's lease time and group-key interval.
+   - [ ] `rssi` falls or the channel changes at the bursts: the air (a neighbour network, the router's auto channel).
+   - [ ] Everything flat and the console answers throughout: the radio driver's queue is the candidate; the next bench
+         build adds `esp_wifi_statis_dump(WIFI_STATIS_ALL)` to the USB log.
+
+Write the four results (lost, max ms, the verdict) in the ledger or `BACKLOG.md`; the point is which side to fix.
 
 ## Link and Drive updates
 
@@ -382,7 +549,7 @@ Both good update paths must pass before the rig goes out.
       splitting the RAW block: free the session's card buffer before the live view comes back (the stack then takes its
       own).
 - Create dark frames (S6, since v0.19), real card and camera:
-  - [ ] The default 12 pairs back to back (about 88 min estimated): compare `session.txt` with the constants of
+  - [ ] The default 15 pairs of 20 frames back to back (about 3 h 20 min estimated): compare `session.txt` with the constants of
         `darkPairSeconds` (init 5 s, write 3 s/frame, stack 60 s; the 60 s settle is real).
   - [ ] One "Lens cap on?" confirm, the GB shown matching the RAW folders on the card (frames x pairs x 9.8 MB).
   - [ ] Cancel in each state (exposing, stacking, between pairs, during the busy retry) keeps the finished masters and
@@ -412,22 +579,39 @@ Both good update paths must pass before the rig goes out.
         solves.
   - [ ] Parity; the vignetting mask radius `kSolveMaskPx`; ESP32 solve times (first solve slower, then a few seconds
         with the stored scale).
-  - [ ] Sync, and Solve + GoTo again landing on the target.
+  - [ ] **Solve and sync here** (v0.20): the solve, then the Sync; a GoTo afterwards lands closer.
+  - [ ] **Auto exposure** (no exposure or gain typed): the log's `solve: RAW ... s gain x.. : n stars, p % clipped` lines,
+        how many frames it takes on a dark sky, in twilight and near the Moon; the exposure the next solve starts from.
   - [ ] "Too few stars" fields: how often Tycho-2 is too thin.
-- Easy start:
-  - [ ] Under the sky: the pick's weights (`app/align.js` `rank`) are a first guess; Easy start's Solve & Sync
-        (`/api/cam/solve`) has never run under a sky.
+- Test on a bright star (Adjust > Align):
+  - [ ] Under the sky: the pick's weights (`app/align.js` `rank`) are a first guess.
 - Polar alignment (Link side S4a; page controls in [Link core and phones](#link-core-and-phones)):
-  - [ ] The **`:MAZ` sign** (`kMazRightSign`): Correct AZ once, the AZ error must shrink, else flip the constant.
+  - [ ] The **`:MAZ` sign** (`kMazRightSign`): in the automatic loop's first round the AZ part of the error must shrink (the
+        per-round error in the stage list), else flip the constant.
   - [ ] The **`:MAZ` unit**: AZ-axis arcmin divided by cos lat. If the Drive's AZ calibration already counts sky arcmin it
         overshoots by 1/cos lat, which the loop shows as oscillation or divergence at high latitude.
-  - [ ] The `:MAL` sign for Correct ALT.
-  - [ ] A 60 deg turn; the arcmin error against a drift check; the hints (raise/lower, left/right) against the knobs.
+  - [ ] The `:MAL` sign: the ALT part of the error must shrink round after round, else flip it.
+  - [ ] A 60 deg turn; the arcmin error against a drift check; the direction of the ALT and AZ turns against the knobs.
   - [ ] `:XU#` returns to Tracking after `:MAL`/`:MAZ` and `:MXr` (the Link fails `stopped` and writes `:Q#` if tracking
         reads off twice).
   - [ ] The automatic loop end to end: rounds, convergence, `diverging`, STOP from the phone and from the LCD mid-round.
+- Automatic alignment (v0.20, Adjust > Align, under the sky, northern site, home set at the marks):
+  - [ ] Readiness: each item crossed then ticked (clock and stored-site one taps, home, `stars.bin`, camera); the button
+        locked until all are ticked. The optics advice names the 12.5 mm preset (about 1°, 1.4"/px).
+  - [ ] Autofocus stage at the pole: Auto range and step (log `af: a..b step s`); a "no star in the centre" ending goes on
+        with the focus kept.
+  - [ ] The whole run: solve at home, RA 60° turn, the ALT/AZ rounds to under 3', then Go home (the mount tracks at home
+        afterwards), DEC 20° off the pole **on the side `:XHS` takes** (no `homeside`; if it says `homeside`, the DEC
+        sign in `turnDec` is wrong), the solve and `:XHS` taken (the home shift shown, a few tenths of a degree), Go home.
+  - [ ] STOP mid-run from the phone's bar (it shows STOP for the whole run), from the LCD and from Stellarium, at each
+        stage: the move halts, the stage shows the reason, nothing moves after it.
+  - [ ] Lock the phone mid-run: the run ends within about 15 s (`solve: nobody read the status` in the log) and the move
+        going halts at once (`:Q#`). A second phone with Align open does not keep it going.
+  - [ ] LCD STOP between moves (during a solve of the loop, of the true home, right after a Go home): the run ends
+        "the mount stopped tracking" at the next move, which never goes out.
+  - [ ] Test on a bright star: the GoTo lands within a few arc-minutes; Solve and sync here takes it out.
   - [ ] The AZ skip note (`AZ_STEPPER_SPEED`, v0.11.0 bench).
-  - [ ] **LCD STOP gap**: an LCD STOP during Correct ALT/AZ or the polar RA turn started from idle is missed (`:XU#` reads
+  - [ ] **LCD STOP gap**: an LCD STOP during the loop's ALT/AZ correction or the polar RA turn started from idle is missed (`:XU#` reads
         idle either way; the loop and the guide nudge need tracking and see it). Confirm; the fix is the STOP counter in
         BACKLOG Later.
 - Drift correction (S4a), over a night with `polarFix` on:
@@ -452,15 +636,17 @@ Both good update paths must pass before the rig goes out.
         decMode both directions: the DEC graph settles without the long dead time after each reversal. The calibration
         measures at most 5000 ms (about 38", 20 DEC steps): a reading at that ceiling means more; then the guide pulses
         get at most maxMs per reversal and North/South-only decMode is the better cure.
-- Set home from solve (S2, since v0.19), under the sky:
-  - [ ] Set home at the marks, Go home, tracking on, DEC 15-30 deg off home with N on the pad, fine polar alignment
-        first, Solve, Set home from solve: shifts plausible, a GoTo lands better, the RA limit / flip points moved by the
-        RA shift (e.g. `:MXr` to the ring end stops where expected).
-  - [ ] Repeat after idling a few minutes (the drift term); with the DEC on both sides (the wrong side answers the hint
-        and moves nothing); and idle (answers "start tracking first").
+- Set home from solve (`:XHS`, with `:XHC` as its dry run, since v0.19; since v0.20 only the automatic alignment's true-home stage sends it,
+  there is no button), under the sky:
+  - [ ] Set home at the marks, tracking on, run the automatic alignment: at the true-home stage (DEC 20 deg off the pole,
+        the solve, `:XHS`) the shifts are plausible, a GoTo lands better afterwards, the RA limit / flip points moved by
+        the RA shift (e.g. `:MXr` to the ring end stops where expected).
+  - [ ] Repeat the run after idling a few minutes (the drift term). By hand over TCP :4030: `:XHC` on the wrong DEC side
+        answers the hint and moves nothing; with the mount idle it answers "start tracking first" (the readiness row
+        keeps the button locked then).
   - [ ] `Mount::homeFromSolve` re-bases the RA counter while the TRK stepper runs (`setHomeAxis(0)` stops and restarts
         tracking first): watch for a tracking glitch.
-  - [ ] A v0.18 Drive does not answer `:XHC`: one ~10 s queue wait per solve, then no button.
+  - [ ] A v0.18 Drive does not answer `:XHS`: one ~10 s queue wait, then the true-home stage fails.
 - Optics presets:
   - [ ] After flashing over v0.13.0: Settings > Optics shows the old telescope and lists (the 1x Barlow entry gone) and
         one preset, the eyepiece / Barlow selected before, in use, with the same "/px as before (solve log still

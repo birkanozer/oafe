@@ -224,7 +224,7 @@ TEST(XnTest, UiPollTimingAndBackoff)
     EXPECT_EQ(p.nextUi(t + cfg::kXuBackoffMs, buf, sizeof(buf)), 4u);
     // An answer resets the count.
     p.uiUnanswered(t);
-    p.uiAnswered();
+    p.uiAnswered(false, t);
     p.uiUnanswered(t);
     p.uiUnanswered(t);
     EXPECT_EQ(p.nextUi(t + cfg::kXuBackoffMs + cfg::kXuPollMs, buf, sizeof(buf)), 4u);
@@ -251,4 +251,26 @@ TEST(XnTest, UiNowSendsAtOnce)
     EXPECT_EQ(p.nextUi(200 + cfg::kXuPollMs, buf, sizeof(buf)), 0u);  // backing off
     p.uiNow();
     EXPECT_EQ(p.nextUi(200 + cfg::kXuPollMs, buf, sizeof(buf)), 4u);
+}
+
+// RA and DEC for the mnt push: :GR# then :GD# after an answered :XU# while a page subscribes (a deaf Drive or the :XU#
+// backoff sends none), at most once per poll period (a uiNow burst adds no pairs).
+TEST(XnTest, PosFollowsAnsweredUi)
+{
+    XnPoller p;
+    char buf[8];
+    EXPECT_EQ(p.nextPos(buf, sizeof(buf)), 0u);  // no :XU# answer yet
+    p.uiAnswered(false, 1000);
+    EXPECT_EQ(p.nextPos(buf, sizeof(buf)), 0u);  // nobody subscribed
+    p.uiAnswered(true, 2000);
+    EXPECT_EQ(p.nextPos(buf, 3), 0u);  // tiny buffer: nothing, still due
+    ASSERT_EQ(p.nextPos(buf, sizeof(buf)), 4u);
+    EXPECT_STREQ(buf, ":GR#");
+    ASSERT_EQ(p.nextPos(buf, sizeof(buf)), 4u);
+    EXPECT_STREQ(buf, ":GD#");
+    EXPECT_EQ(p.nextPos(buf, sizeof(buf)), 0u);
+    p.uiAnswered(true, 2100);  // an extra :XU# (uiNow) inside the period
+    EXPECT_EQ(p.nextPos(buf, sizeof(buf)), 0u);
+    p.uiAnswered(true, 2000 + cfg::kXuPollMs - 100);  // the next poll, early by a little
+    EXPECT_EQ(p.nextPos(buf, sizeof(buf)), 4u);
 }

@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "BridgeConfig.hpp"
 #include "core/Arbiter.hpp"
 #include "core/FocusApi.hpp"
 #include "core/FocusStepper.hpp"
@@ -88,6 +89,11 @@ struct FakeFocus : FocusPort
     void setRate(int r) override { calls.push_back("rate " + std::to_string(r)); }
     void setPosition(int32_t p) override { calls.push_back("set " + std::to_string(p)); }
     void setBacklash(int32_t n) override { calls.push_back("bl " + std::to_string(n)); }
+    void setScale(const FocusScale &x) override
+    {
+        s.scale = x;
+        calls.push_back("scale " + std::to_string(x.turnSteps) + " " + std::to_string(x.gearX100) + " " + std::to_string(x.mmX100));
+    }
     FocusState state() override { return s; }
 };
 
@@ -444,6 +450,25 @@ TEST(FocusLxTest, FirmwareQuirks)
     EXPECT_EQ(f.calls, (Calls{"run -1", "run -1", "by 0", "by 2147483647"}));
 }
 
+// v0.20 :XCM3,<um>,<rate># (move the focus by micrometres): the Link answers it with its own steps per mm; other axes go
+// to the Drive; a malformed one is refused here ("0#"), as the Drive's parser would.
+TEST(FocusLxTest, MoveByMicrometres)
+{
+    FakeFocus f;
+    EXPECT_EQ(lx(f, ":XCM3,1000,2#").second, "1#");  // 1 mm = 819.2 -> 819 half steps, Find
+    EXPECT_EQ(lx(f, ":XCM3,-100,0#").second, "1#");
+    f.s.scale = FocusScale{2048, 400, 2000};  // 409.6 per mm
+    EXPECT_EQ(lx(f, ":XCM3,5000,3#").second, "1#");
+    EXPECT_EQ(f.calls, (Calls{"rate 3", "by 819", "rate 1", "by -82", "rate 4", "by 2048"}));
+    f.calls.clear();
+    for (const char *bad : {":XCM3#", ":XCM3,#", ":XCM3,0,1#", ":XCM3,5,4#", ":XCM3,1234567,1#", ":XCM3,5,1,#", ":XCM3,5x,1#",
+                            ":XCM3,+5,1#", ":XCM3,5,#"})
+        EXPECT_EQ(lx(f, bad).second, "0#") << bad;
+    EXPECT_TRUE(f.calls.empty());
+    for (const char *other : {":XCM0,5,1#", ":XCM4,-60,3#", ":XCI3#", ":XCM#"})
+        EXPECT_EQ(lx(f, other).first, -1) << other;
+}
+
 TEST(FocusLxTest, NotFocus)
 {
     FakeFocus f;
@@ -460,8 +485,22 @@ TEST(FocusApiTest, StatusJson)
 {
     char out[128];
     ASSERT_TRUE(focusStatusJson({1200, 1500, true, 100000, 35}, out, sizeof(out)));
-    EXPECT_STREQ(out, R"({"pos":1200,"moving":true,"target":1500,"max":100000,"backlash":35})");
+    EXPECT_STREQ(out, R"({"pos":1200,"moving":true,"target":1500,"max":100000,"backlash":35,"turnSteps":4096,"gear":4.00,)"
+                      R"("mmTurn":20.00,"perMm":819.2})");
     EXPECT_FALSE(focusStatusJson({1200, 1500, true, 100000}, out, 20));
+    FocusState w{100000, 100000, false, 100000, 2000, {100000, 100000, 1}};  // the widest body fits the routes' 192
+    char big[192];
+    ASSERT_TRUE(focusStatusJson(w, big, sizeof(big)));
+    EXPECT_NE(std::strstr(big, R"("gear":1000.00,"mmTurn":0.01,"perMm":999999.9})"), nullptr) << big;
+}
+
+// v0.20 focus mm: half steps per motor turn * gear / drawtube mm per knob turn, * 10; 819.2 by default.
+TEST(FocusApiTest, StepsPerMm)
+{
+    EXPECT_EQ(focusPerMmX10(FocusScale{}), 8192);
+    EXPECT_EQ(focusPerMmX10(FocusScale{4096, 350, 1885}), 7605);  // 4096 * 3.5 / 18.85 = 760.5
+    EXPECT_EQ(focusPerMmX10(FocusScale{100000, 100000, 1}), 9999999);  // clamped: :XNP takes seven digits
+    EXPECT_EQ(focusPerMmX10(FocusScale{1, 1, 100000}), 1);  // never 0
 }
 
 TEST(FocusApiTest, ParsesOneOrder)
@@ -477,6 +516,29 @@ TEST(FocusApiTest, ParsesOneOrder)
     EXPECT_EQ(p(R"({"backlash":60})").op, FocusOp::Backlash);
     EXPECT_EQ(p(R"({"backlash":60})").value, 60);
     EXPECT_EQ(p(R"({"backlash":0})").op, FocusOp::Backlash);
+}
+
+TEST(FocusApiTest, ParsesTheScaleFields)
+{
+    auto p = [](const char *b) { return parseFocusPost(b, std::strlen(b)); };
+    FocusRequest r = p(R"({"turnSteps":2048})");
+    EXPECT_EQ(r.op, FocusOp::Scale);
+    EXPECT_EQ(r.turnSteps, 2048);
+    EXPECT_EQ(r.gearX100, -1);  // unchanged
+    EXPECT_EQ(r.mmX100, -1);
+    r = p(R"({"gear":3.5,"mmTurn":18.85})");
+    EXPECT_EQ(r.op, FocusOp::Scale);
+    EXPECT_EQ(r.turnSteps, -1);
+    EXPECT_EQ(r.gearX100, 350);
+    EXPECT_EQ(r.mmX100, 1885);
+    r = p(R"({"turnSteps":4096,"gear":4,"mmTurn":20})");
+    EXPECT_EQ(r.gearX100, 400);
+    EXPECT_EQ(r.mmX100, 2000);
+    auto bad = [&](const char *b) { return p(b).op == FocusOp::Bad; };
+    for (const char *b : {R"({"turnSteps":0})", R"({"turnSteps":100001})", R"({"turnSteps":4.5})", R"({"gear":0})",
+                          R"({"gear":0.001})", R"({"gear":1000.01})", R"({"mmTurn":-20})", R"({"mmTurn":"20"})",
+                          R"({"gear":4,"move":5})", R"({"mmTurn":20,"zero":true})"})
+        EXPECT_TRUE(bad(b)) << b;
 }
 
 TEST(FocusApiTest, RefusesBadBodies)
@@ -507,6 +569,11 @@ TEST(FocusApiTest, Apply)
     applyFocus({FocusOp::Backlash, 25}, f);
     applyFocus({FocusOp::Bad, 0}, f);
     EXPECT_EQ(f.calls, (Calls{"by 7", "to 9", "stop", "set 0", "bl 25"}));
+    f.calls.clear();
+    FocusRequest r{FocusOp::Scale, 0};
+    r.gearX100 = 350;  // the others stay as they are
+    applyFocus(r, f);
+    EXPECT_EQ(f.calls, (Calls{"scale 4096 350 2000"}));
 }
 
 TEST(JsonLiteTest, IntAndBool)
@@ -564,26 +631,56 @@ TEST(XnfTest, Parse)
 
 TEST(XnfTest, PollPeriodAndBackoff)
 {
+    // The motor moves: the fast period.
+    XnPoller p;
+    char buf[40];
+    EXPECT_GT(p.nextFocus(1, true, 1000, buf, sizeof(buf)), 0u);
+    EXPECT_EQ(p.nextFocus(1, true, 1100, buf, sizeof(buf)), 0u);
+    EXPECT_GT(p.nextFocus(1, true, 1250, buf, sizeof(buf)), 0u);
+    p.focusUnanswered(1260);  // one or two misses: the poll keeps its period
+    EXPECT_GT(p.nextFocus(1, true, 1500, buf, sizeof(buf)), 0u);
+    p.focusUnanswered(1510);
+    p.focusAnswered(false, 1515);  // a reply resets the count
+    p.focusUnanswered(1520);
+    p.focusUnanswered(1530);
+    EXPECT_GT(p.nextFocus(1, true, 1750, buf, sizeof(buf)), 0u);
+    p.focusUnanswered(1760);  // the third in a row backs off
+    EXPECT_EQ(p.nextFocus(1, true, 2000, buf, sizeof(buf)), 0u);
+    EXPECT_EQ(p.nextFocus(1, true, 31759, buf, sizeof(buf)), 0u);
+    EXPECT_GT(p.nextFocus(1, true, 31760, buf, sizeof(buf)), 0u);
+    EXPECT_EQ(p.nextFocus(1, true, 31860, buf, sizeof(buf)), 0u);  // back to the normal period
+    EXPECT_GT(p.nextFocus(1, true, 32010, buf, sizeof(buf)), 0u);
+    p.focusUnanswered(32020);  // the count started over after the backoff
+    EXPECT_GT(p.nextFocus(1, true, 32260, buf, sizeof(buf)), 0u);
+}
+
+// Idle the poll is slow; it is fast while the motor moves (decided at each call: a run that starts just after an idle
+// poll is reported at the fast period) and for kXnFocusBusyMs after a reply that carried an order (S, Z, a move).
+TEST(XnfTest, IdleSlowBusyFast)
+{
     XnPoller p;
     char buf[40];
     EXPECT_GT(p.nextFocus(1, false, 1000, buf, sizeof(buf)), 0u);
-    EXPECT_EQ(p.nextFocus(1, false, 1100, buf, sizeof(buf)), 0u);
-    EXPECT_GT(p.nextFocus(1, false, 1250, buf, sizeof(buf)), 0u);
-    p.focusUnanswered(1260);  // one or two misses: the poll keeps its period
-    EXPECT_GT(p.nextFocus(1, false, 1500, buf, sizeof(buf)), 0u);
-    p.focusUnanswered(1510);
-    p.focusAnswered();  // a reply resets the count
-    p.focusUnanswered(1520);
-    p.focusUnanswered(1530);
-    EXPECT_GT(p.nextFocus(1, false, 1750, buf, sizeof(buf)), 0u);
-    p.focusUnanswered(1760);  // the third in a row backs off
-    EXPECT_EQ(p.nextFocus(1, false, 2000, buf, sizeof(buf)), 0u);
-    EXPECT_EQ(p.nextFocus(1, false, 31759, buf, sizeof(buf)), 0u);
-    EXPECT_GT(p.nextFocus(1, false, 31760, buf, sizeof(buf)), 0u);
-    EXPECT_EQ(p.nextFocus(1, false, 31860, buf, sizeof(buf)), 0u);  // back to the normal period
-    EXPECT_GT(p.nextFocus(1, false, 32010, buf, sizeof(buf)), 0u);
-    p.focusUnanswered(32020);  // the count started over after the backoff
-    EXPECT_GT(p.nextFocus(1, false, 32260, buf, sizeof(buf)), 0u);
+    EXPECT_EQ(p.nextFocus(1, false, 1000 + cfg::kXnFocusPollMs, buf, sizeof(buf)), 0u);
+    EXPECT_EQ(p.nextFocus(1, false, 1000 + cfg::kXnFocusIdleMs - 1, buf, sizeof(buf)), 0u);
+    EXPECT_GT(p.nextFocus(1, false, 1000 + cfg::kXnFocusIdleMs, buf, sizeof(buf)), 0u);  // 2000
+    EXPECT_EQ(p.nextFocus(1, true, 2100, buf, sizeof(buf)), 0u);  // the motor started 100 ms after an idle poll
+    EXPECT_GT(p.nextFocus(1, true, 2250, buf, sizeof(buf)), 0u);
+    EXPECT_GT(p.nextFocus(1, true, 2500, buf, sizeof(buf)), 0u);
+    EXPECT_EQ(p.nextFocus(1, false, 2700, buf, sizeof(buf)), 0u);
+    EXPECT_GT(p.nextFocus(1, false, 2750, buf, sizeof(buf)), 0u);  // stopped: the m=0 goes out at the fast period
+    EXPECT_EQ(p.nextFocus(1, false, 3000, buf, sizeof(buf)), 0u);  // then slow again
+    EXPECT_GT(p.nextFocus(1, false, 3750, buf, sizeof(buf)), 0u);
+    p.focusAnswered(true, 3760);  // the LCD sent an order
+    uint32_t t = 4000;
+    for (; t - 3760 < cfg::kXnFocusBusyMs; t += cfg::kXnFocusPollMs)
+    {
+        EXPECT_GT(p.nextFocus(1, false, t, buf, sizeof(buf)), 0u) << t;
+        p.focusAnswered(false, t + 10);  // a plain "0#" does not end the fast time early
+    }
+    const uint32_t last = t - cfg::kXnFocusPollMs;
+    EXPECT_EQ(p.nextFocus(1, false, t, buf, sizeof(buf)), 0u);  // the order is old now: slow
+    EXPECT_GT(p.nextFocus(1, false, last + cfg::kXnFocusIdleMs, buf, sizeof(buf)), 0u);
 }
 
 // ================================================================ arbiter + local responder

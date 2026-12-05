@@ -25,11 +25,6 @@ __attribute__((format(printf, 4, 5))) bool append(char *out, size_t n, size_t &l
     return true;
 }
 
-bool axisFitted(const MountSnapshot &m, uint8_t a)
-{
-    return a < 2 || (a == 2 && m.hasAz) || (a == 3 && m.hasFocus) || (a == 4 && m.hasAlt);
-}
-
 bool axisFault(const MountSnapshot &m, uint8_t a)
 {
     switch (a)
@@ -49,6 +44,33 @@ bool axisFault(const MountSnapshot &m, uint8_t a)
 
 }  // namespace
 
+bool axisFitted(const MountSnapshot &m, uint8_t a)
+{
+    return a < 2 || (a == 2 && m.hasAz) || (a == 3 && m.hasFocus) || (a == 4 && m.hasAlt);
+}
+
+bool homeReady(const MountSnapshot &m)
+{
+    for (uint8_t a = 0; a < 5; ++a)
+        if (axisFitted(m, a) && !(m.homeSet & (1u << a)))
+            return false;
+    return true;
+}
+
+SetupLock setupLock(const MountSnapshot &m)
+{
+    if (!m.dateSet || !m.timeSet)
+        return SetupLock::Clock;
+    if (!m.siteSet)
+        return SetupLock::Site;
+    return homeReady(m) ? SetupLock::None : SetupLock::Home;
+}
+
+bool setHomeAllowed(const MountSnapshot &m, int axis)
+{
+    return m.state == MountState::Idle && (axis == -1 || (axis >= 0 && axis < 5 && axisFitted(m, static_cast<uint8_t>(axis))));
+}
+
 TargetCheck gotoTargetCheck(const MountSnapshot &m, int32_t raSec, int32_t decArcSec, int minAltDeg)
 {
     const CalendarDate utc = localToUtcDate({m.year, m.month, m.day}, m.localSeconds, m.utcOffsetHours);
@@ -61,8 +83,17 @@ GotoVerdict gotoVerdict(const MountSnapshot &m, int32_t raSec, int32_t decArcSec
 {
     if (m.faultCode != 0 || m.state == MountState::Fault)
         return GotoVerdict::Fault;
-    if (!m.dateSet || !m.timeSet)
-        return GotoVerdict::NoClock;
+    switch (setupLock(m))
+    {
+        case SetupLock::Clock:
+            return GotoVerdict::NoClock;
+        case SetupLock::Site:
+            return GotoVerdict::NoSite;
+        case SetupLock::Home:
+            return GotoVerdict::NoHome;
+        default:
+            break;
+    }
     switch (gotoTargetCheck(m, raSec, decArcSec, minAltDeg))
     {
         case TargetCheck::Ok:
@@ -80,20 +111,22 @@ size_t formatUiState(char *out, size_t n, const MountSnapshot &m, bool haveTarge
 {
     if (n == 0)
         return 0;
-    char faults[6], fitted[6];
+    char faults[6], fitted[6], home[6];
     for (uint8_t a = 0; a < 5; ++a)
     {
         faults[a] = axisFault(m, a) ? '1' : '0';
         fitted[a] = axisFitted(m, a) ? '1' : '0';
+        home[a] = !axisFitted(m, a) ? '-' : (m.homeSet & (1u << a)) ? '1' : '0';
     }
-    faults[5] = fitted[5] = '\0';
+    faults[5] = fitted[5] = home[5] = '\0';
     if (!haveTarget)
         tgtRa = tgtDec = 0;
     size_t len = 0;
     out[0] = '\0';
-    return append(out, n, len, "%u,%d,%d,%d,%d,%d,%u,%s,%s,%d,%ld,%ld,%d", static_cast<unsigned>(m.state), m.dateSet, m.timeSet,
-                  m.synced, m.rebooted, belowMinAlt, static_cast<unsigned>(m.faultCode), faults, fitted, haveTarget,
-                  static_cast<long>(tgtRa), static_cast<long>(tgtDec), m.unsaved)
+    return append(out, n, len, "%u,%d,%d,%d,%d,%d,%u,%s,%s,%d,%ld,%ld,%d,%u,%s,%d,%c", static_cast<unsigned>(m.state), m.dateSet,
+                  m.timeSet, m.synced, m.rebooted, belowMinAlt, static_cast<unsigned>(m.faultCode), faults, fitted, haveTarget,
+                  static_cast<long>(tgtRa), static_cast<long>(tgtDec), m.unsaved, static_cast<unsigned>(m.limitRefused), home,
+                  m.siteSet, "0csh"[static_cast<uint8_t>(setupLock(m))])
                ? len
                : 0;
 }

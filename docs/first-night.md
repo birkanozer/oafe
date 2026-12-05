@@ -1,6 +1,6 @@
-# First night (v0.13.0)
+# First night
 
-Nothing of v0.13.0 has run under a sky yet. Work through this in order; stop and note what failed rather than
+Nothing of the current beta has run under a sky yet. Work through this in order; stop and note what failed rather than
 pushing on. Details of each feature: the wiki ([docs/wiki/](wiki/Home.md), the same checklist in Onboarding); per-feature
 bench checks: [bench-test.md](bench-test.md).
 
@@ -11,22 +11,22 @@ bench checks: [bench-test.md](bench-test.md).
 - [ ] Charge the power bank (15 V PD) and the phone.
 - [ ] Phone hotspot with **mobile data** saved in the Link (Settings > Network): needed for the catalog build and the
       GitHub update check. Everything else works on `OAFE-Link` alone.
-- [ ] Link is on v0.13.0 (Settings > Update shows `0.13.0`).
+- [ ] Link is on the beta you are testing (Settings > Update shows its version).
 
 ## Set-up
 
 - [ ] Power the Drive and the Link (cable: 15 V, not USB; power the Drive off before plugging it).
-- [ ] Phone on `OAFE-Link`, open `http://oafe.local` (or `http://192.168.4.1`).
+- [ ] Phone on `OAFE-Link` (Own WiFi Auto: ~20 s after power-up with a hotspot saved, and none while the Link is on
+      that hotspot: put the phone on the hotspot then), open `http://oafe.local` (or `http://192.168.4.1`).
 - [ ] Settings > Setup: time (automatic from the phone) and site (GPS hop or typed).
 - [ ] Align the mount to the OAE marks by eye (RA counterweight down, DEC along the polar axis) and set home (LCD
-      Adjust > Set home all, or the phone's Align > Home > Set home all). Plate solving refines it: Solve & Sync for RA/DEC, polar
-      alignment for ALT/AZ, then Set home from solve for home itself (below, after polar alignment).
+      Adjust > Set home all, or the phone's Adjust > Set home for all). The automatic alignment (below) refines it: ALT/AZ with the
+      motors, then home itself from a plate solve.
 
-## Easy start (align)
+## A first star
 
-- [ ] Align > Easy start. Take one of the 3 offered bodies, GoTo, centre it on the cross (pad, or **Solve & Sync**
-      once the solver is trusted), SYNC.
-- [ ] Take the second body when offered; note the offset it shows (arc-minutes).
+- [ ] Point page: a bright star that is up, **GO**, centre it with Adjust > Hold (the pad), **SYNC** on the Point card.
+      Then a second star far away; note how far off it landed (arc-minutes).
 
 ## Focus
 
@@ -35,21 +35,19 @@ bench checks: [bench-test.md](bench-test.md).
 
 ## Plate solve test
 
-- [ ] Point at a star-rich field. Exposure 2-4 s, gain 8, **Solve**. Note the time, the scale (the Optics chip on Status / Camera shows the expected one: ~1.43"/px with the 12.5 mm; if it is off by a few %, **Use measured**),
-      the rotation and the fit error. "Too few stars": try a brighter field or a longer exposure.
-- [ ] **Sync**, then slew a little away and use **Solve + GoTo again**: it should land on the target.
+- [ ] Point at a star-rich field, Adjust > Align > **Solve and sync here** (exposure and gain empty = Auto). Note the time, the
+      exposure it chose, the scale (the Optics chip on Status / Camera shows the expected one: ~1.43"/px with the
+      12.5 mm; if it is off by a few %, **Use measured** under Camera and focus settings), the rotation and the fit
+      error. "Too few stars": try a brighter field.
 
-## Polar alignment
+## Automatic alignment
 
-- [ ] Align > Polar alignment. Point near the pole region. Turn 60 deg (Align > Advanced), Start. Read the ALT/AZ
-      error and its hints.
-- [ ] Turn the knobs, **Correct ALT** and **Correct AZ** once, then **Solve again**; repeat until both are a few arcmin.
-      Do not move DEC. Note whether Correct AZ made the AZ error smaller (if it grew, the `:MAZ` sign is wrong).
-- [ ] With tracking on, **Automatic**: note the rounds, the errors per round and how it ends (done / rounds /
-      diverging).
-- [ ] Then correct home itself (needs the fine polar alignment first: the polar error would land in the RA home):
-      Go home, tracking on, turn DEC 15-30° off home with N on the pad (RA stays at home), **Solve**, then **Set home
-      from solve** (Align > Solve & sync, or Home > Refine by solving). Note the shifts the confirm showed.
+- [ ] Home set at the OAE marks, tracking on, Adjust > **Align**: every readiness item ticked, the
+      suggested eyepiece in the focuser. **Start automatic alignment**.
+- [ ] Note each stage's value: the autofocus result, the first polar error, the rounds and the errors per round (did
+      the AZ error shrink after the first correction? If it grew, the `:MAZ` sign is wrong), how the loop ends (done /
+      rounds / diverging), the home shift of Set the true home, and that it ends tracking at home.
+- [ ] **Test on a bright star**: note the offset; **Solve and sync here** takes it out.
 
 ## Imaging
 
@@ -76,8 +74,8 @@ bench checks: [bench-test.md](bench-test.md).
 
 ## Darks last
 
-- [ ] Cap on the camera. Camera page > **Create dark frames**: confirm "Lens cap on?", let it run (about an hour and a
-      half for the default 12 pairs; **Cancel** keeps the pairs finished so far).
+- [ ] Cap on the camera. Camera page > **Create dark frames**: confirm "Lens cap on?", let it run (about 3 h 20 min
+      for the default 15 pairs of 20 frames; **Cancel** keeps the pairs finished so far).
 - [ ] Next light session with one of those exposures and gains should say it subtracted the master dark. A light
       session started with a pair that has none offers the dark first (now, later or skip).
 

@@ -84,7 +84,8 @@ class Arbiter
     // Drops c's queue. A jog direction whose :Me/:Mw/:Mn/:Ms# c was the last to send to the Robin (not stopped since by
     // :Qx#, :Qa# or :Q# from anyone) gets its :Qx# written at once, as a STOP; so does an axis whose manual slew
     // (:XSX/:XSY with a speed) c set last, as :Qe# (RA) or :Qn# (DEC); manual mode c armed last (:XSM1#) is left with
-    // :XSM0# (tracking back on if it was on before :XSM1#) unless another client still owns a manual slew; c's focus
+    // :XSM0# (tracking back on if it was on before :XSM1#) unless another client still owns a manual slew; an AZ/ALT hold
+    // run c started last (:XCR) gets :XSQ<id>#; c's focus
     // run is halted (responder, or :FQ# to the Robin without one). Every end of a client (disconnect, kick, ring
     // overflow) goes through here.
     void disconnect(ClientId c);
@@ -102,9 +103,11 @@ class Arbiter
     // Counts every STOP a client submits and every motion command (focus aside) a client's turn sends: the bridge's own
     // GoTos (core/PlaneTrack) end when it moves. The bridge's own commands and the stops drop() writes do not count.
     uint32_t interventions() const { return interventions_; }
-    // A client (not the bridge) submitted :SC, :SL or :SG since boot: the bridge leaves the Robin's clock alone
+    // A client (not the bridge) submitted :SC, :SL or :SG since boot (or since clearClientClock): the bridge leaves the Robin's clock alone
     // (core/ClockSync).
     bool clientClock() const { return clientClock_; }
+    // The Drive reset (ClockSync::observeXu): the clock commands of its old boot no longer count.
+    void clearClientClock() { clientClock_ = false; }
     // STOPs submitted so far (any client, any STOP form): the loop compares it to end the bridge's own runs (solve).
     uint32_t stops() const { return stops_; }
 
@@ -163,6 +166,12 @@ class Arbiter
     // firmware (a jog, :hF#, :hP#, :MXr/:MXd). Skipped, and handed over, while another client still owns a manual slew:
     // that client's end writes it.
     ClientId armer_ = 0;
+    // The client whose :XCR<id>... started an AZ (0) / ALT (1) hold run last, answered "1#" (0 = none, v0.20; a start still
+    // in flight counts for its own client through runCmd_): its end writes the silent
+    // :XSQ<id>#, which the Drive takes only while that axis still runs a hold run (a step move or :MAZ/:MAL since then is
+    // left alone). :XSQ<id># and :Q# from anyone clear it.
+    ClientId run_[2] = {};
+    uint8_t runCmd_  = 0;  // the command in flight is an :XCR of AZ (1) / ALT (2): finish() takes its owner on "1#"
     ClientId focusRun_ = 0;
     uint32_t motionMs_  = 0;  // last motion command sent
     uint32_t interventions_ = 0;

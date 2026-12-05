@@ -311,13 +311,13 @@ void begin()
     defaultIgnored = prefs.getBool(kIgnoreKey, false);
 }
 
-void loop(OwnWifi ownWifi, bool quiet, bool moving, bool apClients, bool idle)
+void loop(OwnWifi ownWifi, bool ownKnown, bool quiet, bool moving, bool apClients, bool idle)
 {
     own = ownWifi;
     const uint32_t now = millis();
     applyStored(now);
     const bool linked    = staOn && WiFi.status() == WL_CONNECTED;
-    const WifiAction act = policy.step(WifiInputs{haveNets, linked, ownWifi, !idle, now});
+    const WifiAction act = policy.step(WifiInputs{haveNets, linked, ownWifi, !idle, now, ownKnown});
     apply(act);
     if (staOn && act == WifiAction::None)  // one radio change per pass: a scan right after a mode change can fail
     {
@@ -392,6 +392,21 @@ const char *staSsid()
 int8_t staRssi()
 {
     return staIp() ? static_cast<int8_t>(WiFi.RSSI()) : 0;
+}
+
+uint8_t channel()
+{
+    uint8_t primary = 0;
+    wifi_second_chan_t second;
+    return esp_wifi_get_channel(&primary, &second) == ESP_OK ? primary : 0;
+}
+
+const char *powerSave()
+{
+    wifi_ps_type_t ps;
+    if (esp_wifi_get_ps(&ps) != ESP_OK)
+        return "?";
+    return ps == WIFI_PS_NONE ? "none" : ps == WIFI_PS_MIN_MODEM ? "min" : "max";
 }
 
 JoinPhase joinPhase()

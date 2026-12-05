@@ -16,6 +16,8 @@
     #define MOUNT_DRIVER_CHECK 0
 #endif
 #if OAFE_STM32
+    #include "core/AngleMove.hpp"
+    #include "core/AzAltLimit.hpp"
     #include "core/Backlash.hpp"
     #include "core/HomeFix.hpp"
     #include "core/ManualSlewRamp.hpp"
@@ -391,8 +393,24 @@ class Mount
     void applyPendingHomeReference();
     // Set home from a plate solve near home (core/HomeFix, :XHC / :XHS): the RA and DEC counters move so the mount
     // shows the solved position (JNow) with the sky reference at home. apply false only checks. Moves nothing; the
-    // caller checks the mount is idle or tracking, the clock set and no fault (idle answers HomeFixResult::Idle).
+    // caller checks the mount is idle or tracking, setup ready (core::setupLock) and no fault (idle answers HomeFixResult::Idle).
     core::HomeFixOut homeFromSolve(float raHours, float decDeg, bool apply);
+    // The setup locks (v0.20, core::setupLock), since this boot and RAM only: homeSetMask has bit (1 << axis id) per
+    // axis whose home was set (setHomeAxis, setHomeHere, setAZALTHome, setHomeAll; the Link's focus zero by :XNZ through
+    // markHomeSet); isSiteSet: both setLatitude and setLongitude since boot (:St and :Sg, the LCD's two rows). The
+    // stored site and AZ/ALT counters still load.
+    uint8_t homeSetMask() const
+    {
+        return _homeSet;
+    }
+    void markHomeSet(uint8_t mask)
+    {
+        _homeSet |= mask;
+    }
+    bool isSiteSet() const
+    {
+        return _siteSet == 3;  // latitude and longitude, both since boot
+    }
     bool azDriverFailed() const;
     bool altDriverFailed() const;
 #endif
@@ -455,6 +473,32 @@ class Mount
     // Checked for :MXr and the LCD's Adjust page (adapters/LcdUi); the driver check, homing and level runs (RA home by
     // gravity starts before the home reference is known) move without it.
     bool raStepMoveAllowed(long steps);
+    // The AZ/ALT software limits, whole degrees each way from home (rows azlim/altlim; core/AzAltLimit): checked by every
+    // AZ/ALT move (moveBy for :MAZ/:MAL, moveStepperBy for :MXz/:MXl and the Adjust page). A move whose target lies past
+    // it is refused whole; one heading back toward home is taken. azAltStepAllowed lets a caller answer a refusal;
+    // azAltRefused counts them (0..9, wrapping) for :XU field 14, the Link's only sign of a refused :MAZ/:MAL.
+    void setAzAltLimits(int azDeg, int altDeg)
+    {
+        _azLimitDeg = azDeg, _altLimitDeg = altDeg;
+    }
+    bool azAltStepAllowed(StepperAxis axis, long steps);
+    uint8_t azAltRefused() const
+    {
+        return _azAltRefused;
+    }
+    // Move by an angle (v0.20, :XCM and the LCD's Adjust page; core/AngleMove): RA, DEC, AZ, ALT by arcSec, the Drive's own
+    // focus motor by micrometres (FOCUS_STEPS_PER_MM_X10), at rate 0..3 (Guide, Centre, Find, Max: that factor of the axis's
+    // max speed; the last :R is left alone). An RA/DEC move of 2' or less runs at the fine microstepping (moveFine). Ends
+    // in the state it started (F1), takes up backlash, never setup-locked. False: refused (RA ring end, AZ/ALT limit or
+    // driver fault, not fitted, a bad rate).
+    bool moveByAngle(StepperAxis axis, long size, uint8_t rate);
+    // The AZ/ALT hold run (v0.20, :XCR / :XSQ; the phone's hold pad, never the LCD): runs AZ or ALT in dir (+1 / -1) at
+    // rate 0..3 of its Motors row speed, as a move to its software limit, so it stops there by itself and never passes
+    // it. False: not AZ/ALT, not fitted, its driver failed, or at or beyond the limit that way (core::holdRunSteps).
+    // holdStop ends it (ramps down) only while the axis runs a hold run: a step move, :MAZ/:MAL or another client's move
+    // since then is left alone. Every STOP ends it too.
+    bool holdRun(StepperAxis axis, int dir, uint8_t rate);
+    void holdStop(StepperAxis axis);
 #endif
 
     // Runs the RA motor at twice the speed (or stops it), or the DEC motor at tracking speed for the given duration in ms.
@@ -662,6 +706,13 @@ class Mount
     float _raLimitRight    = RA_LIMIT_RIGHT;
     float _raTrackingLimit = RA_TRACKING_LIMIT;
     float _raPhysicalLimit = RA_PHYSICAL_LIMIT;
+#if OAFE_STM32
+    int _azLimitDeg       = core::kAzAltLimitDefaultDeg;  // setAzAltLimits
+    int _altLimitDeg      = core::kAzAltLimitDefaultDeg;
+    uint8_t _azAltRefused = 0;
+    bool azAltMoveAllowed(StepperAxis axis, long base, long steps);  // the shared check; counts a refusal
+    bool azAltAxis(StepperAxis axis, AccelStepper *&stepper, int &limitDeg, float &stepsPerDeg);
+#endif
 
 #if USE_GYRO_LEVEL == 1
     float _pitchCalibrationAngle;
@@ -786,6 +837,10 @@ class Mount
     bool _dateSet      = false;
     bool _timeSet      = false;
     bool _parkPending  = false;
+#if OAFE_STM32
+    uint8_t _homeSet = 0;  // setup locks: see homeSetMask()
+    uint8_t _siteSet = 0;  // bit 0 latitude, bit 1 longitude set since boot
+#endif
     uint8_t _driverFault = 0;
     bool _azDriverFailed = false;  // AZ UART did not answer: enableAzMotor() keeps EN high
     bool _altDriverFailed = false;  // ALT UART did not answer: enableAltMotor() keeps EN high
@@ -821,7 +876,8 @@ class Mount
     // A STOP in manual slew mode (runSpeed() ignores AccelStepper::stop()): interruptLoop() ramps the axis speed down.
     void stepManualRamp(AccelStepper *stepper, core::ManualSlewRamp &ramp, float accel);
     void beginManualRun();
-    void endManualForMove();  // every positional RA/DEC move start: core::ManualSlewGate
+    void endManualForMove(uint8_t fineAxes = 3);  // every positional RA/DEC move start (core::ManualSlewGate); the fine
+                                                  // moves of fineAxes (bit 0 RA, bit 1 DEC) end too
     bool manualSpeedAccepted();
     core::ManualSlewGate _manual;  // :XSM1# armed (speeds accepted) and the two STOP ramps
 
@@ -835,6 +891,33 @@ class Mount
     core::Backlash _backlash[core::kMotors];
     long _blSeen[6] = {};  // motor steps last booked: RA, TRK, DEC, GUIDE, AZ, ALT
     long _blRem[2]  = {};  // TRK and GUIDE fine steps not yet a whole slew microstep
+
+    // Fine moves (moveByAngle, v0.20): an RA (a = 0) or DEC (a = 1) move of 2' or less runs at the fine microstepping on the
+    // TRK / GUIDE stepper (RA tracking, DEC guide microsteps), so 5" is ~39 / ~44 steps instead of 1-3. The RA/DEC counter
+    // stays in slew microsteps: once the fine stepper stands still the move is folded into it (fineFold; TRK gives back the
+    // folded steps, it counts tracked time). A step move of the same axis, every GoTo/home/park/jog (endManualForMove),
+    // manual mode, tracking on, the waits, a sync and every counter re-base (BACKLASH_SETTLE: set home, hemisphere, home
+    // from solve) end a fine move first (endFineForMove: stop, wait, fold), so nothing switches microsteps or re-bases a
+    // counter under it.
+    static constexpr long kFineRatio[2] = {RA_TRACKING_MICROSTEPPING / RA_SLEW_MICROSTEPPING,
+                                           DEC_GUIDE_MICROSTEPPING / DEC_SLEW_MICROSTEPPING};
+    bool moveFine(uint8_t a, long n, float factor);
+    bool fineRunning(uint8_t a) const;
+    long fineLogical(uint8_t a) const;  // the counter with the unfolded rest, in fine steps
+    void fineFold();                    // fold every fine move whose stepper stands still
+    void endFineForMove(uint8_t mask = 3);
+    AccelStepper *fineStepper(uint8_t a) const
+    {
+        return a == 0 ? _stepperTRK : _stepperGUIDE;
+    }
+    volatile bool _fine[2] = {};  // a fine move started and not folded yet (the step ISR runs its stepper)
+    long _fineStart[2]     = {};  // the fine stepper's position at its start
+    long _fineGoal[2]      = {};  // where the move ends, fineLogical() units: a move joining it adds what is still owed
+    volatile bool _fineOwes[2] = {};
+    bool _holdRun[2]           = {};  // AZ, ALT: the move running on it is a hold run (holdRun; any other move clears it)  // the goal still counts (cleared by a STOP: a later move does not carry it on)
+    long _fineRem[2]       = {};  // fine steps not yet a whole slew microstep (core::foldFine)
+    float _fineSpeed[2]    = {};  // the fine stepper's max speed before the move, restored by the fold
+    float _angleSpeed[2]   = {};  // RA/DEC max speed before an :XCM at slew microsteps set its rate (0: none), restored on arrival
 #endif
 };
 

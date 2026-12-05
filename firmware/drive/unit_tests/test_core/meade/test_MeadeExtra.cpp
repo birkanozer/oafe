@@ -296,6 +296,22 @@ class FakeExtra : public meade::IMeadeExtraHandlers
         ++loaderAsked;
         return loaderOk;
     }
+    int holdStops = 0, holdStopAxis = -1;
+    void onHoldStop(uint8_t axis) override
+    {
+        ++holdStops;
+        holdStopAxis = axis;
+    }
+    long focusScale = 0;
+    void onNetFocusScale(long perMmX10) override
+    {
+        focusScale = perMmX10;
+    }
+    int focusZeros      = 0;
+    void onNetFocusZero() override
+    {
+        ++focusZeros;
+    }
     long focusPos       = -1;
     int focusMoving     = -1;  // -1 = not called
     std::string orders  = "S-12";
@@ -745,4 +761,46 @@ TEST(MeadeExtra, net_unknown_leaf_emits_empty)
     EXPECT_STREQ("", dispatch("N", h));
     EXPECT_STREQ("", dispatch("NX1", h));
     EXPECT_EQ(-1, h.netMode);
+}
+
+// v0.20 :XNZ#: the Link zeroed its focus for a client (phone Set home, :FP0#): the Drive's Focus home flag. "1#"; any
+// other spelling is ignored (no reply, as every unknown :XN leaf).
+TEST(MeadeExtra, net_focus_zero)
+{
+    FakeExtra h;
+    EXPECT_STREQ("1#", dispatch("NZ", h));
+    EXPECT_EQ(1, h.focusZeros);
+    EXPECT_STREQ("", dispatch("NZ0", h));
+    EXPECT_EQ(1, h.focusZeros);
+}
+
+// v0.20 :XNP<n>#: the Link's focus half steps per mm, times 10 (1..9999999), for the LCD's Focus sizes. "1#" taken, "0#"
+// malformed (never reaches the handler).
+TEST(MeadeExtra, net_focus_scale)
+{
+    FakeExtra h;
+    EXPECT_STREQ("1#", dispatch("NP8192", h));
+    EXPECT_EQ(8192, h.focusScale);
+    EXPECT_STREQ("1#", dispatch("NP9999999", h));
+    EXPECT_EQ(9999999, h.focusScale);
+    EXPECT_STREQ("1#", dispatch("NP1", h));
+    EXPECT_EQ(1, h.focusScale);
+    for (const char *bad : {"NP", "NP0", "NP-5", "NP12345678", "NP81x", "NP8192,1", "NP 1"})
+        EXPECT_STREQ("0#", dispatch(bad, h)) << bad;
+    EXPECT_EQ(1, h.focusScale);
+}
+
+// v0.20 :XSQ<id>#: stop an AZ/ALT hold run, silent (the Link writes it when the client that started the run goes, beside
+// a reply in flight); a malformed one is ignored. A v0.19 Drive ignores it too (unknown :XS leaf).
+TEST(MeadeExtra, hold_run_stop_is_silent)
+{
+    FakeExtra h;
+    EXPECT_STREQ("", dispatch("SQ2", h));
+    EXPECT_EQ(2, h.holdStopAxis);
+    EXPECT_STREQ("", dispatch("SQ4", h));
+    EXPECT_EQ(4, h.holdStopAxis);
+    EXPECT_EQ(2, h.holdStops);
+    for (const char *bad : {"SQ", "SQ5", "SQ22", "SQx", "SQ2,1"})
+        EXPECT_STREQ("", dispatch(bad, h)) << bad;
+    EXPECT_EQ(2, h.holdStops);
 }

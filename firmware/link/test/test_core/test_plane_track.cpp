@@ -337,6 +337,15 @@ TEST(PlaneTrackTest, RaSolutionAndXu)
     ASSERT_TRUE(parseXuLite(xu13, std::strlen(xu13), x));
     EXPECT_EQ(x.state, 2);
     EXPECT_EQ(x.tgtDec, -163800);
+    for (const char *more : {"2,1,1,1,0,0,0,00000,11110,1,45296,-163800,1,3#",                // v0.20: 14 fields (limit refusals)
+                             "2,1,1,1,0,0,0,00000,11110,1,45296,-163800,1,3,0,0,0#"})  // and fields still to come: the lite parse reads the first 12
+    {
+        x = XuLite{};
+        ASSERT_TRUE(parseXuLite(more, std::strlen(more), x)) << more;
+        EXPECT_EQ(x.state, 2);
+        EXPECT_EQ(x.tgtRa, 45296);
+        EXPECT_EQ(x.tgtDec, -163800);
+    }
     EXPECT_FALSE(parseXuLite("2,1,1#", 6, x));
     EXPECT_FALSE(parseXuLite(xu, std::strlen(xu) - 1, x));  // no '#'
     EXPECT_STREQ(trackEndName(TrackEnd::Limit), "limit");

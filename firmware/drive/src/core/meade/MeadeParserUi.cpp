@@ -1,7 +1,7 @@
 /**
  * @file MeadeParserUi.cpp
- * @brief `:XU...` / `:XC...` / `:XH...` leaves: the LCD's UI state and settings table for the phone page, and set home
- * from a plate solve.
+ * @brief `:XU...` / `:XC...` / `:XH...` leaves: the LCD's UI state and settings table for the phone page, set home
+ * from a plate solve, and set home per axis.
  *
  * Wire formats: docs/lx200-extensions.md. Every reply ends with `#`, so the bridge's arbiter ends it on
  * the terminator; numbers are checked strictly (digits, ranges, nothing after the last field).
@@ -114,6 +114,41 @@ void handleMeadeExtraUi(MeadeResponse &r, const char *suffix, IMeadeUiHandlers &
         fillFramedTextResponse(r, readId(suffix + 2, id) ? h.onAdjustSteps(id) : "");
         return;
     }
+    if (startsWith(suffix, "CD"))
+    {
+        fillFramedTextResponse(r, readId(suffix + 2, id) ? h.onDriverResult(id) : "");
+        return;
+    }
+    if (startsWith(suffix, "CI"))
+    {
+        fillFramedTextResponse(r, readId(suffix + 2, id) ? h.onAngleList(id) : "");
+        return;
+    }
+    if (startsWith(suffix, "CR"))  // <axis id 0..4><+|-><rate 0..3>
+    {
+        const char *p = suffix + 2;
+        const bool ok = p[0] >= '0' && p[0] <= '4' && (p[1] == '+' || p[1] == '-') && p[2] >= '0' && p[2] <= '3' && p[3] == '\0';
+        fillBooleanResponse(r, ok && h.onHoldRun(static_cast<uint8_t>(p[0] - '0'), p[1] == '+' ? 1 : -1, static_cast<uint8_t>(p[2] - '0')));
+        return;
+    }
+    if (startsWith(suffix, "CM"))  // <axis id 0..4>,<size: arc-seconds or um, 1..6 digits, signed, not 0>,<rate 0..3>
+    {
+        const char *p = suffix + 2;
+        int axis = 0, size = 0, rate = 0;
+        bool ok = readInt(p, 1, false, axis) && axis <= 4 && *p == ',';
+        if (ok)
+        {
+            ++p;
+            ok = readInt(p, 6, true, size) && size != 0 && *p == ',';
+        }
+        if (ok)
+        {
+            ++p;
+            ok = readInt(p, 1, false, rate) && rate <= 3 && *p == '\0';
+        }
+        fillBooleanResponse(r, ok && h.onMoveAngle(static_cast<uint8_t>(axis), size, static_cast<uint8_t>(rate)));
+        return;
+    }
     if (startsWith(suffix, "HC") || startsWith(suffix, "HS"))  // <raSec 0..86399>,<decArcSec -324000..324000>
     {
         const char *p = suffix + 2;
@@ -125,6 +160,13 @@ void handleMeadeExtraUi(MeadeResponse &r, const char *suffix, IMeadeUiHandlers &
             ok = readInt(p, 6, true, dec) && dec >= -324000 && dec <= 324000 && *p == '\0';
         }
         fillFramedTextResponse(r, ok ? h.onHomeFromSolve(suffix[1] == 'S', ra, dec) : "0,0,0");
+        return;
+    }
+    if (startsWith(suffix, "HP"))  // <axis id 0..4> or A (every axis): "1#" done, "0#" refused or malformed
+    {
+        const char *p  = suffix + 2;
+        const bool all = p[0] == 'A' && p[1] == '\0', one = p[0] >= '0' && p[0] <= '4' && p[1] == '\0';
+        fillBooleanResponse(r, (all || one) && h.onSetHome(all ? -1 : p[0] - '0'));
         return;
     }
     fillFramedTextResponse(r, "");  // an unknown :XU/:XC leaf still ends with '#'

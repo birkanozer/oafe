@@ -437,15 +437,16 @@ void handleMeadeInit(MeadeResponse &r, const char *suffix, IMeadeInitHandlers &h
 //
 // The only currently supported variant is `:CM#` (sync to target). All
 // other suffixes elicit `"FAIL#"`. Successful sync emits `"NONE#"`
-// (preserved legacy wire byte).
+// (preserved legacy wire byte); a refused one (OAFE setup locks) `"FAIL#"`.
 
 class IMeadeSyncControlHandlers
 {
   public:
     virtual ~IMeadeSyncControlHandlers() = default;
 
-    /** @brief Sync current mount position to the previously-set target. */
-    virtual void onSyncToTarget() = 0;
+    /** @brief Sync current mount position to the previously-set target. False: refused (OAFE: the setup locks), nothing
+     * done. */
+    virtual bool onSyncToTarget() = 0;
 };
 
 /**
@@ -633,6 +634,8 @@ enum class MeadeGotoResult : uint8_t
     Invalid,
     NoClock,
     Fault,
+    NoSite,  // OAFE v0.20 setup locks: the site, then home, since boot
+    NoHome,
 };
 
 class IMeadeMovementHandlers
@@ -642,8 +645,8 @@ class IMeadeMovementHandlers
 
     /** @brief `:MS#` — check the target, then start the slew to it (only when `Ok`). */
     virtual MeadeGotoResult onStartSlewToTarget() = 0;
-    /** @brief `:MT1#` — engage sidereal tracking. */
-    virtual void onTrackingOn() = 0;
+    /** @brief `:MT1#` — engage sidereal tracking. False: refused (OAFE: the setup locks), the reply is then `0`. */
+    virtual bool onTrackingOn() = 0;
     /** @brief `:MT0#` — disengage sidereal tracking. */
     virtual void onTrackingOff() = 0;
     /** @brief `:MG<dir><DDDD>#` — fire a guide pulse for `durationMs` milliseconds. */
@@ -814,6 +817,21 @@ class IMeadeExtraHandlers
     {
         return "";
     }
+    /** @brief `:XNZ#` — the bridge zeroed its focus motor for a client (OAFE v0.20): the Focus home is set. Replies "1#". */
+    virtual void onNetFocusZero()
+    {
+    }
+    /** @brief `:XNP<n>#` — the bridge's focus half steps per mm times 10, 1..9999999 (OAFE v0.20): the LCD's Focus sizes in
+     *  mm move by it. Replies "1#", "0#" when malformed (checked by the parser first). */
+    virtual void onNetFocusScale(long perMmX10)
+    {
+        (void) perMmX10;
+    }
+    /** @brief `:XSQ<id>#` — stop the AZ (2) / ALT (4) hold run (OAFE v0.20); silent, nothing when none runs on it. */
+    virtual void onHoldStop(uint8_t axis)
+    {
+        (void) axis;
+    }
     /** @brief `:XNB#` — restart into the OAFE loader for an update over the bridge. True when accepted: the controller
      *  resets once the reply is out. Refused (false) while anything moves or tracks, or without a loader. */
     virtual bool onNetLoader()
@@ -857,9 +875,25 @@ class IMeadeUiHandlers
     virtual bool onSettingSet(uint8_t id, int value) = 0;
     /** @brief `:XCA<axis>#` — the Adjust step list of axis 0..4; "" for an unknown axis. */
     virtual const char *onAdjustSteps(uint8_t axis) = 0;
+    /** @brief `:XCD<id>#` - the last driver check of axis id 0..4: "<health>,<A%>,<B%>,<n>,<gstat>"; "" for an unknown id or
+     * a board with no driver check. Read only: it never starts a check. */
+    virtual const char *onDriverResult(uint8_t axis) = 0;
+    /** @brief `:XCI<id>#` - the angle step sizes of axis 0..4 (v0.20): "<fitted>,<defaultIdx>|<s0>,..." (core/AngleMove);
+     * "" for an unknown axis or a board with no LCD UI. */
+    virtual const char *onAngleList(uint8_t axis) = 0;
+    /** @brief `:XCM<id>,<size>,<rate>#` - move axis 0..4 by size (arc-seconds; Focus micrometres) at rate 0..3 (Guide,
+     * Centre, Find, Max), v0.20. The parser checks the numbers first. False: refused (a limit, not fitted, a fault). */
+    virtual bool onMoveAngle(uint8_t axis, long size, uint8_t rate) = 0;
+    /** @brief `:XCR<id><+|-><rate>#` - start an AZ (2) / ALT (4) hold run in that direction at rate 0..3, v0.20: it runs to
+     * the AZ/ALT limit unless stopped (`:XSQ<id>#`, every STOP). False: refused (not AZ/ALT, not fitted, at or beyond the
+     * limit that way, a driver fault). */
+    virtual bool onHoldRun(uint8_t axis, int dir, uint8_t rate) = 0;
     /** @brief `:XHC<raSec>,<decArcSec>#` (check, apply false) / `:XHS...#` (set home from a plate solve): the body
      * "<result>,<raShift>,<decShift>" (core/HomeFix). The parser checks the numbers first. */
     virtual const char *onHomeFromSolve(bool apply, long raSeconds, long decArcSec) = 0;
+    /** @brief `:XHP<id>#` (axis id 0..4) / `:XHPA#` (axis -1, every axis): set home there, as the LCD's Set home. False:
+     * refused (not idle, the axis not fitted). */
+    virtual bool onSetHome(int axis) = 0;
 };
 
 /** @brief `:XU...` / `:XC...` / `:XH...`; `suffix` follows the `X` (e.g. "U", "CL0"). Every reply ends with `#`. */

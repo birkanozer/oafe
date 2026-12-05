@@ -16,6 +16,9 @@
 #include "BridgeConfig.hpp"
 #include "core/CamApi.hpp"
 #include "core/Solve.hpp"
+#include "hw/Autofocus.hpp"
+#include "hw/Darks.hpp"
+#include "hw/Guide.hpp"
 #include "hw/Mem.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
@@ -44,6 +47,7 @@ constexpr size_t kReqCap    = 1024;  // live view request head; longer is refuse
 portMUX_TYPE lock  = portMUX_INITIALIZER_UNLOCKED;
 CamStatus shared{};  // state Starting until the boot init ends; capture/file are filled per GET from hw/Sd
 CamSettings pending{};
+bool offReq        = false;  // `cam off` (net/Console): the camera task deinitialises the sensor and stays stopped
 bool captureQueued = false;  // a capture is reserved on the card and waits for its frame
 TaskHandle_t task  = nullptr;
 // Autofocus frame hand-over (grabJpeg): Wanted by the caller, Ready (grabBuf may be nullptr: failed) by the camera task,
@@ -515,6 +519,50 @@ void sessionIdle()
         serviceIncoming(millis());
 }
 
+// Why `cam off` must wait: something that needs the sensor runs. nullptr: nothing does.
+const char *busyReason()
+{
+    if (session::busy())
+        return "a session runs";
+    if (solve::busy())
+        return "a plate solve runs";
+    if (autofocus::running())
+        return "autofocus runs";
+    if (darks::running())
+        return "dark frames are being made";
+    if (guide::running())
+        return "guiding runs";
+    if (sd::captureActive())
+        return "a capture runs";
+    return nullptr;
+}
+
+// `cam off`: the sensor deinitialised, state Failed "off" until `cam on` or POST {"init":true} (nothing else re-inits it).
+// Asked again here, in the camera task, because a run may have started since the console asked.
+void stopCamera()
+{
+    if (const char *why = busyReason())
+    {
+        blog::printf("cam: off refused: %s\n", why);
+        return;
+    }
+    if (state() != CamState::Ready)
+    {
+        blog::printf("cam: off: the camera is not running (already off or failed)\n");
+        return;
+    }
+    const esp_err_t e = esp_camera_deinit();
+    if (e != ESP_OK)
+    {
+        blog::printf("cam: off failed: deinit %s\n", esp_err_to_name(e));  // still initialised: the state stays Ready
+        return;
+    }
+    if (viewerFd >= 0)
+        dropViewer();
+    setState(CamState::Failed, "off");
+    blog::printf("cam: off by console\n");
+}
+
 // The live view setup back with the user's settings after a RAW run (session or solve exposure).
 void restoreLiveView(const CamStatus &was)
 {
@@ -568,10 +616,11 @@ void runSolveExposure(const solve::Exposure &e)
     inSession = true;
     Star stars[kSolveMaxImg];
     const char *error = nullptr;
-    const int n = session::snapStars(e.exp, e.gain, stars, kSolveMaxImg, sessionIdle, solve::stopRequested, &error);
+    double sat        = 0;
+    const int n = session::snapStars(e.exp, e.gain, stars, kSolveMaxImg, sessionIdle, solve::stopRequested, &error, &sat);
     restoreLiveView(was);
     mem::log("live view back after the solve exposure");
-    solve::exposureDone(e.seq, stars, n, error);
+    solve::exposureDone(e.seq, stars, n, error, sat);
 }
 
 // ponytail: the sensor free-runs into its buffers with no viewer too (the driver has no pause short of deinit); a slow
@@ -585,16 +634,22 @@ void run(void *)
     for (;;)
     {
         portENTER_CRITICAL(&lock);
+        const bool off     = offReq;
+        offReq             = false;
         const bool init    = pending.init;
         pending.init       = false;
         const bool doCapture = captureQueued;
         captureQueued      = false;
         const bool doGrab  = grab == Grab::Wanted;
         portEXIT_CRITICAL(&lock);
+        if (off)
+            stopCamera();
         if (init && state() != CamState::Ready)
             startCamera();
         session::Job job;
-        if (state() == CamState::Ready && session::take(job))
+        if (state() != CamState::Ready)
+            session::refuseQueued("nocam");  // queued by start() just before the camera went away: it can never run
+        else if (session::take(job))
             runSession(job);
         solve::Exposure se;
         if (state() == CamState::Ready && solve::takeExposure(se))
@@ -718,6 +773,27 @@ uint8_t *grabJpeg(size_t &len, uint32_t timeoutMs)
 
 void wake()
 {
+    notify();
+}
+
+const char *requestOff()
+{
+    if (const char *why = busyReason())
+        return why;
+    portENTER_CRITICAL(&lock);
+    offReq       = true;
+    pending.init = false;
+    portEXIT_CRITICAL(&lock);
+    notify();
+    return nullptr;
+}
+
+void requestOn()
+{
+    portENTER_CRITICAL(&lock);
+    pending.init = true;  // as POST {"init":true}; a no-op while the camera is ready
+    offReq       = false;
+    portEXIT_CRITICAL(&lock);
     notify();
 }
 

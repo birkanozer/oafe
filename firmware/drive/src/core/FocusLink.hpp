@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "core/AngleMove.hpp"
 
 namespace core {
 
@@ -35,6 +36,14 @@ class FocusLink
     // The reply to the poll just reported: "S0" while a stop is pending, else "[Z]<n>" and those are cleared
     // (NUL-terminated, at most 11 characters + NUL). cap < 12: writes "" and keeps everything.
     void take(char *out, size_t cap, uint32_t nowMs);
+    // The bridge's focus half steps per mm, times 10 (:XNP, v0.20): the LCD's Focus sizes in mm move by it. A value <= 0
+    // is ignored; kFocusPerMmX10Def until the bridge tells it.
+    void setPerMm(int32_t perMmX10)
+    {
+        if (perMmX10 > 0)
+            _perMmX10 = perMmX10;
+    }
+    int32_t perMmX10() const { return _perMmX10; }
 
   private:
     bool _seen = false;
@@ -45,6 +54,7 @@ class FocusLink
     uint32_t _stopAtMs = 0;  // the press
     uint8_t _stopSent = 0;   // replies that carried it (saturates)
     int32_t _move = 0;
+    int32_t _perMmX10 = kFocusPerMmX10Def;
     void dropOrders()
     {
         _stop = _zero = false;

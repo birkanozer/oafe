@@ -188,8 +188,8 @@ const char *guideStopReason(const char *cmd, size_t len)
         return "stopped";
     if (len == 5 && std::memcmp(cmd, ":MT0#", 5) == 0)
         return "tracking";
-    if (cmd[1] == 'F')
-        return nullptr;  // the focuser
+    if (cmd[1] == 'F' || (len >= 6 && std::memcmp(cmd, ":XCM3,", 6) == 0))
+        return nullptr;  // the focuser (:F..., the v0.20 move by micrometres)
     if (len >= 3 && cmd[1] == 'M' && (cmd[2] == 'g' || cmd[2] == 'G' || cmd[2] == 'T'))
         return nullptr;  // guide pulses (another guider's too), tracking on
     return isMotion(cmd, len) ? "moved" : nullptr;
@@ -338,7 +338,7 @@ void Guider::nudgeEnd(const char *error, bool moved, PolarError applied, double 
     recFrames_ = 0;
     predX_ = predY_ = 0;
     const bool turnsOff = error && (std::strcmp(error, "nomotor") == 0 || std::strcmp(error, "noclock") == 0 ||
-                                    std::strcmp(error, "nosite") == 0);
+                                    std::strcmp(error, "nosite") == 0 || std::strcmp(error, "altazlimit") == 0);
     if (!moved)
         used_ -= charge_;  // nothing moved: refunded
     if (moved)

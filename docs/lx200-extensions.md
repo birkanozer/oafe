@@ -9,7 +9,8 @@ The Link's own `:XN` commands (WiFi status to the Drive) are in [architecture.md
 (the focus motor on the Link) is below.
 
 `:XNV#` (firmware version, board, official/custom, loader) and `:XNB#` (restart into the OAFE loader) are Link-only
-too; formats and rules in [loader-protocol.md](loader-protocol.md).
+too; formats and rules in [loader-protocol.md](loader-protocol.md). `:XNZ#` (the Link zeroed its focus, v0.20) and `:XNP` (its
+focus steps per mm, v0.20) are below.
 
 ## General rules
 
@@ -44,6 +45,11 @@ target lies past the RA ring ends (`raphys` on both sides of home, shifted by th
 and nothing moves; a move back inside from beyond a limit is always taken. Like an accepted one, a refused `:MXr` ends
 a running manual slew (`:XSM1#` + `:XSX`) first. Older Drives move anyway.
 
+From v0.20 an `:MXz` or `:MXl` whose target lies past the AZ/ALT software limit (`azlim`/`altlim`, degrees each way from
+home, default 5) is refused the same way: `0`, nothing moves; a move back toward home from beyond it is taken. The
+other AZ/ALT move, `:MAZ<arcmin>#` / `:MAL<arcmin>#` (no reply), is refused whole by the same check and stays silent:
+a client that must know reads `:XU` field 14 before and after.
+
 ## `:XU#` — UI state
 
 Read it on connect and poll it (about once a second is plenty; it is cheap). The Link polls it too, one poll for all its uses: once a second
@@ -51,11 +57,12 @@ Read it on connect and poll it (about once a second is plenty; it is cheap). The
 Tracking), a plane-track update, the SNTP clock set and during a polar alignment's RA turn. It is built from a fresh snapshot of
 the mount, so it already shows a `:CM`, `:SC` or `:MS` sent just before.
 
-Reply: 13 comma-separated fields, then `#` (a Drive before v0.18 sends the first 12; read field 13 as `0` when it is
-missing, and accept more fields than you know):
+Reply: 17 comma-separated fields, then `#` (a Drive before v0.18 sends the first 12, before v0.20 the first 13; read
+field 13 as `0` and fields 14-17 as unknown when missing (unknown `lock` = no lock info: lock nothing for it), and accept
+more fields than you know):
 
 ```
-<state>,<date>,<time>,<synced>,<rebooted>,<low>,<fault>,<axisFaults>,<fitted>,<target>,<tgtRa>,<tgtDec>,<unsaved>#
+<state>,<date>,<time>,<synced>,<rebooted>,<low>,<fault>,<axisFaults>,<fitted>,<target>,<tgtRa>,<tgtDec>,<unsaved>,<limitRefused>,<home>,<site>,<lock>#
 ```
 
 | # | Field | Values |
@@ -63,7 +70,7 @@ missing, and accept more fields than you know):
 | 1 | `state` | `0` Idle, `1` Tracking, `2` Slewing (GoTo), `3` Jogging (manual jog, a step move, AZ/ALT or the Drive's own Focus moving, or the driver check running; the Link's focus motor never changes `state`: with `FOCUS_ON_BRIDGE` (the example config) a client that must know whether the focus moves asks the Link, `GET /api/focus` `moving`), `4` Parking, `5` Homing (the LCD's Go home, `:hF#`, `:hP#`, until the axes stop), `6` Parked, `7` Fault. `4`, `6` and `7` do not occur on the Robin E3 (there is no park: `:hP#` goes home; a fault shows in `fault`, with `state` from the motion); treat them as moving, idle and fault if they ever appear |
 | 2 | `date` | `1` the date was set since this boot, else `0` |
 | 3 | `time` | `1` the time was set since this boot, else `0` |
-| 4 | `synced` | `1` a Sync is in effect (LCD Point SYNC, LCD Sync on target, LX200 `:CM#` or `:SY…#`), else `0` |
+| 4 | `synced` | `1` a Sync is in effect (LCD Point SYNC, LX200 `:CM#` or `:SY…#`), else `0` |
 | 5 | `rebooted` | `1` the last reset was unplanned (watchdog, software or low-power reset): date and time were lost |
 | 6 | `low` | `1` the LCD shows BELOW MIN ALT: tracking with the mount under the minimum altitude (set below it, cleared 1° above it) |
 | 7 | `fault` | `0` none, `1` RA driver, `2` DEC driver, `3` another driver (see `axisFaults`), any other value a mount fault |
@@ -73,6 +80,10 @@ missing, and accept more fields than you know):
 | 11 | `tgtRa` | last target RA in seconds of time, `0`..`86399` (`0` when `target` is `0`) |
 | 12 | `tgtDec` | last target Dec in arc-seconds, `-324000`..`324000` (`0` when `target` is `0`) |
 | 13 | `unsaved` | `1` a settings change waits in RAM for the flash write (a board without an I2C EEPROM writes once the mount is idle: lost if the power goes first; the LCD shows NOT SAVED YET), else `0` (always `0` with the AT24C32) |
+| 14 | `limitRefused` | how many AZ/ALT moves the software limit (`azlim`/`altlim`) refused since boot, as one digit `0`..`9` that wraps. `:MAZ`/`:MAL` get no reply, so a client compares two reads around its move: the difference (mod 10) is how many of its commands were refused (the Link's polar loop ends `altazlimit`) |
+| 15 | `home` | v0.20: 5 characters in axis-id order: `1` that axis's home was set since this boot, `0` not yet, `-` the axis does not count (not fitted as `fitted` shows it: Focus counts only while it is shown). Set by the LCD's Set home rows, `:SHP#` (RA, DEC), `:hZ#` (AZ, ALT), `:XHP` (below) and, for the Link's focus, `:XNZ#`. RAM only: every power-up starts at `0` (the AZ/ALT counters themselves stay stored) |
+| 16 | `site` | v0.20: `1` both halves of the site were set since this boot (`:St` and `:Sg` from any client, or the LCD's Latitude and Longitude rows), else `0`. The stored site still loads and is used; it only does not count until set or confirmed |
+| 17 | `lock` | v0.20: the setup lock. `0` setup ready, else the first missing of `c` date and time, `s` site, `h` home (every counted axis in `home`) |
 
 The last target is the last of: an LCD Point GO or SYNC, an accepted LX200 `:MS#`, `:CM#` or `:SY…#`. It stays
 until reboot.
@@ -87,24 +98,44 @@ those while `synced` is `1`; the firmware does not ask.
 Examples:
 
 ```
-:XU#  ->  1,1,1,0,0,0,0,00000,11000,0,0,0,0#                 tracking, clock set, RA and DEC only, no target
-:XU#  ->  2,1,1,1,0,0,0,00000,11110,1,45296,-163800,0#       slewing to 12:34:56 -45:30:00, synced, AZ and Focus fitted
-:XU#  ->  0,0,0,0,1,0,0,00000,11111,0,0,0,0#                 idle after an unplanned reset: set date and time
-:XU#  ->  0,1,1,0,0,0,3,00100,11111,0,0,0,0#                 idle, the AZ driver failed: fault page on the LCD
+:XU#  ->  1,1,1,0,0,0,0,00000,11000,0,0,0,0,0,11---,1,0#                 tracking, clock set, RA and DEC only, no target
+:XU#  ->  2,1,1,1,0,0,0,00000,11110,1,45296,-163800,0,0,1111-,1,0#       slewing to 12:34:56 -45:30:00, synced, AZ and Focus fitted
+:XU#  ->  0,0,0,0,1,0,0,00000,11111,0,0,0,0,0,00000,0,c#                 idle after an unplanned reset: set date and time
+:XU#  ->  0,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11010,1,h#                 idle, setup waits for AZ and ALT home
+:XU#  ->  0,1,1,0,0,0,3,00100,11111,0,0,0,0,0,11111,1,0#                 idle, the AZ driver failed: fault page on the LCD
 ```
 
 ### The LCD's locks, from `:XU`
 
-The page should lock the same things the LCD locks (the firmware still enforces the GoTo ones on `:MS`):
+The page should lock the same things the LCD locks. From v0.20 the firmware enforces the setup locks on every
+command below too (one rule for the LCD and LX200, `core::setupLock`); a refused command keeps its usual reply shape
+and does nothing, and the reason is in `lock` / `home`:
 
-| Action | Allowed when |
-|---|---|
-| GoTo (`:MS`), Sync (`:CM`, `:SY`), Track here (`:MT1`) | `date` = 1 and `time` = 1, and no fault (`fault` = 0, `state` ≠ 7). Stop tracking is never locked |
-| Step move / jog of an axis | that axis is fitted and its `axisFaults` character is `0`; no fault |
-| Sync on target | `target` = 1 and the clock is set |
-| Set home (`:SHP#` sets RA and DEC home here; `:hZ#` sets AZ and ALT home; there is no LX200 command for one axis alone) | `state` = 0 (Idle) |
-| Go home (`:hF#`, `:hP#`) | no fault |
-| Moving (show STOP, refuse other moves) | `state` is 2, 3, 4 or 5 (an `:MX` step move may take one poll to show) |
+| Action | Allowed when | Refused reply |
+|---|---|---|
+| GoTo (`:MS`), Sync (`:CM`, `:SY`), Track here (`:MT1`), Set home from solve (`:XHS`) | no fault (`fault` = 0, `state` ≠ 7) and `lock` = `0`: date and time, the site and home on every counted axis, all since this boot (a Drive before v0.20: `date` = 1 and `time` = 1). Stop tracking is never locked | `:MS` `1<reason>#` (below), `:CM` `FAIL#`, `:SY` `0`, `:MT1` `0`, `:XHS` result `0` |
+| Go home (`:hF#`, `:hP#`, `:MAA#`) | no fault and no `0` in `home` (no clock or site needed) | `:hF`/`:hP` silent as always, `:MAA` still `1`: nothing moves |
+| Step move / jog of an axis, Stop, Adjust, Settings | that axis is fitted and its `axisFaults` character is `0`; no fault. Never setup-locked (Adjust is how the mount reaches its marks) | |
+| Set home (`:SHP#` RA and DEC; `:hZ#` AZ and ALT; `:XHP<id>#` one axis, `:XHPA#` all) | `state` = 0 (Idle) | `:XHP` `0#` |
+| Moving (show STOP, refuse other moves) | `state` is 2, 3, 4 or 5 (an `:MX` step move may take one poll to show) | |
+
+`:hF#` on an OAFE Drive keeps its "track on arrival" only with setup ready; before that it ends idle at home, as `:hP#`.
+Settings > System > Start track no longer starts at power-up: it starts tracking once, the first time setup becomes
+ready, if the mount is idle then.
+
+## `:XHP<id>#`, `:XHPA#` — set home per axis (v0.20)
+
+Sets the home of one axis (`<id>` the axis id `0`..`4`, table above) or of every axis (`A`) at the current position,
+exactly as the LCD's Adjust > Set <axis> home / Set home all (and sets that axis's `home` flag). Moves nothing. RA and
+DEC drop a Sync as `:SHP#` does; AZ and ALT store the zeroed counter; Focus (`3`) queues the Link's zero as the LCD's
+Set Focus home does (with `FOCUS_ON_BRIDGE`); `A` leaves the Link's focus counter where it is (its zero is the inner
+limit), as the LCD's Set home all, but sets its flag. Reply `1#` done, `0#` refused: the mount not idle, the axis not
+fitted (Focus while not shown), or a malformed command. A Drive before v0.20 answers `#`.
+
+```
+:XHP4#  ->  1#     ALT home set
+:XHPA#  ->  0#     refused: the mount tracks
+```
 
 ## `:XC` — the settings table
 
@@ -114,7 +145,7 @@ example `ownwifi` on the Network page) and the type to pick the control.
 
 ### `:XCN#` — row count
 
-Reply `<n>#`; rows have ids `0`..`n-1`. Today: `48#`.
+Reply `<n>#`; rows have ids `0`..`n-1`. Today: `50#`.
 
 ### `:XCL<id>#` — one row
 
@@ -153,7 +184,7 @@ Today's rows (defaults shown as `value`):
 :XCL7#  ->  7,I,5,100,10,10,L,lvltol,deg|||||2#              retired
 :XCL8#  ->  8,I,1000,9999,8812,8812,M,rasteps,st/deg|RA Steps|RA Adim|||1#
 :XCL9#  ->  9,I,100,707,707,707,M,racur,mA|RA Current|RA Akim|||0#
-:XCL10# ->  10,I,0,100,50,50,M,rahold,%|RA Hold|RA Tutma|||0#
+:XCL10# ->  10,I,0,100,30,30,M,rahold,%|RA Hold|RA Tutma|||0#
 :XCL11# ->  11,E,0,1,0,0,M,rachop,|RA Mode|RA Mod|Stealth/Spread|Sessiz/Guclu|0#
 :XCL12# ->  12,B,0,1,0,0,M,rainv,|RA Invert|RA Ters|Off/On|Kapali/Acik|0#
 :XCL13# ->  13,I,100,2400,1200,1200,M,raspd,st/s|RA Speed|RA Hiz|||0#
@@ -176,7 +207,9 @@ Today's rows (defaults shown as `value`):
 :XCL45# ->  45,B,0,1,0,0,S,trackboot,|Start track|Basta takip|Off/On|Kapali/Acik|0#
 :XCL46# ->  46,B,0,1,1,1,S,knobinv,|Knob invert|Dugme ters|Off/On|Kapali/Acik|0#
 :XCL47# ->  47,B,0,1,1,1,L,mpu,|||Off/On|Kapali/Acik|0#     retired
-:XCL48# ->  #
+:XCL48# ->  48,I,1,15,5,5,M,azlim,deg|AZ Limit|AZ Sinir|||0#
+:XCL49# ->  49,I,1,15,5,5,M,altlim,deg|ALT Limit|ALT Sinir|||0#
+:XCL50# ->  #
 ```
 
 The Motors rows' `def` (and the AZ/ALT current ceiling, the speed and acceleration maxima) are the board's own
@@ -188,11 +221,11 @@ compile-time values; the ones above are the Robin E3 example config's.
 | `minalt` | minimum altitude for GoTo and the BELOW MIN ALT warning, degrees, `-10`..`30` |
 | `beep` | `0` off, `1` on: the LCD's click ticks only (safety beeps always sound) |
 | `supply` | `0` Auto (supply-sense plug picks it), `1` 12 V, `2` 15 V, `3` 20 V, `4` 24 V. Without the sense plug the value follows the applied voltage (`1`..`4`) and Auto cannot be set |
-| `ownwifi` | `0` Auto (hotspot first: own access point only while no saved hotspot is joined), `1` On (always, the default), `2` Off (hotspot only); the Link reads it with `:XNG#` |
+| `ownwifi` | `0` Auto (hotspot first: own access point only while no saved hotspot is joined), `1` On (always), `2` Off (hotspot only); the default is Auto since v0.20; the Link reads it with `:XNG#` |
 | `lvlalt` `lvlra` `lvltol` `lvldec` `mpu` | retired (group `L`): the MPU-6050 level of v0.17/v0.18. Their ids, ranges and stored values stay (a board updated from v0.18 loads every row as before, and a backup's diff sees no change); nothing reads them. Ids never reused |
 | `rasteps`, `decsteps` | slew microsteps per degree: RA in 0.1 (`1000`..`9999` = 100.0..999.9), DEC whole (`100`..`9999`). The mount's own value (the same as `:XGR#`/`:XGD#`, stored by the mount, set by `:XSR`/`:XSD` too); the row follows it. AZ and ALT have no steps row (tens of thousands per degree, past four digits) |
 | `racur` `deccur` `azcur` `altcur` | TMC2209 run current, mA RMS requested (the driver rounds to its 1/32 steps). RA/DEC from `100`, AZ/ALT from `50`, never above the configured value (already the motor's rating: lower only; a higher ceiling needs the config changed and a rebuild) |
-| `rahold` ... `althold` | standstill current, % of the run current (`0`..`100`) |
+| `rahold` ... `althold` | standstill current, % of the run current (`0`..`100`; RA and DEC `30` since v0.20, `50` before: a board that stored its rows keeps them; AZ and ALT `30`) |
 | `rachop` ... `altchop` | `0` Stealth (stealthChop; RA and DEC hand over to spreadCycle above `TMC_TPWMTHRS`), `1` Spread (spreadCycle always: more torque, louder) |
 | `rainv` ... `altinv` | `1` reverses the motor (the TMC2209 shaft bit) on top of the configured direction |
 | `rabl` `decbl` `azbl` `altbl` | gear backlash, slew microsteps (`0`..`2000` RA and DEC, `0`..`9999` AZ and ALT; `0` = off, the default): taken up uncounted on every reversal, so the counted position stays true (architecture, "Backlash"). The last row of each LCD motor page. `rabl` is also `:XGB#` / `:XSB<n>#` on the Drive. Guide pulses never get it: the Link's guider owns DEC backlash on pulses |
@@ -202,7 +235,8 @@ compile-time values; the ones above are the Robin E3 example config's.
 | `ratrklim` | how far RA may track past home, 0.01 h (`RA_TRACKING_LIMIT`) |
 | `raphys` | where the RA ring ends, 0.01 h from home (`100`..`RA_PHYSICAL_LIMIT`: only shorter than built); slews stop there, and the Link's polar RA turn reads it (`:XCL42#`) to stay inside it |
 | `declimu` `declimd` | DEC software limits up / down from home, whole degrees (`1`..`180`): the mount's own stored limits (as `:XSDLU`/`:XSDLL`, mirrored like the steps rows), `DEC_LIMIT_UP` / `DEC_LIMIT_DOWN` until set |
-| `trackboot` | `1` starts tracking at power-on (`TRACK_ON_BOOT` the first-boot default) |
+| `azlim` `altlim` | AZ and ALT software limits, whole degrees each way from home (`1`..`15`, default `5`: the OAE's AZ and ALT turn about 5 deg; the last row of their LCD motor pages). A move whose target lies past the window is refused whole, never clamped: `:MXz`/`:MXl` answer `0` and nothing moves, `:MAZ`/`:MAL` stay silent and move nothing (see `:XU` field 14), the LCD's Adjust page beeps and says "Past the limit"; a move back toward home from outside the window (a lowered limit) is taken. The window counts from the AZ/ALT counter's zero, the last home (Set home, the stored counters): a wrong home moves it. The window is checked on the counted position, so the gear backlash (`azbl`/`altbl`) comes on top of it: the axis can physically go that much further. The mount takes a change at once, also while tracking |
+| `trackboot` | `1` starts tracking once, the first time setup becomes ready after power-on (date and time, site, home; from idle). `TRACK_ON_BOOT` is the first-boot default |
 | `knobinv` | `1` reverses the LCD knob (`ENCODER_INVERT` the first-boot default) |
 
 These rows are the user's setup: stored on the board, never overwritten by a firmware update (an update that adds a row
@@ -226,7 +260,8 @@ Refused (`0#`, nothing changes):
 - `supply` while the mount moves (`state` 2..5, or a step move just sent);
 - `supply` = `0` (Auto) on a board without the supply-sense plug;
 - an `M` row unless the mount is idle (`:XU` `state` `0`: not tracking, nothing moving); a backlash row (`rabl` ...
-  `altbl`) only while the mount moves (`state` 2..5): it may change while tracking, e.g. during guiding.
+  `altbl`) or a limit row (`raliml` ... `altlim`) only while the mount moves (`state` 2..5): it may change while
+  tracking, e.g. during guiding.
 
 Effects:
 - `lang` switches the LCD's texts at once.
@@ -277,13 +312,132 @@ The LCD's Adjust step sizes, so the page offers the same list. `<axis>` is the a
 (The `stepsPerDeg` values above are examples; the board reports its configured ones.) One step of size `s` on
 axis `r` in the minus direction is `:MXr-<s>#`; degrees per step = `s / stepsPerDeg`.
 
+Since v0.20 the LCD moves by angles (`:XCI`, `:XCM` below); `:XCA` and its lists stay exactly as they were for the
+v0.19 page (it sends them as `:MX` steps) and the Link's solver (it reads `:XCA0`).
+
+### `:XCI<axis>#` — angle step sizes of an axis (v0.20)
+
+The Adjust step sizes as angles, the ones the LCD's Adjust page shows and moves by, so the phone offers the same list.
+`<axis>` is the axis id `0`..`4`. Reply:
+
+```
+<fitted>,<default>|<s0>,<s1>,...#
+```
+
+| Field | Meaning |
+|---|---|
+| `fitted` | `1` the motor is configured (Focus: while it is shown), else `0` (do not offer the axis) |
+| `default` | index of the size the LCD starts on (`2`) |
+| `s0`.. | the sizes, smallest first: arc-seconds for RA, DEC, AZ and ALT (six each), micrometres of drawtube for Focus (five) |
+
+```
+:XCI0#  ->  1,2|5,30,120,600,3600,36000#     RA (DEC the same): 5" 30" 2' 10' 1° 10°
+:XCI2#  ->  1,2|1,10,60,600,3600,7200#       AZ (ALT the same): 1" 10" 1' 10' 1° 2°
+:XCI3#  ->  1,2|100,500,1000,2000,5000#      Focus: 0.1 0.5 1 2 5 mm
+:XCI5#  ->  #
+```
+
+An unknown axis, a board without the LCD UI, and a v0.19 Drive answer `#`.
+
+### `:XCM<axis>,<size>,<rate>#` — move by an angle (v0.20)
+
+Moves axis `<axis>` (`0`..`4`) by `<size>`: signed arc-seconds for RA, DEC, AZ and ALT, micrometres for Focus, 1 to 6
+digits, not `0`. `<rate>` `0`..`3` is Guide, Centre, Find, Max: the factors 0.05, 0.2, 0.5 and 1 of `:RG`, `:RC`, `:RM`
+and `:RS`, applied to that axis's own max speed (RA, DEC: the slew speed; AZ, ALT: their Motors row speed; Focus: its
+own speed). The rate is taken from the command: the speed the last `:R` (or GoTo) left on RA/DEC comes back when the
+mount arrives, and AZ/ALT's other moves (`:MAZ`, `:MAL`, `:MX`, Go home) run at their Motors speed again. The Drive converts the angle to steps
+itself (a non-zero size moves at least one step). Reply `1#` taken, `0#` refused (past the RA ring ends, past the AZ/ALT
+software limit `azlim`/`altlim`, the axis not fitted or its driver failed) or malformed; a v0.19 Drive answers `#`.
+The signs are the pad's: RA `+` is the direction RA increases, east, as `:Me#` (the hemisphere handled as `:Me#` does:
+the RA step counter goes down for it at northern sites, up at southern ones; the LCD's RA Pos counts `+` east); DEC `+`
+toward the pole, as `:Mn#` (the DEC counter goes up); AZ and ALT `+` take their counters up, as `:XCR<id>+`. The LCD's
+Adjust page moves with the same signs.
+
+- **Fine microstepping.** An RA or DEC move of 120″ (2′) or less runs at the fine microstepping (RA: the tracking
+  microsteps, 256; DEC: the guide microsteps, 256), so 5″ is ~39 RA / ~44 DEC steps instead of 1 to 3. Larger moves run at
+  slew microsteps, as step moves always did. The position counters stay in slew microsteps: a fine move is booked into
+  them once it stops (the rest below one slew microstep is carried to the next one, so small moves never drift). Moves
+  on one axis add up: a slew-microstep move still running is joined (the new one runs at slew microsteps too); a fine
+  move still running is ended and what it still owed goes with the new one. A step move (`:MX`, `:XCM`) of the same
+  axis ends its fine move first (it decelerates, a fraction of a second, and is booked); one of the other axis leaves
+  it running (each axis has its own driver). A GoTo, home, park, jog, manual mode, tracking on, a sync or position
+  re-base (`:CM`, `:SY`, `:XHC`, `:XSD`, `:hZ#`) and every Set home, of any axis (AZ, ALT and Focus too), end both first, so no counter is read or re-based under an unbooked fine move.
+- Like every step move it ends in the state it started (tracking resumes on arrival, idle stays idle), takes up gear
+  backlash after a reversal, stops tracking only for the RA axis, ends a manual slew (`:XSM1#`) on RA/DEC, and is never
+  held by the setup locks. Every STOP (`:Q#`, `:Qe#`... for that axis) ends it.
+- **Focus (`3`).** With the Link driving the focus, the Link answers `:XCM3,...#` itself (it never reaches the Drive),
+  converting micrometres to half steps with its own focus settings (the phone's Focus card: half steps per motor turn,
+  gear, drawtube mm per knob turn). With the Drive's own focus motor the Drive converts with `FOCUS_STEPS_PER_MM_X10`
+  (`docs/configuration.md`).
+
+```
+:XCM0,5,1#        ->  1#     RA +5" at Centre (fine microsteps)
+:XCM1,-600,3#     ->  1#     DEC -10' at Max (slew microsteps)
+:XCM2,7200,2#     ->  0#     AZ +2°: past azlim
+:XCM3,500,0#      ->  1#     Focus out 0.5 mm, slowly (the Link answers)
+:XCM0,0,1#        ->  0#     malformed: size 0
+```
+
+### `:XCR<axis><dir><rate>#`, `:XSQ<axis>#` — AZ/ALT hold run (v0.20)
+
+The phone's hold-to-move for the polar adjusters (the LCD moves AZ/ALT by step sizes only). `:XCR` starts a continuous
+run of AZ (`2`) or ALT (`4`) in direction `+` or `-` at rate `0`..`3` (Guide, Centre, Find, Max: that factor of the
+axis's Motors row speed, as `:XCM`). The run is a move to the axis's software limit (`azlim` / `altlim`, degrees each way
+from home), so it stops there by itself and never passes it. Reply `1#` started, `0#` refused: not AZ/ALT, not fitted,
+its driver failed, or already at or beyond the limit that way (a run back toward home from beyond it is taken), or
+malformed; a v0.19 Drive answers `#`. A second `:XCR` while it runs aims it again (the other way: it ramps down and
+reverses). Never setup-locked.
+
+`:XSQ<axis>#` stops it (ramps down). It is **silent**, as every `:XS` set (a v0.19 Drive ignores it too), so the Link can
+write it beside a reply in flight. At the Link it is STOP class for its own client, as a jog's `:Qe#`: that client's
+queued motion (an `:XCR` still waiting behind another client's command) answers failure and never reaches the Drive
+after it, and the stop goes out at once (other clients' queues stay). On the Drive it acts only while that axis still runs a hold run: a step move, `:MAZ`/`:MAL` or
+`:XCM` on the axis since the start takes over and is left alone. Every STOP ends a run too: `:Q#`, the LCD's click. The
+Link stops a client's run (one the Drive answered `1#`, or whose reply is still in flight) with `:XSQ<axis>#` when that
+client disconnects, is kicked or overflows; a refused or v0.19-answered `:XCR` leaves the run's owner as it was. A run
+ends guiding (the start is motion).
+
+```
+:XCR2+1#  ->  1#     AZ runs + at Centre until :XSQ2#, a STOP, or azlim
+:XSQ2#    ->         (silent) stopped
+:XCR4-3#  ->  0#     ALT is at -altlim already
+:XCR0+1#  ->  0#     RA has no hold run (the pad's RA/DEC squares use :Me# ... :Qe#)
+```
+
+### `:XCD<id>#` — driver check result of an axis (v0.20)
+
+The result of the last Settings > Drivers check (started on the LCD, with the mount idle; this command only reads and
+never starts one). `<id>` is the axis id `0`..`4` (RA, DEC, AZ, Focus, ALT). Reply:
+
+```
+<health>,<A%>,<B%>,<n>,<gstat>#
+```
+
+| Field | Meaning |
+|---|---|
+| `health` | the verdict, a number: `0` not checked (or cancelled), `1` not fitted (Focus is never checked), `2` testing now, `3` no UART answer, `4` OK, `5` no valid samples, `6` hot, `7` open coil A, `8` open coil B, `9` open coils A and B, `10` driver was reset, `11` driver error (drv_err or uv_cp), `12` overtemperature, `13` short on coil A, `14` short on coil B |
+| `A%`, `B%` | share of the valid samples that flagged coil A / coil B as open, whole percent as the LCD footer shows it: `0` when none, never `0` when one did, `100` only when every sample did; `0` when `n` is `0` |
+| `n` | valid open-load samples of the check (stealthChop and standstill samples do not count) |
+| `gstat` | the driver's raw GSTAT as a decimal number (bit 0 reset, 1 drv_err, 2 uv_cp) |
+
+```
+:XCD0#  ->  4,0,0,214,0#     RA: OK, 214 samples
+:XCD2#  ->  7,100,0,196,0#   AZ: coil A open on every sample
+:XCD3#  ->  1,0,0,0,0#       Focus: not fitted
+:XCD5#  ->  #                no such axis
+```
+
+An unknown id, or a board without a driver check, answers `#`; so does a v0.19 Drive (the phone then says it does not
+report driver results). The Link has no JSON route for it: a PC reads the same command over TCP :4030. During a check
+the axis under test runs in spreadCycle at 50 full steps per second (AZ and ALT are much louder than in normal use).
+
 ## `:MS#` — GoTo with the LCD's safety checks
 
 `:Sr…#` and `:Sd…#` set the target as before; `:MS#` now runs the LCD Point screen's checks first, in this order,
 against the board's clock, site and the `minalt` setting:
 
 1. a driver or mount fault → refused;
-2. date or time not set since boot → refused;
+2. date or time not set since boot → refused; then (v0.20) the site, then home on every counted axis;
 3. impossible input (year outside 2000..2099, coordinates out of range) → refused;
 4. the target within 15° of the Sun → refused (this wins over the altitude check);
 5. the target below `minalt` now → refused.
@@ -296,6 +450,8 @@ Meade's `2…#`, so the Link's `GotoReply` shape ends on any first byte other th
 | `0` (no `#`) | accepted, slewing |
 | `1Driver fault#` | a fault is active (`:XU` `fault` ≠ 0 or `state` = 7) |
 | `1Set date and time first#` | the clock is not set since boot |
+| `1Set the site first#` | v0.20: the site is not set since boot (`:St`/`:Sg` or the LCD) |
+| `1Set home first#` | v0.20: home is not set since boot on every counted axis (`:XU` `home`) |
 | `1Invalid target#` | impossible input |
 | `1Too close to the Sun#` | within 15° of the Sun |
 | `1Below minimum altitude#` | below the minimum altitude setting |
@@ -304,7 +460,8 @@ The Link may also answer `:MS#` itself with `1Queue full#`, `1Stopped#` or `1Tar
 `firmware/link/src/core/Arbiter.cpp`). Match the exact strings to show your own text (EN/TR).
 
 This applies to every LX200 client, Stellarium included: set date, time and site (`:SC`, `:SL`, `:SG`, `:St`,
-`:Sg`) before the first GoTo, or `:MS#` refuses with `1Set date and time first#`.
+`:Sg`) and home (the LCD, the phone, or `:XHP`) after every power-up before the first GoTo, or `:MS#` refuses with
+`1Set date and time first#`, `1Set the site first#` or `1Set home first#`.
 
 ## `:XHC<raSec>,<decArcSec>#`, `:XHS<raSec>,<decArcSec>#` — set home from a plate solve
 
@@ -324,7 +481,7 @@ whether to offer the button).
 
 | Field | Values |
 |---|---|
-| `result` | `1` taken (`:XHS`) / would be taken (`:XHC`); `0` refused: the mount not idle or tracking, the clock not set, or a fault (also a malformed command); `2` not near home: an axis more than 30° from home by the counters (RA with the tracked hours); `3` the solve within 15° of the pole (the RA angle cannot be read there: move DEC 15-30° from home); `4` the correction over 5° on an axis (a home set by eye is not that far off: a bad solve or the other side of the pole); `5` DEC turned the other way from home than GoTos turn it, or a southern site (there the mount's position model, +12 h when DEC is below home, and its GoTo maths disagree, upstream: the corrected counters would not be where a GoTo goes); `6` the mount does not track: start tracking, then solve (the solve was taken a while before `:XHS`; tracking cancels the sky's turn meanwhile, idle nothing would: 0.25° of RA home a minute) |
+| `result` | `1` taken (`:XHS`) / would be taken (`:XHC`); `0` refused: the mount not idle or tracking, setup not ready (v0.20: `:XU` `lock` says which; before, the clock alone), or a fault (also a malformed command); `2` not near home: an axis more than 30° from home by the counters (RA with the tracked hours); `3` the solve within 15° of the pole (the RA angle cannot be read there: move DEC 15-30° from home); `4` the correction over 5° on an axis (a home set by eye is not that far off: a bad solve or the other side of the pole); `5` DEC turned the other way from home than GoTos turn it, or a southern site (there the mount's position model, +12 h when DEC is below home, and its GoTo maths disagree, upstream: the corrected counters would not be where a GoTo goes); `6` the mount does not track: start tracking, then solve (the solve was taken a while before `:XHS`; tracking cancels the sky's turn meanwhile, idle nothing would: 0.25° of RA home a minute) |
 | `raShift`, `decShift` | how far the counters move (or would move, for `2`..`5`; `0` for `6`), axis arc-minutes, signed (`0` when `result` is `0`) |
 
 A taken one counts as a Sync (`:XU` `synced` 1, the position is the last target) and makes the home reference final.
@@ -349,7 +506,9 @@ solving.
 
 The camera module's focus motor is driven by the Link (`firmware/link/src/hw/Focus.cpp`), which answers every `:F...`
 command and `:MXf<n>#` itself; the page uses `GET/POST /api/focus` (architecture §6). The Link sends this command
-to the Drive about every 250 ms, between client commands; clients are refused it like every `:XN`.
+to the Drive between client commands, every 250 ms while its focus motor moves (and for the poll that reports its stop), while an autofocus run is live and for
+10 s after a reply that carried an order (`S`, `Z` or a non-zero move), else every 1 s (since v0.20; the command and
+its reply are unchanged, so older and newer Links and Drives mix); clients are refused it like every `:XN`.
 
 - `pos`: the Link's focus position in half steps, `-99999999..99999999` (in practice `0..kFocusMaxSteps`);
   `moving`: `1` while it moves or an autofocus run is live, else `0`. Checked strictly (digits, one `-`, the `,`, nothing after).
@@ -376,6 +535,27 @@ to the Drive about every 250 ms, between client commands; clients are refused it
 :XNF50160,0#  ->  0#          stop confirmed
 ```
 
+## `:XNZ#` — the Link zeroed its focus (Link only, v0.20)
+
+The Link sends it, as its own command, after a client set its focus counter to 0 (the phone's focus Set zero,
+`POST /api/focus {"zero":true}`, or `:FP0#`): the Drive sets the Focus `home` flag. Not after the LCD's own Set Focus
+home (the Drive set the flag already), and only to a Drive whose `:XU#` has the `lock` field (a v0.19 Drive would cost a
+reply cap per zero). Reply `1#`. A Drive before v0.20 does not answer (one reply cap); the Link never
+waits on it. Clients are refused it, as every `:XN`.
+
+## `:XNP<n>#` — the Link's focus steps per mm (Link only, v0.20)
+
+The Link sends it, as its own command, at boot and whenever the phone's Focus card settings change: `<n>` is the Link's
+focus half steps per mm of drawtube, times 10, `1`..`9999999` (half steps per motor turn x gear / drawtube mm per knob
+turn x 10; `8192` = 819.2 by default). The LCD's Focus sizes in mm move by it; the Drive keeps 819.2 until told (RAM
+only). Sent only to a Drive whose `:XU#` has the `lock` field (a v0.19 Drive would cost a reply cap), and again once
+the Drive answers after a lost `:XU#` reply (it may have restarted). Reply `1#`, `0#` malformed. Clients are refused it, as every `:XN`.
+
+```
+:XNP8192#  ->  1#
+:XNP0#     ->  0#
+```
+
 ## Commands the Link sends for plate solving (Link only)
 
 No new commands but `:XHS` (above): the Link's plate solver and polar alignment (`firmware/link/src/hw/Solve.cpp`, architecture §6) send
@@ -389,14 +569,16 @@ standard ones as the Link's own, through the arbiter, one at a time between clie
 | `:XCA0#` | `r,1,<stepsPerDeg>,...#` | polar alignment: RA microsteps per degree |
 | `:GX#`, `:XGT#` | `<state>,<motion>,<raSteps>,<decSteps>,<trkSteps>,...#`, `<float>#` | polar alignment: where the RA axis is (steps + tracked hours), so the turn stays inside the RA limit |
 | `:MXr<n>#` | `1` | polar alignment: the RA turn between the two frames |
-| `:XU#` | `<state>,...#` | polar alignment: wait for `state` 0 or 1 after the turn; before an ALT/AZ move `fitted` and `axisFaults` (AZ, ALT usable), then wait until the state before the move is back (tracking -> idle meanwhile = the LCD's STOP) |
-| `:MAL<arcmin>#` | none (silent) | Correct ALT, once per polar result (positive raises if the ALT motor's direction is set right); also each round of the automatic polar loop and the guider's polar nudge |
-| `:MAZ<arcmin>#` | none (silent) | Correct AZ, once per polar result, in AZ-axis arcmin (the sky error / cos latitude; positive turns right, `kMazRightSign`, not bench-verified); also the automatic loop and the guider's nudge |
+| `:XU#` | `<state>,...#` | the automatic polar loop, Sync and Set home from solve: refused before anything else when `lock` is not `0` (`noclock`, `locksite`, `lockhome`; no `lock` field: no refusal); polar alignment: wait for `state` 0 or 1 after the turn; before an ALT/AZ move `fitted` and `axisFaults` (AZ, ALT usable) and `limitRefused`, then wait until the state before the move is back (tracking -> idle meanwhile = the LCD's STOP), then `limitRefused` again (a change = the Drive's AZ/ALT limit refused a move) |
+| `:MAL<arcmin>#` | none (silent) | Correct ALT, once per polar result (positive raises if the ALT motor's direction is set right); also each round of the automatic polar loop and the guider's polar nudge. Refused whole, silently, when its target passes the ALT limit (`altlim`): the Link then reads `:XU` field 14 and ends the run `altazlimit` |
+| `:MAZ<arcmin>#` | none (silent) | Correct AZ, once per polar result, in AZ-axis arcmin (the sky error / cos latitude; positive turns right, `kMazRightSign`, not bench-verified); also the automatic loop and the guider's nudge. Refused as `:MAL`, past `azlim` |
 | `:XGL#`, `:Gt#` | `HHMMSS#`, `sDD*MM#` | the guider's polar nudge: the Drive's LST and latitude (with `:GR#`: the hour angle of the guided field) |
-| `:Q#` | none | the halt of the RA turn or an ALT/AZ move on a panel Stop, a timeout or a failed step (written at once, outside the idle gate) |
+| `:hF#` | none (silent) | the automatic alignment (v0.20): Go home after the polar loop and again at the end; then the wait until the mount tracks again at home (with setup ready the Drive starts tracking on arrival; tracking -> idle meanwhile = the LCD's STOP); before it, and before `:MXd`, the first `:MXr` and `:XHS`, an `:XU#` read must say Tracking |
+| `:XCA1#`, `:MXd<n>#` | `d,1,<stepsPerDeg>,...#`, `1` | the automatic alignment: DEC 20° off the pole (positive steps per the Drive's own DEC sign, the side `:XHS` takes), then the wait as after the RA turn |
+| `:Q#` | none | the halt of the RA turn, an ALT/AZ move, a Go home or the DEC turn on a panel Stop, a timeout or a failed step (written at once, outside the idle gate) |
 
-The phone adds `:Gr#`/`:Gd#` (the target, for Solve + GoTo again). A STOP from any client ends a running solve or
-polar run.
+The phone sends nothing between the automatic alignment's stages (tracking is started by the user beforehand, a readiness item). A STOP from any client ends
+a running solve, polar run or automatic alignment.
 
 ## LCD: Polar alt row
 

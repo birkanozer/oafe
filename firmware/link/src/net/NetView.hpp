@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "BridgeConfig.hpp"
+#include "core/Push.hpp"
 #include "core/WifiPolicy.hpp"
 #include "core/XnPoller.hpp"
 
@@ -24,6 +26,9 @@ struct View
     JoinPhase join;    // station join cycle: idle, scanning, joining
 };
 
+// An IPv4 address as lwIP keeps it (first octet in the low byte) in dotted text, "0.0.0.0" for 0; cap >= 16.
+void dotted(uint32_t ip, char *out, size_t cap);
+
 void publish(const View &v);  // loop task
 View read();                  // any task
 
@@ -43,4 +48,16 @@ bool mountQuiet();               // any task
 // unlike mountQuiet() a client's status polls do not count. Gates the catalog build.
 void setMountMoving(bool moving);  // loop task, every pass
 bool mountMoving();                // any task
+
+// The Link's own last :XU#, :GR#, :GD# replies as they came ('#' included), for the mnt push (core/Push mntBody).
+// xuMs: millis() of that :XU# reply, 0 while there is none.
+struct Mount
+{
+    char xu[push::kMntXu + 1];
+    char ra[push::kMntPos + 1];
+    char dec[push::kMntPos + 1];
+    uint32_t xuMs;
+};
+void publishMount(const Mount &m);  // loop task, at each of those replies
+Mount readMount();                  // any task
 }  // namespace bridge::netview

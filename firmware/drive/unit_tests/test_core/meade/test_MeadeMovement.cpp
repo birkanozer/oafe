@@ -18,6 +18,7 @@ class FakeHandlers : public meade::IMeadeMovementHandlers
   public:
     int slewToTargetCalls = 0;
     int trackingOnCalls   = 0;
+    bool trackingOnResult = true;
     int trackingOffCalls  = 0;
 
     int guidePulseCalls          = 0;
@@ -52,9 +53,10 @@ class FakeHandlers : public meade::IMeadeMovementHandlers
         ++slewToTargetCalls;
         return gotoResult;
     }
-    void onTrackingOn() override
+    bool onTrackingOn() override
     {
         ++trackingOnCalls;
+        return trackingOnResult;
     }
     void onTrackingOff() override
     {
@@ -157,6 +159,8 @@ TEST(MeadeMovement, refused_slew_replies_one_reason_hash)
         {meade::MeadeGotoResult::NoClock, "1Set date and time first#"},
         {meade::MeadeGotoResult::Fault, "1Driver fault#"},
         {meade::MeadeGotoResult::Invalid, "1Invalid target#"},
+        {meade::MeadeGotoResult::NoSite, "1Set the site first#"},  // v0.20 setup locks
+        {meade::MeadeGotoResult::NoHome, "1Set home first#"},
     };
     for (const auto &c : cases)
     {
@@ -178,6 +182,15 @@ TEST(MeadeMovement, tracking_on)
 {
     FakeHandlers h;
     EXPECT_STREQ("1", run("T1", h));
+    EXPECT_EQ(1, h.trackingOnCalls);
+}
+
+// v0.20: refused by the setup locks (date/time, site, home): the one-character "not done" the family already uses.
+TEST(MeadeMovement, tracking_on_refused_replies_zero)
+{
+    FakeHandlers h;
+    h.trackingOnResult = false;
+    EXPECT_STREQ("0", run("T1", h));
     EXPECT_EQ(1, h.trackingOnCalls);
 }
 

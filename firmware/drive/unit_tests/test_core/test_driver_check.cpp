@@ -565,3 +565,49 @@ TEST(DriverCheckTest, StepWhileIdleDoesNothingAndStartForgetsOldResults)
     EXPECT_EQ(H::Unknown, c.result(0));
     EXPECT_EQ(H::NotFitted, c.result(3));
 }
+
+// ---------------- :XCD reply (docs/lx200-extensions.md) ----------------
+
+TEST(DriverResultTest, PercentIsNeverZeroForAFlaggedSampleAndNeverHundredUnlessAll)
+{
+    EXPECT_EQ(0u, core::flaggedPercent(0, 0));
+    EXPECT_EQ(0u, core::flaggedPercent(0, 400));
+    EXPECT_EQ(1u, core::flaggedPercent(1, 400));  // 0.25 % shows as 1, as the LCD footer
+    EXPECT_EQ(35u, core::flaggedPercent(140, 400));
+    EXPECT_EQ(99u, core::flaggedPercent(399, 400));
+    EXPECT_EQ(100u, core::flaggedPercent(400, 400));
+}
+
+TEST(DriverResultTest, ReplyBodyIsHealthAPercentBPercentSamplesGstat)
+{
+    char b[32];
+    DriverCheck c;
+    EXPECT_EQ(9u, core::formatDriverResult(b, sizeof b, c, 0));
+    EXPECT_STREQ("0,0,0,0,0", b);  // nothing checked yet: Unknown, no samples
+    EXPECT_EQ(0u, core::formatDriverResult(b, sizeof b, c, 5));  // past the last axis id: nothing
+    EXPECT_EQ(0u, core::formatDriverResult(b, sizeof b, c, 255));
+
+    FakePort p;
+    p.drv[0] = kOla;  // coil A open on every valid sample
+    p.drv[1] = kOla;
+    p.gstat[1] = 0x01;  // the driver reset: the axis ends before any move (n 0), GSTAT is the raw number
+    c.start();
+    run(c, p);
+    const std::string n0 = std::to_string(c.validSamples(0));
+    ASSERT_NE("0", n0);
+    core::formatDriverResult(b, sizeof b, c, 0);
+    EXPECT_EQ("7,100,0," + n0 + ",0", b);  // DriverHealth::OpenA
+    core::formatDriverResult(b, sizeof b, c, 1);
+    EXPECT_STREQ("10,0,0,0,1", b);  // DriverHealth::Reset
+    core::formatDriverResult(b, sizeof b, c, 2);
+    EXPECT_EQ("4,0,0," + std::to_string(c.validSamples(2)) + ",0", b);  // Ok
+    core::formatDriverResult(b, sizeof b, c, 3);
+    EXPECT_STREQ("1,0,0,0,0", b);  // Focus is never checked: NotFitted
+}
+
+TEST(DriverResultTest, ReplyThatDoesNotFitIsNothing)
+{
+    char b[8];
+    DriverCheck c;
+    EXPECT_EQ(0u, core::formatDriverResult(b, sizeof b, c, 0));  // "0,0,0,0,0" needs 10 bytes
+}

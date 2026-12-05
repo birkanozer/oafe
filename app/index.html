@@ -31,106 +31,6 @@
     <p id="stFlags" data-help="help_stFlags" class="hint"></p>
   </section>
 
-  <!-- Align (the old Easy start page id, which keeps start.js's live view gate): collapsed cards, one open at a time
-       (start.js closes the others where <details name> is not supported). -->
-  <section data-page="start">
-    <details class="card acc" id="alHome" name="align">
-    <summary data-t="alHome" data-help="help_alHome"></summary>
-    <p class="hint" data-t="alHomeHint"></p>
-    <div class="col">
-      <button id="adHomeRD" data-help="help_adHomeRD" type="button" data-t="adHomeRD"></button>
-      <button id="adHomeAA" data-help="help_adHomeAA" type="button" data-t="adHomeAA"></button>
-      <button id="adHomeAll" data-help="help_adHomeAll" type="button" data-t="adHomeAll"></button>
-    </div>
-    <p id="alHomeMsg" class="msg" role="status"></p>
-    <p class="hint" data-t="alRefineHint"></p>
-    <div class="col"><button id="alRefine" data-help="help_alRefine" type="button" data-t="alRefine"></button></div>
-    </details>
-
-    <details class="card acc" id="alEasy" name="align">
-    <summary data-t="pStart" data-help="help_alEasy"></summary>
-    <p id="esCheck" class="warn"></p>
-    <div id="esPick" hidden>
-      <h2 id="esPickTitle"></h2>
-      <p id="esPickHint" class="hint"></p>
-      <p id="esBright" class="warn"></p>
-      <ul id="esList" class="list"></ul>
-      <button id="esFinish" data-help="help_esFinish" type="button" data-t="esFinish" hidden></button>
-    </div>
-    <div id="esCentre" hidden>
-      <h2 id="esBody"></h2>
-      <p class="hint" data-t="esCentreHint"></p>
-      <div class="live xhair"><img id="esImg" alt=""><p id="esNote" class="hint"></p></div>
-      <p id="esOff" class="big"></p>
-      <div class="row">
-        <button id="esSolve" data-help="help_esSolve" type="button" data-t="esSolve" hidden></button>
-        <button id="esSync" data-help="help_sync" type="button" data-t="sync"></button>
-      </div>
-      <div class="pad" id="esPad" data-help="help_pad">
-        <button type="button" data-dir="n" class="pn">N</button>
-        <button type="button" data-dir="w" class="pw">W</button>
-        <button type="button" data-dir="e" class="pe">E</button>
-        <button type="button" data-dir="s" class="ps">S</button>
-      </div>
-      <label><span data-t="adSpeed"></span><select id="esRate" data-help="help_rate"></select></label>
-      <button id="esOther" data-help="help_esOther" type="button" data-t="esOther"></button>
-    </div>
-    <div id="esDone" hidden>
-      <p id="esDoneText" class="big"></p>
-      <div class="row">
-        <a href="#point" class="hbtn" data-t="esGoPoint"></a>
-        <button id="esRestart" data-help="help_esRestart" type="button" data-t="esRestart"></button>
-      </div>
-    </div>
-    <p id="esMsg" class="msg" role="status"></p>
-    </details>
-
-    <details class="card acc" id="alSolve" name="align">
-    <summary data-t="slvTitle" data-help="help_slvTitle"></summary>
-    <p class="hint" data-t="slvHint"></p>
-    <div class="row">
-      <button id="slvGo" data-help="help_slvGo" type="button" data-t="slvGo"></button>
-      <button id="slvSync" data-help="help_slvSync" type="button" data-t="slvSync" disabled></button>
-      <button id="slvHome" data-help="help_slvHome" type="button" data-t="slvHome" hidden></button>
-      <button id="slvRegoto" data-help="help_slvRegoto" type="button" data-t="slvRegoto"></button>
-      <button id="slvStop" type="button" data-t="cancel" hidden></button>
-    </div>
-    <p id="slvMsg" class="msg" role="status"></p>
-    <dl class="grid" id="slvGrid"></dl>
-    <p id="slvHomeHint" class="hint" hidden></p>
-    </details>
-
-    <details class="card acc" id="alPolar" name="align">
-    <summary data-t="paTitle" data-help="help_paTitle"></summary>
-    <p class="hint" data-t="paHint"></p>
-    <div class="row">
-      <button id="paGo" data-help="help_paGo" type="button" data-t="paGo"></button>
-      <button id="paAuto" data-help="help_paAuto" type="button" data-t="paAuto"></button>
-      <button id="paStop" type="button" data-t="cancel" hidden></button>
-    </div>
-    <p id="paAdvice" class="big" role="status"></p>
-    <div class="row">
-      <button id="paAgain" data-help="help_paAgain" type="button" data-t="paAgain" disabled></button>
-      <button id="paAlt" data-help="help_paAlt" type="button" data-t="paAlt" disabled></button>
-      <button id="paAz" data-help="help_paAz" type="button" data-t="paAz" disabled></button>
-    </div>
-    <p id="paMsg" class="msg" role="status"></p>
-    </details>
-
-    <details class="card acc" id="alAdv" name="align">
-    <summary data-t="advanced"></summary>
-    <div class="row">
-      <label><span data-t="slvExp"></span><input id="slvExp" data-help="help_slvExp" type="number" min="0.01" max="50" step="0.5" value="2" inputmode="decimal"></label>
-      <label><span data-t="slvGain"></span><input id="slvGain" data-help="help_gain" type="number" min="1" max="16" step="1" value="8" inputmode="numeric"></label>
-    </div>
-    <div class="row">
-      <label><span data-t="slvRadius"></span><input id="slvRadius" data-help="help_slvRadius" type="number" min="0.5" max="10" step="0.5" value="5" inputmode="decimal"></label>
-      <label><span data-t="paAngle"></span><input id="paAngle" data-help="help_paAngle" type="number" min="-90" max="90" step="5" value="60" inputmode="numeric"></label>
-    </div>
-    <button id="slvUseScale" data-help="help_slvUseScale" type="button" hidden></button>
-    <p id="slvAdvMsg" class="msg" role="status"></p>
-    </details>
-  </section>
 
   <section data-page="point">
     <div><!-- left column in landscape, the confirm card (.sheet) beside it -->
@@ -188,32 +88,26 @@
   </section>
 
   <section data-page="adjust">
-    <h2 data-t="adAxisT" data-help="help_adTabs"></h2>
-    <div class="tabs" id="adTabs"></div>
-    <div id="adAxis">
-      <p id="adLock" class="warn"></p>
-      <h2 data-t="adStepT" data-help="help_adSteps"></h2>
+    <!-- Sub-tabs (adjust.js): Step (exact moves), Hold (press to move) and Align (the automatic alignment, solve.js). -->
+    <div class="tabs" id="adSub">
+      <button type="button" data-sub="step" data-t="adTabStep"></button>
+      <button type="button" data-sub="hold" data-t="adTabHold"></button>
+      <button type="button" data-sub="align" data-t="pAlign"></button>
+    </div>
+    <p id="adLock" class="warn"></p>
+    <div data-sub="step">
+      <h2 data-t="adAxisT" data-help="help_adTabs"></h2>
+      <div class="tabs" id="adTabs"></div>
+      <h2 id="adStepH" data-t="adStepT" data-help="help_adStep0"></h2>
       <div class="steps" id="adSteps"></div>
+      <dl class="grid" id="adPosRow"><dt data-t="adPos"></dt><dd id="adPos">-</dd></dl>
       <div class="row big">
-        <button id="adMinus" type="button">−</button>
-        <button id="adPlus" type="button">+</button>
+        <button id="adMinus" type="button"></button>
+        <button id="adPlus" type="button"></button>
       </div>
-      <div id="adPadBox">
-        <h2 data-t="adHold" data-help="help_pad"></h2>
-        <div class="pad" id="adPad">
-          <button type="button" data-dir="n" class="pn">N</button>
-          <button type="button" data-dir="w" class="pw">W</button>
-          <button type="button" data-dir="e" class="pe">E</button>
-          <button type="button" data-dir="s" class="ps">S</button>
-        </div>
-        <label><span data-t="adSpeed"></span><select id="adRate" data-help="help_rate"></select></label>
-      </div>
+      <div class="col"><button id="adHomeAx" data-help="help_adHomeAx" type="button"></button></div>
       <div id="adFocus" hidden>
         <dl class="grid"><dt data-t="fcPos" data-help="help_fcPos"></dt><dd id="fcPos">-</dd></dl>
-        <div class="row">
-          <button type="button" id="fcIn" data-t="fcIn"></button>
-          <button type="button" id="fcOut" data-help="help_fcOut" data-t="fcOut"></button>
-        </div>
         <form id="fcTo" class="row" autocomplete="off">
           <label><span data-t="fcTarget"></span><input id="fcTarget" data-help="help_fcTarget" type="number" inputmode="numeric" min="0"></label>
           <button type="submit" data-t="fcGo"></button>
@@ -231,17 +125,67 @@
         <details id="adAdv">
           <summary data-t="advanced"></summary>
           <label><span data-t="fcBacklash"></span><input id="fcBacklash" data-help="help_fcBacklash" type="number" inputmode="numeric" min="0" max="2000" step="1"></label>
+          <p class="hint" data-t="fcScaleHint"></p>
           <div class="row">
-            <label><span data-t="afRange"></span><input id="afRange" data-help="help_afRange" type="number" inputmode="numeric" min="1" value="2000"></label>
-            <label><span data-t="afStep"></span><input id="afStep" data-help="help_afStep" type="number" inputmode="numeric" min="1" value="200"></label>
+            <label><span data-t="fcTurn"></span><input id="fcTurn" data-help="help_fcTurn" type="number" inputmode="numeric" min="1" max="100000" step="1"></label>
+            <label><span data-t="fcGear"></span><input id="fcGear" data-help="help_fcGear" type="number" inputmode="decimal" min="0.01" max="1000" step="0.01"></label>
           </div>
+          <label><span data-t="fcMmTurn"></span><input id="fcMmTurn" data-help="help_fcMmTurn" type="number" inputmode="decimal" min="0.01" max="1000" step="0.01"></label>
         </details>
       </div>
     </div>
-    <h2 data-t="adOptions"></h2>
+    <div data-sub="hold" hidden>
+      <h2 data-t="adHold" data-help="help_pad"></h2>
+      <div class="pad3" id="adPad"></div>
+      <div class="readout" id="adRead"></div>
+      <div class="frow3">
+        <button type="button" id="fcIn" data-t="fcIn"></button>
+        <span id="fcMm">-</span>
+        <button type="button" id="fcOut" data-help="help_fcOut" data-t="fcOut"></button>
+      </div>
+    </div>
+    <!-- Align (solve.js): the automatic alignment, one container. -->
+    <div data-sub="align" id="alSolve" hidden>
+      <h2 data-t="alAuto" data-help="help_alAuto"></h2>
+      <ul id="alReady" class="ready" data-help="help_alReady"></ul>
+      <p id="alOptics" class="hint" data-help="help_alOptics"></p>
+      <button id="alUsePreset" data-help="help_alUsePreset" type="button" hidden></button>
+      <div class="row">
+        <button id="alGo" data-help="help_alGo" type="button"></button>
+        <button id="alStop" type="button" data-t="cancel" hidden></button>
+      </div>
+      <ol id="alStages" class="stages" data-help="help_alStages"></ol>
+      <p id="alMsg" class="msg" role="status"></p>
+      <button id="alTest" data-help="help_alTest" type="button" data-t="alTest" hidden></button>
+      <p id="alTestMsg" class="msg" role="status"></p>
+      <div class="row"><button id="slvGo" data-help="help_slvGo" type="button" data-t="slvGo"></button></div>
+      <p id="slvMsg" class="msg" role="status"></p>
+      <dl class="grid" id="slvGrid"></dl>
+      <details class="sub" id="alCam">
+      <summary data-t="alCam" data-help="help_alCam"></summary>
+      <p class="hint" data-t="alCamHint"></p>
+      <div class="row">
+        <label><span data-t="slvExp"></span><input id="slvExp" data-help="help_slvExp" type="number" min="0.01" max="50" step="0.5" inputmode="decimal"></label>
+        <label><span data-t="slvGain"></span><input id="slvGain" data-help="help_gain" type="number" min="1" max="16" step="1" inputmode="numeric"></label>
+        <label><span data-t="slvRadius"></span><input id="slvRadius" data-help="help_slvRadius" type="number" min="0.5" max="10" step="0.5" value="5" inputmode="decimal"></label>
+      </div>
+      <div class="row">
+        <label><span data-t="afRange"></span><input id="alAfRange" data-help="help_alAfRange" type="number" min="1" max="100000" step="1" inputmode="numeric"></label>
+        <label><span data-t="afStep"></span><input id="alAfStep" data-help="help_alAfStep" type="number" min="1" max="100000" step="1" inputmode="numeric"></label>
+      </div>
+      <button id="slvUseScale" data-help="help_slvUseScale" type="button" hidden></button>
+      <p id="slvAdvMsg" class="msg" role="status"></p>
+      </details>
+    </div>
+    <div id="adRateBox">
+      <h2 data-t="adSpeed" data-help="help_rate"></h2>
+      <div class="seg" id="adRate"></div>
+    </div>
+    <h2 data-t="alHome" data-help="help_alHome"></h2>
     <div class="col">
-      <button id="adSyncT" data-help="help_adSyncT" type="button" data-t="adSyncTarget"></button>
-      <button id="adGoHome" data-help="help_adGoHome" type="button" data-t="adGoHome"></button>
+      <button id="adGoHome" data-help="help_adGoHome" type="button" data-t="adGoHome" aria-describedby="adHomeLock"></button>
+      <p id="adHomeLock" class="hint"></p>
+      <button id="adSetAll" data-help="help_adHomeAll" type="button" data-t="adHomeAll"></button>
     </div>
     <p id="adMsg" class="msg" role="status"></p>
   </section>
@@ -388,6 +332,11 @@
       <p class="hint" data-t="motHint"></p>
       <div id="rowsM" class="rows"></div>
       <p id="motMsg" class="msg" role="status"></p>
+      <h2 data-t="drvTitle" data-help="help_drvTitle"></h2>
+      <p class="hint" data-t="drvHint"></p>
+      <div class="row"><button id="drvRead" type="button" data-t="drvRead"></button></div>
+      <dl class="grid" id="drvGrid"></dl>
+      <p id="drvMsg" class="msg" role="status"></p>
     </div>
 
     <div data-sub="opt">
@@ -561,7 +510,6 @@
   <button id="stop" type="button"></button>
   <nav class="tabbar">
     <a href="#status" data-t="pStatus"></a>
-    <a href="#start" data-t="pAlign"></a>
     <a href="#point" data-t="pPoint"></a>
     <a href="#adjust" data-t="pAdjust"></a>
     <a href="#camera" data-t="pCamera"></a>

@@ -32,6 +32,8 @@ MountSnapshot base()
     m.state = MountState::Tracking;
     m.dateSet = true;
     m.timeSet = true;
+    m.homeSet = 0x1F;  // every axis homed and the site set since boot: setup ready (v0.20 locks)
+    m.siteSet = true;
     m.supplyVoltage = 24;
     return m;
 }

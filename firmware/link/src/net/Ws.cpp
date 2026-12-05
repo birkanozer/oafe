@@ -15,6 +15,7 @@
 #include "core/Push.hpp"
 #include "core/UpgradeGate.hpp"
 #include "net/Http.hpp"
+#include "net/Log.hpp"
 #include "net/NetView.hpp"
 
 namespace bridge::ws
@@ -51,6 +52,10 @@ struct Slot
 };
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 Slot slots[cfg::kMaxWsClients];
+constexpr uint32_t kRefusedLogEveryMs = 10000;
+bool refusedLogged                    = false;  // server task only
+uint32_t refusedLogMs                 = 0;
+uint32_t kickOutbox = 0, kickSilent = 0, refusedCount = 0;  // under `lock`
 
 struct Chunk  // server task -> loop: client bytes
 {
@@ -125,7 +130,18 @@ void decide(int fd, Session &s)
             break;
         }
     }
+    const bool refused = s.verdict == Verdict::Busy;
+    if (refused)
+        ++refusedCount;
     portEXIT_CRITICAL(&lock);
+    // One line per burst (a stale client reconnecting in a loop would fill the log ring); refusedCount has them all.
+    // ponytail: server task only (decide runs there), so no lock for the two throttle fields.
+    if (refused && (!refusedLogged || millis() - refusedLogMs >= kRefusedLogEveryMs))
+    {
+        refusedLogged = true;
+        refusedLogMs  = millis();
+        blog::printf("ws: refused (slots full)\n");
+    }
 }
 
 int recvHook(httpd_handle_t, int fd, char *buf, size_t len, int flags)
@@ -563,15 +579,18 @@ void poll(Arbiter &arbiter)
         if (open && gen == p.gen && p.live)
         {
             const uint32_t now = millis();
-            portENTER_CRITICAL(&lock);
-            const uint32_t rx = slots[i].rxMs;
-            portEXIT_CRITICAL(&lock);
             // Signed: the server task may stamp rxMs a moment after `now` was read.
             // ponytail: the 12 s counts httpd-task reads, so a stall over 12 s (upload, slow page download to another
             // phone, POST /api/wifi waiting on the loop) can drop a healthy idle client, which then reconnects with
             // backoff. Ceiling: accepted. Upgrade: stamp from the socket layer, or pause the clock while httpd stalls.
-            if (static_cast<int32_t>(now - rx) >= static_cast<int32_t>(cfg::kWsPongTimeoutMs))
+            portENTER_CRITICAL(&lock);
+            const bool silent = static_cast<int32_t>(now - slots[i].rxMs) >= static_cast<int32_t>(cfg::kWsPongTimeoutMs);
+            if (silent)
+                ++kickSilent;
+            portEXIT_CRITICAL(&lock);
+            if (silent)
             {
+                blog::printf("ws: kick slot %u silent\n", static_cast<unsigned>(i));
                 arbiter.disconnect(idOf(i));  // once: kick() makes the peer not live, so the close below does not repeat it
                 kick(idOf(i));                // the client is gone (locked phone): shutdown frees the slot at once
             }
@@ -602,7 +621,9 @@ bool reply(ClientId c, const char *p, size_t n)
     if (s.open && s.gen == peer.gen)
     {
         full = s.outCount == cfg::kWsOutbox;
-        if (!full)
+        if (full)
+            ++kickOutbox;
+        else
         {
             Out &o = s.out[(s.outHead + s.outCount) % cfg::kWsOutbox];
             o.len  = static_cast<uint8_t>(n);
@@ -613,7 +634,10 @@ bool reply(ClientId c, const char *p, size_t n)
     }
     portEXIT_CRITICAL(&lock);
     if (full)
+    {
+        blog::printf("ws: kick slot %u outbox\n", static_cast<unsigned>(index));
         return false;  // it is not reading; a dropped reply would shift every later one: the caller kicks it
+    }
     ensureFlush(index);
     return true;
 }
@@ -635,5 +659,39 @@ void kick(ClientId c)
 bool owns(ClientId c)
 {
     return c >= kFirstId && c < kFirstId + cfg::kMaxWsClients;
+}
+
+bool subscribed(uint8_t topic)
+{
+    bool any = false;
+    portENTER_CRITICAL(&lock);
+    for (const Slot &s : slots)
+        any = any || (s.open && (s.pushMask & (1u << topic)));
+    portEXIT_CRITICAL(&lock);
+    return any;
+}
+
+void pushNow(uint8_t topic)
+{
+    portENTER_CRITICAL(&lock);
+    for (Slot &s : slots)
+        if (s.open && (s.pushMask & (1u << topic)))
+            s.pushDue = true;  // ensurePush (next ws::poll) posts the work item; the keep and the hash allow one frame
+    // ponytail: the work items then also look at the slot's other topics (one more body build each a second; sent only
+    // when changed). Upgrade: a per-topic due mask if a body gets expensive.
+    portEXIT_CRITICAL(&lock);
+}
+
+Counts counts()
+{
+    Counts n{};
+    portENTER_CRITICAL(&lock);
+    for (const Slot &s : slots)
+        n.clients += s.open ? 1 : 0;
+    n.kickOutbox = kickOutbox;
+    n.kickSilent = kickSilent;
+    n.refused    = refusedCount;
+    portEXIT_CRITICAL(&lock);
+    return n;
 }
 }  // namespace bridge::ws

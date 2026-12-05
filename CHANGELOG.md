@@ -7,6 +7,171 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.20.0-beta.1] - 2026-12-05
+
+### Added
+
+- **Automatic alignment (Adjust > Align).** One button on Adjust's Align tab does the whole setup from the sky: autofocus, a solve
+  at home, RA turned 60° and solved again, the ALT and AZ motors until the polar axis is under 3′ (at most 5 rounds,
+  within the AZ/ALT limits), then Go home, DEC 20° off the pole, a solve and the Drive's Set home from solve (northern
+  sites), and Go home. The stages show as a list with a value each; a failure names its stage and why. A readiness row
+  (clock, site, home, `stars.bin`, camera, tracking) locks the button until all are ticked, with one tap for the
+  phone's clock, the Drive's stored site and Start tracking; an optics advice names the preset that suits the solver (about 1°, 0.7-3″/px). Then an
+  optional **Test on a bright star** and **Solve and sync here** (a plain solve and Sync). The Link runs every move of
+  it (new `POST /api/cam/solve {"polar":true,"auto":true,"align":true}`, steps `homing`, `decturn`, `homesolve`,
+  `return`, `polarAt` on a failure, `homeRa`/`homeDec`); any STOP ends it and the mount bar shows STOP for the whole
+  run. Before each of its moves and before `:XHS` the Link checks the mount still tracks (an LCD STOP ends it,
+  "trackoff"); the POST carries the interventions count the page read before its autofocus (`since`, status `iv`), so a
+  client's STOP or move in between refuses it. A run with `"lease":true` (solve and autofocus) stops when its own phone (the POST reply's `run`, sent back as
+  `?run=`) has not read its status for 15 s, and the page stops its
+  jobs when it is hidden, so a phone that locks never leaves the run going. Removed from Align: Measure / Correct ALT /
+  Correct AZ / Solve again, the separate Set home from solve button, Solve + GoTo again and the Advanced card.
+  Host tests and the page mock; not run under the sky (bench-test.md, Solving, polar and guiding).
+- **Auto exposure and autofocus range.** A solve without an exposure or gain picks them itself: from the last auto
+  frame, up to 4 frames, doubling while fewer than 15 stars show and halving while more than 1 % of the pixels clip
+  (the status shows the one used). An autofocus without range or step takes them from the telescope's focal ratio (two
+  critical focus zones a step, 15 positions). Both are the defaults of Align's new **Camera and focus settings** row;
+  a typed value overrides Auto. Host tests.
+
+- **Phone Adjust page: Step and Hold tabs.** Step moves the chosen axis by the LCD's angle sizes (`:XCI`, `:XCM`: RA/DEC
+  5″ to 10°, AZ/ALT 1″ to 2°, Focus 0.1 to 5 mm) with buttons named for the axis (`RA −`, `RA +`), shows its position
+  from home (the LCD's Pos as an angle, from `:GX#` and `:XGAA#`) and sets that axis's home (`:XHP<id>#`). Hold is one
+  symmetric 3x3 pad (ALT + / DEC + / AZ + over RA − / centre / RA + over ALT − / DEC − / AZ −): RA/DEC jog as before,
+  AZ/ALT use the new hold run (`:XCR` / `:XSQ`, stopping at their limits); one square at a time, the held one filled, the
+  centre showing the move and the speed; it stops on release, pointer cancel, a page change, hide, STOP and a lost
+  socket, like the jog. A readout of RA, DEC, ALT and AZ from home and the focuser (In − · mm · Out +) are under it. One
+  four-segment speed bar (Guide, Center, Find, Max) drives every move on the page (the `:XCM`/`:XCR` rate, the jog's `:R`,
+  the focuser's `:F1`..`:F4`); Go home (grey with the lock reason until home is set on every axis) and Set home for
+  all (was "Set home all") sit under both tabs. Help texts in the OAE wiki's wording
+  (the turn seen head on at each axis, ALT/AZ from the telescope's perspective, the Invert hint, "At southern sites RA
+  turns the other way"); the Step size help follows the selected axis. With a v0.19 Drive the page falls back to its
+  `:XCA` step lists and `:MX`, greys AZ/ALT on the pad and says the Drive needs an update. Not run on a phone with the
+  board yet (bench-test.md, Drive motion).
+- **One tap confirms the site.** While the setup lock waits for the site, the banner offers `Use <lat>, <lon>`: it sends
+  the Drive's stored site back (`:St`/`:Sg`), as the LCD's one-click SET SITE.
+- **Boot connects to the Link, then the clock.** After the splash the Drive LCD shows **Connecting to Link** until the
+  Link's first `:XNM`, 15 s at most; a click skips it (a click is still STOP if anything moves). With no Link answering
+  the status screen follows after 15 s as before; never after an unplanned reboot (REBOOTED comes first). The Link's SNTP
+  clock set now runs once per Drive boot, not once per Link boot: it also sets the clock again when the Drive alone
+  resets with the Link up (`ClockSync::observeXu` sees date and time unset after they were set, and forgets the old boot's
+  client clock commands). Same guards: never over a clock the phone or the LCD set, not under a Sync, not while tracking
+  or moving. Once the clock arrives the SET DATE & TIME bar clears by itself (SET SITE and SET HOME follow). New LCD texts
+  `ConnectingLink`, `FootSkip` in all five languages. Host tests; not run on the board (bench-test.md, Drive LCD).
+- **AZ/ALT hold run.** New `:XCR<id><+|-><rate>#` starts a continuous AZ (2) or ALT (4) run at the rate's share of the
+  axis's Motors speed: a move to its software limit (azlim / altlim), so it stops there by itself and never passes it,
+  and is refused (`0#`) at or beyond it. The silent `:XSQ<id>#` stops it (only while a hold run still owns the axis), as
+  does every STOP. The Link stops a client's run when the client disconnects, is kicked or overflows, and a run ends
+  guiding and a plane track. For the phone's hold pad (a later page update); the LCD keeps step moves only. Host tests;
+  not run on the board (bench-test.md, Drive motion).
+- **Move by an angle, with fine microstepping.** New `:XCI<id>#` lists an axis's step sizes as angles (RA/DEC 5" 30" 2'
+  10' 1° 10°, AZ/ALT 1" 10" 1' 10' 1° 2°, Focus 0.1 0.5 1 2 5 mm) and `:XCM<id>,<size>,<rate>#` moves by one
+  (arc-seconds, Focus micrometres; rate Guide / Centre / Find / Max, the `:RG`..`:RS` factors of the axis's own speed;
+  `1#` taken, `0#` refused past the RA ring end or the AZ/ALT limit). An RA or DEC move of 2' or less runs at the fine
+  microstepping (RA tracking, DEC guide, 256), so 5" is about 40 steps instead of 1; it is booked into the slew-microstep
+  counters when it stops, ends in the state it started and takes up backlash as before. The LCD's Adjust page shows and
+  moves by the same angle lists (`Step 2'`, `0.5 mm`). The Link answers `:XCM3` (Focus) itself from three new Focus card
+  settings (half steps per motor turn 4096, gear 4, drawtube mm per knob turn 20: assumed until measured, stored on the
+  Link) and tells a v0.20 Drive the half steps per mm with `:XNP` for the LCD's Focus sizes. `:XCA` is unchanged (the
+  v0.19 page and the Link's solver). The Drive's own focus motor uses `FOCUS_STEPS_PER_MM_X10`. Host tests; not run on the
+  board (bench-test.md, Drive motion).
+- **Driver check results over LX200 and on the phone.** New read-only `:XCD<id>#` (axis id 0..4) answers
+  `<health>,<A%>,<B%>,<n>,<gstat>#` for the last Settings > Drivers check (the numbers are in
+  `docs/lx200-extensions.md`); a PC reads it over TCP :4030 (no JSON route on the Link). The phone's Settings > Mount
+  has a Drivers card with Read results: the verdict in words, A %, B %, samples and GSTAT per axis. Its help, the
+  hint and the wiki say that the check runs the motors in spreadCycle at 50 full steps per second, so AZ and ALT are
+  much louder than in normal (stealthChop) use: expected, not a fault. A v0.19 Drive answers `#`: the card says it does
+  not report driver results. Host tests; not run on the board (bench-test.md, Drive motion).
+- **Runtime home and setup locks** (decided 2026-12-04). Home is no longer kept across power-up: each axis (RA, DEC, AZ,
+  ALT, and Focus while it is shown: with the Link connected) has a "home set since boot" flag, set by its Set home (LCD,
+  `:SHP#`, `:hZ#`, the new per-axis `:XHP<id>#` / `:XHPA#`, the phone's Set home all, and a phone focus zero through the
+  Link's new `:XNZ#`). GoTo (Point, `:MS#`), tracking (Track here, `:MT1#`) and syncing (Point SYNC, Sync on target,
+  `:CM#`, `:SY`, Set home from solve) wait for the date and time, the site (latitude and longitude set or confirmed since power-up) and home;
+  Go home (LCD, `:hF#`, `:hP#`, `:MAA#`) waits for home only. Refused commands keep their reply shapes (`:MS#` gains
+  `1Set the site first#` and `1Set home first#`); the reason is in three new `:XU#` fields (home per axis, site, lock),
+  shown by the LCD's lock messages, the phone's banner, Point, Sync, Go home and Set home from solve, and by the Link's
+  polar loop and solve syncs (`locksite`, `lockhome`, `noclock`). Settings > System > Start track now starts tracking
+  once, the first time setup becomes ready (from idle), not at power-up. A v0.19 Link and page keep working with a v0.20
+  Drive (no new fields read: no lock shown; the Drive still refuses). Until the Link is updated too, a phone-only user
+  cannot set the Focus home from the v0.19 page (it counts while the Link reports its focus): set it on the LCD
+  (Adjust > `≡` > Set Focus home or Set home all) or finish Update all, which installs the Link right after the
+  Drive. Host tests; not run on the board (bench-test.md, Drive motion, Setup locks).
+- **LCD menu, setup bars and the Adjust options cell.** The main menu has six rows and scrolls: Track here, Point,
+  Adjust, **Set home** (opens Adjust until home is set on every counted axis, then it reads **Go home** and moves home;
+  no clock or site needed), Settings, **Status** (back to the status screen). Locked rows carry the first missing setup
+  item as a tag: `(time)`, `(site)`, `(home)`. After `SET DATE & TIME` the status screen shows `SET SITE` (a click opens
+  the stored latitude, then the longitude, one click each, applied together) and `SET HOME` (a click opens Adjust); the
+  screen saver shows the same bar. Adjust's axis strip ends with an options cell `≡` (4 px gaps, FOCUS fits in all five
+  languages): on it the footer reads `click:open hold:menu` and the page lists Step, Set home, Go home instead of the
+  empty OPTIONS stop. FOCUS shows on the strip and the options only while the Link reports its focus; if it goes while
+  selected, the selection moves to `≡`. "Home" names only the mount's home position; the first screen is "Status".
+  LCD only, nothing on the wire changed. Host tests and renders; not run on the board (bench-test.md, Drive board and
+  LCD).
+
+- **USB console `cam off` / `cam on` and network facts** for the network stalls hunt: `cam off` deinitialises the camera
+  until `cam on` (refused while a session, solve, autofocus, dark frames, guiding or capture runs); `status` and
+  `wifi` show the station and access point addresses, the channel, the station RSSI and the WiFi power-save mode;
+  `status` also counts the WebSocket clients kicked (outbox full, silent) or refused (slots full) since boot, and each
+  one is logged.
+- **Mount state pushed to the phone** (push topic `mnt`, `GET /api/mount`): the Link hands the page its own `:XU#`
+  poll's reply plus RA and DEC (`:GR#`/`:GD#`, sent only while a page subscribes) and the reply's age, every second
+  even when nothing changed, so the page sends no `:XU#`/`:GR#`/`:GD#` polls of its own (its three round trips a
+  second through the Link; to the Drive that is one `:XU#` a second less for one page, three for each further page) and
+  can tell a deaf Drive from a quiet one. A page on an older Link keeps its own polls.
+  Checked by host tests and the page against the mock; not yet on the board.
+- **AZ/ALT software limits.** Two new settings rows, `azlim` and `altlim` (Settings > Motors > AZ / ALT, whole degrees each
+  way from home, 1 to 15, default 5: the OAE's AZ and ALT turn about 5 degrees), stop the AZ and ALT motors short of
+  their ends. A move whose target lies past the window is refused whole (never clamped): the LCD's Adjust step beeps and
+  says "Past the limit", `:MXz`/`:MXl` answer `0`, `:MAZ`/`:MAL` move nothing; a move back toward home from outside
+  (a lowered limit) is taken. The Drive counts refusals in a new `:XU#` field 14, and the Link's polar alignment reads
+  it: a correction past the limit ends the run with a named reason (`altazlimit`, "The ALT/AZ correction would pass the
+  mount's limit") instead of looking like a finished move; the guider's polar nudge turns off for the run. Host tests;
+  not run on the board (bench-test.md, Drive motion, Limits).
+
+### Changed
+
+- **Align is Adjust's third tab.** The bottom tab bar loses Align (Status, Point, Adjust, Camera, Settings); Adjust has
+  Step · Hold · Align, and the automatic alignment lives in Align. Easy start and the Align page's Home card go (Set home
+  for all and Go home sit under Adjust's tabs; the bright-star test after the automatic alignment replaces Easy start;
+  without the catalog: Point, GO, centre with the Hold pad, SYNC). Adjust's autofocus takes its range and
+  step from Align > Camera and focus settings (empty = Auto). A held pad button stops on a tab change too.
+- **"Phone icon"** replaces "Home screen icon" on the phone page (Settings > Update) and in the wiki, so "home" names
+  only the mount's home position. Pages and texts that said "N on the pad" say "DEC + on the pad".
+- **RA + is east everywhere.** `:XCM0` with a positive size and the LCD Adjust page's RA + now turn RA the way `:Me#`
+  does (the direction RA increases, east; the hemisphere handled as `:Me#` does, `core::raCounterSign`), so the LCD, the
+  phone's Step tab and its Hold pad agree. The LCD's RA Pos and the phone's RA position from home count + east, rising
+  while RA + runs. Before, `:XCM0,+` took the RA counter up, which is west at northern sites. To confirm on the bench.
+- **The Link stops an AZ/ALT hold run at once.** A client's `:XSQ2#`/`:XSQ4#` is STOP class for that client: its queued
+  motion (an `:XCR` still waiting behind another client's command) answers `0#` and never reaches the Drive, the stop is
+  written at once beside a reply in flight, and the run is nobody's any more. Host tests.
+- **Create dark frames** default list: 10, 20, 30, 40 and 50 s at x1, x2 and x4 (was 10-50 s at x1/x4/x8), 20
+  frames each (was 10), about 3 hours 20 minutes and 2.9 GB of RAW (an estimate). Lower gain with more frames is preferred
+  over x8; cleaner master darks. A stored list or frame count is kept.
+
+- **Own WiFi defaults to Auto** (was On): the Link tries your saved hotspot first and starts its own access point only
+  when none links within ~20 s; at power-up the Link now waits for the Drive's first `:XNG#` answer (5 s at most, then On) before it raises the access point, so Auto never shows it for the first seconds. A fresh store and `:XFR#` load Auto; a board that stored its Settings keeps the choice it
+  has. A Link that gets no `:XNG` answer (no Drive) still assumes On.
+- **Mount bar rides through short WiFi stalls**: on a lost link or a late state it keeps the last state words for 3 s
+  with STOP as the action (a tap stops, never starts), then `NOT CONNECTED` / `NO REPLY` as before. Against the flicker
+  seen on the bench (`NOT CONNECTED` -> `IDLE · STOP` -> `IDLE · Start tracking`).
+- **`:XNF` once a second while the focus rests** (4/s while it moves, during autofocus and for 10 s after an LCD Focus
+  order), instead of 4/s always. The command and its reply are unchanged (v0.19 and v0.20 Links and Drives mix).
+- **RA and DEC hold current 30 % by default** (was 50 %: both motors ran hot on the bench at 707 mA run current, and cooled
+  down at 30 %). `RA_HOLD_PERCENT` / `DEC_HOLD_PERCENT` and the `rahold` / `dechold` rows. Only a fresh store or `:XFR#`
+  takes it: a board that already stored its Settings keeps the 50 it has (set it on the LCD or the phone). The run
+  current stays 707 mA.
+- **LCD screen saver** wakes to the status screen (it kept the screen it covered; the bench saw it open the menu). The
+  first input still only wakes it, a STOP while moving still comes first.
+- **Turkish says "kundak" for the mount** on the phone page (it mixed "montür" and "montaj") and in the LCD fault text.
+
+### Removed
+
+- **Sync on target** in the LCD's Adjust options and on the phone's Adjust page: use Point > SYNC.
+- The phone's "Moving: wait or press STOP." line on Adjust (the STOP bar says it).
+- **Easy start** (the page, `start.js`): the bright-star test after the automatic alignment replaces it.
+- The Align page's **Home** card (Set home for all and Go home sit under Adjust's Step and Hold tabs) and its **manual polar
+  card** (Measure, Correct ALT, Correct AZ, Again) and **Set home from solve** card (the automatic alignment does it).
+- The **bottom Align tab**: Align is now Adjust's third tab.
+
 ## [v0.19.0-beta.1] - 2026-12-04
 
 > **Update notes:** Install this beta over the air from v0.18.0 (Settings > Update). The Link must be on the **Beta**

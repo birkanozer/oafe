@@ -14,11 +14,9 @@ own page: [Camera and Imaging](Camera-and-Imaging).
 - [Connect](#connect)
 - [Page layout](#page-layout)
 - [Status](#status)
-- [Align](#align)
-  - [Home](#home)
-  - [Easy start](#easy-start)
 - [Point](#point)
 - [Adjust](#adjust)
+  - [Align](#align)
 - [Camera](#camera)
 - [Settings > Setup](#settings--setup)
 - [Settings > Mount](#settings--mount)
@@ -28,13 +26,15 @@ own page: [Camera and Imaging](Camera-and-Imaging).
 - [Settings > Update](#settings--update)
 - [Stellarium](#stellarium)
 - [Several clients at once](#several-clients-at-once)
-- [Home-screen icon](#home-screen-icon)
+- [Phone icon](#phone-icon)
 - [Planes (disabled for now)](#planes-disabled-for-now)
 
 ## Connect
 
 1. Power the Drive and the Link (the link cable powers the camera module).
-2. Join the WiFi **`OAFE-Link`**, password **`oafe12345`** (the fixed default, the same on every unit).
+2. Join the WiFi **`OAFE-Link`**, password **`oafe12345`** (the fixed default, the same on every unit). Own WiFi is
+   Auto by default: with a saved hotspot the access point comes up only after about 20 s without it (and not at all
+   while the Link is on that hotspot: join the hotspot instead).
 3. Open **`http://oafe.local`** or **`http://192.168.4.1`**. Plain `http://`: the Link has no HTTPS and needs no
    certificate.
 4. Until you change the WiFi password the page shows a banner:
@@ -51,8 +51,8 @@ own page: [Camera and Imaging](Camera-and-Imaging).
 
 | Own WiFi | Behaviour |
 | --- | --- |
-| **On** (default) | The Link's own access point is always up. While no phone is on it and no hotspot is joined, it looks for your saved hotspots about 10 s after the access point empties, then once a minute, and joins the strongest it sees (-80 dBm or stronger; the list order only breaks ties). |
-| **Auto** | Hotspot first: tries the saved hotspots for about 20 s at start, and starts its own access point only if none links. It keeps looking (once a minute, even with a phone on the access point) and when a hotspot has stayed linked for about 20 s, with the mount at rest and no imaging session, download or update running, the access point goes down, so the Link is on the hotspot only. Lose the hotspot and the access point is back after about 20 s. |
+| **On** | The Link's own access point is always up. While no phone is on it and no hotspot is joined, it looks for your saved hotspots about 10 s after the access point empties, then once a minute, and joins the strongest it sees (-80 dBm or stronger; the list order only breaks ties). |
+| **Auto** (default since v0.20) | Hotspot first (at power-up the Link waits up to 5 s for the Drive's choice before it decides about the access point, so it is not raised at all when you chose Auto or Off): tries the saved hotspots for about 20 s at start, and starts its own access point only if none links. It keeps looking (once a minute, even with a phone on the access point) and when a hotspot has stayed linked for about 20 s, with the mount at rest and no imaging session, download or update running, the access point goes down, so the Link is on the hotspot only. Lose the hotspot and the access point is back after about 20 s. |
 | **Off** | Hotspot only, tried in list order every 10 s while nothing is joined: put the one you use most at the top. |
 
 With **On** the Link **never searches or joins while a phone is on its own access point** (joining moves the access
@@ -76,8 +76,8 @@ starts with empty stored settings there.
 | Dot | Link to the Link: filled when connected, an empty ring while it reconnects. |
 | Language menu (top right) | English, Türkçe, Français, Deutsch, Español. The first visit follows the phone's language. A language is fetched from the Link when you pick it (tried three times); if it does not arrive the page stays as it was and a banner says so. |
 | Banners | Default password (with **Ignore**), board clock off ("Board clock off by 11 s" with **Update**), a newer release or a Drive older than the Link or the latest release ("Drive firmware update available"; both with **Update all**, until both match), a missing star catalog, a language that did not load (with **Try again**), "Settings not saved yet: written once the mount stops." (a settings change the Drive keeps until the mount is quiet). |
-| Mount bar (docked) | The only mount button, on every page (above the iOS keyboard too). It shows the mount's state and the one action it offers, in one line: `MOVING · STOP` while anything moves (a GoTo, a jog or step move, a polar turn, the Link focuser's Go to or step; `HOMING` and `PARKING` the same), `TRACKING · Stop tracking` (asks first, so a stray tap does not end a night's tracking; while the box is open the bar reads `TRACKING · STOP` and a tap on it is a STOP, which ends tracking (nothing else moves): a quick double tap on the bar is therefore a STOP, kept on purpose so the bar always stops the mount), `IDLE · Start tracking` (tracking from where it points; needs the clock), `PARKED · Unpark`. Red is a stop, dark is a start. **STOP** stops the mount, a GoTo, hand moves, the Link's focuser and guiding (and a polar turn) at once. Tracking: a STOP while the mount only tracks, or while only the Link focuser moves, ends tracking; a STOP during a move that started while tracking ramps the axes down and then tracking comes back after a short catch-up (the Drive's own rule; the LCD's STOP leaves tracking off). Check the bar after such a STOP and tap Stop tracking if you want it off. It shows plain STOP with a fault, with no fresh reply from the mount (`NO REPLY · STOP`) and with the link down (`NOT CONNECTED · STOP`): then it is queued and goes out first when the link is back, use the LCD knob meanwhile. Start tracking and Unpark appear only 2.5 s after the last motion or tap (a quick second tap after STOP never starts anything), and a tap on them first reads the mount's state again: if it moves meanwhile, the tap is a STOP. Camera jobs (session, dark frames, guiding, solve, autofocus) never change it; each has its own **Cancel** on its card. |
-| Tab bar | Status, Align, Point, Adjust, Camera, Settings. **Files** has no tab: open it from Camera (All sessions and files on the card, under the session) or Settings > SD card. While a confirm box is open the tab bar is greyed out and does nothing (answer the box first); the mount bar still works and is then a plain STOP (it also closes the box). |
+| Mount bar (docked) | The only mount button, on every page (above the iOS keyboard too). It shows the mount's state and the one action it offers, in one line: `MOVING · STOP` while anything moves (a GoTo, a jog or step move, a polar turn, the Link focuser's Go to or step; `HOMING` and `PARKING` the same), `TRACKING · Stop tracking` (asks first, so a stray tap does not end a night's tracking; while the box is open the bar reads `TRACKING · STOP` and a tap on it is a STOP, which ends tracking (nothing else moves): a quick double tap on the bar is therefore a STOP, kept on purpose so the bar always stops the mount), `IDLE · Start tracking` (tracking from where it points; needs the date and time, the site and home since power-up: until then the bar offers STOP and the banner says what is missing), `PARKED · Unpark`. Red is a stop, dark is a start. **STOP** stops the mount, a GoTo, hand moves, the Link's focuser and guiding (and a polar turn) at once. Tracking: a STOP while the mount only tracks, or while only the Link focuser moves, ends tracking; a STOP during a move that started while tracking ramps the axes down and then tracking comes back after a short catch-up (the Drive's own rule; the LCD's STOP leaves tracking off). Check the bar after such a STOP and tap Stop tracking if you want it off. It shows plain STOP with a fault, with no fresh reply from the mount (`NO REPLY · STOP`) and with the link down (`NOT CONNECTED · STOP`): then it is queued and goes out first when the link is back, use the LCD knob meanwhile. A short WiFi stall first keeps the last state words for 3 s with STOP as the action (e.g. `TRACKING · STOP`), so the bar does not flicker and a tap in that time is still a STOP; after 3 s it shows `NO REPLY` or `NOT CONNECTED`. Start tracking and Unpark appear only 2.5 s after the last motion or tap (a quick second tap after STOP never starts anything), and a tap on them first reads the mount's state again: if it moves meanwhile, the tap is a STOP. Camera jobs (session, dark frames, guiding, solve, autofocus) never change it; each has its own **Cancel** on its card. |
+| Tab bar | Status, Point, Adjust (with its Step, Hold and Align tabs), Camera, Settings. **Files** has no tab: open it from Camera (All sessions and files on the card, under the session) or Settings > SD card. While a confirm box is open the tab bar is greyed out and does nothing (answer the box first); the mount bar still works and is then a plain STOP (it also closes the box). |
 | **?** buttons | Open a short explanation at the bottom of the screen. Next to a button the **?** sits in the button's right end. |
 
 ![Help sheet](images/web-help-sheet.png)
@@ -86,8 +86,10 @@ starts with empty stored settings there.
 
 On connect the page sets the board's date, time and UTC offset from the phone when the board has none, and silently
 when it is more than 2 s off while idle and not synced; otherwise it offers the update (a banner, because it clears a
-Sync). With no phone, a Link joined to a hotspot with internet takes UTC from the internet (SNTP) once per boot when
-nobody has set the clock, never under a Sync and not while tracking.
+Sync). With no phone, a Link joined to a hotspot with internet takes UTC from the internet (SNTP) and sets the
+mount's clock whenever the mount has none: after the Link boots, and again after the mount alone is reset or
+power-cycled with the Link up. It never overwrites a clock the phone or the LCD set, never under a Sync and not while
+tracking.
 
 ## Status
 
@@ -107,52 +109,6 @@ nobody has set the clock, never under a Sync and not while tracking.
 Switching the optics preset asks first, because plate solving and guiding use its pixel scale:
 
 ![Switch optics](images/web-ask-optics.png)
-
-## Align
-
-![Align](images/web-align.png)
-
-Align is the automatic side of setting up (Adjust is the manual one): five cards, collapsed, one open at a time (opening
-one closes the other). Tap a card's title to open it.
-
-| Card | What it holds |
-| --- | --- |
-| **Home** | Set home at the OAE marks, then refine it by solving (below). |
-| **Easy start** | The guided star alignment (below). Its live view runs only while this card is open. |
-| **Solve & sync** | Plate solve, **Sync**, **Set home from solve**, **Solve + GoTo again**: [Camera and Imaging](Camera-and-Imaging#plate-solving). |
-| **Polar alignment** | **Start**, **Automatic**, **Solve again**, **Correct ALT**, **Correct AZ**: [Camera and Imaging](Camera-and-Imaging#polar-alignment-by-solving). |
-| **Advanced** | The solve's **Exposure**, **Gain** and **Search radius**, the polar run's **RA turn**, and **Use measured** after a solve whose scale differs from the optics. |
-
-The solves and the polar runs take their own exposures; opening their cards stops Easy start's live view.
-
-### Home
-
-![Home](images/web-align-home.png)
-
-| Field | What it is |
-| --- | --- |
-| **Set RA/DEC home**, **Set AZ/ALT home**, **Set home all** | The position now becomes home (each asks first). At the OAE marks (counterweight straight down, the telescope along the polar axis, ALT at the polar altitude), with tracking off. Set AZ/ALT home needs the AZ or ALT motor. |
-| **Refine by solving** | Opens Solve & sync. After fine polar alignment: Go home (Adjust), start tracking, turn DEC 15-30° off home with **N** on the pad, **Solve**, then **Set home from solve**. The RA limits and the meridian flip then count from the true home. |
-
-### Easy start
-
-The guided alignment, after the clock and the site are set and home is set at the OAE marks (the Home card,
-[Onboarding](Onboarding)).
-
-| Pick a star | Centre it |
-| --- | --- |
-| ![Pick](images/web-start-pick.png) | ![Centre](images/web-start-centre.png) |
-
-1. **Pick a first star**: the 3 best now (or the Moon or a bright planet): well up, away from the Sun and the Moon,
-   bright, a short slew. Each shows magnitude, Alt, Az and a hint ("low in the SE"). While the sky is still bright it
-   offers only the Moon, planets and the brightest stars. Tap one: the mount slews there.
-2. **Centre it**: put it on the cross in the live view with the **N / S / E / W pad** (hold to move; **Speed**: Guide,
-   Center, Find, Max) or centre it in the eyepiece, then **SYNC**. The line under the picture shows how far it is from
-   the GoTo position. **Solve & Sync** does the centring by plate solving (needs the star catalog). **Pick another**
-   if you cannot see it.
-3. **Second star**: more than 60° away. GoTo, centre, and before its SYNC the page shows how far you had to move it
-   (arc-minutes): that is how good the alignment is. **Finish** skips it.
-4. **Done**: **Point** to go on, **Start over** to repeat.
 
 ## Point
 
@@ -174,26 +130,50 @@ are set.
 
 ## Adjust
 
-Adjust is the manual side (Align is the automatic one): move each axis by hand.
+Adjust sets the mount up: three tabs, **Step** (exact moves), **Hold** (press to move) and **Align** (the automatic
+alignment, below). Step and Hold share one **Speed** bar; the **Home** buttons (Go home, Set home for all) sit under all
+three. Home is the position every axis counts from: set it at the OAE marks (counterweight straight down, the telescope
+along the polar axis, ALT at the polar altitude) with **Set home for all**, after every power-up.
 
-| Axis | Focus tab | Options |
+| Step | Hold | Step with Focus |
 | --- | --- | --- |
-| ![Adjust](images/web-adjust.png) | ![Focus](images/web-adjust-focus.png) | ![Options](images/web-adjust-options.png) |
+| ![Adjust Step](images/web-adjust.png) | ![Adjust Hold](images/web-adjust-hold.png) | ![Focus](images/web-adjust-focus.png) |
 
 | Field | What it is |
 | --- | --- |
-| **Axis** tabs | RA, DEC (main axes), AZ, ALT (polar alignment adjusters), Focus. Only fitted axes show. |
-| **Step size** | The LCD's step list for that axis, with what a step is in angle (`1000 (1.1°)`). |
-| **−** / **+** | Move the axis by the chosen step. |
-| **Hold to move** pad | N / S / E / W: moves while held, stops on release. **Speed**: Guide (slowest), Center, Find, Max. |
+| **Step**: **Axis** tabs | RA, DEC (main axes), AZ, ALT (polar alignment adjusters), Focus. Only fitted axes show. |
+| **Step size** | The same angle sizes as the LCD's Adjust page: RA, DEC 5″ 30″ 2′ 10′ 1° 10°; AZ, ALT 1″ 10″ 1′ 10′ 1° 2°; Focus 0.1 0.5 1 2 5 mm. RA and DEC moves of 2′ or less run at the fine microstepping. Its **?** says which way each button turns the selected axis. |
+| **Position from home** | Where the axis is, counted from its home (the LCD's Pos, as an angle). |
+| **RA −** / **RA +** (the selected axis) | Move the axis by the chosen size at the bar's speed. A move past a limit (the RA ring ends, the AZ/ALT limits) is refused. |
+| **Set home for RA** (the selected axis) | That axis's position now becomes its home (asks first; the mount at rest). Focus uses **Set zero** instead. |
+| **Hold**: the pad | Nine squares: ALT + / DEC + / AZ + on top, RA − / centre / RA + in the middle, ALT − / DEC − / AZ − at the bottom. Hold a square to move; it stops when you let go, on STOP, on leaving the page or when the link drops. One square at a time: the held one fills, the centre shows the move and the speed ("RA + / Center"). Grey squares: the axis is not fitted, its driver failed or something else moves. AZ and ALT stop at their limits by themselves. |
+| Pad signs | RA + (east): the RA axis turns anticlockwise, looking at it head on at the RA ring; RA − (west, like tracking) clockwise. DEC + (toward the pole): the DEC axis turns anticlockwise, looking at it head on at its home marker; DEC − clockwise. ALT +: the telescope looks higher (the rear of the mount comes down). AZ +: the telescope looks further right (from the telescope's perspective), the mount turns clockwise seen from above. At southern sites RA turns the other way. A button that turns the wrong way: set that motor's Invert row (Settings > Mount). |
+| Readout under the pad | RA, DEC, ALT and AZ from home. |
+| **In −** / mm / **Out +** | The focuser while held; Out + lengthens the drawtube. The position in mm. |
+| **Speed** | Guide (slowest), Center, Find, Max: one speed for the steps, the pad and the focuser. |
+| **Go home** | Every axis back home (the marks). Locked until home is set on every axis since power-up (the reason shows under it). |
+| **Set home for all** | Every axis's position now becomes its home (asks first; the mount at rest). |
 | Focus: **Position** | Focuser position / its maximum, in half steps from its zero. |
-| Focus: **In (hold)** / **Out (hold)** | Run the focuser while held. |
 | Focus: **Target position**, **Go to** | Run to a position. **Set zero**: call the position now zero (asks first). |
-| **Autofocus**: Start, Cancel | Sweeps the range while the camera measures a star's sharpness, then goes to the best position. Set the camera to manual exposure and gain first (Camera > Advanced); point at a bright star near the centre. The curve shows sharpness per position, the dashed line the best. |
+| **Autofocus**: Start, Cancel | Sweeps the range (the Align tab's Camera and focus settings; empty = Auto, from the telescope's focal ratio) while the camera measures a star's sharpness, then goes to the best position. Set the camera to manual exposure and gain first (Camera > Advanced); point at a bright star near the centre. The curve shows sharpness per position, the dashed line the best. |
 | Focus **Advanced**: **Backlash (half steps)** | Gearbox slack taken up first on each reversal, uncounted. 0 = off, up to 2000. |
-| Focus **Advanced**: **Range**, **Step** | The autofocus sweep: default 2000 steps in 200-step steps, 5 to 41 positions. |
-| **Sync on target** | The mount points exactly at the last target (SYNC). |
-| **Go home** | Every axis back home (the marks). Set home is on Align > Home. |
+| Focus **Advanced**: **Half steps per motor turn**, **Gear ratio**, **Drawtube mm per knob turn** | The focuser in mm: half steps for one motor shaft turn (28BYJ-48: 4096), motor turns per focuser knob turn (4), how far the drawtube moves per knob turn (20 mm). Assumed values until you measure yours. They give the half steps per mm (819.2 by default) the Focus sizes in mm use, on the phone and on the LCD. Stored on the Link. |
+
+With a Drive older than the Link (a v0.19 Drive after a failed update), Step falls back to that Drive's step lists in
+motor steps, the AZ/ALT squares stay grey and Set home for one axis is refused; a line at the top says so. Update the
+Drive (Settings > Update).
+
+### Align
+
+![Align](images/web-adjust-align.png)
+
+The automatic side of setting up, one card: the readiness row (clock, site, home, stars, camera, tracking), the optics
+advice, **Start automatic alignment** and its stages, **Test on a bright star**, **Solve and sync here**, and the closed
+**Camera and focus settings** row (exposure, gain, search radius, autofocus range and step; empty = Auto):
+[Camera and Imaging](Camera-and-Imaging#polar-alignment-by-solving). While one of its jobs runs the mount bar shows
+STOP (it ends the job); locking the phone, switching apps or closing the page ends it too. Tapping another page, Step
+or Hold included, leaves the run going (STOP stays docked on every page; a hand move then ends it: the Link sees a client
+move).
 
 ## Camera
 
@@ -216,7 +196,7 @@ controls, the optics in use, the guide calibration and the guide tuning. Plate s
 | **Elevation (phone only)** | Height from the phone's GPS; it stays on the phone. |
 | **Set clock from phone** | Sends the phone's date, time and time zone. |
 | **Use phone location** | A plain-HTTP page gets no GPS from the browser, so this opens one small GitHub Pages page (needs internet) that asks for GPS and hands the fix back. |
-| **Latitude**, **Longitude** (typed), **Use typed site** | Without internet type the site: decimal degrees (a decimal comma works too: `41,0082`), north and east positive, or add N/S, E/W. The board remembers the last one. A confirm card shows before it is applied. |
+| **Latitude**, **Longitude** (typed), **Use typed site** | Without internet type the site: decimal degrees (a decimal comma works too: `41,0082`), north and east positive, or add N/S, E/W. The board keeps the last one, but after every power-up GoTo and tracking wait until the site is sent again (this button or **Use phone location**). A confirm card shows before it is applied. |
 
 ## Settings > Mount
 
@@ -226,13 +206,22 @@ controls, the optics in use, the guide calibration and the guide tuning. Plate s
 
 The same settings table as the LCD (one table in the firmware generates both): Language (of the LCD), Min alt, Beep,
 Supply, Start tracking, Knob invert, and per motor Steps, Current, Hold, Mode, Invert, Speed, Accel, Backlash
-and the software limits (RA limit L / R, track limit, ring end; DEC limit up / down). Changes apply at once and are
+and the software limits (RA limit L / R, track limit, ring end; DEC limit up / down; AZ and ALT limits in whole degrees each way from home, `azlim` / `altlim`: widen them if the automatic alignment ends with the ALT/AZ correction past the limit). Changes apply at once and are
 stored on the board, and firmware updates keep them; motor rows are refused while the mount tracks or moves (backlash
 and limits only while it slews). Every row, range and default:
 [Field Reference](Field-Reference#lcd-and-board-settings).
 
 Opened without a link to the mount, the tab has no rows yet and says "Connect to the mount to see its settings."; they
 appear once the page reaches the mount.
+
+![Drivers](images/web-settings-drivers.png)
+
+**Drivers** (below the Motors rows) shows the result of the last driver check, per axis (RA, DEC, AZ, ALT; AZ and ALT
+only when fitted): the verdict in words, the share of samples that flagged coil A and coil B as open, the number of
+valid samples and GSTAT, the driver's status bits (1 reset, 2 driver error, 4 charge pump undervoltage). **Read results**
+reads them from the Drive; the check itself is started on the LCD (Settings > Drivers) with the mount idle. A Drive on
+older firmware answers nothing and the card says so. While the check runs the motors turn in spreadCycle at 50 full
+steps per second, so AZ and ALT are much louder than in normal (stealthChop) use: expected, not a fault.
 
 ## Settings > Optics
 
@@ -297,7 +286,7 @@ own. The last result is in `OAFE/boot-check.txt`.
 | **OAFE Drive** | The Drive's version and build (official / custom), the Link's build and channel, its updates ([Updates](Updates#drive-from-the-phone-through-the-link)). |
 | **Restore Drive settings**: **Backup**, **Restore** | Writes a settings backup from the card back to the Drive after a confirm; skipped rows are listed. |
 | Custom build | On a custom build the update boxes are disabled ("Custom build: update with the installer"): update it over USB. |
-| Home screen icon | How to put the page on the home screen (below). |
+| Phone icon | How to add the page to the phone as an icon (below). |
 | OAFE | About the project. |
 
 Details, signatures and downgrades: [Updates](Updates).
@@ -315,10 +304,11 @@ The web page and Stellarium share the mount: the Link sends one command at a tim
 first, and a GoTo target (`:Sr`, `:Sd`, then `:MS`) is held for its sender for 2 s. Up to 2 browser pages and 2
 Stellarium connections. A client that disconnects stops only a jog or focus run it was holding.
 
-## Home-screen icon
+## Phone icon
 
 The page is a bookmark with an icon, not an installed app (plain HTTP cannot be installed). iPhone: open it in
-Safari, Share, **Add to Home Screen**. Android: in Chrome, ⋮, **Add to home screen**.
+Safari, Share, **Add to Home Screen** (Safari's own menu item). Android: in Chrome, ⋮, **Add to home screen** (Chrome's).
+The page calls it **Phone icon** (Settings > Update).
 
 ## Planes (disabled for now)
 

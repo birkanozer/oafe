@@ -30,17 +30,6 @@ int32_t wrapHalfDay(int32_t s)  // seconds -> (-43200, 43200]
     return s;
 }
 
-// Share of flagged samples in % for the Drivers footer: never 0 for a flagged one, never 100 unless all are.
-unsigned olPercent(uint16_t flagged, uint16_t valid)
-{
-    if (flagged == 0)
-        return 0;
-    if (flagged >= valid)
-        return 100;
-    const unsigned p = (flagged * 100u + valid / 2u) / valid;
-    return p < 1 ? 1 : (p > 99 ? 99 : p);
-}
-
 }  // namespace
 
 // renderDrivers() finds a result word as DrvUnknown + DriverHealth.
@@ -122,7 +111,7 @@ void UiController::editorDone()
         case Edit::Date:
             if (_fastPath)  // S1a: then the time; both applied together
             {
-                _pendingDate = v;
+                _pendingFirst = v;
                 openEditor(Edit::Time, _m.localSeconds);
                 _fastPath = true;
             }
@@ -135,7 +124,7 @@ void UiController::editorDone()
         case Edit::Time:
             if (_fastPath)
             {
-                pend(UiAction::Kind::SetDate, _pendingDate);
+                pend(UiAction::Kind::SetDate, _pendingFirst);
                 pend(UiAction::Kind::SetTime, v);
                 commit(Screen::Status);
             }
@@ -150,12 +139,21 @@ void UiController::editorDone()
             commit(Screen::Setup);
             break;
         case Edit::Lat:
+            if (_fastPath)  // the SET SITE bar: then the longitude, on its last group too; both applied together
+            {
+                _pendingFirst = v;
+                openEditor(Edit::Lon, _m.lonArcSec, true);
+                _fastPath = true;
+                break;
+            }
             pend(UiAction::Kind::SetLatitude, v);
             commit(Screen::Setup);
             break;
         case Edit::Lon:
+            if (_fastPath)
+                pend(UiAction::Kind::SetLatitude, _pendingFirst);
             pend(UiAction::Kind::SetLongitude, v);
-            commit(Screen::Setup);
+            commit(_fastPath ? Screen::Status : Screen::Setup);
             break;
         case Edit::MinAlt:
             _settings.set(SettingId::MinAlt, v);
@@ -178,7 +176,7 @@ void UiController::editorBack()
         case Edit::Time:
             if (_fastPath)
             {
-                openEditor(Edit::Date, _pendingDate, true);
+                openEditor(Edit::Date, _pendingFirst, true);
                 _fastPath = true;
             }
             else
@@ -190,9 +188,22 @@ void UiController::editorBack()
             else
                 _screen = Screen::Setup;
             break;
-        case Edit::Utc:
-        case Edit::Lat:
+        case Edit::Lat:  // the SET SITE bar's latitude: the menu, as Date's (a status click would reopen the editor)
+            if (_fastPath)
+                openMenu();
+            else
+                _screen = Screen::Setup;
+            break;
         case Edit::Lon:
+            if (_fastPath)
+            {
+                openEditor(Edit::Lat, _pendingFirst, true);
+                _fastPath = true;
+            }
+            else
+                _screen = Screen::Setup;
+            break;
+        case Edit::Utc:
             _screen = Screen::Setup;
             break;
         case Edit::MinAlt:
@@ -350,11 +361,10 @@ uint8_t UiController::items(Item *out) const
             add(v, nullptr, false);
             stepText(v, sizeof v);
             add(t(TextId::StepRow), v, false);
-            add(t(TextId::SyncOnTarget), nullptr, optionLock(2) != TextId::Count);
             homeText(v, sizeof v, false);
-            add(v, nullptr, optionLock(3) != TextId::Count);
-            add(t(TextId::SetHomeAll), nullptr, optionLock(4) != TextId::Count);
-            add(t(TextId::GoHome), nullptr, optionLock(5) != TextId::Count);
+            add(v, nullptr, optionLock(2) != TextId::Count);
+            add(t(TextId::SetHomeAll), nullptr, optionLock(3) != TextId::Count);
+            add(t(TextId::GoHome), nullptr, optionLock(4) != TextId::Count);
             break;
         default:
             break;
@@ -473,19 +483,17 @@ void UiController::clickMotorAxis(uint8_t row)
     _rowEdit = true;
 }
 
-// Adjust options: 0 Axis, 1 Step size, 2 Sync on target, 3 Set <AXIS> home, 4 Set home all, 5 Go home (then Back).
-// The locks match the rows' dots.
+// Adjust options: 0 Axis, 1 Step size, 2 Set <AXIS> home, 3 Set home all, 4 Go home (then Back). Sync on target is gone
+// (v0.20): Point > SYNC and the phone sync. The locks match the rows' dots.
 TextId UiController::optionLock(uint8_t row) const
 {
     switch (row)
     {
-        case 2:  // the last Point target, and the clock for the sky reference
-            return !dateTimeSet() ? TextId::MsgDateTimeFirst : (_haveTarget ? TextId::Count : TextId::MsgNoTarget);
-        case 3:  // the markers: only while nothing moves or tracks
-        case 4:
+        case 2:  // the markers: only while nothing moves or tracks
+        case 3:
             return _m.state == MountState::Idle ? TextId::Count : TextId::MsgStopFirst;
-        case 5:  // from idle or tracking, no clock needed
-            return faultActive() ? faultText() : TextId::Count;
+        case 4:  // from idle or tracking, no clock or site needed: home on every counted axis
+            return faultActive() ? faultText() : homeReady(_m) ? TextId::Count : TextId::MsgHomeFirst;
         default:
             return TextId::Count;
     }
@@ -508,16 +516,11 @@ void UiController::clickAdjustOptions(uint8_t r)
             nextAxis(true);
             break;
         case 1:  // next size of the Axis row axis
-            _stepSel[_axis] = static_cast<uint8_t>((_stepSel[_axis] + 1) % kAdjustSizes);
+            _stepSel[_axis] = static_cast<uint8_t>((_stepSel[_axis] + 1) % angleCount(_axis));
             break;
         case 2:
-            push(UiAction::Kind::Sync, _tgtRa, _tgtDec);
-            showTransient(TextId::HdrSynced, kMessageMs, _now);
-            _screen = Screen::Status;
-            break;
         case 3:
-        case 4:
-            _homeAll = r == 4;
+            _homeAll = r == 3;
             _screen = Screen::SetHomeConfirm;
             break;
         default:
@@ -534,7 +537,7 @@ bool UiController::nextAxis(bool wrap)
         ++i;
     do
         ++i;
-    while (i < kAxes && !axisFitted(kAxisOrder[i]));
+    while (i < kAxes && !axisFitted(_m, kAxisOrder[i]));
     if (i == kAxes)
     {
         if (!wrap)
@@ -565,7 +568,7 @@ void UiController::turnAdjust(int8_t detents, uint32_t nowMs)
         showMessage(_axis == 4 ? TextId::FaultAlt : TextId::FaultDriver, kMessageMs, nowMs);
         return;
     }
-    push(UiAction::Kind::MoveSteps, detents * stepSize(), _axis);
+    push(UiAction::Kind::MoveAngle, detents * stepSize(), _axis);
     _moved = _axis;
     (_axis == 3 ? _focusLatch : _stepLatch) = true;  // a click in the same tick must stop this move, not cycle the axis
     _stepMs = nowMs;
@@ -671,7 +674,7 @@ void UiController::clickSettings(uint8_t r)
 
 int32_t UiController::stepSize() const
 {
-    return kAdjustSteps[_axis][_stepSel[_axis]];
+    return kAngleTable[_axis][_stepSel[_axis]];
 }
 
 char UiController::letter(bool positive, bool lat) const
@@ -727,6 +730,8 @@ void UiController::renderEdit(Canvas &c) const
             break;
         case Edit::Lat:
             title = TextId::HdrSetupLat, sub = kLat;
+            if (_fastPath)
+                last = TextId::FootNextBack;
             break;
         case Edit::Lon:
             title = TextId::HdrSetupLon, sub = kLon;
@@ -824,49 +829,66 @@ void UiController::renderConfirm(Canvas &c) const
 
 void UiController::stepText(char *out, size_t n) const
 {
-    snprintf(out, n, "%d", (int)stepSize());
+    angleText(out, n, _axis, stepSize());
 }
 
-// Adjust: axis (header), the axis strip, position, step size with its degrees (RA, DEC, AZ, ALT; Focus has steps only).
+// Adjust: axis (header), position, step size (an angle, Focus mm: core/AngleMove), the strip. On the
+// strip's options cell: what the options hold, the strip one line lower (BACKLOG mock).
 void UiController::renderAdjust(Canvas &c) const
 {
     char l[64], v[24];
-    // STOPPED and HOME SET stay on this page, but not on the Options stop (the header is too narrow for both texts)
+    // STOPPED and HOME SET stay on this page, but not on the options cell (the header is too narrow for both texts)
     const bool own =
         !_stop && (_transient == TextId::HdrStopped || _transient == TextId::HdrHomeSet) && within(_now, _transientFrom, _transientMs);
     header(c, t(own ? _transient : TextId::HdrAdjust), t(_stop ? TextId::Options : kAxisNames[_axis]));
+    // The counted axes in display order, then the options cell; the selection inverted. 4 px gaps: 118 px with FOCUS (the
+    // longest focus name of the five languages), so no short name is needed.
+    auto strip = [&](int16_t y) {
+        int16_t x = 2;
+        for (uint8_t i = 0; i < kAxes; ++i)
+        {
+            const uint8_t a = kAxisOrder[i];
+            if (!axisFitted(_m, a))
+                continue;
+            const char *name = t(kAxisNames[a]);
+            const int16_t w = static_cast<int16_t>(6 * cols(name));
+            const bool on = !_stop && a == _axis;
+            if (on)
+                c.box(static_cast<int16_t>(x - 1), static_cast<int16_t>(y - 1), static_cast<int16_t>(x + w), static_cast<int16_t>(y + 8));
+            c.text(Font::F6x10, x, y, name, on);
+            x = static_cast<int16_t>(x + w + 4);
+        }
+        // The menu sign (three 5 px lines; F6x10 has no such glyph). Selected: the cell filled around the lines.
+        int16_t top = static_cast<int16_t>(y - 1);
+        for (int16_t ly = static_cast<int16_t>(y + 1); ly <= y + 7; ly = static_cast<int16_t>(ly + 3))
+        {
+            if (!_stop)
+            {
+                c.box(x, ly, static_cast<int16_t>(x + 4), ly);
+                continue;
+            }
+            c.box(static_cast<int16_t>(x - 1), top, static_cast<int16_t>(x + 6), static_cast<int16_t>(ly - 1));
+            c.box(static_cast<int16_t>(x - 1), ly, static_cast<int16_t>(x - 1), ly);
+            c.box(static_cast<int16_t>(x + 5), ly, static_cast<int16_t>(x + 6), ly);
+            top = static_cast<int16_t>(ly + 1);
+        }
+        if (_stop)
+            c.box(static_cast<int16_t>(x - 1), top, static_cast<int16_t>(x + 6), static_cast<int16_t>(y + 8));
+    };
     if (_stop)
+    {
+        c.text(Font::F6x10, 0, 13, t(TextId::StepRow), false);
+        c.text(Font::F6x10, 0, 23, t(TextId::SetHome), false);
+        c.text(Font::F6x10, 0, 33, t(TextId::GoHome), false);
+        strip(43);
         return footer(c, t(TextId::FootOptions));
+    }
     snprintf(l, sizeof l, "%s %ld", t(TextId::PosRow), (long)_m.axisPos[_axis]);
     c.text(Font::F6x10, 0, 13, l, false);
     stepText(v, sizeof v);
-    if (_m.stepsPerDeg[_axis] > 0.0f)
-    {
-        const float deg = stepSize() / _m.stepsPerDeg[_axis];
-        const long d100 = lroundf(deg * 100.0f);
-        if (d100 >= 1 && d100 < 100000)
-            snprintf(l, sizeof l, "%s %s = %ld.%02ld%s", t(TextId::StepRow), v, d100 / 100, d100 % 100, kDeg);
-        else if (d100 < 1)  // below 0.01 degrees: arc-seconds
-            snprintf(l, sizeof l, "%s %s = %ld.%ld\"", t(TextId::StepRow), v, lroundf(deg * 36000.0f) / 10, lroundf(deg * 36000.0f) % 10);
-        else
-            snprintf(l, sizeof l, "%s %s", t(TextId::StepRow), v);
-    }
-    else
-        snprintf(l, sizeof l, "%s %s", t(TextId::StepRow), v);
+    snprintf(l, sizeof l, "%s %s", t(TextId::StepRow), v);
     c.text(Font::F6x10, 0, 23, l, false);
-    int16_t x = 2;  // the axes in use in display order, the selected one inverted; 8 px gaps fit all five
-    for (uint8_t i = 0; i < kAxes; ++i)
-    {
-        const uint8_t a = kAxisOrder[i];
-        if (!axisFitted(a))
-            continue;
-        const char *name = t(kAxisNames[a]);
-        const int16_t w = static_cast<int16_t>(6 * cols(name));
-        if (a == _axis)
-            c.box(static_cast<int16_t>(x - 1), 32, static_cast<int16_t>(x + w), 41);
-        c.text(Font::F6x10, x, 33, name, a == _axis);
-        x = static_cast<int16_t>(x + w + 8);
-    }
+    strip(33);
     footer(c, t(TextId::FootAdjust));
 }
 
@@ -958,8 +980,8 @@ void UiController::renderDrivers(Canvas &c) const
     else if (_m.drvN[ax] == 0)
         snprintf(l, sizeof l, "A - B - n0 G%x", _m.drvGstat[ax] & 0xF);
     else
-        snprintf(l, sizeof l, "A %u%% B %u%% n%u G%x", olPercent(_m.drvOlaN[ax], _m.drvN[ax]),
-                 olPercent(_m.drvOlbN[ax], _m.drvN[ax]), _m.drvN[ax] > 999 ? 999u : static_cast<unsigned>(_m.drvN[ax]),
+        snprintf(l, sizeof l, "A %u%% B %u%% n%u G%x", core::flaggedPercent(_m.drvOlaN[ax], _m.drvN[ax]),
+                 core::flaggedPercent(_m.drvOlbN[ax], _m.drvN[ax]), _m.drvN[ax] > 999 ? 999u : static_cast<unsigned>(_m.drvN[ax]),
                  _m.drvGstat[ax] & 0xF);
     footer(c, l);
 }

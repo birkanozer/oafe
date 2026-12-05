@@ -29,13 +29,13 @@ DarksPost post(const std::string &body, DarksReq &r)
 }
 }  // namespace
 
-TEST(DarksTest, DefaultsAreTwelvePairsOfTenFrames)
+TEST(DarksTest, DefaultsAreFifteenPairsOfTwentyFrames)
 {
     DarkPlan p;
     darkPlanDefault(p);
-    EXPECT_EQ(p.n, 12);
-    EXPECT_EQ(p.frames, 10);
-    EXPECT_EQ(text(p), "10x1,10x4,10x8,20x1,20x4,20x8,30x1,30x4,30x8,50x1,50x4,50x8");
+    EXPECT_EQ(p.n, 15);
+    EXPECT_EQ(p.frames, 20);
+    EXPECT_EQ(text(p), "10x1,10x2,10x4,20x1,20x2,20x4,30x1,30x2,30x4,40x1,40x2,40x4,50x1,50x2,50x4");
 }
 
 TEST(DarksTest, ParseAcceptsSeparatorsAndCase)
@@ -55,9 +55,9 @@ TEST(DarksTest, ParseBlankRestoresDefaults)
     ASSERT_TRUE(parse("5x1", p));
     EXPECT_EQ(p.n, 1);
     ASSERT_TRUE(darkPairsParse("  ", p));
-    EXPECT_EQ(p.n, 12);
+    EXPECT_EQ(p.n, 15);
     ASSERT_TRUE(darkPairsParse("", p));
-    EXPECT_EQ(p.n, 12);
+    EXPECT_EQ(p.n, 15);
 }
 
 TEST(DarksTest, ParseRefusesBadPairsAndKeepsThePlan)
@@ -141,8 +141,9 @@ TEST(DarksTest, RunEstimateSumsTheTodoPairs)
     DarkPlan p;
     ASSERT_TRUE(parse("10x1,20x1,30x1", p));
     const uint8_t all[] = {0, 1, 2}, two[] = {0, 2};
-    EXPECT_EQ(darkRunSeconds(p, all, 3), darkPairSeconds(10, 10) + darkPairSeconds(20, 10) + darkPairSeconds(30, 10));
-    EXPECT_EQ(darkRunSeconds(p, two, 2), darkPairSeconds(10, 10) + darkPairSeconds(30, 10));
+    const int f = p.frames;
+    EXPECT_EQ(darkRunSeconds(p, all, 3), darkPairSeconds(10, f) + darkPairSeconds(20, f) + darkPairSeconds(30, f));
+    EXPECT_EQ(darkRunSeconds(p, two, 2), darkPairSeconds(10, f) + darkPairSeconds(30, f));
     EXPECT_EQ(darkRunSeconds(p, two, 0), 0u);
 }
 

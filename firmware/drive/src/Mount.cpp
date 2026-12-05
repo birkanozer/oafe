@@ -23,17 +23,24 @@ PUSH_NO_WARNINGS
 #include <AccelStepper.h>
 #if OAFE_STM32
     #include "CountingStepper.hpp"
+    #include "core/AzAltLimit.hpp"
     #include "core/RaStepLimit.hpp"
 using MountStepper = CountingStepper;  // RA/TRK/DEC/GUIDE/AZ/ALT count their steps for the backlash model
+    #define AZALT_ALLOWED(axis, base, steps) azAltMoveAllowed(axis, base, steps)  // the AZ/ALT software limit (azlim, altlim)
     #define BACKLASH_AIM(m, stepper, target) backlashAim(m, stepper, target)
-    #define BACKLASH_SETTLE()                backlashObserve()  // before a counter is re-based: no old debt survives it
+    #define BACKLASH_SETTLE()                endFineForMove()  // before a counter is re-based: a fine move booked, no old debt
+    #define FINE_RUNNING(a)                  fineRunning(a)  // a fine RA (0) / DEC (1) move runs (moveFine)
+    #define FINE_ANY()                       (_fine[0] || _fine[1])
     // The stepper ISR (TIM6) moves AccelStepper's plain, non-volatile position and speed. Under LTO a busy wait's calls can
     // all be inlined into one loop with no barrier left, so each pass forces a fresh read of them.
     #define ISR_BARRIER() __asm__ __volatile__("" ::: "memory")
 #else
 using MountStepper = AccelStepper;
+    #define AZALT_ALLOWED(axis, base, steps) (true)
     #define BACKLASH_AIM(m, stepper, target) (target)
     #define BACKLASH_SETTLE()
+    #define FINE_RUNNING(a) (false)
+    #define FINE_ANY()      (false)
     #define ISR_BARRIER()
 #endif
 
@@ -289,8 +296,9 @@ void Mount::configureHemisphere(bool inNorthern, bool force)
         _stepperRA->setPinsInverted(invertDir, false, false);
         _stepperTRK->setPinsInverted(invertDir, false, false);
 #if OAFE_STM32
-        backlashObserve();
+        endFineForMove();       // a fine move booked before the counters reset (backlash observed too)
         _backlash[0].forget();  // the counter's direction sense flipped
+        _fineRem[0] = 0;
 #endif
 
         LOG(DEBUG_ANY, "[SYSTEM]: Reset RA and TRK positions to 0");
@@ -1455,6 +1463,9 @@ void Mount::setLatitude(Latitude latitude)
     _latitude = latitude;
     configureHemisphere(_latitude.getTotalHours() > 0);
     EEPROMStore::storeLatitude(_latitude);
+#if OAFE_STM32
+    _siteSet |= 1;  // setup locks: the stored site loads at boot but counts only once both halves are set or confirmed
+#endif
 }
 
 /////////////////////////////////
@@ -1467,6 +1478,9 @@ void Mount::setLongitude(Longitude longitude)
     LOG(DEBUG_GENERAL, "[MOUNT]: Setting longitude to %fs", longitude.getTotalHours());
     _longitude = longitude;
     EEPROMStore::storeLongitude(_longitude);
+#if OAFE_STM32
+    _siteSet |= 2;
+#endif
 
     autoCalcHa();
 }
@@ -1569,6 +1583,7 @@ void Mount::syncPosition(DayTime ra, Declination dec)
 {
 #if OAFE_STM32
     _homeReferencePending = false;  // located: the home reference is final
+    endFineForMove();               // the counters it reads hold a fine move only once it is booked
 #endif
     long solutions[6];
     _targetDEC = dec;
@@ -1642,6 +1657,7 @@ void Mount::startSlewingToTarget()
     endManualForMove();
     _manual.resumed();  // this move's arrival decides about tracking, not a manual slew's record
     _homeReferencePending = false;  // located: the home reference is final
+    _angleSpeed[0] = _angleSpeed[1] = 0.0f;  // full speed below, as every GoTo and home: an :XCM's rate ends here
 #endif
     _suppressTrackingOnArrival = false;
     stopGuiding();
@@ -1704,6 +1720,7 @@ void Mount::startSlewingToHome()
     endManualForMove();
     _manual.resumed();  // this move's arrival decides about tracking, not a manual slew's record
     _homeReferencePending = false;  // located: the home reference is final
+    _angleSpeed[0] = _angleSpeed[1] = 0.0f;  // full speed below, as every GoTo and home: an :XCM's rate ends here
 #endif
     _suppressTrackingOnArrival = false;
     stopGuiding();
@@ -1825,9 +1842,9 @@ void Mount::guidePulse(byte direction, int duration)
     // Deliberately not using isSlewingTRK() here: slewStatus() reports NOT_SLEWING while any guide pulse
     // is running, so that check would silently drop every pulse arriving during an active one (e.g. from
     // clients that send pulses back-to-back without waiting for completion, like INDI/EKOS).
-    if (!isTracking())
+    if (!isTracking() || FINE_ANY())
     {
-        LOG(DEBUG_STEPPERS | DEBUG_GUIDE, "[GUIDE]: guidePulse: Not tracking (at limit?), ignoring guide pulse");
+        LOG(DEBUG_STEPPERS | DEBUG_GUIDE, "[GUIDE]: guidePulse: Not tracking (at limit?) or a fine move, ignoring guide pulse");
     }
     else
     {
@@ -2023,6 +2040,7 @@ void Mount::setManualSlewMode(bool state)
         stopSlewing(TRACKING);
         waitUntilStopped(ALL_DIRECTIONS);
 #if OAFE_STM32
+        endFineForMove();          // folded before the manual run switches RA to slew microsteps
         _manual.arm(wasTracking);  // loop() drops STATUS_SLEWING_MANUAL on its first idle pass: a speed (setSpeed) sets it again
 #endif
         setStatusFlag(STATUS_SLEWING | STATUS_SLEWING_MANUAL);
@@ -2179,12 +2197,20 @@ void Mount::moveAZALTToHome()
 #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE)
     if (enableAzMotor())
     {
+    #if OAFE_STM32
+        _holdRun[0] = false;                   // Go home takes over from a hold run
+        _stepperAZ->setMaxSpeed(_maxAZSpeed);  // the Motors row speed: a move by angle may have slowed it
+    #endif
         _stepperAZ->moveTo(BACKLASH_AIM(2, _stepperAZ, 0L));
     }
 #endif
 #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE)
     if (enableAltMotor())
     {
+    #if OAFE_STM32
+        _holdRun[1] = false;
+        _stepperALT->setMaxSpeed(_maxALTSpeed);
+    #endif
         _stepperALT->moveTo(BACKLASH_AIM(3, _stepperALT, 0L));
     }
 #endif
@@ -2200,6 +2226,9 @@ void Mount::setAZALTHome()
 #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE)
     _stepperALT->setCurrentPosition(0);
     EEPROMStore::storeALTPosition(0);
+#endif
+#if OAFE_STM32
+    _homeSet |= (1u << 2) | (1u << 4);  // AZ and ALT (setup locks: the counters stay stored, the flag is per boot)
 #endif
 }
 
@@ -2640,7 +2669,6 @@ bool Mount::startMove(uint8_t axis, int32_t steps)
 {
     static const StepperAxis axes[core::DriverCheck::kAxes] = {RA_STEPS, DEC_STEPS, AZIMUTH_STEPS, FOCUS_STEPS, ALTITUDE_STEPS};
     const CheckAxis a = checkAxis(axis);
-    a.stepper->setMaxSpeed(kCheckFullStepsPerSec * a.microsteps);  // restored by setTestChopper(false)
     if (steps > 0)
     {
         _drvStart = stepMoveBase(a.stepper);
@@ -2650,7 +2678,8 @@ bool Mount::startMove(uint8_t axis, int32_t steps)
         steps = _drvStart - stepMoveBase(a.stepper);
     }
     const bool pending = _homeReferencePending;  // an out-and-back is not a locate
-    moveStepperBy(axes[axis], steps);            // the UI MoveSteps call: enable pins, refusals, RA/DEC slew microsteps
+    moveStepperBy(axes[axis], steps);            // the :MX call: enable pins, refusals, RA/DEC slew microsteps
+    a.stepper->setMaxSpeed(kCheckFullStepsPerSec * a.microsteps);  // after it (it sets AZ/ALT speeds); restored by setTestChopper(false)
     _homeReferencePending = pending;
     _drvTarget            = a.stepper->targetPosition();
     return a.stepper->isRunning();  // false: AZ/ALT enable refused, or nothing to move (DEC at a limit)
@@ -2705,7 +2734,7 @@ bool Mount::raStepMoveAllowed(long steps)
         Mount &m;
         void endManual()
         {
-            m.endManualForMove();  // a running manual slew stops here (waits for it), refused move or not
+            m.endManualForMove(1);  // a running manual slew stops here (waits for it), refused move or not; RA's fine move
         }
         long base()
         {
@@ -2735,6 +2764,306 @@ long Mount::stepMoveBase(AccelStepper *stepper)
     const int8_t m = backlashMotor(stepper);
     return m < 0 ? stepper->targetPosition() : _backlash[m].base(stepper->targetPosition());
 }
+
+// The AZ/ALT axis `axis`: its stepper, limit (degrees) and counter steps per degree (the LCD's and the phone's degrees).
+// False: not AZ or ALT, or not fitted (no limit then).
+bool Mount::azAltAxis(StepperAxis axis, AccelStepper *&stepper, int &limitDeg, float &stepsPerDeg)
+{
+    #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE)
+    if (axis == AZIMUTH_STEPS)
+    {
+        stepper = _stepperAZ, limitDeg = _azLimitDeg, stepsPerDeg = _stepsPerAZDegree;
+        return true;
+    }
+    #endif
+    #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE)
+    if (axis == ALTITUDE_STEPS)
+    {
+        stepper = _stepperALT, limitDeg = _altLimitDeg, stepsPerDeg = _stepsPerALTDegree;
+        return true;
+    }
+    #endif
+    (void) axis, (void) stepper, (void) limitDeg, (void) stepsPerDeg;
+    return false;
+}
+
+// The AZ/ALT software limit (core/AzAltLimit): the one check of every AZ/ALT move, from `base` (the counter the move aims
+// from). A refusal is counted for :XU field 14 (the Link's :MAZ/:MAL get no reply); the count is the one digit 0..9 that
+// field carries (wrapped here, nowhere else). Other axes: always allowed.
+// ponytail: one global count, not per client. Ceiling: a refusal by the LCD or another client inside the Link's move window
+// reads as the Link's (its run ends "altazlimit"), and a Drive reboot restarts the count at 0, which can read as a refusal
+// too. Upgrade: a per-client count (or a refusal log with the command's owner) if a second client ever moves AZ/ALT
+// during a polar run. The driver check's out leg (startMove) goes through here as well: within 150 full steps of the +
+// limit it reads "refused"; upgrade: run its out leg toward home when the axis is past half the window.
+// ponytail: a build without the LCD UI never gets setAzAltLimits: a fixed 5 deg and no row. Upgrade: a compile-time
+// AZ/ALT limit define if such a build is ever shipped (the Link cannot polar-align it anyway: its :XU# is "#").
+bool Mount::azAltMoveAllowed(StepperAxis axis, long base, long steps)
+{
+    AccelStepper *stepper;
+    int limitDeg;
+    float stepsPerDeg;
+    if (!azAltAxis(axis, stepper, limitDeg, stepsPerDeg))
+    {
+        return true;
+    }
+    const bool ok = core::azAltMoveAllowed(base, steps, limitDeg, stepsPerDeg);
+    if (!ok)
+    {
+        _azAltRefused = (_azAltRefused + 1) % 10;
+    }
+    return ok;
+}
+
+// A step move of `steps` (:MXz/:MXl, the LCD's Adjust page) as moveStepperBy would aim it, for the callers that answer a
+// refusal (the LX200 reply 0, the LCD's message). moveStepperBy checks again: a caller that skips this stays safe.
+bool Mount::azAltStepAllowed(StepperAxis axis, long steps)
+{
+    AccelStepper *stepper;
+    int limitDeg;
+    float stepsPerDeg;
+    return !azAltAxis(axis, stepper, limitDeg, stepsPerDeg) || azAltMoveAllowed(axis, stepMoveBase(stepper), steps);
+}
+
+// ---- Move by an angle (v0.20, :XCM, the LCD's Adjust page; core/AngleMove) ----
+
+bool Mount::moveByAngle(StepperAxis axis, long size, uint8_t rate)
+{
+    const float factor = core::rateFactor(rate);
+    if (factor <= 0.0f || size == 0)
+    {
+        return false;
+    }
+    switch (axis)
+    {
+        case RA_STEPS:
+        case DEC_STEPS:
+            {
+                const uint8_t a    = axis == RA_STEPS ? 0 : 1;
+                AccelStepper *slew = a == 0 ? _stepperRA : _stepperDEC;
+                if (a == 0)
+                    size *= core::raCounterSign(inNorthernHemisphere);  // RA + is east, as :Me# (the counter goes down north)
+                const long ratio   = kFineRatio[a];
+                const bool had     = _fine[a] && _fineOwes[a];  // a STOP cancels what a fine move still owed
+                const long goal    = _fineGoal[a];
+                _homeReferencePending = false;  // located: the home reference is final
+                // A manual slew and every fine move end here (stopped, folded). What a fine move of this axis still owed
+                // goes with this one, so quick repeated moves add up (as stepMoveBase does at slew microsteps). The wait
+                // may run an arrival that starts an RA take-up: then this move joins it at slew microsteps.
+                endManualForMove(static_cast<uint8_t>(1u << a));  // this axis's fine move; the other's goes on
+                const long owed = had ? goal - fineLogical(a) : 0;
+                if (core::useFine(size, ratio, slew->isRunning()))
+                {
+                    return moveFine(a, core::angleToSteps(size, getStepsPerDegree(axis) * ratio) + owed, factor);
+                }
+                const long steps = core::angleToSteps(size, getStepsPerDegree(axis)) + owed / ratio;
+                if (a == 0 && !raStepMoveAllowed(steps))
+                {
+                    return false;
+                }
+                if (_angleSpeed[a] <= 0.0f)
+                {
+                    _angleSpeed[a] = slew->maxSpeed();  // the speed the last :R (or GoTo) left: restored on arrival
+                }
+                slew->setMaxSpeed(factor * (a == 0 ? _maxRASpeed : _maxDECSpeed));
+                moveStepperBy(axis, steps);
+                return true;
+            }
+        case AZIMUTH_STEPS:
+        case ALTITUDE_STEPS:
+            {
+                AccelStepper *stepper;
+                int limitDeg;
+                float stepsPerDeg;
+                if (!azAltAxis(axis, stepper, limitDeg, stepsPerDeg) || (axis == AZIMUTH_STEPS ? _azDriverFailed : _altDriverFailed))
+                {
+                    return false;  // not fitted, or its driver failed (nothing would move)
+                }
+                const long steps = core::angleToSteps(size, stepsPerDeg);
+                if (!azAltStepAllowed(axis, steps))
+                {
+                    return false;
+                }
+                moveStepperBy(axis, steps);  // at the Motors row speed, then the rate's share of it
+                if (!stepper->isRunning())
+                {
+                    return false;  // nothing started (its motor could not be enabled)
+                }
+                stepper->setMaxSpeed(factor * (axis == AZIMUTH_STEPS ? _maxAZSpeed : _maxALTSpeed));
+                return true;
+            }
+        case FOCUS_STEPS:
+    #if FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE
+            focusSetSpeedByRate(rate + 1);  // :F1#..:F4#
+            moveStepperBy(FOCUS_STEPS, core::focusToSteps(size, FOCUS_STEPS_PER_MM_X10));
+            return true;
+    #else
+            return false;
+    #endif
+        default:
+            return false;
+    }
+}
+
+bool Mount::fineRunning(uint8_t a) const
+{
+    return _fine[a] && fineStepper(a)->isRunning();
+}
+
+long Mount::fineLogical(uint8_t a) const
+{
+    return (a == 0 ? _stepperRA : _stepperDEC)->currentPosition() * kFineRatio[a] + _fineRem[a];
+}
+
+// RA (a 0) or DEC (a 1) by n fine steps, its slew stepper and every fine move at rest (moveByAngle ended them).
+bool Mount::moveFine(uint8_t a, long n, float factor)
+{
+    AccelStepper *s    = fineStepper(a);
+    AccelStepper *slew = a == 0 ? _stepperRA : _stepperDEC;
+    const long ratio   = kFineRatio[a];
+    const long from    = slew->currentPosition();
+    if (isGuiding())
+    {
+        stopGuiding();  // a guide pulse runs TRK / GUIDE at its own speed: it ends first (as startSlewing does)
+    }
+    if (a == 0)
+    {
+        if (!raStepMoveAllowed(n / ratio))  // the RA ring ends, in slew microsteps
+        {
+            return false;
+        }
+    }
+    else  // the DEC limits clamp the target, as moveSteppersTo does
+    {
+        long to = from + n / ratio;
+        if (_decUpperLimit != 0 && to > _decUpperLimit)
+        {
+            n = (_decUpperLimit - from) * ratio;
+        }
+        if (_decLowerLimit != 0 && to < _decLowerLimit)
+        {
+            n = (_decLowerLimit - from) * ratio;
+        }
+    }
+    if (n == 0)
+    {
+        return true;  // nothing left to move (at a DEC limit): taken, as a step move there
+    }
+    // F1: tracking before the move resumes on arrival, idle stays idle (as moveStepperBy)
+    _suppressTrackingOnArrival = !_manual.resumesAfterMove(isSlewingTRK(), _compensateForTrackerOff);
+    if (a == 0)
+    {
+        if (isSlewingTRK())
+        {
+            stopSlewing(TRACKING);  // TRK runs the move instead; loop() catches up the tracked time on arrival
+            _trackerStoppedAt        = millis();
+            _compensateForTrackerOff = true;
+        }
+    #if RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+        _driverRA->microsteps(RA_TRACKING_MICROSTEPPING == 1 ? 0 : RA_TRACKING_MICROSTEPPING);
+    #endif
+    }
+    else
+    {
+    #if DEC_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
+        _driverDEC->microsteps(DEC_GUIDE_MICROSTEPPING == 1 ? 0 : DEC_GUIDE_MICROSTEPPING);
+    #endif
+    }
+    // Backlash: the take-up the move crosses, from the model in slew microsteps, sent as fine steps
+    const long target = from + (n + _fineRem[a]) / ratio;
+    const long extra  = backlashAim(a, slew, target) - target;
+    _fineGoal[a]      = fineLogical(a) + n;
+    _fineStart[a]     = s->currentPosition();
+    _fineSpeed[a]     = s->maxSpeed();
+    s->setMaxSpeed(factor * min(core::kFineMaxSpeed, _fineSpeed[a]));
+    s->moveTo(_fineStart[a] + n + extra * ratio);
+    _fineOwes[a] = true;
+    _fine[a]     = true;  // the step ISR runs it from here
+    setStatusFlag(STATUS_SLEWING | STATUS_SLEWING_TO_TARGET);
+    _stepperWasRunning = true;
+    return true;
+}
+
+bool Mount::holdRun(StepperAxis axis, int dir, uint8_t rate)
+{
+    AccelStepper *stepper;
+    int limitDeg;
+    float stepsPerDeg;
+    const float factor = core::rateFactor(rate);
+    if (factor <= 0.0f || (axis != AZIMUTH_STEPS && axis != ALTITUDE_STEPS) || !azAltAxis(axis, stepper, limitDeg, stepsPerDeg))
+    {
+        return false;
+    }
+    const bool az = axis == AZIMUTH_STEPS;
+    backlashObserve();
+    const long base = stepper->currentPosition();  // a run already going that way is aimed at the same limit again
+    long steps      = 0;
+    if ((az ? _azDriverFailed : _altDriverFailed) || !core::holdRunSteps(base, dir, limitDeg, stepsPerDeg, steps)
+        || !azAltMoveAllowed(axis, base, steps) || !(az ? enableAzMotor() : enableAltMotor()))
+    {
+        return false;
+    }
+    stepper->setMaxSpeed(factor * (az ? _maxAZSpeed : _maxALTSpeed));
+    stepper->moveTo(backlashAim(az ? 2 : 3, stepper, base + steps));
+    _holdRun[az ? 0 : 1] = true;
+    return true;
+}
+
+void Mount::holdStop(StepperAxis axis)
+{
+    AccelStepper *stepper;
+    int limitDeg;
+    float stepsPerDeg;
+    const uint8_t i = axis == AZIMUTH_STEPS ? 0 : 1;
+    if ((axis == AZIMUTH_STEPS || axis == ALTITUDE_STEPS) && azAltAxis(axis, stepper, limitDeg, stepsPerDeg) && _holdRun[i])
+    {
+        stepper->stop();
+        _holdRun[i] = false;
+    }
+}
+
+// Every fine move whose stepper stands still (and its slew stepper too): into the RA/DEC counter, whole slew microsteps,
+// the rest kept for the next one. loop() calls it after backlashObserve(), so the last GUIDE steps counted as position.
+void Mount::fineFold()
+{
+    for (uint8_t a = 0; a < 2; ++a)
+    {
+        AccelStepper *s    = fineStepper(a);
+        AccelStepper *slew = a == 0 ? _stepperRA : _stepperDEC;
+        if (!_fine[a] || s->isRunning() || slew->isRunning())
+        {
+            continue;
+        }
+        const long whole = core::foldFine(s->currentPosition() - _fineStart[a], _fineRem[a], kFineRatio[a]);
+        _fine[a]         = false;
+        slew->setCurrentPosition(slew->currentPosition() + whole);
+        if (a == 0)
+        {
+            s->setCurrentPosition(s->currentPosition() - whole * kFineRatio[a]);  // TRK counts tracked time: give them back
+        }
+        s->setMaxSpeed(_fineSpeed[a]);
+    }
+}
+
+// Before anything else moves RA/DEC, switches microsteps, starts tracking or re-bases a counter: the fine moves of the
+// axes in mask (bit 0 RA, bit 1 DEC) stop, end and are folded (every stopped one is folded).
+void Mount::endFineForMove(uint8_t mask)
+{
+    for (uint8_t a = 0; a < 2; ++a)
+    {
+        if ((mask & (1u << a)) && fineRunning(a))
+        {
+            fineStepper(a)->stop();
+        }
+    }
+    while (((mask & 1) && fineRunning(0)) || ((mask & 2) && fineRunning(1)))
+    {
+        loop();
+        yield();
+        ISR_BARRIER();
+    }
+    backlashObserve();
+    fineFold();
+}
 #endif
 
 #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE) || (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE)
@@ -2748,9 +3077,13 @@ void Mount::moveBy(int direction, float arcMinutes)
     #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE)
     if (direction == AZIMUTH_STEPS)
     {
-        if (enableAzMotor())
+        long stepsToMove = arcMinutes * AZIMUTH_STEPS_PER_ARC_MINUTE;
+        if (AZALT_ALLOWED(AZIMUTH_STEPS, _stepperAZ->currentPosition(), stepsToMove) && enableAzMotor())
         {
-            long stepsToMove = arcMinutes * AZIMUTH_STEPS_PER_ARC_MINUTE;
+        #if OAFE_STM32
+            _holdRun[0] = false;                   // :MAZ takes over from a hold run
+            _stepperAZ->setMaxSpeed(_maxAZSpeed);  // the Motors row speed: a move by angle may have slowed it (rate)
+        #endif
             _stepperAZ->moveTo(BACKLASH_AIM(2, _stepperAZ, _stepperAZ->currentPosition() + stepsToMove));
         }
     }
@@ -2758,9 +3091,13 @@ void Mount::moveBy(int direction, float arcMinutes)
     #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE)
     if (direction == ALTITUDE_STEPS)
     {
-        if (enableAltMotor())
+        long stepsToMove = arcMinutes * ALTITUDE_STEPS_PER_ARC_MINUTE;
+        if (AZALT_ALLOWED(ALTITUDE_STEPS, _stepperALT->currentPosition(), stepsToMove) && enableAltMotor())
         {
-            long stepsToMove = arcMinutes * ALTITUDE_STEPS_PER_ARC_MINUTE;
+        #if OAFE_STM32
+            _holdRun[1] = false;
+            _stepperALT->setMaxSpeed(_maxALTSpeed);
+        #endif
             _stepperALT->moveTo(BACKLASH_AIM(3, _stepperALT, _stepperALT->currentPosition() + stepsToMove));
         }
     }
@@ -3167,8 +3504,13 @@ byte Mount::slewStatus() const
     {
         return NOT_SLEWING;
     }
+#if OAFE_STM32
+    byte slewState = (_stepperRA->isRunning() || fineRunning(0)) ? SLEWING_RA : NOT_SLEWING;
+    slewState |= (_stepperDEC->isRunning() || fineRunning(1)) ? SLEWING_DEC : NOT_SLEWING;
+#else
     byte slewState = _stepperRA->isRunning() ? SLEWING_RA : NOT_SLEWING;
     slewState |= _stepperDEC->isRunning() ? SLEWING_DEC : NOT_SLEWING;
+#endif
 
     slewState |= (_mountStatus & STATUS_TRACKING) ? SLEWING_TRACKING : NOT_SLEWING;
     return slewState;
@@ -3274,6 +3616,12 @@ void Mount::startSlewing(int direction)
 
         if (direction & TRACKING)
         {
+#if OAFE_STM32
+            if (_fine[0])
+            {
+                endFineForMove();  // TRK runs a fine RA move: it ends and is folded before TRK tracks again
+            }
+#endif
 // Start tracking
 #if RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
             LOG(DEBUG_STEPPERS, "[STEPPERS]: startSlewing: Tracking: Switching RA driver to microsteps(%d)", RA_TRACKING_MICROSTEPPING);
@@ -3404,6 +3752,9 @@ void Mount::stopSlewing(int direction)
 
         LOG(DEBUG_STEPPERS, "[STEPPERS]: stopSlewing: TRK stepper stop()");
         _stepperTRK->stop();
+#if OAFE_STM32
+        _fineOwes[0] = false;  // TRK may run a fine RA move: stopped, and what it owed is dropped
+#endif
     }
 
     if ((direction & (NORTH | SOUTH)) != 0)
@@ -3419,6 +3770,13 @@ void Mount::stopSlewing(int direction)
         {
             _stepperDEC->stop();
         }
+#if OAFE_STM32
+        if (_fine[1])
+        {
+            _stepperGUIDE->stop();  // a fine DEC move: what it still owed is dropped too
+            _fineOwes[1] = false;
+        }
+#endif
     }
 
     if ((direction & (WEST | EAST)) != 0)
@@ -3434,6 +3792,13 @@ void Mount::stopSlewing(int direction)
         {
             _stepperRA->stop();
         }
+#if OAFE_STM32
+        if (_fine[0])
+        {
+            _stepperTRK->stop();  // a fine RA move: what it still owed is dropped too
+            _fineOwes[0] = false;
+        }
+#endif
         if (isFindingHome())
         {
             clearStatusFlag(STATUS_FINDING_HOME);
@@ -3455,12 +3820,18 @@ void Mount::stopSlewing(StepperAxis axis)
     {
 #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE)
         _stepperAZ->stop();
+    #if OAFE_STM32
+        _holdRun[0] = false;  // a STOP ends a hold run: a later :XSQ leaves the next move alone
+    #endif
 #endif
     }
     else if (axis == ALTITUDE_STEPS)
     {
 #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE)
         _stepperALT->stop();
+    #if OAFE_STM32
+        _holdRun[1] = false;
+    #endif
 #endif
     }
     else if (axis == FOCUS_STEPS)
@@ -3481,6 +3852,9 @@ void Mount::waitUntilStopped(byte direction)
 {
     while (((direction & (EAST | WEST)) && _stepperRA->isRunning()) || ((direction & (NORTH | SOUTH)) && _stepperDEC->isRunning())
            || ((direction & TRACKING) && (((_mountStatus & STATUS_TRACKING) == 0) && _stepperTRK->isRunning()))
+#if OAFE_STM32
+           || ((direction & (EAST | WEST)) && fineRunning(0)) || ((direction & (NORTH | SOUTH)) && fineRunning(1))
+#endif
 #if FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE
            || ((direction & FOCUSING) && _stepperFocus->isRunning())
 #endif
@@ -3502,6 +3876,9 @@ void Mount::waitUntilAllStopped(unsigned long maxMs)
 {
     const unsigned long startMs = millis();
     while (_stepperRA->isRunning() || _stepperDEC->isRunning() || (((_mountStatus & STATUS_TRACKING) == 0) && _stepperTRK->isRunning())
+#if OAFE_STM32
+           || fineRunning(1)  // RA's TRK is in the test before
+#endif
 #if FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE
            || _stepperFocus->isRunning()
 #endif
@@ -3751,11 +4128,12 @@ void Mount::beginManualRun()
     setStatusFlag(STATUS_SLEWING | STATUS_SLEWING_MANUAL);
 }
 
-// Every positional RA/DEC move start (GoTo, home, park, MoveSteps, directional slew, level and homing moves): a manual run
+// Every positional RA/DEC move start (GoTo, home, park, step and angle moves, directional slew, level and homing moves): a manual run
 // still moving is ramped down first, then the manual flag, the arming and both ramps go, so the step ISR runs the move
 // with run() and stops at its target (core::ManualSlewGate).
-void Mount::endManualForMove()
+void Mount::endManualForMove(uint8_t fineAxes)
 {
+    endFineForMove(fineAxes);  // a fine move ends first: the move after it switches that axis's microsteps
     if ((_mountStatus & STATUS_SLEWING_MANUAL) && (_stepperRA->isRunning() || _stepperDEC->isRunning()))
     {
         _manual.ra.request();
@@ -3837,7 +4215,7 @@ void Mount::backlashObserve()
                          true);
     _backlash[1].observe(takeMotorSteps(_stepperDEC, _blSeen[2]), true);
     _backlash[1].observe(fineToSlew(takeMotorSteps(_stepperGUIDE, _blSeen[3]), _blRem[1], DEC_SLEW_MICROSTEPPING, DEC_GUIDE_MICROSTEPPING),
-                         false);
+                         _fine[1]);  // a fine DEC move is folded into the position; guide pulses never are
     backlashSettle(_stepperRA, 0);
     backlashSettle(_stepperDEC, 1);
     #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE)
@@ -3965,6 +4343,17 @@ void Mount::interruptLoop()
         // since runSpeed() only advances the stepper when it is in constant speed mode.
         _stepperTRK->run();
     }
+#if OAFE_STM32
+    // Fine moves (Mount::moveFine): RA on TRK with tracking off (without STATUS_SLEWING the branch above runs it), DEC on GUIDE.
+    if (_fine[0] && (_mountStatus & STATUS_SLEWING) && !(_mountStatus & STATUS_TRACKING))
+    {
+        _stepperTRK->run();
+    }
+    if (_fine[1])
+    {
+        _stepperGUIDE->run();
+    }
+#endif
 
     if (_mountStatus & STATUS_FINDING_HOME)
     {
@@ -4027,12 +4416,13 @@ void Mount::loop()
 
 #if OAFE_STM32
     backlashObserve();  // first: a motor that stopped gets its counter true before anything reads it
+    fineFold();         // then a fine move that ended goes into the RA/DEC counter
 #endif
 #if MOUNT_DRIVER_CHECK
     driverCheckLoop();  // before the guiding early return below
 #endif
 
-    if (_parkPending && !_stepperRA->isRunning() && !_stepperDEC->isRunning())
+    if (_parkPending && !_stepperRA->isRunning() && !_stepperDEC->isRunning() && !FINE_RUNNING(0) && !FINE_RUNNING(1))
     {
         _parkPending = false;
         startSlewingToHome();
@@ -4121,12 +4511,12 @@ void Mount::loop()
         return;
     }
 
-    if (_stepperDEC->isRunning())
+    if (_stepperDEC->isRunning() || FINE_RUNNING(1))
     {
         decStillRunning = true;
     }
 
-    if (_stepperRA->isRunning())
+    if (_stepperRA->isRunning() || FINE_RUNNING(0))
     {
         raStillRunning = true;
     }
@@ -4151,6 +4541,16 @@ void Mount::loop()
         if (_stepperWasRunning)
         {
 #if OAFE_STM32
+            backlashObserve();  // a fine move that stopped since the fold at the top of this pass: booked before the
+            fineFold();         // arrival moves TRK (take-up, tracking catch-up)
+            for (uint8_t a = 0; a < 2; ++a)
+            {
+                if (_angleSpeed[a] > 0.0f)  // an :XCM at slew microsteps changed the max speed: back to what it was
+                {
+                    (a == 0 ? _stepperRA : _stepperDEC)->setMaxSpeed(_angleSpeed[a]);
+                    _angleSpeed[a] = 0.0f;
+                }
+            }
             if (raTakeUpBeforeTracking())
             {
                 return;  // the arrival runs once RA has taken up its slack
@@ -4536,6 +4936,9 @@ void Mount::setHome(bool clearZeroPos)
     _stepperDEC->setCurrentPosition(0);
     _stepperTRK->setCurrentPosition(0);
     _stepperGUIDE->setCurrentPosition(0);
+#if OAFE_STM32
+    _fineRem[0] = _fineRem[1] = 0;  // a new zero: no fine rest from before it
+#endif
 
     _targetRA      = currentRA();
     _slewingToHome = false;
@@ -4558,6 +4961,7 @@ bool Mount::setHomeHere()
     setHome(false);
     // Without a clock the LST is meaningless: take the sky reference when date and time arrive.
     _homeReferencePending = !(isDateSet() && isTimeSet());
+    _homeSet |= 0x03;  // RA and DEC (setup locks)
     return true;
 }
 
@@ -4590,6 +4994,7 @@ void Mount::setHomeAxis(int axis)
             _zeroPosRA.addHours(6);  // same as setHome()
             _stepperRA->setCurrentPosition(0);
             _stepperTRK->setCurrentPosition(0);
+            _fineRem[0]           = 0;
             _targetRA             = currentRA();
             _slewingToHome        = false;
             _slewingToPark        = false;
@@ -4602,6 +5007,7 @@ void Mount::setHomeAxis(int axis)
             _zeroPosDEC = 0.0f;
             _stepperDEC->setCurrentPosition(0);
             _stepperGUIDE->setCurrentPosition(0);
+            _fineRem[1]    = 0;
             _slewingToHome = false;
             _slewingToPark = false;
             break;
@@ -4623,8 +5029,9 @@ void Mount::setHomeAxis(int axis)
     #endif
             break;
         default:
-            break;
+            return;
     }
+    _homeSet |= static_cast<uint8_t>(1u << axis);  // setup locks: this axis's home is set since boot
 }
 
 void Mount::applyPendingHomeReference()
@@ -4641,6 +5048,7 @@ void Mount::applyPendingHomeReference()
 
 core::HomeFixOut Mount::homeFromSolve(float raHours, float decDeg, bool apply)
 {
+    endFineForMove();  // the counters and TRK (tracked hours) hold a fine move only once it is booked
     core::HomeFixIn in;
     in.raSteps              = _stepperRA->currentPosition();
     in.decSteps             = _stepperDEC->currentPosition();
@@ -4943,7 +5351,7 @@ void Mount::moveStepperBy(StepperAxis direction, long steps)
     if (direction == RA_STEPS || direction == DEC_STEPS)
     {
         _homeReferencePending = false;  // located: the home reference is final (AZ, ALT, Focus do not move the sky)
-        endManualForMove();
+        endManualForMove(direction == RA_STEPS ? 1 : 2);  // a fine move of the other axis goes on (its own driver)
     }
 #endif
     LOG(DEBUG_STEPPERS, "[STEPPERS]: moveStepperBy: %l", steps);
@@ -5025,13 +5433,15 @@ void Mount::moveStepperBy(StepperAxis direction, long steps)
         case AZIMUTH_STEPS:
             {
 #if AZ_STEPPER_TYPE != STEPPER_TYPE_NONE
-                if (enableAzMotor())
+                if (AZALT_ALLOWED(AZIMUTH_STEPS, stepMoveBase(_stepperAZ), steps) && enableAzMotor())
                 {
                     LOG(DEBUG_STEPPERS,
                         "[STEPPERS]: moveStepperBy: AZ from %l to %l",
                         _stepperAZ->currentPosition(),
                         _stepperAZ->currentPosition() + steps);
 #if OAFE_STM32
+                    _holdRun[0] = false;                   // this move takes over from a hold run
+                    _stepperAZ->setMaxSpeed(_maxAZSpeed);  // the Motors row speed (moveByAngle sets its rate after this)
                     _stepperAZ->moveTo(backlashAim(2, _stepperAZ, stepMoveBase(_stepperAZ) + steps));
 #else
                     _stepperAZ->moveTo(_stepperAZ->currentPosition() + steps);
@@ -5044,13 +5454,15 @@ void Mount::moveStepperBy(StepperAxis direction, long steps)
         case ALTITUDE_STEPS:
             {
 #if ALT_STEPPER_TYPE != STEPPER_TYPE_NONE
-                if (enableAltMotor())
+                if (AZALT_ALLOWED(ALTITUDE_STEPS, stepMoveBase(_stepperALT), steps) && enableAltMotor())
                 {
                     LOG(DEBUG_STEPPERS,
                         "[STEPPERS]: moveStepperBy: ALT from %l to %l",
                         _stepperALT->currentPosition(),
                         _stepperALT->currentPosition() + steps);
 #if OAFE_STM32
+                    _holdRun[1] = false;
+                    _stepperALT->setMaxSpeed(_maxALTSpeed);
                     _stepperALT->moveTo(backlashAim(3, _stepperALT, stepMoveBase(_stepperALT) + steps));
 #else
                     _stepperALT->moveTo(_stepperALT->currentPosition() + steps);

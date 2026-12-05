@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "core/AngleMove.hpp"
 #include "core/ui/Canvas.hpp"
 #include "core/ui/FieldEditor.hpp"
 #include "core/ui/SkyMath.hpp"
@@ -60,6 +61,11 @@ struct MountSnapshot
     MountState state;
     bool dateSet, timeSet, rebooted, synced;
     bool unsaved;  // a settings change waits for the flash write (flash-emulated store: until the mount is idle)
+    uint8_t limitRefused;  // AZ/ALT moves the software limit refused, one digit 0..9 wrapping (Mount wraps it): the :XU field 14
+    // Setup locks (v0.20), both since this boot (RAM only): homeSet has bit (1 << axis id) per axis whose home was set
+    // (Set home on the LCD, :SHP, :hZ, :XHP; the Link's focus also by :XNZ); siteSet: both :St and :Sg (or the LCD's rows).
+    uint8_t homeSet;
+    bool siteSet;
     uint8_t faultCode;  // 0 = none
     uint8_t supplyVoltage;  // applied: 12, 15, 20 or 24 (0 = unknown, shown as the default)
     // Supply sense (SUPPLY_SENSE): built in, smoothed reading in mV (0 = none), choice stable for 2 s (0 = none).
@@ -107,7 +113,7 @@ struct UiAction
         BeepError,
         BeepLong,
         SetSupplyVoltage,  // a = volts (12, 15, 20 or 24)
-        MoveSteps,  // a = signed steps, b = axis (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT)
+        MoveAngle,  // a = signed size (arc-seconds, Focus micrometres; core/AngleMove), b = axis (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT)
         DriverCheck,  // start the driver check of RA, DEC, AZ and ALT
         StopFocus,  // stop the focus motor only (the bridge's, or the Robin's own); the mount keeps tracking
         SetStepsPerDeg,  // a = the steps row's value (RA 0.1 steps/deg, DEC whole steps/deg), b = axis (0 RA, 1 DEC)
@@ -116,9 +122,9 @@ struct UiAction
     Kind kind;
     // Goto/Sync: raSeconds; SetDate: yyyymmdd; SetTime: seconds of day;
     // SetLatitude/SetLongitude: arc-seconds; SetUtcOffset: hours; SetSupplyVoltage: volts;
-    // MoveSteps: steps.
+    // MoveAngle: arc-seconds (Focus micrometres).
     int32_t a;
-    int32_t b;  // Goto/Sync: decArcSec; MoveSteps: axis
+    int32_t b;  // Goto/Sync: decArcSec; MoveAngle: axis
 };
 
 // The 128x64 LCD user interface: screens, knob input, safety rules, actions for the mount.
@@ -136,6 +142,9 @@ class UiController
     void onLongPress(uint32_t nowMs);
     bool tick(uint32_t nowMs, const MountSnapshot &m);  // returns true when the canvas changed
     bool popAction(UiAction &out);  // FIFO, capacity 8, drops oldest
+    // The mount refused the Adjust step just popped (the AZ/ALT software limit): no STOP bar for a move that never starts,
+    // and the footer says why for kMessageMs.
+    void moveRefused(uint32_t nowMs);
     void setLastSavedDate(int32_t yyyymmdd);  // prefill (S1b)
     // Persisted Settings: the adapter loads the stored block before the first tick and stores settings() on change.
     // Returns the stored manual supply volts to apply, 0 = none (Auto or no block: keep SUPPLY_VOLTAGE).
@@ -151,7 +160,7 @@ class UiController
         raSeconds = _tgtRa, decArcSec = _tgtDec;
         return _haveTarget;
     }
-    void noteTarget(int32_t raSeconds, int32_t decArcSec)  // an LX200 GoTo or Sync: the target for Sync on target
+    void noteTarget(int32_t raSeconds, int32_t decArcSec)  // an LX200 GoTo or Sync: Point's prefill, :XU's target
     {
         _haveTarget = true, _tgtRa = raSeconds, _tgtDec = decArcSec;
     }
@@ -165,6 +174,7 @@ class UiController
         _fwOfficial = official;
     }
     static constexpr uint32_t kSplashMs = 3000;  // the boot splash: version, board, Official / Custom build
+    static constexpr uint32_t kConnectMs = 15000;  // "Connecting to Link" after the splash: until the first :XNM, at most this long
 
   private:
     enum class Screen : uint8_t
@@ -179,7 +189,7 @@ class UiController
         ClearsSync,
         Settings,
         Adjust,  // step moves per detent on the selected axis
-        AdjustOptions,  // axis, step size, sync on target, set home (axis, all), go home
+        AdjustOptions,  // axis, step size, set home (axis, all), go home
         SetHomeConfirm,
         Network,  // under Settings: what the bridge reports, Own WiFi (click cycles it)
         Drivers,  // under Settings: result of the driver check per axis (click runs it)
@@ -215,13 +225,16 @@ class UiController
     // and motorsRow() count it; clickSettings adds this back).
     static uint8_t rowShift() { return lcdLangCount() < 2 ? 1 : 0; }
     static constexpr uint8_t kPolarRow = 4;  // Setup: Date, Time, UTC offset, Latitude, Polar alt (read-only), Longitude, Back
-    // Main menu rows, fixed indices (row 0 = motion slot).
+    // Main menu rows, fixed indices (row 0 = motion slot; RowHome reads Set home until homeReady(), then Go home). Five
+    // in view (four over a bottom bar): the list scrolls to Status.
     enum Row : uint8_t
     {
         RowMotion,
         RowPoint,
         RowAdjust,
+        RowHome,
         RowSettings,
+        RowStatus,
         RowCount
     };
 
@@ -255,6 +268,8 @@ class UiController
     void clickMenu(uint32_t nowMs);
     void openMenu();
     void openDateEditor();
+    void openAdjust();  // on the last axis, never on the options cell
+    void wake();  // the saver's first input: the status screen
     void clickTick();  // click feedback, follows the Beep setting
 
     // L3/L4 screens (UiScreens.cpp)
@@ -278,6 +293,7 @@ class UiController
     void homeText(char *out, size_t n, bool all) const;  // "Set DEC home" or "Set home all"
     void turnAdjust(int8_t detents, uint32_t nowMs);
     TextId optionLock(uint8_t row) const;  // Adjust options: Count = unlocked, else message id
+    TextId setupLockText() const;  // the setup lock's message (date and time, site, home), Count = setup ready
     TextId driversLock() const;  // Drivers: Count = the check may start, else message id
     void clickMotorAxis(uint8_t row);
     void clickSystem(uint8_t row);
@@ -291,13 +307,21 @@ class UiController
         return *_fwVersion && _started && !_m.rebooted && within(_now, _bootMs, kSplashMs) && _screen == Screen::Status;
     }
     void renderSplash(Canvas &c) const;
+    // The boot step after the splash (v0.20): "Connecting to Link" until the Link's first :XNM, kConnectMs at most, any
+    // input ends it (a click only skips it). Never behind the REBOOTED page, never once the Link was seen, and like the
+    // splash only where the adapter set the firmware. Nothing moves at boot; a click is STOP first (applyClick).
+    bool connecting() const
+    {
+        return *_fwVersion && _started && !_m.rebooted && !_linkSeen && !_inputSeen && _screen == Screen::Status && !stopBar() &&
+               !within(_now, _bootMs, kSplashMs) && within(_now, _bootMs, kSplashMs + kConnectMs);
+    }
+    void renderConnecting(Canvas &c) const;
     bool motorLocked() const { return _m.state != MountState::Idle || moving(); }
     bool axisFaulted() const { return (_axis == 2 && _m.azFault) || (_axis == 3 && _m.focusFault) || (_axis == 4 && _m.altFault); }
-    bool axisFitted(uint8_t a) const { return a < 2 || (a == 2 && _m.hasAz) || (a == 3 && _m.hasFocus) || (a == 4 && _m.hasAlt); }
     static constexpr uint8_t kAxes = 5;
     static constexpr uint8_t kAxisOrder[kAxes] = {0, 1, 2, 4, 3};  // display order RA, DEC, AZ, ALT, Focus (axis ids)
     static constexpr uint8_t kDriverRows = 4;  // Drivers page: the first four of kAxisOrder (Focus is never checked)
-    int32_t stepSize() const;  // steps per detent on the current axis
+    int32_t stepSize() const;  // the size per detent on the current axis: arc-seconds, Focus micrometres
     int supplyVolts() const
     {
         const int8_t s = _settings.get(SettingId::Supply);
@@ -337,7 +361,7 @@ class UiController
     void renderConfirm(Canvas &c) const;
     void renderRefused(Canvas &c) const;
     void renderAdjust(Canvas &c) const;
-    void stepText(char *out, size_t n) const;  // "1000"
+    void stepText(char *out, size_t n) const;  // "2'", "0.5 mm"
     void polarText(char *out, size_t n) const;  // "41.0" + degree sign: |latitude|
     void supplyText(char *out, size_t n) const;  // "Auto 15 15.1", "Auto 15 --", "Auto --", "15 V (15.1)" or "15 V"
     void renderSmallConfirm(Canvas &c, TextId hdr, const char *msg) const;
@@ -359,13 +383,13 @@ class UiController
     uint8_t _sel = 0;  // cursor on list screens other than the main menu
     FieldEditor _editor;
     Edit _edit = Edit::Date;
-    bool _fastPath = false;  // status alert: Date then Time, applied together
+    bool _fastPath = false;  // status bar: Date then Time, or Latitude then Longitude, applied together
     int32_t _ra = 0, _dec = 0;  // Point values being edited or confirmed
     bool _pointSync = false;  // PointConfirm: false = GO, true = SYNC
     bool _homeAll = false;  // SetHomeConfirm: false = the Axis row's axis, true = all axes
-    bool _haveTarget = false;  // last GoTo target latched (the snapshot only reports it while slewing)
+    bool _haveTarget = false;  // last GoTo target latched (the snapshot only reports it while slewing): Point's prefill
     int32_t _tgtRa = 0, _tgtDec = 0;
-    int32_t _pendingDate = 0;
+    int32_t _pendingFirst = 0;  // fast path: the date (or latitude) until the time (or longitude) is confirmed
     uint32_t _screenFrom = 0;  // tick that opened the confirm screen (GO armed 600 ms later)
     TargetCheck _check = TargetCheck::Ok;
     int _alt = 0, _az = 0, _sun = 0;
@@ -376,10 +400,10 @@ class UiController
     Screen _ret = Screen::Status;  // after ClearsSync
     uint8_t _axis = 0;  // Adjust: axis id, 0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT; the Options rows' axis too (the Axis row sets it)
     uint8_t _moved = 0;  // the axis last moved by a turn on Adjust: the Axis row starts there
-    bool _stop = false;  // Adjust shows the Options stop (after the last fitted axis) instead of an axis
-    uint8_t _stepSel[kAxes] = {kAdjustDefaultSize, kAdjustDefaultSize, kAdjustDefaultSize, kAdjustDefaultSize,
-                               kAdjustDefaultSize};  // Adjust: index into the axis's kAdjustSteps list, per axis id
-    bool _stepLatch = false;  // own MoveSteps emitted, snapshot not moving yet (cleared on motion or after kStepLatchMs)
+    bool _stop = false;  // Adjust: the strip's options cell (after the last fitted axis) is selected instead of an axis
+    uint8_t _stepSel[kAxes] = {kAngleDefaultSize, kAngleDefaultSize, kAngleDefaultSize, kAngleDefaultSize,
+                               kAngleDefaultSize};  // Adjust: index into the axis's kAngleTable row, per axis id
+    bool _stepLatch = false;  // own MoveAngle emitted, snapshot not moving yet (cleared on motion or after kStepLatchMs)
     bool _focusLatch = false;  // the same for an own Focus step move (a click then stops only the focus)
     uint32_t _stepMs = 0;
     UiSettings _settings;
@@ -414,6 +438,9 @@ class UiController
     int16_t _decLimSeen[2] = {};  // the same for the DEC limit rows (up, down)
     bool _decLimMirrored = false;
     uint32_t _bootMs = 0;  // the first tick: the splash shows until kSplashMs after it
+    bool _linkSeen = false;  // the Link's :XNM was seen since boot (the Connecting step is over for good)
+    bool _inputSeen = false;  // a click, hold or turn since boot (ends the Connecting step)
+    bool _autoTrackDone = false;  // Start track: the first time setup became ready has passed (started or not)
     const char *_fwVersion = "";
     const char *_fwBoard = "";
     bool _fwOfficial = false;

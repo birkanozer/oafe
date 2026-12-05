@@ -30,6 +30,7 @@ WifiAction WifiPolicy::step(const WifiInputs &in)
         started_ = true;
         own_     = in.ownWifi;
         sinceMs_ = in.nowMs;
+        bootMs_  = in.nowMs;
     }
     if (in.staConnected && !staConnected_) linkedSinceMs_ = in.nowMs;
     staConnected_ = in.staConnected;
@@ -63,6 +64,10 @@ WifiAction WifiPolicy::step(const WifiInputs &in)
         apOn_ = false;
         return WifiAction::StopAp;
     }
+    // At boot the Drive's Own WiFi choice is not known yet (the Link assumes On): no access point until its first answer,
+    // or the wait is over (no Drive: On). Saved networks start above, meanwhile.
+    if (!in.ownKnown && in.nowMs - bootMs_ < cfg::kOwnWifiWaitMs)
+        return WifiAction::None;
     bool wantAp = own_ == OwnWifi::On || (own_ == OwnWifi::Auto && (!in.haveCreds || in.nowMs - sinceMs_ >= kStaTimeoutMs));
     if (wantAp && !apOn_)
     {

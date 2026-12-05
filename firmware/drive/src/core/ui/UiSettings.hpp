@@ -17,7 +17,7 @@ enum class SettingId : uint8_t
     MinAlt,    // degrees
     Beep,      // 0 off, 1 on (click ticks only; safety beeps stay on)
     Supply,    // 0 Auto (supply sense), 1..4 = kSupplyVolts[v - 1]; manual: shown from the snapshot, set with SetSupplyVoltage
-    OwnWifi,   // 0 Auto (hotspot first: own access point only while none is linked), 1 On (always, the default), 2 Off (hotspot only); on Network, read by :XNG
+    OwnWifi,   // 0 Auto (hotspot first: own access point only while none is linked), 1 On (always), 2 Off (hotspot only); the default is Auto since v0.20; on Network, read by :XNG
     RetiredLvlAlt,  // retired (was the MPU-6050 ALT offset)
     RetiredLvlRa,   // retired (RA zero)
     RetiredLvlTol,  // retired (level tolerance)
@@ -71,6 +71,10 @@ enum class SettingId : uint8_t
     TrackOnBoot,  // 0 off, 1 start tracking at power-on (TRACK_ON_BOOT)
     KnobInvert,   // 0 as wired, 1 reversed (ENCODER_INVERT)
     RetiredMpu,   // retired (MPU-6050 on/off)
+    // AZ and ALT software limits (v0.20, appended), whole degrees each way from home, on their Motors pages after Backlash
+    // (the mount takes them at once, Mount::setAzAltLimits).
+    AzLimit,
+    AltLimit,
     Count
 };
 
@@ -84,12 +88,13 @@ constexpr bool isBacklashRow(SettingId id)
 {
     return id >= SettingId::RaBacklash && id <= SettingId::AltBacklash;
 }
-// A motor page's limit rows, after its backlash row: RA four, DEC two, AZ/ALT none.
-constexpr SettingId kMotorLimitFirst[kMotors] = {SettingId::RaLimitL, SettingId::DecLimitUp, SettingId::Count, SettingId::Count};
-constexpr uint8_t kMotorLimitRows[kMotors] = {4, 2, 0, 0};
+// A motor page's limit rows, after its backlash row: RA four, DEC two, AZ and ALT one each (their rows are not next to the
+// RA and DEC ones: appended later).
+constexpr SettingId kMotorLimitFirst[kMotors] = {SettingId::RaLimitL, SettingId::DecLimitUp, SettingId::AzLimit, SettingId::AltLimit};
+constexpr uint8_t kMotorLimitRows[kMotors] = {4, 2, 1, 1};
 constexpr bool isLimitRow(SettingId id)
 {
-    return id >= SettingId::RaLimitL && id <= SettingId::DecLimitDown;
+    return (id >= SettingId::RaLimitL && id <= SettingId::DecLimitDown) || id == SettingId::AzLimit || id == SettingId::AltLimit;
 }
 // The RA limits the mount takes, 0.01 h from home: the GoTo window and the tracking limit never past the ring's end
 // (a shorter "Ring end" row, or a settings restore, can leave the stored rows above it).
@@ -152,7 +157,8 @@ constexpr int kSupplyVolts[] = {12, 15, 20, 24};  // motor supply choices (15 V:
 // "" for an Int row or a value outside the row's range.
 const char *settingChoice(SettingId id, int v, Lang lang);
 
-// Adjust step sizes in steps, per axis id (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT): the LCD's Adjust page and :XCA.
+// The v0.19 Adjust step sizes in steps, per axis id (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT): :XCA only, unchanged (the v0.19
+// page sends them as :MX steps, the Link's solver reads :XCA0). The LCD moves by angles since v0.20 (core/AngleMove).
 // At most 127 detents * 300000 fits int32_t.
 constexpr uint8_t kAdjustAxes = 5;
 constexpr uint8_t kAdjustSizes = 5;

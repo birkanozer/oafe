@@ -81,7 +81,7 @@ size_t ClockSync::next(int64_t utcMs, bool clientClock, uint32_t nowMs, char *ou
 {
     if (state_ == State::Done || state_ == State::Skipped || awaiting_)
         return 0;
-    if (clientClock)  // a phone or another client handles the clock: never again this boot
+    if (clientClock)  // a phone or another client handles the clock: not again until observeXu re-arms (a Drive reset)
     {
         state_ = State::Skipped;
         return 0;
@@ -158,13 +158,36 @@ void ClockSync::reply(const char *p, size_t n, uint32_t nowMs)
             break;
         case State::Time:
             if (ack)
-                state_ = State::Done;
+            {
+                state_     = State::Done;
+                clockSeen_ = true;  // the Drive has a clock now: unset again means it reset
+            }
             else
                 retry(nowMs);
             break;
         default:
             break;
     }
+}
+
+bool ClockSync::observeXu(const char *p, size_t n)
+{
+    bool date = false, time = false;
+    if (!parseXuClock(p, n, date, time))
+        return false;
+    if (date || time)
+    {
+        clockSeen_ = true;
+        return false;
+    }
+    if (!clockSeen_)
+        return false;
+    clockSeen_ = false;
+    if (state_ != State::Done && state_ != State::Skipped)
+        return false;
+    state_   = State::Wait;
+    waitSet_ = false;
+    return true;
 }
 
 void ClockSync::noReply(uint32_t nowMs)

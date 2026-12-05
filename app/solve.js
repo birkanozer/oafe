@@ -1,222 +1,440 @@
-// Align page (section "start"), the Solve & sync, Polar alignment and Advanced cards: plate solve (POST/GET
-// /api/cam/solve: a short RAW exposure solved on the bridge), Sync, Set home from solve (near home only: the Drive's
-// :XHC says so first), Solve + GoTo again (re-centre on the Robin's own target), and polar alignment (solve, RA turns,
-// solve again; then the knobs, Correct ALT / AZ, or the Link's automatic loop). The solves take their own exposures:
-// start.js stops Easy start's live view when another card opens.
-import { t, errText } from "./text.js";
-import { send } from "./lx.js";
-import { $, S, on, emit, ask, fillGrid, getJson, postJson, stopMark, stopped } from "./ui.js";
-import { pushed, wantPush } from "./push.js";
+// Adjust > Align (#alSolve, adjust.js's third sub-tab): the automatic alignment. The readiness row (clock, site, home,
+// stars, camera, tracking), the optics advice, one button for the whole run, its stages as a list, an optional test on a bright star, Solve and sync here, and the Camera and focus
+// settings (empty = Auto: the Link chooses).
+// The run: autofocus (POST /api/focus/auto, the focus motor only) from here, then the Link's own automatic alignment job
+// (POST /api/cam/solve {"polar":true,"auto":true,"align":true}: solve at home, turn RA, solve again, correct ALT/AZ until
+// under 3', Go home, DEC off the pole, solve, set the true home, Go home). Every mount move of the run is the Link's, so
+// hw/Solve's STOP rules hold (any client's STOP, the LCD's STOP, a client's move). Both jobs carry a lease: they stop when
+// this page stops reading their status (a phone that locks), and hiding the page (lock, app switch, close) stops them at once; another page of the app does not.
+import { t, getLang, errText } from "./text.js";
+import { link, send } from "./lx.js";
+import { $, S, L, on, emit, el, fillGrid, fmtDeg, getJson, postJson, stopMark, stopped, lockText } from "./ui.js";
+import { wantPush } from "./push.js";
 import * as A from "./astro.js";
-import { setTarget } from "./point.js";
-import { getOptics, useMeasured } from "./optics.js";
+import { BODIES, position, rank } from "./align.js";
+import { MS_REPLY, setTarget } from "./point.js";
+import { getOptics, useMeasured, presetName, post as postOptics } from "./optics.js";
+import { adjustSub } from "./adjust.js";
+import { confirmSite } from "./setup.js";
 
-let st = null, timer = 0, posting = ""; // posting: "alt"/"az" while that Correct POST is on its way
-// Set home from solve: home = {key (the solve it was asked for), code, ra, dec} from the Drive's :XHC (the shifts in
-// arc-minutes); homeSync: the last Sync button was Set home (the Sync row then names it).
-let home = null, homeAsk = "", homeSync = false;
+const shown = () => S.page === "adjust" && adjustSub() === "align"; // Adjust's Align tab is in front
+
+let st = null; // GET /api/cam/solve
+const status = () => st;
+let job = ""; // what this page runs now: "run", "test", "sync" ("" none)
+// The automatic run: m (stop mark), cur (the stage the page is in before the Link's job), linked (the Link's job
+// started), af {state, text}, first {alt, az} (the first polar error), end "done"|"failed", at (failed stage), err.
+let run = null;
+let cat = null, cam = null, opt = null; // GET /api/catalog, /api/cam, /api/optics: the readiness row and the advice
+let testMsg = "";
+let msg = ""; // the card's own line (a refusal, a check, the optics switch) when no run message stands
+let readyKey = "", idleTimer = 0;
 const busy = () => !!st && ["exposing", "solving", "moving"].includes(st.state);
 const utcNow = () => new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-const amin = (v) => Math.abs(v).toFixed(1) + "′";
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const amin = (v) => (v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "′";
+const total = (a, z) => Math.hypot(a, z).toFixed(1) + "′";
+const sgn = (m) => (m >= 0 ? "+" : "−") + (Math.abs(m) / 60).toFixed(2) + "°";
+const AF_ERR = { nostar: "afNostar", saturated: "afSaturated", nominimum: "afNominimum", frame: "afFrame" };
 
-function body(extra) {
-  const exp = +$("slvExp").value, gain = +$("slvGain").value, radius = +$("slvRadius").value;
-  if (!(exp >= 0.01 && exp <= 50) || !Number.isInteger(gain) || gain < 1 || gain > 16 || !(radius >= 0.5 && radius <= 10)) return null;
-  return { exp: Math.round(exp * 1000) / 1000, gain, radius: Math.round(radius * 10) / 10, time: utcNow(), ...extra };
+// The Camera and focus settings: an empty field is Auto (left out of the POST: the Link chooses), a typed one is sent.
+function camFields() {
+  const out = {}, exp = $("slvExp").value.trim(), gain = $("slvGain").value.trim(), radius = +$("slvRadius").value;
+  if (exp !== "") {
+    if (!(+exp >= 0.01 && +exp <= 50)) return null;
+    out.exp = Math.round(+exp * 1000) / 1000;
+  }
+  if (gain !== "") {
+    if (!Number.isInteger(+gain) || +gain < 1 || +gain > 16) return null;
+    out.gain = +gain;
+  }
+  if (!(radius >= 0.5 && radius <= 10)) return null;
+  out.radius = Math.round(radius * 10) / 10;
+  return out;
+}
+function afFields() {
+  const out = {}, r = $("alAfRange").value.trim(), s = $("alAfStep").value.trim();
+  if (r !== "") {
+    if (!Number.isInteger(+r) || +r < 1 || +r > 100000) return null;
+    out.range = +r;
+  }
+  if (s !== "") {
+    if (!Number.isInteger(+s) || +s < 1 || (out.range && +s > out.range)) return null;
+    out.step = +s;
+  }
+  return out;
 }
 
-// The polar card's line, from the status alone (a reload or a push mid-run shows the same): a Correct ALT/AZ move
-// first (it leaves "polar" and the loop's round fields as the run before left them), then the step of a run (the
-// loop's round k of n first), the end. A failed "busy" comes only from the ALT/AZ gate: the mount is moving (a POST's
-// 409 busy, another job, keeps "Link busy").
-const STEPS = { first: "paFirst", moving: "paMoving", second: "paSecond", refresh: "slvExposing", correcting: "paCorrecting" };
-function polarText() {
-  const s = st.state, loop = st.polarRounds > 0, step = STEPS[st.polar];
-  if (s === "failed") return t("paFailed", errText(st.error === "busy" ? "mountMoving" : st.error));
-  if (s === "moving" && !step) return t("paCorrMoving"); // Correct ALT or AZ
-  if (s === "done" && !st.ra && (st.altDone || st.azDone)) return t("paCorrDone"); // a move clears the solve
-  if (step && busy()) return !loop ? t(step) : st.polarRound ? t("paRound", st.polarRound, st.polarRounds, t(step)) : t("paAutoFirst", t(step));
-  if (s === "done" && loop && st.polar === "done") return t("paAutoDone");
-  return "";
+// ---- readiness ----
+// [{k, ok, fix: text, or [label, action] (one tap fixes it), or [label, "#page"]}]; the button stays locked until every
+// item is ticked.
+function readiness() {
+  const xu = S.xu, lock = (xu && xu.lock) || "", s = S.site;
+  const clock = L.clock() && lock !== "c";
+  // A v0.20 Drive says whether a site was set since this boot; the stored one is offered as one tap.
+  const site = !!s && (xu && xu.siteSet != null ? xu.siteSet : lock !== "s");
+  const home = L.home() && lock !== "h";
+  return [
+    { k: "alRdClock", ok: clock, fix: [t("alFixClock"), () => emit("pushTime")] },
+    { k: "alRdSite", ok: site, fix: s ? [t("lkSiteUse", fmtDeg(s.lat, 2), fmtDeg(s.lonEast, 2)), useSite] : [t("alFixSiteSet"), "#settings"] },
+    { k: "alRdHome", ok: home, fix: t("alFixHome") },
+    { k: "alRdStars", ok: !!cat && !!cat.present, fix: [t("alFixStars"), "#settings"] },
+    { k: "alRdCam", ok: !!cam && !!cam.ok, fix: t("alFixCam") },
+    // Tracking on before the run, by the user: the page never turns it on between the run's stages (an LCD STOP there
+    // must end the run, not be undone). While a job runs the mount moves and tracks again by itself.
+    { k: "alRdTrack", ok: !!xu && (xu.state === 1 || !!job), fix: [t("alFixTrack"), startTracking] },
+  ];
+}
+async function startTracking() {
+  msg = (await send(":MT1#")) === "1" ? "" : lockText() || t("refused");
+  render();
+}
+// The Drive's stored site sent back (setup.js, as the banner's one tap): the Drive counts it as set since this boot.
+async function useSite() {
+  msg = (await confirmSite()) ? "" : t("refused");
+  render();
+}
+function renderReady() {
+  const items = readiness();
+  // Rebuilt only when it changes (:XU comes every second: a button replaced under a finger loses the tap).
+  const key = [t("alRdClock"), ...items.map((it) => it.ok + "/" + (typeof it.fix === "string" ? it.fix : it.fix[0]))].join("|");
+  if (key === readyKey) return items.every((it) => it.ok);
+  readyKey = key;
+  $("alReady").replaceChildren(...items.map((it) => el("li", { class: it.ok ? "ok" : "no" },
+    el("span", { class: "mk", "aria-hidden": "true" }, it.ok ? "✓" : "✗"), el("span", null, t(it.k) + (it.ok ? "" : ":")),
+    it.ok ? null : typeof it.fix === "string" ? el("span", { class: "fix" }, it.fix)
+      : typeof it.fix[1] === "string" ? el("a", { class: "hbtn", href: it.fix[1] }, it.fix[0])
+      : el("button", { type: "button", onclick: it.fix[1] }, it.fix[0]))));
+  return items.every((it) => it.ok);
 }
 
+// ---- optics advice: the preset whose field suits the solver (about 1 deg across, 0.7-3"/px) ----
+const FIELD = 1, SCALE_LO = 0.7, SCALE_HI = 3;
+function advice() {
+  const o = opt;
+  if (!o) return { text: "" };
+  if (!o.tel) return { text: t("alOptNoTel") };
+  const prime = o.camMode === "prime" || o.mode === "prime";
+  const list = o.presets.map((p, i) => [p, i]).filter(([p]) => (p.e < 0) === prime);
+  if (!list.length) return { text: t("alOptNone") };
+  const fits = list.filter(([p]) => p.scale >= SCALE_LO && p.scale <= SCALE_HI && p.fovW >= FIELD / 2 && p.fovW <= FIELD * 2.5);
+  if (!fits.length) return { text: t(list.every(([p]) => p.fovW < FIELD / 2 || p.scale < SCALE_LO) ? "alOptNarrow" : "alOptWide") };
+  const score = ([p]) => Math.abs(Math.log(p.fovW / FIELD)) + 0.3 * p.warn.length;
+  const [p, i] = fits.reduce((a, b) => (score(b) < score(a) ? b : a));
+  const b = o.barlows[p.b];
+  const name = p.n || [p.e < 0 ? t("alOptPrime") : t("alOptEye", o.eyes[p.e][0]),
+    p.b < 0 ? t("alOptNoBarlow") : b < 1 ? t("optReducer", b) : t("alOptBarlow", b)].join(", ");
+  const text = t("alOptUse", name, p.fovW.toFixed(2), p.scale.toFixed(1));
+  return { text: text + (i === o.active ? " " + t("alOptInUse") : ""), use: i === o.active ? -1 : i, p };
+}
+function renderOptics() {
+  const a = advice(), b = $("alUsePreset");
+  $("alOptics").textContent = a.text;
+  b.hidden = !(a.use >= 0) || !!job;
+  if (a.use >= 0) {
+    b.textContent = t("alOptSwitch", presetName(a.p));
+    b.onclick = async () => {
+      if (await postOptics({ preset: a.use }, $("alMsg"))) opt = (await getJson("/api/optics")) || opt;
+      msg = $("alMsg").textContent;
+      render();
+    };
+  }
+}
+
+// ---- the stages ----
+// The Link's step -> stage row: 1 solve at home, 2 turn RA and solve again, 4 correct ALT/AZ, 5 the true home, 6 back
+// home (row 3, the polar error, is the first measurement's value).
+const AT = { none: 1, first: 1, moving: 2, second: 2, done: 4, failed: 4, refresh: 4, correcting: 4, homing: 5, decturn: 5, homesolve: 5, return: 6 };
+const NAMES = ["agAf", "agHome", "agTurn", "agPolar", "agCorrect", "agTrue", "agBack"];
+function exposing() {
+  if (!st) return "";
+  if (st.state === "exposing") return st.exp ? t("agExposing", +st.exp.toFixed(2), st.gain) : t("slvExposing");
+  return st.state === "solving" ? t("slvSolving") : "";
+}
+// Where the run is (or failed): the page's own stage until the Link's job started, then the Link's step.
+function curStage() {
+  if (!run.linked || !st || !st.polar) return run.cur;
+  return st.state === "failed" ? AT[st.polarAt || "none"] || 1 : AT[st.polar] || 1;
+}
+// [[mark, class, value]] per stage: from the run and the Link's status (a reload mid-run shows the Link's part).
+function stages() {
+  const st = run && run.final ? run.final : status(); // the run's own end stays shown after another solve
+  const out = NAMES.map(() => ["·", "", ""]);
+  if (!run) return out;
+  const MK = { ok: "✓", fail: "✗", run: "▸", skip: "–" };
+  const set = (i, cls, val) => (out[i] = [MK[cls] || "·", cls, val]);
+  if (run.af) set(0, run.af.state, run.af.text);
+  const linked = run.linked && st && st.polar;
+  if (!linked) {
+    if (run.end === "failed") set(run.at, "fail", errText(run.err));
+    return out;
+  }
+  const failed = st.state === "failed", done = st.state === "done";
+  const at = run.end === "failed" && !failed ? run.at : failed ? AT[st.polarAt || "none"] || 1 : done ? 7 : AT[st.polar] || 1;
+  const why = run.err === "lease" ? errText("lease") : failed ? errText(st.error) : run.end === "failed" ? errText(run.err) : "";
+  if (st.polarAlt !== undefined && !run.first && st.polar !== "first") run.first = { alt: st.polarAlt, az: st.polarAz };
+  for (let i = 1; i < 7; i++) if (i !== 3) set(i, i < at ? "ok" : i === at ? (why ? "fail" : "run") : "", i === at ? why : "");
+  if (run.first) set(3, "ok", total(run.first.alt, run.first.az) + " (ALT " + amin(run.first.alt) + " · AZ " + amin(run.first.az) + ")");
+  if (at > 4 && st.polarAlt !== undefined) set(4, "ok", total(st.polarAlt, st.polarAz));
+  if (why) return out;
+  if (at === 1 || at === 2) set(at, "run", st.polar === "moving" ? t("agTurning") : exposing());
+  if (at === 4) set(4, "run", [st.polarRound ? t("agRound", st.polarRound, st.polarRounds) : "",
+    st.polarAlt !== undefined ? total(st.polarAlt, st.polarAz) : "", st.polar === "refresh" ? exposing() : ""].filter(Boolean).join(" · "));
+  if (at === 5) set(5, "run", st.polar === "homing" ? t("agGoHome") : st.polar === "decturn" ? t("agDecTurn") : exposing() || t("agSetHome"));
+  if (at > 5) {
+    const south = S.site && S.site.lat < 0;
+    set(5, south ? "skip" : "ok", south ? t("agSouth") : st.homeRa !== undefined ? t("agShift", sgn(st.homeRa), sgn(st.homeDec)) : "");
+  }
+  if (at === 6) set(6, "run", t("agGoHome"));
+  if (done) set(6, "ok", t("agAtHome"));
+  return out;
+}
+function renderStages() {
+  $("alStages").replaceChildren(...stages().map(([mk, cls, val], i) => el("li", { class: cls },
+    el("span", { class: "mk", "aria-hidden": "true" }, mk), el("span", { class: "name" }, t(NAMES[i])), el("span", { class: "val" }, val))));
+}
+
+// ---- render ----
 function render() {
+  S.autoRun = !!job; // the docked bar offers STOP while a job of this page runs (app.js)
+  if (!shown()) return;
+  // A Link job still going that no wait of this page reads (after a STOP, a reload mid-run): poll until it ends.
+  clearTimeout(idleTimer);
+  if (!job && busy()) idleTimer = setTimeout(load, 1500);
   const b = busy();
-  if (b !== !!S.solveBusy) { S.solveBusy = b; emit("solve"); } // Easy start's live view waits for the Link's exposures
-  $("slvGo").disabled = $("slvRegoto").disabled = $("paGo").disabled = $("paAuto").disabled = b;
-  $("slvStop").hidden = $("paStop").hidden = !b; // each card its own Cancel
-  $("slvSync").disabled = b || !st || st.state !== "done" || !st.ra;
-  checkHome();
-  const key = st && typeof st.raDeg === "number" ? st.raDeg + "," + st.decDeg : "";
-  const near = !b && !!st && st.state === "done" && !!home && home.key === key;
-  $("slvHome").hidden = !near || home.code !== 1 || (homeSync && st.sync === "ok");
-  // Near home but not usable from here: say what to change (start tracking, DEC 15-30 deg off home, the GoTo side; a
-  // southern site is refused: the mount's position and GoTo maths disagree there).
-  const hint = !near ? "" : home.code === 6 ? "hometrack" : home.code === 3 ? "homepole"
-    : home.code === 5 ? (S.site && S.site.lat < 0 ? "homesouth" : "homeside") : "";
-  $("slvHomeHint").hidden = !hint;
-  if (hint) $("slvHomeHint").textContent = errText(hint);
-  $("paAgain").disabled = b || !st || st.polarAlt === undefined;
-  // Once per result: the Link's altDone / azDone (false again after a refusal that sent nothing), and no second tap
-  // while the POST is on its way.
-  $("paAlt").disabled = b || !st || st.polarAlt === undefined || st.altDone || !!posting;
-  $("paAz").disabled = b || !st || st.polarAlt === undefined || st.azDone || !!posting;
+  const ready = renderReady() && link.up;
+  renderOptics();
+  $("alGo").disabled = !ready || !!job || b || L.moving();
+  $("alGo").textContent = t(run && run.end ? "alAgain" : "alGo");
+  $("alStop").hidden = !job;
+  $("slvGo").disabled = !!job || b || !link.up;
+  $("alTest").hidden = !(run && run.end === "done") || (!!job && job !== "test");
+  $("alTest").disabled = !!job || L.moving();
+  $("alTestMsg").textContent = testMsg;
+  renderStages();
+  $("alMsg").textContent = msg || !run ? msg : run.end === "done" ? t("alDone")
+    : run.end === "failed" ? t("alFailed", t(NAMES[run.final && run.final.state === "failed" && run.err !== "lease" ? AT[run.final.polarAt || "none"] || 1 : run.at]), errText(run.err !== "lease" && run.final && run.final.state === "failed" ? run.final.error : run.err))
+    : job === "run" ? t("alRunning") : "";
+  for (const id of ["slvExp", "slvGain", "alAfRange", "alAfStep"]) $(id).placeholder = t("auto");
   // The measured scale differs from the optics' by 1-30 % (more: likely solved with other optics): offer to correct
   // the camera lens setting with it.
   const o = getOptics(), dev = st && st.ra && o ? Math.abs(st.scale / o.scale - 1) : 0;
   $("slvUseScale").hidden = b || o?.mode !== "afocal" || !(dev > 0.01 && dev < 0.3);
   $("slvUseScale").textContent = st && st.scale ? t("optUseMeasured", st.scale.toFixed(3)) : "";
-  if (!st) return;
-  const s = st.state;
-  // A polar run or move reads on the Solve card too (its Cancel is there as well), its end only on the polar card.
-  $("slvMsg").textContent = st.polar ? (b ? polarText() : "")
-    : s === "exposing" ? t("slvExposing") : s === "solving" ? t("slvSolving")
-    : s === "failed" ? t("slvFailed", errText(st.error), st.stars)
-    : s === "done" && st.ra ? t("slvDone", st.matched, st.stars) : "";
   const rows = [];
-  if (st.ra) {
+  if (st && st.ra && !st.polar && job !== "test") {
     rows.push([t("ra"), st.ra, "help_ra"], [t("dec"), st.dec, "help_dec"],
       [t("slvRot"), st.rot.toFixed(1) + "°" + (st.mirror ? " " + t("slvMirror") : ""), "help_slvRot"],
       [t("slvScale"), st.scale.toFixed(3) + "″/px", "help_slvScale"], [t("slvRms"), st.rms.toFixed(1) + "″", "help_slvRms"]);
-    if (st.dRa !== undefined) rows.push([t("slvOff"), "RA " + st.dRa.toFixed(1) + "′ · Dec " + st.dDec.toFixed(1) + "′", "help_slvOff"]);
+    if (st.exp) rows.push([t("slvExp"), +st.exp.toFixed(2) + " s · ×" + st.gain, "help_slvExp"]);
   }
-  if (st.sync !== "idle") rows.push([t(homeSync ? "slvHome" : "slvSync"), t("sync_" + st.sync) + (st.syncError ? " (" + errText(st.syncError) + ")" : ""), "help_slvSyncRow"]);
   fillGrid($("slvGrid"), rows);
-  if (st.polar) $("paMsg").textContent = polarText();
-  if (st.polarAlt !== undefined) {
-    const a = st.polarAlt, z = st.polarAz;
-    $("paAdvice").textContent = [a > 0 ? t("paLower", amin(a)) : t("paRaise", amin(a)),
-      z > 0 ? t("paLeft", amin(z)) : t("paRight", amin(z))].join(" · ");
-  }
 }
 
+// ---- the Link's status ----
 async function load() {
   st = (await getJson("/api/cam/solve")) || st;
   render();
-  clearTimeout(timer);
-  if ((busy() || (st && st.sync === "busy")) && !pushed("solve")) timer = setTimeout(load, 1500);
 }
-// The Link's push while the Align page is open. Only shown: a run's own wait (settle) reads GET, so a push built
-// before its POST can never pass for the run's result.
+// Waits for the Link's job to end, reading GET every 1.5 s (with the job's "run" number that renews its lease; pushes and
+// other phones do not). The final status, or null after a STOP since mark m or once the page left the job.
+const leased = (url, r) => url + (r && r.j && r.j.run != null ? "?run=" + r.j.run : "");
+async function settle(m, r) {
+  for (;;) {
+    await sleep(1500);
+    if (stopped(m) || !job) return null;
+    const s = await getJson(leased("/api/cam/solve", r));
+    if (s) st = s;
+    render();
+    if (s && !["exposing", "solving", "moving"].includes(s.state) && s.sync !== "busy") return s;
+  }
+}
+const site = () => S.site && { lat: Math.round(S.site.lat * 1e4) / 1e4, lon: Math.round(S.site.lonEast * 1e4) / 1e4 };
+// A job POST; a STOP (or Cancel, or leaving) that landed while it was on its way may have reached the Link first, so the
+// job is stopped again once it is accepted.
+async function startJob(url, body, m) {
+  const r = await postJson(url, body);
+  if (r.status === 202 && (stopped(m) || !job)) postJson(url, { stop: true });
+  return r;
+}
+// Every job this page started ends on the Link: the solve job (a mount move of it halts) and autofocus.
+function stopJobs() {
+  postJson("/api/cam/solve", { stop: true });
+  postJson("/api/focus/auto", { stop: true });
+}
+
+// ---- the automatic run ----
+function fail(err) {
+  if (!run || run.end) return;
+  run.at = curStage();
+  run.end = "failed";
+  run.err = err;
+  job = "";
+  render();
+  if (run.linked) // the Link's own end of its job (its STOP reason)
+    setTimeout(async () => {
+      await load();
+      if (st && st.polar && !busy() && !run.final) run.final = st;
+      render();
+    }, 2500);
+}
+// Autofocus first (the focus motor only). True: go on.
+async function autofocus(m) {
+  const r = await startJob("/api/focus/auto", { start: true, lease: true, ...afFields() }, m);
+  if (r.status === 503 && r.j.error === "off") return (run.af = { state: "skip", text: t("agAfOff") }), true;
+  if (r.status !== 202) return fail(r.j.error ?? r.status), false;
+  run.af = { state: "run", text: "" };
+  render();
+  for (;;) {
+    await sleep(1500);
+    if (stopped(m) || !job) return false;
+    const a = await getJson(leased("/api/focus/auto", r)); // renews its lease
+    if (!a) continue;
+    if (a.state === "running") {
+      run.af.text = t("agAfSamples", a.samples.length);
+      render();
+      continue;
+    }
+    if (a.state === "done") return (run.af = { state: "ok", text: t("agAfBest", a.best) }), true;
+    // A STOP or another focus move ends the run; no star in the centre, a flat curve or a clipped star leave the focus
+    // where it was (the Link moves it back) and the run goes on: the solves tell whether it is good enough.
+    if (a.error === "stopped" || a.error === "interrupted" || !AF_ERR[a.error]) return fail(a.error || "stopped"), false;
+    run.af = { state: "skip", text: t("agAfKept", t(AF_ERR[a.error])) };
+    return true;
+  }
+}
+async function startRun() {
+  const cf = camFields(), af = afFields(), s = site();
+  if (!cf || !af || !s) return void ((msg = t("slvInvalid")), render());
+  msg = "";
+  const m = stopMark();
+  job = "run";
+  run = { m, cur: 0, linked: false, af: null, first: null, end: "", at: 0, err: "" };
+  st = null;
+  testMsg = "";
+  render();
+  // The Link's interventions count before anything starts: the align POST sends it back ("since"), and the Link refuses
+  // the run if a client stopped or moved the mount meanwhile (an LCD STOP shows as tracking off at its first gate).
+  const s0 = await getJson("/api/cam/solve");
+  if (!s0) return fail("network");
+  const since = s0.iv || 0;
+  if (!(await autofocus(m))) return void (stopped(m) && fail("stopped"));
+  run.cur = 1;
+  if (stopped(m) || !job) return void fail("stopped");
+  const r = await startJob("/api/cam/solve", { polar: true, auto: true, align: true, lease: true, since, ...s, time: utcNow(), ...cf }, m);
+  if (stopped(m) || !job) return void fail("stopped");
+  if (r.status !== 202) return fail(r.j.error ?? r.status);
+  run.linked = true;
+  const end = await settle(m, r);
+  if (!end) return void fail("stopped");
+  run.final = end;
+  job = "";
+  if (end.state === "done") run.end = "done";
+  else fail(end.error || "stopped");
+  render();
+}
+$("alGo").onclick = startRun;
+$("alStop").onclick = () => {
+  stopJobs();
+  if (job === "run") fail("stopped");
+  job = "";
+  render();
+};
+
+// ---- Test on a bright star: GoTo the best star that is up now, solve there, how far off the GoTo landed ----
+async function waitSlew(m) {
+  for (let i = 0, still = 0; i < 240; i++) {
+    await sleep(500);
+    if (stopped(m) || !job) return false;
+    still = L.moving() ? 0 : still + 1;
+    if (i > 4 && still >= 4) return true;
+  }
+  return false;
+}
+$("alTest").onclick = async () => {
+  const cf = camFields(), s = S.site;
+  if (!cf || !s) return;
+  const minAlt = (S.rows.find((x) => x.key === "minalt") || { value: 0 }).value;
+  const best = rank(BODIES.filter((b) => b.type === "star"), { jd: A.jdOf(new Date()), lat: s.lat, lonEast: s.lonEast, minAlt })[0];
+  if (!best) return void ((testMsg = t("esNone")), render());
+  const m = stopMark(), name = getLang() === "tr" ? best.b.nameTr : best.b.name;
+  const end = (k, ...a) => {
+    testMsg = t(k, ...a);
+    job = "";
+    render();
+  };
+  job = "test";
+  testMsg = t("alTestGoing", name);
+  render();
+  if (!(await setTarget(position(best.b, A.jdOf(new Date()), s.lat, s.lonEast), m))) return end(stopped(m) ? "alTestStopped" : "ptRefused");
+  const g = await send(":MS#");
+  if (g !== "0") return end(g && MS_REPLY[g] ? MS_REPLY[g] : "ptRefused");
+  if (!(await waitSlew(m))) return end("alTestStopped");
+  const r = await startJob("/api/cam/solve", { lease: true, time: utcNow(), ...cf }, m);
+  if (r.status !== 202) return end("fail", errText(r.j.error ?? r.status));
+  const sv = await settle(m, r);
+  if (!sv) return end("alTestStopped");
+  if (sv.state !== "done" || sv.dRa === undefined) return end("slvFailed", errText(sv.error), sv.stars);
+  end("alTestOff", name, total(sv.dRa, sv.dDec), amin(sv.dRa), amin(sv.dDec));
+};
+
+// ---- Solve and sync here: a plain solve, then the Sync to it (no polar alignment needed) ----
+$("slvGo").onclick = async () => {
+  const cf = camFields();
+  if (!cf) return void ($("slvMsg").textContent = t("slvInvalid"));
+  const m = stopMark();
+  const end = (text) => {
+    $("slvMsg").textContent = text;
+    job = "";
+    render();
+  };
+  job = "sync";
+  $("slvMsg").textContent = t("slvExposing");
+  render();
+  const r = await startJob("/api/cam/solve", { lease: true, time: utcNow(), ...cf }, m);
+  if (r.status !== 202) return end(t("fail", errText(r.j.error ?? r.status)));
+  const sv = await settle(m, r);
+  if (!sv) return end(t("fail", errText("stopped")));
+  if (sv.state !== "done" || !sv.ra) return end(t("slvFailed", errText(sv.error), sv.stars));
+  if (stopped(m) || !job) return end(t("fail", errText("stopped")));
+  const y = await postJson("/api/cam/solve", { sync: true });
+  if (y.status !== 202) return end(t("fail", errText(y.j.error ?? y.status)));
+  const sy = await settle(m);
+  if (!sy) return end(t("fail", errText("stopped")));
+  end(sy.sync === "ok" ? t("slvSynced", sv.matched, sv.stars) : t("sync_failed") + (sy.syncError ? " (" + errText(sy.syncError) + ")" : ""));
+};
+$("slvUseScale").onclick = () => useMeasured(st.scale, $("slvAdvMsg")).then(render);
+
+// ---- STOP, hiding the page ----
+// The docked STOP ends every job of this page on the Link too (also when the WebSocket is down).
+on("stop", () => { if (job || busy()) stopJobs(); });
+// A phone that locks or a page that is hidden must not leave the run going: its jobs stop now (the lease is the backstop
+// when this POST does not make it out).
+on("hide", () => {
+  if (!job) return;
+  stopJobs();
+  fail("lease");
+  job = "";
+});
+
+async function enter() {
+  [st, cat, cam, opt] = await Promise.all(["/api/cam/solve", "/api/catalog", "/api/cam", "/api/optics"].map(getJson));
+  render();
+}
+function front() {
+  wantPush("solve", shown());
+  if (shown() && !job) enter();
+}
+on("page", front);
+on("adsub", front);
+on("linkUp", () => { if (shown() && !job) enter(); });
+on("show", () => { if (shown() && !job) enter(); });
+on("xu", () => { if (shown()) render(); });
+on("site", render);
+on("lang", render);
+// The Link's push while the Align tab is open: shown only (a job's own wait reads GET).
 on("push:solve", (b) => {
+  if (job) return;
   st = b;
   render();
 });
-// Waits for the run to end; resolves to the final status (null: no bridge, or a STOP since mark m).
-async function settle(m) {
-  for (;;) {
-    await new Promise((ok) => setTimeout(ok, 1500));
-    if (stopped(m)) return null;
-    st = (await getJson("/api/cam/solve")) || st;
-    render();
-    if (!st || (!busy() && st.sync !== "busy")) return st;
-  }
-}
-
-async function start(extra, msgId) {
-  const b = body(extra);
-  if (!b) return void ($(msgId).textContent = t("slvInvalid")); // the fields are in Advanced: the text says so
-  const r = await postJson("/api/cam/solve", b);
-  if (r.status !== 202) return void ($(msgId).textContent = t("fail", errText(r.j.error ?? r.status)));
-  load();
-  return true;
-}
-
-$("slvGo").onclick = () => start({}, "slvMsg");
-$("slvUseScale").onclick = () => useMeasured(st.scale, $("slvAdvMsg")).then(render);
-$("slvStop").onclick = $("paStop").onclick = () => postJson("/api/cam/solve", { stop: true }).then(load);
-// Near home? Asked once per solve result (:XHC with the solved RA in seconds of time and Dec in arc-seconds, JNow):
-// "<code>,<raShift>,<decShift>", code 1 = it would be taken. No reply (a Drive before v0.19, or a busy moment): no
-// button; the next solve asks again.
-async function checkHome() {
-  const key = st && st.state === "done" && typeof st.raDeg === "number" ? st.raDeg + "," + st.decDeg : "";
-  if (!key || key === homeAsk || S.page !== "start") return;
-  homeAsk = key;
-  const ra = Math.round(st.raDeg * 240) % 86400, dec = Math.round(Math.max(-90, Math.min(90, st.decDeg)) * 3600);
-  const f = ((await send(":XHC" + ra + "," + dec + "#")) || "").split(",").map(Number);
-  home = f.length === 3 && f.every((x) => Number.isInteger(x)) ? { key, code: f[0], ra: f[1], dec: f[2] } : null;
-  render();
-}
-const shift = (m) => (m >= 0 ? "+" : "") + (m / 60).toFixed(2) + "°";
-$("slvHome").onclick = async () => {
-  if (!home || !(await ask(t("askSlvHome", shift(home.ra), shift(home.dec)), t("slvHome")))) return;
-  homeSync = true;
-  const r = await postJson("/api/cam/solve", { sync: true, home: true });
-  if (r.status !== 202) return void ($("slvMsg").textContent = t("fail", errText(r.j.error ?? r.status)));
-  load();
-};
-// The docked STOP ends a run (the polar turn too) on the Link's arbiter; this also covers a WebSocket that is down.
-on("stop", () => { if (busy()) postJson("/api/cam/solve", { stop: true }); });
-$("slvSync").onclick = async () => {
-  homeSync = false;
-  const r = await postJson("/api/cam/solve", { sync: true });
-  if (r.status !== 202) return void ($("slvMsg").textContent = t("fail", errText(r.j.error ?? r.status)));
-  load();
-};
-// Re-centre: read the Robin's target, solve, sync to the solve, GoTo the target again. A STOP on the way ends it: no
-// Sync, no GoTo after it.
-$("slvRegoto").onclick = async () => {
-  const m = stopMark(), halted = () => void ($("slvMsg").textContent = t("fail", errText("stopped")));
-  const strip = (r) => (r || "").replace(/#$/, "");
-  const ra = A.parseSexa(strip(await send(":Gr#"))), dec = A.parseSexa(strip(await send(":Gd#")));
-  if (!(ra >= 0) || !(dec >= -90)) return void ($("slvMsg").textContent = t("noReply"));
-  if (stopped(m) || !(await start({}, "slvMsg"))) return stopped(m) ? halted() : undefined;
-  const s = await settle(m);
-  if (stopped(m)) return halted();
-  if (!s || s.state !== "done" || !s.ra) return;
-  if (A.separation(ra * 15, dec, s.raDeg, s.decDeg) > 6) return void ($("slvMsg").textContent = t("slvFar"));
-  homeSync = false;
-  const r = await postJson("/api/cam/solve", { sync: true });
-  const synced = r.status === 202 ? await settle(m) : null;
-  if (stopped(m)) return halted();
-  if (!synced || synced.sync !== "ok") return void ($("slvMsg").textContent = t("sync_failed"));
-  const ok = await setTarget({ ra: ra * 15, dec }, m);
-  const g = ok && !stopped(m) ? await send(":MS#") : null;
-  if (stopped(m)) return halted();
-  $("slvMsg").textContent = g === "0" ? t("slvRegotoOk") : t("ptRefused");
-};
-
-// ---- Polar alignment ----
-function site() {
-  if (S.site) return { lat: Math.round(S.site.lat * 1e4) / 1e4, lon: Math.round(S.site.lonEast * 1e4) / 1e4 };
-  $("paMsg").textContent = t("wNoSite");
-  return null;
-}
-// Start (one measurement) and Automatic (the Link's loop: measure, then Correct ALT + AZ and solve again until both
-// are under 3', at most 5 rounds; it needs a tracking mount) take the same fields.
-function polarRun(extra) {
-  const s = site(), angle = +$("paAngle").value;
-  if (!s) return;
-  if (!(Math.abs(angle) >= 15 && Math.abs(angle) <= 90)) return void ($("paMsg").textContent = t("paBadAngle"));
-  $("paAdvice").textContent = "";
-  start({ polar: true, angle, ...s, ...extra }, "paMsg");
-}
-$("paGo").onclick = () => polarRun({});
-$("paAuto").onclick = () => polarRun({ auto: true });
-$("paAgain").onclick = () => {
-  const s = site();
-  if (s) start({ polar: true, refresh: true, ...s }, "paMsg");
-};
-// ALT / AZ motor by the measured error, once per polar result ("polarRun"): the bridge sends the firmware's :MAL / :MAZ
-// (arcmin, clamped to 120') and waits until the motor stopped; then "Solve again" shows the rest.
-async function correct(axis) {
-  const run = st.polarRun;
-  posting = axis;
-  render();
-  const r = await postJson("/api/cam/solve", { [axis]: true, run });
-  posting = "";
-  if (r.status !== 202) {
-    render();
-    return void ($("paMsg").textContent = t("fail", errText(r.j.error ?? r.status)));
-  }
-  load();
-}
-$("paAlt").onclick = () => correct("alt");
-$("paAz").onclick = () => correct("az");
-
-on("page", (p) => {
-  clearTimeout(timer);
-  wantPush("solve", p === "start");
-  if (p === "start") load();
-});
-on("lang", () => { if (S.page === "start") render(); });

@@ -323,19 +323,50 @@ const char *afFitError(AfFit f)
 
 AfRequest parseAfPost(const char *body, size_t n)
 {
-    const AfRequest bad{AfOp::Bad, 0, 0};
-    bool start = false, stop = false, hasStart, hasStop, hasRange, hasStep;
+    const AfRequest bad{AfOp::Bad, 0, 0, false};
+    bool start = false, stop = false, lease = false, hasStart, hasStop, hasRange, hasStep, hasLease;
     long range = 0, step = 0;
     if (!jsonFlatBool(body, n, "start", start, hasStart) || !jsonFlatBool(body, n, "stop", stop, hasStop) ||
-        !jsonFlatInt(body, n, "range", range, hasRange) || !jsonFlatInt(body, n, "step", step, hasStep))
+        !jsonFlatInt(body, n, "range", range, hasRange) || !jsonFlatInt(body, n, "step", step, hasStep) ||
+        !jsonFlatBool(body, n, "lease", lease, hasLease))
         return bad;
     if (hasStart == hasStop)
         return bad;
     if (hasStop)
-        return stop ? AfRequest{AfOp::Stop, 0, 0} : bad;
-    if (!start || !hasRange || !hasStep || range < 1 || range > cfg::kFocusMaxSteps || step < 1 || step > range)
+        return stop && !hasLease ? AfRequest{AfOp::Stop, 0, 0, false} : bad;
+    if (!start || (hasRange && (range < 1 || range > cfg::kFocusMaxSteps)) || (hasStep && step < 1) ||
+        (hasRange && hasStep && step > range))
         return bad;
-    return {AfOp::Start, static_cast<int32_t>(range), static_cast<int32_t>(step)};
+    return {AfOp::Start, hasRange ? static_cast<int32_t>(range) : 0, hasStep ? static_cast<int32_t>(step) : 0, lease};
+}
+
+void afAutoFill(double fRatio, double perMm, int32_t maxSteps, int32_t &range, int32_t &step)
+{
+    const int32_t gaps = cfg::kAfAutoSamples - 1;
+    if (range > 0 && step > 0)
+        return;
+    if (range > 0)  // a typed range: its samples
+    {
+        step = range / gaps > 0 ? range / gaps : 1;
+        return;
+    }
+    if (!(fRatio > 0) || !(perMm > 0))  // no optics or no focus scale: the fixed values (a typed step stays)
+    {
+        if (step <= 0)
+        {
+            step  = cfg::kAfAutoStep;
+            range = cfg::kAfAutoRange < maxSteps ? cfg::kAfAutoRange : maxSteps;
+            return;
+        }
+    }
+    else if (step <= 0)
+    {
+        const double cfzMm = 4.88 * 0.55e-3 * fRatio * fRatio;
+        const double s     = std::round(2 * cfzMm * perMm);
+        step = s < cfg::kAfAutoMinStep ? cfg::kAfAutoMinStep : s > maxSteps ? maxSteps : static_cast<int32_t>(s);
+    }
+    const int64_t r = static_cast<int64_t>(step) * gaps;
+    range           = r > maxSteps ? maxSteps : static_cast<int32_t>(r);
 }
 
 bool afStatusJson(const AfStatus &s, char *out, size_t cap)

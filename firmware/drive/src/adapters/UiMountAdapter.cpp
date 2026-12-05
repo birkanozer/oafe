@@ -101,6 +101,9 @@ void UiMountAdapter::fill(core::MountSnapshot &s)
     s.rebooted        = _rebooted;
     s.synced          = _synced;
     s.unsaved         = EEPROMStore::unsaved();
+    s.limitRefused    = _mount.azAltRefused();
+    s.homeSet         = _mount.homeSetMask();
+    s.siteSet         = _mount.isSiteSet();
     s.faultCode       = _mount.driverFault();
     s.supplyVoltage   = _mount.supplyVoltage();
     #if SUPPLY_SENSE == 1
@@ -120,7 +123,7 @@ void UiMountAdapter::fill(core::MountSnapshot &s)
     s.azFault         = _mount.azDriverFailed();
     s.focusFault      = _mount.focusDriverFailed();
     s.altFault        = _mount.altDriverFailed();
-    s.axisPos[0]      = _mount.getCurrentStepperPosition(RA_STEPS);
+    s.axisPos[0]      = core::raCounterSign(inNorthernHemisphere) * _mount.getCurrentStepperPosition(RA_STEPS);  // + east, as RA +
     s.axisPos[1]      = _mount.getCurrentStepperPosition(DEC_STEPS);
     s.axisPos[2]      = _mount.getCurrentStepperPosition(AZIMUTH_STEPS);
     s.axisPos[3]      = _mount.getCurrentStepperPosition(FOCUS_STEPS);
@@ -239,23 +242,9 @@ void UiMountAdapter::apply(const core::UiAction &a)
             _mount.setHomeAll();  // a bridge focus keeps its zero (its 0 is the inner limit): only Set Focus home sets it
             _synced = false;
             break;
-        case Kind::MoveSteps:  // same call as the LX200 :MX command
-        {
-            static const StepperAxis axes[5] = {RA_STEPS, DEC_STEPS, AZIMUTH_STEPS, FOCUS_STEPS, ALTITUDE_STEPS};
-    #if FOCUS_ON_BRIDGE == 1
-            if (a.b == 3)
-            {
-                _bridgeFocus.pushMove(a.a, millis());  // the bridge picks it up with its next :XNF poll
-                break;
-            }
-    #endif
-            if (a.b >= 0 && a.b < 5)
-            {
-                _goingHome = false;
-                _mount.moveStepperBy(axes[a.b], a.a);
-            }
+        case Kind::MoveAngle:  // LcdUi calls moveAngle itself (it answers a refusal); here for completeness
+            moveAngle(a.b, a.a, kLcdRate);
             break;
-        }
         case Kind::Park:
             _goingHome = false;
             _mount.startPark();
@@ -285,6 +274,26 @@ void UiMountAdapter::apply(const core::UiAction &a)
         default:  // Beep, BeepError, BeepLong
             break;
     }
+}
+
+bool UiMountAdapter::moveAngle(int axis, long size, uint8_t rate)
+{
+    if (axis < 0 || axis > 4)
+        return false;
+    #if FOCUS_ON_BRIDGE == 1
+    if (axis == 3)
+    {
+        if (!_bridgeFocus.fresh(millis()))
+            return false;  // no bridge focus reported: the order would be dropped
+        // the bridge picks it up with its next :XNF poll
+        _bridgeFocus.pushMove(core::focusToSteps(size, _bridgeFocus.perMmX10()), millis());
+        return true;
+    }
+    #endif
+    if (!_mount.moveByAngle(axisOf(axis), size, rate))
+        return false;
+    _goingHome = false;
+    return true;
 }
 
 #endif

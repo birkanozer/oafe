@@ -24,7 +24,8 @@
 //   cfg::kPolarAltMaxArcmin) once per polar result n (status "polarRun", "altDone"); {"az":true,"run":n} -> 202:
 //   Correct AZ the same way (:MAZ by the AZ error as AZ-axis arcmin, core/Solve lxBuildMaz and its kMazRightSign, at
 //   most cfg::kPolarAzMaxArcmin; "azDone"); both read :XU# first and wait until the motor stopped (state "moving",
-//   then "done" or "failed" with "nomotor": not fitted or its driver failed, "busy": the mount moves, "moved": a client
+//   then "done" or "failed" with "nomotor": not fitted or its driver failed, "altazlimit": the Drive refused a move
+//   (its AZ/ALT software limit, read from :XU# field 14 after the move: :MAL/:MAZ are silent), "busy": the mount moves, "moved": a client
 //   moved or stopped the mount since the POST, "stopped", "move": timeout, "nomount": no parsable :XU# reply, also every
 //   time with a Drive built with USE_LCD_UI 0, whose :XU# is "#"); a refusal that sent nothing leaves altDone / azDone
 //   false (the button may go again); {"polar":true,"auto":true,... as polar} the automatic loop (the mount must track:
@@ -45,7 +46,18 @@
 //   {"error":"nocam"|"nocard"|
 //   "nocatalog"}. The polar RA turn first reads the RA axis (:GX#, :XGT#) and turns the other way, or fails with
 //   "limit", when the turn would pass cfg::kRaPhysicalLimitH - cfg::kPolarLimitGuardH from home.
-// - GET /api/cam/solve -> core/Solve solveStatusJson.
+//   {"polar":true,"auto":true,"align":true,... as polar} the automatic alignment (v0.20): the automatic loop, then
+//   "polar":"homing" (Go home, :hF#, the mount tracking again at home), at a northern site "decturn" (:XCA1#, :MXd: DEC
+//   cfg::kAlignDecTurnDeg off the pole, the way :XHS counts it), "homesolve" (a solve, then :XHS: "homeRa"/"homeDec",
+//   the shifts in axis arcmin; its refusals as the Sync's), then "return" (Go home); a failure keeps its step in
+//   "polarAt". Before its first RA turn, both Go homes, the DEC turn and :XHS it reads :XU# and needs Tracking with no
+//   client move or STOP since the run began (core alignMoveGate: "trackoff" for the LCD's STOP, "moved"). "since":n (the
+//   status "iv" the page read before its autofocus) refuses the POST with 409 "moved" when Arbiter::interventions moved
+//   on, and the run counts from it. "exp"/"gain" left out: Auto exposure (core autoExposureNext; the status shows
+//   "exp"/"gain" of the last frame). "lease":true: the 202 carries "run":n, and the run stops ("lease") when no
+//   GET /api/cam/solve?run=n came for cfg::kRunLeaseMs (tick); other GETs and pushes do not renew it.
+// - GET /api/cam/solve[?run=n] -> core/Solve solveStatusJson ("iv": the interventions count; ?run=n renews that run's
+//   lease).
 // A STOP from any client (main.cpp: Arbiter::stops) ends a run: state failed, error "stopped"; so does the LCD's STOP
 // during a move the Link started while the mount tracked (:XU# state from tracking to idle; from idle it cannot be told
 // from a normal end). A client's move or STOP (Arbiter::interventions) drops the last solve (no Sync to it).
@@ -63,7 +75,7 @@ struct Exposure
     uint32_t seq;  // handed back to exposureDone (a frame for a stopped solve is never taken by the next one)
 };
 bool takeExposure(Exposure &e);
-void exposureDone(uint32_t seq, const Star *stars, int n, const char *error);
+void exposureDone(uint32_t seq, const Star *stars, int n, const char *error, double satPct);
 bool stopRequested();  // any task (the camera task polls it while waiting for frames)
 // Any task (hw/Guide, from the camera task between frames): the guider's polar nudge (core/Guide DriftNudge, its cap
 // clamped to cfg::kGuideNudgeMaxArcmin here too). The task reads :XGL#, :GR#, :Gt# for the hour angle and latitude and
@@ -74,6 +86,7 @@ bool nudge(const DriftNudge &n);
 // writes :Q# at once (Arbiter::submit, outside the idle gate).
 bool takeStop();
 void noteInterventions(uint32_t n);  // loop task, every pass: Arbiter::interventions()
+void tick(uint32_t now);  // loop task, every pass: a "lease":true run nobody read for cfg::kRunLeaseMs stops ("lease")
 
 // Loop task: the bridge's own command this module wants sent (one at a time), and its reply. noReply(): the arbiter
 // went idle without delivering one (reply cap).

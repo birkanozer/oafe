@@ -285,13 +285,18 @@ bool MeadeCommandProcessor::onStartGpsAcquisition(const char *timeoutPayload)
 /////////////////////////////
 // SYNC CONTROL
 /////////////////////////////
-void MeadeCommandProcessor::onSyncToTarget()
+bool MeadeCommandProcessor::onSyncToTarget()
 {
+#if USE_LCD_UI == 1
+    if (lcdUiSetupLock() != ::core::SetupLock::None)
+        return false;  // the setup locks: FAIL#, the reason in :XU
+#endif
     _mount->syncPosition(_mount->targetRA(), _mount->targetDEC());
 #if USE_LCD_UI == 1
     lcdUiSyncedTo(_mount->targetRA().getTotalSeconds(),
                   ::core::Declination::axisToCelestialSeconds(_mount->targetDEC().getTotalSeconds(), inNorthernHemisphere));
 #endif
+    return true;
 }
 
 /////////////////////////////
@@ -346,6 +351,10 @@ bool MeadeCommandProcessor::onSetHourAngle(uint8_t hours, uint8_t minutes)
 
 bool MeadeCommandProcessor::onSyncCoordinates(meade::DecCoordinate dec, meade::RaCoordinate ra)
 {
+#if USE_LCD_UI == 1
+    if (lcdUiSetupLock() != ::core::SetupLock::None)
+        return false;  // the setup locks, as :CM: "0"
+#endif
     Declination decValue = decFromWire(dec);
     DayTime raValue(static_cast<int>(ra.hours), static_cast<int>(ra.minutes), static_cast<int>(ra.seconds));
     _mount->syncPosition(raValue, decValue);
@@ -429,6 +438,10 @@ bool MeadeCommandProcessor::onSetLocalDate(meade::MeadeLocalDate d)
 void MeadeCommandProcessor::onPark()
 {
 #if OAFE_STM32
+    #if USE_LCD_UI == 1
+    if (!lcdUiHomeReady())
+        return;  // Go home waits for home on every counted axis (silent, as always; the reason is in :XU)
+    #endif
     // No park on the OAE: go home (the markers) and leave tracking off, like the LCD's Go home.
     _mount->stopSlewing(TRACKING);  // also when RA is already at home and no slew follows
     _mount->startSlewingToHome();
@@ -443,8 +456,14 @@ void MeadeCommandProcessor::onPark()
 
 void MeadeCommandProcessor::onSlewToHome()
 {
+#if USE_LCD_UI == 1
+    if (!lcdUiHomeReady())
+        return;  // as :hP
+#endif
     _mount->startSlewingToHome();
 #if USE_LCD_UI == 1
+    if (lcdUiSetupLock() != ::core::SetupLock::None)
+        _mount->suppressTrackingOnArrival();  // :hF tracks on arrival, but tracking waits for the setup locks
     lcdUiGoingHome();
 #endif
 }
@@ -928,6 +947,65 @@ const char *MeadeCommandProcessor::onAdjustSteps(uint8_t axis)
 #endif
 }
 
+const char *MeadeCommandProcessor::onDriverResult(uint8_t axis)
+{
+#if MOUNT_DRIVER_CHECK
+    static char body[24];  // "14,100,100,65535,255" is 20 characters
+    if (::core::formatDriverResult(body, sizeof body, _mount->driverCheck(), axis) != 0)
+        return body;
+#else
+    (void) axis;
+#endif
+    return "";
+}
+
+const char *MeadeCommandProcessor::onAngleList(uint8_t axis)
+{
+#if USE_LCD_UI == 1
+    return lcdUiAngleList(axis);
+#else
+    (void) axis;
+    return "";
+#endif
+}
+
+bool MeadeCommandProcessor::onMoveAngle(uint8_t axis, long size, uint8_t rate)
+{
+#if USE_LCD_UI == 1
+    return lcdUiMoveAngle(axis, size, rate);  // the LCD's own path: Focus on the bridge becomes a :XNF order
+#elif OAFE_STM32
+    static const StepperAxis axes[5] = {RA_STEPS, DEC_STEPS, AZIMUTH_STEPS, FOCUS_STEPS, ALTITUDE_STEPS};
+    return axis < 5 && _mount->moveByAngle(axes[axis], size, rate);
+#else
+    (void) axis;
+    (void) size;
+    (void) rate;
+    return false;
+#endif
+}
+
+bool MeadeCommandProcessor::onHoldRun(uint8_t axis, int dir, uint8_t rate)
+{
+#if OAFE_STM32
+    return (axis == 2 || axis == 4) && _mount->holdRun(axis == 2 ? AZIMUTH_STEPS : ALTITUDE_STEPS, dir, rate);
+#else
+    (void) axis;
+    (void) dir;
+    (void) rate;
+    return false;
+#endif
+}
+
+void MeadeCommandProcessor::onHoldStop(uint8_t axis)
+{
+#if OAFE_STM32
+    if (axis == 2 || axis == 4)
+        _mount->holdStop(axis == 2 ? AZIMUTH_STEPS : ALTITUDE_STEPS);
+#else
+    (void) axis;
+#endif
+}
+
 const char *MeadeCommandProcessor::onHomeFromSolve(bool apply, long raSeconds, long decArcSec)
 {
 #if USE_LCD_UI == 1
@@ -937,6 +1015,32 @@ const char *MeadeCommandProcessor::onHomeFromSolve(bool apply, long raSeconds, l
     (void) raSeconds;
     (void) decArcSec;
     return "0,0,0";
+#endif
+}
+
+bool MeadeCommandProcessor::onSetHome(int axis)
+{
+#if USE_LCD_UI == 1
+    return lcdUiSetHome(axis);
+#else
+    (void) axis;
+    return false;
+#endif
+}
+
+void MeadeCommandProcessor::onNetFocusZero()
+{
+#if OAFE_STM32
+    _mount->markHomeSet(1u << 3);  // the Link zeroed its focus for a client: Focus home set since boot
+#endif
+}
+
+void MeadeCommandProcessor::onNetFocusScale(long perMmX10)
+{
+#if USE_LCD_UI == 1 && FOCUS_ON_BRIDGE == 1
+    lcdUiFocus().setPerMm(static_cast<int32_t>(perMmX10));  // the LCD's Focus sizes in mm
+#else
+    (void) perMmX10;
 #endif
 }
 
@@ -1119,7 +1223,9 @@ static_assert(static_cast<int>(::core::GotoVerdict::Ok) == static_cast<int>(mead
                   && static_cast<int>(::core::GotoVerdict::NearSun) == static_cast<int>(meade::MeadeGotoResult::NearSun)
                   && static_cast<int>(::core::GotoVerdict::Invalid) == static_cast<int>(meade::MeadeGotoResult::Invalid)
                   && static_cast<int>(::core::GotoVerdict::NoClock) == static_cast<int>(meade::MeadeGotoResult::NoClock)
-                  && static_cast<int>(::core::GotoVerdict::Fault) == static_cast<int>(meade::MeadeGotoResult::Fault),
+                  && static_cast<int>(::core::GotoVerdict::Fault) == static_cast<int>(meade::MeadeGotoResult::Fault)
+                  && static_cast<int>(::core::GotoVerdict::NoSite) == static_cast<int>(meade::MeadeGotoResult::NoSite)
+                  && static_cast<int>(::core::GotoVerdict::NoHome) == static_cast<int>(meade::MeadeGotoResult::NoHome),
               "GotoVerdict and MeadeGotoResult must match");
 #endif
 
@@ -1143,9 +1249,14 @@ meade::MeadeGotoResult MeadeCommandProcessor::onStartSlewToTarget()
     return meade::MeadeGotoResult::Ok;
 }
 
-void MeadeCommandProcessor::onTrackingOn()
+bool MeadeCommandProcessor::onTrackingOn()
 {
+#if USE_LCD_UI == 1
+    if (lcdUiSetupLock() != ::core::SetupLock::None)
+        return false;  // the setup locks (date and time, site, home): "0", the reason in :XU
+#endif
     _mount->startSlewing(TRACKING);
+    return true;
 }
 
 void MeadeCommandProcessor::onTrackingOff()
@@ -1160,6 +1271,10 @@ void MeadeCommandProcessor::onGuidePulse(oat::core::meade::MoveDirection dir, in
 
 void MeadeCommandProcessor::onMoveAzAltHome()
 {
+#if USE_LCD_UI == 1
+    if (!lcdUiHomeReady())
+        return;  // Go home waits for home (the reply stays "1": :MAA has no refusal form)
+#endif
     LOG(DEBUG_MEADE, "[MEADE]: Move AZ and ALT to home");
     _mount->moveAZALTToHome();
 }
@@ -1223,9 +1338,23 @@ bool MeadeCommandProcessor::onMoveStepper(oat::core::meade::MovementAxis axis, l
             _mount->moveStepperBy(DEC_STEPS, steps);
             break;
         case oat::core::meade::MovementAxis::Azimuth:
+#if OAFE_STM32
+            if (!_mount->azAltStepAllowed(AZIMUTH_STEPS, steps))
+            {
+                LOG(DEBUG_MEADE, "[MEADE]: MoveStepper: AZ past its limit, refused");
+                return false;
+            }
+#endif
             _mount->moveStepperBy(AZIMUTH_STEPS, steps);
             break;
         case oat::core::meade::MovementAxis::Altitude:
+#if OAFE_STM32
+            if (!_mount->azAltStepAllowed(ALTITUDE_STEPS, steps))
+            {
+                LOG(DEBUG_MEADE, "[MEADE]: MoveStepper: ALT past its limit, refused");
+                return false;
+            }
+#endif
             _mount->moveStepperBy(ALTITUDE_STEPS, steps);
             break;
         case oat::core::meade::MovementAxis::Focus:

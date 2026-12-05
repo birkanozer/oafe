@@ -25,6 +25,47 @@ TEST(WifiPolicyTest, AutoStartsApAfter20s)
     EXPECT_EQ(p.step(in(true, false, OwnWifi::Auto, 60000)), WifiAction::None);
 }
 
+// The access point waits for the first :XNG# answer (or cfg::kOwnWifiWaitMs), so a Drive set to Auto never sees it up
+// at power-up; the saved networks may start meanwhile.
+namespace
+{
+WifiInputs unknown(bool creds, OwnWifi own, uint32_t now)
+{
+    WifiInputs w = in(creds, false, own, now);
+    w.ownKnown   = false;
+    return w;
+}
+}  // namespace
+
+TEST(WifiPolicyTest, BootWaitsForTheOwnWifiAnswer)
+{
+    WifiPolicy p;  // Auto answered at 1 s with a saved hotspot: no access point raised
+    EXPECT_EQ(p.step(unknown(true, OwnWifi::On, 0)), WifiAction::StartSta);  // joining may start meanwhile
+    EXPECT_EQ(p.step(unknown(true, OwnWifi::On, 500)), WifiAction::None);    // the On assumption raises nothing yet
+    EXPECT_EQ(p.step(in(true, false, OwnWifi::Auto, 1000)), WifiAction::None);  // the answer: Auto
+    EXPECT_NE(p.mode(), Mode::OwnWifi);
+    EXPECT_EQ(p.step(in(true, false, OwnWifi::Auto, 1000 + kStaTimeoutMs)), WifiAction::StartAp);  // Auto's own fallback
+
+    WifiPolicy off;  // an Off answer: never
+    EXPECT_EQ(off.step(unknown(false, OwnWifi::On, 0)), WifiAction::None);
+    EXPECT_EQ(off.step(in(false, false, OwnWifi::Off, 1000)), WifiAction::None);
+    for (uint32_t t = 2000; t < 20000; t += 1000) EXPECT_EQ(off.step(in(false, false, OwnWifi::Off, t)), WifiAction::None);
+    EXPECT_NE(off.mode(), Mode::OwnWifi);
+
+    WifiPolicy on;  // an On answer: the access point right away
+    EXPECT_EQ(on.step(unknown(false, OwnWifi::On, 0)), WifiAction::None);
+    EXPECT_EQ(on.step(in(false, false, OwnWifi::On, 1000)), WifiAction::StartAp);
+}
+
+TEST(WifiPolicyTest, NoAnswerMeansOnAfterTheWait)
+{
+    WifiPolicy p;  // no Drive: the fallback On, the access point comes after the wait
+    EXPECT_EQ(p.step(unknown(false, OwnWifi::On, 100)), WifiAction::None);
+    EXPECT_EQ(p.step(unknown(false, OwnWifi::On, 100 + cfg::kOwnWifiWaitMs - 1)), WifiAction::None);
+    EXPECT_EQ(p.step(unknown(false, OwnWifi::On, 100 + cfg::kOwnWifiWaitMs)), WifiAction::StartAp);
+    EXPECT_EQ(p.mode(), Mode::OwnWifi);
+}
+
 TEST(WifiPolicyTest, DefaultsToOnBeforeXng)
 {
     // The firmware default (On) is what the bridge assumes until the first :XNG# answer: the access point starts at once.

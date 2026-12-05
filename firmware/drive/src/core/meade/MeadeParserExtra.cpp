@@ -276,6 +276,14 @@ void handleExtraSetLeaf(MeadeResponse &r, const char *leafInput, IMeadeExtraHand
         h.onSetDecManualSpeed(parseDecimal(leafInput + 1));
         return;
     }
+    if (startsWith(leafInput, "Q"))  // OAFE v0.20: stop the AZ/ALT hold run of axis id 0..4, silent
+    {
+        if (leafInput[1] >= '0' && leafInput[1] <= '4' && leafInput[2] == '\0')
+        {
+            h.onHoldStop(static_cast<uint8_t>(leafInput[1] - '0'));
+        }
+        return;
+    }
     if (startsWith(leafInput, "B"))
     {
         h.onSetBacklashCorrection(static_cast<int>(strtol(leafInput + 1, nullptr, 10)));

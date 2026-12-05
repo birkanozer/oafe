@@ -248,6 +248,9 @@ try:
             ws.send("Emulation.setDeviceMetricsOverride", width=VW, height=max(VH, int(info["h"])), deviceScaleFactor=2, mobile=True)
             time.sleep(0.6)
             clip = ws.js(RECT % json.dumps(job["clip"]))
+            if not clip:  # gone after the resize
+                print("%s: CLIP LOST AFTER RESIZE %s" % (name, job["clip"]))
+                continue
             shot = ws.send("Page.captureScreenshot", format="png", captureBeyondViewport=True,
                            clip={"x": clip["x"], "y": clip["y"], "width": clip["w"], "height": clip["h"], "scale": 1})
         else:
@@ -259,6 +262,7 @@ try:
             urllib.request.urlopen(base + "/mock?api=" + api).read()
         if job.get("mock_lx"):
             urllib.request.urlopen(base + "/mocklx?clear=1").read()
+        urllib.request.urlopen(base + "/mockrun").read()  # an automatic run the job played is forgotten
         msgs = []
         for e in ws.events:
             p = e.get("params", {})

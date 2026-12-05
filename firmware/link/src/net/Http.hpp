@@ -6,7 +6,8 @@
 #include <cstdint>
 
 // HTTP server (ESP-IDF esp_http_server) on cfg::kHttpPort: the phone page from the firmware image (gzip table generated
-// from app/ by tools/embed_app.py), the built-in firmware uploader GET /update, GET /api/info, GET + POST /api/wifi
+// from app/ by tools/embed_app.py), the built-in firmware uploader GET /update, GET /api/info, GET /api/mount (the
+// mount state from the Link's own polls), GET + POST /api/wifi
 // (saved hotspots, access point password),
 // GET + POST /api/update (net/Update.hpp), /api/sd (hw/Sd.hpp), /api/cam (hw/Cam.hpp), /api/focus (hw/Focus.hpp), /api/optics (hw/Optics.hpp), /api/guide
 // (hw/Guide.hpp), /api/planes (net/Planes.hpp) and the

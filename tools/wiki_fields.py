@@ -16,17 +16,18 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "app"
 WIKI = ROOT / "docs" / "wiki" / "Field-Reference.md"
 
-PAGES = {"status": "Status", "start": "Align", "point": "Point", "adjust": "Adjust",
+PAGES = {"status": "Status", "point": "Point", "adjust": "Adjust",
          "camera": "Camera", "files": "Files", "settings": "Settings"}
 # Names for the few controls whose label is built by the page (no data-t), and blocks that start a section of their own.
 NAMES = {"help_stState": "State (big line)", "help_stFlags": "Synced / Target line",
-         "help_adTabs": "Axis tabs", "help_adSteps": "Step sizes", "help_afPlot": "Autofocus curve", "help_pad": "N / S / E / W pad",
-         "help_plRadius": "Radius", "help_fcOut": "In (hold) / Out (hold)", "help_updVersion": "This Link / latest release",
+         "help_adTabs": "Axis tabs", "help_afPlot": "Autofocus curve", "help_pad": "Pad (nine buttons)",
+         "help_adHomeAx": "Set home for (axis)",
+         "help_plRadius": "Radius", "help_fcOut": "In − / Out +", "help_updVersion": "This Link / latest release",
          "help_sdInfo": "Card size and free space", "help_catInfo": "Catalog on the card",
          "help_sdCheck": "Folder check", "help_gdGraph": "Guide graph", "help_optPresets": "Preset list",
          "help_gdBlApply": "Use as DEC backlash", "help_gdRms": "RMS line", "help_slvUseScale": "Use measured"}
-BLOCKS = {"esPick": "Pick a star", "esCentre": "Centre it", "esDone": "Done", "ptConfirm": "Target card",
-          "adAxis": "Axis", "adFocus": "Focus tab", "suConfirm": "Site confirm", "camCtl": "Advanced: live view",
+BLOCKS = {"ptConfirm": "Target card",
+          "adFocus": "Step: Focus", "suConfirm": "Site confirm", "camCtl": "Advanced: live view",
           "apForm": "Own WiFi"}
 SKIP = {"plSec"}  # the Planes section: switched off in this build (OAFE_PLANES 0)
 SUBS = {"setup": "Settings > Setup", "mount": "Settings > Mount", "opt": "Settings > Optics", "net": "Settings > Network",
@@ -37,7 +38,7 @@ def load_en():
     text = (APP / "lang" / "en.js").read_text(encoding="utf-8")
     out = {}
     for m in re.finditer(r'(?:^|[,{\s])("?)([A-Za-z_][\w ]*)\1\s*:\s*"((?:[^"\\]|\\.)*)"', text, re.M):
-        out.setdefault(m.group(2), m.group(3).replace('\\"', '"'))
+        out.setdefault(m.group(2), m.group(3).replace('\\"', '"').replace("\\n", " "))  # a help text's line breaks
     return out
 
 

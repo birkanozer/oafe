@@ -3,6 +3,7 @@
 #include <cstring>
 #include <string>
 
+#include "BridgeConfig.hpp"
 #include "core/Lx200Framer.hpp"
 #include "core/Push.hpp"
 
@@ -160,4 +161,55 @@ TEST(Push, SendResult)
     EXPECT_EQ(sendResult(0, 100), SendResult::Skip);
     EXPECT_EQ(sendResult(100, 100), SendResult::Sent);
     EXPECT_EQ(sendResult(40, 100), SendResult::Cut);   // part of a frame: close the client
+}
+
+// The mount state (push topic mnt): the Link's own :XU#, :GR#, :GD# replies without their '#', and the age of the :XU#.
+TEST(Push, MntSubscribeAndBody)
+{
+    EXPECT_EQ(sub("{push info,mnt}"), bit(Info) | bit(Mnt));
+    char out[kMntBody];
+    ASSERT_TRUE(mntBody("1,1,1,1,0,0,0,00000,11111,1,20117,-19408#", "05:35:17#", "-05*23'28#", 120, out, sizeof(out)));
+    EXPECT_STREQ(out, "{\"xu\":\"1,1,1,1,0,0,0,00000,11111,1,20117,-19408\",\"ra\":\"05:35:17\",\"dec\":\"-05*23'28\",\"age\":120}");
+    ASSERT_TRUE(mntBody("", "", "", -1, out, sizeof(out)));  // no :XU# reply yet
+    EXPECT_STREQ(out, "{\"xu\":\"\",\"ra\":\"\",\"dec\":\"\",\"age\":-1}");
+    ASSERT_TRUE(mntBody("#", "a\"b#", "x", 0, out, sizeof(out)));  // only one trailing '#' goes; text is JSON-escaped
+    EXPECT_STREQ(out, "{\"xu\":\"\",\"ra\":\"a\\\"b\",\"dec\":\"x\",\"age\":0}");
+    EXPECT_FALSE(mntBody("1#", "", "", 0, out, 20));  // does not fit: nothing
+    // A 14-field (v0.20) and a 17-field worst case pass whole.
+    const char *xu17 = "7,1,1,1,1,1,9,11111,11111,1,86399,-324000,1,99999,99999,99999,99999#";
+    ASSERT_TRUE(mntBody(xu17, "", "", 0, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, "99999,99999,99999,99999\""), nullptr);
+}
+
+// mnt is a heartbeat: due again at every push round (kWsPushMs) even when unchanged, so the page can tell a deaf Drive
+// (age grows) from an unchanged state; never twice within one round, and its age alone is not a change.
+TEST(Push, MntHeartbeat)
+{
+    const std::string a = "{\"xu\":\"0,1\",\"ra\":\"\",\"dec\":\"\",\"age\":120}";
+    const std::string b = "{\"xu\":\"0,1\",\"ra\":\"\",\"dec\":\"\",\"age\":980}";
+    const std::string c = "{\"xu\":\"1,1\",\"ra\":\"\",\"dec\":\"\",\"age\":120}";
+    EXPECT_EQ(topicHash(Mnt, a.data(), a.size()), topicHash(Mnt, b.data(), b.size()));
+    EXPECT_NE(topicHash(Mnt, a.data(), a.size()), topicHash(Mnt, c.data(), c.size()));
+    std::string body = a;
+    auto bodyOf = [&](Topic, char *out, size_t) -> size_t {
+        std::memcpy(out, body.data(), body.size());
+        return body.size();
+    };
+    Sent sent;
+    char buf[96];
+    size_t len = 0;
+    uint32_t h = 0;
+    ASSERT_EQ(nextChanged(bit(Mnt), sent, 1000, buf, sizeof(buf), len, h, bodyOf), Mnt);
+    sent.hash[Mnt] = h;
+    sent.at[Mnt]   = 1000;
+    body           = b;  // a few ms later in the same round: only the age moved
+    EXPECT_EQ(nextChanged(bit(Mnt), sent, 1005, buf, sizeof(buf), len, h, bodyOf), kTopics);
+    // A frame the loop pushed at a fresh :XU# reply (ws::pushNow) is not repeated by the round tick that follows within
+    // the second: one frame a second while the Drive answers.
+    EXPECT_EQ(nextChanged(bit(Mnt), sent, 1000 + cfg::kWsPushMs - 150, buf, sizeof(buf), len, h, bodyOf), kTopics);
+    // The next round, early by the httpd task's jitter: due again, unchanged.
+    EXPECT_EQ(nextChanged(bit(Mnt), sent, 1000 + cfg::kWsPushMs - 100, buf, sizeof(buf), len, h, bodyOf), Mnt);
+    // The other topics keep the 10 s keep-alive.
+    EXPECT_LT(keepMs(Mnt), cfg::kWsPushMs);
+    EXPECT_EQ(keepMs(Cam), kKeepMs);
 }

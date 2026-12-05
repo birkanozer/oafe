@@ -5,7 +5,8 @@
 #include "BridgeConfig.hpp"
 #include "core/XnPoller.hpp"
 
-// WiFi policy (docs/architecture.md section 6): Off = phone hotspot only, retried forever; On = own access point always;
+// WiFi policy (docs/architecture.md section 6): Off = phone hotspot only, retried forever; On = own access point always
+// (at boot none is raised before the Drive's first :XNG# answer, or cfg::kOwnWifiWaitMs without one, then On; saved networks join meanwhile);
 // Auto = hotspot first: the own access point starts after 20 s without one, keeps looking for a saved network (JoinCycle,
 // phones on it or not) and goes down again once one has stayed linked for 20 s with the mount at rest and no session, download, catalog build or update running. JoinCycle picks which saved network the station joins, and
 // when (beside a running access point too: auto-join).
@@ -18,6 +19,7 @@ struct WifiInputs
     OwnWifi ownWifi;
     bool busy;  // the mount moves or a session, download, catalog build or update runs (not main's idle): Auto keeps its access point
     uint32_t nowMs;
+    bool ownKnown = true;  // the Drive has answered :XNG# (ownWifi is its choice); false: ownWifi is the On assumption
 };
 
 enum class WifiAction : uint8_t { None, StartSta, StopSta, StartAp, StopAp };
@@ -42,7 +44,8 @@ class WifiPolicy
     bool staOn_        = false;
     bool apOn_         = false;
     bool staConnected_ = false;
-    OwnWifi own_       = OwnWifi::On;  // the firmware default, assumed until the first :XNG# answer
+    uint32_t bootMs_   = 0;  // the first step: the access point waits cfg::kOwnWifiWaitMs after it for the first :XNG# answer
+    OwnWifi own_       = OwnWifi::On;  // assumed until the first :XNG# answer (the Drive's own default is Auto since v0.20)
     uint32_t sinceMs_  = 0;  // STA start, last time connected, or last Own WiFi change: the 20 s count from here
     uint32_t linkedSinceMs_ = 0;  // the station's link came up (rising edge): Auto drops its access point 20 s later
 };

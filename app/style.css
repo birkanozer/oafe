@@ -115,9 +115,25 @@ progress::-moz-progress-bar { background:var(--bd); }
 #setTabs button { font-size:var(--fs-s); padding:var(--s2) var(--s1); min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .steps { display:flex; flex-wrap:wrap; gap:var(--s1); margin:var(--s2) 0; }
 .steps button { flex:1 1 30%; padding:var(--s2) var(--s1); font-size:var(--fs-s); min-height:var(--tap); }
-.pad { display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,72px); gap:var(--s2); max-width:17rem; margin:var(--s2) auto; }
-.pad button { touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; font-size:var(--fs-xl); }
-.pad .pn { grid-area:1/2; } .pad .pw { grid-area:2/1; } .pad .pe { grid-area:2/3; } .pad .ps { grid-area:3/2; }
+/* The Hold pad (adjust.js): nine equal squares, labels only; the held one fills solid; the centre says what moves. */
+.pad3 { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s2); max-width:20rem; margin:var(--s2) auto; }
+.pad3 > * { aspect-ratio:1; min-height:var(--tap); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:var(--s1); }
+.pad3 button { touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; line-height:1.1; }
+.pad3 button .ax { font-size:var(--fs-m); font-weight:600; }
+.pad3 button .sg { font-size:var(--fs-xxl); font-weight:700; }
+.pad3 button.held, .pad3 button.held:active { background:var(--fg); color:var(--bg); border-color:var(--fg); }
+.pad3 .mid { border:1px dashed var(--line); border-radius:var(--r1); color:var(--dim); font-size:var(--fs-s); text-align:center; overflow-wrap:anywhere; }
+.pad3 .mid.on { color:var(--fg); font-weight:700; }
+.readout { display:grid; grid-template-columns:repeat(4,1fr); gap:var(--s1); margin:var(--s2) 0; text-align:center; font-size:var(--fs-s); }
+.readout b { display:block; color:var(--dim); font-weight:600; }
+.frow3 { display:grid; grid-template-columns:1fr auto 1fr auto; gap:var(--s2); align-items:center; margin:var(--s2) 0; }
+.frow3 button { touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; min-height:60px; font-size:var(--fs-l); }
+.frow3 button.held, .frow3 button.held:active { background:var(--fg); color:var(--bg); border-color:var(--fg); }
+#adHomeLock:empty { display:none; }
+.frow3 span { min-width:5rem; text-align:center; font-weight:600; }
+/* The speed bar: four segments, one value for every move on the page. */
+.seg { display:grid; grid-template-columns:repeat(4,1fr); gap:var(--s1); margin:var(--s2) 0; }
+.seg button { padding:var(--s2) var(--s1); font-size:var(--fs-s); min-width:0; overflow:hidden; text-overflow:ellipsis; }
 #fcIn, #fcOut { touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; min-height:56px; }
 .plot { width:100%; height:120px; background:var(--card); border:1px solid var(--line); border-radius:var(--r1); }
 .plot polyline { fill:none; stroke:var(--fg); stroke-width:2; } .plot .best { stroke:var(--dim); stroke-dasharray:4 3; }
@@ -133,13 +149,21 @@ progress::-moz-progress-bar { background:var(--bd); }
 details summary { display:flex; align-items:center; min-height:var(--tap); padding:var(--s2) 0; color:var(--acc); cursor:pointer; }
 details summary::before { content:"▸"; margin-right:var(--s2); } details[open] > summary::before { content:"▾"; }
 details summary::-webkit-details-marker { display:none; }
-/* Align: collapsed cards, one open at a time (the summary is the card's heading, a 44 px target) */
-.acc { padding:0 var(--s3); }
-.acc > summary { font-weight:700; font-size:var(--fs-l); }
-.acc[open] { padding-bottom:var(--s3); }
-.xhair { position:relative; } /* Easy start: the centre cross over the live view */
-.xhair::before, .xhair::after { content:""; position:absolute; background:var(--fg); opacity:.6; pointer-events:none; }
-.xhair::before { left:50%; top:0; bottom:0; width:1px; } .xhair::after { top:50%; left:0; right:0; height:1px; }
+/* Adjust > Align: the readiness row (a tick or a cross per item, its fix beside it) and the automatic run's stages (a
+   mark, the name, the stage's value; the running one bold, a failed one bold with its reason). */
+.ready { list-style:none; margin:var(--s2) 0; padding:0; display:flex; flex-wrap:wrap; gap:var(--s1) var(--s3); }
+.ready li { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s1) var(--s2); }
+.ready li.no { flex-basis:100%; }
+.ready .mk, .stages .mk { flex:none; width:1.2em; text-align:center; }
+.ready .fix { color:var(--dim); font-size:var(--fs-s); }
+.ready button, .ready a.hbtn { min-height:var(--tap); padding:var(--s1) var(--s3); font-size:var(--fs-s); }
+.stages { list-style:none; margin:var(--s2) 0; padding:0; border:1px solid var(--line); border-radius:var(--r1); }
+.stages li { display:flex; align-items:baseline; gap:var(--s2); padding:var(--s2) var(--s3); border-bottom:1px solid var(--line); color:var(--dim); }
+.stages li:last-child { border-bottom:0; }
+.stages .name { flex:1 0 auto; min-width:40%; } .stages .val { flex:0 1 auto; text-align:right; font-size:var(--fs-s); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.stages li.run, .stages li.fail { color:var(--fg); font-weight:700; }
+.stages li.ok { color:var(--fg); }
+details.sub { border-top:1px solid var(--line); margin-top:var(--s3); }
 /* Session files: links as 44 px targets */
 .files { display:flex; flex-wrap:wrap; gap:0 var(--s4); margin:var(--s2) 0; }
 .files a { display:inline-flex; align-items:center; min-height:var(--tap); }
@@ -178,7 +202,7 @@ details summary::-webkit-details-marker { display:none; }
 .tabbar a { flex:1 1 0; min-width:0; display:block; line-height:calc(var(--navH) - 3px); padding:0 1px; border-radius:var(--r1); border-top:3px solid transparent;
   color:var(--dim); text-decoration:none; font-size:var(--fs-xs); font-weight:600; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .tabbar a:active { background:var(--btn); }
-[data-page=start] .tabbar a[href="#start"], [data-page=status] .tabbar a[href="#status"], [data-page=point] .tabbar a[href="#point"],
+[data-page=status] .tabbar a[href="#status"], [data-page=point] .tabbar a[href="#point"],
 [data-page=adjust] .tabbar a[href="#adjust"], [data-page=camera] .tabbar a[href="#camera"], [data-page=files] .tabbar a[href="#camera"], [data-page=settings] .tabbar a[href="#settings"] {
   color:var(--fg); background:var(--btn); border-top-color:var(--fg); }
 .kb .tabbar { display:none; }
@@ -227,7 +251,7 @@ dt > .hq, h2 > .hq, summary > .hq { margin-left:var(--s2); }
 #helpSheet, #pickPanel { position:fixed; left:calc(var(--s3) + var(--sal)); right:calc(var(--s3) + var(--sar)); bottom:calc(var(--dock) + var(--kb) + var(--s2));
   max-width:34rem; margin:0 auto; background:var(--card); border:1px solid var(--fg); border-radius:var(--r2); } /* the select picker (ui.js) uses the same panel */
 #helpSheet { z-index:25; max-height:45vh; overflow:auto; display:flex; gap:var(--s3); align-items:flex-start; padding:var(--s3); }
-#helpSheet p { flex:1; margin:0; }
+#helpSheet p { flex:1; margin:0; white-space:pre-line; }
 #helpX { flex:none; min-width:var(--tap); padding:var(--s1) var(--s2); }
 /* Optics presets (optics.js): the steps, the eyepiece x Barlow matrix and the preset list. */
 .step { border:0; padding:0; margin:0; min-width:0; }

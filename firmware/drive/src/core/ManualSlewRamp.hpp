@@ -34,7 +34,7 @@ class ManualSlewRamp
 
 namespace core {
 
-// Manual slew (:XSM1#, then :XSX/:XSY speeds) against positional moves (GoTo, home, park, MoveSteps, :MXr/:MXd).
+// Manual slew (:XSM1#, then :XSX/:XSY speeds) against positional moves (GoTo, home, park, MoveAngle, :MXr/:MXd).
 // While the mount's manual flag is up the step ISR runs RA/DEC with runSpeed(), which ignores the target, so a
 // positional move started under it creeps past its target forever. Every positional move start therefore calls
 // positionalMove() (and the mount drops its manual flag first): it disarms manual mode and cancels both STOP ramps, so
@@ -77,7 +77,7 @@ class ManualSlewGate
     // not stop that move.
     bool leaveNeeded(bool manualFlag) const { return _armed || manualFlag; }
 
-    // busy: a GoTo/home/MoveSteps move (to target), a park (pending or running), a homing, or RA/DEC moving while the
+    // busy: a GoTo/home/MoveAngle move (to target), a park (pending or running), a homing, or RA/DEC moving while the
     // manual flag is down (a directional :Mx slew, a backlash move).
     static bool busy(bool toTarget, bool parking, bool homing, bool axesRunning, bool manualFlag)
     {

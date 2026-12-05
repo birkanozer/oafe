@@ -106,6 +106,8 @@ MountSnapshot base()
     m.lonArcSec = 28 * 3600 + 58 * 60;
     m.state = MountState::Tracking;
     m.dateSet = m.timeSet = true;
+    m.homeSet = 0x1F;  // every axis homed and the site set since boot: setup ready (v0.20 locks)
+    m.siteSet = true;
     m.supplyVoltage = 15;
     m.supplySense = true;
     m.supplyMv = 15080;
@@ -135,8 +137,9 @@ struct Ui
     UiController ui{c};
     MountSnapshot m = base();
     uint32_t t = 1000;
-    Ui()
+    explicit Ui(bool linkUp = true)
     {
+        m.net.seen = linkUp;  // the first tick latches "Link seen": the Connecting scene starts without it
         tick();
     }
     void tick(uint32_t dt = 0)
@@ -169,7 +172,7 @@ struct Scene
 void toSettings(Ui &u, int row)  // Status > Menu > Settings, cursor on `row`
 {
     u.click();
-    u.turn(3);
+    u.turn(4);
     u.click();
     if (row)
         u.turn(static_cast<int8_t>(row));
@@ -191,11 +194,16 @@ const std::vector<Scene> &scenes()
         {"rebooted", [](Ui &u) { u.m.state = MountState::Idle, u.m.rebooted = true, u.m.dateSet = u.m.timeSet = false, u.tick(); }},
         {"fault", [](Ui &u) { u.m.faultCode = 2, u.tick(); }},
         {"saver", [](Ui &u) { u.tick(125000); }},
+        {"status-set-site", [](Ui &u) { u.m.state = MountState::Idle, u.m.siteSet = false, u.tick(); }},
+        {"status-set-home", [](Ui &u) { u.m.state = MountState::Idle, u.m.homeSet = 0x0F, u.tick(); }},
+        {"edit-site", [](Ui &u) { u.m.state = MountState::Idle, u.m.siteSet = false, u.tick(), u.click(); }},
         // Main menu
         {"menu", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), u.click(); }},
         {"menu-tracking", [](Ui &u) { u.click(), u.turn(1); }},
         {"menu-locked", [](Ui &u) { u.m.state = MountState::Idle, u.m.dateSet = u.m.timeSet = false, u.tick(), u.click(), u.hold(), u.click(); }},
         {"menu-moving", [](Ui &u) { u.click(), u.m.state = MountState::Slewing, u.tick(); }},
+        {"menu-sethome", [](Ui &u) { u.m.state = MountState::Idle, u.m.homeSet = 0x0F, u.tick(), u.click(), u.hold(); }},
+        {"menu-status", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(5); }},
         // Point
         {"point-ra", [](Ui &u) { u.click(), u.turn(1), u.click(); }},
         {"point-dec", [](Ui &u) { u.click(), u.turn(1), u.click(), u.clicks(3); }},
@@ -216,7 +224,7 @@ const std::vector<Scene> &scenes()
              u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.clicks(6), u.turn(5);
          }},
         {"adjust-sethome", [](Ui &u) {
-             u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.clicks(6), u.turn(3), u.click();
+             u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.clicks(6), u.turn(2), u.click();
          }},
         // Settings
         {"settings", [](Ui &u) { toSettings(u, 0); }},
@@ -259,9 +267,15 @@ const std::vector<Scene> &scenes()
         {"motor-ra-limits", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(), u.click(), u.turn(12); }},
         {"system", [](Ui &u) {
              u.ui.setFirmware("0.16.0", "MKS Robin E3", true);
+             u.m.net.seen = true;  // the Link is up: no Connecting step after the splash
              u.m.state = MountState::Idle, u.tick(UiController::kSplashMs + 10), toSettings(u, 8), u.click();
          }},
         {"splash", [](Ui &u) { u.ui.setFirmware("0.16.0", "MKS Robin E3", true), u.tick(); }},
+        {"connecting", [](Ui &u) {
+             u.ui.setFirmware("0.16.0", "MKS Robin E3", true);
+             u.m.dateSet = u.m.timeSet = false;
+             u.tick(), u.tick(UiController::kSplashMs + 10);
+         }},
     };
     return s;
 }
@@ -348,7 +362,7 @@ int main(int argc, char **argv)
     }
     for (const Scene &sc : scenes())
     {
-        Ui *u = new Ui();  // the canvas holds a 1 KB frame buffer and the controller its state: heap, not stack
+        Ui *u = new Ui(strcmp(sc.name, "connecting") != 0);  // the canvas holds a 1 KB frame buffer and the controller its state: heap, not stack
         sc.run(*u);
         u->tick();
         u->c.writePbm(std::string(argv[1]) + "/lcd-" + sc.name + ".pbm");

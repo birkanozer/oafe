@@ -19,7 +19,8 @@ Change them on the LCD (Settings) or the phone (Settings), both made from the on
 | Steps per degree, the gear ratio (`rasteps`, `decsteps`) | `RA_STEPPER_SPR`, `RA_WHEEL_CIRCUMFERENCE`, `DEC_STEPPER_SPR`, `DEC_TRANSMISSION` and the slew microsteps | Settings > Motors > RA / DEC |
 | RA limits left / right (`RA_LIMIT_LEFT` / `RIGHT`), tracking limit, ring end (`raliml`, `ralimr`, `ratrklim`, `raphys`, 0.01 h) | `RA_LIMIT_LEFT`, `RA_LIMIT_RIGHT`, `RA_TRACKING_LIMIT`, `RA_PHYSICAL_LIMIT` | Settings > Motors > RA |
 | DEC limits up / down (`declimu`, `declimd`, degrees) | `DEC_LIMIT_UP`, `DEC_LIMIT_DOWN` (the mount's own stored limits, `:XSDLU`/`:XSDLL`, mirrored) | Settings > Motors > DEC |
-| Start tracking at power-on (`trackboot`) | `TRACK_ON_BOOT` | Settings > System |
+| AZ and ALT limits, degrees each way from home (`azlim`, `altlim`; a move past them is refused) | their table default, 5 (no compile-time option) | Settings > Motors > AZ / ALT |
+| Start tracking once setup is ready (`trackboot`) | `TRACK_ON_BOOT` | Settings > System |
 | Knob direction (`knobinv`) | `ENCODER_INVERT` | Settings > System |
 | LCD language (`lang`) | slot 0 (`OAFE_LCD_LANG1`) | Settings |
 | Minimum altitude, beep, supply voltage, Own WiFi | their table defaults, `SUPPLY_VOLTAGE` | Settings, Network |
@@ -111,7 +112,7 @@ Defaults are the Robin E3 example's values.
 | `RA_/DEC_MOTOR_CURRENT_RATING` | 1000 | motor rating, mA **peak** (RMS = /1.414) |
 | `RA_/DEC_OPERATING_CURRENT_SETTING` | 100 | % of the rating used |
 | `RA_/DEC_MOTOR_COIL_RESISTANCE` | 2.9 / 6.3 | ohms, stealthChop start value |
-| `RA_/DEC_HOLD_PERCENT` | 50 | % of run current at standstill |
+| `RA_/DEC_HOLD_PERCENT` | 30 | % of run current at standstill (50 before v0.20; a board that already stored its Hold rows keeps them) |
 | `RA_/DEC_UART_STEALTH_MODE` | 1 | 1 stealthChop, 0 spreadCycle |
 | `RA_SLEW_MICROSTEPPING`, `RA_TRACKING_MICROSTEPPING` | 8, 256 | RA microsteps slewing / tracking |
 | `DEC_SLEW_MICROSTEPPING`, `DEC_GUIDE_MICROSTEPPING` | 16, 256 | DEC microsteps slewing / guiding |
@@ -124,12 +125,13 @@ Defaults are the Robin E3 example's values.
 | `AZ_/ALT_CORRECTION_FACTOR`, `AZ_/ALT_ROD_PITCH` | 1.0, 0.5 / 1.25 | gearbox calibration, mm per rod turn |
 | `FOCUS_STEPPER_SPR`, `FOCUS_MICROSTEPPING`, `FOCUS_STEPPER_SPEED`, `FOCUS_STEPPER_ACCELERATION`, `FOCUSER_ALWAYS_ON` | 4096, 1, 800, 1000, 0 | fallback focus on the controller |
 | `FOCUS_ON_BRIDGE` | 1 | the LCD's Focus axis drives the Link's focus motor (`:XNF`) |
+| `FOCUS_STEPS_PER_MM_X10` | 8192 | the controller's own focus motor: steps per mm of drawtube, times 10, for the Focus sizes in mm (LCD Adjust, `:XCM3`); assumed (4096 * 4 / 20 mm) until measured. The Link's focus has its own settings (phone Focus card) |
 | `RA_STEPPER_SPR`, `RA_WHEEL_CIRCUMFERENCE` | 200*9, 704.97 | RA gear (mechanics file) |
 | `DEC_STEPPER_SPR`, `DEC_TRANSMISSION` | 200*50*4.5, 1.0 | DEC gear (mechanics file) |
 | `RA_LIMIT_LEFT`, `RA_LIMIT_RIGHT`, `RA_TRACKING_LIMIT`, `RA_PHYSICAL_LIMIT` | 5, 7, 6.75, 7 | software limits, hours from home: first-boot defaults of the RA limit rows |
 | `DEC_LIMIT_UP`, `DEC_LIMIT_DOWN` | 135, 135 | software limits, degrees from home: first-boot defaults of the DEC limit rows |
 | `RA_/DEC_/AZ_/ALT_BACKLASH_DEFAULT` | 0 | backlash default in motor steps (Settings > Motors > Backlash) |
-| `TRACK_ON_BOOT` | 0 | start tracking at power-on: first-boot default of Settings > System > Start track |
+| `TRACK_ON_BOOT` | 0 | start tracking once, when date and time, site and home are set after power-on: first-boot default of Settings > System > Start track |
 | `SUPPLY_VOLTAGE` | 24 | 12, 15, 20 or 24 V (LCD Settings too) |
 | `SUPPLY_SENSE` | 1 (Drive), 0 (others) | supply divider on the pins file's `SUPPLY_SENSE_PIN`; `SUPPLY_SENSE_RTOP/RBOT/RPULL/CAL` in `Configuration_adv.hpp` |
 | `USE_LCD_UI` | 1 | OAFE's LCD UI (ST7920 128x64 + knob); the settings table lives in it |

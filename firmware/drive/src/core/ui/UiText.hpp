@@ -71,7 +71,6 @@ enum class TextId : uint8_t
     HdrMenu,
     HdrSetupDate,
     ShortAlt,
-    SyncOnTarget,
     Back,
     FootMenu,
     FootStop,
@@ -85,7 +84,6 @@ enum class TextId : uint8_t
     AlertBelowMinAlt,
     AlertNotSaved,  // a settings change waits for the flash write (boards without an I2C EEPROM)
     MsgDateTimeFirst,
-    MsgNoTarget,
     TagTime,
     FaultRa,
     FaultDec,
@@ -142,9 +140,10 @@ enum class TextId : uint8_t
     StepRow,
     FootAdjust,
     MsgStopFirst,
+    MsgPastLimit,  // a step refused by the AZ or ALT software limit
     AxisRow,  // format: %s = the axis name
-    Options,  // the Adjust page's Options stop
-    FootOptions,
+    Options,  // the Adjust strip's options cell (header)
+    FootOptions,  // the strip's options cell (the menu sign)
     // Settings > Network
     NetworkRow,
     HdrNetwork,
@@ -200,6 +199,7 @@ enum class TextId : uint8_t
     LimPhys,
     LimUp,
     LimDown,
+    LimAxis,  // the AZ and ALT limit rows, degrees each way from home
     // Settings > System: the start-up and knob rows, then the firmware's build (also the boot splash)
     SystemRow,
     HdrSystem,
@@ -207,6 +207,18 @@ enum class TextId : uint8_t
     KnobInvRow,
     Official,     // an official release build (tools/build_release.sh, OAFE_RELEASE)
     CustomBuild,  // anything else: official updates over WiFi are refused, update with the installer
+    // The setup locks (v0.20): after MsgDateTimeFirst, the other two things GoTo, tracking and syncing wait for
+    MsgSiteFirst,
+    MsgHomeFirst,
+    // v0.20: the main menu's Set home row (Go home once home is set) and its Status row, the setup bars and row tags
+    SetHome,
+    StatusRow,
+    AlertSite,
+    AlertHome,
+    TagSite,
+    TagHome,
+    ConnectingLink,  // v0.20 B3: the boot step after the splash
+    FootSkip,
     Count
 };
 

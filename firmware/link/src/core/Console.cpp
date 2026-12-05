@@ -186,6 +186,15 @@ Command parse(const char *line, size_t n)
         }
         return bad(Kind::Wifi);
     }
+    if (is(cmd, "cam"))
+    {
+        if (w.n == 2 && (is(w.w[1], "off") || is(w.w[1], "on")))
+        {
+            c.kind = is(w.w[1], "off") ? Kind::CamOff : Kind::CamOn;
+            return c;
+        }
+        return bad(Kind::CamOff);
+    }
     if (is(cmd, "reboot"))
     {
         if (!flags(w, 1, c, false, false))
@@ -213,6 +222,8 @@ const char *usage(Kind k)
         case Kind::Log: return "log [n]";
         case Kind::Wifi: return "wifi | wifi join <saved network name>";
         case Kind::WifiJoin: return "wifi join <saved network name>";
+        case Kind::CamOff:
+        case Kind::CamOn: return "cam off | cam on";
         case Kind::Reboot: return "reboot [--yes]";
         default: return "";
     }
@@ -222,7 +233,7 @@ const char *helpText()
 {
     return "OAFE Link USB console. Commands:\n"
            "  help                         this list\n"
-           "  status                       versions, official/custom, channel, WiFi, internet, mount, memory\n"
+           "  status                       versions, channel, WiFi and network facts, WebSocket clients, mount, memory\n"
            "  channel [stable|beta]        show or set the update channel\n"
            "  update check                 look up the channel's latest release (Link and Drive)\n"
            "  update all [--yes] [--downgrade]\n"
@@ -235,6 +246,7 @@ const char *helpText()
            "  log [n]                      the last n log lines (default 20)\n"
            "  wifi                         saved networks and the link (no passwords)\n"
            "  wifi join <name>             join a saved network now\n"
+           "  cam off | cam on             stop the camera completely / start it again (network diagnosis)\n"
            "  reboot [--yes]               restart the Link\n"
            "Without --yes an install or reboot only says what it would do. The same gates as the phone page apply:\n"
            "nothing installs while the mount moves or tracks, or a session, solve, guiding or autofocus runs.\n";

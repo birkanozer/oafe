@@ -15,9 +15,13 @@
 
 #include "BridgeConfig.hpp"
 #include "core/Autofocus.hpp"
+#include "core/FocusApi.hpp"
+#include "core/Lease.hpp"
+#include "core/Optics.hpp"
 #include "hw/Cam.hpp"
 #include "hw/Focus.hpp"
 #include "hw/Mem.hpp"
+#include "hw/Optics.hpp"
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
 #include "net/Http.hpp"
@@ -50,6 +54,8 @@ int32_t best    = 0;
 const char *err = nullptr;
 AfPlan plan{};
 int32_t startPos = 0;
+RunLease lease;     // "lease":true: renewed by its phone's GET (?run=<leaseRun>), checked by tick()
+uint32_t leaseRun = 0;
 
 // Task only (allocated once in begin()).
 uint8_t *work = nullptr;  // TJpgDec work area, internal RAM
@@ -346,6 +352,25 @@ bool running()
     return st == AfState::Running;
 }
 
+void tick(uint32_t now)
+{
+    if (!started)
+        return;
+    bool gone = false;
+    {
+        Lock l;
+        gone = st == AfState::Running && !abortReq && lease.expired(now, cfg::kRunLeaseMs);
+        if (gone)
+            lease.end();
+    }
+    if (gone)
+    {
+        blog::printf("af: nobody read the status for %lu s: the run stops\n",
+                      static_cast<unsigned long>(cfg::kRunLeaseMs / 1000));
+        stop();
+    }
+}
+
 const char *statusBody(char *out, size_t cap)
 {
     if (!started)
@@ -367,6 +392,16 @@ esp_err_t getAuto(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
+    // Only the phone that started a leased run renews it (?run=<n> from the POST reply); pushes and other phones do not.
+    char query[32], val[12];
+    if (started && httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "run", val, sizeof(val)) == ESP_OK)
+    {
+        const uint32_t run = static_cast<uint32_t>(std::strtoul(val, nullptr, 10));
+        Lock l;
+        if (run == leaseRun)
+            lease.renew(millis());
+    }
     char body[1024];  // the largest sweep fits (core test StatusJsonFitsTheLargestSweep)
     return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
@@ -392,6 +427,9 @@ esp_err_t postAuto(httpd_req_t *req)
     if (!cam::ready())
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
     const FocusState f = focus::port().state();
+    // Auto (range or step left out): from the focal ratio at the focuser and the focus mm settings (core afAutoFill).
+    int32_t range = r.range, step = r.step;
+    afAutoFill(opticsFocusRatio(optics::get()), focusPerMmX10(f.scale) / 10.0, f.max, range, step);
     enum class V : uint8_t
     {
         Start,
@@ -403,7 +441,7 @@ esp_err_t postAuto(httpd_req_t *req)
         AfPlan p{};
         if (st == AfState::Running || f.moving)
             v = V::Busy;
-        else if (!afPlan(f.pos, r.range, r.step, f.max, p))
+        else if (!afPlan(f.pos, range, step, f.max, p))
             v = V::Bad;
         else
         {
@@ -416,6 +454,9 @@ esp_err_t postAuto(httpd_req_t *req)
             err      = nullptr;
             plan     = p;
             startPos = f.pos;
+            lease.start(r.lease, millis());
+            if (r.lease)
+                ++leaseRun;
         }
     }
     if (v == V::Busy)
@@ -423,6 +464,13 @@ esp_err_t postAuto(httpd_req_t *req)
     if (v == V::Bad)
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
     xTaskNotifyGive(task);
-    return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
+    if (!r.lease)
+        return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
+    char reply[48];
+    {
+        Lock l;
+        std::snprintf(reply, sizeof(reply), "{\"ok\":true,\"run\":%lu}", static_cast<unsigned long>(leaseRun));
+    }
+    return http::sendJson(req, "202 Accepted", reply);
 }
 }  // namespace bridge::autofocus

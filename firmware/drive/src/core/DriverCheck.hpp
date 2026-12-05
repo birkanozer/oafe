@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace core {
@@ -110,5 +111,12 @@ class DriverCheck
     bool _noUart = false, _refused = false;
     bool _noProof = false;  // IFCNT unreadable: the spreadCycle write is not proven
 };
+
+// Share of flagged samples in %: never 0 for a flagged one, never 100 unless all are (the LCD footer's rule).
+unsigned flaggedPercent(uint16_t flagged, uint16_t valid);
+
+// :XCD reply body (no '#'): "<health>,<A%>,<B%>,<n>,<gstat>" of the last check of one axis id 0..4, the DriverHealth
+// number, flagged-coil percentages, valid samples, raw GSTAT. Returns the length, 0 (out untouched) past axis id 4.
+size_t formatDriverResult(char *out, size_t cap, const DriverCheck &c, uint8_t axis);
 
 }  // namespace core

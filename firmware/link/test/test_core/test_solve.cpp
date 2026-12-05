@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "core/Lease.hpp"
 #include "core/Solve.hpp"
 #include "core/Stack.hpp"
 
@@ -762,7 +763,7 @@ TEST(SolveApi, Bodies)
     EXPECT_DOUBLE_EQ(q.radius, 3);
     EXPECT_FALSE(q.hasHint);
     ASSERT_EQ(vpost(R"({"exp":1.5})", q), SolvePost::Start);
-    EXPECT_EQ(q.gain, 1);
+    EXPECT_EQ(q.gain, 0);  // no gain: Auto
     EXPECT_DOUBLE_EQ(q.radius, 5);
     ASSERT_EQ(vpost(R"({"exp":1,"ra":83.8,"dec":-5.4})", q), SolvePost::Start);
     EXPECT_TRUE(q.hasHint);
@@ -771,7 +772,9 @@ TEST(SolveApi, Bodies)
     EXPECT_EQ(vpost(R"({"exp":0})", q), SolvePost::BadRequest);
     EXPECT_EQ(vpost(R"({"exp":1,"gain":17})", q), SolvePost::BadRequest);
     EXPECT_EQ(vpost(R"({"exp":1,"time":"bad"})", q), SolvePost::BadRequest);
-    EXPECT_EQ(vpost(R"({"gain":2})", q), SolvePost::BadRequest);
+    ASSERT_EQ(vpost(R"({"gain":2})", q), SolvePost::Start);  // no exp: Auto exposure, the typed gain
+    EXPECT_EQ(q.exp, 0);
+    EXPECT_EQ(q.gain, 2);
     ASSERT_EQ(vpost(R"({"source":"session","radius":4})", q), SolvePost::Session);
     EXPECT_EQ(vpost(R"({"source":"session","exp":1})", q), SolvePost::BadRequest);
     EXPECT_EQ(vpost(R"({"source":"file"})", q), SolvePost::BadRequest);
@@ -793,6 +796,117 @@ TEST(SolveApi, Bodies)
               SolvePost::PolarAgain);
     EXPECT_EQ(vpost(R"({"exp":2,"refresh":true})", q), SolvePost::BadRequest);
     EXPECT_EQ(vpost(R"({"exp":2,)", q), SolvePost::BadRequest);
+}
+
+// v0.20: Auto exposure and gain (left out), the lease, the automatic alignment.
+TEST(SolveApi, AutoLeaseAndAlignBodies)
+{
+    SolveRequest q{};
+    ASSERT_EQ(vpost(R"({"time":"20261130T200000Z"})", q), SolvePost::Start);
+    EXPECT_EQ(q.exp, 0);
+    EXPECT_EQ(q.gain, 0);
+    EXPECT_FALSE(q.lease);
+    ASSERT_EQ(vpost(R"({})", q), SolvePost::Start);
+    ASSERT_EQ(vpost(R"({"exp":3,"gain":0,"lease":true})", q), SolvePost::Start);
+    EXPECT_DOUBLE_EQ(q.exp, 3);
+    EXPECT_EQ(q.gain, 0);
+    EXPECT_TRUE(q.lease);
+    EXPECT_EQ(vpost(R"({"exp":0})", q), SolvePost::BadRequest);   // a typed exposure stays in range
+    EXPECT_EQ(vpost(R"({"gain":-1})", q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"lease":1})", q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"stop":true,"lease":true})", q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"sync":true,"lease":true})", q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"alt":true,"run":1,"lease":true})", q), SolvePost::BadRequest);
+    const char *site = R"("lat":41,"lon":29,"time":"20261130T200000Z")";
+    auto body = [&](const char *head) { return std::string("{") + head + site + "}"; };
+    ASSERT_EQ(vpost(body(R"("polar":true,"auto":true,"align":true,"lease":true,)").c_str(), q), SolvePost::Align);
+    EXPECT_TRUE(q.lease);
+    EXPECT_EQ(q.exp, 0);
+    EXPECT_DOUBLE_EQ(q.angle, 60);
+    ASSERT_EQ(vpost(body(R"("polar":true,"auto":true,"exp":2,"gain":8,)").c_str(), q), SolvePost::PolarAuto);
+    EXPECT_EQ(vpost(body(R"("polar":true,"align":true,)").c_str(), q), SolvePost::BadRequest);  // align needs auto
+    EXPECT_EQ(vpost(body(R"("polar":true,"auto":true,"align":false,)").c_str(), q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"align":true,"auto":true})", q), SolvePost::BadRequest);  // not polar
+    EXPECT_EQ(vpost(R"({"source":"session","align":true})", q), SolvePost::BadRequest);
+    // "since": the page's interventions snapshot, align only.
+    ASSERT_EQ(vpost(body(R"("polar":true,"auto":true,"align":true,"since":7,)").c_str(), q), SolvePost::Align);
+    EXPECT_TRUE(q.hasSince);
+    EXPECT_EQ(q.since, 7);
+    ASSERT_EQ(vpost(body(R"("polar":true,"auto":true,"align":true,)").c_str(), q), SolvePost::Align);
+    EXPECT_FALSE(q.hasSince);
+    EXPECT_EQ(vpost(body(R"("polar":true,"auto":true,"since":7,)").c_str(), q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(body(R"("polar":true,"auto":true,"align":true,"since":-1,)").c_str(), q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"exp":2,"since":3})", q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"sync":true,"since":3})", q), SolvePost::BadRequest);
+}
+
+// The automatic run's gate before each of its own moves: a fresh :XU# must say Tracking, no client moved meanwhile.
+TEST(AlignGate, TrackingAndNoInterventionBeforeEveryMove)
+{
+    EXPECT_EQ(alignMoveGate(true, 1, false), nullptr);
+    EXPECT_STREQ(alignMoveGate(true, 0, false), "trackoff");  // the LCD's STOP (tracking off)
+    EXPECT_STREQ(alignMoveGate(true, 3, false), "busy");
+    EXPECT_STREQ(alignMoveGate(true, 5, false), "busy");
+    EXPECT_STREQ(alignMoveGate(false, 1, false), "nomount");
+    EXPECT_STREQ(alignMoveGate(true, 1, true), "moved");      // a client's move or STOP comes first
+    EXPECT_STREQ(alignMoveGate(false, 0, true), "moved");
+}
+
+TEST(AutoExposureTest, RaisesOnFewStarsLowersOnClippingAndStops)
+{
+    // Both Auto: 2 s x8, few stars: the exposure doubles to its cap, then the gain; four frames at most.
+    AutoExposure a{2, 8, true, true};
+    EXPECT_EQ(autoExposureNext(a, 3, 0), AutoExpStep::Again);
+    EXPECT_DOUBLE_EQ(a.exp, 4);
+    EXPECT_EQ(autoExposureNext(a, 6, 0), AutoExpStep::Again);
+    EXPECT_DOUBLE_EQ(a.exp, 8);
+    EXPECT_EQ(autoExposureNext(a, 9, 0), AutoExpStep::Again);
+    EXPECT_DOUBLE_EQ(a.exp, 10);  // kAutoExpMax
+    EXPECT_EQ(autoExposureNext(a, 9, 0), AutoExpStep::Use);  // the fourth frame: no more tries
+    // Enough stars at once: used.
+    AutoExposure b{2, 8, true, true};
+    EXPECT_EQ(autoExposureNext(b, 25, 0), AutoExpStep::Use);
+    EXPECT_DOUBLE_EQ(b.exp, 2);
+    // Clipping halves the exposure and caps it there: few stars then raise the gain instead of the exposure.
+    AutoExposure c{2, 4, true, true};
+    EXPECT_EQ(autoExposureNext(c, 40, 5), AutoExpStep::Again);
+    EXPECT_DOUBLE_EQ(c.exp, 1);
+    EXPECT_EQ(autoExposureNext(c, 4, 0), AutoExpStep::Again);
+    EXPECT_DOUBLE_EQ(c.exp, 1);  // never back above half of the 2 s that clipped
+    EXPECT_EQ(c.gain, 8);
+    // At the lowest exposure the gain comes down; at gain 1 it is used as it is.
+    AutoExposure d{0.25, 2, true, true};
+    EXPECT_EQ(autoExposureNext(d, 0, 30), AutoExpStep::Again);
+    EXPECT_EQ(d.gain, 1);
+    EXPECT_EQ(autoExposureNext(d, 0, 30), AutoExpStep::Use);
+    // A typed exposure: only the gain moves; both typed: the first frame is used.
+    AutoExposure e{5, 4, false, true};
+    EXPECT_EQ(autoExposureNext(e, 2, 0), AutoExpStep::Again);
+    EXPECT_DOUBLE_EQ(e.exp, 5);
+    EXPECT_EQ(e.gain, 8);
+    EXPECT_EQ(autoExposureNext(e, 2, 0), AutoExpStep::Again);
+    EXPECT_EQ(e.gain, 16);
+    EXPECT_EQ(autoExposureNext(e, 2, 0), AutoExpStep::Use);  // the gain at 16 and the exposure typed
+    AutoExposure f{5, 4, false, false};
+    EXPECT_EQ(autoExposureNext(f, 0, 50), AutoExpStep::Use);
+}
+
+TEST(LeaseTest, ExpiresOnlyWhenOnAndAcrossTheWrap)
+{
+    RunLease l;
+    EXPECT_FALSE(l.expired(100000, 15000));  // off
+    l.start(true, 1000);
+    EXPECT_FALSE(l.expired(16000, 15000));
+    EXPECT_TRUE(l.expired(16001, 15000));
+    l.renew(16000);
+    EXPECT_FALSE(l.expired(31000, 15000));
+    l.start(true, 0xFFFFF000u);  // millis() wraps 4 s later
+    EXPECT_FALSE(l.expired(0x00002000u, 15000));  // 8 s
+    EXPECT_TRUE(l.expired(0x00004000u, 15000));   // 20 s
+    l.end();
+    EXPECT_FALSE(l.expired(0x00004000u, 15000));
+    l.start(false, 0);
+    EXPECT_FALSE(l.expired(999999, 15000));
 }
 
 TEST(SolveApi, StatusJson)
@@ -866,6 +980,73 @@ TEST(SolveApi, StatusJson)
     ASSERT_TRUE(solveStatusJson(s, out, sizeof(out)));
     EXPECT_STREQ(out, R"({"state":"failed","error":"nomatch","stars":31,"sync":"ok"})");
     EXPECT_FALSE(solveStatusJson(s, out, 20));
+    // v0.20: the exposure used, the automatic alignment's steps, where it failed and the home shifts.
+    s.exp   = 4;
+    s.gain  = 8;
+    s.polar = true;
+    s.polarStep = 9;
+    s.state     = SolveState::Moving;
+    s.error     = nullptr;
+    ASSERT_TRUE(solveStatusJson(s, out, sizeof(out)));
+    EXPECT_STREQ(out, R"({"state":"moving","stars":31,"exp":4.00,"gain":8,"sync":"ok","polar":"decturn",)"
+                      R"("polarAlt":-9999.9,"polarAz":-9999.9,"polarAngle":-90.0,"polarRun":4294967295,"altDone":true,)"
+                      R"("azDone":true,"polarRound":5,"polarRounds":5})");
+    s.state     = SolveState::Failed;
+    s.error     = "homeside";
+    s.polarStep = 5;
+    s.failStep  = 10;
+    ASSERT_TRUE(solveStatusJson(s, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"("polar":"failed")"), nullptr);
+    EXPECT_NE(std::strstr(out, R"("polarAt":"homesolve")"), nullptr);
+    s.state     = SolveState::Done;
+    s.error     = nullptr;
+    s.failStep  = 0;
+    s.polarStep = 4;
+    s.homeFixed = true;
+    s.homeRa    = 118;
+    s.homeDec   = -34;
+    ASSERT_TRUE(solveStatusJson(s, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"("homeRa":118,"homeDec":-34})"), nullptr);
+    s.iv = 42;  // the interventions count, for the align POST's "since"
+    ASSERT_TRUE(solveStatusJson(s, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"("homeDec":-34,"iv":42})"), nullptr);
+    s.iv = 0;
+    for (int k = 8; k <= 11; ++k)
+    {
+        s.polarStep = k;
+        ASSERT_TRUE(solveStatusJson(s, out, sizeof(out)));
+        EXPECT_EQ(std::strstr(out, R"("polar":"none")"), nullptr) << k;
+    }
+    // The longest body with every v0.20 field fits the GET buffer (hw/Solve getSolve: 700).
+    char big[700];
+    s.solved = s.hasMount = true;
+    s.state  = SolveState::Failed;
+    s.error  = "diverging";
+    s.sync   = SyncState::Failed;
+    s.syncError = "homerefused";
+    s.now    = {359.99999, -89.99999};
+    s.rot    = 359.99;
+    s.dRa = s.dDec = -9999.99;
+    s.polarAlt = s.polarAz = -9999.9;
+    s.exp      = 10;
+    s.gain     = 16;
+    s.failStep = 10;
+    s.homeRa = s.homeDec = -9999;
+    s.iv     = 4294967295u;
+    ASSERT_TRUE(solveStatusJson(s, big, sizeof(big)));
+}
+
+TEST(SolveApi, HomeFixShifts)
+{
+    double ra = 0, dec = 0;
+    ASSERT_TRUE(homeFixShifts("1,118,-34#", 10, ra, dec));
+    EXPECT_DOUBLE_EQ(ra, 118);
+    EXPECT_DOUBLE_EQ(dec, -34);
+    ASSERT_TRUE(homeFixShifts("1,0,0#", 6, ra, dec));
+    EXPECT_FALSE(homeFixShifts("3,412,-35#", 10, ra, dec));  // refused: no shifts taken
+    EXPECT_FALSE(homeFixShifts("1,12#", 5, ra, dec));
+    EXPECT_FALSE(homeFixShifts("1,a,3#", 6, ra, dec));
+    EXPECT_FALSE(homeFixShifts("", 0, ra, dec));
 }
 
 // ---------------------------------------------------------------- the solver's LX200 commands
@@ -1113,6 +1294,42 @@ TEST(PolarAz, ParsesTheMotorsAndTheClockFromXu)
     EXPECT_FALSE(lxParseXuMotors("1,1,1,0,0,0,0,000", 17, x));
 }
 
+// :XU field 14 (v0.20 Drive): how many AZ/ALT moves its software limit refused, 0..9 wrapping. :MAL/:MAZ are silent, so the
+// Link compares the field before and after its move; an older Drive sends none (-1: it cannot tell).
+TEST(PolarLimit, RefusedCountFromXuAndTheRefusalsOfAMove)
+{
+    XuMotors x{};
+    const char *a = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7#";
+    ASSERT_TRUE(lxParseXuMotors(a, std::strlen(a), x));
+    EXPECT_EQ(x.refused, 7);
+    const char *b = "1,1,1,0,0,0,0,00000,11111,0,0,0,0#";  // a v0.19 Drive: 13 fields
+    ASSERT_TRUE(lxParseXuMotors(b, std::strlen(b), x));
+    EXPECT_EQ(x.refused, -1);
+    const char *c = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,x#";  // garbage: unknown, not a refusal
+    ASSERT_TRUE(lxParseXuMotors(c, std::strlen(c), x));
+    EXPECT_EQ(x.refused, -1);
+    const char *d = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,0,0,0#";  // a 17-field reply: fields still to come
+    ASSERT_TRUE(lxParseXuMotors(d, std::strlen(d), x));
+    EXPECT_EQ(x.refused, 7);
+    EXPECT_EQ(lxLimitRefusals(3, 3), 0);
+    EXPECT_EQ(lxLimitRefusals(3, 4), 1);
+    EXPECT_EQ(lxLimitRefusals(3, 5), 2);   // :MAL and :MAZ both refused
+    EXPECT_EQ(lxLimitRefusals(9, 1), 2);   // the count wrapped
+    EXPECT_EQ(lxLimitRefusals(-1, 4), -1); // a Drive that does not send it
+    EXPECT_EQ(lxLimitRefusals(4, -1), -1);
+}
+
+// Any refusal in the window ends the run "altazlimit". The count is global (another client's refusal counts too), so it
+// never says "nothing moved": the result stays used and the user solves again.
+TEST(PolarLimit, AMoveRefusedByTheLimit)
+{
+    EXPECT_EQ(altAzLimitVerdict(0), nullptr);                   // nothing refused
+    EXPECT_EQ(altAzLimitVerdict(-1), nullptr);                  // an older Drive: unknown, as before
+    EXPECT_STREQ(altAzLimitVerdict(1), "altazlimit");
+    EXPECT_STREQ(altAzLimitVerdict(2), "altazlimit");
+    EXPECT_STREQ(altAzLimitVerdict(lxLimitRefusals(9, 1)), "altazlimit");  // through the wrap
+}
+
 // Before every :MAL/:MAZ: a client's move since the snapshot, a missing motor, the mount's state.
 TEST(PolarMove, GateBeforeEveryMove)
 {
@@ -1271,4 +1488,39 @@ TEST(SolveApi, HomeFromSolve)
     EXPECT_STREQ(homeFixVerdict("", 0), "nohome");  // a Drive before v0.19: no reply
     EXPECT_STREQ(homeFixVerdict("#", 1), "nohome");
     EXPECT_STREQ(homeFixVerdict("9,0,0#", 6), "nohome");
+}
+
+// :XU fields 15-17 (v0.20 Drive): home per axis, site, the setup lock (0 ready, c date/time, s site, h home). A shorter
+// reply (a v0.19 Drive) has no lock info: lock stays '\0' and nothing is refused for it.
+TEST(PolarLock, SetupLockFromXuAndItsVerdict)
+{
+    XuMotors x{};
+    const char *a = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,1,0#";
+    ASSERT_TRUE(lxParseXuMotors(a, std::strlen(a), x));
+    EXPECT_EQ(x.refused, 7);
+    EXPECT_EQ(x.lock, '0');
+    EXPECT_EQ(lxLockVerdict(x.lock), nullptr);
+    const char *b = "0,1,1,0,0,0,0,00000,11111,0,0,0,0,0,10111,1,h#";
+    ASSERT_TRUE(lxParseXuMotors(b, std::strlen(b), x));
+    EXPECT_EQ(x.lock, 'h');
+    EXPECT_STREQ(lxLockVerdict(x.lock), "lockhome");
+    EXPECT_STREQ(lxLockVerdict('s'), "locksite");
+    EXPECT_STREQ(lxLockVerdict('c'), "noclock");  // the existing token (the ALT/AZ gate's)
+    EXPECT_EQ(lxLockVerdict('x'), nullptr);  // unknown: no refusal of its own
+    const char *c = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7#";  // v0.19: 14 fields
+    x = XuMotors{};
+    ASSERT_TRUE(lxParseXuMotors(c, std::strlen(c), x));
+    EXPECT_EQ(x.refused, 7);
+    EXPECT_EQ(x.lock, '\0');
+    EXPECT_EQ(lxLockVerdict(x.lock), nullptr);
+    const char *d = "1,1,1,0,0,0,0,00000,11111,0,0,0#";  // 12 fields
+    ASSERT_TRUE(lxParseXuMotors(d, std::strlen(d), x));
+    EXPECT_EQ(x.refused, -1);
+    EXPECT_EQ(x.lock, '\0');
+    const char *e = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,1,h,9,9#";  // later fields still to come
+    ASSERT_TRUE(lxParseXuMotors(e, std::strlen(e), x));
+    EXPECT_EQ(x.lock, 'h');
+    const char *f = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,1,hh#";  // not one character: no lock info
+    ASSERT_TRUE(lxParseXuMotors(f, std::strlen(f), x));
+    EXPECT_EQ(x.lock, '\0');
 }

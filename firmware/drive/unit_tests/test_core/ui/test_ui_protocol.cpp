@@ -56,16 +56,16 @@ bool cleanLabel(const char *s)  // a label sits between '|'s ("Dil/Lang" is fine
 TEST(UiProtocolTest, StateFieldsInOrder)
 {
     MountSnapshot m = base();  // Tracking, date and time set, nothing fitted beyond RA and DEC
-    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,0,0,11---,1,0", state(m));
     m.synced = true;
     m.rebooted = true;
     m.hasAz = m.hasAlt = m.hasFocus = true;
     m.state = MountState::Parked;
-    EXPECT_EQ("6,1,1,1,1,1,0,00000,11111,1,45296,-163800,0", state(m, true, 45296, -163800, true));
+    EXPECT_EQ("6,1,1,1,1,1,0,00000,11111,1,45296,-163800,0,0,11111,1,0", state(m, true, 45296, -163800, true));
     m.dateSet = false;
     m.timeSet = false;
     m.state = MountState::Idle;
-    EXPECT_EQ("0,0,0,1,1,0,0,00000,11111,0,0,0,0", state(m, false, 45296, -163800));  // no target: zeros
+    EXPECT_EQ("0,0,0,1,1,0,0,00000,11111,0,0,0,0,0,11111,1,c", state(m, false, 45296, -163800));  // no target: zeros
 }
 
 // Field 13 (v0.18): a settings change still waits for the flash write. Appended, so a 12-field reader still parses.
@@ -73,7 +73,16 @@ TEST(UiProtocolTest, StateUnsavedField)
 {
     MountSnapshot m = base();
     m.unsaved = true;
-    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,1", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,1,0,11---,1,0", state(m));
+}
+
+// Field 14 (v0.20): how many AZ/ALT moves the software limit refused, a count 0..9 that wraps. A client compares two reads
+// (the Link: the polar loop's :MAL/:MAZ are silent, so this is how it learns a correction was refused). Appended.
+TEST(UiProtocolTest, StateLimitRefusedField)
+{
+    MountSnapshot m = base();
+    m.limitRefused = 3;
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,0,3,11---,1,0", state(m));
 }
 
 TEST(UiProtocolTest, StateAxisFaults)
@@ -81,12 +90,76 @@ TEST(UiProtocolTest, StateAxisFaults)
     MountSnapshot m = base();
     m.hasAz = m.hasAlt = m.hasFocus = true;
     m.faultCode = 1;
-    EXPECT_EQ("1,1,1,0,0,0,1,10000,11111,0,0,0,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,1,10000,11111,0,0,0,0,0,11111,1,0", state(m));
     m.faultCode = 2;
-    EXPECT_EQ("1,1,1,0,0,0,2,01000,11111,0,0,0,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,2,01000,11111,0,0,0,0,0,11111,1,0", state(m));
     m.faultCode = 3;  // another driver: which one is in its own flag (axis ids 2 AZ, 3 Focus, 4 ALT)
     m.azFault = m.focusFault = m.altFault = true;
-    EXPECT_EQ("1,1,1,0,0,0,3,00111,11111,0,0,0,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,3,00111,11111,0,0,0,0,0,11111,1,0", state(m));
+}
+
+// Fields 15-17 (v0.20): home set since boot per axis (axis-id order, '-' = not counted: not fitted), the site set since
+// boot, and the setup lock: 0 ready, else the first missing of c (date/time), s (site), h (home). Appended.
+TEST(UiProtocolTest, StateHomeSiteLockFields)
+{
+    MountSnapshot m = base();
+    m.hasAz = m.hasAlt = m.hasFocus = true;
+    m.homeSet = 0x01 | 0x04;  // RA and AZ
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,10100,1,h", state(m));
+    m.hasFocus = false;  // the Link's focus not reported: not counted
+    m.homeSet = 0x1F & ~0x08;
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11101,0,0,0,0,0,111-1,1,0", state(m));
+    m.siteSet = false;
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11101,0,0,0,0,0,111-1,0,s", state(m));
+    m.dateSet = false;
+    EXPECT_EQ("1,0,1,0,0,0,0,00000,11101,0,0,0,0,0,111-1,0,c", state(m));
+}
+
+// One rule for the LCD and LX200: clock, then site, then home; home counts every fitted axis (Focus while it is shown).
+TEST(UiProtocolTest, SetupLockOrderAndCountedAxes)
+{
+    using core::SetupLock;
+    MountSnapshot m = base();  // RA and DEC only
+    m.homeSet = 0x03;
+    EXPECT_TRUE(core::homeReady(m));
+    EXPECT_EQ(SetupLock::None, core::setupLock(m));
+    m.hasFocus = true;  // the Link reports its focus (:XNF within 5 s): Focus counts
+    EXPECT_FALSE(core::homeReady(m));
+    EXPECT_EQ(SetupLock::Home, core::setupLock(m));
+    m.homeSet |= 0x08;
+    EXPECT_TRUE(core::homeReady(m));
+    m.hasAz = m.hasAlt = true;
+    EXPECT_EQ(SetupLock::Home, core::setupLock(m));
+    m.homeSet = 0x1F;
+    EXPECT_EQ(SetupLock::None, core::setupLock(m));
+    m.homeSet = 0x1E;  // RA missing
+    EXPECT_EQ(SetupLock::Home, core::setupLock(m));
+    m.siteSet = false;
+    EXPECT_EQ(SetupLock::Site, core::setupLock(m));
+    m.timeSet = false;
+    EXPECT_EQ(SetupLock::Clock, core::setupLock(m));
+    m = base();
+    m.dateSet = false;
+    EXPECT_EQ(SetupLock::Clock, core::setupLock(m));
+}
+
+// :XHP: idle only (as the LCD's Set home), a fitted axis; -1 = all axes.
+TEST(UiProtocolTest, SetHomeAllowed)
+{
+    MountSnapshot m = base();
+    EXPECT_FALSE(core::setHomeAllowed(m, 0));  // tracking
+    m.state = MountState::Idle;
+    EXPECT_TRUE(core::setHomeAllowed(m, 0));
+    EXPECT_TRUE(core::setHomeAllowed(m, 1));
+    EXPECT_TRUE(core::setHomeAllowed(m, -1));
+    EXPECT_FALSE(core::setHomeAllowed(m, 2));  // AZ not fitted
+    EXPECT_FALSE(core::setHomeAllowed(m, 3));  // no focus shown
+    m.hasFocus = true;
+    EXPECT_TRUE(core::setHomeAllowed(m, 3));
+    EXPECT_FALSE(core::setHomeAllowed(m, 5));
+    EXPECT_FALSE(core::setHomeAllowed(m, -2));
+    m.state = MountState::Jogging;
+    EXPECT_FALSE(core::setHomeAllowed(m, -1));
 }
 
 TEST(UiProtocolTest, StateWorstCaseFits)
@@ -111,7 +184,7 @@ TEST(UiProtocolTest, SettingRowsExact)
     EXPECT_EQ("1,I,-10,30,0,0,S,minalt,deg|Min alt|Min yukseklik|||0", settingRow(1, s));
     EXPECT_EQ("2,B,0,1,1,1,S,beep,|Beep|Bip|Off/On|Kapali/Acik|0", settingRow(2, s));
     EXPECT_EQ("3,E,0,4,0,0,S,supply,|Supply|Besleme|Auto/12 V/15 V/20 V/24 V|Otomatik/12 V/15 V/20 V/24 V|0", settingRow(3, s));
-    EXPECT_EQ("4,E,0,2,1,1,N,ownwifi,|Own WiFi|Kendi WiFi|Auto/On/Off|Otomatik/Acik/Kapali|0", settingRow(4, s));
+    EXPECT_EQ("4,E,0,2,0,0,N,ownwifi,|Own WiFi|Kendi WiFi|Auto/On/Off|Otomatik/Acik/Kapali|0", settingRow(4, s));
     // Retired (the MPU-6050 level): key, range and value kept, no label, group L
     EXPECT_EQ("5,I,-2000,2000,0,0,L,lvlalt,deg|||||2", settingRow(5, s));
     EXPECT_EQ("6,I,-1800,1800,0,0,L,lvlra,deg|||||1", settingRow(6, s));
@@ -205,6 +278,16 @@ TEST(UiProtocolTest, GotoVerdictMatchesTheLcdCheck)
     m = base();
     m.state = MountState::Fault;
     EXPECT_EQ(GotoVerdict::Fault, core::gotoVerdict(m, ra, dec, 0));
+    m = base();  // v0.20: the site and home since boot too, after the clock
+    m.siteSet = false;
+    EXPECT_EQ(GotoVerdict::NoSite, core::gotoVerdict(m, ra, dec, 0));
+    m.timeSet = false;
+    EXPECT_EQ(GotoVerdict::NoClock, core::gotoVerdict(m, ra, dec, 0));
+    m = base();
+    m.homeSet = 0x01;
+    EXPECT_EQ(GotoVerdict::NoHome, core::gotoVerdict(m, ra, dec, 0));
+    m.faultCode = 1;
+    EXPECT_EQ(GotoVerdict::Fault, core::gotoVerdict(m, ra, dec, 0));
 }
 
 // ---------------- :XCS through the controller ----------------
@@ -261,7 +344,7 @@ TEST(UiProtocolTest, ApplySupplyAsTheLcdDoes)
     EXPECT_EQ(0, s.ui.settings().get(SettingId::Supply));
 }
 
-TEST(UiProtocolTest, NoteTargetFeedsSyncOnTarget)
+TEST(UiProtocolTest, NoteTargetIsTheLastTarget)
 {
     Ui u;
     u.m.hasTarget = false;
@@ -282,7 +365,7 @@ TEST(UiProtocolTest, PolarAltRowIsReadOnly)
     u.m.latArcSec = -(33 * 3600 + 3 * 60);  // 33 03' S: 33.05 -> 33.1
     u.tick();
     u.click();  // menu
-    u.turn(3);
+    u.turn(4);
     u.click();  // Settings
     u.click();  // Setup
     EXPECT_TRUE(u.drew((std::string("Polar alt") + std::string(19 - 9 - 5, ' ') + "33.1" + kDeg).c_str()));

@@ -40,6 +40,8 @@ size_t lxBuildHomeFix(double raDeg, double decDeg, char *out, size_t cap);
 // 5 deg), "homeside" (DEC turned the other way from home, or a southern site), "hometrack" (the mount does not track),
 // "nohome" (no or another reply: a Drive before v0.19).
 const char *homeFixVerdict(const char *reply, size_t n);
+// A taken one's shifts: "1,<raShift>,<decShift>#" -> axis arc-minutes. False for any other reply.
+bool homeFixShifts(const char *reply, size_t n, double &raArcmin, double &decArcmin);
 // :XCA0# "r,1,1422.2,2|..." -> slew microsteps per degree of RA (non-zero), false when unknown.
 bool lxParseStepsPerDeg(const char *reply, size_t n, double &stepsPerDeg);
 // :XU# "<state>,..." -> the state field (0 idle .. 7 fault), false when malformed.
@@ -85,14 +87,30 @@ size_t lxBuildMaz(double polarAzArcmin, double latDeg, double maxArcmin, char *o
 // :XU# "<state>,<date>,<time>,...,<fault>,<axisFaults>,<fitted>,..." -> the state, whether the AZ and ALT motors are
 // usable (fitted and no driver fault: axis-id order RA, DEC, AZ, Focus, ALT) and whether date and time are set. False
 // when malformed or too short (a Drive without the LCD UI answers "#").
+// refused: field 14, how many AZ/ALT moves the Drive's software limit refused (0..9 wrapping; -1: an older Drive sends none).
+// lock: field 17, the Drive's setup lock (v0.20): '0' ready, 'c' date/time, 's' site, 'h' home; '\0' = none sent (an older
+// Drive): no lock info, never a refusal.
 struct XuMotors
 {
     int state;
     bool azOk;
     bool altOk;
     bool clock;
+    int refused = -1;
+    char lock   = '\0';
 };
 bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out);
+// The setup lock's error token: "noclock" (as altAzGate), "locksite", "lockhome", nullptr for '0', '\0' (no info) or anything else.
+// The polar loop and Set home from solve / Sync refuse to start with it (the Drive would refuse their commands anyway).
+const char *lxLockVerdict(char lock);
+// The refusals between two reads of :XU# field 14 (the wrap included), -1 when either is unknown. :MAL and :MAZ get no
+// reply, so this is the only way to learn the Drive's limit refused one.
+int lxLimitRefusals(int before, int after);
+// A move that saw `refused` refusals (lxLimitRefusals): "altazlimit" when any (the run ends: the correction would pass
+// the mount's AZ/ALT limit), nullptr otherwise or when unknown (< 0). The count is the Drive's, global (any client's), so
+// it says that a refusal happened, not which command it was: never read "nothing moved" from it.
+// (The token is not "limit": that is the RA turn's, hw/Solve turnRa.)
+const char *altAzLimitVerdict(int refused);
 // :XGL# "HHMMSS#" (the Drive's local sidereal time) -> degrees. False when malformed.
 bool lxParseCompactHms(const char *reply, size_t n, double &deg);
 
@@ -111,6 +129,11 @@ struct AltAzAsk
     bool clock;
 };
 const char *altAzGate(const XuMotors &xu, const AltAzAsk &ask, bool moved);
+// The automatic run's gate before each of its own moves (the first RA turn, both Go homes, the DEC turn) and before
+// :XHS, from a fresh :XU# (read false: no reply): nullptr = go, else "moved" (a client's move or STOP since the run
+// began), "nomount" (no reply), "trackoff" (idle: the LCD's STOP, which the Link sees only as tracking off, or tracking
+// turned off), "busy" (any other state). The mount must track: every step of the run keeps tracking on.
+const char *alignMoveGate(bool read, int state, bool moved);
 // The wait after a move the Link started (:XU# state 3 while the motors run), one :XU# read at a time (read false: no
 // reply). Done once the state from before the move (-1: idle or tracking) reads twice after 1.5 s; Stopped when it
 // went from tracking to idle, read twice in a row (the LCD's STOP; from idle it cannot be told from the end); Timeout
@@ -298,6 +321,27 @@ enum class PolarLoopStep : uint8_t
 };
 PolarLoopStep polarLoopNext(PolarLoop &s, PolarError e, double targetArcmin, int maxRounds);
 
+// ---- Auto exposure (a solve without "exp" or "gain"; cfg::kAutoExp...) ----
+// One frame's verdict: Again with the next exposure/gain to try, or Use (this frame is the one to solve). Clipped (more
+// than kAutoExpSatPct % of the pixels): the exposure halves (not under kAutoExpMin), else the gain; the exposure never goes
+// back above half of one that clipped. Too few stars (under kAutoExpStars): the exposure doubles (up to kAutoExpMax, or
+// that ceiling), else the gain (up to 16). Only the auto ones change; Use once neither can, or after kAutoExpTries frames.
+struct AutoExposure
+{
+    double exp;
+    int gain;
+    bool autoExp;
+    bool autoGain;
+    int tries   = 0;   // frames judged so far
+    double ceil = 0;   // the exposure may not exceed this (0: kAutoExpMax)
+};
+enum class AutoExpStep : uint8_t
+{
+    Use,
+    Again,
+};
+AutoExpStep autoExposureNext(AutoExposure &a, int stars, double satPct);
+
 // ---- /api/cam/solve bodies ----
 constexpr double kSolveRadiusMax  = 10;  // deg
 constexpr double kSolveRadiusMin  = 0.5;
@@ -310,6 +354,7 @@ enum class SolvePost
     Polar,       // polar alignment: solve, turn RA by angle, solve again
     PolarAgain,  // polar alignment: one more solve, the axis follows the knobs
     PolarAuto,   // polar alignment, then Correct ALT + AZ and refresh until good enough (the automatic loop)
+    Align,       // the automatic alignment: PolarAuto, then Go home, DEC off the pole, solve, :XHS, Go home
     Alt,         // Correct ALT by the polar result "run"
     Az,          // Correct AZ by the polar result "run"
     Sync,
@@ -318,8 +363,8 @@ enum class SolvePost
 };
 struct SolveRequest
 {
-    double exp;        // s
-    int gain;
+    double exp;        // s; 0 = Auto (no "exp": core autoExposureNext)
+    int gain;          // 1..16; 0 = Auto (no "gain", or 0)
     double radius;     // deg
     bool hasHint;      // ra/dec given (JNow, deg): used instead of the mount's position
     double ra;
@@ -331,12 +376,16 @@ struct SolveRequest
     double lon;        // east positive
     long run;          // alt / az: the polar result (SolveStatus polarRun) the phone saw
     bool home;         // sync: set home from the solve (:XHS) instead of a Sync
+    bool lease;        // the run ends when its status is not read for cfg::kRunLeaseMs (core/Lease)
+    bool hasSince;     // align: "since", the page's snapshot of the status "iv" before its autofocus
+    long since;
 };
 // {"exp":2,"gain":4,"radius":5,"time":"...","ra":..,"dec":..} (gain, radius, time, ra+dec optional);
 // {"source":"session",...radius/time/ra/dec}; {"polar":true,"exp":..,"lat":..,"lon":..,"time":..,"angle":60,...};
 // {"polar":true,"refresh":true,"exp":..,...}; {"polar":true,"auto":true,"exp":..,... as polar}; {"alt":true,"run":n};
-// {"az":true,"run":n}; {"sync":true} (with "home":true: set home from the solve); {"stop":true}. Anything else:
-// BadRequest.
+// {"az":true,"run":n}; {"sync":true} (with "home":true: set home from the solve); {"stop":true};
+// {"polar":true,"auto":true,"align":true,... as polar} the automatic alignment. "exp" and "gain" are optional (absent:
+// Auto); "lease":true on any run that exposes. Anything else: BadRequest.
 SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, SolveRequest &out);
 
 enum class SolveState : uint8_t
@@ -376,7 +425,9 @@ struct SolveStatus
     const char *syncError;  // nullptr or a token ("moved", "nomount") when sync is Failed
     bool polar;         // polar fields follow
     int polarStep;      // 0 none, 1 first frame, 2 moving, 3 second frame, 4 done, 5 failed, 6 refreshing,
-                        // 7 correcting (the automatic loop's ALT/AZ move)
+                        // 7 correcting (the automatic loop's ALT/AZ move); the automatic alignment after the loop:
+                        // 8 homing (Go home), 9 decturn (DEC off the pole), 10 homesolve, 11 return (Go home)
+    int failStep;       // the step a failed polar run was in ("polarAt"), 0 none
     bool polarKnown;
     double polarAlt;    // arcmin
     double polarAz;
@@ -386,6 +437,13 @@ struct SolveStatus
     bool azDone;        // Correct AZ sent for this polarRun
     int autoRound;      // the automatic loop: the correction in progress (0: the first measurement)
     int autoRounds;     // its most corrections; 0 = not the automatic loop (no round fields)
+    double exp;         // the last frame's exposure, s ("exp"); 0 = none yet (no field)
+    int gain;           // and gain ("gain")
+    bool homeFixed;     // the automatic alignment's :XHS was taken: "homeRa"/"homeDec", the shifts in axis arcmin
+    double homeRa;
+    double homeDec;
+    uint32_t iv;        // Arbiter::interventions (client STOPs and moves) now ("iv", only when non-zero); the page
+                        // sends it back as the align POST's "since"
 };
 bool solveStatusJson(const SolveStatus &s, char *out, size_t cap);
 }  // namespace bridge

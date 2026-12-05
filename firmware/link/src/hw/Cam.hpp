@@ -35,4 +35,9 @@ esp_err_t postCapture(httpd_req_t *req);    // POST /api/cam/capture
 uint8_t *grabJpeg(size_t &len, uint32_t timeoutMs);
 bool ready();  // the camera is initialised (any task)
 void wake();   // any task: the camera task looks at its requests now (a queued session)
+// The USB console's `cam off` / `cam on` (network diagnosis; any task). Off: the camera task deinitialises the sensor
+// (state "failed", error "off") and nothing starts it again but requestOn() or POST /api/cam {"init":true}. Returns
+// nullptr when asked, else why not (a session, solve, autofocus, dark frames, guiding or capture runs; fixed text).
+const char *requestOff();
+void requestOn();  // the same as POST {"init":true}
 }  // namespace bridge::cam

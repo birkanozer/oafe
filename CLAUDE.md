@@ -113,8 +113,8 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   (`:Sr`/`:Sd`/`:MS`); the Drive does the GoTo and the tracking. A client disconnect stops only a jog or focus run that
   client was holding.
 - 2026-11-29 The phone astronomy is the project's own `app/astro.js` (Sun, Moon, planets); no astronomy-engine.
-- 2026-11-30 Phones link over WiFi only. Own WiFi (LCD Settings > Network, read by the Link over `:XNG`) defaults to On:
-  the Link's own access point stays up and it auto-joins the strongest saved network (-80 dBm or better) while nobody
+- 2026-11-30 Phones link over WiFi only. Own WiFi (LCD Settings > Network, read by the Link over `:XNG`) was On by default (Auto since 2026-12-04, below).
+  On: the Link's own access point stays up and it auto-joins the strongest saved network (-80 dBm or better) while nobody
   is on the access point, never searching or joining with a phone connected. Auto and Off stay selectable. Auto is
   hotspot first (changed 2026-12-03): saved networks at boot, the own access point only when none links within ~20 s;
   it keeps searching about once a minute (phone on it or not) and goes down once a saved network has held ~20 s with the
@@ -125,9 +125,9 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   eFuse anti-rollback (irreversible).
 - 2026-11-30 No microswitches; limits are software limits. No built-in object list on the Drive.
 - 2026-12-03 No level sensor (the MPU-6050 level of 2026-11-30 is removed): home is set at the OAE marks by eye
-  (Adjust > Set home), then refined by plate solving: Solve & Sync for RA/DEC, polar alignment (Correct ALT/AZ, the
-  automatic loop) for ALT/AZ, and Set home from solve (`:XHC`/`:XHS`, tracking on, northern sites, after polar
-  alignment) moves the RA/DEC home step position. Retired settings rows keep their id and store slot, never reused.
+  (Adjust > Set home), then refined by plate solving: Solve & Sync for RA/DEC, and the automatic alignment (Adjust > Align:
+  the Link's loop moves ALT/AZ, then its true-home stage, `:XHS`, tracking on, northern sites, after the polar loop, moves
+  the RA/DEC home step position; no separate buttons). Retired settings rows keep their id and store slot, never reused.
 - 2026-11-30 The phone page is phone-first: a bottom tab bar reaches every page and STOP is docked above it on all of them
   (above the iOS keyboard too).
 - 2026-11-30 Star data (Tycho-2 `stars.bin`, the alignment stars, the catalog) lives on the ESP32's SD card and in the phone
@@ -183,3 +183,17 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   (`bridge-firmware.bin`, `robin-<env>-firmware.bin`, `robin-<env>-full.bin`, `.sig`), signed-image prefixes
   `"oae-bridge "` and `"oafe-robin "`, NVS namespace `oae`, API paths (`/api/robin/...`) and JSON keys, LX200 commands,
   `oafe.local`, SD paths, code identifiers (`RobinFw`, `kBridgeVersion`, `OAFE_BRIDGE_VERSION`, `Configuration_bridge.hpp`).
+- 2026-12-04 Home is runtime only (per-axis flags, Focus counts only while shown); GoTo/track/sync wait for date/time,
+  site and home; Go home waits for home (`core::setupLock`, `:XU` fields 15-17).
+- 2026-12-04 Own WiFi defaults to Auto (was On); a stored choice is kept. A Link with no `:XNG` answer (no Drive)
+  still assumes On.
+- 2026-12-04 Boot: after the splash the LCD shows "Connecting to Link" until the first `:XNM` (15 s at most, any input
+  skips it; no Link: the old flow). The Link's `ClockSync` sets the Drive clock once per Drive boot, also after a Drive
+  reset with the Link up (date and time unset again after set), same guards.
+- 2026-12-05 RA + = the direction RA increases = east = `:Me`, on the phone pad, `:XCM`, the LCD Adjust page and the readouts
+  (the position rises while RA + runs; `core::raCounterSign` makes the hemisphere follow `:Me`). Every later surface that
+  moves RA follows it.
+- 2026-12-05 The phone Adjust page has Step · Hold · Align sub-tabs; Align (automatic alignment, solve and sync) moved in,
+  the bottom Align tab and Easy start are gone. The automatic alignment runs on the Link (`hw/Solve`), gated by `:XU#`
+  before every move and by a run lease renewed only by the starting phone; leaving the page for another one does not end
+  it (STOP is docked on every page), locking the phone, switching apps or closing the page does.

@@ -233,6 +233,12 @@ TEST(GuideTest, StopReasons)
     EXPECT_EQ(r(":MT1#"), "-");
     EXPECT_EQ(r(":F+#"), "-");
     EXPECT_EQ(r(":FM100#"), "-");
+    EXPECT_EQ(r(":XCM0,5,1#"), "moved");  // v0.20 move by angle: RA, DEC, AZ, ALT end guiding
+    EXPECT_EQ(r(":XCM4,-60,3#"), "moved");
+    EXPECT_EQ(r(":XCM3,500,2#"), "-");  // Focus by micrometres: the focuser, as :F...
+    EXPECT_EQ(r(":XCI0#"), "-");
+    EXPECT_EQ(r(":XCR2+1#"), "moved");  // an AZ/ALT hold run starts
+    EXPECT_EQ(r(":XSQ2#"), "-");
     EXPECT_EQ(r(":GX#"), "-");
     EXPECT_EQ(r(":Sr12:00:00#"), "-");
     EXPECT_EQ(r(":XSX0#"), "-");  // a zero speed only halts
@@ -906,7 +912,7 @@ TEST(GuideDrift, NoNudgeWhenOffCalibratingOrLost)
 }
 
 // 2' per nudge, 20' per Link boot: the total outlives a guiding restart; a nudge that moved nothing is refunded;
-// nomotor / noclock / nosite turn the correction off (guiding goes on); any other failure ends guiding (the move may
+// nomotor / noclock / nosite / altazlimit turn the correction off (guiding goes on); any other failure ends guiding (the move may
 // have happened: it stays counted).
 TEST(GuideDrift, NightTotalAndNudgeEnds)
 {
@@ -945,7 +951,7 @@ TEST(GuideDrift, NightTotalAndNudgeEnds)
     EXPECT_STREQ(g.driftState(), "budget");
     EXPECT_EQ(g.state(), GuideState::Guiding);
 
-    for (const char *off : {"nomotor", "noclock", "nosite"})
+    for (const char *off : {"nomotor", "noclock", "nosite", "altazlimit"})
     {
         s = driftSim(cal, 30 * 60 * kSidereal, 1.4f, 0.5f);  // a fresh sky for each guider
         Guider o;

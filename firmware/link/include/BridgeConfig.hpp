@@ -34,7 +34,11 @@ constexpr int32_t kFocusMaxSteps = OAFE_FOCUS_MAX_STEPS;  // position limit: mov
 constexpr int32_t kFocusStartPos = 50000;   // position on a fresh NVS (as OAT's focuser): room both ways until set zero
 constexpr uint32_t kFocusHoldMs  = 500;     // coils stay on this long after a move, then all four pins go low
 constexpr int32_t kFocusBacklashMax = 2000;  // focus backlash setting range 0..this half steps (0 = off, the default)
-constexpr uint32_t kXnFocusPollMs = 250;    // :XNF poll (focus position to the Robin, LCD focus moves back)
+// :XNF poll (focus position to the Robin, LCD focus moves back): kXnFocusPollMs while the motor moves, an autofocus run
+// is live or for kXnFocusBusyMs after a reply that carried an order (S, Z, a move); kXnFocusIdleMs otherwise.
+constexpr uint32_t kXnFocusPollMs = 250;
+constexpr uint32_t kXnFocusIdleMs = 1000;
+constexpr uint32_t kXnFocusBusyMs = 10000;
 constexpr uint32_t kXnFocusBackoffMs = 30000;  // this many unanswered :XNF in a row (Robin firmware without it)...
 constexpr uint8_t kXnFocusMisses     = 3;      // ...pause the poll kXnFocusBackoffMs
 
@@ -73,6 +77,12 @@ constexpr int kAfMaxSamples       = 41;
 constexpr uint32_t kAfSettleMs    = 300;    // after a move, before the frame request (vibration)
 constexpr uint8_t kAfDropFrames   = 2;      // frames the camera task drops before the one it hands over (may predate the stop)
 constexpr uint32_t kAfFrameTimeoutMs = 10000;  // one frame request, drops included
+// Auto sweep (POST without "range" or "step", core/Autofocus afAutoFill): the step two critical focus zones at the
+// telescope's focal ratio (4.88 x 0.55 um x N^2 each), kAfAutoSamples positions; without optics the fixed values.
+constexpr int kAfAutoSamples     = 15;
+constexpr int32_t kAfAutoMinStep = 4;
+constexpr int32_t kAfAutoRange   = 2000;  // no telescope or focus scale: the old page defaults
+constexpr int32_t kAfAutoStep    = 200;
 
 // ---- Autoguiding (hw/Guide, core/Guide) ----
 // Guide rate: the firmware's defaults (Configuration_adv.hpp RA_PULSE_MULTIPLIER 1.5, DEC_PULSE_MULTIPLIER 0.5) run RA
@@ -175,6 +185,23 @@ constexpr double kPolarAzMaxArcmin    = 120; // Correct AZ turns the AZ axis at 
 constexpr double kPolarLoopTargetArcmin = 3;
 constexpr int kPolarLoopRounds          = 5;
 constexpr uint32_t kSolveSessionAgeMs = 600000;  // "source":"session": a last frame older than this is refused ("noframe")
+// Auto exposure (a solve POST without "exp" or "gain", core/Solve autoExposureNext): from the last auto frame (first 2 s at
+// x8), up to kAutoExpTries frames: the exposure (then the gain) doubles while fewer than kAutoExpStars stars show and
+// halves while more than kAutoExpSatPct % of the pixels clip; never above half an exposure that clipped.
+constexpr double kAutoExpStart  = 2;
+constexpr int kAutoGainStart    = 8;
+constexpr double kAutoExpMin    = 0.25;  // s
+constexpr double kAutoExpMax    = 10;
+constexpr int kAutoExpStars     = 15;
+constexpr double kAutoExpSatPct = 1;     // as the session's "over" warning
+constexpr int kAutoExpTries     = 4;
+// The automatic alignment (POST {"polar":true,"auto":true,"align":true}): after the polar loop, Go home, DEC this far
+// off the pole (the Drive's :XHS wants 15-30 deg from home and the pole), a solve, :XHS, Go home.
+constexpr double kAlignDecTurnDeg = 20;
+constexpr uint32_t kAlignHomeMs   = 180000;  // a Go home must end within this
+// A run started with "lease":true (solve, autofocus) ends when no GET of its status came for this long: a phone that
+// locks or leaves the page stops watching, so its run stops (core/Lease).
+constexpr uint32_t kRunLeaseMs = 15000;
 
 // ---- microSD (SDMMC 1-bit; pins from the board file) ----
 constexpr int kSdCmdPin            = OAFE_SD_CMD_PIN;
@@ -196,6 +223,7 @@ constexpr const char *kApPassDefault = OAFE_AP_PASS_DEFAULT;  // own access poin
 constexpr const char *kHomeWifiSsid  = OAFE_HOME_WIFI_SSID;   // seeded once into the saved list ("" = none)
 constexpr const char *kHomeWifiPass  = OAFE_HOME_WIFI_PASS;
 constexpr uint8_t kApChannel         = OAFE_AP_CHANNEL;       // own access point channel, 1..13 (follows the hotspot's while joined)
+constexpr uint32_t kOwnWifiWaitMs   = 5000;          // at boot the own access point waits this long for the first :XNG# answer (none: On)
 constexpr uint32_t kStaTimeoutMs     = 20000;         // Own WiFi Auto: the access point starts after this long without the hotspot
 constexpr uint8_t kMaxSavedNets      = 5;             // saved phone hotspots; can grow (lowering it empties a longer stored list)
 constexpr uint32_t kJoinTimeoutMs    = 10000;         // one saved hotspot's join (association + DHCP) before the next is tried

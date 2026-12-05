@@ -7,13 +7,17 @@ Like the Link, /ws answers LX200 in text frames and pushes the subscribed topics
 (firmware/link/src/core/Push.hpp; MOCK_NOPUSH=1 in the environment: no pushes, the page's HTTP polls). A served tree
 with a headers.json ({path: [type, cache, etag]}, e.g. the Link's generated app_dist plus that file) is served with
 the Link's headers and 304s. GET /mockstats (not counted) tells the requests and connections the mock has seen per
-path and port, for a socket count."""
+path and port, for a socket count, the LX200 commands it answered on /ws ("lx") and the last 300 in order ("seq"). The
+mount state (topic mnt, GET /api/mount) is built from the LX200 replies (mock_lx overrides included) and pushed every
+second, as the Link does. Silent commands (lx.js shapeOf "n") get no reply, as on the Robin. GET /mockold?on=1 answers
+like a v0.19 Drive behind a v0.20 Link (no :XCI/:XCM/:XCR/:XHP, a 13-field :XU#); /mockold?on=0 back."""
 import base64
 import datetime
 import hashlib
 import json
 import math
 import os
+import re
 import struct
 import sys
 import threading
@@ -31,8 +35,9 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 HEADERS = json.loads((APP / "headers.json").read_text()) if (APP / "headers.json").is_file() else {}
 NOPUSH = os.environ.get("MOCK_NOPUSH") == "1"
 PUSH = {"info": "/api/info", "nets": "/api/wifi", "cam": "/api/cam", "ses": "/api/cam/session", "guide": "/api/guide",
-        "solve": "/api/cam/solve", "focus": "/api/focus", "af": "/api/focus/auto", "sd": "/api/sd", "cat": "/api/catalog"}
-STATS = {"requests": {}, "open": {}, "opened": {}, "peak": {}}
+        "solve": "/api/cam/solve", "focus": "/api/focus", "af": "/api/focus/auto", "sd": "/api/sd", "cat": "/api/catalog",
+        "mnt": "/api/mount"}
+STATS = {"requests": {}, "open": {}, "opened": {}, "peak": {}, "lx": {}, "seq": []}
 STATS_LOCK = threading.Lock()
 
 
@@ -47,6 +52,7 @@ XCL, XCA = {}, {}
 for line in Path(sys.argv[3]).read_text().splitlines():
     k, body = line.split(" ", 1)
     (XCL if k.startswith("XCL") else XCA)[int(k[3:])] = body
+XCA_SPD = {i: float(b.split(",")[2]) for i, b in XCA.items() if b.count(",") >= 3}  # :XCA steps per degree
 
 
 
@@ -92,8 +98,8 @@ API = {
     "/api/cam/session": {"state": "done", "id": SES_ID, "count": 12, "done": 12, "stacked": 12,
                          "stack": "OAFE/STACK/%s_stack.jpg" % SES_ID, "fits": "OAFE/STACK/%s_stack.fits" % SES_ID,
                          "over": False, "sat": 0.0},
-    "/api/cam/darks": {"state": "idle", "pairs": "10x1,10x4,10x8,20x1,20x4,20x8,30x1,30x4,30x8,50x1,50x4,50x8", "frames": 10,
-                       "todo": 0, "made": 0, "skipped": 0, "chk": {"seq": 0, "todo": 12, "skip": 0, "secs": 5280}},
+    "/api/cam/darks": {"state": "idle", "pairs": "10x1,10x2,10x4,20x1,20x2,20x4,30x1,30x2,30x4,40x1,40x2,40x4,50x1,50x2,50x4", "frames": 20,
+                       "todo": 0, "made": 0, "skipped": 0, "chk": {"seq": 0, "todo": 15, "skip": 0, "secs": 11955}},
     "/api/cam/solve": {"state": "done", "ra": "05:35:21", "dec": "-05°23′10″", "rot": 12.4, "mirror": False, "scale": 1.431,
                        "rms": 2.1, "dRa": 1.2, "dDec": -0.8, "matched": 18, "stars": 41, "sync": "idle",
                        "polar": "done", "polarAlt": 4.2, "polarAz": -2.6, "polarRun": 1, "altDone": False, "azDone": False},
@@ -112,7 +118,8 @@ API = {
         {"id": "20261130-214512_DARK_20s_x10", "date": "20261130-214512", "target": "DARK", "exp": 20, "count": 10,
          "frames": 10, "gain": 8, "stack": "OAFE/STACK/20261130-214512_DARK_20s_x10_stack.jpg", "fits": "",
          "running": False}], "more": False},
-    "/api/focus": {"pos": 2500, "max": 100000, "moving": False, "target": 2500, "backlash": 20},
+    "/api/focus": {"pos": 2500, "max": 100000, "moving": False, "target": 2500, "backlash": 20, "turnSteps": 4096,
+                   "gear": 4.0, "mmTurn": 20.0, "perMm": 819.2},
     "/api/focus/auto": {"state": "done", "best": 2480, "samples": [[1500, 9.1], [1700, 7.4], [1900, 5.6], [2100, 4.2], [2300, 3.3],
                                                                    [2500, 3.0], [2700, 3.4], [2900, 4.4], [3100, 5.9], [3300, 7.6], [3500, 9.4]]},
     "/api/optics": {"name": "76/700", "tel": 700, "ap": 76, "pitch": 1.4, "lens": 3.6, "mode": "afocal", "camMode": "afocal",
@@ -127,6 +134,124 @@ API = {
 }
 STATE = {"overrides": {}}  # /mock?api=/api/x&json=... replaces one reply (a shot of another state)
 
+# The Align page's automatic run, played out in time (a POST starts it; GET and the pushes show where it is):
+# autofocus (POST /api/focus/auto), the Link's alignment job (POST /api/cam/solve {"align":true}), a plain solve and a
+# Sync. /mockrun?fail=<step>&error=<token> makes the next run fail at that step ("af", or a Link step: first, moving,
+# second, correcting, refresh, homing, decturn, homesolve, return); /mockrun?speed=<x> plays it x times faster;
+# /mockrun clears both. A STOP (POST {"stop":true}) ends a run "stopped" where it is; an :XU# override with state 0
+# (the LCD's STOP: tracking off) ends it "trackoff" at its next move, as the Link's gate does.
+SIM = {"solve": None, "af": None, "fail": {}, "speed": 1.0}
+SIM_LOCK = threading.Lock()
+# (polar step, state, seconds, round, polarAlt, polarAz): the measured error shows from the first correction on.
+ALIGN = [("first", "exposing", 2.0, 0, None, None), ("first", "solving", 1.5, 0, None, None),
+         ("moving", "moving", 2.0, 0, None, None), ("second", "exposing", 2.0, 0, None, None),
+         ("second", "solving", 1.5, 0, None, None), ("correcting", "moving", 2.0, 1, 24.6, -12.3),
+         ("refresh", "exposing", 2.0, 1, 24.6, -12.3), ("correcting", "moving", 2.0, 2, 6.2, -3.1),
+         ("refresh", "solving", 1.5, 2, 6.2, -3.1), ("homing", "moving", 2.5, 2, 1.4, -0.9),
+         ("decturn", "moving", 2.0, 2, 1.4, -0.9), ("homesolve", "exposing", 2.0, 2, 1.4, -0.9),
+         ("homesolve", "solving", 1.5, 2, 1.4, -0.9), ("return", "moving", 2.5, 2, 1.4, -0.9)]
+SOLVED = {"ra": "18:36:56", "dec": "+38:47:01", "raDeg": 279.234, "decDeg": 38.784, "rot": 12.4, "scale": 1.431,
+          "mirror": False, "matched": 18, "rms": 2.1, "seconds": 3.2, "dRa": 1.2, "dDec": -2.3}
+
+
+def sim_solve():
+    """GET /api/cam/solve while a simulated job exists (None: the static reply)."""
+    with SIM_LOCK:
+        j = SIM["solve"]
+        if not j:
+            return None
+        if j.get("end"):
+            return j["end"]
+        el = (time.time() - j["t0"]) * SIM["speed"]
+        base = {"stars": 31, "exp": 2.0, "gain": 8, "sync": "idle"}
+        if j["kind"] == "sync":
+            if el < 1.5:
+                return dict(j["last"], sync="busy")
+            j["end"] = dict(j["last"], sync="ok")
+            return j["end"]
+        if j["kind"] == "solve":
+            if el < 3.5:
+                return dict(base, state="exposing" if el < 2 else "solving")
+            j["end"] = dict(base, state="done", **SOLVED)
+            return j["end"]
+        t = 0
+        for step, state, secs, rnd, alt, az in ALIGN:
+            t += secs
+            if el < t or SIM["fail"].get("at") == step:  # a failing step ends the run once reached, however late the GET
+                # As the Link's gate before each of its moves: tracking off (an LCD STOP, /mocklx :XU# state 0) ends it.
+                if state == "moving" and lx(":XU#").split(",")[0] == "0":
+                    j["end"] = dict(base, state="failed", error="trackoff", polar="failed", polarAt=step,
+                                    polarRound=rnd, polarRounds=5)
+                    return j["end"]
+                if SIM["fail"].get("at") == step:
+                    j["end"] = dict(base, state="failed", error=SIM["fail"].get("error", "nomatch"), polar="failed",
+                                    polarAt=step, polarRound=rnd, polarRounds=5)
+                    if alt is not None:
+                        j["end"].update(polarAlt=alt, polarAz=az, polarRun=rnd + 1, altDone=True, azDone=True)
+                    return j["end"]
+                b = dict(base, state=state, polar=step, polarRound=rnd, polarRounds=5)
+                if alt is not None:
+                    b.update(polarAlt=alt, polarAz=az, polarRun=rnd + 1, altDone=rnd > 0, azDone=rnd > 0)
+                j["at"] = step
+                return b
+        j["end"] = dict(base, state="done", polar="done", polarAlt=1.4, polarAz=-0.9, polarRun=3, altDone=True,
+                        azDone=True, polarRound=2, polarRounds=5, homeRa=118, homeDec=-34)
+        return j["end"]
+
+
+def sim_af():
+    """GET /api/focus/auto while a simulated run exists (None: the static reply)."""
+    with SIM_LOCK:
+        a = SIM["af"]
+        if not a:
+            return None
+        if a.get("end"):
+            return a["end"]
+        el = (time.time() - a["t0"]) * SIM["speed"]
+        curve = API["/api/focus/auto"]["samples"]
+        n = min(len(curve), int(el / 0.3))
+        if SIM["fail"].get("at") == "af" and el > 2:
+            a["end"] = {"state": "failed", "samples": curve[:n], "best": None, "error": SIM["fail"].get("error", "nostar")}
+            return a["end"]
+        if el < 3.6:
+            return {"state": "running", "samples": curve[:n], "best": None}
+        a["end"] = dict(API["/api/focus/auto"])
+        return a["end"]
+
+
+def sim_post(path, body):
+    with SIM_LOCK:
+        if path == "/api/focus/auto":
+            if body.get("stop"):
+                a = SIM["af"]
+                if a and not a.get("end"):
+                    a["end"] = {"state": "failed", "samples": [], "best": None, "error": "stopped"}
+            elif body.get("start"):
+                SIM["af"] = {"t0": time.time()}
+            return
+        if path != "/api/cam/solve":
+            return
+        j = SIM["solve"]
+        if body.get("stop"):
+            if j and not j.get("end"):
+                j["end"] = {"state": "failed", "error": "stopped", "stars": 31, "sync": "idle"}
+                if j["kind"] == "align":
+                    j["end"].update(polar="failed", polarAt=j.get("at", "first"), polarRound=0, polarRounds=5)
+            return
+        if body.get("sync"):
+            last = (j and j.get("end")) or dict(API["/api/cam/solve"])
+            SIM["solve"] = {"t0": time.time(), "kind": "sync", "last": last}
+        else:
+            SIM["solve"] = {"t0": time.time(), "kind": "align" if body.get("align") else "solve"}
+
+
+def api_body(api):
+    """A GET /api reply: an override first, then a simulated run, then the static one."""
+    if api in STATE["overrides"]:
+        return STATE["overrides"][api]
+    live = sim_solve() if api == "/api/cam/solve" else sim_af() if api == "/api/focus/auto" else None
+    return live if live is not None else API.get(api, {})
+
 
 # The shots show 2026-12-01 23:00 at the site (UTC+3): M42 well up, dark sky. The page gets the same offset (/fake).
 def utcnow():
@@ -137,14 +262,30 @@ OFFSET = datetime.datetime(2026, 12, 1, 20, 0, 0) - utcnow()
 
 
 LXO = {}  # /mocklx?cmd=...&reply=... replaces one LX200 reply
+OLD = {"on": False}  # /mockold: a v0.19 Drive
+SILENT = re.compile(r"^:(Q|M[ewns]#|MA[LZ]|R[SMCG]#|h[FP]#|F[1-4+\-QFS]#|XS)")  # app/lx.js shapeOf "n"
+XCI = {0: "1,2|5,30,120,600,3600,36000", 1: "1,2|5,30,120,600,3600,36000", 2: "1,2|1,10,60,600,3600,7200",
+       3: "1,2|100,500,1000,2000,5000", 4: "1,2|1,10,60,600,3600,7200"}
+
+
+def mount():
+    """GET /api/mount, push mnt: the Link's own :XU#, :GR#, :GD# replies without their '#' and the age of the :XU#."""
+    return {"xu": lx(":XU#")[:-1], "ra": lx(":GR#")[:-1], "dec": lx(":GD#")[:-1], "age": 150}
 
 
 def lx(cmd):
     if cmd in LXO:
         return LXO[cmd]
+    if SILENT.match(cmd):
+        return ""
+    if OLD["on"]:
+        if cmd == ":XU#":
+            return "1,1,1,1,0,0,0,00000,11111,1,20117,-19408,0#"  # v0.19: 13 fields, no home/site/lock
+        if re.match(r"^:(XCI|XCM|XCR|XHP)", cmd):
+            return "#"
     now = utcnow() + OFFSET + datetime.timedelta(hours=3)
     if cmd == ":XU#":
-        return "1,1,1,1,0,0,0,00000,11111,1,20117,-19408#"
+        return "1,1,1,1,0,0,0,00000,11111,1,20117,-19408,0,0,11111,1,0#"  # v0.20: unsaved, refusals, home, site, lock (ready)
     if cmd == ":GR#":
         return "05:35:17#"
     if cmd == ":GD#":
@@ -171,8 +312,16 @@ def lx(cmd):
         return XCL[int(cmd[4:-1])].split(",")[5] + "#"
     if cmd.startswith(":XCA"):
         return XCA.get(int(cmd[4:-1]), "") + "#"
-    if cmd == ":FQ#" or cmd == ":Fp#":
+    if cmd == ":Fp#":
         return "2500#"
+    if cmd.startswith(":XCI"):
+        return XCI.get(int(cmd[4:-1]), "") + "#"
+    if cmd.startswith((":XCM", ":XCR", ":XHP")):
+        return "1#"
+    if cmd == ":GX#":  # RA/DEC slew steps from home (RA ~ +1.25 deg east: the counter goes down north; DEC ~ -0.5 deg)
+        return "Tracking,--T---,%d,%d,927,053517,-052328,2500,#" % (int(-1.25 * XCA_SPD.get(0, 0)), int(-0.5 * XCA_SPD.get(1, 0)))
+    if cmd == ":XGAA#":
+        return "%d|%d#" % (int(0.2 * XCA_SPD.get(2, 0)), int(-0.05 * XCA_SPD.get(4, 0)))
     if cmd.startswith(":S") or cmd.startswith(":XCS"):
         return "1"
     return "0#"
@@ -224,6 +373,9 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, STARS, "image/jpeg")
         if path == "/fake":
             return self.send(200, str(int(OFFSET.total_seconds() * 1000)).encode(), "text/plain")
+        if path == "/mockold":
+            OLD["on"] = "on=1" in query
+            return self.send(200, b"ok", "text/plain")
         if path == "/mocklx":
             from urllib.parse import unquote
             q = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
@@ -231,6 +383,13 @@ class H(BaseHTTPRequestHandler):
                 LXO[unquote(q["cmd"])] = unquote(q["reply"])
             else:
                 LXO.clear()
+            return self.send(200, b"ok", "text/plain")
+        if path == "/mockrun":
+            q = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+            with SIM_LOCK:
+                SIM["fail"] = {"at": q["fail"], "error": q.get("error", "nomatch")} if "fail" in q else {}
+                SIM["speed"] = float(q.get("speed", "1"))
+                SIM["solve"] = SIM["af"] = None
             return self.send(200, b"ok", "text/plain")
         if path == "/mock":
             q = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
@@ -255,9 +414,10 @@ class H(BaseHTTPRequestHandler):
                 es = [{"name": "OAE_%04d.jpg" % k, "dir": False, "size": 912384 + 1000 * k, "time": 1796164000 + 60 * k}
                       for k in range(8, 0, -1)]
             return self.send(200, json.dumps({"dir": d, "entries": es, "more": False}).encode(), "application/json")
+        if path == "/api/mount" and path not in STATE["overrides"]:
+            return self.send(200, json.dumps(mount()).encode(), "application/json")
         if path.startswith("/api/"):
-            j = STATE["overrides"].get(path, API.get(path, {}))
-            return self.send(200, json.dumps(j).encode(), "application/json")
+            return self.send(200, json.dumps(api_body(path)).encode(), "application/json")
         f = APP / ("index.html" if path == "/" else path.lstrip("/"))
         if not f.is_file() or APP not in f.resolve().parents:
             return self.send(404, b"not found", "text/plain")
@@ -297,9 +457,15 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
-        self.rfile.read(n)
-        # the job routes answer 202 Accepted, as on the Link (solve.js, cam.js check it); settings 200
-        accepted = self.path.split("?")[0] in ("/api/cam/solve", "/api/cam/session", "/api/cam/darks")
+        raw = self.rfile.read(n)
+        try:
+            sim_post(self.path.split("?")[0], json.loads(raw or b"{}"))
+        except ValueError:  # not JSON (an upload)
+            pass
+        # the job routes answer 202 Accepted, as on the Link (solve.js, cam.js check it); settings and stops 200
+        accepted = self.path.split("?")[0] in ("/api/cam/solve", "/api/cam/session", "/api/cam/darks", "/api/focus/auto")
+        if b'"stop"' in raw:  # a stop answers 200 on the Link
+            accepted = False
         self.send(202 if accepted else 200, b'{"ok":true}', "application/json")
 
     def ws(self):
@@ -328,9 +494,9 @@ class H(BaseHTTPRequestHandler):
                     api = PUSH.get(t)
                     if not api:
                         continue
-                    body = json.dumps(STATE["overrides"].get(api, API.get(api, {})))
+                    body = json.dumps(STATE["overrides"].get(api) or (mount() if t == "mnt" else api_body(api)))
                     last = sub["sent"].get(t)
-                    if not last or last[0] != body or time.time() - last[1] >= 10:
+                    if not last or last[0] != body or time.time() - last[1] >= 10 or t == "mnt":  # mnt: a heartbeat
                         try:
                             frame(2, (t + " " + body).encode())
                         except (OSError, ValueError):
@@ -372,7 +538,12 @@ class H(BaseHTTPRequestHandler):
                 j = buf.index("#")
                 cmd, buf = buf[: j + 1], buf[j + 1:]
                 cmd = cmd[cmd.index(":"):] if ":" in cmd else cmd
-                frame(1, lx(cmd).encode("latin-1"))  # text, as the Link
+                count("lx", cmd)
+                with STATS_LOCK:
+                    STATS["seq"] = (STATS["seq"] + [cmd])[-300:]
+                reply = lx(cmd)
+                if reply:
+                    frame(1, reply.encode("latin-1"))  # text, as the Link
 
 
 class Server(ThreadingHTTPServer):

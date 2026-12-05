@@ -11,7 +11,7 @@
 namespace bridge::push
 {
 // Bit i of a mask is kNames[i]; the route each one mirrors is in net/Http.cpp pushBody().
-enum Topic : uint8_t { Info, Nets, Cam, Ses, Guide, Solve, Focus, Af, Sd, Cat, kTopics };
+enum Topic : uint8_t { Info, Nets, Cam, Ses, Guide, Solve, Focus, Af, Sd, Cat, Mnt, kTopics };
 extern const char *const kNames[kTopics];
 
 // A WebSocket text frame: true when it is a subscription (starts with '{'; never forwarded as LX200), with mask set to
@@ -27,12 +27,32 @@ uint32_t hash(const char *p, size_t n);
 size_t frameHeader(size_t payload, uint8_t *out);
 
 // The change-detection hash of a topic's body: hash() of it, except info, whose "staRssi" value is left out (it jitters
-// by a dB or two every second; the keep-alive below still carries the current value). The body sent is never altered.
+// by a dB or two every second; the keep-alive below still carries the current value), and mnt, whose "age" is left
+// out (it grows by the millisecond). The body sent is never altered.
 uint32_t topicHash(Topic t, const char *p, size_t n);
 
 // Every subscribed topic goes out again after this long even when unchanged, so the page can tell a live push from a
 // silent one (it takes a topic silent for longer than ~25 s as not pushed and polls it again).
 constexpr uint32_t kKeepMs = 10000;
+// mnt is a heartbeat: due again at every push round (cfg::kWsPushMs, 1 s) even when unchanged, so the page sees its age
+// grow when the Drive goes deaf. The loop also marks it due at each fresh reply pair (ws::pushNow, no round wait); 900:
+// a round tick within the second after such a frame sends nothing, while the round ticks alone (>= 1000 ms apart, the
+// httpd task's jitter well under 100 ms) still send one each.
+constexpr uint32_t kMntKeepMs = 900;
+constexpr uint32_t keepMs(Topic t)
+{
+    return t == Mnt ? kMntKeepMs : kKeepMs;
+}
+
+// The mnt body (GET /api/mount and its push): the Link's own last :XU#, :GR#, :GD# replies as the page reads them (one
+// trailing '#' dropped, JSON-escaped) and age, the ms since that :XU# reply came (-1: none yet). Inputs are C strings;
+// the :XU# text past kMntXu bytes and RA/DEC past kMntPos are cut. False when it does not fit cap (kMntBody always does).
+// ponytail: kMntXu holds a 17-field :XU# (about 60 bytes) with room; a longer future reply would be cut (the page then
+// reads fewer fields). Upgrade: raise it with the reply.
+constexpr size_t kMntXu   = 96;
+constexpr size_t kMntPos  = 24;  // "HH:MM:SS#", "sDD*MM'SS#" and their high-precision forms
+constexpr size_t kMntBody = 48 + (kMntXu + 2 * kMntPos) * 6 + 3;  // every byte at worst a 6-byte \u00XX escape
+bool mntBody(const char *xu, const char *ra, const char *dec, int32_t ageMs, char *out, size_t cap);
 
 // One slot's change table: the hash of each topic's body as last sent and when.
 struct Sent
@@ -46,7 +66,7 @@ struct Sent
     }
 };
 
-// The next topic of `mask` (from bit 0) whose body differs from the one last sent, or that was last sent kKeepMs or
+// The next topic of `mask` (from bit 0) whose body differs from the one last sent, or that was last sent keepMs() or
 // more before nowMs; bodyOf(topic, out, cap) writes the body and returns its length, 0 when there is none this time
 // (skipped, asked again next round). On a hit: the topic, with out holding `<name> <body>` (len set) and h its hash,
 // to be stored in sent (with nowMs) once the frame went out. kTopics when nothing is due. A body that does not fit cap
@@ -68,7 +88,7 @@ template <class BodyOf> uint8_t nextChanged(uint16_t mask, const Sent &sent, uin
         if (b == 0 || b >= cap - k)
             continue;
         const uint32_t v = topicHash(static_cast<Topic>(t), out + k, b);
-        if (v == sent.hash[t] && nowMs - sent.at[t] < kKeepMs)
+        if (v == sent.hash[t] && nowMs - sent.at[t] < keepMs(static_cast<Topic>(t)))
             continue;
         len = k + b;
         h   = v;

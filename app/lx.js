@@ -13,13 +13,14 @@ const notify = () => listeners.forEach((fn) => fn(link.up));
 
 // n silent, 1 one character, # text to '#', g :MS ('0' or '1<msg>#'), d :SC ('0' or '1...#...#').
 export function shapeOf(cmd) {
-  if (/^:(Q|M[ewns]#|MA[LZ]|R[SMCG]#|h[FP]#|F[1-4+\-QFS]#)/.test(cmd)) return "n";
+  if (/^:(Q|M[ewns]#|MA[LZ]|R[SMCG]#|h[FP]#|F[1-4+\-QFS]#|XS)/.test(cmd)) return "n"; // :XS... sets (:XSQ) are silent
   if (cmd === ":MS#") return "g";
   if (cmd.startsWith(":SC")) return "d";
   if (/^:(S[rdtgGLYH]|MX|MT|h[ZU])/.test(cmd)) return "1";
   return "#"; // :G..., :X..., :CM#
 }
-const isMotion = (cmd) => /^:(M|h[FPU]|F[+-])/.test(cmd);
+// Motion: a STOP drops it from the queue (a release must never be overtaken by its own start) and the bar offers STOP.
+const isMotion = (cmd) => /^:(M|h[FPU]|F[+-]|XC[MR])/.test(cmd);
 
 let sock = null, buf = "", timer = 0, backoff = 500, fast = 0;
 // Stops that must reach the bridge: written at once and again first on every open socket, until the reply to a command
@@ -35,7 +36,10 @@ let inflight = null; // the reply-bearing command written, waiting for its reply
 
 // The page's own motion: a held run, or a move sent in the last 2 s (the :XU# poll may not show it yet). The STOP bar
 // offers STOP at once on it (onMove). Tracking on/off (:MT) and unpark (:hU) are not moves.
-let movedAt = 0;
+let movedAt = 0, actedAt = 0;
+// When the page last sent a command that changes the mount's state (moves, :MT, :hU): a pushed :XU# read before it is
+// older than what the page knows (app.js drops it), as the page's own poll, queued behind it, never was.
+export const lastAct = () => actedAt;
 const moveListeners = new Set();
 export const onMove = (fn) => moveListeners.add(fn);
 export const pageMoving = () => !!holdStops || Date.now() - movedAt < 2000;
@@ -48,6 +52,7 @@ export function send(cmd) {
     outbox.push({ cmd, shape: shapeOf(cmd), res });
     pump();
   });
+  if (isMotion(cmd)) actedAt = Date.now();
   if (isMotion(cmd) && !/^:(MT|hU)/.test(cmd)) {
     movedAt = Date.now();
     moved();
@@ -58,6 +63,7 @@ export function send(cmd) {
 // STOP class: written at once, ahead of the page's own queue, whose motion commands are dropped (as the bridge does).
 // With the link down it is latched and goes out first on the reconnect. False: not written now.
 export function stop(cmd = ":Q#") {
+  actedAt = Date.now(); // a pushed state read before the STOP no longer repaints the words
   outbox = outbox.filter((c) => (isMotion(c.cmd) ? (c.res(null), false) : true));
   owed.set(cmd, { sock: null });
   flushOwed();

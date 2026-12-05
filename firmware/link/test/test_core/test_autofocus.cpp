@@ -376,11 +376,78 @@ TEST(AutofocusApi, ParseStartAndStop)
     EXPECT_EQ(parse("{\"range\":2000,\"step\":200,\"start\":true,\"x\":1}").op, AfOp::Start);  // order, extra keys
 }
 
+// v0.20: range and step may be left out (Auto), "lease" with start.
+TEST(AutofocusApi, ParseAutoAndLease)
+{
+    AfRequest r = parse("{\"start\":true}");
+    EXPECT_EQ(r.op, AfOp::Start);
+    EXPECT_EQ(r.range, 0);
+    EXPECT_EQ(r.step, 0);
+    EXPECT_FALSE(r.lease);
+    r = parse("{\"start\":true,\"range\":2000,\"lease\":true}");
+    EXPECT_EQ(r.op, AfOp::Start);
+    EXPECT_EQ(r.range, 2000);
+    EXPECT_EQ(r.step, 0);
+    EXPECT_TRUE(r.lease);
+    r = parse("{\"start\":true,\"step\":150}");
+    EXPECT_EQ(r.range, 0);
+    EXPECT_EQ(r.step, 150);
+    EXPECT_EQ(parse("{\"stop\":true,\"lease\":true}").op, AfOp::Bad);
+    EXPECT_EQ(parse("{\"start\":true,\"lease\":1}").op, AfOp::Bad);
+}
+
+TEST(AutofocusApi, AutoRangeAndStepFromTheFocalRatio)
+{
+    int32_t range = 0, step = 0;
+    // f/9.2 (76/700), 819.2 half steps per mm: CFZ 4.88 x 0.55 um x 84.8 = 228 um, step 2 CFZ = 373 half steps.
+    afAutoFill(700.0 / 76, 819.2, 100000, range, step);
+    EXPECT_EQ(step, 373);
+    EXPECT_EQ(range, 373 * 14);
+    AfPlan p{};
+    EXPECT_TRUE(afPlan(50000, range, step, 100000, p));
+    EXPECT_EQ(p.count, 15);
+    // f/5: a finer step; a short travel caps the range.
+    range = step = 0;
+    afAutoFill(5, 819.2, 100000, range, step);
+    EXPECT_EQ(step, 110);
+    EXPECT_EQ(range, 1540);
+    range = step = 0;
+    afAutoFill(9.2, 819.2, 3000, range, step);
+    EXPECT_EQ(range, 3000);
+    // Very fast optics: at least kAfAutoMinStep.
+    range = step = 0;
+    afAutoFill(1, 100, 100000, range, step);
+    EXPECT_EQ(step, cfg::kAfAutoMinStep);
+    // No optics or no focus scale: the fixed values.
+    range = step = 0;
+    afAutoFill(0, 819.2, 100000, range, step);
+    EXPECT_EQ(range, cfg::kAfAutoRange);
+    EXPECT_EQ(step, cfg::kAfAutoStep);
+    range = step = 0;
+    afAutoFill(9.2, 0, 100000, range, step);
+    EXPECT_EQ(step, cfg::kAfAutoStep);
+    // A typed value stays; the other follows from it.
+    range = 2800;
+    step  = 0;
+    afAutoFill(9.2, 819.2, 100000, range, step);
+    EXPECT_EQ(range, 2800);
+    EXPECT_EQ(step, 200);
+    range = 0;
+    step  = 100;
+    afAutoFill(9.2, 819.2, 100000, range, step);
+    EXPECT_EQ(step, 100);
+    EXPECT_EQ(range, 1400);
+    range = 2000;
+    step  = 300;
+    afAutoFill(9.2, 819.2, 100000, range, step);
+    EXPECT_EQ(range, 2000);
+    EXPECT_EQ(step, 300);
+}
+
 TEST(AutofocusApi, ParseRejects)
 {
     for (const char *s : {"{}", "{\"stop\":false}", "{\"start\":false,\"range\":2000,\"step\":200}",
-                          "{\"start\":true,\"stop\":true,\"range\":2000,\"step\":200}", "{\"start\":true,\"range\":2000}",
-                          "{\"start\":true,\"step\":200}", "{\"start\":true,\"range\":200,\"step\":300}",
+                          "{\"start\":true,\"stop\":true,\"range\":2000,\"step\":200}", "{\"start\":true,\"range\":200,\"step\":300}",
                           "{\"start\":true,\"range\":0,\"step\":0}", "{\"start\":true,\"range\":2000,\"step\":-5}",
                           "{\"start\":true,\"range\":100001,\"step\":5000}", "{\"start\":true,\"range\":2000.5,\"step\":200}",
                           "{\"start\":true,\"range\":\"2000\",\"step\":200}", "{\"start\":1,\"range\":2000,\"step\":200}",

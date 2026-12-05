@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <LittleFS.h>
 
+#include <cstdio>
 #include <cstring>
 
 #include "BridgeConfig.hpp"
@@ -8,6 +9,8 @@
 #include "core/ClockSync.hpp"
 #include "core/FocusApi.hpp"
 #include "core/Guide.hpp"
+#include "core/Push.hpp"
+#include "core/Solve.hpp"
 #include "core/Version.hpp"
 #include "core/XnPoller.hpp"
 #include "hw/Autofocus.hpp"
@@ -55,21 +58,28 @@ using namespace bridge;
 constexpr uint32_t kStateMs = 50;  // NetState refresh for the polls and the server's view
 
 RobinUart robin;
-OwnWifi ownWifi = OwnWifi::On;  // the firmware default until the first :XNG# answer (B6 note)
+OwnWifi ownWifi = OwnWifi::On;  // assumed until the first :XNG# answer (the Drive's default is Auto since v0.20; a Link with no Drive stays On) (B6 note)
+bool ownWifiKnown = false;      // the first :XNG# answer came: until then (5 s at most) the policy raises no access point
 // The bridge's own command in flight: an :XNG# reply is the Own WiFi setting, an :XNF reply the LCD's focus orders, an
 // :XU# reply the mount state; a Plane reply goes to the plane tracker (net/Planes), a Clock reply to the SNTP clock push
-// (core/ClockSync), a Solve reply to the plate solver (hw/Solve), a Fw reply to the controller update (hw/RobinUpdate).
-enum class Poll : uint8_t { Other, G, F, U, Plane, Clock, Solve, Fw };
+// (core/ClockSync), a Solve reply to the plate solver (hw/Solve), a Fw reply to the controller update (hw/RobinUpdate),
+// an Ra/Dec reply (:GR#/:GD#, sent only while a page subscribes to the mnt push) to the mount view.
+enum class Poll : uint8_t { Other, G, F, U, Plane, Clock, Solve, Fw, Ra, Dec };
 Poll lastPoll   = Poll::Other;
 bool focusOn    = false;  // the bridge drives the focus motor and answers :F... itself
 Poll unanswered = Poll::Other;  // a command whose reply someone waits for went out and no reply came yet
 uint32_t stopsSeen = 0;         // Arbiter::stops() at the last pass: a new STOP ends a plate solve
+uint32_t focusZeros = 0;        // focus::zeroCount() already known to the Drive: a newer one sends :XNZ# (its Focus home)
+bool driveLocks     = false;    // the last :XU# had the setup lock field (a v0.20 Drive): only it takes :XNZ# and :XNP
+int32_t focusScaleSent = 0;     // the focus half steps per mm (* 10) the Drive was told with :XNP<n>#; 0 = tell it
+bool xuLost            = false; // an :XU# went unanswered: the Drive may have restarted (it forgets :XNP)
 // One :XU# owner: the poller's poll (XnPoller::nextUi, every cfg::kXuPollMs) is the only :XU# the bridge sends. Every
 // reply feeds the update gate (robinMotion). A module that needs the mount state newer than its own trigger (a guide
 // pulse: tracking?; a plane update: did the LCD stop or move it?; the SNTP clock push: clock unset?; the plate solver's
 // RA turn: stopped yet?) asks for it (xuWanted): the poll goes at once (XnPoller::uiNow), and the reply (or its loss)
 // goes to the modules that were waiting when that poll went out, not to one that asked later.
 RobinMotion robinMotion;  // the Robin's own moving state, from :XU#
+netview::Mount mount{};   // the last :XU#, :GR#, :GD# replies for the mnt push (net/NetView)
 enum : uint8_t { kXuGuide = 1, kXuPlane = 2, kXuClock = 4, kXuSolve = 8 };
 uint8_t xuWaiters = 0;      // who the :XU# in flight answers
 bool guideWaitsXu = false;  // a guide pulse was asked (guide::ask) and waits for the mount state
@@ -90,6 +100,7 @@ struct LxFocus : FocusPort
     void setRate(int r) override { m.setRate(r); }
     void setPosition(int32_t p) override { m.setPosition(p); }
     void setBacklash(int32_t n) override { m.setBacklash(n); }
+    void setScale(const FocusScale &s) override { m.setScale(s); }
     FocusState state() override { return m.state(); }
 } lxFocus;
 FocusResponder focusResponder(lxFocus);
@@ -137,6 +148,26 @@ void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in f
 {
     const uint8_t w = xuWaiters;
     xuWaiters       = 0;
+    if (p)  // the mnt push: the reply text and its time; a lost reply leaves the age growing
+    {
+        std::snprintf(mount.xu, sizeof(mount.xu), "%.*s", static_cast<int>(n), p);
+        mount.xuMs = now ? now : 1;  // 0 means "none yet"
+        netview::publishMount(mount);
+    }
+    if (!p)
+        xuLost = true;  // tell it :XNP again, but only once it answers (a silent Drive must not get one per pass)
+    else if (xuLost)
+    {
+        xuLost         = false;
+        focusScaleSent = 0;
+    }
+    if (p)  // a v0.19 Drive (no lock field) gets no :XNZ# (each would cost it a reply cap)
+    {
+        XuMotors xm{};
+        driveLocks = lxParseXuMotors(p, n, xm) && xm.lock != 0;
+        if (clockSync.observeXu(p, n))  // the Drive reset with the Link up: its clock is unset again, set it once more
+            arbiter.clearClientClock();
+    }
     uint8_t st;
     if (p && parseXuState(p, n, st))  // "#" alone (no LCD UI): nothing known, the stale rule lets it go
         robinMotion.onState(st, now);
@@ -199,18 +230,33 @@ void Sink::reply(ClientId c, const char *p, size_t n)
             clockSync.reply(p, n, millis());
         }
         else if (lastPoll == Poll::G && parseXng(p, n, o))
-            ownWifi = o;
+        {
+            ownWifi      = o;
+            ownWifiKnown = true;
+        }
         else if (lastPoll == Poll::U)
         {
             unanswered = Poll::Other;
-            poller.uiAnswered();
+            const bool mnt = ws::subscribed(push::Mnt);
+            poller.uiAnswered(mnt, millis());  // RA/DEC follow while a page shows the mnt push
+            if (!mnt)
+                mount.ra[0] = mount.dec[0] = '\0';  // not read meanwhile: a page subscribing later gets none, not old ones
             onXu(p, n, millis());
+        }
+        else if (lastPoll == Poll::Ra || lastPoll == Poll::Dec)
+        {
+            char *to = lastPoll == Poll::Ra ? mount.ra : mount.dec;
+            std::snprintf(to, sizeof(mount.ra), "%.*s", static_cast<int>(n), p);
+            netview::publishMount(mount);
+            if (lastPoll == Poll::Dec)
+                ws::pushNow(push::Mnt);  // the pair is complete: out now, not at the next push round
         }
         else if (lastPoll == Poll::F)
         {
             unanswered = Poll::Other;
-            poller.focusAnswered();
-            if (parseXnf(p, n, f))  // stop, then zero, then the move (core/XnPoller.hpp)
+            const bool ok = parseXnf(p, n, f);
+            poller.focusAnswered(ok && (f.stop || f.zero || f.move != 0), millis());  // an order keeps :XNF fast
+            if (ok)  // stop, then zero, then the move (core/XnPoller.hpp)
             {
                 FocusPort &m = focus::port();
                 if (f.stop)
@@ -219,7 +265,10 @@ void Sink::reply(ClientId c, const char *p, size_t n)
                     autofocus::stop();  // the LCD's STOP ends an autofocus run too
                 }
                 if (f.zero)
+                {
                     m.setPosition(0);
+                    focusZeros = focus::zeroCount();  // the LCD's own zero: the Drive set its Focus home already
+                }
                 if (f.move)
                     m.moveBy(f.move);
             }
@@ -361,6 +410,9 @@ void loop()
     // Plane tracking: the bridge's own GoTos (core/PlaneTrack). A track that ends for its own reason stops the mount.
     planes::loop(now, arbiter.interventions());
     solve::noteInterventions(arbiter.interventions());  // a client's move makes the last solve stale
+    solve::tick(now);      // a run whose phone stopped watching ends (core/Lease)
+    if (focusOn)
+        autofocus::tick(now);
     const bool planeHalt = planes::takeStop();
     if (solve::takeStop() || planeHalt)  // the polar RA turn halts at once too (panel Stop, timeout)
         arbiter.submit(0, ":Q#", 3);  // a STOP: written at once, also halts the focus (as every :Q#)
@@ -399,6 +451,25 @@ void loop()
             guideWaitsXu = true;
         if (!len && (len = planes::next(now, arbiter.interventions(), cmd, sizeof(cmd))) > 0)
             kind = Poll::Plane;  // ahead of the polls: its updates are due on time
+        if (!driveLocks)  // a zero meanwhile is not sent later to a Drive that rebooted into v0.20 (not zeroed since its boot)
+            focusZeros = focus::zeroCount();
+        else if (!len && focusOn && focus::zeroCount() != focusZeros)  // a client zeroed the focus: tell the Drive, fire and forget
+        {
+            focusZeros = focus::zeroCount();
+            std::memcpy(cmd, ":XNZ#", 6);  // "1#"; Poll::Other drops the reply
+            len = 5;
+        }
+        if (!driveLocks)
+            focusScaleSent = 0;  // a v0.20 Drive is told once it answers with the lock field; a v0.19 one never
+        else if (!len && focusOn)  // the LCD's Focus sizes in mm: at boot and on a change of the Focus card's settings
+        {
+            const int32_t s = focusPerMmX10(focus::port().state().scale);
+            if (s != focusScaleSent)
+            {
+                focusScaleSent = s;
+                len = static_cast<size_t>(std::snprintf(cmd, sizeof(cmd), ":XNP%ld#", static_cast<long>(s)));  // "1#", dropped
+            }
+        }
         if (xuWanted())
             poller.uiNow();  // someone waits for the mount state: the :XU# poll goes next
         if (!len && focusOn)
@@ -414,6 +485,8 @@ void loop()
             kind      = Poll::U;
             xuWaiters = xuWanted();
         }
+        if (!len && (len = poller.nextPos(cmd, sizeof(cmd))) > 0)
+            kind = cmd[2] == 'R' ? Poll::Ra : Poll::Dec;
         if (!len && (len = poller.next(net, now, cmd, sizeof(cmd))) > 0)
             kind = std::strncmp(cmd, ":XNG", 4) == 0 ? Poll::G : Poll::Other;
         if (!len && (len = clockSync.next(sntp::utcMs(), arbiter.clientClock(), now, cmd, sizeof(cmd))) > 0)
@@ -421,13 +494,14 @@ void loop()
         if (len)
         {
             lastPoll   = kind;
-            unanswered = kind == Poll::G || kind == Poll::Other ? Poll::Other : kind;
+            // G, Ra, Dec: nothing waits on a lost reply (the next round sends them again).
+            unanswered = kind == Poll::G || kind == Poll::Other || kind == Poll::Ra || kind == Poll::Dec ? Poll::Other : kind;
             arbiter.submit(0, cmd, len);
         }
     }
     // Auto drops its access point only with nothing running: idle plus the Link's own update or upload and the catalog
     // (kept out of mountQuiet, which their own gates read).
-    wifi::loop(ownWifi, quiet, moving, net.clients > 0, idle && !update::running() && !catalog::busy());  // net.clients: phones on the own access point (0 in other modes)
+    wifi::loop(ownWifi, ownWifiKnown, quiet, moving, net.clients > 0, idle && !update::running() && !catalog::busy());  // net.clients: phones on the own access point (0 in other modes)
     http::poll();
     const bool online = netview::read().staIp != 0;  // a joined hotspot: the only way to GitHub
     update::tick(now, online);                       // the background release check (never installs)

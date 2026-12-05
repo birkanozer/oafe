@@ -7,6 +7,7 @@
 #include <cstring>
 #include "core/ui/SkyMath.hpp"
 #include "core/ui/UiDraw.hpp"
+#include "core/ui/UiProtocol.hpp"
 
 namespace core {
 
@@ -139,7 +140,7 @@ void UiController::push(UiAction::Kind k, int32_t a, int32_t b)
     }
     _queue[_qCount++] = {k, a, b};
     using K = UiAction::Kind;
-    if (k == K::Goto || k == K::GoHome || k == K::Park || k == K::MoveSteps)
+    if (k == K::Goto || k == K::GoHome || k == K::Park || k == K::MoveAngle)
         _motionPushed = true;
 }
 
@@ -166,6 +167,12 @@ void UiController::showMessage(TextId id, uint32_t ms, uint32_t nowMs)
     _message = id;
     _messageFrom = nowMs;
     _messageMs = ms;
+}
+
+void UiController::moveRefused(uint32_t nowMs)
+{
+    _stepLatch = false;
+    showMessage(TextId::MsgPastLimit, kMessageMs, nowMs);
 }
 
 // ---- input: safety first, then the screen ----
@@ -245,19 +252,23 @@ void UiController::onTurn(int8_t detents, uint32_t nowMs, bool fast)
 void UiController::applyClick(uint32_t nowMs)
 {
     _lastInputMs = nowMs;
+    const bool skipConnect = connecting();
+    _inputSeen = true;
     if (moving())  // M1: any click on any screen stops
         return stop(nowMs);
     if (focusMoving())  // only the focus motor moves: stop it, leave the mount (tracking) alone
         return stopFocus();
-    if (_saver)  // M3: first input only wakes
-    {
-        _saver = false;
-        return;
-    }
+    if (_saver)  // M3: first input only wakes, to the status screen
+        return wake();
     if (_faultPage)
     {
         _faultPage = false;
         _screen = Screen::Status;
+        clickTick();
+        return;
+    }
+    if (skipConnect)  // the Connecting step ends; the click does nothing else
+    {
         clickTick();
         return;
     }
@@ -269,15 +280,13 @@ void UiController::applyClick(uint32_t nowMs)
 void UiController::applyHold(uint32_t nowMs)
 {
     _lastInputMs = nowMs;
+    _inputSeen = true;
     if (moving())
         return stop(nowMs);
     if (focusMoving())
         return stopFocus();
     if (_saver)
-    {
-        _saver = false;
-        return;
-    }
+        return wake();
     if (_faultPage)
         return;
     holdScreen();
@@ -286,16 +295,14 @@ void UiController::applyHold(uint32_t nowMs)
 void UiController::applyTurn(int8_t detents, int16_t extra, uint32_t nowMs)
 {
     _lastInputMs = nowMs;
+    _inputSeen = true;
     // Turning does nothing while moving, except on Adjust: it continues a step move (not while homing or parking, nor
     // while the mount still decelerates after a STOP).
     if (moving() && !(_screen == Screen::Adjust && _m.state != MountState::Homing && _m.state != MountState::Parking &&
                       _transient != TextId::HdrStopped))
         return;
     if (_saver)
-    {
-        _saver = false;
-        return;
-    }
+        return wake();
     if (_faultPage)
         return;
     const int eff = _screen == Screen::Adjust ? detents : detents + extra;  // Adjust moves exactly detents * step
@@ -306,6 +313,18 @@ void UiController::openMenu()
 {
     _menuSel = 0;  // M2: the menu always opens at row 0
     _screen = Screen::Menu;
+}
+
+void UiController::wake()
+{
+    _saver = false;
+    _screen = Screen::Status;  // whatever screen the saver covered (the bench saw a wake open the menu)
+}
+
+void UiController::openAdjust()
+{
+    _stop = false;
+    _screen = Screen::Adjust;
 }
 
 void UiController::openDateEditor()
@@ -326,6 +345,13 @@ void UiController::clickScreen(uint32_t nowMs)
                 openDateEditor();  // S1a: the alert goes straight to Date, then Time
                 _fastPath = true;
             }
+            else if (w == TextId::AlertSite)  // the stored site, one click per value: Latitude, then Longitude
+            {
+                openEditor(Edit::Lat, _m.latArcSec, true);
+                _fastPath = true;
+            }
+            else if (w == TextId::AlertHome)  // jog to the OAE marks, then Set home in the options
+                openAdjust();
             else
                 openMenu();
             break;
@@ -346,6 +372,12 @@ void UiController::clickScreen(uint32_t nowMs)
         case Screen::PointConfirm:
             if (within(nowMs, _screenFrom, kArmMs))  // S4: armed 600 ms after the screen appeared (GO and SYNC alike)
                 break;
+            if (setupLockText() != TextId::Count)  // the setup lock again at the click (lost while the coordinates were typed)
+            {
+                push(UiAction::Kind::BeepError);
+                showMessage(setupLockText(), kMessageMs, nowMs);
+                break;
+            }
             if (_pointSync)
             {
                 clickTick();
@@ -364,12 +396,12 @@ void UiController::clickScreen(uint32_t nowMs)
                 clickTick();
                 push(UiAction::Kind::Goto, _ra, _dec);
             }
-            _haveTarget = true, _tgtRa = _ra, _tgtDec = _dec;  // the target for Adjust -> Sync on target
+            _haveTarget = true, _tgtRa = _ra, _tgtDec = _dec;  // the next Point opens on it
             _screen = Screen::Status;
             break;
-        case Screen::Adjust:  // next axis in display order (AZ, ALT and Focus only when configured), then the Options stop
+        case Screen::Adjust:  // next axis in display order (AZ, ALT and Focus only when counted), then the options cell
             clickTick();
-            if (_stop)  // the stop opens the options on the axis last moved
+            if (_stop)  // the cell opens the options on the axis last moved
             {
                 _stop = false;
                 _axis = _moved;
@@ -460,8 +492,13 @@ void UiController::clickMenu(uint32_t nowMs)
             openEditor(Edit::PointRa, _ra);
             break;
         case RowAdjust:  // keeps the last axis and step size
-            _stop = false;
-            _screen = Screen::Adjust;
+            openAdjust();
+            break;
+        case RowHome:  // Set home: jog to the marks first; Go home once every counted axis has its home
+            if (!homeReady(_m))
+                return openAdjust();
+            push(UiAction::Kind::GoHome);
+            _screen = Screen::Status;
             break;
         case RowSettings:
             _screen = Screen::Settings;
@@ -599,28 +636,36 @@ TextId UiController::row0Label() const
 
 TextId UiController::rowLabel(uint8_t row) const
 {
-    static const TextId kRows[RowCount] = {TextId::TrackHere, TextId::Point, TextId::Adjust, TextId::Settings};
+    static const TextId kRows[RowCount] = {TextId::TrackHere, TextId::Point,    TextId::Adjust,
+                                           TextId::GoHome,    TextId::Settings, TextId::StatusRow};
+    if (row == RowHome && !homeReady(_m))
+        return TextId::SetHome;
     return row == RowMotion ? row0Label() : kRows[row];
 }
 
 TextId UiController::rowLock(uint8_t row) const
 {
-    if (moving())  // S5: only STOP and Settings live; any click is STOP anyway
-        return (row == RowMotion || row == RowSettings) ? TextId::Count : TextId::FootStop;
-    if (faultActive() && row <= RowAdjust && !(row == RowMotion && row0Label() == TextId::StopTracking))
-        return faultText();  // fault: motion rows locked, "Stop tracking" and Settings stay live
-    const bool dt = dateTimeSet();  // M6: both date and time
+    if (moving())  // S5: only STOP, Settings and Status live; any click is STOP anyway
+        return (row == RowMotion || row >= RowSettings) ? TextId::Count : TextId::FootStop;
+    if (faultActive() && row <= RowHome && !(row == RowMotion && row0Label() == TextId::StopTracking))
+        return faultText();  // fault: motion rows locked, "Stop tracking", Settings and Status stay live
     switch (row)
     {
         case RowMotion:
             if (row0Label() == TextId::StopTracking)
                 return TextId::Count;  // stopping is never locked
-            return dt ? TextId::Count : TextId::MsgDateTimeFirst;
-        case RowPoint:  // GO and SYNC both need the clock
-            return dt ? TextId::Count : TextId::MsgDateTimeFirst;
-        default:
+            return setupLockText();
+        case RowPoint:  // GO and SYNC both need the setup: date and time, site, home (M6 was the clock alone)
+            return setupLockText();
+        default:  // Set home | Go home: no clock or site (the label says which, Go home only with home ready)
             return TextId::Count;
     }
+}
+
+TextId UiController::setupLockText() const
+{
+    static const TextId kText[] = {TextId::Count, TextId::MsgDateTimeFirst, TextId::MsgSiteFirst, TextId::MsgHomeFirst};
+    return kText[static_cast<uint8_t>(setupLock(_m))];  // SetupLock order
 }
 
 TextId UiController::stateWord() const
@@ -669,6 +714,10 @@ TextId UiController::warning() const
             return TextId::AlertDateTime;
         return _m.dateSet ? TextId::AlertTime : TextId::AlertDate;
     }
+    if (!_m.siteSet)  // then the rest of the setup, in the setup lock's order
+        return TextId::AlertSite;
+    if (!homeReady(_m))
+        return TextId::AlertHome;
     if (_low)
         return TextId::AlertBelowMinAlt;
     return _m.unsaved ? TextId::AlertNotSaved : TextId::Count;
@@ -677,8 +726,11 @@ TextId UiController::warning() const
 bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
 {
     _now = nowMs;
+    if (m.net.seen)
+        _linkSeen = true;
     const MountState prev = _started ? _m.state : m.state;
     const TextId prevRow0 = _row0;
+    const bool prevHome = homeReady(_m);
     _m = m;
     _motionPushed = false;
     if (!(m.supplySense && _settings.get(SettingId::Supply) == 0))
@@ -706,6 +758,17 @@ bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
         _decLimSeen[a] = v;
     }
     _decLimMirrored = true;
+    // Focus counts only while the Link reports it: an axis no longer counted falls back to RA (Adjust selects the options
+    // cell, where a turn moves nothing), and its Set home question goes back to the options.
+    if (!axisFitted(m, _axis))
+    {
+        _axis = 0;
+        _stop |= _screen == Screen::Adjust;
+        if (_screen == Screen::SetHomeConfirm && !_homeAll)
+            _screen = Screen::AdjustOptions;
+    }
+    if (!axisFitted(m, _moved))
+        _moved = 0;
     if (m.hasTarget)  // the adapter reports the target only while slewing: keep the last one
         _haveTarget = true, _tgtRa = m.targetRaSeconds, _tgtDec = m.targetDecArcSec;
     _row0 = row0Label();
@@ -715,7 +778,7 @@ bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
         _lastInputMs = nowMs;
         _bootMs = nowMs;
     }
-    else if (_row0 != prevRow0)  // M2: row 0 changed under the cursor
+    else if (_row0 != prevRow0 || (_screen == Screen::Menu && homeReady(m) != prevHome))  // M2: row 0 or Set|Go home changed
     {
         _ignoreArmed = true;
         _ignoreFrom = nowMs;
@@ -740,6 +803,15 @@ bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
     if (m.supplySense && _settings.get(SettingId::Supply) == 0 && m.supplyAuto != 0 && m.supplyAuto != m.supplyVoltage &&
         !moving() && !_motionPushed)
         push(UiAction::Kind::SetSupplyVoltage, m.supplyAuto);
+
+    // Start track (Settings > System): no longer at boot (setup is never ready then) but once, the first time setup
+    // becomes ready, and only from idle; it does not wait for idle later, and readiness lost and back starts nothing.
+    if (!_autoTrackDone && setupLock(m) == SetupLock::None)
+    {
+        _autoTrackDone = true;
+        if (_settings.get(SettingId::TrackOnBoot) && m.state == MountState::Idle && !moving() && !_motionPushed && !faultActive())
+            push(UiAction::Kind::TrackOn);
+    }
 
     if (_stepLatch && (mountMoving() || !within(nowMs, _stepMs, kStepLatchMs)))  // the snapshot caught up, or the move was too short to show
         _stepLatch = false;
@@ -924,10 +996,20 @@ void UiController::renderSplash(Canvas &c) const
     center(c, Font::F6x10, 54, t(_fwOfficial ? TextId::Official : TextId::CustomBuild), false);
 }
 
+// The Connecting step: the Link's first :XNM is awaited (nothing else on screen, the header's warning mark included).
+void UiController::renderConnecting(Canvas &c) const
+{
+    center(c, Font::F6x10, 12, "OAFE", false);
+    center(c, Font::F6x10, 30, t(TextId::ConnectingLink), false);
+    center(c, Font::F6x10, 54, t(TextId::FootSkip), false);
+}
+
 void UiController::renderStatus(Canvas &c) const
 {
     if (splash())
         return renderSplash(c);
+    if (connecting())
+        return renderConnecting(c);
     char clock[16], l[64], a[24], b[24];
     const bool known = _m.timeSet;  // positions are meaningless without the time
     if (known)
@@ -998,7 +1080,10 @@ void UiController::renderMenu(Canvas &c) const
     {
         const TextId lock = rowLock(r);
         const char *label = t(rowLabel(r));
-        const char *tag = lock == TextId::MsgDateTimeFirst ? t(TextId::TagTime) : "";
+        const char *tag = lock == TextId::MsgDateTimeFirst ? t(TextId::TagTime)
+                          : lock == TextId::MsgSiteFirst   ? t(TextId::TagSite)
+                          : lock == TextId::MsgHomeFirst   ? t(TextId::TagHome)
+                                                           : "";
         if (*tag && cols(label) + 1 + cols(tag) <= 19)  // S6 tag right-aligned at column 19 when it fits
             row(it[r].s, sizeof it[r].s, label, tag);
         else

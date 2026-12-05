@@ -194,10 +194,10 @@ class Guider
     // Camera task, between frames: the nudge due, once; it counts against the night from here.
     bool takeNudge(uint32_t nowMs, DriftNudge &out);
     // The nudge is over: error nullptr = done (a new window, then the check); moved false = nothing moved (refunded);
-    // "nomotor" / "noclock" / "nosite" turn the correction off for this run (guiding goes on); any other error ends
+    // "nomotor" / "noclock" / "nosite" / "altazlimit" turn the correction off for this run (guiding goes on); any other error ends
     // guiding with it. applied / haDeg: the move made and the hour angle it was split at (status).
     void nudgeEnd(const char *error, bool moved, PolarError applied, double haDeg);
-    // off idle nomotor noclock nosite diverging budget nudging due collecting
+    // off idle nomotor noclock nosite altazlimit diverging budget nudging due collecting
     const char *driftState() const;
     double nightUsed() const { return used_; }
     int nudges() const { return nudges_; }
@@ -251,7 +251,7 @@ class Guider
     uint32_t lastMs_  = 0;    // the last sample
     bool nudgeDue_    = false;
     bool nudging_     = false;
-    const char *off_  = nullptr;  // the correction is off for this run: nomotor, noclock, nosite, diverging
+    const char *off_  = nullptr;  // the correction is off for this run: nomotor, noclock, nosite, altazlimit, diverging
     bool recentre_    = false;  // after a nudge: no samples until the star is back within kGuideJumpPx / 2
     bool recFirst_    = false;  // the first frame after a nudge: taken where it is
     int recFrames_    = 0;      // frames since the nudge while re-centring (cfg::kGuideRecentreFrames)

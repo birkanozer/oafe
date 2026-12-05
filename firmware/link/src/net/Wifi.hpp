@@ -14,7 +14,7 @@ void begin();  // load NVS (migrating the single hotspot of earlier versions); c
 // (while it runs, nothing scans or joins then and a running scan or join is aborted: JoinCycle auto-join; not so for Own
 // WiFi Auto's fallback access point, see JoinCycle). idle: quiet and no imaging session, file download, catalog build or update: under
 // Auto's access point a join starts only then, and Auto drops its access point only then.
-void loop(OwnWifi ownWifi, bool quiet, bool moving, bool apClients, bool idle);
+void loop(OwnWifi ownWifi, bool ownKnown, bool quiet, bool moving, bool apClients, bool idle);
 // Saved hotspot list edits (SavedNets rules): stored to NVS first (Store when that fails, nothing changed), the list
 // and netview::readNets() change at once, the radio follows cfg::kWifiApplyDelayMs later.
 NetEdit putNet(const char *ssid, const char *pass);
@@ -27,6 +27,8 @@ bool defaultPassIgnored();         // the banner was dismissed and the password 
 uint32_t staIp();                  // station IP while joined, else 0
 const char *staSsid();             // the joined hotspot's SSID (also in On mode beside the access point), else ""
 int8_t staRssi();                  // station signal (dBm) while joined, else 0
+uint8_t channel();                 // the radio's primary channel (the access point follows the station), 0 when it cannot say
+const char *powerSave();           // the driver's power-save mode now: "none", "min", "max" (esp_wifi_get_ps), "?" when it cannot say
 JoinPhase joinPhase();             // what the join cycle does now (Idle while the station is off)
 uint32_t apIp();                   // access point IP while it runs, else 0
 NetState state();                  // mode, clients, rssi, ipv4 and ssid of whatever link is the current mode

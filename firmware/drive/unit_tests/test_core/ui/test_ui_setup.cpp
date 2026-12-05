@@ -131,7 +131,7 @@ TEST(UiSetupTest, MotorPageListsTheLimitRows)
     u.m.stepsPerDeg[0] = 881.24f;
     u.tick();
     u.click();     // menu
-    u.turn(3);     // Settings
+    u.turn(4);     // Settings
     u.click();
     u.turn(7);     // Motors (no Level page in this build)
     u.click();
@@ -161,10 +161,11 @@ TEST(UiSetupTest, SystemPageAndSplash)
     EXPECT_TRUE(shows(u, "0.17.0-beta.1"));
     EXPECT_TRUE(shows(u, "MKS Robin E3"));
     EXPECT_TRUE(shows(u, "Custom build"));
+    u.m.net.seen = true;  // the Link is up: no Connecting step
     u.tick(UiController::kSplashMs + 10);
     EXPECT_FALSE(shows(u, "Custom build"));  // then the status screen
     u.click();
-    u.turn(3);
+    u.turn(4);
     u.click();     // Settings
     u.turn(8);     // System, after Motors
     EXPECT_TRUE(selected(u, "System"));
@@ -197,6 +198,133 @@ TEST(UiSetupTest, SystemPageAndSplash)
     EXPECT_TRUE(shows(o, "Official build"));
 }
 
+// v0.20 boot: after the splash the screen waits for the Link (its first :XNM, at most kConnectMs), a click skips it, and
+// with no Link the old flow (Status with the setup bar) follows.
+namespace {
+Ui bootUi(bool official = true)
+{
+    Ui u;
+    u.ui.setFirmware("0.20.0", "MKS Robin E3", official);
+    u.m.state = MountState::Idle;
+    u.m.dateSet = u.m.timeSet = false;
+    return u;
+}
+}  // namespace
+
+TEST(UiSetupTest, ConnectingToLinkUntilTheLinkAnswers)
+{
+    Ui u = bootUi();
+    u.tick();
+    EXPECT_TRUE(shows(u, "Official build"));  // the splash first
+    EXPECT_FALSE(shows(u, "Connecting to Link"));
+    u.tick(UiController::kSplashMs + 10);
+    EXPECT_TRUE(shows(u, "Connecting to Link"));
+    EXPECT_FALSE(shows(u, "SET DATE & TIME"));
+    u.tick(UiController::kConnectMs / 2);
+    EXPECT_TRUE(shows(u, "Connecting to Link"));
+    u.m.net.seen = true;  // the first :XNM
+    u.tick(100);
+    EXPECT_FALSE(shows(u, "Connecting to Link"));
+    EXPECT_TRUE(u.inv("SET DATE & TIME"));
+    u.m.net.seen = false;  // the Link goes quiet later: the step does not come back
+    u.tick(core::kNoBridgeMs);
+    EXPECT_FALSE(shows(u, "Connecting to Link"));
+    EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiSetupTest, ConnectingToLinkEndsAfterFifteenSeconds)
+{
+    Ui u = bootUi();
+    u.tick();
+    u.tick(UiController::kSplashMs + 10);
+    u.tick(UiController::kConnectMs - 20);
+    EXPECT_TRUE(shows(u, "Connecting to Link"));
+    u.tick(30);
+    EXPECT_FALSE(shows(u, "Connecting to Link"));
+    EXPECT_TRUE(u.inv("SET DATE & TIME"));  // no Link: today's flow
+}
+
+TEST(UiSetupTest, ConnectingToLinkIsSkippedByAClickOnly)
+{
+    Ui u = bootUi();
+    u.tick();
+    u.tick(UiController::kSplashMs + 10);
+    u.acts();
+    u.click();
+    EXPECT_FALSE(shows(u, "Connecting to Link"));
+    EXPECT_TRUE(u.inv("SET DATE & TIME"));  // Status, the click did nothing else (no editor)
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::Stop));
+    u.tick(100);
+    EXPECT_FALSE(shows(u, "Connecting to Link"));
+
+    Ui early = bootUi();  // an input during the splash ends it too
+    early.tick();
+    early.hold();
+    early.tick(UiController::kSplashMs + 10);
+    EXPECT_FALSE(shows(early, "Connecting to Link"));
+}
+
+TEST(UiSetupTest, ConnectingToLinkNeverOverARebootOrALinkSeenInTheSplash)
+{
+    Ui r = bootUi();
+    r.m.rebooted = true;
+    r.tick();
+    r.hold();  // off the REBOOTED page
+    r.tick(UiController::kSplashMs + 10);
+    EXPECT_FALSE(shows(r, "Connecting to Link"));
+
+    Ui seen = bootUi();
+    seen.m.net.seen = true;
+    seen.tick();
+    seen.tick(UiController::kSplashMs + 10);
+    EXPECT_FALSE(shows(seen, "Connecting to Link"));
+
+    Ui plain;  // no firmware set (the host tests): no boot screens
+    plain.m.dateSet = plain.m.timeSet = false;
+    plain.tick();
+    plain.tick(UiController::kSplashMs + 10);
+    EXPECT_FALSE(shows(plain, "Connecting to Link"));
+}
+
+// A click is still STOP the moment anything moves, with the step shown.
+TEST(UiSetupTest, ConnectingToLinkClickStopsAMove)
+{
+    Ui u = bootUi();
+    u.tick();
+    u.tick(UiController::kSplashMs + 10);
+    u.m.state = MountState::Slewing;  // a GoTo from a client
+    u.tick(10);
+    EXPECT_FALSE(shows(u, "Connecting to Link"));  // the STOP bar, not "click: skip"
+    EXPECT_TRUE(u.inv("click: STOP"));
+    u.acts();
+    u.click();
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::Stop));
+}
+
+// Item 4: the Link's clock arrives (an LX200 :SC/:SL sets the snapshot's date and time) while on Status: the bar clears by itself and
+// the B2 bar order shows the next setup step.
+TEST(UiSetupTest, ClockFromTheLinkClearsTheDateTimeBar)
+{
+    Ui u = bootUi();
+    u.m.net.seen = true;
+    u.m.siteSet = false;
+    u.m.homeSet = 0;
+    u.tick();
+    u.tick(UiController::kSplashMs + 10);
+    EXPECT_TRUE(u.inv("SET DATE & TIME"));
+    u.m.dateSet = true;  // :SC
+    u.tick(100);
+    EXPECT_TRUE(u.inv("SET TIME"));
+    u.m.timeSet = true;  // :SL
+    u.tick(100);
+    EXPECT_FALSE(shows(u, "SET DATE"));
+    EXPECT_FALSE(shows(u, "SET TIME"));
+    EXPECT_TRUE(u.inv("SET SITE"));
+    u.m.siteSet = true;
+    u.tick(100);
+    EXPECT_TRUE(u.inv("SET HOME"));
+}
+
 // The retired MPU-6050 row (SettingId::RetiredMpu) is on no page.
 TEST(UiSetupTest, RetiredMpuRowIsNotOnTheSystemPage)
 {
@@ -204,7 +332,7 @@ TEST(UiSetupTest, RetiredMpuRowIsNotOnTheSystemPage)
     u.m.state = MountState::Idle;
     u.tick();
     u.click();
-    u.turn(3);
+    u.turn(4);
     u.click();
     u.turn(8);
     u.click();  // System

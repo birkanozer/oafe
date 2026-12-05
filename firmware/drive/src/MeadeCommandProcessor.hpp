@@ -72,7 +72,7 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     void onEnterSerialControl() override;
 
     // IMeadeSyncControlHandlers overrides.
-    void onSyncToTarget() override;
+    bool onSyncToTarget() override;
 
     // IMeadeHomeHandlers overrides.
     void onPark() override;
@@ -99,7 +99,7 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
 
     // IMeadeMovementHandlers overrides.
     oat::core::meade::MeadeGotoResult onStartSlewToTarget() override;
-    void onTrackingOn() override;
+    bool onTrackingOn() override;
     void onTrackingOff() override;
     void onGuidePulse(oat::core::meade::MoveDirection dir, int durationMs) override;
     void onMoveAzAltHome() override;
@@ -168,6 +168,8 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     void onNetFocus(long pos, bool moving, char *orders, size_t cap) override;
     const char *onNetFirmware() override;
     bool onNetLoader() override;
+    void onNetFocusZero() override;
+    void onNetFocusScale(long perMmX10) override;
 
     // IMeadeUiHandlers overrides (:XU, :XC; the LCD's state and settings table).
     const char *onUiState() override;
@@ -176,7 +178,13 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     bool onSettingGet(uint8_t id, int &value) override;
     bool onSettingSet(uint8_t id, int value) override;
     const char *onAdjustSteps(uint8_t axis) override;
+    const char *onDriverResult(uint8_t axis) override;
+    const char *onAngleList(uint8_t axis) override;
+    bool onMoveAngle(uint8_t axis, long size, uint8_t rate) override;
+    bool onHoldRun(uint8_t axis, int dir, uint8_t rate) override;
+    void onHoldStop(uint8_t axis) override;
     const char *onHomeFromSolve(bool apply, long raSeconds, long decArcSec) override;
+    bool onSetHome(int axis) override;
 
     Mount *_mount;
     LcdMenu *_lcdMenu;

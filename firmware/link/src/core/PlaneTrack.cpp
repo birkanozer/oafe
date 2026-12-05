@@ -59,7 +59,7 @@ bool parseXuLite(const char *p, size_t n, XuLite &out)
         return false;
     std::memcpy(b, p, n - 1);
     b[n - 1] = '\0';
-    const char *f[13];  // 12 fields, 13 from v0.18 (unsaved, not read here)
+    const char *f[13];  // the first 12 fields are read; the loop stops at 13, so later ones (v0.18 unsaved, v0.20 limit refusals, ...) stay in the last
     int k    = 0;
     f[k++]   = b;
     for (char *c = b; *c && k < 13; ++c)

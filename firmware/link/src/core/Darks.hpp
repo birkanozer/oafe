@@ -11,7 +11,7 @@
 namespace bridge
 {
 constexpr int kDarkPairsMax      = 24;
-constexpr int kDarkFramesDefault = 10;
+constexpr int kDarkFramesDefault = 20;
 constexpr int kDarkFramesMax     = 99;
 constexpr size_t kDarkPairsTextMax = 256;  // "12.345x16," is 10 characters
 constexpr size_t kDarksJsonMax     = 512;
@@ -29,7 +29,7 @@ struct DarkPlan
     int frames;  // per pair, 1..kDarkFramesMax
 };
 
-// 10/20/30/50 s at x1, x4 and x8, 10 frames each (12 pairs).
+// 10/20/30/40/50 s at x1, x2 and x4, 20 frames each (15 pairs).
 void darkPlanDefault(DarkPlan &p);
 
 // "10x1, 0.5x4;20x8": pairs of exposure (s) and gain, written <exp>x<gain>, apart by commas, semicolons or newlines

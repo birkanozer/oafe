@@ -61,7 +61,7 @@ Ui &idleUi(Ui &u)
 void motorPage(Ui &u, int motor)
 {
     u.click();
-    u.turn(3);
+    u.turn(4);
     u.click();  // Settings
     u.turn(7);
     EXPECT_TRUE(u.inv("Motors"));
@@ -89,7 +89,7 @@ TEST(UiMotorsTest, TableRowsAndWireFormat)
         }
         EXPECT_LE(xcl(static_cast<SettingId>(i), s).size(), 126u);  // the bridge's kReply too (127 with the '#')
     }
-    EXPECT_EQ(36, motors);  // + the RA (4) and DEC (2) limit rows
+    EXPECT_EQ(38, motors);  // + the RA (4), DEC (2), AZ (1) and ALT (1) limit rows
     EXPECT_EQ("9,I,100,707,707,707,M,racur,mA|RA Current|RA Akim|||0", xcl(SettingId::RaCurrent, s));
     EXPECT_EQ("8,I,1000,9999,8812,8812,M,rasteps,st/deg|RA Steps|RA Adim|||1", xcl(SettingId::RaSteps, s));
     EXPECT_EQ("18,E,0,1,0,0,M,decchop,|DEC Mode|DEC Mod|Stealth/Spread|Sessiz/Guclu|0", xcl(SettingId::DecChop, s));
@@ -105,7 +105,10 @@ TEST(UiMotorsTest, TableRowsAndWireFormat)
     EXPECT_EQ("43,I,1,180,135,135,M,declimu,deg|DEC Limit up|DEC Sinir ust|||0", xcl(SettingId::DecLimitUp, s));
     EXPECT_EQ("45,B,0,1,0,0,S,trackboot,|Start track|Basta takip|Off/On|Kapali/Acik|0", xcl(SettingId::TrackOnBoot, s));
     EXPECT_EQ("47,B,0,1,1,1,L,mpu,|||Off/On|Kapali/Acik|0", xcl(SettingId::RetiredMpu, s));  // retired
-    EXPECT_EQ(99, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot (UI_SETTINGS_BYTES): room for 41 more rows
+    // AZ and ALT software limits, degrees from home (v0.20, appended).
+    EXPECT_EQ("48,I,1,15,5,5,M,azlim,deg|AZ Limit|AZ Sinir|||0", xcl(SettingId::AzLimit, s));
+    EXPECT_EQ("49,I,1,15,5,5,M,altlim,deg|ALT Limit|ALT Sinir|||0", xcl(SettingId::AltLimit, s));
+    EXPECT_EQ(103, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot (UI_SETTINGS_BYTES): room for 39 more rows
 }
 
 TEST(UiMotorsTest, MotorConfigFollowsTheRows)
@@ -137,6 +140,26 @@ TEST(UiMotorsTest, MotorConfigFollowsTheRows)
     w.holdPct = 10;
     const core::MotorChange ch = core::motorChange(c.m[0], w);
     EXPECT_TRUE(ch.current && !ch.spread && !ch.invert && !ch.motion);
+}
+
+// RA and DEC hold 30 % by default (v0.20: 50 % ran the motors hot on the bench). A block stored before keeps its 50.
+TEST(UiMotorsTest, HoldDefaultsTo30ButAStoredHoldStays)
+{
+    UiSettings fresh;
+    EXPECT_EQ(30, fresh.get(SettingId::RaHold));
+    EXPECT_EQ(30, fresh.get(SettingId::DecHold));
+    EXPECT_EQ(30, core::settingRow(SettingId::RaHold).def);
+    EXPECT_EQ(30, core::settingRow(SettingId::DecHold).def);
+    EXPECT_EQ("10,I,0,100,30,30,M,rahold,%|RA Hold|RA Tutma|||0", xcl(SettingId::RaHold, fresh));
+    UiSettings was;  // a board in the field: 50 stored
+    was.set(SettingId::RaHold, 50);
+    was.set(SettingId::DecHold, 50);
+    uint8_t b[UiSettings::kStoreBytes];
+    was.save(b);
+    UiSettings loaded;
+    ASSERT_TRUE(loaded.load(b));
+    EXPECT_EQ(50, loaded.get(SettingId::RaHold));
+    EXPECT_EQ(50, loaded.get(SettingId::DecHold));
 }
 
 TEST(UiMotorsTest, BoardDefaultsReplaceTheTableOnes)
@@ -297,11 +320,11 @@ TEST(UiMotorsTest, XcsBacklashRowsWhileTrackingNotWhileSlewing)
     EXPECT_EQ(0, u.ui.settings().get(SettingId::RaBacklash));
 }
 
-TEST(UiMotorsTest, LcdBacklashIsTheLastRowOfAMotorPage)
+TEST(UiMotorsTest, LcdBacklashIsTheRowAfterTheMotorRows)
 {
     Ui u;
     idleUi(u);
-    motorPage(u, 3);  // ALT: six rows, then Backlash
+    motorPage(u, 3);  // ALT: six rows, then Backlash, then its limit row
     u.state(MountState::Tracking);
     u.tick(600);
     u.turn(6);
@@ -311,10 +334,38 @@ TEST(UiMotorsTest, LcdBacklashIsTheLastRowOfAMotorPage)
     EXPECT_TRUE(u.drew(row("Backlash", ">20st").c_str()));
     u.click();
     EXPECT_EQ(20, u.ui.settings().get(SettingId::AltBacklash));
-    u.turn(1);  // then only Back
+    u.turn(2);  // the limit row, then Back
     EXPECT_TRUE(u.inv("Back"));
     EXPECT_TRUE(u.drew(row("Backlash", "20st").c_str()));
     EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiMotorsTest, AzAltLimitIsTheRowAfterBacklashOnTheirPages)
+{
+    for (const int motor : {2, 3})  // AZ, ALT
+    {
+        Ui u;
+        idleUi(u);
+        motorPage(u, motor);
+        u.state(MountState::Tracking);
+        u.tick(600);
+        u.turn(7);  // six rows, Backlash, then the limit row
+        EXPECT_TRUE(u.inv(row("Limit", "5deg").c_str())) << motor;
+        u.click();  // edit: allowed while tracking
+        u.turn(2);
+        u.click();
+        EXPECT_EQ(7, u.ui.settings().get(motor == 2 ? SettingId::AzLimit : SettingId::AltLimit)) << motor;
+        u.turn(1);  // then only Back
+        EXPECT_TRUE(u.inv("Back")) << motor;
+        EXPECT_EQ(0, u.c.violations);
+    }
+    Ui v;
+    idleUi(v);
+    EXPECT_TRUE(v.ui.applySetting(SettingId::AzLimit, 15));
+    EXPECT_FALSE(v.ui.applySetting(SettingId::AzLimit, 16));
+    EXPECT_FALSE(v.ui.applySetting(SettingId::AltLimit, 0));
+    v.state(MountState::Slewing);
+    EXPECT_FALSE(v.ui.applySetting(SettingId::AltLimit, 6));  // limits change at rest or while tracking, not while moving
 }
 
 TEST(UiMotorsTest, XcsMotorRowsOnlyWhileIdle)
@@ -395,7 +446,7 @@ TEST(UiMotorsTest, LcdEditsACurrentAndCyclesAChoice)
     u.click();
     u.turn(-3);
     u.hold();
-    EXPECT_EQ(50, u.ui.settings().get(SettingId::DecHold));
+    EXPECT_EQ(30, u.ui.settings().get(SettingId::DecHold));
     EXPECT_TRUE(u.drew("MOTORS"));
     u.hold();  // back to the motor list, then Settings
     EXPECT_TRUE(u.inv("DEC"));

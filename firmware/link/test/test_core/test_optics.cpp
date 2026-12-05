@@ -660,3 +660,18 @@ TEST(OpticsTest, BootChoice)
     EXPECT_EQ(opticsBootChoice(false, true, true), OpticsBoot::Empty);       // settled on an earlier boot (user cleared the lists)
     EXPECT_EQ(opticsBootChoice(false, true, false), OpticsBoot::Empty);
 }
+
+// The focuser's focal ratio for the autofocus sweep: the telescope's cone with the preset's Barlow, not the camera's.
+TEST(OpticsTest, FocusRatioAtTheFocuser)
+{
+    Optics o = kit();
+    EXPECT_NEAR(opticsFocusRatio(o), 700.0 / 76, 1e-9);  // 12.5 mm, no Barlow (afocal: the camera's fRatio differs)
+    EXPECT_GT(std::fabs(opticsDerive(o, 1.5).fRatio - 700.0 / 76), 1);
+    o.presets[3] = {1, 0, ""};  // 12.5 mm with the 2x Barlow
+    o.nPresets   = 4;
+    o.activeIdx  = 3;
+    EXPECT_NEAR(opticsFocusRatio(o), 1400.0 / 76, 1e-9);
+    o.activeIdx = -1;
+    EXPECT_EQ(opticsFocusRatio(o), 0);
+    EXPECT_EQ(opticsFocusRatio(opticsDefaults()), 0);
+}

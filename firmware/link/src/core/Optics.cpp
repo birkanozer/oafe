@@ -291,6 +291,13 @@ OpticsDerived opticsDerivePreset(const Optics &o, int preset, double opening)
     return d;
 }
 
+double opticsFocusRatio(const Optics &o)
+{
+    if (o.telFl <= 0 || o.telAp <= 0 || o.activeIdx < 0 || o.activeIdx >= o.nPresets)
+        return 0;
+    return static_cast<double>(o.telFl) * barlowOf(o, o.presets[o.activeIdx].barlowIdx) / o.telAp;
+}
+
 OpticsDerived opticsDerive(const Optics &o, double opening)
 {
     return opticsDerivePreset(o, o.activeIdx, opening);

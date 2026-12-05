@@ -242,6 +242,8 @@ TEST(ClockSyncTest, ArbiterSeesClientClockCommands)
     bridge::Arbiter arb2(port, sink);
     arb2.submit(2, ":SL21:45:12#", 12);
     EXPECT_TRUE(arb2.clientClock());
+    arb2.clearClientClock();  // the Drive reset: its old boot's clock commands are forgotten
+    EXPECT_FALSE(arb2.clientClock());
 }
 
 // A clock pushed under a Sync would shift the alignment: never then; tracking or moving: later.
@@ -271,6 +273,111 @@ TEST(ClockSyncTest, NeverUnderASyncNotWhileTracking)
     }
 }
 
+namespace
+{
+constexpr const char *kXuUnset = "0,0,0,0,0,0,0,00000,11000,0,0,0#";
+constexpr const char *kXuSet   = "0,1,1,0,0,0,0,00000,11000,0,0,0#";
+
+// The Drive's clock set by the Link once (:GG#, :XU#, :SC, :SL acknowledged): Done.
+void runToDone(Steps &r)
+{
+    EXPECT_EQ(r.next(), ":GG#");
+    r.reply("-03#");
+    EXPECT_EQ(r.next(), ":XU#");
+    r.reply(kXuUnset);
+    EXPECT_EQ(r.next().substr(0, 3), ":SC");
+    r.reply("1Updating Planetary Data#                              #");
+    EXPECT_EQ(r.next().substr(0, 3), ":SL");
+    r.reply("1");
+    EXPECT_EQ(r.cs.state(), State::Done);
+}
+}  // namespace
+
+// v0.20: not once per Link boot but whenever the Drive reports its clock unset again (a Drive reset with the Link up).
+TEST(ClockSyncTest, ADriveResetGetsTheClockAgain)
+{
+    Steps r;
+    runToDone(r);
+    const std::string xu = std::string(kXuSet);
+    EXPECT_FALSE(r.cs.observeXu(xu.c_str(), xu.size()));  // the Drive keeps what it was given
+    EXPECT_EQ(r.next(), "");
+    EXPECT_TRUE(r.cs.observeXu(kXuUnset, std::strlen(kXuUnset)));  // reset: date and time 0 again
+    EXPECT_EQ(r.cs.state(), State::Wait);
+    EXPECT_EQ(r.next(), ":GG#");  // the whole sequence again
+    r.reply("-03#");
+    EXPECT_EQ(r.next(), ":XU#");
+    r.reply(kXuUnset);
+    EXPECT_EQ(r.next(), ":SC11/30/26#");
+    r.reply("1Updating Planetary Data#                              #");
+    EXPECT_EQ(r.next(), ":SL21:45:10#");
+    r.reply("1");
+    EXPECT_EQ(r.cs.state(), State::Done);
+    EXPECT_EQ(r.next(), "");
+}
+
+// Both unset, never seen set: nothing to re-arm (a phone may be mid-way through its own clock commands).
+TEST(ClockSyncTest, UnsetWithoutHavingBeenSetReArmsNothing)
+{
+    Steps r;
+    r.next(kUtcMs, true);  // a client clock command: Skipped for this Drive boot
+    EXPECT_EQ(r.cs.state(), State::Skipped);
+    EXPECT_FALSE(r.cs.observeXu(kXuUnset, std::strlen(kXuUnset)));
+    EXPECT_EQ(r.cs.state(), State::Skipped);
+    EXPECT_EQ(r.next(kUtcMs, true), "");
+}
+
+// A clock a client or the LCD set (XU shows it set) is never overwritten; only a later reset (unset after set) re-arms.
+TEST(ClockSyncTest, AClientClockIsNeverOverwrittenButAResetAfterItReArms)
+{
+    Steps r;
+    EXPECT_EQ(r.next(), ":GG#");
+    r.reply("-03#");
+    EXPECT_EQ(r.next(), ":XU#");
+    r.reply(kXuSet);
+    EXPECT_EQ(r.cs.state(), State::Skipped);
+    EXPECT_FALSE(r.cs.observeXu(kXuSet, std::strlen(kXuSet)));
+    EXPECT_EQ(r.next(), "");
+    EXPECT_TRUE(r.cs.observeXu(kXuUnset, std::strlen(kXuUnset)));  // the Drive reset
+    // ...and the phone sets the clock again before the Link gets to it: the client command ends it for this boot
+    EXPECT_EQ(r.next(kUtcMs, true), "");
+    EXPECT_EQ(r.cs.state(), State::Skipped);
+    EXPECT_EQ(r.next(kUtcMs, true), "");
+}
+
+TEST(ClockSyncTest, AfterAResetNothingWithoutSntp)
+{
+    Steps r;
+    runToDone(r);
+    EXPECT_TRUE(r.cs.observeXu(kXuUnset, std::strlen(kXuUnset)));
+    EXPECT_EQ(r.next(0), "");
+    EXPECT_EQ(r.cs.state(), State::Wait);
+    EXPECT_EQ(r.next(), ":GG#");  // SNTP arrives
+}
+
+// A reset while the Drive tracks or moves: the existing guards still hold (the :XU step waits).
+TEST(ClockSyncTest, AfterAResetNotWhileTracking)
+{
+    Steps r;
+    runToDone(r);
+    EXPECT_TRUE(r.cs.observeXu(kXuUnset, std::strlen(kXuUnset)));
+    r.next();
+    r.reply("-03#");
+    r.next();
+    r.reply("1,0,0,0,0,0,0,00000,11000,0,0,0#");  // TRACK_ON_BOOT
+    EXPECT_EQ(r.next(), "");
+    EXPECT_EQ(r.cs.state(), State::Xu);
+}
+
+// A reply that is not a :XU# answer changes nothing.
+TEST(ClockSyncTest, ObserveXuIgnoresGarbage)
+{
+    Steps r;
+    runToDone(r);
+    EXPECT_FALSE(r.cs.observeXu("#", 1));
+    EXPECT_FALSE(r.cs.observeXu("0,2,0,#", 7));
+    EXPECT_EQ(r.cs.state(), State::Done);
+}
+
 TEST(ClockSyncTest, ParseXuSync)
 {
     int st    = -1;
@@ -287,6 +394,10 @@ TEST(ClockSyncTest, ParseXuSync)
     bool d = false, t = false;
     ASSERT_TRUE(bridge::parseXuClock(xu13, std::strlen(xu13), d, t));
     EXPECT_TRUE(d && t);
+    const char *xu17 = "1,1,1,1,0,0,0,00000,11000,0,0,0,1,0,11---,1,0#";  // v0.20: home, site, lock appended
+    ASSERT_TRUE(bridge::parseXuSync(xu17, std::strlen(xu17), st, sync));
+    EXPECT_TRUE(sync);
+    ASSERT_TRUE(bridge::parseXuClock(xu17, std::strlen(xu17), d, t));
     EXPECT_FALSE(bridge::parseXuSync("0,0,0,2,0", std::strlen("0,0,0,2,0"), st, sync));
     EXPECT_FALSE(bridge::parseXuSync("0,0,0", std::strlen("0,0,0"), st, sync));
     EXPECT_FALSE(bridge::parseXuSync("#", std::strlen("#"), st, sync));

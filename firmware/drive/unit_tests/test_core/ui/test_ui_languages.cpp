@@ -24,7 +24,7 @@ const core::LangTable *const kOthers[] = {&core::lang::fr, &core::lang::de, &cor
 void settingsRow(Ui &u, int row)
 {
     u.click();
-    u.turn(3);
+    u.turn(4);
     u.click();
     u.turn(static_cast<int8_t>(row));
     u.click();
@@ -91,7 +91,7 @@ TEST(UiLanguagesTest, MotorPagesFitEveryRowAndEdit)
             settingsRow(u, 7);  // Motors
             u.turn(static_cast<int8_t>(motor));
             u.click();
-            for (int r = 0; r <= core::kMotorRows[motor]; ++r)
+            for (int r = 0; r <= core::kMotorRows[motor] + (motor >= 2 ? 1 : 0); ++r)  // AZ and ALT: their limit row too
             {
                 if (r)
                     u.turn(1, 600);

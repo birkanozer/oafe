@@ -6,6 +6,7 @@
 #include <esp_timer.h>
 #include <freertos/semphr.h>
 
+#include <atomic>
 #include <cstdio>
 
 #include "BridgeConfig.hpp"
@@ -23,6 +24,9 @@ constexpr uint32_t kKickUs = 100;     // first step of a move this soon after th
 constexpr const char *kKey = "focus";  // NVS: position << 3 | phase
 constexpr const char *kDirKey = "focusdir";  // NVS: the last motion, -1 / +1 (0: unknown), the backlash's side
 constexpr const char *kBlKey  = "focusbl";   // NVS: backlash, half steps
+constexpr const char *kTurnKey = "focusturn";  // NVS: the mm settings (v0.20): half steps per motor turn,
+constexpr const char *kGearKey = "focusgear";  // gear * 100,
+constexpr const char *kMmKey   = "focusmm";    // drawtube mm per knob turn * 100
 constexpr uint32_t kStack  = 4096;
 constexpr UBaseType_t kPrio = 1;
 constexpr BaseType_t kCore  = 0;
@@ -32,6 +36,14 @@ SemaphoreHandle_t mtx      = nullptr;
 esp_timer_handle_t timer   = nullptr;
 TaskHandle_t saver         = nullptr;
 bool started               = false;
+std::atomic<uint32_t> zeros{0};  // setPosition(0) calls (zeroCount)
+FocusScale scale;                // the mm settings (under mtx)
+
+bool scaleOk(const FocusScale &s)
+{
+    return s.turnSteps >= 1 && s.turnSteps <= 100000 && s.gearX100 >= 1 && s.gearX100 <= 100000 && s.mmX100 >= 1 &&
+           s.mmX100 <= 100000;
+}
 
 void writeCoils(int8_t c)
 {
@@ -70,6 +82,7 @@ void saveTask(void *)
     const bool ok = prefs.begin(cfg::kNvsNamespace, false);
     int32_t last  = prefs.getInt(kKey, -1);
     int32_t lastDir = prefs.getInt(kDirKey, 0), lastBl = prefs.getInt(kBlKey, 0);
+    FocusScale lastScale{prefs.getInt(kTurnKey, 4096), prefs.getInt(kGearKey, 400), prefs.getInt(kMmKey, 2000)};
     for (;;)
     {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -77,9 +90,16 @@ void saveTask(void *)
         const bool moving = stepper.moving();
         const int32_t v   = stepper.position() << 3 | stepper.phase();
         const int32_t dir = stepper.lastDir(), bl = stepper.backlash();
+        const FocusScale sc = scale;
         xSemaphoreGive(mtx);
         if (ok && bl != lastBl && prefs.putInt(kBlKey, bl) != 0)
             lastBl = bl;
+        if (ok && sc.turnSteps != lastScale.turnSteps && prefs.putInt(kTurnKey, sc.turnSteps) != 0)
+            lastScale.turnSteps = sc.turnSteps;
+        if (ok && sc.gearX100 != lastScale.gearX100 && prefs.putInt(kGearKey, sc.gearX100) != 0)
+            lastScale.gearX100 = sc.gearX100;
+        if (ok && sc.mmX100 != lastScale.mmX100 && prefs.putInt(kMmKey, sc.mmX100) != 0)
+            lastScale.mmX100 = sc.mmX100;
         if (!ok || moving)  // moving: a new move began, its end saves
             continue;
         if (v != last && prefs.putInt(kKey, v) != 0)
@@ -137,6 +157,8 @@ struct Motor : FocusPort
             stepper.setPosition(p);
             return false;
         });
+        if (started && p == 0)
+            zeros.fetch_add(1);
     }
     void setBacklash(int32_t n) override
     {
@@ -147,12 +169,21 @@ struct Motor : FocusPort
         xSemaphoreGive(mtx);
         xTaskNotifyGive(saver);  // stored by the NVS task
     }
+    void setScale(const FocusScale &s) override
+    {
+        if (!started || !scaleOk(s))
+            return;
+        xSemaphoreTake(mtx, portMAX_DELAY);
+        scale = s;
+        xSemaphoreGive(mtx);
+        xTaskNotifyGive(saver);  // stored by the NVS task
+    }
     FocusState state() override
     {
         if (!started)
             return {0, 0, false, cfg::kFocusMaxSteps};
         xSemaphoreTake(mtx, portMAX_DELAY);
-        const FocusState s{stepper.position(), stepper.target(), stepper.moving(), stepper.maxSteps(), stepper.backlash()};
+        const FocusState s{stepper.position(), stepper.target(), stepper.moving(), stepper.maxSteps(), stepper.backlash(), scale};
         xSemaphoreGive(mtx);
         return s;
     }
@@ -170,13 +201,17 @@ bool begin()
     {
         Preferences prefs;
         int32_t v = -1, dir = 0, bl = 0;
+        FocusScale sc;
         if (prefs.begin(cfg::kNvsNamespace, true))
         {
             v   = prefs.getInt(kKey, -1);
             dir = prefs.getInt(kDirKey, 0);
             bl  = prefs.getInt(kBlKey, 0);
+            sc  = FocusScale{prefs.getInt(kTurnKey, 4096), prefs.getInt(kGearKey, 400), prefs.getInt(kMmKey, 2000)};
             prefs.end();
         }
+        if (scaleOk(sc))
+            scale = sc;
         stepper.setBacklash(bl >= 0 && bl <= cfg::kFocusBacklashMax ? bl : 0);
         if (v >= 0)
             stepper.restore(v >> 3, static_cast<uint8_t>(v & 7), static_cast<int8_t>(dir));
@@ -199,6 +234,11 @@ bool begin()
 FocusPort &port()
 {
     return motor;
+}
+
+uint32_t zeroCount()
+{
+    return zeros.load();
 }
 
 void moveTo(int32_t pos)
@@ -239,13 +279,13 @@ esp_err_t getFocus(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    char body[128];
+    char body[192];  // the widest body fits (FocusApiTest.StatusJson)
     return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
 esp_err_t postFocus(httpd_req_t *req)
 {
-    char body[64];
+    char body[96];  // the mm settings body is the longest
     const int got = http::readPost(req, body, sizeof(body));
     if (got < 0)
         return ESP_FAIL;

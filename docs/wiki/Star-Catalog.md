@@ -1,6 +1,6 @@
 # Star Catalog
 
-Plate solving, polar alignment by solving and the "Solve & Sync" step of Easy start need a star catalog on the Link's
+Plate solving, Solve and sync here and the automatic alignment (Adjust > Align) need a star catalog on the Link's
 microSD card: **`OAFE/CATALOG/stars.bin`** (about 16 MB, 2.0 million stars, Tycho-2 down to magnitude VT 12). Everything
 else works without it.
 

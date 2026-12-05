@@ -1,7 +1,7 @@
 // Point: RA/Dec editors, catalog search, the confirm card (Alt, Az, Sun distance) and GO / SYNC.
 import { t, getLang, errText } from "./text.js";
 import { send } from "./lx.js";
-import { $, S, L, on, el, fillGrid, fmtDeg, stopMark, stopped } from "./ui.js";
+import { $, S, L, lockText, on, el, fillGrid, fmtDeg, stopMark, stopped } from "./ui.js";
 import * as A from "./astro.js";
 import { OBJECTS } from "./catalog.js";
 
@@ -75,7 +75,7 @@ function renderConfirm() {
   if (!S.site) w.push(t("wNoSite"));
   if (sd < SUN_LIMIT) w.push(t("wSun"));
   else if (h.alt < minAlt()) w.push(t("wLow", minAlt()));
-  if (!L.clock()) w.push(t("bClock"));
+  if (lockText()) w.push(lockText());
   else if (!L.noFault()) w.push(t("stFault"));
   $("ptWarn").textContent = w.join(" ");
   $("ptGo").disabled = $("ptSync").disabled = !L.goto() || L.moving(); // the LCD's locks (docs/lx200-extensions.md)
@@ -85,7 +85,7 @@ function renderConfirm() {
 export const MS_REPLY = {
   "1Driver fault": "msFault", "1Set date and time first": "bClock", "1Invalid target": "msInvalid",
   "1Too close to the Sun": "wSun", "1Below minimum altitude": "msLow", "1Queue full": "msQueue", "1Stopped": "msStopped",
-  "1Target expired": "msExpired",
+  "1Target expired": "msExpired", "1Set the site first": "lkSite", "1Set home first": "lkHome",
 };
 // m: the caller's stopMark(); a STOP since sends nothing more (false).
 export async function setTarget(p, m) {
@@ -106,7 +106,7 @@ $("ptSync").onclick = async () => {
   if (!target) return;
   const p = target.get(A.jdOf(new Date()));
   const r = await send(":SY" + A.fmtDec(p.dec) + "." + A.fmtRa(p.ra) + "#");
-  $("ptMsg").textContent = r === "1" ? t("syncOk", target.name) : t("ptRefused");
+  $("ptMsg").textContent = r === "1" ? t("syncOk", target.name) : lockText() || t("ptRefused");
 };
 $("ptCancel").onclick = () => {
   target = null;

@@ -78,7 +78,7 @@ itself (ULN group B: PA7, PC4, PC5, PC10) still exists but is off in the example
 ### Home: no sensor
 
 There are no switches and no level sensor: you set home at the OAE marks by eye (RA counterweight down, DEC along the
-polar axis; the phone's Align > Home or the LCD's Adjust > Set home) and plate solving refines it
+polar axis; the phone's Adjust > Set home for all or the LCD's Adjust > Set home) and plate solving refines it
 ([Onboarding](Onboarding)). An MPU-6050 left from v0.18 is ignored: unplug it.
 
 ### Onboard screen

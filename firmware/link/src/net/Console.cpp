@@ -12,12 +12,14 @@
 #include "core/Console.hpp"
 #include "core/UpdateApi.hpp"
 #include "core/Version.hpp"
+#include "hw/Cam.hpp"
 #include "hw/RobinUpdate.hpp"
 #include "net/Log.hpp"
 #include "net/NetView.hpp"
 #include "net/TlsMem.hpp"
 #include "net/Update.hpp"
 #include "net/Wifi.hpp"
+#include "net/Ws.hpp"
 
 namespace bridge::console
 {
@@ -44,6 +46,19 @@ void outf(const char *fmt, ...)
     Serial.print(b);
 }
 
+// The network facts the stalls hunt needs: both addresses, the radio channel, the station signal, the power-save mode
+// (the loop task reads the driver here, as the threading rule says).
+void netLine(const netview::View &v)
+{
+    char sta[16], ap[16], rssi[12] = "-";
+    netview::dotted(v.staIp, sta, sizeof sta);
+    netview::dotted(v.apIp, ap, sizeof ap);
+    if (v.staIp)
+        std::snprintf(rssi, sizeof rssi, "%d dBm", static_cast<int>(v.staRssi));
+    outf("net     station %s, access point %s, channel %u, rssi %s, power save %s\n", v.staIp ? sta : "-", v.apIp ? ap : "-",
+         static_cast<unsigned>(wifi::channel()), rssi, wifi::powerSave());
+}
+
 void status(bool moving, bool quiet)
 {
     char u[320];
@@ -55,6 +70,11 @@ void status(bool moving, bool quiet)
          updapi::channelName(update::channel()));
     outf("wifi    %s%s%s, access point %s\n", v.staIp ? "joined " : "not joined", v.sta, v.staIp ? " (internet)" : "",
          v.apIp ? "up" : "down");
+    netLine(v);
+    const ws::Counts w = ws::counts();
+    outf("ws      clients %u, kicks outbox %lu silent %lu, refused %lu\n", static_cast<unsigned>(w.clients),
+         static_cast<unsigned long>(w.kickOutbox), static_cast<unsigned long>(w.kickSilent),
+         static_cast<unsigned long>(w.refused));
     outf("mount   %s\n", moving ? "moving" : quiet ? "quiet" : "busy (a client, a session or a job)");
     out("update  ");
     out(u);
@@ -192,6 +212,7 @@ void run(const Command &c, bool moving, bool quiet)
             for (uint8_t i = 0; i < nets.count; ++i)
                 outf("  %s%s\n", nets.ssid[i], (v.staIp && std::strcmp(nets.ssid[i], v.sta) == 0) ? "  (joined)" : "");
             outf("access point %s\n", v.apIp ? "up" : "down");
+            netLine(v);
             return;
         }
         case Kind::WifiJoin:
@@ -210,6 +231,15 @@ void run(const Command &c, bool moving, bool quiet)
             outf("wifi join: %s is first in the list; the Link joins it at its next round\n", c.arg);
             return;
         }
+        case Kind::CamOff:
+            if (const char *why = cam::requestOff())
+                return refused("cam off", why);
+            out("cam off: asked; the camera task prints the result (log)\n");
+            return;
+        case Kind::CamOn:
+            cam::requestOn();
+            blog::printf("cam: on by console\n");
+            return;
         case Kind::Reboot:
             if (!c.yes)
                 return out("reboot: add --yes to restart the Link (it waits until the mount is quiet)\n");

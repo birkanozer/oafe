@@ -1,6 +1,7 @@
-// Alignment bodies and the pick for Easy start. Pure (no DOM, no link): tools/align_check.html checks it.
+// Alignment bodies and the pick for the bright-star test (solve.js). Pure (no DOM, no link): tools/align_check.html checks it.
 // The stars are 50 bright, well-known ones from catalog.js (names only here, no second copy of their data), spread so
-// that a few stand well up in any season from Turkey (36-42 N), plus the Moon and the bright planets from astro.js.
+// that a few stand well up in any season from Turkey (36-42 N). BODIES also lists the Moon and the bright planets (astro.js);
+// solve.js ranks the stars only.
 import * as A from "./astro.js";
 import { OBJECTS } from "./catalog.js";
 

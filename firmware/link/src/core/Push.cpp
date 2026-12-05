@@ -1,10 +1,13 @@
 #include "core/Push.hpp"
 
+#include <cstdio>
 #include <cstring>
+
+#include "core/JsonLite.hpp"
 
 namespace bridge::push
 {
-const char *const kNames[kTopics] = {"info", "nets", "cam", "ses", "guide", "solve", "focus", "af", "sd", "cat"};
+const char *const kNames[kTopics] = {"info", "nets", "cam", "ses", "guide", "solve", "focus", "af", "sd", "cat", "mnt"};
 
 bool parseSubscribe(const char *p, size_t n, uint16_t &mask)
 {
@@ -46,11 +49,12 @@ uint32_t hash(const char *p, size_t n)
 
 uint32_t topicHash(Topic t, const char *p, size_t n)
 {
-    static const char kRssi[] = "\"staRssi\":";
-    const size_t k            = sizeof(kRssi) - 1;
-    if (t == Info)
+    // info: "staRssi" jitters; mnt: "age" grows. Their value never counts.
+    const char *key = t == Info ? "\"staRssi\":" : t == Mnt ? "\"age\":" : nullptr;
+    const size_t k  = key ? std::strlen(key) : 0;
+    if (key)
         for (size_t i = 0; i + k <= n; ++i)
-            if (std::memcmp(p + i, kRssi, k) == 0)
+            if (std::memcmp(p + i, key, k) == 0)
             {
                 size_t j = i + k;
                 while (j < n && p[j] != ',' && p[j] != '}')
@@ -61,6 +65,32 @@ uint32_t topicHash(Topic t, const char *p, size_t n)
                 return v ? v : 1;
             }
     return hash(p, n);
+}
+
+bool mntBody(const char *xu, const char *ra, const char *dec, int32_t ageMs, char *out, size_t cap)
+{
+    // Escaped straight into out (the httpd task's stack is small): key, value, ... then the age.
+    static const char *const kKeys[3] = {"{\"xu\":\"", "\",\"ra\":\"", "\",\"dec\":\""};
+    const char *in[3]                 = {xu, ra, dec};
+    size_t n                          = 0;
+    for (int i = 0; i < 3; ++i)
+    {
+        const size_t k = std::strlen(kKeys[i]);
+        if (n + k >= cap)
+            return false;
+        std::memcpy(out + n, kKeys[i], k);
+        n += k;
+        char raw[kMntXu + 1];
+        std::snprintf(raw, i == 0 ? kMntXu + 1 : kMntPos + 1, "%s", in[i] ? in[i] : "");  // cut to kMntXu / kMntPos
+        const size_t r = std::strlen(raw);
+        if (r && raw[r - 1] == '#')
+            raw[r - 1] = '\0';
+        if (!jsonEscape(raw, out + n, cap - n))
+            return false;
+        n += std::strlen(out + n);
+    }
+    const int m = std::snprintf(out + n, cap - n, "\",\"age\":%ld}", static_cast<long>(ageMs));
+    return m > 0 && static_cast<size_t>(m) < cap - n;
 }
 
 SendResult sendResult(int n, size_t want)

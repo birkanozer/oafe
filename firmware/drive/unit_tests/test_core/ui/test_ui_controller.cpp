@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <algorithm>
 #include "UiHarness.hpp"
 
 
@@ -70,7 +71,7 @@ TEST(UiControllerTest, MenuOpensAtRow0)
     u.click();
     EXPECT_TRUE(u.drew("MENU"));
     EXPECT_TRUE(u.inv("Stop tracking"));
-    u.turn(3);
+    u.turn(4);
     EXPECT_TRUE(u.inv("Settings"));
     u.hold();
     EXPECT_TRUE(u.drew("click: menu"));
@@ -139,7 +140,7 @@ TEST(UiControllerTest, AnyClickStopsLx200Motion)
     Ui u;
     u.tick();
     u.click();
-    u.turn(3);  // Settings
+    u.turn(4);  // Settings
     u.click(1000);
     EXPECT_TRUE(u.drew("SETTINGS"));
     u.actions();
@@ -415,9 +416,12 @@ TEST(UiControllerTest, FirstInputOnlyWakes)
     Ui v;
     v.tick();
     v.click();  // menu
+    v.turn(2);
     v.tick(120000);
     v.turn(2);
-    EXPECT_TRUE(v.inv("Stop tracking"));  // the turn only woke the screen
+    EXPECT_TRUE(v.drew("click: menu"));  // the turn only woke the screen, to the status screen
+    v.click();
+    EXPECT_TRUE(v.inv("Stop tracking"));  // the menu opens at row 0
 }
 
 TEST(UiControllerTest, ArrivedHeaderThenTracking)
@@ -624,7 +628,7 @@ TEST(UiControllerTest, FaultLocksMotionRows)
     EXPECT_TRUE(Ui::has(a, Kind::BeepError));
     EXPECT_FALSE(Ui::has(a, Kind::TrackOn));
     EXPECT_TRUE(u.inv("RA DRIVER FAULT"));
-    for (int i = 1; i <= 2; ++i)  // Point, Adjust
+    for (int i = 1; i <= 3; ++i)  // Point, Adjust, Go home
     {
         u.turn(1, 2100);
         u.click();
@@ -700,8 +704,8 @@ TEST(UiControllerTest, SnapshotDefaultsHaveNoAzFocus)
         EXPECT_EQ(s.axisPos[i], 0);
         EXPECT_EQ(s.stepsPerDeg[i], 0.0f);
     }
-    EXPECT_GT(static_cast<int>(core::UiAction::Kind::MoveSteps), static_cast<int>(core::UiAction::Kind::SetSupplyVoltage));
-    EXPECT_GT(static_cast<int>(core::UiAction::Kind::DriverCheck), static_cast<int>(core::UiAction::Kind::MoveSteps));
+    EXPECT_GT(static_cast<int>(core::UiAction::Kind::MoveAngle), static_cast<int>(core::UiAction::Kind::SetSupplyVoltage));
+    EXPECT_GT(static_cast<int>(core::UiAction::Kind::DriverCheck), static_cast<int>(core::UiAction::Kind::MoveAngle));
     for (int i = 0; i < 5; i++)
     {
         EXPECT_EQ(s.drvHealth[i], 0);  // DriverHealth::Unknown
@@ -710,4 +714,100 @@ TEST(UiControllerTest, SnapshotDefaultsHaveNoAzFocus)
         EXPECT_EQ(s.drvOlbN[i], 0u);
         EXPECT_EQ(s.drvGstat[i], 0);
     }
+}
+
+// v0.20 setup locks: Track here and Point wait for the date and time, the site and home since boot; the message names
+// the first one missing. Stop tracking never waits.
+TEST(UiControllerTest, SetupLocksTrackHereAndPoint)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    u.click();  // menu (opened while ready: with home missing a status click opens Adjust, the SET HOME bar)
+    u.m.homeSet = 0x01;  // DEC home missing
+    u.tick(10);
+    EXPECT_TRUE(u.drew("MENU"));
+    u.actions();
+    u.click(1000);  // Track here
+    auto a = u.actions();
+    EXPECT_TRUE(Ui::has(a, Kind::BeepError));
+    EXPECT_FALSE(Ui::has(a, Kind::TrackOn));
+    EXPECT_TRUE(u.inv("Set home first"));
+    u.tick(2001);
+    u.turn(1);  // Point
+    u.click(1000);
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::BeepError));
+    EXPECT_TRUE(u.drew("MENU"));  // the Point editor did not open
+    u.m.siteSet = false;  // the site is named before home
+    u.tick(2001);
+    u.click(1000);
+    EXPECT_TRUE(u.inv("Set the site first"));
+    u.m.timeSet = false;  // and the clock before the site
+    u.tick(2001);
+    u.click(1000);
+    EXPECT_TRUE(u.inv("Set date+time first"));
+    u.m.timeSet = u.m.siteSet = true;
+    u.m.homeSet = 0x1F;
+    u.tick(2001);
+    u.turn(-1);
+    u.click(1000);
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::TrackOn));
+    EXPECT_EQ(0, u.c.violations);
+
+    Ui s;  // tracking already (setup ready then): Stop tracking stays live whatever goes missing later
+    s.tick();
+    s.click();
+    s.m.homeSet = 0;
+    s.m.siteSet = false;
+    s.tick(10);
+    s.actions();
+    s.click(1000);
+    EXPECT_TRUE(Ui::has(s.actions(), Kind::TrackOff));
+}
+
+// Start track (Settings > System) no longer starts at boot: once, the first time setup becomes ready, from idle. A
+// Link focus that comes and goes (setup ready, not ready, ready again) starts nothing more.
+TEST(UiControllerTest, StartTrackOnceWhenSetupBecomesReady)
+{
+    Ui u;
+    u.ui.applySetting(core::SettingId::TrackOnBoot, 1);
+    u.m.state = MountState::Idle;
+    u.m.homeSet = 0;
+    u.m.dateSet = u.m.timeSet = u.m.siteSet = false;
+    u.tick();
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::TrackOn));
+    u.m.dateSet = u.m.timeSet = true;
+    u.tick(100);
+    u.m.siteSet = true;
+    u.tick(100);
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::TrackOn));
+    u.m.homeSet = 0x1F;  // the last one
+    u.tick(100);
+    auto a = u.actions();
+    EXPECT_EQ(1, std::count(a.begin(), a.end(), Kind::TrackOn));
+    u.m.hasFocus = true;  // the Link's focus appears, not homed: not ready
+    u.m.homeSet = 0x17;
+    u.tick(100);
+    u.m.homeSet = 0x1F;  // ready again
+    u.tick(100);
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::TrackOn));
+
+    Ui off;  // the row off: nothing
+    off.m.state = MountState::Idle;
+    off.m.homeSet = 0;
+    off.tick();
+    off.m.homeSet = 0x1F;
+    off.tick(100);
+    EXPECT_FALSE(Ui::has(off.actions(), Kind::TrackOn));
+
+    Ui busy;  // not idle when it becomes ready (a jog): it does not start later either
+    busy.ui.applySetting(core::SettingId::TrackOnBoot, 1);
+    busy.m.state = MountState::Jogging;
+    busy.m.homeSet = 0;
+    busy.tick();
+    busy.m.homeSet = 0x1F;
+    busy.tick(100);
+    busy.m.state = MountState::Idle;
+    busy.tick(100);
+    EXPECT_FALSE(Ui::has(busy.actions(), Kind::TrackOn));
 }

@@ -80,12 +80,19 @@ enum class AfOp : uint8_t
 struct AfRequest
 {
     AfOp op;
-    int32_t range;
-    int32_t step;
+    int32_t range;  // 0 = Auto (afAutoFill)
+    int32_t step;   // 0 = Auto
+    bool lease;     // the run ends when its status is not read for cfg::kRunLeaseMs (core/Lease)
 };
-// POST /api/focus/auto: {"start":true,"range":n,"step":n} (1 <= step <= range <= cfg::kFocusMaxSteps, integers) or
-// {"stop":true}; exactly one of start/stop. Other keys are ignored.
+// POST /api/focus/auto: {"start":true,"range":n,"step":n} (1 <= step <= range <= cfg::kFocusMaxSteps, integers; either
+// or both may be left out: Auto) or {"stop":true}; exactly one of start/stop; "lease":true optional with start. Other
+// keys are ignored.
 AfRequest parseAfPost(const char *body, size_t n);
+// Fills an Auto (0) range and/or step: step = two critical focus zones (4.88 x 0.55 um x fRatio^2) in half steps
+// (perMm half steps per mm of drawtube), at least cfg::kAfAutoMinStep; range = (cfg::kAfAutoSamples - 1) steps, at most
+// maxSteps. A typed step gives the range from it and a typed range the step. No focal ratio or scale (<= 0): the fixed
+// cfg::kAfAutoRange / kAfAutoStep. afPlan still checks the result.
+void afAutoFill(double fRatio, double perMm, int32_t maxSteps, int32_t &range, int32_t &step);
 
 enum class AfState : uint8_t
 {

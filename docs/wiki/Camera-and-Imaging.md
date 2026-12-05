@@ -7,8 +7,8 @@ know: [Glossary](Glossary).
 
 Where it is on the phone: the **Camera** page has the live view, **Capture to SD**, the imaging session and guiding
 during it; its **Advanced** box (collapsed) holds the live view controls, the optics in use and the guide calibration
-and tuning. Plate solving and polar alignment are on the **Align** tab (Solve & sync, Polar alignment and its Advanced
-card), autofocus on Adjust > Focus.
+and tuning. Plate solving and polar alignment are on Adjust's **Align** tab (Solve and sync here, the automatic run and the Camera
+and focus settings), autofocus on Adjust > Step > Focus and as the run's first stage.
 
 ## Contents
 
@@ -140,8 +140,8 @@ session.txt and the stack FITS (`HISTORY`) say so. No matching master dark: the 
 
 1. Put the lens cap on.
 2. Tap **Create dark frames**. The page asks once, "Lens cap on?", and says how many master darks it will make,
-   about how long that takes and how much RAW data it writes to the card. The default list is 10, 20, 30 and 50 s at x1, x4 and x8 (12 pairs of 10 frames), about an
-   hour and a half (an estimate).
+   about how long that takes and how much RAW data it writes to the card. The default list is 10, 20, 30, 40 and 50 s at x1, x2 and x4 (15 pairs of 20 frames), about
+   3 hours 20 minutes (an estimate).
 3. The Link runs one dark session per pair, back to back, and the phone may lock meanwhile. The progress line reads
    `Dark frames: pair 3 of 12 (20 s, x4), frame 4 of 10`. Each pair ends in
    `OAFE/DARK/<exp>s_g<gain>_dark.fits`.
@@ -152,7 +152,7 @@ A pair that already has a master dark is **skipped**. To make one again, delete 
 Create dark frames again.
 
 The list is under **Advanced > Dark frames** on the Camera page, kept on the Link: pairs written seconds x gain, such
-as `10x1, 10x4, 30x1` (up to 24, 0.01 to 50 s, gain 1 to 16), and the frames per pair (1 to 99, default 10). Leave the
+as `10x1, 10x4, 30x1` (up to 24, 0.01 to 50 s, gain 1 to 16), and the frames per pair (1 to 99, default 20). Leave the
 pairs empty to get the defaults back.
 
 **A light session without a dark.** When you tap **Start session** with an exposure and gain that have no master dark,
@@ -160,7 +160,7 @@ the page offers three choices (Escape or the mount bar's STOP closes the box wit
 and start the session), **Later** (the session starts; when it ends the page asks you to cap the scope and make the
 dark) or **Skip**. A dark made after a session applies to later sessions only; that session's stack stays as it is.
 
-Every frame is a 9.8 MB file, so the default list puts about 1.2 GB into `OAFE/RAW` (one folder per pair, named like
+Every frame is a 9.8 MB file, so the default list puts about 2.9 GB into `OAFE/RAW` (one folder per pair, named like
 `S0007_DARK_10s_x10`); the run checks the card has room first. Delete those sessions under Files when you like: the
 master darks stay.
 
@@ -187,64 +187,79 @@ DCIM/OAE_nnnn.jpg                  Capture to SD pictures
 
 ## Plate solving
 
-| Solve & sync | Advanced |
+| Automatic alignment, done | Camera and focus settings |
 | --- | --- |
-| ![Plate solve](images/web-align-solve.png) | ![Advanced](images/web-align-advanced.png) |
+| ![Plate solve](images/web-align-auto-done.png) | ![Camera and focus settings](images/web-align-camera.png) |
 
-Align > **Solve & sync**. The Link finds where the telescope really points by matching a short RAW exposure against the
-star catalog on the card (`OAFE/CATALOG/stars.bin`, [Star Catalog](Star-Catalog)), near the mount's position.
+The Link finds where the telescope really points by matching a short RAW exposure against the star catalog on the card
+(`OAFE/CATALOG/stars.bin`, [Star Catalog](Star-Catalog)), near the mount's position. A plain solve needs no polar
+alignment: Adjust > Align > **Solve and sync here** takes the picture, solves it and syncs the Drive to the solved position
+(nothing moves). The result shows **RA**, **Dec** (of date), **Rotation** (camera angle, "mirrored" when flipped),
+**Scale** (″/px), **Fit error** (″) and the exposure used.
+
+**Camera and focus settings** (closed, at the bottom of Adjust > Align):
 
 | Field | What it is |
 | --- | --- |
-| **Exposure**, **Gain** (Align > Advanced) | Of the solve picture: 2 to 4 s at gain 8 is a good start. |
-| **Search radius** (Align > Advanced) | How far around the mount's position the solver looks, 0.5 to 10° (default 5°). Wider finds a mount that is far off, but takes longer. |
-| **Solve** | Takes the picture and solves it (about 3 x the exposure, then the search: a few seconds once a first solve has stored the scale, longer the first time). Nothing moves. |
-| **Sync** | Tells the Drive it points at the solved position. |
-| **Set home from solve** | Use it after fine polar alignment (below), with tracking on: Go home, turn DEC 15-30° off home with N on the pad, Solve, then this. Shown only after a solve near home: both axes within 30° of home, DEC 15° or more off the pole on the N side, a correction under 5°, the mount tracking; northern sites only. Otherwise a line under the result says what to change. It moves the home you set by eye at the marks (after a confirm that shows by how much), so the RA limits and the meridian flip count from the true home, not only the pointing. Nothing moves. |
-| **Solve + GoTo again** | Reads the Drive's target, solves, syncs and goes to the target again, so it lands closer. |
-| **Cancel** | Shown while a solve (or a polar run) goes: ends it. The mount bar's STOP ends it too. |
-| **Use measured** (Align > Advanced) | After a solve whose scale differs from the preset's by 1 to 30 %: sets the camera lens focal length from the measured scale. |
-| Result | **RA**, **Dec** (of date), **Rotation** (camera angle, "mirrored" when flipped), **Scale** (″/px), **Fit error** (″), **Off from the mount** (RA and Dec, arc-minutes), and the Sync (or Set home from solve) state. |
+| **Exposure**, **Gain** | Of the solve pictures. Empty = **Auto**: the Link starts from the last auto picture (first 2 s at ×8) and takes up to 4 pictures: it doubles the exposure (up to 10 s, then the gain up to ×16) while fewer than 15 stars show, and halves it while more than 1 % of the pixels clip (never back above half of one that clipped). The picture with the most stars is solved. A typed value is used as it is. |
+| **Search radius** | How far around the mount's position the solver looks, 0.5 to 10° (default 5°). Wider finds a mount that is far off, but takes longer. |
+| **Range**, **Step** | Of the autofocus sweep, in focuser steps. Empty = **Auto**: the step is two critical focus zones at the telescope's focal ratio (4.88 × 0.55 µm × N², with N = focal length × Barlow / aperture of the preset in use) in focuser steps (Focus card, steps per mm), 15 positions; with no telescope set up, 200 steps over 2000. |
+| **Use measured** | After a solve whose scale differs from the preset's by 1 to 30 %: sets the camera lens focal length from the measured scale. |
 
 A solve needs about **8 or more stars** in the frame. Tycho-2 has only 14 to 17 stars down to magnitude 12 in the ~1°
-field near the galactic poles, so pick a field with brighter stars (or the Milky Way) and a longer exposure if it says
-"too few stars". Switch the optics preset when you change the eyepiece or Barlow.
+field near the galactic poles, so pick a field with brighter stars (or the Milky Way) if it says "too few stars". Switch
+the optics preset when you change the eyepiece or Barlow; Adjust > Align says which one suits the solver.
 
 ## Polar alignment by solving
 
-| Polar alignment | Automatic, running |
+| Automatic alignment, running | Not ready yet |
 | --- | --- |
-| ![Polar alignment](images/web-align-polar.png) | ![Automatic](images/web-align-polar-auto.png) |
+| ![Automatic alignment](images/web-align-auto.png) | ![Readiness](images/web-align-ready.png) |
 
-Align > **Polar alignment**. The site and the phone's time are needed; the **RA turn** (default 60°, 15 to 90° either
-way, a bigger turn is more accurate) is under Align > Advanced.
+Adjust > **Align** does the polar alignment and the true home in one run. Set the rig up roughly at the OAE marks and
+press **Set home for all** first (under the tabs).
 
-1. Point roughly at the pole region (any field with stars works) and press **Start**.
-2. The Link solves, turns RA, solves again and shows **"Raise/Lower ALT by x′"** and **"Turn AZ left/right by y′"**
-   (as seen from behind the mount, facing the pole). If the turn would pass the RA limit it turns the other way, or says
-   so (then GoTo nearer home first).
-3. Turn the knobs, or let the motors do it: **Correct ALT** and **Correct AZ** each move their axis by the error, once
-   per result, and wait until the motor has stopped (the AZ value is turned into AZ-axis arc-minutes, divided by
-   cos latitude). Then **Solve again**. Repeat until both are a few arc-minutes.
+- **Readiness row**: clock, site, home (all set since power-up), stars (`stars.bin` on the card), camera and tracking.
+  A crossed item says what to do, with one tap where one tap fixes it (the phone's clock, the site stored on the Drive,
+  Start tracking). The button stays locked until all are ticked. The run never turns tracking on by itself, so a STOP
+  in between is never undone.
+- **Optics advice**: from Settings > Optics the preset whose field suits the solver best (about 1° across, 0.7 to 3″
+  per pixel), e.g. "Put in the focuser: 12.5 mm eyepiece, no Barlow · 1.02° · 1.4″/px", with a button to make it the
+  one in use; if none fits it says why (fields too narrow or too wide, no telescope or preset).
+- **Start automatic alignment**, then each stage with its value:
 
-**Automatic** does steps 1 to 3 by itself: a polar run, then ALT and AZ together by the error and a fresh solve, round
-after round, until both errors are under 3′ (at most 5 rounds). The line shows "Automatic, round 2 of 5: Moving ALT and
-AZ…" and the advice line the last errors. It needs the ALT and AZ motors and a **tracking** mount (it says "the mount is
-not tracking" otherwise). It ends:
+| Stage | What happens |
+| --- | --- |
+| **Autofocus** | The autofocus sweep (Auto range and step, see above). With no star in the centre crop, a flat curve or a clipped star the focus stays as it was and the run goes on ("kept as it was"); focus not on the Link: skipped. |
+| **Solve at home** | A solve where the mount stands (home: the pole region). |
+| **Turn RA, solve again** | RA turns 60° (the other way if that would pass the RA limit), another solve: the RA axis from the two. |
+| **Polar error** | The first measured error, total and ALT / AZ. |
+| **Correct ALT/AZ** | The ALT and AZ motors move by the error and it solves again, round after round, until both are under 3′ (at most 5 rounds; the AZ/ALT limits apply). |
+| **Set the true home** | Go home, DEC 20° off the pole, a solve there, then the Drive's Set home from solve (`:XHS`): the home counters move by the solved offset ("RA +0.12° · DEC −0.03°"), so the RA limits and the meridian flip count from the true home. Northern sites only (skipped at southern sites). If the Drive refuses the solve's home, the run ends there, DEC 20° off the pole (Go home from Adjust). |
+| **Back to home** | Go home; the mount tracks there. |
 
-- **done**: both under 3′;
-- **5 rounds did not bring both under 3′**: finish by hand (gear backlash on ALT/AZ is the usual cause);
-- **the error grew after a correction**: the error grew twice in a row; a motor may turn the wrong way (the AZ
-  direction is not yet checked under the sky: tell us, it is one constant in the Link);
-- on any STOP (the mount bar, the LCD's STOP, Stellarium), or when a client moves the mount ("a client moved or stopped
-  the mount meanwhile"); the motors are halted.
+Every mount move is the Link's own. **Any STOP ends the run** (the mount bar, which shows STOP for the whole run, the
+LCD's STOP, Stellarium), and so does a client moving the mount meanwhile, also between autofocus and the first solve;
+a move going is halted. Before each of its moves (the RA turn, both Go homes, the DEC turn) and before setting home the
+Link checks that the mount still tracks: a STOP on the LCD (which the Link sees as tracking off) ends the run there
+("the mount stopped tracking"). Locking the phone,
+switching apps or closing the page ends it too (tapping another page does not; STOP is docked on every page): the page stops the jobs when it is hidden, and the Link stops a run whose own phone has
+not read its status for 15 s (another phone watching does not keep it going); the move going halts at once. A failure names its stage and why ("Stopped at Set the true home: ..."); nothing moves after it.
+Errors it may name besides the solve's own: **5 rounds did not bring both under 3′** (finish by hand; gear backlash on
+ALT/AZ is the usual cause), **the error grew after a correction** (a motor may turn the wrong way: the AZ direction is
+not yet checked under the sky, tell us, it is one constant in the Link), **the ALT/AZ correction would pass the mount's
+limit** (Settings > Motors > AZ / ALT > Limit), the Set home from solve refusals, the ALT or AZ motor is not fitted or
+its driver failed.
 
-Each card has its own **Cancel** while a run or a move goes (not red: it ends the job; the mount bar's STOP stops the
-mount too). Errors it may name besides the solve's own: the ALT or AZ motor is not fitted or its driver failed, the mount
-is moving, no position from the mount, a motor move did not end in time.
+| Failed stage |
+| --- |
+| ![Failed](images/web-align-auto-failed.png) |
 
-Do not move DEC in between. Refraction is not counted (about 1′ at 40°). Correct AZ, Automatic and the drift
-correction below are tested on the host only so far, not under the sky.
+**Test on a bright star** (after a good run): goes to the best bright star that is up now, solves there and shows how far
+off the GoTo landed; **Solve and sync here** then takes the rest out.
+
+Refraction is not counted (about 1′ at 40°). Correct ALT/AZ, the true home stage and the drift correction below are
+tested on the host and in the page mock only so far, not under the sky.
 
 ## Autoguiding
 
@@ -315,6 +330,10 @@ On the Adjust page's Focus tab ([Link and Phone Guide](Link-and-Phone-Guide#adju
 
 Errors it may name: no star found, star saturated (shorter exposure or less gain), no minimum in the range (widen it),
 interrupted, focus off on the Link.
+
+The automatic alignment ([above](#polar-alignment-by-solving)) runs the autofocus as its first stage, with the range and
+step from Adjust > Align > Camera and focus settings (Auto: from the telescope's focal ratio). A run started with a
+lease (Adjust > Align's) stops when its status is not read for 15 s (the phone locked, the app switched away or the page closed).
 
 ## Limits of this camera
 

@@ -1,5 +1,6 @@
 #include "core/ui/UiSettings.hpp"
 #include <cstring>
+#include "core/AzAltLimit.hpp"
 
 namespace core {
 
@@ -16,7 +17,7 @@ SettingRow kRows[] = {
     {SettingId::MinAlt, TextId::MinAlt, SettingType::Int, -10, 30, 0, "minalt", "deg", SettingGroup::Settings},
     {SettingId::Beep, TextId::BeepRow, SettingType::Bool, 0, 1, 1, "beep", "", SettingGroup::Settings},
     {SettingId::Supply, TextId::SupplyRow, SettingType::Enum, 0, 4, 0, "supply", "", SettingGroup::Settings},  // Auto (no sense input: mirrored)
-    {SettingId::OwnWifi, TextId::NetOwnWifi, SettingType::Enum, 0, 2, 1, "ownwifi", "", SettingGroup::Network},  // On
+    {SettingId::OwnWifi, TextId::NetOwnWifi, SettingType::Enum, 0, 2, 0, "ownwifi", "", SettingGroup::Network},  // Auto (v0.20; On before)
     // Retired (SettingId): ranges kept, so a stored value loads as before.
     {S::RetiredLvlAlt, I::Count, T::Int, -2000, 2000, 0, "lvlalt", "deg", SettingGroup::Retired, 2},
     {S::RetiredLvlRa, I::Count, T::Int, -1800, 1800, 0, "lvlra", "deg", SettingGroup::Retired, 1},
@@ -26,14 +27,14 @@ SettingRow kRows[] = {
     // limit). Speeds and accelerations up to twice the configured value (at most 9999).
     {S::RaSteps, I::MotSteps, T::Int, 1000, 9999, 8812, "rasteps", "st/deg", M, 1, 0},
     {S::RaCurrent, I::MotCurrent, T::Int, 100, 707, 707, "racur", "mA", M, 0, 0},
-    {S::RaHold, I::MotHold, T::Int, 0, 100, 50, "rahold", "%", M, 0, 0},
+    {S::RaHold, I::MotHold, T::Int, 0, 100, 30, "rahold", "%", M, 0, 0},
     {S::RaChop, I::MotChop, T::Enum, 0, 1, 0, "rachop", "", M, 0, 0},
     {S::RaInvert, I::MotInvert, T::Bool, 0, 1, 0, "rainv", "", M, 0, 0},
     {S::RaSpeed, I::MotSpeed, T::Int, 100, 2400, 1200, "raspd", "st/s", M, 0, 0},
     {S::RaAccel, I::MotAccel, T::Int, 100, 9999, 6000, "raacc", "st/s2", M, 0, 0},
     {S::DecSteps, I::MotSteps, T::Int, 100, 9999, 2000, "decsteps", "st/deg", M, 0, 1},
     {S::DecCurrent, I::MotCurrent, T::Int, 100, 707, 707, "deccur", "mA", M, 0, 1},
-    {S::DecHold, I::MotHold, T::Int, 0, 100, 50, "dechold", "%", M, 0, 1},
+    {S::DecHold, I::MotHold, T::Int, 0, 100, 30, "dechold", "%", M, 0, 1},
     {S::DecChop, I::MotChop, T::Enum, 0, 1, 0, "decchop", "", M, 0, 1},
     {S::DecInvert, I::MotInvert, T::Bool, 0, 1, 0, "decinv", "", M, 0, 1},
     {S::DecSpeed, I::MotSpeed, T::Int, 100, 2600, 1300, "decspd", "st/s", M, 0, 1},
@@ -68,13 +69,16 @@ SettingRow kRows[] = {
     {S::TrackOnBoot, I::TrackBootRow, T::Bool, 0, 1, 0, "trackboot", "", SettingGroup::System},
     {S::KnobInvert, I::KnobInvRow, T::Bool, 0, 1, 0, "knobinv", "", SettingGroup::System},
     {S::RetiredMpu, I::Count, T::Bool, 0, 1, 1, "mpu", "", SettingGroup::Retired},  // retired
+    // AZ and ALT software limits, degrees each way from home (the OAE's AZ/ALT turn about 5 deg: AzAltLimit.hpp)
+    {S::AzLimit, I::LimAxis, T::Int, 1, 15, kAzAltLimitDefaultDeg, "azlim", "deg", M, 0, 2},
+    {S::AltLimit, I::LimAxis, T::Int, 1, 15, kAzAltLimitDefaultDeg, "altlim", "deg", M, 0, 4},
 };
 
 static_assert(sizeof(kRows) / sizeof(kRows[0]) == static_cast<unsigned>(SettingId::Count), "kRows must match SettingId");
 // The ids are on the wire and in the stored block: the retired ones stay where they were.
 static_assert(static_cast<uint8_t>(SettingId::RetiredLvlAlt) == 5 && static_cast<uint8_t>(SettingId::RetiredLvlTol) == 7
                   && static_cast<uint8_t>(SettingId::RetiredLvlDec) == 34 && static_cast<uint8_t>(SettingId::RetiredMpu) == 47
-                  && static_cast<uint8_t>(SettingId::Count) == 48,
+                  && static_cast<uint8_t>(SettingId::AzLimit) == 48 && static_cast<uint8_t>(SettingId::Count) == 50,
               "retired settings ids");
 static_assert(static_cast<uint8_t>(SettingId::DecSteps) == static_cast<uint8_t>(SettingId::RaSteps) + 7
                   && static_cast<uint8_t>(SettingId::AzCurrent) == static_cast<uint8_t>(SettingId::DecSteps) + 7

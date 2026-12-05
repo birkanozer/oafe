@@ -9,10 +9,12 @@
 #include <freertos/task.h>
 
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 
 #include "BridgeConfig.hpp"
+#include "core/Lease.hpp"
 #include "core/RobinFw.hpp"
 #include "core/Solve.hpp"
 #include "hw/Autofocus.hpp"
@@ -41,6 +43,7 @@ enum class Kind : uint8_t
     Polar,
     PolarAgain,
     PolarAuto,
+    Align,  // the automatic alignment: PolarAuto, then the true home (Go home, DEC off the pole, solve, :XHS), Go home
     Alt,
     Az,
     Sync,
@@ -72,7 +75,12 @@ uint32_t expDoneSeq = 0;  // the number of the frame exposureDone delivered
 Star expStars[kSolveMaxImg];
 int expCount   = 0;
 const char *expError = nullptr;
+double expSat        = 0;  // the frame's clipped pixels, percent
 SemaphoreHandle_t expSem = nullptr;
+// "lease":true runs (core/Lease): renewed by every GET, checked by the loop (tick); leaseGone: the stop was the lease's.
+RunLease lease;
+bool leaseGone    = false;
+uint32_t leaseRun = 0;  // the leased run's number (POST reply "run"); only a GET with ?run=<it> renews the lease
 // Bridge command channel (core SolveLink): Want (task) -> Sent (loop) -> Replied/Lost (loop) -> the task reads it.
 // After a stop nothing but a STOP is handed out.
 SolveLink link;
@@ -81,7 +89,7 @@ SemaphoreHandle_t cmdSem = nullptr;
 // reply (xuGot, xuText) or its loss, and gives cmdSem.
 bool xuWant = false;
 bool xuGot  = false;
-char xuText[48];
+char xuText[96];  // the longest :XU# reply is about 50 characters today; room for the fields still to come
 // Stale solves: the loop's Arbiter::interventions() now, and at the last good solve with the mount's :GR/:GD then.
 uint32_t interv       = 0;
 uint32_t solvedInterv = 0;
@@ -93,6 +101,8 @@ uint32_t solvedMs  = 0;  // millis() of that mount read
 float nvsScale   = 0;  // arcsec/px of the last good solve, 0 = none
 float nvsDerived = 0;  // the optics' scale when it was stored (hw/Optics), 0 = stored before the optics settings
 int nvsParity    = 0;
+double autoExp   = cfg::kAutoExpStart;   // Auto exposure starts from the last auto frame's values
+int autoGain     = cfg::kAutoGainStart;
 bool lastSolved = false;
 Orient lastOrient{};  // polar: the last frame's orientation, and the axis
 double axis[3] = {0, 0, 1};
@@ -310,6 +320,35 @@ void publishMount(bool known, RaDec mount)
     portEXIT_CRITICAL(&lock);
 }
 
+// One RAW frame from the camera task: its stars (ns) and clipped pixels (sat, percent); the status shows its exposure.
+const char *expose(double exp, int gain, Star *stars, int &ns, double &sat)
+{
+    setState(SolveState::Exposing);
+    xSemaphoreTake(expSem, 0);
+    portENTER_CRITICAL(&lock);
+    expReq    = {exp, gain, ++expSeq};
+    expWanted = true;
+    expDone   = false;
+    st.exp    = exp;
+    st.gain   = gain;
+    const uint32_t mine = expSeq;
+    portEXIT_CRITICAL(&lock);
+    cam::wake();
+    const uint32_t waitMs = static_cast<uint32_t>(exp * 3000) + 30000;
+    const bool got        = xSemaphoreTake(expSem, pdMS_TO_TICKS(waitMs)) == pdTRUE;
+    portENTER_CRITICAL(&lock);
+    const bool done = got && expDone && expDoneSeq == mine;  // never a frame a stopped solve asked for
+    const char *err = expError;
+    ns              = done ? expCount : 0;
+    sat             = done ? expSat : 0;
+    std::memcpy(stars, expStars, sizeof(Star) * ns);
+    expWanted = false;
+    portEXIT_CRITICAL(&lock);
+    if (!done)
+        return stopped() ? "stopped" : "nocam";
+    return err;
+}
+
 // One solve: hint, stars, catalog, search. On success `now` (JNow), rot and the JD of the frame; error otherwise.
 const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame)
 {
@@ -337,28 +376,32 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame)
     }
     else
     {
-        setState(SolveState::Exposing);
-        xSemaphoreTake(expSem, 0);
-        portENTER_CRITICAL(&lock);
-        expReq    = {j.req.exp, j.req.gain, ++expSeq};
-        expWanted = true;
-        expDone   = false;
-        const uint32_t mine = expSeq;
-        portEXIT_CRITICAL(&lock);
-        cam::wake();
-        const uint32_t waitMs = static_cast<uint32_t>(j.req.exp * 3000) + 30000;
-        const bool got        = xSemaphoreTake(expSem, pdMS_TO_TICKS(waitMs)) == pdTRUE;
-        portENTER_CRITICAL(&lock);
-        const bool done   = got && expDone && expDoneSeq == mine;  // never a frame a stopped solve asked for
-        const char *err   = expError;
-        ns                = done ? expCount : 0;
-        std::memcpy(stars, expStars, sizeof(Star) * ns);
-        expWanted = false;
-        portEXIT_CRITICAL(&lock);
-        if (!done)
-            return stopped() ? "stopped" : "nocam";
-        if (err)
-            return err;
+        // A typed exposure and gain: one frame. Auto (either left out): from the last auto frame's values, frames until
+        // enough stars show and none clip (core autoExposureNext); the frame with the most stars is solved.
+        AutoExposure ae{j.req.exp > 0 ? j.req.exp : autoExp, j.req.gain > 0 ? j.req.gain : autoGain, j.req.exp <= 0,
+                        j.req.gain <= 0};
+        Star got[kSolveMaxImg];
+        ns = -1;
+        for (;;)
+        {
+            int n     = 0;
+            double sat = 0;
+            if (const char *err = expose(ae.exp, ae.gain, got, n, sat))
+                return err;
+            if (n >= ns)
+            {
+                ns = n;
+                std::memcpy(stars, got, sizeof(Star) * n);
+            }
+            if ((!ae.autoExp && !ae.autoGain) || autoExposureNext(ae, n, sat) == AutoExpStep::Use)
+                break;
+            if (stopped())
+                return "stopped";
+        }
+        if (ae.autoExp)
+            autoExp = ae.exp;  // the values of the frame judged last: the next auto solve starts there
+        if (ae.autoGain)
+            autoGain = ae.gain;
     }
     jdFrame = jdNow(j);
     SolveStar img[kSolveMaxImg];
@@ -487,10 +530,12 @@ void setTurning(bool on)
 // After a move this task started (the RA turn, an ALT/AZ correction): the mount state from the Link's one :XU# poll,
 // each read judged by core MoveWait (back in the state `before` it, -1: idle or tracking; tracking -> idle twice is the
 // LCD's STOP). Fails "stopped" (a stop, the LCD's STOP) or "move" (cfg::kPolarMoveMs). The caller owes the halt.
-const char *waitStill(int before)
+// refused (optional): on the normal end, field 14 of the last :XU# read here (-1: not there), the Drive's AZ/ALT limit
+// refusals, so a caller that sent silent :MAL/:MAZ needs no second read.
+const char *waitStill(int before, int *refused = nullptr, uint32_t timeoutMs = cfg::kPolarMoveMs)
 {
     const uint32_t t0 = millis();
-    MoveWait w{before, cfg::kPolarMoveMs};
+    MoveWait w{before, timeoutMs};
     char r[96];
     for (;;)
     {
@@ -499,9 +544,14 @@ const char *waitStill(int before)
         vTaskDelay(pdMS_TO_TICKS(500));
         int state       = -1;
         const bool read = readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), state);
+        XuMotors xm{};
+        const int count = read && lxParseXuMotors(r, std::strlen(r), xm) ? xm.refused : -1;
         switch (w.step(read, state, millis() - t0))
         {
-            case MoveWaitStep::Done: return nullptr;
+            case MoveWaitStep::Done:
+                if (refused)
+                    *refused = count;
+                return nullptr;
             case MoveWaitStep::Timeout: return "move";
             case MoveWaitStep::Stopped:
                 blog::printf("polar: tracking went off during the move (LCD STOP)\n");
@@ -605,9 +655,18 @@ const char *moveAltAz(double altErr, double azErr, double lat, const AltAzAsk &a
     if (doAz)
         command(maz, r, sizeof(r));
     blog::printf("polar: %s %s\n", mal, maz);
-    if (const char *e = stopped() ? "stopped" : waitStill(xu.state))
+    int after = -1;
+    if (const char *e = stopped() ? "stopped" : waitStill(xu.state, &after))
         return halt(e);
     setTurning(false);
+    // Both are silent, so the Drive's AZ/ALT limit shows only in :XU# field 14 (refusals counted; the last read of the
+    // wait): did it refuse one? (An older Drive sends no count: as before.) `sent` stays true: the count is global, so a
+    // refusal cannot prove that nothing of ours moved; the run ends and the user solves again.
+    if (const char *why = altAzLimitVerdict(lxLimitRefusals(xu.refused, after)))
+    {
+        blog::printf("polar: the Drive refused a move: past its AZ/ALT limit\n");
+        return why;
+    }
     vTaskDelay(pdMS_TO_TICKS(cfg::kPolarSettleMs));
     return nullptr;
 }
@@ -628,8 +687,25 @@ const char *refresh(const Job &j)
     return nullptr;
 }
 
-// The axis from scratch: solve, turn RA, solve again.
-const char *measure(const Job &j)
+// The automatic run's gate before each of its own moves and before :XHS (core alignMoveGate): a fresh :XU# must say
+// Tracking (idle is the LCD's STOP, which the Link sees only as tracking off: "trackoff") and no client moved or stopped
+// the mount since the run began ("moved").
+const char *alignGate(uint32_t iv)
+{
+    char r[96];
+    int state       = -1;
+    const bool read = readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), state);
+    if (!read && stopped())
+        return "stopped";
+    const char *why = alignMoveGate(read, state, movedSince(iv));
+    if (why)
+        blog::printf("align: no move (%s, state %d)\n", why, state);
+    return why;
+}
+
+// The axis from scratch: solve, turn RA, solve again. The automatic kinds (iv: the run's interventions snapshot) need the
+// mount tracking right before the RA turn (an LCD STOP during the first solve ends the run there).
+const char *measure(const Job &j, uint32_t iv = 0)
 {
     RaDec now{};
     double rot = 0, jd = 0;
@@ -643,7 +719,13 @@ const char *measure(const Job &j)
     setState(SolveState::Moving);
     char r[96];
     int before = -1;  // the mount state before the RA turn (waitStill); unknown: idle or tracking
-    if (!(readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), before) && (before == 0 || before == 1)))
+    if (j.kind == Kind::PolarAuto || j.kind == Kind::Align)
+    {
+        if ((e = alignGate(iv)) != nullptr)
+            return e;
+        before = 1;
+    }
+    else if (!(readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), before) && (before == 0 || before == 1)))
         before = -1;
     if ((e = turnRa(j.req.angle, j.req.lat, before)) != nullptr)
         return e;
@@ -666,16 +748,17 @@ const char *measure(const Job &j)
 // DEC never moves. It needs a tracking mount: the LCD's STOP is stopAll (tracking off), so it shows at the gate before
 // every move ("stopped"), wherever it came (exposure, solve, settle); the Link's own moves keep tracking (Mount::moveBy,
 // moveStepperBy). A client's move or STOP since the start ends it ("moved"): it would spoil the axis.
-const char *autoLoop(const Job &j)
+const char *autoLoop(const Job &j, uint32_t iv)
 {
-    const uint32_t iv = intervNow();
     char r[96];
     XuMotors xu{};
     if (!readXu(r, sizeof(r)) || !lxParseXuMotors(r, std::strlen(r), xu))
         return stopped() ? "stopped" : "nomount";
+    if (const char *locked = lxLockVerdict(xu.lock))  // the Drive's setup locks (v0.20): say which, before any exposure
+        return locked;
     if (xu.state != 1)
         return xu.state == 0 ? "notracking" : "busy";
-    const char *e = measure(j);
+    const char *e = measure(j, iv);
     PolarLoop loop{};
     while (!e)
     {
@@ -712,6 +795,93 @@ const char *autoLoop(const Job &j)
     return e;
 }
 
+// A Go home the automatic alignment sends (:hF#, silent) and its end: the mount tracking again at home (the Drive's
+// "track on arrival" with setup ready; the loop needed tracking). Idle twice meanwhile is the LCD's STOP; any other end
+// but the normal one halts it.
+const char *goHome(uint32_t iv)
+{
+    char r[16];
+    if (const char *why = alignGate(iv))  // an LCD STOP since the last move: no Go home
+        return why;
+    if (stopped())
+        return "stopped";
+    setState(SolveState::Moving);
+    setTurning(true);
+    command(":hF#", r, sizeof(r));  // silent: no reply is the normal end
+    if (const char *e = stopped() ? "stopped" : waitStill(1, nullptr, cfg::kAlignHomeMs))
+        return halt(e);
+    setTurning(false);
+    return nullptr;
+}
+
+// DEC turns `angle` degrees off home (:XCA1# for the steps, :MXd), positive the way the Drive's :XHS counts DEC from
+// home (its counters' DEC degrees, Mount homeFromSolve; the other way is "homeside"); back when tracking again.
+const char *turnDec(double angle, uint32_t iv)
+{
+    char r[96], cmd[32];
+    double spd = 0;
+    if (!command(":XCA1#", r, sizeof(r)) || !lxParseStepsPerDeg(r, std::strlen(r), spd))
+        return stopped() ? "stopped" : "move";
+    if (const char *why = alignGate(iv))  // an LCD STOP since the Go home: no DEC turn
+        return why;
+    if (stopped())
+        return "stopped";
+    std::snprintf(cmd, sizeof(cmd), ":MXd%ld#", std::lround(angle * spd));
+    setState(SolveState::Moving);
+    setTurning(true);
+    if (!command(cmd, r, sizeof(r)) || std::strcmp(r, "1") != 0)
+        return halt(stopped() ? "stopped" : "move");
+    if (const char *e = waitStill(1))
+        return halt(e);
+    setTurning(false);
+    vTaskDelay(pdMS_TO_TICKS(cfg::kPolarSettleMs));
+    return nullptr;
+}
+
+// The automatic alignment after the polar loop: Go home (the RA turn left the axis off home, and :XHS takes only 30 deg),
+// at a northern site DEC kAlignDecTurnDeg off the pole, a solve there, :XHS (the true home: the counters move by the
+// solved offset), then Go home. A southern site (:XHS refuses it) only goes home. Before every move and before :XHS the
+// mount must still track with no client move since the run began (alignGate). A refused :XHS ends the run where it is
+// (DEC 20 deg off the pole).
+const char *trueHome(const Job &j, uint32_t iv)
+{
+    setPolarStep(8);
+    if (const char *e = goHome(iv))
+        return e;
+    if (j.req.lat > 0)
+    {
+        setPolarStep(9);
+        if (const char *e = turnDec(cfg::kAlignDecTurnDeg, iv))
+            return e;
+        char r[96];
+        if (const char *why = alignGate(iv))  // :XHS needs tracking; idle here is the LCD's STOP
+            return why;
+        setPolarStep(10);
+        RaDec now{};
+        double rot = 0, jd = 0;
+        if (const char *e = solveOnce(j, now, rot, jd))
+            return e;
+        if (const char *why = alignGate(iv))  // an LCD STOP during the solve reads as that, never as "hometrack"
+            return why;
+        char xhs[32];
+        const bool got = lxBuildHomeFix(now.ra, now.dec, xhs, sizeof(xhs)) > 0 && command(xhs, r, sizeof(r));
+        const char *why = got ? homeFixVerdict(r, std::strlen(r)) : stopped() ? "stopped" : "nohome";
+        blog::printf("align: set home from %s %s\n", xhs, why ? why : "done");
+        if (why)
+            return why;
+        double ra = 0, dec = 0;
+        homeFixShifts(r, std::strlen(r), ra, dec);
+        portENTER_CRITICAL(&lock);
+        st.homeFixed = true;
+        st.homeRa    = ra;
+        st.homeDec   = dec;
+        st.hasMount  = false;
+        portEXIT_CRITICAL(&lock);
+    }
+    setPolarStep(11);
+    return goHome(iv);
+}
+
 void runPolar(const Job &j)
 {
     siteLat = j.req.lat;
@@ -727,8 +897,17 @@ void runPolar(const Job &j)
         setState(e ? SolveState::Failed : SolveState::Done, e);
         return;
     }
-    const char *e = j.kind == Kind::PolarAuto ? autoLoop(j) : measure(j);
-    setPolarStep(e ? 5 : 4);
+    // The run's interventions snapshot: the page's own from before its autofocus ("since", postSolve checked it), else now.
+    const uint32_t iv = j.req.hasSince ? static_cast<uint32_t>(j.req.since) : intervNow();
+    const char *e = j.kind == Kind::PolarAuto || j.kind == Kind::Align ? autoLoop(j, iv) : measure(j);
+    if (!e && j.kind == Kind::Align)
+        e = trueHome(j, iv);
+    portENTER_CRITICAL(&lock);
+    if (e && leaseGone && std::strcmp(e, "stopped") == 0)
+        e = "lease";  // nobody read the status for a while: the phone locked or left
+    st.failStep  = e ? st.polarStep : 0;
+    st.polarStep = e ? 5 : 4;
+    portEXIT_CRITICAL(&lock);
     setState(e ? SolveState::Failed : SolveState::Done, e);
 }
 
@@ -753,8 +932,12 @@ const char *syncStale()
 // home: set home from the solve instead (the Drive's :XHS moves its step counters; core/Solve homeFixVerdict).
 void runSync(bool home)
 {
-    char sr[24], sd[24], r[64];
-    if (const char *why = syncStale())
+    char sr[24], sd[24], r[96];
+    // The Drive's setup locks (v0.20) first: it would refuse :CM / :XHS anyway; this names the reason. No :XU# reply or an
+    // older Drive (no lock field): no lock info, the Drive's own answer decides.
+    XuMotors xu{};
+    const char *locked = readXu(r, sizeof(r)) && lxParseXuMotors(r, std::strlen(r), xu) ? lxLockVerdict(xu.lock) : nullptr;
+    if (const char *why = locked ? locked : syncStale())
     {
         blog::printf("solve: sync refused (%s)\n", why);
         portENTER_CRITICAL(&lock);
@@ -875,7 +1058,8 @@ void run(void *)
             runCorrect(j.kind == Kind::Alt, j.iv);
         else if (j.kind == Kind::Nudge)
             runNudge(j);
-        else if (j.kind == Kind::Polar || j.kind == Kind::PolarAgain || j.kind == Kind::PolarAuto)
+        else if (j.kind == Kind::Polar || j.kind == Kind::PolarAgain || j.kind == Kind::PolarAuto ||
+                 j.kind == Kind::Align)
             runPolar(j);
         else
         {
@@ -885,6 +1069,10 @@ void run(void *)
             RaDec now{};
             double rot = 0, jd = 0;
             const char *e = solveOnce(j, now, rot, jd);
+            portENTER_CRITICAL(&lock);
+            if (e && leaseGone && std::strcmp(e, "stopped") == 0)
+                e = "lease";
+            portEXIT_CRITICAL(&lock);
             setState(e ? SolveState::Failed : SolveState::Done, e);
         }
         if (j.kind != Kind::Sync && j.kind != Kind::Alt && j.kind != Kind::Az && j.kind != Kind::Nudge)
@@ -892,6 +1080,7 @@ void run(void *)
         portENTER_CRITICAL(&lock);
         running = false;
         stopReq = false;
+        lease.end();
         portEXIT_CRITICAL(&lock);
     }
 }
@@ -904,6 +1093,10 @@ bool queue(const Job &j)
     {
         running   = true;
         stopReq   = false;
+        leaseGone = false;
+        lease.start(j.req.lease, millis());
+        if (j.req.lease)
+            ++leaseRun;
         link.clearStop();
         job       = j;
         jobQueued = true;
@@ -921,7 +1114,11 @@ bool queue(const Job &j)
         else if (j.kind != Kind::Nudge)  // a nudge leaves the status as it is
         {
             st.autoRound  = 0;
-            st.autoRounds = j.kind == Kind::PolarAuto ? cfg::kPolarLoopRounds : 0;
+            st.autoRounds = j.kind == Kind::PolarAuto || j.kind == Kind::Align ? cfg::kPolarLoopRounds : 0;
+            st.failStep   = 0;
+            st.polarStep  = 0;  // no stage of an earlier run shows as done
+            st.homeFixed  = false;
+            st.exp        = 0;
             st.state    = j.kind == Kind::Session ? SolveState::Solving : SolveState::Exposing;
             st.error    = nullptr;
             st.stars    = 0;
@@ -1010,6 +1207,7 @@ void noteInterventions(uint32_t n)
 {
     portENTER_CRITICAL(&lock);
     interv = n;
+    st.iv  = n;
     if (st.solved && n != solvedInterv)  // a client moved or stopped the mount since the solve: no Sync to it
         st.solved = st.hasMount = false;
     portEXIT_CRITICAL(&lock);
@@ -1028,10 +1226,11 @@ bool takeExposure(Exposure &e)
     return want;
 }
 
-void exposureDone(uint32_t seq, const Star *stars, int n, const char *error)
+void exposureDone(uint32_t seq, const Star *stars, int n, const char *error, double satPct)
 {
     portENTER_CRITICAL(&lock);
     expDoneSeq = seq;
+    expSat     = satPct;
     expCount = n < 0 ? 0 : n > kSolveMaxImg ? kSolveMaxImg : n;
     std::memcpy(expStars, stars, sizeof(Star) * expCount);
     expError = n < 0 ? (error ? error : "frame") : nullptr;
@@ -1105,11 +1304,41 @@ const char *statusBody(char *out, size_t cap)
     return solveStatusJson(s, out, cap) ? "200 OK" : nullptr;
 }
 
+void tick(uint32_t now)
+{
+    portENTER_CRITICAL(&lock);
+    const bool gone = running && !stopReq && lease.expired(now, cfg::kRunLeaseMs);
+    if (gone)
+    {
+        leaseGone = true;
+        lease.end();
+    }
+    portEXIT_CRITICAL(&lock);
+    if (gone)
+    {
+        blog::printf("solve: nobody read the status for %lu s: the run stops\n",
+                      static_cast<unsigned long>(cfg::kRunLeaseMs / 1000));
+        stop();  // as any STOP: a move going halts at once (takeStop)
+    }
+}
+
 esp_err_t getSolve(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    char body[600];
+    // Only the phone that started a leased run renews it (its GET carries ?run=<n> from the POST reply): another phone
+    // reading the status, or a push, does not keep alive a run whose own phone locked.
+    char query[32], val[12];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "run", val, sizeof(val)) == ESP_OK)
+    {
+        const uint32_t run = static_cast<uint32_t>(std::strtoul(val, nullptr, 10));
+        portENTER_CRITICAL(&lock);
+        if (run == leaseRun)
+            lease.renew(millis());
+        portEXIT_CRITICAL(&lock);
+    }
+    char body[700];
     return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
@@ -1146,6 +1375,9 @@ esp_err_t postSolve(httpd_req_t *req)
     case SolvePost::PolarAuto:
         j.kind = Kind::PolarAuto;
         break;
+    case SolvePost::Align:
+        j.kind = Kind::Align;
+        break;
     case SolvePost::Alt:
         j.kind = Kind::Alt;
         break;
@@ -1154,7 +1386,7 @@ esp_err_t postSolve(httpd_req_t *req)
         break;
     }
     // A plane track owns the mount; a polar run's RA turn or the ALT/AZ motors would also break guiding.
-    const bool polar = j.kind == Kind::Polar || j.kind == Kind::PolarAgain || j.kind == Kind::PolarAuto ||
+    const bool polar = j.kind == Kind::Polar || j.kind == Kind::PolarAgain || j.kind == Kind::PolarAuto || j.kind == Kind::Align ||
                        j.kind == Kind::Alt || j.kind == Kind::Az;
     if (busy() || planes::tracking() || (polar && guide::running()))
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
@@ -1210,8 +1442,18 @@ esp_err_t postSolve(httpd_req_t *req)
             (camera && mem::refusal("solve exposure", memNeedRaw(kMemBinned))))
             return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
     }
+    // The page's interventions snapshot from before its autofocus: a client's STOP or move since refuses the run.
+    if (j.kind == Kind::Align && j.req.hasSince && static_cast<uint32_t>(j.req.since) != intervNow())
+        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"moved\"}");
     if (!queue(j))
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
-    return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
+    if (!j.req.lease)
+        return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
+    portENTER_CRITICAL(&lock);
+    const uint32_t run = leaseRun;
+    portEXIT_CRITICAL(&lock);
+    char reply[48];
+    std::snprintf(reply, sizeof(reply), "{\"ok\":true,\"run\":%lu}", static_cast<unsigned long>(run));
+    return http::sendJson(req, "202 Accepted", reply);
 }
 }  // namespace bridge::solve

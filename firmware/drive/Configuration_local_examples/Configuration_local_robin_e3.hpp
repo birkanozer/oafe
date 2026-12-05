@@ -82,8 +82,8 @@
 #define DEC_MOTOR_COIL_RESISTANCE     6.3f  // ohms
 
 // Optional, defaults shown (Configuration_adv.hpp): uncomment to change.
-// #define RA_HOLD_PERCENT            50    // % of run current at standstill
-// #define DEC_HOLD_PERCENT           50
+// #define RA_HOLD_PERCENT            30    // % of run current at standstill
+// #define DEC_HOLD_PERCENT           30
 // #define RA_UART_STEALTH_MODE       1     // 1 stealthChop (quiet), 0 spreadCycle
 // #define DEC_UART_STEALTH_MODE      1
 // #define RA_SLEW_MICROSTEPPING      8     // microsteps while slewing (TMC2209 UART switches at runtime)

@@ -157,7 +157,7 @@ line 12 with PA12 (the X- header, unused), and also does not use EXTI.
 ## Endstop headers (unused)
 
 No microswitches and no level sensor: home is set at the OAE marks by eye (Adjust > Set home) and refined by plate
-solving (Set home from solve on the Align page); limits are software limits.
+solving (the true home stage of Adjust > Align); limits are software limits.
 The headers stay free: X- PA12, Y- PA11, Z- PC6, Z+ / probe PB1 (upstream's `*_DIAG_PIN`s; `b_setup` sets them `INPUT`,
 nothing reads them). PA11/PA12 are also the MCU's USB pins: unused, USB goes via the CH340.
 

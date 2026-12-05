@@ -23,6 +23,16 @@ class UiMountAdapter
     void begin();  // reads and clears the reset-cause flags
     void fill(core::MountSnapshot &s);
     void apply(const core::UiAction &a);  // mount actions only; beeps are the Knob's
+    // Move axis id 0..4 by size (arc-seconds, Focus micrometres) at rate 0..3: the LCD's Adjust turns and :XCM. Focus on
+    // the bridge becomes a :XNF order in half steps (its :XNP steps per mm); the rest is Mount::moveByAngle. False: refused.
+    bool moveAngle(int axis, long size, uint8_t rate);
+    // The mount's axis of a UI axis id (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT), id 0..4.
+    static constexpr uint8_t kLcdRate = 3;  // the LCD's moves at Max (it has no speed choice): as its step moves were
+    static StepperAxis axisOf(int id)
+    {
+        static const StepperAxis axes[5] = {RA_STEPS, DEC_STEPS, AZIMUTH_STEPS, FOCUS_STEPS, ALTITUDE_STEPS};
+        return axes[id];
+    }
     // LX200 did it (MeadeCommandProcessor): the Synced flag and the S7 target line follow LX200 as well as the LCD.
     void setSynced(bool synced)
     {

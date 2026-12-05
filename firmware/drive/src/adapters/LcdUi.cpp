@@ -135,10 +135,12 @@ void setMotorRowDefaults()
 }
 
 // The setup rows that live in the mount's runtime variables, copied there each pass (plain stores, outside the stepper
-// interrupt): the RA limits, in hours, the GoTo window and the tracking limit clamped to the ring's end.
+// interrupt): the RA limits, in hours, the GoTo window and the tracking limit clamped to the ring's end, and the AZ/ALT
+// limits in degrees.
 void applySetupRows()
 {
     const core::UiSettings &s = ui.settings();
+    mount.setAzAltLimits(s.get(core::SettingId::AzLimit), s.get(core::SettingId::AltLimit));
     const core::RaLimits r    = core::clampRaLimits(s.get(core::SettingId::RaLimitL), s.get(core::SettingId::RaLimitR),
                                                  s.get(core::SettingId::RaTrackLimit), s.get(core::SettingId::RaPhysLimit));
     mount.setRaLimits(r.left / 100.0f, r.right / 100.0f, r.tracking / 100.0f, r.physical / 100.0f);
@@ -178,11 +180,6 @@ void lcdUiSetup()
     applySetupRows();
 }
 
-bool lcdUiTrackOnBoot()
-{
-    return ui.settings().get(core::SettingId::TrackOnBoot) != 0;
-}
-
 void lcdUiReloadSettings()
 {
     loadStoredSettings();       // after :XFR the store is blank: defaults apply
@@ -209,10 +206,16 @@ void lcdUiUpdate()
             knob.beep(a.kind);
         else
         {
-            // The Adjust page's RA step: not past the RA limits, as :MXr.
-            if (a.kind == Kind::MoveSteps && a.b == 0 && !mount.raStepMoveAllowed(a.a))
+            // The Adjust page's move, as :XCM: refused past the RA ring ends or the AZ/ALT software limit (azlim, altlim):
+            // the error beep, nothing moves, and the footer says why.
+            if (a.kind == Kind::MoveAngle)
             {
-                knob.beep(Kind::BeepError);  // refused: the error beep, nothing moves
+                if (!adapter.moveAngle(a.b, a.a, UiMountAdapter::kLcdRate))
+                {
+                    knob.beep(Kind::BeepError);
+                    if (a.b != 3)  // RA ring end, AZ/ALT limit: "Past the limit" (a stale bridge focus: the beep only)
+                        ui.moveRefused(now);
+                }
                 continue;
             }
             adapter.apply(a);
@@ -310,6 +313,18 @@ const char *lcdUiAdjustSteps(uint8_t axis)
     return body;
 }
 
+const char *lcdUiAngleList(uint8_t axis)
+{
+    if (core::formatAngleList(body, sizeof body, axis, core::axisFitted(freshSnapshot(), axis)) == 0)
+        body[0] = '\0';
+    return body;
+}
+
+bool lcdUiMoveAngle(uint8_t axis, long size, uint8_t rate)
+{
+    return adapter.moveAngle(axis, size, rate);
+}
+
 core::GotoVerdict lcdUiGotoCheck(int32_t raSeconds, int32_t decArcSec)
 {
     return core::gotoVerdict(freshSnapshot(), raSeconds, decArcSec, ui.settings().get(core::SettingId::MinAlt));
@@ -341,7 +356,7 @@ const char *lcdUiHomeFromSolve(bool apply, int32_t raSeconds, int32_t decArcSec)
 {
     const core::MountSnapshot snap = freshSnapshot();
     core::HomeFixOut o;  // Refused
-    if (snap.dateSet && snap.timeSet && snap.faultCode == 0
+    if (core::setupLock(snap) == core::SetupLock::None && snap.faultCode == 0
         && (snap.state == core::MountState::Idle || snap.state == core::MountState::Tracking))
     {
         o = mount.homeFromSolve(raSeconds / 3600.0f, decArcSec / 3600.0f, apply);
@@ -351,6 +366,25 @@ const char *lcdUiHomeFromSolve(bool apply, int32_t raSeconds, int32_t decArcSec)
     if (core::formatHomeFix(body, sizeof body, o) == 0)
         body[0] = '\0';
     return body;
+}
+
+core::SetupLock lcdUiSetupLock()
+{
+    return core::setupLock(freshSnapshot());
+}
+
+bool lcdUiHomeReady()
+{
+    return core::homeReady(freshSnapshot());
+}
+
+bool lcdUiSetHome(int axis)
+{
+    if (!core::setHomeAllowed(freshSnapshot(), axis))
+        return false;
+    using Kind = core::UiAction::Kind;
+    adapter.apply(axis < 0 ? core::UiAction{Kind::SetHomeAll, 0, 0} : core::UiAction{Kind::SetHome, 0, axis});  // the LCD's path
+    return true;
 }
 
     #if FOCUS_ON_BRIDGE == 1

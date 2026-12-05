@@ -33,10 +33,27 @@ int jogDir(const char *cmd, size_t len)
 }
 
 // A command the firmware always runs as a positional RA/DEC move, which ends any manual slew (Mount::endManualForMove):
-// :hF#, :hP#, :MXr..., :MXd... (a jog is told by jogDir). :MS# may be refused, so it does not count.
+// :hF#, :hP#, :MXr..., :MXd..., :XCM0,... / :XCM1,... (v0.20 move by angle; taken or refused, a well-formed one ends it) (a jog is
+// told by jogDir). :MS# may be refused, so it does not count.
+// :XCM<0|1>,<size>,<rate># exactly as the firmware's parser takes it (MeadeParserUi.cpp CM leaf: 1..6 digits, signed,
+// not 0; rate 0..3): a malformed one never reaches moveByAngle, so the manual slew goes on.
+bool angleMoveRaDec(const char *cmd, size_t len)
+{
+    if (len < 10 || std::memcmp(cmd, ":XCM", 4) != 0 || (cmd[4] != '0' && cmd[4] != '1') || cmd[5] != ',' || cmd[len - 1] != '#')
+        return false;
+    size_t i = 6 + (cmd[6] == '-');
+    size_t n = 0;
+    bool nonzero = false;
+    for (; i < len && cmd[i] >= '0' && cmd[i] <= '9'; ++i, ++n)
+        nonzero |= cmd[i] != '0';
+    return n >= 1 && n <= 6 && nonzero && i + 3 == len && cmd[i] == ',' && cmd[i + 1] >= '0' && cmd[i + 1] <= '3';
+}
+
 bool endsManualSlew(const char *cmd, size_t len)
 {
     if ((len == 4 && (std::memcmp(cmd, ":hF#", 4) == 0 || std::memcmp(cmd, ":hP#", 4) == 0)))
+        return true;
+    if (angleMoveRaDec(cmd, len))
         return true;
     return len >= 5 && std::memcmp(cmd, ":MX", 3) == 0 && (cmd[3] == 'r' || cmd[3] == 'd');
 }
@@ -98,6 +115,21 @@ void Arbiter::submit(ClientId c, const char *cmd, size_t len)
     }
     if (c >= kClients)
         return;
+    // :XSQ2#/:XSQ4# (the AZ/ALT hold run's stop) is STOP class for its own client, as a jog's :Qe# is: the client's
+    // queued motion (its :XCR still waiting here) answers failure and never goes out after it, the stop is written at
+    // once (silent, so safe with a reply in flight) and the run is nobody's any more. Other clients' queues stay.
+    if (len == 6 && std::memcmp(cmd, ":XSQ", 4) == 0 && (cmd[4] == '2' || cmd[4] == '4') && cmd[5] == '#')
+    {
+        const int a = cmd[4] == '4';
+        dropMotionOf(c);
+        robin_.write(cmd, len);
+        run_[a] = 0;
+        if (busy_ && runCmd_ == a + 1)
+            runCmd_ = 0;  // a start in flight before it: its "1#" no longer makes the run anybody's
+        if (c != 0)
+            ++interventions_;
+        return;
+    }
     if (c != 0 && !offline_ && len >= 3 && cmd[1] == 'S' && (cmd[2] == 'C' || cmd[2] == 'L' || cmd[2] == 'G'))
         clientClock_ = true;  // :SC date, :SL time, :SG UTC offset (not :Sg, the longitude)
     if (local_)
@@ -223,6 +255,12 @@ void Arbiter::drop(ClientId c)
             if (other == 0)
                 robin_.write(":XSM0#", 6);  // silent; after the :Qx# ramps above, it ends them and restarts tracking
         }
+        for (int a = 0; a < 2; ++a)
+            if (run_[a] == c || (busy_ && owner_ == c && runCmd_ == a + 1))  // also a start whose reply is in flight
+            {
+                run_[a] = 0;
+                robin_.write(a == 0 ? ":XSQ2#" : ":XSQ4#", 6);  // silent (an :XS set): safe with a reply in flight
+            }
         if (focusRun_ == c)
         {
             focusRun_ = 0;
@@ -462,6 +500,12 @@ void Arbiter::send(ClientId c, uint32_t now)
         else
             manual_[0] = manual_[1] = armer_ = 0;  // :XSM with anything but 1 leaves manual mode: both slews end
     }
+    // An AZ/ALT hold run (:XCR2+1#) is its starter's once the Drive answers "1#" (finish), until a stop (:XSQ2#) from anyone.
+    runCmd_ = 0;
+    if (cmd.len == 8 && std::memcmp(cmd.text, ":XCR", 4) == 0 && (cmd.text[4] == '2' || cmd.text[4] == '4'))
+        runCmd_ = static_cast<uint8_t>(cmd.text[4] == '4' ? 2 : 1);
+    else if (cmd.len == 6 && std::memcmp(cmd.text, ":XSQ", 4) == 0 && (cmd.text[4] == '2' || cmd.text[4] == '4'))
+        run_[cmd.text[4] == '4'] = 0;
     noteStop(cmd.text, cmd.len);  // :Qa# comes this way
     noteFocus(c, cmd.text, cmd.len);  // no local responder: the Robin runs the focus
     if (isMotion(cmd.text, cmd.len))
@@ -499,6 +543,9 @@ void Arbiter::send(ClientId c, uint32_t now)
 void Arbiter::finish(uint32_t now)
 {
     busy_ = false;
+    if (runCmd_ && !orphan_ && !drain_ && got_ == 2 && reply_[0] == '1' && reply_[1] == '#')
+        run_[runCmd_ - 1] = owner_;  // a started run: refused (0#) or a v0.19 Drive (#) leaves the owner as it was
+    runCmd_ = 0;
     if (held_ && owner_ == holder_)
         holdMs_ += now - sentMs_;
 }
@@ -515,7 +562,7 @@ void Arbiter::noteStop(const char *cmd, size_t len)
     if (len < 3 || cmd[0] != ':' || cmd[1] != 'Q')
         return;
     if (len == 3 && cmd[2] == '#')
-        focusRun_ = 0;
+        focusRun_ = run_[0] = run_[1] = 0;  // :Q# also stops AZ, ALT and the focus
     const bool all = (len == 3 && cmd[2] == '#') || (len == 4 && cmd[2] == 'a' && cmd[3] == '#');
     const char *d  = len == 4 && cmd[3] == '#' ? std::strchr(kDirs, cmd[2]) : nullptr;
     for (int i = 0; i < 4; ++i)

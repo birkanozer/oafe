@@ -18,6 +18,10 @@ export function parseXu(s) {
     state: +f[0], date: b(1), time: b(2), synced: b(3), rebooted: b(4), low: b(5), fault: +f[6], axisFaults: f[7],
     fitted: f[8], target: b(9), tgtRa: +f[10], tgtDec: +f[11],
     unsaved: b(12), // v0.18 Drive: a settings change waits for the flash write (absent from older Drives: false)
+    // v0.20 Drive: home per axis ("1" set, "0" not, "-" not counted; axis-id order) and the setup lock ("0" ready, else the
+    // first missing: c date/time, s site, h home). Absent from older Drives: "", no lock info, nothing locked for it.
+    home: f[14] || "", lock: f[16] || "",
+    siteSet: f[15] === undefined ? null : f[15] === "1", // v0.20: a site set since this boot (null: an older Drive)
   };
 }
 
@@ -25,11 +29,21 @@ export function parseXu(s) {
 export const L = {
   clock: () => !!S.xu && S.xu.date && S.xu.time,
   noFault: () => !!S.xu && S.xu.fault === 0 && S.xu.state !== 7,
-  goto: () => L.clock() && L.noFault(),
+  setup: () => !!S.xu && "csh".indexOf(S.xu.lock || "0") < 0, // date/time, site and home since boot (v0.20)
+  home: () => !!S.xu && !S.xu.home.includes("0"), // Go home: home on every counted axis (v0.20)
+  goto: () => L.clock() && L.noFault() && L.setup(),
   moving: () => !!S.xu && [2, 3, 4, 5].includes(S.xu.state),
   axis: (id) => L.noFault() && S.xu.fitted[id] === "1" && S.xu.axisFaults[id] === "0",
   idle: () => !!S.xu && S.xu.state === 0,
 };
+// Why GoTo, tracking or a sync is locked (homeOnly: Go home), as text; "" when it is not. The Drive's setup lock first, the
+// clock alone for an older Drive. The one helper for every refused start (bar, Point, Sync, Go home, Set home from solve).
+export function lockText(homeOnly) {
+  if (!S.xu) return "";
+  if (homeOnly) return L.home() ? "" : t("lkHome");
+  const k = { c: "bClock", s: "lkSite", h: "lkHome" }[S.xu.lock] || (L.clock() ? "" : "bClock");
+  return k ? t(k) : "";
+}
 
 // Pub/sub between the page modules: "xu" (each poll), "link" (up/down), "lang", "page" (name), "site", "rows".
 const subs = {};
