@@ -37,7 +37,10 @@
   .nudge2 .ax { font-weight:600; }
   select { display:block; width:100%; min-height:var(--tap); margin-top:var(--s1); padding:8px 10px; font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--inb); border-radius:var(--r1); }
   select optgroup, select option { background:#000; color:var(--fg); }
-  #helpSheet[hidden], #pick[hidden], .overlay[hidden], #vset[hidden] { display:none !important; }
+  #helpSheet[hidden], #pick[hidden], .overlay[hidden], #vset[hidden], #toast[hidden] { display:none !important; }
+  #pick { z-index:27; } #helpSheet { z-index:28; }
+  #toast { position:fixed; left:calc(var(--s3) + var(--sal)); right:calc(var(--s3) + var(--sar)); top:calc(var(--s3) + var(--sat)); z-index:29; max-width:32rem; margin:0 auto; display:flex; gap:var(--s3); align-items:center; }
+  #toast p { flex:1; margin:0; min-width:0; }
   #vset { position:fixed; left:calc(var(--s3) + var(--sal)); right:calc(var(--s3) + var(--sar)); bottom:calc(var(--dock) + var(--s2)); z-index:24; max-height:42vh; overflow:auto; max-width:32rem; margin:0 auto; }
   #vset h2 { display:flex; justify-content:space-between; align-items:center; margin-top:0; }
   .ilist li { cursor:default; min-height:0; padding-top:var(--s1); padding-bottom:var(--s1); flex-wrap:wrap; gap:0 var(--s2); }
@@ -85,6 +88,8 @@
     </div>
     <p style="margin:0;text-align:right"><a href="#" id="arrX">Close</a></p>
   </div>
+  <div class="row" id="ptCamRow"><button type="button" id="ptCamBtn">Camera view</button></div>
+  <span hidden data-help="h_ptcam"></span>
   <p id="ptMsg" class="msg" role="status"></p>
 
   <h2 data-help="h_coords">Coordinates</h2>
@@ -164,7 +169,6 @@
     <button type="button" data-m="live" aria-pressed="false">Live</button>
   </div>
   <span hidden data-help="h_viewmode"></span>
-  <p id="viewMsg" class="msg" role="status"></p>
 
   <div id="eyeOnly">
     <div class="card">
@@ -218,10 +222,6 @@
         <a href="#" data-mock="download stack.jpg">Stack JPEG</a><a href="#" data-mock="download stack.fits">Stack FITS</a><a href="#" data-mock="open session.txt">session.txt</a>
       </div>
     </div>
-  </div>
-
-  <div class="card" id="finderNote" hidden>
-    <p style="margin:0">The camera guides through the finder; your own camera takes the photos. Its shutter: Settings › Camera › Camera shutter. Imaging sessions need the camera behind the eyepiece.</p>
   </div>
 
   <div class="card">
@@ -368,6 +368,7 @@
   </div>
 </div>
 
+<div id="toast" class="card" role="status" hidden><p id="toastText"></p><button type="button" id="toastX">Close</button></div>
 <div id="helpSheet" class="card" role="dialog" aria-label="Help" hidden><p id="helpText"></p><button type="button" id="helpX">Close</button></div>
 <div id="pick" hidden><div id="pickBack"></div><div id="pickPanel" class="card"><p id="pickTitle"></p><ul id="pickList"></ul></div></div>
 <div class="overlay" id="ask" hidden><div class="card"><p id="askText"></p><div class="row" id="askBtns"></div></div></div>
@@ -413,7 +414,8 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const HELP = {
   h_coords: "Type RA and Dec (J2000) for a target that is not in the catalog, then Check.",
   h_catalog: "Common names first (the catalog number beside them). Built into the page: the Messier objects, the brightest named stars, the Sun, Moon and planets. With the object catalog built on the card (Settings › SD card), thousands of galaxies, nebulae, clusters and named stars are searched there too.",
-  h_arrived: "The mount has reached the target. The Link takes one short frame so you can see whether the target is in view. Centre on target solves that frame and nudges until the target is within 1′; Open in Camera continues there (framing, session). Only when the camera sits behind an eyepiece.",
+  h_arrived: "After every GoTo the Link takes one short frame and centres the target by itself: it solves the frame, nudges, and repeats until the target is within 1′ (up to 3 rounds; needs the star catalog on the card). Centre on target runs it again; Open in Camera continues there (framing, session). Only when the camera sits behind an eyepiece.",
+  h_ptcam: "Takes one frame through the eyepiece and shows it here, with Centre on target, without leaving Point. Only when the camera sits behind an eyepiece.",
   h_chart: "The stars around the target from the star catalog on the card (Tycho-2, down to magnitude 12), drawn on the phone; the Link sends only the stars in the view. Tap a star to pick it, then Point here. Useful for a focus star, a guide star or a faint target beside a star.",
   h_nocam: "The camera on the Link did not start (cable, power or a fault). Everything that needs pictures waits for it.",
   h_optics: "The eyepiece and Barlow in the focuser, or the finder. It sets the pixel scale for plate solving and guiding and picks that position's guide calibration. Edit the list in Settings › Optics. Not while a session, a solve or shots run.",
@@ -508,6 +510,12 @@ function seg(boxId, attr, cb) {
     cb(b.dataset[attr]);
   });
 }
+let toastT = null;
+function toast(html) { // an alert with a Close button; goes by itself after 6 s
+  $("toastText").innerHTML = html; $("toast").hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { $("toast").hidden = true; }, 6000);
+}
+$("toastX").onclick = () => { clearTimeout(toastT); $("toast").hidden = true; };
 function hookMock() { document.querySelectorAll("[data-mock]").forEach((a) => a.onclick = (e) => { e.preventDefault(); ask("Mock: " + a.dataset.mock + ".", "OK"); }); }
 
 // ---------- state ----------
@@ -536,7 +544,7 @@ function go(p) {
   if (p === "images") resetImages();
   if (p === "settings") paintSettings();
   if (p === "camera") drawCam();
-  if (p === "point") paintCat();
+  if (p === "point") { paintCat(); paintPtCam(); }
   window.scrollTo(0, 0);
 }
 document.querySelectorAll(".tabbar a, a.golink").forEach((a) => a.onclick = (e) => { e.preventDefault(); history.replaceState(null, "", a.getAttribute("href")); go(a.getAttribute("href").slice(1)); });
@@ -619,7 +627,7 @@ $("optSel").onchange = async (e) => {
 };
 function layout() {
   const f = pos() === "finder";
-  $("eyeOnly").hidden = f; $("finderNote").hidden = !f;
+  $("eyeOnly").hidden = f;
   document.querySelector("#viewMode [data-m=frame]").textContent = f ? "Guide view" : "Frame";
   $("vGear").hidden = f && S.view !== "live";
   $("tgtName").textContent = tgtLabel(S.tgt);
@@ -644,7 +652,7 @@ $("vShot").onclick = (e) => {
   e.stopPropagation();
   const name = hhmmss() + "_" + fileId(S.tgt) + (S.view === "live" ? ".jpg" : ".fits");
   S.shotsSaved.push(name);
-  $("viewMsg").innerHTML = 'Saved <span class="path">/OAFE/NIGHTS/' + night() + "/SHOTS/" + name + "</span>";
+  toast('Saved <span class="path">/OAFE/NIGHTS/' + night() + "/SHOTS/" + name + "</span>");
 };
 
 // ---------- framing ----------
@@ -850,7 +858,7 @@ $("ptCheck").onclick = () => pick({ name: "Typed position", id: "", kind: "coord
 $("ptSync").onclick = () => { $("ptMsg").textContent = "Mock: synced on " + ptSel.name + "."; $("ptConfirm").hidden = true; };
 $("ptGo").onclick = async () => {
   const o = ptSel, m = S.stopT;
-  $("ptConfirm").hidden = true; $("ptArrived").hidden = true; $("ptSlew").hidden = false;
+  $("ptConfirm").hidden = true; $("ptArrived").hidden = true; $("ptCamRow").hidden = true; $("ptSlew").hidden = false;
   if (S.ses) endSession(S.ses, "cancel");
   window.scrollTo({ top: 0, behavior: "smooth" });
   moveStart();
@@ -863,17 +871,23 @@ $("ptGo").onclick = async () => {
   $("ptSlew").hidden = true; changed(); layout();
   if (!S.cam) { $("ptMsg").textContent = "Arrived at " + o.name + ". No camera: no preview."; return; }
   if (pos() === "finder") { $("ptMsg").textContent = "Arrived at " + o.name + ". The camera sits on the finder: no preview; guiding resumes once the mount has settled."; return; }
-  $("arrH").firstChild.nodeValue = "Arrived: " + o.name; $("arrMsg").textContent = "Taking one frame…"; $("ptArrived").hidden = false; $("arrTL").textContent = "";
+  await showCamCard("Arrived: " + o.name);
+  if (m === S.stopT) centre("arrMsg", drawArr); // always centre after a GoTo (the solve needs the star catalog on the card)
+};
+async function showCamCard(title) {
+  $("arrH").firstChild.nodeValue = title; $("arrMsg").textContent = "Taking one frame…"; $("ptArrived").hidden = false; $("arrTL").textContent = "";
   const c = $("arrCv").getContext("2d"); c.fillStyle = "#0b0202"; c.fillRect(0, 0, 640, 400);
   await wait(700); drawArr(); $("arrMsg").textContent = "";
-};
+}
+function paintPtCam() { $("ptCamRow").hidden = !S.cam || pos() !== "eye" || !$("ptArrived").hidden; }
+$("ptCamBtn").onclick = async () => { window.scrollTo({ top: 0, behavior: "smooth" }); await showCamCard("Camera: " + S.tgt.name); paintPtCam(); };
 function drawArr() {
   sky($("arrCv").getContext("2d"), 640, 400, { off: S.off, zoom: 1, live: false, deep: false, scale: 1.43 / OPT[S.opt].sc, neb: isDeep() });
   $("arrTL").textContent = S.tgt.name + " · " + Math.hypot(S.off.x, S.off.y).toFixed(1) + "′ from centre";
 }
 $("arrCentre").onclick = () => centre("arrMsg", drawArr);
 $("arrCam").onclick = () => { history.replaceState(null, "", "#camera"); go("camera"); };
-$("arrX").onclick = (e) => { e.preventDefault(); $("ptArrived").hidden = true; };
+$("arrX").onclick = (e) => { e.preventDefault(); $("ptArrived").hidden = true; paintPtCam(); };
 
 // ---------- point: star chart (stars.bin on the card, drawn on the phone) ----------
 const CH = { r: 2, pick: null, stars: [] };

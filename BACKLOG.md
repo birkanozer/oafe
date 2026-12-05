@@ -114,6 +114,13 @@ file. Slices and their order: `docs/architecture.md` §8.
       name cut to letters, digits and `-` when there is none.
     - Images: no thumbnails (each picture loads only when tapped: connection and RAM), no "All files" box, three nights
       per page ("Older nights"), five items per group ("More sessions (n)"), master darks one line each, six per page.
+    - Point: **every GoTo ends with Centre on target by itself** when the camera sits behind an eyepiece (frame, solve,
+      nudge, up to 3 rounds; skipped with the reason when there is no star catalog or no camera), shown in the
+      Arrived card; a **Camera view** button on Point opens that card again (one fresh frame) without a GoTo. SYNC
+      never moves the mount (it tells the Drive where it points), so it gets no card.
+    - Save image (camera icon) reports in an alert at the top with a Close button that also goes by itself after 6 s,
+      not a line on the page; the finder's explanation card is dropped (the "?" texts carry it).
+    - Pickers and help open above the gear's settings sheet (z-order).
   - One guide calibration per camera position (the user, 2026-12-05). Today the Link keeps one calibration (camera
     angle, RA/DEC px/s, DEC backlash) and an optics preset switch leaves it as it is: only the info line shows both
     scales. Moving the camera from the eyepiece to the finder would guide with the eyepiece's rates. Keep one
