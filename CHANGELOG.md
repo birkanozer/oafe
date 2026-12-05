@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.20.0] - 2026-12-05
+
+Stable release of v0.20.0-beta.1: the same firmware and phone page, see that section. Update with Settings > Update >
+Update all, which installs the Drive first and then the Link. Since the beta:
+
+### Fixed
+
+- 17 phone screenshots in the wiki that no viewer could open: a line-ending conversion had stripped the CR byte from
+  their PNG signature. They are re-taken.
+
+### Changed
+
+- The gate checks every committed PNG (signature, chunk CRCs, image data): `tools/check_images.py`.
+
 ## [v0.20.0-beta.1] - 2026-12-05
 
 ### Added
