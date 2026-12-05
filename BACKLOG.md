@@ -73,7 +73,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   the phone upload works: say so in the error text); (c) errno 0 / esp 0x8001-class at once: DNS for that host fails
   there. Workaround: upload the `.bin` + `.sig` from the phone. Delete once (a) or the text of (b)/(c) is settled.
 - **Phone Camera page redesign (discussed 2026-12-05).** The page is for **framing and sessions** (the user's
-  decision). Interactive mocks: `plans/camera-page/mock/index.html` (first draft) and `plans/camera-page/mock2/index.html`
+  decision). Interactive mocks: `plans/camera-page/mock/index.html` (first draft), `plans/camera-page/mock2/index.html` and
+  **`plans/camera-page/mock3/index.html` (current, the one to build from)**; v2:
   (v2 after the user's review: Point with the Arrived card, Camera, Images, Settings › Camera; plain HTML on a copy of
   `app/style.css`, simulated states, help in "?" sheets). Live/Frame view settings: a gear on the image opens a sheet
   over the lower half (image stays in view). The finder is a preset in the Optics list (replaces the Eyepiece/Finder
@@ -89,6 +90,30 @@ file. Slices and their order: `docs/architecture.md` §8.
        user's DSLR or iPhone: Bluetooth (the Link acts as a remote shutter button) or a wire on a 3.5 mm jack (bulb:
        the Link holds the shutter). Shots / exposure / gap, dither in the gap and wait for settling, test shot. Shots
        pause while guiding is lost and stop on STOP.
+  - Mock v3 decisions (the user, 2026-12-05):
+    - **Guiding has no Start button.** "Guide automatically" (on by default): eyepiece, during every session; finder,
+      whenever the mount tracks. It pauses on every move and resumes by itself after a settle time (Settings › Camera),
+      waits after STOP until tracking starts again, and the State line always says why it is not guiding. The Link
+      decides from its own state, so it also works with no phone connected. Needs `guideStopReason` to become a pause
+      for automatic moves (GoTo, Centre on target) and stay a stop for STOP.
+    - **No camera**: one card ("No camera", Retry, what still works) instead of the page; Point gets no Arrived preview,
+      Settings › Camera's calibrate buttons are off. Today's starting/failed states stay underneath.
+    - Framing: **Keep centred on by default**; the nudge pad is two rows (RA − +, DEC − +), **5″ per tap** (one guide
+      pulse, the smallest step), hold to repeat; a nudge moves the spot Keep centred holds.
+    - The image overlays are larger (`--fs-s`); a proper cog for the view settings; the **histogram moves into the
+      Frame settings sheet** next to the stretch (the user found it unclear on the page); the sheets the gear opens
+      stay as they are (the user liked them).
+    - The finder layout has no "(finder)" header; Frame / Live becomes Guide view / Live there, and a line says
+      sessions need the eyepiece.
+    - **Camera shutter moves to Settings › Camera** (phones tested later). Three ways: Phone (Bluetooth remote button),
+      **Camera Bluetooth** (Canon, Sony, Nikon, Fujifilm bodies with Bluetooth, each through its maker's remote
+      protocol; Bulb only where the maker allows it), Wire.
+    - Settings › Camera › Guiding: one row per position with its own Calibrate button, enabled only while the camera
+      sits there (picked in Optics), with the reason when not.
+    - Common names first everywhere (Orion Nebula (M42)); file and folder names keep the short id (`M42`), or the
+      name cut to letters, digits and `-` when there is none.
+    - Images: no thumbnails (each picture loads only when tapped: connection and RAM), no "All files" box, three nights
+      per page ("Older nights"), five items per group ("More sessions (n)"), master darks one line each, six per page.
   - One guide calibration per camera position (the user, 2026-12-05). Today the Link keeps one calibration (camera
     angle, RA/DEC px/s, DEC backlash) and an optics preset switch leaves it as it is: only the info line shows both
     scales. Moving the camera from the eyepiece to the finder would guide with the eyepiece's rates. Keep one
@@ -209,6 +234,19 @@ file. Slices and their order: `docs/architecture.md` §8.
   folder browser stays as a closed "All files" box for the catalog, firmware and backups. Needs the folder item first
   (the page's names and paths come from it). Tab bar: six entries fit (Status, Point, Adjust, Camera, Images,
   Settings); decide with the Point / Camera debate.
+- **Star chart and a bigger phone catalog, both built on the device (the user, 2026-12-05).** Mock: v3's Point (Star
+  chart button on the confirm card, search results "from the card") and Settings › SD card.
+  - Star chart: the stars around a target from `stars.bin`, drawn on the phone; the Link answers a cone query (the
+    solver's tile reader, `core/Catalog`) with only the stars in the view, capped (zoom 0.5-16° across, the magnitude
+    limit falls as the view widens). Tap a star, Point here: a GoTo to its position, named "Star TYC …" (the Tycho ID
+    comes from the tile position until the file carries IDs; decide).
+  - Object catalog `objects.bin` on the card, built by the Link like `stars.bin`: on the user's tap over a joined
+    hotspot it downloads OpenNGC (galaxies, nebulae, clusters with common names) and the IAU WGSN star names (about
+    3 MB), writes `/OAFE/CATALOG/objects.bin` through `.part` and a hash, and serves `/api/objects?q=` for Point's
+    search (name, id, type, J2000; altitude worked out on the phone). Upload from a computer as with `stars.bin`.
+    Nothing of it is built into the firmware or the repo (licences stay the user's download, as with Tycho-2; still
+    record the sources in THIRD_PARTY_NOTICES if the build tool lives in the repo).
+  - The page's built-in `catalog.js` stays (Messier, bright stars, solar system) so Point works with no card.
 - **Screenshot names follow the pages (the user, 2026-12-05).** `docs/wiki/images/` (91 files: `lcd-*` from
   `tools/lcd_render/render.sh`, `web-*` from `tools/wiki_shots/`) sorts by name, so a folder listing does not show how
   the screens relate:
@@ -350,6 +388,10 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Bugs
 
+- Help "?" on checkbox rows (2026-12-05, found in the Camera mock): `label.inline > .hq { position:static }` makes the
+  ?'s 44 px touch ring (`.hq::before`, inset -10px) take the whole row as its box (measured 532x64 px on the Camera
+  page's polar and Advanced checkboxes), so tapping the row's text opens help instead of ticking the box. Fix: keep
+  `.hq` `position:relative` there (the mock does: `label.inline > .hq { position:relative; }`); check every page.
 - Parked from the round v0.20 reviews (one line each, none blocks the beta):
   - B2: the `(home)` tag does not fit "Track here" in fr/es/tr; SET SITE confirms the default 45N/100E on a never-stored
     board in two clicks; a screen saver ended by motion (not input) returns to the covered screen.
