@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>OAFE Camera page (mock)</title>
+<!-- Mock only: style.css is a copy of the page's stylesheet from the C1 work in progress (2026-12-05). Nothing here
+     talks to a Link: every state is simulated in the script below, about 20x faster than real time. -->
+<link rel="stylesheet" href="style.css">
+<style>
+  .view { position:relative; background:#050101; border:1px solid var(--line); border-radius:var(--r1); overflow:hidden; touch-action:manipulation; }
+  .view canvas { display:block; width:100%; height:auto; }
+  .view .tag { position:absolute; font-size:var(--fs-xs); background:rgba(0,0,0,.65); padding:1px 6px; border-radius:4px; pointer-events:none; }
+  .view .tl { left:6px; top:6px; } .view .tr { right:6px; top:6px; } .view .bl { left:6px; bottom:6px; } .view .br { right:6px; bottom:6px; }
+  #hist { display:block; width:100%; height:34px; }
+  .seg { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:var(--s1); margin:var(--s2) 0; }
+  .seg button { min-width:0; padding:var(--s2) var(--s1); }
+  .three { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s2); }
+  .three label { margin:0; }
+  dl.grid.tight { margin:var(--s1) 0; font-size:var(--fs-s); }
+  .bar { height:10px; border:1px solid var(--bd); border-radius:5px; overflow:hidden; margin:var(--s2) 0; }
+  .bar > i { display:block; height:100%; width:0; background:var(--bd); }
+  .mockbanner { font-size:var(--fs-xs); color:var(--dim); border:1px dashed var(--inb); border-radius:var(--r1); padding:var(--s1) var(--s2); margin:var(--s2) 0; }
+  .alignlink { display:flex; justify-content:space-between; align-items:center; min-height:var(--tap); padding:0 var(--s3); border:1px dashed var(--inb); border-radius:var(--r2); text-decoration:none; margin:var(--s2) 0; }
+  .log { font-size:var(--fs-xs); color:var(--dim); max-height:7.5em; overflow:auto; margin:var(--s1) 0; padding-left:1.1em; }
+  .path { font-family:ui-monospace,Consolas,monospace; font-size:var(--fs-xs); overflow-wrap:anywhere; }
+  #helpSheet[hidden], #pick[hidden], .overlay[hidden] { display:none !important; }
+  .pad3 { max-width:15rem; }
+</style>
+</head>
+<body data-page="camera">
+<header>
+  <h1>Camera</h1>
+  <span class="hint" id="hdrState" style="margin:0">Tracking · M42</span>
+</header>
+<main>
+<section data-page="camera">
+  <p class="mockbanner">Mock of the Camera page, not connected to a Link. Every run is simulated about 20 times faster than real time. Tap a <b>?</b> for help.</p>
+
+  <!-- Where the camera sits: sets the optics (eyepiece preset or the finder) and what the page offers. -->
+  <h2 data-help="h_where">Camera sits on</h2>
+  <div class="tabs" id="where">
+    <button type="button" data-w="eye" class="on" aria-pressed="true">Eyepiece</button>
+    <button type="button" data-w="finder" aria-pressed="false">Finder</button>
+  </div>
+  <p class="hint" id="optLine">12.5 mm eyepiece · 0.98° · 1.4″/px · <a href="#" data-mock="Settings › Optics">Optics</a></p>
+  <a class="alignlink" href="#" data-mock="Adjust › Align (round v0.20, C2)"><span>Polar and home alignment: <b>Adjust › Align</b></span><span aria-hidden="true">›</span></a>
+
+  <!-- ================= EYEPIECE ================= -->
+  <div id="eye">
+    <div class="view xhair" id="eyeView"><canvas id="eyeCv" width="640" height="480"></canvas>
+      <span class="tag tl" id="eyeTL"></span><span class="tag tr" id="eyeTR"></span><span class="tag bl" id="eyeBL"></span><span class="tag br" id="eyeBR"></span>
+    </div>
+    <svg id="hist" viewBox="0 0 300 34" preserveAspectRatio="none" data-help="h_hist"><path id="histP" fill="#5a1414"></path><line id="histB" y1="0" y2="34" stroke="#dd4444"></line><line id="histW" y1="0" y2="34" stroke="#dd4444"></line></svg>
+    <div class="seg" id="viewMode">
+      <button type="button" data-m="frame" class="on" aria-pressed="true">Frame</button>
+      <button type="button" data-m="live" aria-pressed="false">Live</button>
+      <button type="button" id="saveImg">Save image</button>
+    </div>
+    <span hidden data-help="h_viewmode" id="vmHelpHost"></span>
+    <p id="eyeMsg" class="msg" role="status"></p>
+
+    <div class="card" id="frameCard">
+      <h2 data-help="h_framing">Framing</h2>
+      <div class="col"><button type="button" id="centreBtn" data-help="h_centre">Centre on target</button></div>
+      <p id="centreMsg" class="msg" role="status"></p>
+      <div class="pad3" id="nudge">
+        <span></span><button type="button" data-n="0,1"><span class="ax">DEC</span><span class="sg">+</span></button><span></span>
+        <button type="button" data-n="-1,0"><span class="ax">RA</span><span class="sg">−</span></button><span class="mid" id="nudgeMid">Nudge<br>0.5′</span><button type="button" data-n="1,0"><span class="ax">RA</span><span class="sg">+</span></button>
+        <span></span><button type="button" data-n="0,-1"><span class="ax">DEC</span><span class="sg">−</span></button><span></span>
+      </div>
+      <span data-help="h_nudge" class="hint" style="display:block;text-align:center">Tap: one 0.5′ nudge</span>
+      <label class="inline"><input type="checkbox" id="keep"> <span>Keep centred</span></label>
+      <span hidden id="keepHelpHost" data-help="h_keep"></span>
+      <dl class="grid tight" id="keepDl" hidden>
+        <dt>Off centre</dt><dd id="kOff">-</dd>
+        <dt>Last fix</dt><dd id="kLast">-</dd>
+        <dt>Checks</dt><dd id="kEvery">-</dd>
+      </dl>
+      <p id="keepMsg" class="msg" role="status"></p>
+    </div>
+
+    <div class="card" id="sesCard">
+      <h2 data-help="h_session">Imaging session</h2>
+      <div class="seg" id="sesMode">
+        <button type="button" data-s="preset" class="on" aria-pressed="true">Preset</button>
+        <button type="button" data-s="free" aria-pressed="false">Free</button>
+        <button type="button" data-s="auto" aria-pressed="false">Auto</button>
+      </div>
+      <div id="sesForm">
+        <div class="three" id="fPreset">
+          <label data-help="h_exp"><span>Exposure</span><button type="button" class="pickbtn" data-pick="exp"><span class="pv"></span></button></label>
+          <label data-help="h_gain"><span>Gain</span><button type="button" class="pickbtn" data-pick="gain"><span class="pv"></span></button></label>
+          <label data-help="h_shots"><span>Shots</span><button type="button" class="pickbtn" data-pick="shots"><span class="pv"></span></button></label>
+        </div>
+        <div class="three" id="fFree" hidden>
+          <label data-help="h_fexp"><span>Exposure s</span><input id="fxExp" type="number" min="0.01" max="50" step="0.01" value="15" inputmode="decimal"></label>
+          <label data-help="h_gain"><span>Gain</span><input id="fxGain" type="number" min="1" max="16" step="1" value="3" inputmode="numeric"></label>
+          <label data-help="h_fshots"><span>Shots</span><input id="fxShots" type="number" min="1" max="999" step="1" value="40" inputmode="numeric"></label>
+        </div>
+        <div class="three" id="fAuto" hidden>
+          <label><span>Exposure</span><input value="at start" disabled></label>
+          <label data-help="h_gain"><span>Gain</span><button type="button" class="pickbtn" data-pick="again"><span class="pv"></span></button></label>
+          <label data-help="h_shots"><span>Shots</span><button type="button" class="pickbtn" data-pick="ashots"><span class="pv"></span></button></label>
+        </div>
+        <label data-help="h_target"><span>Target</span><input id="target" type="text" maxlength="16" value="M42" autocapitalize="characters" spellcheck="false"></label>
+        <p class="hint" id="darkLine" data-help="h_dark"></p>
+        <p class="hint" id="sesTime"></p>
+      </div>
+      <div id="sesRun" hidden>
+        <p id="sesState" style="margin:var(--s1) 0"></p>
+        <div class="bar"><i id="sesBar"></i></div>
+        <p class="hint" id="sesSub"></p>
+        <p class="warn" id="sesOver"></p>
+      </div>
+      <div class="row">
+        <button type="button" id="sesStart">Start session</button>
+        <button type="button" id="sesCancel" hidden>Cancel</button>
+      </div>
+      <p id="sesMsg" class="msg" role="status"></p>
+      <div id="sesDone" hidden>
+        <div class="files">
+          <a href="#" data-mock="download stack.jpg">Stack JPEG</a><a href="#" data-mock="download stack.fits">Stack FITS</a><a href="#" data-mock="open session.txt">session.txt</a>
+        </div>
+        <p class="hint">Folder: <span class="path" id="sesPath"></span></p>
+      </div>
+      <p><a href="#" data-mock="Files: sessions by night">All nights in Files</a></p>
+    </div>
+
+    <details class="card">
+      <summary data-help="h_eguide">Guiding from the session frames</summary>
+      <p class="hint">Off. Guiding needs a calibration with this eyepiece first.</p>
+      <div class="row"><button type="button" data-mock="Calibrate (as today)">Calibrate</button><button type="button" data-mock="Start guiding (as today)">Start guiding</button></div>
+    </details>
+    <details class="card">
+      <summary>Camera settings</summary>
+      <h3>Frame and stretch</h3>
+      <div class="row">
+        <label data-help="h_fexp2"><span>Frame exposure</span><button type="button" class="pickbtn" data-pick="fexp"><span class="pv"></span></button></label>
+        <label data-help="h_gain"><span>Frame gain</span><button type="button" class="pickbtn" data-pick="fgain"><span class="pv"></span></button></label>
+      </div>
+      <label class="inline"><input type="checkbox" id="autoStretch" checked> <span>Automatic stretch</span></label>
+      <label data-help="h_stretch"><span>Stretch</span><input type="range" id="stretch" min="1" max="100" value="60" disabled></label>
+      <h3>Live video</h3>
+      <p class="hint">Size, quality, exposure, gain, flip and mirror: as today's Advanced.</p>
+      <h3>Dark frames</h3>
+      <label data-help="h_darkpairs"><span>Exposure and gain pairs</span><input value="10x1, 10x2, 10x4, 20x1, 20x2, 20x4, 30x1, 30x2, 30x4, 40x1, 40x2, 40x4, 50x1, 50x2, 50x4" spellcheck="false"></label>
+      <label><span>Frames per pair</span><input type="number" value="20"></label>
+      <div class="col"><button type="button" id="darkMake" data-help="h_darkmake">Create dark frames</button></div>
+      <h3>Guiding</h3>
+      <p class="hint">Today's guide settings (exposure, aggressiveness, min move, max pulse, DEC mode).</p>
+    </details>
+  </div>
+
+  <!-- ================= FINDER ================= -->
+  <div id="finder" hidden>
+    <div class="view xhair" id="fView"><canvas id="fCv" width="640" height="480"></canvas>
+      <span class="tag tl" id="fTL"></span><span class="tag tr" id="fTR"></span><span class="tag bl" id="fBL"></span>
+    </div>
+    <div class="seg" id="fMode">
+      <button type="button" data-m="guide" class="on" aria-pressed="true">Guide view</button>
+      <button type="button" data-m="live" aria-pressed="false">Live</button>
+    </div>
+    <span hidden id="fmHelpHost" data-help="h_fview"></span>
+
+    <div class="card">
+      <h2 data-help="h_fguide">Guiding</h2>
+      <dl class="grid tight">
+        <dt>Calibration</dt><dd id="gCal">none</dd>
+        <dt>State</dt><dd id="gState">idle</dd>
+        <dt data-help="h_rms">RMS</dt><dd id="gRms">-</dd>
+      </dl>
+      <svg id="gdGraph" viewBox="0 0 240 80" preserveAspectRatio="none"><line x1="0" y1="40" x2="240" y2="40"></line><polyline id="gdRa" points=""></polyline><polyline id="gdDec" points=""></polyline></svg>
+      <p class="hint">RA solid · DEC dashed · ±4″</p>
+      <div class="row">
+        <button type="button" id="gCalBtn">Calibrate</button>
+        <button type="button" id="gStart">Start guiding</button>
+        <button type="button" id="gStop" hidden>Stop guiding</button>
+      </div>
+      <p id="gMsg" class="msg" role="status"></p>
+    </div>
+
+    <div class="card">
+      <h2 data-help="h_shutter">Camera shutter</h2>
+      <div class="seg" id="trig">
+        <button type="button" data-t="ble" class="on" aria-pressed="true">Bluetooth</button>
+        <button type="button" data-t="wire" aria-pressed="false">Wire</button>
+      </div>
+      <div id="tBle">
+        <dl class="grid tight"><dt data-help="h_ble">Remote</dt><dd id="bleState">not paired</dd></dl>
+        <div class="row"><button type="button" id="blePair">Pair a phone or camera</button></div>
+      </div>
+      <div id="tWire" hidden>
+        <dl class="grid tight"><dt data-help="h_wire">Cable</dt><dd>3.5 mm jack on the camera module</dd></dl>
+      </div>
+      <div class="three">
+        <label data-help="h_sshots"><span>Shots</span><button type="button" class="pickbtn" data-pick="sshots"><span class="pv"></span></button></label>
+        <label data-help="h_sexp"><span>Exposure</span><button type="button" class="pickbtn" data-pick="sexp"><span class="pv"></span></button></label>
+        <label data-help="h_sgap"><span>Gap</span><button type="button" class="pickbtn" data-pick="sgap"><span class="pv"></span></button></label>
+      </div>
+      <label class="inline"><input type="checkbox" id="dither" checked> <span>Dither in the gap</span></label>
+      <span hidden id="ditherHelpHost" data-help="h_dither"></span>
+      <label data-help="h_target"><span>Target (for the log)</span><input id="sTarget" type="text" maxlength="16" value="M31" autocapitalize="characters" spellcheck="false"></label>
+      <div id="sRun" hidden>
+        <p id="sState" style="margin:var(--s1) 0"></p>
+        <div class="bar"><i id="sBar"></i></div>
+        <ol class="log" id="sLog"></ol>
+      </div>
+      <div class="row">
+        <button type="button" id="sTest">Test shot</button>
+        <button type="button" id="sStart">Start shots</button>
+        <button type="button" id="sStop" hidden>Stop shots</button>
+      </div>
+      <p id="sMsg" class="msg" role="status"></p>
+      <p class="hint" id="sPathLine" hidden>Log: <span class="path" id="sPath"></span></p>
+    </div>
+    <details class="card">
+      <summary>Guide and shutter settings</summary>
+      <p class="hint">Guide exposure, aggressiveness, min move, max pulse, DEC mode (as today). Shutter: wire polarity, half-press (focus) before the shot, settle time after a dither.</p>
+    </details>
+  </div>
+
+  <details class="card">
+    <summary>Mock notes (not part of the page)</summary>
+    <p class="hint">Still to decide or to measure on the board:</p>
+    <ul class="hint">
+      <li>Bluetooth on the Link shares the radio with WiFi and needs internal RAM: measure before building.</li>
+      <li>A phone fires its camera from a Bluetooth remote button; most DSLRs need their maker's protocol or the wire (to confirm).</li>
+      <li>Keep centred with the Live video needs frames the Link does not take today; this mock offers it in Frame and during sessions only.</li>
+      <li>Finder: specs and its offset to the main tube (BACKLOG Finder item).</li>
+    </ul>
+  </details>
+</section>
+</main>
+
+<div id="helpSheet" class="card" role="dialog" aria-label="Help" hidden><p id="helpText"></p><button type="button" id="helpX">Close</button></div>
+<div id="pick" hidden><div id="pickBack"></div><div id="pickPanel" class="card"><p id="pickTitle"></p><ul id="pickList"></ul></div></div>
+<div class="overlay" id="ask" hidden><div class="card"><p id="askText"></p><div class="row" id="askBtns"></div></div></div>
+
+<footer class="dock">
+  <button id="stop" type="button"><span class="st">STOP</span> · Tracking</button>
+  <nav class="tabbar">
+    <a href="#" data-mock="Status page">Status</a>
+    <a href="#" data-mock="Align page">Align</a>
+    <a href="#" data-mock="Point page">Point</a>
+    <a href="#" data-mock="Adjust page">Adjust</a>
+    <a href="#camera">Camera</a>
+    <a href="#" data-mock="Settings page">Settings</a>
+  </nav>
+</footer>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const SIM = 20; // simulated seconds per real second
+
+// ---------- help texts (the real page keeps them in app/lang/*.js) ----------
+const HELP = {
+  h_where: "Where the camera is mounted. Eyepiece: behind the main telescope's eyepiece, for framing, photos and Keep centred. Finder: on the small finder telescope, as a guide camera only; your own camera (phone or DSLR) takes the photos through the main telescope, fired by the Link.",
+  h_viewmode: "Frame: short RAW exposures one after another, stretched so faint targets show; what a session will catch. Live: the camera's video, for the Moon, planets, daytime focusing and rough pointing (bright stars only). Save image keeps what is shown: Frame as FITS, Live as JPEG, in tonight's SHOTS folder.",
+  h_hist: "Brightness spread of the last frame. The left line is the black point (set at the sky background), the right one the white point. Automatic stretch moves both; switch it off under Camera settings to set it yourself.",
+  h_framing: "Bring the target into the frame and keep it there.",
+  h_centre: "Takes a frame, plate-solves it, compares it with the GoTo target and nudges the mount. Repeats up to 3 times until the target is within 1′ of the centre. Needs the date, site and home set and the star catalogue on the card. Any STOP ends it.",
+  h_nudge: "Each tap moves the mount 0.5′ (a guide-speed move, so it never stops tracking). DEC + is toward the pole, RA + is east. Use it for composition after Centre on target.",
+  h_keep: "Keeps the target where it is in the frame. In Frame mode it checks every frame; during a session it checks each finished frame and corrects between exposures, so no frame smears. Every 5 minutes it also solves the frame's own stars (no extra exposure) to catch slow drift. Corrections are short guide pulses. Needs a guide calibration with this eyepiece.",
+  h_session: "Long exposures to the card, stacked on the Link. Preset matches the dark frames the Link makes by default; Free takes any values; Auto picks the exposure from the sky at the start and keeps it for the whole session. Everything about the session (settings, optics, mount position, corrections, results) is written to session.txt in the session's folder.",
+  h_exp: "Seconds per frame. Preset values have a ready dark frame after a normal Create dark frames run.",
+  h_gain: "Sensor gain. x1 is cleanest; x2 and x4 bring out faint parts with more noise. Lower gain and more frames usually beat high gain.",
+  h_shots: "How many frames go into the stack.",
+  h_fexp: "Any exposure from 0.01 to 50 s. The Link offers the matching dark frame after the session.",
+  h_fshots: "1 to 999 frames.",
+  h_target: "Name for the folder and the FITS headers. Filled from the GoTo target; letters, digits and - only.",
+  h_dark: "A dark frame (taken with the lens cap on) removes hot pixels and sensor glow. It must match the exposure and gain exactly.",
+  h_eguide: "Guiding from the session's own frames (as today). Keep centred does the same job with less setup; guiding corrects faster when the frames are short.",
+  h_fexp2: "Exposure of each Frame-mode picture. Longer shows fainter targets but refreshes slower.",
+  h_stretch: "Manual stretch: how strongly faint parts are lifted.",
+  h_darkpairs: "The exposure x gain pairs Create dark frames makes, for example 10x1, 20x2.",
+  h_darkmake: "Makes the master dark frames for every pair in the list that has none yet. Put the lens cap on first. Takes about 3 h 20 min for the default list.",
+  h_fview: "Guide view: the guide frames with the guide star boxed. Live: the camera's video, to aim the finder by day.",
+  h_fguide: "Guiding through the finder keeps the mount on target while your own camera takes the photos. Calibrate once after mounting the camera or turning it.",
+  h_rms: "How far the guide star wanders, on average, in arcseconds of the finder's view. Lower is better.",
+  h_shutter: "The Link fires your camera: a phone over Bluetooth (the Link acts as a remote shutter button) or a camera with a remote port over the wire. Shots pause while guiding is lost and stop on STOP. A text log of every shot is kept in tonight's folder.",
+  h_ble: "Pair once: open the phone's camera app, then Pair and accept OAFE Shutter in the phone's Bluetooth settings. The phone sets its own exposure; type the same value under Exposure so the Link knows when each shot ends.",
+  h_wire: "A remote cable from the camera module's 3.5 mm jack to the camera's remote port. The Link holds the shutter for the exposure (set the camera to Bulb).",
+  h_sshots: "How many photos to take.",
+  h_sexp: "Wire: how long the Link holds the shutter. Bluetooth: the exposure the phone uses, so the Link waits that long.",
+  h_sgap: "Pause between photos. Dithering and its settling happen inside the gap.",
+  h_dither: "Moves the mount a few pixels between photos so sensor faults do not line up when you stack. The next photo waits until guiding has settled."
+};
+let helpOpen = null;
+function mountHelp(e) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "hq"; b.textContent = "?"; b.setAttribute("aria-label", "Help");
+  b.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); helpOpen === b ? hideHelp() : showHelp(b, e.dataset.help); };
+  if (e.hidden) {               // a hidden host: put the ? right after the control it explains
+    const prev = e.previousElementSibling;
+    if (prev && prev.tagName === "LABEL") { prev.append(b); return; }
+    if (prev) { b.classList.add("blk"); prev.after(b); return; }
+  }
+  if (e.tagName === "LABEL") { e.classList.add("hl"); e.append(b); }
+  else if (/^(H[1-6]|DT|P|SPAN|SUMMARY)$/.test(e.tagName)) e.append(b);
+  else if (e.tagName === "BUTTON") e.after(b);
+  else { b.classList.add("blk"); e.after(b); }
+}
+function showHelp(b, k) { helpOpen = b; $("helpText").textContent = HELP[k] || k; $("helpSheet").hidden = false; }
+function hideHelp() { helpOpen = null; $("helpSheet").hidden = true; }
+$("helpX").onclick = hideHelp;
+document.querySelectorAll("[data-help]").forEach(mountHelp);
+
+// ---------- pickers (the page's select sheet) ----------
+const PICKS = {
+  exp:   { title: "Exposure", opts: ["10 s", "20 s", "30 s", "40 s", "50 s"], v: "20 s" },
+  gain:  { title: "Gain", opts: ["x1", "x2", "x4"], v: "x2" },
+  shots: { title: "Shots", opts: ["10", "20"], v: "20" },
+  again: { title: "Gain", opts: ["x1", "x2", "x4"], v: "x2" },
+  ashots:{ title: "Shots", opts: ["10", "20"], v: "20" },
+  fexp:  { title: "Frame exposure", opts: ["1 s", "2 s", "3 s", "5 s"], v: "2 s" },
+  fgain: { title: "Frame gain", opts: ["x2", "x4", "x8"], v: "x4" },
+  sshots:{ title: "Shots", opts: ["10", "20", "30", "50", "100"], v: "30" },
+  sexp:  { title: "Exposure", opts: ["1 s", "5 s", "10 s", "30 s", "60 s", "120 s", "300 s"], v: "30 s" },
+  sgap:  { title: "Gap", opts: ["2 s", "5 s", "10 s", "20 s"], v: "5 s" }
+};
+function paintPicks() {
+  document.querySelectorAll("[data-pick]").forEach((b) => { b.querySelector(".pv").textContent = PICKS[b.dataset.pick].v; });
+}
+let pickFor = null;
+document.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => {
+  if (b.disabled) return;
+  pickFor = b.dataset.pick;
+  const p = PICKS[pickFor];
+  $("pickTitle").textContent = p.title;
+  $("pickList").replaceChildren(...p.opts.map((o) => {
+    const li = document.createElement("li"); li.textContent = o; li.tabIndex = 0;
+    if (o === p.v) li.className = "on";
+    li.onclick = () => { p.v = o; $("pick").hidden = true; paintPicks(); changed(); };
+    return li;
+  }));
+  $("pick").hidden = false;
+});
+$("pickBack").onclick = () => { $("pick").hidden = true; };
+const pv = (k) => PICKS[k].v;
+const num = (s) => parseFloat(s);
+
+// ---------- a confirm box (ui.js ask) ----------
+function ask(text, ...btns) {
+  return new Promise((ok) => {
+    $("askText").textContent = text;
+    $("askBtns").replaceChildren(...btns.map((t, i) => {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = t;
+      b.onclick = () => { $("ask").hidden = true; ok(i); };
+      return b;
+    }));
+    $("ask").hidden = false;
+  });
+}
+
+// ---------- segmented buttons ----------
+function seg(boxId, attr, cb) {
+  const box = $(boxId);
+  box.querySelectorAll("button[data-" + attr + "]").forEach((b) => b.onclick = () => {
+    if (b.disabled) return;
+    box.querySelectorAll("button[data-" + attr + "]").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+    cb(b.dataset[attr]);
+  });
+}
+const S = { where: "eye", view: "frame", mode: "preset", zoom: 1, off: { x: 4.2, y: -2.6 }, ses: null, centring: false,
+  keep: false, drift: 0.12, lastFix: "-", gCal: false, guiding: false, shots: null, ble: false, trig: "ble", stopT: 0 };
+
+seg("where", "w", (w) => { S.where = w; $("eye").hidden = w !== "eye"; $("finder").hidden = w !== "finder";
+  $("optLine").innerHTML = w === "eye" ? '12.5 mm eyepiece · 0.98° · 1.4″/px · <a href="#" data-mock="Settings › Optics">Optics</a>'
+    : 'Finder 8x50 [specs to come] · about 5.5° · 8″/px · <a href="#" data-mock="Settings › Optics">Optics</a>';
+  hookMock(); draw(); });
+seg("viewMode", "m", (m) => { S.view = m; S.zoom = 1; draw(); refreshLocks(); });
+seg("sesMode", "s", (m) => { S.mode = m; $("fPreset").hidden = m !== "preset"; $("fFree").hidden = m !== "free"; $("fAuto").hidden = m !== "auto"; changed(); });
+seg("fMode", "m", () => draw());
+seg("trig", "t", (t) => { S.trig = t; $("tBle").hidden = t !== "ble"; $("tWire").hidden = t !== "wire"; });
+
+// ---------- the sky ----------
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const STARS = Array.from({ length: 140 }, () => ({ x: rnd() * 120 - 60, y: rnd() * 90 - 45, m: rnd() }));
+const PX = 640 / 59; // pixels per arcminute at 0.98°
+function draw() {
+  drawEye(); drawFinder();
+}
+function drawEye() {
+  const c = $("eyeCv").getContext("2d"), live = S.view === "live", z = S.zoom;
+  const showSes = S.ses && S.ses.frame > 0;
+  c.fillStyle = live ? "#000" : "#0b0202"; c.fillRect(0, 0, 640, 480);
+  if (!live) { for (let i = 0; i < 900; i++) { c.fillStyle = "rgba(120,30,30," + (rnd() * 0.25) + ")"; c.fillRect(rnd() * 640, rnd() * 480, 1, 1); } }
+  const cx = 320 - S.off.x * PX * z, cy = 240 + S.off.y * PX * z;
+  if (!live) {                       // the nebula, only in stretched frames
+    const g = c.createRadialGradient(cx, cy, 2, cx, cy, 120 * z);
+    g.addColorStop(0, showSes ? "rgba(255,110,110,.95)" : "rgba(230,80,80,.85)"); g.addColorStop(0.35, "rgba(150,35,35,.55)"); g.addColorStop(1, "rgba(60,10,10,0)");
+    c.fillStyle = g; c.beginPath(); c.ellipse(cx, cy, 130 * z, 90 * z, 0.5, 0, 7); c.fill();
+  }
+  for (const s of STARS) {
+    if (live && s.m < 0.85) continue;
+    const x = 320 + (s.x - S.off.x) * PX * z, y = 240 - (s.y - S.off.y) * PX * z;
+    c.fillStyle = s.m > 0.9 ? "#ff8a8a" : "#cc4444"; c.beginPath(); c.arc(x, y, (0.6 + s.m * 1.6) * Math.sqrt(z), 0, 7); c.fill();
+  }
+  c.fillStyle = "#ff9a9a"; [[0, 0], [0.5, 0.3], [-0.3, 0.4], [0.2, -0.4]].forEach(([a, b]) => { c.beginPath(); c.arc(cx + a * PX * z, cy + b * PX * z, 2.2, 0, 7); c.fill(); });
+  const d = Math.hypot(S.off.x, S.off.y);
+  $("eyeTL").textContent = S.ses ? "SESSION · frame " + S.ses.frame + "/" + S.ses.n + " · " + S.ses.exp + " s · x" + S.ses.gain
+    : live ? "LIVE · video" : "FRAME · " + pv("fexp") + " · " + pv("fgain");
+  $("eyeTR").textContent = "zoom " + z + "x";
+  $("eyeBL").textContent = live ? "bright stars only" : "M42 · " + d.toFixed(1) + "′ from centre";
+  $("eyeBR").textContent = S.ses ? "stars 41" : "";
+  const p = live ? "M0 34 L6 2 L14 30 L300 34 Z" : "M0 34 L20 34 L32 3 L44 12 L70 23 L120 29 L190 32 L300 33 L300 34 Z";
+  $("histP").setAttribute("d", p);
+  const bx = live ? 4 : 26, wx = live ? 290 : 60 + 1.6 * $("stretch").value;
+  ["histB", "histW"].forEach((id, i) => { $(id).setAttribute("x1", i ? wx : bx); $(id).setAttribute("x2", i ? wx : bx); });
+}
+function drawFinder() {
+  const c = $("fCv").getContext("2d");
+  c.fillStyle = "#050101"; c.fillRect(0, 0, 640, 480);
+  for (const s of STARS) { const x = 320 + s.x * 5, y = 240 - s.y * 5; c.fillStyle = "#aa3a3a"; c.beginPath(); c.arc(x, y, 0.6 + s.m, 0, 7); c.fill(); }
+  const jx = S.guiding ? (rnd() - 0.5) * 3 : 0, jy = S.guiding ? (rnd() - 0.5) * 3 : 0;
+  c.fillStyle = "#ff9a9a"; c.beginPath(); c.arc(352 + jx, 210 + jy, 3.4, 0, 7); c.fill();
+  c.strokeStyle = S.guiding ? "#ff5555" : "#882222"; c.lineWidth = 1.5; c.strokeRect(336, 194, 32, 32);
+  $("fTL").textContent = "GUIDE · 2 s · x8";
+  $("fTR").textContent = "SNR 24";
+  $("fBL").textContent = S.guiding ? "guide star locked" : "guide star picked";
+}
+$("eyeView").onclick = () => { if (S.where !== "eye") return; S.zoom = S.zoom === 1 ? 2 : S.zoom === 2 ? 4 : 1; drawEye(); };
+$("stretch").oninput = drawEye;
+$("autoStretch").onchange = (e) => { $("stretch").disabled = e.target.checked; };
+$("saveImg").onclick = () => {
+  const t = new Date(), hh = t.toTimeString().slice(0, 8).replace(/:/g, "");
+  $("eyeMsg").textContent = "Saved /OAFE/NIGHTS/" + night() + "/SHOTS/" + hh + "_" + tgt() + (S.view === "live" ? ".jpg" : ".fits") + " (and a line in shots.txt)";
+};
+
+// ---------- framing ----------
+const tgt = () => ($("target").value.trim() || "NONAME").toUpperCase();
+function night() { const d = new Date(Date.now() - 12 * 3600e3); return d.toISOString().slice(0, 10); } // the evening's date
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+$("centreBtn").onclick = async () => {
+  if (S.centring) return;
+  S.centring = true; refreshLocks();
+  const m = S.stopT;
+  for (let r = 1; r <= 3; r++) {
+    $("centreMsg").textContent = "Round " + r + ": exposing and solving…";
+    await wait(900); if (m !== S.stopT) break;
+    const d = Math.hypot(S.off.x, S.off.y);
+    if (d <= 1) { $("centreMsg").textContent = "Centred: " + d.toFixed(1) + "′ from the target."; break; }
+    $("centreMsg").textContent = "Round " + r + ": " + d.toFixed(1) + "′ off, nudging RA " + (-S.off.x).toFixed(1) + "′, DEC " + (-S.off.y).toFixed(1) + "′…";
+    await wait(700); if (m !== S.stopT) break;
+    S.off.x *= 0.12 + rnd() * 0.06; S.off.y *= 0.12 + rnd() * 0.06; drawEye();
+    if (r === 3) $("centreMsg").textContent = "Centred: " + Math.hypot(S.off.x, S.off.y).toFixed(1) + "′ from the target.";
+  }
+  if (m !== S.stopT) $("centreMsg").textContent = "Stopped.";
+  S.centring = false; refreshLocks();
+};
+document.querySelectorAll("#nudge button").forEach((b) => b.onclick = () => {
+  const [x, y] = b.dataset.n.split(",").map(Number);
+  S.off.x -= x * 0.5; S.off.y -= y * 0.5;
+  $("nudgeMid").innerHTML = (x ? "RA " + (x > 0 ? "+" : "−") : "DEC " + (y > 0 ? "+" : "−")) + "<br>0.5′";
+  drawEye();
+});
+$("keep").onchange = (e) => {
+  S.keep = e.target.checked;
+  $("keepDl").hidden = !S.keep;
+  $("keepMsg").textContent = S.keep ? "Checking each frame. Corrections go as guide pulses." : "";
+  paintKeep();
+};
+function paintKeep() {
+  $("kOff").textContent = "RA " + fmt(S.off.x) + "′ · DEC " + fmt(S.off.y) + "′";
+  $("kLast").textContent = S.lastFix;
+  $("kEvery").textContent = S.ses ? "each frame (" + S.ses.exp + " s), between exposures · solve every 5 min" : "each frame (" + pv("fexp") + ") · solve every 5 min";
+}
+const fmt = (v) => (v >= 0 ? "+" : "") + v.toFixed(1);
+// Frame mode refresh + slow drift while tracking (the mount's tracking error), corrected when Keep centred is on.
+let tick = 0;
+setInterval(() => {
+  tick++;
+  if (S.where !== "eye" || S.view !== "frame" || S.ses) return;
+  S.off.x += S.drift * 0.4;
+  if (S.keep && Math.abs(S.off.x) > 0.3) { const p = Math.round(Math.abs(S.off.x) * 400); S.lastFix = "RA " + p + " ms " + (S.off.x > 0 ? "W" : "E") + " at frame " + tick; S.off.x *= 0.15; }
+  drawEye(); if (S.keep) paintKeep();
+}, 1500);
+
+// ---------- session ----------
+const DARKS = new Set(["10x1","10x2","10x4","20x1","20x2","20x4","30x1","30x2","30x4","40x1","40x2","40x4","50x1","50x2"]); // 50x4 missing
+function form() {
+  if (S.mode === "preset") return { exp: num(pv("exp")), gain: num(pv("gain").slice(1)), n: +pv("shots") };
+  if (S.mode === "free") return { exp: +$("fxExp").value, gain: +$("fxGain").value, n: +$("fxShots").value };
+  return { exp: null, gain: num(pv("again").slice(1)), n: +pv("ashots") };
+}
+function changed() {
+  const f = form();
+  if (S.mode === "preset") {
+    const k = f.exp + "x" + f.gain;
+    $("darkLine").firstChild.nodeValue = "Dark for " + f.exp + " s x" + f.gain + ": " + (DARKS.has(k) ? "there." : "missing (offered at Start).");
+  } else $("darkLine").firstChild.nodeValue = S.mode === "free" ? "The matching dark is offered after the session." : "The exposure is chosen from the sky at the start; its dark is offered after the session.";
+  const secs = f.exp ? f.n * (f.exp + 2) : null;
+  $("sesTime").textContent = secs ? "About " + Math.ceil(secs / 60) + " min, " + (f.n * 9.8 / 1000).toFixed(1) + " GB on the card." : "About " + f.n + " to " + f.n * 52 / 60 + " min, depending on the exposure.";
+  paintKeep(); drawEye();
+}
+$("darkLine").prepend(document.createTextNode(""));
+["fxExp", "fxGain", "fxShots"].forEach((id) => $(id).oninput = changed);
+$("target").oninput = () => drawEye();
+
+function refreshLocks() {
+  const run = !!S.ses, busy = run || S.centring;
+  $("sesStart").hidden = run; $("sesCancel").hidden = !run;
+  $("sesForm").hidden = run; $("sesRun").hidden = !run;
+  $("sesStart").disabled = S.centring;
+  $("centreBtn").disabled = busy || S.view === "live";
+  document.querySelectorAll("#nudge button, #sesMode button, #viewMode button[data-m], #where button").forEach((b) => b.disabled = run || S.centring);
+  $("hdrState").textContent = run ? "Session · " + S.ses.target : "Tracking · M42";
+}
+$("sesStart").onclick = async () => {
+  const f = form();
+  if (S.mode === "free" && !(f.exp >= 0.01 && f.exp <= 50 && f.n >= 1 && f.n <= 999 && f.gain >= 1 && f.gain <= 16))
+    return void ($("sesMsg").textContent = "Check the values: exposure 0.01-50 s, gain 1-16, shots 1-999.");
+  if (S.mode === "preset" && !DARKS.has(f.exp + "x" + f.gain)) {
+    const a = await ask("No dark frame for " + f.exp + " s x" + f.gain + " yet. Make it first (about 8 min, lens cap on), later, or go without?", "Make it now", "Later", "Go without", "Cancel");
+    if (a === 3) return;
+    if (a === 0) { $("sesMsg").textContent = "Mock: the dark run would come first, then the session starts."; DARKS.add(f.exp + "x" + f.gain); }
+  }
+  $("sesMsg").textContent = ""; $("sesDone").hidden = true;
+  const t = new Date(), hh = t.toTimeString().slice(0, 8).replace(/:/g, "");
+  S.ses = { mode: S.mode, exp: f.exp, gain: f.gain, n: f.n, frame: 0, target: tgt(), hh, t0: Date.now(), stopT: S.stopT };
+  refreshLocks(); drawEye();
+  if (S.mode === "auto") {
+    $("sesState").textContent = "Metering: a 5 s probe frame…";
+    await wait(5000 / SIM * 4); if (!S.ses) return;
+    S.ses.exp = 20;
+    $("sesSub").textContent = "Sky background 41 of 255 in 5 s: exposure locked at 20 s for this session.";
+  }
+  runFrames();
+};
+async function runFrames() {
+  const s = S.ses;
+  while (S.ses === s && s.frame < s.n) {
+    s.frame++;
+    const ms = (s.exp + 2) * 1000 / SIM;
+    for (let i = 0; i <= 10 && S.ses === s; i++) {
+      $("sesState").textContent = (i < 9 ? "Exposing" : "Saving") + " frame " + s.frame + " of " + s.n + " · " + s.exp + " s · x" + s.gain + " · " + s.target;
+      $("sesBar").style.width = (100 * (s.frame - 1 + i / 10) / s.n) + "%";
+      await wait(ms / 10);
+    }
+    if (S.ses !== s) return;
+    S.off.x += S.drift; S.off.y += (rnd() - 0.5) * 0.08;
+    if (S.keep) {
+      const dx = S.off.x, p = Math.round(Math.abs(dx) * 400);
+      S.lastFix = "after frame " + s.frame + ": RA " + p + " ms " + (dx > 0 ? "W" : "E");
+      S.off.x *= 0.15;
+      if (s.frame % 5 === 0) S.lastFix += " · solve check: 0.2′";
+    }
+    const left = (s.n - s.frame) * (s.exp + 2);
+    $("sesSub").textContent = "Stack so far: " + s.frame + " aligned, 0 dropped · " + Math.ceil(left / 60) + " min left";
+    $("sesOver").textContent = s.gain >= 4 && s.exp >= 40 ? "Over-exposed: 1.6 % of the frame is saturated. Shorter exposure or less gain next time." : "";
+    paintKeep(); drawEye();
+  }
+  if (S.ses !== s) return;
+  $("sesState").textContent = "Stacking " + s.n + " frames…"; $("sesBar").style.width = "100%";
+  await wait(1500); if (S.ses !== s) return;
+  endSession(s, "done");
+}
+function endSession(s, how) {
+  S.ses = null; refreshLocks();
+  const name = s.hh + "_" + s.target + "_" + s.exp + "s_x" + s.gain + "_n" + s.n;
+  $("sesPath").textContent = "/OAFE/NIGHTS/" + night() + "/SESSIONS/" + name + "/";
+  $("sesDone").hidden = s.frame === 0;
+  $("sesMsg").textContent = how === "done" ? "Done: " + s.n + " frames stacked." : how === "stop" ? "Stopped by STOP after " + (s.frame - 1) + " frames; they are kept and stacked." : "Cancelled after " + (s.frame - 1) + " frames; they are kept.";
+  drawEye();
+  if (how === "done" && s.mode !== "preset" && !DARKS.has(s.exp + "x" + s.gain))
+    ask("Session done. Make its dark now? Put the lens cap on: " + s.exp + " s x" + s.gain + ", about " + Math.ceil(20 * (s.exp + 2) / 60) + " min.", "Lens cap on, start", "Not now")
+      .then((a) => { if (a === 0) { DARKS.add(s.exp + "x" + s.gain); $("sesMsg").textContent = "Mock: dark run for " + s.exp + " s x" + s.gain + " started."; } });
+}
+$("sesCancel").onclick = () => { if (S.ses) endSession(S.ses, "cancel"); };
+$("darkMake").onclick = async () => {
+  const a = await ask("1 pair has no dark yet (50 s x4): about 18 min and 0.2 GB. Put the lens cap on first.", "Lens cap on, start", "Cancel");
+  if (a === 0) { DARKS.add("50x4"); changed(); }
+};
+
+// ---------- finder: guiding ----------
+const ra = [], dec = [];
+$("gCalBtn").onclick = async () => {
+  $("gCalBtn").disabled = $("gStart").disabled = true;
+  for (const d of ["West", "East", "North", "South"]) { $("gMsg").textContent = "Calibrating: moving " + d + "…"; await wait(700); }
+  S.gCal = true; $("gCal").textContent = "done " + new Date().toTimeString().slice(0, 5) + " · finder 8″/px";
+  $("gMsg").textContent = "Calibrated."; $("gCalBtn").disabled = $("gStart").disabled = false;
+};
+$("gStart").onclick = async () => {
+  if (!S.gCal) { const a = await ask("Guiding needs a calibration with this camera position first.", "Calibrate now", "Cancel"); if (a === 0) $("gCalBtn").click(); return; }
+  S.guiding = true; $("gStart").hidden = true; $("gStop").hidden = false; $("gCalBtn").disabled = true; $("gState").textContent = "guiding"; $("gMsg").textContent = "";
+};
+function stopGuiding(msg) {
+  S.guiding = false; $("gStart").hidden = false; $("gStop").hidden = true; $("gCalBtn").disabled = false; $("gState").textContent = "idle"; $("gMsg").textContent = msg || "";
+}
+$("gStop").onclick = () => stopGuiding("Stopped.");
+setInterval(() => {
+  if (!S.guiding) return;
+  ra.push((rnd() - 0.5) * 2.4); dec.push((rnd() - 0.5) * 1.8); if (ra.length > 60) { ra.shift(); dec.shift(); }
+  const rms = (a) => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length);
+  $("gRms").textContent = Math.hypot(rms(ra), rms(dec)).toFixed(1) + "″ (RA " + rms(ra).toFixed(1) + "″ · DEC " + rms(dec).toFixed(1) + "″)";
+  const pts = (a) => a.map((v, i) => (i * 4) + "," + (40 - v * 10).toFixed(1)).join(" ");
+  $("gdRa").setAttribute("points", pts(ra)); $("gdDec").setAttribute("points", pts(dec));
+  if (S.where === "finder") drawFinder();
+}, 600);
+
+// ---------- finder: shutter ----------
+$("blePair").onclick = async () => {
+  if (S.ble) { S.ble = false; $("bleState").textContent = "not paired"; $("blePair").textContent = "Pair a phone or camera"; return; }
+  $("bleState").textContent = "pairing: accept OAFE Shutter in the phone's Bluetooth settings…";
+  await wait(1800);
+  S.ble = true; $("bleState").textContent = "paired: iPhone"; $("blePair").textContent = "Forget";
+};
+const trigReady = () => S.trig === "wire" || S.ble;
+$("sTest").onclick = async () => {
+  if (!trigReady()) return void ($("sMsg").textContent = "Pair a phone first.");
+  $("sMsg").textContent = "Test shot sent" + (S.trig === "wire" ? " (shutter held 1 s)." : ".");
+};
+$("sStart").onclick = async () => {
+  if (!trigReady()) return void ($("sMsg").textContent = "Pair a phone first.");
+  if (!S.guiding) { const a = await ask("Guiding is off. Take the photos without guiding?", "Start without guiding", "Cancel"); if (a !== 0) return; }
+  const n = +pv("sshots"), exp = num(pv("sexp")), gap = num(pv("sgap"));
+  const t = new Date(), hh = t.toTimeString().slice(0, 8).replace(/:/g, ""), tg = ($("sTarget").value.trim() || "NONAME").toUpperCase();
+  const r = S.shots = { n, k: 0, stopT: S.stopT };
+  $("sRun").hidden = false; $("sLog").replaceChildren(); $("sStart").hidden = $("sTest").hidden = true; $("sStop").hidden = false; $("sMsg").textContent = "";
+  $("sPath").textContent = "/OAFE/NIGHTS/" + night() + "/SHUTTER/" + hh + "_" + tg + "_n" + n + "/shutter.txt"; $("sPathLine").hidden = false;
+  while (S.shots === r && r.k < n) {
+    r.k++;
+    const steps = 8;
+    for (let i = 0; i < steps && S.shots === r; i++) {
+      $("sState").textContent = "Shot " + r.k + " of " + n + " · exposing " + exp + " s" + (S.trig === "wire" ? " (shutter held)" : "");
+      $("sBar").style.width = (100 * (r.k - 1 + i / steps / 2) / n) + "%"; await wait(Math.max(60, exp * 1000 / SIM / steps));
+    }
+    if (S.shots !== r) break;
+    const li = document.createElement("li"); li.textContent = "shot " + r.k + " · " + new Date().toTimeString().slice(0, 8) + " · RMS " + (S.guiding ? (0.8 + rnd() * 0.6).toFixed(1) + "″" : "unguided"); $("sLog").prepend(li);
+    if (r.k === n) break;
+    $("sState").textContent = "Shot " + r.k + " of " + n + " · gap " + gap + " s" + ($("dither").checked && S.guiding ? " · dither, waiting for guiding to settle" : "");
+    $("sBar").style.width = (100 * (r.k - 0.5) / n) + "%"; await wait(Math.max(300, gap * 1000 / SIM * 3));
+  }
+  if (S.shots === r) { S.shots = null; $("sState").textContent = "Done: " + n + " shots."; $("sBar").style.width = "100%"; }
+  $("sStart").hidden = $("sTest").hidden = false; $("sStop").hidden = true;
+};
+$("sStop").onclick = () => { if (S.shots) { $("sState").textContent = "Stopped after " + (S.shots.k - 1) + " shots."; S.shots = null; } };
+
+// ---------- STOP and the tab bar ----------
+$("stop").onclick = () => {
+  S.stopT++;
+  if (S.ses) endSession(S.ses, "stop");
+  if (S.guiding) stopGuiding("Ended by STOP.");
+  if (S.shots) { $("sState").textContent = "Stopped by STOP after " + (S.shots.k - 1) + " shots."; S.shots = null; }
+  $("stop").classList.add("go"); $("stop").innerHTML = "Stopped · Start tracking";
+  setTimeout(() => { $("stop").classList.remove("go"); $("stop").innerHTML = '<span class="st">STOP</span> · Tracking'; }, 2500);
+};
+function hookMock() {
+  document.querySelectorAll("[data-mock]").forEach((a) => a.onclick = (e) => { e.preventDefault(); ask("Mock: " + a.dataset.mock + " is not part of this mock.", "OK"); });
+}
+hookMock();
+paintPicks(); changed(); refreshLocks(); draw();
+</script>
+</body>
+</html>
