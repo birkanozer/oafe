@@ -30,7 +30,7 @@ bench checks: [bench-test.md](bench-test.md).
 
 ## Focus
 
-- [ ] Camera page: live view on a bright star (1 s exposure, under Advanced, shows it). Focus by hand, then autofocus on the same star.
+- [ ] Camera page: Live on a bright star (1 s exposure in the view settings sheet shows it). Focus by hand, then autofocus on the same star.
       Note whether it ends sharper than by hand.
 
 ## Plate solve test
@@ -51,18 +51,23 @@ bench checks: [bench-test.md](bench-test.md).
 
 ## Imaging
 
-- [ ] Session: gain x1, exposure 5 s, 10 s, 20 s, 10 frames each. Check the background in session.txt is about
-      130-170 of 255 (raise the exposure or gain if lower, lower if it clips).
+- [ ] Session: Advanced, gain x1, exposure 5 s, 10 s, 20 s, 10 frames each. Check the background in session.txt is
+      about 130-170 of 255 (raise the exposure or gain if lower, lower if it clips).
+- [ ] An **Auto x1** session of 10 shots: note the locked exposure in the session card and session.txt
+      (`probe_median`, `exposure_locked`) and whether the stack background lands in the same band.
+- [ ] After a GoTo with the camera behind the eyepiece: the automatic centring on Point's Arrived card (rounds, the
+      offset at the end).
 - [ ] The first frame arrives 60 s after Start (the sensor settles): do not stop it early.
 - [ ] Look at the stack JPEG on the phone; download the FITS and session.txt.
 
 ## Guiding
 
-- [ ] Point near the target (and near the meridian and the equator). Camera > Advanced: **Calibrate** (exposure 2 s).
-      Expect a minute or so, then "Calibrated" with the angle, the optics scale and the scale the calibration measured (close to it).
-- [ ] **Start guiding** with no session running (short exposures), watch the graph and the RMS; then start an imaging
-      session and press Start guiding again: it guides from the session's frames.
-- [ ] Check that STOP, a GoTo or tracking off ends it.
+- [ ] Point near the target (and near the meridian and the equator). Settings > Camera, eyepiece row: **Calibrate**
+      (guide exposure 2 s). Expect a minute or so, then the calibration with the angle, the optics scale and the scale
+      the calibration measured (close to it).
+- [ ] Start an imaging session: guiding starts by itself (the Guiding card's State line); watch the graph and the RMS.
+- [ ] Check that a GoTo or a nudge pauses it and it comes back after the settle time, and that STOP or tracking off
+      stops it until tracking is on again.
 - [ ] Polar correction from the guide drift: tick it, guide an imaging session for 20+ minutes, note the drift line,
       each correction in session.txt and whether the star stays found after it.
 
@@ -74,14 +79,15 @@ bench checks: [bench-test.md](bench-test.md).
 
 ## Darks last
 
-- [ ] Cap on the camera. Camera page > **Create dark frames**: confirm "Lens cap on?", let it run (about 3 h 20 min
+- [ ] Cap on the camera. Settings > Camera > **Create dark frames**: confirm "Lens cap on?", let it run (about 3 h 20 min
       for the default 15 pairs of 20 frames; **Cancel** keeps the pairs finished so far).
 - [ ] Next light session with one of those exposures and gains should say it subtracted the master dark. A light
       session started with a pair that has none offers the dark first (now, later or skip).
 
 ## Save and report
 
-- [ ] `session.txt` of each session (SD card, `OAFE/RAW/<id>/`), the stacks if they look wrong.
+- [ ] `session.txt` of each session (SD card, `OAFE/NIGHTS/<night>/SESSIONS/<run>/`, or Images), the stacks if they
+      look wrong.
 - [ ] Solve results (time, scale, rotation, fit error, stars used) and the polar error before and after.
 - [ ] The guiding RMS and the calibration numbers (angle, px/s, scale).
 - [ ] What failed, with the time and what you did just before. The serial log is not needed.

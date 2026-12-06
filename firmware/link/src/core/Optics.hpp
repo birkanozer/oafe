@@ -24,12 +24,22 @@ struct Eyepiece
     float afov;  // apparent field, deg; 0 = not known
 };
 
+// Where the camera sits with a preset (v0.21): behind the eyepiece in the focuser, or on the finder (guide only). The
+// active preset's position is the camera position: it picks the guide calibration (core/Guide GuidePosCal).
+constexpr uint8_t kOpticsEyepiece = 0;
+constexpr uint8_t kOpticsFinder   = 1;
+
 struct OpticsPreset
 {
     int8_t eyeIdx;     // index in eyes, -1 = none (a prime focus preset)
     int8_t barlowIdx;  // index in barlows, -1 = none
     char name[kOpticsNameLen];  // optional, "" = named from its parts
+    uint8_t pos;       // kOpticsEyepiece or kOpticsFinder
+    float ffl;         // finder: the finder's focal length, mm (kOpticsFinderFlMin..Max), in place of the telescope's;
+                       // eyepiece: 0 (not used)
 };
+constexpr float kOpticsFinderFlMin = 30;
+constexpr float kOpticsFinderFlMax = 2000;
 
 // No telescope (telFl 0, after "clear"): telAp 0, every list empty, no active preset.
 struct Optics
@@ -70,6 +80,36 @@ struct OpticsV2
 };
 static_assert(sizeof(OpticsV2) == 124, "OPT2 layout changed");
 
+// The stored layout before the camera position ("OPT3" in NVS, v0.20 and earlier): frozen, read once by opticsFromV3.
+struct OpticsPresetV3
+{
+    int8_t eyeIdx;
+    int8_t barlowIdx;
+    char name[kOpticsNameLen];
+};
+struct OpticsV3
+{
+    char telName[kOpticsNameLen];
+    float telFl;
+    float telAp;
+    Eyepiece eyes[kOpticsMaxEyes];
+    uint8_t nEyes;
+    float barlows[kOpticsMaxBarlows];
+    uint8_t nBarlows;
+    OpticsPresetV3 presets[kOpticsMaxPresets];
+    uint8_t nPresets;
+    int8_t activeIdx;
+    float pitch;
+    float camFl;
+    bool primeMode;
+    float wbR;
+    float wbB;
+};
+static_assert(sizeof(OpticsV3) == 564, "OPT3 layout changed");
+
+// The OPT3 settings with every preset on the eyepiece. False when the old copy is not valid (the caller keeps its own).
+bool opticsFromV3(const OpticsV3 &v, Optics &o);
+
 // The OPT2 settings in the preset layout: the Barlow list without its 1x entries, the eyepiece / Barlow selected then
 // as the only preset, active. False when the old copy is not valid (the caller keeps the defaults).
 bool opticsFromV2(const OpticsV2 &v, Optics &o);
@@ -86,7 +126,7 @@ Optics opticsLegacyKit();
 // What the Link loads at boot (hw/Optics begin).
 enum class OpticsBoot : uint8_t
 {
-    Stored,     // a valid OPT3 / OPT2 copy is in NVS: use it
+    Stored,     // a valid OPT4 / OPT3 / OPT2 copy is in NVS: use it
     LegacyKit,  // upgraded Link, no stored optics, not decided before: opticsLegacyKit(), saved once
     Empty,      // opticsDefaults(): a fresh Link, or the question was settled on an earlier boot
 };
@@ -98,6 +138,14 @@ OpticsBoot opticsBootChoice(bool stored, bool decided, bool upgraded);
 // known, else "nooptics" (the POST answer; set up the telescope and a preset in Settings > Optics).
 const char *opticsScaleError(double scale);
 bool opticsValid(const Optics &o);  // every field in its POST range, indices inside their lists, presets unique
+// The camera position: true when the active preset is a finder one (no preset: the eyepiece).
+bool opticsFinder(const Optics &o);
+// The solve's scale offer rule (app/solve.js: a measured scale 1-30 % off the optics' is offered as a correction; more is
+// likely other optics; keep the two in step). Its upper bound decides here whether a guide calibration made at one pixel
+// scale still holds at another (rescaled) or needs a new one: opticsScaleNear(made, now) is
+// |now / made - 1| < kOpticsScaleOfferMax, false when either is not positive.
+constexpr double kOpticsScaleOfferMax = 0.30;
+bool opticsScaleNear(double made, double now);
 
 struct OpticsDerived
 {
@@ -132,16 +180,22 @@ double opticsFocusRatio(const Optics &o);
 //   "delEye" (index), "addBarlow" (factor), "setBarlow" (index) with "factor", "delBarlow" (index). Removing an entry
 //   removes its presets; when the active one goes, the first preset of the mode is active, or none;
 // - presets: "addPreset":true with "pe" (eyepiece index, -1 = none: prime focus), "pb" (Barlow index, -1 = none) and
-//   optional "pname"; "delPreset" (index); "preset" (index: the active one); "namePreset" (index) with "pname".
+//   optional "pname" and "pos" ("eyepiece", the default, or "finder", which needs "ffl": the finder's focal length in mm);
+//   "delPreset" (index); "preset" (index: the active one); "namePreset" (index) with "pname"; "posPreset" (index) with
+//   "pos" (and "ffl" for "finder"; back on the eyepiece the focal length is dropped). Presets are unique by eyepiece,
+//   Barlow and position. A finder preset's derived values use its focal length in place of the telescope's; its aperture
+//   is not known, so the focal ratio, exit pupil and its warning are 0 / off.
 // Applied to a copy, all or nothing: nullptr on success, else "invalid" (body, range, index), "full" (list full),
-// "notel" (no telescope yet), "dup" (that preset exists), "prime" ("measured" in prime focus), "nopreset" ("measured"
-// with no active preset).
+// "notel" (an eyepiece preset with no telescope yet: only finder presets and the lists they use exist without one),
+// "dup" (that preset exists), "prime" ("measured" in prime focus), "nopreset" ("measured" with no active preset),
+// "finder" ("measured" with a finder preset active: the camera lens is shared, correct the finder's "ffl" instead).
 const char *opticsApply(Optics &o, const char *body, size_t n);
 
 // GET /api/optics: {"name","tel","ap","pitch","lens","mode","eyes":[[fl,afov],..],"barlows":[..],
-// "presets":[{"e","b","n","scale","fovW","fovH","mag","warn":[..]},..],"active","busy","opening","w","h","efl","scale",
+// "presets":[{"e","b","n","pos","ffl","scale","fovW","fovH","mag","warn":[..]},..],"active","position","busy","opening","w","h","efl","scale",
 // "fovW","fovH","fRatio","exitPupil","mag","trueField","circlePx","wbR","wbB","warn":["pupil","field"]} (the derived
-// values of the active preset, 0 with none). busy: a session, solve or guiding runs (hw/Optics refuses a scale change).
+// values of the active preset, 0 with none; position: opticsFinder as "finder" / "eyepiece"). busy: an imaging session,
+// a solve or a guide calibration runs (hw/Optics refuses a change of the scale or the camera position).
 // False when it does not fit cap.
 bool opticsJson(const Optics &o, double lensOpeningMm, bool busy, char *out, size_t cap);
 

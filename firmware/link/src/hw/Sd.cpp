@@ -24,11 +24,13 @@
 #include "BridgeConfig.hpp"
 #include "core/SdApi.hpp"
 #include "core/SdCheck.hpp"
+#include "core/Nights.hpp"
 #include "core/Session.hpp"
 #include "core/Version.hpp"
 #include "hw/Catalog.hpp"
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
+#include "net/Sntp.hpp"
 
 namespace bridge::sd
 {
@@ -48,18 +50,23 @@ constexpr BaseType_t kCore     = 0;
 // only the SD task clears it, after the format's result is in `shared`.
 portMUX_TYPE lock    = portMUX_INITIALIZER_UNLOCKED;
 SdStatus shared{};          // what GET /api/sd answers
-char checkJson[384] = "";   // the last mount's folder check (core/SdCheck reportJson), "" = none for this card
+char checkJson[640] = "";   // the last mount's folder check (core/SdCheck reportJson), "" = none for this card
 bool formatQueued    = false;
 TaskHandle_t task    = nullptr;
 // Camera captures. Only the httpd task reserves (one handler at a time); the camera task hands the frame over (capBuf)
 // or gives up; only the SD task (or a give-up) ends it.
-uint32_t nextIndex    = 0;        // next OAE_nnnn.jpg; 0 = no FAT mounted (scanned at each mount, 1 after a format)
 bool capActive        = false;    // from the reservation until the write ends
 CaptureState capState = CaptureState::Idle;
-uint32_t capIndex     = 0;        // the last reserved file
+char capPath[kShotPathMax] = "";  // the last reserved file (card path; the SD task adds "-<n>" when the name is taken)
+char capTarget[nights::kTargetMax + 1] = "";  // the reserved shot's target ("" = SHOT), for shots.txt
+uint32_t capUtc       = 0;        // its UTC time, 0 = no clock (NODATE)
+char capExposure[16]  = "";       // shots.txt's exposure and gain of the frame, from the camera task
+char capGain[16]      = "";
 uint8_t *capBuf       = nullptr;  // the frame waiting for the SD task (heap_caps_malloc'd by the camera task)
 size_t capLen         = 0;
-uint32_t nextSession  = 0;        // next S nnnn session folder; 0 = no FAT mounted (scanned at each mount, 1 after a format)
+// The next S nnnn of NODATE (sessions, dark runs and shots share it); 0 = no FAT mounted (scanned at each mount, 1 after
+// a format).
+uint32_t nextSession  = 0;
 // Jobs (sd::job): one at a time (jobMutex, held by the caller until its job ran), run by this task between probes.
 SemaphoreHandle_t jobMutex = nullptr;
 SemaphoreHandle_t jobDone  = nullptr;
@@ -159,7 +166,10 @@ class CardFs : public sdcheck::Fs
         return S_ISDIR(sb.st_mode) ? sdcheck::Kind::Dir : sdcheck::Kind::File;
     }
     bool makeDir(const std::string &path) override { return mkdir(path.c_str(), 0775) == 0; }
-    bool rename(const std::string &from, const std::string &to) override { return std::rename(from.c_str(), to.c_str()) == 0; }
+    bool rename(const std::string &from, const std::string &to) override
+    {
+        return kind(to) == sdcheck::Kind::None && std::rename(from.c_str(), to.c_str()) == 0;  // never over a name
+    }
     bool remove(const std::string &path) override { return std::remove(path.c_str()) == 0; }
     bool list(const std::string &dir, std::vector<sdcheck::Entry> &out) override
     {
@@ -170,6 +180,20 @@ class CardFs : public sdcheck::Fs
             out.push_back({e->d_name, e->d_type == DT_DIR});
         closedir(d);
         return true;
+    }
+    uint32_t mtime(const std::string &path) override
+    {
+        struct stat sb {};
+        return stat(path.c_str(), &sb) == 0 && sb.st_mtime > 0 ? static_cast<uint32_t>(sb.st_mtime) : 0;
+    }
+    size_t readHead(const std::string &path, char *buf, size_t cap) override
+    {
+        FILE *f = std::fopen(path.c_str(), "rb");
+        if (!f)
+            return 0;
+        const size_t n = std::fread(buf, 1, cap, f);
+        std::fclose(f);
+        return n;
     }
 };
 
@@ -194,8 +218,10 @@ void checkCard()
     portENTER_CRITICAL(&lock);
     std::memcpy(checkJson, json, sizeof(checkJson));
     portEXIT_CRITICAL(&lock);
-    blog::printf("sd: check: %d created, %d moved aside, %d temp removed, %d unstacked, %d errors (%lu ms)\n", r.created,
-                  r.renamed, r.removed, r.unstacked, r.errors, static_cast<unsigned long>(millis() - t0));
+    blog::printf("sd: check: %d created, %d moved aside, %d temp removed, %d moved to the nights tree (%d left), %d "
+                 "unstacked, %d errors (%lu ms, sd stack left %u)\n",
+                 r.created, r.renamed, r.removed, r.moved, r.left, r.unstacked, r.errors,
+                 static_cast<unsigned long>(millis() - t0), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
     catalog::onMount();
 }
 
@@ -214,87 +240,136 @@ uint32_t freeMB()
     return esp_vfs_fat_info(kMount, &total, &avail) == ESP_OK ? bytesToMB(avail) : 0;
 }
 
-// Card fields only: `busy` belongs to the format handshake. next: the next capture index, nextSeq the next session
-// number (0 = no FAT mounted).
-void publish(bool present, uint32_t freeMb, const char *error, uint32_t next = 0, uint32_t nextSeq = 0)
+// Card fields only: `busy` belongs to the format handshake. nextSeq: the next S nnnn (0 = no FAT mounted).
+void publish(bool present, uint32_t freeMb, const char *error, uint32_t nextSeq = 0)
 {
     portENTER_CRITICAL(&lock);
     shared.present = present;
     shared.sizeMB  = present ? bytesToMB(cardBytes) : 0;
     shared.freeMB  = freeMb;
     shared.error   = error;
-    nextIndex      = next;
     nextSession    = nextSeq;
     portEXIT_CRITICAL(&lock);
 }
 
-// The number after the highest /OAFE/RAW/S nnnn_... session folder (1 when there is none).
+// The number after the highest S nnnn_... in NODATE's SESSIONS, DARKRUNS and SHOTS (1 when there is none). After the
+// folder check, which moves an old card's numbered sessions and captures there.
 uint32_t scanNextSession()
 {
-    DIR *d = opendir("/sd/OAFE/RAW");
-    if (d == nullptr)
-        return 1;
     uint32_t max = 0;
-    while (const dirent *e = readdir(d))
+    for (const char *dir : {"/sd/OAFE/NIGHTS/NODATE/SESSIONS", "/sd/OAFE/NIGHTS/NODATE/DARKRUNS",
+                            "/sd/OAFE/NIGHTS/NODATE/SHOTS"})
     {
-        const uint32_t i = sessionSeqOf(e->d_name);
-        max              = i > max ? i : max;
+        DIR *d = opendir(dir);
+        if (d == nullptr)
+            continue;
+        while (const dirent *e = readdir(d))
+        {
+            const uint32_t i = sessionSeqOf(e->d_name);
+            max              = i > max ? i : max;
+        }
+        closedir(d);
     }
-    closedir(d);
     return max + 1;
 }
 
-// The index after the highest DCIM/OAE_nnnn.jpg on the mounted card (1 when there is none).
-uint32_t scanNextIndex()
+// mkdir of every folder on the way to `dir` (absolute, below /sd); EEXIST is fine, any other failure shows at fopen.
+void makeDirs(const char *dir)
 {
-    DIR *d = opendir("/sd/DCIM");
-    if (d == nullptr)
-        return 1;
-    uint32_t max = 0;
-    while (const dirent *e = readdir(d))
+    char part[kShotPathMax + 8];
+    for (const char *p = std::strchr(dir + 4, '/'); p; p = std::strchr(p + 1, '/'))
     {
-        const uint32_t i = captureIndexOf(e->d_name);
-        max              = i > max ? i : max;
+        std::snprintf(part, sizeof(part), "%.*s", static_cast<int>(p - dir), dir);
+        mkdir(part, 0775);
     }
-    closedir(d);
-    return max + 1;
+    mkdir(dir, 0775);
 }
 
-void writeCapture()
+// One shot to the card (SD task): the reserved name in its SHOTS folder (made if missing; a taken name gets "-<n>", never
+// overwritten), the bytes from `write` (false: the file is removed), the shots.txt line, then the capture state.
+bool saveShot(bool (*write)(FILE *f, void *ctx), void *ctx, const char *exposure, const char *gain)
 {
+    char rel[kShotPathMax];
     portENTER_CRITICAL(&lock);
-    uint8_t *buf       = capBuf;
-    const size_t len   = capLen;
-    const uint32_t idx = capIndex;
-    capBuf             = nullptr;
+    const uint32_t utc = capUtc;
+    std::memcpy(rel, capPath, sizeof(rel));
+    char target[sizeof(capTarget)];
+    std::memcpy(target, capTarget, sizeof(target));
     portEXIT_CRITICAL(&lock);
-    char name[24];
-    char path[32];
-    captureFileName(idx, name, sizeof(name));
-    std::snprintf(path, sizeof(path), "%s/%s", kMount, name);
+    char dir[kShotPathMax + 8], path[kShotPathMax + 8];
+    const char *name = std::strrchr(rel, '/');
+    std::snprintf(dir, sizeof(dir), "%s/%.*s", kMount, name ? static_cast<int>(name - rel) : 0, rel);
+    name             = name ? name + 1 : rel;
+    std::snprintf(path, sizeof(path), "%s/%s", dir, name);
     bool ok = false;
     if (card)  // nullptr: gone since the reservation (a failed format remount); a pulled card fails at fopen/fwrite
     {
-        mkdir("/sd/DCIM", 0775);  // EEXIST is fine; any other failure shows at fopen
-        FILE *f = std::fopen(path, "wb");
+        makeDirs(dir);
+        struct stat st{};
+        char alt[48];
+        for (int n = 1; n <= 99 && stat(path, &st) == 0; ++n)  // taken (two shots in one second): never overwritten
+            if (clashName(name, n, true, alt, sizeof(alt)))
+                std::snprintf(path, sizeof(path), "%s/%s", dir, alt);
+        FILE *f = stat(path, &st) != 0 ? std::fopen(path, "wb") : nullptr;
         if (f)
         {
-            ok = std::fwrite(buf, 1, len, f) == len;
+            ok = write(f, ctx);
             ok = std::fclose(f) == 0 && ok;
             if (!ok)
                 std::remove(path);  // no half file
         }
     }
-    std::free(buf);
+    if (ok)
+    {
+        char iso[24], line[160], log[kShotPathMax + 24];
+        const bool dated = nights::isoOf(utc, iso, sizeof(iso));
+        shotLine(dated ? iso : nullptr, std::strrchr(path, '/') + 1, exposure, gain, target, line, sizeof(line));
+        std::snprintf(log, sizeof(log), "%s/shots.txt", dir);
+        if (FILE *t = std::fopen(log, "a"))
+        {
+            std::fputs(line, t);
+            std::fclose(t);
+        }
+    }
     const uint32_t freeMb = ok ? freeMB() : 0;
-    blog::printf("sd: capture %s %s, %u bytes, sd stack left %u\n", path, ok ? "saved" : "FAILED",
-                  static_cast<unsigned>(len), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+    blog::printf("sd: capture %s %s, sd stack left %u\n", path, ok ? "saved" : "FAILED",
+                 static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
     portENTER_CRITICAL(&lock);
     if (ok)
+    {
         shared.freeMB = freeMb;
+        std::snprintf(capPath, sizeof(capPath), "%s", path + std::strlen(kMount) + 1);  // the name it got
+    }
     capState  = ok ? CaptureState::Saved : CaptureState::Failed;
     capActive = false;
     portEXIT_CRITICAL(&lock);
+    return ok;
+}
+
+struct Bytes
+{
+    const uint8_t *p;
+    size_t n;
+};
+bool writeBytes(FILE *f, void *ctx)
+{
+    const auto *b = static_cast<const Bytes *>(ctx);
+    return std::fwrite(b->p, 1, b->n, f) == b->n;
+}
+
+void writeCapture()
+{
+    char exposure[sizeof(capExposure)], gain[sizeof(capGain)];
+    portENTER_CRITICAL(&lock);
+    uint8_t *buf     = capBuf;
+    const size_t len = capLen;
+    std::memcpy(exposure, capExposure, sizeof(exposure));
+    std::memcpy(gain, capGain, sizeof(gain));
+    capBuf           = nullptr;
+    portEXIT_CRITICAL(&lock);
+    Bytes b{buf, len};
+    saveShot(writeBytes, &b, exposure, gain);
+    std::free(buf);
 }
 
 void probe()
@@ -345,7 +420,7 @@ void probe()
     else
         forgetCard();  // unreadable: reported (GET /api/sd "check"), never formatted on its own
     publish(true, e == ESP_OK ? freeMB() : 0, e == ESP_OK ? nullptr : noFat ? "unformatted" : "mount failed",
-            e == ESP_OK ? scanNextIndex() : 0, e == ESP_OK ? scanNextSession() : 0);
+            e == ESP_OK ? scanNextSession() : 0);
 }
 
 void format()
@@ -402,8 +477,7 @@ void format()
         shared.sizeMB  = bytesToMB(cardBytes);
         shared.freeMB  = freeMb;
         shared.error   = nullptr;
-        nextIndex      = 1;  // DCIM went with the rest
-        nextSession    = 1;
+        nextSession    = 1;  // NODATE went with the rest
     }
     else
     {
@@ -411,7 +485,6 @@ void format()
         shared.sizeMB  = 0;
         shared.freeMB  = 0;
         shared.error   = "format failed";
-        nextIndex      = 0;
         nextSession    = 0;
     }
     shared.busy  = false;
@@ -461,29 +534,51 @@ bool captureActive()
     return active;
 }
 
-CaptureVerdict reserveCapture(char *file, size_t cap)
+CaptureVerdict reserveCapture(char *file, size_t cap, uint32_t phoneUtc, const char *ext, const char *target)
 {
+    const int64_t ms   = phoneUtc ? 0 : sntp::utcMs();  // not under the spinlock
+    const uint32_t utc = phoneUtc ? phoneUtc : ms > 0 ? static_cast<uint32_t>(ms / 1000) : 0;
+    const bool dated   = utc >= nights::kClockFrom;
+    uint32_t seq       = 0;
+    char tgt[sizeof(capTarget)];  // formatted here: no snprintf with interrupts off
+    std::snprintf(tgt, sizeof(tgt), "%s", target ? target : "");
     portENTER_CRITICAL(&lock);
-    const CaptureVerdict v =
-        sdCaptureVerdict(shared.present, shared.present && shared.error == nullptr, shared.busy, capActive, nextIndex);
+    const CaptureVerdict v = sdCaptureVerdict(shared.present, shared.present && shared.error == nullptr, shared.busy,
+                                              capActive, nextSession, dated);
     if (v == CaptureVerdict::Start)
     {
-        capIndex  = nextIndex++;
-        capActive = true;
-        capState  = CaptureState::Busy;
+        if (!dated)
+            seq = nextSession++;
+        capActive  = true;
+        capState   = CaptureState::Busy;
+        capPath[0] = '\0';
+        capUtc     = dated ? utc : 0;
+        std::memcpy(capTarget, tgt, sizeof(capTarget));
     }
-    const uint32_t idx = capIndex;
     portEXIT_CRITICAL(&lock);
-    if (v == CaptureVerdict::Start)
-        captureFileName(idx, file, cap);
+    if (v != CaptureVerdict::Start)
+        return v;
+    nights::Stamp st;
+    char path[kShotPathMax] = "";
+    if (!nights::stampOf(dated ? utc : 0, seq, st) || !capturePath(st, target, path, sizeof(path), ext))
+    {
+        abortCapture();  // never: the verdict checked the seq
+        return CaptureVerdict::Full;
+    }
+    portENTER_CRITICAL(&lock);
+    std::memcpy(capPath, path, sizeof(capPath));
+    portEXIT_CRITICAL(&lock);
+    std::snprintf(file, cap, "%s", path);
     return v;
 }
 
-void submitCapture(uint8_t *jpeg, size_t len)
+void submitCapture(uint8_t *jpeg, size_t len, const char *exposure, const char *gain)
 {
     portENTER_CRITICAL(&lock);
     capBuf = jpeg;
     capLen = len;
+    std::snprintf(capExposure, sizeof(capExposure), "%s", exposure);
+    std::snprintf(capGain, sizeof(capGain), "%s", gain);
     portEXIT_CRITICAL(&lock);
     xTaskNotifyGive(task);
 }
@@ -498,13 +593,28 @@ void abortCapture()
 
 CaptureState captureStatus(char *file, size_t cap)
 {
+    char path[kShotPathMax];
     portENTER_CRITICAL(&lock);
     const CaptureState st = capState;
-    const uint32_t idx    = capIndex;
+    std::memcpy(path, capPath, sizeof(path));
     portEXIT_CRITICAL(&lock);
-    if (st == CaptureState::Idle || !captureFileName(idx, file, cap))
-        file[0] = '\0';
+    std::snprintf(file, cap, "%s", st == CaptureState::Idle ? "" : path);
     return st;
+}
+
+bool captureWriting(char *dir, size_t cap)
+{
+    char path[kShotPathMax];
+    portENTER_CRITICAL(&lock);
+    const bool active = capActive;
+    std::memcpy(path, capPath, sizeof(path));
+    portEXIT_CRITICAL(&lock);
+    const char *slash = std::strrchr(path, '/');
+    // Before the name is set (a few lines in reserveCapture): every night's SHOTS folder holds still, "OAFE/NIGHTS".
+    std::snprintf(dir, cap, "%.*s", slash ? static_cast<int>(slash - path) : 11, slash ? path : "OAFE/NIGHTS");
+    if (!active)
+        dir[0] = '\0';
+    return active;
 }
 
 const char *statusBody(char *out, size_t cap)
@@ -572,6 +682,36 @@ bool job(bool (*fn)(void *), void *ctx)
     const bool ok = jobResult;
     xSemaphoreGive(jobMutex);
     return ok;
+}
+
+namespace
+{
+struct ShotJob
+{
+    bool (*write)(FILE *f, void *ctx);
+    void *ctx;
+    const char *exposure;
+    const char *gain;
+};
+}  // namespace
+
+bool writeShot(bool (*write)(FILE *f, void *ctx), void *ctx, const char *exposure, const char *gain)
+{
+    ShotJob j{write, ctx, exposure, gain};
+    const bool ran = job([](void *p) {
+        auto *s = static_cast<ShotJob *>(p);
+        return saveShot(s->write, s->ctx, s->exposure, s->gain);
+    }, &j);
+    if (!ran)
+    {
+        portENTER_CRITICAL(&lock);
+        const bool still = capActive;  // no FAT mounted: the job never ran, the reservation ends here
+        capActive        = false;
+        if (still)
+            capState = CaptureState::Failed;
+        portEXIT_CRITICAL(&lock);
+    }
+    return ran;
 }
 
 bool mounted()

@@ -17,6 +17,7 @@
 #include "hw/Cam.hpp"
 #include "hw/Catalog.hpp"
 #include "hw/Focus.hpp"
+#include "hw/Frame.hpp"
 #include "hw/Guide.hpp"
 #include "hw/Optics.hpp"
 #include "hw/RobinUart.hpp"
@@ -82,6 +83,7 @@ RobinMotion robinMotion;  // the Robin's own moving state, from :XU#
 netview::Mount mount{};   // the last :XU#, :GR#, :GD# replies for the mnt push (net/NetView)
 enum : uint8_t { kXuGuide = 1, kXuPlane = 2, kXuClock = 4, kXuSolve = 8 };
 uint8_t xuWaiters = 0;      // who the :XU# in flight answers
+uint32_t xuSentMs = 0;      // when the :XU# in flight went out (automatic guiding counts only replies to polls after a move)
 bool guideWaitsXu = false;  // a guide pulse was asked (guide::ask) and waits for the mount state
 uint32_t guideId  = 0;      // that pulse
 // The motor as the LX200 focus commands see it: every halt among them (:FQ#, :Fn Q#, and :Q# through the responder's
@@ -132,16 +134,18 @@ void sendPulse(const GuidePulse &p)
         arbiter.submit(0, cmd, n);
 }
 
-// Every client command passes here at submit (Arbiter::setWatch): a STOP, GoTo, park, home, jog or tracking off ends
-// guiding, and the bridge's guide pulses still queued go with it.
+// Every client command passes here at submit (Arbiter::setWatch): a STOP, GoTo, park, home, jog or tracking off ends a
+// guiding run (automatic guiding then pauses or waits: core/Guide GuideAuto), and the bridge's guide pulses still queued
+// go with it.
 void watchClient(const char *cmd, size_t len)
 {
-    const char *why = guideStopReason(cmd, len);
-    if (why && guide::running())
-    {
-        guide::stop(why);
+    const GuideCmd c = guideCmdOf(cmd, len);
+    if (c == GuideCmd::None)
+        return;
+    const bool ran = guide::running();
+    guide::command(c);  // never waits for the guider's mutex
+    if (ran && c != GuideCmd::TrackOn)
         arbiter.dropMotionOf(0);
-    }
 }
 
 void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in flight got no reply
@@ -171,6 +175,8 @@ void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in f
     uint8_t st;
     if (p && parseXuState(p, n, st))  // "#" alone (no LCD UI): nothing known, the stale rule lets it go
         robinMotion.onState(st, now);
+    guide::mountState(p ? guideXuMount(p, n) : XuMount::Unknown, xuSentMs);  // automatic guiding: moves, STOPs, tracking
+    frame::onXu(p, n, arbiter.interventions());  // a GoTo's end: the automatic Centre on target
     if (w & kXuGuide)
     {
         guideWaitsXu = false;
@@ -348,6 +354,7 @@ void setup()
     const bool af = focusOn && autofocus::begin();
     const bool stk = session::begin();  // imaging sessions: the camera task exposes, this task stacks
     const bool gd  = guide::begin();    // autoguiding: its task reads the frames, the loop sends the pulses
+    const bool frm = frame::begin();    // the Frame loop's preview sender (the loop itself is a session job)
     arbiter.setWatch(watchClient);
     planes::begin();                    // the lock; its fetch task starts with the first GET /api/planes
     const bool slv = solve::begin();    // plate solving and polar alignment: its own task
@@ -357,9 +364,10 @@ void setup()
                   static_cast<unsigned long>(cfg::kRobinBaud), fs ? "ok" : "none", web ? "ok" : "FAILED",
                   static_cast<unsigned>(cfg::kLx200TcpPort), lx ? "ok" : "FAILED", card ? "ok" : "FAILED",
                   cam ? "ok" : "FAILED");
-    blog::printf("focus %s, autofocus %s, stack task %s, guide task %s, solve task %s, darks %s\n",
+    blog::printf("focus %s, autofocus %s, stack task %s, guide task %s, solve task %s, darks %s, frame tx %s\n",
                   focusOn ? "on the Link" : cfg::kFocusOnBridge ? "FAILED, :F to the Drive" : "on the Drive",
-                  af ? "ok" : "off", stk ? "ok" : "FAILED", gd ? "ok" : "FAILED", slv ? "ok" : "FAILED", drk ? "ok" : "FAILED");
+                  af ? "ok" : "off", stk ? "ok" : "FAILED", gd ? "ok" : "FAILED", slv ? "ok" : "FAILED", drk ? "ok" : "FAILED",
+                  frm ? "ok" : "FAILED");
     tlsmem::log("tasks up");  // the camera's own init (DMA buffers) follows in its task: "cam: ... ready" has its line
 #ifdef OAFE_SELFTEST
     selftest::begin();  // test build only (firmware/link/CLAUDE.md "Self-test")
@@ -384,6 +392,10 @@ void loop()
     ws::poll(arbiter);
     tcp4030::poll(arbiter);
     const uint32_t now = millis();
+    // A polar or ALT/AZ solve (or a Centre/nudge) ended the finder's guiding at its accept: a pulse already queued is
+    // dropped before tick() could send it in this pass.
+    if (guide::takeDrop())
+        arbiter.dropMotionOf(0);
     arbiter.tick(now);
     if (arbiter.stops() != stopsSeen)  // a STOP from any client ends a plate solve or polar run too
     {
@@ -401,16 +413,25 @@ void loop()
     // Phone updates also wait for an imaging session and its stacking (camera and card) and a file download; WiFi scans
     // do not.
     const bool idle = quiet && !session::busy() && !session::fileBusy() && !robinfw::busy();
-    netview::setMountQuiet(idle);
+    // The updates' gates do not count the finder's automatic guiding (its loop job, its run; its pulses are not motion
+    // for the arbiter): an install pauses it (hw/Guide), the Link's reboot waits for the rest as before. WiFi keeps
+    // `idle` and `quiet` above, which still count it.
+    const bool autoLoop = guide::autoLoop();
+    const bool ownRunUpd = (guide::running() && !autoLoop) || planes::tracking() || solve::busy();
+    const bool quietUpd = arbiter.quiet(now, cfg::kUpdateQuietMs) && !robinMotion.moving(now) && !ownRunUpd &&
+                          !(focusOn && focus::port().state().moving) && !autofocus::running();
+    const bool camUpd   = session::busy() && !autoLoop;
+    netview::setMountQuiet(quietUpd && !camUpd && !session::fileBusy() && !robinfw::busy());
     // A controller update starts only with the mount quiet and the camera jobs and the focus idle (hw/RobinUpdate).
-    robinfw::setGate(quiet && !session::fileBusy(), session::busy() || solve::busy() || guide::running() || autofocus::running(),
-                     focusOn && focus::port().state().moving);
+    robinfw::setGate(quietUpd && !session::fileBusy(), camUpd || solve::busy() || (guide::running() && !autoLoop) ||
+                     autofocus::running(), focusOn && focus::port().state().moving);
     netview::setMountMoving(moving);
     refreshState(now);
     // Plane tracking: the bridge's own GoTos (core/PlaneTrack). A track that ends for its own reason stops the mount.
     planes::loop(now, arbiter.interventions());
     solve::noteInterventions(arbiter.interventions());  // a client's move makes the last solve stale
     solve::tick(now);      // a run whose phone stopped watching ends (core/Lease)
+    frame::tick(now);      // the Frame loop's lease and hand-over, Keep centred's drift solve
     if (focusOn)
         autofocus::tick(now);
     const bool planeHalt = planes::takeStop();
@@ -484,6 +505,7 @@ void loop()
         {
             kind      = Poll::U;
             xuWaiters = xuWanted();
+            xuSentMs  = now;
         }
         if (!len && (len = poller.nextPos(cmd, sizeof(cmd))) > 0)
             kind = cmd[2] == 'R' ? Poll::Ra : Poll::Dec;

@@ -7,8 +7,10 @@
 #include <string>
 #include <vector>
 
+#include "core/Darks.hpp"
 #include "core/Fits.hpp"
 #include "core/Jpeg.hpp"
+#include "core/Nights.hpp"
 #include "core/Session.hpp"
 #include "core/Stack.hpp"
 
@@ -88,21 +90,34 @@ TEST(SessionTest, ExpText)
 
 TEST(SessionTest, Ids)
 {
-    SessionStart s{0.5, 20, 1, "M42", "20261129T210304Z", false};
-    EXPECT_EQ(id(s), "20261129-210304_M42_0.5s_x20");
+    // The run folder in the nights tree: UTC head, x = gain, n = count; night noon to noon UTC (core/Nights).
+    SessionStart s{0.5, 20, 4, "M42", "20261129T210304Z", false};
+    EXPECT_EQ(id(s), "210304_M42_0.5s_x4_n20");
     s.target[0] = '\0';
-    EXPECT_EQ(id(s), "20261129-210304_0.5s_x20");
+    EXPECT_EQ(id(s), "210304_0.5s_x4_n20");
     SessionStart n{4, 10, 1, "NGC7000", "", false};
-    EXPECT_EQ(id(n, 7), "S0007_NGC7000_4s_x10");
+    EXPECT_EQ(id(n, 7), "S0007_NGC7000_4s_x1_n10");
     EXPECT_EQ(id(n, 0), "<fail>");
     EXPECT_EQ(id(n, 10000), "<fail>");
+    SessionStart d{20, 20, 2, "DARK", "20261206T023000Z", true};
+    EXPECT_EQ(id(d), "023000_20s_x2_n20");  // a dark run names no target
     char small[8];
     EXPECT_FALSE(sessionId(n, 7, small, sizeof(small)));
+    char dir[80];
+    ASSERT_TRUE(sessionDir(s, 1, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-11-29/SESSIONS/210304_0.5s_x4_n20");
+    ASSERT_TRUE(sessionDir(d, 1, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/DARKRUNS/023000_20s_x2_n20");  // 02:30 UTC: the evening before
+    ASSERT_TRUE(sessionDir(n, 7, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/SESSIONS/S0007_NGC7000_4s_x1_n10");  // no clock
+    EXPECT_FALSE(sessionDir(n, 0, dir, sizeof(dir)));
+    EXPECT_FALSE(sessionDir(n, 7, dir, 20));
 }
 
 TEST(SessionTest, SeqOf)
 {
-    EXPECT_EQ(sessionSeqOf("S0007_M42_4s_x10"), 7u);
+    EXPECT_EQ(sessionSeqOf("S0007_M42_4s_x1_n10"), 7u);
+    EXPECT_EQ(sessionSeqOf("S0012_SHOT.jpg"), 12u);
     EXPECT_EQ(sessionSeqOf("S9999_4s_x1"), 9999u);
     EXPECT_EQ(sessionSeqOf("S0000_x"), 0u);
     EXPECT_EQ(sessionSeqOf("S007_x"), 0u);
@@ -152,14 +167,19 @@ TEST(SessionTest, GainReg)
 
 TEST(SessionTest, StatusJson)
 {
-    char out[256];
-    ASSERT_TRUE(sessionStatusJson({SessionState::Exposing, "S0001_0.5s_x20", 0.5, 20, 3, 0, nullptr, "", "", 0.5f}, out,
+    char out[512];
+    ASSERT_TRUE(sessionStatusJson({SessionState::Exposing, "S0001_0.5s_x1_n20", 0.5, 20, 3, 0, nullptr, "", "", 0.5f}, out,
                                   sizeof(out)));
-    EXPECT_STREQ(out, R"({"state":"exposing","id":"S0001_0.5s_x20","exp":0.5,"count":20,"done":3,"stacked":0,"stack":"","fits":"","sat":0.50,"over":false})");
-    ASSERT_TRUE(sessionStatusJson({SessionState::Failed, "x", 2, 1, 0, 0, "nocard", "", "OAFE/STACK/x_stack.fits", 0}, out, sizeof(out)));
-    EXPECT_STREQ(out, R"({"state":"failed","id":"x","exp":2,"count":1,"done":0,"stacked":0,"error":"nocard","stack":"","fits":"OAFE/STACK/x_stack.fits","sat":0.00,"over":false})");
+    EXPECT_STREQ(out, R"({"state":"exposing","mode":"custom","id":"S0001_0.5s_x1_n20","dir":"","exp":0.5,"count":20,"done":3,"stacked":0,"stack":"","fits":"","sat":0.50,"over":false})");
+    ASSERT_TRUE(sessionStatusJson({SessionState::Failed, "x", 2, 1, 0, 0, "nocard", "", "OAFE/DARKS/2s_x1.fits", 0}, out, sizeof(out)));
+    EXPECT_STREQ(out, R"({"state":"failed","mode":"custom","id":"x","dir":"","exp":2,"count":1,"done":0,"stacked":0,"error":"nocard","stack":"","fits":"OAFE/DARKS/2s_x1.fits","sat":0.00,"over":false})");
+    SessionStatus w{SessionState::Done, "213000_M42_20s_x2_n20", 20, 20, 20, 20, nullptr,
+                    "OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20/stack.jpg", "", 0};
+    w.dir = "OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20";
+    ASSERT_TRUE(sessionStatusJson(w, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"("id":"213000_M42_20s_x2_n20","dir":"OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20","exp":20)"), nullptr) << out;
     ASSERT_TRUE(sessionStatusJson({SessionState::Idle, "", 0, 0, 0, 0, nullptr, "", "", 0}, out, sizeof(out)));
-    EXPECT_STREQ(out, R"({"state":"idle","id":"","exp":0,"count":0,"done":0,"stacked":0,"stack":"","fits":"","sat":0.00,"over":false})");
+    EXPECT_STREQ(out, R"({"state":"idle","mode":"custom","id":"","dir":"","exp":0,"count":0,"done":0,"stacked":0,"stack":"","fits":"","sat":0.00,"over":false})");
     // More than kSessionOverPct of the frame at 250 ADU or more: overexposed.
     ASSERT_TRUE(sessionStatusJson({SessionState::Saving, "y", 30, 10, 2, 0, nullptr, "", "", 3.25f}, out, sizeof(out)));
     EXPECT_NE(std::strstr(out, R"("sat":3.25,"over":true})"), nullptr);
@@ -391,8 +411,8 @@ TEST(SessionTest, DarkBodies)
     bool stack = false;
     ASSERT_EQ(post(R"({"exp":20,"count":10,"gain":4,"dark":true})", s, stack), SessionPost::Start);
     EXPECT_TRUE(s.dark);
-    EXPECT_STREQ(s.target, "DARK");  // no target: the id says DARK
-    EXPECT_EQ(id(s), "S0001_DARK_20s_x10");
+    EXPECT_STREQ(s.target, "DARK");  // no target: DARK (FITS OBJECT); a dark run's folder never names one
+    EXPECT_EQ(id(s), "S0001_20s_x4_n10");
     ASSERT_EQ(post(R"({"exp":20,"count":10,"dark":true,"target":"M42"})", s, stack), SessionPost::Start);
     EXPECT_STREQ(s.target, "M42");
     ASSERT_EQ(post(R"({"exp":20,"count":10,"dark":false})", s, stack), SessionPost::Start);
@@ -404,17 +424,43 @@ TEST(SessionTest, DarkBodies)
 
 TEST(SessionTest, DarkNameFollowsTheRealExposure)
 {
+    // /OAFE/DARKS/<exp>s_x<gain>.fits, shared by every night.
     char n[48];
     ASSERT_TRUE(darkName(sessionTiming(5).exposure, 1, n, sizeof(n)));
-    EXPECT_STREQ(n, "5s_g1_dark.fits");
+    EXPECT_STREQ(n, "5s_x1.fits");
     ASSERT_TRUE(darkName(sessionTiming(20).exposure, 4, n, sizeof(n)));
-    EXPECT_STREQ(n, "20s_g4_dark.fits");
+    EXPECT_STREQ(n, "20s_x4.fits");
     ASSERT_TRUE(darkName(sessionTiming(50).exposure, 16, n, sizeof(n)));
-    EXPECT_STREQ(n, "50s_g16_dark.fits");
+    EXPECT_STREQ(n, "50s_x16.fits");
     ASSERT_TRUE(darkName(sessionTiming(0.5).exposure, 2, n, sizeof(n)));
-    EXPECT_STREQ(n, "0.5s_g2_dark.fits");
+    EXPECT_STREQ(n, "0.5s_x2.fits");
     EXPECT_FALSE(darkName(5, 0, n, sizeof(n)));
     EXPECT_FALSE(darkName(5, 1, n, 8));
+}
+
+TEST(SessionTest, LogHeadIsKeyValue)
+{
+    SessionStart s{20, 20, 2, "M42", "20261205T213000Z", false};
+    SessionLog l{&s, 20.000146, "2026-12-05T21:30:00Z", "05:35:17", "-05*23:28",
+                 "optics: Finder, eyepiece 25 mm, pixels 1.4 um: focal length 400.0 mm\n", "0.21.0"};
+    char out[512];
+    ASSERT_TRUE(sessionLogHead(l, out, sizeof(out)));
+    EXPECT_STREQ(out, "mode=custom\ntype=light\ntarget=M42\nexposure=20\nexposure_set=20.000146\ngain=2\ncount=20\n"
+                      "start_utc=2026-12-05T21:30:00Z\nmount_ra=05:35:17\nmount_dec=-05*23:28\n"
+                      "optics=Finder, eyepiece 25 mm, pixels 1.4 um: focal length 400.0 mm\nlink=0.21.0\n");
+    // Only what is known: no clock, no mount reply, a dark run.
+    SessionStart d{0.5, 3, 1, "DARK", "", true};
+    SessionLog m{&d, 0.5, nullptr, nullptr, nullptr, nullptr, "0.21.0"};
+    ASSERT_TRUE(sessionLogHead(m, out, sizeof(out)));
+    EXPECT_STREQ(out, "mode=custom\ntype=dark\ntarget=DARK\nexposure=0.5\nexposure_set=0.500000\ngain=1\ncount=3\n"
+                      "link=0.21.0\n");
+    EXPECT_FALSE(sessionLogHead(l, out, 40));
+    // The stop's own reason: "cancel" (the page), "nudge" (the guide's halt).
+    EXPECT_STREQ(sessionEndReason(nullptr, nullptr), "done");
+    EXPECT_STREQ(sessionEndReason(nullptr, "cancel"), "cancel");
+    EXPECT_STREQ(sessionEndReason(nullptr, "nudge"), "nudge");
+    EXPECT_STREQ(sessionEndReason("card", "cancel"), "card");
+    EXPECT_STREQ(sessionEndReason("frame", nullptr), "frame");
 }
 
 TEST(SessionTest, DarkMatchesOnlyItsSettings)
@@ -764,4 +810,211 @@ TEST(StackTest, WhiteBalanceNoneOrManual)
     EXPECT_FLOAT_EQ(wb.gain[0], 1.5f);
     EXPECT_FLOAT_EQ(wb.gain[2], kWbGainMax);
     EXPECT_NEAR(wb.black[1] / 256, 67, 0.1);
+}
+
+TEST(SessionTest, PhoneTimeBefore2020IsInvalid)
+{
+    SessionStart s{};
+    bool stack = false;
+    EXPECT_EQ(post(R"({"exp":1,"count":1,"time":"20191231T235959Z"})", s, stack), SessionPost::BadRequest);
+    EXPECT_EQ(post(R"({"exp":1,"count":1,"time":"20200101T000000Z"})", s, stack), SessionPost::Start);
+}
+
+// ---- Session modes (round v0.21: Frame preset, Auto with a locked exposure, custom) ----
+
+TEST(SessionModeTest, PresetAutoAndCustomBodies)
+{
+    SessionStart s{};
+    bool stack = false;
+    ASSERT_EQ(post(R"({"preset":true,"exp":20,"gain":2,"count":10,"target":"M42","time":"20261205T213000Z"})", s, stack),
+              SessionPost::Start);
+    EXPECT_EQ(s.mode, SessionMode::Preset);
+    EXPECT_DOUBLE_EQ(s.exp, 20);
+    EXPECT_EQ(s.gain, 2);
+    EXPECT_EQ(s.count, 10);
+    EXPECT_STREQ(s.target, "M42");
+    // Not in the Frame presets list: still a preset (the list only decides the dark box, decision 0002).
+    ASSERT_EQ(post(R"({"preset":true,"exp":12.5,"gain":3,"count":20})", s, stack), SessionPost::Start);
+    EXPECT_EQ(s.mode, SessionMode::Preset);
+    EXPECT_DOUBLE_EQ(s.exp, 12.5);
+    ASSERT_EQ(post(R"({"auto":true,"gain":4,"count":20,"target":"M31","time":"20261205T213000Z"})", s, stack),
+              SessionPost::Start);
+    EXPECT_EQ(s.mode, SessionMode::Auto);
+    EXPECT_EQ(s.exp, 0);  // chosen by the probe, then locked
+    EXPECT_EQ(s.gain, 4);
+    EXPECT_EQ(s.count, 20);
+    EXPECT_STREQ(s.target, "M31");
+    // Today's page sends the typed request: custom.
+    ASSERT_EQ(post(R"({"exp":0.5,"count":999,"gain":16})", s, stack), SessionPost::Start);
+    EXPECT_EQ(s.mode, SessionMode::Custom);
+    EXPECT_STREQ(sessionModeName(SessionMode::Custom), "custom");
+    EXPECT_STREQ(sessionModeName(SessionMode::Preset), "preset");
+    EXPECT_STREQ(sessionModeName(SessionMode::Auto), "auto");
+    SessionStart zero{};
+    EXPECT_EQ(zero.mode, SessionMode::Custom);  // darkStart, the guide loop, every SessionStart{}
+}
+
+TEST(SessionModeTest, RefusesMalformedAndMixedModes)
+{
+    SessionStart s{};
+    bool stack = false;
+    for (const char *b : {
+             R"({"auto":true,"exp":5,"gain":1,"count":10})",               // Auto never takes an exposure
+             R"({"auto":true,"preset":true,"gain":1,"count":10})",          // two modes
+             R"({"preset":true,"auto":true,"exp":20,"gain":1,"count":10})", // two modes
+             R"({"auto":true,"gain":3,"count":10})",                        // Auto gain x1, x2 or x4
+             R"({"auto":true,"gain":0,"count":10})",
+             R"({"auto":true,"gain":8,"count":10})",
+             R"({"auto":true,"gain":1,"count":15})",                        // shots 10 or 20
+             R"({"auto":true,"count":10})",                                 // the gain is the user's pick
+             R"({"auto":true,"gain":1})",
+             R"({"auto":false,"gain":1,"count":10})",                       // a flag is true or absent
+             R"({"auto":"yes","gain":1,"count":10})",
+             R"({"auto":true,"gain":1,"count":10,"dark":true})",            // darks are custom requests
+             R"({"auto":true,"gain":1,"count":10,"dark":false})",
+             R"({"auto":true,"gain":1,"count":10,"stack":false})",
+             R"({"preset":false,"exp":20,"gain":1,"count":10})",
+             R"({"preset":true,"gain":1,"count":10})",                      // a preset names exp and gain
+             R"({"preset":true,"exp":20,"count":10})",
+             R"({"preset":true,"exp":20,"gain":1,"count":12})",
+             R"({"preset":true,"exp":20,"gain":1})",
+             R"({"preset":true,"exp":51,"gain":1,"count":10})",
+             R"({"preset":true,"exp":20,"gain":17,"count":10})",
+             R"({"preset":true,"exp":20,"gain":1,"count":10,"dark":true})",
+             R"({"stop":true,"auto":true})", R"({"stop":true,"preset":true})"})
+        EXPECT_EQ(post(b, s, stack), SessionPost::BadRequest) << b;
+}
+
+TEST(SessionModeTest, AutoExposureScalesToTheTargetAboveBlack)
+{
+    // Linear in the signal above the raw black (kAutoBlackAdu), to kAutoTargetAdu, then down to the ladder.
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, kAutoTargetAdu), 5);  // the probe already sits at the target
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(10, kAutoTargetAdu), 10);  // an exact rung stays
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 120), 5);     // 9.7 s -> 5
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 100), 10);    // 15.6 s -> 10
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 80), 30);     // 39.6 s -> 30
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 78), 40);     // 46.8 s -> 40
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 77), 50);     // 51.5 s -> 50, the sensor ceiling
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 200), 2);     // 3.9 s -> 2 (down, never up)
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 249), 2);     // 2.8 s -> 2
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(0.5, 200), 1);   // under the shortest rung: the shortest
+    // Every answer is a rung.
+    for (int m = 0; m <= 255; ++m)
+    {
+        const double e = sessionAutoExposure(kAutoProbeExp, m);
+        bool rung      = false;
+        for (double r : kAutoLadder)
+            rung = rung || e == r;
+        EXPECT_TRUE(rung) << m << " -> " << e;
+    }
+}
+
+TEST(SessionModeTest, AutoExposureSaturatedAndBlackProbes)
+{
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, kAutoSatAdu), 1);  // saturated: the shortest rung
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, 255), 1);
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, kAutoBlackAdu), 50);  // nothing above black: the longest
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, 40), 50);
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, 0), 50);
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, kAutoBlackAdu + 1), 50);
+}
+
+TEST(SessionModeTest, AutoLockIsOnceAndNamesTheRunOnlyThen)
+{
+    SessionStart s{};
+    bool stack = false;
+    ASSERT_EQ(post(R"({"auto":true,"gain":4,"count":20,"target":"M42","time":"20261205T213000Z"})", s, stack),
+              SessionPost::Start);
+    // No folder, no frame name before the lock: nothing can reach the card with the probe's exposure.
+    char dir[nights::kRunDirMax];
+    EXPECT_EQ(id(s, 0), "<fail>");
+    EXPECT_FALSE(sessionDir(s, 0, dir, sizeof(dir)));
+    ASSERT_TRUE(sessionAutoLock(s, kAutoProbeExp, 80));
+    EXPECT_DOUBLE_EQ(s.exp, 30);
+    EXPECT_EQ(id(s, 0), "213000_M42_30s_x4_n20");
+    // Locked for the whole run: a later probe (a brighter sky) changes nothing.
+    EXPECT_FALSE(sessionAutoLock(s, kAutoProbeExp, 200));
+    EXPECT_DOUBLE_EQ(s.exp, 30);
+    EXPECT_FALSE(sessionAutoLock(s, kAutoProbeExp, kAutoSatAdu));
+    EXPECT_DOUBLE_EQ(s.exp, 30);
+    // Preset and custom runs are never metered.
+    ASSERT_EQ(post(R"({"exp":2,"count":3})", s, stack), SessionPost::Start);
+    EXPECT_FALSE(sessionAutoLock(s, kAutoProbeExp, 80));
+    EXPECT_DOUBLE_EQ(s.exp, 2);
+    ASSERT_EQ(post(R"({"preset":true,"exp":20,"gain":1,"count":10})", s, stack), SessionPost::Start);
+    EXPECT_FALSE(sessionAutoLock(s, kAutoProbeExp, 80));
+    EXPECT_DOUBLE_EQ(s.exp, 20);
+}
+
+TEST(SessionModeTest, LogHeadCarriesTheModeAndTheProbe)
+{
+    SessionStart a{30, 20, 4, "M42", "20261205T213000Z", false};
+    a.mode = SessionMode::Auto;
+    SessionLog l{&a, 30.000102, nullptr, nullptr, nullptr, nullptr, "0.21.0"};
+    l.probeExp    = 5;
+    l.probeMedian = 80;
+    char out[512];
+    ASSERT_TRUE(sessionLogHead(l, out, sizeof(out)));
+    EXPECT_STREQ(out, "mode=auto\ntype=light\ntarget=M42\nexposure=30\nexposure_set=30.000102\nprobe_exposure=5\n"
+                      "probe_median=80\nexposure_locked=30\ngain=4\ncount=20\nlink=0.21.0\n");
+    SessionStart p{20, 10, 2, "", "", false};
+    p.mode = SessionMode::Preset;
+    SessionLog m{&p, 20.000146, nullptr, nullptr, nullptr, nullptr, nullptr};
+    ASSERT_TRUE(sessionLogHead(m, out, sizeof(out)));
+    EXPECT_STREQ(out, "mode=preset\ntype=light\ntarget=\nexposure=20\nexposure_set=20.000146\ngain=2\ncount=10\n");
+}
+
+TEST(SessionModeTest, DarkAdviceAfterACompleteAutoOrCustomRun)
+{
+    using S = SessionState;
+    constexpr auto A = SessionMode::Auto, C = SessionMode::Custom, P = SessionMode::Preset;
+    EXPECT_TRUE(sessionDarkAdvice(A, false, false, S::Done, 10, 10, 10, false));
+    EXPECT_TRUE(sessionDarkAdvice(C, false, false, S::Done, 20, 20, 20, false));
+    EXPECT_FALSE(sessionDarkAdvice(A, false, false, S::Done, 10, 10, 10, true));   // the master is there
+    EXPECT_FALSE(sessionDarkAdvice(P, true, false, S::Done, 10, 10, 10, false));   // a listed preset: the box before
+    EXPECT_TRUE(sessionDarkAdvice(P, false, false, S::Done, 10, 10, 10, false));   // a preset not in the list: as custom
+    EXPECT_FALSE(sessionDarkAdvice(C, false, true, S::Done, 10, 10, 10, false));   // a dark run itself
+    EXPECT_FALSE(sessionDarkAdvice(A, false, false, S::Done, 10, 7, 7, false));    // Cancel: frames kept, no advice
+    EXPECT_FALSE(sessionDarkAdvice(A, false, false, S::Stacking, 10, 10, 4, false));
+    EXPECT_FALSE(sessionDarkAdvice(A, false, false, S::Failed, 10, 10, 0, false));
+    EXPECT_FALSE(sessionDarkAdvice(C, false, false, S::Done, 0, 0, 12, false));    // a re-stack
+}
+
+TEST(SessionModeTest, StatusShowsTheProbeThenTheLockedExposureAndTheAdvice)
+{
+    char out[768];
+    SessionStatus m{SessionState::Metering, "", 0, 20, 0, 0, nullptr, "", "", 0};
+    m.mode = SessionMode::Auto;
+    ASSERT_TRUE(sessionStatusJson(m, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"({"state":"metering","mode":"auto","id":"","dir":"","exp":0,"count":20,)"), nullptr) << out;
+    EXPECT_EQ(std::strstr(out, "darkAdvice"), nullptr);
+    SessionStatus d{SessionState::Done, "213000_M42_30s_x4_n20", 30, 20, 20, 20, nullptr, "", "", 0};
+    d.mode       = SessionMode::Auto;
+    d.darkAdvice = true;
+    d.adviceGain = 4;
+    ASSERT_TRUE(sessionStatusJson(d, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"("exp":30,)"), nullptr) << out;
+    EXPECT_NE(std::strstr(out, R"("over":false,"darkAdvice":{"exp":30,"gain":4}})"), nullptr) << out;
+    EXPECT_STREQ(sessionStateName(SessionState::Metering), "metering");
+}
+
+// GET /api/cam/session's body (hw/Session getSession, char[768]) with every field at its longest, mode and darkAdvice too.
+TEST(SessionModeTest, StatusLongestBodyFits)
+{
+    const std::string id(nights::kLeafMax - 1, 'I');
+    const std::string dir(nights::kRunDirMax - 1, 'D');
+    const std::string file(nights::kRunDirMax + 15, 'F');  // hw/Session kRunFileMax - 1
+    SessionStatus s{SessionState::Stacking, id.c_str(), 12.345, kSessionCountMax, kSessionCountMax, kSessionCountMax,
+                    "stopped", file.c_str(), file.c_str(), 100.0f};
+    s.dir        = dir.c_str();
+    s.pair       = kDarkPairsMax;
+    s.pairs      = kDarkPairsMax;
+    s.gain       = kSessionGainMax;
+    s.mode       = SessionMode::Preset;
+    s.darkAdvice = true;
+    s.adviceGain = kSessionGainMax;
+    char out[768];
+    ASSERT_TRUE(sessionStatusJson(s, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"("darkAdvice":{"exp":12.345,"gain":16}})"), nullptr) << out;
+    EXPECT_LT(std::strlen(out), 700u) << std::strlen(out);  // room left for a longer error token
 }

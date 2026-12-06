@@ -18,15 +18,20 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
+#include <type_traits>
 #include <vector>
 
 #include "BridgeConfig.hpp"
 #include "core/Catalog.hpp"
 #include "core/JsonLite.hpp"
+#include "core/Objects.hpp"
+#include "core/Stars.hpp"
 #include "core/Tycho.hpp"
 #include "core/UpdateApi.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
+#include "hw/Optics.hpp"
 #include "hw/Solve.hpp"
 #include "net/Http.hpp"
 #include "net/NetView.hpp"
@@ -42,18 +47,39 @@ constexpr const char *kPath = cfg::kSolveCatalogPath;  // /sd/OAFE/CATALOG/stars
 constexpr const char *kPart = "/sd/OAFE/CATALOG/stars.bin.part";
 constexpr const char *kOld  = "/sd/OAFE/CATALOG/stars.bin.old";
 constexpr const char *kSide = "/sd/OAFE/CATALOG/stars.bin.sha256";
+constexpr const char *kIds     = "/sd/OAFE/CATALOG/stars.ids";  // core/Tycho: the Tycho ID of each stars.bin record
+constexpr const char *kIdsPart = "/sd/OAFE/CATALOG/stars.ids.part";
+constexpr const char *kObj     = cfg::kObjectsPath;  // /sd/OAFE/CATALOG/objects.bin
+constexpr const char *kObjPart = "/sd/OAFE/CATALOG/objects.bin.part";
+constexpr const char *kObjSide = "/sd/OAFE/CATALOG/objects.bin.sha256";
+
+// The files a job writes: stars.bin (with stars.ids: the build from Tycho-2; alone: an upload), stars.ids (an upload),
+// objects.bin (the build from OpenNGC or an upload).
+enum class File : uint8_t
+{
+    Stars,
+    Objects,
+    Ids,
+};
+const char *fileName(File f) { return f == File::Objects ? "objects" : f == File::Ids ? "ids" : "stars"; }
 
 // Shared state, under `lock`: what GET /api/catalog answers, the mount scan and the upload's position.
 portMUX_TYPE lock    = portMUX_INITIALIZER_UNLOCKED;
 catapi::Status st{};
 bool known           = false;  // the mount scan ran on the card now mounted
 bool upActive        = false;  // an upload is going (pieces arrive in order)
+File upFile          = File::Stars;
 uint64_t upTotal     = 0;
 uint64_t upGot       = 0;
 uint32_t lastPieceMs = 0;
 std::atomic<bool> building{false};
-// httpd task only (one handler at a time): the upload's running hash.
+// httpd task only (one handler at a time): the upload's running hash, and an objects.bin upload's record walk (PSRAM,
+// ~14 KB: every record checked as it arrives, a card-reader copy is checked again by every query).
 mbedtls_sha256_context upSha;
+objects::Scan *upScan = nullptr;
+static_assert(std::is_trivially_destructible<objects::Scan>::value, "freed without a destructor");
+// SD task only: bumped by every objects.bin swap; a query spanning several card jobs stops when it changed.
+uint32_t objGen = 0;
 
 bool uploadLive()  // under lock
 {
@@ -69,6 +95,28 @@ void setPhase(catapi::Phase p, const char *error = nullptr)
 }
 
 // ---- SD task only (the mount hook or a job) ----
+// stars.ids: a good header and size whose count is stars.bin's (`present`, `stars`); anything else is no IDs.
+void scanIds(bool present, uint32_t stars)
+{
+    bool ok        = false;
+    uint32_t count = 0;
+    struct stat sb {};
+    FILE *f = present && stat(kIds, &sb) == 0 && S_ISREG(sb.st_mode) ? std::fopen(kIds, "rb") : nullptr;
+    if (f)
+    {
+        uint8_t head[tycho::kIdsHeadBytes];
+        const size_t n = std::fread(head, 1, sizeof(head), f);
+        std::fclose(f);
+        ok = tycho::idsCheckHead(head, n, static_cast<uint64_t>(sb.st_size), count) && count == stars;
+        if (!ok)
+            blog::printf("catalog: %s does not belong to stars.bin (%lu stars)\n", kIds, static_cast<unsigned long>(stars));
+    }
+    portENTER_CRITICAL(&lock);
+    st.idsPresent = ok;
+    st.idsStars   = ok ? count : 0;
+    portEXIT_CRITICAL(&lock);
+}
+
 void scanFile()
 {
     bool present      = false;
@@ -117,6 +165,55 @@ void scanFile()
     std::memcpy(st.sha, sha, sizeof(st.sha));
     known = true;
     portEXIT_CRITICAL(&lock);
+    scanIds(present, stars);
+}
+
+// objects.bin's header and sidecar (SD task only).
+void scanObjects()
+{
+    bool present    = false;
+    uint32_t count  = 0;
+    uint64_t bytes  = 0;
+    long long mtime = 0;
+    char source[21] = "", sha[65] = "";
+    struct stat sb {};
+    FILE *f = stat(kObj, &sb) == 0 && S_ISREG(sb.st_mode) ? std::fopen(kObj, "rb") : nullptr;
+    if (f)
+    {
+        uint8_t head[objects::kHeadBytes];
+        const size_t n = std::fread(head, 1, sizeof(head), f);
+        std::fclose(f);
+        if (objects::checkHead(head, n, static_cast<uint64_t>(sb.st_size), count))
+        {
+            present = true;
+            bytes   = static_cast<uint64_t>(sb.st_size);
+            mtime   = static_cast<long long>(sb.st_mtime);
+            for (size_t i = 0; i < sizeof(source) - 1 && head[20 + i]; ++i)
+                source[i] = head[20 + i] >= 0x20 && head[20 + i] < 0x7f && head[20 + i] != '"' && head[20 + i] != '\\'
+                                ? static_cast<char>(head[20 + i])
+                                : '?';
+            char text[160];
+            FILE *g = std::fopen(kObjSide, "rb");
+            const size_t tn = g ? std::fread(text, 1, sizeof(text) - 1, g) : 0;
+            if (g)
+                std::fclose(g);
+            uint8_t h[32];
+            uint64_t size   = 0;
+            long long when  = 0;
+            if (catapi::parseSidecar(text, tn, h, size, when) && size == bytes && when == mtime)
+                catapi::shaHex(h, sha);
+        }
+        else
+            blog::printf("catalog: %s is not a good objects.bin (%ld bytes)\n", kObj, static_cast<long>(sb.st_size));
+    }
+    portENTER_CRITICAL(&lock);
+    st.objPresent = present;
+    st.objCount   = count;
+    st.objBytes   = bytes;
+    st.objTime    = mtime;
+    std::memcpy(st.objSource, source, sizeof(st.objSource));
+    std::memcpy(st.objSha, sha, sizeof(st.objSha));
+    portEXIT_CRITICAL(&lock);
 }
 
 // Card jobs (they run in the SD task).
@@ -164,22 +261,39 @@ bool dropPart(void *)
 }
 // FatFs refuses a rename onto an existing name: the old file steps aside first; the SD check at mount finishes or
 // undoes a swap a power loss cut short.
+// ponytail: stars.ids is bound to stars.bin by its count only (ceiling: a different stars.bin with the same count would
+// take the wrong IDs; every swap here removes the old one, so only a card-reader copy can do that); upgrade path:
+// stars.bin's SHA-256 in the stars.ids header. The old stars.ids goes first (it belongs to the old stars.bin; a power loss
+// leaves no IDs, never wrong ones); a build's stars.ids.part comes in after the new stars.bin, in the same job.
+struct Swap
+{
+    const uint8_t *sha;
+    bool ids;  // stars.ids.part comes with it (a build)
+};
 bool swapJob(void *c)
 {
-    const uint8_t *sha = static_cast<const uint8_t *>(c);
+    const Swap *a      = static_cast<const Swap *>(c);
+    const uint8_t *sha = a->sha;
     struct stat sb {};
+    std::remove(kIds);
     std::remove(kOld);
     const bool had = stat(kPath, &sb) == 0;
     if (had && std::rename(kPath, kOld) != 0)
+    {
+        scanFile();  // stars.ids is gone already: the status must say so
         return false;
+    }
     if (std::rename(kPart, kPath) != 0)
     {
         if (had)
             std::rename(kOld, kPath);
+        scanFile();
         return false;
     }
     std::remove(kOld);
     std::remove(kSide);
+    if (a->ids)
+        std::rename(kIdsPart, kIds);  // a failure: no IDs (Settings offers the rebuild); stars.bin is in place
     char text[160];
     size_t n = 0;
     if (stat(kPath, &sb) == 0 &&
@@ -194,6 +308,60 @@ bool swapJob(void *c)
         }
     }
     scanFile();
+    return true;
+}
+
+bool dropIdsPart(void *)
+{
+    std::remove(kIdsPart);
+    return true;
+}
+bool swapIdsJob(void *)
+{
+    std::remove(kIds);
+    const bool ok = std::rename(kIdsPart, kIds) == 0;
+    portENTER_CRITICAL(&lock);
+    const bool present   = st.present;
+    const uint32_t stars = st.stars;
+    portEXIT_CRITICAL(&lock);
+    scanIds(present, stars);
+    return ok;
+}
+bool dropObjPart(void *)
+{
+    std::remove(kObjPart);
+    return true;
+}
+// objects.bin.part in place, with its sidecar. No .old step: a power loss between the remove and the rename leaves no
+// objects.bin (a 30 s rebuild), never a mixed one. A query reading the old file stops at its next piece (objGen).
+// ponytail: no .old step for objects.bin or stars.ids (ceiling: a power loss mid-swap loses the file, a 30 s objects
+// rebuild or a stars.ids upload/rebuild); upgrade path: the stars.bin .old dance plus a core/SdCheck case each.
+bool swapObjectsJob(void *c)
+{
+    const uint8_t *sha = static_cast<const uint8_t *>(c);
+    ++objGen;
+    std::remove(kObjSide);
+    std::remove(kObj);
+    if (std::rename(kObjPart, kObj) != 0)
+    {
+        scanObjects();
+        return false;
+    }
+    struct stat sb {};
+    char text[160];
+    size_t n = 0;
+    if (stat(kObj, &sb) == 0 &&
+        (n = catapi::sidecarText(sha, static_cast<uint64_t>(sb.st_size), static_cast<long long>(sb.st_mtime), text,
+                                 sizeof(text))) > 0)
+    {
+        FILE *g = std::fopen(kObjSide, "wb");
+        if (g)
+        {
+            std::fwrite(text, 1, n, g);
+            std::fclose(g);
+        }
+    }
+    scanObjects();
     return true;
 }
 
@@ -279,24 +447,29 @@ void endUpload(const char *error)
     st.error = error;
     portEXIT_CRITICAL(&lock);
     mbedtls_sha256_free(&upSha);
+    heap_caps_free(upScan);  // trivially destructible
+    upScan = nullptr;
 }
 
 // ---- The build from Tycho-2 (its own task) ----
 // Per source file k (tyc2.dat.00..19.gz, suppl_1.dat.gz): download over HTTPS (CDS, the mirror second), gunzip on the
-// fly (ROM tinfl), parse each record (core/Tycho, as make_catalog.py), the kept stars as 12-byte records to
-// OAFE/CATALOG/tycNN.part, renamed tycNN.bin when the file is complete: the finished files are the progress record, so
+// fly (ROM tinfl), parse each record (core/Tycho, as make_catalog.py), the kept stars as 16-byte records (with the Tycho ID) to
+// OAFE/CATALOG/tidNN.part, renamed tidNN.bin when the file is complete: the finished files are the progress record, so
 // a reboot, a lost link or a busy mount resumes at the first missing one. Then stars.bin.part is assembled tile range
 // by tile range (as many stars as the PSRAM buffer holds per pass over the temp files), hashed, checked and swapped in.
 std::atomic<bool> cancelReq{false};
 std::atomic<bool> buildWanted{false};  // the user asked for a build (or a rebuild) that has not finished yet
+std::atomic<File> buildKind{File::Stars};  // which file the wanted or running build makes (one build at a time)
 std::atomic<uint8_t> doneState{0};     // 0 idle, 1 running, 2 done (doneErr) for the loop's tick
 const char *doneErr = nullptr;
 uint32_t userRetryAt = 0;  // loop task: a user build that stopped for now starts again from here
 int goodBase         = 0;  // build task: the source server that answered last
 
-void tmpName(int k, bool part, char *out, size_t cap)
+// tidNN: 16-byte records (with the Tycho ID); tycNN were the 12-byte records of builds before stars.ids: never
+// resumed (a size check alone takes them for 16-byte files one time in four), only removed.
+void tmpName(int k, bool part, char *out, size_t cap, const char *stem = "tid")
 {
-    std::snprintf(out, cap, "/sd/OAFE/CATALOG/tyc%02d.%s", k, part ? "part" : "bin");
+    std::snprintf(out, cap, "/sd/OAFE/CATALOG/%s%02d.%s", stem, k, part ? "part" : "bin");
 }
 void sourceName(int k, char *out, size_t cap)
 {
@@ -323,13 +496,15 @@ bool removeTemps(void *)
 {
     char p[48];
     for (int k = 0; k < tycho::kSources; ++k)
-    {
-        tmpName(k, false, p, sizeof(p));
-        std::remove(p);
-        tmpName(k, true, p, sizeof(p));
-        std::remove(p);
-    }
+        for (const char *stem : {"tid", "tyc"})
+        {
+            tmpName(k, false, p, sizeof(p), stem);
+            std::remove(p);
+            tmpName(k, true, p, sizeof(p), stem);
+            std::remove(p);
+        }
     std::remove(kPart);
+    std::remove(kIdsPart);
     return true;
 }
 struct RenameJob
@@ -348,6 +523,8 @@ const char *stopReason()
 {
     if (cancelReq)
         return "cancelled";
+    // Every camera job, the loops included: stepping aside also gives the build's PSRAM and internal blocks back for the
+    // RAW init (hw/Mem refusal, core/MemBudget), so a loop must not start beside a build that keeps them.
     if (session::busy())
         return "session";
     if (solve::busy() || robinfw::busy() || sd::formatting() || !sd::mounted())
@@ -357,12 +534,12 @@ const char *stopReason()
     return nullptr;
 }
 
-void publishBuild(bool assembling, int file, uint32_t found, uint64_t net, uint32_t etaS)
+void publishBuild(bool assembling, int file, uint32_t found, uint64_t net, uint32_t etaS, int files = tycho::kSources)
 {
     portENTER_CRITICAL(&lock);
     st.assembling = assembling;
     st.file       = static_cast<uint8_t>(file);
-    st.files      = tycho::kSources;
+    st.files      = static_cast<uint8_t>(files);
     st.found      = found;
     st.got        = net;
     st.etaS       = etaS;
@@ -509,7 +686,7 @@ struct SourceSink : update::Sink
     }
 };
 
-// Downloads and converts source file k into tycNN.bin. `kept` its stars; `net` the bytes downloaded.
+// Downloads and converts source file k into tidNN.bin. `kept` its stars; `net` the bytes downloaded.
 const char *buildSource(int k, int doneN, uint32_t eta, uint8_t *buf, uint8_t *out, tinfl_decompressor *inf,
                         uint8_t *dict, uint64_t netBase, uint32_t foundBase, uint32_t &kept, uint64_t &net)
 {
@@ -629,6 +806,10 @@ const char *assemble(uint8_t *buf, uint8_t *out, uint32_t &stars)
     mbedtls_sha256_init(&sha);
     mbedtls_sha256_starts(&sha, 0);
     FileJob fj{kPart, "wb", nullptr, nullptr, 0};
+    FileJob ij{kIdsPart, "wb", nullptr, nullptr, 0};  // stars.ids, the same order
+    auto *idsOut = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_SPIRAM));
+    size_t ion   = 0;
+    uint64_t idsWritten = 0;
     uint64_t written = 0;
     auto put = [&](const uint8_t *p, size_t n) {
         mbedtls_sha256_update(&sha, p, n);
@@ -636,7 +817,23 @@ const char *assemble(uint8_t *buf, uint8_t *out, uint32_t &stars)
         written += n;
         return sd::job(writeFile, &w);
     };
-    bool ok = sd::job(openFile, &fj);
+    bool ok = idsOut && sd::job(openFile, &fj) && sd::job(openFile, &ij);
+    auto stageId = [&](const uint8_t *p, size_t n) {
+        for (size_t i = 0; i < n && ok; ++i)
+        {
+            idsOut[ion++] = p[i];
+            if (ion == cfg::kCatChunk)
+            {
+                FileJob w{nullptr, nullptr, ij.f, idsOut, ion};
+                ok = sd::job(writeFile, &w);
+                idsWritten += ion;
+                ion = 0;
+            }
+        }
+    };
+    uint8_t ih[tycho::kIdsHeadBytes];
+    tycho::idsHeader(stars, ih);
+    stageId(ih, sizeof(ih));
     // Header, band table, tile starts (from the counts), in kCatChunk pieces.
     size_t on = 0;
     auto stage = [&](const uint8_t *p, size_t n) {
@@ -693,27 +890,74 @@ const char *assemble(uint8_t *buf, uint8_t *out, uint32_t &stars)
         {
             tycho::packStar(recs[i], s8);
             stage(s8, sizeof(s8));
+            const uint32_t id = recs[i].tyc;
+            const uint8_t i4[4] = {static_cast<uint8_t>(id), static_cast<uint8_t>(id >> 8), static_cast<uint8_t>(id >> 16),
+                                   static_cast<uint8_t>(id >> 24)};
+            stageId(i4, 4);
         }
         publishBuild(true, tycho::kSources, stars, 0, 0);
     }
     if (ok && on)
         ok = put(out, on);
+    if (ok && ion)
+    {
+        FileJob w{nullptr, nullptr, ij.f, idsOut, ion};
+        ok = sd::job(writeFile, &w);
+        idsWritten += ion;
+    }
     heap_caps_free(recs);
+    heap_caps_free(idsOut);
     if (fj.f && !sd::job(closeFile, &fj))
         ok = false;
+    if (ij.f && !sd::job(closeFile, &ij))
+        ok = false;
+    if (!idsOut && !err)
+        err = "memory";
     uint8_t digest[32];
     mbedtls_sha256_finish(&sha, digest);
     mbedtls_sha256_free(&sha);
     if (!err && !ok)
         err = "card";
     CatFile cf{};
-    if (!err && (!catapi::checkHead(head, sizeof(head), written, cf) || cf.stars != stars))
+    if (!err && (!catapi::checkHead(head, sizeof(head), written, cf) || cf.stars != stars ||
+                 idsWritten != tycho::kIdsHeadBytes + 4ULL * stars))
         err = "data";
-    if (!err && !sd::job(swapJob, digest))
+    Swap sw{digest, true};
+    if (!err && !sd::job(swapJob, &sw))
         err = "card";
     if (err)
+    {
         sd::job(dropPart, nullptr);
+        sd::job(dropIdsPart, nullptr);
+    }
     return err;
+}
+
+// The end of either build (its own task): the status, the loop's tick, then the task goes.
+void endBuild(const char *err)
+{
+    const bool stopForNow = err && updapi::resultOf(err) != updapi::OnlineTimer::Result::Hard;
+    setPhase(!err ? catapi::Phase::Done : stopForNow ? catapi::Phase::Waiting : catapi::Phase::Failed, err);
+    cancelReq = false;
+    doneErr   = err;
+    doneState = 2;
+    building  = false;
+    vTaskDelete(nullptr);
+}
+
+// The outbound socket for one source file (the planes fetch and firmware checks get it between files): nullptr when
+// taken (outbound::give() after the file), else why not (a stop reason, or "busy" after 30 s).
+const char *takeSlot()
+{
+    for (int tries = 0; tries < 30; ++tries)
+    {
+        if (outbound::take())
+            return nullptr;
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        if (const char *why = stopReason())
+            return why;
+    }
+    return "busy";
 }
 
 void buildTask(void *)
@@ -760,21 +1004,8 @@ void buildTask(void *)
             err = "memory";
             break;
         }
-        // The outbound socket, one file at a time: the planes fetch and firmware checks get it between files.
-        bool slot = false;
-        for (int tries = 0; tries < 30 && !(slot = outbound::take()); ++tries)
-        {
-            vTaskDelay(pdMS_TO_TICKS(1000));
-            if ((err = stopReason()) != nullptr)
-                break;
-        }
-        if (err)
+        if ((err = takeSlot()) != nullptr)
             break;
-        if (!slot)
-        {
-            err = "busy";
-            break;
-        }
         uint32_t kept = 0;
         err           = buildSource(k, doneN, eta, buf, out, inf, dict, net, found, kept, net);
         outbound::give();
@@ -797,23 +1028,204 @@ void buildTask(void *)
     heap_caps_free(out);
     heap_caps_free(inf);
     heap_caps_free(dict);
-    const bool stopForNow = err && updapi::resultOf(err) != updapi::OnlineTimer::Result::Hard;
     if (!err || std::strcmp(err, "cancelled") == 0 || std::strcmp(err, "count") == 0)
         sd::job(removeTemps, nullptr);  // done, cancelled, or the temp files do not add up: start clean next time
     blog::printf("catalog: build %s: %lu stars, %lu MB downloaded, %lu s\n", err ? err : "done", static_cast<unsigned long>(err ? found : stars),
                   static_cast<unsigned long>(net >> 20), static_cast<unsigned long>((millis() - t0) / 1000));
-    setPhase(!err ? catapi::Phase::Done : stopForNow ? catapi::Phase::Waiting : catapi::Phase::Failed, err);
-    cancelReq = false;
-    doneErr   = err;
-    doneState = 2;
-    building  = false;
-    vTaskDelete(nullptr);
+    endBuild(err);
+}
+
+// ---- The build from OpenNGC (core/Objects) ----
+// Each pinned CSV (cfg::kOpenNgcFiles) over HTTPS, one outbound socket per file; lines to records staged in kCatChunk
+// writes to objects.bin.part after a blank header, the header written last; then the whole .part read back, walked
+// (objects::Scan, every record checked) and hashed before the swap.
+// ponytail: no progress record (ceiling: a stop, e.g. a session start, repeats the ~4 MB download); upgrade path: keep
+// a per-file temp as the Tycho build does if mobile data ever matters here.
+struct ObjSink : update::Sink
+{
+    tycho::Lines lines;
+    uint8_t *out    = nullptr;  // kCatChunk staging
+    size_t outN     = 0;
+    FILE *f         = nullptr;
+    uint32_t count  = 0;
+    uint64_t bytes  = 0;  // records written or staged
+    uint64_t net    = 0;
+    uint64_t netBase = 0;
+    int file        = 0;
+    const char *err = nullptr;
+
+    const char *flushOut()
+    {
+        if (!outN)
+            return nullptr;
+        FileJob w{nullptr, nullptr, f, out, outN};
+        outN = 0;
+        return sd::job(writeFile, &w) ? nullptr : "card";
+    }
+    static void onLine(void *ctx, const char *l, size_t n)
+    {
+        auto *s = static_cast<ObjSink *>(ctx);
+        objects::Obj o;
+        uint8_t r[255];
+        if (s->err || !objects::parseRow(l, n, o))
+            return;
+        const size_t k = objects::packRec(o, r);
+        if (s->outN + k > cfg::kCatChunk && (s->err = s->flushOut()) != nullptr)
+            return;
+        std::memcpy(s->out + s->outN, r, k);
+        s->outN += k;
+        s->bytes += k;
+        ++s->count;
+    }
+    const char *size(uint64_t) override { return nullptr; }
+    const char *data(const uint8_t *p, size_t n) override
+    {
+        if (const char *why = stopReason())
+            return why;
+        net += n;
+        lines.feed(p, n, onLine, this);
+        publishBuild(false, file, count, netBase + net, 0, kFiles);
+        return err;
+    }
+    static constexpr int kFiles = sizeof(cfg::kOpenNgcFiles) / sizeof(cfg::kOpenNgcFiles[0]);
+};
+
+struct HeadJob
+{
+    FILE *f;
+    const uint8_t *head;
+};
+bool writeHeadJob(void *c)
+{
+    auto *j = static_cast<HeadJob *>(c);
+    return std::fseek(j->f, 0, SEEK_SET) == 0 && std::fwrite(j->head, 1, objects::kHeadBytes, j->f) == objects::kHeadBytes;
+}
+
+// objects.bin.part read back: its header against `bytes`, every record walked, the SHA-256 of the whole file.
+const char *verifyObjects(uint8_t *buf, uint64_t bytes, uint8_t digest[32])
+{
+    void *m = heap_caps_malloc(sizeof(objects::Scan), MALLOC_CAP_SPIRAM);
+    if (!m)
+        return "memory";
+    auto *scan = new (m) objects::Scan("", 0);
+    mbedtls_sha256_context sha;
+    mbedtls_sha256_init(&sha);
+    mbedtls_sha256_starts(&sha, 0);
+    FileJob fj{kObjPart, "rb", nullptr, nullptr, 0};
+    const char *err = sd::job(openFile, &fj) ? nullptr : "card";
+    uint64_t at     = 0;
+    uint32_t count  = 0;
+    while (!err)
+    {
+        FileJob r{nullptr, nullptr, fj.f, buf, cfg::kCatChunk};
+        if (!sd::job(readFile, &r))
+            err = "card";
+        else if (r.n == 0)
+            break;
+        else
+        {
+            mbedtls_sha256_update(&sha, buf, r.n);
+            const size_t skip = at == 0 ? objects::kHeadBytes : 0;
+            if ((at == 0 && !objects::checkHead(buf, r.n, bytes, count)) || !scan->feed(buf + skip, r.n - skip))
+                err = "data";
+            at += r.n;
+        }
+    }
+    if (fj.f)
+        sd::job(closeFile, &fj);
+    if (!err && (at != bytes || !scan->finish(count)))
+        err = "data";
+    mbedtls_sha256_finish(&sha, digest);
+    mbedtls_sha256_free(&sha);
+    heap_caps_free(m);
+    return err;
+}
+
+const char *buildObjects(uint8_t *buf, uint8_t *out, uint32_t &count, uint64_t &net)
+{
+    ObjSink s;
+    s.out = out;
+    FileJob fj{kObjPart, "wb", nullptr, nullptr, 0};
+    if (!sd::job(openFile, &fj))
+        return "card";
+    s.f = fj.f;
+    uint8_t head[objects::kHeadBytes] = {};
+    std::memcpy(out, head, sizeof(head));  // a blank header; the real one goes in last
+    s.outN          = sizeof(head);
+    const char *err = nullptr;
+    for (int k = 0; !err && k < ObjSink::kFiles; ++k)
+    {
+        if ((err = stopReason()) != nullptr)
+            break;
+        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < cfg::kTlsMinInternal)
+        {
+            tlsmem::log("catalog: too little for HTTPS");
+            err = "memory";
+            break;
+        }
+        if ((err = takeSlot()) != nullptr)
+            break;
+        s.file = k;
+        s.netBase += s.net;
+        s.net = 0;
+        err   = update::fetchUrl(cfg::kOpenNgcFiles[k], buf, cfg::kCatChunk, s, "catalog");
+        outbound::give();
+        if (err && std::strcmp(err, "github") == 0)
+            err = "server";  // another HTTP status
+        if (!err)
+        {
+            s.lines.flush(ObjSink::onLine, &s);
+            err = s.err;
+        }
+        blog::printf("catalog: %s: %s, %lu objects so far\n", cfg::kOpenNgcFiles[k], err ? err : "done",
+                     static_cast<unsigned long>(s.count));
+    }
+    if (!err)
+        err = s.flushOut();
+    if (!err)
+    {
+        objects::header(s.count, static_cast<uint32_t>(objects::kHeadBytes + s.bytes), head);
+        HeadJob hj{fj.f, head};
+        if (!sd::job(writeHeadJob, &hj))
+            err = "card";
+    }
+    if (fj.f && !sd::job(closeFile, &fj) && !err)
+        err = "card";
+    if (!err && s.count < cfg::kObjMinCount)
+        err = "count";  // far fewer rows than OpenNGC holds: a file was cut
+    uint8_t digest[32];
+    if (!err)
+        err = verifyObjects(buf, objects::kHeadBytes + s.bytes, digest);
+    if (!err && !sd::job(swapObjectsJob, digest))
+        err = "card";
+    if (err)
+        sd::job(dropObjPart, nullptr);
+    count = s.count;
+    net   = s.netBase + s.net;
+    return err;
+}
+
+void objectsTask(void *)
+{
+    const uint32_t t0 = millis();
+    auto *buf         = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_INTERNAL));
+    auto *out         = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_INTERNAL));
+    uint32_t count    = 0;
+    uint64_t net      = 0;
+    const char *err   = buf && out ? buildObjects(buf, out, count, net) : "memory";
+    heap_caps_free(buf);
+    heap_caps_free(out);
+    blog::printf("catalog: objects build %s: %lu objects, %lu KB downloaded, %lu s\n", err ? err : "done",
+                 static_cast<unsigned long>(count), static_cast<unsigned long>(net >> 10),
+                 static_cast<unsigned long>((millis() - t0) / 1000));
+    endBuild(err);
 }
 
 // nullptr = the build task runs; else why it cannot start now.
-const char *startBuild()
+const char *startBuild(File kind)
 {
-    if (const char *e = catapi::startVerdict(gate(true), true, static_cast<uint64_t>(cfg::kCatBuildSpaceMB) << 20))
+    const uint32_t spaceMB = kind == File::Objects ? cfg::kObjBuildSpaceMB : cfg::kCatBuildSpaceMB;
+    if (const char *e = catapi::startVerdict(gate(true), true, static_cast<uint64_t>(spaceMB) << 20))
         return e;
     if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < cfg::kTlsMinInternal)
     {
@@ -824,16 +1236,21 @@ const char *startBuild()
     if (!building.compare_exchange_strong(expected, true))
         return "busy";
     cancelReq = false;
+    buildKind = kind;
     portENTER_CRITICAL(&lock);
+    st.what    = fileName(kind);
     st.phase   = catapi::Phase::Build;
     st.error   = nullptr;
     st.got     = 0;
     st.total   = 0;
     st.etaS    = 0;
+    st.file    = 0;
+    st.found   = 0;
     portEXIT_CRITICAL(&lock);
     doneState = 1;
-    // 6 KB more than the firmware download: TLS plus the build's frames (sort, lambdas).
-    if (xTaskCreatePinnedToCore(buildTask, "oafe_cat", cfg::kGhStackBytes + 6144, nullptr, 1, nullptr, 0) != pdPASS)
+    // 6 KB more than the firmware download: TLS plus the build's frames (sort, lambdas, the line buffer).
+    if (xTaskCreatePinnedToCore(kind == File::Objects ? objectsTask : buildTask, "oafe_cat", cfg::kGhStackBytes + 6144,
+                                nullptr, 1, nullptr, 0) != pdPASS)
     {
         building  = false;
         doneState = 0;
@@ -863,6 +1280,7 @@ bool uploading()
 void onMount()
 {
     scanFile();
+    scanObjects();
 }
 
 void onUnmount()
@@ -871,6 +1289,10 @@ void onUnmount()
     st.card    = false;
     st.present = false;
     st.sha[0]  = '\0';
+    st.objPresent = false;
+    st.objSha[0]  = '\0';
+    st.idsPresent = false;
+    st.idsStars   = 0;
     known      = false;
     portEXIT_CRITICAL(&lock);
 }
@@ -892,7 +1314,7 @@ void tick(uint32_t nowMs, bool online)
         return;
     if (buildWanted && online && static_cast<int32_t>(nowMs - userRetryAt) >= 0)
     {
-        if (const char *e = startBuild())  // the user's build waits for its chance
+        if (const char *e = startBuild(buildKind))  // the user's build waits for its chance
         {
             userRetryAt = nowMs + (updapi::resultOf(e) == R::Busy ? cfg::kCatBusyMs : cfg::kCatRetryMs);
             setPhase(catapi::Phase::Waiting, e);
@@ -923,40 +1345,202 @@ const char *statusBody(char *out, size_t cap)
     return catapi::statusJson(s, cfg::kCatPieceBytes, out, cap) ? "200 OK" : nullptr;
 }
 
+namespace
+{
+// GET /api/objects's card jobs: objects.bin opened and its header checked, then one piece per job; a swap between two
+// jobs (objGen) ends the read ("busy") before the old file's clusters are read.
+struct ObjRead
+{
+    FILE *f;
+    uint32_t gen;
+    uint32_t count;
+    uint8_t *buf;
+    size_t n;  // in: the buffer's size; out: bytes read
+    bool stale;
+};
+bool objOpenJob(void *c)
+{
+    auto *j = static_cast<ObjRead *>(c);
+    struct stat sb {};
+    if (stat(kObj, &sb) != 0 || !S_ISREG(sb.st_mode) || (j->f = std::fopen(kObj, "rb")) == nullptr)
+        return false;
+    uint8_t head[objects::kHeadBytes];
+    const size_t n = std::fread(head, 1, sizeof(head), j->f);
+    if (!objects::checkHead(head, n, static_cast<uint64_t>(sb.st_size), j->count))
+    {
+        std::fclose(j->f);
+        j->f = nullptr;
+        return false;
+    }
+    j->gen = objGen;
+    return true;
+}
+bool objReadJob(void *c)
+{
+    auto *j  = static_cast<ObjRead *>(c);
+    j->stale = j->gen != objGen;
+    if (j->stale)
+        return false;
+    j->n = std::fread(j->buf, 1, j->n, j->f);
+    return !std::ferror(j->f);
+}
+bool objCloseJob(void *c)
+{
+    std::fclose(static_cast<ObjRead *>(c)->f);
+    return true;
+}
+}  // namespace
+
+const char *queryObjects(const char *q, int limit, char *out, size_t cap)
+{
+    void *m   = heap_caps_malloc(sizeof(objects::Scan), MALLOC_CAP_SPIRAM);
+    auto *buf = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_SPIRAM));
+    if (!m || !buf)
+    {
+        heap_caps_free(m);
+        heap_caps_free(buf);
+        return "lowmem";
+    }
+    auto *scan      = new (m) objects::Scan(q, limit);
+    ObjRead r{nullptr, 0, 0, buf, 0, false};
+    const char *err = sd::job(objOpenJob, &r) ? nullptr : "noobjects";
+    while (!err)
+    {
+        r.n = cfg::kCatChunk;
+        if (!sd::job(objReadJob, &r))
+            err = r.stale ? "busy" : "card";
+        else if (r.n == 0)
+            break;
+        else if (!scan->feed(buf, r.n))
+            err = "catalog";
+    }
+    if (r.f)
+        sd::job(objCloseJob, &r);
+    if (!err && !scan->finish(r.count))
+        err = "catalog";
+    if (!err && !scan->json(out, cap))
+        err = "size";
+    heap_caps_free(m);
+    heap_caps_free(buf);
+    return err;
+}
+
+namespace
+{
+// GET /api/stars's card work, one SD job: the cone from stars.bin (core/Stars through a FILE port), then the IDs from
+// stars.ids when it belongs to that stars.bin. One job, so a swap (also one job) never falls between the two files.
+// ponytail: one job (ceiling: r is capped at the active preset's field diagonal, stars::coneCap, about 1.3 deg for an
+// eyepiece and a few tiles; with no optics 5 deg, ~70 tiles, plus up to 300 four-byte ID reads; not measured on the
+// bench); upgrade path: a job per tile with a swap generation check, as queryObjects does.
+struct FilePort
+{
+    FILE *f;
+};
+bool portRead(void *ctx, uint64_t off, uint8_t *buf, size_t n)
+{
+    FILE *f = static_cast<FilePort *>(ctx)->f;
+    return off <= 0x7fffffffULL && std::fseek(f, static_cast<long>(off), SEEK_SET) == 0 && std::fread(buf, 1, n, f) == n;
+}
+struct StarsJob
+{
+    stars::Cone *c;
+    RaDec centre;
+    double r;
+    const char *err;
+    bool ids;
+};
+bool starsJob(void *p)
+{
+    auto *j = static_cast<StarsJob *>(p);
+    j->ids  = false;
+    struct stat sb {};
+    FILE *f = stat(kPath, &sb) == 0 && S_ISREG(sb.st_mode) ? std::fopen(kPath, "rb") : nullptr;
+    if (!f)
+    {
+        j->err = "nocatalog";
+        return false;
+    }
+    FilePort fp{f};
+    j->err = stars::search(*j->c, portRead, &fp, static_cast<uint64_t>(sb.st_size), j->centre, j->r);
+    std::fclose(f);
+    if (j->err)
+        return false;
+    struct stat si {};
+    FILE *g = stat(kIds, &si) == 0 && S_ISREG(si.st_mode) ? std::fopen(kIds, "rb") : nullptr;
+    if (g)
+    {
+        FilePort gp{g};
+        j->ids = stars::readIds(*j->c, portRead, &gp, static_cast<uint64_t>(si.st_size), j->c->fileStars);
+        std::fclose(g);
+    }
+    return true;
+}
+}  // namespace
+
+const char *queryStars(double ra, double dec, double r, char *out, size_t cap)
+{
+    void *m = heap_caps_malloc(sizeof(stars::Cone), MALLOC_CAP_SPIRAM);
+    if (!m)
+        return "lowmem";
+    auto *c = new (m) stars::Cone();
+    r = std::min(r, stars::coneCap(optics::scale()));  // the active preset's field (finder included): a short SD job
+    StarsJob j{c, {ra, dec}, r, nullptr, false};
+    const char *err = sd::job(starsJob, &j) ? nullptr : (j.err ? j.err : "card");
+    if (!err)
+    {
+        size_t n                       = 0;
+        const stars::ProperName *names = stars::properNames(n);
+        stars::matchNames(*c, names, n, {ra, dec}, r);
+        if (!stars::json(*c, {ra, dec}, r, j.ids, names, out, cap))
+            err = "size";
+    }
+    heap_caps_free(m);  // trivially destructible
+    return err;
+}
+
 esp_err_t getCatalog(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    char body[512];
+    char body[catapi::kStatusMax];
     return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
 esp_err_t postCatalog(httpd_req_t *req)
 {
-    char body[64];
+    char body[96];
     const int n = http::readPost(req, body, sizeof(body));
     if (n < 0)
         return ESP_FAIL;
-    bool build = false, cancel = false, foundB = false, foundC = false;
+    bool build = false, cancel = false, foundB = false, foundC = false, foundF = false;
+    char fname[12] = "stars";
     if (!jsonFlatBool(body, static_cast<size_t>(n), "build", build, foundB) ||
-        !jsonFlatBool(body, static_cast<size_t>(n), "cancel", cancel, foundC) || foundB == foundC || !(build || cancel))
+        !jsonFlatBool(body, static_cast<size_t>(n), "cancel", cancel, foundC) || foundB == foundC || !(build || cancel) ||
+        !jsonFlatString(body, static_cast<size_t>(n), "file", fname, sizeof(fname), foundF) ||
+        (foundF && std::strcmp(fname, "stars") != 0 && std::strcmp(fname, "objects") != 0))
         return replyCode(req, "invalid");
-    if (cancel)
+    const File kind = foundF && std::strcmp(fname, "objects") == 0 ? File::Objects : File::Stars;  // no "file": stars
+    if (cancel)  // whichever build runs or waits ("file" is not needed)
     {
-        buildWanted = false;
+        const bool wanted = buildWanted;
+        buildWanted       = false;
         if (building)
             cancelReq = true;  // the task removes its temp files as it ends
         else
         {
-            if (sd::mounted())  // never wait behind a format in the httpd task
-                sd::job(removeTemps, nullptr);  // a build that waits: its finished files go too
+            if (sd::mounted())  // never wait behind a format in the httpd task; a stars build's finished files go too
+                sd::job(wanted && buildKind == File::Objects ? dropObjPart : removeTemps, nullptr);
             setPhase(catapi::Phase::Idle);
         }
         return http::sendJson(req, "200 OK", "{\"ok\":true}");
     }
-    if (building)
-        return replyCode(req, "busy");
-    const char *e = startBuild();
+    if (building || (buildWanted && buildKind != kind))
+        return replyCode(req, "busy");  // one build at a time: cancel the other first
+    buildKind = kind;
+    portENTER_CRITICAL(&lock);
+    st.what = fileName(kind);  // a build that waits reports its own file
+    portEXIT_CRITICAL(&lock);
+    const char *e = startBuild(kind);
     if (e && updapi::resultOf(e) == updapi::OnlineTimer::Result::Hard)
         return replyCode(req, e);  // no card, no room, no memory: nothing to wait for
     buildWanted = true;            // started, or it starts once the mount is quiet, the session ends, the hotspot is back
@@ -974,16 +1558,23 @@ esp_err_t postUpload(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, true))
         return refuse(req, "origin");
-    char query[96];
+    char query[128], fname[12] = "stars";
     uint64_t offset = 0, total = 0;
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK || !queryNumber(query, "offset", offset) ||
         !queryNumber(query, "total", total))
         return refuse(req, "invalid");
+    const esp_err_t fq = httpd_query_key_value(query, "file", fname, sizeof(fname));
+    if ((fq != ESP_OK && fq != ESP_ERR_NOT_FOUND) ||
+        (std::strcmp(fname, "stars") != 0 && std::strcmp(fname, "objects") != 0 && std::strcmp(fname, "ids") != 0))
+        return refuse(req, "invalid");
+    const File file  = std::strcmp(fname, "objects") == 0 ? File::Objects : std::strcmp(fname, "ids") == 0 ? File::Ids : File::Stars;
+    const char *part = file == File::Objects ? kObjPart : file == File::Ids ? kIdsPart : kPart;
+    bool (*drop)(void *) = file == File::Objects ? dropObjPart : file == File::Ids ? dropIdsPart : dropPart;
     const size_t len = req->content_len;
     portENTER_CRITICAL(&lock);
-    const bool live      = uploadLive();
-    const uint64_t aTot  = upTotal;
-    const uint64_t aGot  = upGot;
+    const bool live     = uploadLive() && upFile == file;  // a piece of another file than the one going: start over
+    const uint64_t aTot = upTotal;
+    const uint64_t aGot = upGot;
     portEXIT_CRITICAL(&lock);
     const catapi::Piece pv = catapi::pieceVerdict(offset, len, total, live, aTot, aGot, cfg::kCatPieceBytes, cfg::kCatMaxBytes);
     if (pv == catapi::Piece::Bad)
@@ -999,27 +1590,43 @@ esp_err_t postUpload(httpd_req_t *req)
         return refuse(req, "memory");
     if (start)
     {
+        // Everything the new upload needs first: a refusal here leaves the earlier upload as it was.
+        void *m = file == File::Objects ? heap_caps_malloc(sizeof(objects::Scan), MALLOC_CAP_SPIRAM) : nullptr;
+        if (file == File::Objects && !m)
+        {
+            heap_caps_free(buf);
+            return refuse(req, "memory");
+        }
         portENTER_CRITICAL(&lock);
         const bool was = upActive;
         portEXIT_CRITICAL(&lock);
         if (was)
             mbedtls_sha256_free(&upSha);  // the earlier upload is dropped
+        heap_caps_free(upScan);
+        upScan = m ? new (m) objects::Scan("", 0) : nullptr;
         mbedtls_sha256_init(&upSha);
         mbedtls_sha256_starts(&upSha, 0);
         portENTER_CRITICAL(&lock);
         upActive     = true;
+        upFile       = file;
         upTotal      = total;
         upGot        = 0;
         lastPieceMs  = millis();
+        st.what      = fileName(file);
         st.phase     = catapi::Phase::Upload;
         st.error     = nullptr;
         st.got       = 0;
         st.total     = total;
         portEXIT_CRITICAL(&lock);
     }
-    FileJob fj{kPart, start ? "wb" : "ab", nullptr, nullptr, 0};
+    portENTER_CRITICAL(&lock);
+    const uint64_t before = upGot;  // the file offset this piece starts at
+    portEXIT_CRITICAL(&lock);
+    static uint32_t upCount = 0;  // objects.bin: the header's object count (httpd task only)
+    FileJob fj{part, start ? "wb" : "ab", nullptr, nullptr, 0};
     const char *err = sd::job(openFile, &fj) ? nullptr : "card";
     uint8_t head[kCatHeaderBytes];
+    bool headChecked = !start;  // the first piece must reach the header check (pieceVerdict needs >= 64 bytes)
     size_t done = 0;
     while (!err && done < len)
     {
@@ -1036,7 +1643,33 @@ esp_err_t postUpload(httpd_req_t *req)
             for (size_t i = 0; i < k && done + i < kCatHeaderBytes; ++i)
                 head[done + i] = buf[i];
             CatFile cf{};
-            if (done + k >= kCatHeaderBytes && !catapi::checkHead(head, sizeof(head), total, cf))
+            uint32_t idStars = 0;
+            if (done + k >= kCatHeaderBytes)
+            {
+                headChecked = true;
+                if (file == File::Ids)
+                {
+                    portENTER_CRITICAL(&lock);
+                    const bool have      = st.present;
+                    const uint32_t stars = st.stars;
+                    portEXIT_CRITICAL(&lock);
+                    if (!tycho::idsCheckHead(head, sizeof(head), total, idStars))
+                        err = "type";
+                    else if (!have || idStars != stars)
+                        err = "count";  // not the stars.ids of the stars.bin on the card (409)
+                }
+                else if (!(file == File::Objects ? objects::checkHead(head, sizeof(head), total, upCount)
+                                                 : catapi::checkHead(head, sizeof(head), total, cf)))
+                    err = "type";
+            }
+        }
+        if (!err && file == File::Objects)
+        {
+            const uint64_t at  = before + done;  // the records start after the header
+            const size_t skip  = at < objects::kHeadBytes ? static_cast<size_t>(objects::kHeadBytes - at) : 0;
+            if (!upScan)
+                err = "offset";  // never: an objects upload always has its walk (start over)
+            else if (skip < k && !upScan->feed(buf + skip, k - skip))
                 err = "type";
         }
         FileJob w{nullptr, nullptr, fj.f, buf, k};
@@ -1051,9 +1684,16 @@ esp_err_t postUpload(httpd_req_t *req)
     if (fj.f && !sd::job(closeFile, &fj) && !err)
         err = "card";
     heap_caps_free(buf);
+    if (!err && !headChecked)
+        err = "type";  // never with pieceVerdict's 64-byte first piece; a header-only file is refused, not kept
+    portENTER_CRITICAL(&lock);
+    const bool last = !err && before + len == upTotal;
+    portEXIT_CRITICAL(&lock);
+    if (last && file == File::Objects && (!upScan || !upScan->finish(upCount)))
+        err = "type";  // the records do not add up to the header
     if (err)
     {
-        sd::job(dropPart, nullptr);
+        sd::job(drop, nullptr);
         endUpload(std::strcmp(err, "recv") == 0 ? "stopped" : err);
         if (std::strcmp(err, "recv") == 0)
             return ESP_FAIL;  // the phone went away mid-piece: nobody to reply to
@@ -1063,7 +1703,6 @@ esp_err_t postUpload(httpd_req_t *req)
     upGot += len;
     lastPieceMs   = millis();
     st.got        = upGot;
-    const bool last = upGot == upTotal;
     const uint64_t gotNow = upGot;
     portEXIT_CRITICAL(&lock);
     char body[80];
@@ -1074,13 +1713,33 @@ esp_err_t postUpload(httpd_req_t *req)
     }
     uint8_t sha[32];
     mbedtls_sha256_finish(&upSha, sha);
-    if (!sd::job(swapJob, sha))
+    Swap sw{sha, false};  // an uploaded stars.bin: the old stars.ids goes (upload its own after it)
+    if (!sd::job(file == File::Objects ? swapObjectsJob : file == File::Ids ? swapIdsJob : swapJob,
+                 file == File::Objects ? static_cast<void *>(sha) : static_cast<void *>(&sw)))
     {
-        sd::job(dropPart, nullptr);
+        sd::job(drop, nullptr);
         endUpload("card");
         return replyCode(req, "card");
     }
     endUpload(nullptr);
+    if (file == File::Ids)
+    {
+        portENTER_CRITICAL(&lock);
+        const bool ok        = st.idsPresent;
+        const uint32_t stars = st.idsStars;
+        portEXIT_CRITICAL(&lock);
+        blog::printf("catalog: stars.ids upload of %lu bytes in place (%s)\n", static_cast<unsigned long>(gotNow),
+                     ok ? "matches stars.bin" : "does not match stars.bin");
+        std::snprintf(body, sizeof(body), "{\"ok\":true,\"done\":true,\"ids\":%lu}", static_cast<unsigned long>(stars));
+        return http::sendJson(req, "200 OK", body);
+    }
+    if (file == File::Objects)
+    {
+        blog::printf("catalog: objects.bin upload of %lu bytes in place, %lu objects\n",
+                     static_cast<unsigned long>(gotNow), static_cast<unsigned long>(upCount));
+        std::snprintf(body, sizeof(body), "{\"ok\":true,\"done\":true,\"objects\":%lu}", static_cast<unsigned long>(upCount));
+        return http::sendJson(req, "200 OK", body);
+    }
     portENTER_CRITICAL(&lock);
     const uint32_t stars = st.stars;
     portEXIT_CRITICAL(&lock);

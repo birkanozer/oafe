@@ -8,12 +8,13 @@
 // this page stops reading their status (a phone that locks), and hiding the page (lock, app switch, close) stops them at once; another page of the app does not.
 import { t, getLang, errText } from "./text.js";
 import { link, send } from "./lx.js";
-import { $, S, L, on, emit, el, fillGrid, fmtDeg, getJson, postJson, stopMark, stopped, lockText } from "./ui.js";
+import { $, S, L, on, emit, el, fillGrid, fmtDeg, getJson, postJson, stopMark, stopped, lockText, sleep } from "./ui.js";
 import { wantPush } from "./push.js";
 import * as A from "./astro.js";
 import { BODIES, position, rank } from "./align.js";
 import { MS_REPLY, setTarget } from "./point.js";
 import { getOptics, useMeasured, presetName, post as postOptics } from "./optics.js";
+import { utcNow } from "./cam.js";
 import { adjustSub } from "./adjust.js";
 import { confirmSite } from "./setup.js";
 
@@ -30,8 +31,6 @@ let testMsg = "";
 let msg = ""; // the card's own line (a refusal, a check, the optics switch) when no run message stands
 let readyKey = "", idleTimer = 0;
 const busy = () => !!st && ["exposing", "solving", "moving"].includes(st.state);
-const utcNow = () => new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const amin = (v) => (v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "′";
 const total = (a, z) => Math.hypot(a, z).toFixed(1) + "′";
 const sgn = (m) => (m >= 0 ? "+" : "−") + (Math.abs(m) / 60).toFixed(2) + "°";
@@ -217,7 +216,8 @@ function render() {
     : job === "run" ? t("alRunning") : "";
   for (const id of ["slvExp", "slvGain", "alAfRange", "alAfStep"]) $(id).placeholder = t("auto");
   // The measured scale differs from the optics' by 1-30 % (more: likely solved with other optics): offer to correct
-  // the camera lens setting with it.
+  // the camera lens setting with it. The Link's guide calibration uses the same 30 % (core/Optics kOpticsScaleOfferMax):
+  // keep them in step.
   const o = getOptics(), dev = st && st.ra && o ? Math.abs(st.scale / o.scale - 1) : 0;
   $("slvUseScale").hidden = b || o?.mode !== "afocal" || !(dev > 0.01 && dev < 0.3);
   $("slvUseScale").textContent = st && st.scale ? t("optUseMeasured", st.scale.toFixed(3)) : "";

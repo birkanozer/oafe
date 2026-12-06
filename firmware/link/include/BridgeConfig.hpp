@@ -68,6 +68,8 @@ constexpr uint32_t kCamFrameMs        = 2000;      // a viewer that has not take
 constexpr uint32_t kCamRequestMs      = 1000;      // a live view connection must send its request head within this
 constexpr uint8_t kCamCaptureDrop     = 3;         // frames dropped after the switch to full size, before the capture frame
 constexpr uint32_t kCamIdlePollMs     = 50;        // live view task's poll for a new viewer / request while it streams nothing
+constexpr uint32_t kCamLiveClaimMs    = 15000;     // a live view request refused while a RAW run held the camera claims it
+                                                   // this long: the finder's automatic guide loop steps aside (cam::liveHeld)
 
 // ---- Autofocus (hw/Autofocus, core/Autofocus) ----
 constexpr int kAfCrop             = 256;    // square centre crop (pixels of the live view frame) searched for the star
@@ -114,6 +116,14 @@ constexpr double kGuideLoopExp     = 2.0;     // standalone loop exposure (s) an
 constexpr int kGuideLoopGain       = 16;
 constexpr double kGuideExpMin      = 0.1;     // standalone loop exposure range, s
 constexpr double kGuideExpMax      = 10;
+// Automatic guiding (core/Guide GuideAuto): after a move it resumes once the mount tracks and this long has passed
+// (the settle time, a user setting in seconds). Default 5 s: kPolarSettleMs (2 s) is the vibration allowance after a
+// slew, but a GoTo shows in :XU# one poll late (kXuPollMs, main.cpp), which is why kUpdateQuietMs calls the mount quiet
+// only after 5 s; 5 s covers both. At least 2 s (one poll late plus a reply), at most 2 min.
+constexpr uint8_t kGuideAutoSettleS    = 5;
+constexpr uint8_t kGuideAutoSettleMinS = 2;
+constexpr uint8_t kGuideAutoSettleMaxS = 120;
+constexpr uint32_t kGuideAutoTickMs    = 200;    // the guide task looks at the automatic guiding at least this often
 // Polar correction from the guide log's DEC drift (opt-in "polarFix", core/Guide drift*): a fit over each window, a
 // nudge of ALT/AZ between frames when the drift says the axis is off by at least kGuideDriftMinArcmin (and the slope
 // stands kGuideDriftSigmas standard errors clear of zero), each nudge at most kGuideNudgeMaxArcmin, all nudges of a
@@ -202,6 +212,33 @@ constexpr uint32_t kAlignHomeMs   = 180000;  // a Go home must end within this
 // A run started with "lease":true (solve, autofocus) ends when no GET of its status came for this long: a phone that
 // locks or leaves the page stops watching, so its run stops (core/Lease).
 constexpr uint32_t kRunLeaseMs = 15000;
+
+// ---- Framing (v0.21: hw/Frame, core/Frame; Centre on target and the nudges run in hw/Solve's task) ----
+// The Frame loop: short RAW exposures, each a 639x480 stretched preview JPEG (the 4x4 binned luminance).
+constexpr double kFrameExpMin      = 0.05;  // s
+constexpr double kFrameExpMax      = 10;
+constexpr double kFrameExpDefault  = 2;     // a start POST without "exp" / "gain"
+constexpr int kFrameGainDefault    = 8;
+// Quality 60: a sparse field's automatic stretch spreads the background noise over the whole grey range, the worst case
+// for JPEG (the core test's fixture: ~150 KB at 60, ~193 KB at 80); a star field with a bright background is far smaller.
+constexpr int kFrameJpegQuality    = 60;
+constexpr size_t kFrameJpegCap     = 192 * 1024;  // per preview buffer (two, PSRAM, only while the loop runs); larger: skipped
+// Centre on target: solve, compare with the target, move, at most kCentreRounds moves until within kCentreTolArcmin; a
+// correction over kCentreMaxDeg is refused ("far": a wrong target or match, never a blind slew).
+constexpr double kCentreTolArcmin  = 1;
+constexpr int kCentreRounds        = 3;
+constexpr double kCentreMaxDeg     = 3;
+// The nudge: :XCM<axis>,+-kNudgeArcsec,0# (Guide rate). 5" is the Drive's smallest angle size (core/AngleMove kAngleTable,
+// ~39 RA / ~44 DEC fine microsteps); :XCM's floor of 1" is ~8 fine microsteps (~1/32 full step, below what a microstepped
+// motor places repeatably) and a guide pulse's (kGuideMinPulseMs at 0.5x sidereal) 0.15" is about one microstep, timed
+// by the Robin's loop, dropped during a fine move and given no DEC backlash take-up by the Drive. kNudgeMinMs between two.
+constexpr int kNudgeArcsec         = 5;
+constexpr uint32_t kNudgeMinMs     = 250;
+constexpr uint32_t kKeepSolveMs    = 300000;  // Keep centred: a solve of the frame's own stars this often (slow drift)
+// The page marks the target of its GoTo (Sun, Moon, planet, typed position): the mark counts for a GoTo end whose target
+// (:Gr/:Gd) is within kMarkTolArcmin of it, up to kMarkMaxMs after it came.
+constexpr double kMarkTolArcmin    = 1;
+constexpr uint32_t kMarkMaxMs      = 600000;
 
 // ---- microSD (SDMMC 1-bit; pins from the board file) ----
 constexpr int kSdCmdPin            = OAFE_SD_CMD_PIN;
@@ -306,13 +343,23 @@ constexpr uint32_t kUpdateBusyMs  = 30000;              // the outbound slot or 
 constexpr const char *kTychoBases[] = {"https://cdsarc.cds.unistra.fr/ftp/I/259/",
                                        "https://vizier.cfa.harvard.edu/ftp/cats/I/259/"};
 constexpr size_t kCatBuildBufBytes  = 3u << 20;  // PSRAM for one tile range while stars.bin is assembled (halved if short)
-constexpr uint32_t kCatBuildSpaceMB = 48;        // free card space a build needs: 24 MB of temp files + the new stars.bin
+constexpr uint32_t kCatBuildSpaceMB = 64;        // free card space a build needs: 32 MB of temp files + the new stars.bin (16 MB) and stars.ids (8 MB)
 constexpr uint64_t kCatMaxBytes        = 64ULL << 20;        // bigger uploads are refused ("size")
 constexpr size_t kCatPieceBytes        = 65536;   // one upload request: the httpd task (WebSocket STOPs) waits at most this long
 constexpr size_t kCatChunk             = 8192;    // card write and download read size (internal RAM, per request or job)
 constexpr uint32_t kCatUploadIdleMs    = 30000;   // an upload with no piece this long no longer counts as busy (the phone left)
 constexpr uint32_t kCatRetryMs         = 600000;  // a build that failed (no route, server error) is tried again after this
 constexpr uint32_t kCatBusyMs          = 30000;   // a build waiting for a quiet mount, no session or solve, the outbound slot
+// The object catalog (hw/Catalog, core/Objects): OAFE/CATALOG/objects.bin built on the user's Link from OpenNGC (Mattia
+// Verga, CC BY-SA 4.0), never shipped. The pinned release (core/Objects kSource, tools/make_objects.py URLS): a bump
+// changes all three together. About 3.9 MB of downloads, a 334 KB file.
+constexpr const char *kObjectsPath    = "/sd/OAFE/CATALOG/objects.bin";
+constexpr const char *kOpenNgcFiles[] = {
+    "https://raw.githubusercontent.com/mattiaverga/OpenNGC/v20260501/database_files/NGC.csv",
+    "https://raw.githubusercontent.com/mattiaverga/OpenNGC/v20260501/database_files/addendum.csv"};
+constexpr uint32_t kObjMinCount     = 10000;  // a whole build keeps 14 023 objects; fewer: a source file was cut
+constexpr uint32_t kObjBuildSpaceMB = 2;      // the new objects.bin next to the old one
+constexpr size_t kObjBodyBytes      = 24576;  // GET /api/objects body (PSRAM, per request): 50 results of real rows fit
 
 // ---- Arbiter (design section 6) ----
 constexpr uint32_t kHoldMs       = 2000;  // target hold from :Sr/:Sd until :MS/:CM (holder's in-flight time not counted)

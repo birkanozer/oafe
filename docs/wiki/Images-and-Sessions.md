@@ -1,0 +1,110 @@
+# Images and Sessions
+
+The **Images** page (its own tab) shows every image the Link keeps on its SD card, by night: your imaging sessions,
+the single shots, the dark runs and the master darks. You can view, download and delete them from the phone, without
+taking the card out. It replaces the Files page of earlier versions.
+
+## Contents
+
+- [Nights](#nights)
+- [A session](#a-session)
+- [Master darks](#master-darks)
+- [The card's folders](#the-cards-folders)
+- [Downloads](#downloads)
+- [Deleting](#deleting)
+- [While the Link is busy](#while-the-link-is-busy)
+
+## Nights
+
+![Images page](images/web-05-images-00.png)
+
+Nights come newest first, three at a time (**Older nights** loads the next three); the first one is open. A night is
+named by the evening's UTC date and runs from noon to noon UTC, so a session after midnight UTC stays in its evening
+("Tonight · 2026-12-05" for the current one). **No date** holds what was saved without a clock (no phone time and no
+internet time on the Link); it is always on top. Each night's line counts its sessions, shots and dark runs.
+
+Inside a night, newest first, five of each at a time (**More sessions (n)**, **More shots (n)**, **More dark runs
+(n)**):
+
+![More sessions, shots and dark runs](images/web-05-images-01-night.png)
+
+| Group | Each line | Buttons |
+| --- | --- | --- |
+| **Sessions** | Local time, the target's common name, then "M42 · 10 s x4 · 12 frames". A session that runs now shows **running now** and has no Delete. | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames**, **Delete** |
+| **Shots** | Saved images (the Camera page's camera button): FITS from Frame, JPEG from Live. | **View**, **Download**, **Delete** |
+| **Dark runs** | The frames of one Create dark frames pair. | **session.txt**, **Frames**, **Delete** |
+
+There are no thumbnails: a picture loads only when you tap it, so the Link's connection and memory stay free.
+
+## A session
+
+![A session](images/web-05-images-02-frames.png)
+
+**Frames** lists every file in the session's folder (paged): **View** draws a RAW frame at full size; **Download**
+saves it as stored (16-bit FITS). A RAW frame is the sensor's colour mosaic (Bayer BGGR), so its preview shows a fine
+checker pattern: that is the data, not a fault. Use Siril or DeepSkyStacker on the FITS files for real work.
+
+session.txt starts with one `key=value` line per fact (mode, exposure, gain, frames, start in UTC, mount position,
+optics), then the per-frame log, then more `key=value` lines at the end (frames saved, end in UTC, why it ended, the
+dark used, frames kept, the stack result).
+
+## Master darks
+
+One line per master dark (exposure and gain), six at a time (**More (n)**): the FITS download and **Delete** (its
+`.txt` goes with it). They are
+shared by every night ([Dark frames](Camera-and-Imaging#dark-frames)).
+
+![Master darks](images/web-05-images-04-darks.png)
+
+## The card's folders
+
+```
+OAFE/NIGHTS/<night>/SHOTS/       saved images (<HHMMSS>_M42.fits named after the target, <HHMMSS>_SHOT with
+                                 no named target) + shots.txt (one line each)
+OAFE/NIGHTS/<night>/SESSIONS/    one folder per session: frames, stack.jpg, stack.fits, session.txt
+OAFE/NIGHTS/<night>/DARKRUNS/    one folder per dark run
+OAFE/DARKS/                      master darks
+OAFE/CATALOG/                    the star and object catalogs (Settings > SD card)
+OAFE/BACKUP, OAFE/FIRMWARE       the Drive's settings backups and the Drive firmware the Link downloaded
+```
+
+Names: [Files on the card](Camera-and-Imaging#files-on-the-card). Settings > SD card lists `OAFE/BACKUP` and
+`OAFE/FIRMWARE` (name, size, date) for downloads. Nothing outside these folders is reachable from the phone, and the
+phone cannot upload images.
+
+A card from an older Link is moved into this layout the first time the Link mounts it: `DCIM/OAE_nnnn.jpg` pictures go
+to their night's `SHOTS`, each `OAFE/RAW` session (with its stacks from `OAFE/STACK`) to its night's `SESSIONS` (dark
+sessions to `DARKRUNS`), and the master darks from `OAFE/DARK` to `OAFE/DARKS`. The night comes from the session's
+name or the file's date. Folders are renamed, nothing is deleted, frames keep their old names; the folder check in
+Settings > SD card says how many were moved.
+
+File dates come from the card and are right only when the Link's clock was set: it sets it from the internet once it
+joins a hotspot that has internet. (Folder and file names use the phone's time instead when it sent one.)
+
+## Downloads
+
+**Download** saves the file to the phone at full size and full bit depth, exactly as it is on the card: no smaller
+copy. The page stays where it is (Safari puts the file in Files > Downloads; Chrome and Firefox in their downloads).
+A RAW frame is about 9.8 MB and a stack FITS about 19.6 MB; over the Link's WiFi that takes several seconds each.
+
+![Preview](images/web-05-images-03-view.png)
+
+**View** opens a JPEG or a FITS file at full size above the page; **Download** there saves it, **Close** (or STOP) ends
+the transfer.
+
+## Deleting
+
+Every delete asks first and cannot be undone. A file goes at once; a session or dark run goes a file at a time, with
+its stacks (a session of hundreds of frames takes up to a minute). A dark run's master dark stays (later sessions use
+it; delete it under Master darks). Meanwhile the page says **Deleting…** and the lists wait.
+
+## While the Link is busy
+
+The Link does one card job at a time (one more may wait): a download, a list or a delete. A third one gets **Link busy**:
+try again in a moment. A folder that is being written cannot be listed, downloaded from or deleted from until it is
+done (**being written now**): the running session's or dark run's folder, `OAFE/DARKS` while it stacks, the night's
+`SHOTS` while an image is saved, `OAFE/FIRMWARE` and `OAFE/BACKUP` during a Drive update, and the whole card during a
+format. A card format waits until a download or delete ends.
+
+For developers, the routes (`GET /api/images`, `GET`/`POST /api/files`, `GET /api/cam/file`) are described in
+`docs/architecture.md` ("Card files").

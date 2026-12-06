@@ -6,6 +6,7 @@
 
 #include "BridgeConfig.hpp"
 #include "core/JsonLite.hpp"
+#include "core/Nights.hpp"
 
 namespace bridge
 {
@@ -206,6 +207,9 @@ DarksPost darksPostVerdict(const char *body, size_t n, DarksReq &req)
         !jsonFlatString(body, n, "pairs", r.pairs, sizeof(r.pairs), hasPairs) ||
         !jsonFlatInt(body, n, "frames", frames, hasFrames))
         return DarksPost::BadRequest;
+    bool hasTime = false;
+    if (!jsonFlatString(body, n, "time", r.time, sizeof(r.time), hasTime) || (hasTime && (!hasStart || nights::phoneUtc(r.time) == 0)))
+        return DarksPost::BadRequest;
     if ((hasStart && !start) || (hasCheck && !check) || (hasStop && !stop) || hasExp != hasGain)
         return DarksPost::BadRequest;
     if (hasExp)
@@ -249,6 +253,32 @@ DarksPost darksPostVerdict(const char *body, size_t n, DarksReq &req)
     return DarksPost::Set;
 }
 
+int darkPlanIndex(const DarkPlan &plan, double exp, int gain)
+{
+    char want[40], have[40];
+    if (!darkNameFor(exp, gain, want, sizeof(want)))
+        return -1;
+    for (int i = 0; i < plan.n; ++i)
+        if (darkNameFor(plan.pair[i].exp, plan.pair[i].gain, have, sizeof(have)) && std::strcmp(want, have) == 0)
+            return i;
+    return -1;
+}
+
+bool darkPlanHas(const DarkPlan &plan, double exp, int gain) { return darkPlanIndex(plan, exp, gain) >= 0; }
+
+bool darkHaveText(const DarkPlan &plan, const uint8_t *idx, int n, char *out, size_t cap)
+{
+    if (plan.n < 0 || static_cast<size_t>(plan.n) >= cap)
+        return false;
+    for (int i = 0; i < plan.n; ++i)
+        out[i] = '1';
+    for (int k = 0; k < n; ++k)
+        if (idx[k] < plan.n)
+            out[idx[k]] = '0';
+    out[plan.n] = 0;
+    return true;
+}
+
 bool darksStatusJson(const DarksStatus &s, char *out, size_t cap)
 {
     char error[48] = "";
@@ -256,10 +286,10 @@ bool darksStatusJson(const DarksStatus &s, char *out, size_t cap)
         std::snprintf(error, sizeof(error), ",\"error\":\"%s\"", s.error);
     const int n = std::snprintf(out, cap,
                                 "{\"state\":\"%s\",\"pairs\":\"%s\",\"frames\":%d,\"todo\":%d,\"made\":%d,\"skipped\":%d%s,"
-                                "\"chk\":{\"seq\":%lu,\"todo\":%d,\"skip\":%d,\"secs\":%lu}}",
+                                "\"chk\":{\"seq\":%lu,\"todo\":%d,\"skip\":%d,\"secs\":%lu,\"have\":\"%s\"}}",
                                 s.state, s.pairs ? s.pairs : "", s.frames, s.todo, s.made, s.skipped, error,
                                 static_cast<unsigned long>(s.chkSeq), s.chkTodo, s.chkSkip,
-                                static_cast<unsigned long>(s.chkSecs));
+                                static_cast<unsigned long>(s.chkSecs), s.chkHave ? s.chkHave : "");
     return n > 0 && static_cast<size_t>(n) < cap;
 }
 }  // namespace bridge

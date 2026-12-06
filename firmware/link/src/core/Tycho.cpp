@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace bridge::tycho
@@ -166,6 +167,8 @@ bool parseLine(const char *line, size_t n, bool suppl, Rec &out)
         hasVt = field(line, n, 96, 102, vt);
         hasBt = field(line, n, 83, 89, bt);
     }
+    double t1 = 0, t2 = 0, t3 = 0;
+    const bool hasTyc = field(line, n, 0, 4, t1) && field(line, n, 5, 10, t2) && field(line, n, 11, 12, t3);
     double r = 0, d = 0;
     move(ra, dec, pmRa, pmDec, years, r, d);
     if (!hasVt && !hasBt)
@@ -186,6 +189,7 @@ bool parseLine(const char *line, size_t n, bool suppl, Rec &out)
     out.x    = static_cast<uint16_t>(x);
     out.y    = static_cast<uint16_t>(y);
     out.col  = static_cast<int16_t>(std::max(-32767L, std::min(32767L, col)));  // as the script: unknown ends -32767
+    out.tyc  = hasTyc ? packTyc(static_cast<long>(t1), static_cast<long>(t2), static_cast<long>(t3)) : 0;
     return true;
 }
 
@@ -196,12 +200,45 @@ void packRec(const Rec &r, uint8_t out[kRecBytes])
     put16(out + 6, r.x);
     put16(out + 8, r.y);
     put16(out + 10, static_cast<uint16_t>(r.col));
+    put32(out + 12, r.tyc);
 }
 
 Rec unpackRec(const uint8_t in[kRecBytes])
 {
     return Rec{get32(in), static_cast<int16_t>(get16(in + 4)), get16(in + 6), get16(in + 8),
-               static_cast<int16_t>(get16(in + 10))};
+               static_cast<int16_t>(get16(in + 10)), get32(in + 12)};
+}
+
+uint32_t packTyc(long tyc1, long tyc2, long tyc3)
+{
+    if (tyc1 < 1 || tyc1 > 16383 || tyc2 < 1 || tyc2 > 16383 || tyc3 < 1 || tyc3 > 7)
+        return 0;
+    return static_cast<uint32_t>(tyc1) << 17 | static_cast<uint32_t>(tyc2) << 3 | static_cast<uint32_t>(tyc3);
+}
+
+void tycText(uint32_t id, char out[24])
+{
+    if (!id)
+        out[0] = '\0';
+    else
+        std::snprintf(out, 24, "%lu-%lu-%lu", static_cast<unsigned long>(id >> 17),
+                      static_cast<unsigned long>((id >> 3) & 16383), static_cast<unsigned long>(id & 7));
+}
+
+void idsHeader(uint32_t stars, uint8_t out[kIdsHeadBytes])
+{
+    std::memcpy(out, "OAETYCID", 8);
+    put32(out + 8, 1);
+    put32(out + 12, stars);
+}
+
+bool idsCheckHead(const uint8_t *p, size_t n, uint64_t total, uint32_t &stars)
+{
+    if (n < kIdsHeadBytes || std::memcmp(p, "OAETYCID", 8) != 0 || get32(p + 8) != 1 ||
+        kIdsHeadBytes + 4ULL * get32(p + 12) != total)
+        return false;
+    stars = get32(p + 12);
+    return true;
 }
 
 bool recLess(const Rec &a, const Rec &b)
@@ -214,7 +251,9 @@ bool recLess(const Rec &a, const Rec &b)
         return a.x < b.x;
     if (a.y != b.y)
         return a.y < b.y;
-    return a.col < b.col;
+    if (a.col != b.col)
+        return a.col < b.col;
+    return a.tyc < b.tyc;
 }
 
 void packStar(const Rec &r, uint8_t out[kCatStarBytes])
@@ -312,7 +351,7 @@ std::vector<Range> planRanges(const std::vector<uint32_t> &counts, uint32_t maxS
     return out;
 }
 
-std::vector<uint8_t> buildInMemory(std::vector<Rec> recs)
+std::vector<uint8_t> buildInMemory(std::vector<Rec> recs, std::vector<uint8_t> *ids)
 {
     std::sort(recs.begin(), recs.end(), recLess);
     const Layout &L = layout();
@@ -337,6 +376,13 @@ std::vector<uint8_t> buildInMemory(std::vector<Rec> recs)
     {
         packStar(r, &f[at]);
         at += kCatStarBytes;
+    }
+    if (ids)
+    {
+        ids->assign(kIdsHeadBytes + 4 * recs.size(), 0);
+        idsHeader(static_cast<uint32_t>(recs.size()), ids->data());
+        for (size_t i = 0; i < recs.size(); ++i)
+            put32(ids->data() + kIdsHeadBytes + 4 * i, recs[i].tyc);
     }
     return f;
 }

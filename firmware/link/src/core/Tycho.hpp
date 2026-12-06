@@ -27,20 +27,31 @@ struct Layout
 };
 const Layout &layout();
 
-// One kept star: its tile and its stars.bin fields. 12 bytes when packed (the build's temp files).
+// One kept star: its tile, its stars.bin fields and its Tycho ID. 16 bytes when packed (the build's temp files).
 struct Rec
 {
     uint32_t tile;
-    int16_t mag;  // VT (else BT) in mmag
-    uint16_t x;   // RA offset in the cell, 0..65535
-    uint16_t y;   // Dec offset in the band
-    int16_t col;  // BT-VT in mmag, -32768 = unknown
+    int16_t mag;   // VT (else BT) in mmag
+    uint16_t x;    // RA offset in the cell, 0..65535
+    uint16_t y;    // Dec offset in the band
+    int16_t col;   // BT-VT in mmag, -32768 = unknown
+    uint32_t tyc;  // packTyc, 0 = none
 };
-constexpr size_t kRecBytes = 12;
+constexpr size_t kRecBytes = 16;
 void packRec(const Rec &r, uint8_t out[kRecBytes]);
 Rec unpackRec(const uint8_t in[kRecBytes]);
-// make_catalog.py's order: tile, then (mag, x, y, col) as its tuple sort.
+// make_catalog.py's order: tile, then (mag, x, y, col, tyc) as its tuple sort (the ID only orders full ties, so
+// stars.bin is the same as before the IDs and stars.ids has one order).
 bool recLess(const Rec &a, const Rec &b);
+
+// ---- stars.ids: the Tycho ID of each stars.bin record, same order (make_catalog.py writes it beside stars.bin) ----
+// Header 16 bytes: "OAETYCID", u32 version 1, u32 stars; then a u32 per star. A packed u32 (TYC1 1..9537 and TYC2
+// 1..12121 fit 14 bits, TYC3 1..4 fits 3) is 4 bytes a star against 5 for u16+u16+u8: 8.0 MB for 2.0 million stars.
+constexpr size_t kIdsHeadBytes = 16;
+uint32_t packTyc(long tyc1, long tyc2, long tyc3);  // 0 when a part is out of range
+void tycText(uint32_t id, char out[24]);            // "1234-5678-1", "" for 0
+void idsHeader(uint32_t stars, uint8_t out[kIdsHeadBytes]);
+bool idsCheckHead(const uint8_t *p, size_t n, uint64_t total, uint32_t &stars);  // magic, version, 16 + 4 * stars == total
 void packStar(const Rec &r, uint8_t out[kCatStarBytes]);  // <HHhh: x, y, mag, col
 
 // One line of tyc2.dat (suppl false) or suppl_1.dat (true), without or with its line end. False: not kept (fainter
@@ -59,7 +70,7 @@ void header(uint32_t stars, uint8_t out[kCatHeaderBytes]);
 class Lines
 {
   public:
-    static constexpr size_t kMaxLine = 256;
+    static constexpr size_t kMaxLine = 640;  // OpenNGC rows reach their Common names column within 332 bytes
     using Fn                         = void (*)(void *ctx, const char *line, size_t n);
     void feed(const uint8_t *p, size_t n, Fn fn, void *ctx);
     void flush(Fn fn, void *ctx);
@@ -82,6 +93,6 @@ struct Range
 };
 std::vector<Range> planRanges(const std::vector<uint32_t> &counts, uint32_t maxStars);
 
-// The whole file in memory (the host tests; the bridge streams the same steps through the card).
-std::vector<uint8_t> buildInMemory(std::vector<Rec> recs);
+// The whole file in memory (the host tests; the bridge streams the same steps through the card); `ids`: stars.ids too.
+std::vector<uint8_t> buildInMemory(std::vector<Rec> recs, std::vector<uint8_t> *ids = nullptr);
 }  // namespace bridge::tycho

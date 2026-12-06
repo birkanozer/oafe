@@ -9,6 +9,7 @@
 #include <freertos/task.h>
 #include <lwip/sockets.h>
 
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -66,6 +67,7 @@ SemaphoreHandle_t grabDone = nullptr;
 // Camera task only.
 int listenFd = -1;
 int viewerFd = -1;
+std::atomic<uint32_t> liveWantMs{0};  // a live view request refused during a RAW run (liveHeld); 0 none
 struct Incoming
 {
     int fd         = -1;  // a connection whose request head is being read (one at a time, others wait in the backlog)
@@ -300,7 +302,11 @@ void capture()
     {
         if (q != kCamQualityMin)
             blog::printf("cam: capture at quality %d (finer did not fit the frame buffer)\n", q);
-        sd::submitCapture(copy, len);  // the SD task writes and frees it
+        // shots.txt: the live view's exposure and gain the frame was taken with ("auto" while the sensor sets them).
+        char exposure[16], gain[16];
+        std::snprintf(exposure, sizeof(exposure), s->status.aec ? "auto" : "%u", static_cast<unsigned>(s->status.aec_value));
+        std::snprintf(gain, sizeof(gain), s->status.agc ? "auto" : "%u", static_cast<unsigned>(s->status.agc_gain));
+        sd::submitCapture(copy, len, exposure, gain);  // the SD task writes and frees it
     }
     else
     {
@@ -473,10 +479,14 @@ void serviceIncoming(uint32_t now)
     if (verdict == StreamRequest::Ok && viewerFd < 0 && state() == CamState::Ready && !inSession)
         startViewer(fd);
     else
+    {
+        if (verdict == StreamRequest::Ok && inSession)
+            liveWantMs = millis() | 1;  // the finder's automatic guide loop steps aside (hw/Guide)
         refuse(fd, verdict == StreamRequest::Ok          ? "503 Service Unavailable"
                    : verdict == StreamRequest::Forbidden ? "403 Forbidden"
                    : verdict == StreamRequest::NotFound  ? "404 Not Found"
                                                          : "400 Bad Request");
+    }
 }
 
 void streamFrame(uint32_t now)
@@ -679,7 +689,7 @@ const char *statusBody(char *out, size_t cap)
     portENTER_CRITICAL(&lock);
     CamStatus s = shared;
     portEXIT_CRITICAL(&lock);
-    char file[24];
+    char file[kShotPathMax];
     s.capture = sd::captureStatus(file, sizeof(file));
     s.file    = file;
     return camStatusJson(s, cfg::kCamStreamPort, out, cap) ? "200 OK" : nullptr;
@@ -713,7 +723,16 @@ esp_err_t postCam(httpd_req_t *req)
         break;
     }
     if (session::active())
+    {
+        // The finder's automatic guide loop: it yields as to a live view request (the settings would be lost under the
+        // RAW run's restore); "guiding" tells the page to retry once its stream is up.
+        if (guide::autoLoop())
+        {
+            liveWantMs = millis() | 1;
+            return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"guiding\"}");
+        }
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"session\"}");
+    }
     portENTER_CRITICAL(&lock);
     camMerge(pending, c);  // the camera task applies it between frames
     portEXIT_CRITICAL(&lock);
@@ -723,15 +742,21 @@ esp_err_t postCam(httpd_req_t *req)
 
 esp_err_t postCapture(httpd_req_t *req)
 {
-    char body[16];  // {} (contents unused; a body is what readPost's checks take)
-    if (http::readPost(req, body, sizeof(body)) < 0)
+    char body[96];  // {} or {"time":"YYYYMMDDTHHMMSSZ","target":"M42"}, anything else is 400 (core/SdApi captureBody)
+    const int got = http::readPost(req, body, sizeof(body));
+    if (got < 0)
         return ESP_FAIL;
+    char time[17], target[nights::kTargetMax + 1];
+    if (!captureBody(body, static_cast<size_t>(got), time, sizeof(time), target, sizeof(target)))
+        return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
     if (state() != CamState::Ready)
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
-    if (session::busy())
+    // The finder's automatic guide loop yields: hw/Guide pauses it while the capture is active, the camera task takes
+    // the shot once the loop has ended.
+    if (session::cameraTaken())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
-    char file[24];
-    switch (sd::reserveCapture(file, sizeof(file)))
+    char file[kShotPathMax];
+    switch (sd::reserveCapture(file, sizeof(file), nights::phoneUtc(time), "jpg", target))
     {
     case CaptureVerdict::Busy:
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
@@ -746,7 +771,7 @@ esp_err_t postCapture(httpd_req_t *req)
     captureQueued = true;
     portEXIT_CRITICAL(&lock);
     notify();
-    char reply[64];
+    char reply[kShotPathMax + 32];
     std::snprintf(reply, sizeof(reply), "{\"ok\":true,\"file\":\"%s\"}", file);
     return http::sendJson(req, "202 Accepted", reply);
 }
@@ -800,6 +825,15 @@ void requestOn()
 bool ready()
 {
     return state() == CamState::Ready;
+}
+
+bool liveHeld()
+{
+    portENTER_CRITICAL(&lock);
+    const bool viewer = shared.viewer;
+    portEXIT_CRITICAL(&lock);
+    const uint32_t w = liveWantMs;
+    return viewer || (w && millis() - w < cfg::kCamLiveClaimMs);
 }
 
 bool begin()

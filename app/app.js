@@ -1,7 +1,7 @@
 // Entry: router, header, the docked STOP bar, the mount polls, Status, banners and the automatic clock.
 import { t, errText, getLang, setLang, LANGS, ready } from "./text.js";
 import { link, onLink, send, stop, connect, stopPending, onStopOwed, pageMoving, onMove, lastAct } from "./lx.js";
-import { $, S, L, parseXu, lockText, on, emit, ask, el, fillGrid, fmtDeg, getJson, postJson, setText, stopMark, stopped } from "./ui.js";
+import { $, S, L, parseXu, lockText, on, emit, ask, el, fillGrid, fmtDeg, getJson, postJson, setText, stopMark, stopped, sleep } from "./ui.js";
 import "./help.js";
 import * as A from "./astro.js";
 import "./point.js";
@@ -9,7 +9,9 @@ import "./planes.js";
 import { focusMoving } from "./adjust.js";
 import { pushed } from "./push.js";
 import "./cam.js";
-import "./files.js";
+import "./ses.js";
+import "./images.js";
+import "./camset.js";
 import "./optics.js";
 import "./guide.js";
 import "./solve.js";
@@ -17,8 +19,8 @@ import { confirmSite } from "./setup.js";
 import "./net.js";
 import "./fresh.js";
 
-const PAGES = ["status", "point", "adjust", "camera", "files", "settings"]; // Align is Adjust's third tab
-const TITLE = { status: "pStatus", point: "pPoint", adjust: "pAdjust", camera: "pCamera", files: "pFiles", settings: "pSettings" };
+const PAGES = ["status", "point", "adjust", "camera", "images", "settings"]; // Align is Adjust's third tab
+const TITLE = { status: "pStatus", point: "pPoint", adjust: "pAdjust", camera: "pCamera", images: "pImages", settings: "pSettings" };
 
 let routed = false; // the first route() (after the language file, or its timeout) draws the page; render() waits
 
@@ -251,7 +253,7 @@ async function checkClock() {
   if (!S.xu.date || !S.xu.time) return pushTime();
   let off = await boardOffset();
   if (off !== null && Math.abs(off) > 2) {
-    await new Promise((r) => setTimeout(r, 1500));
+    await sleep(1500);
     off = await boardOffset();
   }
   // A right clock with another UTC offset (the bridge's SNTP set keeps the board's stored one): the phone's zone, quietly.

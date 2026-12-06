@@ -1,256 +1,273 @@
-// Camera: live view (<img> on the bridge's MJPEG port), settings (POST /api/cam), captures to the SD card and imaging
-// sessions (POST/GET /api/cam/session: long RAW exposures to the card, stacked on the bridge, preview via /api/cam/file).
-// The live view takes one viewer only, so the stream is closed whenever this page is left or hidden.
+// Camera page: the camera status (GET/POST /api/cam), the image with its overlays, Frame / Live, the view settings
+// sheet, Save image and the Framing card. Frame (finder: Guide view) is the Link's loop of short RAW exposures
+// (GET/POST /api/cam/frame): each comes as a stretched grey preview (?img=1, fetched when "frame" changes, one at a
+// time); the status GET (1 s, ?run= renews the loop's 15 s lease, ?centre= a leased Centre on target) carries the
+// histogram, Keep centred, Centre on target, the nudge result and Save image. Live is the MJPEG stream on the Link's
+// second port (one viewer). The loop and the stream are stopped whenever this page is left or hidden. The imaging
+// session and the last stack are ses.js, guiding guide.js, the optics dropdown optics.js.
 import { t, errText } from "./text.js";
-import { $, S, on, el, ask, getJson, postJson, stopMark, stopped } from "./ui.js";
+import { $, S, on, emit, getJson, postJson, fetchApi, sleep } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
+import { getOptics } from "./optics.js";
+import { reasonText } from "./guide.js";
+import * as A from "./astro.js";
 
-let cam = null, streaming = false, timer = 0, ses = null, sesShown = "", darks = null, darkNote = "";
+let cam = null, f = null, mode = "frame", zoom = 1, timer = 0, ticks = 0;
+let run = 0, centreRun = 0, startAt = 0, starting = false, polling = false;
+let streaming = false, liveTries = 0, liveTimer = 0, fetching = false, shown = 0;
+let noteMsg = "", nudgeMsg = "", lastNudgeErr = "", saving = null, alertTimer = 0, held = null, nudgeAt = 0;
 const img = $("camImg");
+const showing = () => S.page === "camera" && !document.hidden;
+const camOk = () => !!cam && cam.ok;
+const finder = () => (getOptics() || {}).position === "finder";
+// An imaging session or a dark run holds the camera (S.ses: ses.js); "metering" (Auto's probe frame) counts as running.
+export const sesBusy = () => !!S.ses && (["metering", "exposing", "saving", "stacking"].includes(S.ses.state) || S.ses.pairs > 0);
+// The phone's UTC time for file names and DATE-OBS: "20261129T210304Z".
+export const utcNow = () => new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
 
-// A dark run (Create dark frames, or the one pair of the box below) keeps the camera between its sessions: "pairs" is in
-// the session status while it runs.
-const darkRunning = () => !!ses && ses.pairs > 0;
-const sesRunning = () => !!ses && (["exposing", "saving"].includes(ses.state) || darkRunning());
+// Frame exposure and gain, kept per phone (the Link's loop takes them at start and on every change).
+const fset = { exp: 2, gain: 8 };
+try { Object.assign(fset, JSON.parse(localStorage.getItem("oae-frame")) || {}); } catch (e) { /* defaults */ }
+for (const [id, k, d] of [["frExp", "exp", "2"], ["frGain", "gain", "8"]]) {
+  $(id).value = String(fset[k]);
+  if ($(id).selectedIndex < 0) $(id).value = d;
+  fset[k] = +$(id).value;
+}
 
+// ---- Frame loop ----
+async function startFrame() {
+  if (starting || mode !== "frame" || !showing() || !camOk() || sesBusy() || Date.now() < startAt) return;
+  starting = true;
+  stopStream();
+  const r = await postJson("/api/cam/frame", { start: true, exp: fset.exp, gain: fset.gain, keep: $("frKeep").checked });
+  starting = false;
+  // A refusal is tried again later: soon for live / busy (Live or finder guiding hands the camera over), else in 10 s.
+  startAt = Date.now() + (r.status === 202 ? 3000 : ["live", "busy"].includes(r.j.error) ? 2500 : 10000);
+  if (r.status === 202 && (!showing() || mode !== "frame")) return void postJson("/api/cam/frame", { stop: true }); // left meanwhile
+  if (r.status === 202) run = r.j.run || run; // the note goes when a frame comes (poll)
+  else noteMsg = t("camLoopFail", errText(r.j.error ?? r.status));
+  renderView();
+}
+// Ends the loop and waits until the camera is free (a session or a dark run is refused "busy" while it runs). The loop
+// stays off for 15 s, until the job's status shows it running (then sesBusy keeps it off); holdLoop(0) after a refusal.
+export const holdLoop = (ms) => { startAt = Date.now() + ms; };
+export async function stopLoop() {
+  run = 0;
+  holdLoop(15000);
+  await postJson("/api/cam/frame", { stop: true });
+  // The loop ends after its current exposure (up to 10 s) and the sensor's teardown: wait up to exp x 3 + 5 s.
+  const end = Date.now() + ((f && f.exp) || 10) * 3000 + 5000;
+  while (Date.now() < end) {
+    const s = await getJson("/api/cam/frame");
+    if (!s || s.loop === "off" || s.loop === "failed") return;
+    await sleep(250);
+  }
+}
+
+async function poll() {
+  if (polling) return;
+  polling = true;
+  const q = [];
+  if (run && mode === "frame") q.push("run=" + run);
+  if (centreRun) q.push("centre=" + centreRun);
+  const s = await getJson("/api/cam/frame" + (q.length ? "?" + q.join("&") : ""));
+  polling = false;
+  if (!s || !showing()) return;
+  f = s;
+  if (s.loop === "running" && mode === "frame") {
+    run = s.run;
+    if (s.frame > 0) noteMsg = "";
+  } else if (s.loop === "off" || s.loop === "failed") {
+    if (run && s.loop === "failed") {
+      noteMsg = t("camLoopFail", errText(s.error));
+      startAt = Math.max(startAt, Date.now() + 10000); // a loop that fails on its own: try again later, not every 3 s
+    }
+    run = 0;
+    startFrame(); // the lease ran out, Live or a session ended it: back on while Frame is shown
+  }
+  const c = s.centre;
+  if (centreRun && c && !["exposing", "solving", "moving", "settling"].includes(c.state)) centreRun = 0;
+  const ne = (s.nudge && s.nudge.error) || "";
+  if (ne && ne !== lastNudgeErr) nudgeMsg = t("frNudgeFail", errText(ne));
+  lastNudgeErr = ne;
+  // the Link's Keep centred, while its loop runs at the eyepiece (at the finder it stays off: guiding does that job)
+  if ($("frKeep") !== document.activeElement && s.loop === "running" && s.keep && !finder()) $("frKeep").checked = !!s.keep.on;
+  shotDone(s.shot);
+  frameImg();
+  renderView();
+  renderHist();
+}
+
+// Fetched as a blob, so the shown picture stays until the next one is here: a 204 (the previous preview still being sent,
+// or none yet) or a 503 keeps it, and the next frame tries again.
+let blobUrl = "";
+async function frameImg() {
+  if (mode !== "frame" || fetching || !f || f.loop !== "running" || !(f.frame > 0) || f.frame === shown) return;
+  fetching = true;
+  shown = f.frame;
+  try {
+    const r = await fetchApi("/api/cam/frame?img=1", { cache: "no-store" });
+    if (r.status === 200 && mode === "frame") {
+      const u = URL.createObjectURL(await r.blob());
+      img.src = u;
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      blobUrl = u;
+    }
+  } catch (e) {
+    /* the next frame */
+  }
+  fetching = false;
+}
+
+// One frame for Point's Arrived card and Camera view: the loop for its first preview, then off (no Keep centred).
+// ponytail: the Camera page's frame exposure and gain (oae-frame); no own picker for Point.
+// -> {url (a blob URL; the caller revokes it), exp, gain} or {error}.
+export async function oneFrame() {
+  const r = await postJson("/api/cam/frame", { start: true, exp: fset.exp, gain: fset.gain, keep: false });
+  if (r.status !== 202) return { error: r.j.error ?? r.status };
+  try {
+    for (let i = 0; i < 40; i++) { // the longest frame exposure (10 s) plus the start and a slow preview
+      await sleep(1000);
+      const s = await getJson("/api/cam/frame?run=" + (r.j.run || 0));
+      if (s && (s.loop === "off" || s.loop === "failed")) return { error: s.error || "stopped" };
+      if (!s || !(s.frame > 0)) continue;
+      const b = await fetchApi("/api/cam/frame?img=1", { cache: "no-store" }).catch(() => null);
+      if (b && b.status === 200) return { url: URL.createObjectURL(await b.blob()), exp: +s.exp, gain: s.gain };
+    }
+    return { error: "timeout" };
+  } finally {
+    if (S.page !== "camera") postJson("/api/cam/frame", { stop: true }); // Open in Camera meanwhile: the page's own loop now
+  }
+}
+
+// ---- Live ----
 function startStream() {
-  if (!cam || !cam.ok || streaming || document.hidden || S.page !== "camera" || sesRunning() || S.guideLoop) return;
+  if (mode !== "live" || streaming || !showing() || !camOk() || sesBusy()) return;
   streaming = true;
-  $("camNote").textContent = "";
   img.src = "http://" + location.hostname + ":" + cam.streamPort + "/stream?" + Date.now();
 }
 function stopStream() {
+  clearTimeout(liveTimer);
+  if (!streaming) return;
   streaming = false;
   img.removeAttribute("src"); // aborts the request, so the bridge frees its one viewer slot
 }
+img.onload = () => { if (mode === "live") liveTries = 0; };
 img.onerror = () => {
-  if (!streaming) return;
+  if (mode !== "live" || !streaming) return;
   streaming = false;
-  $("camNote").textContent = t("camNoStream");
-  $("camRetry").hidden = false;
+  // The Frame loop and finder guiding give the camera up after one refused stream request: try again for ~20 s.
+  if (++liveTries < 10) liveTimer = setTimeout(startStream, 2000);
+  else { noteMsg = t("camNoStream"); renderView(); }
 };
 
-async function load() {
-  [cam, ses, darks] = await Promise.all([getJson("/api/cam"), getJson("/api/cam/session"), getJson("/api/cam/darks")]);
-  render();
-  renderDarkSet();
-  renderSession();
-  startStream();
-}
-
-// ---- Imaging session ----
-function renderSession() {
-  const run = sesRunning(), busy = run || (!!ses && ses.state === "stacking");
-  $("sesStart").disabled = busy || !cam || !cam.ok;
-  $("darkMake").disabled = busy || !cam || !cam.ok;
-  $("sesStop").hidden = !busy; // also while stacking: a stop ends the stack (the frames stay)
-  $("camShot").disabled = $("camShot").disabled || busy;
-  if (run && streaming) stopStream();
-  if (run) $("camNote").textContent = t("camSession");
-  if (!ses) return;
-  const id = ses.id, n = ses.count, k = ses.done;
-  $("sesMsg").textContent =
-    ses.state === "idle" ? t("sesIdle")
-    : ses.state === "exposing" ? t("sesExposing", id, k + 1, n)
-    : ses.state === "saving" ? t("sesSaving", id, k + 1, n)
-    : ses.state === "stacking" ? t("sesStacking", id, k || ses.stacked)
-    : ses.state === "done" ? (ses.stack ? t("sesDone", id, k, n) : t("sesDoneNoStack", id, k, n))
-    : t("sesFailed", id, errText(ses.error), k);
-  if (darkRunning())
-    $("sesMsg").textContent =
-      ses.pair === 0 ? t("darkStarting")
-      : ses.state === "exposing" || ses.state === "saving" ? t("darkProgress", ses.pair, ses.pairs, ses.exp, ses.gain, k + 1, n)
-      : ses.state === "stacking" ? t("darkStacking", ses.pair, ses.pairs)
-      : t("darkNext", ses.pair, ses.pairs);
-  else if (darkNote && !run && ses.state !== "stacking") $("sesMsg").textContent = darkNote;
-  // More than ~1 % of the last frame at 250 ADU or more (the bridge says "over"): shorter exposure or less gain.
-  $("sesOver").hidden = !(run && ses.over);
-  if (run && ses.over) $("sesOver").textContent = t("sesOver", ses.sat.toFixed(1));
-  renderFiles();
-  if (ses.state === "done" && ses.stack && ses.stack !== sesShown) {
-    sesShown = ses.stack;
-    $("sesImg").src = "/api/cam/file?path=" + encodeURIComponent(ses.stack) + "&t=" + Date.now();
-  }
-}
-
-// Download links for the last session's files, full size from the card (GET /api/cam/file, always an attachment).
-let filesKey = "";
-function renderFiles() {
-  const id = ses.id, n = ses.done, end = ses.state === "done" || ses.state === "failed";
-  const key = end && id && n > 0 ? [id, n, ses.stack, ses.fits].join("|") : "";
-  if (key === filesKey) return;
-  filesKey = key;
-  const box = $("sesFiles");
-  box.textContent = "";
-  if (!key) return;
-  const link = (path, label, parent = box) => {
-    const a = document.createElement("a");
-    a.href = "/api/cam/file?path=" + encodeURIComponent(path);
-    a.textContent = label;
-    a.download = path.split("/").pop(); // saved to the phone, never opened in place of the page
-    parent.append(a);
-  };
-  if (ses.stack) link(ses.stack, t("sesStackJpg"));
-  if (ses.fits) link(ses.fits, t("sesStackFits"));
-  link(`OAFE/RAW/${id}/session.txt`, "session.txt");
-  const d = document.createElement("details"), s = document.createElement("summary");
-  s.textContent = t("sesFrames", n);
-  d.append(s);
-  for (let k = 1; k <= n; k++) link(`OAFE/RAW/${id}/${id}_${String(k).padStart(4, "0")}.fits`, String(k), d);
-  box.append(d);
-}
-
-// The phone's UTC time for the session id and DATE-OBS: "20261129T210304Z".
-const utcNow = () => new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
-
-async function startSession(body) {
-  $("sesStart").disabled = true;
-  const r = await postJson("/api/cam/session", body);
-  if (r.status !== 202) $("sesMsg").textContent = t("fail", errText(r.j.error ?? r.status));
+async function setMode(m) {
+  if (m === mode) return;
+  mode = m;
+  zoom = 1;
+  liveTries = 0;
+  noteMsg = "";
   stopStream();
-  setTimeout(load, 500);
-  return r.status === 202 ? r.j.id : "";
+  img.removeAttribute("src");
+  shown = 0;
+  if (m === "live") {
+    if (run) await stopLoop(); // the clean hand-over: the stream gets the camera at once
+    startStream();
+  } else {
+    startAt = 0;
+    startFrame();
+  }
+  renderView();
+  if (!$("vset").hidden) openSet();
 }
-
-// ---- Dark frames: Create dark frames (the preset pairs), and the box that offers one pair for a light session ----
-const minutes = (secs) => Math.max(1, Math.ceil(secs / 60));
-let darkLater = null, lightAfterDark = null; // darkLater {exp, gain, id} (kept over a reload): ask when session id ends
-try { darkLater = JSON.parse(localStorage.getItem("oae-darklater")); } catch (e) { /* none */ }
-const keepLater = (v) => {
-  darkLater = v;
-  try { v ? localStorage.setItem("oae-darklater", JSON.stringify(v)) : localStorage.removeItem("oae-darklater"); } catch (e) { /* not kept */ }
+for (const b of $("camMode").querySelectorAll("button")) b.onclick = () => setMode(b.dataset.m);
+$("camZoomB").onclick = () => { // zoom 1/2/4x on the crosshair (Frame at the eyepiece): the whole image is the button
+  if (mode !== "frame" || finder()) return;
+  zoom = zoom === 4 ? 1 : zoom * 2;
+  renderView();
 };
 
-// Which pairs (the list's, or {exp, gain}) lack a master dark, and how long they take: {todo, skip, secs}, or null. The
-// card is read by the Link's own task, so the answer comes in the next status with a new chk.seq.
-async function darkCheck(pair) {
-  const base = ((await getJson("/api/cam/darks")) || {}).chk;
-  if (!base) return null; // a Link without dark frames
-  const r = await postJson("/api/cam/darks", pair ? { check: true, ...pair } : { check: true });
-  if (r.status !== 202) return null;
-  for (let i = 0; i < 40; i++) {
-    await new Promise((ok) => setTimeout(ok, 250));
-    const d = await getJson("/api/cam/darks");
-    if (d && d.chk.seq !== base.seq) return d.chk;
+// ---- Render ----
+const stretchK = () => 1 + ((+$("frStretch").value - 1) / 99) * 3; // white point 255/k of the preview (page side)
+function renderView() {
+  const o = getOptics(), fin = finder(), live = mode === "live", c = f && f.centre;
+  const busy = sesBusy(), cBusy = !!c && ["exposing", "solving", "moving", "settling"].includes(c.state);
+  $("camEye").hidden = fin;
+  for (const b of $("camMode").querySelectorAll("button")) {
+    const sel = b.dataset.m === mode;
+    b.classList.toggle("on", sel);
+    b.setAttribute("aria-pressed", String(sel));
+    b.disabled = busy;
   }
-  return null;
+  $("camMode").querySelector("[data-m=frame]").textContent = t(fin ? "camGuideView" : "camFrame");
+  $("camCog").hidden = fin && !live; // the finder's guide frames take the guide settings (Settings › Camera)
+  img.style.setProperty("--z", live || fin ? 1 : zoom);
+  $("camZoomB").hidden = live || fin;
+  $("camZoomB").setAttribute("aria-label", t("camZoom", zoom));
+  img.style.setProperty("--k", live || $("frAuto").checked ? 1 : stretchK());
+  const tl = [];
+  if (o && o.scale > 0) tl.push(t("camFov", o.fovW.toFixed(2), o.fovH.toFixed(2), o.scale.toFixed(2)) + (zoom > 1 && !live && !fin ? " · " + t("camZoom", zoom) : ""));
+  if (!live && !fin && c && typeof c.off === "number" && ["moving", "settling", "done", "failed"].includes(c.state)) tl.push(t("camOff", c.off.toFixed(1)));
+  $("camTL").textContent = tl.join("\n");
+  $("camBL").textContent = !camOk() ? "" : live ? cam.sensor + " · " + cam.width + "×" + cam.height + " · " + cam.fps + " fps"
+    : f && f.loop === "running" ? cam.sensor + " · RAW · " + +f.exp + " s x" + f.gain + (f.preview === "big" ? " · " + t("camBig") : "") : cam.sensor;
+  $("camNote").textContent = busy ? t(S.ses.pairs > 0 ? "camDarkRun" : "camSession") : cam && !cam.ok ? t("camStarting") : noteMsg;
+  $("camSave").disabled = !!saving || !camOk() || busy || (!live && !(f && f.loop === "running"));
+  $("frCentre").disabled = cBusy || busy || live;
+  for (const b of $("frNudge").querySelectorAll("button")) b.disabled = cBusy || busy;
+  if (held && held.b.disabled) release();
+  $("frMsg").textContent = nudgeMsg || centreText(c);
+  $("frKeepMsg").textContent = keepText(f && f.keep);
 }
 
-// `light`: the session request that starts once this run is done (the "make it now" choice), else null.
-let darkWatch = false; // a start was accepted and its run not seen to end yet (a run can end before the page sees it)
-async function runDarks(pair, light = null) {
-  darkNote = "";
-  lightAfterDark = light;
-  $("darkMake").disabled = true;
-  const r = await postJson("/api/cam/darks", pair ? { start: true, ...pair } : { start: true });
-  if (r.status !== 202) {
-    lightAfterDark = null;
-    darkNote = t("fail", errText(r.j.error ?? r.status));
-    $("sesMsg").textContent = darkNote;
-  } else darkWatch = true;
-  stopStream();
-  setTimeout(load, 500);
-}
-
-$("darkMake").onclick = async () => {
-  $("sesMsg").textContent = "";
-  $("darkMake").disabled = true; // the check takes a moment
-  let started = false;
-  try {
-    const c = await darkCheck(null);
-    if (!c) return void ($("sesMsg").textContent = t("fail", errText("timeout")));
-    if (!c.todo) return void ($("sesMsg").textContent = t("darkAllThere", c.skip));
-    const gb = Math.max(0.1, (c.todo * (darks ? darks.frames : 10) * 9.8) / 1000).toFixed(1); // 9.8 MB per RAW frame
-    const q = t("darkAsk", c.todo, minutes(c.secs), gb) + (c.skip ? t("darkAskSkip", c.skip) : "");
-    if (await ask(q, t("darkCapOn"))) {
-      started = true; // the buttons stay off until the next status shows the run (or its refusal)
-      await runDarks(null);
-    }
-  } finally {
-    if (!started) renderSession();
-  }
-};
-
-// A dark run ended (the session status lost "pairs"): what it did, and what waits for it.
-let darkEnding = false;
-async function darkEnded() {
-  if (darkEnding) return;
-  darkEnding = true;
-  try {
-    await darkEndedNow();
-  } finally {
-    darkEnding = false;
-  }
-}
-async function darkEndedNow() {
-  darks = (await getJson("/api/cam/darks")) || darks;
-  if (!darks || darks.state === "running") return; // not over yet: the next status asks again
-  darkWatch = false;
-  darkNote =
-    darks.state === "done" ? t("darkDone", darks.made, darks.skipped)
-    : darks.state === "stopped" ? t("darkStopped", darks.made)
-    : t("darkFailed", darks.made, errText(darks.error));
-  $("sesMsg").textContent = darkNote;
-  const light = lightAfterDark;
-  lightAfterDark = null;
-  if (light && darks.state === "done" && (await ask(t("darkThenLight"), t("sesStart")))) {
-    darkNote = "";
-    startSession({ ...light, time: utcNow() });
+export function centreText(c) {
+  if (!c || c.state === "idle") return "";
+  const n = Math.max(1, c.round || 0), of = c.rounds || 3;
+  switch (c.state) {
+    case "exposing": case "solving": return t("ctRound", n, of);
+    case "moving": case "settling": return t("ctMoving", n, of, (c.off || 0).toFixed(1));
+    case "done": return t("ctDone", (c.off || 0).toFixed(1));
+    case "skipped": return t("ctSkipped", c.error === "off" ? t("ctOffSkip") : errText(c.error)); // "off" elsewhere: a 503 body
+    default: return t("ctFailed", c.error === "rounds" ? t("ctRounds") : c.error === "diverging" ? t("ctDiverging") : errText(c.error));
   }
 }
 
-// A light session ended and the user chose Later: the dark for its exposure and gain, now with the cap on.
-async function darkLaterAsk() {
-  const d = darkLater;
-  keepLater(null);
-  const c = await darkCheck({ exp: d.exp, gain: d.gain });
-  const m = stopMark();
-  if (c && c.todo && (await ask(t("darkLaterAsk", d.exp, d.gain, minutes(c.secs)), t("darkCapOn"))) && !stopped(m))
-    runDarks({ exp: d.exp, gain: d.gain });
+function keepText(k) {
+  if (!k || !$("frKeep").checked) return "";
+  switch (k.state) {
+    case "on": return t("kpOn");
+    case "paused": return t("kpPaused", reasonText(k.reason));
+    case "waiting": return t("kpWaiting", reasonText(k.reason));
+    case "failed": return t("kpFailed", errText(k.reason));
+    default: return k.reason ? t("kpOff", reasonText(k.reason)) : "";
+  }
 }
 
-$("sesStart").onclick = async () => {
-  const exp = +$("sesExp").value, count = +$("sesCount").value, gain = +$("sesGain").value;
-  const target = $("sesTarget").value.trim();
-  if (!(exp >= 0.01 && exp <= 50) || !Number.isInteger(count) || count < 1 || count > 999 || !Number.isInteger(gain) ||
-      gain < 1 || gain > 16 || !/^[A-Za-z0-9-]{0,16}$/.test(target))
-    return void ($("sesMsg").textContent = t("sesInvalid"));
-  const body = { exp: Math.round(exp * 1000) / 1000, count, gain, time: utcNow() };
-  if (target) body.target = target;
-  darkNote = "";
-  // No master dark for this exposure and gain: make it now, later, or go without.
-  $("sesStart").disabled = true;
-  $("darkMake").disabled = true;
-  const c = await darkCheck({ exp: body.exp, gain });
-  let later = false;
-  if (c && c.todo) {
-    const a = await ask(t("darkNeed", body.exp, gain), t("darkNow", minutes(c.secs)), t("darkLater"), t("darkSkip"));
-    if (a === true) return runDarks({ exp: body.exp, gain }, body);
-    if (a === "alt") later = true;
-    else if (a !== "no") return renderSession(); // Escape, STOP or another box over it: nothing starts
+// The Link's histogram (64 bins of 4 ADU, fullest 1000) with its black and white points; with the page's own stretch
+// the white line moves to where the preview now clips.
+function renderHist() {
+  const h = f && f.hist;
+  if (!h || !h.length) return void $("histP").setAttribute("d", "");
+  $("histP").setAttribute("d", "M0 36" + h.map((v, i) => { const y = (36 - (v * 34) / 1000).toFixed(1); return " L" + i + " " + y + " L" + (i + 1) + " " + y; }).join("") + " L64 36 Z");
+  const w = $("frAuto").checked ? f.white : f.black + (f.white - f.black) / stretchK();
+  for (const [id, v] of [["histB", f.black], ["histW", w]]) {
+    $(id).setAttribute("x1", (v / 4).toFixed(2));
+    $(id).setAttribute("x2", (v / 4).toFixed(2));
   }
-  const id = await startSession(body);
-  if (id && later) keepLater({ exp: body.exp, gain, id });
-};
-$("sesStop").onclick = async () => {
-  await postJson("/api/cam/session", { stop: true });
-  setTimeout(load, 500);
-};
+}
 
-function render() {
-  const ok = !!cam && cam.ok;
-  $("camCtl").hidden = !ok;
-  $("camShot").disabled = !ok || cam.capture === "busy";
-  $("camRetry").hidden = ok && !$("camNote").textContent;
-  if (!cam) return void ($("camInfo").textContent = t("noBridge"));
-  if (!ok) {
-    $("camInfo").textContent = cam.state === "starting" ? t("camStarting") : t("camFailed", cam.error || "?");
-    return;
+function renderCam() {
+  const no = !cam || (!cam.ok && cam.state !== "starting");
+  $("camNo").hidden = !no;
+  $("camAll").hidden = no;
+  $("camNoWhy").textContent = !cam ? t("noBridge") : t("camFailed", cam.error || "?");
+  if (no) {
+    closeSet(false);
+    stopStream();
   }
-  $("camInfo").textContent = cam.sensor + " · " + cam.width + "×" + cam.height + " · " + cam.fps + " fps";
-  const sizes = cam.sizes || [];
-  const sel = $("camSize");
-  if (sel.options.length !== sizes.length) sel.replaceChildren(...sizes.map((s) => el("option", { value: s }, s)));
+  if (!camOk()) return;
+  const sizes = cam.sizes || [], sel = $("camSize");
+  if (sel.options.length !== sizes.length) sel.replaceChildren(...sizes.map((s) => Object.assign(document.createElement("option"), { value: s, textContent: s })));
   val("camSize", cam.framesize);
   val("camQuality", cam.quality);
   $("camAec").checked = cam.aec;
@@ -264,28 +281,64 @@ function render() {
   $("camVflip").checked = cam.vflip;
   $("camHmirror").checked = cam.hmirror;
 }
-
-function renderDarkSet() {
-  if (!darks) return;
-  val("darkPairs", darks.pairs);
-  val("darkFrames", darks.frames);
-}
-async function setDarks(body) {
-  const r = await postJson("/api/cam/darks", body);
-  $("darkSetMsg").textContent = r.status === 200 ? "" : r.status === 400 ? t("darkBadPairs") : t("fail", errText(r.j.error ?? r.status));
-  if (r.status !== 200) return;
-  darks = r.j;
-  $("darkPairs").value = darks.pairs; // a blank list came back as the defaults
-  $("darkFrames").value = darks.frames;
-}
-$("darkPairs").onchange = (e) => setDarks({ pairs: e.target.value });
-$("darkFrames").onchange = (e) => setDarks({ frames: +e.target.value });
-
-// A periodic refresh must not move a field or slider under the user's finger (a select's open sheet is ui.js's: rebuilt only when the select changed).
+// A periodic refresh must not move a field or slider under the user's finger.
 const val = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
 
-async function set(body) {
+// The Drive's last target as {label, id}: named as Point named it when that GoTo came from this page (a Centre's aim
+// reads back a few arcmin off the target, so the name holds within 0.5°), else RA/Dec of date with no id; null: none.
+// The target line and the session's target name (ses.js) both take it from here.
+export function targetOf() {
+  const x = S.xu, g = S.goto;
+  if (!x || !x.target) return null;
+  const ra = x.tgtRa / 240, dec = x.tgtDec / 3600;
+  return g && A.separation(ra, dec, g.ra, g.dec) < 0.5 ? g : { label: A.fmtRa(ra) + " " + A.fmtDec(dec, ":"), id: "" };
+}
+function renderTarget() {
+  const tg = targetOf();
+  $("camTgt").textContent = tg ? tg.label : "-";
+}
+
+function labels() {
+  $("camCog").setAttribute("aria-label", t("camCog"));
+  $("camSave").setAttribute("aria-label", t("camSave"));
+  $("camCog").title = t("camCog");
+  $("camSave").title = t("camSave");
+}
+labels();
+
+// ---- View settings sheet: Live = the sensor controls, Frame = histogram, stretch, frame exposure and gain ----
+function openSet() {
+  const live = mode === "live";
+  $("vsetT").textContent = t(live ? "vsLive" : "vsFrame");
+  $("camCtl").hidden = !live;
+  $("vsFrame").hidden = live;
+  $("vset").hidden = false;
+  $("camCog").setAttribute("aria-expanded", "true");
+  $("vsetX").focus({ preventScroll: true });
+  // the image stays visible above the sheet: it goes up under the header
+  window.scrollTo({ top: $("camView").getBoundingClientRect().top + scrollY - document.querySelector("header").offsetHeight - 8, behavior: "smooth" });
+  renderHist();
+}
+export function closeSet(refocus) {
+  if ($("vset").hidden) return;
+  $("vset").hidden = true;
+  $("camCog").setAttribute("aria-expanded", "false");
+  if (refocus) $("camCog").focus({ preventScroll: true });
+}
+$("camCog").onclick = () => ($("vset").hidden ? openSet() : closeSet(true));
+$("vsetX").onclick = () => closeSet(true);
+document.addEventListener("keydown", (e) => { // capture: before the picker and help close themselves on this Escape
+  if (e.key !== "Escape" || $("vset").hidden) return;
+  const pick = $("pick"), help = $("helpSheet");
+  if ((pick && !pick.hidden) || (help && !help.hidden) || !$("ask").hidden) return;
+  closeSet(true);
+}, true);
+on("ask", () => closeSet(false));
+
+async function set(body, again) {
   const r = await postJson("/api/cam", body);
+  // 409 guiding: finder guiding gives the camera to Live first (the request asked it to); once more after that.
+  if (r.status === 409 && r.j.error === "guiding" && !again) return void setTimeout(() => set(body, true), 2500);
   $("camMsg").textContent = r.status === 202 ? "" : t("fail", errText(r.j.error ?? r.status));
   setTimeout(load, 400); // applied between frames
 }
@@ -294,70 +347,168 @@ $("camQuality").onchange = (e) => set({ quality: +e.target.value });
 $("camExposure").onchange = (e) => set({ exposure: +e.target.value });
 $("camGain").onchange = (e) => set({ gain: +e.target.value });
 for (const k of ["aec", "agc", "vflip", "hmirror"]) $("cam" + k[0].toUpperCase() + k.slice(1)).onchange = (e) => set({ [k]: e.target.checked });
+$("frAuto").onchange = (e) => {
+  $("frStretch").disabled = e.target.checked;
+  renderView();
+  renderHist();
+};
+$("frStretch").oninput = () => { renderView(); renderHist(); };
+for (const [id, k] of [["frExp", "exp"], ["frGain", "gain"]])
+  $(id).onchange = async (e) => {
+    fset[k] = +e.target.value;
+    try { localStorage.setItem("oae-frame", JSON.stringify(fset)); } catch (er) { /* not kept */ }
+    if (!run) return;
+    const r = await postJson("/api/cam/frame", { start: true, exp: fset.exp, gain: fset.gain }); // a running loop takes them
+    noteMsg = r.status === 202 ? "" : t("camLoopFail", errText(r.j.error ?? r.status));
+    renderView();
+  };
 
+// ---- Save image: Frame saves the next frame's full-sensor FITS, Live a JPEG; the answer in the alert at the top ----
+function alertMsg(s) {
+  $("camAlertText").textContent = s;
+  $("camAlert").hidden = false;
+  clearTimeout(alertTimer);
+  alertTimer = setTimeout(() => { $("camAlert").hidden = true; }, 6000);
+}
+$("camAlertX").onclick = () => {
+  clearTimeout(alertTimer);
+  $("camAlert").hidden = true;
+};
+$("camSave").onclick = async () => {
+  const tg = (targetOf() || {}).id, named = tg ? { target: tg } : {}; // the shot is named after the target (else SHOT)
+  if (mode === "live") {
+    saving = "live";
+    renderView();
+    const r = await postJson("/api/cam/capture", { time: utcNow(), ...named }); // the time names the shot (UTC)
+    if (r.status === 202)
+      for (let i = 0; i < 60; i++) {
+        await sleep(500);
+        cam = (await getJson("/api/cam")) || cam;
+        if (!cam || cam.capture !== "busy") break;
+      }
+    saving = null;
+    alertMsg(r.status !== 202 ? t("fail", errText(r.j.error ?? r.status)) : cam && cam.capture === "saved" ? t("camSaved", cam.file) : t("camCapFail"));
+    return renderView();
+  }
+  const r = await postJson("/api/cam/frame", { save: true, time: utcNow(), ...named });
+  if (r.status !== 202) return alertMsg(t("fail", errText(r.j.error ?? r.status)));
+  saving = { file: r.j.file, at: Date.now(), busy: false };
+  renderView();
+};
+// The shot's state in the frame status: busy, then saved (its file) or failed; a minute at most.
+function shotDone(s) {
+  if (!saving || saving === "live" || !s) return;
+  if (s.state === "busy") saving.busy = true;
+  const ok = s.state === "saved" && (s.file === saving.file || saving.busy);
+  if (!ok && !(s.state === "failed" && saving.busy) && Date.now() - saving.at < 60000) return;
+  alertMsg(ok ? t("camSaved", s.file) : t("camCapFail"));
+  saving = null;
+}
+
+// ---- Framing: Centre on target, nudges (hold to repeat), Keep centred ----
+$("frCentre").onclick = async () => {
+  nudgeMsg = "";
+  $("frCentre").disabled = true;
+  const r = await postJson("/api/cam/frame", { centre: true, lease: true, time: utcNow() }); // the Drive's target
+  if (r.status === 202) centreRun = r.j.run || 0;
+  else nudgeMsg = t("ctFailed", errText(r.j.error ?? r.status));
+  poll();
+};
+async function nudge(b) {
+  nudgeAt = Date.now(); // its result comes in the frame status (polled a few seconds after, also in Live)
+  const r = await postJson("/api/cam/frame", { nudge: b.dataset.n });
+  if (r.status === 202) nudgeMsg = "";
+  else if (r.j.error !== "rate") nudgeMsg = t("frNudgeFail", errText(r.j.error ?? r.status)); // a repeat inside 250 ms: harmless
+  renderView();
+}
+function release() {
+  if (!held) return;
+  clearInterval(held.timer);
+  held = null;
+}
+for (const b of $("frNudge").querySelectorAll("button")) {
+  b.onpointerdown = (e) => {
+    if (b.disabled || e.button > 0) return;
+    release();
+    nudge(b);
+    held = { b, timer: setInterval(() => nudge(b), 400) }; // above the Link's 250 ms rate limit
+  };
+  b.onpointerup = b.onpointercancel = b.onpointerleave = release;
+  b.onclick = (e) => { if (e.detail === 0) nudge(b); }; // a keyboard press: one nudge (a tap already sent its own)
+}
+$("frKeep").onchange = async (e) => {
+  const r = await postJson("/api/cam/frame", { keep: e.target.checked });
+  if (r.status !== 200) {
+    e.target.checked = !e.target.checked;
+    nudgeMsg = t("fail", errText(r.j.error ?? r.status));
+  }
+  renderView();
+};
+
+// ---- Status, page life ----
+async function load() {
+  cam = (await getJson("/api/cam")) || cam; // one lost reply keeps the last status (and the stream)
+  update(null);
+  if (mode === "frame") startFrame();
+  else startStream();
+  poll();
+}
+function update(c) {
+  if (c) cam = c;
+  renderCam();
+  renderTarget();
+  renderView();
+  emit("cam", cam);
+}
 $("camRetry").onclick = async () => {
-  $("camNote").textContent = "";
   if (cam && !cam.ok && cam.state === "failed") await postJson("/api/cam", { init: true });
-  stopStream();
+  noteMsg = "";
   load();
 };
-
-$("camShot").onclick = async () => {
-  $("camShot").disabled = true;
-  const r = await postJson("/api/cam/capture", {});
-  if (r.status !== 202) {
-    $("camMsg").textContent = t("fail", errText(r.j.error ?? r.status));
-    return load();
-  }
-  $("camMsg").textContent = t("camSaving", r.j.file);
-  for (let i = 0; i < 60; i++) {
-    await new Promise((ok) => setTimeout(ok, 500));
-    cam = (await getJson("/api/cam")) || cam;
-    if (cam.capture !== "busy") break;
-  }
-  $("camMsg").textContent = cam.capture === "saved" ? t("camSaved", cam.file) : t("camCapFail");
-  render();
-};
-
-// A new status (the 3 s poll, or the Link's push while this page is open).
-function update(c, s2) {
-  const wasRunning = sesRunning(), wasDark = darkRunning();
-  if (c) cam = c;
-  if (s2) ses = s2;
-  render();
-  renderSession();
-  if (wasRunning && !sesRunning()) startStream(); // the live view is back after the exposures
-  if ((wasDark || darkWatch) && !darkRunning()) darkEnded();
-  else if (darkLater && ses && ses.id === darkLater.id && !sesRunning() && ["done", "failed"].includes(ses.state)) {
-    // Only after a session that made all its frames: a failed or cancelled one drops the offer.
-    if (ses.state === "done" && ses.done === ses.count) darkLaterAsk();
-    else keepLater(null);
+function leave() {
+  release();
+  stopStream();
+  if (run) {
+    run = 0;
+    postJson("/api/cam/frame", { stop: true });
   }
 }
-on("push:cam", (c) => update(c, null));
-on("push:ses", (s2) => update(null, s2));
+on("push:cam", (c) => { if (S.page === "camera") update(c); });
 on("page", (p) => {
   clearInterval(timer);
   wantPush("cam", p === "camera");
-  wantPush("ses", p === "camera");
-  if (p !== "camera") return stopStream();
-  $("camMsg").textContent = "";
+  if (p !== "camera") {
+    closeSet(false);
+    return leave();
+  }
   load();
   timer = setInterval(async () => {
-    if (document.hidden || (pushed("cam") && pushed("ses"))) return;
-    update(...(await Promise.all([getJson("/api/cam"), getJson("/api/cam/session")])));
-  }, 3000);
+    if (document.hidden) return;
+    if (++ticks % 3 === 0 && !pushed("cam")) update(await getJson("/api/cam"));
+    if (run || centreRun || saving || Date.now() - nudgeAt < 3000 || (mode === "frame" && !sesBusy())) poll(); // nothing else needs it
+  }, 1000);
 });
-// The guide loop holds the camera (RAW exposures): no live view meanwhile, back after it.
-on("guide", () => {
-  if (S.guideLoop) {
-    stopStream();
-    $("camNote").textContent = t("gdLoopNote");
-  } else if (S.page === "camera") {
-    $("camNote").textContent = "";
-    setTimeout(load, 1500); // the camera task re-inits the live view first
+// A session or a dark run started or ended (ses.js): the view stands down for it and comes back after it.
+let wasBusy = false;
+on("ses", () => {
+  const busy = sesBusy();
+  if (busy && !wasBusy) stopStream();
+  if (!busy && wasBusy && S.page === "camera") {
+    startAt = 0;
+    if (mode === "live") startStream();
+    else startFrame();
   }
+  wasBusy = busy;
+  if (S.page === "camera") renderView();
 });
-on("hide", stopStream);
+on("optics", () => { if (S.page === "camera") renderView(); });
+on("xu", () => { if (S.page === "camera") renderTarget(); });
+on("stop", release);
+on("hide", leave);
 on("show", () => { if (S.page === "camera") load(); });
-on("lang", () => { if (S.page === "camera") { filesKey = ""; render(); renderSession(); } });
+on("lang", () => {
+  labels();
+  if (S.page !== "camera") return;
+  renderView();
+  if (!$("vset").hidden) openSet();
+});

@@ -508,7 +508,10 @@ void Arbiter::send(ClientId c, uint32_t now)
         run_[cmd.text[4] == '4'] = 0;
     noteStop(cmd.text, cmd.len);  // :Qa# comes this way
     noteFocus(c, cmd.text, cmd.len);  // no local responder: the Robin runs the focus
-    if (isMotion(cmd.text, cmd.len))
+    // The bridge's own guide pulses (sub-arcsecond, sent only while the mount tracks) are not motion for moved() and
+    // quiet(): main.cpp counts a guiding run itself (its update gates leave the finder's automatic guiding out).
+    const bool ownPulse = c == 0 && cmd.len >= 3 && cmd.text[1] == 'M' && (cmd.text[2] == 'g' || cmd.text[2] == 'G');
+    if (isMotion(cmd.text, cmd.len) && !ownPulse)
     {
         motionSent_ = true;
         motionMs_   = now;

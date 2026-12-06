@@ -85,8 +85,20 @@ struct Status
     uint32_t found;     // build: stars kept so far (finished files)
     uint32_t etaS;      // build: seconds left, 0 = not known yet
     bool internet;
+    const char *what;    // the job's file (phase, got, total, step, file, found, eta, error): "stars" (nullptr) or "objects"
+    bool objPresent;     // objects.bin (core/Objects): a good header and size
+    uint32_t objCount;
+    uint64_t objBytes;
+    char objSource[21];  // its header's source, made safe as headSource
+    char objSha[65];     // its SHA-256 when known, else ""
+    long long objTime;   // its file time (s since 1970; about 0 when the Link's clock was not set)
+    bool idsPresent;     // stars.ids (core/Tycho) with a good header and size, counting stars.bin's stars
+    uint32_t idsStars;
 };
 // {"card":..,"present":..,"stars":n,"bytes":n,"mag":12.0,"source":"..","sha":"..","phase":"..","got":n,"total":n,
-// "step":"download|assemble","file":k,"files":n,"found":n,"eta":s,"internet":..,"piece":n[,"error":".."]}.
+// "step":"download|assemble","file":k,"files":n,"found":n,"eta":s,"internet":..,"piece":n[,"error":".."],
+// "what":"stars|objects|ids","objects":{"present":..,"count":n,"bytes":n,"source":"..","sha":"..","time":s},
+// "ids":{"present":..,"stars":n}}.
+constexpr size_t kStatusMax = 1024;  // the worst case fits (CatalogTest.StatusBodyWorstCaseFits)
 size_t statusJson(const Status &s, size_t piece, char *out, size_t cap);
 }  // namespace bridge::catapi

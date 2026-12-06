@@ -35,6 +35,7 @@ esp_err_t handle(httpd_req_t *req);  // POST /api/update
 esp_err_t get(httpd_req_t *req);     // GET /api/update
 void tick(uint32_t nowMs, bool online);  // loop task, every pass: the background release check
 bool running();                          // any task: an image upload or a GitHub job runs
+bool installing();                       // any task: running() for an install (an upload, a GitHub install, Update all)
 bool newerRelease(char *tag, size_t cap);  // any task: the latest known release is newer than this bridge (tag, else "")
 
 // The update channel (core/UpdateApi Channel): read from NVS at begin() (setup), set by POST {"channel":...}, the USB

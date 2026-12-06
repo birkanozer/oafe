@@ -70,7 +70,8 @@ class Arbiter
     Arbiter(RobinPort &robin, ClientSink &sink) : robin_(robin), sink_(sink) {}
     void setLocal(LocalResponder *local) { local_ = local; }  // before the first submit; nullptr = everything to the Robin
     // Sees every client command (STOPs included, not the bridge's own) at submit, before anything else: the autoguider
-    // ends on a STOP, a GoTo, a park, home or tracking off (core/Guide guideStopReason). It may call dropMotionOf().
+    // pauses or stops on a STOP, a GoTo, a park, home, a jog or tracking off (core/Guide guideCmdOf). It may call
+    // dropMotionOf().
     using Watch = void (*)(const char *cmd, size_t len);
     void setWatch(Watch w) { watch_ = w; }
     // The controller is in its loader (hw/RobinUpdate owns the UART): every client command is answered here at once with

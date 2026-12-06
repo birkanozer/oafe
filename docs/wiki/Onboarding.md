@@ -35,7 +35,7 @@ Status screen. The Drive has no clock battery, so the date and time are set at e
 with internet it sets the clock by itself a few seconds in, and the bar reads **SET SITE** or **SET HOME** instead; with no
 Link (or no internet) the bar reads **SET DATE & TIME**, and the phone or the LCD sets it. The picture below is that case.
 
-![Status with no clock](images/lcd-status-no-clock.png)
+![Status with no clock](images/lcd-02-status-03-no-clock.png)
 
 Point and Track here stay locked until they are set; the `SET SITE` and `SET HOME` bars follow, in that order (steps 4
 and 5).
@@ -59,7 +59,7 @@ and 5).
   after every power-up it counts only once sent again: repeat **Use phone location** or **Use typed site** each time
   (or on the LCD open Settings > Setup > Latitude, then Longitude, and click through each). GoTo and tracking wait for it.
 
-![Setup](images/web-settings-setup.png)
+![Setup](images/web-06-settings-00-setup.png)
 
 **Polar alt** on that page (and on the LCD under Settings > Setup) is your latitude without its sign: the elevation the
 polar axis must have.
@@ -99,17 +99,19 @@ Point page: search "M42" (or anything above the horizon), tap it, read the card 
 **GO**. The mount slews and starts tracking on arrival. **Never point a telescope at the Sun**: the mount refuses
 targets within 15° of it, but check anyway.
 
-![Target card](images/web-point-confirm.png)
+![Target card](images/web-02-point-02-confirm.png)
 
 ## 9. First photo
 
-1. Camera page: live view on a bright star. Under **Advanced**, switch **Auto exposure** and **Auto gain** off; about
-   1 s exposure shows stars.
-2. Check that the **Optics** chip shows the eyepiece and Barlow you use ([Camera and Imaging](Camera-and-Imaging#telescope-and-optics)).
+1. Camera page: **Live** on a bright star. In its settings (the cog), switch **Auto exposure** and **Auto gain** off;
+   about 1 s exposure shows stars. **Frame** (the default) shows fainter stars by itself.
+2. Check that the **Optics** dropdown shows the eyepiece and Barlow you use ([Camera and Imaging](Camera-and-Imaging#telescope-and-optics)).
 3. Focus: by hand first, then Adjust > Focus > **Autofocus** on the same star.
-4. **Imaging session**: exposure 5 s, 10 frames, gain 1, a target name, **Start session**. The first frame comes 60 s
-   after Start. When it ends, the stack shows on the page; download the JPEG, the FITS and session.txt.
-5. Later: dark frames with the cap on (**Create dark frames**), longer exposures, guiding.
+4. **Imaging session**: Frame preset **Auto x1**, **Shots** 10, **Start session** (or a preset such as 10 s x1). The
+   first frame comes about a minute after Start (Auto first takes one probe frame to pick the exposure). When it ends,
+   the Last stack card shows the stack; download the JPEG, the FITS and session.txt.
+5. Later: dark frames with the cap on (Settings > Camera > **Create dark frames**), longer exposures, and a guide
+   calibration (Settings > Camera > Calibrate): guiding then runs by itself during every session.
 
 ## 10. Fine polar alignment by solving
 
@@ -157,18 +159,20 @@ scale (about 1.43″/px with the 12.5 mm; if a few % off, **Use measured**), the
 the AZ error shrank after the first correction (if it grew, the AZ motor turns the wrong way) and the home shift. Then
 **Test on a bright star** and note the offset.
 
-**Imaging**: gain x1, 5 s, 10 s, 20 s, 10 frames each. The background in session.txt should be about 130 to 170 of
-255 (more exposure or gain if lower, less if it clips). Look at the stack JPEG; download the FITS and session.txt.
+**Imaging**: Advanced, gain x1, 5 s, 10 s, 20 s, 10 frames each. The background in session.txt should be about 130
+to 170 of 255 (more exposure or gain if lower, less if it clips). Then an **Auto x1** session: note the exposure it
+locked (it aims at about 170). Look at the stack JPEG; download the FITS and session.txt.
 
-**Guiding**: near the target (and near the meridian and the equator): **Calibrate** (2 s), expect about a minute,
-then "Calibrated" with the angle and scale. **Start** from short exposures, watch the graph and the RMS; then guide on
-an imaging session's frames. Check that STOP, a GoTo or tracking off ends it.
+**Guiding**: near the target (and near the meridian and the equator): Settings > Camera, Eyepiece row, **Calibrate**
+(guide exposure 2 s), expect a minute or two, then the calibration with its date and scale. Start an imaging session:
+guiding starts by itself; watch the graph and the RMS. Check that a GoTo or a nudge pauses it and it resumes after the
+settle time (5 s), and that STOP or tracking off stops it until tracking is on again.
 
-**Darks last**: cap on, Camera page > **Create dark frames** (about 3 hours 20 minutes for the default 15 pairs). The next
+**Darks last**: cap on, Settings > Camera > **Create dark frames** (about 3 hours 20 minutes for the default 15 pairs). The next
 light session with one of those exposures and gains should say it subtracted the master dark.
 
 **Save and report**: each session's `session.txt`, the solve results, the polar error before and after, the guiding
 RMS and calibration numbers, and what failed with the time.
 
 **Safety**: the docked mount bar on every phone page is STOP whenever the mount moves, and a click on the LCD always stops: use it first, then think (a phone STOP during a move that began while tracking is followed by tracking again; the LCD's click leaves it off). The LCD's STOP reaches the Link
-within about 1 s (guiding and a solve end then). Never plug the link cable into a computer, phone or charger.
+within about 1 s (guiding stops and a solve or Centre on target ends then). Never plug the link cable into a computer, phone or charger.

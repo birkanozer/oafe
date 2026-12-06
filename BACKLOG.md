@@ -18,8 +18,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   - [Link core and phones](docs/bench-test.md#link-core-and-phones): routes, guards, STOP latency, F3, S3, S7, S5.
   - [WiFi](docs/bench-test.md#wifi): saved hotspots, Own WiFi On, Own WiFi Auto (F4).
   - [Link and Drive updates](docs/bench-test.md#link-and-drive-updates): signed, channels, Update all (S1), TLS memory.
-  - [Camera and imaging](docs/bench-test.md#camera-and-imaging): calibration, fit, focus, darks (S6), Files, SD.
-  - [Solving, polar and guiding](docs/bench-test.md#solving-polar-and-guiding): solve, polar (S4a), guiding, S2, S8.
+  - [Camera and imaging](docs/bench-test.md#camera-and-imaging): calibration, fit, focus, darks (S6), Images, the v0.21 checks, SD.
+  - [Solving, polar and guiding](docs/bench-test.md#solving-polar-and-guiding): solve, polar (S4a), guiding (automatic since v0.21), Centre on target, S2, S8.
   - [First night](docs/bench-test.md#first-night) and the [v0.19 open points](docs/bench-test.md#open-points-of-the-v019-final-review).
 - **Phone STOP bar flickers: router test and wiki note left (bench 2026-12-04, cause found 2026-12-05).** Page side
   fixed in v0.20 (A1 kick log and IP in status, A2 mount-state push, `:XNF` slow poll, bar grace). What is left: change
@@ -72,233 +72,48 @@ file. Slices and their order: `docs/architecture.md` §8.
   the redirect host at ~15000 ms: raise `kGhTimeoutMs` for the redirect hop, or the network blocks the host (then only
   the phone upload works: say so in the error text); (c) errno 0 / esp 0x8001-class at once: DNS for that host fails
   there. Workaround: upload the `.bin` + `.sig` from the phone. Delete once (a) or the text of (b)/(c) is settled.
-- **Phone Camera page redesign (discussed 2026-12-05).** **Planned as round v0.21: `plans/camera-page/design.md` and
-  `plan.md` are the spec and win over the notes below (kept as history; the Eyepiece/Finder switch, "Guiding: today's
-  block" and Preset/Free/Auto tabs are superseded). Frame presets (2026-12-06): Settings › Camera's "Dark frames"
-  becomes Frame presets, one exposure x gain list for the session picker and Create dark frames.** The page is for **framing and sessions** (the user's
-  decision). Interactive mocks: `plans/camera-page/mock/index.html` (first draft), `plans/camera-page/mock2/index.html` and
-  **`plans/camera-page/mock3/index.html` (current, the one to build from)**; v2:
-  (v2 after the user's review: Point with the Arrived card, Camera, Images, Settings › Camera; plain HTML on a copy of
-  `app/style.css`, simulated states, help in "?" sheets). Live/Frame view settings: a gear on the image opens a sheet
-  over the lower half (image stays in view). The finder is a preset in the Optics list (replaces the Eyepiece/Finder
-  switch). Point: after a GoTo with the camera on the eyepiece, an Arrived card with one frame, Centre on target and
-  Open in Camera (the user liked it; no merge of Point and Camera).
-  - Three purposes (the user's, 2026-12-05). A **Camera sits on: Eyepiece / Finder** switch picks the optics and what
-    the page offers:
-    1. Eyepiece, alignment assistant: Adjust > Align (C2). The Camera page only links there.
-    2. Eyepiece, imaging: Frame / Live, sessions, and **Keep centred**. Corrections are guide pulses: in Frame mode
-       every frame; in a session after each frame, between exposures. A solve on the frame's own stars every 5 min
-       catches slow drift. The frequency is Claude's call.
-    3. Finder, guide only: it never saves photos. Guiding through the finder, plus a **Camera shutter** for the
-       user's DSLR or iPhone: Bluetooth (the Link acts as a remote shutter button) or a wire on a 3.5 mm jack (bulb:
-       the Link holds the shutter). Shots / exposure / gap, dither in the gap and wait for settling, test shot. Shots
-       pause while guiding is lost and stop on STOP.
-  - Mock v3 decisions (the user, 2026-12-05):
-    - **Guiding has no Start button.** "Guide automatically" (on by default): eyepiece, during every session; finder,
-      whenever the mount tracks. It pauses on every move and resumes by itself after a settle time (Settings › Camera),
-      waits after STOP until tracking starts again, and the State line always says why it is not guiding. The Link
-      decides from its own state, so it also works with no phone connected. Needs `guideStopReason` to become a pause
-      for automatic moves (GoTo, Centre on target) and stay a stop for STOP.
-    - **No camera**: one card ("No camera", Retry, what still works) instead of the page; Point gets no Arrived preview,
-      Settings › Camera's calibrate buttons are off. Today's starting/failed states stay underneath.
-    - Framing: **Keep centred on by default**; the nudge pad is two rows (RA − +, DEC − +), **5″ per tap** (one guide
-      pulse, the smallest step), hold to repeat; a nudge moves the spot Keep centred holds.
-    - The image overlays are larger (`--fs-s`); a proper cog for the view settings; the **histogram moves into the
-      Frame settings sheet** next to the stretch (the user found it unclear on the page); the sheets the gear opens
-      stay as they are (the user liked them).
-    - The finder layout has no "(finder)" header; Frame / Live becomes Guide view / Live there, and a line says
-      sessions need the eyepiece.
-    - **Camera shutter moves to Settings › Camera** (phones tested later). Three ways: Phone (Bluetooth remote button),
-      **Camera Bluetooth** (Canon, Sony, Nikon, Fujifilm bodies with Bluetooth, each through its maker's remote
-      protocol; Bulb only where the maker allows it), Wire.
-    - Settings › Camera › Guiding: one row per position with its own Calibrate button, enabled only while the camera
-      sits there (picked in Optics), with the reason when not.
-    - Common names first everywhere (Orion Nebula (M42)); file and folder names keep the short id (`M42`), or the
-      name cut to letters, digits and `-` when there is none.
-    - Images: no thumbnails (each picture loads only when tapped: connection and RAM), no "All files" box, three nights
-      per page ("Older nights"), five items per group ("More sessions (n)"), master darks one line each, six per page.
-    - Point: **every GoTo ends with Centre on target by itself** when the camera sits behind an eyepiece (frame, solve,
-      nudge, up to 3 rounds; skipped with the reason when there is no star catalog or no camera), shown in the
-      Arrived card; a **Camera view** button on Point opens that card again (one fresh frame) without a GoTo. SYNC
-      never moves the mount (it tells the Drive where it points), so it gets no card.
-    - Save image (camera icon) reports in an alert at the top with a Close button that also goes by itself after 6 s,
-      not a line on the page; the finder's explanation card is dropped (the "?" texts carry it).
-    - Pickers and help open above the gear's settings sheet (z-order).
-  - One guide calibration per camera position (the user, 2026-12-05). Today the Link keeps one calibration (camera
-    angle, RA/DEC px/s, DEC backlash) and an optics preset switch leaves it as it is: only the info line shows both
-    scales. Moving the camera from the eyepiece to the finder would guide with the eyepiece's rates. Keep one
-    calibration for Eyepiece and one for Finder (stored on the Link, picked by the Camera sits on switch); a preset
-    switch inside a position rescales the px/s rates by the scale ratio and says so, or asks for a new calibration
-    when the ratio is far off (the 1-30 % rule of the solve scale offer).
-  - Open before building (3): the Link has no Bluetooth code yet (the radio is shared with WiFi; internal RAM: measure);
-    a phone fires from a Bluetooth remote button, most DSLRs need the maker's protocol or the wire (confirm); the jack's
-    GPIO from the board pinout and `docs/wiring.md` (porting rule), with an optocoupler; Live video plus Keep centred
-    needs a frame source the Link lacks (the guide loop stops the video).
-  - Review of today's page (the user, 2026-12-05, on the running page):
-    - **Optics** chip first on the page, the dropdown only: no summary, warning or "Edit telescope and presets" link.
-    - **Image**: the field line (`Full frame 1.02° × 0.76° · 1.43″/px`) moves onto the image, top left; the camera
-      line (`OV5640 · 1280×960 · 12 fps`) onto the image, bottom left; Capture becomes a camera icon button on the
-      image, bottom right (help stays behind its "?").
-    - **Imaging session**: the C4 presets are the form (exposure x gain x shots, the pairs Dark frames uses), with an
-      **Advanced** button under them that opens today's form (exposure, frames, gain, target) for custom values. The
-      text under the header goes into the header's "?".
-    - **Last stack** stays on the page in its own section with a header: the status line, the image with even spacing
-      above it, then Stack JPEG / Stack FITS / session.txt under the image. No RAW frames dropdown, no "All sessions
-      and files on the card" link (the Images page has them).
-    - **Guiding** is the header (was "Guide during the session"), always available: the intro text goes into the
-      header's "?". Keep Start guiding, the calibration line, RMS, the graph with **time marks on the horizontal axis**,
-      and the "Correct the polar error from the guide drift" checkbox; the limits text under the checkbox goes into its
-      "?".
-    - **Dark frame** and **Guiding settings** move to the Settings page (own tabs or groups); the Camera page keeps
-      only Create dark frames' result in the session flow.
-    - Adjust > Align > Camera and focus settings: "Range" becomes **Focus range**, "Step" **Focus step** (all
-      languages).
-  Builds on round v0.20's slice C4 (session modes Preset / Free / Auto, dark
-  advice after Free/Auto): C4's form and rules stay, only their place on the page changes. Today the page is one long
-  scroll (live view and Capture, session, guiding, one Advanced box mixing live-view sensor controls, optics chip, dark
-  settings and nine guide settings), with two ideas of exposure (live view sensor units vs session seconds) and nothing
-  to see between a session's start and its stack.
-  ```
-  [ image: Frame / Live ]     crosshair, tap/pinch zoom, histogram
-  M42 · 0.98° · 1.4″/px
-  Frame · Live
-  [Centre on target]  RA/DEC nudge pad (Centre speed)
-  Session: Preset / Free / Auto  (C4)
-    20 s · x2 · 20 shots · target M42
-    dark for 20 s x2: there ✓      [Start]
-  ▸ Guiding                        (closed: today's block)
-  ▸ Settings                       (closed: one group per topic)
-  ```
-  - Image area at the top, always visible:
-    - **Frame** mode (the user's decision: framing must show the target itself, not only bright stars): a loop of short
-      RAW exposures on the Link, each sent to the page as a stretched, binned preview (~640 px wide). Its own short
-      exposure (proposal: 1-5 s, default 2 s at x4), not C4's Auto (that aims at a 1-50 s session background).
-      Automatic stretch (black point at the background, faint parts lifted), a small histogram, a manual stretch
-      slider in Settings for when the automatic one is wrong. Zoom shows the full-pixel centre crop (focus check).
-      Proposal: the loop's last frame could stand in for Auto's probe frame (one frame saved).
-    - **Live** (today's MJPEG video) stays for the Moon, planets, daytime focus and rough pointing. Frame is the
-      default while it is dark.
-    - Crosshair, tap/pinch zoom, a target and field line (`M42 · 0.98° · 1.4″/px`).
-    - **Save image** replaces Capture: saves what is shown (Frame as FITS, Live as JPEG; full sensor frame as the Photo
-      rule says).
-  - Framing:
-    - **Centre on target** (the user's choice, option B): solve, compare with the GoTo target, nudge, repeat up to 3
-      rounds until within ~1′. Greyed with the reason when there is no target, no `stars.bin` or the setup locks are
-      not met. The same function as Point's planned "centre with a solve" after a GoTo: build it once.
-    - An RA/DEC nudge pad (the Adjust Hold pad's RA/DEC part, Centre speed) for fine composition. Nudges go through B5's
-      move-by-angle.
-    - Both are moves: they end guiding (`guideStopReason`) and any STOP ends them, like a solve.
-  - Session (C4 unchanged):
-    - The dark line per mode: Preset shows "dark for <exp> x<gain>: there / missing" for the picked values (Make now /
-      Later / Skip box at the start as today); Free and Auto say the dark is offered after the session.
-    - During a session the image shows each frame as it lands, with the counter, the time left and the over-exposure
-      warning; at the end the stack and the files as today (keep the link to Files, `sesAll`).
-    - **Create dark frames** moves into Settings > Dark frames.
-  - Lower, closed by default: **Guiding** (today's block as it is) and **Settings**, one group per topic: Frame and
-    stretch, Live sensor (size, quality, AEC/exposure, AGC/gain, flip, mirror), Optics (chip, summary, link to Settings),
-    Dark frames (pairs, frames, Create dark frames), Guiding (today's guide settings).
-  - Keep: Retry and the camera starting/failed states, the one-viewer live view (stopped when the page is left), the
-    camera interlocks (a session, solve or the guide loop ends the frame loop and the live view; they come back after).
-  - Constraints: no new socket for the frame loop (all 16 are taken, `firmware/link/CLAUDE.md` "Sockets"): push the
-    previews or serve them through an existing route; the 4.9 MB RAW buffer and the PSRAM rule apply.
-  - Points C4 does not cover (check after C4 lands): the target field stays in all three modes (Centre on target can
-    fill it from the GoTo target); dark advice after Auto takes the locked exposure from the session status, not the
-    form (`cam.js` records it at Start today); Auto's probe frame must not reach the guider (`gdSource=session`, every
-    session frame goes to `guide::onFrame`) nor become the stack's alignment reference.
-  - Open: Drive <-> Link parity: Centre on target moves the rig from the Link; decide whether the LCD needs anything.
-  - Later, not in the first build: drag the target off-centre after Centre on target and keep that offset for the
-    session (option C); the Camera page's own autofocus (Align's comes in C2); the Moon preset (Later).
-  - Every new key in all `app/lang/*.js`; help texts; wiki Camera and Imaging; phone shots (`tools/wiki_shots/run.sh`).
-- **SD card image folders: one layout, one naming (decided 2026-12-05).** Today: manual captures in `/DCIM/OAE_0001.jpg`
-  (old name, numbered), session frames in `/OAFE/RAW/<id>/` with the stacks apart in `/OAFE/STACK`, dark runs mixed
-  into `/OAFE/RAW`, master darks as `20s_g2_dark.fits`. The id's `x20` is the shot count, while the page's `x2` is the gain.
-  The user chose by night (B) combined with by type (A), and a text file with every setting and detail in each photo
-  session's own folder.
-  ```
-  /OAFE/NIGHTS/2026-12-05/                      the evening's date (noon to noon, local)
-    SHOTS/213012_M42.fits, 213230_MOON.jpg      Save image (Frame FITS, Live JPEG) + shots.txt, one line each
-    SESSIONS/213000_M42_20s_x2_n20/             0001.fits ... 0020.fits, stack.jpg, stack.fits, session.txt
-    DARKRUNS/023000_20s_x2_n20/                 a dark run's frames + session.txt
-    SHUTTER/221500_M31_n30/shutter.txt          external camera shots (no images): settings, each trigger, RMS
-  /OAFE/DARKS/20s_x2.fits (+ .txt)              master darks, shared by every night
-  /OAFE/CATALOG, /OAFE/FIRMWARE, /OAFE/BACKUP   unchanged
-  ```
-  - Claude's calls, to confirm: local time in folder and file names (UTC stays in the FITS and the text files, the page
-    sends its UTC offset); a session past midnight stays in its evening's folder; `x` always means gain, `n` the count;
-    the no-clock fallback (`S0001`) becomes `NIGHTS/NODATE/S0001_...`.
-  - `session.txt` gets everything: mode (Preset/Free/Auto, the Auto probe and the locked exposure), exposure, gain,
-    count, target, start and end (UTC and local), site, mount RA/DEC at the start, camera position and optics, the dark
-    used, frames kept and dropped, the stack result, Keep centred corrections or guiding RMS, saturation, the end reason
-    (done / cancel / STOP), Link and Drive versions.
-  - This reverses the 2026-11-30 decision that kept `DCIM/OAE_nnnn.jpg` (photo apps look in `/DCIM` on a PC): record
-    the new decision in CLAUDE.md. Old cards: `core/SdCheck` moves `/DCIM/OAE_*.jpg`, `/OAFE/RAW`, `/OAFE/STACK` and
-    `/OAFE/DARK` into the new tree at mount (FAT renames, the night from DATE-OBS or the file date), like the `/OAE`
-    rename, and never deletes.
-  - Touches: `core/Files` roots and the busy-folder rule, `core/SdCheck` folders and the unfinished-session scan,
-    `core/Session` ids, `core/Darks` names, `core/SdApi` capture names, `/api/sessions`, re-stack, the Files page (by
-    night), the self-test and `SessionRun` paths, wiki Camera and Imaging and Files.
-- **Images page (the user, 2026-12-05).** One page for every image on the card: session stacks with their frames and
-  `session.txt`, single shots, dark runs and master darks, finder Shutter logs, grouped by night as the SD card
-  folders item lays them out (newest night first, a thumbnail per stack and shot, download and delete). Today's Files
-  page (`data-page="files"`: sessions list and a raw folder browser) is not in the tab bar; it becomes this page, the
-  folder browser stays as a closed "All files" box for the catalog, firmware and backups. Needs the folder item first
-  (the page's names and paths come from it). Tab bar: six entries fit (Status, Point, Adjust, Camera, Images,
-  Settings); decide with the Point / Camera debate.
-- **Star chart and a bigger phone catalog, both built on the device (the user, 2026-12-05).** Mock: v3's Point (Star
-  chart button on the confirm card, search results "from the card") and Settings › SD card.
-  - Star chart: the stars around a target from `stars.bin`, drawn on the phone; the Link answers a cone query (the
-    solver's tile reader, `core/Catalog`) with only the stars in the view, capped (zoom 0.5-16° across, the magnitude
-    limit falls as the view widens). Tap a star, Point here: a GoTo to its position, named "Star TYC …" (the Tycho ID
-    comes from the tile position until the file carries IDs; decide).
-  - Object catalog `objects.bin` on the card, built by the Link like `stars.bin`: on the user's tap over a joined
-    hotspot it downloads OpenNGC (galaxies, nebulae, clusters with common names) and the IAU WGSN star names (about
-    3 MB), writes `/OAFE/CATALOG/objects.bin` through `.part` and a hash, and serves `/api/objects?q=` for Point's
-    search (name, id, type, J2000; altitude worked out on the phone). Upload from a computer as with `stars.bin`.
-    Nothing of it is built into the firmware or the repo (licences stay the user's download, as with Tycho-2; still
-    record the sources in THIRD_PARTY_NOTICES if the build tool lives in the repo).
-  - The page's built-in `catalog.js` stays (Messier, bright stars, solar system) so Point works with no card.
-- **Screenshot names follow the pages (the user, 2026-12-05).** `docs/wiki/images/` (91 files: `lcd-*` from
-  `tools/lcd_render/render.sh`, `web-*` from `tools/wiki_shots/`) sorts by name, so a folder listing does not show how
-  the screens relate:
-  - A page's main screen sorts after its own sub-screens (`web-adjust-align.png` comes before `web-adjust.png`, as `-`
-    sorts before `.`).
-  - The `-2` pages float away from their first page (`lcd-settings-2`, `lcd-adjust-options-2`).
-  - The LCD shots sort alphabetically, not in the menu tree's order (boot, Status, menu, Point, Adjust, Settings).
-  - The names still follow the old layout: `web-align-*` is now Adjust > Align, and the camera's `web-ask-optics` sits
-    under `a`.
-  - Shots that belong to no page (`web-banner-password`, `web-help-sheet`) mix in with the pages.
-  - Proposal: a number per page in the order of the tab bar or the LCD menu, then a number per screen in the order a
-    user meets it, then the name. Two digits, so 10 sorts after 9. The main screen of each page is `00`.
-    ```
-    web-01-status-00.png          lcd-01-boot-01-splash.png
-    web-04-adjust-00-step.png     lcd-01-boot-02-connecting.png
-    web-04-adjust-01-hold.png     lcd-02-status-01-idle.png
-    web-04-adjust-02-align.png    lcd-03-menu-00.png
-    web-05-camera-00.png          lcd-04-point-01-ra.png
-    web-90-common-01-help.png     lcd-06-settings-02-page2.png
-    ```
-  - Rename in the shot lists (`tools/wiki_shots/jobs.py` / `shoot.py`, `tools/lcd_render/render.sh`) and in every wiki
-    link in the same change. Then delete the old files and check that no image is left unlinked and no link is broken.
-    A short gate check could catch both.
-  - Do it after the Camera page redesign (its shots change anyway) or together with it.
-- **Finder telescope as a camera optic (idea 2026-12-04).** Put the camera on the telescope's small finder so plate
-  solving, the automatic alignment and syncs keep working while the main telescope stays free for visual use.
-  - Optics: the finder becomes its own optical train next to the eyepiece presets (aperture, focal length, eyepiece if
-    afocal). The solver's scale window and the Align optics advice follow the chosen train. Wide field (several
-    degrees at a few ″/px) suits solving and polar alignment well.
-  - Finder-to-main offset: the finder never points exactly where the main tube does. A one-time calibration
-    (centre a star in the main eyepiece, solve through the finder, store the offset in tube coordinates) is applied
-    to every sync and to "set true home". Recheck it if the finder is moved in its bracket.
-  - The finder is a fixed device (its eyepiece does not come out): the camera sits afocal behind it, on a custom
-    3D-printed mount that also fixes the finder's focus (no autofocus there).
-  - Imaging sessions work through the finder too (wide field); the session and its FITS optics cards take the
-    finder's optics.
-  - Hardware: the 3D-printed finder camera mount, next to `hardware/camera-cap/` (which fits the main eyepiece
-    rings).
-  - Waiting for the finder's specs from the user (aperture, magnification, field).
+- **Camera page leftovers (the redesign shipped in round v0.21).**
+  - **Camera shutter** for the user's own camera while the finder guides: phone Bluetooth remote button, camera
+    Bluetooth by each maker's remote protocol (Canon, Sony, Nikon, Fujifilm; Bulb only where the maker allows it), or a
+    wire on a 3.5 mm jack (bulb: the Link holds the shutter, optocoupler). Shots / exposure / gap, dither in the gap and
+    wait for settling, test shot; shots pause while guiding is lost and stop on STOP; a `shutter.txt` per run under the
+    night's `SHUTTER/` folder (not made yet). Settings > Camera UI only with a backend. First a bench spike: BLE RAM and
+    WiFi coexistence on the Link (no Bluetooth code yet); the jack's GPIO from the board pinout and `docs/wiring.md`
+    (porting rule).
+  - **Live video plus Keep centred**: needs a frame source beside the MJPEG stream (Keep centred guides from Frame loop
+    frames only).
+  - **Option C offset**: drag the target off-centre after Centre on target and keep that offset for the session.
+  - **Camera-page autofocus** (Adjust's and Align's exist).
+  - The Moon preset: see Later.
+- **Finder camera follow-ups (finder presets shipped in round v0.21).** The finder is an optics preset with its own
+  focal length, its own guide calibration and the finder layout on the Camera page. Left:
+  - Finder-to-main offset: the finder never points exactly where the main tube does. A one-time calibration (centre a
+    star in the main eyepiece, solve through the finder, store the offset in tube coordinates) applied to every sync
+    and to "set true home"; recheck it if the finder is moved in its bracket. Until then solves and syncs through the
+    finder carry that offset.
+  - Hardware: a 3D-printed finder camera mount (afocal behind the finder's fixed eyepiece, fixes its focus), next to
+    `hardware/camera-cap/`. Waiting for the finder's specs from the user (aperture, magnification, field).
+  - Catalog builds at the finder: a build waits while automatic guiding runs, because the Link counts guiding as the
+    mount moving (`netview::mountMoving`); turn guiding off to build, or decide what "moving" means for builds.
+- **session.txt: the fields v0.21 could not fill yet.** The design (`plans/archive/camera-page/design.md`, SD layout)
+  lists more than `core/Session` `sessionLogHead` writes today: the site (latitude, longitude), the camera position
+  (eyepiece / finder) on its own line, the Drive version, the guiding RMS or the Keep centred corrections over the run,
+  and a saturation summary. Mode, exposure (Auto's probe and lock), gain, count, target, start/end UTC, mount RA/DEC,
+  optics, the dark used, frames kept/dropped, the stack result, end reason and the Link version are there.
 - **Phone connections.** Run the page-entry loads one after another, or close idle HTTP keep-alive sessions on the Link.
-- **Files page.** Self-test coverage of `/api/files` and `/api/sessions`; refuse a re-stack while its session is being
-  deleted.
+- **Images page.** Self-test coverage of `/api/images` and `/api/files`; refuse a re-stack while its
+  session is being deleted.
+- **Round v0.21 follow-ups (parked from the reviews).**
+  - SdCheck's old-card move lists each old folder in one go (`listOld`, strings and vectors on the SD task's 10 KB
+    stack): batch it if the bench shows the stack short (bench-test.md, Camera and imaging).
+  - Star names: the machine-readable WGSN list (IAU-CSN.txt) is from 2022; names adopted later exist only as an HTML
+    table: rerun `firmware/link/tools/make_star_names.py --src` when a newer copy appears. Barnard's Star is not named on the chart (369″ of
+    proper motion by 2027 against the 120″ match; a proper-motion column for the few fast movers).
+  - A GoTo shorter than one `:XU#` poll is missed by the automatic Centre (no Slewing seen; the page's Arrived card takes
+    it as arrived after 4 s).
+  - An arrival while a Centre runs gives no automatic Centre and no skip event (so the Link's own GoTos never trigger
+    one); the Arrived card then waits for its timeout.
+  - The bench checks of the round are in bench-test.md (Camera and imaging; Solving, polar and guiding), not here.
 - **Release pipeline (round 10).** (3) GitHub Pages is not enabled (Settings > Pages > Source: GitHub Actions). (4) The
   leak scan's path and e-mail patterns could hit by chance in compressed data (the gzipped app): an exact `ALLOW` entry,
   never a broad one.
@@ -320,7 +135,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   run, gain x1, many short frames (50+, turbulence averages out), no dark (the dark-frame box is skipped). Limits to
   solve first: the Drive tracks at the sidereal rate only (no lunar rate; the Moon drifts ~0.5 deg/h, so a long run
   loses it), and a RAW frame takes ~3 s to save (fast "lucky imaging" needs a smaller frame or the JPEG mode). Builds
-  on the session presets and Auto exposure of round v0.20.
+  on the session presets and Auto exposure of round v0.21.
 - **v0.19 follow-ups.**
   - Drive: a STOP counter field in `:XU#` so the Link sees every LCD STOP (today only a tracking mount shows it: the plain
     polar RA turn from idle misses it, and the automatic alignment's `:XU#` gate before each move leaves a tens-of-ms
@@ -352,10 +167,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Optics (S8, only if it comes up again): unticking the preset in use falls to another eyepiece-alone preset (three
     such presets = three confirms); prefer an eyepiece + Barlow fallback or hint at it. `tools/wiki_shots/serve.py` does
     not model POST /api/optics.
-  - Align/Camera page: `gdExpBad` and `gdNoCal` do not say the fields are under Advanced; the autofocus curve's "?" sits on its own line;
-    **Use measured** lives only in the closed Align > Advanced card (add a one-line hint on the Solve card); `cam.js`
-    starts the live view when Camera opens while an Automatic loop exposes.
-  - Dark frames: a run leaves ~1.2 GB of RAW (`OAFE/RAW/S...DARK...`, 120 x 9.8 MB): offer deleting a pair's RAW folder
+  - Align page: the autofocus curve's "?" sits on its own line; **Use measured** lives only in the closed Align >
+    Advanced card (add a one-line hint on the Solve card).
+  - Dark frames: a run leaves ~1.2 GB of RAW (`OAFE/NIGHTS/<night>/DARKRUNS/...`, 120 x 9.8 MB): offer deleting a pair's RAW folder
     once its master exists (never for a stopped or failed pair); no "Stack again" button (only `POST /api/cam/stack`), so a light session made before its dark stays without it ("Later" says so);
     the Later prompt fires only while the Camera page is open and is dropped when another session ends first; `chk` is
     one global slot (two clients can read each other's answer; a check in flight starts the light session without the
@@ -364,8 +178,8 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Bright-star test follow-ups (was Easy start).** Meridian side: the cost only avoids bodies within 30 min of the
   meridian; read the firmware's side rule and prefer the side the next target uses.
 - **Phone Adjust leftovers (the redesign shipped in v0.20).** Focus mm: 4096 half steps per motor turn, gear 4 and 20 mm
-  per knob turn are assumptions until measured (Focus card settings). Point could offer "centre with a solve" after a
-  GoTo. Set home from a solve anywhere in the sky: see the Set home from solve bullet of the v0.19 follow-ups.
+  per knob turn are assumptions until measured (Focus card settings). Set home from a solve anywhere in the sky: see
+  the Set home from solve bullet of the v0.19 follow-ups.
 - **Pointing model.** A real two/three-star model (cone, polar error) instead of OAT's single sync offset; the second
   star only checks and re-syncs today. Plate solving makes it cheaper (many solved points).
 - **Guiding follow-ups.** Measure backlash past 5 s (a longer first South in the calibration, or a dedicated probe); RA
@@ -398,10 +212,6 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Bugs
 
-- Help "?" on checkbox rows (2026-12-05, found in the Camera mock): `label.inline > .hq { position:static }` makes the
-  ?'s 44 px touch ring (`.hq::before`, inset -10px) take the whole row as its box (measured 532x64 px on the Camera
-  page's polar and Advanced checkboxes), so tapping the row's text opens help instead of ticking the box. Fix: keep
-  `.hq` `position:relative` there (the mock does: `label.inline > .hq { position:relative; }`); check every page.
 - Parked from the round v0.20 reviews (one line each, none blocks the beta):
   - B2: the `(home)` tag does not fit "Track here" in fr/es/tr; SET SITE confirms the default 45N/100E on a never-stored
     board in two clicks; a screen saver ended by motion (not input) returns to the covered screen.

@@ -20,7 +20,9 @@ namespace
 {
 constexpr const char *kKey = "optics";
 constexpr const char *kDecidedKey = "optboot";  // set by the first boot with the legacy-kit decision (core opticsBootChoice)
-constexpr uint32_t kMagic   = 0x3354504F;  // "OPT3": layout of Stored (presets)
+constexpr uint32_t kMagic   = 0x3454504F;  // "OPT4": layout of Stored (presets with their camera position)
+constexpr uint32_t kMagicV3 = 0x3354504F;  // "OPT3": presets without a position (v0.20 and earlier), read once by
+                                           // opticsFromV3: every preset on the eyepiece
 constexpr uint32_t kMagicV2 = 0x3254504F;  // "OPT2": one eyepiece / Barlow selection, read once by opticsFromV2
                                            // (OPT1 had no white balance: back to the defaults)
 constexpr size_t kMaxBody   = 256;
@@ -31,6 +33,12 @@ struct Stored
     uint32_t magic;
     Optics o;
 };
+struct StoredV3
+{
+    uint32_t magic;
+    OpticsV3 o;
+};
+static_assert(sizeof(StoredV3) == 568, "OPT3 blob size");
 struct StoredV2
 {
     uint32_t magic;
@@ -41,6 +49,7 @@ static_assert(sizeof(StoredV2) == 128, "OPT2 blob size");
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 Optics cur{};            // under lock
 double curScale = 0;     // opticsDerive(cur).scale (lock)
+bool curFinder  = false; // opticsFinder(cur) (lock)
 bool saving = false;     // a save task runs (lock)
 bool dirty  = false;     // cur changed since the save task copied it (lock)
 
@@ -87,10 +96,12 @@ void save()
     }
 }
 
-// The pixel scale is in use: a session or the guide loop exposes, a solve or polar run goes, or guiding runs.
+// The pixel scale and the camera position are in use: an imaging session exposes (its FITS and guiding), a solve or
+// polar run goes, or a guide calibration runs (it is stored for this position at this scale). Automatic guiding does not
+// count: its run just stops for the switch and starts again with the new position's calibration (hw/Guide).
 bool inUse()
 {
-    return session::active() || solve::busy() || guide::running();
+    return session::imaging() || solve::busy() || guide::calibrating();
 }
 
 esp_err_t reply(httpd_req_t *req, const Optics &o)
@@ -114,6 +125,7 @@ bool begin()
     {
         const size_t len = prefs.getBytesLength(kKey);
         static Stored s;  // setup() only; too big for comfort on the loop task's stack
+        static StoredV3 v3;
         StoredV2 v{};
         if (len == sizeof(s) && prefs.getBytes(kKey, &s, sizeof(s)) == sizeof(s) && s.magic == kMagic &&
             opticsValid(s.o))
@@ -121,6 +133,8 @@ bool begin()
             o      = s.o;
             stored = true;
         }
+        else if (len == sizeof(v3) && prefs.getBytes(kKey, &v3, sizeof(v3)) == sizeof(v3) && v3.magic == kMagicV3)
+            stored = migrated = opticsFromV3(v3.o, o);
         else if (len == sizeof(v) && prefs.getBytes(kKey, &v, sizeof(v)) == sizeof(v) && v.magic == kMagicV2)
             stored = migrated = opticsFromV2(v.o, o);
         decided = prefs.isKey(kDecidedKey);
@@ -147,8 +161,9 @@ bool begin()
     }
     const double sc = opticsDerive(o, cfg::kOpticsLensOpeningMm).scale;
     portENTER_CRITICAL(&lock);
-    cur      = o;
-    curScale = sc;
+    cur       = o;
+    curScale  = sc;
+    curFinder = opticsFinder(o);
     portEXIT_CRITICAL(&lock);
     if (migrated)
         save();
@@ -178,6 +193,14 @@ double scale()
     return s;
 }
 
+bool finder()
+{
+    portENTER_CRITICAL(&lock);
+    const bool f = curFinder;
+    portEXIT_CRITICAL(&lock);
+    return f;
+}
+
 void whiteBalance(float &r, float &b)
 {
     portENTER_CRITICAL(&lock);
@@ -204,12 +227,14 @@ esp_err_t postOptics(httpd_req_t *req)
     portENTER_CRITICAL(&lock);
     o = cur;
     portEXIT_CRITICAL(&lock);
-    const double before = opticsDerive(o, cfg::kOpticsLensOpeningMm).scale;
-    const char *err     = opticsApply(o, body, static_cast<size_t>(got));
-    const double after  = opticsDerive(o, cfg::kOpticsLensOpeningMm).scale;
-    // The scale the solver and guider use does not change under them (a session keeps the optics of its start, but
-    // its guide loop and a solve read it live).
-    if (!err && after != before && inUse())
+    const double before   = opticsDerive(o, cfg::kOpticsLensOpeningMm).scale;
+    const bool wasFinder  = opticsFinder(o);
+    const char *err       = opticsApply(o, body, static_cast<size_t>(got));
+    const double after    = opticsDerive(o, cfg::kOpticsLensOpeningMm).scale;
+    const bool nowFinder  = opticsFinder(o);
+    // The scale and the camera position do not change under a session, a solve or a calibration (a session keeps the
+    // optics of its start for its files, but its guiding and a solve read them live).
+    if (!err && (after != before || nowFinder != wasFinder) && inUse())
         err = "inuse";
     if (err)
     {
@@ -218,8 +243,9 @@ esp_err_t postOptics(httpd_req_t *req)
         return http::sendJson(req, std::strcmp(err, "invalid") == 0 ? "400 Bad Request" : "409 Conflict", r);
     }
     portENTER_CRITICAL(&lock);
-    cur      = o;
-    curScale = after;
+    cur       = o;
+    curScale  = after;
+    curFinder = nowFinder;
     portEXIT_CRITICAL(&lock);
     save();
     return reply(req, o);

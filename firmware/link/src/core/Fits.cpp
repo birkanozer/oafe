@@ -104,7 +104,8 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
     if (o && o->focalLen > 0)
     {
         c.text("TELESCOP", o->telescope, "aperture/focal length");
-        c.real("APTDIA", o->aperture, "mm, aperture");
+        if (o->aperture > 0)  // not known for a finder preset
+            c.real("APTDIA", o->aperture, "mm, aperture");
         c.real("FOCALLEN", o->focalLen, "mm, effective (eyepiece, Barlow, lens)");
         c.real("XPIXSZ", o->pixelUm, "um");
         c.real("YPIXSZ", o->pixelUm, "um");

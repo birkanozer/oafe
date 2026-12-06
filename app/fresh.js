@@ -9,7 +9,7 @@
 // script is gone from the cache too, the Link answers its name with a stub doing the same (net/Http.cpp). A
 // sessionStorage mark (shared with the stub), set only once the shell was fetched, stops a reload loop; served from
 // app/ as plain modules (local tests) PAGE stays the token and nothing happens.
-import { S, on } from "./ui.js";
+import { S, on, sleep } from "./ui.js";
 
 export const PAGE = "@PAGE_FINGERPRINT@";
 const MARK = "oae-page-reload";
@@ -31,7 +31,7 @@ export function staleAction(page, link, tried) {
 // One fetch past the browser cache; true on a 2xx answer within FETCH_MS.
 async function refetch(url, tries) {
   for (let i = 0; i < tries; i++) {
-    if (i) await new Promise((r) => setTimeout(r, RETRY_MS[i - 1]));
+    if (i) await sleep(RETRY_MS[i - 1]);
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), FETCH_MS);
     try {

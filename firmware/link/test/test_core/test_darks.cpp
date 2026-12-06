@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstring>
 #include <set>
 #include <string>
@@ -97,7 +98,7 @@ TEST(DarksTest, NameIsTheOneALightLooksFor)
 {
     char a[40], b[40];
     ASSERT_TRUE(darkNameFor(10, 4, a, sizeof(a)));
-    EXPECT_STREQ(a, "10s_g4_dark.fits");
+    EXPECT_STREQ(a, "10s_x4.fits");
     // The name of a session's stack is darkName(real exposure), and the real exposure is whole sensor lines.
     ASSERT_TRUE(darkName(sessionTiming(0.5).exposure, 1, b, sizeof(b)));
     ASSERT_TRUE(darkNameFor(0.5, 1, a, sizeof(a)));
@@ -109,7 +110,7 @@ TEST(DarksTest, TodoSkipsPairsThatHaveAMaster)
 {
     DarkPlan p;
     ASSERT_TRUE(parse("10x1,10x4,20x1,20x4", p));
-    std::set<std::string> on{"10s_g4_dark.fits", "20s_g1_dark.fits"};
+    std::set<std::string> on{"10s_x4.fits", "20s_x1.fits"};
     uint8_t idx[kDarkPairsMax];
     auto have = [](void *c, const char *name) { return static_cast<std::set<std::string> *>(c)->count(name) > 0; };
     EXPECT_EQ(darkTodo(p, have, &on, idx), 2);
@@ -117,7 +118,7 @@ TEST(DarksTest, TodoSkipsPairsThatHaveAMaster)
     EXPECT_EQ(idx[1], 3);
     on.clear();
     EXPECT_EQ(darkTodo(p, have, &on, idx), 4);
-    on = {"10s_g1_dark.fits", "10s_g4_dark.fits", "20s_g1_dark.fits", "20s_g4_dark.fits"};
+    on = {"10s_x1.fits", "10s_x4.fits", "20s_x1.fits", "20s_x4.fits"};
     EXPECT_EQ(darkTodo(p, have, &on, idx), 0);
 }
 
@@ -155,7 +156,7 @@ TEST(DarksTest, StartRequestIsADarkSession)
     EXPECT_EQ(s.gain, 4);
     EXPECT_EQ(s.count, 10);
     EXPECT_STREQ(s.target, "DARK");
-    EXPECT_STREQ(s.time, "");  // numbered folders (S0007_...), so two gains of one exposure never share one
+    EXPECT_STREQ(s.time, "");  // hw/Session fills in the Link's clock (SNTP), else NODATE
     // The same request through the session's own body check.
     SessionStart q{};
     bool stack = false;
@@ -171,7 +172,14 @@ TEST(DarksTest, SessionIdsOfTwoGainsDiffer)
     char x[64], y[64];
     ASSERT_TRUE(sessionId(a, 7, x, sizeof(x)));
     ASSERT_TRUE(sessionId(b, 8, y, sizeof(y)));
-    EXPECT_STREQ(x, "S0007_DARK_10s_x10");
+    EXPECT_STREQ(x, "S0007_10s_x1_n10");
+    EXPECT_STRNE(x, y);
+    SessionStart c = a, e = b;  // the same second: the gain in the name keeps them apart
+    std::snprintf(c.time, sizeof(c.time), "20261205T213000Z");
+    std::snprintf(e.time, sizeof(e.time), "20261205T213000Z");
+    ASSERT_TRUE(sessionId(c, 0, x, sizeof(x)));
+    ASSERT_TRUE(sessionId(e, 0, y, sizeof(y)));
+    EXPECT_STREQ(x, "213000_10s_x1_n10");
     EXPECT_STRNE(x, y);
 }
 
@@ -198,6 +206,15 @@ TEST(DarksTest, PostBodies)
     EXPECT_EQ(r.frames, 5);
     ASSERT_EQ(post(R"({"pairs":""})", r), DarksPost::Set);  // blank: the defaults again
     EXPECT_TRUE(r.hasPairs);
+    // A start may carry the phone's UTC time: the dark runs' folder names.
+    ASSERT_EQ(post(R"({"start":true,"time":"20261205T213000Z"})", r), DarksPost::Start);
+    EXPECT_STREQ(r.time, "20261205T213000Z");
+    ASSERT_EQ(post(R"({"start":true})", r), DarksPost::Start);
+    EXPECT_STREQ(r.time, "");
+    for (const char *bad : {R"({"start":true,"time":"20191231T235959Z"})", R"({"start":true,"time":"x"})",
+                            R"({"check":true,"time":"20261205T213000Z"})", R"({"stop":true,"time":"20261205T213000Z"})",
+                            R"({"frames":5,"time":"20261205T213000Z"})"})
+        EXPECT_EQ(post(bad, r), DarksPost::BadRequest) << bad;
 }
 
 TEST(DarksTest, PostRefusals)
@@ -221,7 +238,7 @@ TEST(DarksTest, StatusJson)
     s.pairs  = "10x1,20x4";
     s.frames = 10;
     ASSERT_TRUE(darksStatusJson(s, out, sizeof(out)));
-    EXPECT_STREQ(out, R"({"state":"idle","pairs":"10x1,20x4","frames":10,"todo":0,"made":0,"skipped":0,"chk":{"seq":0,"todo":0,"skip":0,"secs":0}})");
+    EXPECT_STREQ(out, R"({"state":"idle","pairs":"10x1,20x4","frames":10,"todo":0,"made":0,"skipped":0,"chk":{"seq":0,"todo":0,"skip":0,"secs":0,"have":""}})");
     s.state   = "failed";
     s.todo    = 12;
     s.made    = 3;
@@ -231,8 +248,9 @@ TEST(DarksTest, StatusJson)
     s.chkTodo = 1;
     s.chkSkip = 0;
     s.chkSecs = 321;
+    s.chkHave = "01";
     ASSERT_TRUE(darksStatusJson(s, out, sizeof(out)));
-    EXPECT_STREQ(out, R"({"state":"failed","pairs":"10x1,20x4","frames":10,"todo":12,"made":3,"skipped":2,"error":"lowmem","chk":{"seq":5,"todo":1,"skip":0,"secs":321}})");
+    EXPECT_STREQ(out, R"({"state":"failed","pairs":"10x1,20x4","frames":10,"todo":12,"made":3,"skipped":2,"error":"lowmem","chk":{"seq":5,"todo":1,"skip":0,"secs":321,"have":"01"}})");
     char tiny[20];
     EXPECT_FALSE(darksStatusJson(s, tiny, sizeof(tiny)));
 }
@@ -252,14 +270,50 @@ TEST(DarksTest, StatusJsonLongestPlanFits)
     s.pairs  = t;
     s.frames = 99;
     s.error  = "lowmem";
+    const std::string have(kDarkPairsMax, '1');
+    s.chkHave = have.c_str();
+    s.chkSeq  = 4294967295u;
+    s.chkSecs = 4294967295u;
     char out[kDarksJsonMax];
     EXPECT_TRUE(darksStatusJson(s, out, sizeof(out)));
+}
+
+// Whether a session's exposure and gain is one of the Frame presets: the same master dark as a listed pair.
+TEST(DarksTest, PlanHasMatchesByMasterDark)
+{
+    DarkPlan p;
+    ASSERT_TRUE(parse("10x1,20x2,0.5x4", p));
+    EXPECT_TRUE(darkPlanHas(p, 20, 2));
+    EXPECT_TRUE(darkPlanHas(p, 0.5, 4));
+    EXPECT_TRUE(darkPlanHas(p, 20.00004, 2));  // whole sensor lines: the same master dark
+    EXPECT_FALSE(darkPlanHas(p, 20, 4));
+    EXPECT_FALSE(darkPlanHas(p, 12.5, 3));
+    EXPECT_FALSE(darkPlanHas(p, 0, 1));
+    // The index a written master marks in "have": a stack names it by the real exposure (whole sensor lines).
+    EXPECT_EQ(darkPlanIndex(p, sessionTiming(20).exposure, 2), 1);
+    EXPECT_EQ(darkPlanIndex(p, 10, 1), 0);
+    EXPECT_EQ(darkPlanIndex(p, sessionTiming(0.5).exposure, 4), 2);
+    EXPECT_EQ(darkPlanIndex(p, 30, 1), -1);
+}
+
+// Which Frame presets have their master dark ("have" in the check's answer): one character per pair in list order.
+TEST(DarksTest, HaveTextMarksThePresetsWithAMaster)
+{
+    DarkPlan p;
+    ASSERT_TRUE(parse("10x1,10x4,20x1,20x4", p));
+    const uint8_t todo[] = {0, 3};  // darkTodo: no master for 10x1 and 20x4
+    char out[kDarkPairsMax + 1];
+    ASSERT_TRUE(darkHaveText(p, todo, 2, out, sizeof(out)));
+    EXPECT_STREQ(out, "0110");
+    ASSERT_TRUE(darkHaveText(p, todo, 0, out, sizeof(out)));
+    EXPECT_STREQ(out, "1111");
+    EXPECT_FALSE(darkHaveText(p, todo, 2, out, 4));  // no room for the NUL
 }
 
 TEST(SessionTest, StatusJsonCarriesTheDarkRunsPair)
 {
     char out[320];
-    SessionStatus s{SessionState::Exposing, "S0007_DARK_10s_x10", 10, 10, 3, 0, nullptr, "", "", 0.1f};
+    SessionStatus s{SessionState::Exposing, "S0007_10s_x4_n10", 10, 10, 3, 0, nullptr, "", "", 0.1f};
     s.pair  = 2;
     s.pairs = 9;
     s.gain  = 4;

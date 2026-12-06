@@ -7,7 +7,7 @@ OAFE is firmware and a phone page that run an **OpenAstroExplorer (OAE)** mount 
 **ESP32-S3 camera** on the telescope that links the board to your phone over WiFi. Point, GoTo, align, plate-solve,
 guide and take stacked images from a phone, or from the board's own small screen, with no internet in the field.
 
-![Phone page, Status](images/web-status.png) ![LCD, Status](images/lcd-status-tracking.png)
+![Phone page, Status](images/web-01-status-00.png) ![LCD, Status](images/lcd-02-status-00-tracking.png)
 
 ## Start here
 
@@ -20,10 +20,10 @@ guide and take stacked images from a phone, or from the board's own small screen
 
 - [Drive LCD Guide](Drive-LCD-Guide): every screen of the onboard LCD.
 - [Link and Phone Guide](Link-and-Phone-Guide): WiFi, every page and box of the phone page, Stellarium.
-- [Files and Sessions](Files-and-Sessions): the sessions and files on the Link's SD card: view, download, delete.
-- [Camera and Imaging](Camera-and-Imaging): live view, optics presets, sessions, darks, plate solving, polar
-  alignment, guiding, autofocus.
-- [Star Catalog](Star-Catalog): the plate-solving catalog on the SD card.
+- [Images and Sessions](Images-and-Sessions): the Images page and the Link's SD card by night: view, download, delete.
+- [Camera and Imaging](Camera-and-Imaging): the Frame and Live views, Centre on target, optics presets, sessions,
+  darks, plate solving, polar alignment, automatic guiding, autofocus.
+- [Star Catalog](Star-Catalog): the plate-solving catalog, the Tycho IDs and the object catalog on the SD card.
 - [Field Reference](Field-Reference): every field and setting, its meaning, unit, range and default.
 - [Updates](Updates): signed Link updates from the phone, Drive updates, channels, releases.
 - [Advanced Usage](Advanced-Usage): the Link's USB console with the link cable connected (read its power warning first).

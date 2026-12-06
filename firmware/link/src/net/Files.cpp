@@ -17,7 +17,10 @@
 #include "BridgeConfig.hpp"
 #include "core/Files.hpp"
 #include "core/JsonLite.hpp"
+#include "core/Objects.hpp"
+#include "core/Stars.hpp"
 #include "ff.h"
+#include "hw/Catalog.hpp"
 #include "hw/RobinUpdate.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
@@ -32,20 +35,24 @@ enum class Kind : uint8_t
 {
     Send,
     List,
-    Sessions,
-    Delete,         // a file, or a folder OAFE/RAW/<name> with its files
-    DeleteSession,  // OAFE/RAW/<id> and its stack files
+    Images,
+    Delete,   // a file, or a run folder with its files (its stack files are in it)
+    Objects,  // GET /api/objects (hw/Catalog queryObjects)
+    Stars,    // GET /api/stars (hw/Catalog queryStars)
 };
 struct Work
 {
     Kind kind;
     httpd_req_t *req;         // the async copy; nullptr for a delete (answered 202 already)
-    char path[kPathMax + 1];  // Send, Delete: the card path; List: the folder; DeleteSession: the id
+    char path[kPathMax + 1];  // Send, Delete: the card path; List: the folder
     char after[kNameMax + 1];
     int n;
+    ImagesQuery q;   // Images
+    char text[objects::kQueryMax + 1];  // Objects: the query (n: the limit)
+    double ra, dec, r;                  // Stars
 };
 constexpr int kQueue         = 2;          // one running, one waiting (a preview and a tapped download)
-constexpr size_t kOutCap     = 12 * 1024;  // a list or session page body (PSRAM, per request)
+constexpr size_t kOutCap     = 12 * 1024;  // a folder page body (PSRAM, per request)
 constexpr int kDirBatch      = 64;         // directory entries read per SD job
 constexpr int kDeleteBatch   = 16;         // names collected per round of a folder delete
 constexpr uint32_t kStack    = 6144;       // the worker's stack, in PSRAM (it never writes flash or NVS)
@@ -88,11 +95,21 @@ void release(bool del)
     portEXIT_CRITICAL(&lock);
 }
 
-Writers writers(char *id, size_t cap)
+// What writes to the card now; `runDir` (nights::kRunDirMax), `shotsDir` (kShotPathMax) and `dark` (kDarkMax) hold the
+// folders and the exposing session's master dark.
+constexpr size_t kDarkMax = 64;
+Writers writers(char *runDir, char *shotsDir, char *dark)
 {
     bool exposing = false, stacking = false;
-    session::writingTo(id, cap, exposing, stacking);
-    return Writers{id, exposing, stacking, sd::captureActive(), robinfw::busy(), sd::formatting()};
+    session::writingTo(runDir, nights::kRunDirMax, exposing, stacking, dark, kDarkMax);
+    sd::captureWriting(shotsDir, kShotPathMax);
+    return Writers{runDir, exposing, stacking, shotsDir, robinfw::busy(), sd::formatting(), dark};
+}
+
+bool writtenNow(const char *path)
+{
+    char runDir[nights::kRunDirMax], shotsDir[kShotPathMax], dark[kDarkMax];
+    return beingWritten(path, writers(runDir, shotsDir, dark));
 }
 
 // %XX decoding in place ('/' may come as %2F).
@@ -133,8 +150,7 @@ esp_err_t refuse(httpd_req_t *req, const char *path, bool &refused)
     refused = true;
     if (!sd::mounted())
         return reply(req, "503 Service Unavailable", "nocard");
-    char id[48];
-    if (beingWritten(path, writers(id, sizeof(id))))
+    if (writtenNow(path))
         return reply(req, "409 Conflict", "writing");
     refused = false;
     return ESP_OK;
@@ -143,7 +159,7 @@ esp_err_t refuse(httpd_req_t *req, const char *path, bool &refused)
 // Hands `w` to the worker (a GET keeps its request through httpd_req_async_handler_begin).
 esp_err_t submit(httpd_req_t *req, Work &w)
 {
-    const bool del = w.kind == Kind::Delete || w.kind == Kind::DeleteSession;
+    const bool del = w.kind == Kind::Delete;
     if (!admit(del))
         return reply(req, "503 Service Unavailable", "busy");
     w.req = nullptr;
@@ -222,7 +238,9 @@ struct DirCtx
     bool end;
     // what a batch does with each entry
     Page *page;   // add it
-    int fits;     // or count *.fits
+    Window *win;  // or rank it: the nights (winNights) or group `group`'s items (core/Files listItem)
+    bool winNights;
+    nights::Group group;
     char (*names)[kNameMax + 1];  // or collect up to `cap` files (a delete)
     int count;
     int cap;
@@ -264,6 +282,12 @@ bool dirReadJob(void *p)
         const bool dir = (c->fi.fattrib & AM_DIR) != 0;
         if (c->page)
             c->page->add(name, dir, static_cast<uint32_t>(c->fi.fsize), fatTime(c->fi.fdate, c->fi.ftime));
+        else if (c->win)
+        {
+            uint32_t key = c->winNights && dir ? nights::nightKey(name) : 0;
+            if (c->winNights ? key > 0 : listItem(c->group, name, dir, key))
+                c->win->add(key, name, dir, static_cast<uint32_t>(c->fi.fsize), fatTime(c->fi.fdate, c->fi.ftime));
+        }
         else if (c->names)
         {
             if (dir || !nameOk(name, std::strlen(name)))
@@ -276,8 +300,6 @@ bool dirReadJob(void *p)
                 return true;
             }
         }
-        else if (!dir && isFits(name))
-            ++c->fits;
     }
     return true;
 }
@@ -349,14 +371,6 @@ uint8_t *chunkBuffer(size_t &cap)
     return static_cast<uint8_t *>(heap_caps_malloc(cap, MALLOC_CAP_INTERNAL));
 }
 
-// The folder rule again right before the card is touched: a session, capture or update may have started since the
-// request was accepted.
-bool writtenNow(const char *path)
-{
-    char id[48];
-    return beingWritten(path, writers(id, sizeof(id)));
-}
-
 void send(const Work &w)
 {
     httpd_req_t *req = w.req;
@@ -416,21 +430,19 @@ void send(const Work &w)
 struct PageCtx
 {
     DirCtx dir;
-    DirCtx sub;  // a session's folder
     Page page;
-    SessionRow rows[kSessionsPageMax];
-    char head[kSessionLogHead];
     char out[kOutCap];
 };
-PageCtx *newPageCtx()
+template <typename T>
+T *newCtx()
 {
-    void *m = heap_caps_calloc(1, sizeof(PageCtx), MALLOC_CAP_SPIRAM);
-    return m ? new (m) PageCtx() : nullptr;
+    void *m = heap_caps_calloc(1, sizeof(T), MALLOC_CAP_SPIRAM);
+    return m ? new (m) T() : nullptr;
 }
 
 void list(const Work &w)
 {
-    PageCtx *c = newPageCtx();
+    auto *c = newCtx<PageCtx>();
     if (!c)
     {
         reply(w.req, "503 Service Unavailable", "lowmem");
@@ -447,50 +459,102 @@ void list(const Work &w)
     heap_caps_free(c);
 }
 
-void sessions(const Work &w)
+// One folder ranked into `win` (core/Files Window): the nights of OAFE/NIGHTS, or group g's items. A folder that is
+// not there is an empty one.
+void rank(DirCtx &d, Window &win, const char *rel, bool nightsList, nights::Group g)
 {
-    PageCtx *c = newPageCtx();
-    if (!c)
+    std::memset(&d, 0, sizeof(d));
+    d.win       = &win;
+    d.winNights = nightsList;
+    d.group     = g;
+    walk(d, rel);
+    win.sort();
+}
+
+// Items [offset, offset + limit) of group g (of `night`; Darks: OAFE/DARKS) into `out`. `store` holds offset + limit.
+void fillGroup(DirCtx &d, Ranked *store, const char *night, nights::Group g, int offset, int limit, GroupPage &out)
+{
+    char rel[kPathMax];
+    if (g == nights::Group::Darks)
+        std::snprintf(rel, sizeof(rel), "OAFE/DARKS");
+    else
+        std::snprintf(rel, sizeof(rel), "OAFE/NIGHTS/%s/%s", night, nights::groupFolder(g));
+    Window win;
+    win.reset(store, offset + limit);
+    rank(d, win, rel, false, g);
+    out       = GroupPage{};
+    out.total = win.total;
+    for (int i = offset; i < win.n && out.n < limit && out.n < kGroupMax; ++i)
     {
+        Item &it = out.items[out.n++];
+        std::snprintf(it.name, sizeof(it.name), "%s", win.e[i].name);
+        it.size = win.e[i].size;
+        it.time = win.e[i].time;
+        if (g == nights::Group::Sessions || g == nights::Group::DarkRuns)
+        {
+            // Two stats, no walk of the folder (up to 999 frames); the frames list only when the page opens one run.
+            char run[kPathMax], full[kPathMax + 16];
+            std::snprintf(run, sizeof(run), "%s/%s", rel, it.name);
+            it.running = writtenNow(run);
+            std::snprintf(full, sizeof(full), "/sd/%s/stack.jpg", run);
+            it.jpg = !it.running && exists(full);
+            std::snprintf(full, sizeof(full), "/sd/%s/stack.fits", run);
+            it.fits = !it.running && exists(full);
+        }
+    }
+}
+
+Ranked *newStore(int n) { return static_cast<Ranked *>(heap_caps_malloc(sizeof(Ranked) * (n > 0 ? n : 1), MALLOC_CAP_SPIRAM)); }
+
+struct ImagesCtx
+{
+    DirCtx dir;
+    NightsPage page;  // a group request uses page.nights[0].sessions
+    char out[kImagesOutMax];
+};
+
+void images(const Work &w)
+{
+    const ImagesQuery &q = w.q;
+    auto *c              = newCtx<ImagesCtx>();
+    const int want       = q.offset + q.limit > q.per ? q.offset + q.limit : q.per;
+    Ranked *store        = newStore(want);
+    if (!c || !store)
+    {
+        heap_caps_free(c);
+        heap_caps_free(store);
         reply(w.req, "503 Service Unavailable", "lowmem");
         return;
     }
-    c->page.reset(w.n, w.after, true);
-    c->dir.page = &c->page;
-    if (!walk(c->dir, "OAFE/RAW"))
+    bool ok = true;
+    if (q.nights)
     {
-        reply(w.req, "404 Not Found", "gone");
-        heap_caps_free(c);
-        return;
-    }
-    SessionRow *rows = c->rows;
-    char id[48];
-    for (int i = 0; i < c->page.n; ++i)
-    {
-        const char *sid = c->page.e[i].name;
-        SessionRow &r   = rows[i];
-        r               = SessionRow{sid, false, 0, 0, false, false};
-        char rel[kPathMax], full[kPathMax + 8];
-        std::snprintf(rel, sizeof(rel), "OAFE/RAW/%s", sid);
-        if (beingWritten(rel, writers(id, sizeof(id))))
+        Window win;
+        win.reset(store, q.offset + q.limit);
+        rank(c->dir, win, "OAFE/NIGHTS", true, nights::Group::Sessions);
+        NightsPage &p = c->page;
+        p.total       = win.total;
+        p.offset      = q.offset;
+        for (int i = q.offset; i < win.n && p.n < q.limit; ++i)  // the names first: the store is reused below
+            std::snprintf(p.nights[p.n++].night, sizeof(p.nights[0].night), "%s", win.e[i].name);
+        for (int i = 0; i < p.n; ++i)
         {
-            r.running = true;
-            continue;
+            NightsPage::Night &nt = p.nights[i];
+            fillGroup(c->dir, store, nt.night, nights::Group::Sessions, 0, q.per, nt.sessions);
+            fillGroup(c->dir, store, nt.night, nights::Group::Shots, 0, q.per, nt.shots);
+            fillGroup(c->dir, store, nt.night, nights::Group::DarkRuns, 0, q.per, nt.darkRuns);
         }
-        std::memset(&c->sub, 0, sizeof(c->sub));
-        walk(c->sub, rel);
-        r.frames = c->sub.fits;
-        std::snprintf(full, sizeof(full), "/sd/%s/session.txt", rel);
-        Head h{full, c->head, sizeof(c->head), 0};
-        if (sd::job(headJob, &h))
-            r.gain = gainFromLog(c->head, h.got);
-        std::snprintf(full, sizeof(full), "/sd/OAFE/STACK/%s_stack.jpg", sid);
-        r.jpg = exists(full);
-        std::snprintf(full, sizeof(full), "/sd/OAFE/STACK/%s_stack.fits", sid);
-        r.fits = exists(full);
+        ok = nightsJson(p, c->out, sizeof(c->out));
     }
-    if (!sessionsJson(rows, c->page.n, c->page.more, c->out, sizeof(c->out)))
-        reply(w.req, "500 Internal Server Error", "size");  // never: sized for a full page
+    else
+    {
+        GroupPage &g = c->page.nights[0].sessions;
+        fillGroup(c->dir, store, q.night, q.group, q.offset, q.limit, g);
+        ok = groupJson(q, g, c->out, sizeof(c->out));
+    }
+    heap_caps_free(store);
+    if (!ok)
+        reply(w.req, "500 Internal Server Error", "size");  // never: sized for the largest page (core/Files test)
     else
         http::sendJson(w.req, "200 OK", c->out);
     heap_caps_free(c);
@@ -557,51 +621,71 @@ void done(bool ok)
     portEXIT_CRITICAL(&lock);
 }
 
-// A session: its folder OAFE/RAW/<id> (if there) and its stack files.
-bool deleteSession(const char *id)
-{
-    char rel[kPathMax + 1], full[kPathMax + 8];
-    std::snprintf(rel, sizeof(rel), "OAFE/RAW/%s", id);
-    std::snprintf(full, sizeof(full), "/sd/%s", rel);
-    bool dir = false, ok = true;
-    if (exists(full, &dir) && dir)
-        ok = deleteFolder(rel);
-    for (const char *ext : {"jpg", "fits"})
-    {
-        std::snprintf(rel, sizeof(rel), "OAFE/STACK/%s_stack.%s", id, ext);
-        std::snprintf(full, sizeof(full), "/sd/%s", rel);
-        if (exists(full))
-        {
-            const bool gone = removeFile(rel);
-            ok              = ok && gone;
-            blog::printf("files: delete %s: %s\n", rel, gone ? "done" : "FAILED");
-        }
-    }
-    return ok;
-}
-
 void erase(const Work &w)
 {
     bool ok = true;
-    if (w.kind == Kind::DeleteSession)
-        ok = deleteSession(w.path);
+    char full[kPathMax + 8];
+    std::snprintf(full, sizeof(full), "/sd/%s", w.path);
+    bool dir = false;
+    if (!exists(full, &dir))
+        ok = true;  // gone already
+    else if (dir)  // a run folder (its stack files are in it; a dark run's master in OAFE/DARKS stays)
+        ok = sessionDirOk(w.path) && deleteFolder(w.path);
     else
     {
-        char full[kPathMax + 8];
-        std::snprintf(full, sizeof(full), "/sd/%s", w.path);
-        bool dir = false;
-        if (!exists(full, &dir))
-            ok = true;  // gone already
-        else if (dir)  // a session folder from the browser: the session with its stack files, as the Sessions view
-            ok = sessionDirOk(w.path) && deleteSession(w.path + 9);
-        else
+        ok = removeFile(w.path);
+        blog::printf("files: delete %s: %s\n", w.path, ok ? "done" : "FAILED");
+        char side[kPathMax + 1];
+        if (ok && masterSidecar(w.path, side, sizeof(side)))  // a master dark goes with its .txt
         {
-            ok = removeFile(w.path);
-            blog::printf("files: delete %s: %s\n", w.path, ok ? "done" : "FAILED");
+            char sideFull[kPathMax + 8];
+            std::snprintf(sideFull, sizeof(sideFull), "/sd/%s", side);
+            if (exists(sideFull))
+                ok = removeFile(side);
         }
     }
     sd::refreshFreeSpace();
     done(ok);
+}
+
+void objectsQuery(const Work &w)
+{
+    auto *out = static_cast<char *>(heap_caps_malloc(cfg::kObjBodyBytes, MALLOC_CAP_SPIRAM));
+    if (!out)
+    {
+        reply(w.req, "503 Service Unavailable", "lowmem");
+        return;
+    }
+    const char *e = catalog::queryObjects(w.text, w.n, out, cfg::kObjBodyBytes);
+    if (!e)
+        http::sendJson(w.req, "200 OK", out);
+    else
+        reply(w.req,
+              std::strcmp(e, "noobjects") == 0                              ? "404 Not Found"
+              : std::strcmp(e, "busy") == 0 || std::strcmp(e, "lowmem") == 0 ? "503 Service Unavailable"
+                                                                             : "500 Internal Server Error",
+              e);
+    heap_caps_free(out);
+}
+
+void starsQuery(const Work &w)
+{
+    auto *out = static_cast<char *>(heap_caps_malloc(stars::kBodyMax, MALLOC_CAP_SPIRAM));
+    if (!out)
+    {
+        reply(w.req, "503 Service Unavailable", "lowmem");
+        return;
+    }
+    const char *e = catalog::queryStars(w.ra, w.dec, w.r, out, stars::kBodyMax);
+    if (!e)
+        http::sendJson(w.req, "200 OK", out);
+    else
+        reply(w.req,
+              std::strcmp(e, "nocatalog") == 0 ? "404 Not Found"
+              : std::strcmp(e, "lowmem") == 0  ? "503 Service Unavailable"
+                                               : "500 Internal Server Error",
+              e);
+    heap_caps_free(out);
 }
 
 void run(void *)
@@ -615,13 +699,14 @@ void run(void *)
         {
             case Kind::Send: send(w); break;
             case Kind::List: list(w); break;
-            case Kind::Sessions: sessions(w); break;
-            case Kind::Delete:
-            case Kind::DeleteSession: erase(w); break;
+            case Kind::Images: images(w); break;
+            case Kind::Delete: erase(w); break;
+            case Kind::Objects: objectsQuery(w); break;
+            case Kind::Stars: starsQuery(w); break;
         }
         if (w.req)
             httpd_req_async_handler_complete(w.req);
-        release(w.kind == Kind::Delete || w.kind == Kind::DeleteSession);
+        release(w.kind == Kind::Delete);
         const UBaseType_t mark = uxTaskGetStackHighWaterMark(nullptr);
         if (mark < low)
         {
@@ -638,6 +723,14 @@ int pageSize(const char *query, int def, int max)
         return def;
     const int n = std::atoi(v);
     return n < 1 ? def : n > max ? max : n;
+}
+
+// The raw query string ("" when none); false when it does not fit (a query longer than any valid one).
+bool rawQuery(httpd_req_t *req, char *out, size_t cap)
+{
+    out[0] = '\0';
+    const size_t n = httpd_req_get_url_query_len(req);
+    return n < cap && (n == 0 || httpd_req_get_url_query_str(req, out, cap) == ESP_OK);
 }
 }  // namespace
 
@@ -709,54 +802,107 @@ esp_err_t getList(httpd_req_t *req)
     return refused ? e : submit(req, w);
 }
 
-esp_err_t getSessions(httpd_req_t *req)
+// GET /api/images: the Images page's listing, by night, newest first, paged (core/Files imagesQuery has the query and
+// the defaults the page uses: 3 nights, 5 items per group, 6 master darks; nightsJson / groupJson the bodies):
+//   GET /api/images[?offset=0&limit=3&per=5]
+//     -> {"total":<nights>,"offset":0,"nights":[{"night":"2026-12-05","sessions":{"total":7,"items":[RUN...]},
+//         "shots":{"total":3,"items":[SHOT...]},"darkruns":{"total":1,"items":[RUN...]}},...]}
+//   GET /api/images?night=2026-12-05&group=sessions|shots|darkruns[&offset=5&limit=5]
+//     -> {"night":"2026-12-05","group":"sessions","total":7,"offset":5,"items":[RUN...]}
+//   GET /api/images?group=darks[&offset=0&limit=6] -> {"group":"darks","total":4,"offset":0,"items":[DARK...]}
+//   RUN  {"name":"213000_M42_20s_x2_n20","date":"20261205-213000","target":"M42","exp":20,"gain":2,"count":20,
+//         "stack":true,"fits":true,"running":false}: OAFE/NIGHTS/<night>/<SESSIONS|DARKRUNS>/<name>/ (stack.jpg,
+//         stack.fits, session.txt, frames: GET /api/files?dir=<that folder> when the page opens it; "running": its
+//         session writes, nothing read)
+//   SHOT {"name":"213012_M42.jpg","date":"20261205-213012","size":123,"time":<fatTime>}: .../<night>/SHOTS/<name>
+//         (shots.txt beside them)
+//   DARK {"name":"20s_x2.fits","size":123,"time":<fatTime>}: OAFE/DARKS/<name> (its .txt beside it)
+// Totals let the page offer "More sessions (n)" and "Older nights". No thumbnails: pictures load only when tapped
+// (GET /api/cam/file). 400 query, 403 origin, 503 nocard | busy | lowmem, 409 writing (a format; one night's group
+// while it is written, the same rule as GET /api/files: SHOTS during a capture).
+esp_err_t getImages(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return reply(req, "403 Forbidden", "host");
-    char query[3 * kNameMax + 32] = "";
+    char query[128];
     Work w{};
-    w.kind = Kind::Sessions;
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-        queryValue(query, "after", w.after, sizeof(w.after)) && !nameOk(w.after, std::strlen(w.after)))
-        return reply(req, "400 Bad Request", "path");
-    w.n          = pageSize(query, kSessionsDefault, kSessionsPageMax);
+    w.kind = Kind::Images;
+    if (!rawQuery(req, query, sizeof(query)) || !imagesQuery(query, w.q))
+        return reply(req, "400 Bad Request", "query");
+    char path[kPathMax] = "OAFE/NIGHTS";  // the folder the request lists (the busy rule, as /api/files)
+    if (!w.q.nights && w.q.group == nights::Group::Darks)
+        std::snprintf(path, sizeof(path), "OAFE/DARKS");
+    else if (!w.q.nights)
+        std::snprintf(path, sizeof(path), "OAFE/NIGHTS/%s/%s", w.q.night, nights::groupFolder(w.q.group));
     bool refused = false;
-    const esp_err_t e = refuse(req, "OAFE/RAW", refused);
+    const esp_err_t e = refuse(req, path, refused);
+    return refused ? e : submit(req, w);
+}
+
+esp_err_t getObjects(httpd_req_t *req)
+{
+    if (!http::requestAllowed(req, false))
+        return reply(req, "403 Forbidden", "host");
+    char query[3 * objects::kQueryMax + 48], q[3 * objects::kQueryMax + 1], lim[8] = "";
+    Work w{};
+    w.kind        = Kind::Objects;
+    const bool ok = rawQuery(req, query, sizeof(query)) && queryValue(query, "q", q, sizeof(q)) &&
+                    objects::queryOk(q, w.text, sizeof(w.text));
+    const esp_err_t lq = ok ? httpd_query_key_value(query, "limit", lim, sizeof(lim)) : ESP_FAIL;
+    if (!ok || (lq != ESP_OK && lq != ESP_ERR_NOT_FOUND) || !objects::limitOk(lim, lq == ESP_OK, w.n))
+        return reply(req, "400 Bad Request", "query");
+    bool refused = false;  // no card, or a format (409 writing), as the other routes
+    const esp_err_t e = refuse(req, "OAFE/CATALOG", refused);
+    return refused ? e : submit(req, w);
+}
+
+esp_err_t getStars(httpd_req_t *req)
+{
+    if (!http::requestAllowed(req, false))
+        return reply(req, "403 Forbidden", "host");
+    char query[96], ra[24], dec[24], r[24];
+    Work w{};
+    w.kind = Kind::Stars;
+    RaDec c{};
+    if (!rawQuery(req, query, sizeof(query)) || httpd_query_key_value(query, "ra", ra, sizeof(ra)) != ESP_OK ||
+        httpd_query_key_value(query, "dec", dec, sizeof(dec)) != ESP_OK ||
+        httpd_query_key_value(query, "r", r, sizeof(r)) != ESP_OK || !stars::queryOk(ra, dec, r, c, w.r))
+        return reply(req, "400 Bad Request", "query");
+    w.ra  = c.ra;
+    w.dec = c.dec;
+    bool refused = false;
+    const esp_err_t e = refuse(req, "OAFE/CATALOG", refused);
     return refused ? e : submit(req, w);
 }
 
 esp_err_t postFiles(httpd_req_t *req)
 {
-    char body[2 * kPathMax];
+    char body[2 * kPathMax + 32];
     const int got = http::readPost(req, body, sizeof(body));
     if (got < 0)
         return ESP_FAIL;
     Work w{};
     bool hasDelete = false, hasSession = false;
-    char sid[kNameMax + 1] = "";
+    char sdir[kPathMax + 1] = "";
     if (!jsonFlatString(body, static_cast<size_t>(got), "delete", w.path, sizeof(w.path), hasDelete) ||
-        !jsonFlatString(body, static_cast<size_t>(got), "session", sid, sizeof(sid), hasSession) ||
+        !jsonFlatString(body, static_cast<size_t>(got), "session", sdir, sizeof(sdir), hasSession) ||
         hasDelete == hasSession)
         return reply(req, "400 Bad Request", "path");
-    char rel[kPathMax + 1];
     if (hasSession)
     {
-        if (std::snprintf(rel, sizeof(rel), "OAFE/RAW/%s", sid) >= static_cast<int>(sizeof(rel)) || !sessionDirOk(rel))
+        if (!sessionDirOk(sdir))  // a run folder (its stacks are in it)
             return reply(req, "400 Bad Request", "path");
-        w.kind = Kind::DeleteSession;
-        std::snprintf(w.path, sizeof(w.path), "%s", sid);
+        w.kind = Kind::Delete;
+        std::snprintf(w.path, sizeof(w.path), "%s", sdir);
     }
     else
     {
-        if (!fileOk(w.path))  // a file, or OAFE/RAW/<folder>; never a top folder
+        if (!fileOk(w.path))  // a file, or a run folder; never a top or night folder
             return reply(req, "400 Bad Request", "path");
         w.kind = Kind::Delete;
-        std::snprintf(rel, sizeof(rel), "%s", w.path);
     }
     bool refused = false;
-    esp_err_t e  = refuse(req, rel, refused);
-    if (!refused && hasSession)  // its stacks too
-        e = refuse(req, "OAFE/STACK", refused);
+    const esp_err_t e = refuse(req, w.path, refused);
     return refused ? e : submit(req, w);
 }
 }  // namespace bridge::files

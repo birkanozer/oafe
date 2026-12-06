@@ -17,7 +17,7 @@ APP = ROOT / "app"
 WIKI = ROOT / "docs" / "wiki" / "Field-Reference.md"
 
 PAGES = {"status": "Status", "point": "Point", "adjust": "Adjust",
-         "camera": "Camera", "files": "Files", "settings": "Settings"}
+         "camera": "Camera", "images": "Images", "settings": "Settings"}
 # Names for the few controls whose label is built by the page (no data-t), and blocks that start a section of their own.
 NAMES = {"help_stState": "State (big line)", "help_stFlags": "Synced / Target line",
          "help_adTabs": "Axis tabs", "help_afPlot": "Autofocus curve", "help_pad": "Pad (nine buttons)",
@@ -25,12 +25,15 @@ NAMES = {"help_stState": "State (big line)", "help_stFlags": "Synced / Target li
          "help_plRadius": "Radius", "help_fcOut": "In − / Out +", "help_updVersion": "This Link / latest release",
          "help_sdInfo": "Card size and free space", "help_catInfo": "Catalog on the card",
          "help_sdCheck": "Folder check", "help_gdGraph": "Guide graph", "help_optPresets": "Preset list",
-         "help_gdBlApply": "Use as DEC backlash", "help_gdRms": "RMS line", "help_slvUseScale": "Use measured"}
+         "help_gdBlApply": "Use as DEC backlash", "help_camMode": "Frame / Live", "help_hist": "Histogram", "help_gdRms": "RMS line", "help_slvUseScale": "Use measured"}
 BLOCKS = {"ptConfirm": "Target card",
-          "adFocus": "Step: Focus", "suConfirm": "Site confirm", "camCtl": "Advanced: live view",
+          "adFocus": "Step: Focus", "suConfirm": "Site confirm", "camAll": "View", "camCtl": "Live video settings", "vsFrame": "Frame settings",
           "apForm": "Own WiFi"}
 SKIP = {"plSec"}  # the Planes section: switched off in this build (OAFE_PLANES 0)
-SUBS = {"setup": "Settings > Setup", "mount": "Settings > Mount", "opt": "Settings > Optics", "net": "Settings > Network",
+# Layers outside the page sections that belong to one page: id -> (page, heading).
+LAYERS = {"vset": ("camera", None), "sesAdvBox": ("camera", "Custom session")}
+SUBS = {"setup": "Settings > Setup", "mount": "Settings > Mount", "opt": "Settings > Optics",
+        "cam": "Settings > Camera", "net": "Settings > Network",
         "sd": "Settings > SD card", "upd": "Settings > Update"}
 
 
@@ -49,6 +52,9 @@ def esc(s):
     return s.replace("|", "\\|").replace("\n", " ")
 
 
+VOID = ("input", "br", "img", "meta", "link", "line", "polyline")
+
+
 class Page(HTMLParser):
     """Collects (place, heading, label key, help key, limits) for every data-help element, in page order."""
 
@@ -62,10 +68,12 @@ class Page(HTMLParser):
 
     def handle_starttag(self, tag, a):
         a = dict(a)
-        if tag not in ("input", "br", "img", "meta", "link", "line", "polyline"):
+        if tag not in VOID:
             self.stack.append((tag, a))
         if tag == "section" and "data-page" in a:
             self.page, self.sub, self.heading = a["data-page"], None, None
+        if a.get("id") in LAYERS:
+            (self.page, self.heading), self.sub = LAYERS[a["id"]], None
         if tag == "div" and a.get("data-sub") and self.page == "settings":
             self.sub, self.heading = a["data-sub"], None
         if a.get("id") in BLOCKS:
@@ -79,8 +87,12 @@ class Page(HTMLParser):
             self.rows.append((self.place(), self.heading, self.label(tag, a), a["data-help"], limits(tag, a)))
 
     def handle_endtag(self, tag):
+        if tag in VOID:  # never pushed (<line/> ends itself): popping here would empty the stack
+            return
         while self.stack:
-            t, _ = self.stack.pop()
+            t, pa = self.stack.pop()
+            if pa.get("id") in LAYERS:
+                self.page = None
             if t == tag:
                 break
         if tag == "section":

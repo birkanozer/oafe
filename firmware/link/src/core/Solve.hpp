@@ -191,6 +191,24 @@ size_t catStarsOffset(const CatFile &f);
 // than max.
 int catConeTiles(const CatFile &f, const CatBand *bands, RaDec c, double radiusDeg, CatTile *out, int max);
 CatStar catDecode(const CatFile &f, const CatBand *bands, const CatTile &t, const uint8_t *rec);
+// The one stars.bin tile walk (the plate solver's catalog load, hw/Solve; the star chart's cone, core/Stars). Files are
+// read through a port: n bytes at `off`, false on a short read.
+using CatRead = bool (*)(void *ctx, uint64_t off, uint8_t *buf, size_t n);
+struct CatVisit
+{
+    // The records of tile t read at most (brightest first; the rest are never read). All by default.
+    virtual uint32_t cap(const CatTile &) { return UINT32_MAX; }
+    // A decoded record (index: its place in stars.bin): 1 next, 0 the rest of this tile is skipped, -1 the walk ends
+    // ("stop", the visitor keeps its own reason).
+    virtual int star(const CatTile &t, const CatStar &s, uint32_t index) = 0;
+    virtual ~CatVisit() = default;
+};
+// After the header (cf, checked by the caller): the band table into bands (each band's tiles inside the file), the tiles
+// within r deg of c (catConeTiles) into tiles (nTiles of them), then each tile's records in file order (brightest
+// first) through io (ioBytes, at least 8) to v. nullptr; "catalog" (a read failed, more than maxBands bands, a band or a
+// tile's star range that does not add up), "tiles" (more than maxTiles) or "stop" (v ended it).
+const char *catWalk(const CatFile &cf, CatRead read, void *ctx, CatBand *bands, uint32_t maxBands, CatTile *tiles,
+                    int maxTiles, int &nTiles, uint8_t *io, size_t ioBytes, RaDec c, double r, CatVisit &v);
 
 // ---- Solver ----
 struct SolveStar

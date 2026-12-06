@@ -133,13 +133,13 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-11-30 Star data (Tycho-2 `stars.bin`, the alignment stars, the catalog) lives on the ESP32's SD card and in the phone
   page, never in the Drive's flash or RAM.
 - 2026-11-30 Plate solving and autoguiding run on the Link (camera frames never go through the Drive); guide pulses and
-  solve syncs are ordinary LX200 commands, and any STOP or move ends guiding.
+  solve syncs are ordinary LX200 commands, and any STOP or move ends guiding (changed 2026-12-06: a move pauses it).
 - 2026-11-30 Planes are switched off (`OAFE_PLANES 0`: no ADS-B requests, no Planes section). The code stays: free ADS-B
   from adsb.lol, tracking on the Link (its own GoTos, strict stops, 3 min cap), not a firmware mode.
 - 2026-11-30 Renamed OAFE (OpenAstroFirmware Extended); Drive code in `firmware/drive/`, Link in `firmware/link/`,
   GitHub repo `birkanozer/oafe` (renamed from `oae-firmware` 2026-12-01; GitHub redirects the old name, Pages does not). Wire and disk
   formats keep their old names: the signed-image prefix `"oae-bridge "`, the catalog magic `OAESTAR1`,
-  `DCIM/OAE_nnnn.jpg`, NVS namespace `oae`, the page's `oae-*` storage keys (per origin: `oafe.local` starts empty) and
+  `DCIM/OAE_nnnn.jpg` (until 2026-12-06: now moved into the nights tree), NVS namespace `oae`, the page's `oae-*` storage keys (per origin: `oafe.local` starts empty) and
   the `oae-loc` hop message, `~/.oae-keys/`. The Link renames a card's `/OAE` to `/OAFE` at mount. "OAE" still names
   the mount.
 - 2026-11-30 Licence GPL-3.0-or-later for the project (AccelStepper is GPL-3.0, so the Drive image is GPL-3.0 anyway);
@@ -197,3 +197,17 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   the bottom Align tab and Easy start are gone. The automatic alignment runs on the Link (`hw/Solve`), gated by `:XU#`
   before every move and by a run lease renewed only by the starting phone; leaving the page for another one does not end
   it (STOP is docked on every page), locking the phone, switching apps or closing the page does.
+- 2026-12-06 Guiding has no Start button: "Guide automatically" (default on) guides every light session at the eyepiece
+  and, at the finder, whenever the mount tracks, decided on the Link (no phone needed). STOP, park, home and tracking off
+  stop it until tracking is on again; every other move pauses it and it resumes after the settle time (5 s).
+- 2026-12-06 One guide calibration per camera position (eyepiece, finder), rescaled within a position (30 % rule). The
+  finder is an optics preset with its own focal length.
+- 2026-12-06 SD layout: every image under `/OAFE/NIGHTS/<night>/` (`SHOTS`, `SESSIONS`, `DARKRUNS`), master darks in
+  `/OAFE/DARKS`; every name in UTC, the night noon to noon UTC, `NODATE` with no clock. Replaces `DCIM/OAE_nnnn.jpg`
+  and `OAFE/RAW`, `STACK`, `DARK`: old cards are moved by renames at mount, never deleted.
+- 2026-12-06 Frame presets: one exposure x gain list for the session picker and Create dark frames.
+- 2026-12-06 Centre on target moves by an offset GoTo in the mount's coordinates, never a Sync (a bad solve would skew
+  every later GoTo). The Link centres after every GoTo with the camera behind an eyepiece (seen in its `:XU#` poll, so
+  LCD and Stellarium GoTos get it too; the LCD needs no change).
+- 2026-12-06 The object catalog (`objects.bin`, OpenNGC) and the Tycho IDs (`stars.ids`) are built on the Link or a PC,
+  never shipped; the IAU proper names ship as a table.

@@ -66,7 +66,12 @@ TEST(TychoTest, SameFileAsMakeCatalog)
         const std::vector<Rec> sup = parseAll(kFixtureSuppl, true, piece);
         recs.insert(recs.end(), sup.begin(), sup.end());
         ASSERT_EQ(recs.size(), kFixtureStars) << piece;
-        const std::vector<uint8_t> f = buildInMemory(recs);
+        std::vector<uint8_t> ids;
+        const std::vector<uint8_t> f = buildInMemory(recs, &ids);
+        EXPECT_EQ(hex(ids.data(), ids.size()), kFixtureIds);  // stars.ids: same order as stars.bin, ties by the ID
+        uint32_t idStars = 0;
+        EXPECT_TRUE(idsCheckHead(ids.data(), ids.size(), ids.size(), idStars));
+        EXPECT_EQ(idStars, kFixtureStars);
         ASSERT_EQ(f.size(), kFixtureSize);
         EXPECT_EQ(hex(f.data(), 64), kFixtureHead);
         EXPECT_EQ(hex(f.data() + f.size() - 8 * kFixtureStars, 8 * kFixtureStars), kFixtureBody);
@@ -104,7 +109,7 @@ TEST(TychoTest, FieldsReadAsPythonFloat)
 
 TEST(TychoTest, RecordsPackBothWays)
 {
-    const Rec r{10535, -1088, 65535, 1, -32767};
+    const Rec r{10535, -1088, 65535, 1, -32767, packTyc(9537, 12121, 4)};
     uint8_t b[kRecBytes];
     packRec(r, b);
     const Rec q = unpackRec(b);
@@ -113,15 +118,17 @@ TEST(TychoTest, RecordsPackBothWays)
     EXPECT_EQ(q.x, r.x);
     EXPECT_EQ(q.y, r.y);
     EXPECT_EQ(q.col, r.col);
-    EXPECT_TRUE(recLess({1, 5, 0, 0, 0}, {2, 1, 0, 0, 0}));
-    EXPECT_TRUE(recLess({1, 5, 0, 0, 0}, {1, 6, 0, 0, 0}));
-    EXPECT_TRUE(recLess({1, 5, 3, 9, 0}, {1, 5, 4, 0, 0}));
-    EXPECT_FALSE(recLess({1, 5, 4, 0, 0}, {1, 5, 4, 0, 0}));
+    EXPECT_EQ(q.tyc, r.tyc);
+    EXPECT_TRUE(recLess({1, 5, 4, 0, 0, 7}, {1, 5, 4, 0, 0, 8}));  // a full tie: the Tycho ID decides
+    EXPECT_TRUE(recLess({1, 5, 0, 0, 0, 0}, {2, 1, 0, 0, 0, 0}));
+    EXPECT_TRUE(recLess({1, 5, 0, 0, 0, 0}, {1, 6, 0, 0, 0, 0}));
+    EXPECT_TRUE(recLess({1, 5, 3, 9, 0, 0}, {1, 5, 4, 0, 0, 0}));
+    EXPECT_FALSE(recLess({1, 5, 4, 0, 0, 0}, {1, 5, 4, 0, 0, 0}));
 }
 
 TEST(TychoTest, LongLinesAreCut)
 {
-    std::string text(400, 'x');
+    std::string text(Lines::kMaxLine + 150, 'x');
     text += "\nab\n";
     struct C
     {
@@ -164,4 +171,45 @@ TEST(TychoTest, RangesFitTheBuffer)
     EXPECT_EQ(r[3].end, 7u);
     EXPECT_EQ(r[3].stars, 10u);
     EXPECT_TRUE(planRanges({}, 10).empty());
+}
+
+TEST(TychoTest, TychoIds)
+{
+    EXPECT_EQ(packTyc(1, 1, 1), (1u << 17) | (1u << 3) | 1u);
+    EXPECT_EQ(packTyc(9537, 12121, 4) >> 31, 0u);  // 31 bits
+    EXPECT_EQ(packTyc(0, 1, 1), 0u);               // out of range: none
+    EXPECT_EQ(packTyc(16384, 1, 1), 0u);
+    EXPECT_EQ(packTyc(1, 1, 8), 0u);
+    char t[24];
+    tycText(packTyc(1234, 5678, 1), t);
+    EXPECT_STREQ(t, "1234-5678-1");
+    tycText(packTyc(9537, 12121, 4), t);
+    EXPECT_STREQ(t, "9537-12121-4");
+    tycText(0, t);
+    EXPECT_STREQ(t, "");
+    // From a record line: bytes 1-12 "TYC1 TYC2 TYC3".
+    Rec r{};
+    std::string line(206, ' ');
+    line.replace(0, 12, "1234 05678 2");
+    line.replace(15, 12, " 83.82208333");
+    line.replace(28, 12, " -5.39111111");
+    line.replace(123, 6, " 6.810");
+    ASSERT_TRUE(parseLine(line.c_str(), line.size(), false, r));
+    EXPECT_EQ(r.tyc, packTyc(1234, 5678, 2));
+    line.replace(0, 12, "     05678 2");  // no TYC1: no ID, the star stays
+    ASSERT_TRUE(parseLine(line.c_str(), line.size(), false, r));
+    EXPECT_EQ(r.tyc, 0u);
+}
+
+TEST(TychoTest, IdsHeaderAddsUp)
+{
+    uint8_t h[kIdsHeadBytes];
+    idsHeader(1000, h);
+    uint32_t n = 0;
+    EXPECT_TRUE(idsCheckHead(h, sizeof(h), kIdsHeadBytes + 4 * 1000, n));
+    EXPECT_EQ(n, 1000u);
+    EXPECT_FALSE(idsCheckHead(h, sizeof(h), kIdsHeadBytes + 4 * 1000 + 1, n));  // cut or padded
+    EXPECT_FALSE(idsCheckHead(h, sizeof(h) - 1, kIdsHeadBytes + 4 * 1000, n));
+    h[0] = 'X';
+    EXPECT_FALSE(idsCheckHead(h, sizeof(h), kIdsHeadBytes + 4 * 1000, n));
 }

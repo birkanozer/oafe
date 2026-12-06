@@ -390,6 +390,26 @@ TEST_F(ArbiterTest, MovedOnlyByMotion)
     EXPECT_FALSE(arb.moved(now, 5000));
 }
 
+TEST_F(ArbiterTest, OwnGuidePulsesAreNotMotionForTheQuietGate)
+{
+    // The Link's guide pulses (client 0): main.cpp counts a guiding run itself; the update gates leave the finder's
+    // automatic guiding out. A client's pulse still counts.
+    submit(0, ":Mgw0200#");
+    tick();
+    EXPECT_FALSE(arb.moved(now, 5000));
+    EXPECT_TRUE(arb.quiet(now, 5000));
+    submit(0, ":MGn0100#");
+    tick();
+    EXPECT_FALSE(arb.moved(now, 5000));
+    submit(1, ":Mgw0200#");
+    tick();
+    EXPECT_TRUE(arb.moved(now, 5000));
+    tick(5000);
+    submit(0, ":MXr100#");  // the Link's other moves (a solve's) still count
+    tick();
+    EXPECT_TRUE(arb.moved(now, 5000));
+}
+
 TEST_F(ArbiterTest, GotoReplyBothForms)
 {
     submit(1, ":MS#");
@@ -1436,7 +1456,7 @@ TEST_F(ArbiterTest, GuidePulsesGoAsSilentMotion)
     tick();
     EXPECT_EQ(port.writes, (Writes{":Mgw0500#", ":Mgs0120#"}));
     EXPECT_TRUE(arb.idle());
-    EXPECT_TRUE(arb.moved(now, 100));
+    EXPECT_FALSE(arb.moved(now, 100));  // v0.21: the Link's own pulses are not motion for the quiet gate
     EXPECT_TRUE(sink.got.empty());
 }
 

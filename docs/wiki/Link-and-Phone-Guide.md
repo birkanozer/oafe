@@ -6,8 +6,9 @@ anything moves) is docked above it on all of them, and the night theme (black an
 **?** button that explains it; this page collects those explanations with pictures, and
 [Field Reference](Field-Reference) lists every field in one table.
 
-Camera features (live view, sessions, guiding, plate solving, polar alignment, autofocus, optics presets) have their
-own page: [Camera and Imaging](Camera-and-Imaging).
+Camera features (the Frame and Live views, Centre on target, sessions, guiding, plate solving, polar alignment,
+autofocus, optics presets) have their own page: [Camera and Imaging](Camera-and-Imaging); the Images page has
+[Images and Sessions](Images-and-Sessions).
 
 ## Contents
 
@@ -18,9 +19,11 @@ own page: [Camera and Imaging](Camera-and-Imaging).
 - [Adjust](#adjust)
   - [Align](#align)
 - [Camera](#camera)
+- [Images](#images)
 - [Settings > Setup](#settings--setup)
 - [Settings > Mount](#settings--mount)
 - [Settings > Optics](#settings--optics)
+- [Settings > Camera](#settings--camera)
 - [Settings > Network](#settings--network)
 - [Settings > SD card](#settings--sd-card)
 - [Settings > Update](#settings--update)
@@ -39,7 +42,7 @@ own page: [Camera and Imaging](Camera-and-Imaging).
    certificate.
 4. Until you change the WiFi password the page shows a banner:
 
-   ![Default password banner](images/web-banner-password.png)
+   ![Default password banner](images/web-90-common-02-banner-password.png)
 
    Change it on Settings > Network (anyone on the WiFi can drive the mount). The access point restarts with the new
    password; rejoin with it. **Ignore** on the banner hides it on every phone (the choice is kept on the Link); it
@@ -77,10 +80,10 @@ starts with empty stored settings there.
 | Language menu (top right) | English, Türkçe, Français, Deutsch, Español. The first visit follows the phone's language. A language is fetched from the Link when you pick it (tried three times); if it does not arrive the page stays as it was and a banner says so. |
 | Banners | Default password (with **Ignore**), board clock off ("Board clock off by 11 s" with **Update**), a newer release or a Drive older than the Link or the latest release ("Drive firmware update available"; both with **Update all**, until both match), a missing star catalog, a language that did not load (with **Try again**), "Settings not saved yet: written once the mount stops." (a settings change the Drive keeps until the mount is quiet). |
 | Mount bar (docked) | The only mount button, on every page (above the iOS keyboard too). It shows the mount's state and the one action it offers, in one line: `MOVING · STOP` while anything moves (a GoTo, a jog or step move, a polar turn, the Link focuser's Go to or step; `HOMING` and `PARKING` the same), `TRACKING · Stop tracking` (asks first, so a stray tap does not end a night's tracking; while the box is open the bar reads `TRACKING · STOP` and a tap on it is a STOP, which ends tracking (nothing else moves): a quick double tap on the bar is therefore a STOP, kept on purpose so the bar always stops the mount), `IDLE · Start tracking` (tracking from where it points; needs the date and time, the site and home since power-up: until then the bar offers STOP and the banner says what is missing), `PARKED · Unpark`. Red is a stop, dark is a start. **STOP** stops the mount, a GoTo, hand moves, the Link's focuser and guiding (and a polar turn) at once. Tracking: a STOP while the mount only tracks, or while only the Link focuser moves, ends tracking; a STOP during a move that started while tracking ramps the axes down and then tracking comes back after a short catch-up (the Drive's own rule; the LCD's STOP leaves tracking off). Check the bar after such a STOP and tap Stop tracking if you want it off. It shows plain STOP with a fault, with no fresh reply from the mount (`NO REPLY · STOP`) and with the link down (`NOT CONNECTED · STOP`): then it is queued and goes out first when the link is back, use the LCD knob meanwhile. A short WiFi stall first keeps the last state words for 3 s with STOP as the action (e.g. `TRACKING · STOP`), so the bar does not flicker and a tap in that time is still a STOP; after 3 s it shows `NO REPLY` or `NOT CONNECTED`. Start tracking and Unpark appear only 2.5 s after the last motion or tap (a quick second tap after STOP never starts anything), and a tap on them first reads the mount's state again: if it moves meanwhile, the tap is a STOP. Camera jobs (session, dark frames, guiding, solve, autofocus) never change it; each has its own **Cancel** on its card. |
-| Tab bar | Status, Point, Adjust (with its Step, Hold and Align tabs), Camera, Settings. **Files** has no tab: open it from Camera (All sessions and files on the card, under the session) or Settings > SD card. While a confirm box is open the tab bar is greyed out and does nothing (answer the box first); the mount bar still works and is then a plain STOP (it also closes the box). |
+| Tab bar | Status, Point, Adjust (with its Step, Hold and Align tabs), Camera, Images, Settings. While a confirm box is open the tab bar is greyed out and does nothing (answer the box first); the mount bar still works and is then a plain STOP (it also closes the box). |
 | **?** buttons | Open a short explanation at the bottom of the screen. Next to a button the **?** sits in the button's right end. |
 
-![Help sheet](images/web-help-sheet.png)
+![Help sheet](images/web-90-common-01-help.png)
 
 ### Clock
 
@@ -93,12 +96,12 @@ tracking.
 
 ## Status
 
-![Status](images/web-status.png)
+![Status](images/web-01-status-00.png)
 
 | Field | What it is |
 | --- | --- |
 | State (big line) | What the mount is doing: Idle, Tracking, Slewing (a GoTo), Moving (by hand), Parking, Homing, Parked, Fault (with the axis). |
-| **Optics** | The eyepiece and Barlow preset in the light path now, with its pixel scale. Plate solving, guiding and the FITS headers use it; switching asks first (below). |
+| **Optics** | The eyepiece and Barlow preset in the light path now (or the finder), with its pixel scale. Plate solving, guiding and the FITS headers use it; switching asks first (below). |
 | Local time, UTC, LST | Local time at the site, universal time, local sidereal time (the RA on the meridian). |
 | RA, Dec | Where the mount points, of date (JNow). |
 | HA | Hour angle: time since the point crossed the meridian (negative: not yet). |
@@ -108,25 +111,38 @@ tracking.
 
 Switching the optics preset asks first, because plate solving and guiding use its pixel scale:
 
-![Switch optics](images/web-ask-optics.png)
+![Switch optics](images/web-01-status-01-ask-optics.png)
 
 ## Point
 
-| Coordinates and catalog | Target card |
-| --- | --- |
-| ![Point](images/web-point.png) | ![Target card](images/web-point-confirm.png) |
+| Coordinates and catalog | Search from the card | Target card |
+| --- | --- | --- |
+| ![Point](images/web-02-point-00.png) | ![Search from the card](images/web-02-point-01-card-search.png) | ![Target card](images/web-02-point-02-confirm.png) |
 
 | Field | What it is |
 | --- | --- |
 | **RA**, **Dec** | Type a position, of date (JNow) as on the LCD (`12:34:56`, `+45:30:00`); a decimal comma works too (`12,5`). |
 | **Check target** | Checks it (altitude, Sun distance, minimum altitude) and opens the target card. Nothing moves yet. |
-| **Catalog** search | Stars, planets, the Moon and deep-sky objects by name or number (M31, Vega, Jupiter). Catalog positions are converted to JNow for you. |
+| **Catalog** search | Stars, planets, the Moon and deep-sky objects by name or number (M31, Vega, Jupiter). Catalog positions are converted to JNow for you. With the object catalog on the card (Settings > SD card) it also finds NGC and IC objects by name or number, listed after the built-in ones and marked "from the card". |
 | **Above the horizon only** | Hides objects below the horizon now. |
-| List | Each object with its type, magnitude and altitude. Tap one for its card. |
-| Target card | RA, Dec, Alt, Az, **Sun distance**, a warning line (no site, too close to the Sun, below the minimum altitude), then **GO** (GoTo, then track), **SYNC** (the mount points there now: corrects its position, no move) and **Cancel**. It stays above STOP while the list scrolls; with the phone sideways it sits beside the list. Never point a telescope at the Sun. |
+| List | Each object by its common name first ("Orion Nebula", with "M42 · Nebula" beside it), its magnitude and altitude. Tap one for its card. |
+| Target card | The name with its id and type, RA, Dec, Alt, Az, **Sun distance**, a warning line (no site, too close to the Sun, below the minimum altitude), then **GO** (GoTo, then track), **SYNC** (the mount points there now: corrects its position, no move), **Star chart** and **Cancel**. It stays above STOP while the list scrolls; with the phone sideways it sits beside the list. Never point a telescope at the Sun. |
+| **Star chart** | Not for the Sun, Moon and planets. The stars around the target from the star catalog on the card (to magnitude 11, at most 300), north up, the camera field framed. Tap a star (or pick one with the arrow keys) for its name (Vega, Alnilam), its Tycho number (`TYC 4766-2450-1`, with the Tycho IDs on the card) and magnitude, or "Star, mag 8.5"; **Point here** puts it in the target card. |
+| **Camera view** (top) | With the camera behind an eyepiece: opens the Arrived card (below) with one fresh frame, without a GoTo. |
 
 The mount refuses targets below the minimum altitude or within 15° of the Sun, and any GoTo before the date and time
 are set.
+
+**Arrived card.** After GO with the camera behind an eyepiece, a card at the top of Point follows the GoTo ("Slewing to
+Orion Nebula…"), then the Link's automatic centring (round, offset, "Centred: 0.6′ from the target.", or why it was
+skipped: the Sun, Moon or a planet, a typed position, no star catalog, Centre after every GoTo off), then shows one
+frame with the target and its distance from the centre. **Centre on target** runs it again, **Open in Camera** goes to
+the Camera page, **Close** ends it (so do STOP, leaving or hiding the page). With the camera on the finder or no camera
+there is no card ([Camera and Imaging](Camera-and-Imaging#framing)).
+
+| Star chart, a star tapped | Arrived card |
+| --- | --- |
+| ![Star chart](images/web-02-point-03-chart.png) | ![Arrived card](images/web-02-point-04-arrived.png) |
 
 ## Adjust
 
@@ -137,7 +153,7 @@ along the polar axis, ALT at the polar altitude) with **Set home for all**, afte
 
 | Step | Hold | Step with Focus |
 | --- | --- | --- |
-| ![Adjust Step](images/web-adjust.png) | ![Adjust Hold](images/web-adjust-hold.png) | ![Focus](images/web-adjust-focus.png) |
+| ![Adjust Step](images/web-03-adjust-00-step.png) | ![Adjust Hold](images/web-03-adjust-02-hold.png) | ![Focus](images/web-03-adjust-01-focus.png) |
 
 | Field | What it is |
 | --- | --- |
@@ -155,7 +171,7 @@ along the polar axis, ALT at the polar altitude) with **Set home for all**, afte
 | **Set home for all** | Every axis's position now becomes its home (asks first; the mount at rest). |
 | Focus: **Position** | Focuser position / its maximum, in half steps from its zero. |
 | Focus: **Target position**, **Go to** | Run to a position. **Set zero**: call the position now zero (asks first). |
-| **Autofocus**: Start, Cancel | Sweeps the range (the Align tab's Camera and focus settings; empty = Auto, from the telescope's focal ratio) while the camera measures a star's sharpness, then goes to the best position. Set the camera to manual exposure and gain first (Camera > Advanced); point at a bright star near the centre. The curve shows sharpness per position, the dashed line the best. |
+| **Autofocus**: Start, Cancel | Sweeps the range (the Align tab's Camera and focus settings; empty = Auto, from the telescope's focal ratio) while the camera measures a star's sharpness, then goes to the best position. Set the camera to manual exposure and gain first (Camera > Live, the cog); point at a bright star near the centre. The curve shows sharpness per position, the dashed line the best. |
 | Focus **Advanced**: **Backlash (half steps)** | Gearbox slack taken up first on each reversal, uncounted. 0 = off, up to 2000. |
 | Focus **Advanced**: **Half steps per motor turn**, **Gear ratio**, **Drawtube mm per knob turn** | The focuser in mm: half steps for one motor shaft turn (28BYJ-48: 4096), motor turns per focuser knob turn (4), how far the drawtube moves per knob turn (20 mm). Assumed values until you measure yours. They give the half steps per mm (819.2 by default) the Focus sizes in mm use, on the phone and on the LCD. Stored on the Link. |
 
@@ -165,7 +181,7 @@ Drive (Settings > Update).
 
 ### Align
 
-![Align](images/web-adjust-align.png)
+![Align](images/web-03-adjust-03-align.png)
 
 The automatic side of setting up, one card: the readiness row (clock, site, home, stars, camera, tracking), the optics
 advice, **Start automatic alignment** and its stages, **Test on a bright star**, **Solve and sync here**, and the closed
@@ -177,16 +193,25 @@ move).
 
 ## Camera
 
-![Camera](images/web-camera.png)
+![Camera](images/web-04-camera-00.png)
 
-The Camera page, kept short: the live view and **Capture to SD**, then the imaging **session** with **Guide during the
-session** (and the opt-in polar correction from the guide drift) under it. **Advanced** (collapsed) holds the live view
-controls, the optics in use, the guide calibration and the guide tuning. Plate solving and polar alignment moved to
+From the top: the **Optics** dropdown, the target line, the picture (**Frame** or **Live**; at the finder **Guide
+view** or Live) with its overlays, the cog for the view settings and the camera button (**Save image**), then the
+**Framing** card (Centre on target, RA/DEC nudges, Keep centred), the **Imaging session** card (Frame preset or Auto,
+Shots, Start session, Advanced), **Last stack** and **Guiding** (automatic, no Start; the opt-in polar correction from
+the guide drift). With no camera one card says what still works, with Retry. Plate solving and polar alignment are on
 [Align](#align). Every box: [Camera and Imaging](Camera-and-Imaging).
+
+## Images
+
+![Images](images/web-05-images-00.png)
+
+Every saved image by night: sessions (stack, frames, session.txt), shots, dark runs and the master darks, paged, with
+downloads and Delete: [Images and Sessions](Images-and-Sessions).
 
 ## Settings > Setup
 
-![Setup](images/web-settings-setup.png)
+![Setup](images/web-06-settings-00-setup.png)
 
 | Field | What it is |
 | --- | --- |
@@ -202,7 +227,7 @@ controls, the optics in use, the guide calibration and the guide tuning. Plate s
 
 | LCD settings | Motors |
 | --- | --- |
-| ![Mount](images/web-settings-mount.png) | ![Motors](images/web-settings-motors.png) |
+| ![Mount](images/web-06-settings-01-mount.png) | ![Motors](images/web-06-settings-02-motors.png) |
 
 The same settings table as the LCD (one table in the firmware generates both): Language (of the LCD), Min alt, Beep,
 Supply, Start tracking, Knob invert, and per motor Steps, Current, Hold, Mode, Invert, Speed, Accel, Backlash
@@ -214,7 +239,7 @@ and limits only while it slews). Every row, range and default:
 Opened without a link to the mount, the tab has no rows yet and says "Connect to the mount to see its settings."; they
 appear once the page reaches the mount.
 
-![Drivers](images/web-settings-drivers.png)
+![Drivers](images/web-06-settings-03-drivers.png)
 
 **Drivers** (below the Motors rows) shows the result of the last driver check, per axis (RA, DEC, AZ, ALT; AZ and ALT
 only when fitted): the verdict in words, the share of samples that flagged coil A and coil B as open, the number of
@@ -225,12 +250,26 @@ steps per second, so AZ and ALT are much louder than in normal (stealthChop) use
 
 ## Settings > Optics
 
-The telescope, eyepieces, Barlows and presets, in three steps, plus the camera: see
-[Camera and Imaging](Camera-and-Imaging#telescope-and-optics).
+The telescope, eyepieces, Barlows and presets, in three steps, plus the camera; a preset can be marked as the finder
+with its own focal length: see [Camera and Imaging](Camera-and-Imaging#telescope-and-optics).
+
+## Settings > Camera
+
+| Frame presets and dark frames | Guiding |
+| --- | --- |
+| ![Settings, Camera](images/web-06-settings-09-camera.png) | ![Guide settings](images/web-06-settings-10-camera-guiding.png) |
+
+| Field | What it is |
+| --- | --- |
+| **Frame presets** | The exposure x gain pairs used everywhere: the session card's Frame preset list and Create dark frames. **Exposure x gain (s x gain)**, **Frames per master dark**, the summary ("15 presets, 14 with a master dark; no dark yet: 50x4") and **Create dark frames** (lens cap on), with its progress and Cancel. |
+| Guiding: Eyepiece, Finder | Each camera position's guide calibration with its own **Calibrate**, enabled only while the camera sits there. |
+| Guide settings | **Guide automatically**, **Centre after every GoTo**, guide exposure and gain, RA and DEC aggressiveness, min move, max pulse, DEC corrections, **Settle after a move**, **Use as DEC backlash**. |
+
+Every field: [Dark frames](Camera-and-Imaging#dark-frames) and [Autoguiding](Camera-and-Imaging#autoguiding).
 
 ## Settings > Network
 
-![Network](images/web-settings-network.png)
+![Network](images/web-06-settings-11-network.png)
 
 | Field | What it is |
 | --- | --- |
@@ -246,34 +285,43 @@ The telescope, eyepieces, Barlows and presets, in three steps, plus the camera: 
 
 ## Settings > SD card
 
-| Card and catalog | Format confirm | Catalog build running |
-| --- | --- | --- |
-| ![SD card](images/web-settings-sd.png) | ![Format](images/web-settings-sd-format.png) | ![Build](images/web-settings-sd-build.png) |
+| Card | Format confirm |
+| --- | --- |
+| ![SD card](images/web-06-settings-12-sd.png) | ![Format](images/web-06-settings-13-sd-format.png) |
+
+| Catalogs | Catalog build running |
+| --- | --- |
+| ![Catalogs](images/web-06-settings-14-sd-catalogs.png) | ![Build](images/web-06-settings-15-sd-build.png) |
 
 | Field | What it is |
 | --- | --- |
 | Card size and free space | Or "No card". A new card over 32 GB comes as exFAT, which the Link cannot read until it is formatted. |
 | **Format card…** | Erases the whole card (FAT32) after a confirm (**Erase and format**). This may take a while on a big card. The Link never formats a card by itself. |
 | Folder check | What the Link found and repaired in the card's folders when it mounted the card (below). |
-| **All sessions and files on the card** | Opens the Files page ([Files and Sessions](Files-and-Sessions)). |
-| **Star catalog** | How many stars, to which magnitude, and the size; or "No star catalog on the card". |
-| **Catalog file (stars.bin)**, **Upload to the card** | Upload a `stars.bin` made on a PC, in 64 KB pieces. STOP keeps working; the old catalog stays until the new one is complete. |
-| **Build from Tycho-2** | The Link downloads Tycho-2 from CDS over the joined hotspot (about 160 MB) and writes `stars.bin` itself. Shows progress and the time left. |
-| **Cancel the build** | Stops it and deletes what it downloaded. |
+| **Star catalog (plate solving)** | How many stars, to which magnitude, and the size; or "No star catalog on the card". |
+| Tycho IDs line | Whether `stars.ids` is on the card (the star chart's Tycho numbers); if not, build the star catalog again or upload `stars.ids`. |
+| **Build from Tycho-2** | The Link downloads Tycho-2 from CDS over the joined hotspot (about 160 MB) and writes `stars.bin` and `stars.ids` itself. Shows progress and the time left. |
+| **Object catalog (search)** | How many objects and when it was built, or "No object catalog on the card". Point's search uses it. |
+| **Build from OpenNGC** | The Link downloads OpenNGC over the joined hotspot (about 4 MB) and writes `objects.bin`. |
+| **Cancel the build** | Stops the running build and deletes what it downloaded. |
+| **Catalog file (stars.bin, stars.ids or objects.bin)**, **Upload to the card** | Upload one made on a PC, in 64 KB pieces (the page tells the three apart by their first bytes). STOP keeps working; the old file stays until the new one is complete. |
+| Credits | "Objects: OpenNGC (Mattia Verga and contributors), CC BY-SA 4.0, built on your Link. Star names: IAU WGSN list, CC BY." |
+| Folders | `OAFE/BACKUP` (the Drive's settings backups) and `OAFE/FIRMWARE` (Drive firmware the Link downloaded): name, size, date, download. Images are on the Images page. |
 
 More: [Star Catalog](Star-Catalog).
 
 **Folder check.** Every time the Link mounts the card (boot, card inserted, after a format) it checks the folders
-(`/OAFE`, `/OAFE/RAW`, `/OAFE/STACK`, `/OAFE/DARK`, `/OAFE/CATALOG`, `/DCIM`), makes missing ones, moves a file that
-sits where a folder belongs to `<name>.bad-<n>`, removes leftover `*.part` files and lists sessions whose stack never
-finished (re-stack them on the Camera page). It never deletes photos, frames, stacks or darks, and never formats on its
-own. The last result is in `OAFE/boot-check.txt`.
+(`/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`, `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`), makes missing ones, moves a
+file that sits where a folder belongs to `<name>.bad-<n>`, removes leftover `*.part` files and lists sessions whose
+stack never finished. A card from an older Link has its `DCIM`, `OAFE/RAW`, `OAFE/STACK` and `OAFE/DARK` moved into the
+nights layout ([Images and Sessions](Images-and-Sessions#the-cards-folders)); the check says how many. It never
+deletes photos, frames, stacks or darks, and never formats on its own. The last result is in `OAFE/boot-check.txt`.
 
 ## Settings > Update
 
 | Up to date | Newer release found |
 | --- | --- |
-| ![Update](images/web-settings-update.png) | ![Newer](images/web-settings-update-newer.png) |
+| ![Update](images/web-06-settings-16-update.png) | ![Newer](images/web-06-settings-17-update-newer.png) |
 
 | Field | What it is |
 | --- | --- |

@@ -574,6 +574,58 @@ CatStar catDecode(const CatFile &f, const CatBand *bands, const CatTile &t, cons
     return {static_cast<float>((t.cell + x) * w), static_cast<float>(-90.0 + (t.band + y) * f.bandDeg), m / 1000.0f};
 }
 
+const char *catWalk(const CatFile &cf, CatRead read, void *ctx, CatBand *bands, uint32_t maxBands, CatTile *tiles,
+                    int maxTiles, int &nTiles, uint8_t *io, size_t ioBytes, RaDec c, double r, CatVisit &v)
+{
+    nTiles = 0;
+    if (cf.bands > maxBands || ioBytes < kCatStarBytes)
+        return "catalog";
+    const uint32_t perRead = static_cast<uint32_t>(ioBytes / 8);  // band entries and star records are 8 bytes each
+    for (uint32_t b = 0; b < cf.bands;)
+    {
+        const uint32_t k = cf.bands - b < perRead ? cf.bands - b : perRead;
+        if (!read(ctx, catBandsOffset() + 8ULL * b, io, 8 * k))
+            return "catalog";
+        for (uint32_t i = 0; i < k; ++i, ++b)
+        {
+            bands[b] = {le32(io + 8 * i), le32(io + 8 * i + 4)};
+            if (bands[b].cells == 0 || bands[b].first + bands[b].cells > cf.tiles)
+                return "catalog";
+        }
+    }
+    const int nt = catConeTiles(cf, bands, c, r, tiles, maxTiles);
+    if (nt < 0)
+        return "tiles";
+    nTiles = nt;
+    for (int t = 0; t < nt; ++t)
+    {
+        uint8_t se[8];
+        if (!read(ctx, catStartsOffset(cf) + 4ULL * tiles[t].tile, se, 8))
+            return "catalog";
+        const uint32_t s0 = le32(se), s1 = le32(se + 4);
+        if (s0 > s1 || s1 > cf.stars)
+            return "catalog";
+        const uint32_t cap = v.cap(tiles[t]);
+        const uint32_t end = s1 - s0 > cap ? s0 + cap : s1;
+        bool more          = true;
+        for (uint32_t at = s0; more && at < end;)
+        {
+            const uint32_t k = end - at < perRead ? end - at : perRead;
+            if (!read(ctx, catStarsOffset(cf) + static_cast<uint64_t>(kCatStarBytes) * at, io, kCatStarBytes * k))
+                return "catalog";
+            for (uint32_t i = 0; more && i < k; ++i)
+            {
+                const int go = v.star(tiles[t], catDecode(cf, bands, tiles[t], io + kCatStarBytes * i), at + i);
+                if (go < 0)
+                    return "stop";
+                more = go > 0;
+            }
+            at += k;
+        }
+    }
+    return nullptr;
+}
+
 // ---------------------------------------------------------------- solver
 namespace
 {

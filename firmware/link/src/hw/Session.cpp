@@ -7,6 +7,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -22,11 +23,14 @@
 #include "core/Fits.hpp"
 #include "core/Jpeg.hpp"
 #include "core/JsonLite.hpp"
+#include "core/Nights.hpp"
 #include "core/Stack.hpp"
 #include "core/Version.hpp"
 #include "hw/Autofocus.hpp"
 #include "hw/Cam.hpp"
 #include "hw/Catalog.hpp"
+#include "hw/Darks.hpp"
+#include "hw/Frame.hpp"
 #include "hw/Guide.hpp"
 #include "hw/Mem.hpp"
 #include "hw/Optics.hpp"
@@ -34,6 +38,8 @@
 #include "hw/Solve.hpp"
 #include "net/Files.hpp"
 #include "net/Http.hpp"
+#include "net/NetView.hpp"
+#include "net/Sntp.hpp"
 
 namespace bridge::session
 {
@@ -64,6 +70,10 @@ constexpr size_t kRowBytes   = kW * 2;           // a stored frame row
 constexpr int kIoRows        = 4;                // rows per card transfer (internal DMA buffer)
 constexpr uint32_t kStackStack = 8192;
 constexpr size_t kTextCap      = 3072;           // session.txt's header (PSRAM)
+// Card paths of a run: "/sd/" + its folder (nights::kRunDirMax) + "/" + a frame name (an old card's frames keep their
+// old "<id>_nnnn.fits", core/SdCheck), stack.fits, session.txt.
+constexpr size_t kRunPathMax   = 4 + nights::kRunDirMax + 64;
+constexpr size_t kRunFileMax   = nights::kRunDirMax + 16;  // card-relative "<dir>/stack.fits", "OAFE/DARKS/<name>"
 // Card room per session (sessionFitsCard): a 16-bit frame FITS, and the stack's 32-bit FITS plus its full-size colour
 // JPEG (counted at the uncompressed size, more than it ever takes).
 constexpr uint64_t fitsRound(uint64_t bytes) { return (bytes + kFitsBlock - 1) / kFitsBlock * kFitsBlock; }
@@ -87,26 +97,36 @@ struct FrameInfo
 // Shared state (lock): what GET answers and the hand-overs.
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 SessionState state = SessionState::Idle;
-char curId[48]     = "";
-double curExp      = 0;
+char curId[nights::kLeafMax] = "";
+char curDir[nights::kRunDirMax] = "";  // the run folder of curId
+double curExp      = 0;  // as requested; Auto: 0 while metering, then the locked exposure
 int curCount       = 0;
+SessionMode curMode = SessionMode::Custom;
+int curGain        = 0;
+bool curDark       = false;
+bool curListed     = false;  // a preset whose pair is in the Frame presets list (hw/Darks listed)
+bool curMasterThere = true;  // the light stack found OAFE/DARKS/<exp>s_x<gain>.fits (false: the dark advice)
 int curDone        = 0;
 float curSat       = 0;  // the last frame's pixels >= 250 ADU, percent (status "sat"/"over")
 int curStacked     = 0;
 const char *curError = nullptr;
-char curStack[96]  = "";
-char curFits[96]   = "";
+char curStack[kRunFileMax] = "";
+char curFits[kRunFileMax]  = "";
 bool queued        = false;  // a start waits for the camera task
 bool capturing     = false;  // the camera task runs it
 bool loopJob       = false;  // ...and it is the autoguider's exposure loop
+bool frameJobOn    = false;  // ...in its Frame loop form (hw/Frame)
 Job pending{};
 bool stopReq   = false;
+const char *stopWhy = nullptr;  // the stop's reason (session::stop), session.txt end_reason
 bool stopStack = true;
 bool stackCancel = false;  // a stop while stacking: the stack task ends at its next strip or frame (queueStack clears it)
 // Stack hand-over: the camera task (after a run) or POST /api/cam/stack queues it, the stack task takes it.
 struct StackJob
 {
-    char id[48];
+    char id[nights::kLeafMax];
+    char dir[nights::kRunDirMax];  // card-relative run folder
+    char prefix[64];               // frame names: prefix + "nnnn.fits" ("" for the Link's own; an old card's "<id>_")
     SessionStart req;
     int frames;          // 0 = count the files (re-stack)
     FrameInfo *info;     // nullptr = align from the files; else the session's (mem::port), the stack task frees it
@@ -127,6 +147,7 @@ StackJob stackJob{};
 Star lastStar[kMaxStars];  // the last session frame's stars (lock), for the plate solver
 int lastStarCount = 0;
 uint32_t lastStarMs = 0;
+uint32_t lastStarStart = 0;  // millis() when that frame's exposure began (the Frame loop's; a session's: 0)
 TaskHandle_t stackTask = nullptr;
 
 const char *software()
@@ -193,16 +214,20 @@ bool appendText(const char *path, const char *text)
 
 struct DirsJob
 {
-    const char *raw;  // /sd/OAFE/RAW/<id>
+    const char *dir;  // /sd/OAFE/NIGHTS/<night>/<GROUP>/<id>
 };
 bool dirsJob(void *p)
 {
-    mkdir("/sd/OAFE", 0775);
-    mkdir("/sd/OAFE/RAW", 0775);
-    mkdir("/sd/OAFE/STACK", 0775);
-    mkdir(static_cast<DirsJob *>(p)->raw, 0775);
+    const char *dir = static_cast<DirsJob *>(p)->dir;
+    char part[kRunPathMax];
+    for (const char *q = std::strchr(dir + 4, '/'); q; q = std::strchr(q + 1, '/'))  // every folder on the way
+    {
+        std::snprintf(part, sizeof(part), "%.*s", static_cast<int>(q - dir), dir);
+        mkdir(part, 0775);
+    }
+    mkdir(dir, 0775);
     struct stat st{};
-    return stat(static_cast<DirsJob *>(p)->raw, &st) == 0;
+    return stat(dir, &st) == 0;
 }
 
 // One frame from the camera's buffer (stride kFbW) to a FITS file, 2556 columns, through an internal DMA buffer.
@@ -216,22 +241,20 @@ struct FrameJob
     const char *log;  // session.txt line
     const char *logPath;
 };
-bool frameJob(void *p)
+// The FITS of one frame from the camera's buffer to an open file (header, 2556 columns of 16-bit rows through `io`,
+// the padding). False on a write error.
+bool writeFits(FILE *f, const char *hdr, size_t hdrLen, const uint8_t *fb, uint8_t *io)
 {
-    auto *j = static_cast<FrameJob *>(p);
-    FILE *f = std::fopen(j->path, "wb");
-    if (!f)
-        return false;
-    bool ok = std::fwrite(j->hdr, 1, j->hdrLen, f) == j->hdrLen;
+    bool ok = std::fwrite(hdr, 1, hdrLen, f) == hdrLen;
     std::fflush(f);
     const int fd = fileno(f);
     for (int y = 0; ok && y < kH; y += kIoRows)
     {
         const int rows = kH - y < kIoRows ? kH - y : kIoRows;
         for (int r = 0; r < rows; ++r)
-            fitsRow16(j->fb + static_cast<size_t>(y + r) * kFbW, kW, j->io + r * kRowBytes);
+            fitsRow16(fb + static_cast<size_t>(y + r) * kFbW, kW, io + r * kRowBytes);
         const size_t n = rows * kRowBytes;
-        ok             = write(fd, j->io, n) == static_cast<ssize_t>(n);
+        ok             = write(fd, io, n) == static_cast<ssize_t>(n);
     }
     static const uint8_t zeros[256] = {};
     size_t pad = fitsPadding(static_cast<size_t>(kH) * kRowBytes);
@@ -241,7 +264,17 @@ bool frameJob(void *p)
         ok             = write(fd, zeros, n) == static_cast<ssize_t>(n);
         pad -= n;
     }
-    ok = std::fclose(f) == 0 && ok;
+    return ok;
+}
+
+bool frameJob(void *p)
+{
+    auto *j = static_cast<FrameJob *>(p);
+    FILE *f = std::fopen(j->path, "wb");
+    if (!f)
+        return false;
+    bool ok = writeFits(f, j->hdr, j->hdrLen, j->fb, j->io);
+    ok      = std::fclose(f) == 0 && ok;
     if (!ok)
     {
         std::remove(j->path);  // no half frame
@@ -334,9 +367,43 @@ bool fileSize(const char *path, long &size)
     return size >= 0;
 }
 
-void framePath(const char *id, int k, char *out, size_t cap)
+void framePath(const char *dir, const char *prefix, int k, char *out, size_t cap)
 {
-    std::snprintf(out, cap, "/sd/OAFE/RAW/%s/%s_%04d.fits", id, id, k);
+    std::snprintf(out, cap, "/sd/%s/%s%04d.fits", dir, prefix, k);
+}
+
+// An old card's frames keep their names in the run folder core/SdCheck moved: "<old id>_0001.fits". `prefix` gets
+// "<old id>_" when the folder has no 0001.fits of the Link's own naming (else ""). SD task.
+struct PrefixJob
+{
+    const char *dir;  // /sd/...
+    char *prefix;
+    size_t cap;
+};
+bool prefixJob(void *p)
+{
+    auto *j = static_cast<PrefixJob *>(p);
+    j->prefix[0] = '\0';
+    char path[kRunPathMax];
+    std::snprintf(path, sizeof(path), "%s/0001.fits", j->dir);
+    struct stat st{};
+    if (stat(path, &st) == 0)
+        return true;
+    DIR *d = opendir(j->dir);
+    if (!d)
+        return false;
+    static const char kFirst[] = "_0001.fits";
+    while (const dirent *e = readdir(d))
+    {
+        const size_t n = std::strlen(e->d_name), k = sizeof(kFirst) - 1;
+        if (n > k && n - k + 1 < j->cap && std::strcmp(e->d_name + n - k, kFirst) == 0)
+        {
+            std::snprintf(j->prefix, j->cap, "%.*s", static_cast<int>(n - k + 1), e->d_name);
+            break;
+        }
+    }
+    closedir(d);
+    return true;
 }
 
 // ---- Frame statistics (camera task, on the frame buffer) ----
@@ -549,9 +616,9 @@ bool darkReadJob(void *p)
 bool darkDirJob(void *)
 {
     mkdir("/sd/OAFE", 0775);
-    mkdir("/sd/OAFE/DARK", 0775);
+    mkdir("/sd/OAFE/DARKS", 0775);
     struct stat st{};
-    return stat("/sd/OAFE/DARK", &st) == 0;
+    return stat("/sd/OAFE/DARKS", &st) == 0;
 }
 
 void queueStack(const StackJob &j)
@@ -571,14 +638,14 @@ void queueStack(const StackJob &j)
 struct Stacker
 {
     StackJob job;
-    char logPath[96];
+    char logPath[kRunPathMax];
     uint8_t *io = nullptr;  // internal, kIoRows * kRowBytes
 };
 
 bool readRows(Stacker &s, int k, int y0, int n, uint8_t *adu, char *hdr = nullptr)
 {
-    char path[128];
-    framePath(s.job.id, k, path, sizeof(path));
+    char path[kRunPathMax];
+    framePath(s.job.dir, s.job.prefix, k, path, sizeof(path));
     ReadJob r{path, y0, n, adu, s.io, hdr};
     return sd::job(readJob, &r);
 }
@@ -599,11 +666,16 @@ void logf(Stacker &s, const char *fmt, ...)
 bool prepareFromFiles(Stacker &s, BufSet &bufs, uint8_t *strip, uint16_t *bin)
 {
     int frames = 0;
+    char dir[kRunPathMax];
+    std::snprintf(dir, sizeof(dir), "/sd/%s", s.job.dir);
+    PrefixJob pj{dir, s.job.prefix, sizeof(s.job.prefix)};
+    if (!sd::job(prefixJob, &pj))
+        return false;
     for (int k = 1; k <= kSessionCountMax; ++k)
     {
-        char path[128];
+        char path[kRunPathMax];
         long size = 0;
-        framePath(s.job.id, k, path, sizeof(path));
+        framePath(s.job.dir, s.job.prefix, k, path, sizeof(path));
         if (!fileSize(path, size))
             break;
         frames = k;
@@ -774,7 +846,18 @@ void stack(StackJob job)
 {
     Stacker s{};
     s.job = job;
-    std::snprintf(s.logPath, sizeof(s.logPath), "/sd/OAFE/RAW/%s/session.txt", job.id);
+    std::snprintf(s.logPath, sizeof(s.logPath), "/sd/%s/session.txt", job.dir);
+    if (job.info == nullptr)
+    {
+        // A re-stack appends its own block (dark=/master=, frames_kept, frames_dropped, stack=) after the first one: a
+        // key=value reader takes the last value of a key. The block starts with restack=<UTC> (the Link's clock, else
+        // "none").
+        char line[48], iso[24];
+        const int64_t ms = sntp::utcMs();
+        std::snprintf(line, sizeof(line), "restack=%s\n",
+                      ms > 0 && nights::isoOf(static_cast<uint32_t>(ms / 1000), iso, sizeof(iso)) ? iso : "none");
+        appendText(s.logPath, line);
+    }
     const uint32_t t0 = millis();
     uint32_t readMs = 0, readBytes = 0, writeMs = 0;
     // Every buffer of the stack is the set's (freed on every path out); the session's card buffer and frame list come
@@ -808,12 +891,12 @@ void stack(StackJob job)
     const int N = s.job.frames;
     const bool isDark = s.job.req.dark;
     bool fitsStarted = false;
-    char fitsPath[112], jpgPath[112], jpgRel[96], darkFile[40] = "", history[72] = "";
+    char fitsPath[kRunPathMax], jpgPath[kRunPathMax], jpgRel[kRunFileMax], darkFile[40] = "", history[72] = "";
     FitsHeader fh{};  // kept: the header is written again at the end with the white balance HISTORY card
     char fhDate[24];
     static char hdr[kFitsBlock];
     size_t hn = 0;
-    std::snprintf(fitsPath, sizeof(fitsPath), "/sd/OAFE/STACK/%s_stack.fits", job.id);
+    std::snprintf(fitsPath, sizeof(fitsPath), "/sd/%s/stack.fits", job.dir);
     // Master darks: a dark session's stack is the master dark for its exposure and gain (no alignment: the sensor's
     // own pixels); a light stack subtracts the matching one, per frame at the sensor pixel, before the shift.
     uint16_t *darkBuf = nullptr;
@@ -822,7 +905,7 @@ void stack(StackJob job)
     if (!error && !darkName(s.job.exposure, s.job.gain, darkFile, sizeof(darkFile)))
         darkFile[0] = '\0';
     if (!error && darkFile[0])
-        std::snprintf(darkPath, sizeof(darkPath), "/sd/OAFE/DARK/%s", darkFile);
+        std::snprintf(darkPath, sizeof(darkPath), "/sd/OAFE/DARKS/%s", darkFile);
     if (!error && isDark)
     {
         for (int k = 0; k < N; ++k)
@@ -832,7 +915,7 @@ void stack(StackJob job)
         else
         {
             std::snprintf(fitsPath, sizeof(fitsPath), "%s", darkPath);
-            logf(s, "dark session: no alignment; the stack is the master dark OAFE/DARK/%s\n", darkFile);
+            logf(s, "dark session: no alignment; the stack is the master dark OAFE/DARKS/%s\n", darkFile);
         }
     }
     else if (!error && darkPath[0])
@@ -841,11 +924,17 @@ void stack(StackJob job)
         ReadJob r{darkPath, 0, 0, nullptr, s.io, dhdr};
         long size = 0;
         const bool there = fileSize(darkPath, size);
+        if (job.info)  // the session's own stack (never a re-stack): the dark advice reads it (haveMaster's rule)
+        {
+            portENTER_CRITICAL(&lock);
+            curMasterThere = there;
+            portEXIT_CRITICAL(&lock);
+        }
         if (!there)
-            logf(s, "dark: none (no OAFE/DARK/%s), not subtracted\n", darkFile);
+            logf(s, "dark: none (no OAFE/DARKS/%s), not subtracted\n", darkFile);
         else if (size < static_cast<long>(kFitsBlock + static_cast<size_t>(kW) * kH * 4) || !sd::job(readJob, &r) ||
                  !darkMatches(dhdr, sizeof(dhdr), s.job.exposure, s.job.gain, kW, kH))
-            logf(s, "dark: OAFE/DARK/%s does not match this session (size, exposure, gain or type), not subtracted\n",
+            logf(s, "dark: OAFE/DARKS/%s does not match this session (size, exposure, gain or type), not subtracted\n",
                  darkFile);
         else
         {
@@ -855,23 +944,23 @@ void stack(StackJob job)
                 dyMax = s.job.info[k].dy > dyMax ? s.job.info[k].dy : dyMax;
             }
             if (dyMax - dyMin > kStripRows)
-                logf(s, "dark: frames drift %d rows, more than %d: OAFE/DARK/%s not subtracted\n", dyMax - dyMin,
+                logf(s, "dark: frames drift %d rows, more than %d: OAFE/DARKS/%s not subtracted\n", dyMax - dyMin,
                      kStripRows, darkFile);
             else
             {
                 darkBuf = bufs.maybe<uint16_t>(static_cast<size_t>(kW) * (kStripRows + dyMax - dyMin), MemKind::Psram);
                 if (!darkBuf)
-                    logf(s, "dark: no memory for OAFE/DARK/%s, not subtracted\n", darkFile);
+                    logf(s, "dark: no memory for OAFE/DARKS/%s, not subtracted\n", darkFile);
                 else
                 {
-                    std::snprintf(history, sizeof(history), "dark subtracted: OAFE/DARK/%s", darkFile);
-                    logf(s, "dark: subtracting OAFE/DARK/%s at each frame's sensor pixels\n", darkFile);
+                    std::snprintf(history, sizeof(history), "dark subtracted: OAFE/DARKS/%s", darkFile);
+                    logf(s, "dark: subtracting OAFE/DARKS/%s at each frame's sensor pixels\n", darkFile);
                 }
             }
         }
     }
-    std::snprintf(jpgPath, sizeof(jpgPath), "/sd/OAFE/STACK/%s_stack.jpg", job.id);
-    std::snprintf(jpgRel, sizeof(jpgRel), "OAFE/STACK/%s_stack.jpg", job.id);
+    std::snprintf(jpgPath, sizeof(jpgPath), "/sd/%s/stack.jpg", job.dir);
+    std::snprintf(jpgRel, sizeof(jpgRel), "%s/stack.jpg", job.dir);
     if (!error)
     {
         int aligned = 0, stars0 = s.job.info[0].stars;
@@ -1083,11 +1172,11 @@ void stack(StackJob job)
             sd::job(removeJob, fitsPath);  // a cut FITS whose header promises the whole image: never leave one behind
         const bool stopped = std::strcmp(error, "stopped") == 0;
         blog::printf("session %s: stack %s: %s\n", job.id, stopped ? "stopped" : "FAILED", error);
-        char line[64];
+        char line[96];
         if (stopped)
-            std::snprintf(line, sizeof(line), "stack stopped on request: no stack written\n");
+            std::snprintf(line, sizeof(line), "stack stopped on request: no stack written\nstack=stopped\n");
         else
-            std::snprintf(line, sizeof(line), "stack FAILED: %s\n", error);
+            std::snprintf(line, sizeof(line), "stack FAILED: %s\nstack=failed:%s\n", error, error);
         appendText(s.logPath, line);
         sd::refreshFreeSpace();
         setState(SessionState::Failed, error);
@@ -1098,6 +1187,27 @@ void stack(StackJob job)
     logf(s, "stack done: %s and %s in %lu s (frame reads %lu MB in %lu s, stack writes %lu s)\n", jpgRel,
          fitsPath + 4, static_cast<unsigned long>((millis() - t0) / 1000), static_cast<unsigned long>(readBytes >> 20),
          static_cast<unsigned long>(readMs / 1000), static_cast<unsigned long>(writeMs / 1000));
+    {
+        // session.txt's end keys; a dark run's master gets its .txt beside it (shared by every night).
+        char kv[kRunFileMax + 160];
+        std::snprintf(kv, sizeof(kv), "%s=%s%s\nframes_kept=%d\nframes_dropped=0\nstack=done\n",
+                      isDark ? "master" : "dark", isDark || history[0] ? "OAFE/DARKS/" : "none",
+                      isDark || history[0] ? darkFile : "", N);
+        appendText(s.logPath, kv);
+        if (isDark)
+        {
+            char txtPath[kRunPathMax], start[24] = "none", exp[16] = "";
+            std::snprintf(txtPath, sizeof(txtPath), "%.*s.txt", static_cast<int>(std::strlen(darkPath) - 5), darkPath);
+            nights::isoOf(nights::utcOfCompact(s.job.req.time), start, sizeof(start));
+            sessionExpText(s.job.exposure, exp, sizeof(exp));
+            static char txt[kRunFileMax + 160];  // stack task only
+            std::snprintf(txt, sizeof(txt), "exposure=%s\ngain=%d\nframes=%d\nrun=%s\nstart_utc=%s\nlink=%s\n", exp,
+                          s.job.gain, N, s.job.dir, start, kBridgeVersion);
+            TextJob tj{txtPath, txt, "w"};
+            sd::job(textJob, &tj);
+            darks::masterMade(s.job.exposure, s.job.gain);  // a dark run's pair, or any dark session: its preset mark
+        }
+    }
     sd::refreshFreeSpace();
     portENTER_CRITICAL(&lock);
     std::snprintf(curStack, sizeof(curStack), "%s", jpgRel);
@@ -1123,15 +1233,77 @@ void stackRun(void *)
     }
 }
 
+// The full-sensor FITS of the frame in hand to the shot the Frame loop's Save image reserved (hw/Sd writeShot).
+struct ShotFits
+{
+    const char *hdr;
+    size_t hn;
+    const uint8_t *fb;
+    uint8_t *io;
+};
+bool writeShotFits(FILE *f, void *ctx)
+{
+    const auto *s = static_cast<const ShotFits *>(ctx);
+    return writeFits(f, s->hdr, s->hn, s->fb, s->io);
+}
+
+// Camera task: the Save image of the Frame loop, from the frame in hand (Photo rule: the full stored frame, 8-bit RAW
+// as BITPIX 16). Its card buffer is taken for the write only.
+void saveFrame(const uint8_t *fb, double exposure, int gain)
+{
+    // Its buffers for the write only: the card buffer (internal DMA, as a session's), the header and the optics (PSRAM).
+    struct Head
+    {
+        Optics o;
+        FitsOptics fo;
+        char hdr[kFitsBlock];
+    };
+    BufSet bufs(mem::port());
+    uint8_t *io = bufs.get<uint8_t>(kMemCardIo, MemKind::Dma);
+    Head *h     = bufs.get<Head>(1, MemKind::PsramZero);
+    size_t hn   = 0;
+    if (io && h)
+    {
+        optics::get(h->o);
+        opticsFits(h->o, h->fo);
+        char date[24] = "", iso[24];
+        const int64_t ms   = sntp::utcMs();
+        const bool hasDate = ms / 1000 >= nights::kClockFrom && nights::isoOf(static_cast<uint32_t>(ms / 1000), iso, sizeof(iso));
+        if (hasDate)
+            std::snprintf(date, sizeof(date), "%.19s", iso);  // "2026-12-05T21:30:12" (no Z)
+        FitsHeader fh{16, kW, kH, exposure, gain, hasDate ? date : nullptr, nullptr, kBayer, "LIGHT", 0, nullptr,
+                      software(), nullptr, &h->fo};
+        hn = fitsHeader(fh, h->hdr, sizeof(h->hdr));
+    }
+    if (hn == 0)
+    {
+        sd::abortCapture();
+        blog::printf("frame: save image failed (%s)\n", io && h ? "header" : "lowmem");
+        return;
+    }
+    char e[16], g[8];
+    std::snprintf(e, sizeof(e), "%.3f", exposure);
+    std::snprintf(g, sizeof(g), "%d", gain);
+    ShotFits sf{h->hdr, hn, fb, io};
+    sd::writeShot(writeShotFits, &sf, e, g);
+}
+
 // The autoguider's exposure loop (a session job with `loop`): RAW frames as a session takes them, nothing saved, each
 // frame's star-field offset to the loop's reference (its first frame, again after every guider epoch change) to the
 // guider. Ends when the guider no longer wants it, on POST /api/cam/session {"stop":true} or without frames.
+// With `frame` it is the Frame loop (hw/Frame): it goes on while the Frame loop is asked for (its exposure and gain may
+// change: the sensor is set up again), each frame also becomes the preview, its stars the plate solver's (Centre on
+// target), a Save image writes the frame in hand; the guider takes its frames when it guides from a loop (Keep centred,
+// the finder).
 void guideLoop(const Job &job, void (*idle)())
 {
-    const SessionTiming t  = sessionTiming(job.req.exp);
-    const uint32_t frameMs = static_cast<uint32_t>(t.frame * 1000);
-    const char *error      = nullptr;
-    mem::log("guide loop start");
+    const bool fm   = job.frame;
+    double curExp   = job.req.exp;
+    int curGain     = job.req.gain;
+    SessionTiming t = sessionTiming(curExp);
+    uint32_t frameMs = static_cast<uint32_t>(t.frame * 1000);
+    const char *error = nullptr;
+    mem::log(fm ? "frame loop start" : "guide loop start");
     esp_camera_deinit();  // the live view setup; the camera task re-inits it after this returns
     if (initRaw() != ESP_OK)
     {
@@ -1140,32 +1312,55 @@ void guideLoop(const Job &job, void (*idle)())
     }
     char regs[400] = "";
     if (!error)
-        setupRaw(t, sessionGainReg(job.req.gain), regs, sizeof(regs));
+        setupRaw(t, sessionGainReg(curGain), regs, sizeof(regs));
     BufSet bufs(mem::port());
     auto *bin = error ? nullptr : bufs.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
     if (!error && !bin)
         error = "lowmem";
-    blog::printf("guide loop: %.4f s exposures (frame %.3f s), gain x%d%s%s\n", t.exposure, t.frame, job.req.gain,
-                  error ? ": " : "", error ? error : "");
+    if (!error && fm && !frame::open())
+        error = "lowmem";
+    blog::printf("%s loop: %.4f s exposures (frame %.3f s), gain x%d%s%s\n", fm ? "frame" : "guide", t.exposure, t.frame,
+                  curGain, error ? ": " : "", error ? error : "");
     uint32_t lastReturn = millis();
-    for (int i = 0; !error && i < 2; ++i)  // the frames that may predate the setup
-    {
-        camera_fb_t *fb = nextFrame(millis() + 3 * frameMs + 10000, idle, true);
-        if (!fb)
+    const auto dropTwo = [&]() {  // the frames that may predate the setup
+        for (int i = 0; !error && i < 2; ++i)
         {
-            error = stopRequested() ? nullptr : "frame";
-            break;
+            camera_fb_t *fb = nextFrame(millis() + 3 * frameMs + 10000, idle, true);
+            if (!fb)
+            {
+                error = stopRequested() ? nullptr : "frame";
+                break;
+            }
+            esp_camera_fb_return(fb);
+            lastReturn = millis();
         }
-        esp_camera_fb_return(fb);
-        lastReturn = millis();
-    }
+    };
+    dropTwo();
     static Star ref[kMaxStars];
     static Star stars[kMaxStars];
     int nRef       = 0;
     uint32_t epoch = 0;
     bool haveRef   = false;
-    while (!error && !stopRequested() && guide::loopContinue())
+    while (!error && !stopRequested() && (fm ? frame::keepGoing() : guide::loopContinue()))
     {
+        if (fm)
+        {
+            double e = curExp;
+            int g    = curGain;
+            frame::setup(e, g);
+            if (e != curExp || g != curGain)  // the page's new exposure or gain: the sensor is set up again
+            {
+                curExp  = e;
+                curGain = g;
+                t       = sessionTiming(curExp);
+                frameMs = static_cast<uint32_t>(t.frame * 1000);
+                setupRaw(t, sessionGainReg(curGain), regs, sizeof(regs));
+                blog::printf("frame loop: %.4f s exposures, gain x%d\n", t.exposure, curGain);
+                dropTwo();
+                haveRef = false;
+                continue;
+            }
+        }
         if (guide::nudgeHold(idle, stopRequested, frameMs, nullptr, 0))  // a polar nudge went between two frames
         {
             if (camera_fb_t *old = nextFrame(millis() + 3 * frameMs + 10000, idle, true))  // exposed during the move
@@ -1180,10 +1375,22 @@ void guideLoop(const Job &job, void (*idle)())
                 error = "frame";
             break;
         }
-        const uint32_t endMs = millis();
-        const int ns         = binnedStars(fb->buf, kFbW, bin, stars);
+        const uint32_t endMs   = millis();
+        const uint32_t startMs = lastReturn - frameMs;  // may be early: the freshness rules stay safe
+        const int ns           = binnedStars(fb->buf, kFbW, bin, stars);
+        if (fm)
+        {
+            portENTER_CRITICAL(&lock);  // the plate solver's stars (Centre on target), with when the frame began
+            std::memcpy(lastStar, stars, sizeof(Star) * ns);
+            lastStarCount = ns;
+            lastStarMs    = endMs;
+            lastStarStart = startMs;
+            portEXIT_CRITICAL(&lock);
+            if (frame::takeSave())
+                saveFrame(fb->buf, t.exposure, curGain);  // the frame in hand: the next exposure waits for the write
+        }
         esp_camera_fb_return(fb);
-        GuideFrame f{false, 0, 0, 0, ns, lastReturn - frameMs, endMs};
+        GuideFrame f{false, 0, 0, 0, ns, startMs, endMs};
         lastReturn       = millis();
         const uint32_t e = guide::epoch();
         if (!haveRef || nRef == 0 || e != epoch)  // a new reference: none yet, an empty one, or a new run
@@ -1203,31 +1410,29 @@ void guideLoop(const Job &job, void (*idle)())
             f.dy = fy * kStackBin;
         }
         guide::onFrame(f, GuideSource::Loop);
+        if (fm)
+            frame::preview(bin);  // while the next exposure runs
     }
     esp_camera_deinit();
     bufs.release();
-    mem::log("guide loop end (RAW released)");
+    mem::log(fm ? "frame loop end (RAW released)" : "guide loop end (RAW released)");
     portENTER_CRITICAL(&lock);
     const bool stopped = stopReq;
     stopReq            = false;
     stopStack          = true;
     capturing          = false;
     loopJob            = false;
+    frameJobOn         = false;
     portEXIT_CRITICAL(&lock);
     if (error)
-        blog::printf("guide loop ended: %s\n", error);
-    guide::loopEnded(error ? error : stopped ? "stopped" : nullptr);
-}
-
-bool idOk(const char *id)
-{
-    if (!id[0])
-        return false;
-    for (const char *p = id; *p; ++p)
-        if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '.' ||
-              *p == '_' || *p == '-'))
-            return false;
-    return std::strstr(id, "..") == nullptr;
+        blog::printf("%s loop ended: %s\n", fm ? "frame" : "guide", error);
+    if (fm)
+    {
+        frame::close(error ? error : stopped ? "stopped" : nullptr);  // frees the previews once no GET reads them
+        guide::frameEnded();
+    }
+    else
+        guide::loopEnded(error ? error : stopped ? "stopped" : nullptr);
 }
 
 // A session or its stack is queued or running (not counting a dark run's hold).
@@ -1268,10 +1473,19 @@ bool imaging()
     return i;
 }
 
-bool startLoop(double exp, int gain)
+bool lightImaging()
+{
+    portENTER_CRITICAL(&lock);
+    const bool i = (queued || capturing) && !loopJob && !curDark;
+    portEXIT_CRITICAL(&lock);
+    return i;
+}
+
+bool startLoop(double exp, int gain, bool frame)
 {
     Job j{};
     j.loop     = true;
+    j.frame    = frame;
     j.req.exp  = exp;
     j.req.gain = gain;
     std::snprintf(j.id, sizeof(j.id), "guide");
@@ -1282,6 +1496,7 @@ bool startLoop(double exp, int gain)
         pending   = j;
         queued    = true;
         loopJob   = true;
+        frameJobOn = frame;
         stopReq   = false;
         stopStack = true;
     }
@@ -1310,10 +1525,12 @@ bool refuseQueued(const char *error)
     portENTER_CRITICAL(&lock);
     const bool have = queued;
     const bool loop = loopJob;
+    const bool fr   = frameJobOn;
     if (have)
     {
         queued  = false;
         loopJob = false;
+        frameJobOn = false;
         stopReq = false;
         if (!loop)
         {
@@ -1325,25 +1542,44 @@ bool refuseQueued(const char *error)
     if (have)
     {
         blog::printf("session: queued run refused: %s\n", error);
-        if (loop)
+        if (loop && fr)
+        {
+            frame::close(error);
+            guide::frameEnded();
+        }
+        else if (loop)
             guide::loopEnded(error);
     }
     return have;
 }
 
-void capture(const Job &job, void (*idle)())
+void capture(const Job &taken, void (*idle)())
 {
-    if (job.loop)
-        return guideLoop(job, idle);
-    const SessionStart &q  = job.req;
-    const SessionTiming t  = sessionTiming(q.exp);
-    const int gainReg      = sessionGainReg(q.gain);
+    if (taken.loop)
+        return guideLoop(taken, idle);
+    // Auto (core/Session sessionAutoLock): settle and one probe frame at kAutoProbeExp first, then the exposure is set
+    // once in this copy and every frame, FITS header, session.txt line and the stack read it from here; the run's id and
+    // folder are named only then (start() left them empty).
+    static Job job;  // camera task only
+    job                 = taken;
+    SessionStart &q     = job.req;
+    const bool metered  = q.mode == SessionMode::Auto;
+    SessionTiming t     = sessionTiming(metered ? kAutoProbeExp : q.exp);
+    const int gainReg   = sessionGainReg(q.gain);
     const uint32_t started = millis();
-    char dir[80], logPath[96];
-    std::snprintf(dir, sizeof(dir), "/sd/OAFE/RAW/%s", job.id);
-    std::snprintf(logPath, sizeof(logPath), "%s/session.txt", dir);
-    blog::printf("session %s: %d x %.4f s (lines %d, HTS %d, VTS %d, frame %.3f s), gain x%d\n", job.id, q.count,
-                  t.exposure, t.lines, t.hts, t.vts, t.frame, q.gain);
+    char dir[kRunPathMax], logPath[kRunPathMax];
+    auto paths = [&]() {
+        std::snprintf(dir, sizeof(dir), "/sd/%s", job.dir);
+        std::snprintf(logPath, sizeof(logPath), "%s/session.txt", dir);
+    };
+    paths();
+    const uint32_t startUtc = nights::utcOfCompact(q.time);  // 0 = no clock (NODATE)
+    if (metered)
+        blog::printf("session (auto): %d frames at gain x%d; probe %.4f s after the %lu s settle\n", q.count, q.gain,
+                      t.exposure, static_cast<unsigned long>(cfg::kSessionSettleMs / 1000));
+    else
+        blog::printf("session %s: %d x %.4f s (lines %d, HTS %d, VTS %d, frame %.3f s), gain x%d\n", job.id, q.count,
+                      t.exposure, t.lines, t.hts, t.vts, t.frame, q.gain);
     const char *error = nullptr;
     int done          = 0;
     static char memStart[200], memRaw[200];  // camera task only (off its stack: esp_camera_init runs below)
@@ -1351,7 +1587,7 @@ void capture(const Job &job, void (*idle)())
     bool headerWritten = false;  // session.txt exists
     mem::log("session start", memStart, sizeof(memStart));  // the live view still up
     DirsJob dj{dir};
-    if (!sd::job(dirsJob, &dj))
+    if (!metered && !sd::job(dirsJob, &dj))
         error = "card";
     esp_camera_deinit();  // the live view setup; the camera task re-inits it after this returns
     if (!error)
@@ -1396,15 +1632,91 @@ void capture(const Job &job, void (*idle)())
         opticsFits(o, fo);
         opticsText(o, optLine, sizeof(optLine));
     }
-    if (!error)
+    // Two frames out first: the one left in the buffer from before the setup, and one that may straddle it; then more
+    // until cfg::kSessionSettleMs after the setup (the level above black falls after the setup).
+    uint32_t frameMs = static_cast<uint32_t>(t.frame * 1000);
+    // The next frame's exposure began after the last buffer return minus a frame period (one buffer, grabbed when
+    // empty): an early estimate, which keeps the guider's settle rule safe.
+    uint32_t lastReturn = millis();
+    auto settle = [&]() {
+        for (int i = 0; !error && (i < 2 || millis() - started < cfg::kSessionSettleMs) && !stopRequested(); ++i)
+        {
+            camera_fb_t *fb = nextFrame(millis() + 3 * frameMs + 10000, idle, true);
+            if (!fb)
+            {
+                error = stopRequested() ? nullptr : "frame";
+                break;
+            }
+            if (i < 3)  // no write in between: the frame period
+                blog::printf("session %s: settle frame %d at %lu ms\n", metered && !job.id[0] ? "(auto)" : job.id,
+                             i + 1, static_cast<unsigned long>(millis() - started));
+            esp_camera_fb_return(fb);
+            lastReturn = millis();
+        }
+    };
+    int probeMedian = -1;
+    if (metered && !error)
     {
+        // The probe: the first frame after the settle, measured and handed straight back. It never reaches the stars,
+        // the guider (guide::onFrame), the stack's reference or the card.
+        settle();
+        camera_fb_t *fb = error || stopRequested() ? nullptr : nextFrame(millis() + 3 * frameMs + 10000, idle, true);
+        if (fb)
+        {
+            probeMedian = frameStats(fb->buf).median;
+            esp_camera_fb_return(fb);
+            lastReturn = millis();
+            sessionAutoLock(q, kAutoProbeExp, probeMedian);
+            t       = sessionTiming(q.exp);
+            frameMs = static_cast<uint32_t>(t.frame * 1000);
+            setupRaw(t, gainReg, regs, sizeof(regs));
+            char locked[16] = "?";
+            sessionExpText(q.exp, locked, sizeof(locked));
+            blog::printf("session (auto): probe %.4f s median %d ADU -> %s s locked\n", kAutoProbeExp, probeMedian,
+                          locked);
+            if (!sessionId(q, job.seq, job.id, sizeof(job.id)) || !sessionDir(q, job.seq, job.dir, sizeof(job.dir)))
+                error = "full";
+            else
+            {
+                paths();
+                if (!sd::job(dirsJob, &dj))
+                    error = "card";
+                portENTER_CRITICAL(&lock);
+                std::memcpy(curId, job.id, sizeof(curId));
+                std::memcpy(curDir, job.dir, sizeof(curDir));
+                curExp = q.exp;  // the page shows it from here on
+                state  = SessionState::Exposing;
+                portEXIT_CRITICAL(&lock);
+            }
+        }
+        else if (!error && !stopRequested())
+            error = "frame";
+    }
+    if (!error && q.exp > 0)  // Auto: only once locked (named, its folder made); a stop while metering leaves nothing
+    {
+        // What is known at the start as key=value lines first (core/Session sessionLogHead), the run's log after.
+        char startIso[24] = "", ra[push::kMntPos + 1] = "", dec[push::kMntPos + 1] = "";
+        nights::isoOf(startUtc, startIso, sizeof(startIso));
+        const netview::Mount m = netview::readMount();  // the Link's last :GR#/:GD# (only while a page shows the mount)
+        if (m.xuMs && millis() - m.xuMs < 10000 && m.ra[0] && m.dec[0])
+        {
+            std::snprintf(ra, sizeof(ra), "%.*s", static_cast<int>(std::strcspn(m.ra, "#")), m.ra);
+            std::snprintf(dec, sizeof(dec), "%.*s", static_cast<int>(std::strcspn(m.dec, "#")), m.dec);
+        }
+        SessionLog kv{&q, t.exposure, startIso[0] ? startIso : nullptr, ra[0] ? ra : nullptr,
+                      dec[0] ? dec : nullptr, optLine, kBridgeVersion};
+        kv.probeExp    = kAutoProbeExp;
+        kv.probeMedian = probeMedian;
+        if (!sessionLogHead(kv, text, kTextCap))
+            text[0] = '\0';
+        const size_t head = std::strlen(text);
         char exp[16];
         sessionExpText(q.exp, exp, sizeof(exp));
-        std::snprintf(text, kTextCap,
+        std::snprintf(text + head, kTextCap - head,
                       "OAFE imaging session %s\n"
                       "OAFE Link %s, OV5640 RAW8 %s (SNR RAW: no lens, colour or defect correction)\n"
-                      "target: %s\nphone time (UTC): %s\n"
-                      "exposure: %s s requested, %.6f s set (%d lines x HTS %d at 10 MHz), frame period %.4f s\n"
+                      "target: %s\nstart time (UTC; the phone's, else the Link's clock): %s\n"
+                      "exposure: %s s %s, %.6f s set (%d lines x HTS %d at 10 MHz), frame period %.4f s\n"
                       "frames: %d, gain: x%d (0x350A/B = 0x%03X), black level calibration off (raw black about 67 ADU)\n"
                       "frame: sensor window 2560x1920 at (32,16), files 2556x1920 (last 3 columns invalid); the bus "
                       "carries 8 of the sensor's 10 bits; full 2592x1944 does not fit the driver's 2560x1920 buffer\n"
@@ -1413,33 +1725,18 @@ void capture(const Job &job, void (*idle)())
                       "per frame: t = ms after start; mean/median/sd/min/max/zero/sat (>=250)/hot (>= median + 20) in ADU over the "
                       "frame (mean = the frame's level: scene light plus black and sensor glow); stars on the binned frame; dx/dy = shift to frame 1\n",
                       job.id, kBridgeVersion, kBayer, q.target[0] ? q.target : "(none)",
-                      q.time[0] ? q.time : "(none, folder numbered)", exp, t.exposure, t.lines, t.hts, t.frame, q.count,
+                      q.time[0] ? q.time : "(none: NODATE, folder numbered)", exp,
+                      metered ? "locked by the Auto probe" : "requested", t.exposure, t.lines, t.hts, t.frame, q.count,
                       q.gain, gainReg, regs, optLine, memStart, memRaw);
         TextJob tj{logPath, text, "w"};
         headerWritten = sd::job(textJob, &tj);
         if (!headerWritten)
             error = "card";
     }
-    // Two frames out first: the one left in the buffer from before the setup, and one that may straddle it; then more
-    // until cfg::kSessionSettleMs after the setup (the level above black falls after the setup).
-    const uint32_t frameMs = static_cast<uint32_t>(t.frame * 1000);
-    // The next frame's exposure began after the last buffer return minus a frame period (one buffer, grabbed when
-    // empty): an early estimate, which keeps the guider's settle rule safe.
-    uint32_t lastReturn = millis();
-    for (int i = 0; !error && (i < 2 || millis() - started < cfg::kSessionSettleMs) && !stopRequested(); ++i)
-    {
-        camera_fb_t *fb = nextFrame(millis() + 3 * frameMs + 10000, idle, true);
-        if (!fb)
-        {
-            error = stopRequested() ? nullptr : "frame";
-            break;
-        }
-        if (i < 3)  // no write in between: the frame period
-            blog::printf("session %s: settle frame %d at %lu ms\n", job.id, i + 1,
-                          static_cast<unsigned long>(millis() - started));
-        esp_camera_fb_return(fb);
-        lastReturn = millis();
-    }
+    // Auto: the settle is long past, so this drops only the two frames around the new exposure.
+    // ponytail: two frames, as after any setup (up to 100 s at 50 s); not benched whether the level also needs a fresh
+    // settle after an exposure change (then settle again here, or meter at the session's first rung).
+    settle();
     static Star ref[kMaxStars];
     static Star stars[kMaxStars];
     int nRef = 0;
@@ -1473,6 +1770,7 @@ void capture(const Job &job, void (*idle)())
         std::memcpy(lastStar, stars, sizeof(Star) * ns);
         lastStarCount = ns;
         lastStarMs    = millis();
+        lastStarStart = 0;  // a session's frame: never a Centre's fresh frame
         portEXIT_CRITICAL(&lock);
         FrameInfo &fi        = info[k - 1];
         GuideFrame gf{false, 0, 0, 0, ns, lastReturn - frameMs, endMs};
@@ -1504,8 +1802,8 @@ void capture(const Job &job, void (*idle)())
         FitsHeader fh{16, kW, kH, t.exposure, q.gain, hasDate ? date : nullptr, q.target, kBayer,
                       q.dark ? "DARK" : "LIGHT", 0, nullptr, software(), nullptr, q.dark ? nullptr : &fo};
         const size_t hn = fitsHeader(fh, hdr, sizeof(hdr));
-        char path[128], line[200];
-        framePath(job.id, k, path, sizeof(path));
+        char path[kRunPathMax], line[200];
+        framePath(job.dir, "", k, path, sizeof(path));
         std::snprintf(line, sizeof(line),
                       "%04d t=%lu mean=%.2f median=%d sd=%.2f min=%d max=%d zero=%lu sat=%lu hot=%lu stars=%d dx=%d dy=%d%s\n",
                       k, static_cast<unsigned long>(tMs), st.mean, st.median, st.sd, st.min, st.max,
@@ -1536,17 +1834,27 @@ void capture(const Job &job, void (*idle)())
     portENTER_CRITICAL(&lock);
     const bool stopped = stopReq;
     const bool wantStack = stopStack;
+    const char *why      = stopWhy;
+    stopWhy   = nullptr;
     stopReq   = false;
     stopStack = true;
     portEXIT_CRITICAL(&lock);
-    if (stopped)
+    if (stopped && headerWritten)  // an Auto run stopped while metering has no folder
     {
         char line[96];
         std::snprintf(line, sizeof(line), "stopped on request after %d of %d frames\n", done, q.count);
         appendText(logPath, line);
     }
+    if (headerWritten)
+    {
+        char endIso[24] = "", line[160];
+        nights::isoOf(startUtc ? startUtc + (millis() - started) / 1000 : 0, endIso, sizeof(endIso));
+        std::snprintf(line, sizeof(line), "frames_saved=%d\n%s%s%send_reason=%s\n", done, endIso[0] ? "end_utc=" : "",
+                      endIso, endIso[0] ? "\n" : "", sessionEndReason(error, stopped ? (why ? why : "cancel") : nullptr));
+        appendText(logPath, line);
+    }
     if (error && done == 0)
-        blog::printf("session %s: FAILED: %s\n", job.id, error);
+        blog::printf("session %s: FAILED: %s\n", job.id[0] ? job.id : "(auto)", error);
     else if (error)
     {
         char line[96];
@@ -1577,6 +1885,7 @@ void capture(const Job &job, void (*idle)())
     if (stackIt)
     {
         std::snprintf(sj.id, sizeof(sj.id), "%s", job.id);
+        std::snprintf(sj.dir, sizeof(sj.dir), "%s", job.dir);
         sj.req      = q;
         sj.frames   = done;
         sj.exposure = t.exposure;
@@ -1654,6 +1963,32 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
     return n;
 }
 
+bool cameraTaken()
+{
+    // imaging() and darks: a session or a dark hold may begin while the finder loop's flag is still set (it ends at its
+    // next frame), so busy() && !autoLoop alone would miss them.
+    return imaging() || darks::running() || (busy() && !guide::autoLoop()) || sd::captureActive() || autofocus::running();
+}
+
+bool frameLoop()
+{
+    portENTER_CRITICAL(&lock);
+    const bool f = (queued || capturing) && loopJob && frameJobOn;
+    portEXIT_CRITICAL(&lock);
+    return f;
+}
+
+int frameStars(uint32_t startedAfterMs, Star *out, int max)
+{
+    portENTER_CRITICAL(&lock);
+    const bool fresh = lastStarStart != 0 && static_cast<int32_t>(lastStarStart - startedAfterMs) >= 0;
+    const int n      = !fresh ? -1 : lastStarCount < max ? lastStarCount : max;
+    if (n > 0)
+        std::memcpy(out, lastStar, sizeof(Star) * n);
+    portEXIT_CRITICAL(&lock);
+    return n;
+}
+
 int lastStars(Star *out, int max, uint32_t &ageMs)
 {
     portENTER_CRITICAL(&lock);
@@ -1666,18 +2001,23 @@ int lastStars(Star *out, int max, uint32_t &ageMs)
 
 const char *statusBody(char *out, size_t cap)
 {
-    char id[48], stackPath[96];
+    char id[sizeof(curId)], dir[sizeof(curDir)], stackPath[kRunFileMax];
     portENTER_CRITICAL(&lock);
     SessionStatus s{state, nullptr, curExp, curCount, curDone, curStacked, curError, nullptr, nullptr, curSat};
     s.pair  = holdPair;
     s.pairs = hold ? holdPairs : 0;
     s.gain  = holdGain;
-    char fitsPath[96];
+    s.mode       = curMode;
+    s.darkAdvice = sessionDarkAdvice(curMode, curListed, curDark, state, curCount, curDone, curStacked, curMasterThere);
+    s.adviceGain = curGain;
+    char fitsPath[kRunFileMax];
     std::memcpy(fitsPath, curFits, sizeof(fitsPath));
     std::memcpy(id, curId, sizeof(id));
+    std::memcpy(dir, curDir, sizeof(dir));
     std::memcpy(stackPath, curStack, sizeof(stackPath));
     portEXIT_CRITICAL(&lock);
     s.id    = id;
+    s.dir   = dir;
     s.stack = stackPath;
     s.fits  = fitsPath;
     return sessionStatusJson(s, out, cap) ? "200 OK" : nullptr;
@@ -1687,11 +2027,11 @@ esp_err_t getSession(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    char body[512];  // the longest id (47), stack and FITS paths (95 each), an error and the fixed text fit
+    char body[768];  // the longest id (47), folder (79), stack and FITS paths (95 each), an error and the fixed text
     return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
-void stop(bool stack)
+void stop(bool stack, const char *reason)
 {
     portENTER_CRITICAL(&lock);
     if (hold)
@@ -1700,6 +2040,7 @@ void stop(bool stack)
     {
         stopReq   = true;
         stopStack = stack;
+        stopWhy   = reason;
     }
     else if (stackQueued || state == SessionState::Stacking)
         stackCancel = true;  // the frames stay on the card; POST /api/cam/stack stacks them again
@@ -1727,11 +2068,21 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
     if (mem::refusal("session", memNeedRaw(kMemSessionPsram + static_cast<uint32_t>(q.count * sizeof(FrameInfo)))) ||
         mem::refusal("session stack", memNeedStack(false)))
         return StartResult::LowMem;
-    const uint32_t seq = q.time[0] ? 0 : sd::reserveSessionSeq();
     Job j{};
     j.req = q;
-    if ((!q.time[0] && seq == 0) || !sessionId(q, seq, j.id, sizeof(j.id)))
+    if (!j.req.time[0])  // no phone time (a dark run, a page that sends none): the Link's clock from SNTP, else NODATE
+    {
+        const int64_t ms = sntp::utcMs();
+        if (ms > 0)
+            nights::compactOf(static_cast<uint32_t>(ms / 1000), j.req.time, sizeof(j.req.time));
+    }
+    const uint32_t seq = j.req.time[0] ? 0 : sd::reserveSessionSeq();
+    const bool metered = q.mode == SessionMode::Auto;  // named by capture() once its exposure is locked
+    if ((!j.req.time[0] && seq == 0) ||
+        (!metered && (!sessionId(j.req, seq, j.id, sizeof(j.id)) || !sessionDir(j.req, seq, j.dir, sizeof(j.dir)))))
         return StartResult::Full;
+    j.seq = seq;
+    const bool inList = q.mode == SessionMode::Preset && darks::listed(q.exp, q.gain);
     portENTER_CRITICAL(&lock);
     if (working() || (hold && !chain))  // another task started one since the check above
     {
@@ -1741,18 +2092,25 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
     pending    = j;
     queued     = true;
     loopJob    = false;
+    frameJobOn = false;
     stopReq    = false;
     stopStack  = true;
-    state      = SessionState::Exposing;
+    state      = metered ? SessionState::Metering : SessionState::Exposing;
     curError   = nullptr;
     curExp     = q.exp;
     curCount   = q.count;
+    curMode    = q.mode;
+    curGain    = q.gain;
+    curDark    = q.dark;
+    curListed  = inList;
+    curMasterThere = true;
     curDone    = 0;
     curSat     = 0;
     curStacked = 0;
     curStack[0] = '\0';
     curFits[0]  = '\0';
     std::memcpy(curId, j.id, sizeof(curId));
+    std::memcpy(curDir, j.dir, sizeof(curDir));
     portEXIT_CRITICAL(&lock);
     cam::wake();
     std::snprintf(id, idCap, "%s", j.id);
@@ -1766,8 +2124,13 @@ bool roomFor(int frames)
 
 bool holdBegin()
 {
+    // The finder's automatic guide loop steps aside (a dark run counts as busy for automatic guiding): the hold is
+    // taken over it, and the first pair's start waits for its end (the dark run retries a Busy start).
+    const bool autoLoop = guide::autoLoop();
     portENTER_CRITICAL(&lock);
-    const bool ok = !(working() || hold);
+    const bool loopOnly = (queued || capturing) && loopJob && !frameJobOn && !stackQueued &&
+                          state != SessionState::Stacking;
+    const bool ok       = !hold && (!working() || (autoLoop && loopOnly));
     if (ok)
     {
         hold       = true;
@@ -1837,12 +2200,12 @@ esp_err_t postSession(httpd_req_t *req)
     case SessionPost::BadRequest:
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
     case SessionPost::Stop:
-        stop(stackIt);
+        stop(stackIt, "cancel");
         return http::sendJson(req, "200 OK", "{\"ok\":true}");
     case SessionPost::Start:
         break;
     }
-    char id[48];
+    char id[nights::kLeafMax];
     switch (start(q, false, id, sizeof(id)))
     {
     case StartResult::Ok: break;
@@ -1857,7 +2220,7 @@ esp_err_t postSession(httpd_req_t *req)
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
     case StartResult::Full: return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"full\"}");
     }
-    char reply[96];
+    char reply[192];
     std::snprintf(reply, sizeof(reply), "{\"ok\":true,\"id\":\"%s\"}", id);
     return http::sendJson(req, "202 Accepted", reply);
 }
@@ -1868,9 +2231,11 @@ esp_err_t postStack(httpd_req_t *req)
     const int got = http::readPost(req, body, sizeof(body));
     if (got < 0)
         return ESP_FAIL;
-    char id[48];
+    char dir[nights::kRunDirMax];
     bool found = false;
-    if (!jsonFlatString(body, static_cast<size_t>(got), "id", id, sizeof(id), found) || !found || !idOk(id))
+    nights::RunDir rd;
+    if (!jsonFlatString(body, static_cast<size_t>(got), "dir", dir, sizeof(dir), found) || !found ||
+        !nights::parseRunDir(dir, rd) || std::strlen(rd.leaf) >= nights::kLeafMax)
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
     if (busy() || sd::captureActive() || sd::formatting() || catalog::uploading() || files::deleting())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
@@ -1879,9 +2244,11 @@ esp_err_t postStack(httpd_req_t *req)
     if (mem::refusal("re-stack", memNeedStack(true)))
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
     StackJob sj{};
-    std::memcpy(sj.id, id, sizeof(sj.id));
+    std::snprintf(sj.id, sizeof(sj.id), "%s", rd.leaf);
+    std::snprintf(sj.dir, sizeof(sj.dir), "%s", dir);
     portENTER_CRITICAL(&lock);
-    std::memcpy(curId, id, sizeof(curId));
+    std::memcpy(curId, sj.id, sizeof(curId));
+    std::memcpy(curDir, sj.dir, sizeof(curDir));
     curExp      = 0;
     curCount    = 0;
     curDone     = 0;
@@ -1889,6 +2256,9 @@ esp_err_t postStack(httpd_req_t *req)
     curStack[0] = '\0';
     curFits[0]  = '\0';
     curError    = nullptr;
+    curMode     = SessionMode::Custom;
+    curDark     = false;
+    curMasterThere = true;
     portEXIT_CRITICAL(&lock);
     queueStack(sj);
     return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
@@ -1896,16 +2266,26 @@ esp_err_t postStack(httpd_req_t *req)
 
 bool fileBusy() { return files::busy(); }
 
-bool writingTo(char *id, size_t cap, bool &exposing, bool &stacking)
+bool writingTo(char *dir, size_t cap, bool &exposing, bool &stacking, char *dark, size_t darkCap)
 {
-    char cur[sizeof(curId)];
+    char cur[sizeof(curDir)];
     portENTER_CRITICAL(&lock);
-    exposing = (queued || capturing) && !loopJob;
-    stacking = stackQueued || state == SessionState::Stacking;
-    std::memcpy(cur, curId, sizeof(cur));
+    exposing         = (queued || capturing) && !loopJob;
+    stacking         = stackQueued || state == SessionState::Stacking;
+    const bool light = exposing && !curDark && curExp > 0;
+    const double exp = curExp;
+    const int gain   = curGain;
+    std::memcpy(cur, curDir, sizeof(cur));
     portEXIT_CRITICAL(&lock);
     cur[sizeof(cur) - 1] = '\0';
-    std::snprintf(id, cap, "%s", exposing || stacking ? cur : "");
+    std::snprintf(dir, cap, "%s", exposing || stacking ? cur : "");
+    if (dark && darkCap)
+    {
+        char name[40];
+        dark[0] = '\0';
+        if (light && darkName(exp, gain, name, sizeof(name)))  // its stack will subtract this master
+            std::snprintf(dark, darkCap, "OAFE/DARKS/%s", name);
+    }
     return exposing || stacking;
 }
 }  // namespace bridge::session

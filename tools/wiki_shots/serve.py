@@ -10,7 +10,15 @@ the Link's headers and 304s. GET /mockstats (not counted) tells the requests and
 path and port, for a socket count, the LX200 commands it answered on /ws ("lx") and the last 300 in order ("seq"). The
 mount state (topic mnt, GET /api/mount) is built from the LX200 replies (mock_lx overrides included) and pushed every
 second, as the Link does. Silent commands (lx.js shapeOf "n") get no reply, as on the Robin. GET /mockold?on=1 answers
-like a v0.19 Drive behind a v0.20 Link (no :XCI/:XCM/:XCR/:XHP, a 13-field :XU#); /mockold?on=0 back."""
+like a v0.19 Drive behind a v0.20 Link (no :XCI/:XCM/:XCR/:XHP, a 13-field :XU#); /mockold?on=0 back.
+The Camera page's Frame loop (GET/POST /api/cam/frame, ?img=1) is simulated (sim_frame, frame_post), POST /api/optics
+switches the preset (and the camera position: the finder layout); every other Camera state (no camera, a session
+metering or running, guiding states) is a /mock override of /api/cam, /api/cam/session, /api/guide or /api/cam/frame.
+Point: :MS# slews for 3 s (:XU# state 2), then the Link's automatic Centre runs (source goto; skipped after a solar or
+typed mark); /api/objects and /api/stars answer from a small made-up list. Settings › Camera: POST /api/cam/darks pairs or
+frames answers the new list, a POST /api/guide calibrate plays 8 s. /api/images pages a made-up card (7 nights, the
+first with 8 sessions, 15 master darks). Save image names its shot after the target the page sends (else SHOT), as
+the Link does. GET /mockrun (shoot.py after every job) also puts the Frame loop and what POSTs changed back."""
 import base64
 import datetime
 import hashlib
@@ -75,7 +83,9 @@ def fake_fits(w=320, h=240):
 
 
 FITS = fake_fits()
-SES_ID = "20261201-204512_M42_10s_x12"
+SES_ID = "204512_M42_10s_x4_n12"  # the nights tree (core/Nights): UTC head, x = gain, n = count
+SES_DIR = "OAFE/NIGHTS/2026-12-01/SESSIONS/" + SES_ID
+M31_DIR = "OAFE/NIGHTS/2026-11-30/SESSIONS/221004_M31_20s_x8_n30"
 hist = [[round(1.2 * math.sin(i / 4.0) + 0.3 * math.cos(i * 1.7), 2), round(0.8 * math.cos(i / 5.0) - 0.2 * math.sin(i * 1.3), 2)] for i in range(60)]
 API = {
     "/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2, "ssid": "OAFE-Link", "defaultPass": False, "defaultPassIgnored": False,
@@ -83,7 +93,9 @@ API = {
     "/api/wifi": {"nets": ["Phone Hotspot", "Home WiFi"], "max": 5},
     "/api/sd": {"present": True, "sizeMB": 30436, "freeMB": 28911, "busy": False, "check": {"state": "ok", "unstacked": 0}},
     "/api/catalog": {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes": 16100672, "internet": True,
-                     "phase": "idle", "piece": 65536},
+                     "phase": "idle", "piece": 65536, "what": "stars",
+                     "objects": {"present": True, "count": 14023, "bytes": 334032, "source": "OpenNGC v20260501", "sha": "",
+                                 "time": 1796165112}, "ids": {"present": False, "stars": 0}},
     "/api/update": {"current": "0.18.0", "latest": "v0.18.0", "internet": True, "newer": False, "quiet": True, "phase": "idle",
                     "channel": "stable", "official": True, "ahead": False},
     "/api/robin/update": {"phase": "idle", "percent": 0, "robin": {"version": "0.18.0", "board": 3001, "official": True,
@@ -95,44 +107,45 @@ API = {
                  "sizes": ["QVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", "UXGA", "QXGA"], "framesize": "SXGA", "quality": 12,
                  "aec": False, "exposure": 1200, "exposureMax": 2000, "agc": False, "gain": 16, "gainMax": 64,
                  "vflip": False, "hmirror": False, "streamPort": PORT + 1, "capture": "idle"},
-    "/api/cam/session": {"state": "done", "id": SES_ID, "count": 12, "done": 12, "stacked": 12,
-                         "stack": "OAFE/STACK/%s_stack.jpg" % SES_ID, "fits": "OAFE/STACK/%s_stack.fits" % SES_ID,
+    "/api/cam/session": {"state": "done", "mode": "preset", "id": SES_ID, "dir": SES_DIR, "exp": 10, "gain": 4, "count": 12,
+                         "done": 12, "stacked": 12, "stack": SES_DIR + "/stack.jpg", "fits": SES_DIR + "/stack.fits",
                          "over": False, "sat": 0.0},
+    # chk.have: one mark per pair, '1' a master dark is there (50x4 has none); a POST check bumps seq (sim_post)
     "/api/cam/darks": {"state": "idle", "pairs": "10x1,10x2,10x4,20x1,20x2,20x4,30x1,30x2,30x4,40x1,40x2,40x4,50x1,50x2,50x4", "frames": 20,
-                       "todo": 0, "made": 0, "skipped": 0, "chk": {"seq": 0, "todo": 15, "skip": 0, "secs": 11955}},
+                       "todo": 0, "made": 0, "skipped": 0,
+                       "chk": {"seq": 0, "todo": 1, "skip": 14, "secs": 1100, "have": "111111111111110"}},
     "/api/cam/solve": {"state": "done", "ra": "05:35:21", "dec": "-05°23′10″", "rot": 12.4, "mirror": False, "scale": 1.431,
                        "rms": 2.1, "dRa": 1.2, "dDec": -0.8, "matched": 18, "stars": 41, "sync": "idle",
                        "polar": "done", "polarAlt": 4.2, "polarAz": -2.6, "polarRun": 1, "altDone": False, "azDone": False},
     "/api/guide": {"state": "idle", "calibrated": True, "angle": 12, "rateRa": 3.1, "rateDec": 2.9, "backlash": 120,
                    "scale": 1.43, "calScale": 1.45, "history": hist, "rms": {"ra": 0.86, "dec": 0.61, "total": 1.05},
                    "last": {"dx": 0.4, "dy": -0.3, "raMs": 120, "decMs": 0, "stars": 9},
-                   "set": {"aggrRa": 0.7, "aggrDec": 0.7, "minPx": 0.2, "maxMs": 2000, "decMode": "auto", "polarFix": False},
+                   "period": 4.0,  # the samples' mean spacing (s): the graph's time marks
+                   "set": {"aggrRa": 0.7, "aggrDec": 0.7, "minPx": 0.2, "maxMs": 2000, "decMode": "auto", "polarFix": False,
+                           "exp": 2.0, "gain": 16, "auto": True, "settle": 5, "centreGoto": True},
                    "drift": {"state": "off", "samples": 0, "windowS": 0, "rate": 0, "ha": 0, "nudges": 0, "used": 0,
-                             "lastAlt": 0, "lastAz": 0}, "source": "loop", "step": 0},
-    "/api/sessions": {"sessions": [
-        {"id": SES_ID, "date": "20261201-204512", "target": "M42", "exp": 10, "count": 12, "frames": 12, "gain": 4,
-         "stack": "OAFE/STACK/%s_stack.jpg" % SES_ID, "fits": "OAFE/STACK/%s_stack.fits" % SES_ID, "running": False},
-        {"id": "20261130-221004_M31_20s_x30", "date": "20261130-221004", "target": "M31", "exp": 20, "count": 30,
-         "frames": 30, "gain": 8, "stack": "OAFE/STACK/20261130-221004_M31_20s_x30_stack.jpg",
-         "fits": "OAFE/STACK/20261130-221004_M31_20s_x30_stack.fits", "running": False},
-        {"id": "20261130-214512_DARK_20s_x10", "date": "20261130-214512", "target": "DARK", "exp": 20, "count": 10,
-         "frames": 10, "gain": 8, "stack": "OAFE/STACK/20261130-214512_DARK_20s_x10_stack.jpg", "fits": "",
-         "running": False}], "more": False},
+                             "lastAlt": 0, "lastAz": 0}, "source": "loop", "step": 0,
+                   # automatic guiding (L3): the state line's token and reason, the camera position, one calibration each
+                   "auto": {"state": "nosession", "reason": ""}, "position": "eyepiece",
+                   "cals": {"eyepiece": {"present": True, "date": "2026-12-01T19:02:00Z", "scale": 1.452},
+                            "finder": {"present": False, "date": "", "scale": 0.0}}},
     "/api/focus": {"pos": 2500, "max": 100000, "moving": False, "target": 2500, "backlash": 20, "turnSteps": 4096,
                    "gear": 4.0, "mmTurn": 20.0, "perMm": 819.2},
     "/api/focus/auto": {"state": "done", "best": 2480, "samples": [[1500, 9.1], [1700, 7.4], [1900, 5.6], [2100, 4.2], [2300, 3.3],
                                                                    [2500, 3.0], [2700, 3.4], [2900, 4.4], [3100, 5.9], [3300, 7.6], [3500, 9.4]]},
     "/api/optics": {"name": "76/700", "tel": 700, "ap": 76, "pitch": 1.4, "lens": 3.6, "mode": "afocal", "camMode": "afocal",
                     "eyes": [[25, 52], [12.5, 52], [8, 52]], "barlows": [2, 3, 0.5],
-                    "presets": [{"e": 0, "b": -1, "n": "Wide", "scale": 2.86, "fovW": 2.03, "fovH": 1.53, "mag": 28, "warn": ["pupil"]},
-                                {"e": 1, "b": -1, "n": "", "scale": 1.43, "fovW": 1.02, "fovH": 0.76, "mag": 56, "warn": []},
-                                {"e": 2, "b": -1, "n": "Moon", "scale": 0.92, "fovW": 0.65, "fovH": 0.49, "mag": 87.5, "warn": []},
-                                {"e": 1, "b": 0, "n": "", "scale": 0.72, "fovW": 0.51, "fovH": 0.38, "mag": 112, "warn": ["circle"]}],
-                    "active": 1, "busy": False, "opening": 1.4, "w": 2556, "h": 1920, "efl": 201.6, "scale": 1.43,
+                    "presets": [{"e": 0, "b": -1, "n": "Wide", "scale": 2.86, "fovW": 2.03, "fovH": 1.53, "mag": 28, "warn": ["pupil"], "pos": "eyepiece", "ffl": 0},
+                                {"e": 1, "b": -1, "n": "", "scale": 1.43, "fovW": 1.02, "fovH": 0.76, "mag": 56, "warn": [], "pos": "eyepiece", "ffl": 0},
+                                {"e": 2, "b": -1, "n": "Moon", "scale": 0.92, "fovW": 0.65, "fovH": 0.49, "mag": 87.5, "warn": [], "pos": "eyepiece", "ffl": 0},
+                                {"e": 1, "b": 0, "n": "", "scale": 0.72, "fovW": 0.51, "fovH": 0.38, "mag": 112, "warn": ["circle"], "pos": "eyepiece", "ffl": 0},
+                                {"e": 0, "b": -1, "n": "Finder 8x50", "scale": 7.9, "fovW": 5.6, "fovH": 4.2, "mag": 0, "warn": [], "pos": "finder", "ffl": 200}],
+                    "active": 1, "busy": False, "position": "eyepiece", "opening": 1.4, "w": 2556, "h": 1920, "efl": 201.6, "scale": 1.43,
                     "fovW": 1.02, "fovH": 0.76, "fRatio": 9.21, "exitPupil": 1.36, "mag": 56, "trueField": 0.93,
                     "circlePx": 2400, "wbR": 0, "wbB": 0, "warn": []},
 }
 STATE = {"overrides": {}}  # /mock?api=/api/x&json=... replaces one reply (a shot of another state)
+INITIAL = json.loads(json.dumps(API))  # what a job's POSTs may change (optics, guide, cam, darks): back after each job
 
 # The Align page's automatic run, played out in time (a POST starts it; GET and the pushes show where it is):
 # autofocus (POST /api/focus/auto), the Link's alignment job (POST /api/cam/solve {"align":true}), a plain solve and a
@@ -219,8 +232,125 @@ def sim_af():
         return a["end"]
 
 
+# The Camera page's Frame loop (L4, GET/POST /api/cam/frame): a POST start runs it (a new frame every exposure, at
+# least 1 s), Save image saves the next frame 2 s later, Centre on target plays two rounds (8 s), a nudge succeeds.
+# The page renews it with ?run= (not checked here). /mock?api=/api/cam/frame&json=... replaces the whole status.
+HIST = [min(1000, int(1000 * math.exp(-((i - 9) / 3.0) ** 2) + 40 * math.exp(-i / 20.0))) for i in range(64)]
+FRAME = {"loop": "off", "run": 0, "t0": 0.0, "exp": 2.0, "gain": 8, "keep": True, "save": None, "centre": None, "seq": 0,
+         "slew": 0.0, "arrived": True, "mark": ""}
+CENTRE = [(1.5, "exposing", 1, None), (2.5, "solving", 1, None), (4.0, "moving", 1, 4.9), (5.0, "settling", 1, 4.9),
+          (6.5, "exposing", 2, 4.9), (7.5, "solving", 2, 4.9)]
+
+
+def sim_frame():
+    with SIM_LOCK:
+        now, fr = time.time(), FRAME
+        if now - fr["slew"] >= 3 and not fr["arrived"]:  # a GoTo ended: the Link's automatic Centre (skipped after a solar or typed mark)
+            fr["arrived"] = True
+            fr["seq"] += 1
+            fr["centre"] = {"t": now + 1, "run": 0, "source": "goto", "skip": fr["mark"] if fr["mark"] in ("solar", "typed") else ""}
+            fr["mark"] = ""
+        on = fr["loop"] == "running"
+        n = int((now - fr["t0"]) / max(fr["exp"], 1.0)) + 1 if on else 0
+        b = {"loop": fr["loop"], "run": fr["run"], "frame": n, "exp": fr["exp"], "gain": fr["gain"], "w": 639, "h": 480,
+             "preview": "ok", "keep": {"on": fr["keep"], "state": "on" if on and fr["keep"] else "off", "reason": ""},
+             "nudge": {"error": ""}, "shot": {"state": "idle", "file": ""},
+             "centre": {"state": "idle", "source": "page", "round": 0, "rounds": 3, "seq": fr["seq"], "off": 0, "pa": 0, "rot": 0}}
+        if on:
+            b.update(black=19.5, white=96.0, hist=HIST)
+        s = fr["save"]
+        if s:
+            b["shot"] = {"state": "busy" if now - s["t"] < 2 else "saved", "file": s["file"]}
+        c = fr["centre"]
+        if c:
+            el = now - c["t"]
+            st = next((x for x in CENTRE if el < x[0]), None)
+            b["centre"]["source"] = c.get("source", "page")
+            if c.get("skip"):
+                b["centre"].update(state="skipped", error=c["skip"])
+            elif el < 0:
+                b["centre"].update(state="idle")
+            elif st:
+                b["centre"].update(state=st[1], round=st[2], run=c["run"], **({"off": st[3]} if st[3] else {}))
+            else:
+                b["centre"].update(state="done", round=2, off=0.6, pa=212, rot=12.4)
+        return b
+
+
+def frame_post(body):
+    """POST /api/cam/frame: (status, reply)."""
+    with SIM_LOCK:
+        fr = FRAME
+        if body.get("start"):
+            if fr["loop"] != "running":
+                fr.update(loop="running", run=fr["run"] + 1, t0=time.time())
+            fr.update({k: body[k] for k in ("exp", "gain", "keep") if k in body})
+            return 202, {"ok": True, "run": fr["run"]}
+        if body.get("stop"):
+            fr["loop"] = "off"
+            return 200, {"ok": True}
+        if "keep" in body:
+            fr["keep"] = bool(body["keep"])
+            return 200, {"ok": True}
+        if body.get("save"):
+            if fr["loop"] != "running":
+                return 409, {"ok": False, "error": "noloop"}
+            fr["save"] = {"t": time.time(), "file": shot_path(body, "fits")}
+            return 202, {"ok": True, "file": fr["save"]["file"]}
+        if "nudge" in body:
+            return 202, {"ok": True}
+        if body.get("centre") is True:
+            fr["seq"] += 1
+            fr["centre"] = {"t": time.time(), "run": fr["seq"]}
+            return 202, {"ok": True, "run": fr["seq"]}
+        if body.get("centre") is False:
+            fr["centre"] = None
+            return 200, {"ok": True}
+        if body.get("mark") in ("object", "solar", "typed"):
+            fr["mark"] = body["mark"]
+            return 200, {"ok": True}
+        return 400, {"ok": False, "error": "invalid"}
+
+
+def shot_path(body, ext):
+    """A shot's path as the Link names it: <HHMMSS>_<target>.<ext> (the page's target, else SHOT)."""
+    tg = re.sub(r"[^A-Z0-9-]", "", str(body.get("target") or "").upper())[:16] or "SHOT"
+    return "OAFE/NIGHTS/2026-12-01/SHOTS/%s_%s.%s" % ((utcnow() + OFFSET).strftime("%H%M%S"), tg, ext)
+
+
+def capture_post(body):
+    """POST /api/cam/capture (Save image in Live): saved at once, /api/cam says where."""
+    API["/api/cam"].update(capture="saved", file=shot_path(body, "jpg"))
+    return 202, {"ok": True}
+
+
+def optics_post(body):
+    """POST /api/optics {"preset": i}: switches the active preset (and the camera position); {"posPreset": i, "pos",
+    "ffl"} marks a preset as the finder or back; other changes answer the state unchanged."""
+    o = STATE["overrides"].get("/api/optics") or API["/api/optics"]
+    k = body.get("posPreset")
+    if isinstance(k, int) and 0 <= k < len(o["presets"]) and body.get("pos") in ("eyepiece", "finder"):
+        o["presets"][k].update(pos=body["pos"], ffl=body.get("ffl", 0) if body["pos"] == "finder" else 0)
+        if k == o["active"]:
+            o["position"] = API["/api/guide"]["position"] = body["pos"]
+    i = body.get("preset")
+    if isinstance(i, int) and 0 <= i < len(o["presets"]):
+        p = o["presets"][i]
+        o.update(active=i, position=p["pos"], scale=p["scale"], fovW=p["fovW"], fovH=p["fovH"])
+        API["/api/guide"]["position"] = p["pos"]
+    return o
+
+
 def sim_post(path, body):
     with SIM_LOCK:
+        if path == "/api/cam/darks" and body.get("check"):
+            API["/api/cam/darks"]["chk"]["seq"] += 1  # the card was read: the page's darkCheck sees a new seq
+            d = API["/api/cam/darks"]
+            d["chk"]["have"] = "".join("0" if p == "50x4" else "1" for p in d["pairs"].split(","))
+            return
+        if path == "/api/guide" and body.get("calibrate"):
+            CAL["t"] = time.time()
+            return
         if path == "/api/focus/auto":
             if body.get("stop"):
                 a = SIM["af"]
@@ -245,11 +375,37 @@ def sim_post(path, body):
             SIM["solve"] = {"t0": time.time(), "kind": "align" if body.get("align") else "solve"}
 
 
+CAL = {"t": 0.0}  # a POST /api/guide calibrate: 8 s of steps, then the position's calibration is dated now
+
+
+def reset_sim():
+    """/mockrun (shoot.py after every job): the Frame loop, a calibration and what POSTs changed back as at the start,
+    so one job's state does not show in the next one's shot."""
+    FRAME.update(loop="off", t0=0.0, exp=2.0, gain=8, keep=True, save=None, centre=None, slew=0.0, arrived=True, mark="")
+    CAL["t"] = 0.0
+    for k in ("/api/optics", "/api/guide", "/api/cam", "/api/cam/darks"):
+        API[k] = json.loads(json.dumps(INITIAL[k]))
+
+
+def sim_guide():
+    g = API["/api/guide"]
+    el = time.time() - CAL["t"]
+    if CAL["t"] and el < 8:
+        return dict(g, state="calibrating", step=int(el / 1.3) + 1)
+    if CAL["t"]:
+        CAL["t"] = 0.0
+        g["cals"][g["position"]] = {"present": True, "date": utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "scale": 1.43}
+    return g
+
+
 def api_body(api):
     """A GET /api reply: an override first, then a simulated run, then the static one."""
     if api in STATE["overrides"]:
         return STATE["overrides"][api]
-    live = sim_solve() if api == "/api/cam/solve" else sim_af() if api == "/api/focus/auto" else None
+    if api == "/api/guide":
+        return sim_guide()
+    live = sim_solve() if api == "/api/cam/solve" else sim_af() if api == "/api/focus/auto" else \
+        sim_frame() if api == "/api/cam/frame" else None
     return live if live is not None else API.get(api, {})
 
 
@@ -268,6 +424,85 @@ XCI = {0: "1,2|5,30,120,600,3600,36000", 1: "1,2|5,30,120,600,3600,36000", 2: "1
        3: "1,2|100,500,1000,2000,5000", 4: "1,2|1,10,60,600,3600,7200"}
 
 
+def images(q):
+    """GET /api/images (L1's shapes): nights pages, one group's page, master darks."""
+    n_ses = lambda k: 8 if k == 0 else 1 + k % 2
+    nights = ["2026-12-01"] + ["2026-11-%02d" % (31 - k) for k in range(1, 7)]
+    tg = [("M42", 10, 4, 12), ("M31", 20, 8, 30), ("M45", 30, 2, 20), ("NGC2024", 20, 4, 20), ("M1", 15, 2, 20)]
+
+    def run(k, i, dark=False):
+        t, e, g, c = tg[(k + i) % len(tg)]
+        hh = "%02d%02d00" % (23 - i % 4, 50 - 5 * i)
+        name = ("%s_%ss_x%d_n%d" % (hh, e, g, c)) if dark else ("%s_%s_%ss_x%d_n%d" % (hh, t, e, g, c))
+        return {"name": name, "date": nights[k].replace("-", "") + "-" + hh, "target": "" if dark else t, "exp": e, "gain": g,
+                "count": c, "stack": not dark, "fits": not dark, "running": False}
+
+    def group(k, g):
+        if g == "sessions":
+            return [run(k, i) for i in range(n_ses(k))]
+        if g == "shots":
+            return [{"name": "2159%02d_%s.%s" % (i, ("M42", "SHOT", "MOON")[i], ("fits", "jpg", "jpg")[i]),
+                     "date": nights[k].replace("-", "") + "-2159%02d" % i, "size": 9838080 if i == 0 else 412345, "time": 1796165112}
+                    for i in range(3 if k == 0 else 0)]
+        return [run(k, 0, True)] if k in (0, 2) else []
+    off, lim = int(q.get("offset", 0)), int(q.get("limit", 0) or 0)
+    if q.get("group") == "darks":
+        ds = [{"name": "%ds_x%d.fits" % (e, g), "size": 9838080, "time": 1796165112} for e in (10, 20, 30, 40, 50) for g in (1, 2, 4)
+              if (e, g) != (50, 4)]
+        return {"group": "darks", "total": len(ds), "offset": off, "items": ds[off:off + (lim or 6)]}
+    if "night" in q:
+        items = group(nights.index(q["night"]), q["group"])
+        return {"night": q["night"], "group": q["group"], "total": len(items), "offset": off, "items": items[off:off + (lim or 5)]}
+    per = int(q.get("per", 5))
+    out = []
+    for k in range(off, min(len(nights), off + (lim or 3))):
+        e = {"night": nights[k]}
+        for g in ("sessions", "shots", "darkruns"):
+            items = group(k, g)
+            e[g] = {"total": len(items), "items": items[:per]}
+        out.append(e)
+    return {"total": len(nights), "offset": off, "nights": out}
+
+
+OBJECTS = [{"id": "NGC 2024", "type": "HII", "ra": 85.42083, "dec": -1.85, "mag": 2.0, "size": 30.0, "names": ["Flame Nebula"]},
+           {"id": "B 33", "type": "DrkN", "ra": 85.24583, "dec": -2.45833, "size": 6.0, "names": ["Horsehead Nebula"]},
+           {"id": "NGC 1976", "m": 42, "type": "Cl+N", "ra": 83.81867, "dec": -5.38967, "mag": 4.0, "size": 90.0,
+            "names": ["Great Orion Nebula", "Orion Nebula"]},
+           {"id": "NGC 869", "type": "OCl", "ra": 34.74167, "dec": 57.13333, "mag": 3.7, "size": 18.0, "names": ["Double Cluster"]},
+           {"id": "NGC 7000", "type": "HII", "ra": 314.75, "dec": 44.53333, "mag": 4.0, "size": 120.0, "names": ["North America Nebula"]}]
+
+
+def objects(q):
+    """GET /api/objects?q= (TL's shape) from a small made-up list."""
+    from urllib.parse import unquote_plus
+    s = unquote_plus(q.get("q", "")).lower().replace(" ", "")
+    hits = [o for o in OBJECTS if s in o["id"].lower().replace(" ", "") or any(s in n.lower().replace(" ", "") for n in o["names"])
+            or ("m" in o and s == "m%d" % o["m"])]
+    return {"ok": True, "total": len(hits), "results": hits}
+
+
+def stars(q):
+    """GET /api/stars (TL's shape): a made-up field around ra/dec, a few named, some with Tycho IDs, at most 300."""
+    ra, dec, r = float(q.get("ra", 0)), float(q.get("dec", 0)), min(float(q.get("r", 1)), 1.3)
+    seed = int(ra * 1000 + dec * 7919) & 0x7fffffff or 5
+    out = []
+    for i in range(160):
+        seed = seed * 16807 % 2147483647
+        a = seed / 2147483647
+        seed = seed * 16807 % 2147483647
+        b = seed / 2147483647
+        seed = seed * 16807 % 2147483647
+        m = 4 + 7 * (seed / 2147483647) ** 0.4
+        s = {"ra": round(ra + (a * 2 - 1) * r / max(0.2, math.cos(math.radians(dec))), 4), "dec": round(dec + (b * 2 - 1) * r, 4),
+             "mag": round(m, 2)}
+        if i % 3:
+            s["tyc"] = "%d-%d-1" % (4766 + i, 100 + i * 7)
+        if i == 0:
+            s.update(mag=1.7, name="Alnilam")
+        out.append(s)
+    return {"ok": True, "ra": ra, "dec": dec, "r": r, "ids": True, "count": len(out), "stars": out}
+
+
 def mount():
     """GET /api/mount, push mnt: the Link's own :XU#, :GR#, :GD# replies without their '#' and the age of the :XU#."""
     return {"xu": lx(":XU#")[:-1], "ra": lx(":GR#")[:-1], "dec": lx(":GD#")[:-1], "age": 150}
@@ -284,8 +519,13 @@ def lx(cmd):
         if re.match(r"^:(XCI|XCM|XCR|XHP)", cmd):
             return "#"
     now = utcnow() + OFFSET + datetime.timedelta(hours=3)
+    if cmd == ":MS#":
+        with SIM_LOCK:
+            FRAME.update(slew=time.time(), arrived=False)  # 3 s of Slewing, then the automatic Centre (sim_frame)
+        return "0"
     if cmd == ":XU#":
-        return "1,1,1,1,0,0,0,00000,11111,1,20117,-19408,0,0,11111,1,0#"  # v0.20: unsaved, refusals, home, site, lock (ready)
+        st = "2" if time.time() - FRAME["slew"] < 3 else "1"
+        return st + ",1,1,1,0,0,0,00000,11111,1,20117,-19408,0,0,11111,1,0#"  # v0.20: unsaved, refusals, home, site, lock (ready)
     if cmd == ":GR#":
         return "05:35:17#"
     if cmd == ":GD#":
@@ -371,6 +611,13 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, FITS, "application/fits")
         if path in ("/stream", "/api/cam/file"):
             return self.send(200, STARS, "image/jpeg")
+        if path == "/api/cam/frame" and "img=" in query:  # the Frame loop's preview: 204 before the first frame
+            if FRAME["loop"] != "running" and path not in STATE["overrides"]:
+                self.send_response(204)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            return self.send(200, STARS, "image/jpeg")
         if path == "/fake":
             return self.send(200, str(int(OFFSET.total_seconds() * 1000)).encode(), "text/plain")
         if path == "/mockold":
@@ -390,6 +637,7 @@ class H(BaseHTTPRequestHandler):
                 SIM["fail"] = {"at": q["fail"], "error": q.get("error", "nomatch")} if "fail" in q else {}
                 SIM["speed"] = float(q.get("speed", "1"))
                 SIM["solve"] = SIM["af"] = None
+                reset_sim()
             return self.send(200, b"ok", "text/plain")
         if path == "/mock":
             q = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
@@ -403,17 +651,25 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/files" and path not in STATE["overrides"]:  # GET /api/files?dir=...: a folder by its name
             from urllib.parse import unquote
             d = unquote(dict(p.split("=", 1) for p in query.split("&") if "=" in p).get("dir", ""))
-            if d == "OAFE/RAW":
-                es = [{"name": s["id"], "dir": True, "size": 0, "time": 0} for s in API["/api/sessions"]["sessions"]]
-            elif d.startswith("OAFE/RAW/"):
-                sid = d[9:]
+            if d == "OAFE/NIGHTS":
+                es = [{"name": n, "dir": True, "size": 0, "time": 0} for n in ("2026-12-01", "2026-11-30")]
+            elif d.count("/") == 2 and d.startswith("OAFE/NIGHTS/"):
+                es = [{"name": g, "dir": True, "size": 0, "time": 0} for g in ("SHOTS", "SESSIONS")]
+            elif d.endswith("/SESSIONS"):
+                es = [{"name": r.rsplit("/", 1)[1], "dir": True, "size": 0, "time": 0} for r in (SES_DIR, M31_DIR)
+                      if r.startswith(d + "/")]
+            elif "/SESSIONS/" in d:
                 es = [{"name": "session.txt", "dir": False, "size": 6120, "time": 1796165112}] + [
-                    {"name": "%s_%04d.fits" % (sid, k), "dir": False, "size": 9826560, "time": 1796165112 + 25 * k}
+                    {"name": "%04d.fits" % k, "dir": False, "size": 9826560, "time": 1796165112 + 25 * k}
                     for k in range(12, 0, -1)]
             else:
-                es = [{"name": "OAE_%04d.jpg" % k, "dir": False, "size": 912384 + 1000 * k, "time": 1796164000 + 60 * k}
+                es = [{"name": "2045%02d_SHOT.jpg" % k, "dir": False, "size": 912384 + 1000 * k, "time": 1796164000 + 60 * k}
                       for k in range(8, 0, -1)]
             return self.send(200, json.dumps({"dir": d, "entries": es, "more": False}).encode(), "application/json")
+        if path in ("/api/images", "/api/objects", "/api/stars") and path not in STATE["overrides"]:
+            q = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+            body = images(q) if path == "/api/images" else objects(q) if path == "/api/objects" else stars(q)
+            return self.send(200, json.dumps(body).encode(), "application/json")
         if path == "/api/mount" and path not in STATE["overrides"]:
             return self.send(200, json.dumps(mount()).encode(), "application/json")
         if path.startswith("/api/"):
@@ -458,12 +714,30 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(n)
+        path = self.path.split("?")[0]
+        if path in ("/api/cam/frame", "/api/optics", "/api/cam/capture"):
+            try:
+                body = json.loads(raw or b"{}")
+            except ValueError:
+                body = {}
+            post = {"/api/cam/frame": frame_post, "/api/cam/capture": capture_post}.get(path)
+            code, reply = post(body) if post else (200, optics_post(body))
+            return self.send(code, json.dumps(reply).encode(), "application/json")
         try:
-            sim_post(self.path.split("?")[0], json.loads(raw or b"{}"))
+            body = json.loads(raw or b"{}")
         except ValueError:  # not JSON (an upload)
-            pass
+            body = {}
+        sim_post(path, body)
+        d = API["/api/cam/darks"]
+        if path == "/api/cam/darks" and ("pairs" in body or "frames" in body):  # a list change: 200 with the new state
+            d["pairs"] = re.sub(r"\s+", "", body.get("pairs", d["pairs"])) or "10x1,10x2,10x4,20x1,20x2,20x4,30x1,30x2,30x4,40x1,40x2,40x4,50x1,50x2,50x4"
+            d["frames"] = int(body.get("frames", d["frames"]))
+            d["chk"]["have"] = ""
+            return self.send(200, json.dumps(d).encode(), "application/json")
+        if path == "/api/guide" and body.get("calibrate"):
+            return self.send(202, b'{"ok":true}', "application/json")
         # the job routes answer 202 Accepted, as on the Link (solve.js, cam.js check it); settings and stops 200
-        accepted = self.path.split("?")[0] in ("/api/cam/solve", "/api/cam/session", "/api/cam/darks", "/api/focus/auto")
+        accepted = self.path.split("?")[0] in ("/api/cam/solve", "/api/cam/session", "/api/cam/darks", "/api/focus/auto", "/api/files")
         if b'"stop"' in raw:  # a stop answers 200 on the Link
             accepted = False
         self.send(202 if accepted else 200, b'{"ok":true}', "application/json")

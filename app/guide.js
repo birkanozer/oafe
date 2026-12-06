@@ -1,15 +1,79 @@
-// Autoguiding on the bridge (GET/POST /api/guide): calibrate, guide from the imaging session's frames or the bridge's own
-// short exposures, the RMS and a small graph of the last offsets (arcsec, RA and DEC), and the opt-in polar correction
-// from the guide drift ("polarFix": ALT/AZ nudges between frames, at most 20' per Link boot) with its state.
-import { t, errText } from "./text.js";
-import { $, S, on, emit, getJson, postJson } from "./ui.js";
+// The Camera page's Guiding card (GET/POST /api/guide). Guiding has no Start button: with Guide automatically on, the
+// Link guides during every imaging session (eyepiece) or whenever the mount tracks (finder), pauses during every move
+// and resumes after the settle time. The card shows why it is or is not guiding (auto.state / auto.reason), the camera
+// position's calibration, the RMS, a graph of the last offsets (arcsec, RA and DEC) with time marks, and the opt-in polar
+// correction from the guide drift ("polarFix": ALT/AZ nudges between frames, at most 20' per Link boot) with its state.
+// Calibrating and the guide settings live in Settings › Camera.
+import { t, errText, getLang } from "./text.js";
+import { $, S, on, el, getJson, postJson } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
-import { link, send } from "./lx.js";
 
 let g = null, timer = 0;
-const running = () => !!g && ["calibrating", "guiding", "lost"].includes(g.state);
-const val = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
 const N = 60; // graph slots, as the bridge keeps
+const running = () => !!g && ["calibrating", "guiding", "lost"].includes(g.state);
+
+// Why a pause, a wait or Keep centred's state (core/Guide GuideAuto, core/Frame keepStatus): a reason token as text.
+export function reasonText(r) {
+  const k = "gr_" + String(r || "").replace(/-/g, "_");
+  return r && t(k) !== k ? t(k) : errText(r);
+}
+
+function stateText() {
+  const a = g.auto;
+  if (!a) return "-"; // a Link before automatic guiding
+  const r = a.reason, l = g.last;
+  switch (a.state) {
+    case "off": return t("ga_off");
+    case "calibrating": return t("ga_calibrating");
+    case "nocamera": return t("ga_nocamera");
+    case "nocal": return t("ga_wait", reasonText(r === "scale" ? "scale" : "nocal"));
+    case "waiting": return t("ga_wait", reasonText(r));
+    case "paused": return t("ga_paused", reasonText(r));
+    case "nosession": return t("ga_nosession");
+    case "live": return t("ga_live");
+    case "failed": return t("ga_failed", errText(r));
+    default: return l ? t("ga_guiding", l.stars, l.raMs, l.decMs) : t("gdWaiting");
+  }
+}
+
+function calText() {
+  const pos = g.position === "finder" ? "finder" : "eyepiece", c = g.cals && g.cals[pos];
+  const name = t(pos === "finder" ? "posFinder" : "posEyepiece");
+  if (!c) return "-";
+  if (!c.present) return t("gdCalNone", name);
+  const d = c.date ? new Date(c.date) : null;
+  const when = d && !isNaN(d) ? d.toLocaleString(getLang(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "-";
+  return t("gdCalOn", name, when, c.scale.toFixed(2));
+}
+
+// Time marks under the graph from the Link's measured sample spacing ("period", s; the samples sit in the 60 slots,
+// newest at the right): whole minutes as far as the samples reach back, at most three, spaced so no two labels (and
+// "now") touch: 1 min apart for a short period, 2, 5, 10... for a long one (10 s samples: one mark at −5 min); else one
+// mark at the oldest sample with the span it covers when it sits clear of "now"; none before two samples (or from a
+// Link without "period").
+const GAP = 0.22; // the least distance between two marks, a share of the graph's width
+function axis() {
+  const p = g.period || 0, n = g.history.length, full = (N - 1) * p, covered = (n - 1) * p;
+  const step = p > 0 ? [1, 2, 5, 10, 15, 30, 60].find((m) => (m * 60) / full >= GAP) : 0;
+  let marks = [];
+  for (let k = 3; step && k >= 1; k--) if (k * step * 60 <= covered) marks.push([1 - (k * step * 60) / full, t("gdAxisMin", k * step)]);
+  if (!marks.length && p > 0 && n > 1 && covered / full >= GAP) marks = [[1 - covered / full, t("gdAxisS", Math.round(covered))]];
+  const key = getLang() + marks.map((m) => m.join()).join("|");
+  if ($("gdAxis").dataset.k === key) return;
+  $("gdAxis").dataset.k = key;
+  $("gdMarks").replaceChildren(...marks.map(([x]) => {
+    const l = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    for (const [k, v] of [["x1", x * 240], ["x2", x * 240], ["y1", 0], ["y2", 80], ["stroke-dasharray", "2 3"]]) l.setAttribute(k, v);
+    return l;
+  }));
+  const span = (x, s) => {
+    const e = el("span", null, s), pc = (x * 100).toFixed(1) + "%";
+    e.style.left = pc;
+    e.style.transform = "translateX(-" + pc + ")"; // the left mark left-aligned, now right-aligned, the rest centred
+    return e;
+  };
+  $("gdAxis").replaceChildren(...marks.map(([x, s]) => span(x, s)), span(1, t("gdAxisNow")));
+}
 
 function graph() {
   const h = (g && g.history) || [];
@@ -20,47 +84,20 @@ function graph() {
   $("gdScale").textContent = "±" + m.toFixed(1) + "″";
 }
 
-// The measured DEC backlash (ms of guide pulse) as DEC slew microsteps for the Robin's decbl row: the guide rate in px/s
-// times the scale in arcsec/px is the pulse rate in arcsec/s (the bridge's own assumed DEC guide rate), then the mount's
-// steps per degree. null without a calibration, the rows or a value.
-function blSteps() {
-  const bl = S.rows.find((r) => r.key === "decbl"), st = S.rows.find((r) => r.key === "decsteps");
-  if (!g || !g.calibrated || !bl || !st || !(g.backlash > 0)) return null;
-  const n = Math.round(g.backlash / 1000 * g.rateDec * g.scale / 3600 * (st.value / 10 ** st.dec));
-  // the calibration measures at most one 5 s pulse: at that ceiling the real backlash is larger (measure it by hand)
-  return n > 0 ? { row: bl, n: Math.min(n, bl.max), clamped: g.backlash >= 4990 } : null;
-}
-
 function render() {
-  const r = running();
-  const loop = r && (g.state === "calibrating" || g.source === "loop");
-  if (loop !== !!S.guideLoop) { S.guideLoop = loop; emit("guide"); } // the camera page pauses its live view
-  $("gdCal").disabled = !g || r;
-  $("gdStart").disabled = !g || r || !g.calibrated;
-  $("gdStop").hidden = !r;
-  if (!g) return void ($("gdMsg").textContent = t("noBridge"));
-  const l = g.last;
-  $("gdMsg").textContent =
-    g.state === "calibrating" ? t("gdCalibrating", Math.max(1, Math.min(g.step, 6)))
-    : g.state === "guiding" && l ? t("gdGuiding", t(g.source === "loop" ? "gdLoop" : "gdSession"), l.dx.toFixed(1), l.dy.toFixed(1), l.raMs, l.decMs, l.stars)
-    : g.state === "guiding" ? t("gdWaiting")
-    : g.state === "lost" ? t("gdLost", l ? l.stars : 0)
-    : g.state === "failed" ? t("gdFailed", errText(g.error))
-    : g.calibrated ? t("gdCalInfo", g.angle.toFixed(0), g.rateRa.toFixed(1), g.rateDec.toFixed(1), Math.round(g.backlash), g.scale.toFixed(2), (g.calScale ?? 0).toFixed(2))
-    : t("gdNoCal");
-  const b = blSteps();
-  $("gdBlApply").hidden = !b || r;
-  if (b) $("gdBlApply").textContent = t(b.clamped ? "gdBlAtLeast" : "gdBlApply", b.n);
-  $("gdBlApply").disabled = !!b && b.clamped;
-  $("gdRms").textContent = g.history.length ? t("gdRms", g.rms.ra.toFixed(2), g.rms.dec.toFixed(2), g.rms.total.toFixed(2)) : "";
+  $("gdAuto").disabled = $("gdPfix").disabled = !g;
+  if (!g) {
+    $("gdState").textContent = t("noBridge");
+    $("gdCal").textContent = $("gdRms").textContent = "-";
+    return;
+  }
+  $("gdState").textContent = stateText();
+  $("gdCal").textContent = calText();
+  $("gdRms").textContent = g.history.length ? t("gdRms", g.rms.ra.toFixed(2), g.rms.dec.toFixed(2), g.rms.total.toFixed(2)) : "-";
   graph();
-  const s = g.set;
-  val("gdAggrRa", s.aggrRa);
-  val("gdAggrDec", s.aggrDec);
-  val("gdMinPx", s.minPx);
-  val("gdMaxMs", s.maxMs);
-  val("gdDecMode", s.decMode);
-  $("gdPfix").checked = !!s.polarFix;
+  axis();
+  if (g.set.auto !== undefined) $("gdAuto").checked = !!g.set.auto;
+  $("gdPfix").checked = !!g.set.polarFix;
   $("gdDrift").textContent = driftText(g.drift);
 }
 
@@ -77,51 +114,20 @@ function driftText(d) {
 }
 
 async function load() {
-  g = await getJson("/api/guide");
+  const b = await getJson("/api/guide");
+  g = b && b.ok === false ? null : b;
   render();
 }
 
-async function post(body, ok) {
+async function post(body) {
   const r = await postJson("/api/guide", body);
-  if (r.status !== ok) $("gdMsg").textContent = t("fail", errText(r.j.error ?? r.status));
-  else setTimeout(load, 500);
-  return r.status === ok;
+  $("gdMsg").textContent = r.status === 200 ? "" : t("fail", errText(r.j.error ?? r.status));
+  setTimeout(load, 500);
 }
-
-const exp = () => {
-  const e = +$("gdExp").value;
-  return e >= 0.1 && e <= 10 ? Math.round(e * 10) / 10 : null;
-};
-$("gdCal").onclick = () => {
-  if (exp() == null) return void ($("gdMsg").textContent = t("gdExpBad"));
-  post({ calibrate: true, exp: exp() }, 202);
-};
-$("gdStart").onclick = async () => {
-  // The row sits under the session: while a session is imaging it guides from its frames (the Link refuses its own
-  // exposures then); without one, as Guide from (Advanced) says.
-  const ses = await getJson("/api/cam/session");
-  const source = ses && ["exposing", "saving"].includes(ses.state) ? "session" : $("gdSource").value;
-  if (source === "loop" && exp() == null) return void ($("gdMsg").textContent = t("gdExpBad"));
-  post(source === "loop" ? { start: true, source, exp: exp() } : { start: true, source }, 202);
-};
-$("gdStop").onclick = () => post({ stop: true }, 200);
+$("gdAuto").onchange = (e) => post({ auto: e.target.checked }); // stored on the Link, on by default
+$("gdPfix").onchange = (e) => post({ polarFix: e.target.checked }); // stored on the Link, off by default
 // The docked STOP ends guiding on the Link's arbiter; this also covers a WebSocket that is down (as planes.js).
 on("stop", () => { if (running()) postJson("/api/guide", { stop: true }); });
-// One tap: the measured DEC backlash into the Robin's DEC backlash row (GoTos, jogs; the guide pulses already use it).
-$("gdBlApply").onclick = async () => {
-  const b = blSteps();
-  if (!b || b.clamped || !link.up) return;
-  const ok = (await send(":XCS" + b.row.id + "," + b.n + "#")) === "1";
-  if (ok) { b.row.value = b.n; emit("rows"); }
-  $("gdMsg").textContent = ok ? t("gdBlApplied", b.n) : t("refusedRow", b.row.min, b.row.max);
-};
-for (const [id, key, int] of [["gdAggrRa", "aggrRa"], ["gdAggrDec", "aggrDec"], ["gdMinPx", "minPx"], ["gdMaxMs", "maxMs", true]])
-  $(id).onchange = (e) => {
-    const v = +e.target.value;
-    post({ [key]: int ? Math.round(v) : Math.round(v * 100) / 100 }, 200);
-  };
-$("gdDecMode").onchange = (e) => post({ decMode: e.target.value }, 200);
-$("gdPfix").onchange = (e) => post({ polarFix: e.target.checked }, 200); // stored on the Link, off by default
 
 // The Link's push while the Camera page is open: the same body as GET (its 503 "off" body: no guider, as load()).
 on("push:guide", (b) => {
@@ -133,8 +139,7 @@ on("page", (p) => {
   wantPush("guide", p === "camera");
   if (p !== "camera") return;
   load();
-  let n = 0;
-  timer = setInterval(() => { if (!document.hidden && !pushed("guide") && (running() || ++n % 3 === 0)) load(); }, 2000); // 2 s while guiding
+  timer = setInterval(() => { if (!document.hidden && !pushed("guide")) load(); }, 3000);
 });
 on("show", () => { if (S.page === "camera") load(); });
 on("lang", () => { if (S.page === "camera") render(); });

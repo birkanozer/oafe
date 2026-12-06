@@ -155,17 +155,17 @@ TEST(CatalogTest, StatusBody)
     std::strcpy(s.source, "Tycho-2");
     std::strcpy(s.sha, kHex);
     s.phase = Phase::Idle;
-    char out[512];
+    char out[kStatusMax];
     ASSERT_GT(statusJson(s, 65536, out, sizeof(out)), 0u);
     EXPECT_EQ(std::string(out),
               std::string(R"({"card":true,"present":true,"stars":2500000,"bytes":20123456,"mag":12.0,"source":"Tycho-2","sha":")") +
                   kHex +
-                  R"(","phase":"idle","got":0,"total":0,"step":"download","file":0,"files":0,"found":0,"eta":0,"internet":false,"piece":65536})");
+                  R"(","phase":"idle","got":0,"total":0,"step":"download","file":0,"files":0,"found":0,"eta":0,"internet":false,"piece":65536,"what":"stars","objects":{"present":false,"count":0,"bytes":0,"source":"","sha":"","time":0},"ids":{"present":false,"stars":0}})");
     s.phase = Phase::Failed;
     s.error = "sha";
     ASSERT_GT(statusJson(s, 65536, out, sizeof(out)), 0u);
     EXPECT_NE(std::string(out).find(R"("phase":"failed")"), std::string::npos);
-    EXPECT_NE(std::string(out).find(R"(,"error":"sha"})"), std::string::npos);
+    EXPECT_NE(std::string(out).find(R"(,"error":"sha","what")"), std::string::npos);
     s.phase      = Phase::Waiting;
     s.error      = "mount busy";
     s.assembling = true;
@@ -174,9 +174,48 @@ TEST(CatalogTest, StatusBody)
     ASSERT_GT(statusJson(s, 65536, out, sizeof(out)), 0u);
     EXPECT_NE(std::string(out).find(R"("phase":"waiting")"), std::string::npos);
     EXPECT_NE(std::string(out).find(R"("step":"assemble","file":21,"files":21)"), std::string::npos);
-    EXPECT_NE(std::string(out).find(R"(,"error":"mount busy"})"), std::string::npos);
+    EXPECT_NE(std::string(out).find(R"(,"error":"mount busy","what")"), std::string::npos);
     char small[40];
     EXPECT_EQ(statusJson(s, 65536, small, sizeof(small)), 0u);
+    // The object catalog's own status, and the job's file.
+    s.what       = "objects";
+    s.objPresent = true;
+    s.objCount   = 14023;
+    s.objBytes   = 334032;
+    s.objTime    = 1765000000;
+    std::strcpy(s.objSource, "OpenNGC v20260501");
+    std::strcpy(s.objSha, kHex);
+    ASSERT_GT(statusJson(s, 65536, out, sizeof(out)), 0u);
+    EXPECT_NE(std::string(out).find(std::string(R"("what":"objects","objects":{"present":true,"count":14023,"bytes":334032,"source":"OpenNGC v20260501","sha":")") +
+                                    kHex + R"(","time":1765000000})"),
+              std::string::npos)
+        << out;
+    s.idsPresent = true;  // stars.ids beside stars.bin, same count
+    s.idsStars   = 2500000;
+    ASSERT_GT(statusJson(s, 65536, out, sizeof(out)), 0u);
+    EXPECT_NE(std::string(out).find(R"(,"ids":{"present":true,"stars":2500000}})"), std::string::npos) << out;
+}
+
+TEST(CatalogTest, StatusBodyWorstCaseFits)
+{
+    Status s{};
+    s.card = s.present = s.objPresent = s.idsPresent = s.internet = true;
+    s.idsStars = 0xFFFFFFFFu;
+    s.stars = s.objCount = 0xFFFFFFFFu;
+    s.bytes = s.objBytes = s.got = s.total = 0xFFFFFFFFull;
+    s.found = s.etaS = 0xFFFFFFFFu;
+    s.objTime = -9223372036854775807LL;
+    s.mag     = -1e30f;
+    std::memset(s.source, 'x', sizeof(s.source) - 1);
+    std::memset(s.objSource, 'x', sizeof(s.objSource) - 1);
+    std::memset(s.sha, 'f', sizeof(s.sha) - 1);
+    std::memset(s.objSha, 'f', sizeof(s.objSha) - 1);
+    s.phase = Phase::Waiting;
+    s.error = "mount busy";
+    s.what  = "objects";
+    s.file = s.files = 255;
+    char out[kStatusMax];
+    EXPECT_GT(statusJson(s, 65536, out, sizeof(out)), 0u);
 }
 
 TEST(OnlineTimerTest, DueOnEachConnectionThenByPeriod)

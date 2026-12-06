@@ -357,9 +357,8 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
 - Adjust > Align (v0.20, was the Align tab), with a real Link:
   - [ ] The Step · Hold · Align tabs: a held pad button stops when switching to Align or leaving the page; the speed bar
         hides on Align; Go home and Set home for all under every tab.
-  - [ ] Start guiding under a running session guides from the session's frames (no `busy`, one correction per frame);
-        with no session it guides from Guide from.
-  - [ ] The polarFix toggle and its drift line; the Files link on Camera and on Settings > SD card.
+  - [ ] A running session at the eyepiece is guided by itself (automatic guiding, one correction per frame).
+  - [ ] The polarFix toggle and its drift line; Images and the BACKUP / FIRMWARE folders in Settings > SD card.
   - [ ] German tab label "Abgleich": ask a native speaker (it clips less than "Ausrichten" at 360 px, but may not be the
         word).
 - UI audit:
@@ -562,8 +561,40 @@ Both good update paths must pass before the rig goes out.
   - [ ] A light start with no master dark: the box keeps [Make now][Later][Skip] across the 1 s poll (checked on the mock
         only), at 360 px. Now -> cap off -> the session starts; Later -> the prompt after a complete session; Escape or
         STOP starts nothing.
-- [ ] Files page: delete speed of 999-frame sessions, list speed of a big DCIM, STOP latency during downloads and
-      deletes, iOS/Android download behaviour, FITS preview of a full frame on a phone.
+- [ ] Images page: delete speed of 999-frame sessions, list speed of a big SHOTS folder, STOP latency during downloads
+      and deletes, iOS/Android download behaviour, FITS preview of a full frame on a phone.
+- Round v0.21 (Camera page, nights tree, Frame loop, catalogs; host tests and the page mock only so far):
+  - [ ] **Old card migration**: a card from v0.20 (DCIM captures, sessions with stacks, a dark run, master darks). The
+        first mount moves everything into `OAFE/NIGHTS` and `OAFE/DARKS` (`boot-check.txt` `moved`, `left` 0): note the
+        time it takes and the `sd: check:` line's `sd stack left` (the move runs on the SD task's 10 KB stack; `listOld`
+        batching is parked in BACKLOG). FatFs moves a folder across parents (`/OAFE/RAW/<id>` into a night's
+        `SESSIONS`) with its frames. Cut the power mid-move: the next mount finishes it, nothing lost or doubled. A second
+        mount moves nothing. A re-stack of a moved session finds its old frame names.
+  - [ ] **FAT timestamps in UTC**: files the Link writes show UTC times on a PC (its clock is UTC); a moved DCIM capture
+        lands in the night its file date gives.
+  - [ ] **Names**: a session, a Save image and a dark run on the own access point (the phone's time) are dated, not
+        `NODATE`; with no phone time and no SNTP they go to `NODATE` with `S` numbers; a session past midnight UTC stays in
+        its evening's folder.
+  - [ ] **`/api/images` on many nights** (20+ nights, a night with 100+ sessions): time per page on the phone, Older
+        nights and More, a delete, the `files: stack low` log of the 6 KB worker.
+  - [ ] **Frame loop RAM and cadence**: `log` heap lines while it runs (about 430 KB of PSRAM over the guide loop, about
+        6 MB in all); the preview cadence at 0.5, 2 and 5 s (the JPEG encode time on the S3 is unmeasured); then a
+        session right after a Frame loop: the 4.9 MB RAW block still fits (no `lowmem`).
+  - [ ] **STOP latency during a preview send**: a WebSocket STOP while a ~150 KB preview goes out on a weak link (it can
+        wait behind it); a TCP :4030 STOP does not.
+  - [ ] **Save image**: Frame saves a 2556x1920 16-bit FITS, Live a full-frame JPEG, both in tonight's `SHOTS` with a
+        `shots.txt` line; the alert at the top closes after 6 s.
+  - [ ] **Auto exposure under the sky**: the 67 ADU black (BLC off) and the 5 s probe; the locked exposure against the
+        stack background (130-170 of 255 in session.txt); whether dropping 2 frames after the probe -> locked change is
+        enough (compare the first kept frames' level with the last ones; `ponytail:` in `hw/Session.cpp`).
+  - [ ] **Objects and Tycho IDs builds over a hotspot**: Build from OpenNGC (about 4 MB) and Build from Tycho-2 (now
+        also `stars.ids`, 2 M records): time, no stack overflow in `oafe_cat` (its line buffer grew by 384 B), the 64 MB
+        free-space rule; uploads of `objects.bin` and `stars.ids` from the PC tools.
+  - [ ] **Star chart cone**: query time at the field's radius and at 5° (one SD job on the SD task's 10 KB stack); names
+        and Tycho IDs right for a few bright stars (Alnilam, Polaris, Arcturus).
+  - [ ] **NVS migrations**: a Link with a v0.20 optics blob (`OPT3`) and calibration (`GDE1`) updated: the presets are
+        on the eyepiece, the calibration is the eyepiece's and still `calibrated` with unchanged optics; a reboot keeps
+        `OPT4` and `GDE2`; Settings > Camera shows the eyepiece row calibrated (no date).
 - microSD (pins 38-40 unverified; since v0.10):
   - [ ] Size and free match a PC; a new exFAT card shows "unformatted"; Format gives FAT32.
   - [ ] A card pulled mid-format reports "format failed" and the Link keeps running; STOP stays fast during a format.
@@ -622,15 +653,32 @@ Both good update paths must pass before the rig goes out.
   - [ ] The Drive's `:XGL#` LST matches the phone's LST and the mount's RA is right (synced or homed), else the nudge
         splits wrongly.
 - Autoguiding:
-  - [ ] Star field near the meridian and the equator, tracking on. Camera > Advanced: exposure 2 s, Calibrate: 6 pulses in
+  - [ ] Star field near the meridian and the equator, tracking on. Settings > Camera: guide exposure 2 s, Calibrate on
+        the eyepiece row: 6 pulses in
         about a minute, then "Calibrated" with RA and DEC near 5 px/s each, an angle, a backlash and a `calScale` near
         the optics scale (about 1.4"/px). `nora`/`nodec`: tracking off or pulses not reaching the Drive (its log:
         `[GUIDE]`).
-  - [ ] Guiding from short exposures: the graph stays near 0, RMS a few arcsec at most. STOP on the phone, a GoTo, a jog
-        and tracking off each end it (stopped / moved / tracking); tracking off on the LCD ends it at the next correction
-        (`notracking`); `:Q#` and the LCD STOP each end it.
-  - [ ] An imaging session (10-30 s subs), then Start guiding from the session's frames: one correction per frame; the
-        session's dx/dy in session.txt stay small; the stack sharper than an unguided run.
+  - [ ] Guiding from short exposures (Keep centred at the eyepiece, or a finder preset): the graph stays near 0, RMS a
+        few arcsec at most.
+  - [ ] An imaging session (10-30 s subs) guided automatically: one correction per frame; the session's dx/dy in
+        session.txt stay small; the stack sharper than an unguided run.
+  - [ ] **Automatic guiding resume** (v0.21): during a guided session a GoTo, Centre on target, a nudge and a jog each
+        show `Paused: the mount is moving`, then `settling after a move` (5 s), then guiding again with a fresh
+        reference (no pull back to the old spot); an LCD move the same. STOP on the phone, `:Q#`, the LCD's STOP and
+        tracking off show `Waiting: after STOP, until tracking starts again` and resume only after tracking is started.
+        A DEC pulse's deceleration never reads as Slewing (no spurious pause).
+  - [ ] **One calibration per position**: calibrate the eyepiece, switch to another eyepiece preset (rescaled, still
+        calibrated), to one 30 % or more off (`nocal:scale`, calibrate again).
+  - [ ] **Finder guiding hand-over**: a finder preset (its focal length typed), tracking on: guiding starts by itself.
+        Live view takes the camera (the page retries the stream; guiding `Paused: Live video uses the camera`, back
+        after Live ends and the settle); a solve, a capture (Save image) and autofocus each preempt the loop
+        (`paused:busy`) and guiding comes back after them; camera settings during it answer `guiding`, then go through.
+  - [ ] **Centre on target** under the sky: rounds to within 1′ from a few arc-minutes off; a GoTo from the phone, the
+        LCD and Stellarium each get the automatic Centre; a planet and a typed position are skipped with the reason; STOP
+        mid-Centre halts it; the Drive answers `:Gr#` in high precision (else every Centre ends `moved`).
+  - [ ] **Nudges**: 5″ a tap shows on both axes and repeats cleanly; RA + is east, DEC + north on both pier sides.
+  - [ ] **Keep centred** over 30 minutes without a session: the star stays put, the 5-minute drift solve, a nudge moves
+        the held spot.
   - [ ] Note the real px/s and scale, then tune aggressiveness, min move and max pulse.
   - [ ] DEC backlash from the calibration (reported in ms): **Use as DEC backlash** sets `decbl` in steps. Guide with
         decMode both directions: the DEC graph settles without the long dead time after each reversal. The calibration
@@ -651,8 +699,8 @@ Both good update paths must pass before the rig goes out.
   - [ ] After flashing over v0.13.0: Settings > Optics shows the old telescope and lists (the 1x Barlow entry gone) and
         one preset, the eyepiece / Barlow selected before, in use, with the same "/px as before (solve log still
         `window ... (solve)`).
-  - [ ] Tick 12.5 mm + 3x, switch from the Status chip (confirm; Cancel keeps it); a switch during an imaging session and
-        during guiding is refused with the message.
+  - [ ] Tick 12.5 mm + 3x, switch from the Status chip (confirm; Cancel keeps it); a switch during an imaging session, a
+        solve or a guide calibration is refused with the message (during guiding it is taken).
   - [ ] Remove the eyepiece of the preset in use: the confirm names the one that takes over.
   - [ ] Prime focus mode: one row, presets per Barlow.
   - [ ] Reboot: the presets and the one in use come back. Untick (S8): tick 12.5 mm + 3x, untick every eyepiece-alone
@@ -665,8 +713,8 @@ Both good update paths must pass before the rig goes out.
 The order under the sky and the per-night notes are in [first-night.md](first-night.md). Cross-cutting checks for the
 same night:
 
-- [ ] STOP from the phone, `:Q#` and the LCD each end guiding, a solve and (planes on only) a plane track running at once
-      (the LCD's STOP is seen at the next `:XU#`, within ~1 s).
+- [ ] STOP from the phone, `:Q#` and the LCD each stop guiding (until tracking is on again) and end a solve and (planes
+      on only) a plane track running at once (the LCD's STOP is seen at the next `:XU#`, within ~1 s).
 - [ ] Both signed-update paths ([Link and Drive updates](#link-and-drive-updates)) pass before the rig goes out.
 - [ ] The clock (SNTP over a joined hotspot, or the phone) is set before the first GoTo.
 - [ ] Free heap and the 5 httpd sockets with the live view, a download and a WebSocket open at once.

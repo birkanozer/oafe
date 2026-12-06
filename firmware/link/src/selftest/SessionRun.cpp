@@ -149,7 +149,7 @@ void checkRefusals()
     Serial.printf("SR refuse: format -> %d\n", post("/api/sd/format", "{\"confirm\":\"format\"}", r));
     Serial.printf("SR refuse: autofocus -> %d\n", post("/api/focus/auto", "{\"start\":true,\"range\":400,\"step\":100}", r));
     Serial.printf("SR refuse: camera setting -> %d\n", post("/api/cam", "{\"quality\":10}", r));
-    Serial.printf("SR refuse: file -> %d\n", get("/api/cam/file?path=DCIM/OAE_0001.jpg", r));
+    Serial.printf("SR refuse: file -> %d\n", get("/api/cam/file?path=OAFE/NIGHTS/NODATE/SHOTS/S0001_SHOT.jpg", r));
     char host[64];
     std::snprintf(host, sizeof(host), "%s:81", selftest::host());
     selftest::request("GET", "/stream", r, nullptr, nullptr, host, SIZE_MAX, 81);
@@ -230,10 +230,33 @@ bool listJob(void *p)
     return true;
 }
 
+// The nights tree: OAFE/DARKS and each night's SESSIONS, DARKRUNS and SHOTS (the first 16 nights).
+bool listNightsJob(void *)
+{
+    static char nights[16][16];  // static: the SD task stack is small
+    int n  = 0;
+    DIR *d = opendir("/sd/OAFE/NIGHTS");
+    if (d)
+    {
+        while (dirent *e = readdir(d))
+            if (e->d_name[0] != '.' && n < 16)
+                std::snprintf(nights[n++], sizeof(nights[0]), "%s", e->d_name);
+        closedir(d);
+    }
+    for (int i = 0; i < n; ++i)
+        for (const char *g : {"SESSIONS", "DARKRUNS", "SHOTS"})
+        {
+            char dir[64];
+            std::snprintf(dir, sizeof(dir), "/sd/OAFE/NIGHTS/%s/%s", nights[i], g);
+            listJob(dir);
+        }
+    return true;
+}
+
 void listCard()
 {
-    for (const char *dir : {"/sd/OAFE/RAW", "/sd/OAFE/STACK", "/sd/OAFE/DARK"})
-        sd::job(listJob, const_cast<char *>(dir));
+    sd::job(listNightsJob, nullptr);
+    sd::job(listJob, const_cast<char *>("/sd/OAFE/DARKS"));
 }
 
 #ifdef OAFE_SESSIONTEST_FILECHECK
@@ -288,58 +311,90 @@ void download(const char *rel)
 
 void fileCheck()
 {
-    download("OAFE/RAW/S0012_NIGHTTEST_0.5s_x3/session.txt");
-    download("OAFE/STACK/S0012_NIGHTTEST_0.5s_x3_stack.jpg");
-    download("OAFE/RAW/S0012_NIGHTTEST_0.5s_x3/S0012_NIGHTTEST_0.5s_x3_0001.fits");
-    download("OAFE/STACK/S0012_NIGHTTEST_0.5s_x3_stack.fits");
-    download("OAFE/DARK/0.5s_g1_dark.fits");
-    download("OAFE/STACK/nothere.jpg");
-    download("OAFE/RAW/../x.fits");
+    // A bench card's numbered (no clock) light run; the S number is the card's, set it for the card at hand.
+    download("OAFE/NIGHTS/NODATE/SESSIONS/S0012_NIGHTTEST_0.5s_x1_n3/session.txt");
+    download("OAFE/NIGHTS/NODATE/SESSIONS/S0012_NIGHTTEST_0.5s_x1_n3/stack.jpg");
+    download("OAFE/NIGHTS/NODATE/SESSIONS/S0012_NIGHTTEST_0.5s_x1_n3/0001.fits");
+    download("OAFE/NIGHTS/NODATE/SESSIONS/S0012_NIGHTTEST_0.5s_x1_n3/stack.fits");
+    download("OAFE/DARKS/0.5s_x1.fits");
+    download("OAFE/DARKS/nothere.fits");
+    download("OAFE/NIGHTS/../x.fits");
     Serial.println("SR DONE");
 }
 #endif
 
 #ifdef OAFE_SESSIONTEST_CLEANUP
-// Removes the bench's own data only: names with "_NIGHTTEST_" in /OAFE/RAW (folders and their files) and /OAFE/STACK,
-// and the lit-room master dark /OAFE/DARK/0.5s_g1_dark.fits. Never anything else.
+// Removes the bench's own data only: run folders with "_NIGHTTEST_" in their name (light runs) or "target=NIGHTTEST" in
+// their session.txt (dark runs name no target) in every night, with their files, and the lit-room master dark
+// /OAFE/DARKS/0.5s_x1.fits with its .txt. Never anything else.
+bool benchDarkRun(const char *dir)
+{
+    char path[200], head[512] = "";
+    std::snprintf(path, sizeof(path), "%s/session.txt", dir);
+    FILE *f = std::fopen(path, "rb");
+    if (!f)
+        return false;
+    const size_t n = std::fread(head, 1, sizeof(head) - 1, f);
+    std::fclose(f);
+    head[n] = '\0';
+    return std::strstr(head, "\ntarget=NIGHTTEST\n") != nullptr;
+}
+
+void removeRun(const char *path)
+{
+    DIR *sub = opendir(path);
+    if (!sub)
+        return;
+    static char files[64][80];  // static: the SD task stack is small
+    int m = 0;
+    while (dirent *e = readdir(sub))
+        if (m < 64 && e->d_name[0] != '.')
+            std::snprintf(files[m++], sizeof(files[0]), "%s", e->d_name);
+    closedir(sub);
+    for (int k = 0; k < m; ++k)
+    {
+        char f[256];
+        std::snprintf(f, sizeof(f), "%s/%s", path, files[k]);
+        Serial.printf("SR rm %s -> %d\n", f, std::remove(f));
+    }
+    Serial.printf("SR rmdir %s -> %d\n", path, rmdir(path));
+}
+
 bool cleanJob(void *)
 {
-    for (const char *top : {"/sd/OAFE/RAW", "/sd/OAFE/STACK"})
+    static char nights[32][16];
+    int nn = 0;
+    if (DIR *d = opendir("/sd/OAFE/NIGHTS"))
     {
-        DIR *d = opendir(top);
-        if (!d)
-            continue;
-        static char names[24][64];  // static: the SD task stack is small
-        int n = 0;
         while (dirent *e = readdir(d))
-            if (std::strstr(e->d_name, "_NIGHTTEST_") && n < 24)
-                std::snprintf(names[n++], sizeof(names[0]), "%s", e->d_name);
+            if (e->d_name[0] != '.' && nn < 32)
+                std::snprintf(nights[nn++], sizeof(nights[0]), "%s", e->d_name);
         closedir(d);
-        for (int i = 0; i < n; ++i)
-        {
-            char path[160];
-            std::snprintf(path, sizeof(path), "%s/%s", top, names[i]);
-            if (DIR *sub = opendir(path))
-            {
-                static char files[40][80];
-                int m = 0;
-                while (dirent *e = readdir(sub))
-                    if (m < 40)
-                        std::snprintf(files[m++], sizeof(files[0]), "%s", e->d_name);
-                closedir(sub);
-                for (int k = 0; k < m; ++k)
-                {
-                    char f[256];
-                    std::snprintf(f, sizeof(f), "%s/%s", path, files[k]);
-                    Serial.printf("SR rm %s -> %d\n", f, std::remove(f));
-                }
-                Serial.printf("SR rmdir %s -> %d\n", path, rmdir(path));
-            }
-            else
-                Serial.printf("SR rm %s -> %d\n", path, std::remove(path));
-        }
     }
-    Serial.printf("SR rm /sd/OAFE/DARK/0.5s_g1_dark.fits -> %d\n", std::remove("/sd/OAFE/DARK/0.5s_g1_dark.fits"));
+    for (int i = 0; i < nn; ++i)
+        for (const char *g : {"SESSIONS", "DARKRUNS"})
+        {
+            char top[64];
+            std::snprintf(top, sizeof(top), "/sd/OAFE/NIGHTS/%s/%s", nights[i], g);
+            DIR *d = opendir(top);
+            if (!d)
+                continue;
+            static char names[24][64];
+            int n = 0;
+            while (dirent *e = readdir(d))
+                if (e->d_name[0] != '.' && n < 24)
+                    std::snprintf(names[n++], sizeof(names[0]), "%s", e->d_name);
+            closedir(d);
+            for (int k = 0; k < n; ++k)
+            {
+                char path[160];
+                std::snprintf(path, sizeof(path), "%s/%s", top, names[k]);
+                if (std::strstr(names[k], "_NIGHTTEST_") || (std::strcmp(g, "DARKRUNS") == 0 && benchDarkRun(path)))
+                    removeRun(path);
+            }
+        }
+    Serial.printf("SR rm /sd/OAFE/DARKS/0.5s_x1.fits -> %d\n", std::remove("/sd/OAFE/DARKS/0.5s_x1.fits"));
+    Serial.printf("SR rm /sd/OAFE/DARKS/0.5s_x1.txt -> %d\n", std::remove("/sd/OAFE/DARKS/0.5s_x1.txt"));
     return true;
 }
 
@@ -423,7 +478,7 @@ void cleanupRun()
     Serial.printf("SR session -> %d %s\n", st, b);
     if (st == 202 && waitSession(b, sizeof(b), 900000))
     {
-        char stack[96];
+        char stack[128];
         bool found = false;
         if (jsonFlatString(b, std::strlen(b), "stack", stack, sizeof(stack), found) && stack[0])
             checkJpeg(stack);
@@ -585,7 +640,7 @@ start:
     Serial.printf("SR capture end: %s\n", cap ? cap : after);
     format();  // the card holds only the real sessions afterwards
 
-    char firstId[48] = "";
+    char firstId[48] = "", firstDir[96] = "";
     for (const Run &run : kRuns)
     {
         char req[128];
@@ -603,15 +658,17 @@ start:
             std::snprintf(firstId, sizeof(firstId), "%s", id);
         const bool ok = waitSession(b, sizeof(b), 3600000);
         Serial.printf("SR session %s %s\n", id, ok ? "ok" : "FAILED");
-        char stack[96];
+        if (!firstDir[0])  // the run folder from the status body: what a re-stack names
+            jsonFlatString(b, std::strlen(b), "dir", firstDir, sizeof(firstDir), found);
+        char stack[128];
         if (ok && jsonFlatString(b, std::strlen(b), "stack", stack, sizeof(stack), found) && stack[0])
             dumpJpeg(id, stack);
     }
     if (firstId[0])
     {
-        char req[96];
-        std::snprintf(req, sizeof(req), "{\"id\":\"%s\"}", firstId);
-        Serial.printf("SR re-stack %s -> %d\n", firstId, post("/api/cam/stack", req, r));
+        char req[160];
+        std::snprintf(req, sizeof(req), "{\"dir\":\"%s\"}", firstDir);
+        Serial.printf("SR re-stack %s -> %d\n", firstDir, post("/api/cam/stack", req, r));
         Serial.printf("SR re-stack %s\n", waitSession(b, sizeof(b), 3600000) ? "ok" : "FAILED");
     }
     get("/api/sd", r);

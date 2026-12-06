@@ -37,9 +37,9 @@ Optics kit()
     o.barlows[1] = 3;
     o.barlows[2] = 0.5f;
     o.nBarlows   = 3;
-    o.presets[0] = {0, -1, ""};
-    o.presets[1] = {1, -1, ""};
-    o.presets[2] = {2, -1, ""};
+    o.presets[0] = {0, -1, "", kOpticsEyepiece, 0};
+    o.presets[1] = {1, -1, "", kOpticsEyepiece, 0};
+    o.presets[2] = {2, -1, "", kOpticsEyepiece, 0};
     o.nPresets   = 3;
     o.activeIdx  = 1;
     return o;
@@ -125,10 +125,8 @@ TEST(OpticsTest, EmptyConfigHasNoScaleAndNothingToUse)
     ASSERT_EQ(apply(o, "{\"name\":\"Dob\",\"tel\":1200,\"ap\":200}"), nullptr);
     opticsFits(o, f);
     EXPECT_STREQ(f.note, "no optics preset chosen");
-    // Nothing to apply a list or preset change to, and the pixel scale cannot come from a measurement.
+    // No eyepiece preset to make, and the pixel scale cannot come from a measurement (lists and finder presets: below).
     Optics e = opticsDefaults();
-    EXPECT_STREQ(apply(e, "{\"addEye\":25}"), "notel");
-    EXPECT_STREQ(apply(e, "{\"addBarlow\":2}"), "notel");
     EXPECT_STREQ(apply(e, "{\"addPreset\":true,\"pe\":-1,\"pb\":-1}"), "notel");
     EXPECT_STREQ(apply(e, "{\"preset\":0}"), "notel");
     EXPECT_STREQ(apply(e, "{\"measured\":1.4}"), "nopreset");
@@ -412,7 +410,6 @@ TEST(OpticsTest, ClearStartsWithNoTelescope)
     EXPECT_FLOAT_EQ(o.pitch, 1.4f);
     EXPECT_TRUE(opticsValid(o));
     EXPECT_EQ(scaleOf(o), 0);
-    EXPECT_STREQ(apply(o, "{\"addEye\":20}"), "notel");
     EXPECT_STREQ(apply(o, "{\"addPreset\":true,\"pe\":-1,\"pb\":-1}"), "notel");
     EXPECT_STREQ(apply(o, "{\"tel\":800}"), "invalid");  // aperture missing
     EXPECT_STREQ(apply(o, "{\"tel\":0}"), "invalid");
@@ -527,14 +524,14 @@ TEST(OpticsTest, Json)
     const std::string j = buf;
     EXPECT_NE(j.find("{\"name\":\"76/700 Newtonian\",\"tel\":700,\"ap\":76,\"pitch\":1.4,\"lens\":3.6,"
                      "\"mode\":\"afocal\",\"camMode\":\"afocal\",\"eyes\":[[25,50],[12.5,50],[8,50]],"
-                     "\"barlows\":[2,3,0.5],\"presets\":[{\"e\":0,\"b\":-1,\"n\":\"\",\"scale\":2.865,"),
+                     "\"barlows\":[2,3,0.5],\"presets\":[{\"e\":0,\"b\":-1,\"n\":\"\",\"pos\":\"eyepiece\",\"ffl\":0,\"scale\":2.865,"),
               std::string::npos)
         << j;
-    EXPECT_NE(j.find("{\"e\":1,\"b\":-1,\"n\":\"\",\"scale\":1.432,\"fovW\":1.017,\"fovH\":0.764,\"mag\":56.0,"
+    EXPECT_NE(j.find("{\"e\":1,\"b\":-1,\"n\":\"\",\"pos\":\"eyepiece\",\"ffl\":0,\"scale\":1.432,\"fovW\":1.017,\"fovH\":0.764,\"mag\":56.0,"
                      "\"warn\":[]}"),
               std::string::npos)
         << j;
-    EXPECT_NE(j.find("\"active\":1,\"busy\":true,\"opening\":1.5,\"w\":2556,\"h\":1920,\"efl\":201.6,\"scale\":1.432,"),
+    EXPECT_NE(j.find("\"active\":1,\"position\":\"eyepiece\",\"busy\":true,\"opening\":1.5,\"w\":2556,\"h\":1920,\"efl\":201.6,\"scale\":1.432,"),
               std::string::npos)
         << j;
     EXPECT_NE(j.find("\"mag\":28.0,\"warn\":[\"pupil\"]}"), std::string::npos) << j;  // the 25 mm preset
@@ -667,11 +664,203 @@ TEST(OpticsTest, FocusRatioAtTheFocuser)
     Optics o = kit();
     EXPECT_NEAR(opticsFocusRatio(o), 700.0 / 76, 1e-9);  // 12.5 mm, no Barlow (afocal: the camera's fRatio differs)
     EXPECT_GT(std::fabs(opticsDerive(o, 1.5).fRatio - 700.0 / 76), 1);
-    o.presets[3] = {1, 0, ""};  // 12.5 mm with the 2x Barlow
+    o.presets[3] = {1, 0, "", kOpticsEyepiece, 0};  // 12.5 mm with the 2x Barlow
     o.nPresets   = 4;
     o.activeIdx  = 3;
     EXPECT_NEAR(opticsFocusRatio(o), 1400.0 / 76, 1e-9);
     o.activeIdx = -1;
     EXPECT_EQ(opticsFocusRatio(o), 0);
     EXPECT_EQ(opticsFocusRatio(opticsDefaults()), 0);
+}
+
+// ---------------------------------------------------------------- camera position (v0.21: the finder is a preset)
+TEST(OpticsTest, PresetPositionDefaultsToEyepieceAndPicksTheCameraPosition)
+{
+    Optics o = kit();
+    EXPECT_FALSE(opticsFinder(o));  // every preset an eyepiece one by default
+    EXPECT_EQ(apply(o, "{\"addPreset\":true,\"pe\":0,\"pb\":0,\"pos\":\"finder\",\"ffl\":200,\"pname\":\"Finder\"}"), nullptr);
+    ASSERT_EQ(o.nPresets, 4);
+    EXPECT_EQ(o.presets[3].pos, kOpticsFinder);
+    EXPECT_FALSE(opticsFinder(o));  // added, not active
+    EXPECT_EQ(apply(o, "{\"preset\":3}"), nullptr);
+    EXPECT_TRUE(opticsFinder(o));
+    EXPECT_EQ(apply(o, "{\"posPreset\":3,\"pos\":\"eyepiece\"}"), nullptr);
+    EXPECT_FALSE(opticsFinder(o));
+    EXPECT_EQ(apply(o, "{\"posPreset\":3,\"pos\":\"finder\",\"ffl\":180}"), nullptr);
+    EXPECT_TRUE(opticsFinder(o));
+    EXPECT_EQ(apply(o, "{\"addPreset\":true,\"pe\":2,\"pb\":1}"), nullptr);  // no "pos": eyepiece
+    EXPECT_EQ(o.presets[4].pos, kOpticsEyepiece);
+    // Validated: the value, the index, "pos" only with addPreset or posPreset, posPreset needs "pos".
+    for (const char *bad : {"{\"posPreset\":3,\"pos\":\"sky\"}", "{\"posPreset\":9,\"pos\":\"finder\"}",
+                            "{\"posPreset\":3}", "{\"pos\":\"finder\"}", "{\"preset\":0,\"pos\":\"finder\"}",
+                            "{\"addPreset\":true,\"pe\":2,\"pb\":2,\"pos\":1}",
+                            "{\"addPreset\":true,\"pe\":2,\"pb\":2,\"pos\":\"finder\"}",       // no focal length
+                            "{\"posPreset\":0,\"pos\":\"finder\"}",
+                            "{\"posPreset\":0,\"pos\":\"finder\",\"ffl\":10}",               // out of range
+                            "{\"posPreset\":0,\"pos\":\"finder\",\"ffl\":3000}",
+                            "{\"addPreset\":true,\"pe\":2,\"pb\":2,\"ffl\":200}",             // ffl on an eyepiece preset
+                            "{\"posPreset\":0,\"pos\":\"eyepiece\",\"ffl\":200}", "{\"ffl\":200}"})
+        EXPECT_STREQ(apply(o, bad), "invalid") << bad;
+    Optics broken = o;
+    broken.presets[0].pos = 2;
+    EXPECT_FALSE(opticsValid(broken));
+    // No preset: the eyepiece.
+    o.activeIdx = -1;
+    EXPECT_FALSE(opticsFinder(o));
+}
+
+TEST(OpticsTest, JsonHasThePositions)
+{
+    Optics o = kit();
+    ASSERT_EQ(apply(o, "{\"posPreset\":1,\"pos\":\"finder\",\"ffl\":200}"), nullptr);
+    char buf[4096];
+    ASSERT_TRUE(opticsJson(o, 1.5, false, buf, sizeof(buf)));
+    const std::string j = buf;
+    EXPECT_NE(j.find("{\"e\":0,\"b\":-1,\"n\":\"\",\"pos\":\"eyepiece\",\"ffl\":0,\"scale\":2.865,"), std::string::npos) << j;
+    // 200 mm finder behind the 12.5 mm eyepiece and the 3.6 mm lens: 206.265 * 1.4 / (200 / 12.5 * 3.6)
+    EXPECT_NE(j.find("{\"e\":1,\"b\":-1,\"n\":\"\",\"pos\":\"finder\",\"ffl\":200,\"scale\":5.013,"), std::string::npos) << j;
+    EXPECT_NE(j.find("\"active\":1,\"position\":\"finder\",\"busy\":false,"), std::string::npos) << j;
+}
+
+TEST(OpticsTest, MigratesTheOpt3PresetsToEyepiece)
+{
+    // An OPT3 copy as v0.20 stored it: every preset becomes an eyepiece one, everything else kept.
+    const Optics k = kit();
+    OpticsV3 v{};
+    std::memcpy(v.telName, k.telName, sizeof(v.telName));
+    v.telFl = k.telFl;
+    v.telAp = k.telAp;
+    std::memcpy(v.eyes, k.eyes, sizeof(v.eyes));
+    v.nEyes = k.nEyes;
+    std::memcpy(v.barlows, k.barlows, sizeof(v.barlows));
+    v.nBarlows = k.nBarlows;
+    for (int i = 0; i < k.nPresets; ++i)
+    {
+        v.presets[i].eyeIdx    = k.presets[i].eyeIdx;
+        v.presets[i].barlowIdx = k.presets[i].barlowIdx;
+    }
+    std::snprintf(v.presets[2].name, sizeof(v.presets[2].name), "Deep");
+    v.nPresets  = k.nPresets;
+    v.activeIdx = 2;
+    v.pitch     = 1.4f;
+    v.camFl     = 3.6f;
+    v.wbR       = 1.5f;
+    v.wbB       = 0.75f;
+    Optics o{};
+    ASSERT_TRUE(opticsFromV3(v, o));
+    EXPECT_EQ(o.nPresets, 3);
+    EXPECT_EQ(o.activeIdx, 2);
+    EXPECT_STREQ(o.presets[2].name, "Deep");
+    for (int i = 0; i < o.nPresets; ++i)
+        EXPECT_EQ(o.presets[i].pos, kOpticsEyepiece) << i;
+    EXPECT_FLOAT_EQ(o.wbB, 0.75f);
+    EXPECT_FALSE(opticsFinder(o));
+    Optics same = kit();
+    same.activeIdx = 2;
+    EXPECT_NEAR(scaleOf(o), scaleOf(same), 1e-12);
+    // A broken copy keeps the caller's.
+    v.activeIdx         = 7;
+    const Optics before = kit();
+    o                   = before;
+    EXPECT_FALSE(opticsFromV3(v, o));
+    EXPECT_EQ(std::memcmp(&o, &before, sizeof(o)), 0);
+}
+
+TEST(OpticsTest, ScaleOfferRuleBounds)
+{
+    // The 1-30 % rule of the solve's scale offer (app/solve.js): kept here for the guide calibration's rescale.
+    EXPECT_DOUBLE_EQ(kOpticsScaleOfferMax, 0.30);
+    EXPECT_TRUE(opticsScaleNear(1.0, 1.29));
+    EXPECT_TRUE(opticsScaleNear(1.0, 0.71));
+    EXPECT_FALSE(opticsScaleNear(1.0, 1.30));
+    EXPECT_FALSE(opticsScaleNear(1.0, 0.70));
+    EXPECT_FALSE(opticsScaleNear(1.0, 2.0));
+    EXPECT_FALSE(opticsScaleNear(0, 1.0));
+}
+
+TEST(OpticsTest, FinderFocalLengthReplacesTheTelescopes)
+{
+    Optics o = kit();
+    // The finder: a 50/200 mm finder behind the 25 mm eyepiece (afocal), and a prime focus one at 180 mm.
+    ASSERT_EQ(apply(o, "{\"addPreset\":true,\"pe\":0,\"pb\":-1,\"pos\":\"finder\",\"ffl\":200}"), nullptr);
+    ASSERT_EQ(apply(o, "{\"preset\":3}"), nullptr);  // same eyepiece and Barlow as preset 0, another position: no "dup"
+    const OpticsDerived d = opticsDerive(o, 1.5);
+    EXPECT_NEAR(d.efl, 200.0 / 25 * 3.6, 1e-5);  // camFl and pitch are floats
+    EXPECT_NEAR(d.scale, 206.264806 * 1.4 / (200.0 / 25 * 3.6), 1e-5);
+    EXPECT_NEAR(d.mag, 8, 1e-9);
+    EXPECT_DOUBLE_EQ(d.fRatio, 0);  // the finder's aperture is not known: nothing derived from it
+    EXPECT_DOUBLE_EQ(d.exitPupil, 0);
+    EXPECT_FALSE(d.pupilWarn);
+    EXPECT_DOUBLE_EQ(opticsFocusRatio(o), 0);
+    // The telescope's focal length no longer moves it.
+    Optics t = o;
+    ASSERT_EQ(apply(t, "{\"tel\":1200}"), nullptr);
+    EXPECT_NEAR(opticsDerive(t, 1.5).scale, d.scale, 1e-12);
+    EXPECT_STREQ(apply(o, "{\"addPreset\":true,\"pe\":0,\"pb\":-1,\"pos\":\"finder\",\"ffl\":250}"), "dup");
+    // FITS: the finder's focal length, no aperture.
+    FitsOptics f{};
+    opticsFits(o, f);
+    EXPECT_NEAR(f.focalLen, d.efl, 1e-12);
+    EXPECT_DOUBLE_EQ(f.aperture, 0);
+    EXPECT_STREQ(f.telescope, "finder 200 mm");
+    EXPECT_NE(std::string(f.note).find("finder 200 mm"), std::string::npos) << f.note;
+    // Back on the eyepiece it would duplicate preset 0: refused. Another one goes back, dropping its focal length.
+    EXPECT_STREQ(apply(o, "{\"posPreset\":3,\"pos\":\"eyepiece\"}"), "invalid");
+    ASSERT_EQ(apply(o, "{\"addPreset\":true,\"pe\":2,\"pb\":1,\"pos\":\"finder\",\"ffl\":200}"), nullptr);
+    ASSERT_EQ(apply(o, "{\"posPreset\":4,\"pos\":\"eyepiece\"}"), nullptr);
+    EXPECT_FLOAT_EQ(o.presets[4].ffl, 0);
+    // Prime focus at the finder: efl = the finder's focal length times the Barlow.
+    Optics p = kit();
+    ASSERT_EQ(apply(p, "{\"mode\":\"prime\"}"), nullptr);
+    ASSERT_EQ(apply(p, "{\"addPreset\":true,\"pe\":-1,\"pb\":0,\"pos\":\"finder\",\"ffl\":180}"), nullptr);
+    EXPECT_NEAR(opticsDerive(p, 1.5).efl, 360, 1e-9);
+    // Validation of a stored copy.
+    Optics bad = p;
+    bad.presets[bad.activeIdx].ffl = 0;
+    EXPECT_FALSE(opticsValid(bad));
+    bad.presets[bad.activeIdx].ffl = 5000;
+    EXPECT_FALSE(opticsValid(bad));
+}
+
+TEST(OpticsTest, MeasuredScaleIsRefusedOnAFinderPreset)
+{
+    Optics o = kit();
+    ASSERT_EQ(apply(o, "{\"addPreset\":true,\"pe\":0,\"pb\":-1,\"pos\":\"finder\",\"ffl\":200}"), nullptr);
+    ASSERT_EQ(apply(o, "{\"preset\":3}"), nullptr);
+    const Optics before = o;
+    EXPECT_STREQ(apply(o, "{\"measured\":5.2}"), "finder");
+    EXPECT_FLOAT_EQ(o.camFl, before.camFl);  // the shared camera lens stays
+    ASSERT_EQ(apply(o, "{\"preset\":1}"), nullptr);
+    EXPECT_EQ(apply(o, "{\"measured\":1.5}"), nullptr);  // an eyepiece preset still takes it
+}
+
+TEST(OpticsTest, AFinderPresetNeedsNoTelescope)
+{
+    // The finder before the telescope: its eyepiece and preset, the scale from its own focal length.
+    Optics o = opticsDefaults();
+    ASSERT_EQ(apply(o, "{\"addEye\":20}"), nullptr);
+    ASSERT_EQ(apply(o, "{\"addBarlow\":2}"), nullptr);
+    ASSERT_EQ(apply(o, "{\"addPreset\":true,\"pe\":0,\"pb\":-1,\"pos\":\"finder\",\"ffl\":200}"), nullptr);
+    EXPECT_EQ(o.activeIdx, 0);  // the mode's first preset is in use at once
+    EXPECT_TRUE(opticsFinder(o));
+    EXPECT_NEAR(scaleOf(o), 206.264806 * 1.4 / (200.0 / 20 * 3.6), 1e-5);
+    EXPECT_STREQ(apply(o, "{\"addPreset\":true,\"pe\":0,\"pb\":0}"), "notel");  // an eyepiece preset still needs one
+    EXPECT_STREQ(apply(o, "{\"posPreset\":0,\"pos\":\"eyepiece\"}"), "notel");
+    EXPECT_EQ(apply(o, "{\"preset\":0}"), nullptr);
+    EXPECT_TRUE(opticsValid(o));
+    char buf[4096];
+    EXPECT_TRUE(opticsJson(o, 1.5, false, buf, sizeof(buf)));
+    FitsOptics f{};
+    opticsFits(o, f);
+    EXPECT_STREQ(f.telescope, "finder 200 mm");
+    // Then the telescope: its presets come too.
+    ASSERT_EQ(apply(o, "{\"tel\":700,\"ap\":76}"), nullptr);
+    EXPECT_EQ(apply(o, "{\"addPreset\":true,\"pe\":0,\"pb\":0}"), nullptr);
+    // A stored copy with an eyepiece preset and no telescope is not valid.
+    Optics bad = opticsDefaults();
+    bad.eyes[0] = {20, 0};
+    bad.nEyes   = 1;
+    bad.presets[0] = {0, -1, "", kOpticsEyepiece, 0};
+    bad.nPresets   = 1;
+    EXPECT_FALSE(opticsValid(bad));
 }

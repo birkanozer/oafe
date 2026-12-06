@@ -1,5 +1,6 @@
 #include "core/Files.hpp"
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -9,11 +10,12 @@ namespace bridge::files
 {
 namespace
 {
-const char *const kRoots[] = {"OAFE/RAW", "OAFE/STACK", "OAFE/DARK", "DCIM", "OAFE/BACKUP", "OAFE/FIRMWARE"};
+const char *const kRoots[]  = {"OAFE/NIGHTS", "OAFE/DARKS", "OAFE/BACKUP", "OAFE/FIRMWARE"};
+const char *const kGroups[] = {"SHOTS", "SESSIONS", "DARKRUNS"};  // the folders of a night
 
 char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 
-// path == dir or path is below dir, ASCII case folded: FAT finds "oafe/raw/m42..." as "OAFE/RAW/M42...", so the busy
+// path == dir or path is below dir, ASCII case folded: FAT finds "oafe/nights/..." as "OAFE/NIGHTS/...", so the busy
 // rule must too.
 bool startsDir(const char *path, const char *dir)
 {
@@ -30,19 +32,15 @@ bool lowerEndsWith(const char *name, const char *ext)
     if (len <= n)
         return false;
     for (size_t i = 0; i < n; ++i)
-    {
-        char c = name[len - n + i];
-        c      = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-        if (c != ext[i])
+        if (lower(name[len - n + i]) != ext[i])
             return false;
-    }
     return true;
 }
 
-bool isRoot(const char *s, size_t n)
+bool isOneOf(const char *s, size_t n, const char *const *list, size_t count)
 {
-    for (const char *r : kRoots)
-        if (std::strlen(r) == n && std::strncmp(r, s, n) == 0)
+    for (size_t i = 0; i < count; ++i)
+        if (std::strlen(list[i]) == n && std::strncmp(list[i], s, n) == 0)
             return true;
     return false;
 }
@@ -68,16 +66,6 @@ struct Out
             n += static_cast<size_t>(k);
     }
 };
-
-bool digits(const char *s, size_t n)
-{
-    if (n == 0)
-        return false;
-    for (size_t i = 0; i < n; ++i)
-        if (s[i] < '0' || s[i] > '9')
-            return false;
-    return true;
-}
 }  // namespace
 
 bool nameOk(const char *s, size_t n)
@@ -100,17 +88,27 @@ bool dirOk(const char *dir)
 {
     if (dir == nullptr)
         return false;
-    const size_t len = std::strlen(dir);
-    if (isRoot(dir, len))
+    if (isOneOf(dir, std::strlen(dir), kRoots, 4))
         return true;
+    static const char kTop[] = "OAFE/NIGHTS/";
+    if (std::strncmp(dir, kTop, sizeof(kTop) - 1) != 0)
+        return false;
+    const char *night = dir + sizeof(kTop) - 1;
+    const char *slash = std::strchr(night, '/');
+    if (!slash)
+        return nights::nightOk(night, std::strlen(night));
+    const char *group = slash + 1;
+    if (!nights::nightOk(night, static_cast<size_t>(slash - night)))
+        return false;
+    if (!std::strchr(group, '/'))
+        return isOneOf(group, std::strlen(group), kGroups, 3);
     return sessionDirOk(dir);
 }
 
 bool sessionDirOk(const char *path)
 {
-    if (path == nullptr || std::strncmp(path, "OAFE/RAW/", 9) != 0)
-        return false;
-    return nameOk(path + 9, std::strlen(path + 9));
+    nights::RunDir r;
+    return nights::parseRunDir(path, r);
 }
 
 bool fileOk(const char *path)
@@ -126,13 +124,28 @@ bool fileOk(const char *path)
     char dir[kPathMax];
     std::memcpy(dir, path, dirLen);
     dir[dirLen] = '\0';
-    return dirOk(dir) && nameOk(slash + 1, std::strlen(slash + 1));
+    // OAFE/NIGHTS and a night folder hold only folders.
+    const bool holder = std::strncmp(dir, "OAFE/NIGHTS", 11) == 0 && !std::strchr(dir + (dir[11] ? 12 : 11), '/');
+    return !holder && dirOk(dir) && nameOk(slash + 1, std::strlen(slash + 1));
 }
 
 const char *baseName(const char *path)
 {
     const char *s = std::strrchr(path, '/');
     return s ? s + 1 : path;
+}
+
+bool masterSidecar(const char *path, char *out, size_t cap)
+{
+    static const char kDarks[] = "OAFE/DARKS/";
+    if (!path || !fileOk(path) || std::strncmp(path, kDarks, sizeof(kDarks) - 1) != 0 || !lowerEndsWith(path, ".fits"))
+        return false;
+    const size_t n = std::strlen(path) - 5;  // without ".fits"
+    if (n + 5 > cap)
+        return false;
+    std::memcpy(out, path, n);
+    std::memcpy(out + n, ".txt", 5);
+    return true;
 }
 
 const char *contentType(const char *name)
@@ -160,20 +173,15 @@ bool beingWritten(const char *path, const Writers &w)
 {
     if (w.formatting)
         return true;
-    if (w.capture && startsDir(path, "DCIM"))
+    if (w.shotsDir && w.shotsDir[0] && startsDir(path, w.shotsDir))
         return true;
     if (w.firmware && (startsDir(path, "OAFE/FIRMWARE") || startsDir(path, "OAFE/BACKUP")))
         return true;
-    if (w.stacking && (startsDir(path, "OAFE/STACK") || startsDir(path, "OAFE/DARK")))
+    if (w.stacking && startsDir(path, "OAFE/DARKS"))
         return true;
-    if ((w.exposing || w.stacking) && w.sessionId && w.sessionId[0])
-    {
-        char dir[kPathMax];
-        const int n = std::snprintf(dir, sizeof(dir), "OAFE/RAW/%s", w.sessionId);
-        if (n > 0 && static_cast<size_t>(n) < sizeof(dir) && startsDir(path, dir))
-            return true;
-    }
-    return false;
+    if (w.darkFile && w.darkFile[0] && startsDir(path, w.darkFile))  // case folded, as FAT finds it
+        return true;
+    return (w.exposing || w.stacking) && w.runDir && w.runDir[0] && startsDir(path, w.runDir);
 }
 
 uint32_t fatTime(uint16_t date, uint16_t time)
@@ -236,72 +244,6 @@ bool listJson(const char *dir, const Page &p, char *out, size_t cap)
     return o.ok;
 }
 
-bool parseSessionId(const char *id, SessionName &out)
-{
-    out = SessionName{};
-    if (id == nullptr)
-        return false;
-    // Parts split at '_': head, [target], "<exp>s", "x<count>".
-    const char *part[5];
-    size_t len[5];
-    int k = 0;
-    for (const char *p = id;; ++k)
-    {
-        if (k == 5)
-            return false;
-        const char *e = std::strchr(p, '_');
-        part[k]       = p;
-        len[k]        = e ? static_cast<size_t>(e - p) : std::strlen(p);
-        if (!e)
-        {
-            ++k;
-            break;
-        }
-        p = e + 1;
-    }
-    if (k < 3 || k > 4)
-        return false;
-    const bool dated = len[0] == 15 && digits(part[0], 8) && part[0][8] == '-' && digits(part[0] + 9, 6);
-    const bool numbered = len[0] == 5 && (part[0][0] == 'S' || part[0][0] == 's') && digits(part[0] + 1, 4);
-    const char *ep = part[k - 2], *cp = part[k - 1];
-    const size_t el = len[k - 2], cl = len[k - 1];
-    if (!(dated || numbered) || el < 2 || el >= sizeof(out.exp) || ep[el - 1] != 's' || cl < 2 || cl > 4 ||
-        cp[0] != 'x' || !digits(cp + 1, cl - 1))
-        return false;
-    // The exposure: digits, at most one '.', digits on both sides of it (a JSON number).
-    size_t dot = 0, ndot = 0;
-    for (size_t i = 0; i + 1 < el; ++i)
-        if (ep[i] == '.')
-            dot = i, ++ndot;
-        else if (ep[i] < '0' || ep[i] > '9')
-            return false;
-    // No leading zero unless it is the only integer digit ("05" is not a number; "0", "0.5" are).
-    const size_t intLen = ndot ? dot : el - 1;
-    if (ndot > 1 || (ndot == 1 && (dot == 0 || dot + 2 == el)) || (intLen > 1 && ep[0] == '0'))
-        return false;
-    if (k == 4)
-    {
-        if (len[1] < 1 || len[1] >= sizeof(out.target))
-            return false;
-        for (size_t i = 0; i < len[1]; ++i)
-        {
-            const char c = part[1][i];
-            if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
-                return false;
-        }
-        std::memcpy(out.target, part[1], len[1]);
-    }
-    if (dated)
-        std::memcpy(out.date, part[0], 15);
-    std::memcpy(out.exp, ep, el - 1);
-    out.expS = std::strtod(out.exp, nullptr);
-    int c = 0;
-    for (size_t i = 1; i < cl; ++i)
-        c = c * 10 + (cp[i] - '0');
-    out.count = c;
-    return true;
-}
-
 int gainFromLog(const char *text, size_t n)
 {
     static const char kKey[] = "gain: x";
@@ -318,28 +260,298 @@ int gainFromLog(const char *text, size_t n)
     return 0;
 }
 
-bool sessionsJson(const SessionRow *rows, int n, bool more, char *out, size_t cap)
+
+namespace
+{
+// a before b in list order: larger key first, then the larger name.
+bool before(const Ranked &a, const Ranked &b) { return a.key != b.key ? a.key > b.key : std::strcmp(a.name, b.name) > 0; }
+}  // namespace
+
+void Window::reset(Ranked *store, int w)
+{
+    e     = store;
+    want  = w < 0 ? 0 : w;
+    n     = 0;
+    total = 0;
+    low   = -1;
+}
+
+void Window::add(uint32_t key, const char *name, bool dir, uint32_t size, uint32_t time)
+{
+    ++total;
+    if (want == 0)
+        return;
+    Ranked r{key, dir ? 0 : size, time, dir, {}};
+    std::snprintf(r.name, sizeof(r.name), "%s", name);
+    int slot = n;
+    if (n == want)
+    {
+        if (low < 0)  // the last one in list order: the one a better entry replaces
+        {
+            low = 0;
+            for (int i = 1; i < n; ++i)
+                if (before(e[low], e[i]))
+                    low = i;
+        }
+        if (!before(r, e[low]))
+            return;
+        slot = low;
+        low  = -1;
+    }
+    else
+        ++n;
+    e[slot] = r;
+}
+
+void Window::sort() { std::sort(e, e + n, before); }
+
+namespace
+{
+// "<exp>s_x<gain>.fits" of ours: shortest exposure first, then the lowest gain (a larger key lists first); 0 else.
+uint32_t darkKey(const char *name)
+{
+    char *end        = nullptr;
+    const double exp = std::strtod(name, &end);
+    if (end == name || !(exp > 0) || exp > 1000 || end[0] != 's' || end[1] != '_' || end[2] != 'x')
+        return 0;
+    const char *g = end + 3;
+    int gain      = 0, k = 0;
+    for (; k < 3 && g[k] >= '0' && g[k] <= '9'; ++k)
+        gain = gain * 10 + (g[k] - '0');
+    if (k == 0 || gain < 1 || std::strcmp(g + k, ".fits") != 0)
+        return 0;
+    const uint32_t ms = static_cast<uint32_t>(exp * 1000 + 0.5);
+    return 0xFFFFFFFFu - (ms * 128u + static_cast<uint32_t>(gain));
+}
+}  // namespace
+
+bool listItem(nights::Group g, const char *name, bool dir, uint32_t &key)
+{
+    key = 0;
+    if (!nameOk(name, std::strlen(name)))
+        return false;
+    switch (g)
+    {
+    case nights::Group::Sessions:
+    case nights::Group::DarkRuns:
+        if (!dir)
+            return false;
+        key = nights::orderKey(name);
+        return true;
+    case nights::Group::Shots:
+        if (dir || !(lowerEndsWith(name, ".jpg") || isFits(name)))
+            return false;
+        key = nights::orderKey(name);
+        return true;
+    case nights::Group::Darks:
+        if (dir || !isFits(name))
+            return false;
+        key = darkKey(name);
+        return true;
+    }
+    return false;
+}
+
+namespace
+{
+// The raw query, key by key: only the keys in `keys` (each once), values of [A-Za-z0-9-], 1..15 characters.
+constexpr int kQueryKeys = 5;
+struct Query
+{
+    const char *keys[kQueryKeys];
+    int count;
+    char val[kQueryKeys][16];
+    bool has[kQueryKeys];
+    bool parse(const char *q)
+    {
+        for (int i = 0; i < count; ++i)
+            has[i] = false, val[i][0] = '\0';
+        if (q == nullptr || !q[0])
+            return true;
+        for (const char *p = q;;)
+        {
+            const char *amp = std::strchr(p, '&');
+            const size_t len = amp ? static_cast<size_t>(amp - p) : std::strlen(p);
+            const char *eq   = static_cast<const char *>(std::memchr(p, '=', len));
+            if (!eq || eq == p)
+                return false;
+            const size_t kl = static_cast<size_t>(eq - p), vl = len - kl - 1;
+            int k = 0;
+            while (k < count && !(std::strlen(keys[k]) == kl && std::strncmp(keys[k], p, kl) == 0))
+                ++k;
+            if (k == count || has[k] || vl < 1 || vl >= sizeof(val[k]))
+                return false;
+            for (size_t i = 0; i < vl; ++i)
+            {
+                const char c = eq[1 + i];
+                if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
+                    return false;
+            }
+            std::memcpy(val[k], eq + 1, vl);
+            val[k][vl] = '\0';
+            has[k]     = true;
+            if (!amp)
+                return true;
+            p = amp + 1;
+        }
+    }
+    // The number of key k (default when absent): digits only, lo..hi.
+    bool number(int k, int def, int lo, int hi, int &out) const
+    {
+        if (!has[k])
+        {
+            out = def;
+            return true;
+        }
+        const size_t n = std::strlen(val[k]);
+        if (n > 4)
+            return false;
+        int v = 0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            if (val[k][i] < '0' || val[k][i] > '9')
+                return false;
+            v = v * 10 + (val[k][i] - '0');
+        }
+        out = v;
+        return v >= lo && v <= hi;
+    }
+};
+}  // namespace
+
+bool imagesQuery(const char *query, ImagesQuery &q)
+{
+    q = ImagesQuery{};
+    enum
+    {
+        kOffset,
+        kLimit,
+        kPer,
+        kNight,
+        kGroup
+    };
+    Query p{{"offset", "limit", "per", "night", "group"}, 5, {}, {}};
+    if (!p.parse(query) || !p.number(kOffset, 0, 0, kWindowMax, q.offset))
+        return false;
+    if (!p.has[kGroup])
+    {
+        q.nights = true;
+        return !p.has[kNight] && p.number(kLimit, kNightsDefault, 1, kNightsMax, q.limit) &&
+               p.number(kPer, kPerDefault, 1, kPerMax, q.per) && q.offset + q.limit <= kWindowMax;
+    }
+    const char *g = p.val[kGroup];
+    if (std::strcmp(g, "darks") == 0)
+        q.group = nights::Group::Darks;
+    else if (std::strcmp(g, "sessions") == 0)
+        q.group = nights::Group::Sessions;
+    else if (std::strcmp(g, "shots") == 0)
+        q.group = nights::Group::Shots;
+    else if (std::strcmp(g, "darkruns") == 0)
+        q.group = nights::Group::DarkRuns;
+    else
+        return false;
+    const bool darks = q.group == nights::Group::Darks;
+    if (p.has[kPer] || darks == p.has[kNight] ||
+        (!darks && !nights::nightOk(p.val[kNight], std::strlen(p.val[kNight]))) ||
+        !p.number(kLimit, darks ? kDarksDefault : kGroupDefault, 1, kGroupMax, q.limit) ||
+        q.offset + q.limit > kWindowMax)
+        return false;
+    if (!darks)
+        std::memcpy(q.night, p.val[kNight], sizeof(q.night));
+    return true;
+}
+
+namespace
+{
+void runJson(Out &o, const char *night, const Item &it, bool comma)
+{
+    nights::Leaf l;
+    nights::parseLeaf(it.name, l);
+    char date[16];
+    nights::runDate(night, l.head, date, sizeof(date));
+    o.add("%s{\"name\":\"%s\",\"date\":\"%s\",\"target\":\"%s\",\"exp\":%.6g,\"gain\":%d,\"count\":%d,"
+          "\"stack\":%s,\"fits\":%s,\"running\":%s}",
+          comma ? "," : "", it.name, date, l.target, l.expS, l.gain, l.count, it.jpg ? "true" : "false",
+          it.fits ? "true" : "false", it.running ? "true" : "false");
+}
+
+void fileJson(Out &o, const char *night, const Item &it, bool comma)
+{
+    o.add("%s{\"name\":\"%s\",", comma ? "," : "", it.name);
+    if (night)
+    {
+        char head[nights::kHeadMax] = "", date[16];
+        const size_t hl = std::strcspn(it.name, "_.");
+        if (hl < sizeof(head))
+            std::memcpy(head, it.name, hl), head[hl] = '\0';
+        nights::runDate(night, head, date, sizeof(date));
+        o.add("\"date\":\"%s\",", date);
+    }
+    o.add("\"size\":%lu,\"time\":%lu}", static_cast<unsigned long>(it.size), static_cast<unsigned long>(it.time));
+}
+
+void itemsJson(Out &o, nights::Group g, const char *night, const GroupPage &p)
+{
+    o.add("\"items\":[");
+    for (int i = 0; i < p.n; ++i)
+    {
+        if (g == nights::Group::Sessions || g == nights::Group::DarkRuns)
+            runJson(o, night, p.items[i], i > 0);
+        else
+            fileJson(o, g == nights::Group::Darks ? nullptr : night, p.items[i], i > 0);
+    }
+    o.add("]");
+}
+
+const char *groupKey(nights::Group g)
+{
+    switch (g)
+    {
+    case nights::Group::Shots: return "shots";
+    case nights::Group::Sessions: return "sessions";
+    case nights::Group::DarkRuns: return "darkruns";
+    case nights::Group::Darks: return "darks";
+    }
+    return "sessions";
+}
+}  // namespace
+
+bool nightsJson(const NightsPage &p, char *out, size_t cap)
 {
     Out o{out, cap};
-    o.add("{\"sessions\":[");
-    for (int i = 0; i < n; ++i)
+    o.add("{\"total\":%d,\"offset\":%d,\"nights\":[", p.total, p.offset);
+    for (int i = 0; i < p.n; ++i)
     {
-        const SessionRow &r = rows[i];
-        SessionName s;
-        parseSessionId(r.id, s);
-        o.add("%s{\"id\":\"%s\",\"date\":\"%s\",\"target\":\"%s\",\"exp\":%.6g,\"count\":%d,\"frames\":%d,\"gain\":%d,",
-              i ? "," : "", r.id, s.date, s.target, s.expS, s.count, r.frames, r.gain);
-        if (r.jpg)
-            o.add("\"stack\":\"OAFE/STACK/%s_stack.jpg\",", r.id);
-        else
-            o.add("\"stack\":\"\",");
-        if (r.fits)
-            o.add("\"fits\":\"OAFE/STACK/%s_stack.fits\",", r.id);
-        else
-            o.add("\"fits\":\"\",");
-        o.add("\"running\":%s}", r.running ? "true" : "false");
+        const NightsPage::Night &nt = p.nights[i];
+        o.add("%s{\"night\":\"%s\"", i ? "," : "", nt.night);
+        const struct
+        {
+            nights::Group g;
+            const GroupPage &page;
+        } groups[] = {{nights::Group::Sessions, nt.sessions}, {nights::Group::Shots, nt.shots},
+                      {nights::Group::DarkRuns, nt.darkRuns}};
+        for (const auto &gr : groups)
+        {
+            o.add(",\"%s\":{\"total\":%d,", groupKey(gr.g), gr.page.total);
+            itemsJson(o, gr.g, nt.night, gr.page);
+            o.add("}");
+        }
+        o.add("}");
     }
-    o.add("],\"more\":%s}", more ? "true" : "false");
+    o.add("]}");
     return o.ok;
 }
+
+bool groupJson(const ImagesQuery &q, const GroupPage &p, char *out, size_t cap)
+{
+    Out o{out, cap};
+    o.add("{");
+    if (q.group != nights::Group::Darks)
+        o.add("\"night\":\"%s\",", q.night);
+    o.add("\"group\":\"%s\",\"total\":%d,\"offset\":%d,", groupKey(q.group), p.total, q.offset);
+    itemsJson(o, q.group, q.night, p);
+    o.add("}");
+    return o.ok;
+}
+
 }  // namespace bridge::files

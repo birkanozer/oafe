@@ -20,6 +20,7 @@
 #include "core/Optics.hpp"
 #include "hw/Cam.hpp"
 #include "hw/Focus.hpp"
+#include "hw/Guide.hpp"
 #include "hw/Mem.hpp"
 #include "hw/Optics.hpp"
 #include "hw/Session.hpp"
@@ -39,6 +40,9 @@ constexpr UBaseType_t kPrio = 1;     // below the camera task (2) and httpd (5):
 constexpr BaseType_t kCore  = 0;     // the loop runs on core 1
 constexpr size_t kWork      = 4096;  // TJpgDec work area (about 3100 bytes with the ROM's 512-byte stream buffer)
 constexpr size_t kMaxBody   = 96;
+// The longest the run waits for the finder's automatic guide loop to give the camera back: its longest frame, the RAW
+// teardown and the live view setup.
+constexpr uint32_t kCamWaitMs = static_cast<uint32_t>(cfg::kGuideExpMax * 1000) + 15000;
 
 SemaphoreHandle_t mtx = nullptr;
 TaskHandle_t task     = nullptr;
@@ -314,6 +318,11 @@ void run(void *)
     for (;;)
     {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        // The finder's automatic guide loop may still hold the camera: it ends within one loop frame and the RAW
+        // teardown once hw/Guide sees this run (cam::grabJpeg refuses while a session job runs).
+        const uint32_t t0 = millis();
+        while (session::active() && !aborted() && millis() - t0 < kCamWaitMs)
+            vTaskDelay(pdMS_TO_TICKS(50));
         sweep();
         mem::log("autofocus end");
     }
@@ -422,7 +431,9 @@ esp_err_t postAuto(httpd_req_t *req)
         stop();
         return http::sendJson(req, "200 OK", "{\"ok\":true}");
     }
-    if (session::busy() || solve::busy())  // an imaging session or a plate solve holds the camera
+    // An imaging session or a plate solve holds the camera; the finder's automatic guide loop yields (hw/Guide pauses it
+    // while autofocus runs; run() waits for the camera).
+    if ((session::busy() && !guide::autoLoop()) || solve::busy())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     if (!cam::ready())
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");

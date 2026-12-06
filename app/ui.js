@@ -7,6 +7,7 @@ export const $ = (id) => document.getElementById(id);
 export const S = {
   xu: null, xuAt: 0, ra: null, dec: null, site: null, utcOff: null, rows: [], steps: [], info: null,
   clockOff: 0, page: "status",
+  goto: null, // the last GoTo the page sent: {label, id, ra, dec} (point.js; the Camera page names its target from it)
 };
 
 // :XU# -> object (docs/lx200-extensions.md); null when the reply is not one.
@@ -123,6 +124,7 @@ export function setText(e, v) {
   } else e.prepend(v);
 }
 
+export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)); // the one wait helper
 export const fmtDeg = (d, n = 1) => (d == null || isNaN(d) ? "-" : d.toFixed(n) + "°");
 
 function timeoutSignal(ms) {
@@ -136,7 +138,7 @@ function timeoutSignal(ms) {
 export async function fetchApi(url, opts) {
   const r = await fetch(url, { ...opts, signal: timeoutSignal(8000) });
   if (r.status !== 403) return r;
-  await new Promise((ok) => setTimeout(ok, 500));
+  await sleep(500);
   return fetch(url, { ...opts, signal: timeoutSignal(8000) });
 }
 // GET -> JSON or null.

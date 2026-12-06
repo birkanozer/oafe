@@ -16,7 +16,7 @@ constexpr size_t kFitsCard  = 80;
 struct FitsOptics
 {
     double focalLen;     // FOCALLEN, mm: the effective focal length, so it agrees with XPIXSZ and PIXSCALE
-    double aperture;     // APTDIA, mm
+    double aperture;     // APTDIA, mm; 0 = not known (a finder preset): no card
     double pixelUm;      // XPIXSZ, YPIXSZ, um
     double scale;        // PIXSCALE, arcsec/px
     char telescope[32];  // TELESCOP, e.g. "76/700 mm" (room for two %g of any size)

@@ -7,8 +7,11 @@
 #include <cstring>
 
 #include "core/JsonLite.hpp"
+#include "core/Nights.hpp"
+#include "core/Optics.hpp"
 #include "core/ReplyShape.hpp"
 #include "core/Session.hpp"
+#include "core/XnPoller.hpp"
 
 namespace bridge
 {
@@ -180,24 +183,58 @@ size_t guidePulseCmd(bool ra, int ms, char *out, size_t cap)
     return k > 0 && static_cast<size_t>(k) < cap ? static_cast<size_t>(k) : 0;
 }
 
-const char *guideStopReason(const char *cmd, size_t len)
+GuideCmd guideCmdOf(const char *cmd, size_t len)
 {
     if (len < 2 || cmd[0] != ':')
-        return nullptr;
-    if (cmd[1] == 'Q')
-        return "stopped";
-    if (len == 5 && std::memcmp(cmd, ":MT0#", 5) == 0)
-        return "tracking";
+        return GuideCmd::None;
+    const auto is = [&](const char *lit) { return len == std::strlen(lit) && std::memcmp(cmd, lit, len) == 0; };
+    if (cmd[1] == 'Q')  // the directional stops end a jog and leave tracking on; :Q# and anything else: a STOP
+        return is(":Qa#") || is(":Qe#") || is(":Qw#") || is(":Qn#") || is(":Qs#") ? GuideCmd::Pause : GuideCmd::Stop;
+    if (is(":MT0#"))
+        return GuideCmd::TrackOff;
+    if (is(":MT1#"))
+        return GuideCmd::TrackOn;
+    if (is(":hP#"))
+        return GuideCmd::Park;
+    if (is(":hF#") || (len >= 4 && (std::memcmp(cmd, ":MHR", 4) == 0 || std::memcmp(cmd, ":MHD", 4) == 0)))
+        return GuideCmd::Home;
     if (cmd[1] == 'F' || (len >= 6 && std::memcmp(cmd, ":XCM3,", 6) == 0))
-        return nullptr;  // the focuser (:F..., the v0.20 move by micrometres)
+        return GuideCmd::None;  // the focuser (:F..., the v0.20 move by micrometres)
     if (len >= 3 && cmd[1] == 'M' && (cmd[2] == 'g' || cmd[2] == 'G' || cmd[2] == 'T'))
-        return nullptr;  // guide pulses (another guider's too), tracking on
-    return isMotion(cmd, len) ? "moved" : nullptr;
+        return GuideCmd::None;  // guide pulses (another guider's too), other :MT spellings (refused "0")
+    return isMotion(cmd, len) ? GuideCmd::Pause : GuideCmd::None;
+}
+
+const char *guideCmdError(GuideCmd c)
+{
+    switch (c)
+    {
+        case GuideCmd::Stop:
+            return "stopped";
+        case GuideCmd::TrackOff:
+            return "tracking";
+        case GuideCmd::Pause:
+        case GuideCmd::Park:
+        case GuideCmd::Home:
+            return "moved";
+        default:
+            return nullptr;
+    }
 }
 
 bool guideMountTracking(const char *reply, size_t n)
 {
     return n >= 2 && reply[0] == '1' && reply[1] == ',';
+}
+
+XuMount guideXuMount(const char *reply, size_t n)
+{
+    uint8_t st;
+    if (!parseXuState(reply, n, st))
+        return XuMount::Unknown;
+    if (st == 1)
+        return XuMount::Tracking;
+    return st >= 2 && st <= 5 ? XuMount::Moving : XuMount::Idle;  // as RobinMotion
 }
 
 const char *guideStateName(GuideState s)
@@ -390,12 +427,15 @@ bool Guider::calibrate()
     return true;
 }
 
-bool Guider::start(GuideSource src)
+bool Guider::start(GuideSource src, uint32_t nowMs)
 {
     if (running() || !cal.valid)
         return false;
     st_    = GuideState::Guiding;
     src_   = src;
+    startMs_   = nowMs;
+    originSet_ = false;
+    ox_ = oy_ = 0;
     err_   = nullptr;
     fails_ = 0;
     raMem_ = 0;
@@ -496,10 +536,24 @@ bool Guider::settled(const GuideFrame &f, float maxOverlap) const
     return maxOverlap > 0 && static_cast<float>(ov) <= maxOverlap * static_cast<float>(fe > 0 ? fe : 1);
 }
 
-void Guider::onFrame(const GuideFrame &f)
+void Guider::onFrame(const GuideFrame &in)
 {
     if (!running() || nudging_)  // frames during a nudge show the move: none counts
         return;
+    if (st_ != GuideState::Calibrating && startMs_ && static_cast<int32_t>(in.startMs - startMs_) < 0)
+        return;  // began before this run (exposed during the move or settle before it)
+    GuideFrame f = in;
+    if (st_ != GuideState::Calibrating && src_ == GuideSource::Session)
+    {
+        if (!originSet_ && f.ok)
+        {
+            originSet_ = true;
+            ox_        = f.dx;
+            oy_        = f.dy;
+        }
+        f.dx -= ox_;  // 0 until an origin is taken (a frame with no match carries no offset)
+        f.dy -= oy_;
+    }
     if (st_ == GuideState::Calibrating)
     {
         if (!settled(f, 0))
@@ -582,6 +636,7 @@ void Guider::onFrame(const GuideFrame &f)
     float *h      = hist_[histHead_];
     h[0]          = a.ra * len(cal.raX, cal.raY) * k;
     h[1]          = a.dec * len(cal.decX, cal.decY) * k;
+    histMs_[histHead_] = f.endMs;
     histHead_     = (histHead_ + 1) % cfg::kGuideHistory;
     if (histN_ < cfg::kGuideHistory)
         ++histN_;
@@ -600,6 +655,15 @@ void Guider::history(int i, float &ra, float &dec) const
     dec             = h[1];
 }
 
+float Guider::historyPeriodS() const
+{
+    if (histN_ < 2)
+        return 0;
+    const int n           = cfg::kGuideHistory;
+    const uint32_t oldest = histMs_[(histHead_ - histN_ + n) % n], newest = histMs_[(histHead_ - 1 + n) % n];
+    return static_cast<float>(newest - oldest) / 1000.0f / static_cast<float>(histN_ - 1);
+}
+
 void Guider::rms(float &ra, float &dec, float &total) const
 {
     double a = 0, d = 0;
@@ -616,36 +680,286 @@ void Guider::rms(float &ra, float &dec, float &total) const
     total          = static_cast<float>(std::sqrt((a + d) / n));
 }
 
+// ---- One calibration per camera position ----
+
+GuideCal guideCalAt(const GuidePosCal &p, double scaleNow)
+{
+    GuideCal c = p.cal;
+    if (!c.valid || !(p.scale > 0) || !(scaleNow > 0))
+        return c;  // none, or a scale not known: as stored
+    if (!opticsScaleNear(p.scale, scaleNow))
+        return GuideCal{};  // too far: a new calibration is needed
+    const float k = static_cast<float>(p.scale / scaleNow);  // px/ms = (arcsec/ms) / (arcsec/px)
+    c.raX *= k;
+    c.raY *= k;
+    c.decX *= k;
+    c.decY *= k;
+    return c;
+}
+
+bool guidePrefsValid(const GuidePrefs &p)
+{
+    return p.loopExp >= cfg::kGuideExpMin && p.loopExp <= cfg::kGuideExpMax && p.loopGain >= 1 &&
+           p.loopGain <= kSessionGainMax && p.settleS >= cfg::kGuideAutoSettleMinS &&
+           p.settleS <= cfg::kGuideAutoSettleMaxS;
+}
+
+GuideLoad guideStoreLoad(const void *blob, size_t len, double scaleNow, GuideStore &out)
+{
+    out = GuideStore{};
+    uint32_t magic = 0;
+    if (!blob || len < sizeof(magic))
+        return GuideLoad::None;
+    std::memcpy(&magic, blob, sizeof(magic));
+    if (magic == kGuideStoreV2 && len == sizeof(GuideStore))
+    {
+        std::memcpy(&out, blob, sizeof(out));
+        if (!guidePrefsValid(out.prefs))
+            out.prefs = GuidePrefs{};
+        return GuideLoad::Current;
+    }
+    if (magic == kGuideStoreV1 && len == sizeof(GuideStoreV1))
+    {
+        GuideStoreV1 v;
+        std::memcpy(&v, blob, sizeof(v));
+        out.set                    = v.set;
+        out.pos[kGuidePosEyepiece] = GuidePosCal{v.cal, v.cal.valid && scaleNow > 0 ? static_cast<float>(scaleNow) : 0, 0};
+        return GuideLoad::Migrated;
+    }
+    return GuideLoad::None;
+}
+
+// ---- Automatic guiding ----
+
+const char *guideAutoName(GuideAutoState s)
+{
+    switch (s)
+    {
+        case GuideAutoState::Off:
+            return "off";
+        case GuideAutoState::Calibrating:
+            return "calibrating";
+        case GuideAutoState::NoCamera:
+            return "nocamera";
+        case GuideAutoState::NoCal:
+            return "nocal";
+        case GuideAutoState::Waiting:
+            return "waiting";
+        case GuideAutoState::Paused:
+            return "paused";
+        case GuideAutoState::NoSession:
+            return "nosession";
+        case GuideAutoState::Live:
+            return "live";
+        case GuideAutoState::Busy:
+            return "paused";  // reason "busy"
+        case GuideAutoState::Failed:
+            return "failed";
+        default:
+            return "guiding";
+    }
+}
+
+void GuideAuto::command(GuideCmd c, uint32_t nowMs)
+{
+    switch (c)
+    {
+        case GuideCmd::None:
+            return;
+        case GuideCmd::TrackOn:  // ends a stop wait at the next Tracking reply (its poll after this)
+            if (hold_ == Hold::Stop)
+            {
+                offSeen_ = true;
+                eventMs_ = nowMs;
+            }
+            return;
+        case GuideCmd::Pause:
+            if (hold_ != Hold::Stop)
+                hold_ = Hold::Pause;  // a move while waiting for tracking leaves the wait as it is
+            eventMs_  = nowMs;
+            settling_ = false;
+            return;
+        default:
+            hold_     = Hold::Stop;
+            why_      = c == GuideCmd::Park       ? "park"
+                        : c == GuideCmd::Home     ? "home"
+                        : c == GuideCmd::TrackOff ? "tracking-off"
+                                                  : "stop";
+            eventMs_  = nowMs;
+            offSeen_  = false;
+            settling_ = false;
+            return;
+    }
+}
+
+void GuideAuto::mount(XuMount m, uint32_t sentMs, uint32_t nowMs, bool nudging)
+{
+    const bool fresh = static_cast<int32_t>(sentMs - eventMs_) > 0;  // its poll went out after the hold's last event
+    switch (m)
+    {
+        case XuMount::Unknown:  // no reply: nothing is known of the mount (pulses are refused too)
+            if (hold_ != Hold::Stop)
+            {
+                hold_    = Hold::Stop;
+                why_     = "nomount";
+                eventMs_ = nowMs;
+                offSeen_ = true;  // a reply that shows Tracking ends it
+            }
+            settling_ = false;
+            return;
+        case XuMount::Moving:
+            if (nudging)
+                return;  // the guider's own ALT/AZ nudge
+            if (hold_ == Hold::Stop)
+                offSeen_ = offSeen_ || fresh;  // homing, a GoTo after the STOP: not tracking meanwhile
+            else
+            {
+                if (hold_ == Hold::None)
+                    eventMs_ = sentMs;
+                hold_ = Hold::Pause;
+            }
+            settling_ = false;
+            return;
+        case XuMount::Idle:
+            if (hold_ != Hold::Stop)  // tracking went off without a client command: the LCD's STOP
+            {
+                hold_    = Hold::Stop;
+                why_     = "tracking-off";
+                eventMs_ = sentMs;
+                offSeen_ = true;
+            }
+            else if (fresh)
+                offSeen_ = true;
+            settling_ = false;
+            return;
+        case XuMount::Tracking:
+            if (hold_ == Hold::None || !fresh || (hold_ == Hold::Stop && !offSeen_))
+                return;
+            hold_       = Hold::None;
+            settling_   = true;
+            settleFrom_ = nowMs;
+            return;
+    }
+}
+
+void GuideAuto::failed(const char *error)
+{
+    fail_ = error;
+}
+
+bool GuideAuto::decide(const GuideAutoIn &in, uint32_t nowMs, uint32_t settleMs)
+{
+    if (settling_ && nowMs - settleFrom_ >= settleMs)
+        settling_ = false;
+    const bool held = in.busy || (in.finder && in.live);
+    if (held_ && !held)
+    {
+        settling_   = true;  // the job or Live ended: settle before the run comes back (the holds still need tracking)
+        settleFrom_ = nowMs;
+    }
+    held_     = held;
+    calStale_ = !in.cal && in.calStale;
+    GuideAutoState s;
+    if (!in.on)
+        s = GuideAutoState::Off;
+    else if (in.calibrating)
+        s = GuideAutoState::Calibrating;
+    else if (!in.camera)
+        s = GuideAutoState::NoCamera;
+    else if (!in.cal)
+        s = GuideAutoState::NoCal;
+    else if (hold_ == Hold::Stop)
+        s = GuideAutoState::Waiting;
+    else if (hold_ == Hold::Pause || settling_)
+        s = GuideAutoState::Paused;
+    else if (!in.finder && !in.session && !in.keep)
+        s = GuideAutoState::NoSession;
+    else if (in.finder && in.live)
+        s = GuideAutoState::Live;
+    else if (in.busy)
+        s = GuideAutoState::Busy;
+    else if (fail_)
+        s = GuideAutoState::Failed;
+    else
+        s = GuideAutoState::Guiding;
+    if (s != GuideAutoState::Failed)
+        fail_ = nullptr;  // interrupted: the next chance starts a new run
+    st_ = s;
+    return s == GuideAutoState::Guiding;
+}
+
+bool guideKeepLoop(bool loopOn, bool finder, bool busy, bool live, GuideAutoState st)
+{
+    return loopOn && finder && !busy && !live && (st == GuideAutoState::Paused || st == GuideAutoState::Guiding);
+}
+
+const char *GuideAuto::reason() const
+{
+    switch (st_)
+    {
+        case GuideAutoState::Waiting:
+            return why_;
+        case GuideAutoState::Paused:
+            return hold_ == Hold::Pause ? "moving" : "settling";
+        case GuideAutoState::Busy:
+            return "busy";
+        case GuideAutoState::Failed:
+            return fail_ ? fail_ : "";
+        case GuideAutoState::NoCal:
+            return calStale_ ? "scale" : "";
+        default:
+            return "";
+    }
+}
+
 // ---- API ----
 
 GuideRequest parseGuidePost(const char *body, size_t n)
 {
     GuideRequest r{};
     const GuideRequest bad{};
-    bool cal = false, calF = false, start = false, startF = false, stop = false, stopF = false;
-    char source[12] = "", mode[8] = "";
+    bool cal = false, calF = false, start = false, startF = false, stop = false, stopF = false, timeF = false;
+    char source[12] = "", mode[8] = "", time[20] = "";
     bool srcF = false, modeF = false, expF = false, gainF = false;
     double exp = 0, aRa = 0, aDec = 0, minPx = 0;
-    long gain = 0, maxMs = 0;
+    long gain = 0, maxMs = 0, settle = 0;
     if (!jsonFlatBool(body, n, "calibrate", cal, calF) || !jsonFlatBool(body, n, "start", start, startF) ||
         !jsonFlatBool(body, n, "stop", stop, stopF) || !jsonFlatString(body, n, "source", source, sizeof(source), srcF) ||
         !jsonFlatString(body, n, "decMode", mode, sizeof(mode), modeF) ||
         !jsonFlatDecimal(body, n, "exp", exp, expF) || !jsonFlatInt(body, n, "gain", gain, gainF) ||
         !jsonFlatDecimal(body, n, "aggrRa", aRa, r.hasAggrRa) || !jsonFlatDecimal(body, n, "aggrDec", aDec, r.hasAggrDec) ||
         !jsonFlatDecimal(body, n, "minPx", minPx, r.hasMinPx) || !jsonFlatInt(body, n, "maxMs", maxMs, r.hasMaxMs) ||
-        !jsonFlatBool(body, n, "polarFix", r.polarFix, r.hasPolarFix))
+        !jsonFlatBool(body, n, "polarFix", r.polarFix, r.hasPolarFix) ||
+        !jsonFlatBool(body, n, "auto", r.autoOn, r.hasAuto) || !jsonFlatInt(body, n, "settle", settle, r.hasSettle) ||
+        !jsonFlatBool(body, n, "centreGoto", r.centreGoto, r.hasCentre) ||
+        !jsonFlatString(body, n, "time", time, sizeof(time), timeF))
         return bad;
     r.hasDecMode = modeF;
     if ((calF && !cal) || (startF && !start) || (stopF && !stop))
         return bad;
     const int ops  = calF + startF + stopF;
-    const int sets = r.hasAggrRa + r.hasAggrDec + r.hasMinPx + r.hasMaxMs + r.hasDecMode + r.hasPolarFix;
-    if (ops > 1 || (ops == 1 && sets > 0) || (ops == 0 && sets == 0))
+    const int prefs = r.hasAuto + r.hasSettle + r.hasCentre;
+    const int sets  = r.hasAggrRa + r.hasAggrDec + r.hasMinPx + r.hasMaxMs + r.hasDecMode + r.hasPolarFix + prefs;
+    if (ops > 1 || (ops == 1 && sets > 0) || (ops == 0 && sets + expF + gainF == 0))
         return bad;
+    if ((expF && !(exp >= cfg::kGuideExpMin && exp <= cfg::kGuideExpMax)) ||
+        (gainF && !(gain >= 1 && gain <= kSessionGainMax)))
+        return bad;
+    if (timeF)  // the calibration's date: the phone's UTC, refused when its clock was never set
+    {
+        r.utc = nights::phoneUtc(time);
+        if (!calF || r.utc == 0)
+            return bad;
+    }
+    r.hasExp  = expF;  // alone: the guide loop's exposure and gain (GuidePrefs); with calibrate: that run's
+    r.hasGain = gainF;
     if (ops == 0)
     {
-        if (srcF || expF || gainF)
+        if (srcF || (r.hasSettle && !(settle >= cfg::kGuideAutoSettleMinS && settle <= cfg::kGuideAutoSettleMaxS)))
             return bad;
+        r.exp     = expF ? exp : r.exp;
+        r.gain    = gainF ? static_cast<int>(gain) : r.gain;
+        r.settleS = static_cast<int>(settle);
         if ((r.hasAggrRa && !(aRa >= 0 && aRa <= 1)) || (r.hasAggrDec && !(aDec >= 0 && aDec <= 1)) ||
             (r.hasMinPx && !(minPx >= 0 && minPx <= 10)) ||
             (r.hasMaxMs && !(maxMs >= cfg::kGuideMinPulseMs && maxMs <= kGuidePulseMax)))
@@ -686,9 +1000,6 @@ GuideRequest parseGuidePost(const char *body, size_t n)
         else
             return bad;
     }
-    if ((expF && !(exp >= cfg::kGuideExpMin && exp <= cfg::kGuideExpMax)) ||
-        (gainF && !(gain >= 1 && gain <= kSessionGainMax)))
-        return bad;
     if (expF)
         r.exp = exp;
     if (gainF)
@@ -711,7 +1022,21 @@ void guideApply(const GuideRequest &r, GuideSettings &s)
         s.decMode = r.set.decMode;
 }
 
-bool guideStatusJson(const Guider &g, char *out, size_t cap)
+void guideApplyPrefs(const GuideRequest &r, GuidePrefs &p)
+{
+    if (r.hasExp)
+        p.loopExp = static_cast<float>(r.exp);
+    if (r.hasGain)
+        p.loopGain = static_cast<uint8_t>(r.gain);
+    if (r.hasSettle)
+        p.settleS = static_cast<uint8_t>(r.settleS);
+    if (r.hasAuto)
+        p.autoOn = r.autoOn;
+    if (r.hasCentre)
+        p.centreGoto = r.centreGoto;
+}
+
+bool guideStatusJson(const Guider &g, char *out, size_t cap, const GuideInfo *info)
 {
     if (cap == 0)
         return false;
@@ -737,15 +1062,37 @@ bool guideStatusJson(const Guider &g, char *out, size_t cap)
         o.f("%s[%.2f,%.2f]", i ? "," : "", fin(r), fin(d));
     }
     const GuideSettings &s = g.set;
-    o.f("],\"set\":{\"aggrRa\":%.2f,\"aggrDec\":%.2f,\"minPx\":%.2f,\"maxMs\":%d,\"decMode\":\"%s\",\"polarFix\":%s}",
-        fin(s.aggrRa), fin(s.aggrDec), fin(s.minPx), s.maxMs,
+    o.f("],\"period\":%.1f,\"set\":{\"aggrRa\":%.2f,\"aggrDec\":%.2f,\"minPx\":%.2f,\"maxMs\":%d,\"decMode\":\"%s\",\"polarFix\":%s",
+        fin(g.historyPeriodS()), fin(s.aggrRa), fin(s.aggrDec), fin(s.minPx), s.maxMs,
         s.decMode == DecMode::North ? "north" : s.decMode == DecMode::South ? "south" : "auto",
         g.polarFix ? "true" : "false");
+    if (info)
+    {
+        const GuidePrefs &p = info->prefs;
+        o.f(",\"exp\":%.1f,\"gain\":%d,\"auto\":%s,\"settle\":%d,\"centreGoto\":%s", fin(p.loopExp), p.loopGain,
+            p.autoOn ? "true" : "false", p.settleS, p.centreGoto ? "true" : "false");
+    }
+    o.f("}");
     const PolarError ln = g.lastNudge();
     o.f(",\"drift\":{\"state\":\"%s\",\"samples\":%d,\"windowS\":%lu,\"rate\":%.3f,\"ha\":%.1f,\"nudges\":%d,"
         "\"used\":%.1f,\"lastAlt\":%.2f,\"lastAz\":%.2f}",
         g.driftState(), g.fit().n, static_cast<unsigned long>(g.windowMs() / 1000), fin(g.lastRate() * 60),
         fin(g.lastHa()), g.nudges(), fin(g.nightUsed()), fin(ln.alt), fin(ln.az));
+    if (info)
+    {
+        o.f(",\"auto\":{\"state\":\"%s\",\"reason\":\"%s\"},\"position\":\"%s\",\"cals\":{", guideAutoName(info->state),
+            info->reason ? info->reason : "", info->finder ? "finder" : "eyepiece");
+        for (int i = 0; i < 2; ++i)
+        {
+            const GuidePosCal &pc = info->cal[i];
+            char date[24]         = "";
+            if (pc.cal.valid && !nights::isoOf(pc.utc, date, sizeof(date)))
+                date[0] = '\0';  // not known (a migrated calibration, no clock)
+            o.f("%s\"%s\":{\"present\":%s,\"date\":\"%s\",\"scale\":%.3f}", i ? "," : "", i ? "finder" : "eyepiece",
+                pc.cal.valid ? "true" : "false", date, fin(pc.cal.valid ? pc.scale : 0));
+        }
+        o.f("}");
+    }
     if (g.error())
         o.f(",\"error\":\"%s\"", g.error());
     o.f("}");

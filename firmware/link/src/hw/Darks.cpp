@@ -49,12 +49,16 @@ uint32_t chkSeq  = 0;
 int chkTodo      = 0;
 int chkSkip      = 0;
 uint32_t chkSecs = 0;
+char chkHave[kDarkPairsMax + 1] = "";  // darkHaveText of the last whole-list check ("" after a list change: check again)
+uint32_t planGen = 0;                    // counts pair list changes (a mark set from an older copy of the plan is dropped)
 // httpd -> task
 bool wantRun     = false;
 bool wantCheck   = false;
 bool saving      = false;  // a save task exists
 bool dirty       = false;  // the plan changed since it copied it
 bool hasOnly     = false;  // the run or check is for `only`, not the plan
+uint32_t runUtc  = 0;      // the start's phone UTC (0 = none: the Link's clock, else NODATE) at millis() runMs
+uint32_t runMs   = 0;
 DarkPair only{};
 
 const char *stateName(Run r)
@@ -80,7 +84,7 @@ bool statJob(void *p)
 {
     auto *c = static_cast<HaveCtx *>(p);
     char path[96];
-    std::snprintf(path, sizeof(path), "/sd/OAFE/DARK/%s", c->name);
+    std::snprintf(path, sizeof(path), "/sd/OAFE/DARKS/%s", c->name);
     struct stat st{};
     c->found = stat(path, &st) == 0 && st.st_size > 0;
     return true;
@@ -112,7 +116,12 @@ void check()
     planOf(p);
     uint8_t idx[kDarkPairsMax];
     const int n = darkTodo(p, haveMaster, nullptr, idx);
+    char have[kDarkPairsMax + 1];
+    if (!darkHaveText(p, idx, n, have, sizeof(have)))
+        have[0] = '\0';
     portENTER_CRITICAL(&lock);
+    if (!hasOnly)  // the marks are the whole list's; a one-pair check (the page's box) leaves them
+        std::memcpy(chkHave, have, sizeof(chkHave));
     chkTodo = n;
     chkSkip = p.n - n;
     chkSecs = darkRunSeconds(p, idx, n);
@@ -168,11 +177,17 @@ void doRun()
         }
         const DarkPair &pr = p.pair[idx[k]];
         session::holdAt(k + 1, n, pr.gain);
-        char id[48];
+        char id[nights::kLeafMax];
         session::StartResult r = session::StartResult::Busy;
         for (int tries = 0; tries < kBusyTries; ++tries)
         {
-            r = session::start(darkStart(pr, p.frames), true, id, sizeof(id));
+            SessionStart s = darkStart(pr, p.frames);
+            portENTER_CRITICAL(&lock);
+            const uint32_t utc0 = runUtc, ms0 = runMs;
+            portEXIT_CRITICAL(&lock);
+            if (utc0)  // the phone's time at the start, carried on: each pair's folder gets its own UTC start
+                nights::compactOf(utc0 + (millis() - ms0) / 1000, s.time, sizeof(s.time));
+            r = session::start(s, true, id, sizeof(id));
             if ((r != session::StartResult::Busy && r != session::StartResult::LowMem) || session::holdCancelled())
                 break;
             vTaskDelay(pdMS_TO_TICKS(500));
@@ -188,7 +203,7 @@ void doRun()
         while (session::pairBusy())
         {
             if (session::holdCancelled())
-                session::stop(false);  // a Cancel that came before this pair was queued
+                session::stop(false, "cancel");  // a Cancel that came before this pair was queued
             vTaskDelay(pdMS_TO_TICKS(250));
         }
         if (session::holdCancelled())
@@ -314,7 +329,10 @@ const char *statusBody(char *out, size_t cap, char *pairs, size_t pairsCap)
     s.chkTodo = chkTodo;
     s.chkSkip = chkSkip;
     s.chkSecs = chkSecs;
+    char have[sizeof(chkHave)];
+    std::memcpy(have, chkHave, sizeof(have));
     portEXIT_CRITICAL(&lock);
+    s.chkHave = have;
     if (!darkPairsText(p, pairs, pairsCap))
         return nullptr;
     s.pairs  = pairs;
@@ -351,6 +369,31 @@ bool begin()
     return true;
 }
 
+bool listed(double exp, int gain)
+{
+    DarkPlan p;  // copied under the lock, searched outside it (snprintf with interrupts off: no)
+    portENTER_CRITICAL(&lock);
+    p = plan;
+    portEXIT_CRITICAL(&lock);
+    return darkPlanHas(p, exp, gain);
+}
+
+void masterMade(double exposure, int gain)
+{
+    static DarkPlan p;  // the stack task only
+    portENTER_CRITICAL(&lock);
+    p                  = plan;
+    const uint32_t gen = planGen;
+    portEXIT_CRITICAL(&lock);
+    const int i = darkPlanIndex(p, exposure, gain);
+    if (i < 0)
+        return;
+    portENTER_CRITICAL(&lock);
+    if (gen == planGen && chkHave[0] && static_cast<size_t>(i) < std::strlen(chkHave))
+        chkHave[i] = '1';
+    portEXIT_CRITICAL(&lock);
+}
+
 bool running()
 {
     portENTER_CRITICAL(&lock);
@@ -379,7 +422,7 @@ esp_err_t postDarks(httpd_req_t *req)
     if (verdict == DarksPost::Stop)
     {
         if (running())
-            session::stop(false);  // ends the pair that runs and, through the hold, the run
+            session::stop(false, "cancel");  // ends the pair that runs and, through the hold, the run
         return http::sendJson(req, "200 OK", "{\"ok\":true}");
     }
     portENTER_CRITICAL(&lock);
@@ -408,6 +451,14 @@ esp_err_t postDarks(httpd_req_t *req)
             plan = before;
             portEXIT_CRITICAL(&lock);
             return http::sendJson(req, "503 Service Unavailable", kNoMem);
+        }
+        char was[kDarkPairsTextMax], now[kDarkPairsTextMax];
+        if (!darkPairsText(before, was, sizeof(was)) || !darkPairsText(p, now, sizeof(now)) || std::strcmp(was, now) != 0)
+        {
+            portENTER_CRITICAL(&lock);
+            chkHave[0] = '\0';  // marks for the old pair list: the page checks the new one (a frames change keeps them)
+            ++planGen;
+            portEXIT_CRITICAL(&lock);
         }
         return replyStatus(req);
     }
@@ -439,6 +490,8 @@ esp_err_t postDarks(httpd_req_t *req)
     portENTER_CRITICAL(&lock);
     hasOnly = q.hasPair;
     only    = q.pair;
+    runUtc  = nights::phoneUtc(q.time);
+    runMs   = millis();
     run     = Run::Running;
     error   = nullptr;
     todo    = 0;

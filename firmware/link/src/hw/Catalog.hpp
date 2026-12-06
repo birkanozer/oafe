@@ -27,7 +27,7 @@
 //   up), count (too few stars in all: every temp file goes), card, memory, cancelled; while "waiting": session, busy, mount busy, offline.
 // - The build runs in its own low-priority task, one source file at a time through the one outbound HTTPS socket
 //   (net/Outbound), only while the mount does not move and no session, solve or format runs (it stops at the next
-//   piece otherwise and resumes later at the first unfinished file: the finished OAFE/CATALOG/tycNN.bin files are its
+//   piece otherwise and resumes later at the first unfinished file: the finished OAFE/CATALOG/tidNN.bin files are its
 //   progress record, kept across reboots). Only the user starts it (it is ~160 MB of their mobile data): while the card
 //   has no good stars.bin, GET /api/info says "catMissing" and the page offers the build. A started build that stopped
 //   for now is tried again by tick after cfg::kCatRetryMs (soft failure) or cfg::kCatBusyMs (waiting); after a reboot
@@ -35,8 +35,37 @@
 // Interlocks: uploads and builds start only with no session, solve, format, capture or firmware update going. While an
 // upload runs, sessions, re-stacks, solves and firmware installs are refused (uploading()); a build steps aside for
 // them instead. Formats are refused during either (busy()).
+// The object catalog, OAFE/CATALOG/objects.bin (core/Objects; OpenNGC, CC BY-SA 4.0, credit Mattia Verga; never
+// shipped, built by the user's Link or tools/make_objects.py): the same paths with "file":"objects".
+// - POST /api/catalog {"build":true,"file":"objects"}: builds it from the pinned OpenNGC release (cfg::kOpenNgcFiles, two
+//   files, ~3.9 MB over the joined hotspot, one HTTPS at a time through net/Outbound), streamed line by line into
+//   objects.bin.part, read back and checked record by record, hashed, swapped in with objects.bin.sha256. Same 202 /
+//   waiting / errors as the stars build ("count": fewer than cfg::kObjMinCount objects); one build at a time (a build
+//   of the other file wanted or running: 409 busy). {"build":true} alone (or "file":"stars") is the stars build as
+//   before; {"cancel":true} cancels whichever runs or waits.
+// - POST /api/catalog/upload?offset=<o>&total=<t>&file=objects: a PC-built objects.bin, pieces as for stars.bin; every
+//   record is checked as it arrives, the last piece answers {"ok":true,"done":true,"objects":n}. No `file` = stars.bin.
+// - GET /api/catalog: "what" names the file of the job the phase/got/file/found/error fields describe, and
+//   "objects":{"present","count","bytes","source","sha","time"} the object catalog on the card (core/Catalog statusJson).
+// - GET /api/objects (net/Files, queryObjects): the search, from the card in pieces.
+// The Tycho IDs, OAFE/CATALOG/stars.ids (core/Tycho; a u32 per stars.bin record, same order, ~8.0 MB for 2.0 million
+// stars): written by the stars build with stars.bin (stars.ids.part, swapped in by the same card job after the new
+// stars.bin) and by tools/make_catalog.py; any other stars.bin swap (an upload) removes the old one first. Upload a
+// PC-built one after its stars.bin: POST /api/catalog/upload?...&file=ids (409 count: its header does not count the
+// stars of the stars.bin on the card; the last piece answers {"ok":true,"done":true,"ids":n}). GET /api/catalog
+// "ids":{"present","stars"}: present only while its count is stars.bin's. The build's temp files are now
+// OAFE/CATALOG/tidNN.bin (16-byte records); old tycNN.bin ones are never resumed, only removed.
+// - GET /api/stars (net/Files, queryStars): the star chart's cone (core/Stars), r capped by stars::coneCap(optics::scale()).
 namespace bridge::catalog
 {
+// net/Files worker: GET /api/stars's body (core/Stars json) for a validated centre and radius: the cone from stars.bin
+// and the IDs from stars.ids in one SD job, then the proper names. nullptr = 200; else "nocatalog" (no stars.bin),
+// "catalog" (not a good one), "tiles", "lowmem", "card", "size".
+const char *queryStars(double ra, double dec, double r, char *out, size_t cap);
+// net/Files worker (never the httpd task): GET /api/objects's body (core/Objects Scan json) for a validated query and
+// limit into out, objects.bin read in SD jobs piece by piece, every record checked. nullptr = 200; else "noobjects" (no
+// good objects.bin), "busy" (replaced meanwhile), "catalog" (a record that does not add up), "lowmem", "card", "size".
+const char *queryObjects(const char *q, int limit, char *out, size_t cap);
 esp_err_t getCatalog(httpd_req_t *req);   // GET /api/catalog
 const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/catalog's body, its status line
 esp_err_t postCatalog(httpd_req_t *req);  // POST /api/catalog

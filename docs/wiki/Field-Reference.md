@@ -122,7 +122,7 @@ enforces them.
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
 | State (big line) |  | What the mount is doing now: idle, tracking the sky, slewing (a GoTo), moving by hand, parking, homing, parked, or in a fault. |  |
-| Optics |  | The eyepiece and Barlow in the light path now. Plate solving, guiding and the FITS headers use its pixel scale; switching asks first. | choice |
+| Optics |  | The eyepiece and Barlow in the light path now, or the finder. Plate solving, guiding and the FITS headers use its pixel scale; the finder also switches the Camera page and the guide calibration to the finder's. Switching asks first; not while a session, Centre on target or a solve runs. | choice |
 | Synced / Target line |  | Synced: the mount's position was corrected with SYNC against a known object. Target: where the last GoTo is heading. |  |
 | Local time |  | Local time at your site, from the clock and the time zone stored in the mount. | shown |
 | UTC |  | Universal time (UTC): the world clock the sky maths uses. It does not depend on your time zone. | shown |
@@ -138,14 +138,17 @@ enforces them.
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
+| arrived |  | After a GoTo with the camera behind an eyepiece the Link centres the target by itself (it solves a frame and moves, up to 3 rounds until within 1′; not for the Sun, Moon, planets or a typed position, and only with the star catalog on the card), then one frame shows here. Centre on target runs it again; Open in Camera goes on there. |  |
+| Camera view |  | One fresh frame through the eyepiece, here on Point, with Centre on target. Only while the camera sits behind an eyepiece. |  |
 | Coordinates | Coordinates | Type a position by hand, then Check target to see the details before anything moves. JNow means the coordinates of today's sky, as the LCD shows. |  |
 | RA | Coordinates | Right ascension: the sky's version of longitude, written hours:minutes:seconds. With Dec it names a spot on the sky. | e.g. 12:34:56 |
 | Dec | Coordinates | Declination: the sky's latitude in degrees. +90 is the north celestial pole, 0 the celestial equator, -90 the south pole. | e.g. +45:30:00 |
 | Check target | Coordinates | Checks the typed position (height above the horizon, distance from the Sun, minimum altitude) and opens a card with GO and SYNC. Nothing moves yet. |  |
-| Catalog | Catalog | Search stars, planets, the Moon and deep-sky objects by name or number, for example M31 or Vega. Tap a result to see it and go there. |  |
+| Catalog | Catalog | Common names first, the catalog number beside them. Built in: the Messier objects, the brightest named stars, the Sun, Moon and planets. With the object catalog on the card (Settings › SD card) thousands of galaxies, nebulae and clusters are searched there too (marked "from the card"). Tap a result to see it and go there. |  |
 | Above the horizon only | Catalog | Hides objects that are below the horizon right now. | on/off |
 | GO | Target card | GoTo: the mount slews to the object and then tracks it. Read the warning line first. Never point a telescope at the Sun. |  |
 | SYNC | Target card | SYNC tells the mount that what it points at right now is this object. It corrects the mount's idea of its position and does not move it. |  |
+| Star chart | Target card | The stars around the target from the star catalog on the card (to magnitude 11, at most 300), the camera field framed. Tap a star for its name, then Point here to pick it. |  |
 | Alt | Target card | Altitude: the angle above the horizon in degrees. 0 is on the horizon, 90 straight up. | shown |
 | Az | Target card | Azimuth: the compass direction in degrees. 0 is north, 90 east, 180 south, 270 west. | shown |
 | Sun distance | Target card | The angle between the object and the Sun. The mount refuses targets too close to the Sun, which is dangerous for eyes and sensors. | shown |
@@ -180,8 +183,8 @@ enforces them.
 | Exposure (s) | Camera and focus settings | Exposure of the solve picture, in seconds. Empty: Auto (the Link raises it until enough stars show and lowers it when the picture clips). | 0.01 to 50, step 0.5 |
 | Gain (×1–×16) | Camera and focus settings | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | 1 to 16, step 1 |
 | Search radius (°, 0.5–10) | Camera and focus settings | How far from the mount's position the solver looks, in degrees (default 5). Wider finds a mount that is far off but takes longer. | 0.5 to 10, step 0.5, default 5 |
-| Range (steps) | Camera and focus settings | How far the autofocus sweeps, in focuser steps. Empty: from the telescope's focal ratio. | 1 to 100000, step 1 |
-| Step | Camera and focus settings | The distance between two autofocus measurements, in steps. Empty: from the focal ratio (two critical focus zones). | 1 to 100000, step 1 |
+| Focus range (steps) | Camera and focus settings | How far the autofocus sweeps, in focuser steps. Empty: from the telescope's focal ratio. | 1 to 100000, step 1 |
+| Focus step | Camera and focus settings | The distance between two autofocus measurements, in steps. Empty: from the focal ratio (two critical focus zones). | 1 to 100000, step 1 |
 | Use measured | Camera and focus settings | Sets the camera lens focal length so the optics give the scale the last solve measured. |  |
 | Speed | Speed | One speed for every move on this page (the steps, the pad and the focuser): Guide is the slowest (fine nudges), then Center and Find, and Max for crossing the sky. |  |
 | Home | Home | Home is the position every axis counts from, the RA limits and the meridian flip too. Set it by eye at the OAE marks; after fine polar alignment, refine it by plate solving. |  |
@@ -192,47 +195,41 @@ enforces them.
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| Capture to SD |  | Saves one picture of the live view to the SD card as a JPEG. |  |
-| Imaging session | Imaging session | Long exposures saved to the SD card and stacked at the end. The results come under the progress line: a stack is the frames lined up on the stars and averaged into one cleaner picture, a JPEG to look at and a FITS for astro software; RAW frames are the single exposures. |  |
-| Exposure (s, 0.01–50) | Imaging session | Exposure time of each frame, 0.01 to 50 s. Longer shows fainter stars, but stars trail if tracking or the polar alignment is poor. | 0.01 to 50, step 0.01, default 2 |
-| Frames (1–999) | Imaging session | How many frames to take. They are stacked at the end: more frames mean less noise. | 1 to 999, step 1, default 10 |
-| Gain (×1–×16) | Imaging session | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | 1 to 16, step 1, default 1 |
-| Target name (letters, digits, -) | Imaging session | A name for the session; it names its folder on the SD card. Letters, digits and dashes only. | up to 16 characters |
-| Create dark frames | Imaging session | Makes the master darks for a list of exposure and gain pairs, one after another, with the lens cap on. The list is under Advanced (default: 10, 20, 30, 40 and 50 s at x1, x2 and x4). Each pair is a dark session of its frames; a pair that already has a master dark is skipped, so delete one under Files to make it again. Cancel keeps the pairs finished so far. It runs on the Link, so the phone may lock meanwhile. |  |
-| Guide during the session | Guide during the session | Autoguiding watches a star and corrects the mount's tracking with tiny RA and DEC pulses, so the star stays on the same pixel in long exposures. |  |
-| Start guiding | Guide during the session | Starts correcting: from the session's frames while a session is imaging, otherwise as Guide from (Advanced) says. Calibrate first (Advanced). Any STOP, GoTo or move ends guiding. |  |
-| RMS line | Guide during the session | Guiding error (RMS): the typical wobble of the star in arc-seconds, in RA, in DEC and together. Smaller is better. |  |
-| Guide graph | Guide during the session | The star's offset over the last 60 frames: solid line RA, dashed line DEC. A flat line near the middle is good guiding. |  |
-| Correct the polar error from the guide drift (ALT/AZ motors) | Guide during the session | While guiding, the Link measures the slow DEC drift the guider keeps cancelling and moves ALT/AZ a little between frames to remove the polar error behind it. Off by default; needs the ALT and AZ motors and the Drive's clock. It turns itself off when a correction made the drift worse. | on/off |
-| Live view size | Advanced: live view | Size of the live view picture. Bigger is sharper but slower over WiFi. | choice |
-| Live view JPEG quality (lower = better) | Advanced: live view | JPEG compression of the live view. A lower number means better quality and bigger pictures. | 4 to 63 |
-| Auto exposure | Advanced: live view | Auto exposure: the camera picks the exposure time itself. Switch it off for a fixed exposure, as you need at night. | on/off |
-| Exposure | Advanced: live view | Exposure time of the live view when auto exposure is off. Longer shows fainter stars but updates more slowly. | from 0 |
-| Auto gain | Advanced: live view | Auto gain: the camera picks the sensor amplification itself. Switch it off for a fixed gain. | on/off |
-| Gain | Advanced: live view | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | from 0 |
-| Flip vertical | Advanced: live view | Turns the picture upside down. Use it when the camera sits the other way up. | on/off |
-| Mirror | Advanced: live view | Mirrors the picture left to right. A diagonal or mirror in the light path reverses the view. | on/off |
-| Optics | Telescope & optics | The eyepiece and Barlow in the light path now. Plate solving, guiding and the FITS headers use its pixel scale; switching asks first. | choice |
-| Dark frames | Dark frames | Makes the master darks for a list of exposure and gain pairs, one after another, with the lens cap on. The list is under Advanced (default: 10, 20, 30, 40 and 50 s at x1, x2 and x4). Each pair is a dark session of its frames; a pair that already has a master dark is skipped, so delete one under Files to make it again. Cancel keeps the pairs finished so far. It runs on the Link, so the phone may lock meanwhile. |  |
-| Pairs (seconds x gain) | Dark frames | The exposure and gain pairs Create dark frames makes, written seconds x gain and separated by commas, for example 10x1, 10x4, 30x1. Up to 24 pairs, 0.01 to 50 s, gain 1 to 16. Leave it empty to get the defaults back. | e.g. 10x1, 10x4, 20x1 |
-| Frames per pair | Dark frames | How many frames each dark session takes (1 to 99, default 20). More frames mean less noise in the master dark. | 1 to 99, step 1 |
-| Guide settings | Guide settings | Fine tuning of the guider. The defaults are a good start. |  |
-| Guide from | Guide settings | Where the guider gets its pictures: short exposures of its own, or the frames of the running imaging session. | choice |
-| Exposure for calibration and short exposures (s, 0.1–10) | Guide settings | Exposure of the guide pictures and of the calibration, 0.1 to 10 s. A star must be clearly visible in it. | 0.1 to 10, step 0.1, default 2 |
-| Calibrate | Guide settings | Calibration: the mount nudges RA and DEC so the Link learns which way and how far the star moves per pulse. Do it once on a star field with tracking on, and again after turning the camera. |  |
-| RA aggressiveness (0–1) | Guide settings | How much of the measured error is corrected each time, 0 to 1. Lower is gentler and slower; 1 corrects it all at once and can overshoot. | 0 to 1, step 0.05 |
-| DEC aggressiveness (0–1) | Guide settings | How much of the measured error is corrected each time, 0 to 1. Lower is gentler and slower; 1 corrects it all at once and can overshoot. | 0 to 1, step 0.05 |
-| Min move (px) | Guide settings | Offsets smaller than this, in pixels, are ignored so the mount does not chase noise. | 0 to 10, step 0.1 |
-| Max pulse (ms, 20–9999) | Guide settings | The longest single correction pulse, in milliseconds. | 20 to 9999, step 10 |
-| DEC corrections | Guide settings | Which DEC directions may be corrected. North only or South only can help with DEC backlash; both directions is the normal choice. | choice |
-| Use as DEC backlash | Guide settings | Stores the backlash the calibration measured in the Drive's DEC backlash setting (GoTos and jogs). |  |
+| No camera | No camera | The camera on the Link did not start (ribbon cable, power or a fault). Everything that needs pictures waits for it; Retry starts it again. |  |
+| Optics | View | The eyepiece and Barlow in the light path now, or the finder. Plate solving, guiding and the FITS headers use its pixel scale; the finder also switches the Camera page and the guide calibration to the finder's. Switching asks first; not while a session, Centre on target or a solve runs. | choice |
+| Frame / Live | View | Frame: short RAW exposures one after another, stretched so faint targets show; what a session will catch. Tap the picture to zoom 1×, 2×, 4×. Live: the camera's video, for the Moon, planets, focusing and rough pointing. Guide view (finder): the guide camera's frames. The camera button keeps what is shown (Frame as FITS, Live as JPEG) in tonight's SHOTS folder; the cog opens the settings of the mode shown. |  |
+| Framing | Framing | Bring the target into the frame and keep it there. Centre on target: takes a frame, plate-solves it, compares it with the GoTo target and moves the mount, up to 3 rounds until the target is within 1′ (needs the star catalog on the card; any STOP ends it). RA and DEC − / +: 5″ per tap, hold to repeat; RA + is east, DEC + is north. Keep centred (no session running): corrects every frame with short guide pulses and solves the frame every 5 minutes for slow drift; a nudge moves the spot it holds. It needs the eyepiece's guide calibration; during a session guiding takes over. |  |
+| Imaging session | Imaging session | Long RAW exposures saved to the SD card as FITS and stacked on the Link, one folder per session under OAFE/NIGHTS (by UTC night). 2556×1920 of the sensor's 2592×1944, 8-bit RAW (limits of this board). The target name comes from the last GoTo. Everything about the session (settings, optics, mount position, corrections, result) goes into session.txt in its folder. |  |
+| Frame preset | Imaging session | Exposure and gain from the Frame presets (the dark frames list, Settings › Camera), so a preset normally has its dark ready; "no dark yet" marks one without. Auto x1 / x2 / x4: you pick the gain; one probe frame at the start picks the exposure and keeps it for the whole session; its dark is offered after. Any other values: Advanced. | choice |
+| Shots | Imaging session | How many frames go into the stack. | choice |
+| Advanced | Imaging session | Any exposure, frame count and gain, and your own target name. The matching dark is offered after the session. |  |
+| Last stack | Last stack | The last finished session: its folder on the card, its stack and its files. Every earlier session is in Images. |  |
+| Guiding | Guiding | Keeps a star on the same pixel with small RA/DEC pulses. With Guide automatically on it guides during every imaging session (eyepiece, from the session's frames) or whenever the mount tracks (finder, from short exposures of its own). Every move pauses it until the mount has settled; STOP ends it until tracking starts again. Calibrate once per camera position on a star field with tracking on (Settings › Camera; again after turning the camera). |  |
+| Guide automatically | Guiding | On: guiding runs by itself, with no Start button. Eyepiece: during every imaging session. Finder: whenever the mount tracks. It pauses during every move and resumes once the mount has settled (settle time in Settings › Camera). After STOP it waits until tracking starts again. Off: no guiding. | on/off |
+| RMS line | Guiding | Guiding error (RMS): the typical wobble of the star in arc-seconds, in RA, in DEC and together. Smaller is better. |  |
+| Guide graph | Guiding | The star's offset over the last 60 frames: solid line RA, dashed line DEC. A flat line near the middle is good guiding. |  |
+| Correct the polar error from the guide drift (ALT/AZ motors) | Guiding | While guiding, the Link measures the slow DEC drift the guider keeps cancelling and moves ALT/AZ a little between frames to remove the polar error behind it. Off by default; needs the ALT and AZ motors and the Drive's clock. It turns itself off when a correction made the drift worse. Limits: RA/DEC guiding fixes short-term errors (periodic error, gear slop, wind); ALT/AZ fixes the polar error, the cause of slow DEC drift and field rotation. At most 2′ a correction and 20′ until the Link restarts, between frames only. Rotation already in the frames is not undone (the stack aligns it out). Not yet tested under the sky. | on/off |
+| Live view size | Live video settings | Size of the live view picture. Bigger is sharper but slower over WiFi. | choice |
+| Live view JPEG quality (lower = better) | Live video settings | JPEG compression of the live view. A lower number means better quality and bigger pictures. | 4 to 63 |
+| Auto exposure | Live video settings | Auto exposure: the camera picks the exposure time itself. Switch it off for a fixed exposure, as you need at night. | on/off |
+| Exposure | Live video settings | Exposure time of the live view when auto exposure is off. Longer shows fainter stars but updates more slowly. | from 0 |
+| Auto gain | Live video settings | Auto gain: the camera picks the sensor amplification itself. Switch it off for a fixed gain. | on/off |
+| Gain | Live video settings | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | from 0 |
+| Flip vertical | Live video settings | Turns the picture upside down. Use it when the camera sits the other way up. | on/off |
+| Mirror | Live video settings | Mirrors the picture left to right. A diagonal or mirror in the light path reverses the view. | on/off |
+| Histogram | Frame settings | How many pixels have each brightness, dark on the left, bright on the right. Most of a night picture is sky: one big hump near the left. The left line (black point) sits at the sky; everything darker turns black. The right line (white point): everything brighter turns white. Faint nebulae live just right of the hump; the stretch pulls them up. |  |
+| Automatic stretch | Frame settings | On: the Link places the black and white points for each frame. Off: the Stretch slider brightens the picture on the phone (the white point moves left); saved images are not changed. | on/off |
+| Exposure (s, 0.01–50) | Custom session | Exposure time of each frame, 0.01 to 50 s. Longer shows fainter stars, but stars trail if tracking or the polar alignment is poor. | 0.01 to 50, step 0.01, default 2 |
+| Frames (1–999) | Custom session | How many frames to take. They are stacked at the end: more frames mean less noise. | 1 to 999, step 1, default 10 |
+| Gain (×1–×16) | Custom session | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | 1 to 16, step 1, default 1 |
+| Target name (letters, digits, -) | Custom session | A name for the session; it names its folder on the SD card. Letters, digits and dashes only. | up to 16 characters |
 
-### Files
+### Images
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| Imaging sessions | Imaging sessions | The long-exposure sessions on the SD card, newest first. Tap one for its stack, its frames and downloads. Files are saved at full size, exactly as stored. |  |
-| Files on the card | Files on the card | Every folder the Link writes. View shows a JPEG or FITS at full size; Download saves the file to the phone; Delete removes it from the card for good. A folder a session or an update is writing to waits until it is done. |  |
+| Nights | Nights | Sessions (frames, stack, session.txt), single shots and dark runs, by night: /OAFE/NIGHTS/<evening's UTC date>/. A few nights load at a time; a picture loads only when you tap it, so the Link's connection and memory stay free. |  |
+| Master darks | Master darks | One master dark per exposure and gain, shared by every night: /OAFE/DARKS/<exp>s_x<gain>.fits. |  |
 
 ### Settings > Setup
 
@@ -274,6 +271,28 @@ enforces them.
 | Stack JPEG red gain (0 = auto) | Camera | White balance of the stack's colour JPEG only (the FITS keeps the sensor's colours). 0 and 0: measured from each stack (grey world). Set both (0.25-4) to fix them, e.g. from a calibration on a white target. | 0 to 4 |
 | Stack JPEG blue gain (0 = auto) | Camera | White balance of the stack's colour JPEG only (the FITS keeps the sensor's colours). 0 and 0: measured from each stack (grey world). Set both (0.25-4) to fix them, e.g. from a calibration on a white target. | 0 to 4 |
 
+### Settings > Camera
+
+| Field | Section | What it is | Values |
+| --- | --- | --- | --- |
+| Frame presets | Frame presets | The exposure and gain pairs used everywhere: the Imaging session's Frame preset list and Create dark frames work through this one list, so every preset can have its master dark. A dark frame (lens cap on) removes hot pixels and sensor glow; it must match the exposure and gain exactly. |  |
+| Exposure x gain (s x gain) | Frame presets | The exposure and gain pairs Create dark frames makes, written seconds x gain and separated by commas, for example 10x1, 10x4, 30x1. Up to 24 pairs, 0.01 to 50 s, gain 1 to 16. Leave it empty to get the defaults back. | e.g. 10x1, 10x4, 20x1 |
+| Frames per master dark | Frame presets | How many frames each dark session takes (1 to 99, default 20). More frames mean less noise in the master dark. | 1 to 99, step 1 |
+| Create dark frames | Frame presets | Makes the master dark of every Frame preset that has none, one after another, with the lens cap on. Each is a dark run of its frames; Cancel keeps the ones finished so far. It runs on the Link, so the phone may lock meanwhile; the Camera page shows its progress. |  |
+| Guiding | Guiding | One calibration per camera position. A position is calibrated only while the camera sits there (picked in Optics), on a star field with tracking on; it takes about 2 minutes. The settings below are the guider's fine tuning; the defaults are a good start. |  |
+| Calibrate | Guiding | Calibration: the mount nudges RA and DEC so the Link learns which way and how far the star moves per pulse. Do it once on a star field with tracking on, and again after turning the camera. |  |
+| Use as DEC backlash | Guiding | Stores the backlash the calibration measured in the Drive's DEC backlash setting (GoTos and jogs). |  |
+| Guide automatically | Guiding | On: guiding runs by itself, with no Start button. Eyepiece: during every imaging session. Finder: whenever the mount tracks. It pauses during every move and resumes once the mount has settled (settle time in Settings › Camera). After STOP it waits until tracking starts again. Off: no guiding. | on/off |
+| Centre after every GoTo | Guiding | After every GoTo (from this page, the LCD or Stellarium) with the camera behind an eyepiece, the Link plate-solves a frame and moves until the target is within 1′. Needs the star catalog on the card. | on/off |
+| Guide exposure (s, 0.1–10) | Guiding | Exposure of the guide pictures and of the calibration, 0.1 to 10 s. A star must be clearly visible in it. | 0.1 to 10, step 0.1 |
+| Guide gain (×1–×16) | Guiding | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | 1 to 16, step 1 |
+| RA aggressiveness (0–1) | Guiding | How much of the measured error is corrected each time, 0 to 1. Lower is gentler and slower; 1 corrects it all at once and can overshoot. | 0 to 1, step 0.05 |
+| DEC aggressiveness (0–1) | Guiding | How much of the measured error is corrected each time, 0 to 1. Lower is gentler and slower; 1 corrects it all at once and can overshoot. | 0 to 1, step 0.05 |
+| Min move (px) | Guiding | Offsets smaller than this, in pixels, are ignored so the mount does not chase noise. | 0 to 10, step 0.1 |
+| Max pulse (ms, 20–9999) | Guiding | The longest single correction pulse, in milliseconds. | 20 to 9999, step 10 |
+| DEC corrections | Guiding | Which DEC directions may be corrected. North only or South only can help with DEC backlash; both directions is the normal choice. | choice |
+| Settle after a move (s, 2–120) | Guiding | How long guiding waits after a GoTo, centring, nudge or jog before it guides again, so the mount has stopped shaking. | 2 to 120, step 1 |
+
 ### Settings > Network
 
 | Field | Section | What it is | Values |
@@ -297,10 +316,14 @@ enforces them.
 | Folder check |  | What the Link found and repaired in the card's folders when it started. |  |
 | Star catalog (plate solving) | Star catalog (plate solving) | The star catalog is what plate solving matches its pictures against. It lives on the SD card. |  |
 | Catalog on the card | Star catalog (plate solving) | How many stars the catalog holds, down to which magnitude (smaller number = brighter), and its size. |  |
-| Catalog file (stars.bin) | Star catalog (plate solving) | A stars.bin made on a PC with firmware/link/tools/make_catalog.py. | file |
-| Upload to the card | Star catalog (plate solving) | Sends the chosen stars.bin to the Link's card in small pieces. The old catalog stays until the new one is complete and checked. |  |
-| Build from Tycho-2 | Star catalog (plate solving) | The Link downloads Tycho-2 from CDS over the joined hotspot (about 160 MB) and writes stars.bin itself. |  |
-| Cancel the build | Star catalog (plate solving) | Stops the build and deletes what it downloaded. |  |
+| Tycho IDs for the star chart: on the card. | Star catalog (plate solving) | stars.ids gives every star of the star chart its Tycho-2 number (TYC 1234-5678-1). Plate solving does not need it. |  |
+| Object catalog (search) | Object catalog (search) | Galaxies, nebulae and clusters with their common names (OpenNGC) for Point's search. The Link builds objects.bin itself from OpenNGC over a joined hotspot (about 4 MB of mobile data); nothing of it ships with the firmware. |  |
+| Catalog file (stars.bin, stars.ids or objects.bin) | Object catalog (search) | A stars.bin and stars.ids made on a PC with firmware/link/tools/make_catalog.py, or an objects.bin from make_objects.py. The Link tells them apart. | file |
+| Upload to the card | Object catalog (search) | Sends the chosen file to the Link's card in small pieces. The old one stays until the new one is complete and checked. |  |
+| Build from Tycho-2 | Object catalog (search) | The Link downloads Tycho-2 from CDS over the joined hotspot (about 160 MB) and writes stars.bin itself. |  |
+| Build from OpenNGC | Object catalog (search) | The Link downloads OpenNGC over the joined hotspot and writes objects.bin to the card. |  |
+| Cancel the build | Object catalog (search) | Stops the build and deletes what it downloaded. |  |
+| Files on the card | Files on the card | The settings backups and Drive firmware the Link keeps on the card. View shows a picture; Download saves the file to the phone; Delete removes it from the card for good. |  |
 
 ### Settings > Update
 

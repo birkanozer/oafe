@@ -8,8 +8,9 @@ Tycho-2 reference above.
 
 Run from the repo root (about 170 MB download the first time, cached in --cache):
     .venv/Scripts/python.exe firmware/link/tools/make_catalog.py --cache <dir> --out <dir>/stars.bin [--mag 12]
-It also writes <out>.sha256 (sha256sum form: "<64 hex>  stars.bin"). Put the file on the card from the phone page
-(Settings > SD card > Star catalog: Upload) or with a card reader (OAFE/CATALOG/stars.bin). The bridge can also build
+It also writes <out>.sha256 (sha256sum form: "<64 hex>  stars.bin") and stars.ids beside it (the Tycho IDs, below).
+Put the file on the card from the phone page
+(Settings > SD card > Star catalog: Upload) or with a card reader (OAFE/CATALOG/stars.bin), stars.ids after it the same way (OAFE/CATALOG/stars.ids). The bridge can also build
 the same file itself from the same CDS files (firmware/link/src/core/Tycho.cpp mirrors this script byte for byte: change both
 together, then rerun firmware/link/tools/make_tycho_fixture.py). The project never ships the data.
 
@@ -20,8 +21,14 @@ File layout (little-endian; the reader is firmware/link/src/core/Solve.cpp, keep
     (tiles + 1) x u32: the first star of each tile (the last entry = stars)
     stars x 8 bytes: u16 RA offset in the cell and u16 Dec offset in the band (0..65535 of the cell's width / the
                      band's height), i16 VT magnitude (mmag), i16 BT-VT (mmag, -32768 = unknown)
-Tiles are stored band by band, RA cell by cell; stars within a tile brightest first. Positions are ICRS (= J2000
-equinox) at epoch --epoch (proper motion applied; Tycho-2 stars without a mean position keep their observed one).
+Tiles are stored band by band, RA cell by cell; stars within a tile brightest first (ties: the Tycho ID decides, so
+stars.ids has one order). Positions are ICRS (= J2000 equinox) at epoch --epoch (proper motion applied; Tycho-2 stars
+without a mean position keep their observed one).
+
+stars.ids (the phone's star chart names a star "TYC 1234-5678-1"; the solver never reads it), little-endian:
+    header, 16 bytes: "OAETYCID", u32 version 1, u32 stars (= stars.bin's count)
+    stars x u32: the Tycho ID of the stars.bin record at the same index, packed TYC1 << 17 | TYC2 << 3 | TYC3
+                 (TYC1 1..9537 and TYC2 1..12121 fit 14 bits each, TYC3 1..4 fits 3: 31 bits; 0 = none)
 """
 import argparse
 import gzip
@@ -68,8 +75,17 @@ def num(s):
     return float(s) if s else None
 
 
+def tycid(line):
+    """TYC1 << 17 | TYC2 << 3 | TYC3 from bytes 1-12 of a tyc2.dat or suppl_1.dat line; 0 when out of range."""
+    t1, t2, t3 = num(line[0:4]), num(line[5:10]), num(line[11:12])
+    if t1 is None or t2 is None or t3 is None:
+        return 0
+    t1, t2, t3 = int(t1), int(t2), int(t3)
+    return t1 << 17 | t2 << 3 | t3 if 0 < t1 < 16384 and 0 < t2 < 16384 and 0 < t3 < 8 else 0
+
+
 def stars(cache, epoch):
-    """(ra, dec, vt, bt) per star, degrees and magnitudes."""
+    """(ra, dec, vt, bt, tyc) per star, degrees and magnitudes."""
     for i in range(20):
         with gzip.open(os.path.join(cache, "tyc2.dat.%02d.gz" % i), "rt", encoding="ascii") as f:
             for line in f:
@@ -79,12 +95,12 @@ def stars(cache, epoch):
                     ra, dec, pa, pd, ep = num(line[152:164]), num(line[165:177]), 0, 0, epoch
                 else:
                     pa, pd, ep = num(line[41:48]) or 0, num(line[49:56]) or 0, 2000.0
-                yield move(ra, dec, pa, pd, epoch - ep) + (vt, bt)
+                yield move(ra, dec, pa, pd, epoch - ep) + (vt, bt, tycid(line))
     with gzip.open(os.path.join(cache, "suppl_1.dat.gz"), "rt", encoding="ascii") as f:
         for line in f:
             ra, dec = num(line[15:27]), num(line[28:40])
             pa, pd = num(line[41:48]) or 0, num(line[49:56]) or 0
-            yield move(ra, dec, pa, pd, epoch - 1991.25) + (num(line[96:102]), num(line[83:89]))
+            yield move(ra, dec, pa, pd, epoch - 1991.25) + (num(line[96:102]), num(line[83:89]), tycid(line))
 
 
 def move(ra, dec, pm_ra, pm_dec, years):
@@ -118,7 +134,7 @@ def main():
     bands, ntiles = layout()
     tiles = [[] for _ in range(ntiles)]
     kept = 0
-    for ra, dec, vt, bt in stars(a.cache, a.epoch):
+    for ra, dec, vt, bt, tyc in stars(a.cache, a.epoch):
         mag = vt if vt is not None else bt
         if mag is None or mag > a.mag:
             continue
@@ -129,7 +145,7 @@ def main():
         x = min(65535, max(0, round((ra - r * w) / w * 65535)))
         y = min(65535, max(0, round((dec - (-90 + b * BAND)) / BAND * 65535)))
         col = round((bt - vt) * 1000) if bt is not None and vt is not None else -32768
-        tiles[first + r].append((round(mag * 1000), x, y, max(-32767, min(32767, col))))
+        tiles[first + r].append((round(mag * 1000), x, y, max(-32767, min(32767, col)), tyc))
         kept += 1
     with open(a.out, "wb") as f:
         f.write(struct.pack("<8sIIIIff32s", b"OAESTAR1", 1, kept, len(bands), ntiles, BAND, a.mag,
@@ -143,15 +159,20 @@ def main():
         f.write(struct.pack("<I", at))
         for t in tiles:
             t.sort()
-            f.write(b"".join(struct.pack("<HHhh", x, y, m, c) for m, x, y, c in t))
+            f.write(b"".join(struct.pack("<HHhh", x, y, m, c) for m, x, y, c, _ in t))
+    ids = os.path.join(os.path.dirname(os.path.abspath(a.out)), "stars.ids")
+    with open(ids, "wb") as f:
+        f.write(struct.pack("<8sII", b"OAETYCID", 1, kept))
+        for t in tiles:
+            f.write(b"".join(struct.pack("<I", tyc) for _, _, _, _, tyc in t))
     h = hashlib.sha256()
     with open(a.out, "rb") as f:
         for b in iter(lambda: f.read(1 << 20), b""):
             h.update(b)
     with open(a.out + ".sha256", "w", newline="\n") as f:
         f.write("%s  %s\n" % (h.hexdigest(), os.path.basename(a.out)))
-    print("%s: %d stars to VT %.1f, %d tiles, %d bytes, sha256 %s" % (a.out, kept, a.mag, ntiles, os.path.getsize(a.out),
-                                                                      h.hexdigest()))
+    print("%s: %d stars to VT %.1f, %d tiles, %d bytes, sha256 %s; %s: %d bytes" % (
+        a.out, kept, a.mag, ntiles, os.path.getsize(a.out), h.hexdigest(), ids, os.path.getsize(ids)))
 
 
 if __name__ == "__main__":

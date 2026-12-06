@@ -222,7 +222,7 @@ try:
             time.sleep(1.5)
         for step in job.get("js", []):
             r = ws.js(step)
-            if isinstance(r, str) and r.startswith("JSERR"):
+            if isinstance(r, str) and r.startswith(("JSERR", "TIMEOUT")):
                 print("  ", name, r)
             time.sleep(job.get("step_wait", 1.0))
         info = ws.js("""(() => { const W = document.documentElement.clientWidth, bad = [];

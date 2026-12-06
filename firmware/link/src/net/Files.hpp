@@ -8,18 +8,27 @@
 // card is read only in SD jobs (hw/Sd), a chunk or a file each, so a session's frame writes go on in between.
 // - GET /api/cam/file?path=<core/Files fileOk> -> the file at full size, chunked, always as a download
 //   (Content-Disposition: attachment); 400 path, 404 gone, 409 writing (the folder is being written: a session's own
-//   folder while it exposes, STACK and DARK while it stacks, DCIM during a capture, FIRMWARE and BACKUP during a
-//   controller update, anything during a format), 503 nocard | busy | lowmem.
+//   run folder while it exposes or stacks, OAFE/DARKS while it stacks, a night's SHOTS during a capture, FIRMWARE and
+//   BACKUP during a controller update, anything during a format), 503 nocard | busy | lowmem.
 // - GET /api/files?dir=<core/Files dirOk>[&after=<name>][&n=1..50] -> core/Files listJson: one page, names largest
-//   first (newest first for the Link's own names); the next page starts after the last name. Same refusals.
-// - GET /api/sessions[?after=<id>][&n=1..20] -> core/Files sessionsJson: the session folders in OAFE/RAW, newest
-//   first, with the frame count, gain (session.txt) and stack files; the running one only as "running":true.
+//   first; the next page starts after the last name. Same refusals.
+// - GET /api/images (the Images page's paged listing; the shapes at getImages in Files.cpp, core/Files imagesQuery).
 // - GET /api/files (no dir) -> {"busy":bool,"deleting":bool,"last":"ok"|"failed"|""}: the worker's state, from the
 //   httpd task without touching the card; "last" is the result of the last delete ("" while one runs).
-// - POST /api/files {"delete":"<file, or OAFE/RAW/<folder> = that session>"} or {"session":"<id>"} (its folder and its
-//   OAFE/STACK/<id>_stack.jpg/.fits; a dark's master in OAFE/DARK stays) -> 202 {"ok":true}, done in the background,
-//   a file per SD job (a 999-frame folder takes a while; the routes answer 503 busy until it is done); 400 path,
-//   403 origin, 409 writing, 503 nocard | busy (only when nothing else runs).
+// - POST /api/files {"delete":"<file, or a run folder>"} or {"session":"<run folder>"} (its frames, stack files and
+//   session.txt; a dark run's master in OAFE/DARKS stays) -> 202 {"ok":true}, done in the background, a file per SD job
+//   (a 999-frame folder takes a while; the routes answer 503 busy until it is done); 400 path, 403 origin, 409 writing,
+//   503 nocard | busy (only when nothing else runs).
+// - GET /api/objects?q=<text>&limit=<n> (q %-encoded as encodeURIComponent does; '+' is a plus) -> core/Objects Scan
+//   json from OAFE/CATALOG/objects.bin (hw/Catalog queryObjects): the `limit` (1..50, default 20) best matches of q on
+//   the id ("NGC 224", "ngc0224", "M31") and the common names, without case: exact, then prefix, then substring, each
+//   by brightness (no magnitude last), plus "total" matches. 400 query (q: 1..32 of letters, digits, space ' - . & +),
+//   403 host, 404 noobjects, 409 writing (a format), 503 nocard | busy | lowmem, 500 catalog | card | size.
+// - GET /api/stars?ra=<deg>&dec=<deg>&r=<deg> (J2000 / ICRS, plain decimals) -> core/Stars json: the stars of stars.bin
+//   within r (capped at the active optics preset's frame diagonal, at most 5 deg; the body's "r" is the one used) to mag 11, the 300 brightest, bright first, each with "tyc" when stars.ids belongs to
+//   that stars.bin and "name" when an IAU proper name lies within 120" and 1.5 mag (the names are J2000 without proper
+//   motion; Barnard's Star, 6' off by 2027, is the one bright one missed). One SD job (hw/Catalog queryStars). 400 query,
+//   403 host, 404 nocatalog, 409 writing (a format), 503 nocard | busy | lowmem, 500 catalog | tiles | card | size.
 namespace bridge::files
 {
 bool begin();  // setup() (through session::begin): starts the worker task
@@ -27,6 +36,8 @@ bool busy();   // any task: a download, listing or delete runs or waits (a forma
 bool deleting();  // any task: a delete is admitted or running (sessions and re-stacks are refused meanwhile)
 esp_err_t getFile(httpd_req_t *req);
 esp_err_t getList(httpd_req_t *req);
-esp_err_t getSessions(httpd_req_t *req);
+esp_err_t getImages(httpd_req_t *req);
 esp_err_t postFiles(httpd_req_t *req);
+esp_err_t getObjects(httpd_req_t *req);
+esp_err_t getStars(httpd_req_t *req);
 }  // namespace bridge::files

@@ -37,7 +37,7 @@ firmware is built. README, wiki and docs stay in English.
 
 - **Units and symbols:** `mm`, `µm`, `mA`, `st/s`, `°`, `′`, `″`, `″/px`, `px`, `ms`, `s`, `%`, `V`, `MB`, `°C`.
 - **Codes and names that are on the wire, on the card or on the board:** LX200 commands (`:XU#`, `:XCL`), file and folder
-  names (`stars.bin`, `bridge-firmware.bin`, `.sig`, `OAFE/RAW`, `OAFE/CATALOG/stars.bin`,
+  names (`stars.bin`, `bridge-firmware.bin`, `.sig`, `OAFE/NIGHTS`, `OAFE/CATALOG/stars.bin`,
   `firmware/link/tools/make_catalog.py`), `FITS`, `JPEG`, `RAW`, `JNow`, `J2000`, `UTC`, `LST`, `RMS`,
   `OV5640`, `TMC2209`, `Tycho-2`, `CDS`, `GitHub`, `adsb.lol`, `ESP32`, `Robin`, `WiFi`.
 - **Axis and coordinate names as the LCD shows them:** `RA`, `DEC`, `AZ`, `ALT`, `N`/`S`/`E`/`W` in a typed site

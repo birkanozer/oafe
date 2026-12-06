@@ -7,6 +7,132 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.21.0-beta.1] - 2026-12-07
+
+Round v0.21: the Camera page redesign. Nothing of it has run on the board or under the sky yet: host tests, builds and
+the page against the mock. The bench steps are in bench-test.md (Camera and imaging; Solving, polar and guiding).
+A downgrade to v0.20 shows empty optics, no guide calibration and no master darks; the data comes back when you
+update to v0.21 again, unless you edited optics or guide settings on v0.20.
+
+### Added
+
+- **Camera page redesign.** One **Optics** dropdown (finder presets marked "· finder"), the target line ("Target: Orion
+  Nebula (M42)", Change in Point), the picture with its overlays (field and scale, the target's distance from the
+  centre, the camera line), a cog for the view settings sheet and a camera button that saves the picture (an alert at
+  the top, gone after 6 s). Under it **Frame** / **Live** (at the finder **Guide view** / Live) and the **Framing**,
+  **Imaging session**, **Last stack** and **Guiding** cards. With no camera one card says what still works, with
+  **Retry**. The explanations sit behind the "?" buttons.
+- **Frame view.** A loop of short RAW exposures on the Link, each sent to the page as a stretched grey preview (639x480,
+  4x4 binned) through the existing web server (`GET /api/cam/frame?img=1`, no new socket). The view settings sheet
+  holds its histogram, **Automatic stretch** with a **Stretch** slider (on the phone only) and the frame exposure and
+  gain; a tap on the picture zooms 1x, 2x, 4x. Live is the MJPEG video as before, its sensor controls in the sheet.
+  **Save image** keeps what is shown: Frame as a full-sensor FITS, Live as a JPEG, in the night's `SHOTS` folder with
+  a line in `shots.txt`. `GET`/`POST /api/cam/frame`.
+- **Centre on target.** The Link solves a frame, compares it with the GoTo target and moves by an offset GoTo in the
+  mount's own coordinates (`:Sr`/`:Sd`/`:MS#`, never a Sync), up to 3 moves until the target is within 1′. It stops with
+  `rounds`, `diverging` (the offset grew), `far` (more than 3°) or the solver's reasons. Before every move a fresh
+  `:XU#` must show the mount tracking with no client move or STOP since the start; any STOP ends it. On Camera's
+  Framing card and Point's Arrived card.
+- **Centre after every GoTo** (Settings > Camera, on by default). After any GoTo with the camera behind an eyepiece (the
+  phone, the LCD, Stellarium; the Link sees Slewing then Tracking in `:XU#`) the Link centres the target by itself.
+  Skipped with the reason for the Sun, Moon, planets and typed positions (the page marks its own GoTo first), with no
+  star catalog or camera, the camera on the finder, a session running or the setting off. The LCD needs no change.
+- **Nudges and Keep centred.** RA − + and DEC − + on the Framing card move 5″ a tap (`:XCM` at the Guide rate, hold to
+  repeat; RA + is east, DEC + north). **Keep centred** (on by default, only while no session runs, needs the eyepiece's
+  guide calibration) corrects every Frame loop frame with guide pulses and solves a frame every 5 minutes for slow
+  drift; a nudge moves the spot it holds.
+- **Session presets and Auto exposure.** The Imaging session card picks a **Frame preset** (exposure x gain, "· no dark
+  yet" when its master dark is missing) or **Auto x1 / x2 / x4**, and **Shots** 10 or 20; **Advanced** keeps the custom
+  form (0.01-50 s, gain 1-16, 1-999 frames, target name). Auto: after the 60 s settle one 5 s probe frame, its median
+  scaled linearly above the 67 ADU black to a 170 ADU background and rounded down to 1, 2, 5, 10, 20, 30, 40 or 50 s; that exposure is
+  locked for the whole session. The probe never reaches the stack, the guider or the card; two frames are dropped after
+  the change. The status shows `metering`, then the locked exposure; session.txt records the probe and the lock. After a
+  complete Auto or custom session without a master dark the page offers to make it (lens cap on). `POST
+  /api/cam/session` takes `"preset":true` or `"auto":true`.
+- **Automatic guiding.** **Guide automatically** (on by default) guides every light session at the eyepiece (from the
+  session's frames) and, at the finder, whenever the mount tracks (from its own short exposures), with or without a
+  phone. Every move (GoTo, Centre on target, nudge, jog, the LCD's moves) pauses it; it resumes after the settle time
+  (Settings > Camera, 5 s, 2-120 s) once a fresh `:XU#` shows Tracking. STOP, park, home and tracking off stop it until
+  tracking is on again. The Guiding card's State line says why it is or is not guiding; the graph's time marks come from
+  the measured frame period. At the finder the loop gives way to Live view, solves, captures, autofocus and updates and
+  comes back after them. `GET /api/guide` gains `"auto":{"state","reason"}`, `"position"`, `"cals"` and `"period"`.
+- **One guide calibration per camera position.** The eyepiece and the finder keep their own, with the pixel scale it
+  was made at; a preset switch within a position rescales the rates, 30 % or more off asks for a new calibration
+  (`nocal:scale`). Settings > Camera has a **Calibrate** button per position, enabled while the camera sits there.
+- **Finder presets.** "This preset is the finder" (Settings > Optics, a preset's edit row) with the finder's own focal
+  length (30-2000 mm), which sets the pixel scale, the solver window and the FITS cards. Picking it switches the Camera
+  page to the finder layout and guiding to the finder's calibration. NVS `OPT4` (an `OPT3` or `OPT2` copy is migrated).
+- **Settings > Camera** (new tab): **Frame presets** (the exposure x gain list, frames per master dark, the summary "15
+  presets, 14 with a master dark; no dark yet: 50x4", **Create dark frames**), a guiding row per camera position, and
+  the guide settings from the old Camera page (Guide automatically, Centre after every GoTo, guide exposure and gain,
+  aggressiveness, min move, max pulse, DEC corrections, settle, Use as DEC backlash).
+- **Images** (new tab): nights newest first, three a page, each with its sessions, shots and dark runs (five a group,
+  "More sessions (n)"), and the master darks six a page. A picture loads only when tapped (no thumbnails). Per session
+  Stack JPEG, Stack FITS, session.txt, Frames and Delete; a master dark's Delete takes its `.txt` too. `GET
+  /api/images` (paged by offset and limit).
+- **Point: Arrived card and Camera view.** After a GoTo with the camera behind an eyepiece a card at the top of Point
+  follows the slew and the automatic centring, then shows one frame, with **Centre on target**, **Open in Camera** and
+  **Close**. **Camera view** opens it again with a fresh frame. Common names come first in the list and on the target
+  card ("Orion Nebula", "M42 · Nebula").
+- **Object catalog from OpenNGC, built on the device.** Settings > SD card > **Build from OpenNGC** downloads OpenNGC
+  v20260501 (NGC, IC and Messier with common names, CC BY-SA 4.0) over a joined hotspot and writes
+  `OAFE/CATALOG/objects.bin` (14,023 objects, 334 KB) through `.part`; or upload one made with
+  `firmware/link/tools/make_objects.py`. Point's search lists its matches "from the card" after the built-in ones
+  (`GET /api/objects?q=`). Never in the firmware, the repository or a release.
+- **Star chart with names.** Point's target card opens the stars around the target from `stars.bin` (the camera field,
+  to magnitude 11, at most 300; not for the Sun, Moon and planets; `GET /api/stars`). A tapped star (or the arrow keys) shows its IAU proper name (449
+  names from the WGSN list, shipped as a table), its Tycho ID and its magnitude; **Point here** picks it. The Tycho IDs
+  come from `stars.ids`, written by the same catalog build (8.0 MB, one per `stars.bin` record; `stars.bin` is
+  unchanged and keeps solving): build the catalog again, or upload `stars.ids` from the new `make_catalog.py`. The
+  credits are in Settings > SD card and `THIRD_PARTY_NOTICES.md`.
+
+### Changed
+
+- **New SD card layout, every name in UTC.** All images go under `/OAFE/NIGHTS/<night>/`: `SHOTS/` (saved pictures named
+  after the target, `<HHMMSS>_M42.fits` or `.jpg`, `<HHMMSS>_SHOT` with no named target, plus `shots.txt`), `SESSIONS/<HHMMSS>_<TARGET>_<exp>s_x<gain>_n<count>/` (`0001.fits`
+  ..., `stack.jpg`, `stack.fits`, `session.txt`) and `DARKRUNS/`; master darks in `/OAFE/DARKS/<exp>s_x<gain>.fits` with
+  a `.txt`. The night is the evening's UTC date, noon to noon UTC, so a session past midnight UTC stays in its evening's
+  folder. With no clock (no phone time and no SNTP) `NODATE` and numbered names (`S0001_...`). `x` is always the gain,
+  `n` the count. session.txt starts with key=value lines (mode, exposure, gain, count, start UTC, mount RA/DEC, optics)
+  and ends with more (end UTC, the end reason, the dark used, frames kept, the stack result).
+- **Old cards move at their first mount.** `/DCIM/OAE_*.jpg`, `/OAFE/RAW`, `/OAFE/STACK` and `/OAFE/DARK` move into the
+  new tree by FAT renames (the night from the old dated id or the file date, else NODATE). Frames keep their old names,
+  a name clash gets `-<n>`, nothing is deleted, and a move cut by a power loss goes on at the next mount. The folder
+  check reports `moved` and `left`; `DCIM` is no longer made.
+- **Guiding has no Start button, and an earlier calibration now guides every session.** After the update a calibration
+  made before becomes the eyepiece's and guides every light session by default (turn **Guide automatically** off to
+  prevent it). `POST /api/guide {"start":true}` answers 409 `auto`; `{"stop":true}` is a STOP. The guide source setting
+  is gone (the camera position decides).
+- **A mount STOP still does not end an imaging session** (Cancel does, and keeps the frames). It ends Centre on target, a
+  nudge and guiding.
+- **Captures and dark runs carry the phone's time** like sessions; without it the Link's SNTP clock names them.
+- **Every plate solve takes the Link's SNTP date when the phone sent no time** (it used the build date: precession off
+  by up to about 50″ a year since the build).
+- **A damaged `stars.bin` fails the solve with `catalog`** (band table and tile ranges checked) instead of reading on.
+  The solver and the star chart share one tile reader.
+- **The dark frames list is the Frame presets list**, one list for the session picker and Create dark frames; it and the
+  guide settings moved from the Camera page to Settings > Camera.
+- `POST /api/cam/stack {"dir"}` and `POST /api/files {"session"}` take the run folder.
+- Optics refuse a pixel scale or camera position change during an imaging session, a solve or a guide calibration (no
+  longer while guiding).
+- Adjust > Align > Camera and focus settings: **Focus range (steps)** and **Focus step** (were Range and Step).
+- Tab bar: Status, Point, Adjust, Camera, Images, Settings.
+- Wiki screenshots re-taken for this round and named in page order (`web-NN-<page>-MM-<screen>.png` in tab bar order,
+  `lcd-NN-<group>-MM-<screen>.png` in menu order); the gate fails on a broken wiki image link or an image no page shows.
+
+### Fixed
+
+- The help "?" on a checkbox row took the whole row as its touch area (532x64 px measured), so a tap on the text opened
+  the help instead of ticking the box. Fixed on every page.
+
+### Removed
+
+- `GET /api/sessions` (no page used it since Images replaced the Files page).
+- The **Files** page (Images replaces it; the `OAFE/BACKUP` and `OAFE/FIRMWARE` folders are listed in Settings > SD
+  card). From the Camera page: **Capture to SD** (the camera button), **Start guiding**, **Guide from**, the RAW frames
+  list, "All sessions and files on the card" and the **Advanced** box (the sensor controls moved into the view settings
+  sheet, the rest to Settings > Camera).
+
 ## [v0.20.0] - 2026-12-05
 
 Stable release of v0.20.0-beta.1: the same firmware and phone page, see that section. Update with Settings > Update >

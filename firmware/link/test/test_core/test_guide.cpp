@@ -209,39 +209,55 @@ TEST(GuideTest, PulseCommands)
     EXPECT_EQ(replyShape(":XU#", 4), Shape::Hash);
 }
 
-TEST(GuideTest, StopReasons)
+TEST(GuideTest, CommandClasses)
 {
-    const auto r = [](const char *c) {
-        const char *s = guideStopReason(c, std::strlen(c));
-        return std::string(s ? s : "-");
-    };
-    EXPECT_EQ(r(":Q#"), "stopped");
-    EXPECT_EQ(r(":Qe#"), "stopped");
-    EXPECT_EQ(r(":Qa#"), "stopped");
-    EXPECT_EQ(r(":MT0#"), "tracking");
-    EXPECT_EQ(r(":MS#"), "moved");
-    EXPECT_EQ(r(":hP#"), "moved");
-    EXPECT_EQ(r(":hF#"), "moved");
-    EXPECT_EQ(r(":Mn#"), "moved");
-    EXPECT_EQ(r(":XSM1#"), "moved");
-    EXPECT_EQ(r(":XSX0.5#"), "moved");
-    EXPECT_EQ(r(":MXr100#"), "moved");
-    EXPECT_EQ(r(":XLH#"), "-");  // the removed level run: the Drive answers "0#"
-    EXPECT_EQ(r(":MAZ+1.0#"), "moved");
-    EXPECT_EQ(r(":Mgw0100#"), "-");  // another guider's pulse
-    EXPECT_EQ(r(":MGn0100#"), "-");
-    EXPECT_EQ(r(":MT1#"), "-");
-    EXPECT_EQ(r(":F+#"), "-");
-    EXPECT_EQ(r(":FM100#"), "-");
-    EXPECT_EQ(r(":XCM0,5,1#"), "moved");  // v0.20 move by angle: RA, DEC, AZ, ALT end guiding
-    EXPECT_EQ(r(":XCM4,-60,3#"), "moved");
-    EXPECT_EQ(r(":XCM3,500,2#"), "-");  // Focus by micrometres: the focuser, as :F...
-    EXPECT_EQ(r(":XCI0#"), "-");
-    EXPECT_EQ(r(":XCR2+1#"), "moved");  // an AZ/ALT hold run starts
-    EXPECT_EQ(r(":XSQ2#"), "-");
-    EXPECT_EQ(r(":GX#"), "-");
-    EXPECT_EQ(r(":Sr12:00:00#"), "-");
-    EXPECT_EQ(r(":XSX0#"), "-");  // a zero speed only halts
+    // Every motion command class: stop (waits for tracking on again), pause (resumes after the settle), none.
+    const auto c = [](const char *s) { return guideCmdOf(s, std::strlen(s)); };
+    EXPECT_EQ(c(":Q#"), GuideCmd::Stop);
+    EXPECT_EQ(c(":Qq#"), GuideCmd::Stop);  // any other :Q spelling: conservative
+    EXPECT_EQ(c(":Qa#"), GuideCmd::Pause);  // the directional stops end a jog and leave tracking on (Drive quit handlers)
+    EXPECT_EQ(c(":Qe#"), GuideCmd::Pause);
+    EXPECT_EQ(c(":Qw#"), GuideCmd::Pause);
+    EXPECT_EQ(c(":Qn#"), GuideCmd::Pause);
+    EXPECT_EQ(c(":Qs#"), GuideCmd::Pause);
+    EXPECT_EQ(c(":MT0#"), GuideCmd::TrackOff);
+    EXPECT_EQ(c(":MT1#"), GuideCmd::TrackOn);
+    EXPECT_EQ(c(":hP#"), GuideCmd::Park);
+    EXPECT_EQ(c(":hF#"), GuideCmd::Home);
+    EXPECT_EQ(c(":MHRR#"), GuideCmd::Home);
+    EXPECT_EQ(c(":MHDU#"), GuideCmd::Home);
+    // Pause: GoTo, jogs, manual slew, step moves, move by angle, AZ/ALT, hold runs, drift alignment
+    for (const char *m : {":MS#", ":Mn#", ":Ms#", ":Me#", ":Mw#", ":XSM1#", ":XSX0.5#", ":XSY-1#", ":MXr100#",
+                          ":MXd-50#", ":MAZ+1.0#", ":MAL-0.5#", ":MAAH#", ":XCM0,5,1#", ":XCM4,-60,3#", ":XCR2+1#",
+                          ":XD#", ":MSe#"})
+        EXPECT_EQ(c(m), GuideCmd::Pause) << m;
+    // None: guide pulses, the focuser, reads, sets, the silent hold-run stop, a zero speed
+    for (const char *m : {":Mgw0100#", ":MGn0100#", ":F+#", ":FM100#", ":XCM3,500,2#", ":XCI0#", ":XSQ2#", ":GX#",
+                          ":Sr12:00:00#", ":XSX0#", ":XLH#", ":CM#", ":XU#", ":GR#"})
+        EXPECT_EQ(c(m), GuideCmd::None) << m;
+    EXPECT_STREQ(guideCmdError(GuideCmd::Stop), "stopped");
+    EXPECT_STREQ(guideCmdError(GuideCmd::TrackOff), "tracking");
+    EXPECT_STREQ(guideCmdError(GuideCmd::Pause), "moved");
+    EXPECT_STREQ(guideCmdError(GuideCmd::Park), "moved");
+    EXPECT_STREQ(guideCmdError(GuideCmd::Home), "moved");
+    EXPECT_EQ(guideCmdError(GuideCmd::None), nullptr);
+    EXPECT_EQ(guideCmdError(GuideCmd::TrackOn), nullptr);
+}
+
+TEST(GuideTest, MountFromXu)
+{
+    const auto m = [](const char *s) { return guideXuMount(s, std::strlen(s)); };
+    EXPECT_EQ(m("1,1,1,0,0,0,0,00000,11000,0,0,0#"), XuMount::Tracking);
+    EXPECT_EQ(m("0,1,1,0,0,0,0,00000,11000,0,0,0#"), XuMount::Idle);
+    EXPECT_EQ(m("2,1,1,1,0,0,0,00000,11110,1,45296,-163800#"), XuMount::Moving);
+    EXPECT_EQ(m("3,1#"), XuMount::Moving);
+    EXPECT_EQ(m("4,1#"), XuMount::Moving);
+    EXPECT_EQ(m("5,1#"), XuMount::Moving);
+    EXPECT_EQ(m("6,1#"), XuMount::Idle);
+    EXPECT_EQ(m("7,1#"), XuMount::Idle);
+    EXPECT_EQ(m("#"), XuMount::Unknown);
+    EXPECT_EQ(m(""), XuMount::Unknown);
+    EXPECT_EQ(guideXuMount(nullptr, 0), XuMount::Unknown);
 }
 
 TEST(GuideTest, MountTrackingFromXu)
@@ -310,7 +326,7 @@ TEST(GuideTest, FramesDuringOrBeforeAPulseDoNotCount)
 {
     Guider g;
     g.cal = calOf(0, 5, 5);
-    ASSERT_TRUE(g.start(GuideSource::Session));
+    ASSERT_TRUE(g.start(GuideSource::Loop));  // the loop: no origin (a session run measures from its first frame)
     // 4 px West: an East pulse of 0.7 * 0.9 * 800 = 504 ms (the first RA error blends with a zero memory).
     g.onFrame(GuideFrame{true, 4, 0, 10, 10, 0, 10000});
     GuidePulse p;
@@ -331,6 +347,10 @@ TEST(GuideTest, FramesDuringOrBeforeAPulseDoNotCount)
     EXPECT_EQ(g.historyCount(), 1);
     g.onFrame(GuideFrame{true, 1, 0, 10, 10, 20000, 30000});
     EXPECT_EQ(g.historyCount(), 2);
+    EXPECT_FLOAT_EQ(g.historyPeriodS(), 20.0f);  // the two counted frames ended at 10 s and 30 s
+    char body[2048];
+    ASSERT_TRUE(guideStatusJson(g, body, sizeof(body)));
+    EXPECT_NE(std::strstr(body, "\"period\":20.0,"), nullptr) << body;
     // A stale id changes nothing.
     g.sent(id, 40000);
     g.refused(id, "notracking");
@@ -443,6 +463,7 @@ TEST(GuideTest, StatusJsonFitsAFullHistory)
     char body[2048];
     ASSERT_TRUE(guideStatusJson(g, body, sizeof(body)));
     EXPECT_NE(std::strstr(body, "\"state\":\"idle\""), nullptr);
+    EXPECT_NE(std::strstr(body, "\"period\":0.0,"), nullptr);  // no samples yet
     EXPECT_NE(std::strstr(body, "\"last\":null"), nullptr);
     ASSERT_TRUE(g.start(GuideSource::Session));
     g.polarFix = true;  // the drift object at its longest too
@@ -1016,4 +1037,652 @@ TEST(GuideDrift, ParsePostAndStatus)
     EXPECT_NE(std::strstr(body, "\"polarFix\":false}"), nullptr) << body;
     EXPECT_NE(std::strstr(body, "\"drift\":{\"state\":\"off\",\"samples\":0,\"windowS\":0,"), nullptr) << body;
     EXPECT_NE(std::strstr(body, "\"used\":0.0,\"lastAlt\":0.00,"), nullptr) << body;
+}
+
+// ---------------------------------------------------------------- v0.21: frames before a start, the session origin
+TEST(GuideTest, FramesThatBeganBeforeTheStartDoNotCount)
+{
+    const GuideCal truth = calOf(0, 5, 5);
+    Guider g;
+    g.cal       = truth;
+    g.set.minPx = 0;
+    ASSERT_TRUE(g.start(GuideSource::Loop, 5000));
+    g.onFrame(GuideFrame{true, 20, 0, 10, 10, 4000, 6000});  // exposed across the start (during the settle)
+    EXPECT_FALSE(g.hasLast());
+    GuidePulse p;
+    uint32_t id;
+    EXPECT_FALSE(g.ask(p, id));
+    g.onFrame(GuideFrame{true, 2, 0, 10, 10, 5000, 7000});  // began at the start: counts
+    EXPECT_TRUE(g.hasLast());
+}
+
+TEST(GuideTest, SessionRunStartedAfterAMoveDoesNotPullBack)
+{
+    // The session's reference is frame 1; a nudge moved the field 30 px since. A run started then guides from where the
+    // field is now: no pulse back to the session's start.
+    const GuideCal truth = calOf(0, 5, 5);
+    Guider g;
+    g.cal       = truth;
+    g.set.minPx = 0;
+    ASSERT_TRUE(g.start(GuideSource::Session, 1000));
+    uint32_t t = 1000;
+    for (int i = 0; i < 5; ++i, t += 10000)
+    {
+        g.onFrame(GuideFrame{true, 30, -12, 10, 10, t, t + 10000});
+        GuidePulse p;
+        uint32_t id;
+        EXPECT_FALSE(g.ask(p, id)) << i;  // still: nothing to correct
+        EXPECT_EQ(g.state(), GuideState::Guiding);
+    }
+    // A real drift from there is corrected (the origin is only the first frame's offset).
+    g.onFrame(GuideFrame{true, 34, -12, 10, 10, t, t + 10000});
+    GuidePulse p;
+    uint32_t id;
+    ASSERT_TRUE(g.ask(p, id));
+    EXPECT_LT(p.raMs, 0);  // the star went +x (the West direction): an East pulse brings it back
+    // The loop source keeps its own rule (the loop re-references at each start): no origin there.
+    Guider l;
+    l.cal       = truth;
+    l.set.minPx = 0;
+    ASSERT_TRUE(l.start(GuideSource::Loop));
+    l.onFrame(GuideFrame{true, 4, 0, 10, 10, 0, 1000});
+    EXPECT_TRUE(l.ask(p, id));
+}
+
+// ---------------------------------------------------------------- v0.21: one calibration per camera position
+TEST(GuidePos, RescaleAtUseAndTheTooFarRule)
+{
+    GuidePosCal p{calOf(30, 10, 8), 1.5f, 1765000000};
+    p.cal.backlashMs = 400;
+    // 1.8"/px: each pixel covers more sky, so the star moves fewer pixels per ms: rates x 1.5 / 1.8.
+    GuideCal c = guideCalAt(p, 1.8);
+    ASSERT_TRUE(c.valid);
+    EXPECT_NEAR(guideRateRa(c), 10 * 1.5 / 1.8, 1e-4);
+    EXPECT_NEAR(guideRateDec(c), 8 * 1.5 / 1.8, 1e-4);
+    EXPECT_NEAR(guideAngle(c), 30, 1e-3);
+    EXPECT_FLOAT_EQ(c.backlashMs, 400);
+    c = guideCalAt(p, 1.2);  // finer: more pixels per ms
+    EXPECT_NEAR(guideRateRa(c), 10 * 1.5 / 1.2, 1e-4);
+    c = guideCalAt(p, 1.5);
+    EXPECT_NEAR(c.raX, p.cal.raX, 1e-9);
+    // 30 % or more apart (the solve's offer rule): missing, a new calibration is needed.
+    EXPECT_FALSE(guideCalAt(p, 1.5 * 1.3).valid);
+    EXPECT_FALSE(guideCalAt(p, 1.5 * 0.7).valid);
+    EXPECT_FALSE(guideCalAt(p, 7.9).valid);
+    EXPECT_TRUE(guideCalAt(p, 1.5 * 1.29).valid);
+    // A scale not known (made with no optics, or none now): as stored.
+    c = guideCalAt(p, 0);
+    ASSERT_TRUE(c.valid);
+    EXPECT_NEAR(c.raX, p.cal.raX, 1e-9);
+    GuidePosCal u = p;
+    u.scale       = 0;
+    EXPECT_NEAR(guideCalAt(u, 3.0).raX, p.cal.raX, 1e-9);
+    // None: none.
+    EXPECT_FALSE(guideCalAt(GuidePosCal{}, 1.5).valid);
+}
+
+TEST(GuidePos, StoreMigratesTheSingleCalibrationToTheEyepiece)
+{
+    GuideStoreV1 v{};
+    v.magic       = kGuideStoreV1;
+    v.cal         = calOf(12, 3.1f, 2.9f);
+    v.cal.backlashMs = 250;
+    v.set.aggrRa  = 0.4f;
+    v.set.maxMs   = 1500;
+    v.set.decMode = DecMode::North;
+    GuideStore s{};
+    ASSERT_EQ(guideStoreLoad(&v, sizeof(v), 1.45, s), GuideLoad::Migrated);
+    EXPECT_EQ(s.magic, kGuideStoreV2);
+    const GuideCal &m = s.pos[kGuidePosEyepiece].cal;
+    EXPECT_TRUE(m.valid);
+    EXPECT_FLOAT_EQ(m.raX, v.cal.raX);
+    EXPECT_FLOAT_EQ(m.raY, v.cal.raY);
+    EXPECT_FLOAT_EQ(m.decX, v.cal.decX);
+    EXPECT_FLOAT_EQ(m.decY, v.cal.decY);
+    EXPECT_FLOAT_EQ(m.backlashMs, 250);
+    EXPECT_FLOAT_EQ(s.pos[kGuidePosEyepiece].scale, 1.45f);  // the optics at the upgrade's boot: still usable there
+    EXPECT_EQ(s.pos[kGuidePosEyepiece].utc, 0u);
+    EXPECT_TRUE(guideCalAt(s.pos[kGuidePosEyepiece], 1.45).valid);
+    EXPECT_FALSE(s.pos[kGuidePosFinder].cal.valid);
+    EXPECT_FLOAT_EQ(s.set.aggrRa, 0.4f);
+    EXPECT_EQ(s.set.maxMs, 1500);
+    EXPECT_EQ(s.set.decMode, DecMode::North);
+    EXPECT_TRUE(s.prefs.autoOn);
+    EXPECT_TRUE(s.prefs.centreGoto);
+    EXPECT_EQ(s.prefs.settleS, cfg::kGuideAutoSettleS);
+    // No calibration in the old record: no scale either.
+    v.cal = GuideCal{};
+    ASSERT_EQ(guideStoreLoad(&v, sizeof(v), 1.45, s), GuideLoad::Migrated);
+    EXPECT_FALSE(s.pos[kGuidePosEyepiece].cal.valid);
+    EXPECT_FLOAT_EQ(s.pos[kGuidePosEyepiece].scale, 0);
+}
+
+TEST(GuidePos, StoreCurrentAndBroken)
+{
+    GuideStore w{};
+    w.pos[kGuidePosFinder] = GuidePosCal{calOf(80, 0.6f, 0.55f), 7.8f, 1765000000};
+    w.prefs.settleS        = 9;
+    w.prefs.autoOn         = false;
+    GuideStore r{};
+    ASSERT_EQ(guideStoreLoad(&w, sizeof(w), 1.0, r), GuideLoad::Current);
+    EXPECT_EQ(std::memcmp(&r, &w, sizeof(r)), 0);
+    // Prefs out of range: their defaults, the calibrations kept.
+    w.prefs.settleS = 0;
+    ASSERT_EQ(guideStoreLoad(&w, sizeof(w), 1.0, r), GuideLoad::Current);
+    EXPECT_EQ(r.prefs.settleS, cfg::kGuideAutoSettleS);
+    EXPECT_TRUE(r.prefs.autoOn);
+    EXPECT_TRUE(r.pos[kGuidePosFinder].cal.valid);
+    // Wrong size or magic: nothing, the defaults.
+    EXPECT_EQ(guideStoreLoad(&w, sizeof(w) - 1, 1.0, r), GuideLoad::None);
+    EXPECT_EQ(r.magic, kGuideStoreV2);
+    EXPECT_FALSE(r.pos[kGuidePosFinder].cal.valid);
+    EXPECT_EQ(r.prefs.settleS, cfg::kGuideAutoSettleS);
+    EXPECT_FLOAT_EQ(r.set.aggrRa, cfg::kGuideAggrRa);
+    w.magic = 0x12345678;
+    EXPECT_EQ(guideStoreLoad(&w, sizeof(w), 1.0, r), GuideLoad::None);
+    GuideStoreV1 v{};
+    v.magic = kGuideStoreV2;  // a V2 magic on a V1 size
+    EXPECT_EQ(guideStoreLoad(&v, sizeof(v), 1.0, r), GuideLoad::None);
+    EXPECT_EQ(guideStoreLoad(nullptr, 0, 1.0, r), GuideLoad::None);
+    EXPECT_TRUE(guidePrefsValid(GuidePrefs{}));
+}
+
+// ---------------------------------------------------------------- v0.21: automatic guiding (GuideAuto)
+namespace
+{
+constexpr uint32_t kSettle = 5000;
+
+GuideAutoIn eyepieceIn()
+{
+    GuideAutoIn in{};
+    in.on      = true;
+    in.camera  = true;
+    in.cal     = true;
+    in.session = true;
+    return in;
+}
+
+// A supervisor that already guides: the mount tracked at 100 ms and the settle time passed.
+GuideAuto guidingAuto(const GuideAutoIn &in, uint32_t &t)
+{
+    GuideAuto a;
+    a.mount(XuMount::Tracking, 100, 150, false);
+    t = 150 + kSettle;
+    EXPECT_TRUE(a.decide(in, t, kSettle));
+    EXPECT_EQ(a.state(), GuideAutoState::Guiding);
+    return a;
+}
+
+std::string said(const GuideAuto &a)
+{
+    const std::string r = a.reason();
+    return std::string(guideAutoName(a.state())) + (r.empty() ? "" : ":" + r);
+}
+}  // namespace
+
+TEST(GuideAuto, BootWaitsForTheMountThenSettles)
+{
+    GuideAuto a;
+    const GuideAutoIn in = eyepieceIn();
+    EXPECT_FALSE(a.decide(in, 0, kSettle));
+    EXPECT_EQ(said(a), "waiting:nomount");
+    a.mount(XuMount::Tracking, 100, 150, false);
+    EXPECT_FALSE(a.decide(in, 150, kSettle));
+    EXPECT_EQ(said(a), "paused:settling");
+    EXPECT_FALSE(a.decide(in, 150 + kSettle - 1, kSettle));
+    EXPECT_TRUE(a.decide(in, 150 + kSettle, kSettle));
+    EXPECT_EQ(said(a), "guiding");
+}
+
+TEST(GuideAuto, MovePausesThenSettlesThenResumes)
+{
+    const GuideAutoIn in = eyepieceIn();
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    a.command(GuideCmd::Pause, 10000);  // a GoTo
+    EXPECT_FALSE(a.decide(in, 10000, kSettle));
+    EXPECT_EQ(said(a), "paused:moving");
+    a.mount(XuMount::Tracking, 9990, 10100, false);  // the poll in flight at the GoTo: still says Tracking
+    EXPECT_FALSE(a.decide(in, 10100, kSettle));
+    EXPECT_EQ(said(a), "paused:moving");
+    a.mount(XuMount::Tracking, 10000, 10200, false);  // sent in the same ms: does not count either
+    EXPECT_EQ(a.decide(in, 10200, kSettle), false);
+    a.mount(XuMount::Moving, 11000, 11100, false);
+    EXPECT_FALSE(a.decide(in, 11100, kSettle));
+    EXPECT_EQ(said(a), "paused:moving");
+    a.mount(XuMount::Tracking, 30000, 30100, false);  // arrived, tracking
+    EXPECT_FALSE(a.decide(in, 30100, kSettle));
+    EXPECT_EQ(said(a), "paused:settling");
+    EXPECT_FALSE(a.decide(in, 30100 + kSettle - 1, kSettle));
+    EXPECT_TRUE(a.decide(in, 30100 + kSettle, kSettle));
+    EXPECT_EQ(said(a), "guiding");
+}
+
+TEST(GuideAuto, AMoveWhileSettlingStartsItAgain)
+{
+    const GuideAutoIn in = eyepieceIn();
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    a.command(GuideCmd::Pause, 10000);
+    a.mount(XuMount::Tracking, 11000, 11100, false);
+    EXPECT_FALSE(a.decide(in, 12000, kSettle));
+    EXPECT_EQ(said(a), "paused:settling");
+    a.command(GuideCmd::Pause, 13000);  // a nudge (hold to repeat)
+    EXPECT_FALSE(a.decide(in, 11100 + kSettle, kSettle));
+    EXPECT_EQ(said(a), "paused:moving");
+    a.mount(XuMount::Tracking, 14000, 14100, false);
+    EXPECT_FALSE(a.decide(in, 14100 + kSettle - 1, kSettle));
+    EXPECT_TRUE(a.decide(in, 14100 + kSettle, kSettle));
+    // An :XU# that shows a move while settling: the same.
+    a.command(GuideCmd::Pause, 20000);
+    a.mount(XuMount::Tracking, 21000, 21100, false);
+    a.mount(XuMount::Moving, 22000, 22100, false);
+    EXPECT_FALSE(a.decide(in, 21100 + kSettle, kSettle));
+    EXPECT_EQ(said(a), "paused:moving");
+}
+
+TEST(GuideAuto, TheLcdsMovesShowOnlyInXu)
+{
+    const GuideAutoIn in = eyepieceIn();
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    a.mount(XuMount::Moving, 10000, 10100, false);  // an LCD GoTo or Adjust step
+    EXPECT_FALSE(a.decide(in, 10100, kSettle));
+    EXPECT_EQ(said(a), "paused:moving");
+    a.mount(XuMount::Tracking, 11000, 11100, false);
+    EXPECT_FALSE(a.decide(in, 11100, kSettle));
+    EXPECT_EQ(said(a), "paused:settling");
+    EXPECT_TRUE(a.decide(in, 11100 + kSettle, kSettle));
+}
+
+TEST(GuideAuto, StopWaitsUntilTrackingIsOnAgain)
+{
+    const GuideAutoIn in = eyepieceIn();
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    a.command(GuideCmd::Stop, 10000);
+    EXPECT_FALSE(a.decide(in, 10000, kSettle));
+    EXPECT_EQ(said(a), "waiting:stop");
+    a.mount(XuMount::Tracking, 11000, 11100, false);  // a STOP that left tracking on: it still waits
+    EXPECT_FALSE(a.decide(in, 11100 + 10 * kSettle, kSettle));
+    EXPECT_EQ(said(a), "waiting:stop");
+    a.mount(XuMount::Idle, 60000, 60100, false);  // :Q# stopped tracking
+    EXPECT_FALSE(a.decide(in, 60100, kSettle));
+    EXPECT_EQ(said(a), "waiting:stop");
+    a.mount(XuMount::Tracking, 90000, 90100, false);  // tracking on again (the phone, the LCD)
+    EXPECT_FALSE(a.decide(in, 90100, kSettle));
+    EXPECT_EQ(said(a), "paused:settling");
+    EXPECT_FALSE(a.decide(in, 90100 + kSettle - 1, kSettle));
+    EXPECT_TRUE(a.decide(in, 90100 + kSettle, kSettle));
+}
+
+TEST(GuideAuto, ClientTrackingOnEndsAStopWait)
+{
+    const GuideAutoIn in = eyepieceIn();
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    a.command(GuideCmd::Stop, 10000);
+    a.command(GuideCmd::TrackOn, 12000);  // :MT1#
+    a.mount(XuMount::Tracking, 11000, 12100, false);  // its poll went out before the :MT1#: not yet
+    EXPECT_FALSE(a.decide(in, 12100, kSettle));
+    EXPECT_EQ(said(a), "waiting:stop");
+    a.mount(XuMount::Tracking, 13000, 13100, false);
+    EXPECT_FALSE(a.decide(in, 13100, kSettle));
+    EXPECT_EQ(said(a), "paused:settling");
+    EXPECT_TRUE(a.decide(in, 13100 + kSettle, kSettle));
+    // A :MT1# with nothing to end changes nothing.
+    a.command(GuideCmd::TrackOn, 20000);
+    EXPECT_TRUE(a.decide(in, 20000, kSettle));
+}
+
+TEST(GuideAuto, ParkHomeAndTrackingOffAreStops)
+{
+    const GuideAutoIn in = eyepieceIn();
+    for (const auto &c : {std::make_pair(GuideCmd::TrackOff, "waiting:tracking-off"), std::make_pair(GuideCmd::Park, "waiting:park"),
+                          std::make_pair(GuideCmd::Home, "waiting:home")})
+    {
+        uint32_t t;
+        GuideAuto a = guidingAuto(in, t);
+        a.command(c.first, 10000);
+        EXPECT_FALSE(a.decide(in, 10000, kSettle));
+        EXPECT_EQ(said(a), c.second);
+        a.mount(XuMount::Moving, 11000, 11100, false);  // going home: not tracking
+        EXPECT_FALSE(a.decide(in, 11100, kSettle));
+        EXPECT_EQ(said(a), c.second);
+        a.mount(XuMount::Tracking, 40000, 40100, false);  // the Drive tracks again on arrival
+        EXPECT_FALSE(a.decide(in, 40100, kSettle));
+        EXPECT_EQ(said(a), "paused:settling");
+        EXPECT_TRUE(a.decide(in, 40100 + kSettle, kSettle));
+    }
+    // A move while waiting does not end the wait.
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    a.command(GuideCmd::TrackOff, 10000);
+    a.command(GuideCmd::Pause, 11000);
+    EXPECT_FALSE(a.decide(in, 11000, kSettle));
+    EXPECT_EQ(said(a), "waiting:tracking-off");
+}
+
+TEST(GuideAuto, TheLcdsStopAndALostReply)
+{
+    const GuideAutoIn in = eyepieceIn();
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    a.mount(XuMount::Idle, 10000, 10100, false);  // the LCD's STOP: tracking off
+    EXPECT_FALSE(a.decide(in, 10100, kSettle));
+    EXPECT_EQ(said(a), "waiting:tracking-off");
+    a.mount(XuMount::Tracking, 20000, 20100, false);
+    EXPECT_FALSE(a.decide(in, 20100, kSettle));
+    EXPECT_EQ(said(a), "paused:settling");
+    EXPECT_TRUE(a.decide(in, 20100 + kSettle, kSettle));
+    a.mount(XuMount::Unknown, 30000, 33000, false);  // no reply: nothing known
+    EXPECT_FALSE(a.decide(in, 33000, kSettle));
+    EXPECT_EQ(said(a), "waiting:nomount");
+    a.mount(XuMount::Tracking, 34000, 34100, false);
+    EXPECT_FALSE(a.decide(in, 34100, kSettle));
+    EXPECT_TRUE(a.decide(in, 34100 + kSettle, kSettle));
+}
+
+TEST(GuideAuto, OwnPolarNudgeIsNotAMove)
+{
+    const GuideAutoIn in = eyepieceIn();
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    a.mount(XuMount::Moving, 10000, 10100, true);  // ALT/AZ jogging for the nudge
+    EXPECT_TRUE(a.decide(in, 10100, kSettle));
+    EXPECT_EQ(said(a), "guiding");
+    a.mount(XuMount::Idle, 11000, 11100, true);  // but tracking off during it is a real stop
+    EXPECT_FALSE(a.decide(in, 11100, kSettle));
+    EXPECT_EQ(said(a), "waiting:tracking-off");
+}
+
+TEST(GuideAuto, NeedsThePositionsCalibration)
+{
+    GuideAutoIn in = eyepieceIn();
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    in.cal = false;
+    EXPECT_FALSE(a.decide(in, t, kSettle));
+    EXPECT_EQ(said(a), "nocal");
+    in.calStale = true;
+    EXPECT_FALSE(a.decide(in, t, kSettle));
+    EXPECT_EQ(said(a), "nocal:scale");
+    in.cal      = true;
+    in.calStale = false;
+    EXPECT_TRUE(a.decide(in, t, kSettle));
+}
+
+TEST(GuideAuto, EyepieceGuidesDuringSessionsOnly)
+{
+    GuideAutoIn in = eyepieceIn();
+    in.session     = false;
+    uint32_t t;
+    GuideAuto a;
+    a.mount(XuMount::Tracking, 100, 150, false);
+    t = 150 + kSettle;
+    EXPECT_FALSE(a.decide(in, t, kSettle));
+    EXPECT_EQ(said(a), "nosession");
+    in.session = true;  // a session starts
+    EXPECT_TRUE(a.decide(in, t + 1, kSettle));
+    in.session = false;  // it ends
+    EXPECT_FALSE(a.decide(in, t + 2, kSettle));
+    EXPECT_EQ(said(a), "nosession");
+}
+
+TEST(GuideAuto, FinderGuidesWhenTrackingAndYieldsToLive)
+{
+    GuideAutoIn in = eyepieceIn();
+    in.finder      = true;
+    in.session     = false;  // no session needed at the finder
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    in.live = true;
+    EXPECT_FALSE(a.decide(in, t + 1, kSettle));
+    EXPECT_EQ(said(a), "live");
+    in.live = false;  // Live ended: the loop comes back after the settle time
+    EXPECT_FALSE(a.decide(in, t + 2, kSettle));
+    EXPECT_EQ(said(a), "paused:settling");
+    EXPECT_FALSE(a.decide(in, t + 2 + kSettle - 1, kSettle));
+    EXPECT_TRUE(a.decide(in, t + 2 + kSettle, kSettle));
+}
+
+TEST(GuideAuto, ACameraJobPreemptsThenSettles)
+{
+    // A solve, capture, autofocus or update at the finder: paused:busy while it runs, then the settle time.
+    GuideAutoIn in = eyepieceIn();
+    in.finder      = true;
+    in.session     = false;
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    in.busy = true;
+    EXPECT_FALSE(a.decide(in, t + 1, kSettle));
+    EXPECT_EQ(said(a), "paused:busy");
+    EXPECT_FALSE(a.decide(in, t + 60000, kSettle));
+    in.busy = false;  // the job ended
+    EXPECT_FALSE(a.decide(in, t + 60001, kSettle));
+    EXPECT_EQ(said(a), "paused:settling");
+    EXPECT_FALSE(a.decide(in, t + 60001 + kSettle - 1, kSettle));
+    EXPECT_TRUE(a.decide(in, t + 60001 + kSettle, kSettle));
+    // A job that moved the mount (a solve's RA turn) shows as a move, and the settle runs from its end.
+    in.busy = true;
+    EXPECT_FALSE(a.decide(in, t + 70000, kSettle));
+    a.mount(XuMount::Moving, t + 71000, t + 71100, false);
+    EXPECT_FALSE(a.decide(in, t + 71100, kSettle));
+    EXPECT_EQ(said(a), "paused:moving");
+    a.mount(XuMount::Tracking, t + 80000, t + 80100, false);
+    EXPECT_FALSE(a.decide(in, t + 80100 + kSettle, kSettle));
+    EXPECT_EQ(said(a), "paused:busy");  // settled, but the job still runs
+    in.busy = false;
+    EXPECT_FALSE(a.decide(in, t + 90000, kSettle));
+    EXPECT_TRUE(a.decide(in, t + 90000 + kSettle, kSettle));
+}
+
+TEST(GuideAuto, NeverResumesAfterAJobWhileNotTracking)
+{
+    GuideAutoIn in = eyepieceIn();
+    in.finder      = true;
+    in.session     = false;
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    in.busy = true;
+    EXPECT_FALSE(a.decide(in, t + 1, kSettle));
+    a.mount(XuMount::Idle, t + 2000, t + 2100, false);  // tracking went off during the job
+    in.busy = false;
+    for (uint32_t k = 0; k < 10; ++k)
+    {
+        EXPECT_FALSE(a.decide(in, t + 3000 + k * kSettle, kSettle));
+        EXPECT_EQ(said(a), "waiting:tracking-off");
+    }
+    a.mount(XuMount::Tracking, t + 100000, t + 100100, false);
+    EXPECT_FALSE(a.decide(in, t + 100100, kSettle));
+    EXPECT_TRUE(a.decide(in, t + 100100 + kSettle, kSettle));
+    // Live ending while not tracking: the same.
+    in.live = true;
+    EXPECT_FALSE(a.decide(in, t + 200000, kSettle));
+    a.mount(XuMount::Idle, t + 201000, t + 201100, false);
+    in.live = false;
+    EXPECT_FALSE(a.decide(in, t + 300000, kSettle));
+    EXPECT_EQ(said(a), "waiting:tracking-off");
+}
+
+TEST(GuideAuto, SettingOffNeverGuides)
+{
+    GuideAutoIn in = eyepieceIn();
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    in.on = false;
+    EXPECT_FALSE(a.decide(in, t + 1, kSettle));
+    EXPECT_EQ(said(a), "off");
+    a.command(GuideCmd::Stop, t + 2);
+    EXPECT_FALSE(a.decide(in, t + 3, kSettle));
+    EXPECT_EQ(said(a), "off");  // off wins over every other reason
+    in.on = true;
+    EXPECT_FALSE(a.decide(in, t + 4, kSettle));
+    EXPECT_EQ(said(a), "waiting:stop");
+}
+
+TEST(GuideAuto, PrecedenceOfTheOtherReasons)
+{
+    GuideAutoIn in = eyepieceIn();
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    in.calibrating = true;
+    EXPECT_FALSE(a.decide(in, t, kSettle));
+    EXPECT_EQ(said(a), "calibrating");
+    in.calibrating = false;
+    in.camera      = false;
+    in.cal         = false;
+    EXPECT_FALSE(a.decide(in, t, kSettle));
+    EXPECT_EQ(said(a), "nocamera");
+    in.camera = true;
+    EXPECT_FALSE(a.decide(in, t, kSettle));
+    EXPECT_EQ(said(a), "nocal");
+    in.cal = true;
+    a.command(GuideCmd::Pause, t + 1);
+    in.session = false;
+    EXPECT_FALSE(a.decide(in, t + 1, kSettle));
+    EXPECT_EQ(said(a), "paused:moving");  // a move shows over "no session"
+}
+
+TEST(GuideAuto, AFailedRunWaitsForTheNextInterruption)
+{
+    GuideAutoIn in = eyepieceIn();
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    a.failed("lost");
+    EXPECT_FALSE(a.decide(in, t + 1, kSettle));
+    EXPECT_EQ(said(a), "failed:lost");
+    EXPECT_FALSE(a.decide(in, t + 100000, kSettle));  // never restarted by itself
+    a.command(GuideCmd::Pause, t + 100001);
+    EXPECT_FALSE(a.decide(in, t + 100001, kSettle));
+    EXPECT_EQ(said(a), "paused:moving");
+    a.mount(XuMount::Tracking, t + 101000, t + 101100, false);
+    EXPECT_TRUE(a.decide(in, t + 101100 + kSettle, kSettle));
+    // The session's end clears it too.
+    a.failed("nostar");
+    EXPECT_FALSE(a.decide(in, t + 200000, kSettle));
+    in.session = false;
+    EXPECT_FALSE(a.decide(in, t + 200001, kSettle));
+    in.session = true;
+    EXPECT_TRUE(a.decide(in, t + 200002, kSettle));
+}
+
+// ---------------------------------------------------------------- v0.21: API
+TEST(GuidePos, ParsePostPrefsAndCalibrationTime)
+{
+    const auto p = [](const char *b) { return parseGuidePost(b, std::strlen(b)); };
+    GuideRequest r = p("{\"auto\":false,\"settle\":8,\"centreGoto\":false,\"exp\":3.5,\"gain\":8}");
+    ASSERT_EQ(r.op, GuideOp::Set);
+    GuidePrefs pr{};
+    guideApplyPrefs(r, pr);
+    EXPECT_FALSE(pr.autoOn);
+    EXPECT_EQ(pr.settleS, 8);
+    EXPECT_FALSE(pr.centreGoto);
+    EXPECT_FLOAT_EQ(pr.loopExp, 3.5f);
+    EXPECT_EQ(pr.loopGain, 8);
+    EXPECT_TRUE(guidePrefsValid(pr));
+    r = p("{\"settle\":2}");
+    ASSERT_EQ(r.op, GuideOp::Set);
+    GuidePrefs q{};
+    guideApplyPrefs(r, q);
+    EXPECT_EQ(q.settleS, 2);
+    EXPECT_TRUE(q.autoOn);  // untouched
+    GuideSettings s{};
+    guideApply(r, s);  // prefs only: the guide settings stay
+    EXPECT_FLOAT_EQ(s.aggrRa, cfg::kGuideAggrRa);
+    r = p("{\"calibrate\":true,\"time\":\"20261206T213000Z\"}");
+    ASSERT_EQ(r.op, GuideOp::Calibrate);
+    EXPECT_EQ(r.utc, 1796592600u);
+    EXPECT_EQ(p("{\"calibrate\":true}").utc, 0u);
+    for (const char *bad : {"{\"settle\":1}", "{\"settle\":121}", "{\"settle\":2.5}", "{\"auto\":1}",
+                            "{\"centreGoto\":\"yes\"}", "{\"exp\":0.05}", "{\"gain\":17}", "{\"source\":\"loop\"}",
+                            "{\"calibrate\":true,\"time\":\"20191231T235959Z\"}", "{\"calibrate\":true,\"time\":\"x\"}",
+                            "{\"time\":\"20261206T213000Z\"}", "{\"stop\":true,\"auto\":true}",
+                            "{\"start\":true,\"time\":\"20261206T213000Z\"}"})
+        EXPECT_EQ(p(bad).op, GuideOp::Bad) << bad;
+}
+
+TEST(GuidePos, StatusJsonWithTheAutomaticState)
+{
+    Guider g;
+    g.cal = calOf(10, 5.4f, 5.4f);
+    GuideInfo info{};
+    info.state            = GuideAutoState::Paused;
+    info.reason           = "settling";
+    info.finder           = true;
+    info.cal[kGuidePosEyepiece] = GuidePosCal{calOf(12, 3, 3), 1.452f, 1796592600};
+    info.cal[kGuidePosFinder]   = GuidePosCal{};
+    info.prefs.settleS    = 7;
+    char body[2048];
+    ASSERT_TRUE(guideStatusJson(g, body, sizeof(body), &info)) << body;
+    const std::string j = body;
+    EXPECT_NE(j.find("\"auto\":{\"state\":\"paused\",\"reason\":\"settling\"},\"position\":\"finder\","
+                     "\"cals\":{\"eyepiece\":{\"present\":true,\"date\":\"2026-12-06T21:30:00Z\",\"scale\":1.452},"
+                     "\"finder\":{\"present\":false,\"date\":\"\",\"scale\":0.000}}"),
+              std::string::npos)
+        << j;
+    EXPECT_NE(j.find("\"polarFix\":false,\"exp\":2.0,\"gain\":16,\"auto\":true,\"settle\":7,\"centreGoto\":true}"),
+              std::string::npos)
+        << j;
+    EXPECT_NE(j.find("\"state\":\"idle\""), std::string::npos) << j;  // the old page's keys stay
+    EXPECT_NE(j.find("\"calibrated\":true"), std::string::npos) << j;
+    // Without info: as before.
+    ASSERT_TRUE(guideStatusJson(g, body, sizeof(body)));
+    EXPECT_EQ(std::string(body).find("\"auto\":{"), std::string::npos);
+    EXPECT_EQ(std::string(body).find("\"cals\""), std::string::npos);
+}
+
+TEST(GuidePos, StatusJsonFitsAFullHistoryWithTheAutomaticState)
+{
+    const GuideCal truth = calOf(10, 5.4f, 5.4f);
+    Sim s{truth.raX, truth.raY, truth.decX, truth.decY};
+    s.driftX = -2;
+    s.driftY = 1.5f;
+    Guider g;
+    g.cal       = truth;
+    g.set.minPx = 0;
+    g.set.aggrRa = g.set.aggrDec = 0.123f;
+    g.set.minPx = 9.99f;
+    g.set.minPx = 0;
+    ASSERT_TRUE(g.start(GuideSource::Session));
+    g.polarFix = true;
+    run(g, s, 0, 200, 2000);
+    ASSERT_EQ(g.historyCount(), cfg::kGuideHistory);
+    GuideInfo info{};
+    info.state  = GuideAutoState::Waiting;
+    info.reason = "tracking-off";
+    for (auto &c : info.cal)
+        c = GuidePosCal{calOf(-179.9f, 99.99f, 99.99f), 999.999f, 4000000000u};
+    info.prefs.loopExp = 9.9f;
+    info.prefs.settleS = 120;
+    char body[2048];  // hw/Guide's GET buffer; the push frame (cfg::kWsPushBytes) holds it with its header
+    ASSERT_TRUE(guideStatusJson(g, body, sizeof(body), &info)) << body;
+    std::printf("guide status, full history and the automatic state: %zu bytes of %zu\n", std::strlen(body), sizeof(body));
+}
+
+TEST(GuideAuto, TheLoopYieldsToAJobOrLiveEvenWhilePaused)
+{
+    // After a GoTo the state is paused (moving or settling), which outranks busy and live: the loop must still give the
+    // camera to a solve, capture, autofocus or live view at once.
+    GuideAutoIn in = eyepieceIn();
+    in.finder      = true;
+    in.session     = false;
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    EXPECT_TRUE(guideKeepLoop(true, true, false, false, a.state()));
+    a.command(GuideCmd::Pause, t + 1);
+    in.busy = true;
+    EXPECT_FALSE(a.decide(in, t + 1, kSettle));
+    EXPECT_EQ(said(a), "paused:moving");
+    EXPECT_FALSE(guideKeepLoop(true, true, in.busy, false, a.state()));
+    in.busy = false;
+    EXPECT_FALSE(a.decide(in, t + 2, kSettle));
+    EXPECT_TRUE(guideKeepLoop(true, true, false, false, a.state()));  // paused alone: keep exposing
+    EXPECT_FALSE(guideKeepLoop(true, true, false, true, a.state()));   // live wants it
+    // Never at the eyepiece, without a loop, or waiting / off / live / busy states.
+    EXPECT_FALSE(guideKeepLoop(true, false, false, false, GuideAutoState::Guiding));
+    EXPECT_FALSE(guideKeepLoop(false, true, false, false, GuideAutoState::Guiding));
+    for (GuideAutoState s : {GuideAutoState::Waiting, GuideAutoState::Off, GuideAutoState::Live, GuideAutoState::Busy,
+                             GuideAutoState::Failed, GuideAutoState::NoCal, GuideAutoState::Calibrating})
+        EXPECT_FALSE(guideKeepLoop(true, true, false, false, s));
 }

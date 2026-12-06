@@ -79,6 +79,8 @@ struct Stretch
     float m;   // midtone balance, 0..1 (0.5 = linear)
 };
 Stretch stackStretchFor(const uint16_t *rgb, size_t pixels);
+// The same from a 4096-bin histogram of the luminance (ADU * 256) >> 4, over `pixels` values (the Frame loop's preview).
+Stretch stackStretchHist(const uint32_t *hist, size_t pixels);
 void stackApplyStretch(const uint16_t *rgb, size_t pixels, const Stretch &s, uint8_t *rgb8);
 // The same stretch as a table over every ADU * 256 value (65536 entries): lut[v] == stackApplyStretch of v.
 void stackStretchLut(const Stretch &s, uint8_t *lut);

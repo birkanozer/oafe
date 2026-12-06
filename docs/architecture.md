@@ -393,15 +393,39 @@ share (below):
   may take a while on a big card. FatFs here has no exFAT, so a new card over 32 GB shows `"error":"unformatted"`
   (after 3 failed mounts in a row) until it is formatted.
   - *Folder check at every mount* (boot, card inserted, after a format; `core/SdCheck`, the SD task before the card is
-    published as mounted, so nothing else touches it yet). Expected tree `/OAFE`, `/OAFE/RAW`, `/OAFE/STACK`, `/OAFE/DARK`,
-    `/OAFE/CATALOG`, `/DCIM`: a missing folder is made; a file where a folder belongs is renamed `<name>.bad-<n>` and the
-    folder made; leftover `*.part` files (the catalog's) in those folders are removed (at mount no writer can hold one,
-    and the Link has no clock to compare dates); a catalog swap cut by a power loss is finished or undone
-    (`stars.bin.old`); a session folder in `/OAFE/RAW` without `/OAFE/STACK/<id>_stack.jpg` or `.fits` is listed, never
-    removed. RAW frames, stacks, darks and DCIM photos are never deleted or renamed. The result goes to
-    `/OAFE/boot-check.txt` and into `GET /api/sd` as `"check":{"state":"ok|repaired|errors","created","renamed",
-    "removed","restored","unstacked","errors","sessions":[...]}`. A card that answers but does not mount is never
-    formatted on its own: `"check":{"state":"unreadable"}` and the page offers the Format (with its confirm).
+    published as mounted, so nothing else touches it yet). Expected tree `/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`,
+    `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`: a missing folder is made; a file where a folder belongs is renamed
+    `<name>.bad-<n>` and the folder made; leftover `*.part` files (the catalog's) in those folders are removed (at mount
+    no writer can hold one, and the Link has no clock to compare dates); a catalog swap cut by a power loss is finished
+    or undone (`stars.bin.old`); a run folder in a night's `SESSIONS` or `DARKRUNS` without `stack.jpg` or `stack.fits`
+    is listed, never removed. A card from before v0.21 is moved into the nights tree (below) by FAT renames, folders
+    whole: `/DCIM/OAE_nnnn.jpg` to the night's `SHOTS` (the file date, else `NODATE` with the capture number), each
+    `/OAFE/RAW/<id>` to `SESSIONS` (target `DARK`: `DARKRUNS`) of the night its dated id names (else the folder date,
+    else `NODATE` with the old S number; the gain from the old session.txt), its `/OAFE/STACK/<id>_stack.*` into the run
+    folder first as `stack.jpg`/`stack.fits`, `/OAFE/DARK/<exp>s_g<gain>_dark.fits` to `/OAFE/DARKS/<exp>s_x<gain>.fits`.
+    Frames keep their old names (a re-stack finds them); a clash gets `-<n>`; what is left in the old folders is the
+    to-do list after a power cut; unknown entries stay and are counted (`left`); empty old folders stay. No FITS is read.
+    Nothing is ever deleted. The result goes to `/OAFE/boot-check.txt` and into `GET /api/sd` as
+    `"check":{"state":"ok|repaired|errors","created","renamed","removed","restored","unstacked","moved","left","errors",
+    "sessions":[...]}`. A card that answers but does not mount is never formatted on its own: `"check":{"state":
+    "unreadable"}` and the page offers the Format (with its confirm).
+  - *The nights tree* (`core/Nights`; v0.21). Every name is UTC; the night is the evening's UTC date, noon to noon UTC
+    (`utc - 12 h`), so a run past midnight UTC stays in its evening's folder (east of about UTC+8 a night can split in
+    two). The clock: the phone's `time` in the POST, else the Link's SNTP clock, else none: `NODATE` and `S<nnnn>` heads
+    from one counter (scanned at mount over NODATE's three folders). `x` is the gain, `n` the count.
+    ```
+    /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/SHOTS/<HHMMSS|Snnnn>_<TARGET|SHOT>.jpg|fits + shots.txt (one line a shot)
+    /OAFE/NIGHTS/<night>/SESSIONS/<head>[_<TARGET>]_<exp>s_x<gain>_n<count>/   0001.fits ..., stack.jpg, stack.fits, session.txt
+    /OAFE/NIGHTS/<night>/DARKRUNS/<head>_<exp>s_x<gain>_n<count>/              0001.fits ..., stack.jpg (preview), session.txt
+    /OAFE/DARKS/<exp>s_x<gain>.fits + .txt                                    master darks, shared by every night
+    ```
+    The target is cut to `[A-Za-z0-9-]`, 16 at most; the exposure text is the requested one (`0.5`, `20`). Inside a night
+    runs sort newest first by the time since noon UTC; NODATE sorts above every date. session.txt starts with key=value
+    lines (`mode=custom|preset|auto`, `type`, `target`, `exposure`, `exposure_set`, the Auto probe and lock, `gain`,
+    `count`, `start_utc`, `mount_ra`/`mount_dec` when fresh, `optics`, `link`), then the human log, then the end keys
+    (`frames_saved`, `end_utc`, `end_reason` = `done`, `cancel`, `nudge` or an error token) and the stack's (`dark` or
+    `master`, `frames_kept`, `stack`); a re-stack appends a block starting `restack=` (a reader takes the last value of a
+    key).
 - **Star catalog (`/api/catalog`, `hw/Catalog`, `core/Catalog`, `core/Tycho`).** The plate solver's
   `OAFE/CATALOG/stars.bin` lives on the Link's card only (never the Drive). Tycho-2 is CC BY-NC 3.0 IGO data (credit
   Høg et al. 2000, CDS), not under the code's licence, and the project never ships or redistributes it: the user's
@@ -437,7 +461,37 @@ share (below):
     During an upload, sessions, re-stacks, solves and firmware installs are refused (409 `busy`); a build steps aside
     for them instead. Formats refuse both. `GET /api/catalog` → `{"card","present","stars","bytes","mag","source",
     "sha","phase":"idle|upload|build|waiting|done|failed","got","total","auto","step":"download|assemble","file",
-    "files","found","eta","internet","piece","error"?}`.
+    "files","found","eta","internet","piece","error"?}`; since v0.21 also `"what":"stars|objects|ids"` (the file the
+    job is about), `"objects":{"present","count","bytes","source","sha","time"}` and `"ids":{"present","stars"}`.
+  - *Tycho IDs* (v0.21, `stars.ids`): a 16-byte header (`OAETYCID`, version, stars) and one u32 per `stars.bin` record
+    in the same order, `TYC1 << 17 | TYC2 << 3 | TYC3` (0 = none), 8.0 MB for 2,008,703 stars; written by the same
+    build (`core/Tycho`, byte-identical to `make_catalog.py`; Tycho ID as the last sort key, so `stars.bin` hashes as
+    before) and swapped in the same card job after the new `stars.bin`. Any other `stars.bin` swap removes it first; it
+    is used only while its count matches. Upload `?file=ids` (409 `count` when its header does not count `stars.bin`'s
+    stars). Build temp files are `tidNN.bin` (16-byte records).
+  - *Object catalog* (v0.21, `objects.bin`, `core/Objects`, byte-identical to `firmware/link/tools/make_objects.py`):
+    OpenNGC (CC BY-SA 4.0, by Mattia Verga and contributors) pinned to release v20260501 (`NGC.csv` and `addendum.csv`
+    from raw.githubusercontent.com; `cfg::kOpenNgcFiles`, `objects::kSource` and the tool's URLs change together).
+    Built on the Link in the `oafe_cat` task slot only on the user's tap (`POST /api/catalog {"build":true,
+    "file":"objects"}`, about 4 MB, no resume, fewer than 10,000 objects is `count`), or uploaded (`?file=objects`, every
+    record walked as it arrives). A 40-byte header (`OAFEOBJ1`, version, objects, bytes, source text), then one
+    variable record per kept row: length, RA in 0.01 s, Dec in 0.1″, magnitude (V, else B) in 0.01, major axis in 0.1′,
+    type, Messier number, the id (`NGC 224`), the common names; integers only, so Python and C++ agree. NonEx rows and
+    rows without a position are dropped; Dup rows keep their id but lose the Messier number. 14,023 objects, 334 KB.
+    Never committed (the test fixture rows are made up). The header is written last, then the whole `.part` is walked
+    and hashed before the swap; every read walks the records with bounds checked.
+  - *`GET /api/objects?q=&limit=1..50`* (net/Files worker, 8 KB SD jobs; `q` 1..32 letters, digits, space and
+    `' - . & +`): rank 0 an exact id, `M<n>` or whole common name, 1 a prefix, 2 a substring; then brightness, then file
+    order -> `{"ok","total","results":[{"id","m"?,"type","ra","dec","mag"?,"size"?,"names"?}]}` (J2000 degrees). 404
+    `noobjects`, 503 `nocard`/`busy`/`lowmem`.
+  - *`GET /api/stars?ra=&dec=&r=`* (J2000 degrees; `core/Stars` over the solver's tile reader, `stars::search`, one SD
+    job for `stars.bin` and `stars.ids`): the 300 brightest stars to magnitude 11 within `r`, capped at the RAW frame's
+    full diagonal at the optics scale and at 5° -> `{"ok","ra","dec","r" (the radius used),"ids","count","stars":[{"ra",
+    "dec","mag","tyc"?,"name"?}]}`. `name` is an IAU WGSN proper name from `core/StarNames.inc` (449 names of the
+    2022-04-04 list, which ships: facts, credited in THIRD_PARTY_NOTICES), matched to the nearest unnamed star within
+    120″ and 1.5 mag. 404 `nocatalog`, 500 `catalog`/`tiles`.
+  - Since v0.21 a `stars.bin` whose band table or tile ranges do not add up fails the solve and the cone with `catalog`
+    instead of being read on.
 - **Camera (`/api/cam`, live view on :81).** esp32-camera from the Arduino core (Apache-2.0), sensor detected at
   init (OV5640, OV2640, OV3660 and the driver's others), JPEG, two frame buffers in PSRAM sized for the sensor's
   largest frame. One camera task on core 0 owns the sensor: init (at boot; after a failure only on
@@ -447,8 +501,9 @@ share (below):
   another connection gets 503. `GET /api/cam` reports sensor, frame size, quality, exposure, gain, flips, viewer and
   the last capture; `POST /api/cam` changes them (202, applied between frames). `POST /api/cam/capture` takes one
   frame at the driver's largest size, starting at the finest JPEG quality (4) and coarser only when it does not fit
-  the ~1 MB frame buffer, and the SD task writes it as `DCIM/OAE_nnnn.jpg` (202 with the name; 503 with
-  no card; 409 during an imaging session); a format is refused meanwhile. No camera, or a failed init: `ok:false`,
+  the ~1 MB frame buffer, and the SD task writes it as `OAFE/NIGHTS/<night>/SHOTS/<HHMMSS>_<TARGET|SHOT>.jpg` with a
+  `shots.txt` line (body `{}` or `{"time":"YYYYMMDDTHHMMSSZ"}` for the name; 202 with the path; a clash gets `-<n>`; 503
+  with no card; 409 during an imaging session); a format is refused meanwhile. No camera, or a failed init: `ok:false`,
   everything else works. The frame size and quality in `/api/cam` are the live view's only.
 - **Photo rule: full frame, deepest bits.** Every photo the Link keeps (session frames, captures) uses the sensor's
   largest frame and the most bits the board can carry; it is the default in the code, not a setting. OV5640 limits
@@ -477,15 +532,19 @@ share (below):
     dropped for `cfg::kSessionSettleMs` (60 s) after the RAW setup: the level above black, light and dark alike, falls
     after the setup (about 20 % in 10 s, 47 % in 54 s; hot pixels too), so early frames matched neither later ones
     nor a dark.
-  - `GET`/`POST /api/cam/darks` (`hw/Darks`, `core/Darks`): Create dark frames. `GET` -> `{"state":"idle|running|done|stopped|failed",
-    "pairs":"10x1,...","frames":10,"todo","made","skipped"[,"error"],"chk":{"seq","todo","skip","secs"}}`. `POST`:
-    `{"start":true[,"exp","gain"]}` (the list, or one pair) -> 202 | 409 busy | 503 nocam/nocard; `{"check":true[,"exp","gain"]}`
+  - `GET`/`POST /api/cam/darks` (`hw/Darks`, `core/Darks`): Create dark frames. The pair list is the Frame presets
+    list (v0.21), also the session card's preset picker. `GET` -> `{"state":"idle|running|done|stopped|failed",
+    "pairs":"10x1,...","frames":10,"todo","made","skipped"[,"error"],"chk":{"seq","todo","skip","secs","have"}}`
+    (`have`: one `1`/`0` per pair in list order, a master there or not; filled by a whole-list check, set when a master is
+    written, cleared when the list text changes). `POST`:
+    `{"start":true[,"exp","gain","time"]}` (the list, or one pair; `time` names the runs) -> 202 | 409 busy | 503 nocam/nocard; `{"check":true[,"exp","gain"]}`
     -> 202 and the answer in `chk` (a new `seq`: pairs without a master dark, estimated seconds; the card is read by the
     module's own task, never the httpd task); `{"stop":true}`; `{"pairs":"10x1,20x4","frames":10}` stores the list in NVS
     (`darkpairs`, `darkfrm`; blank pairs = the defaults). The run is an on-demand task with a 4 KB PSRAM stack (it never writes flash; it suspends itself at its end and the
     next start deletes it with `vTaskDeleteWithCaps`), the check and the NVS save are short self-deleting tasks with an
     internal stack, like Optics' saver, created by the request; 503 lowmem when it cannot be created, and then nothing is held) calling `session::start(chain)` for
-    each pair without a master dark (one `dark` session of `frames` frames, target `DARK`, numbered folder), under
+    each pair without a master dark (one dark run of `frames` frames in the night's `DARKRUNS`, its UTC start the POST's
+    `time` plus the time since), under
     `session::holdBegin()` so `busy()` stays true between pairs; any stop (`POST /api/cam/session {"stop"}`) ends the
     pair and the run (`holdCancelled`). A dark session that ends early or is stopped is not stacked (no partial master
     dark). `GET /api/cam/session` carries `"pair","pairs","gain"` while a run holds the camera, from the 202 on (`pair` 0 =
@@ -496,23 +555,35 @@ share (below):
     again after each session and stack). `{"stop":true[,"stack":false]}` ends it; frames so far stay and are stacked
     unless `"stack":false`. A stop while stacking ends the stack at its next strip or frame (`failed`, error `stopped`,
     no stack files, noted in session.txt); `POST /api/cam/stack` redoes it from the frames.
-    `GET /api/cam/session` -> `{"state":"idle|exposing|saving|stacking|done|failed","id","exp","count","done",
-    "stacked","error"?,"stack":"OAFE/STACK/<id>_stack.jpg","fits":"OAFE/STACK/<id>_stack.fits","sat":%,"over":bool}`
-    (`fits`: a dark session's `OAFE/DARK/...`; both "" until written; `sat`: the last frame's pixels at 250 ADU or more,
+    Modes (v0.21, decisions 0001 and 0002 in `plans/archive/camera-page/decisions/`): the body above is **custom**;
+    **preset** `{"preset":true,"exp","gain","count":10|20[,"target","time"]}` (a Frame preset; the Link checks the pair
+    only for the dark advice, never to refuse); **Auto** `{"auto":true,"gain":1|2|4,"count":10|20[,"target","time"]}`.
+    A flag that is not `true`, both flags, Auto with `exp`, `dark` or `stack` with either, other counts or gains: 400.
+    Auto (`core/Session sessionAutoExposure`, `sessionAutoLock`): after the settle one probe frame at 5 s, only its
+    median read; exposure = 5 s x (170 - 67) / (median - 67), rounded down to 1, 2, 5, 10, 20, 30, 40, 50 s (a median at
+    or below the 67 ADU black: 50 s; 250 or more: 1 s); the sensor is set up again at that exposure, only then is the run
+    named and its folder made, two frames are dropped, and the exposure stays locked (FITS, session.txt, the guider's
+    timing). The probe never reaches the stack, the guider, the alignment reference or the card. The 202 has `"id":""`
+    for Auto until the lock.
+    `GET /api/cam/session` -> `{"state":"idle|metering|exposing|saving|stacking|done|failed","mode":"custom|preset|auto",
+    "id","dir","exp","count","done","stacked","error"?,"stack":"<dir>/stack.jpg","fits":"<dir>/stack.fits","sat":%,
+    "over":bool[,"darkAdvice":{"exp","gain"}]}` (`exp` 0 while metering; `darkAdvice` after a complete Auto, custom or
+    off-list preset light session with no master dark; `fits`: a dark run's master `OAFE/DARKS/...`; both "" until written; `sat`: the last frame's pixels at 250 ADU or more,
     percent, `over` above 1 %: the page warns "Overexposed"). Live view (503), captures, autofocus and camera settings
     wait meanwhile (409); a phone update waits like for autofocus; the user's camera settings come back afterwards.
-    Mount STOP does not stop imaging (it stops guiding). The guide loop counts as a session here (409 busy).
-  - Files: id `YYYYMMDD-HHMMSS_<target>_<exp>s_x<count>` from the phone's UTC time, else `S<nnnn>_<target>_<exp>s_x<n>`
-    (next free number on the card); no target, no `_<target>` part. `/OAFE/RAW/<id>/<id>_0001.fits ...` (BITPIX 16,
+    Mount STOP does not stop imaging (it stops or pauses guiding). The guide loop and the Frame loop count as a session
+    here (409 busy).
+  - Files (the nights tree above): the id is the run folder's name, `<HHMMSS>[_<TARGET>]_<exp>s_x<gain>_n<count>` in its
+    night's `SESSIONS` (dark runs `DARKRUNS`, no target). `0001.fits ...` (BITPIX 16,
     BZERO 32768, ADU << 8, BAYERPAT BGGR, EXPTIME, GAIN, DATE-OBS per frame when the phone sent a time, OBJECT),
-    `/OAFE/RAW/<id>/session.txt` (settings, registers, timing, per frame: time, mean (the scene's light level), median,
+    `session.txt` (the key=value head, then settings, registers, timing, per frame: time, mean (the scene's light level), median,
     sd, min, max, zero and clipped counts, hot pixels (median + 20 ADU or more), stars, shift; then the stack's
     alignment, master dark, noise check, mean level and result),
-    `/OAFE/STACK/<id>_stack.fits` (BITPIX -32, mean ADU / 255, STACKCNT) and `<id>_stack.jpg` (the full 2556x1920 in
+    `stack.fits` (BITPIX -32, mean ADU / 255, STACKCNT) and `stack.jpg` (the full 2556x1920 in
     colour: the stack read back from its FITS strip by strip, bilinear demosaic (`stackDebayerRow`), the stretch of a
     4x4-binned preview, white balance and stretch through one 64 K table per colour, baseline JPEG quality 90, 4:4:4, eight rows at a time (`core/Jpeg`, the
-    project's own encoder from ITU-T T.81); the phone shows it scaled by CSS). The card's files go out through `net/Files` (below): the phone
-    lists the last session's files (stack JPEG and FITS, session.txt, every RAW frame) as download links. All card I/O runs as
+    project's own encoder from ITU-T T.81); the phone shows it scaled by CSS). The card's files go out through `net/Files` (below): the Camera page's Last
+    stack card links the stack JPEG and FITS and session.txt; Images lists the frames. All card I/O runs as
     jobs in the SD task (`sd::job`).
   - Stacking (its own idle+1 task after the last frame): stars on a 4x4-binned luminance (local maxima with a lit
     neighbourhood, so a hot pixel is not a star), translation to frame 1 by pair voting, rounded to even pixels (the
@@ -520,15 +591,17 @@ share (below):
     zero offset, logged, so noise or a lit scene never shifts a frame. Then the mean at full resolution in 128-row
     strips read back from the card (a full-frame float sum does not fit the PSRAM), the float FITS, then the colour JPEG.
     Noise check in session.txt: one-frame temporal noise (frame 1 - 2) against the mean of half the frames (odd minus
-    even), expected sqrt(N/2) better. `POST /api/cam/stack {"id"}` stacks a session again, aligning from the files (503 `lowmem` when the stack buffers do not fit).
-  - Master darks: a session with `"dark":true` (cap on; no target: `DARK`) writes IMAGETYP DARK frames and stacks them
-    without alignment into `/OAFE/DARK/<exp>s_g<gain>_dark.fits` (`core/Session` `darkName`: the exposure as set in
-    whole lines, so lights and darks of the same request meet; a newer dark replaces it, a failed one leaves none) instead of
-    `/OAFE/STACK/<id>_stack.fits`; the colour JPEG stays in `/OAFE/STACK`. A light stack looks for that file
+    even), expected sqrt(N/2) better. `POST /api/cam/stack {"dir":"<run folder>"}` stacks a session again (an old
+    card's frames named `<old id>_0001.fits` too), aligning from the files (503 `lowmem` when the stack buffers do not fit).
+  - Master darks: a session with `"dark":true` (cap on, a dark run in `DARKRUNS`) writes IMAGETYP DARK frames and stacks
+    them without alignment into `/OAFE/DARKS/<exp>s_x<gain>.fits` with a `.txt` (exposure, gain, frames, run, start)
+    (`core/Session` `darkName`: the exposure as set in whole lines, so lights and darks of the same request meet; a newer
+    dark replaces it, a failed one leaves none) instead of the run's `stack.fits`; the colour JPEG stays in the run
+    folder. A light stack looks for that file
     (`darkMatches`: float, 2556x1920, IMAGETYP DARK, same gain, exposure within 0.5 %) and subtracts it from each frame
     at the frame's own sensor pixels before the shift (`stackAddRowDark`), reading per 128-row strip the dark rows the
     frames' shifts need (ADU x 256 in PSRAM, at most 256 rows); frames drifting more than 128 rows apart, no memory, or no
-    match: not subtracted. session.txt says which; the stack FITS gets `HISTORY dark subtracted: OAFE/DARK/...`. The mean
+    match: not subtracted. session.txt says which; the stack FITS gets `HISTORY dark subtracted: OAFE/DARKS/...`. The mean
     may go below 0 after a dark (kept in the float FITS, 0 in the JPEG).
   - White balance (`core/Stack` `stackWhiteBalance`), the colour JPEG only: per channel a black (the median of the
     4x4-binned preview: the ~67 ADU black level or what a dark left, plus the sky background, which turns neutral) and
@@ -538,9 +611,10 @@ share (below):
     `wbR`/`wbB` (both > 0) replace the measured gains. The FITS data is never changed: session.txt and a second `HISTORY` card (the header
     written again in place, same size) give the gains and blacks. The MJPEG live view is the sensor's own ISP output
     and is not white-balanced by the Link (no sensor registers written for it).
-- **Card files (`/api/cam/file`, `/api/files`, `/api/sessions`; `net/Files`, rules in `core/Files`).** The phone's
-  Files page (and the Camera page's session links) reach the card's `OAFE/RAW` (one level of session folders),
-  `OAFE/STACK`, `OAFE/DARK`, `DCIM`, `OAFE/BACKUP` and `OAFE/FIRMWARE`, nothing else: card-relative paths of
+- **Card files (`/api/cam/file`, `/api/files`, `/api/images`; `net/Files`, rules in `core/Files`).**
+  The phone's Images page, the Camera page's Last stack links and Settings > SD card's folder list reach the card's
+  `OAFE/NIGHTS` (the nights, their `SHOTS`, `SESSIONS`, `DARKRUNS` and one level of run folders; NIGHTS and a night
+  folder hold no reachable files), `OAFE/DARKS`, `OAFE/BACKUP` and `OAFE/FIRMWARE`, nothing else: card-relative paths of
   `[A-Za-z0-9._-]` parts (1..96 chars, no leading or trailing dot, no `..`), checked after %-decoding. One worker task
   (the old `camfile` task; now a 6 KB stack in PSRAM, as it never writes flash or NVS, logging its low-water mark)
   does every request, one at a time with one more waiting (503 busy beyond that; each holds its httpd session); GETs reach it through `httpd_req_async_handler_begin`, so the httpd task never touches the card and a
@@ -550,25 +624,31 @@ share (below):
     download, 4 KB internal only when PSRAM has none: no standing internal buffer, the RAW re-init needs a ~30 KB
     internal DMA block), always
     `Content-Disposition: attachment; filename="<name>"` (a JPEG too: iOS Safari saves it instead of leaving the page).
-  - `GET /api/files?dir=&after=&n=` one page (1..50, default 20) of a folder, names largest first (newest first for
-    `OAE_nnnn.jpg`, dated session ids and numbered frames; numbered `S0007_...` sessions sort before dated ones). FAT
+  - `GET /api/files?dir=&after=&n=` one page (1..50, default 20) of a folder, names largest first (numbered frames
+    newest first). FAT
     keeps no order, so each page reads the whole folder through FatFs `f_readdir` (name, size and date in one pass, 64
     entries per SD job; a stat per name would rescan the folder) and keeps only the page (`core/Files` `Page`, PSRAM);
     the next page starts below the last name. Dates come from FAT and count only when the Link's clock was set (SNTP
     over a hotspot with internet), else `time` is 0.
-  - `GET /api/sessions?after=&n=` one page (1..20, default 10) of `OAFE/RAW` folders, newest first: date, target,
-    exposure and requested count from the id, the `.fits` count from the folder, the gain from `session.txt`'s first
-    KB, the stack files from `OAFE/STACK`. The running session (exposing or stacking) is listed as `"running":true`
-    only.
-  - `POST /api/files {"delete":"<path>"}` (a file, or an `OAFE/RAW/<folder>`: that whole session, as below) or `{"session":"<id>"}`
-    (its folder and `OAFE/STACK/<id>_stack.jpg/.fits`; a dark's master in `OAFE/DARK` stays) answers 202 and deletes in
+  - `GET /api/images` (v0.21, the Images page; query keys `offset`, `limit`, `per`, `night`, `group`, each at most once,
+    values `[A-Za-z0-9-]`, else 400 `query`): the nights page `?offset&limit=1..5&per=1..10` ->
+    `{"total","offset","nights":[{"night","sessions":{"total","items"},"shots":{...},"darkruns":{...}}]}`; one group
+    `?night=<night>&group=sessions|shots|darkruns&offset&limit=1..20`; master darks `?group=darks&offset&limit=1..20`.
+    A run item `{"name","date","target","exp","gain","count","stack","fits","running"}` (two stats, no folder walk: the
+    frames are `GET /api/files?dir=<run folder>`), a shot `{"name","date","size","time"}`, a master `{"name","size",
+    "time"}`. Nights newest first with NODATE on top; masters shortest exposure, then lowest gain. One pass per folder
+    keeps the first `offset+limit` in order (`core/Files` `Window`); `offset+limit` <= 400.
+  - `POST /api/files {"delete":"<path>"}` (a file, or a run folder: that whole run with its stacks) or `{"session":"<run
+    folder>"}` (the same; a dark run's master in `OAFE/DARKS` stays; a master's own delete takes its `.txt`) answers 202
+    and deletes in
     the worker, a file per SD job (FAT rescans the folder for every unlink, so a 999-frame folder takes tens of
     seconds); the routes answer 503 busy until it is done, and `GET /api/files` with no `dir` answers (from the httpd
     task, no card access) `{"busy","deleting","last":"ok|failed|"}` for the page to wait on. A delete starts only when the worker is idle, so it never
     races a download (FatFs file locking is off).
-  - Refusals: 409 `writing` for a folder being written (compared with ASCII case folded, as FAT does; the session's own folder while it exposes, `OAFE/STACK` and
-    `OAFE/DARK` too while it stacks, `DCIM` during a capture, `OAFE/FIRMWARE` and `OAFE/BACKUP` during a controller
-    update, everything during a format; a guide loop writes nothing), 503 `nocard`, 400 `path`, 404 `gone`, 403
+  - Refusals: 409 `writing` for a folder being written (compared with ASCII case folded, as FAT does; the running
+    run's folder, `OAFE/DARKS` while it stacks, the night's `SHOTS` during a capture, `OAFE/FIRMWARE` and `OAFE/BACKUP`
+    during a controller update, everything during a format; a night stays listable; a guide loop writes nothing;
+    `/api/images` refuses by the folder it lists), 503 `nocard`, 400 `path`, 404 `gone`, 403
     `origin` for a delete from another page.
 - **Optics (`/api/optics`, `hw/Optics`, `core/Optics`).** Settings > Optics on the phone builds the optics in three
   steps: the telescope (name, focal length, aperture; `tel` 0 = none yet, and then the lists and presets are empty and
@@ -579,9 +659,11 @@ share (below):
   modules ship 3.3-3.7 mm lenses; the old 1.4"/px estimate implied ~3.7 mm), afocal (default) or prime focus and the
   stack JPEG white balance. One preset is active, always of the camera mode's kind (afocal presets have an eyepiece),
   or none (`active` -1: scale 0, so plate solving and polar alignment are refused with `nooptics`, the guider uses its
-  calibration's scale and the FITS get no optics cards). Stored as one NVS blob (layout `OPT3`; an `OPT2` blob from v0.13.0 is read once by `opticsFromV2`:
-  the Barlow list without its 1x entries, the eyepiece / Barlow selected then as the only preset, active, stored again
-  as `OPT3`), written by a short task of its own (never httpd's or the loop's); every task reads a copy under one lock.
+  calibration's scale and the FITS get no optics cards). Stored as one NVS blob (layout `OPT4` since v0.21: each preset
+  carries its camera position and a finder's focal length; an `OPT3` blob migrates with every preset on the eyepiece;
+  an `OPT2` blob from v0.13.0 is read once by `opticsFromV2`:
+  the Barlow list without its 1x entries, the eyepiece / Barlow selected then as the only preset, active, stored again),
+  written by a short task of its own (never httpd's or the loop's); every task reads a copy under one lock.
   Derived from the active preset: effective focal length (afocal `F x barlow / f_eye x f_lens`, prime `F x barlow`),
   pixel scale `206.265 x pitch / EFL` "/px, the 2556x1920 field, f-ratio, visual magnification, exit pupil (`aperture
   x f_eye / (F x barlow)`) and, with an apparent field, the true field and the eyepiece's field circle on the sensor
@@ -592,16 +674,21 @@ share (below):
   - Removing an eyepiece or Barlow removes its presets and shifts the others' indices; when the active preset goes,
     the mode's first preset becomes active, or none. A camera mode change makes the new mode's first preset active (or
     none). Adding a preset while none is active (of that kind) makes it active.
-  - Switching (phone): the Status and Camera (Advanced) pages carry an **Optics** chip (the mode's presets with their "/px). Every
+  - Finder presets (v0.21): a preset's `pos` is the eyepiece (default) or the finder; a finder preset needs its own
+    focal length `ffl` (30-2000 mm), which replaces the telescope's in the scale, the solver window, the guide rescale
+    and the FITS cards (`TELESCOP` "finder 200 mm", no aperture, so no f-ratio, exit pupil or autofocus ratio). Presets
+    are unique by eyepiece, Barlow and position; a finder preset needs no telescope; `measured` is refused on one
+    (`finder`: correct `ffl` instead). The active preset's position picks the guide calibration and the Camera page's
+    layout (`optics::finder()`).
+  - Switching (phone): the Status page's **Optics** chip and the Camera page's Optics dropdown (the mode's presets with their "/px). Every
     change of the active preset (the chip, Use in the preset list, the camera mode, unticking the active cell, removing
     what it rests on) re-reads `GET /api/optics` and refuses with a message while `busy`, else asks in the page's one
     confirm box ("Switch to 12.5 mm + 3x? Pixel scale 0.48"/px, plate solving and guiding use it.") and POSTs only
     after Switch; a removal that moved the active preset says what is in use now.
-  - Busy rule (Link): a POST that changes the active preset's pixel scale (switch, mode, telescope, lens, pitch, an
-    edit or removal under the active preset, `measured`, clear) is refused with 409 `inuse` while an imaging
-    session or the guide loop exposes (`session::active()`), a solve or polar run goes (`solve::busy()`) or guiding
-    runs (`guide::running()`); a session keeps the optics of its start anyway, but its guide loop and a solve read the
-    scale live.
+  - Busy rule (Link): a POST that changes the active preset's pixel scale or camera position (switch, mode, telescope,
+    lens, pitch, an edit or removal under the active preset, `measured`, clear, `posPreset`) is refused with 409 `inuse`
+    while an imaging session runs (`session::imaging()`), a solve, Centre or polar run goes (`solve::busy()`) or a guide
+    calibration runs (`guide::calibrating()`); automatic guiding restarts with the new position's calibration instead.
   - Consumers: plate solving searches the optics scale +-15 % first (or the last good solve's +-8 % while the optics
     are the same: NVS `slvOpt` tags the stored `slvScale`; an untagged one from v0.13.0 counts while it lies in the
     window), then `kSolveScaleMin..Max` stretched to hold that window (the catalog margin follows the largest scale).
@@ -617,22 +704,40 @@ share (below):
     "ap":mm}`, `{"clear":true}`; `"pitch":um,"lens":mm,"mode":"afocal|prime","wbR":x,"wbB":x` (stack
     JPEG white balance gains, 0 and 0 = grey world, else both 0.25..4), `"measured":"/px`; `"addEye":mm[,"afov":deg]`,
     `"setEye":i,"fl":mm[,"afov":deg]`, `"delEye":i`, `"addBarlow":x`, `"setBarlow":i,"factor":x`, `"delBarlow":i`
-    (never 1); `{"addPreset":true,"pe":i|-1,"pb":i|-1[,"pname":".."]}`, `"delPreset":i`, `"preset":i` (active),
-    `{"namePreset":i,"pname":".."}`.
+    (never 1); `{"addPreset":true,"pe":i|-1,"pb":i|-1[,"pname":"..","pos":"eyepiece|finder","ffl":mm]}`, `"delPreset":i`,
+    `"preset":i` (active), `{"namePreset":i,"pname":".."}`, `{"posPreset":i,"pos":"eyepiece|finder"[,"ffl":mm]}` (`ffl`
+    only and always with the finder).
     **`GET /api/optics`** -> `{"name","tel","ap","pitch","lens","mode" (the active preset's: "afocal"|"prime"|"" for
-    none),"camMode","eyes":[[fl,afov],...],"barlows":[...],"presets":[{"e","b","n","scale","fovW","fovH","mag",
-    "warn":[...]},...],"active","busy","opening","w","h","efl","scale","fovW","fovH","fRatio","exitPupil","mag",
+    none),"camMode","eyes":[[fl,afov],...],"barlows":[...],"presets":[{"e","b","n","pos","ffl","scale","fovW","fovH",
+    "mag","warn":[...]},...],"active","position","busy","opening","w","h","efl","scale","fovW","fovH","fRatio","exitPupil","mag",
     "trueField","circlePx","wbR","wbB","warn":[...]}` (the derived values of the active preset, 0 with none).
 - **Autoguiding (`/api/guide`).** One camera images and guides: the Link keeps a star field on the same pixels with
   LX200 guide pulses (`hw/Guide`, math and state machine in `core/Guide`). Its own idle+1 task runs the guider on what
   the camera task hands over (it never touches the sensor):
-  - Source `session` (the main use): after each imaging session frame, its star-field offset to the session's frame 1
-    (the stacker's binned stars and pair voting, as floats: about 0.1 binned pixel, no even rounding), handed over
-    before the card write so a correction runs during the ~5 s write. Long subs mean one correction per frame.
-  - Source `loop` and every calibration: the guide loop, RAW exposures (0.1-10 s, default 2 s at x16) run by the camera
-    task as a session job, nothing saved; its first frame is the reference (again at each calibrate/start). Live view,
-    captures, autofocus, camera settings and sessions are refused meanwhile, as during a session;
-    `POST /api/cam/session {"stop":true}` ends it.
+  - Automatic guiding (v0.21, `core/Guide GuideAuto`, run by the guide task every 200 ms and on each event; no phone
+    needed): there is no Start. With "Guide automatically" on (default) it guides every light session at the eyepiece
+    (dark runs and the guide loop do not count), at the eyepiece the Frame loop's frames while Keep centred is on, and
+    at the finder whenever the mount tracks (its own guide loop). Display order: `off`, `calibrating`, `nocamera`,
+    `nocal` / `nocal:scale`, `waiting:<why>` (a stop: `stop`, `park`, `home`, `tracking-off`, `nomount`), `paused:moving`
+    / `paused:settling`, `nosession`, `live`, `paused:busy`, `failed:<error>`, `guiding`. A Pause resumes after the
+    settle time (`settle`, 5 s, 2-120) once an `:XU#` whose poll went out after the move shows Tracking; a stop waits
+    for a real transition (a fresh not-tracking reply or a client `:MT1#`, then a fresh Tracking). A failed run is not
+    retried until the next interruption. At the finder the loop yields (`paused:busy`, then a settle) to solves (Align,
+    polar, Centre), captures, autofocus and Link or Drive installs, and to Live view (a refused stream request or
+    `POST /api/cam` stamps a 15 s claim, `cam::liveHeld`); their refusals and the update gates leave the automatic loop
+    out (`guide::autoLoop`), and `POST /api/cam` answers 409 `guiding` meanwhile.
+  - Source `session`: after each imaging session frame, its star-field offset (the stacker's binned stars and pair
+    voting, as floats: about 0.1 binned pixel, no even rounding), handed over before the card write so a correction runs
+    during the ~5 s write; a run measures from the first frame it accepts, so a resume after a move never pulls back to
+    where the session started. Long subs mean one correction per frame.
+  - Source `loop` and every calibration: the guide loop, RAW exposures (0.1-10 s, default 2 s at x16, the stored `exp`
+    and `gain`) run by the camera task as a session job, nothing saved; its first frame is the reference (again at each
+    calibrate and resume). Live view, captures, autofocus, camera settings and sessions are refused meanwhile, as during
+    a session (at the finder they preempt it, above); `POST /api/cam/session {"stop":true}` ends it.
+  - One calibration per camera position (`GuidePosCal`: the calibration, the pixel scale it was made at, its UTC date),
+    stored in NVS `GDE2` with the settings and prefs (a `GDE1` calibration becomes the eyepiece's, at that boot's
+    optics scale). It is rescaled when used (`guideCalAt`: rates x made/now), never rewritten; 30 % or more apart is
+    `nocal:scale`; an unknown scale uses it as stored.
   - Settle rule: a frame counts only when the last pulse (plus 300 ms) covered at most 25 % of its exposure (none at
     all during calibration) and the frame ended after the pulse began. Frame times are estimated safely: the start
     from the previous buffer return minus a frame period.
@@ -659,23 +764,70 @@ share (below):
     `:Mgw/e<ms>#` and `:Mgn/s<ms>#` only when the mount state is 1 (Tracking): the firmware ignores pulses while not
     tracking, and a pulse during a slew would hold the slew's steps. Not tracking ends guiding (`notracking`), no
     reply too (`norobin`). Pulses are silent motion commands: a STOP drops them from the queue.
-  - Every client STOP (`:Q...`), GoTo, park, home, jog, manual slew, step move and `:MT0#` ends guiding at
-    submit (`Arbiter::setWatch`, `guideStopReason`; errors `stopped`, `moved`, `tracking`) and the Link's queued pulses
-    go with it (`Arbiter::dropMotionOf(0)`). Moves the Link cannot see (the LCD) show up at the next `:XU#` check.
-  - **`POST /api/guide`** `{"calibrate":true[,"exp":s,"gain":n]}`, `{"start":true[,"source":"loop|session","exp","gain"]}`
-    -> 202 `{"ok":true}`; `{"stop":true}` -> 200; settings alone `{"aggrRa":0..1,"aggrDec":0..1,"minPx":0..10,
-    "maxMs":20..9999,"decMode":"auto|north|south"}` (any subset) -> 200. 400 `invalid`, 409 `busy` (guiding or
-    calibrating, or for the loop a session, its stacking, a capture or autofocus), `uncalibrated`, `nosession` (source
-    session with no imaging session exposing), 503 `nocam`, `lowmem` (the loop's RAW frame does not fit). **`GET /api/guide`** ->
+  - Every client motion command ends the guiding run at submit (`Arbiter::setWatch` -> `core/Guide guideCmdOf` ->
+    `guide::command`) and the Link's queued pulses go with it (`Arbiter::dropMotionOf(0)`). `guideCmdOf` classes:
+    **Stop** `:Q#` and other `:Q...` (`waiting:stop`), **Park** `:hP#`, **Home** `:hF#`/`:MHR`/`:MHD`, **TrackOff**
+    `:MT0#`; **Pause** the jog releases `:Qa/e/w/n/s#` (the Drive leaves tracking on) and every other move (`:MS#`,
+    `:Mn/s/e/w`, `:MX..`, `:MAZ`/`:MAL`/`:MAA`, `:XCM` but focus, `:XCR`, `:XD`, manual slews); **TrackOn** `:MT1#`;
+    **None** pulses, focus, reads and sets. A calibration interrupted by one fails `stopped`, `tracking` or `moved`
+    (`guideCmdError`). Every `:XU#` reply reaches the supervisor (`guide::mountState`), so the LCD's moves pause and its
+    STOP (tracking off) stops it; a poll sent during the guider's own polar nudge does not count. The Link's own moves
+    (Centre, nudges, Align, polar) call `guide::yieldNow()`.
+  - **`POST /api/guide`** `{"calibrate":true[,"exp":s,"gain":n,"time":"YYYYMMDDTHHMMSSZ"]}` -> 202 (stored for the
+    active position at its scale, dated by `time`, else SNTP; at the finder it takes over the automatic loop);
+    `{"start":...}` -> 409 `auto` (v0.21: no manual start); `{"stop":true}` -> 200, a STOP; settings alone
+    `{"aggrRa":0..1,"aggrDec":0..1,"minPx":0..10,"maxMs":20..9999,"decMode":"auto|north|south","exp":0.1..10,
+    "gain":1..16,"auto":bool,"settle":2..120,"centreGoto":bool}` (any subset) -> 200. 400 `invalid`, 409 `busy`,
+    503 `nocam`, `lowmem`. **`GET /api/guide`** ->
     `{"state":"idle|calibrating|guiding|lost|failed","source","calibrated","angle" (deg),"rateRa","rateDec" (px/s),
     "backlash" (ms),"scale" ("/px, the optics'),"calScale" ("/px, the calibration's, 0 without),"step","last":{"dx","dy" (px),"raMs","decMs","stars"}|null,"rms":{"ra","dec",
-    "total"},"history":[[ra,dec],...],"set":{...},"error"?}` (rms and the last 60 history points in arcsec along the
-    axes; `error` after a failed run).
+    "total"},"history":[[ra,dec],...],"period":s,"set":{...},"auto":{"state","reason"},"position":"eyepiece|finder",
+    "cals":{"eyepiece":{"present","date","scale"},"finder":{...}},"error"?}` (the calibration fields are the active
+    position's, rescaled; rms and the last 60 history points in arcsec along the axes; `period` the mean spacing of
+    the history's frames, 0 with fewer than two, for the graph's time marks; `error` after a failed run).
+- **Frame loop and Centre on target (`/api/cam/frame`, `hw/Frame`, `core/Frame`; v0.21).**
+  - The Frame loop is the guide loop's camera job with `frame` (`hw/Session`): short RAW exposures (0.05-10 s, default
+    2 s at x8; a running loop takes new values), each turned into a preview between frames on the camera task: the
+    4x4-binned luminance, a 64-bin histogram, core/Stack's automatic stretch, a grey 639x480 JPEG at quality 60 (cap
+    192 KB; a bigger one is skipped, `"preview":"big"`) into one of two PSRAM buffers (the latest wins). `GET
+    /api/cam/frame?img=1` hands it to a small send task (`httpd_req_async_handler_begin`, 6 KB PSRAM stack), so the httpd
+    task never sends it; 204 before the first preview or while one is being sent. PSRAM about 430 KB over the guide
+    loop, freed when it ends, so a later session's 4.9 MB RAW block fits.
+  - `POST {"start":true[,"exp","gain","keep"]}` -> 202 `{"run":n}`; a lease (`?run=n` on the 1 s status GET, 15 s); 409
+    `busy` (a session, stack, dark run, solve, autofocus, capture, calibration), 409 `live`, 503 `nocam`/`lowmem`; at the
+    finder the automatic guide loop hands the camera over (`loop` stays `starting`, up to 20 s). A Live request ends it
+    (`live`); STOP does not. `{"stop":true}`, `{"keep":bool}`, `{"save":true[,"time"]}` (the next frame as a full-sensor
+    FITS into the night's `SHOTS`, `shot` busy -> saved|failed), `{"nudge":"ra+|ra-|dec+|dec-"}` (5″ by `:XCM<axis>,±5,0#`
+    at the Guide rate, `cfg::kNudgeArcsec`; a fresh `:XU#` idle or tracking first; 409 `rate` within 250 ms),
+    `{"centre":true[,"ra","dec","time","lease"]}` / `{"centre":false}`, `{"mark":"object|solar|typed","ra","dec"}`.
+    `GET` -> `{"loop","error"?,"run","frame","exp","gain","w","h","black","white","hist":[64],"preview","keep":{"on",
+    "state","reason"},"centre":{"state","error"?,"source":"page|goto|keep","round","rounds","seq","run"?,"off","pa",
+    "rot"},"nudge":{"error"},"shot":{"state","file"}}`.
+  - Centre on target (`hw/Solve` jobs `Centre`, `Step`): a solve of the loop's next frame begun after the last move and
+    the settle (else one RAW exposure with Auto exposure), the offset to the target (the request's RA/Dec, else the
+    Drive's `:Gr`/`:Gd`), then a GoTo to `mountReading + (target - solved)` with `:Sr`, `:Sd`, `:MS#` in the mount's own
+    coordinates, never a Sync (a bad solve would re-base every later GoTo; `:XCM` is not used because its DEC sign
+    flips with the pier side). Before every `:Sr`/`:Sd` and again before `:MS#` a fresh `:XU#` passes `alignMoveGate`
+    (tracking, no client move or STOP since the start), with the target read back (within 20″) in between;
+    `guide::yieldNow()` before and after; `waitStill`, then the settle time. Up to 3 moves until within 1′;
+    ends `rounds`, `diverging` (grew by more than 0.2′), `far` (over 3°), `moved`, `trackoff`,
+    `goto`, `move`, `stopped`, `lease` or a solver token. Any STOP ends it (`solve::stop()`). `centreTargetOf` maps the
+    Drive's target, now the aim, back to the original for later Centres; other clients reading `:Gr`/`:Gd` see the aim.
+  - Centre after every GoTo (`centreGoto`, default on): `GotoWatch` on every `:XU#` reply fires once on Slewing ->
+    Tracking (a client STOP or move during the slew cancels it; ignored while a Centre or a plane track runs, so the
+    Link's own GoTos never trigger one). Skips, each a `centre.seq` event with `source:"goto"`: `off`, `finder`,
+    `nocam`, `session`, `busy`, then in the solve job `solar`/`typed` (the page's mark within 1′ and 10 min of the
+    target), the optics' scale tokens, `nocatalog`. No lease. A GoTo from the LCD or Stellarium gets it too; the
+    LCD needs no change.
+  - Keep centred (eyepiece, no session, its own switch): the loop's frames go to the guider (`GuideAutoIn::keep`) with
+    the eyepiece calibration, paused and resumed like guiding (a nudge sets a new spot); `KeepTimer` solves a frame every
+    5 min: the first anchors the field, later ones Centre on that anchor with one move at most.
 - **Plate solving and polar alignment (`/api/cam/solve`, `hw/Solve`, `core/Solve`).** On the Link, so it works
   without the phone's maths and for Stellarium users; its own idle+1 task. Near solving only (no blind solve):
   - Hint: the mount's position, `:GR#`/`:GD#` sent as the Link's own commands through the arbiter (one at a time,
     between client commands), or `"ra"`/`"dec"` in the request (JNow). Precession JNow <-> J2000 as `app/astro.js`
-    (`core/Solve` port, tested against astro.js numbers); the time is the phone's `"time"` plus the time since.
+    (`core/Solve` port, tested against astro.js numbers); the time is the phone's `"time"` plus the time since, else
+    (v0.21) the Link's SNTP clock, else the build date.
   - Stars: one RAW exposure taken by the camera task with the session setup (`session::snapStars`: two frames
     dropped, as a session does, so about 3x the exposure), or the last imaging session frame's stars
     (`"source":"session"`, allowed while a session runs). The stacker's star finder on the 4x4-binned luminance
@@ -979,11 +1131,15 @@ Adjust (three tabs. Step: axis tabs, the LCD's angle lists from `:XCI` moved by 
 and `:MX`), the position from home and Set home per axis; Hold: the 3x3 pad (RA/DEC jog, AZ/ALT `:XCR`/`:XSQ`) and the
 focuser; one speed bar; the Link focuser and autofocus; Go home, Set home for all. Align: the automatic alignment
 card: readiness, optics advice, the one-button run, Test on a bright star, Solve and sync here, Camera and focus
-settings), Camera (live view, capture to SD, imaging sessions with guiding
-during them and the opt-in drift polar correction; Advanced: live view settings, the optics preset chip, the guide
-calibration and tuning), Files (no tab: from Camera and Settings > SD card) and Settings (Setup with the clock and site, Mount rows
-and the Own WiFi row from `:XC`, Optics (telescope, eyepieces and Barlows, the preset matrix, the camera), Network, SD
-card, Update). Status carries the optics preset chip too. Phone first: a bottom tab bar reaches every page and the mount bar
+settings), Camera (v0.21: the Optics dropdown, the target line, the Frame / Live view (Guide view at the finder)
+with overlays, the view settings sheet and Save image, the Framing card (Centre on target, nudges, Keep centred), the
+Imaging session card (Frame presets, Auto, Advanced, dark box and advice), Last stack and Guiding (automatic, no
+Start; the opt-in drift polar correction); one card with no camera), Images (nights, groups and master darks, paged,
+`/api/images`) and Settings (Setup with the clock and site, Mount rows and the Own WiFi row from `:XC`, Optics
+(telescope, eyepieces and Barlows, the preset matrix, finder presets, the camera), Camera (Frame presets and Create
+dark frames, a guide calibration per position, the guide settings), Network, SD card (with the object catalog, the
+Tycho IDs and the BACKUP and FIRMWARE folders), Update). Point (v0.21) adds the Arrived card after a GoTo, Camera view,
+the star chart and the card's objects in the search. Status carries the optics preset chip too. Phone first: a bottom tab bar reaches every page and the mount bar
 is pinned above it on every page (lifted above the iOS keyboard, which also hides the tab bar): the only mount button,
 showing the `:XU` state and one action, STOP (`:Q#`) while anything moves (the page's own moves and holds at once,
 `lx.js` `pageMoving`; the Link focuser's Go to and tap moves, `focus.moving` without autofocus), while a confirm box

@@ -5,13 +5,15 @@
 #include "core/Optics.hpp"
 
 // The optics settings (core/Optics) in NVS, shared by the httpd, solve, guide, camera and stack tasks.
-// - GET /api/optics -> core/Optics opticsJson (telescope, lists, presets, the active one's scale, field, exit pupil,
-//   warnings; "busy" while the scale is in use).
+// - GET /api/optics -> core/Optics opticsJson (telescope, lists, presets with their camera position, the active one's
+//   scale, field, exit pupil, warnings, "position"; "busy" while the scale is in use).
 // - POST /api/optics core/Optics opticsApply body -> 200 the same body as GET; 400 {"error":"invalid"}, 409
 //   {"error":"full"|"notel"|"dup"|"prime"|"nopreset"|"inuse"}, 403 origin. "inuse": the change would move the pixel
-//   scale while a session (or the guide loop), a solve or guiding runs. The NVS write runs in a short task of its own
-//   (never httpd's or the loop's). NVS layout "OPT3"; an "OPT2" copy (one eyepiece / Barlow selection) becomes the
-//   first preset at boot and is stored again in the new layout.
+//   scale or the camera position while an imaging session, a solve or a guide calibration runs (automatic guiding just
+//   stops for it and starts again with the new position's calibration). The NVS write runs in a short task of its own
+//   (never httpd's or the loop's). NVS layout "OPT4"; an "OPT3" copy (presets without a position, v0.20) gets every
+//   preset on the eyepiece, an "OPT2" copy (one eyepiece / Barlow selection) becomes the first preset; both are stored
+//   again in the new layout at boot.
 namespace bridge::optics
 {
 bool begin();      // setup(): loads the NVS copy (defaults when none or invalid)
@@ -19,6 +21,7 @@ bool begin();      // setup(): loads the NVS copy (defaults when none or invalid
 Optics get();               // any task: a copy
 void get(Optics &out);      // any task: a copy into out
 double scale();             // any task: the active preset's pixel scale, arcsec/px (0 with none); no copy
+bool finder();              // any task: the camera position is the finder (core/Optics opticsFinder); no copy
 void whiteBalance(float &r, float &b);  // any task: the stack JPEG gains (both 0 = automatic)
 esp_err_t getOptics(httpd_req_t *req);
 esp_err_t postOptics(httpd_req_t *req);

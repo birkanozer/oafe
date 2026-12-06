@@ -246,6 +246,13 @@ function sexa(t) {
   return (neg ? -1 : 1) * (a + b / 60 + c / 3600);
 }
 
+// The common name of a short id as a session or shot folder carries it ("M42" -> "Orion Nebula"); "" when it has none.
+const key = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+export function commonName(id, lang) {
+  const o = id ? OBJECTS.find((x) => key(x.id) === key(id)) : null;
+  return !o ? "" : lang === "tr" ? o.nameTr : o.name;
+}
+
 // [{id, name, nameTr, type, ra, dec (J2000 degrees), mag}]
 export const OBJECTS = [
   ...M.split("\n").map((l) => {

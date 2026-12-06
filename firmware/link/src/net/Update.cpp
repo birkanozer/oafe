@@ -44,7 +44,10 @@ constexpr size_t kBuf            = 4096;     // download read size
 
 // One image at a time: an upload (httpd task) or a GitHub job (its own task) claims `busy`; the buffer and the Update
 // library belong to the claimant.
-std::atomic<bool> busy{false};
+// 0 none; else the job: kInstall (an upload, a GitHub install, Update all) or kCheck (a GitHub check), one atomic so
+// installing() never reads a previous job's kind. `busy = false` ends any.
+constexpr uint8_t kInstall = 1, kCheck = 2;
+std::atomic<uint8_t> busy{0};
 std::atomic<bool> rebooting{false};
 uint8_t buf[kBuf];
 
@@ -248,10 +251,10 @@ esp_err_t refuse(httpd_req_t *req, size_t consumed, const char *status, const ch
     return ESP_FAIL;
 }
 
-bool claim()
+bool claim(bool check = false)
 {
-    bool expected = false;
-    return busy.compare_exchange_strong(expected, true);
+    uint8_t expected = 0;
+    return busy.compare_exchange_strong(expected, check ? kCheck : kInstall);
 }
 
 esp_err_t upload(httpd_req_t *req)
@@ -709,7 +712,7 @@ const char *startJob(updapi::Cmd c, const char *tag, bool down, const char **sta
         return "mount busy";
     if (c != updapi::Cmd::Check && catalog::uploading())  // the reboot would cut it (a build resumes after one)
         return "busy";
-    if (!claim())
+    if (!claim(c == updapi::Cmd::Check))
         return "busy";
     if (!outbound::take())  // the planes fetch holds the one outbound HTTPS socket
     {
@@ -866,7 +869,12 @@ esp_err_t handle(httpd_req_t *req)
 
 bool running()
 {
-    return busy;
+    return busy != 0;
+}
+
+bool installing()
+{
+    return busy == kInstall;
 }
 
 void latest(char *tag, size_t cap)
@@ -903,7 +911,7 @@ void tick(uint32_t now, bool online)
     }
     if (!autoTimer.due(online, now) || autoState != 0)
         return;
-    if (rebooting || !claim())  // an upload or a page-started GitHub job
+    if (rebooting || !claim(true))  // an upload or a page-started GitHub job
         return autoTimer.ran(updapi::OnlineTimer::Result::Busy, now);
     if (!outbound::take())  // the planes fetch or the catalog download
     {

@@ -1,6 +1,6 @@
 // Settings > Network (bridge info, saved hotspots, own WiFi password), SD card and Update. Bridge HTTP API only.
 import { t, errText, getLang } from "./text.js";
-import { $, S, on, emit, el, ask, getJson, postJson, fetchApi } from "./ui.js";
+import { $, S, on, emit, el, ask, getJson, postJson, fetchApi, sleep } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 
 const state = { nets: null, max: 5, sd: null, sdAsk: false };
@@ -81,13 +81,16 @@ function checkText(c) {
   return s;
 }
 
-// ---- Star catalog (GET /api/catalog; upload in pieces, or the bridge builds it from Tycho-2 itself) ----
+// ---- Star catalog, its Tycho IDs (stars.ids) and the object catalog (GET /api/catalog; upload in pieces, or the Link
+// builds them itself: stars.bin + stars.ids from Tycho-2, objects.bin from OpenNGC; one job at a time, "what" says which) ----
 let cat = null, catTimer = 0, catUp = false;
 const fmtEta = (s) => (s >= 60 ? Math.round(s / 60) + " min" : s + " s");
 function buildText(c) {
+  if (c.phase === "waiting") return t("catWaiting", errText(c.error), c.file, c.files); // either build
   const mb = Math.round(c.got / 1048576);
   const stars = c.found.toLocaleString(getLang());
-  if (c.phase === "waiting") return t("catWaiting", errText(c.error), c.file, c.files);
+  // ponytail: the objects build shares the star catalog's progress line, bar and Cancel (one catalog job at a time).
+  if (c.what === "objects") return t("objBuilding", Math.min(c.file + 1, c.files), c.files, stars);
   if (c.step === "assemble") return t("catAssembling", stars);
   return t("catBuilding", Math.min(c.file + 1, c.files), c.files, mb, stars) + (c.eta ? " " + t("catEta", fmtEta(c.eta)) : "");
 }
@@ -95,9 +98,13 @@ function renderCat() {
   const c = cat;
   $("catInfo").textContent = !c ? "-" : !c.card ? t("sdNone") : !c.present ? t("catNone")
     : t("catInfo", c.stars.toLocaleString(getLang()), c.mag.toFixed(1), (c.bytes / 1048576).toFixed(1));
+  $("catIds").textContent = !c || !c.present || !c.ids ? "" : c.ids.present ? t("catIds") : t("catNoIds");
+  const o = c && c.objects;
+  $("objInfo").textContent = !c ? "-" : !c.card ? t("sdNone") : !o || !o.present ? t("objNone")
+    : t("objInfo", o.count.toLocaleString(getLang()), o.time ? new Date(o.time * 1000).toLocaleDateString(getLang()) : "-");
   const building = !!c && (c.phase === "build" || c.phase === "waiting");
   $("catUpload").disabled = !c || !c.card || catUp || building;
-  $("catBuild").disabled = !c || !c.card || !c.internet || catUp || building;
+  $("catBuild").disabled = $("objBuild").disabled = !c || !c.card || !c.internet || catUp || building;
   $("catCancel").hidden = !building;
   if (building && !catUp) {
     const prog = $("catProg");
@@ -127,8 +134,10 @@ async function uploadCat() {
   if (catUp) return;
   const f = $("catFile").files[0], msg = $("catMsg"), prog = $("catProg");
   if (!f) return void (msg.textContent = t("catPick"));
-  const magic = new Uint8Array(await f.slice(0, 8).arrayBuffer().catch(() => new ArrayBuffer(0)));
-  if (String.fromCharCode(...magic) !== "OAESTAR1") return void (msg.textContent = t("catWrong"));
+  // Which file it is, by its first 8 bytes: stars.bin, stars.ids or objects.bin.
+  const magic = String.fromCharCode(...new Uint8Array(await f.slice(0, 8).arrayBuffer().catch(() => new ArrayBuffer(0))));
+  const kind = { OAESTAR1: "", OAETYCID: "&file=ids", OAFEOBJ1: "&file=objects" }[magic];
+  if (kind === undefined) return void (msg.textContent = t("catWrong"));
   catUp = true;
   renderCat();
   const piece = (cat && cat.piece) || 65536;
@@ -140,7 +149,7 @@ async function uploadCat() {
     const body = f.slice(off, Math.min(off + piece, f.size));
     let r = null, j = {};
     try {
-      r = await fetchApi("/api/catalog/upload?offset=" + off + "&total=" + f.size,
+      r = await fetchApi("/api/catalog/upload?offset=" + off + "&total=" + f.size + kind,
         { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body });
       j = await r.json().catch(() => ({}));
     } catch (e) {
@@ -162,15 +171,16 @@ async function uploadCat() {
 }
 $("catUpload").addEventListener("click", uploadCat);
 // The build starts only on a tap: this button, or the "catalog missing" banner (app.js emits catBuild).
-async function buildCat() {
-  $("catBuild").disabled = true;
-  const r = await postJson("/api/catalog", { build: true });
+async function buildCat(objects) {
+  $("catBuild").disabled = $("objBuild").disabled = true;
+  const r = await postJson("/api/catalog", objects === true ? { build: true, file: "objects" } : { build: true });
   $("catMsg").textContent = r.status !== 202 ? t("fail", errText(r.j.error ?? r.status))
-    : r.j.waiting ? t("catWaiting", errText(r.j.waiting), 0, 21) : t("catStarted");
+    : r.j.waiting ? t("catWaiting", errText(r.j.waiting), 0, objects === true ? 2 : 21) : t("catStarted"); // OpenNGC: 2 files
   loadInfo(); // the banner goes
   loadCat();
 }
-$("catBuild").addEventListener("click", buildCat);
+$("catBuild").addEventListener("click", () => buildCat(false));
+$("objBuild").addEventListener("click", () => buildCat(true));
 on("catBuild", buildCat);
 $("catCancel").addEventListener("click", async () => {
   if (!(await ask(t("catCancelAsk")))) return;
@@ -703,7 +713,7 @@ on("updAll", async () => {
   await Promise.all([loadUpd(), loadRfw()]);
   if (upd && upd.internet && !upd.latest && !uploading && upd.official !== false) {
     await ghStart({ check: true });
-    for (let i = 0; updPoll && i < 120; i++) await new Promise((r) => setTimeout(r, 500)); // the check's own poll ends it
+    for (let i = 0; updPoll && i < 120; i++) await sleep(500); // the check's own poll ends it
   }
   if (allTarget()) return allStart();
   $("allMsg").textContent = allReason();

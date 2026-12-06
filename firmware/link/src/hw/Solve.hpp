@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Frame.hpp"
 #include "core/Guide.hpp"
 #include "core/Stack.hpp"
 
@@ -97,6 +98,36 @@ void noReply();
 // the task waits, onXu() with that poll's reply (nullptr: lost).
 bool wantsXu();
 void onXu(const char *p, size_t n);
+
+// ---- Framing (hw/Frame; core/Frame) ----
+// Centre on target runs here (core/Frame centreRun): the target (given, else the mount's :Gr#/:Gd#, the Link's own last
+// Centre aim read back as its target: core centreTargetOf), then rounds of a solve (the Frame loop's next frame exposed
+// after the last move and settle while it runs, else a RAW exposure with Auto exposure), and when off by more than
+// cfg::kCentreTolArcmin a GoTo in the mount's own coordinates by the offset (:Sr, :Sd, :MS#: no Sync, the Drive's GoTo
+// handles the hemisphere and the pier side), at most cfg::kCentreRounds, "diverging" when the offset grew, "far" over
+// cfg::kCentreMaxDeg. Before every move a fresh :XU# must show it tracking with no client move or STOP since the POST
+// (core alignMoveGate: "trackoff", "moved"); guiding pauses (guide::yieldNow); after :MS# the wait as after the polar
+// turn (waitStill; the LCD's STOP: "stopped"; any other end but the normal one halts it with :Q#) and the settle time
+// (hw/Guide settleMs). Every STOP ends it (stop()). Status: centreStatus.
+// httpd task: a Centre from the page; nullptr when queued (run: its lease number when `lease`, else 0), else the refusal
+// token with its HTTP status (409 busy and the optics' scale tokens, 503 nocam, nocard, nocatalog, lowmem).
+const char *centrePage(bool hasTarget, double ra, double dec, const char *time, bool lease, uint32_t &run, int &status);
+// Loop task, never waits: the Link's own Centre, source "goto" (after a GoTo: the settle first; the page's mark skips it
+// "solar"/"typed"; "notarget", "nocatalog", the optics' scale tokens skip it in the task) or "keep" (Keep centred's drift
+// solve: one move at most). No lease (no phone needs to be there). nullptr queued, else "busy".
+const char *centreAuto(const char *source, const FrameMark &mark);
+void centreSkip(const char *source, const char *why);  // any task: an automatic Centre skipped (the status says why)
+// Any task: Keep centred is not guiding (off, paused by a move or a nudge): its next drift solve takes a new spot (the
+// first "keep" Centre only solves and keeps the field's centre; later ones centre on it, one move at most).
+void keepReset();
+bool centring();     // any task: the running job is a Centre
+void centreStop();   // any task: ends a running Centre (nothing else)
+void centreStatus(CentreStatus &out, uint32_t &leasedRun);  // any task: the last Centre; leasedRun 0 unless a leased one runs
+void renew(uint32_t run);  // httpd task: GET /api/cam/frame?centre=<run> renews that Centre's lease
+// httpd task: a nudge (core frameNudgeCmd :XCM after a fresh :XU# shows idle or tracking; guiding pauses): nullptr
+// queued, "busy" while a solve, a Centre, a plane track or a guide calibration runs. stepError(): the last nudge's refusal (nullptr: none).
+const char *step(int axis, int sign);
+const char *stepError();
 
 esp_err_t getSolve(httpd_req_t *req);
 const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/cam/solve's body, its status line

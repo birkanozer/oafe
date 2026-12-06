@@ -170,17 +170,26 @@ size_t statusJson(const Status &s, size_t piece, char *out, size_t cap)
     char err[48] = "";
     if ((s.phase == Phase::Failed || s.phase == Phase::Waiting) && s.error)
         std::snprintf(err, sizeof(err), ",\"error\":\"%s\"", s.error);
+    char obj[320];
+    std::snprintf(obj, sizeof(obj),
+                  ",\"what\":\"%s\",\"objects\":{\"present\":%s,\"count\":%lu,\"bytes\":%lu,\"source\":\"%s\",\"sha\":\"%s\","
+                  "\"time\":%lld},\"ids\":{\"present\":%s,\"stars\":%lu}",
+                  s.what ? s.what : "stars", s.objPresent ? "true" : "false",
+                  static_cast<unsigned long>(s.objPresent ? s.objCount : 0),
+                  static_cast<unsigned long>(s.objPresent ? s.objBytes : 0), s.objPresent ? s.objSource : "",
+                  s.objPresent ? s.objSha : "", s.objPresent ? s.objTime : 0LL, s.idsPresent ? "true" : "false",
+                  static_cast<unsigned long>(s.idsPresent ? s.idsStars : 0));
     const int n = std::snprintf(
         out, cap,
         "{\"card\":%s,\"present\":%s,\"stars\":%lu,\"bytes\":%lu,\"mag\":%.1f,\"source\":\"%s\",\"sha\":\"%s\","
         "\"phase\":\"%s\",\"got\":%lu,\"total\":%lu,\"step\":\"%s\",\"file\":%u,\"files\":%u,\"found\":%lu,"
-        "\"eta\":%lu,\"internet\":%s,\"piece\":%lu%s}",
+        "\"eta\":%lu,\"internet\":%s,\"piece\":%lu%s%s}",
         s.card ? "true" : "false", s.present ? "true" : "false", static_cast<unsigned long>(s.present ? s.stars : 0),
         static_cast<unsigned long>(s.present ? s.bytes : 0), s.present ? static_cast<double>(s.mag) : 0.0,
         s.present ? s.source : "", s.present ? s.sha : "", phaseName(s.phase), static_cast<unsigned long>(s.got),
         static_cast<unsigned long>(s.total), s.assembling ? "assemble" : "download",
         static_cast<unsigned>(s.file), static_cast<unsigned>(s.files), static_cast<unsigned long>(s.found),
-        static_cast<unsigned long>(s.etaS), s.internet ? "true" : "false", static_cast<unsigned long>(piece), err);
+        static_cast<unsigned long>(s.etaS), s.internet ? "true" : "false", static_cast<unsigned long>(piece), err, obj);
     return n > 0 && static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : 0;
 }
 }  // namespace bridge::catapi

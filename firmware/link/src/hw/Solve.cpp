@@ -14,7 +14,9 @@
 #include <cstring>
 
 #include "BridgeConfig.hpp"
+#include "core/Frame.hpp"
 #include "core/Lease.hpp"
+#include "core/Nights.hpp"
 #include "core/RobinFw.hpp"
 #include "core/Solve.hpp"
 #include "hw/Autofocus.hpp"
@@ -27,6 +29,7 @@
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
 #include "net/Planes.hpp"
+#include "net/Sntp.hpp"
 
 namespace bridge::solve
 {
@@ -48,6 +51,8 @@ enum class Kind : uint8_t
     Az,
     Sync,
     Nudge,  // the guider's polar nudge (hw/Guide): ALT/AZ between frames, nothing in the solve status but `solved`
+    Centre, // Centre on target (core/Frame centreRun): solve, GoTo by the offset, until within 1'
+    Step,   // a nudge of the Frame page (:XCM, core/Frame frameNudgeCmd): nothing in the solve status
 };
 struct Job
 {
@@ -55,7 +60,19 @@ struct Job
     SolveRequest req;
     uint32_t postMs;  // millis() at the POST: the phone time plus the time since
     DriftNudge nudge;  // Nudge: the guider's window (core/Guide driftNudge splits it into ALT and AZ)
-    uint32_t iv;       // Alt, Az, Nudge: Arbiter::interventions when queued (a client's move since refuses the move)
+    uint32_t iv;       // Alt, Az, Nudge, Centre: Arbiter::interventions when queued (a client's move since refuses the move)
+    // Centre: its target (else the mount's, :Gr/:Gd), who started it, its most moves, the page's last mark (a GoTo
+    // centre skips "solar"/"typed"), the settle first (after a GoTo); the stars from the Frame loop when it runs
+    // (fromFrame, frames exposed from freshMs on).
+    bool hasTarget;
+    RaDec target;
+    const char *source;
+    int rounds;
+    FrameMark mark;
+    bool settleFirst;
+    bool fromFrame;
+    uint32_t freshMs;
+    int axis, sign;  // Step
 };
 
 // ---- Shared state (lock) ----
@@ -96,6 +113,10 @@ uint32_t solvedInterv = 0;
 RaDec solvedMount{};
 bool solvedMountOk = false;
 uint32_t solvedMs  = 0;  // millis() of that mount read
+CentreStatus cst{};        // the last Centre (or automatic skip): GET /api/cam/frame "centre"
+bool keepAnchored = false;  // Keep centred's spot (the field its first drift solve found), cleared by keepReset()
+RaDec keepAnchor{};
+const char *stepErr = nullptr;  // the last nudge's refusal
 
 // ---- Task-only state ----
 float nvsScale   = 0;  // arcsec/px of the last good solve, 0 = none
@@ -110,6 +131,7 @@ bool axisKnown = false;
 double siteLat = 0;
 double polarTurn = 0;  // deg RA turned in the last polar run
 RaDec lastNow{};
+CentreMemo memo;  // the Link's last Centre GoTo: the Drive's target reads its aim, not the target
 
 void setState(SolveState s, const char *error = nullptr)
 {
@@ -183,6 +205,9 @@ bool readMount(RaDec &now)
 double jdNow(const Job &j)
 {
     double jd = 0;
+    const int64_t utcMs = j.req.time[0] ? 0 : sntp::utcMs();
+    if (!j.req.time[0] && utcMs / 1000 >= nights::kClockFrom)  // no phone time: the Link's SNTP clock (precession)
+        return 2440587.5 + static_cast<double>(utcMs) / 86400000.0;
     if (!(j.req.time[0] && solveJd(j.req.time, jd)))
     {
         static const char *months = "JanFebMarAprMayJunJulAugSepOctNovDec";
@@ -206,6 +231,35 @@ struct CatJob
     uint8_t *io;  // kIoBytes, internal
     const char *error;
 };
+bool fileRead(void *ctx, uint64_t off, uint8_t *buf, size_t n)
+{
+    FILE *f = static_cast<FILE *>(ctx);
+    return std::fseek(f, static_cast<long>(off), SEEK_SET) == 0 && std::fread(buf, 1, n, f) == n;
+}
+
+// The cone's stars into the job (core/Solve catWalk): each tile brightest first up to a density cap (a Milky Way region
+// stays in memory), all of them kept; more than the room sized for it ends the load ("catstars").
+struct CatTake : CatVisit
+{
+    CatJob &j;
+    const CatFile &cf;
+    const CatBand *bands;
+    CatTake(CatJob &job, const CatFile &f, const CatBand *b) : j(job), cf(f), bands(b) {}
+    uint32_t cap(const CatTile &t) override
+    {
+        const double decMid = -90.0 + (t.band + 0.5) * cf.bandDeg;
+        const double area   = 360.0 / bands[t.band].cells * cf.bandDeg * std::cos(decMid * PI / 180);
+        return static_cast<uint32_t>(std::ceil(cfg::kSolveDensity * std::fmax(area, 0.05)));
+    }
+    int star(const CatTile &, const CatStar &s, uint32_t) override
+    {
+        if (j.count >= j.cap)
+            return -1;
+        j.out[j.count++] = s;
+        return 1;
+    }
+};
+
 bool catJob(void *p)
 {
     auto *j    = static_cast<CatJob *>(p);
@@ -227,47 +281,15 @@ bool catJob(void *p)
         j->error = "lowmem";
         ok       = false;
     }
-    ok = ok && std::fseek(f, static_cast<long>(catBandsOffset()), SEEK_SET) == 0;
-    for (uint32_t b = 0; ok && b < cf.bands; ++b)
+    if (ok)
     {
-        ok       = std::fread(j->io, 1, 8, f) == 8;
-        bands[b] = {static_cast<uint32_t>(j->io[0] | j->io[1] << 8 | j->io[2] << 16) | (uint32_t(j->io[3]) << 24),
-                    static_cast<uint32_t>(j->io[4] | j->io[5] << 8 | j->io[6] << 16) | (uint32_t(j->io[7]) << 24)};
-    }
-    const int nt = ok ? catConeTiles(cf, bands, j->centre, j->radius, tiles, kMaxTiles) : -1;
-    ok           = ok && nt > 0;
-    for (int t = 0; ok && t < nt; ++t)
-    {
-        uint8_t se[8];
-        ok = std::fseek(f, static_cast<long>(catStartsOffset(cf) + 4u * tiles[t].tile), SEEK_SET) == 0 &&
-             std::fread(se, 1, 8, f) == 8;
-        if (!ok)
-            break;
-        const uint32_t s0 = se[0] | se[1] << 8 | se[2] << 16 | uint32_t(se[3]) << 24;
-        const uint32_t s1 = se[4] | se[5] << 8 | se[6] << 16 | uint32_t(se[7]) << 24;
-        // Brightest first within a tile: a density cap keeps a Milky Way region in memory.
-        const double decMid = -90.0 + (tiles[t].band + 0.5) * cf.bandDeg;
-        const double area   = 360.0 / bands[tiles[t].band].cells * cf.bandDeg * std::cos(decMid * PI / 180);
-        uint32_t take       = s1 > s0 ? s1 - s0 : 0;
-        const uint32_t cap  = static_cast<uint32_t>(std::ceil(cfg::kSolveDensity * std::fmax(area, 0.05)));
-        take                = take < cap ? take : cap;
-        ok = std::fseek(f, static_cast<long>(catStarsOffset(cf) + kCatStarBytes * s0), SEEK_SET) == 0;
-        while (ok && take > 0)
-        {
-            const uint32_t chunk = take < kIoBytes / kCatStarBytes ? take : kIoBytes / kCatStarBytes;
-            ok = std::fread(j->io, kCatStarBytes, chunk, f) == chunk;
-            for (uint32_t k = 0; ok && k < chunk; ++k)
-            {
-                if (j->count >= j->cap)
-                {
-                    ok       = false;
-                    j->error = "catstars";  // more stars in the cone than the room sized for it
-                    break;
-                }
-                j->out[j->count++] = catDecode(cf, bands, tiles[t], j->io + kCatStarBytes * k);
-            }
-            take -= chunk;
-        }
+        CatTake take(*j, cf, bands);
+        int nt        = 0;
+        const char *e = catWalk(cf, fileRead, f, bands, cf.bands, tiles, kMaxTiles, nt, j->io, kIoBytes, j->centre,
+                                j->radius, take);
+        if (e && std::strcmp(e, "stop") == 0)
+            j->error = "catstars";  // more stars in the cone than the room sized for it
+        ok = !e && nt > 0;          // a walk error or no tile: "catalog"
     }
     std::fclose(f);
     heap_caps_free(bands);
@@ -373,6 +395,22 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame)
         ns = session::lastStars(stars, kSolveMaxImg, age);
         if (ns == 0 || age > cfg::kSolveSessionAgeMs)  // none since boot (age 0xFFFFFFFF), or too old
             return "noframe";
+    }
+    else if (j.fromFrame)
+    {
+        // The Frame loop's stars, of a frame whose exposure began after the last move and its settle (a frame from
+        // before would repeat the last correction).
+        setState(SolveState::Exposing);
+        const uint32_t w0 = millis();
+        while ((ns = session::frameStars(j.freshMs, stars, kSolveMaxImg)) < 0)
+        {
+            if (stopped())
+                return "stopped";
+            if (!session::frameLoop() || millis() - w0 > static_cast<uint32_t>(cfg::kFrameExpMax * 3000) + 15000)
+                return "noframe";
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+        setState(SolveState::Solving);
     }
     else
     {
@@ -1040,6 +1078,213 @@ void runNudge(const Job &j)
     guide::nudgeDone(e, sent, m, ha);
 }
 
+// ---- Framing (core/Frame): Centre on target and the nudges ----
+void publishCentre(const CentreStatus &c)
+{
+    portENTER_CRITICAL(&lock);
+    const uint32_t seq = cst.seq;  // queue() counts the runs
+    cst                = c;
+    cst.seq            = seq;
+    portEXIT_CRITICAL(&lock);
+}
+
+bool settleWait(uint32_t ms)
+{
+    for (const uint32_t t0 = millis(); millis() - t0 < ms;)
+    {
+        if (stopped())
+            return false;
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    return !stopped();
+}
+
+// One Centre GoTo: :Sr/:Sd to the aim (the Drive's target is the aim from here: memo), :MS#, the wait for its end (the
+// mount tracking again; tracking -> idle meanwhile is the LCD's STOP) and the settle. Any end but the normal one after
+// :MS# halts it (:Q#).
+const char *gotoAim(RaDec aim, RaDec target, uint32_t gotoIv)
+{
+    char sr[24], sd[24], r[96];
+    lxBuildSr(aim.ra, sr, sizeof(sr));
+    lxBuildSd(aim.dec, sd, sizeof(sd));
+    if (stopped())
+        return "stopped";
+    if (!(command(sr, r, sizeof(r)) && std::strcmp(r, "1") == 0 && command(sd, r, sizeof(r)) && std::strcmp(r, "1") == 0))
+        return stopped() ? "stopped" : "goto";
+    memo = CentreMemo{true, aim, target};
+    // The arbiter's target hold keeps other clients' :Sr/:Sd/:MS out between ours (client 0 holds it too) for
+    // cfg::kHoldMs; past that one could land between: the target is read back first and must still be the aim.
+    RaDec back{};
+    if (!(command(":Gr#", r, sizeof(r)) && lxParseRa(r, std::strlen(r), back.ra) && command(":Gd#", r, sizeof(r)) &&
+          lxParseDec(r, std::strlen(r), back.dec)))
+        return stopped() ? "stopped" : "goto";
+    if (skySeparation(back, aim) * 3600 > 20)
+        return "moved";
+    // And a fresh :XU# gate right before the move (an LCD STOP shows only as tracking off; a client's STOP or move).
+    if (const char *why = alignGate(gotoIv))
+        return why;
+    setTurning(true);  // from here a stop() owes the halt too
+    if (!command(":MS#", r, sizeof(r)))
+        return halt(stopped() ? "stopped" : "goto");
+    if (std::strcmp(r, "0") != 0)  // "1<reason>#": refused, nothing moves
+    {
+        setTurning(false);
+        blog::printf("centre: GoTo refused: %s\n", r);
+        return "goto";
+    }
+    guide::yieldNow();  // the move is going: a guiding run's hold starts again from here
+    blog::printf("centre: GoTo %s %s\n", sr, sd);
+    if (const char *e = waitStill(1))
+        return halt(e);
+    setTurning(false);
+    return settleWait(guide::settleMs()) ? nullptr : "stopped";
+}
+
+struct CentreTask : CentrePort
+{
+    const Job &j;
+    uint32_t freshMs;
+    explicit CentreTask(const Job &job) : j(job), freshMs(job.freshMs) {}
+    const char *solve(RaDec &c, RaDec &m, double &rot) override
+    {
+        Job k      = j;
+        k.fromFrame = session::frameLoop();
+        k.freshMs  = freshMs;
+        double jd  = 0;
+        if (const char *e = solveOnce(k, c, rot, jd))
+            return e;
+        portENTER_CRITICAL(&lock);
+        m             = solvedMount;
+        const bool ok = solvedMountOk;
+        portEXIT_CRITICAL(&lock);
+        return ok ? nullptr : "nomount";
+    }
+    const char *gate() override
+    {
+        guide::yieldNow();  // guiding (Keep centred, the finder) pauses before the move, its queued pulses go
+        return alignGate(j.iv);
+    }
+    const char *move(RaDec aim) override
+    {
+        setState(SolveState::Moving);
+        const char *e = gotoAim(aim, target, j.iv);
+        freshMs       = millis();  // the next frame must begin after the move and its settle
+        return e;
+    }
+    bool stopped() override { return solve::stopRequested(); }
+    void status(const CentreStatus &c) override { publishCentre(c); }
+    RaDec target{};
+};
+
+void runCentre(const Job &j)
+{
+    CentreStatus cs{};
+    cs.source = j.source;
+    cs.rounds = j.rounds;
+    cs.state  = "solving";
+    publishCentre(cs);
+    const char *e = nullptr;
+    bool skip     = false;
+    RaDec target  = j.target;
+    const bool keep = std::strcmp(j.source, "keep") == 0;
+    portENTER_CRITICAL(&lock);
+    const bool anchored = keepAnchored;
+    if (keep)
+        target = keepAnchor;
+    portEXIT_CRITICAL(&lock);
+    if (keep && !anchored)
+    {
+        // Keep centred's first drift solve: the spot it holds is where the field is now (a nudge moved it there on
+        // purpose); no move. The later ones bring the field back to it.
+        CentreTask t(j);
+        t.freshMs  = millis();
+        RaDec c{}, m{};
+        double rot = 0;
+        e          = t.solve(c, m, rot);
+        if (!e)
+        {
+            portENTER_CRITICAL(&lock);
+            keepAnchored = true;
+            keepAnchor   = c;
+            portEXIT_CRITICAL(&lock);
+            cs.hasOff = true;
+            cs.off    = 0;
+            cs.rot    = rot;
+        }
+        cs.state = e ? "failed" : "done";
+        cs.error = e;
+        publishCentre(cs);
+        setState(e ? SolveState::Failed : SolveState::Done, e);
+        blog::printf("centre (keep): spot %s%s\n", e ? "not taken: " : "taken", e ? e : "");
+        return;
+    }
+    if (!j.hasTarget && !keep)
+    {
+        char r[48];
+        RaDec read{};
+        if (command(":Gr#", r, sizeof(r)) && lxParseRa(r, std::strlen(r), read.ra) && command(":Gd#", r, sizeof(r)) &&
+            lxParseDec(r, std::strlen(r), read.dec))
+            target = centreTargetOf(read, memo);
+        else
+            e = stopped() ? "stopped" : "notarget";
+    }
+    if (!e && std::strcmp(j.source, "page") != 0)  // the Link's own: the skips the loop could not check
+    {
+        if ((e = markSkip(j.mark, target, millis(), cfg::kMarkTolArcmin, cfg::kMarkMaxMs)) ||
+            (e = opticsScaleError(optics::scale())) || (e = catalogPresent() ? nullptr : "nocatalog"))
+            skip = true;
+    }
+    if (!e && j.settleFirst)
+    {
+        cs.state = "settling";
+        publishCentre(cs);
+        if (!settleWait(guide::settleMs()))
+            e = "stopped";
+    }
+    if (!e)
+    {
+        CentreTask t(j);
+        t.freshMs = millis();
+        t.target  = target;
+        e         = centreRun(t, target, j.rounds, cs);
+    }
+    portENTER_CRITICAL(&lock);
+    if (e && leaseGone && std::strcmp(e, "stopped") == 0)
+        e = "lease";
+    portEXIT_CRITICAL(&lock);
+    cs.state = skip ? "skipped" : e ? "failed" : "done";
+    cs.error = e;
+    publishCentre(cs);
+    setState(e ? SolveState::Failed : SolveState::Done, e);
+    blog::printf("centre (%s): %s%s%s, %d move(s), %.2f' off\n", j.source, cs.state, e ? " " : "", e ? e : "", cs.round,
+                  cs.hasOff ? cs.off : -1.0);
+}
+
+// A nudge: a fresh :XU# (idle or tracking), guiding paused, :XCM by cfg::kNudgeArcsec on the axis (a STOP since drops it
+// unsent: SolveLink), guiding paused again from its send.
+void runStep(const Job &j)
+{
+    char r[96], cmd[24] = "";
+    int state = -1;
+    // Guiding pauses first: its queued pulses are dropped by the loop (takeDrop) during the :XU# round trip below, so
+    // the drop never takes our :XCM with them (a client-0 command queued in the same pass would be canned).
+    guide::yieldNow();
+    const bool read = readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), state);
+    const char *e   = stopped() ? "stopped" : frameNudgeGate(read, state);
+    if (!e && frameNudgeCmd(j.axis, j.sign, cfg::kNudgeArcsec, cmd, sizeof(cmd)) == 0)
+        e = "invalid";
+    if (!e)
+    {
+        e = command(cmd, r, sizeof(r)) ? frameNudgeVerdict(r) : stopped() ? "stopped" : "nodrive";
+        guide::yieldNow();  // the move runs now: Keep centred takes its new reference after the settle
+    }
+    portENTER_CRITICAL(&lock);
+    stepErr = e;
+    portEXIT_CRITICAL(&lock);
+    if (e)
+        blog::printf("nudge %s: %s\n", cmd, e);
+}
+
 void run(void *)
 {
     for (;;)
@@ -1058,6 +1303,15 @@ void run(void *)
             runCorrect(j.kind == Kind::Alt, j.iv);
         else if (j.kind == Kind::Nudge)
             runNudge(j);
+        else if (j.kind == Kind::Step)
+            runStep(j);
+        else if (j.kind == Kind::Centre)
+        {
+            portENTER_CRITICAL(&lock);
+            st.polar = false;
+            portEXIT_CRITICAL(&lock);
+            runCentre(j);
+        }
         else if (j.kind == Kind::Polar || j.kind == Kind::PolarAgain || j.kind == Kind::PolarAuto ||
                  j.kind == Kind::Align)
             runPolar(j);
@@ -1075,7 +1329,8 @@ void run(void *)
             portEXIT_CRITICAL(&lock);
             setState(e ? SolveState::Failed : SolveState::Done, e);
         }
-        if (j.kind != Kind::Sync && j.kind != Kind::Alt && j.kind != Kind::Az && j.kind != Kind::Nudge)
+        if (j.kind != Kind::Sync && j.kind != Kind::Alt && j.kind != Kind::Az && j.kind != Kind::Nudge &&
+            j.kind != Kind::Step)
             mem::log("solve end");
         portENTER_CRITICAL(&lock);
         running = false;
@@ -1111,7 +1366,19 @@ bool queue(const Job &j)
             st.error = nullptr;
             (j.kind == Kind::Alt ? st.altDone : st.azDone) = true;  // once per polar result (postSolve checked it)
         }
-        else if (j.kind != Kind::Nudge)  // a nudge leaves the status as it is
+        else if (j.kind == Kind::Step)
+            stepErr = nullptr;
+        if (j.kind == Kind::Centre)
+        {
+            const uint32_t seq = cst.seq + 1;
+            cst                = CentreStatus{};
+            cst.state          = "solving";
+            cst.source         = j.source;
+            cst.rounds         = j.rounds;
+            cst.seq            = seq;
+        }
+        if (j.kind != Kind::Nudge && j.kind != Kind::Step && j.kind != Kind::Sync && j.kind != Kind::Alt &&
+            j.kind != Kind::Az)  // a nudge leaves the status as it is
         {
             st.autoRound  = 0;
             st.autoRounds = j.kind == Kind::PolarAuto || j.kind == Kind::Align ? cfg::kPolarLoopRounds : 0;
@@ -1193,6 +1460,146 @@ bool nudge(const DriftNudge &n)
     j.iv        = intervNow();
     j.postMs    = millis();
     return task && queue(j);
+}
+
+// ---- Framing (hw/Frame) ----
+
+namespace
+{
+Job centreJob(const char *source, int rounds)
+{
+    Job j{};
+    j.kind       = Kind::Centre;
+    j.postMs     = millis();
+    j.req.radius = cfg::kSolveRadiusDeg;  // the hint is the mount's position, as a solve's
+    j.source     = source;
+    j.rounds     = rounds;
+    j.iv         = intervNow();
+    return j;
+}
+}  // namespace
+
+const char *centrePage(bool hasTarget, double ra, double dec, const char *time, bool lease, uint32_t &run, int &status)
+{
+    status     = 409;
+    run        = 0;
+    Job j      = centreJob("page", cfg::kCentreRounds);
+    j.hasTarget = hasTarget;
+    j.target   = RaDec{ra, dec};
+    j.req.lease = lease;
+    std::snprintf(j.req.time, sizeof(j.req.time), "%s", time ? time : "");
+    const bool frames   = session::frameLoop();  // its frames are solved: the camera stays with the loop
+    const bool autoLoop = guide::autoLoop();     // the finder's automatic guide loop yields to the exposure
+    if (busy() || planes::tracking() || guide::calibrating())
+        return "busy";
+    if (const char *why = opticsScaleError(optics::scale()))
+        return why;
+    if (!frames && session::cameraTaken())
+        return "busy";
+    if (sd::formatting() || catalog::uploading())
+        return "busy";
+    status = 503;
+    if (!frames && !cam::ready())
+        return "nocam";
+    if (!sd::mounted())
+        return "nocard";
+    if (!catalogPresent())
+        return "nocatalog";
+    if (mem::refusal("centre", memNeedCatalog(static_cast<uint32_t>(sizeof(CatStar) * cfg::kSolveMaxCatStars))) ||
+        (!frames && !autoLoop && mem::refusal("centre exposure", memNeedRaw(kMemBinned))))
+        return "lowmem";
+    status = 409;
+    if (!queue(j))
+        return "busy";
+    if (lease)
+    {
+        portENTER_CRITICAL(&lock);
+        run = leaseRun;
+        portEXIT_CRITICAL(&lock);
+    }
+    return nullptr;
+}
+
+const char *centreAuto(const char *source, const FrameMark &mark)
+{
+    // As the page's Centre: no move during a calibration, no catalog read during an upload or a format.
+    if (busy() || planes::tracking() || guide::calibrating() || catalog::uploading() || sd::formatting())
+        return "busy";
+    const bool keep = std::strcmp(source, "keep") == 0;
+    Job j           = centreJob(source, keep ? 1 : cfg::kCentreRounds);
+    j.mark          = mark;
+    j.settleFirst   = !keep;  // after a GoTo: the settle time first (Keep centred's frames come from a settled mount)
+    return task && queue(j) ? nullptr : "busy";
+}
+
+void keepReset()
+{
+    portENTER_CRITICAL(&lock);
+    keepAnchored = false;
+    portEXIT_CRITICAL(&lock);
+}
+
+void centreSkip(const char *source, const char *why)
+{
+    portENTER_CRITICAL(&lock);
+    const uint32_t seq = cst.seq + 1;
+    cst                = CentreStatus{};
+    cst.state          = "skipped";
+    cst.error          = why;
+    cst.source         = source;
+    cst.seq            = seq;
+    portEXIT_CRITICAL(&lock);
+    blog::printf("centre (%s): skipped %s\n", source, why);
+}
+
+bool centring()
+{
+    portENTER_CRITICAL(&lock);
+    const bool c = running && job.kind == Kind::Centre;
+    portEXIT_CRITICAL(&lock);
+    return c;
+}
+
+void centreStop()
+{
+    if (centring())
+        stop();
+}
+
+void centreStatus(CentreStatus &out, uint32_t &leased)
+{
+    portENTER_CRITICAL(&lock);
+    out    = cst;
+    leased = running && job.kind == Kind::Centre && lease.on ? leaseRun : 0;
+    portEXIT_CRITICAL(&lock);
+}
+
+void renew(uint32_t run)
+{
+    portENTER_CRITICAL(&lock);
+    if (run == leaseRun)
+        lease.renew(millis());
+    portEXIT_CRITICAL(&lock);
+}
+
+const char *step(int axis, int sign)
+{
+    if (busy() || planes::tracking() || guide::calibrating())  // a move would spoil the calibration
+        return "busy";
+    Job j{};
+    j.kind   = Kind::Step;
+    j.postMs = millis();
+    j.axis   = axis;
+    j.sign   = sign;
+    return task && queue(j) ? nullptr : "busy";
+}
+
+const char *stepError()
+{
+    portENTER_CRITICAL(&lock);
+    const char *e = stepErr;
+    portEXIT_CRITICAL(&lock);
+    return e;
 }
 
 bool takeStop()
@@ -1385,10 +1792,12 @@ esp_err_t postSolve(httpd_req_t *req)
         j.kind = Kind::Az;
         break;
     }
-    // A plane track owns the mount; a polar run's RA turn or the ALT/AZ motors would also break guiding.
+    // A plane track owns the mount; a polar run's RA turn or the ALT/AZ motors would also break guiding. The finder's
+    // automatic guiding steps aside instead (hw/Guide pauses it while a solve runs).
     const bool polar = j.kind == Kind::Polar || j.kind == Kind::PolarAgain || j.kind == Kind::PolarAuto || j.kind == Kind::Align ||
                        j.kind == Kind::Alt || j.kind == Kind::Az;
-    if (busy() || planes::tracking() || (polar && guide::running()))
+    const bool autoLoop = guide::autoLoop();  // the camera's job is the finder's automatic guide loop: it yields
+    if (busy() || planes::tracking() || (polar && guide::running() && !autoLoop))
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     if (j.kind == Kind::Sync)
     {
@@ -1425,7 +1834,7 @@ esp_err_t postSolve(httpd_req_t *req)
             return http::sendJson(req, "409 Conflict", reply);
         }
         const bool camera = j.kind != Kind::Session;
-        if (camera && (session::busy() || sd::captureActive() || autofocus::running()))
+        if (camera && session::cameraTaken())
             return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
         if (sd::formatting() || catalog::uploading())  // an upload may be swapping stars.bin (a build steps aside)
             return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
@@ -1439,12 +1848,16 @@ esp_err_t postSolve(httpd_req_t *req)
         // Loose totals (core/MemBudget): the catalog stars at their cap and one DMA block, and the RAW exposure's PSRAM
         // from the live view; PSRAM unchecked while a catalog build runs (it steps aside: mem::refusal).
         if (mem::refusal("solve", memNeedCatalog(static_cast<uint32_t>(sizeof(CatStar) * cfg::kSolveMaxCatStars))) ||
-            (camera && mem::refusal("solve exposure", memNeedRaw(kMemBinned))))
+            (camera && !autoLoop && mem::refusal("solve exposure", memNeedRaw(kMemBinned))))  // the loop's RAW goes first
             return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
     }
     // The page's interventions snapshot from before its autofocus: a client's STOP or move since refuses the run.
     if (j.kind == Kind::Align && j.req.hasSince && static_cast<uint32_t>(j.req.since) != intervNow())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"moved\"}");
+    // These move the mount: any guiding run (the finder's, Keep centred paused or not) pauses now and its queued pulses
+    // go; it resumes after the run and the settle.
+    if (polar)
+        guide::yieldNow();
     if (!queue(j))
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     if (!j.req.lease)

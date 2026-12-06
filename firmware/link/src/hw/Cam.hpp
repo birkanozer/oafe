@@ -14,11 +14,14 @@
 // - POST /api/cam, a flat JSON object: {"framesize":"SVGA","quality":10,"aec":false,"exposure":800,"agc":false,
 //   "gain":10,"vflip":true,"hmirror":false} (any subset) or {"init":true} (retry a failed init; no-op when ready).
 //   202 {"ok":true}: applied by the camera task within about a frame, read back with GET. 400 invalid, 403 origin,
-//   503 {"error":"nocam"} for a setting while the camera is not ready.
-// - POST /api/cam/capture, body {} -> 202 {"ok":true,"file":"DCIM/OAE_0007.jpg"}: a full-resolution JPEG (the
+//   503 {"error":"nocam"} for a setting while the camera is not ready, 409 {"error":"session"} while a session job holds
+//   the camera, 409 {"error":"guiding"} while it is the finder's automatic guide loop: that request claims the camera
+//   for live view (liveHeld), so the page retries once its stream is up.
+// - POST /api/cam/capture, body {} or {"time":"<phone UTC>"} (400 invalid otherwise) -> 202 {"ok":true,"file":"OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg"} (hw/Sd: UTC
+//   name from the phone's time, else the Link's SNTP clock, NODATE/SHOTS/S nnnn_SHOT.jpg with neither; the name it gets in GET /api/cam "file"): a full-resolution JPEG (the
 //   driver's largest size for the sensor, finest quality kCamQualityMin, coarser only when that does not fit the frame
 //   buffer: core/CamApi camCaptureQuality) written to the card by the SD task; GET /api/cam "capture" goes busy -> saved or
-//   failed. 403 origin, 409 {"error":"busy"} (a capture, a format or an imaging session runs) or {"error":"full"} (OAE_9999 taken),
+//   failed. 403 origin, 409 {"error":"busy"} (a capture, a format or an imaging session runs) or {"error":"full"} (no clock and S9999 taken),
 //   503 {"error":"nocam"} or {"error":"nocard"} (no card or no FAT on it). The live view pauses meanwhile.
 namespace bridge::cam
 {
@@ -34,6 +37,9 @@ esp_err_t postCapture(httpd_req_t *req);    // POST /api/cam/capture
 // camera is not ready, no frame came or PSRAM ran out.
 uint8_t *grabJpeg(size_t &len, uint32_t timeoutMs);
 bool ready();  // the camera is initialised (any task)
+// Any task: live view holds the camera (a viewer streams) or asked for it within cfg::kCamLiveClaimMs while a RAW run
+// held it (refused 503): the finder's automatic guide loop steps aside for it (hw/Guide), so the page's next try gets in.
+bool liveHeld();
 void wake();   // any task: the camera task looks at its requests now (a queued session)
 // The USB console's `cam off` / `cam on` (network diagnosis; any task). Off: the camera task deinitialises the sensor
 // (state "failed", error "off") and nothing starts it again but requestOn() or POST /api/cam {"init":true}. Returns

@@ -22,9 +22,9 @@ def put(buf, a, b, text):
     buf[a:b] = list(text)
 
 
-def main_line(ra=None, dec=None, pmra=None, pmde=None, bt=None, vt=None, ora=None, ode=None, flag=" ", tyc=1):
+def main_line(ra=None, dec=None, pmra=None, pmde=None, bt=None, vt=None, ora=None, ode=None, flag=" ", tyc=1, c3=1):
     b = [" "] * 206
-    put(b, 0, 12, "%4d %5d %1d" % (tyc % 10000, tyc % 100000, 1))
+    put(b, 0, 12, "%4d %5d %1d" % (tyc % 10000, tyc % 100000, c3))
     put(b, 13, 14, flag)
     if ra is not None:
         put(b, 15, 27, "%12.8f" % ra)
@@ -60,6 +60,8 @@ def suppl_line(ra, dec, pmra=None, pmde=None, bt=None, vt=None, flag="H", tyc=9)
 
 
 MAIN = [
+    main_line(83.82208333, -5.39111111, 1.5, -0.6, 6.92, 6.81, tyc=1, c3=2),  # a full tie with the next row but TYC3: the ID orders
+    main_line(83.82208333, -5.39111111, 1.5, -0.6, 6.92, 6.81, tyc=31),     # and with TYC1 31, listed before TYC 1-1-1
     main_line(83.82208333, -5.39111111, 1.5, -0.6, 6.92, 6.81, tyc=1),      # Orion-ish, plain
     main_line(83.82208333, -5.39111111, 1.5, -0.6, 7.40, 6.81, tyc=2),      # same tile, same mag: x/y/col decide
     main_line(83.90000000, -5.20000000, None, None, 10.5, 9.95, tyc=3),     # no proper motion
@@ -109,6 +111,7 @@ def main():
         sys.argv = ["make_catalog.py", "--cache", d, "--out", out]
         make_catalog.main()
         data = open(out, "rb").read()
+        ids = open(os.path.join(d, "stars.ids"), "rb").read()
     stars = int.from_bytes(data[12:16], "little")
     head = data[:64]
     body = data[-8 * stars:]
@@ -123,6 +126,7 @@ def main():
         f.write("static const char kFixtureHead[] = \"%s\";\n" % head.hex())
         f.write("static const char kFixtureBody[] = \"%s\";\n" % body.hex())
         f.write("static const char kFixtureSha[] = \"%s\";\n" % hashlib.sha256(data).hexdigest())
+        f.write("static const char kFixtureIds[] = \"%s\";\n" % ids.hex())  # stars.ids, whole
     print("wrote", os.path.normpath(inc), len(data), "bytes,", stars, "stars")
 
 

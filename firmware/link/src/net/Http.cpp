@@ -21,6 +21,7 @@
 #include "hw/Cam.hpp"
 #include "hw/Catalog.hpp"
 #include "hw/Focus.hpp"
+#include "hw/Frame.hpp"
 #include "hw/Guide.hpp"
 #include "hw/Optics.hpp"
 #include "hw/Sd.hpp"
@@ -386,7 +387,7 @@ bool begin()
     httpd_config_t c     = HTTPD_DEFAULT_CONFIG();
     c.server_port        = cfg::kHttpPort;
     c.max_open_sockets   = cfg::kHttpMaxSockets;
-    c.max_uri_handlers   = 44;    // 43 routes today (/* last): room for later ones; raise with each new route
+    c.max_uri_handlers   = 56;    // L4 frame/centre routes + /api/objects, /api/stars (/* last): room for later ones; raise with each new route
     c.stack_size         = 10240; // /api/update: the Update library and the signature check (~3 KB) need more than the default
     // One server task reads every session: while it waits on a slow peer, an upload or the loop (POST /api/wifi),
     // WebSocket frames are not read, so a WebSocket STOP waits too (TCP :4030 STOP does not). Hence short timeouts.
@@ -421,8 +422,10 @@ bool begin()
            add("/api/cam/darks", HTTP_GET, darks::getDarks) && add("/api/cam/darks", HTTP_POST, darks::postDarks) &&
            add("/api/cam/stack", HTTP_POST, session::postStack) && add("/api/cam/file", HTTP_GET, files::getFile) &&
            add("/api/files", HTTP_GET, files::getList) && add("/api/files", HTTP_POST, files::postFiles) &&
-           add("/api/sessions", HTTP_GET, files::getSessions) &&
+           add("/api/images", HTTP_GET, files::getImages) &&
+           add("/api/objects", HTTP_GET, files::getObjects) && add("/api/stars", HTTP_GET, files::getStars) &&
            add("/api/cam/solve", HTTP_GET, solve::getSolve) && add("/api/cam/solve", HTTP_POST, solve::postSolve) &&
+           add("/api/cam/frame", HTTP_GET, frame::getFrame) && add("/api/cam/frame", HTTP_POST, frame::postFrame) &&
            add("/api/focus", HTTP_GET, focus::getFocus) && add("/api/focus", HTTP_POST, focus::postFocus) &&
            add("/api/focus/auto", HTTP_GET, autofocus::getAuto) && add("/api/focus/auto", HTTP_POST, autofocus::postAuto) &&
            add("/api/optics", HTTP_GET, optics::getOptics) && add("/api/optics", HTTP_POST, optics::postOptics) &&

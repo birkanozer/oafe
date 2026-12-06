@@ -395,7 +395,7 @@ after it, and the stop goes out at once (other clients' queues stay). On the Dri
 `:XCM` on the axis since the start takes over and is left alone. Every STOP ends a run too: `:Q#`, the LCD's click. The
 Link stops a client's run (one the Drive answered `1#`, or whose reply is still in flight) with `:XSQ<axis>#` when that
 client disconnects, is kicked or overflows; a refused or v0.19-answered `:XCR` leaves the run's owner as it was. A run
-ends guiding (the start is motion).
+pauses guiding (the start is motion; it resumes after the settle time, v0.21).
 
 ```
 :XCR2+1#  ->  1#     AZ runs + at Centre until :XSQ2#, a STOP, or azlim
@@ -575,7 +575,10 @@ standard ones as the Link's own, through the arbiter, one at a time between clie
 | `:XGL#`, `:Gt#` | `HHMMSS#`, `sDD*MM#` | the guider's polar nudge: the Drive's LST and latitude (with `:GR#`: the hour angle of the guided field) |
 | `:hF#` | none (silent) | the automatic alignment (v0.20): Go home after the polar loop and again at the end; then the wait until the mount tracks again at home (with setup ready the Drive starts tracking on arrival; tracking -> idle meanwhile = the LCD's STOP); before it, and before `:MXd`, the first `:MXr` and `:XHS`, an `:XU#` read must say Tracking |
 | `:XCA1#`, `:MXd<n>#` | `d,1,<stepsPerDeg>,...#`, `1` | the automatic alignment: DEC 20° off the pole (positive steps per the Drive's own DEC sign, the side `:XHS` takes), then the wait as after the RA turn |
-| `:Q#` | none | the halt of the RA turn, an ALT/AZ move, a Go home or the DEC turn on a panel Stop, a timeout or a failed step (written at once, outside the idle gate) |
+| `:Gr#`, `:Gd#` | `HH:MM:SS#`, `sDD*MM'SS#` | Centre on target (v0.21) with no target given: the mount's GoTo target (the Link's own last Centre aim read back as the target it centred on) |
+| `:SrHH:MM:SS#`, `:SdsDD*MM:SS#`, `:MS#` | `1`, `1`, `0` | Centre on target (v0.21): a GoTo in the mount's own coordinates by the solved offset (no Sync), at most 3, each after an `:XU#` read that says Tracking with no client move or STOP since the start; then the wait as after the RA turn and the settle time |
+| `:XCM0,<+-5>,0#`, `:XCM1,<+-5>,0#` | `1#` | the Frame page's nudge (v0.21): 5" at the Guide rate, the pad's signs (RA + = east = `:Me#`), after an `:XU#` read that says idle or tracking |
+| `:Q#` | none | the halt of the RA turn, an ALT/AZ move, a Go home, the DEC turn or a Centre GoTo on a panel Stop, a timeout or a failed step (written at once, outside the idle gate) |
 
 The phone sends nothing between the automatic alignment's stages (tracking is started by the user beforehand, a readiness item). A STOP from any client ends
 a running solve, polar run or automatic alignment.

@@ -8,18 +8,21 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
 
 - `src/core/` pure C++17, no Arduino includes, host-tested: framer, `ReplyShape`, `Arbiter`, `XnPoller`,
   `WifiPolicy` (+ `JoinCycle`: scan and join rounds, auto-join beside the access point), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
-  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows), `ClockSync` (the Drive's clock from SNTP when no phone sets it), `SdApi`, `SdCheck` (the card's folder check and repair at mount, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Tycho`
-  (Tycho-2 records to `stars.bin` exactly as `make_catalog.py`: fields, proper motion, tiles, order, header; gzip
-  header; tile ranges for the assembly), `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
+  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: UTC night folders noon to noon, `NODATE`, run, shot and master names, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it), `SdApi`, `SdCheck` (the card's folder check and repair at mount and the old-card move into the nights tree, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
+  (Tycho-2 records to `stars.bin` and its `stars.ids` sidecar of Tycho IDs exactly as `make_catalog.py`: fields, proper motion, tiles, order, header; gzip
+  header; tile ranges for the assembly), `Stars` (the star chart's cone from `stars.bin` through a read port: mag 11, the 300 brightest, IDs from `stars.ids`, IAU proper names from `StarNames.inc` by position, `/api/stars` query and body), `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
   commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Planes` (ADS-B reader, look angle, `/api/planes` bodies), `PlaneTrack` (the Link's own
-  GoTos to a plane and their end rules), `Session` (session body, ids, OV5640 timing), `Darks` (the Create dark frames pair list, missing-master lookup, time estimate, `/api/cam/darks` bodies), `MemBudget` (the imaging runs' buffer sizes, the loose `lowmem` check before a run, the heap line, `BufSet`: one owner per run's buffers, handed on with `take`/`adopt`), `Stack` (alignment, accumulation, darks, demosaic, stretch), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
-  `/api/guide` bodies), `FocusStepper` (half-step ramp, focus backlash take-up), `RobinFw` (the controller update: `:XNV#`, asset names, offer and refusals, settings backup and diff,
+  GoTos to a plane and their end rules), `Session` (session bodies and modes, Auto metering and its lock, run names, dark advice, session.txt head, OV5640 timing), `Darks` (the Frame presets pair list that Create dark frames and the session picker share, missing-master lookup, time estimate, `/api/cam/darks` bodies), `MemBudget` (the imaging runs' buffer sizes, the loose `lowmem` check before a run, the heap line, `BufSet`: one owner per run's buffers, handed on with `take`/`adopt`), `Stack` (alignment, accumulation, darks, demosaic, stretch), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
+  the automatic guiding supervisor `GuideAuto`, which commands pause or stop it, one calibration per camera position and
+  its NVS record `GDE2`, `/api/guide` bodies), `FocusStepper` (half-step ramp, focus backlash take-up), `RobinFw` (the controller update: `:XNV#`, asset names, offer and refusals, settings backup and diff,
   `/api/robin/update` body, the settings restore plan and backup list; the loader protocol itself is the shared
   `firmware/common/oafe_loader`, also built here), `Console` (the USB console's line reader, parser, help, log ring),
   `FocusApi` (local `:F...` and `:XCM3` answers, the focus mm settings, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
   fit, `/api/focus/auto` bodies), `Solve` (precession as astro.js, LX200 text, the `stars.bin` reader, the triangle
-  matcher, polar axis from two solves, `/api/cam/solve` bodies), `Optics` (telescope, eyepieces, Barlows, the presets and
-  the active one, camera settings, the OPT2 migration, the derived pixel scale and field, the solver's scale window,
+  matcher, polar axis from two solves, `/api/cam/solve` bodies), `Frame` (the Frame loop's preview: histogram, stretch, grey JPEG; Centre on target's rounds and aim, the nudges, Keep
+  centred's state and drift-solve timer, the GoTo end in `:XU#` and the automatic Centre's skips, `/api/cam/frame`
+  bodies), `Optics` (telescope, eyepieces, Barlows, the presets with their
+  camera position (eyepiece or finder, a finder preset with its own focal length) and the active one, camera settings, the OPT3 and OPT2 migrations, the derived pixel scale and field, the solver's scale window,
   FITS optics cards, `/api/optics` bodies). New
   logic goes here first, with a test.
 - `src/net/` ESP32 glue: `Wifi` (STA/AP/mDNS, saved hotspots in NVS), `Http` (esp_http_server, `/api/*`, the page from flash), `Ws`, `Tcp4030`,
@@ -29,22 +32,25 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
   `Console` (the USB console on `Serial`, polled by the loop, a few bytes a pass; left out of `OAFE_SESSIONTEST` /
   `OAFE_CARDDUMP`, which read the port themselves), `Log` (`blog::printf`: the USB log plus a ring for the console),
   `TlsMem` (mbedTLS's allocator: big blocks to PSRAM; the heap numbers for logs and `status`), `Files` (one worker task for
-  `GET /api/cam/file`, `GET`/`POST /api/files`, `GET /api/sessions`: downloads, folder pages, deletes, off the httpd task).
+  `GET /api/cam/file`, `GET`/`POST /api/files`, `GET /api/images`, `GET /api/objects`, `GET /api/stars`: downloads, folder pages, the nights listing, deletes, the object search, the star cone, off the httpd task).
 - `src/hw/` `Mem` (`core/MemBudget` on the board: heap_caps as `BufSet`'s port, `mem::view()`, `mem::log()`'s `heap <step>:` lines, `mem::refusal()`), `RobinUart` (owned by `RobinUpdate` during a controller update), `RobinUpdate` (controller updates through
   the OAFE loader in their own task: GitHub download, uploads to `/OAFE/FIRMWARE`, settings backup, `:XNB#`, the loader
   session; Update all (both parts, the Drive first, `core/RobinFw` `allPlan`); `GET/POST /api/robin/update`), `Sd` (microSD task: probe, mount, the folder check at every mount, format, capture files, jobs
   for sessions; `GET /api/sd`, `POST /api/sd/format`), `Catalog` (the star catalog: piece uploads in the httpd task, the
-  Tycho-2 build in its own task (download, ROM tinfl gunzip, parse, temp files, assembly), the swap through `sd::job`;
+  Tycho-2 build in its own task (download, ROM tinfl gunzip, parse, temp files, assembly), the swap through `sd::job`; the object catalog `objects.bin`: its OpenNGC build in the same task slot, its uploads, `queryObjects` for `net/Files`;
   `/api/catalog`, `/api/catalog/upload`), `Session` (imaging sessions: RAW exposures in the camera task, FITS to the card, the stack
   task; `/api/cam/session`, `/api/cam/stack`; its files go out through `net/Files`),
   `Cam` (camera task: esp32-camera init, settings, MJPEG live view server on :81, captures; `/api/cam`), `Focus`
   (focus motor: esp_timer steps, NVS position task, `GET/POST /api/focus`), `Autofocus` (its own task: sweep, frames from
   `cam::grabJpeg`, ROM JPEG decode of the centre crop, `GET/POST /api/focus/auto`), `Guide` (autoguider task: frames
-  from the session or its guide loop, calibration and settings in NVS, `GET/POST /api/guide`), `Solve` (its own task: plate solve
+  from the session or its guide loop, automatic guiding, one calibration per position and the settings in NVS,
+  `GET/POST /api/guide`), `Solve` (its own task: plate solve
   and polar alignment, the RAW exposure through the camera task, the catalog through `sd::job`, its LX200 commands
-  through the loop; `GET/POST /api/cam/solve`), `Darks` (Create dark frames: the batch of dark sessions on its own on-demand run, check and save tasks, `session::holdBegin` keeps the camera claimed between pairs; list in NVS `darkpairs`/`darkfrm`; `GET/POST /api/cam/darks`), `Optics` (the optics settings in NVS, `OPT3`, an `OPT2` copy migrated at boot, saved by a short task of its own;
-`optics::get()` / `scale()` for any task; `GET/POST /api/optics`, refusing a pixel scale change while a session, solve
-  or guiding runs). `src/main.cpp` wires it all in the loop task (the Link's own commands,
+  through the loop; `GET/POST /api/cam/solve`), `Frame` (the Frame loop's state, its two
+  preview buffers, the small task that sends a preview off the httpd task, and `GET`/`POST /api/cam/frame`; the loop itself is `hw/Session`'s guide loop job with `frame`; the
+  automatic Centre after a GoTo from each `:XU#` reply; Keep centred's drift solve), `Darks` (Create dark frames: the batch of dark sessions on its own on-demand run, check and save tasks, `session::holdBegin` keeps the camera claimed between pairs; list in NVS `darkpairs`/`darkfrm`; `GET/POST /api/cam/darks`), `Optics` (the optics settings in NVS, `OPT4`, an `OPT3` or `OPT2` copy migrated at boot, saved by a short task of its
+own; `optics::get()` / `scale()` / `finder()` for any task; `GET/POST /api/optics`, refusing a pixel scale or camera
+  position change while an imaging session, a solve or a guide calibration runs). `src/main.cpp` wires it all in the loop task (the Link's own commands,
   guide pulses and the one `:XU#` poll go out there).
 - `src/selftest/` the on-device self-test, built only with `-DOAFE_SELFTEST` (Commands); never part of a release.
 - `include/BridgeConfig.hpp` the one place the code reads pins and tunables from (`cfg::k...`, compile-time: rebuild and
@@ -52,7 +58,7 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
   options from `include/Configuration_bridge.hpp` (+ the git-ignored `Configuration_bridge_local.hpp`). Pure C++, so the
   native tests build it. Pin changes go to `docs/wiring.md` too. Protocol facts (31-char LX200, `:XN` limits) stay
   with their code.
-- `test/test_core/` GoogleTest. `tools/` `embed_app.py` (+ `app_bundle.py`, tested by `tools/tests/test_app_bundle.py`), `make_icon.py` (writes `app/icon-180.png`), `make_catalog.py` (`stars.bin` and its `.sha256` from Tycho-2), `make_tycho_fixture.py` (the `core/Tycho` test fixture), `patch_xmc_bootloader.py`. `spike/` is the throwaway bench
+- `test/test_core/` GoogleTest. `tools/` `embed_app.py` (+ `app_bundle.py`, tested by `tools/tests/test_app_bundle.py`), `make_icon.py` (writes `app/icon-180.png`), `make_catalog.py` (`stars.bin`, its `.sha256` and `stars.ids` from Tycho-2), `make_objects.py` (`objects.bin` and its `.sha256` from OpenNGC; `--fixture` writes the `core/Objects` test fixture), `make_star_names.py` (`src/core/StarNames.inc` from the IAU WGSN list), `make_tycho_fixture.py` (the `core/Tycho` test fixture), `patch_xmc_bootloader.py`. `spike/` is the throwaway bench
   sketch, never merged into `src/`.
 
 ## Commands
@@ -78,10 +84,11 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   then formats the card, checks the session interlocks, a stop, 8 s and 20 s sessions, a capture and the restored
   camera settings, formats again, runs a fixed list of imaging sessions, dumps each stack preview as `SR JPG` hex lines
   and leaves the sessions on the card (`SR DONE`). Add `-DOAFE_SESSIONTEST_NOFORMAT` and it never formats (its `format()`
-  refuses): it lists `/OAFE/RAW`, `/OAFE/STACK`, `/OAFE/DARK`, streams the live view 60 s, runs the long-exposure ladder
+  refuses): it lists the nights tree (`/OAFE/DARKS`, each night's `SESSIONS`, `DARKRUNS`, `SHOTS`), streams the live view 60 s, runs the long-exposure ladder
   (5-50 s, x1 and x4, target `NIGHTTEST`) and lists the card again; with `-DOAFE_SESSIONTEST_DARKCHECK` too, a short
   level check, a dark session and a light one that subtracts it; with `_FILECHECK`, full-size downloads; with `_CLEANUP`, it removes only the
-  bench's own `*_NIGHTTEST_*` folders and stacks (and the bench's 0.5 s master dark), then checks one colour JPEG. Use these on a card that holds real sessions. `-DOAFE_CARDDUMP` (`src/selftest/CardDump.cpp`) copies the card's
+  bench's own run folders (`_NIGHTTEST_` in the name, or a dark run whose session.txt says `target=NIGHTTEST`) and its
+  master dark `OAFE/DARKS/0.5s_x1.fits` with its `.txt`, then checks one colour JPEG. Use these on a card that holds real sessions. `-DOAFE_CARDDUMP` (`src/selftest/CardDump.cpp`) copies the card's
   `/OAFE` and `/DCIM` to the PC read-only: `ls`, then `get <path>` (raw bytes framed by `BEGIN <size>` and
   `END <crc32>`, about 0.75 MB/s). Flash the normal build afterwards. Read it with pyserial (serial-read trap below), e.g. log every line until
   `ST DONE`. Flash the normal build (no flag) afterwards.
@@ -137,7 +144,8 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `kHttpMaxSockets` (5) + 3, :4030 listener + 2 clients + one refused, live view listener + viewer + one refused, and one
   outbound HTTPS client (`net/Outbound`: the GitHub update download or check, a catalog build file or the planes
   fetch, one at a time; the next gets `busy`). SNTP, DNS and mDNS use lwIP pcbs; guiding and plate solving open none; a `net/Files` request (download,
-  listing) keeps its httpd session while it runs or waits (at most 2). A new server or client slot must take its sockets from one of these.
+  listing) keeps its httpd session while it runs or waits (at most 2), and so does a Frame preview being sent by
+  `hw/Frame`'s send task (at most 1, off the httpd task). A new server or client slot must take its sockets from one of these.
 - **Internal RAM and TLS.** Internal RAM is what runs out first (task stacks, camera DMA, WiFi and lwIP buffers,
   httpd), PSRAM has megabytes. The prebuilt core's mbedTLS is built for internal RAM only, so `net/TlsMem::begin()`
   (first in `setup()`, before WiFi) replaces its allocator: blocks of `cfg::kTlsPsramFrom` or more from PSRAM first.
@@ -162,8 +170,11 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 - **Imaging sessions own the camera and the card while they run.** `hw/Session` runs the exposures inside the camera
   task (deinit, RAW re-init, back to the live view setup), writes through `sd::job` (the SD task runs it) and stacks in
   its own task; captures, autofocus, camera settings, live view, format and updates are refused or wait
-  (`session::busy()`); a new stop path for imaging goes through `POST /api/cam/session {"stop":true}`. The 4.9 MB RAW
-  frame buffer needs one free PSRAM block: keep long-lived PSRAM allocations small.
+  (`session::busy()`); a new stop path for imaging goes through `POST /api/cam/session {"stop":true}`. A mount STOP
+  does not end a session (only Cancel, an error or the guider's polar-nudge halt, `session::stop(..., "nudge")`). The 4.9 MB RAW frame buffer needs one free PSRAM block: keep
+  long-lived PSRAM allocations small. The Frame loop (`hw/Frame`) is the guide loop's job with `frame`, so it owns the
+  camera the same way: a session, solve, autofocus, capture, dark run or calibration refuses its start, a Live request
+  ends it, a STOP does not; its PSRAM (two previews, ~430 KB over the guide loop) is freed when it ends.
 - **A plate solve holds the camera for its exposure.** `hw/Solve` asks the camera task for one RAW frame
   (`session::snapStars`, live view restored on every path); sessions, autofocus and captures are refused while it
   runs and it is refused while they run (a `"source":"session"` solve only reads the session's last stars). Its LX200
@@ -175,6 +186,12 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   The automatic alignment (`Align` in `hw/Solve`, v0.20) moves the mount itself: a fresh `:XU#` (`core/Solve` `alignMoveGate`,
   `altAzGate`) must show it still tracking and no client move or STOP since the start (`Arbiter::interventions`) before every
   one of its moves and before `:XHS`; an LCD STOP (tracking off) ends it `trackoff`. A new move in that run needs the gate.
+- **Centre on target and the nudges move the mount from the Link (v0.21).** They are `hw/Solve` jobs (every STOP ends
+  them); before every Centre GoTo a fresh `:XU#` passes `alignMoveGate` (tracking, no client move or STOP since the
+  start) and before a nudge `frameNudgeGate` (idle or tracking); both call `guide::yieldNow()` (a Pause also when no run
+  is going) before and after the move. A Centre GoTo is in the mount's own coordinates (`core/Frame centreAim`), never a
+  Sync. The automatic Centre after a GoTo (Slewing -> Tracking in `:XU#`) runs with no lease and never for the Link's own
+  GoTos (a Centre round, a plane track).
 - **Camera task owns the sensor.** Only `hw/Cam`'s task calls `esp_camera_*` and `sensor_t` functions; handlers
   leave requests for it. Captures go to the card through the SD task (`sd::reserveCapture` / `submitCapture`);
   autofocus gets its frames only through `cam::grabJpeg` (a PSRAM copy the camera task hands over).
@@ -196,7 +213,8 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   subscribes to `mnt` (`XnPoller::nextPos`),
   guide pulses (`:Mg`), plane-track `:Sr`/`:Sd`/`:MS`, the plate solver's `:GR`/`:GD`/`:Sr`/`:Sd`/`:CM`/`:XHS`/`:XCA0`/`:GX`/
   `:XGT`/`:MXr`/`:MAL`/`:MAZ` (also the guider's polar nudge, run by the solve task, with `:XGL#`/`:Gt#`) and the
-  automatic alignment's `:hF#`/`:XCA1#`/`:MXd` (v0.20), `:XNZ#` after a
+  automatic alignment's `:hF#`/`:XCA1#`/`:MXd` (v0.20), Centre on target's `:Gr#`/`:Gd#`/`:Sr`/`:Sd`/`:MS#` and the
+  Frame page's nudge `:XCM0`/`:XCM1` (v0.21, solve task, `Poll::Solve`), `:XNZ#` after a
   client zeroed the focus (fire and forget, `Poll::Other`; the Drive's Focus home flag), `:XNP<n>#` (the focus half steps per mm
   for the LCD's Focus sizes: at boot, on a Focus card change and once the Drive answers after a lost `:XU#`; fire and forget, only to a Drive
   whose `:XU#` has the lock field, as `:XNZ#`) and the SNTP clock set (`:GG#`, `:SC`, `:SL`; `core/ClockSync`, once per Drive boot: the Link's own, or a Drive reset with the Link up seen as `:XU` date and time unset after set (`observeXu`, which also forgets the old boot's client clock commands); never over a clock
@@ -211,11 +229,22 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   it (`xuWanted` in `main.cpp`, `XnPoller::uiNow` sends the poll at once) and gets the reply of the poll that went out
   after it asked; never add a second `:XU#` sender.
 - **`:XN` is the Link's.** Clients are refused `:XN…`; the Link sends its own polls only between client commands.
-- **Guiding stops on every STOP and every move.** Any client `:Q...`, GoTo, park, home, jog, manual slew, step move
-  or `:MT0#` ends guiding at submit (`Arbiter::setWatch` -> `core/Guide guideStopReason`) and drops the
-  Link's queued pulses (`Arbiter::dropMotionOf(0)`); a new way to move the mount must reach `guideStopReason` (an
-  `isMotion` row does). Pulses go only after an `:XU#` answer says Tracking, as the Link's own commands between
-  client commands; the guide loop is a session job (`session::startLoop`), so the camera interlocks hold for it.
+- **A STOP stops guiding, a move pauses it; automatic guiding brings it back.** Any client `:Q...`,
+  GoTo, park, home, jog, manual slew, step move or `:MT0#` ends a guiding run at submit (`Arbiter::setWatch` ->
+  `core/Guide guideCmdOf` -> `guide::command`, which never waits for the mutex) and drops the Link's queued pulses
+  (`Arbiter::dropMotionOf(0)`); a new way to move the mount must reach `guideCmdOf` (an `isMotion` row does) and gets the
+  Pause class unless it is a STOP, park, home or tracking off. `core/Guide GuideAuto` (in the guide task; no phone needed)
+  then resumes a Pause after the settle time once an `:XU#` whose poll went out after the move shows Tracking, and a stop
+  class only once tracking is on again; every `:XU#` reply reaches it (`guide::mountState`), so the LCD's moves and STOP
+  count too, and a poll sent during the guider's own polar nudge does not. A failed run is not restarted until
+  something interrupts it (never a sensor re-init per tick). Pulses go only after an `:XU#` answer says Tracking, as
+  the Link's own commands between client commands; the guide loop is a session job (`session::startLoop`), so the camera
+  interlocks hold for it, but the finder's automatic loop never blocks the user's other work: a live view request claims
+  the camera (`cam::liveHeld`), and a solve (Align, polar), capture, autofocus or update preempts it (`guide::autoLoop`:
+  their refusals and the update gates leave it out, the guide task pauses it `busy`, then settles). A new camera job
+  that the user starts must do the same.
+  One calibration per camera position (eyepiece, finder: the active optics preset's), rescaled at use within a position
+  (`guideCalAt`, the solve offer's 30 % rule); the optics refuse a scale or position change during a calibration.
 - **Guide-pulse backlash is the Link's.** `core/Guide guideDecTakeUp` adds the calibrated DEC backlash to a DEC pulse
   that reverses the last one; the Drive never lengthens a pulse (its own backlash model only books the guide steps). A
   second compensation on either side would double it.
@@ -245,13 +274,22 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   (`:XCN#`, `:XCL`, `:XNB#`, `:XNV#`, `:GVP#`) go through the loop as `Poll::Fw`. The mount gate stays shut (no Link reboot), card
   formats and the catalog build wait (`robinfw::busy()`). Clients never reach the loader: `:XN` is refused to them and
   bytes outside printable ASCII never pass the framer or the arbiter.
-- **The card's tree is the SD check's.** At every mount `core/SdCheck` makes the expected folders, removes `*.part`
-  and lists unfinished sessions before anything else sees the card; a new temp file must end in `.part` (removed at the
-  next mount) and a new folder the Link relies on goes into its list. It never deletes user data and never formats.
+- **The card's tree is the SD check's.** At every mount `core/SdCheck` makes the expected folders (`/OAFE`, `NIGHTS`,
+  `DARKS`, `CATALOG`, `FIRMWARE`, `BACKUP`), moves an old card's `DCIM`, `RAW`, `STACK` and `DARK` into the nights tree
+  by renames, removes `*.part` and lists unfinished runs before anything else sees the card; a new temp file must end in
+  `.part` (removed at the next mount) and a new folder the Link relies on goes into its list. Images live only under
+  `/OAFE/NIGHTS/<night>/` (`SHOTS`, `SESSIONS`, `DARKRUNS`; names from `core/Nights`, UTC) and `/OAFE/DARKS`. It
+  never deletes user data and never formats.
 - **The catalog is data with its own licence.** `stars.bin` (Tycho-2, CC BY-NC 3.0 IGO) is never committed, attached
   to a release or otherwise shipped: the user's Link builds it from the original CDS files (`core/Tycho`, which must
   stay byte-identical to `tools/make_catalog.py`: change both together and regenerate `tycho_fixture.inc` with
-  `tools/make_tycho_fixture.py`), or the user uploads or copies a PC-built one. Every catalog write goes through
+  `tools/make_tycho_fixture.py`), or the user uploads or copies a PC-built one. `objects.bin` (OpenNGC, CC BY-SA 4.0)
+  is handled the same way: built on the Link from the pinned release (`core/Objects`, byte-identical to
+  `tools/make_objects.py`; change both and rerun `make_objects.py --fixture`), never committed (test fixtures are made-up
+  rows), and every read walks its records with bounds checked (a card-reader copy is checked nowhere else). `stars.ids`
+  (the Tycho IDs, one per `stars.bin` record) is Tycho-2 data too: written by the same build and swapped with its
+  `stars.bin` in one card job, removed by any other `stars.bin` swap, used only while its count matches. The IAU proper
+  names (`core/StarNames.inc`) are facts that ship, with the WGSN credit. Every catalog write goes through
   `hw/Catalog` (`.part`, size and header checked, then the swap). Sessions, re-stacks, solves and firmware installs are
   refused during an upload (`catalog::uploading()`); a build steps aside for them (it stops at the next piece and
   resumes later), so a new heavy card writer must be in its `stopReason()`. Formats refuse both (`catalog::busy()`).

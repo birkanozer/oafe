@@ -44,7 +44,7 @@ The bottom line of every screen says what a click and a hold do there (`click: m
 
 ## Status screen
 
-![Status, tracking](images/lcd-status-tracking.png)
+![Status, tracking](images/lcd-02-status-00-tracking.png)
 
 The screen the LCD starts on.
 
@@ -63,7 +63,7 @@ During a GoTo the LST line shows the target instead (`> 18:36:56 +38°47'`); whi
 
 | Idle | GoTo | No clock | Below minimum altitude |
 | --- | --- | --- | --- |
-| ![Idle](images/lcd-status-idle.png) | ![GoTo](images/lcd-status-goto.png) | ![No clock](images/lcd-status-no-clock.png) | ![Low](images/lcd-status-low.png) |
+| ![Idle](images/lcd-02-status-01-idle.png) | ![GoTo](images/lcd-02-status-02-goto.png) | ![No clock](images/lcd-02-status-03-no-clock.png) | ![Low](images/lcd-02-status-07-low.png) |
 
 - **SET DATE & TIME** (or SET DATE, SET TIME): the board has no clock since it booted. Click the bar to go straight to
   the date editor, then the time editor. The phone sets the clock by itself when it connects, and so does the Link when
@@ -79,7 +79,7 @@ During a GoTo the LST line shows the target instead (`> 18:36:56 +38°47'`); whi
 
 | SET SITE | Its latitude editor | SET HOME |
 | --- | --- | --- |
-| ![SET SITE](images/lcd-status-set-site.png) | ![Site editor](images/lcd-edit-site.png) | ![SET HOME](images/lcd-status-set-home.png) |
+| ![SET SITE](images/lcd-02-status-04-set-site.png) | ![Site editor](images/lcd-02-status-05-edit-site.png) | ![SET HOME](images/lcd-02-status-06-set-home.png) |
 
 - **BELOW MIN ALT**: the mount tracks something that has sunk below the minimum altitude (Settings > Min alt). Three
   beeps when it starts; it clears 1° above the limit.
@@ -91,11 +91,11 @@ During a GoTo the LST line shows the target instead (`> 18:36:56 +38°47'`); whi
 
 | Idle (home set) | Home not set | Scrolled to Status |
 | --- | --- | --- |
-| ![Menu](images/lcd-menu.png) | ![Menu, Set home](images/lcd-menu-sethome.png) | ![Menu, Status](images/lcd-menu-status.png) |
+| ![Menu](images/lcd-03-menu-00.png) | ![Menu, Set home](images/lcd-03-menu-04-sethome.png) | ![Menu, Status](images/lcd-03-menu-05-status.png) |
 
 | Tracking | No clock | Moving |
 | --- | --- | --- |
-| ![Menu tracking](images/lcd-menu-tracking.png) | ![Menu locked](images/lcd-menu-locked.png) | ![Menu moving](images/lcd-menu-moving.png) |
+| ![Menu tracking](images/lcd-03-menu-01-tracking.png) | ![Menu locked](images/lcd-03-menu-02-locked.png) | ![Menu moving](images/lcd-03-menu-03-moving.png) |
 
 | Row | What it does |
 | --- | --- |
@@ -117,7 +117,7 @@ Point opens with the last target (or where the mount points now) and walks throu
 
 | RA editor | Dec editor |
 | --- | --- |
-| ![Point RA](images/lcd-point-ra.png) | ![Point Dec](images/lcd-point-dec.png) |
+| ![Point RA](images/lcd-04-point-01-ra.png) | ![Point Dec](images/lcd-04-point-02-dec.png) |
 
 The editors show the value in big digits with the selected group inverted, the group number (`1/3`) top right and the
 group's name under it (`hours`, `sign +/-`, `degrees`, ...). Turn changes the group, click goes to the next group,
@@ -125,7 +125,7 @@ hold goes back. RA and Dec are **of date (JNow)**, as the phone shows them.
 
 | Confirm, GO selected | Confirm, SYNC selected | Refused |
 | --- | --- | --- |
-| ![Confirm GO](images/lcd-point-confirm-go.png) | ![Confirm SYNC](images/lcd-point-confirm-sync.png) | ![Refused](images/lcd-point-refused.png) |
+| ![Confirm GO](images/lcd-04-point-03-confirm-go.png) | ![Confirm SYNC](images/lcd-04-point-04-confirm-sync.png) | ![Refused](images/lcd-04-point-05-refused.png) |
 
 - **Confirm**: the target, then for GO its altitude, azimuth and distance from the Sun (`Sun149` = 149°), for SYNC the
   move it would make (`Move dRA+0:02 dDE+0°`; a frame `BIG JUMP - CHECK` above 5°). Turn picks **GO** or **SYNC**;
@@ -137,7 +137,7 @@ hold goes back. RA and Dec are **of date (JNow)**, as the phone shows them.
 
 ## Adjust (step moves and home)
 
-![Adjust](images/lcd-adjust.png)
+![Adjust](images/lcd-05-adjust-00.png)
 
 | Line | Meaning |
 | --- | --- |
@@ -159,13 +159,13 @@ to `≡` (a turn moves nothing there).
 
 | ALT selected | Options cell |
 | --- | --- |
-| ![Adjust ALT](images/lcd-adjust-alt.png) | ![Options cell](images/lcd-adjust-options-stop.png) |
+| ![Adjust ALT](images/lcd-05-adjust-01-alt.png) | ![Options cell](images/lcd-05-adjust-02-options-stop.png) |
 
 ### Adjust options
 
 | Top | Bottom | Set home confirm |
 | --- | --- | --- |
-| ![Options](images/lcd-adjust-options.png) | ![Options 2](images/lcd-adjust-options-2.png) | ![Set home](images/lcd-adjust-sethome.png) |
+| ![Options](images/lcd-05-adjust-03-options.png) | ![Options 2](images/lcd-05-adjust-04-options-page2.png) | ![Set home](images/lcd-05-adjust-05-sethome.png) |
 
 | Row | What it does |
 | --- | --- |
@@ -184,7 +184,7 @@ Use Adjust to line the mount up with the OAE marks, then set home. It works befo
 
 | Top | Bottom |
 | --- | --- |
-| ![Settings](images/lcd-settings.png) | ![Settings 2](images/lcd-settings-2.png) |
+| ![Settings](images/lcd-06-settings-00.png) | ![Settings 2](images/lcd-06-settings-01-page2.png) |
 
 | Row | Values | What it does |
 | --- | --- | --- |
@@ -205,13 +205,13 @@ the LCD shows a boot splash for 3 s: OAFE, the version, the board and Official b
 before); after an unplanned reset (watchdog) it goes straight to the REBOOTED page, with neither. Official images offer five LCD languages (English, Türkçe,
 Français, Deutsch, Español).
 
-![Min alt editor](images/lcd-edit-minalt.png)
+![Min alt editor](images/lcd-06-settings-10-edit-minalt.png)
 
 ## Setup: date, time, site
 
 | Top | Bottom |
 | --- | --- |
-| ![Setup](images/lcd-setup.png) | ![Setup 2](images/lcd-setup-2.png) |
+| ![Setup](images/lcd-06-settings-02-setup.png) | ![Setup 2](images/lcd-06-settings-03-setup-page2.png) |
 
 | Row | What it is |
 | --- | --- |
@@ -228,11 +228,11 @@ Each row opens its editor:
 
 | Date | Time | UTC offset |
 | --- | --- | --- |
-| ![Date](images/lcd-edit-date.png) | ![Time](images/lcd-edit-time.png) | ![UTC](images/lcd-edit-utc.png) |
+| ![Date](images/lcd-06-settings-04-edit-date.png) | ![Time](images/lcd-06-settings-05-edit-time.png) | ![UTC](images/lcd-06-settings-06-edit-utc.png) |
 
 | Latitude | Longitude | After a Sync |
 | --- | --- | --- |
-| ![Latitude](images/lcd-edit-lat.png) | ![Longitude](images/lcd-edit-lon.png) | ![Clears Sync](images/lcd-clears-sync.png) |
+| ![Latitude](images/lcd-06-settings-08-edit-lat.png) | ![Longitude](images/lcd-06-settings-09-edit-lon.png) | ![Clears Sync](images/lcd-06-settings-07-clears-sync.png) |
 
 Changing the date, time, UTC offset or longitude after a Sync asks **Clears Sync. Sure?** first (click = yes, hold =
 cancel): the Sync is no longer valid then. The phone sets all of this for you when it connects.
@@ -241,7 +241,7 @@ cancel): the Sync is no longer valid then. The phone sets all of this for you wh
 
 | Own WiFi | On a phone hotspot | No Link |
 | --- | --- | --- |
-| ![Network](images/lcd-network.png) | ![Network hotspot](images/lcd-network-hotspot.png) | ![No Link](images/lcd-network-none.png) |
+| ![Network](images/lcd-06-settings-11-network.png) | ![Network hotspot](images/lcd-06-settings-12-network-hotspot.png) | ![No Link](images/lcd-06-settings-13-network-none.png) |
 
 | Line | Meaning |
 | --- | --- |
@@ -253,7 +253,7 @@ cancel): the Sync is no longer valid then. The phone sets all of this for you wh
 
 ## Drivers
 
-![Drivers](images/lcd-drivers.png)
+![Drivers](images/lcd-06-settings-14-drivers.png)
 
 Click runs a check of the RA, DEC, AZ and ALT TMC2209 drivers: each axis makes a short out-and-back move (about 3 s a
 leg) while the board reads its driver. Any click stops it. Turn moves between the rows. During the check the motors
@@ -283,11 +283,11 @@ check the pairs by continuity ([Hardware](Hardware)).
 
 | Motors | RA rows | RA rows (end) |
 | --- | --- | --- |
-| ![Motors](images/lcd-motors.png) | ![RA](images/lcd-motor-ra.png) | ![RA 2](images/lcd-motor-ra-2.png) |
+| ![Motors](images/lcd-06-settings-15-motors.png) | ![RA](images/lcd-06-settings-16-motor-ra.png) | ![RA 2](images/lcd-06-settings-18-motor-ra-page2.png) |
 
 | Editing a number | ALT rows | RA limits |
 | --- | --- | --- |
-| ![Editing](images/lcd-motor-ra-edit.png) | ![ALT](images/lcd-motor-alt.png) | ![RA limits](images/lcd-motor-ra-limits.png) |
+| ![Editing](images/lcd-06-settings-17-motor-ra-edit.png) | ![ALT](images/lcd-06-settings-20-motor-alt.png) | ![RA limits](images/lcd-06-settings-19-motor-ra-limits.png) |
 
 Pick a motor (RA, DEC, AZ, ALT), then its rows. A click on a choice row switches it; a click on a number row starts an
 edit (`>` before the value): turn changes it, click saves, hold cancels. Changes apply at once and are stored. The rows
@@ -319,7 +319,7 @@ Ranges and defaults: [Field Reference](Field-Reference#lcd-and-board-settings). 
 
 | Boot splash | Connecting to Link | System |
 | --- | --- | --- |
-| ![Splash](images/lcd-splash.png) | ![Connecting](images/lcd-connecting.png) | ![System](images/lcd-system.png) |
+| ![Splash](images/lcd-01-boot-01-splash.png) | ![Connecting](images/lcd-01-boot-02-connecting.png) | ![System](images/lcd-06-settings-21-system.png) |
 
 At power-on the LCD shows OAFE, the version, the board and **Official build** (a signed release image) or **Custom
 build** (your own compile: it updates only with the installer) for 3 s. Then **Connecting to Link** waits for the
@@ -338,7 +338,7 @@ power-up with the Link already running (a Drive reset), the Link sets the clock 
 
 | Rebooted | Fault | Screen saver |
 | --- | --- | --- |
-| ![Rebooted](images/lcd-rebooted.png) | ![Fault](images/lcd-fault.png) | ![Saver](images/lcd-saver.png) |
+| ![Rebooted](images/lcd-02-status-08-rebooted.png) | ![Fault](images/lcd-02-status-09-fault.png) | ![Saver](images/lcd-02-status-10-saver.png) |
 
 - **Rebooted**: the board restarted unplanned (power dip): the date and time are lost. Click to set them.
 - **Fault**: `RA DRIVER FAULT`, `DEC DRIVER FAULT`, `ALT DRIVER FAULT`, `DRIVER FAULT` or `MOUNT FAULT`. All motors

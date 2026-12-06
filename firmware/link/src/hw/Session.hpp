@@ -2,11 +2,13 @@
 
 #include <esp_http_server.h>
 
+#include "core/Nights.hpp"
 #include "core/Session.hpp"
 #include "core/Stack.hpp"
 
 // Imaging sessions: long RAW exposures saved to the card as FITS, then stacked (core/Session, core/Stack, core/Fits).
-// - POST /api/cam/session core/Session sessionPostVerdict body -> 202 {"ok":true,"id":"..."}; 409 {"error":"busy"}
+// - POST /api/cam/session core/Session sessionPostVerdict body (custom, {"preset":true,...} or {"auto":true,...}) -> 202
+//   {"ok":true,"id":"..."} ("id":"" for Auto: named once its exposure is locked); 409 {"error":"busy"}
 //   (a session or its stacking, a capture, a format or autofocus runs), 503 {"error":"nocam"|"nocard"}, 400 invalid,
 //   403 origin, 507 {"error":"space"} (count frames, the stack and a margin do not fit the card's free space), 503
 //   {"error":"lowmem"} (core/MemBudget memNeedRaw: not enough memory on the Link; a RAW setup or session buffer that
@@ -15,10 +17,20 @@
 //   on the card stay and are stacked unless "stack":false. While stacking, a stop ends the stack at its next strip or
 //   frame: state "failed", error "stopped", no stack files (session.txt says so); POST /api/cam/stack redoes it.
 // - GET /api/cam/session -> core/Session sessionStatusJson ("pair", "pairs", "gain" too while a dark run (hw/Darks) holds
-//   the camera). A dark session that ends early (an error, a stop) makes no master dark.
-// - POST /api/cam/stack {"id":"<id>"} -> 202: stacks that session's frames again (alignment from the files); 503
-//   {"error":"lowmem"} (memNeedStack).
-// - The files (GET /api/cam/file, /api/files, /api/sessions): net/Files, whose worker starts with begin() here.
+//   the camera). A dark session that ends early (an error, a stop) makes no master dark. "mode" is the run's; Auto
+//   shows state "metering" (settle and the probe frame), then "exp" turns to the locked exposure and "id"/"dir" appear.
+//   "darkAdvice":{"exp","gain"} after an Auto, custom or unlisted preset light session that ended complete with no master dark on the
+//   card (core/Session sessionDarkAdvice; the stack's own lookup, never a card read here).
+// - Auto: after cfg::kSessionSettleMs at kAutoProbeExp, one probe frame (its median only: never a star list, the guider,
+//   the stack's reference or a file), then core/Session sessionAutoLock, the locked setup, two frames dropped, the folder
+//   and session.txt (mode, probe_exposure, probe_median, exposure_locked); a Cancel while metering leaves no folder.
+//   A mount STOP does not end a session (any mode); Cancel keeps the frames taken.
+// - POST /api/cam/stack {"dir":"OAFE/NIGHTS/<night>/<SESSIONS|DARKRUNS>/<run>"} -> 202: stacks that run's frames again
+//   (alignment from the files; an old card's frames keep their old names); 503 {"error":"lowmem"} (memNeedStack).
+// Each run has its folder in the nights tree (core/Nights, core/Session sessionDir): frames 0001.fits..., stack.jpg,
+// stack.fits (a dark run: the master OAFE/DARKS/<exp>s_x<gain>.fits and its .txt), session.txt (key=value head, the
+// log, end keys). Its UTC time: the phone's, else the Link's clock (SNTP), else NODATE with an S number.
+// - The files (GET /api/cam/file, /api/files, /api/images): net/Files, whose worker starts with begin() here.
 // The camera task runs the exposures (it owns the sensor: cam::run calls capture()); the frames go to the card as SD
 // jobs (hw/Sd); a low-priority task stacks them afterwards. Live view, captures and autofocus wait meanwhile.
 namespace bridge::session
@@ -26,8 +38,11 @@ namespace bridge::session
 struct Job
 {
     SessionStart req;
-    char id[48];
+    char id[nights::kLeafMax];      // the run folder's name
+    char dir[nights::kRunDirMax];   // the run folder (card-relative)
     bool loop = false;  // the autoguider's exposure loop (req.exp, req.gain): nothing saved, frames to hw/Guide
+    bool frame = false; // loop in its Frame loop form (hw/Frame): previews, Save image, the plate solver's stars
+    uint32_t seq = 0;   // the S number of a run with no clock (NODATE); an Auto run is named with it after its lock
 };
 
 // Why start() refused (POST /api/cam/session: 409 busy, 503 nocam, 503 nocard, 507 space, 503 lowmem, 409 full).
@@ -46,20 +61,32 @@ bool begin();  // setup(): starts the stack task
 bool active();  // any task: the camera is busy with a session (queued or exposing)
 bool busy();    // any task: active, or its frames are being stacked
 bool imaging(); // any task: an imaging session (not the guide loop) is queued or exposing
-// httpd task (hw/Guide): queues the autoguider's exposure loop as a session job (same interlocks: live view, captures,
-// autofocus, settings and sessions wait; POST /api/cam/session {"stop":true} ends it). False while busy().
-bool startLoop(double exp, int gain);
+bool lightImaging();  // any task: imaging() and not a dark session (the frames automatic guiding guides from)
+// Any task (hw/Guide: the httpd task for a calibration, the guide task for the finder's automatic loop): queues the
+// autoguider's exposure loop as a session job (same interlocks: live view, captures, autofocus, settings and sessions
+// wait; POST /api/cam/session {"stop":true} ends it). False while busy().
+bool startLoop(double exp, int gain, bool frame = false);
+// Any task: the camera's job is the Frame loop (hw/Frame; queued or running).
+bool frameLoop();
+// Any task: another job holds the camera for a new user-started camera job (a solve or Centre exposure, the Frame loop, a
+// capture): an imaging session, a dark run, a stack, or a guide loop that is not the finder's automatic one (that one yields:
+// guide::autoLoop), a capture or autofocus. The one rule every camera job's refusal reads.
+bool cameraTaken();
+// Any task: the stars of the Frame loop's last frame when that frame's exposure began at or after startedAfterMs
+// (millis), else -1 (Centre on target waits for a frame exposed after its move and settle).
+int frameStars(uint32_t startedAfterMs, Star *out, int max);
 // Any task: POST /api/cam/session {"stop":true[,"stack":false]}'s stop (the exposures end after the current frame, the
 // frames taken are stacked unless stack is false; while stacking it cancels the stack). Also hw/Guide after a nudge that
-// never ended (tracking off: the frames would trail).
-void stop(bool stack);
+// never ended (tracking off: the frames would trail). `reason` is session.txt's end_reason: "cancel" (the page),
+// "nudge" (the guide's halt); a static string.
+void stop(bool stack, const char *reason);
 // Any task: queues a session (the work of POST /api/cam/session after its body check): every refusal above, else the id
 // of the new session in `id`. `chain`: the dark run (hold below) starts it; any other start is Busy while a run holds.
 StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap);
 // Any task: whether `frames` frames, a stack and the margin fit the card's free space.
 bool roomFor(int frames);
 // The dark run (hw/Darks) claims the camera for all its pairs: holdBegin() false while a session or stack runs or a run
-// holds; then busy() stays true until holdEnd(), also between one pair's end and the next one's start(chain = true).
+// holds (the finder's automatic guide loop does not count: it steps aside, the first pair's start waits for it); then busy() stays true until holdEnd(), also between one pair's end and the next one's start(chain = true).
 // holdAt() says which pair (1-based of `pairs`, at `gain`) the status shows. Any stop (POST /api/cam/session {"stop"},
 // the page's Cancel) ends the running pair and sets holdCancelled(), which the run reads between pairs.
 bool holdBegin();
@@ -71,8 +98,10 @@ bool pairBusy();  // any task: a session or its stack is queued or running (a ho
 // with `error` (a fixed token).
 bool lastDone(const char **error);
 bool fileBusy();  // any task: net/Files is sending, listing or deleting (a format and a Link reboot wait)
-// Any task: true while an imaging session exposes (not the guide loop) or a stack runs, with its id in `id` ("" else).
-bool writingTo(char *id, size_t cap, bool &exposing, bool &stacking);
+// Any task: true while an imaging session exposes (not the guide loop) or a stack runs, with its folder in `dir` ("" else).
+// `dark` (optional): an exposing light session's master dark, "OAFE/DARKS/<exp>s_x<gain>.fits" ("" none), which its stack
+// will read: net/Files refuses deleting it meanwhile.
+bool writingTo(char *dir, size_t cap, bool &exposing, bool &stacking, char *dark = nullptr, size_t darkCap = 0);
 // Camera task only: a queued session, or false. Then capture(): the whole exposure run, between esp_camera_deinit of
 // the live view setup and back (the caller re-inits it). idle() is called while waiting for a frame (live view
 // refusals). Each frame's star-field offset goes to the autoguider (hw/Guide onFrame); a loop job runs the guide

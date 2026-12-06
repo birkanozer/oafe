@@ -288,10 +288,15 @@ Stretch stackStretchFor(const uint16_t *rgb, size_t pixels)
     std::vector<uint32_t> hist(4096, 0);
     for (size_t i = 0; i < pixels; ++i)
         ++hist[((rgb[3 * i] + rgb[3 * i + 1] + rgb[3 * i + 2]) / 3) >> 4];
+    return stackStretchHist(hist.data(), pixels);
+}
+
+Stretch stackStretchHist(const uint32_t *hist, size_t pixels)
+{
     const auto at = [&](double frac) {
         const uint64_t want = static_cast<uint64_t>(frac * static_cast<double>(pixels));
         uint64_t acc        = 0;
-        for (size_t v = 0; v < hist.size(); ++v)
+        for (size_t v = 0; v < 4096; ++v)
         {
             acc += hist[v];
             if (acc > want)

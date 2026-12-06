@@ -36,7 +36,7 @@ CamStatus ready()
     s.viewer       = true;
     s.fps          = 15;
     s.capture      = CaptureState::Saved;
-    s.file         = "DCIM/OAE_0007.jpg";
+    s.file         = "OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg";
     return s;
 }
 
@@ -77,7 +77,7 @@ TEST(CamApiTest, StatusReady)
               R"("maxFramesize":"QVGA","sizes":["96X96","QQVGA","128X128","QCIF","HQVGA","240X240","QVGA"],)"
               R"("quality":12,"aec":true,"exposure":300,"exposureMax":984,"agc":false,"gain":8,"gainMax":64,)"
               R"("vflip":false,"hmirror":true,"streamPort":81,"viewer":true,"fps":15,"capture":"saved",)"
-              R"("file":"DCIM/OAE_0007.jpg"})");
+              R"("file":"OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg"})");
 }
 
 TEST(CamApiTest, StatusNotReady)

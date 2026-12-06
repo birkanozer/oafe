@@ -3,8 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Nights.hpp"
+
 // The pure half of the microSD API (hw/Sd.cpp): the GET /api/sd body, the POST /api/sd/format verdict and the camera
-// capture files (DCIM/OAE_nnnn.jpg).
+// capture files (OAFE/NIGHTS/<night>/SHOTS).
 namespace bridge
 {
 struct SdStatus
@@ -35,8 +37,8 @@ SdFormatVerdict sdFormatVerdict(const char *body, size_t n, bool present, bool b
 
 uint32_t bytesToMB(uint64_t bytes);  // whole MiB, rounded down
 
-// ---- Camera captures: DCIM/OAE_0001.jpg .. DCIM/OAE_9999.jpg ----
-constexpr uint32_t kCaptureMaxIndex = 9999;
+// ---- Camera captures ("Save image"): OAFE/NIGHTS/<night>/SHOTS/<head>_<TARGET|SHOT>.jpg + shots.txt ----
+constexpr size_t kShotPathMax = 64;  // "OAFE/NIGHTS/2026-12-05/SHOTS/213012_<16>-99.jpg" is 51 characters
 
 enum class CaptureState : uint8_t
 {
@@ -51,19 +53,34 @@ enum class CaptureVerdict
 {
     Start,   // 202
     Busy,    // 409: a format runs or a capture is still under way
-    Full,    // 409: OAE_9999 is taken
+    Full,    // 409: no clock and S9999 is taken
     NoCard,  // 503: no card, or no FAT mounted on it
 };
 
-// A capture may start on a mounted card (present, no error) with no format and no other capture running, while the
-// next file index is still a valid one (1..kCaptureMaxIndex; 0 = not known yet).
-CaptureVerdict sdCaptureVerdict(bool present, bool mounted, bool busy, bool captureActive, uint32_t nextIndex);
+// A capture may start on a mounted card (present, no error) with no format and no other capture running. nextSeq: the
+// next S nnnn of the card (0 = not known yet: no FAT mounted); it names the shot only when there is no clock (`dated`
+// false), so then it must still be one (1..9999).
+CaptureVerdict sdCaptureVerdict(bool present, bool mounted, bool busy, bool captureActive, uint32_t nextSeq, bool dated);
 
-// "DCIM/OAE_0007.jpg" (path on the card). False when it does not fit `cap` (with NUL).
-bool captureFileName(uint32_t index, char *out, size_t cap);
+// POST /api/cam/capture's body: {} or {"time":"YYYYMMDDTHHMMSSZ"[,"target":"M42"]} (time: the phone's UTC, nights
+// phoneUtc; it names the shot, else the Link's SNTP clock, else NODATE; target: as a session's, nights targetOk, up to
+// kTargetMax; it names the shot, "" or absent: SHOT). `time` and `target` get them ("" when absent). False: 400.
+bool captureBody(const char *body, size_t n, char *time, size_t cap, char *target, size_t tcap);
 
-// The index of a directory entry named OAE_nnnn.jpg (any case: FAT short names are upper case), 1..kCaptureMaxIndex;
-// 0 for any other name.
+// "OAFE/NIGHTS/<night>/SHOTS/<head>_<TARGET or SHOT>.<ext>" (card path; "jpg" a Live capture, "fits" the Frame loop's
+// Save image). False when it does not fit `cap`.
+bool capturePath(const nights::Stamp &st, const char *target, char *out, size_t cap, const char *ext = "jpg");
+
+// A name already on the card, taken: "<base>-<n>.<ext>" for a file ("<name>-<n>" with no extension), "<name>-<n>" for a
+// folder (a run folder's exposure has a dot). Captures and core/SdCheck's moves never overwrite.
+bool clashName(const char *name, int n, bool file, char *out, size_t cap);
+
+// One shots.txt line: "time=<UTC or none> file=<name> exposure=<..> gain=<..> target=<..>\n".
+bool shotLine(const char *utc, const char *file, const char *exposure, const char *gain, const char *target, char *out,
+              size_t cap);
+
+// The index of a directory entry named OAE_nnnn.jpg (any case: FAT short names are upper case), 1..9999; 0 for any
+// other name. The captures of the Link before the nights tree (/DCIM, moved by core/SdCheck).
 uint32_t captureIndexOf(const char *name);
 
 // Cluster size for formatting a card of `cardBytes`: `maxAu` (a power of 2, 512..65536), halved down to 512 while the

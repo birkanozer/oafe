@@ -55,7 +55,7 @@ The phone page is built into the Link firmware, so one image updates both. The L
 with the project's release key** (Ed25519): anyone on its WiFi could flash it otherwise. Settings > Update shows this
 Link's version and the latest GitHub release.
 
-![Update](images/web-settings-update-newer.png)
+![Update](images/web-06-settings-17-update-newer.png)
 
 - **Online:** join the Link to a phone hotspot with mobile data (Settings > Network), tap **Check for update**, then
   **Install X.Y.Z**. The Link downloads the release itself, checks the signature and restarts.

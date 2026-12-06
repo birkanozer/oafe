@@ -7,48 +7,49 @@
 
 #include "core/Fits.hpp"
 #include "core/JsonLite.hpp"
+#include "core/Nights.hpp"
 
 namespace bridge
 {
-namespace
-{
-bool targetOk(const char *t)
-{
-    for (const char *p = t; *p; ++p)
-        if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '-'))
-            return false;
-    return true;
-}
-}  // namespace
-
 SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, bool &stack)
 {
     SessionStart s{};
     double exp = 0;
     long count = 0, gain = 1;
-    bool stop = false, stk = true, dark = false;
+    bool stop = false, stk = true, dark = false, preset = false, autoExp = false;
     bool hasExp = false, hasCount = false, hasGain = false, hasTarget = false, hasTime = false, hasStop = false,
-         hasStack = false, hasDark = false;
+         hasStack = false, hasDark = false, hasPreset = false, hasAuto = false;
     if (!jsonFlatDecimal(body, n, "exp", exp, hasExp) || !jsonFlatInt(body, n, "count", count, hasCount) ||
         !jsonFlatInt(body, n, "gain", gain, hasGain) ||
         !jsonFlatString(body, n, "target", s.target, sizeof(s.target), hasTarget) ||
         !jsonFlatString(body, n, "time", s.time, sizeof(s.time), hasTime) ||
-        !jsonFlatBool(body, n, "stop", stop, hasStop) || !jsonFlatBool(body, n, "stack", stk, hasStack) || !jsonFlatBool(body, n, "dark", dark, hasDark))
+        !jsonFlatBool(body, n, "stop", stop, hasStop) || !jsonFlatBool(body, n, "stack", stk, hasStack) ||
+        !jsonFlatBool(body, n, "dark", dark, hasDark) || !jsonFlatBool(body, n, "preset", preset, hasPreset) ||
+        !jsonFlatBool(body, n, "auto", autoExp, hasAuto))
         return SessionPost::BadRequest;
     if (hasStop)
     {
-        if (!stop || hasExp || hasCount || hasGain || hasTarget || hasTime || hasDark)
+        if (!stop || hasExp || hasCount || hasGain || hasTarget || hasTime || hasDark || hasPreset || hasAuto)
             return SessionPost::BadRequest;
         stack = !hasStack || stk;
         return SessionPost::Stop;
     }
-    if (hasStack || !hasExp || !hasCount || exp < kSessionExpMin || exp > kSessionExpMax || count < 1 ||
-        count > kSessionCountMax || gain < 0 || gain > kSessionGainMax || !targetOk(s.target))
+    if ((hasPreset && !preset) || (hasAuto && !autoExp) || (hasPreset && hasAuto))
         return SessionPost::BadRequest;
-    char date[24];
-    if (hasTime && s.time[0] && !fitsDate(s.time, date, sizeof(date)))
+    if (hasPreset || hasAuto)
+    {
+        // Shots 10 or 20 and the gain named; Auto's gain is x1/x2/x4 and its exposure the Link's; neither is a dark.
+        const bool gainOk = hasAuto ? gain == 1 || gain == 2 || gain == 4 : gain >= 1;
+        if (hasDark || !hasGain || !gainOk || (count != 10 && count != 20) || (hasAuto && hasExp))
+            return SessionPost::BadRequest;
+    }
+    if (hasStack || (!hasExp && !hasAuto) || (hasExp && (exp < kSessionExpMin || exp > kSessionExpMax)) ||
+        !hasCount || count < 1 || count > kSessionCountMax || gain < 0 || gain > kSessionGainMax || !nights::targetOk(s.target))
         return SessionPost::BadRequest;
-    s.exp   = exp;
+    if (hasTime && s.time[0] && nights::phoneUtc(s.time) == 0)
+        return SessionPost::BadRequest;
+    s.mode  = hasAuto ? SessionMode::Auto : hasPreset ? SessionMode::Preset : SessionMode::Custom;
+    s.exp   = exp;  // Auto: 0 until sessionAutoLock
     s.count = static_cast<int>(count);
     s.gain  = gain < 1 ? 1 : static_cast<int>(gain);
     s.dark  = dark;
@@ -56,6 +57,47 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
         std::snprintf(s.target, sizeof(s.target), "DARK");
     start   = s;
     return SessionPost::Start;
+}
+
+const char *sessionModeName(SessionMode m)
+{
+    switch (m)
+    {
+    case SessionMode::Custom: return "custom";
+    case SessionMode::Preset: return "preset";
+    case SessionMode::Auto: return "auto";
+    }
+    return "custom";
+}
+
+double sessionAutoExposure(double probeExp, int median)
+{
+    constexpr int kRungs = static_cast<int>(sizeof(kAutoLadder) / sizeof(kAutoLadder[0]));
+    if (median >= kAutoSatAdu)
+        return kAutoLadder[0];
+    if (median <= kAutoBlackAdu)
+        return kAutoLadder[kRungs - 1];
+    const double want = probeExp * (kAutoTargetAdu - kAutoBlackAdu) / (median - kAutoBlackAdu);
+    double e          = kAutoLadder[0];
+    for (double r : kAutoLadder)
+        if (r <= want * (1 + 1e-9))  // down to the ladder; an exact rung stays
+            e = r;
+    return e;
+}
+
+bool sessionAutoLock(SessionStart &s, double probeExp, int median)
+{
+    if (s.mode != SessionMode::Auto || s.exp > 0)
+        return false;
+    s.exp = sessionAutoExposure(probeExp, median);
+    return true;
+}
+
+bool sessionDarkAdvice(SessionMode mode, bool listed, bool dark, SessionState state, int count, int done, int stacked,
+                       bool masterThere)
+{
+    return !(mode == SessionMode::Preset && listed) && !dark && state == SessionState::Done && count > 0 &&
+           done == count && stacked == count && !masterThere;
 }
 
 bool sessionExpText(double exp, char *out, size_t cap)
@@ -75,27 +117,85 @@ bool sessionExpText(double exp, char *out, size_t cap)
     return n > 0 && static_cast<size_t>(n) < cap;
 }
 
+namespace
+{
+bool stampOfStart(const SessionStart &s, uint32_t seq, nights::Stamp &st)
+{
+    if (s.time[0])
+    {
+        const uint32_t utc = nights::utcOfCompact(s.time);
+        return utc >= nights::kClockFrom && nights::stampOf(utc, 0, st);
+    }
+    return nights::stampOf(0, seq, st);
+}
+}  // namespace
+
 bool sessionId(const SessionStart &s, uint32_t seq, char *out, size_t cap)
 {
+    nights::Stamp st;
+    return s.exp > 0 && stampOfStart(s, seq, st) &&  // Auto: no name before sessionAutoLock
+           nights::runLeaf(st, s.dark, s.target, s.exp, s.gain, s.count, out, cap);
+}
+
+bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap)
+{
+    nights::Stamp st;
+    char leaf[nights::kLeafMax];
+    return s.exp > 0 && stampOfStart(s, seq, st) &&  // Auto: no folder before sessionAutoLock
+           nights::runLeaf(st, s.dark, s.target, s.exp, s.gain, s.count, leaf, sizeof(leaf)) &&
+           nights::runDir(st.night, s.dark ? nights::Group::DarkRuns : nights::Group::Sessions, leaf, out, cap);
+}
+
+bool sessionLogHead(const SessionLog &l, char *out, size_t cap)
+{
+    const SessionStart &s = *l.s;
     char exp[16];
     if (!sessionExpText(s.exp, exp, sizeof(exp)))
         return false;
-    char head[20];
-    if (s.time[0])
+    size_t n = 0;
+    bool ok  = true;
+    auto add = [&](const char *key, const char *val, size_t len) {
+        if (!val || !ok)
+            return;
+        const int k = std::snprintf(out + n, cap - n, "%s=%.*s\n", key, static_cast<int>(len), val);
+        ok          = k > 0 && static_cast<size_t>(k) < cap - n;
+        n += ok ? static_cast<size_t>(k) : 0;
+    };
+    auto line = [&](const char *key, const char *val) { add(key, val, val ? std::strlen(val) : 0); };
+    char num[24];
+    line("mode", sessionModeName(s.mode));
+    line("type", s.dark ? "dark" : "light");
+    line("target", s.target);
+    line("exposure", exp);
+    std::snprintf(num, sizeof(num), "%.6f", l.exposureSet);
+    line("exposure_set", num);
+    if (s.mode == SessionMode::Auto)
     {
-        char date[24];
-        if (!fitsDate(s.time, date, sizeof(date)))
-            return false;
-        std::snprintf(head, sizeof(head), "%.8s-%.6s", s.time, s.time + 9);
+        char probe[16];
+        line("probe_exposure", sessionExpText(l.probeExp, probe, sizeof(probe)) ? probe : nullptr);
+        std::snprintf(num, sizeof(num), "%d", l.probeMedian);
+        line("probe_median", l.probeMedian >= 0 ? num : nullptr);
+        line("exposure_locked", exp);
     }
-    else
+    std::snprintf(num, sizeof(num), "%d", s.gain);
+    line("gain", num);
+    std::snprintf(num, sizeof(num), "%d", s.count);
+    line("count", num);
+    line("start_utc", l.start);
+    line("mount_ra", l.ra);
+    line("mount_dec", l.dec);
+    if (l.optics)
     {
-        if (seq < 1 || seq > kSessionSeqMax)
-            return false;
-        std::snprintf(head, sizeof(head), "S%04lu", static_cast<unsigned long>(seq));
+        const char *o = std::strncmp(l.optics, "optics: ", 8) == 0 ? l.optics + 8 : l.optics;
+        add("optics", o, std::strcspn(o, "\n"));
     }
-    const int n = std::snprintf(out, cap, "%s%s%s_%ss_x%d", head, s.target[0] ? "_" : "", s.target, exp, s.count);
-    return n > 0 && static_cast<size_t>(n) < cap;
+    line("link", l.link);
+    return ok;
+}
+
+const char *sessionEndReason(const char *error, const char *stopReason)
+{
+    return error ? error : stopReason ? stopReason : "done";
 }
 
 uint32_t sessionSeqOf(const char *name)
@@ -139,6 +239,7 @@ const char *sessionStateName(SessionState s)
     switch (s)
     {
     case SessionState::Idle: return "idle";
+    case SessionState::Metering: return "metering";
     case SessionState::Exposing: return "exposing";
     case SessionState::Saving: return "saving";
     case SessionState::Stacking: return "stacking";
@@ -159,41 +260,22 @@ bool sessionStatusJson(const SessionStatus &s, char *out, size_t cap)
     char pair[48] = "";
     if (s.pairs > 0)
         std::snprintf(pair, sizeof(pair), ",\"pair\":%d,\"pairs\":%d,\"gain\":%d", s.pair, s.pairs, s.gain);
+    char advice[64] = "";
+    if (s.darkAdvice)
+        std::snprintf(advice, sizeof(advice), ",\"darkAdvice\":{\"exp\":%s,\"gain\":%d}", exp, s.adviceGain);
     const int n = std::snprintf(out, cap,
-                                "{\"state\":\"%s\",\"id\":\"%s\",\"exp\":%s,\"count\":%d,\"done\":%d,\"stacked\":%d%s,"
-                                "\"stack\":\"%s\",\"fits\":\"%s\",\"sat\":%.2f,\"over\":%s%s}",
-                                sessionStateName(s.state), s.id ? s.id : "", exp, s.count, s.done, s.stacked, error,
-                                s.stack ? s.stack : "", s.fits ? s.fits : "", static_cast<double>(s.sat),
-                                s.sat > kSessionOverPct ? "true" : "false", pair);
+                                "{\"state\":\"%s\",\"mode\":\"%s\",\"id\":\"%s\",\"dir\":\"%s\",\"exp\":%s,\"count\":%d,\"done\":%d,"
+                                "\"stacked\":%d%s,\"stack\":\"%s\",\"fits\":\"%s\",\"sat\":%.2f,\"over\":%s%s%s}",
+                                sessionStateName(s.state), sessionModeName(s.mode), s.id ? s.id : "", s.dir ? s.dir : "", exp,
+                                s.count, s.done, s.stacked, error, s.stack ? s.stack : "", s.fits ? s.fits : "",
+                                static_cast<double>(s.sat), s.sat > kSessionOverPct ? "true" : "false", pair, advice);
     return n > 0 && static_cast<size_t>(n) < cap;
 }
 
 namespace
 {
-// Days since 1970-01-01 of a civil date, and back (H. Hinnant's algorithms).
-long daysFromCivil(long y, unsigned m, unsigned d)
-{
-    y -= m <= 2;
-    const long era    = (y >= 0 ? y : y - 399) / 400;
-    const unsigned yoe = static_cast<unsigned>(y - era * 400);
-    const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + static_cast<long>(doe) - 719468;
-}
-
-void civilFromDays(long z, long &y, unsigned &m, unsigned &d)
-{
-    z += 719468;
-    const long era     = (z >= 0 ? z : z - 146096) / 146097;
-    const unsigned doe = static_cast<unsigned>(z - era * 146097);
-    const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    y                  = static_cast<long>(yoe) + era * 400;
-    const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const unsigned mp  = (5 * doy + 2) / 153;
-    d                  = doy - (153 * mp + 2) / 5 + 1;
-    m                  = mp < 10 ? mp + 3 : mp - 9;
-    y += m <= 2;
-}
+using nights::civilFromDays;
+using nights::daysFromCivil;
 
 int digits(const char *p, int n)
 {
@@ -233,7 +315,7 @@ bool darkName(double exposure, int gain, char *out, size_t cap)
     char exp[16];
     if (!sessionExpText(exposure, exp, sizeof(exp)) || gain < 1 || gain > kSessionGainMax)
         return false;
-    const int n = std::snprintf(out, cap, "%ss_g%d_dark.fits", exp, gain);
+    const int n = std::snprintf(out, cap, "%ss_x%d.fits", exp, gain);
     return n > 0 && static_cast<size_t>(n) < cap;
 }
 

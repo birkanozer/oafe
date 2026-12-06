@@ -40,20 +40,29 @@ bool darkPairsParse(const char *text, DarkPlan &plan);
 // The same list in its canonical form, "10x1,0.5x4,20x8" (<= kDarkPairsTextMax with the NUL).
 bool darkPairsText(const DarkPlan &plan, char *out, size_t cap);
 
-// The master dark's file name for a requested exposure and gain, "10s_g4_dark.fits": the exposure as the frames really
+// The master dark's file name for a requested exposure and gain, "10s_x4.fits" (/OAFE/DARKS): the exposure as the frames really
 // have it (whole sensor lines), which is what the stack of a dark session and a light stack both use.
 bool darkNameFor(double exp, int gain, char *out, size_t cap);
 
 // The pairs of `plan` whose master dark `have(ctx, name)` does not know, as indexes into plan.pair; returns how many.
 int darkTodo(const DarkPlan &plan, bool (*have)(void *, const char *), void *ctx, uint8_t *idx);
 
+// The index of the plan's pair that makes the same master dark as `exp` x `gain` (darkNameFor, darkPairsParse's rule;
+// a requested or a real exposure), -1 for none. darkPlanHas: whether there is one.
+int darkPlanIndex(const DarkPlan &plan, double exp, int gain);
+bool darkPlanHas(const DarkPlan &plan, double exp, int gain);
+
+// Which pairs of `plan` have their master dark, in list order: '1' have, '0' not (the `idx` of darkTodo are the '0's),
+// "0110" (<= kDarkPairsMax + 1 with the NUL). The Frame presets' "· no dark yet" marks (decision 0002).
+bool darkHaveText(const DarkPlan &plan, const uint8_t *idx, int n, char *out, size_t cap);
+
 // Estimated seconds: RAW setup, the settle frames (whole frames, cfg::kSessionSettleMs), `frames` exposures with their
 // card writes, and the stack that makes the master dark. Bench-calibrated constants, an estimate for the "about N min".
 uint32_t darkPairSeconds(double exp, int frames);
 uint32_t darkRunSeconds(const DarkPlan &plan, const uint8_t *idx, int n);
 
-// The dark session of one pair: cap on, `frames` frames, target DARK, no phone time (numbered folders S0007_..., so two
-// gains of one exposure never share a folder).
+// The dark session of one pair: cap on, `frames` frames, target DARK, no phone time (hw/Session takes the Link's clock,
+// else NODATE; the gain in the DARKRUNS folder name keeps two gains of one exposure apart).
 SessionStart darkStart(const DarkPair &p, int frames);
 
 enum class DarksPost
@@ -71,8 +80,9 @@ struct DarksReq
     bool hasPairs;
     char pairs[kDarkPairsTextMax];  // checked: darkPairsParse takes it
     int frames;                     // 0 = unchanged
+    char time[17];                  // a start's phone UTC "YYYYMMDDTHHMMSSZ" (nights phoneUtc), "" = none
 };
-// {"start":true[,"exp":10,"gain":4]} | {"check":true[,"exp":10,"gain":4]} | {"stop":true} |
+// {"start":true[,"exp":10,"gain":4][,"time":"20261205T213000Z"]} | {"check":true[,"exp":10,"gain":4]} | {"stop":true} |
 // {"pairs":"10x1,20x4"[,"frames":10]} | {"frames":10}. Anything else is BadRequest.
 DarksPost darksPostVerdict(const char *body, size_t n, DarksReq &req);
 
@@ -89,8 +99,9 @@ struct DarksStatus
     int chkTodo;
     int chkSkip;
     uint32_t chkSecs;    // estimated seconds of the checked pairs that lack a master
+    const char *chkHave; // darkHaveText of the last whole-list check (a one-pair check leaves it), nullptr = ""
 };
 // {"state":"idle","pairs":"10x1,...","frames":10,"todo":0,"made":0,"skipped":0[,"error":"..."],
-//  "chk":{"seq":0,"todo":0,"skip":0,"secs":0}}
+//  "chk":{"seq":0,"todo":0,"skip":0,"secs":0,"have":"0110"}}
 bool darksStatusJson(const DarksStatus &s, char *out, size_t cap);
 }  // namespace bridge

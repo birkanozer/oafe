@@ -7,8 +7,9 @@
 #include "core/Solve.hpp"
 
 // Autoguiding, the pure half (hw/Guide runs it): calibration of the camera against the RA/DEC axes, the correction for a
-// star offset, the guider's state machine, the LX200 pulse commands, which client commands end guiding, and the
-// /api/guide bodies. Offsets are full-resolution pixels (star now minus reference), pulses milliseconds: raMs > 0 is
+// star offset, the guider's state machine, the LX200 pulse commands, which client commands pause or stop guiding, the
+// automatic guiding supervisor (GuideAuto), one calibration per camera position and its NVS record, and the /api/guide
+// bodies. Offsets are full-resolution pixels (star now minus reference), pulses milliseconds: raMs > 0 is
 // a West pulse (:Mgw), < 0 East; decMs > 0 North, < 0 South.
 namespace bridge
 {
@@ -84,12 +85,42 @@ int guideDecTakeUp(int decMs, int8_t &lastDir, float backlashMs, int capMs);
 // ":Mgw0500#" for a pulse of `ms` on an axis (ra true: w/e by sign, else n/s); 0 when ms is 0 or cap is short.
 size_t guidePulseCmd(bool ra, int ms, char *out, size_t cap);
 
-// Why a client command ends guiding, or nullptr: "stopped" any :Q..., "tracking" :MT0#, "moved" any other command that
-// moves the mount (GoTo, park, home, jog, manual slew, step moves) except guide pulses, tracking on and focus.
-const char *guideStopReason(const char *cmd, size_t len);
+// What a client command means for guiding (v0.21; was guideStopReason). Every class but None and TrackOn ends a run at
+// submit (and drops the Link's queued pulses); then automatic guiding (GuideAuto) resumes by itself after a Pause once
+// the mount has settled, and after a stop class only once tracking is on again.
+// - Stop: :Q# (stops every axis and tracking), and any other :Q... spelling but the directional ones (conservative);
+// - Park :hP#; Home :hF#, :MHR..., :MHD... (homing by the hall sensors);
+// - TrackOff :MT0#; TrackOn :MT1# (no stop: it lets a stop wait end);
+// - Pause: every other command that moves the mount (GoTo, jog, its end :Qa# :Qe# :Qw# :Qn# :Qs#, which leave tracking
+//   on, manual slew, step moves, move by angle, AZ/ALT moves and hold runs, drift alignment), an isMotion row;
+// - None: guide pulses (another guider's too), the focuser (:F..., :XCM3,...), anything that does not move.
+enum class GuideCmd : uint8_t
+{
+    None,
+    Pause,
+    Stop,
+    Park,
+    Home,
+    TrackOff,
+    TrackOn
+};
+GuideCmd guideCmdOf(const char *cmd, size_t len);
+// The error a calibration run it interrupts ends with (as before v0.21): "stopped" (Stop), "tracking" (TrackOff),
+// "moved" (Pause, Park, Home); nullptr for None and TrackOn.
+const char *guideCmdError(GuideCmd c);
 
 // :XU# state field 1 = Tracking (docs/lx200-extensions.md): the only state guide pulses are sent in.
 bool guideMountTracking(const char *reply, size_t n);
+// The mount as one :XU# reply shows it: Unknown (no reply, "#" or malformed), Tracking (1), Moving (2 Slewing, 3 Jogging,
+// 4 Parking, 5 Homing, as RobinMotion), Idle (0, 6 Parked, 7 Fault: not tracking, not moving).
+enum class XuMount : uint8_t
+{
+    Unknown,
+    Idle,
+    Tracking,
+    Moving
+};
+XuMount guideXuMount(const char *reply, size_t n);
 
 // ---- Polar correction from the DEC drift (opt-in "polarFix"; host-tested only, not bench-verified) ----
 // The drift method. With the polar axis off by E (ALT, > 0 too high) and A (AZ, > 0 right of the pole facing it, an
@@ -165,7 +196,11 @@ class Guider
     float scale() const { return arcsecPerPx > 0 ? arcsecPerPx : guideScale(cal); }  // px -> arcsec of the graph and RMS
 
     bool calibrate();             // false while running
-    bool start(GuideSource src);  // false while running or without a calibration
+    // False while running or without a calibration. nowMs (0: none) is when the run starts: frames that began before it
+    // (exposed during the move or settle before a resume) are ignored. The session source measures from the first frame
+    // it accepts (its offset to the session's reference becomes the origin), so a run started mid-session never pulls the
+    // mount back to where the session began (a nudge or a jog moved the field on purpose).
+    bool start(GuideSource src, uint32_t nowMs = 0);
     void stop(const char *error); // nullptr: idle, else failed with that token; drops a pulse not yet sent
     bool running() const { return st_ == GuideState::Calibrating || st_ == GuideState::Guiding || st_ == GuideState::Lost; }
     GuideState state() const { return st_; }
@@ -224,6 +259,9 @@ class Guider
     int lastStars() const { return lastStars_; }
     int historyCount() const { return histN_; }
     void history(int i, float &ra, float &dec) const;  // oldest first, arcsec
+    // The mean time between the history's samples (their frames' ends), seconds; 0 with fewer than two. The page
+    // labels the graph's time marks from it.
+    float historyPeriodS() const;
     void rms(float &ra, float &dec, float &total) const;
     int calStep() const { return step_; }
 
@@ -242,6 +280,9 @@ class Guider
     uint8_t fails_    = 0;
     float raMem_      = 0;
     int8_t decDir_    = 0;  // the last DEC pulse sent while guiding: -1 South, +1 North, 0 none yet
+    uint32_t startMs_ = 0;  // start()'s nowMs: earlier frames do not count (0: all count)
+    bool originSet_   = false;  // session source: the origin is taken
+    float ox_ = 0, oy_ = 0;     // session source: the first accepted frame's offset, subtracted from later ones
     // drift
     void driftSample(const GuideFrame &f, float aDec);
     int decEff_       = 0;    // the pending pulse's DEC ms without the backlash take-up
@@ -280,9 +321,156 @@ class Guider
     GuidePulse lastPulse_{};
     int lastStars_    = 0;
     float hist_[cfg::kGuideHistory][2]{};
+    uint32_t histMs_[cfg::kGuideHistory]{};  // each sample's frame end (millis)
     int histHead_     = 0;
     int histN_        = 0;
 };
+
+// ---- One calibration per camera position (v0.21) ----
+// The calibration of one camera position (core/Optics opticsFinder: eyepiece or finder), the pixel scale (arcsec/px, the
+// optics', 0 when none was known) it was made at and when (UTC seconds, 0 unknown).
+struct GuidePosCal
+{
+    GuideCal cal;
+    float scale;
+    uint32_t utc;
+};
+static_assert(sizeof(GuidePosCal) == 32, "GuidePosCal is stored (GDE2)");
+constexpr int kGuidePosEyepiece = 0;
+constexpr int kGuidePosFinder   = 1;
+// The calibration to guide with at the pixel scale now: the stored px/ms rates times madeAt / now (the star moves fewer
+// pixels per ms at a coarser scale; angle and backlash stay), or invalid when there is none or the scales differ by the
+// solve's offer rule (core/Optics opticsScaleNear: 30 % or more): "needs a new calibration". As stored when either scale
+// is unknown (0). The stored record is never rewritten by this.
+GuideCal guideCalAt(const GuidePosCal &p, double scaleNow);
+
+// The settings that drive automatic guiding, stored with the calibrations: the guide loop's exposure (s) and gain (the
+// finder loop and a calibration that names none), the settle time after a move (s), "Guide automatically" and "Centre
+// after every GoTo" (stored only: the framing slice uses it).
+struct GuidePrefs
+{
+    float loopExp      = static_cast<float>(cfg::kGuideLoopExp);
+    uint8_t loopGain   = cfg::kGuideLoopGain;
+    uint8_t settleS    = cfg::kGuideAutoSettleS;
+    bool autoOn        = true;
+    bool centreGoto    = true;
+};
+static_assert(sizeof(GuidePrefs) == 8, "GuidePrefs is stored (GDE2)");
+bool guidePrefsValid(const GuidePrefs &p);  // every field in its POST range
+
+// The NVS record "guide". GDE1 (v0.20 and earlier): one calibration and the settings, frozen here; GDE2: the settings,
+// the prefs and one calibration per position.
+constexpr uint32_t kGuideStoreV1 = 0x31454447;  // "GDE1"
+constexpr uint32_t kGuideStoreV2 = 0x32454447;  // "GDE2"
+struct GuideStoreV1
+{
+    uint32_t magic;
+    GuideCal cal;
+    GuideSettings set;
+};
+static_assert(sizeof(GuideStoreV1) == 48, "GDE1 layout changed");
+struct GuideStore
+{
+    uint32_t magic = kGuideStoreV2;
+    GuideSettings set{};
+    GuidePrefs prefs{};
+    GuidePosCal pos[2]{};  // kGuidePosEyepiece, kGuidePosFinder
+};
+static_assert(sizeof(GuideStore) == 96, "GDE2 layout changed");
+enum class GuideLoad : uint8_t
+{
+    None,     // nothing usable: out is the defaults
+    Current,  // a GDE2 record (prefs out of range: their defaults)
+    Migrated  // a GDE1 record: its calibration became the eyepiece's, made at scaleNow (the optics at the upgrade's
+              // boot: unchanged optics keep it usable), date unknown; store it again in the new layout
+};
+GuideLoad guideStoreLoad(const void *blob, size_t len, double scaleNow, GuideStore &out);
+
+// ---- Automatic guiding (v0.21: no Start button; the Link decides, with no phone connected too) ----
+// The supervisor (pure; hw/Guide runs it in the guide task). It decides whether the guider should run and says why or
+// why not. Eyepiece: guides during every light imaging session (the session's frames). Finder: whenever the mount
+// tracks (the Link's own guide loop), paused while live view holds the camera. Both need the position's calibration.
+// Keep centred (GuideAutoIn::keep) makes the eyepiece guide as the finder does, from the Frame loop's frames.
+// - Pause (a client move, or an :XU# that shows the mount moving: the LCD's moves too): paused:moving until an :XU#
+//   whose poll went out after the last move shows Tracking and not moving, then paused:settling for the settle time.
+// - Stop class (STOP, park, home, tracking off; an :XU# that shows tracking off: the LCD's STOP; a lost :XU# reply):
+//   waiting:<reason> until tracking is on again: an :XU# (poll after the event) that shows not tracking, or a client
+//   :MT1#, then one that shows Tracking; then the settle time. A STOP that left tracking on waits.
+// - The guider's own polar nudge moves ALT/AZ (the Drive reports Jogging): :XU# polls sent while it runs or before it
+//   ended do not count as a move.
+// - Live view at the finder and another run (a solve, capture, autofocus, update: "busy") hold it as live and
+//   paused:busy; once they end it settles again (paused:settling) before it resumes, and only while the mount tracks.
+// - A run that failed on its own (lost, nostar, a loop error) stays failed:<error> until something else interrupts it
+//   (a move, a stop, the session's end, ...): never restarted every tick (each loop start re-inits the sensor).
+struct GuideAutoIn
+{
+    bool on;           // "Guide automatically"
+    bool camera;       // the camera is ready
+    bool finder;       // the camera position (core/Optics opticsFinder)
+    bool cal;          // the position's calibration is usable (guideCalAt valid)
+    bool calStale;     // there is one, but made at a pixel scale too far from today's (nocal reason "scale")
+    bool session;      // a light imaging session is queued or exposing (darks and the guide loop do not count)
+    bool live;         // live view holds or asks for the camera
+    bool busy;         // another run holds the camera or the mount (solve, plane track, autofocus, capture, dark frames,
+                       // a session at the finder)
+    bool calibrating;  // the guider calibrates (the user's run)
+    bool keep = false; // Keep centred (v0.21): the Frame loop runs at the eyepiece with Keep centred on and no session:
+                       // the eyepiece guides from the loop's frames whenever the mount tracks, as the finder does
+};
+enum class GuideAutoState : uint8_t
+{
+    Off,
+    Calibrating,
+    NoCamera,
+    NoCal,
+    Waiting,
+    Paused,
+    NoSession,
+    Live,
+    Busy,
+    Failed,
+    Guiding
+};
+// "off" "calibrating" "nocamera" "nocal" "waiting" "paused" "nosession" "live" "paused" (Busy) "failed" "guiding"
+const char *guideAutoName(GuideAutoState s);
+class GuideAuto
+{
+  public:
+    void command(GuideCmd c, uint32_t nowMs);  // a client command at submit (also POST /api/guide {"stop":true}: Stop)
+    // An :XU# reply (Unknown: none came); sentMs: when its poll went out; nudging: the poll went out while the guider's
+    // polar nudge ran (or before it ended).
+    void mount(XuMount m, uint32_t sentMs, uint32_t nowMs, bool nudging);
+    void failed(const char *error);  // the run it started ended on its own with this error
+    // True: the guider should run now (finder: the loop source, else the session's). Then state() and reason().
+    bool decide(const GuideAutoIn &in, uint32_t nowMs, uint32_t settleMs);
+    GuideAutoState state() const { return st_; }
+    // waiting: stop park home tracking-off nomount; paused: moving settling busy; failed: the error; nocal: "" or scale;
+    // "" otherwise.
+    const char *reason() const;
+
+  private:
+    enum class Hold : uint8_t
+    {
+        None,
+        Pause,
+        Stop
+    };
+    Hold hold_          = Hold::Stop;  // nothing known of the mount at boot: wait for a reply that shows Tracking
+    const char *why_    = "nomount";
+    uint32_t eventMs_   = 0;  // the hold's last event: only :XU# polls sent after it count
+    bool offSeen_       = true;
+    bool settling_      = false;
+    uint32_t settleFrom_ = 0;
+    const char *fail_   = nullptr;
+    bool calStale_      = false;
+    bool held_          = false;  // the last decide saw live (finder) or busy: their end starts the settle
+    GuideAutoState st_  = GuideAutoState::Waiting;
+};
+
+// Whether the finder's loop keeps exposing for automatic guiding (hw/Guide loopContinue): while it guides or is paused
+// (no sensor re-init per move), but never while another job (busy) or live view wants the camera, whatever the pause:
+// they get it at once, not after a slew and its settle.
+bool guideKeepLoop(bool loopOn, bool finder, bool busy, bool live, GuideAutoState st);
 
 // ---- API ----
 enum class GuideOp : uint8_t
@@ -304,19 +492,38 @@ struct GuideRequest
     GuideSettings set{};
     bool hasPolarFix = false;  // Set: the polar correction on or off (Guider::polarFix, its own NVS key)
     bool polarFix    = false;
+    // Set (v0.21, GuidePrefs): "exp"/"gain" alone are the guide loop's; "auto", "settle", "centreGoto". hasExp/hasGain
+    // also tell Calibrate whether the POST named them (else the stored loop exposure and gain).
+    bool hasExp = false, hasGain = false, hasAuto = false, hasSettle = false, hasCentre = false;
+    bool autoOn = true, centreGoto = true;
+    int settleS = cfg::kGuideAutoSettleS;
+    uint32_t utc = 0;  // Calibrate: the phone's UTC ("time", core/Nights phoneUtc), 0 = none
 };
-// POST /api/guide: {"calibrate":true[,"exp":s,"gain":n]}, {"start":true[,"source":"loop|session","exp":s,"gain":n]},
-// {"stop":true}, or settings
-// alone {"aggrRa":0.7,"aggrDec":0.7,"minPx":0.5,"maxMs":2000,"decMode":"auto|north|south","polarFix":false} (any
-// subset). exp cfg::kGuideExpMin..kGuideExpMax, gain 1..16. Anything else or out of range: Bad.
+// POST /api/guide: {"calibrate":true[,"exp":s,"gain":n,"time":"YYYYMMDDTHHMMSSZ"]}, {"start":true[,"source":"loop|session",
+// "exp":s,"gain":n]} (parsed; hw/Guide refuses it: guiding is automatic), {"stop":true}, or settings
+// alone {"aggrRa":0.7,"aggrDec":0.7,"minPx":0.5,"maxMs":2000,"decMode":"auto|north|south","polarFix":false,"exp":2,
+// "gain":16,"auto":true,"settle":5,"centreGoto":true} (any subset). exp cfg::kGuideExpMin..kGuideExpMax, gain 1..16,
+// settle cfg::kGuideAutoSettleMinS..kGuideAutoSettleMaxS (whole seconds). Anything else or out of range: Bad.
 GuideRequest parseGuidePost(const char *body, size_t n);
 void guideApply(const GuideRequest &r, GuideSettings &s);  // the Set keys present
+void guideApplyPrefs(const GuideRequest &r, GuidePrefs &p);  // the Set keys present
 
 // GET /api/guide: {"state":"...","source":"loop|session","calibrated":bool,"angle":deg,"rateRa":px/s,"rateDec":px/s,
 // "backlash":ms,"scale":"/px (the optics', else the calibration's),"calScale":"/px (the calibration's, 0 without),"step":n,"last":{"dx","dy","raMs","decMs","stars"}|null,"rms":{"ra","dec","total"},
-// "history":[[ra,dec],...],"set":{...,"polarFix":bool},"drift":{"state":"...","samples":n,"windowS":s,"rate":"/min,
+// "history":[[ra,dec],...],"period":s (the samples' mean spacing, 0 with fewer than two),"set":{...,"polarFix":bool},"drift":{"state":"...","samples":n,"windowS":s,"rate":"/min,
 // "ha":deg,"nudges":n,"used":',"lastAlt":',"lastAz":'}[,"error":"..."]} (rms and history in arcsec; drift:
 // Guider::driftState, the current window, the last fit's DEC rate, the hour angle of the last nudge, the nudges and
 // arcmin of this Link boot, the last nudge). False when it does not fit cap.
-bool guideStatusJson(const Guider &g, char *out, size_t cap);
+// With info (v0.21) also "auto":{"state","reason"} (GuideAuto), "position":"eyepiece|finder", "cals":{"eyepiece":{"present",
+// "date" (ISO UTC, "" unknown),"scale" (made at)},"finder":{...}} and in "set" the prefs: "exp","gain","auto","settle",
+// "centreGoto". "calibrated" and the rates are the guider's calibration: the active position's, rescaled.
+struct GuideInfo
+{
+    GuideAutoState state;
+    const char *reason;
+    bool finder;
+    GuidePosCal cal[2];
+    GuidePrefs prefs;
+};
+bool guideStatusJson(const Guider &g, char *out, size_t cap, const GuideInfo *info = nullptr);
 }  // namespace bridge

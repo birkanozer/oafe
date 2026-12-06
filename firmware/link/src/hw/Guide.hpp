@@ -4,23 +4,33 @@
 
 #include "core/Guide.hpp"
 
-// Autoguiding (the math and the state machine are core/Guide). One guider; its own low-priority task runs it on the
+// Autoguiding (the math and the state machines are core/Guide). One guider; its own low-priority task runs it on the
 // frames the camera task hands over (it never touches the sensor):
-// - source "session": each imaging session frame's star-field offset to the session's reference frame (hw/Session);
+// - source "session": each light imaging session frame's star-field offset, measured from the first frame the run
+//   accepts (hw/Session);
 // - source "loop" (and every calibration): the bridge's own RAW exposures in a loop, run by the camera task as a
-//   session job (hw/Session startLoop), so live view, captures, autofocus, camera settings and sessions are refused
-//   while it runs, and POST /api/cam/session {"stop":true} ends it.
-// Pulses go to the Robin as the bridge's own commands between client commands: the loop task asks the mount :XU# first
-// and sends :Mg only while its state is Tracking (main.cpp). Every client STOP (:Q...), GoTo, park, home, jog, manual
-// slew, step move and :MT0# ends guiding (core/Guide guideStopReason through Arbiter::setWatch). The
-// calibration and the settings are kept in NVS.
-// - POST /api/guide core/Guide parseGuidePost: {"calibrate":true[,"exp","gain"]} / {"start":true[,"source","exp",
-//   "gain"]} -> 202 {"ok":true}; {"stop":true} -> 200; settings (with "polarFix") -> 200. 400 invalid, 403
-//   origin, 409 {"error":"busy"}
-//   (guiding or calibrating already, or for the loop a session, its stacking, a capture or autofocus holds the camera),
-//   {"error":"uncalibrated"}, {"error":"nosession"} (source session without an imaging session exposing),
-//   503 {"error":"nocam"}, {"error":"off"} (the guide task did not start: also for GET).
-// - GET /api/guide -> core/Guide guideStatusJson.
+//   session job (hw/Session startLoop), so captures, autofocus, camera settings and sessions are refused while it runs,
+//   a live view request is refused but claims the camera (cam::liveHeld), and POST /api/cam/session {"stop":true}
+//   ends it.
+// Automatic guiding (v0.21, core/Guide GuideAuto, run by the guide task every cfg::kGuideAutoTickMs and on each event;
+// no phone needed): with "Guide automatically" on and the camera position's calibration usable, the eyepiece guides
+// during every light session (session source), the finder whenever the mount tracks (loop source, the loop kept
+// exposing while paused; a solve, capture, autofocus or update preempts it: paused:busy, then the settle). Every client STOP (:Q#), GoTo, park, home, jog, manual slew, step move and :MT0# ends a run at
+// submit (core/Guide guideCmdOf through Arbiter::setWatch -> command()); a move pauses it until the mount has settled,
+// a STOP, park, home or tracking off makes it wait until tracking is on again (each :XU# reply comes in through
+// mountState(), with the LCD's moves and STOP). Pulses go to the Robin as the bridge's own commands between client
+// commands: the loop task asks the mount :XU# first and sends :Mg only while its state is Tracking (main.cpp).
+// NVS "guide": core/Guide GuideStore (GDE2: settings, prefs, one calibration per position; a GDE1 record from v0.20 is
+// migrated at boot, its calibration becoming the eyepiece's). A calibration goes to the camera position it was started at,
+// with the pixel scale and UTC date it was made at; a preset switch within a position rescales it at use (core
+// guideCalAt).
+// - POST /api/guide core/Guide parseGuidePost: {"calibrate":true[,"exp","gain","time"]} -> 202 {"ok":true} (the finder's
+//   automatic loop is taken over); {"start":true,...} -> 409 {"error":"auto"} (guiding is automatic); {"stop":true}
+//   -> 200 (a STOP: automatic guiding waits until tracking is on again); settings (with "polarFix", "exp", "gain",
+//   "auto", "settle", "centreGoto") -> 200. 400 invalid, 403 origin, 409 {"error":"busy"} (calibrating already,
+//   guiding a session, a solve or a plane track, or for the loop a session, its stacking, a capture or autofocus holds
+//   the camera), 503 {"error":"nocam"}, {"error":"lowmem"}, {"error":"off"} (the guide task did not start: also for GET).
+// - GET /api/guide -> core/Guide guideStatusJson with the automatic state, the position and both calibrations.
 // Polar correction from the DEC drift (opt-in "polarFix", default off, kept in NVS; core/Guide Guider::takeNudge). A
 // nudge due is taken by the camera task between frames (nudgeHold): hw/Solve reads the hour angle and latitude from the
 // Drive (:XGL# LST, :GR# RA, :Gt#; "nosite" when they do not come), splits the nudge into ALT and AZ (core driftNudge)
@@ -42,6 +52,12 @@ bool loopContinue();  // the loop source keeps exposing; false once: it ends (a 
 uint32_t epoch();     // changes at each calibrate/start: the loop source takes its next frame as the reference
 void loopEnded(const char *error);  // the loop source stopped; nullptr when loopContinue() ended it
 void sessionEnded();                // an imaging session's exposures ended: session-source guiding ends
+void frameEnded();                  // the Frame loop (hw/Frame) ended: a run on its frames ends idle (a calibration fails)
+// Any task, never waits (published at each tick): "Centre after every GoTo", the settle time (ms), automatic guiding's
+// state and reason (a static token).
+bool centreGoto();
+uint32_t settleMs();
+void autoState(GuideAutoState &st, const char *&why);
 
 // Loop task; none of these waits for the guider's mutex (a busy one: false now, a later pass). The pulse to send,
 // once; then confirm() with the :XU# answer (answered false: none came). True: send `p` now (it counts as sent now);
@@ -63,6 +79,22 @@ void nudgeDone(const char *error, bool moved, PolarError applied, double haDeg);
 
 void stop(const char *error);  // any task, never waits: nullptr = idle (the user's stop), else failed with that token
 bool running();                // any task, never waits (a flag kept at each unlock, false once stop() was called)
+bool calibrating();            // any task, never waits: a calibration runs (hw/Optics refuses an optics change then)
+// Any task, never waits: the camera's session job is automatic guiding's finder loop (queued, exposing or winding
+// down; not while a calibration holds it). It never blocks the user's other work: a solve (Align, polar), capture,
+// autofocus or update does not count it as busy, and the guide task pauses it ("paused:busy") while that runs, so the
+// loop ends and the job gets the camera (the job waits up to one loop frame and the RAW teardown for it).
+bool autoLoop();
+// Any task, never waits: a job that moves the mount at once (the ALT/AZ and polar solve kinds, Centre on target, a nudge)
+// ends a guiding run before it is accepted: as a client's move (a Pause, posted also when no run is going: the hold starts
+// again from it), and the loop task drops the Link's queued pulses (takeDrop, every pass, before the arbiter's tick).
+void yieldNow();
+bool takeDrop();
+// Loop task (watchClient) and httpd (POST stop), never waits: a client command at submit for automatic guiding. Every
+// class but None and TrackOn ends the run now (an owed stop: a calibration fails with core guideCmdError's token).
+void command(GuideCmd c);
+// Loop task, never waits: an :XU# reply as core guideXuMount reads it (Unknown: none came) and when its poll went out.
+void mountState(XuMount m, uint32_t sentMs);
 
 esp_err_t getGuide(httpd_req_t *req);   // GET /api/guide (registered by http::begin())
 // httpd task: GET /api/guide's body and its status line; nullptr when it could not be built, or (wait false) the
