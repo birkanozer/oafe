@@ -591,7 +591,7 @@ void opticsFits(const Optics &o, FitsOptics &f)
         return;
     }
     const OpticsPreset &p = o.presets[o.activeIdx];
-    char at[24] = "";
+    char at[40] = "";  // "finder " + the widest %g + ", " (the compiler counts %g's worst case)
     if (p.pos == kOpticsFinder)  // the finder: its focal length, its aperture not known (no APTDIA card)
     {
         f.aperture = 0;

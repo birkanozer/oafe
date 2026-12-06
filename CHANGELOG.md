@@ -7,10 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v0.21.0-beta.2] - 2026-12-07
+## [v0.21.0-beta.3] - 2026-12-07
 
-`v0.21.0-beta.1` was tagged but its release build failed (a format string the Linux compiler refuses); it was never
-released. beta.2 is the same round with that fixed, and the native tests now check format strings as the release build does.
+`v0.21.0-beta.1` and `v0.21.0-beta.2` were tagged but their release builds failed (format strings the Linux compiler
+refuses); neither was released. beta.3 is the same round with those fixed; the native tests now check format strings as
+the release build does.
 
 Round v0.21: the Camera page redesign. Nothing of it has run on the board or under the sky yet: host tests, builds and
 the page against the mock. The bench steps are in bench-test.md (Camera and imaging; Solving, polar and guiding).
