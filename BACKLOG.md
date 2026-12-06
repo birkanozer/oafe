@@ -72,7 +72,10 @@ file. Slices and their order: `docs/architecture.md` §8.
   the redirect host at ~15000 ms: raise `kGhTimeoutMs` for the redirect hop, or the network blocks the host (then only
   the phone upload works: say so in the error text); (c) errno 0 / esp 0x8001-class at once: DNS for that host fails
   there. Workaround: upload the `.bin` + `.sig` from the phone. Delete once (a) or the text of (b)/(c) is settled.
-- **Phone Camera page redesign (discussed 2026-12-05).** The page is for **framing and sessions** (the user's
+- **Phone Camera page redesign (discussed 2026-12-05).** **Planned as round v0.21: `plans/camera-page/design.md` and
+  `plan.md` are the spec and win over the notes below (kept as history; the Eyepiece/Finder switch, "Guiding: today's
+  block" and Preset/Free/Auto tabs are superseded). Frame presets (2026-12-06): Settings › Camera's "Dark frames"
+  becomes Frame presets, one exposure x gain list for the session picker and Create dark frames.** The page is for **framing and sessions** (the user's
   decision). Interactive mocks: `plans/camera-page/mock/index.html` (first draft), `plans/camera-page/mock2/index.html` and
   **`plans/camera-page/mock3/index.html` (current, the one to build from)**; v2:
   (v2 after the user's review: Point with the Arrived card, Camera, Images, Settings › Camera; plain HTML on a copy of

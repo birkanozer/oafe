@@ -32,6 +32,12 @@
   .log { font-size:var(--fs-xs); color:var(--dim); max-height:7.5em; overflow:auto; margin:var(--s1) 0; padding-left:1.1em; }
   .axis { display:flex; justify-content:space-between; font-size:var(--fs-xs); color:var(--dim); margin-top:2px; }
   .tgtline { display:flex; justify-content:space-between; align-items:center; gap:var(--s2); margin:var(--s2) 0; }
+  .card.tight { padding:var(--s2) var(--s3); } .card.tight h2 { margin-bottom:var(--s1); } .card.tight .row { margin:var(--s1) 0; }
+  .card.tight .msg:empty { min-height:0; margin:0; } .card.tight label.inline { margin:0; } .card.tight .hint { margin:var(--s1) 0; }
+  .two { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:var(--s2); } .two label { margin:0; }
+  .nudge4 { display:grid; grid-template-columns:auto 1fr 1fr auto 1fr 1fr; gap:var(--s1); align-items:center; margin:var(--s2) 0 var(--s1); }
+  .nudge4 button { font-size:var(--fs-l); font-weight:700; min-height:var(--tap); padding:0; }
+  .nudge4 .ax { font-weight:600; padding:0 var(--s1); }
   .nudge2 { display:grid; grid-template-columns:3.5rem 1fr 1fr; gap:var(--s2); align-items:center; margin:var(--s2) 0; }
   .nudge2 button { font-size:var(--fs-xl); font-weight:700; min-height:var(--tap); padding:var(--s1); }
   .nudge2 .ax { font-weight:600; }
@@ -171,34 +177,29 @@
   <span hidden data-help="h_viewmode"></span>
 
   <div id="eyeOnly">
-    <div class="card">
+    <div class="card tight">
       <h2 data-help="h_framing">Framing</h2>
       <div class="col"><button type="button" id="centreBtn">Centre on target</button></div>
       <span hidden data-help="h_centre"></span>
       <p id="centreMsg" class="msg" role="status"></p>
-      <div class="nudge2" id="nudge">
-        <span class="ax">RA</span><button type="button" data-n="-1,0">−</button><button type="button" data-n="1,0">+</button>
-        <span class="ax">DEC</span><button type="button" data-n="0,-1">−</button><button type="button" data-n="0,1">+</button>
+      <div class="nudge4" id="nudge">
+        <span class="ax">RA</span><button type="button" data-n="-1,0" aria-label="RA minus">−</button><button type="button" data-n="1,0" aria-label="RA plus">+</button>
+        <span class="ax">DEC</span><button type="button" data-n="0,-1" aria-label="DEC minus">−</button><button type="button" data-n="0,1" aria-label="DEC plus">+</button>
       </div>
-      <p class="hint" id="nudgeMid" style="margin:0">Nudge: 5″ per tap</p>
-      <span hidden data-help="h_nudge"></span>
       <label class="inline"><input type="checkbox" id="keep" checked> <span>Keep centred</span></label>
       <span hidden data-help="h_keep"></span>
-      <p id="keepMsg" class="msg" role="status">Checking each frame; solve check every 5 min.</p>
+      <p id="keepMsg" class="msg" role="status"></p>
     </div>
 
-    <div class="card" id="sesCard">
+    <div class="card tight" id="sesCard">
       <h2 data-help="h_session">Imaging session</h2>
       <div id="sesForm">
-        <p class="hint" id="presetHead" style="margin:0">Preset (the dark frame pairs)</p>
-        <div class="three" id="fPreset">
-          <label data-help="h_exp"><span>Exposure</span><button type="button" class="pickbtn" data-pick="exp"><span class="pv"></span></button></label>
-          <label data-help="h_gain"><span>Gain</span><button type="button" class="pickbtn" data-pick="gain"><span class="pv"></span></button></label>
+        <div class="two" id="fPreset">
+          <label data-help="h_preset"><span>Frame preset</span><button type="button" class="pickbtn" data-pick="preset"><span class="pv"></span></button></label>
           <label data-help="h_shots"><span>Shots</span><button type="button" class="pickbtn" data-pick="shots"><span class="pv"></span></button></label>
         </div>
         <p id="customLine" hidden><b id="customText"></b> · <a href="#" id="backPresets">back to presets</a></p>
         <p class="hint" id="darkLine"></p>
-        <p class="hint" id="sesTime"></p>
       </div>
       <div id="sesRun" hidden>
         <p id="sesState" style="margin:var(--s1) 0"></p>
@@ -210,7 +211,6 @@
         <button type="button" id="sesAdv">Advanced</button>
         <button type="button" id="sesCancel" hidden>Cancel</button>
       </div>
-      <span hidden data-help="h_adv"></span>
       <p id="sesMsg" class="msg" role="status"></p>
     </div>
 
@@ -277,9 +277,9 @@
   </div>
 
   <div id="stCam">
-    <h2 data-help="h_darkset">Dark frames</h2>
-    <label data-help="h_darkpairs"><span>Exposure and gain pairs</span><input id="darkPairs" value="10x1, 10x2, 10x4, 20x1, 20x2, 20x4, 30x1, 30x2, 30x4, 40x1, 40x2, 40x4, 50x1, 50x2, 50x4" spellcheck="false"></label>
-    <label><span>Frames per pair</span><input type="number" value="20"></label>
+    <h2 data-help="h_darkset">Frame presets</h2>
+    <label data-help="h_darkpairs"><span>Exposure x gain (s x gain)</span><input id="darkPairs" value="10x1, 10x2, 10x4, 20x1, 20x2, 20x4, 30x1, 30x2, 30x4, 40x1, 40x2, 40x4, 50x1, 50x2, 50x4" spellcheck="false"></label>
+    <label><span>Frames per master dark</span><input type="number" value="20"></label>
     <p class="hint" id="darkSum"></p>
     <div class="col"><button type="button" id="darkMake">Create dark frames</button></div>
     <span hidden data-help="h_darkmake"></span>
@@ -421,12 +421,12 @@ const HELP = {
   h_optics: "The eyepiece and Barlow in the focuser, or the finder. It sets the pixel scale for plate solving and guiding and picks that position's guide calibration. Edit the list in Settings › Optics. Not while a session, a solve or shots run.",
   h_viewmode: "Frame: short RAW exposures one after another, stretched so faint targets show; what a session will catch. Live: the camera's video, for the Moon, planets, daytime focusing and rough pointing. Guide view (finder): the guide frames with the guide star boxed. The camera button keeps what is shown (Frame as FITS, Live as JPEG) in tonight's SHOTS folder. The gear opens the settings of the mode shown.",
   h_hist: "How many pixels have each brightness, dark on the left, bright on the right. Most of a night picture is sky, so there is one big hump near the left. The left line (black point) sits at the sky: everything darker turns black. The right line (white point): everything brighter turns white. Faint nebulae live just right of the hump; the stretch pulls them up. Automatic stretch places both lines for you.",
-  h_framing: "Bring the target into the frame and keep it there.",
+  h_framing: "Bring the target into the frame and keep it there. RA and DEC − / +: fine moves for composition, 5″ per tap (one short guide pulse, the smallest step; tracking never stops), hold to repeat. RA + is east, DEC + is toward the pole. With Keep centred on, a nudge moves the spot it keeps the target on.",
   h_centre: "Takes a frame, plate-solves it, compares it with the GoTo target and nudges the mount. Repeats up to 3 times until the target is within 1′ of the centre. Needs the date, site and home set and the star catalog on the card. Any STOP ends it.",
-  h_nudge: "Each tap moves the mount 5″, the smallest step: one short guide pulse, so tracking never stops. Hold a button to repeat. RA + is east, DEC + is toward the pole. With Keep centred on, a nudge moves the spot it keeps the target on.",
+  h_nudge: "Fine moves for composition. Each tap moves the mount 5″, the smallest step: one short guide pulse, so tracking never stops. Hold a button to repeat. RA + is east, DEC + is toward the pole. With Keep centred on, a nudge moves the spot it keeps the target on.",
   h_keep: "Keeps the target where it is in the frame while you frame (no session running). It checks every frame and corrects with short guide pulses; every 5 minutes it also solves the frame's own stars to catch slow drift. During a session guiding takes over. Needs the eyepiece's guide calibration.",
-  h_session: "Long RAW exposures saved to the card as FITS, then stacked on the Link: 2556×1920 of the sensor's 2592×1944, 8-bit RAW (limits of this board). The presets are the dark frame pairs (Settings › Camera › Dark frames), so a matching dark is usually ready; Auto in the Exposure list meters the sky at the start and keeps that exposure. Everything about the session (settings, optics, mount position, corrections, result) goes into session.txt in its folder.",
-  h_exp: "Seconds per frame. Auto takes one probe frame at the start, picks from 1-50 s and keeps it for the whole session; its dark is offered after the session.",
+  h_session: "Long RAW exposures saved to the card as FITS, then stacked on the Link: 2556×1920 of the sensor's 2592×1944, 8-bit RAW (limits of this board). Pick a Frame preset (Settings › Camera › Frame presets: the same list the dark frames are made for) and the shots; Advanced takes any exposure, frame count, gain and target name, with the matching dark offered after the session. Everything about the session (settings, optics, mount position, corrections, result) goes into session.txt in its folder.",
+  h_preset: "Exposure and gain from the Frame presets (Settings › Camera), the same list Create dark frames works through, so a preset normally has its dark ready. Auto x1 / x2 / x4: you pick the gain; one probe frame at the start picks the exposure (1, 2, 5, 10, 20, 30, 40 or 50 s) and keeps it for the whole session; its dark is offered after the session. Any other values: Advanced.",
   h_gain: "Sensor gain. x1 is cleanest; x2 and x4 bring out faint parts with more noise. Lower gain and more frames usually beat high gain.",
   h_shots: "How many frames go into the stack.",
   h_adv: "Any exposure, frame count and gain, and your own target name. The matching dark frame is offered after the session.",
@@ -437,8 +437,8 @@ const HELP = {
   h_polar: "Limits: RA/DEC guiding fixes short-term errors (periodic error, gear slop, wind); a polar axis that points beside the pole makes the field drift and turn slowly. With this on, the Link reads that drift from the guide corrections and moves the ALT/AZ motors a little to cancel it. Field rotation itself is not fixed by guiding.",
   h_images: "Sessions (frames, stack, session.txt), single shots, dark runs and finder shutter logs, grouped by night: /OAFE/NIGHTS/<evening date>/. Nights load a few at a time; a picture loads only when you tap it, so the Link's connection and memory stay free.",
   h_masters: "One master dark per exposure and gain, shared by every night: /OAFE/DARKS/<exp>s_x<gain>.fits with a .txt beside it.",
-  h_darkset: "A dark frame (taken with the lens cap on) removes hot pixels and sensor glow. It must match the exposure and gain exactly.",
-  h_darkpairs: "The exposure x gain pairs Create dark frames makes, for example 10x1, 20x2. The session presets follow this list.",
+  h_darkset: "The exposure and gain pairs used everywhere: the Imaging session's Frame preset list and Create dark frames work through the same list, so every preset can have its master dark. A dark frame (taken with the lens cap on) removes hot pixels and sensor glow; it must match the exposure and gain exactly.",
+  h_darkpairs: "Comma-separated, for example 10x1, 20x2, 30x4: 10 s at gain x1, and so on. Exposure 1-50 s, gain 1-16. Changes show at once in the session's Frame preset list.",
   h_darkmake: "Makes the master dark for every pair in the list that has none yet. Put the lens cap on first.",
   h_gdset: "One calibration per camera position. A position can be calibrated only while the camera sits there (picked in Optics), on a star field with tracking on; it takes about 2 minutes.",
   h_shutter: "The Link fires your own camera while the finder guides. Phone: the Link acts as a Bluetooth remote button. Camera Bluetooth: cameras with Bluetooth on board, through their maker's remote protocol (pairing as in the maker's app). Wire: a remote cable from the 3.5 mm jack on the camera module. Shots pause while guiding is lost and stop on STOP; a log of every shot goes to tonight's SHUTTER folder.",
@@ -470,8 +470,7 @@ document.querySelectorAll("[data-help]").forEach(mountHelp);
 
 // ---------- pickers ----------
 const PICKS = {
-  exp:   { title: "Exposure", opts: ["Auto", "10 s", "20 s", "30 s", "40 s", "50 s"], v: "20 s" },
-  gain:  { title: "Gain", opts: ["x1", "x2", "x4"], v: "x2" },
+  preset:{ title: "Frame preset", opts: [], v: "20 s x2" },
   shots: { title: "Shots", opts: ["10", "20"], v: "20" },
   fexp:  { title: "Frame exposure", opts: ["1 s", "2 s", "3 s", "5 s"], v: "2 s" },
   fgain: { title: "Frame gain", opts: ["x2", "x4", "x8"], v: "x4" },
@@ -480,15 +479,20 @@ const PICKS = {
   sgap:  { title: "Gap", opts: ["2 s", "5 s", "10 s", "20 s"], v: "5 s" }
 };
 const pv = (k) => PICKS[k].v, num = (s) => parseFloat(s);
-function paintPicks() { document.querySelectorAll("[data-pick]").forEach((b) => { b.querySelector(".pv").textContent = pv(b.dataset.pick); }); }
+function presetList() { return $("darkPairs").value.split(",").map((t) => t.trim()).filter((t) => /^\d+(\.\d+)?x\d+$/.test(t)); }
+function presetOpts() { // the Frame presets (Settings › Camera), the same list Create dark frames makes, plus Auto
+  PICKS.preset.opts = ["Auto x1", "Auto x2", "Auto x4"].concat(presetList().map((p) => { const [e, g] = p.split("x"); return e + " s x" + g + (DARKS.has(p) ? "" : " · no dark yet"); }));
+  if (!PICKS.preset.opts.some((o) => o.replace(" · no dark yet", "") === PICKS.preset.v)) PICKS.preset.v = (PICKS.preset.opts[3] || PICKS.preset.opts[0]).replace(" · no dark yet", "");
+}
+function paintPicks() { presetOpts(); document.querySelectorAll("[data-pick]").forEach((b) => { b.querySelector(".pv").textContent = pv(b.dataset.pick); }); }
 document.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => {
   if (b.disabled) return;
   const p = PICKS[b.dataset.pick];
   $("pickTitle").textContent = p.title;
   $("pickList").replaceChildren(...p.opts.map((o) => {
     const li = document.createElement("li"); li.textContent = o; li.tabIndex = 0;
-    if (o === p.v) li.className = "on";
-    li.onclick = () => { p.v = o; $("pick").hidden = true; paintPicks(); changed(); drawCam(); };
+    if (o.replace(" · no dark yet", "") === p.v) li.className = "on";
+    li.onclick = () => { p.v = o.replace(" · no dark yet", ""); $("pick").hidden = true; paintPicks(); changed(); drawCam(); };
     return li;
   }));
   $("pick").hidden = false;
@@ -702,16 +706,18 @@ setInterval(() => {
 const DARKS = new Set(["10x1","10x2","10x4","20x1","20x2","20x4","30x1","30x2","30x4","40x1","40x2","40x4","50x1","50x2"]);
 function form() {
   if (S.custom) return S.custom;
-  return { exp: pv("exp") === "Auto" ? null : num(pv("exp")), gain: num(pv("gain").slice(1)), n: +pv("shots"), tgt: fileId(S.tgt), name: S.tgt.name };
+  const v = pv("preset"); if (v.startsWith("Auto")) return { exp: null, gain: +v.slice(6), n: +pv("shots"), tgt: fileId(S.tgt), name: S.tgt.name };
+  const m = v.match(/^([\d.]+) s x(\d+)/);
+  return { exp: +m[1], gain: +m[2], n: +pv("shots"), tgt: fileId(S.tgt), name: S.tgt.name };
 }
 function changed() {
   const f = form();
-  $("fPreset").hidden = !!S.custom; $("presetHead").hidden = !!S.custom; $("customLine").hidden = !S.custom;
+  $("fPreset").hidden = !!S.custom; $("customLine").hidden = !S.custom;
   if (S.custom) $("customText").textContent = "Custom: " + f.exp + " s · x" + f.gain + " · " + f.n + " frames · " + f.tgt;
-  $("darkLine").textContent = S.custom ? "The matching dark is offered after the session."
-    : f.exp === null ? "Exposure chosen from the sky at the start; its dark is offered after the session."
-    : "Dark for " + f.exp + " s x" + f.gain + ": " + (DARKS.has(f.exp + "x" + f.gain) ? "ready." : "missing (offered at Start).");
-  $("sesTime").textContent = f.exp ? "About " + Math.ceil(f.n * (f.exp + 2) / 60) + " min, " + (f.n * 9.8 / 1000).toFixed(1) + " GB on the card." : "About " + f.n + " to " + Math.round(f.n * 52 / 60) + " min, depending on the exposure.";
+  const time = f.exp ? "about " + Math.ceil(f.n * (f.exp + 2) / 60) + " min, " + (f.n * 9.8 / 1000).toFixed(1) + " GB" : "up to " + Math.ceil(f.n * 52 / 60) + " min";
+  $("darkLine").textContent = (S.custom ? "Dark offered after the session"
+    : f.exp === null ? "Exposure metered at the start, dark offered after"
+    : "Dark " + (DARKS.has(f.exp + "x" + f.gain) ? "ready" : "missing (offered at Start)")) + " · " + time + ".";
 }
 $("sesAdv").onclick = () => { $("advMsg").textContent = ""; $("aTgt").placeholder = fileId(S.tgt) + " (from GoTo)"; $("adv").hidden = false; };
 $("advX").onclick = () => { $("adv").hidden = true; };
@@ -995,7 +1001,7 @@ $("moreNights").onclick = moreNights; $("moreDarks").onclick = moreDarks;
 seg("setTabs", "st", (t) => { $("stCam").hidden = t !== "cam"; $("stSd").hidden = t !== "sd"; });
 function paintSettings() {
   const pairs = $("darkPairs").value.split(",").map((s) => s.trim()).filter(Boolean), miss = pairs.filter((p) => !DARKS.has(p));
-  $("darkSum").textContent = pairs.length + " pairs, " + (pairs.length - miss.length) + " made" + (miss.length ? "; missing: " + miss.join(", ") : "") + ".";
+  $("darkSum").textContent = pairs.length + " presets, " + (pairs.length - miss.length) + " with a master dark" + (miss.length ? "; no dark yet: " + miss.join(", ") : "") + ".";
   const ul = $("calList"); ul.replaceChildren();
   for (const [k, label] of [["eye", "Eyepiece"], ["finder", "Finder"]]) {
     const c = S.cal[k], here = pos() === k, li = document.createElement("li");
@@ -1015,12 +1021,12 @@ async function calibrate(k, b) {
   S.cal[k] = { t: new Date().toTimeString().slice(0, 5), ang: k === "finder" ? 87 : 12, ra: k === "finder" ? 0.6 : 3.1, dec: k === "finder" ? 0.55 : 2.9, sc: k === "finder" ? 7.8 : 1.44 };
   $("calMsg").textContent = "Calibrated."; paintSettings(); guideTick();
 }
-$("darkPairs").oninput = paintSettings;
+$("darkPairs").oninput = () => { paintSettings(); paintPicks(); changed(); };
 $("darkMake").onclick = async () => {
   const miss = $("darkPairs").value.split(",").map((s) => s.trim()).filter((p) => p && !DARKS.has(p));
   if (!miss.length) return void ($("darkMsg").textContent = "Every pair has its dark.");
   const a = await ask(miss.length + " pair(s) without a dark: " + miss.join(", ") + ". Put the lens cap on first.", "Lens cap on, start", "Cancel");
-  if (a === 0) { miss.forEach((p) => DARKS.add(p)); $("darkMsg").innerHTML = 'Mock: frames in <span class="path">/OAFE/NIGHTS/' + night() + "/DARKRUNS/" + hhmmss() + "_…/</span>, masters in <span class=\"path\">/OAFE/DARKS/</span>."; paintSettings(); changed(); }
+  if (a === 0) { miss.forEach((p) => DARKS.add(p)); paintPicks(); $("darkMsg").innerHTML = 'Mock: frames in <span class="path">/OAFE/NIGHTS/' + night() + "/DARKRUNS/" + hhmmss() + "_…/</span>, masters in <span class=\"path\">/OAFE/DARKS/</span>."; paintSettings(); changed(); }
 };
 $("objBuild").onclick = async () => {
   const a = await ask("Download OpenNGC and the IAU star names over the joined hotspot (about 3 MB of mobile data) and build objects.bin on the card?", "Build", "Cancel");
