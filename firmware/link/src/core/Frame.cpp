@@ -456,7 +456,7 @@ bool frameStatusJson(const FrameStatus &s, char *out, size_t cap)
         put(",\"black\":%.1f,\"white\":%.1f,\"hist\":[", s.lv.black, s.lv.white);
         for (int b = 0; b < kFrameHistBins; ++b)
             put(b ? ",%u" : "%u", static_cast<unsigned>(s.lv.hist[b]));
-        put("]");
+        put("%s", "]");
     }
     put(",\"preview\":\"%s\"", s.tooBig ? "big" : "ok");
     put(",\"keep\":{\"on\":%s,\"state\":\"%s\",\"reason\":\"%s\"}", s.keepOn ? "true" : "false",
@@ -471,7 +471,7 @@ bool frameStatusJson(const FrameStatus &s, char *out, size_t cap)
         put(",\"run\":%lu", static_cast<unsigned long>(s.centreRun));
     if (c.hasOff)
         put(",\"off\":%.2f,\"pa\":%.1f,\"rot\":%.1f", c.off, c.pa, c.rot);
-    put("}");
+    put("%s", "}");
     put(",\"nudge\":{\"error\":\"%s\"}", s.nudgeError ? s.nudgeError : "");
     put(",\"shot\":{\"state\":\"%s\",\"file\":\"%s\"}}", s.shotState ? s.shotState : "idle", s.shotFile ? s.shotFile : "");
     return ok;

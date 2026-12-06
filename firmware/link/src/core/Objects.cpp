@@ -502,8 +502,12 @@ size_t Scan::json(char *out, size_t cap) const
     auto put  = [&](const char *fmt, auto... args) {
         if (at >= cap)
             return;
-        const int k = std::snprintf(out + at, cap - at, fmt, args...);
-        at          = k < 0 ? cap : at + static_cast<size_t>(k);
+        int k;
+        if constexpr (sizeof...(args) == 0)
+            k = std::snprintf(out + at, cap - at, "%s", fmt);  // plain text: no format string without arguments
+        else
+            k = std::snprintf(out + at, cap - at, fmt, args...);
+        at = k < 0 ? cap : at + static_cast<size_t>(k);
     };
     auto str = [&](const char *s, size_t n) {  // a JSON string: '"' and '\\' escaped, bytes outside ASCII text \u00XX
         put("\"");

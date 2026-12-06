@@ -167,8 +167,12 @@ size_t json(const Cone &c, RaDec centre, double r, bool ids, const ProperName *n
     auto put  = [&](const char *fmt, auto... args) {
         if (at >= cap)
             return;
-        const int k = std::snprintf(out + at, cap - at, fmt, args...);
-        at          = k < 0 ? cap : at + static_cast<size_t>(k);
+        int k;
+        if constexpr (sizeof...(args) == 0)
+            k = std::snprintf(out + at, cap - at, "%s", fmt);  // plain text: no format string without arguments
+        else
+            k = std::snprintf(out + at, cap - at, fmt, args...);
+        at = k < 0 ? cap : at + static_cast<size_t>(k);
     };
     put("{\"ok\":true,\"ra\":%.5f,\"dec\":%.5f,\"r\":%.3f,\"ids\":%s,\"count\":%d,\"stars\":[", centre.ra, centre.dec, r,
         ids ? "true" : "false", c.n);
