@@ -495,7 +495,7 @@ esp_err_t postDarks(httpd_req_t *req)
     // status ("pairs" 1, "pair" 0: starting) from this answer on, so even a run that fails at once reaches the page.
     if (!cam::ready())
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
-    if (!sd::mounted())
+    if (!sd::writable())
         return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
     if (!session::holdBegin())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");

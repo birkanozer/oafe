@@ -58,11 +58,12 @@ bool job(bool (*fn)(void *), void *ctx);
 // it and gives its result as job() does. Every post() needs its posted() before the next one or before ctx goes away.
 void post(bool (*fn)(void *), void *ctx);
 bool posted();
-// Any task: a card with a mounted FAT, no format running and a layout that is the Link's (core/SdCheck): every writer
-// and reader of the card asks this first. While the layout is unknown (layoutUnknown) the Link writes nothing.
-bool mounted();
+bool mounted();               // any task: a card with a mounted FAT and no format running (every reader asks this)
+// Any task: mounted() and a layout that is the Link's (core/SdCheck). Every writer of the card asks this first: while
+// the layout is unknown (layoutUnknown, until Format or Use anyway) the Link writes nothing; reading goes on.
+bool writable();
 bool layoutUnknown();          // any task: the card's layout is unknown, waiting for Format or Use anyway
-const char *cardError();       // any task: the refusal of a card route when !mounted(): "layout" (layoutUnknown) or "nocard"
+const char *cardError();       // a writer's refusal when !writable(): "layout" (layoutUnknown) or "nocard"
 const char *cardErrorJson();   // the same as {"ok":false,"error":"..."}
 bool formatting();             // any task: a format is queued or running
 uint32_t freeSpaceMB();        // any task: the cached free space (GET /api/sd freeMB), 0 = none or unknown

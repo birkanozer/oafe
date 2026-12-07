@@ -373,7 +373,7 @@ catapi::Gate gate(bool upload)
     const bool live = uploadLive();
     portEXIT_CRITICAL(&lock);
     catapi::Gate g{};
-    g.mounted  = sd::mounted();
+    g.mounted  = sd::writable();  // the start rules are for writes (builds, uploads)
     g.busy     = sd::formatting() || sd::captureActive() || solve::busy() || update::running() || building ||
              (upload && live);
     g.session  = session::busy();
@@ -532,8 +532,8 @@ const char *stopReason()
     // RAW init (hw/Mem refusal, core/MemBudget), so a loop must not start beside a build that keeps them.
     if (session::busy())
         return "session";
-    if (solve::busy() || robinfw::busy() || sd::formatting() || !sd::mounted())
-        return sd::mounted() ? "busy" : sd::cardError();
+    if (solve::busy() || robinfw::busy() || sd::formatting() || !sd::writable())
+        return sd::writable() ? "busy" : sd::cardError();
     if (netview::mountMoving())
         return "mount busy";
     return nullptr;
@@ -1533,7 +1533,7 @@ esp_err_t postCatalog(httpd_req_t *req)
             cancelReq = true;  // the task removes its temp files as it ends
         else
         {
-            if (sd::mounted())  // never wait behind a format in the httpd task; a stars build's finished files go too
+            if (sd::writable())  // never wait behind a format in the httpd task; a stars build's finished files go too
                 sd::job(wanted && buildKind == File::Objects ? dropObjPart : removeTemps, nullptr);
             setPhase(catapi::Phase::Idle);
         }
@@ -1588,7 +1588,7 @@ esp_err_t postUpload(httpd_req_t *req)
         return refuse(req, "offset");
     const bool start = pv == catapi::Piece::Start;
     // The full rules for the first piece only: a release check or a capture that starts mid-upload must not end it.
-    if (const char *e = start ? catapi::startVerdict(gate(false), false, total) : sd::mounted() ? nullptr : sd::cardError())
+    if (const char *e = start ? catapi::startVerdict(gate(false), false, total) : sd::writable() ? nullptr : sd::cardError())
         return refuse(req, e);
     auto *buf = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_INTERNAL));
     if (!buf)

@@ -318,7 +318,7 @@ uint16_t cardBoard()
 const char *loadCard(Image &img)
 {
     if (!sd::mounted())
-        return sd::cardError();
+        return "nocard";
     const uint16_t board = cardBoard();
     char text[2 * oafe::sig::kSigLen + 32] = {};
     size_t n = 0;
@@ -528,7 +528,7 @@ const char *install(Image &img, bool down)
         const std::string name = backupName(static_cast<uint64_t>(sntp::utcMs()), esp_random() % 1000000u);
         const std::string body = backupJson(&before, stampOf(static_cast<uint64_t>(sntp::utcMs())).c_str(), rowsBefore);
         const std::string path = std::string(kBackupDir) + "/" + name;
-        if (!sd::mounted() || !writeFile(path.c_str(), reinterpret_cast<const uint8_t *>(body.data()), body.size()))
+        if (!sd::writable() || !writeFile(path.c_str(), reinterpret_cast<const uint8_t *>(body.data()), body.size()))
             return "backup";
         Locked l;
         st.backup = path.substr(3);  // without "/sd"
@@ -848,7 +848,7 @@ esp_err_t upload(httpd_req_t *req)
         return refuse("400 Bad Request", "{\"ok\":false,\"error\":\"nosig\"}");
     if (req->content_len < oafe::kMinImage || req->content_len > kMaxImage)
         return refuse("400 Bad Request", "{\"ok\":false,\"error\":\"size\"}");
-    if (!sd::mounted())
+    if (!sd::writable())
         return refuse("409 Conflict", sd::cardErrorJson());
     if (!claim())
         return refuse("409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
@@ -1059,7 +1059,7 @@ const char *startJob(bool check, bool github, bool down, const char **status)
         return "offline";
     if (!check)
     {
-        if (!sd::mounted())
+        if (!sd::writable())
             return sd::cardError();
         if (!gQuiet || gCam || gFocus)
             return "mount busy";
@@ -1098,7 +1098,7 @@ const char *startRestore(const char *name)
     if (!validBackupName(name))
         return "invalid";
     if (!sd::mounted())
-        return sd::cardError();
+        return "nocard";
     {
         Locked l;
         if (!st.haveRobin)
@@ -1177,7 +1177,7 @@ const char *startAll(bool down, const char **status)
         return "custom";
     if (netview::read().staIp == 0)
         return "offline";
-    if (!sd::mounted())  // the Drive image goes through the card
+    if (!sd::writable())  // the Drive image goes through the card
         return sd::cardError();
     if (!netview::mountQuiet() || !gQuiet || gCam || gFocus)
         return "mount busy";

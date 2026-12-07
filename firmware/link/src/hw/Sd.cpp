@@ -42,9 +42,9 @@ constexpr const char *kMount = "/sd";
 constexpr size_t kMaxBody    = 64;  // {"confirm":"format"} is 20 bytes
 // Priority 1 on core 0: the loop (priority 1) runs on core 1 and never waits for it; httpd (5), lwIP and WiFi
 // preempt it. Mount, probe and format block on the card's DMA most of the time. 6 KB: FatFs keeps LFN buffers on the
-// stack here and esp_vfs_fat's mount/format call chain is deep; 8 KB since it also scans DCIM and writes captures (the
-// capture log line prints the stack left, to trim it from bench numbers).
-constexpr uint32_t kStack      = 10240;  // +2 KB for the folder check at mount (core/SdCheck: stat, readdir, rename)
+// stack here and esp_vfs_fat's mount/format call chain is deep; 8 KB since it also writes captures (the capture log
+// line prints the stack left, to trim it from bench numbers).
+constexpr uint32_t kStack      = 10240;  // +2 KB for the folder check at mount (core/SdCheck: stat, readdir, the scan)
 constexpr UBaseType_t kPrio    = tskIDLE_PRIORITY + 1;  // above IDLE0, which shared its time slices and halved card throughput
 constexpr BaseType_t kCore     = 0;
 
@@ -204,12 +204,12 @@ class CardFs : public sdcheck::Fs
 // At every mount, before the card is published as mounted (so no job, capture or file download can run yet): the
 // folder check and repair, its report in /OAFE/boot-check.txt and GET /api/sd, then the catalog's header. Never formats.
 // A card whose layout is unknown (core/SdCheck) gets nothing written: `layoutPending` until Format or Use anyway, and
-// mounted() is false meanwhile, so no writer reaches it.
-void checkCard()
+// writable() is false meanwhile, so no writer reaches it (readers do: mounted()).
+void checkCard(bool useAnyway = false)
 {
     CardFs fs;
     const uint32_t t0       = millis();
-    const sdcheck::Report r = sdcheck::check(fs, kMount);
+    const sdcheck::Report r = sdcheck::check(fs, kMount, useAnyway);
     if (!r.unknown)
     {
         const std::string text = sdcheck::reportText(r, kBridgeVersion);
@@ -221,8 +221,9 @@ void checkCard()
     }
     char json[sizeof(checkJson)];
     if (!sdcheck::reportJson(r, json, sizeof(json)))
-        std::snprintf(json, sizeof(json), "{\"state\":\"%s\",\"unstacked\":%d,\"errors\":%d,\"strangers\":%d}",
-                      r.unknown ? "unknown" : r.errors ? "errors" : "repaired", r.unstacked, r.errors, r.strangers);
+        std::snprintf(json, sizeof(json), "{\"state\":\"%s\",%s\"unstacked\":%d,\"errors\":%d,\"strangers\":%d}",
+                      r.unknown ? "unknown" : r.errors ? "errors" : "repaired",
+                      r.markerFailed ? "\"error\":\"marker\"," : "", r.unstacked, r.errors, r.strangers);
     portENTER_CRITICAL(&lock);
     std::memcpy(checkJson, json, sizeof(checkJson));
     layoutPending = r.unknown;
@@ -232,8 +233,7 @@ void checkCard()
                  r.created, r.removed, r.unstacked, r.errors, r.unknown ? "UNKNOWN, nothing written" : "ok", r.strangers,
                  r.marked ? ", marker written" : "", static_cast<unsigned long>(millis() - t0),
                  static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
-    if (!r.unknown)
-        catalog::onMount();
+    catalog::onMount();  // reads only: the catalogs serve solves and the search on an unknown card too
 }
 
 void forgetCard()
@@ -264,15 +264,13 @@ void publish(bool present, uint32_t freeMb, const char *error, uint32_t nextSeq 
     portEXIT_CRITICAL(&lock);
 }
 
-// The number after the highest S nnnn in NODATE's RAWS, STACKED (a JPEG named as its run, an old shot's alone),
-// DARKRUNS, SHOTS and SESSIONS (what the folder check left for the next mount) (1 when there is none). After the folder
-// check, which moves an old card's numbered sessions and captures there.
+// The number after the highest S nnnn in NODATE's RAWS, STACKED (a JPEG named as its run, kept when its folder went),
+// DARKRUNS and SHOTS (1 when there is none).
 uint32_t scanNextSession()
 {
     uint32_t max = 0;
     for (const char *dir : {"/sd/OAFE/NIGHTS/NODATE/RAWS", "/sd/OAFE/NIGHTS/NODATE/STACKED",
-                            "/sd/OAFE/NIGHTS/NODATE/DARKRUNS", "/sd/OAFE/NIGHTS/NODATE/SHOTS",
-                            "/sd/OAFE/NIGHTS/NODATE/SESSIONS"})
+                            "/sd/OAFE/NIGHTS/NODATE/DARKRUNS", "/sd/OAFE/NIGHTS/NODATE/SHOTS"})
     {
         DIR *d = opendir(dir);
         if (d == nullptr)
@@ -515,11 +513,9 @@ void format()
 // temp files, the catalog's header); the unknown entries stay as they are and are never listed.
 void useAnyway()
 {
-    CardFs fs;
-    const bool ok = card != nullptr && sdcheck::useAnyway(fs, kMount);
-    blog::printf("sd: use anyway: %s\n", ok ? "marker written" : "FAILED");
-    if (ok)
-        checkCard();
+    blog::printf("sd: use anyway\n");
+    if (card != nullptr)
+        checkCard(true);  // a marker that cannot be written: still unknown, "error":"marker" in GET /api/sd
     portENTER_CRITICAL(&lock);
     layoutQueued = false;
     portEXIT_CRITICAL(&lock);
@@ -811,9 +807,17 @@ bool writeShot(bool (*write)(FILE *f, void *ctx), void *ctx, const char *exposur
 bool mounted()
 {
     portENTER_CRITICAL(&lock);
-    const bool m = shared.present && shared.error == nullptr && !shared.busy && !layoutPending;
+    const bool m = shared.present && shared.error == nullptr && !shared.busy;
     portEXIT_CRITICAL(&lock);
     return m;
+}
+
+bool writable()
+{
+    portENTER_CRITICAL(&lock);
+    const bool w = shared.present && shared.error == nullptr && !shared.busy && !layoutPending;
+    portEXIT_CRITICAL(&lock);
+    return w;
 }
 
 bool layoutUnknown()

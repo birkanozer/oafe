@@ -2108,7 +2108,7 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
         return StartResult::Busy;
     if (!cam::ready())
         return StartResult::NoCam;
-    if (!sd::mounted())
+    if (!sd::writable())
         return StartResult::NoCard;
     if (!sessionFitsCard(q.count, kFrameFileBytes, kStackFileBytes, sd::freeSpaceMB()))
         return StartResult::Space;
@@ -2291,7 +2291,7 @@ esp_err_t postStack(httpd_req_t *req)
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
     if (busy() || sd::captureActive() || sd::formatting() || catalog::uploading() || files::deleting())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
-    if (!sd::mounted())
+    if (!sd::writable())
         return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
     if (mem::refusal("re-stack", memNeedStack(true), true))
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");

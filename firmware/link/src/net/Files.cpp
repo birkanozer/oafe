@@ -162,12 +162,13 @@ bool queryValue(const char *query, const char *key, char *out, size_t cap)
     return true;
 }
 
-// The checks every route shares, in the httpd task: the card is there and nobody writes to `path`.
-esp_err_t refuse(httpd_req_t *req, const char *path, bool &refused)
+// The checks every route shares, in the httpd task: the card is there (`write`, a delete: and its layout is the Link's,
+// sd::writable) and nobody writes to `path`.
+esp_err_t refuse(httpd_req_t *req, const char *path, bool &refused, bool write = false)
 {
     refused = true;
-    if (!sd::mounted())
-        return reply(req, "503 Service Unavailable", sd::cardError());
+    if (write ? !sd::writable() : !sd::mounted())
+        return reply(req, "503 Service Unavailable", write ? sd::cardError() : "nocard");
     if (writtenNow(path))
         return reply(req, "409 Conflict", "writing");
     refused = false;
@@ -1258,7 +1259,7 @@ esp_err_t postFiles(httpd_req_t *req)
         w.kind = Kind::Delete;
     }
     bool refused = false;
-    const esp_err_t e = refuse(req, w.path, refused);
+    const esp_err_t e = refuse(req, w.path, refused, true);
     return refused ? e : submit(req, w);
 }
 }  // namespace bridge::files
