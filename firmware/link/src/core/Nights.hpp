@@ -4,9 +4,11 @@
 #include <cstdint>
 
 // The card's nights tree (v0.21) and its names:
-//   /OAFE/NIGHTS/<night>/SHOTS/<head>_<TARGET|SHOT>.<jpg|fits>  + shots.txt
-//   /OAFE/NIGHTS/<night>/SESSIONS/<base>/   <base>_001.fits.., <base>.fits (stack), <base>.jpg (stack), <base>.txt
-//   /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   the same, target DARK
+//   /OAFE/NIGHTS/<night>/STACKED/<base>.jpg  the stacked JPEGs only
+//   /OAFE/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits.., <base>.fits (stack), <base>.txt: the folder is named as
+//                                           its JPEG (stackJpg)
+//   /OAFE/NIGHTS/<night>/SHOTS/<head>_<TARGET|SHOT>.<jpg|fits>  + shots.txt: shots, until they become sessions
+//   /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   <base>_001.fits.., <base>.fits, <base>.jpg (its stack preview), <base>.txt
 //   /OAFE/DARKS/<exp>s_x<gain>.fits (+ .txt)                                  master darks (core/Session darkName)
 // <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>: the target NT with none (a user target NT is refused:
 // targetOk), the exposure auto<exp>s for an Auto session (its metered one), the full UTC start. With no clock the
@@ -16,8 +18,8 @@
 // stack.jpg, stack.fits and session.txt in it (a folder keeps the form it was made in: runFile).
 // Every time in a name is UTC. A night is the local date of the evening: it starts at 10:00 local solar time
 // (cfg::kNightSwitchBeforeNoonH before the site's solar noon, from the longitude the Drive stores: nightOf); with no
-// site known, noon UTC. The old <head> is the start's HHMMSS: those names were all filed noon to noon UTC (the old
-// card move still is), which is how runDate and orderKey read them; every new name carries its full UTC time.
+// site known, noon UTC. The old <head> is the start's HHMMSS: those names were all filed noon to noon UTC, which is how
+// runDate and orderKey read them; every new name carries its full UTC time.
 namespace bridge::nights
 {
 constexpr uint32_t kClockFrom = 1577836800;  // 2020-01-01T00:00:00Z: any earlier time is a clock that was never set
@@ -79,21 +81,18 @@ bool targetOk(const char *t);
 enum class Group : uint8_t
 {
     Shots,
-    Sessions,
+    Sessions,  // the RAWS folders (the Images page shows each with its STACKED JPEG)
     DarkRuns,
-    Darks,  // not a night folder: /OAFE/DARKS (the listing's master darks)
+    Darks,    // not a night folder: /OAFE/DARKS (the listing's master darks)
+    Stacked,  // the STACKED JPEGs
 };
-const char *groupFolder(Group g);  // "SHOTS", "SESSIONS", "DARKRUNS", "DARKS"
+const char *groupFolder(Group g);  // "SHOTS", "RAWS", "DARKRUNS", "DARKS", "STACKED"
 
 // A run folder's name, the <base>: "<TARGET>_<exp>s_x<gain>_n<count>_<head>" (no target: NT; a dark run's target is
 // always DARK; `autoExp`: "auto<exp>s", the exposure the Auto metering locked). The exposure as core/Session
 // sessionExpText writes it ("0.5", "20", "12.345": FAT allows the dot).
 bool runLeaf(const Stamp &st, bool dark, const char *target, bool autoExp, double exp, int gain, int count, char *out,
              size_t cap);
-// The same in the form before v0.21.1, "<HHMMSS|S nnnn>[_<TARGET>]_<exp>s_x<gain>_n<count>": only core/SdCheck's move
-// of an old card makes these (the files in such a folder keep their old names).
-bool legacyRunLeaf(const Stamp &st, bool dark, const char *target, double exp, int gain, int count, char *out,
-                   size_t cap);
 
 // A file inside a run folder, named by the folder's name (`leaf`) and what it is.
 enum class RunFile : uint8_t
@@ -109,14 +108,18 @@ enum class RunFile : uint8_t
 bool runFile(RunFile f, const char *leaf, int k, char *out, size_t cap);
 // Whether a folder name is in the old form (or not ours): its files have the old names.
 bool legacyLeaf(const char *leaf);
-// "OAFE/NIGHTS/<night>/<SESSIONS|DARKRUNS>/<leaf>" (card-relative).
+// "OAFE/NIGHTS/<night>/<RAWS|DARKRUNS>/<leaf>" (card-relative).
 bool runDir(const char *night, Group g, const char *leaf, char *out, size_t cap);
+// A run's stacked JPEG, card-relative, from its folder `dir` (as runDir makes it, any root before "OAFE/" kept):
+// "OAFE/NIGHTS/<night>/STACKED/<leaf>.jpg" for a RAWS folder, "<dir>/<runFile StackJpg>" for a dark run (its JPEG
+// stays in its folder) or any other folder. False when it does not fit `cap`.
+bool stackJpg(const char *dir, char *out, size_t cap);
 // A shot: "<head>_<TARGET>.<ext>", "..._SHOT.<ext>" with no target; the head is the full UTC time (a shot filed by
 // the local night must carry its date) or S nnnn. Shots before v0.21.1 have the short HHMMSS head.
 bool shotName(const Stamp &st, const char *target, const char *ext, char *out, size_t cap);
 
-// A run folder name read back, new or old form (also with a migration's "-<n>" clash suffix at its end); false, out
-// cleared, for another name. The new form is told by its end (a 14-digit UTC time or S nnnn), the old one by its
+// A run folder name read back, new or old form (also with a "-<n>" clash suffix at its end, as older Links wrote);
+// false, out cleared, for another name. The new form is told by its end (a 14-digit UTC time or S nnnn), the old one by its
 // start, so a target such as 213000 or S0007 is no trouble.
 struct Leaf
 {
@@ -143,7 +146,7 @@ bool nightOk(const char *s, size_t n);  // "YYYY-MM-DD" (a real date) or "NODATE
 // UTC: before noon, the next day). False and "" for NODATE or another head.
 bool runDate(const char *night, const char *head, char *out, size_t cap);
 
-// "OAFE/NIGHTS/<night>/<SESSIONS|DARKRUNS>/<leaf>" split (leaf: one path part, core/Files nameOk rules); false for any
+// "OAFE/NIGHTS/<night>/<RAWS|DARKRUNS>/<leaf>" split (leaf: one path part, core/Files nameOk rules); false for any
 // other path.
 struct RunDir
 {

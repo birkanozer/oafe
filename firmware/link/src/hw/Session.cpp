@@ -373,9 +373,12 @@ bool fileSize(const char *path, long &size)
 // "<dir>/<file>" with root "". `out` is empty when it does not fit (never: kRunPathMax) or k is not 1..999.
 bool runPath(const char *root, nights::RunFile f, const char *dir, const char *id, int k, char *out, size_t cap)
 {
-    char name[nights::kLeafMax + 16];
-    const bool ok = nights::runFile(f, id, k, name, sizeof(name));
-    const int n   = ok ? std::snprintf(out, cap, "%s%s/%s", root, dir, name) : 0;
+    char name[nights::kLeafMax + 16], jpg[kRunPathMax];
+    int n = 0;
+    if (f == nights::RunFile::StackJpg)  // a RAWS run's JPEG goes to its night's STACKED (nights stackJpg)
+        n = nights::stackJpg(dir, jpg, sizeof(jpg)) ? std::snprintf(out, cap, "%s%s", root, jpg) : 0;
+    else if (nights::runFile(f, id, k, name, sizeof(name)))
+        n = std::snprintf(out, cap, "%s%s/%s", root, dir, name);
     if (n > 0 && static_cast<size_t>(n) < cap)
         return true;
     if (cap)
@@ -778,6 +781,14 @@ bool outOpenJob(void *p)
 {
     auto *o = static_cast<OutFile *>(p);
     o->f    = std::fopen(o->path, "wb");
+    if (!o->f)  // the night's STACKED folder (a stacked JPEG) is made on its first JPEG
+    {
+        char dir[kRunPathMax];
+        const char *slash = std::strrchr(o->path, '/');
+        std::snprintf(dir, sizeof(dir), "%.*s", slash ? static_cast<int>(slash - o->path) : 0, o->path);
+        mkdir(dir, 0775);
+        o->f = std::fopen(o->path, "wb");
+    }
     return o->f != nullptr;
 }
 struct OutWrite
@@ -2097,7 +2108,7 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
         return StartResult::Busy;
     if (!cam::ready())
         return StartResult::NoCam;
-    if (!sd::mounted())
+    if (!sd::writable())
         return StartResult::NoCard;
     if (!sessionFitsCard(q.count, kFrameFileBytes, kStackFileBytes, sd::freeSpaceMB()))
         return StartResult::Space;
@@ -2254,7 +2265,7 @@ esp_err_t postSession(httpd_req_t *req)
     case StartResult::NoCam:
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
     case StartResult::NoCard:
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+        return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
     case StartResult::Space:
         return http::sendJson(req, "507 Insufficient Storage", "{\"ok\":false,\"error\":\"space\"}");
     case StartResult::LowMem:
@@ -2280,8 +2291,8 @@ esp_err_t postStack(httpd_req_t *req)
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
     if (busy() || sd::captureActive() || sd::formatting() || catalog::uploading() || files::deleting())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
-    if (!sd::mounted())
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+    if (!sd::writable())
+        return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
     if (mem::refusal("re-stack", memNeedStack(true), true))
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
     StackJob sj{};

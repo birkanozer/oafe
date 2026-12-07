@@ -393,31 +393,41 @@ share (below):
   may take a while on a big card. FatFs here has no exFAT, so a new card over 32 GB shows `"error":"unformatted"`
   (after 3 failed mounts in a row) until it is formatted.
   - *Folder check at every mount* (boot, card inserted, after a format; `core/SdCheck`, the SD task before the card is
-    published as mounted, so nothing else touches it yet). Expected tree `/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`,
-    `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`: a missing folder is made; a file where a folder belongs is renamed
-    `<name>.bad-<n>` and the folder made; leftover `*.part` files (the catalog's) in those folders are removed (at mount
-    no writer can hold one, and the Link has no clock to compare dates); a catalog swap cut by a power loss is finished
-    or undone (`stars.bin.old`); a run folder in a night's `SESSIONS` or `DARKRUNS` without its stack JPEG or FITS (`<name>.jpg`/`<name>.fits`, old form `stack.jpg`/`stack.fits`)
-    is listed, never removed. A card from before v0.21 is moved into the nights tree (below) by FAT renames, folders
-    whole: `/DCIM/OAE_nnnn.jpg` to the night's `SHOTS` (the file date, else `NODATE` with the capture number), each
-    `/OAFE/RAW/<id>` to `SESSIONS` (target `DARK`: `DARKRUNS`) of the night its dated id names (else the folder date,
-    else `NODATE` with the old S number; the gain from the old session.txt), its `/OAFE/STACK/<id>_stack.*` into the run
-    folder first as `stack.jpg`/`stack.fits`, `/OAFE/DARK/<exp>s_g<gain>_dark.fits` to `/OAFE/DARKS/<exp>s_x<gain>.fits`.
-    Frames keep their old names (a re-stack finds them); a clash gets `-<n>`; what is left in the old folders is the
-    to-do list after a power cut; unknown entries stay and are counted (`left`); empty old folders stay. No FITS is read.
-    Nothing is ever deleted. The result goes to `/OAFE/boot-check.txt` and into `GET /api/sd` as
-    `"check":{"state":"ok|repaired|errors","created","renamed","removed","restored","unstacked","moved","left","errors",
-    "sessions":[...]}`. A card that answers but does not mount is never formatted on its own: `"check":{"state":
-    "unreadable"}` and the page offers the Format (with its confirm).
+    published as mounted, so nothing else touches it yet). First the layout: a card with the marker `/OAFE/LAYOUT` is
+    the Link's; without it, everything under `/OAFE` is scanned and only what the Link makes may be there
+    (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/, SHOTS/*.jpg|*.fits|shots.txt}`,
+    `DARKS/*.fits|*.txt`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `boot-check.txt`, `*.part`; run folders' own files
+    are not looked into; nothing outside `/OAFE` is looked at). Anything else (an older layout's `SESSIONS`, `RAW`,
+    `STACK`, `DARK`, another tool's files), or a folder that cannot be read, makes the layout unknown (the scan stops
+    after more than 8 such entries): nothing is written, not even the folders or `boot-check.txt`; `sd::writable()`
+    stays false, so every writer (sessions, re-stack, captures, darks, catalog builds and uploads, Drive update
+    downloads and backups, deletes) refuses with `"layout"`, while reads go on (`sd::mounted()`: solves, catalogs,
+    lists, downloads, backups, the Drive image). The phone offers Format (the format below) or Use anyway
+    (`POST /api/sd/layout {"confirm":"use"}` -> 202: the marker first, then the check as the Link's card; a marker that
+    cannot be written leaves it unknown with `"error":"marker"`; 400 invalid, 403 origin, 409 busy | notpending, 503
+    nocard). The unknown entries stay untouched and are never listed. An empty card (a fresh format) or one holding only
+    the Link's files gets the marker at once (a failed write: `"error":"marker"` too). No
+    migration of older layouts: nothing is renamed or moved at mount (decision 2026-12-07). Then the expected tree
+    `/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`, `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`: a missing folder is
+    made (a file in its way is an error, left as it is); leftover `*.part` files (the catalog's) in `CATALOG`, `DARKS`, `FIRMWARE`, `BACKUP` (never `/OAFE` itself) are
+    removed (at mount no writer can hold one, and the Link has no clock to compare dates); a catalog swap cut by a
+    power loss is finished or undone (`stars.bin.old`); a run folder in a night's `RAWS` or `DARKRUNS` without its stack
+    JPEG (`STACKED/<name>.jpg`; a dark run's in its folder) or FITS (`<name>.fits`, old form `stack.jpg`/`stack.fits`)
+    is listed, never removed. Nothing is ever deleted. The result goes to `/OAFE/boot-check.txt` and into
+    `GET /api/sd` as `"check":{"state":"unknown|errors|repaired|ok","created","removed","restored","unstacked",
+    "errors","strangers","sessions":[...],"foreign":[...]}` (`foreign`: the first unknown entries). A card that answers
+    but does not mount is never formatted on its own: `"check":{"state":"unreadable"}` and the page offers the Format
+    (with its confirm).
   - *The nights tree* (`core/Nights`; v0.21). Every name is UTC; the night is the local date of the evening, from
     10:00 local solar time (`nightOf`: the date of `utc + lon/15 h - (12 h - cfg::kNightSwitchBeforeNoonH)`, the
     longitude the Link reads from the Drive with `:Gg#` at boot and after a client's `:Sg`), noon to noon UTC with no
     site; a run's night is decided at its start (the site goes into its request). The clock: the phone's `time` in the POST, else the Link's SNTP clock, else none: `NODATE` and `S<nnnn>` heads
-    from one counter (scanned at mount over NODATE's three folders). `x` is the gain, `n` the count.
+    from one counter (scanned at mount over NODATE's RAWS, STACKED, DARKRUNS and SHOTS). `x` is the gain, `n` the count.
     ```
-    /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/SHOTS/<yyyymmddhhmmss|Snnnn>_<TARGET|SHOT>.jpg|fits + shots.txt (one line a shot)
-    /OAFE/NIGHTS/<night>/SESSIONS/<base>/   <base>_001.fits ..., <base>.fits, <base>.jpg, <base>.txt
-    /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   the same (preview JPEG, no stack FITS: the master is in DARKS)
+    /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/STACKED/<base>.jpg                     the stacked JPEGs (nights stackJpg)
+    /OAFE/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits ..., <base>.fits, <base>.txt (named as its JPEG)
+    /OAFE/NIGHTS/<night>/SHOTS/<yyyymmddhhmmss|Snnnn>_<TARGET|SHOT>.jpg|fits + shots.txt (shots, until they become sessions)
+    /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   the same with <base>.jpg in it (preview, no stack FITS: the master is in DARKS)
     /OAFE/DARKS/<exp>s_x<gain>.fits + .txt                                    master darks, shared by every night
     <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>   (core/Session sessionId; NT, auto<exp>s, DARK; S<nnnn> with no clock)
     ```
@@ -425,8 +435,8 @@ share (below):
     requested one (`0.5`, `20`; an Auto session's the locked one, `auto50s`, so its folder is made at the lock). Folders
     made before the base names (`<HHMMSS|Snnnn>[_<TARGET>]_<exp>s_x<gain>_n<count>` with `0001.fits`, `stack.jpg`,
     `stack.fits`, `session.txt`) are read as they are: `core/Nights` `parseLeaf` takes both forms by the end of the name,
-    `runFile` names a folder's files by its form (the writers and every reader use it), and the old-card move
-    (`SdCheck`) still makes the old form, filed noon to noon UTC (an HHMMSS head is dated that way). Inside a night runs
+    `runFile` names a folder's files by its form (the writers and every reader use it); old names were
+    filed noon to noon UTC (an HHMMSS head is dated that way). Inside a night runs
     and shots sort newest first (a new name by its UTC time, an old one by the time since noon UTC); NODATE sorts above
     every date. The session text starts with key=value
     lines (`mode=custom|preset|auto`, `type`, `target`, `exposure`, `exposure_set`, the Auto probe and lock, `gain`,
@@ -582,7 +592,7 @@ share (below):
     Mount STOP does not stop imaging (it stops or pauses guiding). The guide loop and the Frame loop count as a session
     here (409 busy).
   - Files (the nights tree above): the id is the run folder's name, the `<base>` above, in its
-    night's `SESSIONS` (dark runs `DARKRUNS`). `<base>_001.fits ...` (BITPIX 16,
+    night's `RAWS` (dark runs `DARKRUNS`), its JPEG in the night's `STACKED`. `<base>_001.fits ...` (BITPIX 16,
     BZERO 32768, ADU << 8, BAYERPAT BGGR, EXPTIME, GAIN, DATE-OBS per frame when the phone sent a time, OBJECT),
     `<base>.txt` (the key=value head, then settings, registers, timing, per frame: time, mean (the scene's light level), median,
     sd, min, max, zero and clipped counts, hot pixels (median + 20 ADU or more), stars, shift; then the stack's
@@ -621,7 +631,7 @@ share (below):
     and is not white-balanced by the Link (no sensor registers written for it).
 - **Card files (`/api/cam/file`, `/api/files`, `/api/images`; `net/Files`, rules in `core/Files`).**
   The phone's Images page, the Camera page's Last stack links and Settings > SD card's folder list reach the card's
-  `OAFE/NIGHTS` (the nights, their `SHOTS`, `SESSIONS`, `DARKRUNS` and one level of run folders; NIGHTS and a night
+  `OAFE/NIGHTS` (the nights, their `STACKED`, `RAWS`, `SHOTS`, `DARKRUNS` and one level of run folders; NIGHTS and a night
   folder hold no reachable files), `OAFE/DARKS`, `OAFE/BACKUP` and `OAFE/FIRMWARE`, nothing else: card-relative paths of
   `[A-Za-z0-9._-]` parts (1..96 chars, no leading or trailing dot, no `..`), checked after %-decoding. One worker task
   (the old `camfile` task; now a 6 KB stack in PSRAM, as it never writes flash or NVS, logging its low-water mark)
@@ -654,7 +664,7 @@ share (below):
     task, no card access) `{"busy","deleting","last":"ok|failed|"}` for the page to wait on. A delete starts only when the worker is idle, so it never
     races a download (FatFs file locking is off).
   - Refusals: 409 `writing` for a folder being written (compared with ASCII case folded, as FAT does; the running
-    run's folder, `OAFE/DARKS` while it stacks, the night's `SHOTS` during a capture, `OAFE/FIRMWARE` and `OAFE/BACKUP`
+    run's folder and its `STACKED` JPEG, `OAFE/DARKS` while it stacks, the night's `SHOTS` during a capture, `OAFE/FIRMWARE` and `OAFE/BACKUP`
     during a controller update, everything during a format; a night stays listable; a guide loop writes nothing;
     `/api/images` refuses by the folder it lists), 503 `nocard`, 400 `path`, 404 `gone`, 403
     `origin` for a delete from another page.

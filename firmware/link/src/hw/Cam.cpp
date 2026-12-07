@@ -768,7 +768,7 @@ esp_err_t postCapture(httpd_req_t *req)
     case CaptureVerdict::Full:
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"full\"}");
     case CaptureVerdict::NoCard:
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+        return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
     case CaptureVerdict::Start:
         break;
     }

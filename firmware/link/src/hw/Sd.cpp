@@ -14,6 +14,7 @@
 
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -41,9 +42,9 @@ constexpr const char *kMount = "/sd";
 constexpr size_t kMaxBody    = 64;  // {"confirm":"format"} is 20 bytes
 // Priority 1 on core 0: the loop (priority 1) runs on core 1 and never waits for it; httpd (5), lwIP and WiFi
 // preempt it. Mount, probe and format block on the card's DMA most of the time. 6 KB: FatFs keeps LFN buffers on the
-// stack here and esp_vfs_fat's mount/format call chain is deep; 8 KB since it also scans DCIM and writes captures (the
-// capture log line prints the stack left, to trim it from bench numbers).
-constexpr uint32_t kStack      = 10240;  // +2 KB for the folder check at mount (core/SdCheck: stat, readdir, rename)
+// stack here and esp_vfs_fat's mount/format call chain is deep; 8 KB since it also writes captures (the capture log
+// line prints the stack left, to trim it from bench numbers).
+constexpr uint32_t kStack      = 10240;  // +2 KB for the folder check at mount (core/SdCheck: stat, readdir, the scan)
 constexpr UBaseType_t kPrio    = tskIDLE_PRIORITY + 1;  // above IDLE0, which shared its time slices and halved card throughput
 constexpr BaseType_t kCore     = 0;
 
@@ -51,7 +52,9 @@ constexpr BaseType_t kCore     = 0;
 // only the SD task clears it, after the format's result is in `shared`.
 portMUX_TYPE lock    = portMUX_INITIALIZER_UNLOCKED;
 SdStatus shared{};          // what GET /api/sd answers
-char checkJson[640] = "";   // the last mount's folder check (core/SdCheck reportJson), "" = none for this card
+char checkJson[1024] = "";  // the last mount's folder check (core/SdCheck reportJson), "" = none for this card
+bool layoutPending   = false;  // the card's layout is unknown: nothing written until Format or Use anyway
+bool layoutQueued    = false;  // Use anyway asked (the SD task writes the marker and checks the card again)
 bool formatQueued    = false;
 TaskHandle_t task    = nullptr;
 // Camera captures. Only the httpd task reserves (one handler at a time); the camera task hands the frame over (capBuf)
@@ -183,58 +186,61 @@ class CardFs : public sdcheck::Fs
         if (d == nullptr)
             return false;
         while (const dirent *e = readdir(d))
-            out.push_back({e->d_name, e->d_type == DT_DIR});
+            if (std::strcmp(e->d_name, ".") != 0 && std::strcmp(e->d_name, "..") != 0)
+                out.push_back({e->d_name, e->d_type == DT_DIR});
         closedir(d);
         return true;
     }
-    uint32_t mtime(const std::string &path) override
+    bool writeFile(const std::string &path, const char *text) override
     {
-        struct stat sb {};
-        return stat(path.c_str(), &sb) == 0 && sb.st_mtime > 0 ? static_cast<uint32_t>(sb.st_mtime) : 0;
-    }
-    size_t readHead(const std::string &path, char *buf, size_t cap) override
-    {
-        FILE *f = std::fopen(path.c_str(), "rb");
+        FILE *f = std::fopen(path.c_str(), "wb");
         if (!f)
-            return 0;
-        const size_t n = std::fread(buf, 1, cap, f);
-        std::fclose(f);
-        return n;
+            return false;
+        const bool ok = std::fputs(text, f) >= 0;
+        return std::fclose(f) == 0 && ok;
     }
 };
 
 // At every mount, before the card is published as mounted (so no job, capture or file download can run yet): the
 // folder check and repair, its report in /OAFE/boot-check.txt and GET /api/sd, then the catalog's header. Never formats.
-void checkCard()
+// A card whose layout is unknown (core/SdCheck) gets nothing written: `layoutPending` until Format or Use anyway, and
+// writable() is false meanwhile, so no writer reaches it (readers do: mounted()).
+void checkCard(bool useAnyway = false)
 {
     CardFs fs;
     const uint32_t t0       = millis();
-    const sdcheck::Report r = sdcheck::check(fs, kMount);
-    const std::string text  = sdcheck::reportText(r, kBridgeVersion);
-    FILE *f                 = std::fopen("/sd/OAFE/boot-check.txt", "w");
-    if (f)
+    const sdcheck::Report r = sdcheck::check(fs, kMount, useAnyway);
+    if (!r.unknown)
     {
-        std::fwrite(text.data(), 1, text.size(), f);
-        std::fclose(f);
+        const std::string text = sdcheck::reportText(r, kBridgeVersion);
+        if (FILE *f = std::fopen("/sd/OAFE/boot-check.txt", "w"))
+        {
+            std::fwrite(text.data(), 1, text.size(), f);
+            std::fclose(f);
+        }
     }
     char json[sizeof(checkJson)];
     if (!sdcheck::reportJson(r, json, sizeof(json)))
-        std::snprintf(json, sizeof(json), "{\"state\":\"%s\",\"unstacked\":%d,\"errors\":%d}",
-                      r.errors ? "errors" : "repaired", r.unstacked, r.errors);
+        std::snprintf(json, sizeof(json), "{\"state\":\"%s\",%s\"unstacked\":%d,\"errors\":%d,\"strangers\":%d}",
+                      r.unknown ? "unknown" : r.errors ? "errors" : "repaired",
+                      r.markerFailed ? "\"error\":\"marker\"," : "", r.unstacked, r.errors, r.strangers);
     portENTER_CRITICAL(&lock);
     std::memcpy(checkJson, json, sizeof(checkJson));
+    layoutPending = r.unknown;
     portEXIT_CRITICAL(&lock);
-    blog::printf("sd: check: %d created, %d moved aside, %d temp removed, %d moved to the nights tree (%d left), %d "
-                 "unstacked, %d errors (%lu ms, sd stack left %u)\n",
-                 r.created, r.renamed, r.removed, r.moved, r.left, r.unstacked, r.errors,
-                 static_cast<unsigned long>(millis() - t0), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
-    catalog::onMount();
+    blog::printf("sd: check: %d created, %d temp removed, %d unstacked, %d errors, layout %s (%d not the Link's)%s "
+                 "(%lu ms, sd stack left %u)\n",
+                 r.created, r.removed, r.unstacked, r.errors, r.unknown ? "UNKNOWN, nothing written" : "ok", r.strangers,
+                 r.marked ? ", marker written" : "", static_cast<unsigned long>(millis() - t0),
+                 static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+    catalog::onMount();  // reads only: the catalogs serve solves and the search on an unknown card too
 }
 
 void forgetCard()
 {
     portENTER_CRITICAL(&lock);
-    checkJson[0] = '\0';
+    checkJson[0]  = '\0';
+    layoutPending = false;
     portEXIT_CRITICAL(&lock);
     catalog::onUnmount();
 }
@@ -258,20 +264,25 @@ void publish(bool present, uint32_t freeMb, const char *error, uint32_t nextSeq 
     portEXIT_CRITICAL(&lock);
 }
 
-// The number after the highest S nnnn_... in NODATE's SESSIONS, DARKRUNS and SHOTS (1 when there is none). After the
-// folder check, which moves an old card's numbered sessions and captures there.
+// The number after the highest S nnnn in NODATE's RAWS, STACKED (a JPEG named as its run, kept when its folder went),
+// DARKRUNS and SHOTS (1 when there is none).
 uint32_t scanNextSession()
 {
     uint32_t max = 0;
-    for (const char *dir : {"/sd/OAFE/NIGHTS/NODATE/SESSIONS", "/sd/OAFE/NIGHTS/NODATE/DARKRUNS",
-                            "/sd/OAFE/NIGHTS/NODATE/SHOTS"})
+    for (const char *dir : {"/sd/OAFE/NIGHTS/NODATE/RAWS", "/sd/OAFE/NIGHTS/NODATE/STACKED",
+                            "/sd/OAFE/NIGHTS/NODATE/DARKRUNS", "/sd/OAFE/NIGHTS/NODATE/SHOTS"})
     {
         DIR *d = opendir(dir);
         if (d == nullptr)
             continue;
         while (const dirent *e = readdir(d))
         {
-            const uint32_t i = sessionSeqOf(e->d_name);
+            char name[sizeof(e->d_name)];
+            std::snprintf(name, sizeof(name), "%s", e->d_name);
+            const size_t n = std::strlen(name);
+            if (n > 4 && std::strcmp(name + n - 4, ".jpg") == 0)
+                name[n - 4] = '\0';  // a STACKED JPEG's run name
+            const uint32_t i = sessionSeqOf(name);
             max              = i > max ? i : max;
         }
         closedir(d);
@@ -498,6 +509,18 @@ void format()
     portEXIT_CRITICAL(&lock);
 }
 
+// Use anyway (POST /api/sd/layout): the marker, then the folder check again, now as the Link's card (its folders made,
+// temp files, the catalog's header); the unknown entries stay as they are and are never listed.
+void useAnyway()
+{
+    blog::printf("sd: use anyway\n");
+    if (card != nullptr)
+        checkCard(true);  // a marker that cannot be written: still unknown, "error":"marker" in GET /api/sd
+    portENTER_CRITICAL(&lock);
+    layoutQueued = false;
+    portEXIT_CRITICAL(&lock);
+}
+
 void run(void *)
 {
     for (;;)
@@ -527,7 +550,12 @@ void run(void *)
             continue;  // more jobs usually follow at once
         }
         // Never both: a format is refused while a capture is reserved, a capture while a format is queued.
-        if (doFormat)
+        portENTER_CRITICAL(&lock);
+        const bool doLayout = layoutQueued && !doFormat;
+        portEXIT_CRITICAL(&lock);
+        if (doLayout)
+            useAnyway();
+        else if (doFormat)
             format();
         else if (doWrite)
             writeCapture();
@@ -557,7 +585,8 @@ CaptureVerdict reserveCapture(char *file, size_t cap, uint32_t phoneUtc, const c
     char tgt[sizeof(capTarget)];  // formatted here: no snprintf with interrupts off
     std::snprintf(tgt, sizeof(tgt), "%s", target ? target : "");
     portENTER_CRITICAL(&lock);
-    const CaptureVerdict v = sdCaptureVerdict(shared.present, shared.present && shared.error == nullptr, shared.busy,
+    const CaptureVerdict v = sdCaptureVerdict(shared.present, shared.present && shared.error == nullptr && !layoutPending,
+                                              shared.busy,
                                               capActive, nextSession, dated);
     if (v == CaptureVerdict::Start)
     {
@@ -683,6 +712,36 @@ esp_err_t postFormat(httpd_req_t *req)
     return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
 }
 
+esp_err_t postLayout(httpd_req_t *req)
+{
+    char body[kMaxBody];
+    const int got = http::readPost(req, body, sizeof(body));
+    if (got < 0)
+        return ESP_FAIL;
+    portENTER_CRITICAL(&lock);
+    const SdStatus s   = shared;
+    const bool pending = layoutPending;
+    portEXIT_CRITICAL(&lock);
+    switch (sdLayoutVerdict(body, static_cast<size_t>(got), s.present && s.error == nullptr, s.busy || layoutQueued, pending))
+    {
+    case SdLayoutVerdict::BadRequest:
+        return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
+    case SdLayoutVerdict::NoCard:
+        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+    case SdLayoutVerdict::Busy:
+        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
+    case SdLayoutVerdict::NotPending:
+        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"notpending\"}");
+    case SdLayoutVerdict::Start:
+        break;
+    }
+    portENTER_CRITICAL(&lock);
+    layoutQueued = true;  // the SD task writes the marker and checks the card again
+    portEXIT_CRITICAL(&lock);
+    xTaskNotifyGive(task);
+    return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
+}
+
 bool job(bool (*fn)(void *), void *ctx)
 {
     if (jobMutex == nullptr || xSemaphoreTake(jobMutex, portMAX_DELAY) != pdTRUE)
@@ -751,6 +810,29 @@ bool mounted()
     const bool m = shared.present && shared.error == nullptr && !shared.busy;
     portEXIT_CRITICAL(&lock);
     return m;
+}
+
+bool writable()
+{
+    portENTER_CRITICAL(&lock);
+    const bool w = shared.present && shared.error == nullptr && !shared.busy && !layoutPending;
+    portEXIT_CRITICAL(&lock);
+    return w;
+}
+
+bool layoutUnknown()
+{
+    portENTER_CRITICAL(&lock);
+    const bool p = layoutPending && shared.present && shared.error == nullptr;
+    portEXIT_CRITICAL(&lock);
+    return p;
+}
+
+const char *cardError() { return layoutUnknown() ? "layout" : "nocard"; }
+
+const char *cardErrorJson()
+{
+    return layoutUnknown() ? "{\"ok\":false,\"error\":\"layout\"}" : "{\"ok\":false,\"error\":\"nocard\"}";
 }
 
 uint32_t freeSpaceMB()

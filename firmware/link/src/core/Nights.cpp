@@ -71,9 +71,6 @@ uint32_t tsUtc(const char *s)
                                  hhmmss(s + 8, 6));
 }
 
-// A head as the old names write it: HHMMSS of a 14-digit one, "S0007" as it is.
-const char *shortHead(const char *head) { return std::strlen(head) == 14 ? head + 8 : head; }
-
 bool fits(int n, size_t cap) { return n > 0 && static_cast<size_t>(n) < cap; }
 
 // The head of a name: the part before its first '_' (or '.').
@@ -233,11 +230,12 @@ const char *groupFolder(Group g)
     switch (g)
     {
     case Group::Shots: return "SHOTS";
-    case Group::Sessions: return "SESSIONS";
+    case Group::Sessions: return "RAWS";
     case Group::DarkRuns: return "DARKRUNS";
     case Group::Darks: return "DARKS";
+    case Group::Stacked: return "STACKED";
     }
-    return "SESSIONS";
+    return "RAWS";
 }
 
 bool runLeaf(const Stamp &st, bool dark, const char *target, bool autoExp, double exp, int gain, int count, char *out,
@@ -250,16 +248,6 @@ bool runLeaf(const Stamp &st, bool dark, const char *target, bool autoExp, doubl
     return fits(std::snprintf(out, cap, "%s_%s%ss_x%d_n%d_%s", dark ? "DARK" : t[0] ? t : "NT", autoExp ? "auto" : "", e,
                               gain, count, st.head),
                 cap);
-}
-
-bool legacyRunLeaf(const Stamp &st, bool dark, const char *target, double exp, int gain, int count, char *out,
-                   size_t cap)
-{
-    char e[16], t[kTargetMax + 1];
-    if (!sessionExpText(exp, e, sizeof(e)) || !st.head[0])
-        return false;
-    nameTarget(dark ? "" : target, t, sizeof(t));
-    return fits(std::snprintf(out, cap, "%s%s%s_%ss_x%d_n%d", shortHead(st.head), t[0] ? "_" : "", t, e, gain, count), cap);
 }
 
 bool legacyLeaf(const char *leaf)
@@ -288,6 +276,18 @@ bool runFile(RunFile f, const char *leaf, int k, char *out, size_t cap)
 bool runDir(const char *night, Group g, const char *leaf, char *out, size_t cap)
 {
     return fits(std::snprintf(out, cap, "OAFE/NIGHTS/%s/%s/%s", night, groupFolder(g), leaf), cap);
+}
+
+bool stackJpg(const char *dir, char *out, size_t cap)
+{
+    const char *rel = dir ? std::strstr(dir, "OAFE/NIGHTS/") : nullptr;
+    RunDir rd;
+    if (rel && parseRunDir(rel, rd) && rd.group == Group::Sessions)
+        return fits(std::snprintf(out, cap, "OAFE/NIGHTS/%s/STACKED/%s.jpg", rd.night, rd.leaf), cap);
+    const char *slash = dir ? std::strrchr(dir, '/') : nullptr;
+    char name[kLeafMax + 8];
+    return slash && runFile(RunFile::StackJpg, slash + 1, 0, name, sizeof(name)) &&
+           fits(std::snprintf(out, cap, "%s/%s", dir, name), cap);
 }
 
 bool shotName(const Stamp &st, const char *target, const char *ext, char *out, size_t cap)
@@ -322,7 +322,7 @@ bool parseLeafInto(const char *leaf, Leaf &out)
     }
     if (k < 4)
         return false;
-    // A clash suffix "-<n>" at the end of the name (core/SdCheck's migration).
+    // A clash suffix "-<n>" at the end of the name (older Links wrote them for a taken name).
     size_t last = len[k - 1];
     if (const char *dash = static_cast<const char *>(std::memchr(part[k - 1], '-', last)))
     {
@@ -479,7 +479,7 @@ bool parseRunDir(const char *path, RunDir &out)
         return false;
     const size_t gl = static_cast<size_t>(leaf - group);
     ++leaf;
-    if (gl == 8 && std::strncmp(group, "SESSIONS", 8) == 0)
+    if (gl == 4 && std::strncmp(group, "RAWS", 4) == 0)
         out.group = Group::Sessions;
     else if (gl == 8 && std::strncmp(group, "DARKRUNS", 8) == 0)
         out.group = Group::DarkRuns;

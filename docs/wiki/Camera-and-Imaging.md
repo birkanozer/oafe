@@ -258,21 +258,21 @@ start is a number (`S0001`). Every file in the folder carries the folder's name;
 ```
 OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_M42.fits        Save image (Frame: FITS, Live: JPEG), plus shots.txt
                                                             (named after the target; ..._SHOT.fits with none)
-OAFE/NIGHTS/2026-12-05/SESSIONS/M42_20s_x2_n20_20261205213000/
+OAFE/NIGHTS/2026-12-05/STACKED/M42_20s_x2_n20_20261205213000.jpg   the stack in colour, full 2556x1920 (bilinear
+                                                            demosaic, stretched); STACKED holds only these
+OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000/          named as its JPEG
     M42_20s_x2_n20_20261205213000_001.fits ...   RAW frames (16-bit FITS, BAYERPAT BGGR), Siril / DeepSkyStacker ready
     M42_20s_x2_n20_20261205213000.fits           the mean (32-bit float, 0..1), still Bayer: debayer BGGR in Siril
-    M42_20s_x2_n20_20261205213000.jpg            the stack in colour, full 2556x1920 (bilinear demosaic, stretched)
     M42_20s_x2_n20_20261205213000.txt            everything about the session: mode, exposure, gain, frames, times (UTC),
                      mount position, optics, the dark used, the per-frame light level and stats, alignment, noise check,
                      the result
-OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206023000/   a dark run's frames and text, named the same way
+OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206023000/   a dark run's frames, text and preview JPEG, named the same way
 OAFE/DARKS/20s_x2.fits (+ .txt)                             master darks, shared by every night
 ```
 
-A card from an older Link (`DCIM/OAE_nnnn.jpg`, `OAFE/RAW`, `OAFE/STACK`, `OAFE/DARK`) is moved into this layout the
-first time the Link mounts it: folders are renamed, nothing is deleted, frames keep their old names. Sessions from
-before the base names (`213000_M42_20s_x2_n20` with `0001.fits`, `stack.jpg`, `stack.fits` and `session.txt` in it)
-stay as they are: the Images page and a re-stack read them too, and a folder keeps the names it was made with.
+A card from an older Link (`OAFE/RAW`, `OAFE/STACK`, a night's `SESSIONS`, ...) is not moved into this layout: the
+Images page offers Format or Use anyway, and the Link writes nothing to the card until you choose
+([A card from an older layout or another tool](Images-and-Sessions#a-card-from-an-older-layout-or-another-tool)).
 
 ## Plate solving
 

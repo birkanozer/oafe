@@ -66,7 +66,7 @@ bool sessionExpText(double exp, char *out, size_t cap);
 // exists before the lock). The files inside are core/Nights runFile. False when it does not fit `cap` or seq/time is
 // invalid.
 bool sessionId(const SessionStart &s, uint32_t seq, char *out, size_t cap);
-// Its folder on the card: "OAFE/NIGHTS/<night>/SESSIONS/<id>" (a dark session: DARKRUNS), the night of `time` at
+// Its folder on the card: "OAFE/NIGHTS/<night>/RAWS/<id>" (a dark session: DARKRUNS), the night of `time` at
 // `site` (core/Nights nightOf: from 10:00 local solar time, noon UTC with no site).
 bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap);
 

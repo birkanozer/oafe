@@ -211,17 +211,9 @@ TEST(NightsTest, RunNames)
     EXPECT_FALSE(runLeaf(d, false, "M42", false, 0, 2, 20, out, sizeof(out)));
     EXPECT_FALSE(runLeaf(d, false, "M42", true, 0, 2, 20, out, sizeof(out)));  // Auto before its lock: no name
 
-    // The form before v0.21.1, for core/SdCheck's old-card move only.
-    ASSERT_TRUE(legacyRunLeaf(d, false, "M42", 20, 2, 20, out, sizeof(out)));
-    EXPECT_STREQ(out, "213000_M42_20s_x2_n20");
-    ASSERT_TRUE(legacyRunLeaf(d, false, "", 0.5, 1, 3, out, sizeof(out)));
-    EXPECT_STREQ(out, "213000_0.5s_x1_n3");
-    ASSERT_TRUE(legacyRunLeaf(n, true, "DARK", 20, 2, 20, out, sizeof(out)));
-    EXPECT_STREQ(out, "S0001_20s_x2_n20");
-
     char dir[kRunDirMax];
     ASSERT_TRUE(runDir("2026-12-05", Group::Sessions, "M42_20s_x2_n20_20261205213000", dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/SESSIONS/M42_20s_x2_n20_20261205213000");
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000");
     ASSERT_TRUE(runDir("NODATE", Group::DarkRuns, "DARK_20s_x2_n20_S0003", dir, sizeof(dir)));
     EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/DARKRUNS/DARK_20s_x2_n20_S0003");
     EXPECT_FALSE(runDir("2026-12-05", Group::Sessions, "x", dir, 20));
@@ -251,7 +243,7 @@ TEST(NightsTest, LeafReadBack)
     EXPECT_DOUBLE_EQ(l.expS, 0.5);
     EXPECT_EQ(l.gain, 16);
     EXPECT_EQ(l.count, 999);
-    ASSERT_TRUE(parseLeaf("213000_M-42_0.01s_x1_n3-2", l));  // a clash suffix from the migration
+    ASSERT_TRUE(parseLeaf("213000_M-42_0.01s_x1_n3-2", l));  // a clash suffix (older Links)
     EXPECT_EQ(l.count, 3);
     for (const char *bad : {"", "213000", "213000_M42_20s_x2", "213000_M42_20_x2_n20", "21300_M42_20s_x2_n20",
                             "213000_M42_20s_g2_n20", "213000_M42_20s_x2_n", "213000_M4.2_20s_x2_n20",
@@ -417,19 +409,36 @@ TEST(NightsTest, RunDateCrossesMidnight)
 TEST(NightsTest, RunDirParse)
 {
     RunDir r{};
-    ASSERT_TRUE(parseRunDir("OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20", r));
+    ASSERT_TRUE(parseRunDir("OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20", r));
     EXPECT_STREQ(r.night, "2026-12-05");
     EXPECT_EQ(r.group, Group::Sessions);
     EXPECT_STREQ(r.leaf, "213000_M42_20s_x2_n20");
     ASSERT_TRUE(parseRunDir("OAFE/NIGHTS/NODATE/DARKRUNS/S0001_1s_x1_n1", r));
     EXPECT_EQ(r.group, Group::DarkRuns);
-    for (const char *bad : {"", "OAFE/NIGHTS/2026-12-05/SESSIONS", "OAFE/NIGHTS/2026-12-05/SESSIONS/",
-                            "OAFE/NIGHTS/2026-12-05/SHOTS/x", "OAFE/NIGHTS/2026-13-05/SESSIONS/x",
-                            "OAFE/NIGHTS/2026-12-05/SESSIONS/a/b", "OAFE/NIGHTS/2026-12-05/SESSIONS/..",
-                            "OAFE/NIGHTS/2026-12-05/SESSIONS/a b", "OAFE/RAW/x", "oafe/nights/2026-12-05/SESSIONS/x",
-                            "/OAFE/NIGHTS/2026-12-05/SESSIONS/x"})
+    for (const char *bad : {"", "OAFE/NIGHTS/2026-12-05/RAWS", "OAFE/NIGHTS/2026-12-05/RAWS/",
+                            "OAFE/NIGHTS/2026-12-05/SHOTS/x", "OAFE/NIGHTS/2026-13-05/RAWS/x",
+                            "OAFE/NIGHTS/2026-12-05/RAWS/a/b", "OAFE/NIGHTS/2026-12-05/RAWS/..",
+                            "OAFE/NIGHTS/2026-12-05/RAWS/a b", "OAFE/RAW/x", "oafe/nights/2026-12-05/RAWS/x",
+                            "/OAFE/NIGHTS/2026-12-05/RAWS/x", "OAFE/NIGHTS/2026-12-05/SESSIONS/x",
+                            "OAFE/NIGHTS/2026-12-05/STACKED/x"})
         EXPECT_FALSE(parseRunDir(bad, r)) << bad;
     EXPECT_FALSE(parseRunDir(nullptr, r));
+}
+
+// A RAWS run's JPEG is in STACKED under the folder's name; a dark run's stays in its folder.
+TEST(NightsTest, StackJpgPath)
+{
+    char p[kRunDirMax + 16];
+    ASSERT_TRUE(stackJpg("OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000", p, sizeof(p)));
+    EXPECT_STREQ(p, "OAFE/NIGHTS/2026-12-05/STACKED/M42_20s_x2_n20_20261205213000.jpg");
+    ASSERT_TRUE(stackJpg("/sd/OAFE/NIGHTS/NODATE/RAWS/NT_1s_x1_n3_S0004-2", p, sizeof(p)));  // a root before is fine
+    EXPECT_STREQ(p, "OAFE/NIGHTS/NODATE/STACKED/NT_1s_x1_n3_S0004-2.jpg");
+    ASSERT_TRUE(stackJpg("OAFE/NIGHTS/NODATE/DARKRUNS/DARK_1s_x1_n3_S0004", p, sizeof(p)));
+    EXPECT_STREQ(p, "OAFE/NIGHTS/NODATE/DARKRUNS/DARK_1s_x1_n3_S0004/DARK_1s_x1_n3_S0004.jpg");
+    ASSERT_TRUE(stackJpg("OAFE/NIGHTS/2026-12-05/DARKRUNS/213000_1s_x1_n3", p, sizeof(p)));  // old form
+    EXPECT_STREQ(p, "OAFE/NIGHTS/2026-12-05/DARKRUNS/213000_1s_x1_n3/stack.jpg");
+    EXPECT_FALSE(stackJpg("OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000", p, 20));
+    EXPECT_FALSE(stackJpg(nullptr, p, sizeof(p)));
 }
 
 // A phone's "YYYYMMDDTHHMMSSZ" as every POST body takes it (sessions, captures, dark runs): the form and a set clock.

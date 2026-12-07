@@ -106,18 +106,18 @@ TEST(SessionTest, Ids)
     EXPECT_FALSE(sessionId(n, 7, small, sizeof(small)));
     char dir[96];
     ASSERT_TRUE(sessionDir(s, 1, dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-11-29/SESSIONS/NT_0.5s_x4_n20_20261129210304");
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-11-29/RAWS/NT_0.5s_x4_n20_20261129210304");
     ASSERT_TRUE(sessionDir(d, 1, dir, sizeof(dir)));
     EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206023000");  // 02:30 UTC: the evening before
     ASSERT_TRUE(sessionDir(n, 7, dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/SESSIONS/NGC7000_4s_x1_n10_S0007");  // no clock
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/RAWS/NGC7000_4s_x1_n10_S0007");  // no clock
     EXPECT_FALSE(sessionDir(n, 0, dir, sizeof(dir)));
     EXPECT_FALSE(sessionDir(n, 7, dir, 20));
     // A site known: the local night (135 E switches at 01:00 UTC).
     SessionStart j{20, 20, 2, "M42", "20261206T013000Z", false};
     j.site = {135, true};
     ASSERT_TRUE(sessionDir(j, 1, dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-06/SESSIONS/M42_20s_x2_n20_20261206013000");
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-06/RAWS/M42_20s_x2_n20_20261206013000");
     // A dark batch keeps its first pair's night: a pair after the switch stays there, its name keeps its own time.
     SessionStart k{20, 20, 2, "DARK", "20261206T013000Z", true};
     k.site     = {135, true};
@@ -227,10 +227,10 @@ TEST(SessionTest, StatusJson)
     ASSERT_TRUE(sessionStatusJson({SessionState::Failed, "x", 2, 1, 0, 0, "nocard", "", "OAFE/DARKS/2s_x1.fits", 0}, out, sizeof(out)));
     EXPECT_STREQ(out, R"({"state":"failed","mode":"custom","id":"x","dir":"","exp":2,"count":1,"done":0,"stacked":0,"error":"nocard","stack":"","fits":"OAFE/DARKS/2s_x1.fits","sat":0.00,"over":false})");
     SessionStatus w{SessionState::Done, "213000_M42_20s_x2_n20", 20, 20, 20, 20, nullptr,
-                    "OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20/stack.jpg", "", 0};
-    w.dir = "OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20";
+                    "OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20/stack.jpg", "", 0};
+    w.dir = "OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20";
     ASSERT_TRUE(sessionStatusJson(w, out, sizeof(out)));
-    EXPECT_NE(std::strstr(out, R"("id":"213000_M42_20s_x2_n20","dir":"OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20","exp":20)"), nullptr) << out;
+    EXPECT_NE(std::strstr(out, R"("id":"213000_M42_20s_x2_n20","dir":"OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20","exp":20)"), nullptr) << out;
     ASSERT_TRUE(sessionStatusJson({SessionState::Idle, "", 0, 0, 0, 0, nullptr, "", "", 0}, out, sizeof(out)));
     EXPECT_STREQ(out, R"({"state":"idle","mode":"custom","id":"","dir":"","exp":0,"count":0,"done":0,"stacked":0,"stack":"","fits":"","sat":0.00,"over":false})");
     // More than kSessionOverPct of the frame at 250 ADU or more: overexposed.

@@ -30,6 +30,9 @@ bool begin();                        // setup(): starts the SD task; false when 
 esp_err_t getSd(httpd_req_t *req);       // GET /api/sd handler (registered by http::begin())
 const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/sd's body, its status line
 esp_err_t postFormat(httpd_req_t *req);  // POST /api/sd/format handler
+// POST /api/sd/layout {"confirm":"use"} (Use anyway for a card whose layout is unknown, core/SdCheck): 202, the SD task
+// writes the marker and checks the card again; 400 invalid, 403 origin, 409 busy | notpending, 503 nocard.
+esp_err_t postLayout(httpd_req_t *req);
 
 // httpd task: Start = file holds the reserved card path (kShotPathMax), the capture is now active. phoneUtc: the
 // phone's time (0 = none: the Link's SNTP clock, else NODATE).
@@ -55,7 +58,13 @@ bool job(bool (*fn)(void *), void *ctx);
 // it and gives its result as job() does. Every post() needs its posted() before the next one or before ctx goes away.
 void post(bool (*fn)(void *), void *ctx);
 bool posted();
-bool mounted();               // any task: a card with a mounted FAT and no format running
+bool mounted();               // any task: a card with a mounted FAT and no format running (every reader asks this)
+// Any task: mounted() and a layout that is the Link's (core/SdCheck). Every writer of the card asks this first: while
+// the layout is unknown (layoutUnknown, until Format or Use anyway) the Link writes nothing; reading goes on.
+bool writable();
+bool layoutUnknown();          // any task: the card's layout is unknown, waiting for Format or Use anyway
+const char *cardError();       // a writer's refusal when !writable(): "layout" (layoutUnknown) or "nocard"
+const char *cardErrorJson();   // the same as {"ok":false,"error":"..."}
 bool formatting();             // any task: a format is queued or running
 uint32_t freeSpaceMB();        // any task: the cached free space (GET /api/sd freeMB), 0 = none or unknown
 void refreshFreeSpace();       // camera or stack task (blocks like job()): count the free space again after a session
