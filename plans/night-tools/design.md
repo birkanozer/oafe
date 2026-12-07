@@ -10,8 +10,8 @@ Round requested by the user on 2026-12-07, after the link-perf bench. Branch `fe
    - On home WiFi: 24 KB/s.
    - The radio and lwIP can carry several hundred KB/s or more.
    - Find where the time goes, then fix the biggest cost.
-2. **Session names.**
-   - An Auto session says so: `031233_UMA_auto50s_x1_n20`. Today the name reads like the 50 s preset.
+2. **Session names** (inside the new layout, goal 6).
+   - An Auto session says so: `UMA_auto50s_x1_n20_20261207031233`. Today the name reads like the 50 s preset.
    - A session with no target writes `NT` where the target goes. Today that part is left out.
    - Times stay UTC.
 3. **Nights switch at 10:00 local solar time, 2 h before local solar noon** (user, 2026-12-07). The night is computed
@@ -21,8 +21,9 @@ Round requested by the user on 2026-12-07, after the link-perf bench. Branch `fe
    - Names and FITS stay UTC.
    - No site set: noon UTC, as today.
 4. **Dark runs move next to the master darks.**
-   - Path: `OAFE/DARKS/RUNS/<YYYY-MM-DD>_<HHMMSS>_<exp>_x<gain>_n<count>/`, from the UTC start.
-   - No clock: `NODATE_S0007_...`.
+   - Path: `OAFE/DARKS/RUNS/DARK_<exp>_x<gain>_n<count>_<yyyymmddhhmmss>/`, from the UTC start (the same shape as a
+     RAWS session folder, target `DARK`). The frames inside keep their current names.
+   - No clock: `DARK_<exp>_x<gain>_n<count>_S0007`.
    - The masters stay at `OAFE/DARKS/<exp>_x<gain>.fits`.
    - Old cards: `NIGHTS/<night>/DARKRUNS/<id>` folders are renamed into the new place at mount, never deleted. This
      follows the 2026-12-06 SD layout rule.
@@ -38,11 +39,43 @@ Round requested by the user on 2026-12-07, after the link-perf bench. Branch `fe
    - Cancellable: all of the above while safe. A Link or Drive update stops being cancellable once it writes flash
      (the Link's OTA write, the Drive loader's install). From then on it shows progress only.
 
+6. **New card layout per night** (user, 2026-12-07 afternoon). Replaces `SHOTS/` and `SESSIONS/`:
+   ```
+   NIGHTS/<night date>/
+     STACKED/   only the stacked JPEGs: <base>.jpg
+     RAWS/<base>/
+          <base>_001.fits ...   the frames (3 digits; 999 is the session maximum)
+          <base>.fits           the stacked FITS
+          <base>.txt            the session text (was session.txt)
+   <base> = <target>_<exp>_x<gain>_n<count>_<yyyymmddhhmmss>
+   ```
+   - The RAWS folder name matches the stacked JPEG's name exactly.
+   - `<night date>` is the local date of the evening (goal 3). Every name inside is UTC.
+   - Every name that carries a time uses the full UTC `yyyymmddhhmmss` (sessions, frames, stacks, dark runs), so names
+     sort right. No clock: night `NODATE`, `S<nnnn>` in place of the timestamp.
+   - `<target>` is `NT` with no target; `<exp>` is `auto<exp>` for Auto sessions (goal 2).
+   - **Single shots are 1-frame sessions** (`n1`). The capture buttons start a light session with count 1, with full
+     session behaviour (RAW buffer, guiding rules, settle, centring as for any session). The Live JPEG capture and
+     the Frame loop's single FITS save go away; there is no SHOTS folder or shot code path.
+   - Old cards (`core/SdCheck`, at mount, renames only, a half-migrated card safe):
+     - `SESSIONS/<old id>/` → `RAWS/<base>/`, its files renamed to the base form; its `stack.jpg` → `STACKED/<base>.jpg`.
+     - `SHOTS/*.jpg` → `STACKED/<target|NT>_<exp>_x<gain>_n1_<ts>.jpg`, exposure and gain from `shots.txt` where it
+       has them, else `NA`. `SHOTS/*.fits` → `RAWS/<base>/<base>.fits`.
+     - `DARKRUNS/<id>` → `DARKS/RUNS/DARK_..._<ts>` (goal 4).
+     - Emptied old folders are removed with rmdir only; a clash gets the `-2` suffix rule.
+
 ## Decisions (user, 2026-12-07)
 
 | Topic | Choice |
 |---|---|
-| Dark run folder | `OAFE/DARKS/RUNS/<date>_<time>_<exp>_x<gain>_n<count>` (flat, newest first) |
+| Card layout | `NIGHTS/<night>/STACKED/<base>.jpg` + `RAWS/<base>/`, base `<target>_<exp>_x<gain>_n<count>_<ts>` |
+| Time in names | full UTC `yyyymmddhhmmss`; no clock: `NODATE` night, `S<nnnn>` for the time |
+| Frames | `<base>_001.fits` (3 digits) |
+| Single shots | 1-frame sessions (`n1`), full session behaviour; Live JPEG capture and Frame loop save removed |
+| Old SHOTS | renamed into STACKED, exposure/gain from `shots.txt` or `NA` |
+| Dark run folder | `OAFE/DARKS/RUNS/DARK_<exp>_x<gain>_n<count>_<ts>` (frames inside unchanged) |
+| File sends | 4 KB send slices from larger card reads, read overlapped with send; then try a custom lwIP config |
+| Bench network | `bench-wifi` (mobile hotspot): the Link and the PC both join it; the access point counts as the same radio |
 | Auto in the name | `auto<exp>`, e.g. `auto50s` |
 | Local noon from | the site's longitude (solar noon, no daylight-saving jumps), fallback noon UTC |
 | Switch time | 2 h before local solar noon (10:00 solar), one constant `kNightSwitchBeforeNoonH` in BridgeConfig |
