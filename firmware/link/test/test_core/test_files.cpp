@@ -393,6 +393,7 @@ Item run(const char *name, int frames, bool jpg, bool fits, bool running = false
     i.jpg     = jpg;
     i.fits    = fits;
     i.raws    = true;
+    i.txt     = true;
     i.running = running;
     return i;
 }
@@ -432,13 +433,13 @@ TEST(FilesTest, NightsJson)
     EXPECT_STREQ(out.c_str(),
                  R"({"total":2,"offset":0,"nights":[)"
                  R"({"night":"NODATE","sessions":{"total":1,"items":[{"name":"S0001_M42_20s_x2_n20","date":"","target":"M42",)"
-                 R"("exp":20,"gain":2,"count":20,"stack":false,"fits":false,"raws":true,"running":true}]},)"
+                 R"("exp":20,"gain":2,"count":20,"stack":false,"fits":false,"raws":true,"txt":true,"running":true}]},)"
                  R"("shots":{"total":0,"items":[]},"darkruns":{"total":0,"items":[]}},)"
                  R"({"night":"2026-12-05","sessions":{"total":7,"items":[{"name":"023000_M42_20s_x2_n20",)"
                  R"("date":"20261206-023000","target":"M42","exp":20,"gain":2,"count":20,"stack":true,"fits":true,)"
-                 R"("raws":true,"running":false}]},"shots":{"total":1,"items":[{"name":"213012_MOON.jpg","date":"20261205-213012",)"
+                 R"("raws":true,"txt":true,"running":false}]},"shots":{"total":1,"items":[{"name":"213012_MOON.jpg","date":"20261205-213012",)"
                  R"("size":123,"time":1796506212}]},"darkruns":{"total":1,"items":[{"name":"oddname","date":"","target":"",)"
-                 R"("exp":0,"gain":0,"count":0,"stack":false,"fits":false,"raws":true,"running":false}]}}]})");
+                 R"("exp":0,"gain":0,"count":0,"stack":false,"fits":false,"raws":true,"txt":true,"running":false}]}}]})");
     EXPECT_FALSE(nightsJson(*p, out.data(), 100));
 }
 
@@ -465,13 +466,18 @@ TEST(FilesTest, NightsJsonNewNames)
     p->nights[1].sessions.n        = 3;
     p->nights[1].sessions.items[2] = run("NT_NA_xNA_n1_20261206220000", 0, true, false);
     p->nights[1].sessions.items[2].raws = false;
+    p->nights[1].sessions.items[2].txt  = false;
+    p->nights[1].sessions.total    = 4;  // a SESSIONS folder the SD check has not moved yet
+    p->nights[1].sessions.n        = 4;
+    p->nights[1].sessions.items[3] = run("213000_M31_5s_x1_n3", 3, true, false);
+    p->nights[1].sessions.items[3].sessions = true;
     std::string out(4096, '\0');
     ASSERT_TRUE(nightsJson(*p, out.data(), out.size()));
     EXPECT_NE(out.find(R"({"name":"NT_5s_x1_n10_S0003","date":"","target":"","exp":5,"gain":1,"count":10,"stack":true,)"),
               std::string::npos)
         << out;
     EXPECT_NE(out.find(R"({"name":"UMA_auto50s_x1_n20_20261207031233","date":"20261207-031233","target":"UMA","exp":50,)"
-                       R"("auto":true,"gain":1,"count":20,"stack":true,"fits":true,"raws":true,"running":false})"),
+                       R"("auto":true,"gain":1,"count":20,"stack":true,"fits":true,"raws":true,"txt":true,"running":false})"),
               std::string::npos)
         << out;
     EXPECT_NE(out.find(R"({"name":"M42_0.5s_x4_n3_20261206213000","date":"20261206-213000","target":"M42","exp":0.5,"gain":4,)"),
@@ -481,9 +487,28 @@ TEST(FilesTest, NightsJsonNewNames)
               std::string::npos)
         << out;
     EXPECT_NE(out.find(R"({"name":"NT_NA_xNA_n1_20261206220000","date":"20261206-220000","target":"","exp":0,"gain":0,)"
-                       R"("count":1,"stack":true,"fits":false,"raws":false,"running":false})"),
+                       R"("count":1,"stack":true,"fits":false,"raws":false,"txt":false,"running":false})"),
               std::string::npos)
         << out;
+    EXPECT_NE(out.find(R"({"name":"213000_M31_5s_x1_n3","date":"20261206-213000","target":"M31","exp":5,"gain":1,)"
+                       R"("count":3,"stack":true,"fits":false,"raws":true,"txt":true,"sessions":true,"running":false})"),
+              std::string::npos)
+        << out;
+}
+
+// What the SD check has not moved yet stays reachable: SESSIONS, its run folders and their files.
+TEST(FilesTest, SessionsLeftForTheNextMountAreReachable)
+{
+    EXPECT_TRUE(dirOk("OAFE/NIGHTS/2026-12-05/SESSIONS"));
+    EXPECT_TRUE(dirOk("OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20"));
+    EXPECT_TRUE(fileOk("OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20/stack.jpg"));
+    EXPECT_TRUE(sessionDirOk("OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20"));
+    bridge::nights::RunDir rd;
+    ASSERT_TRUE(bridge::nights::parseRunDir("OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20", rd));
+    EXPECT_TRUE(rd.sessions);
+    char jpg[160];  // its JPEG is still in its folder
+    ASSERT_TRUE(bridge::nights::stackJpg("OAFE/NIGHTS/2026-12-05/SESSIONS/M42_20s_x2_n20_20261205213000", jpg, sizeof(jpg)));
+    EXPECT_STREQ(jpg, "OAFE/NIGHTS/2026-12-05/SESSIONS/M42_20s_x2_n20_20261205213000/M42_20s_x2_n20_20261205213000.jpg");
 }
 
 // Folders list newest first by their time, either form; the old and the new may share a night.
@@ -541,7 +566,7 @@ TEST(FilesTest, GroupJson)
     ASSERT_TRUE(groupJson(q, g, out, sizeof(out)));
     EXPECT_STREQ(out, R"({"night":"2026-12-05","group":"sessions","total":7,"offset":5,"items":[{"name":"213000_M42_20s_x2_n20",)"
                       R"("date":"20261205-213000","target":"M42","exp":20,"gain":2,"count":20,"stack":true,)"
-                      R"("fits":false,"raws":true,"running":false}]})");
+                      R"("fits":false,"raws":true,"txt":true,"running":false}]})");
     ASSERT_TRUE(imagesQuery("group=darks", q));
     g.total    = 1;
     g.items[0] = file("20s_x2.fits", 10, 20);

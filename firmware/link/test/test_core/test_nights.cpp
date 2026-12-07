@@ -427,7 +427,7 @@ TEST(NightsTest, RunDirParse)
                             "OAFE/NIGHTS/2026-12-05/SHOTS/x", "OAFE/NIGHTS/2026-13-05/RAWS/x",
                             "OAFE/NIGHTS/2026-12-05/RAWS/a/b", "OAFE/NIGHTS/2026-12-05/RAWS/..",
                             "OAFE/NIGHTS/2026-12-05/RAWS/a b", "OAFE/RAW/x", "oafe/nights/2026-12-05/RAWS/x",
-                            "/OAFE/NIGHTS/2026-12-05/RAWS/x", "OAFE/NIGHTS/2026-12-05/SESSIONS/x",
+                            "/OAFE/NIGHTS/2026-12-05/RAWS/x", "OAFE/NIGHTS/2026-12-05/SESSION/x",
                             "OAFE/NIGHTS/2026-12-05/STACKED/x"})
         EXPECT_FALSE(parseRunDir(bad, r)) << bad;
     EXPECT_FALSE(parseRunDir(nullptr, r));

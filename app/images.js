@@ -202,11 +202,13 @@ const shown = () => S.page === "images";
 
 // A session or a dark run: its stack, session.txt, its frames (listed when Frames is tapped) and Delete. A session is
 // one item for its RAWS folder (frames, stack FITS, text) and its STACKED JPEG; either may be missing ("raws":false: an
-// old shot's JPEG alone). A dark run keeps its JPEG in its folder.
+// old shot's JPEG alone; "sessions":true: a folder in SESSIONS the Link has not moved yet, its JPEG in it). A dark run
+// keeps its JPEG in its folder.
 function runRow(g, dir, it, msg, reload) {
   // The Link says "target":"" for NT (no target) and "auto":true for an Auto session; a dark run's name carries DARK.
+  if (it.sessions) dir = dir.replace(/\/RAWS$/, "/SESSIONS");
   const path = dir + "/" + it.name, tgt = g === "darkruns" ? "" : it.target || "", name = g === "darkruns" ? t("imDarkRun") : nameOf(tgt) || tgt || t("fsNoTarget");
-  const jpg = g === "sessions" ? dir.replace(/\/RAWS$/, "/STACKED/") + it.name + ".jpg" : path + "/" + runFile(it.name, "jpg"), raws = it.raws !== false;
+  const jpg = g === "sessions" && !it.sessions ? dir.replace(/\/RAWS$/, "/STACKED/") + it.name + ".jpg" : path + "/" + runFile(it.name, "jpg"), raws = it.raws !== false;
   const meta = [name !== tgt ? tgt : "", it.exp ? t(it.auto ? "sesAutoExp" : "sesPresetOpt", it.exp, it.gain) : "", it.count ? t("imFrames", it.count) : "",
     it.running ? t("fsRunning") : ""].filter(Boolean).join(" · ");
   const frames = el("ul", { class: "list", hidden: true }), more = el("button", { type: "button", hidden: true }, t("fsMore"));
@@ -215,7 +217,8 @@ function runRow(g, dir, it, msg, reload) {
   const acts = el("div", { class: "acts" });
   if (it.stack) acts.append(btn(t("sesStackJpg"), () => openView(jpg)));
   if (it.fits) acts.append(link(path + "/" + runFile(it.name, "fits"), t("sesStackFits")));
-  if (raws) acts.append(link(path + "/" + runFile(it.name, "txt"), "session.txt"), btn(t("fsFramesL"), () => {
+  if (it.txt) acts.append(link(path + "/" + runFile(it.name, "txt"), "session.txt"));
+  if (raws) acts.append(btn(t("fsFramesL"), () => {
     frames.hidden = !frames.hidden;
     if (!frames.hidden && !list) (list = pager(frames, more, fmsg, { canDelete: false }))(path);
     if (frames.hidden) more.hidden = true;

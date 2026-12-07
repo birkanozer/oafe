@@ -118,7 +118,7 @@ bool legacyLeaf(const char *leaf);
 bool runDir(const char *night, Group g, const char *leaf, char *out, size_t cap);
 // A run's stacked JPEG, card-relative, from its folder `dir` (as runDir makes it, any root before "OAFE/" kept):
 // "OAFE/NIGHTS/<night>/STACKED/<leaf>.jpg" for a RAWS folder, "<dir>/<runFile StackJpg>" for a dark run (its JPEG
-// stays in its folder) or any other folder. False when it does not fit `cap`.
+// stays in its folder), a SESSIONS folder not moved yet or any other folder. False when it does not fit `cap`.
 bool stackJpg(const char *dir, char *out, size_t cap);
 // The full UTC start "yyyymmddhhmmss" of an old name's head: a 14-digit head and an S nnnn head as they are; an HHMMSS
 // head in `night` by `noonUtc` when it is not 0 (a session text's night_noon_utc: the first time of day HHMMSS at or
@@ -156,13 +156,15 @@ bool nightOk(const char *s, size_t n);  // "YYYY-MM-DD" (a real date) or "NODATE
 // UTC: before noon, the next day). False and "" for NODATE or another head.
 bool runDate(const char *night, const char *head, char *out, size_t cap);
 
-// "OAFE/NIGHTS/<night>/<RAWS|DARKRUNS>/<leaf>" split (leaf: one path part, core/Files nameOk rules); false for any
-// other path.
+// "OAFE/NIGHTS/<night>/<RAWS|SESSIONS|DARKRUNS>/<leaf>" split (leaf: one path part, core/Files nameOk rules); false for
+// any other path. SESSIONS: a run core/SdCheck has not moved into RAWS yet (group Sessions, `sessions` set; its JPEG
+// is in its folder).
 struct RunDir
 {
     char night[kNightMax];
     Group group;
     const char *leaf;  // points into the path
+    bool sessions;     // in SESSIONS (from before STACKED / RAWS)
 };
 bool parseRunDir(const char *path, RunDir &out);
 }  // namespace bridge::nights

@@ -295,7 +295,7 @@ bool stackJpg(const char *dir, char *out, size_t cap)
 {
     const char *rel = dir ? std::strstr(dir, "OAFE/NIGHTS/") : nullptr;
     RunDir rd;
-    if (rel && parseRunDir(rel, rd) && rd.group == Group::Sessions)
+    if (rel && parseRunDir(rel, rd) && rd.group == Group::Sessions && !rd.sessions)
         return fits(std::snprintf(out, cap, "OAFE/NIGHTS/%s/STACKED/%s.jpg", rd.night, rd.leaf), cap);
     const char *slash = dir ? std::strrchr(dir, '/') : nullptr;
     char name[kLeafMax + 8];
@@ -517,6 +517,8 @@ bool parseRunDir(const char *path, RunDir &out)
     ++leaf;
     if (gl == 4 && std::strncmp(group, "RAWS", 4) == 0)
         out.group = Group::Sessions;
+    else if (gl == 8 && std::strncmp(group, "SESSIONS", 8) == 0)
+        out.group = Group::Sessions, out.sessions = true;
     else if (gl == 8 && std::strncmp(group, "DARKRUNS", 8) == 0)
         out.group = Group::DarkRuns;
     else

@@ -437,7 +437,7 @@ def images(q):
         stamp = nights[k].replace("-", "") + hh
         name = "%s_%s%ss_x%d_n%d_%s" % ("DARK" if dark else t, "auto" if auto else "", e, g, c, stamp)
         r = {"name": name, "date": nights[k].replace("-", "") + "-" + hh, "target": "" if dark else t, "exp": e, "gain": g,
-             "count": c, "stack": not dark, "fits": not dark, "raws": True, "running": False}
+             "count": c, "stack": not dark, "fits": not dark, "raws": True, "txt": True, "running": False}
         if auto:
             r["auto"] = True
         return r

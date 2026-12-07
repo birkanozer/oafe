@@ -16,8 +16,9 @@ constexpr int kPageMax           = 50;  // GET /api/files n=
 constexpr int kPageDefault       = 20;
 constexpr size_t kSessionLogHead = 1024;  // bytes of an old session.txt read for the gain (core/SdCheck)
 
-// The folders the phone sees: OAFE/NIGHTS, OAFE/NIGHTS/<night>, its SHOTS, STACKED, RAWS and DARKRUNS, one level of
-// run folders below RAWS and DARKRUNS, OAFE/DARKS, OAFE/BACKUP, OAFE/FIRMWARE. Nothing else on the card (catalog, boot
+// The folders the phone sees: OAFE/NIGHTS, OAFE/NIGHTS/<night>, its SHOTS, STACKED, RAWS, DARKRUNS and SESSIONS (what
+// core/SdCheck has not moved yet), one level of run folders below RAWS, DARKRUNS and SESSIONS, OAFE/DARKS, OAFE/BACKUP,
+// OAFE/FIRMWARE. Nothing else on the card (catalog, boot
 // check, the old folders of a card from before the nights tree) is reachable.
 bool nameOk(const char *s, size_t n);
 bool dirOk(const char *dir);
@@ -93,6 +94,7 @@ struct Ranked
     uint32_t size;
     uint32_t time;
     bool dir;
+    uint8_t where;  // the caller's tag for the folder it came from (net/Files: 1 = SESSIONS)
     char name[kNameMax + 1];
 };
 // The `want` first entries of a folder in list order (key, then name, both larger first) and how many entries there
@@ -105,7 +107,7 @@ struct Window
     int total = 0;
     int low   = -1;  // the last kept entry while full (-1: not known)
     void reset(Ranked *store, int want);
-    void add(uint32_t key, const char *name, bool dir, uint32_t size, uint32_t time);
+    void add(uint32_t key, const char *name, bool dir, uint32_t size, uint32_t time, uint8_t where = 0);
     void sort();  // after the last add: e[0..n) in list order
 };
 // Whether a folder entry is an item of group `g` and its list key: Sessions (RAWS)/DarkRuns run folders, Shots .jpg/.fits
@@ -138,7 +140,8 @@ struct ImagesQuery
 };
 bool imagesQuery(const char *query, ImagesQuery &q);  // false: 400
 
-// One item of a group page. Sessions: one per base, a RAWS folder and its STACKED JPEG together (either may be missing);
+// One item of a group page. Sessions: one per base, a RAWS folder and its STACKED JPEG together (either may be missing),
+// or a SESSIONS folder core/SdCheck has not moved yet;
 // runs: the stack JPEG / FITS (nights stackJpg, runFile: stats, no folder walk), running (its session or stack writes:
 // nothing read); Shots and darks: size and fatTime.
 struct Item
@@ -150,7 +153,9 @@ struct Item
     bool running;
     bool jpg;
     bool fits;
-    bool raws;  // the run folder is there (a sessions item may be its STACKED JPEG alone)
+    bool raws;      // the run folder is there (a sessions item may be its STACKED JPEG alone)
+    bool txt;       // its session text is there
+    bool sessions;  // the folder is in SESSIONS (not moved into RAWS yet: its JPEG in it)
 };
 struct GroupPage
 {
@@ -172,9 +177,10 @@ struct NightsPage
 // {"total":12,"offset":0,"nights":[{"night":"2026-12-05","sessions":{"total":7,"items":[RUN,...]},
 //   "shots":{"total":3,"items":[SHOT,...]},"darkruns":{"total":1,"items":[RUN,...]}},...]}
 // RUN  {"name":"M42_20s_x2_n20_20261205213000","date":"20261205-213000","target":"M42","exp":20,["auto":true,]"gain":2,"count":20,
-//       "stack":true,"fits":true,"raws":true,"running":false}   (sessions: the folder OAFE/NIGHTS/<night>/RAWS/<name>
-//       when raws, the JPEG OAFE/NIGHTS/<night>/STACKED/<name>.jpg when stack; dark runs: DARKRUNS/<name>, the JPEG in
-//       it; its frames: list the folder; exp and gain 0 for NA)
+//       "stack":true,"fits":true,"raws":true,"txt":true,["sessions":true,]"running":false}   (sessions: the folder
+//       OAFE/NIGHTS/<night>/RAWS/<name> when raws, the JPEG OAFE/NIGHTS/<night>/STACKED/<name>.jpg when stack;
+//       "sessions": the folder is SESSIONS/<name>, not moved yet, the JPEG in it; dark runs: DARKRUNS/<name>, the JPEG
+//       in it; txt: <name>.txt (old form session.txt) is in the folder; its frames: list the folder; exp, gain 0: NA)
 // SHOT {"name":"20261205213012_M42.jpg","date":"20261205-213012","size":123,"time":1796506212}
 // DARK {"name":"20s_x2.fits","size":123,"time":1796506212}                     (OAFE/DARKS/<name>; .txt beside it)
 // date: the UTC start ("" for NODATE or a name that is not ours), exp/gain/count 0 when the name is not ours.
