@@ -11,6 +11,7 @@
 #include <freertos/idf_additions.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
+#include <sdkconfig.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -437,6 +438,9 @@ void profLog(const char *what, const Prof &p, const char *buf, size_t cap, int b
                  static_cast<unsigned>(p.reads), p.readUs / 1000, p.waitUs / 1000, static_cast<unsigned>(p.sends),
                  p.sendUs / 1000, p.sends ? p.sendMinUs / 1000 : 0, p.sendMaxUs / 1000);
 }
+
+// A send larger than lwIP's TCP send buffer stalls (sdkconfig.defaults sets it).
+static_assert(cfg::kFileSendSlice <= CONFIG_LWIP_TCP_SND_BUF_DEFAULT, "send slice above lwIP's TCP send buffer");
 
 // The send slice: cfg::kFileSendSlice, or the bench's slice knob.
 size_t sliceOf(const Work &w)

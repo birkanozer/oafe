@@ -1,0 +1,4 @@
+# The prebuilt Arduino core carried esp32-camera; the IDF build gets it from the component registry. Pinned exactly;
+# every component version the build downloads is pinned by ../dependencies.lock (committed: CI gets the same set).
+dependencies:
+  espressif/esp32-camera: "==2.2.0"

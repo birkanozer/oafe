@@ -58,7 +58,7 @@ own; `optics::get()` / `scale()` / `finder()` for any task; `GET/POST /api/optic
   options from `include/Configuration_bridge.hpp` (+ the git-ignored `Configuration_bridge_local.hpp`). Pure C++, so the
   native tests build it. Pin changes go to `docs/wiring.md` too. Protocol facts (31-char LX200, `:XN` limits) stay
   with their code.
-- `test/test_core/` GoogleTest. `tools/` `embed_app.py` (+ `app_bundle.py`, tested by `tools/tests/test_app_bundle.py`), `make_icon.py` (writes `app/icon-180.png`), `make_catalog.py` (`stars.bin`, its `.sha256` and `stars.ids` from Tycho-2), `make_objects.py` (`objects.bin` and its `.sha256` from OpenNGC; `--fixture` writes the `core/Objects` test fixture), `make_star_names.py` (`src/core/StarNames.inc` from the IAU WGSN list), `make_tycho_fixture.py` (the `core/Tycho` test fixture), `patch_xmc_bootloader.py`, `reach_estimate.py` (which
+- `test/test_core/` GoogleTest. `tools/` `embed_app.py` (+ `app_bundle.py`, tested by `tools/tests/test_app_bundle.py`), `make_icon.py` (writes `app/icon-180.png`), `make_catalog.py` (`stars.bin`, its `.sha256` and `stars.ids` from Tycho-2), `make_objects.py` (`objects.bin` and its `.sha256` from OpenNGC; `--fixture` writes the `core/Objects` test fixture), `make_star_names.py` (`src/core/StarNames.inc` from the IAU WGSN list), `make_tycho_fixture.py` (the `core/Tycho` test fixture), `patch_xmc_bootloader.py`, `sdkconfig_fresh.py` (sdkconfig rule), `reach_estimate.py` (which
   OpenNGC objects each eyepiece x Barlow can show from a site, and their stacking presets: the model for the reachable-objects
   filter, BACKLOG), `stack_jpeg_proto.py` (the stack JPEG fixes against today's JPEG, on a card copy; needs numpy and
   pillow). `spike/` is the throwaway bench
@@ -69,7 +69,16 @@ own; `optics::get()` / `scale()` / `finder()` for any task; `GET/POST /api/optic
 Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless noted.
 
 - Native tests: put `../../.tools/mingw64/bin` on PATH first, then `pio test -e native` (`-Wall -Wextra -Werror`).
-- Build: `pio run -e esp32s3cam`. The whole gate is `bash tools/gate.sh` from the repo root.
+- Build: `pio run -e esp32s3cam`. The whole gate is `bash tools/gate.sh` from the repo root. The env is Arduino as an
+  ESP-IDF component (`framework = arduino, espidf`, IDF 5.5.5, both frameworks pinned in `platform_packages`): IDF, lwIP
+  included, is compiled from source with `sdkconfig.defaults` (sdkconfig rule below), the project's `CMakeLists.txt`
+  and `src/CMakeLists.txt`, esp32-camera from the component registry (`src/idf_component.yml`, every component pinned
+  by the committed `dependencies.lock`; `managed_components/` is downloaded, git-ignored). A clean build takes ~11 min
+  (IDF's Python env and the components are fetched once into `.pio-core` and the project), an incremental one about
+  a minute. Any `platformio.ini` change, a `PLATFORMIO_BUILD_FLAGS` change included, makes PlatformIO wipe
+  `.pio/build/esp32s3cam`: a clean build again. IDF's `-Werror=all` holds for every source, `src/` included, except
+  `-Wformat-truncation` in `src/` (`build_src_flags`, which land after IDF's flags) and IDF's own `-Wno-error=` list
+  (unused functions and variables, deprecated, `-Wextra`).
 - Flash: `pio run -e esp32s3cam -t upload` over the board's own native USB port (it shows up as a COM port, no UART
   chip). Unplug the link cable first: it carries 15 V (README safety note).
 - **Self-test** (`src/selftest/`, compiled only with `-DOAFE_SELFTEST`; empty otherwise): from `firmware/link/`,
@@ -133,9 +142,16 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   mode. With pyserial set `dtr`/`rts` to False before opening (`s = serial.Serial(); s.port = ...; s.dtr = False;
   s.rts = False; s.open()`).
 - **XMC bootloader patch.** This board's 16 MB XMC-type flash (JEDEC 20 70 18) makes the stock IDF bootloader boot-loop
-  ("XMC flash startup fail"). `tools/patch_xmc_bootloader.py` patches the built `bootloader.bin` (needs `dio` flash mode)
-  and fails the build when its byte pattern is not found exactly once, e.g. after a platform upgrade: update the pattern,
-  never skip the patch. `platform` is pinned to `espressif32@8.0.0`.
+  ("XMC flash startup fail"). `tools/patch_xmc_bootloader.py` patches the built `bootloader.bin` (built from source
+  since the IDF build; needs `dio` flash mode) and fails the build when its byte pattern is not found exactly once, e.g.
+  after a platform or IDF upgrade: update the pattern, never skip the patch. `platform` is pinned to
+  `espressif32@8.0.0`, the frameworks in `platform_packages`.
+- **sdkconfig rule.** `sdkconfig.defaults` is the one source of the IDF configuration (the prebuilt Arduino core's own
+  dio_opi sdkconfig with only `CONFIG_LWIP_TCP_SND_BUF_DEFAULT` / `CONFIG_LWIP_TCP_WND_DEFAULT` raised from 5744 / 5760
+  to 23360). The build writes `sdkconfig.esp32s3cam` (git-ignored), and IDF keeps that file's values over the defaults,
+  so `tools/sdkconfig_fresh.py` (pre-script) deletes it whenever the defaults are newer. Change options in
+  `sdkconfig.defaults` only, never with menuconfig or in the generated file. `cfg::kFileSendSlice` must stay at or
+  below the send buffer (a `static_assert` in `net/Files.cpp`).
 - **Partitions.** `partitions_8mb.csv` (two 3 MB OTA slots + 1.9 MB LittleFS) on 16 MB flash; it can grow.
 - **No GPIO 17/18/43/44.** Camera data and the ROM boot log (it would reach the Drive). See `BridgeConfig.hpp`.
 - **Signed images only.** Every image reaches the OTA slot through `net/Update`'s `Writer` (hash while writing,
@@ -143,14 +159,14 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   and selects the slot). A new way to install an image must use it. Update all stages the Link image verified but not
   ended (`update::stage`, not bootable) and selects it with `update::select()` only after the Drive install; every
   other exit drops it (`update::release()`), and `update::hold()` keeps every other install out meanwhile. The private key lives outside the repo (`~/.oae-keys/`, `tools/sign_release.py`); never commit it.
-- **Sockets.** lwIP has 16 (`CONFIG_LWIP_MAX_SOCKETS`, fixed in the prebuilt core), all spoken for: httpd
+- **Sockets.** lwIP has 16 (`CONFIG_LWIP_MAX_SOCKETS` in `sdkconfig.defaults`, the prebuilt core's value), all spoken for: httpd
   `kHttpMaxSockets` (5) + 3, :4030 listener + 2 clients + one refused, live view listener + viewer + one refused, and one
   outbound HTTPS client (`net/Outbound`: the GitHub update download or check, a catalog build file or the planes
   fetch, one at a time; the next gets `busy`). SNTP, DNS and mDNS use lwIP pcbs; guiding and plate solving open none; a `net/Files` request (download,
   listing, or the bundled page or an asset when the worker is idle: `sendAsset`) keeps its httpd session while it runs or waits (at most 2), and so does a Frame preview being sent by
   `hw/Frame`'s send task (at most 1, off the httpd task). A new server or client slot must take its sockets from one of these.
 - **Internal RAM and TLS.** Internal RAM is what runs out first (task stacks, camera DMA, WiFi and lwIP buffers,
-  httpd), PSRAM has megabytes. The prebuilt core's mbedTLS is built for internal RAM only, so `net/TlsMem::begin()`
+  httpd), PSRAM has megabytes. mbedTLS is built for internal RAM only (`sdkconfig.defaults`, as in the prebuilt core), so `net/TlsMem::begin()`
   (first in `setup()`, before WiFi) replaces its allocator: blocks of `cfg::kTlsPsramFrom` or more from PSRAM first.
   Keep it that way: no second allocator, no `esp_tls`/mbedTLS option that pins buffers internal. Every outbound
   HTTPS session goes through `net/Update` `open()` (or Planes' own client) and logs `heap tls open` / `tls up (session

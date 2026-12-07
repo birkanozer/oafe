@@ -250,9 +250,10 @@ constexpr int kSdFreqKhz           = 40000;  // SDMMC clock (1-bit): 40 MHz high
 // GET /api/cam/file reads any size in blocks of this many bytes, each one SD job, from net/Files' task: two buffers per
 // download (the next block is read while the current one is sent), the second always PSRAM.
 constexpr uint32_t kCamFileChunk = 16 * 1024;
-// ...and sends each block in slices of this many bytes: a send larger than lwIP's TCP_SND_BUF (5744 in the prebuilt
-// core) stalls (bench 2026-12-07: 16 KB sends 13-110 ms each, 189 KB/s; 4 KB sends 2-26 ms, 214 KB/s).
-constexpr uint32_t kFileSendSlice = 4 * 1024;
+// ...and sends each block in slices of this many bytes, at most lwIP's TCP send buffer (CONFIG_LWIP_TCP_SND_BUF_DEFAULT,
+// 23360 in sdkconfig.defaults; net/Files.cpp checks it): a larger send stalls. Bench 2026-12-07: with the prebuilt
+// core's 5744 4 KB slices ran 250 KB/s; with 23360, 4 KB 300 KB/s and 16 KB 392 KB/s (the 875 KB stack JPEG).
+constexpr uint32_t kFileSendSlice = 16 * 1024;
 // Imaging sessions drop frames until this long after the RAW setup (the sensor is powered up anew for it): the level
 // above black, light and dark alike, falls after the setup, by about 20 % in 10 s and 47 % in 54 s (bench 2026-11-30,
 // 0.1 s and 0.5 s frames in a lit room; hot pixels 23800 -> 7200), so early frames would not match later ones or a dark.

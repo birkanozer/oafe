@@ -7,6 +7,10 @@
 .pio/
 firmware/drive/.pio/
 firmware/link/.pio/
+# OAFE Link (Arduino on ESP-IDF): the sdkconfig the build writes from sdkconfig.defaults and the downloaded components
+# (their versions are pinned by the committed dependencies.lock)
+firmware/link/sdkconfig.esp32s3cam*
+firmware/link/managed_components/
 
 # The old folder names (up to v0.16): what stays there after a pull is local only (move your local configs, see
 # CHANGELOG)

@@ -28,6 +28,14 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
   per stall, and the page and its assets are sent by the file worker instead of the web server task (so a slow phone
   no longer holds up another phone's STOP).
 
+### Changed
+
+- **Downloads about 4x faster.** The 875 KB stacked JPEG now comes in at ~390 KB/s instead of 89 KB/s (a 9.8 MB FITS
+  at ~390 KB/s; bench, Link and PC on a 4G hotspot). The Link reads the next card block while it sends the current one, and it is
+  now built as Arduino on ESP-IDF 5.5.5 from source (was the prebuilt Arduino core) so its TCP send buffer and window
+  could grow from 5744 / 5760 to 23360 bytes, sent in 16 KB slices. STOP latency, the WebSocket and free memory are
+  unchanged. Builds from source take ~11 min the first time (IDF and its components are downloaded once).
+
 ## [v0.21.0-beta.3] - 2026-12-07
 
 `v0.21.0-beta.1` and `v0.21.0-beta.2` were tagged but their release builds failed (format strings the Linux compiler
