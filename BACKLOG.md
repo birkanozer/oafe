@@ -114,13 +114,11 @@ file. Slices and their order: `docs/architecture.md` §8.
     far more; profile the file worker (SD read size, send chunks, lwIP send buffer, camera off during a download).
   - USB drive mode (asked 2026-12-07): the native USB port shows the SD card to a PC as a thumb drive (TinyUSB MSC,
     with a CDC console beside it). The Link unmounts the card while the PC has it (no session, stack or download
-    then) and remounts it at eject. USB full speed: ~1 MB/s at best. Flashing then goes through the board's other
-    (CH340/UART) port, or a reset into the ROM loader.
-  - HTTPS for a PWA (asked 2026-12-07): a certificate made on the device is self-signed, so phones warn on every
-    new page and refuse to install it as an app unless the user installs and trusts the Link's own CA by hand (iOS:
-    a profile plus Certificate Trust Settings). A public certificate needs a public domain name and renewals. TLS
-    costs ~40 KB of internal RAM per session (mbedTLS) against the 5 httpd sockets, plus a 1-2 s handshake per new
-    connection. Decide whether a PWA is worth it; the 2026-11-29 decision (D1) chose plain HTTP for this reason.
+    then) and remounts it at eject. USB full speed: ~1 MB/s at best. Plan (user 2026-12-07): the native port moves
+    from USB Serial/JTAG to TinyUSB (OTG) for good, as one composite device: the CDC console always, the MSC drive
+    always enumerated; a Settings toggle "USB drive" only presents the card (media present) or hides it (not ready),
+    refused while a session, stack, download or update runs. Flashing over that port: the 1200-baud touch into the
+    ROM loader (Arduino's TinyUSB CDC), else the BOOT button; a crash before USB starts needs the button; JTAG is lost.
   - Card dump (`OAFE_CARDDUMP`) hung once after ~200 MB (no reply until a hard reset); the bench script resets and
     resumes. Find the stall (USB Serial/JTAG write or the SD job).
 - **Images page.** Self-test coverage of `/api/files`.

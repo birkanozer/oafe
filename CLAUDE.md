@@ -211,3 +211,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   LCD and Stellarium GoTos get it too; the LCD needs no change).
 - 2026-12-06 The object catalog (`objects.bin`, OpenNGC) and the Tycho IDs (`stars.ids`) are built on the Link or a PC,
   never shipped; the IAU proper names ship as a table.
+- 2026-12-07 No HTTPS and no PWA for now: the Link stays plain HTTP (D1). A certificate made on the device is
+  self-signed (warnings, no app install without a hand-installed CA on every phone); a trusted one needs a public
+  domain and renewals; each TLS session costs ~40 KB of internal RAM and a 1-2 s handshake. "Add to Home Screen" (an
+  icon; full screen on iOS) covers most of it. Revisit only if a PWA-only browser feature becomes necessary.
