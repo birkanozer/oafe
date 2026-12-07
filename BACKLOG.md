@@ -7,9 +7,8 @@ file. Slices and their order: `docs/architecture.md` §8.
 ## Next
 
 - **Bench test: [`docs/bench-test.md`](docs/bench-test.md)** (nothing since ~v0.4 has run on hardware). First: the
-  `:MAZ` sign and unit and the LCD STOP gap during polar moves from idle (Solving, polar and guiding); Update all on
-  hardware, the Drive GitHub download field check and the TLS memory check (Link and Drive updates); Own WiFi Auto
-  teardown (WiFi). Then by area:
+  `:MAZ` sign and unit and the LCD STOP gap during polar moves from idle (Solving, polar and guiding); Own WiFi Auto
+  teardown (WiFi). (Update all, the Drive's GitHub download and the TLS memory ran on hardware 2026-12-07.) Then by area:
   - [Before you start](docs/bench-test.md#before-you-start): supply, SWD, first flash, debug build, USB console.
   - [Drive board and LCD](docs/bench-test.md#drive-board-and-lcd): driver enables, serial, LCD, supply sense, LTO.
   - [Drive motion](docs/bench-test.md#drive-motion): manual slews, idle (F1), limits, Motors rows, buzz, backlash.
@@ -65,13 +64,6 @@ file. Slices and their order: `docs/architecture.md` §8.
         multicast-to-unicast;
       - DTIM 1.
       Then write a wiki note for users with WPA3/802.11ax routers.
-- **Drive update download from GitHub fails on some networks (field 2026-12-03, v0.18.0-beta.1).** The signature
-  download (redirect host) failed with `net` on `home-wifi`; v0.19 logs every hop and retries once after 2 s;
-  the Link's own install goes through the same `open()`. Field check and log format in bench-test.md. Decide from the
-  `log`: (a) `status 200` on the second try: the retry fixed it; (b) both tries fail on
-  the redirect host at ~15000 ms: raise `kGhTimeoutMs` for the redirect hop, or the network blocks the host (then only
-  the phone upload works: say so in the error text); (c) errno 0 / esp 0x8001-class at once: DNS for that host fails
-  there. Workaround: upload the `.bin` + `.sig` from the phone. Delete once (a) or the text of (b)/(c) is settled.
 - **Camera page leftovers (the redesign shipped in round v0.21).**
   - **Camera shutter** for the user's own camera while the finder guides: phone Bluetooth remote button, camera
     Bluetooth by each maker's remote protocol (Canon, Sony, Nikon, Fujifilm; Bulb only where the maker allows it), or a
@@ -122,9 +114,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     far more; profile the file worker (SD read size, send chunks, lwIP send buffer, camera off during a download).
   - Card dump (`OAFE_CARDDUMP`) hung once after ~200 MB (no reply until a hard reset); the bench script resets and
     resumes. Find the stall (USB Serial/JTAG write or the SD job).
-- **Phone connections.** Run the page-entry loads one after another, or close idle HTTP keep-alive sessions on the Link.
-- **Images page.** Self-test coverage of `/api/images` and `/api/files`; refuse a re-stack while its
-  session is being deleted.
+- **Images page.** Self-test coverage of `/api/files`.
 - **Round v0.21 follow-ups (parked from the reviews).**
   - SdCheck's old-card move lists each old folder in one go (`listOld`, strings and vectors on the SD task's 10 KB
     stack): batch it if the bench shows the stack short (bench-test.md, Camera and imaging).
@@ -136,9 +126,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   - An arrival while a Centre runs gives no automatic Centre and no skip event (so the Link's own GoTos never trigger
     one); the Arrived card then waits for its timeout.
   - The bench checks of the round are in bench-test.md (Camera and imaging; Solving, polar and guiding), not here.
-- **Release pipeline (round 10).** (3) GitHub Pages is not enabled (Settings > Pages > Source: GitHub Actions). (4) The
-  leak scan's path and e-mail patterns could hit by chance in compressed data (the gzipped app): an exact `ALLOW` entry,
-  never a broad one.
+- **Release pipeline (round 10).** The leak scan's path and e-mail patterns could hit by chance in compressed data (the
+  gzipped app): an exact `ALLOW` entry, never a broad one.
 - **Round 9 review follow-ups.** (3) SKR Mini E3 V2 over ST-Link connects under reset (NRST wired): untested. (4) A
   pre-0xA7 block (0xA1-0xA5) is migrated at the first boot with the marker cleared first: a power cut in that window
   loses the LCD settings (only users who skip versions); optionally migrate after a few seconds of uptime.
@@ -202,6 +191,10 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Phone Adjust leftovers (the redesign shipped in v0.20).** Focus mm: 4096 half steps per motor turn, gear 4 and 20 mm
   per knob turn are assumptions until measured (Focus card settings). Set home from a solve anywhere in the sky: see
   the Set home from solve bullet of the v0.19 follow-ups.
+- **Southern Hemisphere (roadmap, user 2026-12-07).** The automatic alignment's true-home stage (`:XHS`, today
+  northern only: a southern site only goes home) and Set home from a solve (refused `homesouth`) for southern sites:
+  the south celestial pole, upstream's `currentRA` +12 h rule and its GoTo flip there; then a bench check of polar
+  alignment by plate solving against the south pole.
 - **Pointing model.** A real two/three-star model (cone, polar error) instead of OAT's single sync offset; the second
   star only checks and re-syncs today. Plate solving makes it cheaper (many solved points).
 - **Guiding follow-ups.** Measure backlash past 5 s (a longer first South in the calibration, or a dedicated probe); RA
@@ -246,23 +239,14 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Z: a late `:XSQ<id>#` from one phone can stop another phone's newer hold run on the same axis (the Drive keys
     `holdStop` on `_holdRun`, not on the owner; it only ever stops); after a Link reboot the Drive still counts the Focus
     home as set (its flag is per Drive boot, the Link's focus position is lost).
-- User report 2026-12-01 (5), TLS out of internal RAM (`mbedtls_ssl_setup returned -0x7F00`, every GitHub update
-  failed): fixed in code for v0.17.0-beta.1 (`net/TlsMem`: mbedTLS's big blocks from PSRAM; `tlsmem` error code; heap
-  logging), **not yet verified on the board**: steps and the fallbacks in bench-test.md, Link and Drive updates.
 - Step move during a GoTo started from idle makes the GoTo end idle (accepted in point-adjust); a pad jog from idle
   during such a GoTo ends idle too (F1), same family.
 - One unexplained USB log stall seen in a Link self-test run (v0.11.0).
-- Bench 2026-12-07 (link-perf): ping from a PC on the same home WiFi to the Link is 10 ms - 1.3 s (average 100-350 ms;
-  2 ms to the router), worse with uptime and around sessions; not caused by scans (none while joined) and only partly by
-  the camera. Suspects: esp32-camera's `cam_task` at the WiFi task's priority on core 0, flash/PSRAM bus contention
-  (`ESP_WIFI_IRAM_OPT` off in the prebuilt core), the router/repeater path. On the Link's own access point (same build,
-  a session running) ping averaged 13 ms (max 69) and a stacked JPEG came at 89 KB/s against 24 KB/s on the home WiFi:
-  mostly the home WiFi path (channel 11, crowded). Left: why the station side is that slow; try the hotspot channel,
-  `WiFi.setSleep`/power save already off.
-- Bench 2026-12-07: with Own WiFi On the Link reports its access point up (`OAFE-Link`, 192.168.4.1) and a phone sees
-  it, but a Windows laptop (Intel WiFi) did not list it in its scans for minutes. Later the same day it listed it and
-  joined with a saved profile once a scan showed it (`netsh wlan connect` before that fails: "network not available").
-  Probably Windows' scan cache; a wiki note for PC users may be enough.
+- link-perf WiFi path (bench 2026-12-07): mostly the home WiFi (13 ms ping on the Link's own access point against
+  100-350 ms at home); Link-side suspects (`cam_task` at the WiFi task's priority, flash/PSRAM bus contention) not ruled
+  out. Router test: see the Phone STOP bar item.
+- Windows laptops (Intel WiFi) may not list `OAFE-Link` for minutes (probably Windows' scan cache; it joined with a
+  saved profile once listed): add a wiki note for PC users.
 - link-perf review leftovers (small windows, not seen on the bench):
   - `hw/Frame.cpp` `close()` still waits 750 x 20 ms for the send, sized for the old 1 s stall timeout; `txRun` now
     allows 10 s. A send still running at the next `open()` gets its buffer pointers overwritten (~400 KB PSRAM leak).
