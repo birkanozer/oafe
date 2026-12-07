@@ -17,7 +17,7 @@
 //   503 {"error":"nocam"} for a setting while the camera is not ready, 409 {"error":"session"} while a session job holds
 //   the camera, 409 {"error":"guiding"} while it is the finder's automatic guide loop: that request claims the camera
 //   for live view (liveHeld), so the page retries once its stream is up.
-// - POST /api/cam/capture, body {} or {"time":"<phone UTC>"} (400 invalid otherwise) -> 202 {"ok":true,"file":"OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg"} (hw/Sd: UTC
+// - POST /api/cam/capture, body {} or {"time":"<phone UTC>"} (400 invalid otherwise) -> 202 {"ok":true,"file":"OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_SHOT.jpg"} (hw/Sd: UTC
 //   name from the phone's time, else the Link's SNTP clock, NODATE/SHOTS/S nnnn_SHOT.jpg with neither; the name it gets in GET /api/cam "file"): a full-resolution JPEG (the
 //   driver's largest size for the sensor, finest quality kCamQualityMin, coarser only when that does not fit the frame
 //   buffer: core/CamApi camCaptureQuality) written to the card by the SD task; GET /api/cam "capture" goes busy -> saved or

@@ -30,6 +30,7 @@
 #include "hw/Catalog.hpp"
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
+#include "net/NetView.hpp"
 #include "net/Sntp.hpp"
 
 namespace bridge::sd
@@ -573,7 +574,8 @@ CaptureVerdict reserveCapture(char *file, size_t cap, uint32_t phoneUtc, const c
         return v;
     nights::Stamp st;
     char path[kShotPathMax] = "";
-    if (!nights::stampOf(dated ? utc : 0, seq, st) || !capturePath(st, target, path, sizeof(path), ext))
+    const nights::Site site = netview::readSite();  // the night of a shot follows the site as a session's does
+    if (!nights::stampOf(dated ? utc : 0, seq, site, st) || !capturePath(st, target, path, sizeof(path), ext))
     {
         abortCapture();  // never: the verdict checked the seq
         return CaptureVerdict::Full;

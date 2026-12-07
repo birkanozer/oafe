@@ -1127,7 +1127,7 @@ esp_err_t getList(httpd_req_t *req)
 //         "stack":true,"fits":true,"running":false}: OAFE/NIGHTS/<night>/<SESSIONS|DARKRUNS>/<name>/ (stack.jpg,
 //         stack.fits, session.txt, frames: GET /api/files?dir=<that folder> when the page opens it; "running": its
 //         session writes, nothing read)
-//   SHOT {"name":"213012_M42.jpg","date":"20261205-213012","size":123,"time":<fatTime>}: .../<night>/SHOTS/<name>
+//   SHOT {"name":"20261205213012_M42.jpg","date":"20261205-213012","size":123,"time":<fatTime>}: .../<night>/SHOTS/<name>
 //         (shots.txt beside them)
 //   DARK {"name":"20s_x2.fits","size":123,"time":<fatTime>}: OAFE/DARKS/<name> (its .txt beside it)
 // Totals let the page offer "More sessions (n)" and "Older nights". No thumbnails: pictures load only when tapped

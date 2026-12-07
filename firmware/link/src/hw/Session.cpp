@@ -2108,7 +2108,8 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
         mem::refusal("session stack", memNeedStack(false)))
         return StartResult::LowMem;
     Job j{};
-    j.req = q;
+    j.req      = q;
+    j.req.site = netview::readSite();  // the night is decided here, once: a later site change (or Auto's lock) keeps it
     if (!j.req.time[0])  // no phone time (a dark run, a page that sends none): the Link's clock from SNTP, else NODATE
     {
         const int64_t ms = sntp::utcMs();

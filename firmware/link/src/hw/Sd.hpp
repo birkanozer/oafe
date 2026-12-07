@@ -20,7 +20,7 @@
 //   (smaller on cards under about 2.3 GB, so FAT32 still has enough clusters); it TRIMs the whole card, so it may
 //   take a while on a big card.
 // Camera captures (hw/Cam) are written by this task too, so a file never races a probe or a format: the httpd task
-// reserves the next OAFE/NIGHTS/<night>/SHOTS/<HHMMSS>_SHOT.jpg (core/Nights: the Link's UTC clock from SNTP; with no
+// reserves the next OAFE/NIGHTS/<night>/SHOTS/<yyyymmddhhmmss>_SHOT.jpg (core/Nights: the Link's UTC clock from SNTP; with no
 // clock NODATE/SHOTS/S nnnn_SHOT.jpg, the S number shared with NODATE sessions and dark runs, scanned at each mount,
 // 1 after a format), the camera task hands the frame over, this task writes it (a taken name gets "-<n>", never
 // overwritten), appends its shots.txt line and frees the frame.
