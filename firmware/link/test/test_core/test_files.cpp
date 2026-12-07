@@ -13,37 +13,37 @@ using bridge::nights::Group;
 
 namespace
 {
-const char *kRun = "OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20";
+const char *kRun = "OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20";
 }
 
 TEST(FilesTest, Folders)
 {
     for (const char *d : {"OAFE/NIGHTS", "OAFE/DARKS", "OAFE/BACKUP", "OAFE/FIRMWARE", "OAFE/NIGHTS/2026-12-05",
-                          "OAFE/NIGHTS/NODATE", "OAFE/NIGHTS/2026-12-05/SHOTS", "OAFE/NIGHTS/2026-12-05/SESSIONS",
+                          "OAFE/NIGHTS/NODATE", "OAFE/NIGHTS/2026-12-05/SHOTS", "OAFE/NIGHTS/2026-12-05/RAWS",
                           "OAFE/NIGHTS/2026-12-05/DARKRUNS", kRun, "OAFE/NIGHTS/NODATE/DARKRUNS/S0001_1s_x1_n1",
-                          "OAFE/NIGHTS/2026-12-05/SESSIONS/oddname"})
+                          "OAFE/NIGHTS/2026-12-05/RAWS/oddname"})
         EXPECT_TRUE(dirOk(d)) << d;
     for (const char *d : {"", "/", "OAFE", "OAFE/CATALOG", "OAFE/RAW", "OAFE/STACK", "OAFE/DARK", "DCIM",
                           "OAFE/NIGHTS/", "OAFE/NIGHTS/x", "OAFE/NIGHTS/2026-13-05", "OAFE/NIGHTS/2026-12-05/",
                           "OAFE/NIGHTS/2026-12-05/SHUTTER", "OAFE/NIGHTS/2026-12-05/SHOTS/x",
-                          "OAFE/NIGHTS/2026-12-05/SESSIONS/", "OAFE/NIGHTS/2026-12-05/SESSIONS/a/b",
-                          "OAFE/NIGHTS/2026-12-05/SESSIONS/..", "OAFE/NIGHTS/2026-12-05/SESSIONS/.x",
-                          "OAFE/NIGHTS/2026-12-05/SESSIONS/a b", "OAFE/DARKS/x", "../OAFE/DARKS", "OAFE//DARKS",
-                          "oafe/darks", "OAFE/NIGHTS/2026-12-05/SESSIONS/%2e%2e", "/OAFE/DARKS"})
+                          "OAFE/NIGHTS/2026-12-05/RAWS/", "OAFE/NIGHTS/2026-12-05/RAWS/a/b",
+                          "OAFE/NIGHTS/2026-12-05/RAWS/..", "OAFE/NIGHTS/2026-12-05/RAWS/.x",
+                          "OAFE/NIGHTS/2026-12-05/RAWS/a b", "OAFE/DARKS/x", "../OAFE/DARKS", "OAFE//DARKS",
+                          "oafe/darks", "OAFE/NIGHTS/2026-12-05/RAWS/%2e%2e", "/OAFE/DARKS"})
         EXPECT_FALSE(dirOk(d)) << d;
     EXPECT_FALSE(dirOk(nullptr));
     EXPECT_TRUE(sessionDirOk(kRun));
     EXPECT_TRUE(sessionDirOk("OAFE/NIGHTS/NODATE/DARKRUNS/S0001_1s_x1_n1"));
-    EXPECT_FALSE(sessionDirOk("OAFE/NIGHTS/2026-12-05/SESSIONS"));
+    EXPECT_FALSE(sessionDirOk("OAFE/NIGHTS/2026-12-05/RAWS"));
     EXPECT_FALSE(sessionDirOk("OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg"));
     EXPECT_FALSE(sessionDirOk("OAFE/RAW/x"));
 }
 
 TEST(FilesTest, Files)
 {
-    for (const char *p : {"OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20/stack.jpg",
-                          "OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20/0001.fits",
-                          "OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20/session.txt",
+    for (const char *p : {"OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20/stack.jpg",
+                          "OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20/0001.fits",
+                          "OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20/session.txt",
                           "OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg", "OAFE/NIGHTS/2026-12-05/SHOTS/shots.txt",
                           "OAFE/NIGHTS/NODATE/DARKRUNS/S0001_1s_x1_n1/0001.fits", "OAFE/DARKS/20s_x2.fits",
                           "OAFE/DARKS/20s_x2.txt", "OAFE/BACKUP/robin-settings-20261201-213000.json",
@@ -53,7 +53,7 @@ TEST(FilesTest, Files)
                           "OAFE/DARKS/a b.fits", "OAFE/DARKS/x..fits", "OAFE/DARKS/x.", "OAFE/DARKS/", "OAFE/DARKS",
                           "x.jpg", "OAFE/CATALOG/stars.bin", "OAFE/boot-check.txt", "DCIM/OAE_0001.jpg",
                           "OAFE/STACK/x_stack.jpg", "OAFE/NIGHTS/2026-12-05/x.jpg", "OAFE/NIGHTS/x.jpg",
-                          "OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20/a/b.fits", "", "OAFE/DARKS/x\\y.fits"})
+                          "OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20/a/b.fits", "", "OAFE/DARKS/x\\y.fits"})
         EXPECT_FALSE(fileOk(p)) << p;
     EXPECT_FALSE(fileOk(nullptr));
     // The deepest path: a run folder and a file of the longest names.
@@ -133,11 +133,15 @@ TEST(FilesTest, BeingWritten)
     EXPECT_TRUE(beingWritten(kRun, w));
     EXPECT_TRUE(beingWritten((std::string(kRun) + "/session.txt").c_str(), w));
     EXPECT_FALSE(beingWritten((std::string(kRun) + "b").c_str(), w));  // a longer name is another folder
-    EXPECT_TRUE(beingWritten("oafe/nights/2026-12-05/sessions/213000_m42_20S_X2_N20/0001.FITS", w));  // FAT ignores case
-    EXPECT_FALSE(beingWritten("OAFE/NIGHTS/2026-12-05/SESSIONS", w));
+    EXPECT_TRUE(beingWritten("oafe/nights/2026-12-05/raws/213000_m42_20S_X2_N20/0001.FITS", w));  // FAT ignores case
+    EXPECT_FALSE(beingWritten("OAFE/NIGHTS/2026-12-05/RAWS", w));
     EXPECT_FALSE(beingWritten("OAFE/NIGHTS/2026-12-05", w));
     EXPECT_FALSE(beingWritten("OAFE/NIGHTS", w));
     EXPECT_FALSE(beingWritten("OAFE/DARKS/20s_x2.fits", w));
+    // Its stacked JPEG in STACKED counts as its folder; the other JPEGs there do not.
+    EXPECT_TRUE(beingWritten("OAFE/NIGHTS/2026-12-05/STACKED/213000_M42_20s_x2_n20.jpg", w));
+    EXPECT_FALSE(beingWritten("OAFE/NIGHTS/2026-12-05/STACKED/213001_M42_20s_x2_n20.jpg", w));
+    EXPECT_FALSE(beingWritten("OAFE/NIGHTS/2026-12-05/STACKED", w));
     // Stacking: its folder and the master darks.
     w.exposing = false;
     w.stacking = true;
@@ -320,12 +324,18 @@ TEST(FilesTest, ListItems)
 {
     uint32_t k = 0;
     EXPECT_TRUE(listItem(Group::Sessions, "213000_M42_20s_x2_n20", true, k));
-    EXPECT_FALSE(listItem(Group::Sessions, "213000_M42_20s_x2_n20", false, k));  // a file in SESSIONS
+    EXPECT_FALSE(listItem(Group::Sessions, "213000_M42_20s_x2_n20", false, k));  // a file in RAWS
     EXPECT_FALSE(listItem(Group::DarkRuns, "bad name", true, k));
     EXPECT_TRUE(listItem(Group::Shots, "213012_SHOT.jpg", false, k));
     EXPECT_TRUE(listItem(Group::Shots, "213012_M42.FITS", false, k));
     EXPECT_FALSE(listItem(Group::Shots, "shots.txt", false, k));
     EXPECT_FALSE(listItem(Group::Shots, "x.jpg", true, k));
+    uint32_t kd = 0;  // a STACKED JPEG ranks as its RAWS folder would
+    EXPECT_TRUE(listItem(Group::Stacked, "M42_20s_x2_n20_20261205213000.jpg", false, k));
+    EXPECT_TRUE(listItem(Group::Sessions, "M42_20s_x2_n20_20261205213000", true, kd));
+    EXPECT_EQ(k, kd);
+    EXPECT_FALSE(listItem(Group::Stacked, "M42_20s_x2_n20_20261205213000.fits", false, k));
+    EXPECT_FALSE(listItem(Group::Stacked, "x.jpg", true, k));
     EXPECT_TRUE(listItem(Group::Darks, "20s_x2.fits", false, k));
     EXPECT_FALSE(listItem(Group::Darks, "20s_x2.txt", false, k));  // a sidecar
     // Masters: shortest exposure first, then the lowest gain; other names last.
@@ -382,6 +392,7 @@ Item run(const char *name, int frames, bool jpg, bool fits, bool running = false
     i.frames  = frames;
     i.jpg     = jpg;
     i.fits    = fits;
+    i.raws    = true;
     i.running = running;
     return i;
 }
@@ -421,13 +432,13 @@ TEST(FilesTest, NightsJson)
     EXPECT_STREQ(out.c_str(),
                  R"({"total":2,"offset":0,"nights":[)"
                  R"({"night":"NODATE","sessions":{"total":1,"items":[{"name":"S0001_M42_20s_x2_n20","date":"","target":"M42",)"
-                 R"("exp":20,"gain":2,"count":20,"stack":false,"fits":false,"running":true}]},)"
+                 R"("exp":20,"gain":2,"count":20,"stack":false,"fits":false,"raws":true,"running":true}]},)"
                  R"("shots":{"total":0,"items":[]},"darkruns":{"total":0,"items":[]}},)"
                  R"({"night":"2026-12-05","sessions":{"total":7,"items":[{"name":"023000_M42_20s_x2_n20",)"
                  R"("date":"20261206-023000","target":"M42","exp":20,"gain":2,"count":20,"stack":true,"fits":true,)"
-                 R"("running":false}]},"shots":{"total":1,"items":[{"name":"213012_MOON.jpg","date":"20261205-213012",)"
+                 R"("raws":true,"running":false}]},"shots":{"total":1,"items":[{"name":"213012_MOON.jpg","date":"20261205-213012",)"
                  R"("size":123,"time":1796506212}]},"darkruns":{"total":1,"items":[{"name":"oddname","date":"","target":"",)"
-                 R"("exp":0,"gain":0,"count":0,"stack":false,"fits":false,"running":false}]}}]})");
+                 R"("exp":0,"gain":0,"count":0,"stack":false,"fits":false,"raws":true,"running":false}]}}]})");
     EXPECT_FALSE(nightsJson(*p, out.data(), 100));
 }
 
@@ -450,19 +461,27 @@ TEST(FilesTest, NightsJsonNewNames)
     p->nights[1].darkRuns.total    = 1;
     p->nights[1].darkRuns.n        = 1;
     p->nights[1].darkRuns.items[0] = run("DARK_20s_x2_n20_20261206230500", 20, false, false);
+    p->nights[1].sessions.total    = 3;  // an old shot's STACKED JPEG alone, NA exposure and gain
+    p->nights[1].sessions.n        = 3;
+    p->nights[1].sessions.items[2] = run("NT_NA_xNA_n1_20261206220000", 0, true, false);
+    p->nights[1].sessions.items[2].raws = false;
     std::string out(4096, '\0');
     ASSERT_TRUE(nightsJson(*p, out.data(), out.size()));
     EXPECT_NE(out.find(R"({"name":"NT_5s_x1_n10_S0003","date":"","target":"","exp":5,"gain":1,"count":10,"stack":true,)"),
               std::string::npos)
         << out;
     EXPECT_NE(out.find(R"({"name":"UMA_auto50s_x1_n20_20261207031233","date":"20261207-031233","target":"UMA","exp":50,)"
-                       R"("auto":true,"gain":1,"count":20,"stack":true,"fits":true,"running":false})"),
+                       R"("auto":true,"gain":1,"count":20,"stack":true,"fits":true,"raws":true,"running":false})"),
               std::string::npos)
         << out;
     EXPECT_NE(out.find(R"({"name":"M42_0.5s_x4_n3_20261206213000","date":"20261206-213000","target":"M42","exp":0.5,"gain":4,)"),
               std::string::npos)
         << out;
     EXPECT_NE(out.find(R"({"name":"DARK_20s_x2_n20_20261206230500","date":"20261206-230500","target":"DARK",)"),
+              std::string::npos)
+        << out;
+    EXPECT_NE(out.find(R"({"name":"NT_NA_xNA_n1_20261206220000","date":"20261206-220000","target":"","exp":0,"gain":0,)"
+                       R"("count":1,"stack":true,"fits":false,"raws":false,"running":false})"),
               std::string::npos)
         << out;
 }
@@ -522,7 +541,7 @@ TEST(FilesTest, GroupJson)
     ASSERT_TRUE(groupJson(q, g, out, sizeof(out)));
     EXPECT_STREQ(out, R"({"night":"2026-12-05","group":"sessions","total":7,"offset":5,"items":[{"name":"213000_M42_20s_x2_n20",)"
                       R"("date":"20261205-213000","target":"M42","exp":20,"gain":2,"count":20,"stack":true,)"
-                      R"("fits":false,"running":false}]})");
+                      R"("fits":false,"raws":true,"running":false}]})");
     ASSERT_TRUE(imagesQuery("group=darks", q));
     g.total    = 1;
     g.items[0] = file("20s_x2.fits", 10, 20);

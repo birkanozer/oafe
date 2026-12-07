@@ -221,7 +221,7 @@ TEST(NightsTest, RunNames)
 
     char dir[kRunDirMax];
     ASSERT_TRUE(runDir("2026-12-05", Group::Sessions, "M42_20s_x2_n20_20261205213000", dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/SESSIONS/M42_20s_x2_n20_20261205213000");
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000");
     ASSERT_TRUE(runDir("NODATE", Group::DarkRuns, "DARK_20s_x2_n20_S0003", dir, sizeof(dir)));
     EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/DARKRUNS/DARK_20s_x2_n20_S0003");
     EXPECT_FALSE(runDir("2026-12-05", Group::Sessions, "x", dir, 20));
@@ -417,19 +417,82 @@ TEST(NightsTest, RunDateCrossesMidnight)
 TEST(NightsTest, RunDirParse)
 {
     RunDir r{};
-    ASSERT_TRUE(parseRunDir("OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20", r));
+    ASSERT_TRUE(parseRunDir("OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20", r));
     EXPECT_STREQ(r.night, "2026-12-05");
     EXPECT_EQ(r.group, Group::Sessions);
     EXPECT_STREQ(r.leaf, "213000_M42_20s_x2_n20");
     ASSERT_TRUE(parseRunDir("OAFE/NIGHTS/NODATE/DARKRUNS/S0001_1s_x1_n1", r));
     EXPECT_EQ(r.group, Group::DarkRuns);
-    for (const char *bad : {"", "OAFE/NIGHTS/2026-12-05/SESSIONS", "OAFE/NIGHTS/2026-12-05/SESSIONS/",
-                            "OAFE/NIGHTS/2026-12-05/SHOTS/x", "OAFE/NIGHTS/2026-13-05/SESSIONS/x",
-                            "OAFE/NIGHTS/2026-12-05/SESSIONS/a/b", "OAFE/NIGHTS/2026-12-05/SESSIONS/..",
-                            "OAFE/NIGHTS/2026-12-05/SESSIONS/a b", "OAFE/RAW/x", "oafe/nights/2026-12-05/SESSIONS/x",
-                            "/OAFE/NIGHTS/2026-12-05/SESSIONS/x"})
+    for (const char *bad : {"", "OAFE/NIGHTS/2026-12-05/RAWS", "OAFE/NIGHTS/2026-12-05/RAWS/",
+                            "OAFE/NIGHTS/2026-12-05/SHOTS/x", "OAFE/NIGHTS/2026-13-05/RAWS/x",
+                            "OAFE/NIGHTS/2026-12-05/RAWS/a/b", "OAFE/NIGHTS/2026-12-05/RAWS/..",
+                            "OAFE/NIGHTS/2026-12-05/RAWS/a b", "OAFE/RAW/x", "oafe/nights/2026-12-05/RAWS/x",
+                            "/OAFE/NIGHTS/2026-12-05/RAWS/x", "OAFE/NIGHTS/2026-12-05/SESSIONS/x",
+                            "OAFE/NIGHTS/2026-12-05/STACKED/x"})
         EXPECT_FALSE(parseRunDir(bad, r)) << bad;
     EXPECT_FALSE(parseRunDir(nullptr, r));
+}
+
+// A RAWS run's JPEG is in STACKED under the folder's name; a dark run's stays in its folder.
+TEST(NightsTest, StackJpgPath)
+{
+    char p[kRunDirMax + 16];
+    ASSERT_TRUE(stackJpg("OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000", p, sizeof(p)));
+    EXPECT_STREQ(p, "OAFE/NIGHTS/2026-12-05/STACKED/M42_20s_x2_n20_20261205213000.jpg");
+    ASSERT_TRUE(stackJpg("/sd/OAFE/NIGHTS/NODATE/RAWS/NT_1s_x1_n3_S0004-2", p, sizeof(p)));  // a root before is fine
+    EXPECT_STREQ(p, "OAFE/NIGHTS/NODATE/STACKED/NT_1s_x1_n3_S0004-2.jpg");
+    ASSERT_TRUE(stackJpg("OAFE/NIGHTS/NODATE/DARKRUNS/DARK_1s_x1_n3_S0004", p, sizeof(p)));
+    EXPECT_STREQ(p, "OAFE/NIGHTS/NODATE/DARKRUNS/DARK_1s_x1_n3_S0004/DARK_1s_x1_n3_S0004.jpg");
+    ASSERT_TRUE(stackJpg("OAFE/NIGHTS/2026-12-05/DARKRUNS/213000_1s_x1_n3", p, sizeof(p)));  // old form
+    EXPECT_STREQ(p, "OAFE/NIGHTS/2026-12-05/DARKRUNS/213000_1s_x1_n3/stack.jpg");
+    EXPECT_FALSE(stackJpg("OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000", p, 20));
+    EXPECT_FALSE(stackJpg(nullptr, p, sizeof(p)));
+}
+
+// An old head's full UTC time: noon to noon UTC by the night, or the session text's night_noon_utc.
+TEST(NightsTest, LegacyStart)
+{
+    char ts[16];
+    ASSERT_TRUE(legacyStart("2026-12-05", "213000", 0, ts, sizeof(ts)));
+    EXPECT_STREQ(ts, "20261205213000");
+    ASSERT_TRUE(legacyStart("2026-12-05", "023000", 0, ts, sizeof(ts)));  // after midnight: the next day
+    EXPECT_STREQ(ts, "20261206023000");
+    ASSERT_TRUE(legacyStart("2026-12-05", "20261205213012", 0, ts, sizeof(ts)));  // a full time as it is
+    EXPECT_STREQ(ts, "20261205213012");
+    ASSERT_TRUE(legacyStart("NODATE", "S0007", 0, ts, sizeof(ts)));
+    EXPECT_STREQ(ts, "S0007");
+    // Japan: the night's noon 03:00 UTC on 12-05, the night from 01:00 UTC; 00:30 UTC is the next calendar day.
+    const uint32_t noonJp = utcOfCompact("20261205T030000Z");
+    ASSERT_TRUE(legacyStart("2026-12-05", "013000", noonJp, ts, sizeof(ts)));
+    EXPECT_STREQ(ts, "20261205013000");
+    ASSERT_TRUE(legacyStart("2026-12-05", "003000", noonJp, ts, sizeof(ts)));
+    EXPECT_STREQ(ts, "20261206003000");
+    ASSERT_TRUE(legacyStart("2026-12-05", "010000", noonJp, ts, sizeof(ts)));  // the switch itself
+    EXPECT_STREQ(ts, "20261205010000");
+    EXPECT_FALSE(legacyStart("NODATE", "213000", 0, ts, sizeof(ts)));
+    EXPECT_FALSE(legacyStart("2026-12-05", "SHOT", 0, ts, sizeof(ts)));
+    EXPECT_FALSE(legacyStart("2026-12-05", nullptr, 0, ts, sizeof(ts)));
+}
+
+// An old shot's unknown exposure or gain: NA, new form only.
+TEST(NightsTest, NaLeafReadBack)
+{
+    Leaf l;
+    ASSERT_TRUE(parseLeaf("NT_NA_xNA_n1_20261205213012", l));
+    EXPECT_STREQ(l.exp, "");
+    EXPECT_EQ(l.expS, 0);
+    EXPECT_EQ(l.gain, 0);
+    EXPECT_EQ(l.count, 1);
+    EXPECT_STREQ(l.target, "");
+    EXPECT_STREQ(l.head, "20261205213012");
+    ASSERT_TRUE(parseLeaf("M42_2s_xNA_n1_S0003-2", l));
+    EXPECT_EQ(l.expS, 2);
+    EXPECT_EQ(l.gain, 0);
+    ASSERT_TRUE(parseLeaf("M42_NA_x4_n1_20261205213012", l));
+    EXPECT_EQ(l.gain, 4);
+    EXPECT_FALSE(parseLeaf("M42_autoNA_x4_n1_20261205213012", l));
+    EXPECT_FALSE(parseLeaf("213000_M42_NA_xNA_n1", l));  // the old form never has NA
+    EXPECT_EQ(orderKey("NT_NA_xNA_n1_20261205213012"), orderKey("M42_1s_x1_n1_20261205213012"));
 }
 
 // A phone's "YYYYMMDDTHHMMSSZ" as every POST body takes it (sessions, captures, dark runs): the form and a set clock.

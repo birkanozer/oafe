@@ -7,7 +7,7 @@
 
 // The pure half of the card's file routes (net/Files): which paths a phone may list, download or delete, which folders
 // a writer holds, the folder pages, the Images listing (GET /api/images) and their
-// JSON bodies. Paths are card-relative, no leading slash: "OAFE/NIGHTS/2026-12-05/SESSIONS/<run>/<run>.jpg".
+// JSON bodies. Paths are card-relative, no leading slash: "OAFE/NIGHTS/2026-12-05/RAWS/<run>/<run>.fits".
 namespace bridge::files
 {
 constexpr size_t kNameMax        = 96;  // one path part: [A-Za-z0-9._-], 1..96, no leading or trailing '.'
@@ -16,8 +16,8 @@ constexpr int kPageMax           = 50;  // GET /api/files n=
 constexpr int kPageDefault       = 20;
 constexpr size_t kSessionLogHead = 1024;  // bytes of an old session.txt read for the gain (core/SdCheck)
 
-// The folders the phone sees: OAFE/NIGHTS, OAFE/NIGHTS/<night>, its SHOTS, SESSIONS and DARKRUNS, one level of run
-// folders below SESSIONS and DARKRUNS, OAFE/DARKS, OAFE/BACKUP, OAFE/FIRMWARE. Nothing else on the card (catalog, boot
+// The folders the phone sees: OAFE/NIGHTS, OAFE/NIGHTS/<night>, its SHOTS, STACKED, RAWS and DARKRUNS, one level of
+// run folders below RAWS and DARKRUNS, OAFE/DARKS, OAFE/BACKUP, OAFE/FIRMWARE. Nothing else on the card (catalog, boot
 // check, the old folders of a card from before the nights tree) is reachable.
 bool nameOk(const char *s, size_t n);
 bool dirOk(const char *dir);
@@ -45,8 +45,9 @@ struct Writers
     bool formatting;       // the whole card
     const char *darkFile = nullptr;  // "OAFE/DARKS/<exp>s_x<gain>.fits": the master the exposing session's stack will read
 };
-// Whether `path` (a folder, or a file in one) is being written: the route refuses it (409 "writing"). A night's folders
-// stay listable while a session writes into one of its run folders.
+// Whether `path` (a folder, or a file in one) is being written: the route refuses it (409 "writing"); the run's STACKED
+// JPEG (nights stackJpg) counts as its folder. A night's folders stay listable while a session writes into one of its
+// run folders.
 bool beingWritten(const char *path, const Writers &w);
 
 // FAT date and time fields to Unix seconds (the Link's clock is UTC); 0 before 2020 (the clock was never set: SNTP
@@ -107,8 +108,9 @@ struct Window
     void add(uint32_t key, const char *name, bool dir, uint32_t size, uint32_t time);
     void sort();  // after the last add: e[0..n) in list order
 };
-// Whether a folder entry is an item of group `g` and its list key: Sessions/DarkRuns run folders, Shots .jpg/.fits files
-// (core/Nights orderKey: newest first), Darks .fits masters (shortest exposure first, then the lowest gain; others last).
+// Whether a folder entry is an item of group `g` and its list key: Sessions (RAWS)/DarkRuns run folders, Shots .jpg/.fits
+// files, Stacked .jpg files keyed by the name without ".jpg" (core/Nights orderKey: newest first), Darks .fits masters
+// (shortest exposure first, then the lowest gain; others last).
 bool listItem(nights::Group g, const char *name, bool dir, uint32_t &key);
 
 // GET /api/images query, parsed strictly (the trust boundary): only these keys, each once, digits or names, nothing
@@ -136,9 +138,9 @@ struct ImagesQuery
 };
 bool imagesQuery(const char *query, ImagesQuery &q);  // false: 400
 
-// One item of a group page. Runs: the stack JPEG / FITS there (nights runFile: two stats, no folder walk), running (its session or
-// stack writes: nothing read); Shots and darks: size and
-// fatTime.
+// One item of a group page. Sessions: one per base, a RAWS folder and its STACKED JPEG together (either may be missing);
+// runs: the stack JPEG / FITS (nights stackJpg, runFile: stats, no folder walk), running (its session or stack writes:
+// nothing read); Shots and darks: size and fatTime.
 struct Item
 {
     char name[kNameMax + 1];
@@ -148,6 +150,7 @@ struct Item
     bool running;
     bool jpg;
     bool fits;
+    bool raws;  // the run folder is there (a sessions item may be its STACKED JPEG alone)
 };
 struct GroupPage
 {
@@ -169,7 +172,9 @@ struct NightsPage
 // {"total":12,"offset":0,"nights":[{"night":"2026-12-05","sessions":{"total":7,"items":[RUN,...]},
 //   "shots":{"total":3,"items":[SHOT,...]},"darkruns":{"total":1,"items":[RUN,...]}},...]}
 // RUN  {"name":"M42_20s_x2_n20_20261205213000","date":"20261205-213000","target":"M42","exp":20,["auto":true,]"gain":2,"count":20,
-//       "stack":true,"fits":true,"running":false}   (the folder is OAFE/NIGHTS/<night>/<GROUP>/<name>; its frames: list it)
+//       "stack":true,"fits":true,"raws":true,"running":false}   (sessions: the folder OAFE/NIGHTS/<night>/RAWS/<name>
+//       when raws, the JPEG OAFE/NIGHTS/<night>/STACKED/<name>.jpg when stack; dark runs: DARKRUNS/<name>, the JPEG in
+//       it; its frames: list the folder; exp and gain 0 for NA)
 // SHOT {"name":"20261205213012_M42.jpg","date":"20261205-213012","size":123,"time":1796506212}
 // DARK {"name":"20s_x2.fits","size":123,"time":1796506212}                     (OAFE/DARKS/<name>; .txt beside it)
 // date: the UTC start ("" for NODATE or a name that is not ours), exp/gain/count 0 when the name is not ours.

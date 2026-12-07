@@ -4,14 +4,18 @@
 #include <cstdint>
 
 // The card's nights tree (v0.21) and its names:
-//   /OAFE/NIGHTS/<night>/SHOTS/<head>_<TARGET|SHOT>.<jpg|fits>  + shots.txt
-//   /OAFE/NIGHTS/<night>/SESSIONS/<base>/   <base>_001.fits.., <base>.fits (stack), <base>.jpg (stack), <base>.txt
-//   /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   the same, target DARK
+//   /OAFE/NIGHTS/<night>/STACKED/<base>.jpg  the stacked JPEGs only (a session's, an old shot's)
+//   /OAFE/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits.., <base>.fits (stack), <base>.txt: the folder is named as
+//                                           its JPEG (stackJpg)
+//   /OAFE/NIGHTS/<night>/SHOTS/<head>_<TARGET|SHOT>.<jpg|fits>  + shots.txt: new shots until they become sessions;
+//                                           core/SdCheck moves them into STACKED / RAWS at the next mount
+//   /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   <base>_001.fits.., <base>.fits, <base>.jpg (its stack preview), <base>.txt
 //   /OAFE/DARKS/<exp>s_x<gain>.fits (+ .txt)                                  master darks (core/Session darkName)
 // <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>: the target NT with none (a user target NT is refused:
 // targetOk), the exposure auto<exp>s for an Auto session (its metered one), the full UTC start. With no clock the
 // S nnnn number (the S number the SD task hands out) stands in the place of the time. `x` is always the gain, `n`
-// the frame count. Frames are numbered 001..999 (kSessionCountMax).
+// the frame count. Frames are numbered 001..999 (kSessionCountMax). An old shot moved by core/SdCheck may write NA for
+// an exposure or gain it does not know: "<target>_NA_xNA_n1_<time>".
 // The names before v0.21.1 are still read: "<HHMMSS|S nnnn>[_<TARGET>]_<exp>s_x<gain>_n<count>" with frames 0001.fits,
 // stack.jpg, stack.fits and session.txt in it (a folder keeps the form it was made in: runFile).
 // Every time in a name is UTC. A night is the local date of the evening: it starts at 10:00 local solar time
@@ -79,11 +83,12 @@ bool targetOk(const char *t);
 enum class Group : uint8_t
 {
     Shots,
-    Sessions,
+    Sessions,  // the RAWS folders (the Images page shows each with its STACKED JPEG)
     DarkRuns,
-    Darks,  // not a night folder: /OAFE/DARKS (the listing's master darks)
+    Darks,    // not a night folder: /OAFE/DARKS (the listing's master darks)
+    Stacked,  // the STACKED JPEGs
 };
-const char *groupFolder(Group g);  // "SHOTS", "SESSIONS", "DARKRUNS", "DARKS"
+const char *groupFolder(Group g);  // "SHOTS", "RAWS", "DARKRUNS", "DARKS", "STACKED"
 
 // A run folder's name, the <base>: "<TARGET>_<exp>s_x<gain>_n<count>_<head>" (no target: NT; a dark run's target is
 // always DARK; `autoExp`: "auto<exp>s", the exposure the Auto metering locked). The exposure as core/Session
@@ -109,8 +114,16 @@ enum class RunFile : uint8_t
 bool runFile(RunFile f, const char *leaf, int k, char *out, size_t cap);
 // Whether a folder name is in the old form (or not ours): its files have the old names.
 bool legacyLeaf(const char *leaf);
-// "OAFE/NIGHTS/<night>/<SESSIONS|DARKRUNS>/<leaf>" (card-relative).
+// "OAFE/NIGHTS/<night>/<RAWS|DARKRUNS>/<leaf>" (card-relative).
 bool runDir(const char *night, Group g, const char *leaf, char *out, size_t cap);
+// A run's stacked JPEG, card-relative, from its folder `dir` (as runDir makes it, any root before "OAFE/" kept):
+// "OAFE/NIGHTS/<night>/STACKED/<leaf>.jpg" for a RAWS folder, "<dir>/<runFile StackJpg>" for a dark run (its JPEG
+// stays in its folder) or any other folder. False when it does not fit `cap`.
+bool stackJpg(const char *dir, char *out, size_t cap);
+// The full UTC start "yyyymmddhhmmss" of an old name's head: a 14-digit head and an S nnnn head as they are; an HHMMSS
+// head in `night` by `noonUtc` when it is not 0 (a session text's night_noon_utc: the first time of day HHMMSS at or
+// after cfg::kNightSwitchBeforeNoonH before that noon), else the old noon to noon UTC rule (runDate). False else.
+bool legacyStart(const char *night, const char *head, uint32_t noonUtc, char *out, size_t cap);
 // A shot: "<head>_<TARGET>.<ext>", "..._SHOT.<ext>" with no target; the head is the full UTC time (a shot filed by
 // the local night must carry its date) or S nnnn. Shots before v0.21.1 have the short HHMMSS head.
 bool shotName(const Stamp &st, const char *target, const char *ext, char *out, size_t cap);
@@ -122,9 +135,9 @@ struct Leaf
 {
     char head[kHeadMax];          // the time part: "20261205213000", "S0007", or an old name's "213000"
     char target[kTargetMax + 1];  // "" = none (NT in the new form)
-    char exp[16];                 // as in the name, without "auto"
-    double expS;
-    int gain;
+    char exp[16];                 // as in the name, without "auto"; "" for NA
+    double expS;                  // 0 for NA
+    int gain;                     // 0 for NA
     int count;
     bool autoExp;                 // the new form's "auto<exp>s"
     bool legacy;                  // the old form
@@ -143,7 +156,7 @@ bool nightOk(const char *s, size_t n);  // "YYYY-MM-DD" (a real date) or "NODATE
 // UTC: before noon, the next day). False and "" for NODATE or another head.
 bool runDate(const char *night, const char *head, char *out, size_t cap);
 
-// "OAFE/NIGHTS/<night>/<SESSIONS|DARKRUNS>/<leaf>" split (leaf: one path part, core/Files nameOk rules); false for any
+// "OAFE/NIGHTS/<night>/<RAWS|DARKRUNS>/<leaf>" split (leaf: one path part, core/Files nameOk rules); false for any
 // other path.
 struct RunDir
 {
