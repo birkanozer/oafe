@@ -536,6 +536,16 @@ void loop()
     const bool online = netview::read().staIp != 0;  // a joined hotspot: the only way to GitHub
     update::tick(now, online);                       // the background release check (never installs)
     console::poll(now, moving, quiet);               // the USB console (net/Console): a few bytes a pass
+#ifdef OAFE_FILES_PROF
+    static uint32_t chipAt = 0;  // bench builds: the chip temperature and the signal once a minute, for slow drifts
+    if (now - chipAt >= 60000)
+    {
+        chipAt = now;
+        // temperatureRead() must stay in the loop task (the core's lazy sensor init is unlocked)
+        blog::printf("chip %.1f C, rssi %d, up %lu s\n", temperatureRead(), static_cast<int>(netview::read().staRssi),
+                     static_cast<unsigned long>(now / 1000));
+    }
+#endif
     catalog::tick(now, online);                      // the fetch of a missing star catalog
     delay(cfg::kLoopSleepMs);
 }

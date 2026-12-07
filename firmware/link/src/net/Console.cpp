@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <esp_system.h>
+#include <esp_wifi.h>
 
 #include <cstdarg>
 #include <cstdio>
@@ -55,8 +56,14 @@ void netLine(const netview::View &v)
     netview::dotted(v.apIp, ap, sizeof ap);
     if (v.staIp)
         std::snprintf(rssi, sizeof rssi, "%d dBm", static_cast<int>(v.staRssi));
-    outf("net     station %s, access point %s, channel %u, rssi %s, power save %s\n", v.staIp ? sta : "-", v.apIp ? ap : "-",
-         static_cast<unsigned>(wifi::channel()), rssi, wifi::powerSave());
+    int8_t q = 0;  // the driver's units: 0.25 dBm
+    char tx[16] = "-";
+    if (esp_wifi_get_max_tx_power(&q) == ESP_OK)
+        std::snprintf(tx, sizeof tx, "%.1f dBm", q / 4.0);
+    outf("net     station %s, access point %s, channel %u, rssi %s, power save %s, tx power %s\n",
+         v.staIp ? sta : "-", v.apIp ? ap : "-", static_cast<unsigned>(wifi::channel()), rssi, wifi::powerSave(), tx);
+    // temperatureRead() must stay in the loop task (the core's lazy sensor init is unlocked)
+    outf("chip    %.1f C, up %lu s\n", temperatureRead(), static_cast<unsigned long>(millis() / 1000));
 }
 
 void status(bool moving, bool quiet)
@@ -231,6 +238,14 @@ void run(const Command &c, bool moving, bool quiet)
             outf("wifi join: %s is first in the list; the Link joins it at its next round\n", c.arg);
             return;
         }
+        case Kind::TxPower:
+            if (c.n > 0)
+            {
+                const esp_err_t e = esp_wifi_set_max_tx_power(static_cast<int8_t>(c.n * 4));
+                blog::printf("wifi: tx power %d dBm by console (%s)\n", c.n, esp_err_to_name(e));
+            }
+            netLine(netview::read());
+            return;
         case Kind::CamOff:
             if (const char *why = cam::requestOff())
                 return refused("cam off", why);

@@ -437,6 +437,9 @@ bool begin()
            add("/api/guide", HTTP_GET, guide::getGuide) && add("/api/guide", HTTP_POST, guide::postGuide) &&
            add("/api/planes", HTTP_GET, planes::getPlanes) && add("/api/planes", HTTP_POST, planes::postPlanes) &&
            add("/api/planes/track", HTTP_POST, planes::postTrack) &&
+#ifdef OAFE_FILES_PROF
+           add("/api/prof/blast", HTTP_GET, files::getBlast) &&
+#endif
            add("/*", HTTP_GET, getStatic);
 }
 

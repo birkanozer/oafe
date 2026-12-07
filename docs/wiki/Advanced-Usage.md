@@ -69,6 +69,7 @@ monitor that toggles them can reset the ESP32 or put it into download mode). Lin
 | `progress` | Phase and percent of both update jobs; `"all"` shows Update all's step, its name and percent. |
 | `log [n]` | The last n Link log lines (default 20). Sessions, stacks, plate solves, guide loops and autofocus runs log `heap <step>: internal free ... largest ... DMA ..., PSRAM free ... largest ...` at their start and end (each session's `session.txt` has the same lines). |
 | `wifi` / `wifi join <name>` | The saved networks (never a password) and the network facts / moves one to the top so the Link joins it next. |
+| `wifi txpower [2..20]` | Shows the radio's transmit power, or sets it in dBm (runtime only: the WiFi driver may reset it when WiFi restarts; `status` shows the live value). For network diagnosis. |
 | `cam off` / `cam on` | Stops the camera completely (the sensor is deinitialised, the live view closes) / starts it again. For finding network stalls; `cam off` is refused (with the reason) while a session, plate solve, autofocus, dark frames, guiding or capture runs. The Camera page then shows the camera as failed ("off"); its Retry button, like `cam on`, starts it. |
 | `reboot --yes` | Restarts the Link once the mount is quiet. |
 

@@ -83,6 +83,15 @@ TEST(ConsoleTest, Commands)
     EXPECT_EQ(c.kind, Kind::WifiJoin);
     EXPECT_STREQ(c.arg, "My Home Net");  // spaces inside a name kept
     EXPECT_EQ(p("wifi join").kind, Kind::BadArgs);
+    EXPECT_EQ(p("wifi txpower").kind, Kind::TxPower);
+    EXPECT_EQ(p("wifi txpower").n, 0);
+    c = p("wifi txpower 8");
+    EXPECT_EQ(c.kind, Kind::TxPower);
+    EXPECT_EQ(c.n, 8);
+    EXPECT_EQ(p("wifi txpower 1").kind, Kind::BadArgs);
+    EXPECT_EQ(p("wifi txpower 21").kind, Kind::BadArgs);
+    EXPECT_EQ(p("wifi txpower 8x").kind, Kind::BadArgs);
+    EXPECT_EQ(p("wifi txpower 8 9").kind, Kind::BadArgs);
     EXPECT_EQ(p("wifi join 123456789012345678901234567890123").kind, Kind::BadArgs);  // 33 characters
     EXPECT_EQ(p("wifi forget x").kind, Kind::BadArgs);
 
@@ -97,6 +106,7 @@ TEST(ConsoleTest, Commands)
     EXPECT_EQ(p("cam on --yes").kind, Kind::BadArgs);
     EXPECT_EQ(p("Cam off").kind, Kind::Unknown);
     EXPECT_NE(std::string(helpText()).find("cam off | cam on"), std::string::npos);
+    EXPECT_NE(std::string(helpText()).find("wifi txpower [2..20]"), std::string::npos);
 
     c = p("reboot");
     EXPECT_EQ(c.kind, Kind::Reboot);

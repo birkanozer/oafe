@@ -50,4 +50,10 @@ esp_err_t getImages(httpd_req_t *req);
 esp_err_t postFiles(httpd_req_t *req);
 esp_err_t getObjects(httpd_req_t *req);
 esp_err_t getStars(httpd_req_t *req);
+#ifdef OAFE_FILES_PROF
+// Bench builds only (-DOAFE_FILES_PROF): GET /api/prof/blast?mb=N[&chunk=KB][&buf=i|p][&nodelay=0|1] -> N MB (1..64,
+// default 4) from one RAM buffer through the download loop, no card: the network's ceiling. The same chunk/buf/nodelay
+// keys work on /api/cam/file. Every download logs one "files prof:" line (read and send time, chunks, KB/s).
+esp_err_t getBlast(httpd_req_t *req);
+#endif
 }  // namespace bridge::files

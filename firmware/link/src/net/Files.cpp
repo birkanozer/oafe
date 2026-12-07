@@ -1,6 +1,12 @@
 #include "net/Files.hpp"
 
+#if defined(OAFE_RELEASE) && defined(OAFE_FILES_PROF)
+#error "OAFE_FILES_PROF is a bench build, never a release"
+#endif
+
 #include <esp_heap_caps.h>
+#include <esp_timer.h>
+#include <lwip/sockets.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/idf_additions.h>
 #include <freertos/queue.h>
@@ -41,6 +47,7 @@ enum class Kind : uint8_t
     Objects,  // GET /api/objects (hw/Catalog queryObjects)
     Stars,    // GET /api/stars (hw/Catalog queryStars)
     Asset,    // a bundled page or asset (net/Http getStatic)
+    Blast,    // OAFE_FILES_PROF: GET /api/prof/blast, N MB from RAM through the download loop (the network ceiling)
 };
 struct Work
 {
@@ -53,6 +60,12 @@ struct Work
     char text[objects::kQueryMax + 1];  // Objects: the query (n: the limit)
     double ra, dec, r;                  // Stars
     const assets::Asset *asset;         // Asset (in flash, never copied)
+#ifdef OAFE_FILES_PROF
+    // Bench knobs (query keys on /api/cam/file and /api/prof/blast): chunk KB (0 = the normal buffer), buffer kind
+    // ('i' internal DMA, 'p' PSRAM, 0 = the normal pick), nodelay (-1 = the build's default), blast MB.
+    int chunkKb, nodelay, mb;
+    char bufKind;
+#endif
 };
 constexpr int kQueue         = 2;          // one running, one waiting (a preview and a tapped download)
 constexpr size_t kOutCap     = 12 * 1024;  // a folder page body (PSRAM, per request)
@@ -362,16 +375,121 @@ bool exists(const char *full, bool *dir = nullptr)
 // 512-byte internal copies: slower, but it never takes the ~30 KB internal DMA block a RAW re-init needs); 4 KB
 // internal as the last resort.
 constexpr size_t kInternalChunkFrom = 48 * 1024;
-uint8_t *chunkBuffer(size_t &cap)
+uint8_t *chunkBuffer(size_t &cap, const char *&kind)
 {
-    cap = cfg::kCamFileChunk;
+    cap  = cfg::kCamFileChunk;
+    kind = "internal";
     if (!session::busy() && heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) >= kInternalChunkFrom)
         if (auto *b = static_cast<uint8_t *>(heap_caps_malloc(cap, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)))
             return b;
+    kind = "psram";
     if (auto *b = static_cast<uint8_t *>(heap_caps_malloc(cap, MALLOC_CAP_SPIRAM)))
         return b;
-    cap = kChunkLow;
+    cap  = kChunkLow;
+    kind = "low";
     return static_cast<uint8_t *>(heap_caps_malloc(cap, MALLOC_CAP_INTERNAL));
+}
+
+// ---- OAFE_FILES_PROF: where a download's time goes (one log line per job, never per chunk) ----
+struct Prof
+{
+    int64_t t0 = 0, readUs = 0, sendUs = 0, sendMaxUs = 0, sendMinUs = INT64_MAX;
+    uint32_t reads = 0, sends = 0;
+    uint64_t bytes = 0;
+};
+#ifdef OAFE_FILES_PROF
+constexpr bool kProf = true;
+// The bench's buffer: the knobs' size and kind, else the normal pick.
+uint8_t *profBuffer(const Work &w, size_t &cap, const char *&kind)
+{
+    if (w.chunkKb <= 0 && !w.bufKind)
+        return chunkBuffer(cap, kind);
+    cap = w.chunkKb > 0 ? static_cast<size_t>(w.chunkKb) * 1024 : cfg::kCamFileChunk;
+    // internal only under chunkBuffer's guard and at most 32 KB; else PSRAM
+    const bool internal = w.bufKind == 'i' && cap <= 32 * 1024 && !session::busy() &&
+                          heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) >= kInternalChunkFrom;
+    kind                = internal ? "internal" : "psram";
+    return static_cast<uint8_t *>(
+        heap_caps_malloc(cap, internal ? MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA : MALLOC_CAP_SPIRAM));
+}
+#else
+constexpr bool kProf = false;
+#endif
+int64_t now() { return kProf ? esp_timer_get_time() : 0; }
+
+void profLog(const char *what, const Prof &p, const char *buf, size_t cap, int nodelay, bool ok)
+{
+    if (!kProf)
+        return;
+    const int64_t tot = esp_timer_get_time() - p.t0;
+    const uint32_t kbps =
+        tot > 0 ? static_cast<uint32_t>(p.bytes * 1000000ULL / static_cast<uint64_t>(tot) / 1024ULL) : 0;
+    blog::printf("files prof: %s %llu B %lld ms %u KB/s%s | buf %s %u B nodelay %d | read %u x %lld ms | send %u x %lld ms "
+                 "(min %lld max %lld ms)\n",
+                 what, static_cast<unsigned long long>(p.bytes), tot / 1000, static_cast<unsigned>(kbps),
+                 ok ? "" : " CUT", buf, static_cast<unsigned>(cap), nodelay, static_cast<unsigned>(p.reads),
+                 p.readUs / 1000, static_cast<unsigned>(p.sends), p.sendUs / 1000,
+                 p.sends ? p.sendMinUs / 1000 : 0, p.sendMaxUs / 1000);
+}
+
+// One chunk out, timed when profiling. False: the phone went away.
+bool sendChunk(httpd_req_t *req, const uint8_t *buf, size_t n, Prof &p)
+{
+    const int64_t t = now();
+    const bool ok   = httpd_resp_send_chunk(req, reinterpret_cast<const char *>(buf), static_cast<ssize_t>(n)) == ESP_OK;
+    if (kProf)
+    {
+        const int64_t d = esp_timer_get_time() - t;
+        p.sendUs += d;
+        p.sendMaxUs = d > p.sendMaxUs ? d : p.sendMaxUs;
+        p.sendMinUs = d < p.sendMinUs ? d : p.sendMinUs;
+        ++p.sends;
+        p.bytes += n;
+    }
+    return ok;
+}
+
+// TCP_NODELAY on the download's socket for the job (its old value back after), so the chunked reply's small pieces
+// (the length line and CRLF around each chunk) never wait for the phone's delayed ACK. -1: leave it as it is.
+class NoDelay
+{
+public:
+    NoDelay(httpd_req_t *req, int on) : fd_(on >= 0 ? httpd_req_to_sockfd(req) : -1)
+    {
+        socklen_t len = sizeof(old_);
+        set_ = fd_ >= 0 && getsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &old_, &len) == 0 &&
+               setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on)) == 0;
+    }
+    ~NoDelay() { restore(); }
+    void restore()
+    {
+        if (set_)
+            setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &old_, sizeof(old_));
+        set_ = false;
+    }
+
+private:
+    int fd_;
+    int old_  = 0;
+    bool set_ = false;
+};
+
+int noDelayOf(const Work &w)
+{
+#ifdef OAFE_FILES_PROF
+    if (w.nodelay >= 0)
+        return w.nodelay;
+#endif
+    (void)w;
+    return -1;
+}
+
+// Cut mid-file: close the socket, so the phone sees the transfer fail and the session slot frees.
+void cut(httpd_req_t *req, http::SendTimeout &slow, NoDelay &nd)
+{
+    nd.restore();    // before the close: the fd may be closed and reused by then
+    slow.restore();
+    httpd_sess_trigger_close(req->handle, httpd_req_to_sockfd(req));
 }
 
 void send(const Work &w, http::SendTimeout &slow)
@@ -382,8 +500,13 @@ void send(const Work &w, http::SendTimeout &slow)
         reply(req, "409 Conflict", "writing");
         return;
     }
-    size_t cap   = 0;
-    uint8_t *buf = chunkBuffer(cap);
+    size_t cap       = 0;
+    const char *kind = "";
+#ifdef OAFE_FILES_PROF
+    uint8_t *buf = profBuffer(w, cap, kind);
+#else
+    uint8_t *buf = chunkBuffer(cap, kind);
+#endif
     char full[kPathMax + 8];
     std::snprintf(full, sizeof(full), "/sd/%s", w.path);
     FileOpen o{full, nullptr};
@@ -404,18 +527,29 @@ void send(const Work &w, http::SendTimeout &slow)
     httpd_resp_set_type(req, contentType(name));
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_set_hdr(req, "Content-Disposition", disp);
+    const int nodelay = noDelayOf(w);
+    NoDelay nd(req, nodelay);
+    Prof p;
+    p.t0    = now();
     bool ok = true;
     for (;;)
     {
         FileRead r{o.f, buf, cap, 0};
-        if (!sd::job(fileReadJob, &r))
+        const int64_t t = now();
+        const bool got  = sd::job(fileReadJob, &r);
+        if (kProf)
+        {
+            p.readUs += esp_timer_get_time() - t;
+            ++p.reads;
+        }
+        if (!got)
         {
             ok = false;
             break;
         }
         if (r.got == 0)
             break;
-        if (httpd_resp_send_chunk(req, reinterpret_cast<const char *>(buf), static_cast<ssize_t>(r.got)) != ESP_OK)
+        if (!sendChunk(req, buf, r.got, p))
         {
             ok = false;  // the phone went away
             break;
@@ -425,12 +559,41 @@ void send(const Work &w, http::SendTimeout &slow)
     heap_caps_free(buf);
     if (ok)
         httpd_resp_send_chunk(req, nullptr, 0);
-    else  // cut mid-file: close the socket, so the phone sees the transfer fail and the session slot frees
-    {
-        slow.restore();  // before the close: the fd may be closed and reused by then
-        httpd_sess_trigger_close(req->handle, httpd_req_to_sockfd(req));
-    }
+    profLog(name, p, kind, cap, nodelay, ok);
+    if (!ok)
+        cut(req, slow, nd);
 }
+
+#ifdef OAFE_FILES_PROF
+// GET /api/prof/blast: w.mb MB of one RAM buffer through the same chunk loop, no card: the network's ceiling.
+void blast(const Work &w, http::SendTimeout &slow)
+{
+    size_t cap       = 0;
+    const char *kind = "";
+    uint8_t *buf     = profBuffer(w, cap, kind);
+    if (!buf)
+    {
+        reply(w.req, "503 Service Unavailable", "lowmem");
+        return;
+    }
+    std::memset(buf, 'x', cap);
+    httpd_resp_set_type(w.req, "application/octet-stream");
+    httpd_resp_set_hdr(w.req, "Cache-Control", "no-store");
+    NoDelay nd(w.req, w.nodelay);
+    Prof p;
+    p.t0             = now();
+    const uint64_t n = static_cast<uint64_t>(w.mb) * 1024 * 1024;
+    bool ok          = true;
+    while (ok && p.bytes < n)
+        ok = sendChunk(w.req, buf, static_cast<size_t>(n - p.bytes < cap ? n - p.bytes : cap), p);
+    heap_caps_free(buf);
+    if (ok)
+        httpd_resp_send_chunk(w.req, nullptr, 0);
+    profLog("blast", p, kind, cap, w.nodelay, ok);
+    if (!ok)
+        cut(w.req, slow, nd);
+}
+#endif
 
 // A bundled page or asset: the headers, then one send (Content-Length, per-stall timeout). A send that fails leaves a
 // short body on a keep-alive session: close it.
@@ -726,6 +889,11 @@ void run(void *)
                 case Kind::Objects: objectsQuery(w); break;
                 case Kind::Stars: starsQuery(w); break;
                 case Kind::Asset: sendPage(w, slow); break;
+                case Kind::Blast:
+#ifdef OAFE_FILES_PROF
+                    blast(w, slow);
+#endif
+                    break;
             }
         }
         if (w.req)
@@ -802,6 +970,31 @@ bool sendAsset(httpd_req_t *req, const assets::Asset &a)
     return true;
 }
 
+#ifdef OAFE_FILES_PROF
+void profKnobs(const char *query, Work &w)
+{
+    char v[8];
+    w.chunkKb = httpd_query_key_value(query, "chunk", v, sizeof(v)) == ESP_OK ? std::atoi(v) : 0;
+    w.chunkKb = w.chunkKb > 64 ? 64 : w.chunkKb;
+    w.nodelay = httpd_query_key_value(query, "nodelay", v, sizeof(v)) == ESP_OK ? std::atoi(v) != 0 : -1;
+    w.bufKind = httpd_query_key_value(query, "buf", v, sizeof(v)) == ESP_OK ? v[0] : 0;
+    w.mb      = httpd_query_key_value(query, "mb", v, sizeof(v)) == ESP_OK ? std::atoi(v) : 4;
+    w.mb      = w.mb < 1 ? 1 : w.mb > 64 ? 64 : w.mb;
+}
+
+esp_err_t getBlast(httpd_req_t *req)
+{
+    if (!http::requestAllowed(req, false))
+        return reply(req, "403 Forbidden", "host");
+    char query[96] = "";
+    Work w{};
+    w.kind = Kind::Blast;
+    rawQuery(req, query, sizeof(query));
+    profKnobs(query, w);
+    return submit(req, w);
+}
+#endif
+
 esp_err_t getFile(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
@@ -812,6 +1005,9 @@ esp_err_t getFile(httpd_req_t *req)
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
         !queryValue(query, "path", w.path, sizeof(w.path)) || !fileOk(w.path))
         return reply(req, "400 Bad Request", "path");
+#ifdef OAFE_FILES_PROF
+    profKnobs(query, w);
+#endif
     bool refused = false;
     const esp_err_t e = refuse(req, w.path, refused);
     return refused ? e : submit(req, w);
