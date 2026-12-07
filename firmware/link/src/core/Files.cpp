@@ -11,8 +11,7 @@ namespace bridge::files
 namespace
 {
 const char *const kRoots[]  = {"OAFE/NIGHTS", "OAFE/DARKS", "OAFE/BACKUP", "OAFE/FIRMWARE"};
-// The folders of a night (SESSIONS: runs core/SdCheck has not moved into RAWS yet).
-const char *const kGroups[] = {"SHOTS", "RAWS", "STACKED", "DARKRUNS", "SESSIONS"};
+const char *const kGroups[] = {"SHOTS", "RAWS", "STACKED", "DARKRUNS"};  // the folders of a night
 
 char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 
@@ -102,7 +101,7 @@ bool dirOk(const char *dir)
     if (!nights::nightOk(night, static_cast<size_t>(slash - night)))
         return false;
     if (!std::strchr(group, '/'))
-        return isOneOf(group, std::strlen(group), kGroups, 5);
+        return isOneOf(group, std::strlen(group), kGroups, 4);
     return sessionDirOk(dir);
 }
 
@@ -248,23 +247,6 @@ bool listJson(const char *dir, const Page &p, char *out, size_t cap)
     return o.ok;
 }
 
-int gainFromLog(const char *text, size_t n)
-{
-    static const char kKey[] = "gain: x";
-    const size_t kl          = sizeof(kKey) - 1;
-    for (size_t i = 0; i + kl < n; ++i)
-        if (std::memcmp(text + i, kKey, kl) == 0)
-        {
-            int g = 0;
-            size_t j = i + kl;
-            for (; j < n && j < i + kl + 3 && text[j] >= '0' && text[j] <= '9'; ++j)
-                g = g * 10 + (text[j] - '0');
-            return j > i + kl ? g : 0;
-        }
-    return 0;
-}
-
-
 namespace
 {
 // a before b in list order: larger key first, then the larger name.
@@ -280,12 +262,12 @@ void Window::reset(Ranked *store, int w)
     low   = -1;
 }
 
-void Window::add(uint32_t key, const char *name, bool dir, uint32_t size, uint32_t time, uint8_t where)
+void Window::add(uint32_t key, const char *name, bool dir, uint32_t size, uint32_t time)
 {
     ++total;
     if (want == 0)
         return;
-    Ranked r{key, dir ? 0 : size, time, dir, where, {}};
+    Ranked r{key, dir ? 0 : size, time, dir, {}};
     std::snprintf(r.name, sizeof(r.name), "%s", name);
     int slot = n;
     if (n == want)
@@ -484,10 +466,10 @@ void runJson(Out &o, const char *night, const Item &it, bool comma)
     char date[16];
     nights::runDate(night, l.head, date, sizeof(date));
     o.add("%s{\"name\":\"%s\",\"date\":\"%s\",\"target\":\"%s\",\"exp\":%.6g,%s\"gain\":%d,\"count\":%d,"
-          "\"stack\":%s,\"fits\":%s,\"raws\":%s,\"txt\":%s,%s\"running\":%s}",
+          "\"stack\":%s,\"fits\":%s,\"raws\":%s,\"txt\":%s,\"running\":%s}",
           comma ? "," : "", it.name, date, l.target, l.expS, l.autoExp ? "\"auto\":true," : "", l.gain, l.count,
           it.jpg ? "true" : "false", it.fits ? "true" : "false", it.raws ? "true" : "false", it.txt ? "true" : "false",
-          it.sessions ? "\"sessions\":true," : "", it.running ? "true" : "false");
+          it.running ? "true" : "false");
 }
 
 void fileJson(Out &o, const char *night, const Item &it, bool comma)

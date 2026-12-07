@@ -252,16 +252,6 @@ TEST(FilesTest, ListJson)
     EXPECT_TRUE(listJson("OAFE/RAW/20261129-210304_M42_0.5s_x20", *p, big.data(), big.size()));
 }
 
-TEST(FilesTest, GainFromLog)
-{
-    const char log[] = "OAFE imaging session x\nexposure: 2 s\nframes: 20, gain: x4 (0x350A/B = 0x040), black\n";
-    EXPECT_EQ(gainFromLog(log, sizeof(log) - 1), 4);
-    const char log16[] = "frames: 3, gain: x16 (";
-    EXPECT_EQ(gainFromLog(log16, sizeof(log16) - 1), 16);
-    EXPECT_EQ(gainFromLog("no gain here", 12), 0);
-    EXPECT_EQ(gainFromLog("gain: x", 7), 0);  // cut off at the head's end
-}
-
 namespace
 {
 struct Win
@@ -462,15 +452,11 @@ TEST(FilesTest, NightsJsonNewNames)
     p->nights[1].darkRuns.total    = 1;
     p->nights[1].darkRuns.n        = 1;
     p->nights[1].darkRuns.items[0] = run("DARK_20s_x2_n20_20261206230500", 20, false, false);
-    p->nights[1].sessions.total    = 3;  // an old shot's STACKED JPEG alone, NA exposure and gain
+    p->nights[1].sessions.total    = 3;  // a STACKED JPEG alone (its RAWS folder deleted)
     p->nights[1].sessions.n        = 3;
-    p->nights[1].sessions.items[2] = run("NT_NA_xNA_n1_20261206220000", 0, true, false);
+    p->nights[1].sessions.items[2] = run("NT_1s_x1_n1_20261206220000", 0, true, false);
     p->nights[1].sessions.items[2].raws = false;
     p->nights[1].sessions.items[2].txt  = false;
-    p->nights[1].sessions.total    = 4;  // a SESSIONS folder the SD check has not moved yet
-    p->nights[1].sessions.n        = 4;
-    p->nights[1].sessions.items[3] = run("213000_M31_5s_x1_n3", 3, true, false);
-    p->nights[1].sessions.items[3].sessions = true;
     std::string out(4096, '\0');
     ASSERT_TRUE(nightsJson(*p, out.data(), out.size()));
     EXPECT_NE(out.find(R"({"name":"NT_5s_x1_n10_S0003","date":"","target":"","exp":5,"gain":1,"count":10,"stack":true,)"),
@@ -486,29 +472,10 @@ TEST(FilesTest, NightsJsonNewNames)
     EXPECT_NE(out.find(R"({"name":"DARK_20s_x2_n20_20261206230500","date":"20261206-230500","target":"DARK",)"),
               std::string::npos)
         << out;
-    EXPECT_NE(out.find(R"({"name":"NT_NA_xNA_n1_20261206220000","date":"20261206-220000","target":"","exp":0,"gain":0,)"
+    EXPECT_NE(out.find(R"({"name":"NT_1s_x1_n1_20261206220000","date":"20261206-220000","target":"","exp":1,"gain":1,)"
                        R"("count":1,"stack":true,"fits":false,"raws":false,"txt":false,"running":false})"),
               std::string::npos)
         << out;
-    EXPECT_NE(out.find(R"({"name":"213000_M31_5s_x1_n3","date":"20261206-213000","target":"M31","exp":5,"gain":1,)"
-                       R"("count":3,"stack":true,"fits":false,"raws":true,"txt":true,"sessions":true,"running":false})"),
-              std::string::npos)
-        << out;
-}
-
-// What the SD check has not moved yet stays reachable: SESSIONS, its run folders and their files.
-TEST(FilesTest, SessionsLeftForTheNextMountAreReachable)
-{
-    EXPECT_TRUE(dirOk("OAFE/NIGHTS/2026-12-05/SESSIONS"));
-    EXPECT_TRUE(dirOk("OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20"));
-    EXPECT_TRUE(fileOk("OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20/stack.jpg"));
-    EXPECT_TRUE(sessionDirOk("OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20"));
-    bridge::nights::RunDir rd;
-    ASSERT_TRUE(bridge::nights::parseRunDir("OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20", rd));
-    EXPECT_TRUE(rd.sessions);
-    char jpg[160];  // its JPEG is still in its folder
-    ASSERT_TRUE(bridge::nights::stackJpg("OAFE/NIGHTS/2026-12-05/SESSIONS/M42_20s_x2_n20_20261205213000", jpg, sizeof(jpg)));
-    EXPECT_STREQ(jpg, "OAFE/NIGHTS/2026-12-05/SESSIONS/M42_20s_x2_n20_20261205213000/M42_20s_x2_n20_20261205213000.jpg");
 }
 
 // Folders list newest first by their time, either form; the old and the new may share a night.

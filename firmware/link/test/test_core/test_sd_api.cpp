@@ -58,6 +58,20 @@ TEST(SdApiTest, StatusJsonTooSmallBufferFails)
     EXPECT_FALSE(sdStatusJson({true, 30436, 30420, false, nullptr, nullptr}, out, sizeof(out)));
 }
 
+// Use anyway: the exact body first, then the card, a format running, and only while the layout is unknown.
+TEST(SdApiTest, LayoutUseAnyway)
+{
+    using bridge::SdLayoutVerdict;
+    using bridge::sdLayoutVerdict;
+    const std::string ok = R"({"confirm":"use"})";
+    EXPECT_EQ(sdLayoutVerdict(ok.c_str(), ok.size(), true, false, true), SdLayoutVerdict::Start);
+    EXPECT_EQ(sdLayoutVerdict(ok.c_str(), ok.size(), true, false, false), SdLayoutVerdict::NotPending);
+    EXPECT_EQ(sdLayoutVerdict(ok.c_str(), ok.size(), true, true, true), SdLayoutVerdict::Busy);
+    EXPECT_EQ(sdLayoutVerdict(ok.c_str(), ok.size(), false, false, true), SdLayoutVerdict::NoCard);
+    for (const char *bad : {"", "{}", R"({"confirm":"format"})", R"({"confirm":"Use"})", R"({"confirm":true})"})
+        EXPECT_EQ(sdLayoutVerdict(bad, std::strlen(bad), true, false, true), SdLayoutVerdict::BadRequest) << bad;
+}
+
 TEST(SdApiTest, FormatStartsOnExactConfirm)
 {
     EXPECT_EQ(verdict(R"({"confirm":"format"})"), SdFormatVerdict::Start);
@@ -180,22 +194,6 @@ TEST(SdApiTest, ShotsLog)
     ASSERT_TRUE(bridge::shotLine(nullptr, "S0007_M42.jpg", "300", "12", "M42", out, sizeof(out)));
     EXPECT_STREQ(out, "time=none file=S0007_M42.jpg exposure=300 gain=12 target=M42\n");
     EXPECT_FALSE(bridge::shotLine(nullptr, "S0007_M42.jpg", "300", "12", "M42", out, 20));
-}
-
-TEST(SdApiTest, CaptureIndexOfName)
-{
-    using bridge::captureIndexOf;
-    EXPECT_EQ(captureIndexOf("OAE_0007.jpg"), 7u);
-    EXPECT_EQ(captureIndexOf("OAE_0007.JPG"), 7u);  // FAT short name
-    EXPECT_EQ(captureIndexOf("oae_9999.Jpg"), 9999u);
-    EXPECT_EQ(captureIndexOf("OAE_0000.jpg"), 0u);
-    EXPECT_EQ(captureIndexOf("OAE_007.jpg"), 0u);
-    EXPECT_EQ(captureIndexOf("OAE_00071.jpg"), 0u);
-    EXPECT_EQ(captureIndexOf("OAE_00a7.jpg"), 0u);
-    EXPECT_EQ(captureIndexOf("IMG_0007.jpg"), 0u);
-    EXPECT_EQ(captureIndexOf("OAE_0007.png"), 0u);
-    EXPECT_EQ(captureIndexOf(""), 0u);
-    EXPECT_EQ(captureIndexOf(nullptr), 0u);
 }
 
 TEST(SdApiTest, CaptureStateNames)

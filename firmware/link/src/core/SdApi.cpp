@@ -33,6 +33,19 @@ SdFormatVerdict sdFormatVerdict(const char *body, size_t n, bool present, bool b
     return present ? SdFormatVerdict::Start : SdFormatVerdict::NoCard;
 }
 
+SdLayoutVerdict sdLayoutVerdict(const char *body, size_t n, bool present, bool busy, bool pending)
+{
+    char confirm[8];
+    bool found = false;
+    if (!jsonFlatString(body, n, "confirm", confirm, sizeof(confirm), found) || !found || std::strcmp(confirm, "use") != 0)
+        return SdLayoutVerdict::BadRequest;
+    if (!present)
+        return SdLayoutVerdict::NoCard;
+    if (busy)
+        return SdLayoutVerdict::Busy;
+    return pending ? SdLayoutVerdict::Start : SdLayoutVerdict::NotPending;
+}
+
 uint32_t bytesToMB(uint64_t bytes)
 {
     return static_cast<uint32_t>(bytes >> 20);
@@ -109,27 +122,5 @@ bool shotLine(const char *utc, const char *file, const char *exposure, const cha
     const int n = std::snprintf(out, cap, "time=%s file=%s exposure=%s gain=%s target=%s\n", utc ? utc : "none", file,
                                 exposure, gain, target ? target : "");
     return n > 0 && static_cast<size_t>(n) < cap;
-}
-
-uint32_t captureIndexOf(const char *name)
-{
-    // exactly "OAE_" + 4 digits + ".jpg", case-insensitive
-    if (name == nullptr || std::strlen(name) != 12)
-        return 0;
-    static const char kPattern[] = "oae_####.jpg";
-    uint32_t index               = 0;
-    for (size_t i = 0; i < 12; ++i)
-    {
-        const char c = static_cast<char>(std::tolower(static_cast<unsigned char>(name[i])));
-        if (kPattern[i] == '#')
-        {
-            if (c < '0' || c > '9')
-                return 0;
-            index = index * 10 + static_cast<uint32_t>(c - '0');
-        }
-        else if (c != kPattern[i])
-            return 0;
-    }
-    return index;
 }
 }  // namespace bridge

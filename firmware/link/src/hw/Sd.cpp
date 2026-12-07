@@ -52,7 +52,9 @@ constexpr BaseType_t kCore     = 0;
 // only the SD task clears it, after the format's result is in `shared`.
 portMUX_TYPE lock    = portMUX_INITIALIZER_UNLOCKED;
 SdStatus shared{};          // what GET /api/sd answers
-char checkJson[640] = "";   // the last mount's folder check (core/SdCheck reportJson), "" = none for this card
+char checkJson[1024] = "";  // the last mount's folder check (core/SdCheck reportJson), "" = none for this card
+bool layoutPending   = false;  // the card's layout is unknown: nothing written until Format or Use anyway
+bool layoutQueued    = false;  // Use anyway asked (the SD task writes the marker and checks the card again)
 bool formatQueued    = false;
 TaskHandle_t task    = nullptr;
 // Camera captures. Only the httpd task reserves (one handler at a time); the camera task hands the frame over (capBuf)
@@ -178,86 +180,67 @@ class CardFs : public sdcheck::Fs
         return kind(to) == sdcheck::Kind::None && std::rename(from.c_str(), to.c_str()) == 0;  // never over a name
     }
     bool remove(const std::string &path) override { return std::remove(path.c_str()) == 0; }
-    bool removeDir(const std::string &path) override { return rmdir(path.c_str()) == 0; }  // FatFs: only an empty one
-    std::string findSuffix(const std::string &dir, const char *suffix) override
-    {
-        DIR *d = opendir(dir.c_str());
-        if (d == nullptr)
-            return "";
-        const size_t k = std::strlen(suffix);
-        std::string found;
-        while (const dirent *e = readdir(d))
-        {
-            const size_t n = std::strlen(e->d_name);
-            if (n >= k && std::strcmp(e->d_name, ".") != 0 && std::strcmp(e->d_name, "..") != 0 &&
-                std::strcmp(e->d_name + n - k, suffix) == 0)
-            {
-                found = e->d_name;
-                break;
-            }
-        }
-        closedir(d);
-        return found;
-    }
     bool list(const std::string &dir, std::vector<sdcheck::Entry> &out) override
     {
         DIR *d = opendir(dir.c_str());
         if (d == nullptr)
             return false;
         while (const dirent *e = readdir(d))
-            out.push_back({e->d_name, e->d_type == DT_DIR});
+            if (std::strcmp(e->d_name, ".") != 0 && std::strcmp(e->d_name, "..") != 0)
+                out.push_back({e->d_name, e->d_type == DT_DIR});
         closedir(d);
         return true;
     }
-    uint32_t mtime(const std::string &path) override
+    bool writeFile(const std::string &path, const char *text) override
     {
-        struct stat sb {};
-        return stat(path.c_str(), &sb) == 0 && sb.st_mtime > 0 ? static_cast<uint32_t>(sb.st_mtime) : 0;
-    }
-    size_t readHead(const std::string &path, char *buf, size_t cap) override
-    {
-        FILE *f = std::fopen(path.c_str(), "rb");
+        FILE *f = std::fopen(path.c_str(), "wb");
         if (!f)
-            return 0;
-        const size_t n = std::fread(buf, 1, cap, f);
-        std::fclose(f);
-        return n;
+            return false;
+        const bool ok = std::fputs(text, f) >= 0;
+        return std::fclose(f) == 0 && ok;
     }
 };
 
 // At every mount, before the card is published as mounted (so no job, capture or file download can run yet): the
 // folder check and repair, its report in /OAFE/boot-check.txt and GET /api/sd, then the catalog's header. Never formats.
+// A card whose layout is unknown (core/SdCheck) gets nothing written: `layoutPending` until Format or Use anyway, and
+// mounted() is false meanwhile, so no writer reaches it.
 void checkCard()
 {
     CardFs fs;
     const uint32_t t0       = millis();
     const sdcheck::Report r = sdcheck::check(fs, kMount);
-    const std::string text  = sdcheck::reportText(r, kBridgeVersion);
-    FILE *f                 = std::fopen("/sd/OAFE/boot-check.txt", "w");
-    if (f)
+    if (!r.unknown)
     {
-        std::fwrite(text.data(), 1, text.size(), f);
-        std::fclose(f);
+        const std::string text = sdcheck::reportText(r, kBridgeVersion);
+        if (FILE *f = std::fopen("/sd/OAFE/boot-check.txt", "w"))
+        {
+            std::fwrite(text.data(), 1, text.size(), f);
+            std::fclose(f);
+        }
     }
     char json[sizeof(checkJson)];
     if (!sdcheck::reportJson(r, json, sizeof(json)))
-        std::snprintf(json, sizeof(json), "{\"state\":\"%s\",\"unstacked\":%d,\"errors\":%d}",
-                      r.errors ? "errors" : "repaired", r.unstacked, r.errors);
+        std::snprintf(json, sizeof(json), "{\"state\":\"%s\",\"unstacked\":%d,\"errors\":%d,\"strangers\":%d}",
+                      r.unknown ? "unknown" : r.errors ? "errors" : "repaired", r.unstacked, r.errors, r.strangers);
     portENTER_CRITICAL(&lock);
     std::memcpy(checkJson, json, sizeof(checkJson));
+    layoutPending = r.unknown;
     portEXIT_CRITICAL(&lock);
-    blog::printf("sd: check: %d created, %d moved aside, %d temp removed, %d moved to the nights tree (%d left%s), %d "
-                 "unstacked, %d errors (%lu ms, sd stack left %u)\n",
-                 r.created, r.renamed, r.removed, r.moved, r.left, r.more ? ", more at the next mount" : "", r.unstacked,
-                 r.errors,
-                 static_cast<unsigned long>(millis() - t0), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
-    catalog::onMount();
+    blog::printf("sd: check: %d created, %d temp removed, %d unstacked, %d errors, layout %s (%d not the Link's)%s "
+                 "(%lu ms, sd stack left %u)\n",
+                 r.created, r.removed, r.unstacked, r.errors, r.unknown ? "UNKNOWN, nothing written" : "ok", r.strangers,
+                 r.marked ? ", marker written" : "", static_cast<unsigned long>(millis() - t0),
+                 static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+    if (!r.unknown)
+        catalog::onMount();
 }
 
 void forgetCard()
 {
     portENTER_CRITICAL(&lock);
-    checkJson[0] = '\0';
+    checkJson[0]  = '\0';
+    layoutPending = false;
     portEXIT_CRITICAL(&lock);
     catalog::onUnmount();
 }

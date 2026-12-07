@@ -129,7 +129,7 @@ export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)); // the one
 // A run folder's name on the card (the Link's core/Nights). New form: "<target>_<exp>s_x<gain>_n<count>_<start>", the start a
 // 14-digit UTC time or Snnnn (NT = no target, auto50s = an Auto session), its files named after it: <name>.jpg, .fits, .txt.
 // Old form: "<HHMMSS|Snnnn>[_<target>]_<exp>s_x<gain>_n<count>", with stack.jpg, stack.fits and session.txt in it.
-const NEW_RUN = /^([A-Za-z0-9-]+)_(?:(auto)?[\d.]+s|NA)_x(?:\d+|NA)_n\d+_(?:\d{14}|S\d{4})(?:-\d+)?$/; // NA: an old shot's
+const NEW_RUN = /^([A-Za-z0-9-]+)_(auto)?[\d.]+s_x\d+_n\d+_(?:\d{14}|S\d{4})(?:-\d+)?$/;
 export const runFile = (name, kind) => (NEW_RUN.test(name) ? name + "." + kind : { jpg: "stack.jpg", fits: "stack.fits", txt: "session.txt" }[kind]);
 export const runAuto = (name) => !!(NEW_RUN.exec(name || "") || [])[2]; // an Auto session's folder says so
 export function runTarget(name) { // "" for none

@@ -71,9 +71,6 @@ uint32_t tsUtc(const char *s)
                                  hhmmss(s + 8, 6));
 }
 
-// A head as the old names write it: HHMMSS of a 14-digit one, "S0007" as it is.
-const char *shortHead(const char *head) { return std::strlen(head) == 14 ? head + 8 : head; }
-
 bool fits(int n, size_t cap) { return n > 0 && static_cast<size_t>(n) < cap; }
 
 // The head of a name: the part before its first '_' (or '.').
@@ -253,16 +250,6 @@ bool runLeaf(const Stamp &st, bool dark, const char *target, bool autoExp, doubl
                 cap);
 }
 
-bool legacyRunLeaf(const Stamp &st, bool dark, const char *target, double exp, int gain, int count, char *out,
-                   size_t cap)
-{
-    char e[16], t[kTargetMax + 1];
-    if (!sessionExpText(exp, e, sizeof(e)) || !st.head[0])
-        return false;
-    nameTarget(dark ? "" : target, t, sizeof(t));
-    return fits(std::snprintf(out, cap, "%s%s%s_%ss_x%d_n%d", shortHead(st.head), t[0] ? "_" : "", t, e, gain, count), cap);
-}
-
 bool legacyLeaf(const char *leaf)
 {
     Leaf l;
@@ -295,30 +282,12 @@ bool stackJpg(const char *dir, char *out, size_t cap)
 {
     const char *rel = dir ? std::strstr(dir, "OAFE/NIGHTS/") : nullptr;
     RunDir rd;
-    if (rel && parseRunDir(rel, rd) && rd.group == Group::Sessions && !rd.sessions)
+    if (rel && parseRunDir(rel, rd) && rd.group == Group::Sessions)
         return fits(std::snprintf(out, cap, "OAFE/NIGHTS/%s/STACKED/%s.jpg", rd.night, rd.leaf), cap);
     const char *slash = dir ? std::strrchr(dir, '/') : nullptr;
     char name[kLeafMax + 8];
     return slash && runFile(RunFile::StackJpg, slash + 1, 0, name, sizeof(name)) &&
            fits(std::snprintf(out, cap, "%s/%s", dir, name), cap);
-}
-
-bool legacyStart(const char *night, const char *head, uint32_t noonUtc, char *out, size_t cap)
-{
-    const size_t n = head ? std::strlen(head) : 0;
-    if (tsOk(head, n) || seqHead(head, n))
-        return fits(std::snprintf(out, cap, "%s", head), cap);
-    const long tod = hhmmss(head, n);
-    if (tod >= 0 && noonUtc)
-    {
-        const int64_t from = static_cast<int64_t>(noonUtc) - cfg::kNightSwitchBeforeNoonH * 3600LL;
-        const int64_t t    = from + ((tod - from % 86400) % 86400 + 86400) % 86400;
-        return t >= 0 && compactHead(static_cast<uint32_t>(t), out, cap);
-    }
-    char date[16];
-    if (!runDate(night, head, date, sizeof(date)))
-        return false;
-    return fits(std::snprintf(out, cap, "%.8s%s", date, date + 9), cap);  // "20261205-213000" without the dash
 }
 
 bool shotName(const Stamp &st, const char *target, const char *ext, char *out, size_t cap)
@@ -353,7 +322,7 @@ bool parseLeafInto(const char *leaf, Leaf &out)
     }
     if (k < 4)
         return false;
-    // A clash suffix "-<n>" at the end of the name (core/SdCheck's migration).
+    // A clash suffix "-<n>" at the end of the name (the old card moves before v0.21.1 made them).
     size_t last = len[k - 1];
     if (const char *dash = static_cast<const char *>(std::memchr(part[k - 1], '-', last)))
     {
@@ -386,22 +355,18 @@ bool parseLeafInto(const char *leaf, Leaf &out)
         ep += 4;
         el -= 4;
     }
-    // NA: an old shot's exposure or gain that was not known (core/SdCheck), new form only.
-    const bool expNa = fresh && !out.autoExp && el == 2 && ep[0] == 'N' && ep[1] == 'A';
-    const bool gainNa = fresh && gl == 3 && gp[0] == 'x' && gp[1] == 'N' && gp[2] == 'A';
-    if ((!expNa && (el < 2 || el >= sizeof(out.exp) || ep[el - 1] != 's')) ||
-        (!gainNa && (gl < 2 || gl > 3 || gp[0] != 'x' || !digits(gp + 1, gl - 1))) || cl < 2 || cl > 4 || cp[0] != 'n' ||
-        !digits(cp + 1, cl - 1))
+    if (el < 2 || el >= sizeof(out.exp) || ep[el - 1] != 's' || gl < 2 || gl > 3 || gp[0] != 'x' ||
+        !digits(gp + 1, gl - 1) || cl < 2 || cl > 4 || cp[0] != 'n' || !digits(cp + 1, cl - 1))
         return false;
     // The exposure: digits, at most one '.', digits on both sides of it, no leading zero unless it is the only one.
     size_t dot = 0, ndot = 0;
-    for (size_t i = 0; !expNa && i + 1 < el; ++i)
+    for (size_t i = 0; i + 1 < el; ++i)
         if (ep[i] == '.')
             dot = i, ++ndot;
         else if (ep[i] < '0' || ep[i] > '9')
             return false;
     const size_t intLen = ndot ? dot : el - 1;
-    if (!expNa && (ndot > 1 || (ndot == 1 && (dot == 0 || dot + 2 == el)) || (intLen > 1 && ep[0] == '0')))
+    if (ndot > 1 || (ndot == 1 && (dot == 0 || dot + 2 == el)) || (intLen > 1 && ep[0] == '0'))
         return false;
     if (tp)
     {
@@ -416,13 +381,12 @@ bool parseLeafInto(const char *leaf, Leaf &out)
         if (!(fresh && tl == 2 && tp[0] == 'N' && tp[1] == 'T'))  // NT: no target
             std::memcpy(out.target, tp, tl);
     }
-    const int gain = gainNa ? 0 : num(gp + 1, static_cast<int>(gl - 1)), count = num(cp + 1, static_cast<int>(cl - 1));
-    if ((!gainNa && gain < 1) || count < 1)
+    const int gain = num(gp + 1, static_cast<int>(gl - 1)), count = num(cp + 1, static_cast<int>(cl - 1));
+    if (gain < 1 || count < 1)
         return false;
     std::memcpy(out.head, hp, hl);
-    if (!expNa)
-        std::memcpy(out.exp, ep, el - 1);
-    out.expS   = expNa ? 0 : std::strtod(out.exp, nullptr);
+    std::memcpy(out.exp, ep, el - 1);
+    out.expS   = std::strtod(out.exp, nullptr);
     out.gain   = gain;
     out.count  = count;
     out.legacy = !fresh;
@@ -517,8 +481,6 @@ bool parseRunDir(const char *path, RunDir &out)
     ++leaf;
     if (gl == 4 && std::strncmp(group, "RAWS", 4) == 0)
         out.group = Group::Sessions;
-    else if (gl == 8 && std::strncmp(group, "SESSIONS", 8) == 0)
-        out.group = Group::Sessions, out.sessions = true;
     else if (gl == 8 && std::strncmp(group, "DARKRUNS", 8) == 0)
         out.group = Group::DarkRuns;
     else

@@ -264,7 +264,6 @@ struct DirCtx
     bool winNights;
     nights::Group group;
     const char *raws;  // Stacked: "/sd/OAFE/NIGHTS/<night>/RAWS"; a JPEG whose run folder is there is that item already
-    uint8_t where;     // the Window tag of this folder's entries (1: SESSIONS)
     char (*names)[kNameMax + 1];  // or collect up to `cap` files (a delete)
     int count;
     int cap;
@@ -322,7 +321,7 @@ bool dirReadJob(void *p)
                     continue;
                 name = base;
             }
-            c->win->add(key, name, dir, static_cast<uint32_t>(c->fi.fsize), fatTime(c->fi.fdate, c->fi.ftime), c->where);
+            c->win->add(key, name, dir, static_cast<uint32_t>(c->fi.fsize), fatTime(c->fi.fdate, c->fi.ftime));
         }
         else if (c->names)
         {
@@ -727,29 +726,25 @@ void list(const Work &w)
 
 // One folder ranked into `win` (core/Files Window): the nights of OAFE/NIGHTS, or group g's items (Stacked: the JPEGs
 // whose RAWS folder `raws` does not hold their run). A folder that is not there is an empty one. Sort after the last.
-void rank(DirCtx &d, Window &win, const char *rel, bool nightsList, nights::Group g, const char *raws = nullptr,
-          uint8_t where = 0)
+void rank(DirCtx &d, Window &win, const char *rel, bool nightsList, nights::Group g, const char *raws = nullptr)
 {
     std::memset(&d, 0, sizeof(d));
     d.win       = &win;
     d.winNights = nightsList;
     d.group     = g;
     d.raws      = raws;
-    d.where     = where;
     walk(d, rel);
 }
 
 // Items [offset, offset + limit) of group g (of `night`; Darks: OAFE/DARKS) into `out`. `store` holds offset + limit.
-// Sessions: the RAWS folders, the STACKED JPEGs with no folder (one item per name) and the SESSIONS folders core/SdCheck
-// has not moved yet.
+// Sessions: the RAWS folders and the STACKED JPEGs with no folder, one item per name.
 void fillGroup(DirCtx &d, Ranked *store, const char *night, nights::Group g, int offset, int limit, GroupPage &out)
 {
-    char rel[kPathMax], sessions[kPathMax];
+    char rel[kPathMax];
     if (g == nights::Group::Darks)
         std::snprintf(rel, sizeof(rel), "OAFE/DARKS");
     else
         std::snprintf(rel, sizeof(rel), "OAFE/NIGHTS/%s/%s", night, nights::groupFolder(g));
-    std::snprintf(sessions, sizeof(sessions), "OAFE/NIGHTS/%s/SESSIONS", night);
     Window win;
     win.reset(store, offset + limit);
     rank(d, win, rel, false, g);
@@ -759,7 +754,6 @@ void fillGroup(DirCtx &d, Ranked *store, const char *night, nights::Group g, int
         std::snprintf(stacked, sizeof(stacked), "OAFE/NIGHTS/%s/STACKED", night);
         std::snprintf(raws, sizeof(raws), "/sd/%s", rel);
         rank(d, win, stacked, false, nights::Group::Stacked, raws);
-        rank(d, win, sessions, false, nights::Group::Sessions, nullptr, 1);
     }
     win.sort();
     out       = GroupPage{};
@@ -774,11 +768,10 @@ void fillGroup(DirCtx &d, Ranked *store, const char *night, nights::Group g, int
         {
             // A few stats, no walk of the folder (up to 999 frames); the frames list only when the page opens one run.
             char run[kPathMax], full[kPathMax + 80], file[nights::kLeafMax + 16], jpg[kPathMax];
-            it.sessions = win.e[i].where == 1;
-            std::snprintf(run, sizeof(run), "%s/%s", it.sessions ? sessions : rel, it.name);
+            std::snprintf(run, sizeof(run), "%s/%s", rel, it.name);
             it.raws    = win.e[i].dir;  // a STACKED JPEG alone was ranked as a file
             it.running = writtenNow(run);
-            // The JPEG by nights stackJpg (a RAWS run's in STACKED, a SESSIONS one's in it); the FITS and the text named
+            // The JPEG by nights stackJpg (a RAWS run's in STACKED, a dark run's in it); the FITS and the text named
             // by the folder (nights runFile: an old-form folder has stack.fits, session.txt).
             auto has = [&](nights::RunFile f) {
                 return !it.running && it.raws && nights::runFile(f, it.name, 0, file, sizeof(file)) &&

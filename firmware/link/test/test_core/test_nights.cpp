@@ -211,14 +211,6 @@ TEST(NightsTest, RunNames)
     EXPECT_FALSE(runLeaf(d, false, "M42", false, 0, 2, 20, out, sizeof(out)));
     EXPECT_FALSE(runLeaf(d, false, "M42", true, 0, 2, 20, out, sizeof(out)));  // Auto before its lock: no name
 
-    // The form before v0.21.1, for core/SdCheck's old-card move only.
-    ASSERT_TRUE(legacyRunLeaf(d, false, "M42", 20, 2, 20, out, sizeof(out)));
-    EXPECT_STREQ(out, "213000_M42_20s_x2_n20");
-    ASSERT_TRUE(legacyRunLeaf(d, false, "", 0.5, 1, 3, out, sizeof(out)));
-    EXPECT_STREQ(out, "213000_0.5s_x1_n3");
-    ASSERT_TRUE(legacyRunLeaf(n, true, "DARK", 20, 2, 20, out, sizeof(out)));
-    EXPECT_STREQ(out, "S0001_20s_x2_n20");
-
     char dir[kRunDirMax];
     ASSERT_TRUE(runDir("2026-12-05", Group::Sessions, "M42_20s_x2_n20_20261205213000", dir, sizeof(dir)));
     EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000");
@@ -427,7 +419,7 @@ TEST(NightsTest, RunDirParse)
                             "OAFE/NIGHTS/2026-12-05/SHOTS/x", "OAFE/NIGHTS/2026-13-05/RAWS/x",
                             "OAFE/NIGHTS/2026-12-05/RAWS/a/b", "OAFE/NIGHTS/2026-12-05/RAWS/..",
                             "OAFE/NIGHTS/2026-12-05/RAWS/a b", "OAFE/RAW/x", "oafe/nights/2026-12-05/RAWS/x",
-                            "/OAFE/NIGHTS/2026-12-05/RAWS/x", "OAFE/NIGHTS/2026-12-05/SESSION/x",
+                            "/OAFE/NIGHTS/2026-12-05/RAWS/x", "OAFE/NIGHTS/2026-12-05/SESSIONS/x",
                             "OAFE/NIGHTS/2026-12-05/STACKED/x"})
         EXPECT_FALSE(parseRunDir(bad, r)) << bad;
     EXPECT_FALSE(parseRunDir(nullptr, r));
@@ -447,52 +439,6 @@ TEST(NightsTest, StackJpgPath)
     EXPECT_STREQ(p, "OAFE/NIGHTS/2026-12-05/DARKRUNS/213000_1s_x1_n3/stack.jpg");
     EXPECT_FALSE(stackJpg("OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000", p, 20));
     EXPECT_FALSE(stackJpg(nullptr, p, sizeof(p)));
-}
-
-// An old head's full UTC time: noon to noon UTC by the night, or the session text's night_noon_utc.
-TEST(NightsTest, LegacyStart)
-{
-    char ts[16];
-    ASSERT_TRUE(legacyStart("2026-12-05", "213000", 0, ts, sizeof(ts)));
-    EXPECT_STREQ(ts, "20261205213000");
-    ASSERT_TRUE(legacyStart("2026-12-05", "023000", 0, ts, sizeof(ts)));  // after midnight: the next day
-    EXPECT_STREQ(ts, "20261206023000");
-    ASSERT_TRUE(legacyStart("2026-12-05", "20261205213012", 0, ts, sizeof(ts)));  // a full time as it is
-    EXPECT_STREQ(ts, "20261205213012");
-    ASSERT_TRUE(legacyStart("NODATE", "S0007", 0, ts, sizeof(ts)));
-    EXPECT_STREQ(ts, "S0007");
-    // Japan: the night's noon 03:00 UTC on 12-05, the night from 01:00 UTC; 00:30 UTC is the next calendar day.
-    const uint32_t noonJp = utcOfCompact("20261205T030000Z");
-    ASSERT_TRUE(legacyStart("2026-12-05", "013000", noonJp, ts, sizeof(ts)));
-    EXPECT_STREQ(ts, "20261205013000");
-    ASSERT_TRUE(legacyStart("2026-12-05", "003000", noonJp, ts, sizeof(ts)));
-    EXPECT_STREQ(ts, "20261206003000");
-    ASSERT_TRUE(legacyStart("2026-12-05", "010000", noonJp, ts, sizeof(ts)));  // the switch itself
-    EXPECT_STREQ(ts, "20261205010000");
-    EXPECT_FALSE(legacyStart("NODATE", "213000", 0, ts, sizeof(ts)));
-    EXPECT_FALSE(legacyStart("2026-12-05", "SHOT", 0, ts, sizeof(ts)));
-    EXPECT_FALSE(legacyStart("2026-12-05", nullptr, 0, ts, sizeof(ts)));
-}
-
-// An old shot's unknown exposure or gain: NA, new form only.
-TEST(NightsTest, NaLeafReadBack)
-{
-    Leaf l;
-    ASSERT_TRUE(parseLeaf("NT_NA_xNA_n1_20261205213012", l));
-    EXPECT_STREQ(l.exp, "");
-    EXPECT_EQ(l.expS, 0);
-    EXPECT_EQ(l.gain, 0);
-    EXPECT_EQ(l.count, 1);
-    EXPECT_STREQ(l.target, "");
-    EXPECT_STREQ(l.head, "20261205213012");
-    ASSERT_TRUE(parseLeaf("M42_2s_xNA_n1_S0003-2", l));
-    EXPECT_EQ(l.expS, 2);
-    EXPECT_EQ(l.gain, 0);
-    ASSERT_TRUE(parseLeaf("M42_NA_x4_n1_20261205213012", l));
-    EXPECT_EQ(l.gain, 4);
-    EXPECT_FALSE(parseLeaf("M42_autoNA_x4_n1_20261205213012", l));
-    EXPECT_FALSE(parseLeaf("213000_M42_NA_xNA_n1", l));  // the old form never has NA
-    EXPECT_EQ(orderKey("NT_NA_xNA_n1_20261205213012"), orderKey("M42_1s_x1_n1_20261205213012"));
 }
 
 // A phone's "YYYYMMDDTHHMMSSZ" as every POST body takes it (sessions, captures, dark runs): the form and a set clock.
