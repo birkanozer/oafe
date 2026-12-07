@@ -2066,7 +2066,7 @@ esp_err_t getSession(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    char body[768];  // the longest id (47), folder (79), stack and FITS paths (95 each), an error and the fixed text
+    char body[768];  // the longest id (55), folder (87), stack and FITS paths (148 each), an error and the fixed text
     return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
