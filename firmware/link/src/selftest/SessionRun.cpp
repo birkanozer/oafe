@@ -146,11 +146,9 @@ void checkRefusals()
     Resp r;
     vTaskDelay(pdMS_TO_TICKS(3000));
     Serial.printf("SR refuse: second session -> %d\n", post("/api/cam/session", "{\"exp\":1,\"count\":1}", r));
-    Serial.printf("SR refuse: capture -> %d\n", post("/api/cam/capture", "{}", r));
     Serial.printf("SR refuse: format -> %d\n", post("/api/sd/format", "{\"confirm\":\"format\"}", r));
     Serial.printf("SR refuse: autofocus -> %d\n", post("/api/focus/auto", "{\"start\":true,\"range\":400,\"step\":100}", r));
     Serial.printf("SR refuse: camera setting -> %d\n", post("/api/cam", "{\"quality\":10}", r));
-    Serial.printf("SR refuse: file -> %d\n", get("/api/cam/file?path=OAFE/NIGHTS/NODATE/SHOTS/S0001_SHOT.jpg", r));
     char host[64];
     std::snprintf(host, sizeof(host), "%s:81", selftest::host());
     selftest::request("GET", "/stream", r, nullptr, nullptr, host, SIZE_MAX, 81);
@@ -231,7 +229,7 @@ bool listJob(void *p)
     return true;
 }
 
-// The nights tree: OAFE/DARKS and each night's STACKED, RAWS, DARKRUNS and SHOTS (the first 16 nights).
+// The nights tree: OAFE/DARKS and each night's STACKED, RAWS and DARKRUNS (the first 16 nights).
 bool listNightsJob(void *)
 {
     static char nights[16][16];  // static: the SD task stack is small
@@ -245,7 +243,7 @@ bool listNightsJob(void *)
         closedir(d);
     }
     for (int i = 0; i < n; ++i)
-        for (const char *g : {"STACKED", "RAWS", "DARKRUNS", "SHOTS"})
+        for (const char *g : {"STACKED", "RAWS", "DARKRUNS"})
         {
             char dir[64];
             std::snprintf(dir, sizeof(dir), "/sd/OAFE/NIGHTS/%s/%s", nights[i], g);
@@ -644,8 +642,8 @@ start:
     Serial.printf("SR stop-test %s\n", waitSession(b, sizeof(b), 600000) ? "ok" : "FAILED");
     Serial.printf("SR stop-test end: %s\n", b);
 
-    // Long exposures through the session code (8 s; 20 s takes the HTS branch), a capture at the finest quality, the
-    // camera settings and the live view after a session. All formatted away below.
+    // Long exposures through the session code (8 s; 20 s takes the HTS branch, one frame as a single shot), the camera
+    // settings and the live view after a session. All formatted away below.
     get("/api/cam", r);
     char before[768];
     body(r, before, sizeof(before));
@@ -669,19 +667,6 @@ start:
     std::snprintf(host, sizeof(host), "%s:81", selftest::host());
     selftest::request("GET", "/stream", r, nullptr, nullptr, host, SIZE_MAX, 81);
     Serial.printf("SR live view after sessions -> %d\n", r.status);
-    st = post("/api/cam/capture", "{}", r);
-    body(r, b, sizeof(b));
-    Serial.printf("SR capture -> %d %s\n", st, b);
-    for (int i = 0; i < 40; ++i)
-    {
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        get("/api/cam", r);
-        body(r, after, sizeof(after));
-        if (!std::strstr(after, "\"capture\":\"busy\""))
-            break;
-    }
-    const char *cap = std::strstr(after, "\"capture\"");
-    Serial.printf("SR capture end: %s\n", cap ? cap : after);
     format();  // the card holds only the real sessions afterwards
 
     char firstId[48] = "", firstDir[96] = "";

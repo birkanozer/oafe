@@ -8,8 +8,9 @@
 
 // Imaging sessions: long RAW exposures saved to the card as FITS, then stacked (core/Session, core/Stack, core/Fits).
 // - POST /api/cam/session core/Session sessionPostVerdict body (custom, {"preset":true,...} or {"auto":true,...}) -> 202
-//   {"ok":true,"id":"..."} ("id":"" for Auto: named once its exposure is locked); 409 {"error":"busy"}
-//   (a session or its stacking, a capture, a format or autofocus runs), 503 {"error":"nocam"|"nocard"}, 400 invalid,
+//   {"ok":true,"id":"..."} ("id":"" for Auto: named once its exposure is locked; count 1 is the camera button's single
+//   shot, a whole session of one frame); 409 {"error":"busy"}
+//   (a session or its stacking, a format or autofocus runs), 503 {"error":"nocam"|"nocard"}, 400 invalid,
 //   403 origin, 507 {"error":"space"} (count frames, the stack and a margin do not fit the card's free space), 503
 //   {"error":"lowmem"} (core/MemBudget memNeedRaw: not enough memory on the Link; a RAW setup or session buffer that
 //   finds no memory later ends the session with error "lowmem" too, as a stack does).
@@ -33,7 +34,7 @@
 // log, end keys); an old-form folder keeps 0001.fits, stack.*, session.txt (nights::runFile). Its UTC time: the phone's, else the Link's clock (SNTP), else NODATE with an S number.
 // - The files (GET /api/cam/file, /api/files, /api/images): net/Files, whose worker starts with begin() here.
 // The camera task runs the exposures (it owns the sensor: cam::run calls capture()); the frames go to the card as SD
-// jobs (hw/Sd); a low-priority task stacks them afterwards. Live view, captures and autofocus wait meanwhile.
+// jobs (hw/Sd); a low-priority task stacks them afterwards. Live view and autofocus wait meanwhile.
 namespace bridge::session
 {
 struct Job
@@ -42,7 +43,7 @@ struct Job
     char id[nights::kLeafMax];      // the run folder's name
     char dir[nights::kRunDirMax];   // the run folder (card-relative)
     bool loop = false;  // the autoguider's exposure loop (req.exp, req.gain): nothing saved, frames to hw/Guide
-    bool frame = false; // loop in its Frame loop form (hw/Frame): previews, Save image, the plate solver's stars
+    bool frame = false; // loop in its Frame loop form (hw/Frame): previews, the plate solver's stars
     uint32_t seq = 0;   // the S number of a run with no clock (NODATE); an Auto run is named with it after its lock
 };
 
@@ -64,14 +65,14 @@ bool busy();    // any task: active, or its frames are being stacked
 bool imaging(); // any task: an imaging session (not the guide loop) is queued or exposing
 bool lightImaging();  // any task: imaging() and not a dark session (the frames automatic guiding guides from)
 // Any task (hw/Guide: the httpd task for a calibration, the guide task for the finder's automatic loop): queues the
-// autoguider's exposure loop as a session job (same interlocks: live view, captures, autofocus, settings and sessions
+// autoguider's exposure loop as a session job (same interlocks: live view, autofocus, settings and sessions
 // wait; POST /api/cam/session {"stop":true} ends it). False while busy().
 bool startLoop(double exp, int gain, bool frame = false);
 // Any task: the camera's job is the Frame loop (hw/Frame; queued or running).
 bool frameLoop();
-// Any task: another job holds the camera for a new user-started camera job (a solve or Centre exposure, the Frame loop, a
-// capture): an imaging session, a dark run, a stack, or a guide loop that is not the finder's automatic one (that one yields:
-// guide::autoLoop), a capture or autofocus. The one rule every camera job's refusal reads.
+// Any task: another job holds the camera for a new user-started camera job (a solve or Centre exposure, the Frame
+// loop): an imaging session, a dark run, a stack, or a guide loop that is not the finder's automatic one (that one
+// yields: guide::autoLoop), or autofocus. The one rule every camera job's refusal reads.
 bool cameraTaken();
 // Any task: the stars of the Frame loop's last frame when that frame's exposure began at or after startedAfterMs
 // (millis), else -1 (Centre on target waits for a frame exposed after its move and settle).

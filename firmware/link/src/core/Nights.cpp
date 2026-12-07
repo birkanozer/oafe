@@ -229,7 +229,6 @@ const char *groupFolder(Group g)
 {
     switch (g)
     {
-    case Group::Shots: return "SHOTS";
     case Group::Sessions: return "RAWS";
     case Group::DarkRuns: return "DARKRUNS";
     case Group::Darks: return "DARKS";
@@ -288,13 +287,6 @@ bool stackJpg(const char *dir, char *out, size_t cap)
     char name[kLeafMax + 8];
     return slash && runFile(RunFile::StackJpg, slash + 1, 0, name, sizeof(name)) &&
            fits(std::snprintf(out, cap, "%s/%s", dir, name), cap);
-}
-
-bool shotName(const Stamp &st, const char *target, const char *ext, char *out, size_t cap)
-{
-    char t[kTargetMax + 1];
-    nameTarget(target, t, sizeof(t));
-    return st.head[0] && fits(std::snprintf(out, cap, "%s_%s.%s", st.head, t[0] ? t : "SHOT", ext), cap);
 }
 
 namespace
@@ -411,8 +403,6 @@ uint32_t orderKey(const char *name)
     if (parseLeaf(name, l) && !l.legacy)
         return l.head[0] == 'S' || l.head[0] == 's' ? seqHead(l.head, std::strlen(l.head)) : tsUtc(l.head);
     const size_t n  = headLen(name);
-    if (tsOk(name, n))  // a shot's full UTC time
-        return tsUtc(name);
     const long tod  = hhmmss(name, n);
     if (tod >= 0)
         return static_cast<uint32_t>((tod + 43200) % 86400) + 1;

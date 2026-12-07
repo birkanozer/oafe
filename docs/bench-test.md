@@ -557,20 +557,20 @@ Both good update paths must pass before the rig goes out.
         high-water mark.
   - [ ] A second run right after the first (the PSRAM-stack run task is suspended at its end and deleted by the next
         start): no crash, no 503 `lowmem`.
-  - [ ] A capture tapped between pairs (busy retry); the phone locked during the run; a mount STOP does not stop it.
+  - [ ] A single shot tapped between pairs (refused busy); the phone locked during the run; a mount STOP does not stop it.
   - [ ] A light start with no master dark: the box keeps [Make now][Later][Skip] across the 1 s poll (checked on the mock
         only), at 360 px. Now -> cap off -> the session starts; Later -> the prompt after a complete session; Escape or
         STOP starts nothing.
-- [ ] Images page: delete speed of 999-frame sessions, list speed of a big SHOTS folder, STOP latency during downloads
+- [ ] Images page: delete speed of 999-frame sessions, list speed of a night with many sessions, STOP latency during downloads
       and deletes, iOS/Android download behaviour, FITS preview of a full frame on a phone.
 - Round v0.21 (Camera page, nights tree, Frame loop, catalogs; host tests and the page mock only so far):
   - [ ] **Card layout** (v0.21.1): a v0.21.0 card (a night's `SESSIONS`, `OAFE/RAW`): the Images page shows the
-        offer with the first names, `boot-check.txt` is not rewritten, a session, a Save image, a dark run and a catalog
+        offer with the first names, `boot-check.txt` is not rewritten, a session, a single shot, a dark run and a catalog
         build are refused "layout". Use anyway: the marker `OAFE/LAYOUT`, the folders made, the old files untouched and
         not listed, sessions work. Format: the empty card gets the marker, no offer. A new card: no offer. Note the
         mount time of the scan on a full card (`sd: check:` line, `sd stack left`).
   - [ ] **FAT timestamps in UTC**: files the Link writes show UTC times on a PC (its clock is UTC).
-  - [ ] **Names**: a session, a Save image and a dark run on the own access point (the phone's time) are dated, not
+  - [ ] **Names**: a session, a single shot and a dark run on the own access point (the phone's time) are dated, not
         `NODATE`; with no phone time and no SNTP they go to `NODATE` with `S` numbers; a session past midnight UTC stays in
         its evening's folder.
   - [ ] **`/api/images` on many nights** (20+ nights, a night with 100+ sessions): time per page on the phone, Older
@@ -580,8 +580,9 @@ Both good update paths must pass before the rig goes out.
         session right after a Frame loop: the 4.9 MB RAW block still fits (no `lowmem`).
   - [ ] **STOP latency during a preview send**: a WebSocket STOP while a ~150 KB preview goes out on a weak link (it can
         wait behind it); a TCP :4030 STOP does not.
-  - [ ] **Save image**: Frame saves a 2556x1920 16-bit FITS, Live a full-frame JPEG, both in tonight's `SHOTS` with a
-        `shots.txt` line; the alert at the top closes after 6 s.
+  - [ ] **Single shot**: the camera button (Frame and Live, eyepiece) starts a 1-frame session with the card's choice
+        (preset, Auto, Advanced): `..._n1_<ts>` in RAWS with its stack FITS and text, its JPEG in STACKED, guided as a
+        session; a refusal shows in the alert at the top.
   - [ ] **Auto exposure under the sky**: the 67 ADU black (BLC off) and the 5 s probe; the locked exposure against the
         stack background (130-170 of 255 in session.txt); whether dropping 2 frames after the probe -> locked change is
         enough (compare the first kept frames' level with the last ones; `ponytail:` in `hw/Session.cpp`).
@@ -669,7 +670,7 @@ Both good update paths must pass before the rig goes out.
         calibrated), to one 30 % or more off (`nocal:scale`, calibrate again).
   - [ ] **Finder guiding hand-over**: a finder preset (its focal length typed), tracking on: guiding starts by itself.
         Live view takes the camera (the page retries the stream; guiding `Paused: Live video uses the camera`, back
-        after Live ends and the settle); a solve, a capture (Save image) and autofocus each preempt the loop
+        after Live ends and the settle); a solve and autofocus each preempt the loop
         (`paused:busy`) and guiding comes back after them; camera settings during it answer `guiding`, then go through.
   - [ ] **Centre on target** under the sky: rounds to within 1′ from a few arc-minutes off; a GoTo from the phone, the
         LCD and Stellarium each get the automatic Centre; a planet and a typed position are skipped with the reason; STOP

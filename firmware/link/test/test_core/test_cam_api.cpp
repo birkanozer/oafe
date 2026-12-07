@@ -10,7 +10,6 @@ using bridge::CamPostVerdict;
 using bridge::CamSettings;
 using bridge::CamState;
 using bridge::CamStatus;
-using bridge::CaptureState;
 using bridge::StreamRequest;
 
 namespace
@@ -35,8 +34,6 @@ CamStatus ready()
     s.hmirror      = true;
     s.viewer       = true;
     s.fps          = 15;
-    s.capture      = CaptureState::Saved;
-    s.file         = "OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg";
     return s;
 }
 
@@ -76,8 +73,7 @@ TEST(CamApiTest, StatusReady)
               R"({"ok":true,"state":"ready","sensor":"OV5640","framesize":"VGA","width":640,"height":480,)"
               R"("maxFramesize":"QVGA","sizes":["96X96","QQVGA","128X128","QCIF","HQVGA","240X240","QVGA"],)"
               R"("quality":12,"aec":true,"exposure":300,"exposureMax":984,"agc":false,"gain":8,"gainMax":64,)"
-              R"("vflip":false,"hmirror":true,"streamPort":81,"viewer":true,"fps":15,"capture":"saved",)"
-              R"("file":"OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg"})");
+              R"("vflip":false,"hmirror":true,"streamPort":81,"viewer":true,"fps":15})");
 }
 
 TEST(CamApiTest, StatusNotReady)
@@ -85,10 +81,9 @@ TEST(CamApiTest, StatusNotReady)
     CamStatus s{};
     s.state = CamState::Failed;
     s.error = "ESP_ERR_NOT_FOUND";
-    s.file  = "";
-    EXPECT_EQ(json(s), R"({"ok":false,"state":"failed","error":"ESP_ERR_NOT_FOUND","streamPort":81,"capture":"idle","file":""})");
+    EXPECT_EQ(json(s), R"({"ok":false,"state":"failed","error":"ESP_ERR_NOT_FOUND","streamPort":81})");
     s.state = CamState::Starting;
-    EXPECT_EQ(json(s), R"({"ok":false,"state":"starting","streamPort":81,"capture":"idle","file":""})");
+    EXPECT_EQ(json(s), R"({"ok":false,"state":"starting","streamPort":81})");
 }
 
 TEST(CamApiTest, StatusFullSizesListFits)
@@ -202,23 +197,4 @@ TEST(CamApiTest, StreamRequest)
     EXPECT_EQ(stream("GET /stream HTTP/1.1\r\nX-Host: a\r\nHost: " + std::string(120, 'a') + "\r\n\r\n"),
               StreamRequest::Forbidden);
     EXPECT_EQ(stream("GET /stream HTTP/1.1\r\nX-Host: evil.com\r\nHost: oafe.local:81\r\n\r\n"), StreamRequest::Ok);
-}
-
-// A full-size frame that does not fit the driver's JPEG buffer never arrives: the capture retries coarser.
-TEST(CamApiTest, CaptureQualityLadder)
-{
-    using bridge::camCaptureQuality;
-    EXPECT_EQ(camCaptureQuality(4, 0), 4);    // first try: the finest (hw/Cam always starts there)
-    EXPECT_EQ(camCaptureQuality(4, 3), 48);   // the fourth try still reaches 48
-    EXPECT_EQ(camCaptureQuality(4, 4), -1);   // kCamCaptureTries attempts in all
-    EXPECT_EQ(camCaptureQuality(12, 0), 12);
-    EXPECT_EQ(camCaptureQuality(12, 1), 24);  // doubled
-    EXPECT_EQ(camCaptureQuality(12, 2), 48);
-    EXPECT_EQ(camCaptureQuality(12, 3), 63);  // capped at kCamQualityMax
-    EXPECT_EQ(camCaptureQuality(4, 1), 12);   // at least +8
-    EXPECT_EQ(camCaptureQuality(4, 2), 24);
-    EXPECT_EQ(camCaptureQuality(40, 1), 63);  // capped at kCamQualityMax
-    EXPECT_EQ(camCaptureQuality(40, 2), -1);  // nothing coarser left
-    EXPECT_EQ(camCaptureQuality(63, 1), -1);
-    EXPECT_EQ(camCaptureQuality(12, -1), -1);
 }

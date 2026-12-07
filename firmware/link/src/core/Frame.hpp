@@ -138,7 +138,7 @@ struct AutoCentreIn
     bool finder;   // the camera sits on the finder
     bool camera;   // the camera is ready
     bool session;  // an imaging session (or dark run) holds the camera
-    bool busy;     // another run moves the mount or holds the camera (a solve, plane track, autofocus, capture, darks)
+    bool busy;     // another run moves the mount or holds the camera (a solve, plane track, autofocus, darks)
 };
 // nullptr = go; else "off" "finder" "nocam" "session" "busy" (checked in that order). The solve task adds "solar",
 // "typed" (the page's mark), "notarget", "nocatalog" and the optics' scale tokens.
@@ -182,7 +182,6 @@ enum class FrameOp : uint8_t
     Start,       // {"start":true[,"exp":s,"gain":n,"keep":bool]}
     Stop,        // {"stop":true}
     Keep,        // {"keep":bool}
-    Save,        // {"save":true[,"time":"YYYYMMDDTHHMMSSZ"][,"target":"M42"]}
     Nudge,       // {"nudge":"ra+|ra-|dec+|dec-"}
     Centre,      // {"centre":true[,"ra":deg,"dec":deg][,"time":"..."][,"lease":true]}
     CentreStop,  // {"centre":false}
@@ -198,7 +197,6 @@ struct FrameRequest
     bool hasKeep = false;
     bool keep    = true;
     char time[17] = "";
-    char target[17] = "";  // Save: the shot's target (nights targetOk), "" = SHOT
     int axis     = 0;
     int sign     = 0;
     bool hasTarget = false;
@@ -208,7 +206,7 @@ struct FrameRequest
     TargetMark mark = TargetMark::None;
 };
 // One op per body; exp kFrameExpMin..kFrameExpMax, gain 1..16, ra 0..360 with dec -90..90 (both or none), a time the
-// phone's UTC form, a target (Save only) as a session's: [A-Za-z0-9-], up to 16. Anything else: Bad.
+// phone's UTC form. Anything else: Bad.
 FrameRequest parseFramePost(const char *body, size_t n);
 
 enum class FrameLoopState : uint8_t
@@ -236,12 +234,10 @@ struct FrameStatus
     CentreStatus centre;
     uint32_t centreRun;  // the leased Centre's number (GET ?centre=), 0 none
     const char *nudgeError;  // the last nudge's refusal, nullptr
-    const char *shotState;   // idle busy saved failed (the last Save image, shared with the Live view's)
-    const char *shotFile;
 };
 // {"loop":"...","error":"...","run":n,"frame":n,"exp":s,"gain":n,"w":639,"h":480[,"black":adu,"white":adu,
 // "hist":[64]],"preview":"ok|big","keep":{"on":bool,"state":"...","reason":"..."},"centre":{"state":"...","error":"...","source":"...",
-// "round":n,"rounds":n,"seq":n[,"run":n][,"off":arcmin,"pa":deg,"rot":deg]},"nudge":{"error":"..."},
-// "shot":{"state":"...","file":"..."}}. False when it does not fit cap.
+// "round":n,"rounds":n,"seq":n[,"run":n][,"off":arcmin,"pa":deg,"rot":deg]},"nudge":{"error":"..."}}.
+// False when it does not fit cap.
 bool frameStatusJson(const FrameStatus &s, char *out, size_t cap);
 }  // namespace bridge

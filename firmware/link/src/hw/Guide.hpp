@@ -9,13 +9,13 @@
 // - source "session": each light imaging session frame's star-field offset, measured from the first frame the run
 //   accepts (hw/Session);
 // - source "loop" (and every calibration): the bridge's own RAW exposures in a loop, run by the camera task as a
-//   session job (hw/Session startLoop), so captures, autofocus, camera settings and sessions are refused while it runs,
+//   session job (hw/Session startLoop), so autofocus, camera settings and sessions are refused while it runs,
 //   a live view request is refused but claims the camera (cam::liveHeld), and POST /api/cam/session {"stop":true}
 //   ends it.
 // Automatic guiding (v0.21, core/Guide GuideAuto, run by the guide task every cfg::kGuideAutoTickMs and on each event;
 // no phone needed): with "Guide automatically" on and the camera position's calibration usable, the eyepiece guides
 // during every light session (session source), the finder whenever the mount tracks (loop source, the loop kept
-// exposing while paused; a solve, capture, autofocus or update preempts it: paused:busy, then the settle). Every client STOP (:Q#), GoTo, park, home, jog, manual slew, step move and :MT0# ends a run at
+// exposing while paused; a solve, autofocus or update preempts it: paused:busy, then the settle). Every client STOP (:Q#), GoTo, park, home, jog, manual slew, step move and :MT0# ends a run at
 // submit (core/Guide guideCmdOf through Arbiter::setWatch -> command()); a move pauses it until the mount has settled,
 // a STOP, park, home or tracking off makes it wait until tracking is on again (each :XU# reply comes in through
 // mountState(), with the LCD's moves and STOP). Pulses go to the Robin as the bridge's own commands between client
@@ -28,7 +28,7 @@
 //   automatic loop is taken over); {"start":true,...} -> 409 {"error":"auto"} (guiding is automatic); {"stop":true}
 //   -> 200 (a STOP: automatic guiding waits until tracking is on again); settings (with "polarFix", "exp", "gain",
 //   "auto", "settle", "centreGoto") -> 200. 400 invalid, 403 origin, 409 {"error":"busy"} (calibrating already,
-//   guiding a session, a solve or a plane track, or for the loop a session, its stacking, a capture or autofocus holds
+//   guiding a session, a solve or a plane track, or for the loop a session, its stacking or autofocus holds
 //   the camera), 503 {"error":"nocam"}, {"error":"lowmem"}, {"error":"off"} (the guide task did not start: also for GET).
 // - GET /api/guide -> core/Guide guideStatusJson with the automatic state, the position and both calibrations.
 // Polar correction from the DEC drift (opt-in "polarFix", default off, kept in NVS; core/Guide Guider::takeNudge). A
@@ -81,7 +81,7 @@ void stop(const char *error);  // any task, never waits: nullptr = idle (the use
 bool running();                // any task, never waits (a flag kept at each unlock, false once stop() was called)
 bool calibrating();            // any task, never waits: a calibration runs (hw/Optics refuses an optics change then)
 // Any task, never waits: the camera's session job is automatic guiding's finder loop (queued, exposing or winding
-// down; not while a calibration holds it). It never blocks the user's other work: a solve (Align, polar), capture,
+// down; not while a calibration holds it). It never blocks the user's other work: a solve (Align, polar),
 // autofocus or update does not count it as busy, and the guide task pauses it ("paused:busy") while that runs, so the
 // loop ends and the job gets the camera (the job waits up to one loop frame and the RAW teardown for it).
 bool autoLoop();

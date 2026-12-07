@@ -7,13 +7,12 @@
 //   /OAFE/NIGHTS/<night>/STACKED/<base>.jpg  the stacked JPEGs only
 //   /OAFE/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits.., <base>.fits (stack), <base>.txt: the folder is named as
 //                                           its JPEG (stackJpg)
-//   /OAFE/NIGHTS/<night>/SHOTS/<head>_<TARGET|SHOT>.<jpg|fits>  + shots.txt: shots, until they become sessions
 //   /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   <base>_001.fits.., <base>.fits, <base>.jpg (its stack preview), <base>.txt
 //   /OAFE/DARKS/<exp>s_x<gain>.fits (+ .txt)                                  master darks (core/Session darkName)
 // <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>: the target NT with none (a user target NT is refused:
 // targetOk), the exposure auto<exp>s for an Auto session (its metered one), the full UTC start. With no clock the
 // S nnnn number (the S number the SD task hands out) stands in the place of the time. `x` is always the gain, `n`
-// the frame count. Frames are numbered 001..999 (kSessionCountMax).
+// the frame count (n1: a single shot, a session of one frame). Frames are numbered 001..999 (kSessionCountMax).
 // The names before v0.21.1 are still read: "<HHMMSS|S nnnn>[_<TARGET>]_<exp>s_x<gain>_n<count>" with frames 0001.fits,
 // stack.jpg, stack.fits and session.txt in it (a folder keeps the form it was made in: runFile).
 // Every time in a name is UTC. A night is the local date of the evening: it starts at 10:00 local solar time
@@ -39,7 +38,7 @@ void civilFromDays(long z, long &y, unsigned &m, unsigned &d);
 
 // UTC seconds of the phone's "YYYYMMDDTHHMMSSZ", 0 when the text is not that form.
 uint32_t utcOfCompact(const char *compact);
-// A phone's time in a POST body (sessions, captures, dark runs): utcOfCompact, and 0 too before kClockFrom (a phone
+// A phone's time in a POST body (sessions, dark runs): utcOfCompact, and 0 too before kClockFrom (a phone
 // clock that was never set is refused, not taken for NODATE) or a year after 2099 (checked on the text: the seconds of a
 // later year wrap 32 bits).
 uint32_t phoneUtc(const char *compact);
@@ -74,19 +73,18 @@ bool stampOf(uint32_t utc, uint32_t seq, const Site &site, Stamp &out);
 
 // A target as a name writes it: [A-Za-z0-9-] kept, any other character becomes '-', at most kTargetMax.
 void nameTarget(const char *target, char *out, size_t cap);
-// A target as the phone sends one (a session's, a shot's): [A-Za-z0-9-] only ("" too, but never NT in any case: that
+// A target as the phone sends one (a session's): [A-Za-z0-9-] only ("" too, but never NT in any case: that
 // is the name's "no target"); the length is the caller's buffer (kTargetMax + 1: a longer JSON string does not parse).
 bool targetOk(const char *t);
 
 enum class Group : uint8_t
 {
-    Shots,
     Sessions,  // the RAWS folders (the Images page shows each with its STACKED JPEG)
     DarkRuns,
     Darks,    // not a night folder: /OAFE/DARKS (the listing's master darks)
     Stacked,  // the STACKED JPEGs
 };
-const char *groupFolder(Group g);  // "SHOTS", "RAWS", "DARKRUNS", "DARKS", "STACKED"
+const char *groupFolder(Group g);  // "RAWS", "DARKRUNS", "DARKS", "STACKED"
 
 // A run folder's name, the <base>: "<TARGET>_<exp>s_x<gain>_n<count>_<head>" (no target: NT; a dark run's target is
 // always DARK; `autoExp`: "auto<exp>s", the exposure the Auto metering locked). The exposure as core/Session
@@ -114,9 +112,6 @@ bool runDir(const char *night, Group g, const char *leaf, char *out, size_t cap)
 // "OAFE/NIGHTS/<night>/STACKED/<leaf>.jpg" for a RAWS folder, "<dir>/<runFile StackJpg>" for a dark run (its JPEG
 // stays in its folder) or any other folder. False when it does not fit `cap`.
 bool stackJpg(const char *dir, char *out, size_t cap);
-// A shot: "<head>_<TARGET>.<ext>", "..._SHOT.<ext>" with no target; the head is the full UTC time (a shot filed by
-// the local night must carry its date) or S nnnn. Shots before v0.21.1 have the short HHMMSS head.
-bool shotName(const Stamp &st, const char *target, const char *ext, char *out, size_t cap);
 
 // A run folder name read back, new or old form (also with a "-<n>" clash suffix at its end, as older Links wrote);
 // false, out cleared, for another name. The new form is told by its end (a 14-digit UTC time or S nnnn), the old one by its
@@ -134,7 +129,7 @@ struct Leaf
 };
 bool parseLeaf(const char *leaf, Leaf &out);
 
-// Newest first inside a night by a larger key: a new-form run folder or a shot with a full UTC time gets its UTC
+// Newest first inside a night by a larger key: a new-form run folder gets its UTC
 // seconds (above every old key: a new name is always newer than an old one); an old dated name (head HHMMSS, filed noon
 // to noon UTC) its seconds since noon UTC + 1, so 02:30 sorts above 21:30 of the same night; an S nnnn name (either
 // form) its number; any other name 0 (last).

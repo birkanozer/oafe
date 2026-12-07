@@ -273,7 +273,7 @@ dt > .hq, h2 > .hq, summary > .hq { margin-left:var(--s2); }
 .presets .name { word-break:normal; overflow-wrap:anywhere; }
 .presets .name.on { font-weight:700; }
 .presets input { margin:0; flex:1; } .presets input[type=checkbox] { flex:none; } /* the finder box stays a box */
-/* Camera page (cam.js, ses.js): the image with its overlays (field and scale, camera line, cog, Save image, crosshair),
+/* Camera page (cam.js, ses.js): the image with its overlays (field and scale, camera line, cog, camera button (single shot), crosshair),
    Frame / Live, compact cards, the view settings sheet over the lower part (pickers and help above it) and the alert. */
 .tgtline { display:flex; justify-content:space-between; align-items:center; gap:var(--s2); margin:var(--s2) 0; }
 .tgtline a { display:inline-flex; align-items:center; min-height:var(--tap); white-space:nowrap; }

@@ -18,6 +18,7 @@ constexpr uint32_t kSessionSeqMax  = 9999;  // S0001..S9999 when the phone sent 
 
 // How the session was set up (decisions 0001/0002): a Frame preset (exposure and gain from the list, shots 10 or 20), Auto
 // (gain x1/x2/x4, shots 10 or 20, the exposure metered once and locked) or custom (today's typed form; dark runs too).
+// A single shot (the camera button) is any of them with count 1: a whole session of one frame, named "..._n1_<ts>".
 enum class SessionMode : uint8_t
 {
     Custom,  // zero: every SessionStart{} (dark runs, the guide loop) is custom
@@ -50,10 +51,10 @@ enum class SessionPost
 
 // Custom: {"exp":0.5,"count":20,"gain":1,"target":"M42","time":"20261129T210304Z","dark":false} (gain, target, time and
 // dark optional; time: nights phoneUtc, a time before 2020 or after 2099 is refused; a dark session with no target gets
-// "DARK"). Preset: {"preset":true,"exp":20,"gain":2,"count":10|20[,"target","time"]} (exp and gain in the custom ranges;
+// "DARK"). Preset: {"preset":true,"exp":20,"gain":2,"count":1|10|20[,"target","time"]} (exp and gain in the custom ranges;
 // whether they are in the Frame presets list is not checked here: it only decides the page's dark box). Auto:
-// {"auto":true,"gain":1|2|4,"count":10|20[,"target","time"]}, no exp. A present "preset"/"auto" must be true; neither
-// takes "dark" or "stack". Or {"stop":true} / {"stop":true,"stack":false}. Anything else, another key mix or a value out
+// {"auto":true,"gain":1|2|4,"count":1|10|20[,"target","time"]}, no exp (count 1: a single shot). A present
+// "preset"/"auto" must be true; neither takes "dark" or "stack". Or {"stop":true} / {"stop":true,"stack":false}. Anything else, another key mix or a value out
 // of range: BadRequest.
 SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, bool &stack);
 
@@ -70,7 +71,7 @@ bool sessionId(const SessionStart &s, uint32_t seq, char *out, size_t cap);
 // `site` (core/Nights nightOf: from 10:00 local solar time, noon UTC with no site).
 bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap);
 
-// The seq of a run folder's name "..._S0007" (new form) or "S0007_..." (old form, shots too): 1..kSessionSeqMax, 0 for
+// The seq of a run folder's name "..._S0007" (new form) or "S0007_..." (old form): 1..kSessionSeqMax, 0 for
 // any other name (a target called S0007 is not a seq).
 uint32_t sessionSeqOf(const char *name);
 

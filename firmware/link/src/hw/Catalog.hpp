@@ -17,7 +17,7 @@
 //   in order; offset 0 starts a new upload (the first piece must hold the header, which must add up to `total`). The
 //   httpd task receives one piece and writes it, so a WebSocket STOP waits at most one piece. 200 {"ok":true,"got":n},
 //   the last piece {"ok":true,"done":true,"stars":n} once the file is in place; 400 invalid, size, type (not a
-//   stars.bin of that size); 403 origin; 409 offset (start over from 0), busy (format, capture, solve, firmware update,
+//   stars.bin of that size); 403 origin; 409 offset (start over from 0), busy (format, solve, firmware update,
 //   a build), session, space; 500 card, memory; 503 nocard. An upload with no piece for cfg::kCatUploadIdleMs is
 //   dropped (its .part goes at the next start or mount).
 // - POST /api/catalog {"build":true}: builds (or rebuilds) stars.bin from Tycho-2 over the joined hotspot: 202
@@ -32,7 +32,7 @@
 //   has no good stars.bin, GET /api/info says "catMissing" and the page offers the build. A started build that stopped
 //   for now is tried again by tick after cfg::kCatRetryMs (soft failure) or cfg::kCatBusyMs (waiting); after a reboot
 //   the user taps Build again and it resumes at the first unfinished file.
-// Interlocks: uploads and builds start only with no session, solve, format, capture or firmware update going. While an
+// Interlocks: uploads and builds start only with no session, solve, format or firmware update going. While an
 // upload runs, sessions, re-stacks, solves and firmware installs are refused (uploading()); a build steps aside for
 // them instead. Formats are refused during either (busy()).
 // The object catalog, OAFE/CATALOG/objects.bin (core/Objects; OpenNGC, CC BY-SA 4.0, credit Mattia Verga; never

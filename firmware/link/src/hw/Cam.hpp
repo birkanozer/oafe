@@ -3,7 +3,7 @@
 #include <esp_http_server.h>
 
 // Camera (esp32-camera from the Arduino core, Apache-2.0; pins and tunables in BridgeConfig.hpp). One task owns the
-// sensor: init (at boot, then only on request), settings, frame grabs, the MJPEG live view server and captures. The
+// sensor: init (at boot, then only on request), settings, frame grabs and the MJPEG live view server. The
 // HTTP handlers only read its published state and leave requests for it, so a slow viewer or a long frame never holds
 // up the main httpd or the loop. With no camera, or a failed init, everything else keeps working (ok:false).
 //
@@ -17,19 +17,13 @@
 //   503 {"error":"nocam"} for a setting while the camera is not ready, 409 {"error":"session"} while a session job holds
 //   the camera, 409 {"error":"guiding"} while it is the finder's automatic guide loop: that request claims the camera
 //   for live view (liveHeld), so the page retries once its stream is up.
-// - POST /api/cam/capture, body {} or {"time":"<phone UTC>"} (400 invalid otherwise) -> 202 {"ok":true,"file":"OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_SHOT.jpg"} (hw/Sd: UTC
-//   name from the phone's time, else the Link's SNTP clock, NODATE/SHOTS/S nnnn_SHOT.jpg with neither; the name it gets in GET /api/cam "file"): a full-resolution JPEG (the
-//   driver's largest size for the sensor, finest quality kCamQualityMin, coarser only when that does not fit the frame
-//   buffer: core/CamApi camCaptureQuality) written to the card by the SD task; GET /api/cam "capture" goes busy -> saved or
-//   failed. 403 origin, 409 {"error":"busy"} (a capture, a format or an imaging session runs) or {"error":"full"} (no clock and S9999 taken),
-//   503 {"error":"nocam"} or {"error":"nocard"} (no card or no FAT on it). The live view pauses meanwhile.
+// No capture route: a single shot is an imaging session of one frame (hw/Session, POST /api/cam/session count 1).
 namespace bridge::cam
 {
 bool begin();  // setup(): starts the camera task (it inits the camera itself); false when the task could not start
 esp_err_t getCam(httpd_req_t *req);         // GET /api/cam (registered by http::begin())
 const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/cam's body, its status line (nullptr: none)
 esp_err_t postCam(httpd_req_t *req);        // POST /api/cam
-esp_err_t postCapture(httpd_req_t *req);    // POST /api/cam/capture
 
 // For autofocus only (one caller, its own task; blocks up to timeoutMs: never from the loop or the httpd task). A copy
 // of a live view frame (JPEG, the current frame size and settings) the camera task took after dropping
@@ -43,7 +37,7 @@ bool liveHeld();
 void wake();   // any task: the camera task looks at its requests now (a queued session)
 // The USB console's `cam off` / `cam on` (network diagnosis; any task). Off: the camera task deinitialises the sensor
 // (state "failed", error "off") and nothing starts it again but requestOn() or POST /api/cam {"init":true}. Returns
-// nullptr when asked, else why not (a session, solve, autofocus, dark frames, guiding or capture runs; fixed text).
+// nullptr when asked, else why not (a session, solve, autofocus, dark frames or guiding runs; fixed text).
 const char *requestOff();
 void requestOn();  // the same as POST {"init":true}
 }  // namespace bridge::cam

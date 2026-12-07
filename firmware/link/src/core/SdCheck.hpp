@@ -9,9 +9,9 @@
 // else uses the card (hw/Sd). Pure: it sees the card only through Fs (POSIX on /sd on the bridge, an in-memory fake in
 // the tests). It never renames or moves anything the user has (no migration of older layouts, 2026-12-07).
 // - The layout: a card with the marker /OAFE/LAYOUT is the Link's. Without it, everything under /OAFE is looked at
-//   (scan): only what the Link makes may be there (NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/,
-//   SHOTS/*.jpg|*.fits|shots.txt}, DARKS/*.fits|*.txt, files in CATALOG, FIRMWARE and BACKUP, boot-check.txt; *.part
-//   too; run folders' own files are not looked into). Anything else (an older layout's SESSIONS, RAW, STACK, DARK,
+//   (scan): only what the Link makes may be there (NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/},
+//   DARKS/*.fits|*.txt, files in CATALOG, FIRMWARE and BACKUP, boot-check.txt; *.part
+//   too; run folders' own files are not looked into). Anything else (an older layout's SESSIONS, SHOTS, RAW, STACK, DARK,
 //   another tool's files), or a folder that cannot be read, makes the layout unknown: the report says so with the
 //   first names (the scan stops after more than kMaxSessions), and nothing is written to the card, not even the
 //   folders, until the phone's choice: Format, or Use anyway (check with useAnyway: the marker; the old files stay
@@ -26,7 +26,7 @@
 //   stars.bin.old there is put back; an old copy beside a stars.bin is removed.
 // - A run folder (any night's RAWS or DARKRUNS) with no stack (neither its STACKED JPEG, or a dark run's own, nor its
 //   stack FITS) stays (it can be re-stacked) and is listed in the report as "<night>/<GROUP>/<name>".
-// - Never deletes user data: frames, stacks, darks and shots are only listed, never removed.
+// - Never deletes user data: frames, stacks and darks are only listed, never removed.
 namespace bridge::sdcheck
 {
 constexpr const char *kMarker     = "/OAFE/LAYOUT";  // below the card root

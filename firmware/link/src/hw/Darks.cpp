@@ -27,7 +27,7 @@ namespace
 constexpr const char *kPairsKey  = "darkpairs";
 constexpr const char *kFramesKey = "darkfrm";
 constexpr uint32_t kStack        = 4096;  // the run's PSRAM stack; the check and save tasks (on demand) take it from internal RAM
-constexpr int kBusyTries         = 40;    // 40 x 500 ms: a capture or autofocus holding the camera between two pairs, or the live
+constexpr int kBusyTries         = 40;    // 40 x 500 ms: autofocus holding the camera between two pairs, or the live
                                           // view's buffers still coming back after the last pair (lowmem)
 constexpr size_t kMaxBody        = 384;
 

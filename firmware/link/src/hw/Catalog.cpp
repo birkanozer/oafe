@@ -374,7 +374,7 @@ catapi::Gate gate(bool upload)
     portEXIT_CRITICAL(&lock);
     catapi::Gate g{};
     g.mounted  = sd::writable();  // the start rules are for writes (builds, uploads)
-    g.busy     = sd::formatting() || sd::captureActive() || solve::busy() || update::running() || building ||
+    g.busy     = sd::formatting() || solve::busy() || update::running() || building ||
              (upload && live);
     g.session  = session::busy();
     g.quiet    = !netview::mountMoving();  // the build only: a client's status polls do not stop it
@@ -1587,7 +1587,7 @@ esp_err_t postUpload(httpd_req_t *req)
     if (pv == catapi::Piece::Offset)
         return refuse(req, "offset");
     const bool start = pv == catapi::Piece::Start;
-    // The full rules for the first piece only: a release check or a capture that starts mid-upload must not end it.
+    // The full rules for the first piece only: a release check that starts mid-upload must not end it.
     if (const char *e = start ? catapi::startVerdict(gate(false), false, total) : sd::writable() ? nullptr : sd::cardError())
         return refuse(req, e);
     auto *buf = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_INTERNAL));

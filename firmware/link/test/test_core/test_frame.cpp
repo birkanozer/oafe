@@ -426,17 +426,8 @@ TEST(FrameTest, PostValidation)
     r = post("{\"keep\":false}");
     EXPECT_EQ(r.op, FrameOp::Keep);
     EXPECT_FALSE(r.keep);
-    r = post("{\"save\":true,\"time\":\"20261206T213000Z\"}");
-    EXPECT_EQ(r.op, FrameOp::Save);
-    EXPECT_STREQ(r.time, "20261206T213000Z");
-    EXPECT_EQ(post("{\"save\":true,\"time\":\"bad\"}").op, FrameOp::Bad);
-    EXPECT_STREQ(r.target, "");  // no target: SHOT
-    r = post("{\"save\":true,\"target\":\"M42\"}");
-    EXPECT_EQ(r.op, FrameOp::Save);
-    EXPECT_STREQ(r.target, "M42");
-    EXPECT_EQ(post("{\"save\":true,\"target\":\"M 42\"}").op, FrameOp::Bad);
-    EXPECT_EQ(post("{\"save\":true,\"target\":\"ABCDEFGHIJKLMNOPQ\"}").op, FrameOp::Bad);  // 17
-    EXPECT_EQ(post("{\"stop\":true,\"target\":\"M42\"}").op, FrameOp::Bad);  // only Save names a shot
+    // No Save image any more (a single shot is a session of one frame): a body with only that key has no op.
+    EXPECT_EQ(post("{\"save\":true,\"time\":\"20261206T213000Z\"}").op, FrameOp::Bad);
     r = post("{\"nudge\":\"dec-\"}");
     EXPECT_EQ(r.op, FrameOp::Nudge);
     EXPECT_EQ(r.axis, 1);
@@ -488,8 +479,6 @@ TEST(FrameTest, StatusJsonFits)
     s.centre.pa     = 271.2;
     s.centre.seq    = 4;
     s.centreRun     = 3;
-    s.shotState = "saved";
-    s.shotFile  = "OAFE/NIGHTS/2026-12-06/SHOTS/213012_SHOT.fits";
     char out[1024];
     ASSERT_TRUE(frameStatusJson(s, out, sizeof(out)));
     const std::string j(out);
@@ -500,6 +489,7 @@ TEST(FrameTest, StatusJsonFits)
     EXPECT_NE(j.find("\"error\":\"diverging\""), std::string::npos);
     EXPECT_NE(j.find("\"off\":12.35,\"pa\":271.2"), std::string::npos);
     EXPECT_NE(j.find("\"run\":3"), std::string::npos);
+    EXPECT_EQ(j.find("\"shot\""), std::string::npos);
     EXPECT_EQ(j.back(), '}');
     char small[64];
     EXPECT_FALSE(frameStatusJson(s, small, sizeof(small)));

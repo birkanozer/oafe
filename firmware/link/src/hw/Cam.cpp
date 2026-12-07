@@ -46,10 +46,9 @@ constexpr size_t kReqCap    = 1024;  // live view request head; longer is refuse
 
 // Shared with the httpd task.
 portMUX_TYPE lock  = portMUX_INITIALIZER_UNLOCKED;
-CamStatus shared{};  // state Starting until the boot init ends; capture/file are filled per GET from hw/Sd
+CamStatus shared{};  // state Starting until the boot init ends
 CamSettings pending{};
 bool offReq        = false;  // `cam off` (net/Console): the camera task deinitialises the sensor and stays stopped
-bool captureQueued = false;  // a capture is reserved on the card and waits for its frame
 TaskHandle_t task  = nullptr;
 // Autofocus frame hand-over (grabJpeg): Wanted by the caller, Ready (grabBuf may be nullptr: failed) by the camera task,
 // back to Idle by the caller, who frees grabBuf. A copy taken after the caller gave up is freed by the camera task.
@@ -164,7 +163,7 @@ void startCamera()
     c.ledc_channel = LEDC_CHANNEL_0;
     c.pixel_format = PIXFORMAT_JPEG;
     // Buffers sized for the largest frame any supported sensor makes (the driver's own width * height / 5 rule at
-    // 5MP, about 1 MB each, PSRAM), so a full-resolution capture always fits. Without this the driver sizes them from
+    // 5MP, about 1 MB each, PSRAM), so the live view's largest size always fits. Without this the driver sizes them from
     // frame_size; starting at 5MP instead would lean on its clamp to the sensor's maximum, which the prebuilt core
     // cannot be checked for (its warning strings are compiled out).
     const int boot     = camFramesizeIndex(cfg::kCamStreamSize);
@@ -269,55 +268,6 @@ uint8_t *copyFrame(uint8_t drop, size_t &len, bool &frame)
     }
     esp_camera_fb_return(fb);
     return copy;
-}
-
-// One full-resolution frame for the reserved file: switch to the largest size, drop the frames still in flight at the
-// old size, copy the next one to PSRAM for the SD task (coarser quality while none fits the JPEG buffer), switch back.
-// Every failure ends the reservation. Bench (self-test): the saved frame is full size (OV5640 2560x1920).
-// ponytail: kCamCaptureDrop (3) is not measured; fb->width comes from the sensor status, not the frame, so nothing here
-// proves the saved frame is full size (bench: check the file's pixel size). After the switch back the viewer may get
-// one full-size frame. Upgrade path: drop by the JPEG's own SOF size.
-void capture()
-{
-    sensor_t *s = esp_camera_sensor_get();
-    portENTER_CRITICAL(&lock);
-    const int max = shared.maxFramesize;
-    portEXIT_CRITICAL(&lock);
-    const framesize_t was = s->status.framesize;
-    const int quality     = s->status.quality;
-    const bool switched   = was != static_cast<framesize_t>(max);
-    if (switched)
-        s->set_framesize(s, static_cast<framesize_t>(max));
-    size_t len     = 0;
-    bool frame     = false;
-    uint8_t *copy  = nullptr;
-    int q          = kCamQualityMin;
-    // Captures start at the finest quality (rule: photos at the sensor's best). No frame at all = it overflowed the
-    // JPEG buffer (or the sensor hiccuped): coarser, up to kCamCaptureTries.
-    for (int attempt = 0; !frame && (q = camCaptureQuality(kCamQualityMin, attempt)) >= 0; ++attempt)
-    {
-        s->set_quality(s, q);
-        copy = copyFrame(cfg::kCamCaptureDrop, len, frame);
-    }
-    if (s->status.quality != quality)
-        s->set_quality(s, quality);
-    if (switched)
-        s->set_framesize(s, was);
-    if (copy)
-    {
-        if (q != kCamQualityMin)
-            blog::printf("cam: capture at quality %d (finer did not fit the frame buffer)\n", q);
-        // shots.txt: the live view's exposure and gain the frame was taken with ("auto" while the sensor sets them).
-        char exposure[16], gain[16];
-        std::snprintf(exposure, sizeof(exposure), s->status.aec ? "auto" : "%u", static_cast<unsigned>(s->status.aec_value));
-        std::snprintf(gain, sizeof(gain), s->status.agc ? "auto" : "%u", static_cast<unsigned>(s->status.agc_gain));
-        sd::submitCapture(copy, len, exposure, gain);  // the SD task writes and frees it
-    }
-    else
-    {
-        blog::printf("cam: capture failed: %s\n", frame ? "no PSRAM" : "no frame");
-        sd::abortCapture();
-    }
 }
 
 // A frame for autofocus: drop the ones that may have begun before the request (the focus motor was moving), copy the
@@ -547,8 +497,6 @@ const char *busyReason()
         return "dark frames are being made";
     if (guide::running())
         return "guiding runs";
-    if (sd::captureActive())
-        return "a capture runs";
     return nullptr;
 }
 
@@ -639,7 +587,7 @@ void runSolveExposure(const solve::Exposure &e)
 }
 
 // ponytail: the sensor free-runs into its buffers with no viewer too (the driver has no pause short of deinit); a slow
-// viewer delays settings, captures and autofocus frames by up to kCamFrameMs once, then it is dropped. Upgrade path:
+// viewer delays settings and autofocus frames by up to kCamFrameMs once, then it is dropped. Upgrade path:
 // esp_camera_deinit after a while without a viewer if the heat or current shows on the bench.
 void run(void *)
 {
@@ -653,8 +601,6 @@ void run(void *)
         offReq             = false;
         const bool init    = pending.init;
         pending.init       = false;
-        const bool doCapture = captureQueued;
-        captureQueued      = false;
         const bool doGrab  = grab == Grab::Wanted;
         portEXIT_CRITICAL(&lock);
         if (off)
@@ -670,13 +616,7 @@ void run(void *)
         if (state() == CamState::Ready && solve::takeExposure(se))
             runSolveExposure(se);
         if (state() == CamState::Ready)
-        {
             applySettings();
-            if (doCapture)
-                capture();
-        }
-        else if (doCapture)
-            sd::abortCapture();  // never: a capture is queued only while ready, which then stays
         if (doGrab)
             serveGrab();  // nullptr to the caller while not ready
         if (listenFd >= 0)
@@ -694,9 +634,6 @@ const char *statusBody(char *out, size_t cap)
     portENTER_CRITICAL(&lock);
     CamStatus s = shared;
     portEXIT_CRITICAL(&lock);
-    char file[kShotPathMax];
-    s.capture = sd::captureStatus(file, sizeof(file));
-    s.file    = file;
     return camStatusJson(s, cfg::kCamStreamPort, out, cap) ? "200 OK" : nullptr;
 }
 
@@ -743,42 +680,6 @@ esp_err_t postCam(httpd_req_t *req)
     portEXIT_CRITICAL(&lock);
     notify();
     return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
-}
-
-esp_err_t postCapture(httpd_req_t *req)
-{
-    char body[96];  // {} or {"time":"YYYYMMDDTHHMMSSZ","target":"M42"}, anything else is 400 (core/SdApi captureBody)
-    const int got = http::readPost(req, body, sizeof(body));
-    if (got < 0)
-        return ESP_FAIL;
-    char time[17], target[nights::kTargetMax + 1];
-    if (!captureBody(body, static_cast<size_t>(got), time, sizeof(time), target, sizeof(target)))
-        return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
-    if (state() != CamState::Ready)
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
-    // The finder's automatic guide loop yields: hw/Guide pauses it while the capture is active, the camera task takes
-    // the shot once the loop has ended.
-    if (session::cameraTaken())
-        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
-    char file[kShotPathMax];
-    switch (sd::reserveCapture(file, sizeof(file), nights::phoneUtc(time), "jpg", target))
-    {
-    case CaptureVerdict::Busy:
-        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
-    case CaptureVerdict::Full:
-        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"full\"}");
-    case CaptureVerdict::NoCard:
-        return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
-    case CaptureVerdict::Start:
-        break;
-    }
-    portENTER_CRITICAL(&lock);
-    captureQueued = true;
-    portEXIT_CRITICAL(&lock);
-    notify();
-    char reply[kShotPathMax + 32];
-    std::snprintf(reply, sizeof(reply), "{\"ok\":true,\"file\":\"%s\"}", file);
-    return http::sendJson(req, "202 Accepted", reply);
 }
 
 uint8_t *grabJpeg(size_t &len, uint32_t timeoutMs)

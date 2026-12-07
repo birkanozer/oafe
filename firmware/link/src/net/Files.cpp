@@ -113,21 +113,20 @@ void release(bool del)
     portEXIT_CRITICAL(&lock);
 }
 
-// What writes to the card now; `runDir` (nights::kRunDirMax), `shotsDir` (kShotPathMax) and `dark` (kDarkMax) hold the
-// folders and the exposing session's master dark.
+// What writes to the card now; `runDir` (nights::kRunDirMax) and `dark` (kDarkMax) hold the folder and the exposing
+// session's master dark.
 constexpr size_t kDarkMax = 64;
-Writers writers(char *runDir, char *shotsDir, char *dark)
+Writers writers(char *runDir, char *dark)
 {
     bool exposing = false, stacking = false;
     session::writingTo(runDir, nights::kRunDirMax, exposing, stacking, dark, kDarkMax);
-    sd::captureWriting(shotsDir, kShotPathMax);
-    return Writers{runDir, exposing, stacking, shotsDir, robinfw::busy(), sd::formatting(), dark};
+    return Writers{runDir, exposing, stacking, robinfw::busy(), sd::formatting(), dark};
 }
 
 bool writtenNow(const char *path)
 {
-    char runDir[nights::kRunDirMax], shotsDir[kShotPathMax], dark[kDarkMax];
-    return beingWritten(path, writers(runDir, shotsDir, dark));
+    char runDir[nights::kRunDirMax], dark[kDarkMax];
+    return beingWritten(path, writers(runDir, dark));
 }
 
 // %XX decoding in place ('/' may come as %2F).
@@ -824,7 +823,6 @@ void images(const Work &w)
         {
             NightsPage::Night &nt = p.nights[i];
             fillGroup(c->dir, store, nt.night, nights::Group::Sessions, 0, q.per, nt.sessions);
-            fillGroup(c->dir, store, nt.night, nights::Group::Shots, 0, q.per, nt.shots);
             fillGroup(c->dir, store, nt.night, nights::Group::DarkRuns, 0, q.per, nt.darkRuns);
         }
         ok = nightsJson(p, c->out, sizeof(c->out));
@@ -1162,8 +1160,8 @@ esp_err_t getList(httpd_req_t *req)
 // the defaults the page uses: 3 nights, 5 items per group, 6 master darks; nightsJson / groupJson the bodies):
 //   GET /api/images[?offset=0&limit=3&per=5]
 //     -> {"total":<nights>,"offset":0,"nights":[{"night":"2026-12-05","sessions":{"total":7,"items":[RUN...]},
-//         "shots":{"total":3,"items":[SHOT...]},"darkruns":{"total":1,"items":[RUN...]}},...]}
-//   GET /api/images?night=2026-12-05&group=sessions|shots|darkruns[&offset=5&limit=5]
+//         "darkruns":{"total":1,"items":[RUN...]}},...]}
+//   GET /api/images?night=2026-12-05&group=sessions|darkruns[&offset=5&limit=5]
 //     -> {"night":"2026-12-05","group":"sessions","total":7,"offset":5,"items":[RUN...]}
 //   GET /api/images?group=darks[&offset=0&limit=6] -> {"group":"darks","total":4,"offset":0,"items":[DARK...]}
 //   RUN  {"name":"M42_20s_x2_n20_20261205213000","date":"20261205-213000","target":"M42","exp":20,"gain":2,"count":20,
@@ -1171,12 +1169,9 @@ esp_err_t getList(httpd_req_t *req)
 //         OAFE/NIGHTS/<night>/RAWS/<name>/ ("raws") and its JPEG OAFE/NIGHTS/<night>/STACKED/<name>.jpg ("stack"),
 //         either may be missing; a dark run is DARKRUNS/<name>/ with its JPEG in it (<name>.fits, <name>.txt,
 //         frames: GET /api/files?dir=<that folder> when the page opens it; "running": its session writes, nothing read)
-//   SHOT {"name":"20261205213012_M42.jpg","date":"20261205-213012","size":123,"time":<fatTime>}: .../<night>/SHOTS/<name>
-//         (shots.txt beside them)
 //   DARK {"name":"20s_x2.fits","size":123,"time":<fatTime>}: OAFE/DARKS/<name> (its .txt beside it)
 // Totals let the page offer "More sessions (n)" and "Older nights". No thumbnails: pictures load only when tapped
-// (GET /api/cam/file). 400 query, 403 origin, 503 nocard | busy | lowmem, 409 writing (a format; one night's group
-// while it is written, the same rule as GET /api/files: SHOTS during a capture).
+// (GET /api/cam/file). 400 query, 403 origin, 503 nocard | busy | lowmem, 409 writing (a format).
 esp_err_t getImages(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
