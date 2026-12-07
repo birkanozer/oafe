@@ -5,6 +5,7 @@
 #include <esp_camera.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/idf_additions.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
 #include <dirent.h>
@@ -68,6 +69,7 @@ constexpr uint16_t kWbClip = 250 * 256;  // white balance: a preview block at 25
 constexpr const char *kBayer = "BGGR";
 constexpr size_t kRowBytes   = kW * 2;           // a stored frame row
 constexpr int kIoRows        = 4;                // rows per card transfer (internal DMA buffer)
+// The stack task's stack, in PSRAM: it never writes flash or NVS (its card work goes through sd::job, the SD task).
 constexpr uint32_t kStackStack = 8192;
 constexpr size_t kTextCap      = 3072;           // session.txt's header (PSRAM)
 // Card paths of a run: "/sd/" + its folder (nights::kRunDirMax) + "/" + a frame name (an old card's frames keep their
@@ -497,8 +499,11 @@ void reg(int r, int v)
     sensor()->set_reg(sensor(), r, 0xFF, v);
 }
 
+// The RAW setup. Its internal DMA buffer comes from the RAW DMA reserve (hw/Mem), lent here and taken back by
+// deinitRaw() (every RAW run ends there, its init failed or not).
 esp_err_t initRaw()
 {
+    mem::reserveLend(DmaReserve::Raw);
     camera_config_t c{};
     c.pin_pwdn     = cfg::kCamPwdnPin;
     c.pin_reset    = cfg::kCamResetPin;
@@ -526,6 +531,14 @@ esp_err_t initRaw()
     c.fb_location  = CAMERA_FB_IN_PSRAM;
     c.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
     return esp_camera_init(&c);
+}
+
+// The RAW setup off, then the reserve taken back at once: before the run's buffers go and the live view's init, so
+// neither lands in the hole the driver's DMA buffer leaves.
+void deinitRaw()
+{
+    esp_camera_deinit();
+    mem::reserveBack(DmaReserve::Raw);
 }
 
 // SNR RAW, the 2560x1920 window, manual exposure and gain, no flip or mirror (they would move the Bayer phase), the
@@ -1413,7 +1426,7 @@ void guideLoop(const Job &job, void (*idle)())
         if (fm)
             frame::preview(bin);  // while the next exposure runs
     }
-    esp_camera_deinit();
+    deinitRaw();
     bufs.release();
     mem::log(fm ? "frame loop end (RAW released)" : "guide loop end (RAW released)");
     portENTER_CRITICAL(&lock);
@@ -1445,8 +1458,8 @@ bool working()
 bool begin()
 {
     return files::begin() &&
-           xTaskCreatePinnedToCore(stackRun, "stack", kStackStack, nullptr, tskIDLE_PRIORITY + 1, &stackTask, 0) ==
-               pdPASS;
+           xTaskCreatePinnedToCoreWithCaps(stackRun, "stack", kStackStack, nullptr, tskIDLE_PRIORITY + 1, &stackTask, 0,
+                                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
 }
 
 bool active()
@@ -1829,7 +1842,7 @@ void capture(const Job &taken, void (*idle)())
         curDone = done;
         portEXIT_CRITICAL(&lock);
     }
-    esp_camera_deinit();
+    deinitRaw();
     guide::sessionEnded();
     portENTER_CRITICAL(&lock);
     const bool stopped = stopReq;
@@ -1914,7 +1927,7 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
     {
         blog::printf("solve: RAW init %s\n", esp_err_to_name(e));
         mem::log("solve RAW init failed");
-        esp_camera_deinit();
+        deinitRaw();
         *error = "lowmem";
         return -1;
     }
@@ -1956,7 +1969,7 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
         esp_camera_fb_return(fb);
     }
     bufs.release();
-    esp_camera_deinit();
+    deinitRaw();
     mem::log("solve exposure end (RAW released)");
     blog::printf("solve: RAW %.3f s gain x%d: %d stars, %.2f %% clipped%s%s\n", t.exposure, gain, n, *satPct,
                   *error ? ", " : "", *error ? *error : "");

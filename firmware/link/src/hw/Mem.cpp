@@ -1,7 +1,10 @@
 #include "hw/Mem.hpp"
 
 #include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
+#include <atomic>
 #include <cstdio>
 
 #include "hw/Catalog.hpp"
@@ -31,7 +34,81 @@ void release(void *p)
 }
 
 const MemPort kPort{alloc, release};
+
+DmaReserve reserve(kPort);  // under reserveMutex
+SemaphoreHandle_t reserveMutex = nullptr;
+std::atomic<uint32_t> reserveBytes{0};
+
+const char *ownerName(uint8_t who)
+{
+    return who == DmaReserve::Raw ? "raw" : who == DmaReserve::Tls ? "tls" : "live";
+}
 }  // namespace
+
+void reserveBegin()
+{
+    reserveMutex = xSemaphoreCreateMutex();
+    if (!reserveMutex)
+        return;
+    const uint32_t n = reserve.take();
+    reserveBytes     = n;
+    char where[40];
+    std::snprintf(where, sizeof(where), "reserve taken %lu", static_cast<unsigned long>(n));  // 0: none free
+    log(where);
+}
+
+void reserveLend(uint8_t who)
+{
+    if (!reserveMutex)
+        return;
+    xSemaphoreTake(reserveMutex, portMAX_DELAY);
+    const bool freed = reserve.lend(who);
+    reserveBytes     = 0;
+    xSemaphoreGive(reserveMutex);
+    if (freed)
+    {
+        char where[32];
+        std::snprintf(where, sizeof(where), "reserve lent (%s)", ownerName(who));
+        log(where);
+    }
+}
+
+void reserveBack(uint8_t who)
+{
+    if (!reserveMutex)
+        return;
+    xSemaphoreTake(reserveMutex, portMAX_DELAY);
+    const bool tried = reserve.back(who);
+    const uint32_t n = reserve.held();
+    reserveBytes     = n;
+    xSemaphoreGive(reserveMutex);
+    if (!tried)
+        return;
+    char where[48];  // FAILED: something long-lived sits in the hole; the next RAW init tries as without one
+    if (n)
+        std::snprintf(where, sizeof(where), "reserve back (%s) %lu", ownerName(who), static_cast<unsigned long>(n));
+    else
+        std::snprintf(where, sizeof(where), "reserve back (%s) FAILED", ownerName(who));
+    log(where);
+}
+
+bool reserveForLive()
+{
+    if (!reserveMutex)
+        return false;
+    xSemaphoreTake(reserveMutex, portMAX_DELAY);
+    const bool lent = reserve.lendIfShort(view(), kMemLiveDmaNeed, DmaReserve::Live);
+    reserveBytes    = reserve.held();
+    xSemaphoreGive(reserveMutex);
+    if (lent)
+        log("reserve lent (live: no DMA block of its own)");
+    return lent;
+}
+
+uint32_t reserved()
+{
+    return reserveBytes.load();
+}
 
 const MemPort &port()
 {

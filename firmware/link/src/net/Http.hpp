@@ -1,6 +1,7 @@
 #pragma once
 
 #include <esp_http_server.h>
+#include <sys/time.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -30,4 +31,20 @@ size_t pushBody(uint8_t topic, char *out, size_t cap);
 // A state-changing POST's small body: requestAllowed (403), size 1..cap (400), then all of it read into buf. -1: refused
 // or unreadable, already answered: return ESP_FAIL so the session closes. Else the body length.
 int readPost(httpd_req_t *req, char *buf, size_t cap);
+
+// For a scope: SO_SNDTIMEO of req's socket is `seconds` (the server's own is 1 s, which cuts a body at the first stall),
+// the old value back at the end, on every path. Restore before httpd_req_async_handler_complete.
+class SendTimeout
+{
+public:
+    SendTimeout(httpd_req_t *req, uint32_t seconds);
+    ~SendTimeout();
+    SendTimeout(const SendTimeout &)            = delete;
+    SendTimeout &operator=(const SendTimeout &) = delete;
+
+private:
+    int fd_;
+    timeval old_{};
+    bool set_ = false;
+};
 }  // namespace bridge::http

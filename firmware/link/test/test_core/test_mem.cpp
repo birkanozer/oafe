@@ -251,6 +251,122 @@ TEST(MemBudget, MidSession)
     EXPECT_EQ(memRefusal(after, memNeedStack(true)), nullptr);
 }
 
+// ---- DmaReserve ----
+
+struct ReserveTest : ::testing::Test
+{
+    FakeHeap h;
+    void SetUp() override
+    {
+        h        = FakeHeap{};
+        h.intCap = 64 * 1024;
+        h.psCap  = 1024 * 1024;
+        heap     = &h;
+    }
+};
+
+TEST_F(ReserveTest, TakesTheBlockWithItsMarginAtBoot)
+{
+    DmaReserve r(kFake);
+    EXPECT_EQ(r.take(), kMemRawReserve);
+    EXPECT_EQ(h.intUsed, kMemRawReserve);
+    EXPECT_EQ(r.take(), kMemRawReserve);  // held: no second block
+    EXPECT_EQ(h.live.size(), 1u);
+    EXPECT_GE(kMemRawReserve, kMemRawDma);  // the driver's DMA buffer fits the freed block
+}
+
+TEST_F(ReserveTest, FallsBackToTheDriversSizeWhenTheMarginIsTaken)
+{
+    h.intCap = kMemRawDma + 100;
+    DmaReserve r(kFake);
+    EXPECT_EQ(r.take(), kMemRawDma);
+    h.intCap = kMemRawDma - 1;
+    DmaReserve none(kFake);
+    EXPECT_EQ(none.take(), 0u);
+}
+
+TEST_F(ReserveTest, ARawRunGetsItAndGivesItBack)
+{
+    DmaReserve r(kFake);
+    r.take();
+    EXPECT_TRUE(r.lend(DmaReserve::Raw));
+    EXPECT_EQ(h.intUsed, 0u);  // free for the RAW init's DMA buffer
+    EXPECT_EQ(r.held(), 0u);
+    EXPECT_TRUE(r.back(DmaReserve::Raw));
+    EXPECT_EQ(r.held(), kMemRawReserve);
+    EXPECT_EQ(h.intUsed, kMemRawReserve);
+}
+
+TEST_F(ReserveTest, OverlappingOwnersTakeItBackOnlyWhenBothAreDone)
+{
+    DmaReserve r(kFake);
+    r.take();
+    EXPECT_TRUE(r.lend(DmaReserve::Raw));
+    EXPECT_FALSE(r.lend(DmaReserve::Tls));  // already out
+    EXPECT_FALSE(r.back(DmaReserve::Tls));  // the RAW run still has it
+    EXPECT_EQ(r.held(), 0u);
+    EXPECT_EQ(h.intUsed, 0u);
+    EXPECT_TRUE(r.back(DmaReserve::Raw));
+    EXPECT_EQ(r.held(), kMemRawReserve);
+    EXPECT_EQ(r.out(), 0);
+}
+
+TEST_F(ReserveTest, LendingTwiceIsOneLend)
+{
+    DmaReserve r(kFake);
+    r.take();
+    EXPECT_TRUE(r.lend(DmaReserve::Tls));
+    EXPECT_FALSE(r.lend(DmaReserve::Tls));  // open()'s retry
+    EXPECT_TRUE(r.back(DmaReserve::Tls));
+    EXPECT_EQ(r.held(), kMemRawReserve);
+    EXPECT_FALSE(r.back(DmaReserve::Tls));  // a second Req's destructor: nothing out
+    EXPECT_EQ(h.live.size(), 1u);
+}
+
+TEST_F(ReserveTest, AFailedTakeIsTriedAgainAtTheNextBack)
+{
+    DmaReserve r(kFake);
+    r.take();
+    r.lend(DmaReserve::Tls);
+    void *pin = fakeAlloc(h.intCap - kMemRawDma + 1, MemKind::Dma);  // something long-lived landed in the hole
+    ASSERT_NE(pin, nullptr);
+    EXPECT_TRUE(r.back(DmaReserve::Tls));
+    EXPECT_EQ(r.held(), 0u);  // lost for now; the next RAW init tries as it would without one
+    fakeFree(pin);
+    r.lend(DmaReserve::Raw);  // nothing to free
+    EXPECT_EQ(h.intUsed, 0u);
+    EXPECT_TRUE(r.back(DmaReserve::Raw));
+    EXPECT_EQ(r.held(), kMemRawReserve);
+}
+
+TEST_F(ReserveTest, BackWithoutALendTakesNothing)
+{
+    DmaReserve r(kFake);
+    h.intCap = 0;
+    r.take();  // none at boot
+    h.intCap = 64 * 1024;
+    const int calls = h.calls;
+    EXPECT_FALSE(r.back(DmaReserve::Raw));  // a session that failed before its RAW init still deinits
+    EXPECT_EQ(h.calls, calls);
+    EXPECT_EQ(r.held(), 0u);
+}
+
+TEST_F(ReserveTest, TheLiveViewGetsItOnlyWithNoBlockOfItsOwn)
+{
+    DmaReserve r(kFake);
+    r.take();
+    HeapView v{40000, 20000, kMemLiveDmaNeed, kFieldPsFree, 4194304};
+    EXPECT_FALSE(r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Live));
+    EXPECT_EQ(r.held(), kMemRawReserve);
+    v.dmaLargest = kMemLiveDmaNeed - 1;  // an aged heap after a session: its card buffer sits in the old hole
+    EXPECT_TRUE(r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Live));
+    EXPECT_EQ(r.held(), 0u);
+    EXPECT_FALSE(r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Live));  // nothing held: nothing to give
+    EXPECT_TRUE(r.back(DmaReserve::Live));
+    EXPECT_EQ(r.held(), kMemRawReserve);
+    EXPECT_GT(kMemLiveDmaNeed, kMemLiveDma);
+}
+
 TEST(MemBudget, RawCountsWhatTheLiveViewGivesBack)
 {
     const MemNeed n = memNeedRaw(kMemSessionPsram);

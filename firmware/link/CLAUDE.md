@@ -33,7 +33,7 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
   `OAFE_CARDDUMP`, which read the port themselves), `Log` (`blog::printf`: the USB log plus a ring for the console),
   `TlsMem` (mbedTLS's allocator: big blocks to PSRAM; the heap numbers for logs and `status`), `Files` (one worker task for
   `GET /api/cam/file`, `GET`/`POST /api/files`, `GET /api/images`, `GET /api/objects`, `GET /api/stars`: downloads, folder pages, the nights listing, deletes, the object search, the star cone, off the httpd task).
-- `src/hw/` `Mem` (`core/MemBudget` on the board: heap_caps as `BufSet`'s port, `mem::view()`, `mem::log()`'s `heap <step>:` lines, `mem::refusal()`), `RobinUart` (owned by `RobinUpdate` during a controller update), `RobinUpdate` (controller updates through
+- `src/hw/` `Mem` (`core/MemBudget` on the board: heap_caps as `BufSet`'s port, `mem::view()`, `mem::log()`'s `heap <step>:` lines, `mem::refusal()`, the RAW DMA reserve), `RobinUart` (owned by `RobinUpdate` during a controller update), `RobinUpdate` (controller updates through
   the OAFE loader in their own task: GitHub download, uploads to `/OAFE/FIRMWARE`, settings backup, `:XNB#`, the loader
   session; Update all (both parts, the Drive first, `core/RobinFw` `allPlan`); `GET/POST /api/robin/update`), `Sd` (microSD task: probe, mount, the folder check at every mount, format, capture files, jobs
   for sessions; `GET /api/sd`, `POST /api/sd/format`), `Catalog` (the star catalog: piece uploads in the httpd task, the
@@ -161,6 +161,11 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   session puts ~40 KB of short-lived blocks in PSRAM: the session RAW buffer's one 4.9 MB block must still fit, so keep
   long-lived PSRAM allocations small. A new internal-RAM user of more than a few KB states its size and is checked
   against the boot log's `heap tasks up` / `cam ready` lines and the self-test's `tls.github` margin.
+  The RAW init's ~30 KB internal DMA buffer comes from the **RAW DMA reserve** (`core/MemBudget DmaReserve`, `hw/Mem`
+  `reserve*`, `heap reserve ...` lines): one block taken first in `setup()`, lent by `initRaw()` and taken back by
+  `deinitRaw()` (`hw/Session`), lent for every outbound HTTPS session (`net/Update` `open()` to `~Req`) and to the live
+  view setup only when no DMA block of its own is free (`hw/Cam`). A new RAW init path or HTTPS client lends it too; a
+  check of free internal RAM before an HTTPS session counts `mem::reserved()`.
 - **Photos at the sensor's best.** Every photo the Link keeps (session frames, captures, test frames left on the
   card) uses the sensor's largest frame and the most bits the board carries, by default in the code, never a setting:
   the frame size and quality in `/api/cam` are the live view's only. OV5640 here: the driver's 2560x1920 (2556 stored

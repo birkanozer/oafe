@@ -19,6 +19,7 @@
 #include "hw/Focus.hpp"
 #include "hw/Frame.hpp"
 #include "hw/Guide.hpp"
+#include "hw/Mem.hpp"
 #include "hw/Optics.hpp"
 #include "hw/RobinUart.hpp"
 #include "hw/RobinUpdate.hpp"
@@ -334,6 +335,7 @@ void setup()
     Serial.begin(115200);
     Serial.setTxTimeoutMs(2);
     tlsmem::begin();  // mbedTLS's big blocks to PSRAM, before the WiFi supplicant or any HTTPS session uses it
+    mem::reserveBegin();  // the RAW init's DMA block, before NVS, WiFi, httpd and the tasks split the internal heap
     tlsmem::log("boot");
     optics::begin();  // the optics settings from NVS, before anything reads the pixel scale; before wifi::begin (which
                       // writes the hotspot list on a fresh Link): the upgrade check looks at keys earlier firmware left

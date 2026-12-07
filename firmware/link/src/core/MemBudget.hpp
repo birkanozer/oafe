@@ -120,4 +120,44 @@ private:
     void *p_[kMax] = {};
     bool failed_   = false;
 };
+
+// ---- The RAW DMA reserve ----
+// One internal DMA block for the RAW init's DMA buffer (the driver's plain heap_caps_malloc(kMemRawDma, MALLOC_CAP_DMA)),
+// taken at boot before WiFi, httpd and the tasks fragment the heap, and handed back to the heap while a RAW init needs
+// it, an outbound TLS session needs internal RAM, or the live view setup finds no block of its own. Taken again once
+// nobody has it out: kMemRawReserve (1 KB for the driver's small allocations or another task landing in the hole first),
+// else kMemRawDma alone (a long-lived block in that 1 KB tail); a failed take is tried again at the next back().
+// Not thread-safe: hw/Mem holds it under a mutex.
+constexpr uint32_t kMemRawReserve = kMemRawDma + 1024u;
+// The live view setup's DMA block as the largest-block number must show it: kMemLiveDma, the allocator's size-class
+// rounding (up to 512 bytes here) and heap poisoning's 12.
+constexpr uint32_t kMemLiveDmaNeed = kMemLiveDma + 1024u;
+class DmaReserve
+{
+public:
+    enum Owner : uint8_t
+    {
+        Raw  = 1,  // a RAW run, from initRaw() until the RAW camera is deinitialised
+        Tls  = 2,  // an outbound HTTPS session (net/Update open() until its client is cleaned up)
+        Live = 4,  // the live view setup's init, when it found no DMA block of its own
+    };
+    explicit DmaReserve(const MemPort &port) : port_(port) {}
+    // Takes the block unless it is held or out. The bytes held afterwards (0: no block was free).
+    uint32_t take();
+    // `who` needs the memory: the block goes back to the heap. True when it was held (freed now).
+    bool lend(uint8_t who);
+    // `who` is done: once nobody else has it out the block is taken again. True when this call tried (held() tells).
+    bool back(uint8_t who);
+    // A camera init that needs one internal DMA block of `block`: the reserve is lent to `who` when `h` (taken with the
+    // reserve held) has none. True when it was lent.
+    bool lendIfShort(const HeapView &h, uint32_t block, uint8_t who);
+    uint32_t held() const { return bytes_; }
+    uint8_t out() const { return out_; }
+
+private:
+    const MemPort &port_;
+    void *p_        = nullptr;
+    uint32_t bytes_ = 0;
+    uint8_t out_    = 0;
+};
 }  // namespace bridge

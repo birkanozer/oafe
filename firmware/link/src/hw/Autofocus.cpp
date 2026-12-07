@@ -5,6 +5,7 @@
 #include <esp32s3/rom/tjpgd.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/idf_additions.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 
@@ -35,7 +36,9 @@ namespace
 // fed the camera task's copy of a live view frame. Its output callback keeps only the centre crop, at full resolution,
 // and stops the decoder below it, so no frame-sized buffer is needed at any frame size. The sensor stays in JPEG at the
 // user's frame size, exposure and gain: no re-init, the live view keeps running during the sweep.
-constexpr uint32_t kStack   = 8192;  // measureStar's three 1 KB histograms + the ROM decoder's frames
+// measureStar's three 1 KB histograms + the ROM decoder's frames. In PSRAM: the task never writes flash or NVS (the
+// focus position is stored by hw/Focus's own task, frames come from the camera task).
+constexpr uint32_t kStack   = 8192;
 constexpr UBaseType_t kPrio = 1;     // below the camera task (2) and httpd (5): a 5MP frame decodes for about a second
 constexpr BaseType_t kCore  = 0;     // the loop runs on core 1
 constexpr size_t kWork      = 4096;  // TJpgDec work area (about 3100 bytes with the ROM's 512-byte stream buffer)
@@ -336,7 +339,8 @@ bool begin()
     gray = static_cast<uint8_t *>(heap_caps_malloc(static_cast<size_t>(cfg::kAfCrop) * cfg::kAfCrop, MALLOC_CAP_SPIRAM));
     if (!mtx || !work || !gray)
         return false;
-    if (xTaskCreatePinnedToCore(run, "af", kStack, nullptr, kPrio, &task, kCore) != pdPASS)
+    if (xTaskCreatePinnedToCoreWithCaps(run, "af", kStack, nullptr, kPrio, &task, kCore,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
         return false;
     started = true;
     return true;

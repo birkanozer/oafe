@@ -1,6 +1,7 @@
 #include "core/MemBudget.hpp"
 
 #include <cstdio>
+#include <initializer_list>
 
 namespace bridge
 {
@@ -108,5 +109,46 @@ int BufSet::held() const
     for (int i = 0; i < kMax; ++i)
         n += p_[i] != nullptr;
     return n;
+}
+
+// ---- DmaReserve ----
+uint32_t DmaReserve::take()
+{
+    if (p_ || out_)
+        return bytes_;
+    for (const uint32_t n : {kMemRawReserve, kMemRawDma})
+        if ((p_ = port_.alloc(n, MemKind::Dma)) != nullptr)
+        {
+            bytes_ = n;
+            break;
+        }
+    return bytes_;
+}
+
+bool DmaReserve::lend(uint8_t who)
+{
+    out_ |= who;
+    if (!p_)
+        return false;
+    port_.free(p_);
+    p_     = nullptr;
+    bytes_ = 0;
+    return true;
+}
+
+bool DmaReserve::back(uint8_t who)
+{
+    if (!(out_ & who))  // never lent (a RAW run that ended before its init): nothing to take back
+        return false;
+    out_ &= static_cast<uint8_t>(~who);
+    if (out_ || p_)
+        return false;
+    take();
+    return true;
+}
+
+bool DmaReserve::lendIfShort(const HeapView &h, uint32_t block, uint8_t who)
+{
+    return p_ && h.dmaLargest < block && lend(who);
 }
 }  // namespace bridge

@@ -291,6 +291,15 @@ constexpr uint32_t kWsPongTimeoutMs  = 12000;         // no frame (pong or other
 constexpr uint32_t kWsPushMs         = 1000;
 constexpr size_t kWsPushBytes        = 2112;
 constexpr uint32_t kWsPushSendMs     = 100;  // a push send waits at most this (replies keep the server's 1 s): a slow phone never holds the httpd task
+// The httpd sockets send with a 1 s timeout (Http.cpp: a send that stalls longer fails and cuts the body). Two longer
+// ones, per send() call (a stall, not the whole transfer), set for the bodies below and restored after (http::SendTimeout):
+// - files, folder pages and previews, sent by net/Files' worker and hw/Frame's send task, off the httpd task: a phone
+//   on weak WiFi (bench: ~2 KB/s stalls) must not cut a download or a stack preview;
+// - the bundled page and its assets (getStatic), sent by the httpd task itself, which also reads every WebSocket STOP:
+//   shorter, since a stall this long delays a STOP that long, but 1 s truncated the page on the bench (GET / came back
+//   cut, 87 519 and 144 034 bytes in two tries). Handing these sends to a task would need an async request like net/Files'.
+constexpr uint32_t kFileSendTimeoutS  = 10;
+constexpr uint32_t kAssetSendTimeoutS = 4;
 // httpd session pool (page loads + WebSocket clients); LWIP_MAX_SOCKETS is 16: this + 3 httpd-internal + the :4030
 // listener, its clients and one being refused + the live view's listener, viewer and one being refused + one outbound
 // HTTPS client (net/Outbound: the GitHub update download or check, the catalog build or the planes fetch, one at a

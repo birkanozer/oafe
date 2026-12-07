@@ -331,6 +331,7 @@ esp_err_t getStatic(httpd_req_t *req)
             }
             httpd_resp_set_type(req, a.type);
             httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+            SendTimeout slow(req, cfg::kAssetSendTimeoutS);  // not the server's 1 s, which cut the page; bounded: this is the httpd task
             return httpd_resp_send(req, reinterpret_cast<const char *>(a.data), static_cast<ssize_t>(a.len));
         }
     // A shell from another build names a script this build does not have (one restored from the back/forward cache,
@@ -497,6 +498,21 @@ size_t pushBody(uint8_t topic, char *out, size_t cap)
         default: break;
     }
     return st ? std::strlen(out) : 0;
+}
+
+SendTimeout::SendTimeout(httpd_req_t *req, uint32_t seconds) : fd_(req ? httpd_req_to_sockfd(req) : -1)
+{
+    timeval want{};
+    want.tv_sec   = static_cast<time_t>(seconds);
+    socklen_t len = sizeof(old_);
+    set_          = fd_ >= 0 && getsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &old_, &len) == 0 &&
+           setsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &want, sizeof(want)) == 0;
+}
+
+SendTimeout::~SendTimeout()
+{
+    if (set_)
+        setsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &old_, sizeof(old_));
 }
 
 int readPost(httpd_req_t *req, char *buf, size_t cap)

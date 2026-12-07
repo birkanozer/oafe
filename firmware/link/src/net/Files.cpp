@@ -695,14 +695,19 @@ void run(void *)
     {
         static Work w;  // this task only
         xQueueReceive(queue, &w, portMAX_DELAY);
-        switch (w.kind)
         {
-            case Kind::Send: send(w); break;
-            case Kind::List: list(w); break;
-            case Kind::Images: images(w); break;
-            case Kind::Delete: erase(w); break;
-            case Kind::Objects: objectsQuery(w); break;
-            case Kind::Stars: starsQuery(w); break;
+            // Every job's reply, not only a download's chunks: a folder page or star cone is up to 12 KB too, and the server's
+            // 1 s send timeout cuts any of them at the first stall. Restored before the request is handed back.
+            http::SendTimeout slow(w.req, cfg::kFileSendTimeoutS);
+            switch (w.kind)
+            {
+                case Kind::Send: send(w); break;
+                case Kind::List: list(w); break;
+                case Kind::Images: images(w); break;
+                case Kind::Delete: erase(w); break;
+                case Kind::Objects: objectsQuery(w); break;
+                case Kind::Stars: starsQuery(w); break;
+            }
         }
         if (w.req)
             httpd_req_async_handler_complete(w.req);
