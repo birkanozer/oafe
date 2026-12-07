@@ -73,9 +73,10 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   ESP-IDF component (`framework = arduino, espidf`, IDF 5.5.5, both frameworks pinned in `platform_packages`): IDF, lwIP
   included, is compiled from source with `sdkconfig.defaults` (sdkconfig rule below), the project's `CMakeLists.txt`
   and `src/CMakeLists.txt`, esp32-camera from the component registry (`src/idf_component.yml`, every component pinned
-  by the committed `dependencies.lock`; `managed_components/` is downloaded, git-ignored). A clean build takes ~11 min
-  (IDF's Python env and the components are fetched once into `.pio-core` and the project), an incremental one about
-  a minute. Any `platformio.ini` change, a `PLATFORMIO_BUILD_FLAGS` change included, makes PlatformIO wipe
+  by the committed `dependencies.lock`; `managed_components/` is downloaded, git-ignored). A clean build takes 14-18 min
+  here (22 min on Linux from an empty core, downloads included: IDF ~460 MB and its Python env into `.pio-core`, ~590
+  MB of components into the project), longer than a 10 min command limit: run it in the background. A
+  `sdkconfig.defaults` change reconfigures in ~2 min; a build with nothing to compile takes ~35 s. Any `platformio.ini` change, a `PLATFORMIO_BUILD_FLAGS` change included, makes PlatformIO wipe
   `.pio/build/esp32s3cam`: a clean build again. IDF's `-Werror=all` holds for every source, `src/` included, except
   `-Wformat-truncation` in `src/` (`build_src_flags`, which land after IDF's flags) and IDF's own `-Wno-error=` list
   (unused functions and variables, deprecated, `-Wextra`).

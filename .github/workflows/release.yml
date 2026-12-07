@@ -25,7 +25,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120  # no cache: the Link's ESP-IDF build alone is ~20 min (IDF and components downloaded)
     permissions:
       contents: read
     steps:

@@ -65,7 +65,8 @@ python3 -m venv .venv
 (`uv venv .venv` and `uv pip install --python .venv/... platformio` work too.) PlatformIO downloads the STM32 and
 ESP32-S3 toolchains and OpenOCD into `.pio-core/` on the first build (a few hundred MB, once): the folder is set in
 both `platformio.ini` files. The Link's first build also fetches ESP-IDF, its Python environment and the components it
-uses and compiles them, so it takes about 10-15 minutes and needs internet; later builds take about a minute.
+uses (about 1 GB more, partly into `firmware/link/managed_components/`) and compiles them, so it takes 15-25 minutes
+and needs internet; later builds take a minute or two.
 
 Below, `pio` means `..\..\.venv\Scripts\pio.exe` on Windows and `../../.venv/bin/pio` on macOS and Linux, run from
 `firmware/drive/` or `firmware/link/`.

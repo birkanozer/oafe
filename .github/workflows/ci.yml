@@ -19,7 +19,7 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120  # the Link's ESP-IDF build alone is ~20 min from an empty .pio-core
     permissions:
       contents: read
     steps:
