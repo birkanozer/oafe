@@ -27,9 +27,9 @@
 //   A mount STOP does not end a session (any mode); Cancel keeps the frames taken.
 // - POST /api/cam/stack {"dir":"OAFE/NIGHTS/<night>/<SESSIONS|DARKRUNS>/<run>"} -> 202: stacks that run's frames again
 //   (alignment from the files; an old card's frames keep their old names); 503 {"error":"lowmem"} (memNeedStack).
-// Each run has its folder in the nights tree (core/Nights, core/Session sessionDir): frames 0001.fits..., stack.jpg,
-// stack.fits (a dark run: the master OAFE/DARKS/<exp>s_x<gain>.fits and its .txt), session.txt (key=value head, the
-// log, end keys). Its UTC time: the phone's, else the Link's clock (SNTP), else NODATE with an S number.
+// Each run has its folder in the nights tree (core/Nights, core/Session sessionDir), named <base>: frames <base>_001.fits...,
+// <base>.jpg, <base>.fits (a dark run: the master OAFE/DARKS/<exp>s_x<gain>.fits and its .txt), <base>.txt (key=value head, the
+// log, end keys); an old-form folder keeps 0001.fits, stack.*, session.txt (nights::runFile). Its UTC time: the phone's, else the Link's clock (SNTP), else NODATE with an S number.
 // - The files (GET /api/cam/file, /api/files, /api/images): net/Files, whose worker starts with begin() here.
 // The camera task runs the exposures (it owns the sensor: cam::run calls capture()); the frames go to the card as SD
 // jobs (hw/Sd); a low-priority task stacks them afterwards. Live view, captures and autofocus wait meanwhile.

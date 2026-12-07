@@ -1042,7 +1042,7 @@ TEST(SessionModeTest, StatusLongestBodyFits)
 {
     const std::string id(nights::kLeafMax - 1, 'I');
     const std::string dir(nights::kRunDirMax - 1, 'D');
-    const std::string file(nights::kRunDirMax + 71, 'F');  // hw/Session kRunFileMax - 1
+    const std::string file(nights::kRunDirMax + 83, 'F');  // hw/Session kRunFileMax - 1 (4 + kRunDirMax + 80)
     SessionStatus s{SessionState::Stacking, id.c_str(), 12.345, kSessionCountMax, kSessionCountMax, kSessionCountMax,
                     "stopped", file.c_str(), file.c_str(), 100.0f};
     s.dir        = dir.c_str();

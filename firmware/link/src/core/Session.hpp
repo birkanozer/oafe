@@ -153,8 +153,8 @@ struct SessionStatus
     int done;           // frames on the card
     int stacked;        // frames in the stack
     const char *error;  // nullptr, or a fixed token
-    const char *stack;  // "<dir>/stack.jpg" once written, else ""
-    const char *fits;   // the stack FITS once written ("<dir>/stack.fits", a dark's master "OAFE/DARKS/..."), else ""
+    const char *stack;  // "<dir>/<name>.jpg" once written, else ""
+    const char *fits;   // the stack FITS once written ("<dir>/<name>.fits", a dark's master "OAFE/DARKS/..."), else ""
     float sat;          // the last frame's pixels at 250 ADU or more, percent (0 before the first)
     int pair  = 0;      // a dark run (hw/Darks) is on: this is its pair k of `pairs` (1-based) at `gain`; pairs 0 = none
     int pairs = 0;
