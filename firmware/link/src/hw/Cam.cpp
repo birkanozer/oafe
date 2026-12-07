@@ -176,7 +176,7 @@ void startCamera()
     c.jpeg_buffer_size = static_cast<size_t>(kCamFramesize[FRAMESIZE_5MP].width) * kCamFramesize[FRAMESIZE_5MP].height / 5;
     // Its 16 KB DMA buffer from the RAW DMA reserve only when no block of its own is free (an aged heap after a session,
     // whose card buffer the stack still holds): a live view left Failed refuses every camera job until POST init.
-    const bool lent    = mem::reserveForLive();
+    const bool lent    = mem::reserveIfShort(kMemLiveDmaNeed, DmaReserve::Live);
     const esp_err_t e  = esp_camera_init(&c);  // releases everything itself when it fails
     if (lent)
         mem::reserveBack(DmaReserve::Live);  // best effort: FAILED when the live view sits in the hole

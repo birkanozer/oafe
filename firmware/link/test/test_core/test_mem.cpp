@@ -367,6 +367,44 @@ TEST_F(ReserveTest, TheLiveViewGetsItOnlyWithNoBlockOfItsOwn)
     EXPECT_GT(kMemLiveDmaNeed, kMemLiveDma);
 }
 
+TEST_F(ReserveTest, AReStackGetsItOnlyWithNoBlockOfItsOwnAndGivesItBackAfterItsBuffer)
+{
+    DmaReserve r(kFake);
+    r.take();
+    HeapView v{40000, 20000, kMemStackDmaNeed, kFieldPsFree, 4194304};
+    EXPECT_FALSE(r.lendIfShort(v, kMemStackDmaNeed, DmaReserve::Stack));  // a block of its own is free
+    EXPECT_EQ(r.held(), kMemRawReserve);
+    v.dmaLargest = kMemStackDmaNeed - 1;
+    EXPECT_TRUE(r.lendIfShort(v, kMemStackDmaNeed, DmaReserve::Stack));
+    EXPECT_EQ(r.held(), 0u);
+    EXPECT_EQ(r.out(), DmaReserve::Stack);
+    void *io = fakeAlloc(kMemCardIo, MemKind::Dma);  // the stack's card buffer lands in the freed block
+    ASSERT_NE(io, nullptr);
+    EXPECT_FALSE(r.lend(DmaReserve::Tls));  // an HTTPS session meanwhile: already out, nothing to free
+    EXPECT_FALSE(r.back(DmaReserve::Stack));  // the session still has it
+    fakeFree(io);
+    EXPECT_TRUE(r.back(DmaReserve::Tls));
+    EXPECT_EQ(r.held(), kMemRawReserve);
+    EXPECT_EQ(r.out(), 0);
+    EXPECT_FALSE(r.back(DmaReserve::Stack));  // never lent twice
+    EXPECT_GT(kMemStackDmaNeed, kMemCardIo);
+}
+
+TEST(MemBudget, TheParkedReserveCountsForAReStack)
+{
+    const MemNeed n = memNeedStack(true);
+    // An aged heap: 20 KB internal free in blocks under the card buffer's size, the reserve parked besides it.
+    const HeapView aged{20000, 9000, 9000, kFieldPsFree, 4194304};
+    EXPECT_STREQ(memRefusal(aged, n), "lowmem");
+    EXPECT_EQ(memRefusal(withReserve(aged, kMemRawReserve), n), nullptr);
+    const HeapView w = withReserve(aged, 0);  // no reserve held: nothing changes
+    EXPECT_EQ(w.intFree, aged.intFree);
+    EXPECT_EQ(w.dmaLargest, aged.dmaLargest);
+    const HeapView big{50000, 30000, 25000, kFieldPsFree, 4194304};
+    EXPECT_EQ(withReserve(big, kMemRawReserve).dmaLargest, kMemRawReserve);
+    EXPECT_EQ(withReserve(big, 1000).dmaLargest, big.dmaLargest);  // a block of its own is the larger one
+}
+
 TEST(MemBudget, RawCountsWhatTheLiveViewGivesBack)
 {
     const MemNeed n = memNeedRaw(kMemSessionPsram);

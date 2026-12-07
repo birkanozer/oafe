@@ -320,18 +320,22 @@ esp_err_t getStatic(httpd_req_t *req)
     for (const assets::Asset &a : assets::kAssets)
         if (std::strlen(a.path) == n && std::strncmp(a.path, path, n) == 0)
         {
-            httpd_resp_set_hdr(req, "ETag", a.etag);
-            httpd_resp_set_hdr(req, "Cache-Control", a.cache);
             char inm[96];  // a few tags; a longer list is not ours, so it is answered in full
             if (httpd_req_get_hdr_value_str(req, "If-None-Match", inm, sizeof(inm)) == ESP_OK && etagMatches(inm, a.etag))
             {
+                httpd_resp_set_hdr(req, "ETag", a.etag);
+                httpd_resp_set_hdr(req, "Cache-Control", a.cache);
                 httpd_resp_set_status(req, "304 Not Modified");
                 httpd_resp_set_type(req, a.type);
                 return httpd_resp_send(req, nullptr, 0);
             }
-            httpd_resp_set_type(req, a.type);
-            httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
-            SendTimeout slow(req, cfg::kAssetSendTimeoutS);  // not the server's 1 s, which cut the page; bounded: this is the httpd task
+            // The body goes out in net/Files' worker (headers and one Content-Length send there): a slow phone must not
+            // hold this task, which also reads every WebSocket STOP and pong. Only when that worker is idle (a page
+            // waiting behind a long download is worse); else here, with a bounded timeout.
+            if (files::sendAsset(req, a))
+                return ESP_OK;
+            assetHeaders(req, a);
+            SendTimeout slow(req, cfg::kAssetSendTimeoutS);  // not the server's 1 s, which cut the page
             return httpd_resp_send(req, reinterpret_cast<const char *>(a.data), static_cast<ssize_t>(a.len));
         }
     // A shell from another build names a script this build does not have (one restored from the back/forward cache,
@@ -509,10 +513,19 @@ SendTimeout::SendTimeout(httpd_req_t *req, uint32_t seconds) : fd_(req ? httpd_r
            setsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &want, sizeof(want)) == 0;
 }
 
-SendTimeout::~SendTimeout()
+void SendTimeout::restore()
 {
     if (set_)
         setsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &old_, sizeof(old_));
+    set_ = false;
+}
+
+void assetHeaders(httpd_req_t *req, const assets::Asset &a)
+{
+    httpd_resp_set_hdr(req, "ETag", a.etag);
+    httpd_resp_set_hdr(req, "Cache-Control", a.cache);
+    httpd_resp_set_type(req, a.type);
+    httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
 }
 
 int readPost(httpd_req_t *req, char *buf, size_t cap)

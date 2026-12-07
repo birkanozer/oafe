@@ -136,11 +136,12 @@ function timeoutSignal(ms) {
 // At most 2 API requests in flight, the rest queue (FIFO). The Link's httpd has 5 sockets and purges the least recently
 // used one: the WebSocket, which only receives pushes, was closed ~1 s after 8 parallel GETs (3 keep it; the Camera page
 // opens with ~7). A stop or cancel POST and the lease-renewing status GETs (?run=, ?centre=) never wait behind slow
-// ones: they go first and may use a 3rd slot. A slot frees when the headers arrive (the caller reads the body after).
+// ones: they go first and may use a 3rd slot, a stop or cancel ahead of the lease GETs. A slot frees when the headers
+// arrive (the caller reads the body after).
 const MAX_FLIGHT = 2;
 const queues = { urgent: [], normal: [] };
 let inFlight = 0;
-const isUrgent = (url, o) => /[?&](run|centre)=/.test(url) || (o && typeof o.body === "string" && /"(stop|cancel)":true/.test(o.body));
+const isStop = (o) => o && typeof o.body === "string" && /"(stop|cancel)":true/.test(o.body);
 function pump() {
   for (;;) {
     const q = inFlight <= MAX_FLIGHT && queues.urgent.length ? queues.urgent : inFlight < MAX_FLIGHT ? queues.normal : null;
@@ -149,18 +150,24 @@ function pump() {
     q.shift()();
   }
 }
-const slot = (urgent) => new Promise((go) => { (urgent ? queues.urgent : queues.normal).push(go); pump(); });
+const slot = (url, o) => new Promise((go) => {
+  if (isStop(o)) queues.urgent.unshift(go);
+  else (/[?&](run|centre)=/.test(url) ? queues.urgent : queues.normal).push(go);
+  pump();
+});
 
-// Every request gets 8 s once it goes out (not while it waits); a thrown error (timeout, link down) reaches the caller.
+// Every request gets 8 s once it goes out (not while it waits; 20 s for an image, `img=1`: the timer also covers the
+// body the caller reads after the headers); a thrown error (timeout, link down) reaches the caller.
 // The bridge checks Host against its live IPs, republished within ~50 ms of a WiFi change: a 403 right after joining a
 // hotspot is retried once.
 export async function fetchApi(url, opts) {
-  await slot(isUrgent(url, opts));
+  await slot(url, opts);
+  const ms = /[?&]img=1/.test(url) ? 20000 : 8000;
   try {
-    const r = await fetch(url, { ...opts, signal: timeoutSignal(8000) });
+    const r = await fetch(url, { ...opts, signal: timeoutSignal(ms) });
     if (r.status !== 403) return r;
     await sleep(500);
-    return await fetch(url, { ...opts, signal: timeoutSignal(8000) });
+    return await fetch(url, { ...opts, signal: timeoutSignal(ms) });
   } finally {
     inFlight--;
     pump();

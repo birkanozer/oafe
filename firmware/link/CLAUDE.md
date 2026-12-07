@@ -144,7 +144,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `kHttpMaxSockets` (5) + 3, :4030 listener + 2 clients + one refused, live view listener + viewer + one refused, and one
   outbound HTTPS client (`net/Outbound`: the GitHub update download or check, a catalog build file or the planes
   fetch, one at a time; the next gets `busy`). SNTP, DNS and mDNS use lwIP pcbs; guiding and plate solving open none; a `net/Files` request (download,
-  listing) keeps its httpd session while it runs or waits (at most 2), and so does a Frame preview being sent by
+  listing, or the bundled page or an asset when the worker is idle: `sendAsset`) keeps its httpd session while it runs or waits (at most 2), and so does a Frame preview being sent by
   `hw/Frame`'s send task (at most 1, off the httpd task). A new server or client slot must take its sockets from one of these.
 - **Internal RAM and TLS.** Internal RAM is what runs out first (task stacks, camera DMA, WiFi and lwIP buffers,
   httpd), PSRAM has megabytes. The prebuilt core's mbedTLS is built for internal RAM only, so `net/TlsMem::begin()`
@@ -164,7 +164,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   The RAW init's ~30 KB internal DMA buffer comes from the **RAW DMA reserve** (`core/MemBudget DmaReserve`, `hw/Mem`
   `reserve*`, `heap reserve ...` lines): one block taken first in `setup()`, lent by `initRaw()` and taken back by
   `deinitRaw()` (`hw/Session`), lent for every outbound HTTPS session (`net/Update` `open()` to `~Req`) and to the live
-  view setup only when no DMA block of its own is free (`hw/Cam`). A new RAW init path or HTTPS client lends it too; a
+  view setup (`hw/Cam`) and a re-stack's card buffer (`hw/Session` `stackRun`) only when no DMA block of their own is free (`mem::reserveIfShort`); the re-stack's refusal check counts it (`refusal(..., true)`). A new RAW init path or HTTPS client lends it too; a
   check of free internal RAM before an HTTPS session counts `mem::reserved()`.
 - **Photos at the sensor's best.** Every photo the Link keeps (session frames, captures, test frames left on the
   card) uses the sensor's largest frame and the most bits the board carries, by default in the code, never a setting:

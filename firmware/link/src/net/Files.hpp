@@ -13,6 +13,8 @@
 // - GET /api/files?dir=<core/Files dirOk>[&after=<name>][&n=1..50] -> core/Files listJson: one page, names largest
 //   first; the next page starts after the last name. Same refusals.
 // - GET /api/images (the Images page's paged listing; the shapes at getImages in Files.cpp, core/Files imagesQuery).
+// - The bundled page and assets (net/Http getStatic) are a job of the same worker when it is idle (sendAsset), with the
+//   same 10 s per-stall send timeout.
 // - GET /api/files (no dir) -> {"busy":bool,"deleting":bool,"last":"ok"|"failed"|""}: the worker's state, from the
 //   httpd task without touching the card; "last" is the result of the last delete ("" while one runs).
 // - POST /api/files {"delete":"<file, or a run folder>"} or {"session":"<run folder>"} (its frames, stack files and
@@ -29,11 +31,19 @@
 //   that stars.bin and "name" when an IAU proper name lies within 120" and 1.5 mag (the names are J2000 without proper
 //   motion; Barnard's Star, 6' off by 2027, is the one bright one missed). One SD job (hw/Catalog queryStars). 400 query,
 //   403 host, 404 nocatalog, 409 writing (a format), 503 nocard | busy | lowmem, 500 catalog | tiles | card | size.
+namespace bridge::assets
+{
+struct Asset;  // generated: app_assets.hpp
+}
 namespace bridge::files
 {
 bool begin();  // setup() (through session::begin): starts the worker task
 bool busy();   // any task: a download, listing or delete runs or waits (a format and a Link reboot wait for it)
 bool deleting();  // any task: a delete is admitted or running (sessions and re-stacks are refused meanwhile)
+// httpd task (net/Http getStatic): the 200 reply of a bundled page or asset (headers, then one send of the flash body, so
+// Content-Length stays) done by the worker, off the httpd task. True: handed over (return ESP_OK, `req` is the worker's
+// now). False: the worker is not idle or no async request: nothing was touched, the caller sends it itself.
+bool sendAsset(httpd_req_t *req, const assets::Asset &a);
 esp_err_t getFile(httpd_req_t *req);
 esp_err_t getList(httpd_req_t *req);
 esp_err_t getImages(httpd_req_t *req);

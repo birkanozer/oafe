@@ -1241,8 +1241,14 @@ void stackRun(void *)
         StackJob j      = stackJob;
         stackQueued     = false;
         portEXIT_CRITICAL(&lock);
-        if (have)
-            stack(j);
+        if (!have)
+            continue;
+        // A re-stack takes its own card buffer (a session's stack brings the session's): from the RAW DMA reserve when no
+        // internal DMA block of its size is free, back once the stack has freed it (stack() returns on every path).
+        const bool lent = j.io == nullptr && mem::reserveIfShort(kMemStackDmaNeed, DmaReserve::Stack);
+        stack(j);
+        if (lent)
+            mem::reserveBack(DmaReserve::Stack);
     }
 }
 
@@ -2254,7 +2260,7 @@ esp_err_t postStack(httpd_req_t *req)
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     if (!sd::mounted())
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
-    if (mem::refusal("re-stack", memNeedStack(true)))
+    if (mem::refusal("re-stack", memNeedStack(true), true))
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
     StackJob sj{};
     std::snprintf(sj.id, sizeof(sj.id), "%s", rd.leaf);

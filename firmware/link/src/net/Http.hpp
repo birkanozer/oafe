@@ -14,6 +14,10 @@
 // (hw/Guide.hpp), /api/planes (net/Planes.hpp) and the
 // WebSocket /ws (net/Ws.hpp). The camera's MJPEG live view is not here: it has its own server on cfg::kCamStreamPort
 // (hw/Cam.hpp).
+namespace bridge::assets
+{
+struct Asset;  // generated: app_assets.hpp
+}
 namespace bridge::http
 {
 bool begin();  // starts the server task; false when it could not start or a handler did not register
@@ -32,13 +36,18 @@ size_t pushBody(uint8_t topic, char *out, size_t cap);
 // or unreadable, already answered: return ESP_FAIL so the session closes. Else the body length.
 int readPost(httpd_req_t *req, char *buf, size_t cap);
 
+// The 200 reply's headers of a bundled page or asset (type, ETag, Cache-Control, gzip); the body is httpd_resp_send's.
+void assetHeaders(httpd_req_t *req, const assets::Asset &a);
+
 // For a scope: SO_SNDTIMEO of req's socket is `seconds` (the server's own is 1 s, which cuts a body at the first stall),
-// the old value back at the end, on every path. Restore before httpd_req_async_handler_complete.
+// the old value back at the end, on every path. restore() does it early (and once): before a socket close or
+// httpd_req_async_handler_complete, so the value never lands on a closed or reused fd.
 class SendTimeout
 {
 public:
     SendTimeout(httpd_req_t *req, uint32_t seconds);
-    ~SendTimeout();
+    ~SendTimeout() { restore(); }
+    void restore();
     SendTimeout(const SendTimeout &)            = delete;
     SendTimeout &operator=(const SendTimeout &) = delete;
 

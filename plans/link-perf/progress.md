@@ -10,3 +10,6 @@
 - N done (report in chat; subagent could not write report file): ui.js FIFO 2 + urgent lane (stop/cancel body,
   ?run=/?centre=), http::SendTimeout RAII: Files run() 10 s, Frame txRun 10 s, getStatic 4 s. unittest 135 OK,
   check_app_text OK. Not compiled yet. Main-loop read of diff: OK. Review pending (combined with R).
+- Review (sonnet): no critical bug. Findings: re-stack lowmem risk vs parked reserve; getStatic holds httpd task for a
+  slow page; SO_SNDTIMEO restore after trigger_close; STOP POST queued behind lease GETs; Tls owner a bit (no overlap
+  today, Planes off: ruled acceptable, noted). F1 (sonnet/high, brief-fix1.md) dispatched for fixes 1-4.

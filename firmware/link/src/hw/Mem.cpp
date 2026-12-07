@@ -41,7 +41,7 @@ std::atomic<uint32_t> reserveBytes{0};
 
 const char *ownerName(uint8_t who)
 {
-    return who == DmaReserve::Raw ? "raw" : who == DmaReserve::Tls ? "tls" : "live";
+    return who == DmaReserve::Raw ? "raw" : who == DmaReserve::Tls ? "tls" : who == DmaReserve::Live ? "live" : "stack";
 }
 }  // namespace
 
@@ -92,16 +92,20 @@ void reserveBack(uint8_t who)
     log(where);
 }
 
-bool reserveForLive()
+bool reserveIfShort(uint32_t block, uint8_t who)
 {
     if (!reserveMutex)
         return false;
     xSemaphoreTake(reserveMutex, portMAX_DELAY);
-    const bool lent = reserve.lendIfShort(view(), kMemLiveDmaNeed, DmaReserve::Live);
+    const bool lent = reserve.lendIfShort(view(), block, who);
     reserveBytes    = reserve.held();
     xSemaphoreGive(reserveMutex);
     if (lent)
-        log("reserve lent (live: no DMA block of its own)");
+    {
+        char where[56];
+        std::snprintf(where, sizeof(where), "reserve lent (%s: no DMA block of its own)", ownerName(who));
+        log(where);
+    }
     return lent;
 }
 
@@ -135,12 +139,12 @@ void log(const char *where, char *line, size_t cap)
         std::snprintf(line, cap, "memory %s: %s\n", where, t);
 }
 
-const char *refusal(const char *what, const MemNeed &asked)
+const char *refusal(const char *what, const MemNeed &asked, bool reserveLendable)
 {
     MemNeed need = asked;
     if (catalog::busy() && !catalog::uploading())  // a build: it steps aside and its PSRAM comes back
         need.psFree = need.psBlock = 0;
-    const HeapView h = view();
+    const HeapView h = reserveLendable ? withReserve(view(), reserved()) : view();
     const char *why  = memRefusal(h, need);
     if (why)
     {

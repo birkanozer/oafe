@@ -36,6 +36,14 @@ const char *memRefusal(const HeapView &h, const MemNeed &need)
     return ok ? nullptr : "lowmem";
 }
 
+HeapView withReserve(const HeapView &h, uint32_t reserved)
+{
+    HeapView r = h;
+    r.intFree += reserved;
+    r.dmaLargest = reserved > r.dmaLargest ? reserved : r.dmaLargest;
+    return r;
+}
+
 void memText(const HeapView &h, char *out, size_t cap)
 {
     if (cap == 0)
