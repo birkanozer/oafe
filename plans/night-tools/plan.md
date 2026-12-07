@@ -55,13 +55,19 @@ Order: task 1 first. Tasks 2-6 run one after another (they share `core/Session`,
    - The switch is 10:00 local solar time (`kNightSwitchBeforeNoonH` = 2, design.md goal 3). The night folder's date
      is the local date of the evening; every name inside stays UTC.
    - Tests at the edges: the switch minute at lon 0, +135 (Japan) and -105 (UTC-7), lon ±180, no site.
-3. Every caller that names a night uses it: sessions (single shots are sessions from task 5) and `SdCheck` migration.
+3. Every caller that names a night uses it: sessions (single shots are sessions from task 5).
 4. The session text (`<base>.txt` from task 2): `night_noon_utc=` (and `site_lon=`, which BACKLOG's session.txt item also wants).
 5. The page's nights list: night labels unchanged (the date). Inside a night, the order follows the new key.
 6. Docs: the CLAUDE.md Decision line (2026-12-06 SD layout: "night noon to noon UTC" becomes local solar noon), wiki,
    CHANGELOG.
 
-## 4. Card layout STACKED / RAWS and migration (Opus)
+## 4. Card layout STACKED / RAWS; old cards: Format or Use anyway (Opus)
+
+Changed 2026-12-07 (user): no migration. Items 2 below is replaced by: remove every rename at mount (`core/SdCheck`
+old-card moves, the 2026-12-06 moves, `/OAE` to `/OAFE`); a card with anything under `/OAFE` the Link does not make
+gets a phone offer, Format (the existing format path) or Use anyway (a marker file on the card; old files untouched,
+unlisted); until the choice, the Link writes nothing to the card (sessions refuse with a clear message). Files outside
+`/OAFE` are ignored. Tests for the detection and the marker. Task 6 drops its migration step too.
 
 1. Writers (`hw/Session`, re-stack): frames, stack and text into `NIGHTS/<night>/RAWS/<base>/`, the stacked JPEG into
    `NIGHTS/<night>/STACKED/<base>.jpg`.

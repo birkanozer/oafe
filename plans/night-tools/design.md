@@ -57,7 +57,8 @@ Round requested by the user on 2026-12-07, after the link-perf bench. Branch `fe
    - **Single shots are 1-frame sessions** (`n1`). The capture buttons start a light session with count 1, with full
      session behaviour (RAW buffer, guiding rules, settle, centring as for any session). The Live JPEG capture and
      the Frame loop's single FITS save go away; there is no SHOTS folder or shot code path.
-   - Old cards (`core/SdCheck`, at mount, renames only, a half-migrated card safe):
+   - Old cards (superseded 2026-12-07: no migration; a card with anything under `/OAFE` the Link does not make gets
+     Format or Use anyway on the phone, nothing is written until the choice; the list below is history):
      - `SESSIONS/<old id>/` → `RAWS/<base>/`, its files renamed to the base form; its `stack.jpg` → `STACKED/<base>.jpg`.
      - `SHOTS/*.jpg` → `STACKED/<target|NT>_<exp>_x<gain>_n1_<ts>.jpg`, exposure and gain from `shots.txt` where it
        has them, else `NA`. `SHOTS/*.fits` → `RAWS/<base>/<base>.fits`.

@@ -204,7 +204,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   finder is an optics preset with its own focal length.
 - 2026-12-06 SD layout: every image under `/OAFE/NIGHTS/<night>/` (`SHOTS`, `SESSIONS`, `DARKRUNS`), master darks in
   `/OAFE/DARKS`; every name in UTC, the night noon to noon UTC (changed 2026-12-07: below), `NODATE` with no clock. Replaces `DCIM/OAE_nnnn.jpg`
-  and `OAFE/RAW`, `STACK`, `DARK`: old cards are moved by renames at mount, never deleted.
+  and `OAFE/RAW`, `STACK`, `DARK`: old cards are moved by renames at mount, never deleted (dropped 2026-12-07: below).
 - 2026-12-06 Frame presets: one exposure x gain list for the session picker and Create dark frames.
 - 2026-12-06 Centre on target moves by an offset GoTo in the mount's coordinates, never a Sync (a bad solve would skew
   every later GoTo). The Link centres after every GoTo with the camera behind an eyepiece (seen in its `:XU#` poll, so
@@ -222,4 +222,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   stack `<base>.fits`, text `<base>.txt`), `<base>` = `<target|NT>_<exp|auto<exp>>_x<gain>_n<count>_<yyyymmddhhmmss>`
   (full UTC; no clock: `S<nnnn>`). The night switches at 10:00 local solar time from the Drive's site longitude (only
   when the Drive says a site is set; else noon UTC) and is named by the evening's local date. Single shots are 1-frame
-  sessions; dark runs go to `OAFE/DARKS/RUNS/DARK_<exp>_x<gain>_n<count>_<ts>`. Old cards are moved by renames at mount.
+  sessions; dark runs go to `OAFE/DARKS/RUNS/DARK_<exp>_x<gain>_n<count>_<ts>`. No migration of old cards (user, 2026-12-07): a card with anything under
+  `/OAFE` the Link does not make gets a phone offer, Format or Use anyway (the old files stay untouched and unlisted,
+  a marker on the card stops the offer); until the choice the Link writes nothing to it. Files outside `/OAFE` are
+  ignored. No renames at mount at all (the 2026-12-06 moves and `/OAE` to `/OAFE` are gone).
