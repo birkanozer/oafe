@@ -553,8 +553,10 @@ void send(const Work &w, http::SendTimeout &slow)
 #else
     uint8_t *buf = chunkBuffer(cap, kind);
 #endif
-    // The second buffer (PSRAM): the next block is read into one while the other is sent. None: one at a time.
-    uint8_t *second = buf ? static_cast<uint8_t *>(heap_caps_malloc(cap, MALLOC_CAP_SPIRAM)) : nullptr;
+    // The second buffer (PSRAM): the next block is read into one while the other is sent. None (or a session runs:
+    // PSRAM stays whole for its RAW block): one at a time.
+    uint8_t *second =
+        buf && !session::busy() ? static_cast<uint8_t *>(heap_caps_malloc(cap, MALLOC_CAP_SPIRAM)) : nullptr;
     char full[kPathMax + 8];
     std::snprintf(full, sizeof(full), "/sd/%s", w.path);
     FileOpen o{full, nullptr};
