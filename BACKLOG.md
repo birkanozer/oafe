@@ -84,6 +84,96 @@ file. Slices and their order: `docs/architecture.md` §8.
       build them or record that they were dropped.
     - session.txt: local start/end time (the page sends its UTC offset) and the target's common name beside its id.
     - The target's distance from centre on every frame (today only while a Centre on target runs).
+- **Stack JPEG quality (user 2026-12-07: GIMP's plain export of stack.fits looks better than the Link's JPEG).** The
+  FITS is fine; the JPEG step is not. Cause, measured on `051755_UMA_50s_x4_n20`: `stackStretchFor` (hw/Session) takes
+  black, white and midtone from the 4x4-binned preview (~4x less noise) and applies them to the full-size bilinear image
+  (black 95, white 151 ADU, background at 25 %: ~7x GIMP's noise, star cores clipped flat); the ~200k hot pixels per
+  frame survive the mean (frames barely move, no dark) and turn into red / green / blue dots after the demosaic; the
+  vignetting and glow are stretched with the rest. Fix, prototyped in `firmware/link/tools/stack_jpeg_proto.py` (its
+  "old" output matches the Link's logged stretch to within 1-2 ADU; old against new for all 22 stacks of the test night
+  was compared by the user): hot pixels brighter than all 8 same-colour neighbours by 4 sigma replaced by their median
+  (a 5-row window, fits `colourJpeg`'s strips), a per-channel background model (48 px grid medians) subtracted, full-size
+  luminance with smoothed colour, and the stretch measured on the full image (black -2.8 sigma, background ~12 %, white
+  at 99.99 %). The FITS stays unchanged. Left after the prototype: a few hot-pixel clusters still get through (green
+  dots), and the background sits darker than it needs to. Also: a sigma-clipped mean (frames 11-12 of that session were
+  brighter), dithering between frames, and the FITS rows (GIMP shows a TOP-DOWN FITS upside down; Siril and ASTAP read
+  `ROWORDER`).
+- **Reachable objects filter and stacking presets per object (user 2026-12-07).** Which OpenNGC objects each optics
+  preset can show from the user's site, and how to stack them:
+  - The matrix: when the telescope is set or changed (Settings > Optics: telescope, eyepieces, Barlows, camera lens), the
+    Link computes one row per object and one column per eyepiece x Barlow preset: the frames the faint / clear / good
+    presets need, and "core only" when the object is wider than that preset's field. It writes the matrix to the SD card
+    (e.g. `/OAFE/CATALOG/reach.bin`, rebuilt from `objects.bin` on any optics change or a new catalog, keyed by an optics
+    hash so a stale file is spotted); nothing heavy is computed while browsing.
+  - The site: the filter combines the matrix with the Link's site (latitude and longitude from the Drive, as GoTo uses)
+    and a date, cheaply at view time: an object counts on a night when its clear preset's time fits the minutes it spends
+    above 30 deg while the Sun is below -18 deg ("Tonight", default), or on at least one night of the year ("This year").
+    Each object shows its dark hours tonight, the best month, and a hint when it is low or the night is too short. A site
+    change needs no matrix rebuild. Later: several nights stacked into one run.
+  - The filter: one checkbox "Only what this optics can show" on the catalog / object search (and the star chart's object
+    layer) applies the selected optics preset's column and the site; off shows everything as today. Switching the preset
+    switches the column, no rebuild.
+  - Per object: the suggested session presets, each with its total time in parentheses, e.g. "50 s x2 x60 (50 min)",
+    "50 s x2 x250 (3 h 28 min)"; one tap starts the session with it (its dark pair named, "no dark yet" as in the Frame
+    presets).
+  - Inputs per object: OpenNGC `SurfBr` (from Mag and the axes where empty), the axes against the field, the type
+    (clusters by their stars' brightness, not surface brightness), RA/Dec for the site part. Per preset: aperture,
+    effective focal length, arcsec/px, field (the eyepiece's field circle and the sensor rectangle, the smaller), and the
+    light lost when the exit pupil is wider than the camera lens' entrance pupil (afocal).
+  - Estimate 2026-12-07, `firmware/link/tools/reach_estimate.py` (the model in its docstring; assumptions, ±1-1.5 mag
+    until calibrated: 42 cm² clear aperture, 25 % throughput incl. Bayer, 13 e- noise per pixel per frame from the
+    session logs, suburban sky 20.5 mag/arcsec², 50 deg eyepiece field, 1.4 mm lens entrance pupil). Frames are read-noise
+    limited (sky ~0.015 e-/s per pixel at 0.48″/px), so frames needed fall with the square of the frame length: use the
+    longest frame (50 s, `kSessionExpMax`: 65500 lines at the longest line; longer needs another sensor timing). Gain x2
+    for faint objects: the logs' one-frame noise grows with the gain (0.83 / 1.5 / 3.0 ADU at x1 / x2 / x4), so x4 adds no
+    signal-to-noise, clips stars 4x sooner and lights more hot pixels. Stars brighter than ~mag 9 (x1) / ~10.5 (x4) clip
+    in a 50 s frame; faintest stars ~mag 15-16 in 20 x 50 s.
+  - Counts for the 76/700 kit (OpenNGC v20260501; 25 / 12.5 / 8 mm, none / 2x / 3x / 0.5x, 3.6 mm lens, 1.4 um) at 40 N,
+    night of 2026-12-07 (11.3 h of darkness) / at least one night of the year:
+
+    | Eyepiece x Barlow | Field | Light | Galaxies | Nebulae | Globulars | Open cl. | Total | Messier |
+    |---|---|---|---|---|---|---|---|---|
+    | 25 mm (also 12.5 mm x 0.5x, 8 mm x 0.5x) | 107′ x 92′ | 27 % (65 % at 8 mm) | 511 / 717 | 75 / 101 | 3 / 18 | 149 / 173 | 738 / 1009 | 56 / 76 |
+    | 12.5 mm, 25 mm x 2x | 54′ x 46′ | 100 % | 490 / 695 | 72 / 99 | 3 / 17 | 149 / 173 | 714 / 984 | 55 / 77 |
+    | 25 mm x 3x | 36′ x 31′ | 100 % | 178 / 367 | 56 / 82 | 2 / 8 | 149 / 173 | 385 / 630 | 28 / 52 |
+    | 8 mm | 34′ x 29′ | 100 % | 155 / 332 | 56 / 79 | 2 / 8 | 149 / 173 | 362 / 592 | 28 / 52 |
+    | 12.5 mm x 2x | 27′ x 23′ | 100 % | 51 / 119 | 48 / 68 | 0 / 4 | 149 / 173 | 248 / 364 | 23 / 34 |
+    | 12.5 mm x 3x (the test sessions) | 18′ x 15′ | 100 % | 10 / 18 | 38 / 56 | 0 / 2 | 149 / 173 | 197 / 249 | 17 / 27 |
+    | 8 mm x 2x | 17′ x 15′ | 100 % | 10 / 14 | 37 / 55 | 0 / 1 | 149 / 173 | 196 / 243 | 17 / 25 |
+    | 8 mm x 3x | 11′ x 10′ | 100 % | 1 / 2 | 30 / 44 | 0 / 0 | 149 / 173 | 180 / 219 | 16 / 23 |
+
+    Galaxies count whole (OpenNGC `SurfBr` is the mean over the whole disc) or, when that is out of reach, by their core
+    (mean SB - 2.5, a guess) if mag 12 or brighter; open clusters by mag <= 11. 12.5 mm alone is the deep-sky choice
+    (full light, 1.43″/px, 54′ field); the 25 mm and the reducer gain field, not light (the 2.7 mm exit pupil overfills
+    the camera lens). Example presets at 12.5 mm alone, faint / clear / good: M57 x1 / x2 / x5; M27 x14 (12 min) / x54
+    (45 min) / x214 (2 h 58 min); M13 x26 (22 min) / x102 (1 h 25 min) / x407 (5 h 39 min); M1 x42 (35 min) / x168
+    (2 h 20 min) / x671 (9 h 19 min); M82 core x7 / x25 (21 min) / x98 (1 h 22 min); M51 core x21 / x83 (1 h 09 min) /
+    x330 (4 h 35 min). With the 3x Barlow: M57 x18 (15 min) / x71 (59 min) / x283 (3 h 56 min), little else.
+  - Calibrate before building: a plate-solved sky session gives the real zero point (Tycho magnitudes against the
+    measured star fluxes) and the real e-/ADU per gain; the filter and presets then use measured numbers. Frame counts in
+    the hundreds also need: dithering between frames (hot pixels then reject in a sigma-clipped stack), the stack JPEG
+    fixes above, and the SD space per session (9.8 MB per RAW frame: 500 frames = 4.9 GB).
+- **GitHub Pages: imaging explainer and a setup calculator (user 2026-12-07).** A page on the Pages site (next to the
+  location hop in `pages/`, linked from the wiki and the Link's Optics settings) that explains, in plain words with
+  pictures: surface brightness against star magnitude, why a nebula needs hours when a star needs seconds, arcsec per
+  pixel, field of view, exit pupil against the camera lens, why the frames are read-noise limited (longer frames beat
+  more frames; the 50 s frame limit), gain on the 8-bit sensor, darks and dithering, what "faint / clear / good" mean,
+  and how the site and season decide what is up in the dark. Then a calculator: the user enters the telescope
+  (aperture, focal length), eyepieces, Barlows / reducers, camera (lens focal length, pixel size, sensor size; OV5640
+  defaults) and the site (typed, or the browser's location: the Pages site is HTTPS, so GPS works there), and a date,
+  and sees per eyepiece x Barlow: field, arcsec/px, light kept, the reachable counts by type tonight and over the year,
+  and a searchable object list with the presets (total time in parentheses), dark hours tonight and the best month.
+  - The same model as the Link's matrix: one JS module the page and the Link's app both import, or a test that runs both
+    on the same inputs, so the two never disagree; `reach_estimate.py` stays the reference.
+  - Data: Pages hosts a reduced OpenNGC table (CC BY-SA 4.0 allows it with attribution and the same licence for the
+    derived table): only the fields the model needs (id, type, RA, Dec, axes, mag, surface brightness, Messier number,
+    common name), ~14k rows, about 0.6 MB as JSON / ~150 KB gzipped (Pages serves gzip), generated by a tool from the
+    pinned release, with the credit and licence on the page and in `THIRD_PARTY_NOTICES.md`. Browsers handle it easily:
+    the counts are 14k objects x a few presets, and the site part ~14k x 150 time steps per night (milliseconds; the
+    year view ~52 nights, well under a second, or in a Worker). This changes the 2026-11-30 decision's "never shipped"
+    for OpenNGC on Pages only (the Link still builds `objects.bin` itself): record it in CLAUDE.md Decisions when built.
+  - Stock Safari / Chrome / Firefox, phone-first, the five languages like the app; wiki page updated in the same change.
+    After the calibration session, show measured numbers and say which inputs are assumptions.
 - **Finder camera follow-ups (finder presets shipped in round v0.21).** The finder is an optics preset with its own
   focal length, its own guide calibration and the finder layout on the Camera page. Left:
   - Finder-to-main offset: the finder never points exactly where the main tube does. A one-time calibration (centre a
@@ -250,6 +340,10 @@ file. Slices and their order: `docs/architecture.md` §8.
 - Step move during a GoTo started from idle makes the GoTo end idle (accepted in point-adjust); a pad jog from idle
   during such a GoTo ends idle too (F1), same family.
 - One unexplained USB log stall seen in a Link self-test run (v0.11.0).
+- Create dark frames fails `lowmem` after its first pair (bench 2026-12-07, 0.21.0-beta.3): pair 2's RAW init needs one
+  4.9 MB PSRAM block, and after pair 1's stack the largest was 4.1 MB of 8.2 MB free (fragmented by the stack and JPEG
+  buffers). A 15-pair run cannot finish without a reboot between pairs. Fix the order (the stack's long-lived buffers
+  freed before the next RAW init, or the RAW block held across the run), and check sessions back to back too.
 - link-perf WiFi path (bench 2026-12-07): mostly the home WiFi (13 ms ping on the Link's own access point against
   100-350 ms at home); Link-side suspects (`cam_task` at the WiFi task's priority, flash/PSRAM bus contention) not ruled
   out. Router test: see the Phone STOP bar item.

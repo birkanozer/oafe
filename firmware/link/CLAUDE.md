@@ -58,7 +58,10 @@ own; `optics::get()` / `scale()` / `finder()` for any task; `GET/POST /api/optic
   options from `include/Configuration_bridge.hpp` (+ the git-ignored `Configuration_bridge_local.hpp`). Pure C++, so the
   native tests build it. Pin changes go to `docs/wiring.md` too. Protocol facts (31-char LX200, `:XN` limits) stay
   with their code.
-- `test/test_core/` GoogleTest. `tools/` `embed_app.py` (+ `app_bundle.py`, tested by `tools/tests/test_app_bundle.py`), `make_icon.py` (writes `app/icon-180.png`), `make_catalog.py` (`stars.bin`, its `.sha256` and `stars.ids` from Tycho-2), `make_objects.py` (`objects.bin` and its `.sha256` from OpenNGC; `--fixture` writes the `core/Objects` test fixture), `make_star_names.py` (`src/core/StarNames.inc` from the IAU WGSN list), `make_tycho_fixture.py` (the `core/Tycho` test fixture), `patch_xmc_bootloader.py`. `spike/` is the throwaway bench
+- `test/test_core/` GoogleTest. `tools/` `embed_app.py` (+ `app_bundle.py`, tested by `tools/tests/test_app_bundle.py`), `make_icon.py` (writes `app/icon-180.png`), `make_catalog.py` (`stars.bin`, its `.sha256` and `stars.ids` from Tycho-2), `make_objects.py` (`objects.bin` and its `.sha256` from OpenNGC; `--fixture` writes the `core/Objects` test fixture), `make_star_names.py` (`src/core/StarNames.inc` from the IAU WGSN list), `make_tycho_fixture.py` (the `core/Tycho` test fixture), `patch_xmc_bootloader.py`, `reach_estimate.py` (which
+  OpenNGC objects each eyepiece x Barlow can show from a site, and their stacking presets: the model for the reachable-objects
+  filter, BACKLOG), `stack_jpeg_proto.py` (the stack JPEG fixes against today's JPEG, on a card copy; needs numpy and
+  pillow). `spike/` is the throwaway bench
   sketch, never merged into `src/`.
 
 ## Commands
