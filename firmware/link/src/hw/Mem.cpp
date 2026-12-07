@@ -109,6 +109,23 @@ bool reserveIfShort(uint32_t block, uint8_t who)
     return lent;
 }
 
+void reserveRetry()
+{
+    if (!reserveMutex)
+        return;
+    xSemaphoreTake(reserveMutex, portMAX_DELAY);
+    const bool tried = !reserve.held() && !reserve.out();
+    const uint32_t n = tried ? reserve.take() : reserve.held();
+    reserveBytes     = n;
+    xSemaphoreGive(reserveMutex);
+    if (tried && n)
+    {
+        char where[40];
+        std::snprintf(where, sizeof(where), "reserve taken again %lu", static_cast<unsigned long>(n));
+        log(where);
+    }
+}
+
 uint32_t reserved()
 {
     return reserveBytes.load();

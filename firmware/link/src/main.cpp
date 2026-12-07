@@ -394,6 +394,12 @@ void loop()
     ws::poll(arbiter);
     tcp4030::poll(arbiter);
     const uint32_t now = millis();
+    static uint32_t reserveTried = 0;
+    if (now - reserveTried >= kMemReserveRetryMs)  // a reserve lost at a back() (hw/Mem reserveRetry)
+    {
+        reserveTried = now;
+        mem::reserveRetry();
+    }
     // A polar or ALT/AZ solve (or a Centre/nudge) ended the finder's guiding at its accept: a pulse already queued is
     // dropped before tick() could send it in this pass.
     if (guide::takeDrop())

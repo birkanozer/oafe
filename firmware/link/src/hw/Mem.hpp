@@ -26,5 +26,8 @@ void reserveBack(uint8_t who);  // best effort: a failed take is logged and trie
 // stackRun: kMemStackDmaNeed): lends the reserve when none is free besides it, then reserveBack(`who`) once the block is
 // freed (or the init done). True when lent.
 bool reserveIfShort(uint32_t block, uint8_t who);
+// The loop, every kMemReserveRetryMs: takes the block again when nobody has it out and the last back() failed (a closed
+// connection's TCP state or another short-lived block sat in the hole then).
+void reserveRetry();
 uint32_t reserved();  // bytes held now: memory an HTTPS session gets back at its open (the catalog's checks count it)
 }  // namespace bridge::mem

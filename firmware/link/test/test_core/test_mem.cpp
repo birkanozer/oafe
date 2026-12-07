@@ -339,6 +339,29 @@ TEST_F(ReserveTest, AFailedTakeIsTriedAgainAtTheNextBack)
     EXPECT_EQ(r.held(), kMemRawReserve);
 }
 
+TEST_F(ReserveTest, ALostReserveIsTakenAgainLaterWhileNobodyHasItOut)
+{
+    DmaReserve r(kFake);
+    r.take();
+    r.lend(DmaReserve::Tls);
+    void *pin = fakeAlloc(h.intCap - kMemRawDma + 1, MemKind::Dma);  // a closed connection's TCP state in the hole
+    ASSERT_NE(pin, nullptr);
+    r.back(DmaReserve::Tls);
+    EXPECT_EQ(r.held(), 0u);
+    EXPECT_EQ(r.take(), 0u);  // the loop's retry: still in the hole
+    fakeFree(pin);
+    r.lend(DmaReserve::Raw);
+    EXPECT_EQ(r.take(), 0u);  // out to a RAW run: the retry leaves the memory to it
+    EXPECT_EQ(h.intUsed, 0u);
+    r.back(DmaReserve::Raw);
+    EXPECT_EQ(r.held(), kMemRawReserve);
+    r.lend(DmaReserve::Tls);
+    pin = fakeAlloc(h.intCap - kMemRawDma + 1, MemKind::Dma);
+    r.back(DmaReserve::Tls);
+    fakeFree(pin);
+    EXPECT_EQ(r.take(), kMemRawReserve);  // the hole is whole again: taken by the retry
+}
+
 TEST_F(ReserveTest, BackWithoutALendTakesNothing)
 {
     DmaReserve r(kFake);

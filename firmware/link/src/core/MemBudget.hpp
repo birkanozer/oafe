@@ -128,9 +128,11 @@ private:
 // taken at boot before WiFi, httpd and the tasks fragment the heap, and handed back to the heap while a RAW init needs
 // it, an outbound TLS session needs internal RAM, or the live view setup or a re-stack finds no block of its own. Taken again once
 // nobody has it out: kMemRawReserve (1 KB for the driver's small allocations or another task landing in the hole first),
-// else kMemRawDma alone (a long-lived block in that 1 KB tail); a failed take is tried again at the next back().
+// else kMemRawDma alone (a long-lived block in that 1 KB tail); a failed take is tried again at the next back()
+// and by the loop every kMemReserveRetryMs (take() with nobody holding it).
 // Not thread-safe: hw/Mem holds it under a mutex.
 constexpr uint32_t kMemRawReserve = kMemRawDma + 1024u;
+constexpr uint32_t kMemReserveRetryMs = 10000u;  // a failed try costs one heap_caps_malloc
 // The live view setup's DMA block as the largest-block number must show it: kMemLiveDma, the allocator's size-class
 // rounding (up to 512 bytes here) and heap poisoning's 12.
 constexpr uint32_t kMemLiveDmaNeed = kMemLiveDma + 1024u;
