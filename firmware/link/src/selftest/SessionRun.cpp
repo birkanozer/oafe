@@ -231,7 +231,7 @@ bool listJob(void *p)
     return true;
 }
 
-// The nights tree: OAFE/DARKS and each night's SESSIONS, DARKRUNS and SHOTS (the first 16 nights).
+// The nights tree: OAFE/DARKS and each night's STACKED, RAWS, DARKRUNS and SHOTS (the first 16 nights).
 bool listNightsJob(void *)
 {
     static char nights[16][16];  // static: the SD task stack is small
@@ -245,7 +245,7 @@ bool listNightsJob(void *)
         closedir(d);
     }
     for (int i = 0; i < n; ++i)
-        for (const char *g : {"SESSIONS", "DARKRUNS", "SHOTS"})
+        for (const char *g : {"STACKED", "RAWS", "DARKRUNS", "SHOTS"})
         {
             char dir[64];
             std::snprintf(dir, sizeof(dir), "/sd/OAFE/NIGHTS/%s/%s", nights[i], g);
@@ -313,10 +313,10 @@ void download(const char *rel)
 void fileCheck()
 {
     // A bench card's numbered (no clock) light run; the S number is the card's, set it for the card at hand.
-    download("OAFE/NIGHTS/NODATE/SESSIONS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012.txt");
-    download("OAFE/NIGHTS/NODATE/SESSIONS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012.jpg");
-    download("OAFE/NIGHTS/NODATE/SESSIONS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012_001.fits");
-    download("OAFE/NIGHTS/NODATE/SESSIONS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012.fits");
+    download("OAFE/NIGHTS/NODATE/RAWS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012.txt");
+    download("OAFE/NIGHTS/NODATE/STACKED/NIGHTTEST_0.5s_x1_n3_S0012.jpg");
+    download("OAFE/NIGHTS/NODATE/RAWS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012_001.fits");
+    download("OAFE/NIGHTS/NODATE/RAWS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012.fits");
     download("OAFE/DARKS/0.5s_x1.fits");
     download("OAFE/DARKS/nothere.fits");
     download("OAFE/NIGHTS/../x.fits");
@@ -376,7 +376,7 @@ bool cleanJob(void *)
         closedir(d);
     }
     for (int i = 0; i < nn; ++i)
-        for (const char *g : {"SESSIONS", "DARKRUNS"})
+        for (const char *g : {"STACKED", "RAWS", "DARKRUNS"})
         {
             char top[64];
             std::snprintf(top, sizeof(top), "/sd/OAFE/NIGHTS/%s/%s", nights[i], g);
@@ -393,7 +393,12 @@ bool cleanJob(void *)
             {
                 char path[160];
                 std::snprintf(path, sizeof(path), "%s/%s", top, names[k]);
-                if (std::strncmp(names[k], "NIGHTTEST_", 10) == 0 || std::strstr(names[k], "_NIGHTTEST_") ||
+                if (std::strcmp(g, "STACKED") == 0)  // a light run's JPEG
+                {
+                    if (std::strncmp(names[k], "NIGHTTEST_", 10) == 0)
+                        Serial.printf("SR rm %s -> %d\n", path, std::remove(path));
+                }
+                else if (std::strncmp(names[k], "NIGHTTEST_", 10) == 0 || std::strstr(names[k], "_NIGHTTEST_") ||
                     (std::strcmp(g, "DARKRUNS") == 0 && benchDarkRun(path)))
                     removeRun(path);
             }

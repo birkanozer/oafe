@@ -373,9 +373,12 @@ bool fileSize(const char *path, long &size)
 // "<dir>/<file>" with root "". `out` is empty when it does not fit (never: kRunPathMax) or k is not 1..999.
 bool runPath(const char *root, nights::RunFile f, const char *dir, const char *id, int k, char *out, size_t cap)
 {
-    char name[nights::kLeafMax + 16];
-    const bool ok = nights::runFile(f, id, k, name, sizeof(name));
-    const int n   = ok ? std::snprintf(out, cap, "%s%s/%s", root, dir, name) : 0;
+    char name[nights::kLeafMax + 16], jpg[kRunPathMax];
+    int n = 0;
+    if (f == nights::RunFile::StackJpg)  // a RAWS run's JPEG goes to its night's STACKED (nights stackJpg)
+        n = nights::stackJpg(dir, jpg, sizeof(jpg)) ? std::snprintf(out, cap, "%s%s", root, jpg) : 0;
+    else if (nights::runFile(f, id, k, name, sizeof(name)))
+        n = std::snprintf(out, cap, "%s%s/%s", root, dir, name);
     if (n > 0 && static_cast<size_t>(n) < cap)
         return true;
     if (cap)
@@ -778,6 +781,14 @@ bool outOpenJob(void *p)
 {
     auto *o = static_cast<OutFile *>(p);
     o->f    = std::fopen(o->path, "wb");
+    if (!o->f)  // the night's STACKED folder (a stacked JPEG) is made on its first JPEG
+    {
+        char dir[kRunPathMax];
+        const char *slash = std::strrchr(o->path, '/');
+        std::snprintf(dir, sizeof(dir), "%.*s", slash ? static_cast<int>(slash - o->path) : 0, o->path);
+        mkdir(dir, 0775);
+        o->f = std::fopen(o->path, "wb");
+    }
     return o->f != nullptr;
 }
 struct OutWrite

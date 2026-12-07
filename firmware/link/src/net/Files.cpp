@@ -263,6 +263,7 @@ struct DirCtx
     Window *win;  // or rank it: the nights (winNights) or group `group`'s items (core/Files listItem)
     bool winNights;
     nights::Group group;
+    const char *raws;  // Stacked: "/sd/OAFE/NIGHTS/<night>/RAWS"; a JPEG whose run folder is there is that item already
     char (*names)[kNameMax + 1];  // or collect up to `cap` files (a delete)
     int count;
     int cap;
@@ -307,8 +308,20 @@ bool dirReadJob(void *p)
         else if (c->win)
         {
             uint32_t key = c->winNights && dir ? nights::nightKey(name) : 0;
-            if (c->winNights ? key > 0 : listItem(c->group, name, dir, key))
-                c->win->add(key, name, dir, static_cast<uint32_t>(c->fi.fsize), fatTime(c->fi.fdate, c->fi.ftime));
+            if (!(c->winNights ? key > 0 : listItem(c->group, name, dir, key)))
+                continue;
+            char base[kNameMax + 1];
+            if (c->group == nights::Group::Stacked && !c->winNights)  // listed by its run name, once
+            {
+                std::snprintf(base, sizeof(base), "%.*s", static_cast<int>(std::strlen(name) - 4), name);
+                char run[kPathMax + 8];
+                struct stat st{};
+                std::snprintf(run, sizeof(run), "%s/%s", c->raws, base);
+                if (stat(run, &st) == 0)
+                    continue;
+                name = base;
+            }
+            c->win->add(key, name, dir, static_cast<uint32_t>(c->fi.fsize), fatTime(c->fi.fdate, c->fi.ftime));
         }
         else if (c->names)
         {
@@ -711,19 +724,20 @@ void list(const Work &w)
     heap_caps_free(c);
 }
 
-// One folder ranked into `win` (core/Files Window): the nights of OAFE/NIGHTS, or group g's items. A folder that is
-// not there is an empty one.
-void rank(DirCtx &d, Window &win, const char *rel, bool nightsList, nights::Group g)
+// One folder ranked into `win` (core/Files Window): the nights of OAFE/NIGHTS, or group g's items (Stacked: the JPEGs
+// whose RAWS folder `raws` does not hold their run). A folder that is not there is an empty one. Sort after the last.
+void rank(DirCtx &d, Window &win, const char *rel, bool nightsList, nights::Group g, const char *raws = nullptr)
 {
     std::memset(&d, 0, sizeof(d));
     d.win       = &win;
     d.winNights = nightsList;
     d.group     = g;
+    d.raws      = raws;
     walk(d, rel);
-    win.sort();
 }
 
 // Items [offset, offset + limit) of group g (of `night`; Darks: OAFE/DARKS) into `out`. `store` holds offset + limit.
+// Sessions: the RAWS folders and the STACKED JPEGs with no folder, one item per name.
 void fillGroup(DirCtx &d, Ranked *store, const char *night, nights::Group g, int offset, int limit, GroupPage &out)
 {
     char rel[kPathMax];
@@ -734,6 +748,14 @@ void fillGroup(DirCtx &d, Ranked *store, const char *night, nights::Group g, int
     Window win;
     win.reset(store, offset + limit);
     rank(d, win, rel, false, g);
+    if (g == nights::Group::Sessions)
+    {
+        char stacked[kPathMax], raws[kPathMax + 8];
+        std::snprintf(stacked, sizeof(stacked), "OAFE/NIGHTS/%s/STACKED", night);
+        std::snprintf(raws, sizeof(raws), "/sd/%s", rel);
+        rank(d, win, stacked, false, nights::Group::Stacked, raws);
+    }
+    win.sort();
     out       = GroupPage{};
     out.total = win.total;
     for (int i = offset; i < win.n && out.n < limit && out.n < kGroupMax; ++i)
@@ -744,17 +766,17 @@ void fillGroup(DirCtx &d, Ranked *store, const char *night, nights::Group g, int
         it.time = win.e[i].time;
         if (g == nights::Group::Sessions || g == nights::Group::DarkRuns)
         {
-            // Two stats, no walk of the folder (up to 999 frames); the frames list only when the page opens one run.
-            char run[kPathMax], full[kPathMax + 80], file[nights::kLeafMax + 16];
+            // A few stats, no walk of the folder (up to 999 frames); the frames list only when the page opens one run.
+            char run[kPathMax], full[kPathMax + 80], file[nights::kLeafMax + 16], jpg[kPathMax];
             std::snprintf(run, sizeof(run), "%s/%s", rel, it.name);
+            it.raws    = win.e[i].dir;  // a STACKED JPEG alone was ranked as a file
             it.running = writtenNow(run);
-            // The stack files are named by the folder (nights runFile: an old-form folder has stack.jpg / stack.fits).
-            auto has = [&](nights::RunFile f) {
-                return !it.running && nights::runFile(f, it.name, 0, file, sizeof(file)) &&
-                       std::snprintf(full, sizeof(full), "/sd/%s/%s", run, file) > 0 && exists(full);
-            };
-            it.jpg  = has(nights::RunFile::StackJpg);
-            it.fits = has(nights::RunFile::StackFits);
+            // The JPEG by nights stackJpg (a RAWS run's in STACKED); the FITS named by the folder (nights runFile: an
+            // old-form folder has stack.fits).
+            it.jpg  = !it.running && nights::stackJpg(run, jpg, sizeof(jpg)) &&
+                      std::snprintf(full, sizeof(full), "/sd/%s", jpg) > 0 && exists(full);
+            it.fits = !it.running && it.raws && nights::runFile(nights::RunFile::StackFits, it.name, 0, file, sizeof(file)) &&
+                      std::snprintf(full, sizeof(full), "/sd/%s/%s", run, file) > 0 && exists(full);
         }
     }
 }
@@ -787,6 +809,7 @@ void images(const Work &w)
         Window win;
         win.reset(store, q.offset + q.limit);
         rank(c->dir, win, "OAFE/NIGHTS", true, nights::Group::Sessions);
+        win.sort();
         NightsPage &p = c->page;
         p.total       = win.total;
         p.offset      = q.offset;
@@ -884,8 +907,19 @@ void erase(const Work &w)
     bool dir = false;
     if (!exists(full, &dir))
         ok = true;  // gone already
-    else if (dir)  // a run folder (its stack files are in it; a dark run's master in OAFE/DARKS stays)
+    else if (dir)  // a run folder (a dark run's master in OAFE/DARKS stays), then a RAWS run's STACKED JPEG
+    {
         ok = sessionDirOk(w.path) && deleteFolder(w.path);
+        char jpg[kPathMax], jpgFull[kPathMax + 8];
+        nights::RunDir rd;
+        if (ok && nights::parseRunDir(w.path, rd) && rd.group == nights::Group::Sessions &&
+            nights::stackJpg(w.path, jpg, sizeof(jpg)) && std::snprintf(jpgFull, sizeof(jpgFull), "/sd/%s", jpg) > 0 &&
+            exists(jpgFull))
+        {
+            ok = removeFile(jpg);
+            blog::printf("files: delete %s: %s\n", jpg, ok ? "done" : "FAILED");
+        }
+    }
     else
     {
         ok = removeFile(w.path);
@@ -1127,10 +1161,11 @@ esp_err_t getList(httpd_req_t *req)
 //   GET /api/images?night=2026-12-05&group=sessions|shots|darkruns[&offset=5&limit=5]
 //     -> {"night":"2026-12-05","group":"sessions","total":7,"offset":5,"items":[RUN...]}
 //   GET /api/images?group=darks[&offset=0&limit=6] -> {"group":"darks","total":4,"offset":0,"items":[DARK...]}
-//   RUN  {"name":"213000_M42_20s_x2_n20","date":"20261205-213000","target":"M42","exp":20,"gain":2,"count":20,
-//         "stack":true,"fits":true,"running":false}: OAFE/NIGHTS/<night>/<SESSIONS|DARKRUNS>/<name>/ (stack.jpg,
-//         stack.fits, session.txt, frames: GET /api/files?dir=<that folder> when the page opens it; "running": its
-//         session writes, nothing read)
+//   RUN  {"name":"M42_20s_x2_n20_20261205213000","date":"20261205-213000","target":"M42","exp":20,"gain":2,"count":20,
+//         "stack":true,"fits":true,"raws":true,"running":false}: sessions are one item per name, the folder
+//         OAFE/NIGHTS/<night>/RAWS/<name>/ ("raws") and its JPEG OAFE/NIGHTS/<night>/STACKED/<name>.jpg ("stack"),
+//         either may be missing; a dark run is DARKRUNS/<name>/ with its JPEG in it (<name>.fits, <name>.txt,
+//         frames: GET /api/files?dir=<that folder> when the page opens it; "running": its session writes, nothing read)
 //   SHOT {"name":"20261205213012_M42.jpg","date":"20261205-213012","size":123,"time":<fatTime>}: .../<night>/SHOTS/<name>
 //         (shots.txt beside them)
 //   DARK {"name":"20s_x2.fits","size":123,"time":<fatTime>}: OAFE/DARKS/<name> (its .txt beside it)

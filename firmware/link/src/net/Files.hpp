@@ -9,7 +9,7 @@
 // download's next block is read (sd::post) while the current one is sent in cfg::kFileSendSlice slices.
 // - GET /api/cam/file?path=<core/Files fileOk> -> the file at full size, chunked, always as a download
 //   (Content-Disposition: attachment); 400 path, 404 gone, 409 writing (the folder is being written: a session's own
-//   run folder while it exposes or stacks, OAFE/DARKS while it stacks, a night's SHOTS during a capture, FIRMWARE and
+//   run folder and STACKED JPEG while it exposes or stacks, OAFE/DARKS while it stacks, a night's SHOTS during a capture, FIRMWARE and
 //   BACKUP during a controller update, anything during a format), 503 nocard | busy | lowmem.
 // - GET /api/files?dir=<core/Files dirOk>[&after=<name>][&n=1..50] -> core/Files listJson: one page, names largest
 //   first; the next page starts after the last name. Same refusals.
@@ -19,7 +19,7 @@
 // - GET /api/files (no dir) -> {"busy":bool,"deleting":bool,"last":"ok"|"failed"|""}: the worker's state, from the
 //   httpd task without touching the card; "last" is the result of the last delete ("" while one runs).
 // - POST /api/files {"delete":"<file, or a run folder>"} or {"session":"<run folder>"} (its frames, stack files and
-//   session.txt; a dark run's master in OAFE/DARKS stays) -> 202 {"ok":true}, done in the background, a file per SD job
+//   text, then a RAWS run's STACKED JPEG; a dark run's master in OAFE/DARKS stays) -> 202 {"ok":true}, done in the background, a file per SD job
 //   (a 999-frame folder takes a while; the routes answer 503 busy until it is done); 400 path, 403 origin, 409 writing,
 //   503 nocard | busy (only when nothing else runs).
 // - GET /api/objects?q=<text>&limit=<n> (q %-encoded as encodeURIComponent does; '+' is a plus) -> core/Objects Scan
