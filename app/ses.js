@@ -4,7 +4,7 @@
 // locks the exposure) or Advanced (any exposure, frames, gain, target). Before a preset without a dark the dark box
 // offers to make it; after Auto or Advanced the Link's darkAdvice offers it. The last choice is kept per phone.
 import { t, errText, getLang } from "./text.js";
-import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget } from "./ui.js";
+import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget, runAuto } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf } from "./cam.js";
 import { commonName } from "./catalog.js";
@@ -97,7 +97,7 @@ function renderStack() {
   stackKey = key;
   const tgt = runTarget(ses.id); // NT (no target) reads back as ""
   const name = S.goto && S.goto.id && S.goto.id === tgt ? S.goto.label : commonName(tgt, getLang()) || tgt || t("fsNoTarget");
-  $("lsState").replaceChildren(el("b", null, name), " · " + t(ses.mode === "auto" ? "stLineAuto" : "stLine", ses.exp, ses.gain, ses.done), el("br"),
+  $("lsState").replaceChildren(el("b", null, name), " · " + t(runAuto(ses.id) ? "stLineAuto" : "stLine", ses.exp, ses.gain, ses.done), el("br"),
     el("span", { class: "path" }, "/" + dir + "/"));
   if (ses.stack) $("sesImg").src = "/api/cam/file?path=" + encodeURIComponent(ses.stack) + "&t=" + Date.now();
   else $("sesImg").removeAttribute("src");
@@ -227,6 +227,7 @@ async function startSession(body) {
 
 $("sesStart").onclick = async () => {
   const c = choice(), time = utcNow();
+  if ((c.target || "").toUpperCase() === "NT") return void ($("sesMsg").textContent = t("sesTargetNt")); // whatever the target came from
   const base = { count: c.count, time, ...(c.target ? { target: c.target } : {}) };
   darkNote = "";
   if (c.kind === "auto") return void ((await startSession({ auto: true, gain: c.gain, ...base })) && keepLater({ advice: true }));
