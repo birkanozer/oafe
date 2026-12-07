@@ -25,21 +25,6 @@ int camFramesizeIndex(const char *name)
     return -1;
 }
 
-int camCaptureQuality(int quality, int attempt)
-{
-    if (attempt < 0 || attempt >= kCamCaptureTries)
-        return -1;
-    int q = quality;
-    for (int i = 0; i < attempt; ++i)
-    {
-        if (q >= kCamQualityMax)
-            return -1;  // nothing coarser left
-        const int next = q * 2 > q + 8 ? q * 2 : q + 8;
-        q              = next < kCamQualityMax ? next : kCamQualityMax;
-    }
-    return q;
-}
-
 namespace
 {
 const char *b(bool v)
@@ -96,7 +81,7 @@ bool camStatusJson(const CamStatus &s, uint16_t streamPort, char *out, size_t ca
     o.add(",\"streamPort\":%u", static_cast<unsigned>(streamPort));
     if (s.state == CamState::Ready)
         o.add(",\"viewer\":%s,\"fps\":%u", b(s.viewer), static_cast<unsigned>(s.fps));
-    o.add(",\"capture\":\"%s\",\"file\":\"%s\"}", captureStateName(s.capture), s.file ? s.file : "");
+    o.add("%s", "}");
     return o.ok();
 }
 

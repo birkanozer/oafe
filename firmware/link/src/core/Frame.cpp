@@ -330,23 +330,20 @@ FrameRequest parseFramePost(const char *body, size_t n)
 {
     FrameRequest r{};
     const FrameRequest bad{};
-    bool start = false, stop = false, keep = false, save = false, centre = false, lease = false;
-    bool hStart, hStop, hKeep, hSave, hNudge, hCentre, hMark, hExp, hGain, hTime, hRa, hDec, hLease, hTarget;
+    bool start = false, stop = false, keep = false, centre = false, lease = false;
+    bool hStart, hStop, hKeep, hNudge, hCentre, hMark, hExp, hGain, hTime, hRa, hDec, hLease;
     double exp = 0, ra = 0, dec = 0;
     long gain  = 0;
     char nudge[8] = "", mark[8] = "";
     if (n == 0 || body[0] != '{' || !jsonFlatBool(body, n, "start", start, hStart) ||
         !jsonFlatBool(body, n, "stop", stop, hStop) || !jsonFlatBool(body, n, "keep", keep, hKeep) ||
-        !jsonFlatBool(body, n, "save", save, hSave) || !jsonFlatString(body, n, "nudge", nudge, sizeof(nudge), hNudge) ||
+        !jsonFlatString(body, n, "nudge", nudge, sizeof(nudge), hNudge) ||
         !jsonFlatBool(body, n, "centre", centre, hCentre) || !jsonFlatString(body, n, "mark", mark, sizeof(mark), hMark) ||
         !jsonFlatDecimal(body, n, "exp", exp, hExp) || !jsonFlatInt(body, n, "gain", gain, hGain) ||
         !jsonFlatString(body, n, "time", r.time, sizeof(r.time), hTime) || !jsonFlatDecimal(body, n, "ra", ra, hRa) ||
-        !jsonFlatDecimal(body, n, "dec", dec, hDec) || !jsonFlatBool(body, n, "lease", lease, hLease) ||
-        !jsonFlatString(body, n, "target", r.target, sizeof(r.target), hTarget))
+        !jsonFlatDecimal(body, n, "dec", dec, hDec) || !jsonFlatBool(body, n, "lease", lease, hLease))
         return bad;
-    if (hTarget && (!hSave || !nights::targetOk(r.target)))  // only Save names a shot
-        return bad;
-    const int ops = hStart + hStop + hSave + hNudge + hCentre + hMark + (hKeep && !hStart);
+    const int ops = hStart + hStop + hNudge + hCentre + hMark + (hKeep && !hStart);
     if (ops != 1)
         return bad;
     if (hRa != hDec || (hRa && (ra < 0 || ra >= 360 || dec < -90 || dec > 90)))
@@ -377,13 +374,6 @@ FrameRequest parseFramePost(const char *body, size_t n)
         r.op      = hStop ? FrameOp::Stop : FrameOp::Keep;
         r.hasKeep = hKeep;
         r.keep    = keep;
-        return r;
-    }
-    if (hSave)
-    {
-        if (!save || hRa || hLease)
-            return bad;
-        r.op = FrameOp::Save;
         return r;
     }
     if (hNudge)
@@ -472,8 +462,7 @@ bool frameStatusJson(const FrameStatus &s, char *out, size_t cap)
     if (c.hasOff)
         put(",\"off\":%.2f,\"pa\":%.1f,\"rot\":%.1f", c.off, c.pa, c.rot);
     put("%s", "}");
-    put(",\"nudge\":{\"error\":\"%s\"}", s.nudgeError ? s.nudgeError : "");
-    put(",\"shot\":{\"state\":\"%s\",\"file\":\"%s\"}}", s.shotState ? s.shotState : "idle", s.shotFile ? s.shotFile : "");
+    put(",\"nudge\":{\"error\":\"%s\"}}", s.nudgeError ? s.nudgeError : "");
     return ok;
 }
 }  // namespace bridge

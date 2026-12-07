@@ -919,6 +919,34 @@ TEST(SessionModeTest, PresetAutoAndCustomBodies)
     EXPECT_EQ(zero.mode, SessionMode::Custom);  // darkStart, the guide loop, every SessionStart{}
 }
 
+// A single shot is a session of one frame in any mode: the same body with count 1, the name "..._n1_<ts>", the dark
+// advice of a whole run.
+TEST(SessionModeTest, SingleShotIsAOneFrameSession)
+{
+    SessionStart s{};
+    bool stack = false;
+    ASSERT_EQ(post(R"({"preset":true,"exp":20,"gain":2,"count":1,"target":"M42","time":"20261205T213000Z"})", s, stack),
+              SessionPost::Start);
+    EXPECT_EQ(s.mode, SessionMode::Preset);
+    EXPECT_EQ(s.count, 1);
+    EXPECT_EQ(id(s), "M42_20s_x2_n1_20261205213000");
+    char dir[96];
+    ASSERT_TRUE(sessionDir(s, 0, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n1_20261205213000");
+    ASSERT_EQ(post(R"({"auto":true,"gain":1,"count":1,"time":"20261205T213000Z"})", s, stack), SessionPost::Start);
+    EXPECT_EQ(s.count, 1);
+    EXPECT_EQ(id(s), "<fail>");  // no name before the Auto lock
+    ASSERT_TRUE(sessionAutoLock(s, kAutoProbeExp, kAutoTargetAdu));
+    EXPECT_EQ(id(s), "NT_auto5s_x1_n1_20261205213000");
+    ASSERT_EQ(post(R"({"exp":0.5,"count":1,"gain":4})", s, stack), SessionPost::Start);
+    EXPECT_EQ(id(s, 7), "NT_0.5s_x4_n1_S0007");  // no clock: the S number, as any session
+    // Done with its one frame stacked: the dark advice as for any whole run; a stop before the frame: none.
+    EXPECT_TRUE(sessionDarkAdvice(SessionMode::Auto, false, false, SessionState::Done, 1, 1, 1, false));
+    EXPECT_FALSE(sessionDarkAdvice(SessionMode::Auto, false, false, SessionState::Failed, 1, 0, 0, false));
+    for (const char *b : {R"({"preset":true,"exp":20,"gain":2,"count":2})", R"({"auto":true,"gain":1,"count":0})"})
+        EXPECT_EQ(post(b, s, stack), SessionPost::BadRequest) << b;
+}
+
 TEST(SessionModeTest, RefusesMalformedAndMixedModes)
 {
     SessionStart s{};
@@ -930,7 +958,7 @@ TEST(SessionModeTest, RefusesMalformedAndMixedModes)
              R"({"auto":true,"gain":3,"count":10})",                        // Auto gain x1, x2 or x4
              R"({"auto":true,"gain":0,"count":10})",
              R"({"auto":true,"gain":8,"count":10})",
-             R"({"auto":true,"gain":1,"count":15})",                        // shots 10 or 20
+             R"({"auto":true,"gain":1,"count":15})",                        // shots 1, 10 or 20
              R"({"auto":true,"count":10})",                                 // the gain is the user's pick
              R"({"auto":true,"gain":1})",
              R"({"auto":false,"gain":1,"count":10})",                       // a flag is true or absent

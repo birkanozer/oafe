@@ -10,7 +10,7 @@
 // - The Frame loop is the guide loop job of hw/Session (session::startLoop with `frame`): short RAW exposures in the
 //   camera task, each binned 4x4 (639x480), stretched (core/Stack's automatic stretch) and encoded as a grey JPEG into
 //   one of two PSRAM buffers (kFrameJpegCap each, only while the loop runs; latest wins, a frame is skipped while the
-//   page still reads the other buffer). It owns the camera like the guide loop: sessions, captures, autofocus, solves,
+//   page still reads the other buffer). It owns the camera like the guide loop: sessions, autofocus, solves,
 //   dark frames and the Live view wait; a Live view request (a :81 stream request refused while the loop holds the camera
 //   stamps cam::liveHeld) ends it ("live"; the page's next try gets the stream); at the finder it replaces
 //   automatic guiding's own loop (the guider guides from its frames) and, when it ends, automatic guiding starts its loop
@@ -33,11 +33,9 @@
 // JPEG did not fit cfg::kFrameJpegCap.
 // POST /api/cam/frame core/Frame parseFramePost:
 //   {"start":true[,"exp","gain","keep"]} -> 202 {"ok":true,"run":n} (a running loop takes the values the body names); 409 busy (a
-//     session, its stack, dark frames, a solve, autofocus, a capture or a calibration), 409 live (a Live viewer holds the
+//     session, its stack, dark frames, a solve, autofocus or a calibration), 409 live (a Live viewer holds the
 //     camera), 503 nocam, 503 lowmem;
 //   {"stop":true} -> 200; {"keep":bool} -> 200;
-//   {"save":true[,"time"]} -> 202 {"ok":true,"file":"OAFE/NIGHTS/<night>/SHOTS/<head>_SHOT.fits"} (the next frame, full
-//     sensor FITS; GET "shot" busy -> saved | failed); 409 noloop, 409 busy (a capture runs), 409 full, 503 nocard;
 //   {"nudge":"ra+|ra-|dec+|dec-"} -> 202 (core frameNudgeCmd; the result in "nudge"); 409 rate (within cfg::kNudgeMinMs),
 //     409 busy (a solve or Centre runs, a plane track);
 //   {"centre":true[,"ra","dec"][,"time"][,"lease":true]} -> 202 {"ok":true[,"run":m]}; the refusals of POST
@@ -54,7 +52,6 @@ void close(const char *error);         // the loop ended (nullptr: asked to); fr
 bool keepGoing();                      // the loop keeps exposing
 void setup(double &exp, int &gain);    // the exposure and gain asked now
 void preview(const uint16_t *bin);     // one binned frame (639x480): levels, JPEG
-bool takeSave();                       // a Save image waits for this frame (its card name is reserved)
 
 // Any task:
 bool running();  // the Frame loop is asked for or runs

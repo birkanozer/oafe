@@ -15,7 +15,7 @@ constexpr size_t kPathMax        = 32 + kNameMax + 1 + kNameMax;  // "OAFE/NIGHT
 constexpr int kPageMax           = 50;  // GET /api/files n=
 constexpr int kPageDefault       = 20;
 
-// The folders the phone sees: OAFE/NIGHTS, OAFE/NIGHTS/<night>, its SHOTS, STACKED, RAWS and DARKRUNS, one level of
+// The folders the phone sees: OAFE/NIGHTS, OAFE/NIGHTS/<night>, its STACKED, RAWS and DARKRUNS, one level of
 // run folders below RAWS and DARKRUNS, OAFE/DARKS, OAFE/BACKUP, OAFE/FIRMWARE. Nothing else on the card (catalog, boot
 // check, an older layout's folders kept with Use anyway) is reachable.
 bool nameOk(const char *s, size_t n);
@@ -39,7 +39,6 @@ struct Writers
     const char *runDir;    // the imaging session (exposing) or the stack (stacking) running: its folder, else ""
     bool exposing;         // frames go to runDir
     bool stacking;         // reads runDir, writes its stack files there (a dark's master to OAFE/DARKS)
-    const char *shotsDir;  // a capture writes into this SHOTS folder, else "" (or nullptr)
     bool firmware;         // a controller update: OAFE/FIRMWARE, OAFE/BACKUP
     bool formatting;       // the whole card
     const char *darkFile = nullptr;  // "OAFE/DARKS/<exp>s_x<gain>.fits": the master the exposing session's stack will read
@@ -105,8 +104,7 @@ struct Window
     void add(uint32_t key, const char *name, bool dir, uint32_t size, uint32_t time);
     void sort();  // after the last add: e[0..n) in list order
 };
-// Whether a folder entry is an item of group `g` and its list key: Sessions (RAWS)/DarkRuns run folders, Shots .jpg/.fits
-// files, Stacked .jpg files keyed by the name without ".jpg" (core/Nights orderKey: newest first), Darks .fits masters
+// Whether a folder entry is an item of group `g` and its list key: Sessions (RAWS)/DarkRuns run folders, Stacked .jpg files keyed by the name without ".jpg" (core/Nights orderKey: newest first), Darks .fits masters
 // (shortest exposure first, then the lowest gain; others last).
 bool listItem(nights::Group g, const char *name, bool dir, uint32_t &key);
 
@@ -114,7 +112,7 @@ bool listItem(nights::Group g, const char *name, bool dir, uint32_t &key);
 // %-encoded.
 //   (none) | offset=&limit=&per=        the nights page: nights newest first (NODATE on top), `limit` nights from
 //                                        `offset` (default 3, 1..5), each with its first `per` items per group (5, 1..10)
-//   night=<night>&group=sessions|shots|darkruns[&offset=][&limit=]   more of one group of one night (5, 1..20)
+//   night=<night>&group=sessions|darkruns[&offset=][&limit=]   more of one group of one night (5, 1..20)
 //   group=darks[&offset=][&limit=]       the master darks (6, 1..20)
 // offset + limit stays within kWindowMax.
 constexpr int kNightsDefault = 3;
@@ -137,7 +135,7 @@ bool imagesQuery(const char *query, ImagesQuery &q);  // false: 400
 
 // One item of a group page. Sessions: one per base, a RAWS folder and its STACKED JPEG together (either may be missing);
 // runs: the stack JPEG / FITS (nights stackJpg, runFile: stats, no folder walk), running (its session or stack writes:
-// nothing read); Shots and darks: size and fatTime.
+// nothing read); darks: size and fatTime.
 struct Item
 {
     char name[kNameMax + 1];
@@ -164,17 +162,16 @@ struct NightsPage
     struct Night
     {
         char night[nights::kNightMax];
-        GroupPage sessions, shots, darkRuns;
+        GroupPage sessions, darkRuns;
     } nights[kNightsMax];
 };
 // {"total":12,"offset":0,"nights":[{"night":"2026-12-05","sessions":{"total":7,"items":[RUN,...]},
-//   "shots":{"total":3,"items":[SHOT,...]},"darkruns":{"total":1,"items":[RUN,...]}},...]}
+//   "darkruns":{"total":1,"items":[RUN,...]}},...]}
 // RUN  {"name":"M42_20s_x2_n20_20261205213000","date":"20261205-213000","target":"M42","exp":20,["auto":true,]"gain":2,"count":20,
 //       "stack":true,"fits":true,"raws":true,"txt":true,"running":false}   (sessions: the folder
 //       OAFE/NIGHTS/<night>/RAWS/<name> when raws, the JPEG OAFE/NIGHTS/<night>/STACKED/<name>.jpg when stack; dark
 //       runs: DARKRUNS/<name>, the JPEG in it; txt: <name>.txt (old form session.txt) is in the folder; its frames:
 //       list the folder)
-// SHOT {"name":"20261205213012_M42.jpg","date":"20261205-213012","size":123,"time":1796506212}
 // DARK {"name":"20s_x2.fits","size":123,"time":1796506212}                     (OAFE/DARKS/<name>; .txt beside it)
 // date: the UTC start ("" for NODATE or a name that is not ours), exp/gain/count 0 when the name is not ours.
 constexpr size_t kImagesOutMax = 40 * 1024;

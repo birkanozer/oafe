@@ -255,7 +255,7 @@ void finish(Go g)
 
 // ponytail: kAfSettleMs, kAfDropFrames and kAfBacklash are guesses, not bench numbers; one frame per sample (no
 // averaging), so seeing shows as HFD noise the fit has to absorb. A sweep starting within kAfBacklash of 0 cannot back
-// off below its first sample. A capture or a frame size change from the phone mid-run ends it as "frame" (or worse, one
+// off below its first sample. A frame size change from the phone mid-run ends it as "frame" (or worse, one
 // odd sample). Upgrade path: average 2-3 frames per sample, measure the drop count from frame timestamps.
 void sweep()
 {

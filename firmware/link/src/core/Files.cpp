@@ -11,7 +11,7 @@ namespace bridge::files
 namespace
 {
 const char *const kRoots[]  = {"OAFE/NIGHTS", "OAFE/DARKS", "OAFE/BACKUP", "OAFE/FIRMWARE"};
-const char *const kGroups[] = {"SHOTS", "RAWS", "STACKED", "DARKRUNS"};  // the folders of a night
+const char *const kGroups[] = {"RAWS", "STACKED", "DARKRUNS"};  // the folders of a night
 
 char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 
@@ -88,7 +88,7 @@ bool dirOk(const char *dir)
 {
     if (dir == nullptr)
         return false;
-    if (isOneOf(dir, std::strlen(dir), kRoots, 4))
+    if (isOneOf(dir, std::strlen(dir), kRoots, sizeof(kRoots) / sizeof(kRoots[0])))
         return true;
     static const char kTop[] = "OAFE/NIGHTS/";
     if (std::strncmp(dir, kTop, sizeof(kTop) - 1) != 0)
@@ -101,7 +101,7 @@ bool dirOk(const char *dir)
     if (!nights::nightOk(night, static_cast<size_t>(slash - night)))
         return false;
     if (!std::strchr(group, '/'))
-        return isOneOf(group, std::strlen(group), kGroups, 4);
+        return isOneOf(group, std::strlen(group), kGroups, sizeof(kGroups) / sizeof(kGroups[0]));
     return sessionDirOk(dir);
 }
 
@@ -172,8 +172,6 @@ bool isFits(const char *name) { return lowerEndsWith(name, ".fits"); }
 bool beingWritten(const char *path, const Writers &w)
 {
     if (w.formatting)
-        return true;
-    if (w.shotsDir && w.shotsDir[0] && startsDir(path, w.shotsDir))
         return true;
     if (w.firmware && (startsDir(path, "OAFE/FIRMWARE") || startsDir(path, "OAFE/BACKUP")))
         return true;
@@ -324,11 +322,6 @@ bool listItem(nights::Group g, const char *name, bool dir, uint32_t &key)
             return false;
         key = nights::orderKey(name);
         return true;
-    case nights::Group::Shots:
-        if (dir || !(lowerEndsWith(name, ".jpg") || isFits(name)))
-            return false;
-        key = nights::orderKey(name);
-        return true;
     case nights::Group::Darks:
         if (dir || !isFits(name))
             return false;
@@ -440,8 +433,6 @@ bool imagesQuery(const char *query, ImagesQuery &q)
         q.group = nights::Group::Darks;
     else if (std::strcmp(g, "sessions") == 0)
         q.group = nights::Group::Sessions;
-    else if (std::strcmp(g, "shots") == 0)
-        q.group = nights::Group::Shots;
     else if (std::strcmp(g, "darkruns") == 0)
         q.group = nights::Group::DarkRuns;
     else
@@ -472,19 +463,10 @@ void runJson(Out &o, const char *night, const Item &it, bool comma)
           it.running ? "true" : "false");
 }
 
-void fileJson(Out &o, const char *night, const Item &it, bool comma)
+void fileJson(Out &o, const Item &it, bool comma)
 {
-    o.add("%s{\"name\":\"%s\",", comma ? "," : "", it.name);
-    if (night)
-    {
-        char head[nights::kHeadMax] = "", date[16];
-        const size_t hl = std::strcspn(it.name, "_.");
-        if (hl < sizeof(head))
-            std::memcpy(head, it.name, hl), head[hl] = '\0';
-        nights::runDate(night, head, date, sizeof(date));
-        o.add("\"date\":\"%s\",", date);
-    }
-    o.add("\"size\":%lu,\"time\":%lu}", static_cast<unsigned long>(it.size), static_cast<unsigned long>(it.time));
+    o.add("%s{\"name\":\"%s\",\"size\":%lu,\"time\":%lu}", comma ? "," : "", it.name,
+          static_cast<unsigned long>(it.size), static_cast<unsigned long>(it.time));
 }
 
 void itemsJson(Out &o, nights::Group g, const char *night, const GroupPage &p)
@@ -495,7 +477,7 @@ void itemsJson(Out &o, nights::Group g, const char *night, const GroupPage &p)
         if (g == nights::Group::Sessions || g == nights::Group::DarkRuns)
             runJson(o, night, p.items[i], i > 0);
         else
-            fileJson(o, g == nights::Group::Darks ? nullptr : night, p.items[i], i > 0);
+            fileJson(o, p.items[i], i > 0);
     }
     o.add("]");
 }
@@ -504,7 +486,6 @@ const char *groupKey(nights::Group g)
 {
     switch (g)
     {
-    case nights::Group::Shots: return "shots";
     case nights::Group::Sessions: return "sessions";
     case nights::Group::DarkRuns: return "darkruns";
     case nights::Group::Darks: return "darks";
@@ -526,8 +507,7 @@ bool nightsJson(const NightsPage &p, char *out, size_t cap)
         {
             nights::Group g;
             const GroupPage &page;
-        } groups[] = {{nights::Group::Sessions, nt.sessions}, {nights::Group::Shots, nt.shots},
-                      {nights::Group::DarkRuns, nt.darkRuns}};
+        } groups[] = {{nights::Group::Sessions, nt.sessions}, {nights::Group::DarkRuns, nt.darkRuns}};
         for (const auto &gr : groups)
         {
             o.add(",\"%s\":{\"total\":%d,", groupKey(gr.g), gr.page.total);

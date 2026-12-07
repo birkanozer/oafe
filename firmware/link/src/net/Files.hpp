@@ -9,7 +9,7 @@
 // download's next block is read (sd::post) while the current one is sent in cfg::kFileSendSlice slices.
 // - GET /api/cam/file?path=<core/Files fileOk> -> the file at full size, chunked, always as a download
 //   (Content-Disposition: attachment); 400 path, 404 gone, 409 writing (the folder is being written: a session's own
-//   run folder and STACKED JPEG while it exposes or stacks, OAFE/DARKS while it stacks, a night's SHOTS during a capture, FIRMWARE and
+//   run folder and STACKED JPEG while it exposes or stacks, OAFE/DARKS while it stacks, FIRMWARE and
 //   BACKUP during a controller update, anything during a format), 503 nocard | busy | lowmem.
 // - GET /api/files?dir=<core/Files dirOk>[&after=<name>][&n=1..50] -> core/Files listJson: one page, names largest
 //   first; the next page starts after the last name. Same refusals.
