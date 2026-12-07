@@ -1,0 +1,43 @@
+# Exact versions of the ESP-IDF build's Python environment (.pio-core/penv/.espidf-5.5.5), as the bench machine has them.
+# The platform installs it with loose specs (idf-component-manager~=2.5, esp-idf-kconfig~=3.13.0, ...); CI and the release
+# workflow set PIP_CONSTRAINT to this file so a fresh runner gets the same set. Refresh with
+# .pio-core/penv/.espidf-<version>/Scripts/python.exe -m pip freeze when the IDF version changes.
+annotated-types==0.8.0
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+click==8.5.1
+colorama==0.4.6
+cryptography==46.0.7
+esp-idf-kconfig==3.13.0
+esp-pylib==1.2.1
+idf-component-manager==2.5.3
+idna==3.21
+jsonref==1.1.0
+linkify-it-py==2.2.0
+markdown-it-py==4.3.0
+mdit-py-plugins==0.7.0
+mdurl==0.1.2
+pathvalidate==3.3.1
+platformdirs==4.14.9
+psutil==7.2.2
+pycparser==3.12
+pydantic==2.12.5
+pydantic-settings==2.16.4
+pydantic_core==2.41.5
+Pygments==2.21.0
+pyparsing==3.3.3
+python-dotenv==1.2.4
+requests==2.34.2
+requests-file==3.0.1
+requests-toolbelt==1.0.0
+rich==15.0.0
+rich-click==1.9.9
+ruamel.yaml==0.19.1
+textual==8.2.8
+tqdm==4.70.1
+truststore==0.10.5
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+urllib3==1.26.20
+windows-curses==2.4.2

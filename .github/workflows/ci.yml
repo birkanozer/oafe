@@ -39,13 +39,24 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: .pio-core
-          key: pio-${{ runner.os }}-${{ hashFiles('firmware/*/platformio.ini') }}
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/*/platformio.ini', 'firmware/link/idf-pip-constraints.txt') }}
 
       # Boards last: a first build of another board in firmware/drive wipes the robin_e3 image the leak scan reads.
+      # PIP_CONSTRAINT: the exact versions of the ESP-IDF build's Python environment (the platform asks for ranges).
       - name: Gate
         env:
           OAFE_GATE_SKIP_BOARDS: "1"
+          PIP_CONSTRAINT: ${{ github.workspace }}/firmware/link/idf-pip-constraints.txt
         run: bash tools/gate.sh
+
+      # The Link build must not re-solve its registry components: the committed lock is the release's.
+      - name: Component lock unchanged
+        run: |
+          if [ -n "$(git status --porcelain -- firmware/link/dependencies.lock)" ]; then
+            git diff -- firmware/link/dependencies.lock
+            echo "::error::the build rewrote firmware/link/dependencies.lock: build locally and commit the new lock"
+            exit 1
+          fi
 
       - name: Leak scan
         run: >-

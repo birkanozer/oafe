@@ -70,7 +70,9 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 
 - Native tests: put `../../.tools/mingw64/bin` on PATH first, then `pio test -e native` (`-Wall -Wextra -Werror`).
 - Build: `pio run -e esp32s3cam`. The whole gate is `bash tools/gate.sh` from the repo root. The env is Arduino as an
-  ESP-IDF component (`framework = arduino, espidf`, IDF 5.5.5, both frameworks pinned in `platform_packages`): IDF, lwIP
+  ESP-IDF component (`framework = arduino, espidf`, IDF 5.5.5, both frameworks and tool-cmake pinned in `platform_packages`, IDF's Python
+  env by `idf-pip-constraints.txt` (`PIP_CONSTRAINT` in both workflows); a release or CI build that rewrites
+  `dependencies.lock` fails): IDF, lwIP
   included, is compiled from source with `sdkconfig.defaults` (sdkconfig rule below), the project's `CMakeLists.txt`
   and `src/CMakeLists.txt`, esp32-camera from the component registry (`src/idf_component.yml`, every component pinned
   by the committed `dependencies.lock`; `managed_components/` is downloaded, git-ignored). A clean build takes 14-18 min
@@ -149,7 +151,8 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `espressif32@8.0.0`, the frameworks in `platform_packages`.
 - **sdkconfig rule.** `sdkconfig.defaults` is the one source of the IDF configuration (the prebuilt Arduino core's own
   dio_opi sdkconfig with only `CONFIG_LWIP_TCP_SND_BUF_DEFAULT` / `CONFIG_LWIP_TCP_WND_DEFAULT` raised from 5744 / 5760
-  to 23360). The build writes `sdkconfig.esp32s3cam` (git-ignored), and IDF keeps that file's values over the defaults,
+  to 23360, and `CONFIG_APP_REPRODUCIBLE_BUILD` on: no build time or paths; `CMakeLists.txt` sets the app description's
+  version from `OAFE_BRIDGE_VERSION`, never `git describe`). The build writes `sdkconfig.esp32s3cam` (git-ignored), and IDF keeps that file's values over the defaults,
   so `tools/sdkconfig_fresh.py` (pre-script) deletes it whenever the defaults are newer. Change options in
   `sdkconfig.defaults` only, never with menuconfig or in the generated file. `cfg::kFileSendSlice` must stay at or
   below the send buffer (a `static_assert` in `net/Files.cpp`).
