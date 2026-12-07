@@ -233,9 +233,14 @@ file. Slices and their order: `docs/architecture.md` §8.
 - Bench 2026-12-07 (link-perf): ping from a PC on the same home WiFi to the Link is 10 ms - 1.3 s (average 100-350 ms;
   2 ms to the router), worse with uptime and around sessions; not caused by scans (none while joined) and only partly by
   the camera. Suspects: esp32-camera's `cam_task` at the WiFi task's priority on core 0, flash/PSRAM bus contention
-  (`ESP_WIFI_IRAM_OPT` off in the prebuilt core), the router/repeater path. Compare on the Link's own access point.
+  (`ESP_WIFI_IRAM_OPT` off in the prebuilt core), the router/repeater path. On the Link's own access point (same build,
+  a session running) ping averaged 13 ms (max 69) and a stacked JPEG came at 89 KB/s against 24 KB/s on the home WiFi:
+  mostly the home WiFi path (channel 11, crowded). Left: why the station side is that slow; try the hotspot channel,
+  `WiFi.setSleep`/power save already off.
 - Bench 2026-12-07: with Own WiFi On the Link reports its access point up (`OAFE-Link`, 192.168.4.1) and a phone sees
-  it, but a Windows laptop (Intel WiFi) never listed it in its scans; not explained.
+  it, but a Windows laptop (Intel WiFi) did not list it in its scans for minutes. Later the same day it listed it and
+  joined with a saved profile once a scan showed it (`netsh wlan connect` before that fails: "network not available").
+  Probably Windows' scan cache; a wiki note for PC users may be enough.
 
 ## Debate
 

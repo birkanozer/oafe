@@ -20,7 +20,9 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
   one ~30 KB block of internal DMA memory, and after the first update check or a few downloads the largest one left
   was 17-21 KB. The Link now keeps that block aside from boot (the RAW DMA reserve) and lends it to the RAW camera, to
   update checks and downloads, and to a re-stack or the live view when they have no block of their own. The stack and
-  autofocus tasks run on PSRAM stacks (16 KB more internal RAM).
+  autofocus tasks run on PSRAM stacks (16 KB more internal RAM). When a closed connection still holds a scrap of that
+  block, the Link takes it back a few seconds later. Bench: Auto x4 failed with `lowmem` on 0.21.0-beta.3 after a night
+  of sessions and ran on the fixed build.
 - **Downloads and the page are no longer cut off on a weak link.** Every send gave up after a 1 s stall (a stacked
   photo stopped at 15 KB; the page itself came back truncated). Files, folder pages and Frame previews now allow 10 s
   per stall, and the page and its assets are sent by the file worker instead of the web server task (so a slow phone

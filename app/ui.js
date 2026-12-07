@@ -150,19 +150,28 @@ function pump() {
     q.shift()();
   }
 }
-const slot = (url, o) => new Promise((go) => {
-  if (isStop(o)) queues.urgent.unshift(go);
-  else (/[?&](run|centre)=/.test(url) ? queues.urgent : queues.normal).push(go);
+// A request that waited `ms` for its slot is dropped with a timeout error (a slow Link would otherwise pile up the
+// pollers' GETs and hold a Start or a setting behind them).
+const slot = (url, o, ms) => new Promise((go, fail) => {
+  const q = isStop(o) || /[?&](run|centre)=/.test(url) ? queues.urgent : queues.normal;
+  const t = setTimeout(() => {
+    const i = q.indexOf(start);
+    if (i >= 0) q.splice(i, 1);
+    fail(new DOMException("queued too long", "TimeoutError"));
+  }, ms);
+  const start = () => { clearTimeout(t); go(); };
+  if (isStop(o)) q.unshift(start);
+  else q.push(start);
   pump();
 });
 
-// Every request gets 8 s once it goes out (not while it waits; 20 s for an image, `img=1`: the timer also covers the
-// body the caller reads after the headers); a thrown error (timeout, link down) reaches the caller.
+// Every request waits at most 8 s for its slot and gets 8 s once it goes out (20 s for an image, `img=1`: the timer
+// also covers the body the caller reads after the headers); a thrown error (timeout, link down) reaches the caller.
 // The bridge checks Host against its live IPs, republished within ~50 ms of a WiFi change: a 403 right after joining a
 // hotspot is retried once.
 export async function fetchApi(url, opts) {
-  await slot(url, opts);
   const ms = /[?&]img=1/.test(url) ? 20000 : 8000;
+  await slot(url, opts, 8000);
   try {
     const r = await fetch(url, { ...opts, signal: timeoutSignal(ms) });
     if (r.status !== 403) return r;

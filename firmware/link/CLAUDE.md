@@ -165,7 +165,9 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `reserve*`, `heap reserve ...` lines): one block taken first in `setup()`, lent by `initRaw()` and taken back by
   `deinitRaw()` (`hw/Session`), lent for every outbound HTTPS session (`net/Update` `open()` to `~Req`) and to the live
   view setup (`hw/Cam`) and a re-stack's card buffer (`hw/Session` `stackRun`) only when no DMA block of their own is free (`mem::reserveIfShort`); the re-stack's refusal check counts it (`refusal(..., true)`). A new RAW init path or HTTPS client lends it too; a
-  check of free internal RAM before an HTTPS session counts `mem::reserved()`.
+  check of free internal RAM before an HTTPS session counts `mem::reserved()`. A take-back often fails right after an
+  HTTPS session (the closed connection's TCP state sits in the hole for a while): the loop retries it every
+  `kMemReserveRetryMs` (`mem::reserveRetry`, "heap reserve taken again").
 - **Photos at the sensor's best.** Every photo the Link keeps (session frames, captures, test frames left on the
   card) uses the sensor's largest frame and the most bits the board carries, by default in the code, never a setting:
   the frame size and quality in `/api/cam` are the live view's only. OV5640 here: the driver's 2560x1920 (2556 stored
