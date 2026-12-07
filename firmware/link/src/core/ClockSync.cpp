@@ -207,9 +207,9 @@ void ClockSync::retry(uint32_t nowMs)  // the same step again later (a date alre
 
 size_t SiteRead::next(bool driveUp, bool quiet, uint32_t nowMs, char *out, size_t cap)
 {
-    if (!set_ || !driveUp || cap < 5)
+    if (!set_ || !driveUp || !quiet || cap < 5)
         return 0;
-    if (!due_ && have_ && quiet && nowMs - readMs_ >= cfg::kSiteRecheckMs)
+    if (!due_ && have_ && nowMs - readMs_ >= cfg::kSiteRecheckMs)
         due_ = true;  // the LCD may have changed it
     if (!due_ || (waitSet_ && static_cast<int32_t>(nowMs - retryMs_) < 0))
         return 0;

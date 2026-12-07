@@ -96,6 +96,26 @@ TEST(NightsTest, NightSwitchesAtTenLocalSolarTime)
     EXPECT_EQ(nightOf(utc("20261206T010000Z"), 135, true), daysFromCivil(2026, 12, 6));
 }
 
+// A known site across a month end, a year end and a leap day (stampOf and nightOf agree).
+TEST(NightsTest, LocalNightAcrossCalendarEdges)
+{
+    // 135 E switches at 01:00 UTC: the small hours of the 1st belong to the last evening of the month before.
+    EXPECT_EQ(nightAt("20261201T005959Z", at(135)), "2026-11-30");
+    EXPECT_EQ(nightAt("20261201T010000Z", at(135)), "2026-12-01");
+    EXPECT_EQ(nightAt("20270101T005959Z", at(135)), "2026-12-31");  // year end
+    EXPECT_EQ(nightAt("20270101T010000Z", at(135)), "2027-01-01");
+    EXPECT_EQ(nightAt("20240301T005959Z", at(135)), "2024-02-29");  // leap day
+    EXPECT_EQ(nightAt("20240229T010000Z", at(135)), "2024-02-29");
+    EXPECT_EQ(nightAt("20230301T005959Z", at(135)), "2023-02-28");  // no leap day
+    // 105 W switches at 17:00 UTC: an evening's 23:00 local on the 31st (06:00 UTC on the 1st) stays on the 31st.
+    EXPECT_EQ(nightAt("20270101T060000Z", at(-105)), "2026-12-31");
+    EXPECT_EQ(nightAt("20270101T170000Z", at(-105)), "2027-01-01");
+    EXPECT_EQ(nightAt("20240301T165959Z", at(-105)), "2024-02-29");
+    EXPECT_EQ(nightAt("20241231T165959Z", at(-105)), "2024-12-30");
+    EXPECT_EQ(nightOf(utc("20240301T005959Z"), 135, true), daysFromCivil(2024, 2, 29));
+    EXPECT_EQ(nightOf(utc("20270101T060000Z"), -105, true), daysFromCivil(2026, 12, 31));
+}
+
 // night_noon_utc: the night's local solar noon in UTC.
 TEST(NightsTest, NightNoonUtc)
 {

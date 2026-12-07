@@ -71,8 +71,8 @@ class SiteRead
 {
   public:
     // ":Gg#" in out (its length) when due, else 0. Nothing while the Drive's site is not set. driveUp: an :XU# was
-    // answered and none lost since. quiet: no client command, motion, session or download (main.cpp `idle`): only then
-    // the read every cfg::kSiteRecheckMs (an LCD longitude edit changes nothing in :XU#).
+    // answered and none lost since. quiet: no client command, motion, session or download (main.cpp `idle`): every read
+    // waits for it (the first, the retries, the one every cfg::kSiteRecheckMs: an LCD edit changes nothing in :XU#).
     size_t next(bool driveUp, bool quiet, uint32_t nowMs, char *out, size_t cap);
     void reply(const char *p, size_t n, uint32_t nowMs);  // the reply to that command
     void noReply(uint32_t nowMs);                         // it got none
