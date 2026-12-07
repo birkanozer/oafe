@@ -1,6 +1,6 @@
 // Images: what the camera saved on the Link's SD card, by night (GET /api/images, paged: three nights a page, newest
-// first, five items a group, six master darks a page): sessions (Stack JPEG, Stack FITS, session.txt, Frames, Delete),
-// shots and dark runs; master darks one line each. Nothing loads by itself: no thumbnails, a picture only when tapped
+// first, five items a group, six master darks a page): sessions (a night's STACKED JPEG and its RAWS folder as one item:
+// Stack JPEG, Stack FITS, session.txt, Frames, Delete), shots and dark runs; master darks one line each. Nothing loads by itself: no thumbnails, a picture only when tapped
 // (JPEG as is, FITS drawn on a canvas, full size), downloads at full size (GET /api/cam/file, always a download),
 // deletes after a confirm (POST /api/files). The Link does one card job at a time (one more may wait). Settings › SD card
 // keeps a plain browser of the BACKUP and FIRMWARE folders with the same rows.
@@ -186,7 +186,7 @@ $("fsUp").onclick = () => openDir(cwd.slice(0, cwd.lastIndexOf("/")));
 
 
 // ---- Images: nights ----
-const GROUPS = [["sessions", "SESSIONS", "imSessions"], ["shots", "SHOTS", "imShots"], ["darkruns", "DARKRUNS", "imDarkRuns"]];
+const GROUPS = [["sessions", "RAWS", "imSessions"], ["shots", "SHOTS", "imShots"], ["darkruns", "DARKRUNS", "imDarkRuns"]];
 let nightsOff = 0, nightsSeq = 0, darksOff = 0, darksSeq = 0;
 // The Link's night rule (core/Nights nightOf): from 10:00 local solar time at the Drive's site once it is set since the
 // Drive's boot (:XU), else noon UTC.
@@ -200,24 +200,29 @@ const link = (path, label) => el("a", { class: "hbtn", href: fileUrl(path), down
 const btn = (label, onclick, cls) => el("button", { type: "button", class: cls || null, onclick }, label);
 const shown = () => S.page === "images";
 
-// A session or a dark run: its stack, session.txt, its frames (listed when Frames is tapped) and Delete.
+// A session or a dark run: its stack, session.txt, its frames (listed when Frames is tapped) and Delete. A session is
+// one item for its RAWS folder (frames, stack FITS, text) and its STACKED JPEG; either may be missing ("raws":false: an
+// old shot's JPEG alone). A dark run keeps its JPEG in its folder.
 function runRow(g, dir, it, msg, reload) {
   // The Link says "target":"" for NT (no target) and "auto":true for an Auto session; a dark run's name carries DARK.
   const path = dir + "/" + it.name, tgt = g === "darkruns" ? "" : it.target || "", name = g === "darkruns" ? t("imDarkRun") : nameOf(tgt) || tgt || t("fsNoTarget");
+  const jpg = g === "sessions" ? dir.replace(/\/RAWS$/, "/STACKED/") + it.name + ".jpg" : path + "/" + runFile(it.name, "jpg"), raws = it.raws !== false;
   const meta = [name !== tgt ? tgt : "", it.exp ? t(it.auto ? "sesAutoExp" : "sesPresetOpt", it.exp, it.gain) : "", it.count ? t("imFrames", it.count) : "",
     it.running ? t("fsRunning") : ""].filter(Boolean).join(" · ");
   const frames = el("ul", { class: "list", hidden: true }), more = el("button", { type: "button", hidden: true }, t("fsMore"));
   const fmsg = el("p", { class: "msg", role: "status" });
   let list = null;
   const acts = el("div", { class: "acts" });
-  if (it.stack) acts.append(btn(t("sesStackJpg"), () => openView(path + "/" + runFile(it.name, "jpg"))));
+  if (it.stack) acts.append(btn(t("sesStackJpg"), () => openView(jpg)));
   if (it.fits) acts.append(link(path + "/" + runFile(it.name, "fits"), t("sesStackFits")));
-  acts.append(link(path + "/" + runFile(it.name, "txt"), "session.txt"), btn(t("fsFramesL"), () => {
+  if (raws) acts.append(link(path + "/" + runFile(it.name, "txt"), "session.txt"), btn(t("fsFramesL"), () => {
     frames.hidden = !frames.hidden;
     if (!frames.hidden && !list) (list = pager(frames, more, fmsg, { canDelete: false }))(path);
     if (frames.hidden) more.hidden = true;
   }));
-  if (!it.running) acts.append(btn(t("fsDelete"), () => del(path, t("fsDelSession", it.name, it.count), msg, reload, shown), "danger"));
+  // The folder goes with its STACKED JPEG (the Link deletes both); a JPEG alone as a file.
+  if (!it.running) acts.append(btn(t("fsDelete"), () => (raws ? del(path, t("fsDelSession", it.name, it.count), msg, reload, shown)
+    : del(jpg, t("fsDelFile", it.name + ".jpg"), msg, reload, shown)), "danger"));
   return el("li", { class: "frow" }, el("div", { class: "name" }, [hhmm(it.date), name].filter(Boolean).join(" "), el("span", { class: "meta" }, meta)),
     acts, el("div", { class: "sub" }, frames, more, fmsg));
 }
