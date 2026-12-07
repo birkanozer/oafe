@@ -24,7 +24,10 @@ Order: task 1 first. Tasks 2-6 run one after another (they share `core/Session`,
    - First check that the pinned platform (`espressif32@8.0.0`, with the bootloader patch script) can take a custom
      sdkconfig at all, and what it costs (build setup, CI `tools/build_release.sh`, RAM).
    - A separate bench env first, never the release env until the numbers justify it; then ask the user.
-4. Acceptance: the 875 KB JPEG at least 3x faster than the 89 KB/s baseline (bench-wifi); STOP latency and the
+   - Result: jpg 392 KB/s, ceiling ~800 KB/s; the user adopted it (2026-12-07).
+4. 1d (Opus): the lwIP build becomes the release env `esp32s3cam` (same asset names), components pinned, 16 KB
+   slices, release path checked; the main loop bench-boots its bootloader over USB.
+5. Acceptance: the 875 KB JPEG at least 3x faster than the 89 KB/s baseline (bench-wifi); STOP latency and the
    WebSocket unchanged (`wsburst`, a STOP during a download).
 
 ## 2. Base names (Sonnet)

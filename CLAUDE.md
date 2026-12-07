@@ -215,3 +215,6 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   self-signed (warnings, no app install without a hand-installed CA on every phone); a trusted one needs a public
   domain and renewals; each TLS session costs ~40 KB of internal RAM and a 1-2 s handshake. "Add to Home Screen" (an
   icon; full screen on iOS) covers most of it. Revisit only if a PWA-only browser feature becomes necessary.
+- 2026-12-07 The Link is built with `framework = arduino, espidf` and its own lwIP settings (`TCP_SND_BUF`/`TCP_WND`
+  23360, the prebuilt core's sdkconfig otherwise), component versions pinned: file downloads went from ~90-250 to
+  ~390 KB/s (sends sliced to 16 KB, the next card block read while sending). Release builds take ~11 min longer.
