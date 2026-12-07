@@ -150,6 +150,10 @@ TEST(SdApiTest, CapturePaths)
     EXPECT_FALSE(bridge::capturePath(d, "", out, 20));
     ASSERT_TRUE(bridge::capturePath(d, "", out, sizeof(out), "fits"));  // the Frame loop's Save image
     EXPECT_STREQ(out, "OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_SHOT.fits");
+    // The longest: a 16-character target with the full UTC time, FITS, room left for a "-99" clash suffix.
+    ASSERT_TRUE(bridge::capturePath(d, "ABCDEFGHIJKLMNOP", out, sizeof(out), "fits"));
+    EXPECT_STREQ(out, "OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_ABCDEFGHIJKLMNOP.fits");
+    EXPECT_LT(std::strlen(out) + 3, sizeof(out));
 }
 
 // A name already taken gets "-<n>" (before the extension of a file): nothing is ever overwritten.

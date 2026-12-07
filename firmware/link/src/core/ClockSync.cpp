@@ -210,6 +210,7 @@ size_t SiteRead::next(bool driveUp, uint32_t nowMs, char *out, size_t cap)
     if (!due_ || !driveUp || cap < 5 || (waitSet_ && static_cast<int32_t>(nowMs - retryMs_) < 0))
         return 0;
     waitSet_ = false;
+    due_     = false;  // a client's :Sg while this one is in flight asks again (onClient)
     std::memcpy(out, ":Gg#", 5);
     return 4;
 }
@@ -221,7 +222,6 @@ void SiteRead::reply(const char *p, size_t n, uint32_t nowMs)
         return retry(nowMs);
     site_.lonEast = lon;
     site_.known   = true;
-    due_          = false;
 }
 
 void SiteRead::noReply(uint32_t nowMs) { retry(nowMs); }
@@ -234,6 +234,7 @@ void SiteRead::onClient(const char *cmd, size_t len)
 
 void SiteRead::retry(uint32_t nowMs)
 {
+    due_     = true;
     waitSet_ = true;
     retryMs_ = nowMs + cfg::kClockRetryMs;
 }

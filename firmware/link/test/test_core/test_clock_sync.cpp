@@ -448,3 +448,18 @@ TEST(SiteReadTest, LostOrGarbledRepliesRetryLater)
     s.onClient(":Sg-030*00#", 11);  // a new :Sg reads at once, past the wait
     EXPECT_EQ(s.next(true, 40400, cmd, sizeof(cmd)), 4u);
 }
+
+// A client's :Sg while the Link's :Gg# is in flight: that reply carries the old site, so it is read once more.
+TEST(SiteReadTest, SgDuringTheReadAsksAgain)
+{
+    bridge::SiteRead s;
+    char cmd[8];
+    ASSERT_EQ(s.next(true, 0, cmd, sizeof(cmd)), 4u);
+    s.onClient(":Sg-135*00#", 11);
+    s.reply("+105*00#", 8, 10);
+    EXPECT_DOUBLE_EQ(s.site().lonEast, -105);
+    ASSERT_EQ(s.next(true, 20, cmd, sizeof(cmd)), 4u);
+    s.reply("-135*00#", 8, 30);
+    EXPECT_DOUBLE_EQ(s.site().lonEast, 135);
+    EXPECT_EQ(s.next(true, 40, cmd, sizeof(cmd)), 0u);
+}
