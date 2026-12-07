@@ -247,8 +247,13 @@ constexpr int kSdD0Pin             = OAFE_SD_D0_PIN;
 constexpr uint32_t kSdProbeMs      = 3000;   // card re-probe period (no card-detect line): insert, removal, swap
 constexpr uint32_t kSdAllocUnit    = 32768;  // format cluster size, 512..65536 (power of 2); bigger = smaller FAT, faster format
 constexpr int kSdFreqKhz           = 40000;  // SDMMC clock (1-bit): 40 MHz high speed; bench: ~2 MB/s writes vs ~1.5 at 20 MHz
-// GET /api/cam/file sends any size in chunks of this many bytes (PSRAM, per download), each one SD job, from net/Files' task.
+// GET /api/cam/file reads any size in blocks of this many bytes, each one SD job, from net/Files' task: two buffers per
+// download (the next block is read while the current one is sent), the second always PSRAM.
 constexpr uint32_t kCamFileChunk = 16 * 1024;
+// ...and sends each block in slices of this many bytes, at most lwIP's TCP send buffer (CONFIG_LWIP_TCP_SND_BUF_DEFAULT,
+// 23360 in sdkconfig.defaults; net/Files.cpp checks it): a larger send stalls. Bench 2026-12-07: with the prebuilt
+// core's 5744 4 KB slices ran 250 KB/s; with 23360, 4 KB 300 KB/s and 16 KB 392 KB/s (the 875 KB stack JPEG).
+constexpr uint32_t kFileSendSlice = 16 * 1024;
 // Imaging sessions drop frames until this long after the RAW setup (the sensor is powered up anew for it): the level
 // above black, light and dark alike, falls after the setup, by about 20 % in 10 s and 47 % in 54 s (bench 2026-11-30,
 // 0.1 s and 0.5 s frames in a lit room; hot pixels 23800 -> 7200), so early frames would not match later ones or a dark.
@@ -291,6 +296,15 @@ constexpr uint32_t kWsPongTimeoutMs  = 12000;         // no frame (pong or other
 constexpr uint32_t kWsPushMs         = 1000;
 constexpr size_t kWsPushBytes        = 2112;
 constexpr uint32_t kWsPushSendMs     = 100;  // a push send waits at most this (replies keep the server's 1 s): a slow phone never holds the httpd task
+// The httpd sockets send with a 1 s timeout (Http.cpp: a send that stalls longer fails and cuts the body). Two longer
+// ones, per send() call (a stall, not the whole transfer), set for the bodies below and restored after (http::SendTimeout):
+// - files, folder pages and previews, sent by net/Files' worker and hw/Frame's send task, off the httpd task: a phone
+//   on weak WiFi (bench: ~2 KB/s stalls) must not cut a download or a stack preview;
+// - the bundled page and its assets (getStatic): net/Files' worker too (1 s truncated the page on the bench: GET / came
+//   back cut, 87 519 and 144 034 bytes in two tries); only when the worker is busy with another request does the httpd
+//   task send them itself, which also reads every WebSocket STOP: shorter, since a stall this long delays a STOP that long.
+constexpr uint32_t kFileSendTimeoutS  = 10;
+constexpr uint32_t kAssetSendTimeoutS = 4;
 // httpd session pool (page loads + WebSocket clients); LWIP_MAX_SOCKETS is 16: this + 3 httpd-internal + the :4030
 // listener, its clients and one being refused + the live view's listener, viewer and one being refused + one outbound
 // HTTPS client (net/Outbound: the GitHub update download or check, the catalog build or the planes fetch, one at a
@@ -382,6 +396,12 @@ constexpr uint32_t kXuStaleMs   = 15000;  // a moving state with no reply since 
 constexpr const char *kNtpServer1 = "pool.ntp.org";     // SNTP once the station has an address (a hotspot with internet)
 constexpr const char *kNtpServer2 = "time.google.com";
 constexpr uint32_t kClockRetryMs  = 30000;              // an unanswered or refused clock command is sent again after this
+// ---- The card's nights (core/Nights nightOf) ----
+// A night folder starts this many hours before local solar noon (10:00 solar time, from the site longitude the Link reads
+// with :Gg#, again kClockRetryMs after a lost reply), so morning and afternoon tests stay with the evening they lead into.
+constexpr int kNightSwitchBeforeNoonH = 2;
+// The longitude is read again this often while the Link is idle (an LCD edit shows nowhere in :XU#).
+constexpr uint32_t kSiteRecheckMs = 300000;
 
 // ---- Main loop ----
 // Sleep per loop pass so the idle loop yields the CPU. A whole pass must stay under 5 ms: a STOP from a client reaches

@@ -7,6 +7,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Bench findings of 2026-12-07 (Link 0.21.0-beta.3 on home WiFi): the page dropped its WebSocket on page bursts, the
+Frame view and sessions failed with `lowmem` after some uptime, and downloads and the page itself were cut off.
+
+### Changed
+
+- **Session folders and files carry one base name.** A session's folder is now
+  `<target>_<exposure>s_x<gain>_n<count>_<yyyymmddhhmmss>` (UTC), e.g. `M42_20s_x2_n20_20261205213000`, and every file
+  inside carries it: frames `<name>_001.fits` (999 at most), the stack `<name>.fits` and `<name>.jpg`, the session text
+  `<name>.txt` (was `session.txt`). A session with no target says `NT` (a target called NT is refused); an Auto session
+  writes `auto` before its exposure (`UMA_auto50s_x1_n20_...`, the metered one); a dark run's target is `DARK`; with no
+  clock the start is `S<nnnn>`. The Images page reads old and new names (an old folder keeps `stack.jpg`, `session.txt`
+  and `0001.fits`, also when re-stacked) and shows "Auto 50 s x1" and "No target".
+- **Each night holds STACKED and RAWS.** A session's stacked JPEG goes to `NIGHTS/<night>/STACKED/<name>.jpg` and its
+  frames, stack FITS and text to `NIGHTS/<night>/RAWS/<name>/` (the folder named as its JPEG); a dark run stays in
+  `DARKRUNS`, its JPEG in its folder. The Images page shows a session as one item (JPEG and folder together; either may
+  be missing; session.txt only when it is there), and Delete takes both. New shots still go to `SHOTS` until they
+  become one-frame sessions.
+- **No more moving old cards: Format or Use anyway.** The Link no longer renames anything at mount (the moves of
+  `DCIM/OAE_nnnn.jpg`, `OAFE/RAW`, `STACK`, `DARK` and of `/OAE` to `/OAFE` are gone). A card with anything under
+  `OAFE` the Link does not make (an older layout such as a night's `SESSIONS`, or another tool's files) gets an offer on
+  the Images page: **Format card**, or **Use anyway** (the old files stay untouched and are not shown; a small marker
+  file `OAFE/LAYOUT` stops the offer for that card). Until the choice the Link writes nothing to the card: sessions,
+  saved images, dark frames, catalog builds and Drive update files are refused with a message pointing to the choice.
+  A new or freshly formatted card, or one holding only the Link's files, gets the marker at once. Files outside `OAFE`
+  are never looked at.
+- **A night starts at 10:00 local solar time.** A night folder used to start at noon UTC, which split an observing
+  night in the evening east of about UTC+6. It now starts 2 hours before local solar noon at the site the Drive
+  stores, and it is named by the local date of the evening. The Link trusts that longitude only once the site is set
+  or confirmed on the Drive since its start (phone or LCD; until then a night stays noon UTC), reads it then and after
+  the phone sets the site, and again every 5 minutes while idle (an LCD edit). A session's night is decided at its
+  start. Every name inside stays UTC, and a shot's name now carries the full UTC time (`20261205213012_M42.fits`). The session text adds
+  `night_noon_utc` (the night's solar noon in UTC) and `site_lon` (degrees east). Folders already on the card stay
+  where they are.
+
+### Fixed
+
+- **The page no longer loses its connection when a page opens.** The Camera page opened ~7 requests at once; the
+  Link's web server (5 sessions, the least recently used one closed when full) then closed the WebSocket, and the page
+  showed "not connected" for a few seconds with its controls coming and going. The page now sends at most 2 API
+  requests at a time; stops, cancels and the run status polls go first.
+- **Frame view, sessions and solves no longer fail with `lowmem` after hours of uptime.** The camera's RAW mode needs
+  one ~30 KB block of internal DMA memory, and after the first update check or a few downloads the largest one left
+  was 17-21 KB. The Link now keeps that block aside from boot (the RAW DMA reserve) and lends it to the RAW camera, to
+  update checks and downloads, and to a re-stack or the live view when they have no block of their own. The stack and
+  autofocus tasks run on PSRAM stacks (16 KB more internal RAM). When a closed connection still holds a scrap of that
+  block, the Link takes it back a few seconds later. Bench: Auto x4 failed with `lowmem` on 0.21.0-beta.3 after a night
+  of sessions and ran on the fixed build.
+- **Downloads and the page are no longer cut off on a weak link.** Every send gave up after a 1 s stall (a stacked
+  photo stopped at 15 KB; the page itself came back truncated). Files, folder pages and Frame previews now allow 10 s
+  per stall, and the page and its assets are sent by the file worker instead of the web server task (so a slow phone
+  no longer holds up another phone's STOP).
+
+### Changed
+
+- **Downloads about 4x faster.** The 875 KB stacked JPEG now comes in at ~390 KB/s instead of 89 KB/s (a 9.8 MB FITS
+  at ~390 KB/s; bench, Link and PC on a 4G hotspot). The Link reads the next card block while it sends the current one, and it is
+  now built as Arduino on ESP-IDF 5.5.5 from source (was the prebuilt Arduino core) so its TCP send buffer and window
+  could grow from 5744 / 5760 to 23360 bytes, sent in 16 KB slices. STOP latency, the WebSocket and free memory are
+  unchanged. A Link build from source takes 15-20 min the first time (IDF and its components, ~1 GB, are
+  downloaded once).
+
 ## [v0.21.0-beta.3] - 2026-12-07
 
 `v0.21.0-beta.1` and `v0.21.0-beta.2` were tagged but their release builds failed (format strings the Linux compiler

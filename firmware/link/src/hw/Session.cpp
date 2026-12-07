@@ -5,6 +5,7 @@
 #include <esp_camera.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/idf_additions.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
 #include <dirent.h>
@@ -68,12 +69,13 @@ constexpr uint16_t kWbClip = 250 * 256;  // white balance: a preview block at 25
 constexpr const char *kBayer = "BGGR";
 constexpr size_t kRowBytes   = kW * 2;           // a stored frame row
 constexpr int kIoRows        = 4;                // rows per card transfer (internal DMA buffer)
+// The stack task's stack, in PSRAM: it never writes flash or NVS (its card work goes through sd::job, the SD task).
 constexpr uint32_t kStackStack = 8192;
 constexpr size_t kTextCap      = 3072;           // session.txt's header (PSRAM)
-// Card paths of a run: "/sd/" + its folder (nights::kRunDirMax) + "/" + a frame name (an old card's frames keep their
-// old "<id>_nnnn.fits", core/SdCheck), stack.fits, session.txt.
-constexpr size_t kRunPathMax   = 4 + nights::kRunDirMax + 64;
-constexpr size_t kRunFileMax   = nights::kRunDirMax + 16;  // card-relative "<dir>/stack.fits", "OAFE/DARKS/<name>"
+// Card paths of a run: "/sd/" + its folder (nights::kRunDirMax) + "/" + a file's name (nights::runFile: "<leaf>_001.fits"
+// is 9 characters more than the leaf; an old card's frames keep their old "<id>_nnnn.fits", core/SdCheck, 63 + 9).
+constexpr size_t kRunPathMax   = 4 + nights::kRunDirMax + 80;
+constexpr size_t kRunFileMax   = kRunPathMax;  // card-relative "<dir>/<leaf>.fits", "OAFE/DARKS/<name>" (and the "/sd/" one)
 // Card room per session (sessionFitsCard): a 16-bit frame FITS, and the stack's 32-bit FITS plus its full-size colour
 // JPEG (counted at the uncompressed size, more than it ever takes).
 constexpr uint64_t fitsRound(uint64_t bytes) { return (bytes + kFitsBlock - 1) / kFitsBlock * kFitsBlock; }
@@ -126,7 +128,7 @@ struct StackJob
 {
     char id[nights::kLeafMax];
     char dir[nights::kRunDirMax];  // card-relative run folder
-    char prefix[64];               // frame names: prefix + "nnnn.fits" ("" for the Link's own; an old card's "<id>_")
+    char prefix[64];               // an old card's frame names: prefix + "nnnn.fits" ("<old id>_"); "" = nights::runFile names them
     SessionStart req;
     int frames;          // 0 = count the files (re-stack)
     FrameInfo *info;     // nullptr = align from the files; else the session's (mem::port), the stack task frees it
@@ -367,9 +369,31 @@ bool fileSize(const char *path, long &size)
     return size >= 0;
 }
 
-void framePath(const char *dir, const char *prefix, int k, char *out, size_t cap)
+// A run's file named by its folder's name `id` (nights::runFile): "/sd/<dir>/<file>" with root "/sd/", the card-relative
+// "<dir>/<file>" with root "". `out` is empty when it does not fit (never: kRunPathMax) or k is not 1..999.
+bool runPath(const char *root, nights::RunFile f, const char *dir, const char *id, int k, char *out, size_t cap)
 {
-    std::snprintf(out, cap, "/sd/%s/%s%04d.fits", dir, prefix, k);
+    char name[nights::kLeafMax + 16], jpg[kRunPathMax];
+    int n = 0;
+    if (f == nights::RunFile::StackJpg)  // a RAWS run's JPEG goes to its night's STACKED (nights stackJpg)
+        n = nights::stackJpg(dir, jpg, sizeof(jpg)) ? std::snprintf(out, cap, "%s%s", root, jpg) : 0;
+    else if (nights::runFile(f, id, k, name, sizeof(name)))
+        n = std::snprintf(out, cap, "%s%s/%s", root, dir, name);
+    if (n > 0 && static_cast<size_t>(n) < cap)
+        return true;
+    if (cap)
+        out[0] = '\0';
+    return false;
+}
+
+// Frame k of run `id` in `dir`: the Link's own "<id>_001.fits" (old-form folder: "0001.fits"), or `prefix` + "nnnn.fits"
+// for an old card's frames ("<old id>_0001.fits").
+void framePath(const char *dir, const char *id, const char *prefix, int k, char *out, size_t cap)
+{
+    if (prefix[0])
+        std::snprintf(out, cap, "/sd/%s/%s%04d.fits", dir, prefix, k);
+    else
+        runPath("/sd/", nights::RunFile::Frame, dir, id, k, out, cap);
 }
 
 // An old card's frames keep their names in the run folder core/SdCheck moved: "<old id>_0001.fits". `prefix` gets
@@ -497,8 +521,11 @@ void reg(int r, int v)
     sensor()->set_reg(sensor(), r, 0xFF, v);
 }
 
+// The RAW setup. Its internal DMA buffer comes from the RAW DMA reserve (hw/Mem), lent here and taken back by
+// deinitRaw() (every RAW run ends there, its init failed or not).
 esp_err_t initRaw()
 {
+    mem::reserveLend(DmaReserve::Raw);
     camera_config_t c{};
     c.pin_pwdn     = cfg::kCamPwdnPin;
     c.pin_reset    = cfg::kCamResetPin;
@@ -526,6 +553,14 @@ esp_err_t initRaw()
     c.fb_location  = CAMERA_FB_IN_PSRAM;
     c.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
     return esp_camera_init(&c);
+}
+
+// The RAW setup off, then the reserve taken back at once: before the run's buffers go and the live view's init, so
+// neither lands in the hole the driver's DMA buffer leaves.
+void deinitRaw()
+{
+    esp_camera_deinit();
+    mem::reserveBack(DmaReserve::Raw);
 }
 
 // SNR RAW, the 2560x1920 window, manual exposure and gain, no flip or mirror (they would move the Bayer phase), the
@@ -645,7 +680,7 @@ struct Stacker
 bool readRows(Stacker &s, int k, int y0, int n, uint8_t *adu, char *hdr = nullptr)
 {
     char path[kRunPathMax];
-    framePath(s.job.dir, s.job.prefix, k, path, sizeof(path));
+    framePath(s.job.dir, s.job.id, s.job.prefix, k, path, sizeof(path));
     ReadJob r{path, y0, n, adu, s.io, hdr};
     return sd::job(readJob, &r);
 }
@@ -668,14 +703,15 @@ bool prepareFromFiles(Stacker &s, BufSet &bufs, uint8_t *strip, uint16_t *bin)
     int frames = 0;
     char dir[kRunPathMax];
     std::snprintf(dir, sizeof(dir), "/sd/%s", s.job.dir);
+    s.job.prefix[0] = '\0';
     PrefixJob pj{dir, s.job.prefix, sizeof(s.job.prefix)};
-    if (!sd::job(prefixJob, &pj))
+    if (nights::legacyLeaf(s.job.id) && !sd::job(prefixJob, &pj))  // an old-form folder may hold an older card's names
         return false;
     for (int k = 1; k <= kSessionCountMax; ++k)
     {
         char path[kRunPathMax];
         long size = 0;
-        framePath(s.job.dir, s.job.prefix, k, path, sizeof(path));
+        framePath(s.job.dir, s.job.id, s.job.prefix, k, path, sizeof(path));
         if (!fileSize(path, size))
             break;
         frames = k;
@@ -745,6 +781,14 @@ bool outOpenJob(void *p)
 {
     auto *o = static_cast<OutFile *>(p);
     o->f    = std::fopen(o->path, "wb");
+    if (!o->f)  // the night's STACKED folder (a stacked JPEG) is made on its first JPEG
+    {
+        char dir[kRunPathMax];
+        const char *slash = std::strrchr(o->path, '/');
+        std::snprintf(dir, sizeof(dir), "%.*s", slash ? static_cast<int>(slash - o->path) : 0, o->path);
+        mkdir(dir, 0775);
+        o->f = std::fopen(o->path, "wb");
+    }
     return o->f != nullptr;
 }
 struct OutWrite
@@ -846,7 +890,7 @@ void stack(StackJob job)
 {
     Stacker s{};
     s.job = job;
-    std::snprintf(s.logPath, sizeof(s.logPath), "/sd/%s/session.txt", job.dir);
+    runPath("/sd/", nights::RunFile::Text, job.dir, job.id, 0, s.logPath, sizeof(s.logPath));
     if (job.info == nullptr)
     {
         // A re-stack appends its own block (dark=/master=, frames_kept, frames_dropped, stack=) after the first one: a
@@ -896,7 +940,7 @@ void stack(StackJob job)
     char fhDate[24];
     static char hdr[kFitsBlock];
     size_t hn = 0;
-    std::snprintf(fitsPath, sizeof(fitsPath), "/sd/%s/stack.fits", job.dir);
+    runPath("/sd/", nights::RunFile::StackFits, job.dir, job.id, 0, fitsPath, sizeof(fitsPath));
     // Master darks: a dark session's stack is the master dark for its exposure and gain (no alignment: the sensor's
     // own pixels); a light stack subtracts the matching one, per frame at the sensor pixel, before the shift.
     uint16_t *darkBuf = nullptr;
@@ -959,8 +1003,8 @@ void stack(StackJob job)
             }
         }
     }
-    std::snprintf(jpgPath, sizeof(jpgPath), "/sd/%s/stack.jpg", job.dir);
-    std::snprintf(jpgRel, sizeof(jpgRel), "%s/stack.jpg", job.dir);
+    runPath("/sd/", nights::RunFile::StackJpg, job.dir, job.id, 0, jpgPath, sizeof(jpgPath));
+    runPath("", nights::RunFile::StackJpg, job.dir, job.id, 0, jpgRel, sizeof(jpgRel));
     if (!error)
     {
         int aligned = 0, stars0 = s.job.info[0].stars;
@@ -1228,8 +1272,14 @@ void stackRun(void *)
         StackJob j      = stackJob;
         stackQueued     = false;
         portEXIT_CRITICAL(&lock);
-        if (have)
-            stack(j);
+        if (!have)
+            continue;
+        // A re-stack takes its own card buffer (a session's stack brings the session's): from the RAW DMA reserve when no
+        // internal DMA block of its size is free, back once the stack has freed it (stack() returns on every path).
+        const bool lent = j.io == nullptr && mem::reserveIfShort(kMemStackDmaNeed, DmaReserve::Stack);
+        stack(j);
+        if (lent)
+            mem::reserveBack(DmaReserve::Stack);
     }
 }
 
@@ -1413,7 +1463,7 @@ void guideLoop(const Job &job, void (*idle)())
         if (fm)
             frame::preview(bin);  // while the next exposure runs
     }
-    esp_camera_deinit();
+    deinitRaw();
     bufs.release();
     mem::log(fm ? "frame loop end (RAW released)" : "guide loop end (RAW released)");
     portENTER_CRITICAL(&lock);
@@ -1445,8 +1495,8 @@ bool working()
 bool begin()
 {
     return files::begin() &&
-           xTaskCreatePinnedToCore(stackRun, "stack", kStackStack, nullptr, tskIDLE_PRIORITY + 1, &stackTask, 0) ==
-               pdPASS;
+           xTaskCreatePinnedToCoreWithCaps(stackRun, "stack", kStackStack, nullptr, tskIDLE_PRIORITY + 1, &stackTask, 0,
+                                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
 }
 
 bool active()
@@ -1570,7 +1620,7 @@ void capture(const Job &taken, void (*idle)())
     char dir[kRunPathMax], logPath[kRunPathMax];
     auto paths = [&]() {
         std::snprintf(dir, sizeof(dir), "/sd/%s", job.dir);
-        std::snprintf(logPath, sizeof(logPath), "%s/session.txt", dir);
+        runPath("/sd/", nights::RunFile::Text, job.dir, job.id, 0, logPath, sizeof(logPath));
     };
     paths();
     const uint32_t startUtc = nights::utcOfCompact(q.time);  // 0 = no clock (NODATE)
@@ -1803,7 +1853,7 @@ void capture(const Job &taken, void (*idle)())
                       q.dark ? "DARK" : "LIGHT", 0, nullptr, software(), nullptr, q.dark ? nullptr : &fo};
         const size_t hn = fitsHeader(fh, hdr, sizeof(hdr));
         char path[kRunPathMax], line[200];
-        framePath(job.dir, "", k, path, sizeof(path));
+        framePath(job.dir, job.id, "", k, path, sizeof(path));
         std::snprintf(line, sizeof(line),
                       "%04d t=%lu mean=%.2f median=%d sd=%.2f min=%d max=%d zero=%lu sat=%lu hot=%lu stars=%d dx=%d dy=%d%s\n",
                       k, static_cast<unsigned long>(tMs), st.mean, st.median, st.sd, st.min, st.max,
@@ -1829,7 +1879,7 @@ void capture(const Job &taken, void (*idle)())
         curDone = done;
         portEXIT_CRITICAL(&lock);
     }
-    esp_camera_deinit();
+    deinitRaw();
     guide::sessionEnded();
     portENTER_CRITICAL(&lock);
     const bool stopped = stopReq;
@@ -1914,7 +1964,7 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
     {
         blog::printf("solve: RAW init %s\n", esp_err_to_name(e));
         mem::log("solve RAW init failed");
-        esp_camera_deinit();
+        deinitRaw();
         *error = "lowmem";
         return -1;
     }
@@ -1956,7 +2006,7 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
         esp_camera_fb_return(fb);
     }
     bufs.release();
-    esp_camera_deinit();
+    deinitRaw();
     mem::log("solve exposure end (RAW released)");
     blog::printf("solve: RAW %.3f s gain x%d: %d stars, %.2f %% clipped%s%s\n", t.exposure, gain, n, *satPct,
                   *error ? ", " : "", *error ? *error : "");
@@ -2027,7 +2077,7 @@ esp_err_t getSession(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    char body[768];  // the longest id (47), folder (79), stack and FITS paths (95 each), an error and the fixed text
+    char body[768];  // the longest id (55), folder (87), stack and FITS paths (148 each), an error and the fixed text
     return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
@@ -2058,7 +2108,7 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
         return StartResult::Busy;
     if (!cam::ready())
         return StartResult::NoCam;
-    if (!sd::mounted())
+    if (!sd::writable())
         return StartResult::NoCard;
     if (!sessionFitsCard(q.count, kFrameFileBytes, kStackFileBytes, sd::freeSpaceMB()))
         return StartResult::Space;
@@ -2070,6 +2120,8 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
         return StartResult::LowMem;
     Job j{};
     j.req = q;
+    if (!q.nightUtc)  // the night is decided here, once: a later site change (or Auto's lock) keeps it
+        j.req.site = netview::readSite();  // a dark batch brings its own (hw/Darks: its first pair's)
     if (!j.req.time[0])  // no phone time (a dark run, a page that sends none): the Link's clock from SNTP, else NODATE
     {
         const int64_t ms = sntp::utcMs();
@@ -2213,7 +2265,7 @@ esp_err_t postSession(httpd_req_t *req)
     case StartResult::NoCam:
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
     case StartResult::NoCard:
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+        return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
     case StartResult::Space:
         return http::sendJson(req, "507 Insufficient Storage", "{\"ok\":false,\"error\":\"space\"}");
     case StartResult::LowMem:
@@ -2239,9 +2291,9 @@ esp_err_t postStack(httpd_req_t *req)
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
     if (busy() || sd::captureActive() || sd::formatting() || catalog::uploading() || files::deleting())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
-    if (!sd::mounted())
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
-    if (mem::refusal("re-stack", memNeedStack(true)))
+    if (!sd::writable())
+        return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
+    if (mem::refusal("re-stack", memNeedStack(true), true))
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
     StackJob sj{};
     std::snprintf(sj.id, sizeof(sj.id), "%s", rd.leaf);

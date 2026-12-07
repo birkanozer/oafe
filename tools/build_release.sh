@@ -66,6 +66,12 @@ while IFS= read -r line; do
   fi
   # stdin from /dev/null: inside this loop it is the matrix file, and the ESP32 compilers hang reading it (Windows)
   "$pio" run -d "$export_dir/$project" -e "$env" < /dev/null
+  # The Link's ESP-IDF build re-solves its registry components when the manifests and the lock disagree: a release must
+  # be built from the committed versions, so a rewritten lock fails it.
+  if [ -n "$(git -C "$export_dir" status --porcelain -- "$project/dependencies.lock")" ]; then
+    echo "build_release: the build rewrote $project/dependencies.lock: build it locally and commit the new lock" >&2
+    exit 1
+  fi
   built[$env]="$export_dir/$project/.pio/build/$env/${file:-firmware.bin}"
   [ "$asset" != "-" ] || continue
   cp "${built[$env]}" "$out/$asset"

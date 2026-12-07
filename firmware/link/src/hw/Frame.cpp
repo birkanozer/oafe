@@ -97,7 +97,10 @@ void txRun(void *)
         httpd_resp_set_type(t.req, "image/jpeg");
         httpd_resp_set_hdr(t.req, "Cache-Control", "no-store");
         httpd_resp_set_hdr(t.req, "X-Frame", hdr);
-        httpd_resp_send(t.req, reinterpret_cast<const char *>(p), static_cast<ssize_t>(n));
+        {
+            http::SendTimeout slow(t.req, cfg::kFileSendTimeoutS);  // 40-190 KB: not the server's 1 s
+            httpd_resp_send(t.req, reinterpret_cast<const char *>(p), static_cast<ssize_t>(n));
+        }
         httpd_req_async_handler_complete(t.req);
         portENTER_CRITICAL(&lock);
         reading = -1;
@@ -556,7 +559,7 @@ esp_err_t postFrame(httpd_req_t *req)
             switch (sd::reserveCapture(file, sizeof(file), nights::phoneUtc(r.time), "fits", r.target))
             {
                 case CaptureVerdict::Busy: return refuse("409 Conflict", "busy");
-                case CaptureVerdict::NoCard: return refuse("503 Service Unavailable", "nocard");
+                case CaptureVerdict::NoCard: return refuse("503 Service Unavailable", sd::cardError());
                 case CaptureVerdict::Full: return refuse("409 Conflict", "full");
                 case CaptureVerdict::Start: break;
             }

@@ -21,6 +21,7 @@
 #include <cstring>
 
 #include "core/JsonLite.hpp"
+#include "core/Nights.hpp"
 #include "hw/Sd.hpp"
 #include "net/NetView.hpp"
 #include "selftest/StNet.hpp"
@@ -230,7 +231,7 @@ bool listJob(void *p)
     return true;
 }
 
-// The nights tree: OAFE/DARKS and each night's SESSIONS, DARKRUNS and SHOTS (the first 16 nights).
+// The nights tree: OAFE/DARKS and each night's STACKED, RAWS, DARKRUNS and SHOTS (the first 16 nights).
 bool listNightsJob(void *)
 {
     static char nights[16][16];  // static: the SD task stack is small
@@ -244,7 +245,7 @@ bool listNightsJob(void *)
         closedir(d);
     }
     for (int i = 0; i < n; ++i)
-        for (const char *g : {"SESSIONS", "DARKRUNS", "SHOTS"})
+        for (const char *g : {"STACKED", "RAWS", "DARKRUNS", "SHOTS"})
         {
             char dir[64];
             std::snprintf(dir, sizeof(dir), "/sd/OAFE/NIGHTS/%s/%s", nights[i], g);
@@ -312,10 +313,10 @@ void download(const char *rel)
 void fileCheck()
 {
     // A bench card's numbered (no clock) light run; the S number is the card's, set it for the card at hand.
-    download("OAFE/NIGHTS/NODATE/SESSIONS/S0012_NIGHTTEST_0.5s_x1_n3/session.txt");
-    download("OAFE/NIGHTS/NODATE/SESSIONS/S0012_NIGHTTEST_0.5s_x1_n3/stack.jpg");
-    download("OAFE/NIGHTS/NODATE/SESSIONS/S0012_NIGHTTEST_0.5s_x1_n3/0001.fits");
-    download("OAFE/NIGHTS/NODATE/SESSIONS/S0012_NIGHTTEST_0.5s_x1_n3/stack.fits");
+    download("OAFE/NIGHTS/NODATE/RAWS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012.txt");
+    download("OAFE/NIGHTS/NODATE/STACKED/NIGHTTEST_0.5s_x1_n3_S0012.jpg");
+    download("OAFE/NIGHTS/NODATE/RAWS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012_001.fits");
+    download("OAFE/NIGHTS/NODATE/RAWS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012.fits");
     download("OAFE/DARKS/0.5s_x1.fits");
     download("OAFE/DARKS/nothere.fits");
     download("OAFE/NIGHTS/../x.fits");
@@ -324,13 +325,16 @@ void fileCheck()
 #endif
 
 #ifdef OAFE_SESSIONTEST_CLEANUP
-// Removes the bench's own data only: run folders with "_NIGHTTEST_" in their name (light runs) or "target=NIGHTTEST" in
-// their session.txt (dark runs name no target) in every night, with their files, and the lit-room master dark
-// /OAFE/DARKS/0.5s_x1.fits with its .txt. Never anything else.
+// Removes the bench's own data only: run folders whose name starts with "NIGHTTEST_" (light runs; or has "_NIGHTTEST_",
+// an old name) or "target=NIGHTTEST" in their session text (dark runs are named DARK) in every night, with their files,
+// and the lit-room master dark /OAFE/DARKS/0.5s_x1.fits with its .txt. Never anything else.
 bool benchDarkRun(const char *dir)
 {
-    char path[200], head[512] = "";
-    std::snprintf(path, sizeof(path), "%s/session.txt", dir);
+    char path[300], name[80], head[512] = "";
+    const char *leaf = std::strrchr(dir, '/');
+    if (!nights::runFile(nights::RunFile::Text, leaf ? leaf + 1 : dir, 0, name, sizeof(name)))
+        return false;
+    std::snprintf(path, sizeof(path), "%s/%s", dir, name);
     FILE *f = std::fopen(path, "rb");
     if (!f)
         return false;
@@ -340,24 +344,40 @@ bool benchDarkRun(const char *dir)
     return std::strstr(head, "\ntarget=NIGHTTEST\n") != nullptr;
 }
 
-void removeRun(const char *path)
+// A run folder and its files, 64 names a round (a run may hold 999 frames). True when the folder is gone.
+bool removeRun(const char *path)
 {
-    DIR *sub = opendir(path);
-    if (!sub)
-        return;
     static char files[64][80];  // static: the SD task stack is small
-    int m = 0;
-    while (dirent *e = readdir(sub))
-        if (m < 64 && e->d_name[0] != '.')
-            std::snprintf(files[m++], sizeof(files[0]), "%s", e->d_name);
-    closedir(sub);
-    for (int k = 0; k < m; ++k)
+    for (;;)
     {
-        char f[256];
-        std::snprintf(f, sizeof(f), "%s/%s", path, files[k]);
-        Serial.printf("SR rm %s -> %d\n", f, std::remove(f));
+        DIR *sub = opendir(path);
+        if (!sub)
+            return false;
+        int m = 0;
+        while (m < 64)
+        {
+            const dirent *e = readdir(sub);
+            if (!e)
+                break;
+            if (e->d_name[0] != '.')
+                std::snprintf(files[m++], sizeof(files[0]), "%s", e->d_name);
+        }
+        closedir(sub);
+        int gone = 0;
+        for (int k = 0; k < m; ++k)
+        {
+            char f[256];
+            std::snprintf(f, sizeof(f), "%s/%s", path, files[k]);
+            const int rc = std::remove(f);
+            Serial.printf("SR rm %s -> %d\n", f, rc);
+            gone += rc == 0;
+        }
+        if (m == 0 || gone == 0)
+            break;
     }
-    Serial.printf("SR rmdir %s -> %d\n", path, rmdir(path));
+    const int rc = rmdir(path);
+    Serial.printf("SR rmdir %s -> %d\n", path, rc);
+    return rc == 0;
 }
 
 bool cleanJob(void *)
@@ -372,25 +392,49 @@ bool cleanJob(void *)
         closedir(d);
     }
     for (int i = 0; i < nn; ++i)
-        for (const char *g : {"SESSIONS", "DARKRUNS"})
+        for (const char *g : {"STACKED", "RAWS", "DARKRUNS"})
         {
             char top[64];
             std::snprintf(top, sizeof(top), "/sd/OAFE/NIGHTS/%s/%s", nights[i], g);
-            DIR *d = opendir(top);
-            if (!d)
-                continue;
+            const bool stacked = std::strcmp(g, "STACKED") == 0, darkRuns = std::strcmp(g, "DARKRUNS") == 0;
+            // The bench's own entries, a batch at a time while the listing streams (a night may hold many), removed
+            // after the folder is closed; again until a batch finds none or removes none.
             static char names[24][64];
-            int n = 0;
-            while (dirent *e = readdir(d))
-                if (e->d_name[0] != '.' && n < 24)
-                    std::snprintf(names[n++], sizeof(names[0]), "%s", e->d_name);
-            closedir(d);
-            for (int k = 0; k < n; ++k)
+            for (;;)
             {
-                char path[160];
-                std::snprintf(path, sizeof(path), "%s/%s", top, names[k]);
-                if (std::strstr(names[k], "_NIGHTTEST_") || (std::strcmp(g, "DARKRUNS") == 0 && benchDarkRun(path)))
-                    removeRun(path);
+                DIR *d = opendir(top);
+                if (!d)
+                    break;
+                int n = 0;
+                while (n < 24)
+                {
+                    const dirent *e = readdir(d);
+                    if (!e)
+                        break;
+                    char path[160];
+                    std::snprintf(path, sizeof(path), "%s/%s", top, e->d_name);
+                    const bool ours = std::strncmp(e->d_name, "NIGHTTEST_", 10) == 0 ||
+                                      (!stacked && std::strstr(e->d_name, "_NIGHTTEST_")) || (darkRuns && benchDarkRun(path));
+                    if (e->d_name[0] != '.' && ours)
+                        std::snprintf(names[n++], sizeof(names[0]), "%s", e->d_name);
+                }
+                closedir(d);
+                int gone = 0;
+                for (int k = 0; k < n; ++k)
+                {
+                    char path[160];
+                    std::snprintf(path, sizeof(path), "%s/%s", top, names[k]);
+                    if (stacked)  // a light run's JPEG
+                    {
+                        const int rc = std::remove(path);
+                        Serial.printf("SR rm %s -> %d\n", path, rc);
+                        gone += rc == 0;
+                    }
+                    else
+                        gone += removeRun(path);
+                }
+                if (n == 0 || gone == 0)
+                    break;
             }
         }
     Serial.printf("SR rm /sd/OAFE/DARKS/0.5s_x1.fits -> %d\n", std::remove("/sd/OAFE/DARKS/0.5s_x1.fits"));

@@ -15,9 +15,9 @@ class FakeFs : public Fs
 {
   public:
     std::map<std::string, Kind> nodes;
-    std::map<std::string, bool> failMkdir, failRemove, failList, failRename;
-    std::map<std::string, uint32_t> times;     // mtime
-    std::map<std::string, std::string> text;   // file contents for readHead
+    std::map<std::string, bool> failMkdir, failRemove, failList;
+    bool failWrite = false;
+    std::map<std::string, std::string> text;  // what writeFile wrote
     int removes = 0;
 
     void file(const std::string &p) { nodes[p] = Kind::File; }
@@ -36,20 +36,10 @@ class FakeFs : public Fs
     }
     bool rename(const std::string &a, const std::string &b) override
     {
-        if (failRename[a] || kind(a) == Kind::None || kind(b) != Kind::None)
-            return false;  // FatFs refuses an existing destination
-        std::map<std::string, Kind> moved;  // a folder takes its children with it
-        for (auto it = nodes.begin(); it != nodes.end();)
-        {
-            if (it->first == a || it->first.compare(0, a.size() + 1, a + "/") == 0)
-            {
-                moved[b + it->first.substr(a.size())] = it->second;
-                it = nodes.erase(it);
-            }
-            else
-                ++it;
-        }
-        nodes.insert(moved.begin(), moved.end());
+        if (kind(a) != Kind::File || kind(b) != Kind::None)
+            return false;  // FatFs refuses an existing destination (the check renames only the catalog's own file)
+        nodes.erase(a);
+        nodes[b] = Kind::File;
         return true;
     }
     bool remove(const std::string &p) override
@@ -70,36 +60,32 @@ class FakeFs : public Fs
                 out.push_back({n.first.substr(pre.size()), n.second == Kind::Dir});
         return true;
     }
-    uint32_t mtime(const std::string &p) override
+    bool writeFile(const std::string &p, const char *t) override
     {
-        auto it = times.find(p);
-        return it == times.end() ? 0 : it->second;
-    }
-    size_t readHead(const std::string &p, char *buf, size_t cap) override
-    {
-        auto it = text.find(p);
-        if (it == text.end() || kind(p) != Kind::File)
-            return 0;
-        const size_t n = it->second.size() < cap ? it->second.size() : cap;
-        std::memcpy(buf, it->second.data(), n);
-        return n;
-    }
-    int files() const
-    {
-        int n = 0;
-        for (const auto &e : nodes)
-            n += e.second == Kind::File;
-        return n;
+        const auto slash = p.rfind('/');
+        if (failWrite || kind(p) == Kind::Dir || kind(p.substr(0, slash)) != Kind::Dir)
+            return false;
+        nodes[p] = Kind::File;
+        text[p]  = t;
+        return true;
     }
 };
 
 const char *const kTree[] = {"/sd/OAFE",          "/sd/OAFE/NIGHTS",   "/sd/OAFE/DARKS", "/sd/OAFE/CATALOG",
                              "/sd/OAFE/FIRMWARE", "/sd/OAFE/BACKUP"};
+const std::string kN5     = "/sd/OAFE/NIGHTS/2026-12-05";
+const std::string kLayout = std::string("/sd") + kMarker;
 
 void fullTree(FakeFs &fs)
 {
     for (const char *d : kTree)
         fs.dir(d);
+}
+
+void marked(FakeFs &fs)
+{
+    fullTree(fs);
+    fs.file(kLayout);
 }
 
 std::string json(const Report &r)
@@ -108,83 +94,242 @@ std::string json(const Report &r)
     return reportJson(r, out, sizeof(out)) ? std::string(out) : std::string("<no fit>");
 }
 
-const uint32_t k20261205_213012 = 1796506212u;  // 2026-12-05T21:30:12Z
-const uint32_t k20261206_023000 = 1796524200u;  // 2026-12-06T02:30:00Z (the night of 12-05)
+// A card holding only what the Link makes.
+void oursOnly(FakeFs &fs)
+{
+    fullTree(fs);
+    const std::string b = "M42_20s_x2_n20_20261205213000", run = kN5 + "/RAWS/" + b;
+    for (const std::string &d : {kN5, kN5 + "/RAWS", kN5 + "/STACKED", kN5 + "/SHOTS", kN5 + "/DARKRUNS", run,
+                                 kN5 + "/DARKRUNS/DARK_20s_x2_n20_20261205230000", std::string("/sd/OAFE/NIGHTS/NODATE")})
+        fs.dir(d);
+    fs.file(run + "/" + b + "_001.fits");
+    fs.file(run + "/" + b + ".txt");
+    fs.file(kN5 + "/STACKED/" + b + ".jpg");
+    fs.file(kN5 + "/STACKED/m31_5s_x1_n3_20261205220000.JPG");  // FAT may hand names back in another case
+    fs.file(kN5 + "/SHOTS/20261205213012_M42.fits");
+    fs.file(kN5 + "/SHOTS/shots.txt");
+    fs.file("/sd/OAFE/DARKS/20s_x2.fits");
+    fs.file("/sd/OAFE/DARKS/20s_x2.txt");
+    fs.file("/sd/OAFE/CATALOG/stars.bin");
+    fs.file("/sd/OAFE/CATALOG/objects.bin.sha256");
+    fs.file("/sd/OAFE/FIRMWARE/robin-robin_e3-firmware.bin");
+    fs.file("/sd/OAFE/BACKUP/settings-20261205.txt");
+    fs.file("/sd/OAFE/boot-check.txt");
+    fs.file("/sd/DCIM/IMG_0001.jpg");  // outside /OAFE: never looked at
+    fs.dir("/sd/OAE");
+}
 }  // namespace
 
-TEST(SdCheckTest, EmptyCardGetsTheWholeTree)
+TEST(SdCheckTest, EmptyCardGetsTheWholeTreeAndTheMarker)
 {
     FakeFs fs;
     const Report r = check(fs, "/sd");
     EXPECT_EQ(r.created, 6);
     EXPECT_EQ(r.errors, 0);
+    EXPECT_TRUE(r.marked);
+    EXPECT_FALSE(r.unknown);
     for (const char *d : kTree)
         EXPECT_EQ(fs.kind(d), Kind::Dir) << d;
-    for (const char *d : {"/sd/DCIM", "/sd/OAFE/RAW", "/sd/OAFE/STACK", "/sd/OAFE/DARK", "/sd/OAFE/NIGHTS/NODATE"})
-        EXPECT_EQ(fs.kind(d), Kind::None) << d;  // the old tree is never made, a night only when something goes in
-    EXPECT_EQ(json(r), R"({"state":"repaired","created":6,"renamed":0,"removed":0,"moved":0,"left":0,"restored":false,)"
-                       R"("unstacked":0,"errors":0,"sessions":[]})");
+    EXPECT_EQ(fs.kind(kLayout), Kind::File);
+    EXPECT_EQ(fs.text[kLayout], kMarkerText);
+    EXPECT_EQ(json(r), R"({"state":"repaired","created":6,"removed":0,"restored":false,"unstacked":0,"errors":0,)"
+                       R"("strangers":0,"sessions":[],"foreign":[]})");
 }
 
-TEST(SdCheckTest, HealthyCardIsLeftAlone)
+// A card with only the Link's files and no marker (from before the marker) gets the marker, nothing else changes; with
+// the marker, nothing at all.
+TEST(SdCheckTest, OursOnlyIsMarkedAndLeftAlone)
 {
     FakeFs fs;
-    fullTree(fs);
-    const std::string run = "/sd/OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20";
-    fs.dir("/sd/OAFE/NIGHTS/2026-12-05");
-    fs.dir("/sd/OAFE/NIGHTS/2026-12-05/SESSIONS");
-    fs.dir("/sd/OAFE/NIGHTS/2026-12-05/SHOTS");
-    fs.file("/sd/OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg");
-    fs.dir(run);
-    fs.file(run + "/0001.fits");
-    fs.file(run + "/stack.jpg");
-    fs.file("/sd/OAFE/DARKS/20s_x2.fits");
-    fs.file("/sd/OAFE/CATALOG/stars.bin");
-    const auto before = fs.nodes;
-    const Report r    = check(fs, "/sd");
+    oursOnly(fs);
+    auto before = fs.nodes;
+    Report r    = check(fs, "/sd");
+    EXPECT_FALSE(r.unknown);
+    EXPECT_TRUE(r.marked);
+    EXPECT_EQ(r.created + r.removed + r.errors + r.strangers, 0);
+    before[kLayout] = Kind::File;
     EXPECT_EQ(fs.nodes, before);
-    EXPECT_EQ(r.created + r.renamed + r.removed + r.moved + r.left + r.unstacked + r.errors, 0);
+    r = check(fs, "/sd");
+    EXPECT_FALSE(r.marked);
+    EXPECT_EQ(fs.nodes, before);
     EXPECT_NE(json(r).find(R"("state":"ok")"), std::string::npos);
 }
 
-TEST(SdCheckTest, FileInAFoldersPlaceIsMovedAside)
+// An older layout (v0.21.0's SESSIONS, the RAW / STACK / DARK folders before the nights tree): unknown, nothing written,
+// not even the folders; the report names the first entries.
+TEST(SdCheckTest, OlderLayoutIsUnknownAndNothingIsWritten)
 {
     FakeFs fs;
-    fullTree(fs);
-    fs.nodes.erase("/sd/OAFE/DARKS");
-    fs.file("/sd/OAFE/DARKS");
-    fs.file("/sd/OAFE/DARKS.bad-1");  // an earlier one: the next free number is taken
-    const Report r = check(fs, "/sd");
-    EXPECT_EQ(r.renamed, 1);
-    EXPECT_EQ(r.created, 1);
-    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS"), Kind::Dir);
-    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS.bad-2"), Kind::File);
-    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS.bad-1"), Kind::File);  // never touched
-    ASSERT_FALSE(r.actions.empty());
-    EXPECT_EQ(r.actions[0], "renamed /OAFE/DARKS -> /OAFE/DARKS.bad-2");
+    fs.dir("/sd/OAFE");
+    fs.dir("/sd/OAFE/RAW");
+    fs.dir("/sd/OAFE/RAW/20261129-210304_M42_20s_x20");
+    fs.file("/sd/OAFE/RAW/20261129-210304_M42_20s_x20/stack.part");  // never removed while unknown
+    fs.dir("/sd/OAFE/NIGHTS");
+    fs.dir(kN5);
+    fs.dir(kN5 + "/SESSIONS");
+    fs.dir(kN5 + "/SESSIONS/213000_M42_20s_x2_n20");
+    fs.file("/sd/OAFE/CATALOG.part");
+    const auto before = fs.nodes;
+    const Report r    = check(fs, "/sd");
+    EXPECT_TRUE(r.unknown);
+    EXPECT_EQ(r.strangers, 3);
+    EXPECT_EQ(fs.nodes, before);
+    EXPECT_EQ(fs.removes, 0);
+    EXPECT_EQ(r.created, 0);
+    EXPECT_NE(json(r).find(R"("state":"unknown")"), std::string::npos) << json(r);
+    EXPECT_NE(json(r).find(R"("foreign":["OAFE/CATALOG.part","OAFE/NIGHTS/2026-12-05/SESSIONS","OAFE/RAW"])"),
+              std::string::npos)
+        << json(r);
+    EXPECT_NE(reportText(r, "0.21.1").find("nothing written until Format or Use anyway"), std::string::npos);
 }
 
-TEST(SdCheckTest, OafeAsAFileIsMovedAside)
+// Each of these alone makes the layout unknown.
+TEST(SdCheckTest, AnythingTheLinkDoesNotMakeIsAStranger)
+{
+    const struct
+    {
+        const char *path;
+        bool dir;
+    } cases[] = {
+        {"/sd/OAFE/notes.txt", false},
+        {"/sd/OAFE/STACK", true},
+        {"/sd/OAFE/NIGHTS/somefolder", true},
+        {"/sd/OAFE/NIGHTS/2026-13-01", true},
+        {"/sd/OAFE/NIGHTS/x.txt", false},
+        {"/sd/OAFE/NIGHTS/2026-12-05/SESSIONS", true},
+        {"/sd/OAFE/NIGHTS/2026-12-05/readme.txt", false},
+        {"/sd/OAFE/NIGHTS/2026-12-05/STACKED/M42_20s_x2_n20_20261205213000.png", false},
+        {"/sd/OAFE/NIGHTS/2026-12-05/STACKED/holiday.jpg", false},
+        {"/sd/OAFE/NIGHTS/2026-12-05/STACKED/sub", true},
+        {"/sd/OAFE/NIGHTS/2026-12-05/RAWS/myfolder", true},
+        {"/sd/OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000.fits", false},
+        {"/sd/OAFE/NIGHTS/2026-12-05/DARKRUNS/darks", true},
+        {"/sd/OAFE/NIGHTS/2026-12-05/SHOTS/x.png", false},
+        {"/sd/OAFE/NIGHTS/2026-12-05/SHOTS/sub", true},
+        {"/sd/OAFE/DARKS/sub", true},
+        {"/sd/OAFE/DARKS/x.png", false},
+        {"/sd/OAFE/CATALOG/sub", true},
+        {"/sd/OAFE/FIRMWARE/old", true},
+        {"/sd/OAFE/BACKUP/old", true},
+    };
+    for (const auto &c : cases)
+    {
+        FakeFs fs;
+        oursOnly(fs);
+        for (std::string p = c.path; (p = p.substr(0, p.rfind('/'))).size() > 3;)  // its parents
+            if (fs.kind(p) == Kind::None)
+                fs.dir(p);
+        c.dir ? fs.dir(c.path) : fs.file(c.path);
+        const Report r = check(fs, "/sd");
+        EXPECT_TRUE(r.unknown) << c.path;
+        EXPECT_EQ(r.strangers, 1) << c.path;
+        ASSERT_EQ(r.foreign.size(), 1u) << c.path;
+        EXPECT_EQ("/sd/" + r.foreign[0], c.path);
+        EXPECT_EQ(fs.kind(kLayout), Kind::None) << c.path;
+    }
+}
+
+// Use anyway: the marker, then the next check takes the card as the Link's (its folders made) and never touches or
+// reports the unknown entries again.
+TEST(SdCheckTest, UseAnywayWritesTheMarker)
+{
+    FakeFs fs;
+    fs.dir("/sd/OAFE");
+    fs.dir("/sd/OAFE/RAW");
+    fs.file("/sd/OAFE/RAW/x.part");
+    ASSERT_TRUE(check(fs, "/sd").unknown);
+    Report r = check(fs, "/sd", true);
+    EXPECT_EQ(fs.text[kLayout], kMarkerText);
+    EXPECT_FALSE(r.unknown);
+    EXPECT_TRUE(r.marked);
+    EXPECT_EQ(r.created, 5);
+    EXPECT_EQ(r.errors, 0);
+    EXPECT_EQ(fs.kind("/sd/OAFE/RAW/x.part"), Kind::File);  // not one of the folders it cleans
+    const auto after = fs.nodes;
+    r                = check(fs, "/sd");
+    EXPECT_EQ(fs.nodes, after);
+    EXPECT_NE(json(r).find(R"("state":"ok")"), std::string::npos);
+    r = check(fs, "/sd", true);  // again: nothing to do
+    EXPECT_EQ(fs.nodes, after);
+}
+
+// A marker that cannot be written: Use anyway leaves the card unknown and writes nothing else; an empty card gets its
+// folders but says so. GET /api/sd carries "error":"marker" for the page.
+TEST(SdCheckTest, MarkerThatCannotBeWrittenIsReported)
+{
+    FakeFs fs;
+    fs.dir("/sd/OAFE");
+    fs.dir("/sd/OAFE/RAW");
+    fs.failWrite = true;
+    const auto before = fs.nodes;
+    Report r          = check(fs, "/sd", true);
+    EXPECT_TRUE(r.unknown);
+    EXPECT_TRUE(r.markerFailed);
+    EXPECT_EQ(fs.nodes, before);
+    EXPECT_NE(json(r).find(R"({"state":"unknown","error":"marker",)"), std::string::npos) << json(r);
+    FakeFs empty;
+    empty.failWrite = true;
+    r               = check(empty, "/sd");
+    EXPECT_FALSE(r.unknown);
+    EXPECT_TRUE(r.markerFailed);
+    EXPECT_EQ(r.created, 6);
+    EXPECT_NE(json(r).find(R"({"state":"errors","error":"marker",)"), std::string::npos) << json(r);
+}
+
+// A folder the scan cannot read: no marker on a guess, nothing written; the folder is named.
+TEST(SdCheckTest, UnreadableFolderIsUnknown)
+{
+    FakeFs fs;
+    oursOnly(fs);
+    fs.failList[kN5] = true;
+    const auto before = fs.nodes;
+    const Report r    = check(fs, "/sd");
+    EXPECT_TRUE(r.unknown);
+    EXPECT_EQ(fs.nodes, before);
+    ASSERT_EQ(r.foreign.size(), 1u);
+    EXPECT_EQ(r.foreign[0], "OAFE/NIGHTS/2026-12-05");
+}
+
+TEST(SdCheckTest, FileInAFoldersPlaceIsLeftAndReported)
+{
+    FakeFs fs;
+    marked(fs);
+    fs.nodes.erase("/sd/OAFE/DARKS");
+    fs.file("/sd/OAFE/DARKS");
+    const Report r = check(fs, "/sd");
+    EXPECT_EQ(r.errors, 1);
+    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS"), Kind::File);
+    ASSERT_FALSE(r.actions.empty());
+    EXPECT_EQ(r.actions[0], "cannot create /OAFE/DARKS");
+    FakeFs one;  // without the marker the file is a stranger
+    fullTree(one);
+    one.nodes.erase("/sd/OAFE/DARKS");
+    one.file("/sd/OAFE/DARKS");
+    EXPECT_TRUE(check(one, "/sd").unknown);
+}
+
+TEST(SdCheckTest, OafeAsAFileIsLeftAndReported)
 {
     FakeFs fs;
     fs.file("/sd/OAFE");
     const Report r = check(fs, "/sd");
-    EXPECT_EQ(r.renamed, 1);
-    EXPECT_EQ(r.created, 6);
-    EXPECT_EQ(fs.kind("/sd/OAFE.bad-1"), Kind::File);
-    EXPECT_EQ(fs.kind("/sd/OAFE/CATALOG"), Kind::Dir);
+    EXPECT_GT(r.errors, 0);
+    EXPECT_EQ(fs.kind("/sd/OAFE"), Kind::File);
+    EXPECT_EQ(fs.removes, 0);
 }
 
 TEST(SdCheckTest, TempFilesGoUserDataStays)
 {
     FakeFs fs;
-    fullTree(fs);
+    marked(fs);
     fs.file("/sd/OAFE/CATALOG/stars.bin.part");
     fs.file("/sd/OAFE/FIRMWARE/x.PART");  // FAT short names come upper case
     fs.file("/sd/OAFE/DARKS/5s_x1.fits");
     fs.dir("/sd/OAFE/DARKS/old.part");  // a folder with that name is not a temp file
     fs.file("/sd/OAFE/DARKS/a.partial");
+    fs.file("/sd/OAFE/other.part");  // /OAFE itself: maybe another tool's (kept with Use anyway), never removed
     const Report r = check(fs, "/sd");
+    EXPECT_EQ(fs.kind("/sd/OAFE/other.part"), Kind::File);
     EXPECT_EQ(r.removed, 2);
     EXPECT_EQ(fs.kind("/sd/OAFE/CATALOG/stars.bin.part"), Kind::None);
     EXPECT_EQ(fs.kind("/sd/OAFE/FIRMWARE/x.PART"), Kind::None);
@@ -214,32 +359,34 @@ TEST(SdCheckTest, CatalogSwapIsFinishedOrUndone)
 TEST(SdCheckTest, UnfinishedSessionsAreListedNotTouched)
 {
     FakeFs fs;
-    fullTree(fs);
-    const std::string n = "/sd/OAFE/NIGHTS/2026-12-05";
-    for (const std::string &d : {n, n + "/SESSIONS", n + "/DARKRUNS", n + "/SHOTS"})
+    marked(fs);
+    const std::string n = kN5;
+    for (const std::string &d : {n, n + "/RAWS", n + "/STACKED", n + "/DARKRUNS"})
         fs.dir(d);
-    fs.dir(n + "/SESSIONS/213000_M42_20s_x2_n20");
-    fs.file(n + "/SESSIONS/213000_M42_20s_x2_n20/stack.jpg");
-    fs.dir(n + "/SESSIONS/220000_M31_10s_x1_n5");
-    fs.file(n + "/SESSIONS/220000_M31_10s_x1_n5/stack.fits");  // FITS written, JPEG not: it has a stack
-    fs.dir(n + "/SESSIONS/023000_M13_10s_x1_n30");
-    fs.file(n + "/SESSIONS/023000_M13_10s_x1_n30/0001.fits");
+    const std::string a = "M42_20s_x2_n20_20261205213000", b = "M31_10s_x1_n5_20261205220000", c = "M13_10s_x1_n30_20261206023000";
+    fs.dir(n + "/RAWS/" + a);
+    fs.file(n + "/STACKED/" + a + ".jpg");
+    fs.dir(n + "/RAWS/" + b);
+    fs.file(n + "/RAWS/" + b + "/" + b + ".fits");  // FITS written, JPEG not: it has a stack
+    fs.dir(n + "/RAWS/" + c);
+    fs.file(n + "/RAWS/" + c + "/" + c + "_001.fits");
     fs.dir(n + "/DARKRUNS/023500_10s_x1_n20");  // a dark run's stack.jpg is missing too
-    fs.dir(n + "/SESSIONS/bad\"name");
+    fs.dir(n + "/RAWS/bad\"name");              // kept with Use anyway
     fs.dir("/sd/OAFE/NIGHTS/notanight");
-    fs.dir("/sd/OAFE/NIGHTS/notanight/SESSIONS");
-    fs.dir("/sd/OAFE/NIGHTS/notanight/SESSIONS/x");
-    const Report r = check(fs, "/sd");
+    fs.dir("/sd/OAFE/NIGHTS/notanight/RAWS");
+    fs.dir("/sd/OAFE/NIGHTS/notanight/RAWS/x");
+    const auto before = fs.nodes;
+    const Report r    = check(fs, "/sd");
+    EXPECT_EQ(fs.nodes, before);
     EXPECT_EQ(r.unstacked, 3);
-    EXPECT_EQ(fs.kind(n + "/SESSIONS/023000_M13_10s_x1_n30/0001.fits"), Kind::File);
     // A name with a quote is counted, not listed.
-    EXPECT_NE(json(r).find(R"("unstacked":3,"errors":0,"sessions":["2026-12-05/SESSIONS/023000_M13_10s_x1_n30",)"
+    EXPECT_NE(json(r).find(R"("unstacked":3,"errors":0,"strangers":0,"sessions":["2026-12-05/RAWS/)" + c + R"(",)"
                            R"("2026-12-05/DARKRUNS/023500_10s_x1_n20"])"),
               std::string::npos)
         << json(r);
     const std::string text = reportText(r, "0.21.0");
     EXPECT_NE(text.find("OAFE Link 0.21.0"), std::string::npos);
-    EXPECT_NE(text.find("/OAFE/NIGHTS/2026-12-05/SESSIONS/023000_M13_10s_x1_n30"), std::string::npos);
+    EXPECT_NE(text.find("/OAFE/NIGHTS/2026-12-05/RAWS/" + c), std::string::npos);
 }
 
 TEST(SdCheckTest, FailuresAreCountedAndTheRestGoesOn)
@@ -250,8 +397,9 @@ TEST(SdCheckTest, FailuresAreCountedAndTheRestGoesOn)
     fs.dir("/sd/OAFE/FIRMWARE");
     fs.file("/sd/OAFE/FIRMWARE/a.part");
     fs.failRemove["/sd/OAFE/FIRMWARE/a.part"] = true;
+    fs.failList["/sd/OAFE/BACKUP"]            = true;  // not there yet: made, then listed for temp files
     const Report r = check(fs, "/sd");
-    EXPECT_EQ(r.errors, 2);
+    EXPECT_EQ(r.errors, 3);
     EXPECT_EQ(fs.kind("/sd/OAFE/CATALOG"), Kind::Dir);
     EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS"), Kind::Dir);
     EXPECT_NE(json(r).find(R"("state":"errors")"), std::string::npos);
@@ -262,11 +410,11 @@ TEST(SdCheckTest, ReportListsAreCapped)
     FakeFs fs;
     fullTree(fs);
     fs.dir("/sd/OAFE/NIGHTS/NODATE");
-    fs.dir("/sd/OAFE/NIGHTS/NODATE/SESSIONS");
+    fs.dir("/sd/OAFE/NIGHTS/NODATE/RAWS");
     for (int i = 0; i < 30; ++i)
     {
         fs.file("/sd/OAFE/FIRMWARE/t" + std::to_string(i) + ".part");
-        fs.dir("/sd/OAFE/NIGHTS/NODATE/SESSIONS/S" + std::to_string(1000 + i) + "_1s_x1_n1");
+        fs.dir("/sd/OAFE/NIGHTS/NODATE/RAWS/NT_1s_x1_n1_S" + std::to_string(1000 + i));
     }
     const Report r = check(fs, "/sd");
     EXPECT_EQ(r.removed, 30);
@@ -275,6 +423,14 @@ TEST(SdCheckTest, ReportListsAreCapped)
     EXPECT_EQ(r.sessions.size(), kMaxSessions);
     char small[64];
     EXPECT_FALSE(reportJson(r, small, sizeof(small)));
+
+    FakeFs many;  // and the unknown entries
+    fullTree(many);
+    for (int i = 0; i < 30; ++i)
+        many.dir("/sd/OAFE/OLD" + std::to_string(i));
+    const Report u = check(many, "/sd");
+    EXPECT_EQ(u.strangers, static_cast<int>(kMaxSessions) + 1);  // the scan stops there: "more than 8"
+    EXPECT_EQ(u.foreign.size(), kMaxSessions);
 }
 
 TEST(SdCheckTest, TempNames)
@@ -285,253 +441,4 @@ TEST(SdCheckTest, TempNames)
     EXPECT_FALSE(isTempName("part"));
     EXPECT_FALSE(isTempName("x.parts"));
     EXPECT_FALSE(isTempName(nullptr));
-}
-
-// A card from before the OAFE rename: /OAE becomes /OAFE in one rename, every file with it (and then into the nights
-// tree like any card from before it).
-TEST(SdCheckTest, OldFolderBecomesOafe)
-{
-    FakeFs fs;
-    for (const char *d : {"/sd/OAE", "/sd/OAE/RAW", "/sd/OAE/STACK", "/sd/OAE/CATALOG"})
-        fs.dir(d);
-    fs.dir("/sd/OAE/RAW/S0001_M42_1s_x3");
-    fs.file("/sd/OAE/RAW/S0001_M42_1s_x3/S0001_M42_1s_x3_0001.fits");
-    fs.file("/sd/OAE/STACK/S0001_M42_1s_x3_stack.jpg");
-    fs.file("/sd/OAE/CATALOG/stars.bin");
-    const Report r = check(fs, "/sd");
-    EXPECT_TRUE(r.migrated);
-    EXPECT_FALSE(r.oldKept);
-    EXPECT_EQ(r.errors, 0);
-    EXPECT_EQ(r.created, 4);  // NIGHTS, DARKS, FIRMWARE, BACKUP
-    EXPECT_EQ(r.unstacked, 0);
-    EXPECT_EQ(fs.kind("/sd/OAE"), Kind::None);
-    const std::string run = "/sd/OAFE/NIGHTS/NODATE/SESSIONS/S0001_M42_1s_x1_n3";
-    EXPECT_EQ(fs.kind(run + "/S0001_M42_1s_x3_0001.fits"), Kind::File);
-    EXPECT_EQ(fs.kind(run + "/stack.jpg"), Kind::File);
-    EXPECT_EQ(fs.kind("/sd/OAFE/CATALOG/stars.bin"), Kind::File);
-    ASSERT_FALSE(r.actions.empty());
-    EXPECT_EQ(r.actions[0], "renamed /OAE -> /OAFE");
-    EXPECT_NE(reportText(r, "1.0.0").find("renamed /OAE -> /OAFE"), std::string::npos);
-    EXPECT_NE(json(r).find(R"("state":"repaired")"), std::string::npos);
-}
-
-// Both there: /OAE is never touched, the report says so, nothing counts as an error.
-TEST(SdCheckTest, OldFolderBesideOafeIsLeftAndReported)
-{
-    FakeFs fs;
-    fullTree(fs);
-    fs.dir("/sd/OAE");
-    fs.dir("/sd/OAE/RAW");
-    fs.file("/sd/OAE/RAW/x.part");  // not one of ours any more: left as it is too
-    const auto before = fs.nodes;
-    const Report r    = check(fs, "/sd");
-    EXPECT_EQ(fs.nodes, before);
-    EXPECT_FALSE(r.migrated);
-    EXPECT_TRUE(r.oldKept);
-    EXPECT_EQ(r.errors, 0);
-    EXPECT_NE(reportText(r, "1.0.0").find("/OAE (from before OAFE) is still on the card"), std::string::npos);
-    EXPECT_NE(json(r).find(R"("state":"ok")"), std::string::npos);
-}
-
-TEST(SdCheckTest, OldFolderThatCannotBeRenamedIsAnError)
-{
-    FakeFs fs;
-    fs.dir("/sd/OAE");
-    fs.file("/sd/OAE/keep.txt");
-    fs.failRename["/sd/OAE"] = true;
-    const Report r           = check(fs, "/sd");
-    EXPECT_FALSE(r.migrated);
-    EXPECT_EQ(r.errors, 1);
-    EXPECT_EQ(fs.kind("/sd/OAE/keep.txt"), Kind::File);
-    EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS"), Kind::Dir);  // the new tree is made anyway; the next mount reports both
-    ASSERT_FALSE(r.actions.empty());
-    EXPECT_EQ(r.actions[0], "cannot rename /OAE -> /OAFE");
-}
-
-TEST(SdCheckTest, OldNameAsAFileIsNotOurs)
-{
-    FakeFs fs;
-    fs.file("/sd/OAE");
-    const Report r = check(fs, "/sd");
-    EXPECT_FALSE(r.migrated);
-    EXPECT_FALSE(r.oldKept);
-    EXPECT_EQ(r.errors, 0);
-    EXPECT_EQ(fs.kind("/sd/OAE"), Kind::File);
-    EXPECT_EQ(fs.kind("/sd/OAFE"), Kind::Dir);
-}
-
-TEST(SdCheckTest, NeitherFolderIsAFreshTree)
-{
-    FakeFs fs;
-    const Report r = check(fs, "/sd");
-    EXPECT_FALSE(r.migrated);
-    EXPECT_FALSE(r.oldKept);
-    EXPECT_EQ(fs.kind("/sd/OAE"), Kind::None);
-    EXPECT_EQ(fs.kind("/sd/OAFE"), Kind::Dir);
-}
-
-namespace
-{
-// A card as the Link wrote it before v0.21.
-void oldCard(FakeFs &fs)
-{
-    fullTree(fs);
-    for (const char *d : {"/sd/DCIM", "/sd/OAFE/RAW", "/sd/OAFE/STACK", "/sd/OAFE/DARK"})
-        fs.dir(d);
-    // A dated light session with its stack and a gain in session.txt.
-    const std::string a = "/sd/OAFE/RAW/20261206-023000_M42_20s_x20";
-    fs.dir(a);
-    fs.file(a + "/20261206-023000_M42_20s_x20_0001.fits");
-    fs.file(a + "/20261206-023000_M42_20s_x20_0002.fits");
-    fs.file(a + "/session.txt");
-    fs.text[a + "/session.txt"] = "OAFE imaging session x\nframes: 20, gain: x4 (0x350A/B = 0x040)\n";
-    fs.file("/sd/OAFE/STACK/20261206-023000_M42_20s_x20_stack.jpg");
-    fs.file("/sd/OAFE/STACK/20261206-023000_M42_20s_x20_stack.fits");
-    // A numbered dark session dated by its folder (no session.txt gain: x1).
-    const std::string d = "/sd/OAFE/RAW/S0007_DARK_0.5s_x3";
-    fs.dir(d);
-    fs.file(d + "/S0007_DARK_0.5s_x3_0001.fits");
-    fs.times[d] = k20261205_213012;
-    fs.file("/sd/OAFE/STACK/S0007_DARK_0.5s_x3_stack.jpg");
-    fs.file("/sd/OAFE/DARK/0.5s_g1_dark.fits");
-    // A numbered session with no date at all, never stacked.
-    fs.dir("/sd/OAFE/RAW/S0008_10s_x2");
-    fs.file("/sd/OAFE/RAW/S0008_10s_x2/S0008_10s_x2_0001.fits");
-    // An orphan stack (its frames were deleted).
-    fs.file("/sd/OAFE/STACK/20261204-220000_M31_5s_x10_stack.jpg");
-    // Captures: one dated, one not.
-    fs.file("/sd/DCIM/OAE_0001.jpg");
-    fs.times["/sd/DCIM/OAE_0001.jpg"] = k20261205_213012;
-    fs.file("/sd/DCIM/OAE_0002.JPG");
-    // Not ours: left where they are.
-    fs.file("/sd/DCIM/IMG_1234.jpg");
-    fs.file("/sd/OAFE/STACK/notes.txt");
-    fs.dir("/sd/OAFE/RAW/my folder");
-    fs.file("/sd/OAFE/DARK/mine.fits");
-}
-}  // namespace
-
-TEST(SdCheckTest, OldCardMovesIntoTheNightsTree)
-{
-    FakeFs fs;
-    oldCard(fs);
-    const int files = fs.files();
-    const Report r  = check(fs, "/sd");
-    EXPECT_EQ(r.errors, 0);
-    EXPECT_EQ(fs.removes, 0);       // never deletes
-    EXPECT_EQ(fs.files(), files);   // every file is still there
-    const std::string n5 = "/sd/OAFE/NIGHTS/2026-12-05", nn = "/sd/OAFE/NIGHTS/NODATE";
-    // The dated session: 02:30 UTC on 12-06 is the night of 12-05; x = gain (4), n = count (20).
-    const std::string a = n5 + "/SESSIONS/023000_M42_20s_x4_n20";
-    EXPECT_EQ(fs.kind(a), Kind::Dir);
-    EXPECT_EQ(fs.kind(a + "/20261206-023000_M42_20s_x20_0001.fits"), Kind::File);
-    EXPECT_EQ(fs.kind(a + "/session.txt"), Kind::File);
-    EXPECT_EQ(fs.kind(a + "/stack.jpg"), Kind::File);
-    EXPECT_EQ(fs.kind(a + "/stack.fits"), Kind::File);
-    // The dark: DARKRUNS by its folder's date, no target, gain 1; its master renamed.
-    const std::string d = n5 + "/DARKRUNS/213012_0.5s_x1_n3";
-    EXPECT_EQ(fs.kind(d + "/S0007_DARK_0.5s_x3_0001.fits"), Kind::File);
-    EXPECT_EQ(fs.kind(d + "/stack.jpg"), Kind::File);
-    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/0.5s_x1.fits"), Kind::File);
-    // No date: NODATE with its own S number.
-    EXPECT_EQ(fs.kind(nn + "/SESSIONS/S0008_10s_x1_n2/S0008_10s_x2_0001.fits"), Kind::File);
-    // The orphan stack gets a folder of its own.
-    EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS/2026-12-04/SESSIONS/220000_M31_5s_x1_n10/stack.jpg"), Kind::File);
-    // Captures.
-    EXPECT_EQ(fs.kind(n5 + "/SHOTS/213012_SHOT.jpg"), Kind::File);
-    EXPECT_EQ(fs.kind(nn + "/SHOTS/S0002_SHOT.jpg"), Kind::File);
-    // Not ours: where they were.
-    for (const char *p : {"/sd/DCIM/IMG_1234.jpg", "/sd/OAFE/STACK/notes.txt", "/sd/OAFE/DARK/mine.fits"})
-        EXPECT_EQ(fs.kind(p), Kind::File) << p;
-    EXPECT_EQ(fs.kind("/sd/OAFE/RAW/my folder"), Kind::Dir);
-    EXPECT_EQ(fs.kind("/sd/OAFE/RAW"), Kind::Dir);  // the old folders stay
-    EXPECT_EQ(r.left, 3);  // DCIM's other files are not counted: other cameras use DCIM
-    EXPECT_EQ(r.unstacked, 1);  // S0008
-    EXPECT_GT(r.moved, 0);
-    EXPECT_NE(json(r).find(R"("state":"repaired")"), std::string::npos);
-    EXPECT_NE(reportText(r, "0.21.0").find("moved"), std::string::npos);
-    // Idempotent: the next mount finds nothing to move.
-    const auto after = fs.nodes;
-    const Report again = check(fs, "/sd");
-    EXPECT_EQ(again.moved, 0);
-    EXPECT_EQ(again.errors, 0);
-    EXPECT_EQ(fs.nodes, after);
-}
-
-// A name already taken in the new tree gets a suffix; nothing is overwritten.
-TEST(SdCheckTest, OldCardNameClashGetsASuffix)
-{
-    FakeFs fs;
-    oldCard(fs);
-    const std::string n5 = "/sd/OAFE/NIGHTS/2026-12-05";
-    fs.dir(n5);
-    fs.dir(n5 + "/SESSIONS");
-    fs.dir(n5 + "/SESSIONS/023000_M42_20s_x4_n20");
-    fs.file(n5 + "/SESSIONS/023000_M42_20s_x4_n20/0001.fits");
-    fs.dir(n5 + "/SHOTS");
-    fs.file(n5 + "/SHOTS/213012_SHOT.jpg");
-    fs.file("/sd/OAFE/DARKS/0.5s_x1.fits");
-    const Report r = check(fs, "/sd");
-    EXPECT_EQ(r.errors, 0);
-    EXPECT_EQ(fs.kind(n5 + "/SESSIONS/023000_M42_20s_x4_n20/0001.fits"), Kind::File);
-    EXPECT_EQ(fs.kind(n5 + "/SESSIONS/023000_M42_20s_x4_n20-1/20261206-023000_M42_20s_x20_0001.fits"), Kind::File);
-    EXPECT_EQ(fs.kind(n5 + "/SHOTS/213012_SHOT-1.jpg"), Kind::File);
-    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/0.5s_x1-1.fits"), Kind::File);
-    EXPECT_EQ(fs.removes, 0);
-}
-
-// Power lost midway: the stacks went into the old session folder, the folder itself did not move. The next mount
-// finishes it.
-TEST(SdCheckTest, OldCardResumesAfterACrash)
-{
-    FakeFs fs;
-    oldCard(fs);
-    const std::string a = "/sd/OAFE/RAW/20261206-023000_M42_20s_x20";
-    fs.failRename[a] = true;
-    Report r = check(fs, "/sd");
-    EXPECT_EQ(r.errors, 1);
-    EXPECT_EQ(fs.kind(a + "/stack.jpg"), Kind::File);  // pulled in first
-    EXPECT_EQ(fs.kind("/sd/OAFE/STACK/20261206-023000_M42_20s_x20_stack.jpg"), Kind::None);
-    fs.failRename.clear();
-    r = check(fs, "/sd");
-    EXPECT_EQ(r.errors, 0);
-    const std::string to = "/sd/OAFE/NIGHTS/2026-12-05/SESSIONS/023000_M42_20s_x4_n20";
-    EXPECT_EQ(fs.kind(to + "/stack.jpg"), Kind::File);
-    EXPECT_EQ(fs.kind(to + "/stack.fits"), Kind::File);
-    EXPECT_EQ(fs.kind(a), Kind::None);
-    EXPECT_EQ(fs.removes, 0);
-}
-
-// An orphan stack goes straight into its run folder in the new tree: /OAFE/RAW is never made again for it.
-TEST(SdCheckTest, OrphanStackGoesStraightToTheNewTree)
-{
-    FakeFs fs;
-    fullTree(fs);
-    fs.dir("/sd/OAFE/STACK");
-    fs.file("/sd/OAFE/STACK/20261204-220000_M31_5s_x10_stack.jpg");
-    fs.file("/sd/OAFE/STACK/20261204-220000_M31_5s_x10_stack.fits");
-    const Report r = check(fs, "/sd");
-    EXPECT_EQ(r.errors, 0);
-    const std::string run = "/sd/OAFE/NIGHTS/2026-12-04/SESSIONS/220000_M31_5s_x1_n10";
-    EXPECT_EQ(fs.kind(run + "/stack.jpg"), Kind::File);
-    EXPECT_EQ(fs.kind(run + "/stack.fits"), Kind::File);
-    EXPECT_EQ(fs.kind("/sd/OAFE/RAW"), Kind::None);
-}
-
-// A stack whose place is taken stays where it is (counted as left): no "stack-1.jpg" nothing would read.
-TEST(SdCheckTest, StackWhosePlaceIsTakenStays)
-{
-    FakeFs fs;
-    fullTree(fs);
-    fs.dir("/sd/OAFE/STACK");
-    fs.dir("/sd/OAFE/RAW");
-    fs.dir("/sd/OAFE/RAW/S0003_M42_1s_x2");
-    fs.file("/sd/OAFE/RAW/S0003_M42_1s_x2/stack.jpg");
-    fs.file("/sd/OAFE/STACK/S0003_M42_1s_x2_stack.jpg");
-    const Report r = check(fs, "/sd");
-    EXPECT_EQ(r.errors, 0);
-    EXPECT_EQ(r.left, 1);
-    EXPECT_EQ(fs.kind("/sd/OAFE/STACK/S0003_M42_1s_x2_stack.jpg"), Kind::File);
-    EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS/NODATE/SESSIONS/S0003_M42_1s_x1_n2/stack.jpg"), Kind::File);
-    EXPECT_EQ(fs.removes, 0);
 }

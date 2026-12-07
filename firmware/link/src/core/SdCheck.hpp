@@ -5,37 +5,33 @@
 #include <string>
 #include <vector>
 
-// The card's folder check and repair, run by the SD task at every mount (boot, card inserted, after a format) before
-// anything else uses the card (hw/Sd). Pure: it sees the card only through Fs (POSIX on /sd on the bridge, an
-// in-memory fake in the tests).
-// - First, a card from before the OAFE rename: a folder /OAE with no /OAFE beside it is renamed /OAFE (one rename, the
-//   data goes with it). With both there, /OAE is left as it is and the report says so (merge them by hand).
+// The card's folder check, run by the SD task at every mount (boot, card inserted, after a format) before anything
+// else uses the card (hw/Sd). Pure: it sees the card only through Fs (POSIX on /sd on the bridge, an in-memory fake in
+// the tests). It never renames or moves anything the user has (no migration of older layouts, 2026-12-07).
+// - The layout: a card with the marker /OAFE/LAYOUT is the Link's. Without it, everything under /OAFE is looked at
+//   (scan): only what the Link makes may be there (NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/,
+//   SHOTS/*.jpg|*.fits|shots.txt}, DARKS/*.fits|*.txt, files in CATALOG, FIRMWARE and BACKUP, boot-check.txt; *.part
+//   too; run folders' own files are not looked into). Anything else (an older layout's SESSIONS, RAW, STACK, DARK,
+//   another tool's files), or a folder that cannot be read, makes the layout unknown: the report says so with the
+//   first names (the scan stops after more than kMaxSessions), and nothing is written to the card, not even the
+//   folders, until the phone's choice: Format, or Use anyway (check with useAnyway: the marker; the old files stay
+//   untouched and are never listed). An empty card, or one holding only the Link's files, gets the marker at once.
+//   Files outside /OAFE are not looked at.
 // - Expected tree: /OAFE, /OAFE/NIGHTS, /OAFE/DARKS, /OAFE/CATALOG, /OAFE/FIRMWARE, /OAFE/BACKUP (core/Nights has the
-//   nights tree). A missing folder is created; a FILE where a folder belongs is renamed to <name>.bad-<n> (first free
-//   n) and the folder created.
-// - A card from before the nights tree: its files move into it by FAT renames (nothing copied, nothing deleted, a taken
-//   name gets a "-<n>" suffix: core/SdApi clashName). Each step leaves the card consistent, so a crash or a pulled card
-//   midway resumes at the next mount; what is still in the old folders is what is left to do.
-//   * /DCIM/OAE_nnnn.jpg -> NIGHTS/<night>/SHOTS/<HHMMSS>_SHOT.jpg (the file's date: the Link's clock is UTC), or
-//     NIGHTS/NODATE/SHOTS/S nnnn_SHOT.jpg (no date: nnnn is the old capture number).
-//   * /OAFE/STACK/<id>_stack.jpg|.fits -> /OAFE/RAW/<id>/stack.jpg|.fits first (an orphan stack straight into its run
-//     folder in the new tree; a stack whose place is taken stays, counted as left), then
-//   * /OAFE/RAW/<id>/ -> NIGHTS/<night>/SESSIONS/<new name>/ (target DARK: DARKRUNS), one folder rename: the frames keep
-//     their old names "<id>_nnnn.fits" (hw/Session's re-stack finds them). The night and HHMMSS from the old dated id
-//     (the phone's UTC time, the same one the frames' DATE-OBS carries), else the folder's date, else NODATE with the
-//     old S number. The gain from the old session.txt ("gain: xN"), 1 when it is not there (the old id held the count
-//     after its "x").
-//   * /OAFE/DARK/<exp>s_g<gain>_dark.fits -> /OAFE/DARKS/<exp>s_x<gain>.fits.
-//   Anything else in the old folders stays where it is (counted as left). The old folders themselves stay.
-// - Leftover temp files (*.part: the catalog upload and download write one) are removed from the expected folders. At
-//   mount time no writer can have one open, so every one found is from before this mount.
+//   nights tree). A missing folder is created; a FILE where a folder belongs is an error (left as it is).
+// - Leftover temp files (*.part: the catalog upload and download write one) are removed from CATALOG, DARKS, FIRMWARE
+//   and BACKUP (never /OAFE itself: one there may be another tool's). At mount time no writer can have one open, so
+//   every one found is from before this mount.
 // - The catalog swap (stars.bin -> stars.bin.old, stars.bin.part -> stars.bin): stars.bin missing with a
 //   stars.bin.old there is put back; an old copy beside a stars.bin is removed.
-// - A run folder (any night's SESSIONS or DARKRUNS) with neither stack.jpg nor stack.fits stays (it can be re-stacked)
-//   and is listed in the report as "<night>/<GROUP>/<name>".
-// - Never deletes user data: frames, stacks, darks and shots are only listed or moved, never removed.
+// - A run folder (any night's RAWS or DARKRUNS) with no stack (neither its STACKED JPEG, or a dark run's own, nor its
+//   stack FITS) stays (it can be re-stacked) and is listed in the report as "<night>/<GROUP>/<name>".
+// - Never deletes user data: frames, stacks, darks and shots are only listed, never removed.
 namespace bridge::sdcheck
 {
+constexpr const char *kMarker     = "/OAFE/LAYOUT";  // below the card root
+constexpr const char *kMarkerText = "OAFE card layout 1 (the Link's: do not delete; Format or Use anyway wrote it)\n";
+
 enum class Kind : unsigned char
 {
     None,
@@ -58,39 +54,42 @@ class Fs
     virtual bool makeDir(const std::string &path)                       = 0;
     virtual bool rename(const std::string &from, const std::string &to) = 0;  // false when `to` exists (FatFs)
     virtual bool remove(const std::string &path)                        = 0;
-    virtual bool list(const std::string &dir, std::vector<Entry> &out)  = 0;  // false: cannot be read
-    virtual uint32_t mtime(const std::string &path)                     = 0;  // UTC seconds of the last write, 0 unknown
-    virtual size_t readHead(const std::string &path, char *buf, size_t cap) = 0;  // bytes read, 0 when unreadable
+    virtual bool list(const std::string &dir, std::vector<Entry> &out)  = 0;  // false: cannot be read; no "." or ".."
+    virtual bool writeFile(const std::string &path, const char *text)   = 0;  // a new file (the marker)
 };
 
 constexpr size_t kMaxActions  = 16;  // repair lines kept for the report (counts go on)
-constexpr size_t kMaxSessions = 8;   // unfinished sessions named in the report (the count goes on)
+constexpr size_t kMaxSessions = 8;   // unfinished sessions (and unknown entries) named in the report (the count goes on)
 
 struct Report
 {
     int created   = 0;  // folders made
-    int renamed   = 0;  // files moved out of a folder's way
     int removed   = 0;  // temp files and a stale catalog copy deleted
-    int moved     = 0;  // renames of a card from before the nights tree into it
-    int left      = 0;  // entries of the old folders that are not ours, left where they are
     int unstacked = 0;  // run folders without a stack
     int errors    = 0;  // a repair that failed (mkdir, rename, remove, a folder that cannot be listed)
+    int strangers = 0;  // entries under /OAFE the Link does not make (scan; only without the marker)
     bool restored = false;  // stars.bin put back from stars.bin.old
-    bool migrated = false;  // /OAE renamed /OAFE
-    bool oldKept  = false;  // /OAE left beside an existing /OAFE
-    std::vector<std::string> actions;   // "created /OAFE/DARKS", "moved /OAFE/RAW/x -> ...", ... (card-relative)
+    bool unknown  = false;  // strangers > 0: nothing was written, the phone offers Format or Use anyway
+    bool marked   = false;  // the marker was written at this mount
+    bool markerFailed = false;  // it could not be written (GET /api/sd "error":"marker"; the page says so)
+    std::vector<std::string> actions;   // "created /OAFE/DARKS", ... (card-relative)
     std::vector<std::string> sessions;  // unfinished run folders, "<night>/<GROUP>/<name>"
+    std::vector<std::string> foreign;   // the first unknown entries, card-relative ("OAFE/RAW", ...)
 };
 
-Report check(Fs &fs, const std::string &root);
+// `useAnyway` (the phone's POST /api/sd/layout): an unknown layout gets the marker first and is then checked as the
+// Link's; the unknown entries stay untouched. A marker that cannot be written leaves the card unknown, nothing else
+// written (markerFailed).
+Report check(Fs &fs, const std::string &root, bool useAnyway = false);
 
 bool isTempName(const char *name);  // "*.part", any case
 
 // /OAFE/boot-check.txt: a few plain lines. `version` goes on the first line.
 std::string reportText(const Report &r, const char *version);
 
-// The "check" object of GET /api/sd: {"state":"ok"|"repaired"|"errors","created":n,"renamed":n,"removed":n,
-// "moved":n,"left":n,"restored":bool,"unstacked":n,"errors":n,"sessions":["2026-12-05/SESSIONS/...",...]}. Session
-// names with characters outside [A-Za-z0-9._/-] are counted but not listed. False when it does not fit `cap` (with NUL).
+// The "check" object of GET /api/sd: {"state":"unknown"|"errors"|"repaired"|"ok",["error":"marker",]"created":n,"removed":n,
+// "restored":bool,"unstacked":n,"errors":n,"strangers":n,"sessions":["2026-12-05/RAWS/...",...],"foreign":["OAFE/RAW",
+// ...]}. Names with characters outside [A-Za-z0-9._/-] are counted but not listed. False when it does not fit `cap`
+// (with NUL).
 bool reportJson(const Report &r, char *out, size_t cap);
 }  // namespace bridge::sdcheck

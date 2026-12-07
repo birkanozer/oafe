@@ -23,6 +23,7 @@ enum class Kind : uint8_t
     Log,           // log [n]: the last n log lines (default 20, at most kLogLines)
     Wifi,          // wifi: the saved networks (names only, never a password) and the link
     WifiJoin,      // wifi join <name>: join a saved network now (`arg` the name)
+    TxPower,       // wifi txpower [dBm]: show, or set 2..20 dBm, runtime only (the WiFi driver may reset it when WiFi restarts; `status` shows the live value) (`n`; 0 = show); network diagnosis
     CamOff,        // cam off: stop the camera completely (esp_camera_deinit) until cam on; for network diagnosis
     CamOn,         // cam on: start it again (as POST /api/cam {"init":true})
     Reboot,        // reboot [--yes]
@@ -36,7 +37,7 @@ struct Command
     bool yes       = false;  // --yes: instead of the page's confirm
     bool downgrade = false;  // --downgrade: allow an image not newer than the installed one (with --yes)
     bool card      = false;  // update robin --card: the image kept on the card instead of GitHub
-    int n          = 0;      // log: lines wanted
+    int n          = 0;      // log: lines wanted; wifi txpower: dBm (0 = show)
     Kind about     = Kind::Empty;  // BadArgs: the command meant (its usage() line)
     char arg[33]   = "";     // channel name or WiFi network name (1..32 characters)
 };

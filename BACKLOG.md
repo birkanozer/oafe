@@ -7,9 +7,8 @@ file. Slices and their order: `docs/architecture.md` §8.
 ## Next
 
 - **Bench test: [`docs/bench-test.md`](docs/bench-test.md)** (nothing since ~v0.4 has run on hardware). First: the
-  `:MAZ` sign and unit and the LCD STOP gap during polar moves from idle (Solving, polar and guiding); Update all on
-  hardware, the Drive GitHub download field check and the TLS memory check (Link and Drive updates); Own WiFi Auto
-  teardown (WiFi). Then by area:
+  `:MAZ` sign and unit and the LCD STOP gap during polar moves from idle (Solving, polar and guiding); Own WiFi Auto
+  teardown (WiFi). (Update all, the Drive's GitHub download and the TLS memory ran on hardware 2026-12-07.) Then by area:
   - [Before you start](docs/bench-test.md#before-you-start): supply, SWD, first flash, debug build, USB console.
   - [Drive board and LCD](docs/bench-test.md#drive-board-and-lcd): driver enables, serial, LCD, supply sense, LTO.
   - [Drive motion](docs/bench-test.md#drive-motion): manual slews, idle (F1), limits, Motors rows, buzz, backlash.
@@ -65,13 +64,6 @@ file. Slices and their order: `docs/architecture.md` §8.
         multicast-to-unicast;
       - DTIM 1.
       Then write a wiki note for users with WPA3/802.11ax routers.
-- **Drive update download from GitHub fails on some networks (field 2026-12-03, v0.18.0-beta.1).** The signature
-  download (redirect host) failed with `net` on `home-wifi`; v0.19 logs every hop and retries once after 2 s;
-  the Link's own install goes through the same `open()`. Field check and log format in bench-test.md. Decide from the
-  `log`: (a) `status 200` on the second try: the retry fixed it; (b) both tries fail on
-  the redirect host at ~15000 ms: raise `kGhTimeoutMs` for the redirect hop, or the network blocks the host (then only
-  the phone upload works: say so in the error text); (c) errno 0 / esp 0x8001-class at once: DNS for that host fails
-  there. Workaround: upload the `.bin` + `.sig` from the phone. Delete once (a) or the text of (b)/(c) is settled.
 - **Camera page leftovers (the redesign shipped in round v0.21).**
   - **Camera shutter** for the user's own camera while the finder guides: phone Bluetooth remote button, camera
     Bluetooth by each maker's remote protocol (Canon, Sony, Nikon, Fujifilm; Bulb only where the maker allows it), or a
@@ -85,6 +77,148 @@ file. Slices and their order: `docs/architecture.md` §8.
   - **Option C offset**: drag the target off-centre after Centre on target and keep that offset for the session.
   - **Camera-page autofocus** (Adjust's and Align's exist).
   - The Moon preset: see Later.
+  - Audit 2026-12-07 (mock3 and design.md vs the build), agreed but not built:
+    - Guide view at the finder: the guide star boxed and its SNR on the frame (`cam.js` renderView; the star position
+      and SNR in `/api/guide` or the frame status).
+    - Star chart "− wider / + closer" buttons (mock3 `#chart`; today the radius is fixed at min(5°, camera field)):
+      build them or record that they were dropped.
+    - session.txt: local start/end time (the page sends its UTC offset) and the target's common name beside its id.
+    - The target's distance from centre on every frame (today only while a Centre on target runs).
+- **Stack JPEG quality (user 2026-12-07: GIMP's plain export of stack.fits looks better than the Link's JPEG).** The
+  FITS is fine; the JPEG step is not. Cause, measured on `051755_UMA_50s_x4_n20`: `stackStretchFor` (hw/Session) takes
+  black, white and midtone from the 4x4-binned preview (~4x less noise) and applies them to the full-size bilinear image
+  (black 95, white 151 ADU, background at 25 %: ~7x GIMP's noise, star cores clipped flat); the ~200k hot pixels per
+  frame survive the mean (frames barely move, no dark) and turn into red / green / blue dots after the demosaic; the
+  vignetting and glow are stretched with the rest. Fix, prototyped in `firmware/link/tools/stack_jpeg_proto.py` (its
+  "old" output matches the Link's logged stretch to within 1-2 ADU; old against new for all 22 stacks of the test night
+  was compared by the user): hot pixels brighter than all 8 same-colour neighbours by 4 sigma replaced by their median
+  (a 5-row window, fits `colourJpeg`'s strips), a per-channel background model (48 px grid medians) subtracted, full-size
+  luminance with smoothed colour, and the stretch measured on the full image (black -2.8 sigma, background ~12 %, white
+  at 99.99 %). The FITS stays unchanged. Left after the prototype: a few hot-pixel clusters still get through (green
+  dots), and the background sits darker than it needs to. Also: a sigma-clipped mean (frames 11-12 of that session were
+  brighter), dithering between frames, and the FITS rows (GIMP shows a TOP-DOWN FITS upside down; Siril and ASTAP read
+  `ROWORDER`).
+- **Camera: binning, then a better sensor (user 2026-12-07, test order agreed).** Planning and tests only so far;
+  research notes from the image-quality session. Order (the sensor alternatives: Plans, "Camera Link 2"):
+  1. OV5640 hardware 2x2 binning (bench spike, a bench-only build flag, never in a release). Per the datasheet the
+     sensor bins 2x2, 1x2 or 2x1 only (no 3x3: a 3x mode would only skip), and averages the four voltages before the ADC,
+     so a binned pixel reads the same level as one pixel: no read-noise gain over software binning (the product brief's
+     "doubles the sensitivity" contradicts it; the bench decides). Exposure stays capped at ~53 s (65535 lines x HTS
+     8191 at 10 MHz). Gains if it works: RAW buffer 4.9 MB -> 0.9 MB (also ends the dark-run `lowmem`), FITS 9.8 ->
+     1.8 MB, faster saves. Catch: esp32-camera bins only at `FRAMESIZE_HD` (1280x720, a 16:9 crop); the full 1280x960
+     needs a patched driver. Spike: `hw/Session` `initRaw` with `FRAMESIZE_HD`, `setupRaw` window 2560x1440 (3800..3807 =
+     00 20 01 00 0A 1F 06 9F, output 1280x720), `kFbW`/`kW` 1280, `kH` 720, `kMemRawFrame`; log 3814/3815/3820/3821/4514/
+     4520/5001 and `fb->len`. Measure, binned against full res: an LED flat (level ratio 1 = average, 2-4 = sum), the
+     hot-pixel map (binning or skipping per axis), read noise from dark pairs, e-/ADU from a photon-transfer curve, black
+     and glow at 50 s, the Bayer phase (red LED), star SNR against a software-binned full frame, save ms. Linux's binned
+     analog registers (3708=64 3709=52 370C=03 3618=00 3612=29 4004=02) are a second pass if banding shows. Props: a
+     diffused LED, a red LED, a pinhole star. Same spike, cheap to add: ISP RAW (`0x501F=03`, Linux's choice) against
+     today's SNR RAW (`=04`): still Bayer, but through the ISP front end with its black/white pixel correction (hot
+     pixels removed before the 8-bit cut, for free?) and lens correction (a gain map); check it stays linear.
+     - Camera driver patch (only if binning ships): esp32-camera accepts a binned frame only at `FRAMESIZE_HD`; its
+       `resolution[]` table is `const` (flash) with no 1280x960 entry, and `cam_hal.c` drops any non-JPEG frame whose
+       byte count differs from the framesize (`FB-SIZE` mismatch, "incomplete frame (PSRAM)"). The full field binned
+       needs a 1280x960 entry and `set_framesize` treating it as binned without scaling: a patched copy of the
+       component in the repo (a local component overriding the registry one, its licence notice in
+       `THIRD_PARTY_NOTICES.md`, the patch kept small and listed so a component update can re-apply it). Until then
+       binned frames are the 16:9 crop (75 % of the field).
+     - Shipping binning also needs a ruling on the "Photos at the sensor's best" rule (`firmware/link/CLAUDE.md`):
+       kept photos use the full frame today; a binned session mode is a reported, user-chosen exception or a rule change.
+     - Not worth it (2026-12-07, not tested): the ISP's YUV422 / RGB565 outputs for sessions. They are gamma-encoded
+       and denoised/sharpened by the ISP (not linear: breaks darks, stacking and photometry), 2 bytes per pixel (a full
+       2560x1920 frame needs 9.8 MB: no single PSRAM block), RGB565 keeps only 5-6 bits per colour, and AWB/AE must be
+       pinned. The only appeal (the ISP demosaics, scales and removes defects at its internal 10 bits) is better tested
+       through ISP RAW above.
+  2. Software 2x2 and 3x3 binning of the stack (superpixel, no interpolation; also cleans the colour of hot pixels):
+     prototype `firmware/link/tools/bin_proto.py` on the test night. With the 3x Barlow (0.48″/px, stars
+     ~6 px) 2x2/3x3 lose no detail; at 12.5 mm alone (1.43″/px) 2x2 makes stars blockier. Results 2026-12-07 (22
+     sessions; the artificial dipper visible only in 051755 and 044014, so also 28 synthetic 6-sigma stars injected into
+     each real stack): binning after the readout gives **no gain in a star's total signal-to-noise** (flux SNR 0.83-1.0x
+     of full res: the read noise is already in every pixel, regrouping pixels cannot remove it); what it gives is a
+     quieter, smoother picture per output pixel (luminance noise 0.54x at 2x2, 0.45x at 3x3, the gain for faint
+     extended light such as nebulae on the JPEG) and fewer coloured hot-pixel dots (681 -> 112 / 31 per megapixel), at
+     ~+0.5″ star width. Hot pixels must be repaired at full resolution before binning (`_pre`; after binning they smear
+     and the repair eats star cores: real-dipper peak SNR 0.96x against 1.31x). Best looks by eye: 2x2 binned planes then
+     bilinear (`bin2_pre`, smoothest) and 2x2 then superpixel (`super2+bin2_pre`, crisp stars, quiet background); 3x3 is
+     blocky (6 px output pixels); plain superpixel looks like full res. Noise is not white (binned noise 1.14-1.20x the
+     1/k ideal). So: an optional 2x2 for the JPEG of faint extended targets, not a sensitivity fix; a real gain needs
+     binning before the readout (step 1, if the sensor sums) or a lower-noise sensor (Plans, "Camera Link 2").
+- **Reachable objects filter and stacking presets per object (user 2026-12-07).** Which OpenNGC objects each optics
+  preset can show from the user's site, and how to stack them:
+  - The matrix: when the telescope is set or changed (Settings > Optics: telescope, eyepieces, Barlows, camera lens), the
+    Link computes one row per object and one column per eyepiece x Barlow preset: the frames the faint / clear / good
+    presets need, and "core only" when the object is wider than that preset's field. It writes the matrix to the SD card
+    (e.g. `/OAFE/CATALOG/reach.bin`, rebuilt from `objects.bin` on any optics change or a new catalog, keyed by an optics
+    hash so a stale file is spotted); nothing heavy is computed while browsing.
+  - The site: the filter combines the matrix with the Link's site (latitude and longitude from the Drive, as GoTo uses)
+    and a date, cheaply at view time: an object counts on a night when its clear preset's time fits the minutes it spends
+    above 30 deg while the Sun is below -18 deg ("Tonight", default), or on at least one night of the year ("This year").
+    Each object shows its dark hours tonight, the best month, and a hint when it is low or the night is too short. A site
+    change needs no matrix rebuild. Later: several nights stacked into one run.
+  - The filter: one checkbox "Only what this optics can show" on the catalog / object search (and the star chart's object
+    layer) applies the selected optics preset's column and the site; off shows everything as today. Switching the preset
+    switches the column, no rebuild.
+  - Per object: the suggested session presets, each with its total time in parentheses, e.g. "50 s x2 x60 (50 min)",
+    "50 s x2 x250 (3 h 28 min)"; one tap starts the session with it (its dark pair named, "no dark yet" as in the Frame
+    presets).
+  - Inputs per object: OpenNGC `SurfBr` (from Mag and the axes where empty), the axes against the field, the type
+    (clusters by their stars' brightness, not surface brightness), RA/Dec for the site part. Per preset: aperture,
+    effective focal length, arcsec/px, field (the eyepiece's field circle and the sensor rectangle, the smaller), and the
+    light lost when the exit pupil is wider than the camera lens' entrance pupil (afocal).
+  - Estimate 2026-12-07, `firmware/link/tools/reach_estimate.py` (the model in its docstring; assumptions, ±1-1.5 mag
+    until calibrated: 42 cm² clear aperture, 25 % throughput incl. Bayer, 13 e- noise per pixel per frame from the
+    session logs, suburban sky 20.5 mag/arcsec², 50 deg eyepiece field, 1.4 mm lens entrance pupil). Frames are read-noise
+    limited (sky ~0.015 e-/s per pixel at 0.48″/px), so frames needed fall with the square of the frame length: use the
+    longest frame (50 s, `kSessionExpMax`: 65500 lines at the longest line; longer needs another sensor timing). Gain x2
+    for faint objects: the logs' one-frame noise grows with the gain (0.83 / 1.5 / 3.0 ADU at x1 / x2 / x4), so x4 adds no
+    signal-to-noise, clips stars 4x sooner and lights more hot pixels. Stars brighter than ~mag 9 (x1) / ~10.5 (x4) clip
+    in a 50 s frame; faintest stars ~mag 15-16 in 20 x 50 s.
+  - Counts for the 76/700 kit (OpenNGC v20260501; 25 / 12.5 / 8 mm, none / 2x / 3x / 0.5x, 3.6 mm lens, 1.4 um) at 40 N,
+    night of 2026-12-07 (11.3 h of darkness) / at least one night of the year:
+
+    | Eyepiece x Barlow | Field | Light | Galaxies | Nebulae | Globulars | Open cl. | Total | Messier |
+    |---|---|---|---|---|---|---|---|---|
+    | 25 mm (also 12.5 mm x 0.5x, 8 mm x 0.5x) | 107′ x 92′ | 27 % (65 % at 8 mm) | 511 / 717 | 75 / 101 | 3 / 18 | 149 / 173 | 738 / 1009 | 56 / 76 |
+    | 12.5 mm, 25 mm x 2x | 54′ x 46′ | 100 % | 490 / 695 | 72 / 99 | 3 / 17 | 149 / 173 | 714 / 984 | 55 / 77 |
+    | 25 mm x 3x | 36′ x 31′ | 100 % | 178 / 367 | 56 / 82 | 2 / 8 | 149 / 173 | 385 / 630 | 28 / 52 |
+    | 8 mm | 34′ x 29′ | 100 % | 155 / 332 | 56 / 79 | 2 / 8 | 149 / 173 | 362 / 592 | 28 / 52 |
+    | 12.5 mm x 2x | 27′ x 23′ | 100 % | 51 / 119 | 48 / 68 | 0 / 4 | 149 / 173 | 248 / 364 | 23 / 34 |
+    | 12.5 mm x 3x (the test sessions) | 18′ x 15′ | 100 % | 10 / 18 | 38 / 56 | 0 / 2 | 149 / 173 | 197 / 249 | 17 / 27 |
+    | 8 mm x 2x | 17′ x 15′ | 100 % | 10 / 14 | 37 / 55 | 0 / 1 | 149 / 173 | 196 / 243 | 17 / 25 |
+    | 8 mm x 3x | 11′ x 10′ | 100 % | 1 / 2 | 30 / 44 | 0 / 0 | 149 / 173 | 180 / 219 | 16 / 23 |
+
+    Galaxies count whole (OpenNGC `SurfBr` is the mean over the whole disc) or, when that is out of reach, by their core
+    (mean SB - 2.5, a guess) if mag 12 or brighter; open clusters by mag <= 11. 12.5 mm alone is the deep-sky choice
+    (full light, 1.43″/px, 54′ field); the 25 mm and the reducer gain field, not light (the 2.7 mm exit pupil overfills
+    the camera lens). Example presets at 12.5 mm alone, faint / clear / good: M57 x1 / x2 / x5; M27 x14 (12 min) / x54
+    (45 min) / x214 (2 h 58 min); M13 x26 (22 min) / x102 (1 h 25 min) / x407 (5 h 39 min); M1 x42 (35 min) / x168
+    (2 h 20 min) / x671 (9 h 19 min); M82 core x7 / x25 (21 min) / x98 (1 h 22 min); M51 core x21 / x83 (1 h 09 min) /
+    x330 (4 h 35 min). With the 3x Barlow: M57 x18 (15 min) / x71 (59 min) / x283 (3 h 56 min), little else.
+  - Calibrate before building: a plate-solved sky session gives the real zero point (Tycho magnitudes against the
+    measured star fluxes) and the real e-/ADU per gain; the filter and presets then use measured numbers. Frame counts in
+    the hundreds also need: dithering between frames (hot pixels then reject in a sigma-clipped stack), the stack JPEG
+    fixes above, and the SD space per session (9.8 MB per RAW frame: 500 frames = 4.9 GB).
+- **GitHub Pages: imaging explainer and a setup calculator (user 2026-12-07).** A page on the Pages site (next to the
+  location hop in `pages/`, linked from the wiki and the Link's Optics settings) that explains, in plain words with
+  pictures: surface brightness against star magnitude, why a nebula needs hours when a star needs seconds, arcsec per
+  pixel, field of view, exit pupil against the camera lens, why the frames are read-noise limited (longer frames beat
+  more frames; the 50 s frame limit), gain on the 8-bit sensor, darks and dithering, what "faint / clear / good" mean,
+  and how the site and season decide what is up in the dark. Then a calculator: the user enters the telescope
+  (aperture, focal length), eyepieces, Barlows / reducers, camera (lens focal length, pixel size, sensor size; OV5640
+  defaults) and the site (typed, or the browser's location: the Pages site is HTTPS, so GPS works there), and a date,
+  and sees per eyepiece x Barlow: field, arcsec/px, light kept, the reachable counts by type tonight and over the year,
+  and a searchable object list with the presets (total time in parentheses), dark hours tonight and the best month.
+  - The same model as the Link's matrix: one JS module the page and the Link's app both import, or a test that runs both
+    on the same inputs, so the two never disagree; `reach_estimate.py` stays the reference.
+  - Data: Pages hosts a reduced OpenNGC table (CC BY-SA 4.0 allows it with attribution and the same licence for the
+    derived table): only the fields the model needs (id, type, RA, Dec, axes, mag, surface brightness, Messier number,
+    common name), ~14k rows, about 0.6 MB as JSON / ~150 KB gzipped (Pages serves gzip), generated by a tool from the
+    pinned release, with the credit and licence on the page and in `THIRD_PARTY_NOTICES.md`. Browsers handle it easily:
+    the counts are 14k objects x a few presets, and the site part ~14k x 150 time steps per night (milliseconds; the
+    year view ~52 nights, well under a second, or in a Worker). This changes the 2026-11-30 decision's "never shipped"
+    for OpenNGC on Pages only (the Link still builds `objects.bin` itself): record it in CLAUDE.md Decisions when built.
+  - Stock Safari / Chrome / Firefox, phone-first, the five languages like the app; wiki page updated in the same change.
+    After the calibration session, show measured numbers and say which inputs are assumptions.
 - **Finder camera follow-ups (finder presets shipped in round v0.21).** The finder is an optics preset with its own
   focal length, its own guide calibration and the finder layout on the Camera page. Left:
   - Finder-to-main offset: the finder never points exactly where the main tube does. A one-time calibration (centre a
@@ -100,9 +234,34 @@ file. Slices and their order: `docs/architecture.md` §8.
   (eyepiece / finder) on its own line, the Drive version, the guiding RMS or the Keep centred corrections over the run,
   and a saturation summary. Mode, exposure (Auto's probe and lock), gain, count, target, start/end UTC, mount RA/DEC,
   optics, the dark used, frames kept/dropped, the stack result, end reason and the Link version are there.
-- **Phone connections.** Run the page-entry loads one after another, or close idle HTTP keep-alive sessions on the Link.
-- **Images page.** Self-test coverage of `/api/images` and `/api/files`; refuse a re-stack while its
-  session is being deleted.
+- **User requests 2026-12-07 (after the link-perf bench).**
+  - Session names: an Auto session shows it (`_auto`, e.g. `031233_UMA_auto50s_x1_n20` or similar; today it reads like
+    the 50 s preset); no target writes `NT` instead of leaving the part out. Names stay UTC.
+  - Nights switch at local noon (from the site's longitude, or the phone's UTC offset), not noon UTC: east of ~UTC+6 a
+    night splits in the evening today (Japan 21:00, East Australia 22:00). Names and FITS keep UTC.
+  - Activity banner: one permanent strip above STOP listing what runs (imaging session n/N and stacking, dark run,
+    download %, Link/Drive update step, catalog build), each with its own stop where stopping is safe (a flash write
+    and the Drive's loader install are not).
+  - Settings subpages: long explanations move into "?" help tooltips.
+  - Network selector on the LCD (saved networks, join one, Own WiFi) and on the USB console (list, scan, add, remove,
+    join, Own WiFi; today only `wifi join <saved>`). Drive <-> Link parity: the LCD reads and sets it over `:XN`.
+  - Faster downloads over WiFi: 89 KB/s on the Link's own access point (24 KB/s on home WiFi) while the radio can do
+    far more; profile the file worker (SD read size, send chunks, lwIP send buffer, camera off during a download).
+  - Downloads: the posted SD read (`sd::post`) runs only when no `sd::job` waits, so back-to-back jobs (stack task,
+    catalog build) can stall a download; a `lastWasJob` flag in `hw/Sd` `run()` if the bench ever shows it.
+  - Pre-existing: `hw/Sd` `run()` skips jobs while `card == nullptr`, so a card pulled mid-download leaks the `FILE*`
+    (`fileCloseJob` never runs).
+  - USB drive mode (asked 2026-12-07): the native USB port shows the SD card to a PC as a thumb drive (TinyUSB MSC,
+    with a CDC console beside it). The Link unmounts the card while the PC has it (no session, stack or download
+    then) and remounts it at eject. USB full speed: ~1 MB/s at best. Plan (user 2026-12-07): the native port moves
+    from USB Serial/JTAG to TinyUSB (OTG) for good, as one composite device: the CDC console always, the MSC drive
+    always enumerated; a Settings toggle "USB drive" only presents the card (media present) or hides it (not ready),
+    refused while a session, stack, download or update runs. Flashing over that port: the 1200-baud touch into the
+    ROM loader (Arduino's TinyUSB CDC), else the BOOT button; a crash before USB starts needs the button; JTAG is lost.
+  - Card dump (`OAFE_CARDDUMP`): over 4.5 GB it hung 6 times (no reply until an esptool hard reset), dropped bytes
+    (the 1 s TX timeout) and got WiFi log lines inside the file data; the CRC caught every one and the bench script
+    resets and retries. Keep the log off the port during a get, and find the stall (USB Serial/JTAG write or the SD job).
+- **Images page.** Self-test coverage of `/api/files`.
 - **Round v0.21 follow-ups (parked from the reviews).**
   - SdCheck's old-card move lists each old folder in one go (`listOld`, strings and vectors on the SD task's 10 KB
     stack): batch it if the bench shows the stack short (bench-test.md, Camera and imaging).
@@ -114,9 +273,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   - An arrival while a Centre runs gives no automatic Centre and no skip event (so the Link's own GoTos never trigger
     one); the Arrived card then waits for its timeout.
   - The bench checks of the round are in bench-test.md (Camera and imaging; Solving, polar and guiding), not here.
-- **Release pipeline (round 10).** (3) GitHub Pages is not enabled (Settings > Pages > Source: GitHub Actions). (4) The
-  leak scan's path and e-mail patterns could hit by chance in compressed data (the gzipped app): an exact `ALLOW` entry,
-  never a broad one.
+- **Release pipeline (round 10).** The leak scan's path and e-mail patterns could hit by chance in compressed data (the
+  gzipped app): an exact `ALLOW` entry, never a broad one.
 - **Round 9 review follow-ups.** (3) SKR Mini E3 V2 over ST-Link connects under reset (NRST wired): untested. (4) A
   pre-0xA7 block (0xA1-0xA5) is migrated at the first boot with the marker cleared first: a power cut in that window
   loses the LCD settings (only users who skip versions); optionally migrate after a few seconds of uptime.
@@ -180,6 +338,10 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Phone Adjust leftovers (the redesign shipped in v0.20).** Focus mm: 4096 half steps per motor turn, gear 4 and 20 mm
   per knob turn are assumptions until measured (Focus card settings). Set home from a solve anywhere in the sky: see
   the Set home from solve bullet of the v0.19 follow-ups.
+- **Southern Hemisphere (roadmap, user 2026-12-07).** The automatic alignment's true-home stage (`:XHS`, today
+  northern only: a southern site only goes home) and Set home from a solve (refused `homesouth`) for southern sites:
+  the south celestial pole, upstream's `currentRA` +12 h rule and its GoTo flip there; then a bench check of polar
+  alignment by plate solving against the south pole.
 - **Pointing model.** A real two/three-star model (cone, polar error) instead of OAT's single sync offset; the second
   star only checks and re-syncs today. Plate solving makes it cheaper (many solved points).
 - **Guiding follow-ups.** Measure backlash past 5 s (a longer first South in the calibration, or a dedicated probe); RA
@@ -210,8 +372,30 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Plans
 
+- **Camera "Link 2" (user 2026-12-07: kept as a plan, nothing ordered; after the software binning results).**
+  - ESP32-P4 with a Sony IMX462 / IMX290 (2.9 µm, ~1-2.7 e- read noise against the OV5640's ~13 e-, 12-bit,
+    4.3x the pixel area). Boards: Waveshare ESP32-P4-NANO / P4-WIFI6 (32 MB PSRAM, ESP32-C6 WiFi over SDIO via
+    esp_hosted with softAP examples, ~30 Mbps, 2-lane CSI, 15-pin FPC, TF slot). No IMX290/462 driver exists for
+    `esp_cam_sensor`: we write one from Sony datasheet facts (Linux `imx290.c` is GPL-2.0-only: never copy it; the
+    Apache-2.0 `esp_cam_sensor_imx` (IMX219/708) is a template). Long exposure is the main risk: stock ~7.8 s, HMAX and
+    VMAX at their limits ~116 s in principle, Sony guarantees ~1 s; at ~1 e- read noise short frames cost little, so a
+    stack of 8 s frames may do. Also: chip revision v1.x vs v3.x binaries (v3 needs IDF 5.5.3+), host and C6
+    esp_hosted versions must match (a second signed firmware to ship), board size, power and heat in the camera cap, a
+    new afocal lens (M12 ≤5.7 mm fills the width behind a 12.5 mm eyepiece). Estimate ~6-9 weeks to parity. Spike
+    purchase (~$70-90): a P4-NANO or P4-WIFI6 kit (check the chip revision; bring up the bundled OV5647 first) and an
+    Arducam B0647 (IMX290, 15-pin) or B0423 (IMX462, 22-pin + 22->15 cable), no Pivariety SKUs (bridge chip). Optional:
+    a Pi Zero 2 W to measure the IMX462's real long-exposure limit under Linux before writing the P4 driver.
+  - Alternative to weigh (not chosen): the Link on a Raspberry Pi Zero 2 W. `src/core` (~19.5k of 38.8k lines, C++17,
+    host-tested) ports as is; `hw/` and `net/` are rewritten (libcamera, files, NetworkManager, `/dev/serial0`, a small
+    HTTP server); mainline Linux drives the IMX462. Costs: ~30 s boot, SD corruption on power cuts (read-only root),
+    a different install and signed-update story, 0.6-2.5 W. Arduino-class boards are too small or carry worse sensors;
+    other Linux boards (Luckfox Pico, Milk-V Duo, Radxa Zero 3) have thinner IMX462 support.
+
 ## Bugs
 
+- Night rule's site read (night-tools task 3, low): the 5-minute `:Gg#` recheck for an LCD longitude edit never fires
+  while guiding runs (the guide loop keeps the Link from idle); an LCD site set between two `:XU#` polls right after a
+  Drive reboot shows no flag change to the Link and waits for that recheck.
 - Parked from the round v0.20 reviews (one line each, none blocks the beta):
   - B2: the `(home)` tag does not fit "Track here" in fr/es/tr; SET SITE confirms the default 45N/100E on a never-stored
     board in two clicks; a screen saver ended by motion (not input) returns to the covered screen.
@@ -224,12 +408,28 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Z: a late `:XSQ<id>#` from one phone can stop another phone's newer hold run on the same axis (the Drive keys
     `holdStop` on `_holdRun`, not on the owner; it only ever stops); after a Link reboot the Drive still counts the Focus
     home as set (its flag is per Drive boot, the Link's focus position is lost).
-- User report 2026-12-01 (5), TLS out of internal RAM (`mbedtls_ssl_setup returned -0x7F00`, every GitHub update
-  failed): fixed in code for v0.17.0-beta.1 (`net/TlsMem`: mbedTLS's big blocks from PSRAM; `tlsmem` error code; heap
-  logging), **not yet verified on the board**: steps and the fallbacks in bench-test.md, Link and Drive updates.
 - Step move during a GoTo started from idle makes the GoTo end idle (accepted in point-adjust); a pad jog from idle
   during such a GoTo ends idle too (F1), same family.
 - One unexplained USB log stall seen in a Link self-test run (v0.11.0).
+- Create dark frames fails `lowmem` after its first pair (bench 2026-12-07, 0.21.0-beta.3): pair 2's RAW init needs one
+  4.9 MB PSRAM block, and after pair 1's stack the largest was 4.1 MB of 8.2 MB free (fragmented by the stack and JPEG
+  buffers). A 15-pair run cannot finish without a reboot between pairs. Fix the order (the stack's long-lived buffers
+  freed before the next RAW init, or the RAW block held across the run), and check sessions back to back too. Bench
+  2026-12-07: a new single-pair run started right after a finished one on the same boot works (50 s x1 then x2), so
+  only a second pair inside one run fails (pairs then ran one per run, a reboot before every other one).
+- link-perf WiFi path (bench 2026-12-07): mostly the home WiFi (13 ms ping on the Link's own access point against
+  100-350 ms at home); Link-side suspects (`cam_task` at the WiFi task's priority, flash/PSRAM bus contention) not ruled
+  out. Router test: see the Phone STOP bar item.
+- Windows laptops (Intel WiFi) may not list `OAFE-Link` for minutes (probably Windows' scan cache; it joined with a
+  saved profile once listed): add a wiki note for PC users.
+- link-perf review leftovers (small windows, not seen on the bench):
+  - `hw/Frame.cpp` `close()` still waits 750 x 20 ms for the send, sized for the old 1 s stall timeout; `txRun` now
+    allows 10 s. A send still running at the next `open()` gets its buffer pointers overwritten (~400 KB PSRAM leak).
+  - The page limiter frees a slot at the headers, and `sesImg`'s `src` and `images.js`' raw fetches bypass it: a stack
+    JPEG body plus an `img=1` body plus 3 limited requests can still fill the 5 sockets and purge the WebSocket.
+  - The live view setup and a re-stack set no owner bit when the reserve is not held, so the loop's `reserveRetry` can
+    take the block they are about to allocate; a re-stack's 202 counts a reserve an HTTPS session may borrow first.
+  - Page asset sends count in `files::busy()`: a delete answers 503 busy while a page loads.
 
 ## Debate
 

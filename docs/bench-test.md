@@ -564,14 +564,12 @@ Both good update paths must pass before the rig goes out.
 - [ ] Images page: delete speed of 999-frame sessions, list speed of a big SHOTS folder, STOP latency during downloads
       and deletes, iOS/Android download behaviour, FITS preview of a full frame on a phone.
 - Round v0.21 (Camera page, nights tree, Frame loop, catalogs; host tests and the page mock only so far):
-  - [ ] **Old card migration**: a card from v0.20 (DCIM captures, sessions with stacks, a dark run, master darks). The
-        first mount moves everything into `OAFE/NIGHTS` and `OAFE/DARKS` (`boot-check.txt` `moved`, `left` 0): note the
-        time it takes and the `sd: check:` line's `sd stack left` (the move runs on the SD task's 10 KB stack; `listOld`
-        batching is parked in BACKLOG). FatFs moves a folder across parents (`/OAFE/RAW/<id>` into a night's
-        `SESSIONS`) with its frames. Cut the power mid-move: the next mount finishes it, nothing lost or doubled. A second
-        mount moves nothing. A re-stack of a moved session finds its old frame names.
-  - [ ] **FAT timestamps in UTC**: files the Link writes show UTC times on a PC (its clock is UTC); a moved DCIM capture
-        lands in the night its file date gives.
+  - [ ] **Card layout** (v0.21.1): a v0.21.0 card (a night's `SESSIONS`, `OAFE/RAW`): the Images page shows the
+        offer with the first names, `boot-check.txt` is not rewritten, a session, a Save image, a dark run and a catalog
+        build are refused "layout". Use anyway: the marker `OAFE/LAYOUT`, the folders made, the old files untouched and
+        not listed, sessions work. Format: the empty card gets the marker, no offer. A new card: no offer. Note the
+        mount time of the scan on a full card (`sd: check:` line, `sd stack left`).
+  - [ ] **FAT timestamps in UTC**: files the Link writes show UTC times on a PC (its clock is UTC).
   - [ ] **Names**: a session, a Save image and a dark run on the own access point (the phone's time) are dated, not
         `NODATE`; with no phone time and no SNTP they go to `NODATE` with `S` numbers; a session past midnight UTC stays in
         its evening's folder.

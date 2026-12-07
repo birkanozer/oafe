@@ -13,6 +13,7 @@ portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 View view{};
 Nets nets{};
 Mount mount{};
+nights::Site site{};
 std::atomic<bool> quiet{false};
 std::atomic<bool> moving{false};
 }  // namespace
@@ -78,6 +79,21 @@ Mount readMount()
     const Mount m = mount;
     portEXIT_CRITICAL(&lock);
     return m;
+}
+
+void publishSite(const nights::Site &s)
+{
+    portENTER_CRITICAL(&lock);
+    site = s;
+    portEXIT_CRITICAL(&lock);
+}
+
+nights::Site readSite()
+{
+    portENTER_CRITICAL(&lock);
+    const nights::Site s = site;
+    portEXIT_CRITICAL(&lock);
+    return s;
 }
 
 Nets readNets()

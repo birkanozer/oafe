@@ -125,6 +125,19 @@ export function setText(e, v) {
 }
 
 export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)); // the one wait helper
+
+// A run folder's name on the card (the Link's core/Nights). New form: "<target>_<exp>s_x<gain>_n<count>_<start>", the start a
+// 14-digit UTC time or Snnnn (NT = no target, auto50s = an Auto session), its files named after it: <name>.jpg, .fits, .txt.
+// Old form: "<HHMMSS|Snnnn>[_<target>]_<exp>s_x<gain>_n<count>", with stack.jpg, stack.fits and session.txt in it.
+const NEW_RUN = /^([A-Za-z0-9-]+)_(auto)?[\d.]+s_x\d+_n\d+_(?:\d{14}|S\d{4})(?:-\d+)?$/;
+export const runFile = (name, kind) => (NEW_RUN.test(name) ? name + "." + kind : { jpg: "stack.jpg", fits: "stack.fits", txt: "session.txt" }[kind]);
+export const runAuto = (name) => !!(NEW_RUN.exec(name || "") || [])[2]; // an Auto session's folder says so
+export function runTarget(name) { // "" for none
+  const m = NEW_RUN.exec(name || "");
+  if (m) return m[1] === "NT" ? "" : m[1];
+  const p = (name || "").split("_");
+  return p.length > 4 ? p.slice(1, -3).join("_") : "";
+}
 export const fmtDeg = (d, n = 1) => (d == null || isNaN(d) ? "-" : d.toFixed(n) + "°");
 
 function timeoutSignal(ms) {
@@ -133,13 +146,54 @@ function timeoutSignal(ms) {
   setTimeout(() => c.abort(), ms);
   return c.signal;
 }
-// Every request gets 8 s; a thrown error (timeout, link down) reaches the caller. The bridge checks Host against its live
-// IPs, republished within ~50 ms of a WiFi change: a 403 right after joining a hotspot is retried once.
+// At most 2 API requests in flight, the rest queue (FIFO). The Link's httpd has 5 sockets and purges the least recently
+// used one: the WebSocket, which only receives pushes, was closed ~1 s after 8 parallel GETs (3 keep it; the Camera page
+// opens with ~7). A stop or cancel POST and the lease-renewing status GETs (?run=, ?centre=) never wait behind slow
+// ones: they go first and may use a 3rd slot, a stop or cancel ahead of the lease GETs. A slot frees when the headers
+// arrive (the caller reads the body after).
+const MAX_FLIGHT = 2;
+const queues = { urgent: [], normal: [] };
+let inFlight = 0;
+const isStop = (o) => o && typeof o.body === "string" && /"(stop|cancel)":true/.test(o.body);
+function pump() {
+  for (;;) {
+    const q = inFlight <= MAX_FLIGHT && queues.urgent.length ? queues.urgent : inFlight < MAX_FLIGHT ? queues.normal : null;
+    if (!q || !q.length) return;
+    inFlight++;
+    q.shift()();
+  }
+}
+// A request that waited `ms` for its slot is dropped with a timeout error (a slow Link would otherwise pile up the
+// pollers' GETs and hold a Start or a setting behind them).
+const slot = (url, o, ms) => new Promise((go, fail) => {
+  const q = isStop(o) || /[?&](run|centre)=/.test(url) ? queues.urgent : queues.normal;
+  const t = setTimeout(() => {
+    const i = q.indexOf(start);
+    if (i >= 0) q.splice(i, 1);
+    fail(new DOMException("queued too long", "TimeoutError"));
+  }, ms);
+  const start = () => { clearTimeout(t); go(); };
+  if (isStop(o)) q.unshift(start);
+  else q.push(start);
+  pump();
+});
+
+// Every request waits at most 8 s for its slot and gets 8 s once it goes out (20 s for an image, `img=1`: the timer
+// also covers the body the caller reads after the headers); a thrown error (timeout, link down) reaches the caller.
+// The bridge checks Host against its live IPs, republished within ~50 ms of a WiFi change: a 403 right after joining a
+// hotspot is retried once.
 export async function fetchApi(url, opts) {
-  const r = await fetch(url, { ...opts, signal: timeoutSignal(8000) });
-  if (r.status !== 403) return r;
-  await sleep(500);
-  return fetch(url, { ...opts, signal: timeoutSignal(8000) });
+  const ms = /[?&]img=1/.test(url) ? 20000 : 8000;
+  await slot(url, opts, 8000);
+  try {
+    const r = await fetch(url, { ...opts, signal: timeoutSignal(ms) });
+    if (r.status !== 403) return r;
+    await sleep(500);
+    return await fetch(url, { ...opts, signal: timeoutSignal(ms) });
+  } finally {
+    inFlight--;
+    pump();
+  }
 }
 // GET -> JSON or null.
 export async function getJson(url) {

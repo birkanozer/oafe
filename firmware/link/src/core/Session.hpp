@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Nights.hpp"
+
 // The pure half of the camera's imaging sessions (hw/Session): the POST /api/cam/session body, session ids and
 // folders, the OV5640 RAW timing for an exposure and the GET body (the file routes' path check: core/Files).
 namespace bridge
@@ -33,6 +35,10 @@ struct SessionStart
     char time[17];       // phone UTC "YYYYMMDDTHHMMSSZ", "" = none
     bool dark;           // a dark session (cap on): its stack is the master dark for this exposure and gain
     SessionMode mode = SessionMode::Custom;
+    nights::Site site{};  // the site longitude at the start (hw/Session): the night, decided once (never from the body)
+    // A dark batch's: the UTC moment its night comes from (its first pair), with `site` as the batch took it, so the
+    // batch never splits across two nights; 0 = the night of `time` at the site hw/Session reads at the start.
+    uint32_t nightUtc = 0;
 };
 
 enum class SessionPost
@@ -54,14 +60,18 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
 // The exposure as the id writes it: "0.5", "4", "30", "0.01", "2.25" (up to 3 decimals, trailing zeros dropped).
 bool sessionExpText(double exp, char *out, size_t cap);
 
-// The session's run folder name (core/Nights runLeaf): "210304_M42_0.5s_x4_n20" from the UTC time in `time`, else
-// "S0007_M42_0.5s_x4_n20" (seq 1..kSessionSeqMax, night NODATE); without a target the "_M42" part is left out, a dark
-// run never names one. False when it does not fit `cap` or seq/time is invalid.
+// The session's run folder name, the <base> (core/Nights runLeaf): "M42_0.5s_x4_n20_20261129210304" from the UTC time
+// in `time`, else "M42_0.5s_x4_n20_S0007" (seq 1..kSessionSeqMax, night NODATE); "NT" without a target, "DARK" for a
+// dark run, "auto50s" for an Auto session (its locked exposure: the name fails while that is still 0, so no folder
+// exists before the lock). The files inside are core/Nights runFile. False when it does not fit `cap` or seq/time is
+// invalid.
 bool sessionId(const SessionStart &s, uint32_t seq, char *out, size_t cap);
-// Its folder on the card: "OAFE/NIGHTS/<night>/SESSIONS/<id>" (a dark session: DARKRUNS), night noon to noon UTC.
+// Its folder on the card: "OAFE/NIGHTS/<night>/RAWS/<id>" (a dark session: DARKRUNS), the night of `time` at
+// `site` (core/Nights nightOf: from 10:00 local solar time, noon UTC with no site).
 bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap);
 
-// The seq of a name "S0007_..." (1..kSessionSeqMax: NODATE sessions, dark runs and shots), 0 for any other name.
+// The seq of a run folder's name "..._S0007" (new form) or "S0007_..." (old form, shots too): 1..kSessionSeqMax, 0 for
+// any other name (a target called S0007 is not a seq).
 uint32_t sessionSeqOf(const char *name);
 
 // Auto metering (decision 0001): after cfg::kSessionSettleMs one probe frame of kAutoProbeExp at the session's gain; its
@@ -89,7 +99,9 @@ bool sessionAutoLock(SessionStart &s, double probeExp, int median);
 
 // session.txt starts with what is known at the start as key=value lines (the rest of the file is the run's log, end
 // keys appended): mode (custom|preset|auto), type light|dark, target, exposure as asked (Auto: the locked one) and as
-// set, for Auto probe_exposure, probe_median and exposure_locked, gain, count, start_utc, mount_ra/mount_dec (the Link's last :GR#/:GD#, '#' left out), optics (opticsText
+// set, for Auto probe_exposure, probe_median and exposure_locked, gain, count, start_utc, night_noon_utc (the UTC
+// time of the night's local solar noon, noon UTC with no site; none for NODATE), site_lon (degrees east, the
+// longitude the night came from; none without one), mount_ra/mount_dec (the Link's last :GR#/:GD#, '#' left out), optics (opticsText
 // without its "optics: " and newline), link (version). A null field leaves its line out. A re-stack appends another end
 // block (restack=<UTC> first): a reader takes the last value of a key.
 struct SessionLog
@@ -150,8 +162,8 @@ struct SessionStatus
     int done;           // frames on the card
     int stacked;        // frames in the stack
     const char *error;  // nullptr, or a fixed token
-    const char *stack;  // "<dir>/stack.jpg" once written, else ""
-    const char *fits;   // the stack FITS once written ("<dir>/stack.fits", a dark's master "OAFE/DARKS/..."), else ""
+    const char *stack;  // "<dir>/<name>.jpg" once written, else ""
+    const char *fits;   // the stack FITS once written ("<dir>/<name>.fits", a dark's master "OAFE/DARKS/..."), else ""
     float sat;          // the last frame's pixels at 250 ADU or more, percent (0 before the first)
     int pair  = 0;      // a dark run (hw/Darks) is on: this is its pair k of `pairs` (1-based) at `gain`; pairs 0 = none
     int pairs = 0;

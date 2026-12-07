@@ -46,8 +46,12 @@ BRIDGE_DEFAULTS = ESP_DIR / "include" / "Configuration_bridge.hpp"
 BRIDGE_LOCAL = ESP_DIR / "include" / "Configuration_bridge_local.hpp"
 
 # Windows: the ARM GCC opens unnormalised include paths (<root>\.pio-core\...\bin\../lib/gcc/../../../../...) about
-# 172 characters past the folder and fails past MAX_PATH (260) even with long paths enabled. 80 leaves room.
-MAX_ROOT_WINDOWS = 80
+# 172 characters past the folder and fails past MAX_PATH (260) even with long paths enabled. The Link's ESP-IDF build
+# is tighter: CMake makes object folders that hold the folder path twice (...\CMakeFiles\mbedcrypto.dir\D_\<root>\
+# .pio-core\packages\framework-espidf\components\mbedtls\port\crypto_shared_gdma: 2 x root + 174), and a folder path
+# stops at 247 characters without Windows' long paths, so at most 36. 34 leaves a little room. Measured on the
+# 2026-12-07 build, not tested on a long root.
+MAX_ROOT_WINDOWS = 34
 PIO_VERSION = "6.2.0"  # the version the repo's own .venv runs (wiki Manual Installation)
 REPO = "birkanozer/oafe"
 PUBLIC_AP_PASS = "oafe12345"  # the documented default (D7): public, so never masked
@@ -766,8 +770,10 @@ def pio_version():
 SIDE_PACKAGES = {
     "robin": ("platforms/ststm32", "packages/toolchain-gccarmnoneeabi", "packages/framework-arduinoststm32"),
     "esp32": ("platforms/espressif32", "packages/toolchain-xtensa-esp-elf", "packages/framework-arduinoespressif32",
-              "packages/tool-esptoolpy"),
+              "packages/framework-espidf", "packages/tool-esptoolpy"),
 }
+SIDE_SIZE = {"robin": "a few hundred MB, once",
+             "esp32": "about 1 GB with the first Link build (ESP-IDF, its components), once"}
 
 
 def tools_step(sides, controller, install, ask_yes):
@@ -815,7 +821,7 @@ def tools_step(sides, controller, install, ask_yes):
             OUT.step(label, "FAILED", f"missing {', '.join(missing)}: run the installer without --check")
             ok = False
         else:
-            OUT.step(label + " (a few hundred MB, once)", "installing")
+            OUT.step(f"{label} ({SIDE_SIZE[side]})", "installing")
             proj, env = (ROBIN_DIR, controller) if side == "robin" else (ESP_DIR, "esp32s3cam")
             code, _ = run([pio_exe(), "pkg", "install", "-d", proj, "-e", env])
             if code != 0:

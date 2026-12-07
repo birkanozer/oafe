@@ -90,32 +90,85 @@ TEST(SessionTest, ExpText)
 
 TEST(SessionTest, Ids)
 {
-    // The run folder in the nights tree: UTC head, x = gain, n = count; night noon to noon UTC (core/Nights).
+    // The run folder in the nights tree, "<target>_<exp>s_x<gain>_n<count>_<UTC start>"; night noon to noon UTC
+    // (core/Nights).
     SessionStart s{0.5, 20, 4, "M42", "20261129T210304Z", false};
-    EXPECT_EQ(id(s), "210304_M42_0.5s_x4_n20");
+    EXPECT_EQ(id(s), "M42_0.5s_x4_n20_20261129210304");
     s.target[0] = '\0';
-    EXPECT_EQ(id(s), "210304_0.5s_x4_n20");
+    EXPECT_EQ(id(s), "NT_0.5s_x4_n20_20261129210304");  // no target: NT
     SessionStart n{4, 10, 1, "NGC7000", "", false};
-    EXPECT_EQ(id(n, 7), "S0007_NGC7000_4s_x1_n10");
+    EXPECT_EQ(id(n, 7), "NGC7000_4s_x1_n10_S0007");  // no clock: the S number in the time's place
     EXPECT_EQ(id(n, 0), "<fail>");
     EXPECT_EQ(id(n, 10000), "<fail>");
     SessionStart d{20, 20, 2, "DARK", "20261206T023000Z", true};
-    EXPECT_EQ(id(d), "023000_20s_x2_n20");  // a dark run names no target
+    EXPECT_EQ(id(d), "DARK_20s_x2_n20_20261206023000");  // a dark run's target is DARK
     char small[8];
     EXPECT_FALSE(sessionId(n, 7, small, sizeof(small)));
-    char dir[80];
+    char dir[96];
     ASSERT_TRUE(sessionDir(s, 1, dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-11-29/SESSIONS/210304_0.5s_x4_n20");
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-11-29/RAWS/NT_0.5s_x4_n20_20261129210304");
     ASSERT_TRUE(sessionDir(d, 1, dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/DARKRUNS/023000_20s_x2_n20");  // 02:30 UTC: the evening before
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206023000");  // 02:30 UTC: the evening before
     ASSERT_TRUE(sessionDir(n, 7, dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/SESSIONS/S0007_NGC7000_4s_x1_n10");  // no clock
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/RAWS/NGC7000_4s_x1_n10_S0007");  // no clock
     EXPECT_FALSE(sessionDir(n, 0, dir, sizeof(dir)));
     EXPECT_FALSE(sessionDir(n, 7, dir, 20));
+    // A site known: the local night (135 E switches at 01:00 UTC).
+    SessionStart j{20, 20, 2, "M42", "20261206T013000Z", false};
+    j.site = {135, true};
+    ASSERT_TRUE(sessionDir(j, 1, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-06/RAWS/M42_20s_x2_n20_20261206013000");
+    // A dark batch keeps its first pair's night: a pair after the switch stays there, its name keeps its own time.
+    SessionStart k{20, 20, 2, "DARK", "20261206T013000Z", true};
+    k.site     = {135, true};
+    k.nightUtc = nights::utcOfCompact("20261206T005000Z");
+    ASSERT_TRUE(sessionDir(k, 1, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206013000");
+    k.time[0] = '\0';  // no clock: NODATE whatever the batch's night
+    ASSERT_TRUE(sessionDir(k, 3, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/DARKRUNS/DARK_20s_x2_n20_S0003");
+}
+
+// NT is the name's "no target", so a user target NT is refused; the frame count stops at 999, the three digits of a
+// frame's name.
+TEST(SessionTest, NtAndTheFrameLimit)
+{
+    SessionStart s{};
+    bool stack = false;
+    for (const char *b : {R"({"exp":1,"count":3,"target":"NT"})", R"({"exp":1,"count":3,"target":"nt"})",
+                          R"({"auto":true,"gain":1,"count":10,"target":"NT"})"})
+        EXPECT_EQ(post(b, s, stack), SessionPost::BadRequest) << b;
+    ASSERT_EQ(post(R"({"exp":1,"count":3,"target":"NTX"})", s, stack), SessionPost::Start);
+    EXPECT_EQ(id(s), "NTX_1s_x1_n3_S0001");
+    ASSERT_EQ(post(R"({"exp":1,"count":999})", s, stack), SessionPost::Start);
+    EXPECT_EQ(s.count, 999);
+    EXPECT_EQ(post(R"({"exp":1,"count":1000})", s, stack), SessionPost::BadRequest);
+    EXPECT_EQ(kSessionCountMax, 999);
+    char f[96];
+    EXPECT_TRUE(nights::runFile(nights::RunFile::Frame, "NT_1s_x1_n999_S0001", kSessionCountMax, f, sizeof(f)));
+    EXPECT_FALSE(nights::runFile(nights::RunFile::Frame, "NT_1s_x1_n999_S0001", kSessionCountMax + 1, f, sizeof(f)));
+}
+
+// The session's files by its folder name (core/Nights runFile), one helper for the writers and the readers.
+TEST(SessionTest, FilesFollowTheFolder)
+{
+    SessionStart s{50, 20, 1, "UMA", "20261207T031233Z", false, SessionMode::Auto};
+    const std::string base = id(s);
+    EXPECT_EQ(base, "UMA_auto50s_x1_n20_20261207031233");
+    char f[96];
+    ASSERT_TRUE(nights::runFile(nights::RunFile::Text, base.c_str(), 0, f, sizeof(f)));
+    EXPECT_STREQ(f, "UMA_auto50s_x1_n20_20261207031233.txt");
+    ASSERT_TRUE(nights::runFile(nights::RunFile::Frame, base.c_str(), 20, f, sizeof(f)));
+    EXPECT_STREQ(f, "UMA_auto50s_x1_n20_20261207031233_020.fits");
 }
 
 TEST(SessionTest, SeqOf)
 {
+    EXPECT_EQ(sessionSeqOf("M42_4s_x1_n10_S0007"), 7u);  // the new form: at the end
+    EXPECT_EQ(sessionSeqOf("DARK_4s_x1_n10_S0042-2"), 42u);
+    EXPECT_EQ(sessionSeqOf("S0007_4s_x1_n10_20261205213000"), 0u);  // a target called S0007, with a clock
+    EXPECT_EQ(sessionSeqOf("S0007_4s_x1_n10_S0003"), 3u);
+    EXPECT_EQ(sessionSeqOf("M42_4s_x1_n10_20261205213000"), 0u);
     EXPECT_EQ(sessionSeqOf("S0007_M42_4s_x1_n10"), 7u);
     EXPECT_EQ(sessionSeqOf("S0012_SHOT.jpg"), 12u);
     EXPECT_EQ(sessionSeqOf("S9999_4s_x1"), 9999u);
@@ -174,10 +227,10 @@ TEST(SessionTest, StatusJson)
     ASSERT_TRUE(sessionStatusJson({SessionState::Failed, "x", 2, 1, 0, 0, "nocard", "", "OAFE/DARKS/2s_x1.fits", 0}, out, sizeof(out)));
     EXPECT_STREQ(out, R"({"state":"failed","mode":"custom","id":"x","dir":"","exp":2,"count":1,"done":0,"stacked":0,"error":"nocard","stack":"","fits":"OAFE/DARKS/2s_x1.fits","sat":0.00,"over":false})");
     SessionStatus w{SessionState::Done, "213000_M42_20s_x2_n20", 20, 20, 20, 20, nullptr,
-                    "OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20/stack.jpg", "", 0};
-    w.dir = "OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20";
+                    "OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20/stack.jpg", "", 0};
+    w.dir = "OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20";
     ASSERT_TRUE(sessionStatusJson(w, out, sizeof(out)));
-    EXPECT_NE(std::strstr(out, R"("id":"213000_M42_20s_x2_n20","dir":"OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20","exp":20)"), nullptr) << out;
+    EXPECT_NE(std::strstr(out, R"("id":"213000_M42_20s_x2_n20","dir":"OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20","exp":20)"), nullptr) << out;
     ASSERT_TRUE(sessionStatusJson({SessionState::Idle, "", 0, 0, 0, 0, nullptr, "", "", 0}, out, sizeof(out)));
     EXPECT_STREQ(out, R"({"state":"idle","mode":"custom","id":"","dir":"","exp":0,"count":0,"done":0,"stacked":0,"stack":"","fits":"","sat":0.00,"over":false})");
     // More than kSessionOverPct of the frame at 250 ADU or more: overexposed.
@@ -412,7 +465,7 @@ TEST(SessionTest, DarkBodies)
     ASSERT_EQ(post(R"({"exp":20,"count":10,"gain":4,"dark":true})", s, stack), SessionPost::Start);
     EXPECT_TRUE(s.dark);
     EXPECT_STREQ(s.target, "DARK");  // no target: DARK (FITS OBJECT); a dark run's folder never names one
-    EXPECT_EQ(id(s), "S0001_20s_x4_n10");
+    EXPECT_EQ(id(s), "DARK_20s_x4_n10_S0001");
     ASSERT_EQ(post(R"({"exp":20,"count":10,"dark":true,"target":"M42"})", s, stack), SessionPost::Start);
     EXPECT_STREQ(s.target, "M42");
     ASSERT_EQ(post(R"({"exp":20,"count":10,"dark":false})", s, stack), SessionPost::Start);
@@ -446,10 +499,22 @@ TEST(SessionTest, LogHeadIsKeyValue)
     char out[512];
     ASSERT_TRUE(sessionLogHead(l, out, sizeof(out)));
     EXPECT_STREQ(out, "mode=custom\ntype=light\ntarget=M42\nexposure=20\nexposure_set=20.000146\ngain=2\ncount=20\n"
-                      "start_utc=2026-12-05T21:30:00Z\nmount_ra=05:35:17\nmount_dec=-05*23:28\n"
-                      "optics=Finder, eyepiece 25 mm, pixels 1.4 um: focal length 400.0 mm\nlink=0.21.0\n");
-    // Only what is known: no clock, no mount reply, a dark run.
+                      "start_utc=2026-12-05T21:30:00Z\nnight_noon_utc=2026-12-05T12:00:00Z\nmount_ra=05:35:17\n"
+                      "mount_dec=-05*23:28\noptics=Finder, eyepiece 25 mm, pixels 1.4 um: focal length 400.0 mm\n"
+                      "link=0.21.0\n");
+    // A site known: its longitude and the night's local solar noon (135 E: 06:30 local on the 6th is the night of the
+    // 5th, whose noon was 03:00 UTC).
+    s.site = {135, true};
+    SessionLog j{&s, 20.000146, "2026-12-05T21:30:00Z", nullptr, nullptr, nullptr, nullptr};
+    ASSERT_TRUE(sessionLogHead(j, out, sizeof(out)));
+    EXPECT_STREQ(out, "mode=custom\ntype=light\ntarget=M42\nexposure=20\nexposure_set=20.000146\ngain=2\ncount=20\n"
+                      "start_utc=2026-12-05T21:30:00Z\nnight_noon_utc=2026-12-05T03:00:00Z\nsite_lon=135.000\n");
+    s.nightUtc = nights::utcOfCompact("20261204T230000Z");  // a dark batch's first pair, the night before
+    ASSERT_TRUE(sessionLogHead(j, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, "night_noon_utc=2026-12-04T03:00:00Z\n"), nullptr) << out;
+    // Only what is known: no clock (no night noon, no site either), no mount reply, a dark run.
     SessionStart d{0.5, 3, 1, "DARK", "", true};
+    d.site = {135, true};
     SessionLog m{&d, 0.5, nullptr, nullptr, nullptr, nullptr, "0.21.0"};
     ASSERT_TRUE(sessionLogHead(m, out, sizeof(out)));
     EXPECT_STREQ(out, "mode=custom\ntype=dark\ntarget=DARK\nexposure=0.5\nexposure_set=0.500000\ngain=1\ncount=3\n"
@@ -931,7 +996,7 @@ TEST(SessionModeTest, AutoLockIsOnceAndNamesTheRunOnlyThen)
     EXPECT_FALSE(sessionDir(s, 0, dir, sizeof(dir)));
     ASSERT_TRUE(sessionAutoLock(s, kAutoProbeExp, 80));
     EXPECT_DOUBLE_EQ(s.exp, 30);
-    EXPECT_EQ(id(s, 0), "213000_M42_30s_x4_n20");
+    EXPECT_EQ(id(s, 0), "M42_auto30s_x4_n20_20261205213000");  // Auto says so
     // Locked for the whole run: a later probe (a brighter sky) changes nothing.
     EXPECT_FALSE(sessionAutoLock(s, kAutoProbeExp, 200));
     EXPECT_DOUBLE_EQ(s.exp, 30);
@@ -956,7 +1021,8 @@ TEST(SessionModeTest, LogHeadCarriesTheModeAndTheProbe)
     char out[512];
     ASSERT_TRUE(sessionLogHead(l, out, sizeof(out)));
     EXPECT_STREQ(out, "mode=auto\ntype=light\ntarget=M42\nexposure=30\nexposure_set=30.000102\nprobe_exposure=5\n"
-                      "probe_median=80\nexposure_locked=30\ngain=4\ncount=20\nlink=0.21.0\n");
+                      "probe_median=80\nexposure_locked=30\ngain=4\ncount=20\nnight_noon_utc=2026-12-05T12:00:00Z\n"
+                      "link=0.21.0\n");
     SessionStart p{20, 10, 2, "", "", false};
     p.mode = SessionMode::Preset;
     SessionLog m{&p, 20.000146, nullptr, nullptr, nullptr, nullptr, nullptr};
@@ -1003,7 +1069,7 @@ TEST(SessionModeTest, StatusLongestBodyFits)
 {
     const std::string id(nights::kLeafMax - 1, 'I');
     const std::string dir(nights::kRunDirMax - 1, 'D');
-    const std::string file(nights::kRunDirMax + 15, 'F');  // hw/Session kRunFileMax - 1
+    const std::string file(nights::kRunDirMax + nights::kLeafMax + 4, 'F');  // the longest "<dir>/<leaf>.fits"
     SessionStatus s{SessionState::Stacking, id.c_str(), 12.345, kSessionCountMax, kSessionCountMax, kSessionCountMax,
                     "stopped", file.c_str(), file.c_str(), 100.0f};
     s.dir        = dir.c_str();

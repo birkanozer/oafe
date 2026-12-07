@@ -203,11 +203,26 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-12-06 One guide calibration per camera position (eyepiece, finder), rescaled within a position (30 % rule). The
   finder is an optics preset with its own focal length.
 - 2026-12-06 SD layout: every image under `/OAFE/NIGHTS/<night>/` (`SHOTS`, `SESSIONS`, `DARKRUNS`), master darks in
-  `/OAFE/DARKS`; every name in UTC, the night noon to noon UTC, `NODATE` with no clock. Replaces `DCIM/OAE_nnnn.jpg`
-  and `OAFE/RAW`, `STACK`, `DARK`: old cards are moved by renames at mount, never deleted.
+  `/OAFE/DARKS`; every name in UTC, the night noon to noon UTC (changed 2026-12-07: below), `NODATE` with no clock. Replaces `DCIM/OAE_nnnn.jpg`
+  and `OAFE/RAW`, `STACK`, `DARK`: old cards are moved by renames at mount, never deleted (dropped 2026-12-07: below).
 - 2026-12-06 Frame presets: one exposure x gain list for the session picker and Create dark frames.
 - 2026-12-06 Centre on target moves by an offset GoTo in the mount's coordinates, never a Sync (a bad solve would skew
   every later GoTo). The Link centres after every GoTo with the camera behind an eyepiece (seen in its `:XU#` poll, so
   LCD and Stellarium GoTos get it too; the LCD needs no change).
 - 2026-12-06 The object catalog (`objects.bin`, OpenNGC) and the Tycho IDs (`stars.ids`) are built on the Link or a PC,
   never shipped; the IAU proper names ship as a table.
+- 2026-12-07 No HTTPS and no PWA for now: the Link stays plain HTTP (D1). A certificate made on the device is
+  self-signed (warnings, no app install without a hand-installed CA on every phone); a trusted one needs a public
+  domain and renewals; each TLS session costs ~40 KB of internal RAM and a 1-2 s handshake. "Add to Home Screen" (an
+  icon; full screen on iOS) covers most of it. Revisit only if a PWA-only browser feature becomes necessary.
+- 2026-12-07 The Link is built with `framework = arduino, espidf` and its own lwIP settings (`TCP_SND_BUF`/`TCP_WND`
+  23360, the prebuilt core's sdkconfig otherwise), component versions pinned: file downloads went from ~90-250 to
+  ~390 KB/s (sends sliced to 16 KB, the next card block read while sending). Release builds take ~11 min longer.
+- 2026-12-07 Card layout per night: `NIGHTS/<night>/STACKED/<base>.jpg` and `RAWS/<base>/` (frames `<base>_001.fits`,
+  stack `<base>.fits`, text `<base>.txt`), `<base>` = `<target|NT>_<exp|auto<exp>>_x<gain>_n<count>_<yyyymmddhhmmss>`
+  (full UTC; no clock: `S<nnnn>`). The night switches at 10:00 local solar time from the Drive's site longitude (only
+  when the Drive says a site is set; else noon UTC) and is named by the evening's local date. Single shots are 1-frame
+  sessions; dark runs go to `OAFE/DARKS/RUNS/DARK_<exp>_x<gain>_n<count>_<ts>`. No migration of old cards (user, 2026-12-07): a card with anything under
+  `/OAFE` the Link does not make gets a phone offer, Format or Use anyway (the old files stay untouched and unlisted,
+  a marker on the card stops the offer); until the choice the Link writes nothing to it. Files outside `/OAFE` are
+  ignored. No renames at mount at all (the 2026-12-06 moves and `/OAE` to `/OAFE` are gone).

@@ -17,6 +17,8 @@
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
+#include "net/NetView.hpp"
+#include "net/Sntp.hpp"
 
 namespace bridge::darks
 {
@@ -137,7 +139,7 @@ const char *refusal(session::StartResult r)
     case session::StartResult::Ok: return nullptr;
     case session::StartResult::Busy: return "busy";
     case session::StartResult::NoCam: return "nocam";
-    case session::StartResult::NoCard: return "nocard";
+    case session::StartResult::NoCard: return sd::cardError();
     case session::StartResult::Space: return "space";
     case session::StartResult::LowMem: return "lowmem";
     case session::StartResult::Full: return "full";
@@ -168,6 +170,8 @@ void doRun()
         err = "space";
     }
     blog::printf("darks: %d pair(s) to make, %d skipped (master dark there), %d frames each\n", n, p.n - n, p.frames);
+    nights::Site site{};    // the batch's night: its first pair's site and start, so it never splits in two
+    uint32_t nightUtc = 0;  // 0 until the first pair starts
     for (int k = 0; end == Run::Done && k < n; ++k)
     {
         if (session::holdCancelled())
@@ -187,6 +191,15 @@ void doRun()
             portEXIT_CRITICAL(&lock);
             if (utc0)  // the phone's time at the start, carried on: each pair's folder gets its own UTC start
                 nights::compactOf(utc0 + (millis() - ms0) / 1000, s.time, sizeof(s.time));
+            else if (sntp::utcMs() > 0)  // the Link's clock (what session::start would take)
+                nights::compactOf(static_cast<uint32_t>(sntp::utcMs() / 1000), s.time, sizeof(s.time));
+            if (!nightUtc)
+            {
+                site     = netview::readSite();
+                nightUtc = nights::phoneUtc(s.time);  // 0 with no clock: NODATE anyway
+            }
+            s.site     = site;
+            s.nightUtc = nightUtc;
             r = session::start(s, true, id, sizeof(id));
             if ((r != session::StartResult::Busy && r != session::StartResult::LowMem) || session::holdCancelled())
                 break;
@@ -482,8 +495,8 @@ esp_err_t postDarks(httpd_req_t *req)
     // status ("pairs" 1, "pair" 0: starting) from this answer on, so even a run that fails at once reaches the page.
     if (!cam::ready())
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
-    if (!sd::mounted())
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+    if (!sd::writable())
+        return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
     if (!session::holdBegin())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     session::holdAt(0, 1, 0);

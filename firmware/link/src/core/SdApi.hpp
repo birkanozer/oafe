@@ -35,10 +35,21 @@ enum class SdFormatVerdict
 // Body first (a bad request is 400 whatever the card does), then busy/capture, then the card.
 SdFormatVerdict sdFormatVerdict(const char *body, size_t n, bool present, bool busy, bool captureActive);
 
+// POST /api/sd/layout {"confirm":"use"}: Use anyway for a card whose layout is unknown (core/SdCheck useAnyway).
+enum class SdLayoutVerdict
+{
+    Start,       // 202
+    BadRequest,  // 400 invalid
+    NoCard,      // 503 nocard
+    Busy,        // 409 busy: a format runs
+    NotPending,  // 409 notpending: the card is the Link's already (nothing to choose)
+};
+SdLayoutVerdict sdLayoutVerdict(const char *body, size_t n, bool present, bool busy, bool pending);
+
 uint32_t bytesToMB(uint64_t bytes);  // whole MiB, rounded down
 
 // ---- Camera captures ("Save image"): OAFE/NIGHTS/<night>/SHOTS/<head>_<TARGET|SHOT>.jpg + shots.txt ----
-constexpr size_t kShotPathMax = 64;  // "OAFE/NIGHTS/2026-12-05/SHOTS/213012_<16>-99.jpg" is 51 characters
+constexpr size_t kShotPathMax = 72;  // "OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_<16>-99.fits" is 68 characters
 
 enum class CaptureState : uint8_t
 {
@@ -72,16 +83,12 @@ bool captureBody(const char *body, size_t n, char *time, size_t cap, char *targe
 bool capturePath(const nights::Stamp &st, const char *target, char *out, size_t cap, const char *ext = "jpg");
 
 // A name already on the card, taken: "<base>-<n>.<ext>" for a file ("<name>-<n>" with no extension), "<name>-<n>" for a
-// folder (a run folder's exposure has a dot). Captures and core/SdCheck's moves never overwrite.
+// folder (a run folder's exposure has a dot). Captures never overwrite.
 bool clashName(const char *name, int n, bool file, char *out, size_t cap);
 
 // One shots.txt line: "time=<UTC or none> file=<name> exposure=<..> gain=<..> target=<..>\n".
 bool shotLine(const char *utc, const char *file, const char *exposure, const char *gain, const char *target, char *out,
               size_t cap);
-
-// The index of a directory entry named OAE_nnnn.jpg (any case: FAT short names are upper case), 1..9999; 0 for any
-// other name. The captures of the Link before the nights tree (/DCIM, moved by core/SdCheck).
-uint32_t captureIndexOf(const char *name);
 
 // Cluster size for formatting a card of `cardBytes`: `maxAu` (a power of 2, 512..65536), halved down to 512 while the
 // card would hold fewer than 72000 clusters. Under 65526 clusters FatFs (FM_ANY) falls back to FAT16; the 72000 floor,

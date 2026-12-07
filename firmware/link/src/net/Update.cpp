@@ -24,6 +24,7 @@
 #include "core/UpdateApi.hpp"
 #include "core/Version.hpp"
 #include "hw/Catalog.hpp"
+#include "hw/Mem.hpp"
 #include "net/Http.hpp"
 #include "net/Log.hpp"
 #include "net/NetView.hpp"
@@ -388,6 +389,7 @@ struct Req
             esp_http_client_close(c);
             esp_http_client_cleanup(c);
         }
+        mem::reserveBack(DmaReserve::Tls);  // the session's memory is back: the RAW DMA reserve again, best effort
     }
 };
 
@@ -418,6 +420,7 @@ int openOnce(Req &r, const char *url, bool follow, int64_t &len)
     if (!updapi::hostOf(url, r.host, sizeof r.host))
         std::strcpy(r.host, "?");
     tlsmem::log("tls open");
+    mem::reserveLend(DmaReserve::Tls);  // the session gets the RAW DMA reserve's internal RAM; ~Req takes it back
     tlsmem::lowReset();
     esp_http_client_config_t c{};
     c.url                   = url;

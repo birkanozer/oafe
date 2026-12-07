@@ -170,6 +170,21 @@ Command parse(const char *line, size_t n)
             c.kind = Kind::Wifi;
             return c;
         }
+        if (is(w.w[1], "txpower"))
+        {
+            if (w.n == 2)
+            {
+                c.kind = Kind::TxPower;
+                return c;
+            }
+            char *e      = nullptr;
+            const long v = w.n == 3 ? std::strtol(w.w[2], &e, 10) : 0;
+            if (w.n != 3 || *e || v < 2 || v > 20)
+                return bad(Kind::TxPower);
+            c.n    = static_cast<int>(v);
+            c.kind = Kind::TxPower;
+            return c;
+        }
         // "wifi join <name>": a name with spaces is the rest of the line after "join"
         if (w.n >= 3 && is(w.w[1], "join"))
         {
@@ -222,6 +237,7 @@ const char *usage(Kind k)
         case Kind::Log: return "log [n]";
         case Kind::Wifi: return "wifi | wifi join <saved network name>";
         case Kind::WifiJoin: return "wifi join <saved network name>";
+        case Kind::TxPower: return "wifi txpower [2..20]";
         case Kind::CamOff:
         case Kind::CamOn: return "cam off | cam on";
         case Kind::Reboot: return "reboot [--yes]";
@@ -246,6 +262,7 @@ const char *helpText()
            "  log [n]                      the last n log lines (default 20)\n"
            "  wifi                         saved networks and the link (no passwords)\n"
            "  wifi join <name>             join a saved network now\n"
+           "  wifi txpower [2..20]         show or set the radio's transmit power in dBm (network diagnosis)\n"
            "  cam off | cam on             stop the camera completely / start it again (network diagnosis)\n"
            "  reboot [--yes]               restart the Link\n"
            "Without --yes an install or reboot only says what it would do. The same gates as the phone page apply:\n"

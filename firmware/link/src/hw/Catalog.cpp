@@ -29,6 +29,7 @@
 #include "core/Stars.hpp"
 #include "core/Tycho.hpp"
 #include "core/UpdateApi.hpp"
+#include "hw/Mem.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
 #include "hw/Optics.hpp"
@@ -372,7 +373,7 @@ catapi::Gate gate(bool upload)
     const bool live = uploadLive();
     portEXIT_CRITICAL(&lock);
     catapi::Gate g{};
-    g.mounted  = sd::mounted();
+    g.mounted  = sd::writable();  // the start rules are for writes (builds, uploads)
     g.busy     = sd::formatting() || sd::captureActive() || solve::busy() || update::running() || building ||
              (upload && live);
     g.session  = session::busy();
@@ -384,8 +385,10 @@ catapi::Gate gate(bool upload)
 
 const char *httpStatus(const char *code)
 {
-    if (std::strcmp(code, "nocard") == 0 || std::strcmp(code, "memory") == 0)
-        return std::strcmp(code, "nocard") == 0 ? "503 Service Unavailable" : "500 Internal Server Error";
+    if (std::strcmp(code, "nocard") == 0 || std::strcmp(code, "layout") == 0)
+        return "503 Service Unavailable";
+    if (std::strcmp(code, "memory") == 0)
+        return "500 Internal Server Error";
     if (std::strcmp(code, "card") == 0)
         return "500 Internal Server Error";
     if (std::strcmp(code, "invalid") == 0 || std::strcmp(code, "size") == 0 || std::strcmp(code, "type") == 0)
@@ -397,6 +400,8 @@ const char *httpStatus(const char *code)
 
 esp_err_t replyCode(httpd_req_t *req, const char *code)
 {
+    if (std::strcmp(code, "nocard") == 0 || std::strcmp(code, "layout") == 0)
+        code = sd::cardError();  // a card whose layout is unknown: "layout" (the page offers Format or Use anyway)
     char body[64];
     std::snprintf(body, sizeof(body), "{\"ok\":false,\"error\":\"%s\"}", code);
     return http::sendJson(req, httpStatus(code), body);
@@ -527,8 +532,8 @@ const char *stopReason()
     // RAW init (hw/Mem refusal, core/MemBudget), so a loop must not start beside a build that keeps them.
     if (session::busy())
         return "session";
-    if (solve::busy() || robinfw::busy() || sd::formatting() || !sd::mounted())
-        return sd::mounted() ? "busy" : "nocard";
+    if (solve::busy() || robinfw::busy() || sd::formatting() || !sd::writable())
+        return sd::writable() ? "busy" : sd::cardError();
     if (netview::mountMoving())
         return "mount busy";
     return nullptr;
@@ -998,7 +1003,7 @@ void buildTask(void *)
             continue;
         if ((err = stopReason()) != nullptr)
             break;
-        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < cfg::kTlsMinInternal)
+        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) + mem::reserved() < cfg::kTlsMinInternal)
         {
             tlsmem::log("catalog: too little for HTTPS");
             err = "memory";
@@ -1157,7 +1162,7 @@ const char *buildObjects(uint8_t *buf, uint8_t *out, uint32_t &count, uint64_t &
     {
         if ((err = stopReason()) != nullptr)
             break;
-        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < cfg::kTlsMinInternal)
+        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) + mem::reserved() < cfg::kTlsMinInternal)
         {
             tlsmem::log("catalog: too little for HTTPS");
             err = "memory";
@@ -1227,7 +1232,7 @@ const char *startBuild(File kind)
     const uint32_t spaceMB = kind == File::Objects ? cfg::kObjBuildSpaceMB : cfg::kCatBuildSpaceMB;
     if (const char *e = catapi::startVerdict(gate(true), true, static_cast<uint64_t>(spaceMB) << 20))
         return e;
-    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < cfg::kTlsMinInternal)
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) + mem::reserved() < cfg::kTlsMinInternal)
     {
         tlsmem::log("catalog: too little to start a build");
         return "memory";
@@ -1528,7 +1533,7 @@ esp_err_t postCatalog(httpd_req_t *req)
             cancelReq = true;  // the task removes its temp files as it ends
         else
         {
-            if (sd::mounted())  // never wait behind a format in the httpd task; a stars build's finished files go too
+            if (sd::writable())  // never wait behind a format in the httpd task; a stars build's finished files go too
                 sd::job(wanted && buildKind == File::Objects ? dropObjPart : removeTemps, nullptr);
             setPhase(catapi::Phase::Idle);
         }
@@ -1583,7 +1588,7 @@ esp_err_t postUpload(httpd_req_t *req)
         return refuse(req, "offset");
     const bool start = pv == catapi::Piece::Start;
     // The full rules for the first piece only: a release check or a capture that starts mid-upload must not end it.
-    if (const char *e = start ? catapi::startVerdict(gate(false), false, total) : sd::mounted() ? nullptr : "nocard")
+    if (const char *e = start ? catapi::startVerdict(gate(false), false, total) : sd::writable() ? nullptr : sd::cardError())
         return refuse(req, e);
     auto *buf = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_INTERNAL));
     if (!buf)

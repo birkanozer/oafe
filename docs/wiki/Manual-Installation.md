@@ -29,8 +29,8 @@ cd oafe
 ```
 
 Without git: download the source zip of the [latest release](https://github.com/birkanozer/oafe/releases/latest)
-and unpack it. On Windows keep the folder path short (`C:\oafe`, at most about 80 characters): the ARM compiler builds
-long include paths and fails past Windows' 260-character limit.
+and unpack it. On Windows keep the folder path short (`C:\oafe`, at most 34 characters): the Link's ESP-IDF build makes
+folders that hold the folder path twice and fails past Windows' path limit (the ARM compiler past 260 characters).
 
 ## 2. Python and PlatformIO
 
@@ -64,7 +64,9 @@ python3 -m venv .venv
 
 (`uv venv .venv` and `uv pip install --python .venv/... platformio` work too.) PlatformIO downloads the STM32 and
 ESP32-S3 toolchains and OpenOCD into `.pio-core/` on the first build (a few hundred MB, once): the folder is set in
-both `platformio.ini` files.
+both `platformio.ini` files. The Link's first build also fetches ESP-IDF, its Python environment and the components it
+uses (about 1 GB more, partly into `firmware/link/managed_components/`) and compiles them, so it takes 15-25 minutes
+and needs internet; later builds take a minute or two.
 
 Below, `pio` means `..\..\.venv\Scripts\pio.exe` on Windows and `../../.venv/bin/pio` on macOS and Linux, run from
 `firmware/drive/` or `firmware/link/`.

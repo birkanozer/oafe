@@ -124,9 +124,15 @@ bool stampOfStart(const SessionStart &s, uint32_t seq, nights::Stamp &st)
     if (s.time[0])
     {
         const uint32_t utc = nights::utcOfCompact(s.time);
-        return utc >= nights::kClockFrom && nights::stampOf(utc, 0, st);
+        nights::Stamp at;  // a dark batch's night: its first pair's
+        if (utc < nights::kClockFrom || !nights::stampOf(utc, 0, s.site, st) ||
+            (s.nightUtc && !nights::stampOf(s.nightUtc, 0, s.site, at)))
+            return false;
+        if (s.nightUtc)
+            std::memcpy(st.night, at.night, sizeof(st.night));
+        return true;
     }
-    return nights::stampOf(0, seq, st);
+    return nights::stampOf(0, seq, s.site, st);
 }
 }  // namespace
 
@@ -134,7 +140,7 @@ bool sessionId(const SessionStart &s, uint32_t seq, char *out, size_t cap)
 {
     nights::Stamp st;
     return s.exp > 0 && stampOfStart(s, seq, st) &&  // Auto: no name before sessionAutoLock
-           nights::runLeaf(st, s.dark, s.target, s.exp, s.gain, s.count, out, cap);
+           nights::runLeaf(st, s.dark, s.target, s.mode == SessionMode::Auto, s.exp, s.gain, s.count, out, cap);
 }
 
 bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap)
@@ -142,7 +148,7 @@ bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap)
     nights::Stamp st;
     char leaf[nights::kLeafMax];
     return s.exp > 0 && stampOfStart(s, seq, st) &&  // Auto: no folder before sessionAutoLock
-           nights::runLeaf(st, s.dark, s.target, s.exp, s.gain, s.count, leaf, sizeof(leaf)) &&
+           nights::runLeaf(st, s.dark, s.target, s.mode == SessionMode::Auto, s.exp, s.gain, s.count, leaf, sizeof(leaf)) &&
            nights::runDir(st.night, s.dark ? nights::Group::DarkRuns : nights::Group::Sessions, leaf, out, cap);
 }
 
@@ -182,6 +188,16 @@ bool sessionLogHead(const SessionLog &l, char *out, size_t cap)
     std::snprintf(num, sizeof(num), "%d", s.count);
     line("count", num);
     line("start_utc", l.start);
+    const uint32_t start = nights::phoneUtc(s.time);  // the night's noon and the site it came from (none for NODATE)
+    const uint32_t utc   = start && s.nightUtc ? s.nightUtc : start;
+    char noon[24];
+    line("night_noon_utc",
+         utc && nights::isoOf(nights::nightNoonUtc(nights::nightOf(utc, s.site.lonEast, s.site.known), s.site), noon,
+                              sizeof(noon))
+             ? noon
+             : nullptr);
+    std::snprintf(num, sizeof(num), "%.3f", s.site.lonEast);
+    line("site_lon", utc && s.site.known ? num : nullptr);
     line("mount_ra", l.ra);
     line("mount_dec", l.dec);
     if (l.optics)
@@ -200,16 +216,19 @@ const char *sessionEndReason(const char *error, const char *stopReason)
 
 uint32_t sessionSeqOf(const char *name)
 {
-    if (name == nullptr || (name[0] != 'S' && name[0] != 's'))
+    nights::Leaf l;
+    const bool run = nights::parseLeaf(name, l);  // a run folder, either form: S nnnn at the end (new) or the start (old)
+    const char *s  = run ? l.head : name;         // else a shot's or another old name: the start
+    if (s == nullptr || (s[0] != 'S' && s[0] != 's'))
         return 0;
     uint32_t v = 0;
     for (int i = 1; i <= 4; ++i)
     {
-        if (name[i] < '0' || name[i] > '9')
+        if (s[i] < '0' || s[i] > '9')
             return 0;
-        v = v * 10 + static_cast<uint32_t>(name[i] - '0');
+        v = v * 10 + static_cast<uint32_t>(s[i] - '0');
     }
-    return name[5] == '_' && v >= 1 && v <= kSessionSeqMax ? v : 0;
+    return (run ? s[5] == '\0' : s[5] == '_') && v >= 1 && v <= kSessionSeqMax ? v : 0;
 }
 
 SessionTiming sessionTiming(double exp)

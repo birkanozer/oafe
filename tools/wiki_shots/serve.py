@@ -83,9 +83,9 @@ def fake_fits(w=320, h=240):
 
 
 FITS = fake_fits()
-SES_ID = "204512_M42_10s_x4_n12"  # the nights tree (core/Nights): UTC head, x = gain, n = count
-SES_DIR = "OAFE/NIGHTS/2026-12-01/SESSIONS/" + SES_ID
-M31_DIR = "OAFE/NIGHTS/2026-11-30/SESSIONS/221004_M31_20s_x8_n30"
+SES_ID = "M42_10s_x4_n12_20261201204512"  # the nights tree (core/Nights): x = gain, n = count, the UTC start last
+SES_DIR = "OAFE/NIGHTS/2026-12-01/RAWS/" + SES_ID  # its JPEG: OAFE/NIGHTS/2026-12-01/STACKED/<SES_ID>.jpg
+M31_DIR = "OAFE/NIGHTS/2026-11-30/RAWS/M31_20s_x8_n30_20261130221004"
 hist = [[round(1.2 * math.sin(i / 4.0) + 0.3 * math.cos(i * 1.7), 2), round(0.8 * math.cos(i / 5.0) - 0.2 * math.sin(i * 1.3), 2)] for i in range(60)]
 API = {
     "/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2, "ssid": "OAFE-Link", "defaultPass": False, "defaultPassIgnored": False,
@@ -108,7 +108,7 @@ API = {
                  "aec": False, "exposure": 1200, "exposureMax": 2000, "agc": False, "gain": 16, "gainMax": 64,
                  "vflip": False, "hmirror": False, "streamPort": PORT + 1, "capture": "idle"},
     "/api/cam/session": {"state": "done", "mode": "preset", "id": SES_ID, "dir": SES_DIR, "exp": 10, "gain": 4, "count": 12,
-                         "done": 12, "stacked": 12, "stack": SES_DIR + "/stack.jpg", "fits": SES_DIR + "/stack.fits",
+                         "done": 12, "stacked": 12, "stack": "OAFE/NIGHTS/2026-12-01/STACKED/" + SES_ID + ".jpg", "fits": SES_DIR + "/" + SES_ID + ".fits",
                          "over": False, "sat": 0.0},
     # chk.have: one mark per pair, '1' a master dark is there (50x4 has none); a POST check bumps seq (sim_post)
     "/api/cam/darks": {"state": "idle", "pairs": "10x1,10x2,10x4,20x1,20x2,20x4,30x1,30x2,30x4,40x1,40x2,40x4,50x1,50x2,50x4", "frames": 20,
@@ -313,9 +313,9 @@ def frame_post(body):
 
 
 def shot_path(body, ext):
-    """A shot's path as the Link names it: <HHMMSS>_<target>.<ext> (the page's target, else SHOT)."""
+    """A shot's path as the Link names it: <yyyymmddhhmmss UTC>_<target>.<ext> (the page's target, else SHOT)."""
     tg = re.sub(r"[^A-Z0-9-]", "", str(body.get("target") or "").upper())[:16] or "SHOT"
-    return "OAFE/NIGHTS/2026-12-01/SHOTS/%s_%s.%s" % ((utcnow() + OFFSET).strftime("%H%M%S"), tg, ext)
+    return "OAFE/NIGHTS/2026-12-01/SHOTS/%s_%s.%s" % ((utcnow() + OFFSET).strftime("%Y%m%d%H%M%S"), tg, ext)
 
 
 def capture_post(body):
@@ -433,9 +433,14 @@ def images(q):
     def run(k, i, dark=False):
         t, e, g, c = tg[(k + i) % len(tg)]
         hh = "%02d%02d00" % (23 - i % 4, 50 - 5 * i)
-        name = ("%s_%ss_x%d_n%d" % (hh, e, g, c)) if dark else ("%s_%s_%ss_x%d_n%d" % (hh, t, e, g, c))
-        return {"name": name, "date": nights[k].replace("-", "") + "-" + hh, "target": "" if dark else t, "exp": e, "gain": g,
-                "count": c, "stack": not dark, "fits": not dark, "running": False}
+        auto = not dark and (k, i) == (0, 3)  # one Auto session on the newest night
+        stamp = nights[k].replace("-", "") + hh
+        name = "%s_%s%ss_x%d_n%d_%s" % ("DARK" if dark else t, "auto" if auto else "", e, g, c, stamp)
+        r = {"name": name, "date": nights[k].replace("-", "") + "-" + hh, "target": "" if dark else t, "exp": e, "gain": g,
+             "count": c, "stack": not dark, "fits": not dark, "raws": True, "txt": True, "running": False}
+        if auto:
+            r["auto"] = True
+        return r
 
     def group(k, g):
         if g == "sessions":
@@ -654,13 +659,14 @@ class H(BaseHTTPRequestHandler):
             if d == "OAFE/NIGHTS":
                 es = [{"name": n, "dir": True, "size": 0, "time": 0} for n in ("2026-12-01", "2026-11-30")]
             elif d.count("/") == 2 and d.startswith("OAFE/NIGHTS/"):
-                es = [{"name": g, "dir": True, "size": 0, "time": 0} for g in ("SHOTS", "SESSIONS")]
-            elif d.endswith("/SESSIONS"):
+                es = [{"name": g, "dir": True, "size": 0, "time": 0} for g in ("STACKED", "SHOTS", "RAWS")]
+            elif d.endswith("/RAWS"):
                 es = [{"name": r.rsplit("/", 1)[1], "dir": True, "size": 0, "time": 0} for r in (SES_DIR, M31_DIR)
                       if r.startswith(d + "/")]
-            elif "/SESSIONS/" in d:
-                es = [{"name": "session.txt", "dir": False, "size": 6120, "time": 1796165112}] + [
-                    {"name": "%04d.fits" % k, "dir": False, "size": 9826560, "time": 1796165112 + 25 * k}
+            elif "/RAWS/" in d:
+                base = d.rsplit("/", 1)[1]
+                es = [{"name": base + ".txt", "dir": False, "size": 6120, "time": 1796165112}] + [
+                    {"name": "%s_%03d.fits" % (base, k), "dir": False, "size": 9826560, "time": 1796165112 + 25 * k}
                     for k in range(12, 0, -1)]
             else:
                 es = [{"name": "2045%02d_SHOT.jpg" % k, "dir": False, "size": 912384 + 1000 * k, "time": 1796164000 + 60 * k}

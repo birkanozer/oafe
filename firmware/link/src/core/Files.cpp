@@ -11,7 +11,7 @@ namespace bridge::files
 namespace
 {
 const char *const kRoots[]  = {"OAFE/NIGHTS", "OAFE/DARKS", "OAFE/BACKUP", "OAFE/FIRMWARE"};
-const char *const kGroups[] = {"SHOTS", "SESSIONS", "DARKRUNS"};  // the folders of a night
+const char *const kGroups[] = {"SHOTS", "RAWS", "STACKED", "DARKRUNS"};  // the folders of a night
 
 char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 
@@ -101,7 +101,7 @@ bool dirOk(const char *dir)
     if (!nights::nightOk(night, static_cast<size_t>(slash - night)))
         return false;
     if (!std::strchr(group, '/'))
-        return isOneOf(group, std::strlen(group), kGroups, 3);
+        return isOneOf(group, std::strlen(group), kGroups, 4);
     return sessionDirOk(dir);
 }
 
@@ -181,7 +181,10 @@ bool beingWritten(const char *path, const Writers &w)
         return true;
     if (w.darkFile && w.darkFile[0] && startsDir(path, w.darkFile))  // case folded, as FAT finds it
         return true;
-    return (w.exposing || w.stacking) && w.runDir && w.runDir[0] && startsDir(path, w.runDir);
+    if (!(w.exposing || w.stacking) || !w.runDir || !w.runDir[0])
+        return false;
+    char jpg[kPathMax];  // its stacked JPEG in STACKED (nights stackJpg)
+    return startsDir(path, w.runDir) || (nights::stackJpg(w.runDir, jpg, sizeof(jpg)) && startsDir(path, jpg));
 }
 
 uint32_t fatTime(uint16_t date, uint16_t time)
@@ -243,23 +246,6 @@ bool listJson(const char *dir, const Page &p, char *out, size_t cap)
     o.add("],\"more\":%s}", p.more ? "true" : "false");
     return o.ok;
 }
-
-int gainFromLog(const char *text, size_t n)
-{
-    static const char kKey[] = "gain: x";
-    const size_t kl          = sizeof(kKey) - 1;
-    for (size_t i = 0; i + kl < n; ++i)
-        if (std::memcmp(text + i, kKey, kl) == 0)
-        {
-            int g = 0;
-            size_t j = i + kl;
-            for (; j < n && j < i + kl + 3 && text[j] >= '0' && text[j] <= '9'; ++j)
-                g = g * 10 + (text[j] - '0');
-            return j > i + kl ? g : 0;
-        }
-    return 0;
-}
-
 
 namespace
 {
@@ -348,6 +334,16 @@ bool listItem(nights::Group g, const char *name, bool dir, uint32_t &key)
             return false;
         key = darkKey(name);
         return true;
+    case nights::Group::Stacked:
+    {
+        const size_t n = std::strlen(name);
+        if (dir || n <= 4 || std::strcmp(name + n - 4, ".jpg") != 0)
+            return false;
+        char base[kNameMax + 1];
+        std::snprintf(base, sizeof(base), "%.*s", static_cast<int>(n - 4), name);
+        key = nights::orderKey(base);
+        return true;
+    }
     }
     return false;
 }
@@ -469,10 +465,11 @@ void runJson(Out &o, const char *night, const Item &it, bool comma)
     nights::parseLeaf(it.name, l);
     char date[16];
     nights::runDate(night, l.head, date, sizeof(date));
-    o.add("%s{\"name\":\"%s\",\"date\":\"%s\",\"target\":\"%s\",\"exp\":%.6g,\"gain\":%d,\"count\":%d,"
-          "\"stack\":%s,\"fits\":%s,\"running\":%s}",
-          comma ? "," : "", it.name, date, l.target, l.expS, l.gain, l.count, it.jpg ? "true" : "false",
-          it.fits ? "true" : "false", it.running ? "true" : "false");
+    o.add("%s{\"name\":\"%s\",\"date\":\"%s\",\"target\":\"%s\",\"exp\":%.6g,%s\"gain\":%d,\"count\":%d,"
+          "\"stack\":%s,\"fits\":%s,\"raws\":%s,\"txt\":%s,\"running\":%s}",
+          comma ? "," : "", it.name, date, l.target, l.expS, l.autoExp ? "\"auto\":true," : "", l.gain, l.count,
+          it.jpg ? "true" : "false", it.fits ? "true" : "false", it.raws ? "true" : "false", it.txt ? "true" : "false",
+          it.running ? "true" : "false");
 }
 
 void fileJson(Out &o, const char *night, const Item &it, bool comma)
@@ -511,6 +508,7 @@ const char *groupKey(nights::Group g)
     case nights::Group::Sessions: return "sessions";
     case nights::Group::DarkRuns: return "darkruns";
     case nights::Group::Darks: return "darks";
+    case nights::Group::Stacked: return "sessions";  // never asked for: the sessions group lists them
     }
     return "sessions";
 }

@@ -25,7 +25,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120  # no cache: the Link's ESP-IDF build alone is ~20 min (IDF and components downloaded)
     permissions:
       contents: read
     steps:
@@ -70,6 +70,8 @@ jobs:
       - name: Build release images, leak scan, SHA-256 list
         env:
           OAFE_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          # the exact versions of the ESP-IDF build's Python environment (the platform asks for ranges)
+          PIP_CONSTRAINT: ${{ github.workspace }}/firmware/link/idf-pip-constraints.txt
         run: bash tools/build_release.sh
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

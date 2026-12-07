@@ -58,6 +58,20 @@ TEST(SdApiTest, StatusJsonTooSmallBufferFails)
     EXPECT_FALSE(sdStatusJson({true, 30436, 30420, false, nullptr, nullptr}, out, sizeof(out)));
 }
 
+// Use anyway: the exact body first, then the card, a format running, and only while the layout is unknown.
+TEST(SdApiTest, LayoutUseAnyway)
+{
+    using bridge::SdLayoutVerdict;
+    using bridge::sdLayoutVerdict;
+    const std::string ok = R"({"confirm":"use"})";
+    EXPECT_EQ(sdLayoutVerdict(ok.c_str(), ok.size(), true, false, true), SdLayoutVerdict::Start);
+    EXPECT_EQ(sdLayoutVerdict(ok.c_str(), ok.size(), true, false, false), SdLayoutVerdict::NotPending);
+    EXPECT_EQ(sdLayoutVerdict(ok.c_str(), ok.size(), true, true, true), SdLayoutVerdict::Busy);
+    EXPECT_EQ(sdLayoutVerdict(ok.c_str(), ok.size(), false, false, true), SdLayoutVerdict::NoCard);
+    for (const char *bad : {"", "{}", R"({"confirm":"format"})", R"({"confirm":"Use"})", R"({"confirm":true})"})
+        EXPECT_EQ(sdLayoutVerdict(bad, std::strlen(bad), true, false, true), SdLayoutVerdict::BadRequest) << bad;
+}
+
 TEST(SdApiTest, FormatStartsOnExactConfirm)
 {
     EXPECT_EQ(verdict(R"({"confirm":"format"})"), SdFormatVerdict::Start);
@@ -138,18 +152,22 @@ TEST(SdApiTest, CapturePaths)
 {
     using bridge::nights::Stamp;
     Stamp d{}, n{};
-    ASSERT_TRUE(bridge::nights::stampOf(1796506212u, 0, d));  // 2026-12-05T21:30:12Z
-    ASSERT_TRUE(bridge::nights::stampOf(0, 7, n));
+    ASSERT_TRUE(bridge::nights::stampOf(1796506212u, 0, bridge::nights::Site{}, d));  // 2026-12-05T21:30:12Z
+    ASSERT_TRUE(bridge::nights::stampOf(0, 7, bridge::nights::Site{}, n));
     char out[bridge::kShotPathMax];
     ASSERT_TRUE(bridge::capturePath(d, "", out, sizeof(out)));
-    EXPECT_STREQ(out, "OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg");
+    EXPECT_STREQ(out, "OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_SHOT.jpg");
     ASSERT_TRUE(bridge::capturePath(d, "MOON", out, sizeof(out)));
-    EXPECT_STREQ(out, "OAFE/NIGHTS/2026-12-05/SHOTS/213012_MOON.jpg");
+    EXPECT_STREQ(out, "OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_MOON.jpg");
     ASSERT_TRUE(bridge::capturePath(n, nullptr, out, sizeof(out)));
     EXPECT_STREQ(out, "OAFE/NIGHTS/NODATE/SHOTS/S0007_SHOT.jpg");
     EXPECT_FALSE(bridge::capturePath(d, "", out, 20));
     ASSERT_TRUE(bridge::capturePath(d, "", out, sizeof(out), "fits"));  // the Frame loop's Save image
-    EXPECT_STREQ(out, "OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.fits");
+    EXPECT_STREQ(out, "OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_SHOT.fits");
+    // The longest: a 16-character target with the full UTC time, FITS, room left for a "-99" clash suffix.
+    ASSERT_TRUE(bridge::capturePath(d, "ABCDEFGHIJKLMNOP", out, sizeof(out), "fits"));
+    EXPECT_STREQ(out, "OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_ABCDEFGHIJKLMNOP.fits");
+    EXPECT_LT(std::strlen(out) + 3, sizeof(out));
 }
 
 // A name already taken gets "-<n>" (before the extension of a file): nothing is ever overwritten.
@@ -176,22 +194,6 @@ TEST(SdApiTest, ShotsLog)
     ASSERT_TRUE(bridge::shotLine(nullptr, "S0007_M42.jpg", "300", "12", "M42", out, sizeof(out)));
     EXPECT_STREQ(out, "time=none file=S0007_M42.jpg exposure=300 gain=12 target=M42\n");
     EXPECT_FALSE(bridge::shotLine(nullptr, "S0007_M42.jpg", "300", "12", "M42", out, 20));
-}
-
-TEST(SdApiTest, CaptureIndexOfName)
-{
-    using bridge::captureIndexOf;
-    EXPECT_EQ(captureIndexOf("OAE_0007.jpg"), 7u);
-    EXPECT_EQ(captureIndexOf("OAE_0007.JPG"), 7u);  // FAT short name
-    EXPECT_EQ(captureIndexOf("oae_9999.Jpg"), 9999u);
-    EXPECT_EQ(captureIndexOf("OAE_0000.jpg"), 0u);
-    EXPECT_EQ(captureIndexOf("OAE_007.jpg"), 0u);
-    EXPECT_EQ(captureIndexOf("OAE_00071.jpg"), 0u);
-    EXPECT_EQ(captureIndexOf("OAE_00a7.jpg"), 0u);
-    EXPECT_EQ(captureIndexOf("IMG_0007.jpg"), 0u);
-    EXPECT_EQ(captureIndexOf("OAE_0007.png"), 0u);
-    EXPECT_EQ(captureIndexOf(""), 0u);
-    EXPECT_EQ(captureIndexOf(nullptr), 0u);
 }
 
 TEST(SdApiTest, CaptureStateNames)
@@ -224,7 +226,7 @@ TEST(SdApiTest, CaptureBody)
         EXPECT_FALSE(body(bad)) << bad;
     // the name it gives
     bridge::nights::Stamp st;
-    ASSERT_TRUE(bridge::nights::stampOf(1796592612u, 0, st));
+    ASSERT_TRUE(bridge::nights::stampOf(1796592612u, 0, bridge::nights::Site{}, st));
     char path[96];
     ASSERT_TRUE(bridge::capturePath(st, "M42", path, sizeof(path), "fits"));
     EXPECT_NE(std::strstr(path, "_M42.fits"), nullptr) << path;

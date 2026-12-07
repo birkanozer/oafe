@@ -310,12 +310,15 @@ Every field: [Dark frames](Camera-and-Imaging#dark-frames) and [Autoguiding](Cam
 
 More: [Star Catalog](Star-Catalog).
 
-**Folder check.** Every time the Link mounts the card (boot, card inserted, after a format) it checks the folders
-(`/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`, `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`), makes missing ones, moves a
-file that sits where a folder belongs to `<name>.bad-<n>`, removes leftover `*.part` files and lists sessions whose
-stack never finished. A card from an older Link has its `DCIM`, `OAFE/RAW`, `OAFE/STACK` and `OAFE/DARK` moved into the
-nights layout ([Images and Sessions](Images-and-Sessions#the-cards-folders)); the check says how many. It never
-deletes photos, frames, stacks or darks, and never formats on its own. The last result is in `OAFE/boot-check.txt`.
+**Folder check.** Every time the Link mounts the card (boot, card inserted, after a format) it first checks that
+everything under `/OAFE` is the Link's own. A card with files from an older layout or another tool gets nothing
+written until you choose Format or Use anyway on the Images page
+([A card from an older layout or another tool](Images-and-Sessions#a-card-from-an-older-layout-or-another-tool));
+the Link still reads it meanwhile (the catalogs for plate solving, images, downloads). On its own card it makes the
+missing folders (`/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`, `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`), removes
+its own leftover `*.part` files and lists sessions whose stack never finished. It never moves or renames your files,
+never deletes photos, frames, stacks or darks, and never formats on its own. The last result is in
+`OAFE/boot-check.txt`.
 
 ## Settings > Update
 
