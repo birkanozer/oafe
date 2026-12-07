@@ -241,6 +241,14 @@ file. Slices and their order: `docs/architecture.md` §8.
   it, but a Windows laptop (Intel WiFi) did not list it in its scans for minutes. Later the same day it listed it and
   joined with a saved profile once a scan showed it (`netsh wlan connect` before that fails: "network not available").
   Probably Windows' scan cache; a wiki note for PC users may be enough.
+- link-perf review leftovers (small windows, not seen on the bench):
+  - `hw/Frame.cpp` `close()` still waits 750 x 20 ms for the send, sized for the old 1 s stall timeout; `txRun` now
+    allows 10 s. A send still running at the next `open()` gets its buffer pointers overwritten (~400 KB PSRAM leak).
+  - The page limiter frees a slot at the headers, and `sesImg`'s `src` and `images.js`' raw fetches bypass it: a stack
+    JPEG body plus an `img=1` body plus 3 limited requests can still fill the 5 sockets and purge the WebSocket.
+  - The live view setup and a re-stack set no owner bit when the reserve is not held, so the loop's `reserveRetry` can
+    take the block they are about to allocate; a re-stack's 202 counts a reserve an HTTPS session may borrow first.
+  - Page asset sends count in `files::busy()`: a delete answers 503 busy while a page loads.
 
 ## Debate
 
