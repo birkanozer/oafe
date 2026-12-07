@@ -19,9 +19,23 @@ class FakeFs : public Fs
     std::map<std::string, uint32_t> times;     // mtime
     std::map<std::string, std::string> text;   // file contents for readHead
     int removes = 0;
+    int budget  = -1;  // >= 0: changes left before the card is "pulled" (every change fails from then on)
 
     void file(const std::string &p) { nodes[p] = Kind::File; }
     void dir(const std::string &p) { nodes[p] = Kind::Dir; }
+    bool spend()
+    {
+        if (budget == 0)
+            return false;
+        if (budget > 0)
+            --budget;
+        return true;
+    }
+    bool hasChildren(const std::string &d) const
+    {
+        auto it = nodes.lower_bound(d + "/");
+        return it != nodes.end() && it->first.compare(0, d.size() + 1, d + "/") == 0;
+    }
     Kind kind(const std::string &p) override
     {
         auto it = nodes.find(p);
@@ -29,14 +43,32 @@ class FakeFs : public Fs
     }
     bool makeDir(const std::string &p) override
     {
-        if (failMkdir[p] || kind(p) != Kind::None)
+        if (failMkdir[p] || kind(p) != Kind::None || !spend())
             return false;
         nodes[p] = Kind::Dir;
         return true;
     }
+    bool removeDir(const std::string &p) override
+    {
+        if (kind(p) != Kind::Dir || hasChildren(p) || !spend())
+            return false;  // never a folder with anything in it
+        nodes.erase(p);
+        return true;
+    }
+    std::string findSuffix(const std::string &d, const char *suffix) override
+    {
+        std::vector<Entry> l;
+        if (!list(d, l))
+            return "";
+        const std::string s = suffix;
+        for (const Entry &e : l)
+            if (e.name.size() >= s.size() && e.name.compare(e.name.size() - s.size(), s.size(), s) == 0)
+                return e.name;
+        return "";
+    }
     bool rename(const std::string &a, const std::string &b) override
     {
-        if (failRename[a] || kind(a) == Kind::None || kind(b) != Kind::None)
+        if (failRename[a] || kind(a) == Kind::None || kind(b) != Kind::None || !spend())
             return false;  // FatFs refuses an existing destination
         std::map<std::string, Kind> moved;  // a folder takes its children with it
         for (auto it = nodes.begin(); it != nodes.end();)
@@ -54,7 +86,7 @@ class FakeFs : public Fs
     }
     bool remove(const std::string &p) override
     {
-        if (failRemove[p] || kind(p) != Kind::File)
+        if (failRemove[p] || kind(p) != Kind::File || !spend())
             return false;
         nodes.erase(p);
         ++removes;
@@ -130,14 +162,17 @@ TEST(SdCheckTest, HealthyCardIsLeftAlone)
 {
     FakeFs fs;
     fullTree(fs);
-    const std::string run = "/sd/OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20";
+    const std::string b = "M42_20s_x2_n20_20261205213000", run = "/sd/OAFE/NIGHTS/2026-12-05/RAWS/" + b;
     fs.dir("/sd/OAFE/NIGHTS/2026-12-05");
-    fs.dir("/sd/OAFE/NIGHTS/2026-12-05/SESSIONS");
-    fs.dir("/sd/OAFE/NIGHTS/2026-12-05/SHOTS");
-    fs.file("/sd/OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg");
+    fs.dir("/sd/OAFE/NIGHTS/2026-12-05/RAWS");
+    fs.dir("/sd/OAFE/NIGHTS/2026-12-05/STACKED");
+    fs.dir("/sd/OAFE/NIGHTS/2026-12-05/SHOTS");  // shots.txt alone: stays
+    fs.file("/sd/OAFE/NIGHTS/2026-12-05/SHOTS/shots.txt");
+    fs.file("/sd/OAFE/NIGHTS/2026-12-05/STACKED/NT_NA_xNA_n1_20261205213012.jpg");
     fs.dir(run);
-    fs.file(run + "/0001.fits");
-    fs.file(run + "/stack.jpg");
+    fs.file(run + "/" + b + "_001.fits");
+    fs.file(run + "/" + b + ".txt");
+    fs.file("/sd/OAFE/NIGHTS/2026-12-05/STACKED/" + b + ".jpg");
     fs.file("/sd/OAFE/DARKS/20s_x2.fits");
     fs.file("/sd/OAFE/CATALOG/stars.bin");
     const auto before = fs.nodes;
@@ -216,34 +251,36 @@ TEST(SdCheckTest, UnfinishedSessionsAreListedNotTouched)
     FakeFs fs;
     fullTree(fs);
     const std::string n = "/sd/OAFE/NIGHTS/2026-12-05";
-    for (const std::string &d : {n, n + "/SESSIONS", n + "/DARKRUNS", n + "/SHOTS"})
+    for (const std::string &d : {n, n + "/RAWS", n + "/STACKED", n + "/DARKRUNS"})
         fs.dir(d);
-    fs.dir(n + "/SESSIONS/213000_M42_20s_x2_n20");
-    fs.file(n + "/SESSIONS/213000_M42_20s_x2_n20/stack.jpg");
-    fs.dir(n + "/SESSIONS/220000_M31_10s_x1_n5");
-    fs.file(n + "/SESSIONS/220000_M31_10s_x1_n5/stack.fits");  // FITS written, JPEG not: it has a stack
-    fs.dir(n + "/SESSIONS/023000_M13_10s_x1_n30");
-    fs.file(n + "/SESSIONS/023000_M13_10s_x1_n30/0001.fits");
+    const std::string a = "M42_20s_x2_n20_20261205213000", b = "M31_10s_x1_n5_20261205220000", c = "M13_10s_x1_n30_20261206023000";
+    fs.dir(n + "/RAWS/" + a);
+    fs.file(n + "/STACKED/" + a + ".jpg");
+    fs.dir(n + "/RAWS/" + b);
+    fs.file(n + "/RAWS/" + b + "/" + b + ".fits");  // FITS written, JPEG not: it has a stack
+    fs.dir(n + "/RAWS/" + c);
+    fs.file(n + "/RAWS/" + c + "/" + c + "_001.fits");
     fs.dir(n + "/DARKRUNS/023500_10s_x1_n20");  // a dark run's stack.jpg is missing too
-    fs.dir(n + "/SESSIONS/bad\"name");
+    fs.dir(n + "/RAWS/bad\"name");
     fs.dir("/sd/OAFE/NIGHTS/notanight");
-    fs.dir("/sd/OAFE/NIGHTS/notanight/SESSIONS");
-    fs.dir("/sd/OAFE/NIGHTS/notanight/SESSIONS/x");
-    const Report r = check(fs, "/sd");
+    fs.dir("/sd/OAFE/NIGHTS/notanight/RAWS");
+    fs.dir("/sd/OAFE/NIGHTS/notanight/RAWS/x");
+    const auto before = fs.nodes;
+    const Report r    = check(fs, "/sd");
+    EXPECT_EQ(fs.nodes, before);
     EXPECT_EQ(r.unstacked, 3);
-    EXPECT_EQ(fs.kind(n + "/SESSIONS/023000_M13_10s_x1_n30/0001.fits"), Kind::File);
     // A name with a quote is counted, not listed.
-    EXPECT_NE(json(r).find(R"("unstacked":3,"errors":0,"sessions":["2026-12-05/SESSIONS/023000_M13_10s_x1_n30",)"
+    EXPECT_NE(json(r).find(R"("unstacked":3,"errors":0,"sessions":["2026-12-05/RAWS/)" + c + R"(",)"
                            R"("2026-12-05/DARKRUNS/023500_10s_x1_n20"])"),
               std::string::npos)
         << json(r);
     const std::string text = reportText(r, "0.21.0");
     EXPECT_NE(text.find("OAFE Link 0.21.0"), std::string::npos);
-    EXPECT_NE(text.find("/OAFE/NIGHTS/2026-12-05/SESSIONS/023000_M13_10s_x1_n30"), std::string::npos);
+    EXPECT_NE(text.find("/OAFE/NIGHTS/2026-12-05/RAWS/" + c), std::string::npos);
 }
 
-// A new-form folder's stack files are named after it; an old-form folder's are stack.jpg / stack.fits.
-TEST(SdCheckTest, NewFormRunsAreStackedByTheirOwnNames)
+// Task 2's SESSIONS (new-form names): each folder moves to RAWS as it is, its JPEG to STACKED; a dark run stays.
+TEST(SdCheckTest, NewFormSessionsMoveToRawsAndStacked)
 {
     FakeFs fs;
     fullTree(fs);
@@ -251,18 +288,39 @@ TEST(SdCheckTest, NewFormRunsAreStackedByTheirOwnNames)
     for (const std::string &d : {n, n + "/SESSIONS", n + "/DARKRUNS"})
         fs.dir(d);
     const std::string a = "M42_20s_x2_n20_20261205213000", b = "NT_10s_x1_n5_20261205220000", c = "UMA_auto50s_x1_n3_20261205230000";
-    fs.dir(n + "/SESSIONS/" + a);
+    for (const std::string &x : {a, b, c})
+    {
+        fs.dir(n + "/SESSIONS/" + x);
+        fs.file(n + "/SESSIONS/" + x + "/" + x + ".txt");
+        fs.file(n + "/SESSIONS/" + x + "/" + x + "_001.fits");
+    }
     fs.file(n + "/SESSIONS/" + a + "/" + a + ".jpg");
-    fs.dir(n + "/SESSIONS/" + b);
+    fs.file(n + "/SESSIONS/" + a + "/" + a + ".fits");
     fs.file(n + "/SESSIONS/" + b + "/" + b + ".fits");  // FITS only: it has a stack
-    fs.dir(n + "/SESSIONS/" + c);
-    fs.file(n + "/SESSIONS/" + c + "/stack.jpg");  // an old name in a new folder is no stack of it
-    fs.file(n + "/SESSIONS/" + c + "/" + c + "_001.fits");
-    fs.dir(n + "/DARKRUNS/DARK_10s_x1_n20_20261205231000");  // no stack
-    const Report r = check(fs, "/sd");
-    EXPECT_EQ(r.unstacked, 2);
-    EXPECT_NE(json(r).find("2026-12-05/SESSIONS/" + c), std::string::npos) << json(r);
-    EXPECT_NE(json(r).find("2026-12-05/DARKRUNS/DARK_10s_x1_n20_20261205231000"), std::string::npos) << json(r);
+    const std::string d = "DARK_10s_x1_n20_20261205231000";
+    fs.dir(n + "/DARKRUNS/" + d);
+    fs.file(n + "/DARKRUNS/" + d + "/" + d + ".jpg");
+    const int files = fs.files();
+    const Report r  = check(fs, "/sd");
+    EXPECT_EQ(r.errors, 0);
+    EXPECT_EQ(fs.removes, 0);
+    EXPECT_EQ(fs.files(), files);
+    EXPECT_EQ(fs.kind(n + "/SESSIONS"), Kind::None);  // emptied: removed
+    for (const std::string &x : {a, b, c})
+    {
+        EXPECT_EQ(fs.kind(n + "/RAWS/" + x + "/" + x + "_001.fits"), Kind::File) << x;
+        EXPECT_EQ(fs.kind(n + "/RAWS/" + x + "/" + x + ".txt"), Kind::File) << x;
+    }
+    EXPECT_EQ(fs.kind(n + "/STACKED/" + a + ".jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(n + "/RAWS/" + a + "/" + a + ".jpg"), Kind::None);
+    EXPECT_EQ(fs.kind(n + "/RAWS/" + a + "/" + a + ".fits"), Kind::File);
+    EXPECT_EQ(fs.kind(n + "/DARKRUNS/" + d + "/" + d + ".jpg"), Kind::File);  // a dark run's JPEG stays in it
+    EXPECT_EQ(r.unstacked, 1);
+    EXPECT_NE(json(r).find("2026-12-05/RAWS/" + c), std::string::npos) << json(r);
+    const auto after = fs.nodes;
+    const Report again = check(fs, "/sd");
+    EXPECT_EQ(again.moved, 0);
+    EXPECT_EQ(fs.nodes, after);
 }
 
 TEST(SdCheckTest, FailuresAreCountedAndTheRestGoesOn)
@@ -285,11 +343,11 @@ TEST(SdCheckTest, ReportListsAreCapped)
     FakeFs fs;
     fullTree(fs);
     fs.dir("/sd/OAFE/NIGHTS/NODATE");
-    fs.dir("/sd/OAFE/NIGHTS/NODATE/SESSIONS");
+    fs.dir("/sd/OAFE/NIGHTS/NODATE/RAWS");
     for (int i = 0; i < 30; ++i)
     {
         fs.file("/sd/OAFE/FIRMWARE/t" + std::to_string(i) + ".part");
-        fs.dir("/sd/OAFE/NIGHTS/NODATE/SESSIONS/S" + std::to_string(1000 + i) + "_1s_x1_n1");
+        fs.dir("/sd/OAFE/NIGHTS/NODATE/RAWS/NT_1s_x1_n1_S" + std::to_string(1000 + i));
     }
     const Report r = check(fs, "/sd");
     EXPECT_EQ(r.removed, 30);
@@ -328,9 +386,9 @@ TEST(SdCheckTest, OldFolderBecomesOafe)
     EXPECT_EQ(r.created, 4);  // NIGHTS, DARKS, FIRMWARE, BACKUP
     EXPECT_EQ(r.unstacked, 0);
     EXPECT_EQ(fs.kind("/sd/OAE"), Kind::None);
-    const std::string run = "/sd/OAFE/NIGHTS/NODATE/SESSIONS/S0001_M42_1s_x1_n3";
-    EXPECT_EQ(fs.kind(run + "/S0001_M42_1s_x3_0001.fits"), Kind::File);
-    EXPECT_EQ(fs.kind(run + "/stack.jpg"), Kind::File);
+    const std::string run = "/sd/OAFE/NIGHTS/NODATE/RAWS/M42_1s_x1_n3_S0001";
+    EXPECT_EQ(fs.kind(run + "/M42_1s_x1_n3_S0001_001.fits"), Kind::File);
+    EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS/NODATE/STACKED/M42_1s_x1_n3_S0001.jpg"), Kind::File);
     EXPECT_EQ(fs.kind("/sd/OAFE/CATALOG/stars.bin"), Kind::File);
     ASSERT_FALSE(r.actions.empty());
     EXPECT_EQ(r.actions[0], "renamed /OAE -> /OAFE");
@@ -444,25 +502,30 @@ TEST(SdCheckTest, OldCardMovesIntoTheNightsTree)
     EXPECT_EQ(fs.removes, 0);       // never deletes
     EXPECT_EQ(fs.files(), files);   // every file is still there
     const std::string n5 = "/sd/OAFE/NIGHTS/2026-12-05", nn = "/sd/OAFE/NIGHTS/NODATE";
-    // The dated session: 02:30 UTC on 12-06 is the night of 12-05; x = gain (4), n = count (20).
-    const std::string a = n5 + "/SESSIONS/023000_M42_20s_x4_n20";
+    // The dated session: 02:30 UTC on 12-06 is the night of 12-05; x = gain (4), n = count (20); every file named by
+    // the folder, the JPEG in STACKED.
+    const std::string base = "M42_20s_x4_n20_20261206023000", a = n5 + "/RAWS/" + base;
     EXPECT_EQ(fs.kind(a), Kind::Dir);
-    EXPECT_EQ(fs.kind(a + "/20261206-023000_M42_20s_x20_0001.fits"), Kind::File);
-    EXPECT_EQ(fs.kind(a + "/session.txt"), Kind::File);
-    EXPECT_EQ(fs.kind(a + "/stack.jpg"), Kind::File);
-    EXPECT_EQ(fs.kind(a + "/stack.fits"), Kind::File);
-    // The dark: DARKRUNS by its folder's date, no target, gain 1; its master renamed.
+    EXPECT_EQ(fs.kind(a + "/" + base + "_001.fits"), Kind::File);
+    EXPECT_EQ(fs.kind(a + "/" + base + "_002.fits"), Kind::File);
+    EXPECT_EQ(fs.kind(a + "/" + base + ".txt"), Kind::File);
+    EXPECT_EQ(fs.kind(a + "/" + base + ".fits"), Kind::File);
+    EXPECT_EQ(fs.kind(n5 + "/STACKED/" + base + ".jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(n5 + "/SESSIONS"), Kind::None);  // emptied: removed
+    // The dark: DARKRUNS by its folder's date, no target, gain 1; its master renamed. Dark runs stay as they are.
     const std::string d = n5 + "/DARKRUNS/213012_0.5s_x1_n3";
     EXPECT_EQ(fs.kind(d + "/S0007_DARK_0.5s_x3_0001.fits"), Kind::File);
     EXPECT_EQ(fs.kind(d + "/stack.jpg"), Kind::File);
     EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/0.5s_x1.fits"), Kind::File);
     // No date: NODATE with its own S number.
-    EXPECT_EQ(fs.kind(nn + "/SESSIONS/S0008_10s_x1_n2/S0008_10s_x2_0001.fits"), Kind::File);
-    // The orphan stack gets a folder of its own.
-    EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS/2026-12-04/SESSIONS/220000_M31_5s_x1_n10/stack.jpg"), Kind::File);
-    // Captures.
-    EXPECT_EQ(fs.kind(n5 + "/SHOTS/20261205213012_SHOT.jpg"), Kind::File);  // the full UTC time, noon UTC night
-    EXPECT_EQ(fs.kind(nn + "/SHOTS/S0002_SHOT.jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(nn + "/RAWS/NT_10s_x1_n2_S0008/NT_10s_x1_n2_S0008_001.fits"), Kind::File);
+    // The orphan stack gets a folder of its own (empty once its JPEG is in STACKED).
+    EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS/2026-12-04/STACKED/M31_5s_x1_n10_20261204220000.jpg"), Kind::File);
+    EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS/2026-12-04/RAWS/M31_5s_x1_n10_20261204220000"), Kind::Dir);
+    // Captures: STACKED, exposure and gain not known (no shots.txt); the emptied SHOTS removed.
+    EXPECT_EQ(fs.kind(n5 + "/STACKED/NT_NA_xNA_n1_20261205213012.jpg"), Kind::File);  // the full UTC time
+    EXPECT_EQ(fs.kind(nn + "/STACKED/NT_NA_xNA_n1_S0002.jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(n5 + "/SHOTS"), Kind::None);
     // Not ours: where they were.
     for (const char *p : {"/sd/DCIM/IMG_1234.jpg", "/sd/OAFE/STACK/notes.txt", "/sd/OAFE/DARK/mine.fits"})
         EXPECT_EQ(fs.kind(p), Kind::File) << p;
@@ -496,9 +559,14 @@ TEST(SdCheckTest, OldCardNameClashGetsASuffix)
     fs.file("/sd/OAFE/DARKS/0.5s_x1.fits");
     const Report r = check(fs, "/sd");
     EXPECT_EQ(r.errors, 0);
-    EXPECT_EQ(fs.kind(n5 + "/SESSIONS/023000_M42_20s_x4_n20/0001.fits"), Kind::File);
-    EXPECT_EQ(fs.kind(n5 + "/SESSIONS/023000_M42_20s_x4_n20-1/20261206-023000_M42_20s_x20_0001.fits"), Kind::File);
-    EXPECT_EQ(fs.kind(n5 + "/SHOTS/20261205213012_SHOT-1.jpg"), Kind::File);
+    // The old move's "-1" (before this layout), then the new tree's "-2" for the second folder of one base.
+    const std::string b = "M42_20s_x4_n20_20261206023000";
+    EXPECT_EQ(fs.kind(n5 + "/RAWS/" + b + "/" + b + "_001.fits"), Kind::File);  // the one that was there
+    EXPECT_EQ(fs.kind(n5 + "/RAWS/" + b + "-2/" + b + "-2_001.fits"), Kind::File);
+    EXPECT_EQ(fs.kind(n5 + "/RAWS/" + b + "-2/" + b + "-2.txt"), Kind::File);
+    EXPECT_EQ(fs.kind(n5 + "/STACKED/" + b + "-2.jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(n5 + "/STACKED/NT_NA_xNA_n1_20261205213012.jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(n5 + "/STACKED/NT_NA_xNA_n1_20261205213012-2.jpg"), Kind::File);
     EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/0.5s_x1-1.fits"), Kind::File);
     EXPECT_EQ(fs.removes, 0);
 }
@@ -518,9 +586,9 @@ TEST(SdCheckTest, OldCardResumesAfterACrash)
     fs.failRename.clear();
     r = check(fs, "/sd");
     EXPECT_EQ(r.errors, 0);
-    const std::string to = "/sd/OAFE/NIGHTS/2026-12-05/SESSIONS/023000_M42_20s_x4_n20";
-    EXPECT_EQ(fs.kind(to + "/stack.jpg"), Kind::File);
-    EXPECT_EQ(fs.kind(to + "/stack.fits"), Kind::File);
+    const std::string n5 = "/sd/OAFE/NIGHTS/2026-12-05", b = "M42_20s_x4_n20_20261206023000";
+    EXPECT_EQ(fs.kind(n5 + "/STACKED/" + b + ".jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(n5 + "/RAWS/" + b + "/" + b + ".fits"), Kind::File);
     EXPECT_EQ(fs.kind(a), Kind::None);
     EXPECT_EQ(fs.removes, 0);
 }
@@ -535,9 +603,9 @@ TEST(SdCheckTest, OrphanStackGoesStraightToTheNewTree)
     fs.file("/sd/OAFE/STACK/20261204-220000_M31_5s_x10_stack.fits");
     const Report r = check(fs, "/sd");
     EXPECT_EQ(r.errors, 0);
-    const std::string run = "/sd/OAFE/NIGHTS/2026-12-04/SESSIONS/220000_M31_5s_x1_n10";
-    EXPECT_EQ(fs.kind(run + "/stack.jpg"), Kind::File);
-    EXPECT_EQ(fs.kind(run + "/stack.fits"), Kind::File);
+    const std::string n4 = "/sd/OAFE/NIGHTS/2026-12-04", b = "M31_5s_x1_n10_20261204220000";
+    EXPECT_EQ(fs.kind(n4 + "/STACKED/" + b + ".jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(n4 + "/RAWS/" + b + "/" + b + ".fits"), Kind::File);
     EXPECT_EQ(fs.kind("/sd/OAFE/RAW"), Kind::None);
 }
 
@@ -555,6 +623,162 @@ TEST(SdCheckTest, StackWhosePlaceIsTakenStays)
     EXPECT_EQ(r.errors, 0);
     EXPECT_EQ(r.left, 1);
     EXPECT_EQ(fs.kind("/sd/OAFE/STACK/S0003_M42_1s_x2_stack.jpg"), Kind::File);
-    EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS/NODATE/SESSIONS/S0003_M42_1s_x1_n2/stack.jpg"), Kind::File);
+    EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS/NODATE/STACKED/M42_1s_x1_n2_S0003.jpg"), Kind::File);
     EXPECT_EQ(fs.removes, 0);
+}
+
+namespace
+{
+const std::string kN5 = "/sd/OAFE/NIGHTS/2026-12-05", kNN = "/sd/OAFE/NIGHTS/NODATE";
+
+// A card as v0.21.0 wrote it (old-form SESSIONS, SHOTS with shots.txt), with task 2's new-form SESSIONS beside them.
+void v021Card(FakeFs &fs)
+{
+    fullTree(fs);
+    for (const std::string &d : {kN5, kN5 + "/SESSIONS", kN5 + "/SHOTS", kNN, kNN + "/SESSIONS", kN5 + "/RAWS"})
+        fs.dir(d);
+    // Old form, dated, stacked: frames 0001.., stack.*, session.txt.
+    const std::string a = kN5 + "/SESSIONS/213000_M42_20s_x4_n3";
+    fs.dir(a);
+    for (const char *f : {"0001.fits", "0002.fits", "0003.fits", "stack.jpg", "stack.fits", "session.txt"})
+        fs.file(a + "/" + f);
+    // Old form at a site east (Japan): its session.txt's night_noon_utc files 11:00 UTC on 12-05, not 12-06.
+    const std::string j = kN5 + "/SESSIONS/110000_M31_5s_x1_n1";
+    fs.dir(j);
+    fs.file(j + "/0001.fits");
+    fs.file(j + "/session.txt");
+    fs.text[j + "/session.txt"] = "mode=custom\ntype=light\nnight_noon_utc=2026-12-05T03:00:00Z\nsite_lon=135.000\n";
+    // Old form, no target, no clock.
+    const std::string s = kNN + "/SESSIONS/S0005_10s_x1_n2";
+    fs.dir(s);
+    fs.file(s + "/0001.fits");
+    fs.file(s + "/0002.fits");
+    // New form whose RAWS name is taken already: -2, its files renamed with it.
+    const std::string b = "M13_1s_x1_n1_20261205230000";
+    fs.dir(kN5 + "/RAWS/" + b);
+    fs.file(kN5 + "/RAWS/" + b + "/" + b + "_001.fits");
+    fs.dir(kN5 + "/SESSIONS/" + b);
+    fs.file(kN5 + "/SESSIONS/" + b + "/" + b + "_001.fits");
+    fs.file(kN5 + "/SESSIONS/" + b + "/" + b + ".txt");
+    fs.file(kN5 + "/SESSIONS/" + b + "/" + b + ".jpg");
+    fs.file(kN5 + "/SESSIONS/stray.txt");  // not ours: left
+    // Shots: an old short head (a Live JPEG: exposure "auto"), FITS with and without a shots.txt line.
+    fs.file(kN5 + "/SHOTS/213012_M42.jpg");
+    fs.file(kN5 + "/SHOTS/20261205220000_SHOT.fits");
+    fs.file(kN5 + "/SHOTS/20261205221500_M31.fits");
+    fs.file(kN5 + "/SHOTS/shots.txt");
+    fs.text[kN5 + "/SHOTS/shots.txt"] =
+        "time=2026-12-05T21:30:12Z file=213012_M42.jpg exposure=auto gain=auto target=M42\n"
+        "time=2026-12-05T22:00:00Z file=20261205220000_SHOT.fits exposure=2.000 gain=4 target=\n";
+}
+}  // namespace
+
+TEST(SdCheckTest, V021CardMovesIntoStackedAndRaws)
+{
+    FakeFs fs;
+    v021Card(fs);
+    const int files = fs.files();
+    const Report r  = check(fs, "/sd");
+    EXPECT_EQ(r.errors, 0);
+    EXPECT_EQ(fs.removes, 0);
+    EXPECT_EQ(fs.files(), files);
+    const std::string a = "M42_20s_x4_n3_20261205213000", ra = kN5 + "/RAWS/" + a;
+    for (const std::string &f : {a + "_001.fits", a + "_002.fits", a + "_003.fits", a + ".fits", a + ".txt"})
+        EXPECT_EQ(fs.kind(ra + "/" + f), Kind::File) << f;
+    EXPECT_EQ(fs.kind(kN5 + "/STACKED/" + a + ".jpg"), Kind::File);
+    const std::string j = "M31_5s_x1_n1_20261205110000";  // night_noon_utc, not the noon UTC rule's 20261206110000
+    EXPECT_EQ(fs.kind(kN5 + "/RAWS/" + j + "/" + j + "_001.fits"), Kind::File);
+    EXPECT_EQ(fs.kind(kN5 + "/RAWS/" + j + "/" + j + ".txt"), Kind::File);
+    const std::string s = "NT_10s_x1_n2_S0005";
+    EXPECT_EQ(fs.kind(kNN + "/RAWS/" + s + "/" + s + "_002.fits"), Kind::File);
+    const std::string b = "M13_1s_x1_n1_20261205230000";
+    EXPECT_EQ(fs.kind(kN5 + "/RAWS/" + b + "/" + b + "_001.fits"), Kind::File);  // the one there, untouched
+    EXPECT_EQ(fs.kind(kN5 + "/RAWS/" + b + "-2/" + b + "-2_001.fits"), Kind::File);
+    EXPECT_EQ(fs.kind(kN5 + "/RAWS/" + b + "-2/" + b + "-2.txt"), Kind::File);
+    EXPECT_EQ(fs.kind(kN5 + "/STACKED/" + b + "-2.jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(kN5 + "/SESSIONS/stray.txt"), Kind::File);  // SESSIONS keeps what is not ours
+    EXPECT_EQ(fs.kind(kNN + "/SESSIONS"), Kind::None);
+    // Shots: STACKED for a JPEG, RAWS/<base>/<base>.fits for a FITS; values only from a FITS line.
+    EXPECT_EQ(fs.kind(kN5 + "/STACKED/M42_NA_xNA_n1_20261205213012.jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(kN5 + "/RAWS/NT_2s_x4_n1_20261205220000/NT_2s_x4_n1_20261205220000.fits"), Kind::File);
+    EXPECT_EQ(fs.kind(kN5 + "/RAWS/M31_NA_xNA_n1_20261205221500/M31_NA_xNA_n1_20261205221500.fits"), Kind::File);
+    EXPECT_EQ(fs.kind(kN5 + "/SHOTS/shots.txt"), Kind::File);  // stays, and SHOTS with it
+    EXPECT_EQ(r.left, 1);
+    EXPECT_EQ(r.unstacked, 3);  // M31 (110000), S0005 and the M13 that was there
+    const auto after   = fs.nodes;
+    const Report again = check(fs, "/sd");
+    EXPECT_EQ(again.moved, 0);
+    EXPECT_EQ(again.errors, 0);
+    EXPECT_EQ(fs.nodes, after);
+}
+
+// A cut (power, a pulled card) after any single change, then a full mount: always the same card as one uncut mount.
+TEST(SdCheckTest, CutAfterEveryChangeEndsTheSame)
+{
+    auto card = [](FakeFs &fs) {
+        v021Card(fs);
+        oldCard(fs);  // and a card from before the nights tree on top
+    };
+    FakeFs ref;
+    card(ref);
+    check(ref, "/sd");
+    int cuts = 0;
+    for (int k = 0;; ++k)
+    {
+        FakeFs fs;
+        card(fs);
+        fs.budget = k;
+        check(fs, "/sd");
+        const bool cut = fs.budget == 0;
+        fs.budget      = -1;
+        const Report r = check(fs, "/sd");
+        EXPECT_EQ(r.errors, 0) << "cut after " << k;
+        EXPECT_EQ(fs.removes, 0);
+        EXPECT_EQ(fs.nodes, ref.nodes) << "cut after " << k << " changes";
+        if (!cut)
+            break;
+        ++cuts;
+    }
+    EXPECT_GT(cuts, 40);
+}
+
+// The cap: at most kMoveCap renames a mount, then the next mount goes on.
+TEST(SdCheckTest, MovesAreCappedPerMount)
+{
+    FakeFs fs;
+    fullTree(fs);
+    fs.dir(kN5);
+    fs.dir(kN5 + "/SHOTS");
+    for (int i = 0; i < kMoveCap + 5; ++i)
+    {
+        char name[40];
+        std::snprintf(name, sizeof(name), "/SHOTS/2026120522%02d%02d_M42.jpg", i / 60 % 60, i % 60);
+        fs.file(kN5 + name);
+    }
+    Report r = check(fs, "/sd");
+    EXPECT_TRUE(r.more);
+    EXPECT_EQ(r.moved, kMoveCap);
+    EXPECT_NE(reportText(r, "0.21.1").find("at the next mount"), std::string::npos);
+    r = check(fs, "/sd");
+    EXPECT_FALSE(r.more);
+    EXPECT_EQ(r.moved, 5);
+    EXPECT_EQ(fs.kind(kN5 + "/SHOTS"), Kind::None);
+}
+
+// A RAWS folder whose JPEG is still inside (a cut after its move) gets it moved; a STACKED JPEG alone is fine.
+TEST(SdCheckTest, RawsJpegInsideMovesToStacked)
+{
+    FakeFs fs;
+    fullTree(fs);
+    const std::string b = "M42_1s_x1_n1_20261205213000", c = "M31_1s_x1_n1_20261205220000";
+    for (const std::string &d : {kN5, kN5 + "/RAWS", kN5 + "/RAWS/" + b, kN5 + "/STACKED"})
+        fs.dir(d);
+    fs.file(kN5 + "/RAWS/" + b + "/" + b + ".jpg");
+    fs.file(kN5 + "/STACKED/" + c + ".jpg");
+    const Report r = check(fs, "/sd");
+    EXPECT_EQ(r.errors, 0);
+    EXPECT_EQ(fs.kind(kN5 + "/STACKED/" + b + ".jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(kN5 + "/RAWS/" + b + "/" + b + ".jpg"), Kind::None);
+    EXPECT_EQ(fs.kind(kN5 + "/STACKED/" + c + ".jpg"), Kind::File);
+    EXPECT_EQ(r.unstacked, 0);
 }

@@ -8,6 +8,7 @@
 #include "core/Files.hpp"
 #include "core/Nights.hpp"
 #include "core/SdApi.hpp"
+#include "core/Session.hpp"
 
 namespace bridge::sdcheck
 {
@@ -247,11 +248,12 @@ bool need(Fs &fs, const std::string &root, const std::string &dir, Report &r)
     return false;
 }
 
-// "/OAFE/NIGHTS/<night>/<GROUP>", made when missing.
-bool groupDir(Fs &fs, const std::string &root, const char *night, nights::Group g, Report &r, std::string &dir)
+// "/OAFE/NIGHTS/<night>/<folder>", made when missing. The old card's moves fill SESSIONS and SHOTS (in the form before
+// v0.21.1); moveNights takes them on into STACKED / RAWS.
+bool groupDir(Fs &fs, const std::string &root, const char *night, const char *folder, Report &r, std::string &dir)
 {
     const std::string nightDir = std::string("/OAFE/NIGHTS/") + night;
-    dir                        = nightDir + "/" + nights::groupFolder(g);
+    dir                        = nightDir + "/" + folder;
     return need(fs, root, nightDir, r) && need(fs, root, dir, r);
 }
 
@@ -282,7 +284,7 @@ void moveShots(Fs &fs, const std::string &root, Report &r)
         char name[40];
         std::string dir;
         if (!nights::stampOf(fs.mtime(root + from), idx, kOldRule, st) || !nights::shotName(st, "", "jpg", name, sizeof(name)) ||
-            !groupDir(fs, root, st.night, nights::Group::Shots, r, dir))
+            !groupDir(fs, root, st.night, "SHOTS", r, dir))
             continue;
         moveInto(fs, root, from, dir, name, true, r);
     }
@@ -298,7 +300,7 @@ bool newRun(Fs &fs, const std::string &root, const OldId &o, const std::string &
     char name[nights::kLeafMax];
     if (!nights::stampOf(o.utc ? o.utc : fs.mtime(root + dated), o.seq, kOldRule, st) ||
         !nights::legacyRunLeaf(st, dark, o.target, o.exp, gain > 0 ? gain : 1, o.count, name, sizeof(name)) ||
-        !groupDir(fs, root, st.night, dark ? nights::Group::DarkRuns : nights::Group::Sessions, r, dir))
+        !groupDir(fs, root, st.night, dark ? "DARKRUNS" : "SESSIONS", r, dir))
         return false;
     leaf = name;
     return true;
@@ -400,6 +402,289 @@ void moveOldTree(Fs &fs, const std::string &root, Report &r)
     moveDarks(fs, root, r);
 }
 
+// ---- v0.21.1: each night's SESSIONS and SHOTS into STACKED / RAWS ----
+constexpr size_t kShotsTxtMax = 8192;  // bytes of shots.txt read (on the heap); a shot past it gets NA
+
+// Stops before the next unit once kMoveCap renames are done this mount.
+bool capped(Report &r)
+{
+    if (r.moved < kMoveCap)
+        return false;
+    r.more = true;
+    return true;
+}
+
+// The length of a name's clash suffix "-<1..2 digits>" after its last '_', 0 when it has none.
+size_t suffixLen(const std::string &n)
+{
+    const size_t d = n.rfind('-'), u = n.rfind('_');
+    if (d == std::string::npos || (u != std::string::npos && d < u) || n.size() - d < 2 || n.size() - d > 3 ||
+        !digitsOnly(n.c_str() + d + 1, n.size() - d - 1))
+        return 0;
+    return n.size() - d;
+}
+
+// One rename (card-relative), never over a name: `to`, or "-2".."-99" before its extension when `to` is taken.
+bool renameFree(Fs &fs, const std::string &root, const std::string &from, const std::string &dir, const std::string &name,
+                Report &r)
+{
+    std::string to = fs.kind(root + dir + "/" + name) == Kind::None ? name : "";
+    char alt[160];
+    for (int n = 2; to.empty() && n <= kMaxClash; ++n)
+        if (clashName(name.c_str(), n, true, alt, sizeof(alt)) && fs.kind(root + dir + "/" + alt) == Kind::None)
+            to = alt;
+    if (to.empty() || !fs.rename(root + from, root + dir + "/" + to))
+    {
+        ++r.errors;
+        note(r, "cannot move " + from + " -> " + dir + "/" + name);
+        return false;
+    }
+    ++r.moved;
+    note(r, "moved " + from + " -> " + dir + "/" + to);
+    return true;
+}
+
+// The first of `b`, then b (without its own clash suffix) "-2".."-99", that is free in night folder `nd` as RAWS/<c>
+// (or an empty folder there when `emptyOk`: a cut between a shot's mkdir and its rename), STACKED/<c>.jpg and
+// SESSIONS/<c> (`self`, the unit's own SESSIONS name, counts as free). "" when none is.
+std::string freeBase(Fs &fs, const std::string &root, const std::string &nd, const std::string &b, const std::string &self,
+                     bool emptyOk)
+{
+    auto isFree = [&](const std::string &c) {
+        const std::string raws = root + nd + "/RAWS/" + c;
+        const Kind rk          = fs.kind(raws);
+        return (rk == Kind::None || (emptyOk && rk == Kind::Dir && fs.findSuffix(raws, "").empty())) &&
+               fs.kind(root + nd + "/STACKED/" + c + ".jpg") == Kind::None &&
+               (c == self || fs.kind(root + nd + "/SESSIONS/" + c) == Kind::None);
+    };
+    if (isFree(b))
+        return b;
+    const std::string stem = b.substr(0, b.size() - suffixLen(b));
+    for (int n = 2; n <= kMaxClash; ++n)
+    {
+        const std::string c = stem + "-" + std::to_string(n);
+        if (c != b && isFree(c))
+            return c;
+    }
+    return "";
+}
+
+// A session text's "night_noon_utc=2026-12-05T12:00:00Z" as UTC seconds, 0 when it has none.
+uint32_t noonOf(const char *text, size_t n)
+{
+    static const char kKey[] = "night_noon_utc=";
+    const std::string s(text, n);
+    const size_t at = s.find(kKey);
+    if (at == std::string::npos || (at > 0 && s[at - 1] != '\n') || s.size() < at + sizeof(kKey) - 1 + 20)
+        return 0;
+    const char *v = s.c_str() + at + sizeof(kKey) - 1;  // "2026-12-05T12:00:00Z"
+    char compact[20];
+    std::snprintf(compact, sizeof(compact), "%.4s%.2s%.2sT%.2s%.2s%.2sZ", v, v + 5, v + 8, v + 11, v + 14, v + 17);
+    return nights::utcOfCompact(compact);
+}
+
+// The files of run folder `dir` (card-relative, its name `b`) to the base form: frames from the last down (frame 1
+// last, so a folder whose <b>_001.fits is there has none left), then the stack FITS, the stack JPEG (kept inside as
+// <b>.jpg: the RAWS pass moves it to STACKED) and the text. Each name is renamed only while its new one is free.
+void fixFiles(Fs &fs, const std::string &root, const std::string &dir, const std::string &b, Report &r)
+{
+    nights::Leaf l;
+    if (!nights::parseLeaf(b.c_str(), l))
+        return;
+    const std::string stem = suffixLen(b) ? b.substr(0, b.size() - suffixLen(b)) : "";  // a new-form folder moved to -<n>
+    auto has  = [&](const std::string &f) { return fs.kind(root + dir + "/" + f) == Kind::File; };
+    auto move = [&](const std::string &from, const std::string &to) {
+        if (has(from))
+            renameFree(fs, root, dir + "/" + from, dir, to, r);
+    };
+    char name[nights::kLeafMax + 16];
+    if (!has(b + "_001.fits"))
+    {
+        std::string prefix = fs.findSuffix(root + dir, "_0001.fits");  // an old card's "<old id>_0001.fits"
+        prefix             = prefix.empty() ? "" : prefix.substr(0, prefix.size() - 9);
+        if (l.count > 999)
+            note(r, "kept the frames above 999 of " + dir + " as they are");
+        for (int k = l.count > 999 ? 999 : l.count; k >= 1; --k)
+        {
+            std::snprintf(name, sizeof(name), "%s_%03d.fits", b.c_str(), k);
+            char old[16];
+            std::snprintf(old, sizeof(old), "%04d.fits", k);
+            for (const std::string &c : {std::string(old), prefix.empty() ? std::string() : prefix + old,
+                                         stem.empty() ? std::string() : stem + std::string(name).substr(b.size())})
+                if (!c.empty() && has(c))
+                {
+                    move(c, name);
+                    break;
+                }
+        }
+    }
+    for (const char *ext : {".fits", ".jpg", ".txt"})
+    {
+        if (has(b + ext))
+            continue;
+        const std::string old = std::string(ext[1] == 't' ? "session" : "stack") + ext;
+        if (has(old))
+            move(old, b + ext);
+        else if (!stem.empty())
+            move(stem + ext, b + ext);
+    }
+}
+
+// One SESSIONS folder (a unit), see SdCheck.hpp.
+void moveSession(Fs &fs, const std::string &root, const std::string &night, const std::string &x, Report &r)
+{
+    const std::string nd = "/OAFE/NIGHTS/" + night, ses = nd + "/SESSIONS";
+    nights::Leaf l;
+    if (!nights::parseLeaf(x.c_str(), l))
+    {
+        ++r.left;
+        return;
+    }
+    std::string b = x;
+    if (l.legacy)
+    {
+        std::vector<char> head(files::kSessionLogHead);  // on the heap: the SD task's stack is small
+        const size_t got = fs.readHead(root + ses + "/" + x + "/session.txt", head.data(), head.size());
+        nights::Stamp st{};
+        char leaf[nights::kLeafMax];
+        std::snprintf(st.night, sizeof(st.night), "%s", night.c_str());
+        if (!nights::legacyStart(night.c_str(), l.head, got ? noonOf(head.data(), got) : 0, st.head, sizeof(st.head)) ||
+            !nights::runLeaf(st, false, l.target, false, l.expS, l.gain, l.count, leaf, sizeof(leaf)))
+        {
+            ++r.left;
+            return;
+        }
+        b = leaf;
+    }
+    const std::string t = freeBase(fs, root, nd, b, x, false);
+    if (t.empty())
+    {
+        ++r.errors;
+        note(r, "no free name for " + ses + "/" + x);
+        return;
+    }
+    if (t != x)
+    {
+        if (!fs.rename(root + ses + "/" + x, root + ses + "/" + t))
+        {
+            ++r.errors;
+            note(r, "cannot move " + ses + "/" + x + " -> " + ses + "/" + t);
+            return;
+        }
+        ++r.moved;
+        note(r, "moved " + ses + "/" + x + " -> " + ses + "/" + t);
+    }
+    fixFiles(fs, root, ses + "/" + t, t, r);
+    if (!need(fs, root, nd + "/RAWS", r))
+        return;
+    if (fs.rename(root + ses + "/" + t, root + nd + "/RAWS/" + t))
+    {
+        ++r.moved;
+        note(r, "moved " + ses + "/" + t + " -> " + nd + "/RAWS/" + t);
+    }
+    else
+    {
+        ++r.errors;
+        note(r, "cannot move " + ses + "/" + t + " -> " + nd + "/RAWS/" + t);
+    }
+}
+
+// shots.txt's exposure and gain for `file`: its last "file=<file> " line, only for a FITS shot (the Frame loop's
+// seconds and gain; a Live JPEG's line has the sensor's units or "auto"); "NA" for what is not there.
+void shotValues(const std::string &text, const std::string &file, std::string &exp, std::string &gain)
+{
+    exp = gain = "NA";
+    const size_t at = text.rfind("file=" + file + " ");
+    if (at == std::string::npos || !endsWith(file, ".fits"))
+        return;
+    const std::string line = text.substr(at, text.find('\n', at) - at);
+    auto value             = [&](const char *key) {
+        const size_t k = line.find(key);
+        return k == std::string::npos ? std::string() : line.substr(k + std::strlen(key), line.find(' ', k + 1) - k - std::strlen(key));
+    };
+    const std::string e = value(" exposure="), g = value(" gain=");
+    char *end    = nullptr;
+    const double s = std::strtod(e.c_str(), &end);
+    char text16[16];
+    if (!e.empty() && end == e.c_str() + e.size() && s > 0 && s <= 3600 && sessionExpText(s, text16, sizeof(text16)))
+        exp = std::string(text16) + "s";
+    if (g.size() >= 1 && g.size() <= 2 && digitsOnly(g.c_str(), g.size()) && std::atoi(g.c_str()) >= 1)
+        gain = g;
+}
+
+// One SHOTS file (a unit), see SdCheck.hpp.
+void moveShot(Fs &fs, const std::string &root, const std::string &night, const std::string &f, const std::string &text,
+              Report &r)
+{
+    const std::string nd = "/OAFE/NIGHTS/" + night, from = nd + "/SHOTS/" + f;
+    const bool fits = endsWith(f, ".fits");
+    const size_t u = f.find('_'), dot = f.rfind('.');
+    char ts[nights::kHeadMax];
+    if (!(fits || endsWith(f, ".jpg")) || u == std::string::npos || dot <= u + 1 ||
+        !nights::legacyStart(night.c_str(), f.substr(0, u).c_str(), 0, ts, sizeof(ts)))
+    {
+        ++r.left;
+        return;
+    }
+    const std::string part = f.substr(u + 1, dot - u - 1);
+    char target[nights::kTargetMax + 1];
+    nights::nameTarget(part == "SHOT" || (part.compare(0, 5, "SHOT-") == 0 && suffixLen(part)) ? "" : part.c_str(), target,
+                       sizeof(target));
+    std::string exp, gain;
+    shotValues(text, f, exp, gain);
+    const std::string b = std::string(target[0] ? target : "NT") + "_" + exp + "_x" + gain + "_n1_" + ts;
+    const std::string t = freeBase(fs, root, nd, b, "", fits);
+    if (t.empty())
+    {
+        ++r.errors;
+        note(r, "no free name for " + from);
+        return;
+    }
+    const std::string dir = fits ? nd + "/RAWS/" + t : nd + "/STACKED";
+    if (need(fs, root, fits ? nd + "/RAWS" : dir, r) && need(fs, root, dir, r))
+        renameFree(fs, root, from, dir, t + (fits ? ".fits" : ".jpg"), r);
+}
+
+void moveNights(Fs &fs, const std::string &root, Report &r)
+{
+    std::vector<Entry> nightsList;
+    if (fs.kind(root + "/OAFE/NIGHTS") != Kind::Dir || !fs.list(root + "/OAFE/NIGHTS", nightsList))
+        return;  // counted by removeTemps
+    for (const Entry &n : nightsList)
+    {
+        if (!n.dir || nights::nightKey(n.name.c_str()) == 0)
+            continue;
+        const std::string nd = "/OAFE/NIGHTS/" + n.name;
+        std::vector<Entry> list;
+        if (listOld(fs, root, (nd + "/SESSIONS").c_str(), list, r))
+        {
+            for (const Entry &e : list)
+            {
+                if (!e.dir)
+                    ++r.left;
+                else if (!capped(r))
+                    moveSession(fs, root, n.name, e.name, r);
+            }
+            fs.removeDir(root + nd + "/SESSIONS");  // only when it emptied
+        }
+        list.clear();
+        if (listOld(fs, root, (nd + "/SHOTS").c_str(), list, r))
+        {
+            std::vector<char> buf(kShotsTxtMax);  // on the heap
+            const size_t got  = fs.readHead(root + nd + "/SHOTS/shots.txt", buf.data(), buf.size());
+            const std::string text(buf.data(), got);
+            for (const Entry &e : list)
+            {
+                if (e.dir)
+                    ++r.left;
+                else if (e.name != "shots.txt" && !capped(r))
+                    moveShot(fs, root, n.name, e.name, text, r);
+            }
+            fs.removeDir(root + nd + "/SHOTS");  // only when it emptied (shots.txt keeps it)
+        }
+    }
+}
+
 void catalogSwap(Fs &fs, const std::string &root, Report &r)
 {
     const std::string cat = root + "/OAFE/CATALOG/stars.bin";
@@ -426,7 +711,8 @@ void catalogSwap(Fs &fs, const std::string &root, Report &r)
         ++r.errors;
 }
 
-// Every night's run folders with neither stack.jpg nor stack.fits.
+// Every night's run folders with no stack (RAWS: its STACKED JPEG or its stack FITS; DARKRUNS: its own JPEG or FITS).
+// A RAWS folder whose STACKED JPEG is missing first gets its own <name>.jpg moved there (a cut before the move).
 void unstacked(Fs &fs, const std::string &root, Report &r)
 {
     const std::string top = root + "/OAFE/NIGHTS";
@@ -448,10 +734,17 @@ void unstacked(Fs &fs, const std::string &root, Report &r)
                 if (!e.dir || e.name == "." || e.name == "..")
                     continue;
                 const std::string run = top + "/" + rel + "/" + e.name;
-                char jpg[nights::kLeafMax + 8], fits[nights::kLeafMax + 8];
-                if (!nights::runFile(nights::RunFile::StackJpg, e.name.c_str(), 0, jpg, sizeof(jpg)) ||
-                    !nights::runFile(nights::RunFile::StackFits, e.name.c_str(), 0, fits, sizeof(fits)) ||
-                    fs.kind(run + "/" + jpg) != Kind::None || fs.kind(run + "/" + fits) != Kind::None)
+                char jpg[nights::kRunDirMax + 16], fits[nights::kLeafMax + 8];
+                const std::string dir = "OAFE/NIGHTS/" + rel + "/" + e.name;
+                if (!nights::stackJpg(dir.c_str(), jpg, sizeof(jpg)) ||
+                    !nights::runFile(nights::RunFile::StackFits, e.name.c_str(), 0, fits, sizeof(fits)))
+                    continue;
+                bool stacked = fs.kind(root + "/" + jpg) != Kind::None;
+                const std::string inner = "/" + dir + "/" + e.name + ".jpg";
+                if (!stacked && g == nights::Group::Sessions && fs.kind(root + inner) == Kind::File &&
+                    need(fs, root, "/OAFE/NIGHTS/" + n.name + "/STACKED", r))
+                    stacked = renameFree(fs, root, inner, "/OAFE/NIGHTS/" + n.name + "/STACKED", e.name + ".jpg", r);
+                if (stacked || fs.kind(run + "/" + fits) != Kind::None)
                     continue;
                 ++r.unstacked;
                 if (r.sessions.size() < kMaxSessions)
@@ -482,6 +775,8 @@ Report check(Fs &fs, const std::string &root)
     for (const char *rel : kFolders)
         ensureDir(fs, root, rel, r);
     moveOldTree(fs, root, r);
+    if (fs.kind(root + "/OAFE/NIGHTS") == Kind::Dir)
+        moveNights(fs, root, r);
     for (const char *rel : kFolders)  // the temp files are looked for in the same folders
         removeTemps(fs, root, rel, r);
     catalogSwap(fs, root, r);
@@ -500,13 +795,20 @@ std::string reportText(const Report &r, const char *version)
     if (r.moved || r.left)
     {
         std::snprintf(line, sizeof(line),
-                      "card from before the nights tree: moved %d files and folders into /OAFE/NIGHTS and /OAFE/DARKS, "
-                      "left %d that are not the Link's in the old folders\n",
+                      "card from before this layout: moved %d files and folders into /OAFE/NIGHTS (STACKED, RAWS) and "
+                      "/OAFE/DARKS, left %d that are not the Link's in the old folders\n",
                       r.moved, r.left);
         s += line;
     }
     for (const std::string &a : r.actions)
         s += "  " + a + "\n";
+    if (r.more)
+    {
+        std::snprintf(line, sizeof(line),
+                      "more sessions and shots to move into STACKED / RAWS at the next mount (%d renames a mount)\n",
+                      kMoveCap);
+        s += line;
+    }
     if (r.oldKept)
         s += "old folder /OAE (from before OAFE) is still on the card beside /OAFE: the Link uses /OAFE only\n";
     std::snprintf(line, sizeof(line), "sessions without a stack (re-stack them from the phone): %d\n", r.unstacked);

@@ -14,6 +14,7 @@
 
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -177,6 +178,27 @@ class CardFs : public sdcheck::Fs
         return kind(to) == sdcheck::Kind::None && std::rename(from.c_str(), to.c_str()) == 0;  // never over a name
     }
     bool remove(const std::string &path) override { return std::remove(path.c_str()) == 0; }
+    bool removeDir(const std::string &path) override { return rmdir(path.c_str()) == 0; }  // FatFs: only an empty one
+    std::string findSuffix(const std::string &dir, const char *suffix) override
+    {
+        DIR *d = opendir(dir.c_str());
+        if (d == nullptr)
+            return "";
+        const size_t k = std::strlen(suffix);
+        std::string found;
+        while (const dirent *e = readdir(d))
+        {
+            const size_t n = std::strlen(e->d_name);
+            if (n >= k && std::strcmp(e->d_name, ".") != 0 && std::strcmp(e->d_name, "..") != 0 &&
+                std::strcmp(e->d_name + n - k, suffix) == 0)
+            {
+                found = e->d_name;
+                break;
+            }
+        }
+        closedir(d);
+        return found;
+    }
     bool list(const std::string &dir, std::vector<sdcheck::Entry> &out) override
     {
         DIR *d = opendir(dir.c_str());
@@ -224,9 +246,10 @@ void checkCard()
     portENTER_CRITICAL(&lock);
     std::memcpy(checkJson, json, sizeof(checkJson));
     portEXIT_CRITICAL(&lock);
-    blog::printf("sd: check: %d created, %d moved aside, %d temp removed, %d moved to the nights tree (%d left), %d "
+    blog::printf("sd: check: %d created, %d moved aside, %d temp removed, %d moved to the nights tree (%d left%s), %d "
                  "unstacked, %d errors (%lu ms, sd stack left %u)\n",
-                 r.created, r.renamed, r.removed, r.moved, r.left, r.unstacked, r.errors,
+                 r.created, r.renamed, r.removed, r.moved, r.left, r.more ? ", more at the next mount" : "", r.unstacked,
+                 r.errors,
                  static_cast<unsigned long>(millis() - t0), static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
     catalog::onMount();
 }
@@ -258,20 +281,26 @@ void publish(bool present, uint32_t freeMb, const char *error, uint32_t nextSeq 
     portEXIT_CRITICAL(&lock);
 }
 
-// The number after the highest S nnnn_... in NODATE's SESSIONS, DARKRUNS and SHOTS (1 when there is none). After the
-// folder check, which moves an old card's numbered sessions and captures there.
+// The number after the highest S nnnn in NODATE's RAWS, STACKED (a JPEG named as its run, an old shot's alone),
+// DARKRUNS and SHOTS (1 when there is none). After the folder check, which moves an old card's numbered sessions and
+// captures there.
 uint32_t scanNextSession()
 {
     uint32_t max = 0;
-    for (const char *dir : {"/sd/OAFE/NIGHTS/NODATE/SESSIONS", "/sd/OAFE/NIGHTS/NODATE/DARKRUNS",
-                            "/sd/OAFE/NIGHTS/NODATE/SHOTS"})
+    for (const char *dir : {"/sd/OAFE/NIGHTS/NODATE/RAWS", "/sd/OAFE/NIGHTS/NODATE/STACKED",
+                            "/sd/OAFE/NIGHTS/NODATE/DARKRUNS", "/sd/OAFE/NIGHTS/NODATE/SHOTS"})
     {
         DIR *d = opendir(dir);
         if (d == nullptr)
             continue;
         while (const dirent *e = readdir(d))
         {
-            const uint32_t i = sessionSeqOf(e->d_name);
+            char name[sizeof(e->d_name)];
+            std::snprintf(name, sizeof(name), "%s", e->d_name);
+            const size_t n = std::strlen(name);
+            if (n > 4 && std::strcmp(name + n - 4, ".jpg") == 0)
+                name[n - 4] = '\0';  // a STACKED JPEG's run name
+            const uint32_t i = sessionSeqOf(name);
             max              = i > max ? i : max;
         }
         closedir(d);
