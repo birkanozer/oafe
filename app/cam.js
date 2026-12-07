@@ -1,8 +1,8 @@
 // Camera page: the camera status (GET/POST /api/cam), the image with its overlays, Frame / Live, the view settings
-// sheet, Save image and the Framing card. Frame (finder: Guide view) is the Link's loop of short RAW exposures
+// sheet and the Framing card (the camera button's single shot is a session of one frame: ses.js). Frame (finder: Guide view) is the Link's loop of short RAW exposures
 // (GET/POST /api/cam/frame): each comes as a stretched grey preview (?img=1, fetched when "frame" changes, one at a
 // time); the status GET (1 s, ?run= renews the loop's 15 s lease, ?centre= a leased Centre on target) carries the
-// histogram, Keep centred, Centre on target, the nudge result and Save image. Live is the MJPEG stream on the Link's
+// histogram, Keep centred, Centre on target and the nudge result. Live is the MJPEG stream on the Link's
 // second port (one viewer). The loop and the stream are stopped whenever this page is left or hidden. The imaging
 // session and the last stack are ses.js, guiding guide.js, the optics dropdown optics.js.
 import { t, errText } from "./text.js";
@@ -15,7 +15,7 @@ import * as A from "./astro.js";
 let cam = null, f = null, mode = "frame", zoom = 1, timer = 0, ticks = 0;
 let run = 0, centreRun = 0, startAt = 0, starting = false, polling = false;
 let streaming = false, liveTries = 0, liveTimer = 0, fetching = false, shown = 0;
-let noteMsg = "", nudgeMsg = "", lastNudgeErr = "", saving = null, alertTimer = 0, held = null, nudgeAt = 0;
+let noteMsg = "", nudgeMsg = "", lastNudgeErr = "", alertTimer = 0, held = null, nudgeAt = 0;
 const img = $("camImg");
 const showing = () => S.page === "camera" && !document.hidden;
 const camOk = () => !!cam && cam.ok;
@@ -92,7 +92,6 @@ async function poll() {
   lastNudgeErr = ne;
   // the Link's Keep centred, while its loop runs at the eyepiece (at the finder it stays off: guiding does that job)
   if ($("frKeep") !== document.activeElement && s.loop === "running" && s.keep && !finder()) $("frKeep").checked = !!s.keep.on;
-  shotDone(s.shot);
   frameImg();
   renderView();
   renderHist();
@@ -212,7 +211,9 @@ function renderView() {
   $("camBL").textContent = !camOk() ? "" : live ? cam.sensor + " · " + cam.width + "×" + cam.height + " · " + cam.fps + " fps"
     : f && f.loop === "running" ? cam.sensor + " · RAW · " + +f.exp + " s x" + f.gain + (f.preview === "big" ? " · " + t("camBig") : "") : cam.sensor;
   $("camNote").textContent = busy ? t(S.ses.pairs > 0 ? "camDarkRun" : "camSession") : cam && !cam.ok ? t("camStarting") : noteMsg;
-  $("camSave").disabled = !!saving || !camOk() || busy || (!live && !(f && f.loop === "running"));
+  // A single shot is a session: eyepiece only, like the session card (at the finder the automatic guide loop holds the camera).
+  $("camSave").hidden = fin;
+  $("camSave").disabled = !camOk() || busy;
   $("frCentre").disabled = cBusy || busy || live;
   for (const b of $("frNudge").querySelectorAll("button")) b.disabled = cBusy || busy;
   if (held && held.b.disabled) release();
@@ -363,8 +364,8 @@ for (const [id, k] of [["frExp", "exp"], ["frGain", "gain"]])
     renderView();
   };
 
-// ---- Save image: Frame saves the next frame's full-sensor FITS, Live a JPEG; the answer in the alert at the top ----
-function alertMsg(s) {
+// ---- The alert at the top (the camera button's refusal: ses.js) ----
+export function alertMsg(s) {
   $("camAlertText").textContent = s;
   $("camAlert").hidden = false;
   clearTimeout(alertTimer);
@@ -374,36 +375,6 @@ $("camAlertX").onclick = () => {
   clearTimeout(alertTimer);
   $("camAlert").hidden = true;
 };
-$("camSave").onclick = async () => {
-  const tg = (targetOf() || {}).id, named = tg ? { target: tg } : {}; // the shot is named after the target (else SHOT)
-  if (mode === "live") {
-    saving = "live";
-    renderView();
-    const r = await postJson("/api/cam/capture", { time: utcNow(), ...named }); // the time names the shot (UTC)
-    if (r.status === 202)
-      for (let i = 0; i < 60; i++) {
-        await sleep(500);
-        cam = (await getJson("/api/cam")) || cam;
-        if (!cam || cam.capture !== "busy") break;
-      }
-    saving = null;
-    alertMsg(r.status !== 202 ? t("fail", errText(r.j.error ?? r.status)) : cam && cam.capture === "saved" ? t("camSaved", cam.file) : t("camCapFail"));
-    return renderView();
-  }
-  const r = await postJson("/api/cam/frame", { save: true, time: utcNow(), ...named });
-  if (r.status !== 202) return alertMsg(t("fail", errText(r.j.error ?? r.status)));
-  saving = { file: r.j.file, at: Date.now(), busy: false };
-  renderView();
-};
-// The shot's state in the frame status: busy, then saved (its file) or failed; a minute at most.
-function shotDone(s) {
-  if (!saving || saving === "live" || !s) return;
-  if (s.state === "busy") saving.busy = true;
-  const ok = s.state === "saved" && (s.file === saving.file || saving.busy);
-  if (!ok && !(s.state === "failed" && saving.busy) && Date.now() - saving.at < 60000) return;
-  alertMsg(ok ? t("camSaved", s.file) : t("camCapFail"));
-  saving = null;
-}
 
 // ---- Framing: Centre on target, nudges (hold to repeat), Keep centred ----
 $("frCentre").onclick = async () => {
@@ -485,7 +456,7 @@ on("page", (p) => {
   timer = setInterval(async () => {
     if (document.hidden) return;
     if (++ticks % 3 === 0 && !pushed("cam")) update(await getJson("/api/cam"));
-    if (run || centreRun || saving || Date.now() - nudgeAt < 3000 || (mode === "frame" && !sesBusy())) poll(); // nothing else needs it
+    if (run || centreRun || Date.now() - nudgeAt < 3000 || (mode === "frame" && !sesBusy())) poll(); // nothing else needs it
   }, 1000);
 });
 // A session or a dark run started or ended (ses.js): the view stands down for it and comes back after it.

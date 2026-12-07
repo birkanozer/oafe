@@ -79,7 +79,7 @@ FINDER_GUIDE = dict(GUIDE, source="loop", position="finder", scale=7.9, calScale
 RUNNING = {"state": "exposing", "mode": "preset", "id": "M42_10s_x4_n12_20261201204512", "count": 12, "done": 4, "exp": 10, "gain": 4,
            "over": True, "sat": 1.8}
 METERING = {"state": "metering", "mode": "auto", "id": "", "count": 20, "done": 0, "exp": 0, "gain": 2, "over": False, "sat": 0.0}
-NO_CAM = {"ok": False, "state": "failed", "error": "0x105", "sensor": "", "streamPort": 0, "capture": "idle"}
+NO_CAM = {"ok": False, "state": "failed", "error": "0x105", "sensor": "", "streamPort": 0}
 CATALOGS = {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes": 16100672, "internet": True, "phase": "idle",
             "piece": 65536, "what": "stars", "objects": {"present": True, "count": 14023, "bytes": 334032, "source": "OpenNGC v20260501",
                                                          "sha": "", "time": 1796165112}, "ids": {"present": True, "stars": 1052317}}

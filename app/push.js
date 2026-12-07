@@ -12,7 +12,7 @@ const MNT_SILENT_MS = 5000; // mnt comes every second: the page's own mount poll
 const HOLD_MS = 1500; // after the page's own POST to a topic's route
 // The topics each POST route changes (a push built before the POST must not overwrite the fresher state).
 const ROUTES = {
-  "/api/cam": ["cam"], "/api/cam/capture": ["cam"], "/api/cam/session": ["ses"], "/api/cam/darks": ["ses"], "/api/cam/stack": ["ses"],
+  "/api/cam": ["cam"], "/api/cam/session": ["ses"], "/api/cam/darks": ["ses"], "/api/cam/stack": ["ses"],
   "/api/cam/solve": ["solve"], "/api/guide": ["guide"], "/api/focus": ["focus", "af"], "/api/focus/auto": ["af", "focus"],
   "/api/sd/format": ["sd"], "/api/catalog": ["cat"], "/api/wifi": ["nets", "info"],
 };

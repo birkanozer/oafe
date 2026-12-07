@@ -6,7 +6,7 @@
 import { t, errText, getLang } from "./text.js";
 import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget, runAuto } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
-import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf } from "./cam.js";
+import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf, alertMsg } from "./cam.js";
 import { commonName } from "./catalog.js";
 
 let ses = null, darks = null, cam = null, timer = 0, darkNote = "", custom = null, checked = "";
@@ -225,14 +225,17 @@ async function startSession(body) {
   return r.status === 202;
 }
 
+// The session body for choice `c` with `count` frames.
+const bodyOf = (c, count) => ({ ...(c.kind === "auto" ? { auto: true } : c.kind === "preset" ? { preset: true, exp: c.exp } : { exp: c.exp }),
+  gain: c.gain, count, time: utcNow(), ...(c.target ? { target: c.target } : {}) });
+const ntTarget = (c) => (c.target || "").toUpperCase() === "NT"; // whatever the target came from
+
 $("sesStart").onclick = async () => {
-  const c = choice(), time = utcNow();
-  if ((c.target || "").toUpperCase() === "NT") return void ($("sesMsg").textContent = t("sesTargetNt")); // whatever the target came from
-  const base = { count: c.count, time, ...(c.target ? { target: c.target } : {}) };
+  const c = choice();
+  if (ntTarget(c)) return void ($("sesMsg").textContent = t("sesTargetNt"));
   darkNote = "";
-  if (c.kind === "auto") return void ((await startSession({ auto: true, gain: c.gain, ...base })) && keepLater({ advice: true }));
-  if (c.kind === "custom") return void ((await startSession({ exp: c.exp, gain: c.gain, ...base })) && keepLater({ advice: true }));
-  const body = { preset: true, exp: c.exp, gain: c.gain, ...base };
+  if (c.kind !== "preset") return void ((await startSession(bodyOf(c, c.count))) && keepLater({ advice: true }));
+  const body = bodyOf(c, c.count);
   $("sesStart").disabled = true;
   // No master dark for this preset: make it now, later, or go without.
   const chk = c.have ? null : await darkCheck({ exp: c.exp, gain: c.gain });
@@ -244,6 +247,15 @@ $("sesStart").onclick = async () => {
     else if (a !== "no") return render(); // Escape, STOP or another box over it: nothing starts
   }
   if ((await startSession(body)) && later) keepLater({ exp: c.exp, gain: c.gain });
+};
+// The camera button: a single shot is a light session of one frame with the card's choice (no dark box, no advice);
+// it shows on the session card as any session.
+$("camSave").onclick = async () => {
+  const c = darks && choice();
+  if (!c) return;
+  if (ntTarget(c)) return alertMsg(t("sesTargetNt"));
+  darkNote = "";
+  if (!(await startSession(bodyOf(c, 1)))) alertMsg($("sesMsg").textContent);
 };
 $("sesStop").onclick = async () => {
   await postJson("/api/cam/session", { stop: true });

@@ -1,6 +1,7 @@
 // Images: what the camera saved on the Link's SD card, by night (GET /api/images, paged: three nights a page, newest
 // first, five items a group, six master darks a page): sessions (a night's STACKED JPEG and its RAWS folder as one item:
-// Stack JPEG, Stack FITS, session.txt, Frames, Delete), shots and dark runs; master darks one line each. Nothing loads by itself: no thumbnails, a picture only when tapped
+// Stack JPEG, Stack FITS, session.txt, Frames, Delete; a single shot is a session of one frame) and dark runs; master
+// darks one line each. Nothing loads by itself: no thumbnails, a picture only when tapped
 // (JPEG as is, FITS drawn on a canvas, full size), downloads at full size (GET /api/cam/file, always a download),
 // deletes after a confirm (POST /api/files). The Link does one card job at a time (one more may wait). Settings › SD card
 // keeps a plain browser of the BACKUP and FIRMWARE folders with the same rows.
@@ -186,7 +187,7 @@ $("fsUp").onclick = () => openDir(cwd.slice(0, cwd.lastIndexOf("/")));
 
 
 // ---- Images: nights ----
-const GROUPS = [["sessions", "RAWS", "imSessions"], ["shots", "SHOTS", "imShots"], ["darkruns", "DARKRUNS", "imDarkRuns"]];
+const GROUPS = [["sessions", "RAWS", "imSessions"], ["darkruns", "DARKRUNS", "imDarkRuns"]];
 let nightsOff = 0, nightsSeq = 0, darksOff = 0, darksSeq = 0;
 // The Link's night rule (core/Nights nightOf): from 10:00 local solar time at the Drive's site once it is set since the
 // Drive's boot (:XU), else noon UTC.
@@ -227,15 +228,6 @@ function runRow(g, dir, it, msg, reload) {
   return el("li", { class: "frow" }, el("div", { class: "name" }, [hhmm(it.date), name].filter(Boolean).join(" "), el("span", { class: "meta" }, meta)),
     acts, el("div", { class: "sub" }, frames, more, fmsg));
 }
-// A shot: <UTC yyyymmddhhmmss, or HHMMSS before v0.21.1>_<target>.jpg|fits.
-function shotRow(dir, it, msg, reload) {
-  const path = dir + "/" + it.name, m = /^[^_]*_(.*)\.(\w+)$/.exec(it.name) || [], tgt = m[1] || "";
-  const name = tgt === "SHOT" || !tgt ? t("imShot") : nameOf(tgt) || tgt;
-  const meta = [name !== tgt && tgt !== "SHOT" ? tgt : "", (m[2] || "").toUpperCase(), size(it.size)].filter(Boolean).join(" · ");
-  return el("li", { class: "frow" }, el("div", { class: "name" }, [hhmm(it.date), name].filter(Boolean).join(" "), el("span", { class: "meta" }, meta)),
-    el("div", { class: "acts" }, viewable(it.name) ? btn(t("fsView"), () => openView(path)) : null, link(path, t("fsDownload")),
-      btn(t("fsDelete"), () => del(path, t("fsDelFile", it.name), msg, reload, shown), "danger")));
-}
 function nightBox(n, open) {
   const counts = GROUPS.map(([g, , k]) => (n[g] && n[g].total ? t(k + "N", n[g].total) : "")).filter(Boolean).join(", ");
   const box = el("details", { class: "night", open }, el("summary", null, nightLabel(n.night) + (counts ? " · " + counts : "")));
@@ -246,7 +238,7 @@ function nightBox(n, open) {
     const more = el("button", { type: "button", hidden: true });
     let off = 0;
     const add = (items, total) => {
-      ul.append(...items.map((it) => (g === "shots" ? shotRow(dir, it, msg, reload) : runRow(g, dir, it, msg, reload))));
+      ul.append(...items.map((it) => runRow(g, dir, it, msg, reload)));
       off += items.length;
       more.hidden = off >= total;
       more.textContent = t(k + "More", total - off);
