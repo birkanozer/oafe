@@ -826,6 +826,7 @@ export default {
   imLayoutFormat: "Kartı biçimlendir",
   imLayoutUse: "Yine de kullan",
   imLayoutAsk: "Bu kart yine de kullanılsın mı? Eski dosyalar kartta olduğu gibi kalır ve telefonda gösterilmez.",
+  imMarkerFail: "Link işaret dosyasını (OAFE/LAYOUT) karta yazamadı: kart yazmaya karşı korumalı ya da arızalı olabilir. Kartın kilit anahtarını denetleyin ya da kartı biçimlendirin.",
   imDarks: "Ana karanlıklar",
   help_imDarks: "Her pozlama ve kazanç için bir ana karanlık, tüm gecelerde ortak: /OAFE/DARKS/<poz>s_x<kazanç>.fits.",
   imSessions: "Oturumlar",

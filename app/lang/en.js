@@ -833,6 +833,7 @@ export default {
   imLayoutFormat: "Format card",
   imLayoutUse: "Use anyway",
   imLayoutAsk: "Use this card anyway? The old files stay on the card untouched and are not shown on the phone.",
+  imMarkerFail: "The Link could not write its marker file (OAFE/LAYOUT) to the card: it may be write-protected or failing. Check the card's lock switch, or format it.",
   imDarks: "Master darks",
   help_imDarks: "One master dark per exposure and gain, shared by every night: /OAFE/DARKS/<exp>s_x<gain>.fits.",
   imSessions: "Sessions",

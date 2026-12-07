@@ -323,6 +323,8 @@ async function layoutUnknown() {
   const c = r.status === 200 && r.j.check;
   const unknown = !!c && c.state === "unknown";
   $("imLayout").hidden = !unknown;
+  // The marker /OAFE/LAYOUT could not be written (Use anyway, or a new card): the card is write-protected or failing.
+  $("imLayoutMsg").textContent = c && c.error === "marker" ? t("imMarkerFail") : "";
   if (unknown) {
     const names = c.foreign || [];
     $("imLayoutNames").textContent = names.length ? names.join(", ") + (c.strangers > names.length ? ", …" : "") : "";
@@ -348,19 +350,13 @@ $("imLayoutUse").onclick = async () => {
   if (!(await ask(t("imLayoutAsk"), t("imLayoutUse")))) return;
   const r = await call("/api/sd/layout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "use" }) });
   $("imLayoutMsg").textContent = r.status === 202 ? "" : fail(r);
-  if (r.status === 202) afterChoice((sd) => !(sd.check && sd.check.state === "unknown"));
+  if (r.status === 202) afterChoice((sd) => !(sd.check && sd.check.state === "unknown") || (sd.check && sd.check.error === "marker"));
 };
 
-// One after the other: the Link's card worker takes one listing at a time. Nothing to list until the layout is chosen.
+// One after the other: the Link's card worker takes one listing at a time. The Link's own images are listed (and can be
+// viewed and downloaded) before the choice too; deletes wait for it.
 const loadImages = async () => {
-  if (await layoutUnknown()) {
-    $("imNights").textContent = "";
-    $("imDarks").textContent = "";
-    $("imOlder").hidden = $("imDarkMore").hidden = true;
-    $("imMsg").textContent = $("imDarkMsg").textContent = "";
-    return;
-  }
-  $("imLayoutMsg").textContent = "";
+  await layoutUnknown();
   await loadNights(true);
   await loadDarks(true);
 };

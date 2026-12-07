@@ -830,6 +830,7 @@ export default {
   imLayoutFormat: "Formatear tarjeta",
   imLayoutUse: "Usar igualmente",
   imLayoutAsk: "¿Usar esta tarjeta igualmente? Los archivos antiguos se quedan intactos en la tarjeta y no se muestran en el teléfono.",
+  imMarkerFail: "El Link no pudo escribir su archivo de marca (OAFE/LAYOUT) en la tarjeta: puede estar protegida contra escritura o fallando. Revisa el interruptor de bloqueo de la tarjeta o formatéala.",
   imDarks: "Darks maestros",
   help_imDarks: "Un dark maestro por exposición y ganancia, común a todas las noches: /OAFE/DARKS/<exp>s_x<ganancia>.fits.",
   imSessions: "Sesiones",

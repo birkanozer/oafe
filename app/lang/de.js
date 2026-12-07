@@ -830,6 +830,7 @@ export default {
   imLayoutFormat: "Karte formatieren",
   imLayoutUse: "Trotzdem verwenden",
   imLayoutAsk: "Diese Karte trotzdem verwenden? Die alten Dateien bleiben unberührt auf der Karte und werden am Handy nicht angezeigt.",
+  imMarkerFail: "Der Link konnte seine Markierungsdatei (OAFE/LAYOUT) nicht auf die Karte schreiben: Sie ist vielleicht schreibgeschützt oder defekt. Den Sperrschieber der Karte prüfen oder sie formatieren.",
   imDarks: "Master-Darks",
   help_imDarks: "Ein Master-Dark pro Belichtung und Verstärkung, für alle Nächte: /OAFE/DARKS/<Belichtung>s_x<Verstärkung>.fits.",
   imSessions: "Serien",

@@ -830,6 +830,7 @@ export default {
   imLayoutFormat: "Formater la carte",
   imLayoutUse: "Utiliser quand même",
   imLayoutAsk: "Utiliser cette carte quand même ? Les anciens fichiers restent intacts sur la carte et ne sont pas affichés sur le téléphone.",
+  imMarkerFail: "Le Link n'a pas pu écrire son fichier repère (OAFE/LAYOUT) sur la carte : elle est peut-être protégée en écriture ou défaillante. Vérifiez le verrou de la carte ou formatez-la.",
   imDarks: "Darks maîtres",
   help_imDarks: "Un dark maître par pose et gain, commun à toutes les nuits : /OAFE/DARKS/<pose>s_x<gain>.fits.",
   imSessions: "Sessions",
