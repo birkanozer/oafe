@@ -247,8 +247,12 @@ constexpr int kSdD0Pin             = OAFE_SD_D0_PIN;
 constexpr uint32_t kSdProbeMs      = 3000;   // card re-probe period (no card-detect line): insert, removal, swap
 constexpr uint32_t kSdAllocUnit    = 32768;  // format cluster size, 512..65536 (power of 2); bigger = smaller FAT, faster format
 constexpr int kSdFreqKhz           = 40000;  // SDMMC clock (1-bit): 40 MHz high speed; bench: ~2 MB/s writes vs ~1.5 at 20 MHz
-// GET /api/cam/file sends any size in chunks of this many bytes (PSRAM, per download), each one SD job, from net/Files' task.
+// GET /api/cam/file reads any size in blocks of this many bytes, each one SD job, from net/Files' task: two buffers per
+// download (the next block is read while the current one is sent), the second always PSRAM.
 constexpr uint32_t kCamFileChunk = 16 * 1024;
+// ...and sends each block in slices of this many bytes: a send larger than lwIP's TCP_SND_BUF (5744 in the prebuilt
+// core) stalls (bench 2026-12-07: 16 KB sends 13-110 ms each, 189 KB/s; 4 KB sends 2-26 ms, 214 KB/s).
+constexpr uint32_t kFileSendSlice = 4 * 1024;
 // Imaging sessions drop frames until this long after the RAW setup (the sensor is powered up anew for it): the level
 // above black, light and dark alike, falls after the setup, by about 20 % in 10 s and 47 % in 54 s (bench 2026-11-30,
 // 0.1 s and 0.5 s frames in a lit room; hot pixels 23800 -> 7200), so early frames would not match later ones or a dark.

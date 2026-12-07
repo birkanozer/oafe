@@ -73,6 +73,11 @@ SemaphoreHandle_t jobDone  = nullptr;
 bool (*jobFn)(void *)      = nullptr;
 void *jobCtx               = nullptr;
 bool jobResult             = false;
+// The one posted job (sd::post), run when no job() waits; its caller collects it with posted().
+SemaphoreHandle_t postDone = nullptr;
+bool (*postFn)(void *)     = nullptr;
+void *postCtx              = nullptr;
+bool postResult            = false;
 
 // SD task only.
 sdmmc_card_t *card  = nullptr;  // the mounted card (the FAT VFS owns it); nullptr = nothing mounted
@@ -502,13 +507,21 @@ void run(void *)
         bool (*fn)(void *)  = jobFn;
         void *ctx           = jobCtx;
         jobFn               = nullptr;
+        const bool isPost   = !fn && postFn;
+        if (isPost)
+        {
+            fn     = postFn;
+            ctx    = postCtx;
+            postFn = nullptr;
+        }
         portEXIT_CRITICAL(&lock);
         if (fn)
         {
-            // A job (session frames, session.txt, the stacker's reads and writes): only on a mounted card.
-            jobResult = card != nullptr && fn(ctx);
-            xSemaphoreGive(jobDone);
-            if (!jobResult && card && sdmmc_get_status(card) != ESP_OK)
+            // A job (session frames, session.txt, the stacker's reads and writes, a download's read): only on a mounted card.
+            const bool ok = card != nullptr && fn(ctx);
+            (isPost ? postResult : jobResult) = ok;
+            xSemaphoreGive(isPost ? postDone : jobDone);
+            if (!ok && card && sdmmc_get_status(card) != ESP_OK)
                 probe();  // a failed job on a card that stopped answering: unmount now
             continue;  // more jobs usually follow at once
         }
@@ -684,6 +697,22 @@ bool job(bool (*fn)(void *), void *ctx)
     return ok;
 }
 
+void post(bool (*fn)(void *), void *ctx)
+{
+    xSemaphoreTake(postDone, 0);
+    portENTER_CRITICAL(&lock);
+    postFn  = fn;
+    postCtx = ctx;
+    portEXIT_CRITICAL(&lock);
+    xTaskNotifyGive(task);
+}
+
+bool posted()
+{
+    xSemaphoreTake(postDone, portMAX_DELAY);  // the SD task always finishes a job (card errors end it early)
+    return postResult;
+}
+
 namespace
 {
 struct ShotJob
@@ -767,7 +796,8 @@ bool begin()
 {
     jobMutex = xSemaphoreCreateMutex();
     jobDone  = xSemaphoreCreateBinary();
-    if (jobMutex == nullptr || jobDone == nullptr)
+    postDone = xSemaphoreCreateBinary();
+    if (jobMutex == nullptr || jobDone == nullptr || postDone == nullptr)
         return false;
     esp_log_level_set("sdmmc_init", ESP_LOG_NONE);  // a probe with no card fails card init every kSdProbeMs; our own lines say what happened
     return xTaskCreatePinnedToCore(run, "sd", kStack, nullptr, kPrio, &task, kCore) == pdPASS;

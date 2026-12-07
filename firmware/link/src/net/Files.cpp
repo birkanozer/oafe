@@ -61,9 +61,10 @@ struct Work
     double ra, dec, r;                  // Stars
     const assets::Asset *asset;         // Asset (in flash, never copied)
 #ifdef OAFE_FILES_PROF
-    // Bench knobs (query keys on /api/cam/file and /api/prof/blast): chunk KB (0 = the normal buffer), buffer kind
-    // ('i' internal DMA, 'p' PSRAM, 0 = the normal pick), nodelay (-1 = the build's default), blast MB.
-    int chunkKb, nodelay, mb;
+    // Bench knobs (query keys on /api/cam/file and /api/prof/blast): chunk KB (the read block, 0 = the normal buffer),
+    // buffer kind ('i' internal DMA, 'p' PSRAM, 0 = the normal pick), slice KB (the send slice, 0 = cfg::kFileSendSlice),
+    // nodelay (-1 = the build's default), blast MB.
+    int chunkKb, sliceKb, nodelay, mb;
     char bufKind;
 #endif
 };
@@ -214,11 +215,15 @@ struct FileRead
     uint8_t *buf;
     size_t cap;
     size_t got;
+    int64_t us;  // OAFE_FILES_PROF: the read's own time in the SD task
 };
+int64_t now();
 bool fileReadJob(void *p)
 {
-    auto *j = static_cast<FileRead *>(p);
-    j->got  = std::fread(j->buf, 1, j->cap, j->f);
+    auto *j         = static_cast<FileRead *>(p);
+    const int64_t t = now();
+    j->got          = std::fread(j->buf, 1, j->cap, j->f);
+    j->us           = now() - t;
     return !std::ferror(j->f);
 }
 bool fileCloseJob(void *p)
@@ -370,7 +375,7 @@ bool exists(const char *full, bool *dir = nullptr)
 }
 
 // ---- The worker's jobs ----
-// The chunk buffer lives only for its download. A 16 KB internal DMA block when no session or stack runs and the
+// The chunk buffer lives only for its download (its second buffer, PSRAM, beside it). A 16 KB internal DMA block when no session or stack runs and the
 // internal heap keeps a 48 KB block (the card reads straight into it); else PSRAM (the SD driver bounces it through
 // 512-byte internal copies: slower, but it never takes the ~30 KB internal DMA block a RAW re-init needs); 4 KB
 // internal as the last resort.
@@ -393,7 +398,8 @@ uint8_t *chunkBuffer(size_t &cap, const char *&kind)
 // ---- OAFE_FILES_PROF: where a download's time goes (one log line per job, never per chunk) ----
 struct Prof
 {
-    int64_t t0 = 0, readUs = 0, sendUs = 0, sendMaxUs = 0, sendMinUs = INT64_MAX;
+    // readUs: the reads' own time (SD task); waitUs: the worker's wait for them (the part the sends did not hide)
+    int64_t t0 = 0, readUs = 0, waitUs = 0, sendUs = 0, sendMaxUs = 0, sendMinUs = INT64_MAX;
     uint32_t reads = 0, sends = 0;
     uint64_t bytes = 0;
 };
@@ -417,36 +423,76 @@ constexpr bool kProf = false;
 #endif
 int64_t now() { return kProf ? esp_timer_get_time() : 0; }
 
-void profLog(const char *what, const Prof &p, const char *buf, size_t cap, int nodelay, bool ok)
+void profLog(const char *what, const Prof &p, const char *buf, size_t cap, int bufs, size_t slice, int nodelay, bool ok)
 {
     if (!kProf)
         return;
     const int64_t tot = esp_timer_get_time() - p.t0;
     const uint32_t kbps =
         tot > 0 ? static_cast<uint32_t>(p.bytes * 1000000ULL / static_cast<uint64_t>(tot) / 1024ULL) : 0;
-    blog::printf("files prof: %s %llu B %lld ms %u KB/s%s | buf %s %u B nodelay %d | read %u x %lld ms | send %u x %lld ms "
-                 "(min %lld max %lld ms)\n",
+    blog::printf("files prof: %s %llu B %lld ms %u KB/s%s | buf %s %u B x%d slice %u B nodelay %d | read %u x %lld ms "
+                 "wait %lld ms | send %u x %lld ms (min %lld max %lld ms)\n",
                  what, static_cast<unsigned long long>(p.bytes), tot / 1000, static_cast<unsigned>(kbps),
-                 ok ? "" : " CUT", buf, static_cast<unsigned>(cap), nodelay, static_cast<unsigned>(p.reads),
-                 p.readUs / 1000, static_cast<unsigned>(p.sends), p.sendUs / 1000,
-                 p.sends ? p.sendMinUs / 1000 : 0, p.sendMaxUs / 1000);
+                 ok ? "" : " CUT", buf, static_cast<unsigned>(cap), bufs, static_cast<unsigned>(slice), nodelay,
+                 static_cast<unsigned>(p.reads), p.readUs / 1000, p.waitUs / 1000, static_cast<unsigned>(p.sends),
+                 p.sendUs / 1000, p.sends ? p.sendMinUs / 1000 : 0, p.sendMaxUs / 1000);
 }
 
-// One chunk out, timed when profiling. False: the phone went away.
-bool sendChunk(httpd_req_t *req, const uint8_t *buf, size_t n, Prof &p)
+// The send slice: cfg::kFileSendSlice, or the bench's slice knob.
+size_t sliceOf(const Work &w)
+{
+#ifdef OAFE_FILES_PROF
+    if (w.sliceKb > 0)
+        return static_cast<size_t>(w.sliceKb) * 1024;
+#endif
+    (void)w;
+    return cfg::kFileSendSlice;
+}
+
+// One block out in slices of `slice` bytes, each one chunk of the reply, timed when profiling. False: the phone went away.
+bool sendChunk(httpd_req_t *req, const uint8_t *buf, size_t n, size_t slice, Prof &p)
+{
+    for (size_t off = 0; off < n; off += slice)
+    {
+        const size_t len = n - off < slice ? n - off : slice;
+        const int64_t t  = now();
+        const bool ok =
+            httpd_resp_send_chunk(req, reinterpret_cast<const char *>(buf + off), static_cast<ssize_t>(len)) == ESP_OK;
+        if (kProf)
+        {
+            const int64_t d = esp_timer_get_time() - t;
+            p.sendUs += d;
+            p.sendMaxUs = d > p.sendMaxUs ? d : p.sendMaxUs;
+            p.sendMinUs = d < p.sendMinUs ? d : p.sendMinUs;
+            ++p.sends;
+            p.bytes += len;
+        }
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
+// The posted read `r` (sd::post) collected: its own time and the worker's wait for it, when profiling.
+bool readDone(const FileRead &r, Prof &p)
 {
     const int64_t t = now();
-    const bool ok   = httpd_resp_send_chunk(req, reinterpret_cast<const char *>(buf), static_cast<ssize_t>(n)) == ESP_OK;
+    const bool ok   = sd::posted();
     if (kProf)
     {
-        const int64_t d = esp_timer_get_time() - t;
-        p.sendUs += d;
-        p.sendMaxUs = d > p.sendMaxUs ? d : p.sendMaxUs;
-        p.sendMinUs = d < p.sendMinUs ? d : p.sendMinUs;
-        ++p.sends;
-        p.bytes += n;
+        p.waitUs += esp_timer_get_time() - t;
+        p.readUs += r.us;
+        ++p.reads;
     }
     return ok;
+}
+
+// The next block into `buf`, read by the SD task while the worker goes on.
+void readInto(FileRead &r, uint8_t *buf)
+{
+    r.buf = buf;
+    r.got = 0;
+    sd::post(fileReadJob, &r);
 }
 
 // TCP_NODELAY on the download's socket for the job (its old value back after), so the chunked reply's small pieces
@@ -507,6 +553,8 @@ void send(const Work &w, http::SendTimeout &slow)
 #else
     uint8_t *buf = chunkBuffer(cap, kind);
 #endif
+    // The second buffer (PSRAM): the next block is read into one while the other is sent. None: one at a time.
+    uint8_t *second = buf ? static_cast<uint8_t *>(heap_caps_malloc(cap, MALLOC_CAP_SPIRAM)) : nullptr;
     char full[kPathMax + 8];
     std::snprintf(full, sizeof(full), "/sd/%s", w.path);
     FileOpen o{full, nullptr};
@@ -518,6 +566,7 @@ void send(const Work &w, http::SendTimeout &slow)
     if (!sd::job(fileOpenJob, &o))
     {
         heap_caps_free(buf);
+        heap_caps_free(second);
         reply(req, "404 Not Found", "gone");
         return;
     }
@@ -529,37 +578,52 @@ void send(const Work &w, http::SendTimeout &slow)
     httpd_resp_set_hdr(req, "Content-Disposition", disp);
     const int nodelay = noDelayOf(w);
     NoDelay nd(req, nodelay);
+    const size_t slice = sliceOf(w);
     Prof p;
-    p.t0    = now();
-    bool ok = true;
+    p.t0           = now();
+    bool ok        = true;
+    const int bufs = second ? 2 : 1;
+    uint8_t *spare = second;  // the buffer neither read into nor sent (nullptr: one buffer)
+    FileRead r{o.f, buf, cap, 0, 0};
+    readInto(r, buf);
+    bool pending = true;  // a posted read: collected before the file closes or a buffer goes, on every path
     for (;;)
     {
-        FileRead r{o.f, buf, cap, 0};
-        const int64_t t = now();
-        const bool got  = sd::job(fileReadJob, &r);
-        if (kProf)
-        {
-            p.readUs += esp_timer_get_time() - t;
-            ++p.reads;
-        }
-        if (!got)
+        pending = false;
+        if (!readDone(r, p))
         {
             ok = false;
             break;
         }
         if (r.got == 0)
             break;
-        if (!sendChunk(req, buf, r.got, p))
+        uint8_t *cur   = r.buf;
+        const size_t n = r.got;
+        if (spare)
+        {
+            readInto(r, spare);  // the next block while this one goes out
+            pending = true;
+            spare   = cur;
+        }
+        if (!sendChunk(req, cur, n, slice, p))
         {
             ok = false;  // the phone went away
             break;
         }
+        if (!pending)
+        {
+            readInto(r, cur);
+            pending = true;
+        }
     }
+    if (pending)
+        sd::posted();
     sd::job(fileCloseJob, o.f);
     heap_caps_free(buf);
+    heap_caps_free(second);
     if (ok)
         httpd_resp_send_chunk(req, nullptr, 0);
-    profLog(name, p, kind, cap, nodelay, ok);
+    profLog(name, p, kind, cap, bufs, slice, nodelay, ok);
     if (!ok)
         cut(req, slow, nd);
 }
@@ -581,15 +645,16 @@ void blast(const Work &w, http::SendTimeout &slow)
     httpd_resp_set_hdr(w.req, "Cache-Control", "no-store");
     NoDelay nd(w.req, w.nodelay);
     Prof p;
-    p.t0             = now();
-    const uint64_t n = static_cast<uint64_t>(w.mb) * 1024 * 1024;
-    bool ok          = true;
+    p.t0               = now();
+    const uint64_t n   = static_cast<uint64_t>(w.mb) * 1024 * 1024;
+    const size_t slice = sliceOf(w);
+    bool ok            = true;
     while (ok && p.bytes < n)
-        ok = sendChunk(w.req, buf, static_cast<size_t>(n - p.bytes < cap ? n - p.bytes : cap), p);
+        ok = sendChunk(w.req, buf, static_cast<size_t>(n - p.bytes < cap ? n - p.bytes : cap), slice, p);
     heap_caps_free(buf);
     if (ok)
         httpd_resp_send_chunk(w.req, nullptr, 0);
-    profLog("blast", p, kind, cap, w.nodelay, ok);
+    profLog("blast", p, kind, cap, 1, slice, w.nodelay, ok);
     if (!ok)
         cut(w.req, slow, nd);
 }
@@ -976,6 +1041,8 @@ void profKnobs(const char *query, Work &w)
     char v[8];
     w.chunkKb = httpd_query_key_value(query, "chunk", v, sizeof(v)) == ESP_OK ? std::atoi(v) : 0;
     w.chunkKb = w.chunkKb > 64 ? 64 : w.chunkKb;
+    w.sliceKb = httpd_query_key_value(query, "slice", v, sizeof(v)) == ESP_OK ? std::atoi(v) : 0;
+    w.sliceKb = w.sliceKb < 0 ? 0 : w.sliceKb > 16 ? 16 : w.sliceKb;
     w.nodelay = httpd_query_key_value(query, "nodelay", v, sizeof(v)) == ESP_OK ? std::atoi(v) != 0 : -1;
     w.bufKind = httpd_query_key_value(query, "buf", v, sizeof(v)) == ESP_OK ? v[0] : 0;
     w.mb      = httpd_query_key_value(query, "mb", v, sizeof(v)) == ESP_OK ? std::atoi(v) : 4;

@@ -36,7 +36,7 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
 - `src/hw/` `Mem` (`core/MemBudget` on the board: heap_caps as `BufSet`'s port, `mem::view()`, `mem::log()`'s `heap <step>:` lines, `mem::refusal()`, the RAW DMA reserve), `RobinUart` (owned by `RobinUpdate` during a controller update), `RobinUpdate` (controller updates through
   the OAFE loader in their own task: GitHub download, uploads to `/OAFE/FIRMWARE`, settings backup, `:XNB#`, the loader
   session; Update all (both parts, the Drive first, `core/RobinFw` `allPlan`); `GET/POST /api/robin/update`), `Sd` (microSD task: probe, mount, the folder check at every mount, format, capture files, jobs
-  for sessions; `GET /api/sd`, `POST /api/sd/format`), `Catalog` (the star catalog: piece uploads in the httpd task, the
+  for sessions, `net/Files`' one posted read (`sd::post`/`posted`: a download's next block while it sends); `GET /api/sd`, `POST /api/sd/format`), `Catalog` (the star catalog: piece uploads in the httpd task, the
   Tycho-2 build in its own task (download, ROM tinfl gunzip, parse, temp files, assembly), the swap through `sd::job`; the object catalog `objects.bin`: its OpenNGC build in the same task slot, its uploads, `queryObjects` for `net/Files`;
   `/api/catalog`, `/api/catalog/upload`), `Session` (imaging sessions: RAW exposures in the camera task, FITS to the card, the stack
   task; `/api/cam/session`, `/api/cam/stack`; its files go out through `net/Files`),

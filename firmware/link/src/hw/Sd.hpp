@@ -50,7 +50,12 @@ bool captureWriting(char *dir, size_t cap);          // any task: a capture is a
 // job(): runs fn(ctx) in the SD task and blocks the caller (camera or stack task, never the loop or httpd while a
 // session may write) until it returned; false when no FAT is mounted or fn failed. One job at a time.
 bool job(bool (*fn)(void *), void *ctx);
-bool mounted();                // any task: a card with a mounted FAT and no format running
+// net/Files' worker only (one caller): post() hands fn(ctx) to this task and returns at once (a download's next block
+// is read while the current one is sent; no mutex held meanwhile, so session jobs go on in between); posted() waits for
+// it and gives its result as job() does. Every post() needs its posted() before the next one or before ctx goes away.
+void post(bool (*fn)(void *), void *ctx);
+bool posted();
+bool mounted();               // any task: a card with a mounted FAT and no format running
 bool formatting();             // any task: a format is queued or running
 uint32_t freeSpaceMB();        // any task: the cached free space (GET /api/sd freeMB), 0 = none or unknown
 void refreshFreeSpace();       // camera or stack task (blocks like job()): count the free space again after a session

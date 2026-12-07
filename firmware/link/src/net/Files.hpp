@@ -3,9 +3,10 @@
 #include <esp_http_server.h>
 
 // The card's files for the phone (core/Files has the rules): downloads, folder listings, the session list and deletes.
-// One worker task (6 KB stack in PSRAM; download chunks in PSRAM, per download) does them all, one at a time (a second request may wait behind it), off the httpd task
+// One worker task (6 KB stack in PSRAM; two download buffers per download, the second in PSRAM) does them all, one at a time (a second request may wait behind it), off the httpd task
 // (httpd_req_async_handler_begin): the httpd task never touches the card, so WebSocket STOPs never wait for it. The
-// card is read only in SD jobs (hw/Sd), a chunk or a file each, so a session's frame writes go on in between.
+// card is read only in SD jobs (hw/Sd), a block or a file each, so a session's frame writes go on in between; a
+// download's next block is read (sd::post) while the current one is sent in cfg::kFileSendSlice slices.
 // - GET /api/cam/file?path=<core/Files fileOk> -> the file at full size, chunked, always as a download
 //   (Content-Disposition: attachment); 400 path, 404 gone, 409 writing (the folder is being written: a session's own
 //   run folder while it exposes or stacks, OAFE/DARKS while it stacks, a night's SHOTS during a capture, FIRMWARE and
@@ -51,9 +52,10 @@ esp_err_t postFiles(httpd_req_t *req);
 esp_err_t getObjects(httpd_req_t *req);
 esp_err_t getStars(httpd_req_t *req);
 #ifdef OAFE_FILES_PROF
-// Bench builds only (-DOAFE_FILES_PROF): GET /api/prof/blast?mb=N[&chunk=KB][&buf=i|p][&nodelay=0|1] -> N MB (1..64,
-// default 4) from one RAM buffer through the download loop, no card: the network's ceiling. The same chunk/buf/nodelay
-// keys work on /api/cam/file. Every download logs one "files prof:" line (read and send time, chunks, KB/s).
+// Bench builds only (-DOAFE_FILES_PROF): GET /api/prof/blast?mb=N[&chunk=KB][&slice=KB][&buf=i|p][&nodelay=0|1] -> N
+// MB (1..64, default 4) from one RAM buffer through the download loop, no card: the network's ceiling. chunk is the
+// read block (1..64), slice the send slice (1..16, default cfg::kFileSendSlice); the same keys work on /api/cam/file.
+// Every download logs one "files prof:" line (reads' own time and the worker's wait for them, sends per slice, KB/s).
 esp_err_t getBlast(httpd_req_t *req);
 #endif
 }  // namespace bridge::files
