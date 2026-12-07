@@ -625,6 +625,17 @@ TEST(SdCheckTest, StackWhosePlaceIsTakenStays)
     EXPECT_EQ(fs.kind("/sd/OAFE/STACK/S0003_M42_1s_x2_stack.jpg"), Kind::File);
     EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS/NODATE/STACKED/M42_1s_x1_n2_S0003.jpg"), Kind::File);
     EXPECT_EQ(fs.removes, 0);
+    // The next mount: its run folder has moved on, so the stack left behind is an orphan now and is filed as an item
+    // of its own ("-2", a JPEG alone); the mount after that changes nothing.
+    Report again = check(fs, "/sd");
+    EXPECT_EQ(again.errors, 0);
+    EXPECT_EQ(fs.kind("/sd/OAFE/STACK/S0003_M42_1s_x2_stack.jpg"), Kind::None);
+    EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS/NODATE/STACKED/M42_1s_x1_n2_S0003-2.jpg"), Kind::File);
+    const auto after = fs.nodes;
+    again            = check(fs, "/sd");
+    EXPECT_EQ(again.moved, 0);
+    EXPECT_EQ(fs.nodes, after);
+    EXPECT_EQ(fs.removes, 0);
 }
 
 namespace

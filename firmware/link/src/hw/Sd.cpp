@@ -282,13 +282,14 @@ void publish(bool present, uint32_t freeMb, const char *error, uint32_t nextSeq 
 }
 
 // The number after the highest S nnnn in NODATE's RAWS, STACKED (a JPEG named as its run, an old shot's alone),
-// DARKRUNS and SHOTS (1 when there is none). After the folder check, which moves an old card's numbered sessions and
-// captures there.
+// DARKRUNS, SHOTS and SESSIONS (what the folder check left for the next mount) (1 when there is none). After the folder
+// check, which moves an old card's numbered sessions and captures there.
 uint32_t scanNextSession()
 {
     uint32_t max = 0;
     for (const char *dir : {"/sd/OAFE/NIGHTS/NODATE/RAWS", "/sd/OAFE/NIGHTS/NODATE/STACKED",
-                            "/sd/OAFE/NIGHTS/NODATE/DARKRUNS", "/sd/OAFE/NIGHTS/NODATE/SHOTS"})
+                            "/sd/OAFE/NIGHTS/NODATE/DARKRUNS", "/sd/OAFE/NIGHTS/NODATE/SHOTS",
+                            "/sd/OAFE/NIGHTS/NODATE/SESSIONS"})
     {
         DIR *d = opendir(dir);
         if (d == nullptr)

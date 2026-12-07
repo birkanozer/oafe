@@ -670,15 +670,22 @@ void moveNights(Fs &fs, const std::string &root, Report &r)
         list.clear();
         if (listOld(fs, root, (nd + "/SHOTS").c_str(), list, r))
         {
-            std::vector<char> buf(kShotsTxtMax);  // on the heap
-            const size_t got  = fs.readHead(root + nd + "/SHOTS/shots.txt", buf.data(), buf.size());
-            const std::string text(buf.data(), got);
+            std::string text;  // shots.txt, read on the first shot (it stays: no read for a SHOTS holding only it)
+            bool read = false;
             for (const Entry &e : list)
             {
                 if (e.dir)
                     ++r.left;
                 else if (e.name != "shots.txt" && !capped(r))
+                {
+                    if (!read)
+                    {
+                        std::vector<char> buf(kShotsTxtMax);  // on the heap
+                        text.assign(buf.data(), fs.readHead(root + nd + "/SHOTS/shots.txt", buf.data(), buf.size()));
+                        read = true;
+                    }
                     moveShot(fs, root, n.name, e.name, text, r);
+                }
             }
             fs.removeDir(root + nd + "/SHOTS");  // only when it emptied (shots.txt keeps it)
         }
