@@ -390,7 +390,7 @@ size_t lxBuildMaz(double polarAzArcmin, double latDeg, double maxArcmin, char *o
 
 bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out)
 {
-    // Fields 1 (state), 8 (axisFaults), 9 (fitted), 14 (limit refusals), 17 (setup lock); the 5-character ones in axis-id
+    // Fields 1 (state), 8 (axisFaults), 9 (fitted), 14 (limit refusals), 16 (site set), 17 (setup lock); the 5-character ones in axis-id
     // order RA, DEC, AZ, Focus, ALT. Later fields are not read.
     const char *f[17];
     size_t len[17];
@@ -413,6 +413,7 @@ bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out)
     out.clock   = len[1] == 1 && f[1][0] == '1' && len[2] == 1 && f[2][0] == '1';
     out.refused = k >= 14 && len[13] == 1 && f[13][0] >= '0' && f[13][0] <= '9' ? f[13][0] - '0' : -1;
     out.lock    = k == 17 && len[16] == 1 ? f[16][0] : 0;
+    out.siteSet = k >= 16 && len[15] == 1 && (f[15][0] == '0' || f[15][0] == '1') ? f[15][0] - '0' : -1;
     return true;
 }
 

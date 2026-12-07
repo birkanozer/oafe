@@ -1524,3 +1524,21 @@ TEST(PolarLock, SetupLockFromXuAndItsVerdict)
     ASSERT_TRUE(lxParseXuMotors(f, std::strlen(f), x));
     EXPECT_EQ(x.lock, '\0');
 }
+
+// :XU field 16: a site set (or confirmed) since the Drive's boot; the night rule trusts the longitude only then.
+TEST(PolarLock, SiteSetFromXu)
+{
+    XuMotors x{};
+    const char *a = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,1,0#";
+    ASSERT_TRUE(lxParseXuMotors(a, std::strlen(a), x));
+    EXPECT_EQ(x.siteSet, 1);
+    const char *b = "0,1,1,0,0,0,0,00000,11111,0,0,0,0,0,10111,0,s#";
+    ASSERT_TRUE(lxParseXuMotors(b, std::strlen(b), x));
+    EXPECT_EQ(x.siteSet, 0);
+    const char *c = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7#";  // v0.19: no such field
+    ASSERT_TRUE(lxParseXuMotors(c, std::strlen(c), x));
+    EXPECT_EQ(x.siteSet, -1);
+    const char *d = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,x,0#";
+    ASSERT_TRUE(lxParseXuMotors(d, std::strlen(d), x));
+    EXPECT_EQ(x.siteSet, -1);
+}

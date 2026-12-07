@@ -403,50 +403,96 @@ TEST(ClockSyncTest, ParseXuSync)
     EXPECT_FALSE(bridge::parseXuSync("#", std::strlen("#"), st, sync));
 }
 
-// The site longitude read (:Gg#): once the Drive answers, again after a client's :Sg or the Drive's return; a lost or
-// unreadable reply is asked again after kClockRetryMs, the last value kept meanwhile.
-TEST(SiteReadTest, ReadsOnceTheDriveAnswersAndAgainAfterSg)
+// The site longitude read (:Gg#): when the Drive's :XU# site flag comes on, again after a client's :Sg or the Drive's
+// return; a lost or unreadable reply is asked again after kClockRetryMs, the last value kept meanwhile.
+TEST(SiteReadTest, ReadsWhenTheSiteIsSetAndAgainAfterSg)
 {
     bridge::SiteRead s;
     char cmd[8];
+    s.onXu(1);
     EXPECT_FALSE(s.site().known);
-    EXPECT_EQ(s.next(false, 0, cmd, sizeof(cmd)), 0u);  // no Drive yet
-    ASSERT_EQ(s.next(true, 0, cmd, sizeof(cmd)), 4u);
+    EXPECT_EQ(s.next(false, false, 0, cmd, sizeof(cmd)), 0u);  // the :XU# poll lost: no Drive now
+    ASSERT_EQ(s.next(true, false, 0, cmd, sizeof(cmd)), 4u);
     EXPECT_STREQ(cmd, ":Gg#");
     s.reply("-135*00#", 8, 10);
     EXPECT_TRUE(s.site().known);
     EXPECT_DOUBLE_EQ(s.site().lonEast, 135);
-    EXPECT_EQ(s.next(true, 20, cmd, sizeof(cmd)), 0u);  // read: nothing due
-    s.onClient(":SG-09#", 7);                             // the UTC offset, not the longitude
+    EXPECT_EQ(s.next(true, false, 20, cmd, sizeof(cmd)), 0u);  // read: nothing due
+    s.onClient(":SG-09#", 7);                                    // the UTC offset, not the longitude
     s.onClient(":St+41*01#", 10);
-    EXPECT_EQ(s.next(true, 30, cmd, sizeof(cmd)), 0u);
+    EXPECT_EQ(s.next(true, false, 30, cmd, sizeof(cmd)), 0u);
     s.onClient(":Sg+105*00#", 11);
-    ASSERT_EQ(s.next(true, 40, cmd, sizeof(cmd)), 4u);
+    ASSERT_EQ(s.next(true, false, 40, cmd, sizeof(cmd)), 4u);
     s.reply("+105*00#", 8, 50);
     EXPECT_DOUBLE_EQ(s.site().lonEast, -105);
     s.again();  // the Drive answers again after a lost :XU#
-    EXPECT_EQ(s.next(true, 60, cmd, sizeof(cmd)), 4u);
+    EXPECT_EQ(s.next(true, false, 60, cmd, sizeof(cmd)), 4u);
+}
+
+// The Drive loads its stored site (100 E when never stored) at boot but counts it only once set or confirmed: the
+// longitude is trusted only while :XU# says so (noon UTC otherwise), and read again when the flag comes on.
+TEST(SiteReadTest, OnlyASetSiteCounts)
+{
+    bridge::SiteRead s;
+    char cmd[8];
+    s.onXu(0);
+    EXPECT_EQ(s.next(true, true, 0, cmd, sizeof(cmd)), 0u);  // not set: no read at all
+    s.onClient(":Sg-100*00#", 11);                          // half a site (the flag needs :St too)
+    EXPECT_EQ(s.next(true, true, 10, cmd, sizeof(cmd)), 0u);
+    s.onXu(1);
+    ASSERT_EQ(s.next(true, false, 20, cmd, sizeof(cmd)), 4u);
+    s.reply("-100*00#", 8, 30);
+    EXPECT_TRUE(s.site().known);
+    s.onXu(0);  // the Drive rebooted: its site is not set any more
+    EXPECT_FALSE(s.site().known);
+    EXPECT_EQ(s.next(true, true, 1000000, cmd, sizeof(cmd)), 0u);
+    s.onXu(-1);  // an older Drive without the field: never trusted
+    EXPECT_FALSE(s.site().known);
+    s.onXu(1);  // set again (maybe another site): unknown until read, read at once
+    EXPECT_FALSE(s.site().known);
+    ASSERT_EQ(s.next(true, false, 1000010, cmd, sizeof(cmd)), 4u);
+    s.reply("+105*00#", 8, 1000020);
+    EXPECT_TRUE(s.site().known);
+    EXPECT_DOUBLE_EQ(s.site().lonEast, -105);
+}
+
+// An LCD longitude edit changes nothing in :XU#: read again every kSiteRecheckMs, only while the Link is idle.
+TEST(SiteReadTest, IdleRecheck)
+{
+    bridge::SiteRead s;
+    char cmd[8];
+    s.onXu(1);
+    ASSERT_EQ(s.next(true, false, 0, cmd, sizeof(cmd)), 4u);
+    s.reply("-135*00#", 8, 100);
+    const uint32_t due = 100 + bridge::cfg::kSiteRecheckMs;
+    EXPECT_EQ(s.next(true, true, due - 1, cmd, sizeof(cmd)), 0u);
+    EXPECT_EQ(s.next(true, false, due, cmd, sizeof(cmd)), 0u);  // a GoTo, a session, a download: not now
+    ASSERT_EQ(s.next(true, true, due + 5000, cmd, sizeof(cmd)), 4u);
+    s.reply("-136*00#", 8, due + 5100);
+    EXPECT_DOUBLE_EQ(s.site().lonEast, 136);
+    EXPECT_EQ(s.next(true, true, due + 5200, cmd, sizeof(cmd)), 0u);
 }
 
 TEST(SiteReadTest, LostOrGarbledRepliesRetryLater)
 {
     bridge::SiteRead s;
     char cmd[8];
-    ASSERT_EQ(s.next(true, 1000, cmd, sizeof(cmd)), 4u);
+    s.onXu(1);
+    ASSERT_EQ(s.next(true, false, 1000, cmd, sizeof(cmd)), 4u);
     s.noReply(1100);
-    EXPECT_EQ(s.next(true, 1100 + bridge::cfg::kClockRetryMs - 1, cmd, sizeof(cmd)), 0u);  // never once a pass
-    ASSERT_EQ(s.next(true, 1100 + bridge::cfg::kClockRetryMs, cmd, sizeof(cmd)), 4u);
+    EXPECT_EQ(s.next(true, false, 1100 + bridge::cfg::kClockRetryMs - 1, cmd, sizeof(cmd)), 0u);  // never once a pass
+    ASSERT_EQ(s.next(true, false, 1100 + bridge::cfg::kClockRetryMs, cmd, sizeof(cmd)), 4u);
     s.reply("-028*59#", 8, 40000);
     ASSERT_TRUE(s.site().known);
     s.onClient(":Sg-030*00#", 11);
-    ASSERT_EQ(s.next(true, 40100, cmd, sizeof(cmd)), 4u);
+    ASSERT_EQ(s.next(true, false, 40100, cmd, sizeof(cmd)), 4u);
     s.reply("#", 1, 40200);  // garbage: the last value stays, asked again later
     EXPECT_TRUE(s.site().known);
     EXPECT_DOUBLE_EQ(s.site().lonEast, 28 + 59 / 60.0);
-    EXPECT_EQ(s.next(true, 40300, cmd, sizeof(cmd)), 0u);
-    EXPECT_EQ(s.next(true, 40200 + bridge::cfg::kClockRetryMs, cmd, sizeof(cmd)), 4u);
+    EXPECT_EQ(s.next(true, false, 40300, cmd, sizeof(cmd)), 0u);
+    EXPECT_EQ(s.next(true, false, 40200 + bridge::cfg::kClockRetryMs, cmd, sizeof(cmd)), 4u);
     s.onClient(":Sg-030*00#", 11);  // a new :Sg reads at once, past the wait
-    EXPECT_EQ(s.next(true, 40400, cmd, sizeof(cmd)), 4u);
+    EXPECT_EQ(s.next(true, false, 40400, cmd, sizeof(cmd)), 4u);
 }
 
 // A client's :Sg while the Link's :Gg# is in flight: that reply carries the old site, so it is read once more.
@@ -454,12 +500,13 @@ TEST(SiteReadTest, SgDuringTheReadAsksAgain)
 {
     bridge::SiteRead s;
     char cmd[8];
-    ASSERT_EQ(s.next(true, 0, cmd, sizeof(cmd)), 4u);
+    s.onXu(1);
+    ASSERT_EQ(s.next(true, false, 0, cmd, sizeof(cmd)), 4u);
     s.onClient(":Sg-135*00#", 11);
     s.reply("+105*00#", 8, 10);
     EXPECT_DOUBLE_EQ(s.site().lonEast, -105);
-    ASSERT_EQ(s.next(true, 20, cmd, sizeof(cmd)), 4u);
+    ASSERT_EQ(s.next(true, false, 20, cmd, sizeof(cmd)), 4u);
     s.reply("-135*00#", 8, 30);
     EXPECT_DOUBLE_EQ(s.site().lonEast, 135);
-    EXPECT_EQ(s.next(true, 40, cmd, sizeof(cmd)), 0u);
+    EXPECT_EQ(s.next(true, false, 40, cmd, sizeof(cmd)), 0u);
 }

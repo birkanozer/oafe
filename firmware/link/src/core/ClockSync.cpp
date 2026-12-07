@@ -205,9 +205,13 @@ void ClockSync::retry(uint32_t nowMs)  // the same step again later (a date alre
     retryMs_ = nowMs + cfg::kClockRetryMs;
 }
 
-size_t SiteRead::next(bool driveUp, uint32_t nowMs, char *out, size_t cap)
+size_t SiteRead::next(bool driveUp, bool quiet, uint32_t nowMs, char *out, size_t cap)
 {
-    if (!due_ || !driveUp || cap < 5 || (waitSet_ && static_cast<int32_t>(nowMs - retryMs_) < 0))
+    if (!set_ || !driveUp || cap < 5)
+        return 0;
+    if (!due_ && have_ && quiet && nowMs - readMs_ >= cfg::kSiteRecheckMs)
+        due_ = true;  // the LCD may have changed it
+    if (!due_ || (waitSet_ && static_cast<int32_t>(nowMs - retryMs_) < 0))
         return 0;
     waitSet_ = false;
     due_     = false;  // a client's :Sg while this one is in flight asks again (onClient)
@@ -220,11 +224,23 @@ void SiteRead::reply(const char *p, size_t n, uint32_t nowMs)
     double lon = 0;
     if (!nights::parseSiteLon(p, n, lon))
         return retry(nowMs);
-    site_.lonEast = lon;
-    site_.known   = true;
+    lon_    = lon;
+    have_   = true;
+    readMs_ = nowMs;
 }
 
 void SiteRead::noReply(uint32_t nowMs) { retry(nowMs); }
+
+void SiteRead::onXu(int siteSet)
+{
+    const bool set = siteSet == 1;
+    if (set && !set_)  // maybe another site than the one read last: unknown until read
+    {
+        have_ = false;
+        again();
+    }
+    set_ = set;
+}
 
 void SiteRead::onClient(const char *cmd, size_t len)
 {

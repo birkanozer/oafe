@@ -76,7 +76,6 @@ uint32_t focusZeros = 0;        // focus::zeroCount() already known to the Drive
 bool driveLocks     = false;    // the last :XU# had the setup lock field (a v0.20 Drive): only it takes :XNZ# and :XNP
 int32_t focusScaleSent = 0;     // the focus half steps per mm (* 10) the Drive was told with :XNP<n>#; 0 = tell it
 bool xuLost            = false; // an :XU# went unanswered: the Drive may have restarted (it forgets :XNP)
-bool xuSeen            = false; // an :XU# was answered since boot: the Drive is there (the site read waits for it)
 // One :XU# owner: the poller's poll (XnPoller::nextUi, every cfg::kXuPollMs) is the only :XU# the bridge sends. Every
 // reply feeds the update gate (robinMotion). A module that needs the mount state newer than its own trigger (a guide
 // pulse: tracking?; a plane update: did the LCD stop or move it?; the SNTP clock push: clock unset?; the plate solver's
@@ -171,12 +170,13 @@ void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in f
         focusScaleSent = 0;
         siteRead.again();  // the Drive may have restarted (a site set on its LCD meanwhile)
     }
-    if (p)
-        xuSeen = true;
     if (p)  // a v0.19 Drive (no lock field) gets no :XNZ# (each would cost it a reply cap)
     {
         XuMotors xm{};
-        driveLocks = lxParseXuMotors(p, n, xm) && xm.lock != 0;
+        const bool xuOk = lxParseXuMotors(p, n, xm);
+        driveLocks      = xuOk && xm.lock != 0;
+        siteRead.onXu(xuOk ? xm.siteSet : -1);  // the longitude counts only while the Drive says a site is set
+        netview::publishSite(siteRead.site());
         if (clockSync.observeXu(p, n))  // the Drive reset with the Link up: its clock is unset again, set it once more
             arbiter.clearClientClock();
     }
@@ -534,7 +534,7 @@ void loop()
             kind = cmd[2] == 'R' ? Poll::Ra : Poll::Dec;
         if (!len && (len = poller.next(net, now, cmd, sizeof(cmd))) > 0)
             kind = std::strncmp(cmd, ":XNG", 4) == 0 ? Poll::G : Poll::Other;
-        if (!len && (len = siteRead.next(xuSeen && !xuLost, now, cmd, sizeof(cmd))) > 0)
+        if (!len && (len = siteRead.next(!xuLost, idle, now, cmd, sizeof(cmd))) > 0)
             kind = Poll::Site;
         if (!len && (len = clockSync.next(sntp::utcMs(), arbiter.clientClock(), now, cmd, sizeof(cmd))) > 0)
             kind = Poll::Clock;
