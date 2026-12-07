@@ -270,11 +270,9 @@ OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206023000/   a dark run's f
 OAFE/DARKS/20s_x2.fits (+ .txt)                             master darks, shared by every night
 ```
 
-A card from an older Link (`DCIM/OAE_nnnn.jpg`, `OAFE/RAW`, `OAFE/STACK`, `OAFE/DARK`) is moved into this layout the
-first time the Link mounts it: folders and files are renamed, nothing is deleted. Sessions from before the base names
-(`213000_M42_20s_x2_n20` in `SESSIONS`, with `0001.fits`, `stack.jpg`, `stack.fits` and `session.txt` in it) and saved
-images in `SHOTS` move into `STACKED` and `RAWS` with the names above
-([The card's folders](Images-and-Sessions#the-cards-folders)).
+A card from an older Link (`OAFE/RAW`, `OAFE/STACK`, a night's `SESSIONS`, ...) is not moved into this layout: the
+Images page offers Format or Use anyway, and the Link writes nothing to the card until you choose
+([A card from an older layout or another tool](Images-and-Sessions#a-card-from-an-older-layout-or-another-tool)).
 
 ## Plate solving
 

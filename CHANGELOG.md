@@ -22,14 +22,16 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
 - **Each night holds STACKED and RAWS.** A session's stacked JPEG goes to `NIGHTS/<night>/STACKED/<name>.jpg` and its
   frames, stack FITS and text to `NIGHTS/<night>/RAWS/<name>/` (the folder named as its JPEG); a dark run stays in
   `DARKRUNS`, its JPEG in its folder. The Images page shows a session as one item (JPEG and folder together; either may
-  be missing), and Delete takes both. At the next mount the Link moves an older card into this layout by renames only
-  (nothing copied or deleted; a taken name gets `-2`): every `SESSIONS/<run>` becomes `RAWS/<name>` with its files
-  renamed to the name and its JPEG in `STACKED`, an old run name (`213000_M42_20s_x4_n20`) getting its full UTC time
-  from the night (or the session text's `night_noon_utc`); every shot in `SHOTS` becomes
-  `STACKED/<target|NT>_<exp>_x<gain>_n1_<time>.jpg`, a FITS shot `RAWS/<that name>/<that name>.fits`, exposure and
-  gain from `shots.txt` for a FITS shot, else `NA` (`shots.txt` stays in `SHOTS`). Emptied `SESSIONS` and `SHOTS`
-  folders are removed. A cut (power, a pulled card) at any point is finished by the next mount; at most 1000 renames
-  a mount, the rest at the next one. New shots still go to `SHOTS` until they become one-frame sessions.
+  be missing; session.txt only when it is there), and Delete takes both. New shots still go to `SHOTS` until they
+  become one-frame sessions.
+- **No more moving old cards: Format or Use anyway.** The Link no longer renames anything at mount (the moves of
+  `DCIM/OAE_nnnn.jpg`, `OAFE/RAW`, `STACK`, `DARK` and of `/OAE` to `/OAFE` are gone). A card with anything under
+  `OAFE` the Link does not make (an older layout such as a night's `SESSIONS`, or another tool's files) gets an offer on
+  the Images page: **Format card**, or **Use anyway** (the old files stay untouched and are not shown; a small marker
+  file `OAFE/LAYOUT` stops the offer for that card). Until the choice the Link writes nothing to the card: sessions,
+  saved images, dark frames, catalog builds and Drive update files are refused with a message pointing to the choice.
+  A new or freshly formatted card, or one holding only the Link's files, gets the marker at once. Files outside `OAFE`
+  are never looked at.
 - **A night starts at 10:00 local solar time.** A night folder used to start at noon UTC, which split an observing
   night in the evening east of about UTC+6. It now starts 2 hours before local solar noon at the site the Drive
   stores, and it is named by the local date of the evening. The Link trusts that longitude only once the site is set
@@ -37,7 +39,7 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
   the phone sets the site, and again every 5 minutes while idle (an LCD edit). A session's night is decided at its
   start. Every name inside stays UTC, and a shot's name now carries the full UTC time (`20261205213012_M42.fits`). The session text adds
   `night_noon_utc` (the night's solar noon in UTC) and `site_lon` (degrees east). Folders already on the card stay
-  where they are; an old card moved into the nights tree still files by noon UTC.
+  where they are.
 
 ### Fixed
 

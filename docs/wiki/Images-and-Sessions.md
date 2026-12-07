@@ -10,6 +10,7 @@ taking the card out. It replaces the Files page of earlier versions.
 - [A session](#a-session)
 - [Master darks](#master-darks)
 - [The card's folders](#the-cards-folders)
+- [A card from an older layout or another tool](#a-card-from-an-older-layout-or-another-tool)
 - [Downloads](#downloads)
 - [Deleting](#deleting)
 - [While the Link is busy](#while-the-link-is-busy)
@@ -33,7 +34,7 @@ Inside a night, newest first, five of each at a time (**More sessions (n)**, **M
 
 | Group | Each line | Buttons |
 | --- | --- | --- |
-| **Sessions** | Local time, the target's common name ("No target" for a session named `NT`), then "M42 · 10 s x4 · 12 frames" ("Auto 50 s x1" for an Auto session). One line is the session's stacked JPEG (`STACKED`) and its folder (`RAWS`) together; a picture from an older card's saved images may have only the JPEG. A session that runs now shows **running now** and has no Delete. | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames** (the ones it has), **Delete** (the JPEG and the folder) |
+| **Sessions** | Local time, the target's common name ("No target" for a session named `NT`), then "M42 · 10 s x4 · 12 frames" ("Auto 50 s x1" for an Auto session). One line is the session's stacked JPEG (`STACKED`) and its folder (`RAWS`) together (a JPEG whose folder you deleted on a computer shows alone). A session that runs now shows **running now** and has no Delete. | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames** (each when it is there), **Delete** (the JPEG and the folder) |
 | **Shots** | Saved images (the Camera page's camera button): FITS from Frame, JPEG from Live. | **View**, **Download**, **Delete** |
 | **Dark runs** | The frames of one Create dark frames pair. | **session.txt**, **Frames**, **Delete** |
 
@@ -66,8 +67,7 @@ OAFE/NIGHTS/<night>/STACKED/     the stacked JPEGs only: <name>.jpg, one per ses
 OAFE/NIGHTS/<night>/RAWS/        one folder per session, named as its JPEG, <target>_<exp>s_x<gain>_n<count>_<UTC
                                  start>: its frames (<name>_001.fits), <name>.fits and <name>.txt (the session text)
 OAFE/NIGHTS/<night>/SHOTS/       saved images (<UTC time>_M42.fits named after the target, <UTC time>_SHOT
-                                 with no named target) + shots.txt (one line each); moved into STACKED / RAWS at the
-                                 next start
+                                 with no named target) + shots.txt (one line each)
 OAFE/NIGHTS/<night>/DARKRUNS/    one folder per dark run (target DARK), its preview JPEG in it
 OAFE/DARKS/                      master darks
 OAFE/CATALOG/                    the star and object catalogs (Settings > SD card)
@@ -78,20 +78,21 @@ Names: [Files on the card](Camera-and-Imaging#files-on-the-card). Settings > SD 
 `OAFE/FIRMWARE` (name, size, date) for downloads. Nothing outside these folders is reachable from the phone, and the
 phone cannot upload images.
 
-A card from an older Link is moved into this layout the first time the Link mounts it: `DCIM/OAE_nnnn.jpg` pictures go
-to their night's `SHOTS`, each `OAFE/RAW` session (with its stacks from `OAFE/STACK`) to its night's `SESSIONS` (dark
-sessions to `DARKRUNS`), and the master darks from `OAFE/DARK` to `OAFE/DARKS`. The night comes from the session's
-name or the file's date. Folders are renamed, nothing is deleted; the folder check in Settings > SD card says how many
-were moved.
+## A card from an older layout or another tool
 
-A card from Link 0.21.0 (a night's `SESSIONS` and `SHOTS`) is moved into `STACKED` and `RAWS` the same way, each time
-the Link mounts it: every session folder gets the new name (`213000_M42_20s_x4_n20` becomes
-`M42_20s_x4_n20_20261205213000`, the full UTC start), its files are renamed with it and its stacked JPEG goes to
-`STACKED`; every saved image becomes `STACKED/<target or NT>_<exposure>_x<gain>_n1_<UTC time>.jpg` (a FITS one goes
-into `RAWS/<that name>/`), the exposure and gain from `shots.txt` for a FITS image, else `NA`. `shots.txt` stays in
-`SHOTS`; an emptied `SESSIONS` or `SHOTS` folder is removed. A taken name gets `-2`. Only renames: if the power goes
-or the card is pulled midway, the next start finishes it. A very full card moves up to 1000 files per start and goes
-on at the next one.
+The Link writes only to a card it knows as its own. When the card holds anything under `OAFE` that the Link does not
+make (folders from an older Link such as `SESSIONS`, `RAW`, `STACK` or `DARK`, or another program's files), the
+Images page says **This card has files from an older layout or another tool**, with the first of those names, and
+offers two buttons:
+
+- **Format card** erases the whole card (after a confirm), as Settings > SD card does.
+- **Use anyway** (after a confirm) keeps those files exactly as they are; the Link does not show them and writes its
+  own next to them. It leaves a small file, `OAFE/LAYOUT`, so it does not ask again for this card.
+
+Until you choose, the Link writes nothing to the card: sessions, saved images, dark frames and catalog builds are
+refused with a message pointing here, and Settings > SD card says the same. Files outside `OAFE` (a camera's `DCIM`,
+your own folders) are never looked at. A new or freshly formatted card is taken as the Link's at once. The Link never
+moves or renames files from an older layout; copy them to a computer if you want to keep them, then format.
 
 File dates come from the card and are right only when the Link's clock was set: it sets it from the internet once it
 joins a hotspot that has internet. (Folder and file names use the phone's time instead when it sent one.)

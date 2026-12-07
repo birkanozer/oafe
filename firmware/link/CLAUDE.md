@@ -8,7 +8,7 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
 
 - `src/core/` pure C++17, no Arduino includes, host-tested: framer, `ReplyShape`, `Arbiter`, `XnPoller`,
   `WifiPolicy` (+ `JoinCycle`: scan and join rounds, auto-join beside the access point), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
-  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run, shot and master names, the files inside a run folder by its name, `runFile`, a RAWS run's STACKED JPEG, `stackJpg`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it; `SiteRead`, the site longitude read), `SdApi`, `SdCheck` (the card's folder check and repair at mount, the old-card move into the nights tree and the SESSIONS/SHOTS move into STACKED/RAWS, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
+  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run, shot and master names, the files inside a run folder by its name, `runFile`, a RAWS run's STACKED JPEG, `stackJpg`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it; `SiteRead`, the site longitude read), `SdApi`, `SdCheck` (the card's folder check at mount: the layout scan and its marker, the folder repair, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
   (Tycho-2 records to `stars.bin` and its `stars.ids` sidecar of Tycho IDs exactly as `make_catalog.py`: fields, proper motion, tiles, order, header; gzip
   header; tile ranges for the assembly), `Stars` (the star chart's cone from `stars.bin` through a read port: mag 11, the 300 brightest, IDs from `stars.ids`, IAU proper names from `StarNames.inc` by position, `/api/stars` query and body), `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
   commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Planes` (ADS-B reader, look angle, `/api/planes` bodies), `PlaneTrack` (the Link's own
@@ -308,30 +308,33 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   (`:XCN#`, `:XCL`, `:XNB#`, `:XNV#`, `:GVP#`) go through the loop as `Poll::Fw`. The mount gate stays shut (no Link reboot), card
   formats and the catalog build wait (`robinfw::busy()`). Clients never reach the loader: `:XN` is refused to them and
   bytes outside printable ASCII never pass the framer or the arbiter.
-- **The card's tree is the SD check's.** At every mount `core/SdCheck` makes the expected folders (`/OAFE`, `NIGHTS`,
-  `DARKS`, `CATALOG`, `FIRMWARE`, `BACKUP`), moves an old card's `DCIM`, `RAW`, `STACK` and `DARK` into the nights tree
-  by renames, removes `*.part` and lists unfinished runs before anything else sees the card; a new temp file must end in
-  `.part` (removed at the next mount) and a new folder the Link relies on goes into its list. Images live only under
-  `/OAFE/NIGHTS/<night>/` (`STACKED/<base>.jpg` the stacked JPEGs only, `RAWS/<base>/` a session's frames, stack FITS
-  and text, the folder named as its JPEG, `DARKRUNS/<base>/` with its JPEG inside, `SHOTS` until shots become
-  sessions; names from `core/Nights`, UTC) and `/OAFE/DARKS`. A run's JPEG path comes only from `nights::stackJpg`
-  (writers, readers, the busy rule, delete). The check then moves each night's `SESSIONS` and `SHOTS` into `STACKED` /
-  `RAWS` (renames only, `kMoveCap` a mount between units; a session folder is renamed to its base inside `SESSIONS`,
-  its files renamed, then moved to `RAWS`, so what is left in `SESSIONS` is the to-do list after a cut; an emptied
-  `SESSIONS`/`SHOTS` goes by rmdir; a RAWS folder whose STACKED JPEG is missing gets its own moved; the test cuts after
-  every single change). A new step in it keeps that property: one rename per state change, the state readable from the
-  card alone. It never deletes user data and never formats. A night starts at 10:00 local solar time at the site the Drive stores
-  (`nights::nightOf`, `cfg::kNightSwitchBeforeNoonH`; noon UTC while no site is set since the Drive's boot), decided once at a session's start
-  (`SessionStart::site`, filled by `session::start`), so every new name that a night holds carries its full UTC time (a
-  shot's too); only the old-card move still makes HHMMSS heads (filed noon to noon UTC, which is how `runDate` and
-  `orderKey` read them), and the STACKED / RAWS move turns them into full UTC names (`nights::legacyStart`). A run
-  folder is `<target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>` (`NT`
-  with no target, `auto<exp>s` for Auto, `DARK` for a dark run, `S<nnnn>` instead of the time with no clock, `NA` for an
-  old shot's unknown exposure or gain), its files
-  `<name>_001.fits` (999 at most), `<name>.fits`, `<name>.jpg`, `<name>.txt`: only through `nights::runFile` (writers and
-  readers), which gives an old-form folder (`<HHMMSS|Snnnn>[_<target>]_...`) its old names (`0001.fits`, `stack.*`,
-  `session.txt`). Every parser takes both forms by the end of the name (`nights::parseLeaf`, tail first), `SdCheck`'s
-  old-card move still makes the old form (`legacyRunLeaf`), and a user target `NT` is refused (`targetOk`).
+- **The card's tree is the SD check's, and the Link writes only to a card that is its own.** At every mount
+  `core/SdCheck` runs before anything else sees the card. A card without the marker `/OAFE/LAYOUT` is scanned: only
+  what the Link makes may be under `/OAFE` (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/,
+  SHOTS/*.jpg|*.fits|shots.txt}`, `DARKS/*.fits|*.txt`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `boot-check.txt`,
+  `*.part`; files outside `/OAFE` are never looked at). Anything else makes the layout unknown: nothing is written, not
+  even the folders or `boot-check.txt`, `sd::mounted()` stays false (`sd::layoutUnknown()`), every card route and
+  writer refuses with `"layout"` (`sd::cardError()` / `cardErrorJson()`: a new card route uses them), and the phone
+  offers Format or Use anyway (`POST /api/sd/layout`: `sdcheck::useAnyway` writes the marker, the check runs again; the
+  unknown entries stay untouched and are never listed). An empty card, or one holding only the Link's files, gets the
+  marker at once. A new file or folder the Link writes under `/OAFE` goes into the scan's list (`scan`/`scanNight`)
+  in the same change, or a card that holds one and lost its marker reads as "unknown". No renames at mount
+  (no migration of older layouts, decision 2026-12-07): the check makes the expected folders (`/OAFE`, `NIGHTS`,
+  `DARKS`, `CATALOG`, `FIRMWARE`, `BACKUP`), removes `*.part` there, finishes or undoes the catalog swap and lists
+  unfinished runs; a new temp file must end in `.part`. Images live only under `/OAFE/NIGHTS/<night>/`
+  (`STACKED/<base>.jpg` the stacked JPEGs only, `RAWS/<base>/` a session's frames, stack FITS and text, the folder
+  named as its JPEG, `DARKRUNS/<base>/` with its JPEG inside, `SHOTS` until shots become sessions; names from
+  `core/Nights`, UTC) and `/OAFE/DARKS`. A run's JPEG path comes only from `nights::stackJpg` (writers, readers, the
+  busy rule, delete). It never deletes user data and never formats on its own. A night starts at 10:00 local solar
+  time at the site the Drive stores (`nights::nightOf`, `cfg::kNightSwitchBeforeNoonH`; noon UTC while no site is set
+  since the Drive's boot), decided once at a session's start (`SessionStart::site`, filled by `session::start`), so
+  every new name that a night holds carries its full UTC time (a shot's too); old names with HHMMSS heads were filed
+  noon to noon UTC, which is how `runDate` and `orderKey` read them. A run folder is
+  `<target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>` (`NT` with no target, `auto<exp>s` for Auto, `DARK` for a dark
+  run, `S<nnnn>` instead of the time with no clock), its files `<name>_001.fits` (999 at most), `<name>.fits`,
+  `<name>.jpg`, `<name>.txt`: only through `nights::runFile` (writers and readers), which gives an old-form folder
+  (`<HHMMSS|Snnnn>[_<target>]_...`) its old names (`0001.fits`, `stack.*`, `session.txt`). Every parser takes both
+  forms by the end of the name (`nights::parseLeaf`, tail first), and a user target `NT` is refused (`targetOk`).
 - **The catalog is data with its own licence.** `stars.bin` (Tycho-2, CC BY-NC 3.0 IGO) is never committed, attached
   to a release or otherwise shipped: the user's Link builds it from the original CDS files (`core/Tycho`, which must
   stay byte-identical to `tools/make_catalog.py`: change both together and regenerate `tycho_fixture.inc` with
