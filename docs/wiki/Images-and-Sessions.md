@@ -18,9 +18,12 @@ taking the card out. It replaces the Files page of earlier versions.
 
 ![Images page](images/web-05-images-00.png)
 
-Nights come newest first, three at a time (**Older nights** loads the next three); the first one is open. A night is
-named by the evening's UTC date and runs from noon to noon UTC, so a session after midnight UTC stays in its evening
-("Tonight · 2026-12-05" for the current one). **No date** holds what was saved without a clock (no phone time and no
+Nights come newest first, three at a time (**Older nights** loads the next three); the first one is open. A night
+starts at 10:00 local solar time (2 hours before the sun is highest at the site set on the Drive) and is named by the
+local date of that evening, so the small hours after midnight, and a test or a daylight target such as Venus that
+afternoon, stay with their evening ("Tonight · 2026-12-05" for the current one). Solar time follows the longitude, not
+the time zone or daylight saving, so it can differ from the clock by an hour or more. With no site known (no Drive) a night
+runs from noon to noon UTC. A session stays in the night it started in; folders already on the card never move. **No date** holds what was saved without a clock (no phone time and no
 internet time on the Link); it is always on top. Each night's line counts its sessions, shots and dark runs.
 
 Inside a night, newest first, five of each at a time (**More sessions (n)**, **More shots (n)**, **More dark runs
@@ -59,8 +62,8 @@ shared by every night ([Dark frames](Camera-and-Imaging#dark-frames)).
 ## The card's folders
 
 ```
-OAFE/NIGHTS/<night>/SHOTS/       saved images (<HHMMSS>_M42.fits named after the target, <HHMMSS>_SHOT with
-                                 no named target) + shots.txt (one line each)
+OAFE/NIGHTS/<night>/SHOTS/       saved images (<UTC time>_M42.fits named after the target, <UTC time>_SHOT
+                                 with no named target) + shots.txt (one line each)
 OAFE/NIGHTS/<night>/SESSIONS/    one folder per session, <target>_<exp>s_x<gain>_n<count>_<UTC start>: its frames
                                  (<name>_001.fits), <name>.fits, <name>.jpg and <name>.txt (the session text)
 OAFE/NIGHTS/<night>/DARKRUNS/    one folder per dark run (target DARK)

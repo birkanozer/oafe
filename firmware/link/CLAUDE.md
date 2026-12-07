@@ -8,7 +8,7 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
 
 - `src/core/` pure C++17, no Arduino includes, host-tested: framer, `ReplyShape`, `Arbiter`, `XnPoller`,
   `WifiPolicy` (+ `JoinCycle`: scan and join rounds, auto-join beside the access point), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
-  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: UTC night folders noon to noon, `NODATE`, run, shot and master names, the files inside a run folder by its name, `runFile`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it), `SdApi`, `SdCheck` (the card's folder check and repair at mount and the old-card move into the nights tree, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
+  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run, shot and master names, the files inside a run folder by its name, `runFile`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it; `SiteRead`, the site longitude read), `SdApi`, `SdCheck` (the card's folder check and repair at mount and the old-card move into the nights tree, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
   (Tycho-2 records to `stars.bin` and its `stars.ids` sidecar of Tycho IDs exactly as `make_catalog.py`: fields, proper motion, tiles, order, header; gzip
   header; tile ranges for the assembly), `Stars` (the star chart's cone from `stars.bin` through a read port: mag 11, the 300 brightest, IDs from `stars.ids`, IAU proper names from `StarNames.inc` by position, `/api/stars` query and body), `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
   commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Planes` (ADS-B reader, look angle, `/api/planes` bodies), `PlaneTrack` (the Link's own
@@ -228,7 +228,9 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   client zeroed the focus (fire and forget, `Poll::Other`; the Drive's Focus home flag), `:XNP<n>#` (the focus half steps per mm
   for the LCD's Focus sizes: at boot, on a Focus card change and once the Drive answers after a lost `:XU#`; fire and forget, only to a Drive
   whose `:XU#` has the lock field, as `:XNZ#`) and the SNTP clock set (`:GG#`, `:SC`, `:SL`; `core/ClockSync`, once per Drive boot: the Link's own, or a Drive reset with the Link up seen as `:XU` date and time unset after set (`observeXu`, which also forgets the old boot's client clock commands); never over a clock
-  a client or the LCD set, nor under a Sync; not while the mount tracks or moves). A plane track or a polar run ending for its own reason
+  a client or the LCD set, nor under a Sync; not while the mount tracks or moves), and `:Gg#` (`core/ClockSync SiteRead`,
+  `Poll::Site`: the site longitude for the night rule, once an `:XU#` is answered, again after a client's `:Sg` and when
+  the Drive answers after a lost `:XU#`; published through `net/NetView`). A plane track or a polar run ending for its own reason
   writes `:Q#` at once from the loop (`planes::takeStop`, `solve::takeStop`; it also halts the focus, as every `:Q#`):
   a STOP never waits for the idle gate.
 - **The loop never waits for the guider's mutex** (`hw/Guide`: the guide task holding it can be preempted by the camera
@@ -289,7 +291,11 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   by renames, removes `*.part` and lists unfinished runs before anything else sees the card; a new temp file must end in
   `.part` (removed at the next mount) and a new folder the Link relies on goes into its list. Images live only under
   `/OAFE/NIGHTS/<night>/` (`SHOTS`, `SESSIONS`, `DARKRUNS`; names from `core/Nights`, UTC) and `/OAFE/DARKS`. It
-  never deletes user data and never formats. A run folder is `<target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>` (`NT`
+  never deletes user data and never formats. A night starts at 10:00 local solar time at the site the Drive stores
+  (`nights::nightOf`, `cfg::kNightSwitchBeforeNoonH`; noon UTC with no site), decided once at a session's start
+  (`SessionStart::site`, filled by `session::start`), so every new name that a night holds carries its full UTC time (a
+  shot's too); only the old-card move still makes HHMMSS heads, and it files them noon to noon UTC, which is how
+  `runDate` and `orderKey` read them. A run folder is `<target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>` (`NT`
   with no target, `auto<exp>s` for Auto, `DARK` for a dark run, `S<nnnn>` instead of the time with no clock), its files
   `<name>_001.fits` (999 at most), `<name>.fits`, `<name>.jpg`, `<name>.txt`: only through `nights::runFile` (writers and
   readers), which gives an old-form folder (`<HHMMSS|Snnnn>[_<target>]_...`) its old names (`0001.fits`, `stack.*`,

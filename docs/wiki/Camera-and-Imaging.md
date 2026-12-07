@@ -248,16 +248,16 @@ gains instead (0 and 0 = automatic).
 ## Files on the card
 
 All of these can be viewed, downloaded and deleted on the Images page: [Images and Sessions](Images-and-Sessions).
-Every name is in UTC; a night is the evening's UTC date, from noon to noon UTC, so a session after midnight UTC stays
-in its evening's folder. A session's folder is named `<target>_<exposure>s_x<gain>_n<count>_<start>`: `x` is always the
+Every name is in UTC; a night starts at 10:00 local solar time at the Drive's site and is named by the local date of
+the evening (noon to noon UTC with no site), so a session after midnight stays in its evening's folder. A session's folder is named `<target>_<exposure>s_x<gain>_n<count>_<start>`: `x` is always the
 gain, `n` the frame count, the start the full UTC time `yyyymmddhhmmss`. With no target the target part is `NT` (so a
 target cannot be called NT); an **Auto** session writes `auto` before its exposure (`UMA_auto50s_x1_n20_...`: the one
 the metering chose). Without a clock (no phone time and no internet time on the Link) the folder is `NODATE` and the
 start is a number (`S0001`). Every file in the folder carries the folder's name; frames are numbered 001 to 999.
 
 ```
-OAFE/NIGHTS/2026-12-05/SHOTS/213012_M42.fits                Save image (Frame: FITS, Live: JPEG), plus shots.txt
-                                                            (named after the target; 213012_SHOT.fits with none)
+OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_M42.fits        Save image (Frame: FITS, Live: JPEG), plus shots.txt
+                                                            (named after the target; ..._SHOT.fits with none)
 OAFE/NIGHTS/2026-12-05/SESSIONS/M42_20s_x2_n20_20261205213000/
     M42_20s_x2_n20_20261205213000_001.fits ...   RAW frames (16-bit FITS, BAYERPAT BGGR), Siril / DeepSkyStacker ready
     M42_20s_x2_n20_20261205213000.fits           the mean (32-bit float, 0..1), still Bayer: debayer BGGR in Siril

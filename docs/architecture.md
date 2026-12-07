@@ -409,12 +409,13 @@ share (below):
     `"check":{"state":"ok|repaired|errors","created","renamed","removed","restored","unstacked","moved","left","errors",
     "sessions":[...]}`. A card that answers but does not mount is never formatted on its own: `"check":{"state":
     "unreadable"}` and the page offers the Format (with its confirm).
-  - *The nights tree* (`core/Nights`; v0.21). Every name is UTC; the night is the evening's UTC date, noon to noon UTC
-    (`utc - 12 h`), so a run past midnight UTC stays in its evening's folder (east of about UTC+8 a night can split in
-    two). The clock: the phone's `time` in the POST, else the Link's SNTP clock, else none: `NODATE` and `S<nnnn>` heads
+  - *The nights tree* (`core/Nights`; v0.21). Every name is UTC; the night is the local date of the evening, from
+    10:00 local solar time (`nightOf`: the date of `utc + lon/15 h - (12 h - cfg::kNightSwitchBeforeNoonH)`, the
+    longitude the Link reads from the Drive with `:Gg#` at boot and after a client's `:Sg`), noon to noon UTC with no
+    site; a run's night is decided at its start (the site goes into its request). The clock: the phone's `time` in the POST, else the Link's SNTP clock, else none: `NODATE` and `S<nnnn>` heads
     from one counter (scanned at mount over NODATE's three folders). `x` is the gain, `n` the count.
     ```
-    /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/SHOTS/<HHMMSS|Snnnn>_<TARGET|SHOT>.jpg|fits + shots.txt (one line a shot)
+    /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/SHOTS/<yyyymmddhhmmss|Snnnn>_<TARGET|SHOT>.jpg|fits + shots.txt (one line a shot)
     /OAFE/NIGHTS/<night>/SESSIONS/<base>/   <base>_001.fits ..., <base>.fits, <base>.jpg, <base>.txt
     /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   the same (preview JPEG, no stack FITS: the master is in DARKS)
     /OAFE/DARKS/<exp>s_x<gain>.fits + .txt                                    master darks, shared by every night
@@ -425,10 +426,11 @@ share (below):
     made before the base names (`<HHMMSS|Snnnn>[_<TARGET>]_<exp>s_x<gain>_n<count>` with `0001.fits`, `stack.jpg`,
     `stack.fits`, `session.txt`) are read as they are: `core/Nights` `parseLeaf` takes both forms by the end of the name,
     `runFile` names a folder's files by its form (the writers and every reader use it), and the old-card move
-    (`SdCheck`) still makes the old form. Inside a night runs sort newest first (a new name by its UTC time, an old one
-    by the time since noon UTC); NODATE sorts above every date. The session text starts with key=value
+    (`SdCheck`) still makes the old form, filed noon to noon UTC (an HHMMSS head is dated that way). Inside a night runs
+    and shots sort newest first (a new name by its UTC time, an old one by the time since noon UTC); NODATE sorts above
+    every date. The session text starts with key=value
     lines (`mode=custom|preset|auto`, `type`, `target`, `exposure`, `exposure_set`, the Auto probe and lock, `gain`,
-    `count`, `start_utc`, `mount_ra`/`mount_dec` when fresh, `optics`, `link`), then the human log, then the end keys
+    `count`, `start_utc`, `night_noon_utc`, `site_lon` when known, `mount_ra`/`mount_dec` when fresh, `optics`, `link`), then the human log, then the end keys
     (`frames_saved`, `end_utc`, `end_reason` = `done`, `cancel`, `nudge` or an error token) and the stack's (`dark` or
     `master`, `frames_kept`, `stack`); a re-stack appends a block starting `restack=` (a reader takes the last value of a
     key).
