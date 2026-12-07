@@ -230,6 +230,12 @@ file. Slices and their order: `docs/architecture.md` §8.
 - Step move during a GoTo started from idle makes the GoTo end idle (accepted in point-adjust); a pad jog from idle
   during such a GoTo ends idle too (F1), same family.
 - One unexplained USB log stall seen in a Link self-test run (v0.11.0).
+- Bench 2026-12-07 (link-perf): ping from a PC on the same home WiFi to the Link is 10 ms - 1.3 s (average 100-350 ms;
+  2 ms to the router), worse with uptime and around sessions; not caused by scans (none while joined) and only partly by
+  the camera. Suspects: esp32-camera's `cam_task` at the WiFi task's priority on core 0, flash/PSRAM bus contention
+  (`ESP_WIFI_IRAM_OPT` off in the prebuilt core), the router/repeater path. Compare on the Link's own access point.
+- Bench 2026-12-07: with Own WiFi On the Link reports its access point up (`OAFE-Link`, 192.168.4.1) and a phone sees
+  it, but a Windows laptop (Intel WiFi) never listed it in its scans; not explained.
 
 ## Debate
 

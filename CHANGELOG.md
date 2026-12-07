@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Bench findings of 2026-12-07 (Link 0.21.0-beta.3 on home WiFi): the page dropped its WebSocket on page bursts, the
+Frame view and sessions failed with `lowmem` after some uptime, and downloads and the page itself were cut off.
+
+### Fixed
+
+- **The page no longer loses its connection when a page opens.** The Camera page opened ~7 requests at once; the
+  Link's web server (5 sessions, the least recently used one closed when full) then closed the WebSocket, and the page
+  showed "not connected" for a few seconds with its controls coming and going. The page now sends at most 2 API
+  requests at a time; stops, cancels and the run status polls go first.
+- **Frame view, sessions and solves no longer fail with `lowmem` after hours of uptime.** The camera's RAW mode needs
+  one ~30 KB block of internal DMA memory, and after the first update check or a few downloads the largest one left
+  was 17-21 KB. The Link now keeps that block aside from boot (the RAW DMA reserve) and lends it to the RAW camera, to
+  update checks and downloads, and to a re-stack or the live view when they have no block of their own. The stack and
+  autofocus tasks run on PSRAM stacks (16 KB more internal RAM).
+- **Downloads and the page are no longer cut off on a weak link.** Every send gave up after a 1 s stall (a stacked
+  photo stopped at 15 KB; the page itself came back truncated). Files, folder pages and Frame previews now allow 10 s
+  per stall, and the page and its assets are sent by the file worker instead of the web server task (so a slow phone
+  no longer holds up another phone's STOP).
+
 ## [v0.21.0-beta.3] - 2026-12-07
 
 `v0.21.0-beta.1` and `v0.21.0-beta.2` were tagged but their release builds failed (format strings the Linux compiler
