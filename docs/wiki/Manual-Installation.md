@@ -29,8 +29,8 @@ cd oafe
 ```
 
 Without git: download the source zip of the [latest release](https://github.com/birkanozer/oafe/releases/latest)
-and unpack it. On Windows keep the folder path short (`C:\oafe`, at most about 80 characters): the ARM compiler builds
-long include paths and fails past Windows' 260-character limit.
+and unpack it. On Windows keep the folder path short (`C:\oafe`, at most 34 characters): the Link's ESP-IDF build makes
+folders that hold the folder path twice and fails past Windows' path limit (the ARM compiler past 260 characters).
 
 ## 2. Python and PlatformIO
 

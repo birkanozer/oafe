@@ -153,7 +153,7 @@ Controllers: `robin_e3`, `skr_mini_e3_v2`, `skr_mini_e3_v1_2`, `robin_nano_v3` (
 | Problem | Fix |
 | --- | --- |
 | `running scripts is disabled on this system` | Use `powershell -ExecutionPolicy Bypass -File install.ps1`. |
-| "folder path length ... FAILED" (Windows) | The ARM compiler builds include paths about 170 characters past the folder and fails past Windows' 260-character limit, even with long paths enabled. Move the folder to a short path (`C:\oafe`, or the default `~\oafe`), keep it at most 80 characters. |
+| "folder path length ... FAILED" (Windows) | The Link's ESP-IDF build makes folders that hold the folder path twice (about 2 x path + 174 characters), and Windows stops at 247 characters without long paths; the ARM compiler also fails past 260 even with them. Move the folder to a short path (`C:\oafe`, or the default `~\oafe` with a short user name), at most 34 characters. |
 | "folder path characters ... FAILED" (Windows) | The path has a non-ASCII character (often the user name, e.g. `C:/Users/Özlem`); PlatformIO and GCC fail on it. Move the folder to `C:/oafe`. |
 | Python installed but "Python 3.10+ FAILED" | Open a new terminal (PATH changed) and run again. On Windows untick the "App execution aliases" for python if they point to the Store. |
 | `python -m venv` fails (Debian/Ubuntu) | `sudo apt-get install python3-venv` (the installer offers it). |
