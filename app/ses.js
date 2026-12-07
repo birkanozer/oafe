@@ -250,12 +250,15 @@ $("sesStart").onclick = async () => {
 };
 // The camera button: a single shot is a light session of one frame with the card's choice (no dark box, no advice);
 // it shows on the session card as any session.
+let shooting = false; // a tap's start is under way (stopLoop can take seconds): a second tap starts nothing
 $("camSave").onclick = async () => {
   const c = darks && choice();
-  if (!c) return;
+  if (!c || shooting) return;
   if (ntTarget(c)) return alertMsg(t("sesTargetNt"));
   darkNote = "";
+  shooting = true;
   if (!(await startSession(bodyOf(c, 1)))) alertMsg($("sesMsg").textContent);
+  setTimeout(() => { shooting = false; }, 1500); // until the session status disables the button
 };
 $("sesStop").onclick = async () => {
   await postJson("/api/cam/session", { stop: true });

@@ -650,7 +650,7 @@ void testSdIo()
 struct Cam
 {
     bool ok = false;
-    char state[16]{}, sensor[16]{}, framesize[12]{}, maxFs[12]{}, ;
+    char state[16]{}, sensor[16]{}, framesize[12]{}, maxFs[12]{};
     long width = 0, height = 0, fps = -1, quality = -1;
     bool viewer = false;
 };
