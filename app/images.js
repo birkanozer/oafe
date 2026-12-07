@@ -188,8 +188,10 @@ $("fsUp").onclick = () => openDir(cwd.slice(0, cwd.lastIndexOf("/")));
 // ---- Images: nights ----
 const GROUPS = [["sessions", "SESSIONS", "imSessions"], ["shots", "SHOTS", "imShots"], ["darkruns", "DARKRUNS", "imDarkRuns"]];
 let nightsOff = 0, nightsSeq = 0, darksOff = 0, darksSeq = 0;
-// The Link's night rule (core/Nights nightOf): from 10:00 local solar time at the Drive's site, noon UTC with none.
-const tonight = () => new Date(Date.now() + (S.site ? S.site.lonEast / 15 - 10 : -12) * 3600e3).toISOString().slice(0, 10);
+// The Link's night rule (core/Nights nightOf): from 10:00 local solar time at the Drive's site once it is set since the
+// Drive's boot (:XU), else noon UTC.
+const tonight = () => new Date(Date.now() + (S.site && S.xu && S.xu.siteSet === true ? S.site.lonEast / 15 - 10 : -12) * 3600e3)
+  .toISOString().slice(0, 10);
 const nightLabel = (n) => n === "NODATE" ? t("imNoDate") : n === tonight() ? t("imTonight", n) : n;
 // A short id's common name: the built-in catalog's, or the Sun, Moon or a planet ("MOON" -> "Moon"); "" when none.
 // ponytail: no /api/objects lookup for folder ids (a request per row); NGC ids show as they are.
