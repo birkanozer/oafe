@@ -176,7 +176,7 @@ after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives ab
 | **Shots** | 10 or 20 frames, stacked at the end: more frames, less noise. |
 | Summary line | "Dark ready · about 8 min, 0.2 GB", or that the dark is offered at Start or after the session. |
 | **Start session** / **Cancel** | Cancel keeps (and stacks) the frames so far; during stacking it ends the stack (the frames stay). The mount bar's STOP does not end a session. |
-| **Advanced** | Any **Exposure (s, 0.01–50)**, **Frames (1–999)**, **Gain (×1–×16)** and **Target name** (letters, digits, -; up to 16), then **Use these**; **Back to presets** returns. The matching dark is offered after the session. |
+| **Advanced** | Any **Exposure (s, 0.01–50)**, **Frames (1–999)**, **Gain (×1–×16)** and **Target name** (letters, digits, -; up to 16; not `NT`, the name of a session with no target), then **Use these**; **Back to presets** returns. The matching dark is offered after the session. |
 | Progress line | `M42: exposing frame 5 of 12…`, `saving`, `stacking`, with a bar and the time left; `Metering: a probe frame picks the exposure…` for Auto. |
 | **Overexposed** warning | More than about 1 % of the last frame at full scale: use a shorter exposure or less gain. |
 
@@ -249,24 +249,30 @@ gains instead (0 and 0 = automatic).
 
 All of these can be viewed, downloaded and deleted on the Images page: [Images and Sessions](Images-and-Sessions).
 Every name is in UTC; a night is the evening's UTC date, from noon to noon UTC, so a session after midnight UTC stays
-in its evening's folder. Without a clock (no phone time and no internet time on the Link) the folder is `NODATE` and
-names are numbered (`S0001_...`). `x` is always the gain, `n` the frame count.
+in its evening's folder. A session's folder is named `<target>_<exposure>s_x<gain>_n<count>_<start>`: `x` is always the
+gain, `n` the frame count, the start the full UTC time `yyyymmddhhmmss`. With no target the target part is `NT` (so a
+target cannot be called NT); an **Auto** session writes `auto` before its exposure (`UMA_auto50s_x1_n20_...`: the one
+the metering chose). Without a clock (no phone time and no internet time on the Link) the folder is `NODATE` and the
+start is a number (`S0001`). Every file in the folder carries the folder's name; frames are numbered 001 to 999.
 
 ```
 OAFE/NIGHTS/2026-12-05/SHOTS/213012_M42.fits                Save image (Frame: FITS, Live: JPEG), plus shots.txt
                                                             (named after the target; 213012_SHOT.fits with none)
-OAFE/NIGHTS/2026-12-05/SESSIONS/213000_M42_20s_x2_n20/
-    0001.fits ...    RAW frames (16-bit FITS, BAYERPAT BGGR), Siril / DeepSkyStacker ready
-    stack.fits       the mean (32-bit float, 0..1), still Bayer: debayer BGGR in Siril
-    stack.jpg        the stack in colour, full 2556x1920 (bilinear demosaic, stretched)
-    session.txt      everything about the session: mode, exposure, gain, frames, times (UTC), mount position,
-                     optics, the dark used, the per-frame light level and stats, alignment, noise check, the result
-OAFE/NIGHTS/2026-12-05/DARKRUNS/023000_20s_x2_n20/          a dark run's frames and session.txt
+OAFE/NIGHTS/2026-12-05/SESSIONS/M42_20s_x2_n20_20261205213000/
+    M42_20s_x2_n20_20261205213000_001.fits ...   RAW frames (16-bit FITS, BAYERPAT BGGR), Siril / DeepSkyStacker ready
+    M42_20s_x2_n20_20261205213000.fits           the mean (32-bit float, 0..1), still Bayer: debayer BGGR in Siril
+    M42_20s_x2_n20_20261205213000.jpg            the stack in colour, full 2556x1920 (bilinear demosaic, stretched)
+    M42_20s_x2_n20_20261205213000.txt            everything about the session: mode, exposure, gain, frames, times (UTC),
+                     mount position, optics, the dark used, the per-frame light level and stats, alignment, noise check,
+                     the result
+OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206023000/   a dark run's frames and text, named the same way
 OAFE/DARKS/20s_x2.fits (+ .txt)                             master darks, shared by every night
 ```
 
 A card from an older Link (`DCIM/OAE_nnnn.jpg`, `OAFE/RAW`, `OAFE/STACK`, `OAFE/DARK`) is moved into this layout the
-first time the Link mounts it: folders are renamed, nothing is deleted, frames keep their old names.
+first time the Link mounts it: folders are renamed, nothing is deleted, frames keep their old names. Sessions from
+before the base names (`213000_M42_20s_x2_n20` with `0001.fits`, `stack.jpg`, `stack.fits` and `session.txt` in it)
+stay as they are: the Images page and a re-stack read them too, and a folder keeps the names it was made with.
 
 ## Plate solving
 

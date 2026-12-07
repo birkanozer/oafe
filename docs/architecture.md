@@ -397,7 +397,7 @@ share (below):
     `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`: a missing folder is made; a file where a folder belongs is renamed
     `<name>.bad-<n>` and the folder made; leftover `*.part` files (the catalog's) in those folders are removed (at mount
     no writer can hold one, and the Link has no clock to compare dates); a catalog swap cut by a power loss is finished
-    or undone (`stars.bin.old`); a run folder in a night's `SESSIONS` or `DARKRUNS` without `stack.jpg` or `stack.fits`
+    or undone (`stars.bin.old`); a run folder in a night's `SESSIONS` or `DARKRUNS` without its stack JPEG or FITS (`<name>.jpg`/`<name>.fits`, old form `stack.jpg`/`stack.fits`)
     is listed, never removed. A card from before v0.21 is moved into the nights tree (below) by FAT renames, folders
     whole: `/DCIM/OAE_nnnn.jpg` to the night's `SHOTS` (the file date, else `NODATE` with the capture number), each
     `/OAFE/RAW/<id>` to `SESSIONS` (target `DARK`: `DARKRUNS`) of the night its dated id names (else the folder date,
@@ -415,12 +415,18 @@ share (below):
     from one counter (scanned at mount over NODATE's three folders). `x` is the gain, `n` the count.
     ```
     /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/SHOTS/<HHMMSS|Snnnn>_<TARGET|SHOT>.jpg|fits + shots.txt (one line a shot)
-    /OAFE/NIGHTS/<night>/SESSIONS/<head>[_<TARGET>]_<exp>s_x<gain>_n<count>/   0001.fits ..., stack.jpg, stack.fits, session.txt
-    /OAFE/NIGHTS/<night>/DARKRUNS/<head>_<exp>s_x<gain>_n<count>/              0001.fits ..., stack.jpg (preview), session.txt
+    /OAFE/NIGHTS/<night>/SESSIONS/<base>/   <base>_001.fits ..., <base>.fits, <base>.jpg, <base>.txt
+    /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   the same (preview JPEG, no stack FITS: the master is in DARKS)
     /OAFE/DARKS/<exp>s_x<gain>.fits + .txt                                    master darks, shared by every night
+    <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>   (core/Session sessionId; NT, auto<exp>s, DARK; S<nnnn> with no clock)
     ```
-    The target is cut to `[A-Za-z0-9-]`, 16 at most; the exposure text is the requested one (`0.5`, `20`). Inside a night
-    runs sort newest first by the time since noon UTC; NODATE sorts above every date. session.txt starts with key=value
+    The target is cut to `[A-Za-z0-9-]`, 16 at most (`NT` is refused: it names no target); the exposure text is the
+    requested one (`0.5`, `20`; an Auto session's the locked one, `auto50s`, so its folder is made at the lock). Folders
+    made before the base names (`<HHMMSS|Snnnn>[_<TARGET>]_<exp>s_x<gain>_n<count>` with `0001.fits`, `stack.jpg`,
+    `stack.fits`, `session.txt`) are read as they are: `core/Nights` `parseLeaf` takes both forms by the end of the name,
+    `runFile` names a folder's files by its form (the writers and every reader use it), and the old-card move
+    (`SdCheck`) still makes the old form. Inside a night runs sort newest first (a new name by its UTC time, an old one
+    by the time since noon UTC); NODATE sorts above every date. The session text starts with key=value
     lines (`mode=custom|preset|auto`, `type`, `target`, `exposure`, `exposure_set`, the Auto probe and lock, `gain`,
     `count`, `start_utc`, `mount_ra`/`mount_dec` when fresh, `optics`, `link`), then the human log, then the end keys
     (`frames_saved`, `end_utc`, `end_reason` = `done`, `cancel`, `nudge` or an error token) and the stack's (`dark` or
@@ -566,20 +572,20 @@ share (below):
     timing). The probe never reaches the stack, the guider, the alignment reference or the card. The 202 has `"id":""`
     for Auto until the lock.
     `GET /api/cam/session` -> `{"state":"idle|metering|exposing|saving|stacking|done|failed","mode":"custom|preset|auto",
-    "id","dir","exp","count","done","stacked","error"?,"stack":"<dir>/stack.jpg","fits":"<dir>/stack.fits","sat":%,
+    "id","dir","exp","count","done","stacked","error"?,"stack":"<dir>/<name>.jpg","fits":"<dir>/<name>.fits","sat":%,
     "over":bool[,"darkAdvice":{"exp","gain"}]}` (`exp` 0 while metering; `darkAdvice` after a complete Auto, custom or
     off-list preset light session with no master dark; `fits`: a dark run's master `OAFE/DARKS/...`; both "" until written; `sat`: the last frame's pixels at 250 ADU or more,
     percent, `over` above 1 %: the page warns "Overexposed"). Live view (503), captures, autofocus and camera settings
     wait meanwhile (409); a phone update waits like for autofocus; the user's camera settings come back afterwards.
     Mount STOP does not stop imaging (it stops or pauses guiding). The guide loop and the Frame loop count as a session
     here (409 busy).
-  - Files (the nights tree above): the id is the run folder's name, `<HHMMSS>[_<TARGET>]_<exp>s_x<gain>_n<count>` in its
-    night's `SESSIONS` (dark runs `DARKRUNS`, no target). `0001.fits ...` (BITPIX 16,
+  - Files (the nights tree above): the id is the run folder's name, the `<base>` above, in its
+    night's `SESSIONS` (dark runs `DARKRUNS`). `<base>_001.fits ...` (BITPIX 16,
     BZERO 32768, ADU << 8, BAYERPAT BGGR, EXPTIME, GAIN, DATE-OBS per frame when the phone sent a time, OBJECT),
-    `session.txt` (the key=value head, then settings, registers, timing, per frame: time, mean (the scene's light level), median,
+    `<base>.txt` (the key=value head, then settings, registers, timing, per frame: time, mean (the scene's light level), median,
     sd, min, max, zero and clipped counts, hot pixels (median + 20 ADU or more), stars, shift; then the stack's
     alignment, master dark, noise check, mean level and result),
-    `stack.fits` (BITPIX -32, mean ADU / 255, STACKCNT) and `stack.jpg` (the full 2556x1920 in
+    `<base>.fits` (BITPIX -32, mean ADU / 255, STACKCNT) and `<base>.jpg` (the full 2556x1920 in
     colour: the stack read back from its FITS strip by strip, bilinear demosaic (`stackDebayerRow`), the stretch of a
     4x4-binned preview, white balance and stretch through one 64 K table per colour, baseline JPEG quality 90, 4:4:4, eight rows at a time (`core/Jpeg`, the
     project's own encoder from ITU-T T.81); the phone shows it scaled by CSS). The card's files go out through `net/Files` (below): the Camera page's Last

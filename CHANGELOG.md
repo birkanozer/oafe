@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Bench findings of 2026-12-07 (Link 0.21.0-beta.3 on home WiFi): the page dropped its WebSocket on page bursts, the
 Frame view and sessions failed with `lowmem` after some uptime, and downloads and the page itself were cut off.
 
+### Changed
+
+- **Session folders and files carry one base name.** A session's folder is now
+  `<target>_<exposure>s_x<gain>_n<count>_<yyyymmddhhmmss>` (UTC), e.g. `M42_20s_x2_n20_20261205213000`, and every file
+  inside carries it: frames `<name>_001.fits` (999 at most), the stack `<name>.fits` and `<name>.jpg`, the session text
+  `<name>.txt` (was `session.txt`). A session with no target says `NT` (a target called NT is refused); an Auto session
+  writes `auto` before its exposure (`UMA_auto50s_x1_n20_...`, the metered one); a dark run's target is `DARK`; with no
+  clock the start is `S<nnnn>`. The Images page reads old and new names (an old folder keeps `stack.jpg`, `session.txt`
+  and `0001.fits`, also when re-stacked) and shows "Auto 50 s x1" and "No target". The card layout itself (SHOTS and
+  SESSIONS) is unchanged for now.
+
 ### Fixed
 
 - **The page no longer loses its connection when a page opens.** The Camera page opened ~7 requests at once; the
