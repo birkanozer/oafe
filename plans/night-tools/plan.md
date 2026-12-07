@@ -122,6 +122,13 @@ Order: task 1 first. Tasks 2-6 run one after another (they share `core/Session`,
 5. Text keys in `app/lang/en.js` and every other language (`tools/check_app_text.py`).
 6. Check on 375 px and on desktop in the built-in browser against the bench Link. Re-render the wiki shots, CHANGELOG.
 
+## Releases (user, 2026-12-07)
+
+Beta releases with the patch number bumped per release, never `-beta.N` counting up on one patch: the first
+`v0.21.1-beta.1`, then `v0.21.2-beta.1` after the next task, and so on (a plain `vX.Y.Z` would be a stable release
+offered to every Stable-channel Link). Each goes out only when the user says when: merge to `dev`, set
+`OAFE_BRIDGE_VERSION`, tag on `dev`, push (docs/releasing.md); the user signs and publishes.
+
 ## 8. Finish
 
 Gate, final Opus review, flash, bench on bench-wifi:
