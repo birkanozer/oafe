@@ -85,6 +85,13 @@ file. Slices and their order: `docs/architecture.md` §8.
   - **Option C offset**: drag the target off-centre after Centre on target and keep that offset for the session.
   - **Camera-page autofocus** (Adjust's and Align's exist).
   - The Moon preset: see Later.
+  - Audit 2026-12-07 (mock3 and design.md vs the build), agreed but not built:
+    - Guide view at the finder: the guide star boxed and its SNR on the frame (`cam.js` renderView; the star position
+      and SNR in `/api/guide` or the frame status).
+    - Star chart "− wider / + closer" buttons (mock3 `#chart`; today the radius is fixed at min(5°, camera field)):
+      build them or record that they were dropped.
+    - session.txt: local start/end time (the page sends its UTC offset) and the target's common name beside its id.
+    - The target's distance from centre on every frame (today only while a Centre on target runs).
 - **Finder camera follow-ups (finder presets shipped in round v0.21).** The finder is an optics preset with its own
   focal length, its own guide calibration and the finder layout on the Camera page. Left:
   - Finder-to-main offset: the finder never points exactly where the main tube does. A one-time calibration (centre a
