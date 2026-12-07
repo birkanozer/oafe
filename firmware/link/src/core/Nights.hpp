@@ -38,7 +38,7 @@ void civilFromDays(long z, long &y, unsigned &m, unsigned &d);
 
 // UTC seconds of the phone's "YYYYMMDDTHHMMSSZ", 0 when the text is not that form.
 uint32_t utcOfCompact(const char *compact);
-// A phone's time in a POST body (sessions, captures, dark runs): utcOfCompact, and 0 too before kClockFrom (a phone
+// A phone's time in a POST body (sessions, dark runs): utcOfCompact, and 0 too before kClockFrom (a phone
 // clock that was never set is refused, not taken for NODATE) or a year after 2099 (checked on the text: the seconds of a
 // later year wrap 32 bits).
 uint32_t phoneUtc(const char *compact);

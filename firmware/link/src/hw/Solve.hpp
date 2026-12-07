@@ -41,7 +41,7 @@
 //   {"sync":true,"home":true}: the same, but sets home from the solve (the Drive's :XHS: its step counters move; the
 //   refusals "homerefused", "homefar", "homepole", "homebig", "homeside", "hometrack", "nohome" in
 //   syncError); {"stop":true}
-//   -> 200. 400 invalid, 403 origin, 409 {"error":"busy"} (a solve, session, capture, format or autofocus) /
+//   -> 200. 400 invalid, 403 origin, 409 {"error":"busy"} (a solve, session, format or autofocus) /
 //   {"error":"nosolve"} (sync with nothing solved) / {"error":"nopolar"} (refresh or alt before a polar result) /
 //   {"error":"altused"} / {"error":"azused"} (alt / az already sent for that result, or an older one), 503
 //   {"error":"nocam"|"nocard"|

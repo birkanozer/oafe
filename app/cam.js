@@ -213,7 +213,7 @@ function renderView() {
   $("camNote").textContent = busy ? t(S.ses.pairs > 0 ? "camDarkRun" : "camSession") : cam && !cam.ok ? t("camStarting") : noteMsg;
   // A single shot is a session: eyepiece only, like the session card (at the finder the automatic guide loop holds the camera).
   $("camSave").hidden = fin;
-  $("camSave").disabled = !camOk() || busy;
+  $("camSave").disabled = !camOk() || busy || !S.sesReady;
   $("frCentre").disabled = cBusy || busy || live;
   for (const b of $("frNudge").querySelectorAll("button")) b.disabled = cBusy || busy;
   if (held && held.b.disabled) release();

@@ -3,7 +3,7 @@
 // preset (exposure x gain from the darks list, "· no dark yet" from its check marks), Auto x1/x2/x4 (a probe frame
 // locks the exposure) or Advanced (any exposure, frames, gain, target). Before a preset without a dark the dark box
 // offers to make it; after Auto or Advanced the Link's darkAdvice offers it. The last choice is kept per phone.
-import { t, errText, getLang } from "./text.js";
+import { t, errText, getLang, framesText } from "./text.js";
 import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget, runAuto } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf, alertMsg } from "./cam.js";
@@ -76,7 +76,7 @@ function render() {
       : ses.state === "metering" ? t("sesMetering")
       : ses.state === "exposing" ? t("sesExposing", id, k + 1, n)
       : ses.state === "saving" ? t("sesSaving", id, k + 1, n)
-      : t("sesStacking", id, k || ses.stacked);
+      : t("sesStacking", id, framesText(k || ses.stacked));
     $("sesBar").max = n || 1;
     $("sesBar").value = ses.state === "stacking" ? n || 1 : k;
     $("sesSub").textContent = ses.exp > 0 && ses.state !== "stacking" ? t("sesLeft", minutes((n - k) * (ses.exp + 2))) : "";
@@ -97,7 +97,7 @@ function renderStack() {
   stackKey = key;
   const tgt = runTarget(ses.id); // NT (no target) reads back as ""
   const name = S.goto && S.goto.id && S.goto.id === tgt ? S.goto.label : commonName(tgt, getLang()) || tgt || t("fsNoTarget");
-  $("lsState").replaceChildren(el("b", null, name), " · " + t(runAuto(ses.id) ? "stLineAuto" : "stLine", ses.exp, ses.gain, ses.done), el("br"),
+  $("lsState").replaceChildren(el("b", null, name), " · " + t(runAuto(ses.id) ? "stLineAuto" : "stLine", ses.exp, ses.gain, framesText(ses.done)), el("br"),
     el("span", { class: "path" }, "/" + dir + "/"));
   if (ses.stack) $("sesImg").src = "/api/cam/file?path=" + encodeURIComponent(ses.stack) + "&t=" + Date.now();
   else $("sesImg").removeAttribute("src");
@@ -110,6 +110,7 @@ function renderStack() {
 async function load() {
   [ses, darks] = await Promise.all([getJson("/api/cam/session"), getJson("/api/cam/darks")]);
   S.ses = ses;
+  S.sesReady = !!darks; // the camera button needs the card's choice (cam.js)
   if (darks) fillPresets();
   render();
   emit("ses", ses);
@@ -214,6 +215,7 @@ async function darkLaterAsk(d) {
 }
 
 async function startSession(body) {
+  shotRun = false; // the camera button sets it again after its own start
   $("sesStart").disabled = true;
   await stopLoop(); // the Frame loop holds the camera
   const r = await postJson("/api/cam/session", body);
@@ -251,13 +253,15 @@ $("sesStart").onclick = async () => {
 // The camera button: a single shot is a light session of one frame with the card's choice (no dark box, no advice);
 // it shows on the session card as any session.
 let shooting = false; // a tap's start is under way (stopLoop can take seconds): a second tap starts nothing
+let shotRun = false;  // the last start was a single shot: its status never takes up or answers a dark offer (update)
 $("camSave").onclick = async () => {
   const c = darks && choice();
   if (!c || shooting) return;
   if (ntTarget(c)) return alertMsg(t("sesTargetNt"));
   darkNote = "";
   shooting = true;
-  if (!(await startSession(bodyOf(c, 1)))) alertMsg($("sesMsg").textContent);
+  if (await startSession(bodyOf(c, 1))) shotRun = true;
+  else alertMsg($("sesMsg").textContent);
   setTimeout(() => { shooting = false; }, 1500); // until the session status disables the button
 };
 $("sesStop").onclick = async () => {
@@ -301,7 +305,9 @@ function update(s2) {
   S.ses = ses;
   render();
   emit("ses", ses);
+  const shot = shotRun && !!ses && ses.count === 1; // its status, running or ended, until the next start
   if ((wasDark || darkWatch) && !darkRunning()) darkEnded();
+  else if (shot) return; // an earlier session's dark offer waits for that session, never for a shot
   else if (darkLater && ses && sesRunning() && !darkRunning() && (!darkLater.seen || (!darkLater.id && ses.id)))
     keepLater({ ...darkLater, seen: true, id: ses.id || "" });
   else if (darkLater && darkLater.seen && ses && ["done", "failed"].includes(ses.state)) {

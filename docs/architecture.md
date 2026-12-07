@@ -400,7 +400,7 @@ share (below):
     are not looked into; nothing outside `/OAFE` is looked at). Anything else (an older layout's `SESSIONS`, `SHOTS`, `RAW`,
     `STACK`, `DARK`, another tool's files), or a folder that cannot be read, makes the layout unknown (the scan stops
     after more than 8 such entries): nothing is written, not even the folders or `boot-check.txt`; `sd::writable()`
-    stays false, so every writer (sessions, re-stack, captures, darks, catalog builds and uploads, Drive update
+    stays false, so every writer (sessions, re-stack, darks, catalog builds and uploads, Drive update
     downloads and backups, deletes) refuses with `"layout"`, while reads go on (`sd::mounted()`: solves, catalogs,
     lists, downloads, backups, the Drive image). The phone offers Format (the format below) or Use anyway
     (`POST /api/sd/layout {"confirm":"use"}` -> 202: the marker first, then the check as the Link's card; a marker that
@@ -585,7 +585,7 @@ share (below):
     "id","dir","exp","count","done","stacked","error"?,"stack":"<dir>/<name>.jpg","fits":"<dir>/<name>.fits","sat":%,
     "over":bool[,"darkAdvice":{"exp","gain"}]}` (`exp` 0 while metering; `darkAdvice` after a complete Auto, custom or
     off-list preset light session with no master dark; `fits`: a dark run's master `OAFE/DARKS/...`; both "" until written; `sat`: the last frame's pixels at 250 ADU or more,
-    percent, `over` above 1 %: the page warns "Overexposed"). Live view (503), captures, autofocus and camera settings
+    percent, `over` above 1 %: the page warns "Overexposed"). Live view (503), autofocus and camera settings
     wait meanwhile (409); a phone update waits like for autofocus; the user's camera settings come back afterwards.
     Mount STOP does not stop imaging (it stops or pauses guiding). The guide loop and the Frame loop count as a session
     here (409 busy).
@@ -739,7 +739,7 @@ share (below):
     settle time (`settle`, 5 s, 2-120) once an `:XU#` whose poll went out after the move shows Tracking; a stop waits
     for a real transition (a fresh not-tracking reply or a client `:MT1#`, then a fresh Tracking). A failed run is not
     retried until the next interruption. At the finder the loop yields (`paused:busy`, then a settle) to solves (Align,
-    polar, Centre), captures, autofocus and Link or Drive installs, and to Live view (a refused stream request or
+    polar, Centre), autofocus and Link or Drive installs, and to Live view (a refused stream request or
     `POST /api/cam` stamps a 15 s claim, `cam::liveHeld`); their refusals and the update gates leave the automatic loop
     out (`guide::autoLoop`), and `POST /api/cam` answers 409 `guiding` meanwhile.
   - Source `session`: after each imaging session frame, its star-field offset (the stacker's binned stars and pair
@@ -748,7 +748,7 @@ share (below):
     where the session started. Long subs mean one correction per frame.
   - Source `loop` and every calibration: the guide loop, RAW exposures (0.1-10 s, default 2 s at x16, the stored `exp`
     and `gain`) run by the camera task as a session job, nothing saved; its first frame is the reference (again at each
-    calibrate and resume). Live view, captures, autofocus, camera settings and sessions are refused meanwhile, as during
+    calibrate and resume). Live view, autofocus, camera settings and sessions are refused meanwhile, as during
     a session (at the finder they preempt it, above); `POST /api/cam/session {"stop":true}` ends it.
   - One calibration per camera position (`GuidePosCal`: the calibration, the pixel scale it was made at, its UTC date),
     stored in NVS `GDE2` with the settings and prefs (a `GDE1` calibration becomes the eyepiece's, at that boot's

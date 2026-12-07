@@ -5,7 +5,7 @@
 // (JPEG as is, FITS drawn on a canvas, full size), downloads at full size (GET /api/cam/file, always a download),
 // deletes after a confirm (POST /api/files). The Link does one card job at a time (one more may wait). Settings › SD card
 // keeps a plain browser of the BACKUP and FIRMWARE folders with the same rows.
-import { t, errText, getLang } from "./text.js";
+import { t, errText, getLang, framesText } from "./text.js";
 import { $, S, on, el, ask, sleep, runFile } from "./ui.js";
 import { commonName } from "./catalog.js";
 
@@ -208,7 +208,7 @@ function runRow(g, dir, it, msg, reload) {
   // The Link says "target":"" for NT (no target) and "auto":true for an Auto session; a dark run's name carries DARK.
   const path = dir + "/" + it.name, tgt = g === "darkruns" ? "" : it.target || "", name = g === "darkruns" ? t("imDarkRun") : nameOf(tgt) || tgt || t("fsNoTarget");
   const jpg = g === "sessions" ? dir.replace(/\/RAWS$/, "/STACKED/") + it.name + ".jpg" : path + "/" + runFile(it.name, "jpg"), raws = it.raws !== false;
-  const meta = [name !== tgt ? tgt : "", it.exp ? t(it.auto ? "sesAutoExp" : "sesPresetOpt", it.exp, it.gain) : "", it.count ? t("imFrames", it.count) : "",
+  const meta = [name !== tgt ? tgt : "", it.exp ? t(it.auto ? "sesAutoExp" : "sesPresetOpt", it.exp, it.gain) : "", it.count ? framesText(it.count) : "",
     it.running ? t("fsRunning") : ""].filter(Boolean).join(" · ");
   const frames = el("ul", { class: "list", hidden: true }), more = el("button", { type: "button", hidden: true }, t("fsMore"));
   const fmsg = el("p", { class: "msg", role: "status" });
