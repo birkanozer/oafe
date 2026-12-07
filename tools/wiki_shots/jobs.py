@@ -76,7 +76,7 @@ FINDER_OPT = {"name": "76/700", "tel": 700, "ap": 76, "pitch": 1.4, "lens": 3.6,
               "fovW": 5.6, "fovH": 4.2, "fRatio": 4, "exitPupil": 0, "mag": 0, "trueField": 0, "circlePx": 2400, "wbR": 0, "wbB": 0, "warn": []}
 FINDER_GUIDE = dict(GUIDE, source="loop", position="finder", scale=7.9, calScale=7.86, rms={"ra": 2.1, "dec": 1.6, "total": 2.6},
                     drift=dict(GUIDE["drift"], state="off"), set=dict(SET_G, polarFix=False))
-RUNNING = {"state": "exposing", "mode": "preset", "id": "204512_M42_10s_x4_n12", "count": 12, "done": 4, "exp": 10, "gain": 4,
+RUNNING = {"state": "exposing", "mode": "preset", "id": "M42_10s_x4_n12_20261201204512", "count": 12, "done": 4, "exp": 10, "gain": 4,
            "over": True, "sat": 1.8}
 METERING = {"state": "metering", "mode": "auto", "id": "", "count": 20, "done": 0, "exp": 0, "gain": 2, "over": False, "sat": 0.0}
 NO_CAM = {"ok": False, "state": "failed", "error": "0x105", "sensor": "", "streamPort": 0, "capture": "idle"}
@@ -195,7 +195,7 @@ AUDIT_JOBS = [
     _BY["04-camera-00"], {**_BY["04-camera-01-frame-settings"], "full": False}, {**_BY["04-camera-02-live-settings"], "full": False},
     _WHOLE("04-camera-03-framing"), {**_BY["04-camera-05-session-advanced"], "full": False},
     _WHOLE("04-camera-06-session-metering"), _WHOLE("04-camera-07-session-running"),
-    {"name": "04-camera-lowmem", "page": "camera", "mock": {"/api/cam/session": {"state": "failed", "id": "204512_M42_10s_x4_n12",
+    {"name": "04-camera-lowmem", "page": "camera", "mock": {"/api/cam/session": {"state": "failed", "id": "M42_10s_x4_n12_20261201204512",
      "count": 12, "done": 0, "error": "lowmem", "over": False, "sat": 0.0}}},
     _WHOLE("04-camera-09-guiding"), _BY["04-camera-10-finder"], _BY["04-camera-11-no-camera"],
     _BY["05-images-00"], _WHOLE("05-images-02-frames"), {**_BY["05-images-03-view"], "full": False},

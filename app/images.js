@@ -5,7 +5,7 @@
 // deletes after a confirm (POST /api/files). The Link does one card job at a time (one more may wait). Settings › SD card
 // keeps a plain browser of the BACKUP and FIRMWARE folders with the same rows.
 import { t, errText, getLang } from "./text.js";
-import { $, S, on, el, ask, sleep } from "./ui.js";
+import { $, S, on, el, ask, sleep, runFile } from "./ui.js";
 import { commonName } from "./catalog.js";
 
 const ROOTS = ["OAFE/BACKUP", "OAFE/FIRMWARE"]; // the SD card browser; images are the Images page's
@@ -199,16 +199,17 @@ const shown = () => S.page === "images";
 
 // A session or a dark run: its stack, session.txt, its frames (listed when Frames is tapped) and Delete.
 function runRow(g, dir, it, msg, reload) {
-  const path = dir + "/" + it.name, tgt = it.target || "", name = g === "darkruns" ? t("imDarkRun") : nameOf(tgt) || tgt || t("fsNoTarget");
-  const meta = [name !== tgt ? tgt : "", it.exp ? t("sesPresetOpt", it.exp, it.gain) : "", it.count ? t("imFrames", it.count) : "",
+  // The Link says "target":"" for NT (no target) and "auto":true for an Auto session; a dark run's name carries DARK.
+  const path = dir + "/" + it.name, tgt = g === "darkruns" ? "" : it.target || "", name = g === "darkruns" ? t("imDarkRun") : nameOf(tgt) || tgt || t("fsNoTarget");
+  const meta = [name !== tgt ? tgt : "", it.exp ? t(it.auto ? "sesAutoExp" : "sesPresetOpt", it.exp, it.gain) : "", it.count ? t("imFrames", it.count) : "",
     it.running ? t("fsRunning") : ""].filter(Boolean).join(" · ");
   const frames = el("ul", { class: "list", hidden: true }), more = el("button", { type: "button", hidden: true }, t("fsMore"));
   const fmsg = el("p", { class: "msg", role: "status" });
   let list = null;
   const acts = el("div", { class: "acts" });
-  if (it.stack) acts.append(btn(t("sesStackJpg"), () => openView(path + "/stack.jpg")));
-  if (it.fits) acts.append(link(path + "/stack.fits", t("sesStackFits")));
-  acts.append(link(path + "/session.txt", "session.txt"), btn(t("fsFramesL"), () => {
+  if (it.stack) acts.append(btn(t("sesStackJpg"), () => openView(path + "/" + runFile(it.name, "jpg"))));
+  if (it.fits) acts.append(link(path + "/" + runFile(it.name, "fits"), t("sesStackFits")));
+  acts.append(link(path + "/" + runFile(it.name, "txt"), "session.txt"), btn(t("fsFramesL"), () => {
     frames.hidden = !frames.hidden;
     if (!frames.hidden && !list) (list = pager(frames, more, fmsg, { canDelete: false }))(path);
     if (frames.hidden) more.hidden = true;

@@ -4,7 +4,7 @@
 // locks the exposure) or Advanced (any exposure, frames, gain, target). Before a preset without a dark the dark box
 // offers to make it; after Auto or Advanced the Link's darkAdvice offers it. The last choice is kept per phone.
 import { t, errText, getLang } from "./text.js";
-import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep } from "./ui.js";
+import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf } from "./cam.js";
 import { commonName } from "./catalog.js";
@@ -95,15 +95,15 @@ function renderStack() {
   const key = [dir, ses.done, ses.stack, ses.fits, ses.exp, ses.gain].join("|");
   if (key === stackKey) return;
   stackKey = key;
-  const p = (ses.id || "").split("_"), tgt = p.length > 4 ? p.slice(1, -3).join("_") : "";
+  const tgt = runTarget(ses.id); // NT (no target) reads back as ""
   const name = S.goto && S.goto.id && S.goto.id === tgt ? S.goto.label : commonName(tgt, getLang()) || tgt || t("fsNoTarget");
-  $("lsState").replaceChildren(el("b", null, name), " · " + t("stLine", ses.exp, ses.gain, ses.done), el("br"),
+  $("lsState").replaceChildren(el("b", null, name), " · " + t(ses.mode === "auto" ? "stLineAuto" : "stLine", ses.exp, ses.gain, ses.done), el("br"),
     el("span", { class: "path" }, "/" + dir + "/"));
   if (ses.stack) $("sesImg").src = "/api/cam/file?path=" + encodeURIComponent(ses.stack) + "&t=" + Date.now();
   else $("sesImg").removeAttribute("src");
   const link = (path, label) => el("a", { href: "/api/cam/file?path=" + encodeURIComponent(path), download: path.split("/").pop() }, label);
   $("sesFiles").replaceChildren(...[ses.stack && link(ses.stack, t("sesStackJpg")), ses.fits && link(ses.fits, t("sesStackFits")),
-    link(dir + "/session.txt", "session.txt")].filter(Boolean));
+    link(dir + "/" + runFile(ses.id, "txt"), "session.txt")].filter(Boolean));
   $("lsCard").hidden = false;
 }
 
@@ -268,6 +268,7 @@ $("sesAdvOk").onclick = () => {
   if (!(exp >= 0.01 && exp <= 50) || !Number.isInteger(count) || count < 1 || count > 999 || !Number.isInteger(gain) ||
       gain < 1 || gain > 16 || !/^[A-Z0-9-]{0,16}$/.test(target))
     return void ($("sesAdvMsg").textContent = t("sesInvalid"));
+  if (target === "NT") return void ($("sesAdvMsg").textContent = t("sesTargetNt")); // NT names a session with no target
   custom = { exp: Math.round(exp * 1000) / 1000, count, gain, target }; // ponytail: kept for this page visit only
   advClose();
   line();
