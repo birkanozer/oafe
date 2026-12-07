@@ -569,7 +569,13 @@ Both good update paths must pass before the rig goes out.
         time it takes and the `sd: check:` line's `sd stack left` (the move runs on the SD task's 10 KB stack; `listOld`
         batching is parked in BACKLOG). FatFs moves a folder across parents (`/OAFE/RAW/<id>` into a night's
         `SESSIONS`) with its frames. Cut the power mid-move: the next mount finishes it, nothing lost or doubled. A second
-        mount moves nothing. A re-stack of a moved session finds its old frame names.
+        mount moves nothing. A re-stack of a moved session finds its frames.
+  - [ ] **STACKED / RAWS move** (v0.21.1): a v0.21.0 card (old-form `SESSIONS` with stacks, `SHOTS` with JPEG and FITS
+        and `shots.txt`, a few hundred frames). Note the mount time and the `sd: check:` line's `sd stack left` (frame
+        renames, `findSuffix` reads a folder one entry at a time; never bench-checked on a 999-frame folder). Every
+        session lands in `RAWS/<base>` with its files renamed and its JPEG in `STACKED`; the Images page shows each
+        once; Delete takes both. Pull the card mid-move: the next mount finishes it. More than 1000 renames: the log says
+        "more at the next mount" and a second mount finishes.
   - [ ] **FAT timestamps in UTC**: files the Link writes show UTC times on a PC (its clock is UTC); a moved DCIM capture
         lands in the night its file date gives.
   - [ ] **Names**: a session, a Save image and a dark run on the own access point (the phone's time) are dated, not

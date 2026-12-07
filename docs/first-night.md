@@ -86,7 +86,7 @@ bench checks: [bench-test.md](bench-test.md).
 
 ## Save and report
 
-- [ ] `session.txt` of each session (SD card, `OAFE/NIGHTS/<night>/SESSIONS/<run>/`, or Images), the stacks if they
+- [ ] `session.txt` of each session (SD card, `OAFE/NIGHTS/<night>/RAWS/<run>/`, or Images), the stacks if they
       look wrong.
 - [ ] Solve results (time, scale, rotation, fit error, stars used) and the polar error before and after.
 - [ ] The guiding RMS and the calibration numbers (angle, px/s, scale).

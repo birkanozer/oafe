@@ -18,8 +18,18 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
   `<name>.txt` (was `session.txt`). A session with no target says `NT` (a target called NT is refused); an Auto session
   writes `auto` before its exposure (`UMA_auto50s_x1_n20_...`, the metered one); a dark run's target is `DARK`; with no
   clock the start is `S<nnnn>`. The Images page reads old and new names (an old folder keeps `stack.jpg`, `session.txt`
-  and `0001.fits`, also when re-stacked) and shows "Auto 50 s x1" and "No target". The card layout itself (SHOTS and
-  SESSIONS) is unchanged for now.
+  and `0001.fits`, also when re-stacked) and shows "Auto 50 s x1" and "No target".
+- **Each night holds STACKED and RAWS.** A session's stacked JPEG goes to `NIGHTS/<night>/STACKED/<name>.jpg` and its
+  frames, stack FITS and text to `NIGHTS/<night>/RAWS/<name>/` (the folder named as its JPEG); a dark run stays in
+  `DARKRUNS`, its JPEG in its folder. The Images page shows a session as one item (JPEG and folder together; either may
+  be missing), and Delete takes both. At the next mount the Link moves an older card into this layout by renames only
+  (nothing copied or deleted; a taken name gets `-2`): every `SESSIONS/<run>` becomes `RAWS/<name>` with its files
+  renamed to the name and its JPEG in `STACKED`, an old run name (`213000_M42_20s_x4_n20`) getting its full UTC time
+  from the night (or the session text's `night_noon_utc`); every shot in `SHOTS` becomes
+  `STACKED/<target|NT>_<exp>_x<gain>_n1_<time>.jpg`, a FITS shot `RAWS/<that name>/<that name>.fits`, exposure and
+  gain from `shots.txt` for a FITS shot, else `NA` (`shots.txt` stays in `SHOTS`). Emptied `SESSIONS` and `SHOTS`
+  folders are removed. A cut (power, a pulled card) at any point is finished by the next mount; at most 1000 renames
+  a mount, the rest at the next one. New shots still go to `SHOTS` until they become one-frame sessions.
 - **A night starts at 10:00 local solar time.** A night folder used to start at noon UTC, which split an observing
   night in the evening east of about UTC+6. It now starts 2 hours before local solar noon at the site the Drive
   stores, and it is named by the local date of the evening. The Link trusts that longitude only once the site is set

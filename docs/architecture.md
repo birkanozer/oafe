@@ -397,7 +397,8 @@ share (below):
     `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`: a missing folder is made; a file where a folder belongs is renamed
     `<name>.bad-<n>` and the folder made; leftover `*.part` files (the catalog's) in those folders are removed (at mount
     no writer can hold one, and the Link has no clock to compare dates); a catalog swap cut by a power loss is finished
-    or undone (`stars.bin.old`); a run folder in a night's `SESSIONS` or `DARKRUNS` without its stack JPEG or FITS (`<name>.jpg`/`<name>.fits`, old form `stack.jpg`/`stack.fits`)
+    or undone (`stars.bin.old`); a run folder in a night's `RAWS` or `DARKRUNS` without its stack JPEG (`STACKED/<name>.jpg`; a dark run's
+    in its folder) or FITS (`<name>.fits`, old form `stack.jpg`/`stack.fits`)
     is listed, never removed. A card from before v0.21 is moved into the nights tree (below) by FAT renames, folders
     whole: `/DCIM/OAE_nnnn.jpg` to the night's `SHOTS` (the file date, else `NODATE` with the capture number), each
     `/OAFE/RAW/<id>` to `SESSIONS` (target `DARK`: `DARKRUNS`) of the night its dated id names (else the folder date,
@@ -405,6 +406,20 @@ share (below):
     folder first as `stack.jpg`/`stack.fits`, `/OAFE/DARK/<exp>s_g<gain>_dark.fits` to `/OAFE/DARKS/<exp>s_x<gain>.fits`.
     Frames keep their old names (a re-stack finds them); a clash gets `-<n>`; what is left in the old folders is the
     to-do list after a power cut; unknown entries stay and are counted (`left`); empty old folders stay. No FITS is read.
+    Then each night's `SESSIONS` and `SHOTS` (v0.21.0, and what the step before made) move into `STACKED` / `RAWS`
+    (v0.21.1), renames only, a clash `-2`..`-99`, at most `kMoveCap` (1000) renames a mount, checked between units (a
+    session folder, a shot) so the cap never leaves one half done. A session folder: its base (a new-form name as it
+    is; an old one's target or `NT`, its full UTC time from the night and HHMMSS by the noon UTC rule or session.txt's
+    `night_noon_utc`, `S<nnnn>` as it is), free in `RAWS`, `STACKED` and `SESSIONS`; then (1) renamed to the base inside
+    `SESSIONS`, (2) its files to the base form (frames from the last down, `0001.fits` or `<old id>_0001.fits` ->
+    `<base>_001.fits`, a frame above 999 kept; `stack.fits`/`stack.jpg`/`session.txt` -> `<base>.fits`/`.jpg`/`.txt`),
+    (3) moved to `RAWS`; at every mount a RAWS folder whose `STACKED/<base>.jpg` is missing gets its own `<base>.jpg`
+    moved there. What is still in `SESSIONS` is what is left after a cut: its name is then its base and the rerun
+    finishes it, so a cut after any single change ends in the same card (test: a cut after every change). A shot:
+    `STACKED/<target|NT>_<exp>_x<gain>_n1_<time>.jpg`, a FITS `RAWS/<that>/<that>.fits` (an empty folder of that name
+    is taken again: a cut between its mkdir and the rename), exposure and gain from its `shots.txt` line when it is a
+    FITS one (a Live JPEG's line has the sensor's units or `auto`), else `NA`; `shots.txt` stays in `SHOTS`. An emptied
+    `SESSIONS` or `SHOTS` is removed with rmdir. Dark runs stay in `DARKRUNS`.
     Nothing is ever deleted. The result goes to `/OAFE/boot-check.txt` and into `GET /api/sd` as
     `"check":{"state":"ok|repaired|errors","created","renamed","removed","restored","unstacked","moved","left","errors",
     "sessions":[...]}`. A card that answers but does not mount is never formatted on its own: `"check":{"state":
@@ -413,11 +428,12 @@ share (below):
     10:00 local solar time (`nightOf`: the date of `utc + lon/15 h - (12 h - cfg::kNightSwitchBeforeNoonH)`, the
     longitude the Link reads from the Drive with `:Gg#` at boot and after a client's `:Sg`), noon to noon UTC with no
     site; a run's night is decided at its start (the site goes into its request). The clock: the phone's `time` in the POST, else the Link's SNTP clock, else none: `NODATE` and `S<nnnn>` heads
-    from one counter (scanned at mount over NODATE's three folders). `x` is the gain, `n` the count.
+    from one counter (scanned at mount over NODATE's RAWS, STACKED, DARKRUNS and SHOTS). `x` is the gain, `n` the count.
     ```
-    /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/SHOTS/<yyyymmddhhmmss|Snnnn>_<TARGET|SHOT>.jpg|fits + shots.txt (one line a shot)
-    /OAFE/NIGHTS/<night>/SESSIONS/<base>/   <base>_001.fits ..., <base>.fits, <base>.jpg, <base>.txt
-    /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   the same (preview JPEG, no stack FITS: the master is in DARKS)
+    /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/STACKED/<base>.jpg                     the stacked JPEGs (nights stackJpg)
+    /OAFE/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits ..., <base>.fits, <base>.txt (named as its JPEG)
+    /OAFE/NIGHTS/<night>/SHOTS/<yyyymmddhhmmss|Snnnn>_<TARGET|SHOT>.jpg|fits + shots.txt (moved to STACKED/RAWS at mount)
+    /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   the same with <base>.jpg in it (preview, no stack FITS: the master is in DARKS)
     /OAFE/DARKS/<exp>s_x<gain>.fits + .txt                                    master darks, shared by every night
     <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>   (core/Session sessionId; NT, auto<exp>s, DARK; S<nnnn> with no clock)
     ```
@@ -582,7 +598,7 @@ share (below):
     Mount STOP does not stop imaging (it stops or pauses guiding). The guide loop and the Frame loop count as a session
     here (409 busy).
   - Files (the nights tree above): the id is the run folder's name, the `<base>` above, in its
-    night's `SESSIONS` (dark runs `DARKRUNS`). `<base>_001.fits ...` (BITPIX 16,
+    night's `RAWS` (dark runs `DARKRUNS`), its JPEG in the night's `STACKED`. `<base>_001.fits ...` (BITPIX 16,
     BZERO 32768, ADU << 8, BAYERPAT BGGR, EXPTIME, GAIN, DATE-OBS per frame when the phone sent a time, OBJECT),
     `<base>.txt` (the key=value head, then settings, registers, timing, per frame: time, mean (the scene's light level), median,
     sd, min, max, zero and clipped counts, hot pixels (median + 20 ADU or more), stars, shift; then the stack's
@@ -621,7 +637,7 @@ share (below):
     and is not white-balanced by the Link (no sensor registers written for it).
 - **Card files (`/api/cam/file`, `/api/files`, `/api/images`; `net/Files`, rules in `core/Files`).**
   The phone's Images page, the Camera page's Last stack links and Settings > SD card's folder list reach the card's
-  `OAFE/NIGHTS` (the nights, their `SHOTS`, `SESSIONS`, `DARKRUNS` and one level of run folders; NIGHTS and a night
+  `OAFE/NIGHTS` (the nights, their `STACKED`, `RAWS`, `SHOTS`, `DARKRUNS` and one level of run folders; NIGHTS and a night
   folder hold no reachable files), `OAFE/DARKS`, `OAFE/BACKUP` and `OAFE/FIRMWARE`, nothing else: card-relative paths of
   `[A-Za-z0-9._-]` parts (1..96 chars, no leading or trailing dot, no `..`), checked after %-decoding. One worker task
   (the old `camfile` task; now a 6 KB stack in PSRAM, as it never writes flash or NVS, logging its low-water mark)
@@ -654,7 +670,7 @@ share (below):
     task, no card access) `{"busy","deleting","last":"ok|failed|"}` for the page to wait on. A delete starts only when the worker is idle, so it never
     races a download (FatFs file locking is off).
   - Refusals: 409 `writing` for a folder being written (compared with ASCII case folded, as FAT does; the running
-    run's folder, `OAFE/DARKS` while it stacks, the night's `SHOTS` during a capture, `OAFE/FIRMWARE` and `OAFE/BACKUP`
+    run's folder and its `STACKED` JPEG, `OAFE/DARKS` while it stacks, the night's `SHOTS` during a capture, `OAFE/FIRMWARE` and `OAFE/BACKUP`
     during a controller update, everything during a format; a night stays listable; a guide loop writes nothing;
     `/api/images` refuses by the folder it lists), 503 `nocard`, 400 `path`, 404 `gone`, 403
     `origin` for a delete from another page.

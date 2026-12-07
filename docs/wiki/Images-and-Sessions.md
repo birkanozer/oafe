@@ -33,7 +33,7 @@ Inside a night, newest first, five of each at a time (**More sessions (n)**, **M
 
 | Group | Each line | Buttons |
 | --- | --- | --- |
-| **Sessions** | Local time, the target's common name ("No target" for a session named `NT`), then "M42 · 10 s x4 · 12 frames" ("Auto 50 s x1" for an Auto session). A session that runs now shows **running now** and has no Delete. | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames**, **Delete** |
+| **Sessions** | Local time, the target's common name ("No target" for a session named `NT`), then "M42 · 10 s x4 · 12 frames" ("Auto 50 s x1" for an Auto session). One line is the session's stacked JPEG (`STACKED`) and its folder (`RAWS`) together; a picture from an older card's saved images may have only the JPEG. A session that runs now shows **running now** and has no Delete. | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames** (the ones it has), **Delete** (the JPEG and the folder) |
 | **Shots** | Saved images (the Camera page's camera button): FITS from Frame, JPEG from Live. | **View**, **Download**, **Delete** |
 | **Dark runs** | The frames of one Create dark frames pair. | **session.txt**, **Frames**, **Delete** |
 
@@ -62,11 +62,13 @@ shared by every night ([Dark frames](Camera-and-Imaging#dark-frames)).
 ## The card's folders
 
 ```
+OAFE/NIGHTS/<night>/STACKED/     the stacked JPEGs only: <name>.jpg, one per session
+OAFE/NIGHTS/<night>/RAWS/        one folder per session, named as its JPEG, <target>_<exp>s_x<gain>_n<count>_<UTC
+                                 start>: its frames (<name>_001.fits), <name>.fits and <name>.txt (the session text)
 OAFE/NIGHTS/<night>/SHOTS/       saved images (<UTC time>_M42.fits named after the target, <UTC time>_SHOT
-                                 with no named target) + shots.txt (one line each)
-OAFE/NIGHTS/<night>/SESSIONS/    one folder per session, <target>_<exp>s_x<gain>_n<count>_<UTC start>: its frames
-                                 (<name>_001.fits), <name>.fits, <name>.jpg and <name>.txt (the session text)
-OAFE/NIGHTS/<night>/DARKRUNS/    one folder per dark run (target DARK)
+                                 with no named target) + shots.txt (one line each); moved into STACKED / RAWS at the
+                                 next start
+OAFE/NIGHTS/<night>/DARKRUNS/    one folder per dark run (target DARK), its preview JPEG in it
 OAFE/DARKS/                      master darks
 OAFE/CATALOG/                    the star and object catalogs (Settings > SD card)
 OAFE/BACKUP, OAFE/FIRMWARE       the Drive's settings backups and the Drive firmware the Link downloaded
@@ -79,8 +81,17 @@ phone cannot upload images.
 A card from an older Link is moved into this layout the first time the Link mounts it: `DCIM/OAE_nnnn.jpg` pictures go
 to their night's `SHOTS`, each `OAFE/RAW` session (with its stacks from `OAFE/STACK`) to its night's `SESSIONS` (dark
 sessions to `DARKRUNS`), and the master darks from `OAFE/DARK` to `OAFE/DARKS`. The night comes from the session's
-name or the file's date. Folders are renamed, nothing is deleted, frames keep their old names; the folder check in
-Settings > SD card says how many were moved.
+name or the file's date. Folders are renamed, nothing is deleted; the folder check in Settings > SD card says how many
+were moved.
+
+A card from Link 0.21.0 (a night's `SESSIONS` and `SHOTS`) is moved into `STACKED` and `RAWS` the same way, each time
+the Link mounts it: every session folder gets the new name (`213000_M42_20s_x4_n20` becomes
+`M42_20s_x4_n20_20261205213000`, the full UTC start), its files are renamed with it and its stacked JPEG goes to
+`STACKED`; every saved image becomes `STACKED/<target or NT>_<exposure>_x<gain>_n1_<UTC time>.jpg` (a FITS one goes
+into `RAWS/<that name>/`), the exposure and gain from `shots.txt` for a FITS image, else `NA`. `shots.txt` stays in
+`SHOTS`; an emptied `SESSIONS` or `SHOTS` folder is removed. A taken name gets `-2`. Only renames: if the power goes
+or the card is pulled midway, the next start finishes it. A very full card moves up to 1000 files per start and goes
+on at the next one.
 
 File dates come from the card and are right only when the Link's clock was set: it sets it from the internet once it
 joins a hotspot that has internet. (Folder and file names use the phone's time instead when it sent one.)
@@ -99,14 +110,14 @@ the transfer.
 ## Deleting
 
 Every delete asks first and cannot be undone. A file goes at once; a session or dark run goes a file at a time, with
-its stacks (a session of hundreds of frames takes up to a minute). A dark run's master dark stays (later sessions use
+its stacks, a session's JPEG in `STACKED` too (a session of hundreds of frames takes up to a minute). A dark run's master dark stays (later sessions use
 it; delete it under Master darks). Meanwhile the page says **Deleting…** and the lists wait.
 
 ## While the Link is busy
 
 The Link does one card job at a time (one more may wait): a download, a list or a delete. A third one gets **Link busy**:
 try again in a moment. A folder that is being written cannot be listed, downloaded from or deleted from until it is
-done (**being written now**): the running session's or dark run's folder, `OAFE/DARKS` while it stacks, the night's
+done (**being written now**): the running session's or dark run's folder and its stacked JPEG, `OAFE/DARKS` while it stacks, the night's
 `SHOTS` while an image is saved, `OAFE/FIRMWARE` and `OAFE/BACKUP` during a Drive update, and the whole card during a
 format. A card format waits until a download or delete ends.
 

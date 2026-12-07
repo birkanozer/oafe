@@ -8,7 +8,7 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
 
 - `src/core/` pure C++17, no Arduino includes, host-tested: framer, `ReplyShape`, `Arbiter`, `XnPoller`,
   `WifiPolicy` (+ `JoinCycle`: scan and join rounds, auto-join beside the access point), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
-  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run, shot and master names, the files inside a run folder by its name, `runFile`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it; `SiteRead`, the site longitude read), `SdApi`, `SdCheck` (the card's folder check and repair at mount and the old-card move into the nights tree, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
+  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run, shot and master names, the files inside a run folder by its name, `runFile`, a RAWS run's STACKED JPEG, `stackJpg`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it; `SiteRead`, the site longitude read), `SdApi`, `SdCheck` (the card's folder check and repair at mount, the old-card move into the nights tree and the SESSIONS/SHOTS move into STACKED/RAWS, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
   (Tycho-2 records to `stars.bin` and its `stars.ids` sidecar of Tycho IDs exactly as `make_catalog.py`: fields, proper motion, tiles, order, header; gzip
   header; tile ranges for the assembly), `Stars` (the star chart's cone from `stars.bin` through a read port: mag 11, the 300 brightest, IDs from `stars.ids`, IAU proper names from `StarNames.inc` by position, `/api/stars` query and body), `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
   commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Planes` (ADS-B reader, look angle, `/api/planes` bodies), `PlaneTrack` (the Link's own
@@ -99,10 +99,10 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   then formats the card, checks the session interlocks, a stop, 8 s and 20 s sessions, a capture and the restored
   camera settings, formats again, runs a fixed list of imaging sessions, dumps each stack preview as `SR JPG` hex lines
   and leaves the sessions on the card (`SR DONE`). Add `-DOAFE_SESSIONTEST_NOFORMAT` and it never formats (its `format()`
-  refuses): it lists the nights tree (`/OAFE/DARKS`, each night's `SESSIONS`, `DARKRUNS`, `SHOTS`), streams the live view 60 s, runs the long-exposure ladder
+  refuses): it lists the nights tree (`/OAFE/DARKS`, each night's `STACKED`, `RAWS`, `DARKRUNS`, `SHOTS`), streams the live view 60 s, runs the long-exposure ladder
   (5-50 s, x1 and x4, target `NIGHTTEST`) and lists the card again; with `-DOAFE_SESSIONTEST_DARKCHECK` too, a short
   level check, a dark session and a light one that subtracts it; with `_FILECHECK`, full-size downloads; with `_CLEANUP`, it removes only the
-  bench's own run folders (a name starting `NIGHTTEST_`, or a dark run whose session text says `target=NIGHTTEST`) and its
+  bench's own run folders and STACKED JPEGs (a name starting `NIGHTTEST_`, or a dark run whose session text says `target=NIGHTTEST`) and its
   master dark `OAFE/DARKS/0.5s_x1.fits` with its `.txt`, then checks one colour JPEG. Use these on a card that holds real sessions. `-DOAFE_CARDDUMP` (`src/selftest/CardDump.cpp`) copies the card's
   `/OAFE` and `/DCIM` to the PC read-only: `ls`, then `get <path>` (raw bytes framed by `BEGIN <size>` and
   `END <crc32>`, about 0.75 MB/s). Flash the normal build afterwards. Read it with pyserial (serial-read trap below), e.g. log every line until
@@ -312,13 +312,22 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `DARKS`, `CATALOG`, `FIRMWARE`, `BACKUP`), moves an old card's `DCIM`, `RAW`, `STACK` and `DARK` into the nights tree
   by renames, removes `*.part` and lists unfinished runs before anything else sees the card; a new temp file must end in
   `.part` (removed at the next mount) and a new folder the Link relies on goes into its list. Images live only under
-  `/OAFE/NIGHTS/<night>/` (`SHOTS`, `SESSIONS`, `DARKRUNS`; names from `core/Nights`, UTC) and `/OAFE/DARKS`. It
-  never deletes user data and never formats. A night starts at 10:00 local solar time at the site the Drive stores
+  `/OAFE/NIGHTS/<night>/` (`STACKED/<base>.jpg` the stacked JPEGs only, `RAWS/<base>/` a session's frames, stack FITS
+  and text, the folder named as its JPEG, `DARKRUNS/<base>/` with its JPEG inside, `SHOTS` until shots become
+  sessions; names from `core/Nights`, UTC) and `/OAFE/DARKS`. A run's JPEG path comes only from `nights::stackJpg`
+  (writers, readers, the busy rule, delete). The check then moves each night's `SESSIONS` and `SHOTS` into `STACKED` /
+  `RAWS` (renames only, `kMoveCap` a mount between units; a session folder is renamed to its base inside `SESSIONS`,
+  its files renamed, then moved to `RAWS`, so what is left in `SESSIONS` is the to-do list after a cut; an emptied
+  `SESSIONS`/`SHOTS` goes by rmdir; a RAWS folder whose STACKED JPEG is missing gets its own moved; the test cuts after
+  every single change). A new step in it keeps that property: one rename per state change, the state readable from the
+  card alone. It never deletes user data and never formats. A night starts at 10:00 local solar time at the site the Drive stores
   (`nights::nightOf`, `cfg::kNightSwitchBeforeNoonH`; noon UTC while no site is set since the Drive's boot), decided once at a session's start
   (`SessionStart::site`, filled by `session::start`), so every new name that a night holds carries its full UTC time (a
-  shot's too); only the old-card move still makes HHMMSS heads, and it files them noon to noon UTC, which is how
-  `runDate` and `orderKey` read them. A run folder is `<target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>` (`NT`
-  with no target, `auto<exp>s` for Auto, `DARK` for a dark run, `S<nnnn>` instead of the time with no clock), its files
+  shot's too); only the old-card move still makes HHMMSS heads (filed noon to noon UTC, which is how `runDate` and
+  `orderKey` read them), and the STACKED / RAWS move turns them into full UTC names (`nights::legacyStart`). A run
+  folder is `<target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>` (`NT`
+  with no target, `auto<exp>s` for Auto, `DARK` for a dark run, `S<nnnn>` instead of the time with no clock, `NA` for an
+  old shot's unknown exposure or gain), its files
   `<name>_001.fits` (999 at most), `<name>.fits`, `<name>.jpg`, `<name>.txt`: only through `nights::runFile` (writers and
   readers), which gives an old-form folder (`<HHMMSS|Snnnn>[_<target>]_...`) its old names (`0001.fits`, `stack.*`,
   `session.txt`). Every parser takes both forms by the end of the name (`nights::parseLeaf`, tail first), `SdCheck`'s
