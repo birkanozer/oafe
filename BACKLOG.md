@@ -112,6 +112,12 @@ file. Slices and their order: `docs/architecture.md` §8.
     join, Own WiFi; today only `wifi join <saved>`). Drive <-> Link parity: the LCD reads and sets it over `:XN`.
   - Faster downloads over WiFi: 89 KB/s on the Link's own access point (24 KB/s on home WiFi) while the radio can do
     far more; profile the file worker (SD read size, send chunks, lwIP send buffer, camera off during a download).
+  - USB drive mode (asked 2026-12-07): the native USB port shows the SD card to a PC as a thumb drive (TinyUSB MSC,
+    with a CDC console beside it). The Link unmounts the card while the PC has it (no session, stack or download
+    then) and remounts it at eject. USB full speed: ~1 MB/s at best. Flashing then goes through the board's other
+    (CH340/UART) port, or a reset into the ROM loader.
+  - HTTPS for a PWA (asked 2026-12-07): see the answer in the chat; the issue is phones distrusting a self-signed
+    certificate, not speed. Decide whether a PWA is worth it.
   - Card dump (`OAFE_CARDDUMP`) hung once after ~200 MB (no reply until a hard reset); the bench script resets and
     resumes. Find the stall (USB Serial/JTAG write or the SD job).
 - **Images page.** Self-test coverage of `/api/files`.
