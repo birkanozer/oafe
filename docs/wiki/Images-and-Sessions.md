@@ -22,8 +22,8 @@ Nights come newest first, three at a time (**Older nights** loads the next three
 starts at 10:00 local solar time (2 hours before the sun is highest at the site set on the Drive) and is named by the
 local date of that evening, so the small hours after midnight, and a test or a daylight target such as Venus that
 afternoon, stay with their evening ("Tonight · 2026-12-05" for the current one). Solar time follows the longitude, not
-the time zone or daylight saving, so it can differ from the clock by an hour or more. With no site known (no Drive) a night
-runs from noon to noon UTC. A session stays in the night it started in; folders already on the card never move. **No date** holds what was saved without a clock (no phone time and no
+the time zone or daylight saving, so it can differ from the clock by an hour or more. Until the site is set or confirmed on the Drive since
+it started (phone or LCD), a night runs from noon to noon UTC. A session stays in the night it started in; folders already on the card never move. **No date** holds what was saved without a clock (no phone time and no
 internet time on the Link); it is always on top. Each night's line counts its sessions, shots and dark runs.
 
 Inside a night, newest first, five of each at a time (**More sessions (n)**, **More shots (n)**, **More dark runs

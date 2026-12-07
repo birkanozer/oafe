@@ -249,7 +249,7 @@ gains instead (0 and 0 = automatic).
 
 All of these can be viewed, downloaded and deleted on the Images page: [Images and Sessions](Images-and-Sessions).
 Every name is in UTC; a night starts at 10:00 local solar time at the Drive's site and is named by the local date of
-the evening (noon to noon UTC with no site), so a session after midnight stays in its evening's folder. A session's folder is named `<target>_<exposure>s_x<gain>_n<count>_<start>`: `x` is always the
+the evening (noon to noon UTC until a site is set on the Drive), so a session after midnight stays in its evening's folder. A session's folder is named `<target>_<exposure>s_x<gain>_n<count>_<start>`: `x` is always the
 gain, `n` the frame count, the start the full UTC time `yyyymmddhhmmss`. With no target the target part is `NT` (so a
 target cannot be called NT); an **Auto** session writes `auto` before its exposure (`UMA_auto50s_x1_n20_...`: the one
 the metering chose). Without a clock (no phone time and no internet time on the Link) the folder is `NODATE` and the

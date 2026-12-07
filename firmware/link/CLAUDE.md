@@ -229,8 +229,9 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   for the LCD's Focus sizes: at boot, on a Focus card change and once the Drive answers after a lost `:XU#`; fire and forget, only to a Drive
   whose `:XU#` has the lock field, as `:XNZ#`) and the SNTP clock set (`:GG#`, `:SC`, `:SL`; `core/ClockSync`, once per Drive boot: the Link's own, or a Drive reset with the Link up seen as `:XU` date and time unset after set (`observeXu`, which also forgets the old boot's client clock commands); never over a clock
   a client or the LCD set, nor under a Sync; not while the mount tracks or moves), and `:Gg#` (`core/ClockSync SiteRead`,
-  `Poll::Site`: the site longitude for the night rule, once an `:XU#` is answered, again after a client's `:Sg` and when
-  the Drive answers after a lost `:XU#`; published through `net/NetView`). A plane track or a polar run ending for its own reason
+  `Poll::Site`: the site longitude for the night rule, trusted only while `:XU#` field 16 says a site is set since the
+  Drive's boot; read when that flag comes on, after a client's `:Sg`, when the Drive answers after a lost `:XU#` and every
+  `cfg::kSiteRecheckMs` while the Link is idle (an LCD edit); published through `net/NetView`). A plane track or a polar run ending for its own reason
   writes `:Q#` at once from the loop (`planes::takeStop`, `solve::takeStop`; it also halts the focus, as every `:Q#`):
   a STOP never waits for the idle gate.
 - **The loop never waits for the guider's mutex** (`hw/Guide`: the guide task holding it can be preempted by the camera
@@ -292,7 +293,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `.part` (removed at the next mount) and a new folder the Link relies on goes into its list. Images live only under
   `/OAFE/NIGHTS/<night>/` (`SHOTS`, `SESSIONS`, `DARKRUNS`; names from `core/Nights`, UTC) and `/OAFE/DARKS`. It
   never deletes user data and never formats. A night starts at 10:00 local solar time at the site the Drive stores
-  (`nights::nightOf`, `cfg::kNightSwitchBeforeNoonH`; noon UTC with no site), decided once at a session's start
+  (`nights::nightOf`, `cfg::kNightSwitchBeforeNoonH`; noon UTC while no site is set since the Drive's boot), decided once at a session's start
   (`SessionStart::site`, filled by `session::start`), so every new name that a night holds carries its full UTC time (a
   shot's too); only the old-card move still makes HHMMSS heads, and it files them noon to noon UTC, which is how
   `runDate` and `orderKey` read them. A run folder is `<target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>` (`NT`

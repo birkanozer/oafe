@@ -22,9 +22,10 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
   SESSIONS) is unchanged for now.
 - **A night starts at 10:00 local solar time.** A night folder used to start at noon UTC, which split an observing
   night in the evening east of about UTC+6. It now starts 2 hours before local solar noon at the site the Drive
-  stores (the Link reads its longitude at boot and after the phone sets the site), and it is named by the local date
-  of the evening; with no Drive answer it stays noon UTC. A session's night is decided at its start. Every name inside
-  stays UTC, and a shot's name now carries the full UTC time (`20261205213012_M42.fits`). The session text adds
+  stores, and it is named by the local date of the evening. The Link trusts that longitude only once the site is set
+  or confirmed on the Drive since its start (phone or LCD; until then a night stays noon UTC), reads it then and after
+  the phone sets the site, and again every 5 minutes while idle (an LCD edit). A session's night is decided at its
+  start. Every name inside stays UTC, and a shot's name now carries the full UTC time (`20261205213012_M42.fits`). The session text adds
   `night_noon_utc` (the night's solar noon in UTC) and `site_lon` (degrees east). Folders already on the card stay
   where they are; an old card moved into the nights tree still files by noon UTC.
 

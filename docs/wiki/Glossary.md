@@ -41,7 +41,7 @@
 | **Magnitude** | Star brightness: smaller is brighter (Vega 0, the faintest naked-eye stars about 6). |
 | **Meridian** | The north-south line through the point straight overhead. Objects are highest there. |
 | **Min alt** | The minimum altitude: GoTos below it are refused. |
-| **Night (folder)** | The card's folder for one observing night, named by the evening's local date and starting at 10:00 local solar time at the Drive's site (noon to noon UTC with no site); `NODATE` without a clock. |
+| **Night (folder)** | The card's folder for one observing night, named by the evening's local date and starting at 10:00 local solar time at the Drive's site (noon to noon UTC until a site is set on the Drive); `NODATE` without a clock. |
 | **Nudge** | A 5″ move of RA or DEC from the Framing card, for fine composition. |
 | **OAE** | OpenAstroExplorer, the mount by OpenAstroTech that OAFE drives. |
 | **OAFE** | OpenAstroFirmware Extended: this project. |
