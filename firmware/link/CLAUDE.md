@@ -231,7 +231,8 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   a client or the LCD set, nor under a Sync; not while the mount tracks or moves), and `:Gg#` (`core/ClockSync SiteRead`,
   `Poll::Site`: the site longitude for the night rule, trusted only while `:XU#` field 16 says a site is set since the
   Drive's boot; read when that flag comes on, after a client's `:Sg`, when the Drive answers after a lost `:XU#` and every
-  `cfg::kSiteRecheckMs` while the Link is idle (an LCD edit); published through `net/NetView`). A plane track or a polar run ending for its own reason
+  `cfg::kSiteRecheckMs` (an LCD edit), each read only while the Link is idle; published through `net/NetView`; a dark
+  batch keeps its first pair's site and night, `SessionStart::nightUtc`). A plane track or a polar run ending for its own reason
   writes `:Q#` at once from the loop (`planes::takeStop`, `solve::takeStop`; it also halts the focus, as every `:Q#`):
   a STOP never waits for the idle gate.
 - **The loop never waits for the guider's mutex** (`hw/Guide`: the guide task holding it can be preempted by the camera
