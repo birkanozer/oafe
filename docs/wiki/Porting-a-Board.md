@@ -130,7 +130,8 @@ the evidence for the status moves in [Supported Boards](Supported-Boards#how-a-b
    whether the new board needs it).
 4. **Build**: `../../.venv/Scripts/pio.exe run -e <env>` and the native tests (`pio test -e native`).
 5. **Bench**: flash over USB (link cable unplugged), the access point `OAFE-Link` appears, the page loads, live view
-   streams, a capture lands on the card, the focus motor turns both ways, the controller link answers.
+   streams, a single shot (the camera button) lands on the card, the focus motor turns both ways, the controller link
+   answers.
 6. **Docs**: [Supported Boards](Supported-Boards), the README table, `CHANGELOG.md`.
 
 ## Worked example: the MKS Robin E3 v1.1

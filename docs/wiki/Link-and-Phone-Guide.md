@@ -196,7 +196,7 @@ move).
 ![Camera](images/web-04-camera-00.png)
 
 From the top: the **Optics** dropdown, the target line, the picture (**Frame** or **Live**; at the finder **Guide
-view** or Live) with its overlays, the cog for the view settings and the camera button (**Save image**), then the
+view** or Live) with its overlays, the cog for the view settings and the camera button (**Single shot**: a session of one frame), then the
 **Framing** card (Centre on target, RA/DEC nudges, Keep centred), the **Imaging session** card (Frame preset or Auto,
 Shots, Start session, Advanced), **Last stack** and **Guiding** (automatic, no Start; the opt-in polar correction from
 the guide drift). With no camera one card says what still works, with Retry. Plate solving and polar alignment are on
@@ -206,7 +206,7 @@ the guide drift). With no camera one card says what still works, with Retry. Pla
 
 ![Images](images/web-05-images-00.png)
 
-Every saved image by night: sessions (stack, frames, session.txt), shots, dark runs and the master darks, paged, with
+Every saved image by night: sessions (stack, frames, session.txt; single shots too), dark runs and the master darks, paged, with
 downloads and Delete: [Images and Sessions](Images-and-Sessions).
 
 ## Settings > Setup

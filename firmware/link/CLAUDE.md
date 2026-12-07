@@ -8,7 +8,7 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
 
 - `src/core/` pure C++17, no Arduino includes, host-tested: framer, `ReplyShape`, `Arbiter`, `XnPoller`,
   `WifiPolicy` (+ `JoinCycle`: scan and join rounds, auto-join beside the access point), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
-  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run, shot and master names, the files inside a run folder by its name, `runFile`, a RAWS run's STACKED JPEG, `stackJpg`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it; `SiteRead`, the site longitude read), `SdApi`, `SdCheck` (the card's folder check at mount: the layout scan and its marker, the folder repair, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
+  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run and master names, the files inside a run folder by its name, `runFile`, a RAWS run's STACKED JPEG, `stackJpg`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it; `SiteRead`, the site longitude read), `SdApi`, `SdCheck` (the card's folder check at mount: the layout scan and its marker, the folder repair, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
   (Tycho-2 records to `stars.bin` and its `stars.ids` sidecar of Tycho IDs exactly as `make_catalog.py`: fields, proper motion, tiles, order, header; gzip
   header; tile ranges for the assembly), `Stars` (the star chart's cone from `stars.bin` through a read port: mag 11, the 300 brightest, IDs from `stars.ids`, IAU proper names from `StarNames.inc` by position, `/api/stars` query and body), `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
   commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Planes` (ADS-B reader, look angle, `/api/planes` bodies), `PlaneTrack` (the Link's own
@@ -35,12 +35,12 @@ in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 proj
   `GET /api/cam/file`, `GET`/`POST /api/files`, `GET /api/images`, `GET /api/objects`, `GET /api/stars`: downloads, folder pages, the nights listing, deletes, the object search, the star cone, off the httpd task).
 - `src/hw/` `Mem` (`core/MemBudget` on the board: heap_caps as `BufSet`'s port, `mem::view()`, `mem::log()`'s `heap <step>:` lines, `mem::refusal()`, the RAW DMA reserve), `RobinUart` (owned by `RobinUpdate` during a controller update), `RobinUpdate` (controller updates through
   the OAFE loader in their own task: GitHub download, uploads to `/OAFE/FIRMWARE`, settings backup, `:XNB#`, the loader
-  session; Update all (both parts, the Drive first, `core/RobinFw` `allPlan`); `GET/POST /api/robin/update`), `Sd` (microSD task: probe, mount, the folder check at every mount, format, capture files, jobs
+  session; Update all (both parts, the Drive first, `core/RobinFw` `allPlan`); `GET/POST /api/robin/update`), `Sd` (microSD task: probe, mount, the folder check at every mount, format, jobs
   for sessions, `net/Files`' one posted read (`sd::post`/`posted`: a download's next block while it sends); `GET /api/sd`, `POST /api/sd/format`), `Catalog` (the star catalog: piece uploads in the httpd task, the
   Tycho-2 build in its own task (download, ROM tinfl gunzip, parse, temp files, assembly), the swap through `sd::job`; the object catalog `objects.bin`: its OpenNGC build in the same task slot, its uploads, `queryObjects` for `net/Files`;
   `/api/catalog`, `/api/catalog/upload`), `Session` (imaging sessions: RAW exposures in the camera task, FITS to the card, the stack
   task; `/api/cam/session`, `/api/cam/stack`; its files go out through `net/Files`),
-  `Cam` (camera task: esp32-camera init, settings, MJPEG live view server on :81, captures; `/api/cam`), `Focus`
+  `Cam` (camera task: esp32-camera init, settings, MJPEG live view server on :81; `/api/cam`), `Focus`
   (focus motor: esp_timer steps, NVS position task, `GET/POST /api/focus`), `Autofocus` (its own task: sweep, frames from
   `cam::grabJpeg`, ROM JPEG decode of the centre crop, `GET/POST /api/focus/auto`), `Guide` (autoguider task: frames
   from the session or its guide loop, automatic guiding, one calibration per position and the settings in NVS,
@@ -87,7 +87,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 - **Self-test** (`src/selftest/`, compiled only with `-DOAFE_SELFTEST`; empty otherwise): from `firmware/link/`,
   `PLATFORMIO_BUILD_FLAGS=-DOAFE_SELFTEST pio run -e esp32s3cam -t upload --upload-port COMx`. About 8 s after boot its
   task drives the running Link over loopback (every HTTP route, POST refusals, `/ws` handshakes and keepalive, live
-  view :81, captures, SD file I/O and a **format of the card**, focus over HTTP/LX200, the arbiter with no Drive,
+  view :81 (`POST /api/cam/capture` gone), SD file I/O and a **format of the card**, focus over HTTP/LX200, the arbiter with no Drive,
   autofocus, its STOPs, one HTTPS session to api.github.com with the camera up when a hotspot is joined, else a skip note)
   and prints `ST PASS|FAIL <name> <detail>`; `ST HEALTH` (internal heap, PSRAM, stack marks) every
   5 s, then `ST SUMMARY` every 5 s and the whole table every 30 s, `ST DONE` after a 2-minute leak watch (~6 min in all).
@@ -96,10 +96,10 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   Needs the access point up (Own WiFi On, which the Link assumes with no Drive to answer `:XNG#`) and no Drive (`:GVP#` must time out). It moves the focus motor
   and leaves its counter where it found it. `-DOAFE_SESSIONTEST` (`src/selftest/SessionRun.cpp`, add
   `-DOAFE_SESSIONTEST_QUICK` for one short run) waits for a `go` line on the serial port (a reboot never reformats),
-  then formats the card, checks the session interlocks, a stop, 8 s and 20 s sessions, a capture and the restored
-  camera settings, formats again, runs a fixed list of imaging sessions, dumps each stack preview as `SR JPG` hex lines
+  then formats the card, checks the session interlocks, a stop, 8 s and 20 s sessions (the 20 s one a single frame) and the
+  restored camera settings, formats again, runs a fixed list of imaging sessions, dumps each stack preview as `SR JPG` hex lines
   and leaves the sessions on the card (`SR DONE`). Add `-DOAFE_SESSIONTEST_NOFORMAT` and it never formats (its `format()`
-  refuses): it lists the nights tree (`/OAFE/DARKS`, each night's `STACKED`, `RAWS`, `DARKRUNS`, `SHOTS`), streams the live view 60 s, runs the long-exposure ladder
+  refuses): it lists the nights tree (`/OAFE/DARKS`, each night's `STACKED`, `RAWS`, `DARKRUNS`), streams the live view 60 s, runs the long-exposure ladder
   (5-50 s, x1 and x4, target `NIGHTTEST`) and lists the card again; with `-DOAFE_SESSIONTEST_DARKCHECK` too, a short
   level check, a dark session and a light one that subtracts it; with `_FILECHECK`, full-size downloads; with `_CLEANUP`, it removes only the
   bench's own run folders and STACKED JPEGs (a name starting `NIGHTTEST_`, or a dark run whose session text says `target=NIGHTTEST`) and its
@@ -191,22 +191,21 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   check of free internal RAM before an HTTPS session counts `mem::reserved()`. A take-back often fails right after an
   HTTPS session (the closed connection's TCP state sits in the hole for a while): the loop retries it every
   `kMemReserveRetryMs` (`mem::reserveRetry`, "heap reserve taken again").
-- **Photos at the sensor's best.** Every photo the Link keeps (session frames, captures, test frames left on the
-  card) uses the sensor's largest frame and the most bits the board carries, by default in the code, never a setting:
+- **Photos at the sensor's best.** Every photo the Link keeps (session frames and stacks, single shots included: a
+  single shot is a session of one frame; test frames left on the card) uses the sensor's largest frame and the most bits the board carries, by default in the code, never a setting:
   the frame size and quality in `/api/cam` are the live view's only. OV5640 here: the driver's 2560x1920 (2556 stored
-  in RAW, 3 invalid columns), 8-bit RAW (the DVP wires D9..D2; a packed RAW10 mode was not tested), JPEG captures from
-  quality 4 and coarser only on overflow. A limit that keeps a photo below the sensor's 2592x1944 / 10 bits is reported, never silent
+  in RAW, 3 invalid columns), 8-bit RAW (the DVP wires D9..D2; a packed RAW10 mode was not tested). A limit that keeps a photo below the sensor's 2592x1944 / 10 bits is reported, never silent
   (`docs/architecture.md` "Photo rule").
 - **Imaging sessions own the camera and the card while they run.** `hw/Session` runs the exposures inside the camera
   task (deinit, RAW re-init, back to the live view setup), writes through `sd::job` (the SD task runs it) and stacks in
-  its own task; captures, autofocus, camera settings, live view, format and updates are refused or wait
+  its own task; autofocus, camera settings, live view, format and updates are refused or wait
   (`session::busy()`); a new stop path for imaging goes through `POST /api/cam/session {"stop":true}`. A mount STOP
   does not end a session (only Cancel, an error or the guider's polar-nudge halt, `session::stop(..., "nudge")`). The 4.9 MB RAW frame buffer needs one free PSRAM block: keep
   long-lived PSRAM allocations small. The Frame loop (`hw/Frame`) is the guide loop's job with `frame`, so it owns the
-  camera the same way: a session, solve, autofocus, capture, dark run or calibration refuses its start, a Live request
+  camera the same way: a session (a single shot too), solve, autofocus, dark run or calibration refuses its start, a Live request
   ends it, a STOP does not; its PSRAM (two previews, ~430 KB over the guide loop) is freed when it ends.
 - **A plate solve holds the camera for its exposure.** `hw/Solve` asks the camera task for one RAW frame
-  (`session::snapStars`, live view restored on every path); sessions, autofocus and captures are refused while it
+  (`session::snapStars`, live view restored on every path); sessions and autofocus are refused while it
   runs and it is refused while they run (a `"source":"session"` solve only reads the session's last stars). Its LX200
   commands go one at a time through `solve::nextCommand` in the loop (replies by `Poll::Solve`, a reply cap ends in
   `solve::noReply`); a new one needs its `ReplyShape` row. Every STOP (`Arbiter::stops` changes) ends a solve or polar
@@ -223,7 +222,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   Sync. The automatic Centre after a GoTo (Slewing -> Tracking in `:XU#`) runs with no lease and never for the Link's own
   GoTos (a Centre round, a plane track).
 - **Camera task owns the sensor.** Only `hw/Cam`'s task calls `esp_camera_*` and `sensor_t` functions; handlers
-  leave requests for it. Captures go to the card through the SD task (`sd::reserveCapture` / `submitCapture`);
+  leave requests for it. There is no capture path: a single shot is a session of one frame (camera button, count 1);
   autofocus gets its frames only through `cam::grabJpeg` (a PSRAM copy the camera task hands over).
 - **WebSocket control frames are ours.** `/ws` is registered with `handle_ws_control_frames`: the server no longer answers
   PING/CLOSE, `net/Ws` does, and any frame (pong included) stamps the slot. The loop pings every `kWsPingMs` and kicks
@@ -274,7 +273,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   something interrupts it (never a sensor re-init per tick). Pulses go only after an `:XU#` answer says Tracking, as
   the Link's own commands between client commands; the guide loop is a session job (`session::startLoop`), so the camera
   interlocks hold for it, but the finder's automatic loop never blocks the user's other work: a live view request claims
-  the camera (`cam::liveHeld`), and a solve (Align, polar), capture, autofocus or update preempts it (`guide::autoLoop`:
+  the camera (`cam::liveHeld`), and a solve (Align, polar), autofocus or update preempts it (`guide::autoLoop`:
   their refusals and the update gates leave it out, the guide task pauses it `busy`, then settles). A new camera job
   that the user starts must do the same.
   One calibration per camera position (eyepiece, finder: the active optics preset's), rescaled at use within a position
@@ -310,12 +309,12 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   bytes outside printable ASCII never pass the framer or the arbiter.
 - **The card's tree is the SD check's, and the Link writes only to a card that is its own.** At every mount
   `core/SdCheck` runs before anything else sees the card. A card without the marker `/OAFE/LAYOUT` is scanned: only
-  what the Link makes may be under `/OAFE` (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/,
-  SHOTS/*.jpg|*.fits|shots.txt}`, `DARKS/*.fits|*.txt`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `boot-check.txt`,
+  what the Link makes may be under `/OAFE` (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/}`,
+  `DARKS/*.fits|*.txt`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `boot-check.txt`,
   `*.part`; files outside `/OAFE` are never looked at). Anything else, or a folder it cannot read, makes the layout
   unknown: nothing is written, not even the folders or `boot-check.txt`; `sd::writable()` stays false
   (`sd::layoutUnknown()`) while `sd::mounted()` stays true, so reads go on (solves, catalogs, lists, downloads, backups,
-  the Drive image) and every writer (sessions, re-stack, captures, darks, catalog builds and uploads, Drive update
+  the Drive image) and every writer (sessions, re-stack, darks, catalog builds and uploads, Drive update
   downloads and backups, deletes) asks `sd::writable()` and refuses with `"layout"` (`sd::cardError()` /
   `cardErrorJson()`; a new writer does the same, a new reader asks `mounted()` and says `"nocard"`). The phone offers
   Format or Use anyway (`POST /api/sd/layout`: `sdcheck::check(..., true)` writes the marker first, then checks the
@@ -327,12 +326,13 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `DARKS`, `CATALOG`, `FIRMWARE`, `BACKUP`), removes `*.part` in `CATALOG`, `DARKS`, `FIRMWARE`, `BACKUP` (never in `/OAFE` itself), finishes or undoes the catalog swap and lists
   unfinished runs; a new temp file must end in `.part`. Images live only under `/OAFE/NIGHTS/<night>/`
   (`STACKED/<base>.jpg` the stacked JPEGs only, `RAWS/<base>/` a session's frames, stack FITS and text, the folder
-  named as its JPEG, `DARKRUNS/<base>/` with its JPEG inside, `SHOTS` until shots become sessions; names from
+  named as its JPEG, `DARKRUNS/<base>/` with its JPEG inside; a single shot is a session `..._n1_<ts>`, no SHOTS folder (one on a card
+  is a stranger for the layout check); names from
   `core/Nights`, UTC) and `/OAFE/DARKS`. A run's JPEG path comes only from `nights::stackJpg` (writers, readers, the
   busy rule, delete). It never deletes user data and never formats on its own. A night starts at 10:00 local solar
   time at the site the Drive stores (`nights::nightOf`, `cfg::kNightSwitchBeforeNoonH`; noon UTC while no site is set
   since the Drive's boot), decided once at a session's start (`SessionStart::site`, filled by `session::start`), so
-  every new name that a night holds carries its full UTC time (a shot's too); old names with HHMMSS heads were filed
+  every new name that a night holds carries its full UTC time; old names with HHMMSS heads were filed
   noon to noon UTC, which is how `runDate` and `orderKey` read them. A run folder is
   `<target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>` (`NT` with no target, `auto<exp>s` for Auto, `DARK` for a dark
   run, `S<nnnn>` instead of the time with no clock), its files `<name>_001.fits` (999 at most), `<name>.fits`,

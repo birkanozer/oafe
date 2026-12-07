@@ -22,8 +22,14 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
 - **Each night holds STACKED and RAWS.** A session's stacked JPEG goes to `NIGHTS/<night>/STACKED/<name>.jpg` and its
   frames, stack FITS and text to `NIGHTS/<night>/RAWS/<name>/` (the folder named as its JPEG); a dark run stays in
   `DARKRUNS`, its JPEG in its folder. The Images page shows a session as one item (JPEG and folder together; either may
-  be missing; session.txt only when it is there), and Delete takes both. New shots still go to `SHOTS` until they
-  become one-frame sessions.
+  be missing; session.txt only when it is there), and Delete takes both.
+- **A single shot is a session of one frame.** The Camera page's camera button (was Save image) starts a light session
+  of one frame with the Imaging session card's choice (Frame preset, Auto or Advanced, and the target), with everything
+  a session does: the settle, guiding, its stack FITS and colour JPEG, the session text. It shows on the session card
+  and in Images like any session, named `..._n1_<time>` (`M42_20s_x2_n1_20261205213012`). Eyepiece only, like the
+  session card. Gone: the Live JPEG capture (`POST /api/cam/capture`), the Frame view's single FITS save, the `SHOTS`
+  folder with its `shots.txt` and the Images page's Shots group; a `SHOTS` folder on a card from an older Link counts
+  as another tool's files (Format or Use anyway).
 - **No more moving old cards: Format or Use anyway.** The Link no longer renames anything at mount (the moves of
   `DCIM/OAE_nnnn.jpg`, `OAFE/RAW`, `STACK`, `DARK` and of `/OAE` to `/OAFE` are gone). A card with anything under
   `OAFE` the Link does not make (an older layout such as a night's `SESSIONS`, or another tool's files) gets an offer on
@@ -37,7 +43,7 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
   stores, and it is named by the local date of the evening. The Link trusts that longitude only once the site is set
   or confirmed on the Drive since its start (phone or LCD; until then a night stays noon UTC), reads it then and after
   the phone sets the site, and again every 5 minutes while idle (an LCD edit). A session's night is decided at its
-  start. Every name inside stays UTC, and a shot's name now carries the full UTC time (`20261205213012_M42.fits`). The session text adds
+  start. Every name inside stays UTC. The session text adds
   `night_noon_utc` (the night's solar noon in UTC) and `site_lon` (degrees east). Folders already on the card stay
   where they are.
 
