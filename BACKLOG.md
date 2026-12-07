@@ -329,6 +329,9 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Bugs
 
+- Night rule's site read (night-tools task 3, low): the 5-minute `:Gg#` recheck for an LCD longitude edit never fires
+  while guiding runs (the guide loop keeps the Link from idle); an LCD site set between two `:XU#` polls right after a
+  Drive reboot shows no flag change to the Link and waits for that recheck.
 - Parked from the round v0.20 reviews (one line each, none blocks the beta):
   - B2: the `(home)` tag does not fit "Track here" in fr/es/tr; SET SITE confirms the default 45N/100E on a never-stored
     board in two clicks; a screen saver ended by motion (not input) returns to the covered screen.

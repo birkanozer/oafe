@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Nights.hpp"
+
 // The pure half of the camera's imaging sessions (hw/Session): the POST /api/cam/session body, session ids and
 // folders, the OV5640 RAW timing for an exposure and the GET body (the file routes' path check: core/Files).
 namespace bridge
@@ -33,6 +35,10 @@ struct SessionStart
     char time[17];       // phone UTC "YYYYMMDDTHHMMSSZ", "" = none
     bool dark;           // a dark session (cap on): its stack is the master dark for this exposure and gain
     SessionMode mode = SessionMode::Custom;
+    nights::Site site{};  // the site longitude at the start (hw/Session): the night, decided once (never from the body)
+    // A dark batch's: the UTC moment its night comes from (its first pair), with `site` as the batch took it, so the
+    // batch never splits across two nights; 0 = the night of `time` at the site hw/Session reads at the start.
+    uint32_t nightUtc = 0;
 };
 
 enum class SessionPost
@@ -60,7 +66,8 @@ bool sessionExpText(double exp, char *out, size_t cap);
 // exists before the lock). The files inside are core/Nights runFile. False when it does not fit `cap` or seq/time is
 // invalid.
 bool sessionId(const SessionStart &s, uint32_t seq, char *out, size_t cap);
-// Its folder on the card: "OAFE/NIGHTS/<night>/SESSIONS/<id>" (a dark session: DARKRUNS), night noon to noon UTC.
+// Its folder on the card: "OAFE/NIGHTS/<night>/SESSIONS/<id>" (a dark session: DARKRUNS), the night of `time` at
+// `site` (core/Nights nightOf: from 10:00 local solar time, noon UTC with no site).
 bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap);
 
 // The seq of a run folder's name "..._S0007" (new form) or "S0007_..." (old form, shots too): 1..kSessionSeqMax, 0 for
@@ -92,7 +99,9 @@ bool sessionAutoLock(SessionStart &s, double probeExp, int median);
 
 // session.txt starts with what is known at the start as key=value lines (the rest of the file is the run's log, end
 // keys appended): mode (custom|preset|auto), type light|dark, target, exposure as asked (Auto: the locked one) and as
-// set, for Auto probe_exposure, probe_median and exposure_locked, gain, count, start_utc, mount_ra/mount_dec (the Link's last :GR#/:GD#, '#' left out), optics (opticsText
+// set, for Auto probe_exposure, probe_median and exposure_locked, gain, count, start_utc, night_noon_utc (the UTC
+// time of the night's local solar noon, noon UTC with no site; none for NODATE), site_lon (degrees east, the
+// longitude the night came from; none without one), mount_ra/mount_dec (the Link's last :GR#/:GD#, '#' left out), optics (opticsText
 // without its "optics: " and newline), link (version). A null field leaves its line out. A re-stack appends another end
 // block (restack=<UTC> first): a reader takes the last value of a key.
 struct SessionLog

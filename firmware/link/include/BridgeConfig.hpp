@@ -396,6 +396,12 @@ constexpr uint32_t kXuStaleMs   = 15000;  // a moving state with no reply since 
 constexpr const char *kNtpServer1 = "pool.ntp.org";     // SNTP once the station has an address (a hotspot with internet)
 constexpr const char *kNtpServer2 = "time.google.com";
 constexpr uint32_t kClockRetryMs  = 30000;              // an unanswered or refused clock command is sent again after this
+// ---- The card's nights (core/Nights nightOf) ----
+// A night folder starts this many hours before local solar noon (10:00 solar time, from the site longitude the Link reads
+// with :Gg#, again kClockRetryMs after a lost reply), so morning and afternoon tests stay with the evening they lead into.
+constexpr int kNightSwitchBeforeNoonH = 2;
+// The longitude is read again this often while the Link is idle (an LCD edit shows nowhere in :XU#).
+constexpr uint32_t kSiteRecheckMs = 300000;
 
 // ---- Main loop ----
 // Sleep per loop pass so the idle loop yields the CPU. A whole pass must stay under 5 ms: a STOP from a client reaches

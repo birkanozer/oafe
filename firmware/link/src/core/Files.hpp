@@ -170,7 +170,7 @@ struct NightsPage
 //   "shots":{"total":3,"items":[SHOT,...]},"darkruns":{"total":1,"items":[RUN,...]}},...]}
 // RUN  {"name":"M42_20s_x2_n20_20261205213000","date":"20261205-213000","target":"M42","exp":20,["auto":true,]"gain":2,"count":20,
 //       "stack":true,"fits":true,"running":false}   (the folder is OAFE/NIGHTS/<night>/<GROUP>/<name>; its frames: list it)
-// SHOT {"name":"213012_M42.jpg","date":"20261205-213012","size":123,"time":1796506212}
+// SHOT {"name":"20261205213012_M42.jpg","date":"20261205-213012","size":123,"time":1796506212}
 // DARK {"name":"20s_x2.fits","size":123,"time":1796506212}                     (OAFE/DARKS/<name>; .txt beside it)
 // date: the UTC start ("" for NODATE or a name that is not ours), exp/gain/count 0 when the name is not ours.
 constexpr size_t kImagesOutMax = 40 * 1024;

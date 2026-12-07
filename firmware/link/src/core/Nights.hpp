@@ -14,8 +14,10 @@
 // the frame count. Frames are numbered 001..999 (kSessionCountMax).
 // The names before v0.21.1 are still read: "<HHMMSS|S nnnn>[_<TARGET>]_<exp>s_x<gain>_n<count>" with frames 0001.fits,
 // stack.jpg, stack.fits and session.txt in it (a folder keeps the form it was made in: runFile).
-// Every time in a name is UTC. A night is the evening's UTC date, noon to noon UTC (a start at 03:10 UTC goes to the
-// date before; 12:00:00 starts a new night); the old <head> is the start's HHMMSS.
+// Every time in a name is UTC. A night is the local date of the evening: it starts at 10:00 local solar time
+// (cfg::kNightSwitchBeforeNoonH before the site's solar noon, from the longitude the Drive stores: nightOf); with no
+// site known, noon UTC. The old <head> is the start's HHMMSS: those names were all filed noon to noon UTC (the old
+// card move still is), which is how runDate and orderKey read them; every new name carries its full UTC time.
 namespace bridge::nights
 {
 constexpr uint32_t kClockFrom = 1577836800;  // 2020-01-01T00:00:00Z: any earlier time is a clock that was never set
@@ -43,15 +45,30 @@ uint32_t phoneUtc(const char *compact);
 bool compactOf(uint32_t utc, char *out, size_t cap);
 bool isoOf(uint32_t utc, char *out, size_t cap);
 
+// The site's longitude as the Link last read it from the Drive (`:Gg#`), degrees east; not known: the noon UTC rule.
+struct Site
+{
+    double lonEast = 0;
+    bool known     = false;
+};
+// The Drive's `:Gg#` reply "sDDD*MM#" (OAT: east negative on the wire, as `:Sg`; "+000*00#" at Greenwich; the sign may
+// be missing, meaning west) in degrees east, -180 < lon <= 180 (a west count past 180 wraps). False for anything else.
+bool parseSiteLon(const char *reply, size_t n, double &lonEast);
+// The night of a UTC time, as days since 1970: the date of utc + lonEast / 15 h - (12 h - cfg::kNightSwitchBeforeNoonH),
+// so it starts at 10:00 local solar time; not known: the date of utc - 12 h (noon UTC, as before).
+long nightOf(uint32_t utc, double lonEast, bool known);
+// The UTC time of that night's local solar noon (noon UTC with no site): the session text's night_noon_utc.
+uint32_t nightNoonUtc(long night, const Site &site);
+
 // Where a new file or folder goes: its night folder and the time part of its name.
 struct Stamp
 {
     char night[kNightMax];
     char head[kHeadMax];  // "20261205213000" (UTC), or "S0007" with no clock
 };
-// utc >= kClockFrom: the night of that UTC time and head yyyymmddhhmmss; else NODATE and head S nnnn (seq 1..kSeqMax).
-// False when there is no clock and no valid seq.
-bool stampOf(uint32_t utc, uint32_t seq, Stamp &out);
+// utc >= kClockFrom: the night of that UTC time at `site` (nightOf) and head yyyymmddhhmmss; else NODATE and head
+// S nnnn (seq 1..kSeqMax). False when there is no clock and no valid seq.
+bool stampOf(uint32_t utc, uint32_t seq, const Site &site, Stamp &out);
 
 // A target as a name writes it: [A-Za-z0-9-] kept, any other character becomes '-', at most kTargetMax.
 void nameTarget(const char *target, char *out, size_t cap);
@@ -94,7 +111,8 @@ bool runFile(RunFile f, const char *leaf, int k, char *out, size_t cap);
 bool legacyLeaf(const char *leaf);
 // "OAFE/NIGHTS/<night>/<SESSIONS|DARKRUNS>/<leaf>" (card-relative).
 bool runDir(const char *night, Group g, const char *leaf, char *out, size_t cap);
-// A shot: "<HHMMSS|S nnnn>_<TARGET>.<ext>", "..._SHOT.<ext>" with no target (the short head, as before v0.21.1).
+// A shot: "<head>_<TARGET>.<ext>", "..._SHOT.<ext>" with no target; the head is the full UTC time (a shot filed by
+// the local night must carry its date) or S nnnn. Shots before v0.21.1 have the short HHMMSS head.
 bool shotName(const Stamp &st, const char *target, const char *ext, char *out, size_t cap);
 
 // A run folder name read back, new or old form (also with a migration's "-<n>" clash suffix at its end); false, out
@@ -113,15 +131,16 @@ struct Leaf
 };
 bool parseLeaf(const char *leaf, Leaf &out);
 
-// Newest first inside a night by a larger key: a new-form run folder with a time gets its UTC seconds (above every old
-// key: a new name is always newer than an old one); an old dated name (head HHMMSS) its seconds since noon UTC + 1, so
-// 02:30 sorts above 21:30 of the same night; an S nnnn name (either form) its number; any other name 0 (last).
+// Newest first inside a night by a larger key: a new-form run folder or a shot with a full UTC time gets its UTC
+// seconds (above every old key: a new name is always newer than an old one); an old dated name (head HHMMSS, filed noon
+// to noon UTC) its seconds since noon UTC + 1, so 02:30 sorts above 21:30 of the same night; an S nnnn name (either
+// form) its number; any other name 0 (last).
 uint32_t orderKey(const char *name);
 // Nights newest first by a larger key: YYYYMMDD; NODATE above every date; 0 = not a night folder name.
 uint32_t nightKey(const char *name);
 bool nightOk(const char *s, size_t n);  // "YYYY-MM-DD" (a real date) or "NODATE"
-// The UTC start "20261205-213000" of a head: a 14-digit one as it is, an old HHMMSS one in `night` (before noon: the
-// next day). False and "" for NODATE or another head.
+// The UTC start "20261205-213000" of a head: a 14-digit one as it is, an old HHMMSS one in `night` (filed noon to noon
+// UTC: before noon, the next day). False and "" for NODATE or another head.
 bool runDate(const char *night, const char *head, char *out, size_t cap);
 
 // "OAFE/NIGHTS/<night>/<SESSIONS|DARKRUNS>/<leaf>" split (leaf: one path part, core/Files nameOk rules); false for any

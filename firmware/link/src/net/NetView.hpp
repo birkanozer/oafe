@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "BridgeConfig.hpp"
+#include "core/Nights.hpp"
 #include "core/Push.hpp"
 #include "core/WifiPolicy.hpp"
 #include "core/XnPoller.hpp"
@@ -60,4 +61,8 @@ struct Mount
 };
 void publishMount(const Mount &m);  // loop task, at each of those replies
 Mount readMount();                  // any task
+
+// The site longitude from the Drive's :Gg# (core/Nights Site), for the night a session or shot is filed under.
+void publishSite(const nights::Site &s);  // loop task, at each :Gg# answer
+nights::Site readSite();                  // any task
 }  // namespace bridge::netview

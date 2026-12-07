@@ -20,6 +20,14 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
   clock the start is `S<nnnn>`. The Images page reads old and new names (an old folder keeps `stack.jpg`, `session.txt`
   and `0001.fits`, also when re-stacked) and shows "Auto 50 s x1" and "No target". The card layout itself (SHOTS and
   SESSIONS) is unchanged for now.
+- **A night starts at 10:00 local solar time.** A night folder used to start at noon UTC, which split an observing
+  night in the evening east of about UTC+6. It now starts 2 hours before local solar noon at the site the Drive
+  stores, and it is named by the local date of the evening. The Link trusts that longitude only once the site is set
+  or confirmed on the Drive since its start (phone or LCD; until then a night stays noon UTC), reads it then and after
+  the phone sets the site, and again every 5 minutes while idle (an LCD edit). A session's night is decided at its
+  start. Every name inside stays UTC, and a shot's name now carries the full UTC time (`20261205213012_M42.fits`). The session text adds
+  `night_noon_utc` (the night's solar noon in UTC) and `site_lon` (degrees east). Folders already on the card stay
+  where they are; an old card moved into the nights tree still files by noon UTC.
 
 ### Fixed
 

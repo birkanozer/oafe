@@ -1,9 +1,11 @@
 #include "core/Nights.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
+#include "BridgeConfig.hpp"
 #include "core/Files.hpp"
 #include "core/Session.hpp"
 
@@ -150,15 +152,52 @@ namespace
 bool compactHead(uint32_t utc, char *out, size_t cap) { return format(utc, "%04ld%02u%02u%02lu%02lu%02lu", out, cap); }
 }  // namespace
 
-bool stampOf(uint32_t utc, uint32_t seq, Stamp &out)
+bool parseSiteLon(const char *r, size_t n, double &lonEast)
+{
+    if (r == nullptr)
+        return false;
+    if (n && r[n - 1] == '#')
+        --n;
+    const size_t s = n && (r[0] == '+' || r[0] == '-');
+    if (n != s + 6 || !digits(r + s, 3) || (r[s + 3] != '*' && r[s + 3] != ':') || !digits(r + s + 4, 2))
+        return false;
+    const int deg = num(r + s, 3), min = num(r + s + 4, 2);
+    if (deg >= 360 || min >= 60)
+        return false;
+    const double west = (r[0] == '-' ? -1 : 1) * (deg + min / 60.0);  // the wire counts west positive
+    lonEast           = -west + 0.0;                                   // + 0.0: Greenwich is 0, not -0
+    if (lonEast <= -180)
+        lonEast += 360;
+    else if (lonEast > 180)
+        lonEast -= 360;
+    return true;
+}
+
+namespace
+{
+int64_t lonSeconds(double lonEast) { return static_cast<int64_t>(std::llround(lonEast * 240)); }  // 15 degrees an hour
+}  // namespace
+
+long nightOf(uint32_t utc, double lonEast, bool known)
+{
+    const int64_t t = static_cast<int64_t>(utc) +
+                      (known ? lonSeconds(lonEast) - (12 - cfg::kNightSwitchBeforeNoonH) * 3600LL : -43200LL);
+    return static_cast<long>(t >= 0 ? t / 86400 : (t - 86399) / 86400);
+}
+
+uint32_t nightNoonUtc(long night, const Site &site)
+{
+    return static_cast<uint32_t>(static_cast<int64_t>(night) * 86400 + 43200 - (site.known ? lonSeconds(site.lonEast) : 0));
+}
+
+bool stampOf(uint32_t utc, uint32_t seq, const Site &site, Stamp &out)
 {
     out = Stamp{};
     if (utc >= kClockFrom)
     {
-        // The evening's date: noon to noon, so 12 hours back and the date of that.
         long y     = 0;
         unsigned m = 0, d = 0;
-        civilFromDays(static_cast<long>((utc - 43200) / 86400), y, m, d);
+        civilFromDays(nightOf(utc, site.lonEast, site.known), y, m, d);
         std::snprintf(out.night, sizeof(out.night), "%04ld-%02u-%02u", y, m, d);
         return compactHead(utc, out.head, sizeof(out.head));
     }
@@ -255,7 +294,7 @@ bool shotName(const Stamp &st, const char *target, const char *ext, char *out, s
 {
     char t[kTargetMax + 1];
     nameTarget(target, t, sizeof(t));
-    return st.head[0] && fits(std::snprintf(out, cap, "%s_%s.%s", shortHead(st.head), t[0] ? t : "SHOT", ext), cap);
+    return st.head[0] && fits(std::snprintf(out, cap, "%s_%s.%s", st.head, t[0] ? t : "SHOT", ext), cap);
 }
 
 namespace
@@ -372,6 +411,8 @@ uint32_t orderKey(const char *name)
     if (parseLeaf(name, l) && !l.legacy)
         return l.head[0] == 'S' || l.head[0] == 's' ? seqHead(l.head, std::strlen(l.head)) : tsUtc(l.head);
     const size_t n  = headLen(name);
+    if (tsOk(name, n))  // a shot's full UTC time
+        return tsUtc(name);
     const long tod  = hhmmss(name, n);
     if (tod >= 0)
         return static_cast<uint32_t>((tod + 43200) % 86400) + 1;

@@ -17,6 +17,8 @@
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
+#include "net/NetView.hpp"
+#include "net/Sntp.hpp"
 
 namespace bridge::darks
 {
@@ -168,6 +170,8 @@ void doRun()
         err = "space";
     }
     blog::printf("darks: %d pair(s) to make, %d skipped (master dark there), %d frames each\n", n, p.n - n, p.frames);
+    nights::Site site{};    // the batch's night: its first pair's site and start, so it never splits in two
+    uint32_t nightUtc = 0;  // 0 until the first pair starts
     for (int k = 0; end == Run::Done && k < n; ++k)
     {
         if (session::holdCancelled())
@@ -187,6 +191,15 @@ void doRun()
             portEXIT_CRITICAL(&lock);
             if (utc0)  // the phone's time at the start, carried on: each pair's folder gets its own UTC start
                 nights::compactOf(utc0 + (millis() - ms0) / 1000, s.time, sizeof(s.time));
+            else if (sntp::utcMs() > 0)  // the Link's clock (what session::start would take)
+                nights::compactOf(static_cast<uint32_t>(sntp::utcMs() / 1000), s.time, sizeof(s.time));
+            if (!nightUtc)
+            {
+                site     = netview::readSite();
+                nightUtc = nights::phoneUtc(s.time);  // 0 with no clock: NODATE anyway
+            }
+            s.site     = site;
+            s.nightUtc = nightUtc;
             r = session::start(s, true, id, sizeof(id));
             if ((r != session::StartResult::Busy && r != session::StartResult::LowMem) || session::holdCancelled())
                 break;

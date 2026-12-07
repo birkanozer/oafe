@@ -313,9 +313,9 @@ def frame_post(body):
 
 
 def shot_path(body, ext):
-    """A shot's path as the Link names it: <HHMMSS>_<target>.<ext> (the page's target, else SHOT)."""
+    """A shot's path as the Link names it: <yyyymmddhhmmss UTC>_<target>.<ext> (the page's target, else SHOT)."""
     tg = re.sub(r"[^A-Z0-9-]", "", str(body.get("target") or "").upper())[:16] or "SHOT"
-    return "OAFE/NIGHTS/2026-12-01/SHOTS/%s_%s.%s" % ((utcnow() + OFFSET).strftime("%H%M%S"), tg, ext)
+    return "OAFE/NIGHTS/2026-12-01/SHOTS/%s_%s.%s" % ((utcnow() + OFFSET).strftime("%Y%m%d%H%M%S"), tg, ext)
 
 
 def capture_post(body):

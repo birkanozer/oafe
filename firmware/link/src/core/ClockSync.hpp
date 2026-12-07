@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Nights.hpp"
+
 // The Robin's clock from SNTP when no phone sets it (docs/architecture.md "Time sources"). Once per Robin boot (the Link's
 // own boot or a Robin reset with the Link up, seen as `:XU` date and time unset after they were set: observeXu), after
 // SNTP has the time (the station is online): if the Robin's date and time were both never set since its boot (`:XU`
@@ -57,5 +59,44 @@ class ClockSync
     uint32_t retryMs_ = 0;
     int gg_       = 0;
     int64_t day_  = 0;  // the local day (days since 1970) the :SC carried
+};
+
+// The site longitude the Drive stores, read with `:Gg#` for the card's night rule (core/Nights nightOf), trusted only
+// while the Drive's `:XU#` says a site is set (onXu): read when that flag comes on, again after a client's `:Sg` (the
+// arbiter's watch: the Link's read goes only once the arbiter is idle, so after it), when the Drive answers again after
+// a lost `:XU#`, and every cfg::kSiteRecheckMs while the Link is idle (an LCD edit). A lost or unreadable reply is asked
+// again after cfg::kClockRetryMs; the last value read stays meanwhile. As every Link command: client 0, one at a time,
+// only while the arbiter is idle.
+class SiteRead
+{
+  public:
+    // ":Gg#" in out (its length) when due, else 0. Nothing while the Drive's site is not set. driveUp: an :XU# was
+    // answered and none lost since. quiet: no client command, motion, session or download (main.cpp `idle`): every read
+    // waits for it (the first, the retries, the one every cfg::kSiteRecheckMs: an LCD edit changes nothing in :XU#).
+    size_t next(bool driveUp, bool quiet, uint32_t nowMs, char *out, size_t cap);
+    void reply(const char *p, size_t n, uint32_t nowMs);  // the reply to that command
+    void noReply(uint32_t nowMs);                         // it got none
+    void onClient(const char *cmd, size_t len);           // every client command at submit: an :Sg asks again
+    // Every :XU# reply's field 16 (core/Solve XuMotors siteSet: 1 set since the Drive's boot, 0 not, -1 an older Drive
+    // without it). Only a set site is trusted: the Drive loads its stored one (100 E when never stored) at boot but
+    // counts it only once set or confirmed (core::setupLock). Set after unset reads it at once.
+    void onXu(int siteSet);
+    void again()  // read now (a retry wait no longer counts): an :Sg, the Drive back after a lost :XU#
+    {
+        due_     = true;
+        waitSet_ = false;
+    }
+    nights::Site site() const { return nights::Site{lon_, set_ && have_}; }
+
+  private:
+    void retry(uint32_t nowMs);
+
+    double lon_     = 0;
+    bool have_      = false;  // lon_ was read
+    bool set_       = false;  // the Drive's site flag
+    bool due_       = false;
+    bool waitSet_   = false;
+    uint32_t retryMs_ = 0;
+    uint32_t readMs_  = 0;  // the last answered read
 };
 }  // namespace bridge

@@ -98,6 +98,7 @@ struct XuMotors
     bool clock;
     int refused = -1;
     char lock   = '\0';
+    int siteSet = -1;  // field 16: 1 a site set (or confirmed) since the Drive's boot, 0 not, -1 no such field
 };
 bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out);
 // The setup lock's error token: "noclock" (as altAzGate), "locksite", "lockhome", nullptr for '0', '\0' (no info) or anything else.

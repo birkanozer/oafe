@@ -65,8 +65,9 @@ bool ownWifiKnown = false;      // the first :XNG# answer came: until then (5 s 
 // The bridge's own command in flight: an :XNG# reply is the Own WiFi setting, an :XNF reply the LCD's focus orders, an
 // :XU# reply the mount state; a Plane reply goes to the plane tracker (net/Planes), a Clock reply to the SNTP clock push
 // (core/ClockSync), a Solve reply to the plate solver (hw/Solve), a Fw reply to the controller update (hw/RobinUpdate),
-// an Ra/Dec reply (:GR#/:GD#, sent only while a page subscribes to the mnt push) to the mount view.
-enum class Poll : uint8_t { Other, G, F, U, Plane, Clock, Solve, Fw, Ra, Dec };
+// an Ra/Dec reply (:GR#/:GD#, sent only while a page subscribes to the mnt push) to the mount view, a Site reply (:Gg#)
+// to the night rule's longitude (core/ClockSync SiteRead).
+enum class Poll : uint8_t { Other, G, F, U, Plane, Clock, Solve, Fw, Ra, Dec, Site };
 Poll lastPoll   = Poll::Other;
 bool focusOn    = false;  // the bridge drives the focus motor and answers :F... itself
 Poll unanswered = Poll::Other;  // a command whose reply someone waits for went out and no reply came yet
@@ -123,6 +124,7 @@ struct Sink : ClientSink
 Arbiter arbiter(robin, sink);
 XnPoller poller;
 ClockSync clockSync;  // the Robin's clock from SNTP when no phone sets it
+SiteRead siteRead;    // the site longitude (:Gg#) for the card's night rule
 
 // A guide pulse the mount confirmed tracking for: both axes at once (the firmware times them separately).
 void sendPulse(const GuidePulse &p)
@@ -140,6 +142,7 @@ void sendPulse(const GuidePulse &p)
 // go with it.
 void watchClient(const char *cmd, size_t len)
 {
+    siteRead.onClient(cmd, len);  // a client's :Sg: read the longitude again once it is done
     const GuideCmd c = guideCmdOf(cmd, len);
     if (c == GuideCmd::None)
         return;
@@ -165,11 +168,15 @@ void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in f
     {
         xuLost         = false;
         focusScaleSent = 0;
+        siteRead.again();  // the Drive may have restarted (a site set on its LCD meanwhile)
     }
     if (p)  // a v0.19 Drive (no lock field) gets no :XNZ# (each would cost it a reply cap)
     {
         XuMotors xm{};
-        driveLocks = lxParseXuMotors(p, n, xm) && xm.lock != 0;
+        const bool xuOk = lxParseXuMotors(p, n, xm);
+        driveLocks      = xuOk && xm.lock != 0;
+        siteRead.onXu(xuOk ? xm.siteSet : -1);  // the longitude counts only while the Drive says a site is set
+        netview::publishSite(siteRead.site());
         if (clockSync.observeXu(p, n))  // the Drive reset with the Link up: its clock is unset again, set it once more
             arbiter.clearClientClock();
     }
@@ -235,6 +242,12 @@ void Sink::reply(ClientId c, const char *p, size_t n)
         {
             unanswered = Poll::Other;
             clockSync.reply(p, n, millis());
+        }
+        else if (lastPoll == Poll::Site)
+        {
+            unanswered = Poll::Other;
+            siteRead.reply(p, n, millis());
+            netview::publishSite(siteRead.site());
         }
         else if (lastPoll == Poll::G && parseXng(p, n, o))
         {
@@ -465,6 +478,8 @@ void loop()
             solve::noReply();
         else if (unanswered == Poll::Clock)
             clockSync.noReply(now);
+        else if (unanswered == Poll::Site)
+            siteRead.noReply(now);
         else if (unanswered == Poll::Fw)
             robinfw::noReply();
         unanswered = Poll::Other;
@@ -519,6 +534,8 @@ void loop()
             kind = cmd[2] == 'R' ? Poll::Ra : Poll::Dec;
         if (!len && (len = poller.next(net, now, cmd, sizeof(cmd))) > 0)
             kind = std::strncmp(cmd, ":XNG", 4) == 0 ? Poll::G : Poll::Other;
+        if (!len && (len = siteRead.next(!xuLost, idle, now, cmd, sizeof(cmd))) > 0)
+            kind = Poll::Site;
         if (!len && (len = clockSync.next(sntp::utcMs(), arbiter.clientClock(), now, cmd, sizeof(cmd))) > 0)
             kind = Poll::Clock;
         if (len)

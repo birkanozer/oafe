@@ -1,6 +1,7 @@
 #include "core/ClockSync.hpp"
 
 #include <cstdio>
+#include <cstring>
 
 #include "BridgeConfig.hpp"
 
@@ -200,6 +201,56 @@ void ClockSync::noReply(uint32_t nowMs)
 
 void ClockSync::retry(uint32_t nowMs)  // the same step again later (a date already set must not skip the time)
 {
+    waitSet_ = true;
+    retryMs_ = nowMs + cfg::kClockRetryMs;
+}
+
+size_t SiteRead::next(bool driveUp, bool quiet, uint32_t nowMs, char *out, size_t cap)
+{
+    if (!set_ || !driveUp || !quiet || cap < 5)
+        return 0;
+    if (!due_ && have_ && nowMs - readMs_ >= cfg::kSiteRecheckMs)
+        due_ = true;  // the LCD may have changed it
+    if (!due_ || (waitSet_ && static_cast<int32_t>(nowMs - retryMs_) < 0))
+        return 0;
+    waitSet_ = false;
+    due_     = false;  // a client's :Sg while this one is in flight asks again (onClient)
+    std::memcpy(out, ":Gg#", 5);
+    return 4;
+}
+
+void SiteRead::reply(const char *p, size_t n, uint32_t nowMs)
+{
+    double lon = 0;
+    if (!nights::parseSiteLon(p, n, lon))
+        return retry(nowMs);
+    lon_    = lon;
+    have_   = true;
+    readMs_ = nowMs;
+}
+
+void SiteRead::noReply(uint32_t nowMs) { retry(nowMs); }
+
+void SiteRead::onXu(int siteSet)
+{
+    const bool set = siteSet == 1;
+    if (set && !set_)  // maybe another site than the one read last: unknown until read
+    {
+        have_ = false;
+        again();
+    }
+    set_ = set;
+}
+
+void SiteRead::onClient(const char *cmd, size_t len)
+{
+    if (len >= 3 && cmd[0] == ':' && cmd[1] == 'S' && cmd[2] == 'g')  // :Sg the longitude (:SG is the UTC offset)
+        again();
+}
+
+void SiteRead::retry(uint32_t nowMs)
+{
+    due_     = true;
     waitSet_ = true;
     retryMs_ = nowMs + cfg::kClockRetryMs;
 }

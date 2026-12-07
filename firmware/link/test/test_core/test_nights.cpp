@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstring>
 #include <string>
 
@@ -11,10 +12,19 @@ namespace
 {
 uint32_t utc(const char *compact) { return utcOfCompact(compact); }
 
-std::string night(uint32_t t, uint32_t seq = 0)
+std::string night(uint32_t t, uint32_t seq = 0, Site site = {})
 {
     Stamp s{};
-    return stampOf(t, seq, s) ? std::string(s.night) + "|" + s.head : "<fail>";
+    return stampOf(t, seq, site, s) ? std::string(s.night) + "|" + s.head : "<fail>";
+}
+
+Site at(double lonEast) { return Site{lonEast, true}; }
+
+// The night (YYYY-MM-DD) of a UTC time at a site.
+std::string nightAt(const char *compact, Site site)
+{
+    const std::string s = night(utc(compact), 0, site);
+    return s.substr(0, s.find('|'));
 }
 }  // namespace
 
@@ -38,7 +48,7 @@ TEST(NightsTest, CompactTimes)
     EXPECT_STREQ(iso, "2026-12-05T21:30:00Z");
 }
 
-// Noon to noon UTC: the evening's date; 12:00:00 starts the next night.
+// No site known: noon to noon UTC, the evening's date; 12:00:00 starts the next night.
 TEST(NightsTest, NightIsNoonToNoonUtc)
 {
     EXPECT_EQ(night(utc("20261206T031000Z")), "2026-12-05|20261206031000");  // the brief's example
@@ -49,6 +59,100 @@ TEST(NightsTest, NightIsNoonToNoonUtc)
     EXPECT_EQ(night(utc("20270101T050000Z")), "2026-12-31|20270101050000");  // year change
     EXPECT_EQ(night(utc("20270101T120000Z")), "2027-01-01|20270101120000");
     EXPECT_EQ(night(utc("20240301T010000Z")), "2024-02-29|20240301010000");  // leap day
+}
+
+// A site known: the night starts at 10:00 local solar time (2 h before solar noon, kNightSwitchBeforeNoonH), dated by
+// the evening's local date. Each switch minute: one second before stays in the night before.
+TEST(NightsTest, NightSwitchesAtTenLocalSolarTime)
+{
+    // Greenwich, known: 10:00 UTC (not noon, as with no site).
+    EXPECT_EQ(nightAt("20261206T095959Z", at(0)), "2026-12-05");
+    EXPECT_EQ(nightAt("20261206T100000Z", at(0)), "2026-12-06");
+    EXPECT_EQ(nightAt("20261206T100000Z", Site{}), "2026-12-05");  // no site: noon UTC
+    // Japan, 135 E: solar time = UTC + 9 h, so 01:00 UTC; an evening at 20:00 local (11:00 UTC) and the small hours
+    // after it share one night (noon UTC used to split them).
+    EXPECT_EQ(nightAt("20261206T005959Z", at(135)), "2026-12-05");
+    EXPECT_EQ(nightAt("20261206T010000Z", at(135)), "2026-12-06");
+    EXPECT_EQ(nightAt("20261206T110000Z", at(135)), "2026-12-06");
+    EXPECT_EQ(nightAt("20261206T190000Z", at(135)), "2026-12-06");  // 04:00 local on the 7th
+    // 105 W (UTC-7): 17:00 UTC.
+    EXPECT_EQ(nightAt("20261206T165959Z", at(-105)), "2026-12-05");
+    EXPECT_EQ(nightAt("20261206T170000Z", at(-105)), "2026-12-06");
+    EXPECT_EQ(nightAt("20261207T120000Z", at(-105)), "2026-12-06");  // 05:00 local on the 7th
+    // The date line: 180 E switches at 22:00 UTC the day before, 180 W at 22:00 UTC the same day; one instant, dates a
+    // day apart.
+    EXPECT_EQ(nightAt("20261205T215959Z", at(180)), "2026-12-05");
+    EXPECT_EQ(nightAt("20261205T220000Z", at(180)), "2026-12-06");
+    EXPECT_EQ(nightAt("20261206T215959Z", at(-180)), "2026-12-05");
+    EXPECT_EQ(nightAt("20261206T220000Z", at(-180)), "2026-12-06");
+    EXPECT_EQ(nightAt("20261206T120000Z", at(180)), "2026-12-06");
+    EXPECT_EQ(nightAt("20261206T120000Z", at(-180)), "2026-12-05");
+    // A minute of longitude is 4 s of time.
+    EXPECT_EQ(nightAt("20261206T005956Z", at(135 + 1 / 60.0)), "2026-12-06");
+    EXPECT_EQ(nightAt("20261206T005955Z", at(135 + 1 / 60.0)), "2026-12-05");
+    // The name keeps the UTC time; no clock is NODATE whatever the site.
+    EXPECT_EQ(night(utc("20261206T110000Z"), 0, at(135)), "2026-12-06|20261206110000");
+    EXPECT_EQ(night(0, 3, at(135)), "NODATE|S0003");
+    EXPECT_EQ(nightOf(utc("20261206T010000Z"), 135, true), daysFromCivil(2026, 12, 6));
+}
+
+// A known site across a month end, a year end and a leap day (stampOf and nightOf agree).
+TEST(NightsTest, LocalNightAcrossCalendarEdges)
+{
+    // 135 E switches at 01:00 UTC: the small hours of the 1st belong to the last evening of the month before.
+    EXPECT_EQ(nightAt("20261201T005959Z", at(135)), "2026-11-30");
+    EXPECT_EQ(nightAt("20261201T010000Z", at(135)), "2026-12-01");
+    EXPECT_EQ(nightAt("20270101T005959Z", at(135)), "2026-12-31");  // year end
+    EXPECT_EQ(nightAt("20270101T010000Z", at(135)), "2027-01-01");
+    EXPECT_EQ(nightAt("20240301T005959Z", at(135)), "2024-02-29");  // leap day
+    EXPECT_EQ(nightAt("20240229T010000Z", at(135)), "2024-02-29");
+    EXPECT_EQ(nightAt("20230301T005959Z", at(135)), "2023-02-28");  // no leap day
+    // 105 W switches at 17:00 UTC: an evening's 23:00 local on the 31st (06:00 UTC on the 1st) stays on the 31st.
+    EXPECT_EQ(nightAt("20270101T060000Z", at(-105)), "2026-12-31");
+    EXPECT_EQ(nightAt("20270101T170000Z", at(-105)), "2027-01-01");
+    EXPECT_EQ(nightAt("20240301T165959Z", at(-105)), "2024-02-29");
+    EXPECT_EQ(nightAt("20241231T165959Z", at(-105)), "2024-12-30");
+    EXPECT_EQ(nightOf(utc("20240301T005959Z"), 135, true), daysFromCivil(2024, 2, 29));
+    EXPECT_EQ(nightOf(utc("20270101T060000Z"), -105, true), daysFromCivil(2026, 12, 31));
+}
+
+// night_noon_utc: the night's local solar noon in UTC.
+TEST(NightsTest, NightNoonUtc)
+{
+    const long d = daysFromCivil(2026, 12, 6);
+    char iso[24];
+    ASSERT_TRUE(isoOf(nightNoonUtc(d, Site{}), iso, sizeof(iso)));
+    EXPECT_STREQ(iso, "2026-12-06T12:00:00Z");
+    ASSERT_TRUE(isoOf(nightNoonUtc(d, at(135)), iso, sizeof(iso)));
+    EXPECT_STREQ(iso, "2026-12-06T03:00:00Z");
+    ASSERT_TRUE(isoOf(nightNoonUtc(d, at(-105)), iso, sizeof(iso)));
+    EXPECT_STREQ(iso, "2026-12-06T19:00:00Z");
+    ASSERT_TRUE(isoOf(nightNoonUtc(d, at(28.975)), iso, sizeof(iso)));
+    EXPECT_STREQ(iso, "2026-12-06T10:04:06Z");  // 28 58.5' E: 1 h 55 min 54 s ahead of UTC
+}
+
+// :Gg# replies: OAT writes "sDDD*MM#", east negative (as :Sg); the result is degrees east.
+TEST(NightsTest, SiteLongitudeReply)
+{
+    double lon = 99;
+    auto lonOf = [&](const char *r) { return parseSiteLon(r, std::strlen(r), lon) ? lon : 999.0; };
+    EXPECT_DOUBLE_EQ(lonOf("-135*00#"), 135);     // east is negative on the wire
+    EXPECT_DOUBLE_EQ(lonOf("+105*00#"), -105);    // west positive
+    EXPECT_DOUBLE_EQ(lonOf("-028*59#"), 28 + 59 / 60.0);
+    EXPECT_DOUBLE_EQ(lonOf("+000*00#"), 0);       // Greenwich goes out positive
+    EXPECT_FALSE(std::signbit(lonOf("+000*00#")));
+    EXPECT_DOUBLE_EQ(lonOf("-000*30#"), 0.5);
+    EXPECT_DOUBLE_EQ(lonOf("+180*00#"), -180 + 360);  // 180 W is 180 E
+    EXPECT_DOUBLE_EQ(lonOf("-180*00#"), 180);
+    EXPECT_DOUBLE_EQ(lonOf("121*53#"), -(121 + 53 / 60.0));  // no sign: west (the legacy count)
+    EXPECT_DOUBLE_EQ(lonOf("+300*00#"), 60);                 // a west count past 180 wraps
+    EXPECT_DOUBLE_EQ(lonOf("-200*00#"), -160);
+    EXPECT_DOUBLE_EQ(lonOf("-135:00#"), 135);
+    EXPECT_DOUBLE_EQ(lonOf("-135*00"), 135);  // the '#' may be gone already
+    for (const char *bad : {"", "#", "0#", "-13*00#", "-1350*00#", "-135*0#", "-135*60#", "+360*00#", "-135 00#",
+                            "x135*00#", "--135*00#", "-135*00##", "-135*00:00#", "1#"})
+        EXPECT_EQ(lonOf(bad), 999.0) << bad;
+    EXPECT_FALSE(parseSiteLon(nullptr, 0, lon));
 }
 
 TEST(NightsTest, NoClockIsNodateWithTheSeq)
@@ -81,8 +185,8 @@ TEST(NightsTest, TargetTextIsFatSafe)
 TEST(NightsTest, RunNames)
 {
     Stamp d{}, n{};
-    ASSERT_TRUE(stampOf(utc("20261205T213000Z"), 0, d));
-    ASSERT_TRUE(stampOf(0, 1, n));
+    ASSERT_TRUE(stampOf(utc("20261205T213000Z"), 0, Site{}, d));
+    ASSERT_TRUE(stampOf(0, 1, Site{}, n));
     char out[kLeafMax];
     ASSERT_TRUE(runLeaf(d, false, "M42", false, 20, 2, 20, out, sizeof(out)));
     EXPECT_STREQ(out, "M42_20s_x2_n20_20261205213000");
@@ -124,9 +228,9 @@ TEST(NightsTest, RunNames)
 
     char shot[48];
     ASSERT_TRUE(shotName(d, "MOON", "jpg", shot, sizeof(shot)));
-    EXPECT_STREQ(shot, "213000_MOON.jpg");
+    EXPECT_STREQ(shot, "20261205213000_MOON.jpg");  // the full UTC time: a shot filed by the local night is dated
     ASSERT_TRUE(shotName(d, "", "fits", shot, sizeof(shot)));
-    EXPECT_STREQ(shot, "213000_SHOT.fits");  // no target: SHOT
+    EXPECT_STREQ(shot, "20261205213000_SHOT.fits");  // no target: SHOT
     ASSERT_TRUE(shotName(n, nullptr, "jpg", shot, sizeof(shot)));
     EXPECT_STREQ(shot, "S0001_SHOT.jpg");
 }
@@ -236,7 +340,7 @@ TEST(NightsTest, RunFileNames)
     // The longest folder keeps every file name below the path part limit (core/Files kNameMax, 96).
     char leaf[kLeafMax];
     Stamp d{};
-    ASSERT_TRUE(stampOf(utcOfCompact("20261205T213000Z"), 0, d));
+    ASSERT_TRUE(stampOf(utcOfCompact("20261205T213000Z"), 0, Site{}, d));
     ASSERT_TRUE(runLeaf(d, false, "ABCDEFGHIJKLMNOP", true, 12.345, 16, 999, leaf, sizeof(leaf)));
     ASSERT_TRUE(runFile(RunFile::Frame, leaf, 999, f, sizeof(f)));
     EXPECT_LT(std::strlen(f), 96u);
@@ -270,6 +374,11 @@ TEST(NightsTest, OrderInsideANight)
     EXPECT_GT(orderKey("120001_x.jpg"), orderKey("120000_x.jpg"));
     EXPECT_GT(orderKey("120000_x.jpg"), 0u);
     EXPECT_GT(orderKey("S0010_SHOT.jpg"), orderKey("S0009_M42_1s_x1_n1"));
+    // A shot with its full UTC time sorts by it, among the new run folders.
+    EXPECT_GT(orderKey("20261206013000_SHOT.jpg"), orderKey("20261205213000_M42.fits"));
+    EXPECT_GT(orderKey("20261205213001_SHOT.jpg"), orderKey("M42_20s_x2_n20_20261205213000"));
+    EXPECT_GT(orderKey("20261205213000_SHOT.jpg"), orderKey("023000_SHOT.jpg"));
+    EXPECT_EQ(orderKey("20261305213000_SHOT.jpg"), 0u);
     EXPECT_EQ(orderKey("shots.txt"), 0u);
     EXPECT_EQ(orderKey("246000_x"), 0u);
     EXPECT_EQ(orderKey("12345_x"), 0u);
