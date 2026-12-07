@@ -294,7 +294,7 @@ bool newRun(Fs &fs, const std::string &root, const OldId &o, const std::string &
     nights::Stamp st;
     char name[nights::kLeafMax];
     if (!nights::stampOf(o.utc ? o.utc : fs.mtime(root + dated), o.seq, st) ||
-        !nights::runLeaf(st, dark, o.target, o.exp, gain > 0 ? gain : 1, o.count, name, sizeof(name)) ||
+        !nights::legacyRunLeaf(st, dark, o.target, o.exp, gain > 0 ? gain : 1, o.count, name, sizeof(name)) ||
         !groupDir(fs, root, st.night, dark ? nights::Group::DarkRuns : nights::Group::Sessions, r, dir))
         return false;
     leaf = name;
@@ -445,7 +445,10 @@ void unstacked(Fs &fs, const std::string &root, Report &r)
                 if (!e.dir || e.name == "." || e.name == "..")
                     continue;
                 const std::string run = top + "/" + rel + "/" + e.name;
-                if (fs.kind(run + "/stack.jpg") != Kind::None || fs.kind(run + "/stack.fits") != Kind::None)
+                char jpg[nights::kLeafMax + 8], fits[nights::kLeafMax + 8];
+                if (!nights::runFile(nights::RunFile::StackJpg, e.name.c_str(), 0, jpg, sizeof(jpg)) ||
+                    !nights::runFile(nights::RunFile::StackFits, e.name.c_str(), 0, fits, sizeof(fits)) ||
+                    fs.kind(run + "/" + jpg) != Kind::None || fs.kind(run + "/" + fits) != Kind::None)
                     continue;
                 ++r.unstacked;
                 if (r.sessions.size() < kMaxSessions)

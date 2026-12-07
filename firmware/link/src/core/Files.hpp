@@ -7,7 +7,7 @@
 
 // The pure half of the card's file routes (net/Files): which paths a phone may list, download or delete, which folders
 // a writer holds, the folder pages, the Images listing (GET /api/images) and their
-// JSON bodies. Paths are card-relative, no leading slash: "OAFE/NIGHTS/2026-12-05/SESSIONS/<run>/stack.jpg".
+// JSON bodies. Paths are card-relative, no leading slash: "OAFE/NIGHTS/2026-12-05/SESSIONS/<run>/<run>.jpg".
 namespace bridge::files
 {
 constexpr size_t kNameMax        = 96;  // one path part: [A-Za-z0-9._-], 1..96, no leading or trailing '.'
@@ -136,7 +136,7 @@ struct ImagesQuery
 };
 bool imagesQuery(const char *query, ImagesQuery &q);  // false: 400
 
-// One item of a group page. Runs: stack.jpg / stack.fits there (two stats, no folder walk), running (its session or
+// One item of a group page. Runs: the stack JPEG / FITS there (nights runFile: two stats, no folder walk), running (its session or
 // stack writes: nothing read); Shots and darks: size and
 // fatTime.
 struct Item
@@ -168,7 +168,7 @@ struct NightsPage
 };
 // {"total":12,"offset":0,"nights":[{"night":"2026-12-05","sessions":{"total":7,"items":[RUN,...]},
 //   "shots":{"total":3,"items":[SHOT,...]},"darkruns":{"total":1,"items":[RUN,...]}},...]}
-// RUN  {"name":"213000_M42_20s_x2_n20","date":"20261205-213000","target":"M42","exp":20,"gain":2,"count":20,
+// RUN  {"name":"M42_20s_x2_n20_20261205213000","date":"20261205-213000","target":"M42","exp":20,["auto":true,]"gain":2,"count":20,
 //       "stack":true,"fits":true,"running":false}   (the folder is OAFE/NIGHTS/<night>/<GROUP>/<name>; its frames: list it)
 // SHOT {"name":"213012_M42.jpg","date":"20261205-213012","size":123,"time":1796506212}
 // DARK {"name":"20s_x2.fits","size":123,"time":1796506212}                     (OAFE/DARKS/<name>; .txt beside it)

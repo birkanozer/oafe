@@ -172,14 +172,14 @@ TEST(DarksTest, SessionIdsOfTwoGainsDiffer)
     char x[64], y[64];
     ASSERT_TRUE(sessionId(a, 7, x, sizeof(x)));
     ASSERT_TRUE(sessionId(b, 8, y, sizeof(y)));
-    EXPECT_STREQ(x, "S0007_10s_x1_n10");
+    EXPECT_STREQ(x, "DARK_10s_x1_n10_S0007");
     EXPECT_STRNE(x, y);
     SessionStart c = a, e = b;  // the same second: the gain in the name keeps them apart
     std::snprintf(c.time, sizeof(c.time), "20261205T213000Z");
     std::snprintf(e.time, sizeof(e.time), "20261205T213000Z");
     ASSERT_TRUE(sessionId(c, 0, x, sizeof(x)));
     ASSERT_TRUE(sessionId(e, 0, y, sizeof(y)));
-    EXPECT_STREQ(x, "213000_10s_x1_n10");
+    EXPECT_STREQ(x, "DARK_10s_x1_n10_20261205213000");
     EXPECT_STRNE(x, y);
 }
 

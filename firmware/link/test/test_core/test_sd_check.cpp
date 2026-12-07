@@ -242,6 +242,29 @@ TEST(SdCheckTest, UnfinishedSessionsAreListedNotTouched)
     EXPECT_NE(text.find("/OAFE/NIGHTS/2026-12-05/SESSIONS/023000_M13_10s_x1_n30"), std::string::npos);
 }
 
+// A new-form folder's stack files are named after it; an old-form folder's are stack.jpg / stack.fits.
+TEST(SdCheckTest, NewFormRunsAreStackedByTheirOwnNames)
+{
+    FakeFs fs;
+    fullTree(fs);
+    const std::string n = "/sd/OAFE/NIGHTS/2026-12-05";
+    for (const std::string &d : {n, n + "/SESSIONS", n + "/DARKRUNS"})
+        fs.dir(d);
+    const std::string a = "M42_20s_x2_n20_20261205213000", b = "NT_10s_x1_n5_20261205220000", c = "UMA_auto50s_x1_n3_20261205230000";
+    fs.dir(n + "/SESSIONS/" + a);
+    fs.file(n + "/SESSIONS/" + a + "/" + a + ".jpg");
+    fs.dir(n + "/SESSIONS/" + b);
+    fs.file(n + "/SESSIONS/" + b + "/" + b + ".fits");  // FITS only: it has a stack
+    fs.dir(n + "/SESSIONS/" + c);
+    fs.file(n + "/SESSIONS/" + c + "/stack.jpg");  // an old name in a new folder is no stack of it
+    fs.file(n + "/SESSIONS/" + c + "/" + c + "_001.fits");
+    fs.dir(n + "/DARKRUNS/DARK_10s_x1_n20_20261205231000");  // no stack
+    const Report r = check(fs, "/sd");
+    EXPECT_EQ(r.unstacked, 2);
+    EXPECT_NE(json(r).find("2026-12-05/SESSIONS/" + c), std::string::npos) << json(r);
+    EXPECT_NE(json(r).find("2026-12-05/DARKRUNS/DARK_10s_x1_n20_20261205231000"), std::string::npos) << json(r);
+}
+
 TEST(SdCheckTest, FailuresAreCountedAndTheRestGoesOn)
 {
     FakeFs fs;

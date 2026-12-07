@@ -55,6 +55,23 @@ uint32_t seqHead(const char *s, size_t n)
     return v >= 1 && v <= kSeqMax ? v : 0;
 }
 
+// "yyyymmddhhmmss" of a real date and time of day (a new-form name's UTC start).
+bool tsOk(const char *s, size_t n)
+{
+    return n == 14 && digits(s, 14) && dateOk(num(s, 4), num(s + 4, 2), num(s + 6, 2)) && hhmmss(s + 8, 6) >= 0;
+}
+
+// The UTC seconds of a tsOk text.
+uint32_t tsUtc(const char *s)
+{
+    return static_cast<uint32_t>(daysFromCivil(num(s, 4), static_cast<unsigned>(num(s + 4, 2)), static_cast<unsigned>(num(s + 6, 2))) *
+                                     86400L +
+                                 hhmmss(s + 8, 6));
+}
+
+// A head as the old names write it: HHMMSS of a 14-digit one, "S0007" as it is.
+const char *shortHead(const char *head) { return std::strlen(head) == 14 ? head + 8 : head; }
+
 bool fits(int n, size_t cap) { return n > 0 && static_cast<size_t>(n) < cap; }
 
 // The head of a name: the part before its first '_' (or '.').
@@ -127,6 +144,12 @@ bool format(uint32_t utc, const char *fmt, char *out, size_t cap)
 bool compactOf(uint32_t utc, char *out, size_t cap) { return format(utc, "%04ld%02u%02uT%02lu%02lu%02luZ", out, cap); }
 bool isoOf(uint32_t utc, char *out, size_t cap) { return format(utc, "%04ld-%02u-%02uT%02lu:%02lu:%02luZ", out, cap); }
 
+namespace
+{
+// "20261205213000": the full UTC time a new-form name carries.
+bool compactHead(uint32_t utc, char *out, size_t cap) { return format(utc, "%04ld%02u%02u%02lu%02lu%02lu", out, cap); }
+}  // namespace
+
 bool stampOf(uint32_t utc, uint32_t seq, Stamp &out)
 {
     out = Stamp{};
@@ -136,11 +159,8 @@ bool stampOf(uint32_t utc, uint32_t seq, Stamp &out)
         long y     = 0;
         unsigned m = 0, d = 0;
         civilFromDays(static_cast<long>((utc - 43200) / 86400), y, m, d);
-        const uint32_t s = utc % 86400;
         std::snprintf(out.night, sizeof(out.night), "%04ld-%02u-%02u", y, m, d);
-        std::snprintf(out.head, sizeof(out.head), "%02lu%02lu%02lu", static_cast<unsigned long>(s / 3600),
-                      static_cast<unsigned long>(s / 60 % 60), static_cast<unsigned long>(s % 60));
-        return true;
+        return compactHead(utc, out.head, sizeof(out.head));
     }
     if (seq < 1 || seq > kSeqMax)
         return false;
@@ -154,7 +174,7 @@ bool targetOk(const char *t)
     for (const char *p = t; *p; ++p)
         if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '-'))
             return false;
-    return true;
+    return !((t[0] == 'N' || t[0] == 'n') && (t[1] == 'T' || t[1] == 't') && t[2] == '\0');  // NT: "no target"
 }
 
 void nameTarget(const char *target, char *out, size_t cap)
@@ -181,13 +201,49 @@ const char *groupFolder(Group g)
     return "SESSIONS";
 }
 
-bool runLeaf(const Stamp &st, bool dark, const char *target, double exp, int gain, int count, char *out, size_t cap)
+bool runLeaf(const Stamp &st, bool dark, const char *target, bool autoExp, double exp, int gain, int count, char *out,
+             size_t cap)
+{
+    char e[16], t[kTargetMax + 1];
+    if (!sessionExpText(exp, e, sizeof(e)) || !st.head[0])
+        return false;
+    nameTarget(target, t, sizeof(t));
+    return fits(std::snprintf(out, cap, "%s_%s%ss_x%d_n%d_%s", dark ? "DARK" : t[0] ? t : "NT", autoExp ? "auto" : "", e,
+                              gain, count, st.head),
+                cap);
+}
+
+bool legacyRunLeaf(const Stamp &st, bool dark, const char *target, double exp, int gain, int count, char *out,
+                   size_t cap)
 {
     char e[16], t[kTargetMax + 1];
     if (!sessionExpText(exp, e, sizeof(e)) || !st.head[0])
         return false;
     nameTarget(dark ? "" : target, t, sizeof(t));
-    return fits(std::snprintf(out, cap, "%s%s%s_%ss_x%d_n%d", st.head, t[0] ? "_" : "", t, e, gain, count), cap);
+    return fits(std::snprintf(out, cap, "%s%s%s_%ss_x%d_n%d", shortHead(st.head), t[0] ? "_" : "", t, e, gain, count), cap);
+}
+
+bool legacyLeaf(const char *leaf)
+{
+    Leaf l;
+    return !parseLeaf(leaf, l) || l.legacy;
+}
+
+bool runFile(RunFile f, const char *leaf, int k, char *out, size_t cap)
+{
+    const bool old = legacyLeaf(leaf);
+    switch (f)
+    {
+    case RunFile::Frame:
+        if (k < 1 || k > 999)
+            return false;
+        return old ? fits(std::snprintf(out, cap, "%04d.fits", k), cap)
+                   : fits(std::snprintf(out, cap, "%s_%03d.fits", leaf, k), cap);
+    case RunFile::StackFits: return fits(std::snprintf(out, cap, "%s%s", old ? "stack" : leaf, ".fits"), cap);
+    case RunFile::StackJpg: return fits(std::snprintf(out, cap, "%s%s", old ? "stack" : leaf, ".jpg"), cap);
+    case RunFile::Text: return fits(std::snprintf(out, cap, "%s%s", old ? "session" : leaf, ".txt"), cap);
+    }
+    return false;
 }
 
 bool runDir(const char *night, Group g, const char *leaf, char *out, size_t cap)
@@ -199,12 +255,13 @@ bool shotName(const Stamp &st, const char *target, const char *ext, char *out, s
 {
     char t[kTargetMax + 1];
     nameTarget(target, t, sizeof(t));
-    return st.head[0] && fits(std::snprintf(out, cap, "%s_%s.%s", st.head, t[0] ? t : "SHOT", ext), cap);
+    return st.head[0] && fits(std::snprintf(out, cap, "%s_%s.%s", shortHead(st.head), t[0] ? t : "SHOT", ext), cap);
 }
 
-bool parseLeaf(const char *leaf, Leaf &out)
+namespace
 {
-    out = Leaf{};
+bool parseLeafInto(const char *leaf, Leaf &out)
+{
     if (leaf == nullptr)
         return false;
     const char *part[5];
@@ -224,18 +281,40 @@ bool parseLeaf(const char *leaf, Leaf &out)
         }
         p = e + 1;
     }
-    if (k < 4 || (hhmmss(part[0], len[0]) < 0 && seqHead(part[0], len[0]) == 0))
+    if (k < 4)
         return false;
-    const char *ep = part[k - 3], *gp = part[k - 2], *cp = part[k - 1];
-    const size_t el = len[k - 3], gl = len[k - 2];
-    size_t cl = len[k - 1];
-    // A clash suffix "-<n>" after the count (core/SdCheck's migration).
-    if (const char *dash = static_cast<const char *>(std::memchr(cp, '-', cl)))
+    // A clash suffix "-<n>" at the end of the name (core/SdCheck's migration).
+    size_t last = len[k - 1];
+    if (const char *dash = static_cast<const char *>(std::memchr(part[k - 1], '-', last)))
     {
-        const size_t sl = cl - static_cast<size_t>(dash - cp) - 1;
+        const size_t sl = last - static_cast<size_t>(dash - part[k - 1]) - 1;
         if (sl < 1 || sl > 2 || !digits(dash + 1, sl))
             return false;
-        cl = static_cast<size_t>(dash - cp);
+        last = static_cast<size_t>(dash - part[k - 1]);
+    }
+    // The new form ends in the start (a UTC time or S nnnn) and has all five parts; the old one starts with it.
+    const bool fresh = k == 5 && (tsOk(part[4], last) || seqHead(part[4], last) != 0);
+    const char *hp, *tp = nullptr, *ep, *gp, *cp;
+    size_t hl, tl = 0, el, gl, cl;
+    if (fresh)
+    {
+        tp = part[0], tl = len[0], ep = part[1], el = len[1], gp = part[2], gl = len[2], cp = part[3], cl = len[3];
+        hp = part[4], hl = last;
+    }
+    else
+    {
+        if (hhmmss(part[0], len[0]) < 0 && seqHead(part[0], len[0]) == 0)
+            return false;
+        hp = part[0], hl = len[0];
+        if (k == 5)
+            tp = part[1], tl = len[1];
+        ep = part[k - 3], el = len[k - 3], gp = part[k - 2], gl = len[k - 2], cp = part[k - 1], cl = last;
+    }
+    if (fresh && el > 4 && std::strncmp(ep, "auto", 4) == 0)
+    {
+        out.autoExp = true;
+        ep += 4;
+        el -= 4;
     }
     if (el < 2 || el >= sizeof(out.exp) || ep[el - 1] != 's' || gl < 2 || gl > 3 || gp[0] != 'x' ||
         !digits(gp + 1, gl - 1) || cl < 2 || cl > 4 || cp[0] != 'n' || !digits(cp + 1, cl - 1))
@@ -250,33 +329,48 @@ bool parseLeaf(const char *leaf, Leaf &out)
     const size_t intLen = ndot ? dot : el - 1;
     if (ndot > 1 || (ndot == 1 && (dot == 0 || dot + 2 == el)) || (intLen > 1 && ep[0] == '0'))
         return false;
-    if (k == 5)
+    if (tp)
     {
-        if (len[1] < 1 || len[1] > kTargetMax)
+        if (tl < 1 || tl > kTargetMax)
             return false;
-        for (size_t i = 0; i < len[1]; ++i)
+        for (size_t i = 0; i < tl; ++i)
         {
-            const char c = part[1][i];
+            const char c = tp[i];
             if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
                 return false;
         }
-        std::memcpy(out.target, part[1], len[1]);
+        if (!(fresh && tl == 2 && tp[0] == 'N' && tp[1] == 'T'))  // NT: no target
+            std::memcpy(out.target, tp, tl);
     }
     const int gain = num(gp + 1, static_cast<int>(gl - 1)), count = num(cp + 1, static_cast<int>(cl - 1));
     if (gain < 1 || count < 1)
         return false;
-    std::memcpy(out.head, part[0], len[0]);
+    std::memcpy(out.head, hp, hl);
     std::memcpy(out.exp, ep, el - 1);
-    out.expS  = std::strtod(out.exp, nullptr);
-    out.gain  = gain;
-    out.count = count;
+    out.expS   = std::strtod(out.exp, nullptr);
+    out.gain   = gain;
+    out.count  = count;
+    out.legacy = !fresh;
     return true;
+}
+}  // namespace
+
+bool parseLeaf(const char *leaf, Leaf &out)
+{
+    out = Leaf{};
+    if (parseLeafInto(leaf, out))
+        return true;
+    out = Leaf{};
+    return false;
 }
 
 uint32_t orderKey(const char *name)
 {
     if (name == nullptr)
         return 0;
+    Leaf l;
+    if (parseLeaf(name, l) && !l.legacy)
+        return l.head[0] == 'S' || l.head[0] == 's' ? seqHead(l.head, std::strlen(l.head)) : tsUtc(l.head);
     const size_t n  = headLen(name);
     const long tod  = hhmmss(name, n);
     if (tod >= 0)
@@ -306,6 +400,13 @@ bool runDate(const char *night, const char *head, char *out, size_t cap)
 {
     if (cap)
         out[0] = '\0';
+    if (head && tsOk(head, std::strlen(head)))  // the new form's own time
+    {
+        const bool ok = fits(std::snprintf(out, cap, "%.8s-%s", head, head + 8), cap);
+        if (!ok && cap)
+            out[0] = '\0';
+        return ok;
+    }
     const long tod = head ? hhmmss(head, std::strlen(head)) : -1;
     if (tod < 0 || !night || std::strlen(night) != 10 || !nightOk(night, 10))
         return false;

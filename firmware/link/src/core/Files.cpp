@@ -469,10 +469,10 @@ void runJson(Out &o, const char *night, const Item &it, bool comma)
     nights::parseLeaf(it.name, l);
     char date[16];
     nights::runDate(night, l.head, date, sizeof(date));
-    o.add("%s{\"name\":\"%s\",\"date\":\"%s\",\"target\":\"%s\",\"exp\":%.6g,\"gain\":%d,\"count\":%d,"
+    o.add("%s{\"name\":\"%s\",\"date\":\"%s\",\"target\":\"%s\",\"exp\":%.6g,%s\"gain\":%d,\"count\":%d,"
           "\"stack\":%s,\"fits\":%s,\"running\":%s}",
-          comma ? "," : "", it.name, date, l.target, l.expS, l.gain, l.count, it.jpg ? "true" : "false",
-          it.fits ? "true" : "false", it.running ? "true" : "false");
+          comma ? "," : "", it.name, date, l.target, l.expS, l.autoExp ? "\"auto\":true," : "", l.gain, l.count,
+          it.jpg ? "true" : "false", it.fits ? "true" : "false", it.running ? "true" : "false");
 }
 
 void fileJson(Out &o, const char *night, const Item &it, bool comma)
