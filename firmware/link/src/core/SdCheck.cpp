@@ -18,6 +18,9 @@ constexpr const char *kFolders[] = {"/OAFE",          "/OAFE/NIGHTS", "/OAFE/DAR
                                     "/OAFE/FIRMWARE", "/OAFE/BACKUP"};
 constexpr int kMaxBad             = 99;
 constexpr int kMaxClash           = 99;
+// The old card's runs keep the noon UTC night: they get old-form names (HHMMSS heads, which nights::runDate reads that
+// way), and the card is checked at mount, often before the Link has read the site longitude.
+const nights::Site kOldRule{};
 
 void note(Report &r, const std::string &line)
 {
@@ -278,7 +281,7 @@ void moveShots(Fs &fs, const std::string &root, Report &r)
         nights::Stamp st;
         char name[40];
         std::string dir;
-        if (!nights::stampOf(fs.mtime(root + from), idx, st) || !nights::shotName(st, "", "jpg", name, sizeof(name)) ||
+        if (!nights::stampOf(fs.mtime(root + from), idx, kOldRule, st) || !nights::shotName(st, "", "jpg", name, sizeof(name)) ||
             !groupDir(fs, root, st.night, nights::Group::Shots, r, dir))
             continue;
         moveInto(fs, root, from, dir, name, true, r);
@@ -293,7 +296,7 @@ bool newRun(Fs &fs, const std::string &root, const OldId &o, const std::string &
     const bool dark = std::strcmp(o.target, "DARK") == 0;
     nights::Stamp st;
     char name[nights::kLeafMax];
-    if (!nights::stampOf(o.utc ? o.utc : fs.mtime(root + dated), o.seq, st) ||
+    if (!nights::stampOf(o.utc ? o.utc : fs.mtime(root + dated), o.seq, kOldRule, st) ||
         !nights::legacyRunLeaf(st, dark, o.target, o.exp, gain > 0 ? gain : 1, o.count, name, sizeof(name)) ||
         !groupDir(fs, root, st.night, dark ? nights::Group::DarkRuns : nights::Group::Sessions, r, dir))
         return false;

@@ -461,7 +461,7 @@ TEST(SdCheckTest, OldCardMovesIntoTheNightsTree)
     // The orphan stack gets a folder of its own.
     EXPECT_EQ(fs.kind("/sd/OAFE/NIGHTS/2026-12-04/SESSIONS/220000_M31_5s_x1_n10/stack.jpg"), Kind::File);
     // Captures.
-    EXPECT_EQ(fs.kind(n5 + "/SHOTS/213012_SHOT.jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(n5 + "/SHOTS/20261205213012_SHOT.jpg"), Kind::File);  // the full UTC time, noon UTC night
     EXPECT_EQ(fs.kind(nn + "/SHOTS/S0002_SHOT.jpg"), Kind::File);
     // Not ours: where they were.
     for (const char *p : {"/sd/DCIM/IMG_1234.jpg", "/sd/OAFE/STACK/notes.txt", "/sd/OAFE/DARK/mine.fits"})
@@ -492,13 +492,13 @@ TEST(SdCheckTest, OldCardNameClashGetsASuffix)
     fs.dir(n5 + "/SESSIONS/023000_M42_20s_x4_n20");
     fs.file(n5 + "/SESSIONS/023000_M42_20s_x4_n20/0001.fits");
     fs.dir(n5 + "/SHOTS");
-    fs.file(n5 + "/SHOTS/213012_SHOT.jpg");
+    fs.file(n5 + "/SHOTS/20261205213012_SHOT.jpg");
     fs.file("/sd/OAFE/DARKS/0.5s_x1.fits");
     const Report r = check(fs, "/sd");
     EXPECT_EQ(r.errors, 0);
     EXPECT_EQ(fs.kind(n5 + "/SESSIONS/023000_M42_20s_x4_n20/0001.fits"), Kind::File);
     EXPECT_EQ(fs.kind(n5 + "/SESSIONS/023000_M42_20s_x4_n20-1/20261206-023000_M42_20s_x20_0001.fits"), Kind::File);
-    EXPECT_EQ(fs.kind(n5 + "/SHOTS/213012_SHOT-1.jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(n5 + "/SHOTS/20261205213012_SHOT-1.jpg"), Kind::File);
     EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/0.5s_x1-1.fits"), Kind::File);
     EXPECT_EQ(fs.removes, 0);
 }

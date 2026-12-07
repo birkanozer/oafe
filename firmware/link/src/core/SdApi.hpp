@@ -38,7 +38,7 @@ SdFormatVerdict sdFormatVerdict(const char *body, size_t n, bool present, bool b
 uint32_t bytesToMB(uint64_t bytes);  // whole MiB, rounded down
 
 // ---- Camera captures ("Save image"): OAFE/NIGHTS/<night>/SHOTS/<head>_<TARGET|SHOT>.jpg + shots.txt ----
-constexpr size_t kShotPathMax = 64;  // "OAFE/NIGHTS/2026-12-05/SHOTS/213012_<16>-99.jpg" is 51 characters
+constexpr size_t kShotPathMax = 64;  // "OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_<16>-99.fits" is 60 characters
 
 enum class CaptureState : uint8_t
 {

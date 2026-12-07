@@ -1,6 +1,7 @@
 #include "core/ClockSync.hpp"
 
 #include <cstdio>
+#include <cstring>
 
 #include "BridgeConfig.hpp"
 
@@ -199,6 +200,39 @@ void ClockSync::noReply(uint32_t nowMs)
 }
 
 void ClockSync::retry(uint32_t nowMs)  // the same step again later (a date already set must not skip the time)
+{
+    waitSet_ = true;
+    retryMs_ = nowMs + cfg::kClockRetryMs;
+}
+
+size_t SiteRead::next(bool driveUp, uint32_t nowMs, char *out, size_t cap)
+{
+    if (!due_ || !driveUp || cap < 5 || (waitSet_ && static_cast<int32_t>(nowMs - retryMs_) < 0))
+        return 0;
+    waitSet_ = false;
+    std::memcpy(out, ":Gg#", 5);
+    return 4;
+}
+
+void SiteRead::reply(const char *p, size_t n, uint32_t nowMs)
+{
+    double lon = 0;
+    if (!nights::parseSiteLon(p, n, lon))
+        return retry(nowMs);
+    site_.lonEast = lon;
+    site_.known   = true;
+    due_          = false;
+}
+
+void SiteRead::noReply(uint32_t nowMs) { retry(nowMs); }
+
+void SiteRead::onClient(const char *cmd, size_t len)
+{
+    if (len >= 3 && cmd[0] == ':' && cmd[1] == 'S' && cmd[2] == 'g')  // :Sg the longitude (:SG is the UTC offset)
+        again();
+}
+
+void SiteRead::retry(uint32_t nowMs)
 {
     waitSet_ = true;
     retryMs_ = nowMs + cfg::kClockRetryMs;

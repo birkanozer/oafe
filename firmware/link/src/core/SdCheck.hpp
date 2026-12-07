@@ -15,8 +15,9 @@
 //   n) and the folder created.
 // - A card from before the nights tree: its files move into it by FAT renames (nothing copied, nothing deleted, a taken
 //   name gets a "-<n>" suffix: core/SdApi clashName). Each step leaves the card consistent, so a crash or a pulled card
-//   midway resumes at the next mount; what is still in the old folders is what is left to do.
-//   * /DCIM/OAE_nnnn.jpg -> NIGHTS/<night>/SHOTS/<HHMMSS>_SHOT.jpg (the file's date: the Link's clock is UTC), or
+//   midway resumes at the next mount; what is still in the old folders is what is left to do. These old files keep
+//   the old night rule, noon to noon UTC (core/Nights: their old-form names are read that way).
+//   * /DCIM/OAE_nnnn.jpg -> NIGHTS/<night>/SHOTS/<yyyymmddhhmmss>_SHOT.jpg (the file's date: the Link's clock is UTC), or
 //     NIGHTS/NODATE/SHOTS/S nnnn_SHOT.jpg (no date: nnnn is the old capture number).
 //   * /OAFE/STACK/<id>_stack.jpg|.fits -> /OAFE/RAW/<id>/stack.jpg|.fits first (an orphan stack straight into its run
 //     folder in the new tree; a stack whose place is taken stays, counted as left), then

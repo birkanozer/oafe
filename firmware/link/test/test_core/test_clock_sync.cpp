@@ -402,3 +402,49 @@ TEST(ClockSyncTest, ParseXuSync)
     EXPECT_FALSE(bridge::parseXuSync("0,0,0", std::strlen("0,0,0"), st, sync));
     EXPECT_FALSE(bridge::parseXuSync("#", std::strlen("#"), st, sync));
 }
+
+// The site longitude read (:Gg#): once the Drive answers, again after a client's :Sg or the Drive's return; a lost or
+// unreadable reply is asked again after kClockRetryMs, the last value kept meanwhile.
+TEST(SiteReadTest, ReadsOnceTheDriveAnswersAndAgainAfterSg)
+{
+    bridge::SiteRead s;
+    char cmd[8];
+    EXPECT_FALSE(s.site().known);
+    EXPECT_EQ(s.next(false, 0, cmd, sizeof(cmd)), 0u);  // no Drive yet
+    ASSERT_EQ(s.next(true, 0, cmd, sizeof(cmd)), 4u);
+    EXPECT_STREQ(cmd, ":Gg#");
+    s.reply("-135*00#", 8, 10);
+    EXPECT_TRUE(s.site().known);
+    EXPECT_DOUBLE_EQ(s.site().lonEast, 135);
+    EXPECT_EQ(s.next(true, 20, cmd, sizeof(cmd)), 0u);  // read: nothing due
+    s.onClient(":SG-09#", 7);                             // the UTC offset, not the longitude
+    s.onClient(":St+41*01#", 10);
+    EXPECT_EQ(s.next(true, 30, cmd, sizeof(cmd)), 0u);
+    s.onClient(":Sg+105*00#", 11);
+    ASSERT_EQ(s.next(true, 40, cmd, sizeof(cmd)), 4u);
+    s.reply("+105*00#", 8, 50);
+    EXPECT_DOUBLE_EQ(s.site().lonEast, -105);
+    s.again();  // the Drive answers again after a lost :XU#
+    EXPECT_EQ(s.next(true, 60, cmd, sizeof(cmd)), 4u);
+}
+
+TEST(SiteReadTest, LostOrGarbledRepliesRetryLater)
+{
+    bridge::SiteRead s;
+    char cmd[8];
+    ASSERT_EQ(s.next(true, 1000, cmd, sizeof(cmd)), 4u);
+    s.noReply(1100);
+    EXPECT_EQ(s.next(true, 1100 + bridge::cfg::kClockRetryMs - 1, cmd, sizeof(cmd)), 0u);  // never once a pass
+    ASSERT_EQ(s.next(true, 1100 + bridge::cfg::kClockRetryMs, cmd, sizeof(cmd)), 4u);
+    s.reply("-028*59#", 8, 40000);
+    ASSERT_TRUE(s.site().known);
+    s.onClient(":Sg-030*00#", 11);
+    ASSERT_EQ(s.next(true, 40100, cmd, sizeof(cmd)), 4u);
+    s.reply("#", 1, 40200);  // garbage: the last value stays, asked again later
+    EXPECT_TRUE(s.site().known);
+    EXPECT_DOUBLE_EQ(s.site().lonEast, 28 + 59 / 60.0);
+    EXPECT_EQ(s.next(true, 40300, cmd, sizeof(cmd)), 0u);
+    EXPECT_EQ(s.next(true, 40200 + bridge::cfg::kClockRetryMs, cmd, sizeof(cmd)), 4u);
+    s.onClient(":Sg-030*00#", 11);  // a new :Sg reads at once, past the wait
+    EXPECT_EQ(s.next(true, 40400, cmd, sizeof(cmd)), 4u);
+}

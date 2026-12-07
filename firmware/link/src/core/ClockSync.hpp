@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Nights.hpp"
+
 // The Robin's clock from SNTP when no phone sets it (docs/architecture.md "Time sources"). Once per Robin boot (the Link's
 // own boot or a Robin reset with the Link up, seen as `:XU` date and time unset after they were set: observeXu), after
 // SNTP has the time (the station is online): if the Robin's date and time were both never set since its boot (`:XU`
@@ -57,5 +59,34 @@ class ClockSync
     uint32_t retryMs_ = 0;
     int gg_       = 0;
     int64_t day_  = 0;  // the local day (days since 1970) the :SC carried
+};
+
+// The site longitude the Drive stores, read with `:Gg#` for the card's night rule (core/Nights nightOf): at boot once the
+// Drive answers, again after a client's `:Sg` (the arbiter's watch: the Link's read goes only once the arbiter is idle,
+// so after it) and when the Drive answers again after a lost `:XU#`. A lost or unreadable reply is asked again after
+// cfg::kClockRetryMs; the last value read stays meanwhile. A Drive that never stored a site answers its default
+// (100 E in OAT): that counts as known. As every Link command: client 0, one at a time, only while the arbiter is idle.
+class SiteRead
+{
+  public:
+    // ":Gg#" in out (its length) when due, else 0. driveUp: an :XU# was answered and none lost since.
+    size_t next(bool driveUp, uint32_t nowMs, char *out, size_t cap);
+    void reply(const char *p, size_t n, uint32_t nowMs);  // the reply to that command
+    void noReply(uint32_t nowMs);                         // it got none
+    void onClient(const char *cmd, size_t len);           // every client command at submit: an :Sg asks again
+    void again()  // the Drive is back after a lost :XU#: read now (a retry wait no longer counts)
+    {
+        due_     = true;
+        waitSet_ = false;
+    }
+    const nights::Site &site() const { return site_; }
+
+  private:
+    void retry(uint32_t nowMs);
+
+    nights::Site site_;
+    bool due_       = true;
+    bool waitSet_   = false;
+    uint32_t retryMs_ = 0;
 };
 }  // namespace bridge

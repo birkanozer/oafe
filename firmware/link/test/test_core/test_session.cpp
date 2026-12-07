@@ -485,10 +485,19 @@ TEST(SessionTest, LogHeadIsKeyValue)
     char out[512];
     ASSERT_TRUE(sessionLogHead(l, out, sizeof(out)));
     EXPECT_STREQ(out, "mode=custom\ntype=light\ntarget=M42\nexposure=20\nexposure_set=20.000146\ngain=2\ncount=20\n"
-                      "start_utc=2026-12-05T21:30:00Z\nmount_ra=05:35:17\nmount_dec=-05*23:28\n"
-                      "optics=Finder, eyepiece 25 mm, pixels 1.4 um: focal length 400.0 mm\nlink=0.21.0\n");
-    // Only what is known: no clock, no mount reply, a dark run.
+                      "start_utc=2026-12-05T21:30:00Z\nnight_noon_utc=2026-12-05T12:00:00Z\nmount_ra=05:35:17\n"
+                      "mount_dec=-05*23:28\noptics=Finder, eyepiece 25 mm, pixels 1.4 um: focal length 400.0 mm\n"
+                      "link=0.21.0\n");
+    // A site known: its longitude and the night's local solar noon (135 E: 06:30 local on the 6th is the night of the
+    // 5th, whose noon was 03:00 UTC).
+    s.site = {135, true};
+    SessionLog j{&s, 20.000146, "2026-12-05T21:30:00Z", nullptr, nullptr, nullptr, nullptr};
+    ASSERT_TRUE(sessionLogHead(j, out, sizeof(out)));
+    EXPECT_STREQ(out, "mode=custom\ntype=light\ntarget=M42\nexposure=20\nexposure_set=20.000146\ngain=2\ncount=20\n"
+                      "start_utc=2026-12-05T21:30:00Z\nnight_noon_utc=2026-12-05T03:00:00Z\nsite_lon=135.000\n");
+    // Only what is known: no clock (no night noon, no site either), no mount reply, a dark run.
     SessionStart d{0.5, 3, 1, "DARK", "", true};
+    d.site = {135, true};
     SessionLog m{&d, 0.5, nullptr, nullptr, nullptr, nullptr, "0.21.0"};
     ASSERT_TRUE(sessionLogHead(m, out, sizeof(out)));
     EXPECT_STREQ(out, "mode=custom\ntype=dark\ntarget=DARK\nexposure=0.5\nexposure_set=0.500000\ngain=1\ncount=3\n"
@@ -995,7 +1004,8 @@ TEST(SessionModeTest, LogHeadCarriesTheModeAndTheProbe)
     char out[512];
     ASSERT_TRUE(sessionLogHead(l, out, sizeof(out)));
     EXPECT_STREQ(out, "mode=auto\ntype=light\ntarget=M42\nexposure=30\nexposure_set=30.000102\nprobe_exposure=5\n"
-                      "probe_median=80\nexposure_locked=30\ngain=4\ncount=20\nlink=0.21.0\n");
+                      "probe_median=80\nexposure_locked=30\ngain=4\ncount=20\nnight_noon_utc=2026-12-05T12:00:00Z\n"
+                      "link=0.21.0\n");
     SessionStart p{20, 10, 2, "", "", false};
     p.mode = SessionMode::Preset;
     SessionLog m{&p, 20.000146, nullptr, nullptr, nullptr, nullptr, nullptr};

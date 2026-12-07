@@ -124,9 +124,9 @@ bool stampOfStart(const SessionStart &s, uint32_t seq, nights::Stamp &st)
     if (s.time[0])
     {
         const uint32_t utc = nights::utcOfCompact(s.time);
-        return utc >= nights::kClockFrom && nights::stampOf(utc, 0, st);
+        return utc >= nights::kClockFrom && nights::stampOf(utc, 0, s.site, st);
     }
-    return nights::stampOf(0, seq, st);
+    return nights::stampOf(0, seq, s.site, st);
 }
 }  // namespace
 
@@ -182,6 +182,15 @@ bool sessionLogHead(const SessionLog &l, char *out, size_t cap)
     std::snprintf(num, sizeof(num), "%d", s.count);
     line("count", num);
     line("start_utc", l.start);
+    const uint32_t utc = nights::phoneUtc(s.time);  // the night's noon and the site it came from (none for NODATE)
+    char noon[24];
+    line("night_noon_utc",
+         utc && nights::isoOf(nights::nightNoonUtc(nights::nightOf(utc, s.site.lonEast, s.site.known), s.site), noon,
+                              sizeof(noon))
+             ? noon
+             : nullptr);
+    std::snprintf(num, sizeof(num), "%.3f", s.site.lonEast);
+    line("site_lon", utc && s.site.known ? num : nullptr);
     line("mount_ra", l.ra);
     line("mount_dec", l.dec);
     if (l.optics)
