@@ -12,14 +12,16 @@
 //   (scan): only what the Link makes may be there (NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/,
 //   SHOTS/*.jpg|*.fits|shots.txt}, DARKS/*.fits|*.txt, files in CATALOG, FIRMWARE and BACKUP, boot-check.txt; *.part
 //   too; run folders' own files are not looked into). Anything else (an older layout's SESSIONS, RAW, STACK, DARK,
-//   another tool's files) makes the layout unknown: the report says so with the first names, and nothing is written
-//   to the card, not even the folders, until the phone's choice: Format, or Use anyway (useAnyway: the marker; the
-//   old files stay untouched and are never listed). An empty card, or one holding only the Link's files, gets the
-//   marker at once. Files outside /OAFE are not looked at.
+//   another tool's files), or a folder that cannot be read, makes the layout unknown: the report says so with the
+//   first names (the scan stops after more than kMaxSessions), and nothing is written to the card, not even the
+//   folders, until the phone's choice: Format, or Use anyway (check with useAnyway: the marker; the old files stay
+//   untouched and are never listed). An empty card, or one holding only the Link's files, gets the marker at once.
+//   Files outside /OAFE are not looked at.
 // - Expected tree: /OAFE, /OAFE/NIGHTS, /OAFE/DARKS, /OAFE/CATALOG, /OAFE/FIRMWARE, /OAFE/BACKUP (core/Nights has the
 //   nights tree). A missing folder is created; a FILE where a folder belongs is an error (left as it is).
-// - Leftover temp files (*.part: the catalog upload and download write one) are removed from the expected folders. At
-//   mount time no writer can have one open, so every one found is from before this mount.
+// - Leftover temp files (*.part: the catalog upload and download write one) are removed from CATALOG, DARKS, FIRMWARE
+//   and BACKUP (never /OAFE itself: one there may be another tool's). At mount time no writer can have one open, so
+//   every one found is from before this mount.
 // - The catalog swap (stars.bin -> stars.bin.old, stars.bin.part -> stars.bin): stars.bin missing with a
 //   stars.bin.old there is put back; an old copy beside a stars.bin is removed.
 // - A run folder (any night's RAWS or DARKRUNS) with no stack (neither its STACKED JPEG, or a dark run's own, nor its
@@ -69,22 +71,23 @@ struct Report
     bool restored = false;  // stars.bin put back from stars.bin.old
     bool unknown  = false;  // strangers > 0: nothing was written, the phone offers Format or Use anyway
     bool marked   = false;  // the marker was written at this mount
+    bool markerFailed = false;  // it could not be written (GET /api/sd "error":"marker"; the page says so)
     std::vector<std::string> actions;   // "created /OAFE/DARKS", ... (card-relative)
     std::vector<std::string> sessions;  // unfinished run folders, "<night>/<GROUP>/<name>"
     std::vector<std::string> foreign;   // the first unknown entries, card-relative ("OAFE/RAW", ...)
 };
 
-Report check(Fs &fs, const std::string &root);
-// Use anyway (the phone's POST /api/sd/layout): the marker, so the next check takes the card as the Link's and leaves
-// the unknown entries alone. False when /OAFE is not there or the write fails.
-bool useAnyway(Fs &fs, const std::string &root);
+// `useAnyway` (the phone's POST /api/sd/layout): an unknown layout gets the marker first and is then checked as the
+// Link's; the unknown entries stay untouched. A marker that cannot be written leaves the card unknown, nothing else
+// written (markerFailed).
+Report check(Fs &fs, const std::string &root, bool useAnyway = false);
 
 bool isTempName(const char *name);  // "*.part", any case
 
 // /OAFE/boot-check.txt: a few plain lines. `version` goes on the first line.
 std::string reportText(const Report &r, const char *version);
 
-// The "check" object of GET /api/sd: {"state":"unknown"|"errors"|"repaired"|"ok","created":n,"removed":n,
+// The "check" object of GET /api/sd: {"state":"unknown"|"errors"|"repaired"|"ok",["error":"marker",]"created":n,"removed":n,
 // "restored":bool,"unstacked":n,"errors":n,"strangers":n,"sessions":["2026-12-05/RAWS/...",...],"foreign":["OAFE/RAW",
 // ...]}. Names with characters outside [A-Za-z0-9._/-] are counted but not listed. False when it does not fit `cap`
 // (with NUL).

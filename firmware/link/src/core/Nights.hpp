@@ -118,8 +118,8 @@ bool stackJpg(const char *dir, char *out, size_t cap);
 // the local night must carry its date) or S nnnn. Shots before v0.21.1 have the short HHMMSS head.
 bool shotName(const Stamp &st, const char *target, const char *ext, char *out, size_t cap);
 
-// A run folder name read back, new or old form (also with a migration's "-<n>" clash suffix at its end); false, out
-// cleared, for another name. The new form is told by its end (a 14-digit UTC time or S nnnn), the old one by its
+// A run folder name read back, new or old form (also with a "-<n>" clash suffix at its end, as older Links wrote);
+// false, out cleared, for another name. The new form is told by its end (a 14-digit UTC time or S nnnn), the old one by its
 // start, so a target such as 213000 or S0007 is no trouble.
 struct Leaf
 {

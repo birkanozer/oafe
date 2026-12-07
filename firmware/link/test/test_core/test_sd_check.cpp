@@ -16,6 +16,7 @@ class FakeFs : public Fs
   public:
     std::map<std::string, Kind> nodes;
     std::map<std::string, bool> failMkdir, failRemove, failList;
+    bool failWrite = false;
     std::map<std::string, std::string> text;  // what writeFile wrote
     int removes = 0;
 
@@ -62,7 +63,7 @@ class FakeFs : public Fs
     bool writeFile(const std::string &p, const char *t) override
     {
         const auto slash = p.rfind('/');
-        if (kind(p) == Kind::Dir || kind(p.substr(0, slash)) != Kind::Dir)
+        if (failWrite || kind(p) == Kind::Dir || kind(p.substr(0, slash)) != Kind::Dir)
             return false;
         nodes[p] = Kind::File;
         text[p]  = t;
@@ -237,10 +238,10 @@ TEST(SdCheckTest, UseAnywayWritesTheMarker)
     fs.dir("/sd/OAFE/RAW");
     fs.file("/sd/OAFE/RAW/x.part");
     ASSERT_TRUE(check(fs, "/sd").unknown);
-    ASSERT_TRUE(useAnyway(fs, "/sd"));
+    Report r = check(fs, "/sd", true);
     EXPECT_EQ(fs.text[kLayout], kMarkerText);
-    Report r = check(fs, "/sd");
     EXPECT_FALSE(r.unknown);
+    EXPECT_TRUE(r.marked);
     EXPECT_EQ(r.created, 5);
     EXPECT_EQ(r.errors, 0);
     EXPECT_EQ(fs.kind("/sd/OAFE/RAW/x.part"), Kind::File);  // not one of the folders it cleans
@@ -248,9 +249,45 @@ TEST(SdCheckTest, UseAnywayWritesTheMarker)
     r                = check(fs, "/sd");
     EXPECT_EQ(fs.nodes, after);
     EXPECT_NE(json(r).find(R"("state":"ok")"), std::string::npos);
-    EXPECT_TRUE(useAnyway(fs, "/sd"));  // again: nothing to do
+    r = check(fs, "/sd", true);  // again: nothing to do
+    EXPECT_EQ(fs.nodes, after);
+}
+
+// A marker that cannot be written: Use anyway leaves the card unknown and writes nothing else; an empty card gets its
+// folders but says so. GET /api/sd carries "error":"marker" for the page.
+TEST(SdCheckTest, MarkerThatCannotBeWrittenIsReported)
+{
+    FakeFs fs;
+    fs.dir("/sd/OAFE");
+    fs.dir("/sd/OAFE/RAW");
+    fs.failWrite = true;
+    const auto before = fs.nodes;
+    Report r          = check(fs, "/sd", true);
+    EXPECT_TRUE(r.unknown);
+    EXPECT_TRUE(r.markerFailed);
+    EXPECT_EQ(fs.nodes, before);
+    EXPECT_NE(json(r).find(R"({"state":"unknown","error":"marker",)"), std::string::npos) << json(r);
     FakeFs empty;
-    EXPECT_FALSE(useAnyway(empty, "/sd"));  // no /OAFE: nothing to choose
+    empty.failWrite = true;
+    r               = check(empty, "/sd");
+    EXPECT_FALSE(r.unknown);
+    EXPECT_TRUE(r.markerFailed);
+    EXPECT_EQ(r.created, 6);
+    EXPECT_NE(json(r).find(R"({"state":"errors","error":"marker",)"), std::string::npos) << json(r);
+}
+
+// A folder the scan cannot read: no marker on a guess, nothing written; the folder is named.
+TEST(SdCheckTest, UnreadableFolderIsUnknown)
+{
+    FakeFs fs;
+    oursOnly(fs);
+    fs.failList[kN5] = true;
+    const auto before = fs.nodes;
+    const Report r    = check(fs, "/sd");
+    EXPECT_TRUE(r.unknown);
+    EXPECT_EQ(fs.nodes, before);
+    ASSERT_EQ(r.foreign.size(), 1u);
+    EXPECT_EQ(r.foreign[0], "OAFE/NIGHTS/2026-12-05");
 }
 
 TEST(SdCheckTest, FileInAFoldersPlaceIsLeftAndReported)
@@ -290,7 +327,9 @@ TEST(SdCheckTest, TempFilesGoUserDataStays)
     fs.file("/sd/OAFE/DARKS/5s_x1.fits");
     fs.dir("/sd/OAFE/DARKS/old.part");  // a folder with that name is not a temp file
     fs.file("/sd/OAFE/DARKS/a.partial");
+    fs.file("/sd/OAFE/other.part");  // /OAFE itself: maybe another tool's (kept with Use anyway), never removed
     const Report r = check(fs, "/sd");
+    EXPECT_EQ(fs.kind("/sd/OAFE/other.part"), Kind::File);
     EXPECT_EQ(r.removed, 2);
     EXPECT_EQ(fs.kind("/sd/OAFE/CATALOG/stars.bin.part"), Kind::None);
     EXPECT_EQ(fs.kind("/sd/OAFE/FIRMWARE/x.PART"), Kind::None);
@@ -390,7 +429,7 @@ TEST(SdCheckTest, ReportListsAreCapped)
     for (int i = 0; i < 30; ++i)
         many.dir("/sd/OAFE/OLD" + std::to_string(i));
     const Report u = check(many, "/sd");
-    EXPECT_EQ(u.strangers, 30);
+    EXPECT_EQ(u.strangers, static_cast<int>(kMaxSessions) + 1);  // the scan stops there: "more than 8"
     EXPECT_EQ(u.foreign.size(), kMaxSessions);
 }
 

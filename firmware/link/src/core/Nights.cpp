@@ -322,7 +322,7 @@ bool parseLeafInto(const char *leaf, Leaf &out)
     }
     if (k < 4)
         return false;
-    // A clash suffix "-<n>" at the end of the name (the old card moves before v0.21.1 made them).
+    // A clash suffix "-<n>" at the end of the name (older Links wrote them for a taken name).
     size_t last = len[k - 1];
     if (const char *dash = static_cast<const char *>(std::memchr(part[k - 1], '-', last)))
     {

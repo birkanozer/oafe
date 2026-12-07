@@ -14,6 +14,9 @@ namespace
 // FIRMWARE: controller images and their .sig (hw/RobinUpdate); BACKUP: the controller's settings before an update.
 constexpr const char *kFolders[] = {"/OAFE",          "/OAFE/NIGHTS", "/OAFE/DARKS", "/OAFE/CATALOG",
                                     "/OAFE/FIRMWARE", "/OAFE/BACKUP"};
+// Where the Link's own temp files are (catalog uploads and builds, update downloads): never /OAFE itself, where a
+// *.part may be another tool's.
+constexpr const char *kTempFolders[] = {"/OAFE/CATALOG", "/OAFE/DARKS", "/OAFE/FIRMWARE", "/OAFE/BACKUP"};
 
 void note(Report &r, const std::string &line)
 {
@@ -101,13 +104,18 @@ void stranger(Report &r, const std::string &rel)
         r.foreign.push_back(rel);
 }
 
-// The entries of card folder `rel`; an unreadable one is an error (counted), not a stranger.
+// Enough seen: the scan stops once more than kMaxSessions entries are unknown (the count reads "more than 8").
+bool enough(const Report &r) { return r.strangers > static_cast<int>(kMaxSessions); }
+
+// The entries of card folder `rel`; one that cannot be read is an error and makes the layout unknown too (the card is
+// not known to be the Link's: no marker on a guess).
 bool entries(Fs &fs, const std::string &root, const std::string &rel, std::vector<Entry> &out, Report &r)
 {
     if (fs.list(root + "/" + rel, out))
         return true;
     ++r.errors;
     note(r, "cannot list /" + rel);
+    stranger(r, rel);
     return false;
 }
 
@@ -120,6 +128,8 @@ void scanNight(Fs &fs, const std::string &root, const std::string &rel, Report &
         return;
     for (const Entry &g : groups)
     {
+        if (enough(r))
+            return;
         const std::string grel = rel + "/" + g.name;
         const bool stacked = same(g.name, "STACKED"), runs = same(g.name, "RAWS") || same(g.name, "DARKRUNS");
         if (!g.dir || !(stacked || runs || same(g.name, "SHOTS")))
@@ -132,6 +142,8 @@ void scanNight(Fs &fs, const std::string &root, const std::string &rel, Report &
             continue;
         for (const Entry &e : list)
         {
+            if (enough(r))
+                return;
             nights::Leaf l;
             const std::string base = endsWith(e.name, ".jpg") ? e.name.substr(0, e.name.size() - 4) : "";
             const bool ours = stacked ? !e.dir && !base.empty() && nights::parseLeaf(base.c_str(), l)
@@ -153,6 +165,8 @@ void scan(Fs &fs, const std::string &root, Report &r)
         return;
     for (const Entry &e : top)
     {
+        if (enough(r))
+            return;
         const std::string rel = "OAFE/" + e.name;
         if (!e.dir)
         {
@@ -167,6 +181,8 @@ void scan(Fs &fs, const std::string &root, Report &r)
             if (entries(fs, root, rel, nightsList, r))
                 for (const Entry &n : nightsList)
                 {
+                    if (enough(r))
+                        return;
                     if (n.dir && nights::nightOk(n.name.c_str(), n.name.size()))
                         scanNight(fs, root, rel + "/" + n.name, r);
                     else
@@ -264,39 +280,39 @@ bool isTempName(const char *name)
     return true;
 }
 
-Report check(Fs &fs, const std::string &root)
+Report check(Fs &fs, const std::string &root, bool useAnyway)
 {
     Report r;
     const bool marked = fs.kind(root + kMarker) == Kind::File;
     if (!marked)
     {
         scan(fs, root, r);
-        if (r.unknown)
-            return r;  // nothing written until the phone's choice (Format, or useAnyway)
+        if (r.unknown && !useAnyway)
+            return r;  // nothing written until the phone's choice (Format, or Use anyway)
+    }
+    auto mark = [&]() {
+        if (fs.writeFile(root + kMarker, kMarkerText))
+            return r.marked = true;
+        ++r.errors;
+        r.markerFailed = true;
+        note(r, std::string("cannot write ") + kMarker);
+        return false;
+    };
+    if (r.unknown)  // Use anyway: the marker first; without it the card stays unknown and nothing else is written
+    {
+        if (!mark())
+            return r;
+        r.unknown = false;
     }
     for (const char *rel : kFolders)
         ensureDir(fs, root, rel, r);
-    if (!marked)  // an empty card, or one that holds only what the Link makes
-    {
-        if (fs.writeFile(root + kMarker, kMarkerText))
-            r.marked = true;
-        else
-        {
-            ++r.errors;
-            note(r, std::string("cannot write ") + kMarker);
-        }
-    }
-    for (const char *rel : kFolders)  // the temp files are looked for in the same folders
+    if (!marked && !r.marked)  // an empty card, or one that holds only what the Link makes
+        mark();
+    for (const char *rel : kTempFolders)
         removeTemps(fs, root, rel, r);
     catalogSwap(fs, root, r);
     unstacked(fs, root, r);
     return r;
-}
-
-bool useAnyway(Fs &fs, const std::string &root)
-{
-    return fs.kind(root + "/OAFE") == Kind::Dir && (fs.kind(root + kMarker) == Kind::File ||
-                                                     fs.writeFile(root + kMarker, kMarkerText));
 }
 
 std::string reportText(const Report &r, const char *version)
@@ -334,6 +350,8 @@ bool reportJson(const Report &r, char *out, size_t cap)
                         : (r.created || r.removed || r.restored) ? "repaired"
                                                                  : "ok";
     std::string s = std::string("{\"state\":\"") + state + "\"";
+    if (r.markerFailed)
+        s += ",\"error\":\"marker\"";
     char nums[200];
     std::snprintf(nums, sizeof(nums),
                   ",\"created\":%d,\"removed\":%d,\"restored\":%s,\"unstacked\":%d,\"errors\":%d,\"strangers\":%d,"

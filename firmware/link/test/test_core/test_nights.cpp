@@ -243,7 +243,7 @@ TEST(NightsTest, LeafReadBack)
     EXPECT_DOUBLE_EQ(l.expS, 0.5);
     EXPECT_EQ(l.gain, 16);
     EXPECT_EQ(l.count, 999);
-    ASSERT_TRUE(parseLeaf("213000_M-42_0.01s_x1_n3-2", l));  // a clash suffix from the migration
+    ASSERT_TRUE(parseLeaf("213000_M-42_0.01s_x1_n3-2", l));  // a clash suffix (older Links)
     EXPECT_EQ(l.count, 3);
     for (const char *bad : {"", "213000", "213000_M42_20s_x2", "213000_M42_20_x2_n20", "21300_M42_20s_x2_n20",
                             "213000_M42_20s_g2_n20", "213000_M42_20s_x2_n", "213000_M4.2_20s_x2_n20",
