@@ -119,8 +119,9 @@ file. Slices and their order: `docs/architecture.md` §8.
     always enumerated; a Settings toggle "USB drive" only presents the card (media present) or hides it (not ready),
     refused while a session, stack, download or update runs. Flashing over that port: the 1200-baud touch into the
     ROM loader (Arduino's TinyUSB CDC), else the BOOT button; a crash before USB starts needs the button; JTAG is lost.
-  - Card dump (`OAFE_CARDDUMP`) hung once after ~200 MB (no reply until a hard reset); the bench script resets and
-    resumes. Find the stall (USB Serial/JTAG write or the SD job).
+  - Card dump (`OAFE_CARDDUMP`): over 4.5 GB it hung 6 times (no reply until an esptool hard reset), dropped bytes
+    (the 1 s TX timeout) and got WiFi log lines inside the file data; the CRC caught every one and the bench script
+    resets and retries. Keep the log off the port during a get, and find the stall (USB Serial/JTAG write or the SD job).
 - **Images page.** Self-test coverage of `/api/files`.
 - **Round v0.21 follow-ups (parked from the reviews).**
   - SdCheck's old-card move lists each old folder in one go (`listOld`, strings and vectors on the SD task's 10 KB

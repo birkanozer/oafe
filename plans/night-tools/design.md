@@ -14,7 +14,9 @@ Round requested by the user on 2026-12-07, after the link-perf bench. Branch `fe
    - An Auto session says so: `031233_UMA_auto50s_x1_n20`. Today the name reads like the 50 s preset.
    - A session with no target writes `NT` where the target goes. Today that part is left out.
    - Times stay UTC.
-3. **Nights switch at local solar noon.** The night is computed from the site's longitude, which the Drive stores.
+3. **Nights switch at 10:00 local solar time, 2 h before local solar noon** (user, 2026-12-07). The night is computed
+   from the site's longitude, which the Drive stores. Switching before noon keeps late-morning and afternoon test
+   sessions, and daylight targets such as Venus before sundown, with the evening they lead into.
    - Today a night switches at noon UTC. East of about UTC+6 that splits one observing night in the evening.
    - Names and FITS stay UTC.
    - No site set: noon UTC, as today.
@@ -43,6 +45,7 @@ Round requested by the user on 2026-12-07, after the link-perf bench. Branch `fe
 | Dark run folder | `OAFE/DARKS/RUNS/<date>_<time>_<exp>_x<gain>_n<count>` (flat, newest first) |
 | Auto in the name | `auto<exp>`, e.g. `auto50s` |
 | Local noon from | the site's longitude (solar noon, no daylight-saving jumps), fallback noon UTC |
+| Switch time | 2 h before local solar noon (10:00 solar), one constant `kNightSwitchBeforeNoonH` in BridgeConfig |
 | Cancel scope | every safe job; flash writes show progress only |
 | Time in names | UTC stays |
 | No target | `NT` |
@@ -92,8 +95,8 @@ Fix what the numbers show. Never trade away STOP latency: a long send must not h
   in the classic protocol). Check what OAT returns and how `app/setup.js` writes `:Sg`.
 - Cache the value in the Link. Read it at boot, and again after any client `:Sg` the arbiter sees (`ClockSync`
   already reads `:GG`).
-- `nightOf(utc, lonEastDeg, known)`: the date of `utc + lonEast/15 h - 12 h`. With no longitude: `utc - 12 h`, today's
-  rule.
+- `nightOf(utc, lonEastDeg, known)`: the date of `utc + lonEast/15 h - (12 h - kNightSwitchBeforeNoonH)`. With no
+  longitude: noon UTC as today (`utc - 12 h`); keep that fallback unshifted.
 - The session's night is decided once, at its start. A later site change never moves a folder.
 - The sort key "seconds since noon" (Nights.hpp) becomes "seconds since that night's local noon". The key only orders
   folders inside one night, so keep it monotonic.

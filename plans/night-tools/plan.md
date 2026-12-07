@@ -48,7 +48,7 @@ collide.
 5. `targetOk`: refuse `NT` as a user target, with error text in every language (or the rule chosen in the review).
 6. Docs: the wiki Images/Camera pages, `firmware/link/CLAUDE.md` SD layout lines, CHANGELOG.
 
-## 3. Nights at local solar noon (Opus)
+## 3. Nights switch 2 h before local solar noon (Opus)
 
 1. The Link learns the site longitude: read `:Gg#` at boot (after the Drive's first `:XNM`) and after a client `:Sg`.
    - Parse it into degrees east.
@@ -58,7 +58,8 @@ collide.
    - `nightOf(utc, lon, known)`.
    - The sort key relative to local noon.
    - `startUtcOf` takes the night's UTC noon.
-   - Tests at the edges: UTC+9 at 20:59 and 21:01, UTC-7, lon ±180, no site.
+   - The switch is 10:00 local solar time (`kNightSwitchBeforeNoonH` = 2, design.md goal 3).
+   - Tests at the edges: the switch minute at lon 0, +135 (Japan) and -105 (UTC-7), lon ±180, no site.
 3. Every caller that names a night uses it. Callers: sessions, shots, dark runs (their date part) and `SdCheck`
    migration.
 4. session.txt: `night_noon_utc=` (and `site_lon=`, which BACKLOG's session.txt item also wants).
