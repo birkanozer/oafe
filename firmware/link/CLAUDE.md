@@ -312,15 +312,19 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `core/SdCheck` runs before anything else sees the card. A card without the marker `/OAFE/LAYOUT` is scanned: only
   what the Link makes may be under `/OAFE` (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/,
   SHOTS/*.jpg|*.fits|shots.txt}`, `DARKS/*.fits|*.txt`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `boot-check.txt`,
-  `*.part`; files outside `/OAFE` are never looked at). Anything else makes the layout unknown: nothing is written, not
-  even the folders or `boot-check.txt`, `sd::mounted()` stays false (`sd::layoutUnknown()`), every card route and
-  writer refuses with `"layout"` (`sd::cardError()` / `cardErrorJson()`: a new card route uses them), and the phone
-  offers Format or Use anyway (`POST /api/sd/layout`: `sdcheck::useAnyway` writes the marker, the check runs again; the
-  unknown entries stay untouched and are never listed). An empty card, or one holding only the Link's files, gets the
-  marker at once. A new file or folder the Link writes under `/OAFE` goes into the scan's list (`scan`/`scanNight`)
+  `*.part`; files outside `/OAFE` are never looked at). Anything else, or a folder it cannot read, makes the layout
+  unknown: nothing is written, not even the folders or `boot-check.txt`; `sd::writable()` stays false
+  (`sd::layoutUnknown()`) while `sd::mounted()` stays true, so reads go on (solves, catalogs, lists, downloads, backups,
+  the Drive image) and every writer (sessions, re-stack, captures, darks, catalog builds and uploads, Drive update
+  downloads and backups, deletes) asks `sd::writable()` and refuses with `"layout"` (`sd::cardError()` /
+  `cardErrorJson()`; a new writer does the same, a new reader asks `mounted()` and says `"nocard"`). The phone offers
+  Format or Use anyway (`POST /api/sd/layout`: `sdcheck::check(..., true)` writes the marker first, then checks the
+  card as the Link's; a marker that cannot be written leaves it unknown and shows `"error":"marker"`). The unknown
+  entries stay untouched and are never listed. An empty card, or one holding only the Link's files, gets the marker at
+  once. A new file or folder the Link writes under `/OAFE` goes into the scan's list (`scan`/`scanNight`)
   in the same change, or a card that holds one and lost its marker reads as "unknown". No renames at mount
   (no migration of older layouts, decision 2026-12-07): the check makes the expected folders (`/OAFE`, `NIGHTS`,
-  `DARKS`, `CATALOG`, `FIRMWARE`, `BACKUP`), removes `*.part` there, finishes or undoes the catalog swap and lists
+  `DARKS`, `CATALOG`, `FIRMWARE`, `BACKUP`), removes `*.part` in `CATALOG`, `DARKS`, `FIRMWARE`, `BACKUP` (never in `/OAFE` itself), finishes or undoes the catalog swap and lists
   unfinished runs; a new temp file must end in `.part`. Images live only under `/OAFE/NIGHTS/<night>/`
   (`STACKED/<base>.jpg` the stacked JPEGs only, `RAWS/<base>/` a session's frames, stack FITS and text, the folder
   named as its JPEG, `DARKRUNS/<base>/` with its JPEG inside, `SHOTS` until shots become sessions; names from

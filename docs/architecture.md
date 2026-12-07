@@ -398,14 +398,18 @@ share (below):
     (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/, SHOTS/*.jpg|*.fits|shots.txt}`,
     `DARKS/*.fits|*.txt`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `boot-check.txt`, `*.part`; run folders' own files
     are not looked into; nothing outside `/OAFE` is looked at). Anything else (an older layout's `SESSIONS`, `RAW`,
-    `STACK`, `DARK`, another tool's files) makes the layout unknown: nothing is written, not even the folders or
-    `boot-check.txt`; `sd::mounted()` stays false, so every card route and writer refuses with `"layout"`; the phone
-    offers Format (the format below) or Use anyway (`POST /api/sd/layout {"confirm":"use"}` -> 202: the marker, then the
-    check again; 400 invalid, 403 origin, 409 busy | notpending, 503 nocard). The unknown entries stay untouched and are
-    never listed. An empty card (a fresh format) or one holding only the Link's files gets the marker at once. No
+    `STACK`, `DARK`, another tool's files), or a folder that cannot be read, makes the layout unknown (the scan stops
+    after more than 8 such entries): nothing is written, not even the folders or `boot-check.txt`; `sd::writable()`
+    stays false, so every writer (sessions, re-stack, captures, darks, catalog builds and uploads, Drive update
+    downloads and backups, deletes) refuses with `"layout"`, while reads go on (`sd::mounted()`: solves, catalogs,
+    lists, downloads, backups, the Drive image). The phone offers Format (the format below) or Use anyway
+    (`POST /api/sd/layout {"confirm":"use"}` -> 202: the marker first, then the check as the Link's card; a marker that
+    cannot be written leaves it unknown with `"error":"marker"`; 400 invalid, 403 origin, 409 busy | notpending, 503
+    nocard). The unknown entries stay untouched and are never listed. An empty card (a fresh format) or one holding only
+    the Link's files gets the marker at once (a failed write: `"error":"marker"` too). No
     migration of older layouts: nothing is renamed or moved at mount (decision 2026-12-07). Then the expected tree
     `/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`, `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`: a missing folder is
-    made (a file in its way is an error, left as it is); leftover `*.part` files (the catalog's) in those folders are
+    made (a file in its way is an error, left as it is); leftover `*.part` files (the catalog's) in `CATALOG`, `DARKS`, `FIRMWARE`, `BACKUP` (never `/OAFE` itself) are
     removed (at mount no writer can hold one, and the Link has no clock to compare dates); a catalog swap cut by a
     power loss is finished or undone (`stars.bin.old`); a run folder in a night's `RAWS` or `DARKRUNS` without its stack
     JPEG (`STACKED/<name>.jpg`; a dark run's in its folder) or FITS (`<name>.fits`, old form `stack.jpg`/`stack.fits`)

@@ -89,8 +89,9 @@ offers two buttons:
 - **Use anyway** (after a confirm) keeps those files exactly as they are; the Link does not show them and writes its
   own next to them. It leaves a small file, `OAFE/LAYOUT`, so it does not ask again for this card.
 
-Until you choose, the Link writes nothing to the card: sessions, saved images, dark frames and catalog builds are
-refused with a message pointing here, and Settings > SD card says the same. Files outside `OAFE` (a camera's `DCIM`,
+Until you choose, the Link writes nothing to the card: sessions, saved images, dark frames, catalog builds, Drive
+update downloads and deletes are refused with a message pointing here, and Settings > SD card says the same. Reading
+goes on: the Link's own images are listed and can be downloaded, and plate solving uses the catalogs on the card. Files outside `OAFE` (a camera's `DCIM`,
 your own folders) are never looked at. A new or freshly formatted card is taken as the Link's at once. The Link never
 moves or renames files from an older layout; copy them to a computer if you want to keep them, then format.
 
