@@ -36,6 +36,9 @@ struct SessionStart
     bool dark;           // a dark session (cap on): its stack is the master dark for this exposure and gain
     SessionMode mode = SessionMode::Custom;
     nights::Site site{};  // the site longitude at the start (hw/Session): the night, decided once (never from the body)
+    // A dark batch's: the UTC moment its night comes from (its first pair), with `site` as the batch took it, so the
+    // batch never splits across two nights; 0 = the night of `time` at the site hw/Session reads at the start.
+    uint32_t nightUtc = 0;
 };
 
 enum class SessionPost

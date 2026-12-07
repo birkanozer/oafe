@@ -113,6 +113,20 @@ TEST(SessionTest, Ids)
     EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/SESSIONS/NGC7000_4s_x1_n10_S0007");  // no clock
     EXPECT_FALSE(sessionDir(n, 0, dir, sizeof(dir)));
     EXPECT_FALSE(sessionDir(n, 7, dir, 20));
+    // A site known: the local night (135 E switches at 01:00 UTC).
+    SessionStart j{20, 20, 2, "M42", "20261206T013000Z", false};
+    j.site = {135, true};
+    ASSERT_TRUE(sessionDir(j, 1, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-06/SESSIONS/M42_20s_x2_n20_20261206013000");
+    // A dark batch keeps its first pair's night: a pair after the switch stays there, its name keeps its own time.
+    SessionStart k{20, 20, 2, "DARK", "20261206T013000Z", true};
+    k.site     = {135, true};
+    k.nightUtc = nights::utcOfCompact("20261206T005000Z");
+    ASSERT_TRUE(sessionDir(k, 1, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206013000");
+    k.time[0] = '\0';  // no clock: NODATE whatever the batch's night
+    ASSERT_TRUE(sessionDir(k, 3, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/DARKRUNS/DARK_20s_x2_n20_S0003");
 }
 
 // NT is the name's "no target", so a user target NT is refused; the frame count stops at 999, the three digits of a
@@ -495,6 +509,9 @@ TEST(SessionTest, LogHeadIsKeyValue)
     ASSERT_TRUE(sessionLogHead(j, out, sizeof(out)));
     EXPECT_STREQ(out, "mode=custom\ntype=light\ntarget=M42\nexposure=20\nexposure_set=20.000146\ngain=2\ncount=20\n"
                       "start_utc=2026-12-05T21:30:00Z\nnight_noon_utc=2026-12-05T03:00:00Z\nsite_lon=135.000\n");
+    s.nightUtc = nights::utcOfCompact("20261204T230000Z");  // a dark batch's first pair, the night before
+    ASSERT_TRUE(sessionLogHead(j, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, "night_noon_utc=2026-12-04T03:00:00Z\n"), nullptr) << out;
     // Only what is known: no clock (no night noon, no site either), no mount reply, a dark run.
     SessionStart d{0.5, 3, 1, "DARK", "", true};
     d.site = {135, true};
