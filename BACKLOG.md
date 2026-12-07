@@ -100,6 +100,21 @@ file. Slices and their order: `docs/architecture.md` §8.
   (eyepiece / finder) on its own line, the Drive version, the guiding RMS or the Keep centred corrections over the run,
   and a saturation summary. Mode, exposure (Auto's probe and lock), gain, count, target, start/end UTC, mount RA/DEC,
   optics, the dark used, frames kept/dropped, the stack result, end reason and the Link version are there.
+- **User requests 2026-12-07 (after the link-perf bench).**
+  - Session names: an Auto session shows it (`_auto`, e.g. `031233_UMA_auto50s_x1_n20` or similar; today it reads like
+    the 50 s preset); no target writes `NT` instead of leaving the part out. Names stay UTC.
+  - Nights switch at local noon (from the site's longitude, or the phone's UTC offset), not noon UTC: east of ~UTC+6 a
+    night splits in the evening today (Japan 21:00, East Australia 22:00). Names and FITS keep UTC.
+  - Activity banner: one permanent strip above STOP listing what runs (imaging session n/N and stacking, dark run,
+    download %, Link/Drive update step, catalog build), each with its own stop where stopping is safe (a flash write
+    and the Drive's loader install are not).
+  - Settings subpages: long explanations move into "?" help tooltips.
+  - Network selector on the LCD (saved networks, join one, Own WiFi) and on the USB console (list, scan, add, remove,
+    join, Own WiFi; today only `wifi join <saved>`). Drive <-> Link parity: the LCD reads and sets it over `:XN`.
+  - Faster downloads over WiFi: 89 KB/s on the Link's own access point (24 KB/s on home WiFi) while the radio can do
+    far more; profile the file worker (SD read size, send chunks, lwIP send buffer, camera off during a download).
+  - Card dump (`OAFE_CARDDUMP`) hung once after ~200 MB (no reply until a hard reset); the bench script resets and
+    resumes. Find the stall (USB Serial/JTAG write or the SD job).
 - **Phone connections.** Run the page-entry loads one after another, or close idle HTTP keep-alive sessions on the Link.
 - **Images page.** Self-test coverage of `/api/images` and `/api/files`; refuse a re-stack while its
   session is being deleted.
