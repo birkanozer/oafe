@@ -385,8 +385,10 @@ catapi::Gate gate(bool upload)
 
 const char *httpStatus(const char *code)
 {
-    if (std::strcmp(code, "nocard") == 0 || std::strcmp(code, "memory") == 0)
-        return std::strcmp(code, "nocard") == 0 ? "503 Service Unavailable" : "500 Internal Server Error";
+    if (std::strcmp(code, "nocard") == 0 || std::strcmp(code, "layout") == 0)
+        return "503 Service Unavailable";
+    if (std::strcmp(code, "memory") == 0)
+        return "500 Internal Server Error";
     if (std::strcmp(code, "card") == 0)
         return "500 Internal Server Error";
     if (std::strcmp(code, "invalid") == 0 || std::strcmp(code, "size") == 0 || std::strcmp(code, "type") == 0)
@@ -398,6 +400,8 @@ const char *httpStatus(const char *code)
 
 esp_err_t replyCode(httpd_req_t *req, const char *code)
 {
+    if (std::strcmp(code, "nocard") == 0 || std::strcmp(code, "layout") == 0)
+        code = sd::cardError();  // a card whose layout is unknown: "layout" (the page offers Format or Use anyway)
     char body[64];
     std::snprintf(body, sizeof(body), "{\"ok\":false,\"error\":\"%s\"}", code);
     return http::sendJson(req, httpStatus(code), body);
@@ -529,7 +533,7 @@ const char *stopReason()
     if (session::busy())
         return "session";
     if (solve::busy() || robinfw::busy() || sd::formatting() || !sd::mounted())
-        return sd::mounted() ? "busy" : "nocard";
+        return sd::mounted() ? "busy" : sd::cardError();
     if (netview::mountMoving())
         return "mount busy";
     return nullptr;
@@ -1584,7 +1588,7 @@ esp_err_t postUpload(httpd_req_t *req)
         return refuse(req, "offset");
     const bool start = pv == catapi::Piece::Start;
     // The full rules for the first piece only: a release check or a capture that starts mid-upload must not end it.
-    if (const char *e = start ? catapi::startVerdict(gate(false), false, total) : sd::mounted() ? nullptr : "nocard")
+    if (const char *e = start ? catapi::startVerdict(gate(false), false, total) : sd::mounted() ? nullptr : sd::cardError())
         return refuse(req, e);
     auto *buf = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_INTERNAL));
     if (!buf)

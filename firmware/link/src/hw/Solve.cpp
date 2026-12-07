@@ -1502,7 +1502,7 @@ const char *centrePage(bool hasTarget, double ra, double dec, const char *time, 
     if (!frames && !cam::ready())
         return "nocam";
     if (!sd::mounted())
-        return "nocard";
+        return sd::cardError();
     if (!catalogPresent())
         return "nocatalog";
     if (mem::refusal("centre", memNeedCatalog(static_cast<uint32_t>(sizeof(CatStar) * cfg::kSolveMaxCatStars))) ||
@@ -1841,7 +1841,7 @@ esp_err_t postSolve(httpd_req_t *req)
         if (camera && !cam::ready())
             return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
         if (!sd::mounted())
-            return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+            return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
         // The stat waits behind session frame writes: only when no session runs (the task reports it otherwise).
         if (!session::busy() && !catalogPresent())
             return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocatalog\"}");

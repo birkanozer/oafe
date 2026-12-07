@@ -139,7 +139,7 @@ const char *refusal(session::StartResult r)
     case session::StartResult::Ok: return nullptr;
     case session::StartResult::Busy: return "busy";
     case session::StartResult::NoCam: return "nocam";
-    case session::StartResult::NoCard: return "nocard";
+    case session::StartResult::NoCard: return sd::cardError();
     case session::StartResult::Space: return "space";
     case session::StartResult::LowMem: return "lowmem";
     case session::StartResult::Full: return "full";
@@ -496,7 +496,7 @@ esp_err_t postDarks(httpd_req_t *req)
     if (!cam::ready())
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
     if (!sd::mounted())
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+        return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
     if (!session::holdBegin())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     session::holdAt(0, 1, 0);

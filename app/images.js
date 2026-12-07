@@ -315,8 +315,55 @@ async function loadDarks(first) {
 }
 $("imDarkMore").onclick = () => loadDarks(false);
 
-// One after the other: the Link's card worker takes one listing at a time.
-const loadImages = async () => { await loadNights(true); await loadDarks(true); };
+// ---- A card with files from an older layout or another tool (GET /api/sd "check":{"state":"unknown"}): the Link
+// writes nothing to it until the choice here, Format (POST /api/sd/format) or Use anyway (POST /api/sd/layout: a marker
+// on the card; the old files stay untouched and are never listed). ----
+async function layoutUnknown() {
+  const r = await call("/api/sd");
+  const c = r.status === 200 && r.j.check;
+  const unknown = !!c && c.state === "unknown";
+  $("imLayout").hidden = !unknown;
+  if (unknown) {
+    const names = c.foreign || [];
+    $("imLayoutNames").textContent = names.length ? names.join(", ") + (c.strangers > names.length ? ", …" : "") : "";
+  }
+  return unknown;
+}
+// After a choice: the card again once the Link is through (a format takes a while), then the lists.
+async function afterChoice(gone) {
+  for (let i = 0; i < 120 && shown(); i++) {
+    await sleep(1500);
+    const r = await call("/api/sd");
+    if (r.status === 200 && gone(r.j)) break;
+  }
+  if (shown()) loadImages();
+}
+$("imLayoutFormat").onclick = async () => {
+  if (!(await ask(t("sdWarn"), t("imLayoutFormat")))) return;
+  const r = await call("/api/sd/format", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "format" }) });
+  $("imLayoutMsg").textContent = r.status === 202 ? t("sdStarted") : fail(r);
+  if (r.status === 202) afterChoice((sd) => !sd.busy);
+};
+$("imLayoutUse").onclick = async () => {
+  if (!(await ask(t("imLayoutAsk"), t("imLayoutUse")))) return;
+  const r = await call("/api/sd/layout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "use" }) });
+  $("imLayoutMsg").textContent = r.status === 202 ? "" : fail(r);
+  if (r.status === 202) afterChoice((sd) => !(sd.check && sd.check.state === "unknown"));
+};
+
+// One after the other: the Link's card worker takes one listing at a time. Nothing to list until the layout is chosen.
+const loadImages = async () => {
+  if (await layoutUnknown()) {
+    $("imNights").textContent = "";
+    $("imDarks").textContent = "";
+    $("imOlder").hidden = $("imDarkMore").hidden = true;
+    $("imMsg").textContent = $("imDarkMsg").textContent = "";
+    return;
+  }
+  $("imLayoutMsg").textContent = "";
+  await loadNights(true);
+  await loadDarks(true);
+};
 on("page", (p) => { if (p === "images") loadImages(); else closeView(); });
 on("lang", () => { if (S.page === "images") loadImages(); });
 // The SD card's folders, read each time that tab shows: picked, or Settings opened on it (setup.js sends "sub" then too).

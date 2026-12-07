@@ -74,8 +74,9 @@ function renderSd() {
 function checkText(c) {
   if (!c) return "";
   if (c.state === "unreadable") return t("sdUnreadable");
+  if (c.state === "unknown") return t("sdLayout"); // nothing written until Format here or Use anyway (Images)
   let s = c.state === "errors" ? t("sdCheckErr", c.errors)
-    : c.state === "repaired" ? t("sdCheckFixed", c.created, c.renamed, c.removed) : t("sdCheckOk");
+    : c.state === "repaired" ? t("sdCheckFixed", c.created, c.removed) : t("sdCheckOk");
   const names = c.sessions || [];
   if (c.unstacked) s += " " + t("sdUnstacked", c.unstacked, names.join(", ") + (c.unstacked > names.length ? ", …" : ""));
   return s;

@@ -511,6 +511,20 @@ void format()
     portEXIT_CRITICAL(&lock);
 }
 
+// Use anyway (POST /api/sd/layout): the marker, then the folder check again, now as the Link's card (its folders made,
+// temp files, the catalog's header); the unknown entries stay as they are and are never listed.
+void useAnyway()
+{
+    CardFs fs;
+    const bool ok = card != nullptr && sdcheck::useAnyway(fs, kMount);
+    blog::printf("sd: use anyway: %s\n", ok ? "marker written" : "FAILED");
+    if (ok)
+        checkCard();
+    portENTER_CRITICAL(&lock);
+    layoutQueued = false;
+    portEXIT_CRITICAL(&lock);
+}
+
 void run(void *)
 {
     for (;;)
@@ -540,7 +554,12 @@ void run(void *)
             continue;  // more jobs usually follow at once
         }
         // Never both: a format is refused while a capture is reserved, a capture while a format is queued.
-        if (doFormat)
+        portENTER_CRITICAL(&lock);
+        const bool doLayout = layoutQueued && !doFormat;
+        portEXIT_CRITICAL(&lock);
+        if (doLayout)
+            useAnyway();
+        else if (doFormat)
             format();
         else if (doWrite)
             writeCapture();
@@ -570,7 +589,8 @@ CaptureVerdict reserveCapture(char *file, size_t cap, uint32_t phoneUtc, const c
     char tgt[sizeof(capTarget)];  // formatted here: no snprintf with interrupts off
     std::snprintf(tgt, sizeof(tgt), "%s", target ? target : "");
     portENTER_CRITICAL(&lock);
-    const CaptureVerdict v = sdCaptureVerdict(shared.present, shared.present && shared.error == nullptr, shared.busy,
+    const CaptureVerdict v = sdCaptureVerdict(shared.present, shared.present && shared.error == nullptr && !layoutPending,
+                                              shared.busy,
                                               capActive, nextSession, dated);
     if (v == CaptureVerdict::Start)
     {
@@ -696,6 +716,36 @@ esp_err_t postFormat(httpd_req_t *req)
     return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
 }
 
+esp_err_t postLayout(httpd_req_t *req)
+{
+    char body[kMaxBody];
+    const int got = http::readPost(req, body, sizeof(body));
+    if (got < 0)
+        return ESP_FAIL;
+    portENTER_CRITICAL(&lock);
+    const SdStatus s   = shared;
+    const bool pending = layoutPending;
+    portEXIT_CRITICAL(&lock);
+    switch (sdLayoutVerdict(body, static_cast<size_t>(got), s.present && s.error == nullptr, s.busy || layoutQueued, pending))
+    {
+    case SdLayoutVerdict::BadRequest:
+        return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
+    case SdLayoutVerdict::NoCard:
+        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+    case SdLayoutVerdict::Busy:
+        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
+    case SdLayoutVerdict::NotPending:
+        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"notpending\"}");
+    case SdLayoutVerdict::Start:
+        break;
+    }
+    portENTER_CRITICAL(&lock);
+    layoutQueued = true;  // the SD task writes the marker and checks the card again
+    portEXIT_CRITICAL(&lock);
+    xTaskNotifyGive(task);
+    return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
+}
+
 bool job(bool (*fn)(void *), void *ctx)
 {
     if (jobMutex == nullptr || xSemaphoreTake(jobMutex, portMAX_DELAY) != pdTRUE)
@@ -761,9 +811,24 @@ bool writeShot(bool (*write)(FILE *f, void *ctx), void *ctx, const char *exposur
 bool mounted()
 {
     portENTER_CRITICAL(&lock);
-    const bool m = shared.present && shared.error == nullptr && !shared.busy;
+    const bool m = shared.present && shared.error == nullptr && !shared.busy && !layoutPending;
     portEXIT_CRITICAL(&lock);
     return m;
+}
+
+bool layoutUnknown()
+{
+    portENTER_CRITICAL(&lock);
+    const bool p = layoutPending && shared.present && shared.error == nullptr;
+    portEXIT_CRITICAL(&lock);
+    return p;
+}
+
+const char *cardError() { return layoutUnknown() ? "layout" : "nocard"; }
+
+const char *cardErrorJson()
+{
+    return layoutUnknown() ? "{\"ok\":false,\"error\":\"layout\"}" : "{\"ok\":false,\"error\":\"nocard\"}";
 }
 
 uint32_t freeSpaceMB()

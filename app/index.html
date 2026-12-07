@@ -289,6 +289,14 @@
 
   <section data-page="images">
     <!-- images.js: the card's nights (sessions, shots, dark runs), then the master darks; nothing loads before a tap -->
+    <div id="imLayout" class="confirm" hidden>
+      <p class="warn" data-t="imLayout"></p>
+      <p class="hint" data-t="imLayoutHint"></p>
+      <p id="imLayoutNames" class="hint"></p>
+      <button id="imLayoutFormat" type="button" class="danger" data-t="imLayoutFormat"></button>
+      <button id="imLayoutUse" type="button" data-t="imLayoutUse"></button>
+      <p id="imLayoutMsg" class="msg hint" role="status"></p>
+    </div>
     <h2 data-t="imNights" data-help="help_imNights"></h2>
     <div id="imNights"></div>
     <p id="imMsg" class="msg" role="status"></p>

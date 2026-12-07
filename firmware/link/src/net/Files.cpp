@@ -167,7 +167,7 @@ esp_err_t refuse(httpd_req_t *req, const char *path, bool &refused)
 {
     refused = true;
     if (!sd::mounted())
-        return reply(req, "503 Service Unavailable", "nocard");
+        return reply(req, "503 Service Unavailable", sd::cardError());
     if (writtenNow(path))
         return reply(req, "409 Conflict", "writing");
     refused = false;

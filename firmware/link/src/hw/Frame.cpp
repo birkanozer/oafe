@@ -559,7 +559,7 @@ esp_err_t postFrame(httpd_req_t *req)
             switch (sd::reserveCapture(file, sizeof(file), nights::phoneUtc(r.time), "fits", r.target))
             {
                 case CaptureVerdict::Busy: return refuse("409 Conflict", "busy");
-                case CaptureVerdict::NoCard: return refuse("503 Service Unavailable", "nocard");
+                case CaptureVerdict::NoCard: return refuse("503 Service Unavailable", sd::cardError());
                 case CaptureVerdict::Full: return refuse("409 Conflict", "full");
                 case CaptureVerdict::Start: break;
             }

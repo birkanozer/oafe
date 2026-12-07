@@ -318,7 +318,7 @@ uint16_t cardBoard()
 const char *loadCard(Image &img)
 {
     if (!sd::mounted())
-        return "nocard";
+        return sd::cardError();
     const uint16_t board = cardBoard();
     char text[2 * oafe::sig::kSigLen + 32] = {};
     size_t n = 0;
@@ -849,7 +849,7 @@ esp_err_t upload(httpd_req_t *req)
     if (req->content_len < oafe::kMinImage || req->content_len > kMaxImage)
         return refuse("400 Bad Request", "{\"ok\":false,\"error\":\"size\"}");
     if (!sd::mounted())
-        return refuse("409 Conflict", "{\"ok\":false,\"error\":\"nocard\"}");
+        return refuse("409 Conflict", sd::cardErrorJson());
     if (!claim())
         return refuse("409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     std::memcpy(upSig, sigText, sizeof upSig);  // no job runs now: the Save job started below reads it
@@ -1060,7 +1060,7 @@ const char *startJob(bool check, bool github, bool down, const char **status)
     if (!check)
     {
         if (!sd::mounted())
-            return "nocard";
+            return sd::cardError();
         if (!gQuiet || gCam || gFocus)
             return "mount busy";
         Locked l;
@@ -1098,7 +1098,7 @@ const char *startRestore(const char *name)
     if (!validBackupName(name))
         return "invalid";
     if (!sd::mounted())
-        return "nocard";
+        return sd::cardError();
     {
         Locked l;
         if (!st.haveRobin)
@@ -1178,7 +1178,7 @@ const char *startAll(bool down, const char **status)
     if (netview::read().staIp == 0)
         return "offline";
     if (!sd::mounted())  // the Drive image goes through the card
-        return "nocard";
+        return sd::cardError();
     if (!netview::mountQuiet() || !gQuiet || gCam || gFocus)
         return "mount busy";
     {

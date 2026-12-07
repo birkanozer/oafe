@@ -2265,7 +2265,7 @@ esp_err_t postSession(httpd_req_t *req)
     case StartResult::NoCam:
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
     case StartResult::NoCard:
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+        return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
     case StartResult::Space:
         return http::sendJson(req, "507 Insufficient Storage", "{\"ok\":false,\"error\":\"space\"}");
     case StartResult::LowMem:
@@ -2292,7 +2292,7 @@ esp_err_t postStack(httpd_req_t *req)
     if (busy() || sd::captureActive() || sd::formatting() || catalog::uploading() || files::deleting())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     if (!sd::mounted())
-        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
+        return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());
     if (mem::refusal("re-stack", memNeedStack(true), true))
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");
     StackJob sj{};

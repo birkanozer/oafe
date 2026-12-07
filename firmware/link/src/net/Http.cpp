@@ -418,6 +418,7 @@ bool begin()
            add("/api/robin/backups", HTTP_GET, robinfw::backups) &&
            add("/update", HTTP_GET, getUpdatePage) &&
            add("/api/sd", HTTP_GET, sd::getSd) && add("/api/sd/format", HTTP_POST, sd::postFormat) &&
+           add("/api/sd/layout", HTTP_POST, sd::postLayout) &&
            add("/api/catalog", HTTP_GET, catalog::getCatalog) && add("/api/catalog", HTTP_POST, catalog::postCatalog) &&
            add("/api/catalog/upload", HTTP_POST, catalog::postUpload) &&
            add("/api/cam", HTTP_GET, cam::getCam) && add("/api/cam", HTTP_POST, cam::postCam) &&
