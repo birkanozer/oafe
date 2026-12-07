@@ -98,6 +98,51 @@ file. Slices and their order: `docs/architecture.md` §8.
   dots), and the background sits darker than it needs to. Also: a sigma-clipped mean (frames 11-12 of that session were
   brighter), dithering between frames, and the FITS rows (GIMP shows a TOP-DOWN FITS upside down; Siril and ASTAP read
   `ROWORDER`).
+- **Camera: binning, then a better sensor (user 2026-12-07, test order agreed).** Planning and tests only so far;
+  research notes from the image-quality session. Order (the sensor alternatives: Plans, "Camera Link 2"):
+  1. OV5640 hardware 2x2 binning (bench spike, a bench-only build flag, never in a release). Per the datasheet the
+     sensor bins 2x2, 1x2 or 2x1 only (no 3x3: a 3x mode would only skip), and averages the four voltages before the ADC,
+     so a binned pixel reads the same level as one pixel: no read-noise gain over software binning (the product brief's
+     "doubles the sensitivity" contradicts it; the bench decides). Exposure stays capped at ~53 s (65535 lines x HTS
+     8191 at 10 MHz). Gains if it works: RAW buffer 4.9 MB -> 0.9 MB (also ends the dark-run `lowmem`), FITS 9.8 ->
+     1.8 MB, faster saves. Catch: esp32-camera bins only at `FRAMESIZE_HD` (1280x720, a 16:9 crop); the full 1280x960
+     needs a patched driver. Spike: `hw/Session` `initRaw` with `FRAMESIZE_HD`, `setupRaw` window 2560x1440 (3800..3807 =
+     00 20 01 00 0A 1F 06 9F, output 1280x720), `kFbW`/`kW` 1280, `kH` 720, `kMemRawFrame`; log 3814/3815/3820/3821/4514/
+     4520/5001 and `fb->len`. Measure, binned against full res: an LED flat (level ratio 1 = average, 2-4 = sum), the
+     hot-pixel map (binning or skipping per axis), read noise from dark pairs, e-/ADU from a photon-transfer curve, black
+     and glow at 50 s, the Bayer phase (red LED), star SNR against a software-binned full frame, save ms. Linux's binned
+     analog registers (3708=64 3709=52 370C=03 3618=00 3612=29 4004=02) are a second pass if banding shows. Props: a
+     diffused LED, a red LED, a pinhole star. Same spike, cheap to add: ISP RAW (`0x501F=03`, Linux's choice) against
+     today's SNR RAW (`=04`): still Bayer, but through the ISP front end with its black/white pixel correction (hot
+     pixels removed before the 8-bit cut, for free?) and lens correction (a gain map); check it stays linear.
+     - Camera driver patch (only if binning ships): esp32-camera accepts a binned frame only at `FRAMESIZE_HD`; its
+       `resolution[]` table is `const` (flash) with no 1280x960 entry, and `cam_hal.c` drops any non-JPEG frame whose
+       byte count differs from the framesize (`FB-SIZE` mismatch, "incomplete frame (PSRAM)"). The full field binned
+       needs a 1280x960 entry and `set_framesize` treating it as binned without scaling: a patched copy of the
+       component in the repo (a local component overriding the registry one, its licence notice in
+       `THIRD_PARTY_NOTICES.md`, the patch kept small and listed so a component update can re-apply it). Until then
+       binned frames are the 16:9 crop (75 % of the field).
+     - Shipping binning also needs a ruling on the "Photos at the sensor's best" rule (`firmware/link/CLAUDE.md`):
+       kept photos use the full frame today; a binned session mode is a reported, user-chosen exception or a rule change.
+     - Not worth it (2026-12-07, not tested): the ISP's YUV422 / RGB565 outputs for sessions. They are gamma-encoded
+       and denoised/sharpened by the ISP (not linear: breaks darks, stacking and photometry), 2 bytes per pixel (a full
+       2560x1920 frame needs 9.8 MB: no single PSRAM block), RGB565 keeps only 5-6 bits per colour, and AWB/AE must be
+       pinned. The only appeal (the ISP demosaics, scales and removes defects at its internal 10 bits) is better tested
+       through ISP RAW above.
+  2. Software 2x2 and 3x3 binning of the stack (superpixel, no interpolation; also cleans the colour of hot pixels):
+     prototype `firmware/link/tools/bin_proto.py` on the test night. With the 3x Barlow (0.48″/px, stars
+     ~6 px) 2x2/3x3 lose no detail; at 12.5 mm alone (1.43″/px) 2x2 makes stars blockier. Results 2026-12-07 (22
+     sessions; the artificial dipper visible only in 051755 and 044014, so also 28 synthetic 6-sigma stars injected into
+     each real stack): binning after the readout gives **no gain in a star's total signal-to-noise** (flux SNR 0.83-1.0x
+     of full res: the read noise is already in every pixel, regrouping pixels cannot remove it); what it gives is a
+     quieter, smoother picture per output pixel (luminance noise 0.54x at 2x2, 0.45x at 3x3, the gain for faint
+     extended light such as nebulae on the JPEG) and fewer coloured hot-pixel dots (681 -> 112 / 31 per megapixel), at
+     ~+0.5″ star width. Hot pixels must be repaired at full resolution before binning (`_pre`; after binning they smear
+     and the repair eats star cores: real-dipper peak SNR 0.96x against 1.31x). Best looks by eye: 2x2 binned planes then
+     bilinear (`bin2_pre`, smoothest) and 2x2 then superpixel (`super2+bin2_pre`, crisp stars, quiet background); 3x3 is
+     blocky (6 px output pixels); plain superpixel looks like full res. Noise is not white (binned noise 1.14-1.20x the
+     1/k ideal). So: an optional 2x2 for the JPEG of faint extended targets, not a sensitivity fix; a real gain needs
+     binning before the readout (step 1, if the sensor sums) or a lower-noise sensor (Plans, "Camera Link 2").
 - **Reachable objects filter and stacking presets per object (user 2026-12-07).** Which OpenNGC objects each optics
   preset can show from the user's site, and how to stack them:
   - The matrix: when the telescope is set or changed (Settings > Optics: telescope, eyepieces, Barlows, camera lens), the
@@ -327,6 +372,25 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Plans
 
+- **Camera "Link 2" (user 2026-12-07: kept as a plan, nothing ordered; after the software binning results).**
+  - ESP32-P4 with a Sony IMX462 / IMX290 (2.9 µm, ~1-2.7 e- read noise against the OV5640's ~13 e-, 12-bit,
+    4.3x the pixel area). Boards: Waveshare ESP32-P4-NANO / P4-WIFI6 (32 MB PSRAM, ESP32-C6 WiFi over SDIO via
+    esp_hosted with softAP examples, ~30 Mbps, 2-lane CSI, 15-pin FPC, TF slot). No IMX290/462 driver exists for
+    `esp_cam_sensor`: we write one from Sony datasheet facts (Linux `imx290.c` is GPL-2.0-only: never copy it; the
+    Apache-2.0 `esp_cam_sensor_imx` (IMX219/708) is a template). Long exposure is the main risk: stock ~7.8 s, HMAX and
+    VMAX at their limits ~116 s in principle, Sony guarantees ~1 s; at ~1 e- read noise short frames cost little, so a
+    stack of 8 s frames may do. Also: chip revision v1.x vs v3.x binaries (v3 needs IDF 5.5.3+), host and C6
+    esp_hosted versions must match (a second signed firmware to ship), board size, power and heat in the camera cap, a
+    new afocal lens (M12 ≤5.7 mm fills the width behind a 12.5 mm eyepiece). Estimate ~6-9 weeks to parity. Spike
+    purchase (~$70-90): a P4-NANO or P4-WIFI6 kit (check the chip revision; bring up the bundled OV5647 first) and an
+    Arducam B0647 (IMX290, 15-pin) or B0423 (IMX462, 22-pin + 22->15 cable), no Pivariety SKUs (bridge chip). Optional:
+    a Pi Zero 2 W to measure the IMX462's real long-exposure limit under Linux before writing the P4 driver.
+  - Alternative to weigh (not chosen): the Link on a Raspberry Pi Zero 2 W. `src/core` (~19.5k of 38.8k lines, C++17,
+    host-tested) ports as is; `hw/` and `net/` are rewritten (libcamera, files, NetworkManager, `/dev/serial0`, a small
+    HTTP server); mainline Linux drives the IMX462. Costs: ~30 s boot, SD corruption on power cuts (read-only root),
+    a different install and signed-update story, 0.6-2.5 W. Arduino-class boards are too small or carry worse sensors;
+    other Linux boards (Luckfox Pico, Milk-V Duo, Radxa Zero 3) have thinner IMX462 support.
+
 ## Bugs
 
 - Night rule's site read (night-tools task 3, low): the 5-minute `:Gg#` recheck for an LCD longitude edit never fires
@@ -350,7 +414,9 @@ file. Slices and their order: `docs/architecture.md` §8.
 - Create dark frames fails `lowmem` after its first pair (bench 2026-12-07, 0.21.0-beta.3): pair 2's RAW init needs one
   4.9 MB PSRAM block, and after pair 1's stack the largest was 4.1 MB of 8.2 MB free (fragmented by the stack and JPEG
   buffers). A 15-pair run cannot finish without a reboot between pairs. Fix the order (the stack's long-lived buffers
-  freed before the next RAW init, or the RAW block held across the run), and check sessions back to back too.
+  freed before the next RAW init, or the RAW block held across the run), and check sessions back to back too. Bench
+  2026-12-07: a new single-pair run started right after a finished one on the same boot works (50 s x1 then x2), so
+  only a second pair inside one run fails (pairs then ran one per run, a reboot before every other one).
 - link-perf WiFi path (bench 2026-12-07): mostly the home WiFi (13 ms ping on the Link's own access point against
   100-350 ms at home); Link-side suspects (`cam_task` at the WiFi task's priority, flash/PSRAM bus contention) not ruled
   out. Router test: see the Phone STOP bar item.
