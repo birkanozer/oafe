@@ -431,6 +431,55 @@ TEST(FilesTest, NightsJson)
     EXPECT_FALSE(nightsJson(*p, out.data(), 100));
 }
 
+// The new names: the time comes from the name, NT reads back as no target, an Auto session says so, a dark run is DARK.
+TEST(FilesTest, NightsJsonNewNames)
+{
+    auto p    = std::make_unique<NightsPage>();
+    *p        = NightsPage{};
+    p->total  = 2;
+    p->n      = 2;
+    std::snprintf(p->nights[0].night, sizeof(p->nights[0].night), "NODATE");
+    p->nights[0].sessions.total    = 1;
+    p->nights[0].sessions.n        = 1;
+    p->nights[0].sessions.items[0] = run("NT_5s_x1_n10_S0003", 10, true, true);
+    std::snprintf(p->nights[1].night, sizeof(p->nights[1].night), "2026-12-06");
+    p->nights[1].sessions.total    = 2;
+    p->nights[1].sessions.n        = 2;
+    p->nights[1].sessions.items[0] = run("UMA_auto50s_x1_n20_20261207031233", 20, true, true);
+    p->nights[1].sessions.items[1] = run("M42_0.5s_x4_n3_20261206213000", 3, false, false);
+    p->nights[1].darkRuns.total    = 1;
+    p->nights[1].darkRuns.n        = 1;
+    p->nights[1].darkRuns.items[0] = run("DARK_20s_x2_n20_20261206230500", 20, false, false);
+    std::string out(4096, '\0');
+    ASSERT_TRUE(nightsJson(*p, out.data(), out.size()));
+    EXPECT_NE(out.find(R"({"name":"NT_5s_x1_n10_S0003","date":"","target":"","exp":5,"gain":1,"count":10,"stack":true,)"),
+              std::string::npos)
+        << out;
+    EXPECT_NE(out.find(R"({"name":"UMA_auto50s_x1_n20_20261207031233","date":"20261207-031233","target":"UMA","exp":50,)"
+                       R"("auto":true,"gain":1,"count":20,"stack":true,"fits":true,"running":false})"),
+              std::string::npos)
+        << out;
+    EXPECT_NE(out.find(R"({"name":"M42_0.5s_x4_n3_20261206213000","date":"20261206-213000","target":"M42","exp":0.5,"gain":4,)"),
+              std::string::npos)
+        << out;
+    EXPECT_NE(out.find(R"({"name":"DARK_20s_x2_n20_20261206230500","date":"20261206-230500","target":"DARK",)"),
+              std::string::npos)
+        << out;
+}
+
+// Folders list newest first by their time, either form; the old and the new may share a night.
+TEST(FilesTest, ListItemOrdersNewAndOldRuns)
+{
+    uint32_t a = 0, b = 0, c = 0, d = 0;
+    ASSERT_TRUE(listItem(Group::Sessions, "M42_20s_x2_n20_20261205213000", true, a));
+    ASSERT_TRUE(listItem(Group::Sessions, "ZZZ_20s_x2_n20_20261206023000", true, b));
+    ASSERT_TRUE(listItem(Group::Sessions, "213000_M42_20s_x2_n20", true, c));
+    ASSERT_TRUE(listItem(Group::Sessions, "S0009_M42_20s_x2_n20", true, d));
+    EXPECT_GT(b, a);
+    EXPECT_GT(a, c);  // a new name is always newer than an old one
+    EXPECT_GT(c, d);
+}
+
 // The largest page the query allows, of the longest names, fits the route's buffer.
 TEST(FilesTest, NightsJsonWorstCaseFits)
 {

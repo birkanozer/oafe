@@ -134,7 +134,7 @@ bool sessionId(const SessionStart &s, uint32_t seq, char *out, size_t cap)
 {
     nights::Stamp st;
     return s.exp > 0 && stampOfStart(s, seq, st) &&  // Auto: no name before sessionAutoLock
-           nights::runLeaf(st, s.dark, s.target, s.exp, s.gain, s.count, out, cap);
+           nights::runLeaf(st, s.dark, s.target, s.mode == SessionMode::Auto, s.exp, s.gain, s.count, out, cap);
 }
 
 bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap)
@@ -142,7 +142,7 @@ bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap)
     nights::Stamp st;
     char leaf[nights::kLeafMax];
     return s.exp > 0 && stampOfStart(s, seq, st) &&  // Auto: no folder before sessionAutoLock
-           nights::runLeaf(st, s.dark, s.target, s.exp, s.gain, s.count, leaf, sizeof(leaf)) &&
+           nights::runLeaf(st, s.dark, s.target, s.mode == SessionMode::Auto, s.exp, s.gain, s.count, leaf, sizeof(leaf)) &&
            nights::runDir(st.night, s.dark ? nights::Group::DarkRuns : nights::Group::Sessions, leaf, out, cap);
 }
 
@@ -200,16 +200,19 @@ const char *sessionEndReason(const char *error, const char *stopReason)
 
 uint32_t sessionSeqOf(const char *name)
 {
-    if (name == nullptr || (name[0] != 'S' && name[0] != 's'))
+    nights::Leaf l;
+    const bool run = nights::parseLeaf(name, l);  // a run folder, either form: S nnnn at the end (new) or the start (old)
+    const char *s  = run ? l.head : name;         // else a shot's or another old name: the start
+    if (s == nullptr || (s[0] != 'S' && s[0] != 's'))
         return 0;
     uint32_t v = 0;
     for (int i = 1; i <= 4; ++i)
     {
-        if (name[i] < '0' || name[i] > '9')
+        if (s[i] < '0' || s[i] > '9')
             return 0;
-        v = v * 10 + static_cast<uint32_t>(name[i] - '0');
+        v = v * 10 + static_cast<uint32_t>(s[i] - '0');
     }
-    return name[5] == '_' && v >= 1 && v <= kSessionSeqMax ? v : 0;
+    return (run ? s[5] == '\0' : s[5] == '_') && v >= 1 && v <= kSessionSeqMax ? v : 0;
 }
 
 SessionTiming sessionTiming(double exp)

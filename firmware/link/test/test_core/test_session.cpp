@@ -90,32 +90,71 @@ TEST(SessionTest, ExpText)
 
 TEST(SessionTest, Ids)
 {
-    // The run folder in the nights tree: UTC head, x = gain, n = count; night noon to noon UTC (core/Nights).
+    // The run folder in the nights tree, "<target>_<exp>s_x<gain>_n<count>_<UTC start>"; night noon to noon UTC
+    // (core/Nights).
     SessionStart s{0.5, 20, 4, "M42", "20261129T210304Z", false};
-    EXPECT_EQ(id(s), "210304_M42_0.5s_x4_n20");
+    EXPECT_EQ(id(s), "M42_0.5s_x4_n20_20261129210304");
     s.target[0] = '\0';
-    EXPECT_EQ(id(s), "210304_0.5s_x4_n20");
+    EXPECT_EQ(id(s), "NT_0.5s_x4_n20_20261129210304");  // no target: NT
     SessionStart n{4, 10, 1, "NGC7000", "", false};
-    EXPECT_EQ(id(n, 7), "S0007_NGC7000_4s_x1_n10");
+    EXPECT_EQ(id(n, 7), "NGC7000_4s_x1_n10_S0007");  // no clock: the S number in the time's place
     EXPECT_EQ(id(n, 0), "<fail>");
     EXPECT_EQ(id(n, 10000), "<fail>");
     SessionStart d{20, 20, 2, "DARK", "20261206T023000Z", true};
-    EXPECT_EQ(id(d), "023000_20s_x2_n20");  // a dark run names no target
+    EXPECT_EQ(id(d), "DARK_20s_x2_n20_20261206023000");  // a dark run's target is DARK
     char small[8];
     EXPECT_FALSE(sessionId(n, 7, small, sizeof(small)));
-    char dir[80];
+    char dir[96];
     ASSERT_TRUE(sessionDir(s, 1, dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-11-29/SESSIONS/210304_0.5s_x4_n20");
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-11-29/SESSIONS/NT_0.5s_x4_n20_20261129210304");
     ASSERT_TRUE(sessionDir(d, 1, dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/DARKRUNS/023000_20s_x2_n20");  // 02:30 UTC: the evening before
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206023000");  // 02:30 UTC: the evening before
     ASSERT_TRUE(sessionDir(n, 7, dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/SESSIONS/S0007_NGC7000_4s_x1_n10");  // no clock
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/SESSIONS/NGC7000_4s_x1_n10_S0007");  // no clock
     EXPECT_FALSE(sessionDir(n, 0, dir, sizeof(dir)));
     EXPECT_FALSE(sessionDir(n, 7, dir, 20));
 }
 
+// NT is the name's "no target", so a user target NT is refused; the frame count stops at 999, the three digits of a
+// frame's name.
+TEST(SessionTest, NtAndTheFrameLimit)
+{
+    SessionStart s{};
+    bool stack = false;
+    for (const char *b : {R"({"exp":1,"count":3,"target":"NT"})", R"({"exp":1,"count":3,"target":"nt"})",
+                          R"({"auto":true,"gain":1,"count":10,"target":"NT"})"})
+        EXPECT_EQ(post(b, s, stack), SessionPost::BadRequest) << b;
+    ASSERT_EQ(post(R"({"exp":1,"count":3,"target":"NTX"})", s, stack), SessionPost::Start);
+    EXPECT_EQ(id(s), "NTX_1s_x1_n3_S0001");
+    ASSERT_EQ(post(R"({"exp":1,"count":999})", s, stack), SessionPost::Start);
+    EXPECT_EQ(s.count, 999);
+    EXPECT_EQ(post(R"({"exp":1,"count":1000})", s, stack), SessionPost::BadRequest);
+    EXPECT_EQ(kSessionCountMax, 999);
+    char f[96];
+    EXPECT_TRUE(nights::runFile(nights::RunFile::Frame, "NT_1s_x1_n999_S0001", kSessionCountMax, f, sizeof(f)));
+    EXPECT_FALSE(nights::runFile(nights::RunFile::Frame, "NT_1s_x1_n999_S0001", kSessionCountMax + 1, f, sizeof(f)));
+}
+
+// The session's files by its folder name (core/Nights runFile), one helper for the writers and the readers.
+TEST(SessionTest, FilesFollowTheFolder)
+{
+    SessionStart s{50, 20, 1, "UMA", "20261207T031233Z", false, SessionMode::Auto};
+    const std::string base = id(s);
+    EXPECT_EQ(base, "UMA_auto50s_x1_n20_20261207031233");
+    char f[96];
+    ASSERT_TRUE(nights::runFile(nights::RunFile::Text, base.c_str(), 0, f, sizeof(f)));
+    EXPECT_STREQ(f, "UMA_auto50s_x1_n20_20261207031233.txt");
+    ASSERT_TRUE(nights::runFile(nights::RunFile::Frame, base.c_str(), 20, f, sizeof(f)));
+    EXPECT_STREQ(f, "UMA_auto50s_x1_n20_20261207031233_020.fits");
+}
+
 TEST(SessionTest, SeqOf)
 {
+    EXPECT_EQ(sessionSeqOf("M42_4s_x1_n10_S0007"), 7u);  // the new form: at the end
+    EXPECT_EQ(sessionSeqOf("DARK_4s_x1_n10_S0042-2"), 42u);
+    EXPECT_EQ(sessionSeqOf("S0007_4s_x1_n10_20261205213000"), 0u);  // a target called S0007, with a clock
+    EXPECT_EQ(sessionSeqOf("S0007_4s_x1_n10_S0003"), 3u);
+    EXPECT_EQ(sessionSeqOf("M42_4s_x1_n10_20261205213000"), 0u);
     EXPECT_EQ(sessionSeqOf("S0007_M42_4s_x1_n10"), 7u);
     EXPECT_EQ(sessionSeqOf("S0012_SHOT.jpg"), 12u);
     EXPECT_EQ(sessionSeqOf("S9999_4s_x1"), 9999u);
@@ -412,7 +451,7 @@ TEST(SessionTest, DarkBodies)
     ASSERT_EQ(post(R"({"exp":20,"count":10,"gain":4,"dark":true})", s, stack), SessionPost::Start);
     EXPECT_TRUE(s.dark);
     EXPECT_STREQ(s.target, "DARK");  // no target: DARK (FITS OBJECT); a dark run's folder never names one
-    EXPECT_EQ(id(s), "S0001_20s_x4_n10");
+    EXPECT_EQ(id(s), "DARK_20s_x4_n10_S0001");
     ASSERT_EQ(post(R"({"exp":20,"count":10,"dark":true,"target":"M42"})", s, stack), SessionPost::Start);
     EXPECT_STREQ(s.target, "M42");
     ASSERT_EQ(post(R"({"exp":20,"count":10,"dark":false})", s, stack), SessionPost::Start);
@@ -931,7 +970,7 @@ TEST(SessionModeTest, AutoLockIsOnceAndNamesTheRunOnlyThen)
     EXPECT_FALSE(sessionDir(s, 0, dir, sizeof(dir)));
     ASSERT_TRUE(sessionAutoLock(s, kAutoProbeExp, 80));
     EXPECT_DOUBLE_EQ(s.exp, 30);
-    EXPECT_EQ(id(s, 0), "213000_M42_30s_x4_n20");
+    EXPECT_EQ(id(s, 0), "M42_auto30s_x4_n20_20261205213000");  // Auto says so
     // Locked for the whole run: a later probe (a brighter sky) changes nothing.
     EXPECT_FALSE(sessionAutoLock(s, kAutoProbeExp, 200));
     EXPECT_DOUBLE_EQ(s.exp, 30);
@@ -1003,7 +1042,7 @@ TEST(SessionModeTest, StatusLongestBodyFits)
 {
     const std::string id(nights::kLeafMax - 1, 'I');
     const std::string dir(nights::kRunDirMax - 1, 'D');
-    const std::string file(nights::kRunDirMax + 15, 'F');  // hw/Session kRunFileMax - 1
+    const std::string file(nights::kRunDirMax + nights::kLeafMax + 4, 'F');  // the longest "<dir>/<leaf>.fits"
     SessionStatus s{SessionState::Stacking, id.c_str(), 12.345, kSessionCountMax, kSessionCountMax, kSessionCountMax,
                     "stopped", file.c_str(), file.c_str(), 100.0f};
     s.dir        = dir.c_str();

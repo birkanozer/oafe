@@ -21,6 +21,7 @@
 #include <cstring>
 
 #include "core/JsonLite.hpp"
+#include "core/Nights.hpp"
 #include "hw/Sd.hpp"
 #include "net/NetView.hpp"
 #include "selftest/StNet.hpp"
@@ -312,10 +313,10 @@ void download(const char *rel)
 void fileCheck()
 {
     // A bench card's numbered (no clock) light run; the S number is the card's, set it for the card at hand.
-    download("OAFE/NIGHTS/NODATE/SESSIONS/S0012_NIGHTTEST_0.5s_x1_n3/session.txt");
-    download("OAFE/NIGHTS/NODATE/SESSIONS/S0012_NIGHTTEST_0.5s_x1_n3/stack.jpg");
-    download("OAFE/NIGHTS/NODATE/SESSIONS/S0012_NIGHTTEST_0.5s_x1_n3/0001.fits");
-    download("OAFE/NIGHTS/NODATE/SESSIONS/S0012_NIGHTTEST_0.5s_x1_n3/stack.fits");
+    download("OAFE/NIGHTS/NODATE/SESSIONS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012.txt");
+    download("OAFE/NIGHTS/NODATE/SESSIONS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012.jpg");
+    download("OAFE/NIGHTS/NODATE/SESSIONS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012_001.fits");
+    download("OAFE/NIGHTS/NODATE/SESSIONS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012.fits");
     download("OAFE/DARKS/0.5s_x1.fits");
     download("OAFE/DARKS/nothere.fits");
     download("OAFE/NIGHTS/../x.fits");
@@ -324,13 +325,16 @@ void fileCheck()
 #endif
 
 #ifdef OAFE_SESSIONTEST_CLEANUP
-// Removes the bench's own data only: run folders with "_NIGHTTEST_" in their name (light runs) or "target=NIGHTTEST" in
-// their session.txt (dark runs name no target) in every night, with their files, and the lit-room master dark
-// /OAFE/DARKS/0.5s_x1.fits with its .txt. Never anything else.
+// Removes the bench's own data only: run folders whose name starts with "NIGHTTEST_" (light runs; or has "_NIGHTTEST_",
+// an old name) or "target=NIGHTTEST" in their session text (dark runs are named DARK) in every night, with their files,
+// and the lit-room master dark /OAFE/DARKS/0.5s_x1.fits with its .txt. Never anything else.
 bool benchDarkRun(const char *dir)
 {
-    char path[200], head[512] = "";
-    std::snprintf(path, sizeof(path), "%s/session.txt", dir);
+    char path[300], name[80], head[512] = "";
+    const char *leaf = std::strrchr(dir, '/');
+    if (!nights::runFile(nights::RunFile::Text, leaf ? leaf + 1 : dir, 0, name, sizeof(name)))
+        return false;
+    std::snprintf(path, sizeof(path), "%s/%s", dir, name);
     FILE *f = std::fopen(path, "rb");
     if (!f)
         return false;
@@ -389,7 +393,8 @@ bool cleanJob(void *)
             {
                 char path[160];
                 std::snprintf(path, sizeof(path), "%s/%s", top, names[k]);
-                if (std::strstr(names[k], "_NIGHTTEST_") || (std::strcmp(g, "DARKRUNS") == 0 && benchDarkRun(path)))
+                if (std::strncmp(names[k], "NIGHTTEST_", 10) == 0 || std::strstr(names[k], "_NIGHTTEST_") ||
+                    (std::strcmp(g, "DARKRUNS") == 0 && benchDarkRun(path)))
                     removeRun(path);
             }
         }

@@ -30,7 +30,7 @@ Inside a night, newest first, five of each at a time (**More sessions (n)**, **M
 
 | Group | Each line | Buttons |
 | --- | --- | --- |
-| **Sessions** | Local time, the target's common name, then "M42 · 10 s x4 · 12 frames". A session that runs now shows **running now** and has no Delete. | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames**, **Delete** |
+| **Sessions** | Local time, the target's common name ("No target" for a session named `NT`), then "M42 · 10 s x4 · 12 frames" ("Auto 50 s x1" for an Auto session). A session that runs now shows **running now** and has no Delete. | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames**, **Delete** |
 | **Shots** | Saved images (the Camera page's camera button): FITS from Frame, JPEG from Live. | **View**, **Download**, **Delete** |
 | **Dark runs** | The frames of one Create dark frames pair. | **session.txt**, **Frames**, **Delete** |
 
@@ -61,8 +61,9 @@ shared by every night ([Dark frames](Camera-and-Imaging#dark-frames)).
 ```
 OAFE/NIGHTS/<night>/SHOTS/       saved images (<HHMMSS>_M42.fits named after the target, <HHMMSS>_SHOT with
                                  no named target) + shots.txt (one line each)
-OAFE/NIGHTS/<night>/SESSIONS/    one folder per session: frames, stack.jpg, stack.fits, session.txt
-OAFE/NIGHTS/<night>/DARKRUNS/    one folder per dark run
+OAFE/NIGHTS/<night>/SESSIONS/    one folder per session, <target>_<exp>s_x<gain>_n<count>_<UTC start>: its frames
+                                 (<name>_001.fits), <name>.fits, <name>.jpg and <name>.txt (the session text)
+OAFE/NIGHTS/<night>/DARKRUNS/    one folder per dark run (target DARK)
 OAFE/DARKS/                      master darks
 OAFE/CATALOG/                    the star and object catalogs (Settings > SD card)
 OAFE/BACKUP, OAFE/FIRMWARE       the Drive's settings backups and the Drive firmware the Link downloaded

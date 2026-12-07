@@ -745,13 +745,16 @@ void fillGroup(DirCtx &d, Ranked *store, const char *night, nights::Group g, int
         if (g == nights::Group::Sessions || g == nights::Group::DarkRuns)
         {
             // Two stats, no walk of the folder (up to 999 frames); the frames list only when the page opens one run.
-            char run[kPathMax], full[kPathMax + 16];
+            char run[kPathMax], full[kPathMax + 80], file[nights::kLeafMax + 16];
             std::snprintf(run, sizeof(run), "%s/%s", rel, it.name);
             it.running = writtenNow(run);
-            std::snprintf(full, sizeof(full), "/sd/%s/stack.jpg", run);
-            it.jpg = !it.running && exists(full);
-            std::snprintf(full, sizeof(full), "/sd/%s/stack.fits", run);
-            it.fits = !it.running && exists(full);
+            // The stack files are named by the folder (nights runFile: an old-form folder has stack.jpg / stack.fits).
+            auto has = [&](nights::RunFile f) {
+                return !it.running && nights::runFile(f, it.name, 0, file, sizeof(file)) &&
+                       std::snprintf(full, sizeof(full), "/sd/%s/%s", run, file) > 0 && exists(full);
+            };
+            it.jpg  = has(nights::RunFile::StackJpg);
+            it.fits = has(nights::RunFile::StackFits);
         }
     }
 }
