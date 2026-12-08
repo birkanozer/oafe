@@ -425,6 +425,13 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Frame alignment locks onto hot pixels (2026-12-08 analysis).** In 21 of 22 test-night sessions the 30 "stars" per
   frame were sensor defects (frames logged dx=dy=0 while the one session with real stars drifted ~5 px). Apply the dark
   (scaled) or the hot-pixel map before `stackFindStars`.
+- night-tools final review leftovers (2026-12-08, none blocks a beta): (1) the page fallback in `net/Http.cpp`
+  getStatic sends on the httpd task while a download holds the file worker; `kAssetSendTimeoutS` 4 bounds each stall,
+  not the transfer, so a phone on weak WiFi reloading the page can delay another phone's STOP; (2) a repeated base name
+  (two phones with skewed clocks, a clock stepping back) reuses the folder and overwrites frames (`dirsJob`
+  `hw/Session.cpp:221-232` takes an existing folder as success): add the `-2` clash suffix; (3) `hw/Frame.cpp` close()
+  waits up to 15 s on an old "httpd's 1 s timeout" assumption (now 10 s per stall): a slow preview download delays a
+  session start.
 - **The 40 s x4 dark master on the bench card is bad** (median 132 against 94/104 for 30 s/50 s x4): redo it.
 
 - Night rule's site read (night-tools task 3, low): the 5-minute `:Gg#` recheck for an LCD longitude edit never fires

@@ -222,7 +222,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   stack `<base>.fits`, text `<base>.txt`), `<base>` = `<target|NT>_<exp|auto<exp>>_x<gain>_n<count>_<yyyymmddhhmmss>`
   (full UTC; no clock: `S<nnnn>`). The night switches at 10:00 local solar time from the Drive's site longitude (only
   when the Drive says a site is set; else noon UTC) and is named by the evening's local date. Single shots are 1-frame
-  sessions; dark runs go to `OAFE/DARKS/RUNS/DARK_<exp>_x<gain>_n<count>_<ts>`. No migration of old cards (user, 2026-12-07): a card with anything under
+  sessions; dark runs stay in `NIGHTS/<night>/DARKRUNS/` for now (moving them to `OAFE/DARKS/RUNS/` is deferred: BACKLOG). No migration of old cards (user, 2026-12-07): a card with anything under
   `/OAFE` the Link does not make gets a phone offer, Format or Use anyway (the old files stay untouched and unlisted,
   a marker on the card stops the offer); until the choice the Link writes nothing to it. Files outside `/OAFE` are
   ignored. No renames at mount at all (the 2026-12-06 moves and `/OAE` to `/OAFE` are gone).
