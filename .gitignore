@@ -60,3 +60,4 @@ install-answers.json
 
 # personal strings tools/leak_scan.py must never find in an image (docs/releasing.md)
 /.leak-scan-personal.txt
+plans/**/bench/*.log

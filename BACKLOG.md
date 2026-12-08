@@ -295,6 +295,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   - An arrival while a Centre runs gives no automatic Centre and no skip event (so the Link's own GoTos never trigger
     one); the Arrived card then waits for its timeout.
   - The bench checks of the round are in bench-test.md (Camera and imaging; Solving, polar and guiding), not here.
+- **bridge-webui review minors (archived 2026-12-08).** About 25 "minor (deferred)" review notes from the first Link
+  web UI round live only in `plans/archive/bridge-webui/progress.md`; sort them (most may be gone with later rounds)
+  and keep the live ones here.
 - **Release pipeline (round 10).** The leak scan's path and e-mail patterns could hit by chance in compressed data (the
   gzipped app): an exact `ALLOW` entry, never a broad one.
 - **Round 9 review follow-ups.** (3) SKR Mini E3 V2 over ST-Link connects under reset (NRST wired): untested. (4) A
