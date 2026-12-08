@@ -61,6 +61,7 @@ class Scan(unittest.TestCase):
     def test_email(self):
         self.assertIn("email", self.rules(b"mail ann.doe+x@example.co.uk now\x00"))
         self.assertNotIn("email", self.rules(b"user@host\x00"))  # no domain dot
+        self.assertNotIn("email", self.rules(b"\x01Z@N.Ld!&j\x00"))  # allowed: chance bytes in the Link image
 
     def test_local_config_strings(self):
         (self.root / "firmware/link/include/Configuration_bridge_local.hpp").write_text(
