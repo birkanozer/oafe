@@ -47,7 +47,7 @@ Own access point, PC on OAFE-Link, Link also joined home (station + AP on channe
 
 The PC's rejoin to home failed at the end of that run (left on OAFE-Link, no internet). From here the bench uses
 The bench 4G modem, a dedicated network (user, 2026-12-07): the Link joins it (it was first in its saved list after
-`wifi join <modem>`, then a reboot), the PC stays on it with internet. Link oafe.local, rssi -28 dBm, channel 1,
+`wifi join <modem>`, then a reboot), the PC stays on it with internet. The Link is at its modem IP, rssi -28 dBm, channel 1,
 access point still up (Auto), fresh boot:
 
 | TX power | blast 4 MB | stack.jpg 875 KB | ping avg | read share |
@@ -124,7 +124,7 @@ Releases: `v0.21.1-beta.1` then `v0.21.2-beta.1` ... only when the user says whe
 Ask before every flash (memory). Worktree agents need `PLATFORMIO_CORE_DIR='<repo>\.pio-core'` (the main checkout's).
 `BACKLOG.md` has an uncommitted camera-binning entry from the image-quality session: not ours, leave it.
 
-Bench 23:30, build 9e86031 (tasks 1-3, new source-built bootloader boots fine), bench modem, Link oafe.local:
+Bench 23:30, build 9e86031 (tasks 1-3, new source-built bootloader boots fine), bench modem, the Link at its modem IP:
 jpg 875 KB 414-434 KB/s (4.6-4.9x the 89 KB/s baseline), FITS 9.8 MB 438 KB/s (22 s), jpg byte-identical, STOP during a
 download 3369-3620 ms (unchanged), internal heap min 8152, chip 61-65 C.
 Open:

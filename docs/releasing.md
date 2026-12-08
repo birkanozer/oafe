@@ -104,7 +104,7 @@ tag; do not sign or publish its output.
   your real name, town, home network names: anything you never want in an image). Expected public strings (the repo
   name, its Pages host, the default access point `OAFE-Link` / `oafe12345`) are allowed. It runs in
   `build_release.sh`, in the CI workflow on every push to `dev` and `main`, and in `sign_release.py release`.
-- **Tracked files.** The repo is public, so `tools/leak_scan.py --repo` (run first thing by `tools/gate.sh`, also in CI)
+- **Tracked files.** The repo is public, so `tools/leak_scan.py --repo` (run early by `tools/gate.sh`, also in CI)
   scans every tracked text file for the same personal strings: the personal list, this computer's user name (a whole
   word), home folder and repo path (also the main checkout's, and as `/c/Users/...`), git-ignored local config strings,
   and home or modem LAN addresses (`192.168.0.x`, `192.168.1.x`). Without the personal list (CI, another computer) it

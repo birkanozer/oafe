@@ -218,9 +218,7 @@ def scan_files(files, patterns, out=print):
 # string is blanked in that file before the scan. Add an entry only for a generic value that is not a leak.
 REPO_ALLOW = (
     ("firmware/drive/unit_tests/test_core/meade/test_MeadeExtra.cpp", "192.168." "1.10"),  # upstream's test value (WL status)
-    ("tools/tests/test_leak_scan.py", "C:/Users/jdoe"),  # fake home folders of the tests
-    ("tools/tests/test_leak_scan.py", "C:\\Users\\jdoe"),
-)
+)  # this file and its tests split their LAN address literals ("192.168." + ...) instead of listing entries here
 LAN_RULE = ("LAN address", re.compile(r"(?<!\d)192\.168\.[01]\.\d{1,3}(?!\d)"))
 
 
