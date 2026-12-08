@@ -44,6 +44,9 @@ ALLOW = (
 # Account names every CI runner or container has: matched only inside the path rules, never as a bare word.
 GENERIC_USERS = {"runner", "root", "user", "admin", "builder", "build", "ubuntu", "vagrant", "docker", "jenkins", "ci"}
 
+# Exact rule hits that are chance bytes, not leaks (an exact entry, never a broad one: BACKLOG "Release pipeline").
+CHANCE_HITS = {b"Z@N.Ld"}  # machine code in bridge-firmware.bin that reads as an e-mail (v0.21.1-beta.1)
+
 _P = rb"[\x21-\x7e]"  # printable, no space
 _SEG = rb"[^\x00-\x1f\x7f\\/:*?\"<>|]"  # a Windows path character
 RULES = (
@@ -177,6 +180,8 @@ def scan(data, patterns):
         raw = label in PATH_LABELS or (label, rx) in RULES
         src = data if raw else blanked
         for m in rx.finditer(src):
+            if raw and m.group() in CHANCE_HITS:
+                continue
             hits.setdefault(m.start(), Finding(m.start(), label, _context(src, m.start(), m.end())))
     return [hits[k] for k in sorted(hits)]
 
