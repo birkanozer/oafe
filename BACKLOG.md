@@ -22,9 +22,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   - [First night](docs/bench-test.md#first-night) and the [v0.19 open points](docs/bench-test.md#open-points-of-the-v019-final-review).
 - **Phone STOP bar flickers: router test and wiki note left (bench 2026-12-04, cause found 2026-12-05).** Page side
   fixed in v0.20 (A1 kick log and IP in status, A2 mount-state push, `:XNF` slow poll, bar grace). What is left: change
-  one setting at a time on `home-wifi` (list under "To try") with a 150 s ping after each, then write a wiki
+  one setting at a time on the home WiFi (list under "To try") with a 150 s ping after each, then write a wiki
   note for users with WPA3 / 802.11ax routers. Record of the measurements:
-  - Measured from the PC 2026-12-04 (Link 0.19.0-beta.1 on `home-wifi`, RSSI -52 dBm, mount idle, no live
+  - Measured from the PC 2026-12-04 (Link 0.19.0-beta.1 on the home WiFi, RSSI -52 dBm, mount idle, no live
     view viewer):
     - Ping to the Link averages ~245 ms, with spikes to 1.1-2.3 s and no loss. Another ESP device on the same network
       (another LAN device) answered in 2-17 ms (average 4 ms) at the same time. Correction 2026-12-05: that was a weak
@@ -41,7 +41,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 
     | Network | Lost | Median | Over 200 ms | Max |
     |---|---|---|---|---|
-    | `home-wifi` (WPA3-Personal only, 802.11ax router, channel 11, RSSI -48 dBm) | 5 | 153 ms | ~70 | 1.8 s |
+    | the home WiFi (WPA3-Personal only, 802.11ax router, channel 11, RSSI -48 dBm) | 5 | 153 ms | ~70 | 1.8 s |
     | iPhone hotspot (channel 6, RSSI -57 dBm) | 0 | 49 ms | 9 | 1.6 s |
     | the hotspot itself (control) | 0 | 4 ms | 0 | 48 ms |
 
@@ -57,7 +57,7 @@ file. Slices and their order: `docs/architecture.md` §8.
       Reachable through the slow pings, so bench test 3 (static ARP) is not needed. No Link code change is needed.
     - Slice A2 (the bar's grace period, the mount state pushed instead of polled) keeps the page steady through
       such stalls. The user finds the bar fine now (2026-12-05).
-    - To try (the user's call, not done yet): change one router setting at a time on `home-wifi`, with a
+    - To try (the user's call, not done yet): change one router setting at a time on the home WiFi, with a
       150 s ping after each:
       - WPA2/WPA3 mixed mode, or WPA2 only;
       - 802.11ax extras off: target wake time, OFDMA, airtime fairness, band steering or Smart Connect,
@@ -116,7 +116,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     461 at 9 s x4), same level, noise and star flux (0.99x): make it the session RAW mode (bench a dark series first).
 - **Camera: binning, then a better sensor (user 2026-12-07, test order agreed).** Planning and tests only so far;
   research notes from the image-quality session. Order (the sensor alternatives: Plans, "Camera Link 2"):
-  1. **Benched 2026-12-08** (lab build `spike/camera-lab`, report `Desktop\OAFE-test-2026-12-07\camera-report.md`):
+  1. **Benched 2026-12-08** (lab build `spike/camera-lab`, report `<desktop>\OAFE-test-2026-12-07\camera-report.md`):
      full-field 2x2 binning at 1280x960 works with a small esp32-camera patch (frame size override, short frames kept)
      and **averages**: per-pixel SNR at 9 s x4 full 7.6, software 2x2 15.1, hardware 2x2 14.7. Same quality as
      software binning, 4x less RAW buffer / FITS / save time. 2x2 skipping: black 121, ~2.5x digital gain, no use.
@@ -421,7 +421,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   10 MHz SCLK (32767 x 8191), `kSessionExpMax` 26, a `vts <= 32767` test; the 30/40/50 s presets go or become 2 x 25 s
   sub-frames (user to decide). Old FITS carry a wrong EXPTIME; darks by label still pair with their lights. Beyond
   26.8 s a slower SCLK shifts the ADC levels (black 67 -> 140-190): open. Report:
-  `Desktop\OAFE-test-2026-12-07\camera-report.md`; lab build on branch `spike/camera-lab`.
+  `<desktop>\OAFE-test-2026-12-07\camera-report.md`; lab build on branch `spike/camera-lab`.
 - **Frame alignment locks onto hot pixels (2026-12-08 analysis).** In 21 of 22 test-night sessions the 30 "stars" per
   frame were sensor defects (frames logged dx=dy=0 while the one session with real stars drifted ~5 px). Apply the dark
   (scaled) or the hot-pixel map before `stackFindStars`.

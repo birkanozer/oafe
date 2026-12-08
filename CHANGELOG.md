@@ -485,7 +485,7 @@ Update all, which installs the Drive first and then the Link. Since the beta:
   catalog is uploaded or built.
 - Drive and Link updates: every GitHub download step logs its host (also the redirect host), HTTP status, error codes
   and time in the USB console `log`, and a failed connection or handshake is tried once more after 2 s. A network that
-  blocks `release-assets.githubusercontent.com` still needs the phone upload; the field case on `home-wifi`
+  blocks `release-assets.githubusercontent.com` still needs the phone upload; the field case on the home WiFi
   is not yet re-checked.
 - The update banner stays as "Drive firmware update available" while the Drive is older than the Link or the channel's
   latest release, also after a Link-only update or an upload; its button is **Update all**.

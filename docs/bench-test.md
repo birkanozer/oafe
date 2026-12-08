@@ -489,7 +489,7 @@ Both good update paths must pass before the rig goes out.
   - [ ] The page may miss "done" (the Link restarts ~1 s after select) and just reconnects.
   - [ ] The Drive install waits for `:XNV#` to report the new version (`noanswer` otherwise).
   - [ ] With the AP on and the hotspot joined, the Link keeps serving the page.
-- [ ] Drive download from GitHub on a network that failed before. Field 2026-12-03 (v0.18.0-beta.1, `home-wifi`):
+- [ ] Drive download from GitHub on a network that failed before. Field 2026-12-03 (v0.18.0-beta.1, the home WiFi):
       the release lookup worked (6-17 s handshakes) but the signature download (github.com release asset, redirected to
       release-assets.githubusercontent.com) failed after 18-23 s with `Failed to open a new connection` -> `net`;
       memory fine. v0.19 logs every hop (`update: <step> <host> status|failed: esp .. mbed .. errno .. after .. ms`, USB

@@ -1,6 +1,6 @@
 # Brief N: page request cap and sends that survive stalls (sonnet, high)
 
-Repo `D:\Dev\Projeler\oafe`, branch `feature/link-perf` (checked out; do NOT switch branches or commit).
+Repo `<repo>`, branch `feature/link-perf` (checked out; do NOT switch branches or commit).
 Read first: `CLAUDE.md` (root), `firmware/link/CLAUDE.md` ("Bundler rule", "Threading rule", "Sockets"),
 `plans/link-perf/design.md` (changes A and D).
 

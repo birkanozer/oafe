@@ -6,7 +6,7 @@ open points. Not this round: "Finder telescope as a camera optic" (waits for the
 
 ## 1. Phone STOP bar flicker: what the bench showed (2026-12-04)
 
-Measured from the PC against the Link (0.19.0-beta.1, joined `home-wifi`, access point down, mount idle, no
+Measured from the PC against the Link (0.19.0-beta.1, joined the home WiFi, access point down, mount idle, no
 viewer):
 
 - Ping every 0.5 s for 130 s, three runs: median 13-17 ms, but stalls of 0.5-1.9 s and 3-5 % loss come in **bursts
@@ -33,7 +33,7 @@ router's group-key rekey / broadcast interval, a second ESP32-S3 board on the sa
 cause (it makes the page robust against stalls); slice A1 adds the diagnostics that find the cause.
 
 **Result 2026-12-05: the home network, not the Link.** Bench test 2 ran 150 s at one ping a second on each network.
-- `home-wifi` (WPA3-Personal only, 802.11ax, channel 11): median 153 ms, about 70 replies over 200 ms, 5 lost.
+- The home WiFi (WPA3-Personal only, 802.11ax, channel 11): median 153 ms, about 70 replies over 200 ms, 5 lost.
 - An iPhone hotspot: median 49 ms, 9 over 200 ms, none lost.
 - The router and another device stayed clean at the same moments, so the router holds packets for this client.
 

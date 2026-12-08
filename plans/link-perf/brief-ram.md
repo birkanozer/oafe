@@ -1,6 +1,6 @@
 # Brief R: RAW init must not fail on an aged internal heap (opus, high)
 
-Repo `D:\Dev\Projeler\oafe`, branch `feature/link-perf` (already checked out; do NOT switch branches or commit).
+Repo `<repo>`, branch `feature/link-perf` (already checked out; do NOT switch branches or commit).
 Read first: `CLAUDE.md` (root), `firmware/link/CLAUDE.md` (esp. "Internal RAM and TLS", "Imaging sessions own the
 camera"), `plans/link-perf/design.md`.
 

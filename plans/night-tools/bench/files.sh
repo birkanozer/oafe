@@ -2,9 +2,11 @@
 # File send profiling (OAFE_FILES_PROF build). Usage: files.sh <label> [extra query, e.g. "&nodelay=1"]. H=<ip>.
 # Downloads: blast 4 MB, the 875 KB stack.jpg x2, one 9.8 MB FITS; then the Link's "files prof:" log lines.
 S=$(cd "$(dirname "$0")" && pwd)
-PY=/d/Dev/Projeler/oafe/.venv/Scripts/python.exe
-CON="$PY /d/Dev/Projeler/oafe/tools/oafe_console.py"
-H=${H:-oafe.local}
+[ -f "$S/local.env" ] && . "$S/local.env"  # git-ignored: OAFE_REPO, OAFE_PY, OAFE_HOME_SSID (see local.env.example)
+R=${OAFE_REPO:-$(git -C "$S" rev-parse --show-toplevel)}
+PY=${OAFE_PY:-$R/.venv/Scripts/python.exe}
+CON="$PY $R/tools/oafe_console.py"
+H=${H:-${OAFE_LINK_HOST:-oafe.local}}
 X=$2
 J="OAFE%2FNIGHTS%2FNODATE%2FSESSIONS%2FS0005_MORNING_0.1s_x1_n10%2Fstack.jpg"
 F="OAFE%2FNIGHTS%2F2026-12-06%2FSESSIONS%2F044014_UMA_50s_x4_n20%2F0001.fits"

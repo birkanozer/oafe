@@ -1,6 +1,6 @@
 # Brief F1: review fixes (sonnet, high)
 
-Repo `D:\Dev\Projeler\oafe`, branch `feature/link-perf` (checked out; do NOT switch branches, do NOT commit).
+Repo `<repo>`, branch `feature/link-perf` (checked out; do NOT switch branches, do NOT commit).
 Read `firmware/link/CLAUDE.md` (Threading, Sockets, Internal RAM and TLS incl. the RAW DMA reserve) and
 `plans/link-perf/design.md`. The branch's last commit (`git show HEAD`) is the change under fix.
 
