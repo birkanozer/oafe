@@ -65,12 +65,12 @@ file. Slices and their order: `docs/architecture.md` §8.
       - DTIM 1.
       Then write a wiki note for users with WPA3/802.11ax routers.
 - **Dark runs under `OAFE/DARKS/RUNS` (night-tools task 6, deferred 2026-12-08 for the camera round).** Spec:
-  `plans/night-tools/plan.md` task 6 and design goal 4. Folder `DARK_<exp>_x<gain>_n<count>_<yyyymmddhhmmss>` (no
+  `plans/archive/night-tools/plan.md` task 6 and design goal 4. Folder `DARK_<exp>_x<gain>_n<count>_<yyyymmddhhmmss>` (no
   clock `_S<nnnn>`) next to the masters; frames inside keep their names; `core/Files`/`net/Files` list it, the Images
   page gets a "Dark runs" group whose delete keeps the masters. No migration (2026-12-07 rule: a card with old
   `NIGHTS/*/DARKRUNS` is a stranger to the layout check, Format or Use anyway). Check against the camera round first:
   binned darks and new exposures change the dark files anyway.
-- **Activity banner with confirmed cancel (night-tools task 7, deferred 2026-12-08).** Spec: `plans/night-tools/plan.md`
+- **Activity banner with confirmed cancel (night-tools task 7, deferred 2026-12-08).** Spec: `plans/archive/night-tools/plan.md`
   task 7 and design goal 5: one `jobs` list in the push and `GET /api/jobs` (session, re-stack, dark run, Link/Drive
   update, catalog), cancel endpoints that refuse `409 notnow` once unsafe (flash writes), a shared confirm modal and a
   banner docked above STOP in `app/ui.js`, Images downloads under 50 MB streamed to a Blob with progress and cancel.
@@ -115,7 +115,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   - ISP RAW (`0x501F=03`, 5000=06, AWB/scaler off in 5001) removes 97.5 % of the hot pixels in the sensor (18 649 ->
     461 at 9 s x4), same level, noise and star flux (0.99x): make it the session RAW mode (bench a dark series first).
 - **Camera: binning, then a better sensor (user 2026-12-07, test order agreed).** Planning and tests only so far;
-  research notes from the image-quality session. Order (the sensor alternatives: Plans, "Camera Link 2"):
+  research notes from the image-quality session (handover for the camera round:
+  `plans/archive/image-quality/handoff-3.md`). Order (the sensor alternatives: Plans, "Camera Link 2"):
   1. **Benched 2026-12-08** (lab build `spike/camera-lab`, report `<desktop>\OAFE-test-2026-12-07\camera-report.md`):
      full-field 2x2 binning at 1280x960 works with a small esp32-camera patch (frame size override, short frames kept)
      and **averages**: per-pixel SNR at 9 s x4 full 7.6, software 2x2 15.1, hardware 2x2 14.7. Same quality as

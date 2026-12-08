@@ -243,7 +243,7 @@ plan folder. *(builder's call)*
 | 8 | `focus-esp32` | feature | after 4 |
 | later | `planes`, MPU-6050 ALT, built-in object list | | |
 
-**Spike 1 answers** (each a yes/no with notes, written to `plans/bridge-webui/spike-bridge.md`):
+**Spike 1 answers** (each a yes/no with notes, written to `plans/archive/bridge-webui/spike-bridge.md`):
 `http://192.168.4.1` and `http://oae.local` open with no warning on iPhone Safari, Android Chrome, Android Firefox
 (both network modes, Android hotspot included); WebSocket to the Robin answers `:GVP#`; the Pages hop returns
 coordinates by postMessage and by redirect on each browser, launched from a browser tab and from an iOS home-screen

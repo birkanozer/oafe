@@ -1,6 +1,6 @@
 # Night tools: plan
 
-Spec: [design.md](design.md). Ledger: `plans/night-tools/progress.md`. Subagent-driven, per `feature-workflow` and
+Spec: [design.md](design.md). Ledger: `plans/archive/night-tools/progress.md`. Subagent-driven, per `feature-workflow` and
 `orchestration`:
 - Implementers: Sonnet/high, or Opus/high where marked (design-heavy).
 - Per-task reviews: Sonnet/high.
