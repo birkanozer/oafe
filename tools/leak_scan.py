@@ -2,6 +2,7 @@
 """Scans release images (and text assets) for data from the computer that built them (docs/releasing.md).
 
   python tools/leak_scan.py FILE...             exit 0: clean, 1: findings (each printed with its offset), 2: bad call
+  python tools/leak_scan.py --repo              the same for every tracked text file (the gate runs it), see below
 
 What counts as a leak:
   - absolute paths: Windows drive paths (C:\\..., D:/...), macOS and Linux home and temp folders (/Users/..., /home/...,
@@ -14,6 +15,11 @@ What counts as a leak:
     places, network names, anything you never want in an image; '#' starts a comment
 Public strings that are expected in an image (ALLOW: the repo name, the default access point) are blanked out first.
 
+--repo scans every text file `git ls-files` lists (the repo is public): the personal list, the user name (a whole word),
+this computer's home folder and repo path (also the main checkout's, when run in a git worktree; also as /c/Users/...),
+the git-ignored local config strings, and home / modem LAN addresses (192.168.0.x, 192.168.1.x). Without a personal list
+(CI, another computer) it checks the rest and says so. The exact exceptions are REPO_ALLOW (file, string).
+
 tools/build_release.sh runs it on every image (locally and in .github/workflows/release.yml) and fails on a hit;
 tools/sign_release.py runs it again before it signs anything.
 """
@@ -22,6 +28,7 @@ import getpass
 import os
 import re
 import socket
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -116,15 +123,20 @@ def personal_strings(path):
     return out
 
 
+def _local_users():
+    users = {os.environ.get(k, "") for k in ("USER", "USERNAME", "LOGNAME")}
+    try:
+        users.add(getpass.getuser())
+    except Exception:
+        pass
+    users.add(Path.home().name)
+    return users
+
+
 def machine_patterns(root=ROOT, personal=None, users=None, hosts=None, home=None):
     """The (label, pattern) list for this machine and repo. users/hosts/home default to the real ones (tests pass their own)."""
     if users is None:
-        users = {os.environ.get(k, "") for k in ("USER", "USERNAME", "LOGNAME")}
-        try:
-            users.add(getpass.getuser())
-        except Exception:
-            pass
-        users.add(Path.home().name)
+        users = _local_users()
     if hosts is None:
         hosts = {os.environ.get(k, "") for k in ("COMPUTERNAME", "HOSTNAME")}
         try:
@@ -202,12 +214,127 @@ def scan_files(files, patterns, out=print):
     return total
 
 
+# --repo: the tracked files (docs/releasing.md "Leak protection"). Exact (file, string) exceptions, never patterns: the
+# string is blanked in that file before the scan. Add an entry only for a generic value that is not a leak.
+REPO_ALLOW = (
+    ("firmware/drive/unit_tests/test_core/meade/test_MeadeExtra.cpp", "192.168." "1.10"),  # upstream's test value (WL status)
+    ("tools/tests/test_leak_scan.py", "C:/Users/jdoe"),  # fake home folders of the tests
+    ("tools/tests/test_leak_scan.py", "C:\\Users\\jdoe"),
+)
+LAN_RULE = ("LAN address", re.compile(r"(?<!\d)192\.168\.[01]\.\d{1,3}(?!\d)"))
+
+
+def _word_str(s):
+    return re.compile(r"(?<!\w)" + re.escape(s) + r"(?!\w)", re.I)  # a Unicode word: a name followed by a letter is another word
+
+
+def _lit_str(s, end=False):
+    """Literal, case-insensitive; end=True: not followed by a word character (C:/Users/ann is not C:/Users/anna)."""
+    return re.compile(re.escape(s) + (r"(?!\w)" if end else ""), re.I)
+
+
+def _repo_path_forms(p):
+    forms = _path_forms(p)
+    m = re.match(r"^([A-Za-z]):[\\/](.*)$", str(p).rstrip("\\/"))
+    if m:  # Git Bash / MSYS: /d/Dev/...
+        forms.add("/" + m.group(1).lower() + "/" + m.group(2).replace("\\", "/"))
+    return forms
+
+
+def _main_checkout(root):
+    """The main checkout when root is a git worktree of it (its local configs and personal list live there), else None."""
+    try:
+        r = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    common = Path(r.stdout.strip())
+    return common.parent.resolve() if common.name == ".git" and common.parent.resolve() != Path(root).resolve() else None
+
+
+def repo_patterns(root=ROOT, personal=None, users=None, home=None):
+    """((label, pattern) list, personal list found?) for the tracked-file scan; users/home default to the real ones."""
+    roots = [Path(root).resolve()]
+    main = _main_checkout(root)
+    if main:
+        roots.append(main)
+    users = _local_users() if users is None else users
+    home = Path.home() if home is None else home
+    pats = [("user name", _word_str(u)) for u in sorted(u for u in users if u)
+            if len(u) >= 3 and u.lower() not in GENERIC_USERS]
+    folders = [(r, "repo root") for r in roots]
+    if len(str(home)) > 3 and home.name.lower() not in GENERIC_USERS:  # not the CI runner's /home/runner
+        folders.append((home, "home folder"))
+    for folder, label in folders:
+        pats += [(label, _lit_str(f, end=True)) for f in sorted(_repo_path_forms(folder))]
+    for r in roots:
+        pats += [(f"local config {name}", _lit_str(s)) for name, s in config_strings(r)]
+    plist = [Path(personal)] if personal else [r / PERSONAL for r in roots]
+    found = next((p for p in plist if p.is_file()), None)
+    if found:
+        pats += [("personal list", _lit_str(s)) for s in personal_strings(found)]
+    return pats + [LAN_RULE], found is not None
+
+
+def repo_files(root):
+    r = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=True)
+    return [f for f in r.stdout.decode("utf-8").split("\0") if f]
+
+
+def scan_repo(root, patterns, files=None, allow=REPO_ALLOW, out=print):
+    """Scans the tracked text files (binary ones are skipped); prints file:line: [rule] text; returns the finding count."""
+    root = Path(root)
+    total = 0
+    for f in repo_files(root) if files is None else files:
+        p = root / f
+        if not p.is_file():
+            continue
+        data = p.read_bytes()
+        if b"\0" in data[:8192]:
+            continue
+        orig = data.decode("utf-8", errors="replace")
+        text = orig
+        for name, s in allow:
+            if name == Path(f).as_posix():
+                text = text.replace(s, " " * len(s))
+        lines = orig.split("\n")
+        seen = set()
+        for label, rx in patterns:
+            for m in rx.finditer(text):
+                n = text.count("\n", 0, m.start())
+                if (n, label) not in seen:
+                    seen.add((n, label))
+                    out(f"{f}:{n + 1}: [{label}] {lines[n].strip()[:120]}")
+                    total += 1
+    return total
+
+
+def main_repo(a):
+    pats, found = repo_patterns(a.root, a.personal)
+    if not found:
+        print(f"leak_scan: personal list not found ({a.personal or PERSONAL}); checked the other rules only")
+    n = scan_repo(a.root, pats)
+    if n:
+        print(f"leak_scan: {n} finding(s) in tracked files: no personal details in a public repo (CLAUDE.md)", file=sys.stderr)
+        return 1
+    print("leak_scan: tracked files clean")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("files", nargs="+", help="images or text assets to scan")
+    ap.add_argument("files", nargs="*", help="images or text assets to scan")
+    ap.add_argument("--repo", action="store_true", help="scan the tracked files of --root instead of FILE...")
     ap.add_argument("--root", default=str(ROOT), help="repo root whose local configs and path are searched for")
     ap.add_argument("--personal", help=f"personal strings, one per line (default <root>/{PERSONAL})")
     a = ap.parse_args(argv)
+    if a.repo:
+        if a.files:
+            print("leak_scan: --repo takes no FILE arguments", file=sys.stderr)
+            return 2
+        return main_repo(a)
+    if not a.files:
+        ap.error("give FILE... or --repo")
     missing = [f for f in a.files if not Path(f).is_file()]
     if missing:
         print(f"leak_scan: no such file: {', '.join(missing)}", file=sys.stderr)
