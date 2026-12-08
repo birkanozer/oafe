@@ -221,7 +221,6 @@ enforces them.
 | Automatic stretch | Frame settings | On: the Link places the black and white points for each frame. Off: the Stretch slider brightens the picture on the phone (the white point moves left); saved images are not changed. | on/off |
 | Exposure (s, 0.01–50) | Custom session | Exposure time of each frame, 0.01 to 50 s. Longer shows fainter stars, but stars trail if tracking or the polar alignment is poor. | 0.01 to 50, step 0.01, default 2 |
 | Frames (1–999) | Custom session | How many frames to take. They are stacked at the end: more frames mean less noise. | 1 to 999, step 1, default 10 |
-| Gain | Custom session | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | choice |
 | Target name (letters, digits, -) | Custom session | A name for the session; it names its folder on the SD card. Letters, digits and dashes only. | up to 16 characters |
 
 ### Images
