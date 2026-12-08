@@ -64,6 +64,16 @@ file. Slices and their order: `docs/architecture.md` §8.
         multicast-to-unicast;
       - DTIM 1.
       Then write a wiki note for users with WPA3/802.11ax routers.
+- **Dark runs under `OAFE/DARKS/RUNS` (night-tools task 6, deferred 2026-12-08 for the camera round).** Spec:
+  `plans/night-tools/plan.md` task 6 and design goal 4. Folder `DARK_<exp>_x<gain>_n<count>_<yyyymmddhhmmss>` (no
+  clock `_S<nnnn>`) next to the masters; frames inside keep their names; `core/Files`/`net/Files` list it, the Images
+  page gets a "Dark runs" group whose delete keeps the masters. No migration (2026-12-07 rule: a card with old
+  `NIGHTS/*/DARKRUNS` is a stranger to the layout check, Format or Use anyway). Check against the camera round first:
+  binned darks and new exposures change the dark files anyway.
+- **Activity banner with confirmed cancel (night-tools task 7, deferred 2026-12-08).** Spec: `plans/night-tools/plan.md`
+  task 7 and design goal 5: one `jobs` list in the push and `GET /api/jobs` (session, re-stack, dark run, Link/Drive
+  update, catalog), cancel endpoints that refuse `409 notnow` once unsafe (flash writes), a shared confirm modal and a
+  banner docked above STOP in `app/ui.js`, Images downloads under 50 MB streamed to a Blob with progress and cancel.
 - **Camera page leftovers (the redesign shipped in round v0.21).**
   - **Camera shutter** for the user's own camera while the finder guides: phone Bluetooth remote button, camera
     Bluetooth by each maker's remote protocol (Canon, Sony, Nikon, Fujifilm; Bulb only where the maker allows it), or a

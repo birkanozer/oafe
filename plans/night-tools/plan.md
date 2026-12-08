@@ -92,7 +92,7 @@ unlisted); until the choice, the Link writes nothing to the card (sessions refus
 3. Tests: the session with count 1 (native); the removed endpoints answer 404 or are gone from the route table.
 4. Docs: wiki Camera page and shots (`tools/wiki_shots/run.sh`), CHANGELOG.
 
-## 6. Dark runs under `OAFE/DARKS/RUNS` (Sonnet)
+## 6. Dark runs under `OAFE/DARKS/RUNS` (Sonnet) — deferred to BACKLOG 2026-12-08 (user: the camera round first)
 
 1. Folder `DARK_<exp>_x<gain>_n<count>_<yyyymmddhhmmss>` (no clock: `..._S<nnnn>`), built in `core/Darks` /
    `core/Session`; the frames inside keep their names; tests.
@@ -104,7 +104,7 @@ unlisted); until the choice, the Link writes nothing to the card (sessions refus
 6. Self-test cleanup (`target=NIGHTTEST`) follows the new path.
 7. Docs: CLAUDE.md decision, `firmware/link/CLAUDE.md`, wiki Images and Dark frames pages, CHANGELOG.
 
-## 7. Activity banner with confirmed cancel (Opus)
+## 7. Activity banner with confirmed cancel (Opus) — deferred to BACKLOG 2026-12-08 (user: the camera round first)
 
 1. Link: the `jobs` list in the push and `GET /api/jobs`. Sources:
    - `session::` (light, dark, re-stack)
@@ -136,6 +136,9 @@ offered to every Stable-channel Link). Each goes out only when the user says whe
 `OAFE_BRIDGE_VERSION`, tag on `dev`, push (docs/releasing.md); the user signs and publishes.
 
 ## 8. Finish
+
+2026-12-08: the round ends after task 5 (plus the gain dropdown, a camera-bench finding); the bench items for
+tasks 6 and 7 below go with them.
 
 Gate, final Opus review, flash, bench on bench-wifi:
 - the 875 KB JPEG speed and a STOP during a download (`wsburst`)
