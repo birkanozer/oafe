@@ -22,9 +22,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   - [First night](docs/bench-test.md#first-night) and the [v0.19 open points](docs/bench-test.md#open-points-of-the-v019-final-review).
 - **Phone STOP bar flickers: router test and wiki note left (bench 2026-12-04, cause found 2026-12-05).** Page side
   fixed in v0.20 (A1 kick log and IP in status, A2 mount-state push, `:XNF` slow poll, bar grace). What is left: change
-  one setting at a time on `home-wifi` (list under "To try") with a 150 s ping after each, then write a wiki
+  one setting at a time on the home WiFi (list under "To try") with a 150 s ping after each, then write a wiki
   note for users with WPA3 / 802.11ax routers. Record of the measurements:
-  - Measured from the PC 2026-12-04 (Link 0.19.0-beta.1 on `home-wifi`, RSSI -52 dBm, mount idle, no live
+  - Measured from the PC 2026-12-04 (Link 0.19.0-beta.1 on the home WiFi, RSSI -52 dBm, mount idle, no live
     view viewer):
     - Ping to the Link averages ~245 ms, with spikes to 1.1-2.3 s and no loss. Another ESP device on the same network
       (another LAN device) answered in 2-17 ms (average 4 ms) at the same time. Correction 2026-12-05: that was a weak
@@ -41,7 +41,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 
     | Network | Lost | Median | Over 200 ms | Max |
     |---|---|---|---|---|
-    | `home-wifi` (WPA3-Personal only, 802.11ax router, channel 11, RSSI -48 dBm) | 5 | 153 ms | ~70 | 1.8 s |
+    | the home WiFi (WPA3-Personal only, 802.11ax router, channel 11, RSSI -48 dBm) | 5 | 153 ms | ~70 | 1.8 s |
     | iPhone hotspot (channel 6, RSSI -57 dBm) | 0 | 49 ms | 9 | 1.6 s |
     | the hotspot itself (control) | 0 | 4 ms | 0 | 48 ms |
 
@@ -57,13 +57,23 @@ file. Slices and their order: `docs/architecture.md` §8.
       Reachable through the slow pings, so bench test 3 (static ARP) is not needed. No Link code change is needed.
     - Slice A2 (the bar's grace period, the mount state pushed instead of polled) keeps the page steady through
       such stalls. The user finds the bar fine now (2026-12-05).
-    - To try (the user's call, not done yet): change one router setting at a time on `home-wifi`, with a
+    - To try (the user's call, not done yet): change one router setting at a time on the home WiFi, with a
       150 s ping after each:
       - WPA2/WPA3 mixed mode, or WPA2 only;
       - 802.11ax extras off: target wake time, OFDMA, airtime fairness, band steering or Smart Connect,
         multicast-to-unicast;
       - DTIM 1.
       Then write a wiki note for users with WPA3/802.11ax routers.
+- **Dark runs under `OAFE/DARKS/RUNS` (night-tools task 6, deferred 2026-12-08 for the camera round).** Spec:
+  `plans/archive/night-tools/plan.md` task 6 and design goal 4. Folder `DARK_<exp>_x<gain>_n<count>_<yyyymmddhhmmss>` (no
+  clock `_S<nnnn>`) next to the masters; frames inside keep their names; `core/Files`/`net/Files` list it, the Images
+  page gets a "Dark runs" group whose delete keeps the masters. No migration (2026-12-07 rule: a card with old
+  `NIGHTS/*/DARKRUNS` is a stranger to the layout check, Format or Use anyway). Check against the camera round first:
+  binned darks and new exposures change the dark files anyway.
+- **Activity banner with confirmed cancel (night-tools task 7, deferred 2026-12-08).** Spec: `plans/archive/night-tools/plan.md`
+  task 7 and design goal 5: one `jobs` list in the push and `GET /api/jobs` (session, re-stack, dark run, Link/Drive
+  update, catalog), cancel endpoints that refuse `409 notnow` once unsafe (flash writes), a shared confirm modal and a
+  banner docked above STOP in `app/ui.js`, Images downloads under 50 MB streamed to a Blob with progress and cancel.
 - **Camera page leftovers (the redesign shipped in round v0.21).**
   - **Camera shutter** for the user's own camera while the finder guides: phone Bluetooth remote button, camera
     Bluetooth by each maker's remote protocol (Canon, Sony, Nikon, Fujifilm; Bulb only where the maker allows it), or a
@@ -98,9 +108,21 @@ file. Slices and their order: `docs/architecture.md` §8.
   dots), and the background sits darker than it needs to. Also: a sigma-clipped mean (frames 11-12 of that session were
   brighter), dithering between frames, and the FITS rows (GIMP shows a TOP-DOWN FITS upside down; Siril and ASTAP read
   `ROWORDER`).
+  - Dark method chosen (2026-12-08, `dark_sub_proto.py` on all 22 sessions with the 16 masters): **scaled +
+    cosmetic** (master scaled by k fitted on the hot pixels' excess, median k 0.84 because the masters ran warmer, then
+    the master's hot-pixel map repaired) wins in every session: background noise 4.6x lower than no dark, hot+cold
+    33k -> 7k, star flux kept; plain subtraction leaves 15-22k holes. Apply it before the star search too (Bugs).
+  - ISP RAW (`0x501F=03`, 5000=06, AWB/scaler off in 5001) removes 97.5 % of the hot pixels in the sensor (18 649 ->
+    461 at 9 s x4), same level, noise and star flux (0.99x): make it the session RAW mode (bench a dark series first).
 - **Camera: binning, then a better sensor (user 2026-12-07, test order agreed).** Planning and tests only so far;
-  research notes from the image-quality session. Order (the sensor alternatives: Plans, "Camera Link 2"):
-  1. OV5640 hardware 2x2 binning (bench spike, a bench-only build flag, never in a release). Per the datasheet the
+  research notes from the image-quality session (handover for the camera round:
+  `plans/archive/image-quality/handoff-3.md`). Order (the sensor alternatives: Plans, "Camera Link 2"):
+  1. **Benched 2026-12-08** (lab build `spike/camera-lab`, report `<desktop>\OAFE-test-2026-12-07\camera-report.md`):
+     full-field 2x2 binning at 1280x960 works with a small esp32-camera patch (frame size override, short frames kept)
+     and **averages**: per-pixel SNR at 9 s x4 full 7.6, software 2x2 15.1, hardware 2x2 14.7. Same quality as
+     software binning, 4x less RAW buffer / FITS / save time. 2x2 skipping: black 121, ~2.5x digital gain, no use.
+     Gain stops at x8 (x16 = x8). Ship binning only as a memory/speed option. Original plan:
+     OV5640 hardware 2x2 binning (bench spike, a bench-only build flag, never in a release). Per the datasheet the
      sensor bins 2x2, 1x2 or 2x1 only (no 3x3: a 3x mode would only skip), and averages the four voltages before the ADC,
      so a binned pixel reads the same level as one pixel: no read-noise gain over software binning (the product brief's
      "doubles the sensitivity" contradicts it; the bench decides). Exposure stays capped at ~53 s (65535 lines x HTS
@@ -273,6 +295,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   - An arrival while a Centre runs gives no automatic Centre and no skip event (so the Link's own GoTos never trigger
     one); the Arrived card then waits for its timeout.
   - The bench checks of the round are in bench-test.md (Camera and imaging; Solving, polar and guiding), not here.
+- **bridge-webui review minors (archived 2026-12-08).** About 25 "minor (deferred)" review notes from the first Link
+  web UI round live only in `plans/archive/bridge-webui/progress.md`; sort them (most may be gone with later rounds)
+  and keep the live ones here.
 - **Release pipeline (round 10).** The leak scan's path and e-mail patterns could hit by chance in compressed data (the
   gzipped app): an exact `ALLOW` entry, never a broad one.
 - **Round 9 review follow-ups.** (3) SKR Mini E3 V2 over ST-Link connects under reset (NRST wired): untested. (4) A
@@ -392,6 +417,26 @@ file. Slices and their order: `docs/architecture.md` §8.
     other Linux boards (Luckfox Pico, Milk-V Duo, Radxa Zero 3) have thinner IMX462 support.
 
 ## Bugs
+
+- **Session exposures over ~9 s are cut (found 2026-12-08 on the camera lab bench, every release so far).** The
+  OV5640's frame length (VTS) saturates at 0x7FFF and its line length (HTS) is 13 bits; `core/Session.hpp`
+  `kOvLinesMax = 65500` plans up to 65508 lines. Measured: 10 s -> 9.3 s, 20 s -> 10 s, 30/40/50 s -> 15/20/25 s
+  (frame periods and signal agree). Fix: `kOvLinesMax` 32759 (VTS = lines + 8 <= 0x7FFF), true maximum 26.8 s at the
+  10 MHz SCLK (32767 x 8191), `kSessionExpMax` 26, a `vts <= 32767` test; the 30/40/50 s presets go or become 2 x 25 s
+  sub-frames (user to decide). Old FITS carry a wrong EXPTIME; darks by label still pair with their lights. Beyond
+  26.8 s a slower SCLK shifts the ADC levels (black 67 -> 140-190): open. Report:
+  `<desktop>\OAFE-test-2026-12-07\camera-report.md`; lab build on branch `spike/camera-lab`.
+- **Frame alignment locks onto hot pixels (2026-12-08 analysis).** In 21 of 22 test-night sessions the 30 "stars" per
+  frame were sensor defects (frames logged dx=dy=0 while the one session with real stars drifted ~5 px). Apply the dark
+  (scaled) or the hot-pixel map before `stackFindStars`.
+- night-tools final review leftovers (2026-12-08, none blocks a beta): (1) the page fallback in `net/Http.cpp`
+  getStatic sends on the httpd task while a download holds the file worker; `kAssetSendTimeoutS` 4 bounds each stall,
+  not the transfer, so a phone on weak WiFi reloading the page can delay another phone's STOP; (2) a repeated base name
+  (two phones with skewed clocks, a clock stepping back) reuses the folder and overwrites frames (`dirsJob`
+  `hw/Session.cpp:221-232` takes an existing folder as success): add the `-2` clash suffix; (3) `hw/Frame.cpp` close()
+  waits up to 15 s on an old "httpd's 1 s timeout" assumption (now 10 s per stall): a slow preview download delays a
+  session start.
+- **The 40 s x4 dark master on the bench card is bad** (median 132 against 94/104 for 30 s/50 s x4): redo it.
 
 - Night rule's site read (night-tools task 3, low): the 5-minute `:Gg#` recheck for an LCD longitude edit never fires
   while guiding runs (the guide loop keeps the Link from idle); an LCD site set between two `:XU#` polls right after a

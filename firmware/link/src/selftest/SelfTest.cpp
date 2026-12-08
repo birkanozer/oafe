@@ -390,8 +390,11 @@ void testRoutes()
         "status %d %.90s", r.status, body(r));
     ok = get("/api/cam", r);
     rec("http.cam", ok && r.status == 200 && isJson(r) && jHas(body(r), "ok") && jHas(body(r), "state") &&
-                        jInt(body(r), "streamPort") == 81 && jHas(body(r), "capture") && jHas(body(r), "file"),
+                        jInt(body(r), "streamPort") == 81 && !jHas(body(r), "capture"),
         "status %d %.90s", r.status, body(r));
+    // Gone (a single shot is a session of one frame): 404, or 405 since the page's "/*" route takes GET only.
+    ok = post("/api/cam/capture", "{}", r);
+    rec("http.capture.gone", ok && (r.status == 404 || r.status == 405), "status %d %.40s", r.status, body(r));
     ok = get("/api/focus", r);
     rec("http.focus", ok && r.status == 200 && isJson(r) && jHas(body(r), "pos") && jHas(body(r), "moving") &&
                           jHas(body(r), "target") && jInt(body(r), "max") == 100000,
@@ -647,7 +650,7 @@ void testSdIo()
 struct Cam
 {
     bool ok = false;
-    char state[16]{}, sensor[16]{}, framesize[12]{}, maxFs[12]{}, capture[12]{}, file[kShotPathMax]{};
+    char state[16]{}, sensor[16]{}, framesize[12]{}, maxFs[12]{};
     long width = 0, height = 0, fps = -1, quality = -1;
     bool viewer = false;
 };
@@ -662,8 +665,6 @@ Cam camNow()
         jStr(body(r), "sensor", c.sensor, sizeof(c.sensor));
         jStr(body(r), "framesize", c.framesize, sizeof(c.framesize));
         jStr(body(r), "maxFramesize", c.maxFs, sizeof(c.maxFs));
-        jStr(body(r), "capture", c.capture, sizeof(c.capture));
-        jStr(body(r), "file", c.file, sizeof(c.file));
         c.width  = jInt(body(r), "width");
         c.height = jInt(body(r), "height");
         c.fps    = jInt(body(r), "fps");
@@ -800,83 +801,6 @@ void testStream()
     rec("cam.stream.port", std::strcmp(got, "HTTP/1.1 403") == 0, "Host without :81 -> '%s'", got);
 }
 
-// One capture; checks the file. expectFile: "" = any.
-void captureOnce(const char *tag, const char *expectFile, const Cam &c0)
-{
-    Resp r;
-    char name[32];
-    bool ok = post("/api/cam/capture", "{}", r);
-    char file[kShotPathMax];
-    jStr(body(r), "file", file, sizeof(file));
-    // A second capture while the first is under way: 409 busy.
-    Resp r2;
-    post("/api/cam/capture", "{}", r2);
-    std::snprintf(name, sizeof(name), "cam.capture.%s.busy", tag);
-    rec(name, r2.status == 409, "second capture status %d %.30s", r2.status, body(r2));
-    std::snprintf(name, sizeof(name), "cam.capture.%s.post", tag);
-    rec(name, ok && r.status == 202 && file[0] && (!expectFile[0] || std::strcmp(file, expectFile) == 0),
-        "status %d file %s (want %s)", r.status, file, expectFile[0] ? expectFile : "any");
-    if (r.status != 202)
-        return;
-    const uint32_t t0 = millis();
-    Cam c;
-    while (millis() - t0 < 20000)
-    {
-        c = camNow();
-        if (std::strcmp(c.capture, "busy") != 0)
-            break;
-        sleepMs(100);
-    }
-    const uint32_t took = millis() - t0;
-    char path[kShotPathMax + 8];
-    std::snprintf(path, sizeof(path), "/sd/%s", file);
-    struct stat stt;
-    const bool exists = stat(path, &stt) == 0;
-    JpegInfo j{};
-    size_t len = exists ? static_cast<size_t>(stt.st_size) : 0;
-    uint8_t *buf = len ? static_cast<uint8_t *>(heap_caps_malloc(len, MALLOC_CAP_SPIRAM)) : nullptr;
-    if (buf)
-    {
-        FILE *f = std::fopen(path, "rb");
-        if (f && std::fread(buf, 1, len, f) == len)
-            j = jpegInfo(buf, len);
-        if (f)
-            std::fclose(f);
-        heap_caps_free(buf);
-    }
-    const int mi = camFramesizeIndex(c0.maxFs);
-    const int ww = mi >= 0 ? kCamFramesize[mi].width : -1, wh = mi >= 0 ? kCamFramesize[mi].height : -1;
-    std::snprintf(name, sizeof(name), "cam.capture.%s.file", tag);
-    rec(name, std::strcmp(c.capture, "saved") == 0 && std::strcmp(c.file, file) == 0 && exists && j.soi && j.eoi,
-        "state %s in %lu ms, %s %u B, SOI %d EOI %d", c.capture, static_cast<unsigned long>(took), file,
-        static_cast<unsigned>(len), j.soi, j.eoi);
-    std::snprintf(name, sizeof(name), "cam.capture.%s.size", tag);
-    rec(name, j.width == ww && j.height == wh, "SOF %dx%d, sensor max %s = %dx%d", j.width, j.height, c0.maxFs, ww, wh);
-    // Live view back at its own size afterwards
-    std::snprintf(name, sizeof(name), "cam.capture.%s.restore", tag);
-    const Cam c2 = camNow();
-    rec(name, std::strcmp(c2.framesize, c0.framesize) == 0 && c2.quality == c0.quality, "framesize %s quality %ld (was %s %ld)",
-        c2.framesize, c2.quality, c0.framesize, c0.quality);
-    if (std::strcmp(c.capture, "saved") != 0)
-    {
-        // Diagnose: the same capture at quality 40 (a much smaller JPEG). Saved now = the full-size frame did not fit
-        // the driver's JPEG buffer at the live view's quality.
-        Resp q;
-        post("/api/cam", "{\"quality\":40}", q);
-        sleepMs(300);
-        post("/api/cam/capture", "{}", q);
-        const uint32_t t1 = millis();
-        Cam d;
-        while (millis() - t1 < 15000 && !std::strcmp((d = camNow()).capture, "busy"))
-            sleepMs(100);
-        std::snprintf(path, sizeof(path), "/sd/%s", d.file);
-        const long sz = stat(path, &stt) == 0 ? static_cast<long>(stt.st_size) : -1;
-        note("capture diagnostic at quality 40: %s, %s %ld B", d.capture, d.file, sz);
-        post("/api/cam", "{\"quality\":12}", q);
-        sleepMs(300);
-    }
-}
-
 bool camReady = false;
 Cam cam0;
 
@@ -891,8 +815,8 @@ void testCam()
     {
         bool ok = post("/api/cam", "{\"quality\":10}", r);
         rec("cam.nocam.setting", ok && r.status == 503, "status %d %.40s", r.status, body(r));
-        ok = post("/api/cam/capture", "{}", r);
-        rec("cam.nocam.capture", ok && r.status == 503, "status %d %.40s", r.status, body(r));
+        ok = post("/api/cam/session", "{\"exp\":1,\"count\":1}", r);  // a single shot needs the camera too
+        rec("cam.nocam.shot", ok && r.status == 503, "status %d %.40s", r.status, body(r));
         ok = post("/api/focus/auto", "{\"start\":true,\"range\":2000,\"step\":200}", r);
         rec("cam.nocam.af", ok && r.status == 503, "status %d %.40s", r.status, body(r));
         return;
@@ -930,9 +854,8 @@ void testFormat()
     if (r.status != 202)
         return;
     Resp c;
-    post("/api/cam/capture", "{}", c);
-    rec("sd.format.capture409", c.status == 409 || (!camReady && c.status == 503), "capture during format: status %d %.30s",
-        c.status, body(c));
+    post("/api/cam/session", "{\"exp\":1,\"count\":1}", c);
+    rec("sd.format.shot409", c.status == 409, "a single shot during the format: status %d %.30s", c.status, body(c));
     Resp f2;
     post("/api/sd/format", "{\"confirm\":\"format\"}", f2);
     rec("sd.format.again409", f2.status == 409, "second format: status %d", f2.status);
@@ -1264,74 +1187,6 @@ void testTcpLimits(long p0)
         ::close(f);
 }
 
-// ---- A capture while the live view streams: the viewer pauses, keeps getting valid frames, the file is full size.
-void testCaptureWithViewer()
-{
-    // The live view pauses while a capture grabs: up to kCamCaptureTries x the driver's 4 s frame timeout.
-    const int fd = dial(81, 20000);
-    char req[160];
-    std::snprintf(req, sizeof(req), "GET /stream HTTP/1.1\r\nHost: %s:81\r\n\r\n", host());
-    Resp h;
-    if (fd < 0 || !sendStr(fd, req) || !readHead(fd, h.head, sizeof(h.head)))
-    {
-        rec("cam.viewer.capture", false, "no live view");
-        if (fd >= 0)
-            ::close(fd);
-        return;
-    }
-    constexpr size_t kCap = 1024 * 1024;
-    uint8_t *buf          = static_cast<uint8_t *>(heap_caps_malloc(kCap, MALLOC_CAP_SPIRAM));
-    int frames = 0, valid = 0, big = 0, after = 0;
-    long maxGapMs = 0;
-    bool posted   = false;
-    Resp r;
-    uint32_t last = millis();
-    const uint32_t t0 = millis();
-    uint32_t postMs = 0;
-    while (buf && millis() - t0 < 30000 && !(posted && millis() - postMs > 3000 && after >= 5))
-    {
-        if (!posted && frames >= 3)
-        {
-            // The POST goes over its own connection while this one is not read: the camera task's send to this viewer
-            // may stall meanwhile (bounded by kCamFrameMs), which is the behaviour under test.
-            posted = post("/api/cam/capture", "{}", r) && r.status == 202;
-            postMs = millis();
-            if (!posted)
-                break;
-        }
-        Resp part;
-        if (!readHead(fd, part.head, sizeof(part.head)))
-            break;
-        char cl[16];
-        header(part, "Content-Length", cl, sizeof(cl));
-        const size_t len = static_cast<size_t>(std::strtoul(cl, nullptr, 10));
-        if (len == 0 || len > kCap || readN(fd, buf, len) != len)
-            break;
-        uint8_t crlf[2];
-        readN(fd, crlf, 2);
-        const JpegInfo j = jpegInfo(buf, len);
-        ++frames;
-        after += posted;
-        valid += j.soi && j.eoi;
-        big += j.width > 640;
-        const long gap = static_cast<long>(millis() - last);
-        maxGapMs       = frames > 1 && gap > maxGapMs ? gap : maxGapMs;
-        last           = millis();
-    }
-    ::close(fd);
-    heap_caps_free(buf);
-    Cam c;
-    const uint32_t t1 = millis();
-    while (millis() - t1 < 10000 && !std::strcmp((c = camNow()).capture, "busy"))
-        sleepMs(100);
-    rec("cam.viewer.capture", posted && !std::strcmp(c.capture, "saved") && after >= 5 && valid == frames,
-        "capture %s (%s), viewer got %d frames (%d after the capture, %d valid, %d larger than VGA), longest gap %ld ms",
-        c.capture, c.file, frames, after, valid, big, maxGapMs);
-    uint32_t t2 = millis();
-    while (millis() - t2 < 5000 && camNow().viewer)
-        sleepMs(200);
-}
-
 void testAutofocus(long p0)
 {
     if (!camReady)
@@ -1544,22 +1399,12 @@ void run(void *)
         testSdIo();
     testCam();
     testTls();  // the camera is initialised now
-    if (camReady && s.present && !s.error[0])
-        captureOnce("pre", "", cam0);
     if (s.present)
     {
         testFormat();
         s = sdNow();
         if (s.present && !s.error[0])
-        {
             testSdIo();
-            if (camReady)
-            {
-                // The first shot on the empty card: NODATE's S0001 without a clock (SNTP needs a hotspot).
-                captureOnce("post", sntp::utcMs() > 0 ? "" : "OAFE/NIGHTS/NODATE/SHOTS/S0001_SHOT.jpg", cam0);
-                testCaptureWithViewer();
-            }
-        }
     }
 
     // Focus: work around mid-range, leave the counter where it was.

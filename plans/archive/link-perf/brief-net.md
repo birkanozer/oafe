@@ -1,8 +1,8 @@
 # Brief N: page request cap and sends that survive stalls (sonnet, high)
 
-Repo `D:\Dev\Projeler\oafe`, branch `feature/link-perf` (checked out; do NOT switch branches or commit).
+Repo `<repo>`, branch `feature/link-perf` (checked out; do NOT switch branches or commit).
 Read first: `CLAUDE.md` (root), `firmware/link/CLAUDE.md` ("Bundler rule", "Threading rule", "Sockets"),
-`plans/link-perf/design.md` (changes A and D).
+`plans/archive/link-perf/design.md` (changes A and D).
 
 ## A. Page: at most 2 API requests in flight (`app/ui.js` `fetchApi`)
 Measured: a held `/ws` plus 8 parallel GETs -> the Link (httpd `kHttpMaxSockets` 5, `lru_purge_enable`) closes the
@@ -42,6 +42,6 @@ WebSocket ~1 s later; 3 parallel keep it. The Camera page fires ~7 requests on o
 - clang-format v12 style in C++; repo prose comments; ponytail: smallest change that fully solves it.
 - Do not commit. Do not spawn subagents.
 
-## Report (<= 15 lines) to `plans/link-perf/report-net.md` and as your final message
+## Report (<= 15 lines) to `plans/archive/link-perf/report-net.md` and as your final message
 Files changed, the limiter's design (priority lane, which callers), fetch calls left outside and why, timeouts chosen,
 test command result lines, risks for the bench.

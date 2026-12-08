@@ -99,15 +99,13 @@ void oursOnly(FakeFs &fs)
 {
     fullTree(fs);
     const std::string b = "M42_20s_x2_n20_20261205213000", run = kN5 + "/RAWS/" + b;
-    for (const std::string &d : {kN5, kN5 + "/RAWS", kN5 + "/STACKED", kN5 + "/SHOTS", kN5 + "/DARKRUNS", run,
+    for (const std::string &d : {kN5, kN5 + "/RAWS", kN5 + "/STACKED", kN5 + "/DARKRUNS", run,
                                  kN5 + "/DARKRUNS/DARK_20s_x2_n20_20261205230000", std::string("/sd/OAFE/NIGHTS/NODATE")})
         fs.dir(d);
     fs.file(run + "/" + b + "_001.fits");
     fs.file(run + "/" + b + ".txt");
     fs.file(kN5 + "/STACKED/" + b + ".jpg");
     fs.file(kN5 + "/STACKED/m31_5s_x1_n3_20261205220000.JPG");  // FAT may hand names back in another case
-    fs.file(kN5 + "/SHOTS/20261205213012_M42.fits");
-    fs.file(kN5 + "/SHOTS/shots.txt");
     fs.file("/sd/OAFE/DARKS/20s_x2.fits");
     fs.file("/sd/OAFE/DARKS/20s_x2.txt");
     fs.file("/sd/OAFE/CATALOG/stars.bin");
@@ -204,8 +202,7 @@ TEST(SdCheckTest, AnythingTheLinkDoesNotMakeIsAStranger)
         {"/sd/OAFE/NIGHTS/2026-12-05/RAWS/myfolder", true},
         {"/sd/OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000.fits", false},
         {"/sd/OAFE/NIGHTS/2026-12-05/DARKRUNS/darks", true},
-        {"/sd/OAFE/NIGHTS/2026-12-05/SHOTS/x.png", false},
-        {"/sd/OAFE/NIGHTS/2026-12-05/SHOTS/sub", true},
+        {"/sd/OAFE/NIGHTS/2026-12-05/SHOTS", true},  // an older Link's single shots: shots are sessions now
         {"/sd/OAFE/DARKS/sub", true},
         {"/sd/OAFE/DARKS/x.png", false},
         {"/sd/OAFE/CATALOG/sub", true},

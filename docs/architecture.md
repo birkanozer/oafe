@@ -283,7 +283,7 @@ share (below):
   `/ws` on the same origin, and TCP :4030 carries raw LX200 for Stellarium. No HTTPS, no project CA,
   nothing to install on the phone. Because the page is plain HTTP there is no service worker (the app
   loads from the Link each time) and the browser gives it no GPS (see the Pages hop below).
-  Guards: `/ws` and every `POST /api/*` (wifi, update, sd/format, cam, cam/capture, focus, focus/auto) accept a browser request only when its
+  Guards: `/ws` and every `POST /api/*` (wifi, update, sd/format, cam, cam/session, focus, focus/auto) accept a browser request only when its
   `Origin` is the Link itself (`http://oafe.local`, the station or access-point IP), so a page from
   another site open on the phone cannot drive the mount; `/api/*` also checks `Host` (anti DNS
   rebinding), and so does the camera's live view on :81. A device on the WiFi is stopped by the WiFi password, not by these checks. A TCP :4030
@@ -389,18 +389,18 @@ share (below):
   priority): it probes every 3 s (no card-detect line), mounts, counts free space and
   formats, so a slow card never holds the loop or the server task; `GET /api/sd` returns its cached
   `{present,sizeMB,freeMB,busy,error?}`. `POST /api/sd/format` with `{"confirm":"format"}` queues a FAT32 format
-  (202, `busy` until done; 409 while busy, while a capture runs or during an imaging session, 503 with no card); it TRIMs the whole card, so it
+  (202, `busy` until done; 409 while busy or during an imaging session, 503 with no card); it TRIMs the whole card, so it
   may take a while on a big card. FatFs here has no exFAT, so a new card over 32 GB shows `"error":"unformatted"`
   (after 3 failed mounts in a row) until it is formatted.
   - *Folder check at every mount* (boot, card inserted, after a format; `core/SdCheck`, the SD task before the card is
     published as mounted, so nothing else touches it yet). First the layout: a card with the marker `/OAFE/LAYOUT` is
     the Link's; without it, everything under `/OAFE` is scanned and only what the Link makes may be there
-    (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/, SHOTS/*.jpg|*.fits|shots.txt}`,
+    (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/}`,
     `DARKS/*.fits|*.txt`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `boot-check.txt`, `*.part`; run folders' own files
-    are not looked into; nothing outside `/OAFE` is looked at). Anything else (an older layout's `SESSIONS`, `RAW`,
+    are not looked into; nothing outside `/OAFE` is looked at). Anything else (an older layout's `SESSIONS`, `SHOTS`, `RAW`,
     `STACK`, `DARK`, another tool's files), or a folder that cannot be read, makes the layout unknown (the scan stops
     after more than 8 such entries): nothing is written, not even the folders or `boot-check.txt`; `sd::writable()`
-    stays false, so every writer (sessions, re-stack, captures, darks, catalog builds and uploads, Drive update
+    stays false, so every writer (sessions, re-stack, darks, catalog builds and uploads, Drive update
     downloads and backups, deletes) refuses with `"layout"`, while reads go on (`sd::mounted()`: solves, catalogs,
     lists, downloads, backups, the Drive image). The phone offers Format (the format below) or Use anyway
     (`POST /api/sd/layout {"confirm":"use"}` -> 202: the marker first, then the check as the Link's card; a marker that
@@ -422,11 +422,11 @@ share (below):
     10:00 local solar time (`nightOf`: the date of `utc + lon/15 h - (12 h - cfg::kNightSwitchBeforeNoonH)`, the
     longitude the Link reads from the Drive with `:Gg#` at boot and after a client's `:Sg`), noon to noon UTC with no
     site; a run's night is decided at its start (the site goes into its request). The clock: the phone's `time` in the POST, else the Link's SNTP clock, else none: `NODATE` and `S<nnnn>` heads
-    from one counter (scanned at mount over NODATE's RAWS, STACKED, DARKRUNS and SHOTS). `x` is the gain, `n` the count.
+    from one counter (scanned at mount over NODATE's RAWS, STACKED and DARKRUNS). `x` is the gain, `n` the count; a
+    single shot (the Camera page's camera button) is a session of one frame, `n1`: there is no shots folder.
     ```
     /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/STACKED/<base>.jpg                     the stacked JPEGs (nights stackJpg)
     /OAFE/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits ..., <base>.fits, <base>.txt (named as its JPEG)
-    /OAFE/NIGHTS/<night>/SHOTS/<yyyymmddhhmmss|Snnnn>_<TARGET|SHOT>.jpg|fits + shots.txt (shots, until they become sessions)
     /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   the same with <base>.jpg in it (preview, no stack FITS: the master is in DARKS)
     /OAFE/DARKS/<exp>s_x<gain>.fits + .txt                                    master darks, shared by every night
     <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>   (core/Session sessionId; NT, auto<exp>s, DARK; S<nnnn> with no clock)
@@ -437,7 +437,7 @@ share (below):
     `stack.fits`, `session.txt`) are read as they are: `core/Nights` `parseLeaf` takes both forms by the end of the name,
     `runFile` names a folder's files by its form (the writers and every reader use it); old names were
     filed noon to noon UTC (an HHMMSS head is dated that way). Inside a night runs
-    and shots sort newest first (a new name by its UTC time, an old one by the time since noon UTC); NODATE sorts above
+    sort newest first (a new name by its UTC time, an old one by the time since noon UTC); NODATE sorts above
     every date. The session text starts with key=value
     lines (`mode=custom|preset|auto`, `type`, `target`, `exposure`, `exposure_set`, the Auto probe and lock, `gain`,
     `count`, `start_utc`, `night_noon_utc`, `site_lon` when known, `mount_ra`/`mount_dec` when fresh, `optics`, `link`), then the human log, then the end keys
@@ -475,7 +475,7 @@ share (below):
     each; the httpd task receives and writes one piece, so a WebSocket STOP waits at most one piece (not 16 MB).
     Offset 0 starts over; a piece out of step is 409 `offset`; the last one swaps the file in. An upload with no piece
     for 30 s no longer counts (its `.part` goes at the next start or mount).
-  - *Interlocks.* Uploads and builds start only with no session, solve, format, capture or firmware update running.
+  - *Interlocks.* Uploads and builds start only with no session, solve, format or firmware update running.
     During an upload, sessions, re-stacks, solves and firmware installs are refused (409 `busy`); a build steps aside
     for them instead. Formats refuse both. `GET /api/catalog` → `{"card","present","stars","bytes","mag","source",
     "sha","phase":"idle|upload|build|waiting|done|failed","got","total","auto","step":"download|assemble","file",
@@ -513,17 +513,14 @@ share (below):
 - **Camera (`/api/cam`, live view on :81).** esp32-camera from the Arduino core (Apache-2.0), sensor detected at
   init (OV5640, OV2640, OV3660 and the driver's others), JPEG, two frame buffers in PSRAM sized for the sensor's
   largest frame. One camera task on core 0 owns the sensor: init (at boot; after a failure only on
-  `POST /api/cam {"init":true}`), settings, frame grabs, the MJPEG live view and captures. The live view
+  `POST /api/cam {"init":true}`), settings, frame grabs and the MJPEG live view. The live view
   (`http://<bridge>:81/stream`, `multipart/x-mixed-replace`) is its own small raw-socket server, not the main httpd,
   so a slow viewer (dropped when a frame has not gone out within 2 s) never holds up a page, a WebSocket STOP or the loop; one viewer,
-  another connection gets 503. `GET /api/cam` reports sensor, frame size, quality, exposure, gain, flips, viewer and
-  the last capture; `POST /api/cam` changes them (202, applied between frames). `POST /api/cam/capture` takes one
-  frame at the driver's largest size, starting at the finest JPEG quality (4) and coarser only when it does not fit
-  the ~1 MB frame buffer, and the SD task writes it as `OAFE/NIGHTS/<night>/SHOTS/<HHMMSS>_<TARGET|SHOT>.jpg` with a
-  `shots.txt` line (body `{}` or `{"time":"YYYYMMDDTHHMMSSZ"}` for the name; 202 with the path; a clash gets `-<n>`; 503
-  with no card; 409 during an imaging session); a format is refused meanwhile. No camera, or a failed init: `ok:false`,
+  another connection gets 503. `GET /api/cam` reports sensor, frame size, quality, exposure, gain, flips and viewer;
+  `POST /api/cam` changes them (202, applied between frames). There is no capture route (v0.21.x): a single shot is an
+  imaging session of one frame (`POST /api/cam/session` with count 1, below). No camera, or a failed init: `ok:false`,
   everything else works. The frame size and quality in `/api/cam` are the live view's only.
-- **Photo rule: full frame, deepest bits.** Every photo the Link keeps (session frames, captures) uses the sensor's
+- **Photo rule: full frame, deepest bits.** Every photo the Link keeps (session frames and stacks) uses the sensor's
   largest frame and the most bits the board can carry; it is the default in the code, not a setting. OV5640 limits
   on this board (bench 2026-11-30): the sensor is 2592x1944 with a 10-bit ADC, but the prebuilt esp32-camera caps
   it at 2560x1920 (QSXGA, also the frame buffer size; `5MP` is clamped to it, and the DMA must receive exactly that
@@ -567,15 +564,16 @@ share (below):
     pair and the run (`holdCancelled`). A dark session that ends early or is stopped is not stacked (no partial master
     dark). `GET /api/cam/session` carries `"pair","pairs","gain"` while a run holds the camera, from the 202 on (`pair` 0 =
     starting), so a run that fails before its first pair still reaches the page.
-  - `POST /api/cam/session {"exp":s,"count":1..999,"gain":1..16,"target":"M42","time":"YYYYMMDDTHHMMSSZ","dark":bool}` -> 202
-    `{"ok":true,"id":...}`; 409 busy (a session or its stacking, a capture, a format, autofocus), 503 nocam/nocard/lowmem (no room for the RAW frame),
+  - `POST /api/cam/session {"exp":s,"count":1..999,"gain":1..8,"target":"M42","time":"YYYYMMDDTHHMMSSZ","dark":bool}` -> 202
+    `{"ok":true,"id":...}`; 409 busy (a session or its stacking, a format, autofocus), 503 nocam/nocard/lowmem (no room for the RAW frame),
     507 space (the frames, the stack and a 32 MB margin do not fit the card's free space; `/api/sd` `freeMB` is counted
     again after each session and stack). `{"stop":true[,"stack":false]}` ends it; frames so far stay and are stacked
     unless `"stack":false`. A stop while stacking ends the stack at its next strip or frame (`failed`, error `stopped`,
     no stack files, noted in session.txt); `POST /api/cam/stack` redoes it from the frames.
     Modes (v0.21, decisions 0001 and 0002 in `plans/archive/camera-page/decisions/`): the body above is **custom**;
-    **preset** `{"preset":true,"exp","gain","count":10|20[,"target","time"]}` (a Frame preset; the Link checks the pair
-    only for the dark advice, never to refuse); **Auto** `{"auto":true,"gain":1|2|4,"count":10|20[,"target","time"]}`.
+    **preset** `{"preset":true,"exp","gain","count":1|10|20[,"target","time"]}` (a Frame preset; the Link checks the pair
+    only for the dark advice, never to refuse); **Auto** `{"auto":true,"gain":1|2|4,"count":1|10|20[,"target","time"]}` (count 1: the camera button's single
+    shot, any mode, with everything a session does).
     A flag that is not `true`, both flags, Auto with `exp`, `dark` or `stack` with either, other counts or gains: 400.
     Auto (`core/Session sessionAutoExposure`, `sessionAutoLock`): after the settle one probe frame at 5 s, only its
     median read; exposure = 5 s x (170 - 67) / (median - 67), rounded down to 1, 2, 5, 10, 20, 30, 40, 50 s (a median at
@@ -587,7 +585,7 @@ share (below):
     "id","dir","exp","count","done","stacked","error"?,"stack":"<dir>/<name>.jpg","fits":"<dir>/<name>.fits","sat":%,
     "over":bool[,"darkAdvice":{"exp","gain"}]}` (`exp` 0 while metering; `darkAdvice` after a complete Auto, custom or
     off-list preset light session with no master dark; `fits`: a dark run's master `OAFE/DARKS/...`; both "" until written; `sat`: the last frame's pixels at 250 ADU or more,
-    percent, `over` above 1 %: the page warns "Overexposed"). Live view (503), captures, autofocus and camera settings
+    percent, `over` above 1 %: the page warns "Overexposed"). Live view (503), autofocus and camera settings
     wait meanwhile (409); a phone update waits like for autofocus; the user's camera settings come back afterwards.
     Mount STOP does not stop imaging (it stops or pauses guiding). The guide loop and the Frame loop count as a session
     here (409 busy).
@@ -631,7 +629,7 @@ share (below):
     and is not white-balanced by the Link (no sensor registers written for it).
 - **Card files (`/api/cam/file`, `/api/files`, `/api/images`; `net/Files`, rules in `core/Files`).**
   The phone's Images page, the Camera page's Last stack links and Settings > SD card's folder list reach the card's
-  `OAFE/NIGHTS` (the nights, their `STACKED`, `RAWS`, `SHOTS`, `DARKRUNS` and one level of run folders; NIGHTS and a night
+  `OAFE/NIGHTS` (the nights, their `STACKED`, `RAWS`, `DARKRUNS` and one level of run folders; NIGHTS and a night
   folder hold no reachable files), `OAFE/DARKS`, `OAFE/BACKUP` and `OAFE/FIRMWARE`, nothing else: card-relative paths of
   `[A-Za-z0-9._-]` parts (1..96 chars, no leading or trailing dot, no `..`), checked after %-decoding. One worker task
   (the old `camfile` task; now a 6 KB stack in PSRAM, as it never writes flash or NVS, logging its low-water mark)
@@ -650,10 +648,10 @@ share (below):
     over a hotspot with internet), else `time` is 0.
   - `GET /api/images` (v0.21, the Images page; query keys `offset`, `limit`, `per`, `night`, `group`, each at most once,
     values `[A-Za-z0-9-]`, else 400 `query`): the nights page `?offset&limit=1..5&per=1..10` ->
-    `{"total","offset","nights":[{"night","sessions":{"total","items"},"shots":{...},"darkruns":{...}}]}`; one group
-    `?night=<night>&group=sessions|shots|darkruns&offset&limit=1..20`; master darks `?group=darks&offset&limit=1..20`.
+    `{"total","offset","nights":[{"night","sessions":{"total","items"},"darkruns":{...}}]}`; one group
+    `?night=<night>&group=sessions|darkruns&offset&limit=1..20`; master darks `?group=darks&offset&limit=1..20`.
     A run item `{"name","date","target","exp","gain","count","stack","fits","running"}` (two stats, no folder walk: the
-    frames are `GET /api/files?dir=<run folder>`), a shot `{"name","date","size","time"}`, a master `{"name","size",
+    frames are `GET /api/files?dir=<run folder>`), a master `{"name","size",
     "time"}`. Nights newest first with NODATE on top; masters shortest exposure, then lowest gain. One pass per folder
     keeps the first `offset+limit` in order (`core/Files` `Window`); `offset+limit` <= 400.
   - `POST /api/files {"delete":"<path>"}` (a file, or a run folder: that whole run with its stacks) or `{"session":"<run
@@ -664,7 +662,7 @@ share (below):
     task, no card access) `{"busy","deleting","last":"ok|failed|"}` for the page to wait on. A delete starts only when the worker is idle, so it never
     races a download (FatFs file locking is off).
   - Refusals: 409 `writing` for a folder being written (compared with ASCII case folded, as FAT does; the running
-    run's folder and its `STACKED` JPEG, `OAFE/DARKS` while it stacks, the night's `SHOTS` during a capture, `OAFE/FIRMWARE` and `OAFE/BACKUP`
+    run's folder and its `STACKED` JPEG, `OAFE/DARKS` while it stacks, `OAFE/FIRMWARE` and `OAFE/BACKUP`
     during a controller update, everything during a format; a night stays listable; a guide loop writes nothing;
     `/api/images` refuses by the folder it lists), 503 `nocard`, 400 `path`, 404 `gone`, 403
     `origin` for a delete from another page.
@@ -741,16 +739,16 @@ share (below):
     settle time (`settle`, 5 s, 2-120) once an `:XU#` whose poll went out after the move shows Tracking; a stop waits
     for a real transition (a fresh not-tracking reply or a client `:MT1#`, then a fresh Tracking). A failed run is not
     retried until the next interruption. At the finder the loop yields (`paused:busy`, then a settle) to solves (Align,
-    polar, Centre), captures, autofocus and Link or Drive installs, and to Live view (a refused stream request or
+    polar, Centre), autofocus and Link or Drive installs, and to Live view (a refused stream request or
     `POST /api/cam` stamps a 15 s claim, `cam::liveHeld`); their refusals and the update gates leave the automatic loop
     out (`guide::autoLoop`), and `POST /api/cam` answers 409 `guiding` meanwhile.
   - Source `session`: after each imaging session frame, its star-field offset (the stacker's binned stars and pair
     voting, as floats: about 0.1 binned pixel, no even rounding), handed over before the card write so a correction runs
     during the ~5 s write; a run measures from the first frame it accepts, so a resume after a move never pulls back to
     where the session started. Long subs mean one correction per frame.
-  - Source `loop` and every calibration: the guide loop, RAW exposures (0.1-10 s, default 2 s at x16, the stored `exp`
+  - Source `loop` and every calibration: the guide loop, RAW exposures (0.1-10 s, default 2 s at x8, the stored `exp`
     and `gain`) run by the camera task as a session job, nothing saved; its first frame is the reference (again at each
-    calibrate and resume). Live view, captures, autofocus, camera settings and sessions are refused meanwhile, as during
+    calibrate and resume). Live view, autofocus, camera settings and sessions are refused meanwhile, as during
     a session (at the finder they preempt it, above); `POST /api/cam/session {"stop":true}` ends it.
   - One calibration per camera position (`GuidePosCal`: the calibration, the pixel scale it was made at, its UTC date),
     stored in NVS `GDE2` with the settings and prefs (a `GDE1` calibration becomes the eyepiece's, at that boot's
@@ -795,7 +793,7 @@ share (below):
     active position at its scale, dated by `time`, else SNTP; at the finder it takes over the automatic loop);
     `{"start":...}` -> 409 `auto` (v0.21: no manual start); `{"stop":true}` -> 200, a STOP; settings alone
     `{"aggrRa":0..1,"aggrDec":0..1,"minPx":0..10,"maxMs":20..9999,"decMode":"auto|north|south","exp":0.1..10,
-    "gain":1..16,"auto":bool,"settle":2..120,"centreGoto":bool}` (any subset) -> 200. 400 `invalid`, 409 `busy`,
+    "gain":1..8,"auto":bool,"settle":2..120,"centreGoto":bool}` (any subset) -> 200. 400 `invalid`, 409 `busy`,
     503 `nocam`, `lowmem`. **`GET /api/guide`** ->
     `{"state":"idle|calibrating|guiding|lost|failed","source","calibrated","angle" (deg),"rateRa","rateDec" (px/s),
     "backlash" (ms),"scale" ("/px, the optics'),"calScale" ("/px, the calibration's, 0 without),"step","last":{"dx","dy" (px),"raMs","decMs","stars"}|null,"rms":{"ra","dec",
@@ -812,15 +810,14 @@ share (below):
     task never sends it; 204 before the first preview or while one is being sent. PSRAM about 430 KB over the guide
     loop, freed when it ends, so a later session's 4.9 MB RAW block fits.
   - `POST {"start":true[,"exp","gain","keep"]}` -> 202 `{"run":n}`; a lease (`?run=n` on the 1 s status GET, 15 s); 409
-    `busy` (a session, stack, dark run, solve, autofocus, capture, calibration), 409 `live`, 503 `nocam`/`lowmem`; at the
+    `busy` (a session, stack, dark run, solve, autofocus, calibration), 409 `live`, 503 `nocam`/`lowmem`; at the
     finder the automatic guide loop hands the camera over (`loop` stays `starting`, up to 20 s). A Live request ends it
-    (`live`); STOP does not. `{"stop":true}`, `{"keep":bool}`, `{"save":true[,"time"]}` (the next frame as a full-sensor
-    FITS into the night's `SHOTS`, `shot` busy -> saved|failed), `{"nudge":"ra+|ra-|dec+|dec-"}` (5″ by `:XCM<axis>,±5,0#`
+    (`live`); STOP does not. `{"stop":true}`, `{"keep":bool}`, `{"nudge":"ra+|ra-|dec+|dec-"}` (5″ by `:XCM<axis>,±5,0#`
     at the Guide rate, `cfg::kNudgeArcsec`; a fresh `:XU#` idle or tracking first; 409 `rate` within 250 ms),
     `{"centre":true[,"ra","dec","time","lease"]}` / `{"centre":false}`, `{"mark":"object|solar|typed","ra","dec"}`.
     `GET` -> `{"loop","error"?,"run","frame","exp","gain","w","h","black","white","hist":[64],"preview","keep":{"on",
     "state","reason"},"centre":{"state","error"?,"source":"page|goto|keep","round","rounds","seq","run"?,"off","pa",
-    "rot"},"nudge":{"error"},"shot":{"state","file"}}`.
+    "rot"},"nudge":{"error"}}`.
   - Centre on target (`hw/Solve` jobs `Centre`, `Step`): a solve of the loop's next frame begun after the last move and
     the settle (else one RAW exposure with Auto exposure), the offset to the target (the request's RA/Dec, else the
     Drive's `:Gr`/`:Gd`), then a GoTo to `mountReading + (target - solved)` with `:Sr`, `:Sd`, `:MS#` in the mount's own
@@ -911,7 +908,7 @@ share (below):
     the run counts from it. The page never sends a move or `:MT1#` between the stages (tracking is a readiness item the
     user starts), so a STOP the page did not see cannot be undone or missed.
   - Auto exposure (v0.20): a solve POST without `exp` or `gain` takes up to `kAutoExpTries` frames from the last auto
-    frame's values (first 2 s at x8): the exposure doubles (then the gain) under `kAutoExpStars` stars and halves over
+    frame's values (first 2 s at x8): the exposure doubles (then the gain, up to x8, the sensor's limit) under `kAutoExpStars` stars and halves over
     `kAutoExpSatPct` % clipped pixels (`session::snapStars` reports them), never back above half of one that clipped
     (`core/Solve autoExposureNext`); the frame with the most stars is solved and the status shows `exp`/`gain`.
   - Lease (v0.20, `core/Lease`): a solve or autofocus POST with `"lease":true` answers `"run":n` and stops (`lease`)
@@ -1150,7 +1147,7 @@ and `:MX`), the position from home and Set home per axis; Hold: the 3x3 pad (RA/
 focuser; one speed bar; the Link focuser and autofocus; Go home, Set home for all. Align: the automatic alignment
 card: readiness, optics advice, the one-button run, Test on a bright star, Solve and sync here, Camera and focus
 settings), Camera (v0.21: the Optics dropdown, the target line, the Frame / Live view (Guide view at the finder)
-with overlays, the view settings sheet and Save image, the Framing card (Centre on target, nudges, Keep centred), the
+with overlays, the view settings sheet and the camera button (a single shot: a session of one frame), the Framing card (Centre on target, nudges, Keep centred), the
 Imaging session card (Frame presets, Auto, Advanced, dark box and advice), Last stack and Guiding (automatic, no
 Start; the opt-in drift polar correction); one card with no camera), Images (nights, groups and master darks, paged,
 `/api/images`) and Settings (Setup with the clock and site, Mount rows and the Own WiFi row from `:XC`, Optics
@@ -1200,7 +1197,7 @@ from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (
 ## 8. Roadmap (slices)
 
 Each slice is its own feature branch, plan, and release. The Link and phone app slices (5 onward)
-are specified in `plans/bridge-webui/design.md` §11 (the rows marked – follow its order).
+are specified in `plans/archive/bridge-webui/design.md` §11 (the rows marked – follow its order).
 
 | # | Slice | Testable when |
 |---|---|---|

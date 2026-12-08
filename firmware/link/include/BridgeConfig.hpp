@@ -66,7 +66,6 @@ constexpr int kCamJpegQuality         = 12;        // JPEG quality at boot, 4..6
 constexpr uint16_t kCamStreamPort     = 81;        // MJPEG live view http://<bridge>:81/stream, one viewer
 constexpr uint32_t kCamFrameMs        = 2000;      // a viewer that has not taken a whole frame within this is dropped
 constexpr uint32_t kCamRequestMs      = 1000;      // a live view connection must send its request head within this
-constexpr uint8_t kCamCaptureDrop     = 3;         // frames dropped after the switch to full size, before the capture frame
 constexpr uint32_t kCamIdlePollMs     = 50;        // live view task's poll for a new viewer / request while it streams nothing
 constexpr uint32_t kCamLiveClaimMs    = 15000;     // a live view request refused while a RAW run held the camera claims it
                                                    // this long: the finder's automatic guide loop steps aside (cam::liveHeld)
@@ -113,7 +112,7 @@ constexpr float kGuideMaxOverlap   = 0.25f;   // a frame counts while guiding wh
 constexpr uint32_t kGuideSettleMs  = 300;     // added to every pulse's end before frames count (Robin loop, gear)
 constexpr uint8_t kGuideHistory    = 60;      // graph points kept (GET /api/guide), also the RMS window
 constexpr double kGuideLoopExp     = 2.0;     // standalone loop exposure (s) and gain when the POST names none
-constexpr int kGuideLoopGain       = 16;
+constexpr int kGuideLoopGain       = 8;
 constexpr double kGuideExpMin      = 0.1;     // standalone loop exposure range, s
 constexpr double kGuideExpMax      = 10;
 // Automatic guiding (core/Guide GuideAuto): after a move it resumes once the mount tracks and this long has passed

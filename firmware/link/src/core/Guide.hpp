@@ -398,7 +398,7 @@ GuideLoad guideStoreLoad(const void *blob, size_t len, double scaleNow, GuideSto
 //   :MT1#, then one that shows Tracking; then the settle time. A STOP that left tracking on waits.
 // - The guider's own polar nudge moves ALT/AZ (the Drive reports Jogging): :XU# polls sent while it runs or before it
 //   ended do not count as a move.
-// - Live view at the finder and another run (a solve, capture, autofocus, update: "busy") hold it as live and
+// - Live view at the finder and another run (a solve, autofocus, update: "busy") hold it as live and
 //   paused:busy; once they end it settles again (paused:settling) before it resumes, and only while the mount tracks.
 // - A run that failed on its own (lost, nostar, a loop error) stays failed:<error> until something else interrupts it
 //   (a move, a stop, the session's end, ...): never restarted every tick (each loop start re-inits the sensor).
@@ -411,7 +411,7 @@ struct GuideAutoIn
     bool calStale;     // there is one, but made at a pixel scale too far from today's (nocal reason "scale")
     bool session;      // a light imaging session is queued or exposing (darks and the guide loop do not count)
     bool live;         // live view holds or asks for the camera
-    bool busy;         // another run holds the camera or the mount (solve, plane track, autofocus, capture, dark frames,
+    bool busy;         // another run holds the camera or the mount (solve, plane track, autofocus, dark frames,
                        // a session at the finder)
     bool calibrating;  // the guider calibrates (the user's run)
     bool keep = false; // Keep centred (v0.21): the Frame loop runs at the eyepiece with Keep centred on and no session:
@@ -502,7 +502,7 @@ struct GuideRequest
 // POST /api/guide: {"calibrate":true[,"exp":s,"gain":n,"time":"YYYYMMDDTHHMMSSZ"]}, {"start":true[,"source":"loop|session",
 // "exp":s,"gain":n]} (parsed; hw/Guide refuses it: guiding is automatic), {"stop":true}, or settings
 // alone {"aggrRa":0.7,"aggrDec":0.7,"minPx":0.5,"maxMs":2000,"decMode":"auto|north|south","polarFix":false,"exp":2,
-// "gain":16,"auto":true,"settle":5,"centreGoto":true} (any subset). exp cfg::kGuideExpMin..kGuideExpMax, gain 1..16,
+// "gain":8,"auto":true,"settle":5,"centreGoto":true} (any subset). exp cfg::kGuideExpMin..kGuideExpMax, gain 1..kSessionGainMax,
 // settle cfg::kGuideAutoSettleMinS..kGuideAutoSettleMaxS (whole seconds). Anything else or out of range: Bad.
 GuideRequest parseGuidePost(const char *body, size_t n);
 void guideApply(const GuideRequest &r, GuideSettings &s);  // the Set keys present

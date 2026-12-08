@@ -12,6 +12,13 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
 
 ### Changed
 
+- **Camera gain stops at x8 and is chosen from a dropdown.** The OV5640's analog gain ends at x8 (bench 2026-12-08: a
+  gain register of x16 gives exactly the x8 image), so x16 only misled. Every gain control is now a dropdown of x1, x2,
+  x4 and x8 (Live video settings, Frame gain, solve, guide, Advanced session); a value kept from before, or one between
+  the options, shows as the nearest lower one. The Link refuses a gain over 8 in a request (sessions, Frame presets and
+  dark pairs, Frame, solve, guide, Live video); a guide loop gain stored above 8 becomes 8 and stored Frame preset pairs
+  above x8 are dropped when the Link starts, never refused. Defaults: guide gain x8 (was x16); the solve's Auto exposure
+  can only lower its x8 start.
 - **Session folders and files carry one base name.** A session's folder is now
   `<target>_<exposure>s_x<gain>_n<count>_<yyyymmddhhmmss>` (UTC), e.g. `M42_20s_x2_n20_20261205213000`, and every file
   inside carries it: frames `<name>_001.fits` (999 at most), the stack `<name>.fits` and `<name>.jpg`, the session text
@@ -22,14 +29,20 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
 - **Each night holds STACKED and RAWS.** A session's stacked JPEG goes to `NIGHTS/<night>/STACKED/<name>.jpg` and its
   frames, stack FITS and text to `NIGHTS/<night>/RAWS/<name>/` (the folder named as its JPEG); a dark run stays in
   `DARKRUNS`, its JPEG in its folder. The Images page shows a session as one item (JPEG and folder together; either may
-  be missing; session.txt only when it is there), and Delete takes both. New shots still go to `SHOTS` until they
-  become one-frame sessions.
+  be missing; session.txt only when it is there), and Delete takes both.
+- **A single shot is a session of one frame.** The Camera page's camera button (was Save image) starts a light session
+  of one frame with the Imaging session card's choice (Frame preset, Auto or Advanced, and the target), with everything
+  a session does: the settle, guiding, its stack FITS and colour JPEG, the session text. It shows on the session card
+  and in Images like any session, named `..._n1_<time>` (`M42_20s_x2_n1_20261205213012`). Eyepiece only, like the
+  session card. Gone: the Live JPEG capture (`POST /api/cam/capture`), the Frame view's single FITS save, the `SHOTS`
+  folder with its `shots.txt` and the Images page's Shots group; a `SHOTS` folder from an older build is no longer
+  listed: copy its files off on a PC.
 - **No more moving old cards: Format or Use anyway.** The Link no longer renames anything at mount (the moves of
   `DCIM/OAE_nnnn.jpg`, `OAFE/RAW`, `STACK`, `DARK` and of `/OAE` to `/OAFE` are gone). A card with anything under
   `OAFE` the Link does not make (an older layout such as a night's `SESSIONS`, or another tool's files) gets an offer on
   the Images page: **Format card**, or **Use anyway** (the old files stay untouched and are not shown; a small marker
   file `OAFE/LAYOUT` stops the offer for that card). Until the choice the Link writes nothing to the card: sessions,
-  saved images, dark frames, catalog builds and Drive update files are refused with a message pointing to the choice.
+  stacks, dark frames, catalog builds and Drive update files are refused with a message pointing to the choice.
   A new or freshly formatted card, or one holding only the Link's files, gets the marker at once. Files outside `OAFE`
   are never looked at.
 - **A night starts at 10:00 local solar time.** A night folder used to start at noon UTC, which split an observing
@@ -37,7 +50,7 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
   stores, and it is named by the local date of the evening. The Link trusts that longitude only once the site is set
   or confirmed on the Drive since its start (phone or LCD; until then a night stays noon UTC), reads it then and after
   the phone sets the site, and again every 5 minutes while idle (an LCD edit). A session's night is decided at its
-  start. Every name inside stays UTC, and a shot's name now carries the full UTC time (`20261205213012_M42.fits`). The session text adds
+  start. Every name inside stays UTC. The session text adds
   `night_noon_utc` (the night's solar noon in UTC) and `site_lon` (degrees east). Folders already on the card stay
   where they are.
 
@@ -57,7 +70,8 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
 - **Downloads and the page are no longer cut off on a weak link.** Every send gave up after a 1 s stall (a stacked
   photo stopped at 15 KB; the page itself came back truncated). Files, folder pages and Frame previews now allow 10 s
   per stall, and the page and its assets are sent by the file worker instead of the web server task (so a slow phone
-  no longer holds up another phone's STOP).
+  holds up another phone's STOP less often; the page fallback can still send on the web server task while a download
+  runs, up to 4 s per stall).
 
 ### Changed
 
@@ -471,7 +485,7 @@ Update all, which installs the Drive first and then the Link. Since the beta:
   catalog is uploaded or built.
 - Drive and Link updates: every GitHub download step logs its host (also the redirect host), HTTP status, error codes
   and time in the USB console `log`, and a failed connection or handshake is tried once more after 2 s. A network that
-  blocks `release-assets.githubusercontent.com` still needs the phone upload; the field case on `home-wifi`
+  blocks `release-assets.githubusercontent.com` still needs the phone upload; the field case on the home WiFi
   is not yet re-checked.
 - The update banner stays as "Drive firmware update available" while the Drive is older than the Link or the channel's
   latest release, also after a Link-only update or an upload; its button is **Update all**.
@@ -957,7 +971,7 @@ v0.17.0-beta.1 apply (upload the Link image by hand once, rejoin `OAFE-Link` / `
 ### Added
 
 - Settings > Drivers: a TMC2209 check for RA, DEC, AZ and ALT. A click reads GSTAT over each driver's UART, proves a write lands (IFCNT), and makes a short out-and-back move in spreadCycle (150 full steps each way at 50 full steps/s, about 3 s a leg) while sampling DRV_STATUS, then restores the chopper mode and speed once the axis stands still. A driver that reports Reset is not moved. A boot driver fault does not lock the page: that driver reads No UART. Each axis shows No UART, Short A/B, Overtemp, Drv err, Reset, Open A/B/A+B, Hot, No data or OK, with the raw DRV_STATUS and GSTAT in the footer. Any STOP or other motion ends it. GSTAT is cleared at boot, so Reset means the driver lost its settings since then; Reset and Drv err stay until reboot.
-- ESP32-S3 bridge, in progress (not functional on the device yet): `bridge/` PlatformIO project with host-tested core — LX200 framer and reply-shape table, an arbiter that lets several clients (web app, Stellarium) share the Robin link with STOP first and one in-order reply per command, `:XN` status polls, WiFi Auto/On/Off policy with NVS credentials and `oae.local`. A bench test sketch in `bridge/spike/`. Design and plan: `plans/bridge-webui/`.
+- ESP32-S3 bridge, in progress (not functional on the device yet): `bridge/` PlatformIO project with host-tested core — LX200 framer and reply-shape table, an arbiter that lets several clients (web app, Stellarium) share the Robin link with STOP first and one in-order reply per command, `:XN` status polls, WiFi Auto/On/Off policy with NVS credentials and `oae.local`. A bench test sketch in `bridge/spike/`. Design and plan: `plans/archive/bridge-webui/`.
 
 ## [v0.7.3] - 2026-11-29
 

@@ -1283,67 +1283,12 @@ void stackRun(void *)
     }
 }
 
-// The full-sensor FITS of the frame in hand to the shot the Frame loop's Save image reserved (hw/Sd writeShot).
-struct ShotFits
-{
-    const char *hdr;
-    size_t hn;
-    const uint8_t *fb;
-    uint8_t *io;
-};
-bool writeShotFits(FILE *f, void *ctx)
-{
-    const auto *s = static_cast<const ShotFits *>(ctx);
-    return writeFits(f, s->hdr, s->hn, s->fb, s->io);
-}
-
-// Camera task: the Save image of the Frame loop, from the frame in hand (Photo rule: the full stored frame, 8-bit RAW
-// as BITPIX 16). Its card buffer is taken for the write only.
-void saveFrame(const uint8_t *fb, double exposure, int gain)
-{
-    // Its buffers for the write only: the card buffer (internal DMA, as a session's), the header and the optics (PSRAM).
-    struct Head
-    {
-        Optics o;
-        FitsOptics fo;
-        char hdr[kFitsBlock];
-    };
-    BufSet bufs(mem::port());
-    uint8_t *io = bufs.get<uint8_t>(kMemCardIo, MemKind::Dma);
-    Head *h     = bufs.get<Head>(1, MemKind::PsramZero);
-    size_t hn   = 0;
-    if (io && h)
-    {
-        optics::get(h->o);
-        opticsFits(h->o, h->fo);
-        char date[24] = "", iso[24];
-        const int64_t ms   = sntp::utcMs();
-        const bool hasDate = ms / 1000 >= nights::kClockFrom && nights::isoOf(static_cast<uint32_t>(ms / 1000), iso, sizeof(iso));
-        if (hasDate)
-            std::snprintf(date, sizeof(date), "%.19s", iso);  // "2026-12-05T21:30:12" (no Z)
-        FitsHeader fh{16, kW, kH, exposure, gain, hasDate ? date : nullptr, nullptr, kBayer, "LIGHT", 0, nullptr,
-                      software(), nullptr, &h->fo};
-        hn = fitsHeader(fh, h->hdr, sizeof(h->hdr));
-    }
-    if (hn == 0)
-    {
-        sd::abortCapture();
-        blog::printf("frame: save image failed (%s)\n", io && h ? "header" : "lowmem");
-        return;
-    }
-    char e[16], g[8];
-    std::snprintf(e, sizeof(e), "%.3f", exposure);
-    std::snprintf(g, sizeof(g), "%d", gain);
-    ShotFits sf{h->hdr, hn, fb, io};
-    sd::writeShot(writeShotFits, &sf, e, g);
-}
-
 // The autoguider's exposure loop (a session job with `loop`): RAW frames as a session takes them, nothing saved, each
 // frame's star-field offset to the loop's reference (its first frame, again after every guider epoch change) to the
 // guider. Ends when the guider no longer wants it, on POST /api/cam/session {"stop":true} or without frames.
 // With `frame` it is the Frame loop (hw/Frame): it goes on while the Frame loop is asked for (its exposure and gain may
 // change: the sensor is set up again), each frame also becomes the preview, its stars the plate solver's (Centre on
-// target), a Save image writes the frame in hand; the guider takes its frames when it guides from a loop (Keep centred,
+// target); the guider takes its frames when it guides from a loop (Keep centred,
 // the finder).
 void guideLoop(const Job &job, void (*idle)())
 {
@@ -1436,8 +1381,6 @@ void guideLoop(const Job &job, void (*idle)())
             lastStarMs    = endMs;
             lastStarStart = startMs;
             portEXIT_CRITICAL(&lock);
-            if (frame::takeSave())
-                saveFrame(fb->buf, t.exposure, curGain);  // the frame in hand: the next exposure waits for the write
         }
         esp_camera_fb_return(fb);
         GuideFrame f{false, 0, 0, 0, ns, startMs, endMs};
@@ -2017,7 +1960,7 @@ bool cameraTaken()
 {
     // imaging() and darks: a session or a dark hold may begin while the finder loop's flag is still set (it ends at its
     // next frame), so busy() && !autoLoop alone would miss them.
-    return imaging() || darks::running() || (busy() && !guide::autoLoop()) || sd::captureActive() || autofocus::running();
+    return imaging() || darks::running() || (busy() && !guide::autoLoop()) || autofocus::running();
 }
 
 bool frameLoop()
@@ -2102,7 +2045,7 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
     portENTER_CRITICAL(&lock);
     const bool held = working() || (hold && !chain);
     portEXIT_CRITICAL(&lock);
-    if (held || sd::captureActive() || sd::formatting() || autofocus::running() || solve::busy() ||
+    if (held || sd::formatting() || autofocus::running() || solve::busy() ||
         catalog::uploading() ||  // a catalog upload writes the card (a catalog build steps aside instead)
         files::deleting())       // net/Files removes files meanwhile
         return StartResult::Busy;
@@ -2289,7 +2232,7 @@ esp_err_t postStack(httpd_req_t *req)
     if (!jsonFlatString(body, static_cast<size_t>(got), "dir", dir, sizeof(dir), found) || !found ||
         !nights::parseRunDir(dir, rd) || std::strlen(rd.leaf) >= nights::kLeafMax)
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
-    if (busy() || sd::captureActive() || sd::formatting() || catalog::uploading() || files::deleting())
+    if (busy() || sd::formatting() || catalog::uploading() || files::deleting())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     if (!sd::writable())
         return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());

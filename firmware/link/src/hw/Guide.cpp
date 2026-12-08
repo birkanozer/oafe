@@ -181,8 +181,8 @@ World look()
     const bool nudge = nudgeBusy || millis() - nudgeEndMs.load() < 500;
     // A solve while the Frame loop runs reads its frames (the camera stays with the loop): only its moves pause guiding
     // (Centre and the nudges call yieldNow).
-    w.busy = (solve::busy() && !nudge && !w.frame) || planes::tracking() || autofocus::running() || sd::captureActive() ||
-             darks::running() || update::installing() || robinfw::installing();
+    w.busy = (solve::busy() && !nudge && !w.frame) || planes::tracking() || autofocus::running() || darks::running() ||
+             update::installing() || robinfw::installing();
     return w;
 }
 
@@ -684,7 +684,7 @@ esp_err_t postGuide(httpd_req_t *req)
         if (planes::tracking() || solve::busy() ||
             (g.running() && (g.state() == GuideState::Calibrating || g.source() == GuideSource::Session)))
             err = "busy";
-        else if (sd::captureActive() || autofocus::running() || darks::running())  // the camera's: they go first
+        else if (autofocus::running() || darks::running())  // the camera's: they go first
             err = "busy";
         else if (session::frameLoop() && !frame::running())  // a Frame loop that is ending: the page asks again
             err = "busy";

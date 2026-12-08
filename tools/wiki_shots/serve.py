@@ -17,8 +17,8 @@ metering or running, guiding states) is a /mock override of /api/cam, /api/cam/s
 Point: :MS# slews for 3 s (:XU# state 2), then the Link's automatic Centre runs (source goto; skipped after a solar or
 typed mark); /api/objects and /api/stars answer from a small made-up list. Settings › Camera: POST /api/cam/darks pairs or
 frames answers the new list, a POST /api/guide calibrate plays 8 s. /api/images pages a made-up card (7 nights, the
-first with 8 sessions, 15 master darks). Save image names its shot after the target the page sends (else SHOT), as
-the Link does. GET /mockrun (shoot.py after every job) also puts the Frame loop and what POSTs changed back."""
+first with 8 sessions, 15 master darks). The camera button (a single shot) is a POST /api/cam/session of one frame,
+answered 202 as any session start. GET /mockrun (shoot.py after every job) also puts the Frame loop and what POSTs changed back."""
 import base64
 import datetime
 import hashlib
@@ -105,8 +105,8 @@ API = {
     "/api/robin/backups": {"files": ["robin-settings-20261201-213000.json", "robin-settings-20261115-201512.json"]},
     "/api/cam": {"ok": True, "state": "ready", "sensor": "OV5640", "width": 1280, "height": 960, "fps": 12,
                  "sizes": ["QVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", "UXGA", "QXGA"], "framesize": "SXGA", "quality": 12,
-                 "aec": False, "exposure": 1200, "exposureMax": 2000, "agc": False, "gain": 16, "gainMax": 64,
-                 "vflip": False, "hmirror": False, "streamPort": PORT + 1, "capture": "idle"},
+                 "aec": False, "exposure": 1200, "exposureMax": 2000, "agc": False, "gain": 8, "gainMax": 8,
+                 "vflip": False, "hmirror": False, "streamPort": PORT + 1},
     "/api/cam/session": {"state": "done", "mode": "preset", "id": SES_ID, "dir": SES_DIR, "exp": 10, "gain": 4, "count": 12,
                          "done": 12, "stacked": 12, "stack": "OAFE/NIGHTS/2026-12-01/STACKED/" + SES_ID + ".jpg", "fits": SES_DIR + "/" + SES_ID + ".fits",
                          "over": False, "sat": 0.0},
@@ -122,7 +122,7 @@ API = {
                    "last": {"dx": 0.4, "dy": -0.3, "raMs": 120, "decMs": 0, "stars": 9},
                    "period": 4.0,  # the samples' mean spacing (s): the graph's time marks
                    "set": {"aggrRa": 0.7, "aggrDec": 0.7, "minPx": 0.2, "maxMs": 2000, "decMode": "auto", "polarFix": False,
-                           "exp": 2.0, "gain": 16, "auto": True, "settle": 5, "centreGoto": True},
+                           "exp": 2.0, "gain": 8, "auto": True, "settle": 5, "centreGoto": True},
                    "drift": {"state": "off", "samples": 0, "windowS": 0, "rate": 0, "ha": 0, "nudges": 0, "used": 0,
                              "lastAlt": 0, "lastAz": 0}, "source": "loop", "step": 0,
                    # automatic guiding (L3): the state line's token and reason, the camera position, one calibration each
@@ -233,10 +233,10 @@ def sim_af():
 
 
 # The Camera page's Frame loop (L4, GET/POST /api/cam/frame): a POST start runs it (a new frame every exposure, at
-# least 1 s), Save image saves the next frame 2 s later, Centre on target plays two rounds (8 s), a nudge succeeds.
+# least 1 s), Centre on target plays two rounds (8 s), a nudge succeeds.
 # The page renews it with ?run= (not checked here). /mock?api=/api/cam/frame&json=... replaces the whole status.
 HIST = [min(1000, int(1000 * math.exp(-((i - 9) / 3.0) ** 2) + 40 * math.exp(-i / 20.0))) for i in range(64)]
-FRAME = {"loop": "off", "run": 0, "t0": 0.0, "exp": 2.0, "gain": 8, "keep": True, "save": None, "centre": None, "seq": 0,
+FRAME = {"loop": "off", "run": 0, "t0": 0.0, "exp": 2.0, "gain": 8, "keep": True, "centre": None, "seq": 0,
          "slew": 0.0, "arrived": True, "mark": ""}
 CENTRE = [(1.5, "exposing", 1, None), (2.5, "solving", 1, None), (4.0, "moving", 1, 4.9), (5.0, "settling", 1, 4.9),
           (6.5, "exposing", 2, 4.9), (7.5, "solving", 2, 4.9)]
@@ -254,13 +254,10 @@ def sim_frame():
         n = int((now - fr["t0"]) / max(fr["exp"], 1.0)) + 1 if on else 0
         b = {"loop": fr["loop"], "run": fr["run"], "frame": n, "exp": fr["exp"], "gain": fr["gain"], "w": 639, "h": 480,
              "preview": "ok", "keep": {"on": fr["keep"], "state": "on" if on and fr["keep"] else "off", "reason": ""},
-             "nudge": {"error": ""}, "shot": {"state": "idle", "file": ""},
+             "nudge": {"error": ""},
              "centre": {"state": "idle", "source": "page", "round": 0, "rounds": 3, "seq": fr["seq"], "off": 0, "pa": 0, "rot": 0}}
         if on:
             b.update(black=19.5, white=96.0, hist=HIST)
-        s = fr["save"]
-        if s:
-            b["shot"] = {"state": "busy" if now - s["t"] < 2 else "saved", "file": s["file"]}
         c = fr["centre"]
         if c:
             el = now - c["t"]
@@ -292,11 +289,6 @@ def frame_post(body):
         if "keep" in body:
             fr["keep"] = bool(body["keep"])
             return 200, {"ok": True}
-        if body.get("save"):
-            if fr["loop"] != "running":
-                return 409, {"ok": False, "error": "noloop"}
-            fr["save"] = {"t": time.time(), "file": shot_path(body, "fits")}
-            return 202, {"ok": True, "file": fr["save"]["file"]}
         if "nudge" in body:
             return 202, {"ok": True}
         if body.get("centre") is True:
@@ -310,18 +302,6 @@ def frame_post(body):
             fr["mark"] = body["mark"]
             return 200, {"ok": True}
         return 400, {"ok": False, "error": "invalid"}
-
-
-def shot_path(body, ext):
-    """A shot's path as the Link names it: <yyyymmddhhmmss UTC>_<target>.<ext> (the page's target, else SHOT)."""
-    tg = re.sub(r"[^A-Z0-9-]", "", str(body.get("target") or "").upper())[:16] or "SHOT"
-    return "OAFE/NIGHTS/2026-12-01/SHOTS/%s_%s.%s" % ((utcnow() + OFFSET).strftime("%Y%m%d%H%M%S"), tg, ext)
-
-
-def capture_post(body):
-    """POST /api/cam/capture (Save image in Live): saved at once, /api/cam says where."""
-    API["/api/cam"].update(capture="saved", file=shot_path(body, "jpg"))
-    return 202, {"ok": True}
 
 
 def optics_post(body):
@@ -381,7 +361,7 @@ CAL = {"t": 0.0}  # a POST /api/guide calibrate: 8 s of steps, then the position
 def reset_sim():
     """/mockrun (shoot.py after every job): the Frame loop, a calibration and what POSTs changed back as at the start,
     so one job's state does not show in the next one's shot."""
-    FRAME.update(loop="off", t0=0.0, exp=2.0, gain=8, keep=True, save=None, centre=None, slew=0.0, arrived=True, mark="")
+    FRAME.update(loop="off", t0=0.0, exp=2.0, gain=8, keep=True, centre=None, slew=0.0, arrived=True, mark="")
     CAL["t"] = 0.0
     for k in ("/api/optics", "/api/guide", "/api/cam", "/api/cam/darks"):
         API[k] = json.loads(json.dumps(INITIAL[k]))
@@ -445,10 +425,6 @@ def images(q):
     def group(k, g):
         if g == "sessions":
             return [run(k, i) for i in range(n_ses(k))]
-        if g == "shots":
-            return [{"name": "2159%02d_%s.%s" % (i, ("M42", "SHOT", "MOON")[i], ("fits", "jpg", "jpg")[i]),
-                     "date": nights[k].replace("-", "") + "-2159%02d" % i, "size": 9838080 if i == 0 else 412345, "time": 1796165112}
-                    for i in range(3 if k == 0 else 0)]
         return [run(k, 0, True)] if k in (0, 2) else []
     off, lim = int(q.get("offset", 0)), int(q.get("limit", 0) or 0)
     if q.get("group") == "darks":
@@ -462,7 +438,7 @@ def images(q):
     out = []
     for k in range(off, min(len(nights), off + (lim or 3))):
         e = {"night": nights[k]}
-        for g in ("sessions", "shots", "darkruns"):
+        for g in ("sessions", "darkruns"):
             items = group(k, g)
             e[g] = {"total": len(items), "items": items[:per]}
         out.append(e)
@@ -659,7 +635,7 @@ class H(BaseHTTPRequestHandler):
             if d == "OAFE/NIGHTS":
                 es = [{"name": n, "dir": True, "size": 0, "time": 0} for n in ("2026-12-01", "2026-11-30")]
             elif d.count("/") == 2 and d.startswith("OAFE/NIGHTS/"):
-                es = [{"name": g, "dir": True, "size": 0, "time": 0} for g in ("STACKED", "SHOTS", "RAWS")]
+                es = [{"name": g, "dir": True, "size": 0, "time": 0} for g in ("STACKED", "RAWS")]
             elif d.endswith("/RAWS"):
                 es = [{"name": r.rsplit("/", 1)[1], "dir": True, "size": 0, "time": 0} for r in (SES_DIR, M31_DIR)
                       if r.startswith(d + "/")]
@@ -721,13 +697,12 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(n)
         path = self.path.split("?")[0]
-        if path in ("/api/cam/frame", "/api/optics", "/api/cam/capture"):
+        if path in ("/api/cam/frame", "/api/optics"):
             try:
                 body = json.loads(raw or b"{}")
             except ValueError:
                 body = {}
-            post = {"/api/cam/frame": frame_post, "/api/cam/capture": capture_post}.get(path)
-            code, reply = post(body) if post else (200, optics_post(body))
+            code, reply = frame_post(body) if path == "/api/cam/frame" else (200, optics_post(body))
             return self.send(code, json.dumps(reply).encode(), "application/json")
         try:
             body = json.loads(raw or b"{}")

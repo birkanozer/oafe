@@ -64,4 +64,6 @@ export function t(key, ...args) {
   return typeof v === "string" ? v.replace(/\{(\d)\}/g, (m, i) => args[i]) : v;
 }
 // unknown code: the raw string or HTTP status
+// "1 frame" / "12 frames" (a single shot is a session of one frame).
+export const framesText = (n) => t(n === 1 ? "imFrame1" : "imFrames", n);
 export const errText = (code) => (TEXT[lang].errors || {})[code] || en.errors[code] || String(code ?? "?");

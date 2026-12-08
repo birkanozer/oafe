@@ -179,7 +179,7 @@
       <p class="hint" data-t="alCamHint"></p>
       <div class="row">
         <label><span data-t="slvExp"></span><input id="slvExp" data-help="help_slvExp" type="number" min="0.01" max="50" step="0.5" inputmode="decimal"></label>
-        <label><span data-t="slvGain"></span><input id="slvGain" data-help="help_gain" type="number" min="1" max="16" step="1" inputmode="numeric"></label>
+        <label><span data-t="slvGain"></span><select id="slvGain" data-help="help_gain"><option value="" data-t="auto"></option><option value="1">x1</option><option value="2">x2</option><option value="4">x4</option><option value="8">x8</option></select></label>
         <label><span data-t="slvRadius"></span><input id="slvRadius" data-help="help_slvRadius" type="number" min="0.5" max="10" step="0.5" value="5" inputmode="decimal"></label>
       </div>
       <div class="row">
@@ -428,7 +428,7 @@
       <label class="inline"><input id="gdCentreGoto" data-help="help_gdCentreGoto" type="checkbox"> <span data-t="gdCentreGoto"></span></label>
       <div class="row">
         <label><span data-t="gdExp"></span><input id="gdExp" data-help="help_gdExp" type="number" min="0.1" max="10" step="0.1" inputmode="decimal"></label>
-        <label><span data-t="gdGain"></span><input id="gdGain" data-help="help_gain" type="number" min="1" max="16" step="1" inputmode="numeric"></label>
+        <label><span data-t="gdGain"></span><select id="gdGain" data-help="help_gain"><option value="1">x1</option><option value="2">x2</option><option value="4">x4</option><option value="8">x8</option></select></label>
       </div>
       <div class="row">
         <label><span data-t="gdAggrRa"></span><input id="gdAggrRa" data-help="help_gdAggr" type="number" min="0" max="1" step="0.05" inputmode="decimal"></label>
@@ -573,7 +573,7 @@
   </div>
 </div>
 <!-- Camera page (cam.js): the view settings sheet over the lower part (the image stays visible; pickers and help open
-     above it), the Save image alert at the top, and the custom session form (ses.js). -->
+     above it), the camera button's alert at the top, and the custom session form (ses.js). -->
 <div id="vset" class="card" role="dialog" aria-labelledby="vsetT" hidden>
   <h2><span id="vsetT"></span><button id="vsetX" type="button" data-t="close"></button></h2>
   <div id="camCtl">
@@ -582,7 +582,7 @@
     <label class="inline"><input id="camAec" data-help="help_camAec" type="checkbox"> <span data-t="camAec"></span></label>
     <label><span data-t="camExposure"></span><input id="camExposure" data-help="help_camExposure" type="range" min="0"></label>
     <label class="inline"><input id="camAgc" data-help="help_camAgc" type="checkbox"> <span data-t="camAgc"></span></label>
-    <label><span data-t="camGain"></span><input id="camGain" data-help="help_gain" type="range" min="0"></label>
+    <label><span data-t="camGain"></span><select id="camGain" data-help="help_gain"><option value="1">x1</option><option value="2">x2</option><option value="4">x4</option><option value="8">x8</option></select></label>
     <label class="inline"><input id="camVflip" data-help="help_camVflip" type="checkbox"> <span data-t="camVflip"></span></label>
     <label class="inline"><input id="camHmirror" data-help="help_camHmirror" type="checkbox"> <span data-t="camHmirror"></span></label>
     <p id="camMsg" class="msg" role="status"></p>
@@ -593,7 +593,7 @@
     <label><span data-t="frStretch"></span><input id="frStretch" type="range" min="1" max="100" value="1" disabled></label>
     <div class="row">
       <label><span data-t="frExp"></span><select id="frExp"><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option><option value="10">10 s</option></select></label>
-      <label><span data-t="frGain"></span><select id="frGain"><option value="1">x1</option><option value="2">x2</option><option value="4">x4</option><option value="8">x8</option><option value="16">x16</option></select></label>
+      <label><span data-t="frGain"></span><select id="frGain"><option value="1">x1</option><option value="2">x2</option><option value="4">x4</option><option value="8">x8</option></select></label>
     </div>
   </div>
 </div>
@@ -603,7 +603,7 @@
     <h2 id="sesAdvT" data-t="sesCustomT"></h2>
     <label><span data-t="sesExp"></span><input id="sesExp" data-help="help_sesExp" type="number" min="0.01" max="50" step="0.01" value="2" inputmode="decimal"></label>
     <label><span data-t="sesCount"></span><input id="sesCount" data-help="help_sesCount" type="number" min="1" max="999" step="1" value="10" inputmode="numeric"></label>
-    <label><span data-t="sesGain"></span><input id="sesGain" data-help="help_gain" type="number" min="1" max="16" step="1" value="1" inputmode="numeric"></label>
+    <label><span data-t="sesGain"></span><select id="sesGain" data-help="help_gain"><option value="1">x1</option><option value="2">x2</option><option value="4">x4</option><option value="8">x8</option></select></label>
     <label><span data-t="sesTarget"></span><input id="sesTarget" data-help="help_sesTarget" type="text" maxlength="16" autocapitalize="characters" spellcheck="false"></label>
     <p id="sesAdvMsg" class="msg" role="status"></p>
     <div class="row"><button id="sesAdvOk" type="button" data-t="sesUse"></button><button id="sesAdvX" type="button" data-t="cancel"></button></div>

@@ -44,7 +44,7 @@ target line ("Target: Orion Nebula (M42)", **Change in Point**), then the pictur
 | Bottom left | Camera, size and rate: `OV5640 · 1280×960 · 12 fps` in Live, `OV5640 · RAW · 2 s x8` in Frame. |
 | Tap the picture | Frame at the eyepiece: zoom 1×, 2×, 4× around the centre (focus check). |
 | Cog (top right) | Opens the view settings over the lower part of the screen; the picture stays in view. |
-| Camera button (bottom right) | **Save image**: keeps what is shown at the sensor's full size, Frame as a FITS, Live as a JPEG, in tonight's `SHOTS` folder. An alert at the top says where; it closes after 6 s or with Close. |
+| Camera button (bottom right) | **Single shot**: an imaging session of one frame with the Imaging session card's choice (Frame preset, Auto or Advanced, and the target), with everything a session does (the settle, guiding, the stack FITS and its colour JPEG). It shows on the session card while it runs and lands in Images like any session, named `..._n1_<time>`. A refusal shows in an alert at the top. Eyepiece only, like the session card. |
 
 **Frame settings** (the cog in Frame):
 
@@ -61,10 +61,10 @@ target line ("Target: Orion Nebula (M42)", **Change in Point**), then the pictur
 | **Live view size** | QVGA up to QXGA. Bigger is sharper but slower over WiFi. |
 | **Live view JPEG quality (lower = better)** | 4 to 63; lower is better quality and bigger pictures. |
 | **Auto exposure**, **Exposure** | Switch auto exposure off for a fixed exposure (needed at night); the slider sets it. |
-| **Auto gain**, **Gain** | The same for the sensor gain; the lowest gain is the cleanest. |
+| **Auto gain**, **Gain** | The same for the sensor gain, a dropdown of x1, x2, x4 and x8 (the OV5640's analog gain stops at x8); the lowest gain is the cleanest. |
 | **Flip vertical**, **Mirror** | Turn the picture upside down / mirror it (a diagonal reverses the view). |
 
-While a session or dark frames run the view is paused and Save image, Centre on target and the nudges wait. With no
+While a session or dark frames run the view is paused and the camera button, Centre on target and the nudges wait. With no
 camera (a ribbon cable, power or a fault) the page shows one **No camera** card instead: what still works (pointing,
 tracking, the catalog, Images, the settings) and **Retry**.
 
@@ -148,8 +148,8 @@ it first).
 **The finder.** With the camera on the finder (guide scope) instead of an eyepiece, edit a preset (pencil) and tick
 **This preset is the finder**, with the **Finder focal length (mm, 30–2000)**: the finder's focal length replaces the
 telescope's for that preset's pixel scale, the solver and the FITS headers ("finder, 200 mm" in the list). Picking it
-switches the Camera page to the finder layout (Guide view / Live, Save image and the Guiding card; the Framing and
-Imaging session cards are for the eyepiece) and guiding to the finder's own calibration. A finder preset needs no telescope; **Use measured** is refused on it (correct
+switches the Camera page to the finder layout (Guide view / Live and the Guiding card; the Framing and Imaging session
+cards and the camera button are for the eyepiece) and guiding to the finder's own calibration. A finder preset needs no telescope; **Use measured** is refused on it (correct
 the finder focal length instead).
 
 | Marking the finder | The Camera page at the finder |
@@ -173,10 +173,10 @@ after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives ab
 | Field | What it is |
 | --- | --- |
 | **Frame preset** | An exposure and gain from the Frame presets (Settings > Camera), so a preset normally has its master dark ready; "· no dark yet" marks one without. Then **Auto x1**, **Auto x2**, **Auto x4**: you pick the gain, the Link picks the exposure (below). |
-| **Shots** | 10 or 20 frames, stacked at the end: more frames, less noise. |
+| **Shots** | 10 or 20 frames, stacked at the end: more frames, less noise. The camera button on the picture takes the same choice as a single shot (one frame). |
 | Summary line | "Dark ready · about 8 min, 0.2 GB", or that the dark is offered at Start or after the session. |
 | **Start session** / **Cancel** | Cancel keeps (and stacks) the frames so far; during stacking it ends the stack (the frames stay). The mount bar's STOP does not end a session. |
-| **Advanced** | Any **Exposure (s, 0.01–50)**, **Frames (1–999)**, **Gain (×1–×16)** and **Target name** (letters, digits, -; up to 16; not `NT`, the name of a session with no target), then **Use these**; **Back to presets** returns. The matching dark is offered after the session. |
+| **Advanced** | Any **Exposure (s, 0.01–50)**, **Frames (1–999)**, **Gain** (x1, x2, x4 or x8) and **Target name** (letters, digits, -; up to 16; not `NT`, the name of a session with no target), then **Use these**; **Back to presets** returns. The matching dark is offered after the session. |
 | Progress line | `M42: exposing frame 5 of 12…`, `saving`, `stacking`, with a bar and the time left; `Metering: a probe frame picks the exposure…` for Auto. |
 | **Overexposed** warning | More than about 1 % of the last frame at full scale: use a shorter exposure or less gain. |
 
@@ -189,7 +189,7 @@ matches it; the card shows it as soon as it is chosen, and session.txt records t
 is not saved, stacked or guided on. An Auto session takes the settle, the probe and two dropped frames longer.
 
 The Link takes long RAW exposures with the OV5640 (full driver frame, 8-bit RAW, Bayer BGGR), saves each to the card
-as FITS and stacks them (aligned on the stars) when the last one is in. Live view, Save image and autofocus wait while
+as FITS and stacks them (aligned on the stars) when the last one is in. Live view, the camera button and autofocus wait while
 it runs. Timing: the first frame comes **60 s after Start** (the sensor settles); then each frame takes one exposure
 (from about 10 s up) or 2 x the exposure plus about 5 s to write (9.8 MB at about 2 MB/s) for short ones.
 
@@ -207,7 +207,7 @@ session.txt and the stack FITS (`HISTORY`) say so. No matching master dark: the 
 
 **Frame presets** (Settings > Camera) is one list of exposure x gain pairs for two things: the session card's Frame
 preset picker and **Create dark frames**, so every preset can have its master dark. Pairs are written seconds x gain,
-such as `10x1, 10x4, 30x1` (up to 24, 0.01 to 50 s, gain 1 to 16), with the **Frames per master dark** (1 to 99,
+such as `10x1, 10x4, 30x1` (up to 24, 0.01 to 50 s, gain 1 to 8), with the **Frames per master dark** (1 to 99,
 default 20). Leave the pairs empty to get the defaults back: 10, 20, 30, 40 and 50 s at x1, x2 and x4. The summary
 line counts them ("15 presets, 14 with a master dark; no dark yet: 50x4").
 
@@ -253,11 +253,11 @@ the evening (noon to noon UTC until a site is set on the Drive), so a session af
 gain, `n` the frame count, the start the full UTC time `yyyymmddhhmmss`. With no target the target part is `NT` (so a
 target cannot be called NT); an **Auto** session writes `auto` before its exposure (`UMA_auto50s_x1_n20_...`: the one
 the metering chose). Without a clock (no phone time and no internet time on the Link) the folder is `NODATE` and the
-start is a number (`S0001`). Every file in the folder carries the folder's name; frames are numbered 001 to 999.
+start is a number (`S0001`). Every file in the folder carries the folder's name; frames are numbered 001 to 999. A
+single shot (the camera button) is a session of one frame: `M42_20s_x2_n1_20261205213012`, its frame, stack and text in
+`RAWS` and its JPEG in `STACKED` as for any session; there is no separate shots folder.
 
 ```
-OAFE/NIGHTS/2026-12-05/SHOTS/20261205213012_M42.fits        Save image (Frame: FITS, Live: JPEG), plus shots.txt
-                                                            (named after the target; ..._SHOT.fits with none)
 OAFE/NIGHTS/2026-12-05/STACKED/M42_20s_x2_n20_20261205213000.jpg   the stack in colour, full 2556x1920 (bilinear
                                                             demosaic, stretched); STACKED holds only these
 OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000/          named as its JPEG
@@ -290,7 +290,7 @@ alignment: Adjust > Align > **Solve and sync here** takes the picture, solves it
 
 | Field | What it is |
 | --- | --- |
-| **Exposure**, **Gain** | Of the solve pictures. Empty = **Auto**: the Link starts from the last auto picture (first 2 s at ×8) and takes up to 4 pictures: it doubles the exposure (up to 10 s, then the gain up to ×16) while fewer than 15 stars show, and halves it while more than 1 % of the pixels clip (never back above half of one that clipped). The picture with the most stars is solved. A typed value is used as it is. |
+| **Exposure**, **Gain** | Of the solve pictures. Empty = **Auto**: the Link starts from the last auto picture (first 2 s at ×8) and takes up to 4 pictures: it doubles the exposure (up to 10 s, then the gain up to ×8) while fewer than 15 stars show, and halves it while more than 1 % of the pixels clip (never back above half of one that clipped). The picture with the most stars is solved. A typed value is used as it is. |
 | **Search radius** | How far around the mount's position the solver looks, 0.5 to 10° (default 5°). Wider finds a mount that is far off, but takes longer. |
 | **Focus range (steps)**, **Focus step** | Of the autofocus sweep, in focuser steps. Empty = **Auto**: the step is two critical focus zones at the telescope's focal ratio (4.88 × 0.55 µm × N², with N = focal length × Barlow / aperture of the preset in use) in focuser steps (Focus card, steps per mm), 15 positions; with no telescope set up, 200 steps over 2000. |
 | **Use measured** | After a solve whose scale differs from the preset's by 1 to 30 %: sets the camera lens focal length from the measured scale. |
@@ -362,7 +362,7 @@ automatically** on (the default) the Link guides by itself, also with no phone c
 - **Eyepiece**: during every imaging session, from the session's frames (one correction per frame). Between sessions
   Keep centred does that job from the Frame view's frames.
 - **Finder**: whenever the mount tracks, from short exposures of its own. It gives way to Live view, plate solves,
-  Save image, autofocus and updates, and comes back after them.
+  autofocus and updates, and comes back after them.
 
 Every move (a GoTo, Centre on target, a nudge, a jog, a move on the LCD) **pauses** it; it comes back by itself once
 the mount has settled (**Settle after a move**, 5 s by default). **STOP**, park, home and tracking off **stop** it
@@ -392,7 +392,7 @@ at the pixel scale of the preset in use then. Switching to another preset of the
 | **Calibrate** | Sends guide pulses (`:Mg`) in RA and DEC and measures how the star field moves (about 6 pulses, a minute or two): the camera angle, the px/s of each axis, a DEC backlash and the scale. On a star field with tracking on. |
 | **Use as DEC backlash** | Stores the DEC backlash the calibration measured in the Drive's DEC Backlash setting (GoTos and jogs). It measures at most one 5 s pulse (about 38″ or 20 DEC steps on the stock gearing); a larger one shows as "over n steps": measure it by hand. |
 | **Guide automatically**, **Centre after every GoTo** | As above and in [Framing](#framing). |
-| **Guide exposure (s, 0.1–10)**, **Guide gain (×1–×16)** | Of the calibration and the finder's own exposures (default 2 s at ×16). |
+| **Guide exposure (s, 0.1–10)**, **Guide gain** | Of the calibration and the finder's own exposures (default 2 s at ×8). |
 | RA / DEC aggressiveness | How much of the error is corrected each time, 0 to 1 (default 0.7). |
 | **Min move (px)** | Offsets smaller than this are ignored, so the mount does not chase noise. |
 | **Max pulse (ms, 20–9999)** | The longest single correction (default 2000). |

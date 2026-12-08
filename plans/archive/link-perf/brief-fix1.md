@@ -1,8 +1,8 @@
 # Brief F1: review fixes (sonnet, high)
 
-Repo `D:\Dev\Projeler\oafe`, branch `feature/link-perf` (checked out; do NOT switch branches, do NOT commit).
+Repo `<repo>`, branch `feature/link-perf` (checked out; do NOT switch branches, do NOT commit).
 Read `firmware/link/CLAUDE.md` (Threading, Sockets, Internal RAM and TLS incl. the RAW DMA reserve) and
-`plans/link-perf/design.md`. The branch's last commit (`git show HEAD`) is the change under fix.
+`plans/archive/link-perf/design.md`. The branch's last commit (`git show HEAD`) is the change under fix.
 
 ## Fix 1: re-stack must not lose memory to the parked reserve
 `hw/Session.cpp` ~2257 `mem::refusal("re-stack", memNeedStack(true))` needs internal free >= 24.5 KB and one 20 KB DMA

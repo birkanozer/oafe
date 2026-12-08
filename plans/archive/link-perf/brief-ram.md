@@ -1,8 +1,8 @@
 # Brief R: RAW init must not fail on an aged internal heap (opus, high)
 
-Repo `D:\Dev\Projeler\oafe`, branch `feature/link-perf` (already checked out; do NOT switch branches or commit).
+Repo `<repo>`, branch `feature/link-perf` (already checked out; do NOT switch branches or commit).
 Read first: `CLAUDE.md` (root), `firmware/link/CLAUDE.md` (esp. "Internal RAM and TLS", "Imaging sessions own the
-camera"), `plans/link-perf/design.md`.
+camera"), `plans/archive/link-perf/design.md`.
 
 ## Problem (measured on the board, Link 0.21.0-beta.3)
 - `hw/Session.cpp` `initRaw()` (esp32-camera, PIXFORMAT_GRAYSCALE, FRAMESIZE_QSXGA, fb in PSRAM, fb_count 1) needs a
@@ -48,6 +48,6 @@ and outbound TLS still gets its memory (`TLS alloc fails 0`).
   solves it. No new dependencies.
 - Do not commit. Do not spawn subagents.
 
-## Report (<= 15 lines) to `plans/link-perf/report-ram.md` and as your final message
+## Report (<= 15 lines) to `plans/archive/link-perf/report-ram.md` and as your final message
 What the fragmenter is (evidence), what you changed (files), reserve size and why, stacks moved and bytes freed,
 native test result line, risks / what the bench must check.

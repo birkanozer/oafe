@@ -3,8 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "core/SdApi.hpp"
-
 // The pure half of the camera API (hw/Cam.cpp): frame size names, the GET /api/cam body, the POST /api/cam verdict and
 // the live view's request check.
 namespace bridge
@@ -24,15 +22,6 @@ int camFramesizeIndex(const char *name);  // -1: not a name in the table
 constexpr int kCamQualityMin  = 4;      // JPEG quality, lower = better and bigger; under ~4 frames overflow the buffers
 constexpr int kCamQualityMax  = 63;
 constexpr int kCamExposureMax = 65535;  // accepted; the driver clamps to the sensor's own ceiling (exposureMax)
-
-// A full-resolution capture whose JPEG does not fit the driver's frame buffer (about 1 MB; a bright, detailed scene at
-// quality 12 on the OV5640's 5 MP already overflows it, bench self-test) never arrives. The capture then retries at a
-// coarser quality: attempt 0 is `quality` (hw/Cam passes the finest, kCamQualityMin: photos at the sensor's best),
-// each next one doubles the number (at least +8), capped
-// at kCamQualityMax; -1 = give up (kCamCaptureTries attempts in all, or nothing coarser left). Each missed attempt costs
-// the driver's 4 s frame timeout.
-constexpr int kCamCaptureTries = 4;
-int camCaptureQuality(int quality, int attempt);
 
 enum class CamState : uint8_t
 {
@@ -59,14 +48,12 @@ struct CamStatus
     bool hmirror;
     bool viewer;  // a live view client is connected
     uint8_t fps;  // live view frames sent in the last second
-    CaptureState capture;
-    const char *file;  // the last capture's path on the card, "" before the first
 };
 
 // Ready: {"ok":true,"state":"ready","sensor":"OV5640","framesize":"VGA","width":640,"height":480,"maxFramesize":"5MP",
 // "sizes":["96X96",...,"5MP"],"quality":12,"aec":true,"exposure":0,"exposureMax":984,"agc":true,"gain":0,
-// "gainMax":64,"vflip":false,"hmirror":false,"streamPort":81,"viewer":false,"fps":0,"capture":"idle","file":""}
-// Else: {"ok":false,"state":"starting"|"failed"[,"error":"..."],"streamPort":81,"capture":"idle","file":""}
+// "gainMax":8,"vflip":false,"hmirror":false,"streamPort":81,"viewer":false,"fps":0}
+// Else: {"ok":false,"state":"starting"|"failed"[,"error":"..."],"streamPort":81}
 // False when it does not fit `cap` (with NUL).
 bool camStatusJson(const CamStatus &s, uint16_t streamPort, char *out, size_t cap);
 

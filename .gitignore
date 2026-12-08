@@ -25,6 +25,8 @@ firmware/link/include/Configuration_bridge_local.hpp*
 firmware/link/certs/*.key
 .env
 .env.*
+# Bench scripts' local values (WiFi name, Link IP, paths): plans/<slug>/bench/local.env.example is the template
+plans/**/bench/local.env
 
 # Bun / web
 node_modules/
@@ -58,3 +60,4 @@ install-answers.json
 
 # personal strings tools/leak_scan.py must never find in an image (docs/releasing.md)
 /.leak-scan-personal.txt
+plans/**/bench/*.log

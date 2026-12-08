@@ -217,14 +217,6 @@ TEST(NightsTest, RunNames)
     ASSERT_TRUE(runDir("NODATE", Group::DarkRuns, "DARK_20s_x2_n20_S0003", dir, sizeof(dir)));
     EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/DARKRUNS/DARK_20s_x2_n20_S0003");
     EXPECT_FALSE(runDir("2026-12-05", Group::Sessions, "x", dir, 20));
-
-    char shot[48];
-    ASSERT_TRUE(shotName(d, "MOON", "jpg", shot, sizeof(shot)));
-    EXPECT_STREQ(shot, "20261205213000_MOON.jpg");  // the full UTC time: a shot filed by the local night is dated
-    ASSERT_TRUE(shotName(d, "", "fits", shot, sizeof(shot)));
-    EXPECT_STREQ(shot, "20261205213000_SHOT.fits");  // no target: SHOT
-    ASSERT_TRUE(shotName(n, nullptr, "jpg", shot, sizeof(shot)));
-    EXPECT_STREQ(shot, "S0001_SHOT.jpg");
 }
 
 TEST(NightsTest, LeafReadBack)
@@ -366,12 +358,6 @@ TEST(NightsTest, OrderInsideANight)
     EXPECT_GT(orderKey("120001_x.jpg"), orderKey("120000_x.jpg"));
     EXPECT_GT(orderKey("120000_x.jpg"), 0u);
     EXPECT_GT(orderKey("S0010_SHOT.jpg"), orderKey("S0009_M42_1s_x1_n1"));
-    // A shot with its full UTC time sorts by it, among the new run folders.
-    EXPECT_GT(orderKey("20261206013000_SHOT.jpg"), orderKey("20261205213000_M42.fits"));
-    EXPECT_GT(orderKey("20261205213001_SHOT.jpg"), orderKey("M42_20s_x2_n20_20261205213000"));
-    EXPECT_GT(orderKey("20261205213000_SHOT.jpg"), orderKey("023000_SHOT.jpg"));
-    EXPECT_EQ(orderKey("20261305213000_SHOT.jpg"), 0u);
-    EXPECT_EQ(orderKey("shots.txt"), 0u);
     EXPECT_EQ(orderKey("246000_x"), 0u);
     EXPECT_EQ(orderKey("12345_x"), 0u);
     EXPECT_EQ(orderKey(nullptr), 0u);

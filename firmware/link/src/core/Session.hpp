@@ -12,12 +12,13 @@ namespace bridge
 constexpr double kSessionExpMin    = 0.01;  // s
 constexpr double kSessionExpMax    = 50;    // s: 65500 lines at the longest line (HTS 8191, 819 us)
 constexpr int kSessionCountMax     = 999;
-constexpr int kSessionGainMax      = 16;    // x16: read noise about 2.3 ADU there (bench); higher only amplifies it
+constexpr int kSessionGainMax      = 8;     // the OV5640's analog gain stops at x8 (bench 2026-12-08: register 0x100, x16, gives the x8 image)
 constexpr size_t kSessionTargetMax = 16;    // [A-Za-z0-9-]
 constexpr uint32_t kSessionSeqMax  = 9999;  // S0001..S9999 when the phone sent no time
 
 // How the session was set up (decisions 0001/0002): a Frame preset (exposure and gain from the list, shots 10 or 20), Auto
 // (gain x1/x2/x4, shots 10 or 20, the exposure metered once and locked) or custom (today's typed form; dark runs too).
+// A single shot (the camera button) is any of them with count 1: a whole session of one frame, named "..._n1_<ts>".
 enum class SessionMode : uint8_t
 {
     Custom,  // zero: every SessionStart{} (dark runs, the guide loop) is custom
@@ -30,7 +31,7 @@ struct SessionStart
 {
     double exp;          // s, kSessionExpMin..kSessionExpMax; Auto: 0 until sessionAutoLock
     int count;           // 1..kSessionCountMax
-    int gain;            // x1..x16 (0 is taken as 1)
+    int gain;            // x1..kSessionGainMax (0 is taken as 1)
     char target[17];     // "" = none
     char time[17];       // phone UTC "YYYYMMDDTHHMMSSZ", "" = none
     bool dark;           // a dark session (cap on): its stack is the master dark for this exposure and gain
@@ -50,10 +51,10 @@ enum class SessionPost
 
 // Custom: {"exp":0.5,"count":20,"gain":1,"target":"M42","time":"20261129T210304Z","dark":false} (gain, target, time and
 // dark optional; time: nights phoneUtc, a time before 2020 or after 2099 is refused; a dark session with no target gets
-// "DARK"). Preset: {"preset":true,"exp":20,"gain":2,"count":10|20[,"target","time"]} (exp and gain in the custom ranges;
+// "DARK"). Preset: {"preset":true,"exp":20,"gain":2,"count":1|10|20[,"target","time"]} (exp and gain in the custom ranges;
 // whether they are in the Frame presets list is not checked here: it only decides the page's dark box). Auto:
-// {"auto":true,"gain":1|2|4,"count":10|20[,"target","time"]}, no exp. A present "preset"/"auto" must be true; neither
-// takes "dark" or "stack". Or {"stop":true} / {"stop":true,"stack":false}. Anything else, another key mix or a value out
+// {"auto":true,"gain":1|2|4,"count":1|10|20[,"target","time"]}, no exp (count 1: a single shot). A present
+// "preset"/"auto" must be true; neither takes "dark" or "stack". Or {"stop":true} / {"stop":true,"stack":false}. Anything else, another key mix or a value out
 // of range: BadRequest.
 SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, bool &stack);
 
@@ -70,7 +71,7 @@ bool sessionId(const SessionStart &s, uint32_t seq, char *out, size_t cap);
 // `site` (core/Nights nightOf: from 10:00 local solar time, noon UTC with no site).
 bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap);
 
-// The seq of a run folder's name "..._S0007" (new form) or "S0007_..." (old form, shots too): 1..kSessionSeqMax, 0 for
+// The seq of a run folder's name "..._S0007" (new form) or "S0007_..." (old form): 1..kSessionSeqMax, 0 for
 // any other name (a target called S0007 is not a seq).
 uint32_t sessionSeqOf(const char *name);
 

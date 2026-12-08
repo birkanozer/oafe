@@ -61,7 +61,7 @@ LittleFS, ESPmDNS, Preferences (NVS), `Update`; googletest on `native` (same as 
 
 ## Slice 1: `spike-bridge` (checklist, throwaway)
 
-Code in `bridge/spike/` on a scratch branch, never merged. Results go to `plans/bridge-webui/spike-bridge.md`, one
+Code in `bridge/spike/` on a scratch branch, never merged. Results go to `plans/archive/bridge-webui/spike-bridge.md`, one
 line per item: yes/no, browser + OS version, notes. Then update design.md where an answer changes it, and tell the
 user before `bridge-core` starts if any item fails.
 
@@ -92,7 +92,7 @@ ends with `#`. Native tests first, `bash tools/gate.sh`. Can run alongside slice
 
 ## Slice 3: camera test (checklist, throwaway)
 
-Results in `plans/bridge-webui/camera-test.md`: longest exposure esp32-camera allows on the OV5640 (low XCLK, long
+Results in `plans/archive/bridge-webui/camera-test.md`: longest exposure esp32-camera allows on the OV5640 (low XCLK, long
 VTS); RAW vs JPEG noise on a dark frame; MJPEG fps over HTTP at 640x480 / 1280x960 with the WebSocket busy; time to
 add one 800x600 frame into a uint16 accumulator in PSRAM; a 30-frame stack of a bright target by hand. If exposure is
 too short for stacking to help, stop and re-decide D4 with the user.

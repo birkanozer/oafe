@@ -3,10 +3,10 @@
 // preset (exposure x gain from the darks list, "· no dark yet" from its check marks), Auto x1/x2/x4 (a probe frame
 // locks the exposure) or Advanced (any exposure, frames, gain, target). Before a preset without a dark the dark box
 // offers to make it; after Auto or Advanced the Link's darkAdvice offers it. The last choice is kept per phone.
-import { t, errText, getLang } from "./text.js";
+import { t, errText, getLang, framesText } from "./text.js";
 import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget, runAuto } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
-import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf } from "./cam.js";
+import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf, alertMsg } from "./cam.js";
 import { commonName } from "./catalog.js";
 
 let ses = null, darks = null, cam = null, timer = 0, darkNote = "", custom = null, checked = "";
@@ -76,7 +76,7 @@ function render() {
       : ses.state === "metering" ? t("sesMetering")
       : ses.state === "exposing" ? t("sesExposing", id, k + 1, n)
       : ses.state === "saving" ? t("sesSaving", id, k + 1, n)
-      : t("sesStacking", id, k || ses.stacked);
+      : t("sesStacking", id, framesText(k || ses.stacked));
     $("sesBar").max = n || 1;
     $("sesBar").value = ses.state === "stacking" ? n || 1 : k;
     $("sesSub").textContent = ses.exp > 0 && ses.state !== "stacking" ? t("sesLeft", minutes((n - k) * (ses.exp + 2))) : "";
@@ -97,7 +97,7 @@ function renderStack() {
   stackKey = key;
   const tgt = runTarget(ses.id); // NT (no target) reads back as ""
   const name = S.goto && S.goto.id && S.goto.id === tgt ? S.goto.label : commonName(tgt, getLang()) || tgt || t("fsNoTarget");
-  $("lsState").replaceChildren(el("b", null, name), " · " + t(runAuto(ses.id) ? "stLineAuto" : "stLine", ses.exp, ses.gain, ses.done), el("br"),
+  $("lsState").replaceChildren(el("b", null, name), " · " + t(runAuto(ses.id) ? "stLineAuto" : "stLine", ses.exp, ses.gain, framesText(ses.done)), el("br"),
     el("span", { class: "path" }, "/" + dir + "/"));
   if (ses.stack) $("sesImg").src = "/api/cam/file?path=" + encodeURIComponent(ses.stack) + "&t=" + Date.now();
   else $("sesImg").removeAttribute("src");
@@ -110,6 +110,7 @@ function renderStack() {
 async function load() {
   [ses, darks] = await Promise.all([getJson("/api/cam/session"), getJson("/api/cam/darks")]);
   S.ses = ses;
+  S.sesReady = !!darks; // the camera button needs the card's choice (cam.js)
   if (darks) fillPresets();
   render();
   emit("ses", ses);
@@ -214,6 +215,7 @@ async function darkLaterAsk(d) {
 }
 
 async function startSession(body) {
+  shotRun = false; // the camera button sets it again after its own start
   $("sesStart").disabled = true;
   await stopLoop(); // the Frame loop holds the camera
   const r = await postJson("/api/cam/session", body);
@@ -225,14 +227,17 @@ async function startSession(body) {
   return r.status === 202;
 }
 
+// The session body for choice `c` with `count` frames.
+const bodyOf = (c, count) => ({ ...(c.kind === "auto" ? { auto: true } : c.kind === "preset" ? { preset: true, exp: c.exp } : { exp: c.exp }),
+  gain: c.gain, count, time: utcNow(), ...(c.target ? { target: c.target } : {}) });
+const ntTarget = (c) => (c.target || "").toUpperCase() === "NT"; // whatever the target came from
+
 $("sesStart").onclick = async () => {
-  const c = choice(), time = utcNow();
-  if ((c.target || "").toUpperCase() === "NT") return void ($("sesMsg").textContent = t("sesTargetNt")); // whatever the target came from
-  const base = { count: c.count, time, ...(c.target ? { target: c.target } : {}) };
+  const c = choice();
+  if (ntTarget(c)) return void ($("sesMsg").textContent = t("sesTargetNt"));
   darkNote = "";
-  if (c.kind === "auto") return void ((await startSession({ auto: true, gain: c.gain, ...base })) && keepLater({ advice: true }));
-  if (c.kind === "custom") return void ((await startSession({ exp: c.exp, gain: c.gain, ...base })) && keepLater({ advice: true }));
-  const body = { preset: true, exp: c.exp, gain: c.gain, ...base };
+  if (c.kind !== "preset") return void ((await startSession(bodyOf(c, c.count))) && keepLater({ advice: true }));
+  const body = bodyOf(c, c.count);
   $("sesStart").disabled = true;
   // No master dark for this preset: make it now, later, or go without.
   const chk = c.have ? null : await darkCheck({ exp: c.exp, gain: c.gain });
@@ -244,6 +249,20 @@ $("sesStart").onclick = async () => {
     else if (a !== "no") return render(); // Escape, STOP or another box over it: nothing starts
   }
   if ((await startSession(body)) && later) keepLater({ exp: c.exp, gain: c.gain });
+};
+// The camera button: a single shot is a light session of one frame with the card's choice (no dark box, no advice);
+// it shows on the session card as any session.
+let shooting = false; // a tap's start is under way (stopLoop can take seconds): a second tap starts nothing
+let shotRun = false;  // the last start was a single shot: its status never takes up or answers a dark offer (update)
+$("camSave").onclick = async () => {
+  const c = darks && choice();
+  if (!c || shooting) return;
+  if (ntTarget(c)) return alertMsg(t("sesTargetNt"));
+  darkNote = "";
+  shooting = true;
+  if (await startSession(bodyOf(c, 1))) shotRun = true;
+  else alertMsg($("sesMsg").textContent);
+  setTimeout(() => { shooting = false; }, 1500); // until the session status disables the button
 };
 $("sesStop").onclick = async () => {
   await postJson("/api/cam/session", { stop: true });
@@ -266,8 +285,8 @@ $("sesAdvX").onclick = advClose;
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("sesAdvBox").hidden) advClose(); });
 $("sesAdvOk").onclick = () => {
   const exp = +$("sesExp").value, count = +$("sesCount").value, gain = +$("sesGain").value, target = $("sesTarget").value.trim().toUpperCase();
-  if (!(exp >= 0.01 && exp <= 50) || !Number.isInteger(count) || count < 1 || count > 999 || !Number.isInteger(gain) ||
-      gain < 1 || gain > 16 || !/^[A-Z0-9-]{0,16}$/.test(target))
+  if (!(exp >= 0.01 && exp <= 50) || !Number.isInteger(count) || count < 1 || count > 999 ||
+      !/^[A-Z0-9-]{0,16}$/.test(target))
     return void ($("sesAdvMsg").textContent = t("sesInvalid"));
   if (target === "NT") return void ($("sesAdvMsg").textContent = t("sesTargetNt")); // NT names a session with no target
   custom = { exp: Math.round(exp * 1000) / 1000, count, gain, target }; // ponytail: kept for this page visit only
@@ -286,7 +305,9 @@ function update(s2) {
   S.ses = ses;
   render();
   emit("ses", ses);
+  const shot = shotRun && !!ses && ses.count === 1; // its status, running or ended, until the next start
   if ((wasDark || darkWatch) && !darkRunning()) darkEnded();
+  else if (shot) return; // an earlier session's dark offer waits for that session, never for a shot
   else if (darkLater && ses && sesRunning() && !darkRunning() && (!darkLater.seen || (!darkLater.id && ses.id)))
     keepLater({ ...darkLater, seen: true, id: ses.id || "" });
   else if (darkLater && darkLater.seen && ses && ["done", "failed"].includes(ses.state)) {

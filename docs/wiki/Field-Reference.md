@@ -149,6 +149,8 @@ enforces them.
 | GO | Target card | GoTo: the mount slews to the object and then tracks it. Read the warning line first. Never point a telescope at the Sun. |  |
 | SYNC | Target card | SYNC tells the mount that what it points at right now is this object. It corrects the mount's idea of its position and does not move it. |  |
 | Star chart | Target card | The stars around the target from the star catalog on the card (to magnitude 11, at most 300), the camera field framed. Tap a star for its name, then Point here to pick it. |  |
+| RA | Target card | Right ascension: the sky's version of longitude, written hours:minutes:seconds. With Dec it names a spot on the sky. | shown |
+| Dec | Target card | Declination: the sky's latitude in degrees. +90 is the north celestial pole, 0 the celestial equator, -90 the south pole. | shown |
 | Alt | Target card | Altitude: the angle above the horizon in degrees. 0 is on the horizon, 90 straight up. | shown |
 | Az | Target card | Azimuth: the compass direction in degrees. 0 is north, 90 east, 180 south, 270 west. | shown |
 | Sun distance | Target card | The angle between the object and the Sun. The mount refuses targets too close to the Sun, which is dangerous for eyes and sensors. | shown |
@@ -181,7 +183,7 @@ enforces them.
 | Solve and sync here | Automatic alignment | Takes a picture, solves it and syncs the mount to where it really points. A plain solve needs no polar alignment. Nothing moves. |  |
 | Camera and focus settings | Camera and focus settings | Exposure, gain and search radius for the solves, range and step for the autofocus. Leave a field empty for Auto. |  |
 | Exposure (s) | Camera and focus settings | Exposure of the solve picture, in seconds. Empty: Auto (the Link raises it until enough stars show and lowers it when the picture clips). | 0.01 to 50, step 0.5 |
-| Gain (×1–×16) | Camera and focus settings | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | 1 to 16, step 1 |
+| Gain | Camera and focus settings | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | choice |
 | Search radius (°, 0.5–10) | Camera and focus settings | How far from the mount's position the solver looks, in degrees (default 5). Wider finds a mount that is far off but takes longer. | 0.5 to 10, step 0.5, default 5 |
 | Focus range (steps) | Camera and focus settings | How far the autofocus sweeps, in focuser steps. Empty: from the telescope's focal ratio. | 1 to 100000, step 1 |
 | Focus step | Camera and focus settings | The distance between two autofocus measurements, in steps. Empty: from the focal ratio (two critical focus zones). | 1 to 100000, step 1 |
@@ -197,7 +199,7 @@ enforces them.
 | --- | --- | --- | --- |
 | No camera | No camera | The camera on the Link did not start (ribbon cable, power or a fault). Everything that needs pictures waits for it; Retry starts it again. |  |
 | Optics | View | The eyepiece and Barlow in the light path now, or the finder. Plate solving, guiding and the FITS headers use its pixel scale; the finder also switches the Camera page and the guide calibration to the finder's. Switching asks first; not while a session, Centre on target or a solve runs. | choice |
-| Frame / Live | View | Frame: short RAW exposures one after another, stretched so faint targets show; what a session will catch. Tap the picture to zoom 1×, 2×, 4×. Live: the camera's video, for the Moon, planets, focusing and rough pointing. Guide view (finder): the guide camera's frames. The camera button keeps what is shown (Frame as FITS, Live as JPEG) in tonight's SHOTS folder; the cog opens the settings of the mode shown. |  |
+| Frame / Live | View | Frame: short RAW exposures one after another, stretched so faint targets show; what a session will catch. Tap the picture to zoom 1×, 2×, 4×. Live: the camera's video, for the Moon, planets, focusing and rough pointing. Guide view (finder): the guide camera's frames. The camera button takes a single shot: a session of one frame with the Imaging session card's choice (Frame preset, Auto or Advanced), stacked and saved like any session; the cog opens the settings of the mode shown. |  |
 | Framing | Framing | Bring the target into the frame and keep it there. Centre on target: takes a frame, plate-solves it, compares it with the GoTo target and moves the mount, up to 3 rounds until the target is within 1′ (needs the star catalog on the card; any STOP ends it). RA and DEC − / +: 5″ per tap, hold to repeat; RA + is east, DEC + is north. Keep centred (no session running): corrects every frame with short guide pulses and solves the frame every 5 minutes for slow drift; a nudge moves the spot it holds. It needs the eyepiece's guide calibration; during a session guiding takes over. |  |
 | Imaging session | Imaging session | Long RAW exposures saved to the SD card as FITS and stacked on the Link, one folder per session under OAFE/NIGHTS (by UTC night). 2556×1920 of the sensor's 2592×1944, 8-bit RAW (limits of this board). The target name comes from the last GoTo. Everything about the session (settings, optics, mount position, corrections, result) goes into session.txt in its folder. |  |
 | Frame preset | Imaging session | Exposure and gain from the Frame presets (the dark frames list, Settings › Camera), so a preset normally has its dark ready; "no dark yet" marks one without. Auto x1 / x2 / x4: you pick the gain; one probe frame at the start picks the exposure and keeps it for the whole session; its dark is offered after. Any other values: Advanced. | choice |
@@ -214,21 +216,21 @@ enforces them.
 | Auto exposure | Live video settings | Auto exposure: the camera picks the exposure time itself. Switch it off for a fixed exposure, as you need at night. | on/off |
 | Exposure | Live video settings | Exposure time of the live view when auto exposure is off. Longer shows fainter stars but updates more slowly. | from 0 |
 | Auto gain | Live video settings | Auto gain: the camera picks the sensor amplification itself. Switch it off for a fixed gain. | on/off |
-| Gain | Live video settings | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | from 0 |
+| Gain | Live video settings | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | choice |
 | Flip vertical | Live video settings | Turns the picture upside down. Use it when the camera sits the other way up. | on/off |
 | Mirror | Live video settings | Mirrors the picture left to right. A diagonal or mirror in the light path reverses the view. | on/off |
 | Histogram | Frame settings | How many pixels have each brightness, dark on the left, bright on the right. Most of a night picture is sky: one big hump near the left. The left line (black point) sits at the sky; everything darker turns black. The right line (white point): everything brighter turns white. Faint nebulae live just right of the hump; the stretch pulls them up. |  |
 | Automatic stretch | Frame settings | On: the Link places the black and white points for each frame. Off: the Stretch slider brightens the picture on the phone (the white point moves left); saved images are not changed. | on/off |
 | Exposure (s, 0.01–50) | Custom session | Exposure time of each frame, 0.01 to 50 s. Longer shows fainter stars, but stars trail if tracking or the polar alignment is poor. | 0.01 to 50, step 0.01, default 2 |
 | Frames (1–999) | Custom session | How many frames to take. They are stacked at the end: more frames mean less noise. | 1 to 999, step 1, default 10 |
-| Gain (×1–×16) | Custom session | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | 1 to 16, step 1, default 1 |
+| Gain | Custom session | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | choice |
 | Target name (letters, digits, -) | Custom session | A name for the session; it names its folder on the SD card. Letters, digits and dashes only. | up to 16 characters |
 
 ### Images
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| Nights | Nights | Sessions (frames, stack, session.txt), single shots and dark runs, by night: /OAFE/NIGHTS/<evening's UTC date>/. A few nights load at a time; a picture loads only when you tap it, so the Link's connection and memory stay free. |  |
+| Nights | Nights | Sessions (frames, stack, session.txt; a single shot is a session of one frame) and dark runs, by night: /OAFE/NIGHTS/<evening's UTC date>/. A few nights load at a time; a picture loads only when you tap it, so the Link's connection and memory stay free. |  |
 | Master darks | Master darks | One master dark per exposure and gain, shared by every night: /OAFE/DARKS/<exp>s_x<gain>.fits. |  |
 
 ### Settings > Setup
@@ -276,7 +278,7 @@ enforces them.
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
 | Frame presets | Frame presets | The exposure and gain pairs used everywhere: the Imaging session's Frame preset list and Create dark frames work through this one list, so every preset can have its master dark. A dark frame (lens cap on) removes hot pixels and sensor glow; it must match the exposure and gain exactly. |  |
-| Exposure x gain (s x gain) | Frame presets | The exposure and gain pairs Create dark frames makes, written seconds x gain and separated by commas, for example 10x1, 10x4, 30x1. Up to 24 pairs, 0.01 to 50 s, gain 1 to 16. Leave it empty to get the defaults back. | e.g. 10x1, 10x4, 20x1 |
+| Exposure x gain (s x gain) | Frame presets | The exposure and gain pairs Create dark frames makes, written seconds x gain and separated by commas, for example 10x1, 10x4, 30x1. Up to 24 pairs, 0.01 to 50 s, gain 1 to 8. Leave it empty to get the defaults back. | e.g. 10x1, 10x4, 20x1 |
 | Frames per master dark | Frame presets | How many frames each dark session takes (1 to 99, default 20). More frames mean less noise in the master dark. | 1 to 99, step 1 |
 | Create dark frames | Frame presets | Makes the master dark of every Frame preset that has none, one after another, with the lens cap on. Each is a dark run of its frames; Cancel keeps the ones finished so far. It runs on the Link, so the phone may lock meanwhile; the Camera page shows its progress. |  |
 | Guiding | Guiding | One calibration per camera position. A position is calibrated only while the camera sits there (picked in Optics), on a star field with tracking on; it takes about 2 minutes. The settings below are the guider's fine tuning; the defaults are a good start. |  |
@@ -285,7 +287,7 @@ enforces them.
 | Guide automatically | Guiding | On: guiding runs by itself, with no Start button. Eyepiece: during every imaging session. Finder: whenever the mount tracks. It pauses during every move and resumes once the mount has settled (settle time in Settings › Camera). After STOP it waits until tracking starts again. Off: no guiding. | on/off |
 | Centre after every GoTo | Guiding | After every GoTo (from this page, the LCD or Stellarium) with the camera behind an eyepiece, the Link plate-solves a frame and moves until the target is within 1′. Needs the star catalog on the card. | on/off |
 | Guide exposure (s, 0.1–10) | Guiding | Exposure of the guide pictures and of the calibration, 0.1 to 10 s. A star must be clearly visible in it. | 0.1 to 10, step 0.1 |
-| Guide gain (×1–×16) | Guiding | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | 1 to 16, step 1 |
+| Guide gain | Guiding | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | choice |
 | RA aggressiveness (0–1) | Guiding | How much of the measured error is corrected each time, 0 to 1. Lower is gentler and slower; 1 corrects it all at once and can overshoot. | 0 to 1, step 0.05 |
 | DEC aggressiveness (0–1) | Guiding | How much of the measured error is corrected each time, 0 to 1. Lower is gentler and slower; 1 corrects it all at once and can overshoot. | 0 to 1, step 0.05 |
 | Min move (px) | Guiding | Offsets smaller than this, in pixels, are ignored so the mount does not chase noise. | 0 to 10, step 0.1 |

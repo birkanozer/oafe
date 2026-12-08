@@ -62,7 +62,7 @@ struct Mount
 void publishMount(const Mount &m);  // loop task, at each of those replies
 Mount readMount();                  // any task
 
-// The site longitude from the Drive's :Gg# (core/Nights Site), for the night a session or shot is filed under.
+// The site longitude from the Drive's :Gg# (core/Nights Site), for the night a session is filed under.
 void publishSite(const nights::Site &s);  // loop task, at each :Gg# answer
 nights::Site readSite();                  // any task
 }  // namespace bridge::netview

@@ -422,7 +422,6 @@ bool begin()
            add("/api/catalog", HTTP_GET, catalog::getCatalog) && add("/api/catalog", HTTP_POST, catalog::postCatalog) &&
            add("/api/catalog/upload", HTTP_POST, catalog::postUpload) &&
            add("/api/cam", HTTP_GET, cam::getCam) && add("/api/cam", HTTP_POST, cam::postCam) &&
-           add("/api/cam/capture", HTTP_POST, cam::postCapture) &&
            add("/api/cam/session", HTTP_GET, session::getSession) &&
            add("/api/cam/session", HTTP_POST, session::postSession) &&
            add("/api/cam/darks", HTTP_GET, darks::getDarks) && add("/api/cam/darks", HTTP_POST, darks::postDarks) &&

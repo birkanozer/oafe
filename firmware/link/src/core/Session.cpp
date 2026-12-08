@@ -38,9 +38,10 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
         return SessionPost::BadRequest;
     if (hasPreset || hasAuto)
     {
-        // Shots 10 or 20 and the gain named; Auto's gain is x1/x2/x4 and its exposure the Link's; neither is a dark.
+        // Shots 10 or 20, or 1 (a single shot: the camera button), and the gain named; Auto's gain is x1/x2/x4 and its
+        // exposure the Link's; neither is a dark.
         const bool gainOk = hasAuto ? gain == 1 || gain == 2 || gain == 4 : gain >= 1;
-        if (hasDark || !hasGain || !gainOk || (count != 10 && count != 20) || (hasAuto && hasExp))
+        if (hasDark || !hasGain || !gainOk || (count != 1 && count != 10 && count != 20) || (hasAuto && hasExp))
             return SessionPost::BadRequest;
     }
     if (hasStack || (!hasExp && !hasAuto) || (hasExp && (exp < kSessionExpMin || exp > kSessionExpMax)) ||
@@ -218,7 +219,7 @@ uint32_t sessionSeqOf(const char *name)
 {
     nights::Leaf l;
     const bool run = nights::parseLeaf(name, l);  // a run folder, either form: S nnnn at the end (new) or the start (old)
-    const char *s  = run ? l.head : name;         // else a shot's or another old name: the start
+    const char *s  = run ? l.head : name;         // else an older name: the start
     if (s == nullptr || (s[0] != 'S' && s[0] != 's'))
         return 0;
     uint32_t v = 0;
@@ -332,7 +333,7 @@ bool sessionFitsCard(int count, uint64_t frameBytes, uint64_t stackBytes, uint32
 bool darkName(double exposure, int gain, char *out, size_t cap)
 {
     char exp[16];
-    if (!sessionExpText(exposure, exp, sizeof(exp)) || gain < 1 || gain > kSessionGainMax)
+    if (!sessionExpText(exposure, exp, sizeof(exp)) || gain < 1)
         return false;
     const int n = std::snprintf(out, cap, "%ss_x%d.fits", exp, gain);
     return n > 0 && static_cast<size_t>(n) < cap;

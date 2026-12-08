@@ -120,7 +120,7 @@ bool entries(Fs &fs, const std::string &root, const std::string &rel, std::vecto
 }
 
 // A night's folder: STACKED (<run>.jpg), RAWS and DARKRUNS (run folders, core/Nights parseLeaf; their files are not
-// looked into), SHOTS (*.jpg, *.fits, shots.txt).
+// looked into). Anything else (a SHOTS folder of older Links included: single shots are sessions now) is a stranger.
 void scanNight(Fs &fs, const std::string &root, const std::string &rel, Report &r)
 {
     std::vector<Entry> groups;
@@ -132,7 +132,7 @@ void scanNight(Fs &fs, const std::string &root, const std::string &rel, Report &
             return;
         const std::string grel = rel + "/" + g.name;
         const bool stacked = same(g.name, "STACKED"), runs = same(g.name, "RAWS") || same(g.name, "DARKRUNS");
-        if (!g.dir || !(stacked || runs || same(g.name, "SHOTS")))
+        if (!g.dir || !(stacked || runs))
         {
             stranger(r, grel);
             continue;
@@ -147,9 +147,7 @@ void scanNight(Fs &fs, const std::string &root, const std::string &rel, Report &
             nights::Leaf l;
             const std::string base = endsWith(e.name, ".jpg") ? e.name.substr(0, e.name.size() - 4) : "";
             const bool ours = stacked ? !e.dir && !base.empty() && nights::parseLeaf(base.c_str(), l)
-                              : runs  ? e.dir && nights::parseLeaf(e.name.c_str(), l)
-                                      : !e.dir && (endsWith(e.name, ".jpg") || endsWith(e.name, ".fits") ||
-                                                  same(e.name, "shots.txt") || isTempName(e.name.c_str()));
+                                      : e.dir && nights::parseLeaf(e.name.c_str(), l);
             if (!ours)
                 stranger(r, grel + "/" + e.name);
         }

@@ -76,7 +76,7 @@ Round requested by the user on 2026-12-07, after the link-perf bench. Branch `fe
 | Old SHOTS | renamed into STACKED, exposure/gain from `shots.txt` or `NA` |
 | Dark run folder | `OAFE/DARKS/RUNS/DARK_<exp>_x<gain>_n<count>_<ts>` (frames inside unchanged) |
 | File sends | 4 KB send slices from larger card reads, read overlapped with send; then try a custom lwIP config |
-| Bench network | `bench-wifi` (mobile hotspot): the Link and the PC both join it; the access point counts as the same radio |
+| Bench network | the bench 4G modem: the Link and the PC both join it; the access point counts as the same radio |
 | Auto in the name | `auto<exp>`, e.g. `auto50s` |
 | Local noon from | the site's longitude (solar noon, no daylight-saving jumps), fallback noon UTC |
 | Switch time | 2 h before local solar noon (10:00 solar), one constant `kNightSwitchBeforeNoonH` in BridgeConfig |

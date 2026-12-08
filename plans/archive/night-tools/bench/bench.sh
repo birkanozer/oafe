@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Bench measurements against the Link over home WiFi. Usage: bench.sh <label>. Appends to bench.log.
 S=$(cd "$(dirname "$0")" && pwd)
-PY=/d/Dev/Projeler/oafe/.venv/Scripts/python.exe
-CON="$PY /d/Dev/Projeler/oafe/tools/oafe_console.py"
-H=${H:-oafe.local}
+[ -f "$S/local.env" ] && . "$S/local.env"  # git-ignored: OAFE_REPO, OAFE_PY, OAFE_HOME_SSID (see local.env.example)
+R=${OAFE_REPO:-$(git -C "$S" rev-parse --show-toplevel)}
+PY=${OAFE_PY:-$R/.venv/Scripts/python.exe}
+CON="$PY $R/tools/oafe_console.py"
+H=${H:-${OAFE_LINK_HOST:-oafe.local}}
 L=$S/bench.log
 exec >> $L 2>&1
 echo "===== $1 $(date +%H:%M:%S)"

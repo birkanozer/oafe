@@ -4,7 +4,7 @@
 // guide settings, the settle time, Guide automatically and Centre after every GoTo). Read while the tab is open.
 import { t, errText, getLang } from "./text.js";
 import { link, send } from "./lx.js";
-import { $, S, on, emit, el, getJson, postJson } from "./ui.js";
+import { $, S, on, emit, el, getJson, postJson, gainOpt } from "./ui.js";
 import { darkCheck, makeDarks } from "./ses.js";
 import { utcNow } from "./cam.js";
 
@@ -110,7 +110,7 @@ function renderGuide() {
   if (document.activeElement !== $("gdAutoS")) $("gdAutoS").checked = !!s.auto;
   if (document.activeElement !== $("gdCentreGoto")) $("gdCentreGoto").checked = !!s.centreGoto;
   val("gdExp", s.exp);
-  val("gdGain", s.gain);
+  val("gdGain", gainOpt(s.gain));
   val("gdAggrRa", s.aggrRa);
   val("gdAggrDec", s.aggrDec);
   val("gdMinPx", s.minPx);

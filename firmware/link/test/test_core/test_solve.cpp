@@ -770,7 +770,7 @@ TEST(SolveApi, Bodies)
     EXPECT_EQ(vpost(R"({"exp":1,"ra":83.8})", q), SolvePost::BadRequest);
     EXPECT_EQ(vpost(R"({"exp":1,"radius":20})", q), SolvePost::BadRequest);
     EXPECT_EQ(vpost(R"({"exp":0})", q), SolvePost::BadRequest);
-    EXPECT_EQ(vpost(R"({"exp":1,"gain":17})", q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"exp":1,"gain":9})", q), SolvePost::BadRequest);
     EXPECT_EQ(vpost(R"({"exp":1,"time":"bad"})", q), SolvePost::BadRequest);
     ASSERT_EQ(vpost(R"({"gain":2})", q), SolvePost::Start);  // no exp: Auto exposure, the typed gain
     EXPECT_EQ(q.exp, 0);
@@ -884,9 +884,8 @@ TEST(AutoExposureTest, RaisesOnFewStarsLowersOnClippingAndStops)
     EXPECT_EQ(autoExposureNext(e, 2, 0), AutoExpStep::Again);
     EXPECT_DOUBLE_EQ(e.exp, 5);
     EXPECT_EQ(e.gain, 8);
-    EXPECT_EQ(autoExposureNext(e, 2, 0), AutoExpStep::Again);
-    EXPECT_EQ(e.gain, 16);
-    EXPECT_EQ(autoExposureNext(e, 2, 0), AutoExpStep::Use);  // the gain at 16 and the exposure typed
+    EXPECT_EQ(autoExposureNext(e, 2, 0), AutoExpStep::Use);  // the gain at the sensor's x8 and the exposure typed
+    EXPECT_EQ(e.gain, 8);
     AutoExposure f{5, 4, false, false};
     EXPECT_EQ(autoExposureNext(f, 0, 50), AutoExpStep::Use);
 }

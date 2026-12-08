@@ -67,7 +67,6 @@ uint32_t jpgId[2]    = {0, 0};
 int front            = -1;  // the buffer GET sends (-1: none yet)
 int reading          = -1;  // the buffer a GET sends right now
 bool tooBig          = false;  // the latest frame's JPEG did not fit (the preview shown is older)
-bool saveWanted      = false;
 FrameMark mark{};
 uint32_t nudgeMs     = 0;
 // The preview's sender: GET ?img=1 hands its request over (httpd_req_async_handler_begin, as net/Files does) so the
@@ -195,11 +194,7 @@ void close(const char *error)
     state = wasAsked && error ? FrameLoopState::Failed : FrameLoopState::Off;
     if (wasAsked)
         err = error;
-    const bool owe = saveWanted;
-    saveWanted     = false;
     portEXIT_CRITICAL(&lock);
-    if (owe)
-        sd::abortCapture();  // a Save image that never got its frame
     for (int i = 0; i < 750; ++i)  // a preview being sent finishes first (httpd's 1 s timeout per send call)
     {
         portENTER_CRITICAL(&lock);
@@ -287,15 +282,6 @@ void preview(const uint16_t *bin)
     portEXIT_CRITICAL(&lock);
 }
 
-bool takeSave()
-{
-    portENTER_CRITICAL(&lock);
-    const bool s = saveWanted;
-    saveWanted   = false;
-    portEXIT_CRITICAL(&lock);
-    return s;
-}
-
 // ---- Any task ----
 
 bool running()
@@ -332,7 +318,7 @@ void onXu(const char *p, size_t n, uint32_t iv)
     in.finder  = optics::finder();
     in.camera  = cam::ready() || session::frameLoop();
     in.session = session::imaging();
-    in.busy    = solve::busy() || autofocus::running() || sd::captureActive() || darks::running() || guide::calibrating() ||
+    in.busy    = solve::busy() || autofocus::running() || darks::running() || guide::calibrating() ||
               catalog::uploading() || sd::formatting();
     const char *why = autoCentreSkip(in);
     if (!why)
@@ -458,9 +444,6 @@ esp_err_t getFrame(httpd_req_t *req)
     s.keepState = keepNow(s.keepWhy);
     solve::centreStatus(s.centre, s.centreRun);
     s.nudgeError = solve::stepError();
-    static char file[kShotPathMax];  // httpd task only
-    s.shotState = captureStateName(sd::captureStatus(file, sizeof(file)));
-    s.shotFile  = file;
     char body[1100];
     return http::sendBody(req, frameStatusJson(s, body, sizeof(body)) ? "200 OK" : nullptr, body);
 }
@@ -548,33 +531,6 @@ esp_err_t postFrame(httpd_req_t *req)
             keepOn = r.keep;
             portEXIT_CRITICAL(&lock);
             return http::sendJson(req, "200 OK", "{\"ok\":true}");
-        case FrameOp::Save:
-        {
-            portENTER_CRITICAL(&lock);
-            const bool live = asked && state == FrameLoopState::Running;
-            portEXIT_CRITICAL(&lock);
-            if (!live)
-                return refuse("409 Conflict", "noloop");
-            char file[kShotPathMax];
-            switch (sd::reserveCapture(file, sizeof(file), nights::phoneUtc(r.time), "fits", r.target))
-            {
-                case CaptureVerdict::Busy: return refuse("409 Conflict", "busy");
-                case CaptureVerdict::NoCard: return refuse("503 Service Unavailable", sd::cardError());
-                case CaptureVerdict::Full: return refuse("409 Conflict", "full");
-                case CaptureVerdict::Start: break;
-            }
-            portENTER_CRITICAL(&lock);
-            const bool still = asked && state == FrameLoopState::Running;
-            saveWanted       = still;
-            portEXIT_CRITICAL(&lock);
-            if (!still)  // ended meanwhile: the reservation goes
-            {
-                sd::abortCapture();
-                return refuse("409 Conflict", "noloop");
-            }
-            std::snprintf(reply, sizeof(reply), "{\"ok\":true,\"file\":\"%s\"}", file);
-            return http::sendJson(req, "202 Accepted", reply);
-        }
         case FrameOp::Nudge:
         {
             const uint32_t now = millis();
