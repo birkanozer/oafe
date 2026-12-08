@@ -112,7 +112,7 @@ constexpr float kGuideMaxOverlap   = 0.25f;   // a frame counts while guiding wh
 constexpr uint32_t kGuideSettleMs  = 300;     // added to every pulse's end before frames count (Robin loop, gear)
 constexpr uint8_t kGuideHistory    = 60;      // graph points kept (GET /api/guide), also the RMS window
 constexpr double kGuideLoopExp     = 2.0;     // standalone loop exposure (s) and gain when the POST names none
-constexpr int kGuideLoopGain       = 16;
+constexpr int kGuideLoopGain       = 8;
 constexpr double kGuideExpMin      = 0.1;     // standalone loop exposure range, s
 constexpr double kGuideExpMax      = 10;
 // Automatic guiding (core/Guide GuideAuto): after a move it resumes once the mount tracks and this long has passed

@@ -67,7 +67,7 @@ TEST(SessionTest, RefusesBadStarts)
     bool stack = false;
     for (const char *b : {R"({})", R"({"exp":1})", R"({"count":3})", R"({"exp":0.001,"count":3})",
                           R"({"exp":51,"count":3})", R"({"exp":1,"count":0})", R"({"exp":1,"count":1000})",
-                          R"({"exp":1,"count":3,"gain":17})", R"({"exp":1,"count":3,"gain":-1})",
+                          R"({"exp":1,"count":3,"gain":9})", R"({"exp":1,"count":3,"gain":-1})",
                           R"({"exp":1,"count":3,"target":"M 42"})", R"({"exp":1,"count":3,"target":"M42/../x"})",
                           R"({"exp":1,"count":3,"target":"ABCDEFGHIJKLMNOPQ"})",
                           R"({"exp":1,"count":3,"time":"2026-11-29T21:03"})", R"({"exp":1,"count":3,"stack":false})",
@@ -483,8 +483,9 @@ TEST(SessionTest, DarkNameFollowsTheRealExposure)
     EXPECT_STREQ(n, "5s_x1.fits");
     ASSERT_TRUE(darkName(sessionTiming(20).exposure, 4, n, sizeof(n)));
     EXPECT_STREQ(n, "20s_x4.fits");
-    ASSERT_TRUE(darkName(sessionTiming(50).exposure, 16, n, sizeof(n)));
-    EXPECT_STREQ(n, "50s_x16.fits");
+    ASSERT_TRUE(darkName(sessionTiming(50).exposure, 8, n, sizeof(n)));
+    EXPECT_STREQ(n, "50s_x8.fits");
+    EXPECT_FALSE(darkName(sessionTiming(50).exposure, 9, n, sizeof(n)));  // the sensor's gain stops at x8
     ASSERT_TRUE(darkName(sessionTiming(0.5).exposure, 2, n, sizeof(n)));
     EXPECT_STREQ(n, "0.5s_x2.fits");
     EXPECT_FALSE(darkName(5, 0, n, sizeof(n)));
@@ -910,7 +911,9 @@ TEST(SessionModeTest, PresetAutoAndCustomBodies)
     EXPECT_EQ(s.count, 20);
     EXPECT_STREQ(s.target, "M31");
     // Today's page sends the typed request: custom.
-    ASSERT_EQ(post(R"({"exp":0.5,"count":999,"gain":16})", s, stack), SessionPost::Start);
+    ASSERT_EQ(post(R"({"exp":0.5,"count":999,"gain":8})", s, stack), SessionPost::Start);
+    EXPECT_EQ(post(R"({"exp":0.5,"count":999,"gain":16})", s, stack), SessionPost::BadRequest);  // an old page's x16: refused
+    EXPECT_EQ(post(R"({"exp":0.5,"count":999,"gain":9})", s, stack), SessionPost::BadRequest);
     EXPECT_EQ(s.mode, SessionMode::Custom);
     EXPECT_STREQ(sessionModeName(SessionMode::Custom), "custom");
     EXPECT_STREQ(sessionModeName(SessionMode::Preset), "preset");
@@ -972,7 +975,7 @@ TEST(SessionModeTest, RefusesMalformedAndMixedModes)
              R"({"preset":true,"exp":20,"gain":1,"count":12})",
              R"({"preset":true,"exp":20,"gain":1})",
              R"({"preset":true,"exp":51,"gain":1,"count":10})",
-             R"({"preset":true,"exp":20,"gain":17,"count":10})",
+             R"({"preset":true,"exp":20,"gain":9,"count":10})",
              R"({"preset":true,"exp":20,"gain":1,"count":10,"dark":true})",
              R"({"stop":true,"auto":true})", R"({"stop":true,"preset":true})"})
         EXPECT_EQ(post(b, s, stack), SessionPost::BadRequest) << b;
@@ -1109,6 +1112,6 @@ TEST(SessionModeTest, StatusLongestBodyFits)
     s.adviceGain = kSessionGainMax;
     char out[768];
     ASSERT_TRUE(sessionStatusJson(s, out, sizeof(out)));
-    EXPECT_NE(std::strstr(out, R"("darkAdvice":{"exp":12.345,"gain":16}})"), nullptr) << out;
+    EXPECT_NE(std::strstr(out, R"("darkAdvice":{"exp":12.345,"gain":8}})"), nullptr) << out;
     EXPECT_LT(std::strlen(out), 700u) << std::strlen(out);  // room left for a longer error token
 }

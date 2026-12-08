@@ -419,7 +419,7 @@ TEST(FrameTest, PostValidation)
     EXPECT_EQ(post("{\"start\":true,\"exp\":0.01}").op, FrameOp::Bad);
     EXPECT_EQ(post("{\"start\":true,\"exp\":11}").op, FrameOp::Bad);
     EXPECT_EQ(post("{\"start\":true,\"gain\":0}").op, FrameOp::Bad);
-    EXPECT_EQ(post("{\"start\":true,\"gain\":17}").op, FrameOp::Bad);
+    EXPECT_EQ(post("{\"start\":true,\"gain\":9}").op, FrameOp::Bad);
     EXPECT_EQ(post("{\"start\":false}").op, FrameOp::Bad);
     EXPECT_EQ(post("{\"stop\":true}").op, FrameOp::Stop);
     EXPECT_EQ(post("{\"stop\":true,\"keep\":true}").op, FrameOp::Bad);  // one op

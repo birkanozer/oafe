@@ -714,6 +714,8 @@ GuideLoad guideStoreLoad(const void *blob, size_t len, double scaleNow, GuideSto
     if (magic == kGuideStoreV2 && len == sizeof(GuideStore))
     {
         std::memcpy(&out, blob, sizeof(out));
+        if (out.prefs.loopGain > kSessionGainMax)  // stored before the sensor's x8 cap (bench 2026-12-08): the cap, not a reset
+            out.prefs.loopGain = kSessionGainMax;
         if (!guidePrefsValid(out.prefs))
             out.prefs = GuidePrefs{};
         return GuideLoad::Current;

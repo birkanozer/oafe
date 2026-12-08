@@ -12,7 +12,7 @@
 //   a Host that does not name the bridge on that port, 404 for another path, 400 for another method.
 // - GET /api/cam -> core/CamApi.hpp camStatusJson.
 // - POST /api/cam, a flat JSON object: {"framesize":"SVGA","quality":10,"aec":false,"exposure":800,"agc":false,
-//   "gain":10,"vflip":true,"hmirror":false} (any subset) or {"init":true} (retry a failed init; no-op when ready).
+//   "gain":8,"vflip":true,"hmirror":false} (any subset) or {"init":true} (retry a failed init; no-op when ready).
 //   202 {"ok":true}: applied by the camera task within about a frame, read back with GET. 400 invalid, 403 origin,
 //   503 {"error":"nocam"} for a setting while the camera is not ready, 409 {"error":"session"} while a session job holds
 //   the camera, 409 {"error":"guiding"} while it is the finder's automatic guide loop: that request claims the camera

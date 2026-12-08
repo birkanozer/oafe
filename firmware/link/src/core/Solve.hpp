@@ -344,7 +344,7 @@ PolarLoopStep polarLoopNext(PolarLoop &s, PolarError e, double targetArcmin, int
 // One frame's verdict: Again with the next exposure/gain to try, or Use (this frame is the one to solve). Clipped (more
 // than kAutoExpSatPct % of the pixels): the exposure halves (not under kAutoExpMin), else the gain; the exposure never goes
 // back above half of one that clipped. Too few stars (under kAutoExpStars): the exposure doubles (up to kAutoExpMax, or
-// that ceiling), else the gain (up to 16). Only the auto ones change; Use once neither can, or after kAutoExpTries frames.
+// that ceiling), else the gain (up to kSessionGainMax). Only the auto ones change; Use once neither can, or after kAutoExpTries frames.
 struct AutoExposure
 {
     double exp;
@@ -383,7 +383,7 @@ enum class SolvePost
 struct SolveRequest
 {
     double exp;        // s; 0 = Auto (no "exp": core autoExposureNext)
-    int gain;          // 1..16; 0 = Auto (no "gain", or 0)
+    int gain;          // 1..kSessionGainMax; 0 = Auto (no "gain", or 0)
     double radius;     // deg
     bool hasHint;      // ra/dec given (JNow, deg): used instead of the mount's position
     double ra;

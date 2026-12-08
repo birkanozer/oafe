@@ -369,7 +369,7 @@ bool begin()
     {
         char text[kDarkPairsTextMax] = "";
         DarkPlan stored              = p;
-        if (prefs.getString(kPairsKey, text, sizeof(text)) > 0 && darkPairsParse(text, stored))
+        if (prefs.getString(kPairsKey, text, sizeof(text)) > 0 && darkPairsParse(text, stored, true))
             p = stored;
         const int f = prefs.getUChar(kFramesKey, 0);
         if (f >= 1 && f <= kDarkFramesMax)

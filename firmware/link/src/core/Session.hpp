@@ -12,7 +12,7 @@ namespace bridge
 constexpr double kSessionExpMin    = 0.01;  // s
 constexpr double kSessionExpMax    = 50;    // s: 65500 lines at the longest line (HTS 8191, 819 us)
 constexpr int kSessionCountMax     = 999;
-constexpr int kSessionGainMax      = 16;    // x16: read noise about 2.3 ADU there (bench); higher only amplifies it
+constexpr int kSessionGainMax      = 8;     // the OV5640's analog gain stops at x8 (bench 2026-12-08: register 0x100, x16, gives the x8 image)
 constexpr size_t kSessionTargetMax = 16;    // [A-Za-z0-9-]
 constexpr uint32_t kSessionSeqMax  = 9999;  // S0001..S9999 when the phone sent no time
 
@@ -31,7 +31,7 @@ struct SessionStart
 {
     double exp;          // s, kSessionExpMin..kSessionExpMax; Auto: 0 until sessionAutoLock
     int count;           // 1..kSessionCountMax
-    int gain;            // x1..x16 (0 is taken as 1)
+    int gain;            // x1..kSessionGainMax (0 is taken as 1)
     char target[17];     // "" = none
     char time[17];       // phone UTC "YYYYMMDDTHHMMSSZ", "" = none
     bool dark;           // a dark session (cap on): its stack is the master dark for this exposure and gain

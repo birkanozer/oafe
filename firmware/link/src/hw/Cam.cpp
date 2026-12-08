@@ -16,6 +16,7 @@
 
 #include "BridgeConfig.hpp"
 #include "core/CamApi.hpp"
+#include "core/Session.hpp"
 #include "core/Solve.hpp"
 #include "hw/Autofocus.hpp"
 #include "hw/Darks.hpp"
@@ -101,7 +102,7 @@ void setState(CamState s, const char *error)
 }
 
 // The driver's own ceilings (esp32-camera sensors/*.c): OV5640 and OV3660 clamp exposure to the frame length in lines
-// (VTS, register 0x380E, changes with the frame size) and gain to 0..64; OV2640 clamps exposure to 0..1200 lines and
+// (VTS, register 0x380E, changes with the frame size) and gain to 0..64 (the OV5640 stops at x8, so the page gets kSessionGainMax); OV2640 clamps exposure to 0..1200 lines and
 // gain to 0..30, as sensor.h states for the rest.
 int exposureMaxOf(sensor_t *s)
 {
@@ -115,7 +116,7 @@ int exposureMaxOf(sensor_t *s)
 
 int gainMaxOf(const sensor_t *s)
 {
-    return s->id.PID == OV5640_PID || s->id.PID == OV3660_PID ? 64 : 30;
+    return s->id.PID == OV5640_PID || s->id.PID == OV3660_PID ? kSessionGainMax : 30;
 }
 
 void publishSensor()

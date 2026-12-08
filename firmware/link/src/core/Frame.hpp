@@ -205,7 +205,7 @@ struct FrameRequest
     bool lease   = false;
     TargetMark mark = TargetMark::None;
 };
-// One op per body; exp kFrameExpMin..kFrameExpMax, gain 1..16, ra 0..360 with dec -90..90 (both or none), a time the
+// One op per body; exp kFrameExpMin..kFrameExpMax, gain 1..kSessionGainMax (8), ra 0..360 with dec -90..90 (both or none), a time the
 // phone's UTC form. Anything else: Bad.
 FrameRequest parseFramePost(const char *body, size_t n);
 

@@ -7,6 +7,7 @@
 #include "BridgeConfig.hpp"
 #include "core/JsonLite.hpp"
 #include "core/Nights.hpp"
+#include "core/Session.hpp"
 
 namespace bridge
 {
@@ -354,7 +355,7 @@ FrameRequest parseFramePost(const char *body, size_t n)
     if (hStart)
     {
         if (!start || hTime || hRa || hLease || (hExp && (exp < cfg::kFrameExpMin || exp > cfg::kFrameExpMax)) ||
-            (hGain && (gain < 1 || gain > 16)))
+            (hGain && (gain < 1 || gain > kSessionGainMax)))
             return bad;
         r.op      = FrameOp::Start;
         r.hasExp  = hExp;
