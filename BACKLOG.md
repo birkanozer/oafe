@@ -98,9 +98,20 @@ file. Slices and their order: `docs/architecture.md` §8.
   dots), and the background sits darker than it needs to. Also: a sigma-clipped mean (frames 11-12 of that session were
   brighter), dithering between frames, and the FITS rows (GIMP shows a TOP-DOWN FITS upside down; Siril and ASTAP read
   `ROWORDER`).
+  - Dark method chosen (2026-12-08, `dark_sub_proto.py` on all 22 sessions with the 16 masters): **scaled +
+    cosmetic** (master scaled by k fitted on the hot pixels' excess, median k 0.84 because the masters ran warmer, then
+    the master's hot-pixel map repaired) wins in every session: background noise 4.6x lower than no dark, hot+cold
+    33k -> 7k, star flux kept; plain subtraction leaves 15-22k holes. Apply it before the star search too (Bugs).
+  - ISP RAW (`0x501F=03`, 5000=06, AWB/scaler off in 5001) removes 97.5 % of the hot pixels in the sensor (18 649 ->
+    461 at 9 s x4), same level, noise and star flux (0.99x): make it the session RAW mode (bench a dark series first).
 - **Camera: binning, then a better sensor (user 2026-12-07, test order agreed).** Planning and tests only so far;
   research notes from the image-quality session. Order (the sensor alternatives: Plans, "Camera Link 2"):
-  1. OV5640 hardware 2x2 binning (bench spike, a bench-only build flag, never in a release). Per the datasheet the
+  1. **Benched 2026-12-08** (lab build `spike/camera-lab`, report `Desktop\OAFE-test-2026-12-07\camera-report.md`):
+     full-field 2x2 binning at 1280x960 works with a small esp32-camera patch (frame size override, short frames kept)
+     and **averages**: per-pixel SNR at 9 s x4 full 7.6, software 2x2 15.1, hardware 2x2 14.7. Same quality as
+     software binning, 4x less RAW buffer / FITS / save time. 2x2 skipping: black 121, ~2.5x digital gain, no use.
+     Gain stops at x8 (x16 = x8). Ship binning only as a memory/speed option. Original plan:
+     OV5640 hardware 2x2 binning (bench spike, a bench-only build flag, never in a release). Per the datasheet the
      sensor bins 2x2, 1x2 or 2x1 only (no 3x3: a 3x mode would only skip), and averages the four voltages before the ADC,
      so a binned pixel reads the same level as one pixel: no read-noise gain over software binning (the product brief's
      "doubles the sensitivity" contradicts it; the bench decides). Exposure stays capped at ~53 s (65535 lines x HTS
