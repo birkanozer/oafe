@@ -333,7 +333,7 @@ bool sessionFitsCard(int count, uint64_t frameBytes, uint64_t stackBytes, uint32
 bool darkName(double exposure, int gain, char *out, size_t cap)
 {
     char exp[16];
-    if (!sessionExpText(exposure, exp, sizeof(exp)) || gain < 1 || gain > kSessionGainMax)
+    if (!sessionExpText(exposure, exp, sizeof(exp)) || gain < 1)
         return false;
     const int n = std::snprintf(out, cap, "%ss_x%d.fits", exp, gain);
     return n > 0 && static_cast<size_t>(n) < cap;

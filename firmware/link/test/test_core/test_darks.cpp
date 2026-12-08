@@ -44,10 +44,21 @@ TEST(DarksTest, ParseAcceptsSeparatorsAndCase)
     DarkPlan p;
     ASSERT_TRUE(parse("10x1, 20X4;0.5x2\n30 x 8", p));
     EXPECT_EQ(text(p), "10x1,20x4,0.5x2,30x8");
-    ASSERT_TRUE(parse("2.25x16", p));
+    ASSERT_TRUE(parse("2.25x8", p));
     EXPECT_EQ(p.n, 1);
     EXPECT_DOUBLE_EQ(p.pair[0].exp, 2.25);
-    EXPECT_EQ(p.pair[0].gain, 16);
+    EXPECT_EQ(p.pair[0].gain, 8);
+    EXPECT_FALSE(parse("10x16", p));  // the sensor's gain stops at x8
+    EXPECT_FALSE(parse("10x9", p));
+}
+
+TEST(DarksTest, StoredPairsAboveTheCapAreDropped)
+{
+    DarkPlan p;
+    ASSERT_TRUE(darkPairsParse("10x1,10x16,20x8,30x12", p, true));
+    EXPECT_EQ(text(p), "10x1,20x8");
+    EXPECT_FALSE(darkPairsParse("10x16,20x32", p, true));  // none left: the caller keeps its list
+    EXPECT_FALSE(darkPairsParse("10x1,20x", p, true));      // malformed stays malformed
 }
 
 TEST(DarksTest, ParseBlankRestoresDefaults)
@@ -222,7 +233,7 @@ TEST(DarksTest, PostRefusals)
     DarksReq r{};
     for (const char *bad : {"{}", "[]", "x", R"({"start":false})", R"({"stop":false})", R"({"start":true,"stop":true})",
                             R"({"start":true,"exp":2})", R"({"start":true,"gain":2})", R"({"start":true,"exp":0,"gain":1})",
-                            R"({"start":true,"exp":51,"gain":1})", R"({"start":true,"exp":5,"gain":17})",
+                            R"({"start":true,"exp":51,"gain":1})", R"({"start":true,"exp":5,"gain":9})",
                             R"({"start":true,"exp":5,"gain":0})", R"({"stop":true,"exp":5})", R"({"frames":0})",
                             R"({"frames":100})", R"({"frames":2.5})", R"({"start":true,"pairs":"10x1"})",
                             R"({"pairs":"10x"})", R"({"check":true,"exp":10})",
@@ -260,7 +271,7 @@ TEST(DarksTest, StatusJsonLongestPlanFits)
     DarkPlan p;
     std::string many;
     for (int i = 0; i < kDarkPairsMax; ++i)
-        many += std::to_string(10 + i) + ".25x" + std::to_string(1 + i % 16) + ",";
+        many += std::to_string(10 + i) + ".25x" + std::to_string(1 + i % 8) + ",";
     many.pop_back();
     ASSERT_TRUE(parse(many.c_str(), p));
     char t[kDarkPairsTextMax];

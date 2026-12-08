@@ -285,8 +285,8 @@ $("sesAdvX").onclick = advClose;
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("sesAdvBox").hidden) advClose(); });
 $("sesAdvOk").onclick = () => {
   const exp = +$("sesExp").value, count = +$("sesCount").value, gain = +$("sesGain").value, target = $("sesTarget").value.trim().toUpperCase();
-  if (!(exp >= 0.01 && exp <= 50) || !Number.isInteger(count) || count < 1 || count > 999 || !Number.isInteger(gain) ||
-      gain < 1 || gain > 16 || !/^[A-Z0-9-]{0,16}$/.test(target))
+  if (!(exp >= 0.01 && exp <= 50) || !Number.isInteger(count) || count < 1 || count > 999 ||
+      !/^[A-Z0-9-]{0,16}$/.test(target))
     return void ($("sesAdvMsg").textContent = t("sesInvalid"));
   if (target === "NT") return void ($("sesAdvMsg").textContent = t("sesTargetNt")); // NT names a session with no target
   custom = { exp: Math.round(exp * 1000) / 1000, count, gain, target }; // ponytail: kept for this page visit only

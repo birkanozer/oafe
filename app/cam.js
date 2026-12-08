@@ -6,7 +6,7 @@
 // second port (one viewer). The loop and the stream are stopped whenever this page is left or hidden. The imaging
 // session and the last stack are ses.js, guiding guide.js, the optics dropdown optics.js.
 import { t, errText } from "./text.js";
-import { $, S, on, emit, getJson, postJson, fetchApi, sleep } from "./ui.js";
+import { $, S, on, emit, getJson, postJson, fetchApi, sleep, gainOpt } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { getOptics } from "./optics.js";
 import { reasonText } from "./guide.js";
@@ -28,6 +28,7 @@ export const utcNow = () => new Date().toISOString().replace(/[-:]/g, "").replac
 // Frame exposure and gain, kept per phone (the Link's loop takes them at start and on every change).
 const fset = { exp: 2, gain: 8 };
 try { Object.assign(fset, JSON.parse(localStorage.getItem("oae-frame")) || {}); } catch (e) { /* defaults */ }
+fset.gain = gainOpt(fset.gain); // a gain kept before the x8 cap (x16) shows as x8
 for (const [id, k, d] of [["frExp", "exp", "2"], ["frGain", "gain", "8"]]) {
   $(id).value = String(fset[k]);
   if ($(id).selectedIndex < 0) $(id).value = d;
@@ -276,8 +277,7 @@ function renderCam() {
   val("camExposure", cam.exposure);
   $("camExposure").disabled = cam.aec;
   $("camAgc").checked = cam.agc;
-  $("camGain").max = cam.gainMax;
-  val("camGain", cam.gain);
+  val("camGain", gainOpt(cam.gain));
   $("camGain").disabled = cam.agc;
   $("camVflip").checked = cam.vflip;
   $("camHmirror").checked = cam.hmirror;

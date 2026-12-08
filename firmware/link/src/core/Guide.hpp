@@ -502,7 +502,7 @@ struct GuideRequest
 // POST /api/guide: {"calibrate":true[,"exp":s,"gain":n,"time":"YYYYMMDDTHHMMSSZ"]}, {"start":true[,"source":"loop|session",
 // "exp":s,"gain":n]} (parsed; hw/Guide refuses it: guiding is automatic), {"stop":true}, or settings
 // alone {"aggrRa":0.7,"aggrDec":0.7,"minPx":0.5,"maxMs":2000,"decMode":"auto|north|south","polarFix":false,"exp":2,
-// "gain":16,"auto":true,"settle":5,"centreGoto":true} (any subset). exp cfg::kGuideExpMin..kGuideExpMax, gain 1..16,
+// "gain":8,"auto":true,"settle":5,"centreGoto":true} (any subset). exp cfg::kGuideExpMin..kGuideExpMax, gain 1..kSessionGainMax,
 // settle cfg::kGuideAutoSettleMinS..kGuideAutoSettleMaxS (whole seconds). Anything else or out of range: Bad.
 GuideRequest parseGuidePost(const char *body, size_t n);
 void guideApply(const GuideRequest &r, GuideSettings &s);  // the Set keys present

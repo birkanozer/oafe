@@ -7,6 +7,7 @@
 
 #include "core/Guide.hpp"
 #include "core/ReplyShape.hpp"
+#include "core/Session.hpp"
 #include "core/Solve.hpp"
 
 using namespace bridge;
@@ -1172,6 +1173,13 @@ TEST(GuidePos, StoreCurrentAndBroken)
     EXPECT_EQ(r.prefs.settleS, cfg::kGuideAutoSettleS);
     EXPECT_TRUE(r.prefs.autoOn);
     EXPECT_TRUE(r.pos[kGuidePosFinder].cal.valid);
+    // A loop gain stored before the sensor's x8 cap: the cap, the other prefs kept.
+    w.prefs.settleS = 9;
+    w.prefs.loopGain = 16;
+    ASSERT_EQ(guideStoreLoad(&w, sizeof(w), 1.0, r), GuideLoad::Current);
+    EXPECT_EQ(r.prefs.loopGain, bridge::kSessionGainMax);
+    EXPECT_EQ(r.prefs.settleS, 9);
+    EXPECT_FALSE(r.prefs.autoOn);
     // Wrong size or magic: nothing, the defaults.
     EXPECT_EQ(guideStoreLoad(&w, sizeof(w) - 1, 1.0, r), GuideLoad::None);
     EXPECT_EQ(r.magic, kGuideStoreV2);
@@ -1621,7 +1629,7 @@ TEST(GuidePos, StatusJsonWithTheAutomaticState)
                      "\"finder\":{\"present\":false,\"date\":\"\",\"scale\":0.000}}"),
               std::string::npos)
         << j;
-    EXPECT_NE(j.find("\"polarFix\":false,\"exp\":2.0,\"gain\":16,\"auto\":true,\"settle\":7,\"centreGoto\":true}"),
+    EXPECT_NE(j.find("\"polarFix\":false,\"exp\":2.0,\"gain\":8,\"auto\":true,\"settle\":7,\"centreGoto\":true}"),
               std::string::npos)
         << j;
     EXPECT_NE(j.find("\"state\":\"idle\""), std::string::npos) << j;  // the old page's keys stay

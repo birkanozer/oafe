@@ -35,8 +35,9 @@ void darkPlanDefault(DarkPlan &p);
 // "10x1, 0.5x4;20x8": pairs of exposure (s) and gain, written <exp>x<gain>, apart by commas, semicolons or newlines
 // (spaces are ignored). Replaces plan.pair and plan.n (not frames); blank text restores the defaults. A pair that would
 // make the same master dark as an earlier one is dropped. False, plan untouched: a malformed or out-of-range pair, none
-// of them, or more than kDarkPairsMax.
-bool darkPairsParse(const char *text, DarkPlan &plan);
+// of them, or more than kDarkPairsMax. A gain above kSessionGainMax is out of range; with `dropOver` (a list stored
+// before the sensor's x8 cap) such pairs are dropped instead, and the list is refused only when none is left.
+bool darkPairsParse(const char *text, DarkPlan &plan, bool dropOver = false);
 // The same list in its canonical form, "10x1,0.5x4,20x8" (<= kDarkPairsTextMax with the NUL).
 bool darkPairsText(const DarkPlan &plan, char *out, size_t cap);
 

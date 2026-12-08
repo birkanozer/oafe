@@ -61,7 +61,7 @@ target line ("Target: Orion Nebula (M42)", **Change in Point**), then the pictur
 | **Live view size** | QVGA up to QXGA. Bigger is sharper but slower over WiFi. |
 | **Live view JPEG quality (lower = better)** | 4 to 63; lower is better quality and bigger pictures. |
 | **Auto exposure**, **Exposure** | Switch auto exposure off for a fixed exposure (needed at night); the slider sets it. |
-| **Auto gain**, **Gain** | The same for the sensor gain; the lowest gain is the cleanest. |
+| **Auto gain**, **Gain** | The same for the sensor gain, a dropdown of x1, x2, x4 and x8 (the OV5640's analog gain stops at x8); the lowest gain is the cleanest. |
 | **Flip vertical**, **Mirror** | Turn the picture upside down / mirror it (a diagonal reverses the view). |
 
 While a session or dark frames run the view is paused and the camera button, Centre on target and the nudges wait. With no
@@ -176,7 +176,7 @@ after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives ab
 | **Shots** | 10 or 20 frames, stacked at the end: more frames, less noise. The camera button on the picture takes the same choice as a single shot (one frame). |
 | Summary line | "Dark ready · about 8 min, 0.2 GB", or that the dark is offered at Start or after the session. |
 | **Start session** / **Cancel** | Cancel keeps (and stacks) the frames so far; during stacking it ends the stack (the frames stay). The mount bar's STOP does not end a session. |
-| **Advanced** | Any **Exposure (s, 0.01–50)**, **Frames (1–999)**, **Gain (×1–×16)** and **Target name** (letters, digits, -; up to 16; not `NT`, the name of a session with no target), then **Use these**; **Back to presets** returns. The matching dark is offered after the session. |
+| **Advanced** | Any **Exposure (s, 0.01–50)**, **Frames (1–999)**, **Gain** (x1, x2, x4 or x8) and **Target name** (letters, digits, -; up to 16; not `NT`, the name of a session with no target), then **Use these**; **Back to presets** returns. The matching dark is offered after the session. |
 | Progress line | `M42: exposing frame 5 of 12…`, `saving`, `stacking`, with a bar and the time left; `Metering: a probe frame picks the exposure…` for Auto. |
 | **Overexposed** warning | More than about 1 % of the last frame at full scale: use a shorter exposure or less gain. |
 
@@ -207,7 +207,7 @@ session.txt and the stack FITS (`HISTORY`) say so. No matching master dark: the 
 
 **Frame presets** (Settings > Camera) is one list of exposure x gain pairs for two things: the session card's Frame
 preset picker and **Create dark frames**, so every preset can have its master dark. Pairs are written seconds x gain,
-such as `10x1, 10x4, 30x1` (up to 24, 0.01 to 50 s, gain 1 to 16), with the **Frames per master dark** (1 to 99,
+such as `10x1, 10x4, 30x1` (up to 24, 0.01 to 50 s, gain 1 to 8), with the **Frames per master dark** (1 to 99,
 default 20). Leave the pairs empty to get the defaults back: 10, 20, 30, 40 and 50 s at x1, x2 and x4. The summary
 line counts them ("15 presets, 14 with a master dark; no dark yet: 50x4").
 
@@ -290,7 +290,7 @@ alignment: Adjust > Align > **Solve and sync here** takes the picture, solves it
 
 | Field | What it is |
 | --- | --- |
-| **Exposure**, **Gain** | Of the solve pictures. Empty = **Auto**: the Link starts from the last auto picture (first 2 s at ×8) and takes up to 4 pictures: it doubles the exposure (up to 10 s, then the gain up to ×16) while fewer than 15 stars show, and halves it while more than 1 % of the pixels clip (never back above half of one that clipped). The picture with the most stars is solved. A typed value is used as it is. |
+| **Exposure**, **Gain** | Of the solve pictures. Empty = **Auto**: the Link starts from the last auto picture (first 2 s at ×8) and takes up to 4 pictures: it doubles the exposure (up to 10 s, then the gain up to ×8) while fewer than 15 stars show, and halves it while more than 1 % of the pixels clip (never back above half of one that clipped). The picture with the most stars is solved. A typed value is used as it is. |
 | **Search radius** | How far around the mount's position the solver looks, 0.5 to 10° (default 5°). Wider finds a mount that is far off, but takes longer. |
 | **Focus range (steps)**, **Focus step** | Of the autofocus sweep, in focuser steps. Empty = **Auto**: the step is two critical focus zones at the telescope's focal ratio (4.88 × 0.55 µm × N², with N = focal length × Barlow / aperture of the preset in use) in focuser steps (Focus card, steps per mm), 15 positions; with no telescope set up, 200 steps over 2000. |
 | **Use measured** | After a solve whose scale differs from the preset's by 1 to 30 %: sets the camera lens focal length from the measured scale. |
@@ -392,7 +392,7 @@ at the pixel scale of the preset in use then. Switching to another preset of the
 | **Calibrate** | Sends guide pulses (`:Mg`) in RA and DEC and measures how the star field moves (about 6 pulses, a minute or two): the camera angle, the px/s of each axis, a DEC backlash and the scale. On a star field with tracking on. |
 | **Use as DEC backlash** | Stores the DEC backlash the calibration measured in the Drive's DEC Backlash setting (GoTos and jogs). It measures at most one 5 s pulse (about 38″ or 20 DEC steps on the stock gearing); a larger one shows as "over n steps": measure it by hand. |
 | **Guide automatically**, **Centre after every GoTo** | As above and in [Framing](#framing). |
-| **Guide exposure (s, 0.1–10)**, **Guide gain (×1–×16)** | Of the calibration and the finder's own exposures (default 2 s at ×16). |
+| **Guide exposure (s, 0.1–10)**, **Guide gain** | Of the calibration and the finder's own exposures (default 2 s at ×8). |
 | RA / DEC aggressiveness | How much of the error is corrected each time, 0 to 1 (default 0.7). |
 | **Min move (px)** | Offsets smaller than this are ignored, so the mount does not chase noise. |
 | **Max pulse (ms, 20–9999)** | The longest single correction (default 2000). |

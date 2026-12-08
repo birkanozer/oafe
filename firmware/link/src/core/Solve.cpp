@@ -11,6 +11,7 @@
 #include "BridgeConfig.hpp"
 #include "core/JsonLite.hpp"
 #include "core/ReplyShape.hpp"
+#include "core/Session.hpp"
 #include "core/Stack.hpp"
 
 namespace bridge
@@ -1461,9 +1462,9 @@ AutoExpStep autoExposureNext(AutoExposure &a, int stars, double satPct)
         a.exp = std::fmin(top, a.exp * 2);
         return AutoExpStep::Again;
     }
-    if (a.autoGain && a.gain < 16)
+    if (a.autoGain && a.gain < kSessionGainMax)
     {
-        a.gain = a.gain * 2 > 16 ? 16 : a.gain * 2;
+        a.gain = a.gain * 2 > kSessionGainMax ? kSessionGainMax : a.gain * 2;
         return AutoExpStep::Again;
     }
     return AutoExpStep::Use;
@@ -1538,7 +1539,7 @@ SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, Sol
         return SolvePost::Session;
     }
     // No "exp" / "gain" (or gain 0): Auto (core autoExposureNext); a typed one is used as it is.
-    if ((hExp && (exp < 0.01 || exp > 50)) || (hGain && (gain < 0 || gain > 16)))
+    if ((hExp && (exp < 0.01 || exp > 50)) || (hGain && (gain < 0 || gain > kSessionGainMax)))
         return SolvePost::BadRequest;
     q.exp  = hExp ? exp : 0;
     q.gain = hGain ? static_cast<int>(gain) : 0;

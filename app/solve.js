@@ -43,10 +43,7 @@ function camFields() {
     if (!(+exp >= 0.01 && +exp <= 50)) return null;
     out.exp = Math.round(+exp * 1000) / 1000;
   }
-  if (gain !== "") {
-    if (!Number.isInteger(+gain) || +gain < 1 || +gain > 16) return null;
-    out.gain = +gain;
-  }
+  if (gain !== "") out.gain = +gain; // the dropdown's x1..x8; empty is Auto
   if (!(radius >= 0.5 && radius <= 10)) return null;
   out.radius = Math.round(radius * 10) / 10;
   return out;
@@ -214,7 +211,7 @@ function render() {
   $("alMsg").textContent = msg || !run ? msg : run.end === "done" ? t("alDone")
     : run.end === "failed" ? t("alFailed", t(NAMES[run.final && run.final.state === "failed" && run.err !== "lease" ? AT[run.final.polarAt || "none"] || 1 : run.at]), errText(run.err !== "lease" && run.final && run.final.state === "failed" ? run.final.error : run.err))
     : job === "run" ? t("alRunning") : "";
-  for (const id of ["slvExp", "slvGain", "alAfRange", "alAfStep"]) $(id).placeholder = t("auto");
+  for (const id of ["slvExp", "alAfRange", "alAfStep"]) $(id).placeholder = t("auto");
   // The measured scale differs from the optics' by 1-30 % (more: likely solved with other optics): offer to correct
   // the camera lens setting with it. The Link's guide calibration uses the same 30 % (core/Optics kOpticsScaleOfferMax):
   // keep them in step.

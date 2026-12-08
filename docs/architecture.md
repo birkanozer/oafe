@@ -564,7 +564,7 @@ share (below):
     pair and the run (`holdCancelled`). A dark session that ends early or is stopped is not stacked (no partial master
     dark). `GET /api/cam/session` carries `"pair","pairs","gain"` while a run holds the camera, from the 202 on (`pair` 0 =
     starting), so a run that fails before its first pair still reaches the page.
-  - `POST /api/cam/session {"exp":s,"count":1..999,"gain":1..16,"target":"M42","time":"YYYYMMDDTHHMMSSZ","dark":bool}` -> 202
+  - `POST /api/cam/session {"exp":s,"count":1..999,"gain":1..8,"target":"M42","time":"YYYYMMDDTHHMMSSZ","dark":bool}` -> 202
     `{"ok":true,"id":...}`; 409 busy (a session or its stacking, a format, autofocus), 503 nocam/nocard/lowmem (no room for the RAW frame),
     507 space (the frames, the stack and a 32 MB margin do not fit the card's free space; `/api/sd` `freeMB` is counted
     again after each session and stack). `{"stop":true[,"stack":false]}` ends it; frames so far stay and are stacked
@@ -746,7 +746,7 @@ share (below):
     voting, as floats: about 0.1 binned pixel, no even rounding), handed over before the card write so a correction runs
     during the ~5 s write; a run measures from the first frame it accepts, so a resume after a move never pulls back to
     where the session started. Long subs mean one correction per frame.
-  - Source `loop` and every calibration: the guide loop, RAW exposures (0.1-10 s, default 2 s at x16, the stored `exp`
+  - Source `loop` and every calibration: the guide loop, RAW exposures (0.1-10 s, default 2 s at x8, the stored `exp`
     and `gain`) run by the camera task as a session job, nothing saved; its first frame is the reference (again at each
     calibrate and resume). Live view, autofocus, camera settings and sessions are refused meanwhile, as during
     a session (at the finder they preempt it, above); `POST /api/cam/session {"stop":true}` ends it.
@@ -793,7 +793,7 @@ share (below):
     active position at its scale, dated by `time`, else SNTP; at the finder it takes over the automatic loop);
     `{"start":...}` -> 409 `auto` (v0.21: no manual start); `{"stop":true}` -> 200, a STOP; settings alone
     `{"aggrRa":0..1,"aggrDec":0..1,"minPx":0..10,"maxMs":20..9999,"decMode":"auto|north|south","exp":0.1..10,
-    "gain":1..16,"auto":bool,"settle":2..120,"centreGoto":bool}` (any subset) -> 200. 400 `invalid`, 409 `busy`,
+    "gain":1..8,"auto":bool,"settle":2..120,"centreGoto":bool}` (any subset) -> 200. 400 `invalid`, 409 `busy`,
     503 `nocam`, `lowmem`. **`GET /api/guide`** ->
     `{"state":"idle|calibrating|guiding|lost|failed","source","calibrated","angle" (deg),"rateRa","rateDec" (px/s),
     "backlash" (ms),"scale" ("/px, the optics'),"calScale" ("/px, the calibration's, 0 without),"step","last":{"dx","dy" (px),"raMs","decMs","stars"}|null,"rms":{"ra","dec",
@@ -908,7 +908,7 @@ share (below):
     the run counts from it. The page never sends a move or `:MT1#` between the stages (tracking is a readiness item the
     user starts), so a STOP the page did not see cannot be undone or missed.
   - Auto exposure (v0.20): a solve POST without `exp` or `gain` takes up to `kAutoExpTries` frames from the last auto
-    frame's values (first 2 s at x8): the exposure doubles (then the gain) under `kAutoExpStars` stars and halves over
+    frame's values (first 2 s at x8): the exposure doubles (then the gain, up to x8, the sensor's limit) under `kAutoExpStars` stars and halves over
     `kAutoExpSatPct` % clipped pixels (`session::snapStars` reports them), never back above half of one that clipped
     (`core/Solve autoExposureNext`); the frame with the most stars is solved and the status shows `exp`/`gain`.
   - Lease (v0.20, `core/Lease`): a solve or autofocus POST with `"lease":true` answers `"run":n` and stops (`lease`)

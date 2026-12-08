@@ -52,7 +52,7 @@ struct CamStatus
 
 // Ready: {"ok":true,"state":"ready","sensor":"OV5640","framesize":"VGA","width":640,"height":480,"maxFramesize":"5MP",
 // "sizes":["96X96",...,"5MP"],"quality":12,"aec":true,"exposure":0,"exposureMax":984,"agc":true,"gain":0,
-// "gainMax":64,"vflip":false,"hmirror":false,"streamPort":81,"viewer":false,"fps":0}
+// "gainMax":8,"vflip":false,"hmirror":false,"streamPort":81,"viewer":false,"fps":0}
 // Else: {"ok":false,"state":"starting"|"failed"[,"error":"..."],"streamPort":81}
 // False when it does not fit `cap` (with NUL).
 bool camStatusJson(const CamStatus &s, uint16_t streamPort, char *out, size_t cap);

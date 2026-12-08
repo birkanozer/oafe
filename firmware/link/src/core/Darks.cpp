@@ -19,15 +19,20 @@ constexpr double kStackS = 60;  // frame reads, the float master dark, its JPEG
 
 const char kDefaultText[] = "10x1,10x2,10x4,20x1,20x2,20x4,30x1,30x2,30x4,40x1,40x2,40x4,50x1,50x2,50x4";
 
+bool expOk(double exp)
+{
+    return exp >= kSessionExpMin - 1e-9 && exp <= kSessionExpMax + 1e-9;
+}
+
 bool pairOk(const DarkPair &p)
 {
     char name[40];
-    return p.exp >= kSessionExpMin - 1e-9 && p.exp <= kSessionExpMax + 1e-9 && p.gain >= 1 &&
-           p.gain <= kSessionGainMax && darkNameFor(p.exp, p.gain, name, sizeof(name));
+    return expOk(p.exp) && p.gain >= 1 && p.gain <= kSessionGainMax && darkNameFor(p.exp, p.gain, name, sizeof(name));
 }
 
-// One token <exp>x<gain> without its spaces; [b, e) is trimmed by the caller.
-bool pairFrom(const char *b, const char *e, DarkPair &out)
+// One token <exp>x<gain> without its spaces; [b, e) is trimmed by the caller. `over`: a well-formed pair above
+// kSessionGainMax (returned true, not a pair: the caller refuses or drops it).
+bool pairFrom(const char *b, const char *e, DarkPair &out, bool &over)
 {
     char buf[24];
     size_t n = 0;
@@ -80,8 +85,9 @@ bool pairFrom(const char *b, const char *e, DarkPair &out)
             return false;
         gain = gain * 10 + (*p - '0');
     }
-    out = DarkPair{milli / 1000.0, static_cast<int>(gain)};
-    return pairOk(out);
+    out  = DarkPair{milli / 1000.0, static_cast<int>(gain)};
+    over = out.gain > kSessionGainMax;
+    return over ? expOk(out.exp) : pairOk(out);
 }
 }  // namespace
 
@@ -92,7 +98,7 @@ void darkPlanDefault(DarkPlan &p)
     darkPairsParse(kDefaultText, p);
 }
 
-bool darkPairsParse(const char *text, DarkPlan &plan)
+bool darkPairsParse(const char *text, DarkPlan &plan, bool dropOver)
 {
     bool blank = true;
     for (const char *p = text; *p; ++p)
@@ -107,11 +113,12 @@ bool darkPairsParse(const char *text, DarkPlan &plan)
         while (*e && *e != ',' && *e != ';' && *e != '\n')
             ++e;
         DarkPair pr{};
-        if (!pairFrom(b, e, pr))
+        bool over = false;
+        if (!pairFrom(b, e, pr, over) || (over && !dropOver))
             return false;
-        char name[40], other[40];
+        char name[40] = "", other[40];
         darkNameFor(pr.exp, pr.gain, name, sizeof(name));
-        bool dup = false;
+        bool dup = over;  // a stored pair from before the x8 cap is dropped
         for (int i = 0; i < q.n && !dup; ++i)
             dup = darkNameFor(q.pair[i].exp, q.pair[i].gain, other, sizeof(other)) && std::strcmp(name, other) == 0;
         if (!dup)
@@ -124,6 +131,8 @@ bool darkPairsParse(const char *text, DarkPlan &plan)
             break;
         b = e + 1;
     }
+    if (q.n == 0)
+        return false;
     std::memcpy(plan.pair, q.pair, sizeof(plan.pair));
     plan.n = q.n;
     return true;

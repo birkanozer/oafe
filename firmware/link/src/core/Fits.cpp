@@ -85,7 +85,7 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
     }
     c.real("EXPTIME", h.exptime, h.stackCount > 0 ? "s, one frame" : "s");
     c.real("EXPOSURE", h.exptime, "s");
-    c.integer("GAIN", h.gain, "sensor gain multiplier (x1..x16)");
+    c.integer("GAIN", h.gain, "sensor gain multiplier (x1..x8)");
     if (h.dateObs && *h.dateObs)
         c.text("DATE-OBS", h.dateObs, "UTC, start (phone time)");
     if (h.object && *h.object)
