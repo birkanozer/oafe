@@ -393,6 +393,19 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Bugs
 
+- **Session exposures over ~9 s are cut (found 2026-12-08 on the camera lab bench, every release so far).** The
+  OV5640's frame length (VTS) saturates at 0x7FFF and its line length (HTS) is 13 bits; `core/Session.hpp`
+  `kOvLinesMax = 65500` plans up to 65508 lines. Measured: 10 s -> 9.3 s, 20 s -> 10 s, 30/40/50 s -> 15/20/25 s
+  (frame periods and signal agree). Fix: `kOvLinesMax` 32759 (VTS = lines + 8 <= 0x7FFF), true maximum 26.8 s at the
+  10 MHz SCLK (32767 x 8191), `kSessionExpMax` 26, a `vts <= 32767` test; the 30/40/50 s presets go or become 2 x 25 s
+  sub-frames (user to decide). Old FITS carry a wrong EXPTIME; darks by label still pair with their lights. Beyond
+  26.8 s a slower SCLK shifts the ADC levels (black 67 -> 140-190): open. Report:
+  `Desktop\OAFE-test-2026-12-07\camera-report.md`; lab build on branch `spike/camera-lab`.
+- **Frame alignment locks onto hot pixels (2026-12-08 analysis).** In 21 of 22 test-night sessions the 30 "stars" per
+  frame were sensor defects (frames logged dx=dy=0 while the one session with real stars drifted ~5 px). Apply the dark
+  (scaled) or the hot-pixel map before `stackFindStars`.
+- **The 40 s x4 dark master on the bench card is bad** (median 132 against 94/104 for 30 s/50 s x4): redo it.
+
 - Night rule's site read (night-tools task 3, low): the 5-minute `:Gg#` recheck for an LCD longitude edit never fires
   while guiding runs (the guide loop keeps the Link from idle); an LCD site set between two `:XU#` polls right after a
   Drive reboot shows no flag change to the Link and waits for that recheck.

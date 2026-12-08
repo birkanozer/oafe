@@ -135,3 +135,14 @@ Open:
 - Final bench needs a card in the new layout (the user's card is the 2026-12-06 layout -> Format/Use anyway prompt
   on builds from c346624; old test paths are not listed after Use anyway).
 - The image-quality session merges into this one after compaction (user).
+
+## State 2026-12-08 ~02:30
+
+- Task 5 (shots as 1-frame sessions) merged (0d0f336), reviewed (Sonnet, low only, fixed in 9b01e01), gate green.
+- Release: v0.21.1-beta.1 tag burnt (leak scan hit chance bytes `Z@N.Ld` in bridge-firmware.bin); exact allow entry
+  (`CHANCE_HITS`), test build ok, `v0.21.1-beta.2` tagged on dev and pushed (tasks 1-4); dev merged back here.
+- Image-quality work merged into this session: lab build `spike/camera-lab` (worktree agent-aabff79c1e12cbed2,
+  7058669/0aa7fc3) flashed on the bench Link; report `Desktop\OAFE-test-2026-12-07\camera-report.md`, viewer
+  `...\viewer\index.html`. Found: exposures > 9 s cut (BACKLOG Bugs), HW bin averages, gain caps at x8, alignment on hot
+  pixels. The bench Link runs the lab build (not a release); reflash a normal build before the final bench.
+- Next: user decision on 30/40/50 s presets, then the exposure fix task; tasks 6, 7; final review; bench.
