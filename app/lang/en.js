@@ -827,7 +827,7 @@ export default {
   help_imNights: "Sessions (frames, stack, session.txt; a single shot is a session of one frame) and dark runs, by night: /OAFE/NIGHTS/<evening's UTC date>/. A few nights load at a time; a picture loads only when you tap it, so the Link's connection and memory stay free.",
   imOlder: "Older nights",
   imLayout: "This card has files from an older layout or another tool.",
-  imLayoutHint: "Until you choose, the Link writes nothing to the card (no sessions, saved images or dark frames). Format erases the whole card. Use anyway keeps those files untouched; they are not shown here.",
+  imLayoutHint: "Until you choose, the Link writes nothing to the card (no session frames, stacks or dark frames). Format erases the whole card. Use anyway keeps those files untouched; they are not shown here.",
   imLayoutFormat: "Format card",
   imLayoutUse: "Use anyway",
   imLayoutAsk: "Use this card anyway? The old files stay on the card untouched and are not shown on the phone.",

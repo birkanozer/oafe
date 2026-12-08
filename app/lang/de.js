@@ -824,7 +824,7 @@ export default {
   help_imNights: "Serien (Bilder, Stack, session.txt; eine Einzelaufnahme ist eine Serie aus einem Bild) und Dark-Serien, nach Nacht: /OAFE/NIGHTS/<UTC-Datum des Abends>/. Es laden immer nur einige Nächte; ein Bild lädt erst beim Antippen, so bleiben Verbindung und Speicher des Link frei.",
   imOlder: "Ältere Nächte",
   imLayout: "Diese Karte enthält Dateien aus einem älteren Aufbau oder von einem anderen Programm.",
-  imLayoutHint: "Bis zur Wahl schreibt der Link nichts auf die Karte (keine Aufnahmeserien, gespeicherten Bilder oder Dunkelbilder). Formatieren löscht die ganze Karte. Trotzdem verwenden lässt diese Dateien unberührt; sie werden hier nicht angezeigt.",
+  imLayoutHint: "Bis zur Wahl schreibt der Link nichts auf die Karte (keine Einzelbilder, Stapel oder Dunkelbilder). Formatieren löscht die ganze Karte. Trotzdem verwenden lässt diese Dateien unberührt; sie werden hier nicht angezeigt.",
   imLayoutFormat: "Karte formatieren",
   imLayoutUse: "Trotzdem verwenden",
   imLayoutAsk: "Diese Karte trotzdem verwenden? Die alten Dateien bleiben unberührt auf der Karte und werden am Handy nicht angezeigt.",

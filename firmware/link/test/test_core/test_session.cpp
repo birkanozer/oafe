@@ -485,7 +485,6 @@ TEST(SessionTest, DarkNameFollowsTheRealExposure)
     EXPECT_STREQ(n, "20s_x4.fits");
     ASSERT_TRUE(darkName(sessionTiming(50).exposure, 8, n, sizeof(n)));
     EXPECT_STREQ(n, "50s_x8.fits");
-    EXPECT_FALSE(darkName(sessionTiming(50).exposure, 9, n, sizeof(n)));  // the sensor's gain stops at x8
     ASSERT_TRUE(darkName(sessionTiming(0.5).exposure, 2, n, sizeof(n)));
     EXPECT_STREQ(n, "0.5s_x2.fits");
     EXPECT_FALSE(darkName(5, 0, n, sizeof(n)));

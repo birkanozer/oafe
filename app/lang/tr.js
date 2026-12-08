@@ -820,7 +820,7 @@ export default {
   help_imNights: "Oturumlar (kareler, yığın, session.txt; tek çekim, tek karelik bir oturumdur) ve karanlık çekimleri, gece gece: /OAFE/NIGHTS/<akşamın UTC tarihi>/. Bir seferde birkaç gece yüklenir; bir resim yalnızca dokununca yüklenir, böylece Link'in bağlantısı ve belleği boş kalır.",
   imOlder: "Daha eski geceler",
   imLayout: "Bu kartta eski bir düzenden ya da başka bir programdan dosyalar var.",
-  imLayoutHint: "Siz seçene kadar Link karta hiçbir şey yazmaz (oturum, kaydedilen resim ya da karanlık kare yok). Biçimlendir kartın tamamını siler. Yine de kullan bu dosyalara dokunmaz; burada gösterilmezler.",
+  imLayoutHint: "Siz seçene kadar Link karta hiçbir şey yazmaz (oturum karesi, istif ya da karanlık kare yok). Biçimlendir kartın tamamını siler. Yine de kullan bu dosyalara dokunmaz; burada gösterilmezler.",
   imLayoutFormat: "Kartı biçimlendir",
   imLayoutUse: "Yine de kullan",
   imLayoutAsk: "Bu kart yine de kullanılsın mı? Eski dosyalar kartta olduğu gibi kalır ve telefonda gösterilmez.",

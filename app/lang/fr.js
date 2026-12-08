@@ -824,7 +824,7 @@ export default {
   help_imNights: "Sessions (images, empilement, session.txt ; une prise unique est une session d'une seule image) et séries de darks, par nuit : /OAFE/NIGHTS/<date UTC du soir>/. Quelques nuits se chargent à la fois ; une image ne se charge que si vous la touchez, pour garder libres la connexion et la mémoire du Link.",
   imOlder: "Nuits plus anciennes",
   imLayout: "Cette carte contient des fichiers d'une ancienne organisation ou d'un autre logiciel.",
-  imLayoutHint: "Tant que vous n'avez pas choisi, le Link n'écrit rien sur la carte (ni sessions, ni images enregistrées, ni images de noir). Formater efface toute la carte. Utiliser quand même laisse ces fichiers intacts ; ils ne sont pas affichés ici.",
+  imLayoutHint: "Tant que vous n'avez pas choisi, le Link n'écrit rien sur la carte (ni images de session, ni empilements, ni images de noir). Formater efface toute la carte. Utiliser quand même laisse ces fichiers intacts ; ils ne sont pas affichés ici.",
   imLayoutFormat: "Formater la carte",
   imLayoutUse: "Utiliser quand même",
   imLayoutAsk: "Utiliser cette carte quand même ? Les anciens fichiers restent intacts sur la carte et ne sont pas affichés sur le téléphone.",

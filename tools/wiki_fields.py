@@ -188,9 +188,9 @@ def web_fields():
                 base = k[len("help_"):]
                 name = EN.get(base, base)
             name = re.sub(r"\s*\{\d\}", "", name)
-            if (name, k) in seen:
+            if (name, k, hd) in seen:
                 continue
-            seen.add((name, k))
+            seen.add((name, k, hd))
             out.append("| %s | %s | %s | %s |" % (esc(name), esc(hd or ""), esc(EN.get(k, "")), esc(lim)))
         out.append("")
     return "\n".join(out), missing

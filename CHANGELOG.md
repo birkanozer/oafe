@@ -35,14 +35,14 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
   a session does: the settle, guiding, its stack FITS and colour JPEG, the session text. It shows on the session card
   and in Images like any session, named `..._n1_<time>` (`M42_20s_x2_n1_20261205213012`). Eyepiece only, like the
   session card. Gone: the Live JPEG capture (`POST /api/cam/capture`), the Frame view's single FITS save, the `SHOTS`
-  folder with its `shots.txt` and the Images page's Shots group; a `SHOTS` folder on a card from an older Link counts
-  as another tool's files (Format or Use anyway).
+  folder with its `shots.txt` and the Images page's Shots group; a `SHOTS` folder from an older build is no longer
+  listed: copy its files off on a PC.
 - **No more moving old cards: Format or Use anyway.** The Link no longer renames anything at mount (the moves of
   `DCIM/OAE_nnnn.jpg`, `OAFE/RAW`, `STACK`, `DARK` and of `/OAE` to `/OAFE` are gone). A card with anything under
   `OAFE` the Link does not make (an older layout such as a night's `SESSIONS`, or another tool's files) gets an offer on
   the Images page: **Format card**, or **Use anyway** (the old files stay untouched and are not shown; a small marker
   file `OAFE/LAYOUT` stops the offer for that card). Until the choice the Link writes nothing to the card: sessions,
-  saved images, dark frames, catalog builds and Drive update files are refused with a message pointing to the choice.
+  stacks, dark frames, catalog builds and Drive update files are refused with a message pointing to the choice.
   A new or freshly formatted card, or one holding only the Link's files, gets the marker at once. Files outside `OAFE`
   are never looked at.
 - **A night starts at 10:00 local solar time.** A night folder used to start at noon UTC, which split an observing
@@ -70,7 +70,8 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
 - **Downloads and the page are no longer cut off on a weak link.** Every send gave up after a 1 s stall (a stacked
   photo stopped at 15 KB; the page itself came back truncated). Files, folder pages and Frame previews now allow 10 s
   per stall, and the page and its assets are sent by the file worker instead of the web server task (so a slow phone
-  no longer holds up another phone's STOP).
+  holds up another phone's STOP less often; the page fallback can still send on the web server task while a download
+  runs, up to 4 s per stall).
 
 ### Changed
 

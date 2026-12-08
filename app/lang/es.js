@@ -824,7 +824,7 @@ export default {
   help_imNights: "Sesiones (tomas, apilado, session.txt; una toma suelta es una sesión de una sola toma) y series de darks, por noche: /OAFE/NIGHTS/<fecha UTC de la tarde>/. Se cargan unas pocas noches cada vez; una imagen solo se carga al tocarla, así la conexión y la memoria del Link quedan libres.",
   imOlder: "Noches anteriores",
   imLayout: "Esta tarjeta tiene archivos de una organización antigua o de otro programa.",
-  imLayoutHint: "Hasta que elijas, el Link no escribe nada en la tarjeta (ni sesiones, ni imágenes guardadas, ni tomas oscuras). Formatear borra toda la tarjeta. Usar igualmente deja esos archivos intactos; no se muestran aquí.",
+  imLayoutHint: "Hasta que elijas, el Link no escribe nada en la tarjeta (ni tomas de sesión, ni apilados, ni tomas oscuras). Formatear borra toda la tarjeta. Usar igualmente deja esos archivos intactos; no se muestran aquí.",
   imLayoutFormat: "Formatear tarjeta",
   imLayoutUse: "Usar igualmente",
   imLayoutAsk: "¿Usar esta tarjeta igualmente? Los archivos antiguos se quedan intactos en la tarjeta y no se muestran en el teléfono.",

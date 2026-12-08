@@ -116,7 +116,7 @@ bool darkPairsParse(const char *text, DarkPlan &plan, bool dropOver)
         bool over = false;
         if (!pairFrom(b, e, pr, over) || (over && !dropOver))
             return false;
-        char name[40], other[40];
+        char name[40] = "", other[40];
         darkNameFor(pr.exp, pr.gain, name, sizeof(name));
         bool dup = over;  // a stored pair from before the x8 cap is dropped
         for (int i = 0; i < q.n && !dup; ++i)

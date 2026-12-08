@@ -29,7 +29,7 @@ struct FitsHeader
     int width;                // NAXIS1
     int height;               // NAXIS2
     double exptime;           // s (a stack: one frame's exposure)
-    int gain;                 // the session gain multiplier, 1..16
+    int gain;                 // the session gain multiplier, 1..8
     const char *dateObs;      // "2026-11-29T21:03:04" (UTC), or nullptr when the phone sent no time
     const char *object;       // target name, or nullptr / ""
     const char *bayer;        // "RGGB", "BGGR", "GRBG", "GBRG", or nullptr (no CFA keys)
