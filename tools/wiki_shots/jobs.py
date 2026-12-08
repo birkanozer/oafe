@@ -56,7 +56,7 @@ NOT_READY = {":XU#": "1,1,1,1,0,0,0,00000,11111,1,20117,-19408,0,0,10101,0,s#"} 
 HIST = [[round(1.1 * math.sin(i / 4.0), 2), round(0.7 * math.cos(i / 5.0), 2)] for i in range(60)]
 CALS = {"eyepiece": {"present": True, "date": "2026-12-01T19:02:00Z", "scale": 1.452},
         "finder": {"present": True, "date": "2026-11-30T18:40:00Z", "scale": 7.86}}
-SET_G = {"aggrRa": 0.7, "aggrDec": 0.7, "minPx": 0.2, "maxMs": 2000, "decMode": "auto", "polarFix": True, "exp": 2.0, "gain": 16,
+SET_G = {"aggrRa": 0.7, "aggrDec": 0.7, "minPx": 0.2, "maxMs": 2000, "decMode": "auto", "polarFix": True, "exp": 2.0, "gain": 8,
          "auto": True, "settle": 5, "centreGoto": True}
 # Guiding during a session at the eyepiece, the polar correction from the drift collecting
 GUIDE = {"state": "guiding", "calibrated": True, "angle": 12, "rateRa": 3.1, "rateDec": 2.9, "backlash": 120,

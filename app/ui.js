@@ -124,6 +124,9 @@ export function setText(e, v) {
   } else e.prepend(v);
 }
 
+// The gain dropdowns' options (the OV5640's analog gain stops at x8): a stored or reported value between them, or above,
+// shows as the nearest lower one.
+export const gainOpt = (g) => [1, 2, 4, 8].reduce((a, x) => (x <= g ? x : a), 1);
 export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)); // the one wait helper
 
 // A run folder's name on the card (the Link's core/Nights). New form: "<target>_<exp>s_x<gain>_n<count>_<start>", the start a

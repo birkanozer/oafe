@@ -105,7 +105,7 @@ API = {
     "/api/robin/backups": {"files": ["robin-settings-20261201-213000.json", "robin-settings-20261115-201512.json"]},
     "/api/cam": {"ok": True, "state": "ready", "sensor": "OV5640", "width": 1280, "height": 960, "fps": 12,
                  "sizes": ["QVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", "UXGA", "QXGA"], "framesize": "SXGA", "quality": 12,
-                 "aec": False, "exposure": 1200, "exposureMax": 2000, "agc": False, "gain": 16, "gainMax": 64,
+                 "aec": False, "exposure": 1200, "exposureMax": 2000, "agc": False, "gain": 8, "gainMax": 8,
                  "vflip": False, "hmirror": False, "streamPort": PORT + 1},
     "/api/cam/session": {"state": "done", "mode": "preset", "id": SES_ID, "dir": SES_DIR, "exp": 10, "gain": 4, "count": 12,
                          "done": 12, "stacked": 12, "stack": "OAFE/NIGHTS/2026-12-01/STACKED/" + SES_ID + ".jpg", "fits": SES_DIR + "/" + SES_ID + ".fits",
@@ -122,7 +122,7 @@ API = {
                    "last": {"dx": 0.4, "dy": -0.3, "raMs": 120, "decMs": 0, "stars": 9},
                    "period": 4.0,  # the samples' mean spacing (s): the graph's time marks
                    "set": {"aggrRa": 0.7, "aggrDec": 0.7, "minPx": 0.2, "maxMs": 2000, "decMode": "auto", "polarFix": False,
-                           "exp": 2.0, "gain": 16, "auto": True, "settle": 5, "centreGoto": True},
+                           "exp": 2.0, "gain": 8, "auto": True, "settle": 5, "centreGoto": True},
                    "drift": {"state": "off", "samples": 0, "windowS": 0, "rate": 0, "ha": 0, "nudges": 0, "used": 0,
                              "lastAlt": 0, "lastAz": 0}, "source": "loop", "step": 0,
                    # automatic guiding (L3): the state line's token and reason, the camera position, one calibration each

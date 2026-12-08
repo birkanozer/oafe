@@ -12,6 +12,13 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
 
 ### Changed
 
+- **Camera gain stops at x8 and is chosen from a dropdown.** The OV5640's analog gain ends at x8 (bench 2026-12-08: a
+  gain register of x16 gives exactly the x8 image), so x16 only misled. Every gain control is now a dropdown of x1, x2,
+  x4 and x8 (Live video settings, Frame gain, solve, guide, Advanced session); a value kept from before, or one between
+  the options, shows as the nearest lower one. The Link refuses a gain over 8 in a request (sessions, Frame presets and
+  dark pairs, Frame, solve, guide, Live video); a guide loop gain stored above 8 becomes 8 and stored Frame preset pairs
+  above x8 are dropped when the Link starts, never refused. Defaults: guide gain x8 (was x16); the solve's Auto exposure
+  can only lower its x8 start.
 - **Session folders and files carry one base name.** A session's folder is now
   `<target>_<exposure>s_x<gain>_n<count>_<yyyymmddhhmmss>` (UTC), e.g. `M42_20s_x2_n20_20261205213000`, and every file
   inside carries it: frames `<name>_001.fits` (999 at most), the stack `<name>.fits` and `<name>.jpg`, the session text
