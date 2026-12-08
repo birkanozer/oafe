@@ -1,13 +1,13 @@
 # Night tools: plan
 
-Spec: [design.md](design.md). Ledger: `plans/night-tools/progress.md`. Subagent-driven, per `feature-workflow` and
+Spec: [design.md](design.md). Ledger: `plans/archive/night-tools/progress.md`. Subagent-driven, per `feature-workflow` and
 `orchestration`:
 - Implementers: Sonnet/high, or Opus/high where marked (design-heavy).
 - Per-task reviews: Sonnet/high.
 - Final review: Opus/high.
 
 Branch `feature/night-tools` (cut from `feature/link-perf`). Gate: `bash tools/gate.sh` before every commit. Bench
-network: `bench-wifi` (the Link and the PC both join it; the Link's access point counts as the same radio path).
+network: the bench 4G modem (the Link and the PC both join it; the Link's access point counts as the same radio path).
 
 Order: task 1 first. Tasks 2-6 run one after another (they share `core/Session`, `core/Nights`, `core/SdCheck`,
 `core/Files`). Task 7 (banner) after task 6.
@@ -27,7 +27,7 @@ Order: task 1 first. Tasks 2-6 run one after another (they share `core/Session`,
    - Result: jpg 392 KB/s, ceiling ~800 KB/s; the user adopted it (2026-12-07).
 4. 1d (Opus): the lwIP build becomes the release env `esp32s3cam` (same asset names), components pinned, 16 KB
    slices, release path checked; the main loop bench-boots its bootloader over USB.
-5. Acceptance: the 875 KB JPEG at least 3x faster than the 89 KB/s baseline (bench-wifi); STOP latency and the
+5. Acceptance: the 875 KB JPEG at least 3x faster than the 89 KB/s baseline (bench 4G modem); STOP latency and the
    WebSocket unchanged (`wsburst`, a STOP during a download).
 
 ## 2. Base names (Sonnet)
@@ -140,7 +140,7 @@ offered to every Stable-channel Link). Each goes out only when the user says whe
 2026-12-08: the round ends after task 5 (plus the gain dropdown, a camera-bench finding); the bench items for
 tasks 6 and 7 below go with them.
 
-Gate, final Opus review, flash, bench on bench-wifi:
+Gate, final Opus review, flash, bench on the bench 4G modem:
 - the 875 KB JPEG speed and a STOP during a download (`wsburst`)
 - a session with no target (`NT`), an Auto session (`auto..`), a single shot (`n1`)
 - a dark run (new path)

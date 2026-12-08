@@ -1,6 +1,6 @@
 # Bridge bench spike (throwaway, never merged)
 
-Answers the checklist in `plans/bridge-webui/plan.md` "Slice 1: spike-bridge". Separate PlatformIO
+Answers the checklist in `plans/archive/bridge-webui/plan.md` "Slice 1: spike-bridge". Separate PlatformIO
 project; does not touch `firmware/link/src`.
 
 ## 1. Set before flashing

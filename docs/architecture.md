@@ -1197,7 +1197,7 @@ from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (
 ## 8. Roadmap (slices)
 
 Each slice is its own feature branch, plan, and release. The Link and phone app slices (5 onward)
-are specified in `plans/bridge-webui/design.md` §11 (the rows marked – follow its order).
+are specified in `plans/archive/bridge-webui/design.md` §11 (the rows marked – follow its order).
 
 | # | Slice | Testable when |
 |---|---|---|

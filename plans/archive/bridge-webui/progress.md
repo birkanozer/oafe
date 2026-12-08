@@ -1,6 +1,6 @@
-# SDD ledger — plan: plans/bridge-webui/plan.md
+# SDD ledger — plan: plans/archive/bridge-webui/plan.md
 
-Spec: plans/bridge-webui/design.md. Branch feature/bridge-core (worktree .claude/worktrees/bridge-core), off dev 3feb929.
+Spec: plans/archive/bridge-webui/design.md. Branch feature/bridge-core (worktree .claude/worktrees/bridge-core), off dev 3feb929.
 Workspace (briefs, reports, packages): .superpowers/sdd/plan/ (git-ignored). Binding context: .superpowers/sdd/plan/constraints.md.
 
 ## Scope of this run

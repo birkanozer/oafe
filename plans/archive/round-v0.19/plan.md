@@ -34,5 +34,5 @@ Defaults confirmed by the user 2026-12-03: dark presets 10/20/30/50 s at x1/x4/x
 3 arcmin, at most 5 rounds, stop if the error grows twice in a row; drift nudge cap 2 arcmin per nudge, 20 arcmin per
 night.
 
-Worktrees: the controller creates them under `D:/Dev/Projeler/oafe-wt/<task>` on branch `wt/<task>` from the round
+Worktrees: the controller creates them under `<repo>-wt/<task>` (next to the main checkout) on branch `wt/<task>` from the round
 branch, with junctions to the main checkout's `.venv`, `.pio-core` and `.tools` (the gate and `core_dir` need them).

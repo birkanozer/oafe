@@ -25,6 +25,8 @@ firmware/link/include/Configuration_bridge_local.hpp*
 firmware/link/certs/*.key
 .env
 .env.*
+# Bench scripts' local values (WiFi name, Link IP, paths): plans/<slug>/bench/local.env.example is the template
+plans/**/bench/local.env
 
 # Bun / web
 node_modules/

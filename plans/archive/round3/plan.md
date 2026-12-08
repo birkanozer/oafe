@@ -3,7 +3,7 @@
 User 2026-11-29: build all of it with subagents, fast; no per-task reviews, one final review and extensive testing at
 the end. Bridge update items (GitHub-only updates, signing, GoTo update gate) stay in the backlog.
 
-Umbrella design: `plans/bridge-webui/design.md` §7 (pages), §8 (Pages hop), §9 (fw-ui-protocol), §10 (camera),
+Umbrella design: `plans/archive/bridge-webui/design.md` §7 (pages), §8 (Pages hop), §9 (fw-ui-protocol), §10 (camera),
 §11 (slices); `docs/architecture.md`. Root `CLAUDE.md` rules bind, including the Robin ↔ bridge parity rule.
 
 ## Wave 1 (parallel, own worktrees)

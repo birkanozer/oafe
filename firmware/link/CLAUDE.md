@@ -1,8 +1,8 @@
 # CLAUDE.md (firmware/link/)
 
 OAFE Link (ESP32-S3 CAM): phone hotspot or own access point, plain HTTP app + WebSocket `/ws` + TCP :4030, one arbiter
-in front of the Robin E3's USART2. Design: `docs/architecture.md` §6, `plans/bridge-webui/design.md` §5-§6 (rulings
-in `plans/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 project (GPL-3.0-compatible code only, with its notice).
+in front of the Robin E3's USART2. Design: `docs/architecture.md` §6, `plans/archive/bridge-webui/design.md` §5-§6 (rulings
+in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-3.0 project (GPL-3.0-compatible code only, with its notice).
 
 ## Layout
 

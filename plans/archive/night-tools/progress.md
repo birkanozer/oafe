@@ -46,8 +46,8 @@ Own access point, PC on OAFE-Link, Link also joined home (station + AP on channe
 | 20 dBm | 8 KB/s (cut) | 14 KB/s, 9 KB/s (cut) | 434 ms |
 
 The PC's rejoin to home failed at the end of that run (left on OAFE-Link, no internet). From here the bench uses
-`bench-wifi`, a dedicated mobile hotspot (user, 2026-12-07): the Link joins it (it was first in its saved list after
-`wifi join bench-wifi`, then a reboot), the PC stays on it with internet. Link oafe.local, rssi -28 dBm, channel 1,
+The bench 4G modem, a dedicated network (user, 2026-12-07): the Link joins it (it was first in its saved list after
+`wifi join <modem>`, then a reboot), the PC stays on it with internet. The Link is at its modem IP, rssi -28 dBm, channel 1,
 access point still up (Auto), fresh boot:
 
 | TX power | blast 4 MB | stack.jpg 875 KB | ping avg | read share |
@@ -60,11 +60,11 @@ access point still up (Auto), fresh boot:
 - TX power: no gain from 8 dBm (if anything slower). Stays at 20.
 - Chip temperature (`temperatureRead()`): 59.4-62.4 C across every run, from 7 s to 65 min uptime; flat while the
   speed swung 10x. Heat is not the cause.
-- The same firmware moves the jpg at 100-147 KB/s over bench-wifi against 5-30 KB/s over home WiFi and the PC on the
+- The same firmware moves the jpg at 100-147 KB/s over the bench modem against 5-30 KB/s over home WiFi and the PC on the
   access point: the earlier lows were the path (home router, Windows on the access point), not net/Files.
 - With a good path the SD read is now 17-25 % of a download (27 ms per 16 KB, serial with the send): overlapping the
   read with the send (double buffer) would bring the file close to the blast ceiling (~140-190 KB/s).
-- Knobs rerun on bench-wifi (TX 20 dBm, uptime 9 min; blast 2 MB, jpg 875 KB):
+- Knobs rerun on the bench modem (TX 20 dBm, uptime 9 min; blast 2 MB, jpg 875 KB):
 
   | Knob | blast | jpg | send min/max per chunk |
   |---|---|---|---|
@@ -79,7 +79,7 @@ access point still up (Auto), fresh boot:
   The jpg read is 1.5-1.9 s of a 4-4.5 s download (33-45 %), serial with the send.
 - Fix direction: read 16 KB (or more) from the card, send it in 4 KB slices, and read the next block while sending
   (double buffer). Expected: the jpg near the blast ceiling, ~280 KB/s, about 3x the 89 KB/s baseline.
-- **1b result (af7fdc0, 4 KB slices + read overlap, bench-wifi):** jpg 875 KB 242-254 KB/s (3.4-3.6 s, 2.7-2.9x the
+- **1b result (af7fdc0, 4 KB slices + read overlap, bench modem):** jpg 875 KB 242-254 KB/s (3.4-3.6 s, 2.7-2.9x the
   89 KB/s baseline), FITS 9.8 MB 246-252 KB/s, blast 277-282 KB/s. Downloaded JPEG intact (874753 B, FFD8..FFD9).
   `slice=16` on the same build: 202-204 KB/s.
   - STOP (`lx.py :Q#`, round trip incl. its reply wait): 3372-3408 ms idle, 3397-3407 ms during a FITS: unchanged.
@@ -91,7 +91,7 @@ access point still up (Auto), fresh boot:
     back-to-back `sd::job` traffic (bench shows no stall); a card pull mid-download leaks the FILE* (pre-existing).
 - **1c result (spike, worktree branch `worktree-agent-aae2f3d11c0d8feae` commit 44590cf, env `esp32s3cam_lwip`:
   `framework = arduino, espidf`, `TCP_SND_BUF`/`TCP_WND` 23360; app + ota_data flashed, its bootloader NOT flashed),
-  bench-wifi, fresh boot:**
+  bench modem, fresh boot:**
 
   | | blast 2 MB | jpg 875 KB | FITS 9.8 MB |
   |---|---|---|---|
@@ -121,17 +121,17 @@ scratchpad `t5-shots-brief.md`. Then: Sonnet review, merge, task 6 (dark runs to
 (banner), Opus final review, bench pass.
 
 Releases: `v0.21.1-beta.1` then `v0.21.2-beta.1` ... only when the user says when (plan.md "Releases").
-Ask before every flash (memory). Worktree agents need `PLATFORMIO_CORE_DIR='D:\Dev\Projeler\oafe\.pio-core'`.
+Ask before every flash (memory). Worktree agents need `PLATFORMIO_CORE_DIR='<repo>\.pio-core'` (the main checkout's).
 `BACKLOG.md` has an uncommitted camera-binning entry from the image-quality session: not ours, leave it.
 
-Bench 23:30, build 9e86031 (tasks 1-3, new source-built bootloader boots fine), bench-wifi, Link oafe.local:
+Bench 23:30, build 9e86031 (tasks 1-3, new source-built bootloader boots fine), bench modem, the Link at its modem IP:
 jpg 875 KB 414-434 KB/s (4.6-4.9x the 89 KB/s baseline), FITS 9.8 MB 438 KB/s (22 s), jpg byte-identical, STOP during a
 download 3369-3620 ms (unchanged), internal heap min 8152, chip 61-65 C.
 Open:
-- mDNS: no answer to `oafe.local` (Windows ping and a direct mDNS query) on bench-wifi. Modem multicast block or the
+- mDNS: no answer to `oafe.local` (Windows ping and a direct mDNS query) on the bench modem. Modem multicast block or the
   newer mdns 1.15.1 component: test on home WiFi.
-- Home WiFi test not done: the Link joins the strongest saved network (bench hotspot -29 dBm beats home -47), list order
-  ignored at boot. Needs the bench hotspot off ~5 min (user to decide).
+- Home WiFi test not done: the Link joins the strongest saved network (bench modem -29 dBm beats home -47), list order
+  ignored at boot. Needs the bench modem off ~5 min (user to decide).
 - Final bench needs a card in the new layout (the user's card is the 2026-12-06 layout -> Format/Use anyway prompt
   on builds from c346624; old test paths are not listed after Use anyway).
 - The image-quality session merges into this one after compaction (user).
@@ -142,7 +142,7 @@ Open:
 - Release: v0.21.1-beta.1 tag burnt (leak scan hit chance bytes `Z@N.Ld` in bridge-firmware.bin); exact allow entry
   (`CHANCE_HITS`), test build ok, `v0.21.1-beta.2` tagged on dev and pushed (tasks 1-4); dev merged back here.
 - Image-quality work merged into this session: lab build `spike/camera-lab` (worktree agent-aabff79c1e12cbed2,
-  7058669/0aa7fc3) flashed on the bench Link; report `Desktop\OAFE-test-2026-12-07\camera-report.md`, viewer
+  7058669/0aa7fc3) flashed on the bench Link; report `<desktop>\OAFE-test-2026-12-07\camera-report.md`, viewer
   `...\viewer\index.html`. Found: exposures > 9 s cut (BACKLOG Bugs), HW bin averages, gain caps at x8, alignment on hot
   pixels. The bench Link runs the lab build (not a release); reflash a normal build before the final bench.
 - Next: user decision on 30/40/50 s presets, then the exposure fix task; tasks 6, 7; final review; bench.

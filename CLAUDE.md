@@ -57,6 +57,9 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - Boards: adding or changing a board follows `docs/porting-a-board.md` (pins from the vendor's pinout plus a cross-check,
   never copied from Marlin/Klipper, never guessed); `docs/boards.md` and the README table carry its status. Shared
   OAFE code tests `OAFE_STM32`, never a board id. User options: `docs/configuration.md` (one `#define` per line).
+- No personal details in tracked files (the repo is public): no WiFi names, LAN IPs, user or home-folder paths, e-mail,
+  real names beyond the GitHub owner. Use neutral names in plans, BACKLOG and bench scripts; local values go in
+  git-ignored files. The gate's `leak_scan --repo` checks it.
 - Phone side: only stock Safari, Chrome and Firefox. No extra browsers, no native app.
 - User guide: `docs/wiki/` is the source of the GitHub Wiki (README stays short: install, index, boards, safety,
   licence). A change to the phone page, the LCD screens or the settings table updates the wiki pages it touches in the

@@ -1,5 +1,5 @@
 // THROWAWAY bench spike for the OAE bridge (ESP32-S3 CAM). Never merged. No tests, no polish.
-// Answers the checklist in plans/bridge-webui/plan.md "Slice 1: spike-bridge". See ../README.md.
+// Answers the checklist in plans/archive/bridge-webui/plan.md "Slice 1: spike-bridge". See ../README.md.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <ESPmDNS.h>
