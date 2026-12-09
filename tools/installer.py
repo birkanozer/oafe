@@ -53,6 +53,7 @@ BRIDGE_LOCAL = ESP_DIR / "include" / "Configuration_bridge_local.hpp"
 # 2026-12-07 build, not tested on a long root.
 MAX_ROOT_WINDOWS = 34
 PIO_VERSION = "6.2.0"  # the version the repo's own .venv runs (wiki Manual Installation)
+CRYPTO_VERSION = "46.0.7"  # release signature checks (tools/sign_release.py); CI pins the same
 REPO = "birkanozer/oafe"
 PUBLIC_AP_PASS = "oafe12345"  # the documented default (D7): public, so never masked
 MIN_TARGET_VOLTS = 3.0  # ST-Link alone back-powers the Robin at ~2 V: never flash then
@@ -748,8 +749,8 @@ def openocd_exe():
     return CORE_DIR / "packages" / "tool-openocd" / "bin" / ("openocd.exe" if os.name == "nt" else "openocd")
 
 
-def esptool_py():
-    return CORE_DIR / "packages" / "tool-esptoolpy" / "esptool.py"
+def esptool_exe():  # PlatformIO's tool-esptool (v5): a standalone binary, no Python
+    return CORE_DIR / "packages" / "tool-esptool" / ("esptool.exe" if os.name == "nt" else "esptool")
 
 
 def in_repo_venv():
@@ -767,10 +768,18 @@ def pio_version():
         return None
 
 
+def has_cryptography():
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
 SIDE_PACKAGES = {
     "robin": ("platforms/ststm32", "packages/toolchain-gccarmnoneeabi", "packages/framework-arduinoststm32"),
     "esp32": ("platforms/espressif32", "packages/toolchain-xtensa-esp-elf", "packages/framework-arduinoespressif32",
-              "packages/framework-espidf", "packages/tool-esptoolpy"),
+              "packages/framework-espidf", "packages/tool-esptool"),
 }
 SIDE_SIZE = {"robin": "a few hundred MB, once",
              "esp32": "about 1 GB with the first Link build (ESP-IDF, its components), once"}
@@ -809,6 +818,22 @@ def tools_step(sides, controller, install, ask_yes):
         code, _ = run([sys.executable if in_repo_venv() else venv_python(), "-m", "pip", "install", "--disable-pip-version-check", f"platformio=={PIO_VERSION}"])
         if code != 0:
             OUT.step("PlatformIO", "FAILED", "check the internet connection, then run again (install.log has the pip output)")
+            return False
+
+    # cryptography in the repo's .venv, pinned (checks the release signatures; the installer and the gate need it).
+    if has_cryptography():
+        OUT.step("cryptography (signature check) in .venv", "OK")
+    elif not install:
+        OUT.step("cryptography in .venv", "FAILED", "run the installer without --check")
+        ok = False
+    elif not in_repo_venv() and not OUT.dry_run:
+        OUT.step("cryptography in .venv", "FAILED", "run the installer through install.ps1 / install.sh (it makes .venv)")
+        ok = False
+    else:
+        OUT.step(f"cryptography {CRYPTO_VERSION} into .venv", "installing")
+        code, _ = run([sys.executable if in_repo_venv() else venv_python(), "-m", "pip", "install", "--disable-pip-version-check", f"cryptography=={CRYPTO_VERSION}"])
+        if code != 0:
+            OUT.step("cryptography", "FAILED", "check the internet connection, then run again (install.log has the pip output)")
             return False
 
     # Toolchains, frameworks and platforms (PlatformIO keeps them in .pio-core, set in each platformio.ini).
@@ -1211,8 +1236,8 @@ def flash_esp(image, asker, port, from_release=False):
             CACHE_DIR.mkdir(parents=True, exist_ok=True)
             blank.write_bytes(b"\xff" * ESP_OTADATA_SIZE)
         # App only, into app0, and a blank otadata so the bootloader boots app0 (an OTA-updated bridge may run app1).
-        code, _ = run([sys.executable, esptool_py(), "--chip", "esp32s3", "--port", port, "--baud", "460800",
-                       "write_flash", f"0x{ESP_OTADATA_OFFSET:x}", blank, f"0x{ESP_APP_OFFSET:x}", image])
+        code, _ = run([esptool_exe(), "--chip", "esp32s3", "--port", port, "--baud", "460800",
+                       "write-flash", f"0x{ESP_OTADATA_OFFSET:x}", blank, f"0x{ESP_APP_OFFSET:x}", image])
     else:
         code, _ = run([pio_exe(), "run", "-d", ESP_DIR, "-e", "esp32s3cam", "-t", "upload", "--upload-port", port])
     if code != 0:

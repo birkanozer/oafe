@@ -126,6 +126,10 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
 - **Time estimates follow the bench.** Each frame takes its exposure or the save and calibration, whichever is longer
   (about 8.6 s with a master dark, 6 s without), and a session's stack about 50 s plus 5 s per frame (a dark run's 30 s
   plus 5 s): the session card and Create dark frames say so.
+- **A fresh install finds esptool v5 and the signature package.** The installer, the gate and the signing script
+  still looked for the old `tool-esptoolpy` package, so a machine without an older PlatformIO failed `--check` for the
+  ESP32, could not flash a release Link and could not verify signatures. The installer now puts `cryptography` in the
+  repo `.venv` and runs PlatformIO's `tool-esptool` binary.
 - **The page no longer loses its connection when a page opens.** The Camera page opened ~7 requests at once; the
   Link's web server (5 sessions, the least recently used one closed when full) then closed the WebSocket, and the page
   showed "not connected" for a few seconds with its controls coming and going. The page now sends at most 2 API

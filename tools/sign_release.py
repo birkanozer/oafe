@@ -28,7 +28,7 @@ from before the OAFE rename: bridges in the field verify that exact prefix, and 
   python tools/sign_release.py pubkey                     prints the public key (C array) and its SHA-256 fingerprint
   python tools/sign_release.py genkey                     creates a new key; refuses to overwrite one
 
-Needs the `cryptography` package; PlatformIO's esptool ships one (.pio-core/packages/tool-esptoolpy/_contrib).
+Needs the `cryptography` package in the repo's .venv (the installer adds it; or `pip install cryptography` there).
 Run it with the repo's Python: .venv/Scripts/python.exe tools/sign_release.py ...
 """
 import argparse
@@ -50,12 +50,7 @@ try:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 except ImportError:
-    sys.path.insert(0, str(ROOT / ".pio-core" / "packages" / "tool-esptoolpy" / "_contrib"))
-    try:
-        from cryptography.hazmat.primitives import serialization
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-    except ImportError:
-        sys.exit("sign_release: the 'cryptography' package is missing (expected in PlatformIO's tool-esptoolpy/_contrib)")
+    sys.exit("sign_release: the 'cryptography' package is missing: run the installer (or pip install cryptography into the repo .venv)")
 
 
 def raw_public(key):
