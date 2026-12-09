@@ -165,6 +165,37 @@ file. Slices and their order: `docs/architecture.md` §8.
      blocky (6 px output pixels); plain superpixel looks like full res. Noise is not white (binned noise 1.14-1.20x the
      1/k ideal). So: an optional 2x2 for the JPEG of faint extended targets, not a sensitivity fix; a real gain needs
      binning before the readout (step 1, if the sensor sums) or a lower-noise sensor (Plans, "Camera Link 2").
+- **Sky benchmark: one short and one long test, the same on every rig (user 2026-12-09).** A built-in way to compare
+  telescopes, cameras and firmware versions on the sky, so every camera round can be measured the same way.
+  - Target: a standard field that never sets at the site, not a single bright star (Polaris at mag 2 and Vega at mag 0
+    clip in long 8-bit frames). North: the North Polar Sequence around the celestial pole (stars from mag ~2 to 12+,
+    near-constant altitude, so the airmass barely changes through the night). South: there is no polar sequence of the
+    same standing (σ Octantis is mag 5.4); use the field around σ Octantis, or a Cousins E-region at Dec -45° (circumpolar
+    south of 45° S; one of them is always well placed). The Link picks the field from the site's latitude; magnitudes
+    come from the Tycho data it already has, so any well-placed field works the same way.
+  - **Short test**: GoTo, plate solve, a fixed sequence (e.g. 10 x 10 s at x2), then the numbers below.
+  - **Long test**: every default Frame preset (today `10x2,10x4,20x2,20x4`) at the default frame count, with its dark,
+    then the same numbers per preset.
+  - Numbers: zero point (ADU/s for a star of a given magnitude, the real sensitivity), the faintest star found, star
+    width (FWHM in arcsec: focus and optics), background level and noise, plus the conditions (altitude, Moon phase and
+    distance, sky background, sensor and die temperature). A report on the card (beside the session) and in the FITS,
+    so results compare across rigs and versions; sky conditions move the numbers as much as hardware does, so compare
+    runs relative to the background and repeat on several nights.
+  - Before a run the page asks whether to include the location in its files (see the image metadata item), whatever the
+    setting says.
+  - Feeds the zero point and e-/ADU that "Reachable objects" below needs ("Calibrate before building").
+- **Image metadata: every FITS field in the JPEG too, location as an opt-in setting (user 2026-12-09).**
+  - The FITS already carries telescope (`TELESCOP`, `APTDIA`), effective focal length, the optics note (eyepiece and
+    Barlow), pixel size and scale, target (`OBJECT`), date, exposure and gain. Add the pointing (`OBJCTRA`/`OBJCTDEC` from
+    the mount) and, when allowed, the site (`SITELAT`/`SITELONG`).
+  - JPEGs carry no metadata today: write an EXIF block (APP1) with the same fields: date/time, exposure, gain (ISO-like),
+    focal length, the telescope and optics in the model/description fields, target and pointing in the description,
+    software and version; GPS tags only when location is allowed.
+  - Location: a setting, **off by default** (shared images otherwise give away where the user observes, often home).
+    Modes: Off; Fuzzy (decimals dropped: whole degrees, about 100 km); Latitude
+    only; Exact. The benchmark asks per run (above).
+  - Stock browsers and common viewers read EXIF; check the JPEG still opens in Safari, Chrome, Firefox and the phone
+    galleries, and that the FITS cards follow the usual conventions (Siril, ASTAP).
 - **Reachable objects filter and stacking presets per object (user 2026-12-07).** Which OpenNGC objects each optics
   preset can show from the user's site, and how to stack them:
   - The matrix: when the telescope is set or changed (Settings > Optics: telescope, eyepieces, Barlows, camera lens), the
