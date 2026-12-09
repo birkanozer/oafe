@@ -196,6 +196,20 @@ file. Slices and their order: `docs/architecture.md` §8.
     only; Exact. The benchmark asks per run (above).
   - Stock browsers and common viewers read EXIF; check the JPEG still opens in Safari, Chrome, Firefox and the phone
     galleries, and that the FITS cards follow the usual conventions (Siril, ASTAP).
+- **Git tree cleanup (user 2026-12-09).** Do it between rounds, with no agent or worktree running.
+  - Local branches already in `dev`: delete `feature/link-perf`, `feature/night-tools` and the seven
+    `worktree-agent-*` branches that `git branch --merged dev` lists; prune their stale worktrees
+    (`git worktree prune`) and any leftover folders under `.claude/worktrees/`.
+  - Not in `dev`, decide each: `fix/fresh-install-esptool` (one fix, "fresh installs find esptool v5 and the
+    cryptography package": land it through a patch or drop it), `worktree-agent-aae2f3d11c0d8feae` (the lwIP spike,
+    superseded by the 2026-12-07 `framework = arduino, espidf` decision: drop), `spike/camera-lab` (bench only, never
+    merged: keep until the camera round's bench checks are done, then tag it, e.g. `lab/camera-2026-12`, and delete
+    the branch).
+  - The camera round's own branches (`feature/camera-t*`) go when the round squashes into `dev`.
+  - `main` sits behind `dev` by design (fast-forward only at a stable release); nothing to do.
+  - Open user decision carried from the camera round: whether to rewrite history to remove the old handoff files that
+    are in pushed `dev` and 3 beta tags. Rewriting means a force-push and moving tags others may have fetched; the
+    default is to leave history alone.
 - **Reachable objects filter and stacking presets per object (user 2026-12-07).** Which OpenNGC objects each optics
   preset can show from the user's site, and how to stack them:
   - The matrix: when the telescope is set or changed (Settings > Optics: telescope, eyepieces, Barlows, camera lens), the
