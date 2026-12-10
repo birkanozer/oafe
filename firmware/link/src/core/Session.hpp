@@ -10,7 +10,7 @@
 namespace bridge
 {
 constexpr double kSessionExpMin    = 0.01;  // s
-constexpr double kSessionExpMax    = 50;    // s: 65500 lines at the longest line (HTS 8191, 819 us)
+constexpr double kSessionExpMax    = 26;    // s: 26.8 s (32759 lines x HTS 8191) is the maximum at the current 10 MHz sensor clock
 constexpr int kSessionCountMax     = 999;
 constexpr int kSessionGainMax      = 8;     // the OV5640's analog gain stops at x8 (bench 2026-12-08: register 0x100, x16, gives the x8 image)
 constexpr size_t kSessionTargetMax = 16;    // [A-Za-z0-9-]
@@ -77,21 +77,21 @@ uint32_t sessionSeqOf(const char *name);
 
 // Auto metering (decision 0001): after cfg::kSessionSettleMs one probe frame of kAutoProbeExp at the session's gain; its
 // median (stars and hot pixels do not move it) above the raw black scales linearly to kAutoTargetAdu, rounded DOWN to
-// kAutoLadder (the default darks' exposures; 50 s is the sensor's ceiling). A median at kAutoSatAdu or more (saturated)
+// kAutoLadder (the default darks' exposures; the top rung, 20 s, is below the 26 s cap). A median at kAutoSatAdu or more (saturated)
 // gives the shortest rung, one at or below the black the longest.
 // - Target 170 of 255 (8-bit RAW, black included): the top of the wiki Onboarding's 130-170 for imaging, since the
 //   round-down only lowers it (to 2/5 of the signal at worst, between 2 and 5 s). The stack itself needs no level (its
 //   stretch is percentile-based); 170 leaves 85 ADU above the background before the 250 ADU clip the "over" warning
 //   counts.
-// - Probe 5 s: the slowest sky that still fits 50 s at the target (103 ADU above black in 50 s) gives 10 ADU in the
-//   probe, so a whole-ADU median still places it on the ladder; a darker sky only ever asks for 50 s. Bright skies
+// - Probe 5 s: the slowest sky that still fits 20 s at the target (103 ADU above black in 20 s) gives 26 ADU in the
+//   probe, so a whole-ADU median still places it on the ladder; a darker sky only ever asks for 20 s. Bright skies
 //   saturate it and take the shortest rung (the page's over warning still shows).
 // - Black 67 ADU: the raw black with the sensor's black level calibration off (hw/Session, bench, every gain).
 constexpr double kAutoProbeExp = 5;    // s
 constexpr int kAutoTargetAdu   = 170;  // 8-bit RAW median, black included
 constexpr int kAutoBlackAdu    = 67;
 constexpr int kAutoSatAdu      = 250;  // as the frame's "sat" count
-constexpr double kAutoLadder[] = {1, 2, 5, 10, 20, 30, 40, 50};  // s
+constexpr double kAutoLadder[] = {1, 2, 5, 10, 20};  // s
 double sessionAutoExposure(double probeExp, int median);
 // The lock: an Auto start with no exposure yet gets sessionAutoExposure and keeps it (true). Any other start, or an
 // Auto one already locked, is left as it is (false): the exposure never changes during a run. sessionId and sessionDir
@@ -118,6 +118,38 @@ struct SessionLog
     int probeMedian = -1;
 };
 bool sessionLogHead(const SessionLog &l, char *out, size_t cap);
+// A light frame's calibration on its session.txt line: " k=<k|fallback> sigma=<ADU> die=<C>" (k only with a matching
+// master, die only when read: >= 0). False when it does not fit `cap` (kSessionCalibTextMax holds the widest).
+constexpr size_t kSessionCalibTextMax = 48;
+bool sessionCalibText(bool master, float k, bool fallback, float sigma, float die, char *out, size_t cap);
+// A stack's two processing HISTORY cards (design §6; the FITS header has room for them and the white balance card),
+// '\n'-separated, each at most kFitsHistoryMax characters:
+//   "20s_x4_b2ispB_notemp bias 67.1 k 0.91/0.98/1.05 list 412/frame" (the master, its bias, k min/median/max, list
+//   repairs per frame, median; a matching master not applied: "20s_x4_b2ispB_notemp not applied: drift 70 rows"; no
+//   master: "no matching master dark: no bias, dark or list repair"; a dark run's master: no such line),
+//   "sigma-clip kappa 3, 1.23 % rejected; repairs hot 123 cold 45" (or "mean, N <= 4", "mean, no temporal sigma"; the
+//   stack rule's repairs; a master: no repairs).
+// False when it does not fit `cap` or a line is longer than a card.
+constexpr size_t kFitsHistoryMax = 72;
+enum class StackComb : uint8_t
+{
+    Clip,     // the sigma clip (N >= 5 with a temporal sigma)
+    Small,    // plain mean, N <= 4
+    NoSigma,  // plain mean, the temporal sigma not measured
+};
+struct StackHistory
+{
+    bool dark;          // a dark run's master: the combiner line only
+    const char *master; // the master's file name (".fits" left out), nullptr: none matched
+    double bias;
+    float kMin, kMed, kMax;
+    int listMed;        // list repairs per frame, median
+    StackComb comb;
+    double rejectedPct;
+    int hot, cold;      // the stack rule's repairs
+    const char *off = nullptr;  // why a matching master was not applied ("drift 70 rows"), nullptr: it was
+};
+bool sessionStackHistory(const StackHistory &h, char *out, size_t cap);
 // session.txt's end_reason: the error token, else the stop's reason ("cancel" from the page, "nudge" from the guide's
 // halt), else "done".
 const char *sessionEndReason(const char *error, const char *stopReason);
@@ -137,8 +169,15 @@ struct SessionTiming
 constexpr int kOvHtsMin   = 2844;
 constexpr int kOvHtsMax   = 8191;
 constexpr int kOvVtsMin   = 1968;
-constexpr int kOvLinesMax = 65500;
+constexpr int kOvLinesMax = 32759;  // VTS = lines + 8 must stay <= 0x7FFF (the sensor saturates there)
+// A master dark of more than this was cut by the old 65500-line plan (VTS saturated): the exposure it names is not the one it has.
+constexpr double kExpCutBeforeFix = 32759.0 * kOvHtsMin / 1e7;  // 9.3167 s
 SessionTiming sessionTiming(double exp);
+// Exposure slots of frameMs between two kept frames that started at prevUs and curUs (us) that no frame came from
+// (rounded: a gap under 1.5 periods is 0), when the camera task's own work does not explain them: busyMs, from taking
+// the first frame to asking for the next, under one period (short exposures skip slots by design while a frame is
+// calibrated and saved). 0 when curUs is not later or frameMs is 0.
+int sessionLostSlots(int64_t prevUs, int64_t curUs, uint32_t frameMs, uint32_t busyMs);
 
 int sessionGainReg(int gain);  // 0x350A/B value: 16 per x1, 16..1023
 
@@ -200,12 +239,30 @@ bool sessionTimeAfter(const char *compact, uint32_t seconds, char *out, size_t c
 constexpr uint32_t kSessionMarginMB = 32;
 bool sessionFitsCard(int count, uint64_t frameBytes, uint64_t stackBytes, uint32_t freeMB);
 
-// Master darks: /OAFE/DARKS/<darkName>, e.g. "5s_x1.fits" (the exposure as the frames really had it, through
+// The register-set key of every master's name and FITS (OAFEMODE): ISP RAW set B, binned 2x2 (task 4 introduces the mode).
+constexpr const char *kModeKey = "b2ispB";
+// The temperature key (OAFETEMP): no camera temperature sensor yet; a later one writes t<C>, C = 5 x round(T / 5), e.g.
+// t-5, t0, t10. The ESP32 die temperature is never the key (it goes to OAFEDIE, information only).
+constexpr const char *kTempKeyNone = "notemp";
+
+// Master darks: /OAFE/DARKS/<darkName>, e.g. "5s_x1_b2ispB_notemp.fits" (the exposure as the frames really had it, through
 // sessionExpText, so a light and a dark of the same request always meet). False when it does not fit `cap`.
 bool darkName(double exposure, int gain, char *out, size_t cap);
 
+// False for a master made before the exposure fix: EXPTIME over kExpCutBeforeFix and no OAFEVTS card (the frames
+// carry it since). Such a master counts as missing everywhere. True for any other header, also one with no EXPTIME
+// (darkMatches refuses that).
+bool darkCurrent(const char *hdr, size_t n);
+
+// A frame's EXPTIME is the exposure asked, not the one it got: it has no OAFEVTS card (made before the fix) and
+// names more than kExpCutBeforeFix. No master dark of the true exposure fits such frames.
+inline bool exposureWasCut(int vts, double exposure)
+{
+    return vts <= 0 && exposure > kExpCutBeforeFix + 1e-4;  // 1e-4: a FITS EXPTIME has 6 digits, 9.3169 at the limit
+}
+
 // Whether a master dark's header fits a light stack: BITPIX -32, NAXIS1/2 = w/h, IMAGETYP DARK, the same GAIN and
-// EXPTIME within 0.5 % (at least 1 ms).
+// EXPTIME within 0.5 % (at least 1 ms), OAFEMODE == kModeKey, OAFETEMP == kTempKeyNone, and darkCurrent.
 bool darkMatches(const char *hdr, size_t n, double exposure, int gain, int w, int h);
 
 }  // namespace bridge

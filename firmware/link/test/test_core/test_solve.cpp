@@ -336,6 +336,11 @@ TEST(SolveCatalog, BinnedStarsToPixels)
     ASSERT_EQ(solveStarsFromBinned(in, 3, kW, kH, 1100, out), 1);  // the corners are outside the mask
     EXPECT_NEAR(out[0].x, 0.0f, 1e-3);
     EXPECT_NEAR(out[0].y, 0.0f, 1e-3);
+    // A binned session's stars: star image 640x474, sensor px 2560x1896; cell (320, 237) is the centre to half a cell.
+    const Star mid{320.0f, 237.0f, 10};
+    ASSERT_EQ(solveStarsFromBinned(&mid, 1, 2560, 1896, 1100, out), 1);
+    EXPECT_NEAR(out[0].x, 0.0f, kStackBin / 2.0f);
+    EXPECT_NEAR(out[0].y, 0.0f, kStackBin / 2.0f);
 }
 
 // ---------------------------------------------------------------- solver
@@ -770,6 +775,8 @@ TEST(SolveApi, Bodies)
     EXPECT_EQ(vpost(R"({"exp":1,"ra":83.8})", q), SolvePost::BadRequest);
     EXPECT_EQ(vpost(R"({"exp":1,"radius":20})", q), SolvePost::BadRequest);
     EXPECT_EQ(vpost(R"({"exp":0})", q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"exp":27})", q), SolvePost::BadRequest);
+    EXPECT_EQ(vpost(R"({"exp":26})", q), SolvePost::Start);
     EXPECT_EQ(vpost(R"({"exp":1,"gain":9})", q), SolvePost::BadRequest);
     EXPECT_EQ(vpost(R"({"exp":1,"time":"bad"})", q), SolvePost::BadRequest);
     ASSERT_EQ(vpost(R"({"gain":2})", q), SolvePost::Start);  // no exp: Auto exposure, the typed gain

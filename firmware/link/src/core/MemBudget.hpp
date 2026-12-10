@@ -6,8 +6,8 @@
 // Memory for the imaging runs (hw/Session, hw/Solve, hw/Guide): the big buffers' sizes, the loose check before a run
 // is queued ("lowmem" instead of a run that fails half way), the heap line for the logs, and BufSet, the one owner of
 // a run's buffers (every path out of a run frees what it took; a buffer handed on moves with take()/adopt()).
-// Internal RAM runs out first and fragments (firmware/link/CLAUDE.md "Internal RAM and TLS"): the RAW setup needs one
-// ~30 KB internal DMA block of its own, the card transfers a 20 KB one.
+// Internal RAM runs out first and fragments (firmware/link/CLAUDE.md "Internal RAM and TLS"): the RAW setup's ~30 KB
+// internal DMA buffer is the RAW DMA reserve's block (lent to the driver), the card transfers need a 10 KB one.
 namespace bridge
 {
 // Heap numbers at one moment. int* = MALLOC_CAP_INTERNAL, dmaLargest = the largest internal DMA-capable block (what
@@ -22,29 +22,97 @@ struct HeapView
 };
 
 // ---- Sizes (bytes) ----
-// The RAW frame buffer: the driver's GRAYSCALE 2560x1920 (hw/Session), one PSRAM block.
+// Two RAW geometries (hw/Session): full resolution (the guide loop, Frame loop and solve exposure: 2560x1920, one
+// buffer) and hardware 2x2 binned (sessions, single shots, dark runs and their stacks: 1280x948, two buffers).
+// The full RAW frame buffer: the driver's GRAYSCALE 2560x1920, one PSRAM block (4.9 MB: it fits the PSRAM once).
 constexpr uint32_t kMemRawFrame = 2560u * 1920u;
-// The driver's internal DMA buffer for that frame: 2 x 6 lines of 2560 (esp32-camera ll_cam on the S3 with
-// CONFIG_CAMERA_DMA_BUFFER_SIZE_MAX 32768: the largest whole-line half buffer under 16 KB, twice).
+// A binned run's two RAW frame buffers (the driver's size override 1280x948, two buffers: frame cadence = exposure).
+constexpr uint32_t kMemSessionRaw = 2u * 1280u * 948u;
+// The driver's internal DMA buffer for either: 2 x 6 lines of 2560 or 2 x 12 lines of 1280 (esp32-camera ll_cam on the
+// S3 with CONFIG_CAMERA_DMA_BUFFER_SIZE_MAX 32768: the largest whole-line half buffer under 16 KB whose line count
+// divides the height, twice; bench 2026-12-09: the 1280x948 init's "dma buffer 30720").
 constexpr uint32_t kMemRawDma = 2u * 6u * 2560u;
 // What the live view setup (hw/Cam: JPEG, two buffers of 2592 x 1944 / 5 in PSRAM, a 16 KB internal DMA buffer) gives
 // back when a RAW run deinits it.
 constexpr uint32_t kMemLiveFrames = 2u * (2592u * 1944u / 5u);
 constexpr uint32_t kMemLiveDma    = 16384;
-// The card transfer buffer (internal DMA): 4 stored rows of 2556 16-bit pixels. A session takes it after the RAW init
-// and hands it to its stack; the stack's colour JPEG splits it (one float row read + the encoder's output).
-constexpr uint32_t kMemCardIo = 4u * 2556u * 2u;
-constexpr uint32_t kMemCardIoHalf = kMemCardIo / 2;  // = one 32-bit stack row (2556 x 4)
-// The binned luminance for the star search (639 x 480 16-bit), PSRAM: a session, a solve exposure, the guide loop.
+// The card transfer buffer (internal DMA): 4 stored rows of 1280 16-bit pixels (only binned runs write frames). A
+// session takes it after the RAW init and hands it to its stack; the stack's colour JPEG splits it (one float row read
+// + the encoder's output).
+constexpr uint32_t kMemCardIo = 4u * 1280u * 2u;
+constexpr uint32_t kMemCardIoHalf = kMemCardIo / 2;  // = one 32-bit stack row (1280 x 4)
+// The full-resolution star image (639 x 480 16-bit, 4x4 cells), PSRAM: a solve exposure, the guide and Frame loops.
 constexpr uint32_t kMemBinned = 639u * 480u * 2u;
-// A session besides the frame: the binned frame and its session.txt header text (+ 8 bytes per frame of alignment).
-constexpr uint32_t kMemSessionPsram = kMemBinned + 3072u;
-// A stack (hw/Session stack()): the strip sum (float), count and bytes (128 rows), the colour preview (3 x 639 x 480
-// 16-bit, the largest single block) and the noise crops (2 x 256^2 floats, 2 x 256^2 bytes); a re-stack also bins
-// each frame once (kMemBinned) while all of them are held.
-constexpr uint32_t kMemStackPreview = 3u * 639u * 480u * 2u;
-constexpr uint32_t kMemStackPsram =
-    128u * 2556u * (4u + 2u + 1u) + kMemStackPreview + 2u * 256u * 256u * 4u + 2u * 256u * 256u;
+// A binned run's star image (640 x 474 16-bit, 2x2 cells of the binned frame: 4x4 sensor pixels as above).
+constexpr uint32_t kMemSessionBinned = 640u * 474u * 2u;
+// A binned session's copy of the frame it saves: the driver's buffer goes back at once, so a slow card save never
+// holds one of the two and costs a frame.
+constexpr uint32_t kMemSessionCopy = 1280u * 948u;
+// A session besides the frames: its star image, the save copy and its session.txt header text (+ 16 bytes per frame:
+// alignment, k, sigma). The live calibration's buffers (1.5-2.2 MB, hw/Session) are optional and not counted.
+constexpr uint32_t kMemSessionPsram = kMemSessionBinned + kMemSessionCopy + 3072u;
+// A stack (hw/Session stack(), binned 1280x948, design §5.5, §5.8). Strip rows R = clamp(2 MiB / (N x 1280 x 2), 8,
+// kMemStackRowsMax), even (the preview takes row pairs); more than 50 frames (two passes, no N-frame buffer): the most.
+// The upper clamp is 40, not the design's 64: at 64 frames counts of 12-13 took ~6.1 MB, more than N = 20 (bench B4
+// may lower it to 16).
+constexpr int kMemStackRowsMax = 40;
+constexpr int memStackRows(int n)
+{
+    const int r = n > 50 ? kMemStackRowsMax : static_cast<int>((2u << 20) / (static_cast<uint32_t>(n < 1 ? 1 : n) * 2560u));
+    return (r < 8 ? 8 : r > kMemStackRowsMax ? kMemStackRowsMax : r) & ~1;
+}
+// Master rows beyond a strip: the frames' vertical drift plus the list repair's 4 rows on each side.
+constexpr int kMemStackDrift = 64;
+constexpr uint32_t kMemStackHotCap = 1280u * 948u / 100u + 1u;  // the master hot list (top 1 %), uint32 each
+constexpr uint32_t kMemStackPreview = 3u * 640u * 474u * 2u;   // colour preview 640x474 RGB 16-bit, the largest block
+constexpr uint32_t kMemStackCrops   = 2u * 256u * 256u * 4u + 2u * 256u * 256u;  // noise crops: 2 float sums, 2 frames
+// The N-frame strip buffer (int16 ADU x 16), or for more than 50 frames the two-pass sums (mean, M2, sum float; count,
+// kept uint16) plus one frame's strip.
+constexpr uint32_t memStackStrip(int n)
+{
+    const uint32_t px = static_cast<uint32_t>(memStackRows(n)) * 1280u;
+    return n > 50 ? px * (3u * 4u + 2u * 2u + 2u) : static_cast<uint32_t>(n) * px * 2u;
+}
+// Everything a stack of n frames holds at its peak (the strip loop): the strip buffer, the master rows (uint16), one
+// frame's calibrated (float) and raw rows (R + 8), the combined rows (float, R + 36: core/Calib calibRuleCap), the rule's
+// free mask, work (calibWorkWords), scratch, mask and list flags, the per-frame repair counts and frame list (16 B), the
+// hot list, the preview and the noise crops.
+constexpr uint32_t memStackPsram(int n)
+{
+    const uint32_t r = static_cast<uint32_t>(memStackRows(n)), w = 1280u;
+    const uint32_t scratch = r * w / 5u + 1u > 3u * w ? r * w / 5u + 1u : 3u * w;
+    return memStackStrip(n) + (r + kMemStackDrift) * w * 2u + (r + 8u) * w * 5u + (r + 36u) * w * 4u + w * 948u / 8u +
+           4u * w * 8u + scratch * 4u + ((r + 4u) * w + 7u) / 8u + kMemStackHotCap + static_cast<uint32_t>(n) * 20u +
+           kMemStackHotCap * 4u + kMemStackPreview + kMemStackCrops;
+}
+constexpr uint32_t memStackPeak()
+{
+    uint32_t m = 0;
+    for (int n = 1; n <= 999; ++n)  // kSessionCountMax
+        m = memStackPsram(n) > m ? memStackPsram(n) : m;
+    return m;
+}
+constexpr uint32_t kMemStackPsram = memStackPeak();
+// The largest single block a stack takes: the N-frame strip buffer (up to 2 MiB) or the preview.
+constexpr uint32_t memStackBlock(int n)
+{
+    return memStackStrip(n) > kMemStackPreview ? memStackStrip(n) : kMemStackPreview;
+}
+constexpr uint32_t memStackBlockPeak()
+{
+    uint32_t m = 0;
+    for (int n = 1; n <= 999; ++n)  // kSessionCountMax
+        m = memStackBlock(n) > m ? memStackBlock(n) : m;
+    return m;
+}
+// A re-stack's pass 1 (before the stack's buffers): a whole frame, its star image, the free mask, the samples hp(X), hp(L)
+// and frame 1's residual (core/Calib calibSampleCap each), the binned X, the master prep's row ring (hw/Session
+// kPrepRing float rows), the hot list and work.
+constexpr uint32_t kMemRestackPrepRing = 48;
+constexpr uint32_t kMemRestackPass1 = 1280u * 948u + 640u * 474u * 2u * 2u + 1280u * 948u / 8u +
+                                      3u * (1280u * 948u / 7u + 1u) * 2u + kMemRestackPrepRing * 1280u * 4u +
+                                      kMemStackHotCap * 4u +
+                                      4u * 1280u * 8u + 8192u;
 // Internal RAM left for the rest of the Link (WiFi, httpd, FatFs file objects) while a run holds its blocks.
 constexpr uint32_t kMemInternalSpare = 4096;
 
@@ -56,13 +124,15 @@ struct MemNeed
     uint32_t intFree;   // internal free
     uint32_t dmaBlock;  // one internal DMA block of this
 };
-// A RAW run from the live view (session, solve exposure, guide loop) with `extraPsram` of its own buffers: the live
-// view's buffers come back first, so this is a PSRAM total only. Internal RAM is left to the RAW init and the run's
+// A RAW run from the live view (session, solve exposure, guide loop) with `extraPsram` of its own buffers and `frames`
+// of RAW frame buffers (kMemRawFrame full resolution, kMemSessionRaw a binned run): the live view's buffers come back
+// first, so this is a PSRAM total only. Internal RAM is left to the RAW init and the run's
 // own allocations (they end the run with "lowmem"): what is free internally when the request comes is no guide (a
 // catalog build or a download gives its blocks back when a session starts, the live view its DMA buffer).
-MemNeed memNeedRaw(uint32_t extraPsram);
-// A stack (restack: POST /api/cam/stack, which also takes its own card buffer and bins every frame).
-MemNeed memNeedStack(bool restack);
+MemNeed memNeedRaw(uint32_t extraPsram, uint32_t frames = kMemRawFrame);
+// A stack of `frames` (its memStackPsram and memStackBlock; 0: not known yet, a re-stack: the peaks over every count).
+// restack: POST /api/cam/stack, which also takes its own card buffer.
+MemNeed memNeedStack(bool restack, int frames = 0);
 // A plate solve's catalog read: the catalog stars in PSRAM and one internal DMA block for its card buffer, nothing
 // more internal (a "source":"session" solve runs beside a session, which leaves ~12 KB internal).
 constexpr uint32_t kMemCatalogIo = 4096;  // hw/Solve kIoBytes
@@ -99,7 +169,7 @@ public:
     BufSet(const BufSet &)            = delete;
     BufSet &operator=(const BufSet &) = delete;
 
-    // A buffer the run needs: nullptr when there is no memory (ok() is false from then on) or the set is full.
+    // A buffer the run needs: nullptr when there is no memory (ok() is false until release()) or the set is full.
     template <class T> T *get(size_t count, MemKind kind) { return static_cast<T *>(raw(count * sizeof(T), kind, true)); }
     // A buffer the run can do without (ok() stays as it was).
     template <class T> T *maybe(size_t count, MemKind kind) { return static_cast<T *>(raw(count * sizeof(T), kind, false)); }
@@ -110,12 +180,12 @@ public:
     bool adopt(void *p);
     // Frees one buffer early (nullptr or one the set does not hold: nothing).
     void drop(void *p);
-    void release();
+    void release();  // frees every buffer; the set starts over (ok() again: a run's one retry)
     bool ok() const { return !failed_; }
     int held() const;
 
 private:
-    static constexpr int kMax = 12;
+    static constexpr int kMax = 20;  // a stack holds 16
     void *raw(size_t bytes, MemKind kind, bool required);
     void *takeRaw(void *p);
     const MemPort &port_;
@@ -124,15 +194,21 @@ private:
 };
 
 // ---- The RAW DMA reserve ----
-// One internal DMA block for the RAW init's DMA buffer (the driver's plain heap_caps_malloc(kMemRawDma, MALLOC_CAP_DMA)),
-// taken at boot before WiFi, httpd and the tasks fragment the heap, and handed back to the heap while a RAW init needs
-// it, an outbound TLS session needs internal RAM, or the live view setup or a re-stack finds no block of its own. Taken again once
+// One internal DMA block for the RAW init's DMA buffer, taken at boot before WiFi, httpd and the tasks fragment the heap.
+// A RAW init uses the block itself (lendBlock: the patched driver's esp_camera_oafe_dma_buffer, never freed meanwhile),
+// and so do the live view setup and a re-stack's card buffer when they find no block of their own (lendIfShort): freed
+// for them instead, their long-lived buffer and whatever else lands beside it split the hole for good (bench t10: the
+// live view's lend, then every session "lowmem" until a reboot). It goes back to the heap only while an outbound TLS
+// session needs internal RAM (lend), for minutes at most. Taken again once
 // nobody has it out: kMemRawReserve (1 KB for the driver's small allocations or another task landing in the hole first),
 // else kMemRawDma alone (a long-lived block in that 1 KB tail); a failed take is tried again at the next back()
 // and by the loop every kMemReserveRetryMs (take() with nobody holding it).
 // Not thread-safe: hw/Mem holds it under a mutex.
 constexpr uint32_t kMemRawReserve = kMemRawDma + 1024u;
 constexpr uint32_t kMemReserveRetryMs = 10000u;  // a failed try costs one heap_caps_malloc
+// A camera init while an HTTPS session has the block out waits up to this for it to come back (hw/Mem reserveCamera,
+// reserveLive): an init meanwhile would put its DMA buffer, then the live view's, in the hole (bench t10 step 5).
+constexpr uint32_t kMemReserveTlsWaitMs = 30000u;
 // The live view setup's DMA block as the largest-block number must show it: kMemLiveDma, the allocator's size-class
 // rounding (up to 512 bytes here) and heap poisoning's 12.
 constexpr uint32_t kMemLiveDmaNeed = kMemLiveDma + 1024u;
@@ -143,28 +219,35 @@ class DmaReserve
 public:
     enum Owner : uint8_t
     {
-        Raw   = 1,  // a RAW run, from initRaw() until the RAW camera is deinitialised
+        Raw   = 1,  // a RAW run's camera (lendBlock), from initRaw() until the RAW camera is deinitialised
         Tls   = 2,  // an outbound HTTPS session (net/Update open() until its client is cleaned up)
-        Live  = 4,  // the live view setup's init, when it found no DMA block of its own
+        Live  = 4,  // the live view setup's DMA buffer, when it found no DMA block of its own (until its deinit)
         Stack = 8,  // a re-stack's card buffer (hw/Session stackRun), when it found no DMA block of its own
     };
     explicit DmaReserve(const MemPort &port) : port_(port) {}
     // Takes the block unless it is held or out. The bytes held afterwards (0: no block was free).
     uint32_t take();
-    // `who` needs the memory: the block goes back to the heap. True when it was held (freed now).
+    // `who` (an HTTPS session) needs the memory: the block goes back to the heap. True when it was held (freed now);
+    // never while someone uses it in place (lendBlock): `who` is out then, with nothing freed.
     bool lend(uint8_t who);
+    // `who` uses the block itself in place (a RAW init's camera DMA buffer, ...): `who` is out, the block stays held and
+    // is never freed until back(who). The block (held() bytes), or nullptr when none is held or another owner than a
+    // live view uses it: the driver mallocs its own.
+    void *lendBlock(uint8_t who = Raw);
     // `who` is done: once nobody else has it out the block is taken again. True when this call tried (held() tells).
     bool back(uint8_t who);
-    // An init or buffer that needs one internal DMA block of `block`: the reserve is lent to `who` when `h` (taken with
-    // the reserve held) has none. True when it was lent.
-    bool lendIfShort(const HeapView &h, uint32_t block, uint8_t who);
+    // An init or buffer that needs one internal DMA block of `block`: the block itself (lendBlock) when `h` (taken with
+    // the reserve held) has none and nobody uses it in place; else nullptr.
+    void *lendIfShort(const HeapView &h, uint32_t block, uint8_t who);
     uint32_t held() const { return bytes_; }
+    uint32_t spare() const { return inPlace_ ? 0 : bytes_; }  // held and not in use: what a lend would free
     uint8_t out() const { return out_; }
 
 private:
     const MemPort &port_;
-    void *p_        = nullptr;
-    uint32_t bytes_ = 0;
-    uint8_t out_    = 0;
+    void *p_         = nullptr;
+    uint32_t bytes_  = 0;
+    uint8_t out_     = 0;
+    uint8_t inPlace_ = 0;  // the owners using p_ itself (lendBlock)
 };
 }  // namespace bridge

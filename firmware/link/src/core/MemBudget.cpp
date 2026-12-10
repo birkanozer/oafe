@@ -13,14 +13,18 @@ uint32_t less(uint32_t a, uint32_t b)
 }
 }  // namespace
 
-MemNeed memNeedRaw(uint32_t extraPsram)
+MemNeed memNeedRaw(uint32_t extraPsram, uint32_t frames)
 {
-    return MemNeed{less(kMemRawFrame + extraPsram, kMemLiveFrames), 0, 0, 0};
+    return MemNeed{less(frames + extraPsram, kMemLiveFrames), 0, 0, 0};
 }
 
-MemNeed memNeedStack(bool restack)
+MemNeed memNeedStack(bool restack, int frames)
 {
-    return MemNeed{kMemStackPsram + (restack ? kMemBinned : 0), kMemStackPreview,
+    // The run's own count (a single shot needs ~3.9 MB, not the 5.8 MB peak); a re-stack's pass 1 is freed before the
+    // stack's buffers are taken: the larger of the two.
+    const uint32_t st = frames > 0 ? memStackPsram(frames) : kMemStackPsram;
+    const uint32_t ps = restack && kMemRestackPass1 > st ? kMemRestackPass1 : st;
+    return MemNeed{ps, frames > 0 ? memStackBlock(frames) : memStackBlockPeak(),
                    restack ? kMemCardIo + kMemInternalSpare : 0, restack ? kMemCardIo : 0};
 }
 
@@ -109,6 +113,7 @@ void BufSet::release()
             port_.free(p_[i]);
             p_[i] = nullptr;
         }
+    failed_ = false;
 }
 
 int BufSet::held() const
@@ -136,7 +141,7 @@ uint32_t DmaReserve::take()
 bool DmaReserve::lend(uint8_t who)
 {
     out_ |= who;
-    if (!p_)
+    if (!p_ || inPlace_)
         return false;
     port_.free(p_);
     p_     = nullptr;
@@ -144,19 +149,29 @@ bool DmaReserve::lend(uint8_t who)
     return true;
 }
 
+void *DmaReserve::lendBlock(uint8_t who)
+{
+    out_ |= who;
+    if (!p_ || (inPlace_ & ~(who | Live)))  // another owner uses it (a re-stack's buffer); a live view is down by now
+        return nullptr;
+    inPlace_ |= who;
+    return p_;
+}
+
 bool DmaReserve::back(uint8_t who)
 {
     if (!(out_ & who))  // never lent (a RAW run that ended before its init): nothing to take back
         return false;
     out_ &= static_cast<uint8_t>(~who);
+    inPlace_ &= static_cast<uint8_t>(~who);
     if (out_ || p_)
         return false;
     take();
     return true;
 }
 
-bool DmaReserve::lendIfShort(const HeapView &h, uint32_t block, uint8_t who)
+void *DmaReserve::lendIfShort(const HeapView &h, uint32_t block, uint8_t who)
 {
-    return p_ && h.dmaLargest < block && lend(who);
+    return p_ && !inPlace_ && h.dmaLargest < block ? lendBlock(who) : nullptr;
 }
 }  // namespace bridge

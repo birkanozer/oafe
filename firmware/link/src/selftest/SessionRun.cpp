@@ -22,6 +22,7 @@
 
 #include "core/JsonLite.hpp"
 #include "core/Nights.hpp"
+#include "core/Session.hpp"
 #include "hw/Sd.hpp"
 #include "net/NetView.hpp"
 #include "selftest/StNet.hpp"
@@ -114,7 +115,10 @@ bool waitSession(char *out, size_t cap, uint32_t limitMs)
             std::snprintf(last, sizeof(last), "%s", out);
         }
         if (!std::strcmp(st, "done") || !std::strcmp(st, "failed"))
+        {
+            vTaskDelay(pdMS_TO_TICKS(3000));  // the live view comes back only after the stack (hw/Cam runSession)
             return !std::strcmp(st, "done");
+        }
     }
     return false;
 }
@@ -173,16 +177,16 @@ void checkRefusals()
 #ifndef OAFE_SESSIONTEST_NIGHT_RUNS
 #define OAFE_SESSIONTEST_NIGHT_RUNS \
     "{\"exp\":5,\"count\":10,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
-    "{\"exp\":50,\"count\":2,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":26,\"count\":2,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
     "{\"exp\":20,\"count\":3,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
-    "{\"exp\":30,\"count\":3,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":25,\"count\":3,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
     "{\"exp\":5,\"count\":3,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
     "{\"exp\":5,\"count\":3,\"gain\":4,\"target\":\"NIGHTTEST\"}", \
     "{\"exp\":10,\"count\":3,\"gain\":1,\"target\":\"NIGHTTEST\"}", \
     "{\"exp\":10,\"count\":3,\"gain\":4,\"target\":\"NIGHTTEST\"}", \
     "{\"exp\":20,\"count\":3,\"gain\":4,\"target\":\"NIGHTTEST\"}", \
-    "{\"exp\":30,\"count\":3,\"gain\":4,\"target\":\"NIGHTTEST\"}", \
-    "{\"exp\":50,\"count\":2,\"gain\":4,\"target\":\"NIGHTTEST\"}"
+    "{\"exp\":25,\"count\":3,\"gain\":4,\"target\":\"NIGHTTEST\"}", \
+    "{\"exp\":26,\"count\":2,\"gain\":4,\"target\":\"NIGHTTEST\"}"
 #endif
 const char *const kNightRuns[] = {OAFE_SESSIONTEST_NIGHT_RUNS};
 
@@ -315,7 +319,10 @@ void fileCheck()
     download("OAFE/NIGHTS/NODATE/STACKED/NIGHTTEST_0.5s_x1_n3_S0012.jpg");
     download("OAFE/NIGHTS/NODATE/RAWS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012_001.fits");
     download("OAFE/NIGHTS/NODATE/RAWS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012.fits");
-    download("OAFE/DARKS/0.5s_x1.fits");
+    char master[96], name[48];
+    darkName(sessionTiming(0.5).exposure, 1, name, sizeof(name));  // the keyed name a 0.5 s x1 dark run writes
+    std::snprintf(master, sizeof(master), "OAFE/DARKS/%s", name);
+    download(master);
     download("OAFE/DARKS/nothere.fits");
     download("OAFE/NIGHTS/../x.fits");
     Serial.println("SR DONE");
@@ -325,7 +332,8 @@ void fileCheck()
 #ifdef OAFE_SESSIONTEST_CLEANUP
 // Removes the bench's own data only: run folders whose name starts with "NIGHTTEST_" (light runs; or has "_NIGHTTEST_",
 // an old name) or "target=NIGHTTEST" in their session text (dark runs are named DARK) in every night, with their files,
-// and the lit-room master dark /OAFE/DARKS/0.5s_x1.fits with its .txt. Never anything else.
+// and the lit-room master dark of 0.5 s x1 (/OAFE/DARKS/<darkName>, e.g. 0.5s_x1_b2ispB_notemp.fits) with its .txt.
+// Never anything else.
 bool benchDarkRun(const char *dir)
 {
     char path[300], name[80], head[512] = "";
@@ -435,8 +443,14 @@ bool cleanJob(void *)
                     break;
             }
         }
-    Serial.printf("SR rm /sd/OAFE/DARKS/0.5s_x1.fits -> %d\n", std::remove("/sd/OAFE/DARKS/0.5s_x1.fits"));
-    Serial.printf("SR rm /sd/OAFE/DARKS/0.5s_x1.txt -> %d\n", std::remove("/sd/OAFE/DARKS/0.5s_x1.txt"));
+    char name[48], fits[96], txt[96];
+    if (darkName(sessionTiming(0.5).exposure, 1, name, sizeof(name)))
+    {
+        std::snprintf(fits, sizeof(fits), "/sd/OAFE/DARKS/%s", name);
+        std::snprintf(txt, sizeof(txt), "/sd/OAFE/DARKS/%.*s.txt", static_cast<int>(std::strlen(name) - 5), name);
+        Serial.printf("SR rm %s -> %d\n", fits, std::remove(fits));
+        Serial.printf("SR rm %s -> %d\n", txt, std::remove(txt));
+    }
     return true;
 }
 
@@ -502,7 +516,8 @@ void checkJpeg(const char *rel)
         last[1] = buf[q.len - 1];
     }
     Serial.printf("SR JPG END %ld\n", size);
-    Serial.printf("SR jpeg %s: %ld bytes, SOF %dx%d, EOI %s\n", rel, size, w, h,
+    Serial.printf("SR jpeg %s: %ld bytes, SOF %dx%d (%s), EOI %s\n", rel, size, w, h,
+                  w == 1280 && h == 948 ? "binned 1280x948 ok" : "NOT 1280x948",
                   last[0] == 0xFF && last[1] == 0xD9 ? "ok" : "MISSING");
     heap_caps_free(buf);
 }

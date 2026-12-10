@@ -11,7 +11,7 @@
 namespace bridge
 {
 constexpr int kDarkPairsMax      = 24;
-constexpr int kDarkFramesDefault = 20;
+constexpr int kDarkFramesDefault = 30;
 constexpr int kDarkFramesMax     = 99;
 constexpr size_t kDarkPairsTextMax = 256;  // "12.345x16," is 10 characters
 constexpr size_t kDarksJsonMax     = 512;
@@ -29,21 +29,26 @@ struct DarkPlan
     int frames;  // per pair, 1..kDarkFramesMax
 };
 
-// 10/20/30/40/50 s at x1, x2 and x4, 20 frames each (15 pairs).
+// 10 and 20 s at x2 and x4, 30 frames each (4 pairs).
 void darkPlanDefault(DarkPlan &p);
 
 // "10x1, 0.5x4;20x8": pairs of exposure (s) and gain, written <exp>x<gain>, apart by commas, semicolons or newlines
 // (spaces are ignored). Replaces plan.pair and plan.n (not frames); blank text restores the defaults. A pair that would
 // make the same master dark as an earlier one is dropped. False, plan untouched: a malformed or out-of-range pair, none
-// of them, or more than kDarkPairsMax. A gain above kSessionGainMax is out of range; with `dropOver` (a list stored
-// before the sensor's x8 cap) such pairs are dropped instead, and the list is refused only when none is left.
+// of them, or more than kDarkPairsMax. A gain above kSessionGainMax or an exposure above kSessionExpMax is out of
+// range; with `dropOver` (a list stored before the sensor's x8 cap or the 26 s cap) such pairs are dropped instead,
+// and the list is refused only when none is left.
 bool darkPairsParse(const char *text, DarkPlan &plan, bool dropOver = false);
 // The same list in its canonical form, "10x1,0.5x4,20x8" (<= kDarkPairsTextMax with the NUL).
 bool darkPairsText(const DarkPlan &plan, char *out, size_t cap);
 
-// The master dark's file name for a requested exposure and gain, "10s_x4.fits" (/OAFE/DARKS): the exposure as the frames really
+// The master dark's file name for a requested exposure and gain, "10s_x4_b2ispB_notemp.fits" (/OAFE/DARKS): the exposure as the frames really
 // have it (whole sensor lines), which is what the stack of a dark session and a light stack both use.
 bool darkNameFor(double exp, int gain, char *out, size_t cap);
+
+// Whether a finished dark run of `newCount` frames replaces the master that has `oldCount` (its STACKCNT; 0: none, or
+// no count): at least as many frames (the ruling says "more"; one comparison, so a veto is a one-character change).
+bool masterReplaces(int oldCount, int newCount);
 
 // The pairs of `plan` whose master dark `have(ctx, name)` does not know, as indexes into plan.pair; returns how many.
 int darkTodo(const DarkPlan &plan, bool (*have)(void *, const char *), void *ctx, uint8_t *idx);
@@ -58,7 +63,7 @@ bool darkPlanHas(const DarkPlan &plan, double exp, int gain);
 bool darkHaveText(const DarkPlan &plan, const uint8_t *idx, int n, char *out, size_t cap);
 
 // Estimated seconds: RAW setup, the settle frames (whole frames, cfg::kSessionSettleMs), `frames` exposures with their
-// card writes, and the stack that makes the master dark. Bench-calibrated constants, an estimate for the "about N min".
+// save and calibration, and the stack that makes the master dark. Bench-calibrated constants, an estimate for the "about N min".
 uint32_t darkPairSeconds(double exp, int frames);
 uint32_t darkRunSeconds(const DarkPlan &plan, const uint8_t *idx, int n);
 

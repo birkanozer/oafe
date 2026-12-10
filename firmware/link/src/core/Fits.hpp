@@ -39,6 +39,13 @@ struct FitsHeader
     const char *software;     // SWCREATE
     const char *history;      // HISTORY cards, one per '\n'-separated line (each cut at 72 chars), or nullptr
     const FitsOptics *optics; // TELESCOP, APTDIA, FOCALLEN, XPIXSZ, YPIXSZ, PIXSCALE and the optics COMMENT, or nullptr
+    int vts;                  // OAFEVTS, the VTS written (lines), written when > 0
+    const char *mode = nullptr;  // OAFEMODE (core/Session kModeKey), written when set
+    const char *temp = nullptr;  // OAFETEMP (kTempKeyNone or "t<C>"), written when set
+    double bias      = -1;       // OAFEBIAS, ADU: a master's bias frames median, a stack's bias used; written when >= 0
+    double die       = -1;       // OAFEDIE, ESP32 die C (information only), written when >= 0 (shortcut: a die below 0 C is not recorded; it never runs that cold)
+    int binning      = 0;        // XBINNING, YBINNING (sensor pixels per stored pixel, each way), written when > 1
+    double k         = -1;       // OAFEK, a light frame's dark scale to its master (core/Calib calibFrame), written when >= 0
 };
 
 // The whole header (cards then END, space-padded to a 2880 multiple). Returns its length, 0 when it does not fit
@@ -56,6 +63,9 @@ void fitsRowF32(const float *v, size_t n, uint8_t *out);
 // The value of `key` in a header (as written above): a string without its quotes and trailing blanks, a number as
 // text. False when the key is not among the cards before END or the value does not fit `cap`.
 bool fitsCard(const char *hdr, size_t n, const char *key, char *out, size_t cap);
+
+// Whether an END card is among the first n bytes' cards (a header that was cut or is not FITS has none).
+bool fitsHasEnd(const char *hdr, size_t n);
 
 // The text after `prefix` of the first COMMENT card that starts with it (trailing blanks cut). False when none or it
 // does not fit `cap`.

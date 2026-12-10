@@ -25,6 +25,7 @@
 #include "core/Version.hpp"
 #include "hw/Catalog.hpp"
 #include "hw/Mem.hpp"
+#include "hw/Session.hpp"
 #include "net/Http.hpp"
 #include "net/Log.hpp"
 #include "net/NetView.hpp"
@@ -711,6 +712,8 @@ const char *startJob(updapi::Cmd c, const char *tag, bool down, const char **sta
         return "custom";
     if (netview::read().staIp == 0)  // the access point has no way out: only a joined hotspot reaches GitHub
         return "offline";
+    if (session::imagingRun())  // the page says "an imaging session is running": check again after it
+        return "session";
     if (c != updapi::Cmd::Check && !netview::mountQuiet())
         return "mount busy";
     if (c != updapi::Cmd::Check && catalog::uploading())  // the reboot would cut it (a build resumes after one)
@@ -914,6 +917,8 @@ void tick(uint32_t now, bool online)
     }
     if (!autoTimer.due(online, now) || autoState != 0)
         return;
+    if (session::imagingRun())  // deferred: tried again every kUpdateBusyMs until the run ends
+        return autoTimer.ran(updapi::OnlineTimer::Result::Busy, now);
     if (rebooting || !claim(true))  // an upload or a page-started GitHub job
         return autoTimer.ran(updapi::OnlineTimer::Result::Busy, now);
     if (!outbound::take())  // the planes fetch or the catalog download

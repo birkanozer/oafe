@@ -152,14 +152,14 @@ TEST(SessionTest, NtAndTheFrameLimit)
 // The session's files by its folder name (core/Nights runFile), one helper for the writers and the readers.
 TEST(SessionTest, FilesFollowTheFolder)
 {
-    SessionStart s{50, 20, 1, "UMA", "20261207T031233Z", false, SessionMode::Auto};
+    SessionStart s{20, 20, 1, "UMA", "20261207T031233Z", false, SessionMode::Auto};
     const std::string base = id(s);
-    EXPECT_EQ(base, "UMA_auto50s_x1_n20_20261207031233");
+    EXPECT_EQ(base, "UMA_auto20s_x1_n20_20261207031233");
     char f[96];
     ASSERT_TRUE(nights::runFile(nights::RunFile::Text, base.c_str(), 0, f, sizeof(f)));
-    EXPECT_STREQ(f, "UMA_auto50s_x1_n20_20261207031233.txt");
+    EXPECT_STREQ(f, "UMA_auto20s_x1_n20_20261207031233.txt");
     ASSERT_TRUE(nights::runFile(nights::RunFile::Frame, base.c_str(), 20, f, sizeof(f)));
-    EXPECT_STREQ(f, "UMA_auto50s_x1_n20_20261207031233_020.fits");
+    EXPECT_STREQ(f, "UMA_auto20s_x1_n20_20261207031233_020.fits");
 }
 
 TEST(SessionTest, SeqOf)
@@ -179,6 +179,24 @@ TEST(SessionTest, SeqOf)
     EXPECT_EQ(sessionSeqOf(nullptr), 0u);
 }
 
+// Exposure slots lost between two kept frames, from their start times (bench t10: one slot of a 20-frame run went
+// without a log line).
+TEST(SessionTest, LostSlotsBetweenFrames)
+{
+    EXPECT_EQ(sessionLostSlots(0, 10'004'000, 10000, 4400), 0);  // the next slot (the sensor runs a few ms long)
+    EXPECT_EQ(sessionLostSlots(0, 20'007'000, 10000, 4400), 1);  // bench t10: back after 4.4 s, one slot skipped
+    EXPECT_EQ(sessionLostSlots(0, 30'000'000, 10000, 4400), 2);
+    EXPECT_EQ(sessionLostSlots(0, 14'000'000, 10000, 4400), 0);  // under 1.5 periods: jitter, not a lost slot
+    EXPECT_EQ(sessionLostSlots(0, 16'000'000, 10000, 4400), 1);
+    EXPECT_EQ(sessionLostSlots(0, 20'007'000, 10000, 10000), 0);  // the task was busy a whole period: its own doing
+    // The 0.56 s minimum frame: calibration and save (seconds) skip slots by design, never reported.
+    EXPECT_EQ(sessionLostSlots(0, 4'480'000, 560, 3900), 0);
+    EXPECT_EQ(sessionLostSlots(0, 1'680'000, 560, 100), 2);  // unless the task was back within a period
+    EXPECT_EQ(sessionLostSlots(5'000'000, 5'000'000, 560, 0), 0);  // never negative
+    EXPECT_EQ(sessionLostSlots(5'000'000, 1'000'000, 560, 0), 0);
+    EXPECT_EQ(sessionLostSlots(0, 10'000'000, 0, 0), 0);  // no period known
+}
+
 TEST(SessionTest, TimingShortUsesDriverFrame)
 {
     const SessionTiming t = sessionTiming(0.5);
@@ -196,17 +214,38 @@ TEST(SessionTest, TimingLongStretchesVtsThenHts)
     EXPECT_EQ(t.lines, 28129);
     EXPECT_EQ(t.vts, 28137);
     EXPECT_NEAR(t.exposure, 8, 0.0003);
-    t = sessionTiming(30);
+    t = sessionTiming(20);
     EXPECT_GT(t.hts, 2844);
     EXPECT_LE(t.lines, kOvLinesMax);
-    EXPECT_NEAR(t.exposure, 30, 0.001);
+    EXPECT_NEAR(t.exposure, 20, 0.001);
     t = sessionTiming(kSessionExpMax);
     EXPECT_LE(t.hts, kOvHtsMax);
-    EXPECT_LE(t.vts, 65535);
+    EXPECT_LE(t.vts, 32767);
     EXPECT_NEAR(t.exposure, kSessionExpMax, 0.001);
     t = sessionTiming(0.01);
     EXPECT_EQ(t.lines, 35);
     EXPECT_EQ(t.vts, 1968);
+}
+
+// The sensor's VTS saturates at 0x7FFF: a longer plan was cut (10 s gave 9.3 s, 20 s gave 10 s).
+TEST(SessionTest, TimingNeverExceedsTheSensorVtsAndIsTrue)
+{
+    for (int c = 1; c <= 2600; ++c)
+        EXPECT_LE(sessionTiming(c * 0.01).vts, 32767) << c * 0.01;
+    for (double e : {10.0, 15.0, 20.0, 25.0, 26.0})
+        EXPECT_NEAR(sessionTiming(e).exposure, e, 0.001) << e;
+    EXPECT_EQ(sessionTiming(10).hts, 3053);
+    EXPECT_EQ(sessionTiming(20).hts, 6106);
+}
+
+// Old frames named a longer exposure than they got: a re-stack must not pair them with a true-exposure master.
+TEST(SessionTest, ExposureWasCutOnlyForOldLongFrames)
+{
+    EXPECT_TRUE(exposureWasCut(0, 20));
+    EXPECT_TRUE(exposureWasCut(0, kExpCutBeforeFix + 0.001));
+    EXPECT_FALSE(exposureWasCut(0, kExpCutBeforeFix));
+    EXPECT_FALSE(exposureWasCut(0, 5));
+    EXPECT_FALSE(exposureWasCut(32767, 20));  // the card is there: the exposure is true
 }
 
 TEST(SessionTest, GainReg)
@@ -276,6 +315,13 @@ TEST(StackTest, BinRowSumsBlocks)
     stackBinRow(rows.data(), 8, 8, out);
     EXPECT_EQ(out[0], 16);
     EXPECT_EQ(out[1], 160);
+    // A binned run's star image: 2x2 cells of the 1280-wide frame (one Bayer cell, 4x4 sensor pixels).
+    uint16_t cells[4];
+    stackBinRow(rows.data(), 8, 8, cells, 2);
+    EXPECT_EQ(cells[0], 4);
+    EXPECT_EQ(cells[1], 4);
+    EXPECT_EQ(cells[2], 40);
+    EXPECT_EQ(cells[3], 40);
 }
 
 TEST(StackTest, FindsStarsNotHotPixels)
@@ -290,6 +336,22 @@ TEST(StackTest, FindsStarsNotHotPixels)
     EXPECT_NEAR(out[1].y, 40.6f, 0.15f);
     for (int i = 0; i < n; ++i)
         EXPECT_FALSE(std::fabs(out[i].x - 60) < 1 && std::fabs(out[i].y - 50) < 1);
+}
+
+TEST(StackTest, FindsStarsOnlyInTheWindow)
+{
+    // A binned run's star image: the sensor's border (here x < 40, y < 10) is left out of the search and the background,
+    // with the usual 3-pixel margin inside the window; positions stay in whole-image pixels.
+    const std::vector<Star> stars{{30.3f, 40.6f, 800}, {100.0f, 20.0f, 2000}, {70.5f, 90.2f, 400}, {80.0f, 11.0f, 900}};
+    const auto img = field(160, 120, stars);
+    Star out[10];
+    const int n = stackFindStars(img.data(), 160, 120, out, 10, 40, 10, 160, 120);
+    ASSERT_EQ(n, 2);
+    EXPECT_NEAR(out[0].x, 100.0f, 0.1f);
+    EXPECT_NEAR(out[0].y, 20.0f, 0.1f);
+    EXPECT_NEAR(out[1].x, 70.5f, 0.15f);
+    EXPECT_NEAR(out[1].y, 90.2f, 0.15f);
+    EXPECT_EQ(stackFindStars(img.data(), 160, 120, out, 10), 4);  // the whole image: all of them
 }
 
 TEST(StackTest, NoStarsInFlatField)
@@ -316,6 +378,11 @@ TEST(StackTest, OffsetFromShiftedField)
     EXPECT_EQ(stackEvenShift(dx), 14);
     EXPECT_EQ(stackEvenShift(dy) % 2, 0);  // about -9: an even shift next to it
     EXPECT_LE(std::abs(stackEvenShift(dy) + 9), 1);
+    // Binned frames: a star-image pixel is 2 frame pixels, the shift stays even (keeps the Bayer phase).
+    EXPECT_EQ(stackEvenShift(3.6f, 2), 8);
+    EXPECT_EQ(stackEvenShift(3.4f, 2), 6);
+    EXPECT_EQ(stackEvenShift(-2.4f, 2), -4);
+    EXPECT_EQ(stackEvenShift(dy, 2) % 2, 0);
 }
 
 TEST(StackTest, AlignIsConfidentOrZero)
@@ -331,6 +398,10 @@ TEST(StackTest, AlignIsConfidentOrZero)
     EXPECT_EQ(dx, 14);
     EXPECT_EQ(dx % 2, 0);
     EXPECT_EQ(dy % 2, 0);
+    int bx = 0, by = 0;
+    ASSERT_TRUE(stackAlign(ra, na, rb, nb, 160, 120, bx, by, 2));  // binned frame pixels
+    EXPECT_EQ(std::abs(bx - 7), 1);  // 3.5 star-image px = 7 frame px: an even shift next to it
+    EXPECT_EQ(by % 2, 0);
     // Too few stars: zero offset.
     EXPECT_FALSE(stackAlign(ra, 2, rb, nb, 160, 120, dx, dy));
     EXPECT_EQ(dx, 0);
@@ -374,23 +445,6 @@ TEST(StackTest, OffsetFailsWithoutAgreement)
     EXPECT_FALSE(stackOffset(ref, 0, frm, 3, 1.0f, dx, dy, m));
 }
 
-TEST(StackTest, AddRowShifts)
-{
-    const uint8_t adu[6] = {1, 2, 3, 4, 5, 6};
-    float sum[6]         = {};
-    uint16_t cnt[6]      = {};
-    stackAddRow(adu, 6, 2, sum, cnt);
-    EXPECT_FLOAT_EQ(sum[0], 3);
-    EXPECT_FLOAT_EQ(sum[3], 6);
-    EXPECT_EQ(cnt[4], 0);
-    stackAddRow(adu, 6, -2, sum, cnt);
-    EXPECT_FLOAT_EQ(sum[0], 3);
-    EXPECT_FLOAT_EQ(sum[2], 5 + 1);
-    EXPECT_EQ(cnt[0], 1);
-    EXPECT_EQ(cnt[3], 2);
-    EXPECT_EQ(cnt[5], 1);
-}
-
 TEST(StackTest, AduRoundTrip16)
 {
     const uint8_t be[6] = {0x80, 0x00, 0x81, 0x00, 0x7F, 0x00};
@@ -401,18 +455,26 @@ TEST(StackTest, AduRoundTrip16)
     EXPECT_EQ(adu[2], 255);
 }
 
-TEST(StackTest, PreviewIsBggrSuperpixel)
+TEST(StackTest, PreviewIsGrbgSuperpixel)
 {
-    // 4x4 block: B=10 at even/even, R=40 at odd/odd, G=20 elsewhere.
+    // 4x4 block, GRBG: R=40 at even row / odd column, B=10 at odd row / even column, G=20 elsewhere.
     float m[16];
     for (int y = 0; y < 4; ++y)
         for (int x = 0; x < 4; ++x)
-            m[y * 4 + x] = (y % 2 == 0 && x % 2 == 0) ? 10.0f : (y % 2 == 1 && x % 2 == 1) ? 40.0f : 20.0f;
+            m[y * 4 + x] = (y % 2 == 1 && x % 2 == 0) ? 10.0f : (y % 2 == 0 && x % 2 == 1) ? 40.0f : 20.0f;
     uint16_t rgb[3];
     stackPreviewRow(m, 4, 4, rgb);
     EXPECT_EQ(rgb[0], 40 * 256);
     EXPECT_EQ(rgb[1], 20 * 256);
     EXPECT_EQ(rgb[2], 10 * 256);
+    // 2x2 cells (a binned run): one Bayer cell each, two per row of 4.
+    m[0] = 30;  // the first cell's top G
+    uint16_t two[6];
+    stackPreviewRow(m, 4, 4, two, 2);
+    EXPECT_EQ(two[0], 40 * 256);
+    EXPECT_EQ(two[1], 25 * 256);
+    EXPECT_EQ(two[2], 10 * 256);
+    EXPECT_EQ(two[4], 20 * 256);
 }
 
 TEST(StackTest, StretchIsMonotonicAndPutsMedianLow)
@@ -458,6 +520,20 @@ TEST(SessionTest, FitsCardCountsFramesStackAndMargin)
     EXPECT_TRUE(sessionFitsCard(999, frame, stack, 16384));
 }
 
+TEST(SessionTest, FitsCardCountsBinnedFrames)
+{
+    // hw/Session's card room for a binned run: a 1280x948 16-bit FITS frame (one header block + the data padded to a
+    // block) is about 2.4 MB, a quarter of the full-resolution one; the stack's 32-bit FITS plus its colour JPEG.
+    constexpr uint64_t kMB   = 1024ull * 1024ull;
+    constexpr uint64_t frame = 2880 + (1280ull * 948 * 2 + 2879) / 2880 * 2880;
+    constexpr uint64_t stack = 2880 + (1280ull * 948 * 4 + 2879) / 2880 * 2880 + 1280ull * 948 * 3;
+    EXPECT_EQ(frame, 2430720u);
+    const uint64_t needMB = (20 * frame + stack + kMB - 1) / kMB + kSessionMarginMB;
+    EXPECT_TRUE(sessionFitsCard(20, frame, stack, static_cast<uint32_t>(needMB)));
+    EXPECT_FALSE(sessionFitsCard(20, frame, stack, static_cast<uint32_t>(needMB - 1)));
+    EXPECT_TRUE(sessionFitsCard(999, frame, stack, 4096));  // 999 binned frames fit a 4 GB card
+}
+
 TEST(SessionTest, DarkBodies)
 {
     SessionStart s{};
@@ -477,18 +553,20 @@ TEST(SessionTest, DarkBodies)
 
 TEST(SessionTest, DarkNameFollowsTheRealExposure)
 {
-    // /OAFE/DARKS/<exp>s_x<gain>.fits, shared by every night.
+    // /OAFE/DARKS/<exp>s_x<gain>_<mode>_<temp>.fits, shared by every night.
     char n[48];
     ASSERT_TRUE(darkName(sessionTiming(5).exposure, 1, n, sizeof(n)));
-    EXPECT_STREQ(n, "5s_x1.fits");
+    EXPECT_STREQ(n, "5s_x1_b2ispB_notemp.fits");
     ASSERT_TRUE(darkName(sessionTiming(20).exposure, 4, n, sizeof(n)));
-    EXPECT_STREQ(n, "20s_x4.fits");
-    ASSERT_TRUE(darkName(sessionTiming(50).exposure, 8, n, sizeof(n)));
-    EXPECT_STREQ(n, "50s_x8.fits");
+    EXPECT_STREQ(n, "20s_x4_b2ispB_notemp.fits");
+    ASSERT_TRUE(darkName(sessionTiming(26).exposure, 8, n, sizeof(n)));
+    EXPECT_STREQ(n, "26s_x8_b2ispB_notemp.fits");
     ASSERT_TRUE(darkName(sessionTiming(0.5).exposure, 2, n, sizeof(n)));
-    EXPECT_STREQ(n, "0.5s_x2.fits");
+    EXPECT_STREQ(n, "0.5s_x2_b2ispB_notemp.fits");
     EXPECT_FALSE(darkName(5, 0, n, sizeof(n)));
     EXPECT_FALSE(darkName(5, 1, n, 8));
+    EXPECT_STREQ(kModeKey, "b2ispB");
+    EXPECT_STREQ(kTempKeyNone, "notemp");
 }
 
 TEST(SessionTest, LogHeadIsKeyValue)
@@ -531,14 +609,38 @@ TEST(SessionTest, LogHeadIsKeyValue)
 TEST(SessionTest, DarkMatchesOnlyItsSettings)
 {
     static char hdr[kFitsBlock];
+    int vts           = 0;
+    const char *mode  = kModeKey;
+    const char *temp  = kTempKeyNone;
     auto make = [&](int bitpix, int w, double exp, int gain, const char *type) {
         FitsHeader h{bitpix, w, 1920, exp, gain, nullptr, "DARK", "BGGR", type, bitpix < 0 ? 10 : 0, nullptr, "t",
-                     nullptr, nullptr};
+                     nullptr, nullptr, vts, mode, temp};
         return fitsHeader(h, hdr, sizeof(hdr));
     };
     const double e = sessionTiming(20).exposure;
+    // A 20 s master with no OAFEVTS was cut by the old VTS limit: it is no dark for a true 20 s light.
     ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
+    EXPECT_FALSE(darkCurrent(hdr, sizeof(hdr)));
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));
+    vts = 32767;
+    ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
+    EXPECT_TRUE(darkCurrent(hdr, sizeof(hdr)));
     EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));
+    vts = 0;
+    const double e5 = sessionTiming(5).exposure;  // under 9.3 s the old masters are fine
+    ASSERT_GT(make(-32, 2556, e5, 4, "DARK"), 0u);
+    EXPECT_TRUE(darkCurrent(hdr, sizeof(hdr)));
+    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e5, 4, 2556, 1920));
+    // The boundary: exactly kExpCutBeforeFix is still true, just above it is not (without OAFEVTS).
+    vts = 0;
+    ASSERT_GT(make(-32, 2556, kExpCutBeforeFix, 4, "DARK"), 0u);
+    EXPECT_TRUE(darkCurrent(hdr, sizeof(hdr)));
+    ASSERT_GT(make(-32, 2556, kExpCutBeforeFix + 0.001, 4, "DARK"), 0u);
+    EXPECT_FALSE(darkCurrent(hdr, sizeof(hdr)));
+    vts = 32767;
+    ASSERT_GT(make(-32, 2556, kExpCutBeforeFix + 0.001, 4, "DARK"), 0u);
+    EXPECT_TRUE(darkCurrent(hdr, sizeof(hdr)));
+    ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
     EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e * 1.004, 4, 2556, 1920));
     EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e * 1.01, 4, 2556, 1920));  // other exposure
     EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 1, 2556, 1920));         // other gain
@@ -547,6 +649,22 @@ TEST(SessionTest, DarkMatchesOnlyItsSettings)
     EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));  // a light stack is no dark
     ASSERT_GT(make(16, 2556, e, 4, "DARK"), 0u);
     EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));  // a single dark frame, not the master
+    // The register-set key and the temperature key are matched exactly; a master without them (an old one) never is.
+    ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
+    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));
+    mode = nullptr;
+    ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));  // no OAFEMODE
+    mode = "b2ispA";
+    ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));
+    mode = kModeKey;
+    temp = "t5";
+    ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));
+    temp = nullptr;
+    ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));  // no OAFETEMP
 }
 
 TEST(StackTest, DarkFrom32ScalesAndClamps)
@@ -562,24 +680,6 @@ TEST(StackTest, DarkFrom32ScalesAndClamps)
     EXPECT_EQ(d[3], 65535);
 }
 
-TEST(StackTest, DarkIsSubtractedAtTheSensorPixelBeforeTheShift)
-{
-    // A hot pixel at sensor x = 4 (200 ADU in the frame, 190 in the dark), black 67, sky 10 above it. With a shift of 2
-    // the reference x = 2 takes sensor x = 4: the hot pixel goes away there, not at reference x = 4.
-    uint8_t adu[8]   = {77, 77, 77, 77, 200, 77, 77, 77};
-    uint16_t dark[8] = {};
-    for (auto &d : dark)
-        d = 67 * 256;
-    dark[4]         = 190 * 256;  // the hot pixel's dark level (black included)
-    float sum[8]    = {};
-    uint16_t cnt[8] = {};
-    stackAddRowDark(adu, dark, 8, 2, sum, cnt);
-    for (int x = 0; x < 6; ++x)
-        EXPECT_FLOAT_EQ(sum[x], 10) << x;
-    EXPECT_EQ(cnt[6], 0);
-    EXPECT_EQ(cnt[0], 1);
-}
-
 TEST(StackTest, PreviewClampsNegativeMeans)
 {
     std::vector<float> m(4 * 4, -3.0f);
@@ -592,12 +692,12 @@ TEST(StackTest, PreviewClampsNegativeMeans)
 
 TEST(StackTest, DebayerFlatColourIsExact)
 {
-    // BGGR mosaic of one colour: B 1000, G 2000, R 3000 everywhere -> every output pixel (3000, 2000, 1000).
+    // GRBG mosaic of one colour: B 1000, G 2000, R 3000 everywhere -> every output pixel (3000, 2000, 1000).
     const int w = 8, h = 4;
     std::vector<uint16_t> m(w * h);
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x)
-            m[y * w + x] = (y % 2 == 0) ? (x % 2 == 0 ? 1000 : 2000) : (x % 2 == 0 ? 2000 : 3000);
+            m[y * w + x] = (y % 2 == 0) ? (x % 2 == 0 ? 2000 : 3000) : (x % 2 == 0 ? 1000 : 2000);
     std::vector<uint16_t> rgb(3 * w);
     for (int y = 0; y < h; ++y)
     {
@@ -615,16 +715,16 @@ TEST(StackTest, DebayerFlatColourIsExact)
 
 TEST(StackTest, DebayerInterpolatesNeighbours)
 {
-    // Row 0 (B G B G ...): B at even x = 100 * x, G = 7; rows 1 (G R ...): R at odd x = 50.
+    // GRBG. Row 1 (B G B G ...): B at even x = 100 * x + 100, G = 7; rows 0 and 2 (G R ...): R at odd x = 50.
     const int w = 6;
     uint16_t r0[w], r1[w];
     for (int x = 0; x < w; ++x)
     {
-        r0[x] = x % 2 == 0 ? static_cast<uint16_t>(100 * x + 100) : 7;
-        r1[x] = x % 2 == 0 ? 7 : 50;
+        r1[x] = x % 2 == 0 ? static_cast<uint16_t>(100 * x + 100) : 7;
+        r0[x] = x % 2 == 0 ? 7 : 50;
     }
     uint16_t rgb[3 * w];
-    stackDebayerRow(r1, r0, r1, w, 0, rgb);
+    stackDebayerRow(r0, r1, r0, w, 1, rgb);
     EXPECT_EQ(rgb[3 * 1 + 2], (100 + 300) / 2);  // B at the green x = 1: mean of its left and right blues
     EXPECT_EQ(rgb[3 * 1], 50);                   // R there: mean of the reds above and below
     EXPECT_EQ(rgb[3 * 2 + 1], 7);                // G at the blue x = 2: its four greens
@@ -973,7 +1073,7 @@ TEST(SessionModeTest, RefusesMalformedAndMixedModes)
              R"({"preset":true,"exp":20,"count":10})",
              R"({"preset":true,"exp":20,"gain":1,"count":12})",
              R"({"preset":true,"exp":20,"gain":1})",
-             R"({"preset":true,"exp":51,"gain":1,"count":10})",
+             R"({"preset":true,"exp":27,"gain":1,"count":10})",
              R"({"preset":true,"exp":20,"gain":9,"count":10})",
              R"({"preset":true,"exp":20,"gain":1,"count":10,"dark":true})",
              R"({"stop":true,"auto":true})", R"({"stop":true,"preset":true})"})
@@ -987,9 +1087,8 @@ TEST(SessionModeTest, AutoExposureScalesToTheTargetAboveBlack)
     EXPECT_DOUBLE_EQ(sessionAutoExposure(10, kAutoTargetAdu), 10);  // an exact rung stays
     EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 120), 5);     // 9.7 s -> 5
     EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 100), 10);    // 15.6 s -> 10
-    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 80), 30);     // 39.6 s -> 30
-    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 78), 40);     // 46.8 s -> 40
-    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 77), 50);     // 51.5 s -> 50, the sensor ceiling
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 80), 20);     // 39.6 s -> 20, the top rung
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 77), 20);     // 51.5 s -> 20
     EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 200), 2);     // 3.9 s -> 2 (down, never up)
     EXPECT_DOUBLE_EQ(sessionAutoExposure(5, 249), 2);     // 2.8 s -> 2
     EXPECT_DOUBLE_EQ(sessionAutoExposure(0.5, 200), 1);   // under the shortest rung: the shortest
@@ -1008,10 +1107,10 @@ TEST(SessionModeTest, AutoExposureSaturatedAndBlackProbes)
 {
     EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, kAutoSatAdu), 1);  // saturated: the shortest rung
     EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, 255), 1);
-    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, kAutoBlackAdu), 50);  // nothing above black: the longest
-    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, 40), 50);
-    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, 0), 50);
-    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, kAutoBlackAdu + 1), 50);
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, kAutoBlackAdu), 20);  // nothing above black: the longest
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, 40), 20);
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, 0), 20);
+    EXPECT_DOUBLE_EQ(sessionAutoExposure(kAutoProbeExp, kAutoBlackAdu + 1), 20);
 }
 
 TEST(SessionModeTest, AutoLockIsOnceAndNamesTheRunOnlyThen)
@@ -1025,13 +1124,13 @@ TEST(SessionModeTest, AutoLockIsOnceAndNamesTheRunOnlyThen)
     EXPECT_EQ(id(s, 0), "<fail>");
     EXPECT_FALSE(sessionDir(s, 0, dir, sizeof(dir)));
     ASSERT_TRUE(sessionAutoLock(s, kAutoProbeExp, 80));
-    EXPECT_DOUBLE_EQ(s.exp, 30);
-    EXPECT_EQ(id(s, 0), "M42_auto30s_x4_n20_20261205213000");  // Auto says so
+    EXPECT_DOUBLE_EQ(s.exp, 20);
+    EXPECT_EQ(id(s, 0), "M42_auto20s_x4_n20_20261205213000");  // Auto says so
     // Locked for the whole run: a later probe (a brighter sky) changes nothing.
     EXPECT_FALSE(sessionAutoLock(s, kAutoProbeExp, 200));
-    EXPECT_DOUBLE_EQ(s.exp, 30);
+    EXPECT_DOUBLE_EQ(s.exp, 20);
     EXPECT_FALSE(sessionAutoLock(s, kAutoProbeExp, kAutoSatAdu));
-    EXPECT_DOUBLE_EQ(s.exp, 30);
+    EXPECT_DOUBLE_EQ(s.exp, 20);
     // Preset and custom runs are never metered.
     ASSERT_EQ(post(R"({"exp":2,"count":3})", s, stack), SessionPost::Start);
     EXPECT_FALSE(sessionAutoLock(s, kAutoProbeExp, 80));
@@ -1113,4 +1212,58 @@ TEST(SessionModeTest, StatusLongestBodyFits)
     ASSERT_TRUE(sessionStatusJson(s, out, sizeof(out)));
     EXPECT_NE(std::strstr(out, R"("darkAdvice":{"exp":12.345,"gain":8}})"), nullptr) << out;
     EXPECT_LT(std::strlen(out), 700u) << std::strlen(out);  // room left for a longer error token
+}
+
+TEST(SessionTest, CalibTextPerFrame)
+{
+    char b[kSessionCalibTextMax];
+    ASSERT_TRUE(sessionCalibText(true, 0.98768f, false, 1.234f, 58.31f, b, sizeof(b)));
+    EXPECT_STREQ(b, " k=0.9877 sigma=1.23 die=58.3");
+    ASSERT_TRUE(sessionCalibText(true, 1.0f, true, 2.5f, -1, b, sizeof(b)));
+    EXPECT_STREQ(b, " k=fallback sigma=2.50");  // no die reading: left out
+    ASSERT_TRUE(sessionCalibText(false, 0, false, 1.5f, 40, b, sizeof(b)));
+    EXPECT_STREQ(b, " sigma=1.50 die=40.0");  // no master: no k
+    // The widest values fit kSessionCalibTextMax; a smaller buffer is refused.
+    EXPECT_TRUE(sessionCalibText(true, 1, true, 99999.99f, 999.9f, b, sizeof(b)));
+    EXPECT_FALSE(sessionCalibText(true, 1, true, 99999.99f, 999.9f, b, 20));
+}
+
+TEST(SessionTest, StackHistoryCards)
+{
+    char b[2 * (kFitsHistoryMax + 1) + 1];
+    StackHistory h{false, "20s_x4_b2ispB_notemp.fits", 67.123, 0.912f, 0.98f, 1.054f, 412, StackComb::Clip, 1.234, 123, 45};
+    ASSERT_TRUE(sessionStackHistory(h, b, sizeof(b)));
+    EXPECT_STREQ(b, "20s_x4_b2ispB_notemp bias 67.1 k 0.91/0.98/1.05 list 412/frame\n"
+                    "sigma-clip kappa 3, 1.23 % rejected; repairs hot 123 cold 45");
+    h.off = "drift 70 rows";  // a matching master not applied
+    ASSERT_TRUE(sessionStackHistory(h, b, sizeof(b)));
+    EXPECT_STREQ(b, "20s_x4_b2ispB_notemp not applied: drift 70 rows\n"
+                    "sigma-clip kappa 3, 1.23 % rejected; repairs hot 123 cold 45");
+    h.off    = nullptr;
+    h.master = nullptr;
+    h.comb   = StackComb::Small;
+    ASSERT_TRUE(sessionStackHistory(h, b, sizeof(b)));
+    EXPECT_STREQ(b, "no matching master dark: no bias, dark or list repair\nmean, N <= 4; repairs hot 123 cold 45");
+    h.comb = StackComb::NoSigma;
+    ASSERT_TRUE(sessionStackHistory(h, b, sizeof(b)));
+    EXPECT_NE(std::strstr(b, "\nmean, no temporal sigma; repairs"), nullptr) << b;
+    h.dark = true;  // a master: the combiner alone
+    h.comb = StackComb::Clip;
+    h.rejectedPct = 0.5;
+    ASSERT_TRUE(sessionStackHistory(h, b, sizeof(b)));
+    EXPECT_STREQ(b, "sigma-clip kappa 3, 0.50 % rejected");
+    EXPECT_FALSE(sessionStackHistory(h, b, 10));
+}
+
+// The widest cards (the longest master name, every count at its most) stay within a FITS HISTORY card each.
+TEST(SessionTest, StackHistoryWorstCaseFitsCards)
+{
+    char b[2 * (kFitsHistoryMax + 1) + 1];
+    const StackHistory h{false, "12.345s_x8_b2ispB_notemp.fits", 255.0, 5.0f, 5.0f, 5.0f, 12135, StackComb::Clip,
+                         100.0, 1213440, 1213440};
+    ASSERT_TRUE(sessionStackHistory(h, b, sizeof(b)));
+    const char *nl = std::strchr(b, '\n');
+    ASSERT_NE(nl, nullptr);
+    EXPECT_LE(static_cast<size_t>(nl - b), kFitsHistoryMax);
+    EXPECT_LE(std::strlen(nl + 1), kFitsHistoryMax);
 }

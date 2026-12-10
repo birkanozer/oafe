@@ -96,7 +96,7 @@ The OpenAstroExplorer (OAE) mechanical design is by OpenAstroTech under **CC BY-
 |---|---|---|---|---|
 | [arduino-esp32](https://github.com/espressif/arduino-esp32) | 3.3.12 (PlatformIO `framework-arduinoespressif32` 4.30312.261116) | **LGPL-2.1-or-later** | (c) Arduino LLC, Espressif and contributors | Arduino API, WiFi/Network, ESPmDNS, Preferences, Update, LittleFS, FS. Statically linked |
 | [ESP-IDF](https://github.com/espressif/esp-idf) | v5.5.5 (inside the pre-built Arduino libs 3.3.12) | Apache-2.0 | (c) Espressif Systems | WiFi, `esp_http_server`, `esp_http_client`, TLS, SNTP, OTA partition writes, SD/MMC, drivers. Linked |
-| esp32-camera (`espressif/esp32-camera`) | as in the Arduino libs | Apache-2.0 | (c) 2015-2016 Espressif Systems | OV5640 driver and capture. Linked |
+| esp32-camera (`espressif/esp32-camera`) | 2.2.0, vendored and patched in `firmware/link/vendor/esp32-camera` (`PATCHES.md`) | Apache-2.0 | (c) 2015-2016 Espressif Systems | OV5640 driver and capture. Linked |
 | [mbedTLS](https://github.com/Mbed-TLS/mbedtls) (in ESP-IDF) | as ESP-IDF | Apache-2.0 (dual "Apache-2.0 OR GPL-2.0-or-later"; used under Apache-2.0) | (c) Arm Limited | TLS for GitHub and ADS-B downloads, SHA-512 for the update check |
 | [FreeRTOS kernel](https://github.com/FreeRTOS/FreeRTOS-Kernel) (in ESP-IDF) | as ESP-IDF | MIT | (c) Amazon.com, Inc. or its affiliates | tasks. Linked |
 | [lwIP](https://savannah.nongnu.org/projects/lwip/) (in ESP-IDF) | as ESP-IDF | BSD-3-Clause | (c) 2001, 2002 Swedish Institute of Computer Science | TCP/IP, sockets, SNTP. Linked |

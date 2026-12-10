@@ -33,7 +33,7 @@ Inside a night, newest first, five of each at a time (**More sessions (n)**, **M
 
 | Group | Each line | Buttons |
 | --- | --- | --- |
-| **Sessions** | Local time, the target's common name ("No target" for a session named `NT`), then "M42 · 10 s x4 · 12 frames" ("Auto 50 s x1" for an Auto session). One line is the session's stacked JPEG (`STACKED`) and its folder (`RAWS`) together (a JPEG whose folder you deleted on a computer shows alone). A single shot is a session of one frame (`..._n1_<time>`). A session that runs now shows **running now** and has no Delete. | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames** (each when it is there), **Delete** (the JPEG and the folder) |
+| **Sessions** | Local time, the target's common name ("No target" for a session named `NT`), then "M42 · 10 s x4 · 12 frames" ("Auto 20 s x4" for an Auto session). One line is the session's stacked JPEG (`STACKED`) and its folder (`RAWS`) together (a JPEG whose folder you deleted on a computer shows alone). A single shot is a session of one frame (`..._n1_<time>`). A session that runs now shows **running now** and has no Delete. | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames** (each when it is there), **Delete** (the JPEG and the folder) |
 | **Dark runs** | The frames of one Create dark frames pair. | **session.txt**, **Frames**, **Delete** |
 
 There are no thumbnails: a picture loads only when you tap it, so the Link's connection and memory stay free.
@@ -43,7 +43,7 @@ There are no thumbnails: a picture loads only when you tap it, so the Link's con
 ![A session](images/web-05-images-02-frames.png)
 
 **Frames** lists every file in the session's folder (paged): **View** draws a RAW frame at full size; **Download**
-saves it as stored (16-bit FITS). A RAW frame is the sensor's colour mosaic (Bayer BGGR), so its preview shows a fine
+saves it as stored (16-bit FITS). A RAW frame is the sensor's colour mosaic (Bayer GRBG), so its preview shows a fine
 checker pattern: that is the data, not a fault. Use Siril or DeepSkyStacker on the FITS files for real work.
 
 session.txt starts with one `key=value` line per fact (mode, exposure, gain, frames, start in UTC, mount position,
@@ -56,6 +56,19 @@ One line per master dark (exposure and gain), six at a time (**More (n)**): the 
 `.txt` goes with it). They are
 shared by every night ([Dark frames](Camera-and-Imaging#dark-frames)).
 
+A master is named `<exp>s_x<gain>_b2ispB_notemp.fits`. The two keys say how it was made, and a light only subtracts a
+master with the same keys: `b2ispB` is the mode (2x2 hardware binning, ISP RAW, register set B), `notemp` the sensor
+temperature step. There is no sensor temperature reading yet, so it is always `notemp`; once a sensor comes the same
+field holds a step of 5 degrees (`t5`, `t10`) and a master is only used at its own step. The frame count is not part of
+the name: it is in the master (`STACKCNT`) and its `.txt`, and a dark run with at least as many frames replaces the master.
+
+A master from before binning (full resolution, no keys in its name) is listed with "old, unused": it is kept, never subtracted and never counted for "no dark yet". Delete it when you like.
+
+The FITS files carry the camera's mode: `XBINNING` and `YBINNING` (2), `OAFEMODE` (`b2ispB`), `OAFETEMP` (`notemp`),
+`OAFEVTS` (the sensor's frame length written), `EXPTIME`, `OAFEDIE` (the ESP32's die temperature, for information only),
+and in a master `OAFEBIAS` (the median of its bias frames) and `STACKCNT` (frames combined). A stack's `HISTORY` lists
+the bias, the master used and the range of the dark scale k.
+
 ![Master darks](images/web-05-images-04-darks.png)
 
 ## The card's folders
@@ -65,7 +78,7 @@ OAFE/NIGHTS/<night>/STACKED/     the stacked JPEGs only: <name>.jpg, one per ses
 OAFE/NIGHTS/<night>/RAWS/        one folder per session, named as its JPEG, <target>_<exp>s_x<gain>_n<count>_<UTC
                                  start>: its frames (<name>_001.fits), <name>.fits and <name>.txt (the session text)
 OAFE/NIGHTS/<night>/DARKRUNS/    one folder per dark run (target DARK), its preview JPEG in it
-OAFE/DARKS/                      master darks
+OAFE/DARKS/                      master darks (<exp>s_x<gain>_b2ispB_notemp.fits)
 OAFE/CATALOG/                    the star and object catalogs (Settings > SD card)
 OAFE/BACKUP, OAFE/FIRMWARE       the Drive's settings backups and the Drive firmware the Link downloaded
 ```
@@ -98,7 +111,7 @@ joins a hotspot that has internet. (Folder and file names use the phone's time i
 
 **Download** saves the file to the phone at full size and full bit depth, exactly as it is on the card: no smaller
 copy. The page stays where it is (Safari puts the file in Files > Downloads; Chrome and Firefox in their downloads).
-A RAW frame is about 9.8 MB and a stack FITS about 19.6 MB; over the Link's WiFi that takes several seconds each.
+A RAW frame is about 2.4 MB and a stack FITS about 4.9 MB; over the Link's WiFi that takes several seconds each.
 
 ![Preview](images/web-05-images-03-view.png)
 

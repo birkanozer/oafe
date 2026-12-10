@@ -30,20 +30,21 @@ DarksPost post(const std::string &body, DarksReq &r)
 }
 }  // namespace
 
-TEST(DarksTest, DefaultsAreFifteenPairsOfTwentyFrames)
+TEST(DarksTest, DefaultsAreFourPairsOfThirtyFrames)
 {
     DarkPlan p;
     darkPlanDefault(p);
-    EXPECT_EQ(p.n, 15);
-    EXPECT_EQ(p.frames, 20);
-    EXPECT_EQ(text(p), "10x1,10x2,10x4,20x1,20x2,20x4,30x1,30x2,30x4,40x1,40x2,40x4,50x1,50x2,50x4");
+    EXPECT_EQ(p.n, 4);
+    EXPECT_EQ(p.frames, 30);
+    EXPECT_EQ(kDarkFramesDefault, 30);
+    EXPECT_EQ(text(p), "10x2,10x4,20x2,20x4");
 }
 
 TEST(DarksTest, ParseAcceptsSeparatorsAndCase)
 {
     DarkPlan p;
-    ASSERT_TRUE(parse("10x1, 20X4;0.5x2\n30 x 8", p));
-    EXPECT_EQ(text(p), "10x1,20x4,0.5x2,30x8");
+    ASSERT_TRUE(parse("10x1, 20X4;0.5x2\n26 x 8", p));
+    EXPECT_EQ(text(p), "10x1,20x4,0.5x2,26x8");
     ASSERT_TRUE(parse("2.25x8", p));
     EXPECT_EQ(p.n, 1);
     EXPECT_DOUBLE_EQ(p.pair[0].exp, 2.25);
@@ -55,8 +56,10 @@ TEST(DarksTest, ParseAcceptsSeparatorsAndCase)
 TEST(DarksTest, StoredPairsAboveTheCapAreDropped)
 {
     DarkPlan p;
-    ASSERT_TRUE(darkPairsParse("10x1,10x16,20x8,30x12", p, true));
+    ASSERT_TRUE(darkPairsParse("10x1,10x16,20x8,30x12,30x2", p, true));
     EXPECT_EQ(text(p), "10x1,20x8");
+    EXPECT_FALSE(darkPairsParse("10x1,30x2", p));  // refused without dropOver
+    EXPECT_FALSE(darkPairsParse("30x2,40x4", p, true));  // none left
     EXPECT_FALSE(darkPairsParse("10x16,20x32", p, true));  // none left: the caller keeps its list
     EXPECT_FALSE(darkPairsParse("10x1,20x", p, true));      // malformed stays malformed
 }
@@ -67,16 +70,16 @@ TEST(DarksTest, ParseBlankRestoresDefaults)
     ASSERT_TRUE(parse("5x1", p));
     EXPECT_EQ(p.n, 1);
     ASSERT_TRUE(darkPairsParse("  ", p));
-    EXPECT_EQ(p.n, 15);
+    EXPECT_EQ(p.n, 4);
     ASSERT_TRUE(darkPairsParse("", p));
-    EXPECT_EQ(p.n, 15);
+    EXPECT_EQ(p.n, 4);
 }
 
 TEST(DarksTest, ParseRefusesBadPairsAndKeepsThePlan)
 {
     DarkPlan p;
     ASSERT_TRUE(parse("5x1", p));
-    for (const char *bad : {"10", "x4", "10x", "10x0", "10x17", "10x1.5", "0.001x1", "50.5x1", "0x1", "-5x1", "1e1x1", "10x1x2",
+    for (const char *bad : {"10", "x4", "10x", "10x0", "10x17", "10x1.5", "0.001x1", "26.5x1", "0x1", "-5x1", "1e1x1", "10x1x2",
                             "ten x 1", "10 4", "2.2345x1", "10x1,", ",10x1"})
     {
         EXPECT_FALSE(darkPairsParse(bad, p)) << bad;
@@ -109,7 +112,7 @@ TEST(DarksTest, NameIsTheOneALightLooksFor)
 {
     char a[40], b[40];
     ASSERT_TRUE(darkNameFor(10, 4, a, sizeof(a)));
-    EXPECT_STREQ(a, "10s_x4.fits");
+    EXPECT_STREQ(a, "10s_x4_b2ispB_notemp.fits");
     // The name of a session's stack is darkName(real exposure), and the real exposure is whole sensor lines.
     ASSERT_TRUE(darkName(sessionTiming(0.5).exposure, 1, b, sizeof(b)));
     ASSERT_TRUE(darkNameFor(0.5, 1, a, sizeof(a)));
@@ -121,7 +124,7 @@ TEST(DarksTest, TodoSkipsPairsThatHaveAMaster)
 {
     DarkPlan p;
     ASSERT_TRUE(parse("10x1,10x4,20x1,20x4", p));
-    std::set<std::string> on{"10s_x4.fits", "20s_x1.fits"};
+    std::set<std::string> on{"10s_x4_b2ispB_notemp.fits", "20s_x1_b2ispB_notemp.fits", "10s_x1.fits"};  // an old master does not count
     uint8_t idx[kDarkPairsMax];
     auto have = [](void *c, const char *name) { return static_cast<std::set<std::string> *>(c)->count(name) > 0; };
     EXPECT_EQ(darkTodo(p, have, &on, idx), 2);
@@ -129,7 +132,8 @@ TEST(DarksTest, TodoSkipsPairsThatHaveAMaster)
     EXPECT_EQ(idx[1], 3);
     on.clear();
     EXPECT_EQ(darkTodo(p, have, &on, idx), 4);
-    on = {"10s_x1.fits", "10s_x4.fits", "20s_x1.fits", "20s_x4.fits"};
+    on = {"10s_x1_b2ispB_notemp.fits", "10s_x4_b2ispB_notemp.fits", "20s_x1_b2ispB_notemp.fits",
+          "20s_x4_b2ispB_notemp.fits"};
     EXPECT_EQ(darkTodo(p, have, &on, idx), 0);
 }
 
@@ -139,23 +143,45 @@ TEST(DarksTest, EstimateIsFramesTimesExposurePlusOverhead)
     const uint32_t a = darkPairSeconds(10, 10);
     EXPECT_GT(a, 100u + 60u);
     EXPECT_LT(a, 100u + 60u + 200u);
+    EXPECT_NEAR(static_cast<double>(darkPairSeconds(10, 30)), 566, 30);  // bench t10, 30 darks at 10 s
     // A longer exposure or more frames never costs less.
     EXPECT_GT(darkPairSeconds(20, 10), a);
     EXPECT_GT(darkPairSeconds(10, 20), a);
     // A short exposure is dominated by the fixed part, never zero.
     EXPECT_GT(darkPairSeconds(0.5, 10), 60u);
-    // The settle is whole frames: a 50 s frame cannot settle in less than two of them.
-    EXPECT_GE(darkPairSeconds(50, 1), 3u * 50u);
+    // Below the floor each frame costs its save and calibration (6 s, no master) plus its 5 s in the stack (bench t11).
+    EXPECT_EQ(darkPairSeconds(0.02, 20) - darkPairSeconds(0.02, 10), 10u * (6u + 5u));
+    // The settle is whole frames: a 26 s frame cannot settle in less than two of them.
+    EXPECT_GE(darkPairSeconds(26, 1), 3u * 26u);
+}
+
+TEST(DarksTest, EstimateForTheDefaultRunIsAbout47Minutes)
+{
+    // 4 pairs x 30 frames at the defaults: 10 s and 20 s at x2 and x4 (the estimate does not depend on the gain).
+    DarkPlan p;
+    darkPlanDefault(p);
+    const uint8_t all[] = {0, 1, 2, 3};
+    const uint32_t s    = darkRunSeconds(p, all, 4);
+    EXPECT_GE(s, 45u * 60u);  // bench t10: one 10 s pair of 30 frames took 566 s
+    EXPECT_LE(s, 50u * 60u);
+}
+
+TEST(DarksTest, MasterReplacesWhenNoneOrAtLeastAsManyFrames)
+{
+    EXPECT_TRUE(masterReplaces(0, 30));   // no master yet
+    EXPECT_TRUE(masterReplaces(30, 30));  // the same count: tonight's temperature wins
+    EXPECT_TRUE(masterReplaces(10, 30));
+    EXPECT_FALSE(masterReplaces(30, 10));
 }
 
 TEST(DarksTest, RunEstimateSumsTheTodoPairs)
 {
     DarkPlan p;
-    ASSERT_TRUE(parse("10x1,20x1,30x1", p));
+    ASSERT_TRUE(parse("10x1,20x1,26x1", p));
     const uint8_t all[] = {0, 1, 2}, two[] = {0, 2};
     const int f = p.frames;
-    EXPECT_EQ(darkRunSeconds(p, all, 3), darkPairSeconds(10, f) + darkPairSeconds(20, f) + darkPairSeconds(30, f));
-    EXPECT_EQ(darkRunSeconds(p, two, 2), darkPairSeconds(10, f) + darkPairSeconds(30, f));
+    EXPECT_EQ(darkRunSeconds(p, all, 3), darkPairSeconds(10, f) + darkPairSeconds(20, f) + darkPairSeconds(26, f));
+    EXPECT_EQ(darkRunSeconds(p, two, 2), darkPairSeconds(10, f) + darkPairSeconds(26, f));
     EXPECT_EQ(darkRunSeconds(p, two, 0), 0u);
 }
 
@@ -271,7 +297,7 @@ TEST(DarksTest, StatusJsonLongestPlanFits)
     DarkPlan p;
     std::string many;
     for (int i = 0; i < kDarkPairsMax; ++i)
-        many += std::to_string(10 + i) + ".25x" + std::to_string(1 + i % 8) + ",";
+        many += std::to_string(10 + i % 16) + (i < 16 ? ".25x" : ".75x") + std::to_string(1 + i % 8) + ",";
     many.pop_back();
     ASSERT_TRUE(parse(many.c_str(), p));
     char t[kDarkPairsTextMax];

@@ -7,9 +7,9 @@
 
 // "Create dark frames": a dark session (cap on, plan.frames frames) for every exposure/gain pair of a list whose master
 // dark is not on the card yet, back to back, on the Link (the phone may lock meanwhile). One master dark per pair
-// (OAFE/DARKS/<exp>s_x<gain>.fits, core/Session darkName); a pair that has one is skipped (delete the file under
+// (OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits, core/Session darkName); a pair that has one is skipped (delete the file under
 // Files to make it again). The run (PSRAM stack: it never writes flash), a check and the NVS save (4 KB internal stack, only while
-// they exist) are on-demand tasks; 503 lowmem when one cannot be created. The list and the frames per pair are in NVS ("darkpairs", "darkfrm"), default core/Darks
+// they exist) are on-demand tasks; 503 lowmem when one cannot be created. The list and the frames per pair are in NVS ("darkpairs2", "darkfrm2"; the first-round keys are left in NVS unread), default core/Darks
 // darkPlanDefault. The run is the session code's (hw/Session::start with chain = true; session::holdBegin keeps the
 // camera claimed between pairs). Cancel is the session's stop: it ends the pair that runs without a master dark and the
 // run; the pairs made before it stay. Nothing here moves the mount, so a mount STOP does not touch it.

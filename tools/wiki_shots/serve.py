@@ -17,7 +17,7 @@ metering or running, guiding states) is a /mock override of /api/cam, /api/cam/s
 Point: :MS# slews for 3 s (:XU# state 2), then the Link's automatic Centre runs (source goto; skipped after a solar or
 typed mark); /api/objects and /api/stars answer from a small made-up list. Settings › Camera: POST /api/cam/darks pairs or
 frames answers the new list, a POST /api/guide calibrate plays 8 s. /api/images pages a made-up card (7 nights, the
-first with 8 sessions, 15 master darks). The camera button (a single shot) is a POST /api/cam/session of one frame,
+first with 8 sessions, 4 master darks). The camera button (a single shot) is a POST /api/cam/session of one frame,
 answered 202 as any session start. GET /mockrun (shoot.py after every job) also puts the Frame loop and what POSTs changed back."""
 import base64
 import datetime
@@ -110,10 +110,10 @@ API = {
     "/api/cam/session": {"state": "done", "mode": "preset", "id": SES_ID, "dir": SES_DIR, "exp": 10, "gain": 4, "count": 12,
                          "done": 12, "stacked": 12, "stack": "OAFE/NIGHTS/2026-12-01/STACKED/" + SES_ID + ".jpg", "fits": SES_DIR + "/" + SES_ID + ".fits",
                          "over": False, "sat": 0.0},
-    # chk.have: one mark per pair, '1' a master dark is there (50x4 has none); a POST check bumps seq (sim_post)
-    "/api/cam/darks": {"state": "idle", "pairs": "10x1,10x2,10x4,20x1,20x2,20x4,30x1,30x2,30x4,40x1,40x2,40x4,50x1,50x2,50x4", "frames": 20,
+    # chk.have: one mark per pair, '1' a master dark is there (20x4 has none); a POST check bumps seq (sim_post)
+    "/api/cam/darks": {"state": "idle", "pairs": "10x2,10x4,20x2,20x4", "frames": 30,
                        "todo": 0, "made": 0, "skipped": 0,
-                       "chk": {"seq": 0, "todo": 1, "skip": 14, "secs": 1100, "have": "111111111111110"}},
+                       "chk": {"seq": 0, "todo": 1, "skip": 3, "secs": 600, "have": "1110"}},
     "/api/cam/solve": {"state": "done", "ra": "05:35:21", "dec": "-05°23′10″", "rot": 12.4, "mirror": False, "scale": 1.431,
                        "rms": 2.1, "dRa": 1.2, "dDec": -0.8, "matched": 18, "stars": 41, "sync": "idle",
                        "polar": "done", "polarAlt": 4.2, "polarAz": -2.6, "polarRun": 1, "altDone": False, "azDone": False},
@@ -326,7 +326,7 @@ def sim_post(path, body):
         if path == "/api/cam/darks" and body.get("check"):
             API["/api/cam/darks"]["chk"]["seq"] += 1  # the card was read: the page's darkCheck sees a new seq
             d = API["/api/cam/darks"]
-            d["chk"]["have"] = "".join("0" if p == "50x4" else "1" for p in d["pairs"].split(","))
+            d["chk"]["have"] = "".join("0" if p == "20x4" else "1" for p in d["pairs"].split(","))
             return
         if path == "/api/guide" and body.get("calibrate"):
             CAL["t"] = time.time()
@@ -428,8 +428,8 @@ def images(q):
         return [run(k, 0, True)] if k in (0, 2) else []
     off, lim = int(q.get("offset", 0)), int(q.get("limit", 0) or 0)
     if q.get("group") == "darks":
-        ds = [{"name": "%ds_x%d.fits" % (e, g), "size": 9838080, "time": 1796165112} for e in (10, 20, 30, 40, 50) for g in (1, 2, 4)
-              if (e, g) != (50, 4)]
+        ds = [{"name": "%ds_x%d_b2ispB_notemp.fits" % (e, g), "size": 4853760, "time": 1796165112} for e, g in ((10, 2), (10, 4), (20, 2))]
+        ds.append({"name": "10s_x1.fits", "size": 19622400, "time": 1790000000})  # an old full-resolution master: labelled "old"
         return {"group": "darks", "total": len(ds), "offset": off, "items": ds[off:off + (lim or 6)]}
     if "night" in q:
         items = group(nights.index(q["night"]), q["group"])
@@ -711,7 +711,7 @@ class H(BaseHTTPRequestHandler):
         sim_post(path, body)
         d = API["/api/cam/darks"]
         if path == "/api/cam/darks" and ("pairs" in body or "frames" in body):  # a list change: 200 with the new state
-            d["pairs"] = re.sub(r"\s+", "", body.get("pairs", d["pairs"])) or "10x1,10x2,10x4,20x1,20x2,20x4,30x1,30x2,30x4,40x1,40x2,40x4,50x1,50x2,50x4"
+            d["pairs"] = re.sub(r"\s+", "", body.get("pairs", d["pairs"])) or "10x2,10x4,20x2,20x4"
             d["frames"] = int(body.get("frames", d["frames"]))
             d["chk"]["have"] = ""
             return self.send(200, json.dumps(d).encode(), "application/json")

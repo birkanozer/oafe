@@ -383,6 +383,9 @@ void setup()
                   focusOn ? "on the Link" : cfg::kFocusOnBridge ? "FAILED, :F to the Drive" : "on the Drive",
                   af ? "ok" : "off", stk ? "ok" : "FAILED", gd ? "ok" : "FAILED", slv ? "ok" : "FAILED", drk ? "ok" : "FAILED",
                   frm ? "ok" : "FAILED");
+    // esp_reset_reason_t: 1 power-on, 3 software, 4 panic, 5-7 watchdogs, 9 brownout, 11 USB, 14 power glitch, 15 CPU
+    // lockup (bench t11: one silent reset, its reason not logged)
+    blog::printf("reset reason %d\n", static_cast<int>(esp_reset_reason()));
     tlsmem::log("tasks up");  // the camera's own init (DMA buffers) follows in its task: "cam: ... ready" has its line
 #ifdef OAFE_SELFTEST
     selftest::begin();  // test build only (firmware/link/CLAUDE.md "Self-test")
@@ -563,6 +566,12 @@ void loop()
                      static_cast<unsigned long>(now / 1000));
     }
 #endif
+    static uint32_t dieAt = 0;  // the die temperature for the masters' OAFEDIE (temperatureRead() stays in this task)
+    if (dieAt == 0 || now - dieAt >= 10000)
+    {
+        dieAt = now ? now : 1;
+        session::noteDie(temperatureRead());
+    }
     catalog::tick(now, online);                      // the fetch of a missing star catalog
     delay(cfg::kLoopSleepMs);
 }

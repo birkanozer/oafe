@@ -8,11 +8,11 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
 
 - `src/core/` pure C++17, no Arduino includes, host-tested: framer, `ReplyShape`, `Arbiter`, `XnPoller`,
   `WifiPolicy` (+ `JoinCycle`: scan and join rounds, auto-join beside the access point), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
-  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run and master names, the files inside a run folder by its name, `runFile`, a RAWS run's STACKED JPEG, `stackJpg`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it; `SiteRead`, the site longitude read), `SdApi`, `SdCheck` (the card's folder check at mount: the layout scan and its marker, the folder repair, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
+  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run and master names, the files inside a run folder by its name, `runFile`, a RAWS run's STACKED JPEG, `stackJpg`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it; `SiteRead`, the site longitude read), `SdApi`, `SdCheck` (the card's folder check at mount: the layout scan and its marker, the folder repair, a master's .part restored and a cut stack's .part removed, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
   (Tycho-2 records to `stars.bin` and its `stars.ids` sidecar of Tycho IDs exactly as `make_catalog.py`: fields, proper motion, tiles, order, header; gzip
   header; tile ranges for the assembly), `Stars` (the star chart's cone from `stars.bin` through a read port: mag 11, the 300 brightest, IDs from `stars.ids`, IAU proper names from `StarNames.inc` by position, `/api/stars` query and body), `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
   commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Planes` (ADS-B reader, look angle, `/api/planes` bodies), `PlaneTrack` (the Link's own
-  GoTos to a plane and their end rules), `Session` (session bodies and modes, Auto metering and its lock, run names, dark advice, the session text head, OV5640 timing), `Darks` (the Frame presets pair list that Create dark frames and the session picker share, missing-master lookup, time estimate, `/api/cam/darks` bodies), `MemBudget` (the imaging runs' buffer sizes, the loose `lowmem` check before a run, the heap line, `BufSet`: one owner per run's buffers, handed on with `take`/`adopt`), `Stack` (alignment, accumulation, darks, demosaic, stretch), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
+  GoTos to a plane and their end rules), `Session` (session bodies and modes, Auto metering and its lock, run names, dark advice, the session text head, OV5640 timing), `Darks` (the Frame presets pair list that Create dark frames and the session picker share, missing-master lookup, time estimate, `/api/cam/darks` bodies), `MemBudget` (the imaging runs' buffer sizes, the stack's strip rows `memStackRows` and its peak over every frame count, the loose `lowmem` check before a run, the heap line, `BufSet`: one owner per run's buffers, handed on with `take`/`adopt`), `Stack` (alignment, darks, demosaic, stretch), `Calib` (the binned frames' calibration: valid and free pixels, high-pass, k fit, repairs, the sigma-clip combiner, the camera task's per-frame `calibFrame`, the stack's strip steps `calibApply`/`calibShiftRow` and the stack rule run one part behind the combine `calibRuleNext`/`calibRuleAdd`, design `plans/archive/camera/design.md` §5), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
   the automatic guiding supervisor `GuideAuto`, which commands pause or stop it, one calibration per camera position and
   its NVS record `GDE2`, `/api/guide` bodies), `FocusStepper` (half-step ramp, focus backlash take-up), `RobinFw` (the controller update: `:XNV#`, asset names, offer and refusals, settings backup and diff,
   `/api/robin/update` body, the settings restore plan and backup list; the loader protocol itself is the shared
@@ -38,8 +38,8 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
   session; Update all (both parts, the Drive first, `core/RobinFw` `allPlan`); `GET/POST /api/robin/update`), `Sd` (microSD task: probe, mount, the folder check at every mount, format, jobs
   for sessions, `net/Files`' one posted read (`sd::post`/`posted`: a download's next block while it sends); `GET /api/sd`, `POST /api/sd/format`), `Catalog` (the star catalog: piece uploads in the httpd task, the
   Tycho-2 build in its own task (download, ROM tinfl gunzip, parse, temp files, assembly), the swap through `sd::job`; the object catalog `objects.bin`: its OpenNGC build in the same task slot, its uploads, `queryObjects` for `net/Files`;
-  `/api/catalog`, `/api/catalog/upload`), `Session` (imaging sessions: RAW exposures in the camera task, FITS to the card, the stack
-  task; `/api/cam/session`, `/api/cam/stack`; its files go out through `net/Files`),
+  `/api/catalog`, `/api/catalog/upload`), `Session` (imaging sessions: RAW exposures in the camera task, the master prep in the settle and the
+  live calibration per frame, FITS to the card, the stack task; `/api/cam/session`, `/api/cam/stack`; its files go out through `net/Files`),
   `Cam` (camera task: esp32-camera init, settings, MJPEG live view server on :81; `/api/cam`), `Focus`
   (focus motor: esp_timer steps, NVS position task, `GET/POST /api/focus`), `Autofocus` (its own task: sweep, frames from
   `cam::grabJpeg`, ROM JPEG decode of the centre crop, `GET/POST /api/focus/auto`), `Guide` (autoguider task: frames
@@ -48,10 +48,11 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
   and polar alignment, the RAW exposure through the camera task, the catalog through `sd::job`, its LX200 commands
   through the loop; `GET/POST /api/cam/solve`), `Frame` (the Frame loop's state, its two
   preview buffers, the small task that sends a preview off the httpd task, and `GET`/`POST /api/cam/frame`; the loop itself is `hw/Session`'s guide loop job with `frame`; the
-  automatic Centre after a GoTo from each `:XU#` reply; Keep centred's drift solve), `Darks` (Create dark frames: the batch of dark sessions on its own on-demand run, check and save tasks, `session::holdBegin` keeps the camera claimed between pairs; list in NVS `darkpairs`/`darkfrm`; `GET/POST /api/cam/darks`), `Optics` (the optics settings in NVS, `OPT4`, an `OPT3` or `OPT2` copy migrated at boot, saved by a short task of its
+  automatic Centre after a GoTo from each `:XU#` reply; Keep centred's drift solve), `Darks` (Create dark frames: the batch of dark sessions on its own on-demand run, check and save tasks, `session::holdBegin` keeps the camera claimed between pairs; list in NVS `darkpairs2`/`darkfrm2`; `GET/POST /api/cam/darks`), `Optics` (the optics settings in NVS, `OPT4`, an `OPT3` or `OPT2` copy migrated at boot, saved by a short task of its
 own; `optics::get()` / `scale()` / `finder()` for any task; `GET/POST /api/optics`, refusing a pixel scale or camera
   position change while an imaging session, a solve or a guide calibration runs). `src/main.cpp` wires it all in the loop task (the Link's own commands,
   guide pulses and the one `:XU#` poll go out there).
+- `vendor/esp32-camera/` the patched esp32-camera 2.2.0 every env builds (`PATCHES.md`: frame size override, the app's DMA block, early hand-over of an override frame); a component update re-applies the patches.
 - `src/selftest/` the on-device self-test, built only with `-DOAFE_SELFTEST` (Commands); never part of a release.
 - `include/BridgeConfig.hpp` the one place the code reads pins and tunables from (`cfg::k...`, compile-time: rebuild and
   flash); pins come from `include/boards/<board>.hpp` (picked by `OAFE_BRIDGE_BOARD` in `include/BridgeBoard.hpp`), user
@@ -100,10 +101,10 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   restored camera settings, formats again, runs a fixed list of imaging sessions, dumps each stack preview as `SR JPG` hex lines
   and leaves the sessions on the card (`SR DONE`). Add `-DOAFE_SESSIONTEST_NOFORMAT` and it never formats (its `format()`
   refuses): it lists the nights tree (`/OAFE/DARKS`, each night's `STACKED`, `RAWS`, `DARKRUNS`), streams the live view 60 s, runs the long-exposure ladder
-  (5-50 s, x1 and x4, target `NIGHTTEST`) and lists the card again; with `-DOAFE_SESSIONTEST_DARKCHECK` too, a short
+  (5-26 s, x1 and x4, target `NIGHTTEST`) and lists the card again; with `-DOAFE_SESSIONTEST_DARKCHECK` too, a short
   level check, a dark session and a light one that subtracts it; with `_FILECHECK`, full-size downloads; with `_CLEANUP`, it removes only the
   bench's own run folders and STACKED JPEGs (a name starting `NIGHTTEST_`, or a dark run whose session text says `target=NIGHTTEST`) and its
-  master dark `OAFE/DARKS/0.5s_x1.fits` with its `.txt`, then checks one colour JPEG. Use these on a card that holds real sessions. `-DOAFE_CARDDUMP` (`src/selftest/CardDump.cpp`) copies the card's
+  master dark of 0.5 s x1 (`OAFE/DARKS/0.5s_x1_b2ispB_notemp.fits`, the `darkName` key) with its `.txt`, then checks one colour JPEG (SOF 1280x948, a binned run). Use these on a card that holds real sessions. `-DOAFE_CARDDUMP` (`src/selftest/CardDump.cpp`) copies the card's
   `/OAFE` and `/DCIM` to the PC read-only: `ls`, then `get <path>` (raw bytes framed by `BEGIN <size>` and
   `END <crc32>`, about 0.75 MB/s). Flash the normal build afterwards. Read it with pyserial (serial-read trap below), e.g. log every line until
   `ST DONE`. Flash the normal build (no flag) afterwards.
@@ -157,6 +158,10 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `sdkconfig.defaults` only, never with menuconfig or in the generated file. `cfg::kFileSendSlice` must stay at or
   below the send buffer (a `static_assert` in `net/Files.cpp`).
 - **Partitions.** `partitions_8mb.csv` (two 3 MB OTA slots + 1.9 MB LittleFS) on 16 MB flash; it can grow.
+- **Bayer phase.** Binned set B frames (sessions, single shots, dark runs) are GRBG, the full-resolution SNR RAW
+  (guide loop, Frame loop, solve exposure) BGGR; both measured with the sensor's colour-bar test pattern. `kBayer`
+  (`hw/Session`) and `core/Stack`'s `stackPreviewRow` / `stackDebayerRow` are GRBG only: a colour path for full-res
+  frames needs its own phase.
 - **No GPIO 17/18/43/44.** Camera data and the ROM boot log (it would reach the Drive). See `BridgeConfig.hpp`.
 - **Signed images only.** Every image reaches the OTA slot through `net/Update`'s `Writer` (hash while writing,
   `imagesig::verifyDigest` against `cfg::kReleasePubKey`, then `Update.end`, which writes the held-back first 16 bytes
@@ -184,24 +189,35 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   session puts ~40 KB of short-lived blocks in PSRAM: the session RAW buffer's one 4.9 MB block must still fit, so keep
   long-lived PSRAM allocations small. A new internal-RAM user of more than a few KB states its size and is checked
   against the boot log's `heap tasks up` / `cam ready` lines and the self-test's `tls.github` margin.
-  The RAW init's ~30 KB internal DMA buffer comes from the **RAW DMA reserve** (`core/MemBudget DmaReserve`, `hw/Mem`
-  `reserve*`, `heap reserve ...` lines): one block taken first in `setup()`, lent by `initRaw()` and taken back by
-  `deinitRaw()` (`hw/Session`), lent for every outbound HTTPS session (`net/Update` `open()` to `~Req`) and to the live
-  view setup (`hw/Cam`) and a re-stack's card buffer (`hw/Session` `stackRun`) only when no DMA block of their own is free (`mem::reserveIfShort`); the re-stack's refusal check counts it (`refusal(..., true)`). A new RAW init path or HTTPS client lends it too; a
-  check of free internal RAM before an HTTPS session counts `mem::reserved()`. A take-back often fails right after an
+  The RAW init's ~30 KB internal DMA buffer is the **RAW DMA reserve**'s block (`core/MemBudget DmaReserve`, `hw/Mem`
+  `reserve*`, `heap reserve ...` lines): one block taken first in `setup()`, handed to the driver as its DMA buffer by
+  `initRaw()` (`mem::reserveCamera`, `esp_camera_oafe_dma_buffer`; `heap reserve camera <bytes>`; a block lost to a
+  failed take-back is taken again there first, none at all is logged and the driver's own malloc either finds a block
+  or the init fails `lowmem`) and handed back by `deinitRaw()` (`hw/Session`; never freed while the camera has it: a
+  TLS lend meanwhile frees nothing), freed (lent) only for an outbound HTTPS session (`net/Update` `open()` to `~Req`; never
+  beside an imaging run, `session::imagingRun`: the Link and Drive update checks refuse or defer then; a camera init waits for a loan to come back, `kMemReserveTlsWaitMs`), and used in place, never freed, by the live view
+  setup (`hw/Cam`, `mem::reserveLive`, until that live view's deinit or the next RAW init) and a re-stack's card buffer
+  (`hw/Session` `stackRun`, `mem::reserveIfShort`) only when no DMA block of their own is free: freed for a long-lived
+  buffer it was split for good (bench t10); the re-stack's refusal check counts it (`refusal(..., true)`). A new RAW init path or HTTPS client lends it too; a
+  check of free internal RAM before an HTTPS session counts `mem::reserved()` (0 while the camera has the block). A take-back often fails right after an
   HTTPS session (the closed connection's TCP state sits in the hole for a while): the loop retries it every
   `kMemReserveRetryMs` (`mem::reserveRetry`, "heap reserve taken again").
-- **Photos at the sensor's best.** Every photo the Link keeps (session frames and stacks, single shots included: a
-  single shot is a session of one frame; test frames left on the card) uses the sensor's largest frame and the most bits the board carries, by default in the code, never a setting:
-  the frame size and quality in `/api/cam` are the live view's only. OV5640 here: the driver's 2560x1920 (2556 stored
-  in RAW, 3 invalid columns), 8-bit RAW (the DVP wires D9..D2; a packed RAW10 mode was not tested). A limit that keeps a photo below the sensor's 2592x1944 / 10 bits is reported, never silent
-  (`docs/architecture.md` "Photo rule").
+- **Photos in the session RAW mode.** Every photo the Link keeps (session frames and stacks, single shots included: a
+  single shot is a session of one frame; dark runs and masters) uses the session RAW mode by default in the code, never a
+  setting: hardware 2x2 binned ISP RAW set B, 1280x948, 8-bit (ruling 2026-12-09; `hw/Session` `kB2`, `setupBin2`,
+  FITS `OAFEMODE` `b2ispB`). A full-resolution mode, when added, is its own mode key. The guide loop, Frame loop and
+  plate solve keep the full 2560x1920 SNR RAW frame (`kFull`, `setupRaw`; they keep no photo). The frame size and
+  quality in `/api/cam` are the live view's only. A limit that keeps a photo below the sensor's 2592x1944 / 10 bits is
+  reported, never silent (`docs/architecture.md` "Photo rule").
 - **Imaging sessions own the camera and the card while they run.** `hw/Session` runs the exposures inside the camera
   task (deinit, RAW re-init, back to the live view setup), writes through `sd::job` (the SD task runs it) and stacks in
   its own task; autofocus, camera settings, live view, format and updates are refused or wait
   (`session::busy()`); a new stop path for imaging goes through `POST /api/cam/session {"stop":true}`. A mount STOP
-  does not end a session (only Cancel, an error or the guider's polar-nudge halt, `session::stop(..., "nudge")`). The 4.9 MB RAW frame buffer needs one free PSRAM block: keep
-  long-lived PSRAM allocations small. The Frame loop (`hw/Frame`) is the guide loop's job with `frame`, so it owns the
+  does not end a session (only Cancel, an error or the guider's polar-nudge halt, `session::stop(..., "nudge")`). A binned
+  run takes two 1.2 MB RAW frame buffers (plus a 1.2 MB copy it saves from, so a slow card save never holds a driver
+  buffer); the guide loop, Frame loop and solve exposure take the full 4.9 MB RAW frame buffer, which needs one free
+  PSRAM block: keep long-lived PSRAM allocations small. A re-stack takes binned runs only (`oldrun` for an older one,
+  nothing written to it). The Frame loop (`hw/Frame`) is the guide loop's job with `frame`, so it owns the
   camera the same way: a session (a single shot too), solve, autofocus, dark run or calibration refuses its start, a Live request
   ends it, a STOP does not; its PSRAM (two previews, ~430 KB over the guide loop) is freed when it ends.
 - **A plate solve holds the camera for its exposure.** `hw/Solve` asks the camera task for one RAW frame
@@ -323,7 +339,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   once. A new file or folder the Link writes under `/OAFE` goes into the scan's list (`scan`/`scanNight`)
   in the same change, or a card that holds one and lost its marker reads as "unknown". No renames at mount
   (no migration of older layouts, decision 2026-12-07): the check makes the expected folders (`/OAFE`, `NIGHTS`,
-  `DARKS`, `CATALOG`, `FIRMWARE`, `BACKUP`), removes `*.part` in `CATALOG`, `DARKS`, `FIRMWARE`, `BACKUP` (never in `/OAFE` itself), finishes or undoes the catalog swap and lists
+  `DARKS`, `CATALOG`, `FIRMWARE`, `BACKUP`), puts back a whole master's `.part` whose master is gone (`restoreMasters`), removes `*.part` in `CATALOG`, `DARKS`, `FIRMWARE`, `BACKUP` and the cut stack's `.part` files in a night's run folders (never in `/OAFE` itself), finishes or undoes the catalog swap and lists
   unfinished runs; a new temp file must end in `.part`. Images live only under `/OAFE/NIGHTS/<night>/`
   (`STACKED/<base>.jpg` the stacked JPEGs only, `RAWS/<base>/` a session's frames, stack FITS and text, the folder
   named as its JPEG, `DARKRUNS/<base>/` with its JPEG inside; a single shot is a session `..._n1_<ts>`, no SHOTS folder (one on a card

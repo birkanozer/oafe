@@ -210,9 +210,53 @@ bool sessionLogHead(const SessionLog &l, char *out, size_t cap)
     return ok;
 }
 
+bool sessionStackHistory(const StackHistory &h, char *out, size_t cap)
+{
+    if (cap == 0)
+        return false;
+    int n = 0;
+    if (!h.dark && h.master && h.off)
+    {
+        const char *dot = std::strstr(h.master, ".fits");
+        n = std::snprintf(out, cap, "%.*s not applied: %s\n", dot ? static_cast<int>(dot - h.master) : 40, h.master, h.off);
+    }
+    else if (!h.dark && h.master)
+    {
+        const char *dot = std::strstr(h.master, ".fits");
+        n = std::snprintf(out, cap, "%.*s bias %.1f k %.2f/%.2f/%.2f list %d/frame\n",
+                          dot ? static_cast<int>(dot - h.master) : 40, h.master, h.bias, h.kMin, h.kMed, h.kMax, h.listMed);
+    }
+    else if (!h.dark)
+        n = std::snprintf(out, cap, "no matching master dark: no bias, dark or list repair\n");
+    if (n < 0 || static_cast<size_t>(n) >= cap || (n > 0 && static_cast<size_t>(n) - 1 > kFitsHistoryMax))
+        return false;
+    char comb[48];
+    if (h.comb == StackComb::Clip)
+        std::snprintf(comb, sizeof(comb), "sigma-clip kappa 3, %.2f %% rejected", h.rejectedPct);
+    else
+        std::snprintf(comb, sizeof(comb), "%s", h.comb == StackComb::Small ? "mean, N <= 4" : "mean, no temporal sigma");
+    const int m = h.dark ? std::snprintf(out + n, cap - n, "%s", comb)
+                         : std::snprintf(out + n, cap - n, "%s; repairs hot %d cold %d", comb, h.hot, h.cold);
+    return m >= 0 && static_cast<size_t>(m) < cap - n && static_cast<size_t>(m) <= kFitsHistoryMax;
+}
+
 const char *sessionEndReason(const char *error, const char *stopReason)
 {
     return error ? error : stopReason ? stopReason : "done";
+}
+
+bool sessionCalibText(bool master, float k, bool fallback, float sigma, float die, char *out, size_t cap)
+{
+    char kt[16] = "";
+    if (master && fallback)
+        std::snprintf(kt, sizeof(kt), " k=fallback");
+    else if (master)
+        std::snprintf(kt, sizeof(kt), " k=%.4f", k);
+    char dt[16] = "";
+    if (die >= 0)
+        std::snprintf(dt, sizeof(dt), " die=%.1f", die);
+    const int n = std::snprintf(out, cap, "%s sigma=%.2f%s", kt, sigma, dt);
+    return n > 0 && static_cast<size_t>(n) < cap;
 }
 
 uint32_t sessionSeqOf(const char *name)
@@ -230,6 +274,14 @@ uint32_t sessionSeqOf(const char *name)
         v = v * 10 + static_cast<uint32_t>(s[i] - '0');
     }
     return (run ? s[5] == '\0' : s[5] == '_') && v >= 1 && v <= kSessionSeqMax ? v : 0;
+}
+
+int sessionLostSlots(int64_t prevUs, int64_t curUs, uint32_t frameMs, uint32_t busyMs)
+{
+    if (frameMs == 0 || curUs <= prevUs || busyMs >= frameMs)
+        return 0;
+    const long periods = std::lround(static_cast<double>(curUs - prevUs) / (frameMs * 1000.0));
+    return periods > 1 ? static_cast<int>(periods - 1) : 0;
 }
 
 SessionTiming sessionTiming(double exp)
@@ -335,8 +387,16 @@ bool darkName(double exposure, int gain, char *out, size_t cap)
     char exp[16];
     if (!sessionExpText(exposure, exp, sizeof(exp)) || gain < 1)
         return false;
-    const int n = std::snprintf(out, cap, "%ss_x%d.fits", exp, gain);
+    const int n = std::snprintf(out, cap, "%ss_x%d_%s_%s.fits", exp, gain, kModeKey, kTempKeyNone);
     return n > 0 && static_cast<size_t>(n) < cap;
+}
+
+bool darkCurrent(const char *hdr, size_t n)
+{
+    char v[72], w[72];
+    if (!fitsCard(hdr, n, "EXPTIME", v, sizeof(v)))
+        return true;
+    return !exposureWasCut(fitsCard(hdr, n, "OAFEVTS", w, sizeof(w)) ? 1 : 0, std::strtod(v, nullptr));
 }
 
 bool darkMatches(const char *hdr, size_t n, double exposure, int gain, int w, int h)
@@ -352,7 +412,10 @@ bool darkMatches(const char *hdr, size_t n, double exposure, int gain, int w, in
     double bitpix = 0, w1 = 0, h1 = 0, e = 0, g = 0;
     if (!num("BITPIX", bitpix) || !num("NAXIS1", w1) || !num("NAXIS2", h1) || !num("EXPTIME", e) || !num("GAIN", g))
         return false;
-    if (!fitsCard(hdr, n, "IMAGETYP", v, sizeof(v)) || std::strcmp(v, "DARK") != 0)
+    if (!fitsCard(hdr, n, "IMAGETYP", v, sizeof(v)) || std::strcmp(v, "DARK") != 0 || !darkCurrent(hdr, n))
+        return false;
+    if (!fitsCard(hdr, n, "OAFEMODE", v, sizeof(v)) || std::strcmp(v, kModeKey) != 0 ||
+        !fitsCard(hdr, n, "OAFETEMP", v, sizeof(v)) || std::strcmp(v, kTempKeyNone) != 0)
         return false;
     const double tol = std::fmax(0.001, 0.005 * exposure);
     return bitpix == -32 && w1 == w && h1 == h && g == gain && std::fabs(e - exposure) <= tol;

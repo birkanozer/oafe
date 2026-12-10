@@ -178,7 +178,7 @@
       <summary data-t="alCam" data-help="help_alCam"></summary>
       <p class="hint" data-t="alCamHint"></p>
       <div class="row">
-        <label><span data-t="slvExp"></span><input id="slvExp" data-help="help_slvExp" type="number" min="0.01" max="50" step="0.5" inputmode="decimal"></label>
+        <label><span data-t="slvExp"></span><input id="slvExp" data-help="help_slvExp" type="number" min="0.01" max="26" step="0.5" inputmode="decimal"></label>
         <label><span data-t="slvGain"></span><select id="slvGain" data-help="help_gain"><option value="" data-t="auto"></option><option value="1">x1</option><option value="2">x2</option><option value="4">x4</option><option value="8">x8</option></select></label>
         <label><span data-t="slvRadius"></span><input id="slvRadius" data-help="help_slvRadius" type="number" min="0.5" max="10" step="0.5" value="5" inputmode="decimal"></label>
       </div>
@@ -414,7 +414,7 @@
     <div data-sub="cam">
       <!-- camset.js: the Frame presets (darks list), Guiding (calibration per camera position, guide settings) -->
       <h2 data-t="darkSettings" data-help="help_darkSettings"></h2>
-      <label><span data-t="darkPairs"></span><input id="darkPairs" data-help="help_darkPairs" type="text" placeholder="10x1, 10x4, 20x1" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label><span data-t="darkPairs"></span><input id="darkPairs" data-help="help_darkPairs" type="text" placeholder="10x2, 10x4, 20x4" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <label><span data-t="darkFrames"></span><input id="darkFrames" data-help="help_darkFrames" type="number" min="1" max="99" step="1" inputmode="numeric"></label>
       <p id="darkSum" class="hint"></p>
       <div class="row"><button id="darkMake" data-help="help_darkMake" type="button" data-t="darkMake"></button><button id="darkStop" type="button" data-t="cancel" hidden></button></div>
@@ -601,7 +601,7 @@
 <div id="sesAdvBox" class="overlay" role="dialog" aria-modal="true" aria-labelledby="sesAdvT" hidden>
   <div class="card">
     <h2 id="sesAdvT" data-t="sesCustomT"></h2>
-    <label><span data-t="sesExp"></span><input id="sesExp" data-help="help_sesExp" type="number" min="0.01" max="50" step="0.01" value="2" inputmode="decimal"></label>
+    <label><span data-t="sesExp"></span><input id="sesExp" data-help="help_sesExp" type="number" min="0.01" max="26" step="0.01" value="2" inputmode="decimal"></label>
     <label><span data-t="sesCount"></span><input id="sesCount" data-help="help_sesCount" type="number" min="1" max="999" step="1" value="10" inputmode="numeric"></label>
     <label><span data-t="sesGain"></span><select id="sesGain" data-help="help_gain"><option value="1">x1</option><option value="2">x2</option><option value="4">x4</option><option value="8">x8</option></select></label>
     <label><span data-t="sesTarget"></span><input id="sesTarget" data-help="help_sesTarget" type="text" maxlength="16" autocapitalize="characters" spellcheck="false"></label>

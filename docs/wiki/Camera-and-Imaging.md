@@ -172,26 +172,28 @@ after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives ab
 
 | Field | What it is |
 | --- | --- |
-| **Frame preset** | An exposure and gain from the Frame presets (Settings > Camera), so a preset normally has its master dark ready; "· no dark yet" marks one without. Then **Auto x1**, **Auto x2**, **Auto x4**: you pick the gain, the Link picks the exposure (below). |
-| **Shots** | 10 or 20 frames, stacked at the end: more frames, less noise. The camera button on the picture takes the same choice as a single shot (one frame). |
-| Summary line | "Dark ready · about 8 min, 0.2 GB", or that the dark is offered at Start or after the session. |
+| **Frame preset** | An exposure and gain from the Frame presets (Settings > Camera), so a preset normally has its master dark ready; "· no dark yet" marks one without. Then **Auto x2** and **Auto x4**: you pick the gain, the Link picks the exposure (below). |
+| **Shots** | 10 (the default) or 20 frames, stacked at the end. With today's master darks 10 is nearly as good as more; 20 is a little better. The camera button on the picture takes the same choice as a single shot (one frame). |
+| Summary line | "Dark ready · about 3 min, 0.1 GB", or that the dark is offered at Start or after the session. |
 | **Start session** / **Cancel** | Cancel keeps (and stacks) the frames so far; during stacking it ends the stack (the frames stay). The mount bar's STOP does not end a session. |
-| **Advanced** | Any **Exposure (s, 0.01–50)**, **Frames (1–999)**, **Gain** (x1, x2, x4 or x8) and **Target name** (letters, digits, -; up to 16; not `NT`, the name of a session with no target), then **Use these**; **Back to presets** returns. The matching dark is offered after the session. |
+| **Advanced** | Any **Exposure (s, 0.01–26)**, **Frames (1–999)**, **Gain** (x1, x2, x4 or x8) and **Target name** (letters, digits, -; up to 16; not `NT`, the name of a session with no target), then **Use these**; **Back to presets** returns. The matching dark is offered after the session. |
 | Progress line | `M42: exposing frame 5 of 12…`, `saving`, `stacking`, with a bar and the time left; `Metering: a probe frame picks the exposure…` for Auto. |
 | **Overexposed** warning | More than about 1 % of the last frame at full scale: use a shorter exposure or less gain. |
 
 The target name comes from the last GoTo (its short id, `M42`, `MOON`); a typed position gives none.
 
 **Auto.** After the sensor settles (60 s) the Link takes one 5 s probe frame, measures the sky background (the frame's
-median) and picks the exposure that brings it to about 170 of 255, rounded down to 1, 2, 5, 10, 20, 30, 40 or 50 s
+median) and picks the exposure that brings it to about 170 of 255, rounded down to 1, 2, 5, 10 or 20 s
 (common exposures, so the default master darks fit). That exposure is **locked for the whole session**, so a dark
 matches it; the card shows it as soon as it is chosen, and session.txt records the probe and the lock. The probe frame
 is not saved, stacked or guided on. An Auto session takes the settle, the probe and two dropped frames longer.
 
-The Link takes long RAW exposures with the OV5640 (full driver frame, 8-bit RAW, Bayer BGGR), saves each to the card
+The Link takes long RAW exposures with the OV5640: **2x2 binned ISP RAW**, 1280 x 948 pixels, 8-bit, Bayer GRBG (the sensor
+adds four pixels in hardware and its defect-pixel correction runs first; see [Glossary](Glossary)). It saves each to the card
 as FITS and stacks them (aligned on the stars) when the last one is in. Live view, the camera button and autofocus wait while
-it runs. Timing: the first frame comes **60 s after Start** (the sensor settles); then each frame takes one exposure
-(from about 10 s up) or 2 x the exposure plus about 5 s to write (9.8 MB at about 2 MB/s) for short ones.
+it runs and until its stack is done. Timing: the first frame comes about **2 minutes after Start** (RAW setup, then the 60 s the sensor settles);
+then each frame takes its exposure, because its save and calibration (about 8.6 s with a master dark, 6 s without)
+overlap the next frame; at shorter exposures they set the pace. The stack then takes about 50 s plus 5 s per frame.
 
 **Last stack** (its own card): the last finished session's folder on the card, the stack picture (in colour, full size,
 scaled to the screen) and **Stack JPEG**, **Stack FITS** and **session.txt** under it (downloads at full size). Every
@@ -202,14 +204,17 @@ earlier session, and the frames, are on the Images page.
 ## Dark frames
 
 A **master dark** is the stack of frames taken with the lens cap on at one exposure and gain. Every later light
-session with the same exposure and gain subtracts it before stacking (hot pixels and the ~67 ADU black level go);
-session.txt and the stack FITS (`HISTORY`) say so. No matching master dark: the stack is made without.
+session with the same exposure and gain subtracts it before stacking (hot pixels and the black level go);
+session.txt and the stack FITS (`HISTORY`) say so. No matching master dark: the stack is made without. A master matches
+by exposure, gain, mode and temperature step (the name says which, see [Images and Sessions](Images-and-Sessions#master-darks)).
+**Take the darks the same night as the lights, at the same temperature**: a master made at another temperature adds its own
+noise. A new dark run with at least as many frames as the master replaces it.
 
 **Frame presets** (Settings > Camera) is one list of exposure x gain pairs for two things: the session card's Frame
 preset picker and **Create dark frames**, so every preset can have its master dark. Pairs are written seconds x gain,
-such as `10x1, 10x4, 30x1` (up to 24, 0.01 to 50 s, gain 1 to 8), with the **Frames per master dark** (1 to 99,
-default 20). Leave the pairs empty to get the defaults back: 10, 20, 30, 40 and 50 s at x1, x2 and x4. The summary
-line counts them ("15 presets, 14 with a master dark; no dark yet: 50x4").
+such as `10x2, 10x4, 20x4` (up to 24, 0.01 to 26 s, gain 1 to 8), with the **Frames per master dark** (1 to 99,
+default 30). Leave the pairs empty to get the defaults back: 10 and 20 s at x2 and x4. The summary
+line counts them ("4 presets, 3 with a master dark; no dark yet: 20x4").
 
 ![Frame presets and dark frames](images/web-06-settings-09-camera.png)
 
@@ -217,11 +222,11 @@ line counts them ("15 presets, 14 with a master dark; no dark yet: 50x4").
 
 1. Put the lens cap on.
 2. Tap **Create dark frames**. The page asks once, "Lens cap on?", and says how many master darks it will make,
-   about how long that takes and how much RAW data it writes to the card. For the default 15 pairs of 20 frames that is
-   about 3 hours 20 minutes (an estimate).
+   about how long that takes and how much RAW data it writes to the card. For the default 4 pairs of 30 frames that is
+   about 45 to 50 minutes (an estimate).
 3. The Link runs one dark run per pair, back to back, and the phone may lock meanwhile. Settings > Camera shows
-   `Dark frames: 3 of 12 made…` and the Camera page's session card the pair and frame. Each pair ends in
-   `OAFE/DARKS/<exp>s_x<gain>.fits`.
+   `Dark frames: 3 of 4 made…` and the Camera page's session card the pair and frame. Each pair ends in
+   `OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits`.
 4. **Cancel** stops the run: the master darks finished so far stay, the pair that was running is dropped (a few frames
    never stand in for a master dark). The same holds for any dark run that ends early on an error.
 
@@ -236,7 +241,7 @@ or **Skip**. After a complete **Auto** or **Advanced** session the page offers t
 (lens cap on), unless that master dark exists. A dark made after a session applies to later sessions only; that
 session's stack stays as it is.
 
-Every frame is a 9.8 MB file, so the default list puts about 2.9 GB of dark runs into the night's `DARKRUNS` folder;
+Every frame is a 2.4 MB file, so the default list puts about 0.3 GB of dark runs into the night's `DARKRUNS` folder;
 the run checks the card has room first. Delete those runs in Images when you like: the master darks stay.
 
 ## White balance of the stack JPEG
@@ -251,23 +256,23 @@ All of these can be viewed, downloaded and deleted on the Images page: [Images a
 Every name is in UTC; a night starts at 10:00 local solar time at the Drive's site and is named by the local date of
 the evening (noon to noon UTC until a site is set on the Drive), so a session after midnight stays in its evening's folder. A session's folder is named `<target>_<exposure>s_x<gain>_n<count>_<start>`: `x` is always the
 gain, `n` the frame count, the start the full UTC time `yyyymmddhhmmss`. With no target the target part is `NT` (so a
-target cannot be called NT); an **Auto** session writes `auto` before its exposure (`UMA_auto50s_x1_n20_...`: the one
+target cannot be called NT); an **Auto** session writes `auto` before its exposure (`UMA_auto20s_x2_n10_...`: the one
 the metering chose). Without a clock (no phone time and no internet time on the Link) the folder is `NODATE` and the
 start is a number (`S0001`). Every file in the folder carries the folder's name; frames are numbered 001 to 999. A
 single shot (the camera button) is a session of one frame: `M42_20s_x2_n1_20261205213012`, its frame, stack and text in
 `RAWS` and its JPEG in `STACKED` as for any session; there is no separate shots folder.
 
 ```
-OAFE/NIGHTS/2026-12-05/STACKED/M42_20s_x2_n20_20261205213000.jpg   the stack in colour, full 2556x1920 (bilinear
+OAFE/NIGHTS/2026-12-05/STACKED/M42_20s_x2_n20_20261205213000.jpg   the stack in colour, full 1280x948 (bilinear
                                                             demosaic, stretched); STACKED holds only these
 OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000/          named as its JPEG
-    M42_20s_x2_n20_20261205213000_001.fits ...   RAW frames (16-bit FITS, BAYERPAT BGGR), Siril / DeepSkyStacker ready
-    M42_20s_x2_n20_20261205213000.fits           the mean (32-bit float, 0..1), still Bayer: debayer BGGR in Siril
+    M42_20s_x2_n20_20261205213000_001.fits ...   RAW frames (16-bit FITS, BAYERPAT GRBG), Siril / DeepSkyStacker ready
+    M42_20s_x2_n20_20261205213000.fits           the mean (32-bit float, 0..1), still Bayer: debayer GRBG in Siril
     M42_20s_x2_n20_20261205213000.txt            everything about the session: mode, exposure, gain, frames, times (UTC),
                      mount position, optics, the dark used, the per-frame light level and stats, alignment, noise check,
                      the result
 OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206023000/   a dark run's frames, text and preview JPEG, named the same way
-OAFE/DARKS/20s_x2.fits (+ .txt)                             master darks, shared by every night
+OAFE/DARKS/20s_x2_b2ispB_notemp.fits (+ .txt)               master darks, shared by every night
 ```
 
 A card from an older Link (`OAFE/RAW`, `OAFE/STACK`, a night's `SESSIONS`, ...) is not moved into this layout: the
@@ -447,5 +452,5 @@ lease (Adjust > Align's) stops when its status is not read for 15 s (the phone l
 
 ## Limits of this camera
 
-The OV5640 on this board gives 2556 x 1920 of the sensor's 2592 x 1944 pixels and 8 of its 10 bits in RAW. Exposures
-go up to 50 s. The live view is MJPEG at up to QXGA.
+The OV5640 on this board gives 1280 x 948 pixels in sessions (the sensor's 2x2 hardware binning, ISP RAW) and 8 of its
+10 bits in RAW. Exposures go up to 26 s (26.8 s is the most the sensor takes at its current clock). The live view is MJPEG at up to QXGA.

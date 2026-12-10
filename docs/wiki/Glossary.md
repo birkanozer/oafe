@@ -9,12 +9,14 @@
 | **Aperture** | The diameter of the telescope's main lens or mirror (76 mm on the stock kit). |
 | **Arc-minute (′), arc-second (″)** | 1/60 and 1/3600 of a degree. |
 | **Autofocus** | The focuser sweeps through a range while the camera measures how sharp a star is, then goes to the sharpest position. |
-| **Auto exposure (session)** | Auto x1 / x2 / x4 in the session's Frame preset list: one probe frame at the start picks the exposure, which then stays the same for the whole session (so a master dark matches). |
+| **Auto exposure (session)** | Auto x2 / x4 in the session's Frame preset list: one probe frame at the start picks the exposure, which then stays the same for the whole session (so a master dark matches). |
 | **Autoguiding** | Watching a star and correcting the tracking with tiny RA and DEC pulses, so long exposures stay sharp. On OAFE it runs by itself (Guide automatically): during sessions at the eyepiece, while tracking at the finder. |
 | **AZ / Azimuth** | The compass direction of an object: 0° north, 90° east, 180° south, 270° west. On the OAE also the azimuth adjuster that turns the whole mount. |
 | **Backlash** | Slack in the gears: after a reversal the motor turns a little before the axis moves. The firmware can take it up first. |
 | **Barlow** | A lens before the eyepiece that multiplies the focal length (2x, 3x). A reducer (0.5x) does the opposite. |
-| **Bayer (BGGR)** | The colour filter pattern on the sensor: each pixel sees one colour; debayering rebuilds the colour image. |
+| **Bayer (GRBG)** | The colour filter pattern on the sensor: each pixel sees one colour; debayering rebuilds the colour image. The binned session frames read GRBG (BAYERPAT in each FITS). |
+| **Bias** | The sensor's offset signal at the shortest exposure. Each dark run takes 10 bias frames at 0.01 s and stores their median in the master; a light subtracts it before the dark. |
+| **Binning (2x2)** | The sensor averages each 2x2 block of same-colour pixels into one, in hardware: a quarter of the pixels (1280 x 948), the same 0-255 range (the Link treats a binned pixel as that average), a quieter picture and smaller files. Sessions and dark runs are binned. |
 | **Calibration (guiding)** | The guider nudges RA and DEC to learn which way and how far a star moves per pulse. One per camera position (eyepiece, finder). |
 | **Centre on target** | The Link solves a frame, compares it with the GoTo target and moves the mount until the target is within 1′ (up to 3 rounds). By default it runs after every GoTo with the camera behind an eyepiece. |
 | **Celestial pole** | The point in the sky the Earth's axis points at (near Polaris in the north). The mount's polar axis must point there. |
@@ -33,11 +35,14 @@
 | **GoTo** | The mount slews to a target by itself and then tracks it. |
 | **HA / Hour angle** | Time since an object crossed the meridian; negative means it has not got there yet. |
 | **Home** | The axes' reference position (on the OAE: counterweight down, DEC at the pole). |
+| **ISP RAW** | RAW from the sensor's image processor, after its defect-pixel correction (hot pixels are fixed before the frame is saved). Still one colour per pixel (Bayer), 8-bit. |
 | **JNow / J2000** | Coordinates of today's sky (JNow) or of the year 2000 catalogs (J2000). The mount uses JNow; the page converts catalog positions. |
 | **Link (OAFE Link)** | The firmware of the ESP32-S3 CAM on the telescope, and that module itself: serves the phone page, links phone and Stellarium to the Drive, does the camera work. Called the bridge up to v0.16. |
 | **Keep centred** | Holds the target still in the Frame view between sessions with small guide pulses, plus a plate solve every 5 minutes. |
+| **k (dark scale)** | How much of the master dark one light frame contains, fitted for every frame (about 1 when the sensor is as warm as when the dark was taken). The stack subtracts k x the master. |
 | **LST / Local sidereal time** | The right ascension that is on the meridian right now. |
 | **LX200** | The Meade telescope command protocol (`:GR#`, `:MS#`, ...) the Drive speaks, extended with OAFE's `:X...` commands. Stellarium uses it. |
+| **Master dark** | The stack of the dark frames of one exposure, gain, mode and temperature step; subtracted from lights made with the same keys. |
 | **Magnitude** | Star brightness: smaller is brighter (Vega 0, the faintest naked-eye stars about 6). |
 | **Meridian** | The north-south line through the point straight overhead. Objects are highest there. |
 | **Min alt** | The minimum altitude: GoTos below it are refused. |

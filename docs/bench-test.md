@@ -532,25 +532,46 @@ Both good update paths must pass before the rig goes out.
   - [ ] Focus backlash (Adjust > Focus) set to the gearbox slack (step in, then out in single taps until the image
         changes). Autofocus twice from different sides: the same best position within a few half steps. Reboot: the
         setting and the last direction are kept.
-- Sessions and stacks. Done 2026-11-30 (indoors, lit room): 5-50 s sessions run and stack, frame period +0.13 % of the
+- Sessions and stacks. Done 2026-11-30 (indoors, lit room): 5-50 s sessions ran and stacked (the sensor cut exposures over 9.3 s then; the cap is 26 s now), frame period +0.13 % of the
   set one; master darks subtract (same scene: 150 -> 1.9 ADU); full-size downloads and the full-size colour JPEG work.
-  - [ ] Under the sky: darks (cap on) at 20-50 s, x1 and x4: hot pixels, noise, whether x1 leaves faint signal under
+  - [ ] Under the sky: darks (cap on) at 10-20 s, x2 and x4: hot pixels, noise, whether x1 leaves faint signal under
         1 ADU (8-bit bus); `stars=` on capped frames stays 0 (hot clusters must not pass as stars).
   - [ ] The level drop after the RAW setup (about half in the first minute, light and dark alike, cause unknown; frames
         are dropped for 60 s now): compare the first kept frames with the last ones of a long session.
   - [ ] Frames showed no scene even with the cap off: check focus, lens and light path.
-  - [ ] Open the FITS in Siril/DSS. The Bayer order is unconfirmed in the raw (SNR RAW) mode; the colour JPEG assumes
-        BGGR.
-  - [ ] Downloads run at about 0.35 MB/s on loopback (a 9.8 MB RAW frame in 32 s): measure over WiFi on a phone.
+  - [ ] Open the FITS in Siril/DSS: a binned frame debayered as its BAYERPAT (GRBG, bench B2) shows the right colours,
+        as the colour JPEG does.
+  - [ ] Downloads run at about 0.35 MB/s on loopback (a 9.8 MB full-resolution frame in 32 s; a binned frame is 2.4 MB): measure over WiFi on a phone.
 - [ ] Memory (since v0.18): `log` after two sessions back to back; compare `heap session start` DMA largest with
       `heap session RAW and buffers` (the RAW DMA block); `esp_camera_set_psram_mode` for the RAW run if it is the limit.
       If the DMA largest in `heap live view back after the session` / `heap stack end` shows the live-view re-init
       splitting the RAW block: free the session's card buffer before the live view comes back (the stack then takes its
       own).
+- Camera round checks (design `plans/archive/camera/design.md` section 8; binned ISP RAW, calibration; B8 waits for a
+  sky night):
+  - [ ] **B1 geometry**: frames arrive as 1280x948 with the exact override, no drops over 50 frames, `fb->len` logged;
+        which 12 rows are missing (compare a binned and a full-resolution frame of the same scene).
+  - [x] **B2 Bayer phase**: the colour bar test pattern on bin2 + set B: GRBG (2026-12-10), `kBayer` follows it.
+  - [ ] **B3 cadence**: 20 x 10 s and 20 x 20 s frames at the exposure; settle and nudge drops by timestamp.
+  - [ ] **B4 heap**: boot `heap tasks up` / `cam ready`; a session's `session RAW and buffers` and `stack buffers
+        taken` lines; the self-test's `tls.github` margin right after a session (`-DOAFE_SELFTEST`, its own flash); a
+        GitHub update check during a dark run (refused or waits; the RAW init never breaks).
+  - [ ] **B6 Link vs PC**: the 2026-12-08 frames of one pair (20 s x4, 50 lights, 10 darks) arranged as a run folder
+        and master with the new names and cards (true EXPTIME, `OAFEMODE`, `OAFETEMP`, `OAFEVTS`, `OAFEBIAS`),
+        re-stacked on the Link: bg sigma, hot/cold counts and star-4 SNR within 10 % of the stacking report's (d)
+        column; k per frame within 2 % of `plans/archive/camera/reference/export_stacks.py` on the same frames; the 7 dark blobs
+        outside the lit disc are not stars, the 10 rig stars are.
+  - [ ] **B7 rig night** (release build): Create dark frames (4 pairs x 30), sessions of 10 and 20 frames per pair, the
+        `oldrun` refusal on an old full-resolution run, the replacement rule (a 10-frame run does not replace a
+        30-frame master), step times from `session.txt` against design section 5.8 (off by more than 25 %: update
+        `core/Darks` `kStackS` and the page estimates).
+  - [ ] **B8 first sky night**: in-session guide star SNR and stack star peaks against a full-resolution SNR RAW session
+        on the same field (the defect-pixel cleanup question); `k=`, `sigma=`, `rejected_pct=` per frame in the cold.
 - Create dark frames (S6, since v0.19), real card and camera:
-  - [ ] The default 15 pairs of 20 frames back to back (about 3 h 20 min estimated): compare `session.txt` with the constants of
-        `darkPairSeconds` (init 5 s, write 3 s/frame, stack 60 s; the 60 s settle is real).
-  - [ ] One "Lens cap on?" confirm, the GB shown matching the RAW folders on the card (frames x pairs x 9.8 MB).
+  - [ ] The default 4 pairs (10 s and 20 s at x2 and x4) of 30 frames back to back (about 47 min estimated): compare
+        `session.txt` with the constants of `darkPairSeconds` (init 5 s, bias 8 s, save 1.3 s hidden behind the next
+        exposure, stack 30 s + 5 s per frame from the t10 bench; the 60 s settle is real).
+  - [ ] One "Lens cap on?" confirm, the GB shown matching the RAW folders on the card (frames x pairs x 2.4 MB).
   - [ ] Cancel in each state (exposing, stacking, between pairs, during the busy retry) keeps the finished masters and
         stacks no partial one. The card-space refusal is visible on the page.
   - [ ] Memory between pairs (RAW deinit/init 12 times): the `log` `heap` line before pair 1, the run task's 4 KB stack
@@ -577,7 +598,7 @@ Both good update paths must pass before the rig goes out.
         nights and More, a delete, the `files: stack low` log of the 6 KB worker.
   - [ ] **Frame loop RAM and cadence**: `log` heap lines while it runs (about 430 KB of PSRAM over the guide loop, about
         6 MB in all); the preview cadence at 0.5, 2 and 5 s (the JPEG encode time on the S3 is unmeasured); then a
-        session right after a Frame loop: the 4.9 MB RAW block still fits (no `lowmem`).
+        session right after a Frame loop: the session's RAW buffers (2 x 1.2 MB) still fit (no `lowmem`).
   - [ ] **STOP latency during a preview send**: a WebSocket STOP while a ~150 KB preview goes out on a weak link (it can
         wait behind it); a TCP :4030 STOP does not.
   - [ ] **Single shot**: the camera button (Frame and Live, eyepiece) starts a 1-frame session with the card's choice

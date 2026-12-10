@@ -1,8 +1,10 @@
 #include "hw/Mem.hpp"
 
+#include <esp_camera.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <freertos/task.h>
 
 #include <atomic>
 #include <cstdio>
@@ -63,7 +65,7 @@ void reserveLend(uint8_t who)
         return;
     xSemaphoreTake(reserveMutex, portMAX_DELAY);
     const bool freed = reserve.lend(who);
-    reserveBytes     = 0;
+    reserveBytes     = reserve.spare();
     xSemaphoreGive(reserveMutex);
     if (freed)
     {
@@ -80,7 +82,7 @@ void reserveBack(uint8_t who)
     xSemaphoreTake(reserveMutex, portMAX_DELAY);
     const bool tried = reserve.back(who);
     const uint32_t n = reserve.held();
-    reserveBytes     = n;
+    reserveBytes     = reserve.spare();
     xSemaphoreGive(reserveMutex);
     if (!tried)
         return;
@@ -92,21 +94,82 @@ void reserveBack(uint8_t who)
     log(where);
 }
 
-bool reserveIfShort(uint32_t block, uint8_t who)
+void *reserveIfShort(uint32_t block, uint8_t who)
 {
     if (!reserveMutex)
-        return false;
+        return nullptr;
     xSemaphoreTake(reserveMutex, portMAX_DELAY);
-    const bool lent = reserve.lendIfShort(view(), block, who);
-    reserveBytes    = reserve.held();
+    void *p      = reserve.lendIfShort(view(), block, who);
+    reserveBytes = reserve.spare();
     xSemaphoreGive(reserveMutex);
-    if (lent)
+    if (p)
     {
         char where[56];
         std::snprintf(where, sizeof(where), "reserve lent (%s: no DMA block of its own)", ownerName(who));
         log(where);
     }
-    return lent;
+    return p;
+}
+
+// A camera init (RAW or live view) while an HTTPS session has the block out: its DMA buffer would land in the hole, the
+// live view's after it, and the take-back would fail for good (bench t10 step 5: a session 1 s after a check). Waits for
+// the loan to come back and the block to be taken again, at most kMemReserveTlsWaitMs or until stop() says so; logged
+// when it waited. A loan that freed nothing (the block in use in place) is no reason to wait.
+static void waitTlsLoan(bool (*stop)())
+{
+    if (!reserveMutex)
+        return;
+    uint32_t ms = 0;
+    bool held   = false;
+    for (;; ms += 250)
+    {
+        xSemaphoreTake(reserveMutex, portMAX_DELAY);
+        const bool lent = (reserve.out() & DmaReserve::Tls) && !reserve.held();
+        if (!lent && !reserve.held() && !reserve.out())
+            reserve.take();  // the loop's retry, sooner (a closed connection's TCP state may still sit in the hole)
+        held         = reserve.held() != 0;
+        reserveBytes = reserve.spare();
+        xSemaphoreGive(reserveMutex);
+        if ((ms == 0 && !lent) || (!lent && held) || ms >= kMemReserveTlsWaitMs || (stop && stop()))
+            break;
+        vTaskDelay(pdMS_TO_TICKS(250));
+    }
+    if (ms == 0)
+        return;
+    char where[64];
+    std::snprintf(where, sizeof(where), "reserve wait (tls) %lu ms%s", static_cast<unsigned long>(ms),
+                  held ? "" : ": not back, the camera init goes on");
+    log(where);
+}
+
+bool reserveLive()
+{
+    waitTlsLoan(nullptr);
+    void *block = nullptr;
+    uint32_t n  = 0;
+    if (reserveMutex)
+    {
+        xSemaphoreTake(reserveMutex, portMAX_DELAY);
+        reserve.back(DmaReserve::Live);  // a live view that ended without reserveLiveBack (a session that failed early)
+        block        = reserve.lendIfShort(view(), kMemLiveDmaNeed, DmaReserve::Live);
+        n            = reserve.held();
+        reserveBytes = reserve.spare();
+        xSemaphoreGive(reserveMutex);
+    }
+    esp_camera_oafe_dma_buffer(block, n);  // nullptr: the driver mallocs its own
+    if (block)
+    {
+        char where[64];
+        std::snprintf(where, sizeof(where), "reserve camera %lu (live: no DMA block of its own)", static_cast<unsigned long>(n));
+        log(where);
+    }
+    return block != nullptr;
+}
+
+void reserveLiveBack()
+{
+    esp_camera_oafe_dma_buffer(nullptr, 0);
+    reserveBack(DmaReserve::Live);
 }
 
 void reserveRetry()
@@ -116,7 +179,7 @@ void reserveRetry()
     xSemaphoreTake(reserveMutex, portMAX_DELAY);
     const bool tried = !reserve.held() && !reserve.out();
     const uint32_t n = tried ? reserve.take() : reserve.held();
-    reserveBytes     = n;
+    reserveBytes     = reserve.spare();
     xSemaphoreGive(reserveMutex);
     if (tried && n)
     {
@@ -124,6 +187,49 @@ void reserveRetry()
         std::snprintf(where, sizeof(where), "reserve taken again %lu", static_cast<unsigned long>(n));
         log(where);
     }
+}
+
+void reserveCamera(bool (*stop)())
+{
+    waitTlsLoan(stop);
+    void *block = nullptr;
+    uint32_t n  = 0;
+    bool again = false, out = false;
+    if (reserveMutex)
+    {
+        xSemaphoreTake(reserveMutex, portMAX_DELAY);
+        reserve.back(DmaReserve::Live);  // the live view is down at every RAW init: its block (if it had it) is the camera's now
+        again = !reserve.held() && !reserve.out() && reserve.take();  // the loop's retry, now: before the driver mallocs
+        out   = reserve.out() != 0;
+        block = reserve.lendBlock();
+        n     = reserve.held();
+        reserveBytes = reserve.spare();
+        xSemaphoreGive(reserveMutex);
+    }
+    esp_camera_oafe_dma_buffer(block, n);
+    char where[72];
+    if (block)
+        std::snprintf(where, sizeof(where), "reserve camera %lu%s", static_cast<unsigned long>(n), again ? " (taken again)" : "");
+    else
+        std::snprintf(where, sizeof(where), "reserve camera none (%s): the driver mallocs its own",
+                      out ? "lent out" : "no block");
+    log(where);
+}
+
+void reserveCameraBack()
+{
+    esp_camera_oafe_dma_buffer(nullptr, 0);
+    reserveBack(DmaReserve::Raw);
+}
+
+void recover(const char *what)
+{
+    char where[64];
+    std::snprintf(where, sizeof(where), "%s failed, recovering", what);
+    log(where);
+    vTaskDelay(pdMS_TO_TICKS(500));
+    std::snprintf(where, sizeof(where), "%s retry", what);
+    log(where);
 }
 
 uint32_t reserved()

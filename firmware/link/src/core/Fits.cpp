@@ -61,6 +61,11 @@ struct Cards
 };
 }  // namespace
 
+// Card budget: one 2880-byte block = 36 cards, END included (hw/Session reads every file's data at kFitsBlock). Fullest
+// 16-bit frame (date, object, CFA, VTS, binning, mode, temp, bias, die, k, optics): 34 cards, 2 free. Fullest float stack
+// (the same plus STACKCNT and 3 HISTORY: the two processing cards of core/Session sessionStackHistory and the JPEG white
+// balance, without BZERO/BSCALE/DATAMIN/DATAMAX): END is card 33, 3 free; a master has 1 HISTORY. A new card takes a
+// free slot (FitsTest.FullestHeaderFitsOneBlock counts them).
 size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
 {
     if ((h.bitpix != 16 && h.bitpix != -32) || h.width <= 0 || h.height <= 0 || h.exptime < 0 || out == nullptr)
@@ -80,11 +85,9 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
     }
     else
     {
-        c.real("DATAMIN", 0, "mean 8-bit ADU / 255");
-        c.real("DATAMAX", 1, "");
+        // no DATAMIN/DATAMAX on the float stack and master: values 0..1 by Siril's convention (room, see the budget)
     }
-    c.real("EXPTIME", h.exptime, h.stackCount > 0 ? "s, one frame" : "s");
-    c.real("EXPOSURE", h.exptime, "s");
+    c.real("EXPTIME", h.exptime, h.stackCount > 0 ? "s, one frame" : "s");  // no EXPOSURE: it repeated EXPTIME
     c.integer("GAIN", h.gain, "sensor gain multiplier (x1..x8)");
     if (h.dateObs && *h.dateObs)
         c.text("DATE-OBS", h.dateObs, "UTC, start (phone time)");
@@ -92,12 +95,27 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
         c.text("OBJECT", h.object, "");
     if (h.bayer && *h.bayer)
     {
-        c.text("BAYERPAT", h.bayer, "CFA pattern, top-left first");
-        c.integer("XBAYROFF", 0, "");
-        c.integer("YBAYROFF", 0, "");
+        c.text("BAYERPAT", h.bayer, "CFA pattern, top-left first");  // XBAYROFF/YBAYROFF 0 by default: left out (room)
         c.text("ROWORDER", "TOP-DOWN", "");
     }
     c.text("IMAGETYP", h.imageType ? h.imageType : "LIGHT", "");
+    if (h.vts > 0)
+        c.integer("OAFEVTS", h.vts, "frame length, lines");
+    if (h.binning > 1)
+    {
+        c.integer("XBINNING", h.binning, "sensor binning");
+        c.integer("YBINNING", h.binning, "");
+    }
+    if (h.mode && *h.mode)
+        c.text("OAFEMODE", h.mode, "register set, binning");
+    if (h.temp && *h.temp)
+        c.text("OAFETEMP", h.temp, "sensor temperature key, 5 C steps");
+    if (h.bias >= 0)
+        c.real("OAFEBIAS", h.bias, "ADU, bias level");
+    if (h.die >= 0)
+        c.real("OAFEDIE", h.die, "C, ESP32 die (information)");
+    if (h.k >= 0)
+        c.real("OAFEK", h.k, "dark scale to the master (k fit)");
     if (h.stackCount > 0)
         c.integer("STACKCNT", h.stackCount, "frames in the mean");
     const FitsOptics *o = h.optics;
@@ -167,6 +185,14 @@ void fitsRowF32(const float *v, size_t n, uint8_t *out)
         out[4 * i + 2] = static_cast<uint8_t>(b >> 8);
         out[4 * i + 3] = static_cast<uint8_t>(b);
     }
+}
+
+bool fitsHasEnd(const char *hdr, size_t n)
+{
+    for (size_t i = 0; i + kFitsCard <= n; i += kFitsCard)
+        if (std::strncmp(hdr + i, "END     ", 8) == 0)
+            return true;
+    return false;
 }
 
 bool fitsCard(const char *hdr, size_t n, const char *key, char *out, size_t cap)

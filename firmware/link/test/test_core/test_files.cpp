@@ -320,6 +320,29 @@ TEST(FilesTest, ListItems)
     EXPECT_EQ(d.names(), "0.5s_x1.fits,5s_x16.fits,20s_x1.fits,20s_x2.fits,50s_x1.fits,mine.fits");
 }
 
+TEST(FilesTest, DarkKeyOrdersKeyedAndOldMasters)
+{
+    uint32_t k = 0;
+    EXPECT_TRUE(listItem(Group::Darks, "20s_x4_b2ispB_notemp.fits", false, k));
+    EXPECT_TRUE(listItem(Group::Darks, "20s_x4_b2ispB_t-5.fits", false, k));
+    EXPECT_NE(k, 0u);
+    // Bad suffixes are not ours: one token, three tokens, an empty token, another extension.
+    for (const char *n : {"20s_x4_b2ispB.fits", "20s_x4_b2ispB_notemp_x.fits", "20s_x4__notemp.fits",
+                          "20s_x4_b2ispB_.fits"})
+    {
+        EXPECT_TRUE(listItem(Group::Darks, n, false, k)) << n;  // still listed (any .fits), but at the end
+        EXPECT_EQ(k, 0u) << n;
+    }
+    Win d(10);
+    for (const char *n : {"20s_x2_b2ispB_notemp.fits", "0.5s_x1.fits", "20s_x1_b2ispB_notemp.fits", "mine.fits",
+                          "5s_x16_b2ispB_notemp.fits", "20s_x1.fits"})
+        d.add(Group::Darks, n, false);
+    // Same order as before the keys; an old and a keyed master of one pair sit together.
+    EXPECT_EQ(d.names(),
+              "0.5s_x1.fits,5s_x16_b2ispB_notemp.fits,20s_x1_b2ispB_notemp.fits,20s_x1.fits,20s_x2_b2ispB_notemp.fits,"
+              "mine.fits");
+}
+
 TEST(FilesTest, ImagesQueryIsStrict)
 {
     ImagesQuery q{};

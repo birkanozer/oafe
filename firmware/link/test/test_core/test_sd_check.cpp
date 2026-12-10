@@ -4,6 +4,8 @@
 #include <map>
 #include <string>
 
+#include "core/Fits.hpp"
+#include "core/Nights.hpp"
 #include "core/SdCheck.hpp"
 
 using namespace bridge::sdcheck;
@@ -59,6 +61,16 @@ class FakeFs : public Fs
             if (n.first.compare(0, pre.size(), pre) == 0 && n.first.find('/', pre.size()) == std::string::npos)
                 out.push_back({n.first.substr(pre.size()), n.second == Kind::Dir});
         return true;
+    }
+    std::map<std::string, std::string> heads;  // a file's first bytes, and its size in sizes
+    std::map<std::string, long> sizes;
+    long head(const std::string &p, char *buf, size_t n) override
+    {
+        if (kind(p) != Kind::File || !sizes.count(p))
+            return -1;
+        std::memset(buf, 0, n);
+        std::memcpy(buf, heads[p].data(), heads[p].size() < n ? heads[p].size() : n);
+        return sizes[p];
     }
     bool writeFile(const std::string &p, const char *t) override
     {
@@ -151,6 +163,53 @@ TEST(SdCheckTest, OursOnlyIsMarkedAndLeftAlone)
     EXPECT_FALSE(r.marked);
     EXPECT_EQ(fs.nodes, before);
     EXPECT_NE(json(r).find(R"("state":"ok")"), std::string::npos);
+}
+
+// A keyed master, its text and a cut master's .part in DARKS are the Link's own: no stranger, the card is not unknown.
+TEST(SdCheckTest, KeyedMasterAndItsPartAreOurs)
+{
+    FakeFs fs;
+    oursOnly(fs);
+    fs.file("/sd/OAFE/DARKS/20s_x4_b2ispB_notemp.fits");
+    fs.file("/sd/OAFE/DARKS/20s_x4_b2ispB_notemp.txt");
+    fs.file("/sd/OAFE/DARKS/10s_x2_b2ispB_notemp.fits.part");
+    const Report r = check(fs, "/sd");
+    EXPECT_FALSE(r.unknown);
+    EXPECT_EQ(r.strangers, 0);
+    EXPECT_EQ(r.errors, 0);
+    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/20s_x4_b2ispB_notemp.fits"), Kind::File);
+}
+
+// A power cut between the old master's removal and the part's rename: the whole part (its header's own size) is put
+// back; a short one, or one beside a master that is still there, is removed.
+TEST(SdCheckTest, MasterPartIsRestoredOnlyWhenWholeAndAlone)
+{
+    char hdr[bridge::kFitsBlock];
+    bridge::FitsHeader h{-32, 100, 50, 20, 4, nullptr, "DARK", "BGGR", "DARK", 30, nullptr, "t", nullptr, nullptr, 0};
+    ASSERT_EQ(bridge::fitsHeader(h, hdr, sizeof(hdr)), bridge::kFitsBlock);
+    const long whole = static_cast<long>(bridge::kFitsBlock) + 20160;  // 100 x 50 x 4 = 20000, padded to 7 blocks
+    FakeFs fs;
+    oursOnly(fs);
+    auto part = [&](const char *name, long size) {
+        const std::string p = std::string("/sd/OAFE/DARKS/") + name;
+        fs.file(p);
+        fs.heads[p] = std::string(hdr, sizeof(hdr));
+        fs.sizes[p] = size;
+    };
+    part("20s_x4_b2ispB_notemp.fits.part", whole);       // restored: no master
+    part("10s_x4_b2ispB_notemp.fits.part", whole - 2880);  // cut short: removed
+    part("10s_x2_b2ispB_notemp.fits.part", whole);       // the old master is still there: removed
+    fs.file("/sd/OAFE/DARKS/10s_x2_b2ispB_notemp.fits");
+    const Report r = check(fs, "/sd");
+    EXPECT_EQ(r.errors, 0);
+    EXPECT_TRUE(r.restored);
+    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/20s_x4_b2ispB_notemp.fits"), Kind::File);
+    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/20s_x4_b2ispB_notemp.fits.part"), Kind::None);
+    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/10s_x4_b2ispB_notemp.fits"), Kind::None);
+    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/10s_x4_b2ispB_notemp.fits.part"), Kind::None);
+    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/10s_x2_b2ispB_notemp.fits.part"), Kind::None);
+    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/10s_x2_b2ispB_notemp.fits"), Kind::File);
+    EXPECT_EQ(r.removed, 2);
 }
 
 // An older layout (v0.21.0's SESSIONS, the RAW / STACK / DARK folders before the nights tree): unknown, nothing written,
@@ -333,6 +392,40 @@ TEST(SdCheckTest, TempFilesGoUserDataStays)
     EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/5s_x1.fits"), Kind::File);
     EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/old.part"), Kind::Dir);
     EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/a.partial"), Kind::File);
+}
+
+// A cut stack's temp files (the FITS and JPEG are written as .part, renamed once both are whole) go at mount; the run's
+// earlier stack, its frames and a dark run's own JPEG stay. A STACKED .part is the Link's (no stranger).
+TEST(SdCheckTest, CutStackPartsGo)
+{
+    FakeFs fs;
+    fullTree(fs);  // no marker: the scan sees the STACKED part
+    const std::string a = "M42_20s_x2_n20_20261205213000", d = "DARK_20s_x2_n20_20261205230000";
+    for (const std::string &x : {kN5, kN5 + "/RAWS", kN5 + "/STACKED", kN5 + "/DARKRUNS", kN5 + "/RAWS/" + a,
+                                 kN5 + "/DARKRUNS/" + d})
+        fs.dir(x);
+    fs.file(kN5 + "/RAWS/" + a + "/" + a + "_001.fits");
+    fs.file(kN5 + "/RAWS/" + a + "/" + a + ".fits");
+    fs.file(kN5 + "/RAWS/" + a + "/" + a + ".fits.part");
+    fs.file(kN5 + "/STACKED/" + a + ".jpg");
+    fs.file(kN5 + "/STACKED/" + a + ".jpg.part");
+    fs.file(kN5 + "/DARKRUNS/" + d + "/" + d + ".fits.part");
+    char jpg[160];
+    ASSERT_TRUE(bridge::nights::stackJpg(("OAFE/NIGHTS/2026-12-05/DARKRUNS/" + d).c_str(), jpg, sizeof(jpg)));
+    fs.file(std::string("/sd/") + jpg + ".part");
+    const Report r = check(fs, "/sd");
+    EXPECT_FALSE(r.unknown);
+    EXPECT_EQ(r.strangers, 0);
+    EXPECT_EQ(r.removed, 4);
+    EXPECT_EQ(r.errors, 0);
+    EXPECT_EQ(fs.kind(kN5 + "/RAWS/" + a + "/" + a + ".fits.part"), Kind::None);
+    EXPECT_EQ(fs.kind(kN5 + "/STACKED/" + a + ".jpg.part"), Kind::None);
+    EXPECT_EQ(fs.kind(kN5 + "/DARKRUNS/" + d + "/" + d + ".fits.part"), Kind::None);
+    EXPECT_EQ(fs.kind(std::string("/sd/") + jpg + ".part"), Kind::None);
+    EXPECT_EQ(fs.kind(kN5 + "/RAWS/" + a + "/" + a + ".fits"), Kind::File);
+    EXPECT_EQ(fs.kind(kN5 + "/STACKED/" + a + ".jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(kN5 + "/RAWS/" + a + "/" + a + "_001.fits"), Kind::File);
+    EXPECT_EQ(r.unstacked, 1);  // the dark run: only parts, no stack
 }
 
 TEST(SdCheckTest, CatalogSwapIsFinishedOrUndone)

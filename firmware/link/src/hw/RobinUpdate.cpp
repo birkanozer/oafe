@@ -28,6 +28,7 @@
 #include "hw/Catalog.hpp"
 #include "hw/RobinUart.hpp"
 #include "hw/Sd.hpp"
+#include "hw/Session.hpp"
 #include "net/Http.hpp"
 #include "net/Log.hpp"
 #include "net/NetView.hpp"
@@ -1057,6 +1058,8 @@ const char *startJob(bool check, bool github, bool down, const char **status)
     *status = "409 Conflict";
     if (github && netview::read().staIp == 0)
         return "offline";
+    if ((check || github) && session::imagingRun())  // GitHub over HTTPS: not beside an imaging run (hw/Session)
+        return "session";
     if (!check)
     {
         if (!sd::writable())

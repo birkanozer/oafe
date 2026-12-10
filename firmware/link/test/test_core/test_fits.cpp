@@ -4,6 +4,7 @@
 #include <string>
 
 #include "core/Fits.hpp"
+#include "core/Session.hpp"
 
 using bridge::FitsHeader;
 using bridge::fitsDate;
@@ -18,7 +19,7 @@ namespace
 {
 FitsHeader frame()
 {
-    return FitsHeader{16, 2556, 1920, 2.0, 4, "2026-11-29T21:03:04", "M42", "BGGR", "LIGHT", 0, nullptr, "OAFE Link 0.12.0", nullptr, nullptr};
+    return FitsHeader{16, 2556, 1920, 2.0, 4, "2026-11-29T21:03:04", "M42", "BGGR", "LIGHT", 0, nullptr, "OAFE Link 0.12.0", nullptr, nullptr, 0};
 }
 
 std::string header(const FitsHeader &h)
@@ -67,8 +68,8 @@ TEST(FitsTest, FrameKeysAndValues)
     EXPECT_EQ(card(h, "DATE-OBS").substr(0, 31), "DATE-OBS= '2026-11-29T21:03:04'");
     EXPECT_EQ(card(h, "OBJECT").substr(0, 20), "OBJECT  = 'M42     '");
     EXPECT_EQ(card(h, "BAYERPAT").substr(0, 20), "BAYERPAT= 'BGGR    '");
-    EXPECT_EQ(card(h, "XBAYROFF").substr(0, 30), "XBAYROFF=                    0");
-    EXPECT_EQ(card(h, "YBAYROFF").substr(0, 30), "YBAYROFF=                    0");
+    EXPECT_EQ(card(h, "XBAYROFF"), "");  // 0 is every reader's default: left out to keep one block
+    EXPECT_EQ(card(h, "YBAYROFF"), "");
     EXPECT_EQ(card(h, "IMAGETYP").substr(0, 20), "IMAGETYP= 'LIGHT   '");
     EXPECT_EQ(card(h, "INSTRUME").substr(0, 23), "INSTRUME= 'OAFE OV5640'");
     EXPECT_EQ(card(h, "SWCREATE").substr(0, 28), "SWCREATE= 'OAFE Link 0.12.0'");
@@ -86,7 +87,9 @@ TEST(FitsTest, StackHeaderIsFloatWithCount)
     EXPECT_EQ(card(h, "BITPIX").substr(0, 30), "BITPIX  =                  -32");
     EXPECT_EQ(card(h, "STACKCNT").substr(0, 30), "STACKCNT=                   20");
     EXPECT_EQ(card(h, "BZERO"), "");
-    EXPECT_EQ(card(h, "DATAMAX").substr(0, 30), "DATAMAX =                   1.");
+    EXPECT_EQ(card(h, "DATAMIN"), "");  // left out on floats (0..1 by convention): header room
+    EXPECT_EQ(card(h, "DATAMAX"), "");
+    EXPECT_EQ(card(h, "EXPOSURE"), "");  // EXPTIME only
     EXPECT_EQ(card(h, "DATE-OBS"), "");
     EXPECT_EQ(card(h, "OBJECT"), "");
 }
@@ -199,6 +202,65 @@ TEST(FitsTest, OpticsCardsAndComment)
     EXPECT_FALSE(bridge::fitsComment(header(f).data(), header(f).size(), "optics: ", v, sizeof(v)));
 }
 
+TEST(FitsTest, OafeVtsCardOnlyWhenSet)
+{
+    FitsHeader f = frame();
+    EXPECT_EQ(card(header(f), "OAFEVTS"), "");
+    f.vts = 32767;
+    EXPECT_EQ(card(header(f), "OAFEVTS").substr(0, 30), "OAFEVTS =                32767");
+}
+
+TEST(FitsTest, HasEndOnlyForACompleteHeader)
+{
+    static char buf[kFitsBlock];
+    const size_t n = fitsHeader(frame(), buf, sizeof(buf));
+    ASSERT_EQ(n, kFitsBlock);
+    EXPECT_TRUE(bridge::fitsHasEnd(buf, n));
+    EXPECT_FALSE(bridge::fitsHasEnd(buf, 5 * kFitsCard));  // cut before END
+    char junk[kFitsBlock];
+    std::memset(junk, 'x', sizeof(junk));
+    EXPECT_FALSE(bridge::fitsHasEnd(junk, sizeof(junk)));
+    EXPECT_FALSE(bridge::fitsHasEnd(buf, 0));
+}
+
+TEST(FitsTest, ModeTempBiasDieCardsOnlyWhenSet)
+{
+    FitsHeader f = frame();
+    for (const char *k : {"OAFEMODE", "OAFETEMP", "OAFEBIAS", "OAFEDIE"})
+        EXPECT_EQ(card(header(f), k), "") << k;  // bias -1 and die -1 are "not set"
+    f.mode = "b2ispB";
+    f.temp = "notemp";
+    f.bias = 0;  // a bias of 0 ADU is a real value
+    f.die  = 58.5;
+    const std::string h = header(f);
+    EXPECT_EQ(card(h, "OAFEMODE").substr(0, 20), "OAFEMODE= 'b2ispB  '");
+    EXPECT_EQ(card(h, "OAFETEMP").substr(0, 20), "OAFETEMP= 'notemp  '");
+    EXPECT_EQ(card(h, "OAFEBIAS").substr(0, 30), "OAFEBIAS=                   0.");
+    EXPECT_EQ(card(h, "OAFEDIE").substr(0, 30), "OAFEDIE =                 58.5");
+    char v[24];
+    EXPECT_TRUE(bridge::fitsCard(h.data(), h.size(), "OAFETEMP", v, sizeof(v)));
+    EXPECT_STREQ(v, "notemp");
+}
+
+TEST(FitsTest, BinningAndModeCardsOnlyWhenSet)
+{
+    FitsHeader f = frame();
+    f.binning    = 1;
+    const std::string plain = header(f);
+    EXPECT_EQ(card(plain, "XBINNING"), "");
+    EXPECT_EQ(card(plain, "YBINNING"), "");
+    EXPECT_EQ(card(plain, "OAFEMODE"), "");
+    f.binning = 2;
+    f.mode    = "b2ispB";
+    const std::string h = header(f);
+    EXPECT_EQ(card(h, "XBINNING").substr(0, 30), "XBINNING=                    2");
+    EXPECT_EQ(card(h, "YBINNING").substr(0, 30), "YBINNING=                    2");
+    EXPECT_EQ(card(h, "OAFEMODE").substr(0, 20), "OAFEMODE= 'b2ispB  '");
+    char v[16];
+    ASSERT_TRUE(bridge::fitsCard(h.data(), h.size(), "OAFEMODE", v, sizeof(v)));
+    EXPECT_STREQ(v, "b2ispB");
+}
+
 TEST(FitsTest, FullestHeaderFitsOneBlock)
 {
     // Every optional card at once (a stack with date, object, CFA, history and optics) must stay in one 2880-byte
@@ -208,14 +270,42 @@ TEST(FitsTest, FullestHeaderFitsOneBlock)
     FitsHeader f = frame();
     f.bitpix     = -32;
     f.stackCount = 999;
-    f.history    = "dark subtracted: OAFE/DARK/dark_50s_x16_with_a_long_name.fits and more text"
-                   "\nwhite balance (JPEG only, data unchanged): R 1.234 G 1.000 B 0.567, grey world";
+    // The stack's HISTORY at its widest: the two processing cards (core/Session sessionStackHistory) and the JPEG
+    // white balance card (hw/Session).
+    char hist[3 * 80];
+    const bridge::StackHistory sh{false, "12.345s_x8_b2ispB_notemp.fits", 255.0, 5.0f, 5.0f, 5.0f, 12135,
+                                  bridge::StackComb::Clip, 100.0, 1213440, 1213440};
+    ASSERT_TRUE(bridge::sessionStackHistory(sh, hist, sizeof(hist)));
+    std::strcat(hist, "\nJPEG white balance R 9.999 B 9.999 (grey world), black 255.0/255.0/255.0");
+    f.history    = hist;
     f.optics     = &o;
+    f.vts        = 32767;
+    f.mode       = "b2ispB";
+    f.temp       = "notemp";
+    f.bias       = 16.25;
+    f.die        = 58.5;
+    f.binning    = 2;
     char buf[kFitsBlock];
-    EXPECT_EQ(fitsHeader(f, buf, sizeof(buf)), kFitsBlock);
-    // One HISTORY card per line.
+    FitsHeader frame16 = f;  // a binned frame: the 16-bit cards (BZERO, BSCALE), no count or history
+    frame16.bitpix     = 16;
+    frame16.stackCount = 0;
+    frame16.history    = nullptr;
+    frame16.k          = 0.9871;
+    // The budget at the header writer: END is card 34 of the frame (2 free), card 33 of the stack (3 free).
+    auto endCard = [&]() { return std::string(buf, kFitsBlock).find("END" + std::string(77, ' ')) / kFitsCard + 1; };
+    ASSERT_EQ(fitsHeader(frame16, buf, sizeof(buf)), kFitsBlock);
+    EXPECT_EQ(endCard(), 34u);
+    char kv[16];
+    ASSERT_TRUE(bridge::fitsCard(buf, sizeof(buf), "OAFEK", kv, sizeof(kv)));
+    EXPECT_STREQ(kv, "0.9871");
+    ASSERT_EQ(fitsHeader(f, buf, sizeof(buf)), kFitsBlock);
+    EXPECT_EQ(endCard(), 33u);
+    // One HISTORY card per line, none cut.
     const std::string h(buf, kFitsBlock);
-    const size_t first = h.find("HISTORY dark subtracted: OAFE/DARK/");
+    const size_t first = h.find("HISTORY 12.345s_x8_b2ispB_notemp bias 255.0 k 5.00/5.00/5.00 list 12135/frame ");
     ASSERT_NE(first, std::string::npos);
-    EXPECT_EQ(h.find("HISTORY white balance (JPEG only", first), first + kFitsCard);
+    EXPECT_EQ(h.find("HISTORY sigma-clip kappa 3, 100.00 % rejected; repairs hot 1213440 cold 1213440", first),
+              first + kFitsCard);
+    EXPECT_EQ(h.find("HISTORY JPEG white balance R 9.999 B 9.999 (grey world), black 255.0/255.0/255.0", first),
+              first + 2 * kFitsCard);
 }

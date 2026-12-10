@@ -4,8 +4,125 @@ Ideas, plans, discussion topics and bugs. The maintainer adds items at any time;
 cycle picks a set of them. Done items move to the cycle's `CHANGELOG.md` entry and leave this
 file. Slices and their order: `docs/architecture.md` §8.
 
-## Next
+## Incoming
+<!-- The maintainer adds anything here, in any form. Claude empties it at every triage. -->
 
+## Milestones
+<!-- None active. The camera milestone shipped (CHANGELOG [Unreleased]). -->
+
+## Fixes
+<!-- Bugs and small changes that are not worth a milestone; each ships as a fix. -->
+- [ ] **Live view vs WiFi (camera bench step 6, skipped 2026-12-09).** Without the stream the Link answered fine (ping 6 ms
+  average, no loss, file downloads ~390 KB/s, lab image `spike/camera-lab` bf25385's parent d5593bc). After `cam on`
+  with a phone page open (live view on :81), the Link stopped answering on WiFi while it still reported the network
+  joined (rssi -37): no ping, no HTTP, `ws: kick slot 0 silent` repeating. Closing the phone page brought ping back
+  after ~80 s but at 300-870 ms, and HTTP still timed out minutes later (die ~60-70 C). Measure properly: ping, API
+  time and download speed with the stream on and off, the stream's frame rate and size, then find what blocks lwIP or
+  httpd (stream task priority, socket send buffer, the :81 server holding a socket). Check the release build too. (patch)
+- [ ] **Images page.** Self-test coverage of `/api/files`. (trivial)
+- [ ] night-tools final review leftovers (2026-12-08, none blocks a beta): (1) the page fallback in `net/Http.cpp`
+  getStatic sends on the httpd task while a download holds the file worker; `kAssetSendTimeoutS` 4 bounds each stall,
+  not the transfer, so a phone on weak WiFi reloading the page can delay another phone's STOP; (2) a repeated base name
+  (two phones with skewed clocks, a clock stepping back) reuses the folder and overwrites frames (`dirsJob`
+  `hw/Session.cpp:221-232` takes an existing folder as success): add the `-2` clash suffix; (3) `hw/Frame.cpp` close()
+  waits up to 15 s on an old "httpd's 1 s timeout" assumption (now 10 s per stall): a slow preview download delays a
+  session start. (patch)
+- [ ] Master swap leftovers (camera round task 6 review, Minor): (1) after a failed swap the kept `.part` can be overwritten
+  by a same-pair dark run before the next mount restores it; (2) a transient `stat` failure reads a good master as
+  absent (it then counts as "no dark yet" and a dark run may replace it). (patch)
+- [ ] **The 40 s x4 dark master on the bench card is bad** (median 132 against 94/104 for 30 s/50 s x4): redo it. (trivial)
+- [ ] Night rule's site read (night-tools task 3, low): the 5-minute `:Gg#` recheck for an LCD longitude edit never fires
+  while guiding runs (the guide loop keeps the Link from idle); an LCD site set between two `:XU#` polls right after a
+  Drive reboot shows no flag change to the Link and waits for that recheck. (patch)
+- [ ] Parked from the round v0.20 reviews (one line each, none blocks the beta):
+  - B2: the `(home)` tag does not fit "Track here" in fr/es/tr; SET SITE confirms the default 45N/100E on a never-stored
+    board in two clicks; a screen saver ended by motion (not input) returns to the covered screen.
+  - B3: a Drive reset between `:SC` and `:SL` leaves the date unset; a same-tick click with the first `:XNM` acts as a
+    Status click.
+  - B5: `:Q#` does not suppress the tracking resume after a step or fine move (pre-existing since v0.19).
+  - C2: a tens-of-ms window between the run's `:XU#` gate and its move misses an LCD STOP (needs the Drive STOP counter,
+    Later); no `LINGER_MS` on the readiness Start tracking button after a STOP; the DEC turn sign and the Auto thresholds
+    are first guesses to confirm under the sky.
+  - Z: a late `:XSQ<id>#` from one phone can stop another phone's newer hold run on the same axis (the Drive keys
+    `holdStop` on `_holdRun`, not on the owner; it only ever stops); after a Link reboot the Drive still counts the Focus
+    home as set (its flag is per Drive boot, the Link's focus position is lost). (patch)
+- [ ] Step move during a GoTo started from idle makes the GoTo end idle (accepted in point-adjust); a pad jog from idle
+  during such a GoTo ends idle too (F1), same family. (patch)
+- [ ] One unexplained USB log stall seen in a Link self-test run (v0.11.0). (patch)
+- [ ] Create dark frames fails `lowmem` after its first pair (bench 2026-12-07, 0.21.0-beta.3): pair 2's RAW init needs one
+  4.9 MB PSRAM block, and after pair 1's stack the largest was 4.1 MB of 8.2 MB free (fragmented by the stack and JPEG
+  buffers). A 15-pair run cannot finish without a reboot between pairs. Fix the order (the stack's long-lived buffers
+  freed before the next RAW init, or the RAW block held across the run), and check sessions back to back too. Bench
+  2026-12-07: a new single-pair run started right after a finished one on the same boot works (50 s x1 then x2), so
+  only a second pair inside one run fails (pairs then ran one per run, a reboot before every other one). The camera round's binned RAW needs ~0.9 MB, not 4.9 MB, so this probably ended: confirm on a multi-pair run, then drop it. (patch)
+- [ ] link-perf WiFi path (bench 2026-12-07): mostly the home WiFi (13 ms ping on the Link's own access point against
+  100-350 ms at home); Link-side suspects (`cam_task` at the WiFi task's priority, flash/PSRAM bus contention) not ruled
+  out. Router test: see the Phone STOP bar item. (patch)
+- [ ] Windows laptops (Intel WiFi) may not list `OAFE-Link` for minutes (probably Windows' scan cache; it joined with a
+  saved profile once listed): add a wiki note for PC users. (trivial)
+- [ ] link-perf review leftovers (small windows, not seen on the bench):
+  - `hw/Frame.cpp` `close()` still waits 750 x 20 ms for the send, sized for the old 1 s stall timeout; `txRun` now
+    allows 10 s. A send still running at the next `open()` gets its buffer pointers overwritten (~400 KB PSRAM leak).
+  - The page limiter frees a slot at the headers, and `sesImg`'s `src` and `images.js`' raw fetches bypass it: a stack
+    JPEG body plus an `img=1` body plus 3 limited requests can still fill the 5 sockets and purge the WebSocket.
+  - The live view setup and a re-stack set no owner bit when the reserve is not held, so the loop's `reserveRetry` can
+    take the block they are about to allocate; a re-stack's 202 counts a reserve an HTTPS session may borrow first.
+  - Page asset sends count in `files::busy()`: a delete answers 503 busy while a page loads. (patch)
+- [ ] The mount check deletes a run's `.part` that is the only copy after a failed rename (a re-stack recovers it); restore a whole part like `restoreMasters` does (camera round t08 review) (patch)
+- [ ] `rejected_pct=` counts the invalid window (~9 % of the frame), so it reads high; count only valid pixels (camera round t08) (patch)
+- [ ] A check that starts while the live view restarts can still land the live view's DMA buffer in the freed reserve hole (camera round t11 review) (patch)
+- [ ] `cam off` queued during the boot camera probe's retries (3 x 2 s) is ignored, the camera comes on anyway (t12 review) (trivial)
+- [ ] `writingTo` does not guard the master dark during the stack: a phone delete of the master mid-stack ends the stack with a "dark" failure (final review) (patch)
+- [ ] `kWbClip` never matches a bias-subtracted preview, so its clip rule does nothing there; re-derive it on bias-subtracted levels (final review) (patch)
+- [ ] A 20-frame session lost one exposure slot (bench t10, cause unproven: the driver's early handover missing once is the lead); the loop now logs "frame N: M exposure slot(s) lost before it", read the next night's log (patch)
+- [ ] The silent chip reset right after a stack started (bench t10; the stack task now has 12 KB, the cause is unproven: a brownout or glitch fits better than overflow); the boot log now names the reset reason: after any unexplained reboot read it, a reason other than 11 (ESP_RST_USB, the flasher's own reset) is the lead (patch)
+
+- **Git tree cleanup (user 2026-12-09)** (trivial). Do it between rounds, with no agent or worktree running.
+  - Local branches already in `dev`: delete `feature/link-perf`, `feature/night-tools` and the seven
+    `worktree-agent-*` branches that `git branch --merged dev` lists; prune their stale worktrees
+    (`git worktree prune`) and any leftover folders under `.claude/worktrees/`.
+  - Not in `dev`, decide each: `fix/fresh-install-esptool` (one fix, "fresh installs find esptool v5 and the
+    cryptography package": land it through a patch or drop it), `worktree-agent-aae2f3d11c0d8feae` (the lwIP spike,
+    superseded by the 2026-12-07 `framework = arduino, espidf` decision: drop), `spike/camera-lab` (bench only, never
+    merged: keep until the camera round's bench checks are done, then tag it, e.g. `lab/camera-2026-12`, and delete
+    the branch).
+  - The camera round's own branches (`feature/camera-t*`) go when the round squashes into `dev`.
+  - `main` sits behind `dev` by design (fast-forward only at a stable release); nothing to do.
+  - History rewrite (decided by the user 2026-12-10): done at the camera milestone boundary together with removing the
+    maintainer's first name from old text.
+
+## Later
+- **Sky benchmark: one short and one long test, the same on every rig (user 2026-12-09).** A built-in way to compare
+  telescopes, cameras and firmware versions on the sky, so every camera round can be measured the same way.
+  - Target: a standard field that never sets at the site, not a single bright star (Polaris at mag 2 and Vega at mag 0
+    clip in long 8-bit frames). North: the North Polar Sequence around the celestial pole (stars from mag ~2 to 12+,
+    near-constant altitude, so the airmass barely changes through the night). South: there is no polar sequence of the
+    same standing (σ Octantis is mag 5.4); use the field around σ Octantis, or a Cousins E-region at Dec -45° (circumpolar
+    south of 45° S; one of them is always well placed). The Link picks the field from the site's latitude; magnitudes
+    come from the Tycho data it already has, so any well-placed field works the same way.
+  - **Short test**: GoTo, plate solve, a fixed sequence (e.g. 10 x 10 s at x2), then the numbers below.
+  - **Long test**: every default Frame preset (today `10x2,10x4,20x2,20x4`) at the default frame count, with its dark,
+    then the same numbers per preset.
+  - Numbers: zero point (ADU/s for a star of a given magnitude, the real sensitivity), the faintest star found, star
+    width (FWHM in arcsec: focus and optics), background level and noise, plus the conditions (altitude, Moon phase and
+    distance, sky background, sensor and die temperature). A report on the card (beside the session) and in the FITS,
+    so results compare across rigs and versions; sky conditions move the numbers as much as hardware does, so compare
+    runs relative to the background and repeat on several nights.
+  - Before a run the page asks whether to include the location in its files (see the image metadata item), whatever the
+    setting says.
+  - Feeds the zero point and e-/ADU that "Reachable objects" below needs ("Calibrate before building").
+- **Image metadata: every FITS field in the JPEG too, location as an opt-in setting (user 2026-12-09).**
+  - The FITS already carries telescope (`TELESCOP`, `APTDIA`), effective focal length, the optics note (eyepiece and
+    Barlow), pixel size and scale, target (`OBJECT`), date, exposure and gain. Add the pointing (`OBJCTRA`/`OBJCTDEC` from
+    the mount) and, when allowed, the site (`SITELAT`/`SITELONG`).
+  - JPEGs carry no metadata today: write an EXIF block (APP1) with the same fields: date/time, exposure, gain (ISO-like),
+    focal length, the telescope and optics in the model/description fields, target and pointing in the description,
+    software and version; GPS tags only when location is allowed.
+  - Location: a setting, **off by default** (shared images otherwise give away where the user observes, often home).
+    Modes: Off; Fuzzy (decimals dropped: whole degrees, about 100 km); Latitude
+    only; Exact. The benchmark asks per run (above).
+  - Stock browsers and common viewers read EXIF; check the JPEG still opens in Safari, Chrome, Firefox and the phone
+    galleries, and that the FITS cards follow the usual conventions (Siril, ASTAP).
 - **Bench test: [`docs/bench-test.md`](docs/bench-test.md)** (nothing since ~v0.4 has run on hardware). First: the
   `:MAZ` sign and unit and the LCD STOP gap during polar moves from idle (Solving, polar and guiding); Own WiFi Auto
   teardown (WiFi). (Update all, the Drive's GitHub download and the TLS memory ran on hardware 2026-12-07.) Then by area:
@@ -20,50 +137,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   - [Camera and imaging](docs/bench-test.md#camera-and-imaging): calibration, fit, focus, darks (S6), Images, the v0.21 checks, SD.
   - [Solving, polar and guiding](docs/bench-test.md#solving-polar-and-guiding): solve, polar (S4a), guiding (automatic since v0.21), Centre on target, S2, S8.
   - [First night](docs/bench-test.md#first-night) and the [v0.19 open points](docs/bench-test.md#open-points-of-the-v019-final-review).
-- **Phone STOP bar flickers: router test and wiki note left (bench 2026-12-04, cause found 2026-12-05).** Page side
-  fixed in v0.20 (A1 kick log and IP in status, A2 mount-state push, `:XNF` slow poll, bar grace). What is left: change
-  one setting at a time on the home WiFi (list under "To try") with a 150 s ping after each, then write a wiki
-  note for users with WPA3 / 802.11ax routers. Record of the measurements:
-  - Measured from the PC 2026-12-04 (Link 0.19.0-beta.1 on the home WiFi, RSSI -52 dBm, mount idle, no live
-    view viewer):
-    - Ping to the Link averages ~245 ms, with spikes to 1.1-2.3 s and no loss. Another ESP device on the same network
-      (another LAN device) answered in 2-17 ms (average 4 ms) at the same time. Correction 2026-12-05: that was a weak
-      control, not proof that the router is fine. another LAN device is an Espressif device (probably a smart plug or
-      sensor) that uses WiFi power saving, so the router delivers to it when it wakes up. The Link never sleeps
-      (`WiFi.setSleep(false)`), and the router treats it differently.
-    - `:XU#` over TCP :4030, 45 polls 1 s apart: median 133 ms, p90 856 ms, max 1.34 s, no timeouts.
-    - With 1-2 s network stalls, a page doing three polls in a row easily misses the 4 s `:XU#` freshness, and the
-      12 s silence kick becomes reachable. The flicker most likely comes from these stalls; the bar design then
-      amplifies them.
-    - The camera is ruled out: the stalls stay the same with it fully off (`cam off`, design.md §1).
-  - **Cause found 2026-12-05: the home network, not the Link** (bench test 2, docs/bench-test.md "Network stalls").
-    Each run lasted 150 s, one ping a second, on Link 0.19.0-beta.1 (custom build), mount idle, camera on:
-
-    | Network | Lost | Median | Over 200 ms | Max |
-    |---|---|---|---|---|
-    | the home WiFi (WPA3-Personal only, 802.11ax router, channel 11, RSSI -48 dBm) | 5 | 153 ms | ~70 | 1.8 s |
-    | iPhone hotspot (channel 6, RSSI -57 dBm) | 0 | 49 ms | 9 | 1.6 s |
-    | the hotspot itself (control) | 0 | 4 ms | 0 | 48 ms |
-
-    - On the home network the router (median 2 ms) and another LAN device (median 4 ms) stayed clean at the same moments.
-      On 12-05 the Link stalled all the time; on 12-04 it was clean between 60 s bursts.
-    - Replies arrive 0.5-2 s late with almost no loss: the packets are held, not resent. On the home network the
-      router holds them for this client.
-    - The hotspot clears most of it. Its 49 ms median is normal: an iPhone hotspot passes client-to-client traffic
-      through the phone. The 9 slow replies all came in the last 80 s, about 13 s apart, after 72 clean seconds.
-      This is probably the hotspot's own power saving; not followed up.
-    - Ruled out on the Link (code reading and bench): `JoinCycle` does nothing while joined. No 60 s timer touches
-      the radio. Every core-0 task runs at priority 1-2, far below the WiFi driver (~23). The PC's ARP entry stayed
-      Reachable through the slow pings, so bench test 3 (static ARP) is not needed. No Link code change is needed.
-    - Slice A2 (the bar's grace period, the mount state pushed instead of polled) keeps the page steady through
-      such stalls. The user finds the bar fine now (2026-12-05).
-    - To try (the user's call, not done yet): change one router setting at a time on the home WiFi, with a
-      150 s ping after each:
-      - WPA2/WPA3 mixed mode, or WPA2 only;
-      - 802.11ax extras off: target wake time, OFDMA, airtime fairness, band steering or Smart Connect,
-        multicast-to-unicast;
-      - DTIM 1.
-      Then write a wiki note for users with WPA3/802.11ax routers.
 - **Dark runs under `OAFE/DARKS/RUNS` (night-tools task 6, deferred 2026-12-08 for the camera round).** Spec:
   `plans/archive/night-tools/plan.md` task 6 and design goal 4. Folder `DARK_<exp>_x<gain>_n<count>_<yyyymmddhhmmss>` (no
   clock `_S<nnnn>`) next to the masters; frames inside keep their names; `core/Files`/`net/Files` list it, the Images
@@ -114,9 +187,9 @@ file. Slices and their order: `docs/architecture.md` §8.
     33k -> 7k, star flux kept; plain subtraction leaves 15-22k holes. Apply it before the star search too (Bugs).
   - ISP RAW (`0x501F=03`, 5000=06, AWB/scaler off in 5001) removes 97.5 % of the hot pixels in the sensor (18 649 ->
     461 at 9 s x4), same level, noise and star flux (0.99x): make it the session RAW mode (bench a dark series first).
-- **Camera: binning, then a better sensor (user 2026-12-07, test order agreed).** Planning and tests only so far;
-  research notes from the image-quality session (handover for the camera round:
-  `plans/archive/image-quality/handoff-3.md`). Order (the sensor alternatives: Plans, "Camera Link 2"):
+- **Camera: binning, then a better sensor (user 2026-12-07, test order agreed).** Step 1 (hardware 2x2 binning, ISP RAW
+  set B for sessions, single shots and dark runs) is shipped in the camera round (`plans/archive/camera/`); the sensor
+  alternatives stay open. Order (the sensor alternatives: Plans, "Camera Link 2"):
   1. **Benched 2026-12-08** (lab build `spike/camera-lab`, report `<desktop>\OAFE-test-2026-12-07\camera-report.md`):
      full-field 2x2 binning at 1280x960 works with a small esp32-camera patch (frame size override, short frames kept)
      and **averages**: per-pixel SNR at 9 s x4 full 7.6, software 2x2 15.1, hardware 2x2 14.7. Same quality as
@@ -125,8 +198,7 @@ file. Slices and their order: `docs/architecture.md` §8.
      OV5640 hardware 2x2 binning (bench spike, a bench-only build flag, never in a release). Per the datasheet the
      sensor bins 2x2, 1x2 or 2x1 only (no 3x3: a 3x mode would only skip), and averages the four voltages before the ADC,
      so a binned pixel reads the same level as one pixel: no read-noise gain over software binning (the product brief's
-     "doubles the sensitivity" contradicts it; the bench decides). Exposure stays capped at ~53 s (65535 lines x HTS
-     8191 at 10 MHz). Gains if it works: RAW buffer 4.9 MB -> 0.9 MB (also ends the dark-run `lowmem`), FITS 9.8 ->
+     "doubles the sensitivity" contradicts it; the bench decides). Gains if it works: RAW buffer 4.9 MB -> 0.9 MB (also ends the dark-run `lowmem`), FITS 9.8 ->
      1.8 MB, faster saves. Catch: esp32-camera bins only at `FRAMESIZE_HD` (1280x720, a 16:9 crop); the full 1280x960
      needs a patched driver. Spike: `hw/Session` `initRaw` with `FRAMESIZE_HD`, `setupRaw` window 2560x1440 (3800..3807 =
      00 20 01 00 0A 1F 06 9F, output 1280x720), `kFbW`/`kW` 1280, `kH` 720, `kMemRawFrame`; log 3814/3815/3820/3821/4514/
@@ -165,51 +237,32 @@ file. Slices and their order: `docs/architecture.md` §8.
      blocky (6 px output pixels); plain superpixel looks like full res. Noise is not white (binned noise 1.14-1.20x the
      1/k ideal). So: an optional 2x2 for the JPEG of faint extended targets, not a sensitivity fix; a real gain needs
      binning before the readout (step 1, if the sensor sums) or a lower-noise sensor (Plans, "Camera Link 2").
-- **Sky benchmark: one short and one long test, the same on every rig (user 2026-12-09).** A built-in way to compare
-  telescopes, cameras and firmware versions on the sky, so every camera round can be measured the same way.
-  - Target: a standard field that never sets at the site, not a single bright star (Polaris at mag 2 and Vega at mag 0
-    clip in long 8-bit frames). North: the North Polar Sequence around the celestial pole (stars from mag ~2 to 12+,
-    near-constant altitude, so the airmass barely changes through the night). South: there is no polar sequence of the
-    same standing (σ Octantis is mag 5.4); use the field around σ Octantis, or a Cousins E-region at Dec -45° (circumpolar
-    south of 45° S; one of them is always well placed). The Link picks the field from the site's latitude; magnitudes
-    come from the Tycho data it already has, so any well-placed field works the same way.
-  - **Short test**: GoTo, plate solve, a fixed sequence (e.g. 10 x 10 s at x2), then the numbers below.
-  - **Long test**: every default Frame preset (today `10x2,10x4,20x2,20x4`) at the default frame count, with its dark,
-    then the same numbers per preset.
-  - Numbers: zero point (ADU/s for a star of a given magnitude, the real sensitivity), the faintest star found, star
-    width (FWHM in arcsec: focus and optics), background level and noise, plus the conditions (altitude, Moon phase and
-    distance, sky background, sensor and die temperature). A report on the card (beside the session) and in the FITS,
-    so results compare across rigs and versions; sky conditions move the numbers as much as hardware does, so compare
-    runs relative to the background and repeat on several nights.
-  - Before a run the page asks whether to include the location in its files (see the image metadata item), whatever the
-    setting says.
-  - Feeds the zero point and e-/ADU that "Reachable objects" below needs ("Calibrate before building").
-- **Image metadata: every FITS field in the JPEG too, location as an opt-in setting (user 2026-12-09).**
-  - The FITS already carries telescope (`TELESCOP`, `APTDIA`), effective focal length, the optics note (eyepiece and
-    Barlow), pixel size and scale, target (`OBJECT`), date, exposure and gain. Add the pointing (`OBJCTRA`/`OBJCTDEC` from
-    the mount) and, when allowed, the site (`SITELAT`/`SITELONG`).
-  - JPEGs carry no metadata today: write an EXIF block (APP1) with the same fields: date/time, exposure, gain (ISO-like),
-    focal length, the telescope and optics in the model/description fields, target and pointing in the description,
-    software and version; GPS tags only when location is allowed.
-  - Location: a setting, **off by default** (shared images otherwise give away where the user observes, often home).
-    Modes: Off; Fuzzy (decimals dropped: whole degrees, about 100 km); Latitude
-    only; Exact. The benchmark asks per run (above).
-  - Stock browsers and common viewers read EXIF; check the JPEG still opens in Safari, Chrome, Firefox and the phone
-    galleries, and that the FITS cards follow the usual conventions (Siril, ASTAP).
-- **Git tree cleanup (user 2026-12-09).** Do it between rounds, with no agent or worktree running.
-  - Local branches already in `dev`: delete `feature/link-perf`, `feature/night-tools` and the seven
-    `worktree-agent-*` branches that `git branch --merged dev` lists; prune their stale worktrees
-    (`git worktree prune`) and any leftover folders under `.claude/worktrees/`.
-  - Not in `dev`, decide each: `fix/fresh-install-esptool` (one fix, "fresh installs find esptool v5 and the
-    cryptography package": land it through a patch or drop it), `worktree-agent-aae2f3d11c0d8feae` (the lwIP spike,
-    superseded by the 2026-12-07 `framework = arduino, espidf` decision: drop), `spike/camera-lab` (bench only, never
-    merged: keep until the camera round's bench checks are done, then tag it, e.g. `lab/camera-2026-12`, and delete
-    the branch).
-  - The camera round's own branches (`feature/camera-t*`) go when the round squashes into `dev`.
-  - `main` sits behind `dev` by design (fast-forward only at a stable release); nothing to do.
-  - Open user decision carried from the camera round: whether to rewrite history to remove the old handoff files that
-    are in pushed `dev` and 3 beta tags. Rewriting means a force-push and moving tags others may have fetched; the
-    default is to leave history alone.
+- **Exposures beyond 26.8 s need a slower sensor clock, untested (2026-12-09).** The lab's `div`
+  (`spike/camera-lab` `firmware/link/src/hw/Lab.cpp:434,504`) stretches every period (`exp <= 53.6 x div` accepted) but
+  such frames are untested; a slower SCLK shifted black 67 -> 140-190 (2026-12-08). Bench: level, noise and dark at
+  div 2 before any preset over 26 s.
+- **Binned ISP RAW for the guide loop, Frame loop and solve (ruling 2026-12-09: they stay full-resolution SNR RAW until
+  checked).** Gate: a sky night (or a bench rig with faint stars) comparing, on the same field, the guide star's SNR and
+  the solve's star count between full-res SNR RAW and binned set B (the ISP's defect-pixel correction was never tested
+  on small stars). If binned is as good: one geometry for every RAW run, half the PSRAM, the 4.9 MB block rule goes.
+- **Level match before the sigma clip (design section 5.5), only if a sky night shows frames rejected wholesale
+  (`rejected_pct=` per run in the session text).**
+- **Camera temperature sensor and a temperature dark library (user 2026-12-09, next camera round).** Every temperature
+  so far is the ESP32 die's, not the sensor's; once the camera moves off the shield onto an extended cable with its own
+  heatsink, the die says little about the sensor. Dark signal measured ~+9 %/C (doubles every ~8 C).
+  - Hardware: a 10 k NTC (B 3950, thin-film or 1.5 mm bead) between the camera module's back and the heatsink, right
+    behind the sensor, in thermal paste or thermal epoxy under Kapton (heatsink base next to the module if it can't go
+    under it; never on the fins). Divider 3.3 V -> 10 k -> ADC1 pin -> NTC -> GND, 100 nF at the pin (ADC2 is unusable
+    with WiFi). Pick a free ADC1 pin from the board file first; wiring goes into `docs/wiring.md`.
+  - Firmware: read it per frame, write it into the FITS header (sensor temperature next to the die's) and session.txt;
+    match master darks by it. The master name and the FITS already carry the field (`notemp` -> `t<C>`, 5 C steps).
+  - Library: masters in 5 C steps of sensor temperature over the nights' range; use the nearest master, or interpolate
+    the two around the light's temperature per pixel after taking the bias out (geometric: dark^(1-w) x dark^w, as the
+    signal grows exponentially), then the per-frame scale fit on top. The ISP cleanup hides hot pixels only above a
+    threshold, so the hot list is the union of both masters' lists. Bench test first: darks at 3 temperatures (fan
+    on / half / off), predict the middle one from the outer two, compare with the real one; keep the step size that
+    holds the residual near the 3-5 C single-scale residual (0.13-0.42 ADU/px on 2026-12-08).
+  - Check the presets again in the cold (weaker dark: more frames may pay, x1 gets worse).
 - **Reachable objects filter and stacking presets per object (user 2026-12-07).** Which OpenNGC objects each optics
   preset can show from the user's site, and how to stack them:
   - The matrix: when the telescope is set or changed (Settings > Optics: telescope, eyepieces, Barlows, camera lens), the
@@ -328,7 +381,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Card dump (`OAFE_CARDDUMP`): over 4.5 GB it hung 6 times (no reply until an esptool hard reset), dropped bytes
     (the 1 s TX timeout) and got WiFi log lines inside the file data; the CRC caught every one and the bench script
     resets and retries. Keep the log off the port during a get, and find the stall (USB Serial/JTAG write or the SD job).
-- **Images page.** Self-test coverage of `/api/files`.
 - **Round v0.21 follow-ups (parked from the reviews).**
   - SdCheck's old-card move lists each old folder in one go (`listOld`, strings and vectors on the SD task's 10 KB
     stack): batch it if the bench shows the stack short (bench-test.md, Camera and imaging).
@@ -355,9 +407,11 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Link updates follow-ups.** Hardware anti-rollback (IDF secure-version eFuse) only if ever wanted: irreversible,
   decide with the user first. A refusal of a big upload after the 64 KB drain can still reset the socket (the page
   checks `quiet` and the version first; `/update` and other clients do not).
-
-## Later
-
+- **Per-frame calibration is slow on the device (camera re-bench 2026-12-10).** `calib frame` takes ~4.4 s with no
+  master and ~6.9-7.1 s with one (design.md §5.8 expected 0.1-0.2 s), master prep 19.3 s (design 3-6 s); with the save
+  it sets the pace of any exposure under ~8.6 s (`core/Darks`, `app/ses.js` estimates). Profile `calibFrame` on the
+  board (PSRAM access pattern, the high-pass and k-fit loops, `calibYield` ticks) and speed it up; then lower the
+  estimate constants.
 - **Moon preset for imaging sessions (user decision 2026-12-05: later round).** Meter once, then lock: the Link
   measures the lunar disc at the start (brightness changes with phase, altitude and haze), locks that exposure for the
   run, gain x1, many short frames (50+, turbulence averages out), no dark (the dark-frame box is skipped). Limits to
@@ -439,9 +493,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   blocking TRK move, ~4 s deaf at the 3 min limit); airplanes.live needs registration (403): register or drop it;
   adsb.lol plans API keys for feeders; camera on the plane (short-exposure live view while tracking, a Moon/Sun transit
   predictor).
-
-## Plans
-
 - **Camera "Link 2" (user 2026-12-07: kept as a plan, nothing ordered; after the software binning results).**
   - ESP32-P4 with a Sony IMX462 / IMX290 (2.9 µm, ~1-2.7 e- read noise against the OV5640's ~13 e-, 12-bit,
     4.3x the pixel area). Boards: Waveshare ESP32-P4-NANO / P4-WIFI6 (32 MB PSRAM, ESP32-C6 WiFi over SDIO via
@@ -460,69 +511,54 @@ file. Slices and their order: `docs/architecture.md` §8.
     HTTP server); mainline Linux drives the IMX462. Costs: ~30 s boot, SD corruption on power cuts (read-only root),
     a different install and signed-update story, 0.6-2.5 W. Arduino-class boards are too small or carry worse sensors;
     other Linux boards (Luckfox Pico, Milk-V Duo, Radxa Zero 3) have thinner IMX462 support.
-
-## Bugs
-
-- **Session exposures over ~9 s are cut (found 2026-12-08 on the camera lab bench, every release so far).** The
-  OV5640's frame length (VTS) saturates at 0x7FFF and its line length (HTS) is 13 bits; `core/Session.hpp`
-  `kOvLinesMax = 65500` plans up to 65508 lines. Measured: 10 s -> 9.3 s, 20 s -> 10 s, 30/40/50 s -> 15/20/25 s
-  (frame periods and signal agree). Fix: `kOvLinesMax` 32759 (VTS = lines + 8 <= 0x7FFF), true maximum 26.8 s at the
-  10 MHz SCLK (32767 x 8191), `kSessionExpMax` 26, a `vts <= 32767` test; the 30/40/50 s presets go or become 2 x 25 s
-  sub-frames (user to decide). Old FITS carry a wrong EXPTIME; darks by label still pair with their lights. Beyond
-  26.8 s a slower SCLK shifts the ADC levels (black 67 -> 140-190): open. Report:
-  `<desktop>\OAFE-test-2026-12-07\camera-report.md`; lab build on branch `spike/camera-lab`.
-- **Frame alignment locks onto hot pixels (2026-12-08 analysis).** In 21 of 22 test-night sessions the 30 "stars" per
-  frame were sensor defects (frames logged dx=dy=0 while the one session with real stars drifted ~5 px). Apply the dark
-  (scaled) or the hot-pixel map before `stackFindStars`.
-- night-tools final review leftovers (2026-12-08, none blocks a beta): (1) the page fallback in `net/Http.cpp`
-  getStatic sends on the httpd task while a download holds the file worker; `kAssetSendTimeoutS` 4 bounds each stall,
-  not the transfer, so a phone on weak WiFi reloading the page can delay another phone's STOP; (2) a repeated base name
-  (two phones with skewed clocks, a clock stepping back) reuses the folder and overwrites frames (`dirsJob`
-  `hw/Session.cpp:221-232` takes an existing folder as success): add the `-2` clash suffix; (3) `hw/Frame.cpp` close()
-  waits up to 15 s on an old "httpd's 1 s timeout" assumption (now 10 s per stall): a slow preview download delays a
-  session start.
-- **The 40 s x4 dark master on the bench card is bad** (median 132 against 94/104 for 30 s/50 s x4): redo it.
-
-- Night rule's site read (night-tools task 3, low): the 5-minute `:Gg#` recheck for an LCD longitude edit never fires
-  while guiding runs (the guide loop keeps the Link from idle); an LCD site set between two `:XU#` polls right after a
-  Drive reboot shows no flag change to the Link and waits for that recheck.
-- Parked from the round v0.20 reviews (one line each, none blocks the beta):
-  - B2: the `(home)` tag does not fit "Track here" in fr/es/tr; SET SITE confirms the default 45N/100E on a never-stored
-    board in two clicks; a screen saver ended by motion (not input) returns to the covered screen.
-  - B3: a Drive reset between `:SC` and `:SL` leaves the date unset; a same-tick click with the first `:XNM` acts as a
-    Status click.
-  - B5: `:Q#` does not suppress the tracking resume after a step or fine move (pre-existing since v0.19).
-  - C2: a tens-of-ms window between the run's `:XU#` gate and its move misses an LCD STOP (needs the Drive STOP counter,
-    Later); no `LINGER_MS` on the readiness Start tracking button after a STOP; the DEC turn sign and the Auto thresholds
-    are first guesses to confirm under the sky.
-  - Z: a late `:XSQ<id>#` from one phone can stop another phone's newer hold run on the same axis (the Drive keys
-    `holdStop` on `_holdRun`, not on the owner; it only ever stops); after a Link reboot the Drive still counts the Focus
-    home as set (its flag is per Drive boot, the Link's focus position is lost).
-- Step move during a GoTo started from idle makes the GoTo end idle (accepted in point-adjust); a pad jog from idle
-  during such a GoTo ends idle too (F1), same family.
-- One unexplained USB log stall seen in a Link self-test run (v0.11.0).
-- Create dark frames fails `lowmem` after its first pair (bench 2026-12-07, 0.21.0-beta.3): pair 2's RAW init needs one
-  4.9 MB PSRAM block, and after pair 1's stack the largest was 4.1 MB of 8.2 MB free (fragmented by the stack and JPEG
-  buffers). A 15-pair run cannot finish without a reboot between pairs. Fix the order (the stack's long-lived buffers
-  freed before the next RAW init, or the RAW block held across the run), and check sessions back to back too. Bench
-  2026-12-07: a new single-pair run started right after a finished one on the same boot works (50 s x1 then x2), so
-  only a second pair inside one run fails (pairs then ran one per run, a reboot before every other one).
-- link-perf WiFi path (bench 2026-12-07): mostly the home WiFi (13 ms ping on the Link's own access point against
-  100-350 ms at home); Link-side suspects (`cam_task` at the WiFi task's priority, flash/PSRAM bus contention) not ruled
-  out. Router test: see the Phone STOP bar item.
-- Windows laptops (Intel WiFi) may not list `OAFE-Link` for minutes (probably Windows' scan cache; it joined with a
-  saved profile once listed): add a wiki note for PC users.
-- link-perf review leftovers (small windows, not seen on the bench):
-  - `hw/Frame.cpp` `close()` still waits 750 x 20 ms for the send, sized for the old 1 s stall timeout; `txRun` now
-    allows 10 s. A send still running at the next `open()` gets its buffer pointers overwritten (~400 KB PSRAM leak).
-  - The page limiter frees a slot at the headers, and `sesImg`'s `src` and `images.js`' raw fetches bypass it: a stack
-    JPEG body plus an `img=1` body plus 3 limited requests can still fill the 5 sockets and purge the WebSocket.
-  - The live view setup and a re-stack set no owner bit when the reserve is not held, so the loop's `reserveRetry` can
-    take the block they are about to allocate; a re-stack's 202 counts a reserve an HTTPS session may borrow first.
-  - Page asset sends count in `files::busy()`: a delete answers 503 busy while a page loads.
+- **B6: the Link's stack against the PC prototype (camera round, open).** Needs the 2026-12-08 frames written to the card (a card reader, or the Link on a network the bench PC can reach; the lab build's USB drive is read-only by design), then stack them on the Link and compare with the PC prototype's stack (noise, hot-pixel repair, rejected fraction).
+- **A dark re-stack cannot replace a master.** It writes no `OAFEBIAS` (no bias is saved with a dark run's frames) and never replaces a master, so a dark run whose stack failed cannot be repaired by Stack again; read `bias=` back from the run's text and let the re-stack write the master (camera round t08).
 
 ## Debate
+- **Phone STOP bar flickers: router test and wiki note left (bench 2026-12-04, cause found 2026-12-05).** Page side
+  fixed in v0.20 (A1 kick log and IP in status, A2 mount-state push, `:XNF` slow poll, bar grace). What is left: change
+  one setting at a time on the home WiFi (list under "To try") with a 150 s ping after each, then write a wiki
+  note for users with WPA3 / 802.11ax routers. Record of the measurements:
+  - Measured from the PC 2026-12-04 (Link 0.19.0-beta.1 on the home WiFi, RSSI -52 dBm, mount idle, no live
+    view viewer):
+    - Ping to the Link averages ~245 ms, with spikes to 1.1-2.3 s and no loss. Another ESP device on the same network
+      (another LAN device) answered in 2-17 ms (average 4 ms) at the same time. Correction 2026-12-05: that was a weak
+      control, not proof that the router is fine. another LAN device is an Espressif device (probably a smart plug or
+      sensor) that uses WiFi power saving, so the router delivers to it when it wakes up. The Link never sleeps
+      (`WiFi.setSleep(false)`), and the router treats it differently.
+    - `:XU#` over TCP :4030, 45 polls 1 s apart: median 133 ms, p90 856 ms, max 1.34 s, no timeouts.
+    - With 1-2 s network stalls, a page doing three polls in a row easily misses the 4 s `:XU#` freshness, and the
+      12 s silence kick becomes reachable. The flicker most likely comes from these stalls; the bar design then
+      amplifies them.
+    - The camera is ruled out: the stalls stay the same with it fully off (`cam off`, design.md §1).
+  - **Cause found 2026-12-05: the home network, not the Link** (bench test 2, docs/bench-test.md "Network stalls").
+    Each run lasted 150 s, one ping a second, on Link 0.19.0-beta.1 (custom build), mount idle, camera on:
 
+    | Network | Lost | Median | Over 200 ms | Max |
+    |---|---|---|---|---|
+    | the home WiFi (WPA3-Personal only, 802.11ax router, channel 11, RSSI -48 dBm) | 5 | 153 ms | ~70 | 1.8 s |
+    | iPhone hotspot (channel 6, RSSI -57 dBm) | 0 | 49 ms | 9 | 1.6 s |
+    | the hotspot itself (control) | 0 | 4 ms | 0 | 48 ms |
+
+    - On the home network the router (median 2 ms) and another LAN device (median 4 ms) stayed clean at the same moments.
+      On 12-05 the Link stalled all the time; on 12-04 it was clean between 60 s bursts.
+    - Replies arrive 0.5-2 s late with almost no loss: the packets are held, not resent. On the home network the
+      router holds them for this client.
+    - The hotspot clears most of it. Its 49 ms median is normal: an iPhone hotspot passes client-to-client traffic
+      through the phone. The 9 slow replies all came in the last 80 s, about 13 s apart, after 72 clean seconds.
+      This is probably the hotspot's own power saving; not followed up.
+    - Ruled out on the Link (code reading and bench): `JoinCycle` does nothing while joined. No 60 s timer touches
+      the radio. Every core-0 task runs at priority 1-2, far below the WiFi driver (~23). The PC's ARP entry stayed
+      Reachable through the slow pings, so bench test 3 (static ARP) is not needed. No Link code change is needed.
+    - Slice A2 (the bar's grace period, the mount state pushed instead of polled) keeps the page steady through
+      such stalls. The user finds the bar fine now (2026-12-05).
+    - To try (the user's call, not done yet): change one router setting at a time on the home WiFi, with a
+      150 s ping after each:
+      - WPA2/WPA3 mixed mode, or WPA2 only;
+      - 802.11ax extras off: target wake time, OFDMA, airtime fairness, band steering or Smart Connect,
+        multicast-to-unicast;
+      - DTIM 1.
+      Then write a wiki note for users with WPA3/802.11ax routers.
 - Slew torque with `TMC_TPWMTHRS` 1500 (spreadCycle above ~31 full steps/s) not checked (bench-test.md, Drive motion).
 - USB transmit dead on our board (2026-11-10): USART1 configured and receiving (PC -> board works), but nothing reaches
   COM6, even bytes written straight to USART1 DR over SWD; PA9 idles high as AF push-pull. Suspect the PA9 -> CH340C

@@ -4,15 +4,17 @@
 #include <Arduino.h>
 #include <esp_camera.h>
 #include <esp_heap_caps.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/idf_additions.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
-#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdarg>
 #include <cstdlib>
@@ -21,6 +23,7 @@
 #include <cstring>
 
 #include "BridgeConfig.hpp"
+#include "core/Calib.hpp"
 #include "core/Fits.hpp"
 #include "core/Jpeg.hpp"
 #include "core/JsonLite.hpp"
@@ -53,24 +56,52 @@ namespace
 // white balance or defect correction). SNR RAW skips the ISP crop, so the sensor window itself is 2560x1920 at
 // (32,16) (even offsets keep BGGR, proven with the sensor's colour bar pattern); its last 3 columns are invalid, so
 // files keep 2556 columns. The DVP bus carries the sensor's top 8 of 10 bits (D9..D2).
-constexpr int kFbW       = 2560;
-constexpr int kW         = 2556;  // stored width
-constexpr int kH         = 1920;
-constexpr int kBinW      = kW / kStackBin;  // 639
-constexpr int kBinH      = kH / kStackBin;  // 480
+// That full-resolution geometry is the guide loop's, the Frame loop's and the solve exposure's (they keep no photo).
+// Sessions, single shots and dark runs shoot hardware 2x2 binned ISP RAW set B (setupBin2): the driver at
+// FRAMESIZE_HD with its size override 1280x948 (no driver entry; 948 rows arrive of the 960 the sensor is set to, the
+// ISP's border lines), two frame buffers (frame cadence = exposure), every column stored.
+struct Geo
+{
+    int fbW;      // frame buffer row stride
+    int w, h;     // stored frame
+    int binW;     // star image (core/Stack, a pixel = 4x4 sensor pixels)
+    int binH;
+    int bin;      // sensor pixels per stored pixel, each way
+    bool binned;  // the binned setup (setupBin2, two buffers) instead of SNR RAW (setupRaw, one buffer)
+};
+constexpr Geo kFull{2560, 2556, 1920, 639, 480, 1, false};
+constexpr Geo kB2{1280, 1280, 948, 640, 474, 2, true};
+// The stack and the card I/O only ever see binned runs (a re-stack refuses any other run: "oldrun"), so they use the
+// binned geometry's numbers directly.
+constexpr int kFbW       = kB2.fbW;
+constexpr int kW         = kB2.w;  // stored width
+constexpr int kH         = kB2.h;
+constexpr int kBinW      = kB2.binW;
+constexpr int kBinH      = kB2.binH;
+constexpr int kCell      = kStackBin / kB2.bin;  // 2: a star-image pixel is 2x2 binned pixels
+static_assert(kFull.binW == kFull.w / kStackBin && kFull.binH == kFull.h / kStackBin, "full star image");
+static_assert(kBinW == kW / kCell && kBinH == kH / kCell, "binned star image");
+// The binned star image's search window: star pixels whose whole cell is valid (core/Calib calibValid), so the sensor's
+// border never gives fixed "stars" to the alignment, the guider or a solve.
+constexpr CalibWin kStarWin = calibStarWin(kCell);
+static_assert(kW == kCalibW && kH == kCalibH, "core/Calib's frame");
 constexpr int kMaxStars  = 30;
-constexpr int kStripRows = 128;
+constexpr int kJpegRows  = 128;  // the colour JPEG's read-back strip (core/MemBudget: test_mem's stack model)
 constexpr int kCrop      = 256;  // centre crop for the noise check
 constexpr uint16_t kWbClip = 250 * 256;  // white balance: a preview block at 250 ADU or more in a channel is clipped
 // Black level calibration off (0x4000 bit 0): with the sensor's own BLC on, the black level and the clip point moved
 // between runs (pedestal 0 to 42 ADU, clip 129 to 206 at the same settings) and faint pixels clipped to 0 (bench; the
 // cause is not known). Off, the raw black sits at about 67 ADU at every gain and nothing clips at 0; darks calibrate
 // it as usual.
-constexpr const char *kBayer = "BGGR";
+// Bayer phase of the binned set B frames (every file and stack this writes; the full-resolution SNR RAW reads BGGR,
+// setupRaw): GRBG, measured with the sensor's colour-bar test pattern (503D=80) on bin2 + set B (bench B2, 2026-12-10).
+// core/Stack's preview and demosaic read the same phase.
+constexpr const char *kBayer = "GRBG";
 constexpr size_t kRowBytes   = kW * 2;           // a stored frame row
 constexpr int kIoRows        = 4;                // rows per card transfer (internal DMA buffer)
 // The stack task's stack, in PSRAM: it never writes flash or NVS (its card work goes through sd::job, the SD task).
-constexpr uint32_t kStackStack = 8192;
+// 12 KB: at 8 KB every stack left only 864 B (bench t11, before its one StackJob copy), one silent reset at a stack start.
+constexpr uint32_t kStackStack = 12288;
 constexpr size_t kTextCap      = 3072;           // session.txt's header (PSRAM)
 // Card paths of a run: "/sd/" + its folder (nights::kRunDirMax) + "/" + a file's name (nights::runFile: "<leaf>_001.fits"
 // is 9 characters more than the leaf; an old card's frames keep their old "<id>_nnnn.fits", core/SdCheck, 63 + 9).
@@ -82,18 +113,24 @@ constexpr uint64_t fitsRound(uint64_t bytes) { return (bytes + kFitsBlock - 1) /
 constexpr uint64_t kFrameFileBytes = kFitsBlock + fitsRound(static_cast<uint64_t>(kW) * kH * 2);
 constexpr uint64_t kStackFileBytes = kFitsBlock + fitsRound(static_cast<uint64_t>(kW) * kH * 4) + static_cast<uint64_t>(kW) * kH * 3;
 // core/MemBudget's sizes are these buffers'.
-static_assert(kMemRawFrame == static_cast<uint32_t>(kFbW) * kH, "RAW frame");
+static_assert(kMemRawFrame == static_cast<uint32_t>(kFull.fbW) * kFull.h, "full RAW frame");
+static_assert(kMemSessionRaw == 2u * kFbW * kH && kMemSessionCopy == static_cast<uint32_t>(kFbW) * kH, "binned RAW");
 static_assert(kMemCardIo == kIoRows * kRowBytes && kMemCardIoHalf == static_cast<size_t>(kW) * 4, "card buffer");
-static_assert(kMemBinned == sizeof(uint16_t) * kBinW * kBinH && kMemStackPreview == 3 * kMemBinned, "binned");
-static_assert(kStripRows == 128 && kCrop == 256, "stack buffers (kMemStackPsram)");
-static_assert(kMemSessionPsram == kMemBinned + kTextCap, "session buffers");
+static_assert(kMemBinned == sizeof(uint16_t) * kFull.binW * kFull.binH, "full star image");
+static_assert(kMemSessionBinned == sizeof(uint16_t) * kBinW * kBinH && kMemStackPreview == 3 * kMemSessionBinned,
+              "binned star image");
+static_assert(kCrop == 256 && kMemStackCrops == 2u * kCrop * kCrop * 4u + 2u * kCrop * kCrop, "noise crops");
+static_assert(kMemStackHotCap == static_cast<uint32_t>(kW) * kH / 100 + 1, "hot list (core/Calib calibPrepPass2's top 1 %)");
+static_assert(kMemSessionPsram == kMemSessionBinned + kMemSessionCopy + kTextCap, "session buffers");
 
 struct FrameInfo
 {
-    int16_t dx;      // full-resolution shift to frame 1 (frame x = ref x + dx), even
+    int16_t dx;      // stored-frame shift to frame 1 (frame x = ref x + dx), even
     int16_t dy;
     uint8_t stars;
     bool aligned;    // confident match (else zero offset)
+    float k     = 0;  // the dark scale used (core/Calib calibFrame; 0 with no master), for the stack
+    float sigma = 0;  // the frame sigma, ADU (0: not measured)
 };
 
 // Shared state (lock): what GET answers and the hand-overs.
@@ -107,7 +144,7 @@ SessionMode curMode = SessionMode::Custom;
 int curGain        = 0;
 bool curDark       = false;
 bool curListed     = false;  // a preset whose pair is in the Frame presets list (hw/Darks listed)
-bool curMasterThere = true;  // the light stack found OAFE/DARKS/<exp>s_x<gain>.fits (false: the dark advice)
+bool curMasterThere = true;  // the light stack found OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits (false: the dark advice)
 int curDone        = 0;
 float curSat       = 0;  // the last frame's pixels >= 250 ADU, percent (status "sat"/"over")
 int curStacked     = 0;
@@ -128,14 +165,22 @@ struct StackJob
 {
     char id[nights::kLeafMax];
     char dir[nights::kRunDirMax];  // card-relative run folder
-    char prefix[64];               // an old card's frame names: prefix + "nnnn.fits" ("<old id>_"); "" = nights::runFile names them
     SessionStart req;
     int frames;          // 0 = count the files (re-stack)
     FrameInfo *info;     // nullptr = align from the files; else the session's (mem::port), the stack task frees it
     uint8_t *io;         // the session's card buffer (kMemCardIo, mem::port) handed on, or nullptr: the stack takes one
+    bool ioReserve = false;  // io is the RAW DMA reserve's block (a re-stack short of a block): never freed by the stack
     double exposure;     // s, 0 = from the first frame's header
     int gain;
+    int vts;             // OAFEVTS of the frames (0 = absent: a re-stack of a run made before the exposure fix)
     FitsOptics optics;   // the session's optics (snapshot at its start); focalLen 0 = from the first frame's header
+    double bias = -1;    // a dark run's bias (OAFEBIAS of its master), ADU; -1 = none (a light run, a re-stack)
+    double die  = -1;    // the frames' mean ESP32 die C (OAFEDIE); -1 = not known (a re-stack: the die at stack time)
+    uint32_t *hot = nullptr;  // the master hot list of the session's prep (core/Calib, mem::port), the stack frees it
+    size_t nHot   = 0;
+    float temporalSigma = 0;  // ADU, from the session's frames 1-2 (0 = not measured)
+    Star ref[kMaxStars];      // frame 1's stars (star-image px): the stack rule's free mask; a re-stack finds them
+    int nRef = 0;
 };
 bool stackQueued = false;
 // A dark run (hw/Darks) holds the camera across its pairs: busy() stays true between one session's end and the next
@@ -150,6 +195,7 @@ Star lastStar[kMaxStars];  // the last session frame's stars (lock), for the pla
 int lastStarCount = 0;
 uint32_t lastStarMs = 0;
 uint32_t lastStarStart = 0;  // millis() when that frame's exposure began (the Frame loop's; a session's: 0)
+int lastStarW = 0, lastStarH = 0;  // that frame in sensor pixels (binned 2560x1896, full 2556x1920)
 TaskHandle_t stackTask = nullptr;
 
 const char *software()
@@ -189,6 +235,23 @@ bool removeJob(void *p)
     std::remove(static_cast<const char *>(p));
     return true;
 }
+
+// A part's swap (a master, a run's stack FITS and JPEG): the old file removed, then the part renamed to its place. A cut
+// between leaves the part: the mount check (core/SdCheck) restores a whole master's, removes a run's; never a half file.
+struct SwapJob
+{
+    const char *part, *master;
+};
+bool swapJob(void *p)
+{
+    auto *j = static_cast<SwapJob *>(p);
+    std::remove(j->master);
+    return std::rename(j->part, j->master) == 0;
+}
+
+// The ESP32 die temperature (OAFEDIE, information only), fed by the loop task: temperatureRead() must stay there (the
+// core's lazy sensor init is unlocked).
+std::atomic<float> dieNow{-1.0f};
 
 // ---- Card jobs (run in the SD task) ----
 struct TextJob
@@ -386,48 +449,10 @@ bool runPath(const char *root, nights::RunFile f, const char *dir, const char *i
     return false;
 }
 
-// Frame k of run `id` in `dir`: the Link's own "<id>_001.fits" (old-form folder: "0001.fits"), or `prefix` + "nnnn.fits"
-// for an old card's frames ("<old id>_0001.fits").
-void framePath(const char *dir, const char *id, const char *prefix, int k, char *out, size_t cap)
+// Frame k of run `id` in `dir`: the Link's own "<id>_001.fits" (old-form folder: "0001.fits").
+void framePath(const char *dir, const char *id, int k, char *out, size_t cap)
 {
-    if (prefix[0])
-        std::snprintf(out, cap, "/sd/%s/%s%04d.fits", dir, prefix, k);
-    else
-        runPath("/sd/", nights::RunFile::Frame, dir, id, k, out, cap);
-}
-
-// An old card's frames keep their names in the run folder core/SdCheck moved: "<old id>_0001.fits". `prefix` gets
-// "<old id>_" when the folder has no 0001.fits of the Link's own naming (else ""). SD task.
-struct PrefixJob
-{
-    const char *dir;  // /sd/...
-    char *prefix;
-    size_t cap;
-};
-bool prefixJob(void *p)
-{
-    auto *j = static_cast<PrefixJob *>(p);
-    j->prefix[0] = '\0';
-    char path[kRunPathMax];
-    std::snprintf(path, sizeof(path), "%s/0001.fits", j->dir);
-    struct stat st{};
-    if (stat(path, &st) == 0)
-        return true;
-    DIR *d = opendir(j->dir);
-    if (!d)
-        return false;
-    static const char kFirst[] = "_0001.fits";
-    while (const dirent *e = readdir(d))
-    {
-        const size_t n = std::strlen(e->d_name), k = sizeof(kFirst) - 1;
-        if (n > k && n - k + 1 < j->cap && std::strcmp(e->d_name + n - k, kFirst) == 0)
-        {
-            std::snprintf(j->prefix, j->cap, "%.*s", static_cast<int>(n - k + 1), e->d_name);
-            break;
-        }
-    }
-    closedir(d);
-    return true;
+    runPath("/sd/", nights::RunFile::Frame, dir, id, k, out, cap);
 }
 
 // ---- Frame statistics (camera task, on the frame buffer) ----
@@ -441,23 +466,28 @@ struct Stats
     uint32_t zero;
     uint32_t sat;  // >= 250
     uint32_t hot;  // >= median + kHotAdu
+    uint32_t n;    // pixels counted
 };
 // A hot pixel in the frame statistics: kHotAdu or more above the frame's median (8-bit ADU; read noise is about 2.3 ADU
 // at x16, so this is far above noise).
 constexpr int kHotAdu = 20;
-Stats frameStats(const uint8_t *fb)
+// A binned frame's statistics leave out rows 0-11 and columns 0-63 and 1244+ (core/Calib calibValid: the ISP's border
+// lines and the brighter right edge); a full-resolution frame counts every stored pixel.
+Stats frameStats(const uint8_t *fb, const Geo &g)
 {
     static uint32_t hist[256];
     std::memset(hist, 0, sizeof(hist));
-    for (int y = 0; y < kH; ++y)
+    const int y0 = g.binned ? kCalibValidY0 : 0, x0 = g.binned ? kCalibValidX0 : 0, x1 = g.binned ? kCalibValidX1 : g.w;
+    for (int y = y0; y < g.h; ++y)
     {
-        const uint8_t *row = fb + static_cast<size_t>(y) * kFbW;
-        for (int x = 0; x < kW; ++x)
+        const uint8_t *row = fb + static_cast<size_t>(y) * g.fbW;
+        for (int x = x0; x < x1; ++x)
             ++hist[row[x]];
     }
-    const double n = static_cast<double>(kW) * kH;
+    const uint32_t count = static_cast<uint32_t>(x1 - x0) * (g.h - y0);
+    const double n       = count;
     double s = 0, q = 0, acc = 0;
-    Stats st{0, 0, 0, 255, 0, hist[0], 0, 0};
+    Stats st{0, 0, 0, 255, 0, hist[0], 0, 0, count};
     bool med = false;
     for (int v = 0; v < 256; ++v)
     {
@@ -488,7 +518,7 @@ Stats frameStats(const uint8_t *fb)
 void align(const Star *ref, int nRef, const Star *stars, int n, FrameInfo &fi)
 {
     int dx = 0, dy = 0;
-    fi.aligned = stackAlign(ref, nRef, stars, n, kBinW, kBinH, dx, dy);
+    fi.aligned = stackAlign(ref, nRef, stars, n, kBinW, kBinH, dx, dy, kCell);
     fi.dx      = static_cast<int16_t>(dx);
     fi.dy      = static_cast<int16_t>(dy);
     fi.stars   = static_cast<uint8_t>(n);
@@ -498,16 +528,19 @@ void align(const Star *ref, int nRef, const Star *stars, int n, FrameInfo &fi)
 void alignFrom(bool found, float fx, float fy, int matches, int nRef, int n, FrameInfo &fi)
 {
     fi.aligned = stackConfident(nRef, n, found, fx, fy, matches, kBinW, kBinH);
-    fi.dx      = static_cast<int16_t>(fi.aligned ? stackEvenShift(fx) : 0);
-    fi.dy      = static_cast<int16_t>(fi.aligned ? stackEvenShift(fy) : 0);
+    fi.dx      = static_cast<int16_t>(fi.aligned ? stackEvenShift(fx, kCell) : 0);
+    fi.dy      = static_cast<int16_t>(fi.aligned ? stackEvenShift(fy, kCell) : 0);
     fi.stars   = static_cast<uint8_t>(n);
 }
 
-int binnedStars(const uint8_t *rows, size_t stride, uint16_t *bin, Star *out)
+// The star image of a frame in the camera's buffer (g.binW x g.binH, 4x4 sensor pixels each) and its stars.
+int binnedStars(const uint8_t *rows, const Geo &g, uint16_t *bin, Star *out)
 {
-    for (int by = 0; by < kBinH; ++by)
-        stackBinRow(rows + static_cast<size_t>(by) * kStackBin * stride, stride, kW, bin + by * kBinW);
-    return stackFindStars(bin, kBinW, kBinH, out, kMaxStars);
+    const int cell = kStackBin / g.bin;
+    for (int by = 0; by < g.binH; ++by)
+        stackBinRow(rows + static_cast<size_t>(by) * cell * g.fbW, g.fbW, g.w, bin + by * g.binW, cell);
+    return g.binned ? stackFindStars(bin, g.binW, g.binH, out, kMaxStars, kStarWin.x0, kStarWin.y0, kStarWin.x1, kStarWin.y1)
+                    : stackFindStars(bin, g.binW, g.binH, out, kMaxStars);
 }
 
 // ---- Sensor setup (camera task) ----
@@ -521,11 +554,11 @@ void reg(int r, int v)
     sensor()->set_reg(sensor(), r, 0xFF, v);
 }
 
-// The RAW setup. Its internal DMA buffer comes from the RAW DMA reserve (hw/Mem), lent here and taken back by
-// deinitRaw() (every RAW run ends there, its init failed or not).
-esp_err_t initRaw()
+// The RAW setup of geometry `g`. Its internal DMA buffer is the RAW DMA reserve's block (hw/Mem reserveCamera), handed
+// to the driver here and taken back by deinitRaw() (every RAW run ends there, its init failed or not).
+esp_err_t initRaw(const Geo &g)
 {
-    mem::reserveLend(DmaReserve::Raw);
+    mem::reserveCamera(stopRequested);
     camera_config_t c{};
     c.pin_pwdn     = cfg::kCamPwdnPin;
     c.pin_reset    = cfg::kCamResetPin;
@@ -552,15 +585,25 @@ esp_err_t initRaw()
     c.fb_count     = 1;                    // 4.9 MB: one fits the PSRAM, two do not
     c.fb_location  = CAMERA_FB_IN_PSRAM;
     c.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
-    return esp_camera_init(&c);
+    if (!g.binned)
+        return esp_camera_init(&c);
+    // Binned: the HD init (its 10 MHz SYSCLK, the binning-capable mode), its frame sized to exactly 1280x948 by the
+    // driver's override (taken at this init only; a short frame is dropped, bench 2026-12-09: 50/50 complete), two
+    // buffers: the sensor fills one while the other is saved.
+    c.frame_size = FRAMESIZE_HD;
+    c.fb_count   = 2;
+    esp_camera_oafe_frame_size(static_cast<uint16_t>(g.fbW), static_cast<uint16_t>(g.h), false);
+    const esp_err_t e = esp_camera_init(&c);
+    esp_camera_oafe_frame_size(0, 0, false);
+    return e;
 }
 
-// The RAW setup off, then the reserve taken back at once: before the run's buffers go and the live view's init, so
-// neither lands in the hole the driver's DMA buffer leaves.
+// The RAW setup off, then the reserve's block back from the driver (it stays allocated: no hole for the run's buffers
+// or the live view's init to land in).
 void deinitRaw()
 {
     esp_camera_deinit();
-    mem::reserveBack(DmaReserve::Raw);
+    mem::reserveCameraBack();
 }
 
 // SNR RAW, the 2560x1920 window, manual exposure and gain, no flip or mirror (they would move the Bayer phase), the
@@ -593,6 +636,50 @@ void setupRaw(const SessionTiming &t, int gainReg, char *regs, size_t cap)
     reg(0x3820, v20);
     reg(0x3821, v21);
     std::snprintf(regs + n, n < cap ? cap - n : 0, "3820=%02X 3821=%02X", v20, v21);
+}
+
+// Hardware 2x2 binned ISP RAW set B (design §3.2), one table in this order: manual exposure and gain, the 2560x1920
+// window at (32,16) as setupRaw, DVP output 1280x960 (948 rows arrive), 2x2 subsampling with vertical and horizontal
+// binning (no flip or mirror: they would move the Bayer phase), the binning timing, then the timing, exposure and gain
+// (sessionTiming / sessionGainReg as setupRaw), the black level calibration off, then ISP RAW set B: ISP RAW with
+// defect pixel correction only (lens, gamma, colour interpolation, white balance and scaler off), the formatter and
+// BLC line values of the application note. Fills `regs` with what was written (session.txt).
+void setupBin2(const SessionTiming &t, int gainReg, char *regs, size_t cap)
+{
+    const int expQ = t.lines * 16;  // 1/16 lines
+    size_t n       = 0;
+    const auto put = [&](int r, int v) {
+        reg(r, v);
+        n += std::snprintf(regs + n, n < cap ? cap - n : 0, "%04X=%02X ", r, v);
+    };
+    const int head[][2] = {
+        {0x3503, 0x03},  // manual exposure and gain
+        {0x3800, 0x00}, {0x3801, 0x20}, {0x3802, 0x00}, {0x3803, 0x10},  // window start (32,16)
+        {0x3804, 0x0A}, {0x3805, 0x1F}, {0x3806, 0x07}, {0x3807, 0x8F},  // window end (2591,1935)
+        {0x3808, 0x05}, {0x3809, 0x00}, {0x380A, 0x03}, {0x380B, 0xC0},  // DVP output 1280x960
+        {0x3814, 0x31}, {0x3815, 0x31},                                  // x/y subsample increments: 2x2
+    };
+    for (const auto &r : head)
+        put(r[0], r[1]);
+    put(0x3820, (sensor()->get_reg(sensor(), 0x3820, 0xFF) & 0xB8) | 0x01);  // vertical binning, no flip
+    put(0x3821, (sensor()->get_reg(sensor(), 0x3821, 0xFF) & 0xF8) | 0x01);  // horizontal binning, no mirror
+    const int tail[][2] = {
+        {0x4514, 0xAA}, {0x4520, 0x0B},  // binning timing (the driver's own binned modes)
+        {0x380C, t.hts >> 8}, {0x380D, t.hts & 0xFF},
+        {0x380E, t.vts >> 8}, {0x380F, t.vts & 0xFF},
+        {0x3500, (expQ >> 16) & 0x0F}, {0x3501, (expQ >> 8) & 0xFF}, {0x3502, expQ & 0xF0},
+        {0x350A, gainReg >> 8}, {0x350B, gainReg & 0xFF},
+    };
+    for (const auto &r : tail)
+        put(r[0], r[1]);
+    put(0x4000, sensor()->get_reg(sensor(), 0x4000, 0xFF) & ~0x01);  // BLC off (setupRaw's reason)
+    const int setB[][2] = {
+        {0x4300, 0xF8}, {0x501F, 0x03}, {0x5000, 0x06}, {0x5001, 0x00}, {0x4001, 0x02}, {0x4004, 0x06},
+    };
+    for (const auto &r : setB)
+        put(r[0], r[1]);
+    if (n > 0 && n <= cap)
+        regs[n - 1] = '\0';  // the last separator
 }
 
 // The next frame, or nullptr after `deadline` (millis) or a stop. The driver's own wait is 4 s per call.
@@ -648,6 +735,94 @@ bool darkReadJob(void *p)
     return ok;
 }
 
+// The master prep's rows (core/Calib CalibRowFn): the master's float rows as X = D - bias, read kPrepChunk rows per card
+// job into a ring of kPrepRing (Calib asks for rows at most 31 below the largest asked; a chunk ahead needs 16 more).
+constexpr int kPrepRing = 48, kPrepChunk = 16;
+static_assert(kPrepRing >= kPrepChunk + 31, "a chunk ahead keeps the 31 rows Calib may ask for again");
+static_assert(kMemRestackPrepRing == static_cast<uint32_t>(kPrepRing), "core/MemBudget kMemRestackPass1's prep ring");
+struct PrepRows
+{
+    const char *path;
+    uint8_t *io;    // the session's card buffer
+    float *ring;    // kPrepRing rows
+    float bias;
+    void (*idle)();
+    bool (*stop)();  // the session's stop (camera task) or the stack's cancel (a re-stack)
+    int next = 0;   // the next row to read
+    int n    = 0;   // this job's rows from `next`
+    bool ok  = true;
+};
+bool prepReadJob(void *p)
+{
+    auto *j               = static_cast<PrepRows *>(p);
+    constexpr size_t kRow = static_cast<size_t>(kW) * 4;
+    constexpr int per     = static_cast<int>(kMemCardIo / kRow);
+    static_assert(per >= 1, "card buffer holds a master row");
+    const int fd = open(j->path, O_RDONLY);
+    if (fd < 0)
+        return false;
+    const off_t at = static_cast<off_t>(kFitsBlock + static_cast<size_t>(j->next) * kRow);
+    bool ok        = lseek(fd, at, SEEK_SET) == at;
+    for (int y = j->next; ok && y < j->next + j->n; y += per)
+    {
+        const int rows = j->next + j->n - y < per ? j->next + j->n - y : per;
+        ok             = read(fd, j->io, rows * kRow) == static_cast<ssize_t>(rows * kRow);
+        for (int r = 0; ok && r < rows; ++r)
+            calibMasterRows(j->io + r * kRow, kW, j->bias, j->ring + static_cast<size_t>((y + r) % kPrepRing) * kW);
+    }
+    close(fd);
+    return ok;
+}
+const float *prepRow(void *ctx, int y)
+{
+    auto &p = *static_cast<PrepRows *>(ctx);
+    while (p.ok && p.next <= y)
+    {
+        p.n  = kH - p.next < kPrepChunk ? kH - p.next : kPrepChunk;
+        p.ok = !p.stop() && sd::job(prepReadJob, &p);
+        p.next += p.n;
+        if (p.idle)
+            p.idle();  // live view requests (a pass takes seconds)
+    }
+    return p.ring + static_cast<size_t>(y % kPrepRing) * kW;  // after a failure: stale rows, the caller drops the prep
+}
+
+// The master prep (core/Calib calibPrepPass1/2) from the master at darkPath (its rows as X = D - run.bias) into `cb`:
+// run.x, run.binX, the free mask and the hot list (kMemStackHotCap). run.work must be there. nullptr, or why not:
+// "no memory for", "could not read", "stopped" (nothing of it is left in `cb` then).
+const char *prepMaster(BufSet &cb, const char *darkPath, uint8_t *io, uint8_t *freeBits, CalibRun &run, uint32_t *&hot,
+                       size_t &nHot, size_t &nx, void (*idle)(), bool (*stop)())
+{
+    const size_t cap = calibSampleCap(kW, kH);
+    auto *x          = cb.maybe<int16_t>(cap, MemKind::Psram);
+    auto *binX       = cb.maybe<int16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
+    auto *ring       = cb.maybe<float>(static_cast<size_t>(kPrepRing) * kW, MemKind::Psram);
+    hot              = cb.maybe<uint32_t>(kMemStackHotCap, MemKind::Psram);
+    CalibPrep p{kW, kH, freeBits, x, 0, hot, kMemStackHotCap, 0, binX, run.work, 0, 0};
+    PrepRows pass1{darkPath, io, ring, run.bias, idle, stop}, pass2 = pass1;
+    const bool room = x && binX && ring && hot;
+    if (room)
+    {
+        calibPrepPass1(p, prepRow, &pass1);
+        if (pass1.ok)
+            calibPrepPass2(p, prepRow, &pass2);
+    }
+    cb.drop(ring);
+    if (room && pass1.ok && pass2.ok)
+    {
+        run.x    = x;
+        run.binX = binX;
+        nHot     = p.nHot;
+        nx       = p.nx;
+        return nullptr;
+    }
+    cb.drop(x);
+    cb.drop(binX);
+    cb.drop(hot);
+    hot = nullptr;
+    return stop() ? "stopped" : room ? "could not read" : "no memory for";
+}
+
 bool darkDirJob(void *)
 {
     mkdir("/sd/OAFE", 0775);
@@ -659,7 +834,8 @@ bool darkDirJob(void *)
 void queueStack(const StackJob &j)
 {
     portENTER_CRITICAL(&lock);
-    stackJob    = j;
+    if (&j != &stackJob)  // a session fills stackJob in place
+        stackJob = j;
     stackQueued = true;
     stackCancel = false;
     capturing   = false;  // in the same section: busy() never reads false between a session and its stack
@@ -680,7 +856,7 @@ struct Stacker
 bool readRows(Stacker &s, int k, int y0, int n, uint8_t *adu, char *hdr = nullptr)
 {
     char path[kRunPathMax];
-    framePath(s.job.dir, s.job.id, s.job.prefix, k, path, sizeof(path));
+    framePath(s.job.dir, s.job.id, k, path, sizeof(path));
     ReadJob r{path, y0, n, adu, s.io, hdr};
     return sd::job(readJob, &r);
 }
@@ -697,77 +873,139 @@ void logf(Stacker &s, const char *fmt, ...)
     appendText(s.logPath, line);
 }
 
-// Re-stack: frames counted on the card, exposure/gain from frame 1's header, alignment from the files.
-bool prepareFromFiles(Stacker &s, BufSet &bufs, uint8_t *strip, uint16_t *bin)
+// A re-stack takes binned runs only: frame 1 with an OAFEMODE card and 1280 wide. A full-resolution run made before the
+// binned sessions (or an old-form folder, all of them older) is refused "oldrun" before anything is written; no frame 1:
+// "frames". nullptr when it is a binned run.
+char restackHdr[kFitsBlock];  // a re-stack's frame 1 header (stack task only): notBinnedRun, then restackScan
+
+const char *notBinnedRun(const StackJob &j)
+{
+    if (nights::legacyLeaf(j.id))
+        return "oldrun";
+    char path[kRunPathMax], v[72];
+    char *hdr = restackHdr;
+    framePath(j.dir, j.id, 1, path, sizeof(path));
+    ReadJob r{path, 0, 0, nullptr, nullptr, hdr};  // the header only: no card buffer needed
+    if (!sd::job(readJob, &r))
+        return "frames";
+    const bool binned = fitsCard(hdr, kFitsBlock, "OAFEMODE", v, sizeof(v)) &&
+                        fitsCard(hdr, kFitsBlock, "NAXIS1", v, sizeof(v)) && std::atoi(v) == kW;
+    return binned ? nullptr : "oldrun";
+}
+
+// Re-stack, before pass 1: the frames counted on the card, exposure, gain and the rest from frame 1's header (read by
+// notBinnedRun), the frame list. nullptr, or the error: "frames", "lowmem".
+const char *restackScan(Stacker &s, BufSet &bufs)
 {
     int frames = 0;
-    char dir[kRunPathMax];
-    std::snprintf(dir, sizeof(dir), "/sd/%s", s.job.dir);
-    s.job.prefix[0] = '\0';
-    PrefixJob pj{dir, s.job.prefix, sizeof(s.job.prefix)};
-    if (nights::legacyLeaf(s.job.id) && !sd::job(prefixJob, &pj))  // an old-form folder may hold an older card's names
-        return false;
     for (int k = 1; k <= kSessionCountMax; ++k)
     {
         char path[kRunPathMax];
         long size = 0;
-        framePath(s.job.dir, s.job.id, s.job.prefix, k, path, sizeof(path));
+        framePath(s.job.dir, s.job.id, k, path, sizeof(path));
         if (!fileSize(path, size))
             break;
         frames = k;
     }
     if (frames == 0)
-        return false;
+        return "frames";
     s.job.frames = frames;
     s.job.info   = bufs.get<FrameInfo>(frames, MemKind::PsramZero);
     if (!s.job.info)
-        return false;
-    static Star ref[kMaxStars];
-    int nRef = 0;
-    static char hdr[kFitsBlock];
-    for (int k = 1; k <= frames; ++k)
+        return "lowmem";
+    const char *hdr = restackHdr;
+    char v[72];
+    if (fitsCard(hdr, kFitsBlock, "EXPTIME", v, sizeof(v)))
+        s.job.exposure = std::atof(v);
+    if (fitsCard(hdr, kFitsBlock, "GAIN", v, sizeof(v)))
+        s.job.gain = std::atoi(v);
+    s.job.vts = fitsCard(hdr, kFitsBlock, "OAFEVTS", v, sizeof(v)) ? std::atoi(v) : 0;
+    if (fitsCard(hdr, kFitsBlock, "OBJECT", v, sizeof(v)))
+        std::snprintf(s.job.req.target, sizeof(s.job.req.target), "%s", v);
+    s.job.req.dark = fitsCard(hdr, kFitsBlock, "IMAGETYP", v, sizeof(v)) && std::strcmp(v, "DARK") == 0;
+    FitsOptics &o = s.job.optics;  // the optics the frames were taken with, not today's
+    o             = FitsOptics{};
+    if (fitsCard(hdr, kFitsBlock, "FOCALLEN", v, sizeof(v)))
+        o.focalLen = std::atof(v);
+    if (fitsCard(hdr, kFitsBlock, "APTDIA", v, sizeof(v)))
+        o.aperture = std::atof(v);
+    if (fitsCard(hdr, kFitsBlock, "XPIXSZ", v, sizeof(v)))
+        o.pixelUm = std::atof(v);
+    if (fitsCard(hdr, kFitsBlock, "PIXSCALE", v, sizeof(v)))
+        o.scale = std::atof(v);
+    fitsCard(hdr, kFitsBlock, "TELESCOP", o.telescope, sizeof(o.telescope));
+    fitsComment(hdr, kFitsBlock, "optics: ", o.note, sizeof(o.note));
+    return nullptr;
+}
+
+// A re-stack's pass 1 (design §5.7): each frame read once, whole, through the camera task's calibration (core/Calib
+// calibFrame): k refitted to the master at darkPath (nullptr: none; the frame header's OAFEK is only a record), the
+// frame sigma, the stars (frame 1's are the reference and the stack rule's mask) and the alignment; the master's hot list
+// and the temporal sigma from frames 1-2. Its buffers are its own and gone before the stack takes its (the hot list
+// moves to `bufs`). nullptr, or the error: "lowmem", "frames", "stopped".
+const char *restackPass1(Stacker &s, BufSet &bufs, const char *darkPath, float bias)
+{
+    const bool dark = s.job.req.dark;
+    const size_t cap = calibSampleCap(kW, kH);
+    BufSet p1(mem::port());
+    auto *frame    = p1.get<uint8_t>(static_cast<size_t>(kW) * kH, MemKind::Psram);
+    auto *img      = p1.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
+    auto *freeBits = p1.get<uint8_t>(static_cast<size_t>(kW) * kH / 8, MemKind::Psram);
+    CalibRun run{kW, kH, freeBits, nullptr, nullptr, darkPath ? bias : static_cast<float>(kAutoBlackAdu), nullptr,
+                 nullptr, nullptr, nullptr};
+    run.y        = p1.get<int16_t>(cap, MemKind::Psram);
+    run.work     = p1.get<int64_t>(calibWorkWords(kW), MemKind::Psram);
+    run.starWork = dark ? nullptr : p1.get<float>(calibStarWork(kW, kH), MemKind::Psram);
+    run.r1       = s.job.frames > 1 ? p1.get<int16_t>(cap, MemKind::Psram) : nullptr;
+    if (!p1.ok())
+        return "lowmem";
+    uint32_t *hot = nullptr;
+    size_t nHot = 0, nx = 0;
+    if (darkPath)
     {
-        // Binned luminance strip by strip (kStripRows is a multiple of 4).
-        for (int y0 = 0; y0 < kH; y0 += kStripRows)
-        {
-            const int n = kH - y0 < kStripRows ? kH - y0 : kStripRows;
-            if (stackCancelled() || !readRows(s, k, y0, n, strip, k == 1 && y0 == 0 ? hdr : nullptr))
-                return false;
-            for (int by = 0; by < n / kStackBin; ++by)
-                stackBinRow(strip + static_cast<size_t>(by) * kStackBin * kW, kW, kW, bin + (y0 / kStackBin + by) * kBinW);
-        }
-        static Star stars[kMaxStars];
-        const int ns = stackFindStars(bin, kBinW, kBinH, stars, kMaxStars);
-        if (k == 1)
-        {
-            std::memcpy(ref, stars, sizeof(Star) * ns);
-            nRef = ns;
-            char v[72];
-            if (fitsCard(hdr, sizeof(hdr), "EXPTIME", v, sizeof(v)))
-                s.job.exposure = std::atof(v);
-            if (fitsCard(hdr, sizeof(hdr), "GAIN", v, sizeof(v)))
-                s.job.gain = std::atoi(v);
-            if (fitsCard(hdr, sizeof(hdr), "OBJECT", v, sizeof(v)))
-                std::snprintf(s.job.req.target, sizeof(s.job.req.target), "%s", v);
-            s.job.req.dark = fitsCard(hdr, sizeof(hdr), "IMAGETYP", v, sizeof(v)) && std::strcmp(v, "DARK") == 0;
-            FitsOptics &o = s.job.optics;  // the optics the frames were taken with, not today's
-            o             = FitsOptics{};
-            if (fitsCard(hdr, sizeof(hdr), "FOCALLEN", v, sizeof(v)))
-                o.focalLen = std::atof(v);
-            if (fitsCard(hdr, sizeof(hdr), "APTDIA", v, sizeof(v)))
-                o.aperture = std::atof(v);
-            if (fitsCard(hdr, sizeof(hdr), "XPIXSZ", v, sizeof(v)))
-                o.pixelUm = std::atof(v);
-            if (fitsCard(hdr, sizeof(hdr), "PIXSCALE", v, sizeof(v)))
-                o.scale = std::atof(v);
-            fitsCard(hdr, sizeof(hdr), "TELESCOP", o.telescope, sizeof(o.telescope));
-            fitsComment(hdr, sizeof(hdr), "optics: ", o.note, sizeof(o.note));
-        }
-        align(ref, nRef, stars, ns, s.job.info[k - 1]);
-        if (k == 1)
-            s.job.info[0].aligned = nRef >= 3;
+        const char *why = prepMaster(p1, darkPath, s.io, freeBits, run, hot, nHot, nx, nullptr, stackCancelled);
+        if (why && std::strcmp(why, "stopped") == 0)
+            return "stopped";
+        if (why)
+            logf(s, "re-stack: %s the master %s, frames not calibrated\n", why, darkPath + 4);
     }
-    return true;
+    if (!run.x)
+        calibFreeMask(kW, kH, nullptr, 0, freeBits);  // the valid pixels
+    static Star stars[2 * kMaxStars];  // stack task only
+    for (int k = 1; k <= s.job.frames; ++k)
+    {
+        if (stackCancelled())
+            return "stopped";
+        if (!readRows(s, k, 0, kH, frame))
+            return "frames";
+        const CalibFrame cf = calibFrame(run, frame, k, img, stars, 2 * kMaxStars, kStarWin);
+        const int ns        = dark ? 0 : cf.stars < kMaxStars ? cf.stars : kMaxStars;
+        FrameInfo &fi       = s.job.info[k - 1];
+        fi.k                = run.x ? cf.k : 0;
+        fi.sigma            = cf.sigma;
+        if (k == 1)
+        {
+            std::memcpy(s.job.ref, stars, sizeof(Star) * ns);
+            s.job.nRef = ns;
+            fi.stars   = static_cast<uint8_t>(ns);
+            fi.aligned = ns >= 3;
+        }
+        else
+            align(s.job.ref, s.job.nRef, stars, ns, fi);
+    }
+    s.job.temporalSigma = run.temporalSigma;
+    if (hot)
+    {
+        s.job.hot  = p1.take(hot);
+        s.job.nHot = nHot;
+        if (!bufs.adopt(s.job.hot))  // the set is full: adopt freed it
+        {
+            s.job.hot  = nullptr;
+            s.job.nHot = 0;
+            return "lowmem";
+        }
+    }
+    return nullptr;
 }
 
 // ---- The full-size colour JPEG of a stack ----
@@ -828,7 +1066,7 @@ const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, co
 {
     constexpr size_t kOut = kMemCardIo - kMemCardIoHalf;
     BufSet bufs(mem::port());
-    auto *rows  = bufs.get<uint16_t>(static_cast<size_t>(kW) * (kStripRows + 2), MemKind::Psram);
+    auto *rows  = bufs.get<uint16_t>(static_cast<size_t>(kW) * (kJpegRows + 2), MemKind::Psram);
     auto *rgb16 = bufs.get<uint16_t>(static_cast<size_t>(3) * kW, MemKind::Psram);
     auto *rgb8  = bufs.get<uint8_t>(static_cast<size_t>(3) * kW * 8, MemKind::Psram);
     auto *lut   = bufs.get<uint8_t>(3 * 65536, MemKind::Psram);  // R, G, B tables
@@ -847,14 +1085,14 @@ const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, co
         if (!jw.begin(kW, kH, kJpegQuality, out, kOut, jpegSink, &ctx))
             error = "card";
     }
-    for (int y0 = 0; !error && y0 < kH; y0 += kStripRows)
+    for (int y0 = 0; !error && y0 < kH; y0 += kJpegRows)
     {
         if (stackCancelled())
         {
             error = "stopped";
             break;
         }
-        const int n  = kH - y0 < kStripRows ? kH - y0 : kStripRows;
+        const int n  = kH - y0 < kJpegRows ? kH - y0 : kJpegRows;
         const int r0 = y0 > 0 ? y0 - 1 : 0, r1 = y0 + n < kH ? y0 + n + 1 : kH;  // rows [r0, r1) in `rows`
         DarkReadJob rj{fitsPath, r0, r1 - r0, rows, s.io, kMemCardIoHalf};  // float FITS -> ADU * 256
         if (!sd::job(darkReadJob, &rj))
@@ -874,8 +1112,8 @@ const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, co
                 dst[i + 1] = lut[65536 + rgb16[i + 1]];
                 dst[i + 2] = lut[2 * 65536 + rgb16[i + 2]];
             }
-            if (y % 8 == 7 && !jw.addRows(rgb8, static_cast<size_t>(3) * kW, 8))
-                error = "card";
+            if ((y % 8 == 7 || y == kH - 1) && !jw.addRows(rgb8, static_cast<size_t>(3) * kW, y % 8 + 1))
+                error = "card";  // 948 rows: the last band has 4
         }
     }
     if (!error && !jw.end())
@@ -886,10 +1124,54 @@ const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, co
     return error;
 }
 
-void stack(StackJob job)
+// The stack's rows out (core/Calib CalibEmit): the level sum, the colour preview, then the FITS (mean ADU / 255,
+// big-endian, written in place over the rows) appended through the card buffer.
+struct EmitCtx
 {
-    Stacker s{};
-    s.job = job;
+    Stacker *s;
+    const char *fitsPath;
+    uint16_t *prev;
+    double total;      // the stack's level sum (session.txt)
+    uint32_t writeMs;
+};
+bool stackEmit(void *c, int y0, float *rows, int n)
+{
+    auto &e        = *static_cast<EmitCtx *>(c);
+    const size_t m = static_cast<size_t>(n) * kW;
+    for (size_t i = 0; i < m; ++i)
+        e.total += rows[i];
+    for (int g = 0; g < n / kCell; ++g)
+        stackPreviewRow(rows + static_cast<size_t>(g) * kCell * kW, kW, kW,
+                        e.prev + static_cast<size_t>(y0 / kCell + g) * kBinW * 3, kCell);
+    for (size_t i = 0; i < m; ++i)
+        rows[i] /= 255.0f;
+    fitsRowF32(rows, m, reinterpret_cast<uint8_t *>(rows));  // in place: each value's 4 bytes replace it
+    WriteJob w{e.fitsPath, "ab", reinterpret_cast<const uint8_t *>(rows), m * 4, e.s->io, kIoRows * kRowBytes};
+    const uint32_t w0 = millis();
+    const bool put    = sd::job(writeJob, &w);
+    e.writeMs += millis() - w0;
+    return put;
+}
+
+float secs(uint32_t ms) { return ms / 1000.0f; }
+
+// The stack (design §5.1, §5.3, §5.5): strips of R rows (core/MemBudget memStackRows); per frame and strip its rows
+// calibrated (L - bias - k X, the master's hot list repaired) where the session was calibrated against a master that still
+// matches, shifted, into the N-frame strip buffer; the strip combined (sigma clip, or the mean for N <= 4 or without a
+// temporal sigma; two passes over 50 frames); the stack rule one part behind (core/Calib calibRuleAdd); the FITS, the
+// preview and at the end the colour JPEG. A dark run's frames are combined raw (no alignment, calibration or rule): the
+// master dark.
+// `s.job` is the job as queued (stackRun's one copy); a re-stack's scan fills in its frames, info and hot list.
+void stack(Stacker &s)
+{
+    const StackJob &job = s.job;
+    const bool restack  = job.info == nullptr;  // before restackScan gives it a frame list
+    if (const char *no = job.info ? nullptr : notBinnedRun(job))
+    {
+        blog::printf("session %s: re-stack refused: %s (its files stay as they are)\n", job.id, no);
+        setState(SessionState::Failed, no);
+        return;
+    }
     runPath("/sd/", nights::RunFile::Text, job.dir, job.id, 0, s.logPath, sizeof(s.logPath));
     if (job.info == nullptr)
     {
@@ -903,145 +1185,248 @@ void stack(StackJob job)
         appendText(s.logPath, line);
     }
     const uint32_t t0 = millis();
-    uint32_t readMs = 0, readBytes = 0, writeMs = 0;
-    // Every buffer of the stack is the set's (freed on every path out); the session's card buffer and frame list come
-    // with the job (bench check: DMA largest in `heap stack end` against the session's `heap session start`).
+    uint32_t readMs = 0, readBytes = 0, calibMs = 0, combMs = 0, ruleMs = 0;
+    // Every buffer of the stack is the set's (freed on every path out); the session's card buffer, frame list and hot list
+    // come with the job, adopted before anything else is taken (bench check: DMA largest in `heap stack end` against the
+    // session's `heap session start`).
     BufSet bufs(mem::port());
-    bufs.adopt(job.io);
+    if (!job.ioReserve)
+        bufs.adopt(job.io);
     bufs.adopt(job.info);
-    s.io        = job.io ? job.io : bufs.get<uint8_t>(kMemCardIo, MemKind::Dma);
-    auto *sum   = bufs.get<float>(static_cast<size_t>(kStripRows) * kW, MemKind::Psram);
-    auto *cnt   = bufs.get<uint16_t>(static_cast<size_t>(kStripRows) * kW, MemKind::Psram);
-    auto *strip = bufs.get<uint8_t>(static_cast<size_t>(kStripRows) * kW, MemKind::Psram);
-    auto *prev  = bufs.get<uint16_t>(static_cast<size_t>(3) * kBinW * kBinH, MemKind::Psram);
-    auto *cropA = bufs.get<float>(kCrop * kCrop, MemKind::PsramZero);  // odd frames
-    auto *cropB = bufs.get<float>(kCrop * kCrop, MemKind::PsramZero);  // even
-    auto *crop1 = bufs.get<uint8_t>(kCrop * kCrop * 2, MemKind::PsramZero);  // frames 1 and 2
-    const char *error = nullptr;
-    static char memLine[200];  // stack task only (off its 8 KB stack)
-    mem::log("stack buffers taken", memLine, sizeof(memLine));
-    appendText(s.logPath, memLine);
-    if (!bufs.ok())
-        error = "lowmem";
+    bufs.adopt(job.hot);
+    s.io              = job.io ? job.io : bufs.get<uint8_t>(kMemCardIo, MemKind::Dma);
+    const char *error = bufs.ok() ? nullptr : "lowmem";
+    static char memLine[256];  // stack task only (off its 8 KB stack)
     if (!error && s.job.info == nullptr)
-    {
-        auto *bin = bufs.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
-        if (!bin || !prepareFromFiles(s, bufs, strip, bin))
-            error = !bufs.ok() ? "lowmem" : stackCancelled() ? "stopped" : "frames";
-        bufs.drop(bin);
-        if (!error)
-            logf(s, "re-stack: %d frames found, alignment from the files\n", s.job.frames);
-    }
-    const int N = s.job.frames;
+        error = restackScan(s, bufs);
+    const int N       = s.job.frames;
     const bool isDark = s.job.req.dark;
-    bool fitsStarted = false;
-    char fitsPath[kRunPathMax], jpgPath[kRunPathMax], jpgRel[kRunFileMax], darkFile[40] = "", history[72] = "";
-    FitsHeader fh{};  // kept: the header is written again at the end with the white balance HISTORY card
+    bool fitsStarted  = false;
+    // The stack FITS and JPEG are written as <name>.part and renamed once both are whole: a cut, failed or stopped
+    // stack never touches the run's earlier ones (core/SdCheck removes a part left by a power cut).
+    char fitsFinal[kRunPathMax], fitsPath[kRunPathMax + 8], jpgPath[kRunPathMax], jpgPart[kRunPathMax + 8],
+        jpgRel[kRunFileMax], darkFile[40] = "";
+    FitsHeader fh{};  // kept: the header is written again at the end with the HISTORY cards
     char fhDate[24];
     static char hdr[kFitsBlock];
     size_t hn = 0;
-    runPath("/sd/", nights::RunFile::StackFits, job.dir, job.id, 0, fitsPath, sizeof(fitsPath));
+    runPath("/sd/", nights::RunFile::StackFits, job.dir, job.id, 0, fitsFinal, sizeof(fitsFinal));
     // Master darks: a dark session's stack is the master dark for its exposure and gain (no alignment: the sensor's
-    // own pixels); a light stack subtracts the matching one, per frame at the sensor pixel, before the shift.
-    uint16_t *darkBuf = nullptr;
-    int dyMin = 0, dyMax = 0;
+    // own pixels); a light stack calibrates against the matching one, per frame at the sensor pixel, before the shift.
     char darkPath[96] = "";
+    bool masterNew    = false;  // a dark run whose stack replaces the master (written as <master>.part, swapped at the end)
+    bool masterOk     = false;  // a light run's master matches (and was made after the exposure fix)
+    float bias        = 0;      // its OAFEBIAS, ADU
     if (!error && !darkName(s.job.exposure, s.job.gain, darkFile, sizeof(darkFile)))
         darkFile[0] = '\0';
     if (!error && darkFile[0])
         std::snprintf(darkPath, sizeof(darkPath), "/sd/OAFE/DARKS/%s", darkFile);
     if (!error && isDark)
     {
-        for (int k = 0; k < N; ++k)
-            s.job.info[k] = FrameInfo{0, 0, s.job.info[k].stars, false};
         if (!darkPath[0] || !sd::job(darkDirJob, nullptr))
             error = "card";
         else
         {
-            std::snprintf(fitsPath, sizeof(fitsPath), "%s", darkPath);
-            logf(s, "dark session: no alignment; the stack is the master dark OAFE/DARKS/%s\n", darkFile);
+            // The master is replaced when this run has at least as many frames as its STACKCNT (none or no count: 0).
+            static char ohdr[kFitsBlock];
+            char cnt[24];
+            ReadJob rj{darkPath, 0, 0, nullptr, s.io, ohdr};
+            StatJob st{darkPath, -1};
+            const bool absent = sd::job(statJob, &st) && st.size < 0;
+            // A master of a whole header block that cannot be read is kept (a card error: its count is unknown, never
+            // replace it blind). One shorter than a block, or whose header has no END card, is no master (haveMaster
+            // calls it missing): it is replaced.
+            const bool tooShort   = !absent && st.size >= 0 && st.size < static_cast<long>(kFitsBlock);
+            const bool unreadable = !absent && !tooShort && !sd::job(readJob, &rj);
+            const bool noEnd      = !absent && !tooShort && !unreadable && !fitsHasEnd(ohdr, sizeof(ohdr));
+            const int oldN = !absent && !tooShort && !unreadable && !noEnd &&
+                                     fitsCard(ohdr, sizeof(ohdr), "STACKCNT", cnt, sizeof(cnt))
+                                 ? std::atoi(cnt)
+                                 : 0;
+            // A re-stack has no bias measurement (the bias frames are never saved): it never replaces a master.
+            masterNew          = !unreadable && !restack && masterReplaces(oldN, N);
+            if (!unreadable && restack)
+                logf(s, "master kept: a re-stack has no bias measurement, OAFE/DARKS/%s stays\n", darkFile);
+            if (masterNew && (tooShort || noEnd))
+                logf(s, "master replaced: OAFE/DARKS/%s was %s\n", darkFile,
+                     tooShort ? "shorter than a FITS header block" : "a header with no END card");
+            if (unreadable)  // fitsPath stays the run's own: the stack lands in DARKRUNS
+                logf(s, "master kept: OAFE/DARKS/%s could not be read\n", darkFile);
+            else if (masterNew)
+            {
+                std::snprintf(fitsFinal, sizeof(fitsFinal), "%s", darkPath);
+                logf(s, "dark session: no alignment; the stack is the master dark OAFE/DARKS/%s\n", darkFile);
+            }
+            else if (!restack)  // fitsPath stays the run's own: the stack lands in DARKRUNS
+                logf(s, "master kept: OAFE/DARKS/%s has %d frames\n", darkFile, oldN);
         }
     }
+    else if (!error && darkPath[0] && exposureWasCut(s.job.vts, s.job.exposure))
+        logf(s, "dark: these frames were made before the exposure fix (their real exposure is shorter than named), OAFE/DARKS/%s not subtracted\n",
+             darkFile);
     else if (!error && darkPath[0])
     {
         static char dhdr[kFitsBlock];
         ReadJob r{darkPath, 0, 0, nullptr, s.io, dhdr};
         long size = 0;
-        const bool there = fileSize(darkPath, size);
-        if (job.info)  // the session's own stack (never a re-stack): the dark advice reads it (haveMaster's rule)
+        char v[24];
+        const bool there   = fileSize(darkPath, size);
+        const bool readOk = there && size >= static_cast<long>(kFitsBlock + static_cast<size_t>(kW) * kH * 4) &&
+                            sd::job(readJob, &r);
+        if (!restack)  // the session's own stack: the dark advice reads it (haveMaster's rule)
         {
             portENTER_CRITICAL(&lock);
-            curMasterThere = there;
+            curMasterThere = there && (!readOk || darkCurrent(dhdr, sizeof(dhdr)));  // a master from before the fix is missing
             portEXIT_CRITICAL(&lock);
         }
-        if (!there)
-            logf(s, "dark: none (no OAFE/DARKS/%s), not subtracted\n", darkFile);
-        else if (size < static_cast<long>(kFitsBlock + static_cast<size_t>(kW) * kH * 4) || !sd::job(readJob, &r) ||
-                 !darkMatches(dhdr, sizeof(dhdr), s.job.exposure, s.job.gain, kW, kH))
-            logf(s, "dark: OAFE/DARKS/%s does not match this session (size, exposure, gain or type), not subtracted\n",
-                 darkFile);
-        else
+        masterOk = readOk && darkMatches(dhdr, sizeof(dhdr), s.job.exposure, s.job.gain, kW, kH);
+        if (masterOk && fitsCard(dhdr, sizeof(dhdr), "OAFEBIAS", v, sizeof(v)))
+            bias = static_cast<float>(std::atof(v));
+        else if (masterOk)  // a master with no bias card: the raw black, as the camera task's calibration takes it
         {
-            for (int k = 0; k < N; ++k)
-            {
-                dyMin = s.job.info[k].dy < dyMin ? s.job.info[k].dy : dyMin;
-                dyMax = s.job.info[k].dy > dyMax ? s.job.info[k].dy : dyMax;
-            }
-            if (dyMax - dyMin > kStripRows)
-                logf(s, "dark: frames drift %d rows, more than %d: OAFE/DARKS/%s not subtracted\n", dyMax - dyMin,
-                     kStripRows, darkFile);
-            else
-            {
-                darkBuf = bufs.maybe<uint16_t>(static_cast<size_t>(kW) * (kStripRows + dyMax - dyMin), MemKind::Psram);
-                if (!darkBuf)
-                    logf(s, "dark: no memory for OAFE/DARKS/%s, not subtracted\n", darkFile);
-                else
-                {
-                    std::snprintf(history, sizeof(history), "dark subtracted: OAFE/DARKS/%s", darkFile);
-                    logf(s, "dark: subtracting OAFE/DARKS/%s at each frame's sensor pixels\n", darkFile);
-                }
-            }
+            bias = static_cast<float>(kAutoBlackAdu);
+            logf(s, "dark: OAFE/DARKS/%s has no OAFEBIAS, bias %.0f ADU assumed\n", darkFile, bias);
+        }
+        if (!there)
+            logf(s, "dark: none (no OAFE/DARKS/%s), not calibrated\n", darkFile);
+        else if (!masterOk)
+            logf(s,
+                 "dark: OAFE/DARKS/%s does not match this session (size, exposure, gain, type, mode, temperature, or "
+                 "made before the exposure fix), not calibrated\n",
+                 darkFile);
+    }
+    if (!error && restack)
+    {
+        error = restackPass1(s, bufs, masterOk ? darkPath : nullptr, bias);
+        if (!error)
+            logf(s, "re-stack: %d frames found, k, sigma and alignment from the files\n", N);
+    }
+    for (int k = 0; !error && isDark && k < N; ++k)  // a dark run: the sensor's own pixels, never shifted (k, sigma kept)
+    {
+        s.job.info[k].dx = s.job.info[k].dy = 0;
+        s.job.info[k].aligned = false;
+    }
+    // Calibrated where the session (or pass 1) prepared the master (the hot list is the sign) and it still matches.
+    // A matching master left off (offWhy: HISTORY, session.txt dark=off:..., a WARNING line) is never "no master".
+    bool calib = !error && !isDark && masterOk && s.job.hot != nullptr;
+    char offWhy[32] = "";
+    if (!error && !isDark && masterOk && !calib)
+    {
+        std::snprintf(offWhy, sizeof(offWhy), "no master prep");
+        logf(s, "WARNING: dark: the frames were not calibrated (no master prep), OAFE/DARKS/%s not applied\n", darkFile);
+    }
+    int dyMin = 0, dyMax = 0;
+    if (calib)
+    {
+        for (int k = 0; k < N; ++k)
+        {
+            dyMin = s.job.info[k].dy < dyMin ? s.job.info[k].dy : dyMin;
+            dyMax = s.job.info[k].dy > dyMax ? s.job.info[k].dy : dyMax;
+        }
+        if (dyMax - dyMin + 8 > kMemStackDrift)
+        {
+            logf(s, "WARNING: dark: frames drift %d rows, more than %d: OAFE/DARKS/%s not applied\n", dyMax - dyMin,
+                 kMemStackDrift - 8, darkFile);
+            std::snprintf(offWhy, sizeof(offWhy), "drift %d rows", dyMax - dyMin);
+            calib = false;
         }
     }
+    // The strip loop's buffers (core/MemBudget memStackPsram); a re-stack's pass 1 is gone by now.
+    const int R    = memStackRows(N);
+    const bool two = N > 50;
+    auto *vbuf     = error ? nullptr : bufs.get<uint8_t>(memStackStrip(N), MemKind::Psram);
+    auto *darkBuf  = calib ? bufs.maybe<uint16_t>(static_cast<size_t>(R + kMemStackDrift) * kW, MemKind::Psram) : nullptr;
+    auto *C        = bufs.get<float>(static_cast<size_t>(R + 8) * kW, MemKind::Psram);
+    auto *L        = bufs.get<uint8_t>(static_cast<size_t>(R + 8) * kW, MemKind::Psram);
+    auto *S        = bufs.get<float>(calibRuleCap(R) * kW, MemKind::Psram);
+    auto *freeBits = bufs.get<uint8_t>(static_cast<size_t>(kW) * kH / 8, MemKind::Psram);
+    auto *work     = bufs.get<int64_t>(calibWorkWords(kW), MemKind::Psram);
+    auto *scratch  = bufs.get<float>(std::max(static_cast<size_t>(R) * kW / 5 + 1, static_cast<size_t>(3) * kW), MemKind::Psram);
+    auto *mask     = bufs.get<uint8_t>((static_cast<size_t>(R + 4) * kW + 7) / 8, MemKind::Psram);
+    auto *flags    = bufs.get<uint8_t>(kMemStackHotCap, MemKind::Psram);
+    auto *rep      = bufs.get<uint32_t>(N > 0 ? N : 1, MemKind::PsramZero);  // list repairs per frame
+    auto *prev     = bufs.get<uint16_t>(static_cast<size_t>(3) * kBinW * kBinH, MemKind::Psram);
+    auto *crops    = bufs.get<uint8_t>(kMemStackCrops, MemKind::PsramZero);
+    auto *cropA    = reinterpret_cast<float *>(crops);  // odd frames
+    auto *cropB    = cropA + kCrop * kCrop;              // even
+    auto *crop1    = reinterpret_cast<uint8_t *>(cropB + kCrop * kCrop);  // frames 1 and 2
+    mem::log("stack buffers taken", memLine, sizeof(memLine));
+    appendText(s.logPath, memLine);
+    if (!error && !bufs.ok())
+        error = "lowmem";
+    if (calib && !darkBuf)
+    {
+        logf(s, "WARNING: dark: no memory for OAFE/DARKS/%s, not applied\n", darkFile);
+        std::snprintf(offWhy, sizeof(offWhy), "no memory");
+        calib = false;
+    }
+    if (!error && calib)
+        logf(s, "dark: calibrating with OAFE/DARKS/%s (bias %.2f, k per frame, its hot list of %u pixels) at each "
+                "frame's sensor pixels\n",
+             darkFile, bias, static_cast<unsigned>(s.job.nHot));
+    std::snprintf(fitsPath, sizeof(fitsPath), "%s.part", fitsFinal);
     runPath("/sd/", nights::RunFile::StackJpg, job.dir, job.id, 0, jpgPath, sizeof(jpgPath));
+    std::snprintf(jpgPart, sizeof(jpgPart), "%s.part", jpgPath);
     runPath("", nights::RunFile::StackJpg, job.dir, job.id, 0, jpgRel, sizeof(jpgRel));
     if (!error)
     {
         int aligned = 0, stars0 = s.job.info[0].stars;
         for (int k = 0; k < N; ++k)
             aligned += s.job.info[k].aligned;
-        if (stars0 < 3)
+        if (isDark)
+            logf(s, "stack: %d dark frames, combined raw (no alignment, calibration or stack rule)\n", N);
+        else if (stars0 < 3)
             logf(s, "stack: %d frames; the first frame has %d star(s), fewer than 3: no alignment, zero offsets\n", N,
                  stars0);
         else
             logf(s, "stack: %d frames, %d aligned to frame 1, the rest at zero offset\n", N, aligned);
-        for (int k = 0; k < N; ++k)
+        for (int k = 0; k < N && !isDark; ++k)
             if (!s.job.info[k].aligned && stars0 >= 3 && k > 0)
                 logf(s, "frame %04d: not aligned (%u stars), zero offset\n", k + 1, s.job.info[k].stars);
         // Header, then strips.
         fh = FitsHeader{-32, kW, kH, s.job.exposure, s.job.gain, nullptr, s.job.req.target, kBayer,
-                        isDark ? "DARK" : "LIGHT", N, nullptr, software(), history[0] ? history : nullptr,
-                        s.job.optics.focalLen > 0 && !isDark ? &s.job.optics : nullptr};
+                        isDark ? "DARK" : "LIGHT", N, nullptr, software(), nullptr,
+                        s.job.optics.focalLen > 0 && !isDark ? &s.job.optics : nullptr, s.job.vts, kModeKey, kTempKeyNone};
+        // A master's bias is its run's (capture()'s bias frames); a light stack's is the master's it was calibrated with.
+        // The die is the frames' mean, or for a re-stack the one at stack time.
+        fh.bias = isDark ? s.job.bias : calib ? bias : -1;
+        fh.die  = s.job.die >= 0 ? s.job.die : dieNow.load();
+        fh.binning = kB2.bin;
         if (s.job.req.time[0] && fitsDate(s.job.req.time, fhDate, sizeof(fhDate)))
             fh.dateObs = fhDate;
         hn = fitsHeader(fh, hdr, sizeof(hdr));
         WriteJob w{fitsPath, "wb", reinterpret_cast<const uint8_t *>(hdr), hn, s.io, kIoRows * kRowBytes};
-        fitsStarted = hn > 0;  // from here a failure leaves a cut file (an earlier stack of this id is overwritten)
+        fitsStarted = hn > 0;  // from here a failure leaves a cut part (removed below; the earlier stack stays)
         if (hn == 0 || !sd::job(writeJob, &w))
             error = "card";
     }
+    // The combine's floor: the run's temporal sigma; not measured: every value kept (the plain mean, never a clip with
+    // a zero floor, which would drop every value off the median of 8-bit data).
+    const float ts         = s.job.temporalSigma;
+    const StackComb comb   = N <= 4 ? StackComb::Small : ts > 0 ? StackComb::Clip : StackComb::NoSigma;
+    const float floorAdu   = ts > 0 ? ts : 1e30f;
+    if (!error && comb == StackComb::NoSigma)
+        logf(s, "combine: no temporal sigma measured, plain mean\n");
+    if (!error)
+        calibFreeMask(kW, kH, s.job.ref, s.job.nRef, freeBits);
+    CalibRuleRun rr{kW, kH, R, S, freeBits, work, mask, scratch, C};  // out = C: free while the rule runs
+    EmitCtx ec{&s, fitsPath, prev, 0, 0};
+    // Two passes (N > 50): the sums and one frame's strip carved from the strip buffer.
+    const size_t px = static_cast<size_t>(R) * kW;
+    auto *mean = reinterpret_cast<float *>(vbuf), *m2 = mean + px, *sum = m2 + px;
+    auto *cnt = reinterpret_cast<uint16_t *>(sum + px), *kept = cnt + px;
+    auto *one = reinterpret_cast<int16_t *>(kept + px);
     const int cx = (kW - kCrop) / 2 & ~1, cy = (kH - kCrop) / 2 & ~1;
     const int halves = N - N % 2;  // odd/even halves of equal size
-    double total     = 0;          // the stack's mean level (session.txt; after a dark it sits near 0)
-    for (int y0 = 0; !error && y0 < kH; y0 += kStripRows)
+    uint64_t values = 0, rejected = 0;
+    for (int y0 = 0; !error && y0 < kH; y0 += R)
     {
-        const int n = kH - y0 < kStripRows ? kH - y0 : kStripRows;
-        std::memset(sum, 0, sizeof(float) * n * kW);
-        std::memset(cnt, 0, sizeof(uint16_t) * n * kW);
-        // The master dark rows every frame of this strip needs (frame rows y0 + dyMin .. y0 + n + dyMax).
-        const int d0 = y0 + dyMin < 0 ? 0 : y0 + dyMin;
-        const int d1 = y0 + n + dyMax > kH ? kH : y0 + n + dyMax;
-        if (darkBuf)
+        const int n    = kH - y0 < R ? kH - y0 : R;
+        const size_t m = static_cast<size_t>(n) * kW;
+        // The master rows every frame of this strip needs (frame rows y0 + dyMin - 4 .. y0 + n + dyMax + 4).
+        const int d0 = y0 + dyMin - 4 < 0 ? 0 : y0 + dyMin - 4;
+        const int d1 = y0 + n + dyMax + 4 > kH ? kH : y0 + n + dyMax + 4;
+        if (calib)
         {
             DarkReadJob dr{darkPath, d0, d1 - d0, darkBuf, s.io, kIoRows * kRowBytes};
             const uint32_t r0 = millis();
@@ -1050,73 +1435,90 @@ void stack(StackJob job)
             readMs += millis() - r0;
             readBytes += static_cast<uint32_t>(d1 - d0) * kW * 4;
         }
-        for (int k = 0; !error && k < N; ++k)
-        {
-            if (stackCancelled())
+        if (two)
+            std::memset(vbuf, 0, px * (3 * 4 + 2 * 2));
+        for (int pass = 0; !error && pass < (two ? 2 : 1); ++pass)
+            for (int k = 0; !error && k < N; ++k)
             {
-                error = "stopped";
-                break;
-            }
-            const FrameInfo &fi = s.job.info[k];
-            // Reference rows r in [y0, y0+n) whose frame row r + dy exists.
-            int ra = 0, rb = 0;
-            if (!stackRowRange(y0, n, fi.dy, kH, ra, rb))
-                continue;
-            const uint32_t r0 = millis();
-            const bool got    = readRows(s, k + 1, ra + fi.dy, rb - ra, strip);
-            readMs += millis() - r0;
-            readBytes += static_cast<uint32_t>(rb - ra) * kRowBytes;
-            if (!got)
-            {
-                error = "read";
-                break;
-            }
-            for (int r = ra; r < rb; ++r)
-            {
-                const uint8_t *row = strip + static_cast<size_t>(r - ra) * kW;
-                if (darkBuf)
-                    stackAddRowDark(row, darkBuf + static_cast<size_t>(r + fi.dy - d0) * kW, kW, fi.dx,
-                                    sum + static_cast<size_t>(r - y0) * kW, cnt + static_cast<size_t>(r - y0) * kW);
-                else
-                    stackAddRow(row, kW, fi.dx, sum + static_cast<size_t>(r - y0) * kW,
-                                cnt + static_cast<size_t>(r - y0) * kW);
-                if (r >= cy && r < cy + kCrop && cx + fi.dx >= 0 && cx + kCrop + fi.dx <= kW)
+                if (stackCancelled())
                 {
-                    const uint8_t *c = row + cx + fi.dx;
-                    float *dst       = (k % 2 ? cropA : cropB) + (r - cy) * kCrop;
-                    if (k < halves)
-                        for (int x = 0; x < kCrop; ++x)
-                            dst[x] += c[x];
-                    if (k < 2)
-                        std::memcpy(crop1 + k * kCrop * kCrop + (r - cy) * kCrop, c, kCrop);
+                    error = "stopped";
+                    break;
+                }
+                const FrameInfo &fi = s.job.info[k];
+                int16_t *dst        = two ? one : reinterpret_cast<int16_t *>(vbuf) + k * m;
+                std::fill(dst, dst + m, kCalibNone);
+                // Reference rows r in [ra, rb) whose frame row r + dy exists; the frame rows read with the list
+                // repair's 4 rows on each side.
+                int ra = 0, rb = 0;
+                if (stackRowRange(y0, n, fi.dy, kH, ra, rb))
+                {
+                    const int fa = ra + fi.dy - 4 < 0 ? 0 : ra + fi.dy - 4;
+                    const int fb = rb + fi.dy + 4 > kH ? kH : rb + fi.dy + 4;
+                    const uint32_t r0 = millis();
+                    const bool got    = readRows(s, k + 1, fa, fb - fa, L);
+                    readMs += millis() - r0;
+                    readBytes += static_cast<uint32_t>(fb - fa) * kRowBytes;
+                    if (!got)
+                    {
+                        error = "read";
+                        break;
+                    }
+                    const uint32_t c0 = millis();
+                    calibApply(L, calib ? darkBuf + static_cast<size_t>(fa - d0) * kW : nullptr,
+                               static_cast<size_t>(fb - fa) * kW, bias, fi.k, C);
+                    if (calib)
+                    {
+                        const int bad = calibListRepair(C, L, kW, kH, fa, ra + fi.dy, rb + fi.dy, s.job.hot, s.job.nHot,
+                                                        fi.sigma > 0.3f ? fi.sigma : 0.3f, flags);
+                        if (pass == 0)
+                            rep[k] += static_cast<uint32_t>(bad);
+                    }
+                    for (int r = ra; r < rb; ++r)
+                    {
+                        const int got1 = calibShiftRow(C + static_cast<size_t>(r + fi.dy - fa) * kW, kW, r, fi.dx, fi.dy,
+                                                       dst + static_cast<size_t>(r - y0) * kW);
+                        if (pass > 0)
+                            continue;
+                        values += static_cast<uint64_t>(got1);
+                        const uint8_t *row = L + static_cast<size_t>(r + fi.dy - fa) * kW;  // the noise crops: raw rows
+                        if (r >= cy && r < cy + kCrop && cx + fi.dx >= 0 && cx + kCrop + fi.dx <= kW)
+                        {
+                            const uint8_t *c = row + cx + fi.dx;
+                            float *cd        = (k % 2 ? cropA : cropB) + (r - cy) * kCrop;
+                            if (k < halves)
+                                for (int x = 0; x < kCrop; ++x)
+                                    cd[x] += c[x];
+                            if (k < 2)
+                                std::memcpy(crop1 + k * kCrop * kCrop + (r - cy) * kCrop, c, kCrop);
+                        }
+                    }
+                    calibMs += millis() - c0;
+                }
+                if (two)
+                {
+                    const uint32_t c0 = millis();
+                    if (pass == 0)
+                        calibWelford(one, m, mean, m2, cnt);
+                    else
+                        calibClipAdd(one, m, mean, m2, cnt, floorAdu, sum, kept);
+                    combMs += millis() - c0;
                 }
             }
-        }
         if (error)
             break;
-        for (int i = 0; i < n * kW; ++i)
-        {
-            sum[i] = cnt[i] ? sum[i] / cnt[i] : 0;  // the mean, ADU
-            total += sum[i];
-        }
-        for (int g = 0; g < n / kStackBin; ++g)
-            stackPreviewRow(sum + static_cast<size_t>(g) * kStackBin * kW, kW, kW,
-                            prev + static_cast<size_t>(y0 / kStackBin + g) * kBinW * 3);
-        // Normalised to 0..1, big-endian (in `strip`, free now: 16 rows at a time), appended through `io`.
-        for (int i = 0; i < n * kW; ++i)
-            sum[i] /= 255.0f;
-        constexpr int kOutRows = kStripRows * 1 / 4 / 2;  // 16 rows * kW * 4 bytes fit in `strip`
-        for (int r = 0; r < n && !error; r += kOutRows)
-        {
-            const int rows = n - r < kOutRows ? n - r : kOutRows;
-            fitsRowF32(sum + static_cast<size_t>(r) * kW, static_cast<size_t>(rows) * kW, strip);
-            WriteJob w{fitsPath, "ab", strip, static_cast<size_t>(rows) * kW * 4, s.io, kIoRows * kRowBytes};
-            const uint32_t w0 = millis();
-            const bool put    = sd::job(writeJob, &w);
-            writeMs += millis() - w0;
-            if (!put)
-                error = "card";
-        }
+        uint32_t c0 = millis();
+        float *out  = isDark ? S : calibRuleNext(rr, n);
+        rejected += two ? calibClipEnd(m, mean, cnt, sum, kept, out)
+                        : calibCombine(reinterpret_cast<int16_t *>(vbuf), N, m, floorAdu, out);
+        combMs += millis() - c0;
+        calibYield();  // a strip's combine is seconds on core 0 without blocking (the rule paces itself)
+        c0                = millis();
+        const uint32_t w0 = ec.writeMs;
+        const bool put    = isDark ? stackEmit(&ec, y0, S, n) : calibRuleAdd(rr, n, stackEmit, &ec);
+        ruleMs += millis() - c0 - (ec.writeMs - w0);
+        if (!put)
+            error = "card";
         portENTER_CRITICAL(&lock);
         curStacked = N * (y0 + n) / kH;
         portEXIT_CRITICAL(&lock);
@@ -1154,13 +1556,47 @@ void stack(StackJob job)
              kCrop, kCrop, s1, halves / 2, sh, sh > 0 ? s1 / sh : 0.0, halves / 2, std::sqrt(half), N,
              s1 / std::sqrt(static_cast<double>(N)));
     }
-    for (void *p : {static_cast<void *>(sum), static_cast<void *>(cnt), static_cast<void *>(strip),
-                    static_cast<void *>(cropA), static_cast<void *>(cropB), static_cast<void *>(crop1),
-                    static_cast<void *>(darkBuf)})
+    // The processing record: session.txt lines, then the two HISTORY cards (core/Session sessionStackHistory).
+    const double rejPct = values ? 100.0 * static_cast<double>(rejected) / static_cast<double>(values) : 0;
+    StackHistory sh{isDark, calib || offWhy[0] ? darkFile : nullptr, bias, 0, 0, 0, 0, comb, rejPct, rr.hot, rr.cold,
+                    !calib && offWhy[0] ? offWhy : nullptr};
+    if (!error && calib)
+    {
+        std::sort(rep, rep + N);
+        float *ks = reinterpret_cast<float *>(scratch);  // R * kW / 5 >= 999 floats
+        for (int k = 0; k < N; ++k)
+            ks[k] = s.job.info[k].k;
+        std::sort(ks, ks + N);
+        sh.kMin    = ks[0];
+        sh.kMed    = N % 2 ? ks[N / 2] : 0.5f * (ks[N / 2 - 1] + ks[N / 2]);
+        sh.kMax    = ks[N - 1];
+        sh.listMed = static_cast<int>(N % 2 ? rep[N / 2] : (rep[N / 2 - 1] + rep[N / 2]) / 2);
+        logf(s, "calib: OAFE/DARKS/%s, bias %.2f ADU, k min %.3f median %.3f max %.3f, list repairs per frame min %u "
+                "median %d max %u\n",
+             darkFile, bias, sh.kMin, sh.kMed, sh.kMax, static_cast<unsigned>(rep[0]), sh.listMed,
+             static_cast<unsigned>(rep[N - 1]));
+    }
+    if (!error)
+    {
+        logf(s, "combine: %s, floor %.3f ADU, %.2f %% rejected (%llu of %llu values)%s\n",
+             comb == StackComb::Clip ? "sigma-clip kappa 3, 3 rounds" : "plain mean", ts, rejPct,
+             static_cast<unsigned long long>(rejected), static_cast<unsigned long long>(values),
+             two ? ", two passes (each strip's frames read twice)" : "");
+        if (!isDark)
+            logf(s, "stack rule: %d hot, %d cold repaired, sigma %.3f-%.3f ADU per part of up to %d rows\n", rr.hot,
+                 rr.cold, rr.sigmaMin, rr.sigmaMax, R);
+    }
+    char histText[2 * (kFitsHistoryMax + 1) + 1] = "";
+    if (!sessionStackHistory(sh, histText, sizeof(histText)))
+        histText[0] = '\0';
+    for (void *p : {static_cast<void *>(vbuf), static_cast<void *>(darkBuf), static_cast<void *>(C),
+                    static_cast<void *>(L), static_cast<void *>(S), static_cast<void *>(freeBits),
+                    static_cast<void *>(work), static_cast<void *>(scratch), static_cast<void *>(mask),
+                    static_cast<void *>(flags), static_cast<void *>(rep), static_cast<void *>(crops)})
         bufs.drop(p);  // PSRAM for the colour JPEG
-    sum = nullptr;
     // The colour JPEG at full size: the stretch of the binned preview, the stack read back strip by strip from its FITS,
     // bilinear demosaic, encoded eight rows at a time (core/Jpeg).
+    uint32_t jpegMs = 0;
     if (!error)
     {
         // White balance for the JPEG only (the FITS data keeps the sensor's colours): grey world on the binned
@@ -1183,42 +1619,74 @@ void stack(StackJob job)
                           wb.black[1] / 256, wb.black[2] / 256);  // fits one 72-char HISTORY card
         logf(s, "%s; the FITS data is unchanged\n", wbText);
         stackApplyWhiteBal(prev, np, wb);
-        // The FITS header again, same size, with the white balance as a second HISTORY card (written in place).
-        if (!isDark)
+        // The FITS header again, same size, with the processing cards (and a light's white balance), in place: a
+        // master's before its swap.
         {
-            char hist2[sizeof(history) + sizeof(wbText) + 2];
-            std::snprintf(hist2, sizeof(hist2), "%s%s%s", history, history[0] ? "\n" : "", wbText);
-            fh.history = hist2;
+            char hist2[sizeof(histText) + sizeof(wbText) + 2];
+            std::snprintf(hist2, sizeof(hist2), "%s%s%s", histText, !isDark && histText[0] ? "\n" : "",
+                          isDark ? "" : wbText);
+            fh.history       = hist2[0] ? hist2 : nullptr;
             const size_t hn2 = fitsHeader(fh, hdr, sizeof(hdr));  // the first header's buffer, done with
             WriteJob w{fitsPath, "r+b", reinterpret_cast<const uint8_t *>(hdr), hn2, s.io, kIoRows * kRowBytes};
             if (hn2 != hn || !sd::job(writeJob, &w))
-                logf(s, "FITS header: white balance HISTORY not written\n");
+                logf(s, "FITS header: HISTORY cards not written\n");
         }
         const Stretch st = stackStretchFor(prev, np);
         size_t jpgBytes  = 0;
         const uint32_t j0 = millis();
-        error = colourJpeg(s, fitsPath, jpgPath, st, wb, jpgBytes);
+        error  = colourJpeg(s, fitsPath, jpgPart, st, wb, jpgBytes);
+        jpegMs = millis() - j0;
         if (!error)
             logf(s, "colour JPEG %s: %dx%d, %u bytes, quality %d, bilinear demosaic, stretch black %.0f white %.0f "
                     "midtone %.3f, %lu s\n",
                  jpgRel, kW, kH, static_cast<unsigned>(jpgBytes), kJpegQuality, st.lo / 256, st.hi / 256, st.m,
-                 static_cast<unsigned long>((millis() - j0) / 1000));
+                 static_cast<unsigned long>(jpegMs / 1000));
         else
-            sd::job(removeJob, jpgPath);  // no cut JPEG
+            sd::job(removeJob, jpgPart);  // no cut JPEG (the earlier one stays)
     }
     bufs.release();
     s.io = nullptr;
-    mem::log("stack end", memLine, sizeof(memLine));
+    {
+        char where[80];  // the stack and SD tasks' high-water marks for B4/B7 (8 KB in PSRAM, 10 KB)
+        std::snprintf(where, sizeof(where), "stack end (stack task left %u B, SD task left %u B)",
+                      static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)), sd::stackLeft());
+        mem::log(where, memLine, sizeof(memLine));
+    }
     appendText(s.logPath, memLine);
+    // Both whole: the FITS, then the JPEG, take their places (a swap that fails after the old file went keeps its part:
+    // the only copy; the mount check restores a master's, a run's goes, the frames stay for a re-stack).
+    bool partKept = false, fitsSwapped = false;
+    if (!error)
+    {
+        SwapJob sw{fitsPath, fitsFinal};
+        fitsSwapped = sd::job(swapJob, &sw);
+        if (!fitsSwapped)
+        {
+            logf(s, "WARNING: stack swap failed, part kept: %s\n", fitsPath + 4);
+            partKept = true;
+            error    = "card";
+        }
+    }
+    if (!error)
+    {
+        SwapJob sw{jpgPart, jpgPath};
+        if (!sd::job(swapJob, &sw))
+        {
+            logf(s, "WARNING: stack JPEG swap failed, part kept: %s\n", jpgPart + 4);
+            error = "card";
+        }
+    }
     if (error)
     {
-        if (fitsStarted && !fitsWhole)
-            sd::job(removeJob, fitsPath);  // a cut FITS whose header promises the whole image: never leave one behind
+        if (fitsStarted && !partKept && !fitsSwapped)
+            sd::job(removeJob, fitsPath);  // a cut or unswapped part: the run's earlier stack stays as it was
+        if (!fitsSwapped)
+            sd::job(removeJob, jpgPart);  // (after the FITS swap a failed JPEG swap keeps its part: maybe the only copy)
         const bool stopped = std::strcmp(error, "stopped") == 0;
         blog::printf("session %s: stack %s: %s\n", job.id, stopped ? "stopped" : "FAILED", error);
         char line[96];
         if (stopped)
-            std::snprintf(line, sizeof(line), "stack stopped on request: no stack written\nstack=stopped\n");
+            std::snprintf(line, sizeof(line), "stack stopped on request: no stack written (an earlier one stays)\nstack=stopped\n");
         else
             std::snprintf(line, sizeof(line), "stack FAILED: %s\nstack=failed:%s\n", error, error);
         appendText(s.logPath, line);
@@ -1226,27 +1694,50 @@ void stack(StackJob job)
         setState(SessionState::Failed, error);
         return;
     }
-    logf(s, "stack level: mean %.2f ADU%s\n", total / (static_cast<double>(kW) * kH),
-         history[0] ? " (dark subtracted)" : "");
+    logf(s, "stack level: mean %.2f ADU%s\n", ec.total / (static_cast<double>(kW) * kH),
+         calib ? " (above the bias, dark subtracted)" : "");
+    logf(s, "stack: reads %.1f s, calib %.1f s, combine %.1f s, rule %.1f s, jpeg %.1f s\n", secs(readMs), secs(calibMs),
+         secs(combMs), secs(ruleMs), secs(jpegMs));
     logf(s, "stack done: %s and %s in %lu s (frame reads %lu MB in %lu s, stack writes %lu s)\n", jpgRel,
-         fitsPath + 4, static_cast<unsigned long>((millis() - t0) / 1000), static_cast<unsigned long>(readBytes >> 20),
-         static_cast<unsigned long>(readMs / 1000), static_cast<unsigned long>(writeMs / 1000));
+         fitsFinal + 4, static_cast<unsigned long>((millis() - t0) / 1000), static_cast<unsigned long>(readBytes >> 20),
+         static_cast<unsigned long>(readMs / 1000), static_cast<unsigned long>(ec.writeMs / 1000));
     {
         // session.txt's end keys; a dark run's master gets its .txt beside it (shared by every night).
-        char kv[kRunFileMax + 160];
-        std::snprintf(kv, sizeof(kv), "%s=%s%s\nframes_kept=%d\nframes_dropped=0\nstack=done\n",
-                      isDark ? "master" : "dark", isDark || history[0] ? "OAFE/DARKS/" : "none",
-                      isDark || history[0] ? darkFile : "", N);
+        // bias: the one used (a light with none: "none"; a dark re-stack, which has none, leaves the run's own line).
+        char kv[kRunFileMax + 320], bv[24] = "", tv[32] = "temporal_sigma=none\n";
+        if (fh.bias >= 0)
+            std::snprintf(bv, sizeof(bv), "bias=%.2f\n", fh.bias);
+        else if (!isDark)
+            std::snprintf(bv, sizeof(bv), "bias=none\n");
+        if (ts > 0)
+            std::snprintf(tv, sizeof(tv), "temporal_sigma=%.3f\n", ts);
+        int kn = std::snprintf(kv, sizeof(kv), "%s=%s%s\nframes_kept=%d\nframes_dropped=0\n%s%srejected_pct=%.2f\n",
+                               isDark ? "master" : "dark",
+                               isDark  ? (masterNew ? "OAFE/DARKS/" : "kept:OAFE/DARKS/")
+                               : calib ? "OAFE/DARKS/"
+                               : offWhy[0] ? "off:OAFE/DARKS/"
+                                           : "none",
+                               isDark || calib || offWhy[0] ? darkFile : "", N, bv, tv, rejPct);
+        if (!isDark && kn > 0 && static_cast<size_t>(kn) < sizeof(kv))
+            kn += std::snprintf(kv + kn, sizeof(kv) - kn, "repair_hot=%d\nrepair_cold=%d\n", rr.hot, rr.cold);
+        if (kn > 0 && static_cast<size_t>(kn) < sizeof(kv))
+            std::snprintf(kv + kn, sizeof(kv) - kn, "stack=done\n");
         appendText(s.logPath, kv);
-        if (isDark)
+        if (masterNew)  // a kept master keeps its own .txt
         {
             char txtPath[kRunPathMax], start[24] = "none", exp[16] = "";
             std::snprintf(txtPath, sizeof(txtPath), "%.*s.txt", static_cast<int>(std::strlen(darkPath) - 5), darkPath);
             nights::isoOf(nights::utcOfCompact(s.job.req.time), start, sizeof(start));
             sessionExpText(s.job.exposure, exp, sizeof(exp));
-            static char txt[kRunFileMax + 160];  // stack task only
-            std::snprintf(txt, sizeof(txt), "exposure=%s\ngain=%d\nframes=%d\nrun=%s\nstart_utc=%s\nlink=%s\n", exp,
-                          s.job.gain, N, s.job.dir, start, kBridgeVersion);
+            static char txt[kRunFileMax + 240];  // stack task only
+            int tn = std::snprintf(txt, sizeof(txt),
+                                   "exposure=%s\ngain=%d\nframes=%d\nrun=%s\nstart_utc=%s\nmode=%s\ntemp=%s\n", exp,
+                                   s.job.gain, N, s.job.dir, start, kModeKey, kTempKeyNone);
+            if (fh.bias >= 0)
+                tn += std::snprintf(txt + tn, sizeof(txt) - tn, "bias=%.2f\n", fh.bias);
+            if (fh.die >= 0)
+                tn += std::snprintf(txt + tn, sizeof(txt) - tn, "die=%.1f\n", fh.die);
+            std::snprintf(txt + tn, sizeof(txt) - tn, "link=%s\n", kBridgeVersion);
             TextJob tj{txtPath, txt, "w"};
             sd::job(textJob, &tj);
             darks::masterMade(s.job.exposure, s.job.gain);  // a dark run's pair, or any dark session: its preset mark
@@ -1255,7 +1746,7 @@ void stack(StackJob job)
     sd::refreshFreeSpace();
     portENTER_CRITICAL(&lock);
     std::snprintf(curStack, sizeof(curStack), "%s", jpgRel);
-    std::snprintf(curFits, sizeof(curFits), "%s", fitsPath + 4);
+    std::snprintf(curFits, sizeof(curFits), "%s", fitsFinal + 4);
     curStacked = N;
     state      = SessionState::Done;
     curError   = nullptr;
@@ -1267,18 +1758,24 @@ void stackRun(void *)
     for (;;)
     {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        Stacker s{};  // holds the task's one copy of the job (920 B)
         portENTER_CRITICAL(&lock);
         const bool have = stackQueued;
-        StackJob j      = stackJob;
+        s.job           = stackJob;
         stackQueued     = false;
         portEXIT_CRITICAL(&lock);
         if (!have)
             continue;
-        // A re-stack takes its own card buffer (a session's stack brings the session's): from the RAW DMA reserve when no
-        // internal DMA block of its size is free, back once the stack has freed it (stack() returns on every path).
-        const bool lent = j.io == nullptr && mem::reserveIfShort(kMemStackDmaNeed, DmaReserve::Stack);
-        stack(j);
-        if (lent)
+        StackJob &j = s.job;
+        // A re-stack takes its own card buffer (a session's stack brings the session's): the RAW DMA reserve's block
+        // itself when no internal DMA block of its size is free, back once the stack is done (stack() returns on every path).
+        if (j.io == nullptr)
+        {
+            j.io        = static_cast<uint8_t *>(mem::reserveIfShort(kMemStackDmaNeed, DmaReserve::Stack));
+            j.ioReserve = j.io != nullptr;
+        }
+        stack(s);
+        if (j.ioReserve)
             mem::reserveBack(DmaReserve::Stack);
     }
 }
@@ -1300,7 +1797,7 @@ void guideLoop(const Job &job, void (*idle)())
     const char *error = nullptr;
     mem::log(fm ? "frame loop start" : "guide loop start");
     esp_camera_deinit();  // the live view setup; the camera task re-inits it after this returns
-    if (initRaw() != ESP_OK)
+    if (initRaw(kFull) != ESP_OK)
     {
         mem::log("guide loop RAW init failed");
         error = "lowmem";
@@ -1309,7 +1806,7 @@ void guideLoop(const Job &job, void (*idle)())
     if (!error)
         setupRaw(t, sessionGainReg(curGain), regs, sizeof(regs));
     BufSet bufs(mem::port());
-    auto *bin = error ? nullptr : bufs.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
+    auto *bin = error ? nullptr : bufs.get<uint16_t>(static_cast<size_t>(kFull.binW) * kFull.binH, MemKind::Psram);
     if (!error && !bin)
         error = "lowmem";
     if (!error && fm && !frame::open())
@@ -1372,7 +1869,7 @@ void guideLoop(const Job &job, void (*idle)())
         }
         const uint32_t endMs   = millis();
         const uint32_t startMs = lastReturn - frameMs;  // may be early: the freshness rules stay safe
-        const int ns           = binnedStars(fb->buf, kFbW, bin, stars);
+        const int ns           = binnedStars(fb->buf, kFull, bin, stars);
         if (fm)
         {
             portENTER_CRITICAL(&lock);  // the plate solver's stars (Centre on target), with when the frame began
@@ -1380,6 +1877,8 @@ void guideLoop(const Job &job, void (*idle)())
             lastStarCount = ns;
             lastStarMs    = endMs;
             lastStarStart = startMs;
+            lastStarW     = kFull.w * kFull.bin;
+            lastStarH     = kFull.h * kFull.bin;
             portEXIT_CRITICAL(&lock);
         }
         esp_camera_fb_return(fb);
@@ -1437,6 +1936,7 @@ bool working()
 
 bool begin()
 {
+    calibYield = [] { vTaskDelay(1); };  // core/Calib's long loops: one tick for the idle task (task watchdog)
     return files::begin() &&
            xTaskCreatePinnedToCoreWithCaps(stackRun, "stack", kStackStack, nullptr, tskIDLE_PRIORITY + 1, &stackTask, 0,
                                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
@@ -1448,6 +1948,19 @@ bool active()
     const bool a = queued || capturing;
     portEXIT_CRITICAL(&lock);
     return a;
+}
+
+bool stacking()
+{
+    portENTER_CRITICAL(&lock);
+    const bool st = stackQueued || state == SessionState::Stacking;
+    portEXIT_CRITICAL(&lock);
+    return st;
+}
+
+bool imagingRun()
+{
+    return imaging() || stacking() || darks::running();
 }
 
 bool busy()
@@ -1575,6 +2088,11 @@ void capture(const Job &taken, void (*idle)())
                       t.exposure, t.lines, t.hts, t.vts, t.frame, q.gain);
     const char *error = nullptr;
     int done          = 0;
+    // A dark run measures its bias first: the RAW setup at kCalibBiasExp, then the real exposure's setup and settle.
+    const SessionTiming tFirst = q.dark ? sessionTiming(kCalibBiasExp) : t;
+    double bias                = -1;
+    double dieSum              = 0;  // the frames' ESP32 die C (OAFEDIE), for the stack's mean
+    int dieN                   = 0;
     static char memStart[200], memRaw[200];  // camera task only (off its stack: esp_camera_init runs below)
     memRaw[0]          = '\0';
     bool headerWritten = false;  // session.txt exists
@@ -1583,38 +2101,64 @@ void capture(const Job &taken, void (*idle)())
     if (!metered && !sd::job(dirsJob, &dj))
         error = "card";
     esp_camera_deinit();  // the live view setup; the camera task re-inits it after this returns
+    // Session buffers after the frame buffers, so they never split the blocks those need. All of them are the set's;
+    // the card buffer and the frame list go on to the stack.
+    char regs[400] = "";
+    BufSet bufs(mem::port());
+    uint8_t *io     = nullptr;
+    uint8_t *shot   = nullptr;  // the frame being saved (the driver's buffer goes back before the save)
+    uint16_t *bin   = nullptr;
+    FrameInfo *info = nullptr;
+    char *text      = nullptr;
+    int64_t setupUs = 0;  // when the sensor setup was last written, esp_timer us (fb->timestamp's clock)
     if (!error)
     {
-        const esp_err_t e = initRaw();
+        // A failed RAW init or buffer set is tried once more: the camera and the set back to the heap, short-lived
+        // blocks waited for (mem::recover; no compaction exists), then the camera, its setup and the set again.
+        esp_err_t e = ESP_FAIL;
+        for (int attempt = 0; attempt < 2; ++attempt)
+        {
+            if (attempt)
+            {
+                blog::printf("session %s: %s %s: recovering\n", job.id[0] ? job.id : "(auto)",
+                             e == ESP_OK ? "buffers" : "RAW init", e == ESP_OK ? "lowmem" : esp_err_to_name(e));
+                deinitRaw();
+                bufs.release();
+                io = shot = nullptr;
+                bin       = nullptr;
+                info      = nullptr;
+                text      = nullptr;
+                mem::recover("session RAW");
+            }
+            e = initRaw(kB2);
+            if (e != ESP_OK)
+                continue;
+            setupBin2(tFirst, gainReg, regs, sizeof(regs));
+            setupUs = esp_timer_get_time();
+            io      = bufs.get<uint8_t>(kMemCardIo, MemKind::Dma);
+            bin     = bufs.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
+            shot    = bufs.get<uint8_t>(kMemSessionCopy, MemKind::Psram);
+            info    = bufs.get<FrameInfo>(q.count, MemKind::PsramZero);
+            text    = bufs.get<char>(kTextCap, MemKind::Psram);
+            if (bufs.ok())
+                break;
+        }
+        mem::log("session RAW and buffers", memRaw, sizeof(memRaw));
         if (e != ESP_OK)
         {
-            // The driver needs one PSRAM block for the frame (kMemRawFrame) and one internal DMA block (kMemRawDma).
-            blog::printf("session %s: RAW init %s (needs a %lu PSRAM block and a %lu internal DMA block)\n", job.id,
-                         esp_err_to_name(e), static_cast<unsigned long>(kMemRawFrame),
+            // The driver needs PSRAM for its two frames (kMemSessionRaw) and the internal DMA buffer (kMemRawDma).
+            blog::printf("session %s: RAW init %s after recovery (needs %lu PSRAM for two frames and a %lu internal DMA "
+                         "block)\n",
+                         job.id, esp_err_to_name(e), static_cast<unsigned long>(kMemSessionRaw),
                          static_cast<unsigned long>(kMemRawDma));
             mem::log("RAW init failed");
             error = "lowmem";
         }
-    }
-    char regs[400] = "";
-    if (!error)
-        setupRaw(t, gainReg, regs, sizeof(regs));
-    // Session buffers after the frame buffer, so they never split the 4.9 MB block it needs. All of them are the set's;
-    // the card buffer and the frame list go on to the stack.
-    BufSet bufs(mem::port());
-    uint8_t *io     = nullptr;
-    uint16_t *bin   = nullptr;
-    FrameInfo *info = nullptr;
-    char *text      = nullptr;
-    if (!error)
-    {
-        io   = bufs.get<uint8_t>(kMemCardIo, MemKind::Dma);
-        bin  = bufs.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
-        info = bufs.get<FrameInfo>(q.count, MemKind::PsramZero);
-        text = bufs.get<char>(kTextCap, MemKind::Psram);
-        mem::log("session RAW and buffers", memRaw, sizeof(memRaw));
-        if (!bufs.ok())
+        else if (!bufs.ok())
+        {
+            blog::printf("session %s: buffers failed after recovery: lowmem\n", job.id);
             error = "lowmem";
+        }
     }
     // The optics at the start (the phone may switch the eyepiece during a session): FITS cards and session.txt.
     static FitsOptics fo;      // camera task only
@@ -1624,15 +2168,24 @@ void capture(const Job &taken, void (*idle)())
         optics::get(o);
         opticsFits(o, fo);
         opticsText(o, optLine, sizeof(optLine));
+        fo.pixelUm *= kB2.bin;  // a stored pixel is 2x2 sensor pixels (core/Optics stays per sensor pixel)
+        fo.scale *= kB2.bin;
     }
-    // Two frames out first: the one left in the buffer from before the setup, and one that may straddle it; then more
-    // until cfg::kSessionSettleMs after the setup (the level above black falls after the setup).
-    uint32_t frameMs = static_cast<uint32_t>(t.frame * 1000);
-    // The next frame's exposure began after the last buffer return minus a frame period (one buffer, grabbed when
-    // empty): an early estimate, which keeps the guider's settle rule safe.
-    uint32_t lastReturn = millis();
+    // Frames are timed by their own timestamp: fb->timestamp is the VSYNC that began the frame's readout (the esp_timer
+    // clock, which millis() reads too), so its exposure began one frame period earlier. With two buffers a frame may
+    // wait in the queue: when it came says nothing about when it was exposed.
+    uint32_t frameMs = static_cast<uint32_t>(tFirst.frame * 1000);
+    const auto startUs = [&](const camera_fb_t *fb) {
+        return static_cast<int64_t>(fb->timestamp.tv_sec) * 1000000 + fb->timestamp.tv_usec -
+               static_cast<int64_t>(frameMs) * 1000;
+    };
+    int64_t settleEndUs = setupUs + static_cast<int64_t>(cfg::kSessionSettleMs) * 1000;
+    camera_fb_t *held   = nullptr;  // the first frame that counted after a settle: the Auto probe or frame 1
+    // The settle: a frame counts once two frames that began after the setup have gone (the sensor takes exposure and
+    // timing writes at a frame boundary, a frame or two late), its exposure began after the last setup and no sooner
+    // than cfg::kSessionSettleMs after the first one (the level above black falls after the setup). It is kept.
     auto settle = [&]() {
-        for (int i = 0; !error && (i < 2 || millis() - started < cfg::kSessionSettleMs) && !stopRequested(); ++i)
+        for (int i = 0, gone = 0; !error && !stopRequested(); ++i)
         {
             camera_fb_t *fb = nextFrame(millis() + 3 * frameMs + 10000, idle, true);
             if (!fb)
@@ -1640,29 +2193,72 @@ void capture(const Job &taken, void (*idle)())
                 error = stopRequested() ? nullptr : "frame";
                 break;
             }
-            if (i < 3)  // no write in between: the frame period
-                blog::printf("session %s: settle frame %d at %lu ms\n", metered && !job.id[0] ? "(auto)" : job.id,
-                             i + 1, static_cast<unsigned long>(millis() - started));
+            const int64_t began = startUs(fb);
+            if (gone >= 2 && began >= setupUs && began >= settleEndUs)
+            {
+                held = fb;
+                break;
+            }
+            if (i < 3)
+                blog::printf("session %s: settle frame %d began %ld ms after the setup\n",
+                             metered && !job.id[0] ? "(auto)" : job.id, i + 1,
+                             static_cast<long>((began - setupUs) / 1000));
+            if (began + static_cast<int64_t>(frameMs) * 1000 >= setupUs)
+                ++gone;  // its readout began after the setup
             esp_camera_fb_return(fb);
-            lastReturn = millis();
         }
     };
+    if (q.dark && !error)
+    {
+        // Bias frames (not saved): two frames that began after the setup dropped, then kCalibBiasFrames frames; each
+        // one's median over the valid pixels, the run's bias their median (core/Calib). Then the real exposure.
+        int med[kCalibBiasFrames];
+        int got = 0;
+        for (int gone = 0; !error && !stopRequested() && got < kCalibBiasFrames;)
+        {
+            camera_fb_t *fb = nextFrame(millis() + 3 * frameMs + 10000, idle, true);
+            if (!fb)
+            {
+                error = stopRequested() ? nullptr : "frame";
+                break;
+            }
+            const int64_t began = startUs(fb);
+            if (gone >= 2 && began >= setupUs)
+                med[got++] = calibFrameMedian(fb->buf, kFbW);
+            else if (began + static_cast<int64_t>(frameMs) * 1000 >= setupUs)
+                ++gone;
+            esp_camera_fb_return(fb);
+        }
+        if (got == kCalibBiasFrames)
+        {
+            bias = calibBias(med, got);
+            blog::printf("session %s: bias %.2f ADU from %d frames at %.3f s\n", job.id, bias, got, tFirst.exposure);
+        }
+        else
+            blog::printf("session %s: bias: %s after %d of %d frames\n", job.id, error ? error : "stopped", got,
+                         kCalibBiasFrames);
+        frameMs = static_cast<uint32_t>(t.frame * 1000);
+        setupBin2(t, gainReg, regs, sizeof(regs));
+        setupUs     = esp_timer_get_time();
+        settleEndUs = setupUs + static_cast<int64_t>(cfg::kSessionSettleMs) * 1000;  // the settle as for a light run
+    }
     int probeMedian = -1;
     if (metered && !error)
     {
         // The probe: the first frame after the settle, measured and handed straight back. It never reaches the stars,
         // the guider (guide::onFrame), the stack's reference or the card.
         settle();
-        camera_fb_t *fb = error || stopRequested() ? nullptr : nextFrame(millis() + 3 * frameMs + 10000, idle, true);
+        camera_fb_t *fb = held;
+        held            = nullptr;
         if (fb)
         {
-            probeMedian = frameStats(fb->buf).median;
+            probeMedian = frameStats(fb->buf, kB2).median;
             esp_camera_fb_return(fb);
-            lastReturn = millis();
             sessionAutoLock(q, kAutoProbeExp, probeMedian);
             t       = sessionTiming(q.exp);
             frameMs = static_cast<uint32_t>(t.frame * 1000);
-            setupRaw(t, gainReg, regs, sizeof(regs));
+            setupBin2(t, gainReg, regs, sizeof(regs));
+            setupUs = esp_timer_get_time();
             char locked[16] = "?";
             sessionExpText(q.exp, locked, sizeof(locked));
             blog::printf("session (auto): probe %.4f s median %d ADU -> %s s locked\n", kAutoProbeExp, probeMedian,
@@ -1702,38 +2298,119 @@ void capture(const Job &taken, void (*idle)())
         kv.probeMedian = probeMedian;
         if (!sessionLogHead(kv, text, kTextCap))
             text[0] = '\0';
+        if (bias >= 0)
+            std::snprintf(text + std::strlen(text), kTextCap - std::strlen(text), "bias=%.2f\n", bias);
         const size_t head = std::strlen(text);
         char exp[16];
         sessionExpText(q.exp, exp, sizeof(exp));
-        std::snprintf(text + head, kTextCap - head,
+        const int hn = std::snprintf(text + head, kTextCap - head,
                       "OAFE imaging session %s\n"
-                      "OAFE Link %s, OV5640 RAW8 %s (SNR RAW: no lens, colour or defect correction)\n"
+                      "OAFE Link %s, OV5640 RAW8 %s, ISP RAW set B (defect pixel correction only; no lens, colour or "
+                      "gamma), hardware 2x2 binned, files 1280x948; rows 0-11, columns 0-63 and 1244+ left out of every "
+                      "statistic\n"
                       "target: %s\nstart time (UTC; the phone's, else the Link's clock): %s\n"
                       "exposure: %s s %s, %.6f s set (%d lines x HTS %d at 10 MHz), frame period %.4f s\n"
                       "frames: %d, gain: x%d (0x350A/B = 0x%03X), black level calibration off (raw black about 67 ADU)\n"
-                      "frame: sensor window 2560x1920 at (32,16), files 2556x1920 (last 3 columns invalid); the bus "
-                      "carries 8 of the sensor's 10 bits; full 2592x1944 does not fit the driver's 2560x1920 buffer\n"
+                      "frame: sensor window 2560x1920 at (32,16), 2x2 binned to 1280x960 of which 1280x948 arrive (the "
+                      "ISP keeps 12 border rows); the bus carries 8 of the sensor's 10 bits; sessions keep no "
+                      "full-resolution frame (2592x1944 not reached); FITS pixel size and scale are 2x the optics "
+                      "line's per sensor pixel\n"
                       "registers: %s\n"
                       "%s%s%s"
                       "per frame: t = ms after start; mean/median/sd/min/max/zero/sat (>=250)/hot (>= median + 20) in ADU over the "
-                      "frame (mean = the frame's level: scene light plus black and sensor glow); stars on the binned frame; dx/dy = shift to frame 1\n",
+                      "frame (mean = the frame's level: scene light plus black and sensor glow); stars on the 640x474 star image; dx/dy = shift to frame 1 in file pixels; k = dark scale to "
+                      "the master, sigma = frame noise (ADU), die = ESP32 C, calib frame = calibration ms\n",
                       job.id, kBridgeVersion, kBayer, q.target[0] ? q.target : "(none)",
                       q.time[0] ? q.time : "(none: NODATE, folder numbered)", exp,
                       metered ? "locked by the Auto probe" : "requested", t.exposure, t.lines, t.hts, t.frame, q.count,
                       q.gain, gainReg, regs, optLine, memStart, memRaw);
+        if (hn < 0 || static_cast<size_t>(hn) >= kTextCap - head)
+            blog::printf("session %s: session.txt head cut at %u bytes\n", job.id, static_cast<unsigned>(kTextCap));
         TextJob tj{logPath, text, "w"};
         headerWritten = sd::job(textJob, &tj);
         if (!headerWritten)
             error = "card";
     }
+    // Live calibration (design §5.1-§5.4): the master prep now, inside the settle (the frames meanwhile are judged by their
+    // timestamps, so frame 1 always comes after it), then per frame core/Calib calibFrame. Its own set: no memory for it
+    // leaves the frames uncalibrated, the session goes on.
+    static char hdr[kFitsBlock];
+    BufSet cbufs(mem::port());
+    CalibRun run{kW, kH, nullptr, nullptr, nullptr, static_cast<float>(kAutoBlackAdu), nullptr, nullptr, nullptr, nullptr};
+    bool calibOn = false, master = false;
+    uint32_t *hot = nullptr;
+    size_t nHot   = 0;
+    if (!error && headerWritten)  // an Auto run stopped while metering has no folder: nothing to calibrate or log
+    {
+        const uint32_t p0 = millis();
+        const size_t cap  = calibSampleCap(kW, kH);
+        auto *freeBits    = cbufs.get<uint8_t>(static_cast<size_t>(kW) * kH / 8, MemKind::Psram);
+        run.y             = cbufs.get<int16_t>(cap, MemKind::Psram);
+        run.work          = cbufs.get<int64_t>(calibWorkWords(kW), MemKind::Psram);
+        run.starWork      = q.dark ? nullptr : cbufs.get<float>(calibStarWork(kW, kH), MemKind::Psram);
+        run.r1            = q.count > 1 ? cbufs.get<int16_t>(cap, MemKind::Psram) : nullptr;  // dropped after frame 2
+        run.free          = freeBits;
+        calibOn           = cbufs.ok();
+        char darkFile[40] = "", darkPath[96] = "";
+        static char line[200];  // camera task only (off its stack)
+        line[0] = '\0';
+        if (calibOn && !q.dark && darkName(t.exposure, q.gain, darkFile, sizeof(darkFile)))
+        {
+            std::snprintf(darkPath, sizeof(darkPath), "/sd/OAFE/DARKS/%s", darkFile);
+            long size = 0;
+            ReadJob rj{darkPath, 0, 0, nullptr, io, hdr};
+            char bias[24];
+            master = fileSize(darkPath, size) && size >= static_cast<long>(kFitsBlock + static_cast<size_t>(kW) * kH * 4) &&
+                     sd::job(readJob, &rj) && darkMatches(hdr, sizeof(hdr), t.exposure, q.gain, kW, kH);
+            if (master && fitsCard(hdr, sizeof(hdr), "OAFEBIAS", bias, sizeof(bias)))
+                run.bias = static_cast<float>(std::atof(bias));  // none: an old master, which never matches anyway
+        }
+        if (master)
+        {
+            size_t nx       = 0;
+            const char *why = prepMaster(cbufs, darkPath, io, freeBits, run, hot, nHot, nx, idle, stopRequested);
+            if (!why)
+                std::snprintf(line, sizeof(line),
+                              "calib: master OAFE/DARKS/%s, bias %.2f, %u samples, %u hot list pixels, prep %lu ms\n",
+                              darkFile, run.bias, static_cast<unsigned>(nx), static_cast<unsigned>(nHot),
+                              static_cast<unsigned long>(millis() - p0));
+            else
+            {
+                master = false;
+                if (std::strcmp(why, "stopped") == 0)
+                    std::snprintf(line, sizeof(line), "calib: stopped\n");
+                else
+                    std::snprintf(line, sizeof(line), "calib: %s OAFE/DARKS/%s, frames not calibrated\n", why,
+                                  darkFile);
+            }
+        }
+        if (!calibOn)
+        {
+            cbufs.release();
+            std::snprintf(line, sizeof(line), "calib: no memory, frames not calibrated\n");
+        }
+        else if (!master)
+        {
+            calibFreeMask(kW, kH, nullptr, 0, freeBits);  // the valid pixels
+            if (!line[0])
+                std::snprintf(line, sizeof(line), "calib: %s%s%s, samples over the valid pixels\n",
+                              q.dark ? "dark run, no calibration" : "no master dark",
+                              darkFile[0] ? " OAFE/DARKS/" : "", darkFile);
+        }
+        blog::printf("session %s: %s", job.id, line);
+        appendText(logPath, line);
+    }
     // Auto: the settle is long past, so this drops only the two frames around the new exposure.
-    // ponytail: two frames, as after any setup (up to 100 s at 50 s); not benched whether the level also needs a fresh
+    // ponytail: two frames, as after any setup (up to 40 s at 20 s); not benched whether the level also needs a fresh
     // settle after an exposure change (then settle again here, or meter at the session's first rung).
     settle();
     static Star ref[kMaxStars];
-    static Star stars[kMaxStars];
+    static Star stars[2 * kMaxStars];  // calibFrame's search: the master check may drop some, kMaxStars kept
     int nRef = 0;
-    static char hdr[kFitsBlock];
+    int64_t notBeforeUs = 0;  // after a polar nudge: a frame whose exposure began earlier saw the move
+    int64_t prevUs      = 0;  // the last kept frame's exposure start, and how late it reached this task (lost slots)
+    int32_t prevLate = 0, prevWait = 0;
+    uint32_t prevGot = 0;  // millis() when this task took it
     for (int k = 1; !error && k <= q.count && !stopRequested(); ++k)
     {
         setState(SessionState::Exposing);
@@ -1741,32 +2418,78 @@ void capture(const Job &taken, void (*idle)())
         char nudgeLine[200];
         if (guide::nudgeHold(idle, stopRequested, frameMs, nudgeLine, sizeof(nudgeLine)))
         {
-            if (camera_fb_t *old = nextFrame(millis() + 3 * frameMs + 10000, idle, true))  // exposed during the move
-                esp_camera_fb_return(old);
-            lastReturn = millis();
+            notBeforeUs = esp_timer_get_time() - static_cast<int64_t>(frameMs) * 1000;  // nudgeHold waits a period after
             if (nudgeLine[0])  // empty when a session stop ended the wait before the nudge did
                 appendText(logPath, nudgeLine);
             if (stopRequested())
                 break;  // the motors may still move: frame k would show it
         }
-        camera_fb_t *fb = nextFrame(millis() + 3 * frameMs + 10000, idle, true);
+        const uint32_t askMs = millis();
+        camera_fb_t *fb = held ? held : nextFrame(millis() + 3 * frameMs + 10000, idle, true);
+        held            = nullptr;
+        int nudged      = 0;
+        while (fb && startUs(fb) < notBeforeUs)  // exposed during the nudge (two may be queued)
+        {
+            ++nudged;
+            esp_camera_fb_return(fb);
+            fb = nextFrame(millis() + 3 * frameMs + 10000, idle, true);
+        }
         if (!fb)
         {
             if (!stopRequested())
                 error = "frame";
             break;
         }
-        const uint32_t endMs = millis();
-        const uint32_t tMs   = endMs - started;
-        const int ns         = binnedStars(fb->buf, kFbW, bin, stars);
+        const uint32_t startMs = static_cast<uint32_t>(startUs(fb) / 1000);  // millis() of its exposure's start
+        const uint32_t endMs   = startMs + frameMs;                          // and its end
+        const uint32_t tMs     = startMs + frameMs - started;                // its readout's start (the old "came")
+        // A slot no frame came from (the driver drops a short frame or one with no free buffer, silently): said with
+        // when this frame and the one before reached this task after their readout began, and how long it waited.
+        const int32_t late = static_cast<int32_t>(millis() - endMs), wait = static_cast<int32_t>(millis() - askMs);
+        if (const int lost = k > 1 ? sessionLostSlots(prevUs, startUs(fb), frameMs, askMs - prevGot) : 0)
+        {
+            char lostLine[200];
+            std::snprintf(lostLine, sizeof(lostLine),
+                          "frame %d: %d exposure slot(s) lost before it (%d dropped after a polar nudge); frame %d came "
+                          "%ld ms after its readout began (waited %ld ms), frame %d %ld ms (waited %ld ms)\n",
+                          k, lost, nudged, k - 1, static_cast<long>(prevLate), static_cast<long>(prevWait), k,
+                          static_cast<long>(late), static_cast<long>(wait));
+            blog::printf("session %s: %s", job.id, lostLine);
+            appendText(logPath, lostLine);
+        }
+        prevUs   = startUs(fb);
+        prevLate = late;
+        prevWait = wait;
+        prevGot  = millis();
+        // The driver's buffer back before the work and the save, from a copy: a slow card save (4.3 s seen) never holds
+        // one of the two buffers past the next frame's start (bench 2026-12-09: a lost frame without it).
+        std::memcpy(shot, fb->buf, kMemSessionCopy);
+        esp_camera_fb_return(fb);
+        fb = nullptr;
+        // Light frames: the stars of the calibrated star image (master check included); a dark run's as before.
+        const uint32_t c0 = millis();
+        CalibFrame cf{0, false, 0, 0};
+        if (calibOn)
+            cf = calibFrame(run, shot, k, bin, stars, 2 * kMaxStars, kStarWin);
+        const int ns = calibOn && !q.dark ? (cf.stars < kMaxStars ? cf.stars : kMaxStars) : binnedStars(shot, kB2, bin, stars);
+        const uint32_t calibMs = millis() - c0;
+        if (k == 2)
+        {
+            cbufs.drop(run.r1);  // frame 1's residual: the temporal sigma is measured
+            run.r1 = nullptr;
+        }
         portENTER_CRITICAL(&lock);
         std::memcpy(lastStar, stars, sizeof(Star) * ns);
         lastStarCount = ns;
         lastStarMs    = millis();
         lastStarStart = 0;  // a session's frame: never a Centre's fresh frame
+        lastStarW     = kB2.w * kB2.bin;
+        lastStarH     = kB2.h * kB2.bin;
         portEXIT_CRITICAL(&lock);
         FrameInfo &fi        = info[k - 1];
-        GuideFrame gf{false, 0, 0, 0, ns, lastReturn - frameMs, endMs};
+        fi.k                 = cf.k;
+        fi.sigma             = cf.sigma;
+        GuideFrame gf{false, 0, 0, 0, ns, startMs, endMs};
         if (k == 1)
         {
             std::memcpy(ref, stars, sizeof(Star) * ns);
@@ -1782,34 +2505,46 @@ void capture(const Job &taken, void (*idle)())
             int m            = 0;
             const bool found = stackOffset(ref, nRef, stars, ns, 1.5f, fx, fy, m);
             alignFrom(found, fx, fy, m, nRef, ns, fi);
-            gf = GuideFrame{found, fx * kStackBin, fy * kStackBin, m, ns, lastReturn - frameMs, endMs};
+            gf = GuideFrame{found, fx * kStackBin, fy * kStackBin, m, ns, startMs, endMs};  // sensor px, as GDE2
         }
         guide::onFrame(gf, GuideSource::Session);  // before the save: a correction runs while the card writes
-        const Stats st = frameStats(fb->buf);
+        const Stats st = frameStats(shot, kB2);
         portENTER_CRITICAL(&lock);
-        curSat = 100.0f * static_cast<float>(st.sat) / (static_cast<float>(kW) * kH);  // the page warns over 1 %
+        curSat = 100.0f * static_cast<float>(st.sat) / st.n;  // the page warns over 1 %
         portEXIT_CRITICAL(&lock);
         setState(SessionState::Saving);
         char date[24];
         const bool hasDate = q.time[0] && sessionTimeAfter(q.time, tMs / 1000, date, sizeof(date));
         FitsHeader fh{16, kW, kH, t.exposure, q.gain, hasDate ? date : nullptr, q.target, kBayer,
-                      q.dark ? "DARK" : "LIGHT", 0, nullptr, software(), nullptr, q.dark ? nullptr : &fo};
+                      q.dark ? "DARK" : "LIGHT", 0, nullptr, software(), nullptr, q.dark ? nullptr : &fo, t.vts,
+                      kModeKey, kTempKeyNone};
+        fh.binning      = kB2.bin;
+        fh.die          = dieNow.load();  // at readout (the loop's last temperatureRead())
+        fh.k            = master ? cf.k : -1;
+        if (fh.die >= 0)
+        {
+            dieSum += fh.die;
+            ++dieN;
+        }
         const size_t hn = fitsHeader(fh, hdr, sizeof(hdr));
-        char path[kRunPathMax], line[200];
-        framePath(job.dir, job.id, "", k, path, sizeof(path));
-        std::snprintf(line, sizeof(line),
-                      "%04d t=%lu mean=%.2f median=%d sd=%.2f min=%d max=%d zero=%lu sat=%lu hot=%lu stars=%d dx=%d dy=%d%s\n",
-                      k, static_cast<unsigned long>(tMs), st.mean, st.median, st.sd, st.min, st.max,
-                      static_cast<unsigned long>(st.zero), static_cast<unsigned long>(st.sat),
-                      static_cast<unsigned long>(st.hot), ns, fi.dx, fi.dy,
-                      k == 1 ? " (reference)" : fi.aligned ? "" : " (not aligned: zero offset)");
-        FrameJob fj{path, hdr, hn, fb->buf, io, line, logPath};
+        char path[kRunPathMax], ct[kSessionCalibTextMax] = "";
+        static char line[320];  // camera task only (off its 8 KB stack, beside calibFrame's)
+        framePath(job.dir, job.id, k, path, sizeof(path));
+        if (calibOn && !sessionCalibText(master, cf.k, cf.fallback, cf.sigma, fh.die, ct, sizeof(ct)))
+            ct[0] = '\0';
+        const int ln = std::snprintf(
+            line, sizeof(line),
+            "%04d t=%lu mean=%.2f median=%d sd=%.2f min=%d max=%d zero=%lu sat=%lu hot=%lu stars=%d dx=%d dy=%d%s%s\n",
+            k, static_cast<unsigned long>(tMs), st.mean, st.median, st.sd, st.min, st.max,
+            static_cast<unsigned long>(st.zero), static_cast<unsigned long>(st.sat), static_cast<unsigned long>(st.hot),
+            ns, fi.dx, fi.dy, ct, k == 1 ? " (reference)" : fi.aligned ? "" : " (not aligned: zero offset)");
+        if (calibOn && ln > 0 && static_cast<size_t>(ln) < sizeof(line))  // B7 reads the camera task's time per frame
+            std::snprintf(line + ln, sizeof(line) - ln, "calib frame %d: %lu ms\n", k, static_cast<unsigned long>(calibMs));
+        FrameJob fj{path, hdr, hn, shot, io, line, logPath};
         const uint32_t w0 = millis();
         const bool ok     = hn > 0 && sd::job(frameJob, &fj);
         if (idle)
             idle();  // live view requests that came during the write
-        esp_camera_fb_return(fb);
-        lastReturn = millis();
         blog::printf("session %s: frame %d %s in %lu ms: %s", job.id, k, ok ? "saved" : "FAILED",
                       static_cast<unsigned long>(millis() - w0), line);
         if (!ok)
@@ -1822,6 +2557,8 @@ void capture(const Job &taken, void (*idle)())
         curDone = done;
         portEXIT_CRITICAL(&lock);
     }
+    if (held)
+        esp_camera_fb_return(held);  // a stop right after the settle
     deinitRaw();
     guide::sessionEnded();
     portENTER_CRITICAL(&lock);
@@ -1840,10 +2577,13 @@ void capture(const Job &taken, void (*idle)())
     }
     if (headerWritten)
     {
-        char endIso[24] = "", line[160];
+        char endIso[24] = "", line[192], ts[32] = "temporal_sigma=none\n";
         nights::isoOf(startUtc ? startUtc + (millis() - started) / 1000 : 0, endIso, sizeof(endIso));
-        std::snprintf(line, sizeof(line), "frames_saved=%d\n%s%s%send_reason=%s\n", done, endIso[0] ? "end_utc=" : "",
-                      endIso, endIso[0] ? "\n" : "", sessionEndReason(error, stopped ? (why ? why : "cancel") : nullptr));
+        if (run.temporalSigma > 0)
+            std::snprintf(ts, sizeof(ts), "temporal_sigma=%.3f\n", run.temporalSigma);
+        std::snprintf(line, sizeof(line), "frames_saved=%d\n%s%s%s%send_reason=%s\n", done, endIso[0] ? "end_utc=" : "",
+                      endIso, endIso[0] ? "\n" : "", ts,
+                      sessionEndReason(error, stopped ? (why ? why : "cancel") : nullptr));
         appendText(logPath, line);
     }
     if (error && done == 0)
@@ -1859,19 +2599,27 @@ void capture(const Job &taken, void (*idle)())
     // and the run would count the pair as made.
     const bool stackIt = done >= 1 && wantStack && !(q.dark && (error || stopped)) &&
                          !(error && std::strcmp(error, "card") == 0 && done == 0);
-    StackJob sj{};
-    // The card buffer and the frame list move on to the stack (no free and malloc in between). Bench check: the DMA
-    // largest in `heap live view back after the session` and `heap stack end` (the live view's re-init lands beside
-    // the held card buffer); if it splits the RAW block, free io here before the live view comes back instead.
+    // Filled in place (off the camera task's stack, which it would cost 920 B): nothing reads stackJob while a session
+    // runs (the stack task copies it only once queued; a re-stack is refused while busy).
+    StackJob &sj = stackJob;
+    sj           = StackJob{};
+    // The card buffer and the frame list move on to the stack (no free and malloc in between); the live view comes back
+    // only once the stack has freed them (hw/Cam runSession).
     if (stackIt)
     {
         sj.io   = bufs.take(io);
         sj.info = bufs.take(info);
+        sj.hot  = cbufs.take(hot);  // nullptr with no master
+        sj.nHot = sj.hot ? nHot : 0;
     }
     bufs.release();  // the rest before the stack starts
+    cbufs.release();
     {
         char line[200];
-        mem::log("session end (RAW released)", line, sizeof(line));
+        char where[72];  // the camera task's high-water mark for B7
+        std::snprintf(where, sizeof(where), "session end (RAW released, camera task left %u B)",
+                      static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+        mem::log(where, line, sizeof(line));
         if (headerWritten)
             appendText(logPath, line);
     }
@@ -1883,7 +2631,16 @@ void capture(const Job &taken, void (*idle)())
         sj.frames   = done;
         sj.exposure = t.exposure;
         sj.gain     = q.gain;
+        sj.vts      = t.vts;
         sj.optics   = fo;
+        sj.bias     = bias;
+        sj.die      = dieN ? dieSum / dieN : -1;
+        sj.temporalSigma = run.temporalSigma;
+        if (!q.dark)
+        {
+            std::memcpy(sj.ref, ref, sizeof(Star) * nRef);
+            sj.nRef = nRef;
+        }
         queueStack(sj);  // clears `capturing` in its own section
         return;
     }
@@ -1902,7 +2659,7 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
     *satPct               = 0;
     mem::log("solve exposure start");
     esp_camera_deinit();  // the live view setup; the camera task re-inits it after this returns
-    const esp_err_t e = initRaw();
+    const esp_err_t e = initRaw(kFull);
     if (e != ESP_OK)
     {
         blog::printf("solve: RAW init %s\n", esp_err_to_name(e));
@@ -1914,7 +2671,7 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
     char regs[400];
     setupRaw(t, sessionGainReg(gain), regs, sizeof(regs));
     BufSet bufs(mem::port());
-    auto *bin = bufs.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
+    auto *bin = bufs.get<uint16_t>(static_cast<size_t>(kFull.binW) * kFull.binH, MemKind::Psram);
     int n     = -1;
     if (!bin)
         *error = "lowmem";
@@ -1941,10 +2698,11 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
         if (i == 2)
         {
             Star s[kMaxStars];
-            const int ns = binnedStars(fb->buf, kFbW, bin, s);
+            const int ns = binnedStars(fb->buf, kFull, bin, s);
             n            = ns < max ? ns : max;
             std::memcpy(out, s, sizeof(Star) * n);
-            *satPct = 100.0 * static_cast<double>(frameStats(fb->buf).sat) / (static_cast<double>(kW) * kH);
+            const Stats st = frameStats(fb->buf, kFull);
+            *satPct        = 100.0 * static_cast<double>(st.sat) / st.n;
         }
         esp_camera_fb_return(fb);
     }
@@ -1982,12 +2740,14 @@ int frameStars(uint32_t startedAfterMs, Star *out, int max)
     return n;
 }
 
-int lastStars(Star *out, int max, uint32_t &ageMs)
+int lastStars(Star *out, int max, uint32_t &ageMs, int &sensorW, int &sensorH)
 {
     portENTER_CRITICAL(&lock);
     const int n = lastStarCount < max ? lastStarCount : max;
     std::memcpy(out, lastStar, sizeof(Star) * n);
-    ageMs = lastStarMs ? millis() - lastStarMs : 0xFFFFFFFFu;
+    ageMs   = lastStarMs ? millis() - lastStarMs : 0xFFFFFFFFu;
+    sensorW = lastStarW;
+    sensorH = lastStarH;
     portEXIT_CRITICAL(&lock);
     return n;
 }
@@ -2058,8 +2818,9 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
     // A loose PSRAM total (the live view's buffers come back first; none while a catalog build runs, which steps aside and
     // gives its PSRAM back: mem::refusal); the RAW init and the session's buffers are the exact check (internal RAM too)
     // and end the session with "lowmem".
-    if (mem::refusal("session", memNeedRaw(kMemSessionPsram + static_cast<uint32_t>(q.count * sizeof(FrameInfo)))) ||
-        mem::refusal("session stack", memNeedStack(false)))
+    if (mem::refusal("session", memNeedRaw(kMemSessionPsram + static_cast<uint32_t>(q.count * sizeof(FrameInfo)),
+                                           kMemSessionRaw)) ||
+        mem::refusal("session stack", memNeedStack(false, q.count)))
         return StartResult::LowMem;
     Job j{};
     j.req = q;
@@ -2260,6 +3021,8 @@ esp_err_t postStack(httpd_req_t *req)
 }
 
 bool fileBusy() { return files::busy(); }
+
+void noteDie(float c) { dieNow.store(c); }
 
 bool writingTo(char *dir, size_t cap, bool &exposing, bool &stacking, char *dark, size_t darkCap)
 {

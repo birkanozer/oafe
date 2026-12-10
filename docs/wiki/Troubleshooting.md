@@ -63,7 +63,7 @@ softer stop. Settings > Motors > Mode (Stealth or Spread) and Hold change some o
 
 | Problem | Fix |
 | --- | --- |
-| No live view | One viewer at a time: close the page on another phone. It pauses during a session and while the guider takes its own exposures. **Retry** restarts it. |
+| No live view | One viewer at a time: close the page on another phone. It pauses during a session (until its stack is done) and while the guider takes its own exposures. **Retry** restarts it. |
 | Stars do not show | Auto exposure and auto gain off, about 1 s exposure, gain up. Check focus. |
 | Session "Overexposed" | Shorter exposure or less gain. |
 | "not enough memory on the Link" | A session, stack, plate solve or guide loop found too little free memory and did not start, or ran out part way (the RAW frame setup, the stack buffers, the star catalog load); frames already on the card stay and can be re-stacked later. Wait for a download or update to finish and try again; if it keeps coming, restart the Link and send the USB console's `log` (its `heap ...` lines) with an issue. |

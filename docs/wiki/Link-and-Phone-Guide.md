@@ -261,7 +261,7 @@ with its own focal length: see [Camera and Imaging](Camera-and-Imaging#telescope
 
 | Field | What it is |
 | --- | --- |
-| **Frame presets** | The exposure x gain pairs used everywhere: the session card's Frame preset list and Create dark frames. **Exposure x gain (s x gain)**, **Frames per master dark**, the summary ("15 presets, 14 with a master dark; no dark yet: 50x4") and **Create dark frames** (lens cap on), with its progress and Cancel. |
+| **Frame presets** | The exposure x gain pairs used everywhere: the session card's Frame preset list and Create dark frames. **Exposure x gain (s x gain)**, **Frames per master dark** (default 30; take them the same night as the lights, at the same temperature), the summary ("4 presets, 3 with a master dark; no dark yet: 20x4") and **Create dark frames** (lens cap on), with its progress and Cancel. |
 | Guiding: Eyepiece, Finder | Each camera position's guide calibration with its own **Calibrate**, enabled only while the camera sits there. |
 | Guide settings | **Guide automatically**, **Centre after every GoTo**, guide exposure and gain, RA and DEC aggressiveness, min move, max pulse, DEC corrections, **Settle after a move**, **Use as DEC backlash**. |
 

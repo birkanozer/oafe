@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "core/Fits.hpp"
 #include "core/Nights.hpp"
 
 namespace bridge::sdcheck
@@ -145,7 +146,9 @@ void scanNight(Fs &fs, const std::string &root, const std::string &rel, Report &
             if (enough(r))
                 return;
             nights::Leaf l;
-            const std::string base = endsWith(e.name, ".jpg") ? e.name.substr(0, e.name.size() - 4) : "";
+            const std::string base = endsWith(e.name, ".jpg")        ? e.name.substr(0, e.name.size() - 4)
+                                     : endsWith(e.name, ".jpg.part") ? e.name.substr(0, e.name.size() - 9)  // a cut stack's
+                                                                     : "";
             const bool ours = stacked ? !e.dir && !base.empty() && nights::parseLeaf(base.c_str(), l)
                                       : e.dir && nights::parseLeaf(e.name.c_str(), l);
             if (!ours)
@@ -201,6 +204,42 @@ void scan(Fs &fs, const std::string &root, Report &r)
     }
 }
 
+// A master dark's .part that is a whole master (see SdCheck.hpp) and whose master is gone is put back before the temp
+// files go. The writer (hw/Session stack) makes one header block, the float pixels row by row, zero padding.
+void restoreMasters(Fs &fs, const std::string &root, Report &r)
+{
+    const std::string dir = root + "/OAFE/DARKS";
+    std::vector<Entry> list;
+    if (fs.kind(dir) != Kind::Dir || !fs.list(dir, list))
+        return;  // removeTemps counts an unreadable folder
+    static const char kTail[] = ".fits.part";
+    for (const Entry &e : list)
+    {
+        if (e.dir || !endsWith(e.name, kTail))
+            continue;
+        const std::string name = e.name.substr(0, e.name.size() - 5), master = dir + "/" + name;
+        if (fs.kind(master) != Kind::None)
+            continue;  // the old master is still there: the part is a cut one
+        static char hdr[kFitsBlock];  // the SD task only (off its 10 KB stack)
+        char v[32];
+        const long size = fs.head(dir + "/" + e.name, hdr, sizeof(hdr));
+        auto num        = [&](const char *key) { return fitsCard(hdr, sizeof(hdr), key, v, sizeof(v)) ? std::atof(v) : 0.0; };
+        const double w = num("NAXIS1"), h = num("NAXIS2");
+        if (size < static_cast<long>(kFitsBlock) || num("BITPIX") != -32 || w < 1 || h < 1 || w > 4096 || h > 4096)
+            continue;
+        const long data = static_cast<long>(w) * static_cast<long>(h) * 4;
+        if (size != static_cast<long>(kFitsBlock) + (data + static_cast<long>(kFitsBlock) - 1) / static_cast<long>(kFitsBlock) * static_cast<long>(kFitsBlock))
+            continue;
+        if (fs.rename(dir + "/" + e.name, master))
+        {
+            r.restored = true;
+            note(r, "restored /OAFE/DARKS/" + name + " from its .part");
+        }
+        else
+            ++r.errors;
+    }
+}
+
 void catalogSwap(Fs &fs, const std::string &root, Report &r)
 {
     const std::string cat = root + "/OAFE/CATALOG/stars.bin";
@@ -227,7 +266,8 @@ void catalogSwap(Fs &fs, const std::string &root, Report &r)
         ++r.errors;
 }
 
-// Every night's run folders with no stack (RAWS: its STACKED JPEG or its stack FITS; DARKRUNS: its own JPEG or FITS).
+// Every night's run folders: a cut stack's temp files removed (its <leaf>.fits.part and its JPEG's .part); the ones with
+// no stack listed (RAWS: its STACKED JPEG or its stack FITS; DARKRUNS: its own JPEG or FITS).
 void unstacked(Fs &fs, const std::string &root, Report &r)
 {
     const std::string top = root + "/OAFE/NIGHTS";
@@ -254,6 +294,22 @@ void unstacked(Fs &fs, const std::string &root, Report &r)
                 if (!nights::stackJpg(dir.c_str(), jpg, sizeof(jpg)) ||
                     !nights::runFile(nights::RunFile::StackFits, e.name.c_str(), 0, fits, sizeof(fits)))
                     continue;
+                for (const std::string &part : {root + "/" + jpg + ".part", run + "/" + fits + ".part"})
+                {
+                    if (fs.kind(part) != Kind::File)
+                        continue;
+                    const std::string prel = part.substr(root.size());
+                    if (fs.remove(part))
+                    {
+                        ++r.removed;
+                        note(r, "removed " + prel);
+                    }
+                    else
+                    {
+                        ++r.errors;
+                        note(r, "cannot remove " + prel);
+                    }
+                }
                 if (fs.kind(root + "/" + jpg) != Kind::None || fs.kind(run + "/" + fits) != Kind::None)
                     continue;
                 ++r.unstacked;
@@ -306,6 +362,7 @@ Report check(Fs &fs, const std::string &root, bool useAnyway)
         ensureDir(fs, root, rel, r);
     if (!marked && !r.marked)  // an empty card, or one that holds only what the Link makes
         mark();
+    restoreMasters(fs, root, r);  // before the temp files go
     for (const char *rel : kTempFolders)
         removeTemps(fs, root, rel, r);
     catalogSwap(fs, root, r);

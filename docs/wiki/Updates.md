@@ -73,7 +73,8 @@ Either way:
   runs, and the restart waits until the mount stands still.
 - Whenever the Link has internet it also checks for a newer release by itself (at each hotspot connection, then
   every 6 hours) and shows a banner with **Update all** ([above](#update-all-both-parts-the-drive-first)). It never
-  installs on its own.
+  installs on its own. No check runs while an imaging session, a dark run or a stack runs: the Link checks after it,
+  and **Check** says "an imaging session is running".
 - Releases v0.12.0 and older are not signed. A Link still on v0.12.0 takes the first signed release from the Update
   form (the `.bin` only).
 - A locally built `firmware.bin` is unsigned: flash it over USB ([Manual Installation](Manual-Installation#7-flash-the-oafe-link-esp32-usb)).

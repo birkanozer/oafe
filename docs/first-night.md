@@ -57,7 +57,7 @@ bench checks: [bench-test.md](bench-test.md).
       (`probe_median`, `exposure_locked`) and whether the stack background lands in the same band.
 - [ ] After a GoTo with the camera behind the eyepiece: the automatic centring on Point's Arrived card (rounds, the
       offset at the end).
-- [ ] The first frame arrives 60 s after Start (the sensor settles): do not stop it early.
+- [ ] The first frame arrives about 2 min after Start (RAW setup, then the sensor settles): do not stop it early.
 - [ ] Look at the stack JPEG on the phone; download the FITS and session.txt.
 
 ## Guiding
@@ -79,8 +79,8 @@ bench checks: [bench-test.md](bench-test.md).
 
 ## Darks last
 
-- [ ] Cap on the camera. Settings > Camera > **Create dark frames**: confirm "Lens cap on?", let it run (about 3 h 20 min
-      for the default 15 pairs of 20 frames; **Cancel** keeps the pairs finished so far).
+- [ ] Cap on the camera. Settings > Camera > **Create dark frames**: confirm "Lens cap on?", let it run (about 35-40 min
+      for the default 4 pairs of 30 frames; **Cancel** keeps the pairs finished so far).
 - [ ] Next light session with one of those exposures and gains should say it subtracted the master dark. A light
       session started with a pair that has none offers the dark first (now, later or skip).
 

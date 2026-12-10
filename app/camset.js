@@ -49,7 +49,7 @@ async function checkDarks() {
 $("darkMake").onclick = async () => {
   $("darkMake").disabled = true;
   try {
-    await makeDarks($("darkMsg"), darks ? darks.frames : 20);
+    await makeDarks($("darkMsg"), darks ? darks.frames : 30);
   } finally {
     $("darkMake").disabled = false;
   }

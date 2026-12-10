@@ -48,6 +48,7 @@ const char *cardErrorJson();   // the same as {"ok":false,"error":"..."}
 bool formatting();             // any task: a format is queued or running
 uint32_t freeSpaceMB();        // any task: the cached free space (GET /api/sd freeMB), 0 = none or unknown
 void refreshFreeSpace();       // camera or stack task (blocks like job()): count the free space again after a session
+unsigned stackLeft();          // any task: the SD task's stack high-water mark, bytes (B4/B7 read it in session.txt)
 // Any task: the next free S nnnn number (1..9999) for a NODATE session or dark run (no clock), 0 = none (no FAT, full).
 uint32_t reserveSessionSeq();
 }  // namespace bridge::sd

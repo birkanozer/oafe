@@ -14,10 +14,14 @@ namespace
 {
 // Bench estimates (hw/Session logs: "frame N saved in .. ms", "stack done .. in .. s"); calibrate with a real run.
 constexpr double kInitS  = 5;   // RAW init and setup
-constexpr double kSaveS  = 3;   // one frame's card write beyond its exposure
-constexpr double kStackS = 60;  // frame reads, the float master dark, its JPEG
+// A frame takes max(exposure, its save + calibration): ~6 s with no master, as a dark run's frames (bench t11 at 0.02 s;
+// a light session with a master takes ~8.6 s, app/ses.js).
+constexpr double kFrameMinS = 6;
+constexpr double kBiasS  = 8;    // 2 dropped + 10 bias frames at the 0.56 s minimum frame period, plus their statistics
+constexpr double kStackS = 30;   // a dark stack's fixed part: no stack rule (bench t11: 10 darks 80 s; a light stack ~50 s)
+constexpr double kStackFrameS = 5;  // per frame: its read, calibration and combine
 
-const char kDefaultText[] = "10x1,10x2,10x4,20x1,20x2,20x4,30x1,30x2,30x4,40x1,40x2,40x4,50x1,50x2,50x4";
+const char kDefaultText[] = "10x2,10x4,20x2,20x4";
 
 bool expOk(double exp)
 {
@@ -31,7 +35,7 @@ bool pairOk(const DarkPair &p)
 }
 
 // One token <exp>x<gain> without its spaces; [b, e) is trimmed by the caller. `over`: a well-formed pair above
-// kSessionGainMax (returned true, not a pair: the caller refuses or drops it).
+// kSessionGainMax or exposure above kSessionExpMax (returned true, not a pair: the caller refuses or drops it).
 bool pairFrom(const char *b, const char *e, DarkPair &out, bool &over)
 {
     char buf[24];
@@ -86,8 +90,8 @@ bool pairFrom(const char *b, const char *e, DarkPair &out, bool &over)
         gain = gain * 10 + (*p - '0');
     }
     out  = DarkPair{milli / 1000.0, static_cast<int>(gain)};
-    over = out.gain > kSessionGainMax;
-    return over ? expOk(out.exp) : pairOk(out);
+    over = out.gain > kSessionGainMax || out.exp > kSessionExpMax + 1e-9;
+    return over ? out.exp >= kSessionExpMin - 1e-9 && out.gain >= 1 : pairOk(out);
 }
 }  // namespace
 
@@ -118,7 +122,7 @@ bool darkPairsParse(const char *text, DarkPlan &plan, bool dropOver)
             return false;
         char name[40] = "", other[40];
         darkNameFor(pr.exp, pr.gain, name, sizeof(name));
-        bool dup = over;  // a stored pair from before the x8 cap is dropped
+        bool dup = over;  // a stored pair from before the x8 or 26 s cap is dropped
         for (int i = 0; i < q.n && !dup; ++i)
             dup = darkNameFor(q.pair[i].exp, q.pair[i].gain, other, sizeof(other)) && std::strcmp(name, other) == 0;
         if (!dup)
@@ -173,13 +177,18 @@ int darkTodo(const DarkPlan &plan, bool (*have)(void *, const char *), void *ctx
     return n;
 }
 
+bool masterReplaces(int oldCount, int newCount)
+{
+    return newCount >= oldCount;
+}
+
 uint32_t darkPairSeconds(double exp, int frames)
 {
     const double frame = sessionTiming(exp).frame;
     int settle         = static_cast<int>(std::ceil(cfg::kSessionSettleMs / 1000.0 / frame));
     if (settle < 2)
         settle = 2;  // the two frames that may predate the setup
-    const double s = kInitS + settle * frame + frames * (frame + kSaveS) + kStackS;
+    const double s = kInitS + kBiasS + settle * frame + frames * std::fmax(frame, kFrameMinS) + kStackS + frames * kStackFrameS;
     return static_cast<uint32_t>(std::ceil(s));
 }
 

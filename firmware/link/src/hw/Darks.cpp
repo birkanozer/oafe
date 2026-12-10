@@ -7,12 +7,15 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/idf_additions.h>
 #include <freertos/task.h>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <cstdio>
 #include <cstring>
 
 #include "BridgeConfig.hpp"
+#include "core/Session.hpp"
 #include "hw/Cam.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
@@ -24,11 +27,11 @@ namespace bridge::darks
 {
 namespace
 {
-constexpr const char *kPairsKey  = "darkpairs";
-constexpr const char *kFramesKey = "darkfrm";
+constexpr const char *kPairsKey  = "darkpairs2";
+constexpr const char *kFramesKey = "darkfrm2";
 constexpr uint32_t kStack        = 4096;  // the run's PSRAM stack; the check and save tasks (on demand) take it from internal RAM
 constexpr int kBusyTries         = 40;    // 40 x 500 ms: autofocus holding the camera between two pairs, or the live
-                                          // view's buffers still coming back after the last pair (lowmem)
+                                          // view still coming back after the last pair's stack (nocam, lowmem)
 constexpr size_t kMaxBody        = 384;
 
 enum class Run : uint8_t
@@ -89,6 +92,15 @@ bool statJob(void *p)
     std::snprintf(path, sizeof(path), "/sd/OAFE/DARKS/%s", c->name);
     struct stat st{};
     c->found = stat(path, &st) == 0 && st.st_size > 0;
+    if (c->found)  // a master made before the exposure fix counts as missing (darkCurrent)
+    {
+        static char hdr[2880];  // SD task only (off its 10 KB stack)
+        const int fd = open(path, O_RDONLY);
+        const ssize_t n = fd >= 0 ? read(fd, hdr, sizeof(hdr)) : 0;
+        if (fd >= 0)
+            close(fd);
+        c->found = n > 0 && darkCurrent(hdr, static_cast<size_t>(n));
+    }
     return true;
 }
 
@@ -201,7 +213,8 @@ void doRun()
             s.site     = site;
             s.nightUtc = nightUtc;
             r = session::start(s, true, id, sizeof(id));
-            if ((r != session::StartResult::Busy && r != session::StartResult::LowMem) || session::holdCancelled())
+            if ((r != session::StartResult::Busy && r != session::StartResult::LowMem && r != session::StartResult::NoCam) ||
+                session::holdCancelled())
                 break;
             vTaskDelay(pdMS_TO_TICKS(500));
         }

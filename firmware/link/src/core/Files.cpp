@@ -1,6 +1,7 @@
 #include "core/Files.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -291,7 +292,7 @@ void Window::sort() { std::sort(e, e + n, before); }
 
 namespace
 {
-// "<exp>s_x<gain>.fits" of ours: shortest exposure first, then the lowest gain (a larger key lists first); 0 else.
+// "<exp>s_x<gain>[_<mode>_<temp>].fits" of ours (a master before the keys has no suffixes): shortest exposure first, then the lowest gain (a larger key lists first); 0 else.
 uint32_t darkKey(const char *name)
 {
     char *end        = nullptr;
@@ -302,7 +303,19 @@ uint32_t darkKey(const char *name)
     int gain      = 0, k = 0;
     for (; k < 3 && g[k] >= '0' && g[k] <= '9'; ++k)
         gain = gain * 10 + (g[k] - '0');
-    if (k == 0 || gain < 1 || std::strcmp(g + k, ".fits") != 0)
+    if (k == 0 || gain < 1)
+        return 0;
+    const char *t = g + k;
+    if (*t == '_')  // two key tokens, mode and temperature: letters, digits and '-'
+        for (int tok = 0; tok < 2; ++tok)
+        {
+            const char *b = ++t;
+            while (std::isalnum(static_cast<unsigned char>(*t)) || *t == '-')
+                ++t;
+            if (t == b || (tok == 0 && *t != '_'))
+                return 0;
+        }
+    if (std::strcmp(t, ".fits") != 0)
         return 0;
     const uint32_t ms = static_cast<uint32_t>(exp * 1000 + 0.5);
     return 0xFFFFFFFFu - (ms * 128u + static_cast<uint32_t>(gain));

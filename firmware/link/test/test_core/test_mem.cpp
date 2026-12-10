@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -78,6 +79,8 @@ struct FakeCam
     }
     bool liveView() { return init(kMemLiveFrames, kMemLiveDma); }
     bool raw() { return init(kMemRawFrame, kMemRawDma); }
+    // A binned session's two frame buffers (one block here: this heap does not fragment).
+    bool rawBinned() { return init(kMemSessionRaw, kMemRawDma); }
     void deinit() { set.release(); }
 };
 
@@ -88,46 +91,64 @@ struct SessionRun
     bool liveBack     = false;
 };
 
-struct FrameInfo8  // hw/Session FrameInfo's size
+struct FrameInfo16  // hw/Session FrameInfo's size
 {
-    uint8_t b[8];
+    uint8_t b[16];
 };
 
-// hw/Session stack(), buffer for buffer: the card buffer and frame list handed on by the session (or its own), the
-// strip buffers, the re-stack's binned frame and frame list, the optional master dark rows, then the colour JPEG.
-const char *stackRun(uint8_t *io, FrameInfo8 *info, int frames)
+// hw/Session stack() on binned frames (1280x948), buffer for buffer: the card buffer, frame list and master hot list
+// handed on by the session (or its own, a re-stack's pass 1 in a set of its own first), the strip loop's buffers
+// (core/MemBudget memStackPsram: the optional master rows third), then the colour JPEG.
+const char *stackRun(uint8_t *io, FrameInfo16 *info, int frames)
 {
     BufSet bufs(kFake);
     bufs.adopt(io);
     bufs.adopt(info);
+    bufs.get<uint32_t>(kMemStackHotCap, MemKind::Psram);  // the session's hot list (a re-stack: pass 1's, moved)
     if (!io)
         io = bufs.get<uint8_t>(kMemCardIo, MemKind::Dma);
-    auto *sum   = bufs.get<float>(128 * 2556, MemKind::Psram);
-    auto *cnt   = bufs.get<uint16_t>(128 * 2556, MemKind::Psram);
-    auto *strip = bufs.get<uint8_t>(128 * 2556, MemKind::Psram);
-    bufs.get<uint16_t>(3 * 639 * 480, MemKind::Psram);
-    auto *cropA = bufs.get<float>(256 * 256, MemKind::PsramZero);
-    auto *cropB = bufs.get<float>(256 * 256, MemKind::PsramZero);
-    auto *crop1 = bufs.get<uint8_t>(256 * 256 * 2, MemKind::PsramZero);
     if (!bufs.ok())
         return "lowmem";
-    if (!info)  // re-stack
+    if (!info)  // re-stack: the frame list, then pass 1 (kMemRestackPass1 less the hot list), freed before the strips
     {
-        auto *bin = bufs.get<uint16_t>(639 * 480, MemKind::Psram);
-        info      = bufs.get<FrameInfo8>(frames, MemKind::PsramZero);
-        if (!bufs.ok())
+        info = bufs.get<FrameInfo16>(frames, MemKind::PsramZero);
+        BufSet p1(kFake);
+        const size_t cap = 1280 * 948 / 7 + 1;
+        p1.get<uint8_t>(1280 * 948, MemKind::Psram);
+        p1.get<uint16_t>(640 * 474, MemKind::Psram);
+        p1.get<uint8_t>(1280 * 948 / 8, MemKind::Psram);
+        for (int i = 0; i < 3; ++i)
+            p1.get<int16_t>(cap, MemKind::Psram);
+        p1.get<int64_t>(4 * 1280, MemKind::Psram);
+        p1.get<uint8_t>(8192, MemKind::Psram);
+        p1.get<int16_t>(640 * 474, MemKind::Psram);
+        p1.get<float>(48 * 1280, MemKind::Psram);
+        if (!bufs.ok() || !p1.ok())
             return "lowmem";
-        bufs.drop(bin);
     }
-    auto *dark = bufs.maybe<uint16_t>(2556 * (128 + 12), MemKind::Psram);
-    for (void *p : {static_cast<void *>(sum), static_cast<void *>(cnt), static_cast<void *>(strip),
-                    static_cast<void *>(cropA), static_cast<void *>(cropB), static_cast<void *>(crop1),
-                    static_cast<void *>(dark)})
-        bufs.drop(p);
+    const size_t r = static_cast<size_t>(memStackRows(frames)), w = 1280;
+    void *p[13]    = {bufs.get<uint8_t>(memStackStrip(frames), MemKind::Psram),
+                      bufs.maybe<uint16_t>((r + kMemStackDrift) * w, MemKind::Psram),
+                      bufs.get<float>((r + 8) * w, MemKind::Psram),
+                      bufs.get<uint8_t>((r + 8) * w, MemKind::Psram),
+                      bufs.get<float>((r + 36) * w, MemKind::Psram),
+                      bufs.get<uint8_t>(w * 948 / 8, MemKind::Psram),
+                      bufs.get<int64_t>(4 * w, MemKind::Psram),
+                      bufs.get<float>(std::max(r * w / 5 + 1, 3 * w), MemKind::Psram),
+                      bufs.get<uint8_t>(((r + 4) * w + 7) / 8, MemKind::Psram),
+                      bufs.get<uint8_t>(kMemStackHotCap, MemKind::Psram),
+                      bufs.get<uint32_t>(static_cast<size_t>(frames), MemKind::PsramZero),
+                      bufs.get<uint16_t>(3 * 640 * 474, MemKind::Psram),  // the preview, kept for the JPEG
+                      bufs.get<uint8_t>(kMemStackCrops, MemKind::PsramZero)};
+    if (!bufs.ok())
+        return "lowmem";
+    for (int i = 0; i < 13; ++i)
+        if (i != 11)
+            bufs.drop(p[i]);
     BufSet jpeg(kFake);  // colourJpeg(): its output is the card buffer's second half
-    jpeg.get<uint16_t>(2556 * 130, MemKind::Psram);
-    jpeg.get<uint16_t>(3 * 2556, MemKind::Psram);
-    jpeg.get<uint8_t>(3 * 2556 * 8, MemKind::Psram);
+    jpeg.get<uint16_t>(1280 * 130, MemKind::Psram);
+    jpeg.get<uint16_t>(3 * 1280, MemKind::Psram);
+    jpeg.get<uint8_t>(3 * 1280 * 8, MemKind::Psram);
     jpeg.get<uint8_t>(3 * 65536, MemKind::Psram);
     return jpeg.ok() ? nullptr : "lowmem";
 }
@@ -139,16 +160,17 @@ SessionRun session(FakeCam &cam, int frames, bool stack)
 {
     SessionRun r;
     cam.deinit();
-    if (!cam.raw())
+    if (!cam.rawBinned())
         r.error = "lowmem";
     BufSet bufs(kFake);
     uint8_t *io      = nullptr;
-    FrameInfo8 *info = nullptr;
+    FrameInfo16 *info = nullptr;
     if (!r.error)
     {
         io = bufs.get<uint8_t>(kMemCardIo, MemKind::Dma);
-        bufs.get<uint16_t>(639 * 480, MemKind::Psram);
-        info = bufs.get<FrameInfo8>(frames, MemKind::PsramZero);
+        bufs.get<uint16_t>(640 * 474, MemKind::Psram);
+        bufs.get<uint8_t>(1280 * 948, MemKind::Psram);  // the save copy
+        info = bufs.get<FrameInfo16>(frames, MemKind::PsramZero);
         bufs.get<char>(3072, MemKind::Psram);
         if (!bufs.ok())
             r.error = "lowmem";
@@ -157,7 +179,7 @@ SessionRun session(FakeCam &cam, int frames, bool stack)
     cam.deinit();
     const bool stackIt = done >= 1 && stack;
     uint8_t *sio       = nullptr;
-    FrameInfo8 *sinfo  = nullptr;
+    FrameInfo16 *sinfo  = nullptr;
     if (stackIt)
     {
         sio   = bufs.take(io);
@@ -187,19 +209,65 @@ void fieldHeap(FakeHeap &h)
 
 TEST(MemBudget, SizesAreTheBuffers)
 {
-    EXPECT_EQ(kMemRawFrame, 4915200u);
-    EXPECT_EQ(kMemRawDma, 30720u);   // fits the field's largest internal block (31732) with 1 KB to spare
-    EXPECT_EQ(kMemCardIo, 20448u);
-    EXPECT_EQ(kMemCardIoHalf, 2556u * 4u);
-    EXPECT_GE(kMemCardIo - kMemCardIoHalf, 8192u);  // the JPEG encoder's output half: as big as the old 8 KB buffer
-    EXPECT_EQ(kMemStackPreview, 1840320u);
-    EXPECT_EQ(kMemStackPsram, 4785856u);
+    EXPECT_EQ(kMemRawFrame, 4915200u);  // full resolution: the guide loop, Frame loop and solve exposure
+    EXPECT_EQ(kMemBinned, 639u * 480u * 2u);
+    EXPECT_EQ(kMemRawDma, 30720u);      // fits the field's largest internal block (31732) with 1 KB to spare
+    EXPECT_EQ(kMemRawReserve, 31744u);
+    // Binned runs (sessions, single shots, dark runs, stacks).
+    EXPECT_EQ(kMemSessionRaw, 2u * 1280u * 948u);  // two 1.2 MB buffers
+    EXPECT_EQ(kMemSessionBinned, 606720u);         // 640 x 474 16-bit
+    EXPECT_EQ(kMemSessionCopy, 1280u * 948u);
+    EXPECT_EQ(kMemSessionPsram, 606720u + 1213440u + 3072u);
+    EXPECT_EQ(kMemCardIo, 10240u);  // 4 rows x 1280 x 2 (was 20448 at 2556)
+    EXPECT_EQ(kMemCardIoHalf, 1280u * 4u);
+    EXPECT_GE(kMemCardIo - kMemCardIoHalf, 4096u);  // the JPEG encoder's output half
+    EXPECT_EQ(kMemStackPreview, 1820160u);
+    // The stack (design §5.8): the peak over every frame count is N = 20 (R = 40), ~5.8 MB of the field's 6.26 MB.
+    EXPECT_EQ(memStackRows(20), 40);
+    EXPECT_EQ(memStackStrip(20), 20u * 40u * 1280u * 2u);
+    EXPECT_EQ(kMemStackPsram, memStackPsram(20));
+    EXPECT_EQ(kMemStackPsram, 5787799u);
+    EXPECT_LT(kMemStackPsram + 300000u, kFieldPsFree);
+    for (int n : {1, 4, 5, 12, 13, 50, 51, 999})
+        EXPECT_LT(memStackPsram(n), kMemStackPsram) << n;
+    EXPECT_LT(kMemRestackPass1, kMemStackPsram);  // a re-stack's pass 1 is freed before the strips: the stack decides
+}
+
+TEST(MemBudget, BinnedSessionNeedsLessThanAFullFrame)
+{
+    const MemNeed b = memNeedRaw(kMemSessionPsram + 100 * 8, kMemSessionRaw);
+    EXPECT_EQ(b.psFree, kMemSessionRaw + kMemSessionPsram + 800 - kMemLiveFrames);
+    EXPECT_LT(b.psFree, memNeedRaw(kMemSessionPsram + 100 * 8).psFree);
+    // A PSRAM that refuses a full-resolution run still takes a binned session.
+    HeapView h{kFieldIntFree, 31732, 31732, kMemSessionRaw + kMemSessionPsram + 800 - kMemLiveFrames, 4194304};
+    EXPECT_EQ(memRefusal(h, b), nullptr);
+    EXPECT_STREQ(memRefusal(h, memNeedRaw(kMemBinned)), "lowmem");
+    h.psFree -= 1;
+    EXPECT_STREQ(memRefusal(h, b), "lowmem");
+    EXPECT_EQ(memNeedStack(true).psFree, kMemStackPsram);
+    EXPECT_EQ(memNeedStack(false).psFree, kMemStackPsram);
+    // One block for the N-frame strip buffer (2,048,000 B at N = 20), not only the preview's 1.82 MB.
+    EXPECT_EQ(memNeedStack(false, 20).psBlock, 20u * 40u * 1280u * 2u);
+    EXPECT_EQ(memNeedStack(false, 4).psBlock, kMemStackPreview);  // 4 x 40 rows: the preview is larger
+    EXPECT_EQ(memNeedStack(true).psBlock, memStackBlockPeak());
+    EXPECT_GE(memStackBlockPeak(), 20u * 40u * 1280u * 2u);
+    EXPECT_LE(memStackBlockPeak(), 2u << 20);
+    // A single shot is checked for its own stack (~3.9 MB), not the peak over every count.
+    EXPECT_EQ(memNeedStack(false, 1).psFree, memStackPsram(1));
+    EXPECT_LT(memStackPsram(1), 4000000u);
+    EXPECT_EQ(memNeedStack(true, 1).psFree, std::max(memStackPsram(1), kMemRestackPass1));
+    HeapView small{kFieldIntFree, 31732, 31732, 4500000, 4194304};
+    EXPECT_EQ(memRefusal(small, memNeedStack(false, 1)), nullptr);
+    EXPECT_STREQ(memRefusal(small, memNeedStack(false, 20)), "lowmem");
+    HeapView blk{kFieldIntFree, 31732, 31732, kFieldPsFree, 2000000};
+    EXPECT_STREQ(memRefusal(blk, memNeedStack(false, 20)), "lowmem");
+    EXPECT_EQ(memRefusal(blk, memNeedStack(false, 4)), nullptr);
 }
 
 TEST(MemBudget, FieldLinkPassesEveryCheck)
 {
     const HeapView idle{kFieldIntFree, 31732, 31732, kFieldPsFree, 4194304};
-    EXPECT_EQ(memRefusal(idle, memNeedRaw(kMemSessionPsram + 100 * 8)), nullptr);
+    EXPECT_EQ(memRefusal(idle, memNeedRaw(kMemSessionPsram + 100 * 8, kMemSessionRaw)), nullptr);
     EXPECT_EQ(memRefusal(idle, memNeedStack(false)), nullptr);
     EXPECT_EQ(memRefusal(idle, memNeedStack(true)), nullptr);
     EXPECT_EQ(memRefusal(idle, memNeedRaw(kMemBinned)), nullptr);
@@ -240,7 +308,7 @@ TEST(MemBudget, MidSession)
     HeapView noDma   = mid;
     noDma.dmaLargest = kMemCatalogIo - 1;
     EXPECT_STREQ(memRefusal(noDma, memNeedCatalog(12 * 40000)), "lowmem");
-    // A re-stack needs ~5.4 MB PSRAM: refused (busy() refuses it during a session anyway).
+    // A re-stack needs ~5.8 MB PSRAM: refused (busy() refuses it during a session anyway).
     EXPECT_STREQ(memRefusal(mid, memNeedStack(true)), "lowmem");
     // With the PSRAM back after the session (live view up again), the same internal numbers pass it.
     HeapView after = mid;
@@ -285,16 +353,42 @@ TEST_F(ReserveTest, FallsBackToTheDriversSizeWhenTheMarginIsTaken)
     EXPECT_EQ(none.take(), 0u);
 }
 
-TEST_F(ReserveTest, ARawRunGetsItAndGivesItBack)
+TEST_F(ReserveTest, ARawRunUsesTheBlockItselfAndNobodyFreesItMeanwhile)
 {
     DmaReserve r(kFake);
     r.take();
-    EXPECT_TRUE(r.lend(DmaReserve::Raw));
-    EXPECT_EQ(h.intUsed, 0u);  // free for the RAW init's DMA buffer
+    void *block = r.lendBlock();  // the driver's DMA buffer: still allocated, still the reserve's
+    ASSERT_NE(block, nullptr);
+    EXPECT_EQ(h.live.count(block), 1u);
+    EXPECT_EQ(r.held(), kMemRawReserve);
+    EXPECT_EQ(r.spare(), 0u);  // nothing an HTTPS session could get back now
+    EXPECT_EQ(r.out(), DmaReserve::Raw);
+    EXPECT_FALSE(r.lend(DmaReserve::Tls));  // an HTTPS session meanwhile: out, nothing freed under the camera
+    EXPECT_EQ(h.live.count(block), 1u);
+    const HeapView aged{40000, 9000, 9000, kFieldPsFree, 4194304};
+    EXPECT_EQ(r.lendIfShort(aged, kMemStackDmaNeed, DmaReserve::Stack), nullptr);  // nor for a re-stack
+    EXPECT_EQ(r.out(), DmaReserve::Raw | DmaReserve::Tls);
+    EXPECT_FALSE(r.back(DmaReserve::Raw));  // camera off: the block stays held, nothing to take
+    EXPECT_EQ(r.spare(), kMemRawReserve);
+    EXPECT_FALSE(r.back(DmaReserve::Tls));
+    EXPECT_EQ(r.out(), 0);
+    EXPECT_TRUE(r.lend(DmaReserve::Tls));  // the camera is done: lendable again
+    EXPECT_TRUE(r.back(DmaReserve::Tls));
+    EXPECT_EQ(r.held(), kMemRawReserve);
+    EXPECT_EQ(h.live.size(), 1u);
+}
+
+TEST_F(ReserveTest, ARawInitWithTheBlockOutGetsNoneAndTakesItAfter)
+{
+    DmaReserve r(kFake);
+    r.take();
+    EXPECT_TRUE(r.lend(DmaReserve::Tls));
+    EXPECT_EQ(r.lendBlock(), nullptr);  // the driver mallocs its own, as without a reserve
+    EXPECT_FALSE(r.back(DmaReserve::Tls));  // the camera is still up
     EXPECT_EQ(r.held(), 0u);
     EXPECT_TRUE(r.back(DmaReserve::Raw));
     EXPECT_EQ(r.held(), kMemRawReserve);
-    EXPECT_EQ(h.intUsed, kMemRawReserve);
+    EXPECT_EQ(r.spare(), kMemRawReserve);
 }
 
 TEST_F(ReserveTest, OverlappingOwnersTakeItBackOnlyWhenBothAreDone)
@@ -374,41 +468,50 @@ TEST_F(ReserveTest, BackWithoutALendTakesNothing)
     EXPECT_EQ(r.held(), 0u);
 }
 
-TEST_F(ReserveTest, TheLiveViewGetsItOnlyWithNoBlockOfItsOwn)
+TEST_F(ReserveTest, TheLiveViewUsesTheBlockInPlaceOnlyWithNoBlockOfItsOwn)
 {
     DmaReserve r(kFake);
     r.take();
     HeapView v{40000, 20000, kMemLiveDmaNeed, kFieldPsFree, 4194304};
-    EXPECT_FALSE(r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Live));
-    EXPECT_EQ(r.held(), kMemRawReserve);
+    EXPECT_EQ(r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Live), nullptr);
+    EXPECT_EQ(r.out(), 0);
     v.dmaLargest = kMemLiveDmaNeed - 1;  // an aged heap after a session: its card buffer sits in the old hole
-    EXPECT_TRUE(r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Live));
-    EXPECT_EQ(r.held(), 0u);
-    EXPECT_FALSE(r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Live));  // nothing held: nothing to give
-    EXPECT_TRUE(r.back(DmaReserve::Live));
+    void *block  = r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Live);
+    ASSERT_NE(block, nullptr);
+    EXPECT_EQ(h.live.count(block), 1u);  // still allocated: nothing else can land in it (bench t10)
     EXPECT_EQ(r.held(), kMemRawReserve);
+    EXPECT_EQ(r.spare(), 0u);
+    EXPECT_EQ(r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Stack), nullptr);  // in use: nothing to give
+    EXPECT_FALSE(r.lend(DmaReserve::Tls));  // an HTTPS session meanwhile frees nothing under the live view
+    EXPECT_FALSE(r.back(DmaReserve::Tls));
+    // The session's RAW init after the live view's deinit: the live view's turn ends, the camera keeps the same block.
+    EXPECT_FALSE(r.back(DmaReserve::Live));
+    EXPECT_EQ(r.lendBlock(DmaReserve::Raw), block);
+    EXPECT_FALSE(r.back(DmaReserve::Raw));
+    EXPECT_EQ(r.out(), 0);
+    EXPECT_EQ(r.spare(), kMemRawReserve);
+    EXPECT_EQ(h.live.size(), 1u);
     EXPECT_GT(kMemLiveDmaNeed, kMemLiveDma);
 }
 
-TEST_F(ReserveTest, AReStackGetsItOnlyWithNoBlockOfItsOwnAndGivesItBackAfterItsBuffer)
+TEST_F(ReserveTest, AReStackUsesTheBlockInPlaceOnlyWithNoBlockOfItsOwn)
 {
     DmaReserve r(kFake);
     r.take();
     HeapView v{40000, 20000, kMemStackDmaNeed, kFieldPsFree, 4194304};
-    EXPECT_FALSE(r.lendIfShort(v, kMemStackDmaNeed, DmaReserve::Stack));  // a block of its own is free
-    EXPECT_EQ(r.held(), kMemRawReserve);
+    EXPECT_EQ(r.lendIfShort(v, kMemStackDmaNeed, DmaReserve::Stack), nullptr);  // a block of its own is free
     v.dmaLargest = kMemStackDmaNeed - 1;
-    EXPECT_TRUE(r.lendIfShort(v, kMemStackDmaNeed, DmaReserve::Stack));
-    EXPECT_EQ(r.held(), 0u);
-    EXPECT_EQ(r.out(), DmaReserve::Stack);
-    void *io = fakeAlloc(kMemCardIo, MemKind::Dma);  // the stack's card buffer lands in the freed block
+    void *io     = r.lendIfShort(v, kMemStackDmaNeed, DmaReserve::Stack);  // the card buffer is the block itself
     ASSERT_NE(io, nullptr);
-    EXPECT_FALSE(r.lend(DmaReserve::Tls));  // an HTTPS session meanwhile: already out, nothing to free
-    EXPECT_FALSE(r.back(DmaReserve::Stack));  // the session still has it
-    fakeFree(io);
+    EXPECT_EQ(r.out(), DmaReserve::Stack);
+    EXPECT_EQ(r.lendBlock(DmaReserve::Raw), nullptr);  // the stack's buffer: the driver mallocs its own
+    EXPECT_FALSE(r.back(DmaReserve::Raw));
+    EXPECT_FALSE(r.lend(DmaReserve::Tls));  // an HTTPS session meanwhile: nothing freed under the stack
+    EXPECT_EQ(h.live.count(io), 1u);
+    EXPECT_FALSE(r.back(DmaReserve::Stack));  // still held: nothing to take (the HTTPS session still has it out)
+    EXPECT_TRUE(r.lend(DmaReserve::Tls));  // the stack is done: lendable again
     EXPECT_TRUE(r.back(DmaReserve::Tls));
     EXPECT_EQ(r.held(), kMemRawReserve);
-    EXPECT_EQ(r.out(), 0);
     EXPECT_FALSE(r.back(DmaReserve::Stack));  // never lent twice
     EXPECT_GT(kMemStackDmaNeed, kMemCardIo);
 }
@@ -505,6 +608,17 @@ TEST_F(BufSetTest, AFailedNeedMarksTheSetAnOptionalOneDoesNot)
     EXPECT_EQ(s.get<uint8_t>(0, MemKind::Psram), nullptr);  // nothing asked, nothing given: a failure
 }
 
+TEST_F(BufSetTest, ReleaseStartsOverForTheRetry)
+{
+    BufSet s(kFake);
+    EXPECT_EQ(s.get<uint8_t>(200000, MemKind::Psram), nullptr);
+    EXPECT_FALSE(s.ok());
+    s.release();  // a run's recovery: everything back, then the same set again
+    EXPECT_TRUE(s.ok());
+    EXPECT_NE(s.get<uint8_t>(10, MemKind::Psram), nullptr);
+    EXPECT_TRUE(s.ok());
+}
+
 TEST_F(BufSetTest, HandOverMovesOwnership)
 {
     uint8_t *io = nullptr;
@@ -544,17 +658,17 @@ TEST_F(BufSetTest, DropFreesOneEarly)
 TEST_F(BufSetTest, AFullSetRefusesAndNeverLeaks)
 {
     BufSet s(kFake);
-    for (int i = 0; i < 12; ++i)
+    for (int i = 0; i < 20; ++i)
         EXPECT_NE(s.get<uint8_t>(8, MemKind::Psram), nullptr);
     EXPECT_EQ(s.get<uint8_t>(8, MemKind::Psram), nullptr);
     EXPECT_FALSE(s.ok());
     BufSet other(kFake);
     void *p = other.get<uint8_t>(8, MemKind::Psram);
-    EXPECT_EQ(h.live.size(), 13u);
-    EXPECT_FALSE(s.adopt(other.take(p)));  // 12 live slots: the adopted one is freed, not lost
-    EXPECT_EQ(h.live.size(), 12u);
+    EXPECT_EQ(h.live.size(), 21u);
+    EXPECT_FALSE(s.adopt(other.take(p)));  // 20 live slots: the adopted one is freed, not lost
+    EXPECT_EQ(h.live.size(), 20u);
     EXPECT_EQ(h.live.count(p), 0u);
-    EXPECT_EQ(s.held(), 12);
+    EXPECT_EQ(s.held(), 20);
     EXPECT_EQ(other.held(), 0);
     s.release();
     EXPECT_TRUE(h.live.empty());
@@ -577,9 +691,9 @@ TEST_F(SessionsTest, TenInARowEachLikeTheFirst)
     uint32_t peakInt = 0, peakPs = 0;
     for (int i = 0; i < 10; ++i)
     {
-        const MemNeed raw = memNeedRaw(kMemSessionPsram + 50 * 8);
+        const MemNeed raw = memNeedRaw(kMemSessionPsram + 50 * 8, kMemSessionRaw);
         ASSERT_EQ(memRefusal(h.view(), raw), nullptr) << i;
-        ASSERT_EQ(memRefusal(h.view(), memNeedStack(false)), nullptr) << i;
+        ASSERT_EQ(memRefusal(h.view(), memNeedStack(false, 50)), nullptr) << i;
         h.peakInt = h.peakPs = 0;
         const SessionRun r = session(cam, 50, true);
         EXPECT_EQ(r.error, nullptr) << i;
@@ -627,9 +741,10 @@ TEST_F(SessionsTest, AnyFailedAllocationCleansUpAndTheNextSessionWorks)
     session(probe, 10, true);
     const int total = h.calls;  // allocations in one whole session
     probe.deinit();
-    // RAW 2, session 4, live view 2, stack 7, master dark rows 1 (optional: no dark subtracted), colour JPEG 4.
-    ASSERT_EQ(total, 20);
-    constexpr int kDarkRows = 15;
+    // RAW 2, session 5, live view 2, stack 13 (the hot list, the strip buffer, the master rows (optional: no dark
+    // subtracted) and 11 more), colour JPEG 4.
+    ASSERT_EQ(total, 27);
+    constexpr int kDarkRows = 11;
     for (int k = 0; k < total; ++k)
     {
         fieldHeap(h);
@@ -668,25 +783,28 @@ TEST_F(SessionsTest, AnyFailedAllocationCleansUpAndTheNextSessionWorks)
 TEST_F(SessionsTest, PassingTheCheckMeansThePsramTotalsFit)
 {
     int passed = 0, refused = 0;
-    for (uint32_t psCut = 0; psCut <= 3000000; psCut += 50000)
+    for (const int frames : {1, 4, 5, 12, 13, 20, 50, 51, 999})
     {
-        fieldHeap(h);
-        h.psCap -= psCut;
-        FakeCam cam;
-        if (!cam.liveView())
-            continue;
-        const MemNeed raw = memNeedRaw(kMemSessionPsram + 20 * 8);
-        if (memRefusal(h.view(), raw) || memRefusal(h.view(), memNeedStack(false)))
+        for (uint32_t psCut = 0; psCut <= 3000000; psCut += 50000)
         {
-            ++refused;
+            fieldHeap(h);
+            h.psCap -= psCut;
+            FakeCam cam;
+            if (!cam.liveView())
+                continue;
+            const MemNeed raw = memNeedRaw(kMemSessionPsram + frames * 16, kMemSessionRaw);
+            if (memRefusal(h.view(), raw) || memRefusal(h.view(), memNeedStack(false, frames)))
+            {
+                ++refused;
+                cam.deinit();
+                continue;
+            }
+            ++passed;
+            const SessionRun r = session(cam, frames, true);
+            EXPECT_EQ(r.error, nullptr) << frames << " " << psCut;
+            EXPECT_TRUE(r.stacked && r.liveBack) << frames << " " << psCut;
             cam.deinit();
-            continue;
         }
-        ++passed;
-        const SessionRun r = session(cam, 20, true);
-        EXPECT_EQ(r.error, nullptr) << psCut;
-        EXPECT_TRUE(r.stacked && r.liveBack) << psCut;
-        cam.deinit();
     }
     EXPECT_GT(passed, 0);
     EXPECT_GT(refused, 0);

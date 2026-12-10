@@ -7,16 +7,17 @@
 
 namespace bridge
 {
-void stackBinRow(const uint8_t *row0, size_t stride, int w, uint16_t *out)
+void stackBinRow(const uint8_t *row0, size_t stride, int w, uint16_t *out, int cell)
 {
-    const int n = w / kStackBin;
+    const int n = w / cell;
     for (int i = 0; i < n; ++i)
     {
         uint32_t s = 0;
-        for (int r = 0; r < kStackBin; ++r)
+        for (int r = 0; r < cell; ++r)
         {
-            const uint8_t *p = row0 + r * stride + i * kStackBin;
-            s += p[0] + p[1] + p[2] + p[3];
+            const uint8_t *p = row0 + r * stride + i * cell;
+            for (int c = 0; c < cell; ++c)
+                s += p[c];
         }
         out[i] = static_cast<uint16_t>(s);
     }
@@ -38,22 +39,28 @@ int histMedian(const std::vector<uint32_t> &h, uint32_t total)
 }
 }  // namespace
 
-int stackFindStars(const uint16_t *img, int w, int h, Star *out, int max)
+int stackFindStars(const uint16_t *img, int w, int h, Star *out, int max, int x0, int y0, int x1, int y1)
 {
-    if (w < 8 || h < 8 || max <= 0)
+    x1 = x1 > 0 && x1 < w ? x1 : w;
+    y1 = y1 > 0 && y1 < h ? y1 : h;
+    x0 = x0 > 0 ? x0 : 0;
+    y0 = y0 > 0 ? y0 : 0;
+    const int ww = x1 - x0, wh = y1 - y0;
+    if (ww < 8 || wh < 8 || max <= 0)
         return 0;
-    // Background and noise from a sample (about 16k pixels).
-    const size_t total = static_cast<size_t>(w) * h;
+    // Background and noise from a sample of the window (about 16k pixels).
+    const size_t total = static_cast<size_t>(ww) * wh;
     const size_t step  = total / 16384 + 1;
+    auto px            = [&](size_t i) { return img[static_cast<size_t>(y0 + i / ww) * w + x0 + i % ww]; };
     std::vector<uint32_t> hist(4096, 0);
     uint32_t n = 0;
     for (size_t i = 0; i < total; i += step, ++n)
-        ++hist[img[i] > 4095 ? 4095 : img[i]];
+        ++hist[px(i) > 4095 ? 4095 : px(i)];
     const int bg = histMedian(hist, n);
     std::fill(hist.begin(), hist.end(), 0);
     for (size_t i = 0; i < total; i += step)
     {
-        const int d = std::abs(static_cast<int>(img[i]) - bg);
+        const int d = std::abs(static_cast<int>(px(i)) - bg);
         ++hist[d > 4095 ? 4095 : d];
     }
     const float sigma = std::fmax(1.0f, 1.4826f * static_cast<float>(histMedian(hist, n)));
@@ -61,8 +68,8 @@ int stackFindStars(const uint16_t *img, int w, int h, Star *out, int max)
     const float wing  = bg + 3 * sigma;
 
     int found = 0;
-    for (int y = 3; y < h - 3; ++y)
-        for (int x = 3; x < w - 3; ++x)
+    for (int y = y0 + 3; y < y1 - 3; ++y)
+        for (int x = x0 + 3; x < x1 - 3; ++x)
         {
             const uint16_t *p = img + static_cast<size_t>(y) * w + x;
             const int v       = p[0];
@@ -161,9 +168,9 @@ bool stackOffset(const Star *ref, int nRef, const Star *frm, int nFrm, float tol
     return true;
 }
 
-int stackEvenShift(float binned)
+int stackEvenShift(float binned, int cell)
 {
-    return 2 * static_cast<int>(std::lround(binned * kStackBin / 2.0f));
+    return 2 * static_cast<int>(std::lround(binned * cell / 2.0f));
 }
 
 bool stackConfident(int nRef, int nFrm, bool found, float fx, float fy, int matches, int binW, int binH)
@@ -173,7 +180,7 @@ bool stackConfident(int nRef, int nFrm, bool found, float fx, float fy, int matc
            std::fabs(fy) <= binH / 10.0f;
 }
 
-bool stackAlign(const Star *ref, int nRef, const Star *frm, int nFrm, int binW, int binH, int &dx, int &dy)
+bool stackAlign(const Star *ref, int nRef, const Star *frm, int nFrm, int binW, int binH, int &dx, int &dy, int cell)
 {
     dx = dy = 0;
     if (nRef < 3 || nFrm < 3)
@@ -183,8 +190,8 @@ bool stackAlign(const Star *ref, int nRef, const Star *frm, int nFrm, int binW, 
     const bool found = stackOffset(ref, nRef, frm, nFrm, 1.5f, fx, fy, matches);
     if (!stackConfident(nRef, nFrm, found, fx, fy, matches, binW, binH))
         return false;
-    dx = stackEvenShift(fx);
-    dy = stackEvenShift(fy);
+    dx = stackEvenShift(fx, cell);
+    dy = stackEvenShift(fy, cell);
     return true;
 }
 
@@ -193,28 +200,6 @@ bool stackRowRange(int y0, int n, int dy, int h, int &ra, int &rb)
     ra = y0 > -dy ? y0 : -dy;
     rb = y0 + n < h - dy ? y0 + n : h - dy;
     return rb > ra;
-}
-
-void stackAddRow(const uint8_t *adu, int w, int dx, float *sum, uint16_t *count)
-{
-    const int x0 = dx < 0 ? -dx : 0;
-    const int x1 = dx > 0 ? w - dx : w;
-    for (int x = x0; x < x1; ++x)
-    {
-        sum[x] += adu[x + dx];
-        ++count[x];
-    }
-}
-
-void stackAddRowDark(const uint8_t *adu, const uint16_t *dark, int w, int dx, float *sum, uint16_t *count)
-{
-    const int x0 = dx < 0 ? -dx : 0;
-    const int x1 = dx > 0 ? w - dx : w;
-    for (int x = x0; x < x1; ++x)
-    {
-        sum[x] += adu[x + dx] - dark[x + dx] * (1.0f / 256);
-        ++count[x];
-    }
 }
 
 void stackDarkFrom32(const uint8_t *be32, size_t n, uint16_t *dark)
@@ -236,30 +221,32 @@ void stackAduFrom16(const uint8_t *be16, size_t n, uint8_t *adu)
         adu[i] = static_cast<uint8_t>(be16[2 * i] ^ 0x80);
 }
 
-void stackPreviewRow(const float *m, size_t stride, int w, uint16_t *rgb)
+void stackPreviewRow(const float *m, size_t stride, int w, uint16_t *rgb, int cell)
 {
-    const int n = w / kStackBin;
+    const int n       = w / cell;
+    const float cells = static_cast<float>(cell / 2 * (cell / 2));  // Bayer cells per block
     for (int i = 0; i < n; ++i)
     {
         float r = 0, g = 0, b = 0;
-        for (int j = 0; j < kStackBin; j += 2)
-        {
-            const float *e = m + j * stride + i * kStackBin;  // even row: B G B G
-            const float *o = e + stride;                       // odd row:  G R G R
-            b += e[0] + e[2];
-            g += e[1] + e[3] + o[0] + o[2];
-            r += o[1] + o[3];
-        }
+        for (int j = 0; j < cell; j += 2)
+            for (int c = 0; c < cell; c += 2)
+            {
+                const float *e = m + j * stride + i * cell + c;  // even row: G R
+                const float *o = e + stride;                      // odd row:  B G
+                r += e[1];
+                g += e[0] + o[1];
+                b += o[0];
+            }
         const float k = 256.0f;
-        rgb[3 * i]     = static_cast<uint16_t>(std::fmin(65535.0f, std::fmax(0.0f, r / 4 * k)));
-        rgb[3 * i + 1] = static_cast<uint16_t>(std::fmin(65535.0f, std::fmax(0.0f, g / 8 * k)));
-        rgb[3 * i + 2] = static_cast<uint16_t>(std::fmin(65535.0f, std::fmax(0.0f, b / 4 * k)));
+        rgb[3 * i]     = static_cast<uint16_t>(std::fmin(65535.0f, std::fmax(0.0f, r / cells * k)));
+        rgb[3 * i + 1] = static_cast<uint16_t>(std::fmin(65535.0f, std::fmax(0.0f, g / (2 * cells) * k)));
+        rgb[3 * i + 2] = static_cast<uint16_t>(std::fmin(65535.0f, std::fmax(0.0f, b / cells * k)));
     }
 }
 
 void stackDebayerRow(const uint16_t *up, const uint16_t *row, const uint16_t *down, int w, int y, uint16_t *rgb)
 {
-    const bool redRow = (y & 1) != 0;  // BGGR: even rows B G B G, odd rows G R G R
+    const bool redRow = (y & 1) == 0;  // GRBG (binned set B, hw/Session kBayer): even rows G R G R, odd rows B G B G
     for (int x = 0; x < w; ++x)
     {
         const int l = x > 0 ? x - 1 : x + 1, r = x < w - 1 ? x + 1 : x - 1;

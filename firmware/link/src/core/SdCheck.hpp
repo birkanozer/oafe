@@ -22,8 +22,15 @@
 // - Leftover temp files (*.part: the catalog upload and download write one) are removed from CATALOG, DARKS, FIRMWARE
 //   and BACKUP (never /OAFE itself: one there may be another tool's). At mount time no writer can have one open, so
 //   every one found is from before this mount.
+// - A master dark's swap (DARKS/<name>.fits.part, then the old one removed, then the part renamed): a part whose master
+//   is missing and whose size is exactly a whole master (its own header: BITPIX -32, NAXIS1/2, one 2880-byte block of
+//   cards, 4 bytes a pixel, padded to 2880) is renamed to <name>.fits (a power cut between the remove and the rename);
+//   any other part is removed with the rest.
 // - The catalog swap (stars.bin -> stars.bin.old, stars.bin.part -> stars.bin): stars.bin missing with a
 //   stars.bin.old there is put back; an old copy beside a stars.bin is removed.
+// - A stack's own temp files (hw/Session writes the stack FITS and JPEG as <name>.part and renames them once both are
+//   whole, so a cut or failed stack never touches the run's earlier ones): a run's <leaf>.fits.part and its JPEG's
+//   <jpg>.part (STACKED, or a dark run's own folder) are removed. STACKED may hold one (scan: ours).
 // - A run folder (any night's RAWS or DARKRUNS) with no stack (neither its STACKED JPEG, or a dark run's own, nor its
 //   stack FITS) stays (it can be re-stacked) and is listed in the report as "<night>/<GROUP>/<name>".
 // - Never deletes user data: frames, stacks and darks are only listed, never removed.
@@ -56,6 +63,8 @@ class Fs
     virtual bool remove(const std::string &path)                        = 0;
     virtual bool list(const std::string &dir, std::vector<Entry> &out)  = 0;  // false: cannot be read; no "." or ".."
     virtual bool writeFile(const std::string &path, const char *text)   = 0;  // a new file (the marker)
+    // The file's size, its first `n` bytes in `buf` (zero-filled past the end); -1 when it cannot be read.
+    virtual long head(const std::string &path, char *buf, size_t n) = 0;
 };
 
 constexpr size_t kMaxActions  = 16;  // repair lines kept for the report (counts go on)

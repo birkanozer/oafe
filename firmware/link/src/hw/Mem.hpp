@@ -20,12 +20,28 @@ const char *refusal(const char *what, const MemNeed &need, bool reserveLendable 
 // the HTTPS tasks (oafe_gh, oafe_cat, oafe_rfw through net/Update open()) use it. Each take, lend and failed take is a
 // `heap reserve ...` line.
 void reserveBegin();  // setup(), before WiFi: the block, while the heap is still in one piece
+// Every RAW init (initRaw, full and binned): the block is the camera driver's DMA buffer for that init
+// (esp_camera_oafe_dma_buffer, "heap reserve camera <bytes>"), never freed meanwhile; a block lost to a failed
+// take-back is taken again first. None held (out to TLS, or no hole): logged, and the driver's own malloc either
+// finds a block or the init fails ("lowmem"). reserveCameraBack() after esp_camera_deinit() (deinitRaw).
+// Both reserveCamera() and reserveLive() first wait (kMemReserveTlsWaitMs at most; a RAW run's stop() ends it) for a
+// loan to an HTTPS session that freed the block.
+void reserveCamera(bool (*stop)() = nullptr);
+void reserveCameraBack();
+// A failed RAW init or buffer set (hw/Session capture): the caller has released the camera and its buffers; logs the
+// heap, waits for short-lived blocks (a closed socket, a card job) and logs it again before the one retry.
+void recover(const char *what);
 void reserveLend(uint8_t who);
 void reserveBack(uint8_t who);  // best effort: a failed take is logged and tried again at the next back
-// A camera init or buffer that needs one internal DMA block of `block` (hw/Cam startCamera: kMemLiveDmaNeed, hw/Session
-// stackRun: kMemStackDmaNeed): lends the reserve when none is free besides it, then reserveBack(`who`) once the block is
-// freed (or the init done). True when lent.
-bool reserveIfShort(uint32_t block, uint8_t who);
+// A re-stack's card buffer (hw/Session stackRun: kMemStackDmaNeed): the reserve's block itself when no internal DMA
+// block of that size is free besides it (never freed: reserveBack(Stack) once the stack is done); else nullptr.
+void *reserveIfShort(uint32_t block, uint8_t who);
+// The live view setup (hw/Cam startCamera), before esp_camera_init: the block becomes the driver's DMA buffer when no
+// block of kMemLiveDmaNeed is free besides it ("heap reserve camera <bytes> (live: ...)"), kept until that live view's
+// deinit: reserveLiveBack() then (cam off, a failed init), or the next RAW init takes it over (reserveCamera).
+// True when it has it.
+bool reserveLive();
+void reserveLiveBack();
 // The loop, every kMemReserveRetryMs: takes the block again when nobody has it out and the last back() failed (a closed
 // connection's TCP state or another short-lived block sat in the hole then).
 void reserveRetry();

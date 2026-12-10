@@ -1,6 +1,6 @@
 // Camera page: the Imaging session card and the Last stack card (POST/GET /api/cam/session: long RAW exposures to the
 // card, stacked on the Link; GET/POST /api/cam/darks: the Frame presets list and its master darks). A session is a Frame
-// preset (exposure x gain from the darks list, "· no dark yet" from its check marks), Auto x1/x2/x4 (a probe frame
+// preset (exposure x gain from the darks list, "· no dark yet" from its check marks), Auto x2/x4 (a probe frame
 // locks the exposure) or Advanced (any exposure, frames, gain, target). Before a preset without a dark the dark box
 // offers to make it; after Auto or Advanced the Link's darkAdvice offers it. The last choice is kept per phone.
 import { t, errText, getLang, framesText } from "./text.js";
@@ -13,24 +13,27 @@ let ses = null, darks = null, cam = null, timer = 0, darkNote = "", custom = nul
 const darkRunning = () => !!ses && ses.pairs > 0;
 const sesRunning = () => !!ses && (["metering", "exposing", "saving"].includes(ses.state) || darkRunning());
 const minutes = (secs) => Math.max(1, Math.ceil(secs / 60));
-const gbOf = (n) => Math.max(0.1, (n * 9.8) / 1000).toFixed(1); // 9.8 MB per RAW frame
+// Session estimate (bench t11): a frame takes max(exposure, save + calibration, ~8.6 s with a master dark), the stack
+// 50 s + 5 s a frame, the RAW setup and settle ~80 s. Dark runs: core/Darks.
+const kFrameMinS = 8.6, kStackFrameS = 5, kFixedS = 80 + 50;
+const gbOf = (n) => Math.max(0.1, (n * 2.4) / 1000).toFixed(1); // 2.4 MB per binned RAW frame
 const store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* not kept */ } };
 const stored = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 
-// ---- Frame preset picker: the darks list's pairs first, then Auto x1/x2/x4 ----
+// ---- Frame preset picker: the darks list's pairs first, then Auto x2/x4 ----
 const pairsOf = (s) => (s || "").split(",").map((p) => p.trim().match(/^(\d+(?:\.\d+)?)x(\d+)$/)).filter(Boolean).map((m) => ({ exp: +m[1], gain: +m[2] }));
 function fillPresets() {
   const sel = $("sesPreset"), pairs = pairsOf(darks && darks.pairs), have = (darks && darks.chk && darks.chk.have) || "";
   const marks = have.length === pairs.length;
   const opts = pairs.map((p, i) => el("option", { value: "p:" + p.exp + "x" + p.gain },
     t("sesPresetOpt", p.exp, p.gain) + (marks && have[i] === "0" ? t("sesNoDark") : "")));
-  for (const g of [1, 2, 4]) opts.push(el("option", { value: "a:" + g }, t("sesAuto", g)));
+  for (const g of [2, 4]) opts.push(el("option", { value: "a:" + g }, t("sesAuto", g)));
   const want = sel.value || stored("oae-ses-preset");
   sel.replaceChildren(...opts);
   sel.value = want;
   if (sel.selectedIndex < 0) sel.selectedIndex = 0; // a stored choice no longer in the list: the first preset
 }
-$("sesShots").value = stored("oae-ses-shots") === "10" ? "10" : "20";
+$("sesShots").value = stored("oae-ses-shots") === "20" ? "20" : "10";
 $("sesPreset").onchange = (e) => { store("oae-ses-preset", e.target.value); line(); };
 $("sesShots").onchange = (e) => { store("oae-ses-shots", e.target.value); line(); };
 
@@ -47,12 +50,12 @@ function choice() {
 
 function line() {
   if (!darks) return void ($("sesLine").textContent = "");
-  const c = choice(), min = c.exp ? minutes(c.count * (c.exp + 2)) : 0;
+  const c = choice(), min = c.exp ? minutes(c.count * (Math.max(c.exp, kFrameMinS) + kStackFrameS) + kFixedS) : 0;
   $("sesPick").hidden = !!custom;
   $("sesCustom").hidden = !custom;
   if (custom) $("sesCustomText").textContent = t("sesCustomLine", c.exp, c.gain, c.count) + (c.target ? " · " + c.target : "");
   $("sesLine").textContent =
-    c.kind === "auto" ? t("sesSumAuto", minutes(c.count * 52))
+    c.kind === "auto" ? t("sesSumAuto", minutes(c.count * (20 + kStackFrameS) + kFixedS + 5)) // its 20 s worst case, + 5 s probe
     : c.kind === "custom" ? t("sesSumCustom", min, gbOf(c.count))
     : (c.have === null ? "" : t(c.have ? "sesDarkReady" : "sesDarkMissing") + " · ") + t("sesSumTime", min, gbOf(c.count));
 }
@@ -285,7 +288,7 @@ $("sesAdvX").onclick = advClose;
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("sesAdvBox").hidden) advClose(); });
 $("sesAdvOk").onclick = () => {
   const exp = +$("sesExp").value, count = +$("sesCount").value, gain = +$("sesGain").value, target = $("sesTarget").value.trim().toUpperCase();
-  if (!(exp >= 0.01 && exp <= 50) || !Number.isInteger(count) || count < 1 || count > 999 ||
+  if (!(exp >= 0.01 && exp <= 26) || !Number.isInteger(count) || count < 1 || count > 999 ||
       !/^[A-Z0-9-]{0,16}$/.test(target))
     return void ($("sesAdvMsg").textContent = t("sesInvalid"));
   if (target === "NT") return void ($("sesAdvMsg").textContent = t("sesTargetNt")); // NT names a session with no target

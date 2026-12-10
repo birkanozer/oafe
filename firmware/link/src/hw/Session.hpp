@@ -27,9 +27,10 @@
 //   and session.txt (mode, probe_exposure, probe_median, exposure_locked); a Cancel while metering leaves no folder.
 //   A mount STOP does not end a session (any mode); Cancel keeps the frames taken.
 // - POST /api/cam/stack {"dir":"OAFE/NIGHTS/<night>/<RAWS|DARKRUNS>/<run>"} -> 202: stacks that run's frames again
-//   (alignment from the files; an old card's frames keep their old names); 503 {"error":"lowmem"} (memNeedStack).
+//   (a binned run: pass 1 refits k, sigma, stars and alignment from the files; a full-resolution run fails "oldrun");
+//   503 {"error":"lowmem"} (memNeedStack).
 // Each run has its folder in the nights tree (core/Nights, core/Session sessionDir), named <base>: frames <base>_001.fits...,
-// <base>.fits (a dark run: the master OAFE/DARKS/<exp>s_x<gain>.fits and its .txt), the stacked JPEG in the night's
+// <base>.fits (a dark run: the master OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits and its .txt), the stacked JPEG in the night's
 // STACKED/<base>.jpg (a dark run: <base>.jpg in its folder; nights::stackJpg), <base>.txt (key=value head, the
 // log, end keys); an old-form folder keeps 0001.fits, stack.*, session.txt (nights::runFile). Its UTC time: the phone's, else the Link's clock (SNTP), else NODATE with an S number.
 // - The files (GET /api/cam/file, /api/files, /api/images): net/Files, whose worker starts with begin() here.
@@ -62,6 +63,11 @@ enum class StartResult
 bool begin();  // setup(): starts the stack task
 bool active();  // any task: the camera is busy with a session (queued or exposing)
 bool busy();    // any task: active, or its frames are being stacked
+bool stacking();  // any task: a stack is queued or running (a session's or a re-stack)
+// Any task: an imaging session (not a loop), a dark run (between its pairs too) or a stack. It has the RAW DMA reserve
+// and most of the heap: no outbound HTTPS beside it (bench t10: an update check during a dark run cost the reserve until
+// a reboot); net/Update and hw/RobinUpdate refuse their checks ("session") or defer the background one.
+bool imagingRun();
 bool imaging(); // any task: an imaging session (not the guide loop) is queued or exposing
 bool lightImaging();  // any task: imaging() and not a dark session (the frames automatic guiding guides from)
 // Any task (hw/Guide: the httpd task for a calibration, the guide task for the finder's automatic loop): queues the
@@ -99,9 +105,10 @@ bool pairBusy();  // any task: a session or its stack is queued or running (a ho
 // Any task, once busy() is false for the pair: whether the last session made all its frames and its stack; else false
 // with `error` (a fixed token).
 bool lastDone(const char **error);
+void noteDie(float c);  // loop task only: the ESP32 die temperature (temperatureRead()) the masters record as OAFEDIE
 bool fileBusy();  // any task: net/Files is sending, listing or deleting (a format and a Link reboot wait)
 // Any task: true while an imaging session exposes (not the guide loop) or a stack runs, with its folder in `dir` ("" else).
-// `dark` (optional): an exposing light session's master dark, "OAFE/DARKS/<exp>s_x<gain>.fits" ("" none), which its stack
+// `dark` (optional): an exposing light session's master dark, "OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits" ("" none), which its stack
 // will read: net/Files refuses deleting it meanwhile.
 bool writingTo(char *dir, size_t cap, bool &exposing, bool &stacking, char *dark = nullptr, size_t darkCap = 0);
 // Camera task only: a queued session, or false. Then capture(): the whole exposure run, between esp_camera_deinit of
@@ -122,9 +129,10 @@ void capture(const Job &job, void (*idle)());
 // exposure lowers the exposure on it).
 int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*stopped)(), const char **error,
               double *satPct);
-// Any task: the stars of the last frame of the running or last session (binned, brightest first) and how many ms
-// ago that frame came (0xFFFFFFFF and 0 stars: none since boot).
-int lastStars(Star *out, int max, uint32_t &ageMs);
+// Any task: the stars of the last frame of the running or last session (binned, brightest first), how many ms ago
+// that frame came (0xFFFFFFFF and 0 stars: none since boot) and its size in sensor pixels (a binned session's
+// 2560x1896, a Frame loop's 2556x1920), the frame core/Solve solveStarsFromBinned centres on.
+int lastStars(Star *out, int max, uint32_t &ageMs, int &sensorW, int &sensorH);
 
 esp_err_t getSession(httpd_req_t *req);
 const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/cam/session's body, its status line

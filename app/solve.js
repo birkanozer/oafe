@@ -40,7 +40,7 @@ const AF_ERR = { nostar: "afNostar", saturated: "afSaturated", nominimum: "afNom
 function camFields() {
   const out = {}, exp = $("slvExp").value.trim(), gain = $("slvGain").value.trim(), radius = +$("slvRadius").value;
   if (exp !== "") {
-    if (!(+exp >= 0.01 && +exp <= 50)) return null;
+    if (!(+exp >= 0.01 && +exp <= 26)) return null;
     out.exp = Math.round(+exp * 1000) / 1000;
   }
   if (gain !== "") out.gain = +gain; // the dropdown's x1..x8; empty is Auto

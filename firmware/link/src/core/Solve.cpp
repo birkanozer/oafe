@@ -1539,7 +1539,7 @@ SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, Sol
         return SolvePost::Session;
     }
     // No "exp" / "gain" (or gain 0): Auto (core autoExposureNext); a typed one is used as it is.
-    if ((hExp && (exp < 0.01 || exp > 50)) || (hGain && (gain < 0 || gain > kSessionGainMax)))
+    if ((hExp && (exp < 0.01 || exp > kSessionExpMax)) || (hGain && (gain < 0 || gain > kSessionGainMax)))
         return SolvePost::BadRequest;
     q.exp  = hExp ? exp : 0;
     q.gain = hGain ? static_cast<int>(gain) : 0;

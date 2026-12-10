@@ -53,9 +53,79 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
   start. Every name inside stays UTC. The session text adds
   `night_noon_utc` (the night's solar noon in UTC) and `site_lon` (degrees east). Folders already on the card stay
   where they are.
+- **Sessions, single shots and dark runs are 2x2 binned ISP RAW.** The sensor bins 2x2 itself and its ISP cleans the
+  defect pixels (97 % of the hot pixels gone before the Link sees them): frames are 1280x948, about 4x smaller (FITS
+  2.4 MB, was 9.8 MB), the pixel scale 2x. A frame now takes its exposure time (was about twice: the driver kept every
+  other frame and a card write came on top): two buffers, and each frame is copied before it is saved while the next
+  one exposes. The guide loop, Frame loop and plate solve keep the full-resolution RAW frame.
+- **Frame presets and dark runs.** Defaults: 10 s and 20 s at x2 and x4 (was 15 pairs, 10-50 s at x1-x4); the list and
+  frame count stored by earlier versions are not read (the defaults apply), and a pair over 26 s is dropped. 30 frames per master (was 20), shots 10 by
+  default (or 20). A dark run measures its bias first (2 + 10 cap-on frames at the shortest exposure) and writes it into
+  the master.
+- **Master darks are matched by register set and temperature.** A master is named
+  `<exposure>s_x<gain>_b2ispB_notemp.fits` (`b2ispB` is the binned register set; `notemp` until the camera has a
+  sensor temperature, later `t<C>` in 5 C steps) and a light uses only a master with the same exposure, gain, size, mode
+  and temperature key. Masters made before are never used, deleted or renamed: they stay on the card and the dark
+  presets show "no dark yet" until Create dark frames makes new ones. A finished dark run replaces its master when it has
+  at least as many frames, else the old one is kept and the run stays in `DARKRUNS`; the new file is written as `.part`
+  and swapped in, and a `.part` left by a cut is restored or removed at mount (the old master is never lost).
+- **Calibration and stacking on the Link.** With a matching master the camera task prepares it during the settle
+  (its hot list, the dark map) and fits each light frame's dark scale `k` and noise (`k=`, `sigma=` per frame in the
+  session text, `OAFEK` in the frame), then finds the stars on the calibrated frame, so hot pixels and dark blobs no
+  longer pass for stars. The stack calibrates every frame again from the card (bias, `k` x dark, the master's hot
+  pixels repaired), combines with a 3-sigma clip (the plain mean for 4 frames or fewer; over 50 frames two passes) so
+  satellite trails and hits drop out, then repairs leftover hot and cold pixels without touching stars. Dark runs make
+  their master through the same clip. The session text ends with `bias=`, `temporal_sigma=`, `rejected_pct=`,
+  `repair_hot=`, `repair_cold=` and the step times; the stack FITS has two `HISTORY` cards for them. **Stack again**
+  refits everything from the files against today's master; the stack FITS and JPEG are written as `.part` and take
+  their places only when both are whole, so a stopped or failed stack keeps the earlier one (a `.part` left by a power
+  cut goes at the next mount). A stack needs up to ~5.8 MB of PSRAM (was 3.6 MB; a single shot ~3.9 MB).
+- **Old full-resolution runs cannot be stacked again.** Session folders made before this round (2556x1920 frames) stay
+  on the card and download, but **Stack again** refuses them (`oldrun`): they need a full-resolution dark that no
+  longer exists.
+- **FITS headers.** New cards: `OAFEMODE` and `OAFETEMP` (the register set and temperature key a master is matched by),
+  `OAFEDIE` (the ESP32 die temperature, information only), `OAFEBIAS` (the bias level, in masters and stacks), `OAFEVTS`
+  (the frame length written, which tells true exposures from the cut ones). `EXPOSURE` is gone (`EXPTIME` is the true exposure); `DATAMIN` and `DATAMAX` are gone from float stacks and masters (kept in frames).
+- **The camera driver is vendored.** The Link builds a patched esp32-camera 2.2.0 kept in `firmware/link/vendor/`
+  (frame size override for 1280x948, the app's own DMA block, early hand-over of the override frame; `PATCHES.md`) in
+  every build, so a clean release runner gets it too.
+- **Downloads about 4x faster.** The 875 KB stacked JPEG now comes in at ~390 KB/s instead of 89 KB/s (a 9.8 MB FITS
+  at ~390 KB/s; bench, Link and PC on a 4G hotspot). The Link reads the next card block while it sends the current one, and it is
+  now built as Arduino on ESP-IDF 5.5.5 from source (was the prebuilt Arduino core) so its TCP send buffer and window
+  could grow from 5744 / 5760 to 23360 bytes, sent in 16 KB slices. STOP latency, the WebSocket and free memory are
+  unchanged. A Link build from source takes 15-20 min the first time (IDF and its components, ~1 GB, are
+  downloaded once).
 
 ### Fixed
 
+- **Frame alignment no longer locks onto hot pixels.** The stars a session aligns and guides on are found on the
+  calibrated frame (master dark subtracted, dark blobs dropped), and the stack repairs the hot pixels it keeps.
+- **Exposures over 9.3 s were cut by the sensor, now real up to 26 s.** The OV5640's frame length saturated, so in
+  every RAW run 10 s gave 9.3 s, 20 s gave 10 s and 50 s gave 25 s. Exposures are now what was asked, up to 26 s (the
+  page and the Link refuse more); the 30, 40 and 50 s dark presets and the Auto ladder's rungs above 20 s are gone.
+  Master darks over 9.3 s made before this are not used and show as "no dark yet": Create dark frames makes them again.
+- **Binned colours were wrong.** The colour bar test pattern on the binned sensor mode reads GRBG, not BGGR (read as
+  BGGR, green swapped places with red and blue): the stacked JPEG, its white balance and preview, and the `BAYERPAT`
+  card of every binned frame and stack now use GRBG. Frames and stacks made before this carry `BAYERPAT BGGR`: debayer them as GRBG in Siril or DSS.
+- **The Link could reset itself when a stack started.** The stack task had 864 B of its 8 KB stack left in every
+  stack; it now has 12 KB (in PSRAM, no internal RAM) and holds one copy of its job instead of two; the boot log
+  names the reset reason.
+- **A 20-frame session could leave the camera off, and a short shot could reboot the Link.** The live view came back
+  beside the running stack and failed on the little PSRAM left (`nocam` until `cam on`): it now returns after the
+  stack, retried once. The reserve block of internal DMA memory is used in place by the live view and a re-stack and
+  only an HTTPS session lends it out (freed, it split the hole for good and every later session failed with `lowmem`
+  until a reboot); a camera start waits up to 30 s for that loan. The calibration loops now yield to the idle task
+  (a 0.02 s shot without a master dark tripped the task watchdog).
+- **No update check while an imaging run goes.** The page's and the console's check (Link and Drive) is refused with
+  "session" during an imaging session, dark run or stack, and the background check waits until the run ends.
+- **A lost exposure slot is logged.** One 20-frame run once lost a slot with no trace; the serial log and the session
+  text now say "frame N: M exposure slot(s) lost before it" with how late the frames reached the camera task. The
+  cause itself is not found.
+- **A camera that fails its probe at boot is tried again** (3 more tries, 2 s apart) instead of staying off until
+  `cam on`.
+- **Time estimates follow the bench.** Each frame takes its exposure or the save and calibration, whichever is longer
+  (about 8.6 s with a master dark, 6 s without), and a session's stack about 50 s plus 5 s per frame (a dark run's 30 s
+  plus 5 s): the session card and Create dark frames say so.
 - **The page no longer loses its connection when a page opens.** The Camera page opened ~7 requests at once; the
   Link's web server (5 sessions, the least recently used one closed when full) then closed the WebSocket, and the page
   showed "not connected" for a few seconds with its controls coming and going. The page now sends at most 2 API
@@ -72,15 +142,6 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
   per stall, and the page and its assets are sent by the file worker instead of the web server task (so a slow phone
   holds up another phone's STOP less often; the page fallback can still send on the web server task while a download
   runs, up to 4 s per stall).
-
-### Changed
-
-- **Downloads about 4x faster.** The 875 KB stacked JPEG now comes in at ~390 KB/s instead of 89 KB/s (a 9.8 MB FITS
-  at ~390 KB/s; bench, Link and PC on a 4G hotspot). The Link reads the next card block while it sends the current one, and it is
-  now built as Arduino on ESP-IDF 5.5.5 from source (was the prebuilt Arduino core) so its TCP send buffer and window
-  could grow from 5744 / 5760 to 23360 bytes, sent in 16 KB slices. STOP latency, the WebSocket and free memory are
-  unchanged. A Link build from source takes 15-20 min the first time (IDF and its components, ~1 GB, are
-  downloaded once).
 
 ## [v0.21.0-beta.3] - 2026-12-07
 

@@ -78,7 +78,7 @@ FINDER_GUIDE = dict(GUIDE, source="loop", position="finder", scale=7.9, calScale
                     drift=dict(GUIDE["drift"], state="off"), set=dict(SET_G, polarFix=False))
 RUNNING = {"state": "exposing", "mode": "preset", "id": "M42_10s_x4_n12_20261201204512", "count": 12, "done": 4, "exp": 10, "gain": 4,
            "over": True, "sat": 1.8}
-METERING = {"state": "metering", "mode": "auto", "id": "", "count": 20, "done": 0, "exp": 0, "gain": 2, "over": False, "sat": 0.0}
+METERING = {"state": "metering", "mode": "auto", "id": "", "count": 10, "done": 0, "exp": 0, "gain": 2, "over": False, "sat": 0.0}
 NO_CAM = {"ok": False, "state": "failed", "error": "0x105", "sensor": "", "streamPort": 0}
 CATALOGS = {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes": 16100672, "internet": True, "phase": "idle",
             "piece": 65536, "what": "stars", "objects": {"present": True, "count": 14023, "bytes": 334032, "source": "OpenNGC v20260501",
@@ -141,7 +141,7 @@ JOBS = [
      "clip": "#imNights details[open] > h3:first-of-type + ul > li:first-child > .name|#imNights details[open] > h3:first-of-type + ul > li:first-child .sub li:nth-child(3)"},
     {"name": "05-images-03-view", "page": "images", "js": [FRAMES, FIRST_RUN + ".querySelector('.acts button').click()"], "step_wait": 2},
     {"name": "05-images-04-darks", "page": "images", "js": [until("document.querySelector('#imDarks li')")],
-     "clip": "section[data-page=images] h2[data-t=imDarks]|#imDarkMore"},
+     "clip": "section[data-page=images] h2[data-t=imDarks]|#imDarks"},
     # 06 Settings, its tabs in order
     {"name": "06-settings-00-setup", "page": "settings", "sub": "setup", "clip": "#suGrid|#suMsg|#suSite"},
     {"name": "06-settings-01-mount", "page": "settings", "sub": "mount", "clip": "#setTabs|#rowsS|#rowsMsg"},

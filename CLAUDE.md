@@ -19,7 +19,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 
 - plans: plans/<slug>/
 - plans-after-ship: archive
-- ledger: plans/<slug>/progress.md
+- ledger: .progress/
 - gate: bash tools/gate.sh
 - version-files: none
 - release: github
@@ -229,3 +229,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   `/OAFE` the Link does not make gets a phone offer, Format or Use anyway (the old files stay untouched and unlisted,
   a marker on the card stops the offer); until the choice the Link writes nothing to it. Files outside `/OAFE` are
   ignored. No renames at mount at all (the 2026-12-06 moves and `/OAE` to `/OAFE` are gone).
+- 2026-12-09 Sessions, single shots and dark runs shoot hardware 2x2 binned ISP RAW set B (1280x948, 8-bit) and are
+  calibrated on the Link (bias, master dark scaled per frame, hot/cold repair, sigma-clip kappa 3); masters keyed by
+  exposure x gain x mode x sensor temperature step (`notemp` until a sensor); the guide loop, Frame loop and solve stay
+  full-resolution SNR RAW; exposures capped at 26 s (26.8 s at the 10 MHz sensor clock).

@@ -107,10 +107,10 @@ targets within 15° of it, but check anyway.
    about 1 s exposure shows stars. **Frame** (the default) shows fainter stars by itself.
 2. Check that the **Optics** dropdown shows the eyepiece and Barlow you use ([Camera and Imaging](Camera-and-Imaging#telescope-and-optics)).
 3. Focus: by hand first, then Adjust > Focus > **Autofocus** on the same star.
-4. **Imaging session**: Frame preset **Auto x1**, **Shots** 10, **Start session** (or a preset such as 10 s x1). The
-   first frame comes about a minute after Start (Auto first takes one probe frame to pick the exposure). When it ends,
+4. **Imaging session**: Frame preset **Auto x2**, **Shots** 10, **Start session** (or a preset such as 10 s x2). The
+   first frame comes about two minutes after Start (Auto first takes one probe frame to pick the exposure). When it ends,
    the Last stack card shows the stack; download the JPEG, the FITS and session.txt.
-5. Later: dark frames with the cap on (Settings > Camera > **Create dark frames**), longer exposures, and a guide
+5. Later: dark frames with the cap on (Settings > Camera > **Create dark frames**, about 45 to 50 minutes for the 4 default pairs of 30 frames), longer exposures, and a guide
    calibration (Settings > Camera > Calibrate): guiding then runs by itself during every session.
 
 ## 10. Fine polar alignment by solving
@@ -160,7 +160,7 @@ the AZ error shrank after the first correction (if it grew, the AZ motor turns t
 **Test on a bright star** and note the offset.
 
 **Imaging**: Advanced, gain x1, 5 s, 10 s, 20 s, 10 frames each. The background in session.txt should be about 130
-to 170 of 255 (more exposure or gain if lower, less if it clips). Then an **Auto x1** session: note the exposure it
+to 170 of 255 (more exposure or gain if lower, less if it clips). Then an **Auto x2** session: note the exposure it
 locked (it aims at about 170). Look at the stack JPEG; download the FITS and session.txt.
 
 **Guiding**: near the target (and near the meridian and the equator): Settings > Camera, Eyepiece row, **Calibrate**
@@ -168,7 +168,7 @@ locked (it aims at about 170). Look at the stack JPEG; download the FITS and ses
 guiding starts by itself; watch the graph and the RMS. Check that a GoTo or a nudge pauses it and it resumes after the
 settle time (5 s), and that STOP or tracking off stops it until tracking is on again.
 
-**Darks last**: cap on, Settings > Camera > **Create dark frames** (about 3 hours 20 minutes for the default 15 pairs). The next
+**Darks last**: cap on, Settings > Camera > **Create dark frames** (30 frames for each of the 4 default pairs, about 45 to 50 minutes; take them the same night as the lights). The next
 light session with one of those exposures and gains should say it subtracted the master dark.
 
 **Save and report**: each session's `session.txt`, the solve results, the polar error before and after, the guiding

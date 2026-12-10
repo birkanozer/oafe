@@ -44,6 +44,10 @@ constexpr UBaseType_t kPrio = 2;
 constexpr BaseType_t kCore  = 0;
 constexpr size_t kMaxBody   = 256;   // POST /api/cam
 constexpr size_t kReqCap    = 1024;  // live view request head; longer is refused (400)
+// A failed boot probe is tried again (bench t11: "Detected camera not supported" after a software reset stayed nocam
+// until `cam on`); still failed after these, only POST {"init":true} or `cam on` tries again.
+constexpr int kBootRetries      = 3;
+constexpr uint32_t kBootRetryMs = 2000;
 
 // Shared with the httpd task.
 portMUX_TYPE lock  = portMUX_INITIALIZER_UNLOCKED;
@@ -78,6 +82,7 @@ struct Incoming
 uint32_t fpsMs   = 0;
 uint8_t fpsCount = 0;
 bool inSession   = false;  // an imaging session holds the sensor (hw/Session): the live view refuses
+std::atomic<bool> stackWait{false};  // runSession waits for the session's stack: no live view, settings or grabs yet
 
 void notify()
 {
@@ -174,14 +179,14 @@ void startCamera()
     c.fb_location      = CAMERA_FB_IN_PSRAM;
     c.grab_mode        = CAMERA_GRAB_LATEST;
     c.jpeg_buffer_size = static_cast<size_t>(kCamFramesize[FRAMESIZE_5MP].width) * kCamFramesize[FRAMESIZE_5MP].height / 5;
-    // Its 16 KB DMA buffer from the RAW DMA reserve only when no block of its own is free (an aged heap after a session,
-    // whose card buffer the stack still holds): a live view left Failed refuses every camera job until POST init.
-    const bool lent    = mem::reserveIfShort(kMemLiveDmaNeed, DmaReserve::Live);
-    const esp_err_t e  = esp_camera_init(&c);  // releases everything itself when it fails
-    if (lent)
-        mem::reserveBack(DmaReserve::Live);  // best effort: FAILED when the live view sits in the hole
+    // Its 16 KB DMA buffer is the RAW DMA reserve's block itself only when no block of its own is free (an aged heap
+    // after a session): a live view left Failed refuses every camera job until POST init. Kept until its deinit.
+    const bool lent    = mem::reserveLive();
+    const esp_err_t e  = esp_camera_init(&c);  // releases everything itself when it fails (never the reserve's block)
     if (e != ESP_OK)
     {
+        if (lent)
+            mem::reserveLiveBack();
         blog::printf("cam: init: %s\n", esp_err_to_name(e));
         setState(CamState::Failed, esp_err_to_name(e));
         return;
@@ -191,6 +196,7 @@ void startCamera()
     if (info == nullptr || !info->support_jpeg)
     {
         esp_camera_deinit();
+        mem::reserveLiveBack();
         blog::printf("cam: init: sensor without JPEG\n");
         setState(CamState::Failed, "nojpeg");
         return;
@@ -521,16 +527,23 @@ void stopCamera()
         blog::printf("cam: off failed: deinit %s\n", esp_err_to_name(e));  // still initialised: the state stays Ready
         return;
     }
+    mem::reserveLiveBack();  // its block, if the live view had the reserve's
     if (viewerFd >= 0)
         dropViewer();
     setState(CamState::Failed, "off");
     blog::printf("cam: off by console\n");
 }
 
-// The live view setup back with the user's settings after a RAW run (session or solve exposure).
+// The live view setup back with the user's settings after a RAW run (session or solve exposure); a failed init is
+// tried once more (left Failed, every camera job is refused until POST init: bench t10's nocam).
 void restoreLiveView(const CamStatus &was)
 {
     startCamera();
+    if (state() != CamState::Ready)
+    {
+        mem::recover("live view");
+        startCamera();
+    }
     inSession = false;
     CamSettings c{};
     c.hasFramesize = true;
@@ -565,7 +578,16 @@ void runSession(const session::Job &job)
         dropViewer();
     inSession = true;
     session::capture(job, sessionIdle);
+    // Its stack holds megabytes of PSRAM the live view's init needs (~2 MB; bench t10: beside a 20-frame stack the init
+    // failed and stayed failed, every session "nocam"): the live view comes back once the stack ends.
+    stackWait = true;
+    while (session::stacking())
+    {
+        sessionIdle();
+        vTaskDelay(pdMS_TO_TICKS(200));
+    }
     restoreLiveView(was);
+    stackWait = false;  // after the restore's settings merge: a later POST's settings win
     mem::log("live view back after the session");
 }
 
@@ -594,7 +616,14 @@ void run(void *)
 {
     if (!openListener())
         blog::printf("cam: live view port %u FAILED\n", static_cast<unsigned>(cfg::kCamStreamPort));
-    startCamera();  // the boot try; after that only on POST {"init":true}
+    startCamera();  // the boot try and its retries; after that only on POST {"init":true}
+    for (int i = 1; i <= kBootRetries && state() != CamState::Ready; ++i)
+    {
+        blog::printf("cam: boot init failed, retry %d of %d in %u ms\n", i, kBootRetries,
+                     static_cast<unsigned>(kBootRetryMs));
+        vTaskDelay(pdMS_TO_TICKS(kBootRetryMs));
+        startCamera();
+    }
     for (;;)
     {
         portENTER_CRITICAL(&lock);
@@ -665,7 +694,7 @@ esp_err_t postCam(httpd_req_t *req)
     case CamPostVerdict::Apply:
         break;
     }
-    if (session::active())
+    if (session::active() || stackWait)
     {
         // The finder's automatic guide loop: it yields as to a live view request (the settings would be lost under the
         // RAW run's restore); "guiding" tells the page to retry once its stream is up.
@@ -686,7 +715,7 @@ esp_err_t postCam(httpd_req_t *req)
 uint8_t *grabJpeg(size_t &len, uint32_t timeoutMs)
 {
     len = 0;
-    if (grabDone == nullptr || state() != CamState::Ready || session::active())
+    if (grabDone == nullptr || state() != CamState::Ready || session::active() || stackWait)
         return nullptr;
     xSemaphoreTake(grabDone, 0);  // a give left by a request that timed out
     portENTER_CRITICAL(&lock);

@@ -427,8 +427,8 @@ share (below):
     ```
     /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/STACKED/<base>.jpg                     the stacked JPEGs (nights stackJpg)
     /OAFE/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits ..., <base>.fits, <base>.txt (named as its JPEG)
-    /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   the same with <base>.jpg in it (preview, no stack FITS: the master is in DARKS)
-    /OAFE/DARKS/<exp>s_x<gain>.fits + .txt                                    master darks, shared by every night
+    /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   the same with <base>.jpg in it (preview; a stack FITS only when the master was kept or on a re-stack, else it is in DARKS)
+    /OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits + .txt                      master darks, shared by every night (mode and temperature keys)
     <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>   (core/Session sessionId; NT, auto<exp>s, DARK; S<nnnn> with no clock)
     ```
     The target is cut to `[A-Za-z0-9-]`, 16 at most (`NT` is refused: it names no target); the exposure text is the
@@ -520,30 +520,33 @@ share (below):
   `POST /api/cam` changes them (202, applied between frames). There is no capture route (v0.21.x): a single shot is an
   imaging session of one frame (`POST /api/cam/session` with count 1, below). No camera, or a failed init: `ok:false`,
   everything else works. The frame size and quality in `/api/cam` are the live view's only.
-- **Photo rule: full frame, deepest bits.** Every photo the Link keeps (session frames and stacks) uses the sensor's
-  largest frame and the most bits the board can carry; it is the default in the code, not a setting. OV5640 limits
-  on this board (bench 2026-11-30): the sensor is 2592x1944 with a 10-bit ADC, but the prebuilt esp32-camera caps
-  it at 2560x1920 (QSXGA, also the frame buffer size; `5MP` is clamped to it, and the DMA must receive exactly that
-  many bytes), and the DVP bus has 8 data lines (sensor D9..D2), so RAW is 8-bit. A RAW10 mode packed over two DVP
-  bytes was not tested (none is known for this sensor's DVP port). A wider sensor window (2595 or 2596 columns)
-  came through sheared, not as a usable 2592-wide frame, so files stay at the sensor window 2560x1920 minus 4 invalid
-  columns. Upgrade path: esp32-camera built from source with the OV5640 at 5MP (5.04 MB buffer, fits the PSRAM).
+- **Photo rule: the session RAW mode.** Every photo the Link keeps (session frames and stacks, single shots included;
+  dark runs and masters) uses the session RAW mode by default in the code, never a setting: hardware 2x2 binned ISP
+  RAW set B, 1280x948, 8-bit (ruling 2026-12-09). A full-resolution mode, when added, is its own mode key. The guide
+  loop, Frame loop and plate solve keep the full 2560x1920 SNR RAW frame (they keep no photo). A limit that keeps a
+  photo below the sensor's 2592x1944 / 10 bits is reported, never silent. OV5640 limits on this board (bench
+  2026-11-30): the sensor is 2592x1944 with a 10-bit ADC, the esp32-camera driver caps it at 2560x1920 (QSXGA; the
+  DMA must receive exactly the frame's bytes, which the vendored driver's size override sets for 1280x948), and the
+  DVP bus has 8 data lines (sensor D9..D2), so RAW is 8-bit. A RAW10 mode packed over two DVP bytes was not tested.
 - **Imaging sessions (`/api/cam/session`, `/api/cam/stack`, `/api/cam/file`).** Long RAW exposures to the card,
   then a stack (`hw/Session`, math in `core/Session`, `core/Stack`, `core/Fits`).
-  - RAW: the prebuilt driver has no `PIXFORMAT_RAW` on the S3, so the camera task re-inits it in GRAYSCALE (one byte
-    per pixel) at 2560x1920 with one 4.9 MB frame buffer and switches the sensor to SNR RAW (`0x501F=4`: no ISP lens
-    correction, colour gains or defect correction; Bayer BGGR, proven with the sensor's colour bar pattern), sensor
-    window 2560x1920 at (32,16) (SNR RAW skips the ISP crop), black level calibration off (with it on, the black level and
-    the clip point moved between runs and faint pixels clipped to 0, cause unknown; off, the raw black sits at about
-    67 ADU), no flip or
-    mirror (they move the Bayer phase). Files keep 2556 columns (the window's last 3 are invalid).
-  - Exposure: the driver's QSXGA PLL gives SYSCLK 10 MHz, a line is HTS/10 us (2844 -> 284.6 us, bench: VSYNC
-    every 560.1 ms at VTS 1968). Exposure (0x3500-02, whole lines) up to 65500 lines, VTS (0x380E/F) 8 lines more,
-    HTS stretched to 8191 past 18.6 s: 0.01 to 50 s. Frame timing measured on the bench equals VTS x line (1, 2, 4,
-    8 s); the level rises with exposure until the 8-bit clip. With one frame buffer the driver keeps every other frame
-    only, and the ~5 s card write per frame (9.8 MB at about 2 MB/s, SDMMC 1-bit at 40 MHz) comes on top: a frame
-    every exposure x 2 + write time or so (bench 2026-11-30: one frame period per frame at 20, 30 and 50 s, where the
-    write fits inside the next exposure; the period is 0.13 % above the set one at 5, 20, 30 and 50 s). Frames are
+  - RAW: the driver has no `PIXFORMAT_RAW` on the S3, so the camera task re-inits it in GRAYSCALE (one byte per pixel).
+    Sessions, single shots and dark runs use the binned set: `FRAMESIZE_HD` with the vendored driver's size override
+    (1280x948), two 1.2 MB frame buffers, sensor 2x2 hardware binning and the ISP's RAW mode with defect-pixel cleanup
+    only (set B, `OAFEMODE` `b2ispB`; Bayer GRBG, measured with the sensor's colour bar pattern on bin2 + set B; the
+    full-resolution SNR RAW reads BGGR); each frame is copied
+    out of the driver's buffer before it is saved. The guide loop, Frame loop and plate solve keep the full-resolution
+    setup: GRAYSCALE at 2560x1920 with one 4.9 MB frame buffer and SNR RAW (`0x501F=4`: no ISP lens correction, colour
+    gains or defect correction), sensor window 2560x1920 at (32,16) (SNR RAW skips the ISP crop), 2556 columns kept (the
+    window's last 3 are invalid). Both: black level calibration off (with it on, the black level and the clip point moved
+    between runs and faint pixels clipped to 0, cause unknown; off, the raw black sits at about 67 ADU), no flip or
+    mirror (they move the Bayer phase).
+  - Exposure: SYSCLK is 10 MHz, a line is HTS/10 us (2844 -> 284.6 us, bench: VSYNC every 560.1 ms at VTS 1968).
+    Exposure (0x3500-02, whole lines) up to 32759 lines, VTS (0x380E/F) 8 lines more (the sensor saturates VTS at
+    0x7FFF), HTS stretched to 8191 past 9.3 s: 0.01 to 26 s (26.8 s is the maximum at this clock). Frame timing
+    measured on the bench equals VTS x line (1, 2, 4, 8 s); the level rises with exposure until the 8-bit clip. With two
+    buffers a binned frame takes its exposure: the card write (a 2.4 MB binned frame in about 1.3 s) overlaps the next
+    exposure (the one-buffer full-resolution setup kept every other frame and added a ~5 s write of 9.8 MB). Frames are
     dropped for `cfg::kSessionSettleMs` (60 s) after the RAW setup: the level above black, light and dark alike, falls
     after the setup (about 20 % in 10 s, 47 % in 54 s; hot pixels too), so early frames matched neither later ones
     nor a dark.
@@ -555,7 +558,7 @@ share (below):
     `{"start":true[,"exp","gain","time"]}` (the list, or one pair; `time` names the runs) -> 202 | 409 busy | 503 nocam/nocard; `{"check":true[,"exp","gain"]}`
     -> 202 and the answer in `chk` (a new `seq`: pairs without a master dark, estimated seconds; the card is read by the
     module's own task, never the httpd task); `{"stop":true}`; `{"pairs":"10x1,20x4","frames":10}` stores the list in NVS
-    (`darkpairs`, `darkfrm`; blank pairs = the defaults). The run is an on-demand task with a 4 KB PSRAM stack (it never writes flash; it suspends itself at its end and the
+    (`darkpairs2`, `darkfrm2`; blank pairs = the defaults). The run is an on-demand task with a 4 KB PSRAM stack (it never writes flash; it suspends itself at its end and the
     next start deletes it with `vTaskDeleteWithCaps`), the check and the NVS save are short self-deleting tasks with an
     internal stack, like Optics' saver, created by the request; 503 lowmem when it cannot be created, and then nothing is held) calling `session::start(chain)` for
     each pair without a master dark (one dark run of `frames` frames in the night's `DARKRUNS`, its UTC start the POST's
@@ -576,8 +579,8 @@ share (below):
     shot, any mode, with everything a session does).
     A flag that is not `true`, both flags, Auto with `exp`, `dark` or `stack` with either, other counts or gains: 400.
     Auto (`core/Session sessionAutoExposure`, `sessionAutoLock`): after the settle one probe frame at 5 s, only its
-    median read; exposure = 5 s x (170 - 67) / (median - 67), rounded down to 1, 2, 5, 10, 20, 30, 40, 50 s (a median at
-    or below the 67 ADU black: 50 s; 250 or more: 1 s); the sensor is set up again at that exposure, only then is the run
+    median read; exposure = 5 s x (170 - 67) / (median - 67), rounded down to 1, 2, 5, 10, 20 s (a median at
+    or below the 67 ADU black: 20 s; 250 or more: 1 s); the sensor is set up again at that exposure, only then is the run
     named and its folder made, two frames are dropped, and the exposure stays locked (FITS, session.txt, the guider's
     timing). The probe never reaches the stack, the guider, the alignment reference or the card. The 202 has `"id":""`
     for Auto until the lock.
@@ -591,34 +594,49 @@ share (below):
     here (409 busy).
   - Files (the nights tree above): the id is the run folder's name, the `<base>` above, in its
     night's `RAWS` (dark runs `DARKRUNS`), its JPEG in the night's `STACKED`. `<base>_001.fits ...` (BITPIX 16,
-    BZERO 32768, ADU << 8, BAYERPAT BGGR, EXPTIME, GAIN, DATE-OBS per frame when the phone sent a time, OBJECT),
+    BZERO 32768, ADU << 8, BAYERPAT GRBG, EXPTIME, GAIN, DATE-OBS per frame when the phone sent a time, OBJECT),
     `<base>.txt` (the key=value head, then settings, registers, timing, per frame: time, mean (the scene's light level), median,
     sd, min, max, zero and clipped counts, hot pixels (median + 20 ADU or more), stars, shift; then the stack's
     alignment, master dark, noise check, mean level and result),
-    `<base>.fits` (BITPIX -32, mean ADU / 255, STACKCNT) and `<base>.jpg` (the full 2556x1920 in
+    `<base>.fits` (BITPIX -32, mean ADU / 255, STACKCNT) and `<base>.jpg` (the full binned 1280x948 in
     colour: the stack read back from its FITS strip by strip, bilinear demosaic (`stackDebayerRow`), the stretch of a
     4x4-binned preview, white balance and stretch through one 64 K table per colour, baseline JPEG quality 90, 4:4:4, eight rows at a time (`core/Jpeg`, the
     project's own encoder from ITU-T T.81); the phone shows it scaled by CSS). The card's files go out through `net/Files` (below): the Camera page's Last
     stack card links the stack JPEG and FITS and session.txt; Images lists the frames. All card I/O runs as
     jobs in the SD task (`sd::job`).
-  - Stacking (its own idle+1 task after the last frame): stars on a 4x4-binned luminance (local maxima with a lit
-    neighbourhood, so a hot pixel is not a star), translation to frame 1 by pair voting, rounded to even pixels (the
-    Bayer pattern stays). Fewer than 3 stars in frame 1, too few agreeing pairs, or a shift over a tenth of the frame:
-    zero offset, logged, so noise or a lit scene never shifts a frame. Then the mean at full resolution in 128-row
-    strips read back from the card (a full-frame float sum does not fit the PSRAM), the float FITS, then the colour JPEG.
-    Noise check in session.txt: one-frame temporal noise (frame 1 - 2) against the mean of half the frames (odd minus
-    even), expected sqrt(N/2) better. `POST /api/cam/stack {"dir":"<run folder>"}` stacks a session again (an old
-    card's frames named `<old id>_0001.fits` too), aligning from the files (503 `lowmem` when the stack buffers do not fit).
+  - Stacking (its own idle+1 task after the last frame, design `plans/archive/camera/design.md` §5): the frames' k, sigma,
+    stars and shifts come from the camera task's live calibration (stars on the calibrated 640x474 star image, 2x2
+    cells of the binned frame, inside the sensor's valid area, minus k x the master's binned X, the master check
+    dropping dark blobs; translation to frame 1 by pair voting, rounded to even pixels; fewer than 3 stars in frame 1,
+    too few agreeing pairs or a shift over a tenth of the frame: zero offset, logged). The stack reads the frames back in
+    strips of R rows (R = clamp(2 MiB / (N x 2560), 8, 40), even; `core/MemBudget` `memStackRows`): per frame and strip
+    C = L - bias - k x X with the master's rows, the master's hot list repaired (`core/Calib` `calibListRepair`, 4
+    unrepaired rows each side), shifted into the N-frame strip buffer (int16 ADU x 16); each strip combined with the
+    sigma clip (kappa 3, 3 rounds, floor = the run's temporal sigma; N <= 4 or no temporal sigma: the plain mean; over
+    50 frames two passes, each strip's frames read twice); the stack rule (star-safe hot, cold) 18 rows behind the
+    combine, per part of up to R rows with its own sigma, the reference frame's stars masked (`calibRuleAdd`). Then the
+    float FITS (ADU above the bias), the preview, the colour JPEG, both written as `.part` and renamed once both are
+    whole (a failed or stopped stack leaves the run's earlier ones; `core/SdCheck` removes a part a power cut left). Without a matching master (or a session that did
+    not prepare it): no bias, dark or list repair, combine and stack rule only. session.txt: the calibration (k
+    range, list repairs per frame), the combiner and `rejected_pct=`, `repair_hot=`/`repair_cold=`, `bias=`,
+    `temporal_sigma=`, step times (`stack: reads ... jpeg ... s`); the FITS two `HISTORY` cards for them besides the
+    white balance one. Noise check in session.txt: one-frame temporal noise (frame 1 - 2) against the mean of half
+    the frames (odd minus even), expected sqrt(N/2) better. `POST /api/cam/stack {"dir":"<run folder>"}` stacks a
+    binned run again: pass 1 reads each frame once (k refitted to today's matching master, sigma, stars and shifts, the
+    hot list, the temporal sigma from frames 1-2), pass 2 is the stack above; a full-resolution run is refused `oldrun`
+    (503 `lowmem` when the stack buffers do not fit: `kMemStackPsram`, the peak over every N, ~5.8 MB at N = 20, and
+    the largest strip buffer as one block; a session is checked for its own N, `memStackPsram(N)`).
   - Master darks: a session with `"dark":true` (cap on, a dark run in `DARKRUNS`) writes IMAGETYP DARK frames and stacks
-    them without alignment into `/OAFE/DARKS/<exp>s_x<gain>.fits` with a `.txt` (exposure, gain, frames, run, start)
-    (`core/Session` `darkName`: the exposure as set in whole lines, so lights and darks of the same request meet; a newer
-    dark replaces it, a failed one leaves none) instead of the run's `stack.fits`; the colour JPEG stays in the run
+    them without alignment into `/OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits` with a `.txt` (exposure, gain, frames, run, start, bias)
+    (`core/Session` `darkName`: the exposure as set in whole lines, so lights and darks of the same request meet; a run with at least as many frames
+    replaces it, via a `.part` swap, a failed one leaves none) instead of the run's `stack.fits`; the colour JPEG stays in the run
     folder. A light stack looks for that file
-    (`darkMatches`: float, 2556x1920, IMAGETYP DARK, same gain, exposure within 0.5 %) and subtracts it from each frame
-    at the frame's own sensor pixels before the shift (`stackAddRowDark`), reading per 128-row strip the dark rows the
-    frames' shifts need (ADU x 256 in PSRAM, at most 256 rows); frames drifting more than 128 rows apart, no memory, or no
-    match: not subtracted. session.txt says which; the stack FITS gets `HISTORY dark subtracted: OAFE/DARKS/...`. The mean
-    may go below 0 after a dark (kept in the float FITS, 0 in the JPEG).
+    (`darkMatches`: float, 1280x948, IMAGETYP DARK, same gain, exposure within 0.5 %, same `OAFEMODE` and `OAFETEMP`) and calibrates
+    each frame with it at the frame's own sensor pixels before the shift (above), reading per strip the master rows the
+    frames' shifts need (ADU x 256 in PSRAM, R + 64 rows); frames drifting more than 56 rows apart, no memory, or no
+    match: not calibrated. session.txt says which. A dark run's frames go through the same combiner raw (no
+    alignment, calibration or stack rule; floor = the dark run's temporal sigma), so hits never enter a master; its
+    `HISTORY` gives the share rejected. The mean may go below 0 after a dark (kept in the float FITS, 0 in the JPEG).
   - White balance (`core/Stack` `stackWhiteBalance`), the colour JPEG only: per channel a black (the median of the
     4x4-binned preview: the ~67 ADU black level or what a dark left, plus the sky background, which turns neutral) and
     a grey-world gain over the blocks clearly above the background (R + 2G + B above the medians over 5 sigma: a block
@@ -808,7 +826,7 @@ share (below):
     192 KB; a bigger one is skipped, `"preview":"big"`) into one of two PSRAM buffers (the latest wins). `GET
     /api/cam/frame?img=1` hands it to a small send task (`httpd_req_async_handler_begin`, 6 KB PSRAM stack), so the httpd
     task never sends it; 204 before the first preview or while one is being sent. PSRAM about 430 KB over the guide
-    loop, freed when it ends, so a later session's 4.9 MB RAW block fits.
+    loop, freed when it ends, so a later session's RAW buffers fit.
   - `POST {"start":true[,"exp","gain","keep"]}` -> 202 `{"run":n}`; a lease (`?run=n` on the 1 s status GET, 15 s); 409
     `busy` (a session, stack, dark run, solve, autofocus, calibration), 409 `live`, 503 `nocam`/`lowmem`; at the
     finder the automatic guide loop hands the camera over (`loop` stays `starting`, up to 20 s). A Live request ends it
@@ -1221,6 +1239,6 @@ are specified in `plans/archive/bridge-webui/design.md` §11 (the rows marked �
 
 Shipped in v0.11.0: `fw-ui-protocol`, `camera-live`, `webui-core`, `focus-esp32` and `autofocus`, on top of `bridge-core`
 (v0.9.0) and slices 0-4. `robin-level` (slice 4: MPU-6050 level and RA home) and `camera-stack` (long exposures by sensor
-registers up to 50 s, sessions, stacking) shipped in v0.12.0. v0.13.0 ships `autoguide`, `plate-solve` (with polar
+registers up to 50 s then, sessions, stacking) shipped in v0.12.0. v0.13.0 ships `autoguide`, `plate-solve` (with polar
 alignment), `planes` (experimental), the alignment pick, Motors rows, the DEC sensor and signed Link updates; none of it has run
 under a sky yet (`docs/first-night.md`).

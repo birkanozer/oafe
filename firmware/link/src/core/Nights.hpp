@@ -8,7 +8,7 @@
 //   /OAFE/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits.., <base>.fits (stack), <base>.txt: the folder is named as
 //                                           its JPEG (stackJpg)
 //   /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   <base>_001.fits.., <base>.fits, <base>.jpg (its stack preview), <base>.txt
-//   /OAFE/DARKS/<exp>s_x<gain>.fits (+ .txt)                                  master darks (core/Session darkName)
+//   /OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits (+ .txt)                           master darks (core/Session darkName)
 // <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>: the target NT with none (a user target NT is refused:
 // targetOk), the exposure auto<exp>s for an Auto session (its metered one), the full UTC start. With no clock the
 // S nnnn number (the S number the SD task hands out) stands in the place of the time. `x` is always the gain, `n`

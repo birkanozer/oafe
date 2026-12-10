@@ -41,7 +41,7 @@ struct Writers
     bool stacking;         // reads runDir, writes its stack files there (a dark's master to OAFE/DARKS)
     bool firmware;         // a controller update: OAFE/FIRMWARE, OAFE/BACKUP
     bool formatting;       // the whole card
-    const char *darkFile = nullptr;  // "OAFE/DARKS/<exp>s_x<gain>.fits": the master the exposing session's stack will read
+    const char *darkFile = nullptr;  // "OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits": the master the exposing session's stack will read
 };
 // Whether `path` (a folder, or a file in one) is being written: the route refuses it (409 "writing"); the run's STACKED
 // JPEG (nights stackJpg) counts as its folder. A night's folders stay listable while a session writes into one of its

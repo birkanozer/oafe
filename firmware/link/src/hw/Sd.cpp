@@ -179,6 +179,17 @@ class CardFs : public sdcheck::Fs
         closedir(d);
         return true;
     }
+    long head(const std::string &path, char *buf, size_t n) override
+    {
+        struct stat sb {};
+        FILE *f = stat(path.c_str(), &sb) == 0 ? std::fopen(path.c_str(), "rb") : nullptr;
+        if (!f)
+            return -1;
+        std::memset(buf, 0, n);
+        const size_t got = std::fread(buf, 1, n, f);
+        std::fclose(f);
+        return got == n || got == static_cast<size_t>(sb.st_size) ? static_cast<long>(sb.st_size) : -1;
+    }
     bool writeFile(const std::string &path, const char *text) override
     {
         FILE *f = std::fopen(path.c_str(), "wb");
@@ -636,6 +647,8 @@ uint32_t reserveSessionSeq()
     portEXIT_CRITICAL(&lock);
     return seq;
 }
+
+unsigned stackLeft() { return task ? static_cast<unsigned>(uxTaskGetStackHighWaterMark(task)) : 0; }
 
 bool begin()
 {

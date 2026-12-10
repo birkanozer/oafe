@@ -388,11 +388,12 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame)
     const RaDec hintNow = j.req.hasHint ? RaDec{j.req.ra, j.req.dec} : mount;
     Star stars[kSolveMaxImg];
     int ns = 0;
+    int fw = kW, fh = kH;  // the stars' frame in sensor pixels: a session's own (binned), else the RAW frame
     if (j.kind == Kind::Session)
     {
         uint32_t age = 0;
         setState(SolveState::Solving);
-        ns = session::lastStars(stars, kSolveMaxImg, age);
+        ns = session::lastStars(stars, kSolveMaxImg, age, fw, fh);
         if (ns == 0 || age > cfg::kSolveSessionAgeMs)  // none since boot (age 0xFFFFFFFF), or too old
             return "noframe";
     }
@@ -443,7 +444,7 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame)
     }
     jdFrame = jdNow(j);
     SolveStar img[kSolveMaxImg];
-    const int n = solveStarsFromBinned(stars, ns, kW, kH, static_cast<float>(cfg::kSolveMaskPx), img);
+    const int n = solveStarsFromBinned(stars, ns, fw, fh, static_cast<float>(cfg::kSolveMaskPx), img);
     portENTER_CRITICAL(&lock);
     st.stars = n;
     portEXIT_CRITICAL(&lock);
