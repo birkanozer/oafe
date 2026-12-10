@@ -54,6 +54,8 @@ BRIDGE_LOCAL = ESP_DIR / "include" / "Configuration_bridge_local.hpp"
 MAX_ROOT_WINDOWS = 34
 PIO_VERSION = "6.2.0"  # the version the repo's own .venv runs (wiki Manual Installation)
 CRYPTO_VERSION = "46.0.7"  # release signature checks (tools/sign_release.py); CI pins the same
+# Both packages and every dependency, pinned with hashes (tools/requirements.in -> tools/requirements.txt, see its header).
+PIP_HASHED = ["-m", "pip", "install", "--disable-pip-version-check", "--require-hashes", "-r", str(ROOT / "tools" / "requirements.txt")]
 REPO = "birkanozer/oafe"
 PUBLIC_AP_PASS = "oafe12345"  # the documented default (D7): public, so never masked
 MIN_TARGET_VOLTS = 3.0  # ST-Link alone back-powers the Robin at ~2 V: never flash then
@@ -813,7 +815,7 @@ def tools_step(sides, controller, install, ask_yes):
         ok = False
     else:
         OUT.step(f"PlatformIO {PIO_VERSION} into .venv", "installing")
-        code, _ = run([sys.executable if in_repo_venv() else venv_python(), "-m", "pip", "install", "--disable-pip-version-check", f"platformio=={PIO_VERSION}"])
+        code, _ = run([sys.executable if in_repo_venv() else venv_python(), *PIP_HASHED])
         if code != 0:
             OUT.step("PlatformIO", "FAILED", "check the internet connection, then run again (install.log has the pip output)")
             return False
@@ -829,7 +831,7 @@ def tools_step(sides, controller, install, ask_yes):
         ok = False
     else:
         OUT.step(f"cryptography {CRYPTO_VERSION} into .venv", "installing")
-        code, _ = run([sys.executable if in_repo_venv() else venv_python(), "-m", "pip", "install", "--disable-pip-version-check", f"cryptography=={CRYPTO_VERSION}"])
+        code, _ = run([sys.executable if in_repo_venv() else venv_python(), *PIP_HASHED])
         if code != 0:
             OUT.step("cryptography", "FAILED", "check the internet connection, then run again (install.log has the pip output)")
             return False
@@ -880,7 +882,7 @@ def tools_step(sides, controller, install, ask_yes):
                 ok = False
             else:
                 OUT.step("pyserial (port list)", "installing")
-                run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "pyserial"])
+                run([sys.executable, *PIP_HASHED])
 
     drivers_step(sides, install, ask_yes)
     if shutil.which("git"):

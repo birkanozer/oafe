@@ -56,9 +56,9 @@ jobs:
         with:
           python-version: "3.13"
 
-      # PlatformIO: the version the repo's .venv runs (tools/installer.py PIO_VERSION). cryptography: the signing tests.
+      # PlatformIO: the version the repo's .venv runs (tools/installer.py PIO_VERSION). cryptography: the signing tests. Hash-pinned: tools/requirements.txt.
       - name: Install PlatformIO
-        run: python -m pip install "platformio==6.2.0" "cryptography==46.0.7"
+        run: python -m pip install --require-hashes -r tools/requirements.txt
 
       - name: Tests
         run: |

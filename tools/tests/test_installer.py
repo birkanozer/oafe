@@ -15,6 +15,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import installer as I  # noqa: E402
 
 
+class RequirementsFile(unittest.TestCase):
+    def test_pins_match_installer_and_every_line_has_hashes(self):
+        text = (I.ROOT / "tools" / "requirements.txt").read_text(encoding="utf-8")
+        self.assertIn(f"\nplatformio=={I.PIO_VERSION} \\\n", text)
+        self.assertIn(f"\ncryptography=={I.CRYPTO_VERSION} \\\n", text)
+        entries = [b for b in text.split("\n\n") if "==" in b]
+        self.assertTrue(entries and all("--hash=sha256:" in b for b in entries))
+
+
 def good_answers(env="robin_e3"):
     return I.defaults_for(env, "esp32s3cam", robin_text=I.robin_paths(env)[0].read_text(encoding="utf-8"),
                           bridge_local_text="")

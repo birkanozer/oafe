@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Docs
+- Troubleshooting: a Windows laptop may not list `OAFE-Link` for minutes.
+
+### Security
+- Python packages of the installer, CI and the release workflow are pinned by hash: `tools/requirements.txt` (made from
+  `tools/requirements.in` with `uv pip compile --universal --python-version 3.10 --generate-hashes`), installed with
+  `--require-hashes`. Refresh both when `PIO_VERSION` or `CRYPTO_VERSION` changes.
+
 ## [v0.22.0-beta.1] - 2026-12-10
 
 Bench findings of 2026-12-07 (Link 0.21.0-beta.3 on home WiFi): the page dropped its WebSocket on page bursts, the
