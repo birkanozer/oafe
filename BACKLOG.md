@@ -77,6 +77,8 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] A 20-frame session lost one exposure slot (bench t10, cause unproven: the driver's early handover missing once is the lead); the loop now logs "frame N: M exposure slot(s) lost before it", read the next night's log (patch)
 - [ ] The silent chip reset right after a stack started (bench t10; the stack task now has 12 KB, the cause is unproven: a brownout or glitch fits better than overflow); the boot log now names the reset reason: after any unexplained reboot read it, a reason other than 11 (ESP_RST_USB, the flasher's own reset) is the lead (patch)
 
+- [ ] Python packages in the installer, `ci.yml` and `release.yml` are pinned by version but not by hash: a
+  requirements file with hashes, installed with `--require-hashes` in all three (security review 2026-12-10, L4) (patch)
 
 ## Later
 - **Sky benchmark: one short and one long test, the same on every rig (user 2026-12-09).** A built-in way to compare

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.1] - 2026-12-10
+
 Bench findings of 2026-12-07 (Link 0.21.0-beta.3 on home WiFi): the page dropped its WebSocket on page bursts, the
 Frame view and sessions failed with `lowmem` after some uptime, and downloads and the page itself were cut off.
 
