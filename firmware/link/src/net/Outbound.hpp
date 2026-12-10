@@ -3,7 +3,7 @@
 #include <atomic>
 
 // The one outbound HTTPS client socket (firmware/link/CLAUDE.md "Sockets"): the GitHub update download or check (net/Update),
-// the catalog build's source files (hw/Catalog, one file per take) and the ADS-B fetch (net/Planes) take turns.
+// the catalog build's source files (hw/Catalog, one file per take) take turns.
 // take() never blocks: false while another holds it (the caller answers or records "busy"); give() after the client is
 // cleaned up, on every way out.
 namespace bridge::outbound

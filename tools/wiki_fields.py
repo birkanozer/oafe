@@ -22,14 +22,13 @@ PAGES = {"status": "Status", "point": "Point", "adjust": "Adjust",
 NAMES = {"help_stState": "State (big line)", "help_stFlags": "Synced / Target line",
          "help_adTabs": "Axis tabs", "help_afPlot": "Autofocus curve", "help_pad": "Pad (nine buttons)",
          "help_adHomeAx": "Set home for (axis)",
-         "help_plRadius": "Radius", "help_fcOut": "In − / Out +", "help_updVersion": "This Link / latest release",
+         "help_fcOut": "In − / Out +", "help_updVersion": "This Link / latest release",
          "help_sdInfo": "Card size and free space", "help_catInfo": "Catalog on the card",
          "help_sdCheck": "Folder check", "help_gdGraph": "Guide graph", "help_optPresets": "Preset list",
          "help_gdBlApply": "Use as DEC backlash", "help_camMode": "Frame / Live", "help_hist": "Histogram", "help_gdRms": "RMS line", "help_slvUseScale": "Use measured"}
 BLOCKS = {"ptConfirm": "Target card",
           "adFocus": "Step: Focus", "suConfirm": "Site confirm", "camAll": "View", "camCtl": "Live video settings", "vsFrame": "Frame settings",
           "apForm": "Own WiFi"}
-SKIP = {"plSec"}  # the Planes section: switched off in this build (OAFE_PLANES 0)
 # Layers outside the page sections that belong to one page: id -> (page, heading).
 LAYERS = {"vset": ("camera", None), "sesAdvBox": ("camera", "Custom session")}
 SUBS = {"setup": "Settings > Setup", "mount": "Settings > Mount", "opt": "Settings > Optics",
@@ -80,10 +79,9 @@ class Page(HTMLParser):
             self.heading = BLOCKS[a["id"]]
         if tag in ("h2", "h3", "summary") and a.get("data-t"):
             self.heading = EN.get(a["data-t"], a["data-t"])
-        skipped = any(pa.get("id") in SKIP for _, pa in self.stack)
-        if tag == "dl" and a.get("id") and "grid" in a.get("class", "") and not skipped:
+        if tag == "dl" and a.get("id") and "grid" in a.get("class", ""):
             self.grids.append((self.place(), self.heading, a["id"]))
-        if "data-help" in a and self.page and not skipped:
+        if "data-help" in a and self.page:
             self.rows.append((self.place(), self.heading, self.label(tag, a), a["data-help"], limits(tag, a)))
 
     def handle_endtag(self, tag):

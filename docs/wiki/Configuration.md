@@ -168,8 +168,7 @@ MCU-level choices: `board`, the serial port flags (`PIO_FRAMEWORK_ARDUINO_ENABLE
 | `OAFE_FOCUS_INVERT` | 0 | focus direction |
 | `OAFE_FOCUS_SPEED`, `OAFE_FOCUS_ACCEL` | 800, 1000 | half steps/s, half steps/s^2 |
 | `OAFE_FOCUS_MAX_STEPS` | 100000 | focus range 0..this |
-| `OAFE_PLANES` | 0 | ADS-B planes (off for now) |
-| `OAFE_RA_LIMIT_LEFT_H`, `OAFE_RA_LIMIT_RIGHT_H`, `OAFE_RA_PHYSICAL_LIMIT_H` | 5, 7, 7 | must equal the controller's RA limits (plane track, polar turn) |
+| `OAFE_RA_PHYSICAL_LIMIT_H` | 7 | must equal the controller's `RA_PHYSICAL_LIMIT` (the polar turn's limit) |
 | `OAFE_RELEASE_REPO` | `"birkanozer/oafe"` | GitHub repo of the signed releases the Link installs |
 | `OAFE_BRIDGE_BOARD` | `OAFE_BRIDGE_BOARD_ESP32S3_CAM` | set by the env, picks `include/boards/<board>.hpp` |
 

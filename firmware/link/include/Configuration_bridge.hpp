@@ -62,19 +62,7 @@
 #define OAFE_FOCUS_MAX_STEPS 100000  // position limit 0..this; 4096 half steps per output turn
 #endif
 
-// ---- Features ----
-// Planes (ADS-B through a joined hotspot): off for now (BACKLOG "Re-enable planes"). 1 turns them back on.
-#ifndef OAFE_PLANES
-#define OAFE_PLANES 0
-#endif
-
-// ---- Mount limits the Link mirrors (keep equal to the controller's RA_LIMIT_LEFT/RIGHT, RA_PHYSICAL_LIMIT) ----
-#ifndef OAFE_RA_LIMIT_LEFT_H
-#define OAFE_RA_LIMIT_LEFT_H 5.0f
-#endif
-#ifndef OAFE_RA_LIMIT_RIGHT_H
-#define OAFE_RA_LIMIT_RIGHT_H 7.0f
-#endif
+// ---- Mount limit the Link mirrors (keep equal to the controller's RA_PHYSICAL_LIMIT) ----
 #ifndef OAFE_RA_PHYSICAL_LIMIT_H
 #define OAFE_RA_PHYSICAL_LIMIT_H 7.0f
 #endif

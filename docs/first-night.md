@@ -71,12 +71,6 @@ bench checks: [bench-test.md](bench-test.md).
 - [ ] Polar correction from the guide drift: tick it, guide an imaging session for 20+ minutes, note the drift line,
       each correction in session.txt and whether the star stays found after it.
 
-## Planes (disabled for now: skip this section)
-
-- [ ] Hotspot with mobile data joined. Point page > Planes > Show planes. Pick a **high, slow plane in the east**.
-- [ ] Track it with **a hand on STOP**. It stops itself after 3 minutes or on the strict rules (stale data, low, too
-      fast, flip limit).
-
 ## Darks last
 
 - [ ] Cap on the camera. Settings > Camera > **Create dark frames**: confirm "Lens cap on?", let it run (about 35-40 min
@@ -95,6 +89,6 @@ bench checks: [bench-test.md](bench-test.md).
 ## Safety
 
 - STOP is on every page of the phone and on every screen of the LCD: use it first, then think.
-- The LCD's own STOP is seen by the Link within about 1 s: guiding, a plane track and a solve end then.
-- Keep a hand on STOP for planes and for the first guiding run; the mount slews fast.
+- The LCD's own STOP is seen by the Link within about 1 s: guiding and a solve end then.
+- Keep a hand on STOP for the first guiding run; the mount slews fast.
 - Never plug the link cable into a computer, phone or charger (15 V on VBUS).

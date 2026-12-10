@@ -5,7 +5,6 @@ import { $, S, L, parseXu, lockText, on, emit, ask, el, fillGrid, fmtDeg, getJso
 import "./help.js";
 import * as A from "./astro.js";
 import "./point.js";
-import "./planes.js";
 import { focusMoving } from "./adjust.js";
 import { pushed } from "./push.js";
 import "./cam.js";

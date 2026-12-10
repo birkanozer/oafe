@@ -11,7 +11,6 @@ entirely from a phone over **WiFi**, with no internet required:
 - manual jog and automatic GoTo to celestial objects, respecting the mount's mechanical limits;
 - a guided startup sequence (phone time + GPS → home set at the OAE marks, refined by plate solving → ready to track);
 - every motor / gear / driver parameter editable from the phone and persisted on the board;
-- optional plane tracking (experimental, disabled for now) from free ADS-B data when the Link has internet (a joined hotspot);
 - optional Stellarium Mobile PLUS / desktop control.
 
 Phones and browsers are fixed: **only stock Safari, Chrome and Firefox** on the phone — no extra
@@ -46,15 +45,14 @@ them), blind plate solving, autoguiding, a native iOS/Android app.
 
 **Authority split.** The STM32 firmware owns motion, limits, homing and persistent settings — it
 is safe on its own (a dropped WiFi link never leaves a slew running unchecked). The phone owns
-astronomy math, catalogs and UI; the plane fetch and plane tracking are the Link's (§6 "Planes"). The ESP32 is a thin Link (it frames client bytes into LX200 commands, lets several clients share
-the one Drive link through an arbiter, and adds only its own `:XN`/`:XU` polls, guide pulses, plane-track GoTos, plate-solve syncs and an SNTP clock set (once per Drive boot), §6 "Time sources") so the firmware protocol
+astronomy math, catalogs and UI. The ESP32 is a thin Link (it frames client bytes into LX200 commands, lets several clients share
+the one Drive link through an arbiter, and adds only its own `:XN`/`:XU` polls, guide pulses, plate-solve syncs and an SNTP clock set (once per Drive boot), §6 "Time sources") so the firmware protocol
 stays the single source of truth and USB clients (ASCOM, Stellarium desktop, N.I.N.A.) keep working
 unchanged.
 
 **Motion ownership.** The phone and Stellarium are optional: the Drive owns motion. Stellarium only sends the target
 (`:Sr`/`:Sd`/`:MS`) and the Drive does the GoTo and the tracking, so closing the app or dropping the WiFi never stops a
-GoTo, tracking, park or home. A client's disconnect stops only a jog or focus run that client was holding (§6). A plane
-track is the Link's own stream of targets (§6 "Planes"): it ends on its own, never with a client.
+GoTo, tracking, park or home. A client's disconnect stops only a jog or focus run that client was holding (§6).
 
 ## 3. Firmware (`firmware/drive/`)
 
@@ -276,8 +274,7 @@ share (below):
     (`kAutoJoinMaxFails`, `kAutoJoinBackoffMs`; a list edit clears it). Once joined nothing scans (no
     roaming). With On, a hotspot added from a phone on the access point is joined only after that phone leaves.
   - `GET /api/info` carries the station: `sta` (SSID), `staIp`, `staRssi` (0 when not joined) and `join`
-    (`idle`, `scanning`, `joining`); the Network page shows it as the hotspot link. `planes`: the plane feature is
-    built in (`cfg::kPlanesOn`; off for now).
+    (`idle`, `scanning`, `joining`); the Network page shows it as the hotspot link.
 - **Serving over plain HTTP, no certificates (D1).** The web app is built into the firmware (gzipped from `app/` at build time) and served from flash over
   `http://<ip>` or `http://oafe.local` (mDNS, both modes); the LX200 pipe is a WebSocket `ws://` at
   `/ws` on the same origin, and TCP :4030 carries raw LX200 for Stellarium. No HTTPS, no project CA,
@@ -457,8 +454,8 @@ share (below):
     banner offering it. A started build that stops for now is tried again (a soft failure after 10 min, waiting after
     30 s); after a reboot the user taps again and it resumes at the first unfinished file. Its own low-priority task, per source file
     (`tyc2.dat.00..19.gz`, `suppl_1.dat.gz`, about 160 MB in all, from `https://cdsarc.cds.unistra.fr/ftp/I/259/`, the
-    CfA VizieR mirror second; the server that answered last is tried first): HTTPS through the one outbound socket (`net/Outbound`, taken per file, so the planes
-    fetch and firmware checks get it between files; `update::fetchUrl`), the gzip header parsed (`core/Tycho`), the
+    CfA VizieR mirror second; the server that answered last is tried first): HTTPS through the one outbound socket (`net/Outbound`, taken per file, so the firmware
+    checks get it between files; `update::fetchUrl`), the gzip header parsed (`core/Tycho`), the
     deflate stream through the ROM's tinfl into a 32 KB window (the stream's end ends the file; the gzip trailer's
     length and CRC-32 are only logged, as the ROM tinfl keeps its read-ahead bytes), each 207-byte record parsed exactly as `make_catalog.py` (fields as Python's
     `float()`, proper motion to 2027.0, VT else BT to 12.0, tile, half-to-even rounding) into 12-byte records in
@@ -847,7 +844,7 @@ share (below):
     `goto`, `move`, `stopped`, `lease` or a solver token. Any STOP ends it (`solve::stop()`). `centreTargetOf` maps the
     Drive's target, now the aim, back to the original for later Centres; other clients reading `:Gr`/`:Gd` see the aim.
   - Centre after every GoTo (`centreGoto`, default on): `GotoWatch` on every `:XU#` reply fires once on Slewing ->
-    Tracking (a client STOP or move during the slew cancels it; ignored while a Centre or a plane track runs, so the
+    Tracking (a client STOP or move during the slew cancels it; ignored while a Centre runs, so the
     Link's own GoTos never trigger one). Skips, each a `centre.seq` event with `source:"goto"`: `off`, `finder`,
     `nocam`, `session`, `busy`, then in the solve job `solar`/`typed` (the page's mark within 1′ and 10 min of the
     target), the optics' scale tokens, `nocatalog`. No lease. A GoTo from the LCD or Stellarium gets it too; the
@@ -882,7 +879,7 @@ share (below):
     a lost reply never shifts onto the next. A STOP from any client (`Arbiter::stops`, seen in the same loop pass) or the panel's Stop ends a run: a queued solver
     command is dropped and none but a STOP is handed out afterwards (`core/SolveLink`), so a STOP between `:XCA0#` and
     `:MXr` never lets the turn out; a turn already going gets `:Q#` on any end but the normal one (panel Stop, timeout,
-    a failed step), written by the loop at once (`solve::takeStop`, as the plane tracker's), never as a queued Link
+    a failed step), written by the loop at once (`solve::takeStop`), never as a queued Link
     command. A Sync to a stale solve is refused (`"syncError":"moved"`): a client's move or STOP since the solve
     (`Arbiter::interventions`, which also drops the solve at once), or the mount's `:GR`/`:GD` re-read before the
     Sync more than `kSolveSyncMoveArcmin` from the solve's (as it was, or with RA following the sky when tracking is
@@ -946,7 +943,7 @@ share (below):
   - Memory: `POST` is refused 503 `lowmem` when the frame or the catalog does not fit; a run can still end with error
     `lowmem` (RAW init, catalog load) or `catstars` (more catalog stars in the cone than the room sized for them).
   Socket budget: lwIP has 16 sockets, all spoken for: httpd 5 + 3, :4030 4, the live view 3, and one outbound HTTPS
-  client shared by the GitHub update download and the planes fetch (`net/Outbound`, one at a time; the other gets busy).
+  client shared by the GitHub update download and the catalog build (`net/Outbound`, one at a time; the other gets busy).
 - **One arbiter for all clients (D6).** Web app(s), Stellarium and the Link's own polls share the
   Drive link:
   - Client bytes are framed into `:…#` commands (and the `0x06` ACK query); other bytes are dropped,
@@ -957,7 +954,7 @@ share (below):
     the firmware's Meade parser; unknown `:X…` commands are `#`-terminated, other unknown commands
     end on `#` or 150 ms of silence) and goes back to the sender only, one reply per reply-bearing
     command in submission order. Order: STOP class first, then round-robin across clients, the
-    Link's own commands (`:XN` and `:XU#` polls, guide pulses, plane-track and plate-solve commands, the SNTP clock set) only between commands.
+    Link's own commands (`:XN` and `:XU#` polls, guide pulses and plate-solve commands, the SNTP clock set) only between commands.
   - **STOP first.** `:Q#`, `:Qe#`, `:Qw#`, `:Qn#`, `:Qs#` are written at once, even with a reply in
     flight (the Drive answers in order and a STOP has no reply), and queued motion commands are
     dropped. Budget: within 20 ms of reaching the Link.
@@ -1005,13 +1002,12 @@ share (below):
   (`kXuPollMs`, its own timer; 3 unanswered in a row pause it 10 s). Its `state` field is the mount's real motion:
   Slewing, Jogging (jogs, step moves, manual slew, driver check), Parking or Homing (home) gate
   phone updates, their reboot and WiFi scans (`core/XnPoller` `RobinMotion`), on top of the motion commands of the
-  last 5 s (a GoTo shows one poll late) and the Link's own runs (guiding, a plane track, a plate solve or polar run;
+  last 5 s (a GoTo shows one poll late) and the Link's own runs (guiding, a plate solve or polar run;
   an imaging session, its stacking and a file download hold phone updates only). Tracking does not. No Drive, or a
   firmware that answers `#`, counts as not moving once the last moving state is 15 s old (`kXuStaleMs`).
-  This is the Link's only `:XU#`: guiding (tracking before each pulse), plane tracking (the LCD stopped or moved the
-  mount), the SNTP clock set (clock unset) and the polar run (RA turn over) wait for it instead of sending their own;
-  `XnPoller::uiNow` sends the poll at once for them and each takes the reply of a poll sent after it asked. Guiding,
-  plane tracking and polar runs refuse each other (409 busy). The page gets this poll's reply as the `mnt` push (below:
+  This is the Link's only `:XU#`: guiding (tracking before each pulse), the SNTP clock set (clock unset) and the polar run (RA turn over) wait for it instead of sending their own;
+  `XnPoller::uiNow` sends the poll at once for them and each takes the reply of a poll sent after it asked. Guiding
+  and polar runs refuse each other (409 busy). The page gets this poll's reply as the `mnt` push (below:
   the reply text, `:GR#` and `:GD#` sent after each answered `:XU#` only while a page subscribes, at most once a second,
   and the age of the `:XU#` reply), so it sends no mount polls of its own.
 
@@ -1092,48 +1088,7 @@ share (below):
     `off` / `nocam`. **`GET /api/focus/auto`** → `{"state":"idle|running|done|failed","samples":[[pos,hfd],...],
     "best":n|null,"error":"..."}` (`error` only when failed). Phone updates wait while it runs.
 
-- **Planes** (slice `planes`, experimental; `net/Planes`, `core/Planes`, `core/PlaneTrack`). **Disabled for now**:
-  `cfg::kPlanesOn` (`OAFE_PLANES`, default 0) keeps every route below at 404 `{"ok":false,"error":"disabled"}`, starts
-  no task, makes no request and never tracks (`planes::tracking()` false, so no update-gate or guide/solve interlock);
-  `GET /api/info` says `"planes":false` and the page hides the section. As built when on: the phone usually sits on
-  the Link's own WiFi with no internet, so the Link fetches: a low-priority task, once per phone GET and no closer
-  than 15 s (the page asks every 15 s while the list is open), every 2 s while a plane is tracked, GETs `https://api.adsb.lol/v2/point/<lat>/<lon>/<nm>` (airplanes.live
-  as fallback; it answered 403 "contact us" to unregistered clients on 2026-11-30, and a 403 backs a host off an hour,
-  429 a minute) over HTTPS with the IDF certificate bundle (no date check, so no clock needed) through the joined
-  hotspot. The reply is cut into aircraft objects as it streams (no reply buffer); aircraft on the ground, without a
-  position or altitude, or with out-of-range fields are dropped; the 40 highest are kept with their look angle from the
-  phone's site (WGS84, `alt_geom` before `alt_baro`, no refraction). Not during an imaging session (busy), without a
-  joined hotspot (offline) or with under 24 KB internal heap (mbedTLS takes its big blocks from PSRAM, `net/TlsMem`). One TCP socket.
-  adsb.lol allows 500 requests a day per IP without a key (day resets 00:00 UTC): every request counts against a
-  per-UTC-day budget (`core DailyQuota`; the day from SNTP, per boot until SNTP syncs) of 450, or 950 with an adsb.lol
-  API key (NVS `planesKey`, sent to api.adsb.lol only as `x-api-key`); above it nothing is fetched (`quota`).
-  - **`GET /api/planes?lat=&lon=&r=<km 5..100>[&h=<m>]`** → 200 `{"ok":true,"age":ms,"src":"api.adsb.lol",
-    ["error":..,]"track":{..},"planes":[{"hex","flight","el","az","dist" (km),"alt" (m),"gs" (km/h or null),
-    "track" (deg or null),"seen" (s)},...]}` highest first, while a list for that query is under 40 s old; else 503
-    `{"ok":false,"error":"pending|offline|upstream|busy|memory|quota","track":{..}}`. Both carry
-    `"quota":<requests left today>,"key":<a key is stored>` before `"track"`. `track` =
-    `{"state":"idle|running|ended","hex","end","msg","el","az","n"}`.
-  - **`POST /api/planes/track`** `{"hex","lat","lon","h","utc":"<ms as a string>","minAlt"}` → 202; `{"stop":true}` →
-    200; 400 invalid, 404 unknown (not in the current list), 409 busy, 409 quota, 503 offline.
-  - **`POST /api/planes`** `{"key":"<adsb.lol API key>"}` (`""` removes it) → 200; 400 invalid, 500 store. Never read
-    back.
-  - **Tracking runs on the Link**, not the phone: phones lock their screens within a minute, mid-pass, and the Link
-    has the data first-hand, sits next to the arbiter (it sees every client's STOP) and its logic is host-tested. The
-    tracker (loop task) sends as client 0 while the arbiter is idle, every second: the plane's position 1.5 s ahead
-    (dead reckoning), converted to RA/Dec of date with the phone's clock (the Link has none; the app keeps the
-    Drive's clock within 2 s of the phone's), then `:Sr`, `:Sd`, a fresh reply of the Link's `:XU#` poll and `:MS#`. A retarget mid-slew is fine: `:MS#`
-    has no "moving" refusal and the firmware re-plans the slew. The Drive keeps its own slew speed (4 deg/s), limits
-    and `:MS` checks. Ends: user (stop, leaving the page, closing the tab; not a locked screen), interrupted (any
-    client's STOP or motion), mount (`:XU` shows the mount idle after our GoTo, jogging, faulted or sent elsewhere: the
-    LCD's knob never passes the Link), stale (no position within 5 s), low (under `minalt` + 2 deg), fast (RA or Dec
-    over 2 deg/s), limit (within 1 h of where the firmware flips the mount: target RA minus home RA outside
-    -RA_LIMIT_LEFT..RA_LIMIT_RIGHT, home RA taken as LST + 6 h; north of the equator that is around hour angle -1 h and
-    +6 h, so a plane crossing the meridian from the east ends there), refused (`:Sr`/`:Sd`/`:MS`), noreply, timeout
-    (3 min: the Drive's catch-up after a chain of GoTos is a blocking TRK move ~2.4 % as long, ~4 s deaf at 3 min). All
-    but interrupted and mount write `:Q#`. Any non-finite number ends the track before a target is built.
-
-Open risks: Android Chrome's `.local` resolution and WiFi throughput with the camera streaming. (CORS on the ADS-B
-APIs is moot: the Link fetches them.)
+Open risks: Android Chrome's `.local` resolution and WiFi throughput with the camera streaming.
 
 ## 6a. Controller updates (OAFE loader)
 
@@ -1199,9 +1154,6 @@ from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (
   Catalog rows checked 2026-11-30: stars against Hipparcos (VizieR I/239) and the IAU star-name list, Messier positions
   checked against published lists, the 31 rows v0.13.0 had taken from OpenNGC re-derived from SIMBAD (no OpenNGC),
   magnitudes against the Wikipedia Messier table; sources in `app/catalog.js`.
-- **Planes** (Point page, experimental): Show planes → the Link's list within 25/50/100 km (Alt, Az, distance,
-  height), a card per plane, Track / Stop tracking after a confirm; the Link tracks (§6 "Planes"). The look angles use
-  the full-precision site Setup stored on the phone (the mount keeps whole arc-minutes, ~1 km) and the GPS altitude.
 - **Alignment (Adjust > Align, `solve.js` + `align.js`):**
   the bright-star test after the automatic alignment picks from 50 bright, well-known stars named from the catalog (no
   second copy of their data; spread so a few stand well up in any season from 36-42 N). A candidate must be at least the
@@ -1235,10 +1187,9 @@ are specified in `plans/archive/bridge-webui/design.md` §11 (the rows marked �
 | – | `autofocus`: HFD V-curve sweep on the Link, `/api/focus/auto` | after `camera-live`, `focus-esp32` |
 | – | `autoguide`: guide pulses from the session's frames or a guide loop, calibration, `/api/guide`, phone graph | after `camera-stack`, night sky bench |
 | – | `plate-solve`: near plate solving on the Link (Tycho-2 on the card), Sync, re-centre, polar alignment by two solves, `/api/cam/solve` | after `camera-stack` |
-| – | `planes`: ADS-B list through the Link, plane tracking by the Link's own GoTos (experimental) | Link with internet |
 
 Shipped in v0.11.0: `fw-ui-protocol`, `camera-live`, `webui-core`, `focus-esp32` and `autofocus`, on top of `bridge-core`
 (v0.9.0) and slices 0-4. `robin-level` (slice 4: MPU-6050 level and RA home) and `camera-stack` (long exposures by sensor
 registers up to 50 s then, sessions, stacking) shipped in v0.12.0. v0.13.0 ships `autoguide`, `plate-solve` (with polar
-alignment), `planes` (experimental), the alignment pick, Motors rows, the DEC sensor and signed Link updates; none of it has run
+alignment), the alignment pick, Motors rows, the DEC sensor and signed Link updates; none of it has run
 under a sky yet (`docs/first-night.md`).

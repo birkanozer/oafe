@@ -137,8 +137,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   page, never in the Drive's flash or RAM.
 - 2026-11-30 Plate solving and autoguiding run on the Link (camera frames never go through the Drive); guide pulses and
   solve syncs are ordinary LX200 commands, and any STOP or move ends guiding (changed 2026-12-06: a move pauses it).
-- 2026-11-30 Planes are switched off (`OAFE_PLANES 0`: no ADS-B requests, no Planes section). The code stays: free ADS-B
-  from adsb.lol, tracking on the Link (its own GoTos, strict stops, 3 min cap), not a firmware mode.
+- 2026-12-10 Plane tracking removed (user): code, page section, settings and docs gone; ADS-B is not used.
 - 2026-11-30 Renamed OAFE (OpenAstroFirmware Extended); Drive code in `firmware/drive/`, Link in `firmware/link/`,
   GitHub repo `birkanozer/oafe` (renamed from `oae-firmware` 2026-12-01; GitHub redirects the old name, Pages does not). Wire and disk
   formats keep their old names: the signed-image prefix `"oae-bridge "`, the catalog magic `OAESTAR1`,

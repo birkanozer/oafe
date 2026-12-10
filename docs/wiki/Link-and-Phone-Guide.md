@@ -30,7 +30,6 @@ autofocus, optics presets) have their own page: [Camera and Imaging](Camera-and-
 - [Stellarium](#stellarium)
 - [Several clients at once](#several-clients-at-once)
 - [Phone icon](#phone-icon)
-- [Planes (disabled for now)](#planes-disabled-for-now)
 
 ## Connect
 
@@ -360,18 +359,3 @@ Stellarium connections. A client that disconnects stops only a jog or focus run 
 The page is a bookmark with an icon, not an installed app (plain HTTP cannot be installed). iPhone: open it in
 Safari, Share, **Add to Home Screen** (Safari's own menu item). Android: in Chrome, ⋮, **Add to home screen** (Chrome's).
 The page calls it **Phone icon** (Settings > Update).
-
-## Planes (disabled for now)
-
-The Link can list and track planes from free ADS-B data (adsb.lol), but the feature is switched off in this build:
-no ADS-B requests and no Planes section on the Point page (`OAFE_PLANES 0` in
-`firmware/link/include/Configuration_bridge.hpp`; build with `-DOAFE_PLANES=1` to try it). As it worked:
-
-- Point page > Planes > **Show planes** (the Link needs a hotspot with mobile data; set the site from the phone's GPS
-  first). The list (every 15 s) shows each plane's altitude and azimuth from your site, distance and height, highest
-  first. adsb.lol allows about 500 requests a day per address without a key; the Link stops at 450 ("used up", back
-  at 00:00 UTC). A free adsb.lol API key raises it to 950; it is stored on the Link and sent only to adsb.lol.
-- **Track** (after a confirm) sends the mount a new GoTo every second, aimed 1.5 s ahead of the plane. **The mount
-  slews fast: keep a hand on STOP.** It stops by itself after 3 minutes, when the data is over 5 s old, the plane is
-  below the minimum altitude + 2°, faster than 2°/s in RA or Dec, within 1 h of the RA limit, on any STOP and when you
-  leave the page.

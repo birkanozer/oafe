@@ -89,7 +89,7 @@ M31_DIR = "OAFE/NIGHTS/2026-11-30/RAWS/M31_20s_x8_n30_20261130221004"
 hist = [[round(1.2 * math.sin(i / 4.0) + 0.3 * math.cos(i * 1.7), 2), round(0.8 * math.cos(i / 5.0) - 0.2 * math.sin(i * 1.3), 2)] for i in range(60)]
 API = {
     "/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2, "ssid": "OAFE-Link", "defaultPass": False, "defaultPassIgnored": False,
-                  "sta": "Phone Hotspot", "staIp": "172.20.10.4", "staRssi": -61, "join": "idle", "planes": False},
+                  "sta": "Phone Hotspot", "staIp": "172.20.10.4", "staRssi": -61, "join": "idle"},
     "/api/wifi": {"nets": ["Phone Hotspot", "Home WiFi"], "max": 5},
     "/api/sd": {"present": True, "sizeMB": 30436, "freeMB": 28911, "busy": False, "check": {"state": "ok", "unstacked": 0}},
     "/api/catalog": {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes": 16100672, "internet": True,

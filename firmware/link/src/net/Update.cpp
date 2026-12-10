@@ -720,7 +720,7 @@ const char *startJob(updapi::Cmd c, const char *tag, bool down, const char **sta
         return "busy";
     if (!claim(c == updapi::Cmd::Check))
         return "busy";
-    if (!outbound::take())  // the planes fetch holds the one outbound HTTPS socket
+    if (!outbound::take())  // the catalog download holds the one outbound HTTPS socket
     {
         busy = false;
         return "busy";
@@ -921,7 +921,7 @@ void tick(uint32_t now, bool online)
         return autoTimer.ran(updapi::OnlineTimer::Result::Busy, now);
     if (rebooting || !claim(true))  // an upload or a page-started GitHub job
         return autoTimer.ran(updapi::OnlineTimer::Result::Busy, now);
-    if (!outbound::take())  // the planes fetch or the catalog download
+    if (!outbound::take())  // the catalog download
     {
         busy = false;
         return autoTimer.ran(updapi::OnlineTimer::Result::Busy, now);

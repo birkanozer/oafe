@@ -31,7 +31,6 @@
 #include "net/Http.hpp"
 #include "net/Log.hpp"
 #include "net/NetView.hpp"
-#include "net/Planes.hpp"
 #include "net/Sntp.hpp"
 #include "net/Tcp4030.hpp"
 #include "net/TlsMem.hpp"
@@ -63,11 +62,11 @@ RobinUart robin;
 OwnWifi ownWifi = OwnWifi::On;  // assumed until the first :XNG# answer (the Drive's default is Auto since v0.20; a Link with no Drive stays On) (B6 note)
 bool ownWifiKnown = false;      // the first :XNG# answer came: until then (5 s at most) the policy raises no access point
 // The bridge's own command in flight: an :XNG# reply is the Own WiFi setting, an :XNF reply the LCD's focus orders, an
-// :XU# reply the mount state; a Plane reply goes to the plane tracker (net/Planes), a Clock reply to the SNTP clock push
+// :XU# reply the mount state; a Clock reply to the SNTP clock push
 // (core/ClockSync), a Solve reply to the plate solver (hw/Solve), a Fw reply to the controller update (hw/RobinUpdate),
 // an Ra/Dec reply (:GR#/:GD#, sent only while a page subscribes to the mnt push) to the mount view, a Site reply (:Gg#)
 // to the night rule's longitude (core/ClockSync SiteRead).
-enum class Poll : uint8_t { Other, G, F, U, Plane, Clock, Solve, Fw, Ra, Dec, Site };
+enum class Poll : uint8_t { Other, G, F, U, Clock, Solve, Fw, Ra, Dec, Site };
 Poll lastPoll   = Poll::Other;
 bool focusOn    = false;  // the bridge drives the focus motor and answers :F... itself
 Poll unanswered = Poll::Other;  // a command whose reply someone waits for went out and no reply came yet
@@ -78,12 +77,12 @@ int32_t focusScaleSent = 0;     // the focus half steps per mm (* 10) the Drive 
 bool xuLost            = false; // an :XU# went unanswered: the Drive may have restarted (it forgets :XNP)
 // One :XU# owner: the poller's poll (XnPoller::nextUi, every cfg::kXuPollMs) is the only :XU# the bridge sends. Every
 // reply feeds the update gate (robinMotion). A module that needs the mount state newer than its own trigger (a guide
-// pulse: tracking?; a plane update: did the LCD stop or move it?; the SNTP clock push: clock unset?; the plate solver's
+// pulse: tracking?; the SNTP clock push: clock unset?; the plate solver's
 // RA turn: stopped yet?) asks for it (xuWanted): the poll goes at once (XnPoller::uiNow), and the reply (or its loss)
 // goes to the modules that were waiting when that poll went out, not to one that asked later.
 RobinMotion robinMotion;  // the Robin's own moving state, from :XU#
 netview::Mount mount{};   // the last :XU#, :GR#, :GD# replies for the mnt push (net/NetView)
-enum : uint8_t { kXuGuide = 1, kXuPlane = 2, kXuClock = 4, kXuSolve = 8 };
+enum : uint8_t { kXuGuide = 1, kXuClock = 4, kXuSolve = 8 };
 uint8_t xuWaiters = 0;      // who the :XU# in flight answers
 uint32_t xuSentMs = 0;      // when the :XU# in flight went out (automatic guiding counts only replies to polls after a move)
 bool guideWaitsXu = false;  // a guide pulse was asked (guide::ask) and waits for the mount state
@@ -192,13 +191,6 @@ void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in f
         if (guide::confirm(guideId, p != nullptr, p && guideMountTracking(p, n), now, g))
             sendPulse(g);  // queued behind nothing of the bridge's; clients' commands still go first
     }
-    if (w & kXuPlane)
-    {
-        if (p)
-            planes::xuReply(p, n);
-        else
-            planes::xuUnanswered();
-    }
     if (w & kXuClock)
     {
         if (p)
@@ -212,7 +204,7 @@ void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in f
 
 uint8_t xuWanted()
 {
-    return (guideWaitsXu ? kXuGuide : 0) | (planes::wantsXu() ? kXuPlane : 0) | (clockSync.wantsXu() ? kXuClock : 0) |
+    return (guideWaitsXu ? kXuGuide : 0) | (clockSync.wantsXu() ? kXuClock : 0) |
            (solve::wantsXu() ? kXuSolve : 0);
 }
 
@@ -220,12 +212,6 @@ void Sink::reply(ClientId c, const char *p, size_t n)
 {
     if (c == 0)
     {
-        if (lastPoll == Poll::Plane)
-        {
-            unanswered = Poll::Other;
-            planes::reply(p, n);
-            return;
-        }
         OwnWifi o;
         FocusOrders f;
         if (lastPoll == Poll::Solve)
@@ -371,7 +357,6 @@ void setup()
     const bool gd  = guide::begin();    // autoguiding: its task reads the frames, the loop sends the pulses
     const bool frm = frame::begin();    // the Frame loop's preview sender (the loop itself is a session job)
     arbiter.setWatch(watchClient);
-    planes::begin();                    // the lock; its fetch task starts with the first GET /api/planes
     const bool slv = solve::begin();    // plate solving and polar alignment: its own task
     const bool drk = darks::begin();    // the dark-frame list from NVS (the batch runs in on-demand tasks)
     blog::printf("OAFE Link %s (%s): Drive UART%u RX GPIO%d TX GPIO%d @%lu, fs %s, http %s, tcp %u %s, sd task %s, cam task %s\n",
@@ -428,8 +413,8 @@ void loop()
     }
     // The mount moves: a motion command in the last 5 s (a GoTo shows in :XU one poll late) or the Robin says so (a
     // GoTo, home or manual slew started earlier, from any client or the LCD), or one of the bridge's own runs
-    // moves it: guiding (pulses), a plane track (GoTos), a plate solve or polar run (RA turn, sync).
-    const bool ownRun = guide::running() || planes::tracking() || solve::busy();
+    // moves it: guiding (pulses), a plate solve or polar run (RA turn, sync).
+    const bool ownRun = guide::running() || solve::busy();
     const bool moving = arbiter.moved(now, cfg::kUpdateQuietMs) || robinMotion.moving(now) || ownRun;
     const bool quiet  = arbiter.quiet(now, cfg::kUpdateQuietMs) && !robinMotion.moving(now) && !ownRun &&
                        !(focusOn && focus::port().state().moving) &&
@@ -441,7 +426,7 @@ void loop()
     // for the arbiter): an install pauses it (hw/Guide), the Link's reboot waits for the rest as before. WiFi keeps
     // `idle` and `quiet` above, which still count it.
     const bool autoLoop = guide::autoLoop();
-    const bool ownRunUpd = (guide::running() && !autoLoop) || planes::tracking() || solve::busy();
+    const bool ownRunUpd = (guide::running() && !autoLoop) || solve::busy();
     const bool quietUpd = arbiter.quiet(now, cfg::kUpdateQuietMs) && !robinMotion.moving(now) && !ownRunUpd &&
                           !(focusOn && focus::port().state().moving) && !autofocus::running();
     const bool camUpd   = session::busy() && !autoLoop;
@@ -451,15 +436,12 @@ void loop()
                      autofocus::running(), focusOn && focus::port().state().moving);
     netview::setMountMoving(moving);
     refreshState(now);
-    // Plane tracking: the bridge's own GoTos (core/PlaneTrack). A track that ends for its own reason stops the mount.
-    planes::loop(now, arbiter.interventions());
     solve::noteInterventions(arbiter.interventions());  // a client's move makes the last solve stale
     solve::tick(now);      // a run whose phone stopped watching ends (core/Lease)
     frame::tick(now);      // the Frame loop's lease and hand-over, Keep centred's drift solve
     if (focusOn)
         autofocus::tick(now);
-    const bool planeHalt = planes::takeStop();
-    if (solve::takeStop() || planeHalt)  // the polar RA turn halts at once too (panel Stop, timeout)
+    if (solve::takeStop())  // the polar RA turn halts at once too (panel Stop, timeout)
         arbiter.submit(0, ":Q#", 3);  // a STOP: written at once, also halts the focus (as every :Q#)
     GuidePulse settled;
     if (guide::settle(settled))  // a pulse answer the guider's busy mutex held back (guide::confirm)
@@ -468,9 +450,7 @@ void loop()
     {
         // The arbiter gave a reply up (reply cap). A Robin without :XNF or :XU, or no Robin at all, backs off (3 in a
         // row) instead of losing a reply cap every poll.
-        if (unanswered == Poll::Plane)
-            planes::unanswered();
-        else if (unanswered == Poll::F)
+        if (unanswered == Poll::F)
             poller.focusUnanswered(now);
         else if (unanswered == Poll::U)
         {
@@ -496,8 +476,6 @@ void loop()
         GuidePulse gp;
         if (!guideWaitsXu && guide::ask(gp, guideId))  // a correction: ask the mount whether it tracks (no pulse otherwise)
             guideWaitsXu = true;
-        if (!len && (len = planes::next(now, arbiter.interventions(), cmd, sizeof(cmd))) > 0)
-            kind = Poll::Plane;  // ahead of the polls: its updates are due on time
         if (!driveLocks)  // a zero meanwhile is not sent later to a Drive that rebooted into v0.20 (not zeroed since its boot)
             focusZeros = focus::zeroCount();
         else if (!len && focusOn && focus::zeroCount() != focusZeros)  // a client zeroed the focus: tell the Drive, fire and forget

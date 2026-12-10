@@ -11,8 +11,7 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
   `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run and master names, the files inside a run folder by its name, `runFile`, a RAWS run's STACKED JPEG, `stackJpg`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it; `SiteRead`, the site longitude read), `SdApi`, `SdCheck` (the card's folder check at mount: the layout scan and its marker, the folder repair, a master's .part restored and a cut stack's .part removed, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
   (Tycho-2 records to `stars.bin` and its `stars.ids` sidecar of Tycho IDs exactly as `make_catalog.py`: fields, proper motion, tiles, order, header; gzip
   header; tile ranges for the assembly), `Stars` (the star chart's cone from `stars.bin` through a read port: mag 11, the 300 brightest, IDs from `stars.ids`, IAU proper names from `StarNames.inc` by position, `/api/stars` query and body), `Fits`, `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
-  commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Planes` (ADS-B reader, look angle, `/api/planes` bodies), `PlaneTrack` (the Link's own
-  GoTos to a plane and their end rules), `Session` (session bodies and modes, Auto metering and its lock, run names, dark advice, the session text head, OV5640 timing), `Darks` (the Frame presets pair list that Create dark frames and the session picker share, missing-master lookup, time estimate, `/api/cam/darks` bodies), `MemBudget` (the imaging runs' buffer sizes, the stack's strip rows `memStackRows` and its peak over every frame count, the loose `lowmem` check before a run, the heap line, `BufSet`: one owner per run's buffers, handed on with `take`/`adopt`), `Stack` (alignment, darks, demosaic, stretch), `Calib` (the binned frames' calibration: valid and free pixels, high-pass, k fit, repairs, the sigma-clip combiner, the camera task's per-frame `calibFrame`, the stack's strip steps `calibApply`/`calibShiftRow` and the stack rule run one part behind the combine `calibRuleNext`/`calibRuleAdd`, design `plans/archive/camera/design.md` §5), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
+  commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Session` (session bodies and modes, Auto metering and its lock, run names, dark advice, the session text head, OV5640 timing), `Darks` (the Frame presets pair list that Create dark frames and the session picker share, missing-master lookup, time estimate, `/api/cam/darks` bodies), `MemBudget` (the imaging runs' buffer sizes, the stack's strip rows `memStackRows` and its peak over every frame count, the loose `lowmem` check before a run, the heap line, `BufSet`: one owner per run's buffers, handed on with `take`/`adopt`), `Stack` (alignment, darks, demosaic, stretch), `Calib` (the binned frames' calibration: valid and free pixels, high-pass, k fit, repairs, the sigma-clip combiner, the camera task's per-frame `calibFrame`, the stack's strip steps `calibApply`/`calibShiftRow` and the stack rule run one part behind the combine `calibRuleNext`/`calibRuleAdd`, design `plans/archive/camera/design.md` §5), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
   the automatic guiding supervisor `GuideAuto`, which commands pause or stop it, one calibration per camera position and
   its NVS record `GDE2`, `/api/guide` bodies), `FocusStepper` (half-step ramp, focus backlash take-up), `RobinFw` (the controller update: `:XNV#`, asset names, offer and refusals, settings backup and diff,
   `/api/robin/update` body, the settings restore plan and backup list; the loader protocol itself is the shared
@@ -27,8 +26,7 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
   logic goes here first, with a test.
 - `src/net/` ESP32 glue: `Wifi` (STA/AP/mDNS, saved hotspots in NVS), `Http` (esp_http_server, `/api/*`, the page from flash), `Ws`, `Tcp4030`,
   `Update` (`/api/update`: signed uploads, GitHub release downloads in their own task, the background release check, `fetchUrl` for other HTTPS files), `NetView` (state shared with
-  the httpd task), `Planes` (switched off for now by `cfg::kPlanesOn` / `OAFE_PLANES`: routes 404, no task; ADS-B fetch task over HTTPS with its daily request budget, `GET`/`POST /api/planes`, `POST /api/planes/track`, the tracker's
-  loop side), `Sntp` (SNTP once the station has an address), `Outbound` (the one outbound HTTPS socket slot the GitHub download, the catalog fetch and the planes fetch share),
+  the httpd task), `Sntp` (SNTP once the station has an address), `Outbound` (the one outbound HTTPS socket slot the GitHub download, and the catalog fetch share),
   `Console` (the USB console on `Serial`, polled by the loop, a few bytes a pass; left out of `OAFE_SESSIONTEST` /
   `OAFE_CARDDUMP`, which read the port themselves), `Log` (`blog::printf`: the USB log plus a ring for the console),
   `TlsMem` (mbedTLS's allocator: big blocks to PSRAM; the heap numbers for logs and `status`), `Files` (one worker task for
@@ -170,15 +168,14 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   other exit drops it (`update::release()`), and `update::hold()` keeps every other install out meanwhile. The private key lives outside the repo (`~/.oae-keys/`, `tools/sign_release.py`); never commit it.
 - **Sockets.** lwIP has 16 (`CONFIG_LWIP_MAX_SOCKETS` in `sdkconfig.defaults`, the prebuilt core's value), all spoken for: httpd
   `kHttpMaxSockets` (5) + 3, :4030 listener + 2 clients + one refused, live view listener + viewer + one refused, and one
-  outbound HTTPS client (`net/Outbound`: the GitHub update download or check, a catalog build file or the planes
-  fetch, one at a time; the next gets `busy`). SNTP, DNS and mDNS use lwIP pcbs; guiding and plate solving open none; a `net/Files` request (download,
+  outbound HTTPS client (`net/Outbound`: the GitHub update download or check, a catalog build file, one at a time; the next gets `busy`). SNTP, DNS and mDNS use lwIP pcbs; guiding and plate solving open none; a `net/Files` request (download,
   listing, or the bundled page or an asset when the worker is idle: `sendAsset`) keeps its httpd session while it runs or waits (at most 2), and so does a Frame preview being sent by
   `hw/Frame`'s send task (at most 1, off the httpd task). A new server or client slot must take its sockets from one of these.
 - **Internal RAM and TLS.** Internal RAM is what runs out first (task stacks, camera DMA, WiFi and lwIP buffers,
   httpd), PSRAM has megabytes. mbedTLS is built for internal RAM only (`sdkconfig.defaults`, as in the prebuilt core), so `net/TlsMem::begin()`
   (first in `setup()`, before WiFi) replaces its allocator: blocks of `cfg::kTlsPsramFrom` or more from PSRAM first.
   Keep it that way: no second allocator, no `esp_tls`/mbedTLS option that pins buffers internal. Every outbound
-  HTTPS session goes through `net/Update` `open()` (or Planes' own client) and logs `heap tls open` / `tls up (session
+  HTTPS session goes through `net/Update` `open()`  and logs `heap tls open` / `tls up (session
   low N)`, plus one `update: <step> <host> status|failed ...` line per hop (esp, mbedTLS, errno, ms; steps
   `link|drive lookup|sig|image`, `catalog`); `open()` tries a failed connection once more after `cfg::kGhRetryPauseMs`
   (never a memory failure, a refused redirect or an HTTP status: `updapi::retryOpen`), the first client cleaned up first;
@@ -236,7 +233,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   start) and before a nudge `frameNudgeGate` (idle or tracking); both call `guide::yieldNow()` (a Pause also when no run
   is going) before and after the move. A Centre GoTo is in the mount's own coordinates (`core/Frame centreAim`), never a
   Sync. The automatic Centre after a GoTo (Slewing -> Tracking in `:XU#`) runs with no lease and never for the Link's own
-  GoTos (a Centre round, a plane track).
+  GoTos (a Centre round).
 - **Camera task owns the sensor.** Only `hw/Cam`'s task calls `esp_camera_*` and `sensor_t` functions; handlers
   leave requests for it. There is no capture path: a single shot is a session of one frame (camera button, count 1);
   autofocus gets its frames only through `cam::grabJpeg` (a PSRAM copy the camera task hands over).
@@ -256,7 +253,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `Poll` kind routes each reply back (a new Link command needs one). They are: the `:XN` polls (`:XNF` fast only while
   the focus moves or just after an LCD order), the one `:XU#` poll, `:GR#`/`:GD#` after each answered `:XU#` while a page
   subscribes to `mnt` (`XnPoller::nextPos`),
-  guide pulses (`:Mg`), plane-track `:Sr`/`:Sd`/`:MS`, the plate solver's `:GR`/`:GD`/`:Sr`/`:Sd`/`:CM`/`:XHS`/`:XCA0`/`:GX`/
+  guide pulses (`:Mg`), the plate solver's `:GR`/`:GD`/`:Sr`/`:Sd`/`:CM`/`:XHS`/`:XCA0`/`:GX`/
   `:XGT`/`:MXr`/`:MAL`/`:MAZ` (also the guider's polar nudge, run by the solve task, with `:XGL#`/`:Gt#`) and the
   automatic alignment's `:hF#`/`:XCA1#`/`:MXd` (v0.20), Centre on target's `:Gr#`/`:Gd#`/`:Sr`/`:Sd`/`:MS#` and the
   Frame page's nudge `:XCM0`/`:XCM1` (v0.21, solve task, `Poll::Solve`), `:XNZ#` after a
@@ -267,14 +264,14 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `Poll::Site`: the site longitude for the night rule, trusted only while `:XU#` field 16 says a site is set since the
   Drive's boot; read when that flag comes on, after a client's `:Sg`, when the Drive answers after a lost `:XU#` and every
   `cfg::kSiteRecheckMs` (an LCD edit), each read only while the Link is idle; published through `net/NetView`; a dark
-  batch keeps its first pair's site and night, `SessionStart::nightUtc`). A plane track or a polar run ending for its own reason
-  writes `:Q#` at once from the loop (`planes::takeStop`, `solve::takeStop`; it also halts the focus, as every `:Q#`):
+  batch keeps its first pair's site and night, `SessionStart::nightUtc`). A polar run ending for its own reason
+  writes `:Q#` at once from the loop (`solve::takeStop`; it also halts the focus, as every `:Q#`):
   a STOP never waits for the idle gate.
 - **The loop never waits for the guider's mutex** (`hw/Guide`: the guide task holding it can be preempted by the camera
   task): `guide::running()` is a flag, `stop()` is left for the next holder, `ask()`/`confirm()` only try it and
   `guide::settle()` (every pass) hands over a pulse answer held back.
 - **One `:XU#` sender.** Only `XnPoller::nextUi` sends `:XU#` (every second; the update gate's `RobinMotion`). A module
-  that needs the mount state newer than its own trigger (guide pulse, plane update, clock push, polar RA turn) waits for
+  that needs the mount state newer than its own trigger (guide pulse, clock push, polar RA turn) waits for
   it (`xuWanted` in `main.cpp`, `XnPoller::uiNow` sends the poll at once) and gets the reply of the poll that went out
   after it asked; never add a second `:XU#` sender.
 - **`:XN` is the Link's.** Clients are refused `:XN…`; the Link sends its own polls only between client commands.
@@ -310,12 +307,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `:MXr`/`:MXd` ended it in the firmware), the manual mode its `:XSM1#` armed last (`:XSM0#`, unless another client
   still owns a manual slew), its AZ/ALT hold run (`:XCR`, stopped with the silent `:XSQ<id>#`, v0.20; `:XSQ2#`/`:XSQ4#` are STOP class for their client: written at once, a queued `:XCR` of that client is answered `0#`) and its
   `:F+#`/`:F-#` focus run when it disconnects, is kicked or overflows; all go through `Arbiter::drop`.
-  A new way to start a continuous run must be tracked there too. **The one exception is a plane track** (`net/Planes`,
-  `core/PlaneTrack`): the Link's own GoTos outlive the phone that started it (a screen locks mid-pass), so it is not
-  tied to a client; instead it ends on its own within `cfg::kTrackMaxMs` (3 min), on stale data, low, too fast or near
-  the RA flip limit, on any client's STOP or motion (`Arbiter::interventions()`), and when `:XU` shows the LCD stopped
-  or moved the mount. Residual race: an LCD STOP in the few ms between that `:XU#` and the `:MS#` is overridden by
-  that one GoTo (the next update then ends the track).
+  A new way to start a continuous run must be tracked there too.
 - **A controller update owns the controller UART.** After its `:XNB#` (or for a recovery install, only when the Drive
   answers neither `:XNV#` nor `:GVP#`: an app without the loader gets `noloader`, never a blind takeover) `hw/RobinUpdate` owns the
   UART (`RobinUart::own`): `write()`/`read()` do nothing (a STOP `:Q...` still goes out), the arbiter is offline (every client command answered with a

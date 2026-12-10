@@ -1278,7 +1278,7 @@ TEST_F(ArbiterTest, HoldRunEndsWithItsClient)
     const uint32_t before = arb.interventions();
     submit(1, ":XCR2+1#");
     tick();
-    EXPECT_EQ(arb.interventions(), before + 1);  // a client's run: a plane track ends at it
+    EXPECT_EQ(arb.interventions(), before + 1);  // a client's run: a solve's snapshot goes stale
     robin("1#");
     submit(1, ":XCR4-0#");
     tick();

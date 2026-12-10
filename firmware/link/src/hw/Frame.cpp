@@ -28,7 +28,6 @@
 #include "hw/Solve.hpp"
 #include "net/Http.hpp"
 #include "net/Log.hpp"
-#include "net/Planes.hpp"
 
 namespace bridge::frame
 {
@@ -310,8 +309,8 @@ void onXu(const char *p, size_t n, uint32_t iv)
         st = -1;
     if (!gotoWatch.onState(st, iv))
         return;
-    // A GoTo ended, tracking. The Link's own (a Centre round, a plane track) never counts.
-    if (solve::centring() || planes::tracking())
+    // A GoTo ended, tracking. The Link's own (a Centre round) never counts.
+    if (solve::centring())
         return;
     AutoCentreIn in{};
     in.on      = guide::centreGoto();

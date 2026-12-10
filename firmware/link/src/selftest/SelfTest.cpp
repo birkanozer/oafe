@@ -422,21 +422,6 @@ void testRoutes()
                                    (r.status == 400 && std::strstr(body(r), "\"invalid\""))),
         "status %d %.40s", r.status, body(r));
 
-    if (cfg::kPlanesOn)
-    {
-        ok = get("/api/planes", r);
-        rec("http.planes.bad", ok && r.status == 400, "status %d %.40s", r.status, body(r));
-        ok = get("/api/planes?lat=50.03&lon=8.57&r=10", r);  // a neutral site; 503 offline/pending without a hotspot
-        rec("http.planes", ok && (r.status == 200 || r.status == 503) && isJson(r) && jHas(body(r), "track"),
-            "status %d %.80s", r.status, body(r));
-    }
-    else
-    {
-        ok = get("/api/planes?lat=50.03&lon=8.57&r=10", r);  // switched off: no fetch, no task
-        rec("http.planes.off", ok && r.status == 404 && std::strstr(body(r), "\"disabled\""), "status %d %.60s",
-            r.status, body(r));
-    }
-
     // POST refusals (bodies that never change anything)
     ok = request("POST", "/api/focus", r, "{\"stop\":true}", "http://evil.example");
     rec("post.origin.focus", ok && r.status == 403, "status %d %.40s", r.status, body(r));
@@ -461,8 +446,6 @@ void testRoutes()
     rec("post.bad.cam", ok && r.status == 400, "status %d", r.status);
     ok = post("/api/focus/auto", "{\"start\":true,\"range\":10,\"step\":200}", r);
     rec("post.bad.af", ok && r.status == 400, "status %d", r.status);
-    ok = post("/api/planes/track", "{\"hex\":\"ABC!\",\"lat\":1,\"lon\":2,\"utc\":\"1\"}", r);
-    rec("post.bad.planes", ok && r.status == (cfg::kPlanesOn ? 400 : 404), "status %d", r.status);
     ok = post("/api/focus", "not json", r);
     rec("post.bad.json", ok && r.status == 400, "status %d", r.status);
     ok = post("/api/cam/solve", "{\"exp\":2,\"radius\":50}", r);

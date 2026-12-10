@@ -101,8 +101,8 @@ class Arbiter
     // last `ms`. Gate for a reboot after an update.
     bool quiet(uint32_t nowMs, uint32_t ms) const;
     bool moved(uint32_t nowMs, uint32_t ms) const;  // a motion command was sent in the last `ms` (quiet's motion half)
-    // Counts every STOP a client submits and every motion command (focus aside) a client's turn sends: the bridge's own
-    // GoTos (core/PlaneTrack) end when it moves. The bridge's own commands and the stops drop() writes do not count.
+    // Counts every STOP a client submits and every motion command (focus aside) a client's turn sends: a solve's or a Centre's
+    // snapshot goes stale when it moves. The bridge's own commands and the stops drop() writes do not count.
     uint32_t interventions() const { return interventions_; }
     // A client (not the bridge) submitted :SC, :SL or :SG since boot (or since clearClientClock): the bridge leaves the Robin's clock alone
     // (core/ClockSync).

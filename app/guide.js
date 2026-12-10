@@ -126,7 +126,7 @@ async function post(body) {
 }
 $("gdAuto").onchange = (e) => post({ auto: e.target.checked }); // stored on the Link, on by default
 $("gdPfix").onchange = (e) => post({ polarFix: e.target.checked }); // stored on the Link, off by default
-// The docked STOP ends guiding on the Link's arbiter; this also covers a WebSocket that is down (as planes.js).
+// The docked STOP ends guiding on the Link's arbiter; this also covers a WebSocket that is down.
 on("stop", () => { if (running()) postJson("/api/guide", { stop: true }); });
 
 // The Link's push while the Camera page is open: the same body as GET (its 503 "off" body: no guider, as load()).

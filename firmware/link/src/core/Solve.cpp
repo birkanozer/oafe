@@ -119,6 +119,12 @@ RaDec precessToJ2000(RaDec p, double jd)
     return raDecOf(rotZ(rotYneg(rotZ(vecOf(p), -z), -th), -zeta));
 }
 
+double gmstDeg(double jd)
+{
+    const double d = jd - 2451545.0, t = d / 36525;
+    return norm360(280.46061837 + 360.98564736629 * d + 0.000387933 * t * t - t * t * t / 38710000);
+}
+
 double skySeparation(RaDec a, RaDec b)
 {
     const V3 u = vecOf(a), v = vecOf(b);

@@ -411,7 +411,7 @@ struct GuideAutoIn
     bool calStale;     // there is one, but made at a pixel scale too far from today's (nocal reason "scale")
     bool session;      // a light imaging session is queued or exposing (darks and the guide loop do not count)
     bool live;         // live view holds or asks for the camera
-    bool busy;         // another run holds the camera or the mount (solve, plane track, autofocus, dark frames,
+    bool busy;         // another run holds the camera or the mount (solve, autofocus, dark frames,
                        // a session at the finder)
     bool calibrating;  // the guider calibrates (the user's run)
     bool keep = false; // Keep centred (v0.21): the Frame loop runs at the eyepiece with Keep centred on and no session:

@@ -25,7 +25,7 @@
 //   from any client or the LCD) with "Centre after every GoTo" on and the camera on an eyepiece preset, a Centre with no
 //   lease (after the settle time, solve task); skips with core autoCentreSkip's reason, then the solve task's ("solar",
 //   "typed": the page's mark; "notarget", "nocatalog", the optics' scale tokens). A GoTo of the Link's own (a Centre
-//   round, a plane track) never counts.
+//   round) never counts.
 // GET /api/cam/frame[?run=n][&centre=m] -> core/Frame frameStatusJson (run renews the loop's lease, centre the leased
 // Centre's); GET /api/cam/frame?img=1 -> the latest preview (image/jpeg, header X-Frame: <frame counter>), sent by a
 // small task of its own off the httpd task (httpd_req_async_handler_begin, as net/Files; the request's own socket);
@@ -37,7 +37,7 @@
 //     camera), 503 nocam, 503 lowmem;
 //   {"stop":true} -> 200; {"keep":bool} -> 200;
 //   {"nudge":"ra+|ra-|dec+|dec-"} -> 202 (core frameNudgeCmd; the result in "nudge"); 409 rate (within cfg::kNudgeMinMs),
-//     409 busy (a solve or Centre runs, a plane track);
+//     409 busy (a solve or Centre runs);
 //   {"centre":true[,"ra","dec"][,"time"][,"lease":true]} -> 202 {"ok":true[,"run":m]}; the refusals of POST
 //     /api/cam/solve (409 busy, 409 the optics' scale token, 503 nocam/nocard/nocatalog/lowmem);
 //   {"centre":false} -> 200 (ends a Centre run); {"mark":"object|solar|typed","ra","dec"} -> 200 (the page's GoTo target).

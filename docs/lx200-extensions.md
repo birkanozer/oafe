@@ -54,7 +54,7 @@ a client that must know reads `:XU` field 14 before and after.
 
 Read it on connect and poll it (about once a second is plenty; it is cheap). The Link polls it too, one poll for all its uses: once a second
 (its `state` gates Link updates and WiFi scans, architecture §6) and at once before a guide pulse (only while
-Tracking), a plane-track update, the SNTP clock set and during a polar alignment's RA turn. It is built from a fresh snapshot of
+Tracking), the SNTP clock set and during a polar alignment's RA turn. It is built from a fresh snapshot of
 the mount, so it already shows a `:CM`, `:SC` or `:MS` sent just before.
 
 Reply: 17 comma-separated fields, then `#` (a Drive before v0.18 sends the first 12, before v0.20 the first 13; read

@@ -28,7 +28,7 @@
 //   automatic loop is taken over); {"start":true,...} -> 409 {"error":"auto"} (guiding is automatic); {"stop":true}
 //   -> 200 (a STOP: automatic guiding waits until tracking is on again); settings (with "polarFix", "exp", "gain",
 //   "auto", "settle", "centreGoto") -> 200. 400 invalid, 403 origin, 409 {"error":"busy"} (calibrating already,
-//   guiding a session, a solve or a plane track, or for the loop a session, its stacking or autofocus holds
+//   guiding a session or a solve, or for the loop a session, its stacking or autofocus holds
 //   the camera), 503 {"error":"nocam"}, {"error":"lowmem"}, {"error":"off"} (the guide task did not start: also for GET).
 // - GET /api/guide -> core/Guide guideStatusJson with the automatic state, the position and both calibrations.
 // Polar correction from the DEC drift (opt-in "polarFix", default off, kept in NVS; core/Guide Guider::takeNudge). A

@@ -57,32 +57,6 @@
     <input id="ptSearch" type="search" autocomplete="off" spellcheck="false">
     <label class="inline"><input id="ptUp" data-help="help_ptUp" type="checkbox" checked> <span data-t="ptUpOnly"></span></label>
     <ul id="ptList" class="list"></ul>
-    <div id="plSec" hidden><!-- shown only when /api/info says "planes":true -->
-    <h2 data-t="plTitle" data-help="help_plTitle"></h2>
-    <p class="hint" data-t="plHint"></p>
-    <div class="row">
-      <button id="plShow" data-help="help_plShow" type="button"></button>
-      <select id="plRadius" data-help="help_plRadius" aria-label="km"><option value="25">25 km</option><option value="50" selected>50 km</option><option value="100">100 km</option></select>
-    </div>
-    <p id="plMsg" class="msg" role="status"></p>
-    <ul id="plList" class="list" hidden></ul>
-    <details id="plKeyBox" hidden>
-      <summary data-t="plKeyTitle"></summary>
-      <form id="plKeyForm" class="row" autocomplete="off">
-        <label><span data-t="plKey"></span><input id="plKey" type="password" maxlength="64" data-help="help_plKey"></label>
-        <button type="submit" data-t="plSave"></button>
-      </form>
-    </details>
-    <div id="plCard" class="card" hidden>
-      <h2 id="plName"></h2>
-      <dl class="grid" id="plInfo"></dl>
-      <p id="plWarn" class="warn"></p>
-      <div class="row">
-        <button id="plTrack" data-help="help_plTrack" type="button"></button>
-        <button id="plClose" type="button" data-t="cancel"></button>
-      </div>
-    </div>
-    </div>
     </div>
     <div class="sheet">
     <div id="ptConfirm" class="card" hidden>

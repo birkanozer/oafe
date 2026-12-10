@@ -28,7 +28,6 @@
 #include "hw/Optics.hpp"
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
-#include "net/Planes.hpp"
 #include "net/Sntp.hpp"
 
 namespace bridge::solve
@@ -555,7 +554,7 @@ void publishPolar(double angle)
 }
 
 // The RA turn's halt (core SolveLink, one-shot): the loop writes :Q# at once (takeStop: outside the arbiter's idle
-// gate, as the plane tracker's STOP), never a queued bridge command.
+// gate, as the other STOPs), never a queued bridge command.
 void setTurning(bool on)
 {
     portENTER_CRITICAL(&lock);
@@ -1491,7 +1490,7 @@ const char *centrePage(bool hasTarget, double ra, double dec, const char *time, 
     std::snprintf(j.req.time, sizeof(j.req.time), "%s", time ? time : "");
     const bool frames   = session::frameLoop();  // its frames are solved: the camera stays with the loop
     const bool autoLoop = guide::autoLoop();     // the finder's automatic guide loop yields to the exposure
-    if (busy() || planes::tracking() || guide::calibrating())
+    if (busy() || guide::calibrating())
         return "busy";
     if (const char *why = opticsScaleError(optics::scale()))
         return why;
@@ -1524,7 +1523,7 @@ const char *centrePage(bool hasTarget, double ra, double dec, const char *time, 
 const char *centreAuto(const char *source, const FrameMark &mark)
 {
     // As the page's Centre: no move during a calibration, no catalog read during an upload or a format.
-    if (busy() || planes::tracking() || guide::calibrating() || catalog::uploading() || sd::formatting())
+    if (busy() || guide::calibrating() || catalog::uploading() || sd::formatting())
         return "busy";
     const bool keep = std::strcmp(source, "keep") == 0;
     Job j           = centreJob(source, keep ? 1 : cfg::kCentreRounds);
@@ -1585,7 +1584,7 @@ void renew(uint32_t run)
 
 const char *step(int axis, int sign)
 {
-    if (busy() || planes::tracking() || guide::calibrating())  // a move would spoil the calibration
+    if (busy() || guide::calibrating())  // a move would spoil the calibration
         return "busy";
     Job j{};
     j.kind   = Kind::Step;
@@ -1793,12 +1792,12 @@ esp_err_t postSolve(httpd_req_t *req)
         j.kind = Kind::Az;
         break;
     }
-    // A plane track owns the mount; a polar run's RA turn or the ALT/AZ motors would also break guiding. The finder's
+    // A polar run's RA turn or the ALT/AZ motors would also break guiding. The finder's
     // automatic guiding steps aside instead (hw/Guide pauses it while a solve runs).
     const bool polar = j.kind == Kind::Polar || j.kind == Kind::PolarAgain || j.kind == Kind::PolarAuto || j.kind == Kind::Align ||
                        j.kind == Kind::Alt || j.kind == Kind::Az;
     const bool autoLoop = guide::autoLoop();  // the camera's job is the finder's automatic guide loop: it yields
-    if (busy() || planes::tracking() || (polar && guide::running() && !autoLoop))
+    if (busy() || (polar && guide::running() && !autoLoop))
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     if (j.kind == Kind::Sync)
     {

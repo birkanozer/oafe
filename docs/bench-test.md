@@ -733,15 +733,11 @@ Both good update paths must pass before the rig goes out.
 The order under the sky and the per-night notes are in [first-night.md](first-night.md). Cross-cutting checks for the
 same night:
 
-- [ ] STOP from the phone, `:Q#` and the LCD each stop guiding (until tracking is on again) and end a solve and (planes
-      on only) a plane track running at once (the LCD's STOP is seen at the next `:XU#`, within ~1 s).
+- [ ] STOP from the phone, `:Q#` and the LCD each stop guiding (until tracking is on again) and end a solve running at once (the LCD's STOP is seen at the next `:XU#`, within ~1 s).
 - [ ] Both signed-update paths ([Link and Drive updates](#link-and-drive-updates)) pass before the rig goes out.
 - [ ] The clock (SNTP over a joined hotspot, or the phone) is set before the first GoTo.
 - [ ] Free heap and the 5 httpd sockets with the live view, a download and a WebSocket open at once.
 - [ ] Save `session.txt`, the solve results and the guiding RMS.
-- [ ] Planes (only once re-enabled, `OAFE_PLANES 1`): the TLS fetch on this board
-      (internal heap while the live view streams); a real pass with a hand on STOP; tune
-      `kTrackPeriodMs`/`kTrackLeadMs`/`kTrackMaxRateDegS` from it (one GoTo per second makes the RA/DEC ramps restart).
 
 ## Open points of the v0.19 final review
 

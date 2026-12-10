@@ -950,7 +950,7 @@ void endBuild(const char *err)
     vTaskDelete(nullptr);
 }
 
-// The outbound socket for one source file (the planes fetch and firmware checks get it between files): nullptr when
+// The outbound socket for one source file (the firmware checks get it between files): nullptr when
 // taken (outbound::give() after the file), else why not (a stop reason, or "busy" after 30 s).
 const char *takeSlot()
 {

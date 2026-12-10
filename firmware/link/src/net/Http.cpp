@@ -30,7 +30,6 @@
 #include "hw/Solve.hpp"
 #include "net/Files.hpp"
 #include "net/NetView.hpp"
-#include "net/Planes.hpp"
 #include "hw/RobinUpdate.hpp"
 #include "net/Update.hpp"
 #include "net/Wifi.hpp"
@@ -129,15 +128,14 @@ const char *infoBody(char *out, size_t cap)
     const bool driveOld = robinfw::driveBehind();
     // catMissing: no star catalog on the card and a way out: the page offers the Tycho-2 build (never started alone).
     const bool catMissing = v.staIp != 0 && catalog::offerBuild();
-    // planes: the plane feature is built in (cfg::kPlanesOn); the page shows its section only then.
     // page: the phone page's build fingerprint (embed_app.py); a cached page shell from another build refreshes itself
     // (app/fresh.js).
     const int n = std::snprintf(out, cap,
                   "{\"version\":\"%s\",\"page\":\"%s\",\"mode\":%u,\"ip\":\"%s\",\"ssid\":\"%s\",\"sta\":\"%s\",\"staIp\":\"%s\",\"staRssi\":%d,"
-                  "\"join\":\"%s\",\"defaultPass\":%s,\"defaultPassIgnored\":%s,\"newer\":\"%s\",\"driveOld\":%s,\"catMissing\":%s,\"planes\":%s}",
+                  "\"join\":\"%s\",\"defaultPass\":%s,\"defaultPassIgnored\":%s,\"newer\":\"%s\",\"driveOld\":%s,\"catMissing\":%s}",
                   kBridgeVersion, assets::kPageFingerprint, static_cast<unsigned>(v.mode), ip, ssid, sta, staIp, static_cast<int>(v.staRssi),
                   kJoin[static_cast<uint8_t>(v.join) % 3], v.defaultPass ? "true" : "false", v.defaultPassIgnored ? "true" : "false", hasNewer ? newer : "",
-                  driveOld ? "true" : "false", catMissing ? "true" : "false", cfg::kPlanesOn ? "true" : "false");
+                  driveOld ? "true" : "false", catMissing ? "true" : "false");
     return n > 0 && static_cast<size_t>(n) < cap ? "200 OK" : nullptr;
 }
 
@@ -435,8 +433,6 @@ bool begin()
            add("/api/focus/auto", HTTP_GET, autofocus::getAuto) && add("/api/focus/auto", HTTP_POST, autofocus::postAuto) &&
            add("/api/optics", HTTP_GET, optics::getOptics) && add("/api/optics", HTTP_POST, optics::postOptics) &&
            add("/api/guide", HTTP_GET, guide::getGuide) && add("/api/guide", HTTP_POST, guide::postGuide) &&
-           add("/api/planes", HTTP_GET, planes::getPlanes) && add("/api/planes", HTTP_POST, planes::postPlanes) &&
-           add("/api/planes/track", HTTP_POST, planes::postTrack) &&
 #ifdef OAFE_FILES_PROF
            add("/api/prof/blast", HTTP_GET, files::getBlast) &&
 #endif

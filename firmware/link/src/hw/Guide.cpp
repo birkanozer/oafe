@@ -23,7 +23,6 @@
 #include "hw/RobinUpdate.hpp"
 #include "net/Http.hpp"
 #include "net/Log.hpp"
-#include "net/Planes.hpp"
 #include "net/Sntp.hpp"
 #include "net/Update.hpp"
 #include "core/Nights.hpp"
@@ -181,7 +180,7 @@ World look()
     const bool nudge = nudgeBusy || millis() - nudgeEndMs.load() < 500;
     // A solve while the Frame loop runs reads its frames (the camera stays with the loop): only its moves pause guiding
     // (Centre and the nudges call yieldNow).
-    w.busy = (solve::busy() && !nudge && !w.frame) || planes::tracking() || autofocus::running() || darks::running() ||
+    w.busy = (solve::busy() && !nudge && !w.frame) || autofocus::running() || darks::running() ||
              update::installing() || robinfw::installing();
     return w;
 }
@@ -681,7 +680,7 @@ esp_err_t postGuide(httpd_req_t *req)
         const int gain   = r.hasGain ? r.gain : store.prefs.loopGain;
         // The Link's other runs move the mount; a calibration runs already, or a session's frames are being guided
         // (the session holds the camera the calibration needs).
-        if (planes::tracking() || solve::busy() ||
+        if (solve::busy() ||
             (g.running() && (g.state() == GuideState::Calibrating || g.source() == GuideSource::Session)))
             err = "busy";
         else if (autofocus::running() || darks::running())  // the camera's: they go first

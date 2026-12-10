@@ -304,7 +304,7 @@ enforces them.
 | Address |  | The address of the Link on the network, for example to type into a browser. |  |
 | WiFi name |  | The name of the WiFi network the Link is on. |  |
 | Hotspot connection |  | Whether the Link is connected to a phone hotspot, and the signal if so. |  |
-| Phone hotspots | Phone hotspots | Hotspots the Link may join, so it can reach the internet for updates, the star catalog and planes. |  |
+| Phone hotspots | Phone hotspots | Hotspots the Link may join, so it can reach the internet for updates and the star catalog. |  |
 | Phone hotspot name | Phone hotspots | The name of your phone's hotspot, exactly as it shows on the phone. | up to 32 characters |
 | Hotspot password (empty for an open hotspot) | Phone hotspots | The hotspot's password. Leave empty for an open hotspot. | up to 63 characters |
 | Own WiFi password (8 or more characters) | Own WiFi | The password of the Link's own WiFi, 8 or more characters. Change it from the default. | up to 63 characters, at least 8 |

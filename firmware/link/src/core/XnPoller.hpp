@@ -90,7 +90,7 @@ class XnPoller
     // RA and DEC for the mnt push: ":GR#", then ":GD#" after an answered :XU# (uiAnswered); 0 otherwise. They follow
     // the :XU# answers, so a deaf Drive (or the :XU# backoff) costs no reply cap for them.
     size_t nextPos(char *out, size_t cap);
-    // Someone needs the mount state now (main.cpp: a guide pulse, a plane update, the clock push, the solver's RA turn):
+    // Someone needs the mount state now (main.cpp: a guide pulse, the clock push, the solver's RA turn):
     // the next nextUi() sends at once, past the period and a backoff.
     void uiNow() { uNow_ = true; }
 

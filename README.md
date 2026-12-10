@@ -109,8 +109,6 @@ builds. Add your board: [how a board gets on the list](docs/boards.md#how-a-boar
 
 Planned:
 
-- **Planes**: re-enable ADS-B plane tracking (switched off now) once the daily quota, an API key and the phone UX are
-  sorted out.
 - **Non-Latin LCD languages** (Cyrillic, Greek, ...): separate official image variants per board with a language pack
   (own font glyph subset and texts, e.g. `robin-<board>-cyr-firmware.bin`), same settings and update channels; the
   Link offers the variant matching the installed one (the image header already reserves the variant field).
@@ -135,7 +133,7 @@ A motorised mount with a 12 to 24 V supply and a 15 V link cable. Before powerin
 - **Set the camera module's Mini-360 to 5.1 V before connecting the ESP32** (its factory output can destroy it) and
   feed it only 15 V (its input limit is about 23 V).
 - **Change the default WiFi password** (`OAFE-Link` / `oafe12345`): anyone on the WiFi can drive the mount.
-- **Keep a hand on STOP** during GoTos, plane tracking and any first test: the mount slews fast. Any STOP (phone,
+- **Keep a hand on STOP** during GoTos and any first test: the mount slews fast. Any STOP (phone,
   Stellarium, a click on the LCD) halts every motor.
 - Try homing, limits and the first GoTos with the mount **unloaded**.
 
@@ -148,7 +146,7 @@ Full rules and wiring: [Hardware](https://github.com/birkanozer/oafe/wiki/Hardwa
   OpenAstroTech), which `firmware/drive/` forks. For the official firmware and support, go there.
 - Libraries: AccelStepper, TMCStepper, U8g2, the STM32duino core, arduino-esp32, ESP-IDF, esp32-camera, esp_littlefs
   and others. Data and formulas: Tycho-2, Hipparcos, the IAU Catalog of Star Names, SIMBAD, Jean Meeus's *Astronomical
-  Algorithms*, JPL's "Approximate Positions of the Planets", adsb.lol.
+  Algorithms*, JPL's "Approximate Positions of the Planets".
 - *This product uses the Tycho-2 Catalogue (Høg et al. 2000, A&A 355, L27), based on observations made with the ESA
   Hipparcos satellite, accessed through the CDS catalogue service (I/259), licence CC BY-NC 3.0 IGO. This research has
   made use of the VizieR catalogue access tool and of the SIMBAD database, operated at CDS, Strasbourg, France.*

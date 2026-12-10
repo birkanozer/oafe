@@ -134,37 +134,6 @@ constexpr double kGuideDriftSigmas       = 3.0;
 constexpr double kGuideNudgeMaxArcmin    = 2.0;
 constexpr double kGuideNudgeNightArcmin  = 20.0;
 constexpr uint32_t kGuideNudgeHoldMs     = 150000;  // the camera waits at most this for a nudge (move + settle)
-// ---- Planes (net/Planes, core/Planes, core/PlaneTrack): ADS-B through the bridge's internet (a joined hotspot) ----
-// Off for now (BACKLOG "Re-enable planes"): with OAFE_PLANES 0 the bridge makes no ADS-B request at all, its plane
-// routes answer 404 {"ok":false,"error":"disabled"}, no task starts, no track can run, and GET /api/info says
-// "planes":false so the page hides the section. Build with -DOAFE_PLANES=1 to turn it back on.
-constexpr bool kPlanesOn = OAFE_PLANES != 0;
-// Hosts of the readsb v2 API (/v2/point/<lat>/<lon>/<radius nm>), tried in order; the last one that answered goes first.
-// airplanes.live answered 403 "contact us" to unregistered clients (2026-11-30); a 403 backs a host off for an hour.
-constexpr const char *kPlanesHosts[] = {"api.adsb.lol", "api.airplanes.live"};
-constexpr int kPlanesMinKm           = 5;      // GET /api/planes radius r, km
-constexpr int kPlanesMaxKm           = 100;
-// adsb.lol allows 500 requests a day per IP without a key (1000 with a free one): the list is fetched once per GET (the
-// page asks every 15 s while the Planes view is open) and no closer than kPlanesListGapMs; a track fetches every
-// kPlanesGapMs for at most kTrackMaxMs. Every request counts against a per-UTC-day budget (core DailyQuota).
-constexpr uint32_t kPlanesGapMs       = 2000;   // while tracking: fetches at least this far apart
-constexpr uint32_t kPlanesListGapMs   = 15000;  // list only: fetches at least this far apart
-constexpr uint32_t kPlanesKeepMs      = 40000;  // a cached list older than this is not served
-constexpr uint32_t kPlanesDayLimit    = 450;    // requests per UTC day without a key (adsb.lol: 500), then "quota"
-constexpr uint32_t kPlanesDayLimitKey = 950;    // with an adsb.lol API key (its free "adhoc" key: 1000)
-constexpr int kPlanesMax             = 40;     // planes in a reply: the highest ones
-constexpr int kPlanesTimeoutMs       = 5000;   // network timeout of one fetch step (connect, TLS, each read)
-// Plane tracking (the bridge's own GoTos, core/PlaneTrack): ends on its own with any of these.
-constexpr uint32_t kTrackPeriodMs   = 1000;    // one :Sr/:Sd/:XU/:MS update at most this often
-constexpr uint32_t kTrackLeadMs     = 1500;    // each update aims where the plane will be this far ahead
-constexpr uint32_t kTrackStaleMs    = 5000;    // the plane's position older than this ends the track
-constexpr uint32_t kTrackMaxMs      = 180000;  // hard limit of one track. The Robin's arrival catch-up (a blocking TRK
-                                               // move as long as the GoTos ran) is ~2.4 % of it: ~4 s deaf at 3 min
-constexpr int kTrackAltMarginDeg    = 2;       // ends this far above the mount's minimum altitude (before :MS refuses)
-constexpr float kTrackMaxRateDegS   = 2.0f;    // RA or Dec faster than this (deg/s) ends it; the Robin slews 4 deg/s
-constexpr float kTrackFlipGuardH    = 1.0f;    // ends this close (hours) to the RA limits where the firmware flips
-constexpr float kRaLimitLeftH       = OAFE_RA_LIMIT_LEFT_H;   // the firmware's RA_LIMIT_LEFT / RA_LIMIT_RIGHT
-constexpr float kRaLimitRightH      = OAFE_RA_LIMIT_RIGHT_H;
 // ---- Optics (hw/Optics, core/Optics): the phone's telescope, eyepiece, Barlow and camera settings ----
 // The OV5640 module lens opening (entrance pupil), mm: about 1.5 mm (a ~3.6 mm lens near f/2.4). An exit pupil larger
 // than this loses light (the lens stops the telescope down) and vignettes when the lens is off the eye point.
@@ -306,7 +275,7 @@ constexpr uint32_t kFileSendTimeoutS  = 10;
 constexpr uint32_t kAssetSendTimeoutS = 4;
 // httpd session pool (page loads + WebSocket clients); LWIP_MAX_SOCKETS is 16: this + 3 httpd-internal + the :4030
 // listener, its clients and one being refused + the live view's listener, viewer and one being refused + one outbound
-// HTTPS client (net/Outbound: the GitHub update download or check, the catalog build or the planes fetch, one at a
+// HTTPS client (net/Outbound: the GitHub update download or check, the catalog build, one at a
 // time) must fit: 5 + 3 + 4 + 3 + 1 = 16 of 16, nothing spare. SNTP, DNS and mDNS use lwIP pcbs, not sockets; guiding and plate solving open none, and a
 // net/Files request keeps its httpd session while the worker serves it (one running + one waiting: at most 2 held).
 // Idle HTTP sessions are purged (LRU) when the pool is full.
@@ -336,8 +305,8 @@ constexpr uint32_t kGhStackBytes   = 12288;   // the download task (TLS handshak
 // other. What a session still takes from internal RAM (the task stack is apart): the HTTP client's buffers (4 + 2 KB,
 // PSRAM when internal is short), the socket, small mbedTLS pieces, the AES/SHA DMA bounce chunks: about 12 KB at most.
 constexpr size_t kTlsPsramFrom      = 256;
-// Free internal heap and largest block a job wants before it opens a session (the catalog build before each file,
-// the planes fetch; below it they report "memory" and log the heap): the session's ~12 KB + kTlsMinMargin.
+// Free internal heap and largest block a job wants before it opens a session (the catalog build before each file;
+// below it it reports "memory" and log the heap): the session's ~12 KB + kTlsMinMargin.
 constexpr uint32_t kTlsMinInternal  = 24576;
 constexpr uint32_t kTlsMinBlock     = 8192;
 constexpr uint32_t kTlsMinMargin    = 12288;  // internal heap left during a session (the self-test's tls.github rule)

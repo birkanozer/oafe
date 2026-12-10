@@ -21,7 +21,7 @@ bool solveJd(const char *compact, double &jd);
 RaDec precessFromJ2000(RaDec p, double jd);  // J2000 mean -> mean of date (app/astro.js precess, Meeus 21.2/21.3)
 RaDec precessToJ2000(RaDec p, double jd);    // the inverse rotation (the mount's JNow -> catalog)
 double skySeparation(RaDec a, RaDec b);
-double gmstDeg(double jd);  // Greenwich mean sidereal time (app/astro.js gmst); one definition, in core/Planes.cpp
+double gmstDeg(double jd);  // Greenwich mean sidereal time (app/astro.js gmst)
 
 // ---- LX200 text ----
 // :GR# / :Gr# replies "HH:MM:SS#" (or the low-precision "HH:MM.T#"); :GD# / :Gd# "sDD*MM'SS#" (or "sDD*MM#").

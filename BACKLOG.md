@@ -412,10 +412,8 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Round 9 review follow-ups.** (3) SKR Mini E3 V2 over ST-Link connects under reset (NRST wired): untested. (4) A
   pre-0xA7 block (0xA1-0xA5) is migrated at the first boot with the marker cleared first: a power cut in that window
   loses the LCD settings (only users who skip versions); optionally migrate after a few seconds of uptime.
-- **Round 10 follow-ups.** (1) The polar RA turn reads the Drive's `raphys` (`:XCL42#`), but the plane track still uses
-  the compile-time `OAFE_RA_LIMIT_LEFT_H`/`RIGHT_H` mirrors: read `raliml`/`ralimr` before re-enabling planes. (2) The
-  installer could back up and restore the Drive's settings over USB (`:XCL`/`:XCS` on USART1). (3) The Drive LCD has no
-  Update channel row (phone only).
+- **Round 10 follow-ups.** (1) The installer could back up and restore the Drive's settings over USB (`:XCL`/`:XCS` on USART1). (2) The Drive
+  LCD has no Update channel row (phone only).
 - **Link updates follow-ups.** Hardware anti-rollback (IDF secure-version eFuse) only if ever wanted: irreversible,
   decide with the user first. A refusal of a big upload after the 64 KB drain can still reset the socket (the page
   checks `quiet` and the version first; `/update` and other clients do not).
@@ -497,14 +495,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   JPEGs are written in place (temp names plus a rename would let the folder check spot a cut file).
 - Sockets: lwIP has 16, all spoken for (httpd 5 + 3, :4030 4, live view 3, one outbound HTTPS): no headroom for another
   listener or client class (`firmware/link/CLAUDE.md` "Sockets").
-- LCD STOP and `:MS` race: an LCD STOP in the few ms between the Link's `:XU#` check and its `:MS#` (plane track, Solve +
-  GoTo) is overridden by that one GoTo; a GoTo from another client between the LCD STOP and the next `:XU#` is not seen.
-- Planes (off, `OAFE_PLANES 0`; bench in bench-test.md First night): ask the Drive for the RA solution it would pick
-  instead of modelling the flip with home RA = LST + 6 h and a 1 h guard (that guard also ends east-to-west meridian
-  crossings); a firmware "follow" mode instead of repeated GoTos (the arrival catch-up after a chain of GoTos is a
-  blocking TRK move, ~4 s deaf at the 3 min limit); airplanes.live needs registration (403): register or drop it;
-  adsb.lol plans API keys for feeders; camera on the plane (short-exposure live view while tracking, a Moon/Sun transit
-  predictor).
+- LCD STOP and `:MS` race: an LCD STOP in the few ms between the Link's `:XU#` check and its `:MS#` (Solve + GoTo) is overridden by that one GoTo; a GoTo from another client between the LCD STOP and the next `:XU#` is not seen.
 - **B6: the Link's stack against the PC prototype (camera round, open).** Needs the 2026-12-08 frames written to the card (a card reader, or the Link on a network the bench PC can reach; the lab build's USB drive is read-only by design), then stack them on the Link and compare with the PC prototype's stack (noise, hot-pixel repair, rejected fraction).
 - **A dark re-stack cannot replace a master.** It writes no `OAFEBIAS` (no bias is saved with a dark run's frames) and never replaces a master, so a dark run whose stack failed cannot be repaired by Stack again; read `bias=` back from the run's text and let the re-stack write the master (camera round t08).
 

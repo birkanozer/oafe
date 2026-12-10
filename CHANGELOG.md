@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tools/requirements.in` with `uv pip compile --universal --python-version 3.10 --generate-hashes`), installed with
   `--require-hashes`. Refresh both when `PIO_VERSION` or `CRYPTO_VERSION` changes.
 
+### Removed
+
+- **Plane tracking.** The ADS-B plane list and the Link's plane GoTos are gone (the feature was switched off since
+  v0.14): the Link's `/api/planes` code and tasks, the Planes section of the Point page and its texts, the
+  `OAFE_PLANES` and `OAFE_RA_LIMIT_LEFT_H`/`RIGHT_H` options (the latter only the plane track read), and the adsb.lol
+  credits. The Link's `GET /api/info` no longer carries `"planes"`. A stored adsb.lol key in the Link's flash is left
+  unused.
+
 ## [v0.22.0-beta.1] - 2026-12-10
 
 Bench findings of 2026-12-07 (Link 0.21.0-beta.3 on home WiFi): the page dropped its WebSocket on page bursts, the

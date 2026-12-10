@@ -173,7 +173,7 @@ JOBS = [
     # 90 shots that belong to no page
     {"name": "90-common-01-help", "page": "status", "js": [help_btn("help_stState")]},
     {"name": "90-common-02-banner-password", "page": "status", "mock": {"/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2,
-     "ssid": "OAFE-Link", "defaultPass": True, "defaultPassIgnored": False, "sta": "", "staIp": "0.0.0.0", "join": "idle", "planes": False}},
+     "ssid": "OAFE-Link", "defaultPass": True, "defaultPassIgnored": False, "sta": "", "staIp": "0.0.0.0", "join": "idle"}},
      "clip": "header|#banners"},
 ]
 

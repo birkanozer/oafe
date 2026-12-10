@@ -138,7 +138,7 @@ struct AutoCentreIn
     bool finder;   // the camera sits on the finder
     bool camera;   // the camera is ready
     bool session;  // an imaging session (or dark run) holds the camera
-    bool busy;     // another run moves the mount or holds the camera (a solve, plane track, autofocus, darks)
+    bool busy;     // another run moves the mount or holds the camera (a solve, autofocus, darks)
 };
 // nullptr = go; else "off" "finder" "nocam" "session" "busy" (checked in that order). The solve task adds "solar",
 // "typed" (the page's mark), "notarget", "nocatalog" and the optics' scale tokens.

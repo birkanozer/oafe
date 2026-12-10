@@ -11,7 +11,7 @@
 // mount state from the Link's own polls), GET + POST /api/wifi
 // (saved hotspots, access point password),
 // GET + POST /api/update (net/Update.hpp), /api/sd (hw/Sd.hpp), /api/cam (hw/Cam.hpp), /api/focus (hw/Focus.hpp), /api/optics (hw/Optics.hpp), /api/guide
-// (hw/Guide.hpp), /api/planes (net/Planes.hpp) and the
+// (hw/Guide.hpp) and the
 // WebSocket /ws (net/Ws.hpp). The camera's MJPEG live view is not here: it has its own server on cfg::kCamStreamPort
 // (hw/Cam.hpp).
 namespace bridge::assets

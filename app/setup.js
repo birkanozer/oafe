@@ -68,7 +68,7 @@ async function sendSite(lat, lon) {
   return a === "1" && b === "1";
 }
 // One tap from the "Set the site first" banner (the LCD's one-click SET SITE): the Drive's own stored site, read by
-// :Gt/:Gg, sent back so it counts since this boot. The phone's full-precision copy (oae-site) is left as it is.
+// :Gt/:Gg, sent back so it counts since this boot.
 export async function confirmSite() {
   const s = S.site;
   if (!s) return false;
@@ -78,8 +78,7 @@ export async function confirmSite() {
 async function applySite(p) {
   const ok = await sendSite(p.lat, p.lon);
   $("suMsg").textContent = ok ? t("suApplied") : t("refused");
-  try { // full precision for the plane look angles (the mount keeps whole arc-minutes)
-    localStorage.setItem("oae-site", JSON.stringify({ lat: p.lat, lon: p.lon }));
+  try {
     if (p.alt != null) localStorage.setItem("oae-alt", String(p.alt));
   } catch (e) { /* not kept */ }
   emit("siteChanged");

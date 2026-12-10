@@ -125,7 +125,7 @@ void centreStop();   // any task: ends a running Centre (nothing else)
 void centreStatus(CentreStatus &out, uint32_t &leasedRun);  // any task: the last Centre; leasedRun 0 unless a leased one runs
 void renew(uint32_t run);  // httpd task: GET /api/cam/frame?centre=<run> renews that Centre's lease
 // httpd task: a nudge (core frameNudgeCmd :XCM after a fresh :XU# shows idle or tracking; guiding pauses): nullptr
-// queued, "busy" while a solve, a Centre, a plane track or a guide calibration runs. stepError(): the last nudge's refusal (nullptr: none).
+// queued, "busy" while a solve, a Centre or a guide calibration runs. stepError(): the last nudge's refusal (nullptr: none).
 const char *step(int axis, int sign);
 const char *stepError();
 
