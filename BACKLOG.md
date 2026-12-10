@@ -100,16 +100,36 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Before a run the page asks whether to include the location in its files (see the image metadata item), whatever the
     setting says.
   - Feeds the zero point and e-/ADU that "Reachable objects" below needs ("Calibrate before building").
-- **Stacking comparison page on GitHub Pages, then a shared benchmark gallery (user 2026-12-10).** The camera round's
-  PC viewer (a combination picker over the bench stacks: dark method, clip, repair) becomes a page on the Pages site next
-  to the location hop. The user drops their own stack JPEGs (and FITS) into it; everything stays in the browser (nothing
-  uploaded), and the page groups and labels them from their metadata (exposure, gain, frames, optics, firmware version,
-  stack settings), side by side or blink-compared, with zoom and the same crop on every image. Needs the "Image
-  metadata" item first (the JPEGs carry no EXIF today; FITS cards read in the browser), and its location rule: GPS tags
-  are never shown or kept unless the image carries them by the user's choice. Later, a separate public repo where users
-  submit benchmark images (ideally runs of the "Sky benchmark" above) so rigs, sensors and firmware versions compare on
-  the same fields: needs a licence for submissions (e.g. CC BY 4.0), a size limit or an external store (GitHub repos are
-  not for gigabytes of FITS), EXIF/GPS stripping on submit, and moderation.
+- **Stacking comparison page on GitHub Pages, then a shared benchmark gallery (user 2026-12-10).**
+  - **Page:** the camera round's PC viewer (a combination picker over the bench stacks: dark method, clip, repair)
+    becomes a page on the Pages site next to the location hop. The user drops in their own stack JPEGs and FITS;
+    everything stays in the browser (nothing uploaded). The page groups and labels them from their metadata (exposure,
+    gain, frames, optics, firmware version, stack settings): side by side or blink-compared, zoom, the same crop on
+    every image.
+  - **FITS in the browser:** a small JavaScript reader, no library needed: the 2880-byte header blocks, BITPIX 8/16/-32
+    data (BZERO/BSCALE), `BAYERPAT` debayer (GRBG for binned frames, BGGR before v0.22.0-beta.1 but really GRBG), an
+    auto stretch (black, midtone, white from the image's own statistics, adjustable) drawn on a canvas, a header table,
+    and pixel statistics under the cursor (value, local background and noise). It can also show the Link's frames and
+    master darks, not only stacks. Big files (a 4.9 MB float stack) load fine in a phone browser; a Worker keeps the
+    page responsive.
+  - **Objective comparison:** from the telescope (aperture, focal length), eyepiece, Barlow / reducer and camera lens
+    (all in the OAFE FITS cards; typed in for other images) the page derives the effective focal length, arcsec per
+    pixel, field, exit pupil against the camera lens' entrance pupil (light lost), and the light-collecting area. From
+    the site latitude (when the image carries it, or typed in: never required), the date/time and the target it derives
+    the target's altitude and airmass, and from the Moon's position and phase a rough sky-brightness note. The numbers
+    are then normalised: signal-to-noise per square root of total exposure, per unit aperture area, at a given airmass;
+    star width (FWHM) in arcsec; the faintest star found (magnitudes from the plate solve's catalog stars where the
+    image is solved, as the "Sky benchmark" item's zero point).
+  - **Graphs:** SNR against total exposure (the square-root line drawn for reference), faintest magnitude against total
+    time, FWHM against altitude, background noise against gain, one series per rig / preset / firmware version.
+  - Needs the "Image metadata" item first (the JPEGs carry no EXIF today) and its location rule: GPS tags are never shown
+    or kept unless the image carries them by the user's choice.
+  - **Shared gallery (later, a separate public repo):** users submit benchmark images (ideally runs of the "Sky
+    benchmark" above) with their metadata; the page lists the gallery, and the user can drop their own images next to
+    any gallery entry to compare them with the same normalisation and graphs (their files stay local unless they choose
+    to submit). Needs a licence for submissions (e.g. CC BY 4.0), a submission path (a GitHub issue form or PR template
+    that checks the metadata), a size limit or an external store (GitHub repos are not for gigabytes of FITS: JPEG plus a
+    cropped FITS, or links), EXIF/GPS stripping on submit unless the submitter opts in, and moderation.
 - **Image metadata: every FITS field in the JPEG too, location as an opt-in setting (user 2026-12-09).**
   - The FITS already carries telescope (`TELESCOP`, `APTDIA`), effective focal length, the optics note (eyepiece and
     Barlow), pixel size and scale, target (`OBJECT`), date, exposure and gain. Add the pointing (`OBJCTRA`/`OBJCTDEC` from
