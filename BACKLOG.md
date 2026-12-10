@@ -167,13 +167,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   update, catalog), cancel endpoints that refuse `409 notnow` once unsafe (flash writes), a shared confirm modal and a
   banner docked above STOP in `app/ui.js`, Images downloads under 50 MB streamed to a Blob with progress and cancel.
 - **Camera page leftovers (the redesign shipped in round v0.21).**
-  - **Camera shutter** for the user's own camera while the finder guides: phone Bluetooth remote button, camera
-    Bluetooth by each maker's remote protocol (Canon, Sony, Nikon, Fujifilm; Bulb only where the maker allows it), or a
-    wire on a 3.5 mm jack (bulb: the Link holds the shutter, optocoupler). Shots / exposure / gap, dither in the gap and
-    wait for settling, test shot; shots pause while guiding is lost and stop on STOP; a `shutter.txt` per run under the
-    night's `SHUTTER/` folder (not made yet). Settings > Camera UI only with a backend. First a bench spike: BLE RAM and
-    WiFi coexistence on the Link (no Bluetooth code yet); the jack's GPIO from the board pinout and `docs/wiring.md`
-    (porting rule).
   - **Live video plus Keep centred**: needs a frame source beside the MJPEG stream (Keep centred guides from Frame loop
     frames only).
   - **Option C offset**: drag the target off-centre after Centre on target and keep that offset for the session.
