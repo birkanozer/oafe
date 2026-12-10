@@ -224,10 +224,15 @@ void restoreMasters(Fs &fs, const std::string &root, Report &r)
         char v[32];
         const long size = fs.head(dir + "/" + e.name, hdr, sizeof(hdr));
         auto num        = [&](const char *key) { return fitsCard(hdr, sizeof(hdr), key, v, sizeof(v)) ? std::atof(v) : 0.0; };
-        const double w = num("NAXIS1"), h = num("NAXIS2");
-        if (size < static_cast<long>(kFitsBlock) || num("BITPIX") != -32 || w < 1 || h < 1 || w > 4096 || h > 4096)
+        auto dim        = [&](const char *key) {  // a whole number 1..4096 or 0 (a card is untrusted: "nan" must not reach a cast)
+            char *end = nullptr;
+            const long d = fitsCard(hdr, sizeof(hdr), key, v, sizeof(v)) ? std::strtol(v, &end, 10) : 0;
+            return end && *end == '\0' && d >= 1 && d <= 4096 ? d : 0;
+        };
+        const long w = dim("NAXIS1"), h = dim("NAXIS2");
+        if (size < static_cast<long>(kFitsBlock) || num("BITPIX") != -32 || w == 0 || h == 0)
             continue;
-        const long data = static_cast<long>(w) * static_cast<long>(h) * 4;
+        const long data = w * h * 4;
         if (size != static_cast<long>(kFitsBlock) + (data + static_cast<long>(kFitsBlock) - 1) / static_cast<long>(kFitsBlock) * static_cast<long>(kFitsBlock))
             continue;
         if (fs.rename(dir + "/" + e.name, master))

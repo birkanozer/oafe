@@ -101,6 +101,11 @@ bool sessionDarkAdvice(SessionMode mode, bool listed, bool dark, SessionState st
            done == count && stacked == count && !masterThere;
 }
 
+bool sessionRestackOk(double exp, int gain)
+{
+    return exp > 0 && exp <= kSessionExpMax && gain >= 1 && gain <= kSessionGainMax;
+}
+
 bool sessionExpText(double exp, char *out, size_t cap)
 {
     if (!(exp > 0) || exp > 1e6)

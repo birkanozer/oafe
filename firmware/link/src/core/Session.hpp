@@ -58,6 +58,10 @@ enum class SessionPost
 // of range: BadRequest.
 SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, bool &stack);
 
+// A re-stack's exposure and gain come from a card frame's header (a card is untrusted): in (0, kSessionExpMax] and
+// 1..kSessionGainMax, NaN refused.
+bool sessionRestackOk(double exp, int gain);
+
 // The exposure as the id writes it: "0.5", "4", "30", "0.01", "2.25" (up to 3 decimals, trailing zeros dropped).
 bool sessionExpText(double exp, char *out, size_t cap);
 

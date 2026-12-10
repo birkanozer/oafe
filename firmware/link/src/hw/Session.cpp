@@ -921,7 +921,9 @@ const char *restackScan(Stacker &s, BufSet &bufs)
         s.job.gain = std::atoi(v);
     s.job.vts = fitsCard(hdr, kFitsBlock, "OAFEVTS", v, sizeof(v)) ? std::atoi(v) : 0;
     if (fitsCard(hdr, kFitsBlock, "OBJECT", v, sizeof(v)))
-        std::snprintf(s.job.req.target, sizeof(s.job.req.target), "%s", v);
+        nights::nameTarget(v, s.job.req.target, sizeof(s.job.req.target));
+    if (!sessionRestackOk(s.job.exposure, s.job.gain))  // a card's header: NaN, zero or out of range
+        return "frames";
     s.job.req.dark = fitsCard(hdr, kFitsBlock, "IMAGETYP", v, sizeof(v)) && std::strcmp(v, "DARK") == 0;
     FitsOptics &o = s.job.optics;  // the optics the frames were taken with, not today's
     o             = FitsOptics{};
@@ -1733,11 +1735,12 @@ void stack(Stacker &s)
             int tn = std::snprintf(txt, sizeof(txt),
                                    "exposure=%s\ngain=%d\nframes=%d\nrun=%s\nstart_utc=%s\nmode=%s\ntemp=%s\n", exp,
                                    s.job.gain, N, s.job.dir, start, kModeKey, kTempKeyNone);
-            if (fh.bias >= 0)
+            if (fh.bias >= 0 && tn > 0 && static_cast<size_t>(tn) < sizeof(txt))
                 tn += std::snprintf(txt + tn, sizeof(txt) - tn, "bias=%.2f\n", fh.bias);
-            if (fh.die >= 0)
+            if (fh.die >= 0 && tn > 0 && static_cast<size_t>(tn) < sizeof(txt))
                 tn += std::snprintf(txt + tn, sizeof(txt) - tn, "die=%.1f\n", fh.die);
-            std::snprintf(txt + tn, sizeof(txt) - tn, "link=%s\n", kBridgeVersion);
+            if (tn > 0 && static_cast<size_t>(tn) < sizeof(txt))
+                std::snprintf(txt + tn, sizeof(txt) - tn, "link=%s\n", kBridgeVersion);
             TextJob tj{txtPath, txt, "w"};
             sd::job(textJob, &tj);
             darks::masterMade(s.job.exposure, s.job.gain);  // a dark run's pair, or any dark session: its preset mark

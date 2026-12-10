@@ -75,6 +75,17 @@ TEST(SessionTest, RefusesBadStarts)
         EXPECT_EQ(post(b, s, stack), SessionPost::BadRequest) << b;
 }
 
+// A re-stack takes exposure and gain from a card frame's header: NaN, zero, over the caps or a gain outside 1..max is refused.
+TEST(SessionTest, RestackHeaderValues)
+{
+    EXPECT_TRUE(sessionRestackOk(0.5, 1));
+    EXPECT_TRUE(sessionRestackOk(kSessionExpMax, kSessionGainMax));
+    for (double e : {0.0, -1.0, kSessionExpMax + 0.1, std::nan(""), HUGE_VAL})
+        EXPECT_FALSE(sessionRestackOk(e, 1)) << e;
+    for (int g : {0, -1, kSessionGainMax + 1})
+        EXPECT_FALSE(sessionRestackOk(1, g)) << g;
+}
+
 TEST(SessionTest, ExpText)
 {
     char out[16];

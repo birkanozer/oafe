@@ -212,6 +212,28 @@ TEST(SdCheckTest, MasterPartIsRestoredOnlyWhenWholeAndAlone)
     EXPECT_EQ(r.removed, 2);
 }
 
+// A header whose size is not a number (NAXIS1 = nan) is not a whole master: the part is removed, never cast to a size.
+TEST(SdCheckTest, MasterPartWithNanSizeIsRemoved)
+{
+    char hdr[bridge::kFitsBlock];
+    bridge::FitsHeader h{-32, 100, 50, 20, 4, nullptr, "DARK", "BGGR", "DARK", 30, nullptr, "t", nullptr, nullptr, 0};
+    ASSERT_EQ(bridge::fitsHeader(h, hdr, sizeof(hdr)), bridge::kFitsBlock);
+    std::string head(hdr, sizeof(hdr));
+    const size_t at = head.find("NAXIS1  =");
+    ASSERT_NE(at, std::string::npos);
+    head.replace(at + 10, 20, "                 nan");
+    FakeFs fs;
+    oursOnly(fs);
+    const std::string p = "/sd/OAFE/DARKS/20s_x4_b2ispB_notemp.fits.part";
+    fs.file(p);
+    fs.heads[p] = head;
+    fs.sizes[p] = static_cast<long>(bridge::kFitsBlock) + 20160;
+    const Report r = check(fs, "/sd");
+    EXPECT_FALSE(r.restored);
+    EXPECT_EQ(fs.kind(p), Kind::None);
+    EXPECT_EQ(fs.kind("/sd/OAFE/DARKS/20s_x4_b2ispB_notemp.fits"), Kind::None);
+}
+
 // An older layout (v0.21.0's SESSIONS, the RAW / STACK / DARK folders before the nights tree): unknown, nothing written,
 // not even the folders; the report names the first entries.
 TEST(SdCheckTest, OlderLayoutIsUnknownAndNothingIsWritten)
