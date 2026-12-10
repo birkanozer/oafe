@@ -100,6 +100,16 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Before a run the page asks whether to include the location in its files (see the image metadata item), whatever the
     setting says.
   - Feeds the zero point and e-/ADU that "Reachable objects" below needs ("Calibrate before building").
+- **Stacking comparison page on GitHub Pages, then a shared benchmark gallery (user 2026-12-10).** The camera round's
+  PC viewer (a combination picker over the bench stacks: dark method, clip, repair) becomes a page on the Pages site next
+  to the location hop. The user drops their own stack JPEGs (and FITS) into it; everything stays in the browser (nothing
+  uploaded), and the page groups and labels them from their metadata (exposure, gain, frames, optics, firmware version,
+  stack settings), side by side or blink-compared, with zoom and the same crop on every image. Needs the "Image
+  metadata" item first (the JPEGs carry no EXIF today; FITS cards read in the browser), and its location rule: GPS tags
+  are never shown or kept unless the image carries them by the user's choice. Later, a separate public repo where users
+  submit benchmark images (ideally runs of the "Sky benchmark" above) so rigs, sensors and firmware versions compare on
+  the same fields: needs a licence for submissions (e.g. CC BY 4.0), a size limit or an external store (GitHub repos are
+  not for gigabytes of FITS), EXIF/GPS stripping on submit, and moderation.
 - **Image metadata: every FITS field in the JPEG too, location as an opt-in setting (user 2026-12-09).**
   - The FITS already carries telescope (`TELESCOP`, `APTDIA`), effective focal length, the optics note (eyepiece and
     Barlow), pixel size and scale, target (`OBJECT`), date, exposure and gain. Add the pointing (`OBJCTRA`/`OBJCTDEC` from
