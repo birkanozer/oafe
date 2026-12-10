@@ -77,21 +77,6 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] A 20-frame session lost one exposure slot (bench t10, cause unproven: the driver's early handover missing once is the lead); the loop now logs "frame N: M exposure slot(s) lost before it", read the next night's log (patch)
 - [ ] The silent chip reset right after a stack started (bench t10; the stack task now has 12 KB, the cause is unproven: a brownout or glitch fits better than overflow); the boot log now names the reset reason: after any unexplained reboot read it, a reason other than 11 (ESP_RST_USB, the flasher's own reset) is the lead (patch)
 
-- **Git tree cleanup (user 2026-12-09)** (trivial). Do it between rounds, with no agent or worktree running.
-  - Local branches already in `dev`: delete `feature/link-perf`, `feature/night-tools` and the seven
-    `worktree-agent-*` branches that `git branch --merged dev` lists; prune their stale worktrees
-    (`git worktree prune`) and any leftover folders under `.claude/worktrees/`.
-  - Not in `dev`, decide each: `fix/fresh-install-esptool` (one fix, "fresh installs find esptool v5 and the
-    cryptography package": land it through a patch or drop it), `worktree-agent-aae2f3d11c0d8feae` (the lwIP spike,
-    superseded by the 2026-12-07 `framework = arduino, espidf` decision: drop), `spike/camera-lab` (bench only, never
-    merged: keep until the camera round's bench checks are done, then tag it, e.g. `lab/camera-2026-12`, and delete
-    the branch).
-  - The camera round's own branches (`feature/camera-t*`) go when the round squashes into `dev`.
-  - `main` sits behind `dev` by design (fast-forward only at a stable release); nothing to do.
-  - History was rewritten on 2026-12-10 (report: `reports/20261210_0837_history-rewrite-audit/`). Every local branch
-    made before that date (`spike/camera-lab`, `fix/fresh-install-esptool`, `feature/link-perf`, `feature/night-tools`,
-    the `worktree-agent-*` ones) still carries the old history: never push or merge them; cherry-pick onto the new
-    `dev` only, then delete them.
 
 ## Later
 - **Sky benchmark: one short and one long test, the same on every rig (user 2026-12-09).** A built-in way to compare
