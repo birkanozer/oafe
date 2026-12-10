@@ -81,6 +81,15 @@ file. Slices and their order: `docs/architecture.md` §8.
   requirements file with hashes, installed with `--require-hashes` in all three (security review 2026-12-10, L4) (patch)
 
 ## Later
+
+- **One controlling phone (prime device)** (user, 2026-12-11). The first phone to connect becomes the prime device and
+  is remembered on the Link (NVS, no database); other phones can watch (status, images) and press STOP, which every
+  client may always send. Takeover: another phone taps "Take control", the prime phone gets a prompt and may refuse
+  within 30 s; no answer (phone off or asleep) hands control over. Stellarium (TCP :4030, usually on the prime phone):
+  each command it sends opens a prompt on the prime phone whose action is to stop that command; otherwise it runs as if
+  the prime phone sent it. The Drive LCD always has priority over every other input. Replaces the multi-phone hold
+  rules in the Arbiter (Z) where they no longer apply. Needs a milestone plan (identity of a phone across the
+  `oafe.local` and IP origins, what "connected" means for a page that sleeps, page texts in five languages, wiki).
 - **Sky benchmark: one short and one long test, the same on every rig (user 2026-12-09).** A built-in way to compare
   telescopes, cameras and firmware versions on the sky, so every camera round can be measured the same way.
   - Target: a standard field that never sets at the site, not a single bright star (Polaris at mag 2 and Vega at mag 0

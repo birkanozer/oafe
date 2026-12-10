@@ -232,3 +232,6 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   calibrated on the Link (bias, master dark scaled per frame, hot/cold repair, sigma-clip kappa 3); masters keyed by
   exposure x gain x mode x sensor temperature step (`notemp` until a sensor); the guide loop, Frame loop and solve stay
   full-resolution SNR RAW; exposures capped at 26 s (26.8 s at the 10 MHz sensor clock).
+- 2026-12-11 No database of the card's files on the Link (SQLite or text index): the folder names already carry target,
+  exposure, gain, count and time, so the tree is the index; a database would go stale after PC edits, need a rebuild at
+  every mount and add writes that can corrupt on a card pull. Revisit only if listings measure slow.
