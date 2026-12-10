@@ -208,7 +208,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     461 at 9 s x4), same level, noise and star flux (0.99x): make it the session RAW mode (bench a dark series first).
 - **Camera: binning, then a better sensor (user 2026-12-07, test order agreed).** Step 1 (hardware 2x2 binning, ISP RAW
   set B for sessions, single shots and dark runs) is shipped in the camera round (`plans/archive/camera/`); the sensor
-  alternatives stay open. Order (the sensor alternatives: Plans, "Camera Link 2"):
+  alternatives stay open. Order (the sensor alternatives: ROADMAP.md, "Camera Link 2"):
   1. **Benched 2026-12-08** (lab build `spike/camera-lab`, report `<desktop>\OAFE-test-2026-12-07\camera-report.md`):
      full-field 2x2 binning at 1280x960 works with a small esp32-camera patch (frame size override, short frames kept)
      and **averages**: per-pixel SNR at 9 s x4 full 7.6, software 2x2 15.1, hardware 2x2 14.7. Same quality as
@@ -255,7 +255,7 @@ file. Slices and their order: `docs/architecture.md` §8.
      bilinear (`bin2_pre`, smoothest) and 2x2 then superpixel (`super2+bin2_pre`, crisp stars, quiet background); 3x3 is
      blocky (6 px output pixels); plain superpixel looks like full res. Noise is not white (binned noise 1.14-1.20x the
      1/k ideal). So: an optional 2x2 for the JPEG of faint extended targets, not a sensitivity fix; a real gain needs
-     binning before the readout (step 1, if the sensor sums) or a lower-noise sensor (Plans, "Camera Link 2").
+     binning before the readout (step 1, if the sensor sums) or a lower-noise sensor (ROADMAP.md, "Camera Link 2").
 - **Exposures beyond 26.8 s need a slower sensor clock, untested (2026-12-09).** The lab's `div`
   (`spike/camera-lab` `firmware/link/src/hw/Lab.cpp:434,504`) stretches every period (`exp <= 53.6 x div` accepted) but
   such frames are untested; a slower SCLK shifted black 67 -> 140-190 (2026-12-08). Bench: level, noise and dark at
@@ -512,24 +512,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   blocking TRK move, ~4 s deaf at the 3 min limit); airplanes.live needs registration (403): register or drop it;
   adsb.lol plans API keys for feeders; camera on the plane (short-exposure live view while tracking, a Moon/Sun transit
   predictor).
-- **Camera "Link 2" (user 2026-12-07: kept as a plan, nothing ordered; after the software binning results).**
-  - ESP32-P4 with a Sony IMX462 / IMX290 (2.9 µm, ~1-2.7 e- read noise against the OV5640's ~13 e-, 12-bit,
-    4.3x the pixel area). Boards: Waveshare ESP32-P4-NANO / P4-WIFI6 (32 MB PSRAM, ESP32-C6 WiFi over SDIO via
-    esp_hosted with softAP examples, ~30 Mbps, 2-lane CSI, 15-pin FPC, TF slot). No IMX290/462 driver exists for
-    `esp_cam_sensor`: we write one from Sony datasheet facts (Linux `imx290.c` is GPL-2.0-only: never copy it; the
-    Apache-2.0 `esp_cam_sensor_imx` (IMX219/708) is a template). Long exposure is the main risk: stock ~7.8 s, HMAX and
-    VMAX at their limits ~116 s in principle, Sony guarantees ~1 s; at ~1 e- read noise short frames cost little, so a
-    stack of 8 s frames may do. Also: chip revision v1.x vs v3.x binaries (v3 needs IDF 5.5.3+), host and C6
-    esp_hosted versions must match (a second signed firmware to ship), board size, power and heat in the camera cap, a
-    new afocal lens (M12 ≤5.7 mm fills the width behind a 12.5 mm eyepiece). Estimate ~6-9 weeks to parity. Spike
-    purchase (~$70-90): a P4-NANO or P4-WIFI6 kit (check the chip revision; bring up the bundled OV5647 first) and an
-    Arducam B0647 (IMX290, 15-pin) or B0423 (IMX462, 22-pin + 22->15 cable), no Pivariety SKUs (bridge chip). Optional:
-    a Pi Zero 2 W to measure the IMX462's real long-exposure limit under Linux before writing the P4 driver.
-  - Alternative to weigh (not chosen): the Link on a Raspberry Pi Zero 2 W. `src/core` (~19.5k of 38.8k lines, C++17,
-    host-tested) ports as is; `hw/` and `net/` are rewritten (libcamera, files, NetworkManager, `/dev/serial0`, a small
-    HTTP server); mainline Linux drives the IMX462. Costs: ~30 s boot, SD corruption on power cuts (read-only root),
-    a different install and signed-update story, 0.6-2.5 W. Arduino-class boards are too small or carry worse sensors;
-    other Linux boards (Luckfox Pico, Milk-V Duo, Radxa Zero 3) have thinner IMX462 support.
 - **B6: the Link's stack against the PC prototype (camera round, open).** Needs the 2026-12-08 frames written to the card (a card reader, or the Link on a network the bench PC can reach; the lab build's USB drive is read-only by design), then stack them on the Link and compare with the PC prototype's stack (noise, hot-pixel repair, rejected fraction).
 - **A dark re-stack cannot replace a master.** It writes no `OAFEBIAS` (no bias is saved with a dark run's frames) and never replaces a master, so a dark run whose stack failed cannot be repaired by Stack again; read `bias=` back from the run's text and let the re-stack write the master (camera round t08).
 
