@@ -88,8 +88,10 @@ file. Slices and their order: `docs/architecture.md` §8.
     the branch).
   - The camera round's own branches (`feature/camera-t*`) go when the round squashes into `dev`.
   - `main` sits behind `dev` by design (fast-forward only at a stable release); nothing to do.
-  - History rewrite (decided by the user 2026-12-10): done at the camera milestone boundary together with removing the
-    maintainer's first name from old text.
+  - History was rewritten on 2026-12-10 (report: `reports/20261210_0837_history-rewrite-audit/`). Every local branch
+    made before that date (`spike/camera-lab`, `fix/fresh-install-esptool`, `feature/link-perf`, `feature/night-tools`,
+    the `worktree-agent-*` ones) still carries the old history: never push or merge them; cherry-pick onto the new
+    `dev` only, then delete them.
 
 ## Later
 - **Sky benchmark: one short and one long test, the same on every rig (user 2026-12-09).** A built-in way to compare
