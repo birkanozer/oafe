@@ -6,7 +6,6 @@ never the release key. Run with the repo's Python: .venv/Scripts/python.exe firm
 """
 import hashlib
 import struct
-import sys
 import zlib
 from pathlib import Path
 

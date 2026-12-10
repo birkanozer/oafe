@@ -42,7 +42,7 @@ bash install.sh [options]
 
 | Option | What it does |
 | --- | --- |
-| `--check` | Only checks: Python, PlatformIO, toolchains, OpenOCD, drivers, config files. Changes nothing; exit code 1 when something is missing. |
+| `--check` | Only checks: Python, PlatformIO, cryptography, toolchains, OpenOCD, drivers, config files. Changes nothing; exit code 1 when something is missing. |
 | `--dry-run` | Runs the read-only checks and prints every command and file write instead of doing it. |
 | `--target drive\|link\|both` | Which boards to set up (asked when not given). |
 | `--defaults` | No questions: every answer takes its default (your existing config files, else the board's example). |
@@ -54,8 +54,8 @@ bash install.sh [options]
 
 ## What it does, in order
 
-1. **Tools.** PlatformIO (pinned, 6.2.0) into the folder's `.venv`; the STM32 and/or ESP32-S3 toolchains and
-   frameworks through PlatformIO into `.pio-core/`; OpenOCD (the ST-Link flasher, a PlatformIO package). Each line
+1. **Tools.** PlatformIO (pinned, 6.2.0) and `cryptography` (checks the release signatures) into the folder's `.venv`; the STM32 and/or ESP32-S3 toolchains and
+   frameworks through PlatformIO into `.pio-core/`; OpenOCD (the ST-Link flasher) and `tool-esptool` (v5, the ESP32-S3 flasher), both PlatformIO packages. Each line
    prints `OK`, `installing` or `FAILED` with a fix. Drivers: hints on Windows and macOS; on Linux it offers udev rules
    for the ST-Link and the USB serial chips (`/etc/udev/rules.d/60-oafe.rules`) and the `dialout` (or `uucp`) group.
    git is optional.

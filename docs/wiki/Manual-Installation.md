@@ -50,7 +50,7 @@ Windows (PowerShell):
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install platformio==6.2.0
+.venv\Scripts\python.exe -m pip install platformio==6.2.0 cryptography
 .venv\Scripts\pio.exe --version
 ```
 
@@ -58,11 +58,11 @@ Linux / macOS (not tested):
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install platformio==6.2.0
+.venv/bin/python -m pip install platformio==6.2.0 cryptography
 .venv/bin/pio --version
 ```
 
-(`uv venv .venv` and `uv pip install --python .venv/... platformio` work too.) PlatformIO downloads the STM32 and
+(`uv venv .venv` and `uv pip install --python .venv/... platformio cryptography` work too.) PlatformIO downloads the STM32 and
 ESP32-S3 toolchains and OpenOCD into `.pio-core/` on the first build (a few hundred MB, once): the folder is set in
 both `platformio.ini` files. The Link's first build also fetches ESP-IDF, its Python environment and the components it
 uses (about 1 GB more, partly into `firmware/link/managed_components/`) and compiles them, so it takes 15-25 minutes

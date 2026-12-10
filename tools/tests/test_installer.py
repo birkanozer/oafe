@@ -585,3 +585,12 @@ class Retired(unittest.TestCase):
         a, _ = I.validate(good_answers())
         text, _ = I.robin_override_text("robin_e3", ex, I.robin_values(a, ex), local)
         self.assertNotIn("USE_GYRO_LEVEL", text)
+
+
+class CryptographyProbe(unittest.TestCase):
+    def test_probes_the_venv_interpreter(self):
+        with mock.patch.object(I, "run", return_value=(0, "")) as r:
+            self.assertTrue(I.has_cryptography())
+        self.assertEqual(r.call_args[0][0][0], I.venv_python())
+        with mock.patch.object(I, "run", return_value=(1, "")):
+            self.assertFalse(I.has_cryptography())

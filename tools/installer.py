@@ -768,12 +768,10 @@ def pio_version():
         return None
 
 
-def has_cryptography():
-    try:
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: F401
-        return True
-    except ImportError:
-        return False
+def has_cryptography():  # the repo .venv's interpreter, like the PlatformIO check (pip installs there)
+    code, _ = run([venv_python(), "-c", "from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey"],
+                  mutating=False, capture=True)
+    return code == 0
 
 
 SIDE_PACKAGES = {
