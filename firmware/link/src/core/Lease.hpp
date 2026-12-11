@@ -4,7 +4,8 @@
 
 // A run's lease (a solve or autofocus POST with "lease":true): every GET of its status renews it; the loop ends the run
 // once none came for cfg::kRunLeaseMs (a phone that locks or leaves the page stops polling, so its run stops). Times are
-// millis(), compared by unsigned difference, so the 49-day wrap does not matter.
+// millis(), compared by signed difference, so the 49-day wrap does not matter and a renewal stamped after the loop
+// read its `now` (the httpd task renews while the loop runs) counts as fresh, not as ~49 days old.
 namespace bridge
 {
 struct RunLease
@@ -18,6 +19,6 @@ struct RunLease
     }
     void renew(uint32_t now) { lastMs = now; }
     void end() { on = false; }
-    bool expired(uint32_t now, uint32_t limitMs) const { return on && now - lastMs > limitMs; }
+    bool expired(uint32_t now, uint32_t limitMs) const { return on && static_cast<int32_t>(now - lastMs) > static_cast<int32_t>(limitMs); }
 };
 }  // namespace bridge

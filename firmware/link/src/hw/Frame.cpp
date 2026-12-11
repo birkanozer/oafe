@@ -347,7 +347,7 @@ void tick(uint32_t now)
     }
     if (asked && state == FrameLoopState::Starting)
     {
-        if (now - askedMs > kStartWaitMs)
+        if (static_cast<int32_t>(now - askedMs) > static_cast<int32_t>(kStartWaitMs))  // askedMs may be newer than now
         {
             asked = false;
             state = FrameLoopState::Failed;

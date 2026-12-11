@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   happened, at random, even after a check that worked: the first secure connection created the chip's maths-hardware
   lock there. These locks are now made at boot. A session, guide or Frame start right after a check also waits up to 15 s for that block instead of
   failing.
+- **Frame loop, solve and autofocus ending right after start.** A run lease renewed (or a Frame start asked) by the
+  page just after the Link's loop read its clock looked ~49 days old, so the loop ended the run (`lease`) or failed the
+  Frame start (`busy`) on its next pass. Both are now compared by signed difference.
 
 ### Security
 - Python packages of the installer, CI and the release workflow are pinned by hash: `tools/requirements.txt` (made from

@@ -906,6 +906,12 @@ TEST(LeaseTest, ExpiresOnlyWhenOnAndAcrossTheWrap)
     EXPECT_TRUE(l.expired(16001, 15000));
     l.renew(16000);
     EXPECT_FALSE(l.expired(31000, 15000));
+    l.renew(40000);                          // renewed after the loop read now (bench 2026-12-11: every Frame start died)
+    EXPECT_FALSE(l.expired(39990, 15000));
+    l.start(true, 50000);                    // started after the loop read now
+    EXPECT_FALSE(l.expired(49995, 15000));
+    l.renew(5);                              // renewed just past the wrap, now read just before it
+    EXPECT_FALSE(l.expired(0xFFFFFFF0u, 15000));
     l.start(true, 0xFFFFF000u);  // millis() wraps 4 s later
     EXPECT_FALSE(l.expired(0x00002000u, 15000));  // 8 s
     EXPECT_TRUE(l.expired(0x00004000u, 15000));   // 20 s
