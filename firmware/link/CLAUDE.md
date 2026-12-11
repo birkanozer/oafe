@@ -210,7 +210,11 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   beside an imaging run, `session::imagingRun`: the Link and Drive update checks refuse or defer then; a camera init waits for a loan to come back, `kMemReserveTlsWaitMs`), and used in place, never freed, by the live view
   setup (`hw/Cam`, `mem::reserveLive`, until that live view's deinit or the next RAW init) and a re-stack's card buffer
   (`hw/Session` `stackRun`, `mem::reserveIfShort`) only when no DMA block of their own is free: freed for a long-lived
-  buffer it was split for good (bench t10); the re-stack's refusal check counts it (`refusal(..., true)`). A new RAW init path or HTTPS client lends it too; a
+  buffer it was split for good (bench t10); the re-stack's refusal check counts it (`refusal(..., true)`), and
+  `reserveIfShort` first waits for a loan and takes a lost block again. A live view setup that allocates its own DMA
+  buffer claims the reserve over `esp_camera_init` (`DmaReserve::claim`, ended by `reserveLiveBack()` right after it):
+  no retry or take-back lands in the hole meanwhile, and an HTTPS session's lend waits for it (`kMemLiveInitWaitMs`)
+  instead of freeing the block under the init. A new RAW init path or HTTPS client lends it too; a
   check of free internal RAM before an HTTPS session counts `mem::reserved()` (0 while the camera has the block). A take-back often fails right after an
   HTTPS session (the closed connection's TCP state sits in the hole for a while): the loop retries it every
   `kMemReserveRetryMs` (`mem::reserveRetry`, "heap reserve taken again"), and a RAW init up to `kMemReserveRetakeWaitMs`

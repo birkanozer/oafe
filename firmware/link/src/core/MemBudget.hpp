@@ -213,6 +213,9 @@ constexpr uint32_t kMemReserveRetryMs = 10000u;  // a failed try costs one heap_
 // A camera init while an HTTPS session has the block out waits up to this for it to come back (hw/Mem reserveCamera,
 // reserveLive): an init meanwhile would put its DMA buffer, then the live view's, in the hole (bench t10 step 5).
 constexpr uint32_t kMemReserveTlsWaitMs = 30000u;
+// An HTTPS session's lend while a live view init claims the reserve waits up to this for the init to place its DMA
+// buffer (hw/Mem reserveLend): freed meanwhile, that buffer could land in the hole for the live view's lifetime.
+constexpr uint32_t kMemLiveInitWaitMs = 10000u;
 // A RAW init waits up to this after a failed take-back for the block (hw/Mem reserveCamera): bench 2026-12-10, the
 // closed connection's state left the hole 2-10 s after a check.
 constexpr uint32_t kMemReserveRetakeWaitMs = 15000u;
@@ -246,6 +249,9 @@ public:
     // An init or buffer that needs one internal DMA block of `block`: the block itself (lendBlock) when `h` (taken with
     // the reserve held) has none and nobody uses it in place; else nullptr.
     void *lendIfShort(const HeapView &h, uint32_t block, uint8_t who);
+    // `who` allocates a block of its own next (lendIfShort gave nothing): out with nothing lent, so a lost block is not
+    // taken again under its allocation (the loop's retry, a back()) until back(who). Held only over that allocation.
+    void claim(uint8_t who) { out_ |= who; }
     uint32_t held() const { return bytes_; }
     uint32_t spare() const { return inPlace_ ? 0 : bytes_; }  // held and not in use: what a lend would free
     uint8_t out() const { return out_; }

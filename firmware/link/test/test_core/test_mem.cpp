@@ -517,6 +517,30 @@ TEST_F(ReserveTest, AReStackUsesTheBlockInPlaceOnlyWithNoBlockOfItsOwn)
     EXPECT_GT(kMemStackDmaNeed, kMemCardIo);
 }
 
+TEST_F(ReserveTest, ALiveInitsClaimKeepsALostBlockOutOfItsWayUntilItsBuffersArePlaced)
+{
+    DmaReserve r(kFake);
+    r.take();
+    r.lend(DmaReserve::Tls);
+    void *pin = fakeAlloc(h.intCap - kMemRawDma + 1, MemKind::Dma);  // a closed connection's TCP state in the hole
+    r.back(DmaReserve::Tls);
+    ASSERT_EQ(r.held(), 0u);
+    fakeFree(pin);
+    const HeapView v{40000, 20000, kMemLiveDmaNeed, kFieldPsFree, 4194304};
+    EXPECT_EQ(r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Live), nullptr);  // nothing held: its own block
+    r.claim(DmaReserve::Live);
+    EXPECT_EQ(r.take(), 0u);  // the loop's retry meanwhile takes nothing the init may need
+    EXPECT_EQ(h.intUsed, 0u);
+    EXPECT_FALSE(r.back(DmaReserve::Tls));  // nor a late back of another owner
+    EXPECT_TRUE(r.back(DmaReserve::Live));  // the init placed its buffer: the block is taken again
+    EXPECT_EQ(r.held(), kMemRawReserve);
+    EXPECT_EQ(r.out(), 0);
+    r.claim(DmaReserve::Live);  // a held block: the claim frees nothing and keeps it lendable
+    EXPECT_EQ(r.spare(), kMemRawReserve);
+    EXPECT_FALSE(r.back(DmaReserve::Live));
+    EXPECT_EQ(h.live.size(), 1u);
+}
+
 TEST(MemBudget, TheParkedReserveCountsForAReStack)
 {
     const MemNeed n = memNeedStack(true);

@@ -34,12 +34,15 @@ void recover(const char *what);
 void reserveLend(uint8_t who);
 void reserveBack(uint8_t who);  // best effort: a failed take is logged and tried again at the next back
 // A re-stack's card buffer (hw/Session stackRun: kMemStackDmaNeed): the reserve's block itself when no internal DMA
-// block of that size is free besides it (never freed: reserveBack(Stack) once the stack is done); else nullptr.
+// block of that size is free besides it (never freed: reserveBack(Stack) once the stack is done); else nullptr. First
+// waits for a loan to an HTTPS session (as reserveLive) and takes a lost block again.
 void *reserveIfShort(uint32_t block, uint8_t who);
 // The live view setup (hw/Cam startCamera), before esp_camera_init: the block becomes the driver's DMA buffer when no
 // block of kMemLiveDmaNeed is free besides it ("heap reserve camera <bytes> (live: ...)"), kept until that live view's
 // deinit: reserveLiveBack() then (cam off, a failed init), or the next RAW init takes it over (reserveCamera).
-// True when it has it.
+// True when it has it. False: the live view claims the reserve over its init (nothing is taken into the hole the
+// driver's own DMA buffer may need) and calls reserveLiveBack() right after esp_camera_init; an HTTPS session's
+// reserveLend() meanwhile waits for that (kMemLiveInitWaitMs at most) instead of freeing the block under the init.
 bool reserveLive();
 void reserveLiveBack();
 // The loop, every kMemReserveRetryMs: takes the block again when nobody has it out and the last back() failed (a closed

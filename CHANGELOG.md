@@ -109,6 +109,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   internal RAM is short or taking them would leave a file's HTTPS session less than 24 KB, and a failed task start is
   logged. The HTTPS check (internal free plus the held RAW reserve
   of at least 24 KB) stays as it was.
+- Link Frame loop: its end waits at most 2 s for a preview download (it waited up to 15 s, sized for an old 1 s send
+  timeout, while a send now may stall 10 s at a time), so a slow phone no longer delays the next session; a download
+  still running gets the previews and frees them when it ends. Before, a download still running at the next Frame loop
+  lost its ~400 KB of previews until a reboot.
+- Link RAW DMA reserve: a live view setup that finds a DMA block of its own now claims the reserve until the camera
+  init has placed its buffer, so the loop's retake of a lost reserve cannot take the memory the init needs; a re-stack
+  waits for an update check's loan to come back (its start counted the reserve) and takes a lost one again first.
+- Link: an update or catalog check that starts while the live view restarts no longer frees the RAW DMA reserve under
+  the camera init (the live view's DMA buffer could land in the hole and keep the reserve out until the live view
+  ended); the check waits for the init (10 s at most, `heap reserve lend waited`).
 - Automatic Centre after a GoTo: a GoTo from the phone or Stellarium that ends between two of the Link's once-a-second
   `:XU#` polls was missed (the Arrived card took it as arrived after 4 s); it now counts (the Drive's last target
   changed with one client move between two Tracking polls; a Sync never counts). An LCD GoTo that short is still

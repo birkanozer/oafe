@@ -67,7 +67,11 @@ uint8_t *jpg[2]      = {nullptr, nullptr};
 size_t jpgLen[2]     = {0, 0};
 uint32_t jpgId[2]    = {0, 0};
 int front            = -1;  // the buffer GET sends (-1: none yet)
-int reading          = -1;  // the buffer a GET sends right now
+int reading          = -1;  // the buffer a GET sends right now (kHanded: a closed loop's, see close())
+constexpr int kHanded = 2;
+// close() hands the buffers a send still reads to the sender, which frees them when the send ends.
+Work *heldWork       = nullptr;
+uint8_t *heldJpg[2]  = {nullptr, nullptr};
 bool tooBig          = false;  // the latest frame's JPEG did not fit (the preview shown is older)
 FrameMark mark{};
 uint32_t nudgeMs     = 0;
@@ -89,9 +93,30 @@ constexpr uint32_t kTxStack = 6144;  // httpd_resp_send + snprintf, as net/Files
 struct Tx
 {
     httpd_req_t *req;
-    int buf;
+    const uint8_t *p;  // taken with `reading`: close() may clear jpg[] before the sender wakes
+    size_t n;
+    uint32_t id;
 };
 QueueHandle_t txQueue = nullptr;
+
+// A send's end (or a GET that never queued one): the next GET may send; previews close() handed over are freed.
+void sendEnded()
+{
+    portENTER_CRITICAL(&lock);
+    reading = -1;
+    Work *w = heldWork;
+    uint8_t *a = heldJpg[0], *b = heldJpg[1];
+    heldWork   = nullptr;
+    heldJpg[0] = heldJpg[1] = nullptr;
+    portEXIT_CRITICAL(&lock);
+    heap_caps_free(a);
+    heap_caps_free(b);
+    if (w)
+    {
+        w->~Work();
+        heap_caps_free(w);
+    }
+}
 
 void txRun(void *)
 {
@@ -99,24 +124,17 @@ void txRun(void *)
     {
         Tx t{};
         xQueueReceive(txQueue, &t, portMAX_DELAY);
-        portENTER_CRITICAL(&lock);
-        const uint8_t *p  = jpg[t.buf];  // alive: close() waits while `reading` is set
-        const size_t n    = jpgLen[t.buf];
-        const uint32_t id = jpgId[t.buf];
-        portEXIT_CRITICAL(&lock);
         char hdr[12];
-        std::snprintf(hdr, sizeof(hdr), "%lu", static_cast<unsigned long>(id));
+        std::snprintf(hdr, sizeof(hdr), "%lu", static_cast<unsigned long>(t.id));
         httpd_resp_set_type(t.req, "image/jpeg");
         httpd_resp_set_hdr(t.req, "Cache-Control", "no-store");
         httpd_resp_set_hdr(t.req, "X-Frame", hdr);
         {
             http::SendTimeout slow(t.req, cfg::kFileSendTimeoutS);  // 40-190 KB: not the server's 1 s
-            httpd_resp_send(t.req, reinterpret_cast<const char *>(p), static_cast<ssize_t>(n));
+            httpd_resp_send(t.req, reinterpret_cast<const char *>(t.p), static_cast<ssize_t>(t.n));
         }
         httpd_req_async_handler_complete(t.req);
-        portENTER_CRITICAL(&lock);
-        reading = -1;
-        portEXIT_CRITICAL(&lock);
+        sendEnded();
     }
 }
 
@@ -170,23 +188,7 @@ bool begin()
 
 bool open()
 {
-    tooBig = false;  // a new loop starts with no oversized frame
-    portENTER_CRITICAL(&lock);  // buffers a stuck download kept at the last close (no GET reads them now)
-    Work *oldW = reading < 0 ? work : nullptr;
-    uint8_t *oldA = reading < 0 ? jpg[0] : nullptr, *oldB = reading < 0 ? jpg[1] : nullptr;
-    if (reading < 0)
-    {
-        work   = nullptr;
-        jpg[0] = jpg[1] = nullptr;
-    }
-    portEXIT_CRITICAL(&lock);
-    heap_caps_free(oldA);
-    heap_caps_free(oldB);
-    if (oldW)
-    {
-        oldW->~Work();
-        heap_caps_free(oldW);
-    }
+    tooBig = false;  // a new loop starts with no oversized frame (close() left no buffers behind)
     Work *w = static_cast<Work *>(heap_caps_malloc(sizeof(Work), MALLOC_CAP_SPIRAM));
     uint8_t *a = static_cast<uint8_t *>(heap_caps_malloc(cfg::kFrameJpegCap, MALLOC_CAP_SPIRAM));
     uint8_t *b = static_cast<uint8_t *>(heap_caps_malloc(cfg::kFrameJpegCap, MALLOC_CAP_SPIRAM));
@@ -223,10 +225,13 @@ void close(const char *error)
     if (wasAsked)
         err = error;
     portEXIT_CRITICAL(&lock);
-    for (int i = 0; i < 750; ++i)  // a preview being sent finishes first (httpd's 1 s timeout per send call)
+    // A healthy preview download (190 KB at ~90 KB/s) ends within this; a slower one (10 s per stall, txRun) gets the
+    // buffers and frees them itself, so a session start never waits on a phone.
+    constexpr int kSendWaitTicks = 100;  // x 20 ms
+    for (int i = 0; i < kSendWaitTicks; ++i)
     {
         portENTER_CRITICAL(&lock);
-        const bool busy = reading >= 0;
+        const bool busy = reading == 0 || reading == 1;  // kHanded reads a closed loop's buffers, not these
         portEXIT_CRITICAL(&lock);
         if (!busy)
             break;
@@ -235,19 +240,34 @@ void close(const char *error)
     portENTER_CRITICAL(&lock);
     Work *w = work;
     uint8_t *a = jpg[0], *b = jpg[1];
-    const bool sending = reading >= 0;
-    if (!sending)
+    const bool sending = reading == 0 || reading == 1;
+    Work *oldW = nullptr;
+    uint8_t *oldA = nullptr, *oldB = nullptr;
+    if (sending)  // the held slots are empty (sendEnded() clears them before a new send); freed below if not
     {
-        work   = nullptr;
-        jpg[0] = jpg[1] = nullptr;
-        front  = -1;
+        oldW       = heldWork;
+        oldA       = heldJpg[0];
+        oldB       = heldJpg[1];
+        heldWork   = w;
+        heldJpg[0] = a;
+        heldJpg[1] = b;
+        reading    = kHanded;
     }
+    work   = nullptr;
+    jpg[0] = jpg[1] = nullptr;
+    front  = -1;
     portEXIT_CRITICAL(&lock);
+    heap_caps_free(oldA);
+    heap_caps_free(oldB);
+    if (oldW)
+    {
+        oldW->~Work();
+        heap_caps_free(oldW);
+    }
     if (sending)
     {
-        // ponytail: a send stuck past 15 s keeps the buffers rather than free them under it; the next open() frees them.
-        // Ceiling: ~400 KB PSRAM held until the next Frame loop.
-        blog::printf("frame: a preview download still runs, buffers kept\n");
+        blog::printf("frame loop ended%s%s (a preview download still runs: it frees the previews)\n", error ? ": " : "",
+                     error ? error : "");
         return;
     }
     heap_caps_free(a);
@@ -539,10 +559,13 @@ esp_err_t getFrame(httpd_req_t *req)
     {
         portENTER_CRITICAL(&lock);
         const int b = txQueue && reading < 0 && front >= 0 && jpg[front] ? front : -1;  // one send at a time
+        Tx t{nullptr, nullptr, 0, 0};
         if (b >= 0)
+        {
             reading = b;
+            t       = Tx{nullptr, jpg[b], jpgLen[b], jpgId[b]};
+        }
         portEXIT_CRITICAL(&lock);
-        Tx t{nullptr, b};
         if (b >= 0 && httpd_req_async_handler_begin(req, &t.req) == ESP_OK)
         {
             if (xQueueSend(txQueue, &t, 0) == pdTRUE)
@@ -551,11 +574,7 @@ esp_err_t getFrame(httpd_req_t *req)
             t.req = nullptr;
         }
         if (b >= 0)
-        {
-            portENTER_CRITICAL(&lock);
-            reading = -1;
-            portEXIT_CRITICAL(&lock);
-        }
+            sendEnded();  // close() may have handed this GET the previews meanwhile
         if (b >= 0 && !t.req)  // the async copy could not be made (no session slot): nothing was answered
             return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"busy\"}");
         httpd_resp_set_status(req, "204 No Content");  // none yet, or one is being sent: the page asks again

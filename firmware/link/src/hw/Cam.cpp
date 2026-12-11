@@ -183,10 +183,10 @@ void startCamera()
     // after a session): a live view left Failed refuses every camera job until POST init. Kept until its deinit.
     const bool lent    = mem::reserveLive();
     const esp_err_t e  = esp_camera_init(&c);  // releases everything itself when it fails (never the reserve's block)
+    if (!lent || e != ESP_OK)
+        mem::reserveLiveBack();  // its own DMA buffer is placed (the init window's claim ends), or the init failed
     if (e != ESP_OK)
     {
-        if (lent)
-            mem::reserveLiveBack();
         blog::printf("cam: init: %s\n", esp_err_to_name(e));
         setState(CamState::Failed, esp_err_to_name(e));
         return;

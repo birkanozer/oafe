@@ -875,7 +875,8 @@ share (below):
     192 KB; a bigger one is skipped, `"preview":"big"`) into one of two PSRAM buffers (the latest wins). `GET
     /api/cam/frame?img=1` hands it to a small send task (`httpd_req_async_handler_begin`, 6 KB PSRAM stack), so the httpd
     task never sends it; 204 before the first preview or while one is being sent. PSRAM about 430 KB over the guide
-    loop, freed when it ends, so a later session's RAW buffers fit.
+    loop, freed when it ends, so a later session's RAW buffers fit (a preview download still running 2 s after the end
+    gets them and frees them when it ends).
   - `POST {"start":true[,"exp","gain","keep"]}` -> 202 `{"run":n}`; a lease (`?run=n` on the 1 s status GET, 15 s); 409
     `busy` (a session, stack, dark run, solve, autofocus, calibration), 409 `live`, 503 `nocam`/`lowmem`; at the
     finder the automatic guide loop hands the camera over (`loop` stays `starting`, up to 20 s). A Live request ends it

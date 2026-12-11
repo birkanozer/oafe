@@ -21,9 +21,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   httpd (stream task priority, socket send buffer, the :81 server holding a socket). Check the release build too. (patch)
 - [ ] **Self-test of `/api/files` (written in fix/link-net-batch) not run yet:** run it on the bench on a card marked
   `SCRATCH.TXT` (its card tests format the card). (trivial)
-- [ ] night-tools final review leftover (2026-12-08, does not block a beta): (3) `hw/Frame.cpp` close()
-  waits up to 15 s on an old "httpd's 1 s timeout" assumption (now 10 s per stall): a slow preview download delays a
-  session start. (patch)
 - [ ] **The 40 s x4 dark master on the bench card is bad** (median 132 against 94/104 for 30 s/50 s x4): redo it. (trivial)
 - [ ] Parked from the round v0.20 reviews (one line each, none blocks the beta):
   - B2: the `(home)` tag does not fit "Track here" in fr/es/tr; SET SITE confirms the default 45N/100E on a never-stored
@@ -49,12 +46,9 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] link-perf WiFi path (bench 2026-12-07): mostly the home WiFi (13 ms ping on the Link's own access point against
   100-350 ms at home); Link-side suspects (`cam_task` at the WiFi task's priority, flash/PSRAM bus contention) not ruled
   out. Router test: see the Phone STOP bar item. (patch)
-- [ ] link-perf review leftovers (small windows, not seen on the bench):
-  - `hw/Frame.cpp` `close()` still waits 750 x 20 ms for the send, sized for the old 1 s stall timeout; `txRun` now
-    allows 10 s. A send still running at the next `open()` gets its buffer pointers overwritten (~400 KB PSRAM leak).
-  - The live view setup and a re-stack set no owner bit when the reserve is not held, so the loop's `reserveRetry` can
-    take the block they are about to allocate; a re-stack's 202 counts a reserve an HTTPS session may borrow first. (patch)
-- [ ] A check that starts while the live view restarts can still land the live view's DMA buffer in the freed reserve hole (camera round t11 review) (patch)
+- [ ] A re-stack whose reserve take fails can still have its own card buffer race the loop's `reserveRetry` (the hole
+  clears between `reserveIfShort` and the stack's malloc); closing it needs a claim ended in `hw/Session` `stackRun`
+  (fix/cam-batch, left out: hot file). (trivial)
 - [ ] A 20-frame session lost one exposure slot (bench t10, cause unproven: the driver's early handover missing once is the lead); the loop now logs "frame N: M exposure slot(s) lost before it", read the next night's log (patch)
 - [ ] The silent chip reset right after a stack started (bench t10; the stack task now has 12 KB, the cause is unproven: a brownout or glitch fits better than overflow); the boot log now names the reset reason: after any unexplained reboot read it, a reason other than 11 (ESP_RST_USB, the flasher's own reset) is the lead (patch)
 - [ ] BAYERPAT walk limits (m01, accepted): one NVS slot (two cards swapped back and forth walk again once per swap); a
