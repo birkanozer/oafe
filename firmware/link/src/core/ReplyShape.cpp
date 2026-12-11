@@ -242,4 +242,14 @@ bool endsTarget(const char *cmd, size_t len)
 {
     return equals(cmd, len, ":MS#") || equals(cmd, len, ":CM#");
 }
+
+size_t replyShapeRows()
+{
+    return sizeof(kTable) / sizeof(kTable[0]);
+}
+
+const char *replyShapeKey(size_t i)
+{
+    return i < replyShapeRows() ? kTable[i].key : nullptr;
+}
 }  // namespace bridge

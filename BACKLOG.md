@@ -8,7 +8,14 @@ file. Slices and their order: `docs/architecture.md` §8.
 <!-- The maintainer adds anything here, in any form. Claude empties it at every triage. -->
 
 ## Milestones
-<!-- None active. The camera milestone shipped (CHANGELOG [Unreleased]). -->
+### m12-prime-phone — one controlling phone, the others watch and STOP · status: active · est. 2 d
+- [x] t01 core/Prime, net/Prime (NVS), console `prime`
+- [x] t02 Arbiter watcher gate, HTTP STOP pseudo-client
+- [x] t03 WebSocket ids and roles, Stellarium notices, handover
+- [x] t04 HTTP gate, /api/prime, /api/stop, push `prm`, control GETs
+- [x] t05 page: prime.js, five languages, mock
+- [x] t07 self-test cases, docs, wiki
+- [ ] t08 bench (two phones, Stellarium, a watcher's /update)
 
 ## Fixes
 <!-- Bugs and small changes that are not worth a milestone; each ships as a fix. -->
@@ -31,12 +38,16 @@ file. Slices and their order: `docs/architecture.md` §8.
   - C2: a tens-of-ms window between the run's `:XU#` gate and its move misses an LCD STOP (needs the Drive STOP counter,
     Later); the DEC turn sign and the Auto thresholds
     are first guesses to confirm under the sky.
-  - Z: a late `:XSQ<id>#` from one phone can stop another phone's newer hold run on the same axis (the Drive keys
+  - Z: (m12: a watching phone's `:XSQ` is refused, so the cross-phone case is gone; the prime's two tabs or a tool
+    remain) a late `:XSQ<id>#` from one phone can stop another phone's newer hold run on the same axis (the Drive keys
     `holdStop` on `_holdRun`, not on the owner; it only ever stops); after a Link reboot the Drive still counts the Focus
     home as set (its flag is per Drive boot, the Link's focus position is lost). (patch)
 - [ ] Step move during a GoTo started from idle makes the GoTo end idle (accepted in point-adjust); a pad jog from idle
   during such a GoTo ends idle too (F1), same family. (patch)
 - [ ] One unexplained USB log stall seen in a Link self-test run (v0.11.0). (patch)
+- [ ] `tools/oafe_console.py` resets the Link at every open on Linux (the CDC driver raises DTR at open even with
+  pyserial's `dtr=False`; seen in the m12 bench). `bench_prime.py` holds one session open instead; the console tool
+  could clear HUPCL or keep the port open. (patch)
 - [ ] Create dark frames fails `lowmem` after its first pair (bench 2026-12-07, 0.21.0-beta.3): pair 2's RAW init needs one
   4.9 MB PSRAM block, and after pair 1's stack the largest was 4.1 MB of 8.2 MB free (fragmented by the stack and JPEG
   buffers). A 15-pair run cannot finish without a reboot between pairs. Fix the order (the stack's long-lived buffers
@@ -60,14 +71,10 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Later
 
-- **One controlling phone (prime device)** (user, 2026-12-11). The first phone to connect becomes the prime device and
-  is remembered on the Link (NVS, no database); other phones can watch (status, images) and press STOP, which every
-  client may always send. Takeover: another phone taps "Take control", the prime phone gets a prompt and may refuse
-  within 30 s; no answer (phone off or asleep) hands control over. Stellarium (TCP :4030, usually on the prime phone):
-  each command it sends opens a prompt on the prime phone whose action is to stop that command; otherwise it runs as if
-  the prime phone sent it. The Drive LCD always has priority over every other input. Replaces the multi-phone hold
-  rules in the Arbiter (Z) where they no longer apply. Needs a milestone plan (identity of a phone across the
-  `oafe.local` and IP origins, what "connected" means for a page that sleeps, page texts in five languages, wiki).
+- **Drive LCD priority over LX200 moves** (from m12, user 2026-12-11: "the Drive LCD always has priority"). While a
+  move the LCD started runs, the Drive refuses LX200 motion on both UARTs (`:MS#` `1LCD in use#`, the other shapes),
+  never `:Q#` or any other STOP, `:MT0#` or `:XSQ`; `:XU#` field 20 `lcd` (appended; m08 took 19), the page says why. Spec:
+  `plans/m12-prime-phone/plan.md` "Later: t06". (patch)
 - **Sky benchmark: one short and one long test, the same on every rig (user 2026-12-09).** A built-in way to compare
   telescopes, cameras and firmware versions on the sky, so every camera round can be measured the same way.
   - Target: a standard field that never sets at the site, not a single bright star (Polaris at mag 2 and Vega at mag 0

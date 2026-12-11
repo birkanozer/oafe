@@ -88,6 +88,7 @@ bool nudge(const DriftNudge &n);
 bool takeStop();
 void noteInterventions(uint32_t n);  // loop task, every pass: Arbiter::interventions()
 void tick(uint32_t now);  // loop task, every pass: a "lease":true run nobody read for cfg::kRunLeaseMs stops ("lease")
+void leaseLapse();        // loop task: a handover (net/Prime): a leased run stops at the next tick, as if its phone left
 
 // Loop task: the bridge's own command this module wants sent (one at a time), and its reply. noReply(): the arbiter
 // went idle without delivering one (reply cap).

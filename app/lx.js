@@ -1,3 +1,5 @@
+import { pid } from "./pid.js";
+
 // The LX200 link: WebSocket /ws on the page's own origin, through the bridge's arbiter to the Robin.
 // The socket carries raw reply bytes, so the page frames them itself by the command's reply shape (the bridge's
 // core/ReplyShape.cpp, docs/lx200-extensions.md): one reply-bearing command in flight, replies in order. Replies come
@@ -167,7 +169,7 @@ function drop() {
 
 export function connect() {
   try {
-    sock = new WebSocket("ws://" + location.host + "/ws");
+    sock = new WebSocket("ws://" + location.host + "/ws?id=" + pid); // the id: the Link's prime rule (pid.js)
   } catch (e) {
     return retry();
   }
@@ -184,6 +186,9 @@ export function connect() {
   sock.onclose = () => {
     const was = link.up;
     link.up = false;
+    // A STOP not yet proven sent (the Link closed this socket, e.g. control moved to another phone): the same :Q# over
+    // HTTP at once, not only at the reconnect.
+    if (owed.has(":Q#")) fetch("/api/stop", { method: "POST", headers: { "Content-Type": "application/json", "X-OAFE-Id": pid }, body: '{"stop":true}' }).catch(() => {});
     if (holdStops) holdStops.forEach((c) => owed.set(c, { sock: null }));
     drop();
     if (was) notify();

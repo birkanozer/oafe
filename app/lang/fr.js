@@ -844,7 +844,10 @@ export default {
   imRestacked: "Réempilé.",
   imFrames: "{0} images",
   imFrame1: "1 image",
+  // one controlling phone (prime.js)
+  prWatch: "Un autre téléphone pilote la monture : ce téléphone regarde (STOP fonctionne).", prWatchAway: "Un autre téléphone pilote la monture et n'est pas connecté : Prendre le contrôle le donne ici tout de suite (STOP fonctionne).", prTake: "Prendre le contrôle", prWait: "Demande au téléphone qui pilote… contrôle dans {0} s sauf refus.", prRefused: "Le téléphone qui pilote garde le contrôle.", prBusy: "Un autre téléphone demande déjà.", prAsk: "Un autre téléphone demande le contrôle de la monture. Sans réponse, il l'obtient dans {0} s.", prKeep: "Garder le contrôle", prGive: "Céder", prStel: "Stellarium : {0}", prK_goto: "GoTo", prK_sync: "Sync (fait)", prK_move: "mouvement", prK_home: "retour au départ", prK_track: "suivi", prK_focus: "mise au point", msNotPrime: "Un autre téléphone pilote la monture.",
   errors: {
+    notprime: "un autre téléphone pilote la monture (Prendre le contrôle dans la bannière)", none: "aucune demande en attente",
     far: "écart de plus de 3° (vérifiez le repère et la synchro)",
     goto: "le Drive a refusé le mouvement",
     notarget: "pas encore de cible GoTo",

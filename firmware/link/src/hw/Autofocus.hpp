@@ -28,6 +28,7 @@ bool begin();   // setup(), only when focus::begin() succeeded; false = not star
 void stop();    // any task: ends a run with "stopped" and halts the motor; nothing when no run
 bool running();  // any task: a run is in progress (main's update-quiet check)
 void tick(uint32_t now);  // loop task, every pass: a "lease":true run nobody read for cfg::kRunLeaseMs stops
+void leaseLapse();        // loop task: a handover (net/Prime): a leased run stops at the next tick
 esp_err_t getAuto(httpd_req_t *req);   // GET /api/focus/auto (registered by http::begin())
 const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/focus/auto's body, its status line
 esp_err_t postAuto(httpd_req_t *req);  // POST /api/focus/auto

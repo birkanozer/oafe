@@ -847,7 +847,10 @@ export default {
   imRestacked: "Stacked again.",
   imFrames: "{0} frames",
   imFrame1: "1 frame",
+  // one controlling phone (prime.js)
+  prWatch: "Another phone controls the mount: this phone watches (STOP works).", prWatchAway: "Another phone controls the mount and is not connected: Take control hands it over at once (STOP works).", prTake: "Take control", prWait: "Asking the controlling phone… control comes in {0} s unless it refuses.", prRefused: "The controlling phone kept control.", prBusy: "Another phone is already asking.", prAsk: "Another phone asks for control of the mount. With no answer it gets control in {0} s.", prKeep: "Keep control", prGive: "Hand over", prStel: "Stellarium: {0}", prK_goto: "GoTo", prK_sync: "Sync (done)", prK_move: "move", prK_home: "go home", prK_track: "tracking", prK_focus: "focus", msNotPrime: "Another phone controls the mount.",
   errors: {
+    notprime: "another phone controls the mount (Take control on the banner)", none: "no request is waiting",
     far: "more than 3° off (check the home and the sync)",
     goto: "the Drive refused the move",
     notarget: "no GoTo target yet",

@@ -365,6 +365,24 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
   - [ ] es/fr/tr at 360 and 390 px after the last layout fixes (`SHOT_AUDIT=1 tools/wiki_shots/shoot.py`, all five
         languages).
   - [ ] iOS large text (the audit does not render it).
+- One controlling phone (m12, t08), from a PC with no phones:
+  `python firmware/link/tools/bench_prime.py --console <port>` (each "phone" is its own id over HTTP and WebSocket; the
+  address comes from the console's `status`, or give `--host`). Every line PASS (SKIP only for the live view with no
+  camera, and for the WebSocket STOP count with a Drive before the STOP counter). First run 2026-12-11 on 2a66282:
+  24 pass, 1 skip (STOP count).
+  - [ ] Claim: the first socket with an id is the prime; `GET /api/prime` says prime / watch; console `prime`.
+  - [ ] Watcher refusals: `409 notprime` on POSTs (with an id and without), `1Not in control#` for `:MS#` on its
+        socket, reads still answered; a second watcher socket gets 503 (watchers hold one slot).
+  - [ ] Watcher STOP: `:Q#` on its socket and `POST /api/stop` are both taken (the Drive's STOP count moves, a Drive
+        after v0.22.0-beta.3); its `:Qe#` is dropped.
+  - [ ] Stellarium: a zero-size `:MXr0#` on :4030 shows as `stel` "move" for the prime.
+  - [ ] Takeover with a live prime: pending, Keep control refuses, then 30 s without an answer hands over and the old
+        prime's socket is closed; with no prime socket (closed over 5 s ago) the handover is immediate.
+  - [ ] The signed `/update` upload is open to a watcher (refused for the signature or a custom build, never notprime).
+  - [ ] Live view: the prime's stream runs, a watcher's gets 409, a handover closes the old prime's stream.
+  - [ ] Console `prime clear` forgets it (`has` false).
+  - [ ] Two real phones once: the banner, Take control, the prompt (Keep control / Hand over / Cancel), STOP from the
+        watcher, the Stellarium line with STOP.
 
 ## WiFi
 

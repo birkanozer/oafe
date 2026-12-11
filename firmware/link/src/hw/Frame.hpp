@@ -70,6 +70,7 @@ bool keep();     // Keep centred is on, the loop runs and the camera sits on an 
 // every :XU# poll reply (nullptr: lost), Arbiter::interventions and Arbiter::gotos (accepted client :MS#) now
 void onXu(const char *p, size_t n, uint32_t iv, uint32_t gotos);
 void tick(uint32_t now);
+void leaseLapse();  // loop task: a handover (net/Prime): the loop's lease runs out at the next tick, as if its phone left
 
 esp_err_t getFrame(httpd_req_t *req);
 esp_err_t postFrame(httpd_req_t *req);

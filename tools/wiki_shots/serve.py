@@ -45,7 +45,7 @@ HEADERS = json.loads((APP / "headers.json").read_text()) if (APP / "headers.json
 NOPUSH = os.environ.get("MOCK_NOPUSH") == "1"
 PUSH = {"info": "/api/info", "nets": "/api/wifi", "cam": "/api/cam", "ses": "/api/cam/session", "guide": "/api/guide",
         "solve": "/api/cam/solve", "focus": "/api/focus", "af": "/api/focus/auto", "sd": "/api/sd", "cat": "/api/catalog",
-        "mnt": "/api/mount", "jobs": "/api/jobs"}
+        "mnt": "/api/mount", "jobs": "/api/jobs", "prm": "/api/prime"}
 STATS = {"requests": {}, "open": {}, "opened": {}, "peak": {}, "lx": {}, "seq": []}
 STATS_LOCK = threading.Lock()
 
@@ -93,6 +93,8 @@ API = {
                   "sta": "Phone Hotspot", "staIp": "172.20.10.4", "staRssi": -61, "join": "idle"},
     "/api/wifi": {"nets": ["Phone Hotspot", "Home WiFi"], "max": 5},
     "/api/jobs": {"jobs": []},
+    # one controlling phone: this page is the prime (POST /api/prime and /api/stop answer 200 ok as any other POST)
+    "/api/prime": {"role": "prime", "mine": False, "has": True, "live": True, "take": 0, "stel": None},
     "/api/sd": {"present": True, "sizeMB": 30436, "freeMB": 28911, "busy": False, "check": {"state": "ok", "unstacked": 0}},
     "/api/catalog": {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes": 16100672, "internet": True,
                      "phase": "idle", "piece": 65536, "what": "stars",

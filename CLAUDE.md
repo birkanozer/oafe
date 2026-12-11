@@ -233,6 +233,11 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   calibrated on the Link (bias, master dark scaled per frame, hot/cold repair, sigma-clip kappa 3); masters keyed by
   exposure x gain x mode x sensor temperature step (`notemp` until a sensor); the guide loop, Frame loop and solve stay
   full-resolution SNR RAW; exposures capped at 26 s (26.8 s at the 10 MHz sensor clock).
+- 2026-12-11 One controlling phone (user; m12, `plans/m12-prime-phone/design.md`): the first page to open `/ws` with
+  its id is the prime, stored in NVS; other pages watch, STOP and Take control (30 s to refuse while the prime has a
+  socket, at once without one); Stellarium runs as the prime and shows its moves on the prime page with Stop; tools
+  without `Origin`, TCP :4030 and the USB console always control; the signed `/update` upload stays open to every phone.
+  The Drive LCD is never gated (LX200 refusal during an LCD move: later).
 - 2026-12-11 No database of the card's files on the Link (SQLite or text index): the folder names already carry target,
   exposure, gain, count and time, so the tree is the index; a database would go stale after PC edits, need a rebuild at
   every mount and add writes that can corrupt on a card pull. Revisit only if listings measure slow.

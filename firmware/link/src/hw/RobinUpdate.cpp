@@ -869,6 +869,8 @@ esp_err_t upload(httpd_req_t *req)
     };
     if (!http::requestAllowed(req, true))
         return refuse("403 Forbidden", "{\"ok\":false,\"error\":\"origin\"}");
+    if (!http::controlAllowed(req, nullptr, 0))  // one controlling phone (net/Prime)
+        return refuse("409 Conflict", "{\"ok\":false,\"error\":\"notprime\"}");
     if (httpd_req_get_url_query_str(req, query, sizeof query) != ESP_OK ||
         httpd_query_key_value(query, "sig", sigText, sizeof sigText) != ESP_OK)
         return refuse("400 Bad Request", "{\"ok\":false,\"error\":\"nosig\"}");

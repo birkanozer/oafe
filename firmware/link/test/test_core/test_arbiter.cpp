@@ -1568,3 +1568,125 @@ TEST_F(ArbiterTest, OfflineRefusesClients)
     tick();
     EXPECT_EQ(port.writes, (Writes{":GR#"}));
 }
+
+// One controlling phone (core/Prime): a watcher's commands other than STOPs and reads are refused here, in their own
+// shape and the client's reply order, and leave no trace; its STOP keeps every effect.
+namespace
+{
+struct CountingLocal : bridge::LocalResponder
+{
+    int answered = 0, stopped = 0;
+    int answer(const char *cmd, size_t len, char *out, size_t) override
+    {
+        if (len < 2 || cmd[1] != 'F')
+            return -1;
+        ++answered;
+        out[0] = '1';
+        return 0;  // silent, as :F+#
+    }
+    void stopAll() override { ++stopped; }
+};
+}  // namespace
+
+TEST_F(ArbiterTest, WatcherRefusedInShapeAndOrder)
+{
+    arb.setWatcher(1, true);
+    EXPECT_TRUE(arb.watcher(1));
+    submit(1, ":GR#");          // a read: goes
+    submit(1, ":MS#");          // GotoReply
+    submit(1, ":Sr12:00:00#");  // OneChar
+    submit(1, ":XCS1,-10#");    // Hash
+    submit(1, ":SC01/02/26#");  // DateReply
+    submit(1, ":Me#");          // silent motion: dropped, nothing to answer
+    submit(1, ":XSQ2#");        // a hold-run release: refused too
+    tick();
+    EXPECT_EQ(port.writes, (Writes{":GR#"}));
+    robin("12:00:00#");
+    tick();
+    EXPECT_EQ(sink.got, (Replies{{1, "12:00:00#"}, {1, "1Not in control#"}, {1, "0"}, {1, "0#"}, {1, "0"}}));
+    EXPECT_EQ(port.writes, (Writes{":GR#"}));
+    arb.setWatcher(1, false);
+    submit(1, ":Me#");
+    tick();
+    EXPECT_EQ(port.writes.back(), ":Me#");
+}
+
+TEST_F(ArbiterTest, WatcherRefusalLeavesNoTrace)
+{
+    watched.clear();
+    CountingLocal local;
+    arb.setLocal(&local);
+    arb.setWatch(watchCmd);
+    arb.setWatcher(2, true);
+    submit(2, ":MS#");
+    submit(2, ":SC01/02/26#");
+    submit(2, ":F+#");
+    submit(2, ":MT0#");
+    submit(2, ":Mgn0300#");
+    tick();
+    EXPECT_TRUE(watched.empty());  // the guider never sees them: no pause
+    EXPECT_FALSE(arb.clientClock());
+    EXPECT_EQ(local.answered, 0);
+    EXPECT_EQ(arb.interventions(), 0u);
+    EXPECT_EQ(arb.gotos(), 0u);
+    EXPECT_TRUE(port.writes.empty());
+}
+
+TEST_F(ArbiterTest, WatcherStopKeepsEveryEffect)
+{
+    watched.clear();
+    CountingLocal local;
+    arb.setLocal(&local);
+    arb.setWatch(watchCmd);
+    arb.setWatcher(2, true);
+    submit(1, ":GR#");  // the prime's read in flight
+    tick();
+    submit(1, ":MS#");  // the prime's queued GoTo: a STOP drops it
+    submit(2, ":Q#");
+    EXPECT_EQ(port.writes, (Writes{":GR#", ":Q#"}));
+    EXPECT_EQ(watched, (Writes{":GR#", ":MS#", ":Q#"}));
+    EXPECT_EQ(arb.stops(), 1u);
+    EXPECT_EQ(arb.interventions(), 1u);
+    EXPECT_EQ(local.stopped, 1);
+    robin("12:00:00#");
+    tick();
+    EXPECT_EQ(sink.got, (Replies{{1, "12:00:00#"}, {1, "1Stopped#"}}));
+}
+
+// A watcher's directional stop (a hold release) is dropped: it would end the prime's guiding and its queued moves.
+TEST_F(ArbiterTest, WatcherDirectionalStopDropped)
+{
+    watched.clear();
+    arb.setWatch(watchCmd);
+    arb.setWatcher(2, true);
+    submit(1, ":GR#");  // in flight
+    tick();
+    submit(1, ":MS#");  // the prime's queued GoTo
+    for (const char *q : {":Qe#", ":Qw#", ":Qn#", ":Qs#", ":Qa#"})
+        submit(2, q);
+    EXPECT_EQ(port.writes, (Writes{":GR#"}));
+    EXPECT_EQ(arb.stops(), 0u);
+    EXPECT_EQ(watched, (Writes{":GR#", ":MS#"}));
+    robin("12:00:00#");
+    tick();
+    EXPECT_EQ(port.writes, (Writes{":GR#", ":MS#"}));  // the prime's GoTo still goes
+}
+
+TEST_F(ArbiterTest, HttpStopIsAClientStop)
+{
+    watched.clear();
+    arb.setWatch(watchCmd);
+    submit(1, ":MS#");
+    submit(bridge::Arbiter::kHttpStop, ":Q#");
+    EXPECT_EQ(port.writes, (Writes{":Q#"}));
+    EXPECT_EQ(watched, (Writes{":MS#", ":Q#"}));
+    EXPECT_EQ(arb.stops(), 1u);
+    tick();
+    EXPECT_EQ(sink.got, (Replies{{1, "1Stopped#"}}));
+    submit(bridge::Arbiter::kHttpStop, ":MS#");  // only STOPs pass for it: nothing queued, nothing written
+    tick();
+    EXPECT_EQ(port.writes, (Writes{":Q#"}));
+    EXPECT_TRUE(arb.idle());
+    arb.setWatcher(0, true);  // the Link itself is never a watcher
+    EXPECT_FALSE(arb.watcher(0));
+}

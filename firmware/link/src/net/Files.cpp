@@ -1319,6 +1319,8 @@ esp_err_t getBlast(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return reply(req, "403 Forbidden", "host");
+    if (!http::controlGet(req))  // fills the send path: control only (P20)
+        return reply(req, "409 Conflict", "notprime");
     char query[96] = "";
     Work w{};
     w.kind = Kind::Blast;

@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include "core/Prime.hpp"
+
 namespace bridge
 {
 namespace
@@ -97,6 +99,15 @@ void Arbiter::submit(ClientId c, const char *cmd, size_t len)
 {
     if (len == 0 || len > kCmd || (c != 0 && !clean(cmd, len)))
         return;
+    // A watcher: :Q# and reads only (prime::watchCmd). Its directional :Qe#/:Qw#/:Qn#/:Qs# is dropped too: it holds no
+    // jog of its own, and as STOP class it would end the prime's guiding and drop the prime's queued moves.
+    if (watcher(c) && !prime::watchCmd(cmd, len))
+    {
+        const Shape s = replyShape(cmd, len);  // refused in its own shape, in the client's reply order (R16)
+        if (s != Shape::None && s != Shape::Unknown)
+            enqueue(c, cmd, len, s == Shape::GotoReply ? "1Not in control#" : zero(s));
+        return;
+    }
     if (watch_ && c != 0)
         watch_(cmd, len);
     if (isStop(cmd, len))  // any id: a STOP is never refused

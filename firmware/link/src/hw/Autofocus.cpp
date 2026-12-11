@@ -384,6 +384,14 @@ void tick(uint32_t now)
     }
 }
 
+void leaseLapse()
+{
+    if (!started)
+        return;
+    Lock l;
+    lease.lapse(millis(), cfg::kRunLeaseMs);
+}
+
 const char *statusBody(char *out, size_t cap)
 {
     if (!started)
@@ -408,7 +416,7 @@ esp_err_t getAuto(httpd_req_t *req)
     // Only the phone that started a leased run renews it (?run=<n> from the POST reply); pushes and other phones do not.
     char query[32], val[12];
     if (started && httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-        httpd_query_key_value(query, "run", val, sizeof(val)) == ESP_OK)
+        httpd_query_key_value(query, "run", val, sizeof(val)) == ESP_OK && http::controlGet(req))  // never a watcher's (P20)
     {
         const uint32_t run = static_cast<uint32_t>(std::strtoul(val, nullptr, 10));
         Lock l;

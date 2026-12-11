@@ -27,6 +27,11 @@ Stellarium desktop. Without the LCD the phone does everything, but note that `US
 settings table (it lives in the LCD code).
 <!-- check: whether a build with USE_LCD_UI 1 and no screen plugged in runs fine (software SPI only writes). -->
 
+**Can two phones use it at once?**
+Yes, but one controls and the others watch: they see the status and images and can press STOP. Take control on the
+banner moves control after the first phone agrees, or after 30 s without an answer
+([One controlling phone](Link-and-Phone-Guide#one-controlling-phone)).
+
 **Does it work with Stellarium?**
 Yes: telescope type Meade LX200, the Link's IP, port 4030 (over WiFi), or the Drive's USB port at 19200 baud.
 [Link and Phone Guide](Link-and-Phone-Guide#stellarium).

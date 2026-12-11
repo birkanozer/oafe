@@ -30,6 +30,8 @@ enum class Kind : uint8_t
     CamOff,        // cam off: stop the camera completely (esp_camera_deinit) until cam on; for network diagnosis
     CamOn,         // cam on: start it again (as POST /api/cam {"init":true})
     Reboot,        // reboot [--yes]
+    Prime,         // prime: the controlling phone (stored or not, connected, a pending request; never its id)
+    PrimeClear,    // prime clear: forget it, so the next phone to connect claims
     Unknown,       // not a command: "unknown command, try help"
     BadArgs,       // a known command with arguments it does not take: its usage line
 };

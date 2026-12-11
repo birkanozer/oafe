@@ -19,6 +19,7 @@ constexpr size_t kBodyCap = 256 * 1024;
 uint8_t *bodyBuf          = nullptr;
 char hostBuf[24]          = "192.168.4.1";
 char originBuf[40]        = "http://192.168.4.1";
+const char *phoneId       = nullptr;  // X-OAFE-Id on every request (setPhoneId)
 
 // One CRLF-terminated line into out (without CRLF).
 bool readLine(int fd, char *out, size_t cap)
@@ -53,6 +54,11 @@ size_t readN(int fd, uint8_t *p, size_t n)
         got += static_cast<size_t>(r);
     }
     return got;
+}
+
+void setPhoneId(const char *id)
+{
+    phoneId = id;
 }
 
 void setHost(const char *dottedIp)
@@ -170,6 +176,8 @@ bool request(const char *method, const char *path, Resp &r, const char *body, co
         n += std::snprintf(req + n, sizeof(req) - n, "Origin: %s\r\n", originHdr);
     if (ifNoneMatch)
         n += std::snprintf(req + n, sizeof(req) - n, "If-None-Match: %s\r\n", ifNoneMatch);
+    if (phoneId)
+        n += std::snprintf(req + n, sizeof(req) - n, "X-OAFE-Id: %s\r\n", phoneId);
     if (body || declaredLen != SIZE_MAX)
         n += std::snprintf(req + n, sizeof(req) - n, "Content-Type: application/json\r\nContent-Length: %u\r\n",
                            static_cast<unsigned>(declaredLen != SIZE_MAX ? declaredLen : blen));

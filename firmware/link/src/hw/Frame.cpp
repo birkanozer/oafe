@@ -475,6 +475,14 @@ void onXu(const char *p, size_t n, uint32_t iv, uint32_t gotos)
     arrived(iv);
 }
 
+void leaseLapse()
+{
+    const uint32_t now = millis();
+    portENTER_CRITICAL(&lock);
+    lease.lapse(now, cfg::kRunLeaseMs);
+    portEXIT_CRITICAL(&lock);
+}
+
 void tick(uint32_t now)
 {
     switch (arrival.tick(solve::busy(), now, kArrivalWaitMs))
@@ -541,7 +549,8 @@ esp_err_t getFrame(httpd_req_t *req)
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     char query[64], val[12];
     bool img = false;
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK)
+    const bool ctl = http::controlGet(req);  // a watcher reads the status only: no lease renewal, no preview slot (P20)
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK && ctl)
     {
         if (httpd_query_key_value(query, "run", val, sizeof(val)) == ESP_OK)
         {
@@ -555,6 +564,9 @@ esp_err_t getFrame(httpd_req_t *req)
             solve::renew(static_cast<uint32_t>(std::strtoul(val, nullptr, 10)));
         img = httpd_query_key_value(query, "img", val, sizeof(val)) == ESP_OK;
     }
+    else if (!ctl && httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+             httpd_query_key_value(query, "img", val, sizeof(val)) == ESP_OK)
+        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"notprime\"}");
     if (img)
     {
         portENTER_CRITICAL(&lock);

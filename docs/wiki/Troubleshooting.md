@@ -16,6 +16,7 @@ Installing and flashing problems: [Installer](Installer#troubleshooting).
 | Page says "Not connected, retrying…" (the mount bar: `NOT CONNECTED · STOP`) | The page's link to the Link dropped; it reconnects by itself. STOP pressed meanwhile goes out first when the link is back: use the LCD knob now. |
 | Mount bar says `NO REPLY · STOP` | The page has had no state from the mount for over 4 s (the link is up but the Drive does not answer, or the page was in the background): the bar offers only STOP until a fresh reply. A shorter stall keeps the last state words for 3 s, with STOP as the action (`TRACKING · STOP`). |
 | "No reply from the mount" | The Link hears nothing from the Drive: check the link cable's data lines (PA2/PA3 to GPIO41/42 through 220 Ω), that the Drive is powered, and that both sides use 115200 baud (`BRIDGE_SERIAL_BAUDRATE` = `OAFE_ROBIN_BAUD`). |
+| Banner "Another phone controls the mount"; GoTo, jogs and settings are refused | Only one phone controls the mount ([One controlling phone](Link-and-Phone-Guide#one-controlling-phone)). Tap **Take control**: the other phone may refuse within 30 s, and control moves at once if that phone has no page open. Opening the page by another address (`oafe.local` vs the IP) or in a private tab counts as another phone. From a PC, the USB console's `prime clear` forgets the controlling phone. STOP always works. |
 | "Use phone location" does nothing | It needs internet on the phone (it opens a GitHub page for the GPS fix). Without internet type the site. |
 
 ## Mount and motion

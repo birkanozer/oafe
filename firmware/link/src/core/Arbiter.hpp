@@ -46,6 +46,9 @@ class Arbiter
 {
   public:
     static constexpr uint8_t kClients = 1 + cfg::kMaxWsClients + cfg::kMaxTcpClients;  // ids 0..4 by default
+    // POST /api/stop: a STOP from a page with no socket (net/Http). Only STOPs pass submit() for it (a STOP is handled
+    // before the id check), so it counts and reaches the watch as a client's STOP; nothing is ever queued for it.
+    static constexpr ClientId kHttpStop = kClients;
     // real commands per client; over -> refused in turn (silent non-motion: kept)
     static constexpr uint8_t kQueue = cfg::kQueue;
     // ponytail: refusals and silent non-motion commands past kQueue wait in the slots above it; a client that submits
@@ -78,6 +81,16 @@ class Arbiter
     // a refusal in its own reply shape ("0", "0#", "1Drive update#" for a GoTo; nothing for silent ones), nothing is
     // queued for the Robin. STOPs are still counted (they end the bridge's own runs) but nothing moves anyway.
     void setOffline(bool off) { offline_ = off; }
+    // One controlling phone (core/Prime): a watcher's command other than :Q# and reads (prime::watchCmd) is answered
+    // here at once in its own shape ("1Not in control#" for a GoTo, "0#", "0"; nothing for silent ones, a directional
+    // :Qx# included), before anything sees it: no watch, no clock flag, no focus, no intervention. Its :Q# keeps every
+    // effect.
+    void setWatcher(ClientId c, bool watcher)
+    {
+        if (c != 0 && c < kClients)
+            watchMask_ = static_cast<uint8_t>(watcher ? watchMask_ | (1u << c) : watchMask_ & ~(1u << c));
+    }
+    bool watcher(ClientId c) const { return c < kClients && (watchMask_ & (1u << c)); }
     bool offline() const { return offline_; }
     // Drops c's queued motion commands as a STOP drops everyone's (R15): the bridge's guide pulses, when guiding ends.
     void dropMotionOf(ClientId c);
@@ -152,6 +165,7 @@ class Arbiter
     Queue q_[kClients];
     ClientId rr_ = 0;  // last client (1..4) served
     uint8_t kickedMask_ = 0;  // bit c: kicked() from a callback, not dropped yet
+    uint8_t watchMask_  = 0;  // bit c: c is a watcher (setWatcher)
     bool motionSent_    = false;
     bool offline_       = false;
     bool clientClock_   = false;

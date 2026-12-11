@@ -163,6 +163,14 @@ TEST(ConsoleTest, Commands)
     EXPECT_EQ(p("cam on --yes").kind, Kind::BadArgs);
     EXPECT_EQ(p("Cam off").kind, Kind::Unknown);
     EXPECT_NE(std::string(helpText()).find("cam off | cam on"), std::string::npos);
+
+    EXPECT_EQ(p("prime").kind, Kind::Prime);
+    EXPECT_EQ(p("prime clear").kind, Kind::PrimeClear);
+    c = p("prime forget");
+    EXPECT_EQ(c.kind, Kind::BadArgs);
+    EXPECT_STREQ(usage(c.about), "prime | prime clear");
+    EXPECT_EQ(p("prime clear now").kind, Kind::BadArgs);
+    EXPECT_NE(std::string(helpText()).find("prime | prime clear"), std::string::npos);
     EXPECT_NE(std::string(helpText()).find("wifi txpower [2..20]"), std::string::npos);
     EXPECT_NE(std::string(helpText()).find("wifi add <name> <password>"), std::string::npos);
     EXPECT_NE(std::string(helpText()).find("wifi forget <name>"), std::string::npos);

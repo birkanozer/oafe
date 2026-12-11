@@ -27,4 +27,8 @@ bool isMotion(const char *cmd, size_t len);     // its handler starts or keeps m
 const char *localReply(const char *cmd, size_t len);
 bool isTargetSet(const char *cmd, size_t len);  // :Sr :Sd
 bool endsTarget(const char *cmd, size_t len);   // :MS# :CM#
+// The table's rows, for tests that must classify every command (core/Prime watchCmd): key i (text after ':'), nullptr
+// past the end.
+size_t replyShapeRows();
+const char *replyShapeKey(size_t i);
 }  // namespace bridge

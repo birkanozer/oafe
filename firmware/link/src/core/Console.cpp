@@ -292,6 +292,15 @@ Command parse(const char *line, size_t n)
         }
         return bad(Kind::CamOff);
     }
+    if (is(cmd, "prime"))
+    {
+        if (w.n == 1 || (w.n == 2 && is(w.w[1], "clear")))
+        {
+            c.kind = w.n == 1 ? Kind::Prime : Kind::PrimeClear;
+            return c;
+        }
+        return bad(Kind::Prime);
+    }
     if (is(cmd, "reboot"))
     {
         if (!flags(w, 1, c, false, false))
@@ -327,6 +336,8 @@ const char *usage(Kind k)
         case Kind::CamOff:
         case Kind::CamOn: return "cam off | cam on";
         case Kind::Reboot: return "reboot [--yes]";
+        case Kind::Prime:
+        case Kind::PrimeClear: return "prime | prime clear";
         default: return "";
     }
 }
@@ -353,6 +364,7 @@ const char *helpText()
            "  ping [IPv4] [count]          ICMP echo from the Link's station (default: the gateway, 10)\n"
            "  wifi txpower [2..20]         show or set the radio's transmit power in dBm (network diagnosis)\n"
            "  cam off | cam on             stop the camera completely / start it again (network diagnosis)\n"
+           "  prime | prime clear          the controlling phone / forget it (the next phone to connect takes it)\n"
            "  reboot [--yes]               restart the Link\n"
            "Without --yes an install or reboot only says what it would do. The same gates as the phone page apply:\n"
            "nothing installs while the mount moves or tracks, or a session, solve, guiding or autofocus runs.\n";

@@ -6,6 +6,7 @@
 #include <freertos/semphr.h>
 #include <lwip/sockets.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
@@ -31,6 +32,7 @@
 #include "hw/Solve.hpp"
 #include "net/Files.hpp"
 #include "net/NetView.hpp"
+#include "net/Prime.hpp"
 #include "hw/RobinUpdate.hpp"
 #include "net/Update.hpp"
 #include "net/Wifi.hpp"
@@ -97,6 +99,65 @@ bool readHeader(httpd_req_t *req, const char *name, char *out, size_t cap, bool 
     const esp_err_t e = httpd_req_get_hdr_value_str(req, name, out, cap);
     present           = e != ESP_ERR_NOT_FOUND;
     return e == ESP_OK || e == ESP_ERR_NOT_FOUND;  // anything else (truncated): unreadable
+}
+
+std::atomic<bool> stopAsked{false};  // POST /api/stop -> the loop (takeStop)
+
+// GET/POST /api/prime: the caller's own role and the take request (core/Prime; never the stored id). POST
+// {"take":true} (a watcher asks), {"keep":true} / {"give":true} (the prime answers), {"cancel":true} (the requester).
+esp_err_t getPrime(httpd_req_t *req)
+{
+    if (!requestAllowed(req, false))
+        return sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
+    char id[prime::kIdLen + 1];
+    phoneId(req, id);
+    char body[192];
+    return sendBody(req, prime::getBody(id, body, sizeof(body)) ? "200 OK" : nullptr, body);
+}
+
+esp_err_t postPrime(httpd_req_t *req)
+{
+    char body[48];
+    const int n = readPost(req, body, sizeof(body));
+    if (n < 0)
+        return ESP_FAIL;
+    char id[prime::kIdLen + 1];
+    phoneId(req, id);
+    bool v = false, found = false;
+    const size_t len = static_cast<size_t>(n);
+    if (jsonFlatBool(body, len, "take", v, found) && found && v)
+    {
+        switch (prime::take(id))
+        {
+            case prime::Take::Control:
+            case prime::Take::Handed: return sendJson(req, "200 OK", "{\"ok\":true,\"role\":\"prime\"}");
+            case prime::Take::Pending: return sendJson(req, "202 Accepted", "{\"ok\":true,\"pending\":true}");
+            case prime::Take::Busy: return sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
+            default: return sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"id\"}");
+        }
+    }
+    bool done = false;
+    if (jsonFlatBool(body, len, "keep", v, found) && found && v)
+        done = prime::keep(id);
+    else if (jsonFlatBool(body, len, "give", v, found) && found && v)
+        done = prime::give(id);
+    else if (jsonFlatBool(body, len, "cancel", v, found) && found && v)
+        done = prime::cancel(id);
+    else
+        return sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
+    return done ? sendJson(req, "200 OK", "{\"ok\":true}") : sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"none\"}");
+}
+
+// POST /api/stop {"stop":true}: STOP for a page with no WebSocket (both slots taken, or reconnecting). Every phone may
+// send it; the loop submits :Q# as Arbiter::kHttpStop within a pass (a client STOP: counted, guiding stops).
+esp_err_t postStop(httpd_req_t *req)
+{
+    char body[24];
+    const int n = readPost(req, body, sizeof(body));
+    if (n < 0)
+        return ESP_FAIL;
+    stopAsked = true;
+    return sendJson(req, "200 OK", "{\"ok\":true}");
 }
 
 
@@ -472,6 +533,7 @@ bool begin()
     return add(ws::kUri, HTTP_GET, ws::handler, true) && add(ws::kRefusedUri, HTTP_GET, ws::refusedHandler) &&
            add("/api/info", HTTP_GET, getInfo) && add("/api/mount", HTTP_GET, getMount) &&
            add("/api/jobs", HTTP_GET, getJobs) && add("/api/jobs/cancel", HTTP_POST, postJobsCancel) && add("/api/wifi", HTTP_GET, getWifi) &&
+           add("/api/prime", HTTP_GET, getPrime) && add("/api/prime", HTTP_POST, postPrime) && add("/api/stop", HTTP_POST, postStop) &&
            add("/api/wifi", HTTP_POST, postWifi) &&
            add("/api/update", HTTP_POST, update::handle) && add("/api/update", HTTP_GET, update::get) &&
            add("/api/robin/update", HTTP_POST, robinfw::post) && add("/api/robin/update", HTTP_GET, robinfw::get) &&
@@ -561,6 +623,7 @@ size_t pushBody(uint8_t topic, char *out, size_t cap)
         case push::Cat: st = catalog::statusBody(out, cap); break;
         case push::Mnt: st = mountBody(out, cap); break;
         case push::Jobs: st = jobsBody(out, cap); break;
+        case push::Prm: st = prime::pushBody(out, cap) ? "200 OK" : nullptr; break;
         default: break;
     }
     return st ? std::strlen(out) : 0;
@@ -610,7 +673,47 @@ int readPost(httpd_req_t *req, char *buf, size_t cap)
             return -1;
         got += static_cast<size_t>(r);
     }
+    if (!controlAllowed(req, buf, got))
+    {
+        sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"notprime\"}");
+        return -1;
+    }
     return static_cast<int>(got);
+}
+
+void phoneId(httpd_req_t *req, char out[prime::kIdLen + 1])
+{
+    char v[prime::kIdLen + 2];
+    bool present = false;
+    if (!readHeader(req, "X-OAFE-Id", v, sizeof(v), present) || !present)
+        v[0] = '\0';
+    prime::idFrom(v, out);
+}
+
+bool controlAllowed(httpd_req_t *req, const char *body, size_t n)
+{
+    char origin[8];
+    bool present = false;
+    // No Origin: not a browser page (tools, scripts, the self-test), as originAllowed treats it (design P13). A value
+    // too long for this buffer still says one is present.
+    readHeader(req, "Origin", origin, sizeof(origin), present);
+    if (!present || prime::openPost(req->uri))
+        return true;
+    char id[prime::kIdLen + 1];
+    phoneId(req, id);
+    return prime::control(id) || prime::stopOnly(req->uri, body, body ? n : 0);
+}
+
+bool controlGet(httpd_req_t *req)
+{
+    char id[prime::kIdLen + 1];
+    phoneId(req, id);
+    return prime::control(id);
+}
+
+bool takeStop()
+{
+    return stopAsked.exchange(false);
 }
 
 bool requestAllowed(httpd_req_t *req, bool stateChange)

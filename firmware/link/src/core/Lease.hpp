@@ -19,6 +19,8 @@ struct RunLease
     }
     void renew(uint32_t now) { lastMs = now; }
     void end() { on = false; }
+    // The next expired() is true (a handover ends the old prime's leased runs, as if its phone left).
+    void lapse(uint32_t now, uint32_t limitMs) { lastMs = now - limitMs - 1; }
     bool expired(uint32_t now, uint32_t limitMs) const { return on && static_cast<int32_t>(now - lastMs) > static_cast<int32_t>(limitMs); }
 };
 }  // namespace bridge

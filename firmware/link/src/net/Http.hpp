@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Prime.hpp"
+
 // HTTP server (ESP-IDF esp_http_server) on cfg::kHttpPort: the phone page from the firmware image (gzip table generated
 // from app/ by tools/embed_app.py), the built-in firmware uploader GET /update, GET /api/info, GET /api/mount (the
 // mount state from the Link's own polls), GET + POST /api/wifi
@@ -34,7 +36,20 @@ esp_err_t sendBody(httpd_req_t *req, const char *status, const char *body);
 size_t pushBody(uint8_t topic, char *out, size_t cap);
 // A state-changing POST's small body: requestAllowed (403), size 1..cap (400), then all of it read into buf. -1: refused
 // or unreadable, already answered: return ESP_FAIL so the session closes. Else the body length.
+// Then the prime gate: a body from a phone without control is answered 409 {"error":"notprime"} (controlAllowed).
 int readPost(httpd_req_t *req, char *buf, size_t cap);
+// One controlling phone (net/Prime, plans/m12-prime-phone/design.md): a state change may go when the request has no
+// Origin (not a browser page), is open to every phone (/api/prime, /api/stop, the signed /api/update upload), comes
+// from a control id (header X-OAFE-Id), or is the docked STOP's {"stop":true} on its routes (body: nullptr for none).
+// A new state-changing route that skips readPost calls it. Server task.
+bool controlAllowed(httpd_req_t *req, const char *body, size_t n);
+// The X-OAFE-Id header's phone id, "" when there is none or it is not valid. Server task.
+void phoneId(httpd_req_t *req, char out[prime::kIdLen + 1]);
+// A GET that starts work, takes a resource or renews a lease (design P20): the X-OAFE-Id header names a control phone
+// (a GET carries no Origin, so a tool sends the id too). Server task.
+bool controlGet(httpd_req_t *req);
+// Loop task: a POST /api/stop came since the last call (the loop submits :Q# as Arbiter::kHttpStop).
+bool takeStop();
 
 
 // For a scope: SO_SNDTIMEO of req's socket is `seconds` (the server's own is 1 s, which cuts a body at the first stall),

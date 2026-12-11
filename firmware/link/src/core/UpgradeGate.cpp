@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include "core/Prime.hpp"
+
 namespace bridge
 {
 namespace
@@ -69,6 +71,8 @@ void UpgradeGate::endLine()
     {
         first_ = false;
         ws_    = !over && len > 7 && std::memcmp(line_, "GET /ws", 7) == 0 && (line_[7] == ' ' || line_[7] == '?');
+        if (ws_)
+            prime::queryId(line_, len, id_);
         return;
     }
     if (len == 0 && !over)

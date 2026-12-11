@@ -23,6 +23,8 @@ class UpgradeGate
     bool wsPath() const { return ws_; }  // its request line is `GET /ws` (a query is allowed)
     Origin origin() const { return origin_; }
     const char *originValue() const { return value_; }  // NUL-terminated, trimmed; meaningful when Present
+    // The phone id of `GET /ws?id=<16 lowercase hex>` (core/Prime); "" when there is none or it is not valid.
+    const char *phoneId() const { return id_; }
 
   private:
     void endLine();
@@ -37,5 +39,6 @@ class UpgradeGate
     bool ws_            = false;
     Origin origin_      = Origin::Absent;
     char value_[kLine]  = {};
+    char id_[17]        = {};
 };
 }  // namespace bridge

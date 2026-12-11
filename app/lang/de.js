@@ -844,7 +844,10 @@ export default {
   imRestacked: "Neu gestackt.",
   imFrames: "{0} Bilder",
   imFrame1: "1 Bild",
+  // one controlling phone (prime.js)
+  prWatch: "Ein anderes Telefon steuert die Montierung: dieses Telefon schaut zu (STOP geht).", prWatchAway: "Ein anderes Telefon steuert die Montierung und ist nicht verbunden: Steuerung übernehmen gibt sie sofort hierher (STOP geht).", prTake: "Steuerung übernehmen", prWait: "Frage beim steuernden Telefon an… Steuerung in {0} s, außer es lehnt ab.", prRefused: "Das steuernde Telefon behält die Steuerung.", prBusy: "Ein anderes Telefon fragt schon an.", prAsk: "Ein anderes Telefon möchte die Montierung steuern. Ohne Antwort bekommt es die Steuerung in {0} s.", prKeep: "Steuerung behalten", prGive: "Abgeben", prStel: "Stellarium: {0}", prK_goto: "GoTo", prK_sync: "Sync (erledigt)", prK_move: "Bewegung", prK_home: "zur Ausgangsposition", prK_track: "Nachführung", prK_focus: "Fokus", msNotPrime: "Ein anderes Telefon steuert die Montierung.",
   errors: {
+    notprime: "ein anderes Telefon steuert die Montierung (Steuerung übernehmen im Banner)", none: "keine Anfrage offen",
     far: "mehr als 3° daneben (Referenz und Sync prüfen)",
     goto: "der Drive hat die Bewegung abgelehnt",
     notarget: "noch kein GoTo-Ziel",

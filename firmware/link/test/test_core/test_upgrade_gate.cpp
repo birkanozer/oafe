@@ -135,3 +135,19 @@ TEST(UpgradeGateTest, ResetStartsOver)
     EXPECT_FALSE(g.wsPath());
     EXPECT_EQ(g.origin(), Origin::Absent);
 }
+
+TEST(UpgradeGateTest, PhoneIdFromTheQuery)
+{
+    auto idOf = [](const std::string &line) {
+        return std::string(fed(line + "\r\nHost: oafe.local\r\nOrigin: http://oafe.local\r\n\r\n").phoneId());
+    };
+    EXPECT_EQ(idOf("GET /ws?id=0123456789abcdef HTTP/1.1"), "0123456789abcdef");
+    EXPECT_EQ(idOf("GET /ws?x=1&id=0123456789abcdef&y=2 HTTP/1.1"), "0123456789abcdef");
+    EXPECT_EQ(idOf("GET /ws HTTP/1.1"), "");
+    EXPECT_EQ(idOf("GET /ws?id=0123456789ABCDEF HTTP/1.1"), "");   // not lowercase hex
+    EXPECT_EQ(idOf("GET /ws?id=0123456789abcde HTTP/1.1"), "");    // short
+    EXPECT_EQ(idOf("GET /ws?id=0123456789abcdef0 HTTP/1.1"), "");  // long
+    EXPECT_EQ(idOf("GET /ws?xid=0123456789abcdef HTTP/1.1"), "");
+    EXPECT_EQ(idOf("GET /api?id=0123456789abcdef HTTP/1.1"), "");  // not the socket
+    EXPECT_TRUE(fed("GET /ws?id=0123456789abcdef HTTP/1.1\r\nOrigin: http://oafe.local\r\n\r\n").wsPath());
+}

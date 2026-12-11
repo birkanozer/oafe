@@ -1,5 +1,6 @@
 // Shared page state, small DOM helpers and the confirm box.
 import { t } from "./text.js";
+import { pid } from "./pid.js";
 
 export const $ = (id) => document.getElementById(id);
 
@@ -89,6 +90,10 @@ function answer(v) {
   const d = askDone;
   askDone = null;
   if (d) d(v);
+}
+// Closes the box as Cancel would (its caller gets false): a question that no longer stands (prime.js).
+export function closeAsk() {
+  if (askDone) answer(false);
 }
 $("askYes").onclick = () => answer(true);
 $("askAlt").onclick = () => answer("alt");
@@ -229,7 +234,8 @@ export async function fetchApi(url, opts, read) {
     await slot(url, opts, lane ? ms : 8000);
     slotted = true;
     if (lane && lane.signal.aborted) throw new DOMException("aborted", "AbortError"); // STOP or a page change while queued
-    const go = () => fetch(url, { ...opts, signal: timeoutSignal(ms, signal) });
+    // X-OAFE-Id: this phone, for the Link's one-controlling-phone rule (pid.js); same origin, so no preflight.
+    const go = () => fetch(url, { ...opts, headers: { ...(opts && opts.headers), "X-OAFE-Id": pid }, signal: timeoutSignal(ms, signal) });
     let r = await go();
     if (r.status === 403) {
       await sleep(500);

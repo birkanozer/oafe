@@ -456,8 +456,8 @@ Meade's `2…#`, so the Link's `GotoReply` shape ends on any first byte other th
 | `1Too close to the Sun#` | within 15° of the Sun |
 | `1Below minimum altitude#` | below the minimum altitude setting |
 
-The Link may also answer `:MS#` itself with `1Queue full#`, `1Stopped#` or `1Target expired#` (arbiter, see
-`firmware/link/src/core/Arbiter.cpp`). Match the exact strings to show your own text (EN/TR).
+The Link may also answer `:MS#` itself with `1Queue full#`, `1Stopped#`, `1Target expired#` or `1Not in control#`
+(a watching phone: another phone controls the mount, m12) (arbiter, see `firmware/link/src/core/Arbiter.cpp`). Match the exact strings to show your own text (EN/TR).
 
 This applies to every LX200 client, Stellarium included: set date, time and site (`:SC`, `:SL`, `:SG`, `:St`,
 `:Sg`) and home (the LCD, the phone, or `:XHP`) after every power-up before the first GoTo, or `:MS#` refuses with

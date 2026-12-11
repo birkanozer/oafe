@@ -29,6 +29,7 @@ autofocus, optics presets) have their own page: [Camera and Imaging](Camera-and-
 - [Settings > Update](#settings--update)
 - [Stellarium](#stellarium)
 - [Several clients at once](#several-clients-at-once)
+- [One controlling phone](#one-controlling-phone)
 - [Phone icon](#phone-icon)
 
 ## Connect
@@ -352,11 +353,36 @@ WiFi), port **4030**. It sends only the target (`:Sr`, `:Sd`, `:MS`); the Drive 
 the same checks as the LCD (minimum altitude, Sun distance, clock set). Stellarium desktop can also use the Drive's own
 USB port (CH340, 19200 baud).
 
+Stellarium acts as the controlling phone (see below). Each move or Sync it sends shows on the controlling phone's page
+as a line such as "Stellarium: GoTo" with **STOP**. A Sync is already done, so its line only has **OK**. The command
+runs either way, also when no page is open.
+
 ## Several clients at once
 
 The web page and Stellarium share the mount: the Link sends one command at a time to the board, STOP always goes
-first, and a GoTo target (`:Sr`, `:Sd`, then `:MS`) is held for its sender for 2 s. Up to 2 browser pages and 2
-Stellarium connections. A client that disconnects stops only a jog or focus run it was holding.
+first, and a GoTo target (`:Sr`, `:Sd`, then `:MS`) is held for its sender for 2 s. Up to 2 browser pages (at most one
+of them a watching phone, so the controlling phone always gets in) and 2 Stellarium connections. A client that
+disconnects stops only a jog or focus run it was holding.
+
+## One controlling phone
+
+One phone controls the mount at a time. The first phone that opens the page becomes the controlling phone, and the
+Link remembers it, also after a restart. Every other phone **watches**: it sees the status, the camera's images and the
+card. It can press **STOP**, which always works, also from a phone that has no live link to the Link (a third phone).
+The banner says "Another phone controls the mount". Anything else it tries (GoTo, a jog, settings, a session) is
+refused with that reason.
+
+- **Take control** on the banner asks the controlling phone. That phone gets a question (**Keep control** /
+  **Hand over**). With no answer within 30 s, control moves.
+- If the controlling phone has no page open (screen locked, page closed, phone gone), control moves at once.
+- A run the old phone started and watches (an automatic alignment, a Frame loop, an autofocus) stops when control moves.
+  Sessions, guiding and downloads go on; the new phone can stop them.
+- The Link knows a phone by the address you open: `http://oafe.local` and `http://192.168.4.1` count as two phones,
+  and so does a private tab. Use the same address each time, or tap Take control.
+- The Drive's LCD and knob are never blocked, and its click stops any move. Stellarium and other LX200 programs on
+  port 4030 always control. So does the USB console, where `prime` shows the state and `prime clear` forgets the
+  controlling phone ([Advanced Usage](Advanced-Usage)).
+- The live view is only for the controlling phone: it takes the camera.
 
 ## Phone icon
 

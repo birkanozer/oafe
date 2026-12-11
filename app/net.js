@@ -2,6 +2,7 @@
 import { t, errText, getLang } from "./text.js";
 import { $, S, on, emit, el, ask, getJson, postJson, fetchApi, sleep } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
+import { pid } from "./pid.js";
 
 const state = { nets: null, max: 5, sd: null, sdAsk: false };
 const fmtMB = (n) => (typeof n !== "number" ? "?" : n >= 1024 ? (n / 1024).toLocaleString(getLang(), { maximumFractionDigits: 1 }) + " GB" : n + " MB");
@@ -351,6 +352,7 @@ async function upload(input) {
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/update?target=app&sig=" + sig.text + (down ? "&downgrade=1" : ""));
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
+  xhr.setRequestHeader("X-OAFE-Id", pid); // the Link's prime rule (pid.js)
   xhr.upload.onprogress = (ev) => {
     if (!ev.lengthComputable) return;
     const pct = Math.floor((100 * ev.loaded) / ev.total);
@@ -596,6 +598,7 @@ $("rfwForm").addEventListener("submit", async (e) => {
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/robin/update?sig=" + sig.text);
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
+  xhr.setRequestHeader("X-OAFE-Id", pid); // the Link's prime rule (pid.js)
   xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) msg.textContent = t("uploading", Math.floor((100 * ev.loaded) / ev.total)); };
   xhr.onload = () => {
     let j = {};

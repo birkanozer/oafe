@@ -33,6 +33,7 @@
 #include "net/Http.hpp"
 #include "net/Log.hpp"
 #include "net/NetView.hpp"
+#include "net/Prime.hpp"
 #include "net/Sntp.hpp"
 #include "net/Tcp4030.hpp"
 #include "net/TlsMem.hpp"
@@ -358,6 +359,7 @@ void setup()
     tlsmem::log("boot");
     optics::begin();  // the optics settings from NVS, before anything reads the pixel scale; before wifi::begin (which
                       // writes the hotspot list on a fresh Link): the upgrade check looks at keys earlier firmware left
+    prime::begin();   // the controlling phone from NVS, before the first WebSocket upgrade
     robin.begin();
     update::begin();   // the update channel from NVS
     robinfw::begin();  // controller updates through the OAFE loader (its locks before the first HTTP request)
@@ -414,6 +416,8 @@ void loop()
     arbiter.setOffline(robinOffline);
     ws::poll(arbiter);
     tcp4030::poll(arbiter);
+    if (http::takeStop())  // POST /api/stop: a phone with no socket pressed STOP (a client STOP, written at once)
+        arbiter.submit(Arbiter::kHttpStop, ":Q#", 3);
     const uint32_t now = millis();
     static uint32_t reserveTried = 0;
     if (now - reserveTried >= kMemReserveRetryMs)  // a reserve lost at a back() (hw/Mem reserveRetry)
@@ -456,6 +460,17 @@ void loop()
     netview::setMountMoving(moving);
     refreshState(now);
     solve::noteInterventions(arbiter.interventions());  // a client's move makes the last solve stale
+    prime::tick();  // a take request's window and lease (net/Prime)
+    static uint32_t handoversSeen = 0;
+    if (prime::handovers() != handoversSeen)  // control moved (a handover, a claim): the demoted phone's leased runs end
+    {
+        handoversSeen = prime::handovers();
+        cam::recheckViewer();  // its live view too (the camera and the one viewer socket)
+        solve::leaseLapse();
+        frame::leaseLapse();
+        if (focusOn)
+            autofocus::leaseLapse();
+    }
     solve::tick(now);      // a run whose phone stopped watching ends (core/Lease)
     frame::tick(now);      // the Frame loop's lease and hand-over, Keep centred's drift solve
     if (focusOn)

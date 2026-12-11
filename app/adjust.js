@@ -12,6 +12,7 @@ import { $, S, L, lockText, on, emit, ask, el, fetchApi, getJson, postJson } fro
 import { pushed, wantPush } from "./push.js";
 import { autofocusView } from "./cam.js";
 import { getOptics } from "./optics.js";
+import { watching } from "./prime.js";
 import { parseXci, sizeText, offText, parseGx, parseAa, stepsToDeg, stepCmd, holdPlan, PAD, raCounterSign } from "./axes.js";
 
 const ORDER = [0, 1, 2, 4, 3]; // display order RA DEC AZ ALT Focus; ids are the firmware's (docs/lx200-extensions.md)
@@ -234,6 +235,7 @@ export function renderPads() {
   }
 }
 function startHold(btn, id, sg) {
+  if (watching()) return; // a watching phone holds nothing: its release (:Qe#...) would stop the controlling phone's move
   const plan = holdPlan(id, sg, rate), h = { btn, plan };
   held = h;
   holdActive(plan.stops);

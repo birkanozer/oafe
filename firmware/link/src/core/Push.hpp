@@ -11,7 +11,7 @@
 namespace bridge::push
 {
 // Bit i of a mask is kNames[i]; the route each one mirrors is in net/Http.cpp pushBody().
-enum Topic : uint8_t { Info, Nets, Cam, Ses, Guide, Solve, Focus, Af, Sd, Cat, Mnt, Jobs, kTopics };
+enum Topic : uint8_t { Info, Nets, Cam, Ses, Guide, Solve, Focus, Af, Sd, Cat, Mnt, Jobs, Prm, kTopics };
 extern const char *const kNames[kTopics];
 
 // A WebSocket text frame: true when it is a subscription (starts with '{'; never forwarded as LX200), with mask set to

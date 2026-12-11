@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **One controlling phone** (m12, `plans/m12-prime-phone/design.md`).
+  - The first phone to open the page controls the mount; the Link keeps it in NVS. Other phones watch: they get
+    status, images and the card, and STOP always works (`POST /api/stop` when they have no socket).
+  - Everything else from a watcher is refused: `409 notprime` on POSTs, `1Not in control#` and its kin for LX200,
+    with no side effects.
+  - **Take control** asks the controlling phone (Keep control / Hand over). With no answer, control moves after 30 s,
+    or at once if that phone has no page open.
+  - Each Stellarium move or Sync shows on the controlling phone's page, with STOP.
+  - Not gated: tools without `Origin`, TCP :4030, the USB console (`prime` / `prime clear`), the signed `/update`
+    upload and the Drive LCD.
+  - The phone id is kept per page address (`localStorage` `oae-pid`).
+  - Five languages, wiki "One controlling phone".
 - **Imaging calculator and explainer on the GitHub Pages site** (`pages/calc.html`, `pages/explain.html`): enter the
   telescope, eyepieces, Barlows, camera, sky and site (or the browser's location) and see per eyepiece x Barlow the
   field, pixel scale, light kept and the reachable galaxies, nebulae and clusters tonight and over the year, plus a

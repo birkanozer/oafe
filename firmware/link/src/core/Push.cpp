@@ -7,7 +7,7 @@
 
 namespace bridge::push
 {
-const char *const kNames[kTopics] = {"info", "nets", "cam", "ses", "guide", "solve", "focus", "af", "sd", "cat", "mnt", "jobs"};
+const char *const kNames[kTopics] = {"info", "nets", "cam", "ses", "guide", "solve", "focus", "af", "sd", "cat", "mnt", "jobs", "prm"};
 
 bool parseSubscribe(const char *p, size_t n, uint16_t &mask)
 {

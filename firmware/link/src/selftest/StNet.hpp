@@ -35,6 +35,7 @@ bool request(const char *method, const char *path, Resp &r, const char *body = n
 bool header(const Resp &r, const char *name, char *out, size_t cap);
 
 void setHost(const char *dottedIp);  // the AP (or STA) IP the Host header names
+void setPhoneId(const char *id);     // every request after it sends X-OAFE-Id: id (nullptr: none; the prime rule)
 const char *host();
 const char *origin();  // "http://<host>"
 }  // namespace bridge::selftest

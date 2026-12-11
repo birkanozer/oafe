@@ -6,6 +6,7 @@
 
 #include "BridgeConfig.hpp"
 #include "core/Lx200Framer.hpp"
+#include "net/Prime.hpp"
 
 namespace bridge::tcp4030
 {
@@ -133,7 +134,10 @@ void poll(Arbiter &arbiter)
             buf, static_cast<size_t>(n),
             [&](const char *cmd, size_t len) {
                 if (cl.fd == fd && !cl.dead)
+                {
+                    prime::stellarium(cmd, len);  // a move or Sync: the prime page shows it with Stop (design P9)
                     arbiter.submit(id, cmd, len);
+                }
             },
             [] {});  // over-long command: dropped (a local '0' would overtake replies still queued in the arbiter)
     }

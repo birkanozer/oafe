@@ -18,6 +18,7 @@ import { confirmSite } from "./setup.js";
 import "./net.js";
 import "./jobs.js";
 import "./fresh.js";
+import { watching, primeBanner } from "./prime.js";
 
 const PAGES = ["status", "point", "adjust", "camera", "images", "settings"]; // Align is Adjust's third tab
 const TITLE = { status: "pStatus", point: "pPoint", adjust: "pAdjust", camera: "pCamera", images: "pImages", settings: "pSettings" };
@@ -89,8 +90,10 @@ function renderBar() {
   b.classList.toggle("go", act === "track1" || act === "unpark"); // neutral: a start; red: a stop
 }
 function halt() {
+  // No socket (a watcher with both slots taken, or reconnecting): the same :Q# over HTTP, first in the urgent lane.
+  if (!link.up) postJson("/api/stop", { stop: true });
   emit("stop");
-  if (!stop(":Q#")) postJson("/api/focus", { stop: true }); // the mount is out of reach; the bridge's focuser may not be
+  if (!stop(":Q#")) postJson("/api/focus", { stop: true }); // a Link before /api/stop: at least its focuser
   stopUntil = Date.now() + LINGER_MS;
   renderBar();
 }
@@ -248,7 +251,7 @@ async function boardOffset() {
 // On connect: unset since boot -> push at once. Off by more than 2 s -> push silently when idle and not synced, else
 // offer it (it clears a Sync). Read twice before acting, so a read across midnight is not taken for a wrong clock.
 async function checkClock() {
-  if (!S.xu) return;
+  if (!S.xu || watching()) return; // a watching phone sets nothing (the Link would refuse it)
   if (!S.xu.date || !S.xu.time) return pushTime();
   let off = await boardOffset();
   if (off !== null && Math.abs(off) > 2) {
@@ -266,6 +269,7 @@ async function checkClock() {
 }
 // The Robin rebooted while connected (its clock is unset again): push once more, at most every 10 s.
 function clockGuard() {
+  if (watching()) return;
   if ((!S.xu.date || !S.xu.time) && Date.now() - lastPush > 10000) pushTime();
 }
 
@@ -320,6 +324,7 @@ function banner() {
   const b = [];
   if (stopPending()) b.push([t("stopPending")]);
   if (barErr) b.push([barErr]);
+  b.push(...primeBanner()); // one controlling phone (prime.js): watching / waiting, or a Stellarium move with Stop
   if (!link.up) b.push([t("connDown")]);
   else if (S.xu) {
     if (S.xu.fault || S.xu.state === 7) b.push([t("stFault") + ": " + faultText(S.xu)]);
@@ -396,6 +401,14 @@ export function render() {
   emit("render");
 }
 on("info", render);
+let wasWatching = true; // prime.js starts as a watcher until the Link answers
+on("prime", () => {
+  // Control came (the Link's first answer, or a handover): the clock check the link-up skipped while watching.
+  if (wasWatching && !watching() && link.up) checkClock();
+  wasWatching = watching();
+  render();
+});
+on("halt", halt); // the Stellarium notice's Stop (prime.js)
 setInterval(() => { if (S.page === "status") renderStatus(); }, 1000);
 
 // The language menu: every language in text.js by its own name.

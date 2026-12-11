@@ -15,16 +15,17 @@ const ROUTES = {
   "/api/cam": ["cam"], "/api/cam/session": ["ses"], "/api/cam/darks": ["ses"], "/api/cam/stack": ["ses"],
   "/api/cam/solve": ["solve"], "/api/guide": ["guide"], "/api/focus": ["focus", "af"], "/api/focus/auto": ["af", "focus"],
   "/api/sd/format": ["sd"], "/api/catalog": ["cat"], "/api/wifi": ["nets", "info"],
-  "/api/jobs/cancel": ["jobs"], "/api/update": ["jobs"], "/api/robin/update": ["jobs"],
+  "/api/jobs/cancel": ["jobs"], "/api/prime": ["prm"], "/api/update": ["jobs"], "/api/robin/update": ["jobs"],
 };
 // info: every page (banners, the page fingerprint); mnt: the mount state from the Link's own polls (app.js, the STOP bar);
 // jobs: the activity banner above STOP (jobs.js)
-const want = new Set(["info", "mnt", "jobs"]);
+// prm: the one-controlling-phone state (prime.js), every page
+const want = new Set(["info", "mnt", "jobs", "prm"]);
 const at = {}; // topic -> Date.now() of its last push on the current socket
 const hold = {}; // topic -> pushes ignored until then (Infinity while its POST is under way)
 const missed = {}; // topic -> a push was dropped by its hold: the route is read once when the hold ends
 const GET = { info: "/api/info", nets: "/api/wifi", cam: "/api/cam", ses: "/api/cam/session", guide: "/api/guide",
-  solve: "/api/cam/solve", focus: "/api/focus", af: "/api/focus/auto", sd: "/api/sd", cat: "/api/catalog", mnt: "/api/mount", jobs: "/api/jobs" };
+  solve: "/api/cam/solve", focus: "/api/focus", af: "/api/focus/auto", sd: "/api/sd", cat: "/api/catalog", mnt: "/api/mount", jobs: "/api/jobs", prm: "/api/prime" };
 let sent = null, queued = false;
 
 // True when the topic's body comes by push now: its module's own polls stand down.

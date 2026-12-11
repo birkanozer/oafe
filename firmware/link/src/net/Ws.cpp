@@ -17,6 +17,7 @@
 #include "net/Http.hpp"
 #include "net/Log.hpp"
 #include "net/NetView.hpp"
+#include "net/Prime.hpp"
 
 namespace bridge::ws
 {
@@ -49,6 +50,10 @@ struct Slot
     push::Sent sent;
     bool pushDue    = false;  // a topic may have changed: the loop posts push work items until one finds nothing
     bool pushPosted = false;  // a push work item is (believed to be) in the server's queue
+    // One controlling phone (net/Prime): the phone id of its upgrade ("" none) and whether it came with no Origin (not
+    // a browser page: local, always control). Set at the grant, read by the loop every poll.
+    char id[prime::kIdLen + 1] = "";
+    bool local                 = false;
 };
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 Slot slots[cfg::kMaxWsClients];
@@ -109,12 +114,35 @@ void decide(int fd, Session &s)
         s.verdict = Verdict::Forbidden;
         return;
     }
+    // One controlling phone: the first upgrade with an id claims while none is stored; a watcher may hold at most
+    // kMaxWsClients - 1 slots, so the last one stays free for the prime (design P6). Slots open and close only in this
+    // task, so the copy below stays true until the grant.
+    const char *pid  = s.gate.phoneId();
+    const bool local = o == UpgradeGate::Origin::Absent;
+    const bool ctl   = local || prime::control(pid);  // none stored: control (the claim follows a granted slot)
+    char ids[cfg::kMaxWsClients][prime::kIdLen + 1];
+    bool opened[cfg::kMaxWsClients], locals[cfg::kMaxWsClients];
+    portENTER_CRITICAL(&lock);
+    for (uint8_t i = 0; i < cfg::kMaxWsClients; ++i)
+    {
+        opened[i] = slots[i].open;
+        locals[i] = slots[i].local;
+        std::memcpy(ids[i], slots[i].id, sizeof(ids[i]));
+    }
+    portEXIT_CRITICAL(&lock);
+    uint8_t watchers = 0;
+    for (uint8_t i = 0; i < cfg::kMaxWsClients; ++i)
+        watchers += opened[i] && !locals[i] && !prime::control(ids[i]);
     s.verdict = Verdict::Busy;
     portENTER_CRITICAL(&lock);
     for (Slot &slot : slots)
     {
+        if (!ctl && watchers >= cfg::kMaxWsClients - 1)
+            break;  // 503 as "slots full": the page retries; STOP and take control still work over HTTP
         if (!slot.open)
         {
+            std::memcpy(slot.id, pid, sizeof(slot.id));
+            slot.local    = local;
             slot.open     = true;
             slot.fd       = fd;
             slot.outHead  = 0;
@@ -134,6 +162,8 @@ void decide(int fd, Session &s)
     if (refused)
         ++refusedCount;
     portEXIT_CRITICAL(&lock);
+    if (!refused && pid[0])
+        prime::claim(pid);  // the first phone with an id while none is stored (only with a slot of its own)
     // One line per burst (a stale client reconnecting in a loop would fill the log ring); refusedCount has them all.
     // ponytail: server task only (decide runs there), so no lock for the two throttle fields.
     if (refused && (!refusedLogged || millis() - refusedLogMs >= kRefusedLogEveryMs))
@@ -303,6 +333,7 @@ struct Peer
     uint32_t postMs = 0;      // when the last flush work item was posted
     uint32_t pingMs = 0;      // when the last PING was requested (or the session was adopted)
     uint32_t pushMs = 0;      // when the last push work item was posted
+    bool ctl        = true;   // its role as last given to the arbiter (net/Prime): false = a watcher
     Lx200Framer framer;
 };
 Peer peers[cfg::kMaxWsClients];
@@ -312,10 +343,23 @@ ClientId idOf(uint8_t index)
     return static_cast<ClientId>(kFirstId + index);
 }
 
+// The slot's role now (net/Prime): no Origin (local) or a control id.
+bool control(uint8_t index)
+{
+    char id[prime::kIdLen + 1];
+    portENTER_CRITICAL(&lock);
+    const bool local = slots[index].local;
+    std::memcpy(id, slots[index].id, sizeof(id));
+    portEXIT_CRITICAL(&lock);
+    return local || prime::control(id);
+}
+
 void adopt(uint8_t index, uint8_t gen, Arbiter &arbiter)
 {
     Peer &p = peers[index];
     arbiter.disconnect(idOf(index));  // whatever the previous session left
+    p.ctl = control(index);
+    arbiter.setWatcher(idOf(index), !p.ctl);  // before its first byte reaches the arbiter
     p.gen      = gen;
     p.live     = true;
     p.pingMs   = millis();
@@ -510,6 +554,38 @@ void poll(Arbiter &arbiter)
 {
     // Closes are acted on only as seen before the inbox is drained: a session's bytes are queued before its close, so a
     // :Q# that arrived just ahead of the close frame still goes out (design section 6).
+    // Roles first, before any byte of this pass reaches the arbiter: a watcher's commands are refused from now on (its
+    // :Q# still passes). A slot that lost control (a handover, a claim) is kicked once after this pass's bytes went in,
+    // so a :Q# it sent just before is not lost (its held runs end in Arbiter::drop; the page comes back as a watcher).
+    // net/Prime learns whether the prime has a socket open (the take window, design P17).
+    bool primeOpen = false;
+    uint8_t lost   = 0;  // bit i: slot i lost control this pass (its session: lostGen[i])
+    uint8_t lostGen[cfg::kMaxWsClients] = {};
+    for (uint8_t i = 0; i < cfg::kMaxWsClients; ++i)
+    {
+        Peer &p = peers[i];
+        char id[prime::kIdLen + 1];
+        portENTER_CRITICAL(&lock);
+        const bool open   = slots[i].open;
+        const uint8_t gen = slots[i].gen;
+        const bool local  = slots[i].local;
+        std::memcpy(id, slots[i].id, sizeof(id));
+        portEXIT_CRITICAL(&lock);
+        if (!open)
+            continue;
+        const bool ctl = local || prime::control(id);
+        primeOpen      = primeOpen || (!local && id[0] && prime::has() && ctl);
+        if (gen != p.gen)
+            continue;  // adopt() sets its role
+        arbiter.setWatcher(idOf(i), !ctl);
+        if (p.live && p.ctl && !ctl)
+        {
+            lost       = static_cast<uint8_t>(lost | (1u << i));
+            lostGen[i] = p.gen;
+        }
+        p.ctl = ctl;
+    }
+    prime::primeLive(primeOpen);
     struct Seen
     {
         bool open;
@@ -552,6 +628,20 @@ void poll(Arbiter &arbiter)
                     arbiter.submit(id, cmd, len);
             },
             [] {});  // over-long command: dropped (a local '0' would overtake replies still queued in the arbiter)
+    }
+    for (uint8_t i = 0; lost && i < cfg::kMaxWsClients; ++i)
+    {
+        if (!(lost & (1u << i)) || !peers[i].live || peers[i].gen != lostGen[i])
+            continue;  // a newer session took the slot meanwhile: adopt() gave it its own role
+        blog::printf("ws: slot %u lost control\n", static_cast<unsigned>(i));
+        arbiter.disconnect(idOf(i));  // its held runs end now
+        // Closed, but its bytes still go in until the close (peer stays live): it is a watcher already, so only a :Q#
+        // it sends before it sees the close passes, and that one must not be lost. The close is detected as any other.
+        portENTER_CRITICAL(&lock);
+        if (slots[i].open && slots[i].gen == lostGen[i])
+            slots[i].closeReq = true;
+        portEXIT_CRITICAL(&lock);
+        ensureFlush(i);
     }
 
     const uint32_t tick = millis();

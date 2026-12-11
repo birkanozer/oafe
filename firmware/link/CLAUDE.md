@@ -8,7 +8,9 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
 
 - `src/core/` pure C++17, no Arduino includes, host-tested: framer, `ReplyShape`, `Arbiter`, `XnPoller`,
   `WifiPolicy` (+ `JoinCycle`: scan and join rounds, auto-join beside the access point), `SavedNets` (saved hotspots), `OriginCheck`, `UpgradeGate`,
-  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run and master names, the files inside a run folder by its name, `runFile`, a RAWS run's STACKED JPEG, `stackJpg`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it; `SiteRead`, the site longitude and latitude read), `SdApi`, `SdCheck` (the card's folder check at mount: the layout scan and its marker, the folder repair, a master's or a run's stack .part restored when it is the only copy, a cut stack's .part removed, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
+  `JsonLite`, `Lease` (a run's lease: no status GET for `kRunLeaseMs` stops it; `lapse` at a handover), `Prime` (one
+  controlling phone: id check, claim, take window and lease, the watcher read list `watchCmd`, `stopOnly`, `openPost`,
+  the Stellarium notice, `/api/prime` and `prm` bodies, the NVS blob), `HttpCache` (If-None-Match against an ETag), `Push` (the page's push subscription, change table, frame header), `Files` (the card paths a phone may reach, the busy-folder rule, folder pages, session rows, the `/api/images` pages), `Nights` (the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run and master names, the files inside a run folder by its name, `runFile`, a RAWS run's STACKED JPEG, `stackJpg`, the order inside a night), `ClockSync` (the Drive's clock from SNTP when no phone sets it; `SiteRead`, the site longitude and latitude read), `SdApi`, `SdCheck` (the card's folder check at mount: the layout scan and its marker, the folder repair, a master's or a run's stack .part restored when it is the only copy, a cut stack's .part removed, over an `Fs` port), `Catalog` (`stars.bin` size/header check, SHA-256 text, sidecar, upload pieces, `/api/catalog` body), `Objects` (`objects.bin` from OpenNGC exactly as `make_objects.py`: CSV fields, rows, records, header; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through), `Tycho`
   (Tycho-2 records to `stars.bin` and its `stars.ids` sidecar of Tycho IDs exactly as `make_catalog.py`: fields, proper motion, tiles, order, header; gzip
   header; tile ranges for the assembly), `Stars` (the star chart's cone from `stars.bin` through a read port: mag 11, the 300 brightest, IDs from `stars.ids`, IAU proper names from `StarNames.inc` by position, `/api/stars` query and body), `Fits`, `Exif` (the stack JPEG's APP1 from the FITS header fields), `BayerWalk` (`hw/BayerFix`'s name filter and per-file counts), `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
   commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Session` (session bodies and modes, Auto metering and its lock, run names, dark advice, the session text head, OV5640 timing), `Darks` (the Frame presets pair list that Create dark frames and the session picker share, missing-master lookup, time estimate, `/api/cam/darks` bodies), `MemBudget` (the imaging runs' buffer sizes, the stack's strip rows `memStackRows` and its peak over every frame count, the loose `lowmem` check before a run, the heap line, `BufSet`: one owner per run's buffers, handed on with `take`/`adopt`), `Stack` (alignment, darks, demosaic, stretch; `StackLook`, the stack's colour JPEG as `tools/stack_jpeg_proto.py`: hot-pixel fix, background model, full-size luminance with smoothed colour, stretch from the full image; `test/test_core/stack_look_fixture.py` writes its fixture from the prototype), `Calib` (the binned frames' calibration: valid and free pixels, high-pass, k fit, repairs, the sigma-clip combiner, the camera task's per-frame `calibFrame`, the stack's strip steps `calibApply`/`calibShiftRow` and the stack rule run one part behind the combine `calibRuleNext`/`calibRuleAdd`, design `plans/archive/camera/design.md` §5), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
@@ -29,7 +31,8 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
   logic goes here first, with a test.
 - `src/net/` ESP32 glue: `Wifi` (STA/AP/mDNS, saved hotspots in NVS), `Http` (esp_http_server, `/api/*`, the page from flash), `Ws`, `Tcp4030`,
   `Update` (`/api/update`: signed uploads, GitHub release downloads in their own task, the background release check, `fetchUrl` for other HTTPS files), `NetView` (state shared with
-  the httpd task), `Sntp` (SNTP once the station has an address), `Outbound` (the one outbound HTTPS socket slot the GitHub download, and the catalog fetch share),
+  the httpd task), `Sntp` (SNTP once the station has an address), `Prime` (`core/Prime` under a lock for the httpd task and the loop, NVS
+  `prime` written by a short task of its own), `Outbound` (the one outbound HTTPS socket slot the GitHub download, and the catalog fetch share),
   `Console` (the USB console on `Serial`, polled by the loop, a few bytes a pass; left out of `OAFE_SELFTEST` /
   `OAFE_SESSIONTEST` / `OAFE_CARDDUMP`, which read the port themselves), `Log` (`blog::printf`: the USB log plus a ring for the console),
   `TlsMem` (mbedTLS's allocator: big blocks to PSRAM; the heap numbers for logs and `status`), `Files` (one worker task for
@@ -63,7 +66,8 @@ own; `optics::get()` / `scale()` / `finder()` for any task; `GET/POST /api/optic
 - `test/test_core/` GoogleTest. `tools/` `embed_app.py` (+ `app_bundle.py`, tested by `tools/tests/test_app_bundle.py`), `make_icon.py` (writes `app/icon-180.png`), `make_catalog.py` (`stars.bin`, its `.sha256` and `stars.ids` from Tycho-2), `make_objects.py` (`objects.bin` and its `.sha256` from OpenNGC; `--fixture` writes the `core/Objects` test fixture), `make_star_names.py` (`src/core/StarNames.inc` from the IAU WGSN list), `make_tycho_fixture.py` (the `core/Tycho` test fixture), `patch_xmc_bootloader.py`, `sdkconfig_fresh.py` (sdkconfig rule), `reach_estimate.py` (which
   OpenNGC objects each eyepiece x Barlow can show from a site, and their stacking presets: the model for the reachable-objects
   filter, BACKLOG), `stack_jpeg_proto.py` (the stack JPEG fixes against today's JPEG, on a card copy; needs numpy and
-  pillow). `spike/` is the throwaway bench
+  pillow), `bench_prime.py` (the one-controlling-phone bench check from a PC: several ids over HTTP/WebSocket, the
+  console's `prime`; `docs/bench-test.md`). `spike/` is the throwaway bench
   sketch, never merged into `src/`.
 
 ## Commands
@@ -308,6 +312,14 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   that needs the mount state newer than its own trigger (guide pulse, clock push, polar RA turn) waits for
   it (`xuWanted` in `main.cpp`, `XnPoller::uiNow` sends the poll at once) and gets the reply of the poll that went out
   after it asked; never add a second `:XU#` sender.
+- **Prime gate (one controlling phone, m12).** A watcher (a page whose `X-OAFE-Id` / `/ws?id=` is not the stored
+  prime, while one is stored) reads and STOPs only. A new state-changing route goes through `http::controlAllowed`
+  (`readPost` does it; an upload route that skips `readPost` calls it); a route every phone may use goes into
+  `prime::openPost`, a new STOP fan-out body into `prime::stopOnly`. A new WebSocket command is refused to watchers
+  unless it is on `prime::watchCmd`'s read list (its test walks every `ReplyShape` row: a new row is classified
+  there). A GET that starts work, takes a resource or renews a lease asks `http::controlGet`. No body, push, log or
+  console line gives the stored id. The arbiter's watcher refusal runs before `watch_`: a refused command leaves no
+  trace.
 - **`:XN` is the Link's.** Clients are refused `:XN…`; the Link sends its own polls only between client commands.
 - **A STOP stops guiding, a move pauses it; automatic guiding brings it back.** Any client `:Q...`,
   GoTo, park, home, jog, manual slew, step move or `:MT0#` ends a guiding run at submit (`Arbiter::setWatch` ->

@@ -840,7 +840,10 @@ export default {
   imRestacked: "Yeniden birleştirildi.",
   imFrames: "{0} kare",
   imFrame1: "1 kare",
+  // one controlling phone (prime.js)
+  prWatch: "Kundağı başka bir telefon yönetiyor: bu telefon izliyor (STOP çalışır).", prWatchAway: "Kundağı başka bir telefon yönetiyor ve bağlı değil: Kontrolü al hemen buraya geçirir (STOP çalışır).", prTake: "Kontrolü al", prWait: "Yöneten telefona soruluyor… reddetmezse kontrol {0} sn içinde gelir.", prRefused: "Yöneten telefon kontrolü bırakmadı.", prBusy: "Başka bir telefon zaten istiyor.", prAsk: "Başka bir telefon kundağın kontrolünü istiyor. Yanıt verilmezse {0} sn içinde kontrol ona geçer.", prKeep: "Kontrolü tut", prGive: "Devret", prStel: "Stellarium: {0}", prK_goto: "GoTo", prK_sync: "Sync (yapıldı)", prK_move: "hareket", prK_home: "başlangıca dön", prK_track: "takip", prK_focus: "odak", msNotPrime: "Kundağı başka bir telefon yönetiyor.",
   errors: {
+    notprime: "kundağı başka bir telefon yönetiyor (bildirimdeki Kontrolü al)", none: "bekleyen istek yok",
     far: "3°'den fazla sapma (evi ve eşitlemeyi denetleyin)",
     goto: "Drive hareketi reddetti",
     notarget: "henüz GoTo hedefi yok",

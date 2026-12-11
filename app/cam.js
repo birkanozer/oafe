@@ -6,6 +6,7 @@
 // second port (one viewer). The loop and the stream are stopped whenever this page is left or hidden. The imaging
 // session and the last stack are ses.js, guiding guide.js, the optics dropdown optics.js.
 import { t, errText } from "./text.js";
+import { pid } from "./pid.js";
 import { $, S, on, emit, getJson, postJson, fetchBlob, sleep, gainOpt } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { getOptics } from "./optics.js";
@@ -146,7 +147,7 @@ export async function oneFrame() {
 function startStream() {
   if (mode !== "live" || streaming || !showing() || !camOk() || sesBusy()) return;
   streaming = true;
-  img.src = "http://" + location.hostname + ":" + cam.streamPort + "/stream?" + Date.now();
+  img.src = "http://" + location.hostname + ":" + cam.streamPort + "/stream?id=" + pid + "&" + Date.now(); // control only (the Link's prime rule)
 }
 function stopStream() {
   clearTimeout(liveTimer);

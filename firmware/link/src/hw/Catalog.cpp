@@ -1644,6 +1644,8 @@ esp_err_t postUpload(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, true))
         return refuse(req, "origin");
+    if (!http::controlAllowed(req, nullptr, 0))  // one controlling phone (net/Prime)
+        return refuse(req, "notprime");
     char query[128], fname[12] = "stars";
     uint64_t offset = 0, total = 0;
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK || !queryNumber(query, "offset", offset) ||

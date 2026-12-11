@@ -27,6 +27,7 @@
 #include "hw/Solve.hpp"
 #include "net/Http.hpp"
 #include "net/NetView.hpp"
+#include "net/Prime.hpp"
 #include "net/TlsMem.hpp"
 
 namespace bridge::cam
@@ -71,6 +72,8 @@ SemaphoreHandle_t grabDone = nullptr;
 // Camera task only.
 int listenFd = -1;
 int viewerFd = -1;
+char viewerId[prime::kIdLen + 1] = "";  // the viewer's phone id (?id=): a handover closes a viewer that lost control
+std::atomic<bool> recheck{false};       // recheckViewer(): the camera task looks at it next pass
 std::atomic<uint32_t> liveWantMs{0};  // a live view request refused during a RAW run (liveHeld); 0 none
 struct Incoming
 {
@@ -438,8 +441,19 @@ void serviceIncoming(uint32_t now)
     }
     const int fd = incoming.fd;
     incoming.fd  = -1;
+    char id[prime::kIdLen + 1] = "";
+    if (verdict == StreamRequest::Ok)
+    {
+        // The viewer claims the camera and holds the one viewer socket: control only (design P4), named by ?id=.
+        prime::queryId(incoming.buf, incoming.len, id);
+        if (!prime::control(id))
+            return refuse(fd, "409 Conflict");
+    }
     if (verdict == StreamRequest::Ok && viewerFd < 0 && state() == CamState::Ready && !inSession)
+    {
+        std::memcpy(viewerId, id, sizeof(viewerId));
         startViewer(fd);
+    }
     else
     {
         if (verdict == StreamRequest::Ok && inSession)
@@ -659,6 +673,11 @@ void run(void *)
             applySettings();
         if (doGrab)
             serveGrab();  // nullptr to the caller while not ready
+        if (recheck.exchange(false) && viewerFd >= 0 && !prime::control(viewerId))
+        {
+            blog::printf("cam: live view closed, its phone lost control\n");
+            dropViewer();  // the camera and the one viewer socket go to the new controlling phone
+        }
         if (listenFd >= 0)
             serviceIncoming(millis());
         if (viewerFd >= 0)
@@ -771,6 +790,12 @@ void requestOn()
 bool ready()
 {
     return state() == CamState::Ready;
+}
+
+void recheckViewer()
+{
+    recheck = true;
+    notify();
 }
 
 bool liveHeld()

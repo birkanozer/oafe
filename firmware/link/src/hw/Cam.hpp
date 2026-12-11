@@ -34,6 +34,8 @@ bool ready();  // the camera is initialised (any task)
 // Any task: live view holds the camera (a viewer streams) or asked for it within cfg::kCamLiveClaimMs while a RAW run
 // held it (refused 503): the finder's automatic guide loop steps aside for it (hw/Guide), so the page's next try gets in.
 bool liveHeld();
+// Any task: control moved (net/Prime handover or claim): the camera task closes a live view whose phone lost control.
+void recheckViewer();
 void wake();   // any task: the camera task looks at its requests now (a queued session)
 // The USB console's `cam off` / `cam on` (network diagnosis; any task). Off: the camera task deinitialises the sensor
 // (state "failed", error "off") and nothing starts it again but requestOn() or POST /api/cam {"init":true}. Returns

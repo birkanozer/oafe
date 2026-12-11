@@ -23,6 +23,7 @@
 #include "BridgeConfig.hpp"
 #include "core/Version.hpp"
 #include "net/NetView.hpp"
+#include "net/Prime.hpp"
 #include "net/Outbound.hpp"
 #include "net/Sntp.hpp"
 #include "net/TlsMem.hpp"
@@ -493,7 +494,7 @@ void testRoutes()
 }
 
 // ---- WebSocket
-int wsOpen(const char *org, int &status, char *accept, size_t acap)
+int wsOpen(const char *org, int &status, char *accept, size_t acap, const char *path = "/ws")
 {
     status       = 0;
     accept[0]    = '\0';
@@ -502,9 +503,9 @@ int wsOpen(const char *org, int &status, char *accept, size_t acap)
         return -1;
     char req[400];
     std::snprintf(req, sizeof(req),
-                  "GET /ws HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                  "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                   "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: %s\r\n\r\n",
-                  host(), org);
+                  path, host(), org);
     Resp r;
     if (sendStr(fd, req) && readHead(fd, r.head, sizeof(r.head)))
     {
@@ -584,6 +585,64 @@ void testWs()
     if (d >= 0)
         ::close(d);
     sleepMs(300);
+}
+
+// One controlling phone (net/Prime, plans/m12-prime-phone/design.md): a claim by the upgrade's id, a watcher's POST,
+// its STOP routes, the open signed upload, its WebSocket GoTo, the live view, a take answered both ways. Forgets the
+// prime at the end (and run() forgets it first, so the other tests run as with no prime stored: every client controls).
+void testPrime()
+{
+    static const char kA[] = "a0a1a2a3a4a5a6a7", kB[] = "b0b1b2b3b4b5b6b7";
+    prime::clear();
+    char acc[48];
+    int st = 0, stw = 0;
+    const int a = wsOpen(origin(), st, acc, sizeof(acc), "/ws?id=a0a1a2a3a4a5a6a7");
+    sleepMs(300);  // the loop adopts the slot
+    rec("prime.claim", st == 101 && prime::has() && prime::control(kA) && !prime::control(kB), "status %d", st);
+    const int w = wsOpen(origin(), stw, acc, sizeof(acc), "/ws?id=b0b1b2b3b4b5b6b7");
+    rec("prime.ws.watcher", stw == 101, "status %d (one watcher slot)", stw);
+    if (w >= 0 && stw == 101)
+    {
+        char out[32];
+        const int n = wsRoundTrip(w, ":MS#", out, sizeof(out), 3000);
+        rec("prime.ws.refused", n > 0 && std::strcmp(out, "1Not in control#") == 0, "reply '%s'", n > 0 ? out : "");
+    }
+    Resp r;
+    setPhoneId(kB);
+    bool ok = request("POST", "/api/focus", r, "{\"bogus\":1}", origin());
+    rec("prime.post.watcher", ok && r.status == 409 && std::strstr(body(r), "\"notprime\""), "status %d %.40s", r.status, body(r));
+    ok = request("POST", "/api/focus", r, "{\"stop\":true}", origin());
+    rec("prime.post.stopfanout", ok && r.status == 200, "status %d %.40s", r.status, body(r));
+    ok = request("POST", "/api/stop", r, "{\"stop\":true}", origin());
+    rec("prime.post.stop", ok && r.status == 200, "status %d %.40s", r.status, body(r));
+    // P18: the signed upload passes the gate (refused further on: custom build, or no signature), never "notprime"
+    ok = request("POST", "/api/update?target=app&sig=bad", r, "x", origin());
+    rec("prime.update.open", ok && r.status != 200 && !std::strstr(body(r), "notprime"), "status %d %.40s", r.status, body(r));
+    ok = request("GET", "/api/prime", r);
+    rec("prime.get.watch", ok && r.status == 200 && std::strstr(body(r), "\"role\":\"watch\"") && !std::strstr(body(r), kA),
+        "status %d %.90s", r.status, body(r));
+    char camHost[32];
+    std::snprintf(camHost, sizeof(camHost), "%s:%u", host(), static_cast<unsigned>(cfg::kCamStreamPort));  // :81 needs its port
+    ok = request("GET", "/stream", r, nullptr, nullptr, camHost, SIZE_MAX, cfg::kCamStreamPort);
+    rec("prime.stream.watcher", ok && r.status == 409, "status %d", r.status);
+    ok = request("POST", "/api/prime", r, "{\"take\":true}", origin());
+    rec("prime.take.pending", ok && r.status == 202, "status %d %.40s", r.status, body(r));
+    setPhoneId(kA);
+    ok = request("POST", "/api/prime", r, "{\"keep\":true}", origin());
+    rec("prime.keep", ok && r.status == 200 && prime::control(kA) && !prime::control(kB), "status %d %.40s", r.status, body(r));
+    setPhoneId(kB);
+    request("POST", "/api/prime", r, "{\"take\":true}", origin());
+    setPhoneId(kA);
+    ok = request("POST", "/api/prime", r, "{\"give\":true}", origin());
+    sleepMs(300);  // the loop kicks A's socket (it lost control)
+    rec("prime.give", ok && r.status == 200 && prime::control(kB) && !prime::control(kA), "status %d %.40s", r.status, body(r));
+    setPhoneId(nullptr);
+    if (a >= 0)
+        ::close(a);
+    if (w >= 0)
+        ::close(w);
+    prime::clear();
+    sleepMs(500);
 }
 
 // ---- SD
@@ -1506,8 +1565,10 @@ void run(void *)
     note("boot heap %u psram %u", static_cast<unsigned>(esp_get_free_heap_size()),
          static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
 
+    prime::clear();  // a phone stored on the bench Link would make every POST below a watcher's (test build only)
     testRoutes();
     testWs();
+    testPrime();
 
     Sd s = sdNow();
     rec("sd.status", s.present && s.sizeMB > 1000 && !s.busy && !s.error[0], "present %d size %ld MB free %ld MB error '%s'",

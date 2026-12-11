@@ -1785,6 +1785,14 @@ void tick(uint32_t now)
     }
 }
 
+void leaseLapse()
+{
+    const uint32_t now = millis();
+    portENTER_CRITICAL(&lock);
+    lease.lapse(now, cfg::kRunLeaseMs);
+    portEXIT_CRITICAL(&lock);
+}
+
 esp_err_t getSolve(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
@@ -1793,7 +1801,7 @@ esp_err_t getSolve(httpd_req_t *req)
     // reading the status, or a push, does not keep alive a run whose own phone locked.
     char query[32], val[12];
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-        httpd_query_key_value(query, "run", val, sizeof(val)) == ESP_OK)
+        httpd_query_key_value(query, "run", val, sizeof(val)) == ESP_OK && http::controlGet(req))  // never a watcher's (P20)
     {
         const uint32_t run = static_cast<uint32_t>(std::strtoul(val, nullptr, 10));
         portENTER_CRITICAL(&lock);

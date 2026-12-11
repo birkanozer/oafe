@@ -20,6 +20,7 @@
 #include "net/Files.hpp"
 #include "net/Log.hpp"
 #include "net/NetView.hpp"
+#include "net/Prime.hpp"
 #include "net/TlsMem.hpp"
 #include "net/Update.hpp"
 #include "net/Wifi.hpp"
@@ -416,6 +417,22 @@ void run(const Command &c, bool moving, bool quiet)
         case Kind::CamOn:
             cam::requestOn();
             blog::printf("cam: on by console\n");
+            return;
+        case Kind::Prime:
+        {
+            const prime::View v = prime::view();
+            if (!v.has)
+                return out("prime: none stored; the next phone to connect takes control (every phone controls meanwhile)\n");
+            outf("prime: a phone is stored, %s", v.live ? "connected" : "not connected");
+            if (v.pending)
+                outf("; another phone asks for control (%lu s left)", static_cast<unsigned long>(v.left));
+            out("\n");
+            return;
+        }
+        case Kind::PrimeClear:
+            prime::clear();
+            blog::printf("prime: cleared by console\n");
+            out("prime: forgotten; the next phone to connect takes control\n");
             return;
         case Kind::Reboot:
             if (!c.yes)

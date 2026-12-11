@@ -315,6 +315,27 @@ share (below):
   (the cancel and that hand-over meet under one lock), Update all in its Drive download step, a catalog build while it
   downloads or waits (its finished tile files go, the page's confirm says so). A session or dark run stops through its
   own `POST /api/cam/session {"stop":true}`. The page confirms every stop (Stop / Keep going).
+- **One controlling phone (m12, `core/Prime`, `net/Prime`, `app/prime.js`; design `plans/m12-prime-phone/design.md`).**
+  The first page to open `/ws` with a phone id (`/ws?id=<16 hex>`, kept per origin in `localStorage` `oae-pid`) becomes
+  the prime phone, stored in NVS (`prime`); until then every client controls. Other pages watch:
+  - They read every GET and push, press STOP (`:Q#` on the WebSocket, a directional `:Qx#` is dropped; `POST /api/stop` without a socket, the docked
+    STOP's `{"stop":true}` on `/api/guide`, `/api/cam/solve`, `/api/focus/auto`, `/api/focus`), and may tap
+    Take control.
+  - Every other POST answers `409 notprime` (`http::controlAllowed` in `readPost` and on the upload routes). The
+    signed Link image upload (`/api/update?...`, the built-in `/update` page) is open to every phone, so a broken page
+    never locks the Link.
+  - Their other LX200 commands are answered by the arbiter in their own shape (`:MS#` `1Not in control#`) before
+    anything sees them (`prime::watchCmd`, a default-deny read list).
+  - GETs that take something are control too: the `:81` live view (`?id=`), `/api/cam/frame?img=1`, lease renewals.
+  - Watchers hold at most one of the two WebSocket slots, so the prime always gets one.
+
+  Takeover: `POST /api/prime {"take":true}`. With the prime's socket live (open, or closed under 5 s ago), the prime
+  page gets a prompt (Keep control / Hand over) and the request hands over after 30 s without an answer; with no prime
+  socket it hands over at once. The requester keeps its request by polling `GET /api/prime`. A handover kicks the old
+  prime's sockets (its held runs end) and lapses its leased runs. Clients without `Origin` (tools, the self-test), TCP
+  :4030 and the USB console always control; each Stellarium move or Sync shows on the prime page with Stop (push topic
+  `prm`). No endpoint ever gives the stored id. It coordinates people at one rig, not access control. The Drive LCD is
+  never gated; refusing LX200 moves during an LCD move is a later task.
 - **First run and default WiFi (D7).** With no hotspot stored, the own access point comes up at once
   as **`OAFE-Link`**, password **`oafe12345`**. Join it, open `http://192.168.4.1` (or
   `http://oafe.local`) and change the password on the Network page (the app shows a banner while the
