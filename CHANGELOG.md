@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.2] - 2026-12-11
+
 ### Added
 - USB console: `wifi add <name> <password>` (the page's saved-network list and rules; quotes for spaces, `""` for an open
   network; the password is never echoed or logged), `wifi forget <name>` and `ping [IPv4] [count]` (ICMP from the
