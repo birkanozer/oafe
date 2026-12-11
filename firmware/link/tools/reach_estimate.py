@@ -7,25 +7,26 @@ the zero point and e-/ADU.
 usage: python reach_estimate.py <dir with OpenNGC NGC.csv and addendum.csv> --lat 40 --lon 30 [--date 2026-12-07]
        [--objects NGC6720,NGC6853]
 OpenNGC (CC BY-SA 4.0): https://github.com/mattiaverga/OpenNGC, database_files/ (make_objects.py names the release).
-Needs numpy (e.g. `uv run --no-project --with numpy python reach_estimate.py ...`).
+Stdlib only. The GitHub Pages calculator (pages/reach.js) is the same model in JS: change both together
+(tools/tests/test_pages_reach.py runs both on the same inputs).
 
 Model:
   signal per pixel (e-/s) = F0 * area * throughput * light * (arcsec/px)^2 * 10^(-0.4 SB)
   light = min(1, (camera lens entrance pupil / exit pupil)^2) (afocal: a wide exit pupil overfills the lens)
   noise per pixel per frame: 13 e- (session logs) plus the sky's shot noise; frames are read-noise limited
-  frames for an SNR per 2x2-binned pixel: faint 5, clear 10, good 20; 50 s frames (the Link's longest), at most 999
+  frames for an SNR per 2x2-binned pixel: faint 5, clear 10, good 20; 26 s frames (the Link's longest,
+  kSessionExpMax in core/Session.hpp), at most 999 (kSessionCountMax)
   site: an object counts on a night when the clear preset's time fits the minutes it spends above MIN_ALT while the Sun
   is below SUN_ALT; "this year" = on at least one night of the year (one night's run, no multi-night stacking yet)
   galaxies: OpenNGC SurfBr is the mean over the whole disc; the core is taken as 2.5 mag brighter (a guess), counted
   for galaxies of total mag 12 or brighter; open clusters by total mag <= 11 (their stars, not surface brightness)
 """
 import argparse, csv, datetime as dt, math, os
-import numpy as np
 
 D, TEL_FL, CAM_FL, PIX_UM, W, H = 76.0, 700.0, 3.6, 1.4, 2556, 1920
 CLEAR_CM2, THROUGHPUT, F0_PER_CM2 = 42.0, 0.25, 1.0e6
 NOISE_E, SKY, LENS_PUPIL, AFOV = 13.0, 20.5, 1.4, 50.0
-EXP, MAX_FRAMES, MIN_ALT, SUN_ALT, STEP_MIN = 50.0, 999, 30.0, -18.0, 10
+EXP, MAX_FRAMES, MIN_ALT, SUN_ALT, STEP_MIN = 26.0, 999, 30.0, -18.0, 10
 CORE_GAIN, CORE_MAG, OCL_MAG = 2.5, 12.0, 11.0
 EYEPIECES, BARLOWS = [25.0, 12.5, 8.0], [1.0, 2.0, 3.0, 0.5]
 GROUPS = {'Galaxies': {'G', 'GPair', 'GTrpl', 'GGroup'}, 'Nebulae': {'PN', 'HII', 'EmN', 'Neb', 'RfN', 'SNR', 'Cl+N'},
@@ -91,6 +92,20 @@ def needed_frames(o, ob):
     return n
 
 
+def count(o, objs, tonight, best):
+    """Reachable objects with optics o: {group: [tonight, this year]} and the Messier ones [tonight, this year]."""
+    cnt = {g: [0, 0] for g in GROUPS}; mes = [0, 0]
+    for ob, tn, by in zip(objs, tonight, best):
+        n = needed_frames(o, ob)
+        if n is None or n > MAX_FRAMES:
+            continue
+        need = n * EXP / 60
+        t, y = tn >= need and tn > 0, by >= need and by > 0
+        cnt[ob['group']][0] += t; cnt[ob['group']][1] += y
+        mes[0] += t and bool(ob['m']); mes[1] += y and bool(ob['m'])
+    return cnt, mes
+
+
 def sun_radec(jd):
     n = jd - 2451545.0
     L, g = math.radians((280.460 + 0.9856474 * n) % 360), math.radians((357.528 + 0.9856003 * n) % 360)
@@ -104,8 +119,11 @@ def dark_minutes(objs, lat, lon, day):
     """Minutes each object spends above MIN_ALT while the Sun is below SUN_ALT, local noon to noon after `day`."""
     t0 = dt.datetime(day.year, day.month, day.day, 12, tzinfo=dt.timezone.utc) - dt.timedelta(hours=lon / 15)
     jd0 = t0.timestamp() / 86400 + 2440587.5
-    ra = np.radians([o['ra'] for o in objs]); dec = np.radians([o['dec'] for o in objs])
-    phi = math.radians(lat); mins = np.zeros(len(objs))
+    phi = math.radians(lat)
+    ra = [math.radians(o['ra']) for o in objs]
+    a = [math.sin(phi) * math.sin(math.radians(o['dec'])) for o in objs]
+    b = [math.cos(phi) * math.cos(math.radians(o['dec'])) for o in objs]
+    lim, mins = math.sin(math.radians(MIN_ALT)), [0] * len(objs)
     for i in range(0, 24 * 60, STEP_MIN):
         jd = jd0 + i / 1440
         lst = math.radians((280.46061837 + 360.98564736629 * (jd - 2451545.0) + lon) % 360)
@@ -113,8 +131,9 @@ def dark_minutes(objs, lat, lon, day):
         if math.sin(phi) * math.sin(sdec) + math.cos(phi) * math.cos(sdec) * math.cos(lst - sra) > \
                 math.sin(math.radians(SUN_ALT)):
             continue
-        alt = np.sin(phi) * np.sin(dec) + np.cos(phi) * np.cos(dec) * np.cos(lst - ra)
-        mins += (alt >= math.sin(math.radians(MIN_ALT))) * STEP_MIN
+        for k in range(len(objs)):
+            if a[k] + b[k] * math.cos(lst - ra[k]) >= lim:
+                mins[k] += STEP_MIN
     return mins
 
 
@@ -133,11 +152,11 @@ def main():
     day = dt.date.fromisoformat(a.date)
     objs = load(a.dir)
     tonight = dark_minutes(objs, a.lat, a.lon, day)
-    best = np.zeros(len(objs))
+    best = [0] * len(objs)
     for k in range(0, 365, 7):
-        best = np.maximum(best, dark_minutes(objs, a.lat, a.lon, day + dt.timedelta(days=k)))
+        best = list(map(max, best, dark_minutes(objs, a.lat, a.lon, day + dt.timedelta(days=k))))
     print('site %.1f, %.1f; night of %s: %.1f h of darkness (Sun below %g deg); objects above %g deg' % (
-        a.lat, a.lon, a.date, max(tonight.max(), 0) / 60, SUN_ALT, MIN_ALT))
+        a.lat, a.lon, a.date, max(tonight + [0]) / 60, SUN_ALT, MIN_ALT))
     print()
     hdr = ('| Eyepiece x Barlow | Field | Light | ' + ' | '.join(GROUPS) +
            ' | Tonight | This year | Messier tonight / year |')
@@ -145,15 +164,7 @@ def main():
     for e in EYEPIECES:
         for bl in BARLOWS:
             o = optics(e, bl)
-            cnt = {g: [0, 0] for g in GROUPS}; mt = my = 0
-            for ob, tn, by in zip(objs, tonight, best):
-                n = needed_frames(o, ob)
-                if n is None or n > MAX_FRAMES:
-                    continue
-                need = n * EXP / 60
-                t, y = tn >= need and tn > 0, by >= need and by > 0
-                cnt[ob['group']][0] += t; cnt[ob['group']][1] += y
-                mt += t and bool(ob['m']); my += y and bool(ob['m'])
+            cnt, (mt, my) = count(o, objs, tonight, best)
             print('| %g mm x %s | %.0f x %.0f arcmin | %d %% | %s | %d | %d | %d / %d |' % (
                 e, 'none' if bl == 1 else '%gx' % bl, o['fw'], o['fh'], round(100 * o['light']),
                 ' | '.join('%d / %d' % tuple(cnt[g]) for g in GROUPS),
@@ -162,7 +173,7 @@ def main():
     byname = {ob['name']: (ob, tn) for ob, tn in zip(objs, tonight)}
     for e, bl in [(12.5, 1.0), (12.5, 3.0)]:
         o = optics(e, bl)
-        print('%g mm x %s, presets 50 s x2 faint / clear / good:' % (e, 'none' if bl == 1 else '%gx' % bl))
+        print('%g mm x %s, presets %g s x2 faint / clear / good:' % (e, 'none' if bl == 1 else '%gx' % bl, EXP))
         for nm in a.objects.split(','):
             if nm not in byname or byname[nm][0]['sb'] is None:
                 continue

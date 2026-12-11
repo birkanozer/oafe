@@ -267,31 +267,33 @@ file. Slices and their order: `docs/architecture.md` §8.
     until calibrated: 42 cm² clear aperture, 25 % throughput incl. Bayer, 13 e- noise per pixel per frame from the
     session logs, suburban sky 20.5 mag/arcsec², 50 deg eyepiece field, 1.4 mm lens entrance pupil). Frames are read-noise
     limited (sky ~0.015 e-/s per pixel at 0.48″/px), so frames needed fall with the square of the frame length: use the
-    longest frame (50 s, `kSessionExpMax`: 65500 lines at the longest line; longer needs another sensor timing). Gain x2
+    longest frame (26 s, `kSessionExpMax`: 26.8 s at the 10 MHz sensor clock; longer needs another sensor timing). Gain x2
     for faint objects: the logs' one-frame noise grows with the gain (0.83 / 1.5 / 3.0 ADU at x1 / x2 / x4), so x4 adds no
     signal-to-noise, clips stars 4x sooner and lights more hot pixels. Stars brighter than ~mag 9 (x1) / ~10.5 (x4) clip
     in a 50 s frame; faintest stars ~mag 15-16 in 20 x 50 s.
   - Counts for the 76/700 kit (OpenNGC v20260501; 25 / 12.5 / 8 mm, none / 2x / 3x / 0.5x, 3.6 mm lens, 1.4 um) at 40 N,
-    night of 2026-12-07 (11.3 h of darkness) / at least one night of the year:
+    night of 2026-12-07 (11.3 h of darkness) / at least one night of the year, 26 s frames (re-run 2026-12-11; the Pages
+    calculator, `pages/calc.html`, gives the same numbers for any rig and site):
 
     | Eyepiece x Barlow | Field | Light | Galaxies | Nebulae | Globulars | Open cl. | Total | Messier |
     |---|---|---|---|---|---|---|---|---|
-    | 25 mm (also 12.5 mm x 0.5x, 8 mm x 0.5x) | 107′ x 92′ | 27 % (65 % at 8 mm) | 511 / 717 | 75 / 101 | 3 / 18 | 149 / 173 | 738 / 1009 | 56 / 76 |
-    | 12.5 mm, 25 mm x 2x | 54′ x 46′ | 100 % | 490 / 695 | 72 / 99 | 3 / 17 | 149 / 173 | 714 / 984 | 55 / 77 |
-    | 25 mm x 3x | 36′ x 31′ | 100 % | 178 / 367 | 56 / 82 | 2 / 8 | 149 / 173 | 385 / 630 | 28 / 52 |
-    | 8 mm | 34′ x 29′ | 100 % | 155 / 332 | 56 / 79 | 2 / 8 | 149 / 173 | 362 / 592 | 28 / 52 |
-    | 12.5 mm x 2x | 27′ x 23′ | 100 % | 51 / 119 | 48 / 68 | 0 / 4 | 149 / 173 | 248 / 364 | 23 / 34 |
-    | 12.5 mm x 3x (the test sessions) | 18′ x 15′ | 100 % | 10 / 18 | 38 / 56 | 0 / 2 | 149 / 173 | 197 / 249 | 17 / 27 |
-    | 8 mm x 2x | 17′ x 15′ | 100 % | 10 / 14 | 37 / 55 | 0 / 1 | 149 / 173 | 196 / 243 | 17 / 25 |
-    | 8 mm x 3x | 11′ x 10′ | 100 % | 1 / 2 | 30 / 44 | 0 / 0 | 149 / 173 | 180 / 219 | 16 / 23 |
+    | 25 mm (also 12.5 mm x 0.5x, 8 mm x 0.5x) | 107′ x 92′ | 27 % (65 % at 8 mm) | 392 / 595 | 69 / 94 | 3 / 13 | 149 / 173 | 613 / 875 | 47 / 71 |
+    | 12.5 mm, 25 mm x 2x | 54′ x 46′ | 100 % | 370 / 571 | 66 / 93 | 3 / 13 | 149 / 173 | 588 / 850 | 44 / 69 |
+    | 25 mm x 3x | 36′ x 31′ | 100 % | 83 / 175 | 52 / 74 | 1 / 7 | 149 / 173 | 285 / 429 | 25 / 42 |
+    | 8 mm | 34′ x 29′ | 100 % | 72 / 146 | 52 / 74 | 1 / 5 | 149 / 173 | 274 / 398 | 25 / 38 |
+    | 12.5 mm x 2x | 27′ x 23′ | 100 % | 24 / 39 | 41 / 61 | 0 / 4 | 149 / 173 | 214 / 277 | 19 / 30 |
+    | 12.5 mm x 3x (the test sessions) | 18′ x 15′ | 100 % | 6 / 8 | 35 / 52 | 0 / 1 | 149 / 173 | 190 / 234 | 16 / 24 |
+    | 8 mm x 2x | 17′ x 15′ | 100 % | 5 / 7 | 34 / 51 | 0 / 0 | 149 / 173 | 188 / 231 | 16 / 23 |
+    | 8 mm x 3x | 11′ x 10′ | 100 % | 0 / 1 | 27 / 39 | 0 / 0 | 149 / 173 | 176 / 213 | 16 / 22 |
 
     Galaxies count whole (OpenNGC `SurfBr` is the mean over the whole disc) or, when that is out of reach, by their core
     (mean SB - 2.5, a guess) if mag 12 or brighter; open clusters by mag <= 11. 12.5 mm alone is the deep-sky choice
     (full light, 1.43″/px, 54′ field); the 25 mm and the reducer gain field, not light (the 2.7 mm exit pupil overfills
-    the camera lens). Example presets at 12.5 mm alone, faint / clear / good: M57 x1 / x2 / x5; M27 x14 (12 min) / x54
-    (45 min) / x214 (2 h 58 min); M13 x26 (22 min) / x102 (1 h 25 min) / x407 (5 h 39 min); M1 x42 (35 min) / x168
-    (2 h 20 min) / x671 (9 h 19 min); M82 core x7 / x25 (21 min) / x98 (1 h 22 min); M51 core x21 / x83 (1 h 09 min) /
-    x330 (4 h 35 min). With the 3x Barlow: M57 x18 (15 min) / x71 (59 min) / x283 (3 h 56 min), little else.
+    the camera lens). Example presets at 12.5 mm alone, faint / clear / good: M57 x1 / x4 / x16 (7 min); M27 x48
+    (21 min) / x190 (1 h 22 min) / x758 (5 h 28 min); M13 x91 (39 min) / x363 (2 h 37 min) / over 999; M1 x150
+    (1 h 05 min) / x600 (4 h 20 min) / over 999; M82 core x22 (10 min) / x86 (37 min) / x343 (2 h 29 min); M51 core x74
+    (32 min) / x294 (2 h 07 min) / over 999. With the 3x Barlow: M57 x64 (28 min) / x256 (1 h 51 min) / over 999,
+    little else.
   - Calibrate before building: a plate-solved sky session gives the real zero point (Tycho magnitudes against the
     measured star fluxes) and the real e-/ADU per gain; the filter and presets then use measured numbers. Frame counts in
     the hundreds also need: dithering between frames (hot pixels then reject in a sigma-clipped stack), the stack JPEG

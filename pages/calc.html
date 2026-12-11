@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- OAFE imaging calculator (Pages): which objects each eyepiece x Barlow can show from a site, and the frames each
+     needs; the model is pages/reach.js (= firmware/link/tools/reach_estimate.py), the objects ngc.json (OpenNGC, built
+     by .github/workflows/pages.yml). Static, no server: nothing typed here leaves the browser. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>OAFE imaging calculator</title>
+<link rel="stylesheet" href="pages.css">
+</head>
+<body data-title="calcTitle">
+<header>
+  <h1 data-t="calcTitle"></h1>
+  <a href="explain.html" data-t="navExplain"></a>
+  <label><span data-t="langPick"></span> <select id="lang"></select></label>
+</header>
+<main>
+  <p class="dim" data-t="assume"></p>
+  <form id="f" autocomplete="off" novalidate>
+    <fieldset><legend data-t="fTel"></legend><div class="grid">
+      <label><span data-t="aperture"></span><input id="d" type="number" min="20" max="500" step="any" inputmode="decimal" required></label>
+      <label><span data-t="focal"></span><input id="fl" type="number" min="100" max="5000" step="any" inputmode="decimal" required></label>
+    </div></fieldset>
+    <fieldset><legend data-t="fEye"></legend><div class="grid">
+      <label><span data-t="eyes"></span><input id="eyepieces" required></label>
+      <label><span data-t="afov"></span><input id="afov" type="number" min="20" max="120" step="any" inputmode="decimal" required></label>
+      <label><span data-t="barlows"></span><input id="barlows" required></label>
+    </div></fieldset>
+    <fieldset><legend data-t="fCam"></legend><div class="grid">
+      <label><span data-t="camFl"></span><input id="camFl" type="number" min="1" max="100" step="any" inputmode="decimal" required></label>
+      <label><span data-t="pupil"></span><input id="pupil" type="number" min="0.2" max="50" step="any" inputmode="decimal" required></label>
+      <label><span data-t="pix"></span><input id="pixUm" type="number" min="0.5" max="20" step="any" inputmode="decimal" required></label>
+      <label><span data-t="sensorW"></span><input id="w" type="number" min="100" max="20000" step="1" inputmode="numeric" required></label>
+      <label><span data-t="sensorH"></span><input id="h" type="number" min="100" max="20000" step="1" inputmode="numeric" required></label>
+    </div></fieldset>
+    <fieldset><legend data-t="fSite"></legend><div class="grid">
+      <label><span data-t="sky"></span><input id="sky" type="number" min="16" max="22.5" step="any" inputmode="decimal" required></label>
+      <label><span data-t="lat"></span><input id="lat" type="number" min="-90" max="90" step="any" inputmode="decimal"></label>
+      <label><span data-t="lon"></span><input id="lon" type="number" min="-180" max="180" step="any" inputmode="decimal"></label>
+      <label><span data-t="date"></span><input id="date" type="date" required></label>
+    </div>
+    <p><button id="gps" type="button" data-t="gps"></button> <span id="gpsMsg" class="dim" role="status"></span></p>
+    </fieldset>
+    <p><button type="submit" data-t="calc"></button> <button id="reset" type="button" data-t="reset"></button></p>
+  </form>
+  <p id="msg" role="status"></p>
+
+  <section id="out" hidden>
+    <p id="night"></p>
+    <div class="scroll"><table id="combos"></table></div>
+    <p class="dim" data-t="cellHint"></p>
+
+    <h2 data-t="listH"></h2>
+    <div class="grid">
+      <label><span data-t="listCombo"></span><select id="combo"></select></label>
+      <label><span data-t="search"></span><input id="q" type="search" data-ph="searchPh"></label>
+    </div>
+    <label><input id="only" type="checkbox" checked> <span data-t="onlyTonight"></span></label>
+    <p id="listInfo" class="dim"></p>
+    <div class="scroll"><table id="list"></table></div>
+  </section>
+
+  <h2 data-t="assumedH"></h2>
+  <p class="dim" id="assumed"></p>
+  <p class="dim"><span data-t="credit"></span>
+    <a href="https://github.com/mattiaverga/OpenNGC">OpenNGC</a> ·
+    <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></p>
+</main>
+<script type="module" src="calc.js"></script>
+</body>
+</html>

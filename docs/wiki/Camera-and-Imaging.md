@@ -105,6 +105,16 @@ A fresh Link has none of this set up: no telescope, eyepieces, Barlows or preset
 exist the pixel scale is unknown: plate solving and polar alignment refuse to start ("set up the telescope and a preset
 in Settings > Optics first"), FITS files get no optics cards, and guiding runs on its own calibration's scale.
 
+What a setup can show before you buy or set it up: the **imaging calculator** on the project's GitHub Pages site
+(<https://birkanozer.github.io/oafe/calc.html>, also linked at the top of Settings > Optics; it needs internet). Enter
+the telescope, eyepieces, Barlows, camera, sky and site, and it shows per eyepiece x Barlow the field, the pixel scale,
+the light kept behind the eyepiece and how many galaxies, nebulae and clusters are within reach tonight and over the
+year, then a searchable object list with frame counts for faint / clear / good results (26 s frames, gain x2) and the
+best month. Its numbers are estimates until a calibrated sky session measures the camera; the explainer page
+(<https://birkanozer.github.io/oafe/explain.html>) says why in plain words: surface brightness, exit pupil, read noise,
+gain, darks and the site. It works in English, Turkish, German, French and Spanish, nothing typed leaves the browser,
+and from its second visit on it works offline too. Object data: OpenNGC by Mattia Verga, CC BY-SA 4.0.
+
 Settings > Optics sets it up in three steps:
 
 | 1. Telescope | 2. Eyepieces and Barlows | 3. Presets |

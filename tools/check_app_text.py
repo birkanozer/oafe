@@ -1,4 +1,4 @@
-"""Phone page text check. app/lang/en.js is the reference; every other app/lang/<code>.js must have exactly its keys,
+"""Phone page text check (and the Pages calculator's, pages/lang/, by the same rules). app/lang/en.js is the reference; every other app/lang/<code>.js must have exactly its keys,
 no empty text, the same {0}..{9} placeholders, lists of the same length and no sentence left in English. Also: LANGS in
 app/text.js names exactly the files in app/lang/, every key the page uses (data-t, data-help, literal t("..."))
 exists in en.js, and every row of the firmware settings table has a help text and a row name.
@@ -77,27 +77,28 @@ def places(v):
     return [sorted(PLACE.findall(x)) for x in v] if isinstance(v, list) else sorted(PLACE.findall(v))
 
 
-def main():
-    bad = []
-    en = parse(langdir / "en.js")
-    files = {p.stem: p for p in sorted(langdir.glob("*.js"))}
-    m = re.search(r"export const LANGS = \{([^}]*)\}", (app / "text.js").read_text(encoding="utf-8"))
+def check_langs(base, langdir_, en, bad, tag=""):
+    """Every lang/<code>.js against en.js (keys, empty text, placeholders, lists, untranslated prose) and the LANGS
+    registry in base/text.js; returns the key counts."""
+    files = {p.stem: p for p in sorted(langdir_.glob("*.js"))}
+    m = re.search(r"export const LANGS = \{([^}]*)\}", (base / "text.js").read_text(encoding="utf-8"))
     registry = re.findall(r"(\w+):\s*\"", m.group(1)) if m else []
     if not registry:
-        bad.append("text.js: LANGS not found")
+        bad.append(tag + "text.js: LANGS not found")
     for c in sorted(set(files) - set(registry)):
-        bad.append("lang/%s.js is not in LANGS (app/text.js)" % c)
+        bad.append("%slang/%s.js is not in LANGS (text.js)" % (tag, c))
     for c in sorted(set(registry) - set(files)):
-        bad.append("LANGS names %s but there is no lang/%s.js" % (c, c))
+        bad.append("%sLANGS names %s but there is no lang/%s.js" % (tag, c, c))
 
     for k, v in en.items():
         if (isinstance(v, str) and not v.strip() and k != "sync_idle") or (isinstance(v, list) and not v):
-            bad.append("en: empty text: " + k)
-    counts = ["en %d" % len(en)]
+            bad.append(tag + "en: empty text: " + k)
+    counts = ["%sen %d" % (tag, len(en))]
     for code, path in files.items():
         if code == "en":
             continue
         d = parse(path)
+        code = tag + code
         counts.append("%s %d" % (code, len(d)))
         for k in sorted(set(en) - set(d)):
             bad.append("%s: missing (shows English): %s" % (code, k))
@@ -118,6 +119,26 @@ def main():
                 bad.append("%s: placeholders differ from en (%s): %s" % (code, " ".join(PLACE.findall(str(e))) or "none", k))
             if v == e and (sentence(e) if isinstance(e, str) else any(sentence(x) for x in e)):
                 bad.append("%s: not translated (same as en): %s" % (code, k))
+    return counts
+
+
+def main():
+    bad = []
+    en = parse(langdir / "en.js")
+    counts = check_langs(app, langdir, en, bad)
+
+    # The Pages calculator and explainer (pages/lang/, the same rules) and the keys their pages use.
+    pages = root / "pages"
+    pen = parse(pages / "lang" / "en.js")
+    counts += check_langs(pages, pages / "lang", pen, bad, "pages/")
+    for f in sorted(pages.glob("*.html")) + sorted(pages.glob("*.js")):
+        if f.name in ("text.js", "sw.js", "loc.html"):
+            continue
+        s = f.read_text(encoding="utf-8")
+        for k in sorted(set(re.findall(r'data-(?:t|ph|title)="([A-Za-z0-9_]+)"', s)) |
+                        set(re.findall(r'\bt\("([A-Za-z0-9_]+)"', s))):
+            if k not in pen:
+                bad.append("key used by pages/%s but not in pages/lang/en.js: %s" % (f.name, k))
 
     # Keys the page uses.
     used_help, used_t = set(), set()

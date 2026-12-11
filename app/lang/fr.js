@@ -177,6 +177,7 @@ export default {
   optAskMeasured: "La résolution a mesuré {0}″/px. Passer la focale de l'objectif de la caméra de {1} à {2} pour que l'échelle corresponde ?",
   optChip: "Optique", optChipNone: "Pas encore de préréglage pour ce mode de caméra : créez-les dans Réglages › Optique.", optNoActive: "Aucun préréglage choisi : l'échelle est inconnue, la résolution est donc désactivée tant que vous n'en choisissez ou créez pas un dans Réglages › Optique.",
   optStep1: "1 · Télescope", optStep2: "2 · Oculaires et Barlows", optStep3: "3 · Préréglages", optCamera: "Caméra",
+  optCalcLink: "Que peut montrer ce matériel ? Le calculateur d'imagerie et ses explications (s'ouvre sur internet)",
   optName: "Nom (facultatif)", optNew: "Nouveau télescope",
   optAskNew: "Commencer un nouveau télescope ? Ses oculaires, Barlows et préréglages sont supprimés ; les réglages de la caméra restent.",
   optStartHere: "Commencez ici : saisissez la focale et le diamètre du télescope et touchez Enregistrer. Les étapes 2 et 3 s'ouvrent ensuite.",

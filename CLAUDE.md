@@ -8,7 +8,7 @@ roadmap live in `docs/architecture.md`, history in `CHANGELOG.md` and git.
 OAFE (OpenAstroFirmware Extended), an unofficial OpenAstroExplorer (OAE) mount controller, not affiliated with
 OpenAstroTech. Two firmware parts: **OAFE Drive** in `firmware/drive/` (the mount controller: OpenAstroTracker-Firmware
 v1.14.0 fork ported to the MKS Robin E3 v1.1, STM32F103RC, and other 3D-printer boards) and **OAFE Link** in
-`firmware/link/` (the ESP32-S3 CAM module: phone hotspot or own access point, plain HTTP + WebSocket + TCP :4030), `app/` (web page served by the Link, one file per language in `app/lang/`), `pages/` (the GitHub Pages location hop). Firmware owns
+`firmware/link/` (the ESP32-S3 CAM module: phone hotspot or own access point, plain HTTP + WebSocket + TCP :4030), `app/` (web page served by the Link, one file per language in `app/lang/`), `pages/` (the GitHub Pages site: the location hop, the imaging calculator and explainer). Firmware owns
 motion, limits, homing and settings; the phone owns astronomy math and UI; the Link frames client bytes,
 shares the Drive UART link between clients through an arbiter and adds its own `:XN` polls, one command in flight.
 Read `firmware/link/CLAUDE.md` before touching `firmware/link/`.
@@ -236,3 +236,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-12-11 No database of the card's files on the Link (SQLite or text index): the folder names already carry target,
   exposure, gain, count and time, so the tree is the index; a database would go stale after PC edits, need a rebuild at
   every mount and add writes that can corrupt on a card pull. Revisit only if listings measure slow.
+- 2026-12-11 OpenNGC on GitHub Pages only (changes 2026-12-06's "never shipped" for Pages): `pages.yml` builds a reduced
+  table (`tools/make_pages_ngc.py`, CC BY-SA 4.0, credited on the page) for the Pages calculator; never committed or
+  attached to a release, and the Link still builds `objects.bin` itself. The calculator's model (`pages/reach.js`) is
+  `reach_estimate.py`'s, kept equal by a test.

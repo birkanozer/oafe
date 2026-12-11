@@ -1,0 +1,29 @@
+/* The calculator and explainer (night red on black, like the Link page and loc.html). */
+:root { color-scheme:dark; --fg:#dd4444; --dim:#c83c3c; --line:#3a1414; --btn:#140606; --bd:#822; }
+* { box-sizing:border-box; }
+body { margin:0; background:#000; color:var(--fg); font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+a { color:var(--fg); text-underline-offset:3px; }
+header { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); }
+header h1 { font-size:1.15rem; margin:0; flex:1 1 auto; }
+main { max-width:60rem; margin:0 auto; padding:8px 16px 48px; }
+h2 { font-size:1.05rem; margin:24px 0 8px; }
+p { margin:8px 0; } .dim { color:var(--dim); font-size:.9rem; }
+fieldset { border:1px solid var(--line); border-radius:6px; margin:12px 0; padding:4px 12px 10px; }
+legend { padding:0 6px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(9.5rem, 1fr)); gap:4px 12px; }
+label { display:block; margin:6px 0; color:var(--dim); font-size:.9rem; }
+input, select, button { font:inherit; color:var(--fg); background:#000; border:1px solid var(--bd); border-radius:6px; }
+input:not([type=checkbox]), select { display:block; width:100%; min-height:44px; margin-top:4px; padding:8px; }
+input[type=checkbox] { width:22px; height:22px; vertical-align:middle; accent-color:var(--fg); }
+header select { display:inline-block; width:auto; min-height:40px; margin:0; }
+button { min-height:44px; padding:8px 16px; background:var(--btn); }
+.scroll { overflow-x:auto; }
+table { border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:.9rem; }
+th, td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+th { color:var(--dim); font-weight:600; }
+tr.sel td { background:var(--btn); }
+tbody tr[data-i] { cursor:pointer; }
+figure { margin:12px 0; } figure svg { max-width:100%; height:auto; } figcaption { color:var(--dim); font-size:.9rem; }
+#combos th, #combos td { white-space:nowrap; }
+.grid label { display:flex; flex-direction:column; justify-content:flex-end; }
+[hidden] { display:none !important; }

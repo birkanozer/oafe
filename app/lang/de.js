@@ -177,6 +177,7 @@ export default {
   optAskMeasured: "Das Lösen hat {0}″/px gemessen. Die Brennweite des Kameraobjektivs von {1} auf {2} setzen, damit der Maßstab passt?",
   optChip: "Optik", optChipNone: "Für diesen Kameramodus gibt es noch kein Preset: unter Setup › Optik anlegen.", optNoActive: "Kein Preset gewählt: Der Maßstab ist unbekannt, daher ist das Plate-Solving aus, bis unter Setup › Optik eines gewählt oder angelegt ist.",
   optStep1: "1 · Teleskop", optStep2: "2 · Okulare und Barlows", optStep3: "3 · Presets", optCamera: "Kamera",
+  optCalcLink: "Was kann diese Ausrüstung zeigen? Aufnahmerechner und Erklärung (öffnet im Internet)",
   optName: "Name (optional)", optNew: "Neues Teleskop",
   optAskNew: "Ein neues Teleskop anlegen? Seine Okulare, Barlows und Presets werden gelöscht; die Kameraeinstellungen bleiben.",
   optStartHere: "Hier anfangen: Brennweite und Öffnung des Teleskops eingeben und Speichern tippen. Danach öffnen sich die Schritte 2 und 3.",

@@ -177,6 +177,7 @@ export default {
   optAskMeasured: "La resolución midió {0}″/px. ¿Cambiar la focal del objetivo de la cámara de {1} a {2} para que la escala coincida?",
   optChip: "Óptica", optChipNone: "Aún no hay preajuste para este modo de cámara: créalos en Ajustes › Óptica.", optNoActive: "Ningún preajuste elegido: la escala es desconocida, así que la resolución está desactivada hasta que elijas o crees uno en Ajustes › Óptica.",
   optStep1: "1 · Telescopio", optStep2: "2 · Oculares y Barlows", optStep3: "3 · Preajustes", optCamera: "Cámara",
+  optCalcLink: "¿Qué puede mostrar este equipo? La calculadora de imagen y su explicación (se abre en internet)",
   optName: "Nombre (opcional)", optNew: "Telescopio nuevo",
   optAskNew: "¿Empezar un telescopio nuevo? Se borran sus oculares, Barlows y preajustes; los ajustes de la cámara se quedan.",
   optStartHere: "Empieza aquí: introduce la focal y la apertura del telescopio y toca Guardar. Después se abren los pasos 2 y 3.",

@@ -1,0 +1,87 @@
+<!doctype html>
+<!-- OAFE imaging explainer (Pages): the ideas behind the calculator (calc.html), in plain words. Text in pages/lang/. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>OAFE imaging explained</title>
+<link rel="stylesheet" href="pages.css">
+</head>
+<body data-title="exTitle">
+<header>
+  <h1 data-t="exTitle"></h1>
+  <a href="calc.html" data-t="navCalc"></a>
+  <label><span data-t="langPick"></span> <select id="lang"></select></label>
+</header>
+<main>
+  <p data-t="exIntro"></p>
+
+  <h2 data-t="exSbH"></h2>
+  <p data-t="exSb"></p>
+  <figure>
+    <svg viewBox="0 0 320 140" role="img" aria-labelledby="f1">
+      <g fill="none" stroke="#3a1414"><path d="M10 10h120v120H10zM190 10h120v120H190z"/>
+        <path d="M30 10v120M50 10v120M70 10v120M90 10v120M110 10v120M10 30h120M10 50h120M10 70h120M10 90h120M10 110h120"/>
+        <path d="M210 10v120M230 10v120M250 10v120M270 10v120M290 10v120M190 30h120M190 50h120M190 70h120M190 90h120M190 110h120"/></g>
+      <rect x="50" y="50" width="40" height="40" fill="#dd4444" opacity=".35"/><rect x="60" y="60" width="20" height="20" fill="#dd4444"/>
+      <rect x="191" y="11" width="118" height="118" fill="#dd4444" opacity=".12"/>
+    </svg>
+    <figcaption id="f1" data-t="exFig1"></figcaption>
+  </figure>
+
+  <h2 data-t="exTimeH"></h2>
+  <p data-t="exTime"></p>
+
+  <h2 data-t="exScaleH"></h2>
+  <p data-t="exScale"></p>
+
+  <h2 data-t="exFieldH"></h2>
+  <p data-t="exField"></p>
+
+  <h2 data-t="exPupilH"></h2>
+  <p data-t="exPupil"></p>
+  <figure>
+    <svg viewBox="0 0 320 130" role="img" aria-labelledby="f2">
+      <circle cx="80" cy="65" r="54" fill="#dd4444" opacity=".15" stroke="#dd4444"/><circle cx="80" cy="65" r="28" fill="#dd4444" opacity=".6"/>
+      <circle cx="240" cy="65" r="22" fill="#dd4444" opacity=".15" stroke="#dd4444"/><circle cx="240" cy="65" r="28" fill="none" stroke="#dd4444" stroke-dasharray="4 3"/>
+      <circle cx="240" cy="65" r="22" fill="#dd4444" opacity=".6"/>
+    </svg>
+    <figcaption id="f2" data-t="exFig2"></figcaption>
+  </figure>
+
+  <h2 data-t="exNoiseH"></h2>
+  <p data-t="exNoise"></p>
+  <figure>
+    <svg viewBox="0 0 320 130" role="img" aria-labelledby="f3" font-family="system-ui,sans-serif" font-size="13" fill="#dd4444">
+      <rect x="60" y="14" width="250" height="22" opacity=".8"/><rect x="60" y="54" width="96" height="22" opacity=".8"/><rect x="60" y="94" width="48" height="22" opacity=".8"/>
+      <text x="8" y="30">5 s</text><text x="8" y="70">13 s</text><text x="8" y="110">26 s</text>
+      <text x="270" y="30" fill="#000">×5.2</text><text x="162" y="70">×2</text><text x="114" y="110">×1</text>
+    </svg>
+    <figcaption id="f3" data-t="exFig3"></figcaption>
+  </figure>
+
+  <h2 data-t="exGainH"></h2>
+  <p data-t="exGain"></p>
+
+  <h2 data-t="exDarkH"></h2>
+  <p data-t="exDark"></p>
+
+  <h2 data-t="exPresetH"></h2>
+  <p data-t="exPreset"></p>
+
+  <h2 data-t="exSiteH"></h2>
+  <p data-t="exSite"></p>
+
+  <h2 data-t="exAssumeH"></h2>
+  <p data-t="exAssume"></p>
+  <p><a href="calc.html" data-t="exToCalc"></a></p>
+</main>
+<script type="module">
+import { init } from "./text.js";
+init();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>

@@ -180,6 +180,7 @@ export default {
   optAskMeasured: "The solve measured {0}″/px. Set the camera lens from {1} to {2}, so the pixel scale matches?",
   optChip: "Optics", optChipNone: "No preset for this camera mode yet: set them up in Settings › Optics.", optNoActive: "No preset chosen: the pixel scale is unknown, so plate solving is off until you pick or add one in Settings › Optics.",
   optStep1: "1 · Telescope", optStep2: "2 · Eyepieces and Barlows", optStep3: "3 · Presets", optCamera: "Camera",
+  optCalcLink: "What can this setup show? The imaging calculator and explainer (opens on the internet)",
   optName: "Name (optional)", optNew: "New telescope",
   optAskNew: "Start a new telescope? Its eyepieces, Barlows and presets are deleted; the camera settings stay.",
   optStartHere: "Start here: enter the telescope's focal length and aperture and tap Save. Steps 2 and 3 open after that.",

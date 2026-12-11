@@ -174,6 +174,7 @@ export default {
   optAskMeasured: "Çözüm {0}″/px ölçtü. Piksel ölçeği tutsun diye kamera merceği {1} yerine {2} yapılsın mı?",
   optChip: "Optik", optChipNone: "Bu kamera kipi için henüz ön ayar yok: Ayarlar › Optik'te oluşturun.", optNoActive: "Ön ayar seçili değil: piksel ölçeği bilinmiyor, bu yüzden siz Ayarlar › Optik'te bir tane seçene veya ekleyene kadar plaka çözme kapalı.",
   optStep1: "1 · Teleskop", optStep2: "2 · Göz mercekleri ve Barlow'lar", optStep3: "3 · Ön ayarlar", optCamera: "Kamera",
+  optCalcLink: "Bu düzen neler gösterebilir? Görüntüleme hesaplayıcısı ve anlatımı (internette açılır)",
   optName: "Ad (isteğe bağlı)", optNew: "Yeni teleskop",
   optAskNew: "Yeni bir teleskopla başlansın mı? Göz mercekleri, Barlow'lar ve ön ayarlar silinir; kamera ayarları kalır.",
   optStartHere: "Buradan başlayın: teleskobun odak uzaklığını ve açıklığını girip Kaydet'e dokunun. 2. ve 3. adımlar ondan sonra açılır.",

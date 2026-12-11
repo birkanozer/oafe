@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Imaging calculator and explainer on the GitHub Pages site** (`pages/calc.html`, `pages/explain.html`): enter the
+  telescope, eyepieces, Barlows, camera, sky and site (or the browser's location) and see per eyepiece x Barlow the
+  field, pixel scale, light kept and the reachable galaxies, nebulae and clusters tonight and over the year, plus a
+  searchable object list with faint / clear / good frame counts (total time), hours up in the dark and the best month.
+  The explainer covers surface brightness, exit pupil, read noise, gain, darks and the site. Five languages
+  (`pages/lang/`, checked by `tools/check_app_text.py`), offline from the second visit; numbers labelled as estimates until a
+  calibrated sky session. Linked from Settings > Optics.
+- `pages/reach.js`: the reach model of `firmware/link/tools/reach_estimate.py` in JS, kept equal by
+  `tools/tests/test_pages_reach.py` (node).
+- `tools/make_pages_ngc.py`: the calculator's reduced OpenNGC table (CC BY-SA 4.0), built by `pages.yml` for the Pages
+  site only, never committed or released.
+
+### Changed
+- `reach_estimate.py` needs no numpy any more and uses the Link's 26 s frame limit (was 50 s).
+
 ## [v0.22.0-beta.3] - 2026-12-11
 
 ### Added

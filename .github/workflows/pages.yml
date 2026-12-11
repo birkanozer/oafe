@@ -1,4 +1,5 @@
-# The location hop (pages/loc.html) on GitHub Pages: https://<owner>.github.io/<repo>/loc.html.
+# The Pages site: the location hop (pages/loc.html, https://<owner>.github.io/<repo>/loc.html) and the imaging
+# calculator and explainer (calc.html, explain.html; their object table ngc.json is built here, never committed).
 # Deploys from the default branch (dev) when pages/ or this file change, or by hand. One-time setup by the repo owner:
 # Settings > Pages > Source: GitHub Actions. Nothing else is needed when deploying from the default branch (the
 # github-pages environment allows it by default).
@@ -10,6 +11,9 @@ on:
     paths:
       - "pages/**"
       - ".github/workflows/pages.yml"
+      - "tools/make_pages_ngc.py"
+      - "firmware/link/tools/reach_estimate.py"
+      - "firmware/link/tools/make_objects.py"
   workflow_dispatch:
 
 permissions: {}
@@ -21,12 +25,15 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+      # OpenNGC (CC BY-SA 4.0), reduced for the calculator; a download or hash failure stops the deploy (the old site stays)
+      - run: python3 tools/make_pages_ngc.py --cache "$RUNNER_TEMP/openngc" --out pages/ngc.json
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
         with:
           path: pages
@@ -34,6 +41,7 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       pages: write
       id-token: write

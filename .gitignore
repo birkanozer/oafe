@@ -28,6 +28,9 @@ firmware/link/certs/*.key
 # Bench scripts' local values (WiFi name, Link IP, paths): plans/<slug>/bench/local.env.example is the template
 plans/**/bench/local.env
 
+# The Pages calculator's OpenNGC table: built by .github/workflows/pages.yml for the site only (tools/make_pages_ngc.py)
+pages/ngc.json
+
 # Bun / web
 node_modules/
 app/dist/
