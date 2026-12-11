@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.3] - 2026-12-11
+
 ### Added
 - Link `core/Exif`: the EXIF block (APP1) for the stack JPEG, built from the same header fields as the stack FITS:
   target, stack count and pointing in the description, telescope and optics as make and model, software, the date in
