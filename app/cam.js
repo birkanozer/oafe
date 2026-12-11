@@ -36,8 +36,10 @@ for (const [id, k, d] of [["frExp", "exp", "2"], ["frGain", "gain", "8"]]) {
 }
 
 // ---- Frame loop ----
+// Autofocus (adjust.js's card, on this page too) decodes the live view's frames: no Frame loop while it runs.
+const afBusy = () => !!S.af && S.af.state === "running";
 async function startFrame() {
-  if (starting || mode !== "frame" || !showing() || !camOk() || sesBusy() || Date.now() < startAt) return;
+  if (starting || mode !== "frame" || !showing() || !camOk() || sesBusy() || afBusy() || Date.now() < startAt) return;
   starting = true;
   stopStream();
   const r = await postJson("/api/cam/frame", { start: true, exp: fset.exp, gain: fset.gain, keep: $("frKeep").checked });
@@ -161,6 +163,20 @@ img.onerror = () => {
   else { noteMsg = t("camNoStream"); renderView(); }
 };
 
+// Autofocus from this page: the view goes to Live (the Frame loop hands the camera over first), so its sweep is seen;
+// on false (the run ended, or its start was refused) back to the view it came from.
+let afFrom = "";
+export async function autofocusView(on) {
+  if (on) {
+    afFrom = mode;
+    return setMode("live");
+  }
+  const m = afFrom;
+  afFrom = "";
+  if (!m) return;
+  if (S.page === "camera") return setMode(m);
+  mode = m; // ended while another page showed: the Camera page opens in the view the run started from
+}
 async function setMode(m) {
   if (m === mode) return;
   mode = m;
@@ -197,7 +213,7 @@ function renderView() {
     const sel = b.dataset.m === mode;
     b.classList.toggle("on", sel);
     b.setAttribute("aria-pressed", String(sel));
-    b.disabled = busy;
+    b.disabled = busy || (b.dataset.m === "frame" && afBusy());
   }
   $("camMode").querySelector("[data-m=frame]").textContent = t(fin ? "camGuideView" : "camFrame");
   $("camCog").hidden = fin && !live; // the finder's guide frames take the guide settings (Settings › Camera)
@@ -207,8 +223,21 @@ function renderView() {
   img.style.setProperty("--k", live || $("frAuto").checked ? 1 : stretchK());
   const tl = [];
   if (o && o.scale > 0) tl.push(t("camFov", o.fovW.toFixed(2), o.fovH.toFixed(2), o.scale.toFixed(2)) + (zoom > 1 && !live && !fin ? " · " + t("camZoom", zoom) : ""));
-  if (!live && !fin && c && typeof c.off === "number" && ["moving", "settling", "done", "failed"].includes(c.state)) tl.push(t("camOff", c.off.toFixed(1)));
+  // The target's distance from centre on every frame (the Link carries the last Centre's solve by the field's shift);
+  // during a Centre's move, the solve's own offset.
+  const going = f && f.loop === "running", off = going && typeof f.dist === "number" ? f.dist
+    : c && typeof c.off === "number" && ["moving", "settling"].includes(c.state) ? c.off : null;
+  if (!live && !fin && off !== null) tl.push(t("camOff", off.toFixed(1)));
   $("camTL").textContent = tl.join("\n");
+  // Guide view (finder): the frame's brightest star boxed with its SNR (the guider matches the whole field; this is its
+  // brightest star). Its position is in the 639x480 preview's pixels.
+  const st = !live && fin && going && f.star, box = $("camStar");
+  box.hidden = !st;
+  if (st) {
+    box.style.left = ((st.x + 0.5) / f.w) * 100 + "%";
+    box.style.top = ((st.y + 0.5) / f.h) * 100 + "%";
+    $("camStarSnr").textContent = t("camSnr", Math.round(st.snr));
+  }
   $("camBL").textContent = !camOk() ? "" : live ? cam.sensor + " · " + cam.width + "×" + cam.height + " · " + cam.fps + " fps"
     : f && f.loop === "running" ? cam.sensor + " · RAW · " + +f.exp + " s x" + f.gain + (f.preview === "big" ? " · " + t("camBig") : "") : cam.sensor;
   $("camNote").textContent = busy ? t(S.ses.pairs > 0 ? "camDarkRun" : "camSession") : cam && !cam.ok ? t("camStarting") : noteMsg;
@@ -473,6 +502,13 @@ on("ses", () => {
   if (S.page === "camera") renderView();
 });
 on("optics", () => { if (S.page === "camera") renderView(); });
+let wasAf = false;
+on("af", () => {
+  const a = afBusy();
+  if (wasAf && !a) autofocusView(false); // a run ended: back to the view it started from
+  wasAf = a;
+  if (S.page === "camera") renderView();
+});
 on("xu", () => { if (S.page === "camera") renderTarget(); });
 on("stop", release);
 on("hide", leave);

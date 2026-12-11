@@ -115,13 +115,19 @@ const char *centrePage(bool hasTarget, double ra, double dec, const char *time, 
 // Loop task, never waits: the Link's own Centre, source "goto" (after a GoTo: the settle first; the page's mark skips it
 // "solar"/"typed"; "notarget", "nocatalog", the optics' scale tokens skip it in the task) or "keep" (Keep centred's drift
 // solve: one move at most). No lease (no phone needs to be there). nullptr queued, else "busy".
-const char *centreAuto(const char *source, const FrameMark &mark);
+// iv (optional): Arbiter::interventions at the GoTo's end; its moves need no client move since (default: now).
+const char *centreAuto(const char *source, const FrameMark &mark, const uint32_t *iv = nullptr);
 void centreSkip(const char *source, const char *why);  // any task: an automatic Centre skipped (the status says why)
 // Any task: Keep centred is not guiding (off, paused by a move or a nudge): its next drift solve takes a new spot (the
 // first "keep" Centre only solves and keeps the field's centre; later ones centre on it, one move at most).
 void keepReset();
 bool centring();     // any task: the running job is a Centre
+// Any task: a GoTo end with the Drive's target `tgt` (nullptr: unknown) is the running Centre's own (core centreOwnArrival).
+bool ownArrival(const RaDec *tgt);
 void centreStop();   // any task: ends a running Centre (nothing else)
+// Any task: another GoTo ended while a Centre ran: that Centre ends without the halt its own move would owe (the
+// mount already tracks at the other target; a :Q# would stop it and end guiding).
+void centreDrop();
 void centreStatus(CentreStatus &out, uint32_t &leasedRun);  // any task: the last Centre; leasedRun 0 unless a leased one runs
 void renew(uint32_t run);  // httpd task: GET /api/cam/frame?centre=<run> renews that Centre's lease
 // httpd task: a nudge (core frameNudgeCmd :XCM after a fresh :XU# shows idle or tracking; guiding pauses): nullptr

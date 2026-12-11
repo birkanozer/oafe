@@ -1488,6 +1488,35 @@ TEST_F(ArbiterTest, InterventionsCountClientStopsAndMovesOnly)
     EXPECT_EQ(arb.interventions(), 3u);
 }
 
+// Accepted client GoTos (core/Frame GotoWatch: a GoTo shorter than one :XU# poll): a client's :MS# answered "0" only.
+TEST_F(ArbiterTest, GotosCountAcceptedClientMsOnly)
+{
+    EXPECT_EQ(arb.gotos(), 0u);
+    submit(0, ":MS#");  // the bridge's own (a Centre round): never
+    tick();
+    robin("0");
+    EXPECT_EQ(arb.gotos(), 0u);
+    submit(1, ":MS#");  // refused: nothing moved
+    tick();
+    robin("1Below minimum altitude#");
+    EXPECT_EQ(arb.gotos(), 0u);
+    submit(1, ":MS#");  // accepted
+    tick();
+    EXPECT_EQ(arb.gotos(), 0u);  // not before its reply
+    robin("0");
+    EXPECT_EQ(arb.gotos(), 1u);
+    submit(2, ":Mn#");  // other moves, a guide pulse, start tracking: not GoTos
+    tick();
+    submit(2, ":Qn#");
+    submit(2, ":MT1#");
+    tick();
+    robin("1");
+    submit(2, ":CM#");  // a Sync
+    tick();
+    robin("NONE#");
+    EXPECT_EQ(arb.gotos(), 1u);
+}
+
 // Every STOP form from any client counts (the loop ends a running plate solve on a change); other commands do not.
 TEST_F(ArbiterTest, StopsCounted)
 {

@@ -258,8 +258,8 @@ def sim_frame():
              "preview": "ok", "keep": {"on": fr["keep"], "state": "on" if on and fr["keep"] else "off", "reason": ""},
              "nudge": {"error": ""},
              "centre": {"state": "idle", "source": "page", "round": 0, "rounds": 3, "seq": fr["seq"], "off": 0, "pa": 0, "rot": 0}}
-        if on:
-            b.update(black=19.5, white=96.0, hist=HIST)
+        if on:  # the brightest star of stars.jpg on the 639x480 preview (the finder's Guide view boxes it)
+            b.update(black=19.5, white=96.0, hist=HIST, star={"x": 209.4, "y": 89.5, "snr": 23.4})
         c = fr["centre"]
         if c:
             el = now - c["t"]
@@ -273,6 +273,8 @@ def sim_frame():
                 b["centre"].update(state=st[1], round=st[2], run=c["run"], **({"off": st[3]} if st[3] else {}))
             else:
                 b["centre"].update(state="done", round=2, off=0.6, pa=212, rot=12.4)
+                if on:  # the target's distance on every frame, carried from that solve
+                    b["dist"] = 0.6
         return b
 
 

@@ -6,6 +6,7 @@
 #include <freertos/queue.h>
 #include <freertos/task.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -42,6 +43,8 @@ struct Work
     uint8_t lut[kFrameBinMax + 1];
     uint8_t strip[kFrameW * 8 * 3];
     uint8_t stage[1024];
+    Star cur[kSolveMaxImg];  // the frame's stars (session::lastStars)
+    FrameAim aim;            // a copy of the target's reference, read outside the lock
 };
 constexpr uint32_t kStartWaitMs = 20000;  // the finder's guide loop hands the camera over within one frame and its teardown
 
@@ -68,6 +71,17 @@ int reading          = -1;  // the buffer a GET sends right now
 bool tooBig          = false;  // the latest frame's JPEG did not fit (the preview shown is older)
 FrameMark mark{};
 uint32_t nudgeMs     = 0;
+// The latest frame's brightest star and its SNR (the finder's Guide view), the target's distance from centre on it.
+bool hasStar         = false;
+Star star{};
+float starSnr        = 0;
+bool hasDist         = false;
+double dist          = 0;
+// The target on the last Centre solve's frame (core FrameAim, PSRAM, made at the first one); aimScale: the optics'
+// scale then (a change drops it: the stars no longer match the frame).
+FrameAim *aimRef     = nullptr;
+double aimScale      = 0;
+AimEpoch aimEpochs;  // under lock: bumped by every drop
 // The preview's sender: GET ?img=1 hands its request over (httpd_req_async_handler_begin, as net/Files does) so the
 // httpd task, which also reads every WebSocket STOP, never sends 40-190 KB itself. One at a time (`reading` stays set
 // until the send ended; a second GET meanwhile gets 204). Its stack in PSRAM: it never writes flash or NVS.
@@ -106,9 +120,23 @@ void txRun(void *)
     }
 }
 
+void dropAim()
+{
+    portENTER_CRITICAL(&lock);
+    if (aimRef)
+        aimRef->on = false;
+    aimEpochs.drop();
+    hasDist = false;
+    portEXIT_CRITICAL(&lock);
+}
+
 // Loop task only.
+bool lastTgtOk = false;  // the Drive's last target as the previous :XU# showed it
+RaDec lastTgt{};
 GotoWatch gotoWatch;
 KeepTimer keepTimer;
+ArrivalWait arrival;  // a foreign GoTo end while a Centre ran: the automatic Centre once the solve task is free
+constexpr uint32_t kArrivalWaitMs = 15000;  // a stopped Centre ends at its next check (a solve cancels between patches)
 
 const char *keepNow(const char *&why)
 {
@@ -177,6 +205,7 @@ bool open()
     jpg[1] = b;
     front  = -1;
     hasLv  = false;
+    hasStar = hasDist = false;
     state  = FrameLoopState::Running;
     portEXIT_CRITICAL(&lock);
     mem::log("frame previews");
@@ -257,6 +286,33 @@ void preview(const uint16_t *bin)
 {
     if (!work)
         return;
+    // This frame's stars (stored just before this call, the same camera task): the brightest boxed with its SNR, and
+    // the target carried from the last Centre solve by the field's shift.
+    uint32_t age = 0;
+    int sw = 0, sh = 0;
+    const int ns  = session::lastStars(work->cur, kSolveMaxImg, age, sw, sh);
+    const float q = ns > 0 ? frameStarSnr(bin, kFrameW, kFrameH, work->cur[0].x, work->cur[0].y) : 0;
+    const double optScale = optics::scale();
+    portENTER_CRITICAL(&lock);
+    if (aimRef && aimRef->on && std::fabs(optScale - aimScale) > 1e-6 * aimScale)
+    {
+        aimRef->on = false;  // other optics: another pixel scale
+        aimEpochs.drop();
+    }
+    work->aim.on = aimRef && aimRef->on;
+    if (work->aim.on)
+        work->aim = *aimRef;
+    portEXIT_CRITICAL(&lock);
+    double d      = 0;
+    const bool hd = frameAimDist(work->aim, work->cur, ns, d);
+    portENTER_CRITICAL(&lock);
+    hasStar = ns > 0;
+    if (hasStar)
+        star = work->cur[0];
+    starSnr = q;
+    hasDist = hd;
+    dist    = d;
+    portEXIT_CRITICAL(&lock);
     const FrameLevels l = frameLevels(bin, static_cast<size_t>(kFrameW) * kFrameH, work->hist);
     frameStretchLut(l.stretch, work->lut);
     portENTER_CRITICAL(&lock);
@@ -300,18 +356,52 @@ bool keep()
     return k;
 }
 
+uint32_t aimEpoch()
+{
+    portENTER_CRITICAL(&lock);
+    const uint32_t e = aimEpochs.n;
+    portEXIT_CRITICAL(&lock);
+    return e;
+}
+
+void aim(const Star *ref, int n, double x, double y, double scale, uint32_t epoch)
+{
+    if (!aimRef)  // the first Centre solve (solve task only): never freed
+    {
+        void *m = heap_caps_malloc(sizeof(FrameAim), MALLOC_CAP_SPIRAM);
+        if (!m)
+            return;
+        FrameAim *a = new (m) FrameAim();
+        portENTER_CRITICAL(&lock);
+        aimRef = a;
+        portEXIT_CRITICAL(&lock);
+    }
+    n = n < kSolveMaxImg ? n : kSolveMaxImg;
+    const double opt = optics::scale();
+    portENTER_CRITICAL(&lock);
+    if (!aimEpochs.fresh(epoch))  // dropped while that solve ran (another GoTo or Sync, other optics)
+    {
+        portEXIT_CRITICAL(&lock);
+        return;
+    }
+    std::memcpy(aimRef->ref, ref, sizeof(Star) * n);
+    aimRef->n     = n;
+    aimRef->x     = x;
+    aimRef->y     = y;
+    aimRef->scale = scale;
+    aimRef->on    = n > 0;
+    aimScale      = opt;
+    portEXIT_CRITICAL(&lock);
+}
+
 // ---- Loop task ----
 
-void onXu(const char *p, size_t n, uint32_t iv)
+namespace
 {
-    int st = -1;
-    if (!p || !lxParseUiState(p, n, st))
-        st = -1;
-    if (!gotoWatch.onState(st, iv))
-        return;
-    // A GoTo ended, tracking. The Link's own (a Centre round) never counts.
-    if (solve::centring())
-        return;
+// A GoTo ended (not the Link's own): the automatic Centre, or the reason it skips. iv: Arbiter::interventions at the
+// arrival (the Centre's move gate counts client moves from there).
+void arrived(uint32_t iv)
+{
     AutoCentreIn in{};
     in.on      = guide::centreGoto();
     in.finder  = optics::finder();
@@ -325,14 +415,59 @@ void onXu(const char *p, size_t n, uint32_t iv)
         portENTER_CRITICAL(&lock);
         const FrameMark m = mark;
         portEXIT_CRITICAL(&lock);
-        why = solve::centreAuto("goto", m);
+        why = solve::centreAuto("goto", m, &iv);
     }
     if (why)
         solve::centreSkip("goto", why);
 }
+}  // namespace
+
+void onXu(const char *p, size_t n, uint32_t iv, uint32_t gotos)
+{
+    int st = -1;
+    if (!p || !lxParseUiState(p, n, st))
+        st = -1;
+    RaDec tgt{};
+    const RaDec *t = p && xuTarget(p, n, tgt) ? &tgt : nullptr;
+    // Another GoTo or Sync (the Drive's last target changed, not by a Centre's own GoTo): the target the distance on
+    // every frame is measured to is no longer the mount's.
+    if (t && (!lastTgtOk || tgt.ra != lastTgt.ra || tgt.dec != lastTgt.dec) && !solve::ownArrival(t))
+        dropAim();
+    if (t)
+    {
+        lastTgtOk = true;
+        lastTgt   = tgt;
+    }
+    if (!gotoWatch.onState(st, iv, t, gotos))
+        return;
+    // A GoTo ended, tracking. The Link's own (a Centre round) never counts; another one during a Centre makes that
+    // Centre stale: it ends, and the automatic Centre follows once the solve task is free (tick).
+    if (solve::ownArrival(t))
+        return;
+    if (solve::centring())
+    {
+        blog::printf("centre: a GoTo ended during a Centre: it stops, the automatic Centre follows\n");
+        solve::centreDrop();
+        dropAim();  // its solve, if it still ends, must not arm the old target (AimEpoch)
+        arrival.start(millis(), iv);
+        return;
+    }
+    arrived(iv);
+}
 
 void tick(uint32_t now)
 {
+    switch (arrival.tick(solve::busy(), now, kArrivalWaitMs))
+    {
+        case ArrivalWait::Step::Go:
+            arrived(arrival.iv);
+            break;
+        case ArrivalWait::Step::Skip:
+            solve::centreSkip("goto", "busy");
+            break;
+        case ArrivalWait::Step::None:
+            break;
+    }
     bool start = false, gone = false;
     double e   = 0;
     int g      = 0;
@@ -439,6 +574,12 @@ esp_err_t getFrame(httpd_req_t *req)
     s.tooBig = tooBig && state == FrameLoopState::Running;
     s.lv     = lv;
     s.keepOn = keepOn;
+    s.hasStar = hasStar && state == FrameLoopState::Running;
+    s.starX   = star.x;
+    s.starY   = star.y;
+    s.starSnr = starSnr;
+    s.hasDist = hasDist && state == FrameLoopState::Running;
+    s.dist    = dist;
     portEXIT_CRITICAL(&lock);
     s.keepState = keepNow(s.keepWhy);
     solve::centreStatus(s.centre, s.centreRun);
@@ -489,7 +630,9 @@ esp_err_t postFrame(httpd_req_t *req)
             if (cam::liveHeld())
                 return refuse("409 Conflict", "live");
             const bool autoLoop = guide::autoLoop();  // the finder's automatic guide loop hands the camera over
-            if (session::cameraTaken() || solve::busy() || darks::running() || guide::calibrating())
+            // Autofocus decodes the live view's JPEG frames: a RAW loop under it would end its sweep.
+            if (session::cameraTaken() || solve::busy() || darks::running() || guide::calibrating() ||
+                autofocus::running())
                 return refuse("409 Conflict", "busy");
             if (!autoLoop && mem::refusal("frame loop", memNeedRaw(kMemBinned + 2 * cfg::kFrameJpegCap + sizeof(Work))))
                 return refuse("503 Service Unavailable", "lowmem");

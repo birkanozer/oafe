@@ -1,6 +1,8 @@
 #include "core/Frame.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 
@@ -103,6 +105,48 @@ size_t frameJpeg(const uint16_t *bin, int w, int h, const uint8_t *lut, int qual
             return 0;
     }
     return jw.end() ? o.len : 0;
+}
+
+// ---- Guide view ----
+
+float frameStarSnr(const uint16_t *bin, int w, int h, float x, float y)
+{
+    const int cx = static_cast<int>(std::lround(x)), cy = static_cast<int>(std::lround(y));
+    if (!bin || cx < 5 || cy < 5 || cx + 5 >= w || cy + 5 >= h)
+        return 0;
+    uint16_t ring[72];  // 11x11 minus 7x7
+    int k = 0;
+    long sum = 0;
+    for (int dy = -5; dy <= 5; ++dy)
+        for (int dx = -5; dx <= 5; ++dx)
+        {
+            const uint16_t v = bin[static_cast<size_t>(cy + dy) * w + cx + dx];
+            if (std::abs(dx) <= 2 && std::abs(dy) <= 2)
+                sum += v;
+            else if (std::abs(dx) > 3 || std::abs(dy) > 3)
+                ring[k++] = v;
+        }
+    std::nth_element(ring, ring + k / 2, ring + k);
+    const float med = ring[k / 2];
+    for (int i = 0; i < k; ++i)
+        ring[i] = static_cast<uint16_t>(std::fabs(ring[i] - med));
+    std::nth_element(ring, ring + k / 2, ring + k);
+    const float sigma = std::fmax(1.0f, 1.4826f * ring[k / 2]);
+    return (static_cast<float>(sum) - 25 * med) / (5 * sigma);
+}
+
+// ---- The target's distance from centre ----
+
+bool frameAimDist(const FrameAim &a, const Star *cur, int n, double &arcmin)
+{
+    if (!a.on || !(a.scale > 0) || a.n <= 0 || n <= 0)
+        return false;
+    float dx = 0, dy = 0;
+    int m = 0;
+    if (!stackOffset(a.ref, a.n, cur, n, 1.5f, dx, dy, m) || m < 3 || 2 * m < (a.n < n ? a.n : n))
+        return false;
+    arcmin = std::hypot(a.x + dx * kStackBin, a.y + dy * kStackBin) * a.scale / 60;
+    return true;
 }
 
 // ---- Centre on target ----
@@ -232,10 +276,59 @@ const char *frameNudgeVerdict(const char *reply)
 
 // ---- Automatic Centre ----
 
-bool GotoWatch::onState(int state, uint32_t iv)
+bool xuTarget(const char *p, size_t n, RaDec &t)
+{
+    // Fields 10 (target), 11 (tgtRa, s of time), 12 (tgtDec, arcsec); later ones are not read.
+    const char *f[12];
+    size_t len[12];
+    size_t k = 0, start = 0;
+    for (size_t i = 0; p && i <= n && k < 12; ++i)
+        if (i == n || p[i] == ',' || p[i] == '#')
+        {
+            f[k]   = p + start;
+            len[k] = i - start;
+            ++k;
+            start = i + 1;
+            if (i < n && p[i] == '#')
+                break;
+        }
+    if (k < 12 || len[9] != 1 || f[9][0] != '1')
+        return false;
+    long v[2];
+    for (int j = 0; j < 2; ++j)
+    {
+        const char *s = f[10 + j];
+        size_t m = len[10 + j], i = s[0] == '-' ? 1 : 0;
+        if (m <= i || m - i > 6)
+            return false;
+        long a = 0;
+        for (; i < m; ++i)
+        {
+            if (s[i] < '0' || s[i] > '9')
+                return false;
+            a = a * 10 + (s[i] - '0');
+        }
+        v[j] = s[0] == '-' ? -a : a;
+    }
+    if (v[0] < 0 || v[0] > 86399 || v[1] < -324000 || v[1] > 324000)
+        return false;
+    t = RaDec{v[0] / 240.0, v[1] / 3600.0};
+    return true;
+}
+
+bool GotoWatch::onState(int state, uint32_t iv, const RaDec *tgt, uint32_t gotos)
 {
     if (state < 0)
         return false;  // no reply: nothing known, the GoTo may still be going
+    const bool changed = tgt && (!lastTgt_ || tgt->ra != tgt_.ra || tgt->dec != tgt_.dec);
+    const bool quick   = !slewing_ && changed && lastState_ == 1 && state == 1 && iv - lastIv_ == 1 &&
+                       gotos - lastGotos_ == 1;
+    lastState_ = state;
+    lastIv_    = iv;
+    lastGotos_ = gotos;
+    lastTgt_   = tgt != nullptr;
+    if (tgt)
+        tgt_ = *tgt;
     if (state == 2)
     {
         if (!slewing_)
@@ -245,7 +338,31 @@ bool GotoWatch::onState(int state, uint32_t iv)
     }
     const bool arrived = slewing_ && state == 1 && iv == iv_;
     slewing_           = false;
-    return arrived;
+    return arrived || quick;
+}
+
+bool centreOwnArrival(bool centring, const CentreMemo &m, const RaDec *tgt)
+{
+    if (!centring)
+        return false;
+    return !tgt || (m.on && skySeparation(*tgt, m.sent) * 3600 < 20);
+}
+
+ArrivalWait::Step ArrivalWait::tick(bool busy, uint32_t nowMs, uint32_t maxMs)
+{
+    if (!on)
+        return Step::None;
+    if (!busy)
+    {
+        on = false;
+        return Step::Go;
+    }
+    if (nowMs - from > maxMs)
+    {
+        on = false;
+        return Step::Skip;
+    }
+    return Step::None;
 }
 
 const char *autoCentreSkip(const AutoCentreIn &in)
@@ -463,7 +580,12 @@ bool frameStatusJson(const FrameStatus &s, char *out, size_t cap)
     if (c.hasOff)
         put(",\"off\":%.2f,\"pa\":%.1f,\"rot\":%.1f", c.off, c.pa, c.rot);
     put("%s", "}");
-    put(",\"nudge\":{\"error\":\"%s\"}}", s.nudgeError ? s.nudgeError : "");
+    put(",\"nudge\":{\"error\":\"%s\"}", s.nudgeError ? s.nudgeError : "");
+    if (s.hasStar)
+        put(",\"star\":{\"x\":%.1f,\"y\":%.1f,\"snr\":%.1f}", s.starX, s.starY, s.starSnr);
+    if (s.hasDist)
+        put(",\"dist\":%.2f", s.dist);
+    put("%s", "}");
     return ok;
 }
 }  // namespace bridge

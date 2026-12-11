@@ -188,7 +188,7 @@ void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in f
     if (p && parseXuState(p, n, st))  // "#" alone (no LCD UI): nothing known, the stale rule lets it go
         robinMotion.onState(st, now);
     guide::mountState(p ? guideXuMount(p, n) : XuMount::Unknown, xuSentMs);  // automatic guiding: moves, STOPs, tracking
-    frame::onXu(p, n, arbiter.interventions());  // a GoTo's end: the automatic Centre on target
+    frame::onXu(p, n, arbiter.interventions(), arbiter.gotos());  // a GoTo's end: the automatic Centre on target
     if (w & kXuGuide)
     {
         guideWaitsXu = false;

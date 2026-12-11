@@ -1258,6 +1258,27 @@ SolveResult plateSolve(const SolveStar *img, int nImg, const CatStar *cat, int n
     return s.run(cancel, ctx);
 }
 
+bool solvePixelOf(RaDec centre, double rotDeg, double scale, int parity, RaDec sky, double &x, double &y)
+{
+    if (!(scale > 0))
+        return false;
+    const Frame f = frameAt(centre);
+    const V3 v    = vecOf(sky);
+    const double d = v.x * f.c.x + v.y * f.c.y + v.z * f.c.z;
+    if (d < 0.2)
+        return false;
+    const double xi  = (v.x * f.e.x + v.y * f.e.y + v.z * f.e.z) / d * kR2D;
+    const double eta = (v.x * f.n.x + v.y * f.n.y + v.z * f.n.z) / d * kR2D;
+    // The model w = A zn, zn = (x + i par y) / fieldPx; rotDeg is the angle of up (-y): A = |A| e^(i phi) with
+    // phi = 90 - rot + par 90 (deg), |A| = scale / 3600 deg per px (fieldPx cancels).
+    const int par    = parity < 0 ? -1 : 1;
+    const double phi = (90 - rotDeg + par * 90) * kD2R;
+    const std::complex<double> z = std::complex<double>(xi, eta) / std::polar(scale / 3600, phi);
+    x = z.real();
+    y = par * z.imag();
+    return true;
+}
+
 double rotOfDate(RaDec centreJ2000, double rotJ2000, double jd)
 {
     const double step = 0.05;  // deg along the up direction

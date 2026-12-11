@@ -104,6 +104,9 @@ class Arbiter
     // Counts every STOP a client submits and every motion command (focus aside) a client's turn sends: a solve's or a Centre's
     // snapshot goes stale when it moves. The bridge's own commands and the stops drop() writes do not count.
     uint32_t interventions() const { return interventions_; }
+    // A client's :MS# the Drive accepted ("0"; the bridge's own and refused ones do not count): core/Frame GotoWatch
+    // tells a GoTo shorter than one :XU# poll from a Sync and from any other move by it.
+    uint32_t gotos() const { return gotos_; }
     // A client (not the bridge) submitted :SC, :SL or :SG since boot (or since clearClientClock): the bridge leaves the Robin's clock alone
     // (core/ClockSync).
     bool clientClock() const { return clientClock_; }
@@ -176,6 +179,8 @@ class Arbiter
     ClientId focusRun_ = 0;
     uint32_t motionMs_  = 0;  // last motion command sent
     uint32_t interventions_ = 0;
+    uint32_t gotos_         = 0;
+    bool gotoCmd_           = false;  // the command in flight is a client's :MS#
     uint32_t stops_     = 0;
 
     // the command in flight

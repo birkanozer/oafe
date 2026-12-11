@@ -876,7 +876,13 @@ share (below):
     `{"centre":true[,"ra","dec","time","lease"]}` / `{"centre":false}`, `{"mark":"object|solar|typed","ra","dec"}`.
     `GET` -> `{"loop","error"?,"run","frame","exp","gain","w","h","black","white","hist":[64],"preview","keep":{"on",
     "state","reason"},"centre":{"state","error"?,"source":"page|goto|keep","round","rounds","seq","run"?,"off","pa",
-    "rot"},"nudge":{"error"}}`.
+    "rot"},"nudge":{"error"},"star"?:{"x","y","snr"},"dist"?}`. `star`: the frame's brightest star (binned px) and its SNR
+    (`frameStarSnr`: 5x5 sum over the 7x7..11x11 ring's median and MAD; the finder's Guide view boxes it). `dist`: the
+    target's distance from centre, arcmin: a page or automatic Centre's solve puts the target on the solved frame
+    (`solvePixelOf`) with that frame's stars (`frame::aim`); each later frame's stars carry it by the field's shift
+    (`frameAimDist`: `stackOffset`, at least 3 pairs and half the smaller list); dropped by another GoTo or Sync (the
+    `:XU#` last target changed, not by a Centre's own GoTo) and by an optics scale change. Start is refused `busy`
+    while autofocus runs (its JPEG sweep).
   - Centre on target (`hw/Solve` jobs `Centre`, `Step`): a solve of the loop's next frame begun after the last move and
     the settle (else one RAW exposure with Auto exposure), the offset to the target (the request's RA/Dec, else the
     Drive's `:Gr`/`:Gd`), then a GoTo to `mountReading + (target - solved)` with `:Sr`, `:Sd`, `:MS#` in the mount's own
@@ -888,8 +894,11 @@ share (below):
     `goto`, `move`, `stopped`, `lease` or a solver token. Any STOP ends it (`solve::stop()`). `centreTargetOf` maps the
     Drive's target, now the aim, back to the original for later Centres; other clients reading `:Gr`/`:Gd` see the aim.
   - Centre after every GoTo (`centreGoto`, default on): `GotoWatch` on every `:XU#` reply fires once on Slewing ->
-    Tracking (a client STOP or move during the slew cancels it; ignored while a Centre runs, so the
-    Link's own GoTos never trigger one). Skips, each a `centre.seq` event with `source:"goto"`: `off`, `finder`,
+    Tracking (a client STOP or move during the slew cancels it), and on a client GoTo shorter than one poll (`xuTarget`:
+    the last target changed between two Tracking polls with one accepted client `:MS#`, `Arbiter::gotos`, as the only intervention; a Sync has none, so it never
+    counts; an LCD GoTo that short is missed). The Link's own GoTos never trigger one (`centreOwnArrival`: a Centre runs
+    and the arrival's target is its last aim); another GoTo ending during a Centre ends it without the halt its move
+    would owe (`solve::centreDrop`) and the automatic Centre follows once the solve task is free (`ArrivalWait`, 15 s). Skips, each a `centre.seq` event with `source:"goto"`: `off`, `finder`,
     `nocam`, `session`, `busy`, then in the solve job `solar`/`typed` (the page's mark within 1′ and 10 min of the
     target), the optics' scale tokens, `nocatalog`. No lease. A GoTo from the LCD or Stellarium gets it too; the
     LCD needs no change.

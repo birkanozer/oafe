@@ -700,6 +700,13 @@ Both good update paths must pass before the rig goes out.
   - [ ] **Centre on target** under the sky: rounds to within 1′ from a few arc-minutes off; a GoTo from the phone, the
         LCD and Stellarium each get the automatic Centre; a planet and a typed position are skipped with the reason; STOP
         mid-Centre halts it; the Drive answers `:Gr#` in high precision (else every Centre ends `moved`).
+  - [ ] **Centre after a short GoTo** (m09): a phone or Stellarium GoTo of a few arc-minutes (ends inside one poll) gets
+        the automatic Centre; a Sync (Solve & Sync, Stellarium's sync) never does; a GoTo from the phone while a Centre
+        runs ends that Centre ("stopped") and the automatic one follows (the Arrived card gets it).
+  - [ ] **Distance on every frame** (m09): after a Centre the top-left line shows the distance; nudges change it by
+        ~0.08′ a tap in the right direction, a GoTo elsewhere hides it until the next Centre, clouds hide it.
+  - [ ] **Finder Guide view** (m09): the box sits on a real star of the frame, its SNR moves with the guide exposure and
+        gain (Settings > Camera); compare with the guiding state's star count.
   - [ ] **Nudges**: 5″ a tap shows on both axes and repeats cleanly; RA + is east, DEC + north on both pier sides.
   - [ ] **Keep centred** over 30 minutes without a session: the star stays put, the 5-minute drift solve, a nudge moves
         the held spot.

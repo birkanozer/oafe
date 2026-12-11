@@ -249,6 +249,12 @@ constexpr int kSolveMaxImg = 40;
 SolveResult plateSolve(const SolveStar *img, int nImg, const CatStar *cat, int nCat, RaDec hint, const SolveParams &p,
                        bool (*cancel)(void *), void *ctx);
 
+// Where `sky` falls on a solved frame: full-resolution pixels from the frame centre (solveStarsFromBinned's), from the
+// solve's centre, rotation (rotDeg), scale ("/px) and parity (-1 mirrored, else normal), the solver's linear model (its
+// small radial term left out). Centre, rotation and sky in one frame (JNow with rotOfDate, or all J2000). False when
+// sky is too far from the centre to project or scale is not positive.
+bool solvePixelOf(RaDec centre, double rotDeg, double scale, int parity, RaDec sky, double &x, double &y);
+
 // The image's position angle (north through east) of date, from a J2000 solve: the up direction precessed with the
 // centre (the pole moved about 0.15 deg since 2000, which would bias a polar alignment).
 double rotOfDate(RaDec centreJ2000, double rotJ2000, double jd);

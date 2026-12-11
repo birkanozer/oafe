@@ -312,6 +312,89 @@ TEST(FrameTest, GotoEndFromXuSequences)
     EXPECT_TRUE(q.onState(1, 6));
 }
 
+TEST(FrameTest, XuTargetFields)
+{
+    RaDec t{};
+    const auto x = [&](const char *s) { return xuTarget(s, s ? std::strlen(s) : 0, t); };
+    ASSERT_TRUE(x("2,1,1,1,0,0,0,00000,11110,1,45296,-163800,0,0,1111-,1,0#"));
+    EXPECT_NEAR(t.ra, 45296 / 240.0, 1e-9);
+    EXPECT_NEAR(t.dec, -163800 / 3600.0, 1e-9);
+    ASSERT_TRUE(x("1,1,1,0,0,0,0,00000,11000,1,0,324000#"));  // a v0.17 Drive's 12 fields
+    EXPECT_NEAR(t.dec, 90, 1e-9);
+    EXPECT_FALSE(x("1,1,1,0,0,0,0,00000,11000,0,0,0,0,0,11---,1,0#"));  // no target
+    EXPECT_FALSE(x("1,1,1,0,0,0,0,00000,11000,1,45296#"));               // short
+    EXPECT_FALSE(x("1,1,1,0,0,0,0,00000,11000,1,4x296,10,0#"));          // malformed
+    EXPECT_FALSE(x("1,1,1,0,0,0,0,00000,11000,1,86400,10,0#"));          // out of range
+    EXPECT_FALSE(x("#"));                                                  // no LCD UI
+    EXPECT_FALSE(x(nullptr));
+}
+
+TEST(FrameTest, ShortGotoSeenByItsTarget)
+{
+    const RaDec a{10, 20}, b{10.5, 20.2};
+    // A client's GoTo that ends within one poll: the target changes, tracking on both polls, one intervention and it is
+    // an accepted client :MS# (Arbiter::gotos).
+    GotoWatch w;
+    EXPECT_FALSE(w.onState(1, 3, &a, 0));
+    EXPECT_TRUE(w.onState(1, 4, &b, 1));
+    EXPECT_FALSE(w.onState(1, 4, &b, 1));  // once
+    // A Sync (LCD SYNC, :CM#, :XHS) changes the target with no intervention: never an arrival.
+    EXPECT_FALSE(w.onState(1, 4, &a, 1));
+    // A Sync with another move in the same poll (a guide pulse, :XCM, :MT1: one intervention, no GoTo): none.
+    EXPECT_FALSE(w.onState(1, 5, &b, 1));
+    // A GoTo and a STOP inside one poll (two interventions): no arrival.
+    EXPECT_FALSE(w.onState(1, 7, &a, 2));
+    // A target change with a jog and a GoTo (two): no arrival either; one with no target known: none.
+    EXPECT_FALSE(w.onState(1, 9, &b, 3));
+    EXPECT_FALSE(w.onState(1, 10, nullptr, 4));
+    // The first target since the Drive's boot counts as a change.
+    GotoWatch f;
+    EXPECT_FALSE(f.onState(1, 0, nullptr, 0));
+    EXPECT_TRUE(f.onState(1, 1, &a, 1));
+    // From idle (a Sync plus start tracking could look the same): no arrival.
+    GotoWatch i;
+    EXPECT_FALSE(i.onState(0, 0, &a, 0));
+    EXPECT_FALSE(i.onState(1, 1, &b, 1));
+    // A lost poll in between keeps the last known reply.
+    GotoWatch l;
+    EXPECT_FALSE(l.onState(1, 0, &a, 0));
+    EXPECT_FALSE(l.onState(-1, 1, nullptr, 1));
+    EXPECT_TRUE(l.onState(1, 1, &b, 1));
+    // A slew seen as usual still arrives once (the target changed at its start, not at its end).
+    GotoWatch s;
+    EXPECT_FALSE(s.onState(1, 0, &a, 0));
+    EXPECT_FALSE(s.onState(2, 1, &b, 1));
+    EXPECT_TRUE(s.onState(1, 1, &b, 1));
+    EXPECT_FALSE(s.onState(1, 1, &b, 1));
+}
+
+TEST(FrameTest, OwnArrivalIsTheLinksCentreAim)
+{
+    CentreMemo m{true, {100, 30}, {100.01, 30.01}};
+    const RaDec aim{100 + 10.0 / 3600, 30}, other{101, 30};
+    EXPECT_TRUE(centreOwnArrival(true, m, &aim));     // the Centre's own GoTo (within 20")
+    EXPECT_FALSE(centreOwnArrival(true, m, &other));  // someone else's GoTo while a Centre runs
+    EXPECT_FALSE(centreOwnArrival(false, m, &aim));   // no Centre runs: an arrival there is a client's or the LCD's
+    CentreMemo none{};
+    EXPECT_FALSE(centreOwnArrival(true, none, &aim)); // the Centre has sent no GoTo yet
+    EXPECT_TRUE(centreOwnArrival(true, none, nullptr));  // no target known (an old Drive): as before, the Centre's
+}
+
+TEST(FrameTest, ArrivalWaitsForTheSolveTask)
+{
+    ArrivalWait w;
+    EXPECT_EQ(w.tick(false, 100, 15000), ArrivalWait::Step::None);  // nothing pending
+    w.start(1000, 42);
+    EXPECT_EQ(w.iv, 42u);  // the interventions at the arrival: the Centre's move gate counts from there
+    EXPECT_EQ(w.tick(true, 2000, 15000), ArrivalWait::Step::None);   // the stopped Centre still ends
+    EXPECT_EQ(w.tick(false, 3000, 15000), ArrivalWait::Step::Go);
+    EXPECT_EQ(w.tick(false, 3100, 15000), ArrivalWait::Step::None);  // once
+    w.start(0xFFFFF000u, 0);                                             // across the millis() wrap
+    EXPECT_EQ(w.tick(true, 0x00000100u, 15000), ArrivalWait::Step::None);
+    EXPECT_EQ(w.tick(true, 0xFFFFF000u + 15001, 15000), ArrivalWait::Step::Skip);
+    EXPECT_EQ(w.tick(false, 0xFFFFF000u + 15002, 15000), ArrivalWait::Step::None);
+}
+
 TEST(FrameTest, AutoCentreSkipReasons)
 {
     AutoCentreIn in{true, false, true, false, false};
@@ -456,12 +539,89 @@ TEST(FrameTest, PostValidation)
     EXPECT_EQ(post("[1]").op, FrameOp::Bad);
 }
 
+TEST(FrameTest, StarSnrFromItsRing)
+{
+    // A flat background of 400 (binned sums) with +-6 noise in a fixed pattern, one star of 900 over 5x5 at (50, 40).
+    const int w = 100, h = 80;
+    std::vector<uint16_t> img(static_cast<size_t>(w) * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            img[static_cast<size_t>(y) * w + x] = static_cast<uint16_t>(400 + ((x * 7 + y * 13) % 5 - 2) * 3);
+    const float flat = frameStarSnr(img.data(), w, h, 50, 40);
+    EXPECT_LT(std::fabs(flat), 2.0f);  // no star: about zero
+    for (int y = -2; y <= 2; ++y)
+        for (int x = -2; x <= 2; ++x)
+            img[static_cast<size_t>(40 + y) * w + 50 + x] += 36;  // 25 x 36 = 900 above the background
+    const float snr = frameStarSnr(img.data(), w, h, 50.2f, 39.8f);
+    // ring sigma: MAD of the -6..+6 pattern is 3, x1.4826 ~ 4.45; 900 / (5 x 4.45) ~ 40
+    EXPECT_GT(snr, 30.0f);
+    EXPECT_LT(snr, 50.0f);
+    EXPECT_EQ(frameStarSnr(img.data(), w, h, 3, 40), 0.0f);   // the 11x11 box leaves the image
+    EXPECT_EQ(frameStarSnr(img.data(), w, h, 50, 76), 0.0f);
+    // A perfectly flat ring: sigma floors at 1, never a division by zero.
+    std::vector<uint16_t> flatImg(static_cast<size_t>(w) * h, 100);
+    flatImg[static_cast<size_t>(40) * w + 50] = 150;
+    EXPECT_NEAR(frameStarSnr(flatImg.data(), w, h, 50, 40), 50.0f / 5, 0.01f);
+}
+
+TEST(FrameTest, AimDistanceFollowsTheField)
+{
+    FrameAim a;
+    a.on    = true;
+    a.scale = 1.5;   // "/px
+    a.x     = 400;   // the target, full-resolution px right of the centre
+    a.y     = -300;  // and up: 500 px = 750" = 12.5'
+    const float sx[6] = {100, 220, 330, 450, 510, 600}, sy[6] = {50, 300, 120, 410, 222, 90};
+    for (int i = 0; i < 6; ++i)
+        a.ref[i] = Star{sx[i], sy[i], 1000.0f - i};
+    a.n = 6;
+    Star cur[6];
+    double d = 0;
+    for (int i = 0; i < 6; ++i)
+        cur[i] = a.ref[i];
+    ASSERT_TRUE(frameAimDist(a, cur, 6, d));
+    EXPECT_NEAR(d, 12.5, 1e-6);
+    // The field moved 25 binned px left and 18.75 down (a nudge, drift): the target is 100 px left, 75 px down of where it was.
+    for (int i = 0; i < 6; ++i)
+        cur[i] = Star{sx[i] - 25, sy[i] + 18.75f, 1000.0f - i};
+    ASSERT_TRUE(frameAimDist(a, cur, 6, d));
+    EXPECT_NEAR(d, std::hypot(300.0, -225.0) * 1.5 / 60, 1e-3);
+    // Another field (a GoTo elsewhere): no distance.
+    for (int i = 0; i < 6; ++i)
+        cur[i] = Star{sy[i] + 7, sx[i] * 0.5f, 1000.0f - i};
+    EXPECT_FALSE(frameAimDist(a, cur, 6, d));
+    // One pair agreeing out of six is not enough (stackOffset accepts a single pair).
+    cur[0] = a.ref[0];
+    EXPECT_FALSE(frameAimDist(a, cur, 6, d));
+    // Off, no stars, no scale: none.
+    for (int i = 0; i < 6; ++i)
+        cur[i] = a.ref[i];
+    EXPECT_FALSE(frameAimDist(a, cur, 0, d));
+    FrameAim off = a;
+    off.on = false;
+    EXPECT_FALSE(frameAimDist(off, cur, 6, d));
+    FrameAim noScale = a;
+    noScale.scale = 0;
+    EXPECT_FALSE(frameAimDist(noScale, cur, 6, d));
+}
+
+TEST(FrameTest, AimEpochRefusesAStaleArm)
+{
+    AimEpoch e;
+    const uint32_t taken = e.n;  // a Centre's solve starts
+    EXPECT_TRUE(e.fresh(taken));
+    e.drop();                    // another GoTo or Sync during the solve
+    EXPECT_FALSE(e.fresh(taken));
+    EXPECT_TRUE(e.fresh(e.n));   // the next solve arms again
+}
+
 TEST(FrameTest, StatusJsonFits)
 {
     FrameStatus s{};
     s.loop   = FrameLoopState::Running;
     s.run    = 7;
     s.frame  = 123456;
+    s.error  = "interrupted";  // the worst case below: the longest tokens and counters
     s.exp    = 2;
     s.gain   = 8;
     s.levels = true;
@@ -479,7 +639,14 @@ TEST(FrameTest, StatusJsonFits)
     s.centre.pa     = 271.2;
     s.centre.seq    = 4;
     s.centreRun     = 3;
-    char out[1024];
+    s.nudgeError    = "refused";
+    s.hasStar       = true;
+    s.starX         = 318.25f;
+    s.starY         = 240.5f;
+    s.starSnr       = 23.04f;
+    s.hasDist       = true;
+    s.dist          = 3.456;
+    char out[1100];  // hw/Frame getFrame's body
     ASSERT_TRUE(frameStatusJson(s, out, sizeof(out)));
     const std::string j(out);
     EXPECT_NE(j.find("\"loop\":\"running\""), std::string::npos);
@@ -489,6 +656,18 @@ TEST(FrameTest, StatusJsonFits)
     EXPECT_NE(j.find("\"error\":\"diverging\""), std::string::npos);
     EXPECT_NE(j.find("\"off\":12.35,\"pa\":271.2"), std::string::npos);
     EXPECT_NE(j.find("\"run\":3"), std::string::npos);
+    EXPECT_NE(j.find("\"star\":{\"x\":318.2,\"y\":240.5,\"snr\":23.0}"), std::string::npos);
+    EXPECT_NE(j.find("\"dist\":3.46"), std::string::npos);
+    // Every counter at its widest and a far offset still fit hw/Frame's 1100-byte body.
+    s.run = s.frame = s.centre.seq = s.centreRun = 4294967295u;
+    s.exp = 10;
+    s.centre.off = 9999.99;
+    s.centre.pa = 359.9;
+    s.centre.rot = 359.9;
+    s.centre.round = s.centre.rounds = 99;
+    s.starSnr = 99999.9f;
+    s.dist    = 9999.99;
+    EXPECT_TRUE(frameStatusJson(s, out, sizeof(out)));
     EXPECT_EQ(j.find("\"shot\""), std::string::npos);
     EXPECT_EQ(j.back(), '}');
     char small[64];

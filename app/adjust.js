@@ -10,6 +10,8 @@ import { t } from "./text.js";
 import { link, onLink, send, stop, holdActive } from "./lx.js";
 import { $, S, L, lockText, on, emit, ask, el, fetchApi, getJson, postJson } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
+import { autofocusView } from "./cam.js";
+import { getOptics } from "./optics.js";
 import { parseXci, sizeText, offText, parseGx, parseAa, stepsToDeg, stepCmd, holdPlan, PAD, raCounterSign } from "./axes.js";
 
 const ORDER = [0, 1, 2, 4, 3]; // display order RA DEC AZ ALT Focus; ids are the firmware's (docs/lx200-extensions.md)
@@ -301,6 +303,7 @@ function showFocus(f) {
   if (S.page !== "adjust" && !focusMoving()) wantPush("focus", false);
   emit("focus");
   if (had !== !!focus || S.page === "adjust") renderAll();
+  camAfShown();
 }
 function renderFocus() {
   $("fcPos").textContent = focus.pos + " / " + focus.max + (focus.moving ? " → " + focus.target : "");
@@ -345,6 +348,19 @@ $("fcZero").onclick = async () => {
 };
 
 // ---- autofocus (bridge: /api/focus/auto) ----
+// One block (#afBox) for Adjust's Focus section and the Camera page's card (eyepiece, with a Link focuser): moved to the
+// page shown, so its ids stay single.
+function placeAf() {
+  const home = S.page === "camera" ? $("camAf") : $("adAf");
+  if ($("afBox").parentNode !== home) home.append($("afBox"));
+  camAfShown();
+}
+// The Camera page's card: with a Link focuser, at the eyepiece only (the finder's focus is fixed).
+function camAfShown() {
+  $("camAf").hidden = !focus || (getOptics() || {}).position === "finder";
+}
+on("optics", camAfShown);
+const afSay = (s) => ($("afMsg").textContent = s);
 $("afForm").onsubmit = async (e) => {
   e.preventDefault();
   // Range and step from Align > Camera and focus settings; empty = Auto (the Link: from the focal ratio).
@@ -352,11 +368,13 @@ $("afForm").onsubmit = async (e) => {
   if (rs !== "") body.range = +rs;
   if (ss !== "") body.step = +ss;
   const ok = (v) => v === undefined || (Number.isInteger(v) && v >= 1 && v <= 100000);
-  if (!ok(body.range) || !ok(body.step) || (body.range && body.step && body.step > body.range)) return say("afInvalid");
+  if (!ok(body.range) || !ok(body.step) || (body.range && body.step && body.step > body.range)) return afSay(t("afInvalid"));
+  const cam = S.page === "camera";
+  if (cam) await autofocusView(true); // its frames are the live view's: the Frame loop gives the camera up
   await send(":F4#"); // as Go to
   const r = await postJson("/api/focus/auto", body);
-  if (!r.j.ok) $("adMsg").textContent = afErr(r.j.error ?? r.status);
-  else say("");
+  afSay(r.j.ok ? "" : afErr(r.j.error ?? r.status));
+  if (cam && !r.j.ok) autofocusView(false);
   loadAf();
 };
 $("afStop").onclick = async () => {
@@ -377,7 +395,7 @@ async function loadAf() {
     af = null;
   }
   renderAf();
-  if (af && af.state === "running" && S.page === "adjust" && !pushed("af")) afPoll = setTimeout(loadAf, 1000);
+  if (af && af.state === "running" && ["adjust", "camera"].includes(S.page) && !pushed("af")) afPoll = setTimeout(loadAf, 1000);
 }
 // The Link's pushes while the Adjust page is open: the GET bodies (503 "off" bodies included).
 on("push:focus", showFocus);
@@ -387,6 +405,8 @@ on("push:af", (j) => {
 });
 function renderAf() {
   const running = !!af && af.state === "running";
+  S.af = af; // the Camera page holds its Frame loop off while a run goes (cam.js)
+  emit("af");
   $("afStart").disabled = running || (!!af && af.state === "off");
   $("afStop").disabled = !running;
   $("afState").textContent = !af ? "" : af.state === "off" ? t("afOff") :
@@ -447,7 +467,9 @@ $("adGoHome").onclick = async () => {
 
 on("page", (p) => {
   wantPush("focus", p === "adjust" || focusMoving());
-  wantPush("af", p === "adjust");
+  wantPush("af", p === "adjust" || p === "camera");
+  placeAf();
+  if (p === "camera") loadFocus().then(loadAf);
   clearInterval(focusPoll);
   focusPoll = setInterval(() => {
     if (!document.hidden && (p === "adjust" ? bridgeFocus() || sub === "hold" : focusMoving()) && !pushed("focus")) loadFocus();

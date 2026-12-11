@@ -137,6 +137,7 @@ JOBS = [
     {"name": "04-camera-09-guiding", "page": "camera", "clip": CAM + "h2[data-t=gdTitle]|#gdDrift", "mock": {"/api/guide": GUIDE}},
     {"name": "04-camera-10-finder", "page": "camera", "wait": 6, "mock": {"/api/optics": FINDER_OPT, "/api/guide": FINDER_GUIDE}},
     {"name": "04-camera-11-no-camera", "page": "camera", "mock": {"/api/cam": NO_CAM}},
+    {"name": "04-camera-12-autofocus", "page": "camera", "clip": "#camAf"},
     # 05 Images (the newest night open; nothing else loads before a tap)
     {"name": "05-images-00", "page": "images"},
     {"name": "05-images-01-night", "page": "images", "js": [FRAMES],

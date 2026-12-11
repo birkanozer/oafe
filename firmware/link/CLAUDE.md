@@ -18,7 +18,8 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
   `firmware/common/oafe_loader`, also built here), `Console` (the USB console's line reader, parser, help, log ring),
   `FocusApi` (local `:F...` and `:XCM3` answers, the focus mm settings, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
   fit, `/api/focus/auto` bodies), `Solve` (precession as astro.js, LX200 text, the `stars.bin` reader, the triangle
-  matcher, polar axis from two solves, `/api/cam/solve` bodies), `Frame` (the Frame loop's preview: histogram, stretch, grey JPEG; Centre on target's rounds and aim, the nudges, Keep
+  matcher, polar axis from two solves, `/api/cam/solve` bodies), `Frame` (the Frame loop's preview: histogram, stretch, grey JPEG; the brightest star's SNR, the target's distance
+  carried from a Centre's solve by the field's shift; Centre on target's rounds and aim, the nudges, Keep
   centred's state and drift-solve timer, the GoTo end in `:XU#` and the automatic Centre's skips, `/api/cam/frame`
   bodies), `Optics` (telescope, eyepieces, Barlows, the presets with their
   camera position (eyepiece or finder, a finder preset with its own focal length) and the active one, camera settings, the location setting and its site filter `opticsSite`, the OPT4, OPT3 and OPT2 migrations, the derived pixel scale and field, the solver's scale window,
@@ -250,8 +251,11 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   them); before every Centre GoTo a fresh `:XU#` passes `alignMoveGate` (tracking, no client move or STOP since the
   start) and before a nudge `frameNudgeGate` (idle or tracking); both call `guide::yieldNow()` (a Pause also when no run
   is going) before and after the move. A Centre GoTo is in the mount's own coordinates (`core/Frame centreAim`), never a
-  Sync. The automatic Centre after a GoTo (Slewing -> Tracking in `:XU#`) runs with no lease and never for the Link's own
-  GoTos (a Centre round).
+  Sync. The automatic Centre after a GoTo (Slewing -> Tracking in `:XU#`, or a client GoTo shorter than one poll: the
+  `:XU#` last target changed between two Tracking polls with one accepted client `:MS#` (`Arbiter::gotos`) as the only intervention, `core/Frame GotoWatch`; a Sync
+  changes the target with none and must never start one) runs with no lease and never for the Link's own GoTos (a
+  Centre round: `core centreOwnArrival`, the arrival's target is the Centre's last aim). Another GoTo ending while a
+  Centre runs ends that Centre and starts the automatic one once the solve task is free (`core ArrivalWait`).
 - **Camera task owns the sensor.** Only `hw/Cam`'s task calls `esp_camera_*` and `sensor_t` functions; handlers
   leave requests for it. There is no capture path: a single shot is a session of one frame (camera button, count 1);
   autofocus gets its frames only through `cam::grabJpeg` (a PSRAM copy the camera task hands over).

@@ -8,7 +8,7 @@ syncs and centring moves are ordinary LX200 commands to it. Words you may not kn
 Where it is on the phone: the **Camera** page has the view, the Framing card, the imaging session, the last stack and
 guiding. **Settings > Camera** holds the Frame presets (and Create dark frames), the guide calibrations and the guide
 settings. Plate solving and polar alignment are on Adjust's **Align** tab (Solve and sync here, the automatic run and
-the Camera and focus settings), autofocus on Adjust > Step > Focus and as the run's first stage. Point centres the
+the Camera and focus settings), autofocus on the Camera page, on Adjust > Step > Focus and as the run's first stage. Point centres the
 target after a GoTo ([Link and Phone Guide](Link-and-Phone-Guide#point)). The saved images are on the **Images** page
 ([Images and Sessions](Images-and-Sessions)).
 
@@ -40,7 +40,8 @@ target line ("Target: Orion Nebula (M42)", **Change in Point**), then the pictur
 | Field | What it is |
 | --- | --- |
 | **Frame** / **Live** | Frame: short RAW exposures one after another on the Link, each stretched so faint targets show (what a session will catch); the default. Live: the camera's video, for the Moon, planets, focusing and rough pointing. At the finder they read **Guide view** / Live. One viewer at a time; leaving the page stops both. |
-| Top left | The field and pixel scale of the preset in use (`1.02° × 0.76° · 1.43″/px`), the zoom, and the target's distance from the centre after a solve (`0.6′ from centre`). |
+| Top left | The field and pixel scale of the preset in use (`1.02° × 0.76° · 1.43″/px`), the zoom, and the target's distance from the centre on every Frame picture (`0.6′ from centre`): the last Centre on target (yours or the one after a GoTo) put the target on its solved frame, and each later frame's stars carry it along, so a nudge, guiding or drift shows at once. Hidden until such a solve, after another GoTo or Sync, with other optics, and on a frame whose stars do not match the solved one (another field, clouds). |
+| Star box (finder, Guide view) | The frame's brightest star in a box with its signal-to-noise ratio beside it (`SNR 23`): a quick check that the guide frames see the star well (guiding follows the whole star field; a low value: give the guide frames more exposure or gain in Settings > Camera). |
 | Bottom left | Camera, size and rate: `OV5640 · 1280×960 · 12 fps` in Live, `OV5640 · RAW · 2 s x8` in Frame. |
 | Tap the picture | Frame at the eyepiece: zoom 1×, 2×, 4× around the centre (focus check). |
 | Cog (top right) | Opens the view settings over the lower part of the screen; the picture stays in view. |
@@ -88,7 +89,10 @@ solver's own reasons (too few stars, no match).
 **Centre after every GoTo** (Settings > Camera, on by default): after any GoTo with the camera behind an eyepiece,
 from the phone, the LCD or Stellarium, the Link centres the target by itself. Not for the Sun, the Moon, the planets or
 a typed position (not in the star catalog), and not without the star catalog or a camera, with the camera on the
-finder or during a session. Point's Arrived card shows it ([Link and Phone Guide](Link-and-Phone-Guide#point)).
+finder or during a session. Point's Arrived card shows it ([Link and Phone Guide](Link-and-Phone-Guide#point)). A GoTo
+from the phone or Stellarium so short that it ends between two of the Link's once-a-second looks at the mount still
+counts; one that short from the LCD does not (the Drive cannot tell it from the LCD's SYNC). A GoTo that ends while a
+Centre on target still runs ends that Centre (it was for the old position) and the automatic one follows.
 
 ## Telescope and optics
 
@@ -435,9 +439,13 @@ Limits:
 
 ## Autofocus
 
-On the Adjust page's Focus tab ([Link and Phone Guide](Link-and-Phone-Guide#adjust)):
+On the Camera page (eyepiece, under Framing) and on the Adjust page's Focus tab
+([Link and Phone Guide](Link-and-Phone-Guide#adjust)), the same card, shown when the focuser is on the Link. From the
+Camera page the view switches to Live for the run, so the star sharpening is seen; Frame waits until it ends.
 
-![Autofocus](images/web-03-adjust-01-focus.png)
+| On Adjust > Focus | On the Camera page |
+| --- | --- |
+| ![Autofocus](images/web-03-adjust-01-focus.png) | ![Autofocus on the Camera page](images/web-04-camera-12-autofocus.png) |
 
 1. Point at a bright star near the centre of the frame. Set the camera to manual exposure and gain (Camera page,
    Live, the cog: auto exposure drifts during the sweep).

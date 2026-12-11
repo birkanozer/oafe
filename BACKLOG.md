@@ -162,14 +162,10 @@ file. Slices and their order: `docs/architecture.md` §8.
   - **Live video plus Keep centred**: needs a frame source beside the MJPEG stream (Keep centred guides from Frame loop
     frames only).
   - **Option C offset**: drag the target off-centre after Centre on target and keep that offset for the session.
-  - **Camera-page autofocus** (Adjust's and Align's exist).
   - The Moon preset: see Later.
   - Audit 2026-12-07 (mock3 and design.md vs the build), agreed but not built:
-    - Guide view at the finder: the guide star boxed and its SNR on the frame (`cam.js` renderView; the star position
-      and SNR in `/api/guide` or the frame status).
     - Star chart "− wider / + closer" buttons (mock3 `#chart`; today the radius is fixed at min(5°, camera field)):
       build them or record that they were dropped.
-    - The target's distance from centre on every frame (today only while a Centre on target runs).
 - **Stack JPEG quality (user 2026-12-07: GIMP's plain export of stack.fits looks better than the Link's JPEG).** The
   FITS is fine; the JPEG step is not. Cause, measured on `051755_UMA_50s_x4_n20`: `stackStretchFor` (hw/Session) takes
   black, white and midtone from the 4x4-binned preview (~4x less noise) and applies them to the full-size bilinear image
@@ -380,10 +376,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Star names: the machine-readable WGSN list (IAU-CSN.txt) is from 2022; names adopted later exist only as an HTML
     table: rerun `firmware/link/tools/make_star_names.py --src` when a newer copy appears (its `FAST` table stops it if
     Barnard's Star's epoch-1991.25 row was corrected).
-  - A GoTo shorter than one `:XU#` poll is missed by the automatic Centre (no Slewing seen; the page's Arrived card takes
-    it as arrived after 4 s).
-  - An arrival while a Centre runs gives no automatic Centre and no skip event (so the Link's own GoTos never trigger
-    one); the Arrived card then waits for its timeout.
+  - An LCD GoTo shorter than one `:XU#` poll is still missed by the automatic Centre (a client's is seen since m09: the
+    last target changed with one accepted client `:MS#`); from the LCD nothing tells it from an LCD SYNC. Would need a Drive GoTo
+    counter in `:XU#` (a Drive + Link change).
   - The bench checks of the round are in bench-test.md (Camera and imaging; Solving, polar and guiding), not here.
 - **bridge-webui review minors (archived 2026-12-08).** About 25 "minor (deferred)" review notes from the first Link
   web UI round live only in `plans/archive/bridge-webui/progress.md`; sort them (most may be gone with later rounds)

@@ -35,6 +35,39 @@ void frameStretchLut(const Stretch &s, uint8_t *lut);  // 4096 entries: lut[b] =
 size_t frameJpeg(const uint16_t *bin, int w, int h, const uint8_t *lut, int quality, uint8_t *strip, uint8_t *stage,
                  size_t stageCap, JpegWriter &jw, uint8_t *out, size_t cap);
 
+// ---- Guide view (the finder): the frame's brightest star boxed with its SNR ----
+// The star's 5x5 sum above the local background over that background's noise in the same aperture: (sum - 25 median) /
+// (5 sigma), median and sigma (1.4826 MAD, at least 1) of the ring between the 7x7 and 11x11 boxes around it. 0 when the
+// 11x11 box leaves the image. bin: the 4x4 binned frame (w x h); x, y binned pixels (core/Stack Star).
+float frameStarSnr(const uint16_t *bin, int w, int h, float x, float y);
+
+// ---- The target's distance from centre on every frame ----
+// A Centre's solve (the page's or the automatic one after a GoTo, not Keep centred's: its target is the spot it holds)
+// puts the target on that frame: its pixel there (core/Solve solvePixelOf) and that frame's stars. Each later frame's
+// stars move it by the field's shift (core/Stack stackOffset, tolerance 1.5 binned px), measured on the sky, so nudges,
+// guiding, drift and Keep centred's moves all count; a shift counts only when at least 3 pairs, and half the smaller
+// list, agree (else no distance for that frame).
+struct FrameAim
+{
+    bool on = false;
+    Star ref[kSolveMaxImg]{};  // the solved frame's stars, binned px
+    int n        = 0;
+    double x     = 0;  // the target on the solved frame, full-resolution px from the frame centre (solveStarsFromBinned's)
+    double y     = 0;
+    double scale = 0;  // arcsec per full-resolution px
+};
+// The target's distance from the frame centre on the frame with stars cur, arcmin; false: none (see above).
+bool frameAimDist(const FrameAim &a, const Star *cur, int n, double &arcmin);
+
+// The target reference's epoch: every drop (another GoTo or Sync, other optics) bumps it; a Centre takes it when its
+// solve starts and arms the reference only if it is unchanged, so a drop during the solve is never undone by it.
+struct AimEpoch
+{
+    uint32_t n = 0;
+    void drop() { ++n; }
+    bool fresh(uint32_t taken) const { return taken == n; }
+};
+
 // ---- Centre on target ----
 // After each solve: Done (within tolArcmin), Move (round counts up: the move about to go), Rounds (maxRounds moves made
 // and still off), Diverging (the offset grew by more than kCentreGrowArcmin since the last move, the solver's noise
@@ -119,18 +152,58 @@ const char *frameNudgeGate(bool read, int state);
 const char *frameNudgeVerdict(const char *reply);
 
 // ---- The automatic Centre after a GoTo ----
+// :XU# fields 10-12: the Drive's last target (the last accepted GoTo or Sync from anyone: a client, the LCD, the Link).
+// False when there is none, or the reply is short or malformed. RA deg (tgtRa s / 240), DEC deg (tgtDec " / 3600).
+bool xuTarget(const char *p, size_t n, RaDec &t);
 // A GoTo's end in the :XU# poll's state: true once when Slewing (2) turns to Tracking (1). Any other state clears it (a
 // STOP that leaves it idle is no arrival; a jog or a step move is 3, so the Link's own nudges never count); a lost reply
 // (-1) keeps it. iv: Arbiter::interventions with each reply; a client's STOP (a directional :Qe#/:Qn#... too, which leaves
 // the mount tracking mid-slew) or move after Slewing was first seen cancels that GoTo's arrival.
+// tgt (xuTarget, nullptr: none or unknown), gotos (Arbiter::gotos: accepted client :MS#): a GoTo shorter than one poll
+// never shows Slewing; it counts when the target changed between two polls that both show Tracking, exactly one
+// accepted client GoTo came between them and it was the only intervention. A Sync changes the target with no GoTo (a
+// guide pulse, :XCM or :MT1 beside it is no GoTo either), a GoTo plus a STOP or a jog brings two interventions: none
+// counts. An LCD GoTo that short cannot be told from an LCD SYNC and stays unseen.
 class GotoWatch
 {
   public:
-    bool onState(int state, uint32_t iv);
+    bool onState(int state, uint32_t iv, const RaDec *tgt = nullptr, uint32_t gotos = 0);
 
   private:
     bool slewing_ = false;
     uint32_t iv_  = 0;
+    int lastState_  = -1;  // the last answered poll
+    uint32_t lastIv_ = 0;
+    uint32_t lastGotos_ = 0;
+    bool lastTgt_   = false;
+    RaDec tgt_{};
+};
+// A GoTo end the Link made itself (a Centre round): a Centre runs (centring) and the arrival's target is the aim it sent
+// last (within 20", :Gr is 1 s of RA). With no target known (an older Drive) every arrival during a Centre is taken as
+// its own, as before. Anything else is another client's or the LCD's GoTo: the running Centre is stale.
+bool centreOwnArrival(bool centring, const CentreMemo &m, const RaDec *tgt);
+// A foreign GoTo end while a Centre runs: that Centre is ended and the automatic Centre waits for the solve task. tick:
+// Go once it is free, Skip ("busy") after maxMs, else None.
+// iv: Arbiter::interventions at the arrival, handed to the automatic Centre (its move gate), so a client's move after
+// the arrival (a jog or step while the old Centre ended) is never undone by that Centre's GoTo.
+struct ArrivalWait
+{
+    enum class Step : uint8_t
+    {
+        None,
+        Go,
+        Skip,
+    };
+    bool on       = false;
+    uint32_t from = 0;
+    uint32_t iv   = 0;
+    void start(uint32_t nowMs, uint32_t ivNow)
+    {
+        on   = true;
+        from = nowMs;
+        iv   = ivNow;
+    }
+    Step tick(bool busy, uint32_t nowMs, uint32_t maxMs);
 };
 struct AutoCentreIn
 {
@@ -234,10 +307,17 @@ struct FrameStatus
     CentreStatus centre;
     uint32_t centreRun;  // the leased Centre's number (GET ?centre=), 0 none
     const char *nudgeError;  // the last nudge's refusal, nullptr
+    bool hasStar;            // the latest frame's brightest star (binned px) and its SNR (frameStarSnr)
+    float starX;
+    float starY;
+    float starSnr;
+    bool hasDist;            // the target's distance from the frame centre on the latest frame (frameAimDist), arcmin
+    double dist;
 };
 // {"loop":"...","error":"...","run":n,"frame":n,"exp":s,"gain":n,"w":639,"h":480[,"black":adu,"white":adu,
 // "hist":[64]],"preview":"ok|big","keep":{"on":bool,"state":"...","reason":"..."},"centre":{"state":"...","error":"...","source":"...",
-// "round":n,"rounds":n,"seq":n[,"run":n][,"off":arcmin,"pa":deg,"rot":deg]},"nudge":{"error":"..."}}.
+// "round":n,"rounds":n,"seq":n[,"run":n][,"off":arcmin,"pa":deg,"rot":deg]},"nudge":{"error":"..."}
+// [,"star":{"x":px,"y":px,"snr":n}][,"dist":arcmin]}.
 // False when it does not fit cap.
 bool frameStatusJson(const FrameStatus &s, char *out, size_t cap);
 }  // namespace bridge

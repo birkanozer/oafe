@@ -32,6 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   saturation summary `sat_max_pct` / `sat_frames`. `site_lon` now follows the location setting too (it was written
   whenever the Drive had a site), and so does `night_noon_utc` (12:00 UTC minus the longitude): with a site it is written
   only when the setting lets the longitude out, from that longitude (Fuzzy: whole degrees).
+- Camera page, Frame: the target's distance from centre on every frame ("0.6′ from centre"). The last Centre on target
+  (the page's or the automatic one after a GoTo) puts the target on its solved frame and each later frame's stars
+  carry it along, so a nudge, guiding or drift shows at once; hidden after another GoTo or Sync, with other optics, or
+  when a frame's stars do not match the solved one. Before, only the last solve's offset showed, stale after any move.
+- Camera page at the finder (Guide view): the frame's brightest star in a box with its signal-to-noise ratio
+  (`/api/cam/frame` `"star"`, `"dist"`).
+- Camera page: autofocus (the Adjust card, now on both pages; eyepiece, with the focuser on the Link). The view goes to
+  Live for the run. Its hint names where manual exposure is now (Camera, Live, View settings; it said Camera >
+  Advanced).
 
 ### Changed
 - FITS headers, room for the pointing and the site (one 2880-byte block): the 16-bit frames leave out `BSCALE` (the
@@ -70,6 +79,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   border (~9 % of the frame), so it reads lower than before for the same frames.
 
 ### Fixed
+- Automatic Centre after a GoTo: a GoTo from the phone or Stellarium that ends between two of the Link's once-a-second
+  `:XU#` polls was missed (the Arrived card took it as arrived after 4 s); it now counts (the Drive's last target
+  changed with one client move between two Tracking polls; a Sync never counts). An LCD GoTo that short is still
+  missed. A GoTo that ended while a Centre ran gave no automatic Centre and no event; that Centre now ends (without
+  the STOP its own move would owe: the mount already tracks at the new target) and the automatic one follows.
+- The Frame loop no longer starts while autofocus runs (409 busy): its RAW frames would end the sweep.
 - Link: the night rule's site read (`:Gg#`) no longer waits for the Link to be idle, only for a quiet arbiter and a
   Drive at rest, so its 5-minute recheck (an LCD longitude edit) and the read after a phone's `:Sg` also run while
   guiding, a session or a download runs; a Drive reset seen by its clock (date and time unset again) reads the site

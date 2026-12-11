@@ -298,6 +298,9 @@ dt > .hq, h2 > .hq, summary > .hq { margin-left:var(--s2); }
 .view .tag { position:absolute; margin:0; font-size:var(--fs-s); line-height:1.35; background:rgba(0,0,0,.72); padding:2px 8px; border-radius:4px; pointer-events:none; white-space:pre-line; }
 .view .tag:empty { display:none; }
 .view .tl { left:6px; top:6px; } .view .bl { left:6px; bottom:6px; }
+/* the finder's Guide view: the frame's brightest star boxed, its SNR beside it (cam.js) */
+.view .starbox { position:absolute; z-index:1; width:28px; height:28px; transform:translate(-50%,-50%); border:1.5px solid var(--fg); pointer-events:none; }
+.view .starbox span { position:absolute; left:100%; top:-2px; margin-left:4px; font-size:var(--fs-s); line-height:1.35; background:rgba(0,0,0,.72); padding:0 6px; border-radius:4px; white-space:nowrap; }
 .view .mid { left:50%; top:50%; transform:translate(-50%,-50%); max-width:80%; text-align:center; }
 .view .ib { position:absolute; width:var(--tap); height:var(--tap); min-height:0; padding:0; display:grid; place-content:center; background:rgba(0,0,0,.72); border-radius:50%; }
 .view .ib svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }

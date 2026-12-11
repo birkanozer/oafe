@@ -100,6 +100,7 @@
           <button type="submit" data-t="fcGo"></button>
           <button type="button" id="fcZero" data-help="help_fcZero" data-t="fcZero"></button>
         </form>
+        <div id="adAf"><div id="afBox"><!-- autofocus: here and on the Camera page (adjust.js moves it to the page shown) -->
         <h2 data-t="afTitle" data-help="help_afTitle"></h2>
         <form id="afForm" class="row" autocomplete="off">
           <button type="submit" id="afStart" data-t="afStart"></button>
@@ -109,6 +110,8 @@
         <p id="afFov" class="hint"></p>
         <p id="afState" class="hint" data-help="help_afPlot" hidden></p>
         <svg id="afPlot" viewBox="0 0 300 120" class="plot" hidden></svg>
+        <p id="afMsg" class="msg" role="status"></p>
+        </div></div>
         <details id="adAdv">
           <summary data-t="advanced"></summary>
           <label><span data-t="fcBacklash"></span><input id="fcBacklash" data-help="help_fcBacklash" type="number" inputmode="numeric" min="0" max="2000" step="1"></label>
@@ -194,6 +197,7 @@
         <img id="camImg" alt="">
         <button id="camZoomB" class="zfull" type="button"></button>
         <span class="tag tl" id="camTL"></span><span class="tag bl" id="camBL"></span>
+        <span class="starbox" id="camStar" hidden><span id="camStarSnr"></span></span>
         <p id="camNote" class="tag mid" role="status"></p>
         <button id="camCog" class="ib itr" type="button" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
         <button id="camSave" class="ib ibr" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
@@ -214,6 +218,7 @@
           <label class="inline"><input id="frKeep" type="checkbox" checked> <span data-t="frKeep"></span></label>
           <p id="frKeepMsg" class="msg" role="status"></p>
         </div>
+        <div class="card tight" id="camAf" hidden></div>
         <div class="card tight">
           <h2 data-t="sesTitle" data-help="help_sesTitle"></h2>
           <div id="sesForm">

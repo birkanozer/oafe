@@ -429,6 +429,59 @@ TEST(Solver, KnownScaleAndParityNarrowTheSearch)
     EXPECT_LE(a.tiles, b.tiles);
 }
 
+TEST(Solver, PixelOfASkyPoint)
+{
+    // The model the synthetic frames are rendered with, both parities, several rotations.
+    const RaDec c{83.8, -5.4};
+    const std::vector<CatStar> cat = sky(c, 1.2, 60, 21);
+    for (const int par : {1, -1})
+        for (const double rot : {0.0, 33.0, 181.5, 300.0})
+        {
+            const Truth t{c, 1.42, rot, par};
+            int n = 0;
+            for (const CatStar &s : cat)
+            {
+                double xi, eta;
+                if (!project(c, {s.ra, s.dec}, xi, eta))
+                    continue;
+                const std::complex<double> z =
+                    std::complex<double>(xi, eta) / std::polar(t.scale / 3600, kPi / 2 - rot * D2R + par * kPi / 2);
+                double x = 0, y = 0;
+                ASSERT_TRUE(solvePixelOf(c, rot, t.scale, par, {s.ra, s.dec}, x, y));
+                EXPECT_NEAR(x, z.real(), 1e-3);
+                EXPECT_NEAR(y, par * z.imag(), 1e-3);
+                ++n;
+            }
+            EXPECT_GT(n, 50);
+        }
+    // Through a real solve: a catalog star lands where the frame shows it.
+    const Truth t{offset(c, 0.4, 70), 1.42, 47, -1};
+    const std::vector<Px> px = render(cat, t);
+    const std::vector<SolveStar> img = detect(px, Noise{}, 9);
+    const SolveResult r = plateSolve(img.data(), static_cast<int>(img.size()), cat.data(), static_cast<int>(cat.size()), c,
+                                     params(), nullptr, nullptr);
+    ASSERT_TRUE(r.ok);
+    int checked = 0;
+    for (const CatStar &s : cat)
+    {
+        double xi, eta;
+        if (!project(t.centre, {s.ra, s.dec}, xi, eta))
+            continue;
+        const std::complex<double> z = std::complex<double>(xi, eta) / std::polar(t.scale / 3600, kPi / 2 - t.rot * D2R + t.parity * kPi / 2);
+        const double tx = z.real(), ty = t.parity * z.imag();
+        if (std::fabs(tx) > kW / 2.0 || std::fabs(ty) > kH / 2.0)
+            continue;
+        double x = 0, y = 0;
+        ASSERT_TRUE(solvePixelOf(r.centre, r.rotDeg, r.scale, r.parity, {s.ra, s.dec}, x, y));
+        EXPECT_LT(std::hypot(x - tx, y - ty), 3.0) << s.ra << " " << s.dec;
+        ++checked;
+    }
+    EXPECT_GT(checked, 20);
+    double x, y;
+    EXPECT_FALSE(solvePixelOf(c, 0, 0, 1, c, x, y));                        // no scale
+    EXPECT_FALSE(solvePixelOf(c, 0, 1.4, 1, {c.ra + 180, -c.dec}, x, y));  // the other side of the sky
+}
+
 TEST(Solver, WrapAndPole)
 {
     for (const RaDec mount : {RaDec{0.2, 30}, RaDec{359.9, -10}, RaDec{40, 87.5}, RaDec{200, -86}})

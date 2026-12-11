@@ -22,6 +22,7 @@
 #include "hw/Autofocus.hpp"
 #include "hw/Cam.hpp"
 #include "hw/Catalog.hpp"
+#include "hw/Frame.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Guide.hpp"
 #include "hw/Mem.hpp"
@@ -130,7 +131,7 @@ bool axisKnown = false;
 double siteLat = 0;
 double polarTurn = 0;  // deg RA turned in the last polar run
 RaDec lastNow{};
-CentreMemo memo;  // the Link's last Centre GoTo: the Drive's target reads its aim, not the target
+CentreMemo memo;  // the Link's last Centre GoTo: the Drive's target reads its aim, not the target (written under lock)
 
 void setState(SolveState s, const char *error = nullptr)
 {
@@ -371,7 +372,17 @@ const char *expose(double exp, int gain, Star *stars, int &ns, double &sat)
 }
 
 // One solve: hint, stars, catalog, search. On success `now` (JNow), rot and the JD of the frame; error otherwise.
-const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame)
+// A solved frame's stars with the solve's scale and parity (Centre on target hands them to hw/Frame: the target's distance
+// on every frame).
+struct SolvedFrame
+{
+    Star stars[kSolveMaxImg];
+    int n;
+    double scale;
+    int parity;
+};
+
+const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame, SolvedFrame *out = nullptr)
 {
     const uint32_t t0 = millis();
     portENTER_CRITICAL(&lock);
@@ -512,6 +523,13 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame)
     }
     now = precessFromJ2000(r.centre, jdFrame);
     rot = rotOfDate(r.centre, r.rotDeg, jdFrame);  // of date, as `now` (polar frames are of date)
+    if (out)
+    {
+        out->n = fw == kW && fh == kH ? ns : 0;  // the RAW frame's geometry, as the Frame loop's (a session's binned: none)
+        std::memcpy(out->stars, stars, sizeof(Star) * out->n);
+        out->scale  = r.scale;
+        out->parity = r.parity;
+    }
     portENTER_CRITICAL(&lock);
     st.solved  = true;
     st.now     = now;
@@ -558,7 +576,7 @@ void publishPolar(double angle)
 void setTurning(bool on)
 {
     portENTER_CRITICAL(&lock);
-    if (on)
+    if (on && !stopReq)  // stopped before the move went: nothing to halt (its command is refused anyway)
         link.turnStarted();
     else
         link.turnEnded();
@@ -1114,7 +1132,9 @@ const char *gotoAim(RaDec aim, RaDec target, uint32_t gotoIv)
         return "stopped";
     if (!(command(sr, r, sizeof(r)) && std::strcmp(r, "1") == 0 && command(sd, r, sizeof(r)) && std::strcmp(r, "1") == 0))
         return stopped() ? "stopped" : "goto";
+    portENTER_CRITICAL(&lock);  // the loop task reads it (ownArrival)
     memo = CentreMemo{true, aim, target};
+    portEXIT_CRITICAL(&lock);
     // The arbiter's target hold keeps other clients' :Sr/:Sd/:MS out between ours (client 0 holds it too) for
     // cfg::kHoldMs; past that one could land between: the target is read back first and must still be the aim.
     RaDec back{};
@@ -1154,7 +1174,17 @@ struct CentreTask : CentrePort
         k.fromFrame = session::frameLoop();
         k.freshMs  = freshMs;
         double jd  = 0;
-        if (const char *e = solveOnce(k, c, rot, jd))
+        // The page's and the automatic Centre's solves put the target on the frame for its distance on every frame
+        // (hw/Frame); Keep centred's target is its spot, not the object.
+        const bool aim = std::strcmp(j.source, "keep") != 0;
+        auto *sf = aim ? static_cast<SolvedFrame *>(heap_caps_malloc(sizeof(SolvedFrame), MALLOC_CAP_SPIRAM)) : nullptr;
+        const uint32_t epoch = frame::aimEpoch();  // a drop during the solve wins over it
+        const char *e = solveOnce(k, c, rot, jd, sf);
+        double x = 0, y = 0;
+        if (!e && sf && sf->n > 0 && solvePixelOf(c, rot, sf->scale, sf->parity, target, x, y))
+            frame::aim(sf->stars, sf->n, x, y, sf->scale, epoch);
+        heap_caps_free(sf);
+        if (e)
             return e;
         portENTER_CRITICAL(&lock);
         m             = solvedMount;
@@ -1523,13 +1553,15 @@ const char *centrePage(bool hasTarget, double ra, double dec, const char *time, 
     return nullptr;
 }
 
-const char *centreAuto(const char *source, const FrameMark &mark)
+const char *centreAuto(const char *source, const FrameMark &mark, const uint32_t *iv)
 {
     // As the page's Centre: no move during a calibration, no catalog read during an upload or a format.
     if (busy() || guide::calibrating() || catalog::uploading() || sd::formatting())
         return "busy";
     const bool keep = std::strcmp(source, "keep") == 0;
     Job j           = centreJob(source, keep ? 1 : cfg::kCentreRounds);
+    if (iv)
+        j.iv = *iv;  // the arrival's: a client move since (while an old Centre ended) refuses its moves
     j.mark          = mark;
     j.settleFirst   = !keep;  // after a GoTo: the settle time first (Keep centred's frames come from a settled mount)
     return task && queue(j) ? nullptr : "busy";
@@ -1563,9 +1595,29 @@ bool centring()
     return c;
 }
 
+bool ownArrival(const RaDec *tgt)
+{
+    portENTER_CRITICAL(&lock);
+    const bool c       = running && job.kind == Kind::Centre;
+    const CentreMemo m = memo;
+    portEXIT_CRITICAL(&lock);
+    return centreOwnArrival(c, m, tgt);
+}
+
 void centreStop()
 {
     if (centring())
+        stop();
+}
+
+void centreDrop()
+{
+    portENTER_CRITICAL(&lock);
+    const bool c = running && job.kind == Kind::Centre;
+    if (c)
+        link.turnEnded();  // the mount already tracks at another GoTo's target: no :Q# for the Centre's own move
+    portEXIT_CRITICAL(&lock);
+    if (c)
         stop();
 }
 

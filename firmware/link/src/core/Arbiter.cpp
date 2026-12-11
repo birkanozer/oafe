@@ -485,6 +485,7 @@ void Arbiter::send(ClientId c, uint32_t now)
     --q.count;
 
     robin_.write(cmd.text, cmd.len);
+    gotoCmd_      = c != 0 && cmd.len == 4 && std::memcmp(cmd.text, ":MS#", 4) == 0;
     const int dir = jogDir(cmd.text, cmd.len);
     if (dir >= 0)
         jog_[dir] = c;
@@ -549,6 +550,9 @@ void Arbiter::finish(uint32_t now)
     if (runCmd_ && !orphan_ && !drain_ && got_ == 2 && reply_[0] == '1' && reply_[1] == '#')
         run_[runCmd_ - 1] = owner_;  // a started run: refused (0#) or a v0.19 Drive (#) leaves the owner as it was
     runCmd_ = 0;
+    if (gotoCmd_ && !drain_ && got_ >= 1 && reply_[0] == '0')
+        ++gotos_;  // accepted: the mount slews (its client may have gone meanwhile)
+    gotoCmd_ = false;
     if (held_ && owner_ == holder_)
         holdMs_ += now - sentMs_;
 }
