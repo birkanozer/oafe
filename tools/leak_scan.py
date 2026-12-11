@@ -55,7 +55,11 @@ GENERIC_USERS = {"runner", "root", "user", "admin", "builder", "build", "ubuntu"
 CHANCE_HITS = {b"Z@N.Ld"}  # machine code in bridge-firmware.bin that reads as an e-mail (v0.21.1-beta.1)
 
 _P = rb"[\x21-\x7e]"  # printable, no space
-_SEG = rb"[^\x00-\x1f\x7f\\/:*?\"<>|]"  # a Windows path character
+# A Windows path character: printable ASCII but the separators and reserved marks, or one well-formed UTF-8
+# sequence (a user name like "Özer"), or high bytes next to a letter or digit (a cp1252/cp1254 name, Ö = 0xD6, as
+# GCC on Windows may store __FILE__). Random image bytes rarely do either, so "U:/" plus junk is not a path.
+_SEG = (rb"(?:[\x20-\x7e](?<![\\/:*?\"<>|])|[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}"
+        rb"|[\x80-\xff]+(?=[A-Za-z0-9])|(?<=[A-Za-z0-9])[\x80-\xff])")
 RULES = (
     ("windows path", re.compile(rb"(?<![A-Za-z0-9])[A-Za-z]:[\\/]" + _SEG + rb"{2,}[\\/]" + _SEG)),
     ("posix path", re.compile(rb"/(?:Users|home|root|Volumes|mnt|media|tmp|private/var|var/folders)/" + _P + rb"{2,}")),

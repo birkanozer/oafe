@@ -44,6 +44,11 @@ class Scan(unittest.TestCase):
     def test_absolute_paths(self):
         self.assertIn("windows path", self.rules(b"E:\\work\\proj\\x.c\x00"))
         self.assertIn("windows path", self.rules(b"e:/work/proj/x.c\x00"))
+        self.assertIn("windows path", self.rules("C:\\Users\\Ann Özer\\x.c\x00".encode()))  # UTF-8 user name
+        self.assertIn("windows path", self.rules("C:\\Users\\Özer\\x.c\x00".encode("cp1254")))  # ANSI user name
+        # Random image bytes that only look like "U:/..." (release v0.22.0-beta.3, bridge-firmware.bin 0x35862).
+        self.assertNotIn("windows path", self.rules(
+            b"U:/\xb0#\xf1\xa9\xd5\xe6\xee\xc08\xa2Nl\xe8.\xa4\xf8\xa1\xbb\xb1\xed\xcbz\xd5\\\xa3"))
         for p in (b"/Users/ann/src/x.c", b"/home/ann/x.c", b"/root/.platformio/x", b"/Volumes/Disk/x", b"/tmp/build/x",
                   b"/var/folders/ab/x"):
             self.assertIn("posix path", self.rules(p + b"\x00"), p)
