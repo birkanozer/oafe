@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -27,8 +28,10 @@
 #include "core/JsonLite.hpp"
 #include "core/Objects.hpp"
 #include "core/Stars.hpp"
+#include "core/UpdateApi.hpp"
 #include "ff.h"
 #include "hw/Catalog.hpp"
+#include "hw/Frame.hpp"
 #include "hw/RobinUpdate.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
@@ -47,7 +50,6 @@ enum class Kind : uint8_t
     Delete,   // a file, or a run folder with its files (its stack files are in it)
     Objects,  // GET /api/objects (hw/Catalog queryObjects)
     Stars,    // GET /api/stars (hw/Catalog queryStars)
-    Asset,    // a bundled page or asset (net/Http getStatic)
     Blast,    // OAFE_FILES_PROF: GET /api/prof/blast, N MB from RAM through the download loop (the network ceiling)
 };
 struct Work
@@ -60,7 +62,6 @@ struct Work
     ImagesQuery q;   // Images
     char text[objects::kQueryMax + 1];  // Objects: the query (n: the limit)
     double ra, dec, r;                  // Stars
-    const assets::Asset *asset;         // Asset (in flash, never copied)
 #ifdef OAFE_FILES_PROF
     // Bench knobs (query keys on /api/cam/file and /api/prof/blast): chunk KB (the read block, 0 = the normal buffer),
     // buffer kind ('i' internal DMA, 'p' PSRAM, 0 = the normal pick), slice KB (the send slice, 0 = cfg::kFileSendSlice),
@@ -272,6 +273,8 @@ struct DirCtx
 bool dirOpenJob(void *p)
 {
     auto *c = static_cast<DirCtx *>(p);
+    if (!sd::cardUp())
+        return false;
     for (int d = 0; d < FF_VOLUMES; ++d)
     {
         const char root[4] = {static_cast<char>('0' + d), ':', '/', '\0'};
@@ -290,6 +293,8 @@ bool dirOpenJob(void *p)
 bool dirReadJob(void *p)
 {
     auto *c = static_cast<DirCtx *>(p);
+    if (!sd::cardUp())  // the folder's volume is gone (freed): no FatFs call on it
+        return false;
     for (int i = 0; i < kDirBatch; ++i)
     {
         if (f_readdir(&c->dir, &c->fi) != FR_OK)
@@ -341,7 +346,7 @@ bool dirReadJob(void *p)
 bool dirCloseJob(void *p)
 {
     auto *c = static_cast<DirCtx *>(p);
-    if (c->open)
+    if (c->open && sd::cardUp())  // FF_DIR lives in c: nothing to free when the volume is gone
         f_closedir(&c->dir);
     c->open = false;
     return true;
@@ -679,18 +684,6 @@ void blast(const Work &w, http::SendTimeout &slow)
 }
 #endif
 
-// A bundled page or asset: the headers, then one send (Content-Length, per-stall timeout). A send that fails leaves a
-// short body on a keep-alive session: close it.
-void sendPage(const Work &w, http::SendTimeout &slow)
-{
-    http::assetHeaders(w.req, *w.asset);
-    if (httpd_resp_send(w.req, reinterpret_cast<const char *>(w.asset->data), static_cast<ssize_t>(w.asset->len)) != ESP_OK)
-    {
-        slow.restore();
-        httpd_sess_trigger_close(w.req->handle, httpd_req_to_sockfd(w.req));
-    }
-}
-
 // Per request, in PSRAM (the worker's stack is small).
 struct PageCtx
 {
@@ -902,6 +895,21 @@ void done(bool ok)
     portEXIT_CRITICAL(&lock);
 }
 
+// After a run's delete: its night's group folders and the night folder go when they are empty (rmdir refuses a folder
+// that is not), so the Images page lists no empty night. Never while a session or dark run may be making folders there.
+void pruneNight(const char *night)
+{
+    if (session::busy())
+        return;
+    char full[kPathMax + 8];
+    for (const char *g : {"RAWS", "STACKED", "DARKRUNS", ""})
+    {
+        std::snprintf(full, sizeof(full), "/sd/OAFE/NIGHTS/%s%s%s", night, g[0] ? "/" : "", g);
+        if (exists(full))
+            sd::job(rmdirJob, full);
+    }
+}
+
 void erase(const Work &w)
 {
     bool ok = true;
@@ -922,6 +930,8 @@ void erase(const Work &w)
             ok = removeFile(jpg);
             blog::printf("files: delete %s: %s\n", jpg, ok ? "done" : "FAILED");
         }
+        if (ok && nights::parseRunDir(w.path, rd))
+            pruneNight(rd.night);
     }
     else
     {
@@ -999,7 +1009,6 @@ void run(void *)
                 case Kind::Delete: erase(w); break;
                 case Kind::Objects: objectsQuery(w); break;
                 case Kind::Stars: starsQuery(w); break;
-                case Kind::Asset: sendPage(w, slow); break;
                 case Kind::Blast:
 #ifdef OAFE_FILES_PROF
                     blast(w, slow);
@@ -1017,6 +1026,132 @@ void run(void *)
             blog::printf("files: stack low %u of %u bytes\n", static_cast<unsigned>(mark), static_cast<unsigned>(kStack));
         }
     }
+}
+
+// ---- The page tasks: bundled page assets and refused uploads' lingering close, off the httpd task ----
+// Their own tasks, not the worker's: a page never waits behind a download, never holds a delete off (busy()) and never
+// goes out on the httpd task, which also reads every WebSocket STOP. Bounded three ways, since a handed-off request is
+// an async session the server's LRU purge skips (only idle sessions, the WebSockets among them, can be purged to make
+// room): at most kPageTasks jobs at once, each with its own task (a slow phone holds one of them, never all), one only
+// while the worker or a Frame preview holds async sessions too, nothing waits (the next one is refused 503 and closed,
+// so its socket frees), and each job has a total deadline (an asset's send updapi::pageSendMs, 2 KB/s plus 10 s; a
+// linger updapi::kLingerMs). net/Ws refreshes a WebSocket's LRU place on every push, so an idle
+// keep-alive socket is purged before it.
+struct PageJob
+{
+    httpd_req_t *req;            // the async copy
+    const assets::Asset *asset;  // a page asset (in flash, never copied), or nullptr: drain `left` body bytes, then close
+    size_t left;
+};
+constexpr int kPageTasks        = 2;
+constexpr uint32_t kPageStack   = 6144;   // in PSRAM, as the worker's, whose size these sends ran on (never flash or NVS)
+constexpr uint32_t kPageStallS  = 2;      // per send() call, so the deadline is looked at often
+constexpr size_t kPageSlice     = 4096;
+QueueHandle_t pageQueue         = nullptr;
+int pageBusy                    = 0;  // jobs handed off and not yet complete (lock)
+
+uint32_t msNow() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
+
+// A bundled page or asset: its own head (Content-Length, the asset's headers), then the flash body in slices until
+// done or updapi::pageSendMs. Cut or failed: the session is closed (a short body on a keep-alive session).
+void sendPage(const PageJob &p)
+{
+    const assets::Asset &a = *p.asset;
+    char head[320];
+    const int hl = std::snprintf(head, sizeof(head),
+                                 "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %u\r\nContent-Encoding: gzip\r\n"
+                                 "ETag: %s\r\nCache-Control: %s\r\n\r\n",
+                                 a.type, static_cast<unsigned>(a.len), a.etag, a.cache);
+    http::SendTimeout slow(p.req, kPageStallS);
+    const uint32_t t0 = msNow(), limit = updapi::pageSendMs(a.len);
+    bool ok           = hl > 0 && static_cast<size_t>(hl) < sizeof(head);
+    int err           = 0;  // errno of a failed send (113 ECONNABORTED: lwIP gave the connection up, e.g. its keepalive)
+    for (size_t off = 0; ok && off < static_cast<size_t>(hl);)  // the head: a few hundred bytes
+    {
+        const int n = httpd_send(p.req, head + off, static_cast<size_t>(hl) - off);
+        ok          = n > 0 || (n == HTTPD_SOCK_ERR_TIMEOUT && msNow() - t0 < limit);
+        off += n > 0 ? static_cast<size_t>(n) : 0;
+        if (!ok)
+            err = errno;
+    }
+    size_t off = 0;
+    for (size_t want; ok && (want = updapi::timedStep(a.len - off, msNow() - t0, limit, kPageSlice)) > 0;)
+    {
+        const int n = httpd_send(p.req, reinterpret_cast<const char *>(a.data) + off, want);
+        if (n > 0)
+            off += static_cast<size_t>(n);
+        else
+            ok = n == HTTPD_SOCK_ERR_TIMEOUT;  // a 2 s stall: go on until the deadline
+        if (!ok)
+            err = errno;
+    }
+    if (!ok || off < a.len)
+    {
+        blog::printf("page: cut %s at %u of %u bytes after %lu ms: %s %d\n", a.path, static_cast<unsigned>(off),
+                     static_cast<unsigned>(a.len), static_cast<unsigned long>(msNow() - t0), ok ? "deadline" : "send failed, errno",
+                     ok ? static_cast<int>(limit) : err);
+        slow.restore();
+        httpd_sess_trigger_close(p.req->handle, httpd_req_to_sockfd(p.req));
+    }
+}
+
+// The refusal went out with its FIN; reading the rest of the body before the close keeps lwIP from answering the
+// phone's remaining data with a reset, which can discard the refusal before the phone reads it.
+void drainClose(const PageJob &p)
+{
+    char buf[1024];  // on this task's stack (kPageStack)
+    const uint32_t t0 = msNow();
+    for (size_t left = p.left, want; (want = updapi::timedStep(left, msNow() - t0, updapi::kLingerMs, sizeof(buf))) > 0;)
+    {
+        const int r = httpd_req_recv(p.req, buf, want);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT)
+            continue;
+        if (r <= 0)
+            break;
+        left -= static_cast<size_t>(r);
+    }
+    httpd_sess_trigger_close(p.req->handle, httpd_req_to_sockfd(p.req));
+}
+
+void pageRun(void *)
+{
+    for (;;)
+    {
+        PageJob p;
+        xQueueReceive(pageQueue, &p, portMAX_DELAY);
+        if (p.asset)
+            sendPage(p);
+        else
+            drainClose(p);
+        httpd_req_async_handler_complete(p.req);
+        portENTER_CRITICAL(&lock);
+        --pageBusy;
+        portEXIT_CRITICAL(&lock);
+    }
+}
+
+// False: all page tasks busy, or no async request: nothing touched.
+bool handOff(httpd_req_t *req, PageJob p)
+{
+    // One only beside the worker's or a Frame preview's async sessions (frame::running: the loop may be sending one),
+    // so an idle session besides the WebSockets stays purgeable.
+    const int cap = frame::running() ? 1 : kPageTasks;
+    portENTER_CRITICAL(&lock);
+    const bool room = pageQueue && pageBusy < (inFlight > 0 ? 1 : cap);
+    if (room)
+        ++pageBusy;
+    portEXIT_CRITICAL(&lock);
+    if (!room)
+        return false;
+    if (httpd_req_async_handler_begin(req, &p.req) != ESP_OK)
+    {
+        portENTER_CRITICAL(&lock);
+        --pageBusy;
+        portEXIT_CRITICAL(&lock);
+        return false;
+    }
+    xQueueSend(pageQueue, &p, 0);  // never full: it holds kPageTasks jobs and at most that many are admitted
+    return true;
 }
 
 int pageSize(const char *query, int def, int max)
@@ -1039,9 +1174,15 @@ bool rawQuery(httpd_req_t *req, char *out, size_t cap)
 
 bool begin()
 {
-    queue = xQueueCreate(kQueue, sizeof(Work));
-    return queue && xTaskCreatePinnedToCoreWithCaps(run, "files", kStack, nullptr, tskIDLE_PRIORITY + 1, nullptr, 0,
-                                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
+    queue     = xQueueCreate(kQueue, sizeof(Work));
+    pageQueue = xQueueCreate(kPageTasks, sizeof(PageJob));
+    bool ok   = queue && pageQueue &&
+              xTaskCreatePinnedToCoreWithCaps(run, "files", kStack, nullptr, tskIDLE_PRIORITY + 1, nullptr, 0,
+                                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
+    for (int i = 0; ok && i < kPageTasks; ++i)
+        ok = xTaskCreatePinnedToCoreWithCaps(pageRun, "page", kPageStack, nullptr, tskIDLE_PRIORITY + 1,
+                                             nullptr, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
+    return ok;
 }
 
 bool busy()
@@ -1060,26 +1201,29 @@ bool deleting()
     return d;
 }
 
-bool sendAsset(httpd_req_t *req, const assets::Asset &a)
+esp_err_t sendAsset(httpd_req_t *req, const assets::Asset &a)
 {
-    Work w{};
-    w.kind  = Kind::Asset;
-    w.asset = &a;
-    if (!admit(false, 1))  // idle only: a page never waits behind a download
-        return false;
-    if (httpd_req_async_handler_begin(req, &w.req) != ESP_OK)
+    if (handOff(req, PageJob{nullptr, &a, 0}))
+        return ESP_OK;
+    // Busy: refused and closed (its socket frees). The page itself retries by itself; a script or icon is fetched again
+    // by the browser or the page's retry.
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_set_hdr(req, "Retry-After", "2");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    if (std::strncmp(a.type, "text/html", 9) == 0)
     {
-        release(false);
-        return false;
+        static const char kRetry[] = "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"2\">"
+                                     "<p style=\"font:16px system-ui,sans-serif\">OAFE Link busy, trying again...</p>";
+        httpd_resp_set_type(req, "text/html; charset=utf-8");
+        httpd_resp_send(req, kRetry, sizeof(kRetry) - 1);
     }
-    if (xQueueSend(queue, &w, 0) != pdTRUE)  // never: the queue holds every admitted request
-    {
-        release(false);
-        reply(w.req, "503 Service Unavailable", "busy");
-        httpd_req_async_handler_complete(w.req);
-    }
-    return true;
+    else
+        httpd_resp_send(req, nullptr, 0);
+    return ESP_FAIL;  // the server closes the session
 }
+
+bool lingerClose(httpd_req_t *req, size_t left) { return handOff(req, PageJob{nullptr, nullptr, left}); }
 
 #ifdef OAFE_FILES_PROF
 void profKnobs(const char *query, Work &w)

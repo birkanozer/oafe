@@ -44,7 +44,7 @@ HEADERS = json.loads((APP / "headers.json").read_text()) if (APP / "headers.json
 NOPUSH = os.environ.get("MOCK_NOPUSH") == "1"
 PUSH = {"info": "/api/info", "nets": "/api/wifi", "cam": "/api/cam", "ses": "/api/cam/session", "guide": "/api/guide",
         "solve": "/api/cam/solve", "focus": "/api/focus", "af": "/api/focus/auto", "sd": "/api/sd", "cat": "/api/catalog",
-        "mnt": "/api/mount"}
+        "mnt": "/api/mount", "jobs": "/api/jobs"}
 STATS = {"requests": {}, "open": {}, "opened": {}, "peak": {}, "lx": {}, "seq": []}
 STATS_LOCK = threading.Lock()
 
@@ -91,6 +91,7 @@ API = {
     "/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2, "ssid": "OAFE-Link", "defaultPass": False, "defaultPassIgnored": False,
                   "sta": "Phone Hotspot", "staIp": "172.20.10.4", "staRssi": -61, "join": "idle"},
     "/api/wifi": {"nets": ["Phone Hotspot", "Home WiFi"], "max": 5},
+    "/api/jobs": {"jobs": []},
     "/api/sd": {"present": True, "sizeMB": 30436, "freeMB": 28911, "busy": False, "check": {"state": "ok", "unstacked": 0}},
     "/api/catalog": {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes": 16100672, "internet": True,
                      "phase": "idle", "piece": 65536, "what": "stars",

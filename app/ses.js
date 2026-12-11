@@ -4,7 +4,7 @@
 // locks the exposure) or Advanced (any exposure, frames, gain, target). Before a preset without a dark the dark box
 // offers to make it; after Auto or Advanced the Link's darkAdvice offers it. The last choice is kept per phone.
 import { t, errText, getLang, framesText } from "./text.js";
-import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget, runAuto } from "./ui.js";
+import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget, runAuto, fetchBlob } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf, alertMsg } from "./cam.js";
 import { commonName } from "./catalog.js";
@@ -91,7 +91,19 @@ function render() {
 }
 
 // The last finished light session: what, where, its stack and files under it (every other one: Images).
-let stackKey = "";
+let stackKey = "", stackUrl = "";
+// The stack JPEG in the page limiter's long lane (its body holds a socket; 10 min: a big stack on weak WiFi takes minutes),
+// unless a newer session came meanwhile.
+function showStack(path, key) {
+  if (stackUrl) URL.revokeObjectURL(stackUrl);
+  stackUrl = "";
+  $("sesImg").removeAttribute("src");
+  if (!path) return;
+  fetchBlob("/api/cam/file?path=" + encodeURIComponent(path), 600000, undefined, true).then((u) => {
+    if (u && key !== stackKey) URL.revokeObjectURL(u);
+    else if (u) $("sesImg").src = stackUrl = u;
+  }).catch((e) => { if (e && e.name === "AbortError" && key === stackKey) stackKey = ""; }); // STOP, another page: the next render fetches it again
+}
 function renderStack() {
   const end = ses.state === "done" || ses.state === "failed", dir = ses.dir || "";
   if (!end || !dir || !(ses.done > 0) || dir.includes("/DARKRUNS/")) return; // kept as it was while the next one runs
@@ -102,8 +114,7 @@ function renderStack() {
   const name = S.goto && S.goto.id && S.goto.id === tgt ? S.goto.label : commonName(tgt, getLang()) || tgt || t("fsNoTarget");
   $("lsState").replaceChildren(el("b", null, name), " · " + t(runAuto(ses.id) ? "stLineAuto" : "stLine", ses.exp, ses.gain, framesText(ses.done)), el("br"),
     el("span", { class: "path" }, "/" + dir + "/"));
-  if (ses.stack) $("sesImg").src = "/api/cam/file?path=" + encodeURIComponent(ses.stack) + "&t=" + Date.now();
-  else $("sesImg").removeAttribute("src");
+  showStack(ses.stack, key);
   const link = (path, label) => el("a", { href: "/api/cam/file?path=" + encodeURIComponent(path), download: path.split("/").pop() }, label);
   $("sesFiles").replaceChildren(...[ses.stack && link(ses.stack, t("sesStackJpg")), ses.fits && link(ses.fits, t("sesStackFits")),
     link(dir + "/" + runFile(ses.id, "txt"), "session.txt")].filter(Boolean));

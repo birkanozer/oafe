@@ -7,7 +7,7 @@
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --r1:6px; --r2:8px; --tap:44px; --hq:24px;
   --fs-xs:.8rem; --fs-s:.875rem; --fs-m:1rem; --fs-l:1.125rem; --fs-xl:1.375rem; --fs-xxl:1.625rem;
   --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px); --sal:env(safe-area-inset-left,0px); --sar:env(safe-area-inset-right,0px);
-  --kb:0px; --stopH:56px; --navH:48px; --dock:calc(var(--stopH) + var(--navH) + 20px + var(--sab)); }
+  --kb:0px; --jobsH:0px; --stopH:56px; --navH:48px; --dock:calc(var(--stopH) + var(--navH) + 20px + var(--sab) + var(--jobsH)); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { background:var(--bg); scrollbar-color:var(--bd) var(--bg); -webkit-text-size-adjust:100%; text-size-adjust:100%; overscroll-behavior-y:none; }
 body { margin:0; background:var(--bg); color:var(--fg); font:var(--fs-m)/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; }
@@ -199,6 +199,18 @@ details.night { border-top:1px solid var(--line); } details.night > summary { fo
 .dock { position:fixed; left:0; right:0; bottom:var(--kb); z-index:30; display:flex; flex-direction:column; gap:var(--s1); align-items:center;
   padding:var(--s2) calc(var(--s3) + var(--sar)) calc(var(--s1) + var(--sab)) calc(var(--s3) + var(--sal)); background:var(--bg); border-top:1px solid var(--line); will-change:transform; }
 .dock > * { width:100%; max-width:34rem; }
+/* The activity banner (jobs.js): chips for what runs, the tapped one opens its line with Stop. */
+#jobs { display:flex; flex-direction:column; gap:var(--s1); }
+#jobs[hidden] { display:none; }
+#jobs[inert] { opacity:.4; }
+#jobs .chips { display:flex; flex-wrap:wrap; gap:var(--s1); }
+#jobs .chip { flex:0 1 auto; min-height:var(--tap); padding:var(--s1) var(--s3); border-radius:999px; font-size:var(--fs-s);
+  background:linear-gradient(90deg, var(--line) var(--p, 0%), var(--btn) var(--p, 0%)); }
+#jobs .chip.on { border-color:var(--fg); }
+#jobs .jobPanel { display:flex; align-items:center; justify-content:space-between; gap:var(--s2); font-size:var(--fs-s); }
+#jobs .jobStop { min-height:var(--tap); padding:var(--s1) var(--s4); }
+#jobs .msg { margin:0; }
+#jobs .msg:empty { display:none; }
 /* The bar: the mount's state and its action on one line (two when a language needs it); red for a stop, neutral for a start. */
 #stop { display:block; min-height:var(--stopH); padding:var(--s1) var(--s2); font-size:var(--fs-l); font-weight:800; line-height:1.2; background:var(--stop); color:var(--stopfg); border-color:var(--fg); }
 #stop.go { background:var(--btn); color:var(--fg); border-color:var(--bd); }
@@ -212,13 +224,14 @@ details.night { border-top:1px solid var(--line); } details.night > summary { fo
 [data-page=adjust] .tabbar a[href="#adjust"], [data-page=camera] .tabbar a[href="#camera"], [data-page=images] .tabbar a[href="#images"], [data-page=settings] .tabbar a[href="#settings"] {
   color:var(--fg); background:var(--btn); border-top-color:var(--fg); }
 .kb .tabbar { display:none; }
-.kb { --dock:calc(var(--stopH) + 14px); }
+.kb { --dock:calc(var(--stopH) + 14px + var(--jobsH)); }
 /* Landscape phone: STOP and the tabs share one row, the header scrolls away; on Point the confirm card moves beside the
    catalog instead of over it. */
 @media (orientation:landscape) and (max-height:500px) {
-  :root { --stopH:48px; --navH:48px; --dock:calc(var(--stopH) + 14px + var(--sab)); }
+  :root { --stopH:48px; --navH:48px; --dock:calc(var(--stopH) + 14px + var(--sab) + var(--jobsH)); }
   header { position:static; }
-  .dock { flex-direction:row; justify-content:center; }
+  .dock { flex-direction:row; flex-wrap:wrap; justify-content:center; }
+  #jobs { flex:0 0 100%; }
   .dock > * { max-width:none; }
   .tabbar { flex:1 1 auto; max-width:40rem; order:1; }
   #stop { flex:0 0 34%; max-width:16rem; order:2; font-size:var(--fs-s); }

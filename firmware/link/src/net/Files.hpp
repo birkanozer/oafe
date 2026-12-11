@@ -14,8 +14,8 @@
 // - GET /api/files?dir=<core/Files dirOk>[&after=<name>][&n=1..50] -> core/Files listJson: one page, names largest
 //   first; the next page starts after the last name. Same refusals.
 // - GET /api/images (the Images page's paged listing; the shapes at getImages in Files.cpp, core/Files imagesQuery).
-// - The bundled page and assets (net/Http getStatic) are a job of the same worker when it is idle (sendAsset), with the
-//   same 10 s per-stall send timeout.
+// - The bundled page and assets (net/Http getStatic) go out from two page tasks of their own (sendAsset), each within
+//   2 KB/s plus 10 s (one only beside a download or a Frame preview): never on the httpd task, never behind a download, not counted in busy(); a third at once gets 503.
 // - GET /api/files (no dir) -> {"busy":bool,"deleting":bool,"last":"ok"|"failed"|""}: the worker's state, from the
 //   httpd task without touching the card; "last" is the result of the last delete ("" while one runs).
 // - POST /api/files {"delete":"<file, or a run folder>"} or {"session":"<run folder>"} (its frames, stack files and
@@ -41,10 +41,14 @@ namespace bridge::files
 bool begin();  // setup() (through session::begin): starts the worker task
 bool busy();   // any task: a download, listing or delete runs or waits (a format and a Link reboot wait for it)
 bool deleting();  // any task: a delete is admitted or running (sessions and re-stacks are refused meanwhile)
-// httpd task (net/Http getStatic): the 200 reply of a bundled page or asset (headers, then one send of the flash body, so
-// Content-Length stays) done by the worker, off the httpd task. True: handed over (return ESP_OK, `req` is the worker's
-// now). False: the worker is not idle or no async request: nothing was touched, the caller sends it itself.
-bool sendAsset(httpd_req_t *req, const assets::Asset &a);
+// httpd task (net/Http getStatic): the 200 reply of a bundled page or asset (its head with Content-Length, then the
+// flash body, within 2 KB/s plus 10 s) done by one of the page tasks. Returns the handler's result: handed over, or,
+// with the page tasks busy (one only beside a download or a Frame preview), a 503 (Retry-After; index.html a page that reloads itself) and the session closed.
+esp_err_t sendAsset(httpd_req_t *req, const assets::Asset &a);
+// httpd task (net/Update refusals): the reply and its FIN are out; a page task reads up to `left` more body bytes
+// (at most updapi::kLingerMs), then closes the session. True: handed over (the handler returns ESP_OK); false (both
+// page tasks busy): nothing touched.
+bool lingerClose(httpd_req_t *req, size_t left);
 esp_err_t getFile(httpd_req_t *req);
 esp_err_t getList(httpd_req_t *req);
 esp_err_t getImages(httpd_req_t *req);

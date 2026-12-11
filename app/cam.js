@@ -6,7 +6,7 @@
 // second port (one viewer). The loop and the stream are stopped whenever this page is left or hidden. The imaging
 // session and the last stack are ses.js, guiding guide.js, the optics dropdown optics.js.
 import { t, errText } from "./text.js";
-import { $, S, on, emit, getJson, postJson, fetchApi, sleep, gainOpt } from "./ui.js";
+import { $, S, on, emit, getJson, postJson, fetchBlob, sleep, gainOpt } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { getOptics } from "./optics.js";
 import { reasonText } from "./guide.js";
@@ -106,9 +106,9 @@ async function frameImg() {
   fetching = true;
   shown = f.frame;
   try {
-    const r = await fetchApi("/api/cam/frame?img=1", { cache: "no-store" });
-    if (r.status === 200 && mode === "frame") {
-      const u = URL.createObjectURL(await r.blob());
+    const u = await fetchBlob("/api/cam/frame?img=1");
+    if (u && mode !== "frame") URL.revokeObjectURL(u);
+    else if (u) {
       img.src = u;
       if (blobUrl) URL.revokeObjectURL(blobUrl);
       blobUrl = u;
@@ -131,8 +131,8 @@ export async function oneFrame() {
       const s = await getJson("/api/cam/frame?run=" + (r.j.run || 0));
       if (s && (s.loop === "off" || s.loop === "failed")) return { error: s.error || "stopped" };
       if (!s || !(s.frame > 0)) continue;
-      const b = await fetchApi("/api/cam/frame?img=1", { cache: "no-store" }).catch(() => null);
-      if (b && b.status === 200) return { url: URL.createObjectURL(await b.blob()), exp: +s.exp, gain: s.gain };
+      const u = await fetchBlob("/api/cam/frame?img=1").catch(() => null);
+      if (u) return { url: u, exp: +s.exp, gain: s.gain };
     }
     return { error: "timeout" };
   } finally {

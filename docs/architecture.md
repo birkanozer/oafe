@@ -302,6 +302,15 @@ share (below):
   no push. A page that gets no push, or none for a topic for 25 s, polls the GET routes as before; after its own POST to
   a route it ignores that topic's pushes until 1.5 s after the answer. Update progress (`/api/update`,
   `/api/robin/...`) stays on HTTP polls.
+- **Activity banner (`GET /api/jobs`, push topic `jobs`, `POST /api/jobs/cancel`).** One strip above STOP lists what the
+  Link runs: `{"jobs":[{"kind":"light|dark|restack|link|drive|all|catalog","state":...,"cancel":bool,...}]}`
+  (`core/Jobs`, built from the status accessors of `hw/Session`, `net/Update`, `hw/RobinUpdate`, `hw/Catalog`; `jobs` is
+  on every page). `cancel` says whether the job is still before its safe point; `POST /api/jobs/cancel {"kind":...}`
+  (restack, link, drive, all, catalog) stops it, or answers `409 notnow` (past that point) / `409 nojob`. The rules
+  (`cancelVerdict`): a Link update only before its first OTA write, a Drive update until the Drive enters its loader
+  (the cancel and that hand-over meet under one lock), Update all in its Drive download step, a catalog build while it
+  downloads or waits (its finished tile files go, the page's confirm says so). A session or dark run stops through its
+  own `POST /api/cam/session {"stop":true}`. The page confirms every stop (Stop / Keep going).
 - **First run and default WiFi (D7).** With no hotspot stored, the own access point comes up at once
   as **`OAFE-Link`**, password **`oafe12345`**. Join it, open `http://192.168.4.1` (or
   `http://oafe.local`) and change the password on the Network page (the app shows a banner while the
@@ -670,7 +679,8 @@ share (below):
     "time"}`. Nights newest first with NODATE on top; masters shortest exposure, then lowest gain. One pass per folder
     keeps the first `offset+limit` in order (`core/Files` `Window`); `offset+limit` <= 400.
   - `POST /api/files {"delete":"<path>"}` (a file, or a run folder: that whole run with its stacks) or `{"session":"<run
-    folder>"}` (the same; a dark run's master in `OAFE/DARKS` stays; a master's own delete takes its `.txt`) answers 202
+    folder>"}` (the same; a dark run's master in `OAFE/DARKS` stays; a master's own delete takes its `.txt`; a night
+    folder the run leaves empty goes too, with its empty group folders, unless a session runs) answers 202
     and deletes in
     the worker, a file per SD job (FAT rescans the folder for every unlink, so a 999-frame folder takes tens of
     seconds); the routes answer 503 busy until it is done, and `GET /api/files` with no `dir` answers (from the httpd

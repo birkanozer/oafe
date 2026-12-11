@@ -14,6 +14,7 @@ namespace
 {
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 console::LogRing ring;  // ~6 KB
+volatile bool muted = false;
 }  // namespace
 
 void printf(const char *fmt, ...)
@@ -26,11 +27,14 @@ void printf(const char *fmt, ...)
     if (n <= 0)
         return;
     const size_t len = static_cast<size_t>(n) < sizeof b ? static_cast<size_t>(n) : sizeof b - 1;
-    Serial.write(reinterpret_cast<const uint8_t *>(b), len);
+    if (!muted)
+        Serial.write(reinterpret_cast<const uint8_t *>(b), len);
     portENTER_CRITICAL(&lock);
     ring.add(b, len);
     portEXIT_CRITICAL(&lock);
 }
+
+void mute(bool on) { muted = on; }
 
 size_t count()
 {

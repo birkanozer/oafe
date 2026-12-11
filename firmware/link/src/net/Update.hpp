@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Jobs.hpp"
 #include "core/UpdateApi.hpp"
 
 // Bridge updates (docs/architecture.md section 6 "Phone updates"). Runs in the httpd task; GitHub jobs in their own.
@@ -63,6 +64,11 @@ const char *stage(const char *tag, bool down);
 uint8_t stagePercent();
 const char *select();
 void release();
+// The activity banner (core/Jobs): jobsFill() sets Inputs' link fields (any task); cancel() stops a GitHub install that has
+// not written to the image slot yet (Ok: the task ends it with phase idle, no error), else NotNow (written, verifying)
+// or NoJob; the check and the first write are atomic. Update all's staged Link download is not cancellable here.
+void jobsFill(jobs::Inputs &in);
+jobs::Verdict cancel();
 // The newest release of the channel the background check found ("v0.19.0"; "" = not known yet).
 void latest(char *tag, size_t cap);
 

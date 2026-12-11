@@ -21,11 +21,13 @@
 
 #include "BridgeConfig.hpp"
 #include "core/ImageSig.hpp"
+#include "core/Jobs.hpp"
 #include "core/UpdateApi.hpp"
 #include "core/Version.hpp"
 #include "hw/Catalog.hpp"
 #include "hw/Mem.hpp"
 #include "hw/Session.hpp"
+#include "net/Files.hpp"
 #include "net/Http.hpp"
 #include "net/Log.hpp"
 #include "net/NetView.hpp"
@@ -78,6 +80,28 @@ void setProgress(uint32_t got, uint32_t total)
     st.got   = got;
     st.total = total;
     portEXIT_CRITICAL(&lock);
+}
+
+// The activity banner's cancel (GET /api/jobs, POST /api/jobs/cancel): allowed only before the first OTA write
+// (core/Jobs cancelVerdict). The request and the first write meet under `lock`: commitWrite() either sees the request
+// or sets got to 1, which the verdict reads as "written".
+std::atomic<bool> cancelReq{false};
+
+void fillLink(jobs::Inputs &in)  // under `lock`
+{
+    in.link      = st.phase;
+    in.linkGot   = st.got;
+    in.linkTotal = st.total;
+}
+
+bool commitWrite()
+{
+    portENTER_CRITICAL(&lock);
+    const bool ok = !cancelReq;
+    if (ok)
+        st.got = 1;
+    portEXIT_CRITICAL(&lock);
+    return ok;
 }
 
 // The update channel (NVS "oae"/"updch": 0 Stable, 1 Beta), read at begin(), written by setChannel().
@@ -231,17 +255,22 @@ bool recvAll(httpd_req_t *req, uint8_t *dst, size_t n)
 
 // Refusal: the reply goes out first, then a FIN (shutdown) so it is complete even if the close below turns into a
 // reset, then up to kDrainMax of the body is read and dropped (bounded in time by recvSome) so the phone, still
-// sending, reads the reply before the socket closes. ESP_FAIL: the server closes instead of purging the rest itself.
-// `buffer`: the drain may use buf (the caller holds `busy`), else a small stack buffer.
+// sending, reads the reply before the socket closes. A body bigger than that (a whole image refused before it was read:
+// mount busy, older) is handed to one of net/Files' page tasks, which reads the rest for at most updapi::kLingerMs off this
+// task before it closes: closing on unread data sends a reset, which can discard the reply before the phone reads it.
+// ESP_FAIL: the server closes instead of purging the rest itself. `buffer`: the drain may use buf (the caller holds
+// `busy`), else a small stack buffer.
 esp_err_t refuse(httpd_req_t *req, size_t consumed, const char *status, const char *body, bool buffer = false)
 {
     httpd_resp_set_hdr(req, "Connection", "close");
     reply(req, status, body);
     shutdown(httpd_req_to_sockfd(req), SHUT_WR);
+    size_t left = req->content_len > consumed ? req->content_len - consumed : 0;
+    if (left > kDrainMax && files::lingerClose(req, left))
+        return ESP_OK;  // a page task's now (both busy: the short drain below)
     uint8_t small[256];
     uint8_t *dst      = buffer ? buf : small;
     const size_t step = buffer ? kChunk : sizeof(small);
-    size_t left       = req->content_len > consumed ? req->content_len - consumed : 0;
     for (size_t budget = kDrainMax, want; (want = updapi::drainStep(left, budget, step)) > 0;)
     {
         const int r = recvSome(req, dst, want);
@@ -622,6 +651,8 @@ const char *fetchImage(const char *tag, const uint8_t sig[imagesig::kSigLen], co
         return "size";
     const size_t total = static_cast<size_t>(len);
     setProgress(0, static_cast<uint32_t>(total));
+    if (select && !commitWrite())  // a cancel asked before the first write (Update all's staging is never cancelled here)
+        return "cancelled";
     Writer w;
     if (!w.begin(total))
     {
@@ -668,6 +699,7 @@ void ghTask(void *)
     char tag[updapi::kTagCap];
     const char *err   = nullptr;
     const bool silent = job == Job::AutoCheck;  // the page's phase and error stay as they were
+    cancelReq         = false;
     if (!silent)
         setPhase(job == Job::Install ? updapi::Phase::Downloading : updapi::Phase::Checking);
     if (job == Job::Install && jobTag[0])
@@ -676,6 +708,8 @@ void ghTask(void *)
         setLatest(tag);
     uint8_t sig[imagesig::kSigLen];
     char version[updapi::kVersionMax + 1];
+    if (!err && job == Job::Install && cancelReq)
+        err = "cancelled";
     if (!err && job == Job::Install && (err = fetchSig(tag, sig, version, sizeof(version))) == nullptr &&
         (err = fetchImage(tag, sig, version)) == nullptr)
     {
@@ -683,7 +717,12 @@ void ghTask(void *)
         scheduleReboot();
     }
     if (!silent)
-        setPhase(err ? updapi::Phase::Failed : job == Job::Check ? updapi::Phase::Idle : updapi::Phase::Done, err);
+    {
+        const bool stopped = err && std::strcmp(err, "cancelled") == 0;  // the user's stop: back to idle, no error
+        setPhase(stopped ? updapi::Phase::Idle
+                         : err ? updapi::Phase::Failed : job == Job::Check ? updapi::Phase::Idle : updapi::Phase::Done,
+                 stopped ? nullptr : err);
+    }
     if (err)
         blog::printf("update: %s %s failed: %s\n", job == Job::Install ? "install" : "check", jobTag[0] ? jobTag : "latest", err);
     else if (silent)
@@ -811,7 +850,8 @@ const char *stage(const char *tag, bool down)
 {
     uint8_t sig[imagesig::kSigLen];
     char version[updapi::kVersionMax + 1];
-    jobDown = down;  // fetchSig's rollback rule
+    jobDown   = down;  // fetchSig's rollback rule
+    cancelReq = false;
     setProgress(0, 0);
     const char *err = fetchSig(tag, sig, version, sizeof(version));
     if (!err)
@@ -937,6 +977,25 @@ void tick(uint32_t now, bool online)
         autoState = 0;
         autoTimer.ran(updapi::OnlineTimer::Result::Soft, now);
     }
+}
+
+void jobsFill(jobs::Inputs &in)
+{
+    portENTER_CRITICAL(&lock);
+    fillLink(in);
+    portEXIT_CRITICAL(&lock);
+}
+
+jobs::Verdict cancel()
+{
+    portENTER_CRITICAL(&lock);
+    jobs::Inputs in;
+    fillLink(in);
+    const jobs::Verdict v = jobs::cancelVerdict(in, jobs::Kind::Link);
+    if (v == jobs::Verdict::Ok)
+        cancelReq = true;
+    portEXIT_CRITICAL(&lock);
+    return v;
 }
 
 esp_err_t get(httpd_req_t *req)

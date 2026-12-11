@@ -88,6 +88,11 @@ POINT_M42 = [typ("#ptSearch", "M42"), until("document.querySelector('#ptList li'
 FRAMES = until("document.querySelector('#imNights details[open] li.frow')")
 FIRST_RUN = "document.querySelector('#imNights details[open] li.frow')"
 
+# The activity banner: a session and a Link update that can still be stopped, and a catalog build.
+BANNER = {"jobs": [{"kind": "light", "state": "exposing", "done": 7, "count": 12, "cancel": True},
+                   {"kind": "link", "state": "downloading", "percent": 0, "cancel": True},
+                   {"kind": "catalog", "state": "build", "percent": 38, "cancel": True}]}
+
 JOBS = [
     # 01 Status
     {"name": "01-status-00", "page": "status"},
@@ -171,6 +176,10 @@ JOBS = [
      "mock": {"/api/update": {"current": "0.17.0", "latest": "v0.18.0", "internet": True, "newer": True, "quiet": True, "phase": "idle",
                               "channel": "stable", "official": True, "ahead": False}}},
     # 90 shots that belong to no page
+    {"name": "90-common-03-activity-banner", "page": "camera", "js": [click("#jobs .chip:last-child")],
+     "mock": {"/api/jobs": BANNER}},
+    {"name": "90-common-04-activity-stop", "page": "camera", "js": [click("#jobs .chip:last-child"), click("#jobs .jobStop")],
+     "mock": {"/api/jobs": BANNER}},
     {"name": "90-common-01-help", "page": "status", "js": [help_btn("help_stState")]},
     {"name": "90-common-02-banner-password", "page": "status", "mock": {"/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2,
      "ssid": "OAFE-Link", "defaultPass": True, "defaultPassIgnored": False, "sta": "", "staIp": "0.0.0.0", "join": "idle"}},

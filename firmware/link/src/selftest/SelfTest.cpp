@@ -432,7 +432,8 @@ void testRoutes()
     rec("post.origin.robinfw", ok && r.status == 403, "status %d %.40s", r.status, body(r));
     ok = request("POST", "/api/robin/update?sig=0.16.0:00", r, "x", "http://evil.example");
     rec("post.origin.robinfw.upload", ok && r.status == 403, "status %d", r.status);
-    ok = request("POST", "/api/sd/format", r, "{\"confirm\":\"format\"}", "http://192.168.4.1:8080");
+    // A body that cannot format: a broken origin check answers 400 here, never a format.
+    ok = request("POST", "/api/sd/format", r, "{\"confirm\":\"nope\"}", "http://192.168.4.1:8080");
     rec("post.origin.port", ok && r.status == 403, "status %d", r.status);
     ok = request("POST", "/api/focus", r, "{\"stop\":true}", "https://192.168.4.1");
     rec("post.origin.https", ok && r.status == 403, "status %d", r.status);
@@ -862,6 +863,122 @@ void testFormat()
     const Sd s2 = sdNow();
     rec("sd.format.probe", s2.present && !s2.error[0] && s2.freeMB == s.freeMB, "present %d free %ld error '%s'",
         s2.present, s2.freeMB, s2.error);
+}
+
+// ---- The card tests (format, /api/files): only on the bench's explicit "card" line, and only on a card marked scratch
+// by a SCRATCH.TXT in its root (they format it). A line sent any time before the prompt counts too.
+constexpr char kScratch[] = "/sd/SCRATCH.TXT";
+bool cardGo(uint32_t waitMs)
+{
+    Serial.println("ST CARD READY: send 'card' to format the card and test /api/files (the card needs SCRATCH.TXT in its root)");
+    char line[8];
+    size_t n          = 0;
+    const uint32_t t0 = millis();
+    while (millis() - t0 < waitMs)
+    {
+        while (Serial.available())
+        {
+            const int c = Serial.read();
+            if (c == '\n' || c == '\r')
+            {
+                line[n] = 0;
+                if (!std::strcmp(line, "card"))
+                {
+                    struct stat st;
+                    const bool scratch = stat(kScratch, &st) == 0;
+                    rec("sd.scratch", scratch, scratch ? "SCRATCH.TXT found" : "refused: no SCRATCH.TXT in the card root");
+                    return scratch;
+                }
+                n = 0;
+            }
+            else if (n < sizeof(line) - 1)
+                line[n++] = static_cast<char>(c);
+        }
+        sleepMs(100);
+    }
+    note("card tests skipped: no 'card' line");
+    return false;
+}
+
+// Waits until the worker is idle (a delete is admitted only then; a request's socket frees just before its slot does);
+// `last` gets the last delete's result ("ok" | "failed", "" while none or on a timeout).
+void filesIdle(char *last, size_t cap)
+{
+    last[0] = 0;
+    for (int i = 0; i < 100; ++i)
+    {
+        Resp r;
+        if (get("/api/files", r) && r.status == 200 && !jBool(body(r), "busy", true) && jStr(body(r), "last", last, cap))
+            return;
+        sleepMs(100);
+    }
+}
+
+// /api/files and /api/cam/file on the freshly formatted card: two files written into OAFE/BACKUP directly, then listed
+// (one page and two), downloaded, refused on bad paths and a foreign origin, deleted through the API.
+void testFiles()
+{
+    constexpr size_t kLen = 8192;
+    mkdir("/sd/OAFE", 0777);
+    mkdir("/sd/OAFE/BACKUP", 0777);
+    bool wrote = true;
+    for (int i = 0; i < 2; ++i)
+    {
+        char p[48];
+        std::snprintf(p, sizeof(p), "/sd/OAFE/BACKUP/st_%c.bin", 'a' + i);
+        FILE *f = std::fopen(p, "wb");
+        for (size_t k = 0; f && k < kLen; ++k)
+            std::fputc(static_cast<int>((k * 13 + i) & 0xFF), f);
+        wrote = f && std::fclose(f) == 0 && wrote;
+    }
+    rec("files.setup", wrote, "two 8 KB files in OAFE/BACKUP");
+    if (!wrote)
+        return;
+    Resp r;
+    bool ok = get("/api/files?dir=OAFE/BACKUP", r) && r.status == 200;
+    rec("files.list", ok && std::strstr(body(r), "\"st_a.bin\"") && std::strstr(body(r), "\"st_b.bin\""), "status %d %.80s",
+        r.status, body(r));
+    ok             = get("/api/files?dir=OAFE/BACKUP&n=1", r) && r.status == 200;
+    const bool p1  = ok && std::strstr(body(r), "st_b.bin") && !std::strstr(body(r), "st_a.bin");
+    ok             = get("/api/files?dir=OAFE/BACKUP&n=1&after=st_b.bin", r) && r.status == 200;
+    const bool p2  = ok && std::strstr(body(r), "st_a.bin") && !std::strstr(body(r), "st_b.bin");
+    rec("files.pages", p1 && p2, "page 1 %d, page 2 %d (largest name first)", p1, p2);
+
+    ok             = get("/api/cam/file?path=OAFE/BACKUP/st_a.bin", r) && r.status == 200 && r.complete;
+    bool same      = ok && r.bodyLen == kLen;
+    for (size_t k = 0; same && k < kLen; ++k)
+        same = r.body[k] == static_cast<uint8_t>((k * 13) & 0xFF);
+    rec("files.download", same, "status %d, %u bytes, same %d", r.status, static_cast<unsigned>(r.bodyLen), same);
+
+    get("/api/files?dir=OAFE/../OAFE", r);
+    const int s1 = r.status;
+    get("/api/cam/file?path=OAFE/BACKUP/../st_a.bin", r);
+    const int s2 = r.status;
+    post("/api/files", "{\"delete\":\"OAFE/BACKUP\"}", r);  // a top folder, never
+    const int s3 = r.status;
+    request("POST", "/api/files", r, "{\"delete\":\"OAFE/BACKUP/st_a.bin\"}", "http://evil.example");
+    const int s4 = r.status;
+    get("/api/cam/file?path=OAFE/BACKUP/st_c.bin", r);
+    const int s5 = r.status;
+    rec("files.refusals", s1 == 400 && s2 == 400 && s3 == 400 && s4 == 403 && s5 == 404,
+        "dir .. %d, path .. %d, top folder %d, origin %d, missing %d", s1, s2, s3, s4, s5);
+
+    char last[12];
+    struct stat st;
+    for (int i = 0; i < 2; ++i)
+    {
+        char name[48], b[96], full[64];
+        std::snprintf(name, sizeof(name), "OAFE/BACKUP/st_%c.bin", 'a' + i);
+        std::snprintf(b, sizeof(b), "{\"delete\":\"%s\"}", name);
+        std::snprintf(full, sizeof(full), "/sd/%s", name);
+        filesIdle(last, sizeof(last));
+        ok = post("/api/files", b, r) && r.status == 202;
+        filesIdle(last, sizeof(last));
+        rec(i ? "files.delete2" : "files.delete", ok && !std::strcmp(last, "ok") && stat(full, &st) != 0,
+            "status %d, last '%s', gone %d", r.status, last, stat(full, &st) != 0);
+    }
+    ok = get("/api/files?dir=OAFE/BACKUP", r) && r.status == 200;
+    rec("files.empty", ok && !std::strstr(body(r), "st_"), "%.80s", body(r));
 }
 
 void testFocusApi(long p0)
@@ -1382,12 +1499,17 @@ void run(void *)
         testSdIo();
     testCam();
     testTls();  // the camera is initialised now
-    if (s.present)
+    if (s.present && cardGo(30000))
     {
         testFormat();
+        if (FILE *f = std::fopen(kScratch, "w"))  // the format erased the mark: it stays a scratch card
+            std::fclose(f);
         s = sdNow();
         if (s.present && !s.error[0])
+        {
             testSdIo();
+            testFiles();
+        }
     }
 
     // Focus: work around mid-range, leave the counter where it was.

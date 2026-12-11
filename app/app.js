@@ -16,6 +16,7 @@ import "./guide.js";
 import "./solve.js";
 import { confirmSite } from "./setup.js";
 import "./net.js";
+import "./jobs.js";
 import "./fresh.js";
 
 const PAGES = ["status", "point", "adjust", "camera", "images", "settings"]; // Align is Adjust's third tab

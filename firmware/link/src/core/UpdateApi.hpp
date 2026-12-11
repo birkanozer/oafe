@@ -105,6 +105,14 @@ size_t statusJson(const Status &s, const char *current, char *out, size_t cap);
 
 // A refusal reads and drops at most `budget` more body bytes: the next read size, 0 when done.
 size_t drainStep(size_t left, size_t budget, size_t chunk);
+// A transfer with a total deadline (net/Files' page tasks: a page asset's send, a refused upload's linger): the next
+// read or send size, up to `chunk`, after `elapsedMs` of `limitMs`; 0 when nothing is left or the time is up. A refusal
+// whose body is bigger than that drain lingers there (no httpd time), reading the rest so the close sends no reset,
+// for at most kLingerMs.
+constexpr uint32_t kLingerMs = 10000;
+size_t timedStep(size_t left, uint32_t elapsedMs, uint32_t limitMs, size_t chunk);
+// A page asset's whole-send deadline: 2 KB/s (a weak-WiFi phone) plus 10 s.
+uint32_t pageSendMs(size_t bytes);
 
 // When a background job that needs the internet is due (net/Update's release check, hw/Catalog's fetch of a missing
 // catalog): on each new station connection (up after down), then periodMs after a success (0 = not again on this

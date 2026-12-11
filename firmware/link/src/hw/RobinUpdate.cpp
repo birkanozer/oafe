@@ -22,6 +22,7 @@
 #include "OafeSig.hpp"
 #include "core/ImageSig.hpp"
 #include "core/JsonLite.hpp"
+#include "core/Jobs.hpp"
 #include "core/RobinFw.hpp"
 #include "core/UpdateApi.hpp"
 #include "core/Version.hpp"
@@ -96,6 +97,10 @@ enum class Job : uint8_t { Check, Github, Card, Save, Scan, Restore, All };
 char restoreName[72];  // Restore: the backup file's name (validBackupName)
 std::atomic<bool> running{false};
 std::atomic<bool> inst{false};
+// The activity banner's cancel (core/Jobs cancelVerdict): set by cancel() under `lock` while the verdict says Ok, read at
+// the task's check points (the download's pieces, each All step, the hand-over to the loader). The last point,
+// enter(), is under the same lock as the verdict: a request made before "entering" is always seen.
+std::atomic<bool> cancelReq{false};
 Job job;
 bool jobDown = false;
 uint8_t *upBuf = nullptr;  // an upload, kept until the Save job has it on the card
@@ -364,6 +369,8 @@ struct BufSink : update::Sink
     }
     const char *data(const uint8_t *p, size_t n) override
     {
+        if (cancelReq)
+            return "cancelled";
         if (len + n > cap)
             return "size";
         std::memcpy(buf + len, p, n);
@@ -481,6 +488,8 @@ const char *install(Image &img, bool down)
 {
     if (const char *why = refusal(img, down))
         return why;
+    if (cancelReq)
+        return "cancelled";
     inst = true;
     FwInfo before{};
     std::string xnv, gvp;
@@ -534,7 +543,13 @@ const char *install(Image &img, bool down)
         Locked l;
         st.backup = path.substr(3);  // without "/sd"
     }
-    phase("entering");
+    {
+        Locked l;
+        if (cancelReq)
+            return "cancelled";  // the last point: from here on the Drive is in its loader
+        st.phase = "entering";
+        st.error = nullptr;
+    }
     if (known)
     {
         std::string r;
@@ -637,11 +652,15 @@ const char *restoreJob()
     return nullptr;
 }
 
-void allAt(AllStep s)
+// Moves Update all to its next step; false when a cancel was asked (Ok only until the Link step starts, core/Jobs).
+bool allAt(AllStep s)
 {
     Locked l;
+    if (cancelReq)
+        return false;
     st.allStep = s;
     st.percent = 0;
+    return true;
 }
 
 // Update all: both parts from the channel's latest release, the Drive first (core/RobinFw allPlan). Both images are
@@ -683,11 +702,15 @@ const char *allJob(Image &img)
         if (!err)
             st.allPhase = "running";
     }
+    if (!err && cancelReq)
+        err = "cancelled";
     if (!err && p.drive)
     {
-        allAt(AllStep::Drive);
-        phase("downloading");
-        if ((err = fetchSig(tag, d.board, img)) == nullptr)
+        if (!allAt(AllStep::Drive))
+            err = "cancelled";
+        else
+            phase("downloading");
+        if (!err && (err = fetchSig(tag, d.board, img)) == nullptr)
         {
             Locked l;
             st.available = img.version;
@@ -701,18 +724,21 @@ const char *allJob(Image &img)
     }
     if (!err && p.link)
     {
-        allAt(AllStep::Link);
-        err = update::stage(tag, jobDown);
+        if (!allAt(AllStep::Link))
+            err = "cancelled";
+        else
+            err = update::stage(tag, jobDown);
     }
     outbound::give();  // both downloads done (or failed): the install needs no internet
     if (!err && p.drive)
     {
-        allAt(AllStep::Install);
+        if (!allAt(AllStep::Install))
+            return "cancelled";
         err = install(img, jobDown);
     }
     if (!err && p.link)
     {
-        allAt(AllStep::Restart);
+        allAt(AllStep::Restart);  // a cancel is never accepted past the Drive download: nothing to refuse here
         err = update::select();
     }
     blog::printf("update all %s: %s\n", tag, err ? err : p.link ? "done, the Link restarts once the mount is quiet" : "done");
@@ -784,8 +810,9 @@ void runJob()
             update::release();  // a staged Link image not selected is dropped: the Link stays as it was
             {
                 Locked l;
-                st.allPhase = err ? "failed" : "done";
-                st.allError = err;
+                const bool stopped = err && std::strcmp(err, "cancelled") == 0;  // the user's stop: idle, no error
+                st.allPhase        = stopped ? "idle" : err ? "failed" : "done";
+                st.allError        = stopped ? nullptr : err;
             }
             break;
     }
@@ -795,14 +822,15 @@ void runJob()
         // went through, else idle (the Link's steps, a refusal, nothing to do for the Drive).
         Locked l;
         const bool drive  = st.allPlan.drive;
-        const bool failed = err && drive && (st.allStep == AllStep::Drive || st.allStep == AllStep::Install);
+        const bool failed = err && std::strcmp(err, "cancelled") != 0 && drive && (st.allStep == AllStep::Drive || st.allStep == AllStep::Install);
         const bool done   = drive && ((st.allStep == AllStep::Install && !err) || st.allStep == AllStep::Restart);
         st.phase          = failed ? "failed" : done ? "done" : "idle";
         st.error          = failed ? err : nullptr;
     }
     else if (job != Job::Scan && job != Job::Restore)
     {
-        phase(err ? "failed" : job == Job::Check || job == Job::Save ? "idle" : "done", err);
+        const bool stopped = err && std::strcmp(err, "cancelled") == 0;
+        phase(stopped ? "idle" : err ? "failed" : job == Job::Check || job == Job::Save ? "idle" : "done", stopped ? nullptr : err);
         if (err)
             blog::printf("drive update: %s\n", err);
     }
@@ -818,8 +846,9 @@ void task(void *)
 
 bool start(Job j, bool down)
 {
-    job     = j;
-    jobDown = down;
+    job       = j;
+    jobDown   = down;
+    cancelReq = false;
     if (xTaskCreatePinnedToCore(task, "oafe_rfw", kStackBytes, nullptr, 1, nullptr, 0) != pdPASS)
     {
         running = false;
@@ -1163,6 +1192,40 @@ void statusText(std::string &out)
     s.allPercent     = st.allStep == AllStep::Link ? linkPercent : st.percent;  // the Link's download is net/Update's
     s.allError       = st.allError;
     out = statusJson(s);
+}
+
+namespace
+{
+void fillLocked(jobs::Inputs &in, uint8_t linkPercent)
+{
+    // An upload kept on the card (Job::Save) runs through "verifying" too: not an update to stop.
+    in.drive        = job == Job::Save ? "idle" : st.phase;
+    in.drivePercent = st.percent;
+    in.all          = st.allPhase;
+    in.allStep      = allStepName(st.allStep);
+    in.allStepNo    = static_cast<uint8_t>(allStepNo(st.allPlan, st.allStep));
+    in.allSteps     = static_cast<uint8_t>(allSteps(st.allPlan));
+    in.allPercent   = st.allStep == AllStep::Link ? linkPercent : st.percent;
+}
+}  // namespace
+
+void jobsFill(jobs::Inputs &in)
+{
+    const uint8_t linkPercent = update::stagePercent();
+    Locked l;
+    fillLocked(in, linkPercent);
+}
+
+jobs::Verdict cancel(bool all)
+{
+    Locked l;
+    jobs::Inputs in;
+    fillLocked(in, 0);
+    const jobs::Kind k    = all ? jobs::Kind::All : jobs::Kind::Drive;
+    const jobs::Verdict v = jobs::cancelVerdict(in, k);
+    if (v == jobs::Verdict::Ok)
+        cancelReq = true;
+    return v;
 }
 
 bool driveBehind()

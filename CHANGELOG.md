@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   network; the password is never echoed or logged), `wifi forget <name>` and `ping [IPv4] [count]` (ICMP from the
   station, default the gateway, in its own task; min/avg/max/loss). `wifi join`/`forget` also take a quoted name.
   `tools/oafe_console.py` keeps the quotes of a `wifi add` one-shot call and asks for a missing password without echo.
+- **Activity banner.** One strip above the mount bar lists what the Link runs (a session, dark frames, a stack, a Link or
+  Drive update, Update all, the catalog build), a chip each with its progress; Stop asks first (Stop / Keep going) and is
+  offered only while stopping is safe. New: `GET /api/jobs`, the `jobs` push topic and `POST /api/jobs/cancel {"kind"}`
+  (`409 notnow` past the safe point): a Link update before its first image write, a Drive update until the Drive enters
+  its loader, Update all in its Drive download, a catalog build while it downloads (its finished tile files are deleted),
+  a re-stack. A stopped job's chip goes at the cancel's answer and the focus moves to another chip or the page
+  title. The page's confirm box also keeps Tab inside it.
 
 ### Changed
 - **Per-frame calibration and the master prep run faster, same results.** The hot loops no longer call the
@@ -49,6 +56,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Card pages and downloads answer during a light session.** While a frame's calibration ran (most of the time at
   short exposures) the card's folder pages and downloads timed out and then answered `busy` until the session's last
   frame. The calibration now shares the core with the card's tasks instead of running above them.
+- **Link page loads beside downloads.** The bundled page and its files go out from two small tasks of their own (one
+  beside a download), each given time for 2 KB/s: never from the web server's task (a phone on weak WiFi reloading the
+  page no longer delays another phone's STOP), never behind a download, and a delete is no longer refused `busy` while
+  a page loads. One more at once is answered "busy" (the page reloads itself after 2 s), so page loads can no longer
+  push the WebSocket out.
+- **Phone page WebSocket.** The Link keeps a WebSocket it pushes to at the front of its socket list, so a new connection
+  closes an idle one instead.
+- **Phone page sockets.** Pictures (the session's stack, the Images viewer, Frame previews) and the Images page's
+  listings and deletes go through the page's request limiter and hold their slot until the body is read, so they can no
+  longer fill the Link's five sockets and close the WebSocket. The long ones (stack, viewer, Images requests) take a
+  lane of their own, one at a time, so the page's other requests never wait behind them; STOP or another page stops
+  them.
+- **Refused Link update uploads.** A whole image refused before it was read (mount busy, not newer) no longer resets the
+  connection on `/update` and other clients: the Link reads the rest of the body (at most 10 s, off the web server's
+  task) before it closes, so the refusal arrives.
+- **Images page.** Leaving it stops its loading chain (no night or dark listing goes out once another page shows). A
+  night folder left empty by the delete of its last run is removed (its empty group folders too), so it is no longer
+  listed as a night.
+- The Link logs a page send it cuts (`page: cut <file> at <bytes> of <size> ...`, the deadline or the send's error).
+- **Card pulled during a download.** The open file is closed anyway (the card job runs without a card and fails), so
+  its memory is no longer lost.
+- Self-test (bench builds): `/api/files` and `/api/cam/file` coverage; the card tests (format included) run only after
+  the line `card` and only on a card marked `SCRATCH.TXT`. Card dump: the logs stay off the port during a `get`, the
+  card is read in jobs of one block, and a port that takes nothing for 20 s ends the get with `ERR`.
 
 ### Security
 - Python packages of the installer, CI and the release workflow are pinned by hash: `tools/requirements.txt` (made from

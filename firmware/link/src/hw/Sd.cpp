@@ -478,8 +478,11 @@ void run(void *)
         portEXIT_CRITICAL(&lock);
         if (fn)
         {
-            // A job (session frames, session.txt, the stacker's reads and writes, a download's read): only on a mounted card.
-            const bool ok = card != nullptr && fn(ctx);
+            // A job (session frames, session.txt, the stacker's reads and writes, a download's read): it fails without a
+            // mounted card, but it still runs, so a close after a pulled card frees its FILE (the unmount dropped the fd
+            // and /sd itself: POSIX calls fail on their own; direct FatFs calls check cardUp()).
+            const bool ran = fn(ctx);
+            const bool ok  = card != nullptr && ran;
             (isPost ? postResult : jobResult) = ok;
             lastJob                           = millis();
             xSemaphoreGive(isPost ? postDone : jobDone);
@@ -611,6 +614,8 @@ bool job(bool (*fn)(void *), void *ctx)
     xSemaphoreGive(jobMutex);
     return ok;
 }
+
+bool cardUp() { return card != nullptr; }
 
 void post(bool (*fn)(void *), void *ctx)
 {

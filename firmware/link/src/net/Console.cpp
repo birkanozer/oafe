@@ -436,7 +436,7 @@ void run(const Command &c, bool moving, bool quiet)
 
 void poll(uint32_t nowMs, bool moving, bool quiet)
 {
-#if defined(OAFE_SESSIONTEST) || defined(OAFE_CARDDUMP)
+#if defined(OAFE_SELFTEST) || defined(OAFE_SESSIONTEST) || defined(OAFE_CARDDUMP)
     (void) nowMs, (void) moving, (void) quiet;  // these bench builds read the port themselves
 #else
     for (int i = 0; i < kBytesPerPass && Serial.available() > 0; ++i)

@@ -285,6 +285,8 @@ void pushWork(void *arg)
         s.sent.hash[t] = h;
         s.sent.at[t]   = now;
     }
+    if (r == push::SendResult::Sent)  // a live WebSocket is never the least recently used session (net/Files page tasks)
+        httpd_sess_update_lru_counter(server, fd);
     if (r == push::SendResult::Skip && s.gen == gen)
         s.pushDue = false;  // the phone is not reading: next round
     s.pushPosted = false;

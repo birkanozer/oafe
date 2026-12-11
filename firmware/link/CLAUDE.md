@@ -27,10 +27,10 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
 - `src/net/` ESP32 glue: `Wifi` (STA/AP/mDNS, saved hotspots in NVS), `Http` (esp_http_server, `/api/*`, the page from flash), `Ws`, `Tcp4030`,
   `Update` (`/api/update`: signed uploads, GitHub release downloads in their own task, the background release check, `fetchUrl` for other HTTPS files), `NetView` (state shared with
   the httpd task), `Sntp` (SNTP once the station has an address), `Outbound` (the one outbound HTTPS socket slot the GitHub download, and the catalog fetch share),
-  `Console` (the USB console on `Serial`, polled by the loop, a few bytes a pass; left out of `OAFE_SESSIONTEST` /
-  `OAFE_CARDDUMP`, which read the port themselves), `Log` (`blog::printf`: the USB log plus a ring for the console),
+  `Console` (the USB console on `Serial`, polled by the loop, a few bytes a pass; left out of `OAFE_SELFTEST` /
+  `OAFE_SESSIONTEST` / `OAFE_CARDDUMP`, which read the port themselves), `Log` (`blog::printf`: the USB log plus a ring for the console),
   `TlsMem` (mbedTLS's allocator: big blocks to PSRAM; the heap numbers for logs and `status`), `Files` (one worker task for
-  `GET /api/cam/file`, `GET`/`POST /api/files`, `GET /api/images`, `GET /api/objects`, `GET /api/stars`: downloads, folder pages, the nights listing, deletes, the object search, the star cone, off the httpd task).
+  `GET /api/cam/file`, `GET`/`POST /api/files`, `GET /api/images`, `GET /api/objects`, `GET /api/stars`: downloads, folder pages, the nights listing, deletes, the object search, the star cone, off the httpd task; beside it two page tasks that send the bundled page assets (each within 2 KB/s plus 10 s; one only beside a download or the Frame loop; one more at once gets 503) and linger over a refused upload's body before the close, also off the httpd task).
 - `src/hw/` `Mem` (`core/MemBudget` on the board: heap_caps as `BufSet`'s port, `mem::view()`, `mem::log()`'s `heap <step>:` lines, `mem::refusal()`, the RAW DMA reserve), `RobinUart` (owned by `RobinUpdate` during a controller update), `RobinUpdate` (controller updates through
   the OAFE loader in their own task: GitHub download, uploads to `/OAFE/FIRMWARE`, settings backup, `:XNB#`, the loader
   session; Update all (both parts, the Drive first, `core/RobinFw` `allPlan`); `GET/POST /api/robin/update`), `Sd` (microSD task: probe, mount, the folder check at every mount, `BayerFix`'s steps after it, format, jobs
@@ -86,9 +86,12 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 - **Self-test** (`src/selftest/`, compiled only with `-DOAFE_SELFTEST`; empty otherwise): from `firmware/link/`,
   `PLATFORMIO_BUILD_FLAGS=-DOAFE_SELFTEST pio run -e esp32s3cam -t upload --upload-port COMx`. About 8 s after boot its
   task drives the running Link over loopback (every HTTP route, POST refusals, `/ws` handshakes and keepalive, live
-  view :81 (`POST /api/cam/capture` gone), SD file I/O and a **format of the card**, focus over HTTP/LX200, the arbiter with no Drive,
+  view :81 (`POST /api/cam/capture` gone), SD file I/O, focus over HTTP/LX200, the arbiter with no Drive,
   autofocus, its STOPs, one HTTPS session to api.github.com with the camera up when a hotspot is joined, else a skip note)
-  and prints `ST PASS|FAIL <name> <detail>`; `ST HEALTH` (internal heap, PSRAM, stack marks) every
+  and prints `ST PASS|FAIL <name> <detail>`. The card tests (a **format of the card**, then `/api/files` and
+  `/api/cam/file`: listing, pages, a download, refusals, deletes) run only after the line `card` on the serial port (any
+  time until 30 s after `ST CARD READY`) and only on a card with `SCRATCH.TXT` in its root (else `sd.scratch` fails and
+  they are skipped; the mark is written back after the format). `ST HEALTH` (internal heap, PSRAM, stack marks) every
   5 s, then `ST SUMMARY` every 5 s and the whole table every 30 s, `ST DONE` after a 2-minute leak watch (~6 min in all).
   `prev=[...]` on the START/SUMMARY lines is the previous run's breadcrumb (RTC memory, survives an esptool reset):
   last result, last health print vs a 1 s timer tick (print far behind tick = only the USB log stalled), longest print.
@@ -104,7 +107,9 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   bench's own run folders and STACKED JPEGs (a name starting `NIGHTTEST_`, or a dark run whose session text says `target=NIGHTTEST`) and its
   master dark of 0.5 s x1 (`OAFE/DARKS/0.5s_x1_b2ispB_notemp.fits`, the `darkName` key) with its `.txt`, then checks one colour JPEG (SOF 1280x948, a binned run). Use these on a card that holds real sessions. `-DOAFE_CARDDUMP` (`src/selftest/CardDump.cpp`) copies the card's
   `/OAFE` and `/DCIM` to the PC read-only: `ls`, then `get <path>` (raw bytes framed by `BEGIN <size>` and
-  `END <crc32>`, about 0.75 MB/s). Flash the normal build afterwards. Read it with pyserial (serial-read trap below), e.g. log every line until
+  `END <crc32>`, or `ERR` after a failed card read or 20 s of a port taking nothing; about 0.75 MB/s before the 16 KB
+  block jobs, not measured since; the logs stay off
+  the port during a get). Flash the normal build afterwards. Read it with pyserial (serial-read trap below), e.g. log every line until
   `ST DONE`. Flash the normal build (no flag) afterwards.
 - The phone page is part of the firmware: `tools/embed_app.py` (a PlatformIO pre-script) builds it from `app/` with
   `tools/app_bundle.py` into `.pio/build/esp32s3cam/generated/app_assets.hpp` at each build (a file type it does not
@@ -174,7 +179,8 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 - **Sockets.** lwIP has 16 (`CONFIG_LWIP_MAX_SOCKETS` in `sdkconfig.defaults`, the prebuilt core's value), all spoken for: httpd
   `kHttpMaxSockets` (5) + 3, :4030 listener + 2 clients + one refused, live view listener + viewer + one refused, and one
   outbound HTTPS client (`net/Outbound`: the GitHub update download or check, a catalog build file, one at a time; the next gets `busy`). SNTP, DNS and mDNS use lwIP pcbs; guiding and plate solving open none; a `net/Files` request (download,
-  listing, or the bundled page or an asset when the worker is idle: `sendAsset`) keeps its httpd session while it runs or waits (at most 2), and so does a Frame preview being sent by
+  listing) keeps its httpd session while it runs or waits (at most 2), a page asset (`sendAsset`) or a refused upload's
+  linger in a page task too (at most 2, 1 beside a download or the Frame loop, nothing waits: a third gets 503 and closes, since async sessions are never LRU-purged; `net/Ws` refreshes a WebSocket's LRU place on each push), and so does a Frame preview being sent by
   `hw/Frame`'s send task (at most 1, off the httpd task). A new server or client slot must take its sockets from one of these.
 - **Internal RAM and TLS.** Internal RAM is what runs out first (task stacks, camera DMA, WiFi and lwIP buffers,
   httpd), PSRAM has megabytes. mbedTLS is built for internal RAM only (`sdkconfig.defaults`, as in the prebuilt core), so `net/TlsMem::begin()`

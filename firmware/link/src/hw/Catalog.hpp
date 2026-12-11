@@ -4,6 +4,8 @@
 
 #include <cstdint>
 
+#include "core/Jobs.hpp"
+
 // The plate solver's star catalog, OAFE/CATALOG/stars.bin on the bridge's card (never on the Robin). Three ways in: the
 // bridge builds it itself from the original Tycho-2 files at CDS (core/Tycho, byte for byte what
 // firmware/link/tools/make_catalog.py writes), a WiFi upload of a PC-built file, or a card reader. The project never ships
@@ -66,6 +68,11 @@ const char *queryStars(double ra, double dec, double r, char *out, size_t cap);
 // limit into out, objects.bin read in SD jobs piece by piece, every record checked. nullptr = 200; else "noobjects" (no
 // good objects.bin), "busy" (replaced meanwhile), "catalog" (a record that does not add up), "lowmem", "card", "size".
 const char *queryObjects(const char *q, int limit, char *out, size_t cap);
+// The activity banner (core/Jobs): jobsFill() sets Inputs' catalog fields (any task); cancel() ends a build that downloads or
+// waits (as POST {"cancel":true}: the finished tidNN.bin files go too), NotNow while the stars build assembles or once its
+// last file is in, NoJob with no build.
+void jobsFill(jobs::Inputs &in);
+jobs::Verdict cancel();
 esp_err_t getCatalog(httpd_req_t *req);   // GET /api/catalog
 const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/catalog's body, its status line
 esp_err_t postCatalog(httpd_req_t *req);  // POST /api/catalog

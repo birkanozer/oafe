@@ -24,6 +24,7 @@
 
 #include "BridgeConfig.hpp"
 #include "core/Catalog.hpp"
+#include "core/Jobs.hpp"
 #include "core/JsonLite.hpp"
 #include "core/Objects.hpp"
 #include "core/Stars.hpp"
@@ -1251,6 +1252,7 @@ const char *startBuild(File kind)
     st.etaS    = 0;
     st.file    = 0;
     st.found   = 0;
+    st.assembling = false;  // a restarted build is not the last build's assembly (the resume scan)
     portEXIT_CRITICAL(&lock);
     doneState = 1;
     // 6 KB more than the firmware download: TLS plus the build's frames (sort, lambdas, the line buffer).
@@ -1511,6 +1513,42 @@ esp_err_t getCatalog(httpd_req_t *req)
     return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
+// Ends the build that runs or waits (POST {"cancel":true} and the activity banner's cancel): a running one removes its
+// temp files as it ends, a waiting one's are removed here (a stars build's finished files go too).
+static void stopBuild()
+{
+    const bool wanted = buildWanted;
+    buildWanted       = false;
+    if (building)
+        cancelReq = true;  // the task removes its temp files as it ends
+    else
+    {
+        if (sd::writable())  // never wait behind a format in the httpd task
+            sd::job(wanted && buildKind == File::Objects ? dropObjPart : removeTemps, nullptr);
+        setPhase(catapi::Phase::Idle);
+    }
+}
+
+void jobsFill(jobs::Inputs &in)
+{
+    portENTER_CRITICAL(&lock);
+    in.cat           = st.phase;
+    in.catAssembling = st.assembling;
+    in.catFile       = st.file;
+    in.catFiles      = st.files;
+    portEXIT_CRITICAL(&lock);
+}
+
+jobs::Verdict cancel()
+{
+    jobs::Inputs in;
+    jobsFill(in);
+    const jobs::Verdict v = jobs::cancelVerdict(in, jobs::Kind::Catalog);
+    if (v == jobs::Verdict::Ok)
+        stopBuild();  // an assembly that began after the check ends on the flag at its next step, as a cancel always did
+    return v;
+}
+
 esp_err_t postCatalog(httpd_req_t *req)
 {
     char body[96];
@@ -1527,16 +1565,7 @@ esp_err_t postCatalog(httpd_req_t *req)
     const File kind = foundF && std::strcmp(fname, "objects") == 0 ? File::Objects : File::Stars;  // no "file": stars
     if (cancel)  // whichever build runs or waits ("file" is not needed)
     {
-        const bool wanted = buildWanted;
-        buildWanted       = false;
-        if (building)
-            cancelReq = true;  // the task removes its temp files as it ends
-        else
-        {
-            if (sd::writable())  // never wait behind a format in the httpd task; a stars build's finished files go too
-                sd::job(wanted && buildKind == File::Objects ? dropObjPart : removeTemps, nullptr);
-            setPhase(catapi::Phase::Idle);
-        }
+        stopBuild();
         return http::sendJson(req, "200 OK", "{\"ok\":true}");
     }
     if (building || (buildWanted && buildKind != kind))

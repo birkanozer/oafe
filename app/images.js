@@ -6,17 +6,17 @@
 // deletes after a confirm (POST /api/files). The Link does one card job at a time (one more may wait). Settings › SD card
 // keeps a plain browser of the BACKUP and FIRMWARE folders with the same rows.
 import { t, errText, getLang, framesText } from "./text.js";
-import { $, S, on, el, ask, sleep, runFile } from "./ui.js";
+import { $, S, on, el, ask, sleep, runFile, fetchApi } from "./ui.js";
 import { commonName } from "./catalog.js";
 
 const ROOTS = ["OAFE/BACKUP", "OAFE/FIRMWARE"]; // the SD card browser; images are the Images page's
 const fileUrl = (path) => "/api/cam/file?path=" + encodeURIComponent(path);
 
-// A request that may wait behind a download on the Link: 60 s, not the usual 8 s. -> {status, j} (status 0: no reply)
+// A request that may wait behind a download on the Link: 60 s, not the usual 8 s; in the page limiter's long lane,
+// body included (STOP or leaving the page aborts it). -> {status, j} (status 0: no reply)
 async function call(url, opts) {
   try {
-    const r = await fetch(url, { cache: "no-store", ...opts, signal: AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined });
-    return { status: r.status, j: await r.json().catch(() => ({})) };
+    return await fetchApi(url, { cache: "no-store", ...opts, ms: 60000, long: true }, async (r) => ({ status: r.status, j: await r.json().catch(() => ({})) }));
   } catch (e) {
     return { status: 0, j: { error: "network" } };
   }
@@ -31,12 +31,14 @@ const hhmm = (d) => !d ? "" : new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) -
 const viewable = (name) => /\.(jpg|fits)$/i.test(name);
 
 // ---- Preview (overlay): a JPEG in an <img>, a FITS frame or stack drawn on a canvas, both at full size ----
-// Close (or STOP) ends the transfer too, so the Link's worker is free again: the <img> loses its src, a FITS fetch is
-// aborted.
-let view = 0, abort = null;
+// Both are fetched through the page's limiter (the body holds a socket), with a 10 min timer only (a big stack on weak
+// WiFi takes minutes). Close (or STOP) aborts the transfer, so the Link's worker is free again.
+let view = 0, abort = null, viewUrl = "";
 function closeView() {
   $("fsView").hidden = true;
   $("fsImg").removeAttribute("src");
+  if (viewUrl) URL.revokeObjectURL(viewUrl);
+  viewUrl = "";
   if (abort) abort.abort();
   abort = null;
   $("fsCanvas").hidden = true;
@@ -52,20 +54,21 @@ async function openView(path) {
   $("fsCanvas").hidden = true;
   $("fsImg").removeAttribute("src");
   $("fsView").hidden = false;
-  if (/\.jpg$/i.test(name)) {
-    $("fsImg").onload = () => { $("fsViewMsg").textContent = ""; };
-    $("fsImg").onerror = () => { if (my === view) $("fsViewMsg").textContent = t("fsNoView"); };
-    $("fsImg").src = fileUrl(path) + "&t=" + Date.now();
-    return;
-  }
+  const jpg = /\.jpg$/i.test(name);
   try {
     abort = new AbortController();
-    const r = await fetch(fileUrl(path), { cache: "no-store", signal: abort.signal });
+    const body = await fetchApi(fileUrl(path), { cache: "no-store", ms: 600000, signal: abort.signal, long: true }, async (r) => {
+      if (!r.ok) throw new Error(errText((await r.json().catch(() => ({}))).error ?? r.status));
+      return jpg ? r.blob() : r.arrayBuffer();
+    });
     if (my !== view) return;
-    if (!r.ok) throw new Error(errText((await r.json().catch(() => ({}))).error ?? r.status));
-    const buf = await r.arrayBuffer();
-    if (my !== view) return;
-    drawFits(buf, $("fsCanvas"));
+    if (jpg) {
+      $("fsImg").onload = () => { if (my === view) $("fsViewMsg").textContent = ""; };
+      $("fsImg").onerror = () => { if (my === view) $("fsViewMsg").textContent = t("fsNoView"); };
+      $("fsImg").src = viewUrl = URL.createObjectURL(body);
+      return;
+    }
+    drawFits(body, $("fsCanvas"));
     $("fsCanvas").hidden = false;
     $("fsViewMsg").textContent = "";
   } catch (e) {
@@ -346,11 +349,12 @@ $("imLayoutUse").onclick = async () => {
 };
 
 // One after the other: the Link's card worker takes one listing at a time. The Link's own images are listed (and can be
-// viewed and downloaded) before the choice too; deletes wait for it.
+// viewed and downloaded) before the choice too; deletes wait for it. Each step only while the page still shows (leaving
+// it aborts the request in flight, not the next one).
 const loadImages = async () => {
   await layoutUnknown();
-  await loadNights(true);
-  await loadDarks(true);
+  if (shown()) await loadNights(true);
+  if (shown()) await loadDarks(true);
 };
 on("page", (p) => { if (p === "images") loadImages(); else closeView(); });
 on("lang", () => { if (S.page === "images") loadImages(); });

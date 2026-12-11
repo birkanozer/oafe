@@ -31,8 +31,13 @@ esp_err_t postLayout(httpd_req_t *req);
 
 // Imaging sessions (hw/Session) do their card I/O as jobs this task runs between probes, so the card has one owner.
 // job(): runs fn(ctx) in the SD task and blocks the caller (camera or stack task, never the loop or httpd while a
-// session may write) until it returned; false when no FAT is mounted or fn failed. One job at a time.
+// session may write) until it returned; false when no FAT is mounted or fn failed. One job at a time. fn runs with no
+// card too (its file calls fail then), so a close job still frees its FILE after the card was pulled.
 bool job(bool (*fn)(void *), void *ctx);
+// Inside a job (the SD task): a FAT is mounted. A job that calls FatFs directly (f_readdir on a folder opened before
+// the card went) checks it first: FatFs' own objects point into the freed volume then. POSIX file calls need not (the
+// unmount dropped their fds: they fail with EBADF).
+bool cardUp();
 // net/Files' worker only (one caller): post() hands fn(ctx) to this task and returns at once (a download's next block
 // is read while the current one is sent; no mutex held meanwhile, so session jobs go on in between); posted() waits for
 // it and gives its result as job() does. Every post() needs its posted() before the next one or before ctx goes away.

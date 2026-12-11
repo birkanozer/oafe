@@ -80,6 +80,7 @@ const tabbar = document.querySelector(".tabbar");
 function answer(v) {
   $("ask").hidden = true;
   tabbar.inert = false;
+  $("jobs").inert = false; // the banner is under the box too (jobs.js): lifted before the focus goes back to it
   if (askFrom && askFrom.isConnected && $("ask").contains(document.activeElement)) askFrom.focus({ preventScroll: true });
   askFrom = null;
   emit("ask");
@@ -90,7 +91,17 @@ function answer(v) {
 $("askYes").onclick = () => answer(true);
 $("askAlt").onclick = () => answer("alt");
 $("askNo").onclick = () => answer($("askAlt").hidden ? false : "no");
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && askDone) answer(false); });
+// Escape answers "no"; Tab stays inside the box (STOP above it stays live by touch, not by Tab).
+document.addEventListener("keydown", (e) => {
+  if (!askDone) return;
+  if (e.key === "Escape") answer(false);
+  else if (e.key === "Tab") {
+    const b = [...$("ask").querySelectorAll("button")].filter((x) => !x.hidden);
+    const i = b.indexOf(document.activeElement), n = b.length;
+    e.preventDefault();
+    b[i < 0 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? n - 1 : 1)) % n].focus();
+  }
+});
 
 // Element builder: el("li", {class: "x", onclick}, "text", child). Text always as text nodes.
 export function el(tag, attrs, ...kids) {
@@ -143,22 +154,34 @@ export function runTarget(name) { // "" for none
 }
 export const fmtDeg = (d, n = 1) => (d == null || isNaN(d) ? "-" : d.toFixed(n) + "°");
 
-function timeoutSignal(ms) {
-  if (AbortSignal.timeout) return AbortSignal.timeout(ms);
-  const c = new AbortController(); // older Safari
+function timeoutSignal(ms, also) {
+  if (!also && AbortSignal.timeout) return AbortSignal.timeout(ms);
+  const c = new AbortController(); // older Safari, or the caller's own signal too
   setTimeout(() => c.abort(), ms);
+  if (also && also.aborted) c.abort();
+  else if (also) also.addEventListener("abort", () => c.abort(), { once: true });
   return c.signal;
 }
 // At most 2 API requests in flight, the rest queue (FIFO). The Link's httpd has 5 sockets and purges the least recently
 // used one: the WebSocket, which only receives pushes, was closed ~1 s after 8 parallel GETs (3 keep it; the Camera page
 // opens with ~7). A stop or cancel POST and the lease-renewing status GETs (?run=, ?centre=) never wait behind slow
 // ones: they go first and may use a 3rd slot, a stop or cancel ahead of the lease GETs. A slot frees when the headers
-// arrive (the caller reads the body after).
+// arrive (the caller reads a small body after), or, with fetchApi's `read`, once the body is read. Long transfers
+// (opts.long: a stack picture, the Images viewer and its card listings and deletes) have a lane of their own, one at a
+// time, outside those slots, so they never starve the pollers; STOP and leaving the page abort them, a delete excepted.
 const MAX_FLIGHT = 2;
-const queues = { urgent: [], normal: [] };
-let inFlight = 0;
+const queues = { urgent: [], normal: [], long: [] };
+let inFlight = 0, longBusy = false;
+const longs = new Set(); // the long lane's AbortControllers, queued or running
+const abortLongs = () => { longs.forEach((c) => c.abort()); longs.clear(); };
+on("stop", abortLongs);
+on("page", abortLongs);
 const isStop = (o) => o && typeof o.body === "string" && /"(stop|cancel)":true/.test(o.body);
 function pump() {
+  if (!longBusy && queues.long.length) {
+    longBusy = true;
+    queues.long.shift()();
+  }
   for (;;) {
     const q = inFlight <= MAX_FLIGHT && queues.urgent.length ? queues.urgent : inFlight < MAX_FLIGHT ? queues.normal : null;
     if (!q || !q.length) return;
@@ -166,10 +189,15 @@ function pump() {
     q.shift()();
   }
 }
+const done = (o) => {
+  if (o && o.long) longBusy = false;
+  else inFlight--;
+  pump();
+};
 // A request that waited `ms` for its slot is dropped with a timeout error (a slow Link would otherwise pile up the
 // pollers' GETs and hold a Start or a setting behind them).
 const slot = (url, o, ms) => new Promise((go, fail) => {
-  const q = isStop(o) || /[?&](run|centre)=/.test(url) ? queues.urgent : queues.normal;
+  const q = o && o.long ? queues.long : isStop(o) || /[?&](run|centre)=/.test(url) ? queues.urgent : queues.normal;
   const t = setTimeout(() => {
     const i = q.indexOf(start);
     if (i >= 0) q.splice(i, 1);
@@ -181,22 +209,43 @@ const slot = (url, o, ms) => new Promise((go, fail) => {
   pump();
 });
 
-// Every request waits at most 8 s for its slot and gets 8 s once it goes out (20 s for an image, `img=1`: the timer
-// also covers the body the caller reads after the headers); a thrown error (timeout, link down) reaches the caller.
-// The bridge checks Host against its live IPs, republished within ~50 ms of a WiFi change: a 403 right after joining a
-// hotspot is retried once.
-export async function fetchApi(url, opts) {
-  const ms = /[?&]img=1/.test(url) ? 20000 : 8000;
-  await slot(url, opts, 8000);
+// Every request waits at most 8 s for its slot (a long one: its own timeout) and gets 8 s once it goes out (20 s for an
+// image, `img=1`; opts.ms sets another; the timer also covers the body); opts.signal aborts it too. read(r), when
+// given, reads the body inside the slot and its result is returned instead of the response. A thrown error (timeout,
+// abort, link down) reaches the caller. The bridge checks Host against its live IPs, republished within ~50 ms of a
+// WiFi change: a 403 right after joining a hotspot is retried once.
+export async function fetchApi(url, opts, read) {
+  const ms = (opts && opts.ms) || (/[?&]img=1/.test(url) ? 20000 : 8000);
+  const lane = opts && opts.long ? new AbortController() : null;
+  const onAbort = () => lane.abort();
+  if (lane && opts.method !== "POST") longs.add(lane); // a POST (an Images delete) runs to its end: STOP does not cut it
+  if (lane && opts.signal && opts.signal.aborted) lane.abort();
+  else if (lane && opts.signal) opts.signal.addEventListener("abort", onAbort, { once: true });
+  const signal = lane ? lane.signal : opts && opts.signal;
+  let slotted = false;
   try {
-    const r = await fetch(url, { ...opts, signal: timeoutSignal(ms) });
-    if (r.status !== 403) return r;
-    await sleep(500);
-    return await fetch(url, { ...opts, signal: timeoutSignal(ms) });
+    await slot(url, opts, lane ? ms : 8000);
+    slotted = true;
+    if (lane && lane.signal.aborted) throw new DOMException("aborted", "AbortError"); // STOP or a page change while queued
+    const go = () => fetch(url, { ...opts, signal: timeoutSignal(ms, signal) });
+    let r = await go();
+    if (r.status === 403) {
+      await sleep(500);
+      r = await go();
+    }
+    return read ? await read(r) : r;
   } finally {
-    inFlight--;
-    pump();
+    if (lane) {
+      longs.delete(lane);
+      if (opts.signal) opts.signal.removeEventListener("abort", onAbort);
+    }
+    if (slotted) done(opts);
   }
+}
+// A picture through the limiter: a blob URL (the caller revokes it), or null for any answer but 200 (a 204: none yet).
+// long: the long lane (a stack or a full-size view), else a normal slot (a Frame preview).
+export async function fetchBlob(url, ms, signal, long) {
+  return fetchApi(url, { cache: "no-store", ms, signal, long }, async (r) => r.status === 200 ? URL.createObjectURL(await r.blob()) : null);
 }
 // GET -> JSON or null.
 export async function getJson(url) {

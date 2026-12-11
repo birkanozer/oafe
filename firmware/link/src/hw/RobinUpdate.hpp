@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <string>
 
+#include "core/Jobs.hpp"
+
 // Controller (Robin) firmware updates through the OAFE loader (docs/loader-protocol.md, docs/wiki/Updates.md). One job at
 // a time in its own task: the release check, the GitHub download (the shared outbound slot), an upload saved to the card,
 // the install. Images are kept on the card in /OAFE/FIRMWARE (<asset> and <asset>.sig), so an interrupted install can
@@ -55,6 +57,12 @@ const char *startJob(bool check, bool github, bool down, const char **status);
 // Update all (the page's POST and the USB console): nullptr when started, else the refusal (custom, offline, nocard,
 // mount busy, norobin, noloader, busy, memory); the job's own errors (GET "all".error) are the single updates' codes.
 const char *startAll(bool down, const char **status);
+// The activity banner (core/Jobs): jobsFill() sets Inputs' Drive and Update all fields (any task); cancel(all) stops the
+// Drive update (or Update all) before the loader hand-over: the download, the checks and the settings backup end with
+// phase idle and no error. Ok, or NotNow once "entering" (all: from the Link download on), or NoJob. The check and the
+// hand-over are atomic (a request before ":XNB#" is always seen). A Drive image uploaded to the card is not a job.
+void jobsFill(jobs::Inputs &in);
+jobs::Verdict cancel(bool all);
 // GET /api/info "driveOld" (any task; takes the state lock briefly): the Drive answers and is older than
 // this Link or than the channel's latest release (core/RobinFw driveBehind).
 bool driveBehind();

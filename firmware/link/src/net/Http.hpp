@@ -36,8 +36,6 @@ size_t pushBody(uint8_t topic, char *out, size_t cap);
 // or unreadable, already answered: return ESP_FAIL so the session closes. Else the body length.
 int readPost(httpd_req_t *req, char *buf, size_t cap);
 
-// The 200 reply's headers of a bundled page or asset (type, ETag, Cache-Control, gzip); the body is httpd_resp_send's.
-void assetHeaders(httpd_req_t *req, const assets::Asset &a);
 
 // For a scope: SO_SNDTIMEO of req's socket is `seconds` (the server's own is 1 s, which cuts a body at the first stall),
 // the old value back at the end, on every path. restore() does it early (and once): before a socket close or

@@ -285,6 +285,13 @@ size_t drainStep(size_t left, size_t budget, size_t chunk)
     return w < budget ? w : budget;
 }
 
+size_t timedStep(size_t left, uint32_t elapsedMs, uint32_t limitMs, size_t chunk)
+{
+    return elapsedMs >= limitMs ? 0 : left < chunk ? left : chunk;
+}
+
+uint32_t pageSendMs(size_t bytes) { return 10000u + static_cast<uint32_t>(static_cast<uint64_t>(bytes) * 1000u / 2048u); }
+
 bool OnlineTimer::due(bool up, uint32_t now)
 {
     if (!up)

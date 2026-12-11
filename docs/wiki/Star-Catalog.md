@@ -26,7 +26,7 @@ mobile data; the CfA VizieR mirror if CDS fails), unpacks and converts them one 
 
 - It pauses while the mount moves or a session or plate solve runs and carries on later from the last finished file,
   also after a restart (tap **Build** again: it skips the finished files).
-- **Cancel the build** deletes what it downloaded.
+- **Cancel the build** deletes what it downloaded (the banner's Stop does the same, after a confirm, while the build downloads; not while it writes `stars.bin`).
 - The Link never starts it by itself: while the card has no catalog and the hotspot has internet, the page shows a
   "Star catalog missing" banner with a **Build** button.
 

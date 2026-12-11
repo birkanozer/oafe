@@ -122,6 +122,13 @@ stay. Every later update goes over the Link.
 
 The SKR Mini E3 and Robin Nano V3 keep their vendor SD-card bootloader and are not updated through the Link.
 
+## Stopping an update
+
+While an update runs, the activity banner above the mount bar shows it with a **Stop** (after a confirm). A Link update
+can be stopped until it starts writing its image, a Drive update until the Drive enters its loader, Update all while it
+downloads the Drive image; the Link and the Drive stay on their current versions. After that point Stop is not offered
+(`Cannot be stopped now`), because a half-written image or loader session must run to its end.
+
 ## What changed
 
 [CHANGELOG.md](https://github.com/birkanozer/oafe/blob/dev/CHANGELOG.md). Firmware versions are the tags `vX.Y.Z`

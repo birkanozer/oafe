@@ -316,6 +316,23 @@ TEST(UpdateApiTest, DrainStep)
     EXPECT_EQ(drainStep(10000, 0, 2048), 0u);
 }
 
+TEST(UpdateApiTest, TimedStep)
+{
+    EXPECT_EQ(timedStep(2000000, 0, kLingerMs, 1024), 1024u);
+    EXPECT_EQ(timedStep(300, 500, kLingerMs, 1024), 300u);
+    EXPECT_EQ(timedStep(0, 500, kLingerMs, 1024), 0u);                    // the whole body done
+    EXPECT_EQ(timedStep(2000000, kLingerMs - 1, kLingerMs, 1024), 1024u);
+    EXPECT_EQ(timedStep(2000000, kLingerMs, kLingerMs, 1024), 0u);        // the deadline ends it
+    EXPECT_EQ(timedStep(5000, 20001, 20000, 4096), 0u);
+}
+
+TEST(UpdateApiTest, PageSendMs)
+{
+    EXPECT_EQ(pageSendMs(0), 10000u);
+    EXPECT_EQ(pageSendMs(2048), 11000u);
+    EXPECT_EQ(pageSendMs(146242), 81407u);  // the bundled index.html at 2 KB/s, plus 10 s
+}
+
 TEST(UpdateApiTest, TlsNoMemory)
 {
     EXPECT_TRUE(tlsNoMemory(0x101, 0));          // esp-tls's own ESP_ERR_NO_MEM
