@@ -12,7 +12,8 @@ mount state (topic mnt, GET /api/mount) is built from the LX200 replies (mock_lx
 second, as the Link does. Silent commands (lx.js shapeOf "n") get no reply, as on the Robin. GET /mockold?on=1 answers
 like a v0.19 Drive behind a v0.20 Link (no :XCI/:XCM/:XCR/:XHP, a 13-field :XU#); /mockold?on=0 back.
 The Camera page's Frame loop (GET/POST /api/cam/frame, ?img=1) is simulated (sim_frame, frame_post), POST /api/optics
-switches the preset (and the camera position: the finder layout); every other Camera state (no camera, a session
+models the scalar settings, the lens rescale (Use measured), preset naming, removal and the finder layout
+(optics_post); every other Camera state (no camera, a session
 metering or running, guiding states) is a /mock override of /api/cam, /api/cam/session, /api/guide or /api/cam/frame.
 Point: :MS# slews for 3 s (:XU# state 2), then the Link's automatic Centre runs (source goto; skipped after a solar or
 typed mark); /api/objects and /api/stars answer from a small made-up list. Settings › Camera: POST /api/cam/darks pairs or
@@ -306,20 +307,45 @@ def frame_post(body):
 
 
 def optics_post(body):
-    """POST /api/optics {"preset": i}: switches the active preset (and the camera position); {"posPreset": i, "pos",
-    "ffl"} marks a preset as the finder or back; other changes answer the state unchanged."""
+    """POST /api/optics -> (status, reply): {"preset": i} switches the active preset (and the camera position);
+    {"posPreset": i, "pos", "ffl"} marks one as the finder or back; name/tel/ap/pitch/wbR/wbB/mode are stored (the derived
+    numbers stay); "lens" or "measured" rescales every scale and field; namePreset, delPreset (409 inuse for the active
+    one) and clear. Adding eyepieces, Barlows and presets is not modelled (the state comes back unchanged)."""
     o = STATE["overrides"].get("/api/optics") or API["/api/optics"]
     k = body.get("posPreset")
     if isinstance(k, int) and 0 <= k < len(o["presets"]) and body.get("pos") in ("eyepiece", "finder"):
         o["presets"][k].update(pos=body["pos"], ffl=body.get("ffl", 0) if body["pos"] == "finder" else 0)
         if k == o["active"]:
             o["position"] = API["/api/guide"]["position"] = body["pos"]
+    for key in ("name", "tel", "ap", "pitch", "wbR", "wbB"):  # stored as sent; the derived numbers are not recomputed
+        if key in body:
+            o[key] = body[key]
+    if body.get("mode") in ("afocal", "prime"):
+        o["mode"] = o["camMode"] = body["mode"]
+    # A lens change rescales every scale and field by old/new (what a plate solve's Use measured sends as "measured").
+    new = body.get("lens") or (o["lens"] * o["scale"] / body["measured"] if body.get("measured") else None)
+    if new and new > 0 and new != o["lens"]:
+        f = o["lens"] / new
+        o["lens"] = round(new, 3)
+        for x in [o] + o["presets"]:
+            x.update(scale=round(x["scale"] * f, 3), fovW=round(x["fovW"] * f, 3), fovH=round(x["fovH"] * f, 3))
+    k = body.get("namePreset")
+    if isinstance(k, int) and 0 <= k < len(o["presets"]):
+        o["presets"][k]["n"] = body.get("pname", "")
+    k = body.get("delPreset")
+    if isinstance(k, int) and 0 <= k < len(o["presets"]):
+        if k == o["active"]:
+            return 409, {"ok": False, "error": "inuse"}
+        del o["presets"][k]
+        o["active"] -= k < o["active"]
+    if body.get("clear"):
+        o.update(eyes=[], barlows=[], presets=[], active=-1)
     i = body.get("preset")
     if isinstance(i, int) and 0 <= i < len(o["presets"]):
         p = o["presets"][i]
         o.update(active=i, position=p["pos"], scale=p["scale"], fovW=p["fovW"], fovH=p["fovH"])
         API["/api/guide"]["position"] = p["pos"]
-    return o
+    return 200, o
 
 
 def sim_post(path, body):
@@ -703,7 +729,7 @@ class H(BaseHTTPRequestHandler):
                 body = json.loads(raw or b"{}")
             except ValueError:
                 body = {}
-            code, reply = frame_post(body) if path == "/api/cam/frame" else (200, optics_post(body))
+            code, reply = frame_post(body) if path == "/api/cam/frame" else optics_post(body)
             return self.send(code, json.dumps(reply).encode(), "application/json")
         try:
             body = json.loads(raw or b"{}")

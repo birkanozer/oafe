@@ -107,8 +107,8 @@
         </form>
         <p class="hint" data-t="afHint"></p>
         <p id="afFov" class="hint"></p>
-        <p id="afState" class="hint"></p>
-        <svg id="afPlot" data-help="help_afPlot" viewBox="0 0 300 120" class="plot" hidden></svg>
+        <p id="afState" class="hint" data-help="help_afPlot" hidden></p>
+        <svg id="afPlot" viewBox="0 0 300 120" class="plot" hidden></svg>
         <details id="adAdv">
           <summary data-t="advanced"></summary>
           <label><span data-t="fcBacklash"></span><input id="fcBacklash" data-help="help_fcBacklash" type="number" inputmode="numeric" min="0" max="2000" step="1"></label>
@@ -148,6 +148,7 @@
       <div class="row"><button id="slvGo" data-help="help_slvGo" type="button" data-t="slvGo"></button></div>
       <p id="slvMsg" class="msg" role="status"></p>
       <dl class="grid" id="slvGrid"></dl>
+      <p id="slvUseHint" class="hint" data-t="slvUseHint" hidden></p>
       <details class="sub" id="alCam">
       <summary data-t="alCam" data-help="help_alCam"></summary>
       <p class="hint" data-t="alCamHint"></p>
@@ -298,7 +299,6 @@
         <button id="suTime" data-help="help_suTime" type="button" data-t="suPushTime"></button>
         <button id="suLoc" data-help="help_suLoc" type="button" data-t="suPhoneLoc"></button>
       </div>
-      <p class="hint" data-t="suLocHint"></p>
       <form id="suSite" autocomplete="off">
         <label><span data-t="suLat"></span><input id="suLat" data-help="help_suLat" autocapitalize="none" spellcheck="false" placeholder="41.0082"></label>
         <label><span data-t="suLon"></span><input id="suLon" data-help="help_suLon" autocapitalize="none" spellcheck="false" placeholder="28.9784"></label>
@@ -319,11 +319,9 @@
       <div id="rowsS" class="rows"></div>
       <p id="rowsMsg" class="msg" role="status"></p>
       <h2 data-t="motTitle" data-help="help_motTitle"></h2>
-      <p class="hint" data-t="motHint"></p>
       <div id="rowsM" class="rows"></div>
       <p id="motMsg" class="msg" role="status"></p>
       <h2 data-t="drvTitle" data-help="help_drvTitle"></h2>
-      <p class="hint" data-t="drvHint"></p>
       <div class="row"><button id="drvRead" type="button" data-t="drvRead"></button></div>
       <dl class="grid" id="drvGrid"></dl>
       <p id="drvMsg" class="msg" role="status"></p>
@@ -426,10 +424,8 @@
       </dl>
       <div id="rowsN" class="rows"></div>
       <h2 data-t="netsTitle" data-help="help_netsTitle"></h2>
-      <p class="hint" data-t="netsHint"></p>
       <ul id="nets" class="nets"></ul>
       <p id="netsEmpty" class="hint" data-t="netsEmpty" hidden></p>
-      <p class="hint" data-t="netsOrder"></p>
       <form id="hotspotForm" autocomplete="off">
         <label><span data-t="hotspotName"></span><input id="hsName" data-help="help_hsName" maxlength="32" autocapitalize="none" spellcheck="false"></label>
         <label><span data-t="hotspotPass"></span><input id="hsPass" data-help="help_hsPass" type="password" maxlength="63"></label>
@@ -468,7 +464,7 @@
       </div>
       <progress id="catProg" max="100" value="0" hidden></progress>
       <p id="catMsg" class="msg" role="status"></p>
-      <p class="hint" data-t="catHint"></p>
+      <p class="hint" data-t="catCredit"></p>
       <h2 data-t="fsFiles" data-help="help_fsFiles"></h2>
       <label><span data-t="fsFolder"></span><select id="fsDir"></select></label>
       <div class="row"><button id="fsUp" type="button" data-t="fsUp" hidden></button></div>
@@ -517,10 +513,9 @@
       <label><span data-t="rstPick"></span><select id="rstFile" data-help="help_rst"></select></label>
       <button type="button" id="rstGo" data-help="help_rst" data-t="rstButton"></button>
       <p id="rstMsg" class="msg" role="status"></p>
-      <h2 data-t="home"></h2>
+      <h2 data-t="home" data-help="homeNote"></h2>
       <p data-t="homeIos"></p>
       <p data-t="homeAndroid"></p>
-      <p class="hint" data-t="homeNote"></p>
       <h2>OAFE</h2>
       <p class="hint" data-t="about"></p>
     </div>

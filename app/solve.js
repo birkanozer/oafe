@@ -8,7 +8,7 @@
 // this page stops reading their status (a phone that locks), and hiding the page (lock, app switch, close) stops them at once; another page of the app does not.
 import { t, getLang, errText } from "./text.js";
 import { link, send } from "./lx.js";
-import { $, S, L, on, emit, el, fillGrid, fmtDeg, getJson, postJson, stopMark, stopped, lockText, sleep } from "./ui.js";
+import { $, S, L, on, emit, el, fillGrid, fmtDeg, getJson, postJson, stopMark, stopped, lockText, sleep, lingering } from "./ui.js";
 import { wantPush } from "./push.js";
 import * as A from "./astro.js";
 import { BODIES, position, rank } from "./align.js";
@@ -82,6 +82,7 @@ function readiness() {
   ];
 }
 async function startTracking() {
+  if (lingering()) return; // just after a STOP: a second tap starts nothing (the bar waits the same time)
   msg = (await send(":MT1#")) === "1" ? "" : lockText() || t("refused");
   render();
 }
@@ -217,6 +218,7 @@ function render() {
   // keep them in step.
   const o = getOptics(), dev = st && st.ra && o ? Math.abs(st.scale / o.scale - 1) : 0;
   $("slvUseScale").hidden = b || o?.mode !== "afocal" || !(dev > 0.01 && dev < 0.3);
+  $("slvUseHint").hidden = $("slvUseScale").hidden;
   $("slvUseScale").textContent = st && st.scale ? t("optUseMeasured", st.scale.toFixed(3)) : "";
   const rows = [];
   if (st && st.ra && !st.polar && job !== "test") {

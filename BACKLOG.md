@@ -40,7 +40,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     Status click.
   - B5: `:Q#` does not suppress the tracking resume after a step or fine move (pre-existing since v0.19).
   - C2: a tens-of-ms window between the run's `:XU#` gate and its move misses an LCD STOP (needs the Drive STOP counter,
-    Later); no `LINGER_MS` on the readiness Start tracking button after a STOP; the DEC turn sign and the Auto thresholds
+    Later); the DEC turn sign and the Auto thresholds
     are first guesses to confirm under the sky.
   - Z: a late `:XSQ<id>#` from one phone can stop another phone's newer hold run on the same axis (the Drive keys
     `holdStop` on `_holdRun`, not on the owner; it only ever stops); after a Link reboot the Drive still counts the Focus
@@ -381,7 +381,6 @@ file. Slices and their order: `docs/architecture.md` §8.
     the 50 s preset); no target writes `NT` instead of leaving the part out. Names stay UTC.
   - Nights switch at local noon (from the site's longitude, or the phone's UTC offset), not noon UTC: east of ~UTC+6 a
     night splits in the evening today (Japan 21:00, East Australia 22:00). Names and FITS keep UTC.
-  - Settings subpages: long explanations move into "?" help tooltips.
   - Network selector on the LCD (saved networks, join one, Own WiFi) and on the USB console (list, scan, add, remove,
     join, Own WiFi; the console has `wifi join`, `wifi add` and `wifi forget` since 2026-12-11). Drive <-> Link parity: the LCD reads and sets it over `:XN`.
   - Faster downloads over WiFi: 89 KB/s on the Link's own access point (24 KB/s on home WiFi) while the radio can do
@@ -445,8 +444,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Update all: `allJob`'s failure rules (order of calls on TLS, `Update`, the SD task, the loader session) have no host
     test (no seam). After a failed install that leaves the Drive in its loader, Update all refuses `norobin` (retry: the
     Drive box's "Install from the card"). A custom or loader-less Drive older than the Link keeps the banner although
-    Update all refuses it (reason shown). The `older` text reads "not newer than this Link" also when the Drive is
-    ahead. A refused banner check (`busy`) leaves `#allMsg` empty. A corrupt-but-signed Link image would surface only as
+    Update all refuses it (reason shown). A corrupt-but-signed Link image would surface only as
     `end` after the Drive was updated.
   - Set home from solve: the RA home estimate carries cone error and polar misalignment / sin(pole distance), about 3x
     the polar error at 20 deg: a two-point fit if the sky test shows scatter. Southern sites are refused (upstream's
@@ -458,13 +456,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Polar loop and drift: "per night" is per Link boot (a reboot resets the 20' budget); the divergence check looks only
     at the first window after a significant nudge; the drift fit is one window along one direction (minimum norm), not
     a two-axis fit across hour angles; session frames offset by the re-centring pulses may smear.
-  - Select sheet: Back / the Android back gesture does not close it (no history entry); no typeahead; a disabled trigger
-    (language load) loses keyboard focus; no JS test runner in the repo.
   - Optics (S8, only if it comes up again): unticking the preset in use falls to another eyepiece-alone preset (three
-    such presets = three confirms); prefer an eyepiece + Barlow fallback or hint at it. `tools/wiki_shots/serve.py` does
-    not model POST /api/optics.
-  - Align page: the autofocus curve's "?" sits on its own line; **Use measured** lives only in the closed Align >
-    Advanced card (add a one-line hint on the Solve card).
+    such presets = three confirms); prefer an eyepiece + Barlow fallback or hint at it.
   - Dark frames: a run leaves ~1.2 GB of RAW (`OAFE/NIGHTS/<night>/DARKRUNS/...`, 120 x 9.8 MB): offer deleting a pair's RAW folder
     once its master exists (never for a stopped or failed pair); no "Stack again" button (only `POST /api/cam/stack`), so a light session made before its dark stays without it ("Later" says so);
     the Later prompt fires only while the Camera page is open and is dropped when another session ends first; `chk` is
@@ -472,7 +465,9 @@ file. Slices and their order: `docs/architecture.md` §8.
     box); darks carry no DATE-OBS; `session::active()` (not `busy()`) is false between pairs, so camera settings can
     change there.
 - **Bright-star test follow-ups (was Easy start).** Meridian side: the cost only avoids bodies within 30 min of the
-  meridian; read the firmware's side rule and prefer the side the next target uses.
+  meridian; read the firmware's side rule and prefer the side the next target uses (left open: the side depends on the
+  home position, the RA limit rows and the hemisphere in `Mount::CalculateStepperPositions`, and the page does not know
+  the next target; needs a rule decided first).
 - **Phone Adjust leftovers (the redesign shipped in v0.20).** Focus mm: 4096 half steps per motor turn, gear 4 and 20 mm
   per knob turn are assumptions until measured (Focus card settings). Set home from a solve anywhere in the sky: see
   the Set home from solve bullet of the v0.19 follow-ups.

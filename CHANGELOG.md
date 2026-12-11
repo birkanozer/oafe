@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Settings pages: the long explanations (location, motor settings, driver check, saved hotspots, star catalog build,
+  phone icon) moved from open paragraphs into the "?" sheets of their buttons and headings; the Tycho-2 credit stays
+  visible under the catalog.
+- Phone page, choice sheets: the phone's Back gesture closes an open sheet (it owns one history entry), typing a name
+  jumps to the next row starting with it, and a choice button that is busy (language loading) keeps keyboard focus.
+- Phone Adjust and Align: the autofocus curve's "?" rides on the state line instead of a line of its own, and the Solve
+  card says where Use measured is (Camera and focus settings) whenever the solve offers it.
+- Update page: the `older` refusal reads "not newer than the installed version" (it also fires when the Drive is the part
+  that is ahead), and the banner's Update all says "Link busy" instead of nothing when the release lookup is refused.
+- Align readiness list: Start tracking does nothing for 2.5 s after a STOP, like the mount bar's start (a panic second
+  tap starts nothing).
+- `tools/wiki_shots/serve.py`: the mock models more of POST `/api/optics` (scalar settings, Use measured, preset naming,
+  removal, clear).
+
 ## [v0.22.0-beta.2] - 2026-12-11
 
 ### Added

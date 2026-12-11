@@ -57,6 +57,7 @@ button { font:inherit; padding:10px var(--s3); color:var(--fg); background:var(-
 select.pickv { display:none !important; }
 .pickbtn { display:flex; align-items:center; justify-content:space-between; gap:var(--s2); width:100%; margin-top:var(--s1); padding:10px; text-align:left; font-size:var(--fs-m); color:var(--fg); background:var(--bg); border:1px solid var(--inb); }
 .pickbtn::after { content:"▾"; content:"▾" / ""; flex:none; color:var(--dim); }
+.pickbtn[aria-disabled=true] { color:var(--dim); border-color:var(--line); background:var(--bg); opacity:.8; cursor:default; }
 .pickbtn .pv { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .pickbtn.hbtn { width:auto; margin:0; padding:var(--s1) var(--s2); }
 #pick { position:fixed; inset:0; z-index:22; }

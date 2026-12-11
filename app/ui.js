@@ -52,8 +52,10 @@ export const on = (ev, fn) => (subs[ev] ||= []).push(fn);
 export const emit = (ev, arg) => (subs[ev] || []).forEach((fn) => fn(arg));
 // The pinned STOP's count: a sequence that ends in motion takes stopMark() first and sends nothing once stopped(mark)
 // (a STOP pressed between its steps must not be followed by a GoTo); its waits end there too.
-let stops = 0;
-on("stop", () => { stops++; if (askDone) answer(false); });
+let stops = 0, stopAt = 0;
+on("stop", () => { stops++; stopAt = Date.now(); if (askDone) answer(false); });
+export const LINGER_MS = 2500; // after a STOP (or motion, a fault, a bar tap) a start waits this long: a panic second tap starts nothing
+export const lingering = () => Date.now() - stopAt < LINGER_MS; // for starts outside the bar (the Align readiness list)
 export const stopMark = () => stops;
 export const stopped = (m) => m !== stops;
 
@@ -277,8 +279,11 @@ export async function postJson(url, body) {
 // theme; CSS cannot restyle it). Each <select> stays in the DOM, hidden, as the value store: .value, .selectedIndex,
 // options added or renamed later, .disabled and the "change" event all keep working. A button in front of it shows the
 // current text and opens one bottom sheet (listbox: 44 px rows, the current one marked, arrows / Home / End / Enter /
-// Escape, focus back on the button). A select with an aria-label but no <label> takes its name from that.
+// Escape, typing a name jumps to it, the phone's Back gesture closes it, focus back on the button). A select with an
+// aria-label but no <label> takes its name from that.
 let pickN = 0, pk = null, pkOpen = null; // pk: the sheet's elements, built on first use; pkOpen: {sel, btn} while open
+let pkType = "", pkTypeAt = 0; // typeahead: what was typed, when the last key came
+let pkBack = false; // a history.back() of ours is in flight: its popstate is not a Back gesture and closes nothing
 let pkDown = false, pkLate = false; // a finger is down on the list; a re-render waits for it (a tap on a replaced row gives no click)
 
 function pickBuild() {
@@ -294,7 +299,7 @@ function pickBuild() {
   document.body.append(root);
   // A tap on the dock (STOP) or anywhere outside closes it and still goes through; the backdrop's own tap only closes.
   document.addEventListener("pointerdown", (ev) => {
-    if (pkOpen && !root.contains(ev.target)) pickClose(false);
+    if (pkOpen && !root.contains(ev.target)) pickAway();
     else if (list.contains(ev.target)) pkDown = true;
   }, true);
   const up = () => { // after the click that follows, so a tapped row is still there for it
@@ -317,14 +322,32 @@ function pickBuild() {
     else if (ev.key === "ArrowUp") go(next(at < 0 ? items.length : at, -1));
     else if (ev.key === "Home") go(next(-1, 1));
     else if (ev.key === "End") go(next(items.length, -1));
-    else if (ev.key === " ") ev.preventDefault(); // chosen on keyup: a Space chosen on keydown would click the trigger it returns to
+    else if (ev.key.length === 1 && ev.key !== " ") { // typeahead: the next enabled row starting with what was typed
+      const now = Date.now(), q = (now - pkTypeAt > 800 ? "" : pkType) + ev.key.toLowerCase();
+      pkType = q;
+      pkTypeAt = now;
+      const n = items.length, from = Math.max(at, 0) + (q.length === 1 ? 1 : 0);
+      for (let k = 0; k < n; k++) {
+        const li = items[(from + k) % n];
+        if (li.getAttribute("aria-disabled") !== "true" && li.textContent.toLowerCase().startsWith(q)) { li.focus(); break; }
+      }
+      ev.preventDefault();
+    } else if (ev.key === " ") ev.preventDefault(); // chosen on keyup: a Space chosen on keydown would click the trigger it returns to
     else if (ev.key === "Enter" && at >= 0 && !ev.repeat) { ev.preventDefault(); pickChoose(at); }
   });
   document.addEventListener("keyup", (ev) => {
     if (pkOpen && ev.key === " " && pk.list.contains(document.activeElement)) pickChoose([...pk.list.children].indexOf(document.activeElement));
   });
-  on("page", () => pickClose(false));
-  on("ask", () => pickClose(false));
+  // The Back gesture closes it: the open sheet owns one history entry (same URL). Every other close takes the entry
+  // off again with history.back() (while it is still the current one) and swallows that popstate, so one Back always
+  // does something. A page change has pushed its own entry: the stale one is skipped when Back lands on it.
+  addEventListener("popstate", (ev) => {
+    if (pkBack) pkBack = false;
+    else if (pkOpen) pickClose(true, false);
+    else if (ev.state && ev.state.pk) history.back();
+  });
+  on("page", pickAway);
+  on("ask", pickAway);
   return { root, title, list };
 }
 
@@ -344,16 +367,37 @@ function pickRender(focusFirst) {
 function pickOpen(sel, btn) {
   pk ||= pickBuild();
   pickClose(false);
-  pkOpen = { sel, btn };
+  // Nothing to push while our own back is in flight (the sheet then has no Back gesture, but works).
+  const entry = !pkBack;
+  if (entry && !(history.state && history.state.pk)) history.pushState({ pk: 1 }, "");
+  pkOpen = { sel, btn, entry };
   btn.setAttribute("aria-expanded", "true");
   pk.root.hidden = false;
   pickRender(true);
 }
 
-function pickClose(refocus) {
+// Closed by a tap elsewhere, a page change or a confirm box: the tap may still navigate (its click comes after this), and a
+// history.back() before that would undo it. So the entry goes only later, and only if it is still the current one.
+function pickAway() {
+  pickClose(false, false);
+  setTimeout(() => {
+    if (pkOpen || !(history.state && history.state.pk)) return;
+    pkBack = true;
+    setTimeout(() => { pkBack = false; }, 1000);
+    history.back();
+  }, 400);
+}
+
+function pickClose(refocus, leave = true) { // leave: also drop the history entry (not when the Back gesture already did)
   if (!pkOpen) return;
-  const { btn } = pkOpen;
+  const { btn, entry } = pkOpen;
   pkOpen = null;
+  pkType = "";
+  if (leave && entry && history.state && history.state.pk) {
+    pkBack = true;
+    setTimeout(() => { pkBack = false; }, 1000); // no popstate came: do not swallow a real Back later
+    history.back();
+  }
   btn.setAttribute("aria-expanded", "false");
   pk.root.hidden = true;
   if (refocus && btn.isConnected) btn.focus({ preventScroll: true });
@@ -375,7 +419,11 @@ function pickEnhance(sel) {
   const val = el("span", { class: "pv" });
   const btn = el("button", { type: "button", class: "pickbtn " + sel.className, id: "pk" + n, "aria-haspopup": "listbox", "aria-expanded": "false" }, val);
   if (span) { span.id ||= "pl" + n; btn.setAttribute("aria-labelledby", span.id + " pk" + n); } // a label click opens it too (first control in the label)
-  btn.onclick = () => (pkOpen && pkOpen.sel === sel ? pickClose(true) : pickOpen(sel, btn));
+  btn.onclick = () => {
+    if (btn.getAttribute("aria-disabled") === "true") return;
+    if (pkOpen && pkOpen.sel === sel) pickClose(true);
+    else pickOpen(sel, btn);
+  };
   sel.before(btn);
   sel.classList.add("pickv");
   const sync = () => { // the button follows the select; nothing changes (and an open sheet is not rebuilt) unless the select did
@@ -384,9 +432,9 @@ function pickEnhance(sel) {
     if (sig === sel._pk) return;
     sel._pk = sig;
     val.textContent = i < 0 ? "–" : o[i].text;
-    btn.disabled = sel.disabled || !o.length;
+    btn.setAttribute("aria-disabled", String(sel.disabled || !o.length)); // not [disabled]: that would drop the keyboard focus (language load)
     if (!span && sel.getAttribute("aria-label")) btn.setAttribute("aria-label", sel.getAttribute("aria-label") + ": " + val.textContent);
-    if (pkOpen && pkOpen.sel === sel) { if (btn.disabled) pickClose(false); else if (pkDown) pkLate = true; else pickRender(false); }
+    if (pkOpen && pkOpen.sel === sel) { if (btn.getAttribute("aria-disabled") === "true") pickClose(false); else if (pkDown) pkLate = true; else pickRender(false); }
   };
   for (const p of ["value", "selectedIndex"]) { // set from code: no event, no mutation, so the setters tell the button
     const d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, p);
@@ -400,6 +448,6 @@ function pickEnhance(sel) {
 const pickScan = (n) => { for (const s of n.tagName === "SELECT" ? [n] : n.querySelectorAll("select")) if (!s.classList.contains("pickv")) pickEnhance(s); };
 new MutationObserver((recs) => {
   for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1) pickScan(n);
-  if (pkOpen && !pkOpen.sel.isConnected) pickClose(false);
+  if (pkOpen && !pkOpen.sel.isConnected) pickAway();
 }).observe(document.body, { subtree: true, childList: true });
 pickScan(document.body);

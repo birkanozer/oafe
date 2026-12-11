@@ -392,6 +392,7 @@ function renderAf() {
   $("afState").textContent = !af ? "" : af.state === "off" ? t("afOff") :
     t("af_" + af.state) + (af.best != null ? " · " + t("afBest", af.best) : "") + (af.error ? " · " + afErr(af.error) : "") +
     (running ? " · " + t("afSamples", (af.samples || []).length) : "");
+  $("afState").hidden = !$("afState").textContent; // its "?" (the curve's help) rides on this line
   const pts = (af && af.samples) || [];
   const svg = $("afPlot");
   svg.toggleAttribute("hidden", pts.length < 2); // an SVG element has no .hidden property

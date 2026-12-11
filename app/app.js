@@ -1,7 +1,7 @@
 // Entry: router, header, the docked STOP bar, the mount polls, Status, banners and the automatic clock.
 import { t, errText, getLang, setLang, LANGS, ready } from "./text.js";
 import { link, onLink, send, stop, connect, stopPending, onStopOwed, pageMoving, onMove, lastAct } from "./lx.js";
-import { $, S, L, parseXu, lockText, on, emit, ask, el, fillGrid, fmtDeg, getJson, postJson, setText, stopMark, stopped, sleep } from "./ui.js";
+import { $, S, L, parseXu, lockText, on, emit, ask, el, fillGrid, fmtDeg, getJson, postJson, setText, stopMark, stopped, sleep, LINGER_MS } from "./ui.js";
 import "./help.js";
 import * as A from "./astro.js";
 import "./point.js";
@@ -48,7 +48,6 @@ addEventListener("hashchange", route);
 // (S.autoRun, solve.js: the automatic alignment moves the mount between its solves) the action is STOP. A network stall (link down or no fresh
 // :XU#) keeps the last state words for GRACE_MS, but the action is STOP from its first moment (what it shows is what it
 // does: a tap then stops, never starts); after that "Not connected" / "No reply".
-const LINGER_MS = 2500; // after motion, a fault or any bar tap a start action waits this long: a panic second tap starts nothing
 const GRACE_MS = 3000;
 let stopUntil = 0, barErr = "", graceSt = "", badSince = 0; // graceSt: the last state key from a live, fresh state
 const stale = () => !S.xu || Date.now() - S.xuAt > 4000;

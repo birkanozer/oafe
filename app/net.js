@@ -717,7 +717,7 @@ on("updAll", async () => {
     for (let i = 0; updPoll && i < 120; i++) await sleep(500); // the check's own poll ends it
   }
   if (allTarget()) return allStart();
-  $("allMsg").textContent = allReason();
+  $("allMsg").textContent = allReason() || t("fail", errText("busy")); // no reason and no release: the lookup was refused (Link busy)
 });
 
 // The Link's pushes (push.js): info on every page, the rest while their Settings tab is open.
