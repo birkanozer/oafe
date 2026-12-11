@@ -1,8 +1,10 @@
 #include <Arduino.h>
 #include <LittleFS.h>
+#include <esp_crypto_lock.h>
 
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
 #include "BridgeConfig.hpp"
 #include "core/Arbiter.hpp"
@@ -333,6 +335,19 @@ void setup()
     Serial.setTxBufferSize(4096);
     Serial.begin(115200);
     Serial.setTxTimeoutMs(2);
+    // The console's write locks (UART and USB-JTAG VFS) are created at the first stdout write: an IDF error log during
+    // an HTTPS loan (esp-tls "select() timeout") put both in the RAW DMA reserve's hole for good (bench 2026-12-10,
+    // heap hooks). Created now, before the reserve is taken.
+    std::fputs("\n", stdout);
+    std::fflush(stdout);
+    // Same for the lazy locks of the first HTTPS session: the MPI and SHA/AES hardware locks (the first certificate
+    // key check took the MPI lock inside the hole for good, bench 2026-12-11) and newlib's time locks (time() in the
+    // certificate date check).
+    esp_crypto_mpi_lock_acquire();
+    esp_crypto_mpi_lock_release();
+    esp_crypto_sha_aes_lock_acquire();
+    esp_crypto_sha_aes_lock_release();
+    (void)time(nullptr);
     tlsmem::begin();  // mbedTLS's big blocks to PSRAM, before the WiFi supplicant or any HTTPS session uses it
     mem::reserveBegin();  // the RAW init's DMA block, before NVS, WiFi, httpd and the tasks split the internal heap
     tlsmem::log("boot");

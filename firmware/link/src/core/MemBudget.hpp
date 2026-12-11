@@ -209,6 +209,9 @@ constexpr uint32_t kMemReserveRetryMs = 10000u;  // a failed try costs one heap_
 // A camera init while an HTTPS session has the block out waits up to this for it to come back (hw/Mem reserveCamera,
 // reserveLive): an init meanwhile would put its DMA buffer, then the live view's, in the hole (bench t10 step 5).
 constexpr uint32_t kMemReserveTlsWaitMs = 30000u;
+// A RAW init waits up to this after a failed take-back for the block (hw/Mem reserveCamera): bench 2026-12-10, the
+// closed connection's state left the hole 2-10 s after a check.
+constexpr uint32_t kMemReserveRetakeWaitMs = 15000u;
 // The live view setup's DMA block as the largest-block number must show it: kMemLiveDma, the allocator's size-class
 // rounding (up to 512 bytes here) and heap poisoning's 12.
 constexpr uint32_t kMemLiveDmaNeed = kMemLiveDma + 1024u;

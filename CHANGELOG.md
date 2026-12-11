@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Docs
 - Troubleshooting: a Windows laptop may not list `OAFE-Link` for minutes.
 
+### Fixed
+- **Sessions failing `lowmem` after the boot update check.** When the Link's release check timed out its first
+  connection, the error line it logged created the console's two write locks inside the camera's memory block, lent to
+  the check at that moment; the block came back split and every session failed `lowmem` until a reboot. The same
+  happened, at random, even after a check that worked: the first secure connection created the chip's maths-hardware
+  lock there. These locks are now made at boot. A session, guide or Frame start right after a check also waits up to 15 s for that block instead of
+  failing.
+
 ### Security
 - Python packages of the installer, CI and the release workflow are pinned by hash: `tools/requirements.txt` (made from
   `tools/requirements.in` with `uv pip compile --universal --python-version 3.10 --generate-hashes`), installed with

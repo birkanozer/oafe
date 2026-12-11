@@ -40,6 +40,7 @@ const MemPort kPort{alloc, release};
 DmaReserve reserve(kPort);  // under reserveMutex
 SemaphoreHandle_t reserveMutex = nullptr;
 std::atomic<uint32_t> reserveBytes{0};
+std::atomic<uint32_t> lostMs{0};  // when a back() last failed to take the block (0: held, or never lost)
 
 const char *ownerName(uint8_t who)
 {
@@ -86,6 +87,10 @@ void reserveBack(uint8_t who)
     xSemaphoreGive(reserveMutex);
     if (!tried)
         return;
+    if (n)
+        lostMs = 0;
+    else if (!lostMs.load())  // the first failure dates the loss (a failed RAW deinit's back must not renew it)
+        lostMs = pdTICKS_TO_MS(xTaskGetTickCount()) | 1u;
     char where[48];  // FAILED: something long-lived sits in the hole; the next RAW init tries as without one
     if (n)
         std::snprintf(where, sizeof(where), "reserve back (%s) %lu", ownerName(who), static_cast<unsigned long>(n));
@@ -114,37 +119,47 @@ void *reserveIfShort(uint32_t block, uint8_t who)
 // A camera init (RAW or live view) while an HTTPS session has the block out: its DMA buffer would land in the hole, the
 // live view's after it, and the take-back would fail for good (bench t10 step 5: a session 1 s after a check). Waits for
 // the loan to come back and the block to be taken again, at most kMemReserveTlsWaitMs or until stop() says so; logged
-// when it waited. A loan that freed nothing (the block in use in place) is no reason to wait.
-static void waitTlsLoan(bool (*stop)())
+// when it waited. A loan that freed nothing (the block in use in place) is no reason to wait. `retake` (a RAW init): a
+// block lost at a back() less than kMemReserveRetakeWaitMs ago is also waited for, tried every 250 ms (the closed
+// connection's state leaves the hole within seconds; a RAW init meanwhile would fail "lowmem").
+static void waitTlsLoan(bool (*stop)(), bool retake)
 {
     if (!reserveMutex)
         return;
     uint32_t ms = 0;
-    bool held   = false;
+    bool held = false, loaned = false;
     for (;; ms += 250)
     {
         xSemaphoreTake(reserveMutex, portMAX_DELAY);
         const bool lent = (reserve.out() & DmaReserve::Tls) && !reserve.held();
+        loaned          = loaned || lent;
         if (!lent && !reserve.held() && !reserve.out())
             reserve.take();  // the loop's retry, sooner (a closed connection's TCP state may still sit in the hole)
         held         = reserve.held() != 0;
+        const bool lost = !held && !reserve.out();
         reserveBytes = reserve.spare();
         xSemaphoreGive(reserveMutex);
-        if ((ms == 0 && !lent) || (!lent && held) || ms >= kMemReserveTlsWaitMs || (stop && stop()))
+        if (held)
+            lostMs = 0;
+        const uint32_t since = pdTICKS_TO_MS(xTaskGetTickCount()) - lostMs.load();
+        // a loan still out, or one waited for whose block is not taken yet: up to the TLS wait (both paths)
+        const bool loan = loaned && !held && ms < kMemReserveTlsWaitMs;
+        const bool wait = loan || (retake && lost && lostMs.load() && since < kMemReserveRetakeWaitMs);
+        if (!wait || (stop && stop()))
             break;
         vTaskDelay(pdMS_TO_TICKS(250));
     }
     if (ms == 0)
         return;
     char where[64];
-    std::snprintf(where, sizeof(where), "reserve wait (tls) %lu ms%s", static_cast<unsigned long>(ms),
+    std::snprintf(where, sizeof(where), "reserve wait %lu ms%s", static_cast<unsigned long>(ms),
                   held ? "" : ": not back, the camera init goes on");
     log(where);
 }
 
 bool reserveLive()
 {
-    waitTlsLoan(nullptr);
+    waitTlsLoan(nullptr, false);
     void *block = nullptr;
     uint32_t n  = 0;
     if (reserveMutex)
@@ -181,6 +196,8 @@ void reserveRetry()
     const uint32_t n = tried ? reserve.take() : reserve.held();
     reserveBytes     = reserve.spare();
     xSemaphoreGive(reserveMutex);
+    if (n)
+        lostMs = 0;
     if (tried && n)
     {
         char where[40];
@@ -191,7 +208,7 @@ void reserveRetry()
 
 void reserveCamera(bool (*stop)())
 {
-    waitTlsLoan(stop);
+    waitTlsLoan(stop, true);
     void *block = nullptr;
     uint32_t n  = 0;
     bool again = false, out = false;

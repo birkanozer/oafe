@@ -198,7 +198,14 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   buffer it was split for good (bench t10); the re-stack's refusal check counts it (`refusal(..., true)`). A new RAW init path or HTTPS client lends it too; a
   check of free internal RAM before an HTTPS session counts `mem::reserved()` (0 while the camera has the block). A take-back often fails right after an
   HTTPS session (the closed connection's TCP state sits in the hole for a while): the loop retries it every
-  `kMemReserveRetryMs` (`mem::reserveRetry`, "heap reserve taken again").
+  `kMemReserveRetryMs` (`mem::reserveRetry`, "heap reserve taken again"), and a RAW init up to `kMemReserveRetakeWaitMs`
+  after the failed take waits for it ("heap reserve wait"). Anything long-lived first allocated during a loan lands in the
+  hole for good: lazily created objects are made in `setup()` before the reserve (the console's write locks, made by
+  the first stdout write, i.e. any IDF log line: an esp-tls error during a check split it until a reboot; the crypto
+  hardware locks, `esp_crypto_mpi_lock` from the first certificate key check, and newlib's time locks). IDF and newlib
+  create a `_lock_t` mutex (92 B) at its first use: a new library path first used inside a loan gets its lock made
+  there too. The heap-hook walk that named them: `CONFIG_HEAP_USE_HOOKS` + `heap_caps_walk` over the hole after a
+  failed take-back.
 - **Photos in the session RAW mode.** Every photo the Link keeps (session frames and stacks, single shots included: a
   single shot is a session of one frame; dark runs and masters) uses the session RAW mode by default in the code, never a
   setting: hardware 2x2 binned ISP RAW set B, 1280x948, 8-bit (ruling 2026-12-09; `hw/Session` `kB2`, `setupBin2`,
