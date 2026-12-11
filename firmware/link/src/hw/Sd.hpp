@@ -35,9 +35,19 @@ esp_err_t postLayout(httpd_req_t *req);
 // card too (its file calls fail then), so a close job still frees its FILE after the card was pulled.
 bool job(bool (*fn)(void *), void *ctx);
 // Inside a job (the SD task): a FAT is mounted. A job that calls FatFs directly (f_readdir on a folder opened before
-// the card went) checks it first: FatFs' own objects point into the freed volume then. POSIX file calls need not (the
-// unmount dropped their fds: they fail with EBADF).
+// the card went) checks it first: FatFs' own objects point into the freed volume then.
 bool cardUp();
+// Inside a job: counts the mounts (a format's remount too). A FatFs object kept across jobs records it at its open and is
+// left alone once it changed: the card was pulled and mounted again in between (cardUp() is true again).
+uint32_t mountGen();
+// A FILE kept open across jobs (inside jobs only). The unmount does not drop every fd (IDF 5.5 esp_vfs_unregister_with_id
+// clears only fds below VFS_MAX_COUNT), so after a quick pull and remount a kept FILE's fd can reach a file of the new
+// volume. open() is fopen that records the mount (nullptr also when kMaxKept are open); live(f) is false once the card
+// went or was mounted again (a FILE not from open(): cardUp()), and each read or write job asks it first; close(f) frees
+// it without touching the fd when it is stale (false then, or when fclose failed).
+FILE *open(const char *path, const char *mode);
+bool live(FILE *f);
+bool close(FILE *f);
 // net/Files' worker only (one caller): post() hands fn(ctx) to this task and returns at once (a download's next block
 // is read while the current one is sent; no mutex held meanwhile, so session jobs go on in between); posted() waits for
 // it and gives its result as job() does. Every post() needs its posted() before the next one or before ctx goes away.

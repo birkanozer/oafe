@@ -79,6 +79,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   border (~9 % of the frame), so it reads lower than before for the same frames.
 
 ### Fixed
+- Link: a file kept open across card jobs (a catalog build's temp file and upload, an object search, a download) is
+  no longer read or written after the card was pulled and quickly put back: the unmount leaves some file handles
+  pointing at the card driver, so such a handle could reach a file of the new volume. The SD task records the mount
+  each kept file was opened on; a read or write after a remount fails, and the close frees it without touching the
+  new volume.
+- Link: `cam off` typed on the console while the boot camera probe retries (3 x 2 s) ends the retries and leaves the
+  camera off; before, the next retry still brought the camera up and it was turned off only after that.
+- Link: `manifest.json` and the icon are never answered 503 while the page tasks are busy (a download, the Frame
+  loop): the browser fetches them by itself and never asks again, so they go out at once from the server task (both
+  under 2 KB, well within the socket's send buffer).
+- Link: a card pulled and put back between two reads of a folder listing no longer lets the listing read the old
+  volume's folder object: the SD task counts mounts (a format's remount too) and a listing stops when the count changed.
+- Link: a catalog build (stars or objects) no longer waits "memory" forever on an idle Link. Its 18 KB task stack
+  needed one internal block that size and the idle heap's largest is 11-14 KB, so the task never started, with no log
+  line. The stack is in PSRAM now (the build never touches flash), its two 8 KB buffers go to PSRAM when
+  internal RAM is short or taking them would leave a file's HTTPS session less than 24 KB, and a failed task start is
+  logged. The HTTPS check (internal free plus the held RAW reserve
+  of at least 24 KB) stays as it was.
 - Automatic Centre after a GoTo: a GoTo from the phone or Stellarium that ends between two of the Link's once-a-second
   `:XU#` polls was missed (the Arrived card took it as arrived after 4 s); it now counts (the Drive's last target
   changed with one client move between two Tracking polls; a Sync never counts). An LCD GoTo that short is still

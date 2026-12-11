@@ -75,6 +75,27 @@ uint64_t upTotal     = 0;
 uint64_t upGot       = 0;
 uint32_t lastPieceMs = 0;
 std::atomic<bool> building{false};
+// The build task (oafe_cat): its stack is in PSRAM (an idle Link's largest internal block, 11-14 KB on the bench, never
+// fits 18 KB), so it suspends itself at its end and the loop deletes it (reapBuildTask, vTaskDeleteWithCaps): its 24 KB
+// must not stay a long-lived PSRAM block (the RAW frame buffer's one 4.9 MB block). Only a holder of `building` touches it.
+TaskHandle_t buildTaskH = nullptr;
+std::atomic<bool> reapDue{false};  // a build task ended (endBuild) and is not deleted yet
+
+// The caller won `building`. True when no finished build task is left (deleted now, or none); false when it has not
+// suspended itself yet (endBuild clears `building` just before it suspends): `wait` gives it up to 100 ms (never the loop).
+bool reapBuildTask(bool wait)
+{
+    if (!buildTaskH)
+        return true;
+    for (int i = 0; wait && i < 50 && eTaskGetState(buildTaskH) != eSuspended; ++i)
+        vTaskDelay(2);
+    if (eTaskGetState(buildTaskH) != eSuspended)
+        return false;
+    vTaskDeleteWithCaps(buildTaskH);
+    buildTaskH = nullptr;
+    reapDue    = false;
+    return true;
+}
 // httpd task only (one handler at a time): the upload's running hash, and an objects.bin upload's record walk (PSRAM,
 // ~14 KB: every record checked as it arrives, a card-reader copy is checked again by every query).
 mbedtls_sha256_context upSha;
@@ -230,24 +251,26 @@ struct FileJob
 bool openFile(void *c)
 {
     auto *j = static_cast<FileJob *>(c);
-    j->f    = std::fopen(j->path, j->mode);
+    j->f    = sd::open(j->path, j->mode);  // kept across jobs: every job asks sd::live first
     return j->f != nullptr;
 }
 bool writeFile(void *c)
 {
     auto *j = static_cast<FileJob *>(c);
-    return std::fwrite(j->p, 1, j->n, j->f) == j->n;
+    return sd::live(j->f) && std::fwrite(j->p, 1, j->n, j->f) == j->n;
 }
 bool readFile(void *c)
 {
     auto *j = static_cast<FileJob *>(c);
-    j->n    = std::fread(const_cast<uint8_t *>(j->p), 1, j->n, j->f);
+    if (!sd::live(j->f))
+        return false;
+    j->n = std::fread(const_cast<uint8_t *>(j->p), 1, j->n, j->f);
     return !std::ferror(j->f);
 }
 bool closeFile(void *c)
 {
     auto *j       = static_cast<FileJob *>(c);
-    const bool ok = std::fclose(j->f) == 0;
+    const bool ok = sd::close(j->f);
     j->f          = nullptr;
     return ok;
 }
@@ -530,7 +553,8 @@ const char *stopReason()
     if (cancelReq)
         return "cancelled";
     // Every camera job, the loops included: stepping aside also gives the build's PSRAM and internal blocks back for the
-    // RAW init (hw/Mem refusal, core/MemBudget), so a loop must not start beside a build that keeps them.
+    // RAW init (hw/Mem refusal, core/MemBudget; its task's PSRAM stack within a loop pass, catalog::tick), so a loop must
+    // not start beside a build that keeps them.
     if (session::busy())
         return "session";
     if (solve::busy() || robinfw::busy() || sd::formatting() || !sd::writable())
@@ -940,6 +964,17 @@ const char *assemble(uint8_t *buf, uint8_t *out, uint32_t &stars)
 }
 
 // The end of either build (its own task): the status, the loop's tick, then the task goes.
+// A build's download and card buffer: internal RAM (card DMA straight from it) when that still leaves each file's HTTPS
+// session its cfg::kTlsMinInternal (the per-file check), else PSRAM (the card driver bounces it a sector at a time:
+// slower card writes, but the build neither waits on fragmented internal RAM nor starves its own sessions).
+void *chunkAlloc()
+{
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) + mem::reserved() >= cfg::kTlsMinInternal + cfg::kCatChunk)
+        if (void *p = heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_INTERNAL))
+            return p;
+    return heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_SPIRAM);
+}
+
 void endBuild(const char *err)
 {
     const bool stopForNow = err && updapi::resultOf(err) != updapi::OnlineTimer::Result::Hard;
@@ -947,8 +982,9 @@ void endBuild(const char *err)
     cancelReq = false;
     doneErr   = err;
     doneState = 2;
+    reapDue   = true;
     building  = false;
-    vTaskDelete(nullptr);
+    vTaskSuspend(nullptr);  // a PSRAM stack: the loop's tick (or the next start) deletes it
 }
 
 // The outbound socket for one source file (the firmware checks get it between files): nullptr when
@@ -970,8 +1006,8 @@ void buildTask(void *)
 {
     const uint32_t t0  = millis();
     const char *err    = nullptr;
-    auto *buf  = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_INTERNAL));
-    auto *out  = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_INTERNAL));
+    auto *buf  = static_cast<uint8_t *>(chunkAlloc());
+    auto *out  = static_cast<uint8_t *>(chunkAlloc());
     auto *inf  = static_cast<tinfl_decompressor *>(heap_caps_malloc(sizeof(tinfl_decompressor), MALLOC_CAP_SPIRAM));
     auto *dict = static_cast<uint8_t *>(heap_caps_malloc(TINFL_LZ_DICT_SIZE, MALLOC_CAP_SPIRAM));
     if (!buf || !out || !inf || !dict)
@@ -1104,7 +1140,8 @@ struct HeadJob
 bool writeHeadJob(void *c)
 {
     auto *j = static_cast<HeadJob *>(c);
-    return std::fseek(j->f, 0, SEEK_SET) == 0 && std::fwrite(j->head, 1, objects::kHeadBytes, j->f) == objects::kHeadBytes;
+    return sd::live(j->f) && std::fseek(j->f, 0, SEEK_SET) == 0 &&
+           std::fwrite(j->head, 1, objects::kHeadBytes, j->f) == objects::kHeadBytes;
 }
 
 // objects.bin.part read back: its header against `bytes`, every record walked, the SHA-256 of the whole file.
@@ -1214,8 +1251,8 @@ const char *buildObjects(uint8_t *buf, uint8_t *out, uint32_t &count, uint64_t &
 void objectsTask(void *)
 {
     const uint32_t t0 = millis();
-    auto *buf         = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_INTERNAL));
-    auto *out         = static_cast<uint8_t *>(heap_caps_malloc(cfg::kCatChunk, MALLOC_CAP_INTERNAL));
+    auto *buf         = static_cast<uint8_t *>(chunkAlloc());
+    auto *out         = static_cast<uint8_t *>(chunkAlloc());
     uint32_t count    = 0;
     uint64_t net      = 0;
     const char *err   = buf && out ? buildObjects(buf, out, count, net) : "memory";
@@ -1241,6 +1278,11 @@ const char *startBuild(File kind)
     bool expected = false;
     if (!building.compare_exchange_strong(expected, true))
         return "busy";
+    if (!reapBuildTask(true))  // the loop's tick normally deleted it already
+    {
+        building = false;
+        return "busy";
+    }
     cancelReq = false;
     buildKind = kind;
     portENTER_CRITICAL(&lock);
@@ -1255,10 +1297,14 @@ const char *startBuild(File kind)
     st.assembling = false;  // a restarted build is not the last build's assembly (the resume scan)
     portEXIT_CRITICAL(&lock);
     doneState = 1;
-    // 6 KB more than the firmware download: TLS plus the build's frames (sort, lambdas, the line buffer).
-    if (xTaskCreatePinnedToCore(kind == File::Objects ? objectsTask : buildTask, "oafe_cat", cfg::kGhStackBytes + 6144,
-                                nullptr, 1, nullptr, 0) != pdPASS)
+    // 6 KB more than the firmware download: TLS plus the build's frames (sort, lambdas, the line buffer). PSRAM: the task
+    // never touches flash, reads included (no NVS, LittleFS or partition reads; card work goes through the SD task).
+    if (xTaskCreatePinnedToCoreWithCaps(kind == File::Objects ? objectsTask : buildTask, "oafe_cat",
+                                        cfg::kGhStackBytes + 6144, nullptr, 1, &buildTaskH, 0,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
     {
+        buildTaskH = nullptr;
+        mem::log("catalog: no memory for the build task");
         building  = false;
         doneState = 0;
         setPhase(catapi::Phase::Failed, "memory");
@@ -1316,6 +1362,12 @@ void tick(uint32_t nowMs, bool online)
             userRetryAt = nowMs + (r == R::Busy ? cfg::kCatBusyMs : cfg::kCatRetryMs);
         doneState = 0;
     }
+    bool expected = false;  // an ended build's PSRAM stack back now, not at the next build; never beside a start
+    if (reapDue && building.compare_exchange_strong(expected, true))
+    {
+        reapBuildTask(false);  // not suspended yet: the next pass
+        building = false;
+    }
     // Only a build the user asked for (~160 MB of their mobile data); a missing catalog is offered by the page (offerBuild).
     if (doneState != 0 || building)
         return;
@@ -1369,13 +1421,13 @@ bool objOpenJob(void *c)
 {
     auto *j = static_cast<ObjRead *>(c);
     struct stat sb {};
-    if (stat(kObj, &sb) != 0 || !S_ISREG(sb.st_mode) || (j->f = std::fopen(kObj, "rb")) == nullptr)
+    if (stat(kObj, &sb) != 0 || !S_ISREG(sb.st_mode) || (j->f = sd::open(kObj, "rb")) == nullptr)
         return false;
     uint8_t head[objects::kHeadBytes];
     const size_t n = std::fread(head, 1, sizeof(head), j->f);
     if (!objects::checkHead(head, n, static_cast<uint64_t>(sb.st_size), j->count))
     {
-        std::fclose(j->f);
+        sd::close(j->f);
         j->f = nullptr;
         return false;
     }
@@ -1386,14 +1438,14 @@ bool objReadJob(void *c)
 {
     auto *j  = static_cast<ObjRead *>(c);
     j->stale = j->gen != objGen;
-    if (j->stale)
+    if (j->stale || !sd::live(j->f))
         return false;
     j->n = std::fread(j->buf, 1, j->n, j->f);
     return !std::ferror(j->f);
 }
 bool objCloseJob(void *c)
 {
-    std::fclose(static_cast<ObjRead *>(c)->f);
+    sd::close(static_cast<ObjRead *>(c)->f);
     return true;
 }
 }  // namespace

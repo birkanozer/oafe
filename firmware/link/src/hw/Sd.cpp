@@ -79,6 +79,7 @@ bool postResult            = false;
 
 // SD task only.
 sdmmc_card_t *card  = nullptr;  // the mounted card (the FAT VFS owns it); nullptr = nothing mounted
+uint32_t mounts     = 0;        // mountGen(): SD task only
 bool seen           = false;    // a card answered and is published as present; cleared when it stops answering
 bool noFat          = false;    // that card has no FAT we can mount: no remount try while it stays
 uint8_t fatFails    = 0;        // ESP_FAIL mounts in a row on that card
@@ -142,6 +143,7 @@ esp_err_t mount(bool formatIfNoFat)
     const sdmmc_host_t h            = hostConfig();
     const sdmmc_slot_config_t s     = slotConfig();
     const esp_vfs_fat_mount_config_t m = mountConfig(formatIfNoFat);
+    ++mounts;  // a new volume, or none: an FF_DIR from before is stale either way
     const esp_err_t e               = esp_vfs_fat_sdmmc_mount(kMount, &h, &s, &m, &card);
     if (e != ESP_OK)
     {
@@ -374,6 +376,7 @@ void format()
     {
         cardBytes                    = bytesOf(*card);
         esp_vfs_fat_mount_config_t m = mountConfig(false);
+        ++mounts;  // the format remounts the volume
         const esp_err_t e            = esp_vfs_fat_sdcard_format_cfg(kMount, card, &m);
         uint64_t total               = 0;
         uint64_t avail               = 0;
@@ -616,6 +619,56 @@ bool job(bool (*fn)(void *), void *ctx)
 }
 
 bool cardUp() { return card != nullptr; }
+uint32_t mountGen() { return mounts; }
+
+namespace
+{
+constexpr int kMaxKept = 8;  // a catalog build keeps 2, an object query 1, a download 1
+struct Kept
+{
+    FILE *f;
+    uint32_t gen;
+};
+Kept kept[kMaxKept] = {};  // SD task only
+Kept *keptOf(FILE *f)
+{
+    for (Kept &k : kept)
+        if (f && k.f == f)
+            return &k;
+    return nullptr;
+}
+}  // namespace
+
+FILE *open(const char *path, const char *mode)
+{
+    Kept *slot = nullptr;
+    for (Kept &k : kept)
+        if (!slot && !k.f)
+            slot = &k;
+    FILE *f = slot ? std::fopen(path, mode) : nullptr;
+    if (f)
+        *slot = Kept{f, mounts};
+    return f;
+}
+
+bool live(FILE *f)
+{
+    const Kept *k = keptOf(f);
+    return card != nullptr && (!k || k->gen == mounts);
+}
+
+bool close(FILE *f)
+{
+    if (!f)
+        return false;
+    Kept *k          = keptOf(f);
+    const bool stale = !live(f);
+    if (k)
+        *k = Kept{};
+    if (stale)
+        f->_file = -1;  // its fd may be a new volume's file now: fclose frees the FILE, close(-1) fails harmlessly
+    return std::fclose(f) == 0 && !stale;
+}
 
 void post(bool (*fn)(void *), void *ctx)
 {

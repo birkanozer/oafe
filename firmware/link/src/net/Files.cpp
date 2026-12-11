@@ -208,7 +208,7 @@ struct FileOpen
 bool fileOpenJob(void *p)
 {
     auto *j = static_cast<FileOpen *>(p);
-    j->f    = std::fopen(j->path, "rb");
+    j->f    = sd::open(j->path, "rb");  // kept across jobs: each read asks sd::live first
     return j->f != nullptr;
 }
 struct FileRead
@@ -224,13 +224,15 @@ bool fileReadJob(void *p)
 {
     auto *j         = static_cast<FileRead *>(p);
     const int64_t t = now();
+    if (!sd::live(j->f))
+        return false;
     j->got          = std::fread(j->buf, 1, j->cap, j->f);
     j->us           = now() - t;
     return !std::ferror(j->f);
 }
 bool fileCloseJob(void *p)
 {
-    std::fclose(static_cast<FILE *>(p));
+    sd::close(static_cast<FILE *>(p));
     return true;
 }
 bool removeJob(void *p) { return unlink(static_cast<const char *>(p)) == 0; }
@@ -259,6 +261,7 @@ struct DirCtx
     char fatPath[kPathMax + 8];
     bool open;
     bool end;
+    uint32_t gen;  // sd::mountGen() at the open: the volume dir belongs to
     // what a batch does with each entry
     Page *page;   // add it
     Window *win;  // or rank it: the nights (winNights) or group `group`'s items (core/Files listItem)
@@ -286,6 +289,7 @@ bool dirOpenJob(void *p)
         std::snprintf(full, sizeof(full), "%d:/%s", d, c->fatPath);
         c->open = f_opendir(&c->dir, full) == FR_OK;
         c->end  = false;
+        c->gen  = sd::mountGen();
         return c->open;
     }
     return false;
@@ -293,7 +297,7 @@ bool dirOpenJob(void *p)
 bool dirReadJob(void *p)
 {
     auto *c = static_cast<DirCtx *>(p);
-    if (!sd::cardUp())  // the folder's volume is gone (freed): no FatFs call on it
+    if (!sd::cardUp() || c->gen != sd::mountGen())  // the folder's volume is gone (freed, maybe mounted again): no FatFs call on it
         return false;
     for (int i = 0; i < kDirBatch; ++i)
     {
@@ -346,7 +350,7 @@ bool dirReadJob(void *p)
 bool dirCloseJob(void *p)
 {
     auto *c = static_cast<DirCtx *>(p);
-    if (c->open && sd::cardUp())  // FF_DIR lives in c: nothing to free when the volume is gone
+    if (c->open && sd::cardUp() && c->gen == sd::mountGen())  // FF_DIR lives in c: nothing to free when the volume is gone
         f_closedir(&c->dir);
     c->open = false;
     return true;
@@ -1047,6 +1051,7 @@ constexpr int kPageTasks        = 2;
 constexpr uint32_t kPageStack   = 6144;   // in PSRAM, as the worker's, whose size these sends ran on (never flash or NVS)
 constexpr uint32_t kPageStallS  = 2;      // per send() call, so the deadline is looked at often
 constexpr size_t kPageSlice     = 4096;
+constexpr size_t kInlineAsset   = 2048;  // gzip bytes a busy sendAsset still sends from the httpd task (far below the send buffer)
 QueueHandle_t pageQueue         = nullptr;
 int pageBusy                    = 0;  // jobs handed off and not yet complete (lock)
 
@@ -1205,8 +1210,17 @@ esp_err_t sendAsset(httpd_req_t *req, const assets::Asset &a)
 {
     if (handOff(req, PageJob{nullptr, &a, 0}))
         return ESP_OK;
-    // Busy: refused and closed (its socket frees). The page itself retries by itself; a script or icon is fetched again
-    // by the browser or the page's retry.
+    // A tiny one (manifest.json, the icon) fits the socket's send buffer, so it goes out here at once: the browser
+    // fetches those by itself and never asks again after a 503 (the page cannot retry them).
+    if (a.len <= kInlineAsset)
+    {
+        httpd_resp_set_type(req, a.type);
+        httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+        httpd_resp_set_hdr(req, "ETag", a.etag);
+        httpd_resp_set_hdr(req, "Cache-Control", a.cache);
+        return httpd_resp_send(req, reinterpret_cast<const char *>(a.data), a.len);
+    }
+    // Busy: refused and closed (its socket frees). The page reloads itself, a language file has the page's retry.
     httpd_resp_set_status(req, "503 Service Unavailable");
     httpd_resp_set_hdr(req, "Connection", "close");
     httpd_resp_set_hdr(req, "Retry-After", "2");

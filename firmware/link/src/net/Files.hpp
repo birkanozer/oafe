@@ -15,7 +15,7 @@
 //   first; the next page starts after the last name. Same refusals.
 // - GET /api/images (the Images page's paged listing; the shapes at getImages in Files.cpp, core/Files imagesQuery).
 // - The bundled page and assets (net/Http getStatic) go out from two page tasks of their own (sendAsset), each within
-//   2 KB/s plus 10 s (one only beside a download or a Frame preview): never on the httpd task, never behind a download, not counted in busy(); a third at once gets 503.
+//   2 KB/s plus 10 s (one only beside a download or a Frame preview): never on the httpd task, never behind a download, not counted in busy(); a third at once gets 503 (an asset of 2 KB or less goes out from the httpd task instead).
 // - GET /api/files (no dir) -> {"busy":bool,"deleting":bool,"last":"ok"|"failed"|""}: the worker's state, from the
 //   httpd task without touching the card; "last" is the result of the last delete ("" while one runs).
 // - POST /api/files {"delete":"<file, or a run folder>"} or {"session":"<run folder>"} (its frames, stack files and
@@ -43,7 +43,8 @@ bool busy();   // any task: a download, listing or delete runs or waits (a forma
 bool deleting();  // any task: a delete is admitted or running (sessions and re-stacks are refused meanwhile)
 // httpd task (net/Http getStatic): the 200 reply of a bundled page or asset (its head with Content-Length, then the
 // flash body, within 2 KB/s plus 10 s) done by one of the page tasks. Returns the handler's result: handed over, or,
-// with the page tasks busy (one only beside a download or a Frame preview), a 503 (Retry-After; index.html a page that reloads itself) and the session closed.
+// with the page tasks busy (one only beside a download or a Frame preview), a 503 (Retry-After; index.html a page that reloads itself) and the session closed;
+// an asset of 2 KB or less (manifest.json, the icon) is sent at once from the httpd task instead (the browser never asks again).
 esp_err_t sendAsset(httpd_req_t *req, const assets::Asset &a);
 // httpd task (net/Update refusals): the reply and its FIN are out; a page task reads up to `left` more body bytes
 // (at most updapi::kLingerMs), then closes the session. True: handed over (the handler returns ESP_OK); false (both

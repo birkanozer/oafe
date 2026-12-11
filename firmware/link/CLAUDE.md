@@ -31,7 +31,7 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
   `Console` (the USB console on `Serial`, polled by the loop, a few bytes a pass; left out of `OAFE_SELFTEST` /
   `OAFE_SESSIONTEST` / `OAFE_CARDDUMP`, which read the port themselves), `Log` (`blog::printf`: the USB log plus a ring for the console),
   `TlsMem` (mbedTLS's allocator: big blocks to PSRAM; the heap numbers for logs and `status`), `Files` (one worker task for
-  `GET /api/cam/file`, `GET`/`POST /api/files`, `GET /api/images`, `GET /api/objects`, `GET /api/stars`: downloads, folder pages, the nights listing, deletes, the object search, the star cone, off the httpd task; beside it two page tasks that send the bundled page assets (each within 2 KB/s plus 10 s; one only beside a download or the Frame loop; one more at once gets 503) and linger over a refused upload's body before the close, also off the httpd task).
+  `GET /api/cam/file`, `GET`/`POST /api/files`, `GET /api/images`, `GET /api/objects`, `GET /api/stars`: downloads, folder pages, the nights listing, deletes, the object search, the star cone, off the httpd task; beside it two page tasks that send the bundled page assets (each within 2 KB/s plus 10 s; one only beside a download or the Frame loop; one more at once gets 503, except manifest.json and the icon, sent at once from the httpd task) and linger over a refused upload's body before the close, also off the httpd task).
 - `src/hw/` `Mem` (`core/MemBudget` on the board: heap_caps as `BufSet`'s port, `mem::view()`, `mem::log()`'s `heap <step>:` lines, `mem::refusal()`, the RAW DMA reserve), `RobinUart` (owned by `RobinUpdate` during a controller update), `RobinUpdate` (controller updates through
   the OAFE loader in their own task: GitHub download, uploads to `/OAFE/FIRMWARE`, settings backup, `:XNB#`, the loader
   session; Update all (both parts, the Drive first, `core/RobinFw` `allPlan`); `GET/POST /api/robin/update`), `Sd` (microSD task: probe, mount, the folder check at every mount, `BayerFix`'s steps after it, format, jobs
@@ -181,7 +181,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `kHttpMaxSockets` (5) + 3, :4030 listener + 2 clients + one refused, live view listener + viewer + one refused, and one
   outbound HTTPS client (`net/Outbound`: the GitHub update download or check, a catalog build file, one at a time; the next gets `busy`). SNTP, DNS and mDNS use lwIP pcbs; guiding and plate solving open none; a `net/Files` request (download,
   listing) keeps its httpd session while it runs or waits (at most 2), a page asset (`sendAsset`) or a refused upload's
-  linger in a page task too (at most 2, 1 beside a download or the Frame loop, nothing waits: a third gets 503 and closes, since async sessions are never LRU-purged; `net/Ws` refreshes a WebSocket's LRU place on each push), and so does a Frame preview being sent by
+  linger in a page task too (at most 2, 1 beside a download or the Frame loop, nothing waits: a third gets 503 and closes (an asset of 2 KB or less is sent from the httpd task instead), since async sessions are never LRU-purged; `net/Ws` refreshes a WebSocket's LRU place on each push), and so does a Frame preview being sent by
   `hw/Frame`'s send task (at most 1, off the httpd task). A new server or client slot must take its sockets from one of these.
 - **Internal RAM and TLS.** Internal RAM is what runs out first (task stacks, camera DMA, WiFi and lwIP buffers,
   httpd), PSRAM has megabytes. mbedTLS is built for internal RAM only (`sdkconfig.defaults`, as in the prebuilt core), so `net/TlsMem::begin()`
@@ -192,9 +192,12 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   `link|drive lookup|sig|image`, `catalog`); `open()` tries a failed connection once more after `cfg::kGhRetryPauseMs`
   (never a memory failure, a refused redirect or an HTTP status: `updapi::retryOpen`), the first client cleaned up first;
   a failure that is an allocation (`updapi::tlsNoMemory` or its own task's `tlsmem::taskFails()` grew; `fails()` is the
-  total, for the console) reports `tlsmem`, never `net`. A task that writes flash or NVS (`oafe_gh`, `oafe_cat`,
+  total, for the console) reports `tlsmem`, never `net`. A task that touches flash (writes, and reads
+  too: an NVS get, LittleFS, `esp_partition_read`; each turns the cache off, and with it PSRAM; `oafe_gh`,
   `oafe_rfw`, guide, focus, optics, the NVS savers) keeps an
-  internal stack; a PSRAM stack (`xTaskCreatePinnedToCoreWithCaps`) only for a task that never does. A TLS
+  internal stack; a PSRAM stack (`xTaskCreatePinnedToCoreWithCaps`) only for a task that never does (`oafe_cat`, the
+  catalog build: an idle Link's largest internal block is smaller than its 18 KB stack; it suspends itself at its end
+  and the loop deletes it, so its stack never stays a long-lived PSRAM block). A TLS
   session puts ~40 KB of short-lived blocks in PSRAM: the session RAW buffer's one 4.9 MB block must still fit, so keep
   long-lived PSRAM allocations small. A new internal-RAM user of more than a few KB states its size and is checked
   against the boot log's `heap tasks up` / `cam ready` lines and the self-test's `tls.github` margin.

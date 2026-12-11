@@ -622,6 +622,16 @@ void run(void *)
         blog::printf("cam: boot init failed, retry %d of %d in %u ms\n", i, kBootRetries,
                      static_cast<unsigned>(kBootRetryMs));
         vTaskDelay(pdMS_TO_TICKS(kBootRetryMs));
+        portENTER_CRITICAL(&lock);
+        const bool off = offReq;  // `cam off` meanwhile: no more tries, the camera stays off
+        offReq         = false;
+        portEXIT_CRITICAL(&lock);
+        if (off)
+        {
+            setState(CamState::Failed, "off");
+            blog::printf("cam: off by console (boot retries stopped)\n");
+            break;
+        }
         startCamera();
     }
     for (;;)
