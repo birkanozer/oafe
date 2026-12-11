@@ -2043,6 +2043,11 @@ void stackRun(void *)
         {
             j.io        = static_cast<uint8_t *>(mem::reserveIfShort(kMemStackDmaNeed, DmaReserve::Stack));
             j.ioReserve = j.io != nullptr;
+            if (!j.io)  // its own block, under the reserve's claim; stack() adopts it (a failed malloc: stack()'s lowmem)
+            {
+                j.io = static_cast<uint8_t *>(mem::port().alloc(kMemCardIo, MemKind::Dma));
+                mem::reserveBack(DmaReserve::Stack);  // the claim ends
+            }
         }
         stack(s);
         if (j.ioReserve)

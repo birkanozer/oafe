@@ -34,8 +34,9 @@ void recover(const char *what);
 void reserveLend(uint8_t who);
 void reserveBack(uint8_t who);  // best effort: a failed take is logged and tried again at the next back
 // A re-stack's card buffer (hw/Session stackRun: kMemStackDmaNeed): the reserve's block itself when no internal DMA
-// block of that size is free besides it (never freed: reserveBack(Stack) once the stack is done); else nullptr. First
-// waits for a loan to an HTTPS session (as reserveLive) and takes a lost block again.
+// block of that size is free besides it (never freed: reserveBack(Stack) once the stack is done); else nullptr, with the
+// reserve claimed (core/MemBudget DmaReserve::claim) until the caller's reserveBack(Stack) right after its own malloc.
+// First waits for a loan to an HTTPS session (as reserveLive) and takes a lost block again.
 void *reserveIfShort(uint32_t block, uint8_t who);
 // The live view setup (hw/Cam startCamera), before esp_camera_init: the block becomes the driver's DMA buffer when no
 // block of kMemLiveDmaNeed is free besides it ("heap reserve camera <bytes> (live: ...)"), kept until that live view's

@@ -7,8 +7,8 @@ with no phones: each "phone" is its own id over plain HTTP and WebSocket, the co
                                                      also `prime` / `prime clear` on the USB console; the address
                                                      from its `status` when --host is not given
 
-The console stays open for the whole run: opening the port resets the Link on Linux (the CDC driver raises DTR at
-open even with pyserial's dtr=False), so the script waits --boot seconds once after opening it.
+The console stays open for the whole run; it opens with RTS low first (dsrdtr, as tools/oafe_console.py), so the open
+no longer resets the Link (--boot waits anyway, for a Link that was just flashed).
 
 Forgets the stored prime at the start and the end (`prime clear` needs --console; without it, run the console command by
 hand first, or the steps run against whatever phone the Link already stores). Moves nothing on the mount: the STOPs go
@@ -200,9 +200,10 @@ def open_console(name, boot):
     s = serial.Serial()
     s.port, s.baudrate, s.timeout = name, 115200, 0.2
     s.dtr = s.rts = False  # before open (firmware/link/CLAUDE.md "Serial-read trap")
+    s.dsrdtr = True  # RTS low first on Linux: no reset at open
     s.open()
     PORT = s
-    time.sleep(boot)  # the open may have reset the Link: let it boot and join its network
+    time.sleep(boot)  # only after a fresh flash
 
 
 def stops(ws):
@@ -221,7 +222,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--host", help="the Link's address (its IP); default: from the console's status")
     ap.add_argument("--console", metavar="PORT", help="the Link's USB console port (e.g. /dev/ttyACM0)")
-    ap.add_argument("--boot", type=float, default=25, help="seconds to wait after opening the console (default 25)")
+    ap.add_argument("--boot", type=float, default=0, help="seconds to wait after opening the console (default 0; the open no longer resets the Link)")
     args = ap.parse_args()
     if args.console:
         open_console(args.console, args.boot)

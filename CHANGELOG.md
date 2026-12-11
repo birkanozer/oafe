@@ -58,6 +58,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reading is no longer flagged).
 - `reach_estimate.py` needs no numpy any more and uses the Link's 26 s frame limit (was 50 s).
 
+### Fixed
+- `tools/oafe_console.py` on Linux: the port opens with RTS lowered before DTR (pyserial lowered DTR first, after the
+  kernel had raised both, and RTS high with DTR low is the ESP32-S3's USB reset), so opening the console should no
+  longer reset the Link. Not yet confirmed on the bench.
+- A re-stack that finds no RAW DMA reserve to borrow claims it while it allocates its own card buffer, so the Link's
+  retake of a lost reserve can no longer land in the hole that buffer needed (the re-stack then failed `lowmem`).
+
 ## [v0.22.0-beta.3] - 2026-12-11
 
 ### Added

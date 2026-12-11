@@ -154,7 +154,8 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   (`net/Ws`, `net/Http`); never call the arbiter or `wifi::*` from it. Keep a loop pass under 5 ms (STOP latency).
 - **Serial-read trap.** Opening the board's USB serial port with DTR/RTS asserted resets it or drops it into download
   mode. With pyserial set `dtr`/`rts` to False before opening (`s = serial.Serial(); s.port = ...; s.dtr = False;
-  s.rts = False; s.open()`).
+  s.rts = False; s.open()`). On Linux also set `s.dsrdtr = True` before `open()` (as `tools/oafe_console.py` does):
+  pyserial otherwise lowers DTR before RTS after the kernel raised both, and RTS high with DTR low is the reset.
 - **XMC bootloader patch.** This board's 16 MB XMC-type flash (JEDEC 20 70 18) makes the stock IDF bootloader boot-loop
   ("XMC flash startup fail"). `tools/patch_xmc_bootloader.py` patches the built `bootloader.bin` (built from source
   since the IDF build; needs `dio` flash mode) and fails the build when its byte pattern is not found exactly once, e.g.

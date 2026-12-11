@@ -7,14 +7,15 @@
   python tools/oafe_console.py --port COM7 log 50
 
 Finds the Link by its USB IDs (Espressif's USB Serial/JTAG, VID 0x303A) unless --port is given. Opens the port with
-DTR and RTS low, so it never resets the board or drops it into download mode (firmware/link/CLAUDE.md "Serial-read
-trap"). Needs pyserial (pip install pyserial; the project .venv has it with PlatformIO).
+DTR and RTS low (RTS first), so it never resets the board or drops it into download mode (firmware/link/CLAUDE.md
+"Serial-read trap"). Needs pyserial (pip install pyserial; the project .venv has it with PlatformIO).
 
 Read the warning on the wiki page first: with the link cable connected the camera module must not be powered from the
 link and the PC at the same time.
 """
 import argparse
 import getpass
+import os
 import shlex
 import sys
 import threading
@@ -43,7 +44,12 @@ def open_port(name):
     s.timeout = 0.2
     s.dtr = False  # before open(): asserting DTR/RTS resets the ESP32-S3 or enters its ROM download mode
     s.rts = False
+    if os.name == "posix":
+        # Linux raises DTR and RTS together at open, then pyserial lowers DTR before RTS: RTS high with DTR low is the
+        # USB Serial/JTAG chip reset. dsrdtr (no flow control on POSIX) skips that DTR write: RTS goes low first.
+        s.dsrdtr = True
     s.open()
+    s.dtr = False
     return s
 
 

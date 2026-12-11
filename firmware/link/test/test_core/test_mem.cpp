@@ -541,6 +541,25 @@ TEST_F(ReserveTest, ALiveInitsClaimKeepsALostBlockOutOfItsWayUntilItsBuffersAreP
     EXPECT_EQ(h.live.size(), 1u);
 }
 
+TEST_F(ReserveTest, AReStacksClaimKeepsALostBlockOutOfItsCardBufferUntilBack)
+{
+    DmaReserve r(kFake);
+    r.take();
+    r.lend(DmaReserve::Tls);
+    void *pin = fakeAlloc(h.intCap - kMemRawDma + 1, MemKind::Dma);  // a closed connection's TCP state in the hole
+    r.back(DmaReserve::Tls);
+    ASSERT_EQ(r.held(), 0u);
+    const HeapView v{40000, 20000, kMemStackDmaNeed, kFieldPsFree, 4194304};
+    EXPECT_EQ(r.lendIfShort(v, kMemStackDmaNeed, DmaReserve::Stack), nullptr);  // nothing held: its own buffer
+    r.claim(DmaReserve::Stack);  // hw/Mem reserveIfShort
+    fakeFree(pin);               // the hole clears before the stack's malloc
+    EXPECT_EQ(r.take(), 0u);     // the loop's retry meanwhile takes nothing
+    EXPECT_EQ(h.intUsed, 0u);
+    EXPECT_TRUE(r.back(DmaReserve::Stack));  // stackRun, right after its malloc: the block is taken again
+    EXPECT_EQ(r.held(), kMemRawReserve);
+    EXPECT_EQ(r.out(), 0);
+}
+
 TEST(MemBudget, TheParkedReserveCountsForAReStack)
 {
     const MemNeed n = memNeedStack(true);

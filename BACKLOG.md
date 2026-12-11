@@ -45,9 +45,6 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] Step move during a GoTo started from idle makes the GoTo end idle (accepted in point-adjust); a pad jog from idle
   during such a GoTo ends idle too (F1), same family. (patch)
 - [ ] One unexplained USB log stall seen in a Link self-test run (v0.11.0). (patch)
-- [ ] `tools/oafe_console.py` resets the Link at every open on Linux (the CDC driver raises DTR at open even with
-  pyserial's `dtr=False`; seen in the m12 bench). `bench_prime.py` holds one session open instead; the console tool
-  could clear HUPCL or keep the port open. (patch)
 - [ ] Create dark frames fails `lowmem` after its first pair (bench 2026-12-07, 0.21.0-beta.3): pair 2's RAW init needs one
   4.9 MB PSRAM block, and after pair 1's stack the largest was 4.1 MB of 8.2 MB free (fragmented by the stack and JPEG
   buffers). A 15-pair run cannot finish without a reboot between pairs. Fix the order (the stack's long-lived buffers
@@ -57,9 +54,6 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] link-perf WiFi path (bench 2026-12-07): mostly the home WiFi (13 ms ping on the Link's own access point against
   100-350 ms at home); Link-side suspects (`cam_task` at the WiFi task's priority, flash/PSRAM bus contention) not ruled
   out. Router test: see the Phone STOP bar item. (patch)
-- [ ] A re-stack whose reserve take fails can still have its own card buffer race the loop's `reserveRetry` (the hole
-  clears between `reserveIfShort` and the stack's malloc); closing it needs a claim ended in `hw/Session` `stackRun`
-  (fix/cam-batch, left out: hot file). (trivial)
 - [ ] A 20-frame session lost one exposure slot (bench t10, cause unproven: the driver's early handover missing once is the lead); the loop now logs "frame N: M exposure slot(s) lost before it", read the next night's log (patch)
 - [ ] The silent chip reset right after a stack started (bench t10; the stack task now has 12 KB, the cause is unproven: a brownout or glitch fits better than overflow); the boot log now names the reset reason: after any unexplained reboot read it, a reason other than 11 (ESP_RST_USB, the flasher's own reset) is the lead (patch)
 - [ ] BAYERPAT walk limits (m01, accepted): one NVS slot (two cards swapped back and forth walk again once per swap); a

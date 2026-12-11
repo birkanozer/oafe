@@ -124,12 +124,14 @@ void *reserveIfShort(uint32_t block, uint8_t who)
 {
     if (!reserveMutex)
         return nullptr;
-    // A loan out (the re-stack's 202 counted the block) comes back first, and a lost block is taken again here: the
-    // loop's retry never lands in the buffer the caller allocates next. shortcut: a hole that clears between this and
-    // the stack's own malloc still races the retry; closing it needs a claim ended in hw/Session stackRun.
+    // A loan out (the re-stack's 202 counted the block) comes back first, and a lost block is taken again here; when
+    // the caller gets nothing it claims the reserve over its own malloc, so neither the loop's retry nor a back() takes
+    // a lost block into the hole that buffer needs (a hole that clears meanwhile).
     waitTlsLoan(nullptr, false);
     xSemaphoreTake(reserveMutex, portMAX_DELAY);
     void *p      = reserve.lendIfShort(view(), block, who);
+    if (!p)
+        reserve.claim(who);  // ended by the caller's reserveBack(who) right after its malloc
     reserveBytes = reserve.spare();
     xSemaphoreGive(reserveMutex);
     if (p)
