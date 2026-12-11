@@ -93,7 +93,64 @@ TEST(ConsoleTest, Commands)
     EXPECT_EQ(p("wifi txpower 8x").kind, Kind::BadArgs);
     EXPECT_EQ(p("wifi txpower 8 9").kind, Kind::BadArgs);
     EXPECT_EQ(p("wifi join 123456789012345678901234567890123").kind, Kind::BadArgs);  // 33 characters
-    EXPECT_EQ(p("wifi forget x").kind, Kind::BadArgs);
+    c = p("wifi forget  My Home Net ");
+    EXPECT_EQ(c.kind, Kind::WifiForget);
+    EXPECT_STREQ(c.arg, "My Home Net");
+    EXPECT_STREQ(p("wifi forget \"My Home Net\"").arg, "My Home Net");  // one pair of quotes is dropped
+    EXPECT_STREQ(p("wifi join \"My Net\" ").arg, "My Net");
+    EXPECT_EQ(p("wifi join \"\"").kind, Kind::BadArgs);
+    EXPECT_EQ(p("wifi forget").kind, Kind::BadArgs);
+    EXPECT_EQ(p("wifi forget 123456789012345678901234567890123").kind, Kind::BadArgs);
+
+    // wifi add <name> <password>: bare words or "quoted" (spaces kept); "" is an open network
+    c = p("wifi add Home secret123");
+    EXPECT_EQ(c.kind, Kind::WifiAdd);
+    EXPECT_STREQ(c.arg, "Home");
+    EXPECT_STREQ(c.arg2, "secret123");
+    c = p("wifi add \"My Home Net 5G\"   \"pass word 99\"  ");
+    EXPECT_EQ(c.kind, Kind::WifiAdd);
+    EXPECT_STREQ(c.arg, "My Home Net 5G");
+    EXPECT_STREQ(c.arg2, "pass word 99");
+    c = p("wifi add \"Cafe\" \"\"");
+    EXPECT_EQ(c.kind, Kind::WifiAdd);
+    EXPECT_STREQ(c.arg2, "");
+    EXPECT_EQ(p("wifi add").kind, Kind::BadArgs);
+    EXPECT_EQ(p("wifi add Home").kind, Kind::BadArgs);               // a password is always given ("" = open)
+    EXPECT_EQ(p("wifi add Home secret123 extra").kind, Kind::BadArgs);
+    EXPECT_EQ(p("wifi add \"Home secret123").kind, Kind::BadArgs);    // unterminated quote
+    EXPECT_EQ(p("wifi add \"Home\"x secret123").kind, Kind::BadArgs);
+    EXPECT_EQ(p("wifi add \"\" secret123").kind, Kind::BadArgs);      // empty name
+    EXPECT_EQ(p("wifi add 123456789012345678901234567890123 secret123").kind, Kind::BadArgs);  // name 33
+    c = p("wifi add a 1234567890123456789012345678901234567890123456789012345678901234");        // password 64
+    EXPECT_EQ(c.kind, Kind::BadArgs);
+    EXPECT_EQ(c.about, Kind::WifiAdd);
+    EXPECT_EQ(p("wifi add a b c d e f g h").kind, Kind::BadArgs);
+    EXPECT_EQ(std::string(usage(c.about)).find("secret"), std::string::npos);
+
+    // ping [IPv4] [count]
+    c = p("ping");
+    EXPECT_EQ(c.kind, Kind::Ping);
+    EXPECT_FALSE(c.hasIp);
+    EXPECT_EQ(c.n, 10);
+    c = p("ping 8.8.4.4");
+    EXPECT_TRUE(c.hasIp);
+    EXPECT_EQ(c.ip[0], 8);
+    EXPECT_EQ(c.ip[3], 4);
+    EXPECT_EQ(c.n, 10);
+    c = p("ping 203.0.113.9 3");
+    EXPECT_TRUE(c.hasIp);
+    EXPECT_EQ(c.n, 3);
+    c = p("ping 5");  // a lone number is the count, to the gateway
+    EXPECT_FALSE(c.hasIp);
+    EXPECT_EQ(c.n, 5);
+    EXPECT_EQ(p("ping 30").n, 30);
+    EXPECT_EQ(p("ping 31").kind, Kind::BadArgs);
+    EXPECT_EQ(p("ping 0").kind, Kind::BadArgs);
+    EXPECT_EQ(p("ping github.com").kind, Kind::BadArgs);  // names are not resolved
+    EXPECT_EQ(p("ping 1.2.3.256").kind, Kind::BadArgs);
+    EXPECT_EQ(p("ping 1.2.3").kind, Kind::BadArgs);
+    EXPECT_EQ(p("ping 1.2.3.4 5 6").kind, Kind::BadArgs);
+    EXPECT_EQ(p("ping 1.2.3.4 x").kind, Kind::BadArgs);
 
     EXPECT_EQ(p("cam off").kind, Kind::CamOff);
     EXPECT_EQ(p("cam on").kind, Kind::CamOn);
@@ -107,6 +164,9 @@ TEST(ConsoleTest, Commands)
     EXPECT_EQ(p("Cam off").kind, Kind::Unknown);
     EXPECT_NE(std::string(helpText()).find("cam off | cam on"), std::string::npos);
     EXPECT_NE(std::string(helpText()).find("wifi txpower [2..20]"), std::string::npos);
+    EXPECT_NE(std::string(helpText()).find("wifi add <name> <password>"), std::string::npos);
+    EXPECT_NE(std::string(helpText()).find("wifi forget <name>"), std::string::npos);
+    EXPECT_NE(std::string(helpText()).find("ping [IPv4] [count]"), std::string::npos);
 
     c = p("reboot");
     EXPECT_EQ(c.kind, Kind::Reboot);
@@ -175,4 +235,36 @@ TEST(ConsoleTest, LogRing)
     const std::string longLine = std::string(kLogWidth + 30, 'z') + "\n";
     ring.add(longLine.data(), longLine.size());
     EXPECT_EQ(std::strlen(ring.at(kLogLines - 1)), kLogWidth);  // cut
+}
+
+TEST(ConsoleTest, PingStats)
+{
+    PingStats s;
+    char b[96];
+    s.summary(b, sizeof b);
+    EXPECT_STREQ(b, "0 sent, 0 received, 0% loss");
+    s.reply(4);
+    s.reply(2);
+    s.lost();
+    s.reply(9);
+    s.summary(b, sizeof b);
+    EXPECT_STREQ(b, "4 sent, 3 received, 25% loss, min/avg/max 2/5/9 ms");
+    PingStats z;
+    z.lost();
+    z.summary(b, sizeof b);
+    EXPECT_STREQ(b, "1 sent, 0 received, 100% loss");
+}
+
+TEST(ConsoleTest, LineReaderScrub)
+{
+    LineReader r;
+    for (const char *q = "wifi add a secret123\n"; *q; ++q)
+        r.feed(*q);
+    r.scrub();
+    EXPECT_EQ(r.length(), 0u);
+    EXPECT_STREQ(r.line(), "");
+    char b[8] = "secret";
+    wipe(b, sizeof b);
+    EXPECT_EQ(b[0], 0);
+    EXPECT_EQ(b[5], 0);
 }

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- USB console: `wifi add <name> <password>` (the page's saved-network list and rules; quotes for spaces, `""` for an open
+  network; the password is never echoed or logged), `wifi forget <name>` and `ping [IPv4] [count]` (ICMP from the
+  station, default the gateway, in its own task; min/avg/max/loss). `wifi join`/`forget` also take a quoted name.
+  `tools/oafe_console.py` keeps the quotes of a `wifi add` one-shot call and asks for a missing password without echo.
+
 ### Docs
 - Troubleshooting: a Windows laptop may not list `OAFE-Link` for minutes.
 

@@ -1,8 +1,10 @@
 #include "net/Console.hpp"
 
 #include <Arduino.h>
+#include <WiFi.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
+#include <ping/ping_sock.h>
 
 #include <cstdarg>
 #include <cstdio>
@@ -15,6 +17,7 @@
 #include "core/Version.hpp"
 #include "hw/Cam.hpp"
 #include "hw/RobinUpdate.hpp"
+#include "net/Files.hpp"
 #include "net/Log.hpp"
 #include "net/NetView.hpp"
 #include "net/TlsMem.hpp"
@@ -94,6 +97,140 @@ void status(bool moving, bool quiet)
     outf("memory  %s\n", m);
     if (!kBridgeOfficial)
         out("note    custom build: WiFi updates are refused; update with the installer (USB)\n");
+}
+
+// ping: esp_ping runs in its own task (2 KB stack, gone with the run). Its callbacks only count and queue; the loop task
+// prints (Serial and the loop's state stay the loop's), so the console never waits on a reply. One run at a time.
+constexpr uint8_t kPingQ = 16;  // replies waiting for the loop; one a second, so a stalled loop would have to lose 16 s
+struct PingEv
+{
+    uint16_t seq;
+    int32_t ms;  // -1: no reply
+    uint32_t bytes;
+    uint8_t ttl;
+};
+PingEv pingQ[kPingQ];
+uint8_t pingHead = 0, pingTail = 0;  // pingTail..pingHead (modulo kPingQ, one slot kept free)
+PingStats pingStats;
+bool pingEnded = false;
+bool pingRunning = false;
+esp_ping_handle_t pingHdl = nullptr;
+uint8_t pingTarget[4];
+portMUX_TYPE pingLock = portMUX_INITIALIZER_UNLOCKED;
+
+void pingEvent(esp_ping_handle_t h, bool ok)
+{
+    PingEv e{};
+    esp_ping_get_profile(h, ESP_PING_PROF_SEQNO, &e.seq, sizeof e.seq);
+    e.ms = -1;
+    if (ok)
+    {
+        uint32_t t = 0;
+        esp_ping_get_profile(h, ESP_PING_PROF_TIMEGAP, &t, sizeof t);
+        esp_ping_get_profile(h, ESP_PING_PROF_SIZE, &e.bytes, sizeof e.bytes);
+        esp_ping_get_profile(h, ESP_PING_PROF_TTL, &e.ttl, sizeof e.ttl);
+        e.ms = static_cast<int32_t>(t);
+    }
+    portENTER_CRITICAL(&pingLock);
+    if (ok)
+        pingStats.reply(static_cast<uint32_t>(e.ms));
+    else
+        pingStats.lost();
+    if (static_cast<uint8_t>((pingHead + 1) % kPingQ) != pingTail)
+    {
+        pingQ[pingHead] = e;
+        pingHead        = (pingHead + 1) % kPingQ;
+    }
+    portEXIT_CRITICAL(&pingLock);
+}
+
+void pingStart(const Command &c)
+{
+    if (pingRunning)
+        return out("ping: refused: a run is still going\n");
+    // The raw socket is held for the whole run (up to a minute): not while a transfer needs the socket budget.
+    if (update::running() || robinfw::busy() || files::busy())
+        return out("ping: refused: an update or a file transfer runs\n");
+    if (!netview::read().staIp)
+        return outf("ping: refused: station not joined (wifi, wifi join <name>)\n");
+    if (c.hasIp)
+        std::memcpy(pingTarget, c.ip, 4);
+    else
+    {
+        const IPAddress g = WiFi.gatewayIP();
+        if (g == IPAddress(0, 0, 0, 0))
+            return out("ping: refused: no gateway\n");
+        for (int i = 0; i < 4; ++i)
+            pingTarget[i] = g[i];
+    }
+    esp_ping_config_t pc = ESP_PING_DEFAULT_CONFIG();
+    pc.count              = static_cast<uint32_t>(c.n);
+    IP_ADDR4(&pc.target_addr, pingTarget[0], pingTarget[1], pingTarget[2], pingTarget[3]);
+    esp_ping_callbacks_t cbs = {};
+    cbs.on_ping_success      = [](esp_ping_handle_t h, void *) { pingEvent(h, true); };
+    cbs.on_ping_timeout      = [](esp_ping_handle_t h, void *) { pingEvent(h, false); };
+    cbs.on_ping_end          = [](esp_ping_handle_t, void *)
+    {
+        portENTER_CRITICAL(&pingLock);
+        pingEnded = true;
+        portEXIT_CRITICAL(&pingLock);
+    };
+    pingStats = PingStats{};
+    pingHead = pingTail = 0;
+    pingEnded           = false;
+    if (esp_ping_new_session(&pc, &cbs, &pingHdl) != ESP_OK)
+        return out("ping: refused: could not start (out of memory or sockets)\n");
+    pingRunning = true;
+    esp_ping_start(pingHdl);
+    outf("ping %u.%u.%u.%u: %d x, one a second\n", pingTarget[0], pingTarget[1], pingTarget[2], pingTarget[3], c.n);
+}
+
+// Prints what the callbacks queued; after the last reply the summary, and the session is deleted (its task ends itself).
+void pingPump()
+{
+    while (pingRunning)
+    {
+        PingEv e;
+        bool have, ended;
+        portENTER_CRITICAL(&pingLock);
+        have = pingTail != pingHead;
+        if (have)
+        {
+            e        = pingQ[pingTail];
+            pingTail = (pingTail + 1) % kPingQ;
+        }
+        ended = pingEnded;
+        portEXIT_CRITICAL(&pingLock);
+        if (have)
+        {
+            if (e.ms < 0)
+                outf("  seq=%u timeout\n", static_cast<unsigned>(e.seq));
+            else
+                outf("  %u bytes from %u.%u.%u.%u: seq=%u time=%ld ms ttl=%u\n", static_cast<unsigned>(e.bytes), pingTarget[0],
+                     pingTarget[1], pingTarget[2], pingTarget[3], static_cast<unsigned>(e.seq), static_cast<long>(e.ms),
+                     static_cast<unsigned>(e.ttl));
+            continue;
+        }
+        if (!ended)
+            return;
+        char sum[96];
+        pingStats.summary(sum, sizeof sum);
+        outf("ping: %s\n", sum);
+        esp_ping_delete_session(pingHdl);
+        pingRunning = false;
+    }
+}
+
+const char *editWhy(NetEdit r)
+{
+    switch (r)
+    {
+        case NetEdit::Invalid: return "invalid (name 1..32 characters; password empty or 8..63 printable ASCII)";
+        case NetEdit::Full: return "the list is full (wifi forget one first)";
+        case NetEdit::Unknown: return "not a saved network";
+        case NetEdit::Last: return "the only network while Own WiFi is Off";
+        default: return "could not store it";
+    }
 }
 
 void refused(const char *what, const char *err)
@@ -238,6 +375,31 @@ void run(const Command &c, bool moving, bool quiet)
             outf("wifi join: %s is first in the list; the Link joins it at its next round\n", c.arg);
             return;
         }
+        case Kind::WifiAdd:
+        {
+            // The page's save (SavedNets rules, same list and NVS blob): a known name gets the new password, a new one
+            // goes last. The password is never printed or logged, here or in the log.
+            const NetEdit r = wifi::putNet(c.arg, c.arg2);
+            if (r != NetEdit::Ok)
+                return outf("wifi add: refused: %s\n", editWhy(r));
+            outf("wifi add: saved %s (%u of %u); the Link tries it at its next round, wifi join %s puts it first\n", c.arg,
+                 static_cast<unsigned>(netview::readNets().count), static_cast<unsigned>(cfg::kMaxSavedNets), c.arg);
+            return;
+        }
+        case Kind::WifiForget:
+        {
+            const netview::View v = netview::read();
+            const bool inUse      = v.staIp && std::strcmp(c.arg, v.sta) == 0;
+            const NetEdit r       = wifi::removeNet(c.arg);
+            if (r != NetEdit::Ok)
+                return outf("wifi forget: refused: %s\n", editWhy(r));
+            outf("wifi forget: removed %s (%u left)%s\n", c.arg, static_cast<unsigned>(netview::readNets().count),
+                 inUse ? "; the station drops it in a moment" : "");
+            return;
+        }
+        case Kind::Ping:
+            pingStart(c);
+            return;
         case Kind::TxPower:
             if (c.n > 0)
             {
@@ -283,10 +445,19 @@ void poll(uint32_t nowMs, bool moving, bool quiet)
         if (b < 0)
             break;
         if (reader.feed(static_cast<char>(b)))
-            run(parse(reader.line(), reader.length()), moving, quiet);
+        {
+            Command cmd = parse(reader.line(), reader.length());
+            run(cmd, moving, quiet);
+            wipe(&cmd, sizeof cmd);  // a wifi add line holds a password: every copy goes
+            reader.scrub();
+        }
         if (reader.overflow())
+        {
             out("line too long, ignored\n");
+            reader.scrub();  // the dropped line's first characters are still in the buffer
+        }
     }
+    pingPump();
     // Never in the middle of a controller update: a restart after its START leaves the Robin in its loader with no app.
     if (rebootArmed && quiet && !robinfw::busy() && nowMs - rebootAtMs > 500)
     {

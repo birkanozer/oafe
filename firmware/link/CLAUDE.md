@@ -371,5 +371,6 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   install path (`net/Update` upload, GitHub install, `/update`); a new install path checks it too. The update channel
   (`update::channel()`) drives every release lookup, the Drive's included.
 - **The console is the page's twin.** `net/Console` calls the same start functions as the HTTP handlers
-  (`update::consoleStart`, `robinfw::startJob`, `robinfw::startAll`, `wifi::upNet`); never a second install path, never a password printed.
+  (`update::consoleStart`, `robinfw::startJob`, `robinfw::startAll`, `wifi::upNet`/`putNet`/`removeNet`); never a second install path, never a password printed (the
+  console scrubs its line buffer after each line). `ping` is one esp_ping session whose callbacks only count and queue; the loop prints.
 - Credentials and keys never go in the repo.

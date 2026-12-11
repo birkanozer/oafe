@@ -23,6 +23,9 @@ enum class Kind : uint8_t
     Log,           // log [n]: the last n log lines (default 20, at most kLogLines)
     Wifi,          // wifi: the saved networks (names only, never a password) and the link
     WifiJoin,      // wifi join <name>: join a saved network now (`arg` the name)
+    WifiAdd,       // wifi add <name> <password>: save a network (`arg` the name, `arg2` the password, "" = open)
+    WifiForget,    // wifi forget <name>: remove a saved network (`arg` the name)
+    Ping,          // ping [host] [count]: ICMP echo from the Link's station (`hasIp`/`ip` the IPv4 target, else the gateway; `n` the count)
     TxPower,       // wifi txpower [dBm]: show, or set 2..20 dBm, runtime only (the WiFi driver may reset it when WiFi restarts; `status` shows the live value) (`n`; 0 = show); network diagnosis
     CamOff,        // cam off: stop the camera completely (esp_camera_deinit) until cam on; for network diagnosis
     CamOn,         // cam on: start it again (as POST /api/cam {"init":true})
@@ -40,10 +43,30 @@ struct Command
     int n          = 0;      // log: lines wanted; wifi txpower: dBm (0 = show)
     Kind about     = Kind::Empty;  // BadArgs: the command meant (its usage() line)
     char arg[33]   = "";     // channel name or WiFi network name (1..32 characters)
+    char arg2[64]  = "";     // wifi add: the password (0..63 characters; validated by the saved-network rules, never printed)
+    bool hasIp     = false;  // ping: an IPv4 address was given (ip), else the station's gateway
+    uint8_t ip[4]  = {};
+};
+
+// ping's numbers: min/avg/max over the replies, loss over what was sent (the esp_ping callbacks feed it).
+struct PingStats
+{
+    uint32_t sent = 0, got = 0, minMs = 0, maxMs = 0;
+    uint64_t sumMs = 0;
+    void reply(uint32_t ms);
+    void lost() { ++sent; }
+    // "10 sent, 9 received, 10% loss, min/avg/max 2/4/9 ms" (no times when nothing came back)
+    void summary(char *out, size_t cap) const;
 };
 
 // One line without its line end: words split on spaces and tabs, case-sensitive, flags anywhere after the command.
 Command parse(const char *line, size_t n);
+
+// Zeroes n bytes in a way the compiler cannot drop (a line, a copy of it or a command may hold a password).
+void wipe(void *p, size_t n);
+
+// A strict dotted IPv4 address ("203.0.113.9": four decimal numbers 0..255, nothing else); false when it is not one.
+bool parseIp4(const char *s, uint8_t out[4]);
 
 // The usage line of a command kind ("update drive [--yes] [--downgrade] [--card]"), "" for Empty/Unknown.
 const char *usage(Kind k);
@@ -60,6 +83,7 @@ class LineReader
     bool feed(char c);
     const char *line() const { return buf_; }
     size_t length() const { return len_; }
+    void scrub();  // wipes the last line (it may hold a password)
     bool overflow()
     {
         const bool o = overflowSeen_;

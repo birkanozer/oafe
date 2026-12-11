@@ -1,5 +1,6 @@
 #include "core/Console.hpp"
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -8,6 +9,7 @@ namespace bridge::console
 namespace
 {
 constexpr size_t kMaxWords = 6;
+constexpr long kMaxPing    = 30;
 
 struct Words
 {
@@ -15,6 +17,7 @@ struct Words
     const char *w[kMaxWords];
     size_t n = 0;
     bool tooMany = false;
+    ~Words() { wipe(text, sizeof text); }  // the line may hold a password
 };
 
 void split(const char *line, size_t len, Words &out)
@@ -63,6 +66,61 @@ bool flags(const Words &w, size_t from, Command &c, bool allowDown, bool allowCa
     return true;
 }
 
+// The rest of the line after word `wi`, trailing blanks cut, as a name of 1..32 bytes (a name may hold spaces).
+bool restName(const Words &w, size_t wi, const char *line, size_t n, Command &c)
+{
+    const char *rest = line + (w.w[wi] - w.text);
+    size_t len       = n - static_cast<size_t>(w.w[wi] - w.text);
+    while (len > 0 && (rest[len - 1] == ' ' || rest[len - 1] == '\t'))
+        --len;
+    if (len >= 2 && rest[0] == '"' && rest[len - 1] == '"')  // one pair of quotes, as `wifi add` takes them
+    {
+        ++rest;
+        len -= 2;
+    }
+    if (len == 0 || len >= sizeof(c.arg))
+        return false;
+    std::memcpy(c.arg, rest, len);
+    c.arg[len] = '\0';
+    return true;
+}
+
+// The next argument of `wifi add`: "quoted" (spaces kept, no escapes: a name or password with a double quote cannot be
+// typed here, use the page) or a bare word. False: an unterminated quote, text glued to a closing quote, or too long.
+bool nextArg(const char *&p, const char *end, char *out, size_t cap)
+{
+    while (p < end && (*p == ' ' || *p == '\t'))
+        ++p;
+    if (p == end)
+        return false;
+    const char *a = p, *b;
+    if (*p == '"')
+    {
+        ++a;
+        b = a;
+        while (b < end && *b != '"')
+            ++b;
+        if (b == end)
+            return false;
+        p = b + 1;
+        if (p < end && *p != ' ' && *p != '\t')
+            return false;
+    }
+    else
+    {
+        b = a;
+        while (b < end && *b != ' ' && *b != '\t')
+            ++b;
+        p = b;
+    }
+    const size_t len = static_cast<size_t>(b - a);
+    if (len >= cap)
+        return false;
+    std::memcpy(out, a, len);
+    out[len] = '\0';
+    return true;
+}
+
 Command bad(Kind k)
 {
     Command c;
@@ -80,6 +138,17 @@ Command parse(const char *line, size_t n)
     if (w.n == 0)
         return c;
     const char *cmd = w.w[0];
+    if (w.n >= 2 && is(cmd, "wifi") && is(w.w[1], "add"))  // before the word limit: quoted names hold spaces
+    {
+        const char *p   = w.w[1] + 3 - w.text + line;
+        const char *end = line + (n < LineReader::kMaxLine ? n : LineReader::kMaxLine);
+        c.kind          = Kind::WifiAdd;
+        if (!nextArg(p, end, c.arg, sizeof c.arg) || !c.arg[0] || !nextArg(p, end, c.arg2, sizeof c.arg2))
+            return bad(Kind::WifiAdd);
+        while (p < end && (*p == ' ' || *p == '\t'))
+            ++p;
+        return p == end ? c : bad(Kind::WifiAdd);
+    }
     if (w.tooMany)
     {
         c.kind = Kind::Unknown;
@@ -185,21 +254,34 @@ Command parse(const char *line, size_t n)
             c.kind = Kind::TxPower;
             return c;
         }
-        // "wifi join <name>": a name with spaces is the rest of the line after "join"
-        if (w.n >= 3 && is(w.w[1], "join"))
+        // "wifi join|forget <name>": a name with spaces is the rest of the line
+        if (w.n >= 3 && (is(w.w[1], "join") || is(w.w[1], "forget")))
         {
-            const char *rest = line + (w.w[2] - w.text);
-            size_t len       = n - static_cast<size_t>(w.w[2] - w.text);
-            while (len > 0 && (rest[len - 1] == ' ' || rest[len - 1] == '\t'))
-                --len;
-            if (len == 0 || len >= sizeof(c.arg))
-                return bad(Kind::WifiJoin);
-            std::memcpy(c.arg, rest, len);
-            c.arg[len] = '\0';
-            c.kind     = Kind::WifiJoin;
-            return c;
+            const bool join = is(w.w[1], "join");
+            c.kind          = join ? Kind::WifiJoin : Kind::WifiForget;
+            return restName(w, 2, line, n, c) ? c : bad(c.kind);
         }
         return bad(Kind::Wifi);
+    }
+    if (is(cmd, "ping"))  // ping [host] [count]; a lone number is the count
+    {
+        c.kind   = Kind::Ping;
+        c.n      = 10;
+        size_t i = 1;
+        if (i < w.n && parseIp4(w.w[i], c.ip))  // a hostname is no IPv4 address: it falls to the count check below
+        {
+            c.hasIp = true;
+            ++i;
+        }
+        if (i < w.n)
+        {
+            char *e      = nullptr;
+            const long v = std::strtol(w.w[i], &e, 10);
+            if (*e || v < 1 || v > kMaxPing || w.n != i + 1)
+                return bad(Kind::Ping);
+            c.n = static_cast<int>(v);
+        }
+        return c;
     }
     if (is(cmd, "cam"))
     {
@@ -235,8 +317,12 @@ const char *usage(Kind k)
         case Kind::UpdateAll: return "update all [--yes] [--downgrade]";
         case Kind::Progress: return "progress";
         case Kind::Log: return "log [n]";
-        case Kind::Wifi: return "wifi | wifi join <saved network name>";
+        case Kind::Wifi:
+            return "wifi | wifi join <name> | wifi add <name> <password> | wifi forget <name> | wifi txpower [2..20]";
         case Kind::WifiJoin: return "wifi join <saved network name>";
+        case Kind::WifiAdd: return "wifi add <name> <password>  (\"quotes\" around a name or password with spaces; \"\" = open network)";
+        case Kind::WifiForget: return "wifi forget <saved network name>";
+        case Kind::Ping: return "ping [IPv4 address] [count 1..30]";
         case Kind::TxPower: return "wifi txpower [2..20]";
         case Kind::CamOff:
         case Kind::CamOn: return "cam off | cam on";
@@ -262,11 +348,62 @@ const char *helpText()
            "  log [n]                      the last n log lines (default 20)\n"
            "  wifi                         saved networks and the link (no passwords)\n"
            "  wifi join <name>             join a saved network now\n"
+           "  wifi add <name> <password>   save a network (\"quotes\" for spaces; \"\" = open); the password is never shown\n"
+           "  wifi forget <name>           remove a saved network\n"
+           "  ping [IPv4] [count]          ICMP echo from the Link's station (default: the gateway, 10)\n"
            "  wifi txpower [2..20]         show or set the radio's transmit power in dBm (network diagnosis)\n"
            "  cam off | cam on             stop the camera completely / start it again (network diagnosis)\n"
            "  reboot [--yes]               restart the Link\n"
            "Without --yes an install or reboot only says what it would do. The same gates as the phone page apply:\n"
            "nothing installs while the mount moves or tracks, or a session, solve, guiding or autofocus runs.\n";
+}
+
+bool parseIp4(const char *s, uint8_t out[4])
+{
+    for (int i = 0; i < 4; ++i)
+    {
+        if (*s < '0' || *s > '9')
+            return false;
+        unsigned v = 0;
+        int digits = 0;
+        for (; *s >= '0' && *s <= '9'; ++s, ++digits)
+            v = v * 10 + static_cast<unsigned>(*s - '0');
+        if (digits > 3 || v > 255 || (i < 3 ? *s++ != '.' : *s != '\0'))
+            return false;
+        out[i] = static_cast<uint8_t>(v);
+    }
+    return true;
+}
+
+void PingStats::reply(uint32_t ms)
+{
+    ++sent;
+    minMs = got == 0 || ms < minMs ? ms : minMs;
+    maxMs = ms > maxMs ? ms : maxMs;
+    sumMs += ms;
+    ++got;
+}
+
+void PingStats::summary(char *out, size_t cap) const
+{
+    const unsigned loss = sent ? static_cast<unsigned>((sent - got) * 100 / sent) : 0;
+    int n = std::snprintf(out, cap, "%u sent, %u received, %u%% loss", static_cast<unsigned>(sent), static_cast<unsigned>(got), loss);
+    if (got && n > 0 && static_cast<size_t>(n) < cap)
+        std::snprintf(out + n, cap - n, ", min/avg/max %u/%u/%u ms", static_cast<unsigned>(minMs),
+                      static_cast<unsigned>(sumMs / got), static_cast<unsigned>(maxMs));
+}
+
+void wipe(void *p, size_t n)
+{
+    volatile unsigned char *v = static_cast<volatile unsigned char *>(p);
+    while (n--)
+        *v++ = 0;
+}
+
+void LineReader::scrub()
+{
+    wipe(buf_, sizeof buf_);
+    len_ = 0;
 }
 
 bool LineReader::feed(char c)

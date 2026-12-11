@@ -14,6 +14,8 @@ Read the warning on the wiki page first: with the link cable connected the camer
 link and the PC at the same time.
 """
 import argparse
+import getpass
+import shlex
 import sys
 import threading
 import time
@@ -43,6 +45,21 @@ def open_port(name):
     s.rts = False
     s.open()
     return s
+
+
+def join_command(words):
+    """The words of a one-shot command as one console line; `wifi add` gets its name and password quoted again
+    (the shell took the quotes off), so a name or password with spaces, or an empty one, survives."""
+    if words[:2] == ["wifi", "add"]:
+        words = words[:2] + ['"%s"' % w if (not w or " " in w or "\t" in w) else w for w in words[2:]]
+    return " ".join(words)
+
+
+def ask_password(words):
+    """`wifi add <name>` without a password: asks for it with no echo, so it is neither in argv nor in a history."""
+    if words[:2] == ["wifi", "add"] and len(words) == 3:
+        words = words + [getpass.getpass(f"Password for {words[2]!r} (empty: open network): ")]
+    return words
 
 
 def one_shot(s, line, quiet_s):
@@ -75,6 +92,11 @@ def interactive(s):
             line = line.rstrip("\r\n")
             if line.strip() in ("exit", "quit"):
                 break
+            try:
+                words = ask_password(shlex.split(line))
+                line = join_command(words) if words[:2] == ["wifi", "add"] else line
+            except ValueError:  # an unbalanced quote: the Link says what it makes of the line
+                pass
             s.write((line + "\n").encode("ascii", "replace"))
     except KeyboardInterrupt:
         pass
@@ -96,7 +118,7 @@ def main(argv=None):
         sys.exit(f"oafe_console: {e}")
     with s:
         if a.command:
-            one_shot(s, " ".join(a.command), a.wait)
+            one_shot(s, join_command(ask_password(a.command)), a.wait)
         else:
             interactive(s)
 
