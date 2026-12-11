@@ -182,7 +182,7 @@ struct StackJob
     char objRa[kSessionPointingMax]  = "";  // OBJCTRA / OBJCTDEC at the start (a light run), "" = none
     char objDec[kSessionPointingMax] = "";
     OpticsSite site{};   // SITELAT / SITELONG as the location setting let them out at the start (a re-stack: narrowed)
-    double bias = -1;    // a dark run's bias (OAFEBIAS of its master), ADU; -1 = none (a light run, a re-stack)
+    double bias = -1;    // a dark run's bias (OAFEBIAS of its master), ADU; -1 = none (a light run, a re-stack whose text has none)
     double die  = -1;    // the frames' mean ESP32 die C (OAFEDIE); -1 = not known (a re-stack: the die at stack time)
     uint32_t *hot = nullptr;  // the master hot list of the session's prep (core/Calib, mem::port), the stack frees it
     size_t nHot   = 0;
@@ -283,6 +283,34 @@ bool appendText(const char *path, const char *text)
 {
     TextJob j{path, text, "a"};
     return sd::job(textJob, &j);
+}
+
+// The last bias= line of a run's session text (core/Session sessionBiasLine): a dark re-stack's bias, the one the
+// run measured. Only whole lines count (a longer line's tail is never taken for a key).
+struct BiasJob
+{
+    const char *path;
+    double bias = -1;  // the last bias line's value, -1 when that line had none (or there was no bias line)
+};
+bool biasJob(void *p)
+{
+    auto *j = static_cast<BiasJob *>(p);
+    FILE *f = std::fopen(j->path, "r");
+    if (!f)
+        return false;
+    static char line[320];  // the SD task only (off its stack)
+    bool start = true;
+    while (std::fgets(line, sizeof(line), f))
+    {
+        double b    = 0;
+        const int r = start ? sessionBiasLine(line, b) : 0;
+        if (r != 0)
+            j->bias = r > 0 ? b : -1;
+        const size_t n = std::strlen(line);
+        start          = n > 0 && line[n - 1] == '\n';
+    }
+    std::fclose(f);
+    return true;
 }
 
 // A run's folder, new (nights::newRunDir: a repeated name gets the "-<n>" clash suffix, never an earlier run's folder).
@@ -966,6 +994,9 @@ const char *restackScan(Stacker &s, BufSet &bufs)
         nights::nameTarget(v, s.job.req.target, sizeof(s.job.req.target));
     if (!sessionRestackOk(s.job.exposure, s.job.gain))  // a card's header: NaN, zero or out of range
         return "frames";
+    // The run's date for the stack FITS (DATE-OBS), a master and its .txt: frame 1's, else none.
+    if (!fitsCard(hdr, kFitsBlock, "DATE-OBS", v, sizeof(v)) || !sessionTimeOfFits(v, s.job.req.time, sizeof(s.job.req.time)))
+        s.job.req.time[0] = '\0';
     s.job.req.dark = fitsCard(hdr, kFitsBlock, "IMAGETYP", v, sizeof(v)) && std::strcmp(v, "DARK") == 0;
     FitsOptics &o = s.job.optics;  // the optics the frames were taken with, not today's
     o             = FitsOptics{};
@@ -1069,17 +1100,19 @@ struct OutFile
     const char *path;
     FILE *f;
 };
+// The JPEG part is kept open across jobs (one write job per encoder strip): sd::open binds it to the mount, so after a
+// quick card pull and remount a write never reaches a file of the new card (each write asks sd::live first).
 bool outOpenJob(void *p)
 {
     auto *o = static_cast<OutFile *>(p);
-    o->f    = std::fopen(o->path, "wb");
+    o->f    = sd::open(o->path, "wb");
     if (!o->f)  // the night's STACKED folder (a stacked JPEG) is made on its first JPEG
     {
         char dir[kRunPathMax];
         const char *slash = std::strrchr(o->path, '/');
         std::snprintf(dir, sizeof(dir), "%.*s", slash ? static_cast<int>(slash - o->path) : 0, o->path);
         mkdir(dir, 0775);
-        o->f = std::fopen(o->path, "wb");
+        o->f = sd::open(o->path, "wb");
     }
     return o->f != nullptr;
 }
@@ -1092,11 +1125,11 @@ struct OutWrite
 bool outWriteJob(void *p)
 {
     auto *w = static_cast<OutWrite *>(p);
-    return std::fwrite(w->data, 1, w->n, w->f) == w->n;
+    return sd::live(w->f) && std::fwrite(w->data, 1, w->n, w->f) == w->n;
 }
 bool outCloseJob(void *p)
 {
-    return std::fclose(static_cast<FILE *>(p)) == 0;
+    return sd::close(static_cast<FILE *>(p));
 }
 struct JpegSinkCtx
 {
@@ -1122,7 +1155,7 @@ struct LookRows
     const char *path;
     uint8_t *io;
     float *ring;
-    int fd   = -1;
+    FILE *f  = nullptr;  // kept across jobs (sd::open: bound to the mount, each read asks sd::live); read through its fd
     int next = 0;  // the next row to read
     int n    = 0;  // this job's rows
     bool ok  = true;
@@ -1132,19 +1165,21 @@ struct LookRows
 bool lookOpenJob(void *p)
 {
     auto *j        = static_cast<LookRows *>(p);
-    j->fd          = open(j->path, O_RDONLY);
+    j->f           = sd::open(j->path, "rb");
     const off_t at = static_cast<off_t>(kFitsBlock);
-    return j->fd >= 0 && lseek(j->fd, at, SEEK_SET) == at;
+    return j->f && lseek(fileno(j->f), at, SEEK_SET) == at;  // POSIX reads, not stdio: big reads go straight to FatFs
 }
 bool lookReadJob(void *p)
 {
     auto *j               = static_cast<LookRows *>(p);
     constexpr size_t kRow = static_cast<size_t>(kW) * 4;
     const int per         = static_cast<int>(j->ioCap / kRow);
+    if (!sd::live(j->f))
+        return false;
     for (int r = 0; r < j->n; r += per)
     {
         const int rows = j->n - r < per ? j->n - r : per;
-        if (read(j->fd, j->io, rows * kRow) != static_cast<ssize_t>(rows * kRow))
+        if (read(fileno(j->f), j->io, rows * kRow) != static_cast<ssize_t>(rows * kRow))
             return false;
         for (int i = 0; i < rows; ++i)
             calibMasterRows(j->io + i * kRow, kW, 0, j->ring + static_cast<size_t>((j->next + r + i) % kPrepRing) * kW);
@@ -1154,9 +1189,9 @@ bool lookReadJob(void *p)
 bool lookCloseJob(void *p)
 {
     auto *j = static_cast<LookRows *>(p);
-    if (j->fd >= 0)
-        close(j->fd);
-    j->fd = -1;
+    if (j->f)
+        sd::close(j->f);
+    j->f = nullptr;
     return true;
 }
 // nullptr once a read failed or the stack was stopped.
@@ -1164,7 +1199,7 @@ const float *lookRow(void *ctx, int y)
 {
     auto &p = *static_cast<LookRows *>(ctx);
     const uint32_t r0 = millis();
-    if (p.ok && p.fd < 0 && p.next == 0)
+    if (p.ok && !p.f && p.next == 0)
         p.ok = sd::job(lookOpenJob, &p);
     while (p.ok && p.next <= y)
     {
@@ -1351,6 +1386,15 @@ void stack(Stacker &s)
         error = restackScan(s, bufs);
     const int N       = s.job.frames;
     const bool isDark = s.job.req.dark;
+    if (!error && restack && isDark)  // the bias the run measured (its text): with it the re-stack makes the master
+    {
+        BiasJob bj{s.logPath};
+        if (sd::job(biasJob, &bj) && bj.bias >= 0)
+        {
+            s.job.bias = bj.bias;
+            logf(s, "re-stack: bias %.2f ADU from the run's text\n", bj.bias);
+        }
+    }
     bool fitsStarted  = false;
     bool jpgStarted   = false;  // this stack wrote jpgPart (only then may it remove it: a kept one is the only copy)
     // The stack FITS and JPEG are written as <name>.part and renamed once both are whole: a cut, failed or stopped
@@ -1405,25 +1449,39 @@ void stack(Stacker &s)
                                  : 0;
             seen.unreadable = unreadable;
             seen.count      = oldN;
-            // A re-stack has no bias measurement (the bias frames are never saved): it never replaces a master.
-            masterNew = masterSwapOk(seen, restack, N);
-            if (!unreadable && restack)
-                logf(s, "master kept: a re-stack has no bias measurement, OAFE/DARKS/%s stays\n", darkFile);
-            else if (seen.partWaits)  // fitsPath stays the run's own: the stack lands in DARKRUNS
+            // A re-stack has only the bias its run's text kept (the bias frames are never saved), makes a master only
+            // from a whole run, and replaces one only from a run newer than the one that made it (its DATE-OBS; core/Darks
+            // restackMakesMaster): else the master stays and the stack lands in the run folder.
+            char made[24] = "", madeC[17] = "";
+            const bool masterThere  = !absent && !tooShort && !noEnd;
+            const uint32_t madeUtc  = masterThere && fitsCard(ohdr, sizeof(ohdr), "DATE-OBS", made, sizeof(made)) &&
+                                             sessionTimeOfFits(made, madeC, sizeof(madeC))
+                                         ? nights::utcOfCompact(madeC)
+                                         : 0;
+            const bool whole        = restackMakesMaster(s.job.id, N, s.job.bias, false, 0);
+            const bool noBias       = restack && !restackMakesMaster(s.job.id, N, s.job.bias, masterThere, madeUtc);
+            masterNew               = masterSwapOk(seen, noBias, N);
+            if (!unreadable && noBias)
+                logf(s, "master kept: %s, OAFE/DARKS/%s stays\n",
+                     s.job.bias < 0 ? "no bias in the run's text"
+                     : !whole       ? "fewer frames than the run's name counts"
+                                    : "this run is not newer than the one that made the master",
+                     darkFile);
+            else if (seen.partWaits)  // fitsPath stays the run's own: the stack lands in the run folder
                 logf(s, "master kept: OAFE/DARKS/%s.part (a failed swap's, the only copy) waits for the card check at "
                         "the next mount\n",
                      darkFile);
             if (masterNew && (tooShort || noEnd))
                 logf(s, "master replaced: OAFE/DARKS/%s was %s\n", darkFile,
                      tooShort ? "shorter than a FITS header block" : "a header with no END card");
-            if (unreadable)  // fitsPath stays the run's own: the stack lands in DARKRUNS
+            if (unreadable)  // fitsPath stays the run's own: the stack lands in the run folder
                 logf(s, "master kept: OAFE/DARKS/%s could not be read\n", darkFile);
             else if (masterNew)
             {
                 std::snprintf(fitsFinal, sizeof(fitsFinal), "%s", darkPath);
                 logf(s, "dark session: no alignment; the stack is the master dark OAFE/DARKS/%s\n", darkFile);
             }
-            else if (!restack && !seen.partWaits)  // fitsPath stays the run's own: the stack lands in DARKRUNS
+            else if (!noBias && !seen.partWaits)  // fitsPath stays the run's own: the stack lands in the run folder
                 logf(s, "master kept: OAFE/DARKS/%s has %d frames\n", darkFile, oldN);
         }
     }
@@ -1895,7 +1953,7 @@ void stack(Stacker &s)
          static_cast<unsigned long>(readMs / 1000), static_cast<unsigned long>(ec.writeMs / 1000));
     {
         // session.txt's end keys; a dark run's master gets its .txt beside it (shared by every night).
-        // bias: the one used (a light with none: "none"; a dark re-stack, which has none, leaves the run's own line).
+        // bias: the one used (a light with none: "none"; a dark re-stack with none in its text leaves the run's own line).
         char kv[kRunFileMax + 320], bv[24] = "", tv[32] = "temporal_sigma=none\n";
         if (fh.bias >= 0)
             std::snprintf(bv, sizeof(bv), "bias=%.2f\n", fh.bias);
@@ -2139,7 +2197,7 @@ bool begin()
 bool active()
 {
     portENTER_CRITICAL(&lock);
-    const bool a = queued || capturing;
+    const bool a = queued || capturing || hold;  // a dark run's hold: between its pairs too (camera settings wait)
     portEXIT_CRITICAL(&lock);
     return a;
 }

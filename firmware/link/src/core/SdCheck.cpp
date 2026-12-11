@@ -163,7 +163,8 @@ void scanNight(Fs &fs, const std::string &root, const std::string &rel, Report &
     }
 }
 
-// /OAFE: NIGHTS (night folders, scanNight), DARKS (master darks *.fits and their *.txt), CATALOG, FIRMWARE and BACKUP
+// /OAFE: NIGHTS (night folders, scanNight), DARKS (master darks *.fits and their *.txt, RUNS with the dark run folders
+// in it), CATALOG, FIRMWARE and BACKUP
 // (the Link's own files, no folders in them), boot-check.txt and the layout marker. No /OAFE: an empty card.
 void scan(Fs &fs, const std::string &root, Report &r)
 {
@@ -201,9 +202,24 @@ void scan(Fs &fs, const std::string &root, Report &r)
             std::vector<Entry> list;
             if (entries(fs, root, rel, list, r))
                 for (const Entry &f : list)
-                    if (f.dir || (darks && !endsWith(f.name, ".fits") && !endsWith(f.name, ".txt") &&
-                                  !isTempName(f.name.c_str())))
+                {
+                    if (enough(r))
+                        return;
+                    if (darks && f.dir && same(f.name, "RUNS"))  // the dark runs: run folders only (parseLeaf)
+                    {
+                        std::vector<Entry> runs;
+                        if (entries(fs, root, rel + "/" + f.name, runs, r))
+                            for (const Entry &d : runs)
+                            {
+                                nights::Leaf l;
+                                if (!d.dir || !nights::parseLeaf(d.name.c_str(), l))
+                                    stranger(r, rel + "/" + f.name + "/" + d.name);
+                            }
+                    }
+                    else if (f.dir || (darks && !endsWith(f.name, ".fits") && !endsWith(f.name, ".txt") &&
+                                       !isTempName(f.name.c_str())))
                         stranger(r, rel + "/" + f.name);
+                }
         }
         else
             stranger(r, rel);
@@ -302,75 +318,81 @@ void catalogSwap(Fs &fs, const std::string &root, Report &r)
         ++r.errors;
 }
 
-// Every night's run folders: a stack's temp files (its <leaf>.fits.part and its JPEG's .part) put back when they are the
-// only copy, else removed; the ones with no stack listed (RAWS: its STACKED JPEG or its stack FITS; DARKRUNS: its own
-// JPEG or FITS). The stack writes the FITS part, then the JPEG part, then swaps the FITS and only then the JPEG, each
-// swap removing the old file before the rename. So a FITS part is put back when it is whole (wholeFits) and its FITS is
-// gone; a JPEG part (no size rule) only once the FITS swap was done (no FITS part, the FITS in place) and its JPEG is
-// gone. A dark run that made the master has no FITS of its own: its JPEG part goes (the frames stay for a re-stack).
+// Every run folder (each night's RAWS and DARKRUNS, and OAFE/DARKS/RUNS): a stack's temp files (its <leaf>.fits.part and
+// its JPEG's .part) put back when they are the only copy, else removed; the ones with no stack listed (RAWS: its STACKED
+// JPEG or its stack FITS; a dark run: its own JPEG or FITS). The stack writes the FITS part, then the JPEG part, then
+// swaps the FITS and only then the JPEG, each swap removing the old file before the rename. So a FITS part is put back
+// when it is whole (wholeFits) and its FITS is gone; a JPEG part (no size rule) only once the FITS swap was done (no FITS
+// part, the FITS in place) and its JPEG is gone. A dark run that made the master has no FITS of its own: its JPEG part
+// goes (the frames stay for a re-stack).
+void unstackedIn(Fs &fs, const std::string &root, const std::string &folder, Report &r)
+{
+    std::vector<Entry> runs;
+    if (fs.kind(root + "/" + folder) != Kind::Dir || !fs.list(root + "/" + folder, runs))
+        return;
+    static const std::string kNightsTop = "OAFE/NIGHTS/";
+    // The report's name: "<night>/<GROUP>/<run>" in a night, "DARKS/RUNS/<run>" (reportText adds /OAFE/[NIGHTS/]).
+    const std::string shown = folder.compare(0, kNightsTop.size(), kNightsTop) == 0 ? folder.substr(kNightsTop.size())
+                                                                                     : folder.substr(5);
+    for (const Entry &e : runs)
+    {
+        if (!e.dir || e.name == "." || e.name == "..")
+            continue;
+        const std::string dir = folder + "/" + e.name, run = root + "/" + dir;
+        char jpg[nights::kRunDirMax + 16], fits[nights::kLeafMax + 8];
+        if (!nights::stackJpg(dir.c_str(), jpg, sizeof(jpg)) ||
+            !nights::runFile(nights::RunFile::StackFits, e.name.c_str(), 0, fits, sizeof(fits)))
+            continue;
+        const std::string fitsFile = run + "/" + fits, jpgFile = root + "/" + jpg;
+        const bool fitsPart = fs.kind(fitsFile + ".part") == Kind::File;
+        for (const std::string &part : {fitsFile + ".part", jpgFile + ".part"})
+        {
+            if (fs.kind(part) != Kind::File)
+                continue;
+            const bool isFits = part == fitsFile + ".part";
+            const int whole   = isFits && fs.kind(fitsFile) == Kind::None ? wholeFits(fs, root, part, r) : 0;
+            if (whole < 0)
+                continue;  // unreadable: kept (counted)
+            const bool only = isFits ? whole > 0
+                                     : !fitsPart && fs.kind(fitsFile) == Kind::File && fs.kind(jpgFile) == Kind::None;
+            if (only)
+            {
+                restorePart(fs, root, part, r);
+                continue;
+            }
+            const std::string prel = part.substr(root.size());
+            if (fs.remove(part))
+            {
+                ++r.removed;
+                note(r, "removed " + prel);
+            }
+            else
+            {
+                ++r.errors;
+                note(r, "cannot remove " + prel);
+            }
+        }
+        if (fs.kind(root + "/" + jpg) != Kind::None || fs.kind(run + "/" + fits) != Kind::None)
+            continue;
+        ++r.unstacked;
+        if (r.sessions.size() < kMaxSessions)
+            r.sessions.push_back(shown + "/" + e.name);
+    }
+}
+
 void unstacked(Fs &fs, const std::string &root, Report &r)
 {
     const std::string top = root + "/OAFE/NIGHTS";
     std::vector<Entry> nightsList;
-    if (fs.kind(top) != Kind::Dir || !fs.list(top, nightsList))
-        return;  // an unreadable NIGHTS was counted by removeTemps
-    for (const Entry &n : nightsList)
-    {
-        if (!n.dir || nights::nightKey(n.name.c_str()) == 0)
-            continue;
-        for (const nights::Group g : {nights::Group::Sessions, nights::Group::DarkRuns})
+    if (fs.kind(top) == Kind::Dir && fs.list(top, nightsList))  // an unreadable NIGHTS was counted by removeTemps
+        for (const Entry &n : nightsList)
         {
-            const std::string rel = n.name + "/" + nights::groupFolder(g);
-            std::vector<Entry> runs;
-            if (fs.kind(top + "/" + rel) != Kind::Dir || !fs.list(top + "/" + rel, runs))
+            if (!n.dir || nights::nightKey(n.name.c_str()) == 0)
                 continue;
-            for (const Entry &e : runs)
-            {
-                if (!e.dir || e.name == "." || e.name == "..")
-                    continue;
-                const std::string run = top + "/" + rel + "/" + e.name;
-                char jpg[nights::kRunDirMax + 16], fits[nights::kLeafMax + 8];
-                const std::string dir = "OAFE/NIGHTS/" + rel + "/" + e.name;
-                if (!nights::stackJpg(dir.c_str(), jpg, sizeof(jpg)) ||
-                    !nights::runFile(nights::RunFile::StackFits, e.name.c_str(), 0, fits, sizeof(fits)))
-                    continue;
-                const std::string fitsFile = run + "/" + fits, jpgFile = root + "/" + jpg;
-                const bool fitsPart = fs.kind(fitsFile + ".part") == Kind::File;
-                for (const std::string &part : {fitsFile + ".part", jpgFile + ".part"})
-                {
-                    if (fs.kind(part) != Kind::File)
-                        continue;
-                    const bool isFits = part == fitsFile + ".part";
-                    const int whole   = isFits && fs.kind(fitsFile) == Kind::None ? wholeFits(fs, root, part, r) : 0;
-                    if (whole < 0)
-                        continue;  // unreadable: kept (counted)
-                    const bool only = isFits ? whole > 0
-                                             : !fitsPart && fs.kind(fitsFile) == Kind::File && fs.kind(jpgFile) == Kind::None;
-                    if (only)
-                    {
-                        restorePart(fs, root, part, r);
-                        continue;
-                    }
-                    const std::string prel = part.substr(root.size());
-                    if (fs.remove(part))
-                    {
-                        ++r.removed;
-                        note(r, "removed " + prel);
-                    }
-                    else
-                    {
-                        ++r.errors;
-                        note(r, "cannot remove " + prel);
-                    }
-                }
-                if (fs.kind(root + "/" + jpg) != Kind::None || fs.kind(run + "/" + fits) != Kind::None)
-                    continue;
-                ++r.unstacked;
-                if (r.sessions.size() < kMaxSessions)
-                    r.sessions.push_back(rel + "/" + e.name);
-            }
+            for (const nights::Group g : {nights::Group::Sessions, nights::Group::DarkRuns})
+                unstackedIn(fs, root, "OAFE/NIGHTS/" + n.name + "/" + nights::groupFolder(g), r);
         }
-    }
+    unstackedIn(fs, root, nights::kDarkRunsDir, r);
 }
 }  // namespace
 
@@ -446,7 +468,7 @@ std::string reportText(const Report &r, const char *version)
     std::snprintf(line, sizeof(line), "sessions without a stack (re-stack them from the phone): %d\n", r.unstacked);
     s += line;
     for (const std::string &n : r.sessions)
-        s += "  /OAFE/NIGHTS/" + n + "\n";
+        s += (n.compare(0, 6, "DARKS/") == 0 ? "  /OAFE/" : "  /OAFE/NIGHTS/") + n + "\n";
     if (r.unstacked > static_cast<int>(r.sessions.size()))
         s += "  ...\n";
     return s;

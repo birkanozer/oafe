@@ -141,12 +141,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   - [Camera and imaging](docs/bench-test.md#camera-and-imaging): calibration, fit, focus, darks (S6), Images, the v0.21 checks, SD.
   - [Solving, polar and guiding](docs/bench-test.md#solving-polar-and-guiding): solve, polar (S4a), guiding (automatic since v0.21), Centre on target, S2, S8.
   - [First night](docs/bench-test.md#first-night) and the [v0.19 open points](docs/bench-test.md#open-points-of-the-v019-final-review).
-- **Dark runs under `OAFE/DARKS/RUNS` (night-tools task 6, deferred 2026-12-08 for the camera round).** Spec:
-  `plans/archive/night-tools/plan.md` task 6 and design goal 4. Folder `DARK_<exp>_x<gain>_n<count>_<yyyymmddhhmmss>` (no
-  clock `_S<nnnn>`) next to the masters; frames inside keep their names; `core/Files`/`net/Files` list it, the Images
-  page gets a "Dark runs" group whose delete keeps the masters. No migration (2026-12-07 rule: a card with old
-  `NIGHTS/*/DARKRUNS` is a stranger to the layout check, Format or Use anyway). Check against the camera round first:
-  binned darks and new exposures change the dark files anyway.
 - **Activity banner leftover (the banner shipped in m05).** Images downloads under 50 MB streamed to a Blob with
   progress and cancel (m05 t05, skipped: it changes every download on iOS/Android and needs a phone and the bench Link).
 - **Camera page leftovers (the redesign shipped in round v0.21).**
@@ -420,12 +414,10 @@ file. Slices and their order: `docs/architecture.md` §8.
     a two-axis fit across hour angles; session frames offset by the re-centring pulses may smear.
   - Optics (S8, only if it comes up again): unticking the preset in use falls to another eyepiece-alone preset (three
     such presets = three confirms); prefer an eyepiece + Barlow fallback or hint at it.
-  - Dark frames: a run leaves ~1.2 GB of RAW (`OAFE/NIGHTS/<night>/DARKRUNS/...`, 120 x 9.8 MB): offer deleting a pair's RAW folder
-    once its master exists (never for a stopped or failed pair); no "Stack again" button (only `POST /api/cam/stack`), so a light session made before its dark stays without it ("Later" says so);
-    the Later prompt fires only while the Camera page is open and is dropped when another session ends first; `chk` is
-    one global slot (two clients can read each other's answer; a check in flight starts the light session without the
-    box); darks carry no DATE-OBS; `session::active()` (not `busy()`) is false between pairs, so camera settings can
-    change there.
+  - Dark frames: the Later offer (a light session's dark, asked after it ends) fires only while the Camera page is
+    open: a phone that is not on that page when the session ends is asked only once it opens the Camera page again.
+    An offer whose own session's end the page never saw (another session ended after it) stays stored, unasked, until
+    the next Later replaces it.
 - **Bright-star test follow-ups (was Easy start).** Meridian side: the cost only avoids bodies within 30 min of the
   meridian; read the firmware's side rule and prefer the side the next target uses (left open: the side depends on the
   home position, the RA limit rows and the hemisphere in `Mount::CalculateStepperPositions`, and the page does not know
@@ -458,7 +450,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   listener or client class (`firmware/link/CLAUDE.md` "Sockets").
 - LCD STOP and `:MS` race: an LCD STOP in the few ms between the Link's `:XU#` check and its `:MS#` (Solve + GoTo) is overridden by that one GoTo; a GoTo from another client between the LCD STOP and the next `:XU#` is not seen.
 - **B6: the Link's stack against the PC prototype (camera round, open).** Needs the 2026-12-08 frames written to the card (a card reader, or the Link on a network the bench PC can reach; the lab build's USB drive is read-only by design), then stack them on the Link and compare with the PC prototype's stack (noise, hot-pixel repair, rejected fraction).
-- **A dark re-stack cannot replace a master.** It writes no `OAFEBIAS` (no bias is saved with a dark run's frames) and never replaces a master, so a dark run whose stack failed cannot be repaired by Stack again; read `bias=` back from the run's text and let the re-stack write the master (camera round t08).
 
 ## Debate
 - **Phone STOP bar flickers: router test and wiki note left (bench 2026-12-04, cause found 2026-12-05).** Page side

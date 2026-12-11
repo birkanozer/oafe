@@ -209,8 +209,8 @@ the guide drift). With no camera one card says what still works, with Retry. Pla
 
 ![Images](images/web-05-images-00.png)
 
-Every saved image by night: sessions (stack, frames, session.txt; single shots too), dark runs and the master darks, paged, with
-downloads and Delete: [Images and Sessions](Images-and-Sessions).
+Every saved image: sessions by night (stack, frames, session.txt; single shots too), the master darks and the dark runs
+beside them, paged, with downloads, Stack again and Delete: [Images and Sessions](Images-and-Sessions).
 
 ## Settings > Setup
 

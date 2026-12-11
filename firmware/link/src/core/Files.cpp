@@ -89,8 +89,11 @@ bool dirOk(const char *dir)
 {
     if (dir == nullptr)
         return false;
-    if (isOneOf(dir, std::strlen(dir), kRoots, sizeof(kRoots) / sizeof(kRoots[0])))
+    if (isOneOf(dir, std::strlen(dir), kRoots, sizeof(kRoots) / sizeof(kRoots[0])) ||
+        std::strcmp(dir, nights::kDarkRunsDir) == 0)
         return true;
+    if (std::strncmp(dir, "OAFE/DARKS/", 11) == 0)  // a dark run's folder in OAFE/DARKS/RUNS, nothing else below
+        return sessionDirOk(dir);
     static const char kTop[] = "OAFE/NIGHTS/";
     if (std::strncmp(dir, kTop, sizeof(kTop) - 1) != 0)
         return false;
@@ -139,7 +142,8 @@ const char *baseName(const char *path)
 bool masterSidecar(const char *path, char *out, size_t cap)
 {
     static const char kDarks[] = "OAFE/DARKS/";
-    if (!path || !fileOk(path) || std::strncmp(path, kDarks, sizeof(kDarks) - 1) != 0 || !lowerEndsWith(path, ".fits"))
+    if (!path || !fileOk(path) || std::strncmp(path, kDarks, sizeof(kDarks) - 1) != 0 ||
+        std::strchr(path + sizeof(kDarks) - 1, '/') || !lowerEndsWith(path, ".fits"))  // a master, not a dark run's file
         return false;
     const size_t n = std::strlen(path) - 5;  // without ".fits"
     if (n + 5 > cap)
@@ -176,7 +180,7 @@ bool beingWritten(const char *path, const Writers &w)
         return true;
     if (w.firmware && (startsDir(path, "OAFE/FIRMWARE") || startsDir(path, "OAFE/BACKUP")))
         return true;
-    if (w.stacking && startsDir(path, "OAFE/DARKS"))
+    if (w.stacking && startsDir(path, "OAFE/DARKS") && !startsDir(path, nights::kDarkRunsDir))  // a master may be written
         return true;
     if (w.darkFile && w.darkFile[0] && startsDir(path, w.darkFile))  // case folded, as FAT finds it
         return true;
@@ -450,30 +454,30 @@ bool imagesQuery(const char *query, ImagesQuery &q)
         q.group = nights::Group::DarkRuns;
     else
         return false;
-    const bool darks = q.group == nights::Group::Darks;
-    if (p.has[kPer] || darks == p.has[kNight] ||
-        (!darks && !nights::nightOk(p.val[kNight], std::strlen(p.val[kNight]))) ||
+    const bool darks = q.group == nights::Group::Darks, runs = q.group == nights::Group::DarkRuns;
+    if (p.has[kPer] || (darks && p.has[kNight]) || (!darks && !runs && !p.has[kNight]) ||
+        (p.has[kNight] && !nights::nightOk(p.val[kNight], std::strlen(p.val[kNight]))) ||
         !p.number(kLimit, darks ? kDarksDefault : kGroupDefault, 1, kGroupMax, q.limit) ||
         q.offset + q.limit > kWindowMax)
         return false;
-    if (!darks)
+    if (p.has[kNight])  // darkruns without a night: OAFE/DARKS/RUNS
         std::memcpy(q.night, p.val[kNight], sizeof(q.night));
     return true;
 }
 
 namespace
 {
-void runJson(Out &o, const char *night, const Item &it, bool comma)
+void runJson(Out &o, const char *night, const Item &it, bool comma, bool dark)
 {
     nights::Leaf l;
     nights::parseLeaf(it.name, l);
     char date[16];
     nights::runDate(night, l.head, date, sizeof(date));
     o.add("%s{\"name\":\"%s\",\"date\":\"%s\",\"target\":\"%s\",\"exp\":%.6g,%s\"gain\":%d,\"count\":%d,"
-          "\"stack\":%s,\"fits\":%s,\"raws\":%s,\"txt\":%s,\"running\":%s}",
+          "\"stack\":%s,\"fits\":%s,\"raws\":%s,\"txt\":%s,%s\"running\":%s}",
           comma ? "," : "", it.name, date, l.target, l.expS, l.autoExp ? "\"auto\":true," : "", l.gain, l.count,
           it.jpg ? "true" : "false", it.fits ? "true" : "false", it.raws ? "true" : "false", it.txt ? "true" : "false",
-          it.running ? "true" : "false");
+          !dark ? "" : it.master ? "\"master\":true," : "\"master\":false,", it.running ? "true" : "false");
 }
 
 void fileJson(Out &o, const Item &it, bool comma)
@@ -488,7 +492,7 @@ void itemsJson(Out &o, nights::Group g, const char *night, const GroupPage &p)
     for (int i = 0; i < p.n; ++i)
     {
         if (g == nights::Group::Sessions || g == nights::Group::DarkRuns)
-            runJson(o, night, p.items[i], i > 0);
+            runJson(o, night, p.items[i], i > 0, g == nights::Group::DarkRuns);
         else
             fileJson(o, p.items[i], i > 0);
     }
@@ -537,7 +541,7 @@ bool groupJson(const ImagesQuery &q, const GroupPage &p, char *out, size_t cap)
 {
     Out o{out, cap};
     o.add("{");
-    if (q.group != nights::Group::Darks)
+    if (q.night[0])
         o.add("\"night\":\"%s\",", q.night);
     o.add("\"group\":\"%s\",\"total\":%d,\"offset\":%d,", groupKey(q.group), p.total, q.offset);
     itemsJson(o, q.group, q.night, p);

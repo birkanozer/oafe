@@ -26,10 +26,11 @@
 //   the stack's reference or a file), then core/Session sessionAutoLock, the locked setup, two frames dropped, the folder
 //   and session.txt (mode, probe_exposure, probe_median, exposure_locked); a Cancel while metering leaves no folder.
 //   A mount STOP does not end a session (any mode); Cancel keeps the frames taken.
-// - POST /api/cam/stack {"dir":"OAFE/NIGHTS/<night>/<RAWS|DARKRUNS>/<run>"} -> 202: stacks that run's frames again
-//   (a binned run: pass 1 refits k, sigma, stars and alignment from the files; a full-resolution run fails "oldrun");
+// - POST /api/cam/stack {"dir":"OAFE/NIGHTS/<night>/<RAWS|DARKRUNS>/<run>" or "OAFE/DARKS/RUNS/<run>"} -> 202: stacks
+//   that run's frames again (a binned run: pass 1 refits k, sigma, stars and alignment from the files; a full-resolution
+//   run fails "oldrun"; a dark run makes the master, as its session would, when its text has the run's bias= line);
 //   503 {"error":"lowmem"} (memNeedStack).
-// Each run has its folder in the nights tree (core/Nights, core/Session sessionDir), named <base>: frames <base>_001.fits...,
+// Each run has its folder in the nights tree, a dark run in OAFE/DARKS/RUNS (core/Nights, core/Session sessionDir), named <base>: frames <base>_001.fits...,
 // <base>.fits (a dark run: the master OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits and its .txt), the stacked JPEG in the night's
 // STACKED/<base>.jpg (a dark run: <base>.jpg in its folder; nights::stackJpg), <base>.txt (key=value head, the
 // log, end keys); an old-form folder keeps 0001.fits, stack.*, session.txt (nights::runFile). Its UTC time: the phone's, else the Link's clock (SNTP), else NODATE with an S number.
@@ -61,7 +62,7 @@ enum class StartResult
 };
 
 bool begin();  // setup(): starts the stack task
-bool active();  // any task: the camera is busy with a session (queued or exposing)
+bool active();  // any task: the camera is busy with a session (queued or exposing), or a dark run holds it between pairs
 bool busy();    // any task: active, or its frames are being stacked
 bool stacking();  // any task: a stack is queued or running (a session's or a re-stack)
 // Any task: an imaging session (not a loop), a dark run (between its pairs too) or a stack. It has the RAW DMA reserve

@@ -10,7 +10,7 @@
 // the tests). It never renames or moves anything the user has (no migration of older layouts, 2026-12-07).
 // - The layout: a card with the marker /OAFE/LAYOUT is the Link's. Without it, everything under /OAFE is looked at
 //   (scan): only what the Link makes may be there (NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/},
-//   DARKS/*.fits|*.txt, files in CATALOG, FIRMWARE and BACKUP, boot-check.txt; *.part
+//   DARKS/*.fits|*.txt, DARKS/RUNS/<run>/, files in CATALOG, FIRMWARE and BACKUP, boot-check.txt; *.part
 //   too; run folders' own files are not looked into). Anything else (an older layout's SESSIONS, SHOTS, RAW, STACK, DARK,
 //   another tool's files), or a folder that cannot be read, makes the layout unknown: the report says so with the
 //   first names (the scan stops after more than kMaxSessions), and nothing is written to the card, not even the
@@ -34,8 +34,9 @@
 //   file before its rename: a cut or failed rename leaves the part): a whole FITS part whose FITS is gone, or a JPEG
 //   part whose JPEG is gone once the FITS swap was done (no FITS part, the FITS there), is renamed into place instead.
 //   STACKED may hold one (scan: ours).
-// - A run folder (any night's RAWS or DARKRUNS) with no stack (neither its STACKED JPEG, or a dark run's own, nor its
-//   stack FITS) stays (it can be re-stacked) and is listed in the report as "<night>/<GROUP>/<name>".
+// - A run folder (any night's RAWS or DARKRUNS, or DARKS/RUNS) with no stack (neither its STACKED JPEG, or a dark run's
+//   own, nor its stack FITS) stays (it can be re-stacked) and is listed in the report as "<night>/<GROUP>/<name>" or
+//   "DARKS/RUNS/<name>".
 // - Never deletes user data: frames, stacks and darks are only listed, never removed.
 namespace bridge::sdcheck
 {
@@ -85,7 +86,7 @@ struct Report
     bool marked   = false;  // the marker was written at this mount
     bool markerFailed = false;  // it could not be written (GET /api/sd "error":"marker"; the page says so)
     std::vector<std::string> actions;   // "created /OAFE/DARKS", ... (card-relative)
-    std::vector<std::string> sessions;  // unfinished run folders, "<night>/<GROUP>/<name>"
+    std::vector<std::string> sessions;  // unfinished run folders, "<night>/<GROUP>/<name>" or "DARKS/RUNS/<name>"
     std::vector<std::string> foreign;   // the first unknown entries, card-relative ("OAFE/RAW", ...)
 };
 

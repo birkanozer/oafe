@@ -13,10 +13,12 @@
 // darkPlanDefault. The run is the session code's (hw/Session::start with chain = true; session::holdBegin keeps the
 // camera claimed between pairs). Cancel is the session's stop: it ends the pair that runs without a master dark and the
 // run; the pairs made before it stay. Nothing here moves the mount, so a mount STOP does not touch it.
-// - GET /api/cam/darks -> core/Darks darksStatusJson.
+// - GET /api/cam/darks[?chk=<seq>] -> core/Darks darksStatusJson; "chk" is that check's answer once it is there (else
+//   the newest).
 // - POST /api/cam/darks core/Darks darksPostVerdict body: {"start":true[,"exp":..,"gain":..]} -> 202 (the whole list, or
 //   the one pair) | 409 {"error":"busy"} (a run, a check, a session, a stack) | 503 nocam | nocard;
-//   {"check":true[,"exp":..,"gain":..]} -> 202, then "chk" in the status carries the answer (a new "seq"): the pairs
+//   {"check":true[,"exp":..,"gain":..]} -> 202 {"ok":true,"seq":<n>} (409 busy during a run or with four checks
+//   waiting; each phone's check waits its turn, core/Darks DarkChecks), then "chk" of GET ?chk=<n> carries its answer: the pairs
 //   without a master, the estimated seconds and "have" (core/Darks darkHaveText of the last whole-list check: one
 //   '1'/'0' per pair, list order; the Frame presets' "no dark yet" marks; a one-pair check leaves it; a master written by a
 //   session or a dark run sets its pair's '1'; "" again after the pair list changes; a file deleted under Files shows only

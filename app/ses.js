@@ -106,7 +106,7 @@ function showStack(path, key) {
 }
 function renderStack() {
   const end = ses.state === "done" || ses.state === "failed", dir = ses.dir || "";
-  if (!end || !dir || !(ses.done > 0) || dir.includes("/DARKRUNS/")) return; // kept as it was while the next one runs
+  if (!end || !dir || !(ses.done > 0) || /\/DARKRUNS\/|^OAFE\/DARKS\/RUNS\//.test(dir)) return; // kept as it was while the next one runs
   const key = [dir, ses.done, ses.stack, ses.fits, ses.exp, ses.gain].join("|");
   if (key === stackKey) return;
   stackKey = key;
@@ -151,16 +151,15 @@ const keepLater = (v) => {
 };
 
 // Which pairs (the list's, or {exp, gain}) lack a master dark, and how long they take: {todo, skip, secs}, or null. The
-// card is read by the Link's own task, so the answer comes in the next status with a new chk.seq.
+// card is read by the Link's own task: this phone's check gets its own seq (another phone's check waits its turn) and
+// its answer is read back by it.
 export async function darkCheck(pair) {
-  const base = ((await getJson("/api/cam/darks")) || {}).chk;
-  if (!base) return null; // a Link without dark frames
   const r = await postJson("/api/cam/darks", pair ? { check: true, ...pair } : { check: true });
-  if (r.status !== 202) return null;
+  if (r.status !== 202 || !r.j.seq) return null;
   for (let i = 0; i < 40; i++) {
     await sleep(250);
-    const d = await getJson("/api/cam/darks");
-    if (d && d.chk.seq !== base.seq) return d.chk;
+    const d = await getJson("/api/cam/darks?chk=" + r.j.seq);
+    if (d && d.chk && d.chk.seq === r.j.seq) return d.chk;
   }
   return null;
 }
@@ -219,13 +218,22 @@ async function darkEnded() {
   }
 }
 
-// After a session: the dark for {exp, gain}, with the cap on.
+// After a session: the dark for {exp, gain}, with the cap on. A check that gets no answer (409, timeout) keeps the
+// offer for one more try at the next status; one ask at a time (statuses keep coming meanwhile).
+let laterAsking = false;
 async function darkLaterAsk(d) {
-  keepLater(null);
-  const c = await darkCheck({ exp: d.exp, gain: d.gain });
-  const m = stopMark();
-  if (c && c.todo && (await ask(t("darkLaterAsk", d.exp, d.gain, minutes(c.secs)), t("darkCapOn"))) && !stopped(m))
-    runDarks({ exp: d.exp, gain: d.gain });
+  if (laterAsking) return;
+  laterAsking = true;
+  try {
+    const c = await darkCheck({ exp: d.exp, gain: d.gain });
+    if (!c && darkLater && !darkLater.retried) return void keepLater({ ...darkLater, retried: true });
+    keepLater(null);
+    const m = stopMark();
+    if (c && c.todo && (await ask(t("darkLaterAsk", d.exp, d.gain, minutes(c.secs)), t("darkCapOn"))) && !stopped(m))
+      runDarks({ exp: d.exp, gain: d.gain });
+  } finally {
+    laterAsking = false;
+  }
 }
 
 async function startSession(body) {
@@ -332,8 +340,10 @@ function update(s2) {
   else if (darkLater && ses && sesRunning() && !darkRunning() && (!darkLater.seen || (!darkLater.id && ses.id)))
     keepLater({ ...darkLater, seen: true, id: ses.id || "" });
   else if (darkLater && darkLater.seen && ses && ["done", "failed"].includes(ses.state)) {
-    // Only after that session, and only when it made all its frames: a failed or cancelled one drops the offer.
-    const whole = ses.state === "done" && ses.done === ses.count && !!darkLater.id && darkLater.id === ses.id;
+    // Only that session's own end (the one this phone started), and only when it made all its frames: a failed or
+    // cancelled one drops the offer. A status with no id, or another session's, leaves the offer as it is.
+    if (!ses.id || ses.id !== darkLater.id) return;
+    const whole = ses.state === "done" && ses.done === ses.count;
     if (!whole) keepLater(null);
     else if (darkLater.advice) ses.darkAdvice ? darkLaterAsk(ses.darkAdvice) : keepLater(null);
     else darkLaterAsk(darkLater);

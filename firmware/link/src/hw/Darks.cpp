@@ -13,6 +13,7 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "BridgeConfig.hpp"
@@ -51,18 +52,15 @@ int todo         = 0;
 int made         = 0;
 int skipped      = 0;
 const char *error = nullptr;
-uint32_t chkSeq  = 0;
-int chkTodo      = 0;
-int chkSkip      = 0;
-uint32_t chkSecs = 0;
+DarkChecks checks;       // lock: each phone's check and its answer (core/Darks)
+bool checking    = false;  // a check task exists (it takes every waiting check before it ends)
 char chkHave[kDarkPairsMax + 1] = "";  // darkHaveText of the last whole-list check ("" after a list change: check again)
 uint32_t planGen = 0;                    // counts pair list changes (a mark set from an older copy of the plan is dropped)
 // httpd -> task
 bool wantRun     = false;
-bool wantCheck   = false;
 bool saving      = false;  // a save task exists
 bool dirty       = false;  // the plan changed since it copied it
-bool hasOnly     = false;  // the run or check is for `only`, not the plan
+bool hasOnly     = false;  // the run is for `only`, not the plan
 uint32_t runUtc  = 0;      // the start's phone UTC (0 = none: the Link's clock, else NODATE) at millis() runMs
 uint32_t runMs   = 0;
 DarkPair only{};
@@ -116,35 +114,32 @@ bool haveMaster(void *, const char *name)
 }
 
 // The plan, or only the pair the request names (the page's modal for one light session's exposure and gain).
-void planOf(DarkPlan &out)
+void planOf(DarkPlan &out, bool one, const DarkPair &pair)
 {
     portENTER_CRITICAL(&lock);
     out = plan;
-    if (hasOnly)
+    portEXIT_CRITICAL(&lock);
+    if (one)
     {
         out.n       = 1;
-        out.pair[0] = only;
+        out.pair[0] = pair;
     }
-    portEXIT_CRITICAL(&lock);
 }
 
-void check()
+void check(const DarkCheckReq &r)
 {
     static DarkPlan p;  // this task only
-    planOf(p);
+    planOf(p, r.hasPair, r.pair);
     uint8_t idx[kDarkPairsMax];
     const int n = darkTodo(p, haveMaster, nullptr, idx);
     char have[kDarkPairsMax + 1];
     if (!darkHaveText(p, idx, n, have, sizeof(have)))
         have[0] = '\0';
+    const uint32_t secs = darkRunSeconds(p, idx, n);
     portENTER_CRITICAL(&lock);
-    if (!hasOnly)  // the marks are the whole list's; a one-pair check (the page's box) leaves them
+    if (!r.hasPair)  // the marks are the whole list's; a one-pair check (the page's box) leaves them
         std::memcpy(chkHave, have, sizeof(chkHave));
-    chkTodo = n;
-    chkSkip = p.n - n;
-    chkSecs = darkRunSeconds(p, idx, n);
-    ++chkSeq;
-    wantCheck = false;
+    checks.answer(DarkCheckAns{r.seq, n, p.n - n, secs});
     portEXIT_CRITICAL(&lock);
 }
 
@@ -167,7 +162,11 @@ const char *refusal(session::StartResult r)
 void doRun()
 {
     static DarkPlan p;  // this task only
-    planOf(p);
+    portENTER_CRITICAL(&lock);
+    const bool one      = hasOnly;
+    const DarkPair pair = only;
+    portEXIT_CRITICAL(&lock);
+    planOf(p, one, pair);
     uint8_t idx[kDarkPairsMax];
     portENTER_CRITICAL(&lock);
     wantRun = false;
@@ -271,9 +270,22 @@ void runTask(void *)
     vTaskSuspend(nullptr);
 }
 
+// Every waiting check, oldest first; `checking` ends under the lock with the queue empty, so a check added later starts
+// a new task.
 void checkTask(void *)
 {
-    check();
+    for (;;)
+    {
+        DarkCheckReq r{};
+        portENTER_CRITICAL(&lock);
+        const bool got = checks.take(r);
+        if (!got)
+            checking = false;
+        portEXIT_CRITICAL(&lock);
+        if (!got)
+            break;
+        check(r);
+    }
     vTaskDelete(nullptr);
 }
 
@@ -344,7 +356,9 @@ bool saveSoon()
     return true;
 }
 
-const char *statusBody(char *out, size_t cap, char *pairs, size_t pairsCap)
+// `chk`: the check whose answer "chk" carries (0: the newest; one not answered yet, or no longer kept: the newest too,
+// so the page sees another seq and asks again).
+const char *statusBody(char *out, size_t cap, char *pairs, size_t pairsCap, uint32_t chk = 0)
 {
     DarksStatus s{};
     DarkPlan p;
@@ -355,10 +369,16 @@ const char *statusBody(char *out, size_t cap, char *pairs, size_t pairsCap)
     s.made    = made;
     s.skipped = skipped;
     s.error   = run == Run::Failed ? error : nullptr;
-    s.chkSeq  = chkSeq;
-    s.chkTodo = chkTodo;
-    s.chkSkip = chkSkip;
-    s.chkSecs = chkSecs;
+    const DarkCheckAns *a = checks.find(chk);
+    if (!a)
+        a = checks.find(0);
+    if (a)
+    {
+        s.chkSeq  = a->seq;
+        s.chkTodo = a->todo;
+        s.chkSkip = a->skip;
+        s.chkSecs = a->secs;
+    }
     char have[sizeof(chkHave)];
     std::memcpy(have, chkHave, sizeof(have));
     portEXIT_CRITICAL(&lock);
@@ -370,10 +390,10 @@ const char *statusBody(char *out, size_t cap, char *pairs, size_t pairsCap)
     return darksStatusJson(s, out, cap) ? "200 OK" : nullptr;
 }
 
-esp_err_t replyStatus(httpd_req_t *req)
+esp_err_t replyStatus(httpd_req_t *req, uint32_t chk = 0)
 {
     char pairs[kDarkPairsTextMax], body[kDarksJsonMax];
-    return http::sendBody(req, statusBody(body, sizeof(body), pairs, sizeof(pairs)), body);
+    return http::sendBody(req, statusBody(body, sizeof(body), pairs, sizeof(pairs), chk), body);
 }
 }  // namespace
 
@@ -436,7 +456,12 @@ esp_err_t getDarks(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    return replyStatus(req);
+    char query[32], v[12];
+    uint32_t chk = 0;  // ?chk=<seq>: that check's answer (a value that is not a number reads as the newest)
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "chk", v, sizeof(v)) == ESP_OK)
+        chk = static_cast<uint32_t>(std::strtoul(v, nullptr, 10));
+    return replyStatus(req, chk);
 }
 
 esp_err_t postDarks(httpd_req_t *req)
@@ -456,9 +481,9 @@ esp_err_t postDarks(httpd_req_t *req)
         return http::sendJson(req, "200 OK", "{\"ok\":true}");
     }
     portENTER_CRITICAL(&lock);
-    const bool taken = run == Run::Running || wantRun || wantCheck;
+    const bool running = run == Run::Running || wantRun, waiting = checking;  // `checking`: checks still to answer
     portEXIT_CRITICAL(&lock);
-    if (taken)
+    if (running || (verdict != DarksPost::Check && waiting))
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     static const char *kNoMem = "{\"ok\":false,\"error\":\"lowmem\"}";
     if (verdict == DarksPost::Set)
@@ -492,21 +517,27 @@ esp_err_t postDarks(httpd_req_t *req)
         }
         return replyStatus(req);
     }
-    if (verdict == DarksPost::Check)
+    if (verdict == DarksPost::Check)  // queued behind any other phone's check: its own seq, its own answer
     {
         portENTER_CRITICAL(&lock);
-        hasOnly   = q.hasPair;
-        only      = q.pair;
-        wantCheck = true;
+        const uint32_t seq = checks.add(q.hasPair, q.pair);
+        const bool start   = seq && !checking;
+        if (start)
+            checking = true;
         portEXIT_CRITICAL(&lock);
-        if (!spawn(checkTask, "darkchk"))
+        if (!seq)
+            return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
+        if (start && !spawn(checkTask, "darkchk"))
         {
             portENTER_CRITICAL(&lock);
-            wantCheck = false;
+            checks.drop(seq);
+            checking = false;
             portEXIT_CRITICAL(&lock);
             return http::sendJson(req, "503 Service Unavailable", kNoMem);
         }
-        return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
+        char reply[40];
+        std::snprintf(reply, sizeof(reply), "{\"ok\":true,\"seq\":%lu}", static_cast<unsigned long>(seq));
+        return http::sendJson(req, "202 Accepted", reply);
     }
     // Start: the camera is claimed here, so nothing slips in before the task begins, and the run shows in the session
     // status ("pairs" 1, "pair" 0: starting) from this answer on, so even a run that fails at once reaches the page.

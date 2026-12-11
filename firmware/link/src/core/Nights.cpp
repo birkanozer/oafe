@@ -12,6 +12,7 @@
 namespace bridge::nights
 {
 const char *const kNoDate = "NODATE";
+const char *const kDarkRunsDir = "OAFE/DARKS/RUNS";
 
 namespace
 {
@@ -272,9 +273,19 @@ bool runFile(RunFile f, const char *leaf, int k, char *out, size_t cap)
     return false;
 }
 
+bool groupDir(const char *night, Group g, char *out, size_t cap)
+{
+    if (g == Group::Darks)
+        return fits(std::snprintf(out, cap, "OAFE/DARKS"), cap);
+    if (!night || !night[0])
+        return g == Group::DarkRuns && fits(std::snprintf(out, cap, "%s", kDarkRunsDir), cap);
+    return fits(std::snprintf(out, cap, "OAFE/NIGHTS/%s/%s", night, groupFolder(g)), cap);
+}
+
 bool runDir(const char *night, Group g, const char *leaf, char *out, size_t cap)
 {
-    return fits(std::snprintf(out, cap, "OAFE/NIGHTS/%s/%s/%s", night, groupFolder(g), leaf), cap);
+    char dir[kRunDirMax];
+    return groupDir(night, g, dir, sizeof(dir)) && fits(std::snprintf(out, cap, "%s/%s", dir, leaf), cap);
 }
 
 bool stackJpg(const char *dir, char *out, size_t cap)
@@ -480,6 +491,16 @@ bool parseRunDir(const char *path, RunDir &out)
 {
     out = RunDir{};
     static const char kTop[] = "OAFE/NIGHTS/";
+    const size_t dl          = std::strlen(kDarkRunsDir);
+    if (path && std::strncmp(path, kDarkRunsDir, dl) == 0 && path[dl] == '/')  // OAFE/DARKS/RUNS/<leaf>
+    {
+        out.group = Group::DarkRuns;
+        out.leaf  = path + dl + 1;
+        if (files::nameOk(out.leaf, std::strlen(out.leaf)))
+            return true;
+        out = RunDir{};
+        return false;
+    }
     if (path == nullptr || std::strncmp(path, kTop, sizeof(kTop) - 1) != 0)
         return false;
     const char *night = path + sizeof(kTop) - 1;

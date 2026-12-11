@@ -60,9 +60,16 @@ struct MasterSeen
     int count       = 0;      // its STACKCNT (0: none, no END card, shorter than a block: no master)
 };
 // Whether a dark run of `newCount` frames replaces it: missing with no part waiting (the run would overwrite that
-// part), or read with at most `newCount` frames (masterReplaces); never from a re-stack (no bias measurement), never over
-// a master the card could not tell (a stat error that is not ENOENT and a failed read).
-bool masterSwapOk(const MasterSeen &m, bool restack, int newCount);
+// part), or read with at most `newCount` frames (masterReplaces); never with `noBias` (a re-stack whose run text has no
+// bias= line: its bias frames are never saved, and a master needs its OAFEBIAS), never over a master the card could not
+// tell (a stat error that is not ENOENT and a failed read).
+bool masterSwapOk(const MasterSeen &m, bool noBias, int newCount);
+// Whether a dark run's re-stack may make the master: the run's bias (`bias` >= 0, from its text) and every frame its
+// folder name counts (`found` >= the name's n). A stopped or failed pair, which its session never stacked, never turns
+// into a master this way; a name that is not ours neither. With a master on the card (`masterThere`) only a run strictly
+// newer than the one that made it replaces it: the run's UTC start from its name against the master's DATE-OBS
+// (`masterUtc`, 0 = none); equal (the same run), older, or either time unknown (S nnnn) keeps the master.
+bool restackMakesMaster(const char *leaf, int found, double bias, bool masterThere, uint32_t masterUtc);
 // Whether the plan counts a pair as having its master (hw/Darks): a file with data made after the exposure fix
 // (`current`), or one a card error hides (`statErr` not 0 nor ENOENT: a master that may be there is never planned over).
 bool masterHave(int statErr, long size, bool current);
@@ -84,9 +91,42 @@ bool darkHaveText(const DarkPlan &plan, const uint8_t *idx, int n, char *out, si
 uint32_t darkPairSeconds(double exp, int frames);
 uint32_t darkRunSeconds(const DarkPlan &plan, const uint8_t *idx, int n);
 
-// The dark session of one pair: cap on, `frames` frames, target DARK, no phone time (hw/Session takes the Link's clock,
-// else NODATE; the gain in the DARKRUNS folder name keeps two gains of one exposure apart).
+// The dark session of one pair: cap on, `frames` frames, target DARK, no phone time (hw/Darks sets the run's, else
+// hw/Session takes the Link's clock, else S nnnn; the gain in the OAFE/DARKS/RUNS folder name keeps two gains of one
+// exposure apart).
 SessionStart darkStart(const DarkPair &p, int frames);
+
+// The checks the phones asked for and their last answers (hw/Darks, under its lock). Each {"check":true} gets its own
+// seq (202 {"seq":n}) and its answer is read back by that seq (GET /api/cam/darks?chk=n), so two phones never take each
+// other's answer and a check asked while another one runs waits its turn instead of being refused.
+struct DarkCheckReq
+{
+    uint32_t seq;
+    bool hasPair;  // only `pair` (the page's box for one light session), else the whole list
+    DarkPair pair;
+};
+struct DarkCheckAns
+{
+    uint32_t seq;  // 0: none yet
+    int todo;
+    int skip;
+    uint32_t secs;
+};
+struct DarkChecks
+{
+    static constexpr int kSlots = 4;  // checks waiting, and answers kept (four phones at once)
+    DarkCheckReq q[kSlots]{};
+    int n         = 0;  // waiting, oldest first
+    uint32_t next = 0;  // the last seq handed out
+    DarkCheckAns a[kSlots]{};  // by seq % kSlots
+    uint32_t last = 0;         // the newest seq answered
+    uint32_t add(bool hasPair, const DarkPair &pair);  // its seq; 0 when kSlots wait already
+    bool take(DarkCheckReq &out);                      // the oldest waiting one; false when none
+    void drop(uint32_t seq);                           // a waiting one taken back (its task could not start)
+    void answer(const DarkCheckAns &ans);
+    // The answer of `seq` (0: the newest); nullptr when it is not there yet or no longer kept.
+    const DarkCheckAns *find(uint32_t seq) const;
+};
 
 enum class DarksPost
 {

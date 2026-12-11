@@ -406,7 +406,7 @@ share (below):
     published as mounted, so nothing else touches it yet). First the layout: a card with the marker `/OAFE/LAYOUT` is
     the Link's; without it, everything under `/OAFE` is scanned and only what the Link makes may be there
     (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/}`,
-    `DARKS/*.fits|*.txt`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `boot-check.txt`, `*.part`; run folders' own files
+    `DARKS/*.fits|*.txt`, `DARKS/RUNS/<run>/`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `boot-check.txt`, `*.part`; run folders' own files
     are not looked into; nothing outside `/OAFE` is looked at). Anything else (an older layout's `SESSIONS`, `SHOTS`, `RAW`,
     `STACK`, `DARK`, another tool's files), or a folder that cannot be read, makes the layout unknown (the scan stops
     after more than 8 such entries): nothing is written, not even the folders or `boot-check.txt`; `sd::writable()`
@@ -421,7 +421,7 @@ share (below):
     `/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`, `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`: a missing folder is
     made (a file in its way is an error, left as it is); leftover `*.part` files (the catalog's) in `CATALOG`, `DARKS`, `FIRMWARE`, `BACKUP` (never `/OAFE` itself) are
     removed (at mount no writer can hold one, and the Link has no clock to compare dates); a catalog swap cut by a
-    power loss is finished or undone (`stars.bin.old`); a run folder in a night's `RAWS` or `DARKRUNS` without its stack
+    power loss is finished or undone (`stars.bin.old`); a run folder in a night's `RAWS` or `DARKRUNS`, or in `DARKS/RUNS`, without its stack
     JPEG (`STACKED/<name>.jpg`; a dark run's in its folder) or FITS (`<name>.fits`, old form `stack.jpg`/`stack.fits`)
     is listed, never removed. Nothing is ever deleted. The result goes to `/OAFE/boot-check.txt` and into
     `GET /api/sd` as `"check":{"state":"unknown|errors|repaired|ok","created","removed","restored","unstacked",
@@ -432,13 +432,14 @@ share (below):
     10:00 local solar time (`nightOf`: the date of `utc + lon/15 h - (12 h - cfg::kNightSwitchBeforeNoonH)`, the
     longitude the Link reads from the Drive with `:Gg#` at boot and after a client's `:Sg`), noon to noon UTC with no
     site; a run's night is decided at its start (the site goes into its request). The clock: the phone's `time` in the POST, else the Link's SNTP clock, else none: `NODATE` and `S<nnnn>` heads
-    from one counter (scanned at mount over NODATE's RAWS, STACKED and DARKRUNS). `x` is the gain, `n` the count; a
+    from one counter (scanned at mount over NODATE's RAWS, STACKED and DARKRUNS, and DARKS/RUNS). `x` is the gain, `n` the count; a
     single shot (the Camera page's camera button) is a session of one frame, `n1`: there is no shots folder.
     ```
     /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/STACKED/<base>.jpg                     the stacked JPEGs (nights stackJpg)
     /OAFE/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits ..., <base>.fits, <base>.txt (named as its JPEG)
-    /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   the same with <base>.jpg in it (preview; a stack FITS only when the master was kept or on a re-stack, else it is in DARKS)
     /OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits + .txt                      master darks, shared by every night (mode and temperature keys)
+    /OAFE/DARKS/RUNS/<base>/                 a dark run: the same with <base>.jpg in it (preview; a stack FITS only when the master was kept, else it is in DARKS)
+    /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   an older Link's dark run (read, listed, deleted, re-stacked; never written or moved)
     <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>   (core/Session sessionId; NT, auto<exp>s, DARK; S<nnnn> with no clock)
     ```
     The target is cut to `[A-Za-z0-9-]`, 16 at most (`NT` is refused: it names no target); the exposure text is the
@@ -571,14 +572,15 @@ share (below):
     (`have`: one `1`/`0` per pair in list order, a master there or not; filled by a whole-list check, set when a master is
     written, cleared when the list text changes). `POST`:
     `{"start":true[,"exp","gain","time"]}` (the list, or one pair; `time` names the runs) -> 202 | 409 busy | 503 nocam/nocard; `{"check":true[,"exp","gain"]}`
-    -> 202 and the answer in `chk` (a new `seq`: pairs without a master dark, estimated seconds; the card is read by the
-    module's own task, never the httpd task); `{"stop":true}`; `{"pairs":"10x1,20x4","frames":10}` stores the list in NVS
+    -> 202 `{"ok":true,"seq":n}`, its answer in `chk` of `GET ?chk=n` (pairs without a master dark, estimated seconds;
+    each phone's check has its own seq and waits its turn, four at most, `core/Darks DarkChecks`; the card is read by
+    the module's own task, never the httpd task); `{"stop":true}`; `{"pairs":"10x1,20x4","frames":10}` stores the list in NVS
     (`darkpairs2`, `darkfrm2`; blank pairs = the defaults). The run is an on-demand task with a 4 KB PSRAM stack (it never writes flash; it suspends itself at its end and the
     next start deletes it with `vTaskDeleteWithCaps`), the check and the NVS save are short self-deleting tasks with an
     internal stack, like Optics' saver, created by the request; 503 lowmem when it cannot be created, and then nothing is held) calling `session::start(chain)` for
-    each pair without a master dark (one dark run of `frames` frames in the night's `DARKRUNS`, its UTC start the POST's
+    each pair without a master dark (one dark run of `frames` frames in `OAFE/DARKS/RUNS`, its UTC start the POST's
     `time` plus the time since), under
-    `session::holdBegin()` so `busy()` stays true between pairs; any stop (`POST /api/cam/session {"stop"}`) ends the
+    `session::holdBegin()` so `busy()` and `active()` stay true between pairs (camera settings wait: 409 session); any stop (`POST /api/cam/session {"stop"}`) ends the
     pair and the run (`holdCancelled`). A dark session that ends early or is stopped is not stacked (no partial master
     dark). `GET /api/cam/session` carries `"pair","pairs","gain"` while a run holds the camera, from the 202 on (`pair` 0 =
     starting), so a run that fails before its first pair still reaches the page.
@@ -610,7 +612,7 @@ share (below):
     Mount STOP does not stop imaging (it stops or pauses guiding). The guide loop and the Frame loop count as a session
     here (409 busy).
   - Files (the nights tree above): the id is the run folder's name, the `<base>` above, in its
-    night's `RAWS` (dark runs `DARKRUNS`), its JPEG in the night's `STACKED`. `<base>_001.fits ...` (BITPIX 16,
+    night's `RAWS` (dark runs `OAFE/DARKS/RUNS`), its JPEG in the night's `STACKED`. `<base>_001.fits ...` (BITPIX 16,
     BZERO 32768, ADU << 8, BAYERPAT GRBG, EXPTIME, GAIN, DATE-OBS per frame when the phone sent a time, OBJECT),
     `<base>.txt` (the key=value head, then settings, registers, timing, per frame: time, mean (the scene's light level), median,
     sd, min, max, zero and clipped counts, hot pixels (median + 20 ADU or more), stars, shift; then the stack's
@@ -649,10 +651,14 @@ share (below):
     white balance one. Noise check in session.txt: one-frame temporal noise (frame 1 - 2) against the mean of half
     the frames (odd minus even), expected sqrt(N/2) better. `POST /api/cam/stack {"dir":"<run folder>"}` stacks a
     binned run again: pass 1 reads each frame once (k refitted to today's matching master, sigma, stars and shifts, the
-    hot list, the temporal sigma from frames 1-2), pass 2 is the stack above; a full-resolution run is refused `oldrun`
+    hot list, the temporal sigma from frames 1-2), pass 2 is the stack above, the run's date from frame 1's `DATE-OBS`; a
+    dark run's re-stack makes the master as its session would (the bias from the last `bias=` line of its text, written
+    as `OAFEBIAS`; with none, or fewer frames than the run's name counts, the master is kept; a master already there is
+    replaced only by a run strictly newer than the one that made it, its name's UTC start against the master's
+    `DATE-OBS`); a full-resolution run is refused `oldrun`
     (503 `lowmem` when the stack buffers do not fit: `kMemStackPsram`, the peak over every N, ~5.8 MB at N = 20, and
     the largest strip buffer as one block; a session is checked for its own N, `memStackPsram(N)`).
-  - Master darks: a session with `"dark":true` (cap on, a dark run in `DARKRUNS`) writes IMAGETYP DARK frames and stacks
+  - Master darks: a session with `"dark":true` (cap on, a dark run in `OAFE/DARKS/RUNS`) writes IMAGETYP DARK frames and stacks
     them without alignment into `/OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits` with a `.txt` (exposure, gain, frames, run, start, bias)
     (`core/Session` `darkName`: the exposure as set in whole lines, so lights and darks of the same request meet; a run with at least as many frames
     replaces it, via a `.part` swap, a failed one leaves none) instead of the run's `stack.fits`; the colour JPEG stays in the run
@@ -675,7 +681,7 @@ share (below):
 - **Card files (`/api/cam/file`, `/api/files`, `/api/images`; `net/Files`, rules in `core/Files`).**
   The phone's Images page, the Camera page's Last stack links and Settings > SD card's folder list reach the card's
   `OAFE/NIGHTS` (the nights, their `STACKED`, `RAWS`, `DARKRUNS` and one level of run folders; NIGHTS and a night
-  folder hold no reachable files), `OAFE/DARKS`, `OAFE/BACKUP` and `OAFE/FIRMWARE`, nothing else: card-relative paths of
+  folder hold no reachable files), `OAFE/DARKS` (and `RUNS` with one level of dark run folders), `OAFE/BACKUP` and `OAFE/FIRMWARE`, nothing else: card-relative paths of
   `[A-Za-z0-9._-]` parts (1..96 chars, no leading or trailing dot, no `..`), checked after %-decoding. One worker task
   (the old `camfile` task; now a 6 KB stack in PSRAM, as it never writes flash or NVS, logging its low-water mark)
   does every request, one at a time with one more waiting (503 busy beyond that; each holds its httpd session); GETs reach it through `httpd_req_async_handler_begin`, so the httpd task never touches the card and a
@@ -701,7 +707,9 @@ share (below):
     keeps the first `offset+limit` in order (`core/Files` `Window`); `offset+limit` <= 400.
   - `POST /api/files {"delete":"<path>"}` (a file, or a run folder: that whole run with its stacks) or `{"session":"<run
     folder>"}` (the same; a dark run's master in `OAFE/DARKS` stays; a master's own delete takes its `.txt`; a night
-    folder the run leaves empty goes too, with its empty group folders, unless a session runs) answers 202
+    folder the run leaves empty goes too, with its empty group folders, unless a session runs; `"raw":true` with a dark
+    run's folder, the page's Delete RAW: the worker checks the run's master dark first and answers 409 `nomaster`,
+    nothing deleted, when it is not on the card) answers 202
     and deletes in
     the worker, a file per SD job (FAT rescans the folder for every unlink, so a 999-frame folder takes tens of
     seconds); the routes answer 503 busy until it is done, and `GET /api/files` with no `dir` answers (from the httpd

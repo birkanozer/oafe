@@ -662,3 +662,45 @@ TEST(SdCheckTest, TempNames)
     EXPECT_FALSE(isTempName("x.parts"));
     EXPECT_FALSE(isTempName(nullptr));
 }
+
+// OAFE/DARKS/RUNS holds the dark runs beside their masters: its run folders are the Link's (an unmarked card stays
+// known), anything else in it is a stranger; a cut stack's part there goes, a run with no stack is listed as
+// DARKS/RUNS/<name>, and the masters' folder is never touched beyond its own temp files.
+TEST(SdCheckTest, DarkRunsBesideTheMasters)
+{
+    FakeFs fs;
+    oursOnly(fs);
+    const std::string runs = "/sd/OAFE/DARKS/RUNS", a = "DARK_20s_x2_n20_20261206023000", b = "DARK_10s_x4_n20_S0002";
+    fs.dir(runs);
+    fs.dir(runs + "/" + a);
+    fs.file(runs + "/" + a + "/" + a + "_001.fits");
+    fs.file(runs + "/" + a + "/" + a + ".jpg");
+    fs.file(runs + "/" + a + "/" + a + ".txt");
+    fs.dir(runs + "/" + b);
+    fs.file(runs + "/" + b + "/" + b + "_001.fits");
+    fs.file(runs + "/" + b + "/" + b + ".jpg.part");  // a cut stack's
+    Report r = check(fs, "/sd");
+    EXPECT_FALSE(r.unknown) << json(r);
+    EXPECT_EQ(r.strangers, 0);
+    EXPECT_TRUE(r.marked);
+    EXPECT_EQ(fs.kind(runs + "/" + b + "/" + b + ".jpg.part"), Kind::None);
+    EXPECT_EQ(fs.kind(runs + "/" + b + "/" + b + "_001.fits"), Kind::File);
+    EXPECT_EQ(fs.kind(runs + "/" + a + "/" + a + ".jpg"), Kind::File);
+    EXPECT_NE(json(r).find("\"DARKS/RUNS/" + b + "\""), std::string::npos) << json(r);
+    EXPECT_NE(reportText(r, "0.22.0").find("  /OAFE/DARKS/RUNS/" + b + "\n"), std::string::npos);
+
+    for (const std::string &x : {runs + "/notours", runs + "/x.fits", runs + "/" + a + "/sub"})
+    {
+        FakeFs f2;
+        oursOnly(f2);
+        f2.dir(runs);
+        f2.dir(runs + "/" + a);
+        if (x == runs + "/x.fits")
+            f2.file(x);
+        else
+            f2.dir(x);
+        const Report r2 = check(f2, "/sd");
+        // A run folder's own files are not looked into (as in a night's RAWS).
+        EXPECT_EQ(r2.unknown, x != runs + "/" + a + "/sub") << x;
+    }
+}

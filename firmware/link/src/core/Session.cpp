@@ -1,6 +1,7 @@
 #include "core/Session.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
@@ -169,7 +170,8 @@ bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap)
     char leaf[nights::kLeafMax];
     return s.exp > 0 && stampOfStart(s, seq, st) &&  // Auto: no folder before sessionAutoLock
            nights::runLeaf(st, s.dark, s.target, s.mode == SessionMode::Auto, s.exp, s.gain, s.count, leaf, sizeof(leaf)) &&
-           nights::runDir(st.night, s.dark ? nights::Group::DarkRuns : nights::Group::Sessions, leaf, out, cap);
+           (s.dark ? nights::runDir("", nights::Group::DarkRuns, leaf, out, cap)  // OAFE/DARKS/RUNS, beside the masters
+                   : nights::runDir(st.night, nights::Group::Sessions, leaf, out, cap));
 }
 
 bool sessionPointing(const char *ra, const char *dec, uint32_t utc, char *raOut, char *decOut)
@@ -429,6 +431,41 @@ int digits(const char *p, int n)
     return v;
 }
 }  // namespace
+
+bool sessionTimeOfFits(const char *d, char *out, size_t cap)
+{
+    if (cap)
+        out[0] = '\0';
+    // "YYYY-MM-DDTHH:MM:SS": the digits and separators in place (utcOfCompact checks the date and time of day).
+    static const char kForm[] = "dddd-dd-ddTdd:dd:dd";
+    for (size_t i = 0; i + 1 < sizeof(kForm); ++i)
+        if (!d || (kForm[i] == 'd' ? !std::isdigit(static_cast<unsigned char>(d[i])) : d[i] != kForm[i]))
+            return false;
+    char c[17];
+    std::snprintf(c, sizeof(c), "%.4s%.2s%.2sT%.2s%.2s%.2sZ", d, d + 5, d + 8, d + 11, d + 14, d + 17);
+    if (cap < sizeof(c) || nights::phoneUtc(c) == 0)
+        return false;
+    std::memcpy(out, c, sizeof(c));
+    return true;
+}
+
+int sessionBiasLine(const char *line, double &bias)
+{
+    static const char kKey[] = "bias=";
+    if (!line || std::strncmp(line, kKey, sizeof(kKey) - 1) != 0)
+        return 0;
+    const char *v = line + sizeof(kKey) - 1;
+    char *end     = nullptr;
+    const double b = std::strtod(v, &end);
+    if (end == v || !std::isfinite(b) || b < 0 || b > 255)
+        return -1;
+    while (*end == '\r' || *end == '\n')
+        ++end;
+    if (*end)
+        return -1;
+    bias = b;
+    return 1;
+}
 
 bool sessionTimeAfter(const char *t, uint32_t seconds, char *out, size_t cap)
 {

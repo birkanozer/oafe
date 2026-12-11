@@ -1,12 +1,13 @@
 // Images: what the camera saved on the Link's SD card, by night (GET /api/images, paged: three nights a page, newest
 // first, five items a group, six master darks a page): sessions (a night's STACKED JPEG and its RAWS folder as one item:
-// Stack JPEG, Stack FITS, session.txt, Frames, Delete; a single shot is a session of one frame) and dark runs; master
-// darks one line each. Nothing loads by itself: no thumbnails, a picture only when tapped
+// Stack JPEG, Stack FITS, session.txt, Frames, Stack again, Delete; a single shot is a session of one frame) and an older
+// Link's dark runs; master darks one line each, then the dark runs beside them (OAFE/DARKS/RUNS: Delete RAW once the
+// master is made, which keeps the master; Stack again makes it). Nothing loads by itself: no thumbnails, a picture only when tapped
 // (JPEG as is, FITS drawn on a canvas, full size), downloads at full size (GET /api/cam/file, always a download),
 // deletes after a confirm (POST /api/files). The Link does one card job at a time (one more may wait). Settings › SD card
 // keeps a plain browser of the BACKUP and FIRMWARE folders with the same rows.
 import { t, errText, getLang, framesText } from "./text.js";
-import { $, S, on, el, ask, sleep, runFile, fetchApi } from "./ui.js";
+import { $, S, on, el, ask, sleep, runFile, fetchApi, getJson } from "./ui.js";
 import { commonName } from "./catalog.js";
 
 const ROOTS = ["OAFE/BACKUP", "OAFE/FIRMWARE"]; // the SD card browser; images are the Images page's
@@ -25,9 +26,10 @@ const fail = (r) => t("fail", errText(r.j.error ?? r.status));
 
 const size = (b) => b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : b >= 1e3 ? Math.round(b / 1e3) + " kB" : b + " B";
 const fmtDate = (d) => d.toLocaleString(getLang(), { dateStyle: "short", timeStyle: "short" });
-// A name's "20261205-213000" (UTC) as the local time of day; "" when it has none (NODATE, not ours).
-const hhmm = (d) => !d ? "" : new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +d.slice(9, 11), +d.slice(11, 13), +d.slice(13, 15)))
-  .toLocaleTimeString(getLang(), { hour: "2-digit", minute: "2-digit" });
+// A name's "20261205-213000" (UTC) as the local time of day (a dark run in OAFE/DARKS/RUNS, which no night holds: date
+// and time); "" when it has none (NODATE, not ours).
+const utcOf = (d) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +d.slice(9, 11), +d.slice(11, 13), +d.slice(13, 15)));
+const hhmm = (d) => !d ? "" : utcOf(d).toLocaleTimeString(getLang(), { hour: "2-digit", minute: "2-digit" });
 const viewable = (name) => /\.(jpg|fits)$/i.test(name);
 
 // ---- Preview (overlay): a JPEG in an <img>, a FITS frame or stack drawn on a canvas, both at full size ----
@@ -162,10 +164,13 @@ async function idle(alive) {
 }
 
 // One delete path (Images, the SD card's folders): a file or a run folder after its confirm, then only its list is
-// read again (reload) and the answer goes to that list's own msg; nothing more once its page is left.
-async function del(path, question, msg, reload, alive) {
+// read again (reload) and the answer goes to that list's own msg; nothing more once its page is left. `raw`: a dark
+// run's Delete RAW, which the Link refuses (409 nomaster) when the run's master dark is not on the card: the list is
+// read again then, so its line says so.
+async function del(path, question, msg, reload, alive, raw = false) {
   if (!(await ask(question, t("fsDelete")))) return;
-  const r = await call("/api/files", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ delete: path }) });
+  const r = await call("/api/files", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(raw ? { delete: path, raw: true } : { delete: path }) });
+  if (r.status === 409 && r.j.error === "nomaster" && alive()) await reload();
   if (r.status !== 202) return void (msg.textContent = fail(r));
   msg.textContent = t("fsDeleting");
   const said = await idle(alive);
@@ -204,9 +209,29 @@ const link = (path, label) => el("a", { class: "hbtn", href: fileUrl(path), down
 const btn = (label, onclick, cls) => el("button", { type: "button", class: cls || null, onclick }, label);
 const shown = () => S.page === "images";
 
-// A session or a dark run: its stack, session.txt, its frames (listed when Frames is tapped) and Delete. A session is
-// one item for its RAWS folder (frames, stack FITS, text) and its STACKED JPEG; either may be missing ("raws":false: the
-// JPEG alone, its frames deleted by hand). A dark run keeps its JPEG in its folder.
+// Stack again (POST /api/cam/stack): the run's frames stacked once more on the Link (a light session made before its
+// master dark gets it; a dark run makes its master). Its progress shows on the Camera page; here only its end, then the
+// list again.
+async function restack(path, msg, reload, dark) {
+  const r = await call("/api/cam/stack", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir: path }) });
+  if (r.status !== 202) return void (msg.textContent = fail(r));
+  msg.textContent = t("imRestacking");
+  for (let i = 0; i < 1200 && shown(); i++) { // 3 s polls, up to an hour (a 999-frame stack)
+    await sleep(3000);
+    const s = await getJson("/api/cam/session");
+    if (!s || s.dir !== path || s.state === "stacking") continue;
+    if (!shown()) return;
+    await reload();
+    if (dark && shown()) await loadDarks(true); // it may have made the master
+    msg.textContent = s.state === "done" ? t("imRestacked") : t("fail", errText(s.error || s.state));
+    return;
+  }
+}
+
+// A session or a dark run: its stack, session.txt, its frames (listed when Frames is tapped), Stack again and Delete. A
+// session is one item for its RAWS folder (frames, stack FITS, text) and its STACKED JPEG; either may be missing
+// ("raws":false: the JPEG alone, its frames deleted by hand). A dark run keeps its JPEG in its folder; its Delete is
+// "Delete RAW" once its master dark is on the card ("master":true: the master stays), else it says there is none yet.
 function runRow(g, dir, it, msg, reload) {
   // The Link says "target":"" for NT (no target) and "auto":true for an Auto session; a dark run's name carries DARK.
   const path = dir + "/" + it.name, tgt = g === "darkruns" ? "" : it.target || "", name = g === "darkruns" ? t("imDarkRun") : nameOf(tgt) || tgt || t("fsNoTarget");
@@ -225,10 +250,14 @@ function runRow(g, dir, it, msg, reload) {
     if (!frames.hidden && !list) (list = pager(frames, more, fmsg, { canDelete: false }))(path);
     if (frames.hidden) more.hidden = true;
   }));
-  // The folder goes with its STACKED JPEG (the Link deletes both); a JPEG alone as a file.
-  if (!it.running) acts.append(btn(t("fsDelete"), () => (raws ? del(path, t("fsDelSession", it.name, it.count), msg, reload, shown)
-    : del(jpg, t("fsDelFile", it.name + ".jpg"), msg, reload, shown)), "danger"));
-  return el("li", { class: "frow" }, el("div", { class: "name" }, [hhmm(it.date), name].filter(Boolean).join(" "), el("span", { class: "meta" }, meta)),
+  if (raws && !it.running) acts.append(btn(t("imRestack"), () => restack(path, msg, reload, g === "darkruns")));
+  // The folder goes with its STACKED JPEG (the Link deletes both); a JPEG alone as a file. A dark run's folder only: its
+  // master in OAFE/DARKS is never part of it.
+  const dark = g === "darkruns", ask1 = !raws ? t("fsDelFile", it.name + ".jpg") : !dark ? t("fsDelSession", it.name, it.count)
+    : t(it.master ? "imDelRawAsk" : "imDelNoMaster", it.name, it.count, it.exp, it.gain);
+  if (!it.running) acts.append(btn(t(dark && it.master ? "imDelRaw" : "fsDelete"), () => del(raws ? path : jpg, ask1, msg, reload, shown, dark && it.master), "danger"));
+  const at = !it.date ? "" : dir === RUNS ? fmtDate(utcOf(it.date)) : hhmm(it.date);
+  return el("li", { class: "frow" }, el("div", { class: "name" }, [at, name].filter(Boolean).join(" "), el("span", { class: "meta" }, meta)),
     acts, el("div", { class: "sub" }, frames, more, fmsg));
 }
 function nightBox(n, open) {
@@ -290,8 +319,14 @@ function darkRow(it) {
   const path = "OAFE/DARKS/" + it.name, m = /^([\d.]+)s_x(\d+)(_[a-zA-Z0-9]+_[a-z0-9-]+)?\.fits$/i.exec(it.name);
   const meta = [size(it.size), it.time ? fmtDate(new Date(it.time * 1000)) : ""].filter(Boolean).join(" · ");
   return el("li", { class: "frow" }, el("div", { class: "name" }, m ? t("sesPresetOpt", +m[1], +m[2]) + (m[3] ? "" : " · " + t("imDarkOld")) : it.name, el("span", { class: "meta" }, meta)),
-    el("div", { class: "acts" }, link(path, "FITS"), btn(t("fsDelete"), () => del(path, t("fsDelFile", it.name), $("imDarkMsg"), () => loadDarks(true), shown), "danger")));
+    el("div", { class: "acts" }, link(path, "FITS"), btn(t("fsDelete"), () => del(path, t("fsDelFile", it.name), $("imDarkMsg"), afterMaster, shown), "danger")));
 }
+// After a master delete: the master darks, and every dark run line (their Delete RAW offer follows the master).
+const afterMaster = async () => {
+  await loadDarks(true);
+  if (shown()) await loadRuns(true);
+  if (shown()) await loadNights(true); // an older Link's dark runs, by night
+};
 async function loadDarks(first) {
   const my = ++darksSeq;
   if (first) darksOff = 0;
@@ -309,6 +344,29 @@ async function loadDarks(first) {
   $("imDarkMsg").textContent = $("imDarks").children.length ? "" : t("imNoDarks");
 }
 $("imDarkMore").onclick = () => loadDarks(false);
+
+// ---- Images: the dark runs beside the master darks (OAFE/DARKS/RUNS), newest first ----
+const RUNS = "OAFE/DARKS/RUNS";
+let runsOff = 0, runsSeq = 0;
+async function loadRuns(first, limit = 5) {
+  const my = ++runsSeq;
+  if (first) runsOff = 0;
+  $("imRunMore").disabled = true;
+  const r = await call("/api/images?group=darkruns&offset=" + runsOff + "&limit=" + limit);
+  $("imRunMore").disabled = false;
+  if (my !== runsSeq) return;
+  if (r.status !== 200) return void ($("imRunMsg").textContent = fail(r));
+  const items = r.j.items || [], total = r.j.total || 0;
+  if (first) $("imRuns").textContent = "";
+  // After a delete or a re-stack: as many rows as it showed (the Link pages 20 at most).
+  const reload = () => loadRuns(true, Math.min(20, Math.max(5, runsOff)));
+  $("imRuns").append(...items.map((it) => runRow("darkruns", RUNS, it, $("imRunMsg"), reload)));
+  runsOff += items.length;
+  $("imRunMore").hidden = runsOff >= total;
+  $("imRunMore").textContent = t("imDarkRunsMore", total - runsOff);
+  if (first || !items.length) $("imRunMsg").textContent = $("imRuns").children.length ? "" : t("imNoDarkRuns");
+}
+$("imRunMore").onclick = () => loadRuns(false);
 
 // ---- A card with files from an older layout or another tool (GET /api/sd "check":{"state":"unknown"}): the Link
 // writes nothing to it until the choice here, Format (POST /api/sd/format) or Use anyway (POST /api/sd/layout: a marker
@@ -355,6 +413,7 @@ const loadImages = async () => {
   await layoutUnknown();
   if (shown()) await loadNights(true);
   if (shown()) await loadDarks(true);
+  if (shown()) await loadRuns(true);
 };
 on("page", (p) => { if (p === "images") loadImages(); else closeView(); });
 on("lang", () => { if (S.page === "images") loadImages(); });

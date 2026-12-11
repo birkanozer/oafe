@@ -21,7 +21,10 @@
 // - POST /api/files {"delete":"<file, or a run folder>"} or {"session":"<run folder>"} (its frames, stack files and
 //   text, then a RAWS run's STACKED JPEG; a dark run's master in OAFE/DARKS stays) -> 202 {"ok":true}, done in the background, a file per SD job
 //   (a 999-frame folder takes a while; the routes answer 503 busy until it is done); 400 path, 403 origin, 409 writing,
-//   503 nocard | busy (only when nothing else runs).
+//   503 nocard | busy (only when nothing else runs). {"delete":"<dark run folder>","raw":true} (the page's Delete RAW) is
+//   answered by the worker: 202 and the delete only while that run's master dark is on the card (the stack's own
+//   lookup), else 409 {"error":"nomaster"} and nothing goes, so a page that missed a master delete never takes the last
+//   copy of a pair's darks.
 // - GET /api/objects?q=<text>&limit=<n> (q %-encoded as encodeURIComponent does; '+' is a plus) -> core/Objects Scan
 //   json from OAFE/CATALOG/objects.bin (hw/Catalog queryObjects): the `limit` (1..50, default 20) best matches of q on
 //   the id ("NGC 224", "ngc0224", "M31") and the common names, without case: exact, then prefix, then substring, each

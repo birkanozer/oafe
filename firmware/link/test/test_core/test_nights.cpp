@@ -494,3 +494,35 @@ TEST(NightsTest, NewRunDirTakesTheNextClashSuffix)
     EXPECT_FALSE(newRunDir(dir, sizeof(dir), make, &card));  // a card failure
     EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/DARKRUNS/DARK_1s_x1_n3_S0004");
 }
+
+// A new dark run's folder is OAFE/DARKS/RUNS/<leaf>, beside the masters (DarkRuns with no night); an older Link's
+// NIGHTS/<night>/DARKRUNS/<leaf> is still read. Nothing above or below a run folder parses as one.
+TEST(NightsTest, DarkRunsBesideTheMasters)
+{
+    char dir[kRunDirMax];
+    ASSERT_TRUE(runDir("", Group::DarkRuns, "DARK_20s_x2_n20_20261206023000", dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/DARKS/RUNS/DARK_20s_x2_n20_20261206023000");
+    ASSERT_TRUE(groupDir("", Group::DarkRuns, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/DARKS/RUNS");
+    ASSERT_TRUE(groupDir("2026-12-05", Group::DarkRuns, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/DARKRUNS");
+    ASSERT_TRUE(groupDir("", Group::Darks, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/DARKS");
+    EXPECT_FALSE(groupDir("", Group::Sessions, dir, sizeof(dir)));  // a night's group needs its night
+    EXPECT_FALSE(runDir("", Group::Sessions, "NT_1s_x1_n1_S0001", dir, sizeof(dir)));
+    EXPECT_FALSE(runDir("", Group::DarkRuns, "DARK_20s_x2_n20_20261206023000", dir, 20));
+
+    RunDir r{};
+    ASSERT_TRUE(parseRunDir("OAFE/DARKS/RUNS/DARK_20s_x2_n20_S0003", r));
+    EXPECT_EQ(r.group, Group::DarkRuns);
+    EXPECT_STREQ(r.night, "");
+    EXPECT_STREQ(r.leaf, "DARK_20s_x2_n20_S0003");
+    for (const char *bad : {"OAFE/DARKS", "OAFE/DARKS/", "OAFE/DARKS/RUNS", "OAFE/DARKS/RUNS/", "OAFE/DARKS/RUNS/a/b",
+                            "OAFE/DARKS/RUNS/..", "OAFE/DARKS/RUNSX/a", "OAFE/DARKS/20s_x2.fits", "oafe/darks/runs/a",
+                            "/OAFE/DARKS/RUNS/a", "OAFE/DARKS/RUNS/a b"})
+        EXPECT_FALSE(parseRunDir(bad, r)) << bad;
+
+    char p[kRunDirMax + 16];  // its JPEG stays in its folder
+    ASSERT_TRUE(stackJpg("OAFE/DARKS/RUNS/DARK_1s_x1_n3_S0004", p, sizeof(p)));
+    EXPECT_STREQ(p, "OAFE/DARKS/RUNS/DARK_1s_x1_n3_S0004/DARK_1s_x1_n3_S0004.jpg");
+}

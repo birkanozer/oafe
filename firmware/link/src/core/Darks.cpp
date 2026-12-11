@@ -183,13 +183,27 @@ bool masterReplaces(int oldCount, int newCount)
     return newCount >= oldCount;
 }
 
-bool masterSwapOk(const MasterSeen &m, bool restack, int newCount)
+bool masterSwapOk(const MasterSeen &m, bool noBias, int newCount)
 {
-    if (restack)
+    if (noBias)
         return false;
     if (m.statErr == ENOENT)
         return !m.partWaits;
     return !m.unreadable && masterReplaces(m.count, newCount);
+}
+
+bool restackMakesMaster(const char *leaf, int found, double bias, bool masterThere, uint32_t masterUtc)
+{
+    nights::Leaf l;
+    if (!(bias >= 0 && leaf && nights::parseLeaf(leaf, l) && l.count >= 1 && found >= l.count))
+        return false;
+    if (!masterThere)
+        return true;
+    char c[17];  // the head "20261206023000" (a new-form name's full UTC start) as "20261206T023000Z"
+    const bool timed = std::strlen(l.head) == 14 &&
+                       std::snprintf(c, sizeof(c), "%.8sT%.6sZ", l.head, l.head + 8) == 16;
+    const uint32_t run = timed ? nights::utcOfCompact(c) : 0;
+    return run && masterUtc && run > masterUtc;
 }
 
 bool masterHave(int statErr, long size, bool current)
@@ -312,6 +326,52 @@ bool darkHaveText(const DarkPlan &plan, const uint8_t *idx, int n, char *out, si
             out[idx[k]] = '0';
     out[plan.n] = 0;
     return true;
+}
+
+uint32_t DarkChecks::add(bool hasPair, const DarkPair &pair)
+{
+    if (n >= kSlots)
+        return 0;
+    if (++next == 0)  // 0 means "none": skipped after a wrap
+        ++next;
+    q[n++] = DarkCheckReq{next, hasPair, pair};
+    return next;
+}
+
+bool DarkChecks::take(DarkCheckReq &out)
+{
+    if (n <= 0)
+        return false;
+    out = q[0];
+    for (int i = 1; i < n; ++i)
+        q[i - 1] = q[i];
+    --n;
+    return true;
+}
+
+void DarkChecks::drop(uint32_t seq)
+{
+    for (int i = 0; i < n; ++i)
+        if (q[i].seq == seq)
+        {
+            for (int k = i + 1; k < n; ++k)
+                q[k - 1] = q[k];
+            --n;
+            return;
+        }
+}
+
+void DarkChecks::answer(const DarkCheckAns &ans)
+{
+    a[ans.seq % kSlots] = ans;
+    last                = ans.seq;
+}
+
+const DarkCheckAns *DarkChecks::find(uint32_t seq) const
+{
+    const uint32_t want = seq ? seq : last;
+    const DarkCheckAns &x = a[want % kSlots];
+    return want && x.seq == want ? &x : nullptr;
 }
 
 bool darksStatusJson(const DarksStatus &s, char *out, size_t cap)

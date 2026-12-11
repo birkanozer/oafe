@@ -7,8 +7,10 @@
 //   /OAFE/NIGHTS/<night>/STACKED/<base>.jpg  the stacked JPEGs only
 //   /OAFE/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits.., <base>.fits (stack), <base>.txt: the folder is named as
 //                                           its JPEG (stackJpg)
-//   /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   <base>_001.fits.., <base>.fits, <base>.jpg (its stack preview), <base>.txt
 //   /OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits (+ .txt)                           master darks (core/Session darkName)
+//   /OAFE/DARKS/RUNS/<base>/                 a dark run beside its master: <base>_001.fits.., <base>.fits, <base>.jpg (its
+//                                           stack preview), <base>.txt (v0.22; older Links wrote them into
+//                                           /OAFE/NIGHTS/<night>/DARKRUNS/<base>/, still read, never moved)
 // <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>: the target NT with none (a user target NT is refused:
 // targetOk), the exposure auto<exp>s for an Auto session (its metered one), the full UTC start. With no clock the
 // S nnnn number (the S number the SD task hands out) stands in the place of the time. `x` is always the gain, `n`
@@ -31,6 +33,7 @@ constexpr size_t kTargetMax   = 16;          // characters of a target in a name
 constexpr size_t kLeafMax   = 56;
 constexpr size_t kRunDirMax = 32 + kLeafMax;  // "OAFE/NIGHTS/<night>/DARKRUNS/<leaf>"
 extern const char *const kNoDate;            // "NODATE"
+extern const char *const kDarkRunsDir;       // "OAFE/DARKS/RUNS": the dark runs (DarkRuns with no night)
 
 // Civil dates (H. Hinnant's algorithms): days since 1970-01-01 and back.
 long daysFromCivil(long y, unsigned m, unsigned d);
@@ -82,7 +85,7 @@ bool targetOk(const char *t);
 enum class Group : uint8_t
 {
     Sessions,  // the RAWS folders (the Images page shows each with its STACKED JPEG)
-    DarkRuns,
+    DarkRuns,  // a dark run's folders: OAFE/DARKS/RUNS (night ""), or an older Link's NIGHTS/<night>/DARKRUNS
     Darks,    // not a night folder: /OAFE/DARKS (the listing's master darks)
     Stacked,  // the STACKED JPEGs
 };
@@ -108,7 +111,10 @@ enum class RunFile : uint8_t
 bool runFile(RunFile f, const char *leaf, int k, char *out, size_t cap);
 // Whether a folder name is in the old form (or not ours): its files have the old names.
 bool legacyLeaf(const char *leaf);
-// "OAFE/NIGHTS/<night>/<RAWS|DARKRUNS>/<leaf>" (card-relative).
+// A group's folder, card-relative: "OAFE/NIGHTS/<night>/<RAWS|DARKRUNS|STACKED>", "OAFE/DARKS" (Darks), and for
+// DarkRuns with no night (""), kDarkRunsDir. False when it does not fit `cap` or a night group has no night.
+bool groupDir(const char *night, Group g, char *out, size_t cap);
+// "<groupDir>/<leaf>" (card-relative): "OAFE/NIGHTS/<night>/RAWS/<leaf>", "OAFE/DARKS/RUNS/<leaf>" (a new dark run).
 bool runDir(const char *night, Group g, const char *leaf, char *out, size_t cap);
 // A run's stacked JPEG, card-relative, from its folder `dir` (as runDir makes it, any root before "OAFE/" kept):
 // "OAFE/NIGHTS/<night>/STACKED/<leaf>.jpg" for a RAWS folder, "<dir>/<runFile StackJpg>" for a dark run (its JPEG
@@ -149,11 +155,11 @@ bool nightOk(const char *s, size_t n);  // "YYYY-MM-DD" (a real date) or "NODATE
 // UTC: before noon, the next day). False and "" for NODATE or another head.
 bool runDate(const char *night, const char *head, char *out, size_t cap);
 
-// "OAFE/NIGHTS/<night>/<RAWS|DARKRUNS>/<leaf>" split (leaf: one path part, core/Files nameOk rules); false for any
-// other path.
+// "OAFE/NIGHTS/<night>/<RAWS|DARKRUNS>/<leaf>" or "OAFE/DARKS/RUNS/<leaf>" (DarkRuns, night "") split (leaf: one path
+// part, core/Files nameOk rules); false for any other path.
 struct RunDir
 {
-    char night[kNightMax];
+    char night[kNightMax];  // "" for OAFE/DARKS/RUNS
     Group group;
     const char *leaf;  // points into the path
 };

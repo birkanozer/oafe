@@ -183,7 +183,7 @@ TEST(DarksTest, MasterSwapNeverOverAPartOrACardError)
     MasterSeen m;
     m.statErr = ENOENT;
     EXPECT_TRUE(masterSwapOk(m, false, 10));
-    EXPECT_FALSE(masterSwapOk(m, true, 10));  // a re-stack never replaces
+    EXPECT_FALSE(masterSwapOk(m, true, 10));  // no bias (a re-stack whose text has none) never replaces
     m.partWaits = true;
     EXPECT_FALSE(masterSwapOk(m, false, 10));
     m           = MasterSeen{};
@@ -199,6 +199,33 @@ TEST(DarksTest, MasterSwapNeverOverAPartOrACardError)
     EXPECT_TRUE(masterSwapOk(m, false, 31));
     m.count = 0;  // too short or no END card: no master
     EXPECT_TRUE(masterSwapOk(m, false, 1));
+}
+
+// A dark re-stack makes the master only with the run's bias and every frame its name counts: a stopped pair (3 of 30
+// frames, never stacked by its session) stays no master.
+TEST(DarksTest, RestackMakesMasterOnlyFromAWholeRun)
+{
+    EXPECT_TRUE(restackMakesMaster("DARK_20s_x2_n30_20261206023000", 30, 16.5, false, 0));
+    EXPECT_TRUE(restackMakesMaster("DARK_20s_x2_n30_S0003-2", 31, 0, false, 0));
+    EXPECT_FALSE(restackMakesMaster("DARK_20s_x2_n30_20261206023000", 3, 16.5, false, 0));   // stopped after 3 frames
+    EXPECT_FALSE(restackMakesMaster("DARK_20s_x2_n30_20261206023000", 30, -1, false, 0));    // no bias in its text
+    EXPECT_FALSE(restackMakesMaster("notours", 30, 16.5, false, 0));
+    EXPECT_FALSE(restackMakesMaster(nullptr, 30, 16.5, false, 0));
+}
+
+// With a master on the card a re-stack replaces it only from a strictly newer run (its name's UTC start against the
+// master's DATE-OBS): the same run, an older one or an unknown time keeps it.
+TEST(DarksTest, RestackReplacesOnlyAnOlderRunsMaster)
+{
+    const uint32_t made = nights::utcOfCompact("20261206T023000Z");  // the master's DATE-OBS: that run's start
+    const char *run     = "DARK_20s_x2_n30_20261206023000";
+    EXPECT_FALSE(restackMakesMaster(run, 30, 16.5, true, made));                               // the same run
+    EXPECT_FALSE(restackMakesMaster(run, 30, 16.5, true, made + 4));                           // its re-stack's master
+    EXPECT_FALSE(restackMakesMaster("DARK_20s_x2_n30_20261205230000", 30, 16.5, true, made));  // an older run
+    EXPECT_TRUE(restackMakesMaster("DARK_20s_x2_n30_20261207013000", 30, 16.5, true, made));   // a newer run
+    EXPECT_FALSE(restackMakesMaster("DARK_20s_x2_n30_20261207013000", 30, 16.5, true, 0));     // master with no date
+    EXPECT_FALSE(restackMakesMaster("DARK_20s_x2_n30_S0007", 30, 16.5, true, made));           // run with no clock
+    EXPECT_FALSE(restackMakesMaster("DARK_20s_x2_n30_20261207013000", 3, 16.5, true, made));   // newer but stopped
 }
 
 // The plan's "have": a current master with data, or one a card error hides (never a dark run over it).
@@ -396,4 +423,47 @@ TEST(SessionTest, StatusJsonCarriesTheDarkRunsPair)
     s.pairs = 0;  // no dark run: the keys are not there
     ASSERT_TRUE(sessionStatusJson(s, out, sizeof(out)));
     EXPECT_EQ(std::strstr(out, "pair"), nullptr);
+}
+
+// Each phone's check has its own seq and answer: first in, first answered; four wait at most; an answer is kept until
+// four newer ones came.
+TEST(DarksTest, ChecksPerPhone)
+{
+    DarkChecks c;
+    EXPECT_EQ(c.find(0), nullptr);  // none answered yet
+    const DarkPair p{20, 2};
+    const uint32_t a = c.add(false, p), b = c.add(true, p);
+    EXPECT_EQ(a, 1u);
+    EXPECT_EQ(b, 2u);
+    EXPECT_EQ(c.find(a), nullptr);  // waiting
+    DarkCheckReq r{};
+    ASSERT_TRUE(c.take(r));
+    EXPECT_EQ(r.seq, a);
+    EXPECT_FALSE(r.hasPair);
+    c.answer({a, 3, 1, 600});
+    ASSERT_NE(c.find(a), nullptr);
+    EXPECT_EQ(c.find(a)->todo, 3);
+    EXPECT_EQ(c.find(b), nullptr);  // the other phone's is not this one
+    ASSERT_TRUE(c.take(r));
+    EXPECT_EQ(r.seq, b);
+    EXPECT_TRUE(r.hasPair);
+    EXPECT_DOUBLE_EQ(r.pair.exp, 20);
+    c.answer({b, 0, 1, 0});
+    EXPECT_EQ(c.find(a)->todo, 3);  // still there
+    EXPECT_EQ(c.find(0)->seq, b);   // the newest
+    EXPECT_FALSE(c.take(r));
+    for (int i = 0; i < DarkChecks::kSlots; ++i)
+        EXPECT_NE(c.add(false, p), 0u);
+    EXPECT_EQ(c.add(false, p), 0u);  // full: refused
+    c.drop(4);
+    EXPECT_EQ(c.n, DarkChecks::kSlots - 1);
+    ASSERT_TRUE(c.take(r));
+    EXPECT_EQ(r.seq, 3u);
+    ASSERT_TRUE(c.take(r));
+    EXPECT_EQ(r.seq, 5u);  // 4 was dropped
+    for (uint32_t s = 3; s <= 6; ++s)
+        c.answer({s, 0, 0, 0});
+    EXPECT_EQ(c.find(a), nullptr);  // four newer answers: gone
+    EXPECT_EQ(c.find(b), nullptr);
+    EXPECT_NE(c.find(6), nullptr);
 }

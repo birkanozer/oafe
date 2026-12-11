@@ -233,7 +233,7 @@ bool listJob(void *p)
     return true;
 }
 
-// The nights tree: OAFE/DARKS and each night's STACKED, RAWS and DARKRUNS (the first 16 nights).
+// The nights tree: OAFE/DARKS, OAFE/DARKS/RUNS and each night's STACKED, RAWS and DARKRUNS (the first 16 nights).
 bool listNightsJob(void *)
 {
     static char nights[16][16];  // static: the SD task stack is small
@@ -260,6 +260,7 @@ void listCard()
 {
     sd::job(listNightsJob, nullptr);
     sd::job(listJob, const_cast<char *>("/sd/OAFE/DARKS"));
+    sd::job(listJob, const_cast<char *>("/sd/OAFE/DARKS/RUNS"));
 }
 
 #ifdef OAFE_SESSIONTEST_FILECHECK
@@ -331,8 +332,8 @@ void fileCheck()
 
 #ifdef OAFE_SESSIONTEST_CLEANUP
 // Removes the bench's own data only: run folders whose name starts with "NIGHTTEST_" (light runs; or has "_NIGHTTEST_",
-// an old name) or "target=NIGHTTEST" in their session text (dark runs are named DARK) in every night, with their files,
-// and the lit-room master dark of 0.5 s x1 (/OAFE/DARKS/<darkName>, e.g. 0.5s_x1_b2ispB_notemp.fits) with its .txt.
+// an old name) or "target=NIGHTTEST" in their session text (dark runs are named DARK) in every night and in
+// OAFE/DARKS/RUNS, with their files, and the lit-room master dark of 0.5 s x1 (/OAFE/DARKS/<darkName>, e.g. 0.5s_x1_b2ispB_notemp.fits) with its .txt.
 // Never anything else.
 bool benchDarkRun(const char *dir)
 {
@@ -386,6 +387,50 @@ bool removeRun(const char *path)
     return rc == 0;
 }
 
+// One folder's bench entries (a night's STACKED JPEGs, a night's RAWS or DARKRUNS, OAFE/DARKS/RUNS), a batch at a time
+// while the listing streams (a folder may hold many), removed after it is closed; again until a batch finds none or
+// removes none.
+void cleanFolder(const char *top, bool stacked, bool darkRuns)
+{
+    static char names[24][64];
+    for (;;)
+    {
+        DIR *d = opendir(top);
+        if (!d)
+            break;
+        int n = 0;
+        while (n < 24)
+        {
+            const dirent *e = readdir(d);
+            if (!e)
+                break;
+            char path[160];
+            std::snprintf(path, sizeof(path), "%s/%s", top, e->d_name);
+            const bool ours = std::strncmp(e->d_name, "NIGHTTEST_", 10) == 0 ||
+                              (!stacked && std::strstr(e->d_name, "_NIGHTTEST_")) || (darkRuns && benchDarkRun(path));
+            if (e->d_name[0] != '.' && ours)
+                std::snprintf(names[n++], sizeof(names[0]), "%s", e->d_name);
+        }
+        closedir(d);
+        int gone = 0;
+        for (int k = 0; k < n; ++k)
+        {
+            char path[160];
+            std::snprintf(path, sizeof(path), "%s/%s", top, names[k]);
+            if (stacked)  // a light run's JPEG
+            {
+                const int rc = std::remove(path);
+                Serial.printf("SR rm %s -> %d\n", path, rc);
+                gone += rc == 0;
+            }
+            else
+                gone += removeRun(path);
+        }
+        if (n == 0 || gone == 0)
+            break;
+    }
+}
+
 bool cleanJob(void *)
 {
     static char nights[32][16];
@@ -402,47 +447,9 @@ bool cleanJob(void *)
         {
             char top[64];
             std::snprintf(top, sizeof(top), "/sd/OAFE/NIGHTS/%s/%s", nights[i], g);
-            const bool stacked = std::strcmp(g, "STACKED") == 0, darkRuns = std::strcmp(g, "DARKRUNS") == 0;
-            // The bench's own entries, a batch at a time while the listing streams (a night may hold many), removed
-            // after the folder is closed; again until a batch finds none or removes none.
-            static char names[24][64];
-            for (;;)
-            {
-                DIR *d = opendir(top);
-                if (!d)
-                    break;
-                int n = 0;
-                while (n < 24)
-                {
-                    const dirent *e = readdir(d);
-                    if (!e)
-                        break;
-                    char path[160];
-                    std::snprintf(path, sizeof(path), "%s/%s", top, e->d_name);
-                    const bool ours = std::strncmp(e->d_name, "NIGHTTEST_", 10) == 0 ||
-                                      (!stacked && std::strstr(e->d_name, "_NIGHTTEST_")) || (darkRuns && benchDarkRun(path));
-                    if (e->d_name[0] != '.' && ours)
-                        std::snprintf(names[n++], sizeof(names[0]), "%s", e->d_name);
-                }
-                closedir(d);
-                int gone = 0;
-                for (int k = 0; k < n; ++k)
-                {
-                    char path[160];
-                    std::snprintf(path, sizeof(path), "%s/%s", top, names[k]);
-                    if (stacked)  // a light run's JPEG
-                    {
-                        const int rc = std::remove(path);
-                        Serial.printf("SR rm %s -> %d\n", path, rc);
-                        gone += rc == 0;
-                    }
-                    else
-                        gone += removeRun(path);
-                }
-                if (n == 0 || gone == 0)
-                    break;
-            }
+            cleanFolder(top, std::strcmp(g, "STACKED") == 0, std::strcmp(g, "DARKRUNS") == 0);
         }
+    cleanFolder("/sd/OAFE/DARKS/RUNS", false, true);
     char name[48], fits[96], txt[96];
     if (darkName(sessionTiming(0.5).exposure, 1, name, sizeof(name)))
     {

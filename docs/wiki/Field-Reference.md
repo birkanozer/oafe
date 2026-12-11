@@ -230,8 +230,9 @@ enforces them.
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| Nights | Nights | Sessions (frames, stack, session.txt; a single shot is a session of one frame) and dark runs, by night: /OAFE/NIGHTS/<evening's UTC date>/. A few nights load at a time; a picture loads only when you tap it, so the Link's connection and memory stay free. |  |
+| Nights | Nights | Sessions (frames, stack, session.txt; a single shot is a session of one frame) by night (an older Link's dark runs too): /OAFE/NIGHTS/<evening's UTC date>/. A few nights load at a time; a picture loads only when you tap it, so the Link's connection and memory stay free. |  |
 | Master darks | Master darks | One master dark per exposure and gain, shared by every night: /OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits. |  |
+| Dark runs | Dark runs | The RAW frames each dark run leaves, beside the master darks: /OAFE/DARKS/RUNS/. Once its master dark is made, Delete RAW frees the space (the master stays); Stack again makes the master from a whole run's frames. |  |
 
 ### Settings > Setup
 

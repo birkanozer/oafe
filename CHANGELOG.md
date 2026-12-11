@@ -42,6 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Live for the run. Its hint names where manual exposure is now (Camera, Live, View settings; it said Camera >
   Advanced).
 
+- Phone page, Images: a **Dark runs** group below the master darks lists the dark runs beside them (newest first, date
+  and time on each line). A run whose master dark is on the card offers **Delete RAW** (its folder: frames, text and
+  preview; the master stays); one without a master says so before a delete. Every session and dark run with its frames
+  gets **Stack again** (`POST /api/cam/stack`): a light session made before its dark gets the dark, a dark run makes its
+  master (a whole run's). Five languages; wiki Images and Sessions (Dark runs, Stack again), Camera and Imaging (Dark frames).
+- Link `GET /api/images?group=darkruns` without a night pages `OAFE/DARKS/RUNS`; each dark run item says `"master"`
+  (its exposure and gain's master dark is on the card).
 ### Changed
 - FITS headers, room for the pointing and the site (one 2880-byte block): the 16-bit frames leave out `BSCALE` (the
   default 1) and `DATAMIN`; the stack leaves out the JPEG white balance `HISTORY` card (the session text keeps the line).
@@ -78,6 +85,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `rejected_pct=` in session.txt and the FITS HISTORY counts only the sensor's valid area. It no longer includes the
   border (~9 % of the frame), so it reads lower than before for the same frames.
 
+- Link: dark runs (Create dark frames, any dark session) are written to `OAFE/DARKS/RUNS/<run>/`, beside the master
+  darks, instead of the night's `DARKRUNS` (a batch no longer has a night). An older card's `NIGHTS/<night>/DARKRUNS`
+  stays where it is: the card check, the Images page, deletes and re-stacks still read it (no migration). The card
+  check takes `DARKS/RUNS` into its layout scan and its cut-stack and unfinished-run rules.
+- Link `POST /api/cam/darks {"check":true}` answers 202 `{"seq":n}` and the answer is read with `GET ?chk=n`.
 ### Fixed
 - Link: a file kept open across card jobs (a catalog build's temp file and upload, an object search, a download) is
   no longer read or written after the card was pulled and quickly put back: the unmount leaves some file handles
@@ -130,7 +142,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (anything but "no such file") reads its header as usual and keeps it when the frame count says so; before, it
   counted as no master and was replaced whatever its count. "Create dark frames" counts such a pair as having its
   master. A master whose `.part` waits after a failed swap (the only copy until the next mount's card check puts it
-  back) is not overwritten by the next run of the same pair: that run's stack goes to its own DARKRUNS folder.
+  back) is not overwritten by the next run of the same pair: that run's stack goes to its own run folder.
+- Link: a dark run's re-stack makes the master. It reads the run's bias back from its session text (`bias=`, the last
+  one; a card value is checked) and writes it as `OAFEBIAS`, by the run's own replace rules and only from a whole run
+  (a stopped pair's few frames never become a master); a master already there is replaced only by a run strictly newer
+  than the one that made it (the master's `DATE-OBS`); before, a re-stack never
+  replaced a master, so a dark run whose stack failed could not be repaired. A re-stack also keeps the run's date (frame
+  1's `DATE-OBS`) in the stack FITS, a master and its `.txt`.
+- Link: Delete RAW of a dark run (`POST /api/files {"delete":<run>,"raw":true}`) deletes only while the run's master
+  dark is on the card (409 `nomaster` otherwise), and the page reloads the dark run lines after a master delete and
+  the master darks after a dark run's Stack again, so a stale line can never delete the last copy of a pair's darks.
+- Link dark checks: each phone's check gets its own answer (two phones read each other's before), and a check asked
+  while another runs waits its turn instead of being refused (the page then started the light session without its dark
+  box).
+- Phone page: the dark offer after **Later** is no longer dropped when another session ends first (or a status with no
+  id comes): only the end of the session this phone started answers it, and a dark check that gets no answer (409,
+  timeout) is tried once more at the next status before the offer goes. Camera settings are refused between the pairs of a dark run too
+  (they were only refused while a pair exposed).
 
 ## [v0.22.0-beta.2] - 2026-12-11
 

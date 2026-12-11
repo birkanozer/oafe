@@ -432,7 +432,7 @@ TEST(FilesTest, NightsJson)
                  R"({"night":"2026-12-05","sessions":{"total":7,"items":[{"name":"023000_M42_20s_x2_n20",)"
                  R"("date":"20261206-023000","target":"M42","exp":20,"gain":2,"count":20,"stack":true,"fits":true,)"
                  R"("raws":true,"txt":true,"running":false}]},"darkruns":{"total":1,"items":[{"name":"oddname","date":"","target":"",)"
-                 R"("exp":0,"gain":0,"count":0,"stack":false,"fits":false,"raws":true,"txt":true,"running":false}]}}]})");
+                 R"("exp":0,"gain":0,"count":0,"stack":false,"fits":false,"raws":true,"txt":true,"master":false,"running":false}]}}]})");
     EXPECT_FALSE(nightsJson(*p, out.data(), 100));
 }
 
@@ -552,3 +552,55 @@ TEST(FilesTest, GroupJson)
     EXPECT_FALSE(groupJson(q, g, out, sizeof(out)));
 }
 
+
+// OAFE/DARKS/RUNS and its run folders are reachable; the masters' folder never is a deletable run folder, and a dark
+// run's own FITS is no master (its .txt, the bias a re-stack reads, never goes with it).
+TEST(FilesTest, DarkRunsBesideTheMasters)
+{
+    const char *rd = "OAFE/DARKS/RUNS/DARK_20s_x2_n20_20261206023000";
+    EXPECT_TRUE(dirOk("OAFE/DARKS/RUNS"));
+    EXPECT_TRUE(dirOk(rd));
+    for (const char *d : {"OAFE/DARKS/RUNS/a/b", "OAFE/DARKS/RUNS/", "OAFE/DARKS/RUNSX", "OAFE/DARKS/x/y"})
+        EXPECT_FALSE(dirOk(d)) << d;
+    EXPECT_TRUE(sessionDirOk(rd));
+    for (const char *d : {"OAFE/DARKS", "OAFE/DARKS/RUNS", "OAFE/DARKS/RUNS/a/b", "OAFE/DARKS/20s_x2.fits"})
+        EXPECT_FALSE(sessionDirOk(d)) << d;
+    EXPECT_TRUE(fileOk((std::string(rd) + "/DARK_20s_x2_n20_20261206023000_001.fits").c_str()));
+    EXPECT_TRUE(fileOk(rd));  // a delete names the run folder
+    char out[kPathMax + 1];
+    EXPECT_FALSE(masterSidecar((std::string(rd) + "/DARK_20s_x2_n20_20261206023000.fits").c_str(), out, sizeof(out)));
+    EXPECT_FALSE(masterSidecar("OAFE/DARKS/RUNS/x.fits", out, sizeof(out)));
+    // A stack holds the masters, not the other dark runs; its own run folder stays held.
+    Writers w{rd, false, true, false, false};
+    EXPECT_TRUE(beingWritten("OAFE/DARKS", w));
+    EXPECT_TRUE(beingWritten("OAFE/DARKS/20s_x2.fits", w));
+    EXPECT_TRUE(beingWritten(rd, w));
+    EXPECT_TRUE(beingWritten((std::string(rd) + "/DARK_20s_x2_n20_20261206023000.jpg").c_str(), w));
+    EXPECT_FALSE(beingWritten("OAFE/DARKS/RUNS", w));
+    EXPECT_FALSE(beingWritten("OAFE/DARKS/RUNS/DARK_10s_x2_n20_20261206013000", w));
+    w.runDir = "OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000";
+    EXPECT_FALSE(beingWritten(rd, w));
+
+    ImagesQuery q{};
+    ASSERT_TRUE(imagesQuery("group=darkruns", q));
+    EXPECT_FALSE(q.nights);
+    EXPECT_EQ(q.group, Group::DarkRuns);
+    EXPECT_STREQ(q.night, "");
+    EXPECT_EQ(q.limit, kGroupDefault);
+    ASSERT_TRUE(imagesQuery("group=darkruns&offset=5&limit=20", q));
+    for (const char *bad : {"group=darkruns&night=2026-13-05", "group=darkruns&per=2", "group=darkruns&limit=21"})
+        EXPECT_FALSE(imagesQuery(bad, q)) << bad;
+
+    GroupPage g{};
+    g.total    = 1;
+    g.n        = 1;
+    g.items[0] = run("DARK_20s_x2_n20_20261206023000", 20, true, false);
+    g.items[0].master = true;
+    ASSERT_TRUE(imagesQuery("group=darkruns", q));
+    std::string body(2048, '\0');
+    ASSERT_TRUE(groupJson(q, g, body.data(), body.size()));
+    EXPECT_STREQ(body.c_str(),
+                 R"({"group":"darkruns","total":1,"offset":0,"items":[{"name":"DARK_20s_x2_n20_20261206023000",)"
+                 R"("date":"20261206-023000","target":"DARK","exp":20,"gain":2,"count":20,"stack":true,"fits":false,)"
+                 R"("raws":true,"txt":true,"master":true,"running":false}]})");
+}

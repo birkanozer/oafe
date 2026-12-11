@@ -102,10 +102,10 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   then formats the card, checks the session interlocks, a stop, 8 s and 20 s sessions (the 20 s one a single frame) and the
   restored camera settings, formats again, runs a fixed list of imaging sessions, dumps each stack preview as `SR JPG` hex lines
   and leaves the sessions on the card (`SR DONE`). Add `-DOAFE_SESSIONTEST_NOFORMAT` and it never formats (its `format()`
-  refuses): it lists the nights tree (`/OAFE/DARKS`, each night's `STACKED`, `RAWS`, `DARKRUNS`), streams the live view 60 s, runs the long-exposure ladder
+  refuses): it lists the nights tree (`/OAFE/DARKS`, `/OAFE/DARKS/RUNS`, each night's `STACKED`, `RAWS`, `DARKRUNS`), streams the live view 60 s, runs the long-exposure ladder
   (5-26 s, x1 and x4, target `NIGHTTEST`) and lists the card again; with `-DOAFE_SESSIONTEST_DARKCHECK` too, a short
   level check, a dark session and a light one that subtracts it; with `_FILECHECK`, full-size downloads; with `_CLEANUP`, it removes only the
-  bench's own run folders and STACKED JPEGs (a name starting `NIGHTTEST_`, or a dark run whose session text says `target=NIGHTTEST`) and its
+  bench's own run folders and STACKED JPEGs (a name starting `NIGHTTEST_`, or a dark run whose session text says `target=NIGHTTEST`, in any night or `OAFE/DARKS/RUNS`) and its
   master dark of 0.5 s x1 (`OAFE/DARKS/0.5s_x1_b2ispB_notemp.fits`, the `darkName` key) with its `.txt`, then checks one colour JPEG (SOF 1280x948, a binned run). Use these on a card that holds real sessions. `-DOAFE_CARDDUMP` (`src/selftest/CardDump.cpp`) copies the card's
   `/OAFE` and `/DCIM` to the PC read-only: `ls`, then `get <path>` (raw bytes framed by `BEGIN <size>` and
   `END <crc32>`, or `ERR` after a failed card read or 20 s of a port taking nothing; about 0.75 MB/s before the 16 KB
@@ -344,7 +344,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 - **The card's tree is the SD check's, and the Link writes only to a card that is its own.** At every mount
   `core/SdCheck` runs before anything else sees the card. A card without the marker `/OAFE/LAYOUT` is scanned: only
   what the Link makes may be under `/OAFE` (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/}`,
-  `DARKS/*.fits|*.txt`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `boot-check.txt`,
+  `DARKS/*.fits|*.txt`, `DARKS/RUNS/<run>/`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `boot-check.txt`,
   `*.part`; files outside `/OAFE` are never looked at). Anything else, or a folder it cannot read, makes the layout
   unknown: nothing is written, not even the folders or `boot-check.txt`; `sd::writable()` stays false
   (`sd::layoutUnknown()`) while `sd::mounted()` stays true, so reads go on (solves, catalogs, lists, downloads, backups,
@@ -357,12 +357,13 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   once. A new file or folder the Link writes under `/OAFE` goes into the scan's list (`scan`/`scanNight`)
   in the same change, or a card that holds one and lost its marker reads as "unknown". No renames at mount
   (no migration of older layouts, decision 2026-12-07): the check makes the expected folders (`/OAFE`, `NIGHTS`,
-  `DARKS`, `CATALOG`, `FIRMWARE`, `BACKUP`), puts back a whole master's `.part` whose master is gone (`restoreMasters`), removes `*.part` in `CATALOG`, `DARKS`, `FIRMWARE`, `BACKUP` and the cut stack's `.part` files in a night's run folders (never in `/OAFE` itself; a run's stack part that is the only copy after a failed swap is put back instead), finishes or undoes the catalog swap and lists
+  `DARKS`, `CATALOG`, `FIRMWARE`, `BACKUP`), puts back a whole master's `.part` whose master is gone (`restoreMasters`), removes `*.part` in `CATALOG`, `DARKS`, `FIRMWARE`, `BACKUP` and the cut stack's `.part` files in a night's run folders and `DARKS/RUNS`' (never in `/OAFE` itself; a run's stack part that is the only copy after a failed swap is put back instead), finishes or undoes the catalog swap and lists
   unfinished runs; a new temp file must end in `.part`. Images live only under `/OAFE/NIGHTS/<night>/`
   (`STACKED/<base>.jpg` the stacked JPEGs only, `RAWS/<base>/` a session's frames, stack FITS and text, the folder
-  named as its JPEG, `DARKRUNS/<base>/` with its JPEG inside; a single shot is a session `..._n1_<ts>`, no SHOTS folder (one on a card
+  named as its JPEG, an older Link's `DARKRUNS/<base>/`; a single shot is a session `..._n1_<ts>`, no SHOTS folder (one on a card
   is a stranger for the layout check); names from
-  `core/Nights`, UTC) and `/OAFE/DARKS`. A run's JPEG path comes only from `nights::stackJpg` (writers, readers, the
+  `core/Nights`, UTC) and `/OAFE/DARKS` (the masters, and `RUNS/<base>/` a dark run with its JPEG inside, v0.22;
+  `nights::runDir("", DarkRuns, ...)`; a night's `DARKRUNS` is only read, listed, deleted and re-stacked, never written). A run's JPEG path comes only from `nights::stackJpg` (writers, readers, the
   busy rule, delete). It never deletes user data and never formats on its own. A night starts at 10:00 local solar
   time at the site the Drive stores (`nights::nightOf`, `cfg::kNightSwitchBeforeNoonH`; noon UTC while no site is set
   since the Drive's boot), decided once at a session's start (`SessionStart::site`, filled by `session::start`), so

@@ -243,11 +243,13 @@ choices (Escape or the mount bar's STOP closes the box without starting anything
 ahead without a dark): **Make the dark now** (cap on; it makes that one pair, then asks you to take the cap off and
 start the session), **Later** (the session starts; when it ends the page asks you to cap the scope and make the dark)
 or **Skip**. After a complete **Auto** or **Advanced** session the page offers the dark for its exposure and gain
-(lens cap on), unless that master dark exists. A dark made after a session applies to later sessions only; that
-session's stack stays as it is.
+(lens cap on), unless that master dark exists. A dark made after a session applies to later sessions; **Stack again**
+on that session in [Images](Images-and-Sessions#a-session) applies it to that one too.
 
-Every frame is a 2.4 MB file, so the default list puts about 0.3 GB of dark runs into the night's `DARKRUNS` folder;
-the run checks the card has room first. Delete those runs in Images when you like: the master darks stay.
+Every frame is a 2.4 MB file, so the default list puts about 0.3 GB of dark runs into `OAFE/DARKS/RUNS`, beside the
+masters; the run checks the card has room first. Once a pair's master is made, **Delete RAW** on its run in
+[Images](Images-and-Sessions#dark-runs) frees the space: the master dark stays. A whole run whose stack failed keeps its
+frames: **Stack again** there makes its master (a stopped pair's few frames never do).
 
 ## White balance of the stack JPEG
 
@@ -276,8 +278,8 @@ OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000/          named as its
     M42_20s_x2_n20_20261205213000.txt            everything about the session: mode, exposure, gain, frames, times (UTC),
                      mount position, optics, the dark used, the per-frame light level and stats, alignment, noise check,
                      the result
-OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206023000/   a dark run's frames, text and preview JPEG, named the same way
 OAFE/DARKS/20s_x2_b2ispB_notemp.fits (+ .txt)               master darks, shared by every night
+OAFE/DARKS/RUNS/DARK_20s_x2_n20_20261206023000/            a dark run's frames, text and preview JPEG, named the same way
 ```
 
 A card from an older Link (`OAFE/RAW`, `OAFE/STACK`, a night's `SESSIONS`, ...) is not moved into this layout: the

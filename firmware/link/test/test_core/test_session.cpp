@@ -120,7 +120,7 @@ TEST(SessionTest, Ids)
     ASSERT_TRUE(sessionDir(s, 1, dir, sizeof(dir)));
     EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-11-29/RAWS/NT_0.5s_x4_n20_20261129210304");
     ASSERT_TRUE(sessionDir(d, 1, dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206023000");  // 02:30 UTC: the evening before
+    EXPECT_STREQ(dir, "OAFE/DARKS/RUNS/DARK_20s_x2_n20_20261206023000");  // beside the masters, no night
     ASSERT_TRUE(sessionDir(n, 7, dir, sizeof(dir)));
     EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/RAWS/NGC7000_4s_x1_n10_S0007");  // no clock
     EXPECT_FALSE(sessionDir(n, 0, dir, sizeof(dir)));
@@ -130,15 +130,15 @@ TEST(SessionTest, Ids)
     j.site = {135, true};
     ASSERT_TRUE(sessionDir(j, 1, dir, sizeof(dir)));
     EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-06/RAWS/M42_20s_x2_n20_20261206013000");
-    // A dark batch keeps its first pair's night: a pair after the switch stays there, its name keeps its own time.
+    // A dark run has no night folder: a batch's pairs all go to OAFE/DARKS/RUNS, each named by its own time.
     SessionStart k{20, 20, 2, "DARK", "20261206T013000Z", true};
     k.site     = {135, true};
     k.nightUtc = nights::utcOfCompact("20261206T005000Z");
     ASSERT_TRUE(sessionDir(k, 1, dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-05/DARKRUNS/DARK_20s_x2_n20_20261206013000");
-    k.time[0] = '\0';  // no clock: NODATE whatever the batch's night
+    EXPECT_STREQ(dir, "OAFE/DARKS/RUNS/DARK_20s_x2_n20_20261206013000");
+    k.time[0] = '\0';  // no clock: the S number
     ASSERT_TRUE(sessionDir(k, 3, dir, sizeof(dir)));
-    EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/DARKRUNS/DARK_20s_x2_n20_S0003");
+    EXPECT_STREQ(dir, "OAFE/DARKS/RUNS/DARK_20s_x2_n20_S0003");
 }
 
 // NT is the name's "no target", so a user target NT is refused; the frame count stops at 999, the three digits of a
@@ -1402,4 +1402,45 @@ TEST(SessionTest, StartBodyOffsetAndName)
                             "{\"exp\":1,\"count\":1,\"name\":\"0123456789012345678901234567890123456789X\"}",
                             "{\"stop\":true,\"tz\":60}"})
         EXPECT_EQ(post(bad), bridge::SessionPost::BadRequest) << bad;
+}
+
+// A re-stack keeps the run's date: frame 1's DATE-OBS back to the phone's form; anything else from a card is refused.
+TEST(SessionTest, RestackTimeFromDateObs)
+{
+    char c[17];
+    ASSERT_TRUE(sessionTimeOfFits("2026-12-06T02:30:04", c, sizeof(c)));
+    EXPECT_STREQ(c, "20261206T023004Z");
+    ASSERT_TRUE(sessionTimeOfFits("2026-12-06T02:30:04.250", c, sizeof(c)));  // a fraction after it
+    EXPECT_STREQ(c, "20261206T023004Z");
+    for (const char *bad : {"", "2026-12-06", "2026-12-06 02:30:04", "2026-13-06T02:30:04", "2026-12-06T25:30:04",
+                            "1999-12-06T02:30:04", "2126-12-06T02:30:04", "2026-12-0xT02:30:04", "20261206T023004Z"})
+    {
+        EXPECT_FALSE(sessionTimeOfFits(bad, c, sizeof(c))) << bad;
+        EXPECT_STREQ(c, "");
+    }
+    EXPECT_FALSE(sessionTimeOfFits(nullptr, c, sizeof(c)));
+    EXPECT_FALSE(sessionTimeOfFits("2026-12-06T02:30:04", c, 16));
+}
+
+// The bias a dark re-stack reads back: "bias=<ADU>" lines only, finite and in range; "none" and garbage are bias lines
+// with no value (the last one wins, so a later bad line hides an earlier value).
+TEST(SessionTest, BiasLineOfTheRunText)
+{
+    double b = -1;
+    EXPECT_EQ(sessionBiasLine("bias=16.25\n", b), 1);
+    EXPECT_DOUBLE_EQ(b, 16.25);
+    EXPECT_EQ(sessionBiasLine("bias=0", b), 1);
+    EXPECT_EQ(sessionBiasLine("bias=255\r\n", b), 1);
+    EXPECT_DOUBLE_EQ(b, 255);
+    for (const char *bad : {"bias=none\n", "bias=\n", "bias=nan", "bias=inf", "bias=-1", "bias=256", "bias=12x",
+                            "bias=1e999", "bias=12 13"})
+    {
+        b = 7;
+        EXPECT_EQ(sessionBiasLine(bad, b), -1) << bad;
+        EXPECT_DOUBLE_EQ(b, 7);
+    }
+    for (const char *other : {"dark: OAFE/DARKS/x has no OAFEBIAS, bias 64 ADU assumed\n", " bias=12", "BIAS=12",
+                              "biasx=12", "master=OAFE/DARKS/20s_x2.fits", ""})
+        EXPECT_EQ(sessionBiasLine(other, b), 0) << other;
+    EXPECT_EQ(sessionBiasLine(nullptr, b), 0);
 }

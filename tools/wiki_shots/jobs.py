@@ -148,6 +148,8 @@ JOBS = [
     {"name": "05-images-03-view", "page": "images", "js": [FRAMES, FIRST_RUN + ".querySelector('.acts button').click()"], "step_wait": 2},
     {"name": "05-images-04-darks", "page": "images", "js": [until("document.querySelector('#imDarks li')")],
      "clip": "section[data-page=images] h2[data-t=imDarks]|#imDarks"},
+    {"name": "05-images-05-darkruns", "page": "images", "js": [until("document.querySelector('#imRuns li')")],
+     "clip": "section[data-page=images] h2[data-t=imDarkRuns]|#imRuns"},
     # 06 Settings, its tabs in order
     {"name": "06-settings-00-setup", "page": "settings", "sub": "setup", "clip": "#suGrid|#suMsg|#suSite"},
     {"name": "06-settings-01-mount", "page": "settings", "sub": "mount", "clip": "#setTabs|#rowsS|#rowsMsg"},

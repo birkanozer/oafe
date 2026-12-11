@@ -1,7 +1,7 @@
 # Images and Sessions
 
 The **Images** page (its own tab) shows every image the Link keeps on its SD card, by night: your imaging sessions
-(a single shot from the Camera page's camera button is a session of one frame), the dark runs and the master darks. You can view, download and delete them from the phone, without
+(a single shot from the Camera page's camera button is a session of one frame), the master darks and the dark runs beside them. You can view, download, stack again and delete them from the phone, without
 taking the card out. It replaces the Files page of earlier versions.
 
 ## Contents
@@ -9,6 +9,7 @@ taking the card out. It replaces the Files page of earlier versions.
 - [Nights](#nights)
 - [A session](#a-session)
 - [Master darks](#master-darks)
+- [Dark runs](#dark-runs)
 - [The card's folders](#the-cards-folders)
 - [A card from an older layout or another tool](#a-card-from-an-older-layout-or-another-tool)
 - [Downloads](#downloads)
@@ -25,16 +26,16 @@ local date of that evening, so the small hours after midnight, and a test or a d
 afternoon, stay with their evening ("Tonight · 2026-12-05" for the current one). Solar time follows the longitude, not
 the time zone or daylight saving, so it can differ from the clock by an hour or more. Until the site is set or confirmed on the Drive since
 it started (phone or LCD), a night runs from noon to noon UTC. A session stays in the night it started in; folders already on the card never move. **No date** holds what was saved without a clock (no phone time and no
-internet time on the Link); it is always on top. Each night's line counts its sessions and dark runs.
+internet time on the Link); it is always on top. Each night's line counts its sessions (and an older Link's dark runs).
 
-Inside a night, newest first, five of each at a time (**More sessions (n)**, **More dark runs (n)**):
+Inside a night, newest first, five at a time (**More sessions (n)**):
 
-![More sessions and dark runs](images/web-05-images-01-night.png)
+![More sessions](images/web-05-images-01-night.png)
 
 | Group | Each line | Buttons |
 | --- | --- | --- |
-| **Sessions** | Local time, the target's common name ("No target" for a session named `NT`), then "M42 · 10 s x4 · 12 frames" ("Auto 20 s x4" for an Auto session). One line is the session's stacked JPEG (`STACKED`) and its folder (`RAWS`) together (a JPEG whose folder you deleted on a computer shows alone). A single shot is a session of one frame (`..._n1_<time>`). A session that runs now shows **running now** and has no Delete. | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames** (each when it is there), **Delete** (the JPEG and the folder) |
-| **Dark runs** | The frames of one Create dark frames pair. | **session.txt**, **Frames**, **Delete** |
+| **Sessions** | Local time, the target's common name ("No target" for a session named `NT`), then "M42 · 10 s x4 · 12 frames" ("Auto 20 s x4" for an Auto session). One line is the session's stacked JPEG (`STACKED`) and its folder (`RAWS`) together (a JPEG whose folder you deleted on a computer shows alone). A single shot is a session of one frame (`..._n1_<time>`). A session that runs now shows **running now** and has no Delete. | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames** (each when it is there), **Stack again**, **Delete** (the JPEG and the folder) |
+| **Dark runs** | Only on a card from an older Link, which kept dark runs by night; new ones are under [Dark runs](#dark-runs). | as there |
 
 There are no thumbnails: a picture loads only when you tap it, so the Link's connection and memory stay free.
 
@@ -45,6 +46,11 @@ There are no thumbnails: a picture loads only when you tap it, so the Link's con
 **Frames** lists every file in the session's folder (paged): **View** draws a RAW frame at full size; **Download**
 saves it as stored (16-bit FITS). A RAW frame is the sensor's colour mosaic (Bayer GRBG), so its preview shows a fine
 checker pattern: that is the data, not a fault. Use Siril or DeepSkyStacker on the FITS files for real work.
+
+**Stack again** stacks the session's frames once more on the Link, with today's master dark for its exposure and gain:
+use it for a session made before its dark (Later in the dark box), or one whose stack failed or was stopped. Its
+progress shows on the Camera page; the line here says **Stacked again.** when it is done, and the new stack replaces
+the old one only once it is whole. The frames stay as they are. It needs the camera free (no session running).
 
 session.txt starts with one `key=value` line per fact (mode, exposure, gain, frames, start in UTC and in your local
 time, the target and its common name, the site as the location setting allows, mount position, camera position, optics,
@@ -84,14 +90,39 @@ the bias, the master used and the range of the dark scale k.
 
 ![Master darks](images/web-05-images-04-darks.png)
 
+## Dark runs
+
+Below the master darks, newest first, five at a time (**More dark runs (n)**): each pair of Create dark frames (or any
+dark session) leaves a dark run in `OAFE/DARKS/RUNS/`, beside the masters: its RAW frames, its text and a preview JPEG
+of the master it made. The line shows the date and time it started, then the exposure, gain and frame count.
+
+![Dark runs](images/web-05-images-05-darkruns.png)
+
+- **Delete RAW** shows once the run's master dark is on the card: it deletes the run's folder (its frames, text and
+  JPEG, about 2.4 MB a frame) and **keeps the master dark**, which later sessions use. A dark run is only needed again to
+  make its master anew. The Link checks the master is still on the card first: if it is gone (deleted from another
+  phone, say), nothing is deleted, the page says so and the line shows **Delete** again. Deleting a master reloads
+  these lines too.
+- **Delete** shows instead when there is no master dark for its exposure and gain yet (a run that was stopped, failed,
+  or whose master you deleted); the question says so. For a whole run, **Stack again** first makes the master from its
+  frames.
+- **Stack again** stacks the run's frames into the master dark, by the same rule as the run itself: a master with more
+  frames stays, and the run's own bias measurement (the `bias=` line of its text) goes into the master. Only a whole
+  run makes a master: one stopped early (fewer frames than its name counts) or whose text has no bias line is stacked
+  into its own folder and keeps the master as it is. A master already on the card is replaced only by a run newer than
+  the one that made it; the same or an older run is stacked into its own folder and its text says the master stayed.
+
+Nothing is deleted on its own: a run stays until you delete it.
+
 ## The card's folders
 
 ```
 OAFE/NIGHTS/<night>/STACKED/     the stacked JPEGs only: <name>.jpg, one per session
 OAFE/NIGHTS/<night>/RAWS/        one folder per session, named as its JPEG, <target>_<exp>s_x<gain>_n<count>_<UTC
                                  start>: its frames (<name>_001.fits), <name>.fits and <name>.txt (the session text)
-OAFE/NIGHTS/<night>/DARKRUNS/    one folder per dark run (target DARK), its preview JPEG in it
 OAFE/DARKS/                      master darks (<exp>s_x<gain>_b2ispB_notemp.fits)
+OAFE/DARKS/RUNS/                 one folder per dark run (target DARK), its preview JPEG in it
+OAFE/NIGHTS/<night>/DARKRUNS/    an older Link's dark runs (listed, never moved)
 OAFE/CATALOG/                    the star and object catalogs (Settings > SD card)
 OAFE/BACKUP, OAFE/FIRMWARE       the Drive's settings backups and the Drive firmware the Link downloaded
 ```
@@ -141,7 +172,8 @@ it; delete it under Master darks). Meanwhile the page says **Deleting…** and t
 
 The Link does one card job at a time (one more may wait): a download, a list or a delete. A third one gets **Link busy**:
 try again in a moment. A folder that is being written cannot be listed, downloaded from or deleted from until it is
-done (**being written now**): the running session's or dark run's folder and its stacked JPEG, `OAFE/DARKS` while it stacks,
+done (**being written now**): the running session's or dark run's folder and its stacked JPEG, the master darks while a
+stack runs (the other dark runs stay reachable),
 `OAFE/FIRMWARE` and `OAFE/BACKUP` during a Drive update, and the whole card during a
 format. A card format waits until a download or delete ends.
 

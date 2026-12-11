@@ -112,7 +112,7 @@ API = {
     "/api/cam/session": {"state": "done", "mode": "preset", "id": SES_ID, "dir": SES_DIR, "exp": 10, "gain": 4, "count": 12,
                          "done": 12, "stacked": 12, "stack": "OAFE/NIGHTS/2026-12-01/STACKED/" + SES_ID + ".jpg", "fits": SES_DIR + "/" + SES_ID + ".fits",
                          "over": False, "sat": 0.0},
-    # chk.have: one mark per pair, '1' a master dark is there (20x4 has none); a POST check bumps seq (sim_post)
+    # chk.have: one mark per pair, '1' a master dark is there (20x4 has none); a POST check bumps seq (sim_post) and answers it
     "/api/cam/darks": {"state": "idle", "pairs": "10x2,10x4,20x2,20x4", "frames": 30,
                        "todo": 0, "made": 0, "skipped": 0,
                        "chk": {"seq": 0, "todo": 1, "skip": 3, "secs": 600, "have": "1110"}},
@@ -434,7 +434,7 @@ XCI = {0: "1,2|5,30,120,600,3600,36000", 1: "1,2|5,30,120,600,3600,36000", 2: "1
 
 
 def images(q):
-    """GET /api/images (L1's shapes): nights pages, one group's page, master darks."""
+    """GET /api/images (L1's shapes): nights pages, one group's page, master darks, the dark runs (OAFE/DARKS/RUNS)."""
     n_ses = lambda k: 8 if k == 0 else 1 + k % 2
     nights = ["2026-12-01"] + ["2026-11-%02d" % (31 - k) for k in range(1, 7)]
     tg = [("M42", 10, 4, 12), ("M31", 20, 8, 30), ("M45", 30, 2, 20), ("NGC2024", 20, 4, 20), ("M1", 15, 2, 20)]
@@ -449,13 +449,18 @@ def images(q):
              "count": c, "stack": not dark, "fits": not dark, "raws": True, "txt": True, "running": False}
         if auto:
             r["auto"] = True
+        if dark:  # its JPEG in its folder, its master in OAFE/DARKS (not for the 20 s x8 run: Stack again makes it)
+            r.update(stack=True, master=g != 8)
         return r
 
     def group(k, g):
         if g == "sessions":
             return [run(k, i) for i in range(n_ses(k))]
-        return [run(k, 0, True)] if k in (0, 2) else []
+        return []  # a night's DARKRUNS: an older Link's only
     off, lim = int(q.get("offset", 0)), int(q.get("limit", 0) or 0)
+    if q.get("group") == "darkruns" and "night" not in q:
+        rs = [run(0, i, True) for i in range(2)] + [run(2, 0, True)]
+        return {"group": "darkruns", "total": len(rs), "offset": off, "items": rs[off:off + (lim or 5)]}
     if q.get("group") == "darks":
         ds = [{"name": "%ds_x%d_b2ispB_notemp.fits" % (e, g), "size": 4853760, "time": 1796165112} for e, g in ((10, 2), (10, 4), (20, 2))]
         ds.append({"name": "10s_x1.fits", "size": 19622400, "time": 1790000000})  # an old full-resolution master: labelled "old"
@@ -750,6 +755,8 @@ class H(BaseHTTPRequestHandler):
         accepted = self.path.split("?")[0] in ("/api/cam/solve", "/api/cam/session", "/api/cam/darks", "/api/focus/auto", "/api/files")
         if b'"stop"' in raw:  # a stop answers 200 on the Link
             accepted = False
+        if path == "/api/cam/darks" and body.get("check"):  # its own seq: the page reads its answer back by it (?chk=)
+            return self.send(202, json.dumps({"ok": True, "seq": d["chk"]["seq"]}).encode(), "application/json")
         self.send(202 if accepted else 200, b'{"ok":true}', "application/json")
 
     def ws(self):

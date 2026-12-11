@@ -68,6 +68,14 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
 // A re-stack's exposure and gain come from a card frame's header (a card is untrusted): in (0, kSessionExpMax] and
 // 1..kSessionGainMax, NaN refused.
 bool sessionRestackOk(double exp, int gain);
+// A re-stack's start time from its frame 1's DATE-OBS ("2026-11-29T21:03:04", a fraction after it ignored) as the phone's
+// "20261129T210304Z" (nights phoneUtc's range), so the stack FITS, a master and its .txt keep the run's date. False, out
+// "", for anything else (a card is untrusted).
+bool sessionTimeOfFits(const char *dateObs, char *out, size_t cap);
+// One line of a run's session text: 1 a "bias=<ADU>" line with a finite value in [0, 255] (the dark run's bias
+// measurement; a re-stack of a dark run reads the last one back to make the master), -1 a bias line without one ("none",
+// garbage: a card is untrusted), 0 any other line. A key=value reader takes the last value of a key.
+int sessionBiasLine(const char *line, double &bias);
 
 // The exposure as the id writes it: "0.5", "4", "30", "0.01", "2.25" (up to 3 decimals, trailing zeros dropped).
 bool sessionExpText(double exp, char *out, size_t cap);
@@ -78,7 +86,7 @@ bool sessionExpText(double exp, char *out, size_t cap);
 // exists before the lock). The files inside are core/Nights runFile. False when it does not fit `cap` or seq/time is
 // invalid.
 bool sessionId(const SessionStart &s, uint32_t seq, char *out, size_t cap);
-// Its folder on the card: "OAFE/NIGHTS/<night>/RAWS/<id>" (a dark session: DARKRUNS), the night of `time` at
+// Its folder on the card: "OAFE/NIGHTS/<night>/RAWS/<id>" (a dark session: "OAFE/DARKS/RUNS/<id>", no night), the night of `time` at
 // `site` (core/Nights nightOf: from 10:00 local solar time, noon UTC with no site).
 bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap);
 

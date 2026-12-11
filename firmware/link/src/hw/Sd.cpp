@@ -290,12 +290,12 @@ void publish(bool present, uint32_t freeMb, const char *error, uint32_t nextSeq 
 }
 
 // The number after the highest S nnnn in NODATE's RAWS, STACKED (a JPEG named as its run, kept when its folder went)
-// and DARKRUNS (1 when there is none).
+// and DARKRUNS, and in DARKS/RUNS (1 when there is none).
 uint32_t scanNextSession()
 {
     uint32_t max = 0;
-    for (const char *dir :
-         {"/sd/OAFE/NIGHTS/NODATE/RAWS", "/sd/OAFE/NIGHTS/NODATE/STACKED", "/sd/OAFE/NIGHTS/NODATE/DARKRUNS"})
+    for (const char *dir : {"/sd/OAFE/NIGHTS/NODATE/RAWS", "/sd/OAFE/NIGHTS/NODATE/STACKED",
+                            "/sd/OAFE/NIGHTS/NODATE/DARKRUNS", "/sd/OAFE/DARKS/RUNS"})
     {
         DIR *d = opendir(dir);
         if (d == nullptr)
@@ -623,7 +623,7 @@ uint32_t mountGen() { return mounts; }
 
 namespace
 {
-constexpr int kMaxKept = 8;  // a catalog build keeps 2, an object query 1, a download 1
+constexpr int kMaxKept = 8;  // a catalog build keeps 2, an object query 1, a download 1, a stack 2 (its JPEG part, the FITS it reads back)
 struct Kept
 {
     FILE *f;
