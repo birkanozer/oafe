@@ -97,7 +97,10 @@ constexpr float kGuideMinPx        = 0.5f;    // deadband per axis, full-resolut
 constexpr int kGuideMaxMs          = 2000;    // longest correction pulse (the LX200 field takes 9999 at most)
 constexpr int kGuideMinPulseMs     = 20;      // shorter corrections are not sent (the Robin's loop sets the timing)
 constexpr float kGuideHysteresis   = 0.1f;    // RA: share of the previous error blended into each correction
+constexpr double kGuideDecCompMaxDeg = 60;    // RA rates follow cos(DEC) up to this |DEC| (as PHD2), held there beyond
+constexpr double kGuideRotateDeg   = 10;      // a plate solve that shows the camera turned this far: "recalibrate"
 constexpr int kGuideCalMs          = 5000;    // calibration pulse per step (about 27 px at 1.4"/px on the equator)
+constexpr int kGuideCalSouthMs     = 9999;    // the first South, longer: it measures DEC backlash up to ~2x kGuideCalMs (:Mg max)
 constexpr float kGuideCalMinPx     = 6;       // calibration fails when an axis moved less than this per step
 constexpr uint8_t kGuideMaxFails   = 5;       // frames in a row without the star before guiding stops ("lost")
 constexpr float kGuideJumpPx       = 8;       // a match of fewer than 3 stars counts only this close to the last offset
@@ -110,6 +113,15 @@ constexpr int kGuideRecentreFrames     = 30;
 constexpr float kGuideMaxPx        = 200;     // an offset beyond this is a false match
 constexpr float kGuideMaxOverlap   = 0.25f;   // a frame counts while guiding when a pulse covered at most this share of it
 constexpr uint32_t kGuideSettleMs  = 300;     // added to every pulse's end before frames count (Robin loop, gear)
+// Dithering between session frames (v0.22, the session's "dither" option, off by default): after every
+// kGuideDitherEvery-th frame the guider's setpoint moves to the next point of a Halton pattern within +-kGuideDitherPx
+// sensor px of the run's origin (a binned file pixel is 2: +-6 there, well inside the stack's 56-row dark drift room),
+// carried by that frame's own pulse; the session drops the frame exposed meanwhile and waits for the pulse plus
+// kGuideDitherSettleMs (kGuideDitherWaitMs at most).
+constexpr float kGuideDitherPx          = 12;
+constexpr int kGuideDitherEvery         = 3;
+constexpr uint32_t kGuideDitherSettleMs = 2000;
+constexpr uint32_t kGuideDitherWaitMs   = 30000;
 constexpr uint8_t kGuideHistory    = 60;      // graph points kept (GET /api/guide), also the RMS window
 constexpr double kGuideLoopExp     = 2.0;     // standalone loop exposure (s) and gain when the POST names none
 constexpr int kGuideLoopGain       = 8;

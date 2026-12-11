@@ -21,9 +21,11 @@
 // mountState(), with the LCD's moves and STOP). Pulses go to the Robin as the bridge's own commands between client
 // commands: the loop task asks the mount :XU# first and sends :Mg only while its state is Tracking (main.cpp).
 // NVS "guide": core/Guide GuideStore (GDE2: settings, prefs, one calibration per position; a GDE1 record from v0.20 is
-// migrated at boot, its calibration becoming the eyepiece's). A calibration goes to the camera position it was started at,
-// with the pixel scale and UTC date it was made at; a preset switch within a position rescales it at use (core
-// guideCalAt).
+// migrated at boot, its calibration becoming the eyepiece's), and "gdCalX" (v0.22, core GuideMeta: each calibration's
+// DEC and recalibrate baseline, its own key so v0.21 still reads "guide"). A calibration goes to the camera position it
+// was started at, with the pixel scale, UTC date and mount DEC it was made at; a preset switch within
+// a position rescales it at use, and its RA rates follow cos(DEC) to the mount's DEC now (core guideCalAt; the DEC from
+// the Link's :GD# reply, netview::readMount, fresh within 10 s, else no DEC rescale).
 // - POST /api/guide core/Guide parseGuidePost: {"calibrate":true[,"exp","gain","time"]} -> 202 {"ok":true} (the finder's
 //   automatic loop is taken over); {"start":true,...} -> 409 {"error":"auto"} (guiding is automatic); {"stop":true}
 //   -> 200 (a STOP: automatic guiding waits until tracking is on again); settings (with "polarFix", "exp", "gain",
@@ -55,6 +57,13 @@ void loopEnded(const char *error);  // the loop source stopped; nullptr when loo
 // session text: false with fewer than 2. Takes the mutex (never from the loop).
 bool rms(float &ra, float &dec, float &total, int &n);
 void sessionEnded();                // an imaging session's exposures ended: session-source guiding ends
+// Camera task, a session with "dither" (core/Guide Guider::ditherNext): asks for dither n with the frame it hands over
+// next (false: not guiding the session now, no dither); then dithering() until its pulse ended and settled (false at
+// once when the frame was not used or the run stopped; endMs: when the last move settled, millis); dithers() counts the
+// moves made.
+bool ditherNext(int n);
+bool dithering(uint32_t &endMs);
+int dithers();
 void frameEnded();                  // the Frame loop (hw/Frame) ended: a run on its frames ends idle (a calibration fails)
 // Any task, never waits (published at each tick): "Centre after every GoTo", the settle time (ms), automatic guiding's
 // state and reason (a static token).
@@ -98,6 +107,10 @@ bool takeDrop();
 void command(GuideCmd c);
 // Loop task, never waits: an :XU# reply as core guideXuMount reads it (Unknown: none came) and when its poll went out.
 void mountState(XuMount m, uint32_t sentMs);
+
+// hw/Solve's task, after every good plate solve (SolveResult's J2000 centre, rotDeg, scale, parity): the recalibrate
+// hint of the camera position now (core guideRotated; the first solve after a calibration stores its baseline in NVS).
+void solved(RaDec centre, double rotDeg, double scale, int parity);
 
 esp_err_t getGuide(httpd_req_t *req);   // GET /api/guide (registered by http::begin())
 // httpd task: GET /api/guide's body and its status line; nullptr when it could not be built, or (wait false) the

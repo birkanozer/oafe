@@ -98,12 +98,14 @@ GuidePulse guideCalPulse(int step)
         case 2:
         case 3:
             return {0, t};
+        case 4:
+            return {0, -cfg::kGuideCalSouthMs};
         default:
             return {0, -t};
     }
 }
 
-const char *guideCalibrate(const float pos[kGuideCalSteps + 1][2], int ms, GuideCal &out)
+const char *guideCalibrate(const float pos[kGuideCalSteps + 1][2], int ms, GuideCal &out, const uint32_t *tMs)
 {
     out = GuideCal{};
     float s[kGuideCalSteps][2];
@@ -123,12 +125,21 @@ const char *guideCalibrate(const float pos[kGuideCalSteps + 1][2], int ms, Guide
         return "nodec";
     if (std::fabs((c.raX * c.decX + c.raY * c.decY) / (ra * dec)) > 0.5f)
         return "axes";
-    // The first South starts by taking up the backlash the Norths left: it falls short by that much. Tracking drift per
-    // step, (second North + second South) / 2, comes off it first.
-    const float driftX = (s[3][0] + s[5][0]) / 2, driftY = (s[3][1] + s[5][1]) / 2;
+    // The first South starts by taking up the backlash the Norths left: it falls short by that much. Tracking drift over
+    // the second North and the second South comes off it first, by its share of their time (equal steps: half).
+    float share = 0.5f;
+    if (tMs)
+    {
+        const float d3 = static_cast<float>(tMs[4] - tMs[3]), d4 = static_cast<float>(tMs[5] - tMs[4]),
+                    d5 = static_cast<float>(tMs[6] - tMs[5]);
+        if (d3 + d5 > 0)
+            share = d4 / (d3 + d5);
+    }
+    const float driftX = (s[3][0] + s[5][0]) * share, driftY = (s[3][1] + s[5][1]) * share;
     const float south  = -((s[4][0] - driftX) * c.decX + (s[4][1] - driftY) * c.decY) / dec;  // px moved South
-    float b           = ms - south / dec;
-    c.backlashMs      = b < 0 ? 0 : b > ms ? static_cast<float>(ms) : b;
+    const float longMs = static_cast<float>(cfg::kGuideCalSouthMs);
+    const float b      = longMs - south / dec;
+    c.backlashMs       = b < 0 ? 0 : b > longMs ? longMs : b;
     c.valid           = true;
     out               = c;
     return nullptr;
@@ -267,6 +278,7 @@ PolarError driftPolarError(double decRateArcsecPerS, double haDeg, double latDeg
 void DriftFit::add(double t, double y)
 {
     ++n;
+    ++m;
     st += t;
     sy += y;
     stt += t * t;
@@ -274,15 +286,27 @@ void DriftFit::add(double t, double y)
     syy += y * y;
 }
 
+void DriftFit::cut()
+{
+    if (m == 0)
+        return;
+    cxx += stt - st * st / m;
+    cxy += sty - st * sy / m;
+    cyy += syy - sy * sy / m;
+    ++segs;
+    m  = 0;
+    st = sy = stt = sty = syy = 0;
+}
+
 bool DriftFit::slope(double &b, double &sigma) const
 {
-    if (n < 3)
-        return false;
-    const double vt = stt - st * st / n, cty = sty - st * sy / n, vy = syy - sy * sy / n;
-    if (!(vt > 1e-9))
+    const double vt  = cxx + (m ? stt - st * st / m : 0), cty = cxy + (m ? sty - st * sy / m : 0),
+                 vy  = cyy + (m ? syy - sy * sy / m : 0);
+    const int offsets = segs + (m ? 1 : 0);
+    if (n - offsets < 2 || !(vt > 1e-9))  // one slope and an offset per segment, one degree of freedom left
         return false;
     b              = cty / vt;
-    const double r = (vy - b * cty) / (n - 2);  // residual variance
+    const double r = (vy - b * cty) / (n - offsets - 1);  // residual variance
     sigma          = std::sqrt(r > 0 ? r / vt : 0);
     return std::isfinite(b);
 }
@@ -431,6 +455,9 @@ bool Guider::start(GuideSource src, uint32_t nowMs)
 {
     if (running() || !cal.valid)
         return false;
+    dither_ = Dither::None;
+    reref_  = false;
+    curX_ = curY_ = 0;
     st_    = GuideState::Guiding;
     src_   = src;
     startMs_   = nowMs;
@@ -464,6 +491,26 @@ void Guider::stop(const char *error)
     err_     = error;
     pending_ = asked_ = false;
     nudgeDue_ = false;  // a nudge already going ends with nudgeEnd
+    dither_   = Dither::None;
+    reref_    = false;
+}
+
+bool Guider::ditherNext(int n)
+{
+    if (n <= 0 || st_ != GuideState::Guiding || src_ != GuideSource::Session || nudgeDue_ || nudging_ || recentre_)
+        return false;
+    dither_  = Dither::Asked;
+    ditherN_ = n;
+    return true;
+}
+
+bool Guider::dithering(uint32_t nowMs) const
+{
+    if (!running() || dither_ == Dither::None)
+        return false;
+    if (dither_ == Dither::Asked || pending_)
+        return true;
+    return static_cast<int32_t>(nowMs - (pulseEnd_ + cfg::kGuideDitherSettleMs)) < 0;
 }
 
 bool Guider::takeNewCal()
@@ -500,8 +547,10 @@ void Guider::sent(uint32_t id, uint32_t nowMs)
     if (st_ != GuideState::Calibrating)
     {
         decSum_ += decEff_;
-        predX_ += pulse_.raMs * cal.raX + decEff_ * cal.decX;  // where the star should go (the take-up moves nothing)
-        predY_ += pulse_.raMs * cal.raY + decEff_ * cal.decY;
+        // where the star should go (the take-up moves nothing; a dither's move is left out: the first settled frame after
+        // it becomes the reference as measured)
+        predX_ += raEff_ * cal.raX + decEff_ * cal.decX;
+        predY_ += raEff_ * cal.raY + decEff_ * cal.decY;
     }
     const int ra      = pulse_.raMs < 0 ? -pulse_.raMs : pulse_.raMs;
     const int dec     = pulse_.decMs < 0 ? -pulse_.decMs : pulse_.decMs;
@@ -540,6 +589,9 @@ void Guider::onFrame(const GuideFrame &in)
 {
     if (!running() || nudging_)  // frames during a nudge show the move: none counts
         return;
+    const bool ditherAsked = dither_ == Dither::Asked;  // this frame carries the dither or drops it
+    if (ditherAsked)
+        dither_ = Dither::None;
     if (st_ != GuideState::Calibrating && startMs_ && static_cast<int32_t>(in.startMs - startMs_) < 0)
         return;  // began before this run (exposed during the move or settle before it)
     GuideFrame f = in;
@@ -571,10 +623,11 @@ void Guider::onFrame(const GuideFrame &in)
         lastDy_         = f.dy;
         pos_[step_][0] = f.dx;
         pos_[step_][1] = f.dy;
+        posMs_[step_]  = f.startMs + (f.endMs - f.startMs) / 2;
         if (step_ == kGuideCalSteps)
         {
             GuideCal c{};
-            if (const char *e = guideCalibrate(pos_, cfg::kGuideCalMs, c))
+            if (const char *e = guideCalibrate(pos_, cfg::kGuideCalMs, c, posMs_))
                 return fail(e);
             cal     = c;
             newCal_ = true;
@@ -590,6 +643,21 @@ void Guider::onFrame(const GuideFrame &in)
     }
     if (!settled(f, cfg::kGuideMaxOverlap))
         return;
+    // The first settled frame after a dither becomes the reference, but only near the planned step (as the jump rule): a
+    // detection farther off (a sparse field's false match) is not ok, and the next frame is tried.
+    if (reref_ && f.ok && !(len(f.dx, f.dy) <= ditherPx_ + cfg::kGuideJumpPx))
+        f.ok = false;
+    if (reref_ && f.ok)
+    {
+        reref_ = false;
+        okX_ = okY_ = 0;  // the last accepted offset, in the new reference's terms
+        ox_ += f.dx;  // the step as measured
+        oy_ += f.dy;
+        curX_ += f.dx;
+        curY_ += f.dy;
+        f.dx = f.dy = 0;
+        fit_.cut();  // the drift series goes on with a new offset
+    }
     lastStars_ = f.stars;
     if (recentre_ && ++recFrames_ > cfg::kGuideRecentreFrames)
         return fail("lost");  // never back near the reference after the nudge: not the star (or not following)
@@ -626,7 +694,31 @@ void Guider::onFrame(const GuideFrame &in)
     GuidePulse p = guideCorrect(cal, set, a, raMem_);
     if (nudgeDue_)
         p = GuidePulse{};  // held back: the camera takes the nudge at the next frame boundary, with no pulse going
-    const int eff = p.decMs;
+    const int eff = p.decMs, effRa = p.raMs;
+    GuideAxes d{};
+    float tx = 0, ty = 0;
+    guideDitherOffset(ditherN_, tx, ty);
+    // A dither: this pulse also carries the move to the next point (one pulse per axis: :Mg's 9999 ms). The first
+    // settled frame after it becomes the new reference as measured (onFrame), so a move that fell short (DEC backlash
+    // beyond the take-up) never reads as an error, a jump or drift.
+    if (ditherAsked && !nudgeDue_ && guideAxes(cal, tx - curX_, ty - curY_, d))
+    {
+        const auto add = [](int corr, float v) {
+            const int sum = clampMs(static_cast<float>(corr) + v, kGuidePulseMax);
+            return sum - corr;
+        };
+        const int ra  = add(p.raMs, d.ra);
+        const int dec = set.decMode == DecMode::Auto ? add(p.decMs, d.dec) : 0;  // one-way DEC: RA alone
+        p.raMs += ra;
+        p.decMs += dec;
+        if (ra || dec)
+        {
+            ditherPx_ = len(ra * cal.raX + dec * cal.decX, ra * cal.raY + dec * cal.decY) + (reref_ ? ditherPx_ : 0);
+            dither_   = Dither::Moving;
+            reref_    = true;
+            ++dithers_;
+        }
+    }
     p.decMs       = guideDecTakeUp(p.decMs, decDir_, cal.backlashMs, set.maxMs);  // capped by the longest correction
     hasLast_   = true;
     lastDx_    = f.dx;
@@ -644,6 +736,7 @@ void Guider::onFrame(const GuideFrame &in)
     {
         request(p);
         decEff_ = eff;
+        raEff_  = effRa;
     }
 }
 
@@ -680,20 +773,84 @@ void Guider::rms(float &ra, float &dec, float &total) const
     total          = static_cast<float>(std::sqrt((a + d) / n));
 }
 
+double guideRotation(const GuideCal &c, RaDec centre, double rotDeg, double scale, int parity)
+{
+    double x0, y0, x1, y1;
+    const double step = 0.05 / std::fmax(std::cos(centre.dec * 3.14159265358979323846 / 180), 0.05);  // 3' east
+    // Near the pole an RA pulse turns the star about the mount's axis, not the sky's: the angle would carry the polar
+    // error over sin(distance to the pole), so solves there say nothing (Align's run near the pole).
+    if (std::fabs(centre.dec) > cfg::kGuideDecCompMaxDeg)
+        return kGuideAngleNone;
+    if (!c.valid || !(len(c.raX, c.raY) > 0) || !solvePixelOf(centre, rotDeg, scale, parity, centre, x0, y0) ||
+        !solvePixelOf(centre, rotDeg, scale, parity, {centre.ra + step, centre.dec}, x1, y1))
+        return kGuideAngleNone;
+    const double d = guideAngle(c) - std::atan2(y1 - y0, x1 - x0) * 180 / 3.14159265358979323846;
+    return std::fmod(std::fmod(d, 360.0) + 540.0, 360.0) - 180.0;
+}
+
+bool guideRotated(double d, float &base)
+{
+    if (!guideAngleKnown(d))
+        return false;
+    if (!guideAngleKnown(base))
+    {
+        const double off = std::fabs(std::fmod(std::fmod(d, 180.0) + 270.0, 180.0) - 90.0);  // to the axis, either way
+        if (off > cfg::kGuideRotateDeg)
+            return true;
+        base = static_cast<float>(d);
+        return false;
+    }
+    const double off = std::fabs(std::fmod(std::fmod(d - base, 360.0) + 540.0, 360.0) - 180.0);
+    return off > cfg::kGuideRotateDeg;
+}
+
+void guideDitherOffset(int n, float &dx, float &dy)
+{
+    const auto halton = [](int i, int b) {
+        double f = 1, r = 0;
+        for (; i > 0; i /= b)
+        {
+            f /= b;
+            r += f * (i % b);
+        }
+        return r;
+    };
+    dx = dy = 0;
+    if (n <= 0)
+        return;
+    dx = static_cast<float>((2 * halton(n, 2) - 1) * cfg::kGuideDitherPx);
+    dy = static_cast<float>((2 * halton(n, 3) - 1) * cfg::kGuideDitherPx);
+}
+
 // ---- One calibration per camera position ----
 
-GuideCal guideCalAt(const GuidePosCal &p, double scaleNow)
+GuideCal guideCalAt(const GuidePosCal &p, double scaleNow, double decMade, double decNow)
 {
     GuideCal c = p.cal;
-    if (!c.valid || !(p.scale > 0) || !(scaleNow > 0))
-        return c;  // none, or a scale not known: as stored
-    if (!opticsScaleNear(p.scale, scaleNow))
-        return GuideCal{};  // too far: a new calibration is needed
-    const float k = static_cast<float>(p.scale / scaleNow);  // px/ms = (arcsec/ms) / (arcsec/px)
-    c.raX *= k;
-    c.raY *= k;
-    c.decX *= k;
-    c.decY *= k;
+    if (!c.valid)
+        return c;
+    if (p.scale > 0 && scaleNow > 0)  // else a scale not known: as stored
+    {
+        if (!opticsScaleNear(p.scale, scaleNow))
+            return GuideCal{};  // too far: a new calibration is needed
+        const float k = static_cast<float>(p.scale / scaleNow);  // px/ms = (arcsec/ms) / (arcsec/px)
+        c.raX *= k;
+        c.raY *= k;
+        c.decX *= k;
+        c.decY *= k;
+    }
+    if (guideAngleKnown(decMade) && guideAngleKnown(decNow))
+    {
+        // shortcut: |DEC| past cfg::kGuideDecCompMaxDeg (60) counts as 60 for both the calibration's and the run's DEC,
+        // so near the pole the RA pulses come out short (under-corrected, never wild); upgrade once guiding there is
+        // measured on the sky (PHD2 caps the same way).
+        const auto cosDec = [](double d) {
+            return std::cos(std::fmin(std::fabs(d), cfg::kGuideDecCompMaxDeg) * 3.14159265358979323846 / 180);
+        };
+        const float k = static_cast<float>(cosDec(decNow) / cosDec(decMade));
+        c.raX *= k;
+        c.raY *= k;
+    }
     return c;
 }
 
@@ -729,6 +886,39 @@ GuideLoad guideStoreLoad(const void *blob, size_t len, double scaleNow, GuideSto
         return GuideLoad::Migrated;
     }
     return GuideLoad::None;
+}
+
+GuidePosMeta guideMetaOf(const GuidePosCal &p, double decMade)
+{
+    GuidePosMeta m{};
+    m.dec = guideAngleKnown(decMade) ? static_cast<float>(decMade) : kGuideAngleNone;
+    m.utc = p.utc;
+    m.raX = p.cal.raX;
+    return m;
+}
+
+GuideMeta guideMetaLoad(const void *blob, size_t len, const GuideStore &store)
+{
+    GuideMeta m{};
+    if (blob && len == sizeof(m))
+        std::memcpy(&m, blob, sizeof(m));
+    if (m.magic != kGuideMetaMagic)
+        m = GuideMeta{};
+    for (int i = 0; i < 2; ++i)
+    {
+        const GuidePosCal &p = store.pos[i];
+        // NaN never matches either (a == compare): unknown
+        if (!p.cal.valid || m.pos[i].utc != p.utc || !(m.pos[i].raX == p.cal.raX))
+            m.pos[i] = guideMetaOf(p, kGuideAngleNone);
+        else
+        {
+            if (!guideAngleKnown(m.pos[i].dec))
+                m.pos[i].dec = kGuideAngleNone;
+            if (!guideAngleKnown(m.pos[i].rot))
+                m.pos[i].rot = kGuideAngleNone;
+        }
+    }
+    return m;
 }
 
 // ---- Automatic guiding ----
@@ -1090,8 +1280,13 @@ bool guideStatusJson(const Guider &g, char *out, size_t cap, const GuideInfo *in
             char date[24]         = "";
             if (pc.cal.valid && !nights::isoOf(pc.utc, date, sizeof(date)))
                 date[0] = '\0';  // not known (a migrated calibration, no clock)
-            o.f("%s\"%s\":{\"present\":%s,\"date\":\"%s\",\"scale\":%.3f}", i ? "," : "", i ? "finder" : "eyepiece",
-                pc.cal.valid ? "true" : "false", date, fin(pc.cal.valid ? pc.scale : 0));
+            o.f("%s\"%s\":{\"present\":%s,\"date\":\"%s\",\"scale\":%.3f,\"dec\":", i ? "," : "",
+                i ? "finder" : "eyepiece", pc.cal.valid ? "true" : "false", date, fin(pc.cal.valid ? pc.scale : 0));
+            if (pc.cal.valid && guideAngleKnown(info->meta[i].dec))
+                o.f("%.1f", info->meta[i].dec);
+            else
+                o.f("null");
+            o.f(",\"rotated\":%s}", pc.cal.valid && info->rotated[i] ? "true" : "false");
         }
         o.f("}");
     }

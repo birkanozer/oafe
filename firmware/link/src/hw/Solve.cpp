@@ -545,6 +545,7 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame, So
     solvedMs      = mountMs;
     portEXIT_CRITICAL(&lock);
     publishMount(mountOk, mount);
+    guide::solved(r.centre, r.rotDeg, r.scale, r.parity);  // the recalibrate hint
     lastSolved = true;
     lastNow    = now;
     return nullptr;

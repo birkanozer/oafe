@@ -68,6 +68,7 @@ function calRow([pos, name]) {
   const d = c && c.present && c.date ? new Date(c.date) : null;
   const when = d && !isNaN(d) ? d.toLocaleString(getLang(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "-";
   const meta = [c && c.present ? t("gdPosCal", when, c.scale.toFixed(2)) : t("gdPosNone")];
+  if (c && c.present && c.rotated) meta.push(t("gdRotated")); // a plate solve saw the camera turned since
   if (!here) meta.push(t("gdPosAway", t(name)));
   return el("li", { class: "frow" },
     el("div", { class: "name" }, t(name === "posFinder" ? "posFinderT" : "posEyepieceT"), el("span", { class: "meta" }, meta.join(" · "))),
@@ -80,8 +81,9 @@ function blSteps() {
   const bl = S.rows.find((r) => r.key === "decbl"), st = S.rows.find((r) => r.key === "decsteps");
   if (!g || !g.calibrated || !bl || !st || !(g.backlash > 0)) return null;
   const n = Math.round(g.backlash / 1000 * g.rateDec * g.scale / 3600 * (st.value / 10 ** st.dec));
-  // the calibration measures at most one 5 s pulse: at that ceiling the real backlash is larger (measure it by hand)
-  return n > 0 ? { row: bl, n: Math.min(n, bl.max), clamped: g.backlash >= 4990 } : null;
+  // the calibration measures at most its first South (9.999 s since v0.22): at that ceiling the real backlash is
+  // larger (measure it by hand); an older calibration's 5 s ceiling is not told apart from a real 5 s
+  return n > 0 ? { row: bl, n: Math.min(n, bl.max), clamped: g.backlash >= 9990 } : null;
 }
 let calKey = "";
 function renderGuide() {

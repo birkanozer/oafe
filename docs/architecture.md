@@ -554,7 +554,9 @@ share (below):
     out of the driver's buffer before it is saved. The guide loop, Frame loop and plate solve keep the full-resolution
     setup: GRAYSCALE at 2560x1920 with one 4.9 MB frame buffer and SNR RAW (`0x501F=4`: no ISP lens correction, colour
     gains or defect correction), sensor window 2560x1920 at (32,16) (SNR RAW skips the ISP crop), 2556 columns kept (the
-    window's last 3 are invalid). Both: black level calibration off (with it on, the black level and the clip point moved
+    window's last 3 are invalid). At the finder the guide loop (v0.22) narrows that window to its 1280x960 middle at (672,496), same
+    phase and scale, with two 1.2 MB buffers through the size override (cadence = exposure, a quarter of the star search;
+    a window that does not start falls back to the whole frame for that loop). Both: black level calibration off (with it on, the black level and the clip point moved
     between runs and faint pixels clipped to 0, cause unknown; off, the raw black sits at about 67 ADU), no flip or
     mirror (they move the Bayer phase).
   - Exposure: SYSCLK is 10 MHz, a line is HTS/10 us (2844 -> 284.6 us, bench: VSYNC every 560.1 ms at VTS 1968).
@@ -596,7 +598,14 @@ share (below):
     shot, any mode, with everything a session does).
     A flag that is not `true`, both flags, Auto with `exp`, `dark` or `stack` with either, other counts or gains: 400.
     Every start may add `"tz"` (the phone's UTC offset, minutes east, -840..840) and `"name"` (the target's common
-    name, 1..40 printable ASCII without `"` or `\`), both for the session text only; out of range: 400.
+    name, 1..40 printable ASCII without `"` or `\`), both for the session text only; out of range: 400. And
+    `"dither":true` (v0.22, never with `"dark"`): after every 3rd frame (`cfg::kGuideDitherEvery`) the guider moves the
+    star toward the next Halton (2,3) point within +-12 sensor px of the run's origin, carried by that frame's correction
+    pulse (`Guider::ditherNext`: no second pulse sender, so the Tracking-only, STOP, pause and take-up rules hold); the
+    first settled frame after it becomes the reference as measured (a move cut short by DEC backlash is no error and no
+    jump) and the polar drift fit starts a new segment there (`DriftFit::cut`: own offset, same slope); the session waits for the pulse
+    plus 2 s (30 s at most) and drops the frames that began before the move settled; no guiding, no dither;
+    session.txt `dither=on` and a summary line.
     Auto (`core/Session sessionAutoExposure`, `sessionAutoLock`): after the settle one probe frame at 5 s, only its
     median read; exposure = 5 s x (170 - 67) / (median - 67), rounded down to 1, 2, 5, 10, 20 s (a median at
     or below the 67 ADU black: 20 s; 250 or more: 1 s); the sensor is set up again at that exposure, only then is the run
@@ -814,20 +823,29 @@ share (below):
     during the ~5 s write; a run measures from the first frame it accepts, so a resume after a move never pulls back to
     where the session started. Long subs mean one correction per frame.
   - Source `loop` and every calibration: the guide loop, RAW exposures (0.1-10 s, default 2 s at x8, the stored `exp`
-    and `gain`) run by the camera task as a session job, nothing saved; its first frame is the reference (again at each
+    and `gain`; at the finder the sensor's 1280x960 centre window since v0.22) run by the camera task as a session job, nothing saved; its first frame is the reference (again at each
     calibrate and resume). Live view, autofocus, camera settings and sessions are refused meanwhile, as during
     a session (at the finder they preempt it, above); `POST /api/cam/session {"stop":true}` ends it.
   - One calibration per camera position (`GuidePosCal`: the calibration, the pixel scale it was made at, its UTC date),
-    stored in NVS `GDE2` with the settings and prefs (a `GDE1` calibration becomes the eyepiece's, at that boot's
-    optics scale). It is rescaled when used (`guideCalAt`: rates x made/now), never rewritten; 30 % or more apart is
-    `nocal:scale`; an unknown scale uses it as stored.
+    stored in NVS `GDE2` with the settings and prefs (a `GDE1` calibration becomes the eyepiece's, at that boot's optics
+    scale). v0.22 keeps each one's mount DEC and recalibrate baseline in its own key `gdCalX` (`GuideMeta`, keyed to the
+    calibration's date and RA rate), so a v0.21 Link still reads `GDE2` after a downgrade, and a calibration it makes
+    then reads as "DEC unknown" back on v0.22. It is rescaled when used (`guideCalAt`:
+    rates x made/now; the RA rates x cos(DEC now) / cos(DEC made at), each |DEC| held at 60 deg, the DEC from the Link's
+    `:GD#` (sent after `:XU#` while a page shows the mount or guiding runs or calibrates), kept through a run), never rewritten; 30 % or
+    more apart is `nocal:scale`; an unknown scale or DEC is not rescaled for.
+  - Recalibrate hint (v0.22): after every good solve (`guide::solved`) the frame direction of sky east
+    (`solvePixelOf`) against the position's calibration axis (`guideRotation`); solves more than 60 deg from the
+    equator say nothing (the axis there carries the polar error). The first solve after a calibration checks it to 180
+    deg (either RA sign) and becomes the baseline (NVS); later ones compare over 360 deg; more than 10 deg: `rotated`.
   - Settle rule: a frame counts only when the last pulse (plus 300 ms) covered at most 25 % of its exposure (none at
     all during calibration) and the frame ended after the pulse began. Frame times are estimated safely: the start
-    from the previous buffer return minus a frame period.
+    is the earlier of the previous buffer return minus a frame period and the frame's timestamp minus a frame period
+    (the guide loop's two buffers, v0.22).
   - Calibration (`{"calibrate":true}`, stored in NVS with the settings): West, East, North, North, South, South, 5 s each
-    at the guide rate (the firmware's defaults: RA 1.5x / 0.5x sidereal, DEC 0.5x, so +-0.5x sidereal, about 7.5"/s,
+    but the first South, 9.999 s (v0.22, the longest `:Mg`), at the guide rate (the firmware's defaults: RA 1.5x / 0.5x sidereal, DEC 0.5x, so +-0.5x sidereal, about 7.5"/s,
     about 27 px at 1.4"/px); RA from (West - East) / 2 and DEC from the second North and South (tracking drift
-    cancels), the DEC backlash from how short the first South fell (drift taken out). Fails on less than 6 px per step
+    cancels), the DEC backlash from how short the first South fell (the drift over its frame interval taken out, by the frames' times). Fails on less than 6 px per step
     (`nora`, `nodec`: tracking off, pulses refused, RA near the pole) or axes more than 30 degrees off square (`axes`).
     The graph and RMS convert px to arcsec with the optics' pixel scale (above); the DEC guide rate over the measured
     DEC px/s is a second measure (`calScale`). Redo it after turning the camera (later: plate solving can tell the
@@ -839,7 +857,7 @@ share (below):
     Link is the only owner of guide-pulse backlash (the Drive never lengthens a pulse and only books the guide steps
     for its own DEC slack). The page's **Use as DEC backlash** converts the measured ms to DEC steps (ms x rateDec x
     scale / 3600 x `decsteps`) and stores it in the Drive's `decbl` row with `:XCS` (GoTos and jogs). The calibration
-    measures at most one 5 s pulse (about 38", 20 DEC steps): at that ceiling the page says "over n steps" and offers
+    measures at most the first South's 9.999 s (about 75", 40 DEC steps; 5 s before v0.22): at that ceiling the page says "over n steps" and offers
     nothing. Any stored calibration adds its backlash from the next guiding run on; North or South only avoids it. A match of fewer than 3 stars counts only
     within 8 px of the last offset, any offset over 200 px is a false match; 5 frames in a row without a usable star end
     guiding (`lost`; `lost` state meanwhile).
@@ -865,7 +883,7 @@ share (below):
     `{"state":"idle|calibrating|guiding|lost|failed","source","calibrated","angle" (deg),"rateRa","rateDec" (px/s),
     "backlash" (ms),"scale" ("/px, the optics'),"calScale" ("/px, the calibration's, 0 without),"step","last":{"dx","dy" (px),"raMs","decMs","stars"}|null,"rms":{"ra","dec",
     "total"},"history":[[ra,dec],...],"period":s,"set":{...},"auto":{"state","reason"},"position":"eyepiece|finder",
-    "cals":{"eyepiece":{"present","date","scale"},"finder":{...}},"error"?}` (the calibration fields are the active
+    "cals":{"eyepiece":{"present","date","scale","dec" (made at, null unknown),"rotated"},"finder":{...}},"error"?}` (the calibration fields are the active
     position's, rescaled; rms and the last 60 history points in arcsec along the axes; `period` the mean spacing of
     the history's frames, 0 with fewer than two, for the graph's time marks; `error` after a failed run).
 - **Frame loop and Centre on target (`/api/cam/frame`, `hw/Frame`, `core/Frame`; v0.21).**
@@ -1074,7 +1092,7 @@ share (below):
   This is the Link's only `:XU#`: guiding (tracking before each pulse), the SNTP clock set (clock unset) and the polar run (RA turn over) wait for it instead of sending their own;
   `XnPoller::uiNow` sends the poll at once for them and each takes the reply of a poll sent after it asked. Guiding
   and polar runs refuse each other (409 busy). The page gets this poll's reply as the `mnt` push (below:
-  the reply text, `:GR#` and `:GD#` sent after each answered `:XU#` only while a page subscribes, at most once a second,
+  the reply text, `:GR#` and `:GD#` sent after each answered `:XU#` only while a page subscribes or guiding runs (v0.22), at most once a second,
   and the age of the `:XU#` reply), so it sends no mount polls of its own.
 
   The LCD's Settings > Network page shows the status and **No Link** after 5 s without `:XNM`.

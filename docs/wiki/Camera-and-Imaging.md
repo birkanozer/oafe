@@ -189,6 +189,7 @@ after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives ab
 | --- | --- |
 | **Frame preset** | An exposure and gain from the Frame presets (Settings > Camera), so a preset normally has its master dark ready; "· no dark yet" marks one without. Then **Auto x2** and **Auto x4**: you pick the gain, the Link picks the exposure (below). |
 | **Shots** | 10 (the default) or 20 frames, stacked at the end. With today's master darks 10 is nearly as good as more; 20 is a little better. The camera button on the picture takes the same choice as a single shot (one frame). |
+| **Dither between frames** | Off by default. On: after every 3rd frame the guider moves the star a few pixels (within ±6 file pixels, never the same place twice), so the sensor's hot pixels land on different sky and the stack's rejection removes them. The frame exposed during each move is dropped, so a session takes about one frame longer per move. Needs guiding (the eyepiece's calibration); session.txt says how many moves were made. Never for dark frames. |
 | Summary line | "Dark ready · about 3 min, 0.1 GB", or that the dark is offered at Start or after the session. |
 | **Start session** / **Cancel** | Cancel keeps (and stacks) the frames so far; during stacking it ends the stack (the frames stay). The mount bar's STOP does not end a session. |
 | **Advanced** | Any **Exposure (s, 0.01–26)**, **Frames (1–999)**, **Gain** (x1, x2, x4 or x8) and **Target name** (letters, digits, -; up to 16; not `NT`, the name of a session with no target), then **Use these**; **Back to presets** returns. The matching dark is offered after the session. |
@@ -385,7 +386,8 @@ automatically** on (the default) the Link guides by itself, also with no phone c
 
 - **Eyepiece**: during every imaging session, from the session's frames (one correction per frame). Between sessions
   Keep centred does that job from the Frame view's frames.
-- **Finder**: whenever the mount tracks, from short exposures of its own. It gives way to Live view, plate solves,
+- **Finder**: whenever the mount tracks, from short exposures of its own (the middle 1280 x 960 pixels of the sensor at
+  full resolution, so a frame comes every exposure). It gives way to Live view, plate solves,
   autofocus and updates, and comes back after them.
 
 Every move (a GoTo, Centre on target, a nudge, a jog, a move on the LCD) **pauses** it; it comes back by itself once
@@ -399,7 +401,7 @@ The **Guiding** card on the Camera page:
 | --- | --- |
 | **Guide automatically** | On: guiding runs by itself as above. Off: no guiding. The same switch is in Settings > Camera. |
 | **State** | What it does and why: `Guiding: 9 stars, last pulses RA 120 ms, DEC 0 ms`, `Paused: settling after a move`, `Waiting: after STOP, until tracking starts again`, `Waiting: starts with the next session`, `Paused: Live video uses the camera`, `Stopped: star lost (back after the next move or STOP)`, or no calibration for this camera position. |
-| **Calibration** | The calibration of the camera position in use (date, pixel scale), or none. |
+| **Calibration** | The calibration of the camera position in use (date, pixel scale), or none; "the camera turned since: calibrate again" when a plate solve shows the camera turned by more than 10° since the calibration. |
 | **RMS** | The typical wobble of the star in arc-seconds, RA, DEC and total. Smaller is better. |
 | Graph | The star's offset over the last 60 frames: solid RA, dashed DEC, with time marks (−3, −2, −1 min, now) from the measured frame spacing. |
 | **Correct the polar error from the guide drift** | Opt-in, off by default (below). |
@@ -414,7 +416,7 @@ at the pixel scale of the preset in use then. Switching to another preset of the
 | --- | --- |
 | Eyepiece, Finder rows | Each position's calibration ("calibrated 2026-12-06 · 1.43″/px" or "not calibrated") with its own **Calibrate**, enabled only while the camera sits there (picked in Optics). |
 | **Calibrate** | Sends guide pulses (`:Mg`) in RA and DEC and measures how the star field moves (about 6 pulses, a minute or two): the camera angle, the px/s of each axis, a DEC backlash and the scale. On a star field with tracking on. |
-| **Use as DEC backlash** | Stores the DEC backlash the calibration measured in the Drive's DEC Backlash setting (GoTos and jogs). It measures at most one 5 s pulse (about 38″ or 20 DEC steps on the stock gearing); a larger one shows as "over n steps": measure it by hand. |
+| **Use as DEC backlash** | Stores the DEC backlash the calibration measured in the Drive's DEC Backlash setting (GoTos and jogs). It measures up to about 10 s of pulse (about 75″ or 40 DEC steps on the stock gearing); a larger one shows as "over n steps": measure it by hand. |
 | **Guide automatically**, **Centre after every GoTo** | As above and in [Framing](#framing). |
 | **Guide exposure (s, 0.1–10)**, **Guide gain** | Of the calibration and the finder's own exposures (default 2 s at ×8). |
 | RA / DEC aggressiveness | How much of the error is corrected each time, 0 to 1 (default 0.7). |
@@ -423,7 +425,11 @@ at the pixel scale of the preset in use then. Switching to another preset of the
 | **DEC corrections** | Both directions, north only or south only (one direction can help with DEC backlash). |
 | **Settle after a move (s, 2–120)** | How long guiding waits after a GoTo, centring, nudge or jog (default 5). |
 
-Calibrate near the declination you will image (the RA rate changes with cos dec) and again after turning the camera.
+The RA rate changes with cos dec: the Link rescales the calibration from the mount's DEC when it was made to the DEC
+now (as if both were at most 60°; it reads the DEC from the Drive). Calibrate again after turning the camera: the first
+plate solve after a calibration notes the camera's angle, and a later solve that finds it turned by more than 10°
+(or upside down) shows "the camera turned since: calibrate again" on the Guiding card and on that position's row here. The longer first South pulse of a
+calibration (10 s) measures a DEC backlash of up to about 10 s.
 Each DEC correction that reverses direction starts with the measured backlash extra (at most the max pulse).
 
 ### Polar correction from the guide drift

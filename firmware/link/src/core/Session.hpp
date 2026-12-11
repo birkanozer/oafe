@@ -46,6 +46,7 @@ struct SessionStart
     uint32_t nightUtc = 0;
     int tzMin = kSessionTzNone;  // the page's UTC offset, minutes east: the session text's local times
     char name[kSessionNameMax + 1] = "";  // the target's common name ("Orion Nebula"), "" = none
+    bool dither = false;  // v0.22: the guider dithers between frames (cfg::kGuideDitherEvery; light runs only)
 };
 
 enum class SessionPost
@@ -58,7 +59,8 @@ enum class SessionPost
 // Custom: {"exp":0.5,"count":20,"gain":1,"target":"M42","time":"20261129T210304Z","dark":false} (gain, target, time and
 // dark optional; time: nights phoneUtc, a time before 2020 or after 2099 is refused; a dark session with no target gets
 // "DARK"). Every start may add "tz" (the phone's UTC offset in minutes east, -840..840) and "name" (the target's common
-// name, 1..40 printable ASCII characters without '"' or '\\'), both for the session text only. Preset: {"preset":true,"exp":20,"gain":2,"count":1|10|20[,"target","time"]} (exp and gain in the custom ranges;
+// name, 1..40 printable ASCII characters without '"' or '\\'), both for the session text only, and "dither":true|false
+// (v0.22; never with "dark": a dark run has no stars to move). Preset: {"preset":true,"exp":20,"gain":2,"count":1|10|20[,"target","time"]} (exp and gain in the custom ranges;
 // whether they are in the Frame presets list is not checked here: it only decides the page's dark box). Auto:
 // {"auto":true,"gain":1|2|4,"count":1|10|20[,"target","time"]}, no exp (count 1: a single shot). A present
 // "preset"/"auto" must be true; neither takes "dark" or "stack". Or {"stop":true} / {"stop":true,"stack":false}. Anything else, another key mix or a value out

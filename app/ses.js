@@ -34,6 +34,12 @@ function fillPresets() {
   if (sel.selectedIndex < 0) sel.selectedIndex = 0; // a stored choice no longer in the list: the first preset
 }
 $("sesShots").value = stored("oae-ses-shots") === "20" ? "20" : "10";
+// Dither between frames (v0.22, off by default): the Link's guider moves the star after every 3rd frame. Made here, so
+// the card's markup stays as it is.
+const dither = el("input", { id: "sesDither", type: "checkbox" });
+dither.checked = stored("oae-ses-dither") === "1";
+dither.onchange = () => store("oae-ses-dither", dither.checked ? "1" : "0");
+$("sesLine").before(el("label", { class: "inline", "data-help": "help_sesDither" }, dither, " ", el("span", { "data-t": "sesDither" }, t("sesDither"))));
 $("sesPreset").onchange = (e) => { store("oae-ses-preset", e.target.value); line(); };
 $("sesShots").onchange = (e) => { store("oae-ses-shots", e.target.value); line(); };
 
@@ -258,7 +264,8 @@ function nameOf(id) {
 // The session body for choice `c` with `count` frames.
 const bodyOf = (c, count) => ({ ...(c.kind === "auto" ? { auto: true } : c.kind === "preset" ? { preset: true, exp: c.exp } : { exp: c.exp }),
   gain: c.gain, count, time: utcNow(), tz: -new Date().getTimezoneOffset(), // the session text's local times
-  ...(c.target ? { target: c.target } : {}), ...(nameOf(c.target) ? { name: nameOf(c.target) } : {}) });
+  ...(c.target ? { target: c.target } : {}), ...(nameOf(c.target) ? { name: nameOf(c.target) } : {}),
+  ...(count > 1 && dither.checked ? { dither: true } : {}) });
 const ntTarget = (c) => (c.target || "").toUpperCase() === "NT"; // whatever the target came from
 
 $("sesStart").onclick = async () => {

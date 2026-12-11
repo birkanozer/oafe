@@ -48,6 +48,17 @@ TEST(SessionTest, StartBodies)
     EXPECT_STREQ(s.time, "");
     ASSERT_EQ(post(R"({"exp":2,"count":1,"gain":0})", s, stack), SessionPost::Start);
     EXPECT_EQ(s.gain, 1);  // 0 is x1
+    EXPECT_FALSE(s.dither);
+    // Dithering (v0.22): any light start; never a dark run or a stop.
+    ASSERT_EQ(post(R"({"exp":20,"count":20,"dither":true})", s, stack), SessionPost::Start);
+    EXPECT_TRUE(s.dither);
+    ASSERT_EQ(post(R"({"preset":true,"exp":20,"gain":2,"count":10,"dither":false})", s, stack), SessionPost::Start);
+    EXPECT_FALSE(s.dither);
+    ASSERT_EQ(post(R"({"auto":true,"gain":2,"count":10,"dither":true})", s, stack), SessionPost::Start);
+    EXPECT_TRUE(s.dither);
+    EXPECT_EQ(post(R"({"exp":20,"count":20,"dark":true,"dither":true})", s, stack), SessionPost::BadRequest);
+    EXPECT_EQ(post(R"({"exp":20,"count":20,"dither":1})", s, stack), SessionPost::BadRequest);
+    EXPECT_EQ(post(R"({"stop":true,"dither":true})", s, stack), SessionPost::BadRequest);
 }
 
 TEST(SessionTest, StopBodies)
@@ -596,6 +607,10 @@ TEST(SessionTest, LogHeadIsKeyValue)
                       "start_utc=2026-12-05T21:30:00Z\nnight_noon_utc=2026-12-05T12:00:00Z\nmount_ra=05:35:17\n"
                       "mount_dec=-05*23:28\noptics=Finder, eyepiece 25 mm, pixels 1.4 um: focal length 400.0 mm\n"
                       "link=0.21.0\n");
+    s.dither = true;  // only when on
+    ASSERT_TRUE(sessionLogHead(l, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, "count=20\ndither=on\nstart_utc="), nullptr) << out;
+    s.dither = false;
     // A site known: the night's local solar noon (135 E: 06:30 local on the 6th is the night of the 5th, whose noon was
     // 03:00 UTC); the site lines only as the location setting lets them out (m04: Off writes none).
     s.site = {135, true, 35.5, true};

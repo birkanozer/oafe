@@ -46,8 +46,9 @@ float guideRateRa(const GuideCal &c);   // px/s
 float guideRateDec(const GuideCal &c);  // px/s
 float guideScale(const GuideCal &c);    // arcsec per px measured by a calibration: the DEC guide rate over rateDec; 0 without one
 
-// The calibration steps, in order: West, East, North, North, South, South, each cfg::kGuideCalMs. The first North takes
-// up any DEC backlash; the first South reverses through it.
+// The calibration steps, in order: West, East, North, North, South, South, each cfg::kGuideCalMs but the first South,
+// cfg::kGuideCalSouthMs (v0.22: was kGuideCalMs, so a backlash past it read as the ceiling). The first North takes up any
+// DEC backlash; the first South reverses through it.
 constexpr int kGuideCalSteps = 6;
 struct GuidePulse
 {
@@ -57,10 +58,11 @@ struct GuidePulse
 GuidePulse guideCalPulse(int step);
 
 // From the star's offsets before the steps and after each (pos[0] .. pos[6], x and y): RA from (West - East) / 2 and DEC
-// from the second North and the second South (tracking drift cancels), the backlash from how far the first South fell
-// short. nullptr on success, else "nora" / "nodec" (an axis moved less than cfg::kGuideCalMinPx per step: tracking off,
+// from the second North and the second South (tracking drift cancels), the backlash from how far the first South
+// (cfg::kGuideCalSouthMs) fell short, the tracking drift taken off it per step (tMs, the frames' times, ms: by the
+// time between them, the long step's longer; nullptr: equal steps). nullptr on success, else "nora" / "nodec" (an axis moved less than cfg::kGuideCalMinPx per step: tracking off,
 // pulses refused, RA near the pole) or "axes" (the two directions are more than 30 degrees off square).
-const char *guideCalibrate(const float pos[kGuideCalSteps + 1][2], int ms, GuideCal &out);
+const char *guideCalibrate(const float pos[kGuideCalSteps + 1][2], int ms, GuideCal &out, const uint32_t *tMs = nullptr);
 
 // An offset split along the axes: the West / North pulse (ms) that would move the star by it. False when the
 // calibration is not usable (axes parallel).
@@ -134,13 +136,19 @@ XuMount guideXuMount(const char *reply, size_t n);
 // explains the drift: taking it out never overshoots the true error, and later windows at other hour angles see the
 // rest. decRate in arcsec/s, the result in arcmin.
 PolarError driftPolarError(double decRateArcsecPerS, double haDeg, double latDeg);
-// A least-squares line through (t, y), kept as running sums (no sample buffer).
+// A least-squares line through (t, y), kept as running sums (no sample buffer). cut() (v0.22, a dither) starts a new
+// segment with its own offset and the same slope: the step between segments never reads as drift.
 struct DriftFit
 {
-    int n     = 0;
-    double st = 0, sy = 0, stt = 0, sty = 0, syy = 0;
+    int n     = 0;  // samples, all segments
+    double st = 0, sy = 0, stt = 0, sty = 0, syy = 0;  // the open segment's sums
+    int m     = 0;  // the open segment's samples
+    int segs  = 0;  // closed segments with samples
+    double cxx = 0, cxy = 0, cyy = 0;  // the closed segments' centred sums
     void add(double t, double y);
-    bool slope(double &b, double &sigma) const;  // slope and its standard error; false under 3 samples or no spread
+    void cut();
+    bool slope(double &b, double &sigma) const;  // slope and its standard error; false without 1 degree of freedom left
+                                                 // (3 samples in one segment) or no spread
 };
 // The nudge for an estimated error: at most perNudge (both axes scaled together, as the length hypot(alt, az)) and at
 // most what is left of the night's total.
@@ -244,6 +252,19 @@ class Guider
 
     void onFrame(const GuideFrame &f);
 
+    // Dithering (v0.22, session source only). Asks for dither n (1, 2, ...: guideDitherOffset) with the next frame
+    // (hw/Session asks just before it hands that frame over): that frame's pulse also carries the move to the
+    // pattern's point n (its DEC part with the usual take-up; the RA part alone with a one-way decMode), and the first
+    // settled frame after it becomes the reference as measured (the drift fit gets a new segment: core DriftFit cut).
+    // False when it does not guide the session's frames now (idle, calibrating, lost, the loop source, a polar nudge due
+    // or running, re-centring after one). A frame that is not used (no match, not settled, ...) drops it.
+    bool ditherNext(int n);
+    // A dither waits for its frame, its pulse, or the pulse's end plus cfg::kGuideDitherSettleMs; false once the run
+    // stopped (a refused pulse, a STOP).
+    bool dithering(uint32_t nowMs) const;
+    int dithers() const { return dithers_; }  // moves made this Guider's life
+    uint32_t ditherEndMs() const { return pulseEnd_ + cfg::kGuideDitherSettleMs; }  // the last move settled (millis)
+
     // The pulse waiting for the loop task, once (it then asks the mount and calls sent() or refused()).
     bool ask(GuidePulse &p, uint32_t &id);
     void sent(uint32_t id, uint32_t nowMs);
@@ -277,15 +298,30 @@ class Guider
     bool newCal_      = false;
     int step_         = 0;  // calibration: positions taken
     float pos_[kGuideCalSteps + 1][2]{};
+    uint32_t posMs_[kGuideCalSteps + 1]{};  // each position's frame middle
     uint8_t fails_    = 0;
     float raMem_      = 0;
     int8_t decDir_    = 0;  // the last DEC pulse sent while guiding: -1 South, +1 North, 0 none yet
     uint32_t startMs_ = 0;  // start()'s nowMs: earlier frames do not count (0: all count)
     bool originSet_   = false;  // session source: the origin is taken
     float ox_ = 0, oy_ = 0;     // session source: the first accepted frame's offset, subtracted from later ones
+    // dither
+    enum class Dither : uint8_t
+    {
+        None,
+        Asked,  // waits for its frame
+        Moving  // its pulse is pending, or sent and settling
+    };
+    Dither dither_    = Dither::None;
+    bool reref_       = false;  // the first settled frame after a dither becomes the reference (session source)
+    float ditherPx_   = 0;      // the planned step of the dither(s) since the last reference, px
+    int ditherN_      = 0;
+    int dithers_      = 0;
+    float curX_ = 0, curY_ = 0;  // the setpoint's offset from the run's origin, px (the dither point reached)
+    int raEff_        = 0;    // the pending pulse's RA ms without a dither's move
     // drift
     void driftSample(const GuideFrame &f, float aDec);
-    int decEff_       = 0;    // the pending pulse's DEC ms without the backlash take-up
+    int decEff_       = 0;    // the pending pulse's DEC ms without the backlash take-up or a dither's move
     double decSum_    = 0;    // DEC ms sent since start(), take-up left out (North positive)
     DriftFit fit_{};
     uint32_t winMs_   = 0;    // the window's first sample (frame middle)
@@ -326,7 +362,28 @@ class Guider
     int histN_        = 0;
 };
 
+// ---- Recalibrate hint (v0.22) ----
+// The camera's turn against a calibration, from a plate solve (its J2000 centre in degrees, rotDeg, scale and parity as
+// core/Solve SolveResult): the frame direction a West pulse moves the star (guideAngle) minus the frame direction of
+// sky east on the solved frame (solvePixelOf), degrees -180..180. The same camera keeps it; a camera turned by x
+// changes it by x (one way or the other with the parity). kGuideAngleNone without a calibration or a projection, or
+// for a solve more than cfg::kGuideDecCompMaxDeg from the equator (near the pole the RA axis on the frame carries the
+// polar error: no hint and no baseline from it).
+double guideRotation(const GuideCal &c, RaDec centre, double rotDeg, double scale, int parity);
+// Whether a solve's turn d says "recalibrate" for a position whose baseline is `base` (GuidePosMeta::rot). The first
+// solve after a calibration (base not known) checks d against the RA axis only up to 180 degrees (a West pulse moves the
+// star east or west by the Drive's sign; both guide well) and becomes the baseline when within cfg::kGuideRotateDeg;
+// every later one compares with the baseline over the full circle (a camera turned upside down, a pier flip). A hint
+// only: the calibration stays usable.
+bool guideRotated(double d, float &base);
+
+// Dither point n (1, 2, ...) as the setpoint's offset from the run's origin, px: the Halton (2, 3) sequence over
+// +-cfg::kGuideDitherPx, so points spread over the square and never repeat; n <= 0: (0, 0).
+void guideDitherOffset(int n, float &dx, float &dy);
+
 // ---- One calibration per camera position (v0.21) ----
+constexpr float kGuideAngleNone = 1000;  // a DEC or rotation not known (any value over 360)
+inline bool guideAngleKnown(double a) { return a > -360 && a < 360; }
 // The calibration of one camera position (core/Optics opticsFinder: eyepiece or finder), the pixel scale (arcsec/px, the
 // optics', 0 when none was known) it was made at and when (UTC seconds, 0 unknown).
 struct GuidePosCal
@@ -338,11 +395,14 @@ struct GuidePosCal
 static_assert(sizeof(GuidePosCal) == 32, "GuidePosCal is stored (GDE2)");
 constexpr int kGuidePosEyepiece = 0;
 constexpr int kGuidePosFinder   = 1;
-// The calibration to guide with at the pixel scale now: the stored px/ms rates times madeAt / now (the star moves fewer
-// pixels per ms at a coarser scale; angle and backlash stay), or invalid when there is none or the scales differ by the
-// solve's offer rule (core/Optics opticsScaleNear: 30 % or more): "needs a new calibration". As stored when either scale
-// is unknown (0). The stored record is never rewritten by this.
-GuideCal guideCalAt(const GuidePosCal &p, double scaleNow);
+// The calibration to guide with at the pixel scale and the mount's DEC now: the stored px/ms rates times madeAt / now
+// (the star moves fewer pixels per ms at a coarser scale; angle and backlash stay), and the RA rates times
+// cos(decNow) / cos(decMade) (an RA pulse moves the star cos(dec) times as far on the sky), each |DEC| taken as at most
+// cfg::kGuideDecCompMaxDeg. Invalid when there is none or the scales differ by the solve's offer rule (core/Optics
+// opticsScaleNear: 30 % or more): "needs a new calibration". No scale rescale when either scale is unknown (0), no DEC
+// rescale when either DEC is (kGuideAngleNone). The stored record is never rewritten by this.
+GuideCal guideCalAt(const GuidePosCal &p, double scaleNow, double decMade = kGuideAngleNone,
+                    double decNow = kGuideAngleNone);
 
 // The settings that drive automatic guiding, stored with the calibrations: the guide loop's exposure (s) and gain (the
 // finder loop and a calibration that names none), the settle time after a move (s), "Guide automatically" and "Centre
@@ -359,7 +419,7 @@ static_assert(sizeof(GuidePrefs) == 8, "GuidePrefs is stored (GDE2)");
 bool guidePrefsValid(const GuidePrefs &p);  // every field in its POST range
 
 // The NVS record "guide". GDE1 (v0.20 and earlier): one calibration and the settings, frozen here; GDE2: the settings,
-// the prefs and one calibration per position.
+// the prefs and one calibration per position (the v0.22 DEC and hint baseline: GuideMeta, its own key).
 constexpr uint32_t kGuideStoreV1 = 0x31454447;  // "GDE1"
 constexpr uint32_t kGuideStoreV2 = 0x32454447;  // "GDE2"
 struct GuideStoreV1
@@ -385,6 +445,30 @@ enum class GuideLoad : uint8_t
               // boot: unchanged optics keep it usable), date unknown; store it again in the new layout
 };
 GuideLoad guideStoreLoad(const void *blob, size_t len, double scaleNow, GuideStore &out);
+
+// v0.22, its own NVS key beside "guide" (as the polar fix's), so the GDE2 record stays as v0.21 reads it (a downgrade
+// keeps the calibrations): per position the mount's DEC a calibration was made at and the recalibrate hint's baseline
+// (guideRotated), with the calibration's date and RA rate to tell it belongs to the calibration stored now.
+struct GuidePosMeta
+{
+    float dec    = kGuideAngleNone;
+    float rot    = kGuideAngleNone;
+    uint32_t utc = 0;
+    float raX    = 0;
+};
+constexpr uint32_t kGuideMetaMagic = 0x31584447;  // "GDX1"
+struct GuideMeta
+{
+    uint32_t magic = kGuideMetaMagic;
+    GuidePosMeta pos[2]{};
+};
+static_assert(sizeof(GuideMeta) == 36, "GuideMeta is stored");
+// The meta for this calibration (its utc and raX, taken when it is made).
+GuidePosMeta guideMetaOf(const GuidePosCal &p, double decMade);
+// The stored record (any blob: none, short, another magic: all unknown); an entry that does not match its position's
+// calibration in `store` (none stored, or one made since, e.g. by a v0.21 Link after a downgrade) is unknown, keyed to
+// the calibration there now (so a baseline taken later sticks).
+GuideMeta guideMetaLoad(const void *blob, size_t len, const GuideStore &store);
 
 // ---- Automatic guiding (v0.21: no Start button; the Link decides, with no phone connected too) ----
 // The supervisor (pure; hw/Guide runs it in the guide task). It decides whether the guider should run and says why or
@@ -515,7 +599,7 @@ void guideApplyPrefs(const GuideRequest &r, GuidePrefs &p);  // the Set keys pre
 // Guider::driftState, the current window, the last fit's DEC rate, the hour angle of the last nudge, the nudges and
 // arcmin of this Link boot, the last nudge). False when it does not fit cap.
 // With info (v0.21) also "auto":{"state","reason"} (GuideAuto), "position":"eyepiece|finder", "cals":{"eyepiece":{"present",
-// "date" (ISO UTC, "" unknown),"scale" (made at)},"finder":{...}} and in "set" the prefs: "exp","gain","auto","settle",
+// "date" (ISO UTC, "" unknown),"scale" (made at),"dec" (the mount's DEC made at, null unknown),"rotated" (v0.22: recalibrate)},"finder":{...}} and in "set" the prefs: "exp","gain","auto","settle",
 // "centreGoto". "calibrated" and the rates are the guider's calibration: the active position's, rescaled.
 struct GuideInfo
 {
@@ -524,6 +608,8 @@ struct GuideInfo
     bool finder;
     GuidePosCal cal[2];
     GuidePrefs prefs;
+    bool rotated[2];       // v0.22: the last solve at that position says the camera turned (guideRotated)
+    GuidePosMeta meta[2];  // v0.22: the DEC each was made at ("dec")
 };
 bool guideStatusJson(const Guider &g, char *out, size_t cap, const GuideInfo *info = nullptr);
 }  // namespace bridge

@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -116,6 +118,54 @@ TEST(GuideTest, CalibrationMath)
     EXPECT_FLOAT_EQ(g.scale(), guideScale(c));
     g.arcsecPerPx = 1.43f;
     EXPECT_FLOAT_EQ(g.scale(), 1.43f);
+}
+
+TEST(GuideTest, CalibrationMeasuresBacklashPastTheStep)
+{
+    // 7 s of DEC play, more than one 5 s step: the longer first South still comes out of it. The frames follow each
+    // pulse by its length plus 3 s, so the long step takes longer and drifts more; the frame times take that off.
+    EXPECT_EQ(guideCalPulse(4).decMs, -cfg::kGuideCalSouthMs);
+    EXPECT_EQ(guideCalPulse(5).decMs, -cfg::kGuideCalMs);
+    EXPECT_LE(cfg::kGuideCalSouthMs, kGuidePulseMax);
+    const GuideCal want = calOf(-60, 4.8f, 5.1f);
+    Sim s{want.raX, want.raY, want.decX, want.decY};
+    s.backlashMs = 7000;
+    s.driftX     = 0.25f;
+    s.driftY     = 0.3f;
+    float pos[kGuideCalSteps + 1][2];
+    uint32_t tm[kGuideCalSteps + 1];
+    uint32_t t = 1000;
+    pos[0][0] = s.px(t), pos[0][1] = s.py(t);
+    tm[0]     = t;
+    for (int i = 0; i < kGuideCalSteps; ++i)
+    {
+        const GuidePulse p = guideCalPulse(i);
+        s.pulse(p);
+        t += static_cast<uint32_t>(std::abs(p.raMs) + std::abs(p.decMs)) + 3000;
+        pos[i + 1][0] = s.px(t);
+        pos[i + 1][1] = s.py(t);
+        tm[i + 1]     = t;
+    }
+    GuideCal c{};
+    ASSERT_EQ(guideCalibrate(pos, cfg::kGuideCalMs, c, tm), nullptr);
+    EXPECT_NEAR(guideRateDec(c), 5.1, 0.05);
+    EXPECT_NEAR(c.backlashMs, 7000, 20);
+    // Without the times (equal steps assumed) the long step's extra drift would bias it.
+    GuideCal e{};
+    ASSERT_EQ(guideCalibrate(pos, cfg::kGuideCalMs, e), nullptr);
+    EXPECT_GT(std::fabs(e.backlashMs - 7000), 100);
+    // More play than the long step: its ceiling.
+    Sim big{want.raX, want.raY, want.decX, want.decY};
+    big.backlashMs = 12000;
+    for (int i = 0; i < kGuideCalSteps; ++i)
+    {
+        big.pulse(guideCalPulse(i));
+        pos[i + 1][0] = big.x;
+        pos[i + 1][1] = big.y;
+    }
+    pos[0][0] = pos[0][1] = 0;
+    ASSERT_EQ(guideCalibrate(pos, cfg::kGuideCalMs, c), nullptr);
+    EXPECT_FLOAT_EQ(c.backlashMs, static_cast<float>(cfg::kGuideCalSouthMs));
 }
 
 TEST(GuideTest, CalibrationRefusesNoMovementAndSkewedAxes)
@@ -599,6 +649,30 @@ TEST(GuideDrift, FitSlopeAndItsError)
     EXPECT_NEAR(b, 0.02, 0.001);
     EXPECT_GT(sigma, 0);
     EXPECT_LT(sigma, 0.002);
+    // Segments (a dither between them): each its own offset, one slope; the steps between them add nothing.
+    DriftFit c;
+    for (int i = 0; i < 100; ++i)
+    {
+        if (i && i % 7 == 0)
+            c.cut();
+        c.add(i * 3.0, 4 + 0.02 * i * 3.0 + 15.0 * (i / 7) + ((i % 2) ? 0.5 : -0.5));  // a 15 step every 7 samples
+    }
+    ASSERT_TRUE(c.slope(b, sigma));
+    EXPECT_NEAR(b, 0.02, 0.002);
+    EXPECT_EQ(c.n, 100);
+    c.cut();
+    c.cut();  // an empty segment counts nothing
+    double b2 = 0, s2 = 0;
+    ASSERT_TRUE(c.slope(b2, s2));
+    EXPECT_DOUBLE_EQ(b2, b);
+    // One sample per segment: no slope to see.
+    DriftFit d;
+    for (int i = 0; i < 5; ++i)
+    {
+        d.add(i, i);
+        d.cut();
+    }
+    EXPECT_FALSE(d.slope(b, sigma));
 }
 
 TEST(GuideDrift, NudgeCappedPerNudgeAndByWhatIsLeft)
@@ -1090,6 +1164,350 @@ TEST(GuideTest, SessionRunStartedAfterAMoveDoesNotPullBack)
     EXPECT_TRUE(l.ask(p, id));
 }
 
+// ---------------------------------------------------------------- v0.22: recalibrate hint from a plate solve
+namespace
+{
+// The frame direction of sky east (degrees, x right, y down) in core/Solve's model: the image's up at PA rot, normal
+// parity east left of north (rot 0: east at 180), mirrored east right (rot 0: east at 0).
+float eastAngle(double rot, int par)
+{
+    return static_cast<float>(par > 0 ? rot - 180 : -rot);
+}
+}  // namespace
+
+TEST(GuideRotation, ZeroForTheCalibratedCameraAndTheTurnOtherwise)
+{
+    for (const double dec : {-40.0, 5.0, 58.0})
+        for (const int par : {1, -1})
+            for (const double rot : {0.0, 33.0, 181.5, 300.0})
+            {
+                const RaDec c{83.8, dec};
+                // A West pulse moves the star along sky east (or west: the Drive's sign) on this frame.
+                const GuideCal east = calOf(eastAngle(rot, par), 5, 5);
+                EXPECT_NEAR(guideRotation(east, c, rot, 1.42, par), 0, 0.05) << dec << " " << par << " " << rot;
+                const GuideCal west = calOf(eastAngle(rot, par) + 180, 5, 5);
+                EXPECT_NEAR(std::fabs(guideRotation(west, c, rot, 1.42, par)), 180, 0.05);
+                // The camera turned by 20 degrees since the calibration: the solve's rot moves, the stored axis does not.
+                EXPECT_NEAR(std::fabs(guideRotation(east, c, rot + 20, 1.42, par)), 20, 0.05);
+            }
+    EXPECT_FALSE(guideAngleKnown(guideRotation(GuideCal{}, {10, 10}, 0, 1.4, 1)));  // no calibration
+    EXPECT_FALSE(guideAngleKnown(guideRotation(calOf(0, 5, 5), {10, 10}, 0, 0, 1)));  // no scale
+    // Near the pole (Align's solves): nothing measured, so neither a hint nor a baseline.
+    EXPECT_FALSE(guideAngleKnown(guideRotation(calOf(eastAngle(0, 1), 5, 5), {10, 75}, 0, 1.42, 1)));
+    EXPECT_FALSE(guideAngleKnown(guideRotation(calOf(eastAngle(0, 1), 5, 5), {10, -61}, 0, 1.42, 1)));
+    float base = kGuideAngleNone;
+    EXPECT_FALSE(guideRotated(guideRotation(calOf(40, 5, 5), {10, 80}, 0, 1.42, 1), base));
+    EXPECT_FALSE(guideAngleKnown(base));
+}
+
+TEST(GuideRotation, FirstSolveSetsTheBaselineLaterOnesCompare)
+{
+    float base = kGuideAngleNone;
+    EXPECT_FALSE(guideRotated(kGuideAngleNone, base));  // nothing measured: nothing said
+    EXPECT_FALSE(guideAngleKnown(base));
+    // First solve: within 10 degrees of the axis either way: fine, the baseline.
+    EXPECT_FALSE(guideRotated(-177, base));
+    EXPECT_FLOAT_EQ(base, -177);
+    EXPECT_FALSE(guideRotated(178, base));   // 5 degrees on, across the wrap
+    EXPECT_TRUE(guideRotated(-160, base));   // 17 on
+    EXPECT_TRUE(guideRotated(3, base));      // upside down (a pier flip): the full circle counts now
+    // A first solve off the axis: the hint, and no baseline from it.
+    base = kGuideAngleNone;
+    EXPECT_TRUE(guideRotated(25, base));
+    EXPECT_FALSE(guideAngleKnown(base));
+    EXPECT_TRUE(guideRotated(-115, base));  // 65 off 180
+    EXPECT_FALSE(guideRotated(4, base));
+    EXPECT_FLOAT_EQ(base, 4);
+    EXPECT_FALSE(guideRotated(13.5, base));
+    EXPECT_TRUE(guideRotated(14.5, base));
+}
+
+// ---------------------------------------------------------------- v0.22: dithering between session frames
+TEST(GuideDither, PatternSpreadsInsideTheSquare)
+{
+    const float a = cfg::kGuideDitherPx;
+    float px[16][2];
+    for (int n = 1; n <= 16; ++n)
+    {
+        guideDitherOffset(n, px[n - 1][0], px[n - 1][1]);
+        EXPECT_LE(std::fabs(px[n - 1][0]), a) << n;
+        EXPECT_LE(std::fabs(px[n - 1][1]), a) << n;
+        for (int m = 1; m < n; ++m)  // never the same place twice
+            EXPECT_GT(std::hypot(px[n - 1][0] - px[m - 1][0], px[n - 1][1] - px[m - 1][1]), 0.5f) << n << " " << m;
+    }
+    // Halton (2, 3): the first points are fixed, so a session text can be checked by hand.
+    EXPECT_NEAR(px[0][0], 0, 1e-5);
+    EXPECT_NEAR(px[0][1], -a / 3, 1e-5);
+    EXPECT_NEAR(px[1][0], -a / 2, 1e-5);
+    EXPECT_NEAR(px[1][1], a / 3, 1e-5);
+    // Each quadrant gets some of the first 8.
+    int q[4] = {};
+    for (int n = 0; n < 8; ++n)
+        ++q[(px[n][0] >= 0 ? 1 : 0) + (px[n][1] >= 0 ? 2 : 0)];
+    for (int k = 0; k < 4; ++k)
+        EXPECT_GE(q[k], 1) << k;
+    float x, y;
+    guideDitherOffset(0, x, y);  // none
+    EXPECT_FLOAT_EQ(x, 0);
+    EXPECT_FLOAT_EQ(y, 0);
+}
+
+namespace
+{
+// A guided session: frames of 10 s, the guider started at t = 0, `n` frames run (the star still). Returns the time.
+uint32_t sessionGuided(Guider &g, Sim &s, int n)
+{
+    g.set.minPx = 0;
+    EXPECT_TRUE(g.start(GuideSource::Session, 0));
+    return run(g, s, 0, n, 10000);
+}
+}  // namespace
+
+TEST(GuideDither, MovesTheSetpointWithTheNextFramesPulse)
+{
+    const GuideCal truth = calOf(20, 5, 4);
+    Sim s{truth.raX, truth.raY, truth.decX, truth.decY};
+    Guider g;
+    g.cal = truth;
+    uint32_t t = sessionGuided(g, s, 3);
+    EXPECT_FALSE(g.dithering(t));
+    // Asked with frame 3: that frame's pulse carries the move to the first point.
+    ASSERT_TRUE(g.ditherNext(1));
+    EXPECT_TRUE(g.dithering(t));  // waits for its frame
+    float tx, ty;
+    guideDitherOffset(1, tx, ty);
+    const uint32_t end = t + 10000;
+    g.onFrame(GuideFrame{true, s.px(end), s.py(end), 10, 10, t, end});
+    t = end;
+    GuidePulse p;
+    uint32_t id;
+    ASSERT_TRUE(g.ask(p, id));
+    EXPECT_TRUE(g.dithering(t));
+    s.pulse(p);
+    g.sent(id, t + 20);
+    EXPECT_NEAR(s.x, tx, 0.05f * cfg::kGuideDitherPx);  // the star went to the dither point (ms rounding only)
+    EXPECT_NEAR(s.y, ty, 0.05f * cfg::kGuideDitherPx);
+    EXPECT_EQ(g.dithers(), 1);
+    // Busy through the pulse and the settle after it, then done.
+    const int longest = std::max(std::abs(p.raMs), std::abs(p.decMs));
+    EXPECT_TRUE(g.dithering(t + 20 + longest + cfg::kGuideSettleMs + cfg::kGuideDitherSettleMs - 1));
+    EXPECT_FALSE(g.dithering(t + 20 + longest + cfg::kGuideSettleMs + cfg::kGuideDitherSettleMs + 1));
+    // The guider holds the star there: later frames ask nothing back toward the old place, and the graph shows no jump.
+    t = run(g, s, t + 20 + longest + 3000, 4, 10000);
+    EXPECT_NEAR(s.x, tx, 0.1f * cfg::kGuideDitherPx);
+    EXPECT_NEAR(s.y, ty, 0.1f * cfg::kGuideDitherPx);
+    EXPECT_EQ(g.state(), GuideState::Guiding);
+    for (int i = 0; i < g.historyCount(); ++i)
+    {
+        float ra, dec;
+        g.history(i, ra, dec);
+        EXPECT_LT(std::hypot(ra, dec), 1.0f) << i;
+    }
+    // The next point moves from there (by the difference, not from the origin again).
+    float t2x, t2y;
+    guideDitherOffset(2, t2x, t2y);
+    ASSERT_TRUE(g.ditherNext(2));
+    t = run(g, s, t, 1, 10000);
+    EXPECT_NEAR(s.x, t2x, 0.1f * cfg::kGuideDitherPx);
+    EXPECT_NEAR(s.y, t2y, 0.1f * cfg::kGuideDitherPx);
+    EXPECT_EQ(g.dithers(), 2);
+}
+
+TEST(GuideDither, DecTakeUpOnAReversalAndRaOnlyWithOneDecDirection)
+{
+    const GuideCal truth = calOf(0, 5, 5);  // RA along +x, DEC along +y
+    Guider g;
+    g.cal            = truth;
+    g.cal.backlashMs = 300;
+    Sim s{truth.raX, truth.raY, truth.decX, truth.decY};
+    uint32_t t = sessionGuided(g, s, 2);
+    // Point 1 is (0, -A/3): a South move. Point 2 (-A/2, +A/3): North, a reversal: the take-up comes on top.
+    ASSERT_TRUE(g.ditherNext(1));
+    const uint32_t e1 = t + 10000;
+    g.onFrame(GuideFrame{true, s.px(e1), s.py(e1), 10, 10, t, e1});
+    GuidePulse p;
+    uint32_t id;
+    ASSERT_TRUE(g.ask(p, id));
+    EXPECT_LT(p.decMs, 0);
+    s.pulse(p);
+    g.sent(id, e1 + 20);
+    t = e1 + 20 + 10000;
+    ASSERT_TRUE(g.ditherNext(2));
+    const uint32_t e2 = t + 10000;
+    g.onFrame(GuideFrame{true, s.px(e2), s.py(e2), 10, 10, t, e2});
+    ASSERT_TRUE(g.ask(p, id));
+    const float dy = 2 * cfg::kGuideDitherPx / 3;  // from -A/3 to +A/3
+    EXPECT_NEAR(p.decMs, dy / (5.0f / 1000) + 300, 3);
+    g.sent(id, e2 + 20);
+    // North only: the dither moves RA alone (a DEC move the guider could not hold).
+    Guider n;
+    n.cal         = truth;
+    n.set.decMode = DecMode::North;
+    Sim s2{truth.raX, truth.raY, truth.decX, truth.decY};
+    t = sessionGuided(n, s2, 2);
+    ASSERT_TRUE(n.ditherNext(2));
+    t = run(n, s2, t, 1, 10000);
+    EXPECT_NEAR(s2.x, -cfg::kGuideDitherPx / 2, 0.05f * cfg::kGuideDitherPx);
+    EXPECT_NEAR(s2.y, 0, 0.01f);
+    t = run(n, s2, t + 5000, 3, 10000);
+    EXPECT_NEAR(s2.y, 0, 0.01f);  // and asks for no South afterwards
+    EXPECT_EQ(n.state(), GuideState::Guiding);
+}
+
+TEST(GuideDither, OnlyWhileGuidingTheSessionAndDroppedWithAnUnusableFrame)
+{
+    const GuideCal truth = calOf(0, 5, 5);
+    Guider g;
+    g.cal = truth;
+    EXPECT_FALSE(g.ditherNext(1));  // idle
+    ASSERT_TRUE(g.start(GuideSource::Loop, 0));
+    EXPECT_FALSE(g.ditherNext(1));  // the loop source: no session frames
+    g.stop(nullptr);
+    Sim s{truth.raX, truth.raY, truth.decX, truth.decY};
+    uint32_t t = sessionGuided(g, s, 2);
+    // A frame with no match: the dither is dropped, nothing waits for it.
+    ASSERT_TRUE(g.ditherNext(1));
+    g.onFrame(GuideFrame{false, 0, 0, 0, 0, t, t + 10000});
+    t += 10000;
+    EXPECT_FALSE(g.dithering(t));
+    EXPECT_EQ(g.dithers(), 0);
+    GuidePulse p;
+    uint32_t id;
+    EXPECT_FALSE(g.ask(p, id));
+    // Asked, then the run stops (a STOP, a pause): nothing waits either.
+    t = run(g, s, t, 1, 10000);
+    ASSERT_TRUE(g.ditherNext(2));
+    g.stop(nullptr);
+    EXPECT_FALSE(g.dithering(t));
+    // A refused pulse ends the run: done.
+    t = sessionGuided(g, s, 1);
+    ASSERT_TRUE(g.ditherNext(3));
+    const uint32_t e = t + 10000;
+    g.onFrame(GuideFrame{true, s.px(e), s.py(e), 10, 10, t, e});
+    ASSERT_TRUE(g.ask(p, id));
+    g.refused(id, "notracking");
+    EXPECT_FALSE(g.dithering(e + 100));
+    // Calibrating: no.
+    Guider c;
+    ASSERT_TRUE(c.calibrate());
+    EXPECT_FALSE(c.ditherNext(1));
+}
+
+TEST(GuideDither, AShortMoveIsTheNewReferenceNotAJump)
+{
+    // DEC play of 2 s and no take-up yet (the run's first DEC pulse): the first dither's South move is eaten. In a sparse
+    // field (2 matches) the jump rule would refuse a star that sits off the planned point; the measured reference
+    // keeps guiding, and the guider never chases the planned point.
+    const GuideCal truth = calOf(0, 5, 5);
+    Sim s{truth.raX, truth.raY, truth.decX, truth.decY};
+    s.backlashMs = 2000;
+    Guider g;
+    g.cal            = truth;
+    g.cal.backlashMs = 2000;  // calibrated: later reversals get the take-up
+    g.set.minPx      = 0;
+    ASSERT_TRUE(g.start(GuideSource::Session, 0));
+    uint32_t t = run(g, s, 0, 2, 10000, true, 2);
+    ASSERT_TRUE(g.ditherNext(1));  // (0, -A/3): South, all of it inside the play
+    t = run(g, s, t, 1, 10000, true, 2) + 3000;
+    EXPECT_EQ(g.dithers(), 1);
+    EXPECT_NEAR(s.y, 0, 0.01f);  // nothing moved
+    for (int i = 0; i < 8; ++i)
+    {
+        const float y = s.y;
+        t = run(g, s, t, 1, 10000, true, 2);
+        EXPECT_EQ(g.state(), GuideState::Guiding) << i;
+        EXPECT_NEAR(s.y, y, 0.01f) << i;  // no pulse toward the planned point
+    }
+    // The next point moves from where the star is (the measured step, here none).
+    float t2x, t2y;
+    guideDitherOffset(2, t2x, t2y);
+    ASSERT_TRUE(g.ditherNext(2));
+    run(g, s, t, 1, 10000, true, 2);
+    EXPECT_NEAR(s.x, t2x, 0.05f * cfg::kGuideDitherPx);
+    EXPECT_NEAR(s.y, t2y, 0.05f * cfg::kGuideDitherPx);  // North now, the play taken up first
+}
+
+TEST(GuideDither, AFarSparseDetectionAfterADitherIsNotTheReference)
+{
+    // Sparse field (2 matches): after the dither a detection 60 px off (well inside kGuideMaxPx, far past the planned
+    // step) is a false match: not taken as the reference; the next frame near the step is.
+    const GuideCal truth = calOf(0, 5, 5);
+    Sim s{truth.raX, truth.raY, truth.decX, truth.decY};
+    Guider g;
+    g.cal       = truth;
+    g.set.minPx = 0;
+    ASSERT_TRUE(g.start(GuideSource::Session, 0));
+    uint32_t t = run(g, s, 0, 2, 10000, true, 2);
+    ASSERT_TRUE(g.ditherNext(2));  // (-A/2, +A/3): about 7 px
+    t = run(g, s, t, 1, 10000, true, 2) + 3000;
+    const float sx = s.x, sy = s.y;
+    g.onFrame(GuideFrame{true, sx + 60, sy, 2, 2, t, t + 10000});  // the false match
+    t += 10000;
+    EXPECT_EQ(g.state(), GuideState::Lost);
+    GuidePulse p;
+    uint32_t id;
+    EXPECT_FALSE(g.ask(p, id));  // nothing chased
+    g.onFrame(GuideFrame{true, sx, sy, 2, 2, t, t + 10000});  // the real star, at the step: the reference
+    t += 10000;
+    EXPECT_EQ(g.state(), GuideState::Guiding);
+    EXPECT_FALSE(g.ask(p, id));  // on the reference: nothing to correct
+    // From there it guides as usual: a drift of 1 px is corrected (no jump from the old reference's last offset).
+    g.onFrame(GuideFrame{true, sx + 1, sy, 2, 2, t, t + 10000});
+    EXPECT_EQ(g.state(), GuideState::Guiding);
+    ASSERT_TRUE(g.ask(p, id));
+    EXPECT_LT(p.raMs, 0);
+}
+
+TEST(GuideDither, DriftRateKeepsAcrossDithers)
+{
+    // A DEC drift guided out, the same with dithers after every 3rd frame and DEC play: the drift fit's rate is the same
+    // (each dither starts a new segment of the fit, so its step, short or not, adds nothing).
+    const GuideCal truth = calOf(0, 5, 5);
+    double rate[2] = {};
+    for (int dither = 0; dither < 2; ++dither)
+    {
+        Sim s{truth.raX, truth.raY, truth.decX, truth.decY};
+        s.driftY     = 0.05f;
+        s.backlashMs = dither ? 900 : 0;
+        Guider g;
+        g.cal            = truth;
+        g.cal.backlashMs = s.backlashMs;  // calibrated: the corrections' reversals are taken up, the run's first is not
+        g.polarFix       = true;
+        g.set.minPx      = 0;
+        ASSERT_TRUE(g.start(GuideSource::Session, 0));
+        uint32_t t = 0;
+        for (int k = 1; k <= 40; ++k)
+        {
+            if (dither && k % 3 == 0)
+                (void)g.ditherNext(k / 3);  // refused once the fit makes a nudge due
+            t = run(g, s, t, 1, 10000) + 3000;
+        }
+        ASSERT_NE(g.lastRate(), 0) << dither;
+        EXPECT_GE(g.dithers(), dither ? 6 : 0);
+        rate[dither] = g.lastRate();
+    }
+    EXPECT_NEAR(rate[1], rate[0], 0.1 * std::fabs(rate[0]));
+}
+
+TEST(GuideDither, StaysOutOfThePolarDriftFit)
+{
+    // A still star, dithers every frame: the drift fit sees no DEC rate (the moves cancel against the setpoint).
+    const GuideCal truth = calOf(0, 5, 5);
+    Guider g;
+    g.cal      = truth;
+    g.polarFix = true;
+    Sim s{truth.raX, truth.raY, truth.decX, truth.decY};
+    uint32_t t = sessionGuided(g, s, 1);
+    for (int k = 1; k <= 40; ++k)
+    {
+        ASSERT_TRUE(g.ditherNext(k)) << k;
+        t = run(g, s, t, 1, 10000) + 3000;
+    }
+    EXPECT_EQ(g.dithers(), 40);
+    EXPECT_FALSE(g.nudgeDue());
+    EXPECT_NEAR(g.lastRate(), 0, 0.01);
+}
+
 // ---------------------------------------------------------------- v0.21: one calibration per camera position
 TEST(GuidePos, RescaleAtUseAndTheTooFarRule)
 {
@@ -1120,6 +1538,81 @@ TEST(GuidePos, RescaleAtUseAndTheTooFarRule)
     EXPECT_NEAR(guideCalAt(u, 3.0).raX, p.cal.raX, 1e-9);
     // None: none.
     EXPECT_FALSE(guideCalAt(GuidePosCal{}, 1.5).valid);
+}
+
+TEST(GuidePos, RaRatesFollowCosDec)
+{
+    const auto cosd = [](double d) { return std::cos(d * 3.14159265358979 / 180); };
+    GuidePosCal p{calOf(30, 10, 8), 1.5f, 1765000000};
+    p.cal.backlashMs = 400;
+    // Made on the equator, used at DEC +45: an RA pulse moves the star cos 45 times as far; DEC, angle, backlash stay.
+    GuideCal c = guideCalAt(p, 1.5, 0, 45);
+    ASSERT_TRUE(c.valid);
+    EXPECT_NEAR(guideRateRa(c), 10 * cosd(45), 1e-4);
+    EXPECT_NEAR(guideRateDec(c), 8, 1e-4);
+    EXPECT_NEAR(guideAngle(c), 30, 1e-3);
+    EXPECT_FLOAT_EQ(c.backlashMs, 400);
+    EXPECT_NEAR(guideRateRa(guideCalAt(p, 1.5, 0, -45)), guideRateRa(c), 1e-5);  // the southern sky alike
+    // With the scale rescale too: both factors.
+    EXPECT_NEAR(guideRateRa(guideCalAt(p, 1.8, 0, 45)), 10 * 1.5 / 1.8 * cosd(45), 1e-4);
+    // Made at +50, used at +20: faster (cos 20 / cos 50).
+    EXPECT_NEAR(guideRateRa(guideCalAt(p, 1.5, 50, 20)), 10 * cosd(20) / cosd(50), 1e-3);
+    // Past cfg::kGuideDecCompMaxDeg (60) both sides count as 60: near the pole the RA rate never drops toward 0 (the
+    // pulses would grow without bound); made at 70 and used at 85 is as stored.
+    EXPECT_NEAR(guideRateRa(guideCalAt(p, 1.5, 0, 85)), 10 * 0.5, 1e-4);
+    EXPECT_NEAR(guideRateRa(guideCalAt(p, 1.5, 0, 90)), 10 * 0.5, 1e-4);
+    EXPECT_NEAR(guideRateRa(guideCalAt(p, 1.5, 70, 85)), 10, 1e-4);
+    EXPECT_NEAR(guideRateRa(guideCalAt(p, 1.5, 70, 0)), 10 * 2, 1e-3);
+    EXPECT_NEAR(guideRateRa(guideCalAt(p, 1.5, -75, 60)), 10, 1e-4);
+    // A DEC not known either side (a calibration from v0.21, no :GD# reply): today's numbers, never an assumed 0.
+    EXPECT_NEAR(guideRateRa(guideCalAt(p, 1.5, kGuideAngleNone, 45)), 10, 1e-4);
+    EXPECT_NEAR(guideRateRa(guideCalAt(p, 1.5)), 10, 1e-4);
+    EXPECT_NEAR(guideRateRa(guideCalAt(p, 1.5, 0, kGuideAngleNone)), 10, 1e-4);
+    // The too-far scale rule still wins.
+    EXPECT_FALSE(guideCalAt(p, 1.5 * 1.3, 0, 45).valid);
+}
+
+TEST(GuidePos, MetaBelongsToItsCalibrationAndAGde2StoreHasNone)
+{
+    GuideStore st{};
+    st.pos[kGuidePosEyepiece] = GuidePosCal{calOf(10, 5, 5), 1.4f, 1765000000};
+    st.pos[kGuidePosFinder]   = GuidePosCal{calOf(80, 0.6f, 0.55f), 7.8f, 1765001000};
+    // A GDE2 store alone (v0.21, or no meta written yet): every DEC and baseline unknown, keyed to today's calibrations.
+    for (const GuideMeta &m : {guideMetaLoad(nullptr, 0, st), guideMetaLoad("xx", 2, st)})
+        for (int i = 0; i < 2; ++i)
+        {
+            EXPECT_FALSE(guideAngleKnown(m.pos[i].dec)) << i;
+            EXPECT_FALSE(guideAngleKnown(m.pos[i].rot)) << i;
+            EXPECT_EQ(m.pos[i].utc, st.pos[i].utc);
+            EXPECT_FLOAT_EQ(m.pos[i].raX, st.pos[i].cal.raX);
+        }
+    EXPECT_NEAR(guideCalAt(st.pos[0], 1.4, guideMetaLoad(nullptr, 0, st).pos[0].dec, 50).raX, st.pos[0].cal.raX, 1e-9);
+    // Written with its calibrations: read back.
+    GuideMeta w{};
+    w.pos[0]     = guideMetaOf(st.pos[0], 12.5);
+    w.pos[0].rot = -3;
+    w.pos[1]     = guideMetaOf(st.pos[1], kGuideAngleNone);
+    GuideMeta r  = guideMetaLoad(&w, sizeof(w), st);
+    EXPECT_FLOAT_EQ(r.pos[0].dec, 12.5f);
+    EXPECT_FLOAT_EQ(r.pos[0].rot, -3);
+    EXPECT_FALSE(guideAngleKnown(r.pos[1].dec));
+    // The eyepiece recalibrated since (a v0.21 Link after a downgrade writes "guide" only): its entry is stale, unknown.
+    GuideStore again = st;
+    again.pos[0]     = GuidePosCal{calOf(14, 5, 5), 1.4f, 1765009000};
+    r                = guideMetaLoad(&w, sizeof(w), again);
+    EXPECT_FALSE(guideAngleKnown(r.pos[0].dec));
+    EXPECT_FALSE(guideAngleKnown(r.pos[0].rot));
+    EXPECT_EQ(r.pos[0].utc, 1765009000u);
+    again.pos[0].utc = st.pos[0].utc;  // same date, another rate: stale too
+    EXPECT_FALSE(guideAngleKnown(guideMetaLoad(&w, sizeof(w), again).pos[0].dec));
+    // Another magic or size: unknown.
+    w.magic = 0x12345678;
+    EXPECT_FALSE(guideAngleKnown(guideMetaLoad(&w, sizeof(w), st).pos[0].dec));
+    EXPECT_FALSE(guideAngleKnown(guideMetaLoad(&w, sizeof(w) - 1, st).pos[0].dec));
+    // No calibration at a position: nothing known there.
+    st.pos[1] = GuidePosCal{};
+    w.magic   = kGuideMetaMagic;
+    EXPECT_FALSE(guideAngleKnown(guideMetaLoad(&w, sizeof(w), st).pos[1].dec));
 }
 
 TEST(GuidePos, StoreMigratesTheSingleCalibrationToTheEyepiece)
@@ -1619,14 +2112,18 @@ TEST(GuidePos, StatusJsonWithTheAutomaticState)
     info.reason           = "settling";
     info.finder           = true;
     info.cal[kGuidePosEyepiece] = GuidePosCal{calOf(12, 3, 3), 1.452f, 1796592600};
+    info.meta[kGuidePosEyepiece].dec = 41.3f;
     info.cal[kGuidePosFinder]   = GuidePosCal{};
     info.prefs.settleS    = 7;
+    info.rotated[kGuidePosEyepiece] = true;
+    info.rotated[kGuidePosFinder]   = true;  // no calibration there: never
     char body[2048];
     ASSERT_TRUE(guideStatusJson(g, body, sizeof(body), &info)) << body;
     const std::string j = body;
     EXPECT_NE(j.find("\"auto\":{\"state\":\"paused\",\"reason\":\"settling\"},\"position\":\"finder\","
-                     "\"cals\":{\"eyepiece\":{\"present\":true,\"date\":\"2026-12-06T21:30:00Z\",\"scale\":1.452},"
-                     "\"finder\":{\"present\":false,\"date\":\"\",\"scale\":0.000}}"),
+                     "\"cals\":{\"eyepiece\":{\"present\":true,\"date\":\"2026-12-06T21:30:00Z\",\"scale\":1.452,"
+                     "\"dec\":41.3,\"rotated\":true},\"finder\":{\"present\":false,\"date\":\"\",\"scale\":0.000,\"dec\":null,"
+                     "\"rotated\":false}}"),
               std::string::npos)
         << j;
     EXPECT_NE(j.find("\"polarFix\":false,\"exp\":2.0,\"gain\":8,\"auto\":true,\"settle\":7,\"centreGoto\":true}"),
@@ -1661,6 +2158,9 @@ TEST(GuidePos, StatusJsonFitsAFullHistoryWithTheAutomaticState)
     info.reason = "tracking-off";
     for (auto &c : info.cal)
         c = GuidePosCal{calOf(-179.9f, 99.99f, 99.99f), 999.999f, 4000000000u};
+    for (auto &m : info.meta)
+        m.dec = -89.99f;
+    info.rotated[0] = info.rotated[1] = true;
     info.prefs.loopExp = 9.9f;
     info.prefs.settleS = 120;
     char body[2048];  // hw/Guide's GET buffer; the push frame (cfg::kWsPushBytes) holds it with its header

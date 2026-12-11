@@ -20,7 +20,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tools/make_pages_ngc.py`: the calculator's reduced OpenNGC table (CC BY-SA 4.0), built by `pages.yml` for the Pages
   site only, never committed or released.
 
+- **Dithering between session frames** (a session option, off by default; Camera page: "Dither between frames", five
+  languages): after every 3rd frame the guider's setpoint moves to the next point of a Halton pattern within +-12 sensor
+  px (+-6 file px), carried by that frame's own correction pulse, so the sensor's hot pixels land on different sky; the
+  frame exposed during the move is dropped and the next waits for the pulse plus a 2 s settle, then becomes the
+  guider's reference as measured (a move cut short by DEC backlash is no error). Needs guiding; never for
+  dark runs or the master prep. `"dither":true` in `POST /api/cam/session`; session.txt `dither=on` and a summary line.
+- **Recalibrate hint**: after every plate solve the Link compares the camera's angle with the position's guide
+  calibration; turned by more than 10 deg (or upside down) since the first solve after the calibration, the Guiding card
+  and Settings > Camera say "the camera turned since: calibrate again" (`"rotated"` in `GET /api/guide` cals). Solves
+  more than 60 deg from the equator say nothing (the RA axis there carries the polar error). A hint only.
+- On-device self-test: `GET /api/guide` and its refusals (`start`, out-of-range settings, another origin) and a STOP.
 ### Changed
+- Guiding: the RA rates follow cos(DEC): each calibration keeps the mount's DEC it was made at (its own NVS key
+  `gdCalX` beside the unchanged `GDE2` record, so a downgrade keeps the calibrations; one from v0.21 has no DEC: no
+  rescale for it) and guiding scales the RA rates to the DEC now
+  (each held at 60 deg, as PHD2), read from the Link's `:GD#`, which it now sends after each `:XU#` while guiding runs
+  or calibrates too (before: only while a page showed the mount); `"dec"` in `GET /api/guide` cals.
+- Guiding: the finder's guide loop and its calibrations use the sensor's 1280x960 centre window at full resolution
+  with two 1.2 MB buffers (a frame every exposure, was every other one; a quarter of the star search); a window that
+  does not start falls back to the whole frame. The eyepiece (narrow field), the Frame loop and plate solves keep the
+  whole frame.
+- Guide calibration: the first South pulse is 9.999 s (was 5 s), so a DEC backlash up to ~10 s is measured; the drift
+  taken off it follows the frames' times. **Use as DEC backlash** says "over" only at that ceiling (a real 5 s
+  reading is no longer flagged).
 - `reach_estimate.py` needs no numpy any more and uses the Link's 26 s frame limit (was 50 s).
 
 ## [v0.22.0-beta.3] - 2026-12-11

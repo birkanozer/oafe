@@ -66,7 +66,7 @@ bool ownWifiKnown = false;      // the first :XNG# answer came: until then (5 s 
 // The bridge's own command in flight: an :XNG# reply is the Own WiFi setting, an :XNF reply the LCD's focus orders, an
 // :XU# reply the mount state; a Clock reply to the SNTP clock push
 // (core/ClockSync), a Solve reply to the plate solver (hw/Solve), a Fw reply to the controller update (hw/RobinUpdate),
-// an Ra/Dec reply (:GR#/:GD#, sent only while a page subscribes to the mnt push) to the mount view, a Site reply (:Gg#)
+// an Ra/Dec reply (:GR#/:GD#, sent only while a page subscribes to the mnt push or guiding runs) to the mount view, a Site reply (:Gg#)
 // to the night rule's longitude (core/ClockSync SiteRead).
 enum class Poll : uint8_t { Other, G, F, U, Clock, Solve, Fw, Ra, Dec, Site };
 Poll lastPoll   = Poll::Other;
@@ -248,9 +248,11 @@ void Sink::reply(ClientId c, const char *p, size_t n)
         else if (lastPoll == Poll::U)
         {
             unanswered = Poll::Other;
-            const bool mnt = ws::subscribed(push::Mnt);
-            poller.uiAnswered(mnt, millis());  // RA/DEC follow while a page shows the mnt push
-            if (!mnt)
+            // RA/DEC follow while a page shows the mnt push, or while guiding runs or calibrates (its RA rates follow
+            // cos(DEC), hw/Guide reads the DEC from the mount view)
+            const bool pos = ws::subscribed(push::Mnt) || guide::running() || guide::calibrating();
+            poller.uiAnswered(pos, millis());
+            if (!pos)
                 mount.ra[0] = mount.dec[0] = '\0';  // not read meanwhile: a page subscribing later gets none, not old ones
             onXu(p, n, millis());
         }

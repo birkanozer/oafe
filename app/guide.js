@@ -43,7 +43,7 @@ function calText() {
   if (!c.present) return t("gdCalNone", name);
   const d = c.date ? new Date(c.date) : null;
   const when = d && !isNaN(d) ? d.toLocaleString(getLang(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "-";
-  return t("gdCalOn", name, when, c.scale.toFixed(2));
+  return t("gdCalOn", name, when, c.scale.toFixed(2)) + (c.rotated ? " · " + t("gdRotated") : ""); // a plate solve saw the camera turned
 }
 
 // Time marks under the graph from the Link's measured sample spacing ("period", s; the samples sit in the 60 slots,

@@ -13,7 +13,9 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
   header; tile ranges for the assembly), `Stars` (the star chart's cone from `stars.bin` through a read port: mag 11, the 300 brightest, IDs from `stars.ids`, IAU proper names from `StarNames.inc` by position, `/api/stars` query and body), `Fits`, `Exif` (the stack JPEG's APP1 from the FITS header fields), `BayerWalk` (`hw/BayerFix`'s name filter and per-file counts), `ImageSig` (release signature: SHA-512 + Ed25519 verify), `UpdateApi` (`/api/update`
   commands, tags, GitHub URLs, status body, the Atom-feed tag scan, `OnlineTimer` for jobs on each new connection), `Session` (session bodies and modes, Auto metering and its lock, run names, dark advice, the session text head, OV5640 timing), `Darks` (the Frame presets pair list that Create dark frames and the session picker share, missing-master lookup, time estimate, `/api/cam/darks` bodies), `MemBudget` (the imaging runs' buffer sizes, the stack's strip rows `memStackRows` and its peak over every frame count, the loose `lowmem` check before a run, the heap line, `BufSet`: one owner per run's buffers, handed on with `take`/`adopt`), `Stack` (alignment, darks, demosaic, stretch; `StackLook`, the stack's colour JPEG as `tools/stack_jpeg_proto.py`: hot-pixel fix, background model, full-size luminance with smoothed colour, stretch from the full image; `test/test_core/stack_look_fixture.py` writes its fixture from the prototype), `Calib` (the binned frames' calibration: valid and free pixels, high-pass, k fit, repairs, the sigma-clip combiner, the camera task's per-frame `calibFrame`, the stack's strip steps `calibApply`/`calibShiftRow` and the stack rule run one part behind the combine `calibRuleNext`/`calibRuleAdd`, design `plans/archive/camera/design.md` §5), `Jpeg` (strip-wise baseline JPEG encoder), `Guide` (guide calibration, corrections, the guider state machine,
   the automatic guiding supervisor `GuideAuto`, which commands pause or stop it, one calibration per camera position and
-  its NVS record `GDE2`, `/api/guide` bodies), `FocusStepper` (half-step ramp, focus backlash take-up), `RobinFw` (the controller update: `:XNV#`, asset names, offer and refusals, settings backup and diff,
+  its NVS record `GDE2` and, in its own key `gdCalX` (`GuideMeta`), each calibration's DEC (RA rates follow cos(DEC))
+  and the recalibrate hint's baseline from a solve,
+  the dither pattern and setpoint moves, `/api/guide` bodies), `FocusStepper` (half-step ramp, focus backlash take-up), `RobinFw` (the controller update: `:XNV#`, asset names, offer and refusals, settings backup and diff,
   `/api/robin/update` body, the settings restore plan and backup list; the loader protocol itself is the shared
   `firmware/common/oafe_loader`, also built here), `Console` (the USB console's line reader, parser, help, log ring),
   `FocusApi` (local `:F...` and `:XCM3` answers, the focus mm settings, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
@@ -228,8 +230,10 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 - **Photos in the session RAW mode.** Every photo the Link keeps (session frames and stacks, single shots included: a
   single shot is a session of one frame; dark runs and masters) uses the session RAW mode by default in the code, never a
   setting: hardware 2x2 binned ISP RAW set B, 1280x948, 8-bit (ruling 2026-12-09; `hw/Session` `kB2`, `setupBin2`,
-  FITS `OAFEMODE` `b2ispB`). A full-resolution mode, when added, is its own mode key. The guide loop, Frame loop and
-  plate solve keep the full 2560x1920 SNR RAW frame (`kFull`, `setupRaw`; they keep no photo). The frame size and
+  FITS `OAFEMODE` `b2ispB`). A full-resolution mode, when added, is its own mode key. The Frame loop and
+  plate solve keep the full 2560x1920 SNR RAW frame (`kFull`, `setupRaw`; they keep no photo), the guide loop at the
+  finder its 1280x960 centre window at full resolution (`kGuideWin`, v0.22: two 1.2 MB buffers, cadence = exposure; a window that
+  does not start falls back to `kFull` for that loop). The frame size and
   quality in `/api/cam` are the live view's only. A limit that keeps a photo below the sensor's 2592x1944 / 10 bits is
   reported, never silent (`docs/architecture.md` "Photo rule").
 - **Imaging sessions own the camera and the card while they run.** `hw/Session` runs the exposures inside the camera
@@ -238,8 +242,8 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   (`session::busy()`); a new stop path for imaging goes through `POST /api/cam/session {"stop":true}`. A mount STOP
   does not end a session (only Cancel, an error or the guider's polar-nudge halt, `session::stop(..., "nudge")`). A binned
   run takes two 1.2 MB RAW frame buffers (plus a 1.2 MB copy it saves from, so a slow card save never holds a driver
-  buffer); the guide loop, Frame loop and solve exposure take the full 4.9 MB RAW frame buffer, which needs one free
-  PSRAM block: keep long-lived PSRAM allocations small. A re-stack takes binned runs only (`oldrun` for an older one,
+  buffer); the Frame loop and solve exposure take the full 4.9 MB RAW frame buffer, which needs one free
+  PSRAM block (the guide loop two 1.2 MB ones, its 4.9 MB fallback the one): keep long-lived PSRAM allocations small. A re-stack takes binned runs only (`oldrun` for an older one,
   nothing written to it). The Frame loop (`hw/Frame`) is the guide loop's job with `frame`, so it owns the
   camera the same way: a session (a single shot too), solve, autofocus, dark run or calibration refuses its start, a Live request
   ends it, a STOP does not; its PSRAM (two previews, ~430 KB over the guide loop) is freed when it ends.
@@ -281,7 +285,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 - **The Link's own commands** go as client 0 only while the arbiter is idle, one at a time, STOP first; `main.cpp`'s
   `Poll` kind routes each reply back (a new Link command needs one). They are: the `:XN` polls (`:XNF` fast only while
   the focus moves or just after an LCD order), the one `:XU#` poll, `:GR#`/`:GD#` after each answered `:XU#` while a page
-  subscribes to `mnt` (`XnPoller::nextPos`),
+  subscribes to `mnt` or guiding runs or calibrates (`XnPoller::nextPos`; the guider's cos(DEC) rescale reads the DEC),
   guide pulses (`:Mg`), the plate solver's `:GR`/`:GD`/`:Sr`/`:Sd`/`:CM`/`:XHS`/`:XCA0`/`:GX`/
   `:XGT`/`:MXr`/`:MAL`/`:MAZ` (also the guider's polar nudge, run by the solve task, with `:XGL#`/`:Gt#`) and the
   automatic alignment's `:hF#`/`:XCA1#`/`:MXd` (v0.20), Centre on target's `:Gr#`/`:Gd#`/`:Sr`/`:Sd`/`:MS#` and the
@@ -321,6 +325,11 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   that the user starts must do the same.
   One calibration per camera position (eyepiece, finder: the active optics preset's), rescaled at use within a position
   (`guideCalAt`, the solve offer's 30 % rule); the optics refuse a scale or position change during a calibration.
+- **Dithering moves the setpoint, never sends its own pulse.** A session's dither (`Guider::ditherNext`) rides on the
+  next frame's correction pulse, so the Tracking-only, STOP, pause and DEC take-up rules hold for it; the first settled
+  frame after it becomes the reference as measured, and the drift fit starts a new segment there (`DriftFit::cut`), so
+  neither the jump rule nor the drift fit sees the move, short or not. `hw/Session` drops the frames that began before
+  the move settled. A new dither source must go the same way.
 - **Guide-pulse backlash is the Link's.** `core/Guide guideDecTakeUp` adds the calibrated DEC backlash to a DEC pulse
   that reverses the last one; the Drive never lengthens a pulse (its own backlash model only books the guide steps). A
   second compensation on either side would double it.

@@ -20,9 +20,10 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
     SessionStart s{};
     double exp = 0;
     long count = 0, gain = 1;
-    bool stop = false, stk = true, dark = false, preset = false, autoExp = false;
+    bool stop = false, stk = true, dark = false, preset = false, autoExp = false, dither = false;
     bool hasExp = false, hasCount = false, hasGain = false, hasTarget = false, hasTime = false, hasStop = false,
-         hasStack = false, hasDark = false, hasPreset = false, hasAuto = false, hasTz = false, hasName = false;
+         hasStack = false, hasDark = false, hasPreset = false, hasAuto = false, hasTz = false, hasName = false,
+         hasDither = false;
     long tz = 0;
     if (!jsonFlatDecimal(body, n, "exp", exp, hasExp) || !jsonFlatInt(body, n, "count", count, hasCount) ||
         !jsonFlatInt(body, n, "gain", gain, hasGain) ||
@@ -31,12 +32,13 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
         !jsonFlatBool(body, n, "stop", stop, hasStop) || !jsonFlatBool(body, n, "stack", stk, hasStack) ||
         !jsonFlatBool(body, n, "dark", dark, hasDark) || !jsonFlatBool(body, n, "preset", preset, hasPreset) ||
         !jsonFlatBool(body, n, "auto", autoExp, hasAuto) || !jsonFlatInt(body, n, "tz", tz, hasTz) ||
-        !jsonFlatString(body, n, "name", s.name, sizeof(s.name), hasName))
+        !jsonFlatString(body, n, "name", s.name, sizeof(s.name), hasName) ||
+        !jsonFlatBool(body, n, "dither", dither, hasDither))
         return SessionPost::BadRequest;
     if (hasStop)
     {
         if (!stop || hasExp || hasCount || hasGain || hasTarget || hasTime || hasDark || hasPreset || hasAuto || hasTz ||
-            hasName)
+            hasName || hasDither)
             return SessionPost::BadRequest;
         stack = !hasStack || stk;
         return SessionPost::Stop;
@@ -58,7 +60,7 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
         return SessionPost::BadRequest;
     if (hasTz && (tz < -kSessionTzMax || tz > kSessionTzMax))
         return SessionPost::BadRequest;
-    if (hasName && !s.name[0])
+    if ((hasName && !s.name[0]) || (dither && dark))
         return SessionPost::BadRequest;
     for (const char *p = s.name; *p; ++p)  // text for session.txt: printable ASCII, no quote or backslash
         if (*p < 0x20 || *p > 0x7E || *p == '"' || *p == '\\')
@@ -68,7 +70,8 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
     s.exp   = exp;  // Auto: 0 until sessionAutoLock
     s.count = static_cast<int>(count);
     s.gain  = gain < 1 ? 1 : static_cast<int>(gain);
-    s.dark  = dark;
+    s.dark   = dark;
+    s.dither = dither;
     if (dark && !s.target[0])
         std::snprintf(s.target, sizeof(s.target), "DARK");
     start   = s;
@@ -248,6 +251,7 @@ bool sessionLogHead(const SessionLog &l, char *out, size_t cap)
     line("gain", num);
     std::snprintf(num, sizeof(num), "%d", s.count);
     line("count", num);
+    line("dither", s.dither ? "on" : nullptr);  // off: no line (older texts never had one)
     line("start_utc", l.start);
     const uint32_t start = nights::phoneUtc(s.time);  // the night's noon (none for NODATE)
     const uint32_t utc   = start && s.nightUtc ? s.nightUtc : start;

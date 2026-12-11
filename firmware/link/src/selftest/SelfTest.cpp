@@ -413,6 +413,23 @@ void testRoutes()
     ok = post("/api/cam/darks", "{\"start\":true,\"exp\":100,\"gain\":1}", r);  // refused, nothing runs
     rec("post.bad.darks", ok && r.status == 400 && std::strstr(body(r), "\"invalid\""), "status %d %.40s", r.status,
         body(r));
+    // Guiding (v0.22 in the self-test): the status with the automatic state and both positions' calibrations; refusals
+    // and a STOP only (no settings POST: it would write NVS; no calibration: it needs a Drive and a sky).
+    ok = get("/api/guide", r);
+    rec("http.guide", ok && r.status == 200 && isJson(r) && jHas(body(r), "state") && jHas(body(r), "auto") &&
+                          jHas(body(r), "cals") && jHas(body(r), "rotated") && jHas(body(r), "drift") &&
+                          jHas(body(r), "set"),
+        "status %d %.90s", r.status, body(r));
+    ok = post("/api/guide", "{\"start\":true}", r);  // guiding is automatic: no Start
+    rec("post.guide.start", ok && r.status == 409 && std::strstr(body(r), "\"auto\""), "status %d %.40s", r.status,
+        body(r));
+    ok = post("/api/guide", "{\"settle\":1}", r);  // out of range: nothing stored
+    rec("post.bad.guide", ok && r.status == 400 && std::strstr(body(r), "\"invalid\""), "status %d %.40s", r.status,
+        body(r));
+    ok = request("POST", "/api/guide", r, "{\"stop\":true}", "http://evil.example");
+    rec("post.origin.guide", ok && r.status == 403, "status %d %.40s", r.status, body(r));
+    ok = post("/api/guide", "{\"stop\":true}", r);  // a STOP for automatic guiding (no Drive: it waits anyway)
+    rec("post.guide.stop", ok && r.status == 200, "status %d %.40s", r.status, body(r));
     ok = get("/api/optics", r);
     rec("http.optics", ok && r.status == 200 && isJson(r) && jHas(body(r), "scale") && jHas(body(r), "eyes") &&
                            jHas(body(r), "presets") && jHas(body(r), "warn"),

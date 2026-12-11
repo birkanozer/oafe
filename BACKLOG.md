@@ -157,7 +157,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   luminance with smoothed colour, and the stretch measured on the full image (black -2.8 sigma, background ~12 %, white
   at 99.99 %). The FITS stays unchanged. Left after the prototype: a few hot-pixel clusters still get through (green
   dots), and the background sits darker than it needs to. Also: a sigma-clipped mean (frames 11-12 of that session were
-  brighter), dithering between frames, and the FITS rows (GIMP shows a TOP-DOWN FITS upside down; Siril and ASTAP read
+  brighter), and the FITS rows (GIMP shows a TOP-DOWN FITS upside down; Siril and ASTAP read
   `ROWORDER`).
   - Dark method chosen (2026-12-08, `dark_sub_proto.py` on all 22 sessions with the 16 masters): **scaled +
     cosmetic** (master scaled by k fitted on the hot pixels' excess, median k 0.84 because the masters ran warmer, then
@@ -296,7 +296,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     little else.
   - Calibrate before building: a plate-solved sky session gives the real zero point (Tycho magnitudes against the
     measured star fluxes) and the real e-/ADU per gain; the filter and presets then use measured numbers. Frame counts in
-    the hundreds also need: dithering between frames (hot pixels then reject in a sigma-clipped stack), the stack JPEG
+    the hundreds also need: dithering (the v0.22 session option; hot pixels then reject in a sigma-clipped stack), the stack JPEG
     fixes above, and the SD space per session (9.8 MB per RAW frame: 500 frames = 4.9 GB).
 - **GitHub Pages: imaging explainer and a setup calculator (user 2026-12-07).** A page on the Pages site (next to the
   location hop in `pages/`, linked from the wiki and the Link's Optics settings) that explains, in plain words with
@@ -427,10 +427,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   alignment by plate solving against the south pole.
 - **Pointing model.** A real two/three-star model (cone, polar error) instead of OAT's single sync offset; the second
   star only checks and re-syncs today. Plate solving makes it cheaper (many solved points).
-- **Guiding follow-ups.** Measure backlash past 5 s (a longer first South in the calibration, or a dedicated probe); RA
-  rate changes with cos(dec) between calibration and target (calibrate near the target until the Link rescales from the
-  mount's DEC); a centre crop or smaller window for faster guide frames; dithering between session frames; a
-  "recalibrate" hint when the camera is rotated (from plate solving); `/api/guide` in the on-device self-test.
+- **Guiding follow-ups left (m11, v0.22).** The sky check of cos(DEC), dithering, the guide window and the recalibrate
+  hint (bench-test.md, Guiding follow-ups). Dither cadence (every 3rd
+  frame) and size (+-12 sensor px) are first guesses: tune them on sky stacks.
 - Runtime config left out of the Motors rows: microstepping (compile-time throughout the step maths), AZ/ALT steps/deg
   (past the 4-digit `:XCS`), driver slots.
 - Telescope: National Geographic (Bresser) 76/700 EQ Newtonian, f/9.2, 1.25" focuser; eyepieces 25, 12.5, 8 mm; 3x

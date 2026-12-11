@@ -23,9 +23,11 @@
 #include "hw/RobinUpdate.hpp"
 #include "net/Http.hpp"
 #include "net/Log.hpp"
+#include "net/NetView.hpp"
 #include "net/Sntp.hpp"
 #include "net/Update.hpp"
 #include "core/Nights.hpp"
+#include "core/Solve.hpp"
 
 namespace bridge::guide
 {
@@ -36,6 +38,7 @@ constexpr UBaseType_t kPrio = 1;  // below the camera task (2) and httpd (5)
 constexpr BaseType_t kCore  = 0;  // the loop runs on core 1
 constexpr size_t kMaxBody   = 192;
 constexpr const char *kKey  = "guide";     // core/Guide GuideStore ("GDE2"; a "GDE1" record is migrated at boot)
+constexpr const char *kMetaKey = "gdCalX";  // core/Guide GuideMeta (v0.22): each calibration's DEC and hint baseline
 constexpr const char *kFixKey = "gdPfix";  // Guider::polarFix, its own key
 
 SemaphoreHandle_t mtx = nullptr;
@@ -43,6 +46,7 @@ TaskHandle_t task     = nullptr;
 // Under mtx.
 Guider g;                 // g.set is the live copy of store.set; g.cal the active position's calibration (rescaled)
 GuideStore store{};       // the settings, the prefs, one calibration per camera position (NVS)
+GuideMeta meta{};         // per position: the DEC its calibration was made at, the hint's baseline (NVS, own key)
 GuideAuto sup;            // automatic guiding (core/Guide)
 bool ran          = false;  // the guider's run was started by sup (a calibration is the user's)
 bool runFinder    = false;  // what that run started with: a change of position or scale restarts it
@@ -54,6 +58,8 @@ bool calFinder    = false;  // the calibration running: the position it goes to 
 uint32_t calUtc   = 0;
 bool loopOn       = false;  // a loop job runs (or is queued) for the guider
 bool settingsNew  = false;
+double runDec     = kGuideAngleNone;  // the mount's DEC as last read, kept while a run goes (a phone locked: none read)
+bool rotated[2]   = {};     // the last solve at each position says the camera turned (RAM: the next solve says again)
 bool boxFull      = false;  // the latest frame, for the task (latest wins)
 GuideFrame box{};
 GuidePulse asked{};
@@ -161,6 +167,7 @@ struct World
     bool frame;  // the camera's job is the Frame loop (hw/Frame): the guider guides from its frames when it guides
     bool keep;   // Keep centred is on with it
     double scale;
+    double dec;  // the mount's DEC (deg) from the Link's last :GD#, kGuideAngleNone when none is fresh
 };
 World look()
 {
@@ -172,6 +179,13 @@ World look()
     w.live    = cam::liveHeld();
     w.frame   = session::frameLoop() || frame::running();  // asked counts: its own loop is not started again meanwhile
     w.keep    = frame::keep();
+    // :GD# goes out after each :XU# while a page shows the mount or guiding runs or calibrates (main.cpp); as hw/Session's
+    // rule, fresh within 10 s
+    const netview::Mount m = netview::readMount();
+    w.dec = kGuideAngleNone;
+    double d;
+    if (m.xuMs && millis() - m.xuMs < 10000 && m.dec[0] && lxParseDec(m.dec, std::strcspn(m.dec, "#"), d))
+        w.dec = d;
     // Another run holds the camera or the mount, or an update installs: automatic guiding pauses for it (the finder's
     // loop ends, so the camera is free) and comes back after it and the settle. The guider's own polar nudge runs as a
     // solve job: not another run. A session job at the finder that is not this loop (a session, its stack, dark
@@ -209,7 +223,11 @@ void tick(const World &w, bool sessionBusy, uint32_t now)
     }
     curFinder               = w.finder;
     const GuidePosCal &here = store.pos[w.finder ? kGuidePosFinder : kGuidePosEyepiece];
-    const GuideCal eff      = guideCalAt(here, w.scale);
+    if (guideAngleKnown(w.dec))
+        runDec = w.dec;
+    else if (!g.running())
+        runDec = kGuideAngleNone;  // DEC changes between runs (a GoTo): only a fresh reading counts for the next
+    const GuideCal eff      = guideCalAt(here, w.scale, meta.pos[w.finder ? kGuidePosFinder : kGuidePosEyepiece].dec, runDec);
     // Keep centred: the eyepiece guides from the Frame loop's frames, whether "Guide automatically" is on or not (its own
     // switch). The finder guides from them too while the Frame loop replaces its own loop.
     const bool keepHere = w.keep && !w.finder;
@@ -231,8 +249,10 @@ void tick(const World &w, bool sessionBusy, uint32_t now)
         g.stop(nullptr);  // paused, waiting, or the optics changed under it (it starts again with the new calibration)
         ran = false;
     }
-    if (!g.running())
-        g.cal = eff;  // what GET shows and the next run guides with
+    // What GET shows and the next run guides with; an automatic run takes the DEC rescale as the DEC comes (never a
+    // restart for it: the pulses move DEC a little; a GoTo pauses the run anyway). A calibration keeps its own.
+    if (!g.running() || (ran && g.state() != GuideState::Calibrating))
+        g.cal = eff;
     if (want && !g.running())
     {
         bool go = true;
@@ -276,6 +296,7 @@ void run(void *)
         bool save = false;
         bool fix  = false;
         static GuideStore s;  // this task only
+        static GuideMeta sm;
         const World w        = look();
         const bool sesBusy   = session::busy();
         {
@@ -288,8 +309,10 @@ void run(void *)
             }
             if (g.takeNewCal())  // into the position it was made at, with the scale it was made at
             {
-                store.pos[calFinder ? kGuidePosFinder : kGuidePosEyepiece] =
-                    GuidePosCal{g.cal, static_cast<float>(w.scale), calUtc};
+                const int p = calFinder ? kGuidePosFinder : kGuidePosEyepiece;
+                store.pos[p] = GuidePosCal{g.cal, static_cast<float>(w.scale), calUtc};
+                meta.pos[p]  = guideMetaOf(store.pos[p], runDec);
+                rotated[p]   = false;  // its baseline: the next solve
                 save = true;
             }
             tick(w, sesBusy, millis());
@@ -299,12 +322,14 @@ void run(void *)
             {
                 store.set = g.set;
                 s         = store;
+                sm        = meta;
                 fix       = g.polarFix;
             }
         }
         if (save && ok)
         {
             prefs.putBytes(kKey, &s, sizeof(s));
+            prefs.putBytes(kMetaKey, &sm, sizeof(sm));
             prefs.putBool(kFixKey, fix);
         }
     }
@@ -326,6 +351,9 @@ bool begin()
         if (len <= sizeof(blob) && prefs.getBytes(kKey, blob, len) == len &&
             guideStoreLoad(blob, len, optics::scale(), store) == GuideLoad::Migrated)
             settingsNew = true;
+        static GuideMeta m;  // setup() only
+        const size_t mlen = prefs.getBytesLength(kMetaKey);
+        meta = guideMetaLoad(&m, mlen == sizeof(m) && prefs.getBytes(kMetaKey, &m, mlen) == mlen ? mlen : 0, store);
         g.set      = store.set;
         g.polarFix = prefs.getBool(kFixKey, false);  // opt-in: off unless the user turned it on
         prefs.end();
@@ -418,6 +446,31 @@ bool rms(float &ra, float &dec, float &total, int &n)
         return false;
     g.rms(ra, dec, total);
     return true;
+}
+
+bool ditherNext(int n)
+{
+    if (!mtx)
+        return false;
+    Lock l;
+    return g.ditherNext(n);
+}
+
+bool dithering(uint32_t &endMs)
+{
+    if (!mtx)
+        return false;
+    Lock l;
+    endMs = g.ditherEndMs();
+    return g.dithering(millis());
+}
+
+int dithers()
+{
+    if (!mtx)
+        return 0;
+    Lock l;
+    return g.dithers();
 }
 
 void sessionEnded()
@@ -616,6 +669,36 @@ void nudgeDone(const char *error, bool moved, PolarError applied, double haDeg)
     blog::printf("guide: %s", text);  // after the lock: the USB log may stall
 }
 
+void solved(RaDec centre, double rotDeg, double scale, int parity)
+{
+    if (!mtx)
+        return;
+    const int pos = optics::finder() ? kGuidePosFinder : kGuidePosEyepiece;  // the camera that took the solved frame
+    bool save     = false, turned = false;
+    double d = 0, base = 0;
+    {
+        Lock l;
+        const GuidePosCal &pc = store.pos[pos];
+        GuidePosMeta &pm      = meta.pos[pos];
+        if (!pc.cal.valid)
+            return;
+        const bool had = guideAngleKnown(pm.rot);
+        d              = guideRotation(pc.cal, centre, rotDeg, scale, parity);
+        if (!guideAngleKnown(d))
+            return;  // near the pole: says nothing, the last hint stands
+        turned = rotated[pos] = guideRotated(d, pm.rot);
+        base           = pm.rot;
+        save           = !had && guideAngleKnown(pm.rot);
+        settingsNew    = settingsNew || save;
+    }
+    if (save)
+        xTaskNotifyGive(task);  // the guide task stores the baseline
+    // After the lock (the USB log may stall); the sky check reads the sign convention from it (bench-test.md).
+    blog::printf("guide: solve at the %s: camera at %.1f deg to its calibration (baseline %s%.1f)%s\n",
+                 pos == kGuidePosFinder ? "finder" : "eyepiece", d, guideAngleKnown(base) ? "" : "none, ",
+                 guideAngleKnown(base) ? base : 0.0, turned ? ": turned, calibrate again" : "");
+}
+
 const char *statusBody(char *out, size_t cap, bool wait)
 {
     if (!mtx)
@@ -636,6 +719,10 @@ const char *statusBody(char *out, size_t cap, bool wait)
         info.cal[0] = store.pos[0];
         info.cal[1] = store.pos[1];
         info.prefs  = store.prefs;
+        info.rotated[0] = rotated[0];
+        info.rotated[1] = rotated[1];
+        info.meta[0]    = meta.pos[0];
+        info.meta[1]    = meta.pos[1];
     }
     copy.arcsecPerPx = static_cast<float>(optics::scale());
     return guideStatusJson(copy, out, cap, &info) ? "200 OK" : nullptr;

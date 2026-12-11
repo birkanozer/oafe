@@ -73,8 +73,18 @@ struct Geo
     int binH;
     int bin;      // sensor pixels per stored pixel, each way
     bool binned;  // the binned setup (setupBin2, two buffers) instead of SNR RAW (setupRaw, one buffer)
+    int x0 = 32;  // SNR RAW: the sensor window's start (even: BGGR kept); it is fbW x h
+    int y0 = 16;
 };
 constexpr Geo kFull{2560, 2556, 1920, 639, 480, 1, false};
+// The guide loop's centre window (v0.22): 1280x960 sensor pixels at full resolution in SNR RAW (the middle of kFull,
+// so the same Bayer phase and pixel scale), two 1.2 MB buffers through the driver's size override, so the frame
+// cadence is the exposure (one 4.9 MB buffer takes every other frame) and the star search a quarter of kFull's. The
+// last 4 columns are left out as kFull's 3. At the finder only (its wide field; the finder's loop and calibration): not
+// at the eyepiece, the Frame loop (its preview and Centre solve want the whole field) or the solve. A window whose init or first frames fail falls back to kFull for that loop.
+constexpr Geo kGuideWin{1280, 1276, 960, 319, 240, 1, false, 32 + (2560 - 1280) / 2, 16 + (1920 - 960) / 2};
+static_assert(kGuideWin.binW == kGuideWin.w / kStackBin && kGuideWin.binH == kGuideWin.h / kStackBin, "window stars");
+static_assert(kGuideWin.x0 % 2 == 0 && kGuideWin.y0 % 2 == 0, "BGGR");
 constexpr Geo kB2{1280, 1280, 948, 640, 474, 2, true};
 // The stack and the card I/O only ever see binned runs (a re-stack refuses any other run: "oldrun"), so they use the
 // binned geometry's numbers directly.
@@ -646,8 +656,16 @@ esp_err_t initRaw(const Geo &g)
     c.fb_count     = 1;                    // 4.9 MB: one fits the PSRAM, two do not
     c.fb_location  = CAMERA_FB_IN_PSRAM;
     c.grab_mode    = CAMERA_GRAB_WHEN_EMPTY;
-    if (!g.binned)
+    if (!g.binned && g.fbW == kFull.fbW)
         return esp_camera_init(&c);
+    if (!g.binned)  // a window (kGuideWin): the QSXGA init's timing, its frame sized fbW x h, two buffers
+    {
+        c.fb_count = 2;
+        esp_camera_oafe_frame_size(static_cast<uint16_t>(g.fbW), static_cast<uint16_t>(g.h), false);
+        const esp_err_t e = esp_camera_init(&c);
+        esp_camera_oafe_frame_size(0, 0, false);
+        return e;
+    }
     // Binned: the HD init (its 10 MHz SYSCLK, the binning-capable mode), its frame sized to exactly 1280x948 by the
     // driver's override (taken at this init only; a short frame is dropped, bench 2026-12-09: 50/50 complete), two
     // buffers: the sensor fills one while the other is saved.
@@ -667,17 +685,18 @@ void deinitRaw()
     mem::reserveCameraBack();
 }
 
-// SNR RAW, the 2560x1920 window, manual exposure and gain, no flip or mirror (they would move the Bayer phase), the
+// SNR RAW, the window of `g` (kFull: 2560x1920 at (32,16)), manual exposure and gain, no flip or mirror (they would move the Bayer phase), the
 // black level calibration off, then the timing. Fills `regs` with what was written (session.txt).
-void setupRaw(const SessionTiming &t, int gainReg, char *regs, size_t cap)
+void setupRaw(const SessionTiming &t, int gainReg, char *regs, size_t cap, const Geo &g = kFull)
 {
     const int expQ = t.lines * 16;  // 1/16 lines
+    const int x1 = g.x0 + g.fbW - 1, y1 = g.y0 + g.h - 1;
     const int seq[][2] = {
         {0x3503, 0x03},  // manual exposure and gain
         {0x4300, 0x00},  // formatter: RAW, BGGR order as read
         {0x501F, 0x04},  // SNR RAW
-        {0x3800, 0x00}, {0x3801, 0x20}, {0x3802, 0x00}, {0x3803, 0x10},  // window start (32,16)
-        {0x3804, 0x0A}, {0x3805, 0x1F}, {0x3806, 0x07}, {0x3807, 0x8F},  // window end (2591,1935)
+        {0x3800, g.x0 >> 8}, {0x3801, g.x0 & 0xFF}, {0x3802, g.y0 >> 8}, {0x3803, g.y0 & 0xFF},  // window start: kFull (32,16)
+        {0x3804, x1 >> 8}, {0x3805, x1 & 0xFF}, {0x3806, y1 >> 8}, {0x3807, y1 & 0xFF},  // window end: kFull (2591,1935)
         {0x380C, t.hts >> 8}, {0x380D, t.hts & 0xFF},
         {0x380E, t.vts >> 8}, {0x380F, t.vts & 0xFF},
         {0x3500, (expQ >> 16) & 0x0F}, {0x3501, (expQ >> 8) & 0xFF}, {0x3502, expQ & 0xF0},
@@ -2048,22 +2067,6 @@ void guideLoop(const Job &job, void (*idle)())
     const char *error = nullptr;
     mem::log(fm ? "frame loop start" : "guide loop start");
     esp_camera_deinit();  // the live view setup; the camera task re-inits it after this returns
-    if (initRaw(kFull) != ESP_OK)
-    {
-        mem::log("guide loop RAW init failed");
-        error = "lowmem";
-    }
-    char regs[400] = "";
-    if (!error)
-        setupRaw(t, sessionGainReg(curGain), regs, sizeof(regs));
-    BufSet bufs(mem::port());
-    auto *bin = error ? nullptr : bufs.get<uint16_t>(static_cast<size_t>(kFull.binW) * kFull.binH, MemKind::Psram);
-    if (!error && !bin)
-        error = "lowmem";
-    if (!error && fm && !frame::open())
-        error = "lowmem";
-    blog::printf("%s loop: %.4f s exposures (frame %.3f s), gain x%d%s%s\n", fm ? "frame" : "guide", t.exposure, t.frame,
-                  curGain, error ? ": " : "", error ? error : "");
     uint32_t lastReturn = millis();
     const auto dropTwo = [&]() {  // the frames that may predate the setup
         for (int i = 0; !error && i < 2; ++i)
@@ -2078,12 +2081,55 @@ void guideLoop(const Job &job, void (*idle)())
             lastReturn = millis();
         }
     };
-    dropTwo();
+    // At the finder the guide loop tries its centre window first; a window that does not start (init, or no frame of
+    // that size) gives way to the whole frame for this loop. At the eyepiece (a calibration) the field is narrow: the
+    // whole frame keeps its stars.
+    const Geo *geo = fm || !optics::finder() ? &kFull : &kGuideWin;
+    char regs[400] = "";
+    BufSet bufs(mem::port());
+    uint16_t *bin = nullptr;
+    // The star image and (Frame loop) the previews, right after the frame buffers: the Frame loop opens before the two
+    // dropped frames (hw/Frame counts a start still opening after its wait as "busy"); a guide window's fallback
+    // allocates after the 4.9 MB block, so that block never meets them.
+    const auto take = [&]() {
+        bin = bufs.get<uint16_t>(static_cast<size_t>(geo->binW) * geo->binH, MemKind::Psram);
+        if (!bin)
+            error = "lowmem";
+        else if (fm && !frame::open())
+            error = "lowmem";
+    };
+    for (;;)
+    {
+        if (initRaw(*geo) != ESP_OK)
+        {
+            mem::log("guide loop RAW init failed");
+            error = "lowmem";
+        }
+        if (!error)
+        {
+            setupRaw(t, sessionGainReg(curGain), regs, sizeof(regs), *geo);
+            if (fm)
+                take();
+            dropTwo();
+        }
+        if (!error || geo == &kFull || stopRequested())
+            break;
+        blog::printf("guide loop: the %dx%d window failed (%s), the whole frame instead\n", geo->fbW, geo->h, error);
+        deinitRaw();
+        error = nullptr;
+        geo   = &kFull;
+    }
+    if (!error && !fm)
+        take();
+    const Geo &win = *geo;
+    blog::printf("%s loop: %.4f s exposures (frame %.3f s), gain x%d, window %dx%d%s%s\n", fm ? "frame" : "guide",
+                  t.exposure, t.frame, curGain, win.fbW, win.h, error ? ": " : "", error ? error : "");
     static Star ref[kMaxStars];
     static Star stars[kMaxStars];
     int nRef       = 0;
     uint32_t epoch = 0;
     bool haveRef   = false;
+    uint32_t notBefore = lastReturn - frameMs;  // after a polar nudge: frames whose exposure began earlier saw the move
     while (!error && !stopRequested() && (fm ? frame::keepGoing() : guide::loopContinue()))
     {
         if (fm)
@@ -2097,7 +2143,7 @@ void guideLoop(const Job &job, void (*idle)())
                 curGain = g;
                 t       = sessionTiming(curExp);
                 frameMs = static_cast<uint32_t>(t.frame * 1000);
-                setupRaw(t, sessionGainReg(curGain), regs, sizeof(regs));
+                setupRaw(t, sessionGainReg(curGain), regs, sizeof(regs), win);
                 blog::printf("frame loop: %.4f s exposures, gain x%d\n", t.exposure, curGain);
                 dropTwo();
                 haveRef = false;
@@ -2109,6 +2155,7 @@ void guideLoop(const Job &job, void (*idle)())
             if (camera_fb_t *old = nextFrame(millis() + 3 * frameMs + 10000, idle, true))  // exposed during the move
                 esp_camera_fb_return(old);
             lastReturn = millis();
+            notBefore  = lastReturn - frameMs;  // two buffers: a second one may hold a frame of the move too
             continue;
         }
         camera_fb_t *fb = nextFrame(millis() + 3 * frameMs + 10000, idle, true);
@@ -2118,9 +2165,20 @@ void guideLoop(const Job &job, void (*idle)())
                 error = "frame";
             break;
         }
-        const uint32_t endMs   = millis();
-        const uint32_t startMs = lastReturn - frameMs;  // may be early: the freshness rules stay safe
-        const int ns           = binnedStars(fb->buf, kFull, bin, stars);
+        const uint32_t endMs = millis();
+        // When its exposure began: the earlier of the last return less a frame (one buffer: the frame came after it) and
+        // its timestamp less a frame (two buffers: it may have begun before the return); early keeps the rules safe.
+        const uint32_t byStamp = static_cast<uint32_t>(
+            (static_cast<int64_t>(fb->timestamp.tv_sec) * 1000000 + fb->timestamp.tv_usec) / 1000 - frameMs);
+        const uint32_t byReturn = lastReturn - frameMs;
+        const uint32_t startMs  = static_cast<int32_t>(byStamp - byReturn) < 0 ? byStamp : byReturn;
+        if (static_cast<int32_t>(byStamp - notBefore) < 0)
+        {
+            esp_camera_fb_return(fb);
+            lastReturn = millis();
+            continue;
+        }
+        const int ns            = binnedStars(fb->buf, win, bin, stars);
         if (fm)
         {
             portENTER_CRITICAL(&lock);  // the plate solver's stars (Centre on target), with when the frame began
@@ -2557,7 +2615,7 @@ void capture(const Job &taken, void (*idle)())
         // What is known at the start as key=value lines first (core/Session sessionLogHead), the run's log after.
         char startIso[24] = "", ra[push::kMntPos + 1] = "", dec[push::kMntPos + 1] = "";
         nights::isoOf(startUtc, startIso, sizeof(startIso));
-        const netview::Mount m = netview::readMount();  // the Link's last :GR#/:GD# (only while a page shows the mount)
+        const netview::Mount m = netview::readMount();  // the Link's last :GR#/:GD# (while a page shows the mount or guiding runs)
         if (m.xuMs && millis() - m.xuMs < 10000 && m.ra[0] && m.dec[0])
         {
             std::snprintf(ra, sizeof(ra), "%.*s", static_cast<int>(std::strcspn(m.ra, "#")), m.ra);
@@ -2693,7 +2751,10 @@ void capture(const Job &taken, void (*idle)())
     static Star ref[kMaxStars];
     static Star stars[2 * kMaxStars];  // calibFrame's search: the master check may drop some, kMaxStars kept
     int nRef = 0;
-    int64_t notBeforeUs = 0;  // after a polar nudge: a frame whose exposure began earlier saw the move
+    int64_t notBeforeUs = 0;  // after a polar nudge or a dither: a frame whose exposure began earlier saw the move
+    // Dithering (q.dither, light runs): asked with every cfg::kGuideDitherEvery-th frame, waited for before the next.
+    bool ditherWait = false;
+    int ditherAsked = 0, ditherMoved = 0, ditherBase = 0;
     int64_t prevUs      = 0;  // the last kept frame's exposure start, and how late it reached this task (lost slots)
     int32_t prevLate = 0, prevWait = 0;
     uint32_t prevGot = 0;  // millis() when this task took it
@@ -2709,6 +2770,27 @@ void capture(const Job &taken, void (*idle)())
                 appendText(logPath, nudgeLine);
             if (stopRequested())
                 break;  // the motors may still move: frame k would show it
+        }
+        if (ditherWait)  // the dither asked with the last frame: its pulse and settle, then frames that began after
+        {
+            ditherWait        = false;
+            const uint32_t w0 = millis();
+            uint32_t endMs    = 0;
+            while (guide::dithering(endMs) && !stopRequested() && millis() - w0 < cfg::kGuideDitherWaitMs)
+            {
+                if (idle)
+                    idle();
+                vTaskDelay(pdMS_TO_TICKS(20));
+            }
+            if (guide::dithers() != ditherBase)  // it moved (else the frame went unused or guiding stopped: nothing to drop)
+            {
+                ++ditherMoved;
+                // Frames that began before the move settled are dropped (a timed-out wait: before now).
+                const int64_t nowUs = esp_timer_get_time();
+                notBeforeUs = std::min<int64_t>(nowUs, nowUs - static_cast<int64_t>(static_cast<int32_t>(millis() - endMs)) * 1000);
+            }
+            if (stopRequested())
+                break;
         }
         const uint32_t askMs = millis();
         camera_fb_t *fb = held ? held : nextFrame(millis() + 3 * frameMs + 10000, idle, true);
@@ -2732,11 +2814,12 @@ void capture(const Job &taken, void (*idle)())
         // A slot no frame came from (the driver drops a short frame or one with no free buffer, silently): said with
         // when this frame and the one before reached this task after their readout began, and how long it waited.
         const int32_t late = static_cast<int32_t>(millis() - endMs), wait = static_cast<int32_t>(millis() - askMs);
-        if (const int lost = k > 1 ? sessionLostSlots(prevUs, startUs(fb), frameMs, askMs - prevGot) : 0)
+        const int lost = k > 1 ? sessionLostSlots(prevUs, startUs(fb), frameMs, askMs - prevGot) : 0;
+        if (lost > nudged)  // the frames dropped on purpose (a nudge or a dither) are no news
         {
-            char lostLine[200];
+            char lostLine[240];
             std::snprintf(lostLine, sizeof(lostLine),
-                          "frame %d: %d exposure slot(s) lost before it (%d dropped after a polar nudge); frame %d came "
+                          "frame %d: %d exposure slot(s) lost before it (%d dropped after a polar nudge or a dither); frame %d came "
                           "%ld ms after its readout began (waited %ld ms), frame %d %ld ms (waited %ld ms)\n",
                           k, lost, nudged, k - 1, static_cast<long>(prevLate), static_cast<long>(prevWait), k,
                           static_cast<long>(late), static_cast<long>(wait));
@@ -2799,6 +2882,12 @@ void capture(const Job &taken, void (*idle)())
             const bool found = stackOffset(ref, nRef, stars, ns, 1.5f, fx, fy, m);
             alignFrom(found, fx, fy, m, nRef, ns, fi);
             gf = GuideFrame{found, fx * kStackBin, fy * kStackBin, m, ns, startMs, endMs};  // sensor px, as GDE2
+        }
+        if (q.dither && !q.dark && k < q.count && k % cfg::kGuideDitherEvery == 0)
+        {
+            ++ditherAsked;
+            ditherBase = guide::dithers();
+            ditherWait = guide::ditherNext(k / cfg::kGuideDitherEvery);  // carried by this frame's correction
         }
         guide::onFrame(gf, GuideSource::Session);  // before the save: a correction runs while the card writes
         const uint32_t s0 = millis();
@@ -2875,6 +2964,16 @@ void capture(const Job &taken, void (*idle)())
     if (held)
         esp_camera_fb_return(held);  // a stop right after the settle
     deinitRaw();
+    if (q.dither && !q.dark && headerWritten)
+    {
+        char line[200];
+        std::snprintf(line, sizeof(line),
+                      "dither: %d of %d moved the guide setpoint (after every %d frames, within +-%.0f sensor px; the "
+                      "frame exposed during each move dropped; none without guiding)\n",
+                      ditherMoved, ditherAsked, cfg::kGuideDitherEvery, static_cast<double>(cfg::kGuideDitherPx));
+        blog::printf("session %s: %s", job.id, line);
+        appendText(logPath, line);
+    }
     // The guiding RMS for the session text, before session-source guiding ends (only a run going now: its history is
     // this session's corrections, cleared at its start).
     SessionTail tail{0, q.tzMin, 0, 0, 0, 0, satMax, satFrames};

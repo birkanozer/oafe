@@ -713,8 +713,36 @@ Both good update paths must pass before the rig goes out.
   - [ ] Note the real px/s and scale, then tune aggressiveness, min move and max pulse.
   - [ ] DEC backlash from the calibration (reported in ms): **Use as DEC backlash** sets `decbl` in steps. Guide with
         decMode both directions: the DEC graph settles without the long dead time after each reversal. The calibration
-        measures at most 5000 ms (about 38", 20 DEC steps): a reading at that ceiling means more; then the guide pulses
-        get at most maxMs per reversal and North/South-only decMode is the better cure.
+        measures at most 9999 ms (its longer first South, v0.22; about 75", 40 DEC steps): a reading at that ceiling
+        means more; then the guide pulses get at most maxMs per reversal and North/South-only decMode is the better cure.
+- Guiding follow-ups (m11, v0.22), under the sky:
+  - [ ] **RA rate with cos(DEC)**: calibrate the eyepiece near DEC 0, then GoTo a field near DEC +50 with the Camera page
+        open (it shows the mount, so the Link reads `:GD#`): `GET /api/guide` `cals.eyepiece.dec` near 0 and `rateRa`
+        about 0.64 x the calibration's; a guided session there holds RA without oscillation (RMS as near the equator).
+        With the phone locked from the start: the same (the Link polls `:GR#`/`:GD#` while guiding runs or calibrates).
+  - [ ] **Calibration end**: the longer first South leaves the star about one 5 s step south of where it began (the
+        steps no longer cancel); guiding then starts from there (a new reference), with no pull back.
+  - [ ] **Dithering**: a session of 10 x 10 s with **Dither between frames** on: session.txt has `dither=on` and
+        `dither: 3 of 3 moved...`; the frames' dx/dy step by a few px after frames 3, 6 and 9, one slot after each is
+        reported dropped; guiding stays `Guiding` (no `lost`, also on a sparse field); the master dark is still applied
+        (no `drift ... rows` warning); the stack shows fewer hot pixels than the same session without dither. Off: no
+        `dither` lines. A dark run never dithers.
+  - [ ] **Guide window** (finder only): finder guiding logs `guide loop: ... window 1280x960` (no `window failed`); a frame per
+        exposure (2 s: the graph's period about 2 s, was about 4 s); a calibration completes in it; `log` heap lines show
+        two 1.2 MB buffers. If `the 1280x960 window failed` shows, note the error: the loop ran on the whole frame.
+  - [ ] **Window against the whole frame** (finder): before the update note the finder calibration made on the whole
+        frame (`GET /api/guide`: `rateRa`, `rateDec`, `angle`); after it calibrate at the finder again (window): rates
+        within ~3 %, angle within ~2 deg, the scale the same (same pixels, no binning). Star positions: a 5″ nudge moves
+        the guide loop's `last.dx/dy` by the same px as the Guide view (whole frame) shows, in the same direction; the
+        window's star count (`last.stars`) is about a quarter of the Guide view's on a uniform field.
+  - [ ] **Recalibrate hint**: calibrate, then Centre on target: the log's `guide: solve` line shows the turn within 10
+        deg of 0 or 180 (the RA sign; it becomes the baseline) and no hint. Turn the camera about 30 deg in its holder
+        and solve (within 60 deg of the equator): "the camera turned since: calibrate again" on the Guiding card and in Settings > Camera; calibrate
+        again: gone after the next solve.
+  - [ ] **Backlash past 5 s**: a calibration's first South is 10 s; with the Drive's DEC slack large (or `decbl` 0 on a
+        worn gear) the backlash can read over 5000 ms, up to 9999; **Use as DEC backlash** says "over" only at 9999.
+  - [ ] **Self-test** (`-DOAFE_SELFTEST`): `ST PASS http.guide`, `post.guide.start`, `post.bad.guide`,
+        `post.origin.guide`, `post.guide.stop`.
 - Set home from solve (`:XHS`, with `:XHC` as its dry run, since v0.19; since v0.20 only the automatic alignment's true-home stage sends it,
   there is no button), under the sky:
   - [ ] Set home at the marks, tracking on, run the automatic alignment: at the true-home stage (DEC 20 deg off the pole,
