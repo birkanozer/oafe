@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.4] - 2026-12-11
+
 ### Added
 - **One controlling phone** (m12, `plans/m12-prime-phone/design.md`).
   - The first phone to open the page controls the mount; the Link keeps it in NVS. Other phones watch: they get
