@@ -275,7 +275,7 @@ long fitsBayerFix(char *hdr, size_t n)
     for (size_t i = 0; i + kFitsCard <= n; i += kFitsCard)  // fitsCard found it: the first BAYERPAT card before END
         if (std::strncmp(hdr + i, "BAYERPAT=", 9) == 0)
         {
-            char *q = static_cast<char *>(std::memchr(hdr + i + 10, '\'', kFitsCard - 10));
+            char *q = static_cast<char *>(std::memchr(hdr + i + 10, '\'', kFitsCard - 10 - 5));  // quote + 4 chars inside the card
             if (q == nullptr || std::strncmp(q + 1, "BGGR", 4) != 0)
                 return -1;
             std::memcpy(q + 1, "GRBG", 4);

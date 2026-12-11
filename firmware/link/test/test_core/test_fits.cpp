@@ -3,6 +3,7 @@
 #include <cstring>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "core/Fits.hpp"
 #include "core/Session.hpp"
@@ -363,4 +364,32 @@ TEST(FitsTest, BayerFixBinnedOnly)
     EXPECT_EQ(fix(header(rggb)).first, -1);
     // Not FITS: untouched.
     EXPECT_EQ(fix(std::string(kFitsBlock, 'x')).first, -1);
+}
+
+// The header comes from the user's card: a BAYERPAT card whose only quote is its last byte must not make the fix read or
+// write past the card (or past the block for the last card).
+TEST(FitsTest, BayerFixQuoteAtCardEnd)
+{
+    using bridge::fitsBayerFix;
+    auto pad = [](std::string c) {
+        c.resize(kFitsCard, ' ');
+        return c;
+    };
+    std::string badCard = pad("BAYERPAT= BGGR");  // unquoted value: fitsCard reads BGGR
+    badCard[kFitsCard - 1] = '\'';
+    const std::string head  = pad("NAXIS1  =                 1280") + pad("NAXIS2  =                  948");
+    // Last card of the block: the 4 bytes after the quote are past the buffer.
+    std::string last = head;
+    last.resize(kFitsBlock - kFitsCard, ' ');
+    last += badCard;
+    ASSERT_EQ(last.size(), kFitsBlock);
+    std::vector<char> buf(last.begin(), last.end());
+    EXPECT_EQ(fitsBayerFix(buf.data(), buf.size()), -1);
+    EXPECT_EQ(std::string(buf.begin(), buf.end()), last);
+    // A card in the middle whose next card starts with BGGR: the next card is not rewritten.
+    std::string mid = head + badCard + pad("BGGRXXXX= 1");
+    mid.resize(kFitsBlock, ' ');
+    std::string m = mid;
+    EXPECT_EQ(fitsBayerFix(&m[0], m.size()), -1);
+    EXPECT_EQ(m, mid);
 }
