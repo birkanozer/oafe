@@ -19,10 +19,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   after ~80 s but at 300-870 ms, and HTTP still timed out minutes later (die ~60-70 C). Measure properly: ping, API
   time and download speed with the stream on and off, the stream's frame rate and size, then find what blocks lwIP or
   httpd (stream task priority, socket send buffer, the :81 server holding a socket). Check the release build too. (patch)
-- [ ] **Images page.** Self-test coverage of `/api/files`. (trivial)
-- [ ] night-tools final review leftovers (2026-12-08, none blocks a beta): (1) the page fallback in `net/Http.cpp`
-  getStatic sends on the httpd task while a download holds the file worker; `kAssetSendTimeoutS` 4 bounds each stall,
-  not the transfer, so a phone on weak WiFi reloading the page can delay another phone's STOP; (2) a repeated base name
+- [ ] **Self-test of `/api/files` (written in fix/link-net-batch) not run yet:** run it on the bench on a card marked
+  `SCRATCH.TXT` (its card tests format the card). (trivial)
+- [ ] night-tools final review leftovers (2026-12-08, none blocks a beta): (2) a repeated base name
   (two phones with skewed clocks, a clock stepping back) reuses the folder and overwrites frames (`dirsJob`
   `hw/Session.cpp:221-232` takes an existing folder as success): add the `-2` clash suffix; (3) `hw/Frame.cpp` close()
   waits up to 15 s on an old "httpd's 1 s timeout" assumption (now 10 s per stall): a slow preview download delays a
@@ -58,16 +57,11 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] link-perf WiFi path (bench 2026-12-07): mostly the home WiFi (13 ms ping on the Link's own access point against
   100-350 ms at home); Link-side suspects (`cam_task` at the WiFi task's priority, flash/PSRAM bus contention) not ruled
   out. Router test: see the Phone STOP bar item. (patch)
-- [ ] Windows laptops (Intel WiFi) may not list `OAFE-Link` for minutes (probably Windows' scan cache; it joined with a
-  saved profile once listed): add a wiki note for PC users. (trivial)
 - [ ] link-perf review leftovers (small windows, not seen on the bench):
   - `hw/Frame.cpp` `close()` still waits 750 x 20 ms for the send, sized for the old 1 s stall timeout; `txRun` now
     allows 10 s. A send still running at the next `open()` gets its buffer pointers overwritten (~400 KB PSRAM leak).
-  - The page limiter frees a slot at the headers, and `sesImg`'s `src` and `images.js`' raw fetches bypass it: a stack
-    JPEG body plus an `img=1` body plus 3 limited requests can still fill the 5 sockets and purge the WebSocket.
   - The live view setup and a re-stack set no owner bit when the reserve is not held, so the loop's `reserveRetry` can
-    take the block they are about to allocate; a re-stack's 202 counts a reserve an HTTPS session may borrow first.
-  - Page asset sends count in `files::busy()`: a delete answers 503 busy while a page loads. (patch)
+    take the block they are about to allocate; a re-stack's 202 counts a reserve an HTTPS session may borrow first. (patch)
 - [ ] The mount check deletes a run's `.part` that is the only copy after a failed rename (a re-stack recovers it); restore a whole part like `restoreMasters` does (camera round t08 review) (patch)
 - [ ] `rejected_pct=` counts the invalid window (~9 % of the frame), so it reads high; count only valid pixels (camera round t08) (patch)
 - [ ] A check that starts while the live view restarts can still land the live view's DMA buffer in the freed reserve hole (camera round t11 review) (patch)
@@ -76,9 +70,18 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] `kWbClip` never matches a bias-subtracted preview, so its clip rule does nothing there; re-derive it on bias-subtracted levels (final review) (patch)
 - [ ] A 20-frame session lost one exposure slot (bench t10, cause unproven: the driver's early handover missing once is the lead); the loop now logs "frame N: M exposure slot(s) lost before it", read the next night's log (patch)
 - [ ] The silent chip reset right after a stack started (bench t10; the stack task now has 12 KB, the cause is unproven: a brownout or glitch fits better than overflow); the boot log now names the reset reason: after any unexplained reboot read it, a reason other than 11 (ESP_RST_USB, the flasher's own reset) is the lead (patch)
-
-- [ ] Python packages in the installer, `ci.yml` and `release.yml` are pinned by version but not by hash: a
-  requirements file with hashes, installed with `--require-hashes` in all three (security review 2026-12-10, L4) (patch)
+- [ ] link-net follow-ups (fix/link-net-batch review, 2026-12-11): (1) a `manifest.json` or icon answered 503 (page
+  tasks busy) is never retried by the page (index.html reloads itself, the language file has its retry); (2) a card
+  pulled and re-inserted between two `dirReadJob` calls lets `f_readdir` run on an `FF_DIR` of the old volume (`cardUp()`
+  is true again): a mount-generation counter in `hw/Sd` that `DirCtx` records at open and the jobs compare. (patch)
+- [ ] The catalog build waits "memory" forever on the bench: `startBuild` needs internal free + `mem::reserved()` >=
+  `cfg::kTlsMinInternal` (24 KB), the bench idles at 14-26 KB (the live view uses the reserve in place). (patch)
+- [ ] BAYERPAT walk limits (m01, accepted): one NVS slot (two cards swapped back and forth walk again once per swap); a
+  file that stays unreadable or read-only keeps its card unmarked (a bounded walk at every mount); a card written by a
+  pre-v0.22 Link after its walk is not walked again. (trivial)
+- [ ] Bench re-checks owed by m01: calibration and frame times with a download running (the camera task drops to
+  priority 1 during `calibFrame`), the lost exposure slot (t04, needs a dark cap) and a 2-pair Create dark frames run
+  (confirms the `lowmem` item above ended). (patch)
 
 ## Later
 
@@ -171,10 +174,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   page gets a "Dark runs" group whose delete keeps the masters. No migration (2026-12-07 rule: a card with old
   `NIGHTS/*/DARKRUNS` is a stranger to the layout check, Format or Use anyway). Check against the camera round first:
   binned darks and new exposures change the dark files anyway.
-- **Activity banner with confirmed cancel (night-tools task 7, deferred 2026-12-08).** Spec: `plans/archive/night-tools/plan.md`
-  task 7 and design goal 5: one `jobs` list in the push and `GET /api/jobs` (session, re-stack, dark run, Link/Drive
-  update, catalog), cancel endpoints that refuse `409 notnow` once unsafe (flash writes), a shared confirm modal and a
-  banner docked above STOP in `app/ui.js`, Images downloads under 50 MB streamed to a Blob with progress and cancel.
+- **Activity banner leftover (the banner shipped in m05).** Images downloads under 50 MB streamed to a Blob with
+  progress and cancel (m05 t05, skipped: it changes every download on iOS/Android and needs a phone and the bench Link).
 - **Camera page leftovers (the redesign shipped in round v0.21).**
   - **Live video plus Keep centred**: needs a frame source beside the MJPEG stream (Keep centred guides from Frame loop
     frames only).
@@ -380,18 +381,13 @@ file. Slices and their order: `docs/architecture.md` §8.
     the 50 s preset); no target writes `NT` instead of leaving the part out. Names stay UTC.
   - Nights switch at local noon (from the site's longitude, or the phone's UTC offset), not noon UTC: east of ~UTC+6 a
     night splits in the evening today (Japan 21:00, East Australia 22:00). Names and FITS keep UTC.
-  - Activity banner: one permanent strip above STOP listing what runs (imaging session n/N and stacking, dark run,
-    download %, Link/Drive update step, catalog build), each with its own stop where stopping is safe (a flash write
-    and the Drive's loader install are not).
   - Settings subpages: long explanations move into "?" help tooltips.
   - Network selector on the LCD (saved networks, join one, Own WiFi) and on the USB console (list, scan, add, remove,
-    join, Own WiFi; today only `wifi join <saved>`). Drive <-> Link parity: the LCD reads and sets it over `:XN`.
+    join, Own WiFi; the console has `wifi join`, `wifi add` and `wifi forget` since 2026-12-11). Drive <-> Link parity: the LCD reads and sets it over `:XN`.
   - Faster downloads over WiFi: 89 KB/s on the Link's own access point (24 KB/s on home WiFi) while the radio can do
     far more; profile the file worker (SD read size, send chunks, lwIP send buffer, camera off during a download).
   - Downloads: the posted SD read (`sd::post`) runs only when no `sd::job` waits, so back-to-back jobs (stack task,
     catalog build) can stall a download; a `lastWasJob` flag in `hw/Sd` `run()` if the bench ever shows it.
-  - Pre-existing: `hw/Sd` `run()` skips jobs while `card == nullptr`, so a card pulled mid-download leaks the `FILE*`
-    (`fileCloseJob` never runs).
   - USB drive mode (asked 2026-12-07): the native USB port shows the SD card to a PC as a thumb drive (TinyUSB MSC,
     with a CDC console beside it). The Link unmounts the card while the PC has it (no session, stack or download
     then) and remounts it at eject. USB full speed: ~1 MB/s at best. Plan (user 2026-12-07): the native port moves
@@ -401,7 +397,8 @@ file. Slices and their order: `docs/architecture.md` §8.
     ROM loader (Arduino's TinyUSB CDC), else the BOOT button; a crash before USB starts needs the button; JTAG is lost.
   - Card dump (`OAFE_CARDDUMP`): over 4.5 GB it hung 6 times (no reply until an esptool hard reset), dropped bytes
     (the 1 s TX timeout) and got WiFi log lines inside the file data; the CRC caught every one and the bench script
-    resets and retries. Keep the log off the port during a get, and find the stall (USB Serial/JTAG write or the SD job).
+    resets and retries. The log is off the port during a get, the card is read in one-block jobs and a port silent for
+    20 s ends the get with `ERR` (fix/link-net-batch); the stall itself is not found: re-check on the next big dump.
 - **Round v0.21 follow-ups (parked from the reviews).**
   - SdCheck's old-card move lists each old folder in one go (`listOld`, strings and vectors on the SD task's 10 KB
     stack): batch it if the bench shows the stack short (bench-test.md, Camera and imaging).
@@ -424,13 +421,11 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Round 10 follow-ups.** (1) The installer could back up and restore the Drive's settings over USB (`:XCL`/`:XCS` on USART1). (2) The Drive
   LCD has no Update channel row (phone only).
 - **Link updates follow-ups.** Hardware anti-rollback (IDF secure-version eFuse) only if ever wanted: irreversible,
-  decide with the user first. A refusal of a big upload after the 64 KB drain can still reset the socket (the page
-  checks `quiet` and the version first; `/update` and other clients do not).
-- **Per-frame calibration is slow on the device (camera re-bench 2026-12-10).** `calib frame` takes ~4.4 s with no
-  master and ~6.9-7.1 s with one (design.md §5.8 expected 0.1-0.2 s), master prep 19.3 s (design 3-6 s); with the save
-  it sets the pace of any exposure under ~8.6 s (`core/Darks`, `app/ses.js` estimates). Profile `calibFrame` on the
-  board (PSRAM access pattern, the high-pass and k-fit loops, `calibYield` ticks) and speed it up; then lower the
-  estimate constants.
+  decide with the user first.
+- **Per-frame calibration is still slower than designed (m01, bench 2026-12-10).** After m01: 3.0 s per frame with a
+  master (was 6.6), a frame every 4.7 s at short exposures, master prep 11.8 s (target <= 1.5 s and <= 8 s; design.md
+  §5.8 0.1-0.2 s, 3-6 s). Next idea: the k fit's 11 dependent passes, cut to ~7 with predicted fine histograms in the
+  coarse pass and a fallback (needs the gate and a bench flash); dropping a clip iteration changes results (not done).
 - **Moon preset for imaging sessions (user decision 2026-12-05: later round).** Meter once, then lock: the Link
   measures the lunar disc at the start (brightness changes with phase, altitude and haze), locks that exposure for the
   run, gain x1, many short frames (50+, turbulence averages out), no dark (the dark-frame box is skipped). Limits to
