@@ -319,7 +319,7 @@ written until you choose Format or Use anyway on the Images page
 ([A card from an older layout or another tool](Images-and-Sessions#a-card-from-an-older-layout-or-another-tool));
 the Link still reads it meanwhile (the catalogs for plate solving, images, downloads). On its own card it makes the
 missing folders (`/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`, `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`), removes
-its own leftover `*.part` files and lists sessions whose stack never finished. It never moves or renames your files,
+its own leftover `*.part` files (one that is a stack's only copy is put back in place instead) and lists sessions whose stack never finished. It never moves or renames your files,
 never deletes photos, frames, stacks or darks, and never formats on its own. The last result is in
 `OAFE/boot-check.txt`.
 

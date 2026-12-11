@@ -850,6 +850,7 @@ export default {
     noloader: "the controller has no OAFE loader (flash it once with the ST-Link)", custom: "custom build: update with the installer", board: "made for another board", refused: "the Drive refused (moving or tracking?)", nosync: "the controller's loader did not answer", noreply: "the controller's loader stopped answering", backup: "could not save the settings backup", noanswer: "the Drive did not answer after the update", image: "not an OAFE Drive firmware image", nofile: "no OAFE Drive firmware on the card", crc: "the written firmware did not check out", flash: "flash error on the controller", toobig: "too big for the controller",
     origin: "refused by the Link (origin)", size: "wrong file size", type: "wrong kind of file",
     oldrun: "this run is from before binning (full resolution): its stack stays as it is, it cannot be stacked again",
+    kept: "this run's only stack copy is a cut file the card check puts back at the Link's next start: restart the Link, then stack again",
     busy: "Link busy", target: "bad target", partition: "no partition", write: "flash write failed",
     end: "image check failed", signature: "not signed by the OAFE release key", nosig: "signature missing",
     offline: "no internet (join a hotspot)", notfound: "release or file not found", ratelimit: "GitHub refused for now, try later",

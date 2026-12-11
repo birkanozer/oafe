@@ -847,6 +847,7 @@ export default {
     noloader: "el controlador no tiene cargador OAFE (grábelo una vez con el ST-Link)", custom: "compilación propia: actualice con el instalador", board: "hecho para otra placa", refused: "rechazado por el Drive (¿en movimiento o siguiendo?)", nosync: "el cargador del controlador no respondió", noreply: "el cargador del controlador dejó de responder", backup: "no se pudo guardar la copia de los ajustes", noanswer: "el Drive no respondió tras la actualización", image: "no es un firmware de OAFE Drive", nofile: "no hay firmware de OAFE Drive en la tarjeta", crc: "el firmware escrito no es correcto", flash: "error de flash en el controlador", toobig: "demasiado grande para el controlador",
     origin: "rechazado por el Link (origen)", size: "tamaño de archivo incorrecto", type: "tipo de archivo incorrecto",
     oldrun: "esta serie es de antes del binning (resolución completa): su apilado se queda como está, no se puede apilar de nuevo",
+    kept: "la única copia del apilado de esta serie es un archivo cortado que la comprobación de la tarjeta restaura en el próximo arranque del Link: reinicia el Link y vuelve a apilar",
     busy: "Link ocupado", target: "objetivo incorrecto", partition: "sin partición", write: "fallo al escribir la flash",
     end: "falló la comprobación de la imagen", signature: "no firmado con la clave de versiones de OAFE", nosig: "falta la firma",
     offline: "sin internet (únete a un punto de acceso)", notfound: "versión o archivo no encontrado", ratelimit: "GitHub rechaza por ahora, inténtalo más tarde",

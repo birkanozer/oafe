@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -172,6 +173,42 @@ TEST(DarksTest, MasterReplacesWhenNoneOrAtLeastAsManyFrames)
     EXPECT_TRUE(masterReplaces(30, 30));  // the same count: tonight's temperature wins
     EXPECT_TRUE(masterReplaces(10, 30));
     EXPECT_FALSE(masterReplaces(30, 10));
+}
+
+// A dark run replaces its pair's master only when the card says it is missing (ENOENT) and no failed swap's part waits
+// (the run would overwrite the only copy), or when it was read with at most as many frames. A stat that fails with
+// another error (a card error) is no "missing": the master is kept unless its header reads and the count allows it.
+TEST(DarksTest, MasterSwapNeverOverAPartOrACardError)
+{
+    MasterSeen m;
+    m.statErr = ENOENT;
+    EXPECT_TRUE(masterSwapOk(m, false, 10));
+    EXPECT_FALSE(masterSwapOk(m, true, 10));  // a re-stack never replaces
+    m.partWaits = true;
+    EXPECT_FALSE(masterSwapOk(m, false, 10));
+    m           = MasterSeen{};
+    m.statErr   = EIO;  // a transient card error: read its header
+    m.count     = 30;
+    EXPECT_FALSE(masterSwapOk(m, false, 10));
+    EXPECT_TRUE(masterSwapOk(m, false, 30));
+    m.unreadable = true;
+    EXPECT_FALSE(masterSwapOk(m, false, 99));
+    m = MasterSeen{};
+    m.count = 30;
+    EXPECT_FALSE(masterSwapOk(m, false, 29));
+    EXPECT_TRUE(masterSwapOk(m, false, 31));
+    m.count = 0;  // too short or no END card: no master
+    EXPECT_TRUE(masterSwapOk(m, false, 1));
+}
+
+// The plan's "have": a current master with data, or one a card error hides (never a dark run over it).
+TEST(DarksTest, MasterHaveCountsACardErrorAsThere)
+{
+    EXPECT_TRUE(masterHave(0, 100, true));
+    EXPECT_FALSE(masterHave(0, 100, false));  // made before the exposure fix
+    EXPECT_FALSE(masterHave(0, 0, true));
+    EXPECT_FALSE(masterHave(ENOENT, -1, false));
+    EXPECT_TRUE(masterHave(EIO, -1, false));
 }
 
 TEST(DarksTest, RunEstimateSumsTheTodoPairs)

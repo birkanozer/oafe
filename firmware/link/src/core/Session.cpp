@@ -1,5 +1,6 @@
 #include "core/Session.hpp"
 
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -394,6 +395,11 @@ bool darkName(double exposure, int gain, char *out, size_t cap)
         return false;
     const int n = std::snprintf(out, cap, "%ss_x%d_%s_%s.fits", exp, gain, kModeKey, kTempKeyNone);
     return n > 0 && static_cast<size_t>(n) < cap;
+}
+
+bool stackPartWaits(long partSize, int partErr, long fileSize)
+{
+    return (partSize >= 0 || partErr != ENOENT) && fileSize < 0;
 }
 
 bool darkCurrent(const char *hdr, size_t n)

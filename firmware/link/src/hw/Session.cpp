@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <cstdarg>
 #include <cstdlib>
@@ -237,7 +238,7 @@ bool removeJob(void *p)
 }
 
 // A part's swap (a master, a run's stack FITS and JPEG): the old file removed, then the part renamed to its place. A cut
-// between leaves the part: the mount check (core/SdCheck) restores a whole master's, removes a run's; never a half file.
+// between leaves the part: the mount check (core/SdCheck) puts back one that is the only copy; never a half file.
 struct SwapJob
 {
     const char *part, *master;
@@ -277,22 +278,44 @@ bool appendText(const char *path, const char *text)
     return sd::job(textJob, &j);
 }
 
+// A run's folder, new (nights::newRunDir: a repeated name gets the "-<n>" clash suffix, never an earlier run's folder).
 struct DirsJob
 {
-    const char *dir;  // /sd/OAFE/NIGHTS/<night>/<GROUP>/<id>
+    char *dir;  // in: OAFE/NIGHTS/<night>/<GROUP>/<id> (card-relative, nights::kRunDirMax); out: the one made
+    bool cardFailed = false;  // false with dirsJob false: all 99 clash suffixes taken ("full")
 };
+int makeRunDir(void *ctx, const char *dir, const char *jpg)
+{
+    char path[kRunPathMax];
+    struct stat st{};
+    std::snprintf(path, sizeof(path), "/sd/%s", jpg);
+    if (stat(path, &st) == 0)
+        return 0;  // its STACKED JPEG is there: an earlier run's (a stack would replace it)
+    if (errno != ENOENT)  // a card error: the JPEG may be there, never take the name blind
+    {
+        static_cast<DirsJob *>(ctx)->cardFailed = true;
+        return -1;
+    }
+    std::snprintf(path, sizeof(path), "/sd/%s", dir);
+    if (mkdir(path, 0775) == 0)
+        return 1;
+    if (errno == EEXIST)
+        return 0;
+    static_cast<DirsJob *>(ctx)->cardFailed = true;
+    return -1;
+}
 bool dirsJob(void *p)
 {
-    const char *dir = static_cast<DirsJob *>(p)->dir;
+    auto *j   = static_cast<DirsJob *>(p);
+    char *dir = j->dir;
+    j->cardFailed = false;
     char part[kRunPathMax];
-    for (const char *q = std::strchr(dir + 4, '/'); q; q = std::strchr(q + 1, '/'))  // every folder on the way
+    for (const char *q = std::strchr(dir, '/'); q; q = std::strchr(q + 1, '/'))  // every folder on the way
     {
-        std::snprintf(part, sizeof(part), "%.*s", static_cast<int>(q - dir), dir);
+        std::snprintf(part, sizeof(part), "/sd/%.*s", static_cast<int>(q - dir), dir);
         mkdir(part, 0775);
     }
-    mkdir(dir, 0775);
-    struct stat st{};
-    return stat(dir, &st) == 0;
+    return nights::newRunDir(dir, nights::kRunDirMax, makeRunDir, j);
 }
 
 // One frame from the camera's buffer (stride kFbW) to a FITS file, 2556 columns, through an internal DMA buffer.
@@ -413,13 +436,16 @@ bool writeJob(void *p)
 struct StatJob
 {
     const char *path;
-    long size;  // -1 = none
+    long size;    // -1 = none
+    int err = 0;  // stat()'s errno when it failed (ENOENT: not there; else a card error)
 };
 bool statJob(void *p)
 {
     auto *j = static_cast<StatJob *>(p);
     struct stat st{};
-    j->size = stat(j->path, &st) == 0 ? static_cast<long>(st.st_size) : -1;
+    const bool ok = stat(j->path, &st) == 0;
+    j->size       = ok ? static_cast<long>(st.st_size) : -1;
+    j->err        = ok ? 0 : errno;
     return true;
 }
 
@@ -1305,6 +1331,7 @@ void stack(Stacker &s)
     const int N       = s.job.frames;
     const bool isDark = s.job.req.dark;
     bool fitsStarted  = false;
+    bool jpgStarted   = false;  // this stack wrote jpgPart (only then may it remove it: a kept one is the only copy)
     // The stack FITS and JPEG are written as <name>.part and renamed once both are whole: a cut, failed or stopped
     // stack never touches the run's earlier ones (core/SdCheck removes a part left by a power cut).
     char fitsFinal[kRunPathMax], fitsPath[kRunPathMax + 8], jpgPath[kRunPathMax], jpgPart[kRunPathMax + 8],
@@ -1335,7 +1362,16 @@ void stack(Stacker &s)
             char cnt[24];
             ReadJob rj{darkPath, 0, 0, nullptr, s.io, ohdr};
             StatJob st{darkPath, -1};
-            const bool absent = sd::job(statJob, &st) && st.size < 0;
+            // Missing only when stat says ENOENT (another error is the card's: the master may be there, so its header
+            // is read). Missing with its .part there: a failed swap's part, the only copy until the mount check puts it
+            // back; this run's stack must not overwrite it (core/Darks masterSwapOk).
+            MasterSeen seen;
+            seen.statErr      = !sd::job(statJob, &st) ? EIO : st.size >= 0 ? 0 : st.err;
+            const bool absent = seen.statErr == ENOENT;
+            char partPath[sizeof(darkPath) + 8];
+            std::snprintf(partPath, sizeof(partPath), "%s.part", darkPath);
+            StatJob pj{partPath, -1};
+            seen.partWaits = absent && (!sd::job(statJob, &pj) || pj.size >= 0 || pj.err != ENOENT);
             // A master of a whole header block that cannot be read is kept (a card error: its count is unknown, never
             // replace it blind). One shorter than a block, or whose header has no END card, is no master (haveMaster
             // calls it missing): it is replaced.
@@ -1346,10 +1382,16 @@ void stack(Stacker &s)
                                      fitsCard(ohdr, sizeof(ohdr), "STACKCNT", cnt, sizeof(cnt))
                                  ? std::atoi(cnt)
                                  : 0;
+            seen.unreadable = unreadable;
+            seen.count      = oldN;
             // A re-stack has no bias measurement (the bias frames are never saved): it never replaces a master.
-            masterNew          = !unreadable && !restack && masterReplaces(oldN, N);
+            masterNew = masterSwapOk(seen, restack, N);
             if (!unreadable && restack)
                 logf(s, "master kept: a re-stack has no bias measurement, OAFE/DARKS/%s stays\n", darkFile);
+            else if (seen.partWaits)  // fitsPath stays the run's own: the stack lands in DARKRUNS
+                logf(s, "master kept: OAFE/DARKS/%s.part (a failed swap's, the only copy) waits for the card check at "
+                        "the next mount\n",
+                     darkFile);
             if (masterNew && (tooShort || noEnd))
                 logf(s, "master replaced: OAFE/DARKS/%s was %s\n", darkFile,
                      tooShort ? "shorter than a FITS header block" : "a header with no END card");
@@ -1360,7 +1402,7 @@ void stack(Stacker &s)
                 std::snprintf(fitsFinal, sizeof(fitsFinal), "%s", darkPath);
                 logf(s, "dark session: no alignment; the stack is the master dark OAFE/DARKS/%s\n", darkFile);
             }
-            else if (!restack)  // fitsPath stays the run's own: the stack lands in DARKRUNS
+            else if (!restack && !seen.partWaits)  // fitsPath stays the run's own: the stack lands in DARKRUNS
                 logf(s, "master kept: OAFE/DARKS/%s has %d frames\n", darkFile, oldN);
         }
     }
@@ -1471,6 +1513,19 @@ void stack(Stacker &s)
     runPath("/sd/", nights::RunFile::StackJpg, job.dir, job.id, 0, jpgPath, sizeof(jpgPath));
     std::snprintf(jpgPart, sizeof(jpgPart), "%s.part", jpgPath);
     runPath("", nights::RunFile::StackJpg, job.dir, job.id, 0, jpgRel, sizeof(jpgRel));
+    if (!error)  // a failed swap's part that is the only copy: never written over or removed (core/Session)
+    {
+        StatJob fp{fitsPath, -1}, ff{fitsFinal, -1}, jp{jpgPart, -1}, jf{jpgPath, -1};
+        if (!sd::job(statJob, &fp) || !sd::job(statJob, &ff) || !sd::job(statJob, &jp) || !sd::job(statJob, &jf))
+            error = "card";
+        else if (stackPartWaits(fp.size, fp.err, ff.size) || stackPartWaits(jp.size, jp.err, jf.size))
+        {
+            error = "kept";
+            logf(s, "stack refused: %s is the only copy of this run's stack (a failed swap kept it); the card check "
+                    "at the next mount puts it back, then re-stack\n",
+                 stackPartWaits(fp.size, fp.err, ff.size) ? fitsPath + 4 : jpgPart + 4);
+        }
+    }
     if (!error)
     {
         int aligned = 0, stars0 = s.job.info[0].stars;
@@ -1738,6 +1793,7 @@ void stack(Stacker &s)
         size_t jpgBytes  = 0;
         static char lookText[220], lookTimes[64];  // stack task only; each fits one logf line with its prefix
         const uint32_t j0 = millis();
+        jpgStarted        = true;
         error  = colourJpeg(s, fitsPath, jpgPart, isDark, wb.gain, jpgBytes, lookText, sizeof(lookText), lookTimes,
                             sizeof(lookTimes));
         jpegMs = millis() - j0;
@@ -1761,7 +1817,7 @@ void stack(Stacker &s)
     }
     appendText(s.logPath, memLine);
     // Both whole: the FITS, then the JPEG, take their places (a swap that fails after the old file went keeps its part:
-    // the only copy; the mount check restores a master's, a run's goes, the frames stay for a re-stack).
+    // the only copy, which the mount check puts back; the order is its rule for a JPEG part).
     bool partKept = false, fitsSwapped = false;
     if (!error)
     {
@@ -1785,10 +1841,12 @@ void stack(Stacker &s)
     }
     if (error)
     {
+        // The JPEG part first: while the FITS part is there the mount check never puts a JPEG part back, so a cut
+        // between the two removals cannot leave a cut JPEG part it would restore.
+        if (jpgStarted && !fitsSwapped)
+            sd::job(removeJob, jpgPart);  // (after the FITS swap a failed JPEG swap keeps its part: maybe the only copy)
         if (fitsStarted && !partKept && !fitsSwapped)
             sd::job(removeJob, fitsPath);  // a cut or unswapped part: the run's earlier stack stays as it was
-        if (!fitsSwapped)
-            sd::job(removeJob, jpgPart);  // (after the FITS swap a failed JPEG swap keeps its part: maybe the only copy)
         const bool stopped = std::strcmp(error, "stopped") == 0;
         blog::printf("session %s: stack %s: %s\n", job.id, stopped ? "stopped" : "FAILED", error);
         char line[96];
@@ -2206,9 +2264,22 @@ void capture(const Job &taken, void (*idle)())
     memRaw[0]          = '\0';
     bool headerWritten = false;  // session.txt exists
     mem::log("session start", memStart, sizeof(memStart));  // the live view still up
-    DirsJob dj{dir};
-    if (!metered && !sd::job(dirsJob, &dj))
-        error = "card";
+    // The folder, and from here the run's name (a clash suffix when it was taken): the stack, the page and the files.
+    DirsJob dj{job.dir};
+    auto makeDir = [&]() -> const char * {  // nullptr: made; "card", or "full" when every clash suffix is taken
+        dj.cardFailed = true;  // stays when the SD job never ran (no card)
+        if (!sd::job(dirsJob, &dj))
+            return dj.cardFailed ? "card" : "full";
+        std::snprintf(job.id, sizeof(job.id), "%s", std::strrchr(job.dir, '/') + 1);
+        paths();
+        portENTER_CRITICAL(&lock);
+        std::memcpy(curId, job.id, sizeof(curId));
+        std::memcpy(curDir, job.dir, sizeof(curDir));
+        portEXIT_CRITICAL(&lock);
+        return nullptr;
+    };
+    if (!metered)
+        error = makeDir();
     esp_camera_deinit();  // the live view setup; the camera task re-inits it after this returns
     // Session buffers after the frame buffers, so they never split the blocks those need. All of them are the set's;
     // the card buffer and the frame list go on to the stack.
@@ -2376,9 +2447,7 @@ void capture(const Job &taken, void (*idle)())
                 error = "full";
             else
             {
-                paths();
-                if (!sd::job(dirsJob, &dj))
-                    error = "card";
+                error = makeDir();
                 portENTER_CRITICAL(&lock);
                 std::memcpy(curId, job.id, sizeof(curId));
                 std::memcpy(curDir, job.dir, sizeof(curDir));

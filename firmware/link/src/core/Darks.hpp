@@ -50,6 +50,23 @@ bool darkNameFor(double exp, int gain, char *out, size_t cap);
 // no count): at least as many frames (the ruling says "more"; one comparison, so a veto is a one-character change).
 bool masterReplaces(int oldCount, int newCount);
 
+// What the card says of a pair's master dark (OAFE/DARKS/<name>) before a dark run's stack replaces it (hw/Session). Only
+// a stat() failing with ENOENT says it is missing; any other failure is a card error: the master may be there.
+struct MasterSeen
+{
+    int statErr     = 0;      // 0: stat() found it; else its errno (ENOENT: missing)
+    bool partWaits  = false;  // missing, and <name>.part is there: a failed swap's, the only copy until the mount check
+    bool unreadable = false;  // a whole header block that could not be read: its count is unknown
+    int count       = 0;      // its STACKCNT (0: none, no END card, shorter than a block: no master)
+};
+// Whether a dark run of `newCount` frames replaces it: missing with no part waiting (the run would overwrite that
+// part), or read with at most `newCount` frames (masterReplaces); never from a re-stack (no bias measurement), never over
+// a master the card could not tell (a stat error that is not ENOENT and a failed read).
+bool masterSwapOk(const MasterSeen &m, bool restack, int newCount);
+// Whether the plan counts a pair as having its master (hw/Darks): a file with data made after the exposure fix
+// (`current`), or one a card error hides (`statErr` not 0 nor ENOENT: a master that may be there is never planned over).
+bool masterHave(int statErr, long size, bool current);
+
 // The pairs of `plan` whose master dark `have(ctx, name)` does not know, as indexes into plan.pair; returns how many.
 int darkTodo(const DarkPlan &plan, bool (*have)(void *, const char *), void *ctx, uint8_t *idx);
 

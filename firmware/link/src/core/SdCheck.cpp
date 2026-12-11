@@ -50,7 +50,8 @@ void ensureDir(Fs &fs, const std::string &root, const char *rel, Report &r)
     note(r, std::string("created ") + rel);
 }
 
-void removeTemps(Fs &fs, const std::string &root, const char *rel, Report &r)
+// `keep`: parts that are the only copy and could not be put back (restoreMasters): never removed.
+void removeTemps(Fs &fs, const std::string &root, const char *rel, Report &r, const std::vector<std::string> &keep)
 {
     const std::string dir = root + rel;
     if (fs.kind(dir) != Kind::Dir)
@@ -65,6 +66,11 @@ void removeTemps(Fs &fs, const std::string &root, const char *rel, Report &r)
     for (const Entry &e : list)  // listed first, removed after: no removal while the folder is read
     {
         if (e.dir || !isTempName(e.name.c_str()))
+            continue;
+        bool kept = false;
+        for (const std::string &k : keep)
+            kept = kept || k == dir + "/" + e.name;
+        if (kept)
             continue;
         if (fs.remove(dir + "/" + e.name))
         {
@@ -204,9 +210,53 @@ void scan(Fs &fs, const std::string &root, Report &r)
     }
 }
 
-// A master dark's .part that is a whole master (see SdCheck.hpp) and whose master is gone is put back before the temp
-// files go. The writer (hw/Session stack) makes one header block, the float pixels row by row, zero padding.
-void restoreMasters(Fs &fs, const std::string &root, Report &r)
+// A whole stack FITS (a master dark or a run's stack): its own header says BITPIX -32 and NAXIS1/2, and its size is one
+// 2880-byte header block plus 4 bytes a pixel padded to 2880. The writer (hw/Session stack) makes the header block, the
+// float pixels row by row, then the zero padding, so a cut file is always short. 1 whole, 0 not, -1 it could not be read
+// (a card error: the part is kept, counted as an error, never removed on a failed read).
+int wholeFits(Fs &fs, const std::string &root, const std::string &path, Report &r)
+{
+    static char hdr[kFitsBlock];  // the SD task only (off its 10 KB stack)
+    char v[32];
+    const long size = fs.head(path, hdr, sizeof(hdr));
+    if (size < 0)
+    {
+        ++r.errors;
+        note(r, "cannot read " + path.substr(root.size()) + ": kept");
+        return -1;
+    }
+    auto num        = [&](const char *key) { return fitsCard(hdr, sizeof(hdr), key, v, sizeof(v)) ? std::atof(v) : 0.0; };
+    auto dim        = [&](const char *key) {  // a whole number 1..4096 or 0 (a card is untrusted: "nan" must not reach a cast)
+        char *end = nullptr;
+        const long d = fitsCard(hdr, sizeof(hdr), key, v, sizeof(v)) ? std::strtol(v, &end, 10) : 0;
+        return end && *end == '\0' && d >= 1 && d <= 4096 ? d : 0;
+    };
+    const long w = dim("NAXIS1"), h = dim("NAXIS2");
+    if (size < static_cast<long>(kFitsBlock) || num("BITPIX") != -32 || w == 0 || h == 0)
+        return 0;
+    const long data = w * h * 4, block = static_cast<long>(kFitsBlock);
+    return size == block + (data + block - 1) / block * block ? 1 : 0;
+}
+
+// A part put back in place of its file (gone: a swap cut or failed between the remove and the rename). One that cannot be
+// renamed stays (maybe the only copy): an error, never removed.
+bool restorePart(Fs &fs, const std::string &root, const std::string &part, Report &r)
+{
+    const std::string fin = part.substr(0, part.size() - 5), rel = fin.substr(root.size());
+    if (fs.rename(part, fin))
+    {
+        r.restored = true;
+        note(r, "restored " + rel + " from its .part");
+        return true;
+    }
+    ++r.errors;
+    note(r, "cannot restore " + rel + " from its .part");
+    return false;
+}
+
+// A master dark's .part that is a whole master (wholeFits) and whose master is gone is put back before the temp files go;
+// one that cannot be renamed goes into `keep` (removeTemps leaves it).
+void restoreMasters(Fs &fs, const std::string &root, Report &r, std::vector<std::string> &keep)
 {
     const std::string dir = root + "/OAFE/DARKS";
     std::vector<Entry> list;
@@ -220,28 +270,9 @@ void restoreMasters(Fs &fs, const std::string &root, Report &r)
         const std::string name = e.name.substr(0, e.name.size() - 5), master = dir + "/" + name;
         if (fs.kind(master) != Kind::None)
             continue;  // the old master is still there: the part is a cut one
-        static char hdr[kFitsBlock];  // the SD task only (off its 10 KB stack)
-        char v[32];
-        const long size = fs.head(dir + "/" + e.name, hdr, sizeof(hdr));
-        auto num        = [&](const char *key) { return fitsCard(hdr, sizeof(hdr), key, v, sizeof(v)) ? std::atof(v) : 0.0; };
-        auto dim        = [&](const char *key) {  // a whole number 1..4096 or 0 (a card is untrusted: "nan" must not reach a cast)
-            char *end = nullptr;
-            const long d = fitsCard(hdr, sizeof(hdr), key, v, sizeof(v)) ? std::strtol(v, &end, 10) : 0;
-            return end && *end == '\0' && d >= 1 && d <= 4096 ? d : 0;
-        };
-        const long w = dim("NAXIS1"), h = dim("NAXIS2");
-        if (size < static_cast<long>(kFitsBlock) || num("BITPIX") != -32 || w == 0 || h == 0)
-            continue;
-        const long data = w * h * 4;
-        if (size != static_cast<long>(kFitsBlock) + (data + static_cast<long>(kFitsBlock) - 1) / static_cast<long>(kFitsBlock) * static_cast<long>(kFitsBlock))
-            continue;
-        if (fs.rename(dir + "/" + e.name, master))
-        {
-            r.restored = true;
-            note(r, "restored /OAFE/DARKS/" + name + " from its .part");
-        }
-        else
-            ++r.errors;
+        const int whole = wholeFits(fs, root, dir + "/" + e.name, r);
+        if (whole < 0 || (whole > 0 && !restorePart(fs, root, dir + "/" + e.name, r)))
+            keep.push_back(dir + "/" + e.name);
     }
 }
 
@@ -271,8 +302,12 @@ void catalogSwap(Fs &fs, const std::string &root, Report &r)
         ++r.errors;
 }
 
-// Every night's run folders: a cut stack's temp files removed (its <leaf>.fits.part and its JPEG's .part); the ones with
-// no stack listed (RAWS: its STACKED JPEG or its stack FITS; DARKRUNS: its own JPEG or FITS).
+// Every night's run folders: a stack's temp files (its <leaf>.fits.part and its JPEG's .part) put back when they are the
+// only copy, else removed; the ones with no stack listed (RAWS: its STACKED JPEG or its stack FITS; DARKRUNS: its own
+// JPEG or FITS). The stack writes the FITS part, then the JPEG part, then swaps the FITS and only then the JPEG, each
+// swap removing the old file before the rename. So a FITS part is put back when it is whole (wholeFits) and its FITS is
+// gone; a JPEG part (no size rule) only once the FITS swap was done (no FITS part, the FITS in place) and its JPEG is
+// gone. A dark run that made the master has no FITS of its own: its JPEG part goes (the frames stay for a re-stack).
 void unstacked(Fs &fs, const std::string &root, Report &r)
 {
     const std::string top = root + "/OAFE/NIGHTS";
@@ -299,10 +334,23 @@ void unstacked(Fs &fs, const std::string &root, Report &r)
                 if (!nights::stackJpg(dir.c_str(), jpg, sizeof(jpg)) ||
                     !nights::runFile(nights::RunFile::StackFits, e.name.c_str(), 0, fits, sizeof(fits)))
                     continue;
-                for (const std::string &part : {root + "/" + jpg + ".part", run + "/" + fits + ".part"})
+                const std::string fitsFile = run + "/" + fits, jpgFile = root + "/" + jpg;
+                const bool fitsPart = fs.kind(fitsFile + ".part") == Kind::File;
+                for (const std::string &part : {fitsFile + ".part", jpgFile + ".part"})
                 {
                     if (fs.kind(part) != Kind::File)
                         continue;
+                    const bool isFits = part == fitsFile + ".part";
+                    const int whole   = isFits && fs.kind(fitsFile) == Kind::None ? wholeFits(fs, root, part, r) : 0;
+                    if (whole < 0)
+                        continue;  // unreadable: kept (counted)
+                    const bool only = isFits ? whole > 0
+                                             : !fitsPart && fs.kind(fitsFile) == Kind::File && fs.kind(jpgFile) == Kind::None;
+                    if (only)
+                    {
+                        restorePart(fs, root, part, r);
+                        continue;
+                    }
                     const std::string prel = part.substr(root.size());
                     if (fs.remove(part))
                     {
@@ -367,9 +415,10 @@ Report check(Fs &fs, const std::string &root, bool useAnyway)
         ensureDir(fs, root, rel, r);
     if (!marked && !r.marked)  // an empty card, or one that holds only what the Link makes
         mark();
-    restoreMasters(fs, root, r);  // before the temp files go
+    std::vector<std::string> keep;
+    restoreMasters(fs, root, r, keep);  // before the temp files go
     for (const char *rel : kTempFolders)
-        removeTemps(fs, root, rel, r);
+        removeTemps(fs, root, rel, r, keep);
     catalogSwap(fs, root, r);
     unstacked(fs, root, r);
     return r;

@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 
@@ -91,16 +92,19 @@ bool statJob(void *p)
     char path[96];
     std::snprintf(path, sizeof(path), "/sd/OAFE/DARKS/%s", c->name);
     struct stat st{};
-    c->found = stat(path, &st) == 0 && st.st_size > 0;
-    if (c->found)  // a master made before the exposure fix counts as missing (darkCurrent)
+    const bool there = stat(path, &st) == 0;
+    const int err    = there ? 0 : errno;  // not ENOENT: a card error, the master may be there (core/Darks masterHave)
+    bool current     = false;
+    if (there && st.st_size > 0)  // a master made before the exposure fix counts as missing (darkCurrent)
     {
         static char hdr[2880];  // SD task only (off its 10 KB stack)
         const int fd = open(path, O_RDONLY);
         const ssize_t n = fd >= 0 ? read(fd, hdr, sizeof(hdr)) : 0;
         if (fd >= 0)
             close(fd);
-        c->found = n > 0 && darkCurrent(hdr, static_cast<size_t>(n));
+        current = n > 0 && darkCurrent(hdr, static_cast<size_t>(n));
     }
+    c->found = masterHave(err, there ? static_cast<long>(st.st_size) : -1, current);
     return true;
 }
 

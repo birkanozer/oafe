@@ -1,5 +1,6 @@
 #include "core/Darks.hpp"
 
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -180,6 +181,22 @@ int darkTodo(const DarkPlan &plan, bool (*have)(void *, const char *), void *ctx
 bool masterReplaces(int oldCount, int newCount)
 {
     return newCount >= oldCount;
+}
+
+bool masterSwapOk(const MasterSeen &m, bool restack, int newCount)
+{
+    if (restack)
+        return false;
+    if (m.statErr == ENOENT)
+        return !m.partWaits;
+    return !m.unreadable && masterReplaces(m.count, newCount);
+}
+
+bool masterHave(int statErr, long size, bool current)
+{
+    if (statErr != 0)
+        return statErr != ENOENT;
+    return size > 0 && current;
 }
 
 uint32_t darkPairSeconds(double exp, int frames)

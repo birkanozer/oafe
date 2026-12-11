@@ -36,9 +36,10 @@ class FakeFs : public Fs
         nodes[p] = Kind::Dir;
         return true;
     }
+    bool failRename = false;
     bool rename(const std::string &a, const std::string &b) override
     {
-        if (kind(a) != Kind::File || kind(b) != Kind::None)
+        if (failRename || kind(a) != Kind::File || kind(b) != Kind::None)
             return false;  // FatFs refuses an existing destination (the check renames only the catalog's own file)
         nodes.erase(a);
         nodes[b] = Kind::File;
@@ -117,6 +118,8 @@ void oursOnly(FakeFs &fs)
     fs.file(run + "/" + b + "_001.fits");
     fs.file(run + "/" + b + ".txt");
     fs.file(kN5 + "/STACKED/" + b + ".jpg");
+    fs.dir(run + "-2");  // a repeated name's clash suffix (nights::newRunDir)
+    fs.file(kN5 + "/STACKED/" + b + "-2.jpg");
     fs.file(kN5 + "/STACKED/m31_5s_x1_n3_20261205220000.JPG");  // FAT may hand names back in another case
     fs.file("/sd/OAFE/DARKS/20s_x2.fits");
     fs.file("/sd/OAFE/DARKS/20s_x2.txt");
@@ -173,6 +176,7 @@ TEST(SdCheckTest, KeyedMasterAndItsPartAreOurs)
     fs.file("/sd/OAFE/DARKS/20s_x4_b2ispB_notemp.fits");
     fs.file("/sd/OAFE/DARKS/20s_x4_b2ispB_notemp.txt");
     fs.file("/sd/OAFE/DARKS/10s_x2_b2ispB_notemp.fits.part");
+    fs.sizes["/sd/OAFE/DARKS/10s_x2_b2ispB_notemp.fits.part"] = 100;  // readable, cut short
     const Report r = check(fs, "/sd");
     EXPECT_FALSE(r.unknown);
     EXPECT_EQ(r.strangers, 0);
@@ -432,6 +436,7 @@ TEST(SdCheckTest, CutStackPartsGo)
     fs.file(kN5 + "/STACKED/" + a + ".jpg");
     fs.file(kN5 + "/STACKED/" + a + ".jpg.part");
     fs.file(kN5 + "/DARKRUNS/" + d + "/" + d + ".fits.part");
+    fs.sizes[kN5 + "/DARKRUNS/" + d + "/" + d + ".fits.part"] = 100;  // readable, cut short
     char jpg[160];
     ASSERT_TRUE(bridge::nights::stackJpg(("OAFE/NIGHTS/2026-12-05/DARKRUNS/" + d).c_str(), jpg, sizeof(jpg)));
     fs.file(std::string("/sd/") + jpg + ".part");
@@ -448,6 +453,109 @@ TEST(SdCheckTest, CutStackPartsGo)
     EXPECT_EQ(fs.kind(kN5 + "/STACKED/" + a + ".jpg"), Kind::File);
     EXPECT_EQ(fs.kind(kN5 + "/RAWS/" + a + "/" + a + "_001.fits"), Kind::File);
     EXPECT_EQ(r.unstacked, 1);  // the dark run: only parts, no stack
+}
+
+// A swap removes the old file before its rename, so a cut or failed rename leaves the part as the only copy: a whole
+// FITS part whose FITS is gone is put back; a JPEG part only once the FITS swap was done (no FITS part, the FITS
+// there) and its JPEG is gone. A cut FITS, a JPEG part beside a FITS part (cut while encoding: no size rule) and a dark
+// run's JPEG part (its FITS is the master in DARKS) go.
+TEST(SdCheckTest, OnlyCopyStackPartsAreRestored)
+{
+    char hdr[bridge::kFitsBlock];
+    bridge::FitsHeader h{-32, 100, 50, 20, 4, nullptr, "M42", "BGGR", "LIGHT", 3, nullptr, "t", nullptr, nullptr, 0};
+    ASSERT_EQ(bridge::fitsHeader(h, hdr, sizeof(hdr)), bridge::kFitsBlock);
+    const long whole = static_cast<long>(bridge::kFitsBlock) + 20160;
+    FakeFs fs;
+    marked(fs);
+    const std::string a = "M42_20s_x2_n3_20261205213000",  // FITS swap failed: its whole part, the old JPEG stays
+        b = "M31_20s_x2_n3_20261205214000",                 // JPEG swap failed: the new FITS, its JPEG part
+        c = "M33_20s_x2_n3_20261205215000",                 // first stack cut writing the FITS: a short part
+        e = "M45_20s_x2_n3_20261205220000",                 // first stack cut encoding the JPEG: FITS whole, JPEG cut
+        d = "DARK_20s_x2_n3_20261205230000";                // a dark run whose JPEG swap failed (no FITS of its own)
+    for (const std::string &x : {kN5, kN5 + "/RAWS", kN5 + "/STACKED", kN5 + "/DARKRUNS"})
+        fs.dir(x);
+    for (const std::string &x : {a, b, c, e})
+        fs.dir(kN5 + "/RAWS/" + x);
+    fs.dir(kN5 + "/DARKRUNS/" + d);
+    auto fitsPart = [&](const std::string &p, long size) {
+        fs.file(p);
+        fs.heads[p] = std::string(hdr, sizeof(hdr));
+        fs.sizes[p] = size;
+    };
+    const std::string ra = kN5 + "/RAWS/" + a + "/" + a, rb = kN5 + "/RAWS/" + b + "/" + b,
+                      rc = kN5 + "/RAWS/" + c + "/" + c, re = kN5 + "/RAWS/" + e + "/" + e;
+    fitsPart(ra + ".fits.part", whole);
+    fs.file(kN5 + "/STACKED/" + a + ".jpg");
+    fs.file(rb + ".fits");
+    fs.file(kN5 + "/STACKED/" + b + ".jpg.part");
+    fitsPart(rc + ".fits.part", whole - 2880);
+    fitsPart(re + ".fits.part", whole);
+    fs.file(kN5 + "/STACKED/" + e + ".jpg.part");
+    const std::string dj = kN5 + "/DARKRUNS/" + d + "/" + d + ".jpg";
+    fs.file(dj + ".part");
+    const Report r = check(fs, "/sd");
+    EXPECT_EQ(r.errors, 0);
+    EXPECT_TRUE(r.restored);
+    EXPECT_EQ(fs.kind(ra + ".fits"), Kind::File);
+    EXPECT_EQ(fs.kind(ra + ".fits.part"), Kind::None);
+    EXPECT_EQ(fs.kind(kN5 + "/STACKED/" + b + ".jpg"), Kind::File);
+    EXPECT_EQ(fs.kind(kN5 + "/STACKED/" + b + ".jpg.part"), Kind::None);
+    EXPECT_EQ(fs.kind(rc + ".fits"), Kind::None);
+    EXPECT_EQ(fs.kind(rc + ".fits.part"), Kind::None);
+    EXPECT_EQ(fs.kind(re + ".fits"), Kind::File);  // whole: kept; its cut JPEG goes (a re-stack makes it)
+    EXPECT_EQ(fs.kind(kN5 + "/STACKED/" + e + ".jpg"), Kind::None);
+    EXPECT_EQ(fs.kind(kN5 + "/STACKED/" + e + ".jpg.part"), Kind::None);
+    EXPECT_EQ(fs.kind(dj), Kind::None);
+    EXPECT_EQ(fs.kind(dj + ".part"), Kind::None);
+    EXPECT_EQ(r.removed, 3);
+    EXPECT_EQ(r.unstacked, 2);  // c and the dark run: frames only
+}
+
+// A part that is the only copy but cannot be renamed stays: an error, never removed.
+TEST(SdCheckTest, OnlyCopyPartThatCannotBeRenamedStays)
+{
+    char hdr[bridge::kFitsBlock];
+    bridge::FitsHeader h{-32, 100, 50, 20, 4, nullptr, "M42", "BGGR", "LIGHT", 3, nullptr, "t", nullptr, nullptr, 0};
+    ASSERT_EQ(bridge::fitsHeader(h, hdr, sizeof(hdr)), bridge::kFitsBlock);
+    FakeFs fs;
+    marked(fs);
+    const std::string a = "M42_20s_x2_n3_20261205213000", run = kN5 + "/RAWS/" + a;
+    for (const std::string &x : {kN5, kN5 + "/RAWS", run})
+        fs.dir(x);
+    const std::string p = run + "/" + a + ".fits.part";
+    fs.file(p);
+    fs.heads[p] = std::string(hdr, sizeof(hdr));
+    fs.sizes[p] = static_cast<long>(bridge::kFitsBlock) + 20160;
+    const std::string mp = "/sd/OAFE/DARKS/20s_x4_b2ispB_notemp.fits.part";  // a master's too
+    fs.file(mp);
+    fs.heads[mp] = std::string(hdr, sizeof(hdr));
+    fs.sizes[mp] = static_cast<long>(bridge::kFitsBlock) + 20160;
+    fs.failRename = true;  // a card error
+    const Report r = check(fs, "/sd");
+    EXPECT_EQ(r.errors, 2);
+    EXPECT_EQ(fs.kind(p), Kind::File);
+    EXPECT_EQ(fs.kind(mp), Kind::File);
+    EXPECT_EQ(r.removed, 0);
+}
+
+// A part whose header cannot be read (a transient card error at mount) may be the only copy: kept, an error, never
+// removed. A run's stack part and a master's alike.
+TEST(SdCheckTest, UnreadablePartIsKept)
+{
+    FakeFs fs;
+    marked(fs);
+    const std::string a = "M42_20s_x2_n3_20261205213000", run = kN5 + "/RAWS/" + a;
+    for (const std::string &x : {kN5, kN5 + "/RAWS", run})
+        fs.dir(x);
+    const std::string p = run + "/" + a + ".fits.part", mp = "/sd/OAFE/DARKS/20s_x4_b2ispB_notemp.fits.part";
+    fs.file(p);   // no head: the fake's read fails
+    fs.file(mp);
+    const Report r = check(fs, "/sd");
+    EXPECT_EQ(r.errors, 2);
+    EXPECT_EQ(fs.kind(p), Kind::File);
+    EXPECT_EQ(fs.kind(mp), Kind::File);
+    EXPECT_EQ(r.removed, 0);
+    EXPECT_FALSE(r.restored);
 }
 
 TEST(SdCheckTest, CatalogSwapIsFinishedOrUndone)

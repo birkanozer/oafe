@@ -21,14 +21,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   httpd (stream task priority, socket send buffer, the :81 server holding a socket). Check the release build too. (patch)
 - [ ] **Self-test of `/api/files` (written in fix/link-net-batch) not run yet:** run it on the bench on a card marked
   `SCRATCH.TXT` (its card tests format the card). (trivial)
-- [ ] night-tools final review leftovers (2026-12-08, none blocks a beta): (2) a repeated base name
-  (two phones with skewed clocks, a clock stepping back) reuses the folder and overwrites frames (`dirsJob`
-  `hw/Session.cpp:221-232` takes an existing folder as success): add the `-2` clash suffix; (3) `hw/Frame.cpp` close()
+- [ ] night-tools final review leftover (2026-12-08, does not block a beta): (3) `hw/Frame.cpp` close()
   waits up to 15 s on an old "httpd's 1 s timeout" assumption (now 10 s per stall): a slow preview download delays a
   session start. (patch)
-- [ ] Master swap leftovers (camera round task 6 review, Minor): (1) after a failed swap the kept `.part` can be overwritten
-  by a same-pair dark run before the next mount restores it; (2) a transient `stat` failure reads a good master as
-  absent (it then counts as "no dark yet" and a dark run may replace it). (patch)
 - [ ] **The 40 s x4 dark master on the bench card is bad** (median 132 against 94/104 for 30 s/50 s x4): redo it. (trivial)
 - [ ] Parked from the round v0.20 reviews (one line each, none blocks the beta):
   - B2: the `(home)` tag does not fit "Track here" in fr/es/tr; SET SITE confirms the default 45N/100E on a never-stored
@@ -59,11 +54,9 @@ file. Slices and their order: `docs/architecture.md` §8.
     allows 10 s. A send still running at the next `open()` gets its buffer pointers overwritten (~400 KB PSRAM leak).
   - The live view setup and a re-stack set no owner bit when the reserve is not held, so the loop's `reserveRetry` can
     take the block they are about to allocate; a re-stack's 202 counts a reserve an HTTPS session may borrow first. (patch)
-- [ ] The mount check deletes a run's `.part` that is the only copy after a failed rename (a re-stack recovers it); restore a whole part like `restoreMasters` does (camera round t08 review) (patch)
 - [ ] `rejected_pct=` counts the invalid window (~9 % of the frame), so it reads high; count only valid pixels (camera round t08) (patch)
 - [ ] A check that starts while the live view restarts can still land the live view's DMA buffer in the freed reserve hole (camera round t11 review) (patch)
 - [ ] `cam off` queued during the boot camera probe's retries (3 x 2 s) is ignored, the camera comes on anyway (t12 review) (trivial)
-- [ ] `writingTo` does not guard the master dark during the stack: a phone delete of the master mid-stack ends the stack with a "dark" failure (final review) (patch)
 - [ ] `kWbClip` never matches a bias-subtracted preview, so its clip rule does nothing there; re-derive it on bias-subtracted levels (final review) (patch)
 - [ ] A 20-frame session lost one exposure slot (bench t10, cause unproven: the driver's early handover missing once is the lead); the loop now logs "frame N: M exposure slot(s) lost before it", read the next night's log (patch)
 - [ ] The silent chip reset right after a stack started (bench t10; the stack task now has 12 KB, the cause is unproven: a brownout or glitch fits better than overflow); the boot log now names the reset reason: after any unexplained reboot read it, a reason other than 11 (ESP_RST_USB, the flasher's own reset) is the lead (patch)

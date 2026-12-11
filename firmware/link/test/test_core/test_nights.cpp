@@ -1,8 +1,10 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "core/Nights.hpp"
 
@@ -441,4 +443,54 @@ TEST(NightsTest, PhoneTime)
     EXPECT_EQ(phoneUtc("20261305T213000Z"), 0u);
     EXPECT_EQ(phoneUtc(""), 0u);
     EXPECT_EQ(phoneUtc(nullptr), 0u);
+}
+
+// A repeated run name (skewed phone clocks, a clock stepping back) never reuses an earlier run's folder: the next free
+// "-<n>" is made, and a STACKED JPEG left by a raws-only delete counts as taken too. The suffixed name reads back.
+TEST(NightsTest, NewRunDirTakesTheNextClashSuffix)
+{
+    struct Card
+    {
+        std::vector<std::string> there;
+        std::vector<std::string> made;
+        bool fail = false;
+    } card;
+    auto make = [](void *c, const char *dir, const char *jpg) {
+        auto &k = *static_cast<Card *>(c);
+        if (k.fail)
+            return -1;
+        for (const std::string &t : k.there)
+            if (t == dir || t == jpg)
+                return 0;
+        k.made.push_back(dir);
+        k.there.push_back(dir);
+        return 1;
+    };
+    const std::string base = "OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000";
+    char dir[kRunDirMax];
+    std::snprintf(dir, sizeof(dir), "%s", base.c_str());
+    ASSERT_TRUE(newRunDir(dir, sizeof(dir), make, &card));
+    EXPECT_EQ(base, dir);  // new: as it is
+    ASSERT_TRUE(newRunDir(dir, sizeof(dir), make, &card));
+    EXPECT_EQ(base + "-2", dir);  // the first run's folder is there
+    card.there.push_back("OAFE/NIGHTS/2026-12-05/STACKED/M42_20s_x2_n20_20261205213000-3.jpg");
+    std::snprintf(dir, sizeof(dir), "%s", base.c_str());
+    ASSERT_TRUE(newRunDir(dir, sizeof(dir), make, &card));
+    EXPECT_EQ(base + "-4", dir);  // -3's folder went, its JPEG stayed
+    Leaf l{};
+    ASSERT_TRUE(parseLeaf(std::strrchr(dir, '/') + 1, l));
+    EXPECT_FALSE(l.legacy);
+    EXPECT_EQ(l.count, 20);
+    char f[kLeafMax + 16];
+    ASSERT_TRUE(runFile(RunFile::Frame, std::strrchr(dir, '/') + 1, 1, f, sizeof(f)));
+    EXPECT_STREQ(f, "M42_20s_x2_n20_20261205213000-4_001.fits");
+    for (int n = 5; n <= 99; ++n)
+        card.there.push_back(base + "-" + std::to_string(n));
+    std::snprintf(dir, sizeof(dir), "%s", base.c_str());
+    EXPECT_FALSE(newRunDir(dir, sizeof(dir), make, &card));  // all taken
+    EXPECT_EQ(base, dir);
+    card.fail = true;
+    std::snprintf(dir, sizeof(dir), "OAFE/NIGHTS/NODATE/DARKRUNS/DARK_1s_x1_n3_S0004");
+    EXPECT_FALSE(newRunDir(dir, sizeof(dir), make, &card));  // a card failure
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/NODATE/DARKRUNS/DARK_1s_x1_n3_S0004");
 }

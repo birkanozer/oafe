@@ -847,6 +847,7 @@ export default {
     noloader: "die Steuerung hat keinen OAFE-Loader (einmal mit dem ST-Link flashen)", custom: "eigener Build: mit dem Installer aktualisieren", board: "für eine andere Platine gebaut", refused: "vom Drive abgelehnt (Bewegung oder Nachführung?)", nosync: "der Loader der Steuerung hat nicht geantwortet", noreply: "der Loader der Steuerung antwortet nicht mehr", backup: "Sicherung der Einstellungen fehlgeschlagen", noanswer: "der Drive hat nach dem Update nicht geantwortet", image: "keine OAFE-Drive-Firmware-Datei", nofile: "keine OAFE-Drive-Firmware auf der Karte", crc: "die geschriebene Firmware ist fehlerhaft", flash: "Flash-Fehler auf der Steuerung", toobig: "zu groß für die Steuerung",
     origin: "vom Link abgelehnt (Origin)", size: "falsche Dateigröße", type: "falsche Dateiart",
     oldrun: "diese Serie stammt aus der Zeit vor dem Binning (volle Auflösung): ihr Stack bleibt, wie er ist, sie kann nicht erneut gestackt werden",
+    kept: "die einzige Stack-Kopie dieser Serie ist eine abgebrochene Datei, die die Kartenprüfung beim nächsten Start des Link zurücklegt: den Link neu starten, dann erneut stacken",
     busy: "Link belegt", target: "falsches Ziel", partition: "keine Partition", write: "Flash-Schreibfehler",
     end: "Image-Prüfung fehlgeschlagen", signature: "nicht mit dem OAFE-Release-Schlüssel signiert", nosig: "Signatur fehlt",
     offline: "kein Internet (mit einem Hotspot verbinden)", notfound: "Release oder Datei nicht gefunden", ratelimit: "GitHub lehnt gerade ab, später nochmal",

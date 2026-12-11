@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -619,6 +620,16 @@ TEST(SessionTest, LogHeadIsKeyValue)
     EXPECT_STREQ(sessionEndReason(nullptr, "nudge"), "nudge");
     EXPECT_STREQ(sessionEndReason("card", "cancel"), "card");
     EXPECT_STREQ(sessionEndReason("frame", nullptr), "frame");
+}
+
+// A re-stack must not write over (or remove) a run's part that is its stack's only copy after a failed swap.
+TEST(SessionTest, StackPartWaitsOnlyWhenItsFileIsGone)
+{
+    EXPECT_TRUE(stackPartWaits(5000, 0, -1));       // the part, no file: the only copy
+    EXPECT_FALSE(stackPartWaits(5000, 0, 4000));    // the file is there: the part is a cut one
+    EXPECT_FALSE(stackPartWaits(-1, ENOENT, -1));   // no part: a first stack
+    EXPECT_FALSE(stackPartWaits(-1, ENOENT, 4000));
+    EXPECT_TRUE(stackPartWaits(-1, EIO, -1));       // a card error: it may be there
 }
 
 TEST(SessionTest, DarkMatchesOnlyItsSettings)

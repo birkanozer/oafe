@@ -635,7 +635,7 @@ share (below):
     50 frames two passes, each strip's frames read twice); the stack rule (star-safe hot, cold) 18 rows behind the
     combine, per part of up to R rows with its own sigma, the reference frame's stars masked (`calibRuleAdd`). Then the
     float FITS (ADU above the bias), the preview, the colour JPEG, both written as `.part` and renamed once both are
-    whole (a failed or stopped stack leaves the run's earlier ones; `core/SdCheck` removes a part a power cut left). Without a matching master (or a session that did
+    whole (a failed or stopped stack leaves the run's earlier ones; `core/SdCheck` removes a part a power cut left, or puts it back when a failed swap left it as the only copy). Without a matching master (or a session that did
     not prepare it): no bias, dark or list repair, combine and stack rule only. session.txt: the calibration (k
     range, list repairs per frame), the combiner and `rejected_pct=` (over the sensor's valid area), `repair_hot=`/`repair_cold=`, `bias=`,
     `temporal_sigma=`, step times (`stack: reads ... jpeg ... s`); the FITS two `HISTORY` cards for them besides the

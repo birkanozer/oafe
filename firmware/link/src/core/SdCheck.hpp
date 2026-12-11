@@ -24,13 +24,16 @@
 //   every one found is from before this mount.
 // - A master dark's swap (DARKS/<name>.fits.part, then the old one removed, then the part renamed): a part whose master
 //   is missing and whose size is exactly a whole master (its own header: BITPIX -32, NAXIS1/2, one 2880-byte block of
-//   cards, 4 bytes a pixel, padded to 2880) is renamed to <name>.fits (a power cut between the remove and the rename);
-//   any other part is removed with the rest.
+//   cards, 4 bytes a pixel, padded to 2880) is renamed to <name>.fits (a power cut between the remove and the rename;
+//   one that cannot be renamed or read stays, an error); any other part is removed with the rest.
 // - The catalog swap (stars.bin -> stars.bin.old, stars.bin.part -> stars.bin): stars.bin missing with a
 //   stars.bin.old there is put back; an old copy beside a stars.bin is removed.
 // - A stack's own temp files (hw/Session writes the stack FITS and JPEG as <name>.part and renames them once both are
 //   whole, so a cut or failed stack never touches the run's earlier ones): a run's <leaf>.fits.part and its JPEG's
-//   <jpg>.part (STACKED, or a dark run's own folder) are removed. STACKED may hold one (scan: ours).
+//   <jpg>.part (STACKED, or a dark run's own folder) are removed, unless one is the only copy (a swap removes the old
+//   file before its rename: a cut or failed rename leaves the part): a whole FITS part whose FITS is gone, or a JPEG
+//   part whose JPEG is gone once the FITS swap was done (no FITS part, the FITS there), is renamed into place instead.
+//   STACKED may hold one (scan: ours).
 // - A run folder (any night's RAWS or DARKRUNS) with no stack (neither its STACKED JPEG, or a dark run's own, nor its
 //   stack FITS) stays (it can be re-stacked) and is listed in the report as "<night>/<GROUP>/<name>".
 // - Never deletes user data: frames, stacks and darks are only listed, never removed.

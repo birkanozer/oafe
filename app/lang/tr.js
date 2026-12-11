@@ -843,6 +843,7 @@ export default {
     noloader: "kontrol kartında OAFE yükleyicisi yok (bir kez ST-Link ile yükleyin)", custom: "özel derleme: kurulum aracıyla güncelleyin", board: "başka bir kart için yapılmış", refused: "Drive reddetti (hareket ya da takip mi var?)", nosync: "kontrol kartının yükleyicisi yanıt vermedi", noreply: "kontrol kartının yükleyicisi yanıt vermeyi bıraktı", backup: "ayar yedeği kaydedilemedi", noanswer: "Drive güncellemeden sonra yanıt vermedi", image: "OAFE Drive yazılım dosyası değil", nofile: "kartta OAFE Drive yazılımı yok", crc: "yazılan yazılım denetimden geçmedi", flash: "kontrol kartında flash hatası", toobig: "kontrol kartı için fazla büyük",
     origin: "Link reddetti (origin)", size: "dosya boyutu yanlış", type: "dosya türü yanlış",
     oldrun: "bu çekim binning öncesinden (tam çözünürlük): yığını olduğu gibi kalır, yeniden yığılamaz",
+    kept: "bu çekimin tek yığın kopyası, kart denetiminin Link'in bir sonraki açılışında geri koyduğu yarım bir dosya: Link'i yeniden başlatın, sonra yeniden yığın",
     busy: "Link meşgul", target: "hedef hatalı", partition: "bölüm yok", write: "flaş yazma hatası",
     end: "imaj denetimi başarısız", signature: "OAFE sürüm anahtarıyla imzalı değil", nosig: "imza yok",
     offline: "internet yok (bir hotspot'a bağlanın)", notfound: "sürüm ya da dosya bulunamadı", ratelimit: "GitHub şimdilik reddetti, sonra deneyin",

@@ -252,6 +252,11 @@ constexpr const char *kTempKeyNone = "notemp";
 // Master darks: /OAFE/DARKS/<darkName>, e.g. "5s_x1_b2ispB_notemp.fits" (the exposure as the frames really had it, through
 // sessionExpText, so a light and a dark of the same request always meet). False when it does not fit `cap`.
 bool darkName(double exposure, int gain, char *out, size_t cap);
+// Whether a stack must not start because one of its run's parts is the only copy (a failed swap removed the file and
+// kept <file>.part; the mount check puts it back): the stack would write over it ("wb") or remove it. From stat():
+// sizes (-1 when it failed) and the part's errno. A part whose stat failed with anything but ENOENT may be there; a file
+// whose stat failed counts as gone. Refused with "kept".
+bool stackPartWaits(long partSize, int partErr, long fileSize);
 
 // False for a master made before the exposure fix: EXPTIME over kExpCutBeforeFix and no OAFEVTS card (the frames
 // carry it since). Such a master counts as missing everywhere. True for any other header, also one with no EXPTIME

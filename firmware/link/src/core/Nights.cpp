@@ -289,6 +289,29 @@ bool stackJpg(const char *dir, char *out, size_t cap)
            fits(std::snprintf(out, cap, "%s/%s", dir, name), cap);
 }
 
+bool newRunDir(char *dir, size_t cap, int (*make)(void *, const char *, const char *), void *ctx)
+{
+    char cand[kRunDirMax + 4], jpg[kRunDirMax + 16];
+    const size_t lim = cap < sizeof(cand) ? cap : sizeof(cand);
+    for (int n = 1; n <= 99; ++n)
+    {
+        const bool named = n == 1 ? fits(std::snprintf(cand, sizeof(cand), "%s", dir), lim)
+                                  : fits(std::snprintf(cand, sizeof(cand), "%s-%d", dir, n), lim);
+        const char *leaf = named ? std::strrchr(cand, '/') : nullptr;
+        if (!leaf || std::strlen(leaf + 1) >= kLeafMax || !stackJpg(cand, jpg, sizeof(jpg)))
+            return false;  // the run's id holds its leaf (kLeafMax)
+        const int r = make(ctx, cand, jpg);
+        if (r < 0)
+            return false;
+        if (r > 0)
+        {
+            std::memcpy(dir, cand, std::strlen(cand) + 1);
+            return true;
+        }
+    }
+    return false;
+}
+
 namespace
 {
 bool parseLeafInto(const char *leaf, Leaf &out)
@@ -314,7 +337,7 @@ bool parseLeafInto(const char *leaf, Leaf &out)
     }
     if (k < 4)
         return false;
-    // A clash suffix "-<n>" at the end of the name (older Links wrote them for a taken name).
+    // A clash suffix "-<n>" at the end of the name (newRunDir for a taken name; older Links wrote them too).
     size_t last = len[k - 1];
     if (const char *dash = static_cast<const char *>(std::memchr(part[k - 1], '-', last)))
     {

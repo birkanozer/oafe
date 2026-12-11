@@ -112,8 +112,14 @@ bool runDir(const char *night, Group g, const char *leaf, char *out, size_t cap)
 // "OAFE/NIGHTS/<night>/STACKED/<leaf>.jpg" for a RAWS folder, "<dir>/<runFile StackJpg>" for a dark run (its JPEG
 // stays in its folder) or any other folder. False when it does not fit `cap`.
 bool stackJpg(const char *dir, char *out, size_t cap);
+// A new run folder, never an earlier run's (two phones with skewed clocks or a clock stepping back give a repeated name,
+// whose frames would overwrite the earlier run's): `dir` (card-relative, runDir's form) as it is, else with the clash
+// suffix "-2" up to "-99" (parseLeaf reads it). `make(ctx, dir, jpg)` gets each candidate and its stackJpg: 1 made new,
+// 0 taken (the folder, or its STACKED JPEG left by a raws-only delete, is there), -1 the card failed. True with `dir`
+// the one made; false (`dir` as it came) on a card failure or all 99 taken.
+bool newRunDir(char *dir, size_t cap, int (*make)(void *ctx, const char *dir, const char *jpg), void *ctx);
 
-// A run folder name read back, new or old form (also with a "-<n>" clash suffix at its end, as older Links wrote);
+// A run folder name read back, new or old form (also with a "-<n>" clash suffix at its end: newRunDir, older Links);
 // false, out cleared, for another name. The new form is told by its end (a 14-digit UTC time or S nnnn), the old one by its
 // start, so a target such as 213000 or S0007 is no trouble.
 struct Leaf

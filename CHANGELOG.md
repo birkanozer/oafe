@@ -54,6 +54,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   movers (`make_star_names.py`: Barnard's Star, Proxima Centauri, Rigil Kentaurus, Toliman, Keid, Arcturus) and are
   matched at `stars.bin`'s epoch; the list's Barnard's Star row is its epoch-1991.25 position, moved to 2000 by the
   script.
+- Link sessions: a run whose name is already taken on the card (two phones with skewed clocks, a clock stepping back)
+  gets the next free clash suffix (`..._20261205213000-2`) instead of writing into the earlier run's folder and
+  overwriting its frames and stack; a STACKED JPEG left by a raws-only delete counts as taken too.
+- Link card check at mount: a run's stack FITS or JPEG `.part` that is the only copy (the stack's swap removed the old
+  file and the rename failed or was cut) is put back instead of removed: a whole FITS part whose FITS is gone, a JPEG
+  part whose JPEG is gone once the FITS swap was done. A stack cut while it encoded the JPEG keeps its whole FITS (the
+  JPEG comes back with a re-stack); a dark run that made the master loses only its JPEG preview part. A part (a run's
+  or a master's) whose header cannot be read at mount, or that cannot be renamed, is kept and counted as an error.
+- Link re-stack: a stack whose run still holds the only copy of its stack FITS or JPEG as a `.part` (a failed swap,
+  before the next mount's card check puts it back) is refused with `kept` instead of writing over that part or removing
+  it; a stack now removes only the JPEG part it wrote itself.
+- Link master darks: a dark run no longer replaces a master that only seemed missing. A card read error on the master
+  (anything but "no such file") reads its header as usual and keeps it when the frame count says so; before, it
+  counted as no master and was replaced whatever its count. "Create dark frames" counts such a pair as having its
+  master. A master whose `.part` waits after a failed swap (the only copy until the next mount's card check puts it
+  back) is not overwritten by the next run of the same pair: that run's stack goes to its own DARKRUNS folder.
 
 ## [v0.22.0-beta.2] - 2026-12-11
 
