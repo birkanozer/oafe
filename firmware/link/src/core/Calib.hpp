@@ -12,10 +12,12 @@
 namespace bridge
 {
 constexpr int kCalibW = 1280, kCalibH = 948;
-// Called by the long loops every 64 rows and after each pass over the samples (calibFrame, the master prep, the stack
-// rule): the device sets it to a one-tick delay so the idle task runs (task watchdog: the camera and stack tasks do
-// seconds of this on core 0 without blocking); null on the host.
+// Called by the long loops (calibFrame, the master prep, the stack rule) once per 100 ms of work by calibClockUs, or
+// with no clock every 64 rows and after each pass over the samples: the device sets it to a one-tick delay so the idle
+// task runs (task watchdog: the camera and stack tasks do seconds of this on core 0 without blocking); null on the host.
 extern void (*calibYield)();
+// The step timing's clock (µs): the device sets it to esp_timer_get_time; null on the host (every step time 0).
+extern int64_t (*calibClockUs)();
 constexpr int kCalibStride = 7;                // a sample is every 7th free pixel in raster order (the first one too)
 constexpr int16_t kCalibNone = INT16_MIN;      // a dropped sample, or a strip value with no frame behind it
 constexpr int kCalibHalo = 17;                 // rows a strip needs on each side for the stack rule
@@ -75,6 +77,7 @@ struct CalibPrep
     int16_t *binX;    // X summed per 2x2 cell, (w/2)*(h/2), ADU x 16
     int64_t *work;    // calibWorkWords(w)
     int freeBin, hotBin;  // pass 1's thresholds (1/16 ADU bins)
+    uint32_t usMedian = 0, usBox = 0;  // step times of both passes (calibClockUs): the 8-neighbour medians, pass 2's box
 };
 // Pass 1: the 99.9th percentile of X over the valid pixels and the 99th of its excess over the median of the 8
 // same-colour neighbours over the whole frame (4096-bin histograms in `work`).
@@ -142,12 +145,19 @@ struct CalibRun
     float k             = 1;  // the last k: the next fit's fallback (1 for frame 1)
     float temporalSigma = 0;  // ADU, set at frame 2; 0 = not measured
 };
+// calibFrame's step times, µs (calibClockUs): hp(L) at the samples (box mean included), both k fits, the star image,
+// the star search with the master check, the samples near the stars dropped, the frame and temporal sigma.
+struct CalibSteps
+{
+    uint32_t hp, fit, starImage, search, drop, sigma;
+};
 struct CalibFrame
 {
     float k;        // the k used (the fallback's on a failed fit; 0 with no master)
     bool fallback;  // the fit guard gave the previous k
     float sigma;    // the frame sigma, ADU
     int stars;      // found in `win` of the star image (stackFindStars, at most max) and kept by the master check
+    CalibSteps us{};
 };
 // One frame L (ADU, w x h in memory; frame counts from 1): hp(L) at the samples, the k fit, the star image (img, w/2 x
 // h/2) and its stars, the master check, the samples near the stars dropped and k fitted again, the frame sigma; frames 1

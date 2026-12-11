@@ -751,6 +751,7 @@ struct PrepRows
     int next = 0;   // the next row to read
     int n    = 0;   // this job's rows from `next`
     bool ok  = true;
+    uint32_t readMs = 0;  // in the card jobs
 };
 bool prepReadJob(void *p)
 {
@@ -778,8 +779,10 @@ const float *prepRow(void *ctx, int y)
     auto &p = *static_cast<PrepRows *>(ctx);
     while (p.ok && p.next <= y)
     {
-        p.n  = kH - p.next < kPrepChunk ? kH - p.next : kPrepChunk;
-        p.ok = !p.stop() && sd::job(prepReadJob, &p);
+        p.n               = kH - p.next < kPrepChunk ? kH - p.next : kPrepChunk;
+        const uint32_t r0 = millis();
+        p.ok              = !p.stop() && sd::job(prepReadJob, &p);
+        p.readMs += millis() - r0;
         p.next += p.n;
         if (p.idle)
             p.idle();  // live view requests (a pass takes seconds)
@@ -789,9 +792,11 @@ const float *prepRow(void *ctx, int y)
 
 // The master prep (core/Calib calibPrepPass1/2) from the master at darkPath (its rows as X = D - run.bias) into `cb`:
 // run.x, run.binX, the free mask and the hot list (kMemStackHotCap). run.work must be there. nullptr, or why not:
-// "no memory for", "could not read", "stopped" (nothing of it is left in `cb` then).
+// "no memory for", "could not read", "stopped" (nothing of it is left in `cb` then). steps: the prep's step times
+// for the log, "reads R, median M, box B ms" (both passes), or nullptr.
 const char *prepMaster(BufSet &cb, const char *darkPath, uint8_t *io, uint8_t *freeBits, CalibRun &run, uint32_t *&hot,
-                       size_t &nHot, size_t &nx, void (*idle)(), bool (*stop)())
+                       size_t &nHot, size_t &nx, void (*idle)(), bool (*stop)(), char *steps = nullptr,
+                       size_t stepsCap = 0)
 {
     const size_t cap = calibSampleCap(kW, kH);
     auto *x          = cb.maybe<int16_t>(cap, MemKind::Psram);
@@ -808,6 +813,10 @@ const char *prepMaster(BufSet &cb, const char *darkPath, uint8_t *io, uint8_t *f
             calibPrepPass2(p, prepRow, &pass2);
     }
     cb.drop(ring);
+    if (steps)
+        std::snprintf(steps, stepsCap, "reads %lu, median %lu, box %lu ms",
+                      static_cast<unsigned long>(pass1.readMs + pass2.readMs),
+                      static_cast<unsigned long>(p.usMedian / 1000), static_cast<unsigned long>(p.usBox / 1000));
     if (room && pass1.ok && pass2.ok)
     {
         run.x    = x;
@@ -1940,6 +1949,7 @@ bool working()
 bool begin()
 {
     calibYield = [] { vTaskDelay(1); };  // core/Calib's long loops: one tick for the idle task (task watchdog)
+    calibClockUs = [] { return static_cast<int64_t>(esp_timer_get_time()); };  // core/Calib's step times
     return files::begin() &&
            xTaskCreatePinnedToCoreWithCaps(stackRun, "stack", kStackStack, nullptr, tskIDLE_PRIORITY + 1, &stackTask, 0,
                                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
@@ -2322,7 +2332,9 @@ void capture(const Job &taken, void (*idle)())
                       "%s%s%s"
                       "per frame: t = ms after start; mean/median/sd/min/max/zero/sat (>=250)/hot (>= median + 20) in ADU over the "
                       "frame (mean = the frame's level: scene light plus black and sensor glow); stars on the 640x474 star image; dx/dy = shift to frame 1 in file pixels; k = dark scale to "
-                      "the master, sigma = frame noise (ADU), die = ESP32 C, calib frame = calibration ms\n",
+                      "the master, sigma = frame noise (ADU), die = ESP32 C, calib frame = calibration ms "
+                      "(its steps: hp(L) at the samples, k fits, star image, star search, near-star drop, sigma; "
+                      "stats = the frame statistics above)\n",
                       job.id, kBridgeVersion, kBayer, q.target[0] ? q.target : "(none)",
                       q.time[0] ? q.time : "(none: NODATE, folder numbered)", exp,
                       metered ? "locked by the Auto probe" : "requested", t.exposure, t.lines, t.hts, t.frame, q.count,
@@ -2355,7 +2367,7 @@ void capture(const Job &taken, void (*idle)())
         run.free          = freeBits;
         calibOn           = cbufs.ok();
         char darkFile[40] = "", darkPath[96] = "";
-        static char line[200];  // camera task only (off its stack)
+        static char line[256];  // camera task only (off its stack)
         line[0] = '\0';
         if (calibOn && !q.dark && darkName(t.exposure, q.gain, darkFile, sizeof(darkFile)))
         {
@@ -2371,12 +2383,15 @@ void capture(const Job &taken, void (*idle)())
         if (master)
         {
             size_t nx       = 0;
-            const char *why = prepMaster(cbufs, darkPath, io, freeBits, run, hot, nHot, nx, idle, stopRequested);
+            char steps[64]  = "";
+            const char *why = prepMaster(cbufs, darkPath, io, freeBits, run, hot, nHot, nx, idle, stopRequested, steps,
+                                         sizeof(steps));
             if (!why)
                 std::snprintf(line, sizeof(line),
-                              "calib: master OAFE/DARKS/%s, bias %.2f, %u samples, %u hot list pixels, prep %lu ms\n",
+                              "calib: master OAFE/DARKS/%s, bias %.2f, %u samples, %u hot list pixels, prep %lu ms "
+                              "(%s)\n",
                               darkFile, run.bias, static_cast<unsigned>(nx), static_cast<unsigned>(nHot),
-                              static_cast<unsigned long>(millis() - p0));
+                              static_cast<unsigned long>(millis() - p0), steps);
             else
             {
                 master = false;
@@ -2473,7 +2488,14 @@ void capture(const Job &taken, void (*idle)())
         const uint32_t c0 = millis();
         CalibFrame cf{0, false, 0, 0};
         if (calibOn)
+        {
+            // At the SD and files tasks' priority (1, core 0), so card jobs share the core by time slices; at the
+            // camera task's 2 they got one tick per calibYield and timed out (bench 2026-12-10). The buffer is back.
+            const UBaseType_t prio = uxTaskPriorityGet(nullptr);
+            vTaskPrioritySet(nullptr, tskIDLE_PRIORITY + 1);
             cf = calibFrame(run, shot, k, bin, stars, 2 * kMaxStars, kStarWin);
+            vTaskPrioritySet(nullptr, prio);
+        }
         const int ns = calibOn && !q.dark ? (cf.stars < kMaxStars ? cf.stars : kMaxStars) : binnedStars(shot, kB2, bin, stars);
         const uint32_t calibMs = millis() - c0;
         if (k == 2)
@@ -2511,7 +2533,9 @@ void capture(const Job &taken, void (*idle)())
             gf = GuideFrame{found, fx * kStackBin, fy * kStackBin, m, ns, startMs, endMs};  // sensor px, as GDE2
         }
         guide::onFrame(gf, GuideSource::Session);  // before the save: a correction runs while the card writes
-        const Stats st = frameStats(shot, kB2);
+        const uint32_t s0 = millis();
+        const Stats st    = frameStats(shot, kB2);
+        const uint32_t statsMs = millis() - s0;
         portENTER_CRITICAL(&lock);
         curSat = 100.0f * static_cast<float>(st.sat) / st.n;  // the page warns over 1 %
         portEXIT_CRITICAL(&lock);
@@ -2531,7 +2555,7 @@ void capture(const Job &taken, void (*idle)())
         }
         const size_t hn = fitsHeader(fh, hdr, sizeof(hdr));
         char path[kRunPathMax], ct[kSessionCalibTextMax] = "";
-        static char line[320];  // camera task only (off its 8 KB stack, beside calibFrame's)
+        static char line[448];  // camera task only (off its 8 KB stack, beside calibFrame's)
         framePath(job.dir, job.id, k, path, sizeof(path));
         if (calibOn && !sessionCalibText(master, cf.k, cf.fallback, cf.sigma, fh.die, ct, sizeof(ct)))
             ct[0] = '\0';
@@ -2542,14 +2566,25 @@ void capture(const Job &taken, void (*idle)())
             static_cast<unsigned long>(st.zero), static_cast<unsigned long>(st.sat), static_cast<unsigned long>(st.hot),
             ns, fi.dx, fi.dy, ct, k == 1 ? " (reference)" : fi.aligned ? "" : " (not aligned: zero offset)");
         if (calibOn && ln > 0 && static_cast<size_t>(ln) < sizeof(line))  // B7 reads the camera task's time per frame
-            std::snprintf(line + ln, sizeof(line) - ln, "calib frame %d: %lu ms\n", k, static_cast<unsigned long>(calibMs));
+        {
+            auto ms = [](uint32_t us) { return static_cast<unsigned long>(us / 1000); };
+            std::snprintf(line + ln, sizeof(line) - ln,
+                          "calib frame %d: %lu ms (hp %lu, fit %lu, star image %lu, search %lu, drop %lu, sigma %lu, "
+                          "stats %lu)\n",
+                          k, static_cast<unsigned long>(calibMs), ms(cf.us.hp), ms(cf.us.fit), ms(cf.us.starImage),
+                          ms(cf.us.search), ms(cf.us.drop), ms(cf.us.sigma), static_cast<unsigned long>(statsMs));
+        }
         FrameJob fj{path, hdr, hn, shot, io, line, logPath};
         const uint32_t w0 = millis();
         const bool ok     = hn > 0 && sd::job(frameJob, &fj);
         if (idle)
             idle();  // live view requests that came during the write
-        blog::printf("session %s: frame %d %s in %lu ms: %s", job.id, k, ok ? "saved" : "FAILED",
-                      static_cast<unsigned long>(millis() - w0), line);
+        // Two prints: the log's 256-byte buffer would cut the calibration's step times.
+        const int head = ln > 0 && static_cast<size_t>(ln) < sizeof(line) ? ln : static_cast<int>(std::strlen(line));
+        blog::printf("session %s: frame %d %s in %lu ms: %.*s", job.id, k, ok ? "saved" : "FAILED",
+                      static_cast<unsigned long>(millis() - w0), head, line);
+        if (line[head])
+            blog::printf("%s", line + head);
         if (!ok)
         {
             error = "card";

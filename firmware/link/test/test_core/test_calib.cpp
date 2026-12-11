@@ -1207,10 +1207,12 @@ TEST(CalibTest, LiveFrame)
     EXPECT_NEAR(dark.temporalSigma, 1.5, 0.2);
 }
 
-// The device's yield hook (task watchdog, bench t10: a no-master frame starved IDLE0 past 5 s): called through every
-// long pass of a frame, never changing a result.
+// The device's yield hook (task watchdog, bench t10: a no-master frame starved IDLE0 past 5 s), never changing a result.
+// No clock (the host): every 64 rows and after each pass. A clock (the device): once per 100 ms of work.
 int yields = 0;
 void countYield() { ++yields; }
+int64_t fakeUs = 0;
+int64_t fakeClock() { return fakeUs += 1000; }  // 1 ms a reading
 
 TEST(CalibTest, LongLoopsYieldWithoutChangingTheResult)
 {
@@ -1229,13 +1231,25 @@ TEST(CalibTest, LongLoopsYieldWithoutChangingTheResult)
     calibYield = countYield;
     CalibRun b{W, H, valid.data(), nullptr, nullptr, kBias, work.data(), sw.data(), y.data(), r1.data()};
     const CalibFrame paced = calibFrame(b, frame.data(), 1, img.data(), st, 60, calibStarWin(2));
-    calibYield = nullptr;
+    const int byRows = yields;
     // hp samples, the star image's two passes and the near-star drop every 64 rows (14 + 7 + 7 + 14), plus the
     // frame sigma's four sample passes.
-    EXPECT_GE(yields, 14 + 7 + 7 + 14 + 4);
+    EXPECT_GE(byRows, 14 + 7 + 7 + 14 + 4);
     EXPECT_EQ(paced.stars, plain.stars);
     EXPECT_FLOAT_EQ(paced.sigma, plain.sigma);
     EXPECT_FLOAT_EQ(paced.k, plain.k);
+    // By time: a reading per row and per pass at 1 ms each, so about one yield per 100 rows or passes.
+    yields       = 0;
+    calibClockUs = fakeClock;
+    CalibRun c{W, H, valid.data(), nullptr, nullptr, kBias, work.data(), sw.data(), y.data(), r1.data()};
+    const CalibFrame timed = calibFrame(c, frame.data(), 1, img.data(), st, 60, calibStarWin(2));
+    calibClockUs = nullptr;
+    calibYield   = nullptr;
+    EXPECT_GE(yields, 20);  // 948 + 474 + 474 + the drop's 948 row readings alone
+    EXPECT_LT(yields, 60);
+    EXPECT_EQ(timed.stars, plain.stars);
+    EXPECT_FLOAT_EQ(timed.sigma, plain.sigma);
+    EXPECT_GT(timed.us.hp, 0u);  // the step times come from the same clock
 }
 
 // A strip under 15 rows (948 % 16 leaves 4): scratch of exactly 3w floats (the floor of max(rows*w/5+1, 3w)) is enough.
@@ -1546,4 +1560,137 @@ TEST(CalibTest, SyntheticRunMatchesReference)
     for (size_t p = 0; p < img.size(); ++p)
         differ += std::fabs(img[p] - ref.out[p]) > 1e-4;
     EXPECT_LE(differ, 8u);  // a marginal pixel under a strip's own sigma (StackRule's tolerance)
+}
+
+// The per-frame calibration, the master prep, the list repair and the stack rule pinned byte for byte (m01 t02: the
+// speed-up changes no output). Its own fixture from integer random numbers and exact float steps only (no libm), so the
+// digests hold on any IEEE host; recorded from the path before the speed-up.
+namespace
+{
+struct Digest
+{
+    uint64_t h = 1469598103934665603ull;
+    template <class T> void add(const T *p, size_t n)
+    {
+        const auto *b = reinterpret_cast<const uint8_t *>(p);
+        for (size_t i = 0; i < n * sizeof(T); ++i)
+            h = (h ^ b[i]) * 1099511628211ull;
+    }
+    template <class T> void add(const T &v) { add(&v, 1); }
+};
+}  // namespace
+
+TEST(CalibTest, OutputsPinned)
+{
+    std::mt19937 g(4242);
+    std::vector<float> X(static_cast<size_t>(W) * H);
+    for (float &v : X)  // one draw per statement: the order of operands is unspecified
+    {
+        v = static_cast<float>(g() % 2400) / 1024.f;
+        if (g() % 300 == 0)
+            v += 50.f + static_cast<float>(g() % 150);
+    }
+    // 30 stars: a 5x5 block of integer weights x flux / 64, at even sensor pixels.
+    std::vector<int> sx, sy, sf;
+    for (int i = 0; i < 30; ++i)
+    {
+        sx.push_back((80 + static_cast<int>(g() % 1100)) & ~1);
+        sy.push_back((20 + static_cast<int>(g() % 900)) & ~1);
+        sf.push_back(40 + static_cast<int>(g() % 400));
+    }
+    auto light = [&](float k, uint32_t seed, bool stars) {
+        std::mt19937 n(seed);
+        std::vector<uint8_t> L(X.size());
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x)
+            {
+                const size_t i = static_cast<size_t>(y) * W + x;
+                const float v  = 67.f + 8.f + static_cast<float>((x & 1) + 2 * (y & 1)) + static_cast<float>(x) / 512.f +
+                                 k * X[i] + static_cast<float>(static_cast<int>(n() % 7) - 3);
+                L[i] = static_cast<uint8_t>(std::max(0L, std::min(255L, std::lrint(v))));
+            }
+        for (size_t s = 0; stars && s < sx.size(); ++s)
+            for (int dy = -2; dy <= 2; ++dy)
+                for (int dx = -2; dx <= 2; ++dx)
+                {
+                    uint8_t &p = L[static_cast<size_t>(sy[s] + dy) * W + sx[s] + dx];
+                    p = static_cast<uint8_t>(std::min(255, p + sf[s] * (9 - dx * dx - dy * dy) / 64));
+                }
+        return L;
+    };
+    Digest d;
+    // The master prep.
+    std::vector<uint8_t> free(static_cast<size_t>(W) * H / 8);
+    std::vector<int16_t> x(calibSampleCap(W, H)), binX(static_cast<size_t>(W / 2) * (H / 2));
+    std::vector<uint32_t> hot(static_cast<size_t>(W) * H / 100 + 1);
+    std::vector<int64_t> work(calibWorkWords(W));
+    CalibPrep p{W, H, free.data(), x.data(), 0, hot.data(), hot.size(), 0, binX.data(), work.data(), 0, 0};
+    Ring r1{&X}, r2{&X};
+    calibPrepPass1(p, Ring::get, &r1);
+    calibPrepPass2(p, Ring::get, &r2);
+    d.add(free.data(), free.size());
+    d.add(x.data(), p.nx);
+    d.add(hot.data(), p.nHot);
+    d.add(binX.data(), binX.size());
+    d.add(p.freeBin);
+    d.add(p.hotBin);
+    const uint64_t prepDigest = d.h;
+    // Frames: master (frame 3 a fallback: k below the guard), no master, a dark run.
+    std::vector<int16_t> y(x.size()), r1s(x.size());
+    std::vector<float> sw(calibStarWork(W, H));
+    std::vector<uint16_t> img(binX.size());
+    std::vector<uint8_t> valid(free.size());
+    calibFreeMask(W, H, nullptr, 0, valid.data());
+    Star st[60];
+    const CalibWin win = calibStarWin(2);
+    CalibRun runs[3] = {
+        {W, H, free.data(), x.data(), binX.data(), 67.f, work.data(), sw.data(), y.data(), r1s.data()},
+        {W, H, valid.data(), nullptr, nullptr, 67.f, work.data(), sw.data(), y.data(), r1s.data()},
+        {W, H, valid.data(), nullptr, nullptr, 67.f, work.data(), nullptr, y.data(), r1s.data()}};
+    int fallbacks = 0, found = 0;
+    for (int ri = 0; ri < 3; ++ri)
+        for (int f = 1; f <= 3; ++f)
+        {
+            const auto L       = light(f == 3 && ri == 0 ? 0.f : 1.25f, 100 * ri + f, ri < 2);  // frame 3: no dark, k 0
+            const CalibFrame c = calibFrame(runs[ri], L.data(), f, ri < 2 ? img.data() : nullptr, st, 60, win);
+            d.add(c.k);
+            d.add(c.fallback);
+            d.add(c.sigma);
+            d.add(c.stars);
+            d.add(st, static_cast<size_t>(c.stars));
+            d.add(y.data(), y.size());
+            d.add(runs[ri].temporalSigma);
+            if (ri < 2)
+                d.add(img.data(), img.size());
+            fallbacks += c.fallback;
+            found += c.stars;
+        }
+    EXPECT_EQ(fallbacks, 1);  // the fixture reaches the guard's path
+    EXPECT_GT(found, 100);
+    // The list repair and the stack rule on a calibrated frame.
+    const auto L = light(1.25f, 900, true);
+    std::vector<uint16_t> D(X.size());
+    for (size_t i = 0; i < D.size(); ++i)
+        D[i] = static_cast<uint16_t>(std::lrint(std::min(255.f, X[i] + 67.f) * 256));
+    std::vector<float> C(X.size());
+    calibApply(L.data(), D.data(), C.size(), 67.f, 1.25f, C.data());
+    std::vector<uint8_t> flags(p.nHot);
+    d.add(calibListRepair(C.data(), L.data(), W, H, 0, 0, H, hot.data(), p.nHot, 1.6f, flags.data()));
+    d.add(C.data(), C.size());
+    for (int i = 0; i < 200; ++i)
+    {
+        const size_t row = 20 + g() % 130;
+        C[row * W + 70 + g() % 1150] += i % 2 ? -9.f : 12.f;
+    }
+    const int rows = 160;  // one strip (a whole frame is slow at -O0)
+    std::vector<uint8_t> mask(static_cast<size_t>(rows + 4) * W / 8 + 1);
+    std::vector<float> scratch(static_cast<size_t>(rows) * W / 5 + 1), out(static_cast<size_t>(rows) * W);
+    const CalibRule rule = calibStackRule(C.data(), W, H, 0, 0, rows, valid.data(), work.data(), mask.data(),
+                                          scratch.data(), out.data());
+    d.add(rule.hot);
+    d.add(rule.cold);
+    d.add(rule.sigma);
+    d.add(out.data(), out.size());
+    EXPECT_EQ(prepDigest, 0xdddccff701b4b8e2ull) << std::hex << prepDigest;
+    EXPECT_EQ(d.h, 0xf9fd95183d8904adull) << std::hex << d.h;
 }

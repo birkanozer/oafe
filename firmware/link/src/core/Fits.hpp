@@ -71,6 +71,13 @@ bool fitsHasEnd(const char *hdr, size_t n);
 // does not fit `cap`.
 bool fitsComment(const char *hdr, size_t n, const char *prefix, char *out, size_t cap);
 
+// The Bayer phase fix for binned frames written before v0.22.0-beta.1 (their BAYERPAT said BGGR; binned set B is GRBG,
+// firmware/link/CLAUDE.md "Bayer phase"): in a file's first block (hdr, n bytes, at most kFitsBlock looked at), a
+// BAYERPAT 'BGGR' becomes 'GRBG' in place (the value only, the card's comment kept) when OAFEMODE is b2ispB or NAXIS1 x
+// NAXIS2 is 1280 x 948. Full-resolution frames (legitimately BGGR), GRBG and files without the card stay as they are.
+// Returns the byte offset of the 4 changed characters in hdr, or -1 when nothing changed.
+long fitsBayerFix(char *hdr, size_t n);
+
 // "2026-11-29T21:03:04" from the phone's "20261129T210304Z" (core/Session time form). False when it is not that form.
 bool fitsDate(const char *compact, char *out, size_t cap);
 }  // namespace bridge

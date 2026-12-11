@@ -13,9 +13,9 @@ let ses = null, darks = null, cam = null, timer = 0, darkNote = "", custom = nul
 const darkRunning = () => !!ses && ses.pairs > 0;
 const sesRunning = () => !!ses && (["metering", "exposing", "saving"].includes(ses.state) || darkRunning());
 const minutes = (secs) => Math.max(1, Math.ceil(secs / 60));
-// Session estimate (bench t11): a frame takes max(exposure, save + calibration, ~8.6 s with a master dark), the stack
-// 50 s + 5 s a frame, the RAW setup and settle ~80 s. Dark runs: core/Darks.
-const kFrameMinS = 8.6, kStackFrameS = 5, kFixedS = 80 + 50;
+// Session estimate (m01 bench): a frame takes max(exposure, save + calibration, ~4.7 s with a master dark), the stack
+// 50 s + 5 s a frame, the RAW setup, master prep and settle ~70 s. Dark runs: core/Darks.
+const kFrameMinS = 4.7, kStackFrameS = 5, kFixedS = 70 + 50;
 const gbOf = (n) => Math.max(0.1, (n * 2.4) / 1000).toFixed(1); // 2.4 MB per binned RAW frame
 const store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* not kept */ } };
 const stored = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };

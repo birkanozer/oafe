@@ -2,6 +2,7 @@
 
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include "core/Fits.hpp"
 #include "core/Session.hpp"
@@ -308,4 +309,58 @@ TEST(FitsTest, FullestHeaderFitsOneBlock)
               first + kFitsCard);
     EXPECT_EQ(h.find("HISTORY JPEG white balance R 9.999 B 9.999 (grey world), black 255.0/255.0/255.0", first),
               first + 2 * kFitsCard);
+}
+
+// m01 t05: binned frames from before v0.22.0-beta.1 said BAYERPAT BGGR; the Link rewrites the value to GRBG in place.
+TEST(FitsTest, BayerFixBinnedOnly)
+{
+    using bridge::fitsBayerFix;
+    auto fix = [](std::string h) {
+        h.resize(kFitsBlock);
+        const long at = fitsBayerFix(&h[0], h.size());
+        return std::make_pair(at, h);
+    };
+    // A binned frame by its OAFEMODE: the 4 characters of the value change, nothing else (comment kept).
+    FitsHeader b = frame();
+    b.width = 1280, b.height = 948, b.mode = bridge::kModeKey, b.binning = 2;
+    const std::string before = header(b);
+    const auto [at, after]   = fix(before);
+    ASSERT_GE(at, 0);
+    EXPECT_EQ(after.substr(static_cast<size_t>(at), 4), "GRBG");
+    std::string expect = before;
+    expect.replace(static_cast<size_t>(at), 4, "GRBG");
+    EXPECT_EQ(after, expect);
+    EXPECT_EQ(card(after, "BAYERPAT").substr(0, 20), "BAYERPAT= 'GRBG    '");
+    EXPECT_NE(card(after, "BAYERPAT").find("/ CFA pattern"), std::string::npos);
+    EXPECT_EQ(fix(after).first, -1);  // idempotent: GRBG stays
+    // A stack or master FITS (BITPIX -32) with the mode: the same.
+    FitsHeader st = b;
+    st.bitpix = -32, st.stackCount = 20;
+    EXPECT_GE(fix(header(st)).first, 0);
+    // No OAFEMODE but 1280 x 948 (the lab frames of 2026-12-08, whose HISTORY runs past the first block: no END in it).
+    FitsHeader lab = frame();
+    lab.width = 1280, lab.height = 948;
+    std::string hist;
+    for (int i = 0; i < 40; ++i)
+        hist += "3800=00 3801=20 3802=00 3803=10\n";
+    lab.history = hist.c_str();
+    const std::string labHdr = header(lab);
+    ASSERT_GT(labHdr.size(), kFitsBlock);
+    EXPECT_GE(fix(labHdr.substr(0, kFitsBlock)).first, 0);
+    // Full-resolution frames (v0.21 and earlier) are BGGR for real: untouched.
+    FitsHeader full = frame();
+    full.width = 2560, full.height = 1920;
+    EXPECT_EQ(fix(header(full)).first, -1);
+    // Other mode keys, other sizes, no card: untouched.
+    FitsHeader other = full;
+    other.mode = "fullSNR";
+    EXPECT_EQ(fix(header(other)).first, -1);
+    FitsHeader noCfa = b;
+    noCfa.bayer = nullptr;
+    EXPECT_EQ(fix(header(noCfa)).first, -1);
+    FitsHeader rggb = b;
+    rggb.bayer = "RGGB";
+    EXPECT_EQ(fix(header(rggb)).first, -1);
+    // Not FITS: untouched.
+    EXPECT_EQ(fix(std::string(kFitsBlock, 'x')).first, -1);
 }

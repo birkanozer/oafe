@@ -13,6 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   station, default the gateway, in its own task; min/avg/max/loss). `wifi join`/`forget` also take a quoted name.
   `tools/oafe_console.py` keeps the quotes of a `wifi add` one-shot call and asks for a missing password without echo.
 
+### Changed
+- **Per-frame calibration and the master prep run faster, same results.** The hot loops no longer call the
+  library for rounding, floor, min/max or a division per sample, the 8-neighbour medians use a sorting network, the
+  frame high-pass sums in 16-bit integers, the near-star drop counts whole rows at once, the module is built at O2,
+  and the watchdog yields come once per 100 ms of work instead of every 64 rows. Every output is byte-identical to the
+  old path on the host test fixture and on the 2026-12-08 bench frames. On the Link (bench 2026-12-10, 20-frame
+  sessions with a master): calibration 6.6 -> 3.0 s per frame, a frame every 8.2 -> 4.7 s at short exposures, the
+  master prep 19.3 -> 11.8 s, a dark run's frame calibration 3.0 -> 1.2 s, the 20-frame stack 175 -> 142 s. The
+  session and Create dark frames time estimates use the new times.
+- **The calibration logs its step times.** Each frame's `calib frame` line (USB log and session text) now gives the
+  milliseconds of each step (hp, k fits, star image, star search, near-star drop, sigma) and of the frame statistics;
+  the master prep line gives its card reads, median and box times.
+
 ### Docs
 - Troubleshooting: a Windows laptop may not list `OAFE-Link` for minutes.
 
@@ -26,6 +39,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Frame loop, solve and autofocus ending right after start.** A run lease renewed (or a Frame start asked) by the
   page just after the Link's loop read its clock looked ~49 days old, so the loop ended the run (`lease`) or failed the
   Frame start (`busy`) on its next pass. Both are now compared by signed difference.
+- **Old binned frames carry the right Bayer pattern.** Binned frames, stacks and master darks made before
+  v0.22.0-beta.1 said `BAYERPAT BGGR`; the binned sensor mode is GRBG. After a card mount the Link now rewrites that
+  value to GRBG in place (only binned files: `OAFEMODE b2ispB` or 1280 x 948; full-resolution frames are BGGR for real
+  and stay so; the file keeps its modified time), one file at a time whenever nothing else uses the card (sessions,
+  downloads, folder pages and catalog work go first), and logs `bayerfix: N checked, M rewritten, F failed`. Only the
+  Link's own folders and names are walked. A walk that ends with no failure is remembered for that card, so it runs
+  once per card (again after a format).
+- **Card pages and downloads answer during a light session.** While a frame's calibration ran (most of the time at
+  short exposures) the card's folder pages and downloads timed out and then answered `busy` until the session's last
+  frame. The calibration now shares the core with the card's tasks instead of running above them.
 
 ### Security
 - Python packages of the installer, CI and the release workflow are pinned by hash: `tools/requirements.txt` (made from
@@ -141,7 +164,8 @@ Frame view and sessions failed with `lowmem` after some uptime, and downloads an
   Master darks over 9.3 s made before this are not used and show as "no dark yet": Create dark frames makes them again.
 - **Binned colours were wrong.** The colour bar test pattern on the binned sensor mode reads GRBG, not BGGR (read as
   BGGR, green swapped places with red and blue): the stacked JPEG, its white balance and preview, and the `BAYERPAT`
-  card of every binned frame and stack now use GRBG. Frames and stacks made before this carry `BAYERPAT BGGR`: debayer them as GRBG in Siril or DSS.
+  card of every binned frame and stack now use GRBG. Frames and stacks made before this carry `BAYERPAT BGGR`: debayer them as GRBG in Siril or DSS
+  (a later Link rewrites the card to GRBG on the card itself).
 - **The Link could reset itself when a stack started.** The stack task had 864 B of its 8 KB stack left in every
   stack; it now has 12 KB (in PSRAM, no internal RAM) and holds one copy of its job instead of two; the boot log
   names the reset reason.

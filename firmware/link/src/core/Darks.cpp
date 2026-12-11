@@ -14,9 +14,9 @@ namespace
 {
 // Bench estimates (hw/Session logs: "frame N saved in .. ms", "stack done .. in .. s"); calibrate with a real run.
 constexpr double kInitS  = 5;   // RAW init and setup
-// A frame takes max(exposure, its save + calibration): ~6 s with no master, as a dark run's frames (bench t11 at 0.02 s;
-// a light session with a master takes ~8.6 s, app/ses.js).
-constexpr double kFrameMinS = 6;
+// A frame takes max(exposure, its save + calibration): ~3 s with no master, as a dark run's frames (m01 bench: 2.9 s at
+// 0.2 s, calibration 1.2 s; a light session with a master takes ~4.7 s, app/ses.js).
+constexpr double kFrameMinS = 3;
 constexpr double kBiasS  = 8;    // 2 dropped + 10 bias frames at the 0.56 s minimum frame period, plus their statistics
 constexpr double kStackS = 30;   // a dark stack's fixed part: no stack rule (bench t11: 10 darks 80 s; a light stack ~50 s)
 constexpr double kStackFrameS = 5;  // per frame: its read, calibration and combine

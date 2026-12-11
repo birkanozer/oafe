@@ -1,25 +1,54 @@
+// The device builds with -Os, which leaves the per-pixel helpers (calibBit, reflBox, the rounding, the bins, the
+// selectRank lambdas) as calls in the hot loops; at O2 they inline. Host builds keep their own flags.
+#if defined(__XTENSA__)
+#pragma GCC optimize("O2")
+#endif
 #include "core/Calib.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 
 namespace bridge
 {
 void (*calibYield)() = nullptr;
+int64_t (*calibClockUs)() = nullptr;
 
 namespace
 {
-// A long loop's row y (or one pass over the samples, pace()): calibYield every 64 rows.
-void pace(int y)
-{
-    if (calibYield && (y & 63) == 63)
-        calibYield();
-}
+// A long loop's row y (or one pass over the samples, pace()): calibYield every kYieldUs of work when the clock is set
+// (the device), else every 64 rows and after each pass. The last yield's time, low 32 bits: the camera and stack tasks
+// both pace, a race only moves one yield.
+constexpr uint32_t kYieldUs = 100000;
+std::atomic<uint32_t> lastYield{0};
 void pace()
 {
-    if (calibYield)
+    if (!calibYield)
+        return;
+    if (calibClockUs)
+    {
+        if (static_cast<uint32_t>(calibClockUs()) - lastYield.load(std::memory_order_relaxed) < kYieldUs)
+            return;
         calibYield();
+        lastYield.store(static_cast<uint32_t>(calibClockUs()), std::memory_order_relaxed);
+        return;
+    }
+    calibYield();
+}
+void pace(int y)
+{
+    if (calibYield && (calibClockUs || (y & 63) == 63))
+        pace();
+}
+
+int64_t nowUs() { return calibClockUs ? calibClockUs() : 0; }
+// The µs since t into acc, t moved on to now.
+void lap(int64_t &t, uint32_t &acc)
+{
+    const int64_t n = nowUs();
+    acc += static_cast<uint32_t>(n - t);
+    t = n;
 }
 
 constexpr float kFix = 65536;  // the box sums' fixed point: exact rolling sums, no drift over 474 plane rows
@@ -32,17 +61,36 @@ int reflPad(int i, int n) { return i < 0 ? -i : i >= n ? 2 * n - 2 - i : i; }
 int reflNb(int i, int c, int s, int n) { return i < 0 ? c + s : i >= n ? c - s : i; }
 int refl(bool pad, int i, int c, int s, int n) { return pad ? reflPad(i, n) : reflNb(i, c, s, n); }
 
+// std::lrint, std::floor, std::fmin/fmax and float division are library calls on the ESP32-S3 (soft or out of line):
+// the hot loops use these inline forms, equal to the library's for every input they get (checked over every float
+// on the host, signalling NaNs aside, which no arithmetic makes).
+// std::lrint under round to nearest even: 2^23 added to |v| < 2^23 rounds it to an integer exactly so.
+long rnd(float v)
+{
+    const float a = std::fabs(v);
+    if (!(a < 2147483648.f))
+        return std::lrint(v);
+    const long r = a < 8388608.f ? static_cast<long>((a + 8388608.f) - 8388608.f) : static_cast<long>(a);
+    return v < 0 ? -r : r;
+}
+int ifloor(float v)  // static_cast<int>(std::floor(v)), |v| < 2^31
+{
+    const int i = static_cast<int>(v);
+    return i > v ? i - 1 : i;
+}
 int16_t q16(float v)
 {
-    const long q = std::lrint(v * 16);
+    const long q = rnd(v * 16);
     return static_cast<int16_t>(q < -32767 ? -32767 : q > 32767 ? 32767 : q);
 }
-int32_t fix(uint8_t v) { return static_cast<int32_t>(v) << 16; }
-int32_t fix(float v) { return static_cast<int32_t>(std::lrint(std::fmax(-2048.f, std::fmin(2047.f, v)) * kFix)); }
-int bin16(float v)  // 1/16 ADU bins over -64..192 ADU, clamped
+int32_t fix(float v)  // NaN as fmin's: 2047
 {
-    const float b = std::floor(v * 16) + 1024;
-    return b < 0 ? 0 : b > 4095 ? 4095 : static_cast<int>(b);
+    return static_cast<int32_t>(rnd((v < 2047.f ? (v > -2048.f ? v : -2048.f) : 2047.f) * kFix));
+}
+int bin16(float v)  // 1/16 ADU bins over -64..192 ADU, clamped (floor(v * 16) + 1024)
+{
+    const float t = v * 16;
+    return !(t >= -1024.f) ? 0 : t >= 3072.f ? 4095 : ifloor(t) + 1024;
 }
 void setBit(uint8_t *bits, size_t i, bool on)
 {
@@ -52,9 +100,31 @@ void setBit(uint8_t *bits, size_t i, bool on)
         bits[i >> 3] &= static_cast<uint8_t>(~(1u << (i & 7)));
 }
 
-// np.median: the middle value, the mean of the two middle ones for an even count. Reorders v.
+// The median of 8 (every same-colour neighbour median): Batcher's sorting network, then the mean of the middle two as
+// medianOf's (std::nth_element is a call per pixel on the device).
+float median8(const float *in)
+{
+    float v[8];
+    std::copy(in, in + 8, v);
+    auto cs = [&](int i, int j) {
+        const float a = v[i], b = v[j];
+        v[i] = b < a ? b : a;
+        v[j] = b < a ? a : b;
+    };
+    cs(0, 1), cs(2, 3), cs(4, 5), cs(6, 7);
+    cs(0, 2), cs(1, 3), cs(4, 6), cs(5, 7);
+    cs(1, 2), cs(5, 6);
+    cs(0, 4), cs(1, 5), cs(2, 6), cs(3, 7);
+    cs(2, 4), cs(3, 5);
+    cs(1, 2), cs(3, 4), cs(5, 6);
+    return 0.5f * (v[4] + v[3]);
+}
+
+// np.median: the middle value, the mean of the two middle ones for an even count. Reorders v (n != 8).
 float medianOf(float *v, size_t n)
 {
+    if (n == 8)
+        return median8(v);
     if (n == 0)
         return 0;
     std::nth_element(v, v + n / 2, v + n);
@@ -76,21 +146,26 @@ template <class Each> float selectRank(Each each, size_t rank, float lo, float h
 {
     uint32_t hist[256];
     const float d = (hi - lo) / 256;
-    auto binOf    = [](float v, float l, float dd) {
-        const float b = (v - l) / dd;
+    // A multiply for the division (a library call per sample on the device): equal when the span is a power of two
+    // (madOf's 128 and 64), a division otherwise.
+    int e;
+    const bool pow2 = std::frexp(hi - lo, &e) == 0.5f;
+    auto binOf      = [pow2](float v, float l, float dd, float inv) {
+        const float b = pow2 ? (v - l) * inv : (v - l) / dd;
         return b < 0 ? 0 : b >= 255 ? 255 : static_cast<int>(b);
     };
+    const float inv = 1 / d;
     std::fill(hist, hist + 256, 0u);
-    each([&](float v) { ++hist[binOf(v, lo, d)]; });
+    each([&](float v) { ++hist[binOf(v, lo, d, inv)]; });
     pace();
     int b = 0;
     while (b < 255 && hist[b] <= rank)
         rank -= hist[b++];
-    const float lo2 = lo + b * d, d2 = d / 256;
+    const float lo2 = lo + b * d, d2 = d / 256, inv2 = 1 / d2;
     std::fill(hist, hist + 256, 0u);
     each([&](float v) {
-        if (binOf(v, lo, d) == b)
-            ++hist[binOf(v, lo2, d2)];
+        if (binOf(v, lo, d, inv) == b)
+            ++hist[binOf(v, lo2, d2, inv2)];
     });
     pace();
     int b2 = 0;
@@ -176,6 +251,86 @@ template <class Row, class Out> void boxRow(Box &b, int y, Row row, const uint8_
             out(2 * q + c, [a, f] { return f ? static_cast<float>(a) / kFix / static_cast<float>(f) : 0.f; });
         }
 }
+
+// boxRow for byte rows (hp(L)): plain integer sums, 16-bit column sums (15 x 255 fits) in the int64 work buffer, the
+// row coming in and the row going out in one pass. bg() equals boxRow's to the bit: there a byte sum S went in as
+// S x 2^16 and float(S x 2^16) / kFix is float(S) exactly (S < 2^24).
+struct Box8
+{
+    int w, h;
+    int16_t *af[2], *ff[2];
+    int at[2];
+};
+Box8 box8Of(int64_t *work, int w, int h)
+{
+    auto *c = reinterpret_cast<int16_t *>(work);  // 4w halves of the 4w words calibWorkWords gives
+    return Box8{w, h, {c, c + w}, {c + 2 * w, c + 3 * w}, {-9, -9}};
+}
+template <class Out> void boxRow8(Box8 &b, int y, const uint8_t *L, const uint8_t *free, Out out)
+{
+    const int p = y & 1, pr = y >> 1, np = (b.h - p + 1) / 2;
+    int16_t *af = b.af[p], *ff = b.ff[p];
+    auto rowAt  = [&](int q) { return 2 * reflBox(q, np) + p; };
+    if (b.at[p] == pr - 1)
+    {
+        const size_t oi = static_cast<size_t>(rowAt(pr + 7)) * b.w, oo = static_cast<size_t>(rowAt(pr - 8)) * b.w;
+        const uint8_t *ri = L + oi, *ro = L + oo;
+        for (int x = 0; x < b.w; ++x)
+        {
+            if (calibBit(free, oi + x))
+            {
+                af[x] = static_cast<int16_t>(af[x] + ri[x]);
+                ++ff[x];
+            }
+            if (calibBit(free, oo + x))
+            {
+                af[x] = static_cast<int16_t>(af[x] - ro[x]);
+                --ff[x];
+            }
+        }
+    }
+    else
+    {
+        std::fill(af, af + b.w, 0);
+        std::fill(ff, ff + b.w, 0);
+        for (int d = -7; d <= 7; ++d)
+        {
+            const size_t o   = static_cast<size_t>(rowAt(pr + d)) * b.w;
+            const uint8_t *r = L + o;
+            for (int x = 0; x < b.w; ++x)
+                if (calibBit(free, o + x))
+                {
+                    af[x] = static_cast<int16_t>(af[x] + r[x]);
+                    ++ff[x];
+                }
+        }
+    }
+    b.at[p]      = pr;
+    const int n0 = (b.w + 1) / 2, n1 = b.w / 2;
+    int32_t sa[2] = {0, 0}, sf[2] = {0, 0};
+    for (int d = -7; d <= 7; ++d)
+        for (int c = 0; c < 2; ++c)
+        {
+            const int x = 2 * reflBox(d, c ? n1 : n0) + c;
+            sa[c] += af[x];
+            sf[c] += ff[x];
+        }
+    for (int q = 0; q < n0; ++q)
+        for (int c = 0; c < 2; ++c)
+        {
+            const int n = c ? n1 : n0;
+            if (q >= n)
+                continue;
+            if (q > 0)
+            {
+                const int xi = 2 * reflBox(q + 7, n) + c, xo = 2 * reflBox(q - 8, n) + c;
+                sa[c] += af[xi] - af[xo];
+                sf[c] += ff[xi] - ff[xo];
+            }
+            const int32_t a = sa[c], f = sf[c];
+            out(2 * q + c, [a, f] { return f ? static_cast<float>(a) / static_cast<float>(f) : 0.f; });
+        }
+}
 }  // namespace
 
 bool calibValid(int x, int y) { return y >= kCalibValidY0 && x >= kCalibValidX0 && x < kCalibValidX1; }
@@ -231,9 +386,11 @@ void calibPrepPass1(CalibPrep &p, CalibRowFn row, void *ctx)
     std::fill(hist, hist + 4096, 0);
     uint32_t nValid = 0;
     float v[8];
+    p.usMedian = p.usBox = 0;
     for (int y = 0; y < p.h; ++y)
     {
         const float *dn = row(ctx, reflPad(y + 2, p.h)), *mid = row(ctx, y), *up = row(ctx, reflPad(y - 2, p.h));
+        int64_t t = nowUs();
         for (int x = 0; x < p.w; ++x)
         {
             if (calibValid(x, y))
@@ -244,6 +401,7 @@ void calibPrepPass1(CalibPrep &p, CalibRowFn row, void *ctx)
             nbSame(up, mid, dn, x, p.w, true, v);
             hist[bin16(mid[x] - medianOf(v, 8))] += int64_t{1} << 32;
         }
+        lap(t, p.usMedian);
         pace(y);
     }
     // The bin holding np.percentile's rank q (N - 1).
@@ -280,17 +438,21 @@ void calibPrepPass2(CalibPrep &p, CalibRowFn row, void *ctx)
         }
         const float *mid = row(ctx, y);
         const size_t o   = static_cast<size_t>(y) * p.w;
+        int64_t t        = nowUs();
         boxRow(b, y, rowOf, p.free, [&](int x, auto bg) {
             if (calibBit(p.free, o + x) && cnt++ % kCalibStride == 0)
                 p.x[p.nx++] = q16(mid[x] - bg());
         });
+        lap(t, p.usBox);
         const float *dn = row(ctx, reflPad(y + 2, p.h)), *up = row(ctx, reflPad(y - 2, p.h));
+        t               = nowUs();
         for (int x = 0; x < p.w && p.nHot < p.hotCap; ++x)
         {
             nbSame(up, mid, dn, x, p.w, true, v);
             if (bin16(mid[x] - medianOf(v, 8)) > p.hotBin)
                 p.hot[p.nHot++] = static_cast<uint32_t>(o + x);
         }
+        lap(t, p.usMedian);
         if (y & 1 && y / 2 < p.h / 2)
         {
             const float *r0 = row(ctx, y - 1);
@@ -304,16 +466,22 @@ void calibPrepPass2(CalibPrep &p, CalibRowFn row, void *ctx)
 
 size_t calibHpSamples(const uint8_t *L, int w, int h, const uint8_t *free, int64_t *work, int16_t *y)
 {
-    Box b      = boxOf(work, w, h);
-    auto rowOf = [&](int q) { return L + static_cast<size_t>(q) * w; };
-    size_t cnt = 0, n = 0;
+    Box8 b   = box8Of(work, w, h);
+    size_t n = 0;
+    int skip = 0;  // free pixels to the next sample (every kCalibStride-th, the first one too)
     for (int r = 0; r < h; ++r)
     {
-        const uint8_t *row = rowOf(r);
+        const uint8_t *row = L + static_cast<size_t>(r) * w;
         const size_t o     = static_cast<size_t>(r) * w;
-        boxRow(b, r, rowOf, free, [&](int x, auto bg) {
-            if (calibBit(free, o + x) && cnt++ % kCalibStride == 0)
+        boxRow8(b, r, L, free, [&](int x, auto bg) {
+            if (!calibBit(free, o + x))
+                return;
+            if (skip == 0)
+            {
                 y[n++] = q16(row[x] - bg());
+                skip   = kCalibStride;
+            }
+            --skip;
         });
         pace(r);
     }
@@ -415,6 +583,21 @@ bool calibNearStar(int x, int y, const Star *s, int n)
 
 namespace
 {
+// The set bits of bits[o, o + n) (a nibble table: no popcount instruction on the device).
+size_t bitsSet(const uint8_t *bits, size_t o, size_t n)
+{
+    static constexpr uint8_t kNib[16] = {0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4};
+    size_t c = 0, i = o;
+    const size_t e = o + n;
+    for (; i < e && (i & 7); ++i)
+        c += calibBit(bits, i);
+    for (; i + 8 <= e; i += 8)
+        c += kNib[bits[i >> 3] & 15] + kNib[bits[i >> 3] >> 4];
+    for (; i < e; ++i)
+        c += calibBit(bits, i);
+    return c;
+}
+
 bool rowNearStar(int y, const Star *s, int n)
 {
     for (int i = 0; i < n; ++i)
@@ -431,6 +614,12 @@ size_t calibDropNearStars(const uint8_t *free, int w, int h, const Star *s, int 
     {
         const bool near = rowNearStar(r, s, n);
         const size_t o  = static_cast<size_t>(r) * w;
+        if (!near)  // only the sample count moves on
+        {
+            cnt += bitsSet(free, o, static_cast<size_t>(w));
+            pace(r);
+            continue;
+        }
         for (int x = 0; x < w; ++x)
             if (calibBit(free, o + x) && cnt++ % kCalibStride == 0 && near && calibNearStar(x, r, s, n))
             {
@@ -476,7 +665,7 @@ void calibStarImage(const uint8_t *L, int w, int h, float bias, float k, const i
             float v          = p[0] + p[1] + p[w] + p[w + 1] - 4 * bias;
             if (binX)
                 v -= k * binX[c] / 16;
-            img[c] = static_cast<uint16_t>(std::max(1L, std::min(65535L, std::lrint(v * kStarScale) + 32768)));
+            img[c] = static_cast<uint16_t>(std::max(1L, std::min(65535L, rnd(v * kStarScale) + 32768)));
         }
     }
     // Local background: the median of each 16x16 block's valid cells.
@@ -495,7 +684,7 @@ void calibStarImage(const uint8_t *L, int w, int h, float bias, float k, const i
     {
         pace(cy);
         const float fy = (cy + 0.5f) / 16 - 0.5f;
-        const int y0   = static_cast<int>(std::floor(fy));
+        const int y0   = ifloor(fy);
         const float ty = fy - y0;
         for (int cx = 0; cx < bw; ++cx)
         {
@@ -506,7 +695,7 @@ void calibStarImage(const uint8_t *L, int w, int h, float bias, float k, const i
                 continue;
             }
             const float fx = (cx + 0.5f) / 16 - 0.5f;
-            const int x0   = static_cast<int>(std::floor(fx));
+            const int x0   = ifloor(fx);
             const float tx = fx - x0;
             float sw = 0, sg = 0;
             for (int j = 0; j < 2; ++j)
@@ -519,8 +708,8 @@ void calibStarImage(const uint8_t *L, int w, int h, float bias, float k, const i
                     sw += wt;
                     sg += wt * grid[gy * gw + gx];
                 }
-            const float bg = sw > 0 ? sg / sw : 0;
-            o = static_cast<uint16_t>(std::max(0L, std::min(65535L, std::lrint(o - 32768 - bg) + kStarPed)));
+            const float bg = sw == 1 ? sg : sw > 0 ? sg / sw : 0;  // the weights sum to 1 exactly inside: no division
+            o = static_cast<uint16_t>(std::max(0L, std::min(65535L, rnd(o - 32768 - bg) + kStarPed)));
         }
     }
 }
@@ -851,18 +1040,25 @@ void calibMasterRows(const uint8_t *be32, size_t n, float bias, float *x)
 
 CalibFrame calibFrame(CalibRun &r, const uint8_t *L, int frame, uint16_t *img, Star *stars, int max, CalibWin win)
 {
+    CalibSteps us{};
+    int64_t t      = nowUs();
     const size_t n = calibHpSamples(L, r.w, r.h, r.free, r.work, r.y);
+    lap(t, us.hp);
     CalibFit fit{0, false, n, 0};
     if (r.x)
         fit = calibFitK(r.x, r.y, n, r.k);
+    lap(t, us.fit);
     int ns = 0;
     if (r.starWork)
     {
         calibStarImage(L, r.w, r.h, r.bias, fit.k, r.binX, img, r.starWork);
+        lap(t, us.starImage);
         ns = stackFindStars(img, r.w / 2, r.h / 2, stars, max, win.x0, win.y0, win.x1, win.y1);
         if (r.binX)
             ns = calibMasterCheck(stars, ns, r.binX, r.w / 2, r.h / 2, fit.k);
+        lap(t, us.search);
         calibDropNearStars(r.free, r.w, r.h, stars, ns, r.y);
+        lap(t, us.drop);
         if (r.x)
         {
             const CalibFit first = fit;
@@ -870,6 +1066,7 @@ CalibFrame calibFrame(CalibRun &r, const uint8_t *L, int frame, uint16_t *img, S
             if (fit.fallback && !first.fallback)  // the stars took too many samples: this frame's own first fit
                 fit = first;
         }
+        lap(t, us.fit);
     }
     // No master: X = 0, so r = y (k 0: x is read but adds nothing).
     const int16_t *x  = r.x ? r.x : r.y;
@@ -885,6 +1082,7 @@ CalibFrame calibFrame(CalibRun &r, const uint8_t *L, int frame, uint16_t *img, S
     }
     if (r.x)
         r.k = fit.k;
-    return CalibFrame{fit.k, fit.fallback, sigma, ns};
+    lap(t, us.sigma);
+    return CalibFrame{fit.k, fit.fallback, sigma, ns, us};
 }
 }  // namespace bridge

@@ -7,6 +7,8 @@
 #include <esp_err.h>
 #include <esp_log.h>
 #include <esp_vfs_fat.h>
+#include <ff.h>
+#include <diskio_sdmmc.h>  // after ff.h: it uses BYTE
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
@@ -28,6 +30,7 @@
 #include "core/Nights.hpp"
 #include "core/Session.hpp"
 #include "core/Version.hpp"
+#include "hw/BayerFix.hpp"
 #include "hw/Catalog.hpp"
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
@@ -46,6 +49,9 @@ constexpr size_t kMaxBody    = 64;  // {"confirm":"format"} is 20 bytes
 constexpr uint32_t kStack      = 10240;  // +2 KB for the folder check at mount (core/SdCheck: stat, readdir, the scan)
 constexpr UBaseType_t kPrio    = tskIDLE_PRIORITY + 1;  // above IDLE0, which shared its time slices and halved card throughput
 constexpr BaseType_t kCore     = 0;
+// The BAYERPAT walk waits this long after the last job or post: a run of jobs (a solve's catalog reads, a stack's
+// reads) leaves the queue empty between two of them, and a walk step there would slow each one down.
+constexpr uint32_t kWalkQuietMs = 500;
 
 // Shared with the httpd task. Only the httpd task sets busy (one handler at a time, so two POSTs never both get 202);
 // only the SD task clears it, after the format's result is in `shared`.
@@ -200,6 +206,22 @@ class CardFs : public sdcheck::Fs
     }
 };
 
+// The BAYERPAT walk's card id: CID serial << 32 | FAT volume serial (f_mkfs makes it from the size and the time, so two
+// cards formatted alike by a Link without a clock could share it; the CID tells them apart). 0 = unknown.
+uint64_t cardId()
+{
+    const BYTE pdrv = ff_diskio_get_pdrv_card(card);
+    DWORD vsn       = 0;
+    if (pdrv == 0xFF)
+        return 0;
+    const char drv[] = {static_cast<char>('0' + pdrv), ':', '\0'};
+    if (f_getlabel(drv, nullptr, &vsn) != FR_OK || vsn == 0)
+        return 0;
+    return static_cast<uint64_t>(static_cast<uint32_t>(seenSerial)) << 32 | vsn;
+}
+
+bool cardAnswersNow() { return card != nullptr && sdmmc_get_status(card) == ESP_OK; }
+
 // At every mount, before the card is published as mounted (so no job or file download can run yet): the
 // folder check and repair, its report in /OAFE/boot-check.txt and GET /api/sd, then the catalog's header. Never formats.
 // A card whose layout is unknown (core/SdCheck) gets nothing written: `layoutPending` until Format or Use anyway, and
@@ -233,6 +255,7 @@ void checkCard(bool useAnyway = false)
                  r.marked ? ", marker written" : "", static_cast<unsigned long>(millis() - t0),
                  static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
     catalog::onMount();  // reads only: the catalogs serve solves and the search on an unknown card too
+    bayerfix::arm(cardId());  // the old binned FITS' BAYERPAT, in steps once the card is writable (the loop below)
 }
 
 void forgetCard()
@@ -242,6 +265,7 @@ void forgetCard()
     layoutPending = false;
     portEXIT_CRITICAL(&lock);
     catalog::onUnmount();
+    bayerfix::disarm();
 }
 
 uint32_t freeMB()
@@ -384,7 +408,10 @@ void format()
     fatFails = 0;
     blog::printf("sd: format %s\n", ok ? "done" : "FAILED");
     if (ok)
-        checkCard();  // the empty card gets its folders
+    {
+        bayerfix::forget();  // the same volume serial without a clock: the reformatted card is walked again
+        checkCard();         // the empty card gets its folders
+    }
     else
         forgetCard();
     portENTER_CRITICAL(&lock);
@@ -421,8 +448,19 @@ void useAnyway()
     portEXIT_CRITICAL(&lock);
 }
 
+// What the BAYERPAT walk steps aside for: a job or post waiting, a format or layout choice, a session, a file transfer,
+// listing or delete, a catalog upload or build.
+bool walkHeld()
+{
+    portENTER_CRITICAL(&lock);
+    const bool queued = jobFn || postFn || formatQueued || layoutQueued;
+    portEXIT_CRITICAL(&lock);
+    return queued || session::busy() || session::fileBusy() || catalog::busy();
+}
+
 void run(void *)
 {
+    uint32_t lastProbe = 0, lastJob = 0;
     for (;;)
     {
         portENTER_CRITICAL(&lock);
@@ -443,6 +481,7 @@ void run(void *)
             // A job (session frames, session.txt, the stacker's reads and writes, a download's read): only on a mounted card.
             const bool ok = card != nullptr && fn(ctx);
             (isPost ? postResult : jobResult) = ok;
+            lastJob                           = millis();
             xSemaphoreGive(isPost ? postDone : jobDone);
             if (!ok && card && sdmmc_get_status(card) != ESP_OK)
                 probe();  // a failed job on a card that stopped answering: unmount now
@@ -451,13 +490,26 @@ void run(void *)
         portENTER_CRITICAL(&lock);
         const bool doLayout = layoutQueued && !doFormat;
         portEXIT_CRITICAL(&lock);
+        // The BAYERPAT walk: one file (or one folder listing) a pass, while nothing else wants the card; the card is still
+        // probed every kSdProbeMs meanwhile (removal, free space).
+        const bool canWalk = !doLayout && !doFormat && bayerfix::pending() && writable() && !walkHeld() &&
+                             millis() - lastJob >= kWalkQuietMs;
+        const bool fixStep = canWalk && millis() - lastProbe < cfg::kSdProbeMs;
         if (doLayout)
             useAnyway();
         else if (doFormat)
             format();
+        else if (fixStep)
+            bayerfix::step(cardAnswersNow);
         else
+        {
             probe();
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(cfg::kSdProbeMs));  // a queued format, layout choice or job wakes it early
+            lastProbe = millis();
+        }
+        // A queued format, layout choice or job wakes it early; during a walk it waits one tick (the idle task runs), and
+        // a walk held off only by the quiet time waits that out.
+        const bool quietOnly = !canWalk && bayerfix::pending() && writable() && !walkHeld();
+        ulTaskNotifyTake(pdTRUE, canWalk ? 1 : pdMS_TO_TICKS(quietOnly ? kWalkQuietMs : cfg::kSdProbeMs));
     }
 }
 

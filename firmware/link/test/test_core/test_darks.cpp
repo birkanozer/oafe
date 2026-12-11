@@ -149,8 +149,8 @@ TEST(DarksTest, EstimateIsFramesTimesExposurePlusOverhead)
     EXPECT_GT(darkPairSeconds(10, 20), a);
     // A short exposure is dominated by the fixed part, never zero.
     EXPECT_GT(darkPairSeconds(0.5, 10), 60u);
-    // Below the floor each frame costs its save and calibration (6 s, no master) plus its 5 s in the stack (bench t11).
-    EXPECT_EQ(darkPairSeconds(0.02, 20) - darkPairSeconds(0.02, 10), 10u * (6u + 5u));
+    // Below the floor each frame costs its save and calibration (3 s, no master) plus its 5 s in the stack (m01 bench).
+    EXPECT_EQ(darkPairSeconds(0.02, 20) - darkPairSeconds(0.02, 10), 10u * (3u + 5u));
     // The settle is whole frames: a 26 s frame cannot settle in less than two of them.
     EXPECT_GE(darkPairSeconds(26, 1), 3u * 26u);
 }

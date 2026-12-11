@@ -263,6 +263,27 @@ bool fitsComment(const char *hdr, size_t n, const char *prefix, char *out, size_
     return false;
 }
 
+long fitsBayerFix(char *hdr, size_t n)
+{
+    n = n < kFitsBlock ? n : kFitsBlock;
+    char mode[16], w[16], h[16], bayer[16];
+    const bool binned = (fitsCard(hdr, n, "OAFEMODE", mode, sizeof(mode)) && std::strcmp(mode, "b2ispB") == 0) ||
+                        (fitsCard(hdr, n, "NAXIS1", w, sizeof(w)) && fitsCard(hdr, n, "NAXIS2", h, sizeof(h)) &&
+                         std::strcmp(w, "1280") == 0 && std::strcmp(h, "948") == 0);
+    if (!binned || !fitsCard(hdr, n, "BAYERPAT", bayer, sizeof(bayer)) || std::strcmp(bayer, "BGGR") != 0)
+        return -1;
+    for (size_t i = 0; i + kFitsCard <= n; i += kFitsCard)  // fitsCard found it: the first BAYERPAT card before END
+        if (std::strncmp(hdr + i, "BAYERPAT=", 9) == 0)
+        {
+            char *q = static_cast<char *>(std::memchr(hdr + i + 10, '\'', kFitsCard - 10));
+            if (q == nullptr || std::strncmp(q + 1, "BGGR", 4) != 0)
+                return -1;
+            std::memcpy(q + 1, "GRBG", 4);
+            return static_cast<long>(q + 1 - hdr);
+        }
+    return -1;
+}
+
 bool fitsDate(const char *t, char *out, size_t cap)
 {
     // YYYYMMDDTHHMMSSZ

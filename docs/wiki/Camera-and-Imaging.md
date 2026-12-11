@@ -192,7 +192,7 @@ The Link takes long RAW exposures with the OV5640: **2x2 binned ISP RAW**, 1280 
 adds four pixels in hardware and its defect-pixel correction runs first; see [Glossary](Glossary)). It saves each to the card
 as FITS and stacks them (aligned on the stars) when the last one is in. Live view, the camera button and autofocus wait while
 it runs and until its stack is done. Timing: the first frame comes about **2 minutes after Start** (RAW setup, then the 60 s the sensor settles);
-then each frame takes its exposure, because its save and calibration (about 8.6 s with a master dark, 6 s without)
+then each frame takes its exposure, because its save and calibration (about 4.7 s with a master dark, 3 s without)
 overlap the next frame; at shorter exposures they set the pace. The stack then takes about 50 s plus 5 s per frame.
 
 **Last stack** (its own card): the last finished session's folder on the card, the stack picture (in colour, full size,
