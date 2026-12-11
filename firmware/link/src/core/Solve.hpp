@@ -312,13 +312,21 @@ bool polarAxis(const Orient &a, const Orient &b, double latDeg, double axis[3], 
 // After the mount was moved (ALT/AZ knobs, ALT motor; RA may turn too, DEC must not): the axis moves with the frame.
 void polarFollow(const Orient &before, const Orient &after, double axis[3]);
 // The axis against the pole, arcmin: alt > 0 = the axis points too high (lower ALT), az > 0 = it points right of the
-// pole as seen from behind the mount facing the pole (turn AZ left). Refraction is not modelled.
+// pole as seen from behind the mount facing the pole (turn AZ left). The geometric (true) pole.
 struct PolarError
 {
     double alt;
     double az;
 };
 PolarError polarError(const double axis[3], double latDeg);
+// Refraction (ruling 2026-12-11): a solve reports where its stars truly are, but the camera points where they appear,
+// lifted by refraction (about 1' at 45 deg, 2' at 25). The polar run lifts each solved frame (refractOrient: the whole
+// orientation turned about the horizontal axis through its centre, so its up direction goes along) before polarAxis,
+// which then gives the axis the mount really has, and measures it against the refracted pole, where the sky near the
+// pole appears to turn (polarErrorRefracted: alt minus refraction at |lat|; az as polarError).
+double refractionArcmin(double trueAltDeg);  // Saemundsson, 10 C and 1010 hPa; 0 below -1 deg
+Orient refractOrient(const Orient &o, double latDeg);  // a solveOrient frame lifted to where the camera points
+PolarError polarErrorRefracted(const double axis[3], double latDeg);
 
 // ---- The automatic polar loop (hw/Solve): measure, Correct ALT + AZ, refresh, until good enough ----
 // Called after each measurement (the first one, then each refresh after a correction). Done: both errors under

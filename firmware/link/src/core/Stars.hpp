@@ -14,10 +14,11 @@ namespace bridge::stars
 constexpr float kMagMax          = 11.0f;  // the chart's faintest stars
 constexpr int kMaxStars          = 300;    // the brightest kept
 constexpr double kMaxRadius      = 5.0;    // deg; a larger r is capped (also by coneCap)
-// ponytail: a fixed tolerance, the names have no proper motion (ceiling: measured on the real stars.bin, 434 of 442
-// names with a magnitude match; Barnard's Star, 369" off by epoch 2027, does not); upgrade path: a proper-motion column
-// in StarNames.inc for the few fast movers, applied to stars.bin's epoch.
-constexpr double kNameTolArcsec  = 120.0;  // a name's J2000 position (no proper motion) to its star at stars.bin's epoch
+// A fixed tolerance: a name's position is moved to stars.bin's epoch (tycho::kEpoch) by its proper motion, which only
+// the fast movers carry (make_star_names.py FAST: those over half the tolerance by 2027; measured on the real stars.bin
+// before it, 434 of 442 names with a magnitude match, Barnard's Star, 369" off, the one bright one missed).
+// shortcut: a PC-built stars.bin with another --epoch is matched as 2027 (its header has no epoch).
+constexpr double kNameTolArcsec  = 120.0;  // a name's position at stars.bin's epoch to its star
 constexpr float kNameTolMag      = 1.5f;   // and its V magnitude to the star's VT
 constexpr int kMaxBands          = 128;
 constexpr int kMaxTiles          = 512;    // a 5 deg cone needs under 100
@@ -30,6 +31,8 @@ struct ProperName
     double ra;   // J2000, degrees
     double dec;
     float mag;   // V
+    float pmRa;  // proper motion, mas/yr (RA times cos Dec); 0 but for the fast movers
+    float pmDec;
 };
 const ProperName *properNames(size_t &n);  // the IAU WGSN table (StarNames.inc)
 

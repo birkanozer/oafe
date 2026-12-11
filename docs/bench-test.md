@@ -385,10 +385,13 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
         minute, with a phone on the AP.
   - [ ] A marginal hotspot must not bounce the phone (join, 20 s stable, AP down, link lost, 20 s, AP up, 10 s, join):
         watch the period (>= ~55 s expected; the backoff counts only timed-out joins).
-  - [ ] Nothing joins or tears down during motion, a session, a download or an update (a download that starts in the
-        middle of a ~10 s try is still cut).
-  - [ ] STOP latency from a phone on the Auto fallback AP during a scan (a scan takes ~100 ms per channel; each failed
-        try pulls the AP off-channel up to 10 s; estimate 0.2-1 s from the TCP retransmit).
+  - [ ] Nothing joins or tears down during motion, a session, a download or an update; with a phone on the AP, a
+        download or session started in the middle of a scan or a ~10 s try ends it at once (`join` back to `idle`).
+  - [ ] STOP from a phone on the Auto fallback AP: start a jog or GoTo from that phone while a scan or try runs
+        (`wifi` shows `join scanning|joining`): the move itself may arrive late (a scan takes ~100 ms per channel, a try
+        can hold the AP off-channel up to 10 s), but it ends the scan or try at once, and the STOP after it lands as
+        fast as with no scan. Also a focus run (`:F+#`). Known gap: a GoTo started on the Drive's LCD is seen at the next
+        `:XU#` (up to 1 s).
 
 ## Network stalls
 

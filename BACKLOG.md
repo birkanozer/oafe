@@ -30,9 +30,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   by a same-pair dark run before the next mount restores it; (2) a transient `stat` failure reads a good master as
   absent (it then counts as "no dark yet" and a dark run may replace it). (patch)
 - [ ] **The 40 s x4 dark master on the bench card is bad** (median 132 against 94/104 for 30 s/50 s x4): redo it. (trivial)
-- [ ] Night rule's site read (night-tools task 3, low): the 5-minute `:Gg#` recheck for an LCD longitude edit never fires
-  while guiding runs (the guide loop keeps the Link from idle); an LCD site set between two `:XU#` polls right after a
-  Drive reboot shows no flag change to the Link and waits for that recheck. (patch)
 - [ ] Parked from the round v0.20 reviews (one line each, none blocks the beta):
   - B2: the `(home)` tag does not fit "Track here" in fr/es/tr; SET SITE confirms the default 45N/100E on a never-stored
     board in two clicks; a screen saver ended by motion (not input) returns to the covered screen.
@@ -402,8 +399,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   - SdCheck's old-card move lists each old folder in one go (`listOld`, strings and vectors on the SD task's 10 KB
     stack): batch it if the bench shows the stack short (bench-test.md, Camera and imaging).
   - Star names: the machine-readable WGSN list (IAU-CSN.txt) is from 2022; names adopted later exist only as an HTML
-    table: rerun `firmware/link/tools/make_star_names.py --src` when a newer copy appears. Barnard's Star is not named on the chart (369″ of
-    proper motion by 2027 against the 120″ match; a proper-motion column for the few fast movers).
+    table: rerun `firmware/link/tools/make_star_names.py --src` when a newer copy appears (its `FAST` table stops it if
+    Barnard's Star's epoch-1991.25 row was corrected).
   - A GoTo shorter than one `:XU#` poll is missed by the automatic Centre (no Slewing seen; the page's Arrived card takes
     it as arrived after 4 s).
   - An arrival while a Centre runs gives no automatic Centre and no skip event (so the Link's own GoTos never trigger
@@ -438,9 +435,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Update downloads: if the log shows read-phase `net` failures, restart a Drive download whose read broke mid-way from
     the start (reset its `BufSink`); Link image and catalog downloads would need their own restart (`Writer` / `Update`
     slot). Worst case per failed step is now about a minute (two passes + 2 s).
-  - Own WiFi Auto: hysteresis for a marginal hotspot if the bench shows bouncing; abort a running scan or try when a
-    download/session starts (`idle` gates only the start; a cut is bounded by the ~10 s try); a STOP from a phone on the
-    fallback AP can wait up to `kScanChanMs` in a scan.
+  - Own WiFi Auto: hysteresis for a marginal hotspot if the bench shows bouncing; a GoTo started on the Drive's LCD is
+    seen at the next `:XU#` (up to 1 s), so a phone's STOP in that window can still meet a scan (a Drive push of its
+    motion state would close it).
   - Update all: `allJob`'s failure rules (order of calls on TLS, `Update`, the SD task, the loader session) have no host
     test (no seam). After a failed install that leaves the Drive in its loader, Update all refuses `norobin` (retry: the
     Drive box's "Install from the card"). A custom or loader-less Drive older than the Link keeps the banner although
@@ -489,8 +486,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   Focus presets "Eyepiece"/"Camera" on the focus motor.
 - Imaging and catalog: a deeper catalog (Gaia DR3 to G ~13, same `stars.bin` layout) if Tycho-2 is too thin; a 16-bit
   RGB FITS of the stack (NAXIS3 = 3; the CFA FITS is written today, Siril debayers it); full 2592x1944 and 10-bit are
-  not possible with the prebuilt camera driver (packed 10-bit untested); refraction in the polar error. A catalog build
-  resumes per source file (a lost link costs at most one 8 MB file; HTTP Range could resume inside one); stacks and
+  not possible with the prebuilt camera driver (packed 10-bit untested). A catalog build file cut mid-way starts over
+  (the build resumes per source file; HTTP Range could resume inside one); stacks and
   JPEGs are written in place (temp names plus a rename would let the folder check spot a cut file).
 - Sockets: lwIP has 16, all spoken for (httpd 5 + 3, :4030 4, live view 3, one outbound HTTPS): no headroom for another
   listener or client class (`firmware/link/CLAUDE.md` "Sockets").

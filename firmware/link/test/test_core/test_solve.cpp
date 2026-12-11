@@ -705,6 +705,85 @@ void asSolve(const Orient &o, double lst, RaDec &c, double &rot)
 }
 }  // namespace
 
+// Refraction: Saemundsson's lift (hand-computed at 45 deg: 1.02 / tan(45.2055 deg) = 1.0127'), a frame lifted whole
+// toward the zenith, and the whole polar run on a sky that refracts: the solver reports each frame where its stars
+// truly are (centre and up direction turned down from where the camera points). Lifting each frame gives the mount's
+// real axis, measured against the refracted pole; frames 14-60 deg up and near the pole.
+TEST(Polar, Refraction)
+{
+    EXPECT_NEAR(refractionArcmin(45), 1.0127, 1e-3);
+    EXPECT_NEAR(refractionArcmin(0), 28.9, 0.2);
+    EXPECT_DOUBLE_EQ(refractionArcmin(90), 0);  // never negative near the zenith
+    EXPECT_DOUBLE_EQ(refractionArcmin(-5), 0);  // below the horizon: nothing to lift
+    EXPECT_DOUBLE_EQ(refractionArcmin(std::nan("")), 0);
+    const Orient pole = refractOrient(solveOrient({0, 90}, 30, 100), 45);  // toward the zenith: on the meridian
+    EXPECT_NEAR(std::asin(pole.m[2][0]) * R2D, 90 - refractionArcmin(45) / 60, 1e-7);
+    EXPECT_NEAR(pole.m[1][0], 0, 1e-12);
+    EXPECT_GT(pole.m[0][0], 0);
+    const Orient zen = refractOrient(solveOrient({100, 45}, 30, 100), 45);  // the zenith stays
+    EXPECT_NEAR(std::asin(zen.m[2][0]) * R2D, 45, 1e-9);
+
+    const auto zenith = [](double lat, double z[3]) {
+        z[0] = std::cos(lat * D2R);
+        z[1] = 0;
+        z[2] = std::sin(lat * D2R);
+    };
+    const auto unlift = [&](const Orient &o, double lat) {  // what the solve of a pointing reports
+        double z[3];
+        zenith(lat, z);
+        const double c[3] = {o.m[0][0], o.m[1][0], o.m[2][0]};
+        double k[3] = {c[1] * z[2] - c[2] * z[1], c[2] * z[0] - c[0] * z[2], c[0] * z[1] - c[1] * z[0]};
+        const double kn = std::sqrt(k[0] * k[0] + k[1] * k[1] + k[2] * k[2]);
+        for (double &v : k)
+            v /= kn;
+        const double ha = std::asin(c[0] * z[0] + c[1] * z[1] + c[2] * z[2]) * R2D;
+        double ht = ha;
+        for (int i = 0; i < 30; ++i)
+            ht = ha - refractionArcmin(ht) / 60;
+        M3 r;
+        rotAbout(k, -(ha - ht), r);
+        return mul(r, o);
+    };
+    for (const double lat : {41.0, -33.9})
+    {
+        const double poleAz = lat > 0 ? 0 : 180, sg = lat > 0 ? 1 : -1;
+        const double lift   = refractionArcmin(std::fabs(lat));
+        for (const auto &e : {std::pair<double, double>{30, -20}, {0, 0}, {-8, 12}})
+        {
+            const double alt = std::fabs(lat) + (lift + e.first) / 60;  // the mount's real axis
+            double A[3];
+            axisFromAltAz(alt, poleAz + e.second / 60 / std::cos(alt * D2R), lat, A);
+            // 20 deg west of the meridian at dec 10 (14-60 deg up after the turn), then near the pole.
+            for (const double dec : {10.0, 85.0, 89.0})
+                for (const double turn : {60.0, -60.0})
+                {
+                    const Orient p0 = solveOrient({100 - 20, dec * sg}, 15, 100);  // where the camera points
+                    M3 r;
+                    rotAbout(A, turn, r);
+                    const Orient p1 = mul(r, p0);
+                    RaDec c0, c1;
+                    double r0, r1;
+                    asSolve(unlift(p0, lat), 100, c0, r0);
+                    asSolve(unlift(p1, lat), 101.75, c1, r1);
+                    double axis[3], ang = 0;
+                    ASSERT_TRUE(polarAxis(refractOrient(solveOrient(c0, r0, 100), lat),
+                                          refractOrient(solveOrient(c1, r1, 101.75), lat), lat, axis, ang));
+                    EXPECT_NEAR(ang, 60, 1e-6);
+                    const PolarError pe = polarErrorRefracted(axis, lat);
+                    EXPECT_NEAR(pe.alt, e.first, 0.02) << lat << " dec " << dec << " turn " << turn;
+                    EXPECT_NEAR(pe.az, e.second, 0.02) << lat << " dec " << dec << " turn " << turn;
+                    // The solved frames taken as they are (before the lift): 1.1-1.5' off near the pole (about the
+                    // refraction there: they aimed near the true pole), 0.23' with both frames high, 1.7-1.9' with one
+                    // at 14 deg.
+                    ASSERT_TRUE(polarAxis(solveOrient(c0, r0, 100), solveOrient(c1, r1, 101.75), lat, axis, ang));
+                    const PolarError raw = polarErrorRefracted(axis, lat);
+                    EXPECT_GT(std::hypot(raw.alt - e.first, raw.az - e.second), 0.2)
+                        << lat << " dec " << dec << " turn " << turn;
+                }
+        }
+    }
+}
+
 TEST(Polar, AxisFromTwoSolves)
 {
     for (const double lat : {41.0, -33.9})

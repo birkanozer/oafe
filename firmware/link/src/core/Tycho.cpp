@@ -66,7 +66,8 @@ uint32_t get32(const uint8_t *p)
            static_cast<uint32_t>(p[3]) << 24;
 }
 
-// make_catalog.py move(): linear proper motion over `years`, then the RA wrap and the Dec clamp.
+}  // namespace
+
 void move(double ra, double dec, double pmRa, double pmDec, double years, double &raOut, double &decOut)
 {
     const double dec2 = dec + pmDec * years / 3.6e6;
@@ -75,7 +76,6 @@ void move(double ra, double dec, double pmRa, double pmDec, double years, double
     raOut             = pyMod(ra2, 360.0);
     decOut            = std::max(-90.0, std::min(90.0, dec2));
 }
-}  // namespace
 
 const Layout &layout()
 {

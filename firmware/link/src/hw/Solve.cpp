@@ -539,7 +539,7 @@ double lstOf(double jd, double lon)
 
 void publishPolar(double angle)
 {
-    const PolarError e = polarError(axis, siteLat);
+    const PolarError e = polarErrorRefracted(axis, siteLat);
     portENTER_CRITICAL(&lock);
     st.polarKnown = true;
     st.polarAlt   = e.alt;
@@ -718,7 +718,8 @@ const char *refresh(const Job &j)
     const char *e = solveOnce(j, now, rot, jd);
     if (e)
         return e;
-    const Orient o = solveOrient(now, rot, lstOf(jd, j.req.lon));
+    const double lst = lstOf(jd, j.req.lon);
+    const Orient o   = refractOrient(solveOrient(now, rot, lst), j.req.lat);  // where the camera points
     polarFollow(lastOrient, o, axis);
     lastOrient = o;
     publishPolar(polarTurn);
@@ -752,7 +753,8 @@ const char *measure(const Job &j, uint32_t iv = 0)
     const char *e = solveOnce(j, now, rot, jd);
     if (e)
         return e;
-    const Orient o1 = solveOrient(now, rot, lstOf(jd, j.req.lon));
+    const double lst1 = lstOf(jd, j.req.lon);
+    const Orient o1   = refractOrient(solveOrient(now, rot, lst1), j.req.lat);  // where the camera points
     setPolarStep(2);
     setState(SolveState::Moving);
     char r[96];
@@ -770,7 +772,8 @@ const char *measure(const Job &j, uint32_t iv = 0)
     setPolarStep(3);
     if ((e = solveOnce(j, now, rot, jd)) != nullptr)
         return e;
-    const Orient o2 = solveOrient(now, rot, lstOf(jd, j.req.lon));
+    const double lst2 = lstOf(jd, j.req.lon);
+    const Orient o2   = refractOrient(solveOrient(now, rot, lst2), j.req.lat);
     double angle    = 0;
     if (!polarAxis(o1, o2, j.req.lat, axis, angle))
         return "noaxis";
@@ -802,7 +805,7 @@ const char *autoLoop(const Job &j, uint32_t iv)
     {
         if (movedSince(iv))
             return "moved";
-        const PolarError pe = polarError(axis, siteLat);
+        const PolarError pe = polarErrorRefracted(axis, siteLat);
         const PolarLoopStep next = polarLoopNext(loop, pe, cfg::kPolarLoopTargetArcmin, cfg::kPolarLoopRounds);
         blog::printf("polar loop: round %d, ALT %.1f' AZ %.1f': %s\n", loop.round, pe.alt, pe.az,
                       next == PolarLoopStep::Done        ? "done"

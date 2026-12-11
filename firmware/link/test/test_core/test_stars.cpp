@@ -151,10 +151,10 @@ TEST(StarsTest, ProperNamesByPosition)
     // A name 60" from a star of its magnitude, one 200" off, one whose magnitude is 2 off, two near one star.
     const double as = 1.0 / 3600;
     Files f({star(150.0, 30.0, 4.0, 1), star(150.3, 30.0, 6.0, 2), star(150.6, 30.0, 8.0, 3), star(150.6 + 30 * as, 30.0, 8.2, 4)});
-    const ProperName names[] = {{"Near", 150.0 + 60 * as / std::cos(30 * M_PI / 180), 30.0, 4.3f},
-                                {"Far", 150.3, 30.0 + 200 * as, 6.0f},
-                                {"Dim", 150.0, 30.0, 6.1f},
-                                {"Pair", 150.6 + 25 * as, 30.0, 8.1f}};
+    const ProperName names[] = {{"Near", 150.0 + 60 * as / std::cos(30 * M_PI / 180), 30.0, 4.3f, 0, 0},
+                                {"Far", 150.3, 30.0 + 200 * as, 6.0f, 0, 0},
+                                {"Dim", 150.0, 30.0, 6.1f, 0, 0},
+                                {"Pair", 150.6 + 25 * as, 30.0, 8.1f, 0, 0}};
     auto c = run(f, 150.3, 30.0, 1.0);
     matchNames(*c, names, 4, {150.3, 30.0}, 1.0);
     ASSERT_EQ(c->n, 4);
@@ -170,6 +170,29 @@ TEST(StarsTest, ProperNamesByPosition)
     for (size_t i = 0; i < n; ++i)
         vega = vega || std::strcmp(t[i].name, "Vega") == 0;
     EXPECT_TRUE(vega);
+}
+
+// A fast mover is matched at stars.bin's epoch: Barnard's Star (10.4"/yr) from the real table, against a star at its
+// 2027 position worked out from SIMBAD's J2000 position (269.452077, +4.693365) and proper motion, not from the
+// table. Without the motion the name is 280" off (369" with the list's epoch-1991.25 row).
+TEST(StarsTest, FastMoverMatchedAtTheCatalogEpoch)
+{
+    size_t n = 0;
+    const ProperName *t = properNames(n);
+    const ProperName *b = nullptr;
+    for (size_t i = 0; i < n; ++i)
+        if (std::strcmp(t[i].name, "Barnard's Star") == 0)
+            b = &t[i];
+    ASSERT_NE(b, nullptr);
+    const double years = tycho::kEpoch - 2000.0;
+    const double dec   = 4.693365 + 10362.394 * years / 3.6e6;
+    const double ra    = 269.452077 - 801.551 * years / 3.6e6 / std::cos(4.693365 * M_PI / 180);
+    Files f({star(ra, dec, 9.7, 1), star(ra + 0.05, dec, 9.6, 2)});
+    auto c = run(f, ra, dec, 1.0);
+    matchNames(*c, b, 1, {ra, dec}, 1.0);
+    ASSERT_EQ(c->n, 2);
+    for (int i = 0; i < c->n; ++i)
+        EXPECT_EQ(c->stars[i].name, std::fabs(c->stars[i].ra - ra) < 1e-4 ? 0 : -1) << i;
 }
 
 TEST(StarsTest, RadiusCappedByTheField)
@@ -205,7 +228,7 @@ TEST(StarsTest, QueryValidated)
 TEST(StarsTest, JsonBody)
 {
     Files f({star(279.2347, 38.7837, 0.1, 9537)});
-    const ProperName names[] = {{"Vega", 279.234735, 38.783689, 0.03f}};
+    const ProperName names[] = {{"Vega", 279.234735, 38.783689, 0.03f, 0, 0}};
     auto c = run(f, 279.0, 38.5, 1.0);
     matchNames(*c, names, 1, {279.0, 38.5}, 1.0);
     char out[512];
@@ -225,7 +248,7 @@ TEST(StarsTest, JsonBody)
     big.n = kMaxStars;
     for (int i = 0; i < kMaxStars; ++i)
         big.stars[i] = {-359.99999f, -89.99999f, -10.0f, 0, tycho::packTyc(9537, 12121, 4), 0};
-    const ProperName longName[] = {{"Polaris Australis", 0, 0, 0}};
+    const ProperName longName[] = {{"Polaris Australis", 0, 0, 0, 0, 0}};
     std::vector<char> body(kBodyMax);
     EXPECT_GT(json(big, {0, 0}, 5, true, longName, body.data(), body.size()), 0u);
 }

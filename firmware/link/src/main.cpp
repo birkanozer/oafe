@@ -179,7 +179,10 @@ void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in f
         siteRead.onXu(xuOk ? xm.siteSet : -1);  // the longitude counts only while the Drive says a site is set
         netview::publishSite(siteRead.site());
         if (clockSync.observeXu(p, n))  // the Drive reset with the Link up: its clock is unset again, set it once more
+        {
             arbiter.clearClientClock();
+            siteRead.onDriveReset();  // a site set on its LCD before this poll showed no flag change: read it again
+        }
     }
     uint8_t st;
     if (p && parseXuState(p, n, st))  // "#" alone (no LCD UI): nothing known, the stale rule lets it go
@@ -434,12 +437,11 @@ void loop()
     const bool quiet  = arbiter.quiet(now, cfg::kUpdateQuietMs) && !robinMotion.moving(now) && !ownRun &&
                        !(focusOn && focus::port().state().moving) &&
                        !autofocus::running();  // the motor rests between autofocus samples
-    // Phone updates also wait for an imaging session and its stacking (camera and card) and a file download; WiFi scans
-    // do not.
-    const bool idle = quiet && !session::busy() && !session::fileBusy() && !robinfw::busy();
+    // Work for WiFi: an imaging session and its stacking (camera and card), a file download or a controller update.
+    const bool work = session::busy() || session::fileBusy() || robinfw::busy();
     // The updates' gates do not count the finder's automatic guiding (its loop job, its run; its pulses are not motion
     // for the arbiter): an install pauses it (hw/Guide), the Link's reboot waits for the rest as before. WiFi keeps
-    // `idle` and `quiet` above, which still count it.
+    // `work` and `quiet` above, which still count it.
     const bool autoLoop = guide::autoLoop();
     const bool ownRunUpd = (guide::running() && !autoLoop) || solve::busy();
     const bool quietUpd = arbiter.quiet(now, cfg::kUpdateQuietMs) && !robinMotion.moving(now) && !ownRunUpd &&
@@ -530,7 +532,10 @@ void loop()
             kind = cmd[2] == 'R' ? Poll::Ra : Poll::Dec;
         if (!len && (len = poller.next(net, now, cmd, sizeof(cmd))) > 0)
             kind = std::strncmp(cmd, ":XNG", 4) == 0 ? Poll::G : Poll::Other;
-        if (!len && (len = siteRead.next(!xuLost, idle, now, cmd, sizeof(cmd))) > 0)
+        // The site read waits only for client commands and Drive-reported motion: guiding, a session or a download would
+        // hold it all night (the night rule's 5-minute recheck and an :Sg's read never went).
+        const bool siteQuiet = arbiter.quiet(now, cfg::kUpdateQuietMs) && !robinMotion.moving(now);
+        if (!len && (len = siteRead.next(!xuLost, siteQuiet, now, cmd, sizeof(cmd))) > 0)
             kind = Poll::Site;
         if (!len && (len = clockSync.next(sntp::utcMs(), arbiter.clientClock(), now, cmd, sizeof(cmd))) > 0)
             kind = Poll::Clock;
@@ -542,9 +547,13 @@ void loop()
             arbiter.submit(0, cmd, len);
         }
     }
-    // Auto drops its access point only with nothing running: idle plus the Link's own update or upload and the catalog
-    // (kept out of mountQuiet, which their own gates read).
-    wifi::loop(ownWifi, ownWifiKnown, quiet, moving, net.clients > 0, idle && !update::running() && !catalog::busy());  // net.clients: phones on the own access point (0 in other modes)
+    // Auto drops its access point only with nothing running: quiet and no work (plus the Link's own update or upload and
+    // the catalog, kept out of mountQuiet, which their own gates read).
+    // The focus counts as motion for WiFi (a phone's focus STOP must not wait for a scan); net.clients: phones on the own
+    // access point (0 in other modes).
+    const bool focusMoving = (focusOn && focus::port().state().moving) || autofocus::running();
+    wifi::loop(ownWifi, ownWifiKnown, quiet, moving || focusMoving, net.clients > 0,
+               work || update::running() || catalog::busy());
     http::poll();
     const bool online = netview::read().staIp != 0;  // a joined hotspot: the only way to GitHub
     update::tick(now, online);                       // the background release check (never installs)

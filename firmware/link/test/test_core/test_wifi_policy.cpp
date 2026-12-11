@@ -718,3 +718,54 @@ TEST(JoinCycleTest, AutoApMotionAbortsATryWithoutCountingIt)
         t += 300;
     }
 }
+
+// Own WiFi Auto's fallback access point with a phone on it: a session, download or update that starts (work) ends a
+// running scan or try as a move does, not counted as a failure; nothing starts while it runs, and the scan gap stays
+// (a phone downloading now and then is not scanned under more often). Without a phone on the access point a join cuts
+// nothing: work holds nothing there.
+TEST(JoinCycleTest, AutoApWorkAbortsAScanOrTryWithoutCountingIt)
+{
+    const auto busy = [](uint32_t t, bool clients) {
+        JoinInputs in = apAuto(t, clients, false, false, false);  // work: main's idle (the start gate) is false too
+        in.work       = true;
+        return in;
+    };
+    const uint8_t order[] = {0, 1};
+    JoinCycle c;
+    c.step(apAuto(0, true));
+    uint32_t t = cfg::kAutoJoinFirstMs;
+    ASSERT_EQ(c.step(apAuto(t, true)), JoinAction::Scan);
+    EXPECT_EQ(c.step(busy(t + 50, true)), JoinAction::StopScan);  // a download starts mid-scan
+    // Browsing Files: work on and off every 300 ms for 60 s, then off. No scan in its gaps until the gap after the cut
+    // scan has passed (each one would delay the phone's next request).
+    for (uint32_t u = t + 300; u < t + 60000; u += 300)
+        ASSERT_EQ(c.step((u / 300) % 2 ? busy(u, true) : apAuto(u, true)), JoinAction::None) << u;
+    t += cfg::kAutoJoinScanMs;
+    ASSERT_EQ(c.step(apAuto(t, true)), JoinAction::Scan);  // the gap is up, work has stopped
+    for (int round = 0; round < cfg::kAutoJoinMaxFails + 2; ++round)
+    {
+        if (round > 0)
+        {
+            t += cfg::kAutoJoinScanMs;
+            ASSERT_EQ(c.step(apAuto(t, true)), JoinAction::Scan);
+        }
+        c.scanned(order, 2);
+        ASSERT_EQ(c.step(apAuto(t + 100, true)), JoinAction::Try);
+        ASSERT_EQ(c.net(), 0);  // never backed off: an abort is not a failure
+        EXPECT_EQ(c.step(busy(t + 200, true)), JoinAction::Drop);  // a session starts mid-try
+        EXPECT_EQ(c.step(apAuto(t + 300, true)), JoinAction::None);  // round over: net 1 not tried
+        EXPECT_EQ(c.phase(), JoinPhase::Idle);
+        // Short work bursts until the gap is up do not bring the next scan forward.
+        for (uint32_t u = t + 1000; u < t + cfg::kAutoJoinScanMs; u += 1000)
+            ASSERT_EQ(c.step((u / 1000) % 3 == 0 ? busy(u, true) : apAuto(u, true)), JoinAction::None) << u;
+    }
+
+    JoinCycle d;  // no phone on the access point: work cuts nothing, the try runs on
+    d.step(apAuto(0));
+    ASSERT_EQ(d.step(apAuto(cfg::kAutoJoinFirstMs)), JoinAction::Scan);
+    EXPECT_EQ(d.step(busy(cfg::kAutoJoinFirstMs + 50, false)), JoinAction::None);
+    d.scanned(order, 2);
+    ASSERT_EQ(d.step(apAuto(cfg::kAutoJoinFirstMs + 100)), JoinAction::Try);
+    EXPECT_EQ(d.step(busy(cfg::kAutoJoinFirstMs + 200, false)), JoinAction::None);
+    EXPECT_EQ(d.phase(), JoinPhase::Joining);
+}

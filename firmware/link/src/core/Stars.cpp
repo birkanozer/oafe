@@ -129,7 +129,8 @@ void matchNames(Cone &c, const ProperName *names, size_t n, RaDec centre, double
     const double tol = kNameTolArcsec / 3600.0;
     for (size_t k = 0; k < n && k < 32767; ++k)
     {
-        const RaDec p{names[k].ra, names[k].dec};
+        RaDec p{};
+        tycho::move(names[k].ra, names[k].dec, names[k].pmRa, names[k].pmDec, tycho::kEpoch - 2000.0, p.ra, p.dec);
         if (skySeparation(centre, p) > r + tol)
             continue;
         int best        = -1;

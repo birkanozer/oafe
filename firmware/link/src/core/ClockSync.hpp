@@ -64,15 +64,17 @@ class ClockSync
 // The site longitude the Drive stores, read with `:Gg#` for the card's night rule (core/Nights nightOf), trusted only
 // while the Drive's `:XU#` says a site is set (onXu): read when that flag comes on, again after a client's `:Sg` (the
 // arbiter's watch: the Link's read goes only once the arbiter is idle, so after it), when the Drive answers again after
-// a lost `:XU#`, and every cfg::kSiteRecheckMs while the Link is idle (an LCD edit). A lost or unreadable reply is asked
-// again after cfg::kClockRetryMs; the last value read stays meanwhile. As every Link command: client 0, one at a time,
-// only while the arbiter is idle.
+// a lost `:XU#` or after a Drive reset seen by its clock (main.cpp: ClockSync::observeXu, for a site set on the LCD
+// before the first poll of the new boot), and every cfg::kSiteRecheckMs (an LCD edit). A lost or unreadable reply is
+// asked again after cfg::kClockRetryMs; the last value read stays meanwhile. As every Link command: client 0, one at a
+// time, only while the arbiter is idle.
 class SiteRead
 {
   public:
     // ":Gg#" in out (its length) when due, else 0. Nothing while the Drive's site is not set. driveUp: an :XU# was
-    // answered and none lost since. quiet: no client command, motion, session or download (main.cpp `idle`): every read
-    // waits for it (the first, the retries, the one every cfg::kSiteRecheckMs: an LCD edit changes nothing in :XU#).
+    // answered and none lost since. quiet: no client command and no motion the Drive reports (main.cpp `siteQuiet`;
+    // guiding, a session or a download do not hold it): every read waits for it (the first, the retries, the one every
+    // cfg::kSiteRecheckMs: an LCD edit changes nothing in :XU#).
     size_t next(bool driveUp, bool quiet, uint32_t nowMs, char *out, size_t cap);
     void reply(const char *p, size_t n, uint32_t nowMs);  // the reply to that command
     void noReply(uint32_t nowMs);                         // it got none
@@ -85,6 +87,11 @@ class SiteRead
     {
         due_     = true;
         waitSet_ = false;
+    }
+    void onDriveReset()  // a Drive reset seen by its clock: the old boot's longitude is not trusted until read again
+    {
+        have_ = false;
+        again();
     }
     nights::Site site() const { return nights::Site{lon_, set_ && have_}; }
 

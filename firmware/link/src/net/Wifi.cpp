@@ -311,9 +311,10 @@ void begin()
     defaultIgnored = prefs.getBool(kIgnoreKey, false);
 }
 
-void loop(OwnWifi ownWifi, bool ownKnown, bool quiet, bool moving, bool apClients, bool idle)
+void loop(OwnWifi ownWifi, bool ownKnown, bool quiet, bool moving, bool apClients, bool work)
 {
     own = ownWifi;
+    const bool idle    = quiet && !work;
     const uint32_t now = millis();
     applyStored(now);
     const bool linked    = staOn && WiFi.status() == WL_CONNECTED;
@@ -322,10 +323,11 @@ void loop(OwnWifi ownWifi, bool ownKnown, bool quiet, bool moving, bool apClient
     if (staOn && act == WifiAction::None)  // one radio change per pass: a scan right after a mode change can fail
     {
         pollScan();
-        // A join under Auto's access point with a phone on it also waits for a session, a download or an update (idle):
-        // it would cut them.
+        // A join under Auto's access point with a phone on it also waits for a session, a download or an update (idle),
+        // and one running ends when they start (work): it would cut them.
         const bool autoAp = apOn && ownWifi == OwnWifi::Auto;
-        joinStep(cycle.step(JoinInputs{linked, staBusy(), autoAp && apClients ? idle : quiet, moving, apClients, apOn, autoAp, now}));
+        joinStep(cycle.step(
+            JoinInputs{linked, staBusy(), autoAp && apClients ? idle : quiet, moving, apClients, apOn, autoAp, now, work}));
     }
     retryAp(now);
     startMdns(now);

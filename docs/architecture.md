@@ -255,7 +255,8 @@ share (below):
   blob; the single hotspot of earlier versions migrates on first boot). It scans, then tries the saved
   hotspots the scan saw, 10 s each, straight to the channel and BSSID of the strongest record the scan
   found; a lost link starts a new round. Scans wait while the mount is busy (a client command or motion in
-  the last 5 s) and are aborted when a motion command goes out (not for reads). Own WiFi is **Auto** by
+  the last 5 s, the Drive's own `:XU` motion state, a Link run, the focus) and are aborted as soon as anything moves
+  (not for reads). Own WiFi is **Auto** by
   default (since v0.20; a stored choice is kept). At boot the Link raises no access point until the Drive's first `:XNG#` answer or 5 s without one (`cfg::kOwnWifiWaitMs`, then On; saved hotspots join meanwhile). Auto starts the access point only when no hotspot shows up within
   ~20 s and stops it again once one has stayed linked for ~20 s with the mount at rest and no session, download, catalog build or update running; **On** always runs the access point, **Off** never starts it. A Link that gets no `:XNG` answer (no Drive) assumes On. Both phones are served the same way (`core/WifiPolicy`: `WifiPolicy`, `JoinCycle`).
   - *Access point down* (Off, Auto before its fallback): the station is the only way in. Saved hotspots in
@@ -266,7 +267,10 @@ share (below):
     100 ms at a time, so nothing scans while the mount moves (the Drive's own `:XU` state or a motion command in
     the last 5 s) and nothing scans or joins while the
     access point has a client, and a client arriving aborts a running scan or try (not a failure); **Auto's** fallback
-    access point is the exception (a join ends it, so clients hold nothing: the phone rejoins through the hotspot). The first
+    access point is the exception (a join ends it, so clients hold nothing: the phone rejoins through the hotspot),
+    except while the mount or the focus moves or a session, download, catalog build or update runs: then nothing starts,
+    and a scan or try already running ends at once (not a failure; the scan gap stays); a move started on the
+    Drive's LCD shows only in the next `:XU#` (up to 1 s). The first
     scan runs 10 s after the access point comes up or its last client leaves, then every 60 s
     (`kAutoJoinFirstMs`, `kAutoJoinScanMs`); a lost link or a list edit skips the gap. The saved hotspots
     seen at -80 dBm or stronger are tried strongest first, the list order breaking ties (`kAutoJoinMinRssi`);
@@ -906,7 +910,11 @@ share (below):
     of date (the J2000 up direction precessed with the centre, `rotOfDate`), turned by the local sidereal time); the rotation between the two is about the mount's RA axis, whatever tracking
     did meanwhile, and that axis against the pole gives the ALT and AZ errors (arcmin). "Solve again" after turning
     the knobs: the axis moves with the frame (rotation between the last frame and the new one; DEC must not move).
-    Refraction is not modelled (about 1' at 40 deg altitude): the axis is aimed at the true pole. Correct ALT
+    Refraction (`core/Solve` `refractOrient`, `polarErrorRefracted`; Saemundsson at 10 C, 1010 hPa): each solved frame
+    is lifted whole (centre and up direction) to where the camera points, so the rotation gives the mount's real axis
+    (unlifted, frames 14 deg up biased it by up to ~2'), and the errors are against the refracted pole (|lat| plus the
+    refraction there, ~1' at 45 deg), where the sky near the pole appears to turn; frames near the pole used to aim
+    near the true pole, so their result moves by about that 1'. Correct ALT
     (`{"alt":true,"run":n}`) is sent by the Link, `:MAL<arcmin>#` (positive raises, as the ALT motor's direction
     setting has it, at most 120'), once per polar result: each result counts up `polarRun`, a second Correct ALT for
     the same one (or an older one) is refused `altused`; it drops the last solve (no Sync to it). Correct AZ

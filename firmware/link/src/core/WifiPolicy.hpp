@@ -60,6 +60,8 @@ struct JoinInputs
     bool apUp;        // the own access point runs (auto-join rules, below)
     bool autoAp;      // ... as Own WiFi Auto's fallback: clients do not hold the cycle (a join ends the access point)
     uint32_t nowMs;
+    bool work = false;  // a session, download, card job, update or catalog build runs: with phones on Auto's access
+                        // point a running scan or try ends (a join would cut it); the next scan waits for the gap
 };
 
 // Scan (the glue drops any association first), StopScan (abort it), Try saved network net(), Drop the connection.
@@ -78,8 +80,10 @@ enum class JoinPhase : uint8_t { Idle, Scanning, Joining };
 // - Access point up (auto-join): a join moves the access point to the station's channel, so nothing starts while it has
 //   clients, and a client arriving aborts a running scan or try (StopScan / Drop, not counted as a failure). Not so
 //   for Auto's fallback access point (autoAp): there a joined hotspot replaces the access point (WifiPolicy::step
-//   stops it), so clients alone hold nothing; they hold it only while the mount moves (a jog or STOP from that phone
-//   must not lose its channel). The scan gap below keeps a phone on it undisturbed. The first
+//   stops it), so clients alone hold nothing; they hold it only while the mount or the focus moves (a jog or STOP from
+//   that phone must not lose its channel: a move that starts aborts a running scan or try at once) or work runs (a
+//   session, download or update: a scan or try that started before it ends then too, and the next scan waits for the
+//   gap, cfg::kAutoJoinScanMs after the cut one, so work that comes and goes is scanned under at most once a gap). The scan gap below keeps a phone on it undisturbed. The first
 //   scan runs cfg::kAutoJoinFirstMs after the access point came up or its last client left, then cfg::kAutoJoinScanMs
 //   apart (a lost link or a list edit skips the gap). The glue hands over the strongest first above the floor
 //   (SavedNets::byRssi); a network whose join timed out cfg::kAutoJoinMaxFails times in a row is skipped for

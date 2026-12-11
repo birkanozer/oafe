@@ -9,12 +9,14 @@ namespace bridge::wifi
 {
 // All of these run in the Arduino loop task only (they share state with loop()); other tasks hand requests over.
 void begin();  // load NVS (migrating the single hotspot of earlier versions); call once from setup()
-// Call every pass; applies the policy's and the join cycle's actions and stored changes. quiet: Arbiter::quiet (scans
-// and joins wait for it); moving: Arbiter::moved (aborts a running scan); apClients: phones on the own access point
+// Call every pass; applies the policy's and the join cycle's actions and stored changes. quiet: no client command, no
+// motion (the Drive's :XU# state too), no Link run or focus move (scans and joins wait for it); moving: the mount (the
+// Drive's state, the Link's runs) or the focus moves (aborts a running scan); apClients: phones on the own access point
 // (while it runs, nothing scans or joins then and a running scan or join is aborted: JoinCycle auto-join; not so for Own
-// WiFi Auto's fallback access point, see JoinCycle). idle: quiet and no imaging session, file download, catalog build or update: under
-// Auto's access point a join starts only then, and Auto drops its access point only then.
-void loop(OwnWifi ownWifi, bool ownKnown, bool quiet, bool moving, bool apClients, bool idle);
+// WiFi Auto's fallback access point, see JoinCycle). work: an imaging session, file download, controller update, catalog
+// build or Link update runs: under Auto's access point with phones on it a scan or join starts only without it and one
+// running ends when it starts; Auto drops its access point only while quiet and without it.
+void loop(OwnWifi ownWifi, bool ownKnown, bool quiet, bool moving, bool apClients, bool work);
 // Saved hotspot list edits (SavedNets rules): stored to NVS first (Store when that fails, nothing changed), the list
 // and netview::readNets() change at once, the radio follows cfg::kWifiApplyDelayMs later.
 NetEdit putNet(const char *ssid, const char *pass);

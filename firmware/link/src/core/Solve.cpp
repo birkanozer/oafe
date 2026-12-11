@@ -1422,6 +1422,49 @@ PolarError polarError(const double axis[3], double latDeg)
     return {(alt - std::fabs(latDeg)) * 60, dAz * std::cos(alt * kD2R) * 60};
 }
 
+double refractionArcmin(double trueAltDeg)
+{
+    if (!(trueAltDeg >= -1))
+        return 0;
+    const double h = std::fmin(trueAltDeg, 90.0);
+    return std::fmax(0.0, 1.02 / std::tan((h + 10.3 / (h + 5.11)) * kD2R));  // slightly negative near the zenith
+}
+
+Orient refractOrient(const Orient &o, double latDeg)
+{
+    // Earth-fixed axes: the zenith is (cos lat, 0, sin lat). Turn every column about k = c x zenith (horizontal, at
+    // right angles to the centre's vertical) by the refraction at the centre's true altitude: the centre rises.
+    const double lat = latDeg * kD2R;
+    const double z[3] = {std::cos(lat), 0, std::sin(lat)};
+    const double c[3] = {o.m[0][0], o.m[1][0], o.m[2][0]};
+    double k[3]       = {c[1] * z[2] - c[2] * z[1], c[2] * z[0] - c[0] * z[2], c[0] * z[1] - c[1] * z[0]};
+    const double kn   = std::sqrt(k[0] * k[0] + k[1] * k[1] + k[2] * k[2]);  // cos(alt)
+    const double alt  = std::asin(std::fmax(-1.0, std::fmin(1.0, c[0] * z[0] + c[1] * z[1] + c[2] * z[2]))) * kR2D;
+    const double t    = refractionArcmin(alt) / 60 * kD2R;
+    if (kn < 1e-9 || t == 0)  // at the zenith nothing to lift
+        return o;
+    for (double &v : k)
+        v /= kn;
+    Orient out{};
+    const double ct = std::cos(t), st = std::sin(t);
+    for (int col = 0; col < 3; ++col)  // Rodrigues
+    {
+        const double v[3] = {o.m[0][col], o.m[1][col], o.m[2][col]};
+        const double kv[3] = {k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]};
+        const double kd = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+        for (int r = 0; r < 3; ++r)
+            out.m[r][col] = v[r] * ct + kv[r] * st + k[r] * kd * (1 - ct);
+    }
+    return out;
+}
+
+PolarError polarErrorRefracted(const double axis[3], double latDeg)
+{
+    PolarError e = polarError(axis, latDeg);
+    e.alt -= refractionArcmin(std::fabs(latDeg));
+    return e;
+}
+
 PolarLoopStep polarLoopNext(PolarLoop &s, PolarError e, double targetArcmin, int maxRounds)
 {
     const double total = std::hypot(e.alt, e.az);

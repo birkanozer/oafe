@@ -26,6 +26,9 @@ struct Layout
     uint32_t tiles = 0;
 };
 const Layout &layout();
+// make_catalog.py move(): linear proper motion (mas/yr, RA times cos Dec) over `years`, then the RA wrap and the Dec
+// clamp. Also the star names' fast movers (core/Stars matchNames).
+void move(double ra, double dec, double pmRa, double pmDec, double years, double &raOut, double &decOut);
 
 // One kept star: its tile, its stars.bin fields and its Tycho ID. 16 bytes when packed (the build's temp files).
 struct Rec

@@ -100,8 +100,10 @@ JoinAction JoinCycle::step(const JoinInputs &in)
 {
     // The cycle is rebuilt at StartSta: the first-scan wait counts from its first step, or from the access point's start.
     // A join would move the access point off its clients' channel. Not so in Auto, where the join ends the access point,
-    // unless the mount moves: that phone's jog or STOP must not lose its channel.
+    // unless the mount moves: that phone's jog or STOP must not lose its channel. Work under Auto's access point with a
+    // phone on it (a session, a download) ends a running scan or try too (cut), but leaves the scan gap alone.
     const bool held = in.apUp && in.apClients && (!in.autoAp || in.moving);
+    const bool cut  = held || (in.apUp && in.apClients && in.autoAp && in.work);
     if (!started_ || (in.apUp && !apUp_) || held)
     {
         emptyMs_     = in.nowMs;
@@ -129,7 +131,7 @@ JoinAction JoinCycle::step(const JoinInputs &in)
                 state_             = State::Linked;
                 return JoinAction::None;
             }
-            if (held)  // a phone joined the access point: give its channel back, not a failure; the round ends
+            if (cut)  // a phone joined the access point (or moves, or works): give its channel back, not a failure
             {
                 n_ = 0;
                 return drop(in.nowMs);
@@ -147,10 +149,11 @@ JoinAction JoinCycle::step(const JoinInputs &in)
             ++k_;
             return drop(in.nowMs);
         case State::Scanning:
-            if (!in.moving && !held)
+            if (!in.moving && !cut)
                 return JoinAction::None;  // scanned() moves on
-            state_   = State::Idle;  // retried once the mount is quiet again (and the access point empty)
-            scanNow_ = true;
+            state_ = State::Idle;  // retried once the mount is quiet again (and the access point empty)
+            if (in.moving || held)
+                scanNow_ = true;  // work (a phone browsing Files flickers it) keeps the scan gap
             return JoinAction::StopScan;
         case State::Next:
             // The disconnect is async; until the driver settles a connect or scan would fail. Bounded: a missed
@@ -159,7 +162,7 @@ JoinAction JoinCycle::step(const JoinInputs &in)
                 return JoinAction::None;
             while (in.apUp && k_ < n_ && backedOff(order_[k_], in.nowMs))
                 ++k_;
-            if (k_ < n_ && in.quiet && !held)
+            if (k_ < n_ && in.quiet && !cut)
             {
                 state_   = State::Trying;
                 sinceMs_ = in.nowMs;
@@ -178,11 +181,12 @@ JoinAction JoinCycle::step(const JoinInputs &in)
     }
     if (!in.quiet)
         return JoinAction::None;
-    // ponytail: quiet/moving only know "a motion command in the last 5 s"; a long GoTo or a slew from the LCD can still
-    // be moving, and a scan would delay a phone's STOP by up to kScanChanMs. With the access point up that phone is on
-    // it, so nothing scans while it has clients, except under Own WiFi Auto's fallback (autoAp): there the search for
-    // the hotspot wins. A scan drops frames while off the phone's channel (up to kScanChanMs a burst, 13 bursts), and a
-    // lost frame waits for a TCP retransmit: a STOP from the phone in a scan can take ~0.2-1 s (estimate, bench item). Upgrade path: the Robin's real slewing state (backlog).
+    // quiet and moving carry the Drive's own motion state (:XU#), the Link's runs and the focus (main.cpp), so a scan or
+    // try starts only with nothing moving, and any move ends it at once (Scanning, Trying above): a phone's STOP has
+    // nothing to wait for. A scan drops frames while off the phone's channel (up to kScanChanMs a burst, 13 bursts): a
+    // command sent then (the move's own start included) waits for a TCP retransmit (~0.2-1 s, estimate, bench item).
+    // shortcut: a move started on the Drive's LCD shows only in the next :XU# (up to kXuPollMs); a phone's STOP in that
+    // window can still meet a scan. Upgrade: a Drive push of its motion state.
     const bool due = in.apUp ? !held && in.nowMs - emptyMs_ >= cfg::kAutoJoinFirstMs &&
                                    (scanNow_ || !scannedIdle_ || in.nowMs - scanMs_ >= cfg::kAutoJoinScanMs)
                              : scanNow_ || in.nowMs - scanMs_ >= cfg::kScanRetryMs;

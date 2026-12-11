@@ -29,8 +29,8 @@
 //   403 host, 404 noobjects, 409 writing (a format), 503 nocard | busy | lowmem, 500 catalog | card | size.
 // - GET /api/stars?ra=<deg>&dec=<deg>&r=<deg> (J2000 / ICRS, plain decimals) -> core/Stars json: the stars of stars.bin
 //   within r (capped at the active optics preset's frame diagonal, at most 5 deg; the body's "r" is the one used) to mag 11, the 300 brightest, bright first, each with "tyc" when stars.ids belongs to
-//   that stars.bin and "name" when an IAU proper name lies within 120" and 1.5 mag (the names are J2000 without proper
-//   motion; Barnard's Star, 6' off by 2027, is the one bright one missed). One SD job (hw/Catalog queryStars). 400 query,
+//   that stars.bin and "name" when an IAU proper name lies within 120" and 1.5 mag (the names at stars.bin's epoch, the
+//   fast movers by their proper motion). One SD job (hw/Catalog queryStars). 400 query,
 //   403 host, 404 nocatalog, 409 writing (a format), 503 nocard | busy | lowmem, 500 catalog | tiles | card | size.
 namespace bridge::assets
 {

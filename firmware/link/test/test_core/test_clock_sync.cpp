@@ -456,7 +456,8 @@ TEST(SiteReadTest, OnlyASetSiteCounts)
     EXPECT_DOUBLE_EQ(s.site().lonEast, -105);
 }
 
-// Every read waits for the Link to be idle (no GoTo, motion, session or download): the first, the retries, an :Sg's.
+// Every read waits for quiet (no client command, no motion the Drive reports; guiding and sessions do not count, main.cpp
+// siteQuiet): the first, the retries, an :Sg's.
 // The flag seen set again and again reads once.
 TEST(SiteReadTest, EveryReadWaitsForQuiet)
 {
@@ -479,7 +480,7 @@ TEST(SiteReadTest, EveryReadWaitsForQuiet)
     EXPECT_EQ(s.next(true, true, retry + 5, cmd, sizeof(cmd)), 4u);
 }
 
-// An LCD longitude edit changes nothing in :XU#: read again every kSiteRecheckMs, only while the Link is idle.
+// An LCD longitude edit changes nothing in :XU#: read again every kSiteRecheckMs, only while quiet.
 TEST(SiteReadTest, IdleRecheck)
 {
     bridge::SiteRead s;
@@ -489,7 +490,7 @@ TEST(SiteReadTest, IdleRecheck)
     s.reply("-135*00#", 8, 100);
     const uint32_t due = 100 + bridge::cfg::kSiteRecheckMs;
     EXPECT_EQ(s.next(true, true, due - 1, cmd, sizeof(cmd)), 0u);
-    EXPECT_EQ(s.next(true, false, due, cmd, sizeof(cmd)), 0u);  // a GoTo, a session, a download: not now
+    EXPECT_EQ(s.next(true, false, due, cmd, sizeof(cmd)), 0u);  // a client command or a GoTo: not now
     ASSERT_EQ(s.next(true, true, due + 5000, cmd, sizeof(cmd)), 4u);
     s.reply("-136*00#", 8, due + 5100);
     EXPECT_DOUBLE_EQ(s.site().lonEast, 136);
@@ -532,4 +533,27 @@ TEST(SiteReadTest, SgDuringTheReadAsksAgain)
     s.reply("-135*00#", 8, 30);
     EXPECT_DOUBLE_EQ(s.site().lonEast, 135);
     EXPECT_EQ(s.next(true, true, 40, cmd, sizeof(cmd)), 0u);
+}
+
+// A Drive reset with the site set on its LCD before the new boot's first answered :XU#: field 16 never shows 0, only
+// the clock says the Drive restarted (date and time unset after set). main.cpp reads the site again then.
+TEST(SiteReadTest, ADriveResetSeenByItsClockReadsAgain)
+{
+    Steps r;
+    runToDone(r);
+    bridge::SiteRead s;
+    char cmd[8];
+    s.onXu(1);
+    ASSERT_EQ(s.next(true, true, 0, cmd, sizeof(cmd)), 4u);
+    s.reply("-135*00#", 8, 10);
+    EXPECT_FALSE(r.cs.observeXu(kXuSet, std::strlen(kXuSet)));
+    s.onXu(1);
+    EXPECT_EQ(s.next(true, true, 20, cmd, sizeof(cmd)), 0u);
+    if (r.cs.observeXu(kXuUnset, std::strlen(kXuUnset)))  // as main.cpp onXu
+        s.onDriveReset();
+    s.onXu(1);  // the site flag never went off
+    EXPECT_FALSE(s.site().known);  // the old boot's longitude is not trusted meanwhile
+    ASSERT_EQ(s.next(true, true, 30, cmd, sizeof(cmd)), 4u);
+    s.reply("-030*00#", 8, 40);
+    EXPECT_DOUBLE_EQ(s.site().lonEast, 30);
 }

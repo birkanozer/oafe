@@ -21,6 +21,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tap starts nothing).
 - `tools/wiki_shots/serve.py`: the mock models more of POST `/api/optics` (scalar settings, Use measured, preset naming,
   removal, clear).
+- Link polar alignment counts refraction: each solve is lifted to where the camera points before the axis is worked
+  out (frames low in the sky biased it by up to ~2'), and the ALT/AZ errors are against the refracted pole (about 1'
+  above the true pole at 45 deg latitude), where the sky near the pole appears to turn. A run near the pole now ends
+  about that 1' higher than before.
+
+### Fixed
+- Link: the night rule's site read (`:Gg#`) no longer waits for the Link to be idle, only for a quiet arbiter and a
+  Drive at rest, so its 5-minute recheck (an LCD longitude edit) and the read after a phone's `:Sg` also run while
+  guiding, a session or a download runs; a Drive reset seen by its clock (date and time unset again) reads the site
+  again, for a site set on the LCD before the new boot's first `:XU#` answer.
+- Link, Own WiFi Auto: with a phone on the fallback access point, a session, download, catalog build or update that
+  starts ends a running hotspot scan or join try at once (it only held back new ones; a try could cut a download for
+  up to 10 s), not counted as a failed join; the one-minute scan gap stays. A focus run counts as motion for the WiFi
+  rules too (it ends a scan or try as a mount move does).
+- Link star chart: Barnard's Star gets its name on the chart. The IAU names now carry the proper motion of the fast
+  movers (`make_star_names.py`: Barnard's Star, Proxima Centauri, Rigil Kentaurus, Toliman, Keid, Arcturus) and are
+  matched at `stars.bin`'s epoch; the list's Barnard's Star row is its epoch-1991.25 position, moved to 2000 by the
+  script.
 
 ## [v0.22.0-beta.2] - 2026-12-11
 

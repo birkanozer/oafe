@@ -352,7 +352,9 @@ its driver failed.
 **Test on a bright star** (after a good run): goes to the best bright star that is up now, solves there and shows how far
 off the GoTo landed; **Solve and sync here** then takes the rest out.
 
-Refraction is not counted (about 1′ at 40°). Correct ALT/AZ, the true home stage and the drift correction below are
+Refraction is counted: each solve is lifted to where the camera really points (the air raises what it sees, about
+1′ at 40° altitude and 4′ at 14°), and the axis is aimed at the refracted pole, about 1′ above the true one at 40°
+latitude, where the sky near the pole appears to turn. Correct ALT/AZ, the true home stage and the drift correction below are
 tested on the host and in the page mock only so far, not under the sky.
 
 ## Autoguiding
