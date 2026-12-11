@@ -596,13 +596,42 @@ TEST(SessionTest, LogHeadIsKeyValue)
                       "start_utc=2026-12-05T21:30:00Z\nnight_noon_utc=2026-12-05T12:00:00Z\nmount_ra=05:35:17\n"
                       "mount_dec=-05*23:28\noptics=Finder, eyepiece 25 mm, pixels 1.4 um: focal length 400.0 mm\n"
                       "link=0.21.0\n");
-    // A site known: its longitude and the night's local solar noon (135 E: 06:30 local on the 6th is the night of the
-    // 5th, whose noon was 03:00 UTC).
-    s.site = {135, true};
+    // A site known: the night's local solar noon (135 E: 06:30 local on the 6th is the night of the 5th, whose noon was
+    // 03:00 UTC); the site lines only as the location setting lets them out (m04: Off writes none).
+    s.site = {135, true, 35.5, true};
     SessionLog j{&s, 20.000146, "2026-12-05T21:30:00Z", nullptr, nullptr, nullptr, nullptr};
     ASSERT_TRUE(sessionLogHead(j, out, sizeof(out)));
+    // Off: no night noon either (12:00 UTC minus the longitude would give the longitude away).
     EXPECT_STREQ(out, "mode=custom\ntype=light\ntarget=M42\nexposure=20\nexposure_set=20.000146\ngain=2\ncount=20\n"
-                      "start_utc=2026-12-05T21:30:00Z\nnight_noon_utc=2026-12-05T03:00:00Z\nsite_lon=135.000\n");
+                      "start_utc=2026-12-05T21:30:00Z\n");
+    const bridge::OpticsSite latOnly = bridge::opticsSite(bridge::kLocLat, true, 35.5, true, 135);
+    j.site                           = &latOnly;
+    ASSERT_TRUE(sessionLogHead(j, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, "site_lat=35.5000\n"), nullptr) << out;
+    EXPECT_EQ(std::strstr(out, "site_lon="), nullptr) << out;
+    EXPECT_EQ(std::strstr(out, "night_noon_utc="), nullptr) << out;  // latitude only: none
+    // Fuzzy: the noon from the whole-degree longitude (135.7 E -> 135 E: 03:00 UTC, not 02:57:12).
+    s.site                         = {135.7, true, 35.5, true};
+    const bridge::OpticsSite fuzzy = bridge::opticsSite(bridge::kLocFuzzy, true, 35.5, true, 135.7);
+    j.site                         = &fuzzy;
+    ASSERT_TRUE(sessionLogHead(j, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, "night_noon_utc=2026-12-05T03:00:00Z\nsite_lat=35.0000\nsite_lon=135.0000\n"), nullptr)
+        << out;
+    s.site = {135, true, 35.5, true};
+    // m04 t05: the page's offset gives the local start, the common name, the camera position, the Drive version.
+    const bridge::OpticsSite exact = bridge::opticsSite(bridge::kLocExact, true, 35.5, true, 135);
+    j.site                         = &exact;
+    j.camera                       = "finder";
+    j.drive                        = "0.22.0";
+    s.tzMin                        = 540;
+    std::snprintf(s.name, sizeof(s.name), "Orion Nebula");
+    ASSERT_TRUE(sessionLogHead(j, out, sizeof(out)));
+    EXPECT_STREQ(out, "mode=custom\ntype=light\ntarget=M42\nexposure=20\nexposure_set=20.000146\ngain=2\ncount=20\n"
+                      "start_utc=2026-12-05T21:30:00Z\nnight_noon_utc=2026-12-05T03:00:00Z\n"
+                      "start_local=2026-12-06T06:30:00+09:00\ntarget_name=Orion Nebula\nsite_lat=35.5000\n"
+                      "site_lon=135.0000\ncamera=finder\ndrive=0.22.0\n");
+    s.tzMin   = bridge::kSessionTzNone;
+    s.name[0] = '\0';
     s.nightUtc = nights::utcOfCompact("20261204T230000Z");  // a dark batch's first pair, the night before
     ASSERT_TRUE(sessionLogHead(j, out, sizeof(out)));
     EXPECT_NE(std::strstr(out, "night_noon_utc=2026-12-04T03:00:00Z\n"), nullptr) << out;
@@ -1307,4 +1336,70 @@ TEST(SessionTest, StackHistoryWorstCaseFitsCards)
     ASSERT_NE(nl, nullptr);
     EXPECT_LE(static_cast<size_t>(nl - b), kFitsHistoryMax);
     EXPECT_LE(std::strlen(nl + 1), kFitsHistoryMax);
+}
+
+// m04 t04: the FITS pointing from the mount's JNow replies, precessed to J2000 at the start time.
+TEST(SessionTest, PointingCardsFromTheMount)
+{
+    char ra[bridge::kSessionPointingMax], dec[bridge::kSessionPointingMax];
+    // 2000-01-01T12:00:00Z (J2000.0 itself): no precession.
+    ASSERT_TRUE(bridge::sessionPointing("05:35:17#", "-05*23'28#", 946728000, ra, dec));
+    EXPECT_STREQ(ra, "05 35 17.0");
+    EXPECT_STREQ(dec, "-05 23 28");
+    // 2026-12-05: about 26 years of precession, RA moves ~+1.3 min near Orion, Dec a few arcmin.
+    ASSERT_TRUE(bridge::sessionPointing("05:36:40", "-05*22'00", 1796515200, ra, dec));
+    EXPECT_EQ(std::string(ra).substr(0, 5), "05 35");
+    EXPECT_EQ(std::string(dec).substr(0, 4), "-05 ");
+    // Near 24 h and the pole: never a 24 or 60 field.
+    ASSERT_TRUE(bridge::sessionPointing("23:59:59", "+89*59'59", 946728000, ra, dec));
+    EXPECT_STREQ(ra, "23 59 59.0");
+    EXPECT_STREQ(dec, "+89 59 59");
+    EXPECT_FALSE(bridge::sessionPointing("05:35:17", "-05*23'28", 0, ra, dec));  // no date: no epoch
+    EXPECT_FALSE(bridge::sessionPointing("garbage", "-05*23'28", 946728000, ra, dec));
+    EXPECT_FALSE(bridge::sessionPointing(nullptr, "-05*23'28", 946728000, ra, dec));
+}
+
+// m04 t05: local times with the page's offset, and the end keys (guiding RMS, saturation).
+TEST(SessionTest, LocalTimesAndTail)
+{
+    char out[256];
+    const uint32_t utc = nights::utcOfCompact("20261205T213000Z");
+    ASSERT_TRUE(bridge::sessionLocalIso(utc, -300, out, sizeof(out)));
+    EXPECT_STREQ(out, "2026-12-05T16:30:00-05:00");
+    ASSERT_TRUE(bridge::sessionLocalIso(utc, 345, out, sizeof(out)));
+    EXPECT_STREQ(out, "2026-12-06T03:15:00+05:45");
+    EXPECT_FALSE(bridge::sessionLocalIso(utc, bridge::kSessionTzNone, out, sizeof(out)));
+    EXPECT_FALSE(bridge::sessionLocalIso(0, 60, out, sizeof(out)));
+    bridge::SessionTail t{utc, 60, 42, 0.81f, 0.65f, 1.04f, 2.5f, 3};
+    ASSERT_TRUE(bridge::sessionLogTail(t, out, sizeof(out)));
+    EXPECT_STREQ(out, "end_local=2026-12-05T22:30:00+01:00\nguide_rms=0.81/0.65/1.04\nguide_rms_n=42\n"
+                      "sat_max_pct=2.50\nsat_frames=3\n");
+    t = bridge::SessionTail{0, bridge::kSessionTzNone, 0, 0, 0, 0, 0, 0};
+    ASSERT_TRUE(bridge::sessionLogTail(t, out, sizeof(out)));
+    EXPECT_STREQ(out, "guide_rms=none\nsat_max_pct=0.00\nsat_frames=0\n");
+    EXPECT_FALSE(bridge::sessionLogTail(t, out, 10));
+}
+
+// m04 t05: "tz" and "name" for the session text, checked at the door.
+TEST(SessionTest, StartBodyOffsetAndName)
+{
+    SessionStart s{};
+    bool stack = true;
+    auto post  = [&](const char *b) { return bridge::sessionPostVerdict(b, std::strlen(b), s, stack); };
+    ASSERT_EQ(post("{\"preset\":true,\"exp\":20,\"gain\":2,\"count\":10,\"target\":\"M42\",\"tz\":-300,"
+                   "\"name\":\"Orion Nebula\"}"),
+              bridge::SessionPost::Start);
+    EXPECT_EQ(s.tzMin, -300);
+    EXPECT_STREQ(s.name, "Orion Nebula");
+    ASSERT_EQ(post("{\"exp\":1,\"count\":1}"), bridge::SessionPost::Start);
+    EXPECT_EQ(s.tzMin, bridge::kSessionTzNone);  // not sent: no local times (never UTC+0 by accident)
+    EXPECT_STREQ(s.name, "");
+    EXPECT_EQ(SessionStart{}.tzMin, bridge::kSessionTzNone);  // dark runs and the guide loop
+    for (const char *bad : {"{\"exp\":1,\"count\":1,\"tz\":900}", "{\"exp\":1,\"count\":1,\"tz\":1.5}",
+                            "{\"exp\":1,\"count\":1,\"name\":\"\"}",
+                            "{\"exp\":1,\"count\":1,\"name\":\"a\\\"b\"}",
+                            "{\"exp\":1,\"count\":1,\"name\":\"Sat\xc3\xbcrn\"}",
+                            "{\"exp\":1,\"count\":1,\"name\":\"0123456789012345678901234567890123456789X\"}",
+                            "{\"stop\":true,\"tz\":60}"})
+        EXPECT_EQ(post(bad), bridge::SessionPost::BadRequest) << bad;
 }

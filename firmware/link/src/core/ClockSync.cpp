@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "BridgeConfig.hpp"
+#include "core/Solve.hpp"
 
 namespace bridge
 {
@@ -209,24 +210,35 @@ size_t SiteRead::next(bool driveUp, bool quiet, uint32_t nowMs, char *out, size_
 {
     if (!set_ || !driveUp || !quiet || cap < 5)
         return 0;
-    if (!due_ && have_ && nowMs - readMs_ >= cfg::kSiteRecheckMs)
+    if (step_ == 0 && !due_ && have_ && nowMs - readMs_ >= cfg::kSiteRecheckMs)
         due_ = true;  // the LCD may have changed it
-    if (!due_ || (waitSet_ && static_cast<int32_t>(nowMs - retryMs_) < 0))
+    if ((step_ == 0 && !due_) || (waitSet_ && static_cast<int32_t>(nowMs - retryMs_) < 0))
         return 0;
     waitSet_ = false;
-    due_     = false;  // a client's :Sg while this one is in flight asks again (onClient)
-    std::memcpy(out, ":Gg#", 5);
+    if (step_ == 0)
+        due_ = false;  // a client's :Sg while this one is in flight asks again (onClient)
+    std::memcpy(out, step_ == 0 ? ":Gg#" : ":Gt#", 5);
     return 4;
 }
 
 void SiteRead::reply(const char *p, size_t n, uint32_t nowMs)
 {
-    double lon = 0;
-    if (!nights::parseSiteLon(p, n, lon))
+    double v = 0;
+    if (step_ == 1)
+    {
+        if (!lxParseDec(p, n, v))  // "+41*01#", north positive
+            return retry(nowMs);
+        lat_     = v;
+        latHave_ = true;
+        step_    = 0;
+        return;
+    }
+    if (!nights::parseSiteLon(p, n, v))
         return retry(nowMs);
-    lon_    = lon;
+    lon_    = v;
     have_   = true;
     readMs_ = nowMs;
+    step_   = 1;
 }
 
 void SiteRead::noReply(uint32_t nowMs) { retry(nowMs); }
@@ -236,7 +248,8 @@ void SiteRead::onXu(int siteSet)
     const bool set = siteSet == 1;
     if (set && !set_)  // maybe another site than the one read last: unknown until read
     {
-        have_ = false;
+        have_ = latHave_ = false;
+        step_            = 0;
         again();
     }
     set_ = set;
@@ -244,13 +257,14 @@ void SiteRead::onXu(int siteSet)
 
 void SiteRead::onClient(const char *cmd, size_t len)
 {
-    if (len >= 3 && cmd[0] == ':' && cmd[1] == 'S' && cmd[2] == 'g')  // :Sg the longitude (:SG is the UTC offset)
+    // :Sg the longitude (:SG is the UTC offset), :St the latitude
+    if (len >= 3 && cmd[0] == ':' && cmd[1] == 'S' && (cmd[2] == 'g' || cmd[2] == 't'))
         again();
 }
 
-void SiteRead::retry(uint32_t nowMs)
+void SiteRead::retry(uint32_t nowMs)  // the step stays: a lost :Gt# asks for the latitude again
 {
-    due_     = true;
+    due_     = step_ == 0 || due_;
     waitSet_ = true;
     retryMs_ = nowMs + cfg::kClockRetryMs;
 }

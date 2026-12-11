@@ -46,6 +46,13 @@ struct FitsHeader
     double die       = -1;       // OAFEDIE, ESP32 die C (information only), written when >= 0 (shortcut: a die below 0 C is not recorded; it never runs that cold)
     int binning      = 0;        // XBINNING, YBINNING (sensor pixels per stored pixel, each way), written when > 1
     double k         = -1;       // OAFEK, a light frame's dark scale to its master (core/Calib calibFrame), written when >= 0
+    const char *objRa  = nullptr;  // OBJCTRA "05 35 17.3" (the mount's pointing, J2000; core/Session sessionPointing), when set
+    const char *objDec = nullptr;  // OBJCTDEC "-05 23 28"
+    // SITELAT / SITELONG (deg, north / east positive): only what the location setting allows (core/Optics opticsSite).
+    bool hasLat    = false;
+    bool hasLon    = false;
+    double siteLat = 0;
+    double siteLon = 0;
 };
 
 // The whole header (cards then END, space-padded to a 2880 multiple). Returns its length, 0 when it does not fit

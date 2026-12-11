@@ -450,8 +450,13 @@ share (below):
     sort newest first (a new name by its UTC time, an old one by the time since noon UTC); NODATE sorts above
     every date. The session text starts with key=value
     lines (`mode=custom|preset|auto`, `type`, `target`, `exposure`, `exposure_set`, the Auto probe and lock, `gain`,
-    `count`, `start_utc`, `night_noon_utc`, `site_lon` when known, `mount_ra`/`mount_dec` when fresh, `optics`, `link`), then the human log, then the end keys
-    (`frames_saved`, `end_utc`, `end_reason` = `done`, `cancel`, `nudge` or an error token) and the stack's (`dark` or
+    `count`, `start_utc`, `night_noon_utc` (with a site only when the location setting lets the longitude out, from that
+    longitude), `start_local` with the page's offset, `target_name`, `site_lat`/`site_lon`
+    only as the location setting allows, `mount_ra`/`mount_dec` when fresh, `camera` (eyepiece|finder), `optics`,
+    `link`, `drive` (its `:XNV#` version)), then the human log, then the end keys
+    (`frames_saved`, `end_utc`, `end_reason` = `done`, `cancel`, `nudge` or an error token, `end_local`, `guide_rms`
+    RA/Dec/total arcsec over the guider's last `guide_rms_n` corrections (at most 60) or `none`, `sat_max_pct`,
+    `sat_frames` over 1 %) and the stack's (`dark` or
     `master`, `frames_kept`, `stack`); a re-stack appends a block starting `restack=` (a reader takes the last value of a
     key).
 - **Star catalog (`/api/catalog`, `hw/Catalog`, `core/Catalog`, `core/Tycho`).** The plate solver's
@@ -588,6 +593,8 @@ share (below):
     only for the dark advice, never to refuse); **Auto** `{"auto":true,"gain":1|2|4,"count":1|10|20[,"target","time"]}` (count 1: the camera button's single
     shot, any mode, with everything a session does).
     A flag that is not `true`, both flags, Auto with `exp`, `dark` or `stack` with either, other counts or gains: 400.
+    Every start may add `"tz"` (the phone's UTC offset, minutes east, -840..840) and `"name"` (the target's common
+    name, 1..40 printable ASCII without `"` or `\`), both for the session text only; out of range: 400.
     Auto (`core/Session sessionAutoExposure`, `sessionAutoLock`): after the settle one probe frame at 5 s, only its
     median read; exposure = 5 s x (170 - 67) / (median - 67), rounded down to 1, 2, 5, 10, 20 s (a median at
     or below the 67 ADU black: 20 s; 250 or more: 1 s); the sensor is set up again at that exposure, only then is the run
@@ -712,9 +719,11 @@ share (below):
   row, a preset per Barlow with no eyepiece, `e` -1), up to 16, unique, optionally named (23 UTF-8 bytes). The camera
   block keeps the pixel pitch (1.4 um, the OV5640 datasheet), the module lens focal length (3.6 mm default: OV5640
   modules ship 3.3-3.7 mm lenses; the old 1.4"/px estimate implied ~3.7 mm), afocal (default) or prime focus and the
-  stack JPEG white balance. One preset is active, always of the camera mode's kind (afocal presets have an eyepiece),
+  stack JPEG white balance, and the location setting (`off` by default, `fuzzy` whole degrees, `lat` latitude only,
+  `exact`: how much of the Drive's site the images and session texts carry, `core/Optics opticsSite`). One preset is active, always of the camera mode's kind (afocal presets have an eyepiece),
   or none (`active` -1: scale 0, so plate solving and polar alignment are refused with `nooptics`, the guider uses its
-  calibration's scale and the FITS get no optics cards). Stored as one NVS blob (layout `OPT4` since v0.21: each preset
+  calibration's scale and the FITS get no optics cards). Stored as one NVS blob (layout `OPT5` since v0.22: `OPT4` plus
+  the location setting, an `OPT4` blob migrates with it off; `OPT4` since v0.21: each preset
   carries its camera position and a finder's focal length; an `OPT3` blob migrates with every preset on the eyepiece;
   an `OPT2` blob from v0.13.0 is read once by `opticsFromV2`:
   the Barlow list without its 1x entries, the eyepiece / Barlow selected then as the only preset, active, stored again),
@@ -754,10 +763,21 @@ share (below):
     at the session's start; a re-stack copies them from frame 1), session.txt one `optics:` line (names stay out of
     FITS: ASCII only). The live view and autofocus show the full RAW frame's field and scale (not checked: whether
     every live view size shows the whole sensor).
+    Light frames and stacks also get the pointing, `OBJCTRA`/`OBJCTDEC` ('HH MM SS.s', '+DD MM SS'; the mount's
+    `:GR#`/`:GD#` at the start, JNow precessed to J2000; only when a page showed the mount within 10 s and the start
+    time is known), and the site cards `SITELAT`/`SITELONG` (degrees, north and east positive) only as the location
+    setting allows (`core/Optics opticsSite`; the latitude is the Drive's `:Gt#`, read by `SiteRead` right after
+    `:Gg#`). A re-stack copies frame 1's pointing and filters its site again with today's setting (only ever narrower).
+    The header budget (one 2880-byte block) is full at the fullest light frame and stack: the 16-bit frames left out
+    `BSCALE` (the default 1) and `DATAMIN`, the stack the JPEG white balance `HISTORY` card (the session text keeps it).
+    The stack JPEG carries an EXIF block (`core/Exif`, APP1 in place of the JFIF APP0) built from the same header:
+    target, stack count and pointing in ImageDescription, the telescope in Make, the optics note in Model, the UTC date
+    with OffsetTimeOriginal +00:00, exposure, ISO (100 x gain), the effective focal length, the other cards as
+    `KEY=value` text in UserComment, and a GPS IFD only with a site.
   - **`POST /api/optics`** a flat body, all or nothing -> 200 with the GET body; 400 `invalid`, 409 `full` / `notel`
     (no telescope yet) / `dup` (that preset exists) / `prime` / `nopreset` / `inuse`. Keys: `{"name":"..","tel":mm,
     "ap":mm}`, `{"clear":true}`; `"pitch":um,"lens":mm,"mode":"afocal|prime","wbR":x,"wbB":x` (stack
-    JPEG white balance gains, 0 and 0 = grey world, else both 0.25..4), `"measured":"/px`; `"addEye":mm[,"afov":deg]`,
+    JPEG white balance gains, 0 and 0 = grey world, else both 0.25..4), `"location":"off|fuzzy|lat|exact"`, `"measured":"/px`; `"addEye":mm[,"afov":deg]`,
     `"setEye":i,"fl":mm[,"afov":deg]`, `"delEye":i`, `"addBarlow":x`, `"setBarlow":i,"factor":x`, `"delBarlow":i`
     (never 1); `{"addPreset":true,"pe":i|-1,"pb":i|-1[,"pname":"..","pos":"eyepiece|finder","ffl":mm]}`, `"delPreset":i`,
     `"preset":i` (active), `{"namePreset":i,"pname":".."}`, `{"posPreset":i,"pos":"eyepiece|finder"[,"ffl":mm]}` (`ffl`
@@ -765,7 +785,7 @@ share (below):
     **`GET /api/optics`** -> `{"name","tel","ap","pitch","lens","mode" (the active preset's: "afocal"|"prime"|"" for
     none),"camMode","eyes":[[fl,afov],...],"barlows":[...],"presets":[{"e","b","n","pos","ffl","scale","fovW","fovH",
     "mag","warn":[...]},...],"active","position","busy","opening","w","h","efl","scale","fovW","fovH","fRatio","exitPupil","mag",
-    "trueField","circlePx","wbR","wbB","warn":[...]}` (the derived values of the active preset, 0 with none).
+    "trueField","circlePx","location","wbR","wbB","warn":[...]}` (the derived values of the active preset, 0 with none).
 - **Autoguiding (`/api/guide`).** One camera images and guides: the Link keeps a star field on the same pixels with
   LX200 guide pulses (`hw/Guide`, math and state machine in `core/Guide`). Its own idle+1 task runs the guider on what
   the camera task hands over (it never touches the sensor):

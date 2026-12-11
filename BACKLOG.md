@@ -124,26 +124,18 @@ file. Slices and their order: `docs/architecture.md` §8.
     image is solved, as the "Sky benchmark" item's zero point).
   - **Graphs:** SNR against total exposure (the square-root line drawn for reference), faintest magnitude against total
     time, FWHM against altitude, background noise against gain, one series per rig / preset / firmware version.
-  - Needs the "Image metadata" item first (the JPEGs carry no EXIF today) and its location rule: GPS tags are never shown
-    or kept unless the image carries them by the user's choice.
+  - Reads the EXIF block of the stacked JPEG (m04) with its location rule: GPS tags are never shown or kept unless the
+    image carries them by the user's choice.
   - **Shared gallery (later, a separate public repo):** users submit benchmark images (ideally runs of the "Sky
     benchmark" above) with their metadata; the page lists the gallery, and the user can drop their own images next to
     any gallery entry to compare them with the same normalisation and graphs (their files stay local unless they choose
     to submit). Needs a licence for submissions (e.g. CC BY 4.0), a submission path (a GitHub issue form or PR template
     that checks the metadata), a size limit or an external store (GitHub repos are not for gigabytes of FITS: JPEG plus a
     cropped FITS, or links), EXIF/GPS stripping on submit unless the submitter opts in, and moderation.
-- **Image metadata: every FITS field in the JPEG too, location as an opt-in setting (user 2026-12-09).**
-  - The FITS already carries telescope (`TELESCOP`, `APTDIA`), effective focal length, the optics note (eyepiece and
-    Barlow), pixel size and scale, target (`OBJECT`), date, exposure and gain. Add the pointing (`OBJCTRA`/`OBJCTDEC` from
-    the mount) and, when allowed, the site (`SITELAT`/`SITELONG`).
-  - JPEGs carry no metadata today: write an EXIF block (APP1) with the same fields: date/time, exposure, gain (ISO-like),
-    focal length, the telescope and optics in the model/description fields, target and pointing in the description,
-    software and version; GPS tags only when location is allowed.
-  - Location: a setting, **off by default** (shared images otherwise give away where the user observes, often home).
-    Modes: Off; Fuzzy (decimals dropped: whole degrees, about 100 km); Latitude
-    only; Exact. The benchmark asks per run (above).
-  - Stock browsers and common viewers read EXIF; check the JPEG still opens in Safari, Chrome, Firefox and the phone
-    galleries, and that the FITS cards follow the usual conventions (Siril, ASTAP).
+- **Image metadata leftover (m04 shipped the EXIF block, the pointing, the location setting and the session text).**
+  The bench check (m04 t07): the stacked JPEG opens in Safari, Chrome, Firefox and the phone galleries and its EXIF
+  reads right in exiftool (`-validate -warning`); the FITS cards (`OBJCTRA`/`OBJCTDEC`, `SITELAT`/`SITELONG`) read in
+  astropy, Siril and ASTAP.
 - **Bench test: [`docs/bench-test.md`](docs/bench-test.md)** (nothing since ~v0.4 has run on hardware). First: the
   `:MAZ` sign and unit and the LCD STOP gap during polar moves from idle (Solving, polar and guiding); Own WiFi Auto
   teardown (WiFi). (Update all, the Drive's GitHub download and the TLS memory ran on hardware 2026-12-07.) Then by area:
@@ -177,7 +169,6 @@ file. Slices and their order: `docs/architecture.md` §8.
       and SNR in `/api/guide` or the frame status).
     - Star chart "− wider / + closer" buttons (mock3 `#chart`; today the radius is fixed at min(5°, camera field)):
       build them or record that they were dropped.
-    - session.txt: local start/end time (the page sends its UTC offset) and the target's common name beside its id.
     - The target's distance from centre on every frame (today only while a Centre on target runs).
 - **Stack JPEG quality (user 2026-12-07: GIMP's plain export of stack.fits looks better than the Link's JPEG).** The
   FITS is fine; the JPEG step is not. Cause, measured on `051755_UMA_50s_x4_n20`: `stackStretchFor` (hw/Session) takes
@@ -361,11 +352,6 @@ file. Slices and their order: `docs/architecture.md` §8.
     `hardware/camera-cap/`. Waiting for the finder's specs from the user (aperture, magnification, field).
   - Catalog builds at the finder: a build waits while automatic guiding runs, because the Link counts guiding as the
     mount moving (`netview::mountMoving`); turn guiding off to build, or decide what "moving" means for builds.
-- **session.txt: the fields v0.21 could not fill yet.** The design (`plans/archive/camera-page/design.md`, SD layout)
-  lists more than `core/Session` `sessionLogHead` writes today: the site (latitude, longitude), the camera position
-  (eyepiece / finder) on its own line, the Drive version, the guiding RMS or the Keep centred corrections over the run,
-  and a saturation summary. Mode, exposure (Auto's probe and lock), gain, count, target, start/end UTC, mount RA/DEC,
-  optics, the dark used, frames kept/dropped, the stack result, end reason and the Link version are there.
 - **User requests 2026-12-07 (after the link-perf bench).**
   - Session names: an Auto session shows it (`_auto`, e.g. `031233_UMA_auto50s_x1_n20` or similar; today it reads like
     the 50 s preset); no target writes `NT` instead of leaving the part out. Names stay UTC.

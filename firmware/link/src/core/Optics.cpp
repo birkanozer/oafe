@@ -1,6 +1,7 @@
 #include "core/Optics.hpp"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -220,6 +221,36 @@ bool opticsFromV3(const OpticsV3 &v, Optics &o)
     return true;
 }
 
+bool opticsFromV4(const OpticsV4 &v, Optics &o)
+{
+    static_assert(offsetof(Optics, location) == sizeof(OpticsV4), "Optics is OPT4 plus the location");
+    Optics c{};
+    std::memcpy(static_cast<void *>(&c), &v, sizeof(v));
+    c.location = kLocOff;
+    if (!opticsValid(c))
+        return false;
+    o = c;
+    return true;
+}
+
+const char *opticsLocName(uint8_t mode)
+{
+    static const char *const names[] = {"off", "fuzzy", "lat", "exact"};
+    return mode <= kLocExact ? names[mode] : "off";
+}
+
+OpticsSite opticsSite(uint8_t mode, bool latKnown, double lat, bool lonKnown, double lon)
+{
+    OpticsSite s;
+    if (mode == kLocOff || mode > kLocExact)
+        return s;
+    s.hasLat = latKnown && std::isfinite(lat) && std::fabs(lat) <= 90;
+    s.hasLon = mode != kLocLat && lonKnown && std::isfinite(lon) && std::fabs(lon) <= 180;
+    s.lat    = s.hasLat ? (mode == kLocFuzzy ? std::trunc(lat) : lat) + 0.0 : 0;  // + 0.0: no "-0"
+    s.lon    = s.hasLon ? (mode == kLocFuzzy ? std::trunc(lon) : lon) + 0.0 : 0;
+    return s;
+}
+
 Optics opticsDefaults()
 {
     Optics o{};
@@ -267,6 +298,8 @@ const char *opticsScaleError(double scale)
 
 bool opticsValid(const Optics &o)
 {
+    if (o.location > kLocExact)
+        return false;
     if (!nameOk(o.telName) || !in(o.pitch, 0.5, 20) || !in(o.camFl, 1, 100))
         return false;
     if (!(o.wbR == 0 && o.wbB == 0) && !(in(o.wbR, kWbGainMin, kWbGainMax) && in(o.wbB, kWbGainMin, kWbGainMax)))
@@ -365,7 +398,8 @@ const char *opticsApply(Optics &o, const char *body, size_t n)
          delEyeF = false, setBarlowF = false, delBarlowF = false, peF = false, pbF = false, delPresetF = false,
          presetF = false, namePresetF = false, modeF = false, nameF = false, pnameF = false, clear = false,
          clearF = false, addPreset = false, addPresetF = false, posPresetF = false, posF = false, fflF = false;
-    char mode[8] = "", name[kOpticsNameLen] = "", pname[kOpticsNameLen] = "", pos[10] = "";
+    char mode[8] = "", name[kOpticsNameLen] = "", pname[kOpticsNameLen] = "", pos[10] = "", loc[8] = "";
+    bool locF = false;
     if (!jsonFlatDecimal(body, n, "tel", tel, telF) || !jsonFlatDecimal(body, n, "ap", ap, apF) ||
         !jsonFlatDecimal(body, n, "pitch", pitch, pitchF) || !jsonFlatDecimal(body, n, "lens", lens, lensF) ||
         !jsonFlatDecimal(body, n, "addEye", addEye, addEyeF) || !jsonFlatDecimal(body, n, "afov", afov, afovF) ||
@@ -384,11 +418,12 @@ const char *opticsApply(Optics &o, const char *body, size_t n)
         !jsonFlatString(body, n, "name", name, sizeof(name), nameF) ||
         !jsonFlatString(body, n, "pname", pname, sizeof(pname), pnameF) ||
         !jsonFlatBool(body, n, "clear", clear, clearF) ||
-        !jsonFlatBool(body, n, "addPreset", addPreset, addPresetF))
+        !jsonFlatBool(body, n, "addPreset", addPreset, addPresetF) ||
+        !jsonFlatString(body, n, "location", loc, sizeof(loc), locF))
         return "invalid";
     const int keys = telF + apF + pitchF + lensF + addEyeF + setEyeF + delEyeF + addBarlowF + setBarlowF +
                      delBarlowF + measuredF + wbRF + wbBF + modeF + nameF + clearF + addPresetF + delPresetF +
-                     presetF + namePresetF + posPresetF;
+                     presetF + namePresetF + posPresetF + locF;
     const bool finder = std::strcmp(pos, "finder") == 0;
     // "ffl" goes with a finder position only, and a finder position needs it (range: opticsValid)
     if (keys == 0 || (posF && !addPresetF && !posPresetF) || (posPresetF && !posF) || (fflF != (posF && finder)) ||
@@ -398,6 +433,12 @@ const char *opticsApply(Optics &o, const char *body, size_t n)
         (telF && tel == 0) ||
         (modeF && std::strcmp(mode, "afocal") != 0 && std::strcmp(mode, "prime") != 0) || (nameF && !nameOk(name)) ||
         (pnameF && !nameOk(pname)))
+        return "invalid";
+    int locMode = -1;
+    for (uint8_t m = kLocOff; locF && m <= kLocExact; ++m)
+        if (std::strcmp(loc, opticsLocName(m)) == 0)
+            locMode = m;
+    if (locF && locMode < 0)
         return "invalid";
     Optics c = o;
     if (clearF)
@@ -410,7 +451,10 @@ const char *opticsApply(Optics &o, const char *body, size_t n)
         c.primeMode      = cam.primeMode;
         c.wbR            = cam.wbR;
         c.wbB            = cam.wbB;
+        c.location       = cam.location;
     }
+    if (locF)
+        c.location = static_cast<uint8_t>(locMode);
     if (nameF)
         copyName(c.telName, name);
     if (telF)
@@ -567,10 +611,10 @@ bool opticsJson(const Optics &o, double opening, bool busy, char *out, size_t ca
     }
     w.f("],\"active\":%d,\"position\":\"%s\",\"busy\":%s,\"opening\":%g,\"w\":%d,\"h\":%d,\"efl\":%.1f,\"scale\":%.3f,\"fovW\":%.3f,"
         "\"fovH\":%.3f,\"fRatio\":%.2f,\"exitPupil\":%.2f,\"mag\":%.1f,\"trueField\":%.3f,\"circlePx\":%.0f,"
-        "\"wbR\":%g,\"wbB\":%g,\"warn\":[",
+        "\"location\":\"%s\",\"wbR\":%g,\"wbB\":%g,\"warn\":[",
         o.activeIdx, opticsFinder(o) ? "finder" : "eyepiece", busy ? "true" : "false", opening, kOpticsFrameW, kOpticsFrameH, fin(d.efl), fin(d.scale),
         fin(d.fovW), fin(d.fovH), fin(d.fRatio), fin(d.exitPupil), fin(d.mag), fin(d.trueField), fin(d.circlePx),
-        o.wbR, o.wbB);
+        opticsLocName(o.location), o.wbR, o.wbB);
     w.f("%s%s%s]}", d.pupilWarn ? "\"pupil\"" : "", d.pupilWarn && d.fieldWarn ? "," : "", d.fieldWarn ? "\"field\"" : "");
     return w.ok;
 }

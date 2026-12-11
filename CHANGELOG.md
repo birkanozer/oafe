@@ -7,7 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Link `core/Exif`: the EXIF block (APP1) for the stack JPEG, built from the same header fields as the stack FITS:
+  target, stack count and pointing in the description, telescope and optics as make and model, software, the date in
+  UTC, exposure, ISO (100 x gain), effective focal length, the other FITS cards as text in the user comment, and GPS
+  tags only when the header carries a site (host test parses it back).
+- **The stacked JPEG carries EXIF** (date, exposure, ISO, focal length, telescope and optics, target): photo apps and
+  galleries show what it is. The APP1 block replaces the JFIF block right after the start of the file, as camera JPEGs
+  do; the Frame preview stays plain JFIF.
+- Link location setting in the camera settings (`"location"` in `/api/optics`): Off (the default), Fuzzy (whole
+  degrees, about 100 km), Latitude only or Exact. It decides how much of the Drive's site the images carry; with Off
+  they carry none. The optics are stored as `OPT5`; a Link updated from `OPT4` keeps its optics with Location Off.
+- Phone page, Settings > Optics > Camera: **Location in images** (Off, Fuzzy, Latitude only, Exact), saved at once, in
+  five languages; wiki Camera and Imaging, Images and Sessions (what the FITS and the JPEG say about themselves) and the
+  Field Reference updated.
+- Light frames and stacks: the pointing in `OBJCTRA` / `OBJCTDEC` (the mount's position at the start, precessed to
+  J2000; needs a page showing the mount and a known start time) and, as the location setting allows, the site in
+  `SITELAT` / `SITELONG`; the stack JPEG's EXIF gets the same (pointing in the description, GPS tags for the site). The
+  Link reads the Drive's latitude (`:Gt#`) right after its longitude. A re-stack keeps frame 1's pointing and narrows
+  its site to today's setting.
+- Session text: `start_local` / `end_local` (the page now sends its UTC offset), `target_name` (the common name, e.g.
+  Orion Nebula), `camera` (eyepiece or finder), `drive` (the Drive's version), `site_lat` / `site_lon` (by the location
+  setting), and at the end `guide_rms` (RA/Dec/total arcsec over the guider's last corrections, `guide_rms_n`) and the
+  saturation summary `sat_max_pct` / `sat_frames`. `site_lon` now follows the location setting too (it was written
+  whenever the Drive had a site), and so does `night_noon_utc` (12:00 UTC minus the longitude): with a site it is written
+  only when the setting lets the longitude out, from that longitude (Fuzzy: whole degrees).
+
 ### Changed
+- FITS headers, room for the pointing and the site (one 2880-byte block): the 16-bit frames leave out `BSCALE` (the
+  default 1) and `DATAMIN`; the stack leaves out the JPEG white balance `HISTORY` card (the session text keeps the line).
 - Settings pages: the long explanations (location, motor settings, driver check, saved hotspots, star catalog build,
   phone icon) moved from open paragraphs into the "?" sheets of their buttons and headings; the Tycho-2 credit stays
   visible under the catalog.

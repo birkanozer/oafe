@@ -66,6 +66,9 @@ jobs::Verdict cancel(bool all);
 // GET /api/info "driveOld" (any task; takes the state lock briefly): the Drive answers and is older than
 // this Link or than the channel's latest release (core/RobinFw driveBehind).
 bool driveBehind();
+// The Drive's version from its last :XNV# answer ("0.22.0", " custom" added for a custom build; any task, the state lock
+// briefly), for the session text. False when the Drive has not answered it.
+bool driveVersion(char *out, size_t cap);
 // A settings restore from /OAFE/BACKUP/<name> (core/RobinFw restorePlan, rows matched by key; the page confirms first):
 // POST /api/robin/update {"restore":"<name>"}. nullptr when started, else invalid, nocard, norobin, busy, memory.
 const char *startRestore(const char *name);

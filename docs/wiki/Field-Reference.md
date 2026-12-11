@@ -238,7 +238,7 @@ enforces them.
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
 | Set clock from phone |  | Sends the phone's date, time and time zone to the mount. |  |
-| Use phone location |  | Gets your position from the phone's GPS through a small GitHub page (needs internet), then sets the mount's site. |  |
+| Use phone location |  | Gets your position from the phone's GPS through a small GitHub page (needs internet), then sets the mount's site. Without internet, type the site: decimal degrees, east and north positive (or add E/W, N/S). |  |
 | Latitude |  | Latitude in degrees, north positive. Decimal degrees, or add N or S. | e.g. 41.0082 |
 | Longitude |  | Longitude in degrees, east positive. Decimal degrees, or add E or W. | e.g. 28.9784 |
 | Clock |  | Whether the mount knows the date and time. GoTo needs it. Set clock from phone fills it in. | shown |
@@ -251,8 +251,8 @@ enforces them.
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| Motors | Motors | Motor and gear settings of each axis, stored on the board. Change them with the mount stopped. |  |
-| Drivers | Drivers | The result of the last driver check, run on the Drive's screen (Settings > Drivers) with the mount idle: per axis the verdict, the share of samples that flagged coil A and coil B as open, the number of valid samples, and GSTAT, the driver's status bits (1 reset, 2 driver error, 4 charge pump undervoltage). During the check the motors run in spreadCycle at 50 full steps per second, so AZ and ALT are much louder than in normal (stealthChop) use. That is expected, not a fault. |  |
+| Motors | Motors | Motor and gear settings of each axis, stored on the board. Change them with the mount stopped. Stop the mount first (tracking off): these rows are refused while it moves or tracks. Applied at once and kept on the board. Steps = microsteps per degree; current in mA RMS; hold in % of it; Mode Stealth (quiet) or Spread (more torque); speeds in microsteps per second. |  |
+| Drivers | Drivers | The result of the last driver check, run on the Drive's screen (Settings > Drivers) with the mount idle: per axis the verdict, the share of samples that flagged coil A and coil B as open, the number of valid samples, and GSTAT, the driver's status bits (1 reset, 2 driver error, 4 charge pump undervoltage). During the check the motors run in spreadCycle at 50 full steps per second, so AZ and ALT are much louder than in normal (stealthChop) use. That is expected, not a fault. Start the check on the Drive's screen (Settings > Drivers) with the mount idle, then read the results here. |  |
 
 ### Settings > Optics
 
@@ -268,6 +268,7 @@ enforces them.
 | 3 · Presets | 3 · Presets | Rows are eyepieces, columns Barlows. A ticked cell is a preset: its pixel scale, field and magnification show below. |  |
 | Preset list | 3 · Presets | Your presets with their pixel scale, field and magnification. Use switches to one (after a confirm); a warning means part of the light misses the camera lens. |  |
 | Camera | Camera | Afocal: the camera looks through the eyepiece. Prime focus: the bare sensor at the focus, no eyepiece or lens. Each mode has its own presets. | choice |
+| Location in images | Camera | How much of the site stored on the Drive goes into the images: the FITS files (SITELAT, SITELONG), the stacked JPEG's GPS tags and the session text. Off by default: a shared image would otherwise show where you observe, often at home. Fuzzy keeps whole degrees (about 100 km), Latitude only leaves the longitude out. Images already taken keep what they have. | choice |
 | Camera lens focal length (mm) | Camera | The camera module's own lens. About 3.6 mm on OV5640 modules; a plate solve can measure it (Use measured). | 1 to 100 |
 | Pixel size (µm) | Camera | The sensor's pixel size: 1.4 µm on the OV5640. | 0.5 to 20 |
 | Stack JPEG red gain (0 = auto) | Camera | White balance of the stack's colour JPEG only (the FITS keeps the sensor's colours). 0 and 0: measured from each stack (grey world). Set both (0.25-4) to fix them, e.g. from a calibration on a white target. | 0 to 4 |
@@ -304,7 +305,7 @@ enforces them.
 | Address |  | The address of the Link on the network, for example to type into a browser. |  |
 | WiFi name |  | The name of the WiFi network the Link is on. |  |
 | Hotspot connection |  | Whether the Link is connected to a phone hotspot, and the signal if so. |  |
-| Phone hotspots | Phone hotspots | Hotspots the Link may join, so it can reach the internet for updates and the star catalog. |  |
+| Phone hotspots | Phone hotspots | Hotspots the Link may join, so it can reach the internet for updates and the star catalog. Saved hotspots. With Own WiFi off the Link tries them in this order; with Own WiFi up it joins the strongest one (the order breaks ties). With Own WiFi On, while no phone is on the Link's own WiFi, it looks for these hotspots about once a minute and joins the strongest it can see; its own WiFi stays up. With Auto it also looks while a phone is on its own WiFi, and once it has stayed joined for about 20 s with the mount at rest and no session, download or update running, its own WiFi goes down (the phone rejoins through the hotspot). A new order applies the next time it joins. Hidden hotspots (Android option) can't be joined. |  |
 | Phone hotspot name | Phone hotspots | The name of your phone's hotspot, exactly as it shows on the phone. | up to 32 characters |
 | Hotspot password (empty for an open hotspot) | Phone hotspots | The hotspot's password. Leave empty for an open hotspot. | up to 63 characters |
 | Own WiFi password (8 or more characters) | Own WiFi | The password of the Link's own WiFi, 8 or more characters. Change it from the default. | up to 63 characters, at least 8 |
@@ -316,7 +317,7 @@ enforces them.
 | Card size and free space |  | Size and free space of the SD card, where pictures, sessions and the star catalog live. |  |
 | Format card… |  | Erases the whole card and formats it. Everything on it is lost, so copy what you need first. |  |
 | Folder check |  | What the Link found and repaired in the card's folders when it started. |  |
-| Star catalog (plate solving) | Star catalog (plate solving) | The star catalog is what plate solving matches its pictures against. It lives on the SD card. |  |
+| Star catalog (plate solving) | Star catalog (plate solving) | The star catalog is what plate solving matches its pictures against. It lives on the SD card. The Link builds the catalog itself from the original Tycho-2 files at CDS (about 160 MB of mobile data, roughly 10-20 minutes; it pauses while the mount moves or a session or plate solve runs and picks up where it stopped). It starts only when you tap Build (here or on the “catalog missing” banner); after a restart tap it again and it carries on from the last finished file. Or upload a stars.bin made on a PC with firmware/link/tools/make_catalog.py, or copy it with a card reader. |  |
 | Catalog on the card | Star catalog (plate solving) | How many stars the catalog holds, down to which magnitude (smaller number = brighter), and its size. |  |
 | Tycho IDs for the star chart: on the card. | Star catalog (plate solving) | stars.ids gives every star of the star chart its Tycho-2 number (TYC 1234-5678-1). Plate solving does not need it. |  |
 | Object catalog (search) | Object catalog (search) | Galaxies, nebulae and clusters with their common names (OpenNGC) for Point's search. The Link builds objects.bin itself from OpenNGC over a joined hotspot (about 4 MB of mobile data); nothing of it ships with the firmware. |  |
@@ -348,4 +349,5 @@ enforces them.
 | Restore Drive settings | Restore Drive settings | Writes a settings backup from the card back to the Drive. Backups are saved to /OAFE/BACKUP before every Drive update. |  |
 | Backup | Restore Drive settings | Writes a settings backup from the card back to the Drive. Backups are saved to /OAFE/BACKUP before every Drive update. | choice |
 | Restore | Restore Drive settings | Writes a settings backup from the card back to the Drive. Backups are saved to /OAFE/BACKUP before every Drive update. |  |
+| Phone icon | Phone icon | This is a bookmark with an icon, not an installed app: the Link serves plain HTTP. |  |
 <!-- /generated:web-fields -->

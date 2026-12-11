@@ -46,9 +46,22 @@ There are no thumbnails: a picture loads only when you tap it, so the Link's con
 saves it as stored (16-bit FITS). A RAW frame is the sensor's colour mosaic (Bayer GRBG), so its preview shows a fine
 checker pattern: that is the data, not a fault. Use Siril or DeepSkyStacker on the FITS files for real work.
 
-session.txt starts with one `key=value` line per fact (mode, exposure, gain, frames, start in UTC, mount position,
-optics), then the per-frame log, then more `key=value` lines at the end (frames saved, end in UTC, why it ended, the
-dark used, frames kept, the stack result).
+session.txt starts with one `key=value` line per fact (mode, exposure, gain, frames, start in UTC and in your local
+time, the target and its common name, the site as the location setting allows, mount position, camera position, optics,
+the Link's and the Drive's versions), then the per-frame log, then more `key=value` lines at the end (frames saved, end
+in UTC and local time, why it ended, the guiding RMS over the last corrections, the most saturated frame and how many
+frames were over 1 %, the dark used, frames kept, the stack result).
+
+What the files say about themselves:
+
+- **FITS** (frames and stacks): date (UTC), exposure, gain, target (`OBJECT`), where the mount pointed at the start
+  (`OBJCTRA`, `OBJCTDEC`, J2000; only when a page showed the mount), the telescope and optics (`TELESCOP`, `APTDIA`,
+  `FOCALLEN`, `XPIXSZ`, `PIXSCALE`, the eyepiece and Barlow in a comment) and, only as **Location in images** allows
+  (Settings > Optics > Camera, Off by default), the site (`SITELAT`, `SITELONG`).
+- **Stacked JPEG**: the same in its EXIF block, which photo apps and galleries show: the date (UTC), exposure, ISO
+  (100 x gain), focal length, the telescope as the camera make and the optics as the model, the target, stack count and
+  pointing in the description, the other FITS values as text in the user comment, and GPS only as **Location in
+  images** allows.
 
 ## Master darks
 

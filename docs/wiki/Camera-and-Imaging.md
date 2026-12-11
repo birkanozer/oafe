@@ -129,6 +129,7 @@ Settings > Optics sets it up in three steps:
 | Field | What it is |
 | --- | --- |
 | **Camera** | **Afocal** (the camera looks through the eyepiece with its own lens) or **Prime focus** (the bare sensor at the focus). Each mode keeps its own presets. |
+| **Location in images** | How much of the site stored on the Drive the images carry: **Off** (the default: none), **Fuzzy** (whole degrees, about 100 km), **Latitude only** or **Exact**. It decides the FITS cards `SITELAT` and `SITELONG`, the stacked JPEG's GPS tags and the site lines of session.txt. A shared image would otherwise show where you observe, often at home. Saved at once; images already taken keep what they have. |
 | **Camera lens focal length** | The module's own lens, about 3.6 mm on OV5640 modules (only typical: after a good plate solve, **Use measured** sets it from the measured scale). |
 | **Pixel size** | 1.4 µm on the OV5640. |
 | **Stack JPEG red gain**, **blue gain** | White balance of the stack's colour JPEG only (0 and 0 = automatic). |
@@ -247,7 +248,7 @@ the run checks the card has room first. Delete those runs in Images when you lik
 ## White balance of the stack JPEG
 
 The stack JPEG is white-balanced from the stack itself (grey world above each colour's black level). The FITS keeps
-the sensor's colours; its header and session.txt record the gains. Settings > Optics > Camera can fix the red and blue
+the sensor's colours; session.txt records the gains. Settings > Optics > Camera can fix the red and blue
 gains instead (0 and 0 = automatic).
 
 ## Files on the card

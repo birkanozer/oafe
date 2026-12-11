@@ -144,7 +144,7 @@ API = {
                                 {"e": 0, "b": -1, "n": "Finder 8x50", "scale": 7.9, "fovW": 5.6, "fovH": 4.2, "mag": 0, "warn": [], "pos": "finder", "ffl": 200}],
                     "active": 1, "busy": False, "position": "eyepiece", "opening": 1.4, "w": 2556, "h": 1920, "efl": 201.6, "scale": 1.43,
                     "fovW": 1.02, "fovH": 0.76, "fRatio": 9.21, "exitPupil": 1.36, "mag": 56, "trueField": 0.93,
-                    "circlePx": 2400, "wbR": 0, "wbB": 0, "warn": []},
+                    "circlePx": 2400, "location": "off", "wbR": 0, "wbB": 0, "warn": []},
 }
 STATE = {"overrides": {}}  # /mock?api=/api/x&json=... replaces one reply (a shot of another state)
 INITIAL = json.loads(json.dumps(API))  # what a job's POSTs may change (optics, guide, cam, darks): back after each job
@@ -308,7 +308,7 @@ def frame_post(body):
 
 def optics_post(body):
     """POST /api/optics -> (status, reply): {"preset": i} switches the active preset (and the camera position);
-    {"posPreset": i, "pos", "ffl"} marks one as the finder or back; name/tel/ap/pitch/wbR/wbB/mode are stored (the derived
+    {"posPreset": i, "pos", "ffl"} marks one as the finder or back; name/tel/ap/pitch/wbR/wbB/location/mode are stored (the derived
     numbers stay); "lens" or "measured" rescales every scale and field; namePreset, delPreset (409 inuse for the active
     one) and clear. Adding eyepieces, Barlows and presets is not modelled (the state comes back unchanged)."""
     o = STATE["overrides"].get("/api/optics") or API["/api/optics"]
@@ -317,7 +317,7 @@ def optics_post(body):
         o["presets"][k].update(pos=body["pos"], ffl=body.get("ffl", 0) if body["pos"] == "finder" else 0)
         if k == o["active"]:
             o["position"] = API["/api/guide"]["position"] = body["pos"]
-    for key in ("name", "tel", "ap", "pitch", "wbR", "wbB"):  # stored as sent; the derived numbers are not recomputed
+    for key in ("name", "tel", "ap", "pitch", "wbR", "wbB", "location"):  # stored as sent; the derived numbers are not recomputed
         if key in body:
             o[key] = body[key]
     if body.get("mode") in ("afocal", "prime"):

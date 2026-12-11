@@ -864,3 +864,78 @@ TEST(OpticsTest, AFinderPresetNeedsNoTelescope)
     bad.nPresets   = 1;
     EXPECT_FALSE(opticsValid(bad));
 }
+
+// m04 t03: the location setting, Off by default, kept by "clear"; the site filter for the images.
+TEST(OpticsTest, LocationSetting)
+{
+    Optics o = opticsDefaults();
+    EXPECT_EQ(o.location, kLocOff);
+    char buf[4096];
+    ASSERT_TRUE(opticsJson(o, 1.5, false, buf, sizeof(buf)));
+    EXPECT_NE(std::string(buf).find("\"location\":\"off\""), std::string::npos) << buf;
+    for (const char *m : {"fuzzy", "lat", "exact", "off"})
+    {
+        const std::string body = std::string("{\"location\":\"") + m + "\"}";
+        EXPECT_STREQ(apply(o, body.c_str()), nullptr) << m;
+        EXPECT_STREQ(opticsLocName(o.location), m);
+    }
+    EXPECT_STREQ(apply(o, "{\"location\":\"home\"}"), "invalid");
+    EXPECT_STREQ(apply(o, "{\"location\":3}"), "invalid");
+    EXPECT_STREQ(apply(o, "{\"location\":\"exact\",\"lens\":4}"), nullptr);  // beside another camera setting
+    EXPECT_EQ(o.location, kLocExact);
+    o = kit();
+    EXPECT_STREQ(apply(o, "{\"location\":\"lat\"}"), nullptr);
+    EXPECT_STREQ(apply(o, "{\"clear\":true}"), nullptr);  // a camera setting: kept
+    EXPECT_EQ(o.location, kLocLat);
+    ASSERT_TRUE(opticsJson(o, 1.5, false, buf, sizeof(buf)));
+    EXPECT_NE(std::string(buf).find("\"location\":\"lat\""), std::string::npos) << buf;
+    o.location = 4;
+    EXPECT_FALSE(opticsValid(o));
+}
+
+TEST(OpticsTest, MigratesTheOpt4WithLocationOff)
+{
+    Optics k = kit();
+    k.location = kLocExact;  // never in an OPT4 blob: the field is past its end
+    OpticsV4 v;
+    std::memcpy(&v, &k, sizeof(v));
+    Optics o{};
+    ASSERT_TRUE(opticsFromV4(v, o));
+    EXPECT_EQ(o.location, kLocOff);
+    EXPECT_EQ(std::memcmp(&o, &k, sizeof(v)), 0);
+    v.nPresets = kOpticsMaxPresets + 1;  // not a valid copy: the caller keeps its own
+    EXPECT_FALSE(opticsFromV4(v, o));
+}
+
+TEST(OpticsTest, SiteByTheLocationSetting)
+{
+    const double lat = -33.8569, lon = 151.2153;
+    OpticsSite s = opticsSite(kLocOff, true, lat, true, lon);
+    EXPECT_FALSE(s.hasLat);
+    EXPECT_FALSE(s.hasLon);
+    s = opticsSite(kLocExact, true, lat, true, lon);
+    EXPECT_TRUE(s.hasLat && s.hasLon);
+    EXPECT_DOUBLE_EQ(s.lat, lat);
+    EXPECT_DOUBLE_EQ(s.lon, lon);
+    s = opticsSite(kLocLat, true, lat, true, lon);
+    EXPECT_TRUE(s.hasLat);
+    EXPECT_FALSE(s.hasLon);  // never the longitude
+    EXPECT_DOUBLE_EQ(s.lat, lat);
+    s = opticsSite(kLocFuzzy, true, lat, true, lon);  // decimals dropped
+    EXPECT_DOUBLE_EQ(s.lat, -33);
+    EXPECT_DOUBLE_EQ(s.lon, 151);
+    s = opticsSite(kLocFuzzy, true, -0.6, true, 0.4);
+    EXPECT_FALSE(std::signbit(s.lat));  // 0, never "-0"
+    EXPECT_DOUBLE_EQ(s.lon, 0);
+    // A part not known stays out; out of range or not a number: out.
+    s = opticsSite(kLocExact, false, lat, true, lon);
+    EXPECT_FALSE(s.hasLat);
+    EXPECT_TRUE(s.hasLon);
+    s = opticsSite(kLocExact, true, 91, true, NAN);
+    EXPECT_FALSE(s.hasLat || s.hasLon);
+    // A re-stack filters the frame's own (already cut) values again: only ever narrower.
+    s = opticsSite(kLocExact, true, -33, true, 151);
+    EXPECT_DOUBLE_EQ(s.lat, -33);
+    s = opticsSite(9, true, lat, true, lon);
+    EXPECT_FALSE(s.hasLat || s.hasLon);
+}

@@ -139,9 +139,11 @@ bool JpegWriter::marker(const uint8_t *p, size_t n)
     return ok_;
 }
 
-bool JpegWriter::begin(int w, int h, int quality, uint8_t *out, size_t outCap, Sink sink, void *ctx, bool chroma420)
+bool JpegWriter::begin(int w, int h, int quality, uint8_t *out, size_t outCap, Sink sink, void *ctx, bool chroma420,
+                       const uint8_t *app1, size_t app1Len)
 {
-    ok_ = w >= 1 && w <= 65535 && h >= 1 && h <= 65535 && out && outCap >= 64 && sink;
+    ok_ = w >= 1 && w <= 65535 && h >= 1 && h <= 65535 && out && outCap >= 64 && sink &&
+          (!app1 || (app1Len >= 4 && app1[0] == 0xFF && app1[1] == 0xE1 && ((app1[2] << 8) | app1[3]) + 2u == app1Len));
     if (!ok_)
         return false;
     w_ = w, h_ = h, rowsDone_ = 0, bitBuf_ = 0, bitCnt_ = 0, out_ = out, outCap_ = outCap, outLen_ = 0, sink_ = sink;
@@ -159,7 +161,13 @@ bool JpegWriter::begin(int w, int h, int quality, uint8_t *out, size_t outCap, S
         fC_[i]      = 1.0f / qC_[i];
     }
     static const uint8_t soi[] = {0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0};
-    marker(soi, sizeof(soi));
+    if (app1)
+    {
+        marker(soi, 2);
+        marker(app1, app1Len);
+    }
+    else
+        marker(soi, sizeof(soi));
     // DQT: both tables, zigzag order.
     static const uint8_t dqt[] = {0xFF, 0xDB, 0, 132};
     marker(dqt, sizeof(dqt));

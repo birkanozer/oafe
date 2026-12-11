@@ -6,6 +6,7 @@
 #include <map>
 #include <string>
 
+#include "core/Exif.hpp"
 #include "core/MemBudget.hpp"
 #include "core/Stack.hpp"
 
@@ -229,7 +230,7 @@ TEST(MemBudget, SizesAreTheBuffers)
     for (int n : {1, 4, 5, 12, 13, 50, 51, 999})
         EXPECT_LT(memStackPsram(n), kMemStackPsram) << n;
     EXPECT_LT(kMemRestackPass1, kMemStackPsram);  // a re-stack's pass 1 is freed before the strips: the stack decides
-    EXPECT_EQ(kMemStackJpeg, 4u * stackLookWords(1280, 64, 12, 1244, 948) + 48u * 1280u * 4u);
+    EXPECT_EQ(kMemStackJpeg, 4u * stackLookWords(1280, 64, 12, 1244, 948) + 48u * 1280u * 4u + bridge::kExifMax);
     EXPECT_LT(kMemStackJpeg, kMemStackPreview);  // the JPEG's passes fit where the preview was
 }
 

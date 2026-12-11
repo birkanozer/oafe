@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "core/Nights.hpp"
+#include "core/Optics.hpp"
 
 // The pure half of the camera's imaging sessions (hw/Session): the POST /api/cam/session body, session ids and
 // folders, the OV5640 RAW timing for an exposure and the GET body (the file routes' path check: core/Files).
@@ -15,6 +16,9 @@ constexpr int kSessionCountMax     = 999;
 constexpr int kSessionGainMax      = 8;     // the OV5640's analog gain stops at x8 (bench 2026-12-08: register 0x100, x16, gives the x8 image)
 constexpr size_t kSessionTargetMax = 16;    // [A-Za-z0-9-]
 constexpr uint32_t kSessionSeqMax  = 9999;  // S0001..S9999 when the phone sent no time
+constexpr int kSessionTzNone       = -10000;  // no UTC offset from the page (dark runs, the guide loop, an older page)
+constexpr int kSessionTzMax        = 840;     // minutes, UTC-14..+14
+constexpr size_t kSessionNameMax   = 40;      // the target's common name, printable ASCII
 
 // How the session was set up (decisions 0001/0002): a Frame preset (exposure and gain from the list, shots 10 or 20), Auto
 // (gain x1/x2/x4, shots 10 or 20, the exposure metered once and locked) or custom (today's typed form; dark runs too).
@@ -40,6 +44,8 @@ struct SessionStart
     // A dark batch's: the UTC moment its night comes from (its first pair), with `site` as the batch took it, so the
     // batch never splits across two nights; 0 = the night of `time` at the site hw/Session reads at the start.
     uint32_t nightUtc = 0;
+    int tzMin = kSessionTzNone;  // the page's UTC offset, minutes east: the session text's local times
+    char name[kSessionNameMax + 1] = "";  // the target's common name ("Orion Nebula"), "" = none
 };
 
 enum class SessionPost
@@ -51,7 +57,8 @@ enum class SessionPost
 
 // Custom: {"exp":0.5,"count":20,"gain":1,"target":"M42","time":"20261129T210304Z","dark":false} (gain, target, time and
 // dark optional; time: nights phoneUtc, a time before 2020 or after 2099 is refused; a dark session with no target gets
-// "DARK"). Preset: {"preset":true,"exp":20,"gain":2,"count":1|10|20[,"target","time"]} (exp and gain in the custom ranges;
+// "DARK"). Every start may add "tz" (the phone's UTC offset in minutes east, -840..840) and "name" (the target's common
+// name, 1..40 printable ASCII characters without '"' or '\\'), both for the session text only. Preset: {"preset":true,"exp":20,"gain":2,"count":1|10|20[,"target","time"]} (exp and gain in the custom ranges;
 // whether they are in the Frame presets list is not checked here: it only decides the page's dark box). Auto:
 // {"auto":true,"gain":1|2|4,"count":1|10|20[,"target","time"]}, no exp (count 1: a single shot). A present
 // "preset"/"auto" must be true; neither takes "dark" or "stack". Or {"stop":true} / {"stop":true,"stack":false}. Anything else, another key mix or a value out
@@ -102,12 +109,25 @@ double sessionAutoExposure(double probeExp, int median);
 // fail while it is 0, so no folder or frame exists before the lock.
 bool sessionAutoLock(SessionStart &s, double probeExp, int median);
 
+// The FITS pointing (OBJCTRA 'HH MM SS.s', OBJCTDEC '+DD MM SS', J2000) from the mount's :GR#/:GD# replies ('#' optional;
+// JNow, as OAT works) at the UTC time `utc` (precessed with core/Solve). False when a reply does not parse or utc is 0
+// (no date: the epoch is not known, no pointing cards).
+constexpr size_t kSessionPointingMax = 16;  // "23 59 59.9" / "-89 59 59" with the NUL, and room for the compiler's worst case
+bool sessionPointing(const char *ra, const char *dec, uint32_t utc, char *raOut, char *decOut);
+
+// A local time for the session text: "2026-12-05T22:30:00+01:00" from a UTC time and the page's offset (minutes east).
+// False with no time or no offset (kSessionTzNone).
+bool sessionLocalIso(uint32_t utc, int tzMin, char *out, size_t cap);
+
 // session.txt starts with what is known at the start as key=value lines (the rest of the file is the run's log, end
 // keys appended): mode (custom|preset|auto), type light|dark, target, exposure as asked (Auto: the locked one) and as
 // set, for Auto probe_exposure, probe_median and exposure_locked, gain, count, start_utc, night_noon_utc (the UTC
-// time of the night's local solar noon, noon UTC with no site; none for NODATE), site_lon (degrees east, the
-// longitude the night came from; none without one), mount_ra/mount_dec (the Link's last :GR#/:GD#, '#' left out), optics (opticsText
-// without its "optics: " and newline), link (version). A null field leaves its line out. A re-stack appends another end
+// time of the night's local solar noon, noon UTC with no site; none for NODATE; with a site only when the location
+// setting lets the longitude out, from that longitude: it is 12:00 UTC minus the longitude), start_local (with the page's
+// offset), target_name (the common name), site_lat / site_lon (degrees north / east, only as the location setting lets
+// them out: `site`), mount_ra/mount_dec (the Link's last :GR#/:GD#, '#' left out), camera (eyepiece|finder: the active
+// preset's position), optics (opticsText without its "optics: " and newline), link (version), drive (the Drive's
+// :XNV# version). A null field leaves its line out. A re-stack appends another end
 // block (restack=<UTC> first): a reader takes the last value of a key.
 struct SessionLog
 {
@@ -120,8 +140,26 @@ struct SessionLog
     const char *link;
     double probeExp = 0;   // Auto: the probe's exposure (s) and its median (ADU)
     int probeMedian = -1;
+    const OpticsSite *site = nullptr;  // as the location setting allows (core/Optics opticsSite); nullptr: none
+    const char *camera     = nullptr;  // "eyepiece" | "finder"
+    const char *drive      = nullptr;
 };
 bool sessionLogHead(const SessionLog &l, char *out, size_t cap);
+// The end keys a run adds beside frames_saved / end_utc / end_reason: end_local (sessionLocalIso), guide_rms
+// ("<ra>/<dec>/<total>" arcsec, the guider's RMS over its last guide_rms_n corrections, at most cfg::kGuideHistory;
+// "none" when it did not guide), sat_max_pct (the most saturated frame's share of pixels at 250 ADU or more, %) and
+// sat_frames (frames over 1 %, the page's warning).
+struct SessionTail
+{
+    uint32_t endUtc;  // 0: no clock
+    int tzMin;
+    int guideN;       // corrections behind the RMS, 0: no guiding
+    float rmsRa, rmsDec, rmsTotal;
+    float satMaxPct;
+    int satFrames;
+};
+bool sessionLogTail(const SessionTail &t, char *out, size_t cap);
+
 // A light frame's calibration on its session.txt line: " k=<k|fallback> sigma=<ADU> die=<C>" (k only with a matching
 // master, die only when read: >= 0). False when it does not fit `cap` (kSessionCalibTextMax holds the widest).
 constexpr size_t kSessionCalibTextMax = 48;

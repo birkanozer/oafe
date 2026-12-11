@@ -59,7 +59,50 @@ struct Optics
     bool primeMode;    // camera at the focus, no eyepiece or lens (else afocal behind the eyepiece)
     float wbR;         // manual white balance of the stack JPEG (R and B gains, G = 1): both 0 = grey world from the
     float wbB;         // stack (core/Stack stackWhiteBalance), else both kWbGainMin..kWbGainMax (0.25..4)
+    uint8_t location;  // kLocOff.. kLocExact: how much of the site the images carry (opticsSite); new in OPT5
 };
+
+// The location setting (camera settings, "location" in /api/optics): what the FITS SITELAT/SITELONG cards, the stack
+// JPEG's GPS tags and the session text's site lines may carry. Off by default: a shared image would otherwise give away
+// where the user observes, often at home.
+constexpr uint8_t kLocOff   = 0;  // no site
+constexpr uint8_t kLocFuzzy = 1;  // latitude and longitude in whole degrees (decimals dropped: about 100 km)
+constexpr uint8_t kLocLat   = 2;  // the latitude only
+constexpr uint8_t kLocExact = 3;  // both as the Drive stores them
+const char *opticsLocName(uint8_t mode);  // "off", "fuzzy", "lat", "exact"
+struct OpticsSite
+{
+    bool hasLat = false;
+    bool hasLon = false;
+    double lat  = 0;  // deg north
+    double lon  = 0;  // deg east
+};
+// What the mode lets out of a known site (each part only when known). A value already cut to whole degrees stays so,
+// so filtering a frame's own cards again with today's mode (a re-stack) can only narrow them.
+OpticsSite opticsSite(uint8_t mode, bool latKnown, double lat, bool lonKnown, double lon);
+
+// The stored layout before the location setting ("OPT4" in NVS, v0.21 and v0.22 betas): Optics without its last field,
+// frozen, read once by opticsFromV4 (location Off).
+struct OpticsV4
+{
+    char telName[kOpticsNameLen];
+    float telFl;
+    float telAp;
+    Eyepiece eyes[kOpticsMaxEyes];
+    uint8_t nEyes;
+    float barlows[kOpticsMaxBarlows];
+    uint8_t nBarlows;
+    OpticsPreset presets[kOpticsMaxPresets];
+    uint8_t nPresets;
+    int8_t activeIdx;
+    float pitch;
+    float camFl;
+    bool primeMode;
+    float wbR;
+    float wbB;
+};
+static_assert(sizeof(OpticsV4) == 664, "OPT4 layout changed");
+bool opticsFromV4(const OpticsV4 &v, Optics &o);
 
 // The stored layout before the presets ("OPT2" in NVS): frozen, read once by opticsFromV2.
 struct OpticsV2
@@ -175,7 +218,7 @@ double opticsFocusRatio(const Optics &o);
 //   settings stay);
 // - camera: "pitch" (um), "lens" (mm), "mode":"afocal"|"prime" (the active preset becomes the mode's first one, or
 //   none), "wbR" / "wbB" (manual white balance gains, 0 = automatic; both 0 or both set), "measured" ("/px from a plate
-//   solve: afocal sets the camera lens focal length that gives it);
+//   solve: afocal sets the camera lens focal length that gives it), "location":"off"|"fuzzy"|"lat"|"exact";
 // - lists: "addEye" (mm) with optional "afov" (deg, 0 = unknown), "setEye" (index) with "fl" and optional "afov",
 //   "delEye" (index), "addBarlow" (factor), "setBarlow" (index) with "factor", "delBarlow" (index). Removing an entry
 //   removes its presets; when the active one goes, the first preset of the mode is active, or none;
@@ -193,7 +236,7 @@ const char *opticsApply(Optics &o, const char *body, size_t n);
 
 // GET /api/optics: {"name","tel","ap","pitch","lens","mode","eyes":[[fl,afov],..],"barlows":[..],
 // "presets":[{"e","b","n","pos","ffl","scale","fovW","fovH","mag","warn":[..]},..],"active","position","busy","opening","w","h","efl","scale",
-// "fovW","fovH","fRatio","exitPupil","mag","trueField","circlePx","wbR","wbB","warn":["pupil","field"]} (the derived
+// "fovW","fovH","fRatio","exitPupil","mag","trueField","circlePx","wbR","wbB","location","warn":["pupil","field"]} (the derived
 // values of the active preset, 0 with none; position: opticsFinder as "finder" / "eyepiece"). busy: an imaging session,
 // a solve or a guide calibration runs (hw/Optics refuses a change of the scale or the camera position).
 // False when it does not fit cap.

@@ -1228,6 +1228,15 @@ jobs::Verdict cancel(bool all)
     return v;
 }
 
+bool driveVersion(char *out, size_t cap)
+{
+    Locked l;
+    if (!st.haveRobin || cap == 0)
+        return false;
+    std::snprintf(out, cap, "%s%s", st.robin.version, st.robin.official ? "" : " custom");
+    return true;
+}
+
 bool driveBehind()
 {
     char latest[updapi::kTagCap];

@@ -20,7 +20,9 @@ namespace
 {
 constexpr const char *kKey = "optics";
 constexpr const char *kDecidedKey = "optboot";  // set by the first boot with the legacy-kit decision (core opticsBootChoice)
-constexpr uint32_t kMagic   = 0x3454504F;  // "OPT4": layout of Stored (presets with their camera position)
+constexpr uint32_t kMagic   = 0x3554504F;  // "OPT5": layout of Stored (OPT4 plus the location setting)
+constexpr uint32_t kMagicV4 = 0x3454504F;  // "OPT4": presets with their camera position, no location (v0.21, v0.22
+                                           // betas), read once by opticsFromV4: location Off
 constexpr uint32_t kMagicV3 = 0x3354504F;  // "OPT3": presets without a position (v0.20 and earlier), read once by
                                            // opticsFromV3: every preset on the eyepiece
 constexpr uint32_t kMagicV2 = 0x3254504F;  // "OPT2": one eyepiece / Barlow selection, read once by opticsFromV2
@@ -33,6 +35,12 @@ struct Stored
     uint32_t magic;
     Optics o;
 };
+struct StoredV4
+{
+    uint32_t magic;
+    OpticsV4 o;
+};
+static_assert(sizeof(StoredV4) == 668, "OPT4 blob size");
 struct StoredV3
 {
     uint32_t magic;
@@ -124,8 +132,15 @@ bool begin()
     if (prefs.begin(cfg::kNvsNamespace, true))
     {
         const size_t len = prefs.getBytesLength(kKey);
-        static Stored s;  // setup() only; too big for comfort on the loop task's stack
-        static StoredV3 v3;
+        static union  // setup() only; too big for comfort on the loop task's stack; one layout read at a time
+        {
+            Stored s;
+            StoredV4 v4;
+            StoredV3 v3;
+        } blob;
+        Stored &s    = blob.s;
+        StoredV4 &v4 = blob.v4;
+        StoredV3 &v3 = blob.v3;
         StoredV2 v{};
         if (len == sizeof(s) && prefs.getBytes(kKey, &s, sizeof(s)) == sizeof(s) && s.magic == kMagic &&
             opticsValid(s.o))
@@ -133,6 +148,8 @@ bool begin()
             o      = s.o;
             stored = true;
         }
+        else if (len == sizeof(v4) && prefs.getBytes(kKey, &v4, sizeof(v4)) == sizeof(v4) && v4.magic == kMagicV4)
+            stored = migrated = opticsFromV4(v4.o, o);
         else if (len == sizeof(v3) && prefs.getBytes(kKey, &v3, sizeof(v3)) == sizeof(v3) && v3.magic == kMagicV3)
             stored = migrated = opticsFromV3(v3.o, o);
         else if (len == sizeof(v) && prefs.getBytes(kKey, &v, sizeof(v)) == sizeof(v) && v.magic == kMagicV2)
@@ -199,6 +216,14 @@ bool finder()
     const bool f = curFinder;
     portEXIT_CRITICAL(&lock);
     return f;
+}
+
+uint8_t location()
+{
+    portENTER_CRITICAL(&lock);
+    const uint8_t l = cur.location;
+    portEXIT_CRITICAL(&lock);
+    return l;
 }
 
 void whiteBalance(float &r, float &b)

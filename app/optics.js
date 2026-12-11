@@ -86,7 +86,7 @@ function render() {
   // Step 1 and the camera.
   const val = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
   val("optName", o.name); val("optTel", o.tel || ""); val("optAp", o.ap || "");
-  val("optLens", o.lens); val("optPitch", o.pitch); val("optMode", o.camMode); val("optWbR", o.wbR); val("optWbB", o.wbB);
+  val("optLens", o.lens); val("optPitch", o.pitch); val("optMode", o.camMode); val("optWbR", o.wbR); val("optWbB", o.wbB); val("optLoc", o.location || "off");
   // Step 2.
   const list = (ul, items, name, kind) => ul.replaceChildren(...items.map((v, i) => el("li", null,
     el("span", { class: "name" }, name(v)),
@@ -322,6 +322,12 @@ $("optMode").onchange = async (e) => {
   const next = o.presets.find((p) => (p.e < 0) === (m === "prime")), label = t(m === "prime" ? "optPrime" : "optAfocal");
   const q = next ? t("optAskMode", label, presetName(next), next.scale.toFixed(2)) : t("optAskModeNone", label);
   if (await ask(q, t("optSwitch"))) post({ mode: m });
+};
+// The location in images (FITS SITELAT/SITELONG, the stack JPEG's GPS tags, the session text): saved at once.
+$("optLoc").onchange = (e) => {
+  const v = e.target.value;
+  e.target.blur(); // render() leaves a focused field alone
+  post({ location: v });
 };
 $("optCamForm").onsubmit = (e) => {
   e.preventDefault();

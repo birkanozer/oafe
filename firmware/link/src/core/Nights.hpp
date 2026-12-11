@@ -49,8 +49,10 @@ bool isoOf(uint32_t utc, char *out, size_t cap);
 // The site's longitude as the Link last read it from the Drive (`:Gg#`), degrees east; not known: the noon UTC rule.
 struct Site
 {
-    double lonEast = 0;
-    bool known     = false;
+    double lonEast  = 0;
+    bool known      = false;  // the longitude (the night rule needs only it)
+    double latNorth = 0;      // the Drive's :Gt# (core/ClockSync SiteRead), for the images' site (core/Optics opticsSite)
+    bool latKnown   = false;
 };
 // The Drive's `:Gg#` reply "sDDD*MM#" (OAT: east negative on the wire, as `:Sg`; "+000*00#" at Greenwich; the sign may
 // be missing, meaning west) in degrees east, -180 < lon <= 180 (a west count past 180 wraps). False for anything else.

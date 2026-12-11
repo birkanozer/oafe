@@ -408,6 +408,18 @@ void autoState(GuideAutoState &st, const char *&why)
     why = autoWhyFlag.load();
 }
 
+bool rms(float &ra, float &dec, float &total, int &n)
+{
+    if (!mtx)
+        return false;
+    Lock l;
+    n = g.historyCount();
+    if (n < 2)
+        return false;
+    g.rms(ra, dec, total);
+    return true;
+}
+
 void sessionEnded()
 {
     if (!mtx)

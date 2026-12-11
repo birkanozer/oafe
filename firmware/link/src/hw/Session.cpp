@@ -25,10 +25,13 @@
 
 #include "BridgeConfig.hpp"
 #include "core/Calib.hpp"
+#include "core/Exif.hpp"
 #include "core/Fits.hpp"
 #include "core/Jpeg.hpp"
 #include "core/JsonLite.hpp"
 #include "core/Nights.hpp"
+#include "core/Optics.hpp"
+#include "core/Session.hpp"
 #include "core/Stack.hpp"
 #include "core/Version.hpp"
 #include "hw/Autofocus.hpp"
@@ -39,6 +42,7 @@
 #include "hw/Guide.hpp"
 #include "hw/Mem.hpp"
 #include "hw/Optics.hpp"
+#include "hw/RobinUpdate.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Solve.hpp"
 #include "net/Files.hpp"
@@ -175,6 +179,9 @@ struct StackJob
     int gain;
     int vts;             // OAFEVTS of the frames (0 = absent: a re-stack of a run made before the exposure fix)
     FitsOptics optics;   // the session's optics (snapshot at its start); focalLen 0 = from the first frame's header
+    char objRa[kSessionPointingMax]  = "";  // OBJCTRA / OBJCTDEC at the start (a light run), "" = none
+    char objDec[kSessionPointingMax] = "";
+    OpticsSite site{};   // SITELAT / SITELONG as the location setting let them out at the start (a re-stack: narrowed)
     double bias = -1;    // a dark run's bias (OAFEBIAS of its master), ADU; -1 = none (a light run, a re-stack)
     double die  = -1;    // the frames' mean ESP32 die C (OAFEDIE); -1 = not known (a re-stack: the die at stack time)
     uint32_t *hot = nullptr;  // the master hot list of the session's prep (core/Calib, mem::port), the stack frees it
@@ -972,6 +979,16 @@ const char *restackScan(Stacker &s, BufSet &bufs)
         o.scale = std::atof(v);
     fitsCard(hdr, kFitsBlock, "TELESCOP", o.telescope, sizeof(o.telescope));
     fitsComment(hdr, kFitsBlock, "optics: ", o.note, sizeof(o.note));
+    // The frames' pointing as written; their site only as far as today's location setting allows (never wider).
+    if (!fitsCard(hdr, kFitsBlock, "OBJCTRA", s.job.objRa, sizeof(s.job.objRa)) ||
+        !fitsCard(hdr, kFitsBlock, "OBJCTDEC", s.job.objDec, sizeof(s.job.objDec)))
+        s.job.objRa[0] = s.job.objDec[0] = '\0';
+    double lat = NAN, lon = NAN;
+    if (fitsCard(hdr, kFitsBlock, "SITELAT", v, sizeof(v)))
+        lat = std::strtod(v, nullptr);
+    if (fitsCard(hdr, kFitsBlock, "SITELONG", v, sizeof(v)))
+        lon = std::strtod(v, nullptr);
+    s.job.site = opticsSite(optics::location(), !std::isnan(lat), lat, !std::isnan(lon), lon);
     return nullptr;
 }
 
@@ -1165,7 +1182,8 @@ bool lookBand(void *ctx, const uint8_t *rgb, int rows)
 // StackLook's work block (the sensor's valid area as its window) and its row ring (kPrepRing rows); core/MemBudget
 // kMemStackJpeg.
 constexpr size_t kLookWords = stackLookWords(kW, kCalibValidX0, kCalibValidY0, kCalibValidX1, kH);
-static_assert(kMemStackJpeg == 4 * kLookWords + static_cast<size_t>(kPrepRing) * kW * 4, "core/MemBudget kMemStackJpeg");
+static_assert(kMemStackJpeg == 4 * kLookWords + static_cast<size_t>(kPrepRing) * kW * 4 + kExifMax,
+              "core/MemBudget kMemStackJpeg");
 
 // The colour JPEG (core/Stack StackLook, tools/stack_jpeg_proto.py) from the stack FITS at fitsPath, three reads of it:
 // the hot-pixel noise and the background model (not for a dark: its hot pixels and gradient are what it shows), the
@@ -1173,12 +1191,14 @@ static_assert(kMemStackJpeg == 4 * kLookWords + static_cast<size_t>(kPrepRing) *
 // `gain`: the white balance's (1 for a dark). Returns nullptr or an error token; `info` gets the log's numbers, `times`
 // each pass's time (two session.txt lines: logf cuts at 255 characters).
 const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, bool dark, const float gain[3],
-                       size_t &bytes, char *info, size_t infoCap, char *times, size_t timesCap)
+                       const FitsHeader &fh, size_t &bytes, char *info, size_t infoCap, char *times, size_t timesCap)
 {
     constexpr size_t kOut = kMemCardIo - kMemCardIoHalf;
     BufSet bufs(mem::port());
     auto *work   = bufs.get<uint32_t>(kLookWords, MemKind::Psram);
     auto *ring   = bufs.get<float>(static_cast<size_t>(kPrepRing) * kW, MemKind::Psram);
+    auto *app1   = bufs.get<uint8_t>(kExifMax, MemKind::Psram);  // the EXIF block from the stack FITS header (core/Exif)
+    const size_t app1Len = app1 ? exifApp1(fh, app1, kExifMax) : 0;
     uint8_t *out = s.io + kMemCardIoHalf;
     const char *error = nullptr;
     StackLook l;
@@ -1224,7 +1244,8 @@ const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, bo
         error = "card";
     JpegSinkCtx ctx{of.f, 0};
     JpegWriter jw;
-    if (!error && !jw.begin(kW, kH, kJpegQuality, out, kOut, jpegSink, &ctx, true))  // 4:2:0: the colour is smooth
+    if (!error && !jw.begin(kW, kH, kJpegQuality, out, kOut, jpegSink, &ctx, true,  // 4:2:0: the colour is smooth
+                            app1Len ? app1 : nullptr, app1Len))
         error = "card";
     if (!error)
     {
@@ -1550,6 +1571,15 @@ void stack(Stacker &s)
         fh.bias = isDark ? s.job.bias : calib ? bias : -1;
         fh.die  = s.job.die >= 0 ? s.job.die : dieNow.load();
         fh.binning = kB2.bin;
+        if (!isDark)  // a master carries neither
+        {
+            fh.objRa   = s.job.objRa[0] ? s.job.objRa : nullptr;
+            fh.objDec  = s.job.objDec[0] ? s.job.objDec : nullptr;
+            fh.hasLat  = s.job.site.hasLat;
+            fh.hasLon  = s.job.site.hasLon;
+            fh.siteLat = s.job.site.lat;
+            fh.siteLon = s.job.site.lon;
+        }
         if (s.job.req.time[0] && fitsDate(s.job.req.time, fhDate, sizeof(fhDate)))
             fh.dateObs = fhDate;
         hn = fitsHeader(fh, hdr, sizeof(hdr));
@@ -1778,13 +1808,10 @@ void stack(Stacker &s)
             std::snprintf(wbText, sizeof(wbText), "JPEG white balance R %.3f B %.3f (%s)", wb.gain[0], wb.gain[2],
                           manual ? "manual" : "grey world");  // fits one 72-char HISTORY card
         logf(s, "%s, clip %.1f ADU; the FITS data is unchanged\n", wbText, clipAdu);
-        // The FITS header again, same size, with the processing cards (and a light's white balance), in place: a
-        // master's before its swap.
+        // The FITS header again, same size, with the processing cards, in place: a master's before its swap. (The
+        // JPEG's white balance is in the session text only: its HISTORY card made room for the pointing and site.)
         {
-            char hist2[sizeof(histText) + sizeof(wbText) + 2];
-            std::snprintf(hist2, sizeof(hist2), "%s%s%s", histText, !isDark && histText[0] ? "\n" : "",
-                          isDark ? "" : wbText);
-            fh.history       = hist2[0] ? hist2 : nullptr;
+            fh.history       = histText[0] ? histText : nullptr;
             const size_t hn2 = fitsHeader(fh, hdr, sizeof(hdr));  // the first header's buffer, done with
             WriteJob w{fitsPath, "r+b", reinterpret_cast<const uint8_t *>(hdr), hn2, s.io, kIoRows * kRowBytes};
             if (hn2 != hn || !sd::job(writeJob, &w))
@@ -1794,7 +1821,7 @@ void stack(Stacker &s)
         static char lookText[220], lookTimes[64];  // stack task only; each fits one logf line with its prefix
         const uint32_t j0 = millis();
         jpgStarted        = true;
-        error  = colourJpeg(s, fitsPath, jpgPart, isDark, wb.gain, jpgBytes, lookText, sizeof(lookText), lookTimes,
+        error  = colourJpeg(s, fitsPath, jpgPart, isDark, wb.gain, fh, jpgBytes, lookText, sizeof(lookText), lookTimes,
                             sizeof(lookTimes));
         jpegMs = millis() - j0;
         if (!error)
@@ -2260,6 +2287,8 @@ void capture(const Job &taken, void (*idle)())
     double bias                = -1;
     double dieSum              = 0;  // the frames' ESP32 die C (OAFEDIE), for the stack's mean
     int dieN                   = 0;
+    float satMax               = 0;  // the most saturated frame, % (session text sat_max_pct)
+    int satFrames              = 0;  // frames over 1 % (the page's warning)
     static char memStart[200], memRaw[200];  // camera task only (off its stack: esp_camera_init runs below)
     memRaw[0]          = '\0';
     bool headerWritten = false;  // session.txt exists
@@ -2342,12 +2371,18 @@ void capture(const Job &taken, void (*idle)())
     }
     // The optics at the start (the phone may switch the eyepiece during a session): FITS cards and session.txt.
     static FitsOptics fo;      // camera task only
+    static char objRa[kSessionPointingMax], objDec[kSessionPointingMax];  // camera task only: set with the text head
+    static OpticsSite site;
+    static bool atFinder;  // the camera position at the start (session text camera=)
+    objRa[0] = objDec[0] = '\0';
+    site                 = OpticsSite{};
     static char optLine[224];
     {
         static Optics o;  // camera task only (~560 bytes, off its stack)
         optics::get(o);
         opticsFits(o, fo);
         opticsText(o, optLine, sizeof(optLine));
+        atFinder = opticsFinder(o);
         fo.pixelUm *= kB2.bin;  // a stored pixel is 2x2 sensor pixels (core/Optics stays per sensor pixel)
         fo.scale *= kB2.bin;
     }
@@ -2470,10 +2505,20 @@ void capture(const Job &taken, void (*idle)())
             std::snprintf(ra, sizeof(ra), "%.*s", static_cast<int>(std::strcspn(m.ra, "#")), m.ra);
             std::snprintf(dec, sizeof(dec), "%.*s", static_cast<int>(std::strcspn(m.dec, "#")), m.dec);
         }
+        // The FITS pointing and site of a light run (core/Session sessionPointing, core/Optics opticsSite), kept for
+        // its frames and stack.
+        if (q.dark || !sessionPointing(ra, dec, startUtc, objRa, objDec))
+            objRa[0] = objDec[0] = '\0';
+        site = q.dark ? OpticsSite{}
+                      : opticsSite(optics::location(), q.site.latKnown, q.site.latNorth, q.site.known, q.site.lonEast);
         SessionLog kv{&q, t.exposure, startIso[0] ? startIso : nullptr, ra[0] ? ra : nullptr,
                       dec[0] ? dec : nullptr, optLine, kBridgeVersion};
         kv.probeExp    = kAutoProbeExp;
         kv.probeMedian = probeMedian;
+        kv.site        = &site;
+        kv.camera      = atFinder ? "finder" : "eyepiece";
+        char drive[24];
+        kv.drive = robinfw::driveVersion(drive, sizeof(drive)) ? drive : nullptr;
         if (!sessionLogHead(kv, text, kTextCap))
             text[0] = '\0';
         if (bias >= 0)
@@ -2703,7 +2748,10 @@ void capture(const Job &taken, void (*idle)())
         const uint32_t statsMs = millis() - s0;
         portENTER_CRITICAL(&lock);
         curSat = 100.0f * static_cast<float>(st.sat) / st.n;  // the page warns over 1 %
+        const float satNow = curSat;
         portEXIT_CRITICAL(&lock);
+        satMax = std::max(satMax, satNow);
+        satFrames += satNow > 1.0f ? 1 : 0;
         setState(SessionState::Saving);
         char date[24];
         const bool hasDate = q.time[0] && sessionTimeAfter(q.time, tMs / 1000, date, sizeof(date));
@@ -2713,6 +2761,12 @@ void capture(const Job &taken, void (*idle)())
         fh.binning      = kB2.bin;
         fh.die          = dieNow.load();  // at readout (the loop's last temperatureRead())
         fh.k            = master ? cf.k : -1;
+        fh.objRa        = objRa[0] ? objRa : nullptr;
+        fh.objDec       = objDec[0] ? objDec : nullptr;
+        fh.hasLat       = site.hasLat;
+        fh.hasLon       = site.hasLon;
+        fh.siteLat      = site.lat;
+        fh.siteLon      = site.lon;
         if (fh.die >= 0)
         {
             dieSum += fh.die;
@@ -2763,6 +2817,11 @@ void capture(const Job &taken, void (*idle)())
     if (held)
         esp_camera_fb_return(held);  // a stop right after the settle
     deinitRaw();
+    // The guiding RMS for the session text, before session-source guiding ends (only a run going now: its history is
+    // this session's corrections, cleared at its start).
+    SessionTail tail{0, q.tzMin, 0, 0, 0, 0, satMax, satFrames};
+    if (q.dark || !guide::running() || !guide::rms(tail.rmsRa, tail.rmsDec, tail.rmsTotal, tail.guideN))
+        tail.guideN = 0;
     guide::sessionEnded();
     portENTER_CRITICAL(&lock);
     const bool stopped = stopReq;
@@ -2788,6 +2847,9 @@ void capture(const Job &taken, void (*idle)())
                       endIso, endIso[0] ? "\n" : "", ts,
                       sessionEndReason(error, stopped ? (why ? why : "cancel") : nullptr));
         appendText(logPath, line);
+        tail.endUtc = startUtc ? startUtc + (millis() - started) / 1000 : 0;
+        if (sessionLogTail(tail, line, sizeof(line)))
+            appendText(logPath, line);
     }
     if (error && done == 0)
         blog::printf("session %s: FAILED: %s\n", job.id[0] ? job.id : "(auto)", error);
@@ -2836,6 +2898,9 @@ void capture(const Job &taken, void (*idle)())
         sj.gain     = q.gain;
         sj.vts      = t.vts;
         sj.optics   = fo;
+        std::memcpy(sj.objRa, objRa, sizeof(sj.objRa));
+        std::memcpy(sj.objDec, objDec, sizeof(sj.objDec));
+        sj.site     = site;
         sj.bias     = bias;
         sj.die      = dieN ? dieSum / dieN : -1;
         sj.temporalSigma = run.temporalSigma;

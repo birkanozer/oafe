@@ -1,5 +1,6 @@
 #include "core/Session.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
@@ -9,6 +10,7 @@
 #include "core/Fits.hpp"
 #include "core/JsonLite.hpp"
 #include "core/Nights.hpp"
+#include "core/Solve.hpp"
 
 namespace bridge
 {
@@ -19,18 +21,21 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
     long count = 0, gain = 1;
     bool stop = false, stk = true, dark = false, preset = false, autoExp = false;
     bool hasExp = false, hasCount = false, hasGain = false, hasTarget = false, hasTime = false, hasStop = false,
-         hasStack = false, hasDark = false, hasPreset = false, hasAuto = false;
+         hasStack = false, hasDark = false, hasPreset = false, hasAuto = false, hasTz = false, hasName = false;
+    long tz = 0;
     if (!jsonFlatDecimal(body, n, "exp", exp, hasExp) || !jsonFlatInt(body, n, "count", count, hasCount) ||
         !jsonFlatInt(body, n, "gain", gain, hasGain) ||
         !jsonFlatString(body, n, "target", s.target, sizeof(s.target), hasTarget) ||
         !jsonFlatString(body, n, "time", s.time, sizeof(s.time), hasTime) ||
         !jsonFlatBool(body, n, "stop", stop, hasStop) || !jsonFlatBool(body, n, "stack", stk, hasStack) ||
         !jsonFlatBool(body, n, "dark", dark, hasDark) || !jsonFlatBool(body, n, "preset", preset, hasPreset) ||
-        !jsonFlatBool(body, n, "auto", autoExp, hasAuto))
+        !jsonFlatBool(body, n, "auto", autoExp, hasAuto) || !jsonFlatInt(body, n, "tz", tz, hasTz) ||
+        !jsonFlatString(body, n, "name", s.name, sizeof(s.name), hasName))
         return SessionPost::BadRequest;
     if (hasStop)
     {
-        if (!stop || hasExp || hasCount || hasGain || hasTarget || hasTime || hasDark || hasPreset || hasAuto)
+        if (!stop || hasExp || hasCount || hasGain || hasTarget || hasTime || hasDark || hasPreset || hasAuto || hasTz ||
+            hasName)
             return SessionPost::BadRequest;
         stack = !hasStack || stk;
         return SessionPost::Stop;
@@ -50,6 +55,14 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
         return SessionPost::BadRequest;
     if (hasTime && s.time[0] && nights::phoneUtc(s.time) == 0)
         return SessionPost::BadRequest;
+    if (hasTz && (tz < -kSessionTzMax || tz > kSessionTzMax))
+        return SessionPost::BadRequest;
+    if (hasName && !s.name[0])
+        return SessionPost::BadRequest;
+    for (const char *p = s.name; *p; ++p)  // text for session.txt: printable ASCII, no quote or backslash
+        if (*p < 0x20 || *p > 0x7E || *p == '"' || *p == '\\')
+            return SessionPost::BadRequest;
+    s.tzMin = hasTz ? static_cast<int>(tz) : kSessionTzNone;
     s.mode  = hasAuto ? SessionMode::Auto : hasPreset ? SessionMode::Preset : SessionMode::Custom;
     s.exp   = exp;  // Auto: 0 until sessionAutoLock
     s.count = static_cast<int>(count);
@@ -159,6 +172,45 @@ bool sessionDir(const SessionStart &s, uint32_t seq, char *out, size_t cap)
            nights::runDir(st.night, s.dark ? nights::Group::DarkRuns : nights::Group::Sessions, leaf, out, cap);
 }
 
+bool sessionPointing(const char *ra, const char *dec, uint32_t utc, char *raOut, char *decOut)
+{
+    RaDec p{};
+    if (!ra || !dec || !utc || !lxParseRa(ra, std::strlen(ra), p.ra) || !lxParseDec(dec, std::strlen(dec), p.dec))
+        return false;
+    p = precessToJ2000(p, utc / 86400.0 + 2440587.5);
+    // RA in tenths of a second of time, Dec in whole arcseconds, rounded once (no "60" field).
+    const unsigned t = static_cast<unsigned>(std::lround(p.ra / 15.0 * 36000.0)) % (24u * 36000u);
+    const unsigned a = std::min(static_cast<unsigned>(std::lround(std::fabs(p.dec) * 3600.0)), 90u * 3600u);
+    std::snprintf(raOut, kSessionPointingMax, "%02u %02u %02u.%u", t / 36000u, t / 600u % 60u, t / 10u % 60u, t % 10u);
+    std::snprintf(decOut, kSessionPointingMax, "%c%02u %02u %02u", p.dec < 0 ? '-' : '+', a / 3600u, a / 60u % 60u,
+                  a % 60u);
+    return true;
+}
+
+bool sessionLocalIso(uint32_t utc, int tzMin, char *out, size_t cap)
+{
+    char iso[24];
+    if (!utc || tzMin < -kSessionTzMax || tzMin > kSessionTzMax ||
+        !nights::isoOf(static_cast<uint32_t>(static_cast<int64_t>(utc) + tzMin * 60), iso, sizeof(iso)))
+        return false;
+    const int a = tzMin < 0 ? -tzMin : tzMin;
+    const int k = std::snprintf(out, cap, "%.19s%c%02d:%02d", iso, tzMin < 0 ? '-' : '+', a / 60, a % 60);
+    return k > 0 && static_cast<size_t>(k) < cap;
+}
+
+bool sessionLogTail(const SessionTail &t, char *out, size_t cap)
+{
+    char local[32] = "", guide[64] = "guide_rms=none\n";
+    if (!sessionLocalIso(t.endUtc, t.tzMin, local, sizeof(local)))
+        local[0] = '\0';
+    if (t.guideN > 0)
+        std::snprintf(guide, sizeof(guide), "guide_rms=%.2f/%.2f/%.2f\nguide_rms_n=%d\n", t.rmsRa, t.rmsDec, t.rmsTotal,
+                      t.guideN);
+    const int k = std::snprintf(out, cap, "%s%s%s%ssat_max_pct=%.2f\nsat_frames=%d\n", local[0] ? "end_local=" : "", local,
+                                local[0] ? "\n" : "", guide, t.satMaxPct, t.satFrames);
+    return k > 0 && static_cast<size_t>(k) < cap;
+}
+
 bool sessionLogHead(const SessionLog &l, char *out, size_t cap)
 {
     const SessionStart &s = *l.s;
@@ -195,24 +247,38 @@ bool sessionLogHead(const SessionLog &l, char *out, size_t cap)
     std::snprintf(num, sizeof(num), "%d", s.count);
     line("count", num);
     line("start_utc", l.start);
-    const uint32_t start = nights::phoneUtc(s.time);  // the night's noon and the site it came from (none for NODATE)
+    const uint32_t start = nights::phoneUtc(s.time);  // the night's noon (none for NODATE)
     const uint32_t utc   = start && s.nightUtc ? s.nightUtc : start;
+    const OpticsSite none{};
+    const OpticsSite &site = l.site ? *l.site : none;  // only what the location setting lets out (was: the night's)
+    // The night's local solar noon is 12:00 UTC minus the longitude: with a site it is written only when the setting
+    // lets the longitude out, from that longitude (Fuzzy: whole degrees); with no site it is noon UTC (nothing to hide).
+    const nights::Site noonSite{site.lon, true};
     char noon[24];
     line("night_noon_utc",
-         utc && nights::isoOf(nights::nightNoonUtc(nights::nightOf(utc, s.site.lonEast, s.site.known), s.site), noon,
-                              sizeof(noon))
+         utc && (!s.site.known || site.hasLon) &&
+                 nights::isoOf(nights::nightNoonUtc(nights::nightOf(utc, s.site.lonEast, s.site.known),
+                                                    s.site.known ? noonSite : s.site),
+                               noon, sizeof(noon))
              ? noon
              : nullptr);
-    std::snprintf(num, sizeof(num), "%.3f", s.site.lonEast);
-    line("site_lon", utc && s.site.known ? num : nullptr);
+    char local[32];
+    line("start_local", sessionLocalIso(start, s.tzMin, local, sizeof(local)) ? local : nullptr);
+    line("target_name", s.name[0] ? s.name : nullptr);
+    std::snprintf(num, sizeof(num), "%.4f", site.lat);
+    line("site_lat", site.hasLat ? num : nullptr);
+    std::snprintf(num, sizeof(num), "%.4f", site.lon);
+    line("site_lon", site.hasLon ? num : nullptr);
     line("mount_ra", l.ra);
     line("mount_dec", l.dec);
+    line("camera", l.camera);
     if (l.optics)
     {
         const char *o = std::strncmp(l.optics, "optics: ", 8) == 0 ? l.optics + 8 : l.optics;
         add("optics", o, std::strcspn(o, "\n"));
     }
     line("link", l.link);
+    line("drive", l.drive);
     return ok;
 }
 

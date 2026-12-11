@@ -287,20 +287,19 @@ TEST(FitsTest, BinningAndModeCardsOnlyWhenSet)
 
 TEST(FitsTest, FullestHeaderFitsOneBlock)
 {
-    // Every optional card at once (a stack with date, object, CFA, history and optics) must stay in one 2880-byte
-    // block: hw/Session writes the header from a one-block buffer and fails the file when it does not fit.
+    // Every optional card at once (a stack with date, object, pointing, site, CFA, history and optics) must stay in one
+    // 2880-byte block: hw/Session writes the header from a one-block buffer and fails the file when it does not fit.
     bridge::FitsOptics o{2016.0, 76, 1.4, 0.1432, "500/5000 mm",
                          "afocal, eyepiece 12.5 mm, reducer 0.333x, camera lens 99.99 mm"};
     FitsHeader f = frame();
     f.bitpix     = -32;
     f.stackCount = 999;
-    // The stack's HISTORY at its widest: the two processing cards (core/Session sessionStackHistory) and the JPEG
-    // white balance card (hw/Session).
+    // The stack's HISTORY at its widest: the two processing cards (core/Session sessionStackHistory; the JPEG's white
+    // balance went to the session text in m04 to make room for the pointing and the site).
     char hist[3 * 80];
     const bridge::StackHistory sh{false, "12.345s_x8_b2ispB_notemp.fits", 255.0, 5.0f, 5.0f, 5.0f, 12135,
                                   bridge::StackComb::Clip, 100.0, 1213440, 1213440};
     ASSERT_TRUE(bridge::sessionStackHistory(sh, hist, sizeof(hist)));
-    std::strcat(hist, "\nJPEG white balance R 9.999 B 9.999 (grey world), black 255.0/255.0/255.0");
     f.history    = hist;
     f.optics     = &o;
     f.vts        = 32767;
@@ -309,29 +308,62 @@ TEST(FitsTest, FullestHeaderFitsOneBlock)
     f.bias       = 16.25;
     f.die        = 58.5;
     f.binning    = 2;
+    f.objRa      = "23 59 59.9";
+    f.objDec     = "-89 59 59";
+    f.hasLat = f.hasLon = true;
+    f.siteLat           = -89.999999;
+    f.siteLon           = -179.999999;
     char buf[kFitsBlock];
-    FitsHeader frame16 = f;  // a binned frame: the 16-bit cards (BZERO, BSCALE), no count or history
+    FitsHeader frame16 = f;  // a binned frame: the 16-bit cards (BZERO, DATAMAX), no count or history
     frame16.bitpix     = 16;
     frame16.stackCount = 0;
     frame16.history    = nullptr;
     frame16.k          = 0.9871;
-    // The budget at the header writer: END is card 34 of the frame (2 free), card 33 of the stack (3 free).
+    // The budget at the header writer: END is card 36 of both, nothing free (a real light frame has no OAFEBIAS).
     auto endCard = [&]() { return std::string(buf, kFitsBlock).find("END" + std::string(77, ' ')) / kFitsCard + 1; };
     ASSERT_EQ(fitsHeader(frame16, buf, sizeof(buf)), kFitsBlock);
-    EXPECT_EQ(endCard(), 34u);
+    EXPECT_EQ(endCard(), 36u);
     char kv[16];
     ASSERT_TRUE(bridge::fitsCard(buf, sizeof(buf), "OAFEK", kv, sizeof(kv)));
     EXPECT_STREQ(kv, "0.9871");
+    ASSERT_TRUE(bridge::fitsCard(buf, sizeof(buf), "SITELONG", kv, sizeof(kv)));
+    EXPECT_STREQ(kv, "-180.");  // %.6G of -179.999999
     ASSERT_EQ(fitsHeader(f, buf, sizeof(buf)), kFitsBlock);
-    EXPECT_EQ(endCard(), 33u);
+    EXPECT_EQ(endCard(), 36u);
     // One HISTORY card per line, none cut.
     const std::string h(buf, kFitsBlock);
     const size_t first = h.find("HISTORY 12.345s_x8_b2ispB_notemp bias 255.0 k 5.00/5.00/5.00 list 12135/frame ");
     ASSERT_NE(first, std::string::npos);
     EXPECT_EQ(h.find("HISTORY sigma-clip kappa 3, 100.00 % rejected; repairs hot 1213440 cold 1213440", first),
               first + kFitsCard);
-    EXPECT_EQ(h.find("HISTORY JPEG white balance R 9.999 B 9.999 (grey world), black 255.0/255.0/255.0", first),
-              first + 2 * kFitsCard);
+}
+
+// m04 t04: the pointing (both or neither) and the site parts the location setting let through, as Siril and ASTAP read
+// them: OBJCTRA 'HH MM SS', OBJCTDEC '+DD MM SS', SITELAT / SITELONG in degrees (north, east positive).
+TEST(FitsTest, PointingAndSiteCards)
+{
+    FitsHeader f = frame();
+    std::string h = header(f);
+    for (const char *k : {"OBJCTRA", "OBJCTDEC", "SITELAT", "SITELONG"})
+        EXPECT_EQ(card(h, k), "") << k;
+    EXPECT_EQ(card(h, "BSCALE"), "");  // the FITS default 1: left out for room
+    EXPECT_EQ(card(h, "DATAMIN"), "");
+    EXPECT_NE(card(h, "DATAMAX"), "");
+    f.objRa = "05 35 17.3";
+    h       = header(f);
+    EXPECT_EQ(card(h, "OBJCTRA"), "");  // half a pointing: none
+    f.objDec  = "-05 23 28";
+    f.hasLat  = true;
+    f.siteLat = 41.0167;
+    h         = header(f);
+    EXPECT_EQ(card(h, "OBJCTRA").substr(0, 22), "OBJCTRA = '05 35 17.3'");
+    EXPECT_EQ(card(h, "OBJCTDEC").substr(0, 21), "OBJCTDEC= '-05 23 28'");
+    EXPECT_EQ(card(h, "SITELAT").substr(0, 30), "SITELAT =              41.0167");
+    EXPECT_EQ(card(h, "SITELONG"), "");  // latitude only
+    f.hasLon  = true;
+    f.siteLon = -3;
+    h         = header(f);
+    EXPECT_EQ(card(h, "SITELONG").substr(0, 30), "SITELONG=                  -3.");
 }
 
 // m01 t05: binned frames from before v0.22.0-beta.1 said BAYERPAT BGGR; the Link rewrites the value to GRBG in place.

@@ -241,9 +241,16 @@ async function startSession(body) {
   return r.status === 202;
 }
 
+// The target's common name for the session text: the built-in catalog's English one, else the GoTo's; only plain ASCII
+// that says more than the id (the Link refuses anything else).
+function nameOf(id) {
+  const n = commonName(id, "en") || (id && S.goto && S.goto.id === id ? S.goto.name : "");
+  return n && n !== id && /^[\x20-\x7e]{1,40}$/.test(n) && !/["\\]/.test(n) ? n : "";
+}
 // The session body for choice `c` with `count` frames.
 const bodyOf = (c, count) => ({ ...(c.kind === "auto" ? { auto: true } : c.kind === "preset" ? { preset: true, exp: c.exp } : { exp: c.exp }),
-  gain: c.gain, count, time: utcNow(), ...(c.target ? { target: c.target } : {}) });
+  gain: c.gain, count, time: utcNow(), tz: -new Date().getTimezoneOffset(), // the session text's local times
+  ...(c.target ? { target: c.target } : {}), ...(nameOf(c.target) ? { name: nameOf(c.target) } : {}) });
 const ntTarget = (c) => (c.target || "").toUpperCase() === "NT"; // whatever the target came from
 
 $("sesStart").onclick = async () => {

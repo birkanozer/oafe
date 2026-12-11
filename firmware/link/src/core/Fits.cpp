@@ -62,10 +62,11 @@ struct Cards
 }  // namespace
 
 // Card budget: one 2880-byte block = 36 cards, END included (hw/Session reads every file's data at kFitsBlock). Fullest
-// 16-bit frame (date, object, CFA, VTS, binning, mode, temp, bias, die, k, optics): 34 cards, 2 free. Fullest float stack
-// (the same plus STACKCNT and 3 HISTORY: the two processing cards of core/Session sessionStackHistory and the JPEG white
-// balance, without BZERO/BSCALE/DATAMIN/DATAMAX): END is card 33, 3 free; a master has 1 HISTORY. A new card takes a
-// free slot (FitsTest.FullestHeaderFitsOneBlock counts them).
+// 16-bit frame (date, object, pointing, site, CFA, VTS, binning, mode, temp, bias, die, k, optics): 36 cards, END the
+// last (a real light frame has no OAFEBIAS: 1 free). Fullest float stack (the same with STACKCNT and the two processing
+// HISTORY cards of core/Session sessionStackHistory, without BZERO/DATAMAX or OAFEK): END is card 36, none free; a master
+// (no pointing, site or optics) has 1 HISTORY and room. A new card needs a card taken out first
+// (FitsTest.FullestHeaderFitsOneBlock counts them).
 size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
 {
     if ((h.bitpix != 16 && h.bitpix != -32) || h.width <= 0 || h.height <= 0 || h.exptime < 0 || out == nullptr)
@@ -78,10 +79,9 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
     c.integer("NAXIS2", h.height, "height");
     if (h.bitpix == 16)
     {
+        // BSCALE 1 is the FITS default and DATAMIN 0 says nothing: both left out (room for the pointing and site, budget)
         c.real("BZERO", 32768, "unsigned 16-bit");
-        c.real("BSCALE", 1, "");
-        c.integer("DATAMIN", 0, "8-bit sensor ADU << 8");
-        c.integer("DATAMAX", 65280, "");
+        c.integer("DATAMAX", 65280, "8-bit sensor ADU << 8");
     }
     else
     {
@@ -93,6 +93,15 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
         c.text("DATE-OBS", h.dateObs, "UTC, start (phone time)");
     if (h.object && *h.object)
         c.text("OBJECT", h.object, "");
+    if (h.objRa && *h.objRa && h.objDec && *h.objDec)
+    {
+        c.text("OBJCTRA", h.objRa, "mount RA at the start, J2000");
+        c.text("OBJCTDEC", h.objDec, "mount Dec at the start, J2000");
+    }
+    if (h.hasLat)
+        c.real("SITELAT", h.siteLat, "deg north, by the location setting");
+    if (h.hasLon)
+        c.real("SITELONG", h.siteLon, "deg east, by the location setting");
     if (h.bayer && *h.bayer)
     {
         c.text("BAYERPAT", h.bayer, "CFA pattern, top-left first");  // XBAYROFF/YBAYROFF 0 by default: left out (room)

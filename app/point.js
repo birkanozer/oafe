@@ -155,7 +155,7 @@ $("ptGo").onclick = async () => {
   await postJson("/api/cam/frame", { mark: tg.kind, ra: +p.ra.toFixed(5), dec: +p.dec.toFixed(5) });
   if (!(await setTarget(p, m))) return void ($("ptMsg").textContent = stopped(m) ? t("fail", errText("stopped")) : t("ptRefused"));
   const r = await send(":MS#");
-  if (r === "0") S.goto = { label: tg.label || tg.name, id: tg.id || "", ra: p.ra, dec: p.dec }; // cam.js
+  if (r === "0") S.goto = { label: tg.label || tg.name, id: tg.id || "", name: tg.name || "", ra: p.ra, dec: p.dec }; // cam.js
   $("ptMsg").textContent = r === "0" ? t("msOk", tg.name) : r === null ? t("noReply") :
     MS_REPLY[r] ? t(MS_REPLY[r]) : t("msOther", r.slice(1));
   if (r !== "0" || !eye) return;

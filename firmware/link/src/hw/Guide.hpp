@@ -51,6 +51,9 @@ void onFrame(const GuideFrame &f, GuideSource src);
 bool loopContinue();  // the loop source keeps exposing; false once: it ends (a new POST starts another)
 uint32_t epoch();     // changes at each calibrate/start: the loop source takes its next frame as the reference
 void loopEnded(const char *error);  // the loop source stopped; nullptr when loopContinue() ended it
+// The guider's RMS (arcsec) over its last n corrections (at most cfg::kGuideHistory; a run's start clears them), for the
+// session text: false with fewer than 2. Takes the mutex (never from the loop).
+bool rms(float &ra, float &dec, float &total, int &n);
 void sessionEnded();                // an imaging session's exposures ended: session-source guiding ends
 void frameEnded();                  // the Frame loop (hw/Frame) ended: a run on its frames ends idle (a calibration fails)
 // Any task, never waits (published at each tick): "Centre after every GoTo", the settle time (ms), automatic guiding's
