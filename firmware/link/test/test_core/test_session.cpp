@@ -491,9 +491,13 @@ TEST(StackTest, PreviewIsGrbgSuperpixel)
 TEST(StackTest, StretchIsMonotonicAndPutsMedianLow)
 {
     std::vector<uint16_t> rgb(3 * 1000);
+    std::vector<uint32_t> hist(4096, 0);
     for (int i = 0; i < 1000; ++i)
+    {
         rgb[3 * i] = rgb[3 * i + 1] = rgb[3 * i + 2] = static_cast<uint16_t>(1000 + i * (i < 990 ? 2 : 50));
-    const Stretch s = stackStretchFor(rgb.data(), 1000);
+        ++hist[rgb[3 * i] >> 4];
+    }
+    const Stretch s = stackStretchHist(hist.data(), 1000);
     EXPECT_LT(s.lo, s.hi);
     std::vector<uint8_t> out(3 * 1000);
     stackApplyStretch(rgb.data(), 1000, s, out.data());
@@ -705,16 +709,16 @@ TEST(StackTest, DebayerFlatColourIsExact)
 {
     // GRBG mosaic of one colour: B 1000, G 2000, R 3000 everywhere -> every output pixel (3000, 2000, 1000).
     const int w = 8, h = 4;
-    std::vector<uint16_t> m(w * h);
+    std::vector<float> m(w * h);
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x)
             m[y * w + x] = (y % 2 == 0) ? (x % 2 == 0 ? 2000 : 3000) : (x % 2 == 0 ? 1000 : 2000);
-    std::vector<uint16_t> rgb(3 * w);
+    std::vector<float> rgb(3 * w);
     for (int y = 0; y < h; ++y)
     {
-        const uint16_t *up   = &m[(y > 0 ? y - 1 : y + 1) * w];
-        const uint16_t *down = &m[(y < h - 1 ? y + 1 : y - 1) * w];
-        stackDebayerRow(up, &m[y * w], down, w, y, rgb.data());
+        const float *up   = &m[(y > 0 ? y - 1 : y + 1) * w];
+        const float *down = &m[(y < h - 1 ? y + 1 : y - 1) * w];
+        stackDebayerRowF(up, &m[y * w], down, w, y, rgb.data());
         for (int x = 0; x < w; ++x)
         {
             EXPECT_EQ(rgb[3 * x], 3000) << x << "," << y;
@@ -726,36 +730,24 @@ TEST(StackTest, DebayerFlatColourIsExact)
 
 TEST(StackTest, DebayerInterpolatesNeighbours)
 {
-    // GRBG. Row 1 (B G B G ...): B at even x = 100 * x + 100, G = 7; rows 0 and 2 (G R ...): R at odd x = 50.
+    // GRBG. Row 1 (B G B G ...): B at even x = 100 * x + 100, G = 7; rows 0 and 2 (G R ...): R at odd x = 50, -20 at
+    // x = 5 (a mean after a dark may be negative: kept, not clamped).
     const int w = 6;
-    uint16_t r0[w], r1[w];
+    float r0[w], r1[w];
     for (int x = 0; x < w; ++x)
     {
-        r1[x] = x % 2 == 0 ? static_cast<uint16_t>(100 * x + 100) : 7;
-        r0[x] = x % 2 == 0 ? 7 : 50;
+        r1[x] = x % 2 == 0 ? static_cast<float>(100 * x + 100) : 7;
+        r0[x] = x % 2 == 0 ? 7 : x == 5 ? -20 : 50;
     }
-    uint16_t rgb[3 * w];
-    stackDebayerRow(r0, r1, r0, w, 1, rgb);
+    float rgb[3 * w];
+    stackDebayerRowF(r0, r1, r0, w, 1, rgb);
     EXPECT_EQ(rgb[3 * 1 + 2], (100 + 300) / 2);  // B at the green x = 1: mean of its left and right blues
     EXPECT_EQ(rgb[3 * 1], 50);                   // R there: mean of the reds above and below
     EXPECT_EQ(rgb[3 * 2 + 1], 7);                // G at the blue x = 2: its four greens
     EXPECT_EQ(rgb[3 * 2], 50);                   // R there: the diagonals
     EXPECT_EQ(rgb[3 * 5 + 2], 500);              // right edge mirrors: the blue at x = 4 on both sides
-}
-
-TEST(StackTest, StretchLutMatchesApply)
-{
-    std::vector<uint16_t> rgb(3 * 1000);
-    for (int i = 0; i < 3000; ++i)
-        rgb[i] = static_cast<uint16_t>(500 + i * 13);
-    const Stretch s = stackStretchFor(rgb.data(), 1000);
-    std::vector<uint8_t> lut(65536), out(3000);
-    stackStretchLut(s, lut.data());
-    stackApplyStretch(rgb.data(), 1000, s, out.data());
-    for (int i = 0; i < 3000; ++i)
-        EXPECT_EQ(lut[rgb[i]], out[i]) << i;
-    EXPECT_EQ(lut[0], 0);
-    EXPECT_EQ(lut[65535], 255);
+    EXPECT_EQ(rgb[3 * 5], -20);                  // a negative red stays
+    EXPECT_EQ(rgb[3 * 4], (50 - 20) / 2.0f);     // diagonals of x = 4: x = 3 and 5 above and below
 }
 
 namespace
@@ -828,6 +820,44 @@ TEST(JpegTest, BaselineStructureAndSize)
         std::fwrite(out.data(), 1, out.size(), f);
         std::fclose(f);
     }
+}
+
+// 4:2:0 (the stack JPEG): Y 2x2 in SOF, sixteen rows a call but the last, a marker-free stream to EOI.
+TEST(JpegTest, Chroma420StructureAndBands)
+{
+    const int w = 37, h = 21;  // not multiples of 16: padded MCUs
+    std::vector<uint8_t> img(3 * w * h);
+    for (int i = 0; i < w * h; ++i)
+        img[3 * i] = static_cast<uint8_t>(i % 251), img[3 * i + 1] = static_cast<uint8_t>(i * 7 % 256), img[3 * i + 2] = 90;
+    std::vector<uint8_t> out;
+    uint8_t buf[100];
+    JpegWriter j;
+    ASSERT_TRUE(j.begin(w, h, 90, buf, sizeof(buf), toVector, &out, true));
+    EXPECT_FALSE(JpegWriter(j).addRows(img.data(), 3 * w, 8));  // 8 rows that are not the last: refused
+    ASSERT_TRUE(j.addRows(img.data(), 3 * w, 16));
+    ASSERT_TRUE(j.addRows(img.data() + 3 * w * 16, 3 * w, 5));
+    ASSERT_TRUE(j.end());
+    size_t sof = 0, sos = 0;
+    for (size_t i = 0; i + 1 < out.size(); ++i)
+    {
+        if (!sof && out[i] == 0xFF && out[i + 1] == 0xC0)
+            sof = i;
+        if (!sos && out[i] == 0xFF && out[i + 1] == 0xDA)
+            sos = i;
+    }
+    ASSERT_GT(sof, 0u);
+    ASSERT_GT(sos, sof);
+    EXPECT_EQ(out[sof + 11], 0x22);  // Y 2x2
+    EXPECT_EQ(out[sof + 14], 0x11);  // Cb 1x1
+    EXPECT_EQ(out[sof + 17], 0x11);  // Cr 1x1
+    for (size_t i = sos + 14; i + 2 < out.size(); ++i)
+    {
+        if (out[i] == 0xFF)
+        {
+            EXPECT_EQ(out[i + 1], 0x00) << i;
+        }
+    }
+    EXPECT_EQ(out[out.size() - 1], 0xD9);
 }
 
 TEST(JpegTest, RefusesBadUse)
@@ -924,21 +954,13 @@ TEST(StackTest, WhiteBalanceGreyWorldAbovePerChannelBlack)
     EXPECT_FLOAT_EQ(wb.gain[1], 1.0f);
     EXPECT_NEAR(wb.gain[0], 2.0, 0.05);
     EXPECT_NEAR(wb.gain[2], 0.5, 0.02);
-    // Applied: a star comes out grey (R ~ G ~ B), the sky at G's black.
-    const uint16_t raw[3] = {static_cast<uint16_t>((68 + 3.0f) * 256), static_cast<uint16_t>((69 + 6.0f) * 256),
-                             static_cast<uint16_t>((64 + 12.0f) * 256)};
-    uint16_t px[3] = {raw[0], raw[1], raw[2]};
-    stackApplyWhiteBal(px, 1, wb);
+    // Applied above the blacks (StackLook: medians off, then the gains): a star comes out grey (R ~ G ~ B).
+    const float raw[3] = {(68 + 3.0f) * 256, (69 + 6.0f) * 256, (64 + 12.0f) * 256};
+    float px[3];
+    for (int c = 0; c < 3; ++c)
+        px[c] = (raw[c] - wb.black[c]) * wb.gain[c];
     EXPECT_NEAR(px[0], px[1], 0.3 * 256);
     EXPECT_NEAR(px[2], px[1], 0.3 * 256);
-    // The tables give what the stretch of the balanced value gives.
-    std::vector<uint8_t> lut(3 * 65536);
-    const Stretch st{67.0f * 256, 80.0f * 256, 0.3f};
-    stackWhiteBalLut(st, wb, lut.data());
-    uint8_t want[3];
-    stackApplyStretch(px, 1, st, want);
-    for (int c = 0; c < 3; ++c)
-        EXPECT_NEAR(lut[c * 65536 + raw[c]], want[c], 1);
 }
 
 // The binned preview's R and B noise is sqrt(2) wider than G's (a 4x4 block holds 4 R, 8 G, 4 B pixels). A neutral
@@ -975,10 +997,7 @@ TEST(StackTest, WhiteBalanceNoneOrManual)
     EXPECT_FALSE(wb.fromStack);
     EXPECT_FLOAT_EQ(wb.gain[0], 1.0f);
     EXPECT_FLOAT_EQ(wb.black[0], 0.0f);
-    uint16_t px[3] = {1000, 2000, 3000};
-    stackApplyWhiteBal(px, 1, wb);  // no change
-    EXPECT_EQ(px[0], 1000);
-    EXPECT_EQ(px[2], 3000);
+    EXPECT_FLOAT_EQ(wb.gain[2], 1.0f);  // no change
     std::vector<uint16_t> clipped(3 * kN, 255 * 256);  // all clipped
     EXPECT_FALSE(stackWhiteBalance(clipped.data(), kN, 250 * 256).fromStack);
     wb = stackWhiteBalance(flat.data(), kN, 250 * 256, 1.5f, 9.0f);  // manual, B clamped

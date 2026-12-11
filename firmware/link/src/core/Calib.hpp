@@ -215,13 +215,15 @@ void calibApply(const uint8_t *L, const uint16_t *D, size_t n, float bias, float
 // One calibrated row into the combine's values: reference row y takes frame row y + dy (C), out[x] = C[x + dx] as
 // ADU x 16; kCalibNone where x + dx is outside the row, or where a valid reference pixel would take an invalid frame
 // pixel (calibValid: the sensor's border never moves into the valid area). Returns the values written (the
-// denominator of the rejected share).
-int calibShiftRow(const float *C, int w, int y, int dx, int dy, int16_t *out);
+// denominator of the rejected share); with validOnly only those at valid reference pixels (rejected_pct over the
+// sensor's valid area, as calibCombine's y0).
+int calibShiftRow(const float *C, int w, int y, int dx, int dy, int16_t *out, bool validOnly = false);
 
 // Combine (sigma_clip_mean, kappa 3, 3 rounds) of n frames' values v[(i*m + j)] (ADU x 16, kCalibNone skipped) into
 // out[j] (ADU), j < m: 5 values or more are clipped around their median with s = max(MAD, floor), fewer are averaged.
 // Returns the values rejected, or kCalibRefused for n outside 1-50 (more frames: the two-pass functions below).
-uint32_t calibCombine(const int16_t *v, int n, size_t m, float floorAdu, float *out);
+// y0 >= 0: the m values are rows y0... of the kCalibW-wide frame and only rejections at valid pixels count.
+uint32_t calibCombine(const int16_t *v, int n, size_t m, float floorAdu, float *out, int y0 = -1);
 // More than 50 frames, two passes over each frame's values: Welford mean and M2, then the mean of the values within
 // 3 max(std, floor) of the mean; calibClipEnd writes the result and returns the values rejected.
 // mean, m2, cnt (pass 1) and sum, kept (pass 2) start at 0: the caller zeroes them.
@@ -229,5 +231,5 @@ void calibWelford(const int16_t *v, size_t m, float *mean, float *m2, uint16_t *
 void calibClipAdd(const int16_t *v, size_t m, const float *mean, const float *m2, const uint16_t *cnt, float floorAdu,
                   float *sum, uint16_t *kept);
 uint32_t calibClipEnd(size_t m, const float *mean, const uint16_t *cnt, const float *sum, const uint16_t *kept,
-                      float *out);
+                      float *out, int y0 = -1);
 }  // namespace bridge

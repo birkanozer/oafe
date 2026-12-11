@@ -1,3 +1,8 @@
+// The device builds with -Os, which leaves the DCT's and colour conversion's inner loops slow; at O2 they unroll and
+// inline (as core/Calib). Host builds keep their flags.
+#if defined(__XTENSA__)
+#pragma GCC optimize("O2")
+#endif
 #include "core/Jpeg.hpp"
 
 #include <cmath>
@@ -134,12 +139,13 @@ bool JpegWriter::marker(const uint8_t *p, size_t n)
     return ok_;
 }
 
-bool JpegWriter::begin(int w, int h, int quality, uint8_t *out, size_t outCap, Sink sink, void *ctx)
+bool JpegWriter::begin(int w, int h, int quality, uint8_t *out, size_t outCap, Sink sink, void *ctx, bool chroma420)
 {
     ok_ = w >= 1 && w <= 65535 && h >= 1 && h <= 65535 && out && outCap >= 64 && sink;
     if (!ok_)
         return false;
     w_ = w, h_ = h, rowsDone_ = 0, bitBuf_ = 0, bitCnt_ = 0, out_ = out, outCap_ = outCap, outLen_ = 0, sink_ = sink;
+    mcu_ = chroma420 ? 16 : 8;
     ctx_ = ctx;
     dc_[0] = dc_[1] = dc_[2] = 0;
     const int q     = quality < 1 ? 1 : quality > 100 ? 100 : quality;
@@ -163,9 +169,10 @@ bool JpegWriter::begin(int w, int h, int quality, uint8_t *out, size_t outCap, S
     put(1);
     for (int k = 0; k < 64; ++k)
         put(qC_[kZigzag[k]]);
-    // SOF0: 8 bits, h, w, three components 1x1 (Y table 0, Cb and Cr table 1).
+    // SOF0: 8 bits, h, w, three components, Y 1x1 (2x2 with chroma420) table 0, Cb and Cr 1x1 table 1.
     const uint8_t sof[] = {0xFF, 0xC0, 0, 17, 8, static_cast<uint8_t>(h >> 8), static_cast<uint8_t>(h),
-                           static_cast<uint8_t>(w >> 8), static_cast<uint8_t>(w), 3, 1, 0x11, 0, 2, 0x11, 1, 3, 0x11, 1};
+                           static_cast<uint8_t>(w >> 8), static_cast<uint8_t>(w), 3, 1,
+                           static_cast<uint8_t>(chroma420 ? 0x22 : 0x11), 0, 2, 0x11, 1, 3, 0x11, 1};
     marker(sof, sizeof(sof));
     // DHT: DC 0, AC 0, DC 1, AC 1.
     const struct
@@ -209,7 +216,8 @@ bool JpegWriter::block(const float *in, const uint8_t *, int comp)
             float s = 0;
             for (int y = 0; y < 8; ++y)
                 s += rows[y * 8 + u] * t.cosT[v][y];
-            coef[v * 8 + u] = static_cast<int>(std::lround(s * f[v * 8 + u]));
+            const float q   = s * f[v * 8 + u];
+            coef[v * 8 + u] = static_cast<int>(q + (q < 0 ? -0.5f : 0.5f));  // lround without a call per coefficient
         }
     const int tab = comp == 0 ? 0 : 1;
     // DC: difference to the previous block of this component.
@@ -250,27 +258,35 @@ bool JpegWriter::block(const float *in, const uint8_t *, int comp)
 
 bool JpegWriter::addRows(const uint8_t *rgb, size_t stride, int rows)
 {
-    if (!ok_ || rows < 1 || rowsDone_ + rows > h_ || (rows % 8 != 0 && rowsDone_ + rows != h_))
+    if (!ok_ || rows < 1 || rowsDone_ + rows > h_ || (rows % mcu_ != 0 && rowsDone_ + rows != h_))
         return ok_ = false;
-    float Y[64], Cb[64], Cr[64];
-    for (int band = 0; band < rows && ok_; band += 8)
+    float Y[4][64], Cb[64], Cr[64];
+    const int m = mcu_;  // 8: one Y block per MCU, 16: four, each MCU's chroma the mean of 2x2
+    for (int band = 0; band < rows && ok_; band += m)
     {
-        const int n = rows - band < 8 ? rows - band : 8;  // rows in this band; the rest repeats the last one
-        for (int bx = 0; bx < w_ && ok_; bx += 8)
+        const int n = rows - band < m ? rows - band : m;  // rows in this band; the rest repeats the last one
+        for (int bx = 0; bx < w_ && ok_; bx += m)
         {
-            for (int y = 0; y < 8; ++y)
+            if (m == 16)
+                std::memset(Cb, 0, sizeof(Cb)), std::memset(Cr, 0, sizeof(Cr));
+            for (int y = 0; y < m; ++y)
             {
                 const uint8_t *row = rgb + static_cast<size_t>(band + (y < n ? y : n - 1)) * stride;
-                for (int x = 0; x < 8; ++x)
+                for (int x = 0; x < m; ++x)
                 {
-                    const int px     = bx + x < w_ ? bx + x : w_ - 1;  // right edge: repeat the last column
-                    const float r    = row[3 * px], g = row[3 * px + 1], b = row[3 * px + 2];
-                    Y[y * 8 + x]     = 0.299f * r + 0.587f * g + 0.114f * b - 128.0f;
-                    Cb[y * 8 + x]    = -0.168736f * r - 0.331264f * g + 0.5f * b;
-                    Cr[y * 8 + x]    = 0.5f * r - 0.418688f * g - 0.081312f * b;
+                    const int px  = bx + x < w_ ? bx + x : w_ - 1;  // right edge: repeat the last column
+                    const float r = row[3 * px], g = row[3 * px + 1], b = row[3 * px + 2];
+                    const float cb = -0.168736f * r - 0.331264f * g + 0.5f * b;
+                    const float cr = 0.5f * r - 0.418688f * g - 0.081312f * b;
+                    Y[(y >> 3) * 2 + (x >> 3)][(y & 7) * 8 + (x & 7)] = 0.299f * r + 0.587f * g + 0.114f * b - 128.0f;
+                    if (m == 8)
+                        Cb[y * 8 + x] = cb, Cr[y * 8 + x] = cr;
+                    else
+                        Cb[(y >> 1) * 8 + (x >> 1)] += 0.25f * cb, Cr[(y >> 1) * 8 + (x >> 1)] += 0.25f * cr;
                 }
             }
-            block(Y, qY_, 0);
+            for (int k = 0; k < (m == 16 ? 4 : 1); ++k)
+                block(Y[k], qY_, 0);
             block(Cb, qC_, 1);
             block(Cr, qC_, 2);
         }

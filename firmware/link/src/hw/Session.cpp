@@ -88,7 +88,7 @@ static_assert(kW == kCalibW && kH == kCalibH, "core/Calib's frame");
 constexpr int kMaxStars  = 30;
 constexpr int kJpegRows  = 128;  // the colour JPEG's read-back strip (core/MemBudget: test_mem's stack model)
 constexpr int kCrop      = 256;  // centre crop for the noise check
-constexpr uint16_t kWbClip = 250 * 256;  // white balance: a preview block at 250 ADU or more in a channel is clipped
+constexpr float kWbClipAdu = 250;  // white balance: a preview block this close to 255 raw in a channel is clipped
 // Black level calibration off (0x4000 bit 0): with the sensor's own BLC on, the black level and the clip point moved
 // between runs (pedestal 0 to 42 ADU, clip 129 to 206 at the same settings) and faint pixels clipped to 0 (bench; the
 // cause is not known). Off, the raw black sits at about 67 ADU at every gain and nothing clips at 0; darks calibrate
@@ -1068,70 +1068,162 @@ bool jpegSink(void *ctx, const uint8_t *data, size_t n)
     return sd::job(outWriteJob, &w);
 }
 
-// Reads the stack FITS back (rows with one above and below), demosaics, stretches through a table and encodes.
-// Returns nullptr or an error token.
-// The card buffer is split: its first half takes the FITS rows read back (one float row each), its second half is the
-// encoder's output (internal, so no second internal block for the JPEG).
-const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, const Stretch &st, const WhiteBal &wb,
-                       size_t &bytes)
+// The stack FITS's rows for core/Stack StackLook (ADU, NaN as 0): one open per pass, then kLookChunk rows per card job
+// read in order (no seek: FatFs keeps its place in the cluster chain) through the card buffer (only its first half while
+// the encoder writes from the second) into a ring of kPrepRing rows. StackLook asks at most 14 rows below the furthest it asked, so the ring keeps a chunk + 14.
+constexpr int kLookChunk = 32;
+static_assert(kPrepRing >= kLookChunk + 14, "the ring keeps the rows StackLook may ask for again");
+static_assert(kMemCardIoHalf >= static_cast<size_t>(kW) * 4, "half the card buffer holds a stack row");
+struct LookRows
+{
+    const char *path;
+    uint8_t *io;
+    float *ring;
+    int fd   = -1;
+    int next = 0;  // the next row to read
+    int n    = 0;  // this job's rows
+    bool ok  = true;
+    uint32_t readMs = 0;
+    size_t ioCap    = kMemCardIo;
+};
+bool lookOpenJob(void *p)
+{
+    auto *j        = static_cast<LookRows *>(p);
+    j->fd          = open(j->path, O_RDONLY);
+    const off_t at = static_cast<off_t>(kFitsBlock);
+    return j->fd >= 0 && lseek(j->fd, at, SEEK_SET) == at;
+}
+bool lookReadJob(void *p)
+{
+    auto *j               = static_cast<LookRows *>(p);
+    constexpr size_t kRow = static_cast<size_t>(kW) * 4;
+    const int per         = static_cast<int>(j->ioCap / kRow);
+    for (int r = 0; r < j->n; r += per)
+    {
+        const int rows = j->n - r < per ? j->n - r : per;
+        if (read(j->fd, j->io, rows * kRow) != static_cast<ssize_t>(rows * kRow))
+            return false;
+        for (int i = 0; i < rows; ++i)
+            calibMasterRows(j->io + i * kRow, kW, 0, j->ring + static_cast<size_t>((j->next + r + i) % kPrepRing) * kW);
+    }
+    return true;
+}
+bool lookCloseJob(void *p)
+{
+    auto *j = static_cast<LookRows *>(p);
+    if (j->fd >= 0)
+        close(j->fd);
+    j->fd = -1;
+    return true;
+}
+// nullptr once a read failed or the stack was stopped.
+const float *lookRow(void *ctx, int y)
+{
+    auto &p = *static_cast<LookRows *>(ctx);
+    const uint32_t r0 = millis();
+    if (p.ok && p.fd < 0 && p.next == 0)
+        p.ok = sd::job(lookOpenJob, &p);
+    while (p.ok && p.next <= y)
+    {
+        p.n  = kH - p.next < kLookChunk ? kH - p.next : kLookChunk;
+        p.ok = !stackCancelled() && sd::job(lookReadJob, &p);
+        p.next += p.n;
+    }
+    p.readMs += millis() - r0;
+    return p.ok ? p.ring + static_cast<size_t>(y % kPrepRing) * kW : nullptr;
+}
+bool lookBand(void *ctx, const uint8_t *rgb, int rows)
+{
+    return static_cast<JpegWriter *>(ctx)->addRows(rgb, static_cast<size_t>(3) * kW, rows);
+}
+// StackLook's work block (the sensor's valid area as its window) and its row ring (kPrepRing rows); core/MemBudget
+// kMemStackJpeg.
+constexpr size_t kLookWords = stackLookWords(kW, kCalibValidX0, kCalibValidY0, kCalibValidX1, kH);
+static_assert(kMemStackJpeg == 4 * kLookWords + static_cast<size_t>(kPrepRing) * kW * 4, "core/MemBudget kMemStackJpeg");
+
+// The colour JPEG (core/Stack StackLook, tools/stack_jpeg_proto.py) from the stack FITS at fitsPath, three reads of it:
+// the hot-pixel noise and the background model (not for a dark: its hot pixels and gradient are what it shows), the
+// medians and the stretch, then the rows, encoded 16 at a time (core/Jpeg, 4:2:0) into the card buffer's second half.
+// `gain`: the white balance's (1 for a dark). Returns nullptr or an error token; `info` gets the log's numbers, `times`
+// each pass's time (two session.txt lines: logf cuts at 255 characters).
+const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, bool dark, const float gain[3],
+                       size_t &bytes, char *info, size_t infoCap, char *times, size_t timesCap)
 {
     constexpr size_t kOut = kMemCardIo - kMemCardIoHalf;
     BufSet bufs(mem::port());
-    auto *rows  = bufs.get<uint16_t>(static_cast<size_t>(kW) * (kJpegRows + 2), MemKind::Psram);
-    auto *rgb16 = bufs.get<uint16_t>(static_cast<size_t>(3) * kW, MemKind::Psram);
-    auto *rgb8  = bufs.get<uint8_t>(static_cast<size_t>(3) * kW * 8, MemKind::Psram);
-    auto *lut   = bufs.get<uint8_t>(3 * 65536, MemKind::Psram);  // R, G, B tables
+    auto *work   = bufs.get<uint32_t>(kLookWords, MemKind::Psram);
+    auto *ring   = bufs.get<float>(static_cast<size_t>(kPrepRing) * kW, MemKind::Psram);
     uint8_t *out = s.io + kMemCardIoHalf;
     const char *error = nullptr;
-    OutFile of{jpgPath, nullptr};
+    StackLook l;
     if (!bufs.ok())
         error = "lowmem";
-    else if (!sd::job(outOpenJob, &of))
+    else if (!stackLookBegin(l, kW, kH, kCalibValidX0, kCalibValidY0, kCalibValidX1, kH, work))
+        error = "window";
+    for (int c = 0; c < 3; ++c)
+        l.gain[c] = gain[c];
+    const LookRows rows{fitsPath, s.io, ring};
+    const auto failed = [&](const LookRows &p) { return stackCancelled() ? "stopped" : !p.ok ? "read" : "card"; };
+    uint32_t ms[3] = {0, 0, 0}, readMs = 0;
+    uint32_t t = millis();
+    if (!error && !dark)
+    {
+        LookRows p = rows;
+        for (int y = 0; y < kH && !error; ++y)
+        {
+            const float *r = lookRow(&p, y);
+            if (r)
+                stackLookAdd(l, r, 1);
+            else
+                error = failed(p);
+        }
+        stackLookEnd(l);
+        sd::job(lookCloseJob, &p);
+        readMs += p.readMs;
+    }
+    ms[0] = millis() - t;
+    t     = millis();
+    if (!error)
+    {
+        LookRows p = rows;
+        if (!stackLookStats(l, lookRow, &p))
+            error = failed(p);
+        sd::job(lookCloseJob, &p);
+        readMs += p.readMs;
+    }
+    ms[1] = millis() - t;
+    t     = millis();
+    OutFile of{jpgPath, nullptr};
+    if (!error && !sd::job(outOpenJob, &of))
         error = "card";
     JpegSinkCtx ctx{of.f, 0};
     JpegWriter jw;
+    if (!error && !jw.begin(kW, kH, kJpegQuality, out, kOut, jpegSink, &ctx, true))  // 4:2:0: the colour is smooth
+        error = "card";
     if (!error)
     {
-        stackWhiteBalLut(st, wb, lut);
-        if (!jw.begin(kW, kH, kJpegQuality, out, kOut, jpegSink, &ctx))
-            error = "card";
-    }
-    for (int y0 = 0; !error && y0 < kH; y0 += kJpegRows)
-    {
-        if (stackCancelled())
-        {
-            error = "stopped";
-            break;
-        }
-        const int n  = kH - y0 < kJpegRows ? kH - y0 : kJpegRows;
-        const int r0 = y0 > 0 ? y0 - 1 : 0, r1 = y0 + n < kH ? y0 + n + 1 : kH;  // rows [r0, r1) in `rows`
-        DarkReadJob rj{fitsPath, r0, r1 - r0, rows, s.io, kMemCardIoHalf};  // float FITS -> ADU * 256
-        if (!sd::job(darkReadJob, &rj))
-        {
-            error = "read";
-            break;
-        }
-        for (int y = y0; y < y0 + n && !error; ++y)
-        {
-            const int yu = y > 0 ? y - 1 : y + 1, yd = y < kH - 1 ? y + 1 : y - 1;
-            stackDebayerRow(rows + static_cast<size_t>(yu - r0) * kW, rows + static_cast<size_t>(y - r0) * kW,
-                            rows + static_cast<size_t>(yd - r0) * kW, kW, y, rgb16);
-            uint8_t *dst = rgb8 + static_cast<size_t>(y % 8) * 3 * kW;
-            for (int i = 0; i < 3 * kW; i += 3)
-            {
-                dst[i]     = lut[rgb16[i]];
-                dst[i + 1] = lut[65536 + rgb16[i + 1]];
-                dst[i + 2] = lut[2 * 65536 + rgb16[i + 2]];
-            }
-            if ((y % 8 == 7 || y == kH - 1) && !jw.addRows(rgb8, static_cast<size_t>(3) * kW, y % 8 + 1))
-                error = "card";  // 948 rows: the last band has 4
-        }
+        LookRows p = rows;
+        p.ioCap    = kMemCardIoHalf;  // the encoder's output is the second half
+        if (!stackLookRows(l, lookRow, &p, lookBand, &jw))
+            error = failed(p);
+        sd::job(lookCloseJob, &p);
+        readMs += p.readMs;
     }
     if (!error && !jw.end())
         error = "card";
     if (of.f && !sd::job(outCloseJob, of.f) && !error)
         error = "card";
+    ms[2] = millis() - t;
     bytes = ctx.bytes;
+    std::snprintf(info, infoCap,
+                  "hot fix %s%lu px (noise %.2f/%.2f/%.2f/%.2f ADU), background model %s, medians %.2f/%.2f/%.2f ADU, "
+                  "noise %.3f ADU, white %.1f ADU; stretch black %.2f white %.1f midtone %.3f",
+                  l.hot ? "" : "off ", static_cast<unsigned long>(l.hotFixed), l.hotSigma[0], l.hotSigma[1],
+                  l.hotSigma[2], l.hotSigma[3], l.bg ? "on" : "off", l.median[0], l.median[1], l.median[2], l.sigma,
+                  l.white, l.st.lo, l.st.hi, l.st.m);
+    std::snprintf(times, timesCap, "passes %lu/%lu/%lu ms (reads %lu ms)", static_cast<unsigned long>(ms[0]),
+                  static_cast<unsigned long>(ms[1]), static_cast<unsigned long>(ms[2]),
+                  static_cast<unsigned long>(readMs));
     return error;
 }
 
@@ -1488,7 +1580,7 @@ void stack(Stacker &s)
                     for (int r = ra; r < rb; ++r)
                     {
                         const int got1 = calibShiftRow(C + static_cast<size_t>(r + fi.dy - fa) * kW, kW, r, fi.dx, fi.dy,
-                                                       dst + static_cast<size_t>(r - y0) * kW);
+                                                       dst + static_cast<size_t>(r - y0) * kW, true);  // valid area
                         if (pass > 0)
                             continue;
                         values += static_cast<uint64_t>(got1);
@@ -1520,8 +1612,8 @@ void stack(Stacker &s)
             break;
         uint32_t c0 = millis();
         float *out  = isDark ? S : calibRuleNext(rr, n);
-        rejected += two ? calibClipEnd(m, mean, cnt, sum, kept, out)
-                        : calibCombine(reinterpret_cast<int16_t *>(vbuf), N, m, floorAdu, out);
+        rejected += two ? calibClipEnd(m, mean, cnt, sum, kept, out, y0)  // y0: the valid area's only
+                        : calibCombine(reinterpret_cast<int16_t *>(vbuf), N, m, floorAdu, out, y0);
         combMs += millis() - c0;
         calibYield();  // a strip's combine is seconds on core 0 without blocking (the rule paces itself)
         c0                = millis();
@@ -1605,19 +1697,22 @@ void stack(Stacker &s)
                     static_cast<void *>(work), static_cast<void *>(scratch), static_cast<void *>(mask),
                     static_cast<void *>(flags), static_cast<void *>(rep), static_cast<void *>(crops)})
         bufs.drop(p);  // PSRAM for the colour JPEG
-    // The colour JPEG at full size: the stretch of the binned preview, the stack read back strip by strip from its FITS,
-    // bilinear demosaic, encoded eight rows at a time (core/Jpeg).
+    // The colour JPEG at full size (core/Stack StackLook): the white balance's gains from the binned preview, then three
+    // reads of the stack FITS (colourJpeg).
     uint32_t jpegMs = 0;
     if (!error)
     {
         // White balance for the JPEG only (the FITS data keeps the sensor's colours): grey world on the binned
-        // preview above each channel's black, clipped blocks left out, or the manual gains of the optics settings.
+        // preview above each channel's black, clipped blocks left out, or the manual gains of the optics settings. The
+        // clip on the stack's levels: above the bias where a master was subtracted (a raw 255 lands at 255 - bias).
         const size_t np = static_cast<size_t>(kBinW) * kBinH;
         float wbR = 0, wbB = 0;
         optics::whiteBalance(wbR, wbB);
         WhiteBal wb = kWhiteBalNone;
+        const float clipAdu = kWbClipAdu - (calib ? bias : 0);
         if (!isDark)
-            wb = stackWhiteBalance(prev, np, kWbClip, wbR, wbB);
+            wb = stackWhiteBalance(prev, np, static_cast<uint16_t>(std::fmax(1.0f, clipAdu) * 256), wbR, wbB);
+        bufs.drop(prev);  // PSRAM for the JPEG's passes
         const bool manual = !isDark && wbR > 0 && wbB > 0;
         char wbText[100];
         if (isDark)
@@ -1625,11 +1720,9 @@ void stack(Stacker &s)
         else if (!manual && !wb.fromStack)
             std::snprintf(wbText, sizeof(wbText), "JPEG white balance: none (too little signal above black)");
         else
-            std::snprintf(wbText, sizeof(wbText), "JPEG white balance R %.3f B %.3f (%s), black %.1f/%.1f/%.1f",
-                          wb.gain[0], wb.gain[2], manual ? "manual" : "grey world", wb.black[0] / 256,
-                          wb.black[1] / 256, wb.black[2] / 256);  // fits one 72-char HISTORY card
-        logf(s, "%s; the FITS data is unchanged\n", wbText);
-        stackApplyWhiteBal(prev, np, wb);
+            std::snprintf(wbText, sizeof(wbText), "JPEG white balance R %.3f B %.3f (%s)", wb.gain[0], wb.gain[2],
+                          manual ? "manual" : "grey world");  // fits one 72-char HISTORY card
+        logf(s, "%s, clip %.1f ADU; the FITS data is unchanged\n", wbText, clipAdu);
         // The FITS header again, same size, with the processing cards (and a light's white balance), in place: a
         // master's before its swap.
         {
@@ -1642,16 +1735,19 @@ void stack(Stacker &s)
             if (hn2 != hn || !sd::job(writeJob, &w))
                 logf(s, "FITS header: HISTORY cards not written\n");
         }
-        const Stretch st = stackStretchFor(prev, np);
         size_t jpgBytes  = 0;
+        static char lookText[220], lookTimes[64];  // stack task only; each fits one logf line with its prefix
         const uint32_t j0 = millis();
-        error  = colourJpeg(s, fitsPath, jpgPart, st, wb, jpgBytes);
+        error  = colourJpeg(s, fitsPath, jpgPart, isDark, wb.gain, jpgBytes, lookText, sizeof(lookText), lookTimes,
+                            sizeof(lookTimes));
         jpegMs = millis() - j0;
         if (!error)
-            logf(s, "colour JPEG %s: %dx%d, %u bytes, quality %d, bilinear demosaic, stretch black %.0f white %.0f "
-                    "midtone %.3f, %lu s\n",
-                 jpgRel, kW, kH, static_cast<unsigned>(jpgBytes), kJpegQuality, st.lo / 256, st.hi / 256, st.m,
-                 static_cast<unsigned long>(jpegMs / 1000));
+        {
+            logf(s, "colour JPEG %s: %dx%d, %u bytes, quality %d, %lu s\n", jpgRel, kW, kH,
+                 static_cast<unsigned>(jpgBytes), kJpegQuality, static_cast<unsigned long>(jpegMs / 1000));
+            logf(s, "colour JPEG look: %s\n", lookText);
+            logf(s, "colour JPEG %s\n", lookTimes);
+        }
         else
             sd::job(removeJob, jpgPart);  // no cut JPEG (the earlier one stays)
     }

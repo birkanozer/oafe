@@ -914,7 +914,7 @@ void calibApply(const uint8_t *L, const uint16_t *D, size_t n, float bias, float
         C[i] = D ? L[i] - bias - k * (D[i] / 256.f - bias) : L[i];
 }
 
-int calibShiftRow(const float *C, int w, int y, int dx, int dy, int16_t *out)
+int calibShiftRow(const float *C, int w, int y, int dx, int dy, int16_t *out, bool validOnly)
 {
     int got = 0;
     for (int x = 0; x < w; ++x)
@@ -922,12 +922,21 @@ int calibShiftRow(const float *C, int w, int y, int dx, int dy, int16_t *out)
         const int s   = x + dx;
         const bool ok = s >= 0 && s < w && (calibValid(s, y + dy) || !calibValid(x, y));
         out[x]        = ok ? q16(C[s]) : kCalibNone;
-        got += ok;
+        got += ok && (!validOnly || calibValid(x, y));
     }
     return got;
 }
 
-uint32_t calibCombine(const int16_t *v, int n, size_t m, float floorAdu, float *out)
+namespace
+{
+// Whether value j of rows y0... counts in the rejected share (y0 < 0: every value).
+bool counted(size_t j, int y0)
+{
+    return y0 < 0 || calibValid(static_cast<int>(j % kCalibW), y0 + static_cast<int>(j / kCalibW));
+}
+}  // namespace
+
+uint32_t calibCombine(const int16_t *v, int n, size_t m, float floorAdu, float *out, int y0)
 {
     if (n < 1 || n > 50)
         return kCalibRefused;
@@ -971,7 +980,8 @@ uint32_t calibCombine(const int16_t *v, int n, size_t m, float floorAdu, float *
             for (int i = 0; i < c; ++i)
                 kc += keep[i] = std::fabs(a[i] - med) <= 3 * s;
         }
-        rejected += c - kc;
+        if (counted(j, y0))
+            rejected += c - kc;
         if (kc)
         {
             float s = 0;
@@ -1015,13 +1025,14 @@ void calibClipAdd(const int16_t *v, size_t m, const float *mean, const float *m2
 }
 
 uint32_t calibClipEnd(size_t m, const float *mean, const uint16_t *cnt, const float *sum, const uint16_t *kept,
-                      float *out)
+                      float *out, int y0)
 {
     uint32_t rejected = 0;
     for (size_t j = 0; j < m; ++j)
     {
         out[j] = kept[j] ? sum[j] / kept[j] : cnt[j] ? mean[j] : 0;
-        rejected += cnt[j] - kept[j];
+        if (counted(j, y0))
+            rejected += cnt[j] - kept[j];
     }
     return rejected;
 }

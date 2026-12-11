@@ -182,6 +182,28 @@ TEST(FitsTest, CardReadsBackValues)
     EXPECT_FALSE(fitsCard(h.data(), h.size(), "OBJECT", v, 3));
 }
 
+// Every FITS with a CFA (frames, stacks, masters) says its row order, so GIMP does not show it upside down (Siril
+// and ASTAP read ROWORDER too).
+TEST(FitsTest, RowOrderWithEveryBayerPattern)
+{
+    using bridge::fitsCard;
+    FitsHeader stack = frame();
+    stack.bitpix     = -32;
+    stack.stackCount = 20;
+    stack.bayer      = "GRBG";
+    char v[72];
+    for (const FitsHeader &h : {frame(), stack})
+    {
+        const std::string s = header(h);
+        ASSERT_TRUE(fitsCard(s.data(), s.size(), "ROWORDER", v, sizeof(v)));
+        EXPECT_STREQ(v, "TOP-DOWN");
+    }
+    FitsHeader mono = frame();
+    mono.bayer      = nullptr;
+    const std::string m = header(mono);
+    EXPECT_FALSE(fitsCard(m.data(), m.size(), "ROWORDER", v, sizeof(v)));
+}
+
 TEST(FitsTest, OpticsCardsAndComment)
 {
     bridge::FitsOptics o{201.6, 76, 1.4, 1.432, "76/700 mm", "afocal, eyepiece 12.5 mm, no Barlow, camera lens 3.60 mm"};

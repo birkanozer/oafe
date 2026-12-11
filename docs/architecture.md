@@ -609,8 +609,17 @@ share (below):
     sd, min, max, zero and clipped counts, hot pixels (median + 20 ADU or more), stars, shift; then the stack's
     alignment, master dark, noise check, mean level and result),
     `<base>.fits` (BITPIX -32, mean ADU / 255, STACKCNT) and `<base>.jpg` (the full binned 1280x948 in
-    colour: the stack read back from its FITS strip by strip, bilinear demosaic (`stackDebayerRow`), the stretch of a
-    4x4-binned preview, white balance and stretch through one 64 K table per colour, baseline JPEG quality 90, 4:4:4, eight rows at a time (`core/Jpeg`, the
+    colour, `core/Stack` `StackLook` as `firmware/link/tools/stack_jpeg_proto.py`: three reads of the stack FITS after
+    the strip loop (one open each, rows in order, 32 a card job, a 48-row ring, ~570 KB with the work block,
+    `kMemStackJpeg`): (1) per Bayer phase the hot-pixel
+    noise and a background model (medians of 48 px cells over the sensor's valid area, interpolated; skipped for a
+    dark), (2) with hot pixels (or pairs) brighter than all but one of their 8 same-colour neighbours by 4 sigma (not a
+    star's core: the photosites beside it lit with it) and holes below all but one by as much replaced by their median,
+    the model subtracted, the bilinear demosaic's per-channel medians (subtracted: a neutral background; then the white
+    balance gains) and the luminance's noise and 99.99 % point, all measured on the full image's valid area, (3) the
+    rows: full-size luminance plus the colour per Bayer cell (R, mean G, B less the cell's luminance) in a 5 x 5-cell
+    box mean (the prototype's 9 x 9 pixel box, on a grid that stays in the cache), stretched black -2.8 sigma
+    (background at 12 %), white at the 99.99 % point; baseline JPEG quality 90, 4:2:0, sixteen rows at a time (`core/Jpeg`, the
     project's own encoder from ITU-T T.81); the phone shows it scaled by CSS). The card's files go out through `net/Files` (below): the Camera page's Last
     stack card links the stack JPEG and FITS and session.txt; Images lists the frames. All card I/O runs as
     jobs in the SD task (`sd::job`).
@@ -628,7 +637,7 @@ share (below):
     float FITS (ADU above the bias), the preview, the colour JPEG, both written as `.part` and renamed once both are
     whole (a failed or stopped stack leaves the run's earlier ones; `core/SdCheck` removes a part a power cut left). Without a matching master (or a session that did
     not prepare it): no bias, dark or list repair, combine and stack rule only. session.txt: the calibration (k
-    range, list repairs per frame), the combiner and `rejected_pct=`, `repair_hot=`/`repair_cold=`, `bias=`,
+    range, list repairs per frame), the combiner and `rejected_pct=` (over the sensor's valid area), `repair_hot=`/`repair_cold=`, `bias=`,
     `temporal_sigma=`, step times (`stack: reads ... jpeg ... s`); the FITS two `HISTORY` cards for them besides the
     white balance one. Noise check in session.txt: one-frame temporal noise (frame 1 - 2) against the mean of half
     the frames (odd minus even), expected sqrt(N/2) better. `POST /api/cam/stack {"dir":"<run folder>"}` stacks a
@@ -647,13 +656,14 @@ share (below):
     match: not calibrated. session.txt says which. A dark run's frames go through the same combiner raw (no
     alignment, calibration or stack rule; floor = the dark run's temporal sigma), so hits never enter a master; its
     `HISTORY` gives the share rejected. The mean may go below 0 after a dark (kept in the float FITS, 0 in the JPEG).
-  - White balance (`core/Stack` `stackWhiteBalance`), the colour JPEG only: per channel a black (the median of the
-    4x4-binned preview: the ~67 ADU black level or what a dark left, plus the sky background, which turns neutral) and
-    a grey-world gain over the blocks clearly above the background (R + 2G + B above the medians over 5 sigma: a block
-    holds 4 R, 8 G and 4 B pixels, so this pick favours no colour's noise), no channel at 250 ADU or more, G = 1,
+  - White balance (`core/Stack` `stackWhiteBalance`), the colour JPEG only: the gains, measured above each channel's
+    median of the 4x4-binned preview (the JPEG's own blacks are StackLook's full-image medians), a grey-world gain over
+    the blocks clearly above the background (R + 2G + B above the medians over 5 sigma: a block
+    holds 4 R, 8 G and 4 B pixels, so this pick favours no colour's noise), no channel at 250 ADU raw or more (250
+    minus the bias on a dark-subtracted stack), G = 1,
     clamped to 0.25..4; fewer than 20 such blocks (a dark, cap on, an empty field): no change. The optics settings'
     `wbR`/`wbB` (both > 0) replace the measured gains. The FITS data is never changed: session.txt and a second `HISTORY` card (the header
-    written again in place, same size) give the gains and blacks. The MJPEG live view is the sensor's own ISP output
+    written again in place, same size) give the gains. The MJPEG live view is the sensor's own ISP output
     and is not white-balanced by the Link (no sensor registers written for it).
 - **Card files (`/api/cam/file`, `/api/files`, `/api/images`; `net/Files`, rules in `core/Files`).**
   The phone's Images page, the Camera page's Last stack links and Settings > SD card's folder list reach the card's

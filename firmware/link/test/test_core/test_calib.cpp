@@ -1439,6 +1439,36 @@ TEST(CalibTest, ApplyAndShiftRow)
     EXPECT_NEAR(100.0 * rej / values, 3.846, 1e-3);
 }
 
+// rejected_pct over the sensor's valid area only: values and rejections at invalid reference pixels (the border,
+// which takes any frame pixel) are left out of both sides when asked (calibShiftRow validOnly, calibCombine and
+// calibClipEnd y0).
+TEST(CalibTest, RejectedShareValidOnly)
+{
+    const int W = kCalibW, N = 5;
+    std::vector<float> row(W, 10.0f);
+    std::vector<int16_t> v(static_cast<size_t>(N) * W);
+    int all = 0, valid = 0;
+    for (int i = 0; i < N; ++i)
+    {
+        all += calibShiftRow(row.data(), W, 100, 0, 0, v.data() + static_cast<size_t>(i) * W);
+        valid += calibShiftRow(row.data(), W, 100, 0, 0, v.data() + static_cast<size_t>(i) * W, true);
+    }
+    EXPECT_EQ(all, N * W);
+    EXPECT_EQ(valid, N * (kCalibValidX1 - kCalibValidX0));
+    v[3 * static_cast<size_t>(W) + 10]  = 90 * 16;  // border column: rejected, not counted with y0
+    v[3 * static_cast<size_t>(W) + 500] = 90 * 16;  // valid column
+    std::vector<float> out(W);
+    EXPECT_EQ(calibCombine(v.data(), N, W, 0.5f, out.data()), 2u);
+    EXPECT_EQ(calibCombine(v.data(), N, W, 0.5f, out.data(), 100), 1u);
+    EXPECT_EQ(calibCombine(v.data(), N, W, 0.5f, out.data(), 0), 0u);  // row 0 is above the valid rows
+    // The two-pass end: one rejected value in each column, the border one left out.
+    std::vector<float> mean(W, 10), sum(W, 40);
+    std::vector<uint16_t> cnt(W, 5), kept(W, 4);
+    EXPECT_EQ(calibClipEnd(W, mean.data(), cnt.data(), sum.data(), kept.data(), out.data()), static_cast<uint32_t>(W));
+    EXPECT_EQ(calibClipEnd(W, mean.data(), cnt.data(), sum.data(), kept.data(), out.data(), 100),
+              static_cast<uint32_t>(kCalibValidX1 - kCalibValidX0));
+}
+
 // The strip rows: R = clamp(2 MiB / (N x 2560), 8, 40), even; over 50 frames (two passes) the most.
 TEST(CalibTest, StackStripRows)
 {

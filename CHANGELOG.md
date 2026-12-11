@@ -25,6 +25,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   out (frames low in the sky biased it by up to ~2'), and the ALT/AZ errors are against the refracted pole (about 1'
   above the true pole at 45 deg latitude), where the sky near the pole appears to turn. A run near the pole now ends
   about that 1' higher than before.
+- **The stacked JPEG looks like the stack, not like its preview.** The stretch is now measured on the full-size image:
+  black at -2.8 sigma of the sky's noise, the background at 12 % grey, white at the 99.99 % point. Before, it came from a
+  4x4-binned preview, which made the noise about 7x stronger and clipped star cores flat. Hot pixels the calibration
+  missed are replaced by their same-colour neighbours' median instead of turning into red, green or blue dots: a
+  pixel (or a pair) brighter than all but one of its 8 neighbours by 4 sigma, unless the photosites beside it are lit too
+  (a star's core), and a dark's holes the same way below. Without the holes fixed, the colour smoothing drew each one
+  as a hollow coloured square (bench B6). A per-colour background model (48 px cells) takes out vignetting and
+  glow. The colour is smoothed over about 10 x 10 pixels (per Bayer cell) on top of full-size brightness, and the JPEG
+  stores it at half size (4:2:0), which also halves the encoding time. This is the result of
+  `tools/stack_jpeg_proto.py`, with a hot-pixel rule that also catches holes and pairs and leaves star cores (the stack
+  FITS is unchanged). Dark runs keep their hot pixels and gradient in the JPEG. The JPEG step reads the stack FITS three
+  times, each read opening the file once and reading it in order. The white balance's clip level
+  follows the bias on a dark-subtracted stack.
+- `rejected_pct=` in session.txt and the FITS HISTORY counts only the sensor's valid area. It no longer includes the
+  border (~9 % of the frame), so it reads lower than before for the same frames.
 
 ### Fixed
 - Link: the night rule's site read (`:Gg#`) no longer waits for the Link to be idle, only for a quiet arbiter and a

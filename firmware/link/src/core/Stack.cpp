@@ -1,3 +1,8 @@
+// The device builds with -Os, which leaves the colour JPEG's per-pixel helpers (reflect, the sorting network, the
+// background lerp) as calls in loops over every pixel; at O2 they inline (as core/Calib). Host builds keep their flags.
+#if defined(__XTENSA__)
+#pragma GCC optimize("O2")
+#endif
 #include "core/Stack.hpp"
 
 #include <algorithm>
@@ -244,40 +249,6 @@ void stackPreviewRow(const float *m, size_t stride, int w, uint16_t *rgb, int ce
     }
 }
 
-void stackDebayerRow(const uint16_t *up, const uint16_t *row, const uint16_t *down, int w, int y, uint16_t *rgb)
-{
-    const bool redRow = (y & 1) == 0;  // GRBG (binned set B, hw/Session kBayer): even rows G R G R, odd rows B G B G
-    for (int x = 0; x < w; ++x)
-    {
-        const int l = x > 0 ? x - 1 : x + 1, r = x < w - 1 ? x + 1 : x - 1;
-        const uint32_t c = row[x];
-        const uint32_t h2 = (static_cast<uint32_t>(row[l]) + row[r] + 1) / 2;          // left, right
-        const uint32_t v2 = (static_cast<uint32_t>(up[x]) + down[x] + 1) / 2;          // up, down
-        const uint32_t x4 = (static_cast<uint32_t>(row[l]) + row[r] + up[x] + down[x] + 2) / 4;
-        const uint32_t d4 = (static_cast<uint32_t>(up[l]) + up[r] + down[l] + down[r] + 2) / 4;  // diagonals
-        uint32_t R, G, B;
-        if (!redRow && (x & 1) == 0)  // B
-            B = c, G = x4, R = d4;
-        else if (!redRow)  // G on a blue row: blue left and right, red above and below
-            G = c, B = h2, R = v2;
-        else if ((x & 1) == 0)  // G on a red row
-            G = c, R = h2, B = v2;
-        else  // R
-            R = c, G = x4, B = d4;
-        rgb[3 * x]     = static_cast<uint16_t>(R);
-        rgb[3 * x + 1] = static_cast<uint16_t>(G);
-        rgb[3 * x + 2] = static_cast<uint16_t>(B);
-    }
-}
-
-Stretch stackStretchFor(const uint16_t *rgb, size_t pixels)
-{
-    std::vector<uint32_t> hist(4096, 0);
-    for (size_t i = 0; i < pixels; ++i)
-        ++hist[((rgb[3 * i] + rgb[3 * i + 1] + rgb[3 * i + 2]) / 3) >> 4];
-    return stackStretchHist(hist.data(), pixels);
-}
-
 Stretch stackStretchHist(const uint32_t *hist, size_t pixels)
 {
     const auto at = [&](double frac) {
@@ -302,26 +273,6 @@ Stretch stackStretchHist(const uint32_t *hist, size_t pixels)
         s.m = xm * (t - 1) / (2 * t * xm - t - xm);
     return s;
 }
-
-void stackStretchLut(const Stretch &s, uint8_t *lut)
-{
-    for (uint32_t v = 0; v < 65536; ++v)
-    {
-        const uint16_t one[3] = {static_cast<uint16_t>(v), 0, 0};
-        uint8_t out[3];
-        stackApplyStretch(one, 1, s, out);
-        lut[v] = out[0];
-    }
-}
-
-namespace
-{
-float wbValue(float v, const WhiteBal &wb, int c)
-{
-    const float x = (v - wb.black[c]) * wb.gain[c] + wb.black[1];
-    return x < 0 ? 0 : x > 65535 ? 65535 : x;
-}
-}  // namespace
 
 WhiteBal stackWhiteBalance(const uint16_t *rgb, size_t pixels, uint16_t clip, float manualR, float manualB)
 {
@@ -388,24 +339,6 @@ WhiteBal stackWhiteBalance(const uint16_t *rgb, size_t pixels, uint16_t clip, fl
     return wb;
 }
 
-void stackApplyWhiteBal(uint16_t *rgb, size_t pixels, const WhiteBal &wb)
-{
-    for (size_t i = 0; i < pixels * 3; ++i)
-        rgb[i] = static_cast<uint16_t>(std::lround(wbValue(rgb[i], wb, static_cast<int>(i % 3))));
-}
-
-void stackWhiteBalLut(const Stretch &s, const WhiteBal &wb, uint8_t *lut3)
-{
-    for (int c = 0; c < 3; ++c)
-        for (uint32_t v = 0; v < 65536; ++v)
-        {
-            const uint16_t one[3] = {static_cast<uint16_t>(std::lround(wbValue(static_cast<float>(v), wb, c))), 0, 0};
-            uint8_t out[3];
-            stackApplyStretch(one, 1, s, out);
-            lut3[c * 65536 + v] = out[0];
-        }
-}
-
 void stackApplyStretch(const uint16_t *rgb, size_t pixels, const Stretch &s, uint8_t *rgb8)
 {
     const float span = s.hi - s.lo;
@@ -417,5 +350,428 @@ void stackApplyStretch(const uint16_t *rgb, size_t pixels, const Stretch &s, uin
         const float y = x == 0 ? 0 : (s.m - 1) * x / ((2 * s.m - 1) * x - s.m);
         rgb8[i]       = static_cast<uint8_t>(std::lround(255 * (y < 0 ? 0 : y > 1 ? 1 : y)));
     }
+}
+}  // namespace bridge
+
+namespace bridge
+{
+void stackDebayerRowF(const float *up, const float *row, const float *down, int w, int y, float *rgb)
+{
+    const bool redRow = (y & 1) == 0;  // GRBG: even rows G R G R, odd rows B G B G
+    for (int x = 0; x < w; ++x)
+    {
+        const int l = x > 0 ? x - 1 : x + 1, r = x < w - 1 ? x + 1 : x - 1;
+        const float c = row[x], h2 = (row[l] + row[r]) / 2, v2 = (up[x] + down[x]) / 2;
+        const float x4 = (row[l] + row[r] + up[x] + down[x]) / 4, d4 = (up[l] + up[r] + down[l] + down[r]) / 4;
+        float *o = rgb + 3 * x;
+        if (!redRow && (x & 1) == 0)  // B
+            o[0] = d4, o[1] = x4, o[2] = c;
+        else if (!redRow)  // G on a blue row
+            o[0] = v2, o[1] = c, o[2] = h2;
+        else if ((x & 1) == 0)  // G on a red row
+            o[0] = h2, o[1] = c, o[2] = v2;
+        else  // R
+            o[0] = c, o[1] = x4, o[2] = d4;
+    }
+}
+
+namespace
+{
+constexpr float kMedLo = -256, kMedStep = 1.0f / 16, kLumLo = -512, kLumStep = 1.0f / 8;
+
+int reflect(int i, int n) { return i < 0 ? -i : i >= n ? 2 * (n - 1) - i : i; }
+constexpr float kThird = 1.0f / 3, kNinth = 1.0f / 9;
+
+void histAdd(uint32_t *hist, int bins, float lo, float step, float v)
+{
+    const float b = (v - lo) * (1 / step);  // steps are powers of 2: the same as the division
+    ++hist[!(b >= 0) ? 0 : b >= bins ? bins - 1 : static_cast<int>(b)];  // NaN -> the first bin, never cast
+}
+
+// The value at sorted index `rank` (fractional: np.percentile's linear rule between the two values around it), the
+// values of a bin spread evenly in it.
+float histAt(const uint32_t *hist, int bins, float lo, float step, double rank)
+{
+    const auto at = [&](uint64_t k) {
+        uint64_t before = 0;
+        for (int b = 0; b < bins; ++b)
+        {
+            if (before + hist[b] > k)
+                return lo + static_cast<float>((b + (k - before + 0.5) / hist[b]) * step);
+            before += hist[b];
+        }
+        return lo + bins * step;
+    };
+    const uint64_t k = static_cast<uint64_t>(rank);
+    const float a    = at(k);
+    return rank > k ? a + static_cast<float>(rank - k) * (at(k + 1) - a) : a;
+}
+
+// np.median (the mean of the middle two for an even count); reorders v.
+template <class T> float medianOf(T *v, size_t n)
+{
+    if (n == 0)
+        return 0;
+    std::nth_element(v, v + n / 2, v + n);
+    const float hi = static_cast<float>(v[n / 2]);
+    return n % 2 ? hi : (hi + static_cast<float>(*std::max_element(v, v + n / 2))) / 2;
+}
+
+float lookByte(float v, const Stretch &s)
+{
+    float x = (v - s.lo) / (s.hi - s.lo);
+    x       = !(x > 0) ? 0 : x > 1 ? 1 : x;  // NaN -> black
+    const float y = x <= 0 ? 0 : (s.m - 1) * x / ((2 * s.m - 1) * x - s.m);
+    const float b = y * 255 + 0.5f;
+    return !(b > 0) ? 0 : b > 255 ? 255 : b;
+}
+
+// The 8 same-colour neighbours of column x in rows y - 2, y, y + 2 (u, r, d), mirrored at the frame's edges.
+void neighbours8(const float *u, const float *r, const float *d, int w, int x, float *nb)
+{
+    const int a = x >= 2 ? x - 2 : x + 2, b = x + 2 < w ? x + 2 : x - 2;
+    nb[0] = u[a], nb[1] = u[x], nb[2] = u[b], nb[3] = r[a], nb[4] = r[b], nb[5] = d[a], nb[6] = d[x], nb[7] = d[b];
+    for (int i = 0; i < 8; ++i)
+        nb[i] = nb[i] == nb[i] ? nb[i] : 0;  // NaN as 0, as the rows themselves (pass 1 reads cleaned copies)
+}
+int sameColour(int y, int h, int d) { return y + d >= 0 && y + d < h ? y + d : y - d; }  // the plane's reflect
+
+// Sorts 8 values in place (Batcher's network: no call per pixel); the median is the mean of v[3] and v[4].
+void sort8(float *v)
+{
+    const auto cs = [v](int i, int j) {
+        const float a = v[i], b = v[j];
+        v[i]          = b < a ? b : a;
+        v[j]          = b < a ? a : b;
+    };
+    cs(0, 1), cs(2, 3), cs(4, 5), cs(6, 7);
+    cs(0, 2), cs(1, 3), cs(4, 6), cs(5, 7);
+    cs(1, 2), cs(5, 6);
+    cs(0, 4), cs(1, 5), cs(2, 6), cs(3, 7);
+    cs(2, 4), cs(3, 5);
+    cs(1, 2), cs(3, 4), cs(5, 6);
+}
+
+// The background model subtracted from row y: per phase the cells interpolated bilinearly (PIL's resize of the cell
+// grid to the window's plane), clamped at the edges; the rows' lerp once per row, the columns' per pixel.
+void lookBgRow(const StackLook &l, int y, float *dst)
+{
+    const auto axis = [](int v, int v0, float scale, int cells, int &i0, int &i1) {
+        const int p   = (v - v0 - (v & 1)) / 2;  // plane pixel (v0 even)
+        float s       = (p + 0.5f) * scale - 0.5f;
+        s             = s < 0 ? 0 : s > cells - 1 ? static_cast<float>(cells - 1) : s;
+        i0            = static_cast<int>(s);
+        i1            = i0 + 1 < cells ? i0 + 1 : i0;
+        return s - i0;
+    };
+    float rowCells[2][kLookCellsMax];  // this row's phases, x even and odd
+    int j0, j1;
+    const float sx = static_cast<float>(l.gw) / ((l.x1 - l.x0) / 2), sy = static_cast<float>(l.gh) / ((l.y1 - l.y0) / 2);
+    const float fy = axis(y, l.y0, sy, l.gh, j0, j1);
+    for (int ox = 0; ox < 2; ++ox)
+    {
+        const float *g = l.grid + static_cast<size_t>((y & 1) * 2 + ox) * l.gw * l.gh;
+        for (int c = 0; c < l.gw; ++c)
+            rowCells[ox][c] = g[j0 * l.gw + c] * (1 - fy) + g[j1 * l.gw + c] * fy;
+    }
+    for (int x = 0; x < l.w; ++x)
+    {
+        int i0, i1;
+        const float fx = axis(x, l.x0, sx, l.gw, i0, i1);
+        const float *c = rowCells[x & 1];
+        dst[x] -= c[i0] * (1 - fx) + c[i1] * fx;
+    }
+}
+
+// Demosaic input row y (cached, kLookRingA rows).
+const float *lookA(StackLook &l, int y)
+{
+    const int slot = y % kLookRingA;
+    float *dst     = reinterpret_cast<float *>(l.mem) + static_cast<size_t>(slot) * l.w;
+    if (l.tagA[slot] == y)
+        return dst;
+    const float *u = l.hot ? l.row(l.ctx, sameColour(y, l.h, -2)) : nullptr;
+    const float *r = l.row(l.ctx, y);
+    const float *d = l.hot ? l.row(l.ctx, sameColour(y, l.h, 2)) : nullptr;
+    if (!r || (l.hot && (!u || !d)))
+        return nullptr;
+    for (int x = 0; x < l.w; ++x)
+        dst[x] = r[x] == r[x] ? r[x] : 0;  // NaN -> 0
+    if (l.hot)
+        for (int x = 0; x < l.w; ++x)
+        {
+            float nb[8];
+            neighbours8(u, r, d, l.w, x, nb);
+            const float s = l.hotSigma[(y & 1) * 2 + (x & 1)], thr = kLookHotK * (s > kLookHotFloor ? s : kLookHotFloor);
+            const float v = dst[x];
+            // Above all but one neighbour by thr = at most one neighbour at or above v - thr (no sort per pixel).
+            int high = 0, low = 0;
+            for (int i = 0; i < 8; ++i)
+            {
+                high += nb[i] >= v - thr;
+                low += nb[i] <= v + thr;
+            }
+            if (high > 1 && low > 1)
+                continue;
+            sort8(nb);
+            const float med = 0.5f * (nb[3] + nb[4]);
+            bool bad        = low <= 1;  // cold: below all but one neighbour (a dark's hole, a pair of them)
+            if (high <= 1)  // hot, a pair too: unless the photosites left and right are lit with it (a star)
+            {
+                const float a = r[x > 0 ? x - 1 : x + 1], b = r[x + 1 < l.w ? x + 1 : x - 1];  // unfixed
+                const float lit = std::fmin(a == a ? a : 0, b == b ? b : 0) - med;
+                bad             = !(lit > kLookStar * (v - med));
+            }
+            if (bad)
+            {
+                dst[x] = med;
+                ++l.hotFixed;
+            }
+        }
+    if (l.bg)
+        lookBgRow(l, y, dst);
+    l.tagA[slot] = y;
+    return dst;
+}
+
+// Row y demosaiced into rgb (3 w floats), the channels' medians subtracted and the gains applied when `balanced`.
+bool lookRgb(StackLook &l, int y, float *rgb, bool balanced)
+{
+    const float *u = lookA(l, reflect(y - 1, l.h));
+    const float *c = u ? lookA(l, y) : nullptr;
+    const float *d = c ? lookA(l, reflect(y + 1, l.h)) : nullptr;
+    if (!d)
+        return false;
+    stackDebayerRowF(u, c, d, l.w, y, rgb);
+    if (balanced)
+        for (int i = 0; i < 3 * l.w; ++i)
+            rgb[i] = (rgb[i] - l.median[i % 3]) * l.gain[i % 3];
+    return true;
+}
+
+// Colour cell row cy (cached, kLookRingC rows): per cell (rows 2cy, 2cy + 1; columns 2cx, 2cx + 1) R and B less the
+// cell's luminance, balanced as the pixels (medians off, gains on), summed over the 5 cells around it in the row
+// (reflected). G less the luminance is minus the other two.
+const float *lookC(StackLook &l, int cy)
+{
+    const int slot = cy % kLookRingC, cw = l.w / 2;
+    float *dst     = reinterpret_cast<float *>(l.mem) + static_cast<size_t>(kLookRingA + 3 + slot) * l.w;
+    if (l.tagC[slot] == cy)
+        return dst;
+    const float *e = lookA(l, 2 * cy);  // G R G R
+    const float *o = e ? lookA(l, 2 * cy + 1) : nullptr;  // B G B G
+    if (!o)
+        return nullptr;
+    float *cell = reinterpret_cast<float *>(l.mem) + static_cast<size_t>(kLookRingA) * l.w;  // the rgb row, free here
+    for (int cx = 0; cx < cw; ++cx)
+    {
+        const float r = (e[2 * cx + 1] - l.median[0]) * l.gain[0];
+        const float g = ((e[2 * cx] + o[2 * cx + 1]) * 0.5f - l.median[1]) * l.gain[1];
+        const float b = (o[2 * cx] - l.median[2]) * l.gain[2];
+        const float lum = (r + g + b) * kThird;
+        cell[2 * cx]     = r - lum;
+        cell[2 * cx + 1] = b - lum;
+    }
+    for (int cx = 0; cx < cw; ++cx)
+    {
+        float sr = 0, sb = 0;
+        for (int k = -2; k <= 2; ++k)
+        {
+            const int c = reflect(cx + k, cw);
+            sr += cell[2 * c];
+            sb += cell[2 * c + 1];
+        }
+        dst[2 * cx]     = sr;
+        dst[2 * cx + 1] = sb;
+    }
+    l.tagC[slot] = cy;
+    return dst;
+}
+
+void lookPass(StackLook &l, StackRowFn row, void *ctx)
+{
+    l.row      = row;
+    l.ctx      = ctx;
+    l.hotFixed = 0;
+    std::fill(l.tagA, l.tagA + kLookRingA, -1);
+    std::fill(l.tagC, l.tagC + kLookRingC, -1);
+}
+
+// Pass 1's hot-pixel noise of row y (rows y - 2 .. y + 2 in the ring): |pixel - median of its 8| per phase.
+void lookHotRow(StackLook &l, int y)
+{
+    if (y < l.y0 || y >= l.y1)
+        return;
+    const float *ring = reinterpret_cast<float *>(l.mem) + 2 * static_cast<size_t>(l.gw) * kLookGrid * kLookGrid;
+    const auto at     = [&](int r) { return ring + static_cast<size_t>(r % 5) * l.w; };
+    const float *u = at(sameColour(y, l.h, -2)), *r = at(y), *d = at(sameColour(y, l.h, 2));
+    uint32_t *hist = l.mem + 2 * static_cast<size_t>(l.gw) * kLookGrid * kLookGrid + 5u * l.w;
+    for (int x = l.x0; x < l.x1; ++x)
+    {
+        float nb[8];
+        neighbours8(u, r, d, l.w, x, nb);
+        sort8(nb);
+        histAdd(hist + ((y & 1) * 2 + (x & 1)) * kLookHotBins, kLookHotBins, 0, 1.0f / 64,
+                std::fabs(r[x] - 0.5f * (nb[3] + nb[4])));
+    }
+}
+}  // namespace
+
+bool stackLookBegin(StackLook &l, int w, int h, int x0, int y0, int x1, int y1, uint32_t *mem)
+{
+    const bool even = ((w | h | x0 | y0 | x1 | y1) & 1) == 0;
+    if (!even || w < 8 || h < 8 || x0 < 0 || y0 < 0 || x1 > w || y1 > h || x1 - x0 < 2 || y1 - y0 < 2 || !mem ||
+        stackLookCellsX(x0, x1) > kLookCellsMax || stackLookCellsX(y0, y1) > kLookCellsMax)
+        return false;
+    l      = StackLook{};
+    l.w    = w, l.h = h, l.x0 = x0, l.y0 = y0, l.x1 = x1, l.y1 = y1;
+    l.gw   = stackLookCellsX(x0, x1);
+    l.gh   = stackLookCellsX(y0, y1);
+    l.grid = reinterpret_cast<float *>(mem);
+    l.mem  = mem + static_cast<size_t>(4) * l.gw * l.gh;
+    return true;
+}
+
+void stackLookAdd(StackLook &l, const float *rows, int n)
+{
+    constexpr int g = kLookGrid;
+    auto *band      = reinterpret_cast<int16_t *>(l.mem);  // [phase][cell x][plane row in cell][plane column in cell]
+    float *ring    = reinterpret_cast<float *>(l.mem) + 2 * static_cast<size_t>(l.gw) * g * g;
+    uint32_t *hist = l.mem + 2 * static_cast<size_t>(l.gw) * g * g + 5u * l.w;
+    for (int i = 0; i < n && l.fed < l.h; ++i, ++l.fed)
+    {
+        const int y = l.fed, py = (y - l.y0) / 2;
+        if (y == 0)
+            std::fill(hist, hist + 4 * kLookHotBins, 0u);
+        float *copy = ring + static_cast<size_t>(y % 5) * l.w;
+        for (int x = 0; x < l.w; ++x)
+        {
+            const float v = rows[static_cast<size_t>(i) * l.w + x];
+            copy[x]       = v == v ? v : 0;  // NaN -> 0
+        }
+        if (y >= 2)
+            lookHotRow(l, y - 2);
+        if (y < l.y0 || y >= l.y1 || py / g >= l.gh || l.gw == 0)
+            continue;
+        for (int x = l.x0; x < l.x0 + 2 * g * l.gw; ++x)
+        {
+            const int px = (x - l.x0) / 2, ph = (y & 1) * 2 + (x & 1);
+            const float v = std::round(copy[x] * 64);  // ADU x 64 (+-511 ADU)
+            band[((static_cast<size_t>(ph) * l.gw + px / g) * g + py % g) * g + px % g] =
+                static_cast<int16_t>(v < -32768 ? -32768 : v > 32767 ? 32767 : v);
+        }
+        if (py % g == g - 1 && (y & 1))  // the band's last row: its cells' medians
+            for (int ph = 0; ph < 4; ++ph)
+                for (int cx = 0; cx < l.gw; ++cx)
+                    l.grid[(static_cast<size_t>(ph) * l.gh + py / g) * l.gw + cx] =
+                        medianOf(band + (static_cast<size_t>(ph) * l.gw + cx) * g * g, static_cast<size_t>(g) * g) / 64;
+    }
+}
+
+void stackLookEnd(StackLook &l)
+{
+    if (l.fed != l.h)
+        return;
+    for (int y = l.h - 2 < 0 ? 0 : l.h - 2; y < l.h; ++y)
+        lookHotRow(l, y);
+    const uint32_t *hist = l.mem + 2 * static_cast<size_t>(l.gw) * kLookGrid * kLookGrid + 5u * l.w;
+    for (int ph = 0; ph < 4; ++ph)
+    {
+        const uint32_t *hp = hist + ph * kLookHotBins;
+        uint64_t n         = 0;
+        for (int b = 0; b < kLookHotBins; ++b)
+            n += hp[b];
+        l.hotSigma[ph] = n ? 1.4826f * histAt(hp, kLookHotBins, 0, 1.0f / 64, (n - 1) / 2.0) : 0;
+    }
+    l.hot = true;
+    l.bg  = l.gw > 0 && l.gh > 0;
+}
+
+bool stackLookStats(StackLook &l, StackRowFn row, void *ctx)
+{
+    lookPass(l, row, ctx);
+    float *rgb      = reinterpret_cast<float *>(l.mem) + static_cast<size_t>(kLookRingA) * l.w;
+    uint32_t *medH  = l.mem + static_cast<size_t>(kLookRingA + 3) * l.w;
+    uint32_t *lumH  = medH + 3 * kLookMedBins;
+    float *samples  = reinterpret_cast<float *>(lumH + kLookLumBins);
+    std::fill(medH, medH + 3 * kLookMedBins + kLookLumBins, 0u);
+    size_t ns = 0, nm = 0, nl = 0, idx = 0;
+    const float *g = l.gain;
+    for (int y = l.y0; y < l.y1; ++y)
+    {
+        if (!lookRgb(l, y, rgb, false))
+            return false;
+        for (int x = l.x0; x < l.x1; ++x, ++idx)
+        {
+            const float *p = rgb + 3 * x;
+            if (idx % kLookMedEvery == 0)
+            {
+                for (int c = 0; c < 3; ++c)
+                    histAdd(medH + c * kLookMedBins, kLookMedBins, kMedLo, kMedStep, p[c]);
+                ++nm;
+            }
+            const float lum = (g[0] * p[0] + g[1] * p[1] + g[2] * p[2]) * kThird;
+            histAdd(lumH, kLookLumBins, kLumLo, kLumStep, lum);
+            ++nl;
+            if ((y - l.y0) % kLookSample == 0 && (x - l.x0) % kLookSample == 0)
+                samples[ns++] = lum;
+        }
+    }
+    for (int c = 0; c < 3; ++c)
+        l.median[c] = histAt(medH + c * kLookMedBins, kLookMedBins, kMedLo, kMedStep, (nm - 1) / 2.0);
+    const float shift = (g[0] * l.median[0] + g[1] * l.median[1] + g[2] * l.median[2]) / 3;
+    const float mid   = medianOf(samples, ns);
+    for (size_t i = 0; i < ns; ++i)
+        samples[i] = std::fabs(samples[i] - mid);
+    l.sigma = 1.4826f * medianOf(samples, ns);
+    l.white = histAt(lumH, kLookLumBins, kLumLo, kLumStep, (nl - 1) * static_cast<double>(kLookWhite)) - shift;
+    l.st.lo = -kLookBlackSigma * l.sigma;
+    l.st.hi = std::fmax(std::fmax(l.white, 3 * l.sigma), l.st.lo + 1.0f / 16);
+    const float xm = -l.st.lo / (l.st.hi - l.st.lo), t = kLookBackground;
+    l.st.m         = xm > 0 && xm < t ? xm * (t - 1) / (2 * t * xm - t - xm) : 0.5f;
+    return true;
+}
+
+bool stackLookRows(StackLook &l, StackRowFn row, void *ctx, StackBandFn out, void *octx)
+{
+    lookPass(l, row, ctx);
+    const int w = l.w, cw = w / 2, ch = l.h / 2;
+    float *rgb    = reinterpret_cast<float *>(l.mem) + static_cast<size_t>(kLookRingA) * w;
+    float *box    = rgb + static_cast<size_t>(3 + kLookRingC) * w;  // the 5 x 5-cell means of this cell row
+    uint8_t *band = reinterpret_cast<uint8_t *>(box + w);
+    uint8_t *lut  = band + static_cast<size_t>(3) * kLookBand * w;
+    // The stretch as a table over [black, white] (a value's nearest entry: within 0.05 of a level of the exact curve).
+    const float span = l.st.hi - l.st.lo, toLut = (kLookLut - 1) / span;
+    for (int i = 0; i < kLookLut; ++i)
+        lut[i] = static_cast<uint8_t>(lookByte(l.st.lo + i / toLut, l.st));
+    for (int y = 0; y < l.h; ++y)
+    {
+        if (y % 2 == 0)  // a new cell row: its colour, the box over the cell rows around it
+        {
+            const float *c[5];
+            for (int k = 0; k < 5; ++k)
+                if (!(c[k] = lookC(l, reflect(y / 2 + k - 2, ch))))
+                    return false;
+            for (int i = 0; i < 2 * cw; ++i)
+                box[i] = (c[0][i] + c[1][i] + c[2][i] + c[3][i] + c[4][i]) * (1.0f / 25);
+        }
+        if (!lookRgb(l, y, rgb, true))  // after the cells: the ring keeps rows y - 1 .. y + 5
+            return false;
+        uint8_t *dst = band + static_cast<size_t>(y % kLookBand) * 3 * w;
+        for (int x = 0; x < w; ++x)
+        {
+            const float *p = rgb + 3 * x, *k = box + 2 * (x >> 1);
+            const float lum = (p[0] + p[1] + p[2]) * kThird - l.st.lo;
+            const float v[3] = {lum + k[0], lum - k[0] - k[1], lum + k[1]};
+            for (int c = 0; c < 3; ++c)
+            {
+                const float i  = v[c] * toLut + 0.5f;
+                dst[3 * x + c] = lut[!(i > 0) ? 0 : i >= kLookLut - 1 ? kLookLut - 1 : static_cast<int>(i)];
+            }
+        }
+        if ((y % kLookBand == kLookBand - 1 || y == l.h - 1) && !out(octx, band, y % kLookBand + 1))
+            return false;
+    }
+    return true;
 }
 }  // namespace bridge

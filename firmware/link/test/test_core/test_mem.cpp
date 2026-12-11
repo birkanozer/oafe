@@ -7,6 +7,7 @@
 #include <string>
 
 #include "core/MemBudget.hpp"
+#include "core/Stack.hpp"
 
 using namespace bridge;
 
@@ -138,18 +139,15 @@ const char *stackRun(uint8_t *io, FrameInfo16 *info, int frames)
                       bufs.get<uint8_t>(((r + 4) * w + 7) / 8, MemKind::Psram),
                       bufs.get<uint8_t>(kMemStackHotCap, MemKind::Psram),
                       bufs.get<uint32_t>(static_cast<size_t>(frames), MemKind::PsramZero),
-                      bufs.get<uint16_t>(3 * 640 * 474, MemKind::Psram),  // the preview, kept for the JPEG
+                      bufs.get<uint16_t>(3 * 640 * 474, MemKind::Psram),  // the preview, until the white balance
                       bufs.get<uint8_t>(kMemStackCrops, MemKind::PsramZero)};
     if (!bufs.ok())
         return "lowmem";
     for (int i = 0; i < 13; ++i)
-        if (i != 11)
-            bufs.drop(p[i]);
-    BufSet jpeg(kFake);  // colourJpeg(): its output is the card buffer's second half
-    jpeg.get<uint16_t>(1280 * 130, MemKind::Psram);
-    jpeg.get<uint16_t>(3 * 1280, MemKind::Psram);
-    jpeg.get<uint8_t>(3 * 1280 * 8, MemKind::Psram);
-    jpeg.get<uint8_t>(3 * 65536, MemKind::Psram);
+        bufs.drop(p[i]);  // the preview after the white balance
+    BufSet jpeg(kFake);  // colourJpeg(): StackLook's block and the row ring; its output is the card buffer's second half
+    jpeg.get<uint32_t>(stackLookWords(1280, 64, 12, 1244, 948), MemKind::Psram);
+    jpeg.get<float>(48 * 1280, MemKind::Psram);
     return jpeg.ok() ? nullptr : "lowmem";
 }
 
@@ -231,6 +229,8 @@ TEST(MemBudget, SizesAreTheBuffers)
     for (int n : {1, 4, 5, 12, 13, 50, 51, 999})
         EXPECT_LT(memStackPsram(n), kMemStackPsram) << n;
     EXPECT_LT(kMemRestackPass1, kMemStackPsram);  // a re-stack's pass 1 is freed before the strips: the stack decides
+    EXPECT_EQ(kMemStackJpeg, 4u * stackLookWords(1280, 64, 12, 1244, 948) + 48u * 1280u * 4u);
+    EXPECT_LT(kMemStackJpeg, kMemStackPreview);  // the JPEG's passes fit where the preview was
 }
 
 TEST(MemBudget, BinnedSessionNeedsLessThanAFullFrame)
@@ -742,8 +742,8 @@ TEST_F(SessionsTest, AnyFailedAllocationCleansUpAndTheNextSessionWorks)
     const int total = h.calls;  // allocations in one whole session
     probe.deinit();
     // RAW 2, session 5, live view 2, stack 13 (the hot list, the strip buffer, the master rows (optional: no dark
-    // subtracted) and 11 more), colour JPEG 4.
-    ASSERT_EQ(total, 27);
+    // subtracted) and 11 more), colour JPEG 2 (StackLook's block, the row ring).
+    ASSERT_EQ(total, 25);
     constexpr int kDarkRows = 11;
     for (int k = 0; k < total; ++k)
     {
