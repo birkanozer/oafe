@@ -473,6 +473,13 @@ file. Slices and their order: `docs/architecture.md` §8.
   compared, and offered to the Pages calculator as the site's measured SQM (instead of a Bortle guess). Corrections:
   airmass (extinction), the Moon and twilight noted, the Bayer channel used (green). Needs one clear night to check
   against an SQM meter or a known site; ties in with the zero-point calibration and the "Sky benchmark" item.
+- **Flat frames (user, 2026-12-12).** Frames of an evenly lit field through the same optics, focus and camera position,
+  to divide out vignetting and dust shadows (darks cannot). Capture on the Link as a run kind of its own (auto exposure
+  to about half the 8-bit range, binned like the lights, ~20-30 frames), a master flat (bias/dark-flat subtracted,
+  median, normalised to 1) kept per optics preset and camera position, and the stack divides each calibrated light by
+  it. Light source: dusk sky, a tablet or LED panel, or a translucent white 3D-printed flat cap with a diffuser (thin,
+  100 % infill, lit from outside or with LEDs inside; a cap with LEDs the Link switches would allow automatic flats).
+  A flat is valid only until focus or the camera position changes: the page warns when the flat is older than those.
 
 ## Debate
 - **Phone STOP bar flickers: router test and wiki note left (bench 2026-12-04, cause found 2026-12-05).** Page side
