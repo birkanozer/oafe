@@ -472,7 +472,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   the phone (Camera page, the session text and FITS `SKYMAG`-style card), logged per session so a night's sky can be
   compared, and offered to the Pages calculator as the site's measured SQM (instead of a Bortle guess). Corrections:
   airmass (extinction), the Moon and twilight noted, the Bayer channel used (green). Needs one clear night to check
-  against an SQM meter or a known site; ties in with the zero-point calibration and the "Sky benchmark" item.
+  the zero point against the catalog stars across the frame (no SQM meter or map is used, user 2026-12-12); ties in with the zero-point calibration and the "Sky benchmark" item.
 - **Flat frames (user, 2026-12-12).** Frames of an evenly lit field through the same optics, focus and camera position,
   to divide out vignetting and dust shadows (darks cannot). Capture on the Link as a run kind of its own (auto exposure
   to about half the 8-bit range, binned like the lights, ~20-30 frames), a master flat (bias/dark-flat subtracted,
