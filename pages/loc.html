@@ -20,35 +20,18 @@
   p { margin:10px 0; } .dim { color:#c83c3c; font-size:.9rem; } .big { font-size:1.3rem; font-weight:700; word-break:break-all; }
 </style>
 </head>
-<body>
+<body data-title="locTitle">
 <main>
-  <h1 id="h"></h1>
+  <h1 data-t="locTitle"></h1>
   <p id="msg"></p>
   <p id="to" class="big" hidden></p>
-  <p><button id="send" type="button" hidden></button> <button id="cancel" type="button" hidden></button></p>
-  <p class="dim" id="note"></p>
+  <p><button id="send" type="button" data-t="locSend" hidden></button> <button id="cancel" type="button" data-t="locCancel" hidden></button></p>
+  <p class="dim" data-t="locNote"></p>
 </main>
-<script>
-"use strict";
-var TR = (navigator.language || "").toLowerCase().indexOf("tr") === 0;
-var T = TR ? {
-  h: "OAFE konum", q: "Konumunuz şu adrese gönderilsin mi?", send: "Gönder", cancel: "Vazgeç",
-  cancelled: "Gönderilmedi. Bu sekmeyi kapatabilirsiniz.", ask: "Konum izni isteniyor…", sent: "Konum OAFE Link sayfasına gönderildi. Bu sekmeyi kapatabilirsiniz.",
-  back: "OAFE Link sayfasına dönülüyor…", bad: "Dönüş adresi geçersiz: bu sayfa yalnızca yerel ağdaki OAFE Link'e döner.",
-  denied: "Konum alınamadı: ",
-  note: "Konumunuz yalnızca OAFE Link sayfasına gider; bu site hiçbir şey kaydetmez veya göndermez."
-} : {
-  h: "OAFE location", q: "Send your location to this address?", send: "Send", cancel: "Cancel",
-  cancelled: "Not sent. You can close this tab.", ask: "Asking for your location…", sent: "Location sent to the OAFE Link page. You can close this tab.",
-  back: "Going back to the OAFE Link page…", bad: "Bad return address: this page only returns to an OAFE Link on the local network.",
-  denied: "No location: ",
-  note: "Your position goes only to the OAFE Link page; this site stores and sends nothing."
-};
+<script type="module">
+// Text: pages/lang/ (text.js; the language from ?lang=, the last one picked on these Pages, else the browser's).
+import { init, t } from "./text.js";
 var $ = function (id) { return document.getElementById(id); };
-$("h").textContent = T.h;
-$("note").textContent = T.note;
-$("send").textContent = T.send;
-$("cancel").textContent = T.cancel;
 
 // The return address: http:// only, no user info, a private IPv4 (after the URL parser's normalising) or a .local name.
 function returnUrl(r) {
@@ -78,11 +61,11 @@ function send(pos) {
   try { op = window.opener && !window.opener.closed ? window.opener : null; } catch (e) { op = null; }
   if (op) {
     op.postMessage(fix, ret.origin);  // delivered only if the opener is still on that origin
-    $("msg").textContent = T.sent;
+    $("msg").textContent = t("locSent");
     setTimeout(function () { window.close(); }, 800);
     return;
   }
-  $("msg").textContent = T.back;
+  $("msg").textContent = t("locBack");
   location.replace(ret.origin + ret.pathname + "#loc=" + [fix.lat, fix.lon, fix.alt == null ? "" : fix.alt,
     fix.acc == null ? "" : fix.acc, fix.time, nonce].join(","));
 }
@@ -90,26 +73,30 @@ function send(pos) {
 // Only after the tap on Send: the address the fix goes to is the one shown.
 function ask() {
   $("send").hidden = $("cancel").hidden = true;
-  $("msg").textContent = T.ask;
+  $("msg").textContent = t("gpsAsk");
   if (!navigator.geolocation) return fail({ message: "Geolocation" });
   navigator.geolocation.getCurrentPosition(send, fail, { enableHighAccuracy: true, timeout: 30000, maximumAge: 60000 });
 }
 function fail(e) {
-  $("msg").textContent = T.denied + (e && e.message ? e.message : "?");
+  $("msg").textContent = t("gpsFail", e && e.message ? e.message : "?");
   $("send").hidden = $("cancel").hidden = false;
 }
 
 $("send").onclick = ask;
 $("cancel").onclick = function () {
   $("send").hidden = $("cancel").hidden = $("to").hidden = true;
-  $("msg").textContent = T.cancelled;
+  $("msg").textContent = t("locCancelled");
 };
-if (!ret || !nonce) $("msg").textContent = T.bad;
-else {
-  $("msg").textContent = T.q;
-  $("to").textContent = ret.host;
-  $("to").hidden = $("send").hidden = $("cancel").hidden = false;
-}
+init().catch(function () {  // text failed: English (t() falls back to en.js)
+  document.querySelectorAll("[data-t]").forEach(function (el) { el.textContent = t(el.dataset.t); });
+}).then(function () {
+  if (!ret || !nonce) $("msg").textContent = t("locBad");
+  else {
+    $("msg").textContent = t("locQ");
+    $("to").textContent = ret.host;
+    $("to").hidden = $("send").hidden = $("cancel").hidden = false;
+  }
+});
 
 // Offline after the first visit (best effort: a phone on the Link's WiFi may still have cellular data).
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});

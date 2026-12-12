@@ -135,10 +135,12 @@ file. Slices and their order: `docs/architecture.md` §8.
   - [Link and Drive updates](docs/bench-test.md#link-and-drive-updates): signed, channels, Update all (S1), TLS memory.
   - [Camera and imaging](docs/bench-test.md#camera-and-imaging): calibration, fit, focus, darks (S6), Images, the v0.21 checks, SD.
   - [Solving, polar and guiding](docs/bench-test.md#solving-polar-and-guiding): solve, polar (S4a), guiding (automatic since v0.21), Centre on target, S2, S8.
-  - Pages calculator (`pages/calc.html`, `pages/explain.html`, m10; checked in desktop Chromium only): iPhone Safari,
-    Android Chrome and Firefox; eyepiece and Barlow lists typed on the phone keypads (space, `;`, `/`); offline from
-    the second visit; the five languages and `?lang=`; the numbers against `firmware/link/tools/reach_estimate.py` for
-    the user's own rig and site; the Settings > Optics link opens it.
+  - Pages calculator (`pages/calc.html`, `pages/explain.html`, m10, m13; checked in desktop Chromium only): iPhone
+    Safari, Android Chrome and Firefox; the eyepiece rows and the Barlow list on the phone keypads (space, `;`, `/`);
+    offline from the second visit; the five languages, `?lang=` and the browser's language (also `loc.html`, the GPS
+    hop: both return paths from the Link page on a real phone); the numbers against
+    `firmware/link/tools/reach_estimate.py` for the user's own rig and site; the session planner's Moon against a real
+    night (an SQM reading with and without the Moon); the Settings > Optics link opens it.
   - [First night](docs/bench-test.md#first-night) and the [v0.19 open points](docs/bench-test.md#open-points-of-the-v019-final-review).
 - **Activity banner leftover (the banner shipped in m05).** Images downloads under 50 MB streamed to a Blob with
   progress and cancel (m05 t05, skipped: it changes every download on iOS/Android and needs a phone and the bench Link).

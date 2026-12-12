@@ -27,3 +27,6 @@ figure { margin:12px 0; } figure svg { max-width:100%; height:auto; } figcaption
 #combos th, #combos td { white-space:nowrap; }
 .grid label { display:flex; flex-direction:column; justify-content:flex-end; }
 [hidden] { display:none !important; }
+.eye { border-bottom:1px solid var(--line); padding-bottom:4px; } .eye p { grid-column:1 / -1; margin:4px 0; }
+tbody tr[data-k] { cursor:pointer; }
+details { margin:12px 0; } summary { cursor:pointer; padding:10px 0; }

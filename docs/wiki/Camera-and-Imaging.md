@@ -106,14 +106,33 @@ exist the pixel scale is unknown: plate solving and polar alignment refuse to st
 in Settings > Optics first"), FITS files get no optics cards, and guiding runs on its own calibration's scale.
 
 What a setup can show before you buy or set it up: the **imaging calculator** on the project's GitHub Pages site
-(<https://birkanozer.github.io/oafe/calc.html>, also linked at the top of Settings > Optics; it needs internet). Enter
-the telescope, eyepieces, Barlows, camera, sky and site, and it shows per eyepiece x Barlow the field, the pixel scale,
-the light kept behind the eyepiece and how many galaxies, nebulae and clusters are within reach tonight and over the
-year, then a searchable object list with frame counts for faint / clear / good results (26 s frames, gain x2) and the
-best month. Its numbers are estimates until a calibrated sky session measures the camera; the explainer page
-(<https://birkanozer.github.io/oafe/explain.html>) says why in plain words: surface brightness, exit pupil, read noise,
-gain, darks and the site. It works in English, Turkish, German, French and Spanish, nothing typed leaves the browser,
-and from its second visit on it works offline too. Object data: OpenNGC by Mattia Verga, CC BY-SA 4.0.
+(<https://birkanozer.github.io/oafe/calc.html>, also linked at the top of Settings > Optics; it needs internet).
+
+- **Your rig**: telescope; each eyepiece with its own apparent field (and an optional name, so two 10 mm eyepieces
+  with different fields both count); Barlows and reducers ("none" is always in the table); a **camera** profile (the
+  OV5640 module of the Link by default, or Custom: lens, pixel size and count, read noise, throughput, bits, longest
+  frame, binning); the **sky** as a Bortle class 1-9 (with its SQM value) or your own SQM reading.
+- **Throughput** (the share of the light that becomes signal: optics, colour filter and sensor) is an editable field,
+  25 % for the OV5640: an estimate until a calibrated sky session measures it.
+- Per eyepiece x Barlow it shows the field, the pixel scale, the light kept behind the eyepiece and how many galaxies,
+  nebulae and clusters are within reach tonight and over the year (for a moonless sky; the night line says how long
+  the Moon is up), then a searchable object list with frame counts for faint / clear / good results and the best month.
+- **Session planner**: tap an object in the list, set the start time (this device's clock), the frame length (up to
+  the camera's longest, 26 s on the Link) and the frame count. It shows the target's altitude, the Moon's altitude and
+  the sky brightness through the session, the SNR per frame and for the stack, the total time, and marks the frames
+  that are not worth it (target under 30°, twilight, or a Moon that halves what a frame adds). The Moon follows the
+  published model of Krisciunas & Schaefer (1991): its phase, its altitude, its distance from the target and the
+  target's altitude.
+
+All numbers are estimates until a calibrated sky session measures the camera. The explainer page
+(<https://birkanozer.github.io/oafe/explain.html>) says why in plain words, worked out for the eyepiece, Barlow,
+telescope and camera you pick at its top (the same rig as the calculator): surface brightness, pixel scale, field,
+exit pupil, read noise, throughput, gain, darks, how to find your sky's SQM (an SQM meter, a light-pollution map,
+the Bortle class by eye; later the Link's own frames), the Moon, and why removing sky glow (background extraction,
+also done by the Link's stack) takes away its level and gradient but not its noise, so a bright sky still needs more
+frames. The pages and the GPS location hop work in English, Turkish, German, French and Spanish (the browser's
+language unless you pick one), nothing typed leaves the browser, and from the second visit on they work offline too.
+Object data: OpenNGC by Mattia Verga, CC BY-SA 4.0.
 
 Settings > Optics sets it up in three steps:
 

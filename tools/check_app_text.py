@@ -127,17 +127,17 @@ def main():
     en = parse(langdir / "en.js")
     counts = check_langs(app, langdir, en, bad)
 
-    # The Pages calculator and explainer (pages/lang/, the same rules) and the keys their pages use.
+    # The Pages calculator, explainer and location hop (pages/lang/, the same rules) and the keys their pages use.
     pages = root / "pages"
     pen = parse(pages / "lang" / "en.js")
     counts += check_langs(pages, pages / "lang", pen, bad, "pages/")
     for f in sorted(pages.glob("*.html")) + sorted(pages.glob("*.js")):
-        if f.name in ("text.js", "sw.js", "loc.html"):
+        if f.name in ("text.js", "sw.js"):
             continue
         s = f.read_text(encoding="utf-8")
         for k in sorted(set(re.findall(r'data-(?:t|ph|title)="([A-Za-z0-9_]+)"', s)) |
                         set(re.findall(r'\bt\("([A-Za-z0-9_]+)"', s))):
-            if k not in pen:
+            if k not in pen and not any(x.startswith(k + ".") for x in pen):  # a nested object: camNames
                 bad.append("key used by pages/%s but not in pages/lang/en.js: %s" % (f.name, k))
 
     # Keys the page uses.

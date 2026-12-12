@@ -1,4 +1,4 @@
-// Text of the Pages calculator and explainer: one file per language in pages/lang/ (a default export {key: text}, the
+// Text of the Pages (calculator, explainer, location hop): one file per language in pages/lang/ (a default export {key: text}, the
 // app's pattern: pages/lang/en.js is the reference, tools/check_app_text.py checks the others). The language: ?lang=
 // else the last one picked here, else the browser's; English fills missing keys.
 import en from "./lang/en.js";
@@ -25,8 +25,8 @@ async function use(l) {
   document.title = t(document.body.dataset.title);
 }
 
-// Loads the language, fills the page's data-t / data-ph elements and the language menu (#lang); onChange runs after
-// each switch (the page redraws its own text).
+// Loads the language, fills the page's data-t / data-ph elements and the language menu (#lang, if the page has one);
+// onChange runs after each switch (the page redraws its own text).
 export async function init(onChange) {
   const q = new URLSearchParams(location.search).get("lang");
   let l = known(q) ? q : null;
@@ -34,6 +34,7 @@ export async function init(onChange) {
   for (const n of navigator.languages || [navigator.language || "en"]) if (!l && known(String(n).slice(0, 2).toLowerCase())) l = String(n).slice(0, 2).toLowerCase();
   await use(l || "en");
   const sel = document.getElementById("lang");
+  if (!sel) return;
   for (const [c, name] of Object.entries(LANGS)) sel.add(new Option(name, c, false, c === lang));
   sel.onchange = async () => {
     try { localStorage.setItem(KEY, sel.value); } catch (e) { /* not kept */ }

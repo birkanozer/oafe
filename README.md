@@ -68,9 +68,9 @@ Everything else lives in the [wiki](https://github.com/birkanozer/oafe/wiki):
 Web pages (GitHub Pages, no install, any phone or computer):
 
 - [Imaging calculator](https://birkanozer.github.io/oafe/calc.html): what your telescope, eyepieces, Barlows and camera
-  can reach from your site, tonight and over the year.
+  can reach from your site, tonight and over the year, and a session planner with the Moon.
 - [Imaging explainer](https://birkanozer.github.io/oafe/explain.html): surface brightness, exit pupil, read noise,
-  gain, darks and the site, in plain words.
+  throughput, the sky, the Moon and sky-glow removal, in plain words, worked out for your own rig.
 - [Location hop](https://birkanozer.github.io/oafe/loc.html): hands the phone's GPS position to the Link page (opened
   from the Link's Settings > Location).
 

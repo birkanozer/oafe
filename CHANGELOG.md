@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Pages: Moon, camera profiles, sky presets and a session planner** (m13).
+  - The reach model counts the Moon's light (Krisciunas & Schaefer 1991: phase, the Moon's altitude, its distance from
+    the target, the target's altitude) in `pages/reach.js` and `reach_estimate.py` alike; the cross-check test covers
+    new and full Moon, near and far.
+  - Session planner on the calculator: pick an object, a start time, a frame length (up to the camera's longest) and a
+    count; it shows altitude, Moon and sky through the session, SNR per frame and stacked, total time and the frames
+    not worth it.
+  - Camera profiles (one table; the OV5640 by default, or custom), an editable throughput (25 %, an estimate), sky
+    presets (Bortle 1-9 with SQM, or a custom SQM) and eyepieces each with their own apparent field and name.
+  - The explainer is rewritten in plain words in all five languages, and every number and figure follows the
+    eyepiece, Barlow, telescope and camera picked at its top (the calculator's stored rig). New sections: throughput,
+    how dark your sky is, the Moon, and why removing sky glow leaves its noise.
+  - The GPS location hop (`loc.html`) speaks all five languages, picked from the browser; what it sends is unchanged.
+
+### Fixed
+- Pages calculator: with one Barlow in the list only that Barlow's rows showed (no "none"), and an empty list or
+  "2x" was refused. "None" is now always in the table, as on the Link; the list holds the others. A stored rig from
+  before is moved to the new form (old eyepieces get the old shared field, marked assumed).
+
 ## [v0.22.0-beta.4] - 2026-12-11
 
 ### Added

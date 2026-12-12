@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- OAFE imaging calculator (Pages): which objects each eyepiece x Barlow can show from a site, and the frames each
-     needs; the model is pages/reach.js (= firmware/link/tools/reach_estimate.py), the objects ngc.json (OpenNGC, built
+     needs; a session planner with the Moon; the model is pages/reach.js (= firmware/link/tools/reach_estimate.py), the rig form
+     pages/rig.js (shared with explain.html), the objects ngc.json (OpenNGC, built
      by .github/workflows/pages.yml). Static, no server: nothing typed here leaves the browser. -->
 <html lang="en">
 <head>
@@ -20,24 +21,8 @@
 <main>
   <p class="dim" data-t="assume"></p>
   <form id="f" autocomplete="off" novalidate>
-    <fieldset><legend data-t="fTel"></legend><div class="grid">
-      <label><span data-t="aperture"></span><input id="d" type="number" min="20" max="500" step="any" inputmode="decimal" required></label>
-      <label><span data-t="focal"></span><input id="fl" type="number" min="100" max="5000" step="any" inputmode="decimal" required></label>
-    </div></fieldset>
-    <fieldset><legend data-t="fEye"></legend><div class="grid">
-      <label><span data-t="eyes"></span><input id="eyepieces" required></label>
-      <label><span data-t="afov"></span><input id="afov" type="number" min="20" max="120" step="any" inputmode="decimal" required></label>
-      <label><span data-t="barlows"></span><input id="barlows" required></label>
-    </div></fieldset>
-    <fieldset><legend data-t="fCam"></legend><div class="grid">
-      <label><span data-t="camFl"></span><input id="camFl" type="number" min="1" max="100" step="any" inputmode="decimal" required></label>
-      <label><span data-t="pupil"></span><input id="pupil" type="number" min="0.2" max="50" step="any" inputmode="decimal" required></label>
-      <label><span data-t="pix"></span><input id="pixUm" type="number" min="0.5" max="20" step="any" inputmode="decimal" required></label>
-      <label><span data-t="sensorW"></span><input id="w" type="number" min="100" max="20000" step="1" inputmode="numeric" required></label>
-      <label><span data-t="sensorH"></span><input id="h" type="number" min="100" max="20000" step="1" inputmode="numeric" required></label>
-    </div></fieldset>
+    <div id="rig"></div>
     <fieldset><legend data-t="fSite"></legend><div class="grid">
-      <label><span data-t="sky"></span><input id="sky" type="number" min="16" max="22.5" step="any" inputmode="decimal" required></label>
       <label><span data-t="lat"></span><input id="lat" type="number" min="-90" max="90" step="any" inputmode="decimal"></label>
       <label><span data-t="lon"></span><input id="lon" type="number" min="-180" max="180" step="any" inputmode="decimal"></label>
       <label><span data-t="date"></span><input id="date" type="date" required></label>
@@ -61,6 +46,20 @@
     <label><input id="only" type="checkbox" checked> <span data-t="onlyTonight"></span></label>
     <p id="listInfo" class="dim"></p>
     <div class="scroll"><table id="list"></table></div>
+
+    <div id="planner">
+    <h2 data-t="planH"></h2>
+    <p id="planTarget"></p>
+    <div class="grid">
+      <label><span data-t="planStart"></span><input id="t0" type="time" value="22:00" required></label>
+      <label><span data-t="planExp"></span><input id="pexp" type="number" min="1" step="any" inputmode="decimal" required></label>
+      <label><span data-t="planN"></span><input id="pn" type="number" min="1" max="999" step="1" inputmode="numeric" value="100" required></label>
+    </div>
+    <p><button id="plan" type="button" data-t="planGo"></button></p>
+    <p id="planMsg" role="status"></p>
+    <div class="scroll"><table id="planT"></table></div>
+    <p class="dim" data-t="planNote"></p>
+    </div>
   </section>
 
   <h2 data-t="assumedH"></h2>

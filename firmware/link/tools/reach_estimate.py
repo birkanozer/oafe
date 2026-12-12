@@ -15,7 +15,11 @@ Model:
   light = min(1, (camera lens entrance pupil / exit pupil)^2) (afocal: a wide exit pupil overfills the lens)
   noise per pixel per frame: 13 e- (session logs) plus the sky's shot noise; frames are read-noise limited
   frames for an SNR per 2x2-binned pixel: faint 5, clear 10, good 20; 26 s frames (the Link's longest,
-  kSessionExpMax in core/Session.hpp), at most 999 (kSessionCountMax)
+  kSessionExpMax in core/Session.hpp), at most 999 (kSessionCountMax); THROUGHPUT, NOISE_E, EXP and BIN are the
+  OV5640's (the page's camera profile replaces them)
+  Moon (sky_at, moon_factor): Krisciunas & Schaefer 1991 (PASP 103, 1033), V band, extinction EXT; it multiplies the
+  sky's light toward the target (phase, the Moon's altitude, its distance from the target, the target's altitude);
+  Moon position low precision (Astronomical Almanac, ~0.3 deg). The counts below assume a moonless sky.
   site: an object counts on a night when the clear preset's time fits the minutes it spends above MIN_ALT while the Sun
   is below SUN_ALT; "this year" = on at least one night of the year (one night's run, no multi-night stacking yet)
   galaxies: OpenNGC SurfBr is the mean over the whole disc; the core is taken as 2.5 mag brighter (a guess), counted
@@ -28,6 +32,7 @@ CLEAR_CM2, THROUGHPUT, F0_PER_CM2 = 42.0, 0.25, 1.0e6
 NOISE_E, SKY, LENS_PUPIL, AFOV = 13.0, 20.5, 1.4, 50.0
 EXP, MAX_FRAMES, MIN_ALT, SUN_ALT, STEP_MIN = 26.0, 999, 30.0, -18.0, 10
 CORE_GAIN, CORE_MAG, OCL_MAG = 2.5, 12.0, 11.0
+BIN, EXT = 2, 0.172
 EYEPIECES, BARLOWS = [25.0, 12.5, 8.0], [1.0, 2.0, 3.0, 0.5]
 GROUPS = {'Galaxies': {'G', 'GPair', 'GTrpl', 'GGroup'}, 'Nebulae': {'PN', 'HII', 'EmN', 'Neb', 'RfN', 'SNR', 'Cl+N'},
           'Globulars': {'GCl'}, 'Open clusters': {'OCl', '*Ass'}}
@@ -65,19 +70,24 @@ def load(d):
     return out
 
 
-def optics(e, bl):
+def optics(e, bl, afov=None):
     mag = TEL_FL * bl / e
     scale = 206.265 * PIX_UM / (mag * CAM_FL)
-    circle = AFOV / mag * 60
+    circle = (AFOV if afov is None else afov) / mag * 60
     return dict(e=e, b=bl, mag=mag, light=min(1.0, (LENS_PUPIL / (D / mag)) ** 2), scale=scale,
                 fw=min(W * scale / 60, circle), fh=min(H * scale / 60, circle))
 
 
+def snr_one(o, sb, exp, moon=1.0):
+    """SNR of one frame of exp s per binned pixel; moon multiplies the sky's light (moon_factor)."""
+    k = F0_PER_CM2 * CLEAR_CM2 * THROUGHPUT * o['light'] * (o['scale'] * o['scale'])
+    r, rs = k * 10 ** (-0.4 * sb), k * 10 ** (-0.4 * SKY) * moon
+    return r * exp * BIN / math.sqrt((r + rs) * exp + NOISE_E * NOISE_E)
+
+
 def frames(o, sb, snr):
-    k = F0_PER_CM2 * CLEAR_CM2 * THROUGHPUT * o['light'] * o['scale'] ** 2
-    r, rs = k * 10 ** (-0.4 * sb), k * 10 ** (-0.4 * SKY)
-    one = r * EXP * 2 / math.sqrt((r + rs) * EXP + NOISE_E ** 2)
-    return math.ceil((snr / one) ** 2)
+    x = snr / snr_one(o, sb, EXP)
+    return math.ceil(x * x)
 
 
 def needed_frames(o, ob):
@@ -113,6 +123,53 @@ def sun_radec(jd):
     eps = math.radians(23.439 - 4e-7 * n)
     return math.degrees(math.atan2(math.cos(eps) * math.sin(lam), math.cos(lam))) % 360, \
         math.degrees(math.asin(math.sin(eps) * math.sin(lam)))
+
+
+def moon_radec(jd):
+    n = jd - 2451545.0
+    T = n / 36525
+    s = lambda a, b: math.sin(math.radians((a + b * T) % 360))  # noqa: E731
+    lam = math.radians(218.32 + 481267.881 * T + 6.29 * s(135.0, 477198.87) - 1.27 * s(259.3, -413335.36) +
+                       0.66 * s(235.7, 890534.22) + 0.21 * s(269.9, 954397.74) - 0.19 * s(357.5, 35999.05) -
+                       0.11 * s(186.5, 966404.03))
+    bet = math.radians(5.13 * s(93.3, 483202.02) + 0.28 * s(228.2, 960400.89) - 0.28 * s(318.3, 6003.15) -
+                       0.17 * s(217.6, -407332.21))
+    eps = math.radians(23.439 - 4e-7 * n)
+    return math.degrees(math.atan2(math.sin(lam) * math.cos(eps) - math.tan(bet) * math.sin(eps), math.cos(lam))) % 360, \
+        math.degrees(math.asin(math.sin(bet) * math.cos(eps) + math.cos(bet) * math.sin(eps) * math.sin(lam)))
+
+
+def moon_factor(sky, moon_alt, phase, sep, alt):
+    """Krisciunas & Schaefer 1991: the factor the Moon puts on the light of a sky of `sky` mag/arcsec2 (1 when the Moon
+    or the target is below the horizon). phase: phase angle (deg, 0 = full); sep: Moon to target (deg)."""
+    if moon_alt <= 0 or alt <= 0:  # shortcut: no glow from a Moon just below the horizon; upgrade if SQM shows it
+        return 1
+    def airmass(a):  # noqa: E306  (eq. 3)
+        c = math.cos(math.radians(a))
+        return 1 / math.sqrt(1 - 0.96 * c * c)
+    a2, c = phase * phase, math.cos(math.radians(sep))
+    istar = 10 ** (-0.4 * (3.84 + 0.026 * abs(phase) + 4e-9 * a2 * a2))  # eqs. 8-9
+    sm = max(sep, 1)
+    f = 10 ** 5.36 * (1.06 + c * c) + (6.2e7 / (sm * sm) if sep < 10 else 10 ** (6.15 - sep / 40))  # eq. 21
+    bm = f * istar * 10 ** (-0.4 * EXT * airmass(moon_alt)) * (1 - 10 ** (-0.4 * EXT * airmass(alt)))
+    return 1 + bm / (34.08 * math.exp(20.7233 - 0.92104 * sky))
+
+
+def sky_at(sky, ra, dec, lat, lon, jd):
+    """Target, Moon and Sun altitudes, the Moon's phase angle, lit share and distance from the target, its factor."""
+    lst, phi = math.radians((280.46061837 + 360.98564736629 * (jd - 2451545.0) + lon) % 360), math.radians(lat)
+    def alt(r, d):  # noqa: E306
+        return math.degrees(math.asin(math.sin(phi) * math.sin(math.radians(d)) + math.cos(phi) *
+                                      math.cos(math.radians(d)) * math.cos(lst - math.radians(r))))
+    def sep(r1, d1, r2, d2):  # noqa: E306
+        return math.degrees(math.acos(max(-1, min(1, math.sin(math.radians(d1)) * math.sin(math.radians(d2)) +
+                                              math.cos(math.radians(d1)) * math.cos(math.radians(d2)) *
+                                              math.cos(math.radians(r1 - r2))))))
+    (mr, md), (sr, sd) = moon_radec(jd), sun_radec(jd)
+    a, ma, phase = alt(ra, dec), alt(mr, md), 180 - sep(sr, sd, mr, md)
+    ms = sep(ra, dec, mr, md)
+    return dict(alt=a, moonAlt=ma, sunAlt=alt(sr, sd), phase=phase, illum=(1 + math.cos(math.radians(phase))) / 2,
+                moonSep=ms, moon=moon_factor(sky, ma, phase, ms, a))
 
 
 def dark_minutes(objs, lat, lon, day):
