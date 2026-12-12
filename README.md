@@ -65,6 +65,15 @@ Everything else lives in the [wiki](https://github.com/birkanozer/oafe/wiki):
 | | [Updates](https://github.com/birkanozer/oafe/wiki/Updates) | [Contributing](https://github.com/birkanozer/oafe/wiki/Contributing) |
 | | [Troubleshooting](https://github.com/birkanozer/oafe/wiki/Troubleshooting) · [FAQ](https://github.com/birkanozer/oafe/wiki/FAQ) · [Glossary](https://github.com/birkanozer/oafe/wiki/Glossary) | |
 
+Web pages (GitHub Pages, no install, any phone or computer):
+
+- [Imaging calculator](https://birkanozer.github.io/oafe/calc.html): what your telescope, eyepieces, Barlows and camera
+  can reach from your site, tonight and over the year.
+- [Imaging explainer](https://birkanozer.github.io/oafe/explain.html): surface brightness, exit pupil, read noise,
+  gain, darks and the site, in plain words.
+- [Location hop](https://birkanozer.github.io/oafe/loc.html): hands the phone's GPS position to the Link page (opened
+  from the Link's Settings > Location).
+
 The wiki's source is [docs/wiki/](docs/wiki/) in this repository. Design and roadmap:
 [docs/architecture.md](docs/architecture.md). Pins: [docs/wiring.md](docs/wiring.md). What changed:
 [CHANGELOG.md](CHANGELOG.md).
