@@ -257,8 +257,9 @@ file. Slices and their order: `docs/architecture.md` §8.
     hash so a stale file is spotted); nothing heavy is computed while browsing.
   - The site: the filter combines the matrix with the Link's site (latitude and longitude from the Drive, as GoTo uses)
     and a date, cheaply at view time: an object counts on a night when its clear preset's time fits the minutes it spends
-    above 30 deg while the Sun is below -18 deg ("Tonight", default), or on at least one night of the year ("This year").
-    Each object shows its dark hours tonight, the best month, and a hint when it is low or the night is too short. A site
+    above 30 deg while the Sun is below -18 deg ("Tonight", default), or on at least one of the next 5 nights ("Next 5
+    nights"; no full-year view on the Link, to save CPU (user 2026-12-12): the year view stays on the Pages calculator).
+    Each object shows its dark hours tonight, the best of the 5 nights (Moon included), and a hint when it is low or the night is too short. A site
     change needs no matrix rebuild. Later: several nights stacked into one run.
   - The filter: one checkbox "Only what this optics can show" on the catalog / object search (and the star chart's object
     layer) applies the selected optics preset's column and the site; off shows everything as today. Switching the preset
