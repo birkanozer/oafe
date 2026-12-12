@@ -466,6 +466,13 @@ file. Slices and their order: `docs/architecture.md` §8.
      = too loose; measure again after adjusting and compare with the stored baseline.
   Touches the Drive (UART reads, the test move, an LX200 extension), the Link and the phone page; Drive bench for every
   check. Needs a milestone plan (~1-1.5 days).
+- **Sky brightness meter on the Link (user, 2026-12-12).** Every plate-solved frame holds catalog stars of known
+  magnitude: fit the frame's zero point from them (instrumental flux vs catalog magnitude, the camera's bin and gain),
+  then turn the background level per pixel into sky brightness in mag/arcsec² (pixel scale from the solve). Shown on
+  the phone (Camera page, the session text and FITS `SKYMAG`-style card), logged per session so a night's sky can be
+  compared, and offered to the Pages calculator as the site's measured SQM (instead of a Bortle guess). Corrections:
+  airmass (extinction), the Moon and twilight noted, the Bayer channel used (green). Needs one clear night to check
+  against an SQM meter or a known site; ties in with the zero-point calibration and the "Sky benchmark" item.
 
 ## Debate
 - **Phone STOP bar flickers: router test and wiki note left (bench 2026-12-04, cause found 2026-12-05).** Page side
