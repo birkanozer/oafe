@@ -53,18 +53,21 @@ import * as M from "./reach.mjs";
 let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => {
   const out = JSON.parse(s).map(({ p, rows, sites }) => {
     const objs = rows.map(M.obj);
-    const nights = sites.map(([la, lo, y, m, d]) => { const r = M.darkMinutes(objs, la, lo, y, m, d); return Array.from(r.mins); });
+    const plain = (r) => ({ mins: Array.from(r.mins), moon: Array.from(r.moon), dark: r.dark });
+    const raw = sites.map(([la, lo, y, m, d]) => M.darkMinutes(objs, la, lo, y, m, d, p.sky));
+    const moonN = sites.map(([la, lo, y, m, d]) => M.moonNight(la, lo, y, m, d));
     const [la, lo, y, m, d] = sites[0];
-    const best = new Array(objs.length).fill(0);
-    for (let k = 0; k < 365; k += 7) M.darkMinutes(objs, la, lo, y, m, d + k).mins.forEach((v, i) => (best[i] = Math.max(best[i], v)));
+    const year = [];
+    for (let k = 0; k < 365; k += 7) year.push(M.darkMinutes(objs, la, lo, y, m, d + k, p.sky));
     const combos = [];
     for (const e of p.eyepieces) for (const bl of p.barlows) {
       const o = M.optics(p, e, bl);
       const pre = objs.map((ob) => { const sb = M.presetSb(p, o, ob); return sb == null ? null : M.SNR.map((x) => M.frames(p, o, sb, x)); });
-      const c = M.count(p, o, objs, nights[0], best);
-      combos.push({ o: [o.fw, o.fh, o.light, o.scale], need: objs.map((ob) => M.neededFrames(p, o, ob)), pre, cnt: c.cnt, mes: c.mes });
+      const c = M.count(p, o, objs, raw[0], year);
+      combos.push({ o: [o.fw, o.fh, o.light, o.scale], need: objs.map((ob) => M.neededFrames(p, o, ob)),
+        needMoon: objs.map((ob) => M.neededFrames(p, o, ob, 3.5)), pre, cnt: c.cnt, mes: c.mes, perNight: Array.from(c.nights) });
     }
-    return { nights, best, combos };
+    return { nights: raw.map(plain), moonN, year: year.map(plain), combos };
   });
   process.stdout.write(JSON.stringify(out));
 });
@@ -74,7 +77,7 @@ let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => {
 CAMERA_KEYS = {"tp": "THROUGHPUT", "noise": "NOISE_E", "exp": "EXP", "bin": "BIN"}
 
 
-def python_case(p):
+def python_case(p, sites=SITES):
     saved = {k: getattr(R, k) for k in ("D", "TEL_FL", "CAM_FL", "PIX_UM", "W", "H", "LENS_PUPIL", "AFOV", "SKY",
                                          "CLEAR_CM2", *CAMERA_KEYS.values())}
     R.D, R.TEL_FL, R.CAM_FL, R.PIX_UM, R.W, R.H = p["d"], p["fl"], p["camFl"], p["pixUm"], p["w"], p["h"]
@@ -85,11 +88,10 @@ def python_case(p):
     try:
         objs = [dict(name=r[0], m=r[1], common=r[2], group=G[r[3]], ra=r[4], dec=r[5], a=r[6], mag=r[7], sb=r[8])
                 for r in ROWS]
-        nights = [R.dark_minutes(objs, la, lo, dt.date(y, m, d)) for la, lo, y, m, d in SITES]
-        la, lo, y, m, d = SITES[0]
-        best = [0] * len(objs)
-        for k in range(0, 365, 7):
-            best = list(map(max, best, R.dark_minutes(objs, la, lo, dt.date(y, m, d) + dt.timedelta(days=k))))
+        nights = [R.dark_minutes(objs, la, lo, dt.date(y, m, d)) for la, lo, y, m, d in sites]
+        moon_n = [R.moon_night(la, lo, dt.date(y, m, d)) for la, lo, y, m, d in sites]
+        la, lo, y, m, d = sites[0]
+        year = [R.dark_minutes(objs, la, lo, dt.date(y, m, d) + dt.timedelta(days=k)) for k in range(0, 365, 7)]
         combos = []
         for e in p["eyepieces"]:
             for bl in p["barlows"]:
@@ -103,11 +105,12 @@ def python_case(p):
                     if ob["group"] == "Galaxies" and R.frames(o, sb, 10) > R.MAX_FRAMES and (ob["mag"] or 99) <= R.CORE_MAG:
                         sb -= R.CORE_GAIN
                     pre.append([R.frames(o, sb, s) for s in (5, 10, 20)])
-                cnt, mes = R.count(o, objs, nights[0], best)
+                cnt, mes, per_night = R.count(o, objs, nights[0], year)
                 combos.append(dict(o=[o["fw"], o["fh"], o["light"], o["scale"]],
-                                   need=[R.needed_frames(o, ob) for ob in objs], pre=pre,
-                                   cnt=[cnt[g] for g in G], mes=mes))
-        return dict(nights=nights, best=best, combos=combos)
+                                   need=[R.needed_frames(o, ob) for ob in objs],
+                                   needMoon=[R.needed_frames(o, ob, 3.5) for ob in objs], pre=pre,
+                                   cnt=[cnt[g] for g in G], mes=mes, perNight=per_night))
+        return dict(nights=nights, moonN=moon_n, year=year, combos=combos, objs=objs)
     finally:
         for k, v in saved.items():
             setattr(R, k, v)
@@ -125,19 +128,62 @@ class CrossCheck(unittest.TestCase):
                                            input=json.dumps([dict(p=p, rows=ROWS, sites=SITES) for p in cases])).stdout)
         for p, j in zip(cases, js):
             py = python_case(p)
-            self.assertEqual(py["nights"], j["nights"])
-            self.assertEqual(py["best"], j["best"])
+            for a, b in zip(py["nights"] + py["year"], j["nights"] + j["year"]):
+                self.assertEqual((a["mins"], a["dark"]), (b["mins"], b["dark"]))
+                for x, y in zip(a["moon"], b["moon"]):
+                    self.assertAlmostEqual(x, y, places=9)
+            for a, b in zip(py["moonN"], j["moonN"]):
+                self.assertEqual((a["dark"], a["moonless"]), (b["dark"], b["moonless"]))
+                self.assertAlmostEqual(a["illum"], b["illum"], places=9)
             self.assertEqual(len(py["combos"]), len(j["combos"]))
             for a, b in zip(py["combos"], j["combos"]):
                 for x, y in zip(a["o"], b["o"]):
                     self.assertAlmostEqual(x, y, places=9)
-                for k in ("need", "pre", "cnt", "mes"):
+                for k in ("need", "needMoon", "pre", "cnt", "mes", "perNight"):
                     self.assertEqual(a[k], b[k], k)
         # the fixture reaches every branch: something counted tonight, the core fallback, over the frame limit
         py = python_case(DEFAULT)
         self.assertTrue(any(sum(c[0] for c in x["cnt"]) for x in py["combos"]))
         self.assertTrue(any(v and v > R.MAX_FRAMES for x in py["combos"] for v in x["need"]))
-        self.assertTrue(any(0 < v < 24 * 60 for v in py["nights"][0]) and 0 in py["nights"][1])
+        self.assertTrue(any(0 < v < 24 * 60 for v in py["nights"][0]["mins"]) and 0 in py["nights"][1]["mins"])
+        # the Moon reaches the counts: some scanned night has it on an object, and a night's dark equals moon_night's
+        self.assertTrue(any(f > 1 for n in py["year"] for f in n["moon"]))
+        self.assertEqual([n["dark"] for n in py["nights"]], [n["dark"] for n in py["moonN"]])
+
+    def test_moon_down_is_the_moonless_count(self):
+        # With every Moon factor 1 the counts are the moonless model's: frames fit the minutes, year = the best night
+        saved = R.moon_pre
+        R.moon_pre = lambda *a: None
+        try:
+            for p in (DEFAULT, CAMERA):
+                py = python_case(p)
+                self.assertTrue(all(f == 1 for n in py["nights"] + py["year"] for f in n["moon"]))
+                best = list(map(max, *[n["mins"] for n in py["year"]]))
+                for c in py["combos"]:
+                    cnt = [[0, 0] for _ in G]
+                    for ob, n, tn, by in zip(py["objs"], c["need"], py["nights"][0]["mins"], best):
+                        if n is None or n > R.MAX_FRAMES:
+                            continue
+                        need = n * p.get("exp", R.EXP) / 60  # python_case restores R.EXP
+                        cnt[G.index(ob["group"])][0] += tn >= need and tn > 0
+                        cnt[G.index(ob["group"])][1] += by >= need and by > 0
+                    self.assertEqual(c["cnt"], cnt)
+        finally:
+            R.moon_pre = saved
+
+    def test_full_moon_counts_fewer(self):
+        # 2026-12-24, full Moon: never more than without it, fewer for at least one combination (low-noise camera)
+        saved, sites = R.moon_pre, [[40, 30, 2026, 12, 24]]
+        moonlit = python_case(CAMERA, sites)
+        R.moon_pre = lambda *a: None
+        try:
+            moonless = python_case(CAMERA, sites)
+        finally:
+            R.moon_pre = saved
+        self.assertEqual(moonlit["moonN"][0]["moonless"], 0)
+        lit = [sum(g[0] for g in c["cnt"]) for c in moonlit["combos"]]
+        dark = [sum(g[0] for g in c["cnt"]) for c in moonless["combos"]]
+        self.assertTrue(all(a <= b for a, b in zip(lit, dark)) and any(a < b for a, b in zip(lit, dark)), (lit, dark))
 
 
 # Moon geometries: [sky, ra, dec, lat, lon, UTC]: full Moon (2026-12-24) near and far from the target, new Moon
@@ -226,6 +272,21 @@ process.stdout.write(JSON.stringify({
         M.migrate({ eyepieces: "10", barlows: "2", camFl: "4", pupil: "2", pixUm: "2", w: "1600", h: "1200" }),
         M.migrate({ eyepieces: [{ f: 9, afov: 66 }], barlows: [2], cam: "ov5640" }), M.migrate(null)],
   full: sess(30, Date.parse("2026-12-24T00:00:00Z")), day: sess(5, Date.parse("2026-12-24T12:00:00Z")),
+  best: (() => {
+    const o = M.optics(p, 12.5, 1), neb = { group: M.NEB, sb: 20 }, far = { group: M.NEB, sb: 30 };
+    const n0 = M.neededFrames(p, o, neb), need = n0 * M.expOf(p) / 60;
+    const yr = (mins, moon) => mins.map((v, i) => ({ mins: [v], moon: [moon[i]] }));
+    return {
+      need,
+      dark: M.bestNight(p, o, neb, 0, yr([60, 300, 300, 120], [1, 1, 1, 1])), // most minutes, the first of equals
+      moon: M.bestNight(p, o, neb, 0, yr([300, 280], [40, 1])), // a full-Moon night loses to a shorter dark one
+      never: M.bestNight(p, o, neb, 0, yr([0, 0], [1, 1])),
+      over: M.bestNight(p, o, far, 0, yr([100, 200, 50], [1, 40, 1])), // out of reach anyway: most minutes
+      moonNeed: M.neededFrames(p, o, neb, 40) * M.expOf(p) / 60,
+    };
+  })(),
+  months: M.months(2026, 12, 30, Array.from({ length: 40 }, (_, i) => ({ dark: 600, moonless: [3, 33, 34].includes(i) ? 500 : i % 5 * 10, illum: 0.5 })), [5, 6, 7, 8, 9, 10])
+    .map((m) => [m.m, new Date(m.t).toISOString().slice(0, 10), m.best, m.objs]),
 }));
 """
 
@@ -276,6 +337,17 @@ class PageHelpers(unittest.TestCase):
         self.assertTrue(all(m > 1 for m in f["moon"]))  # full Moon up, near the target
         self.assertTrue(all(s < d for s, d in zip(f["snr"], f["dark"])))
         self.assertTrue(all(w == "sun" for w in self.j["day"]["why"]) or all(w == "low" for w in self.j["day"]["why"]))
+
+
+    def test_best_night(self):
+        b = self.j["best"]
+        self.assertLess(300 - b["moonNeed"], 280 - b["need"])  # the fixture's premise: the Moon costs over 20 min
+        self.assertEqual((b["dark"], b["moon"], b["never"], b["over"]), (1, 1, -1, 1))
+
+    def test_months(self):
+        # 2026-12-30 + 40 days: Dec (days 0-1), Jan (2-32), Feb (33-39); best = most moonless (first of equals);
+        # objects = most on a scanned night (day 7j) in the month
+        self.assertEqual(self.j["months"], [[11, "2026-12-30", 1, 5], [0, "2027-01-01", 3, 9], [1, "2027-02-01", 33, 10]])
 
 
 class Limits(unittest.TestCase):

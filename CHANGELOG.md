@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     eyepiece, Barlow, telescope and camera picked at its top (the calculator's stored rig). New sections: throughput,
     how dark your sky is, the Moon, and why removing sky glow leaves its noise.
   - The GPS location hop (`loc.html`) speaks all five languages, picked from the browser; what it sends is unchanged.
+- **Pages: plan for any date, the Moon in the counts** (m13b).
+  - The calculator's date is a "Plan for this date" control (Today button; kept for the browser tab only) driving the
+    night, the object list, the session planner and the year scan.
+  - The night and year counts include the Moon: an object's frames are taken under the Moon's light averaged over
+    the time it is up in the dark (`pages/reach.js` and `reach_estimate.py` alike; Moon down gives the moonless counts
+    exactly). The year counts an object on any weekly night it fits under that night's Moon.
+  - A year table by month: the darkest night (most dark hours without the Moon), the Moon's lit share, the dark hours
+    without it and the most objects reached; a row plans that night. The object list's "best month" became the best
+    night for that object, Moon included.
 
 ### Fixed
 - Pages calculator: with one Barlow in the list only that Barlow's rows showed (no "none"), and an empty list or

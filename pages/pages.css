@@ -22,7 +22,7 @@ table { border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:.
 th, td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
 th { color:var(--dim); font-weight:600; }
 tr.sel td { background:var(--btn); }
-tbody tr[data-i] { cursor:pointer; }
+tbody tr[data-i], tbody tr[data-day] { cursor:pointer; }
 figure { margin:12px 0; } figure svg { max-width:100%; height:auto; } figcaption { color:var(--dim); font-size:.9rem; }
 #combos th, #combos td { white-space:nowrap; }
 .grid label { display:flex; flex-direction:column; justify-content:flex-end; }

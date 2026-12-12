@@ -114,9 +114,18 @@ What a setup can show before you buy or set it up: the **imaging calculator** on
   frame, binning); the **sky** as a Bortle class 1-9 (with its SQM value) or your own SQM reading.
 - **Throughput** (the share of the light that becomes signal: optics, colour filter and sensor) is an editable field,
   25 % for the OV5640: an estimate until a calibrated sky session measures it.
+- **Plan for this date**: the night the counts, the object list and the session planner use, and the start of the
+  year scan. Today by default (**Today** puts it back); any date, past or future; kept until the browser tab closes.
 - Per eyepiece x Barlow it shows the field, the pixel scale, the light kept behind the eyepiece and how many galaxies,
-  nebulae and clusters are within reach tonight and over the year (for a moonless sky; the night line says how long
-  the Moon is up), then a searchable object list with frame counts for faint / clear / good results and the best month.
+  nebulae and clusters are within reach on the planned night and over the coming year, **with the Moon**: an object's
+  frames are taken under the Moon's light averaged over the time it is up in the dark, so a full-Moon night reaches
+  fewer objects; the year counts an object on any of 53 weekly nights it fits under that night's Moon. The night line
+  gives the Moon's lit share and the dark hours without it. Then a searchable object list with frame counts for
+  faint / clear / good results (without the Moon), the sky with the Moon on the planned night and the best night of the
+  year for that object.
+- **The coming year**: one row per month with its darkest night (the most dark hours without the Moon, checked every
+  night), the Moon's lit share, the dark hours without the Moon and the most objects the picked eyepiece x Barlow
+  reaches on one of the month's scanned nights. Tap a month to plan that night.
 - **Session planner**: tap an object in the list, set the start time (this device's clock), the frame length (up to
   the camera's longest, 26 s on the Link) and the frame count. It shows the target's altitude, the Moon's altitude and
   the sky brightness through the session, the SNR per frame and for the stack, the total time, and marks the frames

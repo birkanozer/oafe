@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- OAFE imaging calculator (Pages): which objects each eyepiece x Barlow can show from a site, and the frames each
-     needs; a session planner with the Moon; the model is pages/reach.js (= firmware/link/tools/reach_estimate.py), the rig form
+     needs, with the Moon, for a planned date and the year after it; a session planner; the model is pages/reach.js (= firmware/link/tools/reach_estimate.py), the rig form
      pages/rig.js (shared with explain.html), the objects ngc.json (OpenNGC, built
      by .github/workflows/pages.yml). Static, no server: nothing typed here leaves the browser. -->
 <html lang="en">
@@ -25,9 +25,14 @@
     <fieldset><legend data-t="fSite"></legend><div class="grid">
       <label><span data-t="lat"></span><input id="lat" type="number" min="-90" max="90" step="any" inputmode="decimal"></label>
       <label><span data-t="lon"></span><input id="lon" type="number" min="-180" max="180" step="any" inputmode="decimal"></label>
-      <label><span data-t="date"></span><input id="date" type="date" required></label>
     </div>
     <p><button id="gps" type="button" data-t="gps"></button> <span id="gpsMsg" class="dim" role="status"></span></p>
+    </fieldset>
+    <fieldset><legend data-t="fDate"></legend><div class="grid">
+      <label><span data-t="date"></span><input id="date" type="date" required></label>
+    </div>
+    <p><button id="today" type="button" data-t="today"></button></p>
+    <p class="dim" data-t="dateNote"></p>
     </fieldset>
     <p><button type="submit" data-t="calc"></button> <button id="reset" type="button" data-t="reset"></button></p>
   </form>
@@ -37,6 +42,12 @@
     <p id="night"></p>
     <div class="scroll"><table id="combos"></table></div>
     <p class="dim" data-t="cellHint"></p>
+
+    <div id="yearBox" hidden>
+    <h2 data-t="yearH"></h2>
+    <p id="yearInfo" class="dim"></p>
+    <div class="scroll"><table id="yearT"></table></div>
+    </div>
 
     <h2 data-t="listH"></h2>
     <div class="grid">

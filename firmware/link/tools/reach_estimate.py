@@ -19,9 +19,11 @@ Model:
   OV5640's (the page's camera profile replaces them)
   Moon (sky_at, moon_factor): Krisciunas & Schaefer 1991 (PASP 103, 1033), V band, extinction EXT; it multiplies the
   sky's light toward the target (phase, the Moon's altitude, its distance from the target, the target's altitude);
-  Moon position low precision (Astronomical Almanac, ~0.3 deg). The counts below assume a moonless sky.
+  Moon position low precision (Astronomical Almanac, ~0.3 deg).
   site: an object counts on a night when the clear preset's time fits the minutes it spends above MIN_ALT while the Sun
-  is below SUN_ALT; "this year" = on at least one night of the year (one night's run, no multi-night stacking yet)
+  is below SUN_ALT, its frames taken under the mean Moon factor on it over those minutes (exactly 1 with the Moon
+  down: then the moonless count); "this year" = on at least one of the nights scanned (one a week from the date, each
+  with its own Moon; one night's run, no multi-night stacking yet)
   galaxies: OpenNGC SurfBr is the mean over the whole disc; the core is taken as 2.5 mag brighter (a guess), counted
   for galaxies of total mag 12 or brighter; open clusters by total mag <= 11 (their stars, not surface brightness)
 """
@@ -85,35 +87,49 @@ def snr_one(o, sb, exp, moon=1.0):
     return r * exp * BIN / math.sqrt((r + rs) * exp + NOISE_E * NOISE_E)
 
 
-def frames(o, sb, snr):
-    x = snr / snr_one(o, sb, EXP)
+def frames(o, sb, snr, moon=1.0):
+    x = snr / snr_one(o, sb, EXP, moon)
     return math.ceil(x * x)
 
 
-def needed_frames(o, ob):
-    """Frames of the clear preset, or None when the object is judged by its stars / has no surface brightness."""
+def needed_frames(o, ob, moon=1.0):
+    """Frames of the clear preset under the Moon factor moon, or None when the object is judged by its stars (the Moon
+    ignored) / has no surface brightness. Disc or core is chosen without the Moon; the Moon only adds frames."""
     if ob['group'] == 'Open clusters':
         return 1 if ob['mag'] is not None and ob['mag'] <= OCL_MAG else None
     if ob['sb'] is None:
         return None
-    n = frames(o, ob['sb'], 10)
-    if ob['group'] == 'Galaxies' and n > MAX_FRAMES and ob['mag'] is not None and ob['mag'] <= CORE_MAG:
-        n = frames(o, ob['sb'] - CORE_GAIN, 10)  # its core
-    return n
+    sb = ob['sb']
+    if ob['group'] == 'Galaxies' and ob['mag'] is not None and ob['mag'] <= CORE_MAG and frames(o, sb, 10) > MAX_FRAMES:
+        sb -= CORE_GAIN  # its core
+    return frames(o, sb, 10, moon)
 
 
-def count(o, objs, tonight, best):
-    """Reachable objects with optics o: {group: [tonight, this year]} and the Messier ones [tonight, this year]."""
-    cnt = {g: [0, 0] for g in GROUPS}; mes = [0, 0]
-    for ob, tn, by in zip(objs, tonight, best):
-        n = needed_frames(o, ob)
-        if n is None or n > MAX_FRAMES:
+def fits(o, ob, n0, night, k):
+    """Whether object k (ob; n0 = needed_frames without the Moon) fits night (dark_minutes): the clear preset's frames
+    under the night's mean Moon factor on it fit the minutes it is up in the dark."""
+    tn = night['mins'][k]
+    if n0 is None or n0 > MAX_FRAMES or tn <= 0 or tn < n0 * EXP / 60:  # the Moon only adds frames
+        return False
+    n = n0 if night['moon'][k] == 1 else needed_frames(o, ob, night['moon'][k])
+    return n <= MAX_FRAMES and tn >= n * EXP / 60
+
+
+def count(o, objs, tonight, year):
+    """Reachable objects with optics o on the night tonight and on at least one of the nights year (dark_minutes each):
+    {group: [tonight, year]}, the Messier ones [tonight, year] and the count on each night of year."""
+    cnt = {g: [0, 0] for g in GROUPS}; mes = [0, 0]; nights = [0] * len(year)
+    for k, ob in enumerate(objs):
+        n0 = needed_frames(o, ob)
+        if n0 is None or n0 > MAX_FRAMES:
             continue
-        need = n * EXP / 60
-        t, y = tn >= need and tn > 0, by >= need and by > 0
+        t, y = fits(o, ob, n0, tonight, k), False
+        for i, night in enumerate(year):
+            if fits(o, ob, n0, night, k):
+                y = True; nights[i] += 1
         cnt[ob['group']][0] += t; cnt[ob['group']][1] += y
         mes[0] += t and bool(ob['m']); mes[1] += y and bool(ob['m'])
-    return cnt, mes
+    return cnt, mes, nights
 
 
 def sun_radec(jd):
@@ -142,17 +158,39 @@ def moon_radec(jd):
 def moon_factor(sky, moon_alt, phase, sep, alt):
     """Krisciunas & Schaefer 1991: the factor the Moon puts on the light of a sky of `sky` mag/arcsec2 (1 when the Moon
     or the target is below the horizon). phase: phase angle (deg, 0 = full); sep: Moon to target (deg)."""
-    if moon_alt <= 0 or alt <= 0:  # shortcut: no glow from a Moon just below the horizon; upgrade if SQM shows it
+    return moon_on(moon_pre(sky, moon_alt, phase), sep, alt)
+
+
+def airmass(a):
+    """K&S eq. 3."""
+    c = math.cos(math.radians(a))
+    return 1 / math.sqrt(1 - 0.96 * c * c)
+
+
+def moon_pre(sky, moon_alt, phase):
+    """moon_factor's terms that depend only on the Moon and the sky (one per step): the Moon's light after its extinction
+    (eqs. 8-9) and the dark sky in nanolamberts (Garstang eq. 19); None with the Moon down."""
+    if moon_alt <= 0:  # shortcut: no glow from a Moon just below the horizon; upgrade if SQM shows it
+        return None
+    a2 = phase * phase
+    return (10 ** (-0.4 * (3.84 + 0.026 * abs(phase) + 4e-9 * a2 * a2)) * 10 ** (-0.4 * EXT * airmass(moon_alt)),
+            34.08 * math.exp(20.7233 - 0.92104 * sky))
+
+
+def moon_on(q, sep, alt):
+    """moon_factor toward a target sep deg from the Moon at altitude alt, from moon_pre's terms q (None: 1)."""
+    if q is None or alt <= 0:
         return 1
-    def airmass(a):  # noqa: E306  (eq. 3)
-        c = math.cos(math.radians(a))
-        return 1 / math.sqrt(1 - 0.96 * c * c)
-    a2, c = phase * phase, math.cos(math.radians(sep))
-    istar = 10 ** (-0.4 * (3.84 + 0.026 * abs(phase) + 4e-9 * a2 * a2))  # eqs. 8-9
-    sm = max(sep, 1)
+    c, sm = math.cos(math.radians(sep)), max(sep, 1)
     f = 10 ** 5.36 * (1.06 + c * c) + (6.2e7 / (sm * sm) if sep < 10 else 10 ** (6.15 - sep / 40))  # eq. 21
-    bm = f * istar * 10 ** (-0.4 * EXT * airmass(moon_alt)) * (1 - 10 ** (-0.4 * EXT * airmass(alt)))
-    return 1 + bm / (34.08 * math.exp(20.7233 - 0.92104 * sky))
+    return 1 + f * q[0] * (1 - 10 ** (-0.4 * EXT * airmass(alt))) / q[1]
+
+
+def sep_deg(r1, d1, r2, d2):
+    """Distance between two sky positions (deg)."""
+    return math.degrees(math.acos(max(-1, min(1, math.sin(math.radians(d1)) * math.sin(math.radians(d2)) +
+                                          math.cos(math.radians(d1)) * math.cos(math.radians(d2)) *
+                                          math.cos(math.radians(r1 - r2))))))
 
 
 def sky_at(sky, ra, dec, lat, lon, jd):
@@ -161,10 +199,7 @@ def sky_at(sky, ra, dec, lat, lon, jd):
     def alt(r, d):  # noqa: E306
         return math.degrees(math.asin(math.sin(phi) * math.sin(math.radians(d)) + math.cos(phi) *
                                       math.cos(math.radians(d)) * math.cos(lst - math.radians(r))))
-    def sep(r1, d1, r2, d2):  # noqa: E306
-        return math.degrees(math.acos(max(-1, min(1, math.sin(math.radians(d1)) * math.sin(math.radians(d2)) +
-                                              math.cos(math.radians(d1)) * math.cos(math.radians(d2)) *
-                                              math.cos(math.radians(r1 - r2))))))
+    sep = sep_deg
     (mr, md), (sr, sd) = moon_radec(jd), sun_radec(jd)
     a, ma, phase = alt(ra, dec), alt(mr, md), 180 - sep(sr, sd, mr, md)
     ms = sep(ra, dec, mr, md)
@@ -172,26 +207,70 @@ def sky_at(sky, ra, dec, lat, lon, jd):
                 moonSep=ms, moon=moon_factor(sky, ma, phase, ms, a))
 
 
-def dark_minutes(objs, lat, lon, day):
-    """Minutes each object spends above MIN_ALT while the Sun is below SUN_ALT, local noon to noon after `day`."""
+def noon_jd(lon, day):
+    """The night's start (jd, UT): local noon from lon on `day`."""
     t0 = dt.datetime(day.year, day.month, day.day, 12, tzinfo=dt.timezone.utc) - dt.timedelta(hours=lon / 15)
-    jd0 = t0.timestamp() / 86400 + 2440587.5
-    phi = math.radians(lat)
+    return t0.timestamp() / 86400 + 2440587.5
+
+
+def step_sky(jd, phi, lon):
+    """One step of a night: local sidereal time (rad), the sine of the Sun's altitude, the Moon's ra, dec and altitude
+    (deg) and its phase angle (deg, 0 = full)."""
+    lst = math.radians((280.46061837 + 360.98564736629 * (jd - 2451545.0) + lon) % 360)
+    sr, sd = sun_radec(jd)
+    mr, md = moon_radec(jd)
+    sra, sdec = math.radians(sr), math.radians(sd)
+    sun = math.sin(phi) * math.sin(sdec) + math.cos(phi) * math.cos(sdec) * math.cos(lst - sra)
+    moon_alt = math.degrees(math.asin(math.sin(phi) * math.sin(math.radians(md)) + math.cos(phi) *
+                                      math.cos(math.radians(md)) * math.cos(lst - math.radians(mr))))
+    return lst, sun, mr, md, moon_alt, 180 - sep_deg(sr, sd, mr, md)
+
+
+def dark_minutes(objs, lat, lon, day):
+    """Minutes each object spends above MIN_ALT while the Sun is below SUN_ALT, local noon to noon after `day`, and the
+    mean Moon factor on it over those minutes (moon_factor on SKY; exactly 1 with the Moon down or the object never
+    up): dict(mins, moon, dark) (dark: the night's dark minutes)."""
+    jd0, phi = noon_jd(lon, day), math.radians(lat)
     ra = [math.radians(o['ra']) for o in objs]
-    a = [math.sin(phi) * math.sin(math.radians(o['dec'])) for o in objs]
-    b = [math.cos(phi) * math.cos(math.radians(o['dec'])) for o in objs]
-    lim, mins = math.sin(math.radians(MIN_ALT)), [0] * len(objs)
+    sd = [math.sin(math.radians(o['dec'])) for o in objs]
+    cd = [math.cos(math.radians(o['dec'])) for o in objs]
+    a = [math.sin(phi) * x for x in sd]
+    b = [math.cos(phi) * x for x in cd]
+    lim, mins, moon, dark = math.sin(math.radians(MIN_ALT)), [0] * len(objs), [0.0] * len(objs), 0
     for i in range(0, 24 * 60, STEP_MIN):
-        jd = jd0 + i / 1440
-        lst = math.radians((280.46061837 + 360.98564736629 * (jd - 2451545.0) + lon) % 360)
-        sra, sdec = (math.radians(x) for x in sun_radec(jd))
-        if math.sin(phi) * math.sin(sdec) + math.cos(phi) * math.cos(sdec) * math.cos(lst - sra) > \
-                math.sin(math.radians(SUN_ALT)):
+        lst, sun, mr, md, moon_alt, phase = step_sky(jd0 + i / 1440, phi, lon)
+        if sun > math.sin(math.radians(SUN_ALT)):
             continue
+        dark += STEP_MIN
+        pre, smd, cmd, mra = moon_pre(SKY, moon_alt, phase), math.sin(math.radians(md)), math.cos(math.radians(md)), \
+            math.radians(mr)
         for k in range(len(objs)):
-            if a[k] + b[k] * math.cos(lst - ra[k]) >= lim:
-                mins[k] += STEP_MIN
-    return mins
+            h = a[k] + b[k] * math.cos(lst - ra[k])
+            if h < lim:
+                continue
+            mins[k] += STEP_MIN
+            moon[k] += moon_on(pre, math.degrees(math.acos(max(-1, min(1, sd[k] * smd + cd[k] * cmd *
+                                                                     math.cos(ra[k] - mra))))),
+                               math.degrees(math.asin(h))) if pre else 1
+    moon = [m / (n / STEP_MIN) if n else 1 for m, n in zip(moon, mins)]
+    return dict(mins=mins, moon=moon, dark=dark)
+
+
+def moon_night(lat, lon, day):
+    """The Moon over the same night: dict(dark, moonless, illum): dark minutes (as dark_minutes), those with the Moon
+    below the horizon and its lit share at the darkest step."""
+    jd0, phi = noon_jd(lon, day), math.radians(lat)
+    dark = moonless = illum = 0
+    low = 2
+    for i in range(0, 24 * 60, STEP_MIN):
+        _, sun, _, _, moon_alt, phase = step_sky(jd0 + i / 1440, phi, lon)
+        if sun < low:
+            low, illum = sun, (1 + math.cos(math.radians(phase))) / 2
+        if sun > math.sin(math.radians(SUN_ALT)):
+            continue
+        dark += STEP_MIN
+        moonless += STEP_MIN if moon_alt <= 0 else 0
+    return dict(dark=dark, moonless=moonless, illum=illum)
 
 
 def hm(n):
@@ -208,12 +287,11 @@ def main():
     a = ap.parse_args()
     day = dt.date.fromisoformat(a.date)
     objs = load(a.dir)
-    tonight = dark_minutes(objs, a.lat, a.lon, day)
-    best = [0] * len(objs)
-    for k in range(0, 365, 7):
-        best = list(map(max, best, dark_minutes(objs, a.lat, a.lon, day + dt.timedelta(days=k))))
-    print('site %.1f, %.1f; night of %s: %.1f h of darkness (Sun below %g deg); objects above %g deg' % (
-        a.lat, a.lon, a.date, max(tonight + [0]) / 60, SUN_ALT, MIN_ALT))
+    year = [dark_minutes(objs, a.lat, a.lon, day + dt.timedelta(days=k)) for k in range(0, 365, 7)]
+    tonight, mn = year[0], moon_night(a.lat, a.lon, day)
+    print('site %.1f, %.1f; night of %s: %.1f h of darkness (Sun below %g deg), %.1f h of it without the Moon (%d %% '
+          'lit); objects above %g deg' % (a.lat, a.lon, a.date, mn['dark'] / 60, SUN_ALT, mn['moonless'] / 60,
+                                          round(100 * mn['illum']), MIN_ALT))
     print()
     hdr = ('| Eyepiece x Barlow | Field | Light | ' + ' | '.join(GROUPS) +
            ' | Tonight | This year | Messier tonight / year |')
@@ -221,13 +299,13 @@ def main():
     for e in EYEPIECES:
         for bl in BARLOWS:
             o = optics(e, bl)
-            cnt, (mt, my) = count(o, objs, tonight, best)
+            cnt, (mt, my), _ = count(o, objs, tonight, year)
             print('| %g mm x %s | %.0f x %.0f arcmin | %d %% | %s | %d | %d | %d / %d |' % (
                 e, 'none' if bl == 1 else '%gx' % bl, o['fw'], o['fh'], round(100 * o['light']),
                 ' | '.join('%d / %d' % tuple(cnt[g]) for g in GROUPS),
                 sum(c[0] for c in cnt.values()), sum(c[1] for c in cnt.values()), mt, my))
-    print('\n(per type: tonight / this year)\n')
-    byname = {ob['name']: (ob, tn) for ob, tn in zip(objs, tonight)}
+    print('\n(per type: tonight / this year; with the Moon)\n')
+    byname = {ob['name']: (ob, tn) for ob, tn in zip(objs, tonight['mins'])}
     for e, bl in [(12.5, 1.0), (12.5, 3.0)]:
         o = optics(e, bl)
         print('%g mm x %s, presets %g s x2 faint / clear / good:' % (e, 'none' if bl == 1 else '%gx' % bl, EXP))
