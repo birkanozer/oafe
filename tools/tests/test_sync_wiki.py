@@ -28,6 +28,19 @@ class MirrorTest(unittest.TestCase):
             self.assertEqual((dst / ".git" / "HEAD").read_text(), "ref")
             self.assertEqual(sync_wiki.mirror(src, dst), 0)
 
+    def test_mirror_never_writes_through_a_link(self):
+        with tempfile.TemporaryDirectory() as t:
+            src, dst, out = Path(t) / "src", Path(t) / "dst", Path(t) / "outside.txt"
+            src.mkdir()
+            dst.mkdir()
+            out.write_text("keep")
+            (src / "Home.md").write_text("new")
+            (dst / "Home.md").symlink_to(out)
+            sync_wiki.mirror(src, dst)
+            self.assertEqual(out.read_text(), "keep")
+            self.assertFalse((dst / "Home.md").is_symlink())
+            self.assertEqual((dst / "Home.md").read_text(), "new")
+
 
 if __name__ == "__main__":
     unittest.main()
