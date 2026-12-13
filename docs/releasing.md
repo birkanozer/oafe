@@ -78,7 +78,9 @@ image there must be reproducible from the tag and carry nothing from the machine
    - with `--upload`: creates the GitHub release when it does not exist yet, as a **draft** (a draft **pre-release**
      for a beta tag; notes from the tag's `CHANGELOG.md` section, else generated from the commits), and attaches every
      image and its `.sig`.
-4. Read the draft and publish it on GitHub (or `gh release edit <tag> --draft=false`).
+4. Read the draft, then publish it with `.venv/bin/python tools/sign_release.py publish <tag>`: it takes the draft off
+   and copies `docs/wiki` to the GitHub wiki (`tools/sync_wiki.py`, leak scan first, commits as the GitHub noreply
+   address). The wiki follows every release; after a docs-only change run `tools/sync_wiki.py` on its own.
 
 `install --release` and the Link refuse an image without a valid `.sig` for its release version.
 

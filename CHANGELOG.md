@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `tools/sync_wiki.py`: copies `docs/wiki` to the GitHub wiki (leak scan first, commits as the GitHub noreply address);
+  `tools/sign_release.py publish <tag>` publishes a release and then updates the wiki, so the wiki follows every release.
 - **Wiring pictures on the wiki's Hardware page**: breadboard-style pictures of the system, the Robin E3, the link
   cable (with the USB-C contacts), the camera module's power, the focus motor, the supply sense plug and the planned
   camera temperature sensor, drawn by `tools/wiring_diagrams/diagrams.py` (stdlib) from the pins in `docs/wiring.md`; a

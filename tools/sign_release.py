@@ -25,6 +25,8 @@ from before the OAFE rename: bridges in the field verify that exact prefix, and 
                                                           tools/release_matrix.txt, re-runs tools/leak_scan.py, then
                                                           signs and verifies each as X.Y.Z in release/vX.Y.Z/;
                                                           --upload attaches them to the existing GitHub release
+  python tools/sign_release.py publish vX.Y.Z             makes the release public (draft off) and copies docs/wiki
+                                                          to the GitHub wiki (tools/sync_wiki.py)
   python tools/sign_release.py pubkey                     prints the public key (C array) and its SHA-256 fingerprint
   python tools/sign_release.py genkey                     creates a new key; refuses to overwrite one
 
@@ -403,19 +405,34 @@ def release(tag, key_path, upload):
         run(create)
         print(f"created the draft {'pre-release' if kind == 'beta' else 'release'} {tag}")
     run(cmd)
-    print(f"attached {len(files)} files to the GitHub release {tag}; publish it on GitHub (or gh release edit {tag} "
-          "--draft=false)")
+    print(f"attached {len(files)} files to the GitHub release {tag}; read it, then: tools/sign_release.py publish {tag}")
+
+
+def publish(tag):
+    """Takes the draft off the tag's GitHub release, checks it is public, then updates the wiki from docs/wiki."""
+    repo = ["--repo", release_repo()]
+    run(["gh", "release", "edit", tag, "--draft=false", *repo])
+    info = json.loads(run(["gh", "release", "view", tag, "--json", "isDraft,isPrerelease,assets", *repo]))
+    if info["isDraft"]:
+        sys.exit(f"sign_release: {tag} is still a draft")
+    print(f"published {tag} ({'pre-release' if info['isPrerelease'] else 'release'}, {len(info['assets'])} assets)")
+    subprocess.run([sys.executable, str(ROOT / "tools" / "sync_wiki.py")], check=True)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["sign", "verify", "release", "pubkey", "genkey"])
+    ap.add_argument("cmd", choices=["sign", "verify", "release", "publish", "pubkey", "genkey"])
     ap.add_argument("file", nargs="?", help="image to sign or verify; release: the tag (vX.Y.Z or vX.Y.Z-beta.N)")
     ap.add_argument("--key", default=str(DEFAULT_KEY), help=f"private key (default {DEFAULT_KEY})")
     ap.add_argument("--version", help="the version to sign as or expect (default when signing: Version.hpp's)")
     ap.add_argument("--upload", action="store_true", help="release: attach the signed files to the GitHub release")
     a = ap.parse_args()
 
+    if a.cmd == "publish":
+        if not a.file:
+            sys.exit("sign_release: publish needs the tag")
+        publish(a.file)
+        return
     if a.cmd == "genkey":
         path = Path(a.key)
         if path.exists():
