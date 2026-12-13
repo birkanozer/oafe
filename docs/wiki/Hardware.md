@@ -6,44 +6,53 @@ what you need to build one.
 
 ## Parts list
 
-| Part | What OAFE uses | Notes |
-| --- | --- | --- |
-| Mount | OpenAstroExplorer (OAE) | Mechanical design by OpenAstroTech (CC BY-NC 4.0), not part of this project. |
-| Controller | MKS Robin E3 v1.1 (STM32F103RC, 4 onboard TMC2209) | Other boards: [Supported Boards](Supported-Boards). |
-| Flasher | ST-Link V2 (or clone) | For the controller, over SWD. Only needed to install or update the Drive firmware. |
-| RA and DEC motors | The OAE's NEMA 17 steppers | On the X (RA) and Y (DEC) driver sockets. |
-| AZ and ALT motors | 28BYJ-48, modded to bipolar | On the Z (AZ) and E (ALT) sockets. Optional. |
-| Focus motor | Stock 5 V 28BYJ-48 on a ULN2003 board | Inside the camera module, driven by the ESP32. Optional. |
-| Link and camera | ESP32-S3 WROOM CAM (Freenove layout, 16 MB flash, 8 MB PSRAM) with an OV5640 | Serves the phone page and does all camera work. |
-| microSD card | Any, FAT32 | In the ESP32 board: photos, sessions, star catalog. |
-| Onboard screen | Stock Ender-3 LCD (ENH12864Z-1, 128x64, knob, buzzer) | Optional. Runs the mount without a phone. |
-| Power | 12 to 24 V supply, for example a USB-PD trigger (ZY12PDN) giving 15 V from a power bank | Behind a 3 A fuse. |
-| Camera module power | Mini-360 buck converter, set to 5.1 V | Inside the camera module, fed with 15 V over the link cable. |
-| Link cable | A plain USB-C cable between two USB-C breakout boards | Carries serial and 15 V: **not USB**. See below. |
-| Supply sense plug | 100 kΩ and 10 kΩ resistors, 1 % | Optional. Lets the board read its supply voltage ([Supply Sense](Supply-Sense)). |
-| Printed parts | Camera module with kinematic eyepiece rings, camera arm, focus motor mount | `hardware/camera-cap/`, `hardware/camera-arm/`, `hardware/focus-mount/` in the repository. |
-| Phone | Any phone with Safari, Chrome or Firefox | No app to install. |
+| Part | Qty | What OAFE uses | Notes |
+| --- | --- | --- | --- |
+| Mount | 1 | OpenAstroExplorer (OAE) | Mechanical design by OpenAstroTech (CC BY-NC 4.0), not part of this project. |
+| Controller | 1 | MKS Robin E3 v1.1 (STM32F103RC, 4 onboard TMC2209) | Other boards: [Supported Boards](Supported-Boards). |
+| Flasher | 1 | ST-Link V2 (or clone) | For the controller, over SWD. Only needed to install or update the Drive firmware. |
+| RA and DEC motors | 2 | The OAE's NEMA 17 steppers | On the X (RA) and Y (DEC) driver sockets. |
+| AZ and ALT motors | 2 | 28BYJ-48, modded to bipolar | On the Z (AZ) and E (ALT) sockets. Optional. |
+| Focus motor | 1 + 1 | Stock 5 V 28BYJ-48 on a ULN2003 board | Inside the camera module, driven by the ESP32. Optional. |
+| Link and camera | 1 | ESP32-S3 WROOM CAM (Freenove layout, 16 MB flash, 8 MB PSRAM) with an OV5640 | Serves the phone page and does all camera work. |
+| microSD card | 1 | Any, FAT32 | In the ESP32 board: photos, sessions, star catalog. |
+| Onboard screen | 1 | Stock Ender-3 LCD (ENH12864Z-1, 128x64, knob, buzzer) | Optional. Runs the mount without a phone. |
+| Power | 1 | 12 to 24 V supply, for example a USB-PD trigger (ZY12PDN) giving 15 V from a power bank | |
+| Fuse | 1 | 3 A fuse with holder | Between the supply and the board; the 15 V tap for the link cable comes after it. |
+| Camera module power | 1 | Mini-360 buck converter, set to 5.1 V | Inside the camera module, fed with 15 V over the link cable. |
+| Buck output capacitors | 1 + 1 | 100 µF electrolytic (16 V or more, 8 x 12 mm) and 10 µF ceramic | Across the Mini-360's output pads. The electrolytic is polarised: + to OUT+ (5.1 V), the striped (−) lead to OUT−. |
+| Link cable | 1 + 2 | A data-capable USB-C cable (a charge-only one carries no serial) between two USB-C breakout boards | Carries serial and 15 V: **not USB**. See below. |
+| Data line resistors | 2 | 220 Ω | One on each data line, at the controller end. |
+| Supply sense plug | 1 + 1 | 100 kΩ and 10 kΩ resistors, 1 % | Optional. Lets the board read its supply voltage ([Supply Sense](Supply-Sense)). |
+| Camera temperature sensor | 1 | 10 kΩ NTC, B 3950, thin-film or 1.5 mm bead | **Planned**, not read by the firmware yet. Behind the camera sensor, between the module's back and its heatsink. |
+| Sensor divider resistor | 1 | 10 kΩ, 1 % | **Planned**. 3V3 to GPIO2. |
+| Sensor capacitor | 1 | 100 nF ceramic | **Planned**. GPIO2 to GND, at the pin. |
+| Thermal paste or thermal epoxy | a dab | Non-conductive | **Planned**. Under the NTC. |
+| Kapton tape | a strip | Any | **Planned**. Holds and insulates the NTC. |
+| Printed parts | 1 set | Camera module with kinematic eyepiece rings, camera arm, focus motor mount | `hardware/camera-cap/`, `hardware/camera-arm/`, `hardware/focus-mount/` in the repository. |
+| Phone | 1 | Any phone with Safari, Chrome or Firefox | No app to install. |
+
+"1 + 1" means one of each of the two parts named; "1 + 2" one cable and two breakouts.
 
 ## How it fits together
 
-```
- 12-24 V supply ──3 A fuse──┬── Robin E3 ── RA, DEC (TMC2209), AZ, ALT (TMC2209)
-   (15 V PD trigger)        │      │ └── Ender-3 LCD + knob (Ender-3 EXP1 header)
-                            │      │
-                            │   USART2 (PA2/PA3)
-                            │      │
-                            └── 15 V ─┤ USB-C cable (serial + 15 V, NOT USB) ├── camera module:
-                                                                                  Mini-360 (5.1 V)
-                                                                                  ESP32-S3 CAM + OV5640 + microSD
-                                                                                  ULN2003 + focus 28BYJ-48
-                                          phone ~~~ WiFi ~~~ ESP32
-```
+[![System overview: supply, fuse, Robin E3, motors, LCD, link cable, camera module](images/wiring-overview.png)](images/wiring-overview.svg)
+
+*The whole rig. Each part has its own picture below; click a picture for the sharp (SVG) version.*
 
 The Drive owns all motion, limits and settings. The OAFE Link (ESP32) serves the phone page over WiFi, shares the Drive
 between the phone, Stellarium and its own checks, and does everything with the camera. The phone does the sky maths
 and the user interface.
 
 ## Robin E3 connections
+
+[![Robin E3 connections: supply and fuse, link cable breakout with 220 Ω resistors, supply sense plug, LCD, four motors](images/wiring-robin-e3.png)](images/wiring-robin-e3.svg)
+
+*Pins are drawn by name, not in their order on the board. Not yet checked on our board (marked ⚠ in
+[docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md)): the motor plug order, the Z socket's
+STEP/DIR/EN pins and the J24 pin order; wiring.md does not say which pin of the NeoPixel header carries PA2.
+Take the cable's GND from the Power in − terminal. The NeoPixel header and J24 carry 5 V next to PA2 / PA3:
+meter the pin first and wire only the signal pin, never the 5 V one.*
 
 ### Motors (TMC2209 sockets)
 
@@ -71,6 +80,8 @@ driver does not answer, so a 5 V motor on a 12 to 24 V board is safe. The exampl
 
 ### Focus motor
 
+[![Focus motor: ESP32 GPIO1, 14, 21, 47 to ULN2003 IN1 to IN4, power from the Mini-360](images/wiring-focus.png)](images/wiring-focus.svg)
+
 The focus 28BYJ-48 plugs into the ULN2003 board inside the camera module; the ESP32 drives it on GPIO1, 14, 21 and 47
 (IN1 to IN4). If it turns the wrong way, set `OAFE_FOCUS_INVERT 1` in the Link config. A fallback on the Drive
 itself (ULN group B: PA7, PC4, PC5, PC10) still exists but is off in the example config.
@@ -97,12 +108,17 @@ power the board's 3.3 V rail and hide a missing supply). Firmware goes to `0x080
 The Drive and the camera module are joined by an ordinary USB-C cable between two USB-C breakout boards. It carries the
 Drive's serial port and **15 V on VBUS** (the camera module makes its own 5.1 V from it). **It is not USB.**
 
-| Cable line | controller end | Camera module end |
-| --- | --- | --- |
-| VBUS | 15 V from the fused PD-trigger output | Mini-360 IN+ (never the ESP32's 5 V pin) |
-| GND | Drive GND | Mini-360 IN-, the module's ground |
-| D+ | PA2 (USART2 TX) through 220 Ω | GPIO41 (RX) |
-| D- | PA3 (USART2 RX) through 220 Ω | GPIO42 (TX) |
+[![Link cable: Robin E3 pins, two USB-C breakouts and their contacts, camera module pins](images/wiring-link-cable.png)](images/wiring-link-cable.svg)
+
+*The breakouts join both contact rows, so the plug works either way round; CC1/CC2 carry nothing. Use a data-capable
+cable (a charge-only one has no D+/D-). Meter the NeoPixel header and J24 first: each has a 5 V pin next to PA2 / PA3.*
+
+| Cable line | USB-C contacts | controller end | Camera module end |
+| --- | --- | --- | --- |
+| VBUS | A4, A9, B4, B9 | 15 V from the fused PD-trigger output | Mini-360 IN+ (never the ESP32's 5 V pin) |
+| GND | A1, A12, B1, B12 | The Drive's Power in − terminal | Mini-360 IN-, the module's ground |
+| D+ | A6, B6 | PA2 (USART2 TX) through 220 Ω | GPIO41 (RX) |
+| D- | A7, B7 | PA3 (USART2 RX) through 220 Ω | GPIO42 (TX) |
 
 - **Never plug it into a computer, phone, charger or power bank.** 15 V on a USB port's VBUS can destroy that
   device, and it puts USB signals on the board's serial pins.
@@ -116,6 +132,8 @@ Drive's serial port and **15 V on VBUS** (the camera module makes its own 5.1 V 
 - **Power the Drive off** before connecting or disconnecting the cable.
 
 ## Camera module power
+
+[![Camera module power: cable VBUS to the Mini-360, its 5.1 V output with two capacitors to the ESP32 and the ULN2003](images/wiring-camera-power.png)](images/wiring-camera-power.svg)
 
 - A Mini-360 buck converter inside the module makes 5.1 V for the ESP32 (about 0.5 A) and the focus motor (about
   0.24 A) from the cable's 15 V: about 0.3 A in the cable.
@@ -145,6 +163,18 @@ Drive's serial port and **15 V on VBUS** (the camera module makes its own 5.1 V 
 
 - **Supply sense plug** on J8: lets Supply Auto follow a 15 V power bank or a 20 V adapter by itself.
   [Supply Sense](Supply-Sense).
+
+  [![Supply sense plug: R_top at the fuse tap, R_bot in the J8 plug](images/wiring-supply-sense.png)](images/wiring-supply-sense.svg)
 - **USB on the Robin E3** (mini-B, CH340, 19200 baud): LX200 for ASCOM, Stellarium desktop or debugging.
 - **USB console on the Link** with the link cable connected (a home PC that triggers updates): only with the
   camera module's Mini-360 disconnected first. Read the warnings in [Advanced Usage](Advanced-Usage).
+
+## Camera temperature sensor (planned)
+
+Not read by the firmware yet, and the bench check below is still open: this is the plan, not a build step yet.
+
+[![Camera temperature sensor: 3V3, 10 kΩ, GPIO2, NTC to GND, 100 nF at the pin](images/wiring-temp-sensor.png)](images/wiring-temp-sensor.svg)
+
+*GPIO2 is the ESP32-S3 CAM's only free ADC1 pin (the camera, the focus motor and a strapping pin take the others;
+ADC2 does not work with WiFi on). Some Freenove-style boards have a blue LED on IO2: if yours does, it pulls the
+reading on cold nights; see [docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md).*

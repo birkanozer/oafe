@@ -236,9 +236,12 @@ file. Slices and their order: `docs/architecture.md` §8.
   so far is the ESP32 die's, not the sensor's; once the camera moves off the shield onto an extended cable with its own
   heatsink, the die says little about the sensor. Dark signal measured ~+9 %/C (doubles every ~8 C).
   - Hardware: a 10 k NTC (B 3950, thin-film or 1.5 mm bead) between the camera module's back and the heatsink, right
-    behind the sensor, in thermal paste or thermal epoxy under Kapton (heatsink base next to the module if it can't go
+    behind the sensor, in non-conductive thermal paste or thermal epoxy under Kapton (heatsink base next to the module if it can't go
     under it; never on the fins). Divider 3.3 V -> 10 k -> ADC1 pin -> NTC -> GND, 100 nF at the pin (ADC2 is unusable
-    with WiFi). Pick a free ADC1 pin from the board file first; wiring goes into `docs/wiring.md`.
+    with WiFi). Pin: **GPIO2** (ADC1 channel 1), the only free ADC1 pin (1 is focus IN1, 3 a strap, 4-10 camera);
+    wired up in `docs/wiring.md` ("Camera temperature sensor", planned) and the wiki's Hardware page. Bench check
+    first: Freenove-style boards are reported to carry a blue LED on IO2, which would load the node on cold nights
+    (about 2.5 V at 0 C); if the bench board has one, lift its resistor.
   - Firmware: read it per frame, write it into the FITS header (sensor temperature next to the die's) and session.txt;
     match master darks by it. The master name and the FITS already carry the field (`notemp` -> `t<C>`, 5 C steps).
   - Library: masters in 5 C steps of sensor temperature over the nights' range; use the nearest master, or interpolate

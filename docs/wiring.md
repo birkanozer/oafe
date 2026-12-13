@@ -170,22 +170,23 @@ its cable that holds SDA or SCL low would also stall the EEPROM).
 ## OAFE Link (ESP32-S3 CAM, USART2, USB-C serial cable)
 
 USART2 (`Serial2`) at 115200 baud, 3.3 V logic both sides, no level shifter. The ESP32-S3 CAM sits
-on the telescope and is linked to the Drive by a **standard USB-C (USB 2.0) cable** between two
+on the telescope and is linked to the Drive by a **standard, data-capable USB-C (USB 2.0) cable** (a charge-only cable has no D+/D- wires) between two
 USB-C breakout boards that join both contact rows (the plug works either way round). The cable
 carries serial and **15 V** (power for the camera module), **not USB**: see the safety note in the
 [README](../README.md).
 
-| USB-C line | Robin E3 end | ESP32-S3 CAM end |
-|---|---|---|
-| VBUS | **15 V** from the fused PD-trigger output (after the 3 A fuse), not the Robin E3's EXP1 pin 10 | Mini-360 IN+ (never the ESP32's 5V pin) |
-| GND | GND (the Robin E3's GND, EXP1 pin 9; common with the 15 V return) | Mini-360 IN-, which is the module's ground |
-| D+ | PA2 (USART2 TX), NeoPixel header, through 220 Ω | GPIO41 (RX, UART1) |
-| D- | PA3 (USART2 RX), J24 BLTouch servo (GND, VCC, PA3 ⚠ order), through 220 Ω | GPIO42 (TX, UART1) |
+| USB-C line | USB-C contacts | Robin E3 end | ESP32-S3 CAM end |
+|---|---|---|---|
+| VBUS | A4, A9, B4, B9 | **15 V** from the fused PD-trigger output (after the 3 A fuse), not the Robin E3's EXP1 pin 10 | Mini-360 IN+ (never the ESP32's 5V pin) |
+| GND | A1, A12, B1, B12 | GND: the Robin E3's **Power in −** terminal (recommended; common with the 15 V return). EXP1 pin 9 is GND too, but pin 10 beside it is 5 V: count from the marked pin 1 | Mini-360 IN-, which is the module's ground |
+| D+ | A6, B6 | PA2 (USART2 TX), NeoPixel header, through 220 Ω | GPIO41 (RX, UART1) |
+| D- | A7, B7 | PA3 (USART2 RX), J24 BLTouch servo (GND, VCC, PA3 ⚠ order), through 220 Ω | GPIO42 (TX, UART1) |
 
 - Bench board (confirmed in the spike): ESP32-S3 rev v0.2, 16 MB flash (XMC, JEDEC 20 70 18), 8 MB PSRAM, native USB only (no UART Link chip; firmware builds use USB CDC for `Serial`).
 - Flash layout: `bridge/partitions_8mb.csv` (two 3 MB OTA app slots + about 1.9 MB LittleFS for data; the phone page is in the firmware image) uses the first 8 MB of the 16 MB; the rest is free. Flash and serial monitor go over the board's own USB-C port (a COM port); unplug the link cable first. Do not open that port with DTR/RTS asserted (it resets the board or enters download mode).
 - XMC bootloader workaround: that flash trips the IDF bootloader's XMC startup check (boot loop), so the build patches `bootloader.bin` (`bridge/tools/patch_xmc_bootloader.py`, dio flash mode) and fails loudly if the bootloader layout changes.
 - One 220 Ω series resistor on each data line, at the controller end.
+- The NeoPixel header and J24 both carry 5 V next to PA2 / PA3: meter the pins first with the board powered (the 5 V pin reads 5 V) and wire only PA2 / PA3, never the 5 V pin.
 - ESP32 end: GPIO41 (RX) and GPIO42 (TX) on UART1, never the board's own USB-C port. All Link pins live in
   `firmware/link/include/boards/esp32s3_cam.hpp` (change them there and here together). Avoided on this Freenove-style
   ESP32-S3 WROOM CAM: GPIO 17 and 18 (camera data Y8/Y7; the camera uses 4-13 and 15-18), GPIO 43/44 (UART0: the
@@ -205,7 +206,7 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
 - Camera end: cable VBUS -> Mini-360 IN+; Mini-360 OUT+ (5.1 V) -> ESP32 5V pin and ULN2003 +; grounds
   join at the Mini-360 (IN- and OUT- are one node).
 - Filter at the output: **100 uF electrolytic (16 V or more, 8 x 12 mm) plus 10 uF ceramic** across OUT+ / OUT-,
-  soldered at the Mini-360's output pads.
+  soldered at the Mini-360's output pads; the electrolytic is polarised: + to OUT+ (5.1 V), the striped (−) lead to OUT−.
 - **Set 5.1 V before connecting anything**: the Mini-360's factory output can be anywhere up to the input
   voltage and would destroy the ESP32. On the bench, power the bare board from the 15 V (nothing on its output
   but the meter), turn the trim pot until a meter reads 5.10 V (5.0 to 5.2 V is fine), then **seal the pot**
@@ -218,13 +219,33 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
   setting, never tap a 20 or 24 V supply.
 - The CC1/CC2 pins carry nothing in this link (the breakouts only join the contact rows), so a breakout's own CC resistors do not matter for the serial link. They can make a USB-C charger switch VBUS on if the cable is plugged into one by mistake, which is why the README says never to.
 
+## Camera temperature sensor (planned, not read by the firmware yet)
+
+A 10 kΩ NTC (B 3950, thin-film or 1.5 mm bead) behind the camera sensor, between the camera module's back and its
+heatsink, in non-conductive thermal paste or thermal epoxy under Kapton tape (BACKLOG "Camera temperature sensor"). It is read on
+**GPIO2** (ADC1 channel 1) of the ESP32-S3 CAM:
+
+| Part | From | To |
+|---|---|---|
+| 10 kΩ 1 % | 3V3 | GPIO2 |
+| NTC 10 kΩ B3950 | GPIO2 | GND |
+| 100 nF | GPIO2 | GND |
+
+- Why GPIO2: it must be an ADC1 pin (ADC2 does not work with WiFi on), and ADC1 is GPIO1-10 on the ESP32-S3. GPIO1 is
+  focus IN1, GPIO3 is a strapping pin and GPIO4-10 are camera pins, so GPIO2 is the only free one.
+- The node reads about 1.65 V at 25 °C and rises as the NTC cools (about 2.5 V at 0 °C, 2.8 V at -10 °C).
+- Bench check still open: Freenove-style ESP32-S3 WROOM boards are reported to carry a blue LED on IO2. If the bench
+  board has one, it sits on this node and starts to conduct around 2.5 V (cold nights), pulling the reading; lift that
+  LED's resistor before relying on it, or compare with a thermometer in the cold.
+- The 100 nF goes at the pin; GND is the module's ground (the Mini-360's OUT-).
+
 ## Onboard screen (stock Ender 3 LCD ENH12864Z-1) on the "Ender-3 EXP1" header
 
 The display's EXP3 connector plugs into the header labelled **"Ender-3 EXP1"** (third 10-pin
 header; Marlin `EXP3_*`, Klipper `CR_EXP3`) with the stock cable. PSU off, connector key matched.
 The ST7920 is 128×64 monochrome, driven by U8g2 (BSD-2-Clause) with software SPI, so the LCD pins
 do not line up with SPI1. The pins are driven by direct register writes, and only the changed
-8-pixel rows of each frame are sent. `LCD_SPI_HALF_PERIOD_NS` (default 500, a 1 �s clock) sets the
+8-pixel rows of each frame are sent. `LCD_SPI_HALF_PERIOD_NS` (default 500, a 1 µs clock) sets the
 clock half period: raise it (for example 1000) if the screen shows garbage. `LCD_SHOW_FRAME_MS=1`
 draws the last flush time in ms in the bottom-right corner, for timing on the bench (default off).
 

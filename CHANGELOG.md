@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Wiring pictures on the wiki's Hardware page**: breadboard-style pictures of the system, the Robin E3, the link
+  cable (with the USB-C contacts), the camera module's power, the focus motor, the supply sense plug and the planned
+  camera temperature sensor, drawn by `tools/wiring_diagrams/diagrams.py` (stdlib) from the pins in `docs/wiring.md`; a
+  test keeps its pin tables and the committed pictures in step with `docs/wiring.md`. The parts list gets a quantity
+  column and the temperature sensor's parts (planned, read on GPIO2, not by the firmware yet).
 - **Pages: Moon, camera profiles, sky presets and a session planner** (m13).
   - The reach model counts the Moon's light (Krisciunas & Schaefer 1991: phase, the Moon's altitude, its distance from
     the target, the target's altitude) in `pages/reach.js` and `reach_estimate.py` alike; the cross-check test covers
