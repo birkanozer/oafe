@@ -33,7 +33,8 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   (`tools/build_release.sh`, leak scan, SHA256SUMS) -> locally `.venv/Scripts/python.exe tools/sign_release.py release
   <tag> --upload` (checks the tag is on its branch, downloads the run built from the tag's commit, re-runs the leak
   scan, signs, verifies, creates a draft release, a pre-release for beta, and attaches) -> `sign_release.py publish <tag>`
-  (draft off, then `tools/sync_wiki.py` copies `docs/wiki` to the GitHub wiki). Key in
+  (draft off, then `tools/sync_wiki.py` copies `docs/wiki` to the GitHub wiki; the post-commit hook in
+  `tools/githooks/` does the same after each `dev` commit that changes `docs/wiki`: `git config core.hooksPath tools/githooks`). Key in
   `~/.oae-keys/`, never in the repo or GitHub secrets. Never sign a local build; never rebuild after signing.
 
 ## Commands

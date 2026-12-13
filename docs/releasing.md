@@ -80,7 +80,9 @@ image there must be reproducible from the tag and carry nothing from the machine
      image and its `.sig`.
 4. Read the draft, then publish it with `.venv/bin/python tools/sign_release.py publish <tag>`: it takes the draft off
    and copies `docs/wiki` to the GitHub wiki (`tools/sync_wiki.py`, leak scan first, commits as the GitHub noreply
-   address). The wiki follows every release; after a docs-only change run `tools/sync_wiki.py` on its own.
+   address). The wiki follows every release; on top of that, the post-commit hook `tools/githooks/post-commit` runs
+   `tools/sync_wiki.py` in the background after every commit on `dev` that changes `docs/wiki` (log:
+   `.git/sync_wiki.log`). Enable it once per clone: `git config core.hooksPath tools/githooks`.
 
 `install --release` and the Link refuse an image without a valid `.sig` for its release version.
 

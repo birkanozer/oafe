@@ -1,0 +1,13 @@
+#!/bin/sh
+# Copies docs/wiki to the GitHub wiki after a commit on dev that changed docs/wiki (tools/sync_wiki.py: committed
+# files only, leak scan first). Runs in the background so the commit never waits on the network; the result goes to
+# .git/sync_wiki.log. Enable once per clone: git config core.hooksPath tools/githooks
+[ "$(git rev-parse --abbrev-ref HEAD)" = "dev" ] || exit 0
+git diff-tree --no-commit-id --name-only -r HEAD -- docs/wiki | grep -q . || exit 0
+root=$(git rev-parse --show-toplevel)
+py="$root/.venv/bin/python"
+[ -x "$py" ] || py="$root/.venv/Scripts/python.exe"
+[ -x "$py" ] || py=python3
+log="$(git rev-parse --git-dir)/sync_wiki.log"
+( cd "$root" && echo "== $(date -u +%FT%TZ) $(git rev-parse --short HEAD)" && "$py" tools/sync_wiki.py ) >>"$log" 2>&1 &
+exit 0
