@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.5] - 2026-12-13
+
 ### Added
 - `tools/sync_wiki.py`: copies `docs/wiki` to the GitHub wiki (leak scan first, commits as the GitHub noreply address);
   `tools/sign_release.py publish <tag>` publishes a release and then updates the wiki, so the wiki follows every release.
