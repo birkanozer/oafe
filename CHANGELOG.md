@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.9] - 2026-12-20
+
+### Added
+- **Sky brightness (m18; built, not bench-tested: every number is a model until a clear night checks it).** At the end of
+  each light session the Link solves the last light frame (up to three frames back when it is clouded or trailed),
+  fits the camera's zero point on the matched Tycho stars (forced aperture photometry at the catalog positions) and turns
+  the sky around them into mag/arcsec² (SQM). It goes into the stack FITS (`SKYMAG`, `SKYZP`, `SKYNSTAR`, `SKYRMS`,
+  `SKYALT` and `SKYALTB` or only `SKYALTB`, `SKYFLAG`, `SKYERR`, `SKYMETH` = `oafe-sky 1`), the stack JPEG's EXIF comment and a `sky:` line
+  of session.txt, which a re-stack copies. Flags: Moon up, twilight, `floor` (a lower bound under a dark sky). It needs a
+  master dark (none: `SKYERR=nodark`, the zero point is still written) and at least 8 usable stars (often missing at
+  12.5 mm and shorter). A failed measurement never fails or delays a session beyond the measurement. The altitude is
+  `SKYALT` (whole degrees) only with Location in images on Exact, else only the 10-degree band `SKYALTB` (Latitude
+  only too: a whole altitude with the latitude, time and pointing would give the longitude back). The solver is busy for
+  a few seconds (up to 30 s in all) at each light session's end (a phone solve then answers busy).
+- **Optics as separate values** in light frames and stacks (FITS and EXIF comment): `TELFOCAL`, `EYEPFL`, `EYEPAFOV`,
+  `BARLOW`, `CAMLENS`, `CAMPOS` (`FOCALLEN`, `APTDIA` and `INSTRUME` stay). The phone page notes an afocal preset whose
+  camera lens is still the default 3.6 mm until the camera form is saved once.
+- **Phone and Pages:** the Images page shows each session's SQM (flags in words, or why there is none) with a link that
+  opens the Pages calculator with `?sky=<sqm>` (`&floor=1` for a lower bound): the calculator fills the sky field and
+  marks it as measured, or as "at least" for a lower bound. Wiki:
+  Images and sessions (Sky brightness, the new cards).
+
+### Changed
+- Light frames and stacks have **two FITS header blocks** (72 cards); every reader on the Link finds the data through one
+  helper, masters and dark runs stay one block. The EXIF comment grew (240 to 512 characters). **A downgrade below this
+  version** re-stacks a session made with it wrongly (the older Link reads one header block: every frame shifted, wrong
+  colours): do not re-stack such sessions on an older Link. It also drops the new cards on the next stack and ignores the
+  `sky:` line of session.txt.
+
 ## [v0.22.0-beta.8] - 2026-12-19
 
 ### Added

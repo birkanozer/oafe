@@ -579,7 +579,9 @@ CatStar catDecode(const CatFile &f, const CatBand *bands, const CatTile &t, cons
     const double x  = (rec[0] | (rec[1] << 8)) / 65535.0;
     const double y  = (rec[2] | (rec[3] << 8)) / 65535.0;
     const int16_t m = static_cast<int16_t>(rec[4] | (rec[5] << 8));
-    return {static_cast<float>((t.cell + x) * w), static_cast<float>(-90.0 + (t.band + y) * f.bandDeg), m / 1000.0f};
+    const int16_t c = static_cast<int16_t>(rec[6] | (rec[7] << 8));  // BT-VT, mmag; -32768 unknown
+    return {static_cast<float>((t.cell + x) * w), static_cast<float>(-90.0 + (t.band + y) * f.bandDeg), m / 1000.0f,
+            c == INT16_MIN ? NAN : c / 1000.0f};
 }
 
 const char *catWalk(const CatFile &cf, CatRead read, void *ctx, CatBand *bands, uint32_t maxBands, CatTile *tiles,
@@ -684,6 +686,7 @@ struct Node
     float v[3];  // unit vector
     float gx, gy;  // global tangent plane at the hint, degrees
     float mag;
+    int cat;  // index into the caller's catalog
 };
 bool projF(const FrameF &f, const float *v, float &xi, float &eta)
 {
@@ -793,7 +796,7 @@ class Solver
             const V3 v = vecOf({cat[i].ra, cat[i].dec});
             if (v.x * G_.c.x + v.y * G_.c.y + v.z * G_.c.z < cosLim)
                 continue;
-            Node nd{{(float)v.x, (float)v.y, (float)v.z}, 0, 0, cat[i].mag};
+            Node nd{{(float)v.x, (float)v.y, (float)v.z}, 0, 0, cat[i].mag, i};
             if (projF(Gf_, nd.v, nd.gx, nd.gy))
                 nodes_.push_back(nd);
         }
@@ -1213,8 +1216,21 @@ class Solver
         res_.parity      = par;
         res_.matched     = static_cast<int>(zs.size());
         res_.rmsArcsec   = rms;
+        pairs_           = pairs;  // the last fit's (zs came from them)
         return true;
     }
+
+  public:
+    // The final fit's pairs: image x/y and the caller's catalog index; returns how many were written.
+    int pairsOut(SolvePair *out, int cap) const
+    {
+        int n = 0;
+        for (size_t q = 0; q < pairs_.size() && n < cap; ++q)
+            out[n++] = {ix_[pairs_[q].img], iy_[pairs_[q].img], nodes_[pairs_[q].node].cat};
+        return n;
+    }
+
+  private:
 
     SolveParams p_;
     int nI_ = 0;
@@ -1232,6 +1248,7 @@ class Solver
     std::vector<int> qHead_;
     int qNext_[kSolveMaxImg];
     SolveResult res_{};
+    std::vector<Pair> pairs_;
     bool cancelled_ = false;
 };
 }  // namespace
@@ -1249,13 +1266,22 @@ int solveStarsFromBinned(const Star *in, int n, int w, int h, float maskPx, Solv
     return k;
 }
 
+void solveBinnedOf(double x, double y, int w, int h, float &bx, float &by)
+{
+    bx = static_cast<float>((x + (w - 1) / 2.0 - (kStackBin - 1) / 2.0) / kStackBin);
+    by = static_cast<float>((y + (h - 1) / 2.0 - (kStackBin - 1) / 2.0) / kStackBin);
+}
+
 SolveResult plateSolve(const SolveStar *img, int nImg, const CatStar *cat, int nCat, RaDec hint, const SolveParams &p,
-                       bool (*cancel)(void *), void *ctx)
+                       bool (*cancel)(void *), void *ctx, SolvePair *pairs, int pairCap)
 {
     if (!(p.scaleMin > 0) || p.scaleMax < p.scaleMin || !(p.fieldPx > 0) || !(p.radiusDeg > 0))
         return SolveResult{};
     Solver s(img, nImg, cat, nCat, hint, p);
-    return s.run(cancel, ctx);
+    const SolveResult r = s.run(cancel, ctx);
+    if (r.ok && pairs)
+        s.pairsOut(pairs, pairCap);
+    return r;
 }
 
 bool solvePixelOf(RaDec centre, double rotDeg, double scale, int parity, RaDec sky, double &x, double &y)

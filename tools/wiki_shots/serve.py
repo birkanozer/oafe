@@ -626,6 +626,11 @@ class H(BaseHTTPRequestHandler):
                 return self.ws()
             except OSError:  # the page navigated away
                 return
+        if path == "/api/cam/file" and ".txt" in query.lower():  # a session text: only its sky line matters to the page
+            sky = ("sky: sqm=20.41 zp=18.32 n=14 rms=0.12 alt=43 altb=40 flags= meth=oafe-sky 1\n",
+                   "sky: sqm=19.12 zp=18.30 n=11 rms=0.15 altb=30 flags=moon meth=oafe-sky 1\n",
+                   "sky: zp=18.31 n=12 flags= err=nodark meth=oafe-sky 1\n")[sum(query.encode()) % 3]
+            return self.send(200, ("mode=session\n" + sky).encode(), "text/plain")
         if path == "/api/cam/file" and ".fits" in query.lower():
             return self.send(200, FITS, "application/fits")
         if path in ("/stream", "/api/cam/file"):

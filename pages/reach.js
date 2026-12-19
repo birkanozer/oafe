@@ -30,6 +30,14 @@ export const DEFAULTS = {
 // Site sky presets: Bortle class 1-9 -> SQM (mag/arcsec2), the middle of each class's range in the usual
 // Bortle-to-SQM tables (approximate: the Bortle scale is judged by eye, SQM is measured).
 export const BORTLE = [21.9, 21.7, 21.5, 21.1, 20.5, 19.8, 18.9, 18.3, 17.5];
+// A measured sky from the Link page's link ("?sky=20.4", mag/arcsec2; "&floor=1": a lower bound, "at least this
+// dark"): {sky, floor} for a plain number inside the sky field's range (rig.js, 16 to 22.5), else null. A lower bound
+// over 22.5 fills 22.5 (still true: at least that dark); any other out-of-range value (a city centre under 16) is ignored.
+export function skyOfQuery(search) {
+  const q = new URLSearchParams(search), v = q.get("sky"), floor = q.get("floor") === "1";
+  if (v === null || !/^\d{2}(\.\d{1,3})?$/.test(v) || +v < 16 || (+v > 22.5 && !floor)) return null;
+  return { sky: Math.min(+v, 22.5), floor };
+}
 // Group index of an object (reach_estimate.py's GROUPS, same order): galaxies, nebulae, globulars, open clusters.
 export const GAL = 0, NEB = 1, GLOB = 2, OCL = 3;
 export const SNR = [5, 10, 20]; // faint, clear, good

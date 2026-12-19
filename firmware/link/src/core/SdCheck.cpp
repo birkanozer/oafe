@@ -226,13 +226,14 @@ void scan(Fs &fs, const std::string &root, Report &r)
     }
 }
 
-// A whole stack FITS (a master dark or a run's stack): its own header says BITPIX -32 and NAXIS1/2, and its size is one
-// 2880-byte header block plus 4 bytes a pixel padded to 2880. The writer (hw/Session stack) makes the header block, the
-// float pixels row by row, then the zero padding, so a cut file is always short. 1 whole, 0 not, -1 it could not be read
-// (a card error: the part is kept, counted as an error, never removed on a failed read).
+// A whole stack FITS (a master dark or a run's stack): its own header says BITPIX -32 and NAXIS1/2, and its size is the
+// header's blocks (core/Fits fitsHeaderBytes: one, or two for a light stack since m18; a longer one is never the Link's)
+// plus 4 bytes a pixel padded to 2880. The writer (hw/Session stack) makes the header, the float pixels row by row, then
+// the zero padding, so a cut file is always short. 1 whole, 0 not, -1 it could not be read (a card error: the part is
+// kept, counted as an error, never removed on a failed read).
 int wholeFits(Fs &fs, const std::string &root, const std::string &path, Report &r)
 {
-    static char hdr[kFitsBlock];  // the SD task only (off its 10 KB stack)
+    static char hdr[kFitsHeaderMax];  // the SD task only (off its 10 KB stack)
     char v[32];
     const long size = fs.head(path, hdr, sizeof(hdr));
     if (size < 0)
@@ -248,10 +249,11 @@ int wholeFits(Fs &fs, const std::string &root, const std::string &path, Report &
         return end && *end == '\0' && d >= 1 && d <= 4096 ? d : 0;
     };
     const long w = dim("NAXIS1"), h = dim("NAXIS2");
-    if (size < static_cast<long>(kFitsBlock) || num("BITPIX") != -32 || w == 0 || h == 0)
+    const long head = static_cast<long>(fitsHeaderBytes(hdr, static_cast<size_t>(size) < sizeof(hdr) ? size : sizeof(hdr)));
+    if (head == 0 || num("BITPIX") != -32 || w == 0 || h == 0)
         return 0;
     const long data = w * h * 4, block = static_cast<long>(kFitsBlock);
-    return size == block + (data + block - 1) / block * block ? 1 : 0;
+    return size == head + (data + block - 1) / block * block ? 1 : 0;
 }
 
 // A part put back in place of its file (gone: a swap cut or failed between the remove and the rename). One that cannot be

@@ -18,6 +18,8 @@
 #include "core/Lease.hpp"
 #include "core/Nights.hpp"
 #include "core/RobinFw.hpp"
+#include "core/Photometry.hpp"
+#include "core/Sky.hpp"
 #include "core/Solve.hpp"
 #include "hw/Autofocus.hpp"
 #include "hw/Cam.hpp"
@@ -53,6 +55,7 @@ enum class Kind : uint8_t
     Nudge,  // the guider's polar nudge (hw/Guide): ALT/AZ between frames, nothing in the solve status but `solved`
     Centre, // Centre on target (core/Frame centreRun): solve, GoTo by the offset, until within 1'
     Step,   // a nudge of the Frame page (:XCM, core/Frame frameNudgeCmd): nothing in the solve status
+    Sky,    // the sky meter's frame (m18, sky()): nothing in the solve status
 };
 struct Job
 {
@@ -117,6 +120,11 @@ CentreStatus cst{};        // the last Centre (or automatic skip): GET /api/cam/
 bool keepAnchored = false;  // Keep centred's spot (the field its first drift solve found), cleared by keepReset()
 RaDec keepAnchor{};
 const char *stepErr = nullptr;  // the last nudge's refusal
+// The sky meter (sky()): the stack task's ask, read by the task while the stack task waits on skySem; the result.
+const SkyAsk *skyAsk = nullptr;
+SkyGot skyGot{};
+const char *skyErr   = nullptr;
+SemaphoreHandle_t skySem = nullptr;
 
 // ---- Task-only state ----
 float nvsScale   = 0;  // arcsec/px of the last good solve, 0 = none
@@ -382,6 +390,75 @@ struct SolvedFrame
     int parity;
 };
 
+// The catalog around hint (J2000) and the search, in the window of the optics (or of the last good solve under the same
+// optics) first, then the wide one; a good solve's scale and parity go to NVS. nullptr with r solved and the catalog
+// in `cat` (nCat stars; the caller frees it), else the error. pairs (optional): the final fit's (core plateSolve).
+const char *match(const SolveStar *img, int n, RaDec hint, double radius, uint32_t t0, SolveResult &r, CatStar *&cat,
+                  int &nCat, SolvePair *pairs = nullptr, int pairCap = 0)
+{
+    // Scale: the optics' window (or the last good solve's, under the same optics) first, then the wide search.
+    const double derived  = optics::scale();
+    const SolveWindow win = opticsSolveWindow(derived, nvsScale, nvsDerived, cfg::kSolveScaleMin, cfg::kSolveScaleMax);
+    // Catalog around the hint, field radius at the largest scale on top.
+    const double margin = cfg::kSolveMaskPx * win.wideHi / 3600 * 1.3 + 0.2;
+    // Room for the density cap over the cone (tiles stick out of it: 1.5x), at most kSolveMaxCatStars.
+    const double rr  = radius + margin;
+    const int capCat = static_cast<int>(std::fmin(cfg::kSolveMaxCatStars, 1.5 * PI * rr * rr * cfg::kSolveDensity + 2000));
+    cat = static_cast<CatStar *>(heap_caps_malloc(sizeof(CatStar) * capCat, MALLOC_CAP_SPIRAM));
+    auto *io  = static_cast<uint8_t *>(heap_caps_malloc(kIoBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+    CatJob cj{hint, rr, cat, capCat, 0, io, cat && io ? "catalog" : "lowmem"};  // the job sets its own error
+    const bool loaded = cat && io && sd::job(catJob, &cj);
+    heap_caps_free(io);
+    if (!loaded)
+    {
+        heap_caps_free(cat);
+        cat = nullptr;
+        return cj.error ? cj.error : "catalog";
+    }
+    const uint32_t t1 = millis();
+    SolveParams p{win.wideLo, win.wideHi, 0, radius, cfg::kSolveMaskPx, cfg::kSolveMinMatch};
+    uint32_t yieldMs = millis();
+    {
+        SolveParams q = p;  // the window with the last parity (the light path's mirrors, not the eyepiece), then all
+        q.scaleMin    = win.lo;
+        q.scaleMax    = win.hi;
+        q.parity      = nvsParity;
+        r             = plateSolve(img, n, cat, cj.count, hint, q, cancelCb, &yieldMs, pairs, pairCap);
+    }
+    if (!r.ok && !stopped())
+        r = plateSolve(img, n, cat, cj.count, hint, p, cancelCb, &yieldMs, pairs, pairCap);
+    nCat = cj.count;
+    blog::printf("solve: %d stars, %d catalog stars (load %lu ms), window %.3f-%.3f (%s), %s in %lu ms (%ld patches, "
+                  "%ld tries), scale %.3f par %d matched %d rms %.1f\"\n",
+                  n, cj.count, static_cast<unsigned long>(t1 - t0), win.lo, win.hi, win.fromSolve ? "solve" : "optics",
+                  r.ok ? "solved" : "no match",
+                  static_cast<unsigned long>(millis() - t1), r.tiles, r.hypotheses, r.scale, r.parity, r.matched,
+                  r.rmsArcsec);
+    const char *e = stopped() ? "stopped" : !r.ok ? "nomatch" : nullptr;
+    if (e)
+    {
+        heap_caps_free(cat);
+        cat = nullptr;
+        return e;
+    }
+    if (std::fabs(r.scale / nvsScale - 1) > 0.005 || r.parity != nvsParity ||
+        std::fabs(derived / nvsDerived - 1) > 0.001)
+    {
+        nvsScale   = static_cast<float>(r.scale);
+        nvsDerived = static_cast<float>(derived);
+        nvsParity  = r.parity;
+        Preferences prefs;
+        if (prefs.begin(cfg::kNvsNamespace, false))
+        {
+            prefs.putFloat("slvScale", nvsScale);
+            prefs.putFloat("slvOpt", nvsDerived);
+            prefs.putChar("slvPar", static_cast<int8_t>(nvsParity));
+            prefs.end();
+        }
+    }
+    return nullptr;
+}
+
 const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame, SolvedFrame *out = nullptr)
 {
     const uint32_t t0 = millis();
@@ -463,64 +540,12 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame, So
     if (stopped())
         return "stopped";
     setState(SolveState::Solving);
-    // Scale: the optics' window (or the last good solve's, under the same optics) first, then the wide search.
-    const double derived  = optics::scale();
-    const SolveWindow win = opticsSolveWindow(derived, nvsScale, nvsDerived, cfg::kSolveScaleMin, cfg::kSolveScaleMax);
-    // Catalog around the hint (J2000), field radius at the largest scale on top.
-    const RaDec hint = precessToJ2000(hintNow, jdFrame);
-    const double margin = cfg::kSolveMaskPx * win.wideHi / 3600 * 1.3 + 0.2;
-    // Room for the density cap over the cone (tiles stick out of it: 1.5x), at most kSolveMaxCatStars.
-    const double rr  = j.req.radius + margin;
-    const int capCat = static_cast<int>(std::fmin(cfg::kSolveMaxCatStars, 1.5 * PI * rr * rr * cfg::kSolveDensity + 2000));
-    auto *cat = static_cast<CatStar *>(heap_caps_malloc(sizeof(CatStar) * capCat, MALLOC_CAP_SPIRAM));
-    auto *io  = static_cast<uint8_t *>(heap_caps_malloc(kIoBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-    CatJob cj{hint, rr, cat, capCat, 0, io, cat && io ? "catalog" : "lowmem"};  // the job sets its own error
-    const bool loaded = cat && io && sd::job(catJob, &cj);
-    heap_caps_free(io);
-    if (!loaded)
-    {
-        heap_caps_free(cat);
-        return cj.error ? cj.error : "catalog";
-    }
-    const uint32_t t1 = millis();
-    SolveParams p{win.wideLo, win.wideHi, 0, j.req.radius, cfg::kSolveMaskPx, cfg::kSolveMinMatch};
-    uint32_t yieldMs = millis();
     SolveResult r{};
-    {
-        SolveParams q = p;  // the window with the last parity (the light path's mirrors, not the eyepiece), then all
-        q.scaleMin    = win.lo;
-        q.scaleMax    = win.hi;
-        q.parity      = nvsParity;
-        r             = plateSolve(img, n, cat, cj.count, hint, q, cancelCb, &yieldMs);
-    }
-    if (!r.ok && !stopped())
-        r = plateSolve(img, n, cat, cj.count, hint, p, cancelCb, &yieldMs);
+    CatStar *cat = nullptr;
+    int nCat     = 0;
+    if (const char *e = match(img, n, precessToJ2000(hintNow, jdFrame), j.req.radius, t0, r, cat, nCat))
+        return e;
     heap_caps_free(cat);
-    blog::printf("solve: %d stars, %d catalog stars (load %lu ms), window %.3f-%.3f (%s), %s in %lu ms (%ld patches, "
-                  "%ld tries), scale %.3f par %d matched %d rms %.1f\"\n",
-                  n, cj.count, static_cast<unsigned long>(t1 - t0), win.lo, win.hi, win.fromSolve ? "solve" : "optics",
-                  r.ok ? "solved" : "no match",
-                  static_cast<unsigned long>(millis() - t1), r.tiles, r.hypotheses, r.scale, r.parity, r.matched,
-                  r.rmsArcsec);
-    if (stopped())
-        return "stopped";
-    if (!r.ok)
-        return "nomatch";
-    if (std::fabs(r.scale / nvsScale - 1) > 0.005 || r.parity != nvsParity ||
-        std::fabs(derived / nvsDerived - 1) > 0.001)
-    {
-        nvsScale   = static_cast<float>(r.scale);
-        nvsDerived = static_cast<float>(derived);
-        nvsParity  = r.parity;
-        Preferences prefs;
-        if (prefs.begin(cfg::kNvsNamespace, false))
-        {
-            prefs.putFloat("slvScale", nvsScale);
-            prefs.putFloat("slvOpt", nvsDerived);
-            prefs.putChar("slvPar", static_cast<int8_t>(nvsParity));
-            prefs.end();
-        }
-    }
     now = precessFromJ2000(r.centre, jdFrame);
     rot = rotOfDate(r.centre, r.rotDeg, jdFrame);  // of date, as `now` (polar frames are of date)
     if (out)
@@ -549,6 +574,106 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame, So
     lastSolved = true;
     lastNow    = now;
     return nullptr;
+}
+
+// The sky meter's frame (sky()): its stars solved around the hint (else the mount's position), every catalog star the
+// solution puts in the frame to core/Photometry with the frame's luminance. Leaves the solve status as it is.
+constexpr int kSkyMaxStars = 1024;  // catalog stars handed to the photometry (16 B each, PSRAM); the brightest kept
+void runSky(const Job &j)
+{
+    const SkyAsk &a = *skyAsk;  // the stack task waits on skySem: its buffers live until then
+    SkyGot &g       = skyGot;
+    g               = SkyGot{};
+    g.altDeg        = NAN;
+    g.pairRmsCells  = NAN;
+    skyErr          = nullptr;
+    const uint32_t t0 = millis();
+    const int fw = a.lumW * kStackBin, fh = a.lumH * kStackBin;  // the binned frame in sensor pixels (2560 x 1896)
+    SolveStar img[kSolveMaxImg];
+    const int n = solveStarsFromBinned(a.stars, a.nStars, fw, fh, static_cast<float>(cfg::kSolveMaskPx), img);
+    if (n < cfg::kSolveMinMatch)
+    {
+        skyErr = "stars";
+        return;
+    }
+    const double jd = a.jd > 0 ? a.jd : jdNow(j);
+    RaDec hint      = a.hint;
+    if (!a.hasHint)
+    {
+        RaDec m{};
+        if (!readMount(m))
+        {
+            skyErr = stopped() ? "stopped" : "nomount";
+            return;
+        }
+        hint = precessToJ2000(m, jd);
+    }
+    SolveResult r{};
+    CatStar *cat = nullptr;
+    int nCat     = 0;
+    SolvePair pairs[kMaxPhotPairs];
+    if ((skyErr = match(img, n, hint, cfg::kSolveRadiusDeg, t0, r, cat, nCat, pairs, kMaxPhotPairs)))
+        return;
+    // The pairs against the projection the photometry measures at (its radial term left out): a check for the sky night.
+    double ss = 0;
+    for (int i = 0; i < r.matched && i < kMaxPhotPairs; ++i)
+    {
+        double x = 0, y = 0;
+        if (solvePixelOf(r.centre, r.rotDeg, r.scale, r.parity, {cat[pairs[i].cat].ra, cat[pairs[i].cat].dec}, x, y))
+            ss += (x - pairs[i].x) * (x - pairs[i].x) + (y - pairs[i].y) * (y - pairs[i].y);
+        ++g.pairs;
+    }
+    if (g.pairs > 0)
+        g.pairRmsCells = static_cast<float>(std::sqrt(ss / g.pairs) / kStackBin);
+    auto *ps = static_cast<PhotStar *>(heap_caps_malloc(sizeof(PhotStar) * kSkyMaxStars, MALLOC_CAP_SPIRAM));
+    int m    = 0;
+    for (int i = 0; ps && i < nCat; ++i)
+    {
+        double x = 0, y = 0;
+        float bx = 0, by = 0;
+        if (!(cat[i].mag <= kPhotMaxVt) ||
+            !solvePixelOf(r.centre, r.rotDeg, r.scale, r.parity, {cat[i].ra, cat[i].dec}, x, y))
+            continue;
+        solveBinnedOf(x, y, fw, fh, bx, by);
+        if (!(bx >= 0 && by >= 0 && bx <= a.lumW - 1 && by <= a.lumH - 1))
+            continue;
+        const PhotStar s{bx, by, cat[i].mag, cat[i].bv};
+        if (m < kSkyMaxStars)
+        {
+            ps[m++] = s;
+            continue;
+        }
+        int worst = 0;  // full: the faintest goes when this one is brighter (the blend rule needs the bright ones)
+        for (int k = 1; k < m; ++k)
+            worst = ps[k].vt > ps[worst].vt ? k : worst;
+        if (ps[worst].vt > s.vt)
+            ps[worst] = s;
+    }
+    heap_caps_free(cat);
+    if (!ps)
+    {
+        skyErr = "lowmem";
+        return;
+    }
+    if (a.hasSite && a.jd > 0)
+        g.altDeg = skyAltDeg(r.centre, a.jd, a.lat, a.lon);
+    PhotIn in{};
+    in.lum            = a.lum;
+    in.w              = a.lumW;
+    in.h              = a.lumH;
+    in.expS           = a.expS;
+    in.arcsecPerPx    = static_cast<float>(r.scale * kStackBin);  // a luminance cell is 4 x 4 sensor pixels
+    in.darkSubtracted = a.darkSubtracted;
+    in.stars          = ps;
+    in.nStars         = m;
+    in.jd             = a.jd;
+    in.latDeg         = a.lat;
+    in.lonDeg         = a.lon;
+    in.hasSite        = a.hasSite;
+    g.phot            = photMeasure(in);
+    g.catStars        = m;
+    g.stackLeft       = uxTaskGetStackHighWaterMark(nullptr);  // the solve task's, after the solve and the photometry
+    heap_caps_free(ps);
 }
 
 double lstOf(double jd, double lon)
@@ -1339,6 +1464,8 @@ void run(void *)
             runNudge(j);
         else if (j.kind == Kind::Step)
             runStep(j);
+        else if (j.kind == Kind::Sky)
+            runSky(j);
         else if (j.kind == Kind::Centre)
         {
             portENTER_CRITICAL(&lock);
@@ -1371,6 +1498,8 @@ void run(void *)
         stopReq = false;
         lease.end();
         portEXIT_CRITICAL(&lock);
+        if (j.kind == Kind::Sky)
+            xSemaphoreGive(skySem);  // after `running` is down: the stack task's next frame may queue at once
     }
 }
 
@@ -1412,7 +1541,7 @@ bool queue(const Job &j)
             cst.seq            = seq;
         }
         if (j.kind != Kind::Nudge && j.kind != Kind::Step && j.kind != Kind::Sync && j.kind != Kind::Alt &&
-            j.kind != Kind::Az)  // a nudge leaves the status as it is
+            j.kind != Kind::Az && j.kind != Kind::Sky)  // a nudge (and the sky meter) leaves the status as it is
         {
             st.autoRound  = 0;
             st.autoRounds = j.kind == Kind::PolarAuto || j.kind == Kind::Align ? cfg::kPolarLoopRounds : 0;
@@ -1439,7 +1568,8 @@ bool begin()
 {
     expSem = xSemaphoreCreateBinary();
     cmdSem = xSemaphoreCreateBinary();
-    if (!expSem || !cmdSem)
+    skySem = xSemaphoreCreateBinary();
+    if (!expSem || !cmdSem || !skySem)
         return false;
     Preferences prefs;
     if (prefs.begin(cfg::kNvsNamespace, true))
@@ -1455,6 +1585,35 @@ bool begin()
         nvsDerived = 0;
     st.state = SolveState::Idle;
     return xTaskCreatePinnedToCore(run, "solve", kStack, nullptr, tskIDLE_PRIORITY + 1, &task, 0) == pdPASS;
+}
+
+const char *skyCheck()
+{
+    if (opticsScaleError(optics::scale()))  // no telescope or preset: a guessed scale would give a wrong answer
+        return "noscale";
+    return catalogPresent() ? nullptr : "nocatalog";
+}
+
+const char *sky(const SkyAsk &a, SkyGot &out, bool (*cancel)(), uint32_t untilMs)
+{
+    if (const char *e = skyCheck())
+        return e;
+    xSemaphoreTake(skySem, 0);
+    portENTER_CRITICAL(&lock);
+    skyAsk = &a;
+    portEXIT_CRITICAL(&lock);
+    Job j{};
+    j.kind   = Kind::Sky;
+    j.postMs = millis();
+    if (!queue(j))
+        return "busy";
+    // Never given up while the task runs it (it reads `a`): a cancel or the deadline stops the run, which ends at its
+    // next check.
+    while (xSemaphoreTake(skySem, pdMS_TO_TICKS(500)) != pdTRUE)
+        if ((cancel && cancel()) || static_cast<int32_t>(millis() - untilMs) > 0)
+            stop();
+    out = skyGot;
+    return skyErr;
 }
 
 bool busy()

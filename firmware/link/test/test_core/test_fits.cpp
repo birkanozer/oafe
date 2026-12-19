@@ -496,3 +496,240 @@ TEST(FitsTest, CcdTempRoundTripKeepsTheMastersStep)
     EXPECT_FLOAT_EQ(bridge::ccdRound(-2.45f), -2.5f);  // half away from zero, below 0 C too
     EXPECT_FLOAT_EQ(bridge::ccdRound(-0.04f), 0.0f);
 }
+
+// ---- m18: two-block headers, the optics as separate cards, the sky cards ----
+namespace
+{
+bridge::FitsOptics separate()
+{
+    bridge::FitsOptics o{201.6, 76, 1.4, 1.432, "76/700 mm", "afocal, eyepiece 12.5 mm, no Barlow, camera lens 3.60 mm"};
+    o.telFocal = 700;
+    o.eyepFl   = 12.5;
+    o.eyepAfov = 52;
+    o.barlow   = 1;
+    o.camLens  = 3.6;
+    std::snprintf(o.camPos, sizeof(o.camPos), "eyepiece");
+    return o;
+}
+std::string value(const std::string &h, const char *key)
+{
+    char v[80];
+    return bridge::fitsCard(h.data(), h.size(), key, v, sizeof(v)) ? v : "<none>";
+}
+}  // namespace
+
+// test_header_two_blocks: the separate optics or the sky make two blocks with END in the second, whatever the card
+// count (blank cards before END), so a stack's HISTORY rewrite keeps the size; without them one block, as before.
+TEST(FitsTest, HeaderTwoBlocks)
+{
+    using bridge::fitsHeaderBytes;
+    using bridge::kFitsHeaderMax;
+    const bridge::FitsOptics o = separate();
+    FitsHeader f               = frame();
+    f.dateObs = f.object = nullptr;  // a short header: few cards
+    f.optics  = &o;
+    std::string h = header(f);
+    ASSERT_EQ(h.size(), kFitsHeaderMax);
+    EXPECT_EQ(fitsHeaderBytes(h.data(), h.size()), kFitsHeaderMax);
+    EXPECT_EQ(h.find("END" + std::string(77, ' ')), kFitsBlock);  // END is the second block's first card
+    EXPECT_EQ(fitsHeaderBytes(h.data(), kFitsBlock), 0u);         // block 1 alone has no END
+    for (char c : h)
+        EXPECT_TRUE(c >= 0x20 && c <= 0x7E);
+    EXPECT_EQ(value(h, "TELFOCAL"), "700.");
+    EXPECT_EQ(value(h, "SWCREATE"), "OAFE Link 0.12.0");  // cards before the blanks still read
+    // A stack: the same size with and without its HISTORY cards (hw/Session rewrites it in place).
+    f.bitpix     = -32;
+    f.stackCount = 20;
+    const size_t before = h.size();
+    f.history           = "line one\nline two";
+    h                   = header(f);
+    EXPECT_EQ(h.size(), before);
+    EXPECT_NE(h.find("HISTORY line two"), std::string::npos);
+    // The sky alone (a light stack with no optics set up) makes two blocks too.
+    bridge::SkyCards sky;
+    sky.has  = true;
+    f.optics = nullptr;
+    f.sky    = &sky;
+    EXPECT_EQ(header(f).size(), kFitsHeaderMax);
+    // Optics from before m18 (no TELFOCAL: an old run re-stacked) and no sky: one block.
+    bridge::FitsOptics old{201.6, 76, 1.4, 1.432, "76/700 mm", "afocal"};
+    f.optics = &old;
+    f.sky    = nullptr;
+    h        = header(f);
+    EXPECT_EQ(h.size(), kFitsBlock);
+    EXPECT_EQ(fitsHeaderBytes(h.data(), h.size()), kFitsBlock);
+    EXPECT_EQ(value(h, "TELFOCAL"), "<none>");
+    sky.has = false;  // a sky that did not run: nothing, one block
+    f.sky   = &sky;
+    EXPECT_EQ(header(f).size(), kFitsBlock);
+    EXPECT_EQ(value(header(f), "SKYMETH"), "<none>");
+    // A header cut before END, or junk: 0.
+    EXPECT_EQ(fitsHeaderBytes(h.data(), 5 * kFitsCard), 0u);
+    EXPECT_EQ(fitsHeaderBytes(std::string(kFitsHeaderMax, 'x').data(), kFitsHeaderMax), 0u);
+    // No room for the second block: nothing.
+    f.sky = nullptr;
+    f.optics = &o;
+    char small[kFitsBlock];
+    EXPECT_EQ(fitsHeader(f, small, sizeof(small)), 0u);
+}
+
+// test_mixed_header_blocks: a re-stack of an old session next to a new one reads one-block and two-block frames; each
+// frame's rows start at its own header's size (hw/Session readJob through fitsHeaderBytes), and every card is found.
+TEST(FitsTest, MixedHeaderBlocks)
+{
+    const bridge::FitsOptics o = separate(), old{201.6, 76, 1.4, 1.432, "76/700 mm", "afocal"};
+    std::vector<std::string> files;
+    for (const bridge::FitsOptics *opt : {&old, &o})
+    {
+        FitsHeader f = frame();
+        f.width      = 4;
+        f.height     = 2;
+        f.optics     = opt;
+        f.mode       = "b2ispB";
+        f.ccd        = 21.5;
+        std::string file = header(f);
+        const uint8_t adu[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+        uint8_t rows[16];
+        fitsRow16(adu, 8, rows);
+        file.append(reinterpret_cast<const char *>(rows), sizeof(rows));
+        file.append(fitsPadding(sizeof(rows)), '\0');
+        files.push_back(file);
+    }
+    EXPECT_EQ(files[0].size(), kFitsBlock * 2);  // one header block + one data block
+    EXPECT_EQ(files[1].size(), kFitsBlock * 3);
+    for (const std::string &file : files)
+    {
+        // What readJob does: the first two blocks (or what the file has), the rows at the header's size.
+        std::string head = file.substr(0, bridge::kFitsHeaderMax);
+        head.resize(bridge::kFitsHeaderMax, ' ');
+        const size_t at = bridge::fitsHeaderBytes(head.data(), head.size());
+        ASSERT_GT(at, 0u);
+        const auto *row = reinterpret_cast<const uint8_t *>(file.data() + at + 2 * 4);  // row 1, pixel 0
+        EXPECT_EQ(row[0] ^ 0x80, 5);
+        EXPECT_EQ(value(head, "OAFEMODE"), "b2ispB");
+        EXPECT_EQ(value(head, "CCD-TEMP"), "21.5");
+        EXPECT_EQ(value(head, "FOCALLEN"), "201.6");
+        EXPECT_EQ(value(head, "TELFOCAL"), at == kFitsBlock ? "<none>" : "700.");
+        // hw/BayerFix and the master readers look at block 1 only: the CFA and mode cards are there in both.
+        EXPECT_NE(std::string(head, 0, kFitsBlock).find("OAFEMODE= 'b2ispB "), std::string::npos);
+        EXPECT_NE(std::string(head, 0, kFitsBlock).find("BAYERPAT= 'BGGR "), std::string::npos);
+    }
+}
+
+// Every card at once (the fullest stack and frame of FullestHeaderFitsOneBlock, the separate optics, every sky card at
+// its widest): it fits two blocks, END last of them at the most, and every card reads back.
+TEST(FitsTest, FullestTwoBlockHeader)
+{
+    bridge::FitsOptics o{2016.0, 76, 1.4, 0.1432, "500/5000 mm", "afocal, eyepiece 12.5 mm, reducer 0.333x, camera lens 99.99 mm"};
+    o.telFocal = 5000;
+    o.eyepFl   = 12.5;
+    o.eyepAfov = 100;
+    o.barlow   = 0.333;
+    o.camLens  = 99.99;
+    std::snprintf(o.camPos, sizeof(o.camPos), "eyepiece");
+    bridge::SkyCards sky;
+    sky.has     = true;
+    sky.sqm     = 21.987f;
+    sky.zp      = 23.45f;
+    sky.rms     = 0.123f;
+    sky.nStars  = 999;
+    sky.alt     = -89;
+    sky.altBand = -90;
+    std::snprintf(sky.flags, sizeof(sky.flags), "moon,twilight,floor");
+    std::snprintf(sky.err, sizeof(sky.err), "nodark");
+    char hist[3 * 80];
+    const bridge::StackHistory sh{false, "12.345s_x8_b2ispB_notemp.fits", 255.0, 5.0f, 5.0f, 5.0f, 12135,
+                                  bridge::StackComb::Clip, 100.0, 1213440, 1213440};
+    ASSERT_TRUE(bridge::sessionStackHistory(sh, hist, sizeof(hist)));
+    FitsHeader f = frame();
+    f.bitpix     = -32;
+    f.stackCount = 999;
+    f.history    = hist;
+    f.optics     = &o;
+    f.sky        = &sky;
+    f.vts        = 32767;
+    f.mode       = "b2ispB";
+    f.temp       = "notemp";
+    f.bias       = 16.25;
+    f.die        = 58.5;
+    f.binning    = 2;
+    f.objRa      = "23 59 59.9";
+    f.objDec     = "-89 59 59";
+    f.hasLat = f.hasLon = true;
+    f.siteLat           = -89.999999;
+    f.siteLon           = -179.999999;
+    std::string h = header(f);
+    ASSERT_EQ(h.size(), bridge::kFitsHeaderMax);
+    const size_t endAt = h.find("END" + std::string(77, ' ')) / kFitsCard + 1;
+    EXPECT_LE(endAt, 72u);
+    EXPECT_EQ(value(h, "TELFOCAL"), "5000.");
+    EXPECT_EQ(value(h, "EYEPFL"), "12.5");
+    EXPECT_EQ(value(h, "EYEPAFOV"), "100.");
+    EXPECT_EQ(value(h, "BARLOW"), "0.333");
+    EXPECT_EQ(value(h, "CAMLENS"), "99.99");
+    EXPECT_EQ(value(h, "CAMPOS"), "eyepiece");
+    EXPECT_EQ(value(h, "SKYMAG"), "21.99");
+    EXPECT_EQ(value(h, "SKYZP"), "23.45");
+    EXPECT_EQ(value(h, "SKYNSTAR"), "999");
+    EXPECT_EQ(value(h, "SKYRMS"), "0.12");
+    EXPECT_EQ(value(h, "SKYALT"), "-89");
+    EXPECT_EQ(value(h, "SKYALTB"), "-90");
+    EXPECT_EQ(value(h, "SKYFLAG"), "moon,twilight,floor");
+    EXPECT_EQ(value(h, "SKYERR"), "nodark");
+    EXPECT_EQ(value(h, "SKYMETH"), "oafe-sky 1");
+    EXPECT_EQ(value(h, "SWCREATE"), "OAFE Link 0.12.0");
+    EXPECT_NE(h.find("HISTORY sigma-clip kappa 3"), std::string::npos);
+    // The fullest 16-bit frame (CCD-TEMP and OAFEK, no count, history or sky) fits too.
+    f.bitpix     = 16;
+    f.stackCount = 0;
+    f.history    = nullptr;
+    f.sky        = nullptr;
+    f.bias       = -1;
+    f.ccd        = -22.96;
+    f.k          = 0.9871;
+    h            = header(f);
+    ASSERT_EQ(h.size(), bridge::kFitsHeaderMax);
+    EXPECT_EQ(value(h, "CCD-TEMP"), "-23.0");
+    EXPECT_EQ(value(h, "CAMPOS"), "eyepiece");
+}
+
+// The sky cards carry only what is set: no master dark gives SKYZP and SKYERR without SKYMAG; location mode off gives
+// the band only; prime focus has no eyepiece or camera lens card. No sky or optics card holds a site value.
+TEST(FitsTest, SkyAndOpticsCardsOnlyWhatIsSet)
+{
+    bridge::SkyCards sky;
+    sky.has     = true;
+    sky.zp      = 22.5f;
+    sky.nStars  = 12;
+    sky.altBand = 40;
+    std::snprintf(sky.err, sizeof(sky.err), "nodark");
+    bridge::FitsOptics o = separate();
+    o.eyepFl = o.eyepAfov = o.camLens = 0;  // prime focus
+    std::snprintf(o.camPos, sizeof(o.camPos), "prime");
+    FitsHeader f = frame();
+    f.bitpix     = -32;
+    f.stackCount = 3;
+    f.optics     = &o;
+    f.sky        = &sky;
+    const std::string h = header(f);
+    EXPECT_EQ(value(h, "SKYMAG"), "<none>");
+    EXPECT_EQ(value(h, "SKYRMS"), "<none>");
+    EXPECT_EQ(value(h, "SKYZP"), "22.50");
+    EXPECT_EQ(value(h, "SKYNSTAR"), "12");
+    EXPECT_EQ(value(h, "SKYERR"), "nodark");
+    EXPECT_EQ(value(h, "SKYALT"), "<none>");
+    EXPECT_EQ(value(h, "SKYALTB"), "40");
+    EXPECT_EQ(value(h, "SKYFLAG"), "");
+    EXPECT_EQ(value(h, "SKYMETH"), "oafe-sky 1");
+    EXPECT_EQ(value(h, "EYEPFL"), "<none>");
+    EXPECT_EQ(value(h, "EYEPAFOV"), "<none>");
+    EXPECT_EQ(value(h, "CAMLENS"), "<none>");
+    EXPECT_EQ(value(h, "BARLOW"), "1.");
+    EXPECT_EQ(value(h, "CAMPOS"), "prime");
+    EXPECT_EQ(value(h, "SITELAT"), "<none>");
+    EXPECT_EQ(value(h, "SITELONG"), "<none>");
+    // A quote in a flag fails the header (never a broken card).
+    std::snprintf(sky.flags, sizeof(sky.flags), "it's");
+    char buf[bridge::kFitsHeaderMax];
+    EXPECT_EQ(fitsHeader(f, buf, sizeof(buf)), 0u);
+}

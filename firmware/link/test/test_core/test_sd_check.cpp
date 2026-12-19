@@ -704,3 +704,41 @@ TEST(SdCheckTest, DarkRunsBesideTheMasters)
         EXPECT_EQ(r2.unknown, x != runs + "/" + a + "/sub") << x;
     }
 }
+
+// test_mixed_header_blocks (m18), the card check's side: a run stack's part is whole by its own header's size, one block
+// (a re-stack of an old run) or two (a light stack since m18). A two-block part cut by exactly one block has a one-block
+// stack's size: it is not whole and goes.
+TEST(SdCheckTest, StackPartsWholeByTheirOwnHeaderBlocks)
+{
+    char one[bridge::kFitsBlock], two[bridge::kFitsHeaderMax];
+    bridge::FitsHeader h{-32, 100, 50, 20, 4, nullptr, "M42", "GRBG", "LIGHT", 3, nullptr, "t", nullptr, nullptr, 0};
+    ASSERT_EQ(bridge::fitsHeader(h, one, sizeof(one)), bridge::kFitsBlock);
+    bridge::SkyCards sky;
+    sky.has = true;
+    h.sky   = &sky;
+    ASSERT_EQ(bridge::fitsHeader(h, two, sizeof(two)), bridge::kFitsHeaderMax);
+    const long data = 20160;  // 100 x 50 x 4 = 20000, padded to 7 blocks
+    FakeFs fs;
+    marked(fs);
+    const std::string a = "M42_20s_x2_n3_20261205213000", b = "M31_20s_x2_n3_20261205214000",
+                      c = "M33_20s_x2_n3_20261205215000";
+    for (const std::string &x : {kN5, kN5 + "/RAWS", kN5 + "/STACKED"})
+        fs.dir(x);
+    auto part = [&](const std::string &id, const char *hdr, size_t n, long size) {
+        fs.dir(kN5 + "/RAWS/" + id);
+        const std::string p = kN5 + "/RAWS/" + id + "/" + id + ".fits.part";
+        fs.file(p);
+        fs.heads[p] = std::string(hdr, n);
+        fs.sizes[p] = size;
+        return kN5 + "/RAWS/" + id + "/" + id;
+    };
+    const std::string ra = part(a, one, sizeof(one), static_cast<long>(bridge::kFitsBlock) + data);
+    const std::string rb = part(b, two, sizeof(two), static_cast<long>(bridge::kFitsHeaderMax) + data);
+    const std::string rc = part(c, two, sizeof(two), static_cast<long>(bridge::kFitsBlock) + data);  // cut
+    const Report r = check(fs, "/sd");
+    EXPECT_EQ(r.errors, 0);
+    EXPECT_EQ(fs.kind(ra + ".fits"), Kind::File);
+    EXPECT_EQ(fs.kind(rb + ".fits"), Kind::File);
+    EXPECT_EQ(fs.kind(rc + ".fits"), Kind::None);
+    EXPECT_EQ(fs.kind(rc + ".fits.part"), Kind::None);
+}

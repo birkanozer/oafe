@@ -327,6 +327,12 @@ TEST(SolveCatalog, HeaderTilesAndDecode)
     EXPECT_NEAR(s.ra, (3 + 0.5) * w, 1e-3);
     EXPECT_NEAR(s.dec, 10.5, 1e-3);
     EXPECT_NEAR(s.mag, 9.5, 1e-6);
+    EXPECT_NEAR(s.bv, 0.0, 1e-6);
+    // BT-VT (bytes 6-7, mmag): 0.651 mag; -32768 = unknown.
+    const uint8_t rec2[8] = {0xFF, 0x7F, 0xFF, 0x3F, 0x1C, 0x25, 0x8B, 0x02};
+    EXPECT_NEAR(catDecode(cf, bands.data(), tt, rec2).bv, 0.651, 1e-6);
+    const uint8_t rec3[8] = {0xFF, 0x7F, 0xFF, 0x3F, 0x1C, 0x25, 0x00, 0x80};
+    EXPECT_TRUE(std::isnan(catDecode(cf, bands.data(), tt, rec3).bv));
 }
 
 TEST(SolveCatalog, BinnedStarsToPixels)
@@ -370,6 +376,55 @@ void check(const SolveResult &r, const Truth &t, Stats &s)
     s.worstScale = std::max(s.worstScale, sc);
 }
 }  // namespace
+
+// The sky meter maps a solve's pixels back to the binned session's star image (= its luminance cells).
+TEST(SolveCatalog, PixelsToBinnedRoundTrip)
+{
+    const Star in[2] = {{320.0f, 237.0f, 10}, {101.25f, 400.5f, 9}};
+    SolveStar out[2];
+    ASSERT_EQ(solveStarsFromBinned(in, 2, 2560, 1896, 1e6f, out), 2);
+    for (int i = 0; i < 2; ++i)
+    {
+        float bx = 0, by = 0;
+        solveBinnedOf(out[i].x, out[i].y, 2560, 1896, bx, by);
+        EXPECT_NEAR(bx, in[i].x, 1e-4);
+        EXPECT_NEAR(by, in[i].y, 1e-4);
+    }
+}
+
+TEST(Solver, PairsBounded)
+{
+    const RaDec mount{83.8, -5.4};
+    const std::vector<CatStar> cat = sky(mount, 8, 35, 9);
+    const Truth t{offset(mount, 2, 40), 1.42, 200, -1, 0};
+    const std::vector<SolveStar> img = detect(render(cat, t), Noise{}, 3);
+    SolvePair pairs[kMaxPhotPairs + 1];
+    for (SolvePair &p : pairs)
+        p = {0, 0, -1};
+    const SolveResult r = plateSolve(img.data(), static_cast<int>(img.size()), cat.data(), static_cast<int>(cat.size()),
+                                     mount, params(), nullptr, nullptr, pairs, kMaxPhotPairs);
+    ASSERT_TRUE(r.ok);
+    ASSERT_LE(r.matched, kMaxPhotPairs);  // a pair per image star at most
+    EXPECT_EQ(pairs[kMaxPhotPairs].cat, -1);
+    for (int i = 0; i < r.matched; ++i)
+    {
+        ASSERT_GE(pairs[i].cat, 0);
+        ASSERT_LT(pairs[i].cat, static_cast<int>(cat.size()));
+        // The catalog star of each pair, projected by the solution, lands on its image star (the detector's 0.7 px
+        // scatter, no distortion in this field): the projection the photometry measures at.
+        double x = 0, y = 0;
+        ASSERT_TRUE(solvePixelOf(r.centre, r.rotDeg, r.scale, r.parity, {cat[pairs[i].cat].ra, cat[pairs[i].cat].dec}, x,
+                                 y));
+        EXPECT_LT(std::hypot(x - pairs[i].x, y - pairs[i].y), 4.0) << i;
+    }
+    // A smaller cap: only that many written.
+    SolvePair few[3] = {{0, 0, -1}, {0, 0, -1}, {0, 0, -1}};
+    const SolveResult r2 = plateSolve(img.data(), static_cast<int>(img.size()), cat.data(),
+                                      static_cast<int>(cat.size()), mount, params(), nullptr, nullptr, few, 2);
+    ASSERT_TRUE(r2.ok);
+    EXPECT_GE(few[1].cat, 0);
+    EXPECT_EQ(few[2].cat, -1);
+}
 
 TEST(Solver, SyntheticFields)
 {

@@ -99,7 +99,8 @@ the device.
   by more than the sky itself), so no `SKYMAG` is written (`SKYERR = nodark`); the zero point still is (the annulus
   takes the local level). Sun and Moon
   from a low-precision series in `core/`.
-- Result: `{ ok, sqm, zp, colourTerm, nStars, rms, alt, flags, reason }`; reasons `nosolve`, `nocat`, `fewstars`.
+- Result: `{ ok, sqm, zp, colourTerm, nStars, rms, alt, flags, reason }`; reasons `nosolve`, `nocat`, `fewstars`
+  (`SKYERR` also `nodark`, `noscale`: no optics set, `busy`: another solve was running).
   No site or clock: the SQM is still written, the altitude and the Moon and twilight flags are left out.
 
 ### Session end (A)
@@ -107,7 +108,8 @@ the device.
 - Measured from the session's **last light frame** (calibrated as written; re-read from the card when no longer in
   RAM), before the stack starts, so the stack FITS, the JPEG's EXIF and the session text get it in the one pass they
   have today. A clouded or trailed last frame (`nosolve`, `fewstars`) falls back to the frame before it, at most three.
-- Adds a few seconds before the stack; the recheck at :3390 also checks `solve::busy()`, fixing the race.
+- Adds a few seconds before the stack, all tries together at most 30 s (`cfg::kSkyMaxMs`; past it the last reason);
+  the recheck at :3390 also checks `solve::busy()`, fixing the race.
 - It never fails the session: any failure writes `SKYERR = <reason>` and the stack runs as before.
 - A re-stack copies the `sky:` line of the session text into the new stack's cards; no new solve. A session from before
   m18 (no `sky:` line) gets no sky cards and no `SKYERR`.
@@ -125,10 +127,19 @@ the device.
     measured), `SKYMETH` (`oafe-sky 1`: method and version, so m26 compares like with like).
   - Optics (frames and stacks): `TELFOCAL` (mm, the telescope's or finder's own), `EYEPFL` (mm, absent at prime
     focus), `EYEPAFOV` (deg, when known), `BARLOW` (factor, 1 = none), `CAMLENS` (mm, afocal only), `CAMPOS`
-    (`eyepiece`, `finder` or `prime`); `FOCALLEN` (effective) and `INSTRUME` kept.
+    (`eyepiece`, `finder` or `prime`); `FOCALLEN` (effective) and `INSTRUME` kept. The aperture stays the standard
+    `APTDIA` (mm; absent for a finder preset), on frames and stacks; no separate `APERTURE` card.
+  - `SKYZP` convention (as built, `core/Photometry` and `hw/Session skyMeasure`): the unit is one luminance cell, the
+    SUM of a 2x2 CFA cell's four stored 8-bit pixels (ADU, bias and dark subtracted with a master, else the pedestal in);
+    `t` in "mag for 1 ADU/s" is one frame's exposure (the measured frame is a single light frame, never the stack);
+    a stack's `EXPTIME` is per frame too (`STACKCNT` frames: total = `EXPTIME` x `STACKCNT`). At the frame's `GAIN`
+    and 2x2 binning (a cell = 4x4 sensor pixels, so its scale is 4 x the solve's per-pixel scale).
+  - Session text: `sky: [sqm=] [zp=] [n=] [rms=] [alt=<whole deg>] [altb=<band edge>] flags=<list> [err=] meth=oafe-sky 1`
+    (`alt=` only with location `exact`, `altb=` the band); the frames it came from in `sky meter:` lines.
 - **Altitude and the site:** with the pointing and the time, a session's altitude narrows down where it was taken. With
-  the optics location mode `lat` or `exact` (the user chose to carry the site) `SKYALT` is written in whole degrees;
-  with `off` or `fuzzy` only `SKYALTB` is written, a 10-degree band (user 2026-12-19). Across many files with exact
+  the optics location mode `exact` (the user chose to carry the site) `SKYALT` is written in whole degrees; with `off`,
+  `fuzzy` or `lat` only `SKYALTB` is written, a 10-degree band (user 2026-12-19; `lat` moved to the band at the final
+  review, 2026-12-20: a whole altitude with the latitude, the time and the pointing gives the longitude back). Across many files with exact
   times and pointings a band still leaks more than one file does (a target crossing a band edge pins it): acceptable
   on the user's own card; m26's export re-bins or strips it (an m26 rule). m16 hides `SKYALT` and `SKYALTB` with the
   site keys (added to m16's `HIDDEN_KEYS` in its t04).
@@ -161,7 +172,7 @@ the device.
    re-stack copies it from the text.
 4. A failed measurement never fails a session; `SKYERR` says why.
 5. Light stack and frame headers grow to two blocks, read through one helper; masters stay one block.
-6. `SKYALT` with location mode `lat`/`exact`, `SKYALTB` (10-degree band) otherwise (user); m16 hides both.
+6. `SKYALT` with location mode `exact` only, `SKYALTB` (10-degree band) otherwise, `lat` too (user); m16 hides both.
 7. At least 8 usable stars, measured at the catalog positions; the 25 mm eyepiece gets 13-18 on the default presets,
    12.5 mm and shorter will often give `fewstars` (model, not measured).
 11. Dark sites get a lower bound (`floor`); no master dark, no sky value (`nodark`). The meter is exact for suburban and

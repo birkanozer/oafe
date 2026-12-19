@@ -32,6 +32,39 @@ const utcOf = (d) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.sl
 const hhmm = (d) => !d ? "" : utcOf(d).toLocaleTimeString(getLang(), { hour: "2-digit", minute: "2-digit" });
 const viewable = (name) => /\.(jpg|fits)$/i.test(name);
 
+// ---- Sky brightness: the `sky:` line of a session's text (core/Sky skyLine), shown in its list row ----
+const CALC = "https://birkanozer.github.io/oafe/calc.html";
+// "sky: [sqm=20.41 ][zp= ][n= ][rms= ][alt= ][altb= ]flags=moon,floor [err=nodark ]meth=oafe-sky 1" -> {sqm (NaN: none),
+// flags, err}; null when the text has no such line (a session from before the sky meter). The last line wins.
+export function skyOfText(txt) {
+  const ls = [...String(txt).matchAll(/^sky: (.*) meth=oafe-sky 1\r?$/gm)];
+  if (!ls.length) return null;
+  const k = {};
+  for (const w of ls[ls.length - 1][1].split(" ")) k[w.slice(0, w.indexOf("="))] = w.slice(w.indexOf("=") + 1);
+  return { sqm: /^\d+(\.\d+)?$/.test(k.sqm) ? +k.sqm : NaN, flags: k.flags ? k.flags.split(",") : [], err: k.err || "" };
+}
+const skyCache = new Map(); // text path -> the line's value (a row after a reload asks again)
+let skyChain = Promise.resolve(); // one text at a time: the Link's card reads are one job at a time
+// Fills `box` (the row's second meta line) once the row is on screen, from the session text.
+const skySeen = new IntersectionObserver((es) => es.forEach((e) => {
+  if (!e.isIntersecting) return;
+  skySeen.unobserve(e.target);
+  const box = e.target, path = box.dataset.txt;
+  skyChain = skyChain.then(async () => {
+    if (!box.isConnected) return;
+    if (!skyCache.has(path)) {
+      skyCache.set(path, await fetchApi(fileUrl(path), { cache: "no-store", ms: 30000 }, async (r) => (r.ok ? skyOfText(await r.text()) : null)).catch(() => null));
+    }
+    const v = skyCache.get(path);
+    if (!v) return;
+    const flag = { moon: t("imSkyMoon"), twilight: t("imSkyTwilight"), floor: t("imSkyFloor") }, why = { nosolve: t("imSkyNosolve"), nocat: t("imSkyNocat"), fewstars: t("imSkyFewstars"), nodark: t("imSkyNodark"), noscale: t("imSkyNoscale"), busy: t("imSkyBusy") };
+    if (Number.isFinite(v.sqm)) {
+      box.append([t("imSky", v.sqm.toFixed(1)), ...v.flags.map((f) => flag[f]).filter(Boolean)].join(" · ") + " ",
+        el("a", { href: CALC + "?sky=" + v.sqm.toFixed(2) + (v.flags.includes("floor") ? "&floor=1" : ""), target: "_blank", rel: "noopener" }, t("imSkyCalc")));
+    } else if (v.err) box.append(t("imSkyNone", why[v.err] || v.err));
+  });
+}));
+
 // ---- Preview (overlay): a JPEG in an <img>, a FITS frame or stack drawn on a canvas, both at full size ----
 // Both are fetched through the page's limiter (the body holds a socket), with a 10 min timer only (a big stack on weak
 // WiFi takes minutes). Close (or STOP) aborts the transfer, so the Link's worker is free again.
@@ -257,7 +290,9 @@ function runRow(g, dir, it, msg, reload) {
     : t(it.master ? "imDelRawAsk" : "imDelNoMaster", it.name, it.count, it.exp, it.gain);
   if (!it.running) acts.append(btn(t(dark && it.master ? "imDelRaw" : "fsDelete"), () => del(raws ? path : jpg, ask1, msg, reload, shown, dark && it.master), "danger"));
   const at = !it.date ? "" : dir === RUNS ? fmtDate(utcOf(it.date)) : hhmm(it.date);
-  return el("li", { class: "frow" }, el("div", { class: "name" }, [at, name].filter(Boolean).join(" "), el("span", { class: "meta" }, meta)),
+  const sky = el("span", { class: "meta", "data-txt": path + "/" + runFile(it.name, "txt") });
+  if (g === "sessions" && it.txt && !it.running) skySeen.observe(sky);
+  return el("li", { class: "frow" }, el("div", { class: "name" }, [at, name].filter(Boolean).join(" "), el("span", { class: "meta" }, meta), sky),
     acts, el("div", { class: "sub" }, frames, more, fmsg));
 }
 function nightBox(n, open) {

@@ -230,6 +230,15 @@ class ReadersTest(unittest.TestCase):
         self.assertEqual(got, [k for k, _ in EXPECT_EXIF])
         self.assertFalse([k for k in got if k.startswith("GPS") or k.startswith("SITE")])
 
+    def test_exif_values_with_spaces(self):  # a value runs to the next KEY=; a site value never reaches the table
+        c = ("IMAGETYP=LIGHT OBJCTRA=12 30 00 OBJCTDEC=-05 23 28 SKYMAG=20.41 SKYFLAG=moon,floor SKYMETH=oafe-sky 1"
+             " SITELAT=41.5 SKYALT=43 TELFOCAL=700,SITELONG=29.0 SKYALTB=40 EYEPFL=25")
+        got = {f["key"]: f["value"] for f in self.run_js("jpeg", jpeg(c))["fields"]}
+        self.assertEqual((got["OBJCTRA"], got["OBJCTDEC"], got["SKYMETH"]), ("12 30 00", "-05 23 28", "oafe-sky 1"))
+        self.assertEqual((got["SKYMAG"], got["SKYFLAG"], got["TELFOCAL"], got["EYEPFL"]), (20.41, "moon,floor", 700, 25))
+        self.assertFalse([k for k in got if k.startswith("SITE")])
+        self.assertFalse([v for v in got.values() if "41.5" in str(v) or "29.0" in str(v)])
+
     def test_fits_site_cards_not_hidden_by_reader(self):  # the page hides them; the reader stays a plain reader
         r = self.run_js("fits", fits(image_cards(8, 1, 1, [num("SITELAT", "41.")]), b"\0"))
         self.assertIn("SITELAT", [c["key"] for c in r["cards"]])

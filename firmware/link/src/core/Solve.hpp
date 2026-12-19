@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -182,6 +183,7 @@ struct CatStar
     float ra;  // degrees, ICRS (J2000)
     float dec;
     float mag;
+    float bv = NAN;  // BT-VT (the record's col), NaN when unknown: the sky meter's colour term (m18)
 };
 bool catParseHeader(const uint8_t *p, size_t n, CatFile &out);  // false: not a stars.bin v1 or inconsistent
 // Offsets in the file: the band table after the header, then (tiles + 1) u32 star starts, then the stars.
@@ -243,11 +245,22 @@ struct Star;  // core/Stack.hpp
 // frame centre; stars farther than maskPx from the centre (the vignetted edge) are dropped. Order kept; returns the
 // count.
 int solveStarsFromBinned(const Star *in, int n, int w, int h, float maskPx, SolveStar *out);
+// The inverse: full-resolution pixels from the centre (a solve's, solvePixelOf's) -> star-image pixels of the binned
+// w x h frame (cell centres at integers; a binned session's star image is its luminance grid, core/Photometry).
+void solveBinnedOf(double x, double y, int w, int h, float &bx, float &by);
 // img: stars brightest first (at most kSolveMaxImg used); cat: the catalog around the hint (any order). cancel(ctx)
 // is called between patches; true ends the search (ok false). Uses heap scratch proportional to nCat.
+// pairs (optional): the final fit's matched pairs, min(matched, pairCap) of them (a pair per image star at most, so
+// kMaxPhotPairs holds them all): the image star's x/y as given and the index of its star in `cat`.
 constexpr int kSolveMaxImg = 40;
+struct SolvePair
+{
+    float x, y;  // img's
+    int cat;     // index into cat
+};
+constexpr int kMaxPhotPairs = kSolveMaxImg;
 SolveResult plateSolve(const SolveStar *img, int nImg, const CatStar *cat, int nCat, RaDec hint, const SolveParams &p,
-                       bool (*cancel)(void *), void *ctx);
+                       bool (*cancel)(void *), void *ctx, SolvePair *pairs = nullptr, int pairCap = 0);
 
 // Where `sky` falls on a solved frame: full-resolution pixels from the frame centre (solveStarsFromBinned's), from the
 // solve's centre, rotation (rotDeg), scale ("/px) and parity (-1 mirrored, else normal), the solver's linear model (its

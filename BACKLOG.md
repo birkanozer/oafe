@@ -57,17 +57,14 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] t05 four languages, `sw.js`, wiki, CHANGELOG, CLAUDE.md decision line
 - Notes: plan `plans/m17-pages-measure/`. Starts after m18 lands on dev (shared `pages/lang`, `labels.js`, `exif.js`).
   Model estimate for views with no matches deferred until a point-source model exists.
-### m18-sky-meter — the Link measures the sky brightness (SQM) at each session's end and writes it with the optics as separate values · status: active · est. 2 d (1-1.5 elapsed)
-- [ ] t01 two-block FITS headers (one reader helper) and optics cards (TELFOCAL, EYEPFL, EYEPAFOV, BARLOW, CAMLENS,
-  CAMPOS; FOCALLEN kept) in FITS and EXIF; camera-lens prompt on the phone
-- [ ] t02 `core/Photometry`: forced aperture photometry at catalog positions, zero point, sky per star, Sun/Moon flags
-- [ ] t03 session end: last light frame measured before the stack, SKY cards, `sky:` line, re-stack copy
-- [ ] t04 phone value, `pages/calc?sky=`, five languages, wiki, CHANGELOG
-- [ ] t06 sky night (bench, user's go): values vs a typical SQM, zero point across the frame, star counts per eyepiece
-- Notes: design `plans/m18-sky-meter/design.md`, plan `plan.md` (approved 2026-12-19). Numbers are a model until t06:
-  25 mm gives 13-18 usable stars, 12.5 mm often `fewstars`; dark sites get a lower bound (`floor`); no master dark ->
-  no SQM. Measure sky (C, zenith) moved to m27.
-
+### m18-sky-meter — sky brightness (SQM) at each session's end, optics as separate values · status: shipped v0.22.0-beta.9, waits for the sky night
+- [ ] t06 sky night (bench, user's go to flash): values vs a typical SQM, zero point across the frame, star counts per
+  eyepiece, the matched-pair rms in the session text, the 30 s budget, PSRAM use (sky buffers ~1.8 MB, catalog stars
+  16 B) and the solve task's free stack
+- Notes: design `plans/archive/m18-sky-meter/design.md`. Numbers are a model until t06: 25 mm gives 13-18 usable stars,
+  12.5 mm often `fewstars`; dark sites get a lower bound (`floor`); no master dark -> no SQM. Left from the review: no
+  retry when another solve is busy; each stack strip re-reads the two-block header; the phone downloads the whole
+  session text for one line; photometry inherits the solver's catalog density cap.
 ### m20-mount-check — RA and DEC tightness, balance and belt tension measured from the drivers' load · status: planned · est. 1.5 d
 - [ ] t01 Drive Mount: read `SG_RESULT`/`CS_ACTUAL` along a fixed-speed test slew, LX200 extension, Link `ReplyShape`
 - [ ] t02 Link `core/`+`hw/`: the run (both axes and directions), baseline store, comparison; host tests
@@ -205,10 +202,12 @@ file. Slices and their order: `docs/architecture.md` §8.
   RA-ring limit check on the Link (the Drive never refuses for limits), return to the tracked target or home
 - [ ] t02 one session-mode frame (longer exposure allowed), m18 photometry, sky log `NIGHTS/<night>/SKY.txt`, card scan
 - [ ] t03 Camera page button and progress, five languages, wiki
-- Notes: rulings in `plans/m18-sky-meter/design.md` "m27-sky-zenith" (user 2026-12-19: zenith, SQM only). After the
+- Notes: rulings in `plans/archive/m18-sky-meter/design.md` "m27-sky-zenith" (user 2026-12-19: zenith, SQM only). After the
   m03 -> m08 -> m15 chain lands it also gets m03's STOP count and m15's LCD-move gate. Depends on m18.
 
 ## Fixes
+- Linux gcc -O2 `-Wformat-truncation`: `firmware/link/src/core/Session.cpp:520` copies a key into `MasterPick::key[12]`
+  (pre-existing; CI builds at -O0 and passes). Size the buffer to the longest key or use the key's own length.
 <!-- Bugs and small changes that are not worth a milestone; each ships as a fix. -->
 - [ ] **A hold run outlives a handover (found 2026-12-19, m12 + m03's Z).** A phone demoted while it holds an AZ/ALT
   pad keeps its run: its release (`:XSQ`) is refused as a watcher's, and with m03's Z the new prime's release of that

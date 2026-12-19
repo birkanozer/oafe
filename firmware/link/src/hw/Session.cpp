@@ -32,6 +32,7 @@
 #include "core/Nights.hpp"
 #include "core/Optics.hpp"
 #include "core/Session.hpp"
+#include "core/Sky.hpp"
 #include "core/Stack.hpp"
 #include "core/Version.hpp"
 #include "hw/Autofocus.hpp"
@@ -126,12 +127,13 @@ constexpr size_t kRunFileMax   = kRunPathMax;  // card-relative "<dir>/<leaf>.fi
 // Card room per session (sessionFitsCard): a 16-bit frame FITS, and the stack's 32-bit FITS plus its full-size colour
 // JPEG (counted at the uncompressed size, more than it ever takes).
 constexpr uint64_t fitsRound(uint64_t bytes) { return (bytes + kFitsBlock - 1) / kFitsBlock * kFitsBlock; }
-constexpr uint64_t kFrameFileBytes = kFitsBlock + fitsRound(static_cast<uint64_t>(kW) * kH * 2);
-constexpr uint64_t kStackFileBytes = kFitsBlock + fitsRound(static_cast<uint64_t>(kW) * kH * 4) + static_cast<uint64_t>(kW) * kH * 3;
+constexpr uint64_t kFrameFileBytes = kFitsHeaderMax + fitsRound(static_cast<uint64_t>(kW) * kH * 2);
+constexpr uint64_t kStackFileBytes = kFitsHeaderMax + fitsRound(static_cast<uint64_t>(kW) * kH * 4) + static_cast<uint64_t>(kW) * kH * 3;
 // core/MemBudget's sizes are these buffers'.
 static_assert(kMemRawFrame == static_cast<uint32_t>(kFull.fbW) * kFull.h, "full RAW frame");
 static_assert(kMemSessionRaw == 2u * kFbW * kH && kMemSessionCopy == static_cast<uint32_t>(kFbW) * kH, "binned RAW");
 static_assert(kMemCardIo == kIoRows * kRowBytes && kMemCardIoHalf == static_cast<size_t>(kW) * 4, "card buffer");
+static_assert(kMemCardIo >= kFitsHeaderMax, "readJob reads a header into the card buffer");
 static_assert(kMemBinned == sizeof(uint16_t) * kFull.binW * kFull.binH, "full star image");
 static_assert(kMemSessionBinned == sizeof(uint16_t) * kBinW * kBinH && kMemStackPreview == 3 * kMemSessionBinned,
               "binned star image");
@@ -223,6 +225,12 @@ int lastStarCount = 0;
 uint32_t lastStarMs = 0;
 uint32_t lastStarStart = 0;  // millis() when that frame's exposure began (the Frame loop's; a session's: 0)
 int lastStarW = 0, lastStarH = 0;  // that frame in sensor pixels (binned 2560x1896, full 2556x1920)
+// A light session's last frames' stars (lock; slot k % kSkyFrames holds frame k): the sky meter's frame and the ones
+// before it (skyMeasure). Never reset: a stack looks only at frames 1..N of its own session, all written by it.
+constexpr int kSkyFrames = 4;  // the last frame and three fall-backs
+Star skyStar[kSkyFrames][kMaxStars];
+int skyStarN[kSkyFrames] = {};
+int skyStarK[kSkyFrames] = {};
 TaskHandle_t stackTask = nullptr;
 
 const char *software()
@@ -311,6 +319,32 @@ struct BiasJob
     const char *path;
     double bias = -1;  // the last bias line's value, -1 when that line had none (or there was no bias line)
 };
+// The session text's last `sky:` line (core/Sky skyLineParse; a re-stack copies it): found stays false without one.
+struct SkyRead
+{
+    const char *path;
+    bool wholeAlt;
+    SkyCards cards;
+    bool found = false;
+};
+bool skyReadJob(void *p)
+{
+    auto *j = static_cast<SkyRead *>(p);
+    FILE *f = std::fopen(j->path, "r");
+    if (!f)
+        return false;
+    static char line[320];  // the SD task only (off its stack)
+    SkyCards c;
+    while (std::fgets(line, sizeof(line), f))
+        if (skyLineParse(line, j->wholeAlt, c))
+        {
+            j->cards = c;
+            j->found = true;
+        }
+    std::fclose(f);
+    return true;
+}
+
 bool biasJob(void *p)
 {
     auto *j = static_cast<BiasJob *>(p);
@@ -376,7 +410,7 @@ bool dirsJob(void *p)
 struct FrameJob
 {
     const char *path;
-    const char *hdr;  // whole header (kFitsBlock)
+    const char *hdr;  // whole header (hdrLen: one or two blocks)
     size_t hdrLen;
     const uint8_t *fb;
     uint8_t *io;      // kIoRows * kRowBytes, internal
@@ -434,7 +468,7 @@ struct ReadJob
     int n;
     uint8_t *adu;
     uint8_t *io;
-    char *hdr;  // optional: the first kFitsBlock bytes (the header) too
+    char *hdr;  // optional: the header too (kFitsHeaderMax bytes; one block read is enough, the rest blank)
 };
 bool readJob(void *p)
 {
@@ -442,11 +476,17 @@ bool readJob(void *p)
     const int fd = open(j->path, O_RDONLY);  // POSIX, not stdio: big reads go straight to FatFs
     if (fd < 0)
         return false;
-    bool ok = true;
-    if (j->hdr)
-        ok = read(fd, j->hdr, kFitsBlock) == static_cast<ssize_t>(kFitsBlock);
-    const off_t at = static_cast<off_t>(kFitsBlock + static_cast<size_t>(j->y0) * kRowBytes);
-    ok             = ok && lseek(fd, at, SEEK_SET) == at;
+    // The header into hdr, else into the card buffer: one block (a master, a frame from before m18) or two (a light
+    // frame since m18); the rows start after it (core/Fits fitsHeaderBytes). Only the rows need its END.
+    char *h        = j->hdr ? j->hdr : reinterpret_cast<char *>(j->io);
+    const ssize_t got = read(fd, h, kFitsHeaderMax);
+    bool ok        = got >= static_cast<ssize_t>(kFitsBlock);
+    if (ok && got < static_cast<ssize_t>(kFitsHeaderMax))
+        std::memset(h + got, ' ', kFitsHeaderMax - static_cast<size_t>(got));
+    const size_t head = ok && j->n > 0 ? fitsHeaderBytes(h, kFitsHeaderMax) : kFitsBlock;
+    ok             = ok && head > 0;
+    const off_t at = static_cast<off_t>(head + static_cast<size_t>(j->y0) * kRowBytes);
+    ok             = ok && (j->n == 0 || lseek(fd, at, SEEK_SET) == at);
     for (int y = 0; ok && y < j->n; y += kIoRows)
     {
         const int rows   = j->n - y < kIoRows ? j->n - y : kIoRows;
@@ -983,20 +1023,23 @@ void logf(Stacker &s, const char *fmt, ...)
 // A re-stack takes binned runs only: frame 1 with an OAFEMODE card and 1280 wide. A full-resolution run made before the
 // binned sessions (or an old-form folder, all of them older) is refused "oldrun" before anything is written; no frame 1:
 // "frames". nullptr when it is a binned run.
-char restackHdr[kFitsBlock];  // a re-stack's header buffer (stack task only): frame 1's for notBinnedRun and restackScan's fields, then each frame's in its CCD-TEMP loop
+// The stack task's one header buffer (internal RAM, used in turn): a re-stack's frame 1 for notBinnedRun and restackScan's
+// fields, then each frame's in its CCD-TEMP loop; the old master's (a dark run) or the master's (a light run); the
+// stack's own header, written, then rewritten with the HISTORY cards.
+char stackHdr[kFitsHeaderMax];
 
 const char *notBinnedRun(const StackJob &j)
 {
     if (nights::legacyLeaf(j.id))
         return "oldrun";
     char path[kRunPathMax], v[72];
-    char *hdr = restackHdr;
+    char *hdr = stackHdr;
     framePath(j.dir, j.id, 1, path, sizeof(path));
     ReadJob r{path, 0, 0, nullptr, nullptr, hdr};  // the header only: no card buffer needed
     if (!sd::job(readJob, &r))
         return "frames";
-    const bool binned = fitsCard(hdr, kFitsBlock, "OAFEMODE", v, sizeof(v)) &&
-                        fitsCard(hdr, kFitsBlock, "NAXIS1", v, sizeof(v)) && std::atoi(v) == kW;
+    const bool binned = fitsCard(hdr, kFitsHeaderMax, "OAFEMODE", v, sizeof(v)) &&
+                        fitsCard(hdr, kFitsHeaderMax, "NAXIS1", v, sizeof(v)) && std::atoi(v) == kW;
     return binned ? nullptr : "oldrun";
 }
 
@@ -1020,47 +1063,64 @@ const char *restackScan(Stacker &s, BufSet &bufs)
     s.job.info   = bufs.get<FrameInfo>(frames, MemKind::PsramZero);
     if (!s.job.info)
         return "lowmem";
-    const char *hdr = restackHdr;
+    const char *hdr = stackHdr;
     char v[72];
-    if (fitsCard(hdr, kFitsBlock, "EXPTIME", v, sizeof(v)))
+    if (fitsCard(hdr, kFitsHeaderMax, "EXPTIME", v, sizeof(v)))
         s.job.exposure = std::atof(v);
-    if (fitsCard(hdr, kFitsBlock, "GAIN", v, sizeof(v)))
+    if (fitsCard(hdr, kFitsHeaderMax, "GAIN", v, sizeof(v)))
         s.job.gain = std::atoi(v);
-    s.job.vts = fitsCard(hdr, kFitsBlock, "OAFEVTS", v, sizeof(v)) ? std::atoi(v) : 0;
-    if (fitsCard(hdr, kFitsBlock, "OBJECT", v, sizeof(v)))
+    s.job.vts = fitsCard(hdr, kFitsHeaderMax, "OAFEVTS", v, sizeof(v)) ? std::atoi(v) : 0;
+    if (fitsCard(hdr, kFitsHeaderMax, "OBJECT", v, sizeof(v)))
         nights::nameTarget(v, s.job.req.target, sizeof(s.job.req.target));
     if (!sessionRestackOk(s.job.exposure, s.job.gain))  // a card's header: NaN, zero or out of range
         return "frames";
     // The run's date for the stack FITS (DATE-OBS), a master and its .txt: frame 1's, else none.
-    if (!fitsCard(hdr, kFitsBlock, "DATE-OBS", v, sizeof(v)) || !sessionTimeOfFits(v, s.job.req.time, sizeof(s.job.req.time)))
+    if (!fitsCard(hdr, kFitsHeaderMax, "DATE-OBS", v, sizeof(v)) || !sessionTimeOfFits(v, s.job.req.time, sizeof(s.job.req.time)))
         s.job.req.time[0] = '\0';
-    s.job.req.dark = fitsCard(hdr, kFitsBlock, "IMAGETYP", v, sizeof(v)) && std::strcmp(v, "DARK") == 0;
+    s.job.req.dark = fitsCard(hdr, kFitsHeaderMax, "IMAGETYP", v, sizeof(v)) && std::strcmp(v, "DARK") == 0;
     FitsOptics &o = s.job.optics;  // the optics the frames were taken with, not today's
     o             = FitsOptics{};
-    if (fitsCard(hdr, kFitsBlock, "FOCALLEN", v, sizeof(v)))
+    if (fitsCard(hdr, kFitsHeaderMax, "FOCALLEN", v, sizeof(v)))
         o.focalLen = std::atof(v);
-    if (fitsCard(hdr, kFitsBlock, "APTDIA", v, sizeof(v)))
+    if (fitsCard(hdr, kFitsHeaderMax, "APTDIA", v, sizeof(v)))
         o.aperture = std::atof(v);
-    if (fitsCard(hdr, kFitsBlock, "XPIXSZ", v, sizeof(v)))
+    if (fitsCard(hdr, kFitsHeaderMax, "XPIXSZ", v, sizeof(v)))
         o.pixelUm = std::atof(v);
-    if (fitsCard(hdr, kFitsBlock, "PIXSCALE", v, sizeof(v)))
+    if (fitsCard(hdr, kFitsHeaderMax, "PIXSCALE", v, sizeof(v)))
         o.scale = std::atof(v);
-    fitsCard(hdr, kFitsBlock, "TELESCOP", o.telescope, sizeof(o.telescope));
-    fitsComment(hdr, kFitsBlock, "optics: ", o.note, sizeof(o.note));
+    fitsCard(hdr, kFitsHeaderMax, "TELESCOP", o.telescope, sizeof(o.telescope));
+    fitsComment(hdr, kFitsHeaderMax, "optics: ", o.note, sizeof(o.note));
+    // The separate optics (m18; a frame from before has none: TELFOCAL 0, the stack gets none either). The card is
+    // untrusted: positive numbers and the three positions only.
+    const struct
+    {
+        const char *key;
+        double *to;
+    } sep[] = {{"TELFOCAL", &o.telFocal}, {"EYEPFL", &o.eyepFl}, {"EYEPAFOV", &o.eyepAfov}, {"BARLOW", &o.barlow},
+               {"CAMLENS", &o.camLens}};
+    for (const auto &c : sep)
+    {
+        const double x = fitsCard(hdr, kFitsHeaderMax, c.key, v, sizeof(v)) ? std::strtod(v, nullptr) : 0;
+        if (x > 0 && x < 1e6)
+            *c.to = x;
+    }
+    if (fitsCard(hdr, kFitsHeaderMax, "CAMPOS", v, sizeof(v)) &&
+        (!std::strcmp(v, "eyepiece") || !std::strcmp(v, "finder") || !std::strcmp(v, "prime")))
+        std::snprintf(o.camPos, sizeof(o.camPos), "%.11s", v);  // one of the three: fits
     // The frames' pointing as written; their site only as far as today's location setting allows (never wider).
-    if (!fitsCard(hdr, kFitsBlock, "OBJCTRA", s.job.objRa, sizeof(s.job.objRa)) ||
-        !fitsCard(hdr, kFitsBlock, "OBJCTDEC", s.job.objDec, sizeof(s.job.objDec)))
+    if (!fitsCard(hdr, kFitsHeaderMax, "OBJCTRA", s.job.objRa, sizeof(s.job.objRa)) ||
+        !fitsCard(hdr, kFitsHeaderMax, "OBJCTDEC", s.job.objDec, sizeof(s.job.objDec)))
         s.job.objRa[0] = s.job.objDec[0] = '\0';
     double lat = NAN, lon = NAN;
-    if (fitsCard(hdr, kFitsBlock, "SITELAT", v, sizeof(v)))
+    if (fitsCard(hdr, kFitsHeaderMax, "SITELAT", v, sizeof(v)))
         lat = std::strtod(v, nullptr);
-    if (fitsCard(hdr, kFitsBlock, "SITELONG", v, sizeof(v)))
+    if (fitsCard(hdr, kFitsHeaderMax, "SITELONG", v, sizeof(v)))
         lon = std::strtod(v, nullptr);
     s.job.site = opticsSite(optics::location(), !std::isnan(lat), lat, !std::isnan(lon), lon);
     // The run's temperature step (frame 1's OAFETEMP, rebuilt from its number: the card is untrusted; none: notemp) and
     // every frame's sensor reading (CCD-TEMP; NaN without one): the master pick, a dark's master key, the session text.
     int c = 0;
-    if (fitsCard(hdr, kFitsBlock, "OAFETEMP", v, sizeof(v)) && std::sscanf(v, "t%d", &c) == 1 && c >= -100 && c <= 100)
+    if (fitsCard(hdr, kFitsHeaderMax, "OAFETEMP", v, sizeof(v)) && std::sscanf(v, "t%d", &c) == 1 && c >= -100 && c <= 100)
         std::snprintf(s.job.tempKey, sizeof(s.job.tempKey), "t%d", c);
     else
         std::snprintf(s.job.tempKey, sizeof(s.job.tempKey), "%s", kTempKeyNone);
@@ -1070,9 +1130,9 @@ const char *restackScan(Stacker &s, BufSet &bufs)
             return "stopped";
         char path[kRunPathMax];
         framePath(s.job.dir, s.job.id, k, path, sizeof(path));
-        ReadJob r{path, 0, 0, nullptr, nullptr, restackHdr};  // the header only (frame 1's fields are read above)
+        ReadJob r{path, 0, 0, nullptr, nullptr, stackHdr};  // the header only (frame 1's fields are read above)
         float t = NAN;
-        if (!sd::job(readJob, &r) || !fitsCard(restackHdr, kFitsBlock, "CCD-TEMP", v, sizeof(v)) ||
+        if (!sd::job(readJob, &r) || !fitsCard(stackHdr, kFitsHeaderMax, "CCD-TEMP", v, sizeof(v)) ||
             std::sscanf(v, "%f", &t) != 1 || !(t >= -60 && t <= 200))  // untrusted: a plausible sensor C, else none
             t = NAN;
         s.job.info[k - 1].ccd = t;
@@ -1218,12 +1278,13 @@ struct LookRows
     bool ok  = true;
     uint32_t readMs = 0;
     size_t ioCap    = kMemCardIo;
+    size_t head     = kFitsBlock;  // the stack's header bytes, as written (fitsHeader: one or two blocks)
 };
 bool lookOpenJob(void *p)
 {
     auto *j        = static_cast<LookRows *>(p);
     j->f           = sd::open(j->path, "rb");
-    const off_t at = static_cast<off_t>(kFitsBlock);
+    const off_t at = static_cast<off_t>(j->head);
     return j->f && lseek(fileno(j->f), at, SEEK_SET) == at;  // POSIX reads, not stdio: big reads go straight to FatFs
 }
 bool lookReadJob(void *p)
@@ -1282,7 +1343,7 @@ static_assert(kMemStackJpeg == 4 * kLookWords + static_cast<size_t>(kPrepRing) *
 // medians and the stretch, then the rows, encoded 16 at a time (core/Jpeg, 4:2:0) into the card buffer's second half.
 // `gain`: the white balance's (1 for a dark). Returns nullptr or an error token; `info` gets the log's numbers, `times`
 // each pass's time (two session.txt lines: logf cuts at 255 characters).
-const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, bool dark, const float gain[3],
+const char *colourJpeg(Stacker &s, const char *fitsPath, size_t head, const char *jpgPath, bool dark, const float gain[3],
                        const FitsHeader &fh, size_t &bytes, char *info, size_t infoCap, char *times, size_t timesCap)
 {
     constexpr size_t kOut = kMemCardIo - kMemCardIoHalf;
@@ -1300,7 +1361,8 @@ const char *colourJpeg(Stacker &s, const char *fitsPath, const char *jpgPath, bo
         error = "window";
     for (int c = 0; c < 3; ++c)
         l.gain[c] = gain[c];
-    const LookRows rows{fitsPath, s.io, ring};
+    LookRows rows{fitsPath, s.io, ring};
+    rows.head = head;
     const auto failed = [&](const LookRows &p) { return stackCancelled() ? "stopped" : !p.ok ? "read" : "card"; };
     uint32_t ms[3] = {0, 0, 0}, readMs = 0;
     uint32_t t = millis();
@@ -1397,6 +1459,109 @@ bool stackEmit(void *c, int y0, float *rows, int n)
 
 float secs(uint32_t ms) { return ms / 1000.0f; }
 
+// The sky meter (m18, plans/archive/m18-sky-meter/design.md "Session end"): a light session's last frame, calibrated as the stack
+// calibrates it (L - bias - k (D - bias), its own k; no master: raw, the pedestal in), solved and measured in the solve
+// task (solve::sky), before the stack, so the stack FITS, the JPEG's EXIF and the text get it in their one pass. A frame
+// that does not solve or gives too few stars falls back to the one before it, up to three times, all within
+// cfg::kSkyMaxMs (past it: the last reason). Never fails the stack: any failure is a SKYERR reason. Its buffers
+// (~1.8 MB PSRAM) are gone before the stack's are taken.
+constexpr int kSkyRows = 64;  // stored rows per card read (even)
+SkyCards skyMeasure(Stacker &s, bool calib, const char *darkPath, float bias)
+{
+    const int N = s.job.frames;
+    if (const char *e = solve::skyCheck())  // no pixel scale or catalog: no frame read for nothing
+    {
+        bool fallback = false;
+        logf(s, "sky meter: %s, not measured\n", e);
+        return skyCardsErr(skyReasonOf(e, fallback));
+    }
+    BufSet b(mem::port());
+    auto *lum = b.get<float>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
+    auto *L   = b.get<uint8_t>(static_cast<size_t>(kSkyRows) * kW, MemKind::Psram);
+    auto *C   = b.get<float>(static_cast<size_t>(kSkyRows) * kW, MemKind::Psram);
+    auto *D   = calib ? b.get<uint16_t>(static_cast<size_t>(kSkyRows) * kW, MemKind::Psram) : nullptr;
+    if (!b.ok())
+    {
+        logf(s, "sky meter: no memory, not measured\n");
+        return skyCardsErr("nosolve");
+    }
+    const uint8_t loc = optics::location();
+    const bool whole  = skyWholeAlt(loc);  // else only the 10-degree band
+    const nights::Site &site = s.job.req.site;  // the real site, for the altitude and flags only: never written
+    RaDec hint{};
+    const bool hasHint = skyPointing(s.job.objRa, s.job.objDec, hint);
+    SkyCards out      = skyCardsErr("nosolve");
+    const uint32_t until = millis() + cfg::kSkyMaxMs;  // one budget for every frame tried (wind, a moved mount: nomatch)
+    for (int k = N; k >= 1 && k > N - kSkyFrames && !stackCancelled(); --k)
+    {
+        if (k < N && static_cast<int32_t>(millis() - until) > 0)
+        {
+            logf(s, "sky meter: %u s spent, frame %04d not tried\n", static_cast<unsigned>(cfg::kSkyMaxMs / 1000), k);
+            break;
+        }
+        Star stars[kMaxStars];
+        int ns = 0;
+        portENTER_CRITICAL(&lock);
+        if (skyStarK[k % kSkyFrames] == k)
+        {
+            ns = skyStarN[k % kSkyFrames];
+            std::memcpy(stars, skyStar[k % kSkyFrames], sizeof(Star) * ns);
+        }
+        portEXIT_CRITICAL(&lock);
+        bool ok = true;
+        for (int y0 = 0; ok && y0 < kH; y0 += kSkyRows)
+        {
+            const int n = kH - y0 < kSkyRows ? kH - y0 : kSkyRows;
+            ok          = readRows(s, k, y0, n, L, y0 == 0 ? stackHdr : nullptr);
+            DarkReadJob dr{darkPath, y0, n, D, s.io, kIoRows * kRowBytes};
+            ok = ok && (!D || sd::job(darkReadJob, &dr));
+            if (ok)
+                calibApply(L, D, static_cast<size_t>(n) * kW, bias, D ? s.job.info[k - 1].k : 0, C);
+            for (int r = 0; ok && r < n; r += 2)
+                skyLumRows(L + static_cast<size_t>(r) * kW, C + static_cast<size_t>(r) * kW, kW, y0 + r,
+                           lum + static_cast<size_t>((y0 + r) / 2) * kBinW);
+        }
+        // The frame's own time (Moon, twilight, altitude), from its DATE-OBS.
+        char v[72], compact[20];
+        double jd = 0;
+        if (!ok || !fitsCard(stackHdr, kFitsHeaderMax, "DATE-OBS", v, sizeof(v)) ||
+            !sessionTimeOfFits(v, compact, sizeof(compact)) || !solveJd(compact, jd))
+            jd = 0;
+        bool fallback = false;
+        const char *e = ok ? nullptr : "frame";  // an unreadable frame: the one before it
+        solve::SkyGot g{};
+        if (ok)
+        {
+            const solve::SkyAsk a{stars, ns, lum, kBinW, kBinH, static_cast<float>(s.job.exposure), D != nullptr,
+                                  hasHint, hint, jd, site.known && site.latKnown, site.latNorth, site.lonEast};
+            e = solve::sky(a, g, stackCancelled, until);
+        }
+        if (e && k < N && std::strcmp(e, "stopped") == 0)  // the budget ran out in a fall-back: the reason before it stays
+        {
+            logf(s, "sky meter: frame %04d: stopped\n", k);
+            break;
+        }
+        if (e)
+        {
+            out      = skyCardsErr(skyReasonOf(e, fallback));
+            fallback = fallback || !ok;
+            logf(s, "sky meter: frame %04d: %s%s\n", k, e, hasHint ? "" : " (no pointing in the frames: the mount's)");
+        }
+        else
+        {
+            out      = skyCardsOf(g.phot, g.altDeg, whole);
+            fallback = !g.phot.ok && std::strcmp(g.phot.reason, "fewstars") == 0;
+            logf(s, "sky meter: frame %04d: %d matched pairs %.2f cells rms off the catalog projection, %d catalog "
+                    "stars, %d in the zero point%s%s (solve task left %u B)\n",
+                 k, g.pairs, static_cast<double>(g.pairRmsCells), g.catStars, g.phot.nStars,
+                 g.phot.reason[0] ? ", " : "", g.phot.reason, g.stackLeft);
+        }
+        if (!fallback)
+            break;
+    }
+    return out;
+}
+
 // The stack (design §5.1, §5.3, §5.5): strips of R rows (core/MemBudget memStackRows); per frame and strip its rows
 // calibrated (L - bias - k X, the master's hot list repaired) where the session was calibrated against a master that still
 // matches, shifted, into the N-frame strip buffer; the strip combined (sigma clip, or the mean for N <= 4 or without a
@@ -1460,8 +1625,8 @@ void stack(Stacker &s)
         jpgRel[kRunFileMax], darkFile[40] = "";
     FitsHeader fh{};  // kept: the header is written again at the end with the HISTORY cards
     char fhDate[24];
-    static char hdr[kFitsBlock];
-    size_t hn = 0;
+    char *const hdr = stackHdr;
+    size_t hn       = 0;
     runPath("/sd/", nights::RunFile::StackFits, job.dir, job.id, 0, fitsFinal, sizeof(fitsFinal));
     // Master darks: a dark session's stack is the master dark for its exposure and gain (no alignment: the sensor's
     // own pixels); a light stack calibrates against the matching one, per frame at the sensor pixel, before the shift.
@@ -1508,7 +1673,7 @@ void stack(Stacker &s)
         else
         {
             // The master is replaced when this run has at least as many frames as its STACKCNT (none or no count: 0).
-            static char ohdr[kFitsBlock];
+            char *const ohdr = stackHdr;  // a master: one block (fitsHasEnd and the cards read only it)
             char cnt[24];
             ReadJob rj{darkPath, 0, 0, nullptr, s.io, ohdr};
             StatJob st{darkPath, -1};
@@ -1525,11 +1690,11 @@ void stack(Stacker &s)
             // A master of a whole header block that cannot be read is kept (a card error: its count is unknown, never
             // replace it blind). One shorter than a block, or whose header has no END card, is no master (haveMaster
             // calls it missing): it is replaced.
-            const bool tooShort   = !absent && st.size >= 0 && st.size < static_cast<long>(kFitsBlock);
+            const bool tooShort   = !absent && st.size >= 0 && st.size < static_cast<long>(kFitsBlock);  // a master is one block
             const bool unreadable = !absent && !tooShort && !sd::job(readJob, &rj);
-            const bool noEnd      = !absent && !tooShort && !unreadable && !fitsHasEnd(ohdr, sizeof(ohdr));
+            const bool noEnd      = !absent && !tooShort && !unreadable && !fitsHasEnd(ohdr, kFitsBlock);
             const int oldN = !absent && !tooShort && !unreadable && !noEnd &&
-                                     fitsCard(ohdr, sizeof(ohdr), "STACKCNT", cnt, sizeof(cnt))
+                                     fitsCard(ohdr, kFitsBlock, "STACKCNT", cnt, sizeof(cnt))
                                  ? std::atoi(cnt)
                                  : 0;
             seen.unreadable = unreadable;
@@ -1539,7 +1704,7 @@ void stack(Stacker &s)
             // restackMakesMaster): else the master stays and the stack lands in the run folder.
             char made[24] = "", madeC[17] = "";
             const bool masterThere  = !absent && !tooShort && !noEnd;
-            const uint32_t madeUtc  = masterThere && fitsCard(ohdr, sizeof(ohdr), "DATE-OBS", made, sizeof(made)) &&
+            const uint32_t madeUtc  = masterThere && fitsCard(ohdr, kFitsBlock, "DATE-OBS", made, sizeof(made)) &&
                                              sessionTimeOfFits(made, madeC, sizeof(madeC))
                                          ? nights::utcOfCompact(madeC)
                                          : 0;
@@ -1575,7 +1740,7 @@ void stack(Stacker &s)
              darkFile);
     else if (!error && darkPath[0])
     {
-        static char dhdr[kFitsBlock];
+        char *const dhdr = stackHdr;  // a master: one block
         ReadJob r{darkPath, 0, 0, nullptr, s.io, dhdr};
         long size = 0;
         char v[24];
@@ -1585,14 +1750,14 @@ void stack(Stacker &s)
         if (!restack)  // the session's own stack: the dark advice reads it (haveMaster's rule, its own step's master)
         {
             portENTER_CRITICAL(&lock);
-            curMasterThere = ownStep && there && (!readOk || darkCurrent(dhdr, sizeof(dhdr)));  // a master from before the fix is missing
+            curMasterThere = ownStep && there && (!readOk || darkCurrent(dhdr, kFitsBlock));  // a master from before the fix is missing
             portEXIT_CRITICAL(&lock);
         }
-        masterOk = pick.found && readOk && darkMatches(dhdr, sizeof(dhdr), s.job.exposure, s.job.gain, kW, kH, pick.key);
+        masterOk = pick.found && readOk && darkMatches(dhdr, kFitsBlock, s.job.exposure, s.job.gain, kW, kH, pick.key);
         if (pick.found && !ownStep)
             logf(s, "dark: no master of this run's step %s, OAFE/DARKS/%s is %d C away\n", s.job.tempKey, darkFile,
                  pick.gapC);
-        if (masterOk && fitsCard(dhdr, sizeof(dhdr), "OAFEBIAS", v, sizeof(v)))
+        if (masterOk && fitsCard(dhdr, kFitsBlock, "OAFEBIAS", v, sizeof(v)))
             bias = static_cast<float>(std::atof(v));
         else if (masterOk)  // a master with no bias card: the raw black, as the camera task's calibration takes it
         {
@@ -1648,6 +1813,26 @@ void stack(Stacker &s)
                  kMemStackDrift - 8, darkFile);
             std::snprintf(offWhy, sizeof(offWhy), "drift %d rows", dyMax - dyMin);
             calib = false;
+        }
+    }
+    // The sky meter (m18): measured now, before the strip buffers are taken, or a re-stack's copy of the text's line; kept
+    // beside fh (the header is written again with the HISTORY cards, the EXIF is built from it).
+    SkyCards sky;
+    if (!error && !isDark && !restack)
+    {
+        sky = skyMeasure(s, calib, darkPath, bias);
+        char line[200];
+        if (skyLine(sky, line, sizeof(line)))
+            logf(s, "%s", line);
+    }
+    else if (!error && !isDark)
+    {
+        const uint8_t loc = optics::location();
+        SkyRead sr{s.logPath, skyWholeAlt(loc), {}};
+        if (sd::job(skyReadJob, &sr) && sr.found)
+        {
+            sky = sr.cards;
+            logf(s, "re-stack: sky values copied from the session text\n");
         }
     }
     // The strip loop's buffers (core/MemBudget memStackPsram); a re-stack's pass 1 is gone by now.
@@ -1736,7 +1921,8 @@ void stack(Stacker &s)
         }
         if (s.job.req.time[0] && fitsDate(s.job.req.time, fhDate, sizeof(fhDate)))
             fh.dateObs = fhDate;
-        hn = fitsHeader(fh, hdr, sizeof(hdr));
+        fh.sky = &sky;  // written when it has a measurement (a dark run's never has)
+        hn = fitsHeader(fh, hdr, kFitsHeaderMax);
         WriteJob w{fitsPath, "wb", reinterpret_cast<const uint8_t *>(hdr), hn, s.io, kIoRows * kRowBytes};
         fitsStarted = hn > 0;  // from here a failure leaves a cut part (removed below; the earlier stack stays)
         if (hn == 0 || !sd::job(writeJob, &w))
@@ -1966,7 +2152,7 @@ void stack(Stacker &s)
         // JPEG's white balance is in the session text only: its HISTORY card made room for the pointing and site.)
         {
             fh.history       = histText[0] ? histText : nullptr;
-            const size_t hn2 = fitsHeader(fh, hdr, sizeof(hdr));  // the first header's buffer, done with
+            const size_t hn2 = fitsHeader(fh, hdr, kFitsHeaderMax);  // the first header's buffer, done with
             WriteJob w{fitsPath, "r+b", reinterpret_cast<const uint8_t *>(hdr), hn2, s.io, kIoRows * kRowBytes};
             if (hn2 != hn || !sd::job(writeJob, &w))
                 logf(s, "FITS header: HISTORY cards not written\n");
@@ -1975,7 +2161,7 @@ void stack(Stacker &s)
         static char lookText[220], lookTimes[64];  // stack task only; each fits one logf line with its prefix
         const uint32_t j0 = millis();
         jpgStarted        = true;
-        error  = colourJpeg(s, fitsPath, jpgPart, isDark, wb.gain, fh, jpgBytes, lookText, sizeof(lookText), lookTimes,
+        error  = colourJpeg(s, fitsPath, hn, jpgPart, isDark, wb.gain, fh, jpgBytes, lookText, sizeof(lookText), lookTimes,
                             sizeof(lookTimes));
         jpegMs = millis() - j0;
         if (!error)
@@ -2763,7 +2949,7 @@ void capture(const Job &taken, void (*idle)())
     // Live calibration (design §5.1-§5.4): the master prep now, inside the settle (the frames meanwhile are judged by their
     // timestamps, so frame 1 always comes after it), then per frame core/Calib calibFrame. Its own set: no memory for it
     // leaves the frames uncalibrated, the session goes on.
-    static char hdr[kFitsBlock];
+    static char hdr[kFitsHeaderMax];  // a light frame's header is two blocks (m18)
     // The run's temperature step, read at its start (hw/CamTemp; the sensor Off: notemp): its frames' OAFETEMP and the
     // master a light run takes (core/Session pickMaster: its own step, the nearest within 10 C, notemp, none).
     char tkey[12];
@@ -2809,8 +2995,8 @@ void capture(const Job &taken, void (*idle)())
             ReadJob rj{darkPath, 0, 0, nullptr, io, hdr};
             char bias[24];
             master = pick.found && sd::job(readJob, &rj) &&  // pick.found: a whole master's size (masterOnCard)
-                     darkMatches(hdr, sizeof(hdr), t.exposure, q.gain, kW, kH, pick.key);
-            if (master && fitsCard(hdr, sizeof(hdr), "OAFEBIAS", bias, sizeof(bias)))
+                     darkMatches(hdr, kFitsBlock, t.exposure, q.gain, kW, kH, pick.key);  // a master: one block
+            if (master && fitsCard(hdr, kFitsBlock, "OAFEBIAS", bias, sizeof(bias)))
                 run.bias = static_cast<float>(std::atof(bias));  // none: an old master, which never matches anyway
         }
         if (master)
@@ -2968,6 +3154,12 @@ void capture(const Job &taken, void (*idle)())
         lastStarStart = 0;  // a session's frame: never a Centre's fresh frame
         lastStarW     = kB2.w * kB2.bin;
         lastStarH     = kB2.h * kB2.bin;
+        if (!q.dark)
+        {
+            std::memcpy(skyStar[k % kSkyFrames], stars, sizeof(Star) * ns);
+            skyStarN[k % kSkyFrames] = ns;
+            skyStarK[k % kSkyFrames] = k;
+        }
         portEXIT_CRITICAL(&lock);
         FrameInfo &fi        = info[k - 1];
         fi.k                 = cf.k;
@@ -3029,7 +3221,7 @@ void capture(const Job &taken, void (*idle)())
             dieSum += fh.die;
             ++dieN;
         }
-        const size_t hn = fitsHeader(fh, hdr, sizeof(hdr));
+        const size_t hn = fitsHeader(fh, hdr, kFitsHeaderMax);
         char path[kRunPathMax], ct[kSessionCalibTextMax] = "";
         static char line[448];  // camera task only (off its 8 KB stack, beside calibFrame's)
         framePath(job.dir, job.id, k, path, sizeof(path));
@@ -3383,7 +3575,7 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
     j.seq = seq;
     const bool inList = q.mode == SessionMode::Preset && darks::listed(q.exp, q.gain);
     portENTER_CRITICAL(&lock);
-    if (working() || (hold && !chain))  // another task started one since the check above
+    if (working() || (hold && !chain) || solve::busy())  // another task started one since the check above (solve's lock inside ours: never the other way)
     {
         portEXIT_CRITICAL(&lock);
         return StartResult::Busy;

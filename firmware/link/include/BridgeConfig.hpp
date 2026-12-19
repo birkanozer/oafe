@@ -164,7 +164,7 @@ constexpr double kSolveRadiusDeg  = 5;      // default search radius around the 
 constexpr double kSolveMaskPx     = 1100;   // stars farther than this from the frame centre are ignored (vignetting)
 constexpr int kSolveMinMatch      = 6;      // stars matched at the final tolerance before a solve is accepted
 constexpr double kSolveDensity    = 100;    // catalog stars loaded per square degree at most (brightest first)
-constexpr int kSolveMaxCatStars   = 40000;  // catalog stars in memory at most (12 bytes each, PSRAM)
+constexpr int kSolveMaxCatStars   = 40000;  // catalog stars in memory at most (16 bytes each, PSRAM)
 constexpr uint32_t kPolarMoveMs   = 120000; // polar alignment: the RA turn must end within this
 constexpr uint32_t kPolarSettleMs = 2000;   // after the RA turn, before the second exposure (vibration)
 constexpr float kRaPhysicalLimitH = OAFE_RA_PHYSICAL_LIMIT_H;  // the firmware's RA_PHYSICAL_LIMIT: the RA axis stops this far from home
@@ -178,6 +178,7 @@ constexpr double kPolarAzMaxArcmin    = 120; // Correct AZ turns the AZ axis at 
 constexpr double kPolarLoopTargetArcmin = 3;
 constexpr int kPolarLoopRounds          = 5;
 constexpr uint32_t kSolveSessionAgeMs = 600000;  // "source":"session": a last frame older than this is refused ("noframe")
+constexpr uint32_t kSkyMaxMs          = 30000;   // the sky meter's whole measurement (m18, every frame it tries) stops after this
 // Auto exposure (a solve POST without "exp" or "gain", core/Solve autoExposureNext): from the last auto frame (first 2 s at
 // x8), up to kAutoExpTries frames: the exposure (then the gain) doubles while fewer than kAutoExpStars stars show and
 // halves while more than kAutoExpSatPct % of the pixels clip; never above half an exposure that clipped.

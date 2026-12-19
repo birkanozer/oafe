@@ -278,6 +278,8 @@ Rig.build($("rig"));
 const kept = Rig.stored();
 Rig.fill(Object.assign({}, M.DEFAULTS, kept));
 for (const k of ["lat", "lon"]) if (kept[k] != null) $(k).value = kept[k];
+const measured = M.skyOfQuery(location.search); // "?sky=<sqm>[&floor=1]" from the Link page's session list
+if (measured !== null) Rig.setMeasured(measured);
 let keptDate = null;
 try { keptDate = sessionStorage.getItem(DATE_KEY); } catch (e) { /* blocked */ }
 $("date").value = validDate(keptDate || "") ? keptDate : today();

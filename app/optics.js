@@ -5,6 +5,8 @@
 // from a dropdown, always after a confirm, never while a session, solve or calibration runs.
 import { t, errText } from "./text.js";
 import { $, on, emit, el, ask, getJson, postJson, sleep } from "./ui.js";
+const lensSeen = () => { try { return localStorage.getItem("oae-lens-ok") !== null; } catch (e) { return false; } };
+const lensOk = () => { try { localStorage.setItem("oae-lens-ok", "1"); } catch (e) { /* not kept */ } };
 
 let o = null;
 let pending = 0; // changes in flight (post): steps 2 and 3 are disabled until the Link answers
@@ -87,6 +89,10 @@ function render() {
   const val = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
   val("optName", o.name); val("optTel", o.tel || ""); val("optAp", o.ap || "");
   val("optLens", o.lens); val("optPitch", o.pitch); val("optMode", o.camMode); val("optWbR", o.wbR); val("optWbB", o.wbB); val("optLoc", o.location || "off");
+  // The camera cannot report its lens: afocal presets with the lens still at the default (core/Optics opticsDefaults
+  // 3.6 mm, never unset) ask for it, since it goes into every image as CAMLENS (m18), until this page has saved the
+  // camera form or applied a measured value (a flag in this browser's storage: the Link has no "unset" state).
+  $("optLensAsk").hidden = prime() || o.lens !== 3.6 || !modePresets().length || lensSeen();
   // Step 2.
   const list = (ul, items, name, kind) => ul.replaceChildren(...items.map((v, i) => el("li", null,
     el("span", { class: "name" }, name(v)),
@@ -331,6 +337,7 @@ $("optLoc").onchange = (e) => {
 };
 $("optCamForm").onsubmit = (e) => {
   e.preventDefault();
+  lensOk();
   const v = (id) => num(+$(id).value, 3);
   post({ lens: v("optLens"), pitch: v("optPitch"), wbR: v("optWbR"), wbB: v("optWbB") });
 };
@@ -339,6 +346,7 @@ $("optCamForm").onsubmit = (e) => {
 export async function useMeasured(scale, msg) {
   if (!o || o.mode !== "afocal") return;
   if (!(await ask(t("optAskMeasured", scale.toFixed(3), mm(o.lens), mm((o.lens * o.scale) / scale)), t("apply")))) return;
+  lensOk();
   await post({ measured: num(scale, 4) }, msg);
 }
 

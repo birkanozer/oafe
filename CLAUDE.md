@@ -255,3 +255,6 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-12-19 Camera temperature sensor On by default (user): trusted only after the pull-down probe sees a divider and 15 steady readings (30 s, spread <= 2 C, -25..60 C); untrusted = notemp.
 - 2026-12-20 No USB mass-storage drive on the Link (m19 dropped, user): the Link stays fixed on the telescope; files go
   over WiFi, or by taking the SD card out for speed. The native port keeps USB Serial/JTAG.
+- 2026-12-20 Sky meter (m18): the Link measures the sky (SQM, mag/arcsec², no Bortle) on a light session's last frames
+  before the stack (30 s budget, never fails the stack) and writes it with the optics as separate cards; SKYALT in
+  whole degrees only in location mode `exact`, else the 10° SKYALTB band. The zenith Measure sky is m27.

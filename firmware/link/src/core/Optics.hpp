@@ -242,7 +242,9 @@ const char *opticsApply(Optics &o, const char *body, size_t n);
 // False when it does not fit cap.
 bool opticsJson(const Optics &o, double lensOpeningMm, bool busy, char *out, size_t cap);
 
-// The FITS cards of a frame taken with these optics (FOCALLEN is the effective focal length; 0 with no active preset).
+// The FITS cards of a frame taken with these optics (FOCALLEN is the effective focal length; 0 with no active preset),
+// and the optics as separate values (m18): TELFOCAL (the finder's own with a finder preset), EYEPFL and EYEPAFOV and
+// CAMLENS afocal only, BARLOW, CAMPOS ("eyepiece", "finder", "prime").
 void opticsFits(const Optics &o, FitsOptics &f);
 // One session.txt line (with '\n').
 void opticsText(const Optics &o, char *out, size_t cap);

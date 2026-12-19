@@ -939,3 +939,63 @@ TEST(OpticsTest, SiteByTheLocationSetting)
     s = opticsSite(9, true, lat, true, lon);
     EXPECT_FALSE(s.hasLat || s.hasLon);
 }
+
+// test_optics_cards (m18): the optics as separate values for the FITS and EXIF, per preset kind: the telescope's own
+// focal length (the finder's with a finder preset), the eyepiece and its field, the Barlow (1 = none), the camera lens
+// (afocal only) and the camera position; nothing without an active preset.
+TEST(OpticsTest, SeparateCardsPerPresetKind)
+{
+    Optics o = kit();  // afocal, 12.5 mm (50 deg) active, no Barlow, 3.6 mm lens
+    FitsOptics f;
+    opticsFits(o, f);
+    EXPECT_DOUBLE_EQ(f.telFocal, 700);
+    EXPECT_DOUBLE_EQ(f.eyepFl, 12.5);
+    EXPECT_DOUBLE_EQ(f.eyepAfov, 50);
+    EXPECT_DOUBLE_EQ(f.barlow, 1);
+    EXPECT_NEAR(f.camLens, 3.6, 1e-6);
+    EXPECT_STREQ(f.camPos, "eyepiece");
+    // Afocal with a Barlow.
+    ASSERT_EQ(apply(o, "{\"addPreset\":true,\"pe\":0,\"pb\":1}"), nullptr);
+    ASSERT_EQ(apply(o, "{\"preset\":3}"), nullptr);
+    opticsFits(o, f);
+    EXPECT_DOUBLE_EQ(f.eyepFl, 25);
+    EXPECT_DOUBLE_EQ(f.barlow, 3);
+    // An eyepiece with no known field: no EYEPAFOV.
+    o.eyes[0].afov = 0;
+    opticsFits(o, f);
+    EXPECT_DOUBLE_EQ(f.eyepAfov, 0);
+    // The finder (afocal): its own focal length.
+    ASSERT_EQ(apply(o, "{\"addPreset\":true,\"pe\":2,\"pb\":-1,\"pos\":\"finder\",\"ffl\":200}"), nullptr);
+    ASSERT_EQ(apply(o, "{\"preset\":4}"), nullptr);
+    opticsFits(o, f);
+    EXPECT_DOUBLE_EQ(f.telFocal, 200);
+    EXPECT_DOUBLE_EQ(f.eyepFl, 8);
+    EXPECT_NEAR(f.camLens, 3.6, 1e-6);
+    EXPECT_STREQ(f.camPos, "finder");
+    // Prime focus with the reducer: no eyepiece, no camera lens.
+    Optics p = kit();
+    ASSERT_EQ(apply(p, "{\"addPreset\":true,\"pe\":-1,\"pb\":2}"), nullptr);
+    ASSERT_EQ(apply(p, "{\"mode\":\"prime\"}"), nullptr);
+    opticsFits(p, f);
+    EXPECT_DOUBLE_EQ(f.telFocal, 700);
+    EXPECT_DOUBLE_EQ(f.eyepFl, 0);
+    EXPECT_DOUBLE_EQ(f.eyepAfov, 0);
+    EXPECT_DOUBLE_EQ(f.camLens, 0);
+    EXPECT_DOUBLE_EQ(f.barlow, 0.5);
+    EXPECT_STREQ(f.camPos, "prime");
+    // The FITS header carries them, two blocks.
+    FitsHeader h{16, 1280, 948, 2.0, 4, nullptr, nullptr, "GRBG", "LIGHT", 0, nullptr, nullptr, nullptr, &f, 0};
+    char buf[kFitsHeaderMax], v[24];
+    ASSERT_EQ(fitsHeader(h, buf, sizeof(buf)), kFitsHeaderMax);
+    ASSERT_TRUE(fitsCard(buf, sizeof(buf), "CAMPOS", v, sizeof(v)));
+    EXPECT_STREQ(v, "prime");
+    ASSERT_TRUE(fitsCard(buf, sizeof(buf), "BARLOW", v, sizeof(v)));
+    EXPECT_STREQ(v, "0.5");
+    // No active preset: no optics cards at all.
+    Optics none = kit();
+    none.activeIdx = -1;
+    opticsFits(none, f);
+    EXPECT_DOUBLE_EQ(f.focalLen, 0);
+    EXPECT_DOUBLE_EQ(f.telFocal, 0);
+    EXPECT_STREQ(f.camPos, "");
+}

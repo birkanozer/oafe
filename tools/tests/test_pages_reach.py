@@ -268,6 +268,8 @@ process.stdout.write(JSON.stringify({
   lists: lists.map((s) => M.parseList(s, 0.2, 6)),
   sets: [[], [2], [1], [2, 2, 1, 0.5]].map(M.barlowSet),
   tabs: { e1b0: tab(E1, []), e1b1: tab(E1, [2]), e1none: tab(E1, [1]), e3b3: tab(E3, [2, 3, 0.5]), dup: tab(DUP, [2]) },
+  skyq: ["?sky=20.4", "sky=20.4&x=1", "?sky=20.4&sky=19", "?sky=", "?sky=abc", "?sky=15.9", "?sky=22.6", "?sky=2e1", "?sky=-20", "?sky=20.4x", "",
+         "?sky=21.3&floor=1", "?sky=22.8&floor=1", "?sky=15.9&floor=1", "?sky=22.8&floor=0", "?sky=abc&floor=1"].map(M.skyOfQuery),
   mig: [M.migrate({ eyepieces: "25 12.5 8", afov: "50", barlows: "1 2 3 0.5", camFl: "3.6", pupil: "1.4", pixUm: "1.4", w: "2556", h: "1920", sky: "20.5" }),
         M.migrate({ eyepieces: "10", barlows: "2", camFl: "4", pupil: "2", pixUm: "2", w: "1600", h: "1200" }),
         M.migrate({ eyepieces: [{ f: 9, afov: 66 }], barlows: [2], cam: "ov5640" }), M.migrate(null)],
@@ -315,6 +317,13 @@ class PageHelpers(unittest.TestCase):
         # two 10 mm eyepieces with different fields: four rows, the wider eyepiece the wider field (circle-limited)
         self.assertEqual([(r[0], r[1], r[2]) for r in t["dup"]], [(10, 52, 1), (10, 52, 2), (10, 82, 1), (10, 82, 2)])
         self.assertLess(t["dup"][1][3], t["dup"][3][3])
+
+    def test_sky_query(self):  # the Link page's "?sky=<sqm>": a plain number inside the field's range, else ignored
+        m = {"sky": 20.4, "floor": False}
+        self.assertEqual(self.j["skyq"][:11], [m, m, m] + [None] * 8)
+        # "&floor=1": a lower bound; over the field's 22.5 it fills 22.5 (still true), under 16 it is ignored as well
+        self.assertEqual(self.j["skyq"][11:], [{"sky": 21.3, "floor": True}, {"sky": 22.5, "floor": True}, None, None,
+                                               None])
 
     def test_migrate(self):
         a, b, c, d = self.j["mig"]

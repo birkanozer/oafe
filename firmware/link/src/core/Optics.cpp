@@ -644,6 +644,16 @@ void opticsFits(const Optics &o, FitsOptics &f)
     }
     char b[24];
     barlowName(barlowOf(o, p.barlowIdx), b, sizeof(b));
+    // The separate values (m18): no site in any of them.
+    f.telFocal = p.pos == kOpticsFinder ? p.ffl : o.telFl;
+    f.barlow   = barlowOf(o, p.barlowIdx);
+    if (!o.primeMode)
+    {
+        f.eyepFl   = o.eyes[p.eyeIdx].fl;
+        f.eyepAfov = o.eyes[p.eyeIdx].afov;
+        f.camLens  = o.camFl;
+    }
+    std::snprintf(f.camPos, sizeof(f.camPos), "%s", p.pos == kOpticsFinder ? "finder" : o.primeMode ? "prime" : "eyepiece");
     if (o.primeMode)
         std::snprintf(f.note, sizeof(f.note), "%sprime focus, %s", at, b);
     else

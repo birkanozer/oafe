@@ -66,8 +66,11 @@ struct Cards
 // 16-bit frame (date, object, pointing, site, CFA, VTS, binning, mode, temp, CCD-TEMP, die, k, optics): 36 cards, END
 // the last (a frame never has OAFEBIAS: its card went to CCD-TEMP). Fullest float stack (the same with STACKCNT and the two processing
 // HISTORY cards of core/Session sessionStackHistory, without BZERO/DATAMAX or OAFEK): END is card 36, none free; a master
-// (no pointing, site or optics) has 1 HISTORY and room. A new card needs a card taken out first
-// (FitsTest.FullestHeaderFitsOneBlock counts them).
+// (no pointing, site or optics) has 1 HISTORY and room. A new card in the first block needs a card taken out first
+// (FitsTest.FullestHeaderFitsOneBlock counts them). m18: the separate optics (TELFOCAL..CAMPOS) and the sky cards come
+// after the optics cards and make the header two blocks (light frames and stacks; FitsTest.FullestTwoBlockHeader counts
+// them): the cards before them stay in block 1 (BAYERPAT and OAFEMODE among them: hw/BayerFix reads only it), the ones
+// after (INSTRUME, SWCREATE, the HISTORY cards) can move to block 2. Masters keep one block (the master readers).
 size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
 {
     if ((h.bitpix != 16 && h.bitpix != -32) || h.width <= 0 || h.height <= 0 || h.exptime < 0 || out == nullptr)
@@ -153,6 +156,43 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
                     c.ok = false;
             c.raw(card);
         }
+        if (o->telFocal > 0)  // the optics as separate values (m18)
+        {
+            c.real("TELFOCAL", o->telFocal, "mm, telescope or finder focal length");
+            if (o->eyepFl > 0)
+                c.real("EYEPFL", o->eyepFl, "mm, eyepiece");
+            if (o->eyepFl > 0 && o->eyepAfov > 0)
+                c.real("EYEPAFOV", o->eyepAfov, "deg, eyepiece apparent field");
+            c.real("BARLOW", o->barlow, "Barlow factor (1 none, <1 reducer)");
+            if (o->camLens > 0)
+                c.real("CAMLENS", o->camLens, "mm, camera lens (afocal)");
+            c.text("CAMPOS", o->camPos, "camera at eyepiece, finder or prime");
+        }
+    }
+    const SkyCards *sky = h.sky && h.sky->has ? h.sky : nullptr;
+    if (sky)
+    {
+        auto fixed2 = [&](const char *key, float v, const char *comment) {
+            char s[24];
+            std::snprintf(s, sizeof(s), "%.2f", static_cast<double>(v));
+            c.value(key, s, comment);
+        };
+        if (std::isfinite(sky->sqm))
+            fixed2("SKYMAG", sky->sqm, "mag/arcsec2, sky brightness");
+        if (std::isfinite(sky->zp))
+            fixed2("SKYZP", sky->zp, "mag at 1 ADU/s, zero point");
+        if (sky->nStars > 0)
+            c.integer("SKYNSTAR", sky->nStars, "stars in the zero point");
+        if (std::isfinite(sky->rms))
+            fixed2("SKYRMS", sky->rms, "mag, spread over the stars");
+        if (sky->alt != kSkyAltNone)
+            c.integer("SKYALT", sky->alt, "deg, altitude of the measurement");
+        if (sky->altBand != kSkyAltNone)
+            c.integer("SKYALTB", sky->altBand, "deg, 10-degree altitude band, lower edge");
+        c.text("SKYFLAG", sky->flags, "moon, twilight, floor (lower bound)");
+        if (sky->err[0])
+            c.text("SKYERR", sky->err, "why no sky value");
+        c.text("SKYMETH", kSkyMethod, "sky method and version");
     }
     c.text("INSTRUME", h.instrument ? h.instrument : "OAFE OV5640", "");
     c.text("SWCREATE", h.software ? h.software : "OAFE Link", "");
@@ -165,6 +205,10 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
         c.raw(card);
         p += len + (e ? 1 : 0);
     }
+    // The separate optics or the sky: at least two blocks, blank cards before END, so the HISTORY rewrite keeps the size.
+    if ((o && o->focalLen > 0 && o->telFocal > 0) || sky)
+        while (c.ok && c.n < kFitsBlock)
+            c.raw("");
     c.raw("END");
     if (!c.ok)
         return 0;
@@ -203,13 +247,15 @@ void fitsRowF32(const float *v, size_t n, uint8_t *out)
     }
 }
 
-bool fitsHasEnd(const char *hdr, size_t n)
+size_t fitsHeaderBytes(const char *hdr, size_t n)
 {
     for (size_t i = 0; i + kFitsCard <= n; i += kFitsCard)
         if (std::strncmp(hdr + i, "END     ", 8) == 0)
-            return true;
-    return false;
+            return (i / kFitsBlock + 1) * kFitsBlock;
+    return 0;
 }
+
+bool fitsHasEnd(const char *hdr, size_t n) { return fitsHeaderBytes(hdr, n) > 0; }
 
 bool fitsCard(const char *hdr, size_t n, const char *key, char *out, size_t cap)
 {

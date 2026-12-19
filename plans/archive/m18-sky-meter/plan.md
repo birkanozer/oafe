@@ -11,7 +11,7 @@ point fit, sky per star); `core/Fits` gains a header-size helper so light stacks
 
 **Tech stack:** C++17 (ESP-IDF + Arduino), PlatformIO native tests (`firmware/link/test/test_core`), plain JS phone page.
 
-**Spec:** `plans/m18-sky-meter/design.md` (approved 2026-12-19). Estimate: ~2 days of work, ~1-1.5 days elapsed.
+**Spec:** `plans/archive/m18-sky-meter/design.md` (approved 2026-12-19). Estimate: ~2 days of work, ~1-1.5 days elapsed.
 
 ## Global Constraints
 
@@ -19,7 +19,7 @@ point fit, sky per star); `core/Fits` gains a header-size helper so light stacks
 - Key names exactly as the design: `SKYMAG SKYZP SKYNSTAR SKYRMS SKYALT SKYALTB SKYFLAG SKYERR SKYMETH` (`oafe-sky 1`),
   `TELFOCAL EYEPFL EYEPAFOV BARLOW CAMLENS CAMPOS`; `FOCALLEN`, `INSTRUME` kept.
 - Light stacks and frames: two-block headers; masters and dark runs stay one block; every reader through one helper.
-- `SKYALT` (whole degrees) only with location mode `lat`/`exact`; else only `SKYALTB` (10-degree band, lower edge).
+- `SKYALT` (whole degrees) only with location mode `exact`; else (`lat` too) only `SKYALTB` (10-degree band, lower edge).
 - A failed measurement never fails or delays a session beyond the measurement; `SKYERR` says why.
 - No master dark: no `SKYMAG` (`SKYERR = nodark`), the zero point still written. `floor` flag when the sky is under
   3x its uncertainty (annulus scatter + 0.1 ADU dark allowance).
@@ -91,7 +91,8 @@ point fit, sky per star); `core/Fits` gains a header-size helper so light stacks
 copy, session-start recheck of `solve::busy()`), tests.
 
 **Interfaces:** consumes `photMeasure`, `SkyCards`, `fitsHeaderBytes`; produces the `sky:` session-text line
-`sky: sqm=<v> zp=<v> n=<k> rms=<v> alt=<a|band> flags=<...> meth=oafe-sky 1` or `sky: err=<reason>`.
+`sky: [sqm=<v>] [zp=<v>] [n=<k>] [rms=<v>] [alt=<whole deg>] [altb=<band edge>] flags=<list> [err=<reason>] meth=oafe-sky 1`
+(as built: the error form keeps `flags=` and `meth=`; `alt=` only with location `exact`).
 
 - [ ] Failing tests: `test_sky_line_roundtrip`, `test_restack_copies_sky`, `test_sky_failure_never_fails_stack`,
   `test_alt_band_by_location_mode`, `test_pairs_bounded`.

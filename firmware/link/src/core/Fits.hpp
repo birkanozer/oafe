@@ -12,6 +12,9 @@ namespace bridge
 {
 constexpr size_t kFitsBlock = 2880;
 constexpr size_t kFitsCard  = 80;
+// The longest header the Link writes: a light frame's or a light stack's with the optics and sky cards (m18), two blocks.
+// Masters and dark runs stay one block. Every reader finds the data through fitsHeaderBytes.
+constexpr size_t kFitsHeaderMax = 2 * kFitsBlock;
 
 // The optics cards (core/Optics opticsFits). focalLen 0 = none written.
 struct FitsOptics
@@ -22,7 +25,32 @@ struct FitsOptics
     double scale;        // PIXSCALE, arcsec/px
     char telescope[32];  // TELESCOP, e.g. "76/700 mm" (room for two %g of any size)
     char note[128];      // one COMMENT card "optics: <note>", cut to 63 characters in the card (eyepiece, Barlow, camera lens)
+    // The optics as separate values (m18), written only when telFocal > 0 (a re-stack of a frame from before has none):
+    double telFocal = 0;   // TELFOCAL, mm: the telescope's own focal length, or the finder's
+    double eyepFl   = 0;   // EYEPFL, mm; 0 = no eyepiece (prime focus): no card
+    double eyepAfov = 0;   // EYEPAFOV, deg; 0 = not known: no card
+    double barlow   = 1;   // BARLOW, factor (1 = none, 0.5 = a reducer)
+    double camLens  = 0;   // CAMLENS, mm: the camera lens, afocal only; 0 = no card
+    char camPos[12] = "";  // CAMPOS: "eyepiece", "finder" or "prime"
 };
+
+// The sky brightness cards of a light stack (m18; core/Photometry's result, filled by hw/Session). Each value has its own
+// "absent" value and is written only when present; `has` = a measurement ran: SKYMETH and SKYFLAG are written, and the
+// header takes two blocks. No master dark: no SKYMAG, SKYZP still there, SKYERR 'nodark'.
+constexpr int kSkyAltNone = -999;  // alt / altBand not written
+struct SkyCards
+{
+    bool has    = false;
+    float sqm   = NAN;           // SKYMAG, mag/arcsec^2; NaN = none
+    float zp    = NAN;           // SKYZP, mag at 1 ADU/s; NaN = none
+    float rms   = NAN;           // SKYRMS, mag: the spread over the stars; NaN = none
+    int nStars  = 0;             // SKYNSTAR, written when > 0
+    int alt     = kSkyAltNone;   // SKYALT, whole deg: only with location mode exact (core/Sky skyWholeAlt)
+    int altBand = kSkyAltNone;   // SKYALTB, deg: the 10-degree band's lower edge
+    char flags[32] = "";         // SKYFLAG, comma-separated ("moon,twilight,floor"), may be empty
+    char err[12]   = "";         // SKYERR, why not measured ("nodark", "fewstars", ...); "" = none
+};
+constexpr const char *kSkyMethod = "oafe-sky 1";  // SKYMETH: the method and its version (m26 compares like with like)
 
 struct FitsHeader
 {
@@ -55,9 +83,11 @@ struct FitsHeader
     bool hasLon    = false;
     double siteLat = 0;
     double siteLon = 0;
+    const SkyCards *sky = nullptr;  // the SKY* cards when sky->has (a light stack, m18)
 };
 
-// The whole header (cards then END, space-padded to a 2880 multiple). Returns its length, 0 when it does not fit
+// The whole header (cards then END, space-padded to a 2880 multiple; with the separate optics or the sky cards at least
+// two blocks, END in the second, so the size never changes with the HISTORY cards). Returns its length, 0 when it does not fit
 // `cap`, a field is out of range or a string holds a quote or a non-printable byte. Strings are cut at 68 chars.
 size_t fitsHeader(const FitsHeader &h, char *out, size_t cap);
 
@@ -75,6 +105,9 @@ bool fitsCard(const char *hdr, size_t n, const char *key, char *out, size_t cap)
 
 // Whether an END card is among the first n bytes' cards (a header that was cut or is not FITS has none).
 bool fitsHasEnd(const char *hdr, size_t n);
+
+// The header's bytes (whole 2880-byte blocks, the data starts there) when an END card is among hdr[0..n)'s cards, else 0.
+size_t fitsHeaderBytes(const char *hdr, size_t n);
 
 // The text after `prefix` of the first COMMENT card that starts with it (trailing blanks cut). False when none or it
 // does not fit `cap`.

@@ -7,6 +7,8 @@
 
 #include "core/Frame.hpp"
 #include "core/Guide.hpp"
+#include "core/Photometry.hpp"
+#include "core/Solve.hpp"
 #include "core/Stack.hpp"
 
 // Plate solving and polar alignment (the math is core/Solve). Its own low-priority task: the mount's position as the
@@ -78,6 +80,38 @@ struct Exposure
 bool takeExposure(Exposure &e);
 void exposureDone(uint32_t seq, const Star *stars, int n, const char *error, double satPct);
 bool stopRequested();  // any task (the camera task polls it while waiting for frames)
+
+// The sky meter (m18; hw/Session's stack task, before a light session's stack): one session frame solved and measured
+// in the solve task (core/Photometry), quietly: the solve status and its last solve stay as they are. The hint is the
+// frame's pointing, else the mount's (:GR#/:GD#). Blocks until the run ends; cancel() (polled) stops it. Returns
+// nullptr with `out` filled, or the solver's error: "busy" (a run is going; a run asked meanwhile is refused "busy"),
+// "stars", "nomount", "nocatalog", "catalog", "catstars", "lowmem", "nomatch", "stopped".
+struct SkyAsk
+{
+    const Star *stars;  // the frame's stars, star-image px of the binned frame (its luminance grid)
+    int nStars;
+    const float *lum;  // lumW x lumH luminance cells (core/Photometry PhotIn.lum)
+    int lumW, lumH;
+    float expS;
+    bool darkSubtracted;
+    bool hasHint;
+    RaDec hint;    // J2000
+    double jd;     // the frame's time (UT), <= 0 none
+    bool hasSite;  // lat / lon (east positive) known: the altitude, the Moon and twilight flags
+    double lat, lon;
+};
+struct SkyGot
+{
+    PhotResult phot;
+    double altDeg;       // NaN without site or clock
+    int pairs;           // the solve's matched pairs
+    float pairRmsCells;  // their distance to the projected catalog star, luminance cells (rms)
+    int catStars;        // catalog stars handed to the photometry
+    unsigned stackLeft;  // the solve task's stack high-water mark after it, bytes
+};
+// untilMs: a millis() deadline; past it the run is stopped as well ("stopped").
+const char *sky(const SkyAsk &a, SkyGot &out, bool (*cancel)(), uint32_t untilMs);
+const char *skyCheck();  // nullptr, or why sky() would refuse at once: "noscale" (no pixel scale), "nocatalog"
 // Any task (hw/Guide, from the camera task between frames): the guider's polar nudge (core/Guide DriftNudge, its cap
 // clamped to cfg::kGuideNudgeMaxArcmin here too). The task reads :XGL#, :GR#, :Gt# for the hour angle and latitude and
 // moves only while guiding runs, the mount tracks with its clock set and no client moved it since this call. False

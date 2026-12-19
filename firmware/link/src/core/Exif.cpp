@@ -21,7 +21,8 @@ void le32(uint8_t *p, uint32_t v)
     le16(p + 2, v >> 16);
 }
 
-// One IFD: entries added in ascending tag order, each value's bytes kept (little-endian) until write().
+// One IFD: entries added in ascending tag order, each value's bytes kept (little-endian, Cap bytes in all) until write().
+template <size_t Cap>
 class Ifd
 {
   public:
@@ -113,7 +114,7 @@ class Ifd
     };
     E e_[kMaxEntries]{};
     int n_ = 0;
-    uint8_t buf_[512]{};
+    uint8_t buf_[Cap]{};
     size_t used_ = 0;
     bool ok_     = true;
 };
@@ -166,7 +167,7 @@ size_t exifApp1(const FitsHeader &h, uint8_t *out, size_t cap)
         std::snprintf(descr + std::strlen(descr), sizeof(descr) - std::strlen(descr), ", RA %s Dec %s (J2000)", h.objRa,
                       h.objDec);
     // The FITS cards that have no EXIF tag of their own, by their FITS names.
-    char comment[8 + 240] = "ASCII\0\0\0";
+    char comment[8 + 512] = "ASCII\0\0\0";  // the fullest, every m18 key included, fits (ExifTest.EveryKeyInTheComment)
     char *c = comment + 8;
     c[0]    = '\0';
     const size_t cc = sizeof(comment) - 8;
@@ -194,12 +195,44 @@ size_t exifApp1(const FitsHeader &h, uint8_t *out, size_t cap)
         std::snprintf(c + std::strlen(c), cc - std::strlen(c), " OAFEMODE=%s", h.mode);
     if (h.objRa && h.objDec)
         std::snprintf(c + std::strlen(c), cc - std::strlen(c), " OBJCTRA=%s OBJCTDEC=%s", h.objRa, h.objDec);
+    if (o && o->telFocal > 0)  // the optics as separate values (m18), as the FITS writes them
+    {
+        appendf(c, cc, "%s%s=%g", o->telFocal, "TELFOCAL");
+        if (o->eyepFl > 0)
+            appendf(c, cc, "%s%s=%g", o->eyepFl, "EYEPFL");
+        if (o->eyepFl > 0 && o->eyepAfov > 0)
+            appendf(c, cc, "%s%s=%g", o->eyepAfov, "EYEPAFOV");
+        appendf(c, cc, "%s%s=%g", o->barlow, "BARLOW");
+        if (o->camLens > 0)
+            appendf(c, cc, "%s%s=%g", o->camLens, "CAMLENS");
+        std::snprintf(c + std::strlen(c), cc - std::strlen(c), " CAMPOS=%s", o->camPos);
+    }
+    if (const SkyCards *sky = h.sky && h.sky->has ? h.sky : nullptr)
+    {
+        if (std::isfinite(sky->sqm))
+            appendf(c, cc, "%s%s=%.2f", sky->sqm, "SKYMAG");
+        if (std::isfinite(sky->zp))
+            appendf(c, cc, "%s%s=%.2f", sky->zp, "SKYZP");
+        if (sky->nStars > 0)
+            appendf(c, cc, "%s%s=%g", sky->nStars, "SKYNSTAR");
+        if (std::isfinite(sky->rms))
+            appendf(c, cc, "%s%s=%.2f", sky->rms, "SKYRMS");
+        if (sky->alt != kSkyAltNone)
+            appendf(c, cc, "%s%s=%g", sky->alt, "SKYALT");
+        if (sky->altBand != kSkyAltNone)
+            appendf(c, cc, "%s%s=%g", sky->altBand, "SKYALTB");
+        std::snprintf(c + std::strlen(c), cc - std::strlen(c), " SKYFLAG=%s", sky->flags);
+        if (sky->err[0])
+            std::snprintf(c + std::strlen(c), cc - std::strlen(c), " SKYERR=%s", sky->err);
+        std::snprintf(c + std::strlen(c), cc - std::strlen(c), " SKYMETH=%s", kSkyMethod);
+    }
     for (char *p = c; *p; ++p)
         if (*p < 0x20 || *p > 0x7E)
             *p = '?';
     const size_t commentLen = 8 + std::strlen(c);
 
-    Ifd ifd0, exif, gps;
+    Ifd<512> ifd0, gps;
+    Ifd<768> exif;  // the UserComment's 520 bytes and the other values
     ifd0.ascii(0x010E, descr);                                        // ImageDescription
     ifd0.ascii(0x010F, o && o->telescope[0] ? o->telescope : "OAFE");  // Make: the telescope
     ifd0.ascii(0x0110, o && o->note[0] ? o->note : (h.instrument ? h.instrument : "OAFE OV5640"));  // Model: the optics

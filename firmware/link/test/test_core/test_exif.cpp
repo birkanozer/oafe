@@ -283,3 +283,109 @@ TEST(ExifTest, JpegCarriesTheApp1)
     std::vector<uint8_t> bad;
     EXPECT_FALSE(encode(app1, an - 1, bad));
 }
+
+// test_exif_all_keys (m18): the fullest header with every separate optics and sky key at its widest: the comment
+// keeps every key whole (none cut at the buffer's end) and parses back to the FITS values. The split is m16's
+// pages/exif.js rule (KEY=value on spaces) with a token without '=' joined to the value before it, as the existing
+// OBJCTRA '05 35 17.3' and SKYMETH 'oafe-sky 1' need.
+TEST(ExifTest, EveryKeyInTheComment)
+{
+    FitsOptics o = optics();
+    std::memset(o.telescope, 'T', sizeof(o.telescope) - 1);
+    o.telescope[sizeof(o.telescope) - 1] = '\0';
+    std::memset(o.note, 'N', sizeof(o.note) - 1);
+    o.note[sizeof(o.note) - 1] = '\0';
+    o.focalLen                 = 123456.7;
+    o.aperture                 = 1234.5;
+    o.scale                    = 0.012345;
+    o.telFocal                 = 12345.6;
+    o.eyepFl                   = 123.45;
+    o.eyepAfov                 = 123.4;
+    o.barlow                   = 0.333;
+    o.camLens                  = 99.99;
+    std::snprintf(o.camPos, sizeof(o.camPos), "eyepiece");
+    bridge::SkyCards sky;
+    sky.has     = true;
+    sky.sqm     = -12.345f;
+    sky.zp      = -23.456f;
+    sky.rms     = 12.345f;
+    sky.nStars  = 99999;
+    sky.alt     = -89;
+    sky.altBand = -90;
+    std::memset(sky.flags, 'f', sizeof(sky.flags) - 1);
+    sky.flags[sizeof(sky.flags) - 1] = '\0';
+    std::memset(sky.err, 'e', sizeof(sky.err) - 1);
+    sky.err[sizeof(sky.err) - 1] = '\0';
+    FitsHeader h = stack(&o);
+    h.imageType  = "LIGHT";
+    h.exptime    = 26.8435;
+    h.object     = "ABCDEFGHIJKLMNOP";
+    h.objRa      = "23 59 59.9";
+    h.objDec     = "-89 59 59";
+    h.stackCount = 999;
+    h.bias       = 255;
+    h.sky        = &sky;
+    h.hasLat = h.hasLon = true;
+    h.siteLat           = -89.999999;
+    h.siteLon           = -179.999999;
+    uint8_t buf[bridge::kExifMax];
+    const size_t n = exifApp1(h, buf, sizeof(buf));
+    ASSERT_GT(n, 0u);
+    const Parsed p = parse(buf, n);
+    const auto &uc = p.exif.at(0x9286).v;
+    const std::string c(uc.begin() + 8, uc.end());
+    std::map<std::string, std::string> kv;
+    std::string last;
+    size_t at = 0;
+    while (at < c.size())
+    {
+        size_t e = c.find(' ', at);
+        if (e == std::string::npos)
+            e = c.size();
+        const std::string tok = c.substr(at, e - at);
+        const size_t eq       = tok.find('=');
+        if (eq == std::string::npos)
+            kv[last] += " " + tok;
+        else
+            kv[last = tok.substr(0, eq)] = tok.substr(eq + 1);
+        at = e + 1;
+    }
+    EXPECT_EQ(kv["OBJCTRA"], "23 59 59.9");
+    EXPECT_EQ(kv["TELFOCAL"], "12345.6");
+    EXPECT_EQ(kv["EYEPFL"], "123.45");
+    EXPECT_EQ(kv["EYEPAFOV"], "123.4");
+    EXPECT_EQ(kv["BARLOW"], "0.333");
+    EXPECT_EQ(kv["CAMLENS"], "99.99");
+    EXPECT_EQ(kv["CAMPOS"], "eyepiece");
+    EXPECT_EQ(kv["SKYMAG"], "-12.35");
+    EXPECT_EQ(kv["SKYZP"], "-23.46");
+    EXPECT_EQ(kv["SKYNSTAR"], "99999");
+    EXPECT_EQ(kv["SKYRMS"], "12.35");
+    EXPECT_EQ(kv["SKYALT"], "-89");
+    EXPECT_EQ(kv["SKYALTB"], "-90");
+    EXPECT_EQ(kv["SKYFLAG"], std::string(31, 'f'));
+    EXPECT_EQ(kv["SKYERR"], std::string(11, 'e'));
+    EXPECT_EQ(kv["SKYMETH"], "oafe-sky 1");  // the last key: whole, so nothing before it was cut
+    EXPECT_EQ(kv.count("SITELAT"), 0u);      // the site goes to the GPS IFD only
+    // Band only (location off): no SKYALT; a sky that did not run: no SKY key at all; no optics: no separate ones.
+    sky.alt = bridge::kSkyAltNone;
+    std::string again;
+    {
+        const size_t m = exifApp1(h, buf, sizeof(buf));
+        ASSERT_GT(m, 0u);
+        const auto &u = parse(buf, m).exif.at(0x9286).v;
+        again.assign(u.begin() + 8, u.end());
+    }
+    EXPECT_EQ(again.find("SKYALT="), std::string::npos);
+    EXPECT_NE(again.find("SKYALTB=-90"), std::string::npos);
+    sky.has  = false;
+    h.optics = nullptr;
+    {
+        const size_t m = exifApp1(h, buf, sizeof(buf));
+        ASSERT_GT(m, 0u);
+        const auto &u = parse(buf, m).exif.at(0x9286).v;
+        again.assign(u.begin() + 8, u.end());
+    }
+    EXPECT_EQ(again.find("SKY"), std::string::npos);
+    EXPECT_EQ(again.find("TELFOCAL"), std::string::npos);
+}

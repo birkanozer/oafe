@@ -8,6 +8,7 @@ taking the card out. It replaces the Files page of earlier versions.
 
 - [Nights](#nights)
 - [A session](#a-session)
+- [Sky brightness](#sky-brightness)
 - [Master darks](#master-darks)
 - [Dark runs](#dark-runs)
 - [The card's folders](#the-cards-folders)
@@ -34,7 +35,7 @@ Inside a night, newest first, five at a time (**More sessions (n)**):
 
 | Group | Each line | Buttons |
 | --- | --- | --- |
-| **Sessions** | Local time, the target's common name ("No target" for a session named `NT`), then "M42 · 10 s x4 · 12 frames" ("Auto 20 s x4" for an Auto session). One line is the session's stacked JPEG (`STACKED`) and its folder (`RAWS`) together (a JPEG whose folder you deleted on a computer shows alone). A single shot is a session of one frame (`..._n1_<time>`). A session that runs now shows **running now** and has no Delete. | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames** (each when it is there), **Stack again**, **Delete** (the JPEG and the folder) |
+| **Sessions** | Local time, the target's common name ("No target" for a session named `NT`), then "M42 · 10 s x4 · 12 frames" ("Auto 20 s x4" for an Auto session). One line is the session's stacked JPEG (`STACKED`) and its folder (`RAWS`) together (a JPEG whose folder you deleted on a computer shows alone). A single shot is a session of one frame (`..._n1_<time>`). A session that runs now shows **running now** and has no Delete. A finished session shows its [sky brightness](#sky-brightness) on a line of its own ("SQM 20.4 mag/arcsec²", or why there is none). | **Stack JPEG** (opens on tap), **Stack FITS**, **session.txt**, **Frames** (each when it is there), **Stack again**, **Delete** (the JPEG and the folder) |
 | **Dark runs** | Only on a card from an older Link, which kept dark runs by night; new ones are under [Dark runs](#dark-runs). | as there |
 
 There are no thumbnails: a picture loads only when you tap it, so the Link's connection and memory stay free.
@@ -62,12 +63,50 @@ What the files say about themselves:
 
 - **FITS** (frames and stacks): date (UTC), exposure, gain, target (`OBJECT`), where the mount pointed at the start
   (`OBJCTRA`, `OBJCTDEC`, J2000; only when a page showed the mount), the telescope and optics (`TELESCOP`, `APTDIA`,
-  `FOCALLEN`, `XPIXSZ`, `PIXSCALE`, the eyepiece and Barlow in a comment) and, only as **Location in images** allows
-  (Settings > Optics > Camera, Off by default), the site (`SITELAT`, `SITELONG`).
+  `FOCALLEN` the effective focal length, `XPIXSZ`, `PIXSCALE`) and, only as **Location in images** allows
+  (Settings > Optics > Camera, Off by default), the site (`SITELAT`, `SITELONG`). The optics are also written as
+  separate values: `TELFOCAL` (the telescope's or finder's own focal length, mm), `EYEPFL` (eyepiece, mm; absent at prime
+  focus), `EYEPAFOV` (its apparent field, deg, when known), `BARLOW` (factor, 1 = none), `CAMLENS` (the camera lens, mm,
+  afocal only) and `CAMPOS` (`eyepiece`, `finder` or `prime`). Light frames and stacks carry two header blocks (any
+  FITS reader handles that); master darks and dark runs stay one.
 - **Stacked JPEG**: the same in its EXIF block, which photo apps and galleries show: the date (UTC), exposure, ISO
   (100 x gain), focal length, the telescope as the camera make and the optics as the model, the target, stack count and
-  pointing in the description, the other FITS values as text in the user comment, and GPS only as **Location in
-  images** allows.
+  pointing in the description, the other FITS values as text in the user comment (`KEY=value`), and GPS only as
+  **Location in images** allows.
+
+## Sky brightness
+
+At the end of every light session (a single shot too; dark runs are never measured) the Link solves the session's last frame against the star catalog on the card, fits the camera's zero point
+on the Tycho stars it matched and turns the sky around those stars into a **sky brightness in mag/arcsec² (SQM)**: a
+bigger number is a darker sky (a city is about 18, a dark site 21.5 to 22). It goes into the stack FITS, the stack JPEG's
+EXIF and session.txt, and the session's line on this page shows it ("SQM 20.4 mag/arcsec²") with **Open in the calculator**,
+which opens the Pages calculator with the value filled in and marked as measured (as "at least" for a lower bound). The measurement adds a few seconds
+before the stack (up to 30 s when frames have to be retried); a failure never fails the session, it only leaves the value out and says why ("No sky value: ..."). The plate solver is busy for those seconds, so a solve started then answers "busy": try again.
+
+What the value needs, and what it means:
+
+- **A master dark** for the session's exposure and gain. The sky is a fraction of one grey level in an 8-bit frame, so
+  only a matching master dark gives the zero level; without one there is no SQM (`nodark`), only the zero point.
+- **At least 8 usable stars** (matched, not saturated), measured at the catalog positions. With the default presets
+  that is typical at a 25 mm eyepiece and often missing at 12.5 mm and shorter (`fewstars`). A frame that did not solve
+  (`nosolve`), no catalog star (`nocat`: no star catalog on the card, or none of its stars in the frame), no optics set
+  (`noscale`: set the telescope or a preset in Settings › Optics) or another plate solve running at that moment (`busy`)
+  gives no value either; clouds or a trailed last frame fall back to the
+  frame before it, up to three.
+- **Flags**: *Moon up*, *twilight* (the Sun above -18 deg), and *at least this dark* (`floor`): under a dark sky the sky
+  is under three times its own uncertainty, so the number is the faintest value still certain, a lower bound.
+- The numbers are a model until they have been checked under a clear sky; expect about 0.3 mag of error.
+
+The cards, for programs that read them (the compare page, a future image database): `SKYMAG` (mag/arcsec²), `SKYZP` (the
+zero point, mag at 1 ADU/s for one 2x2 luminance cell and one frame's exposure), `SKYNSTAR`, `SKYRMS` (mag), `SKYALT`
+(the altitude of the field, whole degrees, only with **Location in images** set to Exact), `SKYALTB`
+(the altitude's 10-degree band, lower edge; the only altitude with Off, Fuzzy or Latitude only: a whole altitude with the
+latitude, the time and the pointing would give the longitude back), `SKYFLAG` (comma-separated, or empty),
+`SKYERR` (only when not measured) and `SKYMETH` (`oafe-sky 1`: compare values only with the same method). session.txt
+has them on one line, `sky: sqm=20.41 zp=18.32 n=14 rms=0.12 alt=43 altb=40 flags=moon meth=oafe-sky 1`, and a
+**Stack again** copies that line into the new stack (no new solve); a session from before this version has none. The
+altitude can narrow down where a session was taken, so the compare page hides `SKYALT` and `SKYALTB` with the site
+values.
 
 ## Master darks
 

@@ -13,7 +13,7 @@
 // from the Exif 2.32 specification (CIPA DC-008); GPL-3.0-or-later like the rest.
 namespace bridge
 {
-constexpr size_t kExifMax = 1024;  // the fullest block fits (ExifTest.FullestFits)
+constexpr size_t kExifMax = 1536;  // the fullest block fits (ExifTest.FullestFitsAndTextStaysAscii, EveryKeyInTheComment)
 
 // The whole APP1 segment (FF E1, length, "Exif\0\0", TIFF) in out. Returns its length, 0 when it does not fit `cap` or
 // the header has no size. Text outside printable ASCII becomes '?'.

@@ -62,7 +62,7 @@ export function build(el, onChange) {
     <div class="grid">${CAM.map(field).join("")}</div><p class="dim" data-t="tpNote"></p></fieldset>
   <fieldset><legend data-t="fSky"></legend><div class="grid">
     <label><span data-t="skyPick"></span><select id="skyPre"></select></label>${field(NUMS[NUMS.length - 1])}</div>
-    <p class="dim" data-t="skyNote"></p></fieldset>`;
+    <p class="dim" data-t="skyNote"></p><p id="skyMeas" hidden></p></fieldset>`;
   $("eyeAdd").onclick = () => {
     $("eyes").appendChild(eyeRow({ afov: 52 }));
     $("eyeAdd").disabled = $("eyes").children.length >= EYE_MAX;
@@ -72,16 +72,28 @@ export function build(el, onChange) {
     if (c) for (const k of M.CAM_KEYS) $(k).value = c[k];
   };
   for (const k of M.CAM_KEYS) $(k).addEventListener("input", () => { $("cam").value = M.camOf(values()); });
-  $("skyPre").onchange = () => { if ($("skyPre").value !== "") $("sky").value = M.BORTLE[+$("skyPre").value]; };
+  $("skyPre").onchange = () => { if ($("skyPre").value !== "") { $("sky").value = M.BORTLE[+$("skyPre").value]; skyPick(); } };
   $("sky").addEventListener("input", skyPick);
   relabel();
   if (onChange) el.addEventListener("input", onChange);
   if (onChange) el.addEventListener("change", onChange);
 }
 
+// The Link's measured sky (reach.js skyOfQuery: {sky, floor}) into the field, marked as measured (or as a lower bound)
+// while the field holds that value: typing, a preset or Reset to another value drops the mark.
+let meas = null;
+export function setMeasured(m) {
+  meas = m;
+  $("sky").value = m.sky;
+  skyPick();
+}
+
 function skyPick() {
   const i = M.BORTLE.indexOf(+$("sky").value);
   $("skyPre").value = $("sky").value !== "" && i >= 0 ? String(i) : "";
+  if (meas && +$("sky").value !== meas.sky) meas = null;
+  $("skyMeas").hidden = !meas;
+  if (meas) $("skyMeas").textContent = t(meas.floor ? "skyMeasFloor" : "skyMeas", meas.sky);
 }
 
 // The menus' text in the page's language (after a language switch).
@@ -95,6 +107,7 @@ export function relabel() {
   M.BORTLE.forEach((q, i) => $("skyPre").add(new Option(t("bortleOpt", i + 1, t("bortle")[i], num(q, 1)), String(i))));
   $("skyPre").add(new Option(t("skyCustom"), ""));
   $("skyPre").value = sky;
+  if (meas) $("skyMeas").textContent = t(meas.floor ? "skyMeasFloor" : "skyMeas", meas.sky);
   $("eyes").querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
 }
 

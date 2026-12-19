@@ -10,7 +10,8 @@ software too.
 stored (no cache, no database; only the order you chose and the language are remembered). The page needs internet once, to
 load; the browser then keeps a copy of the page, so after that one visit it also opens without a connection (for
 example next to the telescope with no signal), so long as the browser keeps its copy of the site. The location in a file (the site's latitude and longitude, a JPEG's GPS tags) is
-never shown and never copied.
+never shown and never copied; the same goes for the sky altitude cards (`SKYALT`, `SKYALTB`), which hint at the latitude. The measured
+sky brightness (`SKYMAG`, SQM) is shown, in the label line and the table.
 
 ## Contents
 

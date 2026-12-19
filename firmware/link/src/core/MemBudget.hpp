@@ -69,7 +69,7 @@ constexpr uint32_t kMemStackCrops   = 2u * 256u * 256u * 4u + 2u * 256u * 256u; 
 // The colour JPEG after the strip loop (its buffers and the preview freed): core/Stack StackLook's work block over the
 // sensor's valid area (stackLookWords(1280, 64, 12, 1244, 948) words), the 48-row float ring it reads the FITS through
 // and the EXIF block (core/Exif kExifMax).
-constexpr uint32_t kMemStackJpeg = 4u * 78512u + 48u * 1280u * 4u + 1024u;
+constexpr uint32_t kMemStackJpeg = 4u * 78512u + 48u * 1280u * 4u + 1536u;
 // The N-frame strip buffer (int16 ADU x 16), or for more than 50 frames the two-pass sums (mean, M2, sum float; count,
 // kept uint16) plus one frame's strip.
 constexpr uint32_t memStackStrip(int n)
