@@ -19,6 +19,46 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Fixes
 <!-- Bugs and small changes that are not worth a milestone; each ships as a fix. -->
+- [ ] **Bench test: supply-sense calibration with the cheap resistors (user 2026-12-16).** Checks that the divider
+  (R_top 100 k, R_bot 10 k, the board's R20 4.7 k pull-up) plus `SUPPLY_SENSE_CAL` lands in the right window with
+  parts that may not be 1 %. Model (node = (Vs/R_top + 3.3/R20) / (1/R_top + 1/R_bot + 1/R20), firmware decodes with
+  nominal values): uncalibrated, R_bot +-5 % reads +-1.2 to 1.5 V off, R_top +-5 % +-0.5 to 1.1 V, R20 +-5 % +-0.4 to
+  0.8 V, all three worst case +-2.6 to 3.0 V (enough to read a 15 V supply as 12 V); a 3 % error in the 3.3 V rail is 3 %
+  of the reading (the firmware assumes exactly 3.3 V). After a one-point gain calibration at 20 V the residual is about
+  +-0.6 V at 12 V, +-0.4 V at 15 V and +-0.3 V at 24 V with R_top and R_bot at 1 % and R20 at 5 % (+-1.0 / 0.65 / 0.5 V
+  with all three at 5 %).
+  - Steps: measure R_top, R_bot (and R20 on the board if reachable) with a meter and write them down; fit the plug;
+    with `SUPPLY_SENSE_CAL 1.0` and a ~20 V supply read the shown voltage and the meter voltage; set
+    `SUPPLY_SENSE_CAL` = meter / shown; then check 12 V, 15 V (the PD trigger) and 24 V if available: the shown value
+    against the meter, and that the applied choice (`Auto 15 15.x`) is the right one at each.
+  - Pass: shown within about 0.6 V of the meter at every supply used, and no supply lands in the wrong window. Record the
+    readings; if the 12 V or 15 V error is larger than the model, fix the model or the docs.
+  - Docs follow-up: the wiki's "1 % on R_bot is about 0.4 V" does not match the model (about 0.25-0.3 V per 1 %); settle
+    it with the bench numbers, then say in `docs/wiring.md` and the wiki Supply-Sense page what a 5 % part costs and
+    that the 20 V calibration is required with them. (bench, trivial)
+- [ ] **Power hold-up and filtering parts into `docs/wiring.md`, the wiki Hardware page and the parts lists (user 2026-12-16).**
+  Goal: the rig rides through a short power-bank dropout (a second device plugged into the bank) instead of resetting the
+  Drive (home, clock and tracking are runtime only) or the Link. Decided on the shopping pass; the draft picture is
+  `plans/power-holdup/holdup.svg` (redraw it in `tools/wiring_diagrams/diagrams.py` style, wiki images are generated).
+  - On the 15 V rail: **D1** Schottky 5 A / 40 V (SS54 / SB540) right after the PD trigger (stops the capacitor feeding
+    back into the dead bank) and **C1** hold-up on the load side, at the 3 A fuse input: 2200-4700 uF, 35 V (25 V is
+    enough on a fixed 15 V rail, 50 V if the Robin runs from 24 V), 105 C low-ESR aluminium electrolytic; 2 x 4700 uF
+    doubles the time. Hold time 15 V -> 7 V is about 88 x C(F) / P(W): 2200 uF ~ 40 ms and 4700 uF ~ 90 ms at 4.5 W
+    (loads are estimates: measure the real dropout on the bench first). A PD renegotiation (0.3-1 s) needs a battery or
+    supercap UPS, not capacitors. A big C1 can trip the bank on recharge: test one 4700 uF first, then a 5 ohm NTC
+    inrush limiter ahead of D1 if it hiccups.
+  - **C2** at the Mini-360 input (optional): 47 uF 35 V electrolytic + 100 nF 50 V; never a ceramic alone (rings to ~2x on
+    hot-plug, above the 23 V limit). Skip it if the module already has a 22 uF 25 V input capacitor.
+  - Mini-360 output (changes the written 100 uF + 10 uF): **C3** 100 uF 16 V electrolytic stays; **C4** becomes
+    2 x 1 uF X7R ceramic in parallel, 16 V or more (10 uF ceramics are hard to find; the user's call 2026-12-16). Text to
+    change: `docs/wiring.md` ("Filter at the output"), `docs/wiki/Hardware.md` (parts table row and the camera power
+    section), `hardware/camera-cap/README.md` (parts list, 10 uF ceramic row), the `wiring-camera-power` picture. Wiki
+    copy rule: change `docs/wiring.md` and the wiki together.
+  - Alternatives to keep as a short table: hybrid polymer for ripple (not hold-up), 4 x 1000 uF for C1, polymer 100-220 uF
+    for C3, 1-2.2 uF polyester film (63 V) for C4, 100 nF polyester for the small decoupling caps. Avoid ceramics,
+    tantalum or a bare supercap for C1, plain tantalum and 6.3 V parts for C3, Y5V/Z5U and 6.3/10 V parts for C4.
+  - Also write the safety note: capacitors do not protect against a wrong source (a negotiating charger can still give the
+    Mini-360 more than its 23 V); the optional TVS (SMBJ16A) only limits spikes. (docs, trivial)
 - [ ] **Live view vs WiFi (camera bench step 6, skipped 2026-12-09).** Without the stream the Link answered fine (ping 6 ms
   average, no loss, file downloads ~390 KB/s, lab image `spike/camera-lab` bf25385's parent d5593bc). After `cam on`
   with a phone page open (live view on :81), the Link stopped answering on WiFi while it still reported the network
@@ -242,6 +282,21 @@ file. Slices and their order: `docs/architecture.md` §8.
     wired up in `docs/wiring.md` ("Camera temperature sensor", planned) and the wiki's Hardware page. Bench check
     first: Freenove-style boards are reported to carry a blue LED on IO2, which would load the node on cold nights
     (about 2.5 V at 0 C); if the bench board has one, lift its resistor.
+  - **Decision 2026-12-16 (user): parts and mounting.** Sensor = an MF52-10K 1 % epoxy bead NTC, 3 mm (the best
+    available; confirm B on the listing, 3950 assumed: 3435/3470 parts exist, so set B in firmware or fit it from R at
+    0 C and 25 C). A 3 mm bead cannot sit under the heatsink, so: drill a 3.5 mm hole through the heatsink base (never
+    into a fin; deburr), cut the adhesive pad to match, set the bead on the module's back through the hole in
+    non-conductive thermal paste, heat-shrink both leads up to the bead (bare leads touch the aluminium), and hold it
+    with Kapton tape over the hole onto the heatsink. Reversible build first (paste + Kapton); thermal epoxy only after the
+    reading is validated. Resistors: 10 k 1 % metal film, 1/4 W (a 5 % part only with a measured value in firmware);
+    capacitor 100 nF X7R 50 V ceramic at the ESP32 pin. The reading is the module's back near the sensor (an offset
+    from the die): darks match lights through the same sensor, so a constant offset cancels (a 5 % divider resistor is
+    about +-1 C, a 1 % one +-0.2 C).
+  - Docs to change with it (`docs/wiring.md` and the wiki Hardware page together): the parts rows (MF52-10K 3 mm, B value
+    note, the drill step), the mounting text ("between the module's back and its heatsink" becomes "in a hole in the
+    heatsink base"), the `wiring-temp-sensor` picture (draft with the table of readings and errors:
+    `plans/camera-temp-sensor/temp_sensor.svg`; redraw it in `tools/wiring_diagrams/diagrams.py`), and
+    `hardware/camera-cap/README.md` if the box gets a heatsink (it has none today).
   - Firmware: read it per frame, write it into the FITS header (sensor temperature next to the die's) and session.txt;
     match master darks by it. The master name and the FITS already carry the field (`notemp` -> `t<C>`, 5 C steps).
   - Library: masters in 5 C steps of sensor temperature over the nights' range; use the nearest master, or interpolate
