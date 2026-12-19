@@ -7,7 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.6] - 2026-12-19
+
+### Added
+- **Camera temperature sensor** (m14; built, not bench-tested): an NTC on GPIO2 of the camera module (MF52-10K, 10 kΩ
+  divider, 100 nF), read by the Link every 2 s; Off by default, switched on with its B, R25 and divider values in
+  Settings > Camera. An open NTC (a node at 3050 mV or more) is "no reading", never cold; the range is about -23 °C to
+  +60 °C.
+- **Master darks keyed by the camera temperature.** Dark runs name their master by the median reading in 5 °C steps
+  (`..._t5.fits`); a light session subtracts the master of its own step, else the nearest within 10 °C (the colder on a
+  tie), else the `notemp` one, else none, from one function used by every subtraction (the calibration, the stack and
+  a re-stack, `/api/files`); Create dark frames skips a pair only for its own step's master. Every frame carries `CCD-TEMP`; session.txt gets the readings, the step and the gap to the master used.
+  With the sensor Off nothing changes.
+- **Phone page**: the camera's temperature on the Camera page, the sensor's settings, the temperature step on each master
+  in the dark library, and a dark advice that names the step and the master used (five languages).
+
 ### Docs
+- Wiring and the wiki Hardware page: the camera temperature sensor's parts, the drilled-heatsink mounting, the range and
+  the redrawn `wiring-temp-sensor` picture with the table of readings; the wiki's dark frames, master darks, glossary and
+  settings pages describe the temperature steps.
 - Wiring and the wiki Hardware page: an optional power hold-up stage (Schottky D1 and a 2200-4700 uF C1 on the 15 V rail,
   optional TVS and inrush NTC), the Mini-360 input capacitor C2 and alternatives for its output capacitors, with a new
   picture (`wiring-power-holdup`); not bench-tested.

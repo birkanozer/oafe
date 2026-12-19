@@ -161,18 +161,18 @@ bool darkPairsText(const DarkPlan &plan, char *out, size_t cap)
     return cap > 0;
 }
 
-bool darkNameFor(double exp, int gain, char *out, size_t cap)
+bool darkNameFor(double exp, int gain, char *out, size_t cap, const char *key)
 {
-    return exp > 0 && darkName(sessionTiming(exp).exposure, gain, out, cap);
+    return exp > 0 && darkName(sessionTiming(exp).exposure, gain, key, out, cap);
 }
 
-int darkTodo(const DarkPlan &plan, bool (*have)(void *, const char *), void *ctx, uint8_t *idx)
+int darkTodo(const DarkPlan &plan, const char *key, bool (*have)(void *, const char *), void *ctx, uint8_t *idx)
 {
     int n = 0;
     for (int i = 0; i < plan.n; ++i)
     {
         char name[40];
-        if (!darkNameFor(plan.pair[i].exp, plan.pair[i].gain, name, sizeof(name)) || !have(ctx, name))
+        if (!darkNameFor(plan.pair[i].exp, plan.pair[i].gain, name, sizeof(name), key) || !have(ctx, name))
             idx[n++] = static_cast<uint8_t>(i);
     }
     return n;

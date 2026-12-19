@@ -42,7 +42,7 @@
 | **k (dark scale)** | How much of the master dark one light frame contains, fitted for every frame (about 1 when the sensor is as warm as when the dark was taken). The stack subtracts k x the master. |
 | **LST / Local sidereal time** | The right ascension that is on the meridian right now. |
 | **LX200** | The Meade telescope command protocol (`:GR#`, `:MS#`, ...) the Drive speaks, extended with OAFE's `:X...` commands. Stellarium uses it. |
-| **Master dark** | The stack of the dark frames of one exposure, gain, mode and temperature step; subtracted from lights made with the same keys. |
+| **Master dark** | The stack of the dark frames of one exposure, gain, mode and temperature step; subtracted from lights made with the same keys (with the camera temperature sensor: the own step, else the nearest within 10 °C, else `notemp`). |
 | **Magnitude** | Star brightness: smaller is brighter (Vega 0, the faintest naked-eye stars about 6). |
 | **Meridian** | The north-south line through the point straight overhead. Objects are highest there. |
 | **Min alt** | The minimum altitude: GoTos below it are refused. |

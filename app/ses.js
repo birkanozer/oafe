@@ -235,7 +235,9 @@ async function darkLaterAsk(d) {
     if (!c && darkLater && !darkLater.retried) return void keepLater({ ...darkLater, retried: true });
     keepLater(null);
     const m = stopMark();
-    if (c && c.todo && (await ask(t("darkLaterAsk", d.exp, d.gain, minutes(c.secs)), t("darkCapOn"))) && !stopped(m))
+    // The advice of a session with a temperature step names it, and which other master was subtracted (d.used: only when it differs).
+    const used = d.used === "notemp" ? t("darkUsedNone") + " " : d.used ? t("darkUsedGap", d.used.slice(1) + " °C", d.gap) + " " : "";
+    if (c && c.todo && (await ask(used + t(d.temp ? "darkLaterAskT" : "darkLaterAsk", d.exp, d.gain, minutes(c.secs), d.temp && d.temp.slice(1) + " °C"), t("darkCapOn"))) && !stopped(m))
       runDarks({ exp: d.exp, gain: d.gain });
   } finally {
     laterAsking = false;

@@ -252,7 +252,24 @@ session with the same exposure and gain subtracts it before stacking (hot pixels
 session.txt and the stack FITS (`HISTORY`) say so. No matching master dark: the stack is made without. A master matches
 by exposure, gain, mode and temperature step (the name says which, see [Images and Sessions](Images-and-Sessions#master-darks)).
 **Take the darks the same night as the lights, at the same temperature**: a master made at another temperature adds its own
-noise. A new dark run with at least as many frames as the master replaces it.
+noise. A new dark run with at least as many frames as the master of the same step replaces it.
+
+**With the camera temperature sensor.** Switch **Camera temperature sensor** on in Settings > Camera once the NTC is fitted
+([Hardware](Hardware#camera-temperature-sensor-optional-not-bench-tested)); it is Off by default. Then the Camera page's
+bottom-left line ends with the camera's temperature ("12.3 °C", "-- °C" without a reading), every light and dark frame's FITS carries `CCD-TEMP` (the sensor,
+in °C, one decimal) and the camera has a temperature step of 5 °C (`t5`, `t0`, `t-5`). A dark run makes its master at the
+step of the median of its frames' readings (`..._t5.fits`). A light session takes the reading at its start and
+subtracts, in this order:
+
+1. the master of its own step;
+2. else the nearest step on the card within 10 °C (the colder one on a tie, which over-subtracts less dark signal);
+3. else the `notemp` master;
+4. else none: the stack is made without a dark.
+
+session.txt gets the sensor's min, median and max (`ccd_temp=`), the step (`temp_key=`) and, when it used the master of
+another step, how far that step was (`dark_gap_c=`; not for its own step's master or the `notemp` one); the page's dark
+advice names the step and says which master was used and how far it was. Without a reading (sensor Off, or no NTC
+reading) nothing changes: the `notemp` master only. The per-frame dark scale still corrects what the step leaves.
 
 **Frame presets** (Settings > Camera) is one list of exposure x gain pairs for two things: the session card's Frame
 preset picker and **Create dark frames**, so every preset can have its master dark. Pairs are written seconds x gain,
@@ -270,11 +287,12 @@ line counts them ("4 presets, 3 with a master dark; no dark yet: 20x4").
    about 45 to 50 minutes (an estimate).
 3. The Link runs one dark run per pair, back to back, and the phone may lock meanwhile. Settings > Camera shows
    `Dark frames: 3 of 4 made…` and the Camera page's session card the pair and frame. Each pair ends in
-   `OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits`.
+   `OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits` (`_t<C>` with the temperature sensor on).
 4. **Cancel** stops the run: the master darks finished so far stay, the pair that was running is dropped (a few frames
    never stand in for a master dark). The same holds for any dark run that ends early on an error.
 
-A preset that already has a master dark is **skipped**. To make one again, delete it in Images (Master darks) and run
+A preset that already has a master dark is **skipped**, with the sensor on only when the master exists at the temperature
+step read when the batch started (a warm master does not stand in for a cold night's). To make one again, delete it in Images (Master darks) and run
 Create dark frames again.
 
 **A light session without a dark.** When you start a Frame preset that has no master dark, the page offers three
@@ -317,7 +335,7 @@ OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000/          named as its
     M42_20s_x2_n20_20261205213000.txt            everything about the session: mode, exposure, gain, frames, times (UTC),
                      mount position, optics, the dark used, the per-frame light level and stats, alignment, noise check,
                      the result
-OAFE/DARKS/20s_x2_b2ispB_notemp.fits (+ .txt)               master darks, shared by every night
+OAFE/DARKS/20s_x2_b2ispB_notemp.fits (+ .txt)               master darks, shared by every night (_t5 etc. with the sensor)
 OAFE/DARKS/RUNS/DARK_20s_x2_n20_20261206023000/            a dark run's frames, text and preview JPEG, named the same way
 ```
 

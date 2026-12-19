@@ -19,6 +19,7 @@
 #include "core/Session.hpp"
 #include "core/Solve.hpp"
 #include "hw/Autofocus.hpp"
+#include "hw/CamTemp.hpp"
 #include "hw/Darks.hpp"
 #include "hw/Guide.hpp"
 #include "hw/Mem.hpp"
@@ -693,6 +694,11 @@ const char *statusBody(char *out, size_t cap)
     portENTER_CRITICAL(&lock);
     CamStatus s = shared;
     portEXIT_CRITICAL(&lock);
+    const camtemp::Reading t = camtemp::read();
+    s.ntcOn   = t.on;
+    s.ntc     = t.ntc;
+    s.ntcHave = t.have;
+    s.ntcC    = t.celsius;
     return camStatusJson(s, cfg::kCamStreamPort, out, cap) ? "200 OK" : nullptr;
 }
 
@@ -700,7 +706,7 @@ esp_err_t getCam(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    char body[768];
+    char body[896];  // 768 + the "ntc" object
     return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
@@ -710,8 +716,9 @@ esp_err_t postCam(httpd_req_t *req)
     const int got = http::readPost(req, body, sizeof(body));
     if (got < 0)
         return ESP_FAIL;
+    const camtemp::Cfg t = camtemp::cfg();
     portENTER_CRITICAL(&lock);
-    const CamLimits lim{shared.state == CamState::Ready, shared.maxFramesize, shared.gainMax};
+    const CamLimits lim{shared.state == CamState::Ready, shared.maxFramesize, shared.gainMax, t.on, t.ntc};
     portEXIT_CRITICAL(&lock);
     CamSettings c{};
     switch (camPostVerdict(body, static_cast<size_t>(got), lim, c))
@@ -722,6 +729,11 @@ esp_err_t postCam(httpd_req_t *req)
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
     case CamPostVerdict::Apply:
         break;
+    }
+    if (c.hasNtc && !camTouchesCamera(c))  // the NTC setting alone touches no camera state: never busy, never a claim
+    {
+        camtemp::set(c.ntcOn, c.ntc);
+        return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
     }
     if (session::active() || stackWait)
     {
@@ -734,6 +746,8 @@ esp_err_t postCam(httpd_req_t *req)
         }
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"session\"}");
     }
+    if (c.hasNtc)
+        camtemp::set(c.ntcOn, c.ntc);  // live at once; its NVS write runs in a task of its own
     portENTER_CRITICAL(&lock);
     camMerge(pending, c);  // the camera task applies it between frames
     portEXIT_CRITICAL(&lock);

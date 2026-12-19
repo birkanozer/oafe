@@ -79,7 +79,8 @@ class MatchesWiring(unittest.TestCase):
         self.assertEqual([tuple(r) for r in table("Camera temperature sensor")], D.TEMP_SENSOR)
         pin = int(D.TEMP_SENSOR[0][2][len("GPIO"):])
         self.assertTrue(1 <= pin <= 10, "an ADC1 pin")  # ADC2 does not work with WiFi on
-        used = {define(n) for n in re.findall(r"#define (OAFE_\w+_PIN) -?\d+", BOARD)}
+        self.assertEqual(define("OAFE_CAM_TEMP_PIN"), pin)  # the board file takes the pin the picture and wiring.md use
+        used = {define(n) for n in re.findall(r"#define (OAFE_\w+_PIN) -?\d+", BOARD) if n != "OAFE_CAM_TEMP_PIN"}
         self.assertNotIn(pin, used | {0, 3, 17, 18, 43, 44, 45, 46})
 
 

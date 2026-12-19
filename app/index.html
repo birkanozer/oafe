@@ -423,6 +423,14 @@
       </div>
       <label><span data-t="gdDecMode"></span><select id="gdDecMode" data-help="help_gdDecMode"><option value="auto" data-t="gdAuto"></option><option value="north" data-t="gdNorth"></option><option value="south" data-t="gdSouth"></option></select></label>
       <label><span data-t="gdSettle"></span><input id="gdSettle" data-help="help_gdSettle" type="number" min="2" max="120" step="1" inputmode="numeric"></label>
+      <h2 data-t="ntcTitle" data-help="help_ntcTitle"></h2>
+      <label class="inline"><input id="ntcOn" data-help="help_ntcTitle" type="checkbox"> <span data-t="ntcOn"></span></label>
+      <div class="row">
+        <label><span data-t="ntcB"></span><input id="ntcB" data-help="help_ntcTitle" type="number" min="2000" max="6000" step="1" inputmode="numeric"></label>
+        <label><span data-t="ntcR25"></span><input id="ntcR25" data-help="help_ntcTitle" type="number" min="1000" max="200000" step="1" inputmode="numeric"></label>
+      </div>
+      <label><span data-t="ntcRf"></span><input id="ntcRf" data-help="help_ntcTitle" type="number" min="1000" max="200000" step="1" inputmode="numeric"></label>
+      <p id="ntcMsg" class="msg" role="status"></p>
     </div>
 
     <div data-sub="net">

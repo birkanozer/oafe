@@ -39,6 +39,12 @@ MINI360_CAPS = ("100 uF", "10 uF")
 J8_SENSE_PIN = "PA1"  # MCU pin on J8 pin 1   "Supply sense (J8, bed thermistor, PA1)"
 SUPPLY_SENSE = [("R_top 100 kΩ 1 %", "supply +", "J8 pin 1"), ("R_bot 10 kΩ 1 %", "J8 pin 1", "J8 pin 2")]
 TEMP_SENSOR = [("10 kΩ 1 %", "3V3", "GPIO2"), ("NTC 10 kΩ B3950", "GPIO2", "GND"), ("100 nF", "GPIO2", "GND")]
+# temperature, NTC resistance, node voltage, error of a 5 % / 1 % divider resistor (beta model, B 3950); the last row is
+# the ADC's cut-off (core/CamTemp: a node at 3.05 V or above is no reading)
+TEMP_READINGS = [("+40 °C", "5.3 kΩ", "1.14 V", "±1.2 °C", "±0.25 °C"), ("+25 °C", "10.0 kΩ", "1.65 V", "±1.1 °C", "±0.23 °C"),
+                 ("+10 °C", "20.2 kΩ", "2.21 V", "±1.0 °C", "±0.20 °C"), ("0 °C", "33.6 kΩ", "2.54 V", "±0.9 °C", "±0.19 °C"),
+                 ("−10 °C", "58.2 kΩ", "2.82 V", "±0.9 °C", "±0.18 °C"), ("−20 °C", "105 kΩ", "3.01 V", "±0.8 °C", "±0.16 °C"),
+                 ("−23 °C", "127 kΩ", "3.06 V", "no reading", "")]
 
 # ---- Colours: the same signal has the same colour in every picture ----
 WIRE = {
@@ -465,7 +471,8 @@ def pic_supply_sense():
 
 
 def pic_temp():
-    s = Svg(960, 380, "Camera temperature sensor (planned, not read by the firmware yet)")
+    s = Svg(960, 620, "Camera temperature sensor (NTC on GPIO2)",
+            "Not bench-tested.")
     esp = s.board(20, 70, 220, "ESP32-S3 CAM", fill=PCB["esp"], sub="OAFE Link",
                   right=[("v", "3V3"), None, ("a", TEMP_SENSOR[0][2] + " (ADC1 ch 1)"), None, ("g", "GND")],
                   row=34)
@@ -482,10 +489,39 @@ def pic_temp():
     s.wire(cb, esp["g"], "gnd", k=40)
     dot(s, nx, ny, "analog")
     dot(s, nx, ny + 90, "gnd")
-    for i, line in enumerate(("behind the camera sensor, module back to",
-                              "heatsink, in non-conductive thermal paste or epoxy",
-                              "under Kapton tape")):
-        s.text(660, 306 + i * 17, line, 12, "#333")
+    for i, line in enumerate(("R and C sit at the ESP32 pin; only the", "NTC and its two wires go to the camera:",
+                              "twisted pair, 28-30 AWG silicone wire,", "away from the Mini-360 and the ribbon.")):
+        s.text(700, 100 + i * 17, line, 12, "#333")
+    # Mounting, side view (x 20-350, y 340-480), not to scale
+    s.text(20, 336, "Mounting (side view, not to scale)", 14, weight="bold")
+    for x, w in ((20, 126), (223, 127)):
+        s.add(f'<rect x="{x}" y="372" width="{w}" height="66" fill="#c9ced6" stroke="#555"/>'
+              f'<rect x="{x}" y="438" width="{w}" height="8" fill="#bcd7f0" stroke="#5a8"/>')
+    s.add('<rect x="20" y="446" width="330" height="50" fill="#2f8f4e" stroke="#145"/>'
+          '<rect x="146" y="372" width="77" height="74" fill="#e9e3d2" stroke="#999" stroke-dasharray="3 3"/>'
+          '<circle cx="184" cy="413" r="33" fill="#b5651d" stroke="#222" stroke-width="2"/>'
+          '<rect x="120" y="362" width="130" height="8" fill="#f2c94c" stroke="#a88a10"/>'
+          '<line x1="174" y1="384" x2="174" y2="368" stroke="#222" stroke-width="2"/>'
+          '<line x1="194" y1="384" x2="194" y2="368" stroke="#222" stroke-width="2"/>', "over")
+    legend = (("#f2c94c", "Kapton tape over the hole and onto the heatsink"),
+              ("#b5651d", "MF52 bead, 3 mm, in non-conductive thermal paste; leads in heat-shrink"),
+              ("#c9ced6", "heatsink, 3.5 mm hole through the base (never a fin)"),
+              ("#bcd7f0", "adhesive thermal pad, cut round the hole"),
+              ("#2f8f4e", "OV5640 module PCB, sensor behind it"))
+    for i, (col, text) in enumerate(legend):
+        y = 516 + i * 20
+        s.add(f'<rect x="20" y="{y}" width="14" height="14" fill="{col}" stroke="#555"/>', "over")
+        s.text(42, y + 11, text, 12)
+    # Reading table, B 3950, divider 10 k from 3V3
+    s.text(520, 336, "Reading, B 3950, 10 kΩ divider", 14, weight="bold")
+    cols = (520, 590, 670, 760, 870)
+    for x, head in zip(cols, ("Temp.", "NTC", "Node", "Error, R 5 %", "R 1 %")):
+        s.text(x, 362, head, 12, "#345", weight="bold")
+    for i, row in enumerate(TEMP_READINGS):
+        for x, cell in zip(cols, row):
+            s.text(x, 384 + i * 20, cell, 12)
+    s.text(520, 384 + len(TEMP_READINGS) * 20 + 14, "A resistor's tolerance shifts every reading by the same", 12, "#333")
+    s.text(520, 384 + len(TEMP_READINGS) * 20 + 31, "fraction: an offset, not noise.", 12, "#333")
     return s
 
 

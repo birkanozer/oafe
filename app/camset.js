@@ -1,14 +1,15 @@
 // Settings › Camera: the Frame presets (GET/POST /api/cam/darks: the exposure x gain list the session's Frame preset
 // picker and Create dark frames share, frames per master dark, which presets have their master dark) and Guiding
 // (GET/POST /api/guide: one calibration per camera position, each calibrated only while the camera sits there; the
-// guide settings, the settle time, Guide automatically and Centre after every GoTo). Read while the tab is open.
+// guide settings, the settle time, Guide automatically and Centre after every GoTo) and the camera temperature sensor
+// (GET/POST /api/cam "ntc"). Read while the tab is open.
 import { t, errText, getLang } from "./text.js";
 import { link, send } from "./lx.js";
 import { $, S, on, emit, el, getJson, postJson, gainOpt } from "./ui.js";
 import { darkCheck, makeDarks } from "./ses.js";
 import { utcNow } from "./cam.js";
 
-let darks = null, g = null, sub = "", timer = 0, wasRunning = false;
+let darks = null, g = null, ntc = null, sub = "", timer = 0, wasRunning = false;
 const shown = () => S.page === "settings" && sub === "cam" && !document.hidden;
 // A periodic refresh must not move a field under the user's finger.
 const val = (id, v) => { if (document.activeElement !== $(id) && v !== undefined) $(id).value = v; };
@@ -148,13 +149,42 @@ for (const [id, key, digits] of [["gdExp", "exp", 1], ["gdGain", "gain", 0], ["g
     guidePost({ [key]: Math.round(v * 10 ** digits) / 10 ** digits });
   };
 
+// ---- Camera temperature sensor (GET/POST /api/cam "ntc": On/Off, the thermistor's B and R25, the divider resistor) ----
+function renderNtc() {
+  for (const id of ["ntcOn", "ntcB", "ntcR25", "ntcRf"]) $(id).disabled = !ntc;
+  if (!ntc) return;
+  if (document.activeElement !== $("ntcOn")) $("ntcOn").checked = !!ntc.on;
+  val("ntcB", ntc.b);
+  val("ntcR25", ntc.r25);
+  val("ntcRf", ntc.rf);
+}
+async function ntcPost(body, again) {
+  const r = await postJson("/api/cam", { ntc: body });
+  // 409 guiding: finder guiding gives the camera to Live first (as cam.js's settings do); once more after that.
+  if (r.status === 409 && r.j.error === "guiding" && !again) return void setTimeout(() => ntcPost(body, true), 2500);
+  $("ntcMsg").textContent = r.status === 202 ? "" : r.status === 400 ? t("ntcBad") : t("fail", errText(r.j.error ?? r.status));
+  setTimeout(load, 400);
+}
+$("ntcOn").onchange = (e) => ntcPost({ on: e.target.checked });
+for (const [id, key] of [["ntcB", "b"], ["ntcR25", "r25"], ["ntcRf", "rf"]])
+  $(id).onchange = (e) => {
+    const v = +e.target.value;
+    if (e.target.value === "" || !isFinite(v)) {
+      $("ntcMsg").textContent = t("ntcBad");
+      return void setTimeout(load, 0); // the field goes back to the stored value
+    }
+    ntcPost({ [key]: v });
+  };
+
 // ---- page life ----
 async function load() {
-  const [d, b] = await Promise.all([getJson("/api/cam/darks"), getJson("/api/guide")]);
+  const [d, b, c] = await Promise.all([getJson("/api/cam/darks"), getJson("/api/guide"), getJson("/api/cam")]);
   darks = d || darks;
   g = b && b.ok === false ? null : b;
+  ntc = (c && c.ntc) || ntc;
   renderDarks();
   renderGuide();
+  renderNtc();
 }
 function follow() {
   clearInterval(timer);
@@ -168,4 +198,4 @@ function follow() {
 on("sub", (s) => { sub = s; follow(); }); // also on opening Settings (setup.js sends the shown tab)
 on("page", (p) => { if (p !== "settings") clearInterval(timer); });
 on("show", () => { if (shown()) load(); });
-on("lang", () => { calKey = ""; if (S.page === "settings" && sub === "cam") { renderDarks(); renderGuide(); } });
+on("lang", () => { calKey = ""; if (S.page === "settings" && sub === "cam") { renderDarks(); renderGuide(); renderNtc(); } });

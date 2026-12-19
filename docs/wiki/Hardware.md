@@ -29,11 +29,11 @@ what you need to build one.
 | Link cable | 1 + 2 | A data-capable USB-C cable (a charge-only one carries no serial) between two USB-C breakout boards | Carries serial and 15 V: **not USB**. See below. |
 | Data line resistors | 2 | 220 Ω | One on each data line, at the controller end. |
 | Supply sense plug | 1 + 1 | 100 kΩ and 10 kΩ resistors, 1 % | Optional. Lets the board read its supply voltage ([Supply Sense](Supply-Sense)). |
-| Camera temperature sensor | 1 | 10 kΩ NTC, B 3950, thin-film or 1.5 mm bead | **Planned**, not read by the firmware yet. Behind the camera sensor, between the module's back and its heatsink. |
-| Sensor divider resistor | 1 | 10 kΩ, 1 % | **Planned**. 3V3 to GPIO2. |
-| Sensor capacitor | 1 | 100 nF ceramic | **Planned**. GPIO2 to GND, at the pin. |
-| Thermal paste or thermal epoxy | a dab | Non-conductive | **Planned**. Under the NTC. |
-| Kapton tape | a strip | Any | **Planned**. Holds and insulates the NTC. |
+| Camera temperature sensor | 1 | MF52-10K 1 % epoxy bead NTC, 3 mm (B 3950 assumed: confirm it on the listing) | Optional, not bench-tested. On the camera module's back right behind the sensor, through a hole in the heatsink base. |
+| Sensor divider resistor | 1 | 10 kΩ 1 % metal film, 1/4 W | 3V3 to GPIO2. A 5 % part works with its measured value entered on the phone. |
+| Sensor capacitor | 1 | 100 nF X7R 50 V ceramic | GPIO2 to GND, at the pin. |
+| Thermal paste | a dab | Non-conductive | Under the NTC bead. Thermal epoxy only after the reading is validated. |
+| Heat-shrink and Kapton tape | a few cm, a strip | Any | Heat-shrink on both NTC leads; Kapton over the hole holds and insulates the bead. |
 | Printed parts | 1 set | Camera module with kinematic eyepiece rings, camera arm, focus motor mount | `hardware/camera-cap/`, `hardware/camera-arm/`, `hardware/focus-mount/` in the repository. |
 | Phone | 1 | Any phone with Safari, Chrome or Firefox | No app to install. |
 
@@ -211,12 +211,26 @@ and the link-cable tap). The fuse stays after C1 so a short downstream still blo
 - **USB console on the Link** with the link cable connected (a home PC that triggers updates): only with the
   camera module's Mini-360 disconnected first. Read the warnings in [Advanced Usage](Advanced-Usage).
 
-## Camera temperature sensor (planned)
+## Camera temperature sensor (optional, not bench-tested)
 
-Not read by the firmware yet, and the bench check below is still open: this is the plan, not a build step yet.
+Optional: dark signal grows about 9 % per °C, so the Link can pick the master dark by the camera's temperature
+instead of one fixed one ([Dark frames](Camera-and-Imaging#dark-frames)). Off until you switch it on in
+Settings > Camera.
 
-[![Camera temperature sensor: 3V3, 10 kΩ, GPIO2, NTC to GND, 100 nF at the pin](images/wiring-temp-sensor.png)](images/wiring-temp-sensor.svg)
+[![Camera temperature sensor: 3V3, 10 kΩ, GPIO2, NTC to GND, 100 nF at the pin, the drilled heatsink, the readings](images/wiring-temp-sensor.png)](images/wiring-temp-sensor.svg)
 
-*GPIO2 is the ESP32-S3 CAM's only free ADC1 pin (the camera, the focus motor and a strapping pin take the others;
-ADC2 does not work with WiFi on). Some Freenove-style boards have a blue LED on IO2: if yours does, it pulls the
-reading on cold nights; see [docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md).*
+- **Mounting.** The 3 mm bead cannot sit under the heatsink: drill a 3.5 mm hole through the heatsink base (never into
+  a fin; deburr it), cut the adhesive pad to match, set the bead on the module's back through the hole in
+  non-conductive thermal paste, put heat-shrink on both leads (bare leads touch the aluminium) and hold it with Kapton
+  tape over the hole. Reversible first (paste and Kapton), thermal epoxy only after the reading is validated. It reads
+  the module's back near the sensor, an offset from the die; darks and lights use the same sensor, so a constant offset
+  cancels.
+- **Range** about -23 °C to +60 °C. A node at 3050 mV or more (an open NTC, or colder than about -23 °C) shows "no
+  reading", never "cold"; the cut-off is to be confirmed on the bench.
+- **Pin.** GPIO2 is the ESP32-S3 CAM's only free ADC1 pin (the camera, the focus motor and a strapping pin take the
+  others; ADC2 does not work with WiFi on).
+- **IO2 LED.** Some Freenove-style boards have a blue LED on IO2. It pulls the reading on cold nights and, with no NTC
+  fitted, makes a plausible but wrong temperature: keep the sensor Off until the NTC is in, and lift the LED's resistor
+  if yours has one ([docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md)).
+- **Divider resistor.** A 5 % part shifts every reading by about ±1 °C (1 %: ±0.2 °C): enter its measured value in
+  Settings > Camera.

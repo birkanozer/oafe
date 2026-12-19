@@ -174,5 +174,6 @@ MCU-level choices: `board`, the serial port flags (`PIO_FRAMEWORK_ARDUINO_ENABLE
 
 `OAFE_ROBIN_UART_NUM` (1 or 2), `OAFE_ROBIN_RX_PIN`, `OAFE_ROBIN_TX_PIN`; `OAFE_FOCUS_IN1_PIN..IN4_PIN`;
 `OAFE_CAM_XCLK_PIN`, `_SIOD_`, `_SIOC_`, `_D0_`..`_D7_`, `_VSYNC_`, `_HREF_`, `_PCLK_`, `_PWDN_`, `_RESET_` (`-1` = not
-wired); `OAFE_SD_CMD_PIN`, `OAFE_SD_CLK_PIN`, `OAFE_SD_D0_PIN`. Everything else (timeouts, buffers, solver, guider,
-sockets) is an engineering constant in `include/BridgeConfig.hpp`.
+wired); `OAFE_CAM_TEMP_PIN` (the camera NTC divider on an ADC1 pin, `-1` = none); `OAFE_SD_CMD_PIN`, `OAFE_SD_CLK_PIN`,
+`OAFE_SD_D0_PIN`. Everything else (timeouts, buffers, solver, guider, sockets) is an engineering constant in
+`include/BridgeConfig.hpp`.

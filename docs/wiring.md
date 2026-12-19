@@ -224,11 +224,11 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
   setting, never tap a 20 or 24 V supply.
 - The CC1/CC2 pins carry nothing in this link (the breakouts only join the contact rows), so a breakout's own CC resistors do not matter for the serial link. They can make a USB-C charger switch VBUS on if the cable is plugged into one by mistake, which is why the README says never to.
 
-## Camera temperature sensor (planned, not read by the firmware yet)
+## Camera temperature sensor (built in the firmware, not bench-tested)
 
-A 10 kΩ NTC (B 3950, thin-film or 1.5 mm bead) behind the camera sensor, between the camera module's back and its
-heatsink, in non-conductive thermal paste or thermal epoxy under Kapton tape (BACKLOG "Camera temperature sensor"). It is read on
-**GPIO2** (ADC1 channel 1) of the ESP32-S3 CAM:
+An **MF52-10K 1 % epoxy bead NTC**, 3 mm (confirm B on the listing: 3950 is assumed, 3435 and 3470 parts exist, so B is
+settable on the phone), on the camera module's back right behind the sensor, read on **GPIO2** (ADC1 channel 1) of the
+ESP32-S3 CAM. Off by default: Settings > Camera > Camera temperature sensor.
 
 | Part | From | To |
 |---|---|---|
@@ -236,13 +236,28 @@ heatsink, in non-conductive thermal paste or thermal epoxy under Kapton tape (BA
 | NTC 10 kΩ B3950 | GPIO2 | GND |
 | 100 nF | GPIO2 | GND |
 
+- Parts: the divider resistor is a 10 kΩ 1 % metal film, 1/4 W (a 5 % part is about ±1 °C: enter its measured value in
+  the phone's "Divider resistor" field); the capacitor is a 100 nF X7R 50 V ceramic at the ESP32 pin; GND is the module's
+  ground (the Mini-360's OUT-).
+- Mounting: the bead cannot sit under the heatsink. Drill a **3.5 mm hole through the heatsink base** (never into a fin;
+  deburr it), cut the adhesive thermal pad to match, set the bead on the module's back through the hole in non-conductive
+  thermal paste, put heat-shrink on both leads up to the bead (bare leads touch the aluminium) and hold it with Kapton
+  tape over the hole and onto the heatsink. Build it reversible first (paste and Kapton); thermal epoxy only after the
+  reading is validated. The reading is the module's back near the sensor, an offset from the die; the same sensor
+  matches darks to lights, so a constant offset cancels.
+- Range: about -23 °C to +60 °C. The ADC saturates near 3.1 V, so a node at 3050 mV or more (an open NTC, or colder than
+  about -23 °C) is "no reading", never "cold"; so is a node under 100 mV (a short). The 3050 mV cut-off is to be
+  confirmed on the bench.
 - Why GPIO2: it must be an ADC1 pin (ADC2 does not work with WiFi on), and ADC1 is GPIO1-10 on the ESP32-S3. GPIO1 is
   focus IN1, GPIO3 is a strapping pin and GPIO4-10 are camera pins, so GPIO2 is the only free one.
 - The node reads about 1.65 V at 25 °C and rises as the NTC cools (about 2.5 V at 0 °C, 2.8 V at -10 °C).
 - Bench check still open: Freenove-style ESP32-S3 WROOM boards are reported to carry a blue LED on IO2. If the bench
   board has one, it sits on this node and starts to conduct around 2.5 V (cold nights), pulling the reading; lift that
-  LED's resistor before relying on it, or compare with a thermometer in the cold.
-- The 100 nF goes at the pin; GND is the module's ground (the Mini-360's OUT-).
+  LED's resistor before relying on it, or compare with a thermometer in the cold. This is why the sensor is Off until
+  you switch it on: an unfitted board with that LED reads a plausible but wrong temperature.
+- The 100 nF goes at the pin; only the NTC and its two wires go to the camera (twisted pair, 28-30 AWG silicone wire,
+  away from the Mini-360 and the camera ribbon).
+- What the Link does with the reading: the wiki's Camera and Imaging page, Dark frames.
 
 ## Onboard screen (stock Ender 3 LCD ENH12864Z-1) on the "Ender-3 EXP1" header
 

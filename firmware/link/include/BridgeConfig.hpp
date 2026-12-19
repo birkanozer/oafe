@@ -21,6 +21,9 @@ constexpr int kRobinRxPin       = OAFE_ROBIN_RX_PIN;    // ESP32 RX <- Robin USA
 constexpr int kRobinTxPin       = OAFE_ROBIN_TX_PIN;    // ESP32 TX -> Robin USART2 RX
 constexpr uint32_t kRobinBaud   = OAFE_ROBIN_BAUD;      // must match the Robin's USART2, 8N1
 
+// ---- Camera temperature sensor (hw/CamTemp), -1 = none ----
+constexpr int kCamTempPin = OAFE_CAM_TEMP_PIN;
+
 // ---- Focus: stock 28BYJ-48 on the camera module's ULN2003, IN1..IN4 (docs/wiring.md) ----
 constexpr bool kFocusOnBridge  = OAFE_FOCUS_ON_BRIDGE != 0;  // false: the bridge forwards :F... to the Robin's focus
 constexpr int kFocusIn1Pin     = OAFE_FOCUS_IN1_PIN;

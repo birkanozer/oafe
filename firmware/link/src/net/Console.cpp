@@ -16,6 +16,7 @@
 #include "core/UpdateApi.hpp"
 #include "core/Version.hpp"
 #include "hw/Cam.hpp"
+#include "hw/CamTemp.hpp"
 #include "hw/RobinUpdate.hpp"
 #include "net/Files.hpp"
 #include "net/Log.hpp"
@@ -86,6 +87,13 @@ void status(bool moving, bool quiet)
     outf("ws      clients %u, kicks outbox %lu silent %lu, refused %lu\n", static_cast<unsigned>(w.clients),
          static_cast<unsigned long>(w.kickOutbox), static_cast<unsigned long>(w.kickSilent),
          static_cast<unsigned long>(w.refused));
+    const camtemp::Reading ct = camtemp::read();
+    if (!ct.on)
+        out("camtemp off\n");
+    else if (ct.have)
+        outf("camtemp %.1f C (%d mV)\n", static_cast<double>(ct.celsius), ct.mv);
+    else
+        outf("camtemp no reading (%d mV)\n", ct.mv);
     outf("mount   %s\n", moving ? "moving" : quiet ? "quiet" : "busy (a client, a session or a job)");
     out("update  ");
     out(u);

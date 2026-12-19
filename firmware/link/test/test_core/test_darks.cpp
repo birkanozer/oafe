@@ -115,7 +115,7 @@ TEST(DarksTest, NameIsTheOneALightLooksFor)
     ASSERT_TRUE(darkNameFor(10, 4, a, sizeof(a)));
     EXPECT_STREQ(a, "10s_x4_b2ispB_notemp.fits");
     // The name of a session's stack is darkName(real exposure), and the real exposure is whole sensor lines.
-    ASSERT_TRUE(darkName(sessionTiming(0.5).exposure, 1, b, sizeof(b)));
+    ASSERT_TRUE(darkName(sessionTiming(0.5).exposure, 1, kTempKeyNone, b, sizeof(b)));
     ASSERT_TRUE(darkNameFor(0.5, 1, a, sizeof(a)));
     EXPECT_STREQ(a, b);
     EXPECT_FALSE(darkNameFor(10, 0, a, sizeof(a)));
@@ -128,14 +128,32 @@ TEST(DarksTest, TodoSkipsPairsThatHaveAMaster)
     std::set<std::string> on{"10s_x4_b2ispB_notemp.fits", "20s_x1_b2ispB_notemp.fits", "10s_x1.fits"};  // an old master does not count
     uint8_t idx[kDarkPairsMax];
     auto have = [](void *c, const char *name) { return static_cast<std::set<std::string> *>(c)->count(name) > 0; };
-    EXPECT_EQ(darkTodo(p, have, &on, idx), 2);
+    EXPECT_EQ(darkTodo(p, kTempKeyNone, have, &on, idx), 2);
     EXPECT_EQ(idx[0], 0);
     EXPECT_EQ(idx[1], 3);
     on.clear();
-    EXPECT_EQ(darkTodo(p, have, &on, idx), 4);
+    EXPECT_EQ(darkTodo(p, kTempKeyNone, have, &on, idx), 4);
     on = {"10s_x1_b2ispB_notemp.fits", "10s_x4_b2ispB_notemp.fits", "20s_x1_b2ispB_notemp.fits",
           "20s_x4_b2ispB_notemp.fits"};
-    EXPECT_EQ(darkTodo(p, have, &on, idx), 0);
+    EXPECT_EQ(darkTodo(p, kTempKeyNone, have, &on, idx), 0);
+}
+
+// m14 t03: with the sensor On a pair is skipped only for a master of the step read at the batch's start; the notemp
+// masters or a neighbour step's never count (else a keyed library could never be built).
+TEST(DarksTest, TodoChecksTheBatchStep)
+{
+    DarkPlan p;
+    ASSERT_TRUE(parse("10x1,10x4,20x1,20x4", p));
+    std::set<std::string> on{"10s_x1_b2ispB_notemp.fits", "10s_x4_b2ispB_t5.fits", "20s_x1_b2ispB_t10.fits",
+                             "20s_x4_b2ispB_t-5.fits"};
+    uint8_t idx[kDarkPairsMax];
+    auto have = [](void *c, const char *name) { return static_cast<std::set<std::string> *>(c)->count(name) > 0; };
+    EXPECT_EQ(darkTodo(p, "t5", have, &on, idx), 3);
+    EXPECT_EQ(idx[0], 0);
+    EXPECT_EQ(idx[1], 2);
+    EXPECT_EQ(idx[2], 3);
+    EXPECT_EQ(darkTodo(p, kTempKeyNone, have, &on, idx), 3);  // the sensor Off: the notemp names, as before
+    EXPECT_EQ(idx[0], 1);
 }
 
 TEST(DarksTest, EstimateIsFramesTimesExposurePlusOverhead)

@@ -110,7 +110,8 @@ API = {
     "/api/cam": {"ok": True, "state": "ready", "sensor": "OV5640", "width": 1280, "height": 960, "fps": 12,
                  "sizes": ["QVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", "UXGA", "QXGA"], "framesize": "SXGA", "quality": 12,
                  "aec": False, "exposure": 1200, "exposureMax": 2000, "agc": False, "gain": 8, "gainMax": 8,
-                 "vflip": False, "hmirror": False, "streamPort": PORT + 1},
+                 "vflip": False, "hmirror": False, "streamPort": PORT + 1,
+                 "ntc": {"on": True, "b": 3950, "r25": 10000, "rf": 10000, "c": 12.3}},
     "/api/cam/session": {"state": "done", "mode": "preset", "id": SES_ID, "dir": SES_DIR, "exp": 10, "gain": 4, "count": 12,
                          "done": 12, "stacked": 12, "stack": "OAFE/NIGHTS/2026-12-01/STACKED/" + SES_ID + ".jpg", "fits": SES_DIR + "/" + SES_ID + ".fits",
                          "over": False, "sat": 0.0},
@@ -465,6 +466,7 @@ def images(q):
         return {"group": "darkruns", "total": len(rs), "offset": off, "items": rs[off:off + (lim or 5)]}
     if q.get("group") == "darks":
         ds = [{"name": "%ds_x%d_b2ispB_notemp.fits" % (e, g), "size": 4853760, "time": 1796165112} for e, g in ((10, 2), (10, 4), (20, 2))]
+        ds += [{"name": "30s_x4_b2ispB_t%s.fits" % k, "size": 4853760, "time": 1796165112} for k in ("5", "-5")]  # temperature-step masters
         ds.append({"name": "10s_x1.fits", "size": 19622400, "time": 1790000000})  # an old full-resolution master: labelled "old"
         return {"group": "darks", "total": len(ds), "offset": off, "items": ds[off:off + (lim or 6)]}
     if "night" in q:

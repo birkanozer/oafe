@@ -243,6 +243,9 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-12-11 No database of the card's files on the Link (SQLite or text index): the folder names already carry target,
   exposure, gain, count and time, so the tree is the index; a database would go stale after PC edits, need a rebuild at
   every mount and add writes that can corrupt on a card pull. Revisit only if listings measure slow.
+- 2026-12-19 Camera temperature (m14): an NTC on the camera module (GPIO2, Off by default, set on the phone) keys master darks
+  in 5 C steps (`_t<C>`, `notemp` without a reading); every subtraction takes its master from one pick (own step, nearest
+  within 10 C, colder on a tie, then `notemp`, then none); dark masters are keyed by the median of their frames' readings.
 - 2026-12-11 OpenNGC on GitHub Pages only (changes 2026-12-06's "never shipped" for Pages): `pages.yml` builds a reduced
   table (`tools/make_pages_ngc.py`, CC BY-SA 4.0, credited on the page) for the Pages calculator; never committed or
   attached to a release, and the Link still builds `objects.bin` itself. The calculator's model (`pages/reach.js`) is

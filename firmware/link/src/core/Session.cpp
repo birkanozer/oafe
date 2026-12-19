@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 
 #include "core/Fits.hpp"
 #include "core/JsonLite.hpp"
@@ -410,9 +411,14 @@ bool sessionStatusJson(const SessionStatus &s, char *out, size_t cap)
     char pair[48] = "";
     if (s.pairs > 0)
         std::snprintf(pair, sizeof(pair), ",\"pair\":%d,\"pairs\":%d,\"gain\":%d", s.pair, s.pairs, s.gain);
-    char advice[64] = "";
+    char advice[128] = "", temp[64] = "";
+    const bool other = s.adviceUsed && *s.adviceUsed && s.adviceKey && std::strcmp(s.adviceUsed, s.adviceKey) != 0;
+    if (s.adviceKey && *s.adviceKey && std::strcmp(s.adviceKey, kTempKeyNone) != 0)
+        std::snprintf(temp, sizeof(temp), other ? ",\"temp\":\"%.11s\",\"used\":\"%.11s\",\"gap\":%d"
+                                                                         : ",\"temp\":\"%.11s\"",
+                      s.adviceKey, s.adviceUsed, s.adviceGap);
     if (s.darkAdvice)
-        std::snprintf(advice, sizeof(advice), ",\"darkAdvice\":{\"exp\":%s,\"gain\":%d}", exp, s.adviceGain);
+        std::snprintf(advice, sizeof(advice), ",\"darkAdvice\":{\"exp\":%s,\"gain\":%d%s}", exp, s.adviceGain, temp);
     const int n = std::snprintf(out, cap,
                                 "{\"state\":\"%s\",\"mode\":\"%s\",\"id\":\"%s\",\"dir\":\"%s\",\"exp\":%s,\"count\":%d,\"done\":%d,"
                                 "\"stacked\":%d%s,\"stack\":\"%s\",\"fits\":\"%s\",\"sat\":%.2f,\"over\":%s%s%s}",
@@ -495,13 +501,103 @@ bool sessionFitsCard(int count, uint64_t frameBytes, uint64_t stackBytes, uint32
     return (need + kMB - 1) / kMB + kSessionMarginMB <= freeMB;
 }
 
-bool darkName(double exposure, int gain, char *out, size_t cap)
+bool darkName(double exposure, int gain, const char *tempKey, char *out, size_t cap)
 {
     char exp[16];
     if (!sessionExpText(exposure, exp, sizeof(exp)) || gain < 1)
         return false;
-    const int n = std::snprintf(out, cap, "%ss_x%d_%s_%s.fits", exp, gain, kModeKey, kTempKeyNone);
+    const int n = std::snprintf(out, cap, "%ss_x%d_%s_%s.fits", exp, gain, kModeKey, tempKey);
     return n > 0 && static_cast<size_t>(n) < cap;
+}
+
+MasterPick pickMaster(double exposure, int gain, const char *wantKey, bool (*have)(void *, const char *), void *ctx)
+{
+    MasterPick m{"", 0, false};
+    char name[56];
+    auto try_ = [&](const char *key) {
+        if (!darkName(exposure, gain, key, name, sizeof(name)) || !have(ctx, name))
+            return false;
+        std::snprintf(m.key, sizeof(m.key), "%s", key);
+        m.found = true;
+        return true;
+    };
+    int want = 0;
+    if (std::strcmp(wantKey, kTempKeyNone) != 0 && std::sscanf(wantKey, "t%d", &want) == 1)
+    {
+        want = std::clamp(want, -100, 100);  // a real key is -23..~100 C; keeps want + gap far from overflow
+        for (int gap : {0, -5, 5, -10, 10})  // colder first at each distance
+        {
+            char key[16];  // an int fits "t%d"
+            std::snprintf(key, sizeof(key), "t%d", want + gap);
+            if (try_(key))
+            {
+                m.gapC = gap < 0 ? -gap : gap;
+                return m;
+            }
+        }
+    }
+    try_(kTempKeyNone);
+    return m;
+}
+
+bool sessionTempText(const TempStats &st, const char *key, int gapC, char *out, size_t cap)
+{
+    if (cap == 0)
+        return false;
+    out[0] = '\0';
+    if (st.n == 0 && std::strcmp(key, kTempKeyNone) == 0)
+        return true;
+    char c[48] = "none";
+    if (st.n > 0)
+        std::snprintf(c, sizeof(c), "%.1f/%.1f/%.1f", st.min, st.med, st.max);
+    char g[24] = "";
+    if (gapC >= 0)
+        std::snprintf(g, sizeof(g), "dark_gap_c=%d\n", gapC);
+    const int n = std::snprintf(out, cap, "ccd_temp=%s\ntemp_key=%s\n%s", c, key, g);
+    return n > 0 && static_cast<size_t>(n) < cap;
+}
+
+bool sessionMasterKey(const char *tail, size_t n, double exposure, int gain, char *key, size_t cap)
+{
+    static const char kLine[] = "\nmaster=";
+    constexpr size_t kL       = sizeof(kLine) - 1;
+    if (!tail || n < kL)
+        return false;
+    const char *v = nullptr;  // the last one's value
+    for (size_t i = 0; i + kL <= n; ++i)
+        if (std::memcmp(tail + i, kLine, kL) == 0)
+            v = tail + i + kL;
+    if (!v)
+        return false;
+    const char *end = static_cast<const char *>(std::memchr(v, '\n', n - (v - tail)));
+    if (!end)  // a whole line only
+        return false;
+    std::string_view line(v, static_cast<size_t>(end - v));
+    if (line.substr(0, 5) == "kept:")
+        line.remove_prefix(5);
+    if (line.substr(0, 11) != "OAFE/DARKS/")
+        return false;
+    line.remove_prefix(11);
+    const size_t us = line.rfind('_');
+    if (us == std::string_view::npos || line.size() < 5 || line.substr(line.size() - 5) != ".fits")
+        return false;
+    const std::string_view k = line.substr(us + 1, line.size() - 5 - us - 1);
+    bool ok = k == kTempKeyNone;
+    if (!ok && k.size() >= 2 && k.size() <= 5 && k[0] == 't')
+    {
+        ok = true;
+        for (size_t i = 1; i < k.size(); ++i)
+            ok = ok && (std::isdigit(static_cast<unsigned char>(k[i])) || (i == 1 && k[i] == '-' && k.size() > 2));
+    }
+    char want[12], name[64];
+    if (!ok || k.size() >= sizeof(want) || k.size() >= cap)
+        return false;
+    std::memcpy(want, k.data(), k.size());
+    want[k.size()] = '\0';
+    if (!darkName(exposure, gain, want, name, sizeof(name)) || line != name)
+        return false;
+    std::memcpy(key, want, k.size() + 1);
+    return true;
 }
 
 bool stackPartWaits(long partSize, int partErr, long fileSize)
@@ -517,7 +613,7 @@ bool darkCurrent(const char *hdr, size_t n)
     return !exposureWasCut(fitsCard(hdr, n, "OAFEVTS", w, sizeof(w)) ? 1 : 0, std::strtod(v, nullptr));
 }
 
-bool darkMatches(const char *hdr, size_t n, double exposure, int gain, int w, int h)
+bool darkMatches(const char *hdr, size_t n, double exposure, int gain, int w, int h, const char *tempKey)
 {
     char v[72];
     auto num = [&](const char *key, double &out) {
@@ -533,7 +629,7 @@ bool darkMatches(const char *hdr, size_t n, double exposure, int gain, int w, in
     if (!fitsCard(hdr, n, "IMAGETYP", v, sizeof(v)) || std::strcmp(v, "DARK") != 0 || !darkCurrent(hdr, n))
         return false;
     if (!fitsCard(hdr, n, "OAFEMODE", v, sizeof(v)) || std::strcmp(v, kModeKey) != 0 ||
-        !fitsCard(hdr, n, "OAFETEMP", v, sizeof(v)) || std::strcmp(v, kTempKeyNone) != 0)
+        !fitsCard(hdr, n, "OAFETEMP", v, sizeof(v)) || std::strcmp(v, tempKey) != 0)
         return false;
     const double tol = std::fmax(0.001, 0.005 * exposure);
     return bitpix == -32 && w1 == w && h1 == h && g == gain && std::fabs(e - exposure) <= tol;

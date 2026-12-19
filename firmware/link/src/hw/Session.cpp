@@ -36,6 +36,7 @@
 #include "core/Version.hpp"
 #include "hw/Autofocus.hpp"
 #include "hw/Cam.hpp"
+#include "hw/CamTemp.hpp"
 #include "hw/Catalog.hpp"
 #include "hw/Darks.hpp"
 #include "hw/Frame.hpp"
@@ -146,6 +147,7 @@ struct FrameInfo
     bool aligned;    // confident match (else zero offset)
     float k     = 0;  // the dark scale used (core/Calib calibFrame; 0 with no master), for the stack
     float sigma = 0;  // the frame sigma, ADU (0: not measured)
+    float ccd   = 0;  // the camera sensor C at readout (hw/CamTemp), NaN: no reading; set for every frame (zeroed lists)
 };
 
 // Shared state (lock): what GET answers and the hand-overs.
@@ -159,7 +161,12 @@ SessionMode curMode = SessionMode::Custom;
 int curGain        = 0;
 bool curDark       = false;
 bool curListed     = false;  // a preset whose pair is in the Frame presets list (hw/Darks listed)
-bool curMasterThere = true;  // the light stack found OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits (false: the dark advice)
+bool curMasterThere = true;  // the light stack found its own step's master (false: the dark advice)
+// A light run's temperature step and the master the camera task picked (core/Session pickMaster): the dark advice and
+// net/Files' busy rule. curUsed "" = none picked; kTempKeyNone from the start until the pick (the notemp name, as before).
+char curTempKey[12] = "";
+char curUsed[12]    = "";
+int curGap          = 0;
 int curDone        = 0;
 float curSat       = 0;  // the last frame's pixels >= 250 ADU, percent (status "sat"/"over")
 int curStacked     = 0;
@@ -197,6 +204,8 @@ struct StackJob
     uint32_t *hot = nullptr;  // the master hot list of the session's prep (core/Calib, mem::port), the stack frees it
     size_t nHot   = 0;
     float temporalSigma = 0;  // ADU, from the session's frames 1-2 (0 = not measured)
+    char tempKey[12] = "";    // the run's temperature step at its start (its frames' OAFETEMP; a re-stack: frame 1's)
+    MasterPick pick{};        // a light session's master, the camera task's pick (its prep); a re-stack picks in stack()
     Star ref[kMaxStars];      // frame 1's stars (star-image px): the stack rule's free mask; a re-stack finds them
     int nRef = 0;
 };
@@ -501,6 +510,15 @@ bool fileSize(const char *path, long &size)
         return false;
     size = j.size;
     return size >= 0;
+}
+
+// pickMaster's question (core/Session): OAFE/DARKS/<name> is there with a whole master's size (header and float data).
+bool masterOnCard(void *, const char *name)
+{
+    char path[96];
+    long size = 0;
+    std::snprintf(path, sizeof(path), "/sd/OAFE/DARKS/%s", name);
+    return fileSize(path, size) && size >= static_cast<long>(kFitsBlock + static_cast<size_t>(kW) * kH * 4);
 }
 
 // A run's file named by its folder's name `id` (nights::runFile): "/sd/<dir>/<file>" with root "/sd/", the card-relative
@@ -965,7 +983,7 @@ void logf(Stacker &s, const char *fmt, ...)
 // A re-stack takes binned runs only: frame 1 with an OAFEMODE card and 1280 wide. A full-resolution run made before the
 // binned sessions (or an old-form folder, all of them older) is refused "oldrun" before anything is written; no frame 1:
 // "frames". nullptr when it is a binned run.
-char restackHdr[kFitsBlock];  // a re-stack's frame 1 header (stack task only): notBinnedRun, then restackScan
+char restackHdr[kFitsBlock];  // a re-stack's header buffer (stack task only): frame 1's for notBinnedRun and restackScan's fields, then each frame's in its CCD-TEMP loop
 
 const char *notBinnedRun(const StackJob &j)
 {
@@ -1039,6 +1057,26 @@ const char *restackScan(Stacker &s, BufSet &bufs)
     if (fitsCard(hdr, kFitsBlock, "SITELONG", v, sizeof(v)))
         lon = std::strtod(v, nullptr);
     s.job.site = opticsSite(optics::location(), !std::isnan(lat), lat, !std::isnan(lon), lon);
+    // The run's temperature step (frame 1's OAFETEMP, rebuilt from its number: the card is untrusted; none: notemp) and
+    // every frame's sensor reading (CCD-TEMP; NaN without one): the master pick, a dark's master key, the session text.
+    int c = 0;
+    if (fitsCard(hdr, kFitsBlock, "OAFETEMP", v, sizeof(v)) && std::sscanf(v, "t%d", &c) == 1 && c >= -100 && c <= 100)
+        std::snprintf(s.job.tempKey, sizeof(s.job.tempKey), "t%d", c);
+    else
+        std::snprintf(s.job.tempKey, sizeof(s.job.tempKey), "%s", kTempKeyNone);
+    for (int k = 1; k <= frames; ++k)
+    {
+        if (stackCancelled())
+            return "stopped";
+        char path[kRunPathMax];
+        framePath(s.job.dir, s.job.id, k, path, sizeof(path));
+        ReadJob r{path, 0, 0, nullptr, nullptr, restackHdr};  // the header only (frame 1's fields are read above)
+        float t = NAN;
+        if (!sd::job(readJob, &r) || !fitsCard(restackHdr, kFitsBlock, "CCD-TEMP", v, sizeof(v)) ||
+            std::sscanf(v, "%f", &t) != 1 || !(t >= -60 && t <= 200))  // untrusted: a plausible sensor C, else none
+            t = NAN;
+        s.job.info[k - 1].ccd = t;
+    }
     return nullptr;
 }
 
@@ -1431,7 +1469,35 @@ void stack(Stacker &s)
     bool masterNew    = false;  // a dark run whose stack replaces the master (written as <master>.part, swapped at the end)
     bool masterOk     = false;  // a light run's master matches (and was made after the exposure fix)
     float bias        = 0;      // its OAFEBIAS, ADU
-    if (!error && !darkName(s.job.exposure, s.job.gain, darkFile, sizeof(darkFile)))
+    // The camera temperature (hw/CamTemp): the frames' readings (min / median / max for the session text; a dark run's
+    // master is keyed by their median, known only now that every frame is taken) and a light run's master (core/Session
+    // pickMaster: the camera task's for a session, whose prep it is; picked here for a re-stack).
+    // No reading on any frame (the sensor Off): no buffer, notemp as before. No memory for the copy: notemp too, logged
+    // (never a failed stack for it).
+    TempStats temps{0, 0, 0, 0};
+    bool anyReading = false;
+    for (int k = 0; !error && !anyReading && k < N; ++k)
+        anyReading = std::isfinite(s.job.info[k].ccd);
+    if (anyReading)
+    {
+        auto *tc = bufs.maybe<float>(N, MemKind::Psram);
+        for (int k = 0; tc && k < N; ++k)
+            tc[k] = s.job.info[k].ccd;
+        if (tc)
+            temps = tempStats(tc, N);
+        else
+            logf(s, "camera temperature: no memory for the readings' median, this stack keyed %s\n", kTempKeyNone);
+        bufs.drop(tc);
+    }
+    char darkKey[12];  // a dark run's master key
+    tempKey(temps.n > 0, temps.med, darkKey, sizeof(darkKey));
+    const MasterPick pick = isDark || error ? MasterPick{"", 0, false}
+                            : restack       ? pickMaster(s.job.exposure, s.job.gain, s.job.tempKey, masterOnCard, nullptr)
+                                            : s.job.pick;
+    // No pick: darkFile is the own step's name, so `there` below answers as before (a cut file counts as there).
+    const bool ownStep = !pick.found || std::strcmp(pick.key, s.job.tempKey) == 0;
+    if (!error && !darkName(s.job.exposure, s.job.gain, isDark ? darkKey : pick.found ? pick.key : s.job.tempKey,
+                            darkFile, sizeof(darkFile)))
         darkFile[0] = '\0';
     if (!error && darkFile[0])
         std::snprintf(darkPath, sizeof(darkPath), "/sd/OAFE/DARKS/%s", darkFile);
@@ -1516,13 +1582,16 @@ void stack(Stacker &s)
         const bool there   = fileSize(darkPath, size);
         const bool readOk = there && size >= static_cast<long>(kFitsBlock + static_cast<size_t>(kW) * kH * 4) &&
                             sd::job(readJob, &r);
-        if (!restack)  // the session's own stack: the dark advice reads it (haveMaster's rule)
+        if (!restack)  // the session's own stack: the dark advice reads it (haveMaster's rule, its own step's master)
         {
             portENTER_CRITICAL(&lock);
-            curMasterThere = there && (!readOk || darkCurrent(dhdr, sizeof(dhdr)));  // a master from before the fix is missing
+            curMasterThere = ownStep && there && (!readOk || darkCurrent(dhdr, sizeof(dhdr)));  // a master from before the fix is missing
             portEXIT_CRITICAL(&lock);
         }
-        masterOk = readOk && darkMatches(dhdr, sizeof(dhdr), s.job.exposure, s.job.gain, kW, kH);
+        masterOk = pick.found && readOk && darkMatches(dhdr, sizeof(dhdr), s.job.exposure, s.job.gain, kW, kH, pick.key);
+        if (pick.found && !ownStep)
+            logf(s, "dark: no master of this run's step %s, OAFE/DARKS/%s is %d C away\n", s.job.tempKey, darkFile,
+                 pick.gapC);
         if (masterOk && fitsCard(dhdr, sizeof(dhdr), "OAFEBIAS", v, sizeof(v)))
             bias = static_cast<float>(std::atof(v));
         else if (masterOk)  // a master with no bias card: the raw black, as the camera task's calibration takes it
@@ -1537,6 +1606,13 @@ void stack(Stacker &s)
                  "dark: OAFE/DARKS/%s does not match this session (size, exposure, gain, type, mode, temperature, or "
                  "made before the exposure fix), not calibrated\n",
                  darkFile);
+    }
+    if (!restack && !isDark && !masterOk)  // the status names only a master that was subtracted (the advice's "used")
+    {
+        portENTER_CRITICAL(&lock);
+        curUsed[0] = '\0';
+        curGap     = 0;
+        portEXIT_CRITICAL(&lock);
     }
     if (!error && restack)
     {
@@ -1642,7 +1718,8 @@ void stack(Stacker &s)
         // Header, then strips.
         fh = FitsHeader{-32, kW, kH, s.job.exposure, s.job.gain, nullptr, s.job.req.target, kBayer,
                         isDark ? "DARK" : "LIGHT", N, nullptr, software(), nullptr,
-                        s.job.optics.focalLen > 0 && !isDark ? &s.job.optics : nullptr, s.job.vts, kModeKey, kTempKeyNone};
+                        s.job.optics.focalLen > 0 && !isDark ? &s.job.optics : nullptr, s.job.vts, kModeKey,
+                        isDark ? darkKey : s.job.tempKey};
         // A master's bias is its run's (capture()'s bias frames); a light stack's is the master's it was calibrated with.
         // The die is the frames' mean, or for a re-stack the one at stack time.
         fh.bias = isDark ? s.job.bias : calib ? bias : -1;
@@ -1973,7 +2050,7 @@ void stack(Stacker &s)
     {
         // session.txt's end keys; a dark run's master gets its .txt beside it (shared by every night).
         // bias: the one used (a light with none: "none"; a dark re-stack with none in its text leaves the run's own line).
-        char kv[kRunFileMax + 320], bv[24] = "", tv[32] = "temporal_sigma=none\n";
+        char kv[kRunFileMax + 320 + kSessionTempTextMax], bv[24] = "", tv[32] = "temporal_sigma=none\n";
         if (fh.bias >= 0)
             std::snprintf(bv, sizeof(bv), "bias=%.2f\n", fh.bias);
         else if (!isDark)
@@ -1989,6 +2066,12 @@ void stack(Stacker &s)
                                isDark || calib || offWhy[0] ? darkFile : "", N, bv, tv, rejPct);
         if (!isDark && kn > 0 && static_cast<size_t>(kn) < sizeof(kv))
             kn += std::snprintf(kv + kn, sizeof(kv) - kn, "repair_hot=%d\nrepair_cold=%d\n", rr.hot, rr.cold);
+        char tt[kSessionTempTextMax];  // the sensor's min / median / max, the step, a light's gap to its master
+        if (kn > 0 && static_cast<size_t>(kn) < sizeof(kv) &&
+            sessionTempText(temps, isDark ? darkKey : s.job.tempKey,
+                            !isDark && masterOk && !ownStep && std::strcmp(pick.key, kTempKeyNone) != 0 ? pick.gapC : -1,
+                            tt, sizeof(tt)))
+            kn += std::snprintf(kv + kn, sizeof(kv) - kn, "%s", tt);
         if (kn > 0 && static_cast<size_t>(kn) < sizeof(kv))
             std::snprintf(kv + kn, sizeof(kv) - kn, "stack=done\n");
         appendText(s.logPath, kv);
@@ -2001,7 +2084,7 @@ void stack(Stacker &s)
             static char txt[kRunFileMax + 240];  // stack task only
             int tn = std::snprintf(txt, sizeof(txt),
                                    "exposure=%s\ngain=%d\nframes=%d\nrun=%s\nstart_utc=%s\nmode=%s\ntemp=%s\n", exp,
-                                   s.job.gain, N, s.job.dir, start, kModeKey, kTempKeyNone);
+                                   s.job.gain, N, s.job.dir, start, kModeKey, darkKey);
             if (fh.bias >= 0 && tn > 0 && static_cast<size_t>(tn) < sizeof(txt))
                 tn += std::snprintf(txt + tn, sizeof(txt) - tn, "bias=%.2f\n", fh.bias);
             if (fh.die >= 0 && tn > 0 && static_cast<size_t>(tn) < sizeof(txt))
@@ -2681,6 +2764,14 @@ void capture(const Job &taken, void (*idle)())
     // timestamps, so frame 1 always comes after it), then per frame core/Calib calibFrame. Its own set: no memory for it
     // leaves the frames uncalibrated, the session goes on.
     static char hdr[kFitsBlock];
+    // The run's temperature step, read at its start (hw/CamTemp; the sensor Off: notemp): its frames' OAFETEMP and the
+    // master a light run takes (core/Session pickMaster: its own step, the nearest within 10 C, notemp, none).
+    char tkey[12];
+    {
+        const camtemp::Reading r = camtemp::read();
+        tempKey(r.have, r.celsius, tkey, sizeof(tkey));
+    }
+    MasterPick pick{"", 0, false};
     BufSet cbufs(mem::port());
     CalibRun run{kW, kH, nullptr, nullptr, nullptr, static_cast<float>(kAutoBlackAdu), nullptr, nullptr, nullptr, nullptr};
     bool calibOn = false, master = false;
@@ -2700,14 +2791,25 @@ void capture(const Job &taken, void (*idle)())
         char darkFile[40] = "", darkPath[96] = "";
         static char line[256];  // camera task only (off its stack)
         line[0] = '\0';
-        if (calibOn && !q.dark && darkName(t.exposure, q.gain, darkFile, sizeof(darkFile)))
+        if (!q.dark)  // card stats only: picked with no memory for the calibration too (the stack and the advice read it)
+        {
+            pick = pickMaster(t.exposure, q.gain, tkey, masterOnCard, nullptr);
+            portENTER_CRITICAL(&lock);
+            std::memcpy(curTempKey, tkey, sizeof(curTempKey));
+            if (pick.found)
+                std::memcpy(curUsed, pick.key, sizeof(curUsed));
+            else
+                curUsed[0] = '\0';
+            curGap = pick.gapC;
+            portEXIT_CRITICAL(&lock);
+        }
+        if (calibOn && !q.dark && darkName(t.exposure, q.gain, pick.found ? pick.key : tkey, darkFile, sizeof(darkFile)))
         {
             std::snprintf(darkPath, sizeof(darkPath), "/sd/OAFE/DARKS/%s", darkFile);
-            long size = 0;
             ReadJob rj{darkPath, 0, 0, nullptr, io, hdr};
             char bias[24];
-            master = fileSize(darkPath, size) && size >= static_cast<long>(kFitsBlock + static_cast<size_t>(kW) * kH * 4) &&
-                     sd::job(readJob, &rj) && darkMatches(hdr, sizeof(hdr), t.exposure, q.gain, kW, kH);
+            master = pick.found && sd::job(readJob, &rj) &&  // pick.found: a whole master's size (masterOnCard)
+                     darkMatches(hdr, sizeof(hdr), t.exposure, q.gain, kW, kH, pick.key);
             if (master && fitsCard(hdr, sizeof(hdr), "OAFEBIAS", bias, sizeof(bias)))
                 run.bias = static_cast<float>(std::atof(bias));  // none: an old master, which never matches anyway
         }
@@ -2909,7 +3011,10 @@ void capture(const Job &taken, void (*idle)())
         const bool hasDate = q.time[0] && sessionTimeAfter(q.time, tMs / 1000, date, sizeof(date));
         FitsHeader fh{16, kW, kH, t.exposure, q.gain, hasDate ? date : nullptr, q.target, kBayer,
                       q.dark ? "DARK" : "LIGHT", 0, nullptr, software(), nullptr, q.dark ? nullptr : &fo, t.vts,
-                      kModeKey, kTempKeyNone};
+                      kModeKey, tkey};
+        const camtemp::Reading cr = camtemp::read();  // at readout, as the die
+        fi.ccd          = cr.have ? ccdRound(cr.celsius) : NAN;  // one value for the stack and the card (a re-stack's median)
+        fh.ccd          = fi.ccd;
         fh.binning      = kB2.bin;
         fh.die          = dieNow.load();  // at readout (the loop's last temperatureRead())
         fh.k            = master ? cf.k : -1;
@@ -3066,6 +3171,8 @@ void capture(const Job &taken, void (*idle)())
         sj.bias     = bias;
         sj.die      = dieN ? dieSum / dieN : -1;
         sj.temporalSigma = run.temporalSigma;
+        std::memcpy(sj.tempKey, tkey, sizeof(sj.tempKey));
+        sj.pick = pick;
         if (!q.dark)
         {
             std::memcpy(sj.ref, ref, sizeof(Star) * nRef);
@@ -3193,6 +3300,10 @@ const char *statusBody(char *out, size_t cap)
     s.mode       = curMode;
     s.darkAdvice = sessionDarkAdvice(curMode, curListed, curDark, state, curCount, curDone, curStacked, curMasterThere);
     s.adviceGain = curGain;
+    char tk[sizeof(curTempKey)], used[sizeof(curUsed)];
+    std::memcpy(tk, curTempKey, sizeof(tk));
+    std::memcpy(used, curUsed, sizeof(used));
+    s.adviceGap = curGap;
     char fitsPath[kRunFileMax];
     std::memcpy(fitsPath, curFits, sizeof(fitsPath));
     std::memcpy(id, curId, sizeof(id));
@@ -3203,6 +3314,8 @@ const char *statusBody(char *out, size_t cap)
     s.dir   = dir;
     s.stack = stackPath;
     s.fits  = fitsPath;
+    s.adviceKey  = tk;
+    s.adviceUsed = used;
     return sessionStatusJson(s, out, cap) ? "200 OK" : nullptr;
 }
 
@@ -3290,6 +3403,9 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
     curDark    = q.dark;
     curListed  = inList;
     curMasterThere = true;
+    curTempKey[0]  = '\0';
+    std::strcpy(curUsed, kTempKeyNone);  // until the camera task's pick: the notemp name is busy, as before
+    curGap = 0;
     curDone    = 0;
     curSat     = 0;
     curStacked = 0;
@@ -3463,6 +3579,9 @@ bool writingTo(char *dir, size_t cap, bool &exposing, bool &stacking, char *dark
     const bool light = exposing && !curDark && curExp > 0;
     const double exp = curExp;
     const int gain   = curGain;
+    char used[sizeof(curUsed)], tk[sizeof(curTempKey)];
+    std::memcpy(used, curUsed, sizeof(used));
+    std::memcpy(tk, curTempKey, sizeof(tk));
     std::memcpy(cur, curDir, sizeof(cur));
     portEXIT_CRITICAL(&lock);
     cur[sizeof(cur) - 1] = '\0';
@@ -3471,7 +3590,8 @@ bool writingTo(char *dir, size_t cap, bool &exposing, bool &stacking, char *dark
     {
         char name[40];
         dark[0] = '\0';
-        if (light && darkName(exp, gain, name, sizeof(name)))  // its stack will subtract this master
+        // The master the camera task picked; none on the card: its own step's name (the sensor Off: the notemp one, as before).
+        if (light && (used[0] || tk[0]) && darkName(exp, gain, used[0] ? used : tk, name, sizeof(name)))
             std::snprintf(dark, darkCap, "OAFE/DARKS/%s", name);
     }
     return exposing || stacking;

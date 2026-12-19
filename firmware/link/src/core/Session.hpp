@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/CamTemp.hpp"
 #include "core/Nights.hpp"
 #include "core/Optics.hpp"
 
@@ -264,6 +265,9 @@ struct SessionStatus
     SessionMode mode = SessionMode::Custom;  // the last run's (a re-stack: custom)
     bool darkAdvice  = false;                // sessionDarkAdvice: advise the master dark of `exp` x adviceGain
     int adviceGain   = 0;
+    const char *adviceKey  = nullptr;  // the run's temperature step (nullptr or kTempKeyNone: none, as before)
+    const char *adviceUsed = nullptr;  // the master's step the run used instead of its own ("" / nullptr: none)
+    int adviceGap          = 0;        // C between the two
 };
 
 // The dark advice after a run (decision 0001): an Auto or custom light session whose every frame was taken and stacked
@@ -277,7 +281,8 @@ bool sessionDarkAdvice(SessionMode mode, bool listed, bool dark, SessionState st
 constexpr float kSessionOverPct = 1.0f;
 // {"state":"exposing","mode":"custom","id":"...","dir":"OAFE/NIGHTS/...","exp":0.5,"count":20,"done":3,"stacked":0[,"error":"..."],
 // "stack":"","fits":"","sat":0.12,"over":false[,"pair":2,"pairs":9,"gain":4][,"darkAdvice":{"exp":30,"gain":4}]}
-// (pair/pairs/gain only during a dark run; darkAdvice only when set). exp: as requested; Auto: 0 while metering, then the
+// (pair/pairs/gain only during a dark run; darkAdvice only when set; with a temperature step it also has
+// "temp":"t5" and, when another step's master was subtracted, "used":"t10","gap":5; "used":"notemp" has "gap":0). exp: as requested; Auto: 0 while metering, then the
 // locked exposure.
 bool sessionStatusJson(const SessionStatus &s, char *out, size_t cap);
 
@@ -293,13 +298,41 @@ bool sessionFitsCard(int count, uint64_t frameBytes, uint64_t stackBytes, uint32
 
 // The register-set key of every master's name and FITS (OAFEMODE): ISP RAW set B, binned 2x2 (task 4 introduces the mode).
 constexpr const char *kModeKey = "b2ispB";
-// The temperature key (OAFETEMP): no camera temperature sensor yet; a later one writes t<C>, C = 5 x round(T / 5), e.g.
-// t-5, t0, t10. The ESP32 die temperature is never the key (it goes to OAFEDIE, information only).
+// The temperature key (OAFETEMP): without a camera temperature sensor reading, kTempKeyNone; with one t<C>, C = 5 x
+// round(T / 5), e.g. t-5, t0, t10 (core/CamTemp tempKey). The ESP32 die temperature is never the key (it goes to OAFEDIE,
+// information only).
 constexpr const char *kTempKeyNone = "notemp";
 
-// Master darks: /OAFE/DARKS/<darkName>, e.g. "5s_x1_b2ispB_notemp.fits" (the exposure as the frames really had it, through
-// sessionExpText, so a light and a dark of the same request always meet). False when it does not fit `cap`.
-bool darkName(double exposure, int gain, char *out, size_t cap);
+// Master darks: /OAFE/DARKS/<darkName>, e.g. "5s_x1_b2ispB_notemp.fits" or "5s_x1_b2ispB_t-5.fits" (the exposure as the
+// frames really had it, through sessionExpText, so a light and a dark of the same request always meet). False when it
+// does not fit `cap`.
+bool darkName(double exposure, int gain, const char *tempKey, char *out, size_t cap);
+
+// The master dark a light of `wantKey` uses: its own step's, else the nearest t-step on the card within 10 C (wantKey
+// +-5, then +-10; a tie takes the colder, less dark signal to over-subtract), else the kTempKeyNone one, else
+// found = false. wantKey kTempKeyNone: only the notemp master. `key` is the master's key, `gapC` its distance from the
+// wanted step (0 for an exact or notemp pick). Asks `have(ctx, name)` for at most 6 names; no directory listing.
+struct MasterPick
+{
+    char key[12];
+    int gapC;
+    bool found;
+};
+MasterPick pickMaster(double exposure, int gain, const char *wantKey, bool (*have)(void *ctx, const char *name), void *ctx);
+// session.txt's camera temperature lines at the stack's end (key=value): nothing (out "") when the run has no reading
+// and `key` is kTempKeyNone (the sensor Off: the text as before); else "ccd_temp=<min>/<median>/<max>\n" (C, one
+// decimal; "none" without a reading on any frame), "temp_key=<key>\n" (a light: its step at the start; a dark run: its
+// master's, from the median) and, for a light that subtracted another step's master (gapC >= 0; never its own step's
+// nor the notemp one), "dark_gap_c=<C>\n" (the dark= line names
+// the master). False when it does not fit `cap` (kSessionTempTextMax holds the widest).
+constexpr size_t kSessionTempTextMax = 80;
+bool sessionTempText(const TempStats &st, const char *key, int gapC, char *out, size_t cap);
+
+// The key of a dark run's master from its session text's tail (`n` bytes, the file's end): the last whole line
+// "master=[kept:]OAFE/DARKS/<name>" (after a newline) whose name is darkName(exposure, gain, key), key kTempKeyNone or
+// "t<C>". False for none, another name or junk (the card is untrusted: the caller then takes the notemp name).
+bool sessionMasterKey(const char *tail, size_t n, double exposure, int gain, char *key, size_t cap);
+
 // Whether a stack must not start because one of its run's parts is the only copy (a failed swap removed the file and
 // kept <file>.part; the mount check puts it back): the stack would write over it ("wb") or remove it. From stat():
 // sizes (-1 when it failed) and the part's errno. A part whose stat failed with anything but ENOENT may be there; a file
@@ -319,7 +352,7 @@ inline bool exposureWasCut(int vts, double exposure)
 }
 
 // Whether a master dark's header fits a light stack: BITPIX -32, NAXIS1/2 = w/h, IMAGETYP DARK, the same GAIN and
-// EXPTIME within 0.5 % (at least 1 ms), OAFEMODE == kModeKey, OAFETEMP == kTempKeyNone, and darkCurrent.
-bool darkMatches(const char *hdr, size_t n, double exposure, int gain, int w, int h);
+// EXPTIME within 0.5 % (at least 1 ms), OAFEMODE == kModeKey, OAFETEMP == tempKey, and darkCurrent.
+bool darkMatches(const char *hdr, size_t n, double exposure, int gain, int w, int h, const char *tempKey);
 
 }  // namespace bridge

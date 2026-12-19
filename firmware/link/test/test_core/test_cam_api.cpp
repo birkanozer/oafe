@@ -73,7 +73,8 @@ TEST(CamApiTest, StatusReady)
               R"({"ok":true,"state":"ready","sensor":"OV5640","framesize":"VGA","width":640,"height":480,)"
               R"("maxFramesize":"QVGA","sizes":["96X96","QQVGA","128X128","QCIF","HQVGA","240X240","QVGA"],)"
               R"("quality":12,"aec":true,"exposure":300,"exposureMax":984,"agc":false,"gain":8,"gainMax":64,)"
-              R"("vflip":false,"hmirror":true,"streamPort":81,"viewer":true,"fps":15})");
+              R"("vflip":false,"hmirror":true,"streamPort":81,"viewer":true,"fps":15,)"
+              R"("ntc":{"on":false,"b":3950,"r25":10000,"rf":10000,"c":null}})");
 }
 
 TEST(CamApiTest, StatusNotReady)
@@ -81,16 +82,34 @@ TEST(CamApiTest, StatusNotReady)
     CamStatus s{};
     s.state = CamState::Failed;
     s.error = "ESP_ERR_NOT_FOUND";
-    EXPECT_EQ(json(s), R"({"ok":false,"state":"failed","error":"ESP_ERR_NOT_FOUND","streamPort":81})");
+    EXPECT_EQ(json(s), R"({"ok":false,"state":"failed","error":"ESP_ERR_NOT_FOUND","streamPort":81,)"
+                        R"("ntc":{"on":false,"b":3950,"r25":10000,"rf":10000,"c":null}})");
     s.state = CamState::Starting;
-    EXPECT_EQ(json(s), R"({"ok":false,"state":"starting","streamPort":81})");
+    EXPECT_EQ(json(s), R"({"ok":false,"state":"starting","streamPort":81,)" R"("ntc":{"on":false,"b":3950,"r25":10000,"rf":10000,"c":null}})");
+}
+
+TEST(CamApiTest, StatusNtc)
+{
+    CamStatus s = ready();
+    s.ntcOn     = true;
+    s.ntc       = {3435, 4700, 9870};
+    EXPECT_NE(json(s).find(R"("ntc":{"on":true,"b":3435,"r25":4700,"rf":9870,"c":null})"), std::string::npos);  // no reading
+    s.ntcHave = true;
+    s.ntcC    = -2.449f;
+    EXPECT_NE(json(s).find(R"("c":-2.4})"), std::string::npos);
+    s.ntcOn = false;  // a stale reading never shows while off
+    EXPECT_NE(json(s).find(R"("on":false,"b":3435,"r25":4700,"rf":9870,"c":null})"), std::string::npos);
 }
 
 TEST(CamApiTest, StatusFullSizesListFits)
 {
     CamStatus s     = ready();
     s.maxFramesize  = bridge::camFramesizeIndex("5MP");
-    const std::string all = json(s, 768);  // the size Cam.cpp uses
+    s.ntcOn         = true;  // the longest "ntc" object
+    s.ntcHave       = true;
+    s.ntc           = {6000, 200000, 200000};
+    s.ntcC          = -123.4f;
+    const std::string all = json(s, 896);  // the size Cam.cpp's GET uses
     EXPECT_NE(all, "<no fit>");
     EXPECT_NE(all.find(R"("QSXGA","5MP"])"), std::string::npos);
     EXPECT_EQ(json(s, all.size()), "<no fit>");  // NUL needs one more byte
@@ -144,6 +163,56 @@ TEST(CamApiTest, PostRefusals)
     EXPECT_EQ(bridge::camPostVerdict(big.data(), big.size(), ov2640, c), CamPostVerdict::BadRequest);  // over the sensor's max
     const std::string gain = R"({"gain":31})";
     EXPECT_EQ(bridge::camPostVerdict(gain.data(), gain.size(), ov2640, c), CamPostVerdict::BadRequest);
+}
+
+TEST(CamApiTest, PostNtc)
+{
+    CamSettings c{};
+    ASSERT_EQ(post(R"({"ntc":{"on":true,"b":3435,"r25":4700,"rf":9870}})", c), CamPostVerdict::Apply);
+    EXPECT_TRUE(c.hasNtc);
+    EXPECT_TRUE(c.ntcOn);
+    EXPECT_FLOAT_EQ(c.ntc.b, 3435);
+    EXPECT_FLOAT_EQ(c.ntc.r25, 4700);
+    EXPECT_FLOAT_EQ(c.ntc.rFixed, 9870);
+    EXPECT_FALSE(c.hasVflip);
+
+    ASSERT_EQ(post(R"({"ntc":{"on":true}})", c), CamPostVerdict::Apply);  // a subset: the rest keeps its value
+    EXPECT_TRUE(c.ntcOn);
+    EXPECT_FLOAT_EQ(c.ntc.b, 3950);
+    EXPECT_FLOAT_EQ(c.ntc.rFixed, 10000);
+
+    ASSERT_EQ(post(R"({"vflip":true,"ntc":{"rf":9000},"quality":10})", c), CamPostVerdict::Apply);  // beside others
+    EXPECT_TRUE(camTouchesCamera(c));
+    EXPECT_TRUE(c.hasNtc && c.hasVflip && c.hasQuality);
+    EXPECT_FALSE(c.ntcOn);
+    EXPECT_FLOAT_EQ(c.ntc.rFixed, 9000);
+
+    ASSERT_EQ(post(R"({"vflip":true, "ntc" : { "rf" : 9000 } , "quality":10})", c), CamPostVerdict::Apply);  // spaces
+    EXPECT_TRUE(c.hasNtc && c.hasVflip && c.hasQuality);
+    EXPECT_FLOAT_EQ(c.ntc.rFixed, 9000);
+
+    ASSERT_EQ(post(R"({"ntc":{"on":true}})", c, false), CamPostVerdict::Apply);  // needs no camera
+    EXPECT_FALSE(camTouchesCamera(c));  // applied at once: no live-view claim on the finder's guide loop
+    EXPECT_EQ(post(R"({"ntc":{"on":true},"vflip":true})", c, false), CamPostVerdict::NoCamera);
+}
+
+TEST(CamApiTest, PostNtcRefusals)
+{
+    CamSettings c{};
+    EXPECT_EQ(post(R"({"ntc":{"b":1999}})", c), CamPostVerdict::BadRequest);
+    EXPECT_EQ(post(R"({"ntc":{"b":6001}})", c), CamPostVerdict::BadRequest);
+    EXPECT_EQ(post(R"({"ntc":{"r25":999}})", c), CamPostVerdict::BadRequest);
+    EXPECT_EQ(post(R"({"ntc":{"rf":200001}})", c), CamPostVerdict::BadRequest);
+    EXPECT_EQ(post(R"({"ntc":{"rf":0}})", c), CamPostVerdict::BadRequest);
+    EXPECT_EQ(post(R"({"ntc":{"on":1}})", c), CamPostVerdict::BadRequest);        // a wrong type
+    EXPECT_EQ(post(R"({"ntc":{"b":"3950"}})", c), CamPostVerdict::BadRequest);
+    EXPECT_EQ(post(R"({"ntc":{"b":3950.5}})", c), CamPostVerdict::BadRequest);
+    EXPECT_EQ(post(R"({"ntc":{"on":true})", c), CamPostVerdict::BadRequest);     // unterminated
+    EXPECT_EQ(post(R"({"ntc":{}})", c), CamPostVerdict::BadRequest);             // nothing to set
+    EXPECT_EQ(post(R"({"ntc":3})", c), CamPostVerdict::BadRequest);              // not an object
+    EXPECT_EQ(post(R"({"ntc":{"on":true},"ntc":{"on":false}})", c), CamPostVerdict::BadRequest);  // twice
+    EXPECT_EQ(post(R"({"init":true,"ntc":{"on":true}})", c), CamPostVerdict::BadRequest);
+    EXPECT_EQ(post(R"({"vflip":true,"ntc":{"b":9999}})", c), CamPostVerdict::BadRequest);  // one bad value refuses all
 }
 
 TEST(CamApiTest, PostWithoutCamera)

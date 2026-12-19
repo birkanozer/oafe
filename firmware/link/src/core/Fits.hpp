@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -43,6 +44,7 @@ struct FitsHeader
     const char *mode = nullptr;  // OAFEMODE (core/Session kModeKey), written when set
     const char *temp = nullptr;  // OAFETEMP (kTempKeyNone or "t<C>"), written when set
     double bias      = -1;       // OAFEBIAS, ADU: a master's bias frames median, a stack's bias used; written when >= 0
+    double ccd       = NAN;      // CCD-TEMP, the camera sensor C (core/CamTemp), one decimal: a frame's (bitpix 16) only, when finite (a stack has no card free)
     double die       = -1;       // OAFEDIE, ESP32 die C (information only), written when >= 0 (shortcut: a die below 0 C is not recorded; it never runs that cold)
     int binning      = 0;        // XBINNING, YBINNING (sensor pixels per stored pixel, each way), written when > 1
     double k         = -1;       // OAFEK, a light frame's dark scale to its master (core/Calib calibFrame), written when >= 0

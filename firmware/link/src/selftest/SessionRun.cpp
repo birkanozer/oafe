@@ -23,6 +23,7 @@
 #include "core/JsonLite.hpp"
 #include "core/Nights.hpp"
 #include "core/Session.hpp"
+#include "hw/CamTemp.hpp"
 #include "hw/Sd.hpp"
 #include "net/NetView.hpp"
 #include "selftest/StNet.hpp"
@@ -263,6 +264,17 @@ void listCard()
     sd::job(listJob, const_cast<char *>("/sd/OAFE/DARKS/RUNS"));
 }
 
+// The master a 0.5 s x1 lit-room dark run writes: the step of the camera sensor now (hw/CamTemp; the sensor Off:
+// 0.5s_x1_b2ispB_notemp.fits). shortcut: the run keys its master by its frames' median, which can land one step off
+// at a step boundary; read the run's master= line if a bench ever needs it exact.
+[[maybe_unused]] bool benchMaster(char *name, size_t cap)
+{
+    const camtemp::Reading r = camtemp::read();
+    char key[12];
+    tempKey(r.have, r.celsius, key, sizeof(key));
+    return darkName(sessionTiming(0.5).exposure, 1, key, name, cap);
+}
+
 #ifdef OAFE_SESSIONTEST_FILECHECK
 // Downloads one file over loopback (raw socket): status, bytes, seconds, whether the chunked end came; halfway it
 // asks GET /api/sd on another connection and times it (the httpd task must stay free during a download).
@@ -321,7 +333,7 @@ void fileCheck()
     download("OAFE/NIGHTS/NODATE/RAWS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012_001.fits");
     download("OAFE/NIGHTS/NODATE/RAWS/NIGHTTEST_0.5s_x1_n3_S0012/NIGHTTEST_0.5s_x1_n3_S0012.fits");
     char master[96], name[48];
-    darkName(sessionTiming(0.5).exposure, 1, name, sizeof(name));  // the keyed name a 0.5 s x1 dark run writes
+    benchMaster(name, sizeof(name));
     std::snprintf(master, sizeof(master), "OAFE/DARKS/%s", name);
     download(master);
     download("OAFE/DARKS/nothere.fits");
@@ -451,7 +463,7 @@ bool cleanJob(void *)
         }
     cleanFolder("/sd/OAFE/DARKS/RUNS", false, true);
     char name[48], fits[96], txt[96];
-    if (darkName(sessionTiming(0.5).exposure, 1, name, sizeof(name)))
+    if (benchMaster(name, sizeof(name)))
     {
         std::snprintf(fits, sizeof(fits), "/sd/OAFE/DARKS/%s", name);
         std::snprintf(txt, sizeof(txt), "/sd/OAFE/DARKS/%.*s.txt", static_cast<int>(std::strlen(name) - 5), name);

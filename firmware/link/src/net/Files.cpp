@@ -401,6 +401,7 @@ struct MasterJob
     const char *path;
     double exposure;  // real (core/Session sessionTiming)
     int gain;
+    const char *key;  // its temperature step (OAFETEMP)
     bool ok;
 };
 bool masterJob(void *p)
@@ -416,18 +417,53 @@ bool masterJob(void *p)
     close(fd);
     j->ok = n == static_cast<ssize_t>(sizeof(hdr)) &&
             size >= static_cast<off_t>(kFitsBlock + static_cast<size_t>(kCalibW) * kCalibH * 4) &&
-            darkMatches(hdr, sizeof(hdr), j->exposure, j->gain, kCalibW, kCalibH);
+            darkMatches(hdr, sizeof(hdr), j->exposure, j->gain, kCalibW, kCalibH, j->key);
     return true;
 }
-// The master of dark run `leaf` (its name's exposure and gain) in OAFE/DARKS.
-bool masterOf(const char *leaf)
+// A dark run's master step from its session text: the stack's end block is the text's last, so its tail holds the
+// last master= line (core/Session sessionMasterKey). No text, no such line in the tail or one that names another
+// master: key stays kTempKeyNone (the name before temperature steps; a miss only withholds the Delete RAW offer).
+struct KeyJob
 {
+    const char *path;
+    double exposure;
+    int gain;
+    char key[12];
+};
+bool keyJob(void *p)
+{
+    auto *j = static_cast<KeyJob *>(p);
+    static char tail[512];  // the SD task only (off its stack)
+    const int fd = open(j->path, O_RDONLY);
+    if (fd < 0)
+        return true;
+    const off_t size = lseek(fd, 0, SEEK_END);
+    const off_t from = size > static_cast<off_t>(sizeof(tail)) ? size - static_cast<off_t>(sizeof(tail)) : 0;
+    const ssize_t n  = size > 0 && lseek(fd, from, SEEK_SET) == from ? read(fd, tail, sizeof(tail)) : 0;
+    close(fd);
+    if (n > 0)
+        sessionMasterKey(tail, static_cast<size_t>(n), j->exposure, j->gain, j->key, sizeof(j->key));
+    return true;
+}
+// The master of dark run folder `run` (card-relative; its name's exposure and gain, its text's step) in OAFE/DARKS.
+bool masterOf(const char *run)
+{
+    const char *slash = std::strrchr(run, '/');
+    const char *leaf  = slash ? slash + 1 : run;
     nights::Leaf l;
-    char name[48], full[96];
-    if (!nights::parseLeaf(leaf, l) || !darkNameFor(l.expS, l.gain, name, sizeof(name)))
+    if (!nights::parseLeaf(leaf, l))
+        return false;
+    const double e = sessionTiming(l.expS).exposure;
+    char name[nights::kLeafMax + 16], full[kPathMax + 80];
+    KeyJob kj{full, e, l.gain, ""};
+    std::snprintf(kj.key, sizeof(kj.key), "%s", kTempKeyNone);
+    if (nights::runFile(nights::RunFile::Text, leaf, 0, name, sizeof(name)) &&
+        std::snprintf(full, sizeof(full), "/sd/%s/%s", run, name) < static_cast<int>(sizeof(full)))
+        sd::job(keyJob, &kj);
+    if (!darkNameFor(l.expS, l.gain, name, sizeof(name), kj.key))
         return false;
     std::snprintf(full, sizeof(full), "/sd/OAFE/DARKS/%s", name);
-    MasterJob j{full, sessionTiming(l.expS).exposure, l.gain, false};
+    MasterJob j{full, e, l.gain, kj.key, false};
     return sd::job(masterJob, &j) && j.ok;
 }
 
@@ -822,7 +858,7 @@ void fillGroup(DirCtx &d, Ranked *store, const char *night, nights::Group g, int
                       std::snprintf(full, sizeof(full), "/sd/%s", jpg) > 0 && exists(full);
             it.fits = has(nights::RunFile::StackFits);
             it.txt  = has(nights::RunFile::Text);
-            it.master = g == nights::Group::DarkRuns && masterOf(it.name);  // the page's Delete RAW offer
+            it.master = g == nights::Group::DarkRuns && masterOf(run);  // the page's Delete RAW offer
         }
     }
 }
@@ -1049,7 +1085,7 @@ void run(void *)
         if (w.kind == Kind::Delete && w.req)  // RAW-only: 202 once its master is on the card, else 409 and nothing goes
         {
             nights::RunDir rd;
-            const bool there = nights::parseRunDir(w.path, rd) && masterOf(rd.leaf);
+            const bool there = nights::parseRunDir(w.path, rd) && masterOf(w.path);
             if (there)
                 http::sendJson(w.req, "202 Accepted", "{\"ok\":true}");
             else

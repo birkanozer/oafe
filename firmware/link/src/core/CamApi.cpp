@@ -1,8 +1,10 @@
 #include "core/CamApi.hpp"
 
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 #include "core/JsonLite.hpp"
 #include "core/OriginCheck.hpp"
@@ -81,8 +83,20 @@ bool camStatusJson(const CamStatus &s, uint16_t streamPort, char *out, size_t ca
     o.add(",\"streamPort\":%u", static_cast<unsigned>(streamPort));
     if (s.state == CamState::Ready)
         o.add(",\"viewer\":%s,\"fps\":%u", b(s.viewer), static_cast<unsigned>(s.fps));
+    o.add(",\"ntc\":{\"on\":%s,\"b\":%ld,\"r25\":%ld,\"rf\":%ld,\"c\":", b(s.ntcOn), std::lround(s.ntc.b),
+          std::lround(s.ntc.r25), std::lround(s.ntc.rFixed));
+    if (s.ntcOn && s.ntcHave)
+        o.add("%.1f}", static_cast<double>(s.ntcC));
+    else
+        o.add("%s", "null}");
     o.add("%s", "}");
     return o.ok();
+}
+
+bool camTouchesCamera(const CamSettings &c)
+{
+    return c.init || c.hasFramesize || c.hasQuality || c.hasAec || c.hasExposure || c.hasAgc || c.hasGain || c.hasVflip ||
+           c.hasHmirror;
 }
 
 void camMerge(CamSettings &into, const CamSettings &from)
@@ -105,25 +119,81 @@ void camMerge(CamSettings &into, const CamSettings &from)
 #undef OAFE_MERGE
 }
 
+// The "ntc" object of a POST: `sub` is its text, and `flat` the body with that object replaced by 0, which the flat
+// parser skips. False: bad. Any other spelling of the key stays a nested object and the flat parser refuses the body.
+static bool splitNtc(const char *body, size_t n, char *flat, size_t cap, size_t &flatN, std::string_view &sub)
+{
+    const std::string_view v(body, n);
+    const size_t at = v.find("\"ntc\"");
+    if (at == std::string_view::npos)
+        return true;
+    size_t open = at + 5;
+    auto skip   = [&](char c) {  // spaces, then c
+        while (open < n && body[open] == ' ')
+            ++open;
+        return open < n && body[open] == c && ++open;
+    };
+    if (!skip(':') || !skip('{'))
+        return true;  // "ntc" as a string value, or a non-object: the flat parser judges it
+    --open;           // the '{'
+    const size_t close = v.find('}', open);
+    if (close == std::string_view::npos || n >= cap)
+        return false;
+    sub = v.substr(open, close - open + 1);
+    std::memcpy(flat, body, open);
+    flat[open] = '0';
+    std::memcpy(flat + open + 1, body + close + 1, n - close - 1);
+    flatN = open + 1 + n - close - 1;
+    return true;
+}
+
 CamPostVerdict camPostVerdict(const char *body, size_t n, const CamLimits &lim, CamSettings &out)
 {
     out = CamSettings{};
+    char flat[256];  // hw/Cam's kMaxBody
+    size_t flatN = n;
+    std::string_view sub;
+    if (!splitNtc(body, n, flat, sizeof(flat), flatN, sub))
+        return CamPostVerdict::BadRequest;
+    const char *fb = sub.data() ? flat : body;
+    n              = flatN;
     char size[12];
     long quality = 0, exposure = 0, gain = 0;
     bool init = false, hasInit = false;
-    const bool parsed = jsonFlatString(body, n, "framesize", size, sizeof(size), out.hasFramesize) &&
-                        jsonFlatInt(body, n, "quality", quality, out.hasQuality) &&
-                        jsonFlatBool(body, n, "aec", out.aec, out.hasAec) &&
-                        jsonFlatInt(body, n, "exposure", exposure, out.hasExposure) &&
-                        jsonFlatBool(body, n, "agc", out.agc, out.hasAgc) &&
-                        jsonFlatInt(body, n, "gain", gain, out.hasGain) &&
-                        jsonFlatBool(body, n, "vflip", out.vflip, out.hasVflip) &&
-                        jsonFlatBool(body, n, "hmirror", out.hmirror, out.hasHmirror) &&
-                        jsonFlatBool(body, n, "init", init, hasInit);
+    const bool parsed = jsonFlatString(fb, n, "framesize", size, sizeof(size), out.hasFramesize) &&
+                        jsonFlatInt(fb, n, "quality", quality, out.hasQuality) &&
+                        jsonFlatBool(fb, n, "aec", out.aec, out.hasAec) &&
+                        jsonFlatInt(fb, n, "exposure", exposure, out.hasExposure) &&
+                        jsonFlatBool(fb, n, "agc", out.agc, out.hasAgc) &&
+                        jsonFlatInt(fb, n, "gain", gain, out.hasGain) &&
+                        jsonFlatBool(fb, n, "vflip", out.vflip, out.hasVflip) &&
+                        jsonFlatBool(fb, n, "hmirror", out.hmirror, out.hasHmirror) &&
+                        jsonFlatBool(fb, n, "init", init, hasInit);
     if (!parsed)
         return CamPostVerdict::BadRequest;
-    const int settings = out.hasFramesize + out.hasQuality + out.hasAec + out.hasExposure + out.hasAgc + out.hasGain +
-                         out.hasVflip + out.hasHmirror;
+    const int camSettings = out.hasFramesize + out.hasQuality + out.hasAec + out.hasExposure + out.hasAgc + out.hasGain +
+                            out.hasVflip + out.hasHmirror;
+    if (sub.data())
+    {
+        bool hasOn = false, hasB = false, hasR = false, hasF = false;
+        long nb = 0, nr = 0, nf = 0;
+        out.ntcOn = lim.ntcOn;
+        out.ntc   = lim.ntc;
+        if (!jsonFlatBool(sub.data(), sub.size(), "on", out.ntcOn, hasOn) ||
+            !jsonFlatInt(sub.data(), sub.size(), "b", nb, hasB) || !jsonFlatInt(sub.data(), sub.size(), "r25", nr, hasR) ||
+            !jsonFlatInt(sub.data(), sub.size(), "rf", nf, hasF))
+            return CamPostVerdict::BadRequest;
+        out.hasNtc = hasOn || hasB || hasR || hasF;
+        if (hasB)
+            out.ntc.b = static_cast<float>(nb);
+        if (hasR)
+            out.ntc.r25 = static_cast<float>(nr);
+        if (hasF)
+            out.ntc.rFixed = static_cast<float>(nf);
+        if (out.hasNtc && !ntcCfgValid(out.ntc))
+            return CamPostVerdict::BadRequest;
+    }
+    const int settings = camSettings + out.hasNtc;
     if (hasInit)
     {
         if (!init || settings)
@@ -133,7 +203,7 @@ CamPostVerdict camPostVerdict(const char *body, size_t n, const CamLimits &lim, 
     }
     if (settings == 0)
         return CamPostVerdict::BadRequest;
-    if (!lim.ready)
+    if (camSettings && !lim.ready)
         return CamPostVerdict::NoCamera;
     if (out.hasFramesize)
     {

@@ -259,15 +259,16 @@ with its own focal length: see [Camera and Imaging](Camera-and-Imaging#telescope
 
 ## Settings > Camera
 
-| Frame presets and dark frames | Guiding |
-| --- | --- |
-| ![Settings, Camera](images/web-06-settings-09-camera.png) | ![Guide settings](images/web-06-settings-10-camera-guiding.png) |
+| Frame presets and dark frames | Guiding | Temperature sensor |
+| --- | --- | --- |
+| ![Settings, Camera](images/web-06-settings-09-camera.png) | ![Guide settings](images/web-06-settings-10-camera-guiding.png) | ![Camera temperature sensor](images/web-06-settings-10-camera-temperature.png) |
 
 | Field | What it is |
 | --- | --- |
 | **Frame presets** | The exposure x gain pairs used everywhere: the session card's Frame preset list and Create dark frames. **Exposure x gain (s x gain)**, **Frames per master dark** (default 30; take them the same night as the lights, at the same temperature), the summary ("4 presets, 3 with a master dark; no dark yet: 20x4") and **Create dark frames** (lens cap on), with its progress and Cancel. |
 | Guiding: Eyepiece, Finder | Each camera position's guide calibration with its own **Calibrate**, enabled only while the camera sits there. |
 | Guide settings | **Guide automatically**, **Centre after every GoTo**, guide exposure and gain, RA and DEC aggressiveness, min move, max pulse, DEC corrections, **Settle after a move**, **Use as DEC backlash**. |
+| Camera temperature sensor | **Temperature sensor fitted** (Off by default; switch it on only with the NTC fitted, [Hardware](Hardware#camera-temperature-sensor-optional-not-bench-tested)), **NTC B value** (2000 to 6000, default 3950), **NTC resistance at 25 °C** (1000 to 200000 ohm, default 10000) and **Divider resistor** (1000 to 200000 ohm, default 10000: enter the measured value). Not changeable while a session runs. |
 
 Every field: [Dark frames](Camera-and-Imaging#dark-frames) and [Autoguiding](Camera-and-Imaging#autoguiding).
 

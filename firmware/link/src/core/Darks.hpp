@@ -43,8 +43,9 @@ bool darkPairsParse(const char *text, DarkPlan &plan, bool dropOver = false);
 bool darkPairsText(const DarkPlan &plan, char *out, size_t cap);
 
 // The master dark's file name for a requested exposure and gain, "10s_x4_b2ispB_notemp.fits" (/OAFE/DARKS): the exposure as the frames really
-// have it (whole sensor lines), which is what the stack of a dark session and a light stack both use.
-bool darkNameFor(double exp, int gain, char *out, size_t cap);
+// have it (whole sensor lines), which is what the stack of a dark session and a light stack both use; `key` the
+// temperature step (core/Session darkName).
+bool darkNameFor(double exp, int gain, char *out, size_t cap, const char *key = kTempKeyNone);
 
 // Whether a finished dark run of `newCount` frames replaces the master that has `oldCount` (its STACKCNT; 0: none, or
 // no count): at least as many frames (the ruling says "more"; one comparison, so a veto is a one-character change).
@@ -75,7 +76,9 @@ bool restackMakesMaster(const char *leaf, int found, double bias, bool masterThe
 bool masterHave(int statErr, long size, bool current);
 
 // The pairs of `plan` whose master dark `have(ctx, name)` does not know, as indexes into plan.pair; returns how many.
-int darkTodo(const DarkPlan &plan, bool (*have)(void *, const char *), void *ctx, uint8_t *idx);
+// `key`: the temperature step read at the batch's start (core/CamTemp tempKey; kTempKeyNone with the sensor Off): only
+// that step's master counts, never a notemp or a neighbour step's one.
+int darkTodo(const DarkPlan &plan, const char *key, bool (*have)(void *, const char *), void *ctx, uint8_t *idx);
 
 // The index of the plan's pair that makes the same master dark as `exp` x `gain` (darkNameFor, darkPairsParse's rule;
 // a requested or a real exposure), -1 for none. darkPlanHas: whether there is one.

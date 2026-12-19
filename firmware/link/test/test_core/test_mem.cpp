@@ -93,15 +93,15 @@ struct SessionRun
     bool liveBack     = false;
 };
 
-struct FrameInfo16  // hw/Session FrameInfo's size
+struct FrameInfo20  // hw/Session FrameInfo's size
 {
-    uint8_t b[16];
+    uint8_t b[20];
 };
 
 // hw/Session stack() on binned frames (1280x948), buffer for buffer: the card buffer, frame list and master hot list
 // handed on by the session (or its own, a re-stack's pass 1 in a set of its own first), the strip loop's buffers
 // (core/MemBudget memStackPsram: the optional master rows third), then the colour JPEG.
-const char *stackRun(uint8_t *io, FrameInfo16 *info, int frames)
+const char *stackRun(uint8_t *io, FrameInfo20 *info, int frames)
 {
     BufSet bufs(kFake);
     bufs.adopt(io);
@@ -113,7 +113,7 @@ const char *stackRun(uint8_t *io, FrameInfo16 *info, int frames)
         return "lowmem";
     if (!info)  // re-stack: the frame list, then pass 1 (kMemRestackPass1 less the hot list), freed before the strips
     {
-        info = bufs.get<FrameInfo16>(frames, MemKind::PsramZero);
+        info = bufs.get<FrameInfo20>(frames, MemKind::PsramZero);
         BufSet p1(kFake);
         const size_t cap = 1280 * 948 / 7 + 1;
         p1.get<uint8_t>(1280 * 948, MemKind::Psram);
@@ -163,13 +163,13 @@ SessionRun session(FakeCam &cam, int frames, bool stack)
         r.error = "lowmem";
     BufSet bufs(kFake);
     uint8_t *io      = nullptr;
-    FrameInfo16 *info = nullptr;
+    FrameInfo20 *info = nullptr;
     if (!r.error)
     {
         io = bufs.get<uint8_t>(kMemCardIo, MemKind::Dma);
         bufs.get<uint16_t>(640 * 474, MemKind::Psram);
         bufs.get<uint8_t>(1280 * 948, MemKind::Psram);  // the save copy
-        info = bufs.get<FrameInfo16>(frames, MemKind::PsramZero);
+        info = bufs.get<FrameInfo20>(frames, MemKind::PsramZero);
         bufs.get<char>(3072, MemKind::Psram);
         if (!bufs.ok())
             r.error = "lowmem";
@@ -178,7 +178,7 @@ SessionRun session(FakeCam &cam, int frames, bool stack)
     cam.deinit();
     const bool stackIt = done >= 1 && stack;
     uint8_t *sio       = nullptr;
-    FrameInfo16 *sinfo  = nullptr;
+    FrameInfo20 *sinfo  = nullptr;
     if (stackIt)
     {
         sio   = bufs.take(io);

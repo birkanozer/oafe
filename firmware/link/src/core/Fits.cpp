@@ -1,5 +1,6 @@
 #include "core/Fits.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -62,8 +63,8 @@ struct Cards
 }  // namespace
 
 // Card budget: one 2880-byte block = 36 cards, END included (hw/Session reads every file's data at kFitsBlock). Fullest
-// 16-bit frame (date, object, pointing, site, CFA, VTS, binning, mode, temp, bias, die, k, optics): 36 cards, END the
-// last (a real light frame has no OAFEBIAS: 1 free). Fullest float stack (the same with STACKCNT and the two processing
+// 16-bit frame (date, object, pointing, site, CFA, VTS, binning, mode, temp, CCD-TEMP, die, k, optics): 36 cards, END
+// the last (a frame never has OAFEBIAS: its card went to CCD-TEMP). Fullest float stack (the same with STACKCNT and the two processing
 // HISTORY cards of core/Session sessionStackHistory, without BZERO/DATAMAX or OAFEK): END is card 36, none free; a master
 // (no pointing, site or optics) has 1 HISTORY and room. A new card needs a card taken out first
 // (FitsTest.FullestHeaderFitsOneBlock counts them).
@@ -121,6 +122,12 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
         c.text("OAFETEMP", h.temp, "sensor temperature key, 5 C steps");
     if (h.bias >= 0)
         c.real("OAFEBIAS", h.bias, "ADU, bias level");
+    if (h.bitpix == 16 && std::isfinite(h.ccd))
+    {
+        char v[24];
+        std::snprintf(v, sizeof(v), "%.1f", h.ccd);
+        c.value("CCD-TEMP", v, "C, camera sensor (NTC)");
+    }
     if (h.die >= 0)
         c.real("OAFEDIE", h.die, "C, ESP32 die (information)");
     if (h.k >= 0)

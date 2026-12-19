@@ -19,6 +19,7 @@
 #include "BridgeConfig.hpp"
 #include "core/Session.hpp"
 #include "hw/Cam.hpp"
+#include "hw/CamTemp.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
@@ -113,6 +114,13 @@ bool haveMaster(void *, const char *name)
     return c.found;
 }
 
+// The step a check or a batch makes, read at its start (hw/CamTemp; the sensor Off: notemp): only its master counts.
+void batchKey(char *key, size_t cap)
+{
+    const camtemp::Reading r = camtemp::read();
+    tempKey(r.have, r.celsius, key, cap);
+}
+
 // The plan, or only the pair the request names (the page's modal for one light session's exposure and gain).
 void planOf(DarkPlan &out, bool one, const DarkPair &pair)
 {
@@ -131,7 +139,9 @@ void check(const DarkCheckReq &r)
     static DarkPlan p;  // this task only
     planOf(p, r.hasPair, r.pair);
     uint8_t idx[kDarkPairsMax];
-    const int n = darkTodo(p, haveMaster, nullptr, idx);
+    char key[12];
+    batchKey(key, sizeof(key));
+    const int n = darkTodo(p, key, haveMaster, nullptr, idx);
     char have[kDarkPairsMax + 1];
     if (!darkHaveText(p, idx, n, have, sizeof(have)))
         have[0] = '\0';
@@ -171,7 +181,9 @@ void doRun()
     portENTER_CRITICAL(&lock);
     wantRun = false;
     portEXIT_CRITICAL(&lock);
-    const int n = darkTodo(p, haveMaster, nullptr, idx);
+    char key[12];
+    batchKey(key, sizeof(key));
+    const int n = darkTodo(p, key, haveMaster, nullptr, idx);
     portENTER_CRITICAL(&lock);
     todo    = n;
     made    = 0;
@@ -184,7 +196,8 @@ void doRun()
         end = Run::Failed;
         err = "space";
     }
-    blog::printf("darks: %d pair(s) to make, %d skipped (master dark there), %d frames each\n", n, p.n - n, p.frames);
+    blog::printf("darks: %d pair(s) to make, %d skipped (master dark there), %d frames each, step %s\n", n, p.n - n,
+                 p.frames, key);
     nights::Site site{};    // the batch's night: its first pair's site and start, so it never splits in two
     uint32_t nightUtc = 0;  // 0 until the first pair starts
     for (int k = 0; end == Run::Done && k < n; ++k)

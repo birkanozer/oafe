@@ -231,7 +231,7 @@ enforces them.
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
 | Nights | Nights | Sessions (frames, stack, session.txt; a single shot is a session of one frame) by night (an older Link's dark runs too): /OAFE/NIGHTS/<evening's UTC date>/. A few nights load at a time; a picture loads only when you tap it, so the Link's connection and memory stay free. |  |
-| Master darks | Master darks | One master dark per exposure and gain, shared by every night: /OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits. |  |
+| Master darks | Master darks | One master dark per exposure, gain and camera temperature step, shared by every night: /OAFE/DARKS/<exp>s_x<gain>_b2ispB_<notemp\|t<°C>>.fits (t5 = the 5 °C step, notemp = no temperature reading). |  |
 | Dark runs | Dark runs | The RAW frames each dark run leaves, beside the master darks: /OAFE/DARKS/RUNS/. Once its master dark is made, Delete RAW frees the space (the master stays); Stack again makes the master from a whole run's frames. |  |
 
 ### Settings > Setup
@@ -296,6 +296,11 @@ enforces them.
 | Max pulse (ms, 20–9999) | Guiding | The longest single correction pulse, in milliseconds. | 20 to 9999, step 10 |
 | DEC corrections | Guiding | Which DEC directions may be corrected. North only or South only can help with DEC backlash; both directions is the normal choice. | choice |
 | Settle after a move (s, 2–120) | Guiding | How long guiding waits after a GoTo, centring, nudge or jog before it guides again, so the mount has stopped shaking. | 2 to 120, step 1 |
+| Camera temperature sensor | Camera temperature sensor | Off unless an NTC is fitted (GPIO2); see the Hardware page of the wiki. With it on, the Camera page shows the camera's temperature and each session and dark uses the master dark of its own temperature step. |  |
+| Temperature sensor fitted | Camera temperature sensor | Off unless an NTC is fitted (GPIO2); see the Hardware page of the wiki. With it on, the Camera page shows the camera's temperature and each session and dark uses the master dark of its own temperature step. | on/off |
+| NTC B value (2000–6000) | Camera temperature sensor | Off unless an NTC is fitted (GPIO2); see the Hardware page of the wiki. With it on, the Camera page shows the camera's temperature and each session and dark uses the master dark of its own temperature step. | 2000 to 6000, step 1 |
+| NTC resistance at 25 °C (ohm, 1000–200000) | Camera temperature sensor | Off unless an NTC is fitted (GPIO2); see the Hardware page of the wiki. With it on, the Camera page shows the camera's temperature and each session and dark uses the master dark of its own temperature step. | 1000 to 200000, step 1 |
+| Divider resistor (ohm, 1000–200000; enter the measured value) | Camera temperature sensor | Off unless an NTC is fitted (GPIO2); see the Hardware page of the wiki. With it on, the Camera page shows the camera's temperature and each session and dark uses the master dark of its own temperature step. | 1000 to 200000, step 1 |
 
 ### Settings > Network
 

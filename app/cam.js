@@ -239,8 +239,9 @@ function renderView() {
     box.style.top = ((st.y + 0.5) / f.h) * 100 + "%";
     $("camStarSnr").textContent = t("camSnr", Math.round(st.snr));
   }
-  $("camBL").textContent = !camOk() ? "" : live ? cam.sensor + " · " + cam.width + "×" + cam.height + " · " + cam.fps + " fps"
-    : f && f.loop === "running" ? cam.sensor + " · RAW · " + +f.exp + " s x" + f.gain + (f.preview === "big" ? " · " + t("camBig") : "") : cam.sensor;
+  $("camBL").textContent = !camOk() ? "" : (live ? cam.sensor + " · " + cam.width + "×" + cam.height + " · " + cam.fps + " fps"
+    : f && f.loop === "running" ? cam.sensor + " · RAW · " + +f.exp + " s x" + f.gain + (f.preview === "big" ? " · " + t("camBig") : "") : cam.sensor)
+    + (cam.ntc && cam.ntc.on ? " · " + (typeof cam.ntc.c === "number" ? cam.ntc.c.toFixed(1) : "--") + " °C" : "");
   $("camNote").textContent = busy ? t(S.ses.pairs > 0 ? "camDarkRun" : "camSession") : cam && !cam.ok ? t("camStarting") : noteMsg;
   // A single shot is a session: eyepiece only, like the session card (at the finder the automatic guide loop holds the camera).
   $("camSave").hidden = fin;

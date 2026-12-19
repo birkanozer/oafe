@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/CamTemp.hpp"
+
 // The pure half of the camera API (hw/Cam.cpp): frame size names, the GET /api/cam body, the POST /api/cam verdict and
 // the live view's request check.
 namespace bridge
@@ -48,12 +50,18 @@ struct CamStatus
     bool hmirror;
     bool viewer;  // a live view client is connected
     uint8_t fps;  // live view frames sent in the last second
+    bool ntcOn;   // the camera temperature sensor (hw/CamTemp) is switched on
+    NtcCfg ntc;
+    bool ntcHave;  // a reading (only while on)
+    float ntcC;
 };
 
 // Ready: {"ok":true,"state":"ready","sensor":"OV5640","framesize":"VGA","width":640,"height":480,"maxFramesize":"5MP",
 // "sizes":["96X96",...,"5MP"],"quality":12,"aec":true,"exposure":0,"exposureMax":984,"agc":true,"gain":0,
-// "gainMax":8,"vflip":false,"hmirror":false,"streamPort":81,"viewer":false,"fps":0}
-// Else: {"ok":false,"state":"starting"|"failed"[,"error":"..."],"streamPort":81}
+// "gainMax":8,"vflip":false,"hmirror":false,"streamPort":81,"viewer":false,"fps":0,
+// "ntc":{"on":false,"b":3950,"r25":10000,"rf":10000,"c":null}}
+// Else: {"ok":false,"state":"starting"|"failed"[,"error":"..."],"streamPort":81,"ntc":{...}}
+// "ntc" is always there; "c" is the sensor's C (one decimal) or null (off or no reading).
 // False when it does not fit `cap` (with NUL).
 bool camStatusJson(const CamStatus &s, uint16_t streamPort, char *out, size_t cap);
 
@@ -77,8 +85,14 @@ struct CamSettings
     bool vflip;
     bool hasHmirror;
     bool hmirror;
+    bool hasNtc;  // "ntc":{...}: ntcOn and ntc are the whole new setting (missing keys kept from CamLimits). camMerge
+    bool ntcOn;   // ignores it: hw/Cam sets it through hw/CamTemp at once, not between frames.
+    NtcCfg ntc;
 };
 void camMerge(CamSettings &into, const CamSettings &from);  // `from`'s keys win
+// Whether a POST changes the camera itself (init or any sensor setting). False for an "ntc"-only body: hw/Cam applies that
+// at once, also during a session or the finder's guide loop, and never claims the camera for it.
+bool camTouchesCamera(const CamSettings &c);
 
 enum class CamPostVerdict
 {
@@ -92,10 +106,13 @@ struct CamLimits
     bool ready;
     int maxFramesize;  // index into kCamFramesize
     int gainMax;
+    bool ntcOn = false;  // the current temperature sensor setting, for the keys a POST leaves out
+    NtcCfg ntc{};
 };
 
 // Keys: "framesize" (name, up to maxFramesize), "quality" (kCamQualityMin..Max), "aec", "agc", "vflip", "hmirror"
-// (true/false), "exposure" (0..kCamExposureMax), "gain" (0..gainMax); or {"init":true} alone.
+// (true/false), "exposure" (0..kCamExposureMax), "gain" (0..gainMax); "ntc":{"on":b,"b":2000..6000,"r25":1000..200000,
+// "rf":1000..200000} (integers, any subset, needs no camera); or {"init":true} alone.
 CamPostVerdict camPostVerdict(const char *body, size_t n, const CamLimits &lim, CamSettings &out);
 
 enum class StreamRequest

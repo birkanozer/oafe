@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="430" viewBox="0 0 960 430" font-family="sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="690" viewBox="0 0 960 690" font-family="sans-serif">
 <rect width="100%" height="100%" fill="#ffffff"/>
-<text x="20" y="30" font-size="20" font-weight="bold" fill="#111">Camera temperature sensor (planned, not read by the firmware yet)</text>
+<text x="20" y="30" font-size="20" font-weight="bold" fill="#111">Camera temperature sensor (NTC on GPIO2)</text>
 <rect x="20" y="70" width="220" height="228" rx="9" fill="#262626" stroke="#000" stroke-opacity="0.5" stroke-width="2"/>
 <circle cx="29" cy="79" r="4" fill="#d9d9d9" stroke="#888"/>
 <circle cx="231" cy="79" r="4" fill="#d9d9d9" stroke="#888"/>
@@ -26,6 +26,8 @@
 <path d="M620.0,291.0 C620.0,321.0 500.0,321.0 500.0,291.0" fill="none" stroke="#1b1b1b" stroke-width="3.6" stroke-linecap="round"/>
 <path d="M500.0,291.0 C500.0,331.0 280.0,269.0 240.0,269.0" fill="none" stroke="#000" stroke-opacity="0.35" stroke-width="5.6" stroke-linecap="round"/>
 <path d="M500.0,291.0 C500.0,331.0 280.0,269.0 240.0,269.0" fill="none" stroke="#1b1b1b" stroke-width="3.6" stroke-linecap="round"/>
+<rect x="20" y="372" width="126" height="66" fill="#c9ced6" stroke="#555"/><rect x="20" y="438" width="126" height="8" fill="#bcd7f0" stroke="#5a8"/>
+<rect x="223" y="372" width="127" height="66" fill="#c9ced6" stroke="#555"/><rect x="223" y="438" width="127" height="8" fill="#bcd7f0" stroke="#5a8"/>
 <text x="130.0" y="92.0" font-size="15" fill="#fff" text-anchor="middle" font-weight="bold">ESP32-S3 CAM</text>
 <text x="130.0" y="108.0" font-size="11" fill="#fff" text-anchor="middle" font-weight="normal">OAFE Link</text>
 <text x="220.0" y="137.0" font-size="12" fill="#fff" text-anchor="end" font-weight="normal">3V3</text>
@@ -39,11 +41,67 @@
 <text x="640.0" y="265.0" font-size="12" fill="#111" text-anchor="start" font-weight="bold">NTC 10 kΩ B3950</text>
 <circle cx="500" cy="201.0" r="5" fill="#00a3a3" stroke="#000"/>
 <circle cx="500" cy="291.0" r="5" fill="#1b1b1b" stroke="#000"/>
-<text x="660.0" y="306.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">behind the camera sensor, module back to</text>
-<text x="660.0" y="323.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">heatsink, in non-conductive thermal paste or epoxy</text>
-<text x="660.0" y="340.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">under Kapton tape</text>
-<line x1="20" y1="392" x2="940" y2="392" stroke="#ddd"/>
-<line x1="20" y1="404" x2="46" y2="404" stroke="#000" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round"/><line x1="20" y1="404" x2="46" y2="404" stroke="#e056a0" stroke-width="4" stroke-linecap="round"/><text x="52" y="408" font-size="12" fill="#222">3.3 V</text>
-<line x1="109.6" y1="404" x2="135.6" y2="404" stroke="#000" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round"/><line x1="109.6" y1="404" x2="135.6" y2="404" stroke="#1b1b1b" stroke-width="4" stroke-linecap="round"/><text x="141.6" y="408" font-size="12" fill="#222">GND</text>
-<line x1="185.76" y1="404" x2="211.76" y2="404" stroke="#000" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round"/><line x1="185.76" y1="404" x2="211.76" y2="404" stroke="#00a3a3" stroke-width="4" stroke-linecap="round"/><text x="217.76" y="408" font-size="12" fill="#222">analog sense</text>
+<text x="700.0" y="100.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">R and C sit at the ESP32 pin; only the</text>
+<text x="700.0" y="117.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">NTC and its two wires go to the camera:</text>
+<text x="700.0" y="134.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">twisted pair, 28-30 AWG silicone wire,</text>
+<text x="700.0" y="151.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">away from the Mini-360 and the ribbon.</text>
+<text x="20.0" y="336.0" font-size="14" fill="#111" text-anchor="start" font-weight="bold">Mounting (side view, not to scale)</text>
+<rect x="20" y="446" width="330" height="50" fill="#2f8f4e" stroke="#145"/><rect x="146" y="372" width="77" height="74" fill="#e9e3d2" stroke="#999" stroke-dasharray="3 3"/><circle cx="184" cy="413" r="33" fill="#b5651d" stroke="#222" stroke-width="2"/><rect x="120" y="362" width="130" height="8" fill="#f2c94c" stroke="#a88a10"/><line x1="174" y1="384" x2="174" y2="368" stroke="#222" stroke-width="2"/><line x1="194" y1="384" x2="194" y2="368" stroke="#222" stroke-width="2"/>
+<rect x="20" y="516" width="14" height="14" fill="#f2c94c" stroke="#555"/>
+<text x="42.0" y="527.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">Kapton tape over the hole and onto the heatsink</text>
+<rect x="20" y="536" width="14" height="14" fill="#b5651d" stroke="#555"/>
+<text x="42.0" y="547.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">MF52 bead, 3 mm, in non-conductive thermal paste; leads in heat-shrink</text>
+<rect x="20" y="556" width="14" height="14" fill="#c9ced6" stroke="#555"/>
+<text x="42.0" y="567.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">heatsink, 3.5 mm hole through the base (never a fin)</text>
+<rect x="20" y="576" width="14" height="14" fill="#bcd7f0" stroke="#555"/>
+<text x="42.0" y="587.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">adhesive thermal pad, cut round the hole</text>
+<rect x="20" y="596" width="14" height="14" fill="#2f8f4e" stroke="#555"/>
+<text x="42.0" y="607.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">OV5640 module PCB, sensor behind it</text>
+<text x="520.0" y="336.0" font-size="14" fill="#111" text-anchor="start" font-weight="bold">Reading, B 3950, 10 kΩ divider</text>
+<text x="520.0" y="362.0" font-size="12" fill="#345" text-anchor="start" font-weight="bold">Temp.</text>
+<text x="590.0" y="362.0" font-size="12" fill="#345" text-anchor="start" font-weight="bold">NTC</text>
+<text x="670.0" y="362.0" font-size="12" fill="#345" text-anchor="start" font-weight="bold">Node</text>
+<text x="760.0" y="362.0" font-size="12" fill="#345" text-anchor="start" font-weight="bold">Error, R 5 %</text>
+<text x="870.0" y="362.0" font-size="12" fill="#345" text-anchor="start" font-weight="bold">R 1 %</text>
+<text x="520.0" y="384.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">+40 °C</text>
+<text x="590.0" y="384.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">5.3 kΩ</text>
+<text x="670.0" y="384.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">1.14 V</text>
+<text x="760.0" y="384.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">±1.2 °C</text>
+<text x="870.0" y="384.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">±0.25 °C</text>
+<text x="520.0" y="404.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">+25 °C</text>
+<text x="590.0" y="404.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">10.0 kΩ</text>
+<text x="670.0" y="404.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">1.65 V</text>
+<text x="760.0" y="404.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">±1.1 °C</text>
+<text x="870.0" y="404.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">±0.23 °C</text>
+<text x="520.0" y="424.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">+10 °C</text>
+<text x="590.0" y="424.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">20.2 kΩ</text>
+<text x="670.0" y="424.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">2.21 V</text>
+<text x="760.0" y="424.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">±1.0 °C</text>
+<text x="870.0" y="424.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">±0.20 °C</text>
+<text x="520.0" y="444.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">0 °C</text>
+<text x="590.0" y="444.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">33.6 kΩ</text>
+<text x="670.0" y="444.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">2.54 V</text>
+<text x="760.0" y="444.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">±0.9 °C</text>
+<text x="870.0" y="444.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">±0.19 °C</text>
+<text x="520.0" y="464.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">−10 °C</text>
+<text x="590.0" y="464.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">58.2 kΩ</text>
+<text x="670.0" y="464.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">2.82 V</text>
+<text x="760.0" y="464.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">±0.9 °C</text>
+<text x="870.0" y="464.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">±0.18 °C</text>
+<text x="520.0" y="484.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">−20 °C</text>
+<text x="590.0" y="484.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">105 kΩ</text>
+<text x="670.0" y="484.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">3.01 V</text>
+<text x="760.0" y="484.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">±0.8 °C</text>
+<text x="870.0" y="484.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">±0.16 °C</text>
+<text x="520.0" y="504.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">−23 °C</text>
+<text x="590.0" y="504.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">127 kΩ</text>
+<text x="670.0" y="504.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">3.06 V</text>
+<text x="760.0" y="504.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">no reading</text>
+<text x="870.0" y="504.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal"></text>
+<text x="520.0" y="538.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">A resistor's tolerance shifts every reading by the same</text>
+<text x="520.0" y="555.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">fraction: an offset, not noise.</text>
+<line x1="20" y1="632" x2="940" y2="632" stroke="#ddd"/>
+<line x1="20" y1="644" x2="46" y2="644" stroke="#000" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round"/><line x1="20" y1="644" x2="46" y2="644" stroke="#e056a0" stroke-width="4" stroke-linecap="round"/><text x="52" y="648" font-size="12" fill="#222">3.3 V</text>
+<line x1="109.6" y1="644" x2="135.6" y2="644" stroke="#000" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round"/><line x1="109.6" y1="644" x2="135.6" y2="644" stroke="#1b1b1b" stroke-width="4" stroke-linecap="round"/><text x="141.6" y="648" font-size="12" fill="#222">GND</text>
+<line x1="185.76" y1="644" x2="211.76" y2="644" stroke="#000" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round"/><line x1="185.76" y1="644" x2="211.76" y2="644" stroke="#00a3a3" stroke-width="4" stroke-linecap="round"/><text x="217.76" y="648" font-size="12" fill="#222">analog sense</text><text x="20" y="680" font-size="11" fill="#555">Not bench-tested.</text>
 </svg>

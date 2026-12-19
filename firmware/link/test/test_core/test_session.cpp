@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -582,18 +583,80 @@ TEST(SessionTest, DarkNameFollowsTheRealExposure)
 {
     // /OAFE/DARKS/<exp>s_x<gain>_<mode>_<temp>.fits, shared by every night.
     char n[48];
-    ASSERT_TRUE(darkName(sessionTiming(5).exposure, 1, n, sizeof(n)));
+    ASSERT_TRUE(darkName(sessionTiming(5).exposure, 1, kTempKeyNone, n, sizeof(n)));
     EXPECT_STREQ(n, "5s_x1_b2ispB_notemp.fits");
-    ASSERT_TRUE(darkName(sessionTiming(20).exposure, 4, n, sizeof(n)));
+    ASSERT_TRUE(darkName(sessionTiming(20).exposure, 4, kTempKeyNone, n, sizeof(n)));
     EXPECT_STREQ(n, "20s_x4_b2ispB_notemp.fits");
-    ASSERT_TRUE(darkName(sessionTiming(26).exposure, 8, n, sizeof(n)));
+    ASSERT_TRUE(darkName(sessionTiming(26).exposure, 8, kTempKeyNone, n, sizeof(n)));
     EXPECT_STREQ(n, "26s_x8_b2ispB_notemp.fits");
-    ASSERT_TRUE(darkName(sessionTiming(0.5).exposure, 2, n, sizeof(n)));
+    ASSERT_TRUE(darkName(sessionTiming(0.5).exposure, 2, kTempKeyNone, n, sizeof(n)));
     EXPECT_STREQ(n, "0.5s_x2_b2ispB_notemp.fits");
-    EXPECT_FALSE(darkName(5, 0, n, sizeof(n)));
-    EXPECT_FALSE(darkName(5, 1, n, 8));
+    EXPECT_FALSE(darkName(5, 0, kTempKeyNone, n, sizeof(n)));
+    EXPECT_FALSE(darkName(5, 1, kTempKeyNone, n, 8));
     EXPECT_STREQ(kModeKey, "b2ispB");
     EXPECT_STREQ(kTempKeyNone, "notemp");
+    ASSERT_TRUE(darkName(sessionTiming(10).exposure, 4, "t-5", n, sizeof(n)));
+    EXPECT_STREQ(n, "10s_x4_b2ispB_t-5.fits");
+}
+
+namespace
+{
+const char *gHave[8];  // the master names the card "has"
+int gProbes;           // how many names pickMaster asked for
+bool haveName(void *, const char *name)
+{
+    ++gProbes;
+    for (const char *h : gHave)
+        if (h && std::strcmp(h, name) == 0)
+            return true;
+    return false;
+}
+MasterPick pick(const char *want, std::initializer_list<const char *> have)
+{
+    int i = 0;
+    gProbes = 0;
+    for (auto &h : gHave)
+        h = nullptr;
+    for (const char *h : have)
+        gHave[i++] = h;
+    return pickMaster(sessionTiming(10).exposure, 4, want, haveName, nullptr);
+}
+}  // namespace
+
+TEST(SessionTest, PickMasterTakesOwnStepThenNearestThenNoTemp)
+{
+    MasterPick m = pick("t5", {"10s_x4_b2ispB_t5.fits", "10s_x4_b2ispB_t10.fits", "10s_x4_b2ispB_notemp.fits"});
+    EXPECT_TRUE(m.found);
+    EXPECT_STREQ(m.key, "t5");
+    EXPECT_EQ(m.gapC, 0);
+    m = pick("t5", {"10s_x4_b2ispB_t10.fits"});
+    EXPECT_STREQ(m.key, "t10");
+    EXPECT_EQ(m.gapC, 5);
+    m = pick("t5", {"10s_x4_b2ispB_t0.fits", "10s_x4_b2ispB_t10.fits"});  // tie: the colder
+    EXPECT_STREQ(m.key, "t0");
+    EXPECT_EQ(m.gapC, 5);
+    m = pick("t5", {"10s_x4_b2ispB_t-5.fits"});
+    EXPECT_STREQ(m.key, "t-5");
+    EXPECT_EQ(m.gapC, 10);
+    m = pick("t5", {"10s_x4_b2ispB_t20.fits", "10s_x4_b2ispB_notemp.fits"});  // 15 C away: too far
+    EXPECT_TRUE(m.found);
+    EXPECT_STREQ(m.key, kTempKeyNone);
+    EXPECT_EQ(m.gapC, 0);
+    m = pick("t5", {"10s_x4_b2ispB_t20.fits"});
+    EXPECT_FALSE(m.found);
+    EXPECT_LE(gProbes, 6);  // 5 steps + notemp
+    m = pick("t5", {"10s_x4_b2ispB_t15.fits"});  // +10 only
+    EXPECT_STREQ(m.key, "t15");
+    EXPECT_EQ(m.gapC, 10);
+    m = pick("notemp", {"10s_x4_b2ispB_t0.fits"});
+    EXPECT_FALSE(m.found);
+    m = pick("notemp", {"10s_x4_b2ispB_t0.fits", "10s_x4_b2ispB_notemp.fits"});
+    EXPECT_TRUE(m.found);
+    EXPECT_STREQ(m.key, kTempKeyNone);
+    m = pick("t-5", {"10s_x4_b2ispB_t-15.fits"});  // -5 -> -15 is 10 C
+    EXPECT_STREQ(m.key, "t-15");
+    EXPECT_EQ(m.gapC, 10);
+    EXPECT_FALSE(pickMaster(sessionTiming(10).exposure, 0, "t5", haveName, nullptr).found);  // no such gain: no name, no probe
 }
 
 TEST(SessionTest, LogHeadIsKeyValue)
@@ -691,16 +754,16 @@ TEST(SessionTest, DarkMatchesOnlyItsSettings)
     // A 20 s master with no OAFEVTS was cut by the old VTS limit: it is no dark for a true 20 s light.
     ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
     EXPECT_FALSE(darkCurrent(hdr, sizeof(hdr)));
-    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920, kTempKeyNone));
     vts = 32767;
     ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
     EXPECT_TRUE(darkCurrent(hdr, sizeof(hdr)));
-    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));
+    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920, kTempKeyNone));
     vts = 0;
     const double e5 = sessionTiming(5).exposure;  // under 9.3 s the old masters are fine
     ASSERT_GT(make(-32, 2556, e5, 4, "DARK"), 0u);
     EXPECT_TRUE(darkCurrent(hdr, sizeof(hdr)));
-    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e5, 4, 2556, 1920));
+    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e5, 4, 2556, 1920, kTempKeyNone));
     // The boundary: exactly kExpCutBeforeFix is still true, just above it is not (without OAFEVTS).
     vts = 0;
     ASSERT_GT(make(-32, 2556, kExpCutBeforeFix, 4, "DARK"), 0u);
@@ -711,30 +774,32 @@ TEST(SessionTest, DarkMatchesOnlyItsSettings)
     ASSERT_GT(make(-32, 2556, kExpCutBeforeFix + 0.001, 4, "DARK"), 0u);
     EXPECT_TRUE(darkCurrent(hdr, sizeof(hdr)));
     ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
-    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e * 1.004, 4, 2556, 1920));
-    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e * 1.01, 4, 2556, 1920));  // other exposure
-    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 1, 2556, 1920));         // other gain
-    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2560, 1920));         // other size
+    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e * 1.004, 4, 2556, 1920, kTempKeyNone));
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e * 1.01, 4, 2556, 1920, kTempKeyNone));  // other exposure
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 1, 2556, 1920, kTempKeyNone));         // other gain
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2560, 1920, kTempKeyNone));         // other size
     ASSERT_GT(make(-32, 2556, e, 4, "LIGHT"), 0u);
-    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));  // a light stack is no dark
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920, kTempKeyNone));  // a light stack is no dark
     ASSERT_GT(make(16, 2556, e, 4, "DARK"), 0u);
-    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));  // a single dark frame, not the master
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920, kTempKeyNone));  // a single dark frame, not the master
     // The register-set key and the temperature key are matched exactly; a master without them (an old one) never is.
     ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
-    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));
+    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920, kTempKeyNone));
     mode = nullptr;
     ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
-    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));  // no OAFEMODE
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920, kTempKeyNone));  // no OAFEMODE
     mode = "b2ispA";
     ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
-    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920, kTempKeyNone));
     mode = kModeKey;
     temp = "t5";
     ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
-    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920, kTempKeyNone));
+    EXPECT_TRUE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920, "t5"));  // a keyed master matches its own key only
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920, "t10"));
     temp = nullptr;
     ASSERT_GT(make(-32, 2556, e, 4, "DARK"), 0u);
-    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920));  // no OAFETEMP
+    EXPECT_FALSE(darkMatches(hdr, sizeof(hdr), e, 4, 2556, 1920, kTempKeyNone));  // no OAFETEMP
 }
 
 TEST(StackTest, DarkFrom32ScalesAndClamps)
@@ -1293,10 +1358,14 @@ TEST(SessionModeTest, StatusLongestBodyFits)
     s.mode       = SessionMode::Preset;
     s.darkAdvice = true;
     s.adviceGain = kSessionGainMax;
+    s.adviceKey  = "t-100";  // the widest steps (core/Session pickMaster clamps a key to -100..100)
+    s.adviceUsed = "t-90";
+    s.adviceGap  = 10;
     char out[768];
     ASSERT_TRUE(sessionStatusJson(s, out, sizeof(out)));
-    EXPECT_NE(std::strstr(out, R"("darkAdvice":{"exp":12.345,"gain":8}})"), nullptr) << out;
-    EXPECT_LT(std::strlen(out), 700u) << std::strlen(out);  // room left for a longer error token
+    EXPECT_NE(std::strstr(out, R"("darkAdvice":{"exp":12.345,"gain":8,"temp":"t-100","used":"t-90","gap":10}})"), nullptr)
+        << out;
+    EXPECT_LT(std::strlen(out), 730u) << std::strlen(out);  // room left for a longer error token
 }
 
 TEST(SessionTest, CalibTextPerFrame)
@@ -1458,4 +1527,78 @@ TEST(SessionTest, BiasLineOfTheRunText)
                               "biasx=12", "master=OAFE/DARKS/20s_x2.fits", ""})
         EXPECT_EQ(sessionBiasLine(other, b), 0) << other;
     EXPECT_EQ(sessionBiasLine(nullptr, b), 0);
+}
+
+// m14 t03: session.txt's temperature lines at the stack's end; nothing at all with the sensor Off (the text as before).
+TEST(SessionTest, TempTextAtTheStackEnd)
+{
+    char b[kSessionTempTextMax];
+    const TempStats none{0, 0, 0, 0};
+    ASSERT_TRUE(sessionTempText(none, kTempKeyNone, 0, b, sizeof(b)));
+    EXPECT_STREQ(b, "");
+    ASSERT_TRUE(sessionTempText(none, kTempKeyNone, -1, b, sizeof(b)));
+    EXPECT_STREQ(b, "");
+    const TempStats st{20, -3.04f, -1.25f, 0.31f};
+    ASSERT_TRUE(sessionTempText(st, "t0", 5, b, sizeof(b)));  // a light that used the t5 master
+    EXPECT_STREQ(b, "ccd_temp=-3.0/-1.2/0.3\ntemp_key=t0\ndark_gap_c=5\n");
+    ASSERT_TRUE(sessionTempText(st, "t0", -1, b, sizeof(b)));  // a dark run, or a light with no master
+    EXPECT_STREQ(b, "ccd_temp=-3.0/-1.2/0.3\ntemp_key=t0\n");
+    ASSERT_TRUE(sessionTempText(none, "t5", 0, b, sizeof(b)));  // keyed at the start, no frame with a reading
+    EXPECT_STREQ(b, "ccd_temp=none\ntemp_key=t5\ndark_gap_c=0\n");
+    const TempStats wide{999, -99.9f, -99.9f, -99.9f};
+    EXPECT_TRUE(sessionTempText(wide, "t-100", 10, b, sizeof(b)));
+    EXPECT_FALSE(sessionTempText(wide, "t-100", 10, b, 20));
+}
+
+// m14 t03: a dark run's master from its session text's last master= line (the tail of the file), checked against the
+// name the run's exposure and gain make; anything else (none, another pair, a path, junk) is false: the notemp name.
+TEST(SessionTest, MasterKeyFromTheRunTextTail)
+{
+    const double e = sessionTiming(20).exposure;
+    char key[12];
+    const std::string t = "frames_kept=20\nmaster=OAFE/DARKS/20s_x4_b2ispB_notemp.fits\nx=1\n"
+                          "restack=none\nmaster=kept:OAFE/DARKS/20s_x4_b2ispB_t-5.fits\nframes_kept=20\nstack=done\n";
+    ASSERT_TRUE(sessionMasterKey(t.c_str(), t.size(), e, 4, key, sizeof(key)));
+    EXPECT_STREQ(key, "t-5");  // the last line wins, kept: or not
+    const std::string one = "...frame log\nmaster=OAFE/DARKS/20s_x4_b2ispB_t10.fits\nstack=done\n";
+    ASSERT_TRUE(sessionMasterKey(one.c_str(), one.size(), e, 4, key, sizeof(key)));
+    EXPECT_STREQ(key, "t10");
+    for (const char *bad : {"master=OAFE/DARKS/20s_x1_b2ispB_t10.fits\n",   // another gain
+                            "master=OAFE/DARKS/10s_x4_b2ispB_t10.fits\n",   // another exposure
+                            "master=OAFE/DARKS/../20s_x4_b2ispB_t10.fits\n", "master=OAFE/DARKS/20s_x4_b2ispB_t1x.fits\n",
+                            "master=OAFE/DARKS/20s_x4_b2ispB_.fits\n", "xmaster=OAFE/DARKS/20s_x4_b2ispB_t10.fits\n",
+                            "dark=OAFE/DARKS/20s_x4_b2ispB_t10.fits\n", "stack=done\n", ""})
+    {
+        const std::string s = std::string("x\n") + bad;
+        EXPECT_FALSE(sessionMasterKey(s.c_str(), s.size(), e, 4, key, sizeof(key))) << bad;
+    }
+    // A cut tail: the line must start after a newline, so a line's cut end never passes for one.
+    const std::string cut = "ster=OAFE/DARKS/20s_x4_b2ispB_t10.fits\n";
+    EXPECT_FALSE(sessionMasterKey(cut.c_str(), cut.size(), e, 4, key, sizeof(key)));
+    EXPECT_FALSE(sessionMasterKey(nullptr, 0, e, 4, key, sizeof(key)));
+}
+
+// m14 t03: the dark advice says which step it wants and which master was used instead (the sensor On only).
+TEST(SessionModeTest, StatusAdviceCarriesTheTemperatureStep)
+{
+    char out[768];
+    SessionStatus d{SessionState::Done, "M42_30s_x4_n20", 30, 20, 20, 20, nullptr, "", "", 0};
+    d.darkAdvice = true;
+    d.adviceGain = 4;
+    d.adviceKey  = kTempKeyNone;  // the sensor Off: as before
+    ASSERT_TRUE(sessionStatusJson(d, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"("darkAdvice":{"exp":30,"gain":4}})"), nullptr) << out;
+    d.adviceKey = "";  // start() until the camera task's pick: none
+    ASSERT_TRUE(sessionStatusJson(d, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"("darkAdvice":{"exp":30,"gain":4}})"), nullptr) << out;
+    d.adviceKey = "t5";
+    ASSERT_TRUE(sessionStatusJson(d, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"("darkAdvice":{"exp":30,"gain":4,"temp":"t5"}})"), nullptr) << out;
+    d.adviceUsed = "t5";  // its own step's master (one from before the exposure fix): no "used"
+    ASSERT_TRUE(sessionStatusJson(d, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"("darkAdvice":{"exp":30,"gain":4,"temp":"t5"}})"), nullptr) << out;
+    d.adviceUsed = "t10";
+    d.adviceGap  = 5;
+    ASSERT_TRUE(sessionStatusJson(d, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"("darkAdvice":{"exp":30,"gain":4,"temp":"t5","used":"t10","gap":5}})"), nullptr) << out;
 }

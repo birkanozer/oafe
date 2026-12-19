@@ -165,6 +165,7 @@ JOBS = [
     {"name": "06-settings-08-optics-camera", "page": "settings", "sub": "opt", "clip": SET + "h2[data-t=optCamera]|#optMsg|#optCamForm"},
     {"name": "06-settings-09-camera", "page": "settings", "sub": "cam", "clip": "#setTabs|#darkMsg"},
     {"name": "06-settings-10-camera-guiding", "page": "settings", "sub": "cam", "clip": SET + "div[data-sub=cam] h2[data-t=gdTitle]|#gdSettle"},
+    {"name": "06-settings-10-camera-temperature", "page": "settings", "sub": "cam", "clip": SET + "div[data-sub=cam] h2[data-t=ntcTitle]|#ntcMsg"},
     {"name": "06-settings-11-network", "page": "settings", "sub": "net", "clip": "#setTabs|#netMsg|#apForm"},
     {"name": "06-settings-12-sd", "page": "settings", "sub": "sd", "clip": "#setTabs|#sdCheck"},
     {"name": "06-settings-13-sd-format", "page": "settings", "sub": "sd", "js": [click("#sdFormat")], "clip": "#sdInfo|#sdConfirm|#sdMsg"},

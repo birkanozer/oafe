@@ -458,7 +458,7 @@ share (below):
     ```
     /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/STACKED/<base>.jpg                     the stacked JPEGs (nights stackJpg)
     /OAFE/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits ..., <base>.fits, <base>.txt (named as its JPEG)
-    /OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits + .txt                      master darks, shared by every night (mode and temperature keys)
+    /OAFE/DARKS/<exp>s_x<gain>_b2ispB_<notemp|t<C>>.fits + .txt               master darks, shared by every night (mode and temperature keys)
     /OAFE/DARKS/RUNS/<base>/                 a dark run: the same with <base>.jpg in it (preview; a stack FITS only when the master was kept, else it is in DARKS)
     /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   an older Link's dark run (read, listed, deleted, re-stacked; never written or moved)
     <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>   (core/Session sessionId; NT, auto<exp>s, DARK; S<nnnn> with no clock)
@@ -553,8 +553,9 @@ share (below):
   `POST /api/cam {"init":true}`), settings, frame grabs and the MJPEG live view. The live view
   (`http://<bridge>:81/stream`, `multipart/x-mixed-replace`) is its own small raw-socket server, not the main httpd,
   so a slow viewer (dropped when a frame has not gone out within 2 s) never holds up a page, a WebSocket STOP or the loop; one viewer,
-  another connection gets 503. `GET /api/cam` reports sensor, frame size, quality, exposure, gain, flips and viewer;
-  `POST /api/cam` changes them (202, applied between frames). There is no capture route (v0.21.x): a single shot is an
+  another connection gets 503. `GET /api/cam` reports sensor, frame size, quality, exposure, gain, flips, viewer and
+  `ntc` (the camera temperature sensor's setting and reading, `hw/CamTemp`); `POST /api/cam` changes them (202, applied
+  between frames; an `ntc`-only body is applied at once, also during a session, and never claims the camera). There is no capture route (v0.21.x): a single shot is an
   imaging session of one frame (`POST /api/cam/session` with count 1, below). No camera, or a failed init: `ok:false`,
   everything else works. The frame size and quality in `/api/cam` are the live view's only.
 - **Photo rule: the session RAW mode.** Every photo the Link keeps (session frames and stacks, single shots included;
@@ -635,8 +636,9 @@ share (below):
     for Auto until the lock.
     `GET /api/cam/session` -> `{"state":"idle|metering|exposing|saving|stacking|done|failed","mode":"custom|preset|auto",
     "id","dir","exp","count","done","stacked","error"?,"stack":"<dir>/<name>.jpg","fits":"<dir>/<name>.fits","sat":%,
-    "over":bool[,"darkAdvice":{"exp","gain"}]}` (`exp` 0 while metering; `darkAdvice` after a complete Auto, custom or
-    off-list preset light session with no master dark; `fits`: a dark run's master `OAFE/DARKS/...`; both "" until written; `sat`: the last frame's pixels at 250 ADU or more,
+    "over":bool[,"darkAdvice":{"exp","gain"[,"temp"[,"used","gap"]]}]}` (`exp` 0 while metering; `darkAdvice` after a complete
+    Auto, custom or off-list preset light session with no master dark of its own temperature step; `temp` the run's step
+    with the sensor On, `used`/`gap` the other step's or the `notemp` master it subtracted instead; `fits`: a dark run's master `OAFE/DARKS/...`; both "" until written; `sat`: the last frame's pixels at 250 ADU or more,
     percent, `over` above 1 %: the page warns "Overexposed"). Live view (503), autofocus and camera settings
     wait meanwhile (409); a phone update waits like for autofocus; the user's camera settings come back afterwards.
     Mount STOP does not stop imaging (it stops or pauses guiding). The guide loop and the Frame loop count as a session
@@ -689,10 +691,11 @@ share (below):
     (503 `lowmem` when the stack buffers do not fit: `kMemStackPsram`, the peak over every N, ~5.8 MB at N = 20, and
     the largest strip buffer as one block; a session is checked for its own N, `memStackPsram(N)`).
   - Master darks: a session with `"dark":true` (cap on, a dark run in `OAFE/DARKS/RUNS`) writes IMAGETYP DARK frames and stacks
-    them without alignment into `/OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits` with a `.txt` (exposure, gain, frames, run, start, bias)
+    them without alignment into `/OAFE/DARKS/<exp>s_x<gain>_b2ispB_<key>.fits` (`notemp`, or `t<C>` from the frames' median
+    sensor reading in 5 C steps) with a `.txt` (exposure, gain, frames, run, start, bias)
     (`core/Session` `darkName`: the exposure as set in whole lines, so lights and darks of the same request meet; a run with at least as many frames
     replaces it, via a `.part` swap, a failed one leaves none) instead of the run's `stack.fits`; the colour JPEG stays in the run
-    folder. A light stack looks for that file
+    folder. A light stack takes the master `pickMaster` picks (its own step, the nearest within 10 C, `notemp`, none)
     (`darkMatches`: float, 1280x948, IMAGETYP DARK, same gain, exposure within 0.5 %, same `OAFEMODE` and `OAFETEMP`) and calibrates
     each frame with it at the frame's own sensor pixels before the shift (above), reading per strip the master rows the
     frames' shifts need (ADU x 256 in PSRAM, R + 64 rows); frames drifting more than 56 rows apart, no memory, or no

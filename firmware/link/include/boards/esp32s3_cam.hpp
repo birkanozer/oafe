@@ -83,6 +83,11 @@
 #define OAFE_CAM_RESET_PIN -1
 #endif
 
+// ---- Camera temperature sensor: NTC divider on one ADC pin, -1 = the board has none ----
+#ifndef OAFE_CAM_TEMP_PIN
+#define OAFE_CAM_TEMP_PIN 2  // ADC1 channel 1, the only free ADC1 pin (ADC2 is unusable while WiFi runs)
+#endif
+
 // ---- microSD (SDMMC 1-bit) ----
 #ifndef OAFE_SD_CMD_PIN
 #define OAFE_SD_CMD_PIN 38

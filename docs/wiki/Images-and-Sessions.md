@@ -75,16 +75,20 @@ One line per master dark (exposure and gain), six at a time (**More (n)**): the 
 `.txt` goes with it). They are
 shared by every night ([Dark frames](Camera-and-Imaging#dark-frames)).
 
-A master is named `<exp>s_x<gain>_b2ispB_notemp.fits`. The two keys say how it was made, and a light only subtracts a
-master with the same keys: `b2ispB` is the mode (2x2 hardware binning, ISP RAW, register set B), `notemp` the sensor
-temperature step. There is no sensor temperature reading yet, so it is always `notemp`; once a sensor comes the same
-field holds a step of 5 degrees (`t5`, `t10`) and a master is only used at its own step. The frame count is not part of
-the name: it is in the master (`STACKCNT`) and its `.txt`, and a dark run with at least as many frames replaces the master.
+A master is named `<exp>s_x<gain>_b2ispB_<step>.fits`. The two keys say how it was made: `b2ispB` is the mode (2x2
+hardware binning, ISP RAW, register set B), the step the camera's temperature. Without the camera temperature sensor
+([Hardware](Hardware#camera-temperature-sensor-optional-not-bench-tested)) it is always `notemp`, and a light subtracts
+only a master with the same keys. With the sensor on, the step is the median of the run's readings in 5 °C steps (`t5`,
+`t0`, `t-5`); a light takes the master of its own step, else the nearest within 10 °C, else the `notemp` one
+([Dark frames](Camera-and-Imaging#dark-frames)). The dark list shows each step ("· 5 °C"); a `notemp` master shows
+nothing. The frame count is not part of the name: it is in the master (`STACKCNT`) and its `.txt`, and a dark run with at
+least as many frames replaces the master of the same step.
 
 A master from before binning (full resolution, no keys in its name) is listed with "old, unused": it is kept, never subtracted and never counted for "no dark yet". Delete it when you like.
 
-The FITS files carry the camera's mode: `XBINNING` and `YBINNING` (2), `OAFEMODE` (`b2ispB`), `OAFETEMP` (`notemp`),
+The FITS files carry the camera's mode: `XBINNING` and `YBINNING` (2), `OAFEMODE` (`b2ispB`), `OAFETEMP` (the step, `notemp` without a reading),
 `OAFEVTS` (the sensor's frame length written), `EXPTIME`, `OAFEDIE` (the ESP32's die temperature, for information only),
+`CCD-TEMP` (the camera sensor's temperature in °C, on every frame with a reading),
 and in a master `OAFEBIAS` (the median of its bias frames) and `STACKCNT` (frames combined). A stack's `HISTORY` lists
 the bias, the master used and the range of the dark scale k.
 
@@ -120,7 +124,7 @@ Nothing is deleted on its own: a run stays until you delete it.
 OAFE/NIGHTS/<night>/STACKED/     the stacked JPEGs only: <name>.jpg, one per session
 OAFE/NIGHTS/<night>/RAWS/        one folder per session, named as its JPEG, <target>_<exp>s_x<gain>_n<count>_<UTC
                                  start>: its frames (<name>_001.fits), <name>.fits and <name>.txt (the session text)
-OAFE/DARKS/                      master darks (<exp>s_x<gain>_b2ispB_notemp.fits)
+OAFE/DARKS/                      master darks (<exp>s_x<gain>_b2ispB_<notemp|t<C>>.fits)
 OAFE/DARKS/RUNS/                 one folder per dark run (target DARK), its preview JPEG in it
 OAFE/NIGHTS/<night>/DARKRUNS/    an older Link's dark runs (listed, never moved)
 OAFE/CATALOG/                    the star and object catalogs (Settings > SD card)

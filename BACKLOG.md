@@ -79,6 +79,17 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] Bench re-checks owed by m01: calibration and frame times with a download running (the camera task drops to
   priority 1 during `calibFrame`), the lost exposure slot (t04, needs a dark cap) and a 2-pair Create dark frames run
   (confirms the `lowmem` item above ended). (patch)
+- [ ] **Bench test: camera temperature sensor (m14, built 2026-12-19, not bench-tested).** Fit the NTC (docs/wiring.md,
+  "Camera temperature sensor"), switch it on in Settings > Camera, then:
+  - measure the open-NTC ADC reading (NTC unplugged, divider alone) and validate the 3050 mV cut-off: it must read "no
+    reading", never a cold temperature; compare the fitted reading with a thermometer (room, ice water) and look for the
+    IO2 LED's pull on a cold node. (trivial)
+  - the stack task's headroom: it grew about +250 B on the last bench headroom of 3384 B; read `stack end (stack task
+    left ...)` and `ST HEALTH` after a light session with the sensor On. (trivial)
+  - the files task: `masterOf` grew about +250 B (nested under `fillGroup`); read its stack headroom in `ST HEALTH`
+    while the Images page lists dark runs with the sensor On. (trivial)
+  - a dark run with the sensor On at two temperatures (for example a fan on and off): two `_t<C>` masters on the card,
+    and a light at each temperature subtracts the right one (session.txt `temp_key=`, `dark_gap_c=`). (patch)
 
 ## Later
 
@@ -256,7 +267,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     behind the sensor, in non-conductive thermal paste or thermal epoxy under Kapton (heatsink base next to the module if it can't go
     under it; never on the fins). Divider 3.3 V -> 10 k -> ADC1 pin -> NTC -> GND, 100 nF at the pin (ADC2 is unusable
     with WiFi). Pin: **GPIO2** (ADC1 channel 1), the only free ADC1 pin (1 is focus IN1, 3 a strap, 4-10 camera);
-    wired up in `docs/wiring.md` ("Camera temperature sensor", planned) and the wiki's Hardware page. Bench check
+    wired up in `docs/wiring.md` ("Camera temperature sensor") and the wiki's Hardware page. Bench check
     first: Freenove-style boards are reported to carry a blue LED on IO2, which would load the node on cold nights
     (about 2.5 V at 0 C); if the bench board has one, lift its resistor.
   - **Decision 2026-12-16 (user): parts and mounting.** Sensor = an MF52-10K 1 % epoxy bead NTC, 3 mm (the best
@@ -269,13 +280,11 @@ file. Slices and their order: `docs/architecture.md` §8.
     capacitor 100 nF X7R 50 V ceramic at the ESP32 pin. The reading is the module's back near the sensor (an offset
     from the die): darks match lights through the same sensor, so a constant offset cancels (a 5 % divider resistor is
     about +-1 C, a 1 % one +-0.2 C).
-  - Docs to change with it (`docs/wiring.md` and the wiki Hardware page together): the parts rows (MF52-10K 3 mm, B value
-    note, the drill step), the mounting text ("between the module's back and its heatsink" becomes "in a hole in the
-    heatsink base"), the `wiring-temp-sensor` picture (draft with the table of readings and errors:
-    `plans/camera-temp-sensor/temp_sensor.svg`; redraw it in `tools/wiring_diagrams/diagrams.py`), and
-    `hardware/camera-cap/README.md` if the box gets a heatsink (it has none today).
-  - Firmware: read it per frame, write it into the FITS header (sensor temperature next to the die's) and session.txt;
-    match master darks by it. The master name and the FITS already carry the field (`notemp` -> `t<C>`, 5 C steps).
+  - **Shipped in m14 (2026-12-19), built, not bench-tested (bench items under Fixes):** the reader on GPIO2 and its
+    Off-by-default setting (B, R25, divider), `CCD-TEMP` on every frame, dark runs keyed by the median reading (`_t<C>`,
+    5 C steps), one master pick (own step, nearest within 10 C, `notemp`, none) for the stack, calibration, files and
+    Create dark frames, the phone page, the wiring and wiki docs and the `wiring-temp-sensor` picture.
+  - Still open from the docs: `hardware/camera-cap/README.md` if the box gets a heatsink (it has none today).
   - Library: masters in 5 C steps of sensor temperature over the nights' range; use the nearest master, or interpolate
     the two around the light's temperature per pixel after taking the bias out (geometric: dark^(1-w) x dark^w, as the
     signal grows exponentially), then the per-frame scale fit on top. The ISP cleanup hides hot pixels only above a

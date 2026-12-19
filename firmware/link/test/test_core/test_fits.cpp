@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -266,6 +267,22 @@ TEST(FitsTest, ModeTempBiasDieCardsOnlyWhenSet)
     EXPECT_STREQ(v, "notemp");
 }
 
+// m14 t03: a frame's camera sensor temperature, the standard CCD-TEMP card, one decimal, below 0 C too; none without a
+// reading (NaN).
+TEST(FitsTest, CcdTempCardOnAFrameWithAReading)
+{
+    FitsHeader f = frame();
+    EXPECT_EQ(card(header(f), "CCD-TEMP"), "");  // no reading
+    f.ccd = -12.34;
+    EXPECT_EQ(card(header(f), "CCD-TEMP").substr(0, 30), "CCD-TEMP=                -12.3");
+    f.ccd = 7;
+    EXPECT_EQ(card(header(f), "CCD-TEMP").substr(0, 30), "CCD-TEMP=                  7.0");
+    char v[16];
+    const std::string h = header(f);
+    ASSERT_TRUE(bridge::fitsCard(h.data(), h.size(), "CCD-TEMP", v, sizeof(v)));
+    EXPECT_STREQ(v, "7.0");
+}
+
 TEST(FitsTest, BinningAndModeCardsOnlyWhenSet)
 {
     FitsHeader f = frame();
@@ -319,7 +336,10 @@ TEST(FitsTest, FullestHeaderFitsOneBlock)
     frame16.stackCount = 0;
     frame16.history    = nullptr;
     frame16.k          = 0.9871;
-    // The budget at the header writer: END is card 36 of both, nothing free (a real light frame has no OAFEBIAS).
+    frame16.bias       = -1;     // a frame never carries OAFEBIAS: its card is CCD-TEMP's
+    frame16.ccd        = -22.96; // the widest reading
+    f.ccd              = 25;     // a stack never writes CCD-TEMP (no card free)
+    // The budget at the header writer: END is card 36 of both, nothing free.
     auto endCard = [&]() { return std::string(buf, kFitsBlock).find("END" + std::string(77, ' ')) / kFitsCard + 1; };
     ASSERT_EQ(fitsHeader(frame16, buf, sizeof(buf)), kFitsBlock);
     EXPECT_EQ(endCard(), 36u);
@@ -328,8 +348,11 @@ TEST(FitsTest, FullestHeaderFitsOneBlock)
     EXPECT_STREQ(kv, "0.9871");
     ASSERT_TRUE(bridge::fitsCard(buf, sizeof(buf), "SITELONG", kv, sizeof(kv)));
     EXPECT_STREQ(kv, "-180.");  // %.6G of -179.999999
+    ASSERT_TRUE(bridge::fitsCard(buf, sizeof(buf), "CCD-TEMP", kv, sizeof(kv)));
+    EXPECT_STREQ(kv, "-23.0");
     ASSERT_EQ(fitsHeader(f, buf, sizeof(buf)), kFitsBlock);
     EXPECT_EQ(endCard(), 36u);
+    EXPECT_FALSE(bridge::fitsCard(buf, sizeof(buf), "CCD-TEMP", kv, sizeof(kv)));
     // One HISTORY card per line, none cut.
     const std::string h(buf, kFitsBlock);
     const size_t first = h.find("HISTORY 12.345s_x8_b2ispB_notemp bias 255.0 k 5.00/5.00/5.00 list 12135/frame ");
@@ -446,4 +469,30 @@ TEST(FitsTest, BayerFixQuoteAtCardEnd)
     std::string m = mid;
     EXPECT_EQ(fitsBayerFix(&m[0], m.size()), -1);
     EXPECT_EQ(m, mid);
+}
+
+// m14 t03 review: a frame's reading is rounded to 0.1 C once (core/CamTemp ccdRound) and that value goes to the stack and
+// the FITS card, so a dark re-stack that reads CCD-TEMP back keys the same step as the run's own stack, also at an edge.
+TEST(FitsTest, CcdTempRoundTripKeepsTheMastersStep)
+{
+    const float raw[] = {7.46f, 7.44f, 7.47f, 7.46f, 7.45f};  // raw median 7.46: t5; printed %.1f it would read 7.5: t10
+    float captured[5], fromCard[5];
+    for (int i = 0; i < 5; ++i)
+    {
+        captured[i]  = bridge::ccdRound(raw[i]);
+        FitsHeader f = frame();
+        f.ccd        = captured[i];
+        const std::string h = header(f);
+        char v[24];
+        ASSERT_TRUE(bridge::fitsCard(h.data(), h.size(), "CCD-TEMP", v, sizeof(v)));
+        ASSERT_EQ(std::sscanf(v, "%f", &fromCard[i]), 1);
+    }
+    char a[12], b[12];
+    const bridge::TempStats run = bridge::tempStats(captured, 5), restack = bridge::tempStats(fromCard, 5);
+    bridge::tempKey(run.n > 0, run.med, a, sizeof(a));
+    bridge::tempKey(restack.n > 0, restack.med, b, sizeof(b));
+    EXPECT_STREQ(a, b);
+    EXPECT_FLOAT_EQ(run.med, restack.med);
+    EXPECT_FLOAT_EQ(bridge::ccdRound(-2.45f), -2.5f);  // half away from zero, below 0 C too
+    EXPECT_FLOAT_EQ(bridge::ccdRound(-0.04f), 0.0f);
 }
