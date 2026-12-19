@@ -343,8 +343,9 @@ the divider the pull-up holds PA1 at 3.3 V, read as "not fitted" (`Auto --`).
   lead to J8 carries only a 100 kΩ-limited signal: a bare supply lead touching J8 pin 1 would push 12-24 V through
   R21 (100 Ω) into PA1. Polarity: supply + to R_top only; J8 pin 2 is the board's ground, never the supply. A
   plug fitted the wrong way round is harmless: it reads invalid (`Auto --`).
-- Measure R_top and R_bot with a meter before fitting and check R20's value and tolerance on your board (cheap
-  boards may fit 5 % parts): the divider is sensitive (1 % on R_bot is about 0.4 V), so use the calibration below.
+- Measure R_top and R_bot with a meter before fitting and check R20's value and tolerance on your board (cheap boards
+  may fit 5 % parts): the divider is sensitive (1 % on R_bot is about 0.25-0.3 V, 1.2-1.5 V for a 5 % part), so use the
+  calibration below.
 - The firmware averages 16 reads every 500 ms, assumes the board's 3.3 V rail (no VREFINT) and only applies a
   reading inside a window around 12 V (10.5–14.2 V), 15 V (14.2–16.5 V), 20 V (18.5–21.5 V) or 24 V
   (22.5–25.5 V), once it has held for 2 s and never during a move. Readings in the gaps or out of range show

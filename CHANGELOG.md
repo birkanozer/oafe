@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Docs
+- Supply sense (wiring and the wiki): a 1 % error on R_bot moves the reading by about 0.25-0.3 V (1.2-1.5 V for a 5 %
+  part), not 0.4 V.
+
 ## [v0.22.0-beta.7] - 2026-12-19
 
 ### Changed

@@ -215,11 +215,10 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Fixes
 <!-- Bugs and small changes that are not worth a milestone; each ships as a fix. -->
-- [ ] **Bring the m03 -> m08 -> m15 chain up to dev (2026-12-19).** m03 is 20 commits behind dev; m12 changed
-  `Arbiter.cpp/.hpp`, `main.cpp`, `hw/Solve` and `test_arbiter` that m03 also changes (re-check Z against m12's watcher
-  gate). Merge dev into each branch in order, resolve, gate; local only, so the bench tests what will merge. (patch)
-- [ ] **Supply-sense docs number:** `docs/wiki/Supply-Sense.md:61` and `docs/wiring.md:347` say "1 % is about 0.4 V";
-  the divider model gives 0.25-0.29 V per 1 % (1.2-1.4 V for a 5 % part). (trivial)
+- [ ] **A hold run outlives a handover (found 2026-12-19, m12 + m03's Z).** A phone demoted while it holds an AZ/ALT
+  pad keeps its run: its release (`:XSQ`) is refused as a watcher's, and with m03's Z the new prime's release of that
+  axis is dropped too (the run is another client's), so only a STOP ends it. Fix: at a handover the Link ends the
+  demoted phone's hold runs (`dropMotionOf` plus its `:XSQ`), as at its disconnect; after m03 merges. (patch)
 - [ ] **Bench test: supply-sense calibration with the cheap resistors (user 2026-12-16).** Checks that the divider
   (R_top 100 k, R_bot 10 k, the board's R20 4.7 k pull-up) plus `SUPPLY_SENSE_CAL` lands in the right window with
   parts that may not be 1 %. Model (node = (Vs/R_top + 3.3/R20) / (1/R_top + 1/R_bot + 1/R20), firmware decodes with
@@ -234,9 +233,9 @@ file. Slices and their order: `docs/architecture.md` §8.
     against the meter, and that the applied choice (`Auto 15 15.x`) is the right one at each.
   - Pass: shown within about 0.6 V of the meter at every supply used, and no supply lands in the wrong window. Record the
     readings; if the 12 V or 15 V error is larger than the model, fix the model or the docs.
-  - Docs follow-up: the wiki's "1 % on R_bot is about 0.4 V" does not match the model (about 0.25-0.3 V per 1 %); settle
-    it with the bench numbers, then say in `docs/wiring.md` and the wiki Supply-Sense page what a 5 % part costs and
-    that the 20 V calibration is required with them. (bench, trivial)
+  - Docs follow-up: check the docs' "1 % on R_bot is about 0.25-0.3 V" against the bench numbers, then say in
+    `docs/wiring.md` and the wiki Supply-Sense page that the 20 V calibration is required with 5 % parts. (bench,
+    trivial)
 - [ ] **Live view vs WiFi (camera bench step 6, skipped 2026-12-09).** Without the stream the Link answered fine (ping 6 ms
   average, no loss, file downloads ~390 KB/s, lab image `spike/camera-lab` bf25385's parent d5593bc). After `cam on`
   with a phone page open (live view on :81), the Link stopped answering on WiFi while it still reported the network

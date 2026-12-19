@@ -58,8 +58,9 @@ to Auto.
 
 ## 4. Calibrate once
 
-The divider is sensitive (1 % on a resistor is about 0.4 V) and the firmware assumes the board's 3.3 V rail exactly,
-so an uncalibrated reading can be off by about a volt; 12 and 15 V are the pair most likely to be confused.
+The divider is sensitive (1 % on R_bot is about 0.25-0.3 V, 1.2-1.5 V for a 5 % part) and the firmware assumes the
+board's 3.3 V rail exactly, so an uncalibrated reading can be off by about a volt; 12 and 15 V are the pair most likely
+to be confused.
 
 1. Run with `SUPPLY_SENSE_CAL 1.0` (the default in `Configuration_adv.hpp`; override it in your local config).
 2. Measure the supply with a meter, ideally at about 20 V (the wall adapter), and note the voltage the Supply row
