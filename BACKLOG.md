@@ -65,21 +65,17 @@ file. Slices and their order: `docs/architecture.md` §8.
   12.5 mm often `fewstars`; dark sites get a lower bound (`floor`); no master dark -> no SQM. Left from the review: no
   retry when another solve is busy; each stack strip re-reads the two-block header; the phone downloads the whole
   session text for one line; photometry inherits the solver's catalog density cap.
-### m20-mount-check — RA and DEC tightness, balance and belt tension measured from the drivers' load · status: planned · est. 1.5 d
-- [ ] t01 Drive Mount: read `SG_RESULT`/`CS_ACTUAL` along a fixed-speed test slew, LX200 extension, Link `ReplyShape`
-- [ ] t02 Link `core/`+`hw/`: the run (both axes and directions), baseline store, comparison; host tests
-- [ ] t03 Link: the three verdicts (tightness profile, balance, tension with the measured backlash)
-- [ ] t04 `app/` page: profile graph and verdicts against the baseline, five languages, wiki, `docs/lx200-extensions.md`
-- [ ] t05 bench on the rig: baseline, a deliberately unbalanced run, a re-run after adjusting
-- Notes: user 2026-12-11; Drive bench for every check; the run stops on any STOP and yields to the LCD (m15).
-  - TMC2209 on single-wire UART (`docs/wiring.md`): StallGuard `SG_RESULT` (back-EMF; lower = more load; StealthChop
-    only, medium-to-high speed, so a fixed-speed slew, never sidereal tracking) and `CS_ACTUAL` (with CoolStep).
-    Upstream already reads `cs_actual` and sets `SGTHRS` (`Mount.cpp` ~562).
-  - Relative values only (speed, current, motor, temperature): each rig stores a baseline. RA and DEC only (AZ, ALT and
-    focus less prone to backlash; the ALT's modded 28BYJ-48 may not give a usable reading).
-  - Tightness: binding points and eccentric gears show as peaks. Balance: RA east vs west, DEC north vs south. Tension:
-    load with the backlash already measured (guide calibration DEC up to ~10 s, solves around a direction change): high
-    load + low backlash = too tight, low load + high backlash = too loose.
+### m20-mount-check — RA and DEC load (TMC2209 StallGuard) against a baseline: belt tension, binding, balance · status: waits for the t01 bench spike · est. 4.5 d (~2.5 elapsed)
+- [ ] t01 bench spike (user's next bench day, go to flash a debug Drive build): `SG_RESULT` at 25, 60 and 120 full
+  steps/s, free, braked by hand, belt one notch tighter, at home and in the balance pose with a weight; no lost step
+  after 20 runs. No movement with load: m20 stops. The numbers fix speed, thresholds and the plan.
+- Notes: design draft `plans/m20-mount-check/design.md` (approach A chosen by the user 2026-12-20: the Drive measures,
+  the Link evaluates). User 2026-12-20: first-setup profile and adjust; automatic short check right after Align plus a
+  manual check (phone and LCD); GoTo-time reading dropped (spreadCycle above TPWMTHRS); tension from load with the DEC
+  backlash; a guiding watch suggests a check. My rulings: balance only in a pose the user sets (home shows no gravity on
+  RA/DEC); short check only; RA has no backlash figure (low load = "check the belt"); nightly verdicts are suggestions
+  until measured (cold grease). After the spike: base branch (dev vs the m03/m08/m15 chain) and the low-sensitivity
+  fallback (reduced current) are decided, then plan.md.
 ### m21-sky-benchmark — one short and one long sky test, the same on every rig · status: planned · est. 2 d
 - [ ] t01 `core/` field pick from the site latitude (north and south fields), Tycho magnitudes from the card; tests
 - [ ] t02 `hw/Session` short test: GoTo, plate solve, a fixed sequence
