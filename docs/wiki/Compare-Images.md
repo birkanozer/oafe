@@ -6,8 +6,9 @@ Pages site (<https://birkanozer.github.io/oafe/compare.html>, linked from the ca
 five languages as the other Pages. It opens FITS and JPEG files from the OAFE Link, and FITS files from any other
 software too.
 
-**Nothing leaves your browser.** The files are read on your phone or computer only: nothing is uploaded, nothing is
-stored (no cache, no database; only the order you chose and the language are remembered). The page needs internet once, to
+**Nothing leaves your browser.** The files are read on your phone or computer only: nothing is uploaded. They stay in
+memory and are gone when you close the page, unless you switch on [Keep on this device](#keep-on-this-device) (only the
+order you chose and the language are remembered otherwise). The page needs internet once, to
 load; the browser then keeps a copy of the page, so after that one visit it also opens without a connection (for
 example next to the telescope with no signal), so long as the browser keeps its copy of the site. The location in a file (the site's latitude and longitude, a JPEG's GPS tags) is
 never shown and never copied; the same goes for the sky altitude cards (`SKYALT`, `SKYALTB`), which hint at the latitude. The measured
@@ -22,6 +23,9 @@ sky brightness (`SKYMAG`, SQM) is shown, in the label line and the table.
 - [Stretch](#stretch)
 - [Blink](#blink)
 - [Header table](#header-table)
+- [Measures](#measures)
+- [Benchmark](#benchmark)
+- [Keep on this device](#keep-on-this-device)
 - [Limits and supported browsers](#limits-and-supported-browsers)
 
 ## Getting the files off the Link
@@ -103,6 +107,70 @@ to include or leave it out.
 (target, exposure, gain, stack count, image type, focal length, temperature, Link version) and a **≠** on every row where
 the images differ, so the setting you changed between two shots is easy to spot. **Copy as text** copies the table
 (tab separated) for a forum post or a bug report. The location is left out of the table and the copy.
+
+## Measures
+
+![Measures table](images/cmp-05-measures.png)
+
+The **View** switch (Images, Measures, Benchmark) changes what the page shows for the images already open. **Measures**
+lists one column per image, with a **≠** on every row where the images differ:
+
+- **Stars found** and the **FWHM** (star width, in pixels and in arcseconds), from a Gaussian fit on the brightest stars
+  that are not saturated (saturated stars are skipped). A FWHM under 2 cells (2 pixels on a mono sensor,
+  4 pixels on a colour sensor, whose 2x2 pixels are measured as one cell) is marked "undersampled".
+- **Background** and **noise** (ADU, measured on the image's grid), and the **SNR** of the stars.
+- **Limit at SNR 5**: the faintest star the image would show at a signal to noise of 5, worked out from the stars it
+  does show. It is a property of the rig and the sky, unlike the faintest star found, so it is in ADU per second; it is
+  in **magnitudes** only for images that carry the Link's sky zero point (`SKYZP`, with `SKYMETH` = `oafe-sky 1`).
+
+Only FITS files are measured: a JPEG is already stretched, so it gets no numbers. The measure uses the same
+2x2-cell luminance and aperture rule as the Link's own sky meter ([Images and Sessions](Images-and-Sessions)).
+
+## Benchmark
+
+![Benchmark view 2](images/cmp-06-benchmark.png)
+
+**Benchmark** puts an image next to other images taken with a similar rig and sky. Pick the **Question** and the
+**Image**; the line under the graph says how many images match and how many come from this device. The sliders widen
+how near the sky (mag/arcsec²), the sensor temperature, the latitude and the altitude band must be. A value a file does
+not have (no sky measurement, no temperature) matches anything and is marked with "?"; a sky given only as a lower bound
+(`floor`) matches only darker or equal skies.
+
+1. **Does my rig give what it should?** Your image beside images of the same rig, target class and settings: the limit,
+   the FWHM and the star SNR, with a median line and the middle half from 3 matches up.
+2. **Best settings for my rig:** the same rig with any exposure and gain: the limit against the total exposure, with the
+   curve a limit should follow with the square root of time.
+3. **What would another rig give?** Any rig, with the limit for one second of total exposure, the faintest rig first.
+
+In 2 and 3 the limit is in magnitudes when the image you look at has the Link's sky zero point (only matches with one
+are drawn). Otherwise it is in ADU per second divided by the gain (the Link's x1 to x8), so images at different gains
+compare; view 3 then also divides by the light the rig collects and takes only rigs within 25 % of your pixel scale.
+A file without a gain counts as x1.
+
+The telescope, eyepiece, Barlow, camera and camera lens must be equal for 1 and 2. A file with no optics values (older
+Link versions, other software) shows a small form in its **Options** to fill them in (aperture, focal length, eyepiece,
+Barlow, camera position, camera lens, camera, pixel scale); a Barlow left empty means none, a Link file without a camera
+name gets the OV5640, and the measurement record notes which values were typed. A typed pixel scale also gives the FWHM
+in arcseconds. The latitude for
+matching is a value you type; it is never read from a file, and kept only to the nearest 5 degrees. A **Target** select
+(star field, deep sky, planet, Moon) is set from the target name and can be changed.
+
+Your own images count as matches, so the views work from the first image. The page also reads a list of shared images
+(`bench/index.json` on the site); it is empty for now, and when it is missing or cannot be read the views say "No
+matching images yet" and work with your own images. Nothing is sent from the page.
+
+## Keep on this device
+
+By default the images and their measurements live in memory only. **Keep on this device** stores each opened file, as it
+is, in this browser (IndexedDB, for this site), together with its measurements: the place, the count and the size are
+shown under **Stored data**, where one image or all can be deleted. The next time you open the page with kept data a
+dialog asks **Keep** or **Delete**: **Keep** opens the kept images again (with their target class and typed values) and
+adds kept measurements whose file was not kept to the Benchmark as this device's own; **Delete** removes everything.
+Turning the switch on after images are open keeps their measurements and their files; when some file can no longer be
+read, the page says to open it again to keep the picture too. **Delete all** also forgets the typed latitude. A private-browsing window or blocked storage cannot keep data: the switch says so
+and stays off. A measurement record holds no site value, no pointing and no time: the date only, the altitude as a
+10-degree band and the latitude to the nearest 5 degrees. Nothing is kept unless the switch is on, and nothing is
+uploaded either way.
 
 ## Limits and supported browsers
 

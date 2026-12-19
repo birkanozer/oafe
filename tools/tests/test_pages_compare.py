@@ -87,7 +87,7 @@ class CompareWorker(unittest.TestCase):
         frame = fits(link(16, [text("BAYERPAT", "GRBG")]),
                      struct.pack(">%dh" % n, *((25 + v % 13) << 8 for v in noise)))
         with tempfile.TemporaryDirectory() as d:
-            for f in ("compare.worker.js", "fits.js", "exif.js", "imgcore.js"):
+            for f in ("compare.worker.js", "fits.js", "exif.js", "imgcore.js", "measure.js"):
                 shutil.copy(os.path.join(ROOT, "pages", f), os.path.join(d, f))
             for name, data in (("stack.fits", stack), ("frame.fits", frame), ("short.fits", stack[:2880 + 100])):
                 with open(os.path.join(d, name), "wb") as f:

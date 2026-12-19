@@ -41,6 +41,9 @@ body.cmp main { max-width:none; }
 .panel .label { margin:4px 0; font-size:.9rem; overflow-wrap:anywhere; }
 .panel input[type=range] { min-height:32px; padding:0; border:0; accent-color:var(--fg); }
 #msg p { margin:4px 0; }
+#storedList { padding-left:1.2rem; } #storedList li { margin:4px 0; overflow-wrap:anywhere; }
+#keptDlg { max-width:min(90vw, 28rem); color:var(--fg); background:#000; border:1px solid var(--bd); border-radius:8px; }
+#keptDlg::backdrop { background:rgba(0,0,0,.6); }
 .panel .view, #blink .view { position:relative; }
 .group { grid-column:1 / -1; margin:12px 0 0; }
 .cross { position:absolute; width:17px; height:17px; margin:-8px 0 0 -8px; pointer-events:none; border:1px solid #fff; border-radius:50%; mix-blend-mode:difference; }
@@ -53,3 +56,11 @@ tr.diff th, tr.diff td { color:var(--fg); font-weight:600; }
 #probeOut { position:sticky; bottom:0; margin:8px 0 0; padding:6px 8px; max-height:30vh; overflow:auto; background:#000; border:1px solid var(--bd); border-radius:6px; font-size:.85rem; font-variant-numeric:tabular-nums; }
 #probeOut div { margin:2px 0; }
 .vh { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+#viewSw button { margin:0 4px 0 0; } #viewSw button[aria-pressed=true] { background:var(--fg); color:#000; }
+#benchGraph svg { width:100%; height:auto; display:block; }
+svg.bench { font-size:11px; fill:var(--dim); stroke:none; }
+svg.bench text.ttl { fill:var(--fg); font-size:12px; } svg.bench .end { text-anchor:end; } svg.bench .mid { text-anchor:middle; }
+svg.bench .ax, svg.bench .box { stroke:var(--bd); fill:none; } svg.bench .spread { fill:var(--btn); stroke:var(--bd); }
+svg.bench .med { stroke:var(--fg); stroke-width:2; } svg.bench .ref { stroke:var(--dim); stroke-dasharray:5 4; }
+svg.bench .pt { fill:var(--dim); fill-opacity:.8; } svg.bench .mine { fill:none; stroke:var(--fg); stroke-width:3; }
+#benchList { padding-left:1.2rem; } #benchList li { margin:4px 0; overflow-wrap:anywhere; }

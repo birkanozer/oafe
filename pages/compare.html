@@ -30,7 +30,22 @@
     </div>
     <p class="dim" id="caps"></p>
     <p class="dim" data-t="cmpPrivacy"></p>
+    <p class="keep"><label><input id="keep" type="checkbox"> <span data-t="cmpKeep"></span></label></p>
+    <p class="dim" id="keepNote" role="status"></p>
+    <dialog id="keptDlg" aria-labelledby="keptText">
+      <p id="keptText"></p>
+      <p><button type="button" id="keptKeep" data-t="cmpKeepBtn"></button>
+        <button type="button" id="keptDel" data-t="cmpDeleteBtn"></button></p>
+    </dialog>
     <div id="msg" role="status"></div>
+    <p id="latBox" hidden><label class="inline"><span data-t="cmpLat"></span>
+      <input id="lat" type="number" min="-90" max="90" step="any" inputmode="decimal" autocomplete="off"></label>
+      <span class="dim" data-t="cmpLatNote"></span></p>
+    <p id="viewSw" role="group" aria-labelledby="viewSwL" hidden><span id="viewSwL" class="vh" data-t="cmpViewLabel"></span>
+      <button type="button" data-mode="images" data-t="cmpViewImages"></button>
+      <button type="button" data-mode="meas" data-t="cmpViewMeas"></button>
+      <button type="button" data-mode="bench" data-t="cmpViewBench"></button></p>
+    <div id="imagesView">
     <p id="linkBox" hidden>
       <label><input id="linked" type="checkbox" checked> <span data-t="cmpLinked"></span></label></p>
     <p id="sepNote" class="dim" hidden></p>
@@ -57,6 +72,39 @@
       <div class="scroll" id="hdrScroll" tabindex="0" role="region"><table id="hdr"></table></div>
     </details>
     <p id="probeOut" aria-live="off" hidden></p>
+    </div>
+    <section id="measView" hidden>
+      <p class="dim" data-t="cmpMeasNote"></p>
+      <p id="measStatus" role="status"></p>
+      <div class="scroll" id="measScroll" tabindex="0" role="region"><table id="meas"></table></div>
+    </section>
+    <section id="benchView" hidden>
+      <label><span data-t="cmpBenchView"></span>
+        <select id="benchSel"><option value="1" data-t="cmpBench1"></option>
+          <option value="2" data-t="cmpBench2"></option><option value="3" data-t="cmpBench3"></option></select></label>
+      <label><span data-t="cmpBenchImg"></span><select id="benchImg"></select></label>
+      <div class="grid">
+        <label><span data-t="cmpTolSqm"></span> <output id="o-sqm"></output>
+          <input id="tol-sqm" type="range" min="0" max="2" step="0.1" value="0.5"></label>
+        <label><span data-t="cmpTolTemp"></span> <output id="o-temp"></output>
+          <input id="tol-temp" type="range" min="0" max="25" step="1" value="5"></label>
+        <label><span data-t="cmpTolLat"></span> <output id="o-lat"></output>
+          <input id="tol-lat" type="range" min="0" max="40" step="1" value="5"></label>
+        <label><span data-t="cmpTolAlt"></span> <output id="o-alt"></output>
+          <input id="tol-alt" type="range" min="0" max="45" step="5" value="10"></label>
+      </div>
+      <p class="dim" id="benchNote"></p>
+      <p id="benchCount" role="status"></p>
+      <figure id="benchFig"><div id="benchGraph"></div></figure>
+      <p id="benchEmpty" hidden><span data-t="cmpBenchEmpty"></span> <a href="calc.html" data-t="cmpBenchCalc"></a></p>
+      <ul id="benchList"></ul>
+    </section>
+    <details id="storedBox" hidden>
+      <summary data-t="cmpStored"></summary>
+      <p class="dim" id="storedInfo"></p>
+      <ul id="storedList"></ul>
+      <p><button type="button" id="storedAll" data-t="cmpDeleteAll"></button></p>
+    </details>
   </div>
 </main>
 <template id="panelT">
@@ -85,6 +133,21 @@
           <button type="button" class="ref" data-t="cmpRef"></button></p>
       </div>
       <p class="dim jpeg" data-t="cmpAsStoredNote"></p>
+      <label><span data-t="cmpClass"></span><select class="cls">
+        <option value="stars" data-t="cmpClsStars"></option><option value="dso" data-t="cmpClsDso"></option>
+        <option value="planet" data-t="cmpClsPlanet"></option><option value="moon" data-t="cmpClsMoon"></option></select></label>
+      <div class="rigform" hidden>
+        <p class="dim" data-t="cmpRigNote"></p>
+        <label><span data-t="cmpRigAper"></span><input class="r-aperture" type="number" min="1" max="2000" step="any" inputmode="decimal"></label>
+        <label><span data-t="cmpRigTel"></span><input class="r-telFocal" type="number" min="1" max="20000" step="any" inputmode="decimal"></label>
+        <label><span data-t="cmpRigEye"></span><input class="r-eyepFl" type="number" min="1" max="200" step="any" inputmode="decimal"></label>
+        <label><span data-t="cmpRigBarlow"></span><input class="r-barlow" type="number" min="0.2" max="6" step="any" inputmode="decimal"></label>
+        <label><span data-t="cmpRigPos"></span><select class="r-camPos"><option value=""></option>
+          <option value="eyepiece"></option><option value="finder"></option><option value="prime"></option></select></label>
+        <label><span data-t="cmpRigLens"></span><input class="r-camLens" type="number" min="0.5" max="200" step="any" inputmode="decimal"></label>
+        <label><span data-t="cmpRigCam"></span><input class="r-camera" maxlength="40" autocomplete="off"></label>
+        <label><span data-t="cmpRigScale"></span><input class="r-scale" type="number" min="0.01" max="1000" step="any" inputmode="decimal"></label>
+      </div>
       <p><button type="button" class="remove" data-t="cmpRemove"></button></p>
     </details>
   </section>

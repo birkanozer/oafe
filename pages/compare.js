@@ -3,6 +3,10 @@
 // The images live in compare.worker.js; this file only asks it for the visible crop of each panel.
 import { init, t, lang } from "./text.js";
 import { labelOf, sortOrder, tableOf, tableTsv } from "./labels.js";
+import * as store from "./store.js";
+import { recordOf, targetClass } from "./record.js";
+import { stored as myRig } from "./rig.js";
+import * as bench from "./bench.js";
 
 const $ = (id) => document.getElementById(id);
 const MAX = 8;
@@ -102,6 +106,7 @@ async function load(name, buf) {
   p.canvas.setAttribute("aria-label", name);
   p.el.setAttribute("aria-label", name);
   wire(p);
+  setupRecord(p);
   panels.push(p);
   if (!ref && p.kind === "fits") ref = p;
   $("grid").appendChild(p.el);
@@ -123,9 +128,204 @@ async function openFiles(files, onlyImages) {
       say(t("cmpBad", f.name, t("cmpErrs").read));
       continue;
     }
+    const n = panels.length;
     await addImage(f.name, buf);
+    if (panels.length > n) { // only a file the page accepted, as it is on disk
+      const p = panels[panels.length - 1];
+      p.file = f; // a handle, no bytes: switching Keep on later can still store it
+      p.fileId = await keepFile(f);
+      await keepRecord(p);
+    }
   }
 }
+
+// ---- keeping on this device (off by default; nothing is written while the switch is off) ----
+
+let db = null; // the IndexedDB, open while data is kept or the switch is on
+const mb = (b) => (b / 1e6).toLocaleString(lang, { maximumSignificantDigits: 2 });
+
+async function keepFile(f) {
+  if (!db || !store.keep()) return 0;
+  let id = 0;
+  try {
+    id = await store.putFile(db, f.name, f);
+  } catch (e) {
+    say(t("cmpKeepFull", f.name));
+  }
+  drawStored();
+  return id;
+}
+
+// ---- the measurement record of each image (record.js): kept with the switch on, rebuilt when the rig form, the
+// target class or the latitude change ----
+
+// the rig form's keys (input class r-<key>); camPos and camera are text
+const TYPED = ["aperture", "telFocal", "eyepFl", "barlow", "camPos", "camLens", "camera", "scale"], TEXT = ["camPos", "camera"];
+const hasCard = (p, k) => (p.cards ?? p.fields).some((c) => c.key.toUpperCase() === k);
+const recordOfPanel = (p) => recordOf(p.cards ?? p.fields, p.meas ?? null, { ...p.typed, lat: $("lat").value, cls: p.cls }, p.kind);
+
+// The Worker's measure, once per image (and again after a Bayer change); an image it cannot measure has meas null. A
+// reply for an older Bayer choice (p.measTk moved on) is dropped.
+async function measure(p) {
+  if (p.kind !== "fits" || p.meas !== undefined) return;
+  const tk = (p.measTk ??= 0);
+  p.measing ||= call({ op: "measure", img: p.img }).then((r) => {
+    if (tk === p.measTk) Object.assign(p, { meas: r.ok ? r.meas : null, measing: null });
+  });
+  await p.measing;
+}
+
+async function keepRecord(p) {
+  if (!db || !store.keep()) return;
+  await measure(p);
+  try {
+    if (p.recId) await store.remove(db, -p.recId); // a negative id deletes the record only, not its file
+    p.recId = await store.putRecord(db, recordOfPanel(p), p.fileId || null);
+  } catch (e) { /* the file's own message came from keepFile */ }
+  drawStored();
+}
+const rekeep = (p) => { clearTimeout(p.rekeep); p.rekeep = setTimeout(() => keepRecord(p), 600); };
+
+// The target class select and, for a file without the m18 optics cards, the rig form (aperture, telescope focal length
+// and camera lens from the calculator's stored rig, the pixel scale from the file, the OV5640 for a Link file without
+// INSTRUME). old: the kept record of a reopened file, whose class and typed values come back.
+function setupRecord(p, old = null) {
+  const q = (c) => p.el.querySelector(c), rig = myRig();
+  p.typed = {};
+  p.cls = old?.cls ?? targetClass(labelOf(p).head.find((x) => x.key === "lblTarget")?.text);
+  q(".cls").value = p.cls;
+  q(".cls").onchange = () => { p.cls = q(".cls").value; rekeep(p); };
+  const form = q(".rigform");
+  form.hidden = hasCard(p, "TELFOCAL");
+  if (form.hidden) return;
+  const card = (k) => (p.cards ?? p.fields).find((c) => c.key.toUpperCase() === k)?.value;
+  const link = String(card("SWCREATE") ?? card("Software") ?? "").startsWith("OAFE Link");
+  const pre = { aperture: card("APTDIA") ?? rig.d, telFocal: rig.fl, camLens: rig.camFl, scale: card("PIXSCALE"),
+    camera: card("INSTRUME") ?? (link ? "OAFE OV5640" : undefined) };
+  for (const k of old?.typed ?? []) if (TYPED.includes(k)) pre[k] = old.rig[k];
+  form.querySelectorAll(".r-camPos option[value]:not([value=''])").forEach((o) => { o.textContent = t("lblPos")[o.value]; });
+  const read = () => {
+    p.typed = {};
+    for (const k of TYPED) {
+      const v = q(".r-" + k).value.trim();
+      if (v !== "") p.typed[k] = TEXT.includes(k) ? v : +v.replace(",", ".");
+    }
+  };
+  for (const k of TYPED) q(".r-" + k).value = pre[k] ?? "";
+  read();
+  form.oninput = () => { read(); rekeep(p); };
+}
+$("lat").oninput = () => {
+  try { store.keep() ? localStorage.setItem("oafe-cmp-lat", $("lat").value) : localStorage.removeItem("oafe-cmp-lat"); } catch (e) { /* not kept */ }
+  panels.forEach(rekeep);
+  if (mode === "bench") drawBench();
+};
+const forgetLat = () => { try { localStorage.removeItem("oafe-cmp-lat"); } catch (e) { /* blocked */ } };
+try { if (store.keep()) $("lat").value = localStorage.getItem("oafe-cmp-lat") ?? ""; } catch (e) { /* blocked */ }
+
+// The Stored data panel: the place and size, each kept image with Delete, Delete all.
+async function drawStored() {
+  $("storedBox").hidden = !db;
+  if (!db) return;
+  const items = await store.list(db), quota = await store.quota();
+  $("storedInfo").textContent = t("cmpStoredInfo", items.length, mb(items.reduce((a, x) => a + x.bytes, 0)))
+    + (quota ? " " + t("cmpStoredQuota", mb(quota)) : "");
+  $("storedList").replaceChildren(...items.map((x) => {
+    const li = document.createElement("li"), b = document.createElement("button"), name = x.name || x.label;
+    b.type = "button";
+    b.textContent = t("cmpDelete");
+    b.setAttribute("aria-label", t("cmpDelete") + ": " + name);
+    b.onclick = async () => {
+      await store.remove(db, x.id);
+      kept = kept.filter((k) => k.id !== -x.id);
+      drawStored();
+      if (mode === "bench") drawBench();
+    };
+    li.append(`${name} · ${mb(x.bytes)} MB `, b);
+    return li;
+  }));
+  $("storedAll").disabled = !items.length;
+}
+
+// At the start: the switch as it was left; with data kept, one dialog asks Keep or Delete.
+async function startKeep() {
+  db = await store.open(false);
+  if (store.keep() && !db && !(db = await store.open())) {
+    store.setKeep(false);
+    $("keepNote").textContent = t("cmpKeepNo");
+  }
+  $("keep").checked = store.keep();
+  await drawStored();
+  const items = db ? await store.list(db) : [];
+  if (!items.length) return;
+  $("keptText").textContent = t("cmpKeptDlg", items.length, mb(items.reduce((a, x) => a + x.bytes, 0)));
+  $("keptDlg").showModal();
+}
+
+// Keep in the dialog: the kept files open again as if opened now (through the Worker, the same caps) with their class
+// and typed rig values, and the kept records without a file join the Benchmark as this device's own. Once a visit.
+let kept = []; // [{ id, rec }]: kept records without a file
+async function reopenKept() {
+  const recs = await store.records(db);
+  kept = recs.filter((x) => !x.file).map((x) => ({ id: x.id, rec: x.rec }));
+  for (const { id } of (await store.list(db)).filter((x) => x.id > 0)) {
+    const f = await store.getFile(db, id), n = panels.length;
+    if (!f) continue;
+    if (n >= MAX) { say(t("cmpCapCount", f.name, MAX)); break; }
+    let buf;
+    try {
+      buf = await f.blob.arrayBuffer();
+    } catch (e) {
+      say(t("cmpBad", f.name, t("cmpErrs").read));
+      continue;
+    }
+    await addImage(f.name, buf);
+    if (panels.length === n) continue;
+    const p = panels[n], own = recs.filter((x) => x.file === id).at(-1); // the last, as store.list shows
+    Object.assign(p, { fileId: id, recId: own?.id });
+    if (own) setupRecord(p, own.rec);
+  }
+  refresh();
+}
+$("keptKeep").onclick = () => { $("keptDlg").close(); reopenKept(); };
+$("keptDel").onclick = async () => {
+  await store.clear(db);
+  forgetLat();
+  $("lat").value = "";
+  $("keptDlg").close();
+  drawStored();
+};
+$("storedAll").onclick = async () => {
+  await store.clear(db);
+  forgetLat();
+  kept = [];
+  panels.forEach((p) => { p.fileId = p.recId = 0; });
+  drawStored();
+  if (mode === "bench") drawBench();
+};
+$("keep").onchange = async () => {
+  $("keepNote").textContent = "";
+  if (!$("keep").checked) {
+    forgetLat();
+    return store.setKeep(false);
+  }
+  db ||= await store.open();
+  if (!db) { // private mode or storage blocked
+    $("keep").checked = false;
+    $("keepNote").textContent = t("cmpKeepNo");
+    return;
+  }
+  store.setKeep(true);
+  await store.askPersist();
+  try { if ($("lat").value) localStorage.setItem("oafe-cmp-lat", $("lat").value); } catch (e) { /* not kept */ }
+  // the open images: their files while the page still has them, and their records
+  for (const p of panels) {
+    if (!p.fileId && p.file) p.fileId = await keepFile(p.file);
+    await keepRecord(p);
+  }
+  if (panels.some((p) => !p.fileId)) $("keepNote").textContent = t("cmpKeepLate");
+  drawStored();
+};
 
 // ---- panels ----
 
@@ -158,6 +358,7 @@ async function set(p, change) {
   const r = await call({ op: "set", img: p.img, ...change });
   if (!r.ok) return;
   Object.assign(p, { w: r.w, h: r.h, ch: r.ch, stats: r.stats, auto: r.auto, flip: r.flip, cost: r.cost, s: null }, change);
+  if (change.bayer !== undefined) Object.assign(p, { meas: undefined, measing: null, measTk: (p.measTk ?? 0) + 1 }); // a flip measures the same
   refresh();
 }
 
@@ -206,6 +407,7 @@ function refresh() {
   panels.forEach(show);
   layout();
   $("tools").hidden = !panels.length;
+  $("latBox").hidden = !panels.length;
   $("bkToggle").hidden = panels.length < 2;
   if (panels.length < 2) $("blink").hidden = true;
   $("bkToggle").setAttribute("aria-pressed", String(!$("blink").hidden));
@@ -213,6 +415,9 @@ function refresh() {
   showBlink();
   if (probeAt) sendProbe();
   schedule();
+  $("viewSw").hidden = !panels.length;
+  if (!panels.length) mode = "images";
+  showMode();
 }
 
 // Grid order, group headers (target or exposure x gain changed) and the header table; rebuilt only when the order,
@@ -243,13 +448,17 @@ function layout() {
 
 function drawTable() {
   $("tableBox").hidden = !shown.length;
-  const rows = tableOf(shown), tb = $("hdr");
+  $("hdrScroll").setAttribute("aria-label", t("cmpTableScroll"));
+  fillTable($("hdr"), shown, tableOf(shown));
+}
+// One column per panel, one row per key; a row whose values differ is marked as in the header table. `name`
+// turns a row key into its text.
+function fillTable(tb, panels, rows, name = (k) => k) {
   const cell = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
   const head = document.createElement("tr");
-  $("hdrScroll").setAttribute("aria-label", t("cmpTableScroll"));
-  head.append(cell("th", ""), ...shown.map((p) => Object.assign(cell("th", p.name), { scope: "col" })));
+  head.append(cell("th", ""), ...panels.map((p) => Object.assign(cell("th", p.name), { scope: "col" })));
   tb.replaceChildren(head, ...rows.map((r) => {
-    const tr = document.createElement("tr"), k = Object.assign(cell("th", r.key), { scope: "row" });
+    const tr = document.createElement("tr"), k = Object.assign(cell("th", name(r.key)), { scope: "row" });
     if (r.differs) {
       tr.className = "diff";
       k.append(" ", Object.assign(cell("span", "≠"), { ariaHidden: "true" }),
@@ -271,6 +480,68 @@ $("sort").onchange = () => {
   try { localStorage.setItem(viewKey, $("sort").value); } catch (e) { /* not kept */ }
   refresh();
 };
+
+// ---- the Measures and Benchmark views: the same open images, as numbers (bench.js) ----
+
+let mode = "images", pool = null, drawTk = 0; // pool: the repository's records (pages/bench/index.json), read once
+const INDEX = "bench/index.json";
+const TOLS = ["sqm", "temp", "lat", "alt"];
+const NOTES = { 1: "cmpBenchNote1", 2: "cmpBenchNote2", 3: "cmpBenchNote3" };
+
+function showMode() {
+  for (const [m, id] of [["images", "imagesView"], ["meas", "measView"], ["bench", "benchView"]]) $(id).hidden = mode !== m;
+  document.querySelectorAll("#viewSw button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+  if (mode !== "images") drawView();
+}
+document.querySelectorAll("#viewSw button").forEach((b) => {
+  b.onclick = () => { mode = b.dataset.mode; showMode(); if (mode === "images") refresh(); };
+});
+
+async function drawView() {
+  const tk = ++drawTk, todo = fits().filter((p) => p.meas === undefined);
+  $("measStatus").textContent = todo.length ? t("cmpMeasuring") : "";
+  for (const p of todo) await measure(p);
+  if (tk !== drawTk || mode === "images") return;
+  $("measStatus").textContent = "";
+  if (mode === "meas") return drawMeas();
+  pool ??= await bench.loadIndex(INDEX);
+  if (tk === drawTk) drawBench();
+}
+
+function drawMeas() {
+  const f = shown.filter((p) => p.kind === "fits");
+  $("measScroll").hidden = !f.length;
+  $("measStatus").textContent = f.length ? "" : t("cmpMeasNone");
+  $("measScroll").setAttribute("aria-label", t("cmpMTable"));
+  fillTable($("meas"), f, bench.measuresTable(f.map(recordOfPanel), t("cmpMUnder")), t);
+}
+
+function drawBench() {
+  const own = shown.filter((p) => p.kind === "fits"), view = +$("benchSel").value;
+  const tol = Object.fromEntries(TOLS.map((k) => [k, +$("tol-" + k).value]));
+  for (const k of TOLS) $("o-" + k).textContent = num(tol[k]);
+  const names = own.map((p) => p.name), cur = Math.max(0, names.indexOf($("benchImg").value));
+  if (names.join("\n") !== [...$("benchImg").options].map((o) => o.value).join("\n")) {
+    $("benchImg").replaceChildren(...names.map((n) => new Option(n, n)));
+  }
+  $("benchImg").value = names[cur] ?? "";
+  $("benchNote").textContent = t(NOTES[view]);
+  const mine = own.map(recordOfPanel);
+  if (cur) mine.unshift(...mine.splice(cur, 1)); // the chosen image first: the one the views look at
+  if (mine.length) mine.push(...kept.map((k) => k.rec)); // kept records without a file: own matches, never the subject
+  const lab = { title: t("cmpBenchTitle"), x: t("cmpBenchX"), y: t("cmpBenchY"), yMag: t("cmpMLimitMag"), ...Object.fromEntries(["cmpMLimit", "cmpMFwhmArcsec", "cmpMSnr"].map((k) => [k, t(k)])) };
+  const v = [bench.view1, bench.view2, bench.view3][view - 1](mine, pool ?? [], tol, lab);
+  $("benchGraph").innerHTML = v.svg; // built by bench.js: numbers and escaped text only
+  $("benchCount").textContent = !mine.length ? t("cmpBenchNoImg") : v.empty ? "" : t("cmpBenchCount", v.count, v.own);
+  $("benchEmpty").hidden = !mine.length || !v.empty;
+  $("benchList").replaceChildren(...v.list.map((x) => {
+    const li = document.createElement("li"), unk = x.unknown.map((k) => t("cmpUnk")[k]).join(", ");
+    li.textContent = [x.own ? t("cmpBenchLabel", x.label || "-") : x.label || "-", unk].filter(Boolean).join(" · ");
+    return li;
+  }));
+}
+$("benchSel").onchange = $("benchImg").onchange = drawBench;
+for (const k of TOLS) $("tol-" + k).oninput = drawBench;
 
 // ---- blink: the picked panels, one after the other, in one large view ----
 
@@ -491,7 +762,7 @@ document.addEventListener("drop", (e) => {
   openFiles([...e.dataTransfer.files]);
 });
 
-init(refresh).then(refresh);
+init(refresh).then(refresh).then(startKeep);
 ready.then((ok) => {
   $("unsupported").hidden = ok;
   $("app").hidden = !ok;

@@ -14,7 +14,7 @@ dependency.
 **Tech Stack:** plain ES modules, the m16 Worker, IndexedDB, inline SVG; tests in Python `unittest` driving node, as
 `tools/tests/test_pages_imgcore.py`.
 
-**Spec:** `plans/m17-pages-measure/design.md` (approved by the user 2026-12-19, rulings 1-10).
+**Spec:** `plans/archive/m17-pages-measure/design.md` (approved by the user 2026-12-19, rulings 1-10).
 
 Branch `feature/m17-pages-measure` off `dev` **after m18 lands** (both touch `pages/lang/*`, `labels.js`, `exif.js`), in a
 worktree `.claude/worktrees/m17-pages-measure`. One commit per task. One final review after t05 (user policy

@@ -4,6 +4,7 @@
 import { parseFits, FitsError } from "./fits.js";
 import { parseJpegExif } from "./exif.js";
 import { unitOf, bottomUp, weight, prepare, stats, autoStretch, toRGBA, probe } from "./imgcore.js";
+import { measure } from "./measure.js";
 
 const imgs = new Map();
 let next = 1;
@@ -120,6 +121,19 @@ async function run(msg) {
         per.push({ img, ...probe(it.prep, at(msg.x, w), at(msg.y, h)), unit: it.unit });
       }
       return { per };
+    }
+    case "measure": { // the star measures (measure.js) on the file's own mosaic; a JPEG (stretched) gets none
+      if (im.kind !== "fits") return { meas: null };
+      const num = (k) => { const v = im.cards.find((c) => c.key === k)?.value; return typeof v === "number" ? v : null; };
+      const u = unitOf(im.cards), bias = num("BITPIX") === -32 ? Math.max(0, num("OAFEBIAS") ?? 0) : 0;
+      const bayer = weight(im.image, im.cards, im.bayer) === 2;
+      return { meas: measure(im.image, {
+        bayer, unit: u.scale, scale: num("PIXSCALE"), exp: num("EXPTIME"),
+        // the Link's rule: a raw level of 250 is saturated (a calibrated stack has its bias taken off); else the top 2 %
+        satLevel: u.unit === "adu" ? 250 - bias : 0.98 * im.stats.max,
+        // SKYZP is per 2x2 cell sum: no magnitude on a mosaic shown as mono
+        zp: bayer && String(im.cards.find((c) => c.key === "SKYMETH")?.value ?? "").trim() === "oafe-sky 1" ? num("SKYZP") : null,
+      }) };
     }
     case "drop":
       imgs.delete(msg.img);

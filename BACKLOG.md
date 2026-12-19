@@ -49,14 +49,6 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] t05 bench (needs m08): the Fixes item "Bench: Drive LCD priority (m15)"
 - Notes: branch `feature/m15-lcd-priority` (on m08), local only; `plans/m15-lcd-priority/` on the branch. `:XU#` fields
   20 `lcd`, 21 `lcdn`. User 2026-12-11: "the Drive LCD always has priority".
-### m17-pages-measure — the compare page measures each image and benchmarks it against matching images · status: planned · est. 2-2.5 d (~1.5 elapsed)
-- [ ] t01 `pages/measure.js`: stars, FWHM, background, noise, limit at SNR 5 (mag with `SKYZP`); m18 Photometry parity
-- [ ] t02 `pages/store.js`: keep on this device (IndexedDB, files unchanged), Keep/Delete dialog, Stored data panel
-- [ ] t03 `pages/record.js`: record `oafe-measure 1`, matching rules, rig form, target class; `pages/bench/index.json`
-- [ ] t04 `pages/bench.js`: Measures table, benchmark views 1/2/3, SVG graphs, tolerance sliders
-- [ ] t05 four languages, `sw.js`, wiki, CHANGELOG, CLAUDE.md decision line
-- Notes: plan `plans/m17-pages-measure/`. Starts after m18 lands on dev (shared `pages/lang`, `labels.js`, `exif.js`).
-  Model estimate for views with no matches deferred until a point-source model exists.
 ### m18-sky-meter — sky brightness (SQM) at each session's end, optics as separate values · status: shipped v0.22.0-beta.9, waits for the sky night
 - [ ] t06 sky night (bench, user's go to flash): values vs a typical SQM, zero point across the frame, star counts per
   eyepiece, the matched-pair rms in the session text, the 30 s budget, PSRAM use (sky buffers ~1.8 MB, catalog stars
@@ -202,6 +194,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   m03 -> m08 -> m15 chain lands it also gets m03's STOP count and m15's LCD-move gate. Depends on m18.
 
 ## Fixes
+- Compare page (m17) left: view 2's SNR per sqrt(total exposure) plot; tolerance sliders not remembered; a missing
+  `GAIN` counts as x1; Keep and the benchmark untested in Safari and Firefox; measures unverified on real Link stacks (sky night).
 - Linux gcc -O2 `-Wformat-truncation`: `firmware/link/src/core/Session.cpp:520` copies a key into `MasterPick::key[12]`
   (pre-existing; CI builds at -O0 and passes). Size the buffer to the longest key or use the key's own length.
 <!-- Bugs and small changes that are not worth a milestone; each ships as a fix. -->

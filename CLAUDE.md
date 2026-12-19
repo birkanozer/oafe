@@ -250,7 +250,8 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   table (`tools/make_pages_ngc.py`, CC BY-SA 4.0, credited on the page) for the Pages calculator; never committed or
   attached to a release, and the Link still builds `objects.bin` itself. The calculator's model (`pages/reach.js`) is
   `reach_estimate.py`'s, kept equal by a test.
-- 2026-12-19 Compare page (m16) on GitHub Pages only: files are read in the browser and never uploaded or stored; the
+- 2026-12-19 Compare page (m16) on GitHub Pages only: files are read in the browser and never uploaded; they stay in memory unless
+  the user switches on Keep on this device (m17: IndexedDB `oafe-cmp`, files unchanged plus records); the
   site's location (SITELAT/SITELONG, GPS, foreign site keys, SKYALT/SKYALTB) is never shown or copied (`pages/labels.js`).
 - 2026-12-19 Camera temperature sensor On by default (user): trusted only after the pull-down probe sees a divider and 15 steady readings (30 s, spread <= 2 C, -25..60 C); untrusted = notemp.
 - 2026-12-20 No USB mass-storage drive on the Link (m19 dropped, user): the Link stays fixed on the telescope; files go

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.10] - 2026-12-20
+
+### Added
+- **Compare page benchmark (m17; built, not bench-tested).** The compare page measures FITS images in the browser (stars,
+  FWHM, background, noise, star SNR, the limit at SNR 5 in ADU/s, in magnitudes with the Link's `SKYZP`) and has three
+  views: Measures, and a Benchmark that sets an image beside images of a similar rig and sky (my rig against the others,
+  best exposure x gain, another rig normalised; across gains and rigs the limit is in magnitudes where the image has
+  them, else ADU/s divided by the gain). A file without optics cards gets a small form. A measurement record
+  holds no site value, no pointing and no time. Text in five languages; wiki page Compare Images.
+- **Keep on this device** (off by default): stores the opened files unchanged and their records in the browser's
+  IndexedDB, with a Keep or Delete dialog on the next visit (Keep opens the kept images again) and a Stored data panel. Without it nothing is stored, as
+  before; nothing is ever uploaded. `pages/bench/index.json` (empty) is the future shared image list.
+
 ## [v0.22.0-beta.9] - 2026-12-20
 
 ### Added

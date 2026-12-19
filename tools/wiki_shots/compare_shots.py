@@ -54,6 +54,10 @@ def main():
     os.makedirs(out, exist_ok=True)
     common = [card("SWCREATE", "OAFE Link 0.22.0", True), card("BAYERPAT", "RGGB", True), card("OBJECT", "M42", True),
               card("GAIN", 2), card("SITELAT", 12.5), card("SITELONG", 34.5)]  # a made-up place
+    # made-up optics and sky cards (as the Link writes them) so the Measures and Benchmark views have rows and matches
+    common += [card("APTDIA", 80), card("TELFOCAL", 400), card("FOCALLEN", 400), card("PIXSCALE", 2.0),
+               card("INSTRUME", "OAFE camera", True), card("CAMPOS", "prime", True), card("SKYMAG", 20.8),
+               card("SKYZP", 24.1), card("SKYMETH", "oafe-sky 1", True), card("SKYALTB", 40)]
     f10 = field(1, 0.025, 1.0)
     fits(os.path.join(out, "M42_10s_x2_001.fits"), 16, [int(v * 127) * 256 for v in f10],
          common + [card("EXPTIME", 10), card("IMAGETYP", "Light Frame", True)])
