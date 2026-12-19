@@ -69,20 +69,17 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Site latitude from the image or typed, never required; date/time and target give altitude and airmass; the Moon's
     position and phase give a rough sky-brightness note.
   - Graphs: the square-root line drawn for reference; one series per rig / preset / firmware version.
-### m18-sky-meter — every plate-solved frame gives the camera's zero point and the sky brightness · status: planned · est. 1.5 d
-- [ ] t01 Link `core/Photometry`: matched Tycho stars' aperture flux, zero-point fit, extinction; native tests
-- [ ] t02 `core/Photometry`: background -> mag/arcsec² with the solve's pixel scale, Moon and twilight flags
-- [ ] t03 `hw/Session`, `core/Fits`, solve result: zero point and sky brightness in the session text and FITS
-- [ ] t04 `app/` Camera page readout, five languages, wiki
-- [ ] t05 `pages/calc`: takes the measured SQM from the Link page; marks measured vs assumed inputs
-- [ ] t07 optics in FITS and EXIF as separate values (user 2026-12-19): telescope focal length, eyepiece, Barlow, camera
-  lens, beside the effective focal length (`FOCALLEN`, kept); sky brightness in EXIF too
-- [ ] t06 sky night: the zero point against the catalog stars across the frame
-- Notes: user 2026-12-12. No real-sky frames exist yet (the 2026-12-08 night was an artificial rig), so t01-t02 test on
-  synthetic frames and the numbers are unverified until t06's first clear night; m21 and m22 wait on that night too.
-  - Green channel; the frame's bin and gain; a `SKYMAG`-style FITS card; logged per session so nights compare.
-  - No SQM meter or light-pollution map is used (user 2026-12-12). t05 is the shipped calculator's leftover ("after the
-    calibration session, show measured numbers and say which inputs are assumptions").
+### m18-sky-meter — the Link measures the sky brightness (SQM) at each session's end and writes it with the optics as separate values · status: active · est. 2 d (1-1.5 elapsed)
+- [ ] t01 two-block FITS headers (one reader helper) and optics cards (TELFOCAL, EYEPFL, EYEPAFOV, BARLOW, CAMLENS,
+  CAMPOS; FOCALLEN kept) in FITS and EXIF; camera-lens prompt on the phone
+- [ ] t02 `core/Photometry`: forced aperture photometry at catalog positions, zero point, sky per star, Sun/Moon flags
+- [ ] t03 session end: last light frame measured before the stack, SKY cards, `sky:` line, re-stack copy
+- [ ] t04 phone value, `pages/calc?sky=`, five languages, wiki, CHANGELOG
+- [ ] t06 sky night (bench, user's go): values vs a typical SQM, zero point across the frame, star counts per eyepiece
+- Notes: design `plans/m18-sky-meter/design.md`, plan `plan.md` (approved 2026-12-19). Numbers are a model until t06:
+  25 mm gives 13-18 usable stars, 12.5 mm often `fewstars`; dark sites get a lower bound (`floor`); no master dark ->
+  no SQM. Measure sky (C, zenith) moved to m27.
+
 ### m19-usb-drive — the Link's native USB shows the SD card to a PC as a thumb drive · status: planned · est. 1.5 d
 - [ ] t01 Link native port to TinyUSB composite: CDC console (same gates), 1200-baud touch into the ROM loader
 - [ ] t02 `hw/Sd` MSC: media present / not ready, unmount while the PC has it, remount at eject; host tests
@@ -219,11 +216,20 @@ file. Slices and their order: `docs/architecture.md` §8.
   temperature, sky brightness), opens images in the m16 viewer (`addImage`)
 - [ ] t05 five languages, wiki, CONTRIBUTING in the image repo
 - Notes: user 2026-12-19. Benchmark across similar rigs, show users what to expect, derive better settings later.
+  - Export rule (m18 design): `SKYALT`/`SKYALTB` re-binned or stripped, compare sky values only with the same `SKYMETH`.
   Contributions by e-mail or GitHub PR for now. Images in a separate public repo from the start (never in this repo's
   history). Depends on m16 and m18 (sky brightness computed on the device, written to FITS and EXIF). Latitude rounded,
   no longitude (the Link's location setting already has off / fuzzy / lat / exact: `core/Optics opticsSite`).
   - Ask at start: the required values, the repo name and licence (CC BY 4.0 proposed), permission to create the repo,
     FITS or JPEG plus metadata only (GitHub size limits).
+
+### m27-sky-zenith — Measure sky button: the mount goes to the zenith, measures the sky, goes back · status: planned · est. 1 d
+- [ ] t01 Link run: zenith GoTo (HA -0.3 h, Dec = latitude) from `:XGL#`/`:Gt#`, own move gate from idle, lease, STOP,
+  RA-ring limit check on the Link (the Drive never refuses for limits), return to the tracked target or home
+- [ ] t02 one session-mode frame (longer exposure allowed), m18 photometry, sky log `NIGHTS/<night>/SKY.txt`, card scan
+- [ ] t03 Camera page button and progress, five languages, wiki
+- Notes: rulings in `plans/m18-sky-meter/design.md` "m27-sky-zenith" (user 2026-12-19: zenith, SQM only). After the
+  m03 -> m08 -> m15 chain lands it also gets m03's STOP count and m15's LCD-move gate. Depends on m18.
 
 ## Fixes
 <!-- Bugs and small changes that are not worth a milestone; each ships as a fix. -->
