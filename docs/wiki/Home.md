@@ -21,6 +21,7 @@ guide and take stacked images from a phone, or from the board's own small screen
 - [Drive LCD Guide](Drive-LCD-Guide): every screen of the onboard LCD.
 - [Link and Phone Guide](Link-and-Phone-Guide): WiFi, every page and box of the phone page, Stellarium.
 - [Images and Sessions](Images-and-Sessions): the Images page and the Link's SD card by night: view, download, delete.
+- [Compare Images](Compare-Images): the compare page on GitHub Pages: FITS and JPEG side by side, one zoom and stretch, blink, header table.
 - [Camera and Imaging](Camera-and-Imaging): the Frame and Live views, Centre on target, optics presets, sessions,
   darks, plate solving, polar alignment, automatic guiding, autofocus.
 - [Star Catalog](Star-Catalog): the plate-solving catalog, the Tycho IDs and the object catalog on the SD card.

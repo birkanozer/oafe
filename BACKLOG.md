@@ -49,14 +49,6 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] t05 bench (needs m08): the Fixes item "Bench: Drive LCD priority (m15)"
 - Notes: branch `feature/m15-lcd-priority` (on m08), local only; `plans/m15-lcd-priority/` on the branch. `:XU#` fields
   20 `lcd`, 21 `lcdn`. User 2026-12-11: "the Drive LCD always has priority".
-### m16-pages-compare — compare stacks and frames in the browser on the Pages site, nothing uploaded · status: active · est. 1.5 d
-- [ ] t01 `pages/fits.js`, `pages/exif.js`: FITS and JPEG EXIF readers, node tests
-- [ ] t02 `pages/imgcore.js`: units (Link files in 8-bit ADU), orientation, debayer, statistics, stretch, probe
-- [ ] t03 `pages/compare.worker.js` + page: load, caps, grid, shared view, per-image controls, linked stretch
-- [ ] t04 blink, header table, probe UI, labels and grouping (`pages/labels.js`)
-- [ ] t05 five languages, links, `sw.js`, wiki page, CHANGELOG
-- Notes: user 2026-12-10, redesigned 2026-12-19 as the first of three (m16 viewer, m18 device values, m26 image
-  database). Spec `plans/m16-pages-compare/design.md` (rulings 1-11), plan `plan.md`. Pages-only (approach A).
 ### m17-pages-measure — the compare page gives normalised numbers and graphs across rigs and versions · status: planned · est. 1.5 d
 - [ ] t01 `pages/` optics from the FITS cards or typed: effective focal length, arcsec/px, field, pupils, area
 - [ ] t02 Worker star measures: star finder, FWHM in arcsec, background and noise, SNR, faintest star where solved

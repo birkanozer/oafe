@@ -109,9 +109,10 @@ That is three milestones (user, 2026-12-19: split approved, run in parallel with
 - Inputs: `<input type=file multiple accept=".fits,.fit,.fts,.jpg,.jpeg">`, drag and drop on the page, and a folder
   button only where `webkitdirectory` is supported (hidden on iOS). A folder adds its FITS and JPEG files, skipping the
   rest.
-- At most **8 images** open at once, at most **12 megapixels in total** and **6 megapixels per image** on a touch device
-  (`pointer: coarse`), 48 / 24 on others (ruling: 8 binned 1280x948 images, 1.2 MP each, fit in either; Float32 data
-  plus RGBA crops stay near 100 MB on a phone). Beyond that the
+- At most **8 images** open at once, at most **24 megapixel-equivalents in total** and **6 megapixels per image** on a touch
+  device (`pointer: coarse`), 48 / 24 on others. The caps count prepared bytes in units of 8 B per pixel: a mono FITS
+  counts 1 per pixel, a colour (Bayer or RGB) FITS 2, so 8 binned 1280x948 Link mosaics (1.2 MP each, 19 equivalents)
+  fit on a phone (~192 MB of Float32 data plus RGBA crops). Beyond that the
   page says why and opens nothing more. Each file is read with `file.arrayBuffer()`, parsed in the Worker (so a big
   file never blocks the page), and the original buffer is dropped once parsed.
 - JPEG: decoded with `createImageBitmap`, drawn to an OffscreenCanvas in the Worker, kept as 8-bit RGB; its EXIF gives
@@ -201,7 +202,7 @@ That is three milestones (user, 2026-12-19: split approved, run in parallel with
 
 ## Rulings (the main loop's calls, for the user to check)
 
-1. 8 images; 12 MP in total and 6 MP per image on a phone, 48 / 24 elsewhere; Float32 kept.
+1. 8 images; 24 MP-equivalent in total (mosaics count x2) and 6 MP per image on a phone, 48 / 24 elsewhere; Float32 kept.
 2. Linked stretch on by default; reference = the first image.
 3. Images of different sizes share the view by relative position.
 4. No filtering, no saved sessions, no link from the Link's phone page in m16.

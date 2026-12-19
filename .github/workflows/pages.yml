@@ -1,5 +1,6 @@
-# The Pages site: the location hop (pages/loc.html, https://<owner>.github.io/<repo>/loc.html) and the imaging
-# calculator and explainer (calc.html, explain.html; their object table ngc.json is built here, never committed).
+# The Pages site: the location hop (pages/loc.html, https://<owner>.github.io/<repo>/loc.html), the imaging
+# calculator and explainer (calc.html, explain.html; their object table ngc.json is built here, never committed) and
+# the image compare page (compare.html).
 # Deploys from the default branch (dev) when pages/ or this file change, or by hand. One-time setup by the repo owner:
 # Settings > Pages > Source: GitHub Actions. Nothing else is needed when deploying from the default branch (the
 # github-pages environment allows it by default).

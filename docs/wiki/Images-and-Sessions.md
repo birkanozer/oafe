@@ -166,6 +166,9 @@ A RAW frame is about 2.4 MB and a stack FITS about 4.9 MB; over the Link's WiFi 
 **View** opens a JPEG or a FITS file at full size above the page; **Download** there saves it, **Close** (or STOP) ends
 the transfer.
 
+To set images side by side (two stacks, a frame and its stack, tonight and last week) with one zoom, one stretch, blink
+and a header table, open the downloaded files in the [compare page](Compare-Images); nothing is uploaded.
+
 ## Deleting
 
 Every delete asks first and cannot be undone. A file goes at once; a session or dark run goes a file at a time, with

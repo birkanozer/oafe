@@ -1,14 +1,19 @@
-// Service worker of the Pages site: network first, the cached copy when offline. The location hop (loc.html) and its
-// text (text.js, lang/) are cached at install; the calculator and explainer files when first fetched (ngc.json is
-// large: never on loc.html's account).
+// Service worker of the Pages site: network first, the cached copy when offline. The location hop (loc.html), its
+// text (text.js, lang/) and the compare page's files are cached at install (so the compare page works offline after one
+// visit); the calculator and explainer files when first fetched (ngc.json is large: never on loc.html's account).
 const CACHE = "oae-loc-2";
 const HOP = ["loc.html", "text.js", "lang/en.js", "lang/tr.js", "lang/de.js", "lang/fr.js", "lang/es.js"];
-const FILES = [...HOP, "calc.html", "calc.js", "explain.html", "explain.js", "reach.js", "rig.js", "pages.css", "ngc.json"];
+const COMPARE = ["compare.html", "compare.js", "compare.worker.js", "fits.js", "exif.js", "imgcore.js", "labels.js",
+  "pages.css"];
+const FILES = [...HOP, "calc.html", "calc.js", "explain.html", "explain.js", "reach.js", "rig.js", "pages.css", "ngc.json",
+  "compare.html", "compare.js", "compare.worker.js", "fits.js", "exif.js", "imgcore.js", "labels.js"];
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(HOP)).then(() => self.skipWaiting()));
+  // the hop must be cached; a missing compare file must not break the install
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(HOP).then(() => c.addAll(COMPARE).catch(() => {}))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim())); // the first visit's page is controlled at once
 });
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);

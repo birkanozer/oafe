@@ -71,6 +71,8 @@ Web pages (GitHub Pages, no install, any phone or computer):
   can reach from your site, tonight and over the year, and a session planner with the Moon.
 - [Imaging explainer](https://birkanozer.github.io/oafe/explain.html): surface brightness, exit pupil, read noise,
   throughput, the sky, the Moon and sky-glow removal, in plain words, worked out for your own rig.
+- [Image compare](https://birkanozer.github.io/oafe/compare.html): FITS and JPEG files from the Link (or FITS from any
+  software) side by side with one zoom, one stretch, blink, a pixel probe and a header table; nothing leaves the browser.
 - [Location hop](https://birkanozer.github.io/oafe/loc.html): hands the phone's GPS position to the Link page (opened
   from the Link's Settings > Location).
 

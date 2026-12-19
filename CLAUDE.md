@@ -8,7 +8,7 @@ roadmap live in `docs/architecture.md`, history in `CHANGELOG.md` and git.
 OAFE (OpenAstroFirmware Extended), an unofficial OpenAstroExplorer (OAE) mount controller, not affiliated with
 OpenAstroTech. Two firmware parts: **OAFE Drive** in `firmware/drive/` (the mount controller: OpenAstroTracker-Firmware
 v1.14.0 fork ported to the MKS Robin E3 v1.1, STM32F103RC, and other 3D-printer boards) and **OAFE Link** in
-`firmware/link/` (the ESP32-S3 CAM module: phone hotspot or own access point, plain HTTP + WebSocket + TCP :4030), `app/` (web page served by the Link, one file per language in `app/lang/`), `pages/` (the GitHub Pages site: the location hop, the imaging calculator and explainer). Firmware owns
+`firmware/link/` (the ESP32-S3 CAM module: phone hotspot or own access point, plain HTTP + WebSocket + TCP :4030), `app/` (web page served by the Link, one file per language in `app/lang/`), `pages/` (the GitHub Pages site: the location hop, the imaging calculator and explainer, the image compare page). Firmware owns
 motion, limits, homing and settings; the phone owns astronomy math and UI; the Link frames client bytes,
 shares the Drive UART link between clients through an arbiter and adds its own `:XN` polls, one command in flight.
 Read `firmware/link/CLAUDE.md` before touching `firmware/link/`.
@@ -250,4 +250,6 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   table (`tools/make_pages_ngc.py`, CC BY-SA 4.0, credited on the page) for the Pages calculator; never committed or
   attached to a release, and the Link still builds `objects.bin` itself. The calculator's model (`pages/reach.js`) is
   `reach_estimate.py`'s, kept equal by a test.
+- 2026-12-19 Compare page (m16) on GitHub Pages only: files are read in the browser and never uploaded or stored; the
+  site's location (SITELAT/SITELONG, GPS, foreign site keys, SKYALT/SKYALTB) is never shown or copied (`pages/labels.js`).
 - 2026-12-19 Camera temperature sensor On by default (user): trusted only after the pull-down probe sees a divider and 15 steady readings (30 s, spread <= 2 C, -25..60 C); untrusted = notemp.

@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- OAFE image compare (Pages): FITS and JPEG files from the OAFE Link (or any FITS) side by side with one zoom, one
+     centre and one stretch. The files are parsed in compare.worker.js (fits.js, exif.js, imgcore.js) and never leave
+     the browser; only view settings are kept. Text in pages/lang/. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>OAFE image compare</title>
+<link rel="stylesheet" href="pages.css">
+</head>
+<body data-title="cmpTitle" class="cmp">
+<header>
+  <h1 data-t="cmpTitle"></h1>
+  <a href="calc.html" data-t="navCalc"></a>
+  <a href="explain.html" data-t="navExplain"></a>
+  <label><span data-t="langPick"></span> <select id="lang"></select></label>
+</header>
+<main>
+  <p id="unsupported" role="alert" data-t="cmpUnsupported" hidden></p>
+  <div id="app">
+    <p data-t="cmpIntro"></p>
+    <div class="grid">
+      <label><span data-t="cmpOpen"></span>
+        <input id="files" type="file" multiple accept=".fits,.fit,.fts,.jpg,.jpeg"></label>
+      <label id="folderBox" hidden><span data-t="cmpFolder"></span>
+        <input id="folder" type="file" webkitdirectory></label>
+    </div>
+    <p class="dim" id="caps"></p>
+    <p class="dim" data-t="cmpPrivacy"></p>
+    <div id="msg" role="status"></div>
+    <p id="linkBox" hidden>
+      <label><input id="linked" type="checkbox" checked> <span data-t="cmpLinked"></span></label></p>
+    <p id="sepNote" class="dim" hidden></p>
+    <p id="tools" hidden>
+      <label class="inline"><span data-t="cmpSort"></span>
+        <select id="sort"><option value="group" data-t="cmpSortGroup"></option>
+          <option value="file" data-t="cmpSortFile"></option></select></label>
+      <button type="button" id="bkToggle" aria-pressed="false" hidden data-t="cmpBlink"></button></p>
+    <section id="blink" hidden>
+      <p class="label" id="bkLabel" aria-live="polite"></p>
+      <div class="view"><canvas id="bkCanvas" tabindex="0" role="img"></canvas><i class="cross" hidden></i></div>
+      <p><button type="button" id="bkPlay"></button>
+        <label class="inline"><span data-t="cmpSpeed"></span>
+          <select id="bkSpeed"><option value="500" data-t="cmpHalfSec"></option>
+            <option value="1000" selected data-t="cmpOneSec"></option>
+            <option value="2000" data-t="cmpTwoSec"></option></select></label></p>
+      <p class="dim" data-t="cmpBlinkNote"></p>
+    </section>
+    <div id="grid" class="cmp-grid"></div>
+    <details id="tableBox" hidden>
+      <summary data-t="cmpTable"></summary>
+      <p class="dim" data-t="cmpTableNote"></p>
+      <p><button type="button" id="copy" data-t="cmpCopy"></button> <span id="copyNote" role="status"></span></p>
+      <div class="scroll" id="hdrScroll" tabindex="0" role="region"><table id="hdr"></table></div>
+    </details>
+    <p id="probeOut" aria-live="off" hidden></p>
+  </div>
+</main>
+<template id="panelT">
+  <section class="panel">
+    <div class="view"><canvas tabindex="0" role="img"></canvas><i class="cross" hidden></i></div>
+    <p class="label"></p>
+    <label class="pick" hidden><input type="checkbox" checked> <span data-t="cmpPick"></span></label>
+    <details class="menu">
+      <summary data-t="cmpMenu"></summary>
+      <div class="fits">
+        <label><span data-t="cmpBayer"></span><select class="bayer">
+          <option value="auto" data-t="cmpAuto"></option>
+          <option value="RGGB">RGGB</option><option value="BGGR">BGGR</option>
+          <option value="GRBG">GRBG</option><option value="GBRG">GBRG</option>
+          <option value="mono" data-t="cmpMono"></option>
+        </select></label>
+        <p><button type="button" class="flip" data-t="cmpFlip"></button></p>
+        <label><span data-t="cmpBlack"></span> <output class="o-black"></output>
+          <input type="range" class="s-black"></label>
+        <label><span data-t="cmpMid"></span> <output class="o-mid"></output>
+          <input type="range" class="s-mid" min="0.001" max="0.999" step="0.001"></label>
+        <label><span data-t="cmpWhite"></span> <output class="o-white"></output>
+          <input type="range" class="s-white"></label>
+        <p class="dim linked-note" data-t="cmpLinkedNote" hidden></p>
+        <p><button type="button" class="reset" data-t="cmpReset"></button>
+          <button type="button" class="ref" data-t="cmpRef"></button></p>
+      </div>
+      <p class="dim jpeg" data-t="cmpAsStoredNote"></p>
+      <p><button type="button" class="remove" data-t="cmpRemove"></button></p>
+    </details>
+  </section>
+</template>
+<script type="module" src="compare.js"></script>
+</body>
+</html>

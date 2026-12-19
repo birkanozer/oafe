@@ -11,6 +11,7 @@
 - [Link and Phone Guide](Link-and-Phone-Guide)
 - [Camera and Imaging](Camera-and-Imaging)
 - [Images and Sessions](Images-and-Sessions)
+- [Compare Images](Compare-Images)
 - [Star Catalog](Star-Catalog)
 - [Field Reference](Field-Reference)
 - [Updates](Updates)

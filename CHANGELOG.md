@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.8] - 2026-12-19
+
+### Added
+- **Compare page** (m16, GitHub Pages `compare.html`; built, not bench-tested): opens up to 8 FITS and JPEG files (the
+  Link's, or FITS from any software) side by side in the browser, nothing uploaded or stored: one zoom and pixel probe
+  (value, background, noise per image), a linked or separate stretch, blink, a header table with Copy as text, Bayer
+  override and flip; the site's location is never shown. Five languages, linked from the calculator and explainer, cached
+  by the Pages service worker when the page is first opened, so it works offline after one online visit; wiki page Compare Images.
+
 ### Docs
 - Supply sense (wiring and the wiki): a 1 % error on R_bot moves the reading by about 0.25-0.3 V (1.2-1.5 V for a 5 %
   part), not 0.4 V.

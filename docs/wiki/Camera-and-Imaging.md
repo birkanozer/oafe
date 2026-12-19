@@ -107,6 +107,7 @@ in Settings > Optics first"), FITS files get no optics cards, and guiding runs o
 
 What a setup can show before you buy or set it up: the **imaging calculator** on the project's GitHub Pages site
 (<https://birkanozer.github.io/oafe/calc.html>, also linked at the top of Settings > Optics; it needs internet).
+To compare your own images there is a second Pages tool, [Compare Images](Compare-Images).
 
 - **Your rig**: telescope; each eyepiece with its own apparent field (and an optional name, so two 10 mm eyepieces
   with different fields both count); Barlows and reducers ("none" is always in the table); a **camera** profile (the

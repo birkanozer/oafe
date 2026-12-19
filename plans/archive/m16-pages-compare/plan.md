@@ -30,7 +30,7 @@ task.
   only view settings may go to `localStorage` (keys prefixed `oafe-cmp-`).
 - `SITELAT`, `SITELONG` and every EXIF GPS field are never shown, never returned by `exif.js`, never in Copy as text.
 - Browsers: iOS 16.4+ Safari, current Chrome and Firefox; older: one "not supported" message (no fallback path).
-- Caps: 8 images; on `matchMedia("(pointer: coarse)")` 12 MP total and 6 MP per image, else 48 MP / 24 MP.
+- Caps: 8 images; on `matchMedia("(pointer: coarse)")` 24 MP total (prepared bytes, colour x2) and 6 MP per image, else 48 MP / 24 MP.
 - Link files (`SWCREATE` starting `OAFE Link`) in 8-bit ADU: BITPIX 16 value / 256; BITPIX -32 value x 255.
 - Text: every visible string is a key in `pages/lang/en.js` (and, by t05, all five files); `tools/check_app_text.py` passes.
 - Test fixtures are synthetic (made by the tests); no real images, no personal data (`leak_scan`).
