@@ -153,3 +153,11 @@ the user keeps them on the device; site values still never shown or copied).
 - [ ] Step 1: every new `en.js` key in the other four files (`tools/check_app_text.py` passes).
 - [ ] Step 2: wiki page and shots re-rendered.
 - [ ] Step 3: commit `docs(pages): benchmark views in five languages, wiki`.
+
+## Notes from m18 as shipped (v0.22.0-beta.9)
+
+- `EXPTIME` is one frame's exposure in stacks too: total exposure = `EXPTIME` x frame count.
+- `SKYALT` (whole degrees) appears only in location mode `exact`; otherwise `SKYALTB` (10° band). Both go to the record's band.
+- `SKYERR` reasons include `noscale` and `busy` besides those in the m18 design (`plans/archive/m18-sky-meter/design.md`).
+- `SKYZP` unit: the sum of a 2x2 CFA cell's four pixels in 8-bit ADU, per one frame's exposure.
+- The m16 `exif.js` already parses `KEY=value` with spaces; no fix pending.
