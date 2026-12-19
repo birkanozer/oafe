@@ -68,7 +68,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   RA/DEC); short check only; RA has no backlash figure (low load = "check the belt"); nightly verdicts are suggestions
   until measured (cold grease). After the spike: base branch (dev vs the m03/m08/m15 chain) and the low-sensitivity
   fallback (reduced current) are decided, then plan.md.
-### m21-sky-benchmark — one short and one long sky test, the same on every rig · status: planned · est. 2 d
+### m21-sky-benchmark — one short and one long sky test, the same on every rig · status: plan ready (plans/m21-sky-benchmark) · est. 2 d
 - [ ] t01 `core/` field pick from the site latitude (north and south fields), Tycho magnitudes from the card; tests
 - [ ] t02 `hw/Session` short test: GoTo, plate solve, a fixed sequence
 - [ ] t03 `hw/Session` long test: every default Frame preset at the default frame count, with its dark
@@ -86,7 +86,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     noise, conditions (altitude, Moon phase and distance, sky background, sensor and die temperature).
   - The page asks before each run whether to include the location in its files, whatever the setting says.
   - Ask at start (open since 2026-12-10): ship the short test alone first? Which fixed sequence and report form?
-### m22-reach-filter — the catalog shows what the selected optics can reach from the site, with session presets · status: planned · est. 2 d
+### m22-reach-filter — the catalog shows what the selected optics can reach from the site, with session presets · status: plan ready (plans/m22-reach-filter) · est. 2 d
 - [ ] t01 Link `core/` reach matrix from `objects.bin` per optics preset, `/OAFE/CATALOG/reach.bin`; test vs `reach_estimate.py`
 - [ ] t02 Link view-time site filter: "Tonight" / "Next 5 nights", dark hours, low and short-night hints
 - [ ] t03 `app/` catalog, object search and star chart layer: "Only what this optics can show"
