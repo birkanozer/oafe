@@ -49,18 +49,14 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] t05 bench (needs m08): the Fixes item "Bench: Drive LCD priority (m15)"
 - Notes: branch `feature/m15-lcd-priority` (on m08), local only; `plans/m15-lcd-priority/` on the branch. `:XU#` fields
   20 `lcd`, 21 `lcdn`. User 2026-12-11: "the Drive LCD always has priority".
-### m17-pages-measure — the compare page gives normalised numbers and graphs across rigs and versions · status: planned · est. 1.5 d
-- [ ] t01 `pages/` optics from the FITS cards or typed: effective focal length, arcsec/px, field, pupils, area
-- [ ] t02 Worker star measures: star finder, FWHM in arcsec, background and noise, SNR, faintest star where solved
-- [ ] t03 conditions and normalisation: altitude, airmass, Moon note; SNR per sqrt(exposure), per area, at an airmass
-- [ ] t04 graphs: SNR vs total exposure, faintest mag vs time, FWHM vs altitude, noise vs gain
-- [ ] t05 `pages/lang` five languages, wiki
-- Notes: hardware-free; depends on m16 (faintest magnitude also on m18's zero point).
-  - Optics reuse `pages/rig.js`/`reach.js`: telescope (aperture, focal length), eyepiece, Barlow / reducer, camera lens;
-    exit pupil against the lens' entrance pupil = light lost.
-  - Site latitude from the image or typed, never required; date/time and target give altitude and airmass; the Moon's
-    position and phase give a rough sky-brightness note.
-  - Graphs: the square-root line drawn for reference; one series per rig / preset / firmware version.
+### m17-pages-measure — the compare page measures each image and benchmarks it against matching images · status: planned · est. 2-2.5 d (~1.5 elapsed)
+- [ ] t01 `pages/measure.js`: stars, FWHM, background, noise, limit at SNR 5 (mag with `SKYZP`); m18 Photometry parity
+- [ ] t02 `pages/store.js`: keep on this device (IndexedDB, files unchanged), Keep/Delete dialog, Stored data panel
+- [ ] t03 `pages/record.js`: record `oafe-measure 1`, matching rules, rig form, target class; `pages/bench/index.json`
+- [ ] t04 `pages/bench.js`: Measures table, benchmark views 1/2/3, SVG graphs, tolerance sliders
+- [ ] t05 four languages, `sw.js`, wiki, CHANGELOG, CLAUDE.md decision line
+- Notes: plan `plans/m17-pages-measure/`. Starts after m18 lands on dev (shared `pages/lang`, `labels.js`, `exif.js`).
+  Model estimate for views with no matches deferred until a point-source model exists.
 ### m18-sky-meter — the Link measures the sky brightness (SQM) at each session's end and writes it with the optics as separate values · status: active · est. 2 d (1-1.5 elapsed)
 - [ ] t01 two-block FITS headers (one reader helper) and optics cards (TELFOCAL, EYEPFL, EYEPAFOV, BARLOW, CAMLENS,
   CAMPOS; FOCALLEN kept) in FITS and EXIF; camera-lens prompt on the phone
