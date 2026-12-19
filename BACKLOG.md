@@ -193,12 +193,12 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Ask at start: the required values, the repo name and licence (CC BY 4.0 proposed), permission to create the repo,
     FITS or JPEG plus metadata only (GitHub size limits).
 
-### m27-sky-zenith — Measure sky button: the mount goes to the zenith, measures the sky, goes back · status: planned · est. 1 d
+### m27-sky-zenith — Measure sky button: the mount goes to the zenith, measures the sky, goes back · status: ready (plan approved 2026-12-20, coded when its turn comes) · est. 1 d
 - [ ] t01 Link run: zenith GoTo (HA -0.3 h, Dec = latitude) from `:XGL#`/`:Gt#`, own move gate from idle, lease, STOP,
   RA-ring limit check on the Link (the Drive never refuses for limits), return to the tracked target or home
 - [ ] t02 one session-mode frame (longer exposure allowed), m18 photometry, sky log `NIGHTS/<night>/SKY.txt`, card scan
 - [ ] t03 Camera page button and progress, five languages, wiki
-- Notes: rulings in `plans/archive/m18-sky-meter/design.md` "m27-sky-zenith" (user 2026-12-19: zenith, SQM only). After the
+- Notes: design and plan `plans/m27-sky-zenith/` (rulings user 2026-12-19: zenith, SQM only). After the
   m03 -> m08 -> m15 chain lands it also gets m03's STOP count and m15's LCD-move gate. Depends on m18.
 
 ## Fixes
