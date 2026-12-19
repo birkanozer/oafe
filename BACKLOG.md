@@ -68,17 +68,6 @@ file. Slices and their order: `docs/architecture.md` §8.
   25 mm gives 13-18 usable stars, 12.5 mm often `fewstars`; dark sites get a lower bound (`floor`); no master dark ->
   no SQM. Measure sky (C, zenith) moved to m27.
 
-### m19-usb-drive — the Link's native USB shows the SD card to a PC as a thumb drive · status: planned · est. 1.5 d
-- [ ] t01 Link native port to TinyUSB composite: CDC console (same gates), 1200-baud touch into the ROM loader
-- [ ] t02 `hw/Sd` MSC: media present / not ready, unmount while the PC has it, remount at eject; host tests
-- [ ] t03 Settings toggle "USB drive" (refused while a session, stack, download or update runs), API, page, five languages
-- [ ] t04 `tools/oafe_console.py`, self-test runner, card dump on the new CDC; installer flashing path if it uses the port
-- [ ] t05 docs: Manual-Installation, `docs/installer.md` + wiki copy, wiki Advanced Usage, `firmware/link/CLAUDE.md`, Decision
-- [ ] t06 bench: Windows, macOS, Linux mount and eject, copy speed, flash by touch, console beside the drive
-- Notes: user 2026-12-07 (plan: the native port moves from USB Serial/JTAG to TinyUSB for good, one composite device,
-  the MSC drive always enumerated; the toggle only presents or hides the media). USB full speed: ~1 MB/s at best.
-  - Ask at start (open since 2026-12-10): JTAG is lost and flashing goes by the 1200-baud touch or the BOOT button (a
-    crash before USB starts needs the button): accepted?
 ### m20-mount-check — RA and DEC tightness, balance and belt tension measured from the drivers' load · status: planned · est. 1.5 d
 - [ ] t01 Drive Mount: read `SG_RESULT`/`CS_ACTUAL` along a fixed-speed test slew, LX200 extension, Link `ReplyShape`
 - [ ] t02 Link `core/`+`hw/`: the run (both axes and directions), baseline store, comparison; host tests

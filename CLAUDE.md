@@ -253,3 +253,5 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-12-19 Compare page (m16) on GitHub Pages only: files are read in the browser and never uploaded or stored; the
   site's location (SITELAT/SITELONG, GPS, foreign site keys, SKYALT/SKYALTB) is never shown or copied (`pages/labels.js`).
 - 2026-12-19 Camera temperature sensor On by default (user): trusted only after the pull-down probe sees a divider and 15 steady readings (30 s, spread <= 2 C, -25..60 C); untrusted = notemp.
+- 2026-12-20 No USB mass-storage drive on the Link (m19 dropped, user): the Link stays fixed on the telescope; files go
+  over WiFi, or by taking the SD card out for speed. The native port keeps USB Serial/JTAG.
