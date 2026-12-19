@@ -214,8 +214,10 @@ and the link-cable tap). The fuse stays after C1 so a short downstream still blo
 ## Camera temperature sensor (optional, not bench-tested)
 
 Optional: dark signal grows about 9 % per °C, so the Link can pick the master dark by the camera's temperature
-instead of one fixed one ([Dark frames](Camera-and-Imaging#dark-frames)). Off until you switch it on in
-Settings > Camera.
+instead of one fixed one ([Dark frames](Camera-and-Imaging#dark-frames)). On by default (Settings > Camera
+switches it Off). With no NTC fitted it shows no reading and darks stay `notemp`: the Link probes GPIO2 with the
+chip's internal pull-down first (a floating pin, or one with only an LED, reads near 0 V: "no sensor"), and a reading
+counts only after 30 s of steady values (15 in a row within 2 °C). Not bench-tested.
 
 [![Camera temperature sensor: 3V3, 10 kΩ, GPIO2, NTC to GND, 100 nF at the pin, the drilled heatsink, the readings](images/wiring-temp-sensor.png)](images/wiring-temp-sensor.svg)
 
@@ -230,7 +232,7 @@ Settings > Camera.
 - **Pin.** GPIO2 is the ESP32-S3 CAM's only free ADC1 pin (the camera, the focus motor and a strapping pin take the
   others; ADC2 does not work with WiFi on).
 - **IO2 LED.** Some Freenove-style boards have a blue LED on IO2. It pulls the reading on cold nights and, with no NTC
-  fitted, makes a plausible but wrong temperature: keep the sensor Off until the NTC is in, and lift the LED's resistor
-  if yours has one ([docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md)).
+  fitted, would make a plausible but wrong temperature: the pull-down probe and the 30 s steadiness check keep that out
+  of the darks, but lift the LED's resistor if yours has one and you fit an NTC ([docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md)).
 - **Divider resistor.** A 5 % part shifts every reading by about ±1 °C (1 %: ±0.2 °C): enter its measured value in
   Settings > Camera.

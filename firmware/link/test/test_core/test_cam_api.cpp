@@ -184,7 +184,8 @@ TEST(CamApiTest, PostNtc)
     ASSERT_EQ(post(R"({"vflip":true,"ntc":{"rf":9000},"quality":10})", c), CamPostVerdict::Apply);  // beside others
     EXPECT_TRUE(camTouchesCamera(c));
     EXPECT_TRUE(c.hasNtc && c.hasVflip && c.hasQuality);
-    EXPECT_FALSE(c.ntcOn);
+    EXPECT_TRUE(c.ntcOn);  // the default (On, kNtcDefaultOn) of a Link that never stored the setting
+    EXPECT_TRUE(bridge::kNtcDefaultOn);
     EXPECT_FLOAT_EQ(c.ntc.rFixed, 9000);
 
     ASSERT_EQ(post(R"({"vflip":true, "ntc" : { "rf" : 9000 } , "quality":10})", c), CamPostVerdict::Apply);  // spaces

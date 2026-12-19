@@ -250,3 +250,4 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   table (`tools/make_pages_ngc.py`, CC BY-SA 4.0, credited on the page) for the Pages calculator; never committed or
   attached to a release, and the Link still builds `objects.bin` itself. The calculator's model (`pages/reach.js`) is
   `reach_estimate.py`'s, kept equal by a test.
+- 2026-12-19 Camera temperature sensor On by default (user): trusted only after the pull-down probe sees a divider and 15 steady readings (30 s, spread <= 2 C, -25..60 C); untrusted = notemp.

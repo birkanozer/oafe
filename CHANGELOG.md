@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.7] - 2026-12-19
+
+### Changed
+- **Camera temperature sensor is On by default** (a Link that stored no setting; a stored On or Off is kept), made safe for
+  boards with no NTC: each read first probes GPIO2 with the chip's internal pull-down (a floating pin or an LED reads
+  near 0 V: no sensor), and a reading is used only after 15 in a row (30 s) within 2 °C, in -25 to +60 °C, with no step
+  over 3 °C. Until then the Camera page shows "--" and darks stay `notemp`. Not bench-tested.
+
 ## [v0.22.0-beta.6] - 2026-12-19
 
 ### Added

@@ -77,7 +77,7 @@ shared by every night ([Dark frames](Camera-and-Imaging#dark-frames)).
 
 A master is named `<exp>s_x<gain>_b2ispB_<step>.fits`. The two keys say how it was made: `b2ispB` is the mode (2x2
 hardware binning, ISP RAW, register set B), the step the camera's temperature. Without the camera temperature sensor
-([Hardware](Hardware#camera-temperature-sensor-optional-not-bench-tested)) it is always `notemp`, and a light subtracts
+([Hardware](Hardware#camera-temperature-sensor-optional-not-bench-tested)) it is always `notemp` (also with the sensor On and no NTC fitted), and a light subtracts
 only a master with the same keys. With the sensor on, the step is the median of the run's readings in 5 °C steps (`t5`,
 `t0`, `t-5`); a light takes the master of its own step, else the nearest within 10 °C, else the `notemp` one
 ([Dark frames](Camera-and-Imaging#dark-frames)). The dark list shows each step ("· 5 °C"); a `notemp` master shows

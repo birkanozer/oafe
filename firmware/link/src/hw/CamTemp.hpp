@@ -5,14 +5,15 @@
 #include "core/CamTemp.hpp"
 
 // The camera's NTC temperature sensor on cfg::kCamTempPin (GPIO2, ADC1 channel 1; -1 = the board has none), divider
-// 3.3 V -> rFixed -> pin -> NTC -> GND. The setting (on, NtcCfg) is in NVS ("ntc1"), Off by default: a board whose IO2
-// LED hangs on the pin reads a plausible but wrong temperature with no NTC fitted. core/CamTemp does the maths.
+// 3.3 V -> rFixed -> pin -> NTC -> GND. The setting (on, NtcCfg) is in NVS ("ntc1"), On by default. A board with no NTC
+// (GPIO2 floating, or the IO2 LED on it) has no reading: tick() probes the pin with its pull-down first, and `have` is
+// only the trusted state (core NtcTrust: 15 steady readings, 30 s). core/CamTemp does the maths.
 namespace bridge::camtemp
 {
 struct Reading
 {
     bool on;       // the setting
-    bool have;     // celsius is a reading (on, a pin, and the node voltage in range)
+    bool have;     // celsius is a trusted reading (on, a pin, probe passed, in range and steady for 30 s)
     float celsius;
     int mv;        // the last node voltage, 0 until the first one
     NtcCfg ntc;    // the setting, in the same snapshot

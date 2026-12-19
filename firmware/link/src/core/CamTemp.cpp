@@ -23,6 +23,27 @@ bool ntcCelsius(int mv, const NtcCfg &cfg, float &out)
     return std::isfinite(out);
 }
 
+void NtcTrust::feed(bool valid, float c)
+{
+    if (!valid || !std::isfinite(c) || c < -25 || c > 60 || (n_ > 0 && std::fabs(c - w_[(head_ + kCount - 1) % kCount]) > 3.0f))
+    {
+        n_ = 0;
+        return;
+    }
+    w_[head_] = c;
+    head_     = (head_ + 1) % kCount;
+    if (n_ < kCount)
+        n_++;
+}
+
+bool NtcTrust::trusted() const
+{
+    if (n_ < kCount)
+        return false;
+    const auto mm = std::minmax_element(w_, w_ + kCount);
+    return *mm.second - *mm.first <= 2.0f;
+}
+
 void tempKey(bool have, float c, char *out, size_t cap)
 {
     if (!have)

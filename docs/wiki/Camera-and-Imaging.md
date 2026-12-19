@@ -254,8 +254,9 @@ by exposure, gain, mode and temperature step (the name says which, see [Images a
 **Take the darks the same night as the lights, at the same temperature**: a master made at another temperature adds its own
 noise. A new dark run with at least as many frames as the master of the same step replaces it.
 
-**With the camera temperature sensor.** Switch **Camera temperature sensor** on in Settings > Camera once the NTC is fitted
-([Hardware](Hardware#camera-temperature-sensor-optional-not-bench-tested)); it is Off by default. Then the Camera page's
+**With the camera temperature sensor.** **Camera temperature sensor** (Settings > Camera) is On by default; with no NTC
+fitted ([Hardware](Hardware#camera-temperature-sensor-optional-not-bench-tested)) it finds none and darks stay `notemp`
+(switch it Off to silence it). With the NTC fitted, a reading is shown and used after 30 s of steady values. Then the Camera page's
 bottom-left line ends with the camera's temperature ("12.3 °C", "-- °C" without a reading), every light and dark frame's FITS carries `CCD-TEMP` (the sensor,
 in °C, one decimal) and the camera has a temperature step of 5 °C (`t5`, `t0`, `t-5`). A dark run makes its master at the
 step of the median of its frames' readings (`..._t5.fits`). A light session takes the reading at its start and
@@ -268,8 +269,7 @@ subtracts, in this order:
 
 session.txt gets the sensor's min, median and max (`ccd_temp=`), the step (`temp_key=`) and, when it used the master of
 another step, how far that step was (`dark_gap_c=`; not for its own step's master or the `notemp` one); the page's dark
-advice names the step and says which master was used and how far it was. Without a reading (sensor Off, or no NTC
-reading) nothing changes: the `notemp` master only. The per-frame dark scale still corrects what the step leaves.
+advice names the step and says which master was used and how far it was. Without a reading (sensor Off, no NTC, or not steady yet) nothing changes: the `notemp` master only. The per-frame dark scale still corrects what the step leaves.
 
 **Frame presets** (Settings > Camera) is one list of exposure x gain pairs for two things: the session card's Frame
 preset picker and **Create dark frames**, so every preset can have its master dark. Pairs are written seconds x gain,

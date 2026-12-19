@@ -554,7 +554,7 @@ share (below):
   (`http://<bridge>:81/stream`, `multipart/x-mixed-replace`) is its own small raw-socket server, not the main httpd,
   so a slow viewer (dropped when a frame has not gone out within 2 s) never holds up a page, a WebSocket STOP or the loop; one viewer,
   another connection gets 503. `GET /api/cam` reports sensor, frame size, quality, exposure, gain, flips, viewer and
-  `ntc` (the camera temperature sensor's setting and reading, `hw/CamTemp`); `POST /api/cam` changes them (202, applied
+  `ntc` (the camera temperature sensor's setting, On by default, and its trusted reading, `hw/CamTemp`: a pin probe and 30 s of steady values first, else `c` null); `POST /api/cam` changes them (202, applied
   between frames; an `ntc`-only body is applied at once, also during a session, and never claims the camera). There is no capture route (v0.21.x): a single shot is an
   imaging session of one frame (`POST /api/cam/session` with count 1, below). No camera, or a failed init: `ok:false`,
   everything else works. The frame size and quality in `/api/cam` are the live view's only.

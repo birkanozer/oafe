@@ -106,3 +106,81 @@ TEST(CamTempTest, TempStatsWithNoReadingKeysNotemp)
     float inf[] = {INFINITY, 4.0f};
     EXPECT_EQ(tempStats(inf, 2).n, 1);  // only finite readings count
 }
+
+// Trust: a reading counts only after 15 steady valid ones (30 s at 2 s); no sensor, a floating pin or noise never does.
+static NtcTrust feedN(int n, float c, NtcTrust t = {})
+{
+    for (int i = 0; i < n; ++i)
+        t.feed(true, c);
+    return t;
+}
+
+TEST(NtcTrustTest, TrustedAfter15SteadyReadings)
+{
+    NtcTrust t = feedN(14, 12.0f);
+    EXPECT_FALSE(t.trusted());
+    t.feed(true, 12.4f);
+    EXPECT_TRUE(t.trusted());
+    t.feed(true, 12.2f);  // stays trusted while the last 15 are steady
+    EXPECT_TRUE(t.trusted());
+}
+
+TEST(NtcTrustTest, AJumpResets)
+{
+    NtcTrust t = feedN(20, 12.0f);
+    ASSERT_TRUE(t.trusted());
+    t.feed(true, 15.5f);  // > 3.0 C from the last one
+    EXPECT_FALSE(t.trusted());
+    t = feedN(14, 15.5f, t);
+    EXPECT_FALSE(t.trusted());  // the jump's reading was not counted: 14 of 15
+    t.feed(true, 15.5f);
+    EXPECT_TRUE(t.trusted());
+    NtcTrust s = feedN(20, 12.0f);
+    s.feed(true, 14.0f);  // 2.0 C is no jump: still trusted (spread 2.0)
+    EXPECT_TRUE(s.trusted());
+}
+
+TEST(NtcTrustTest, AnInvalidReadingResets)
+{
+    NtcTrust t = feedN(20, 12.0f);
+    t.feed(false, 0);
+    EXPECT_FALSE(t.trusted());
+    t = feedN(14, 12.0f, t);
+    EXPECT_FALSE(t.trusted());
+    t.feed(true, 12.0f);
+    EXPECT_TRUE(t.trusted());
+    t.feed(true, NAN);
+    EXPECT_FALSE(t.trusted());
+}
+
+TEST(NtcTrustTest, SpreadOver2CNeverTrusts)
+{
+    NtcTrust t;
+    for (int i = 0; i < 60; ++i)
+        t.feed(true, (i % 2) ? 12.0f : 14.5f);  // 2.5 C swings, each step under the 3.0 C jump
+    EXPECT_FALSE(t.trusted());
+    NtcTrust ok;
+    for (int i = 0; i < 15; ++i)
+        ok.feed(true, (i % 2) ? 12.0f : 14.0f);  // exactly 2.0 C
+    EXPECT_TRUE(ok.trusted());
+    NtcTrust drift;
+    for (int i = 0; i < 15; ++i)
+        drift.feed(true, 10.0f + 0.25f * i);  // 3.5 C over the window
+    EXPECT_FALSE(drift.trusted());
+    for (int i = 0; i < 15; ++i)
+        drift.feed(true, 14.0f);  // settles: the old readings leave the window
+    EXPECT_TRUE(drift.trusted());
+}
+
+TEST(NtcTrustTest, OutOfRangeIsInvalid)
+{
+    for (float c : {-25.5f, 60.5f, 150.0f, -80.0f})
+        EXPECT_FALSE(feedN(30, c).trusted()) << c;
+    EXPECT_TRUE(feedN(15, -25.0f).trusted());
+    EXPECT_TRUE(feedN(15, 60.0f).trusted());
+    NtcTrust t = feedN(20, 12.0f);
+    t.feed(true, 61.0f);
+    EXPECT_FALSE(t.trusted());
+    t.reset();
+    EXPECT_FALSE(feedN(14, 12.0f, t).trusted());
+}

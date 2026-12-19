@@ -106,7 +106,7 @@ struct CamLimits
     bool ready;
     int maxFramesize;  // index into kCamFramesize
     int gainMax;
-    bool ntcOn = false;  // the current temperature sensor setting, for the keys a POST leaves out
+    bool ntcOn = kNtcDefaultOn;  // the current temperature sensor setting, for the keys a POST leaves out
     NtcCfg ntc{};
 };
 

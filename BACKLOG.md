@@ -80,7 +80,13 @@ file. Slices and their order: `docs/architecture.md` §8.
   priority 1 during `calibFrame`), the lost exposure slot (t04, needs a dark cap) and a 2-pair Create dark frames run
   (confirms the `lowmem` item above ended). (patch)
 - [ ] **Bench test: camera temperature sensor (m14, built 2026-12-19, not bench-tested).** Fit the NTC (docs/wiring.md,
-  "Camera temperature sensor"), switch it on in Settings > Camera, then:
+  "Camera temperature sensor"; the sensor is On by default since beta.7), then:
+  - the pull-down probe (patch beta.7, `hw/CamTemp`): with NO NTC fitted (GPIO2 floating) it must read no reading
+    ("--", darks `notemp`, a probe under 200 mV); with the NTC fitted the reading must equal the one without the probe
+    (the pull-down is off for the real read) and trusted 30 s after boot; and on a board with the IO2 LED and no NTC
+    it must also show none. Check that `gpio_pulldown_en` takes effect on a pad in ADC use. The probe must be verified before a stable
+    release with the sensor On by default (a floating pin that the pull-down does not reach would key random
+    `_t<C>` darks). (trivial)
   - measure the open-NTC ADC reading (NTC unplugged, divider alone) and validate the 3050 mV cut-off: it must read "no
     reading", never a cold temperature; compare the fitted reading with a thermometer (room, ice water) and look for the
     IO2 LED's pull on a cold node. (trivial)

@@ -228,7 +228,12 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
 
 An **MF52-10K 1 % epoxy bead NTC**, 3 mm (confirm B on the listing: 3950 is assumed, 3435 and 3470 parts exist, so B is
 settable on the phone), on the camera module's back right behind the sensor, read on **GPIO2** (ADC1 channel 1) of the
-ESP32-S3 CAM. Off by default: Settings > Camera > Camera temperature sensor.
+ESP32-S3 CAM. On by default (Settings > Camera > Camera temperature sensor switches it Off). With no NTC fitted it shows
+no reading and darks stay `notemp`: every 2 s the Link first turns on the pin's internal pull-down (about 45 kΩ) and
+reads it, and a pin under 200 mV (floating, or an LED to GND) means "no sensor"; with the divider fitted the pull-down
+only lowers the node a little, and the real reading is taken with it off. A reading counts only after 15 in a row (30 s)
+within 2.0 °C of each other (a step over 3.0 °C, or a value outside -25 to +60 °C, starts the 30 s again); until then the
+page shows "--". The probe is not bench-tested.
 
 | Part | From | To |
 |---|---|---|
@@ -253,8 +258,8 @@ ESP32-S3 CAM. Off by default: Settings > Camera > Camera temperature sensor.
 - The node reads about 1.65 V at 25 °C and rises as the NTC cools (about 2.5 V at 0 °C, 2.8 V at -10 °C).
 - Bench check still open: Freenove-style ESP32-S3 WROOM boards are reported to carry a blue LED on IO2. If the bench
   board has one, it sits on this node and starts to conduct around 2.5 V (cold nights), pulling the reading; lift that
-  LED's resistor before relying on it, or compare with a thermometer in the cold. This is why the sensor is Off until
-  you switch it on: an unfitted board with that LED reads a plausible but wrong temperature.
+  LED's resistor before relying on it, or compare with a thermometer in the cold. An unfitted board with that LED reads a
+  plausible temperature on the pin: the pull-down probe and the 30 s steadiness check are what keep it out of the darks.
 - The 100 nF goes at the pin; only the NTC and its two wires go to the camera (twisted pair, 28-30 AWG silicone wire,
   away from the Mini-360 and the camera ribbon).
 - What the Link does with the reading: the wiki's Camera and Imaging page, Dark frames.
