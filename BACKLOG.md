@@ -49,19 +49,14 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] t05 bench (needs m08): the Fixes item "Bench: Drive LCD priority (m15)"
 - Notes: branch `feature/m15-lcd-priority` (on m08), local only; `plans/m15-lcd-priority/` on the branch. `:XU#` fields
   20 `lcd`, 21 `lcdn`. User 2026-12-11: "the Drive LCD always has priority".
-### m16-pages-compare — compare stacks and frames in the browser on the Pages site, nothing uploaded · status: planned · est. 1.5 d
-- [ ] t01 `pages/fits.js`: FITS reader (2880-byte blocks, BITPIX 8/16/-32, BZERO/BSCALE), fixture test beside `reach.js`'s
-- [ ] t02 `pages/compare.html` viewer: `BAYERPAT` debayer, adjustable auto stretch on a canvas, in a Worker
-- [ ] t03 compare: side by side, blink, zoom, same crop on every image, header table, pixel stats under the cursor
-- [ ] t04 grouping and labels from the FITS cards and the stack JPEG's EXIF (m04), GPS rule kept
-- [ ] t05 `pages/lang` five languages, wiki page, links from the Pages site and the wiki
-- Notes: user 2026-12-10. Hardware-free. The camera round's PC viewer (a picker over the bench stacks: dark method,
-  clip, repair) becomes a Pages page next to the location hop; the user drops in their own stack JPEGs and FITS.
-  - Debayer: GRBG for binned frames; files before v0.22.0-beta.1 say BGGR but are GRBG. Stretch: black, midtone, white
-    from the image's own statistics. A 4.9 MB float stack must load in a phone browser.
-  - Also shows the Link's frames and master darks. Pixel stats: value, local background and noise.
-  - Labels: exposure, gain, frames, optics, firmware version, stack settings. GPS tags are never shown or kept unless the
-    image carries them by the user's choice.
+### m16-pages-compare — compare stacks and frames in the browser on the Pages site, nothing uploaded · status: active · est. 1.5 d
+- [ ] t01 `pages/fits.js`, `pages/exif.js`: FITS and JPEG EXIF readers, node tests
+- [ ] t02 `pages/imgcore.js`: units (Link files in 8-bit ADU), orientation, debayer, statistics, stretch, probe
+- [ ] t03 `pages/compare.worker.js` + page: load, caps, grid, shared view, per-image controls, linked stretch
+- [ ] t04 blink, header table, probe UI, labels and grouping (`pages/labels.js`)
+- [ ] t05 five languages, links, `sw.js`, wiki page, CHANGELOG
+- Notes: user 2026-12-10, redesigned 2026-12-19 as the first of three (m16 viewer, m18 device values, m26 image
+  database). Spec `plans/m16-pages-compare/design.md` (rulings 1-11), plan `plan.md`. Pages-only (approach A).
 ### m17-pages-measure — the compare page gives normalised numbers and graphs across rigs and versions · status: planned · est. 1.5 d
 - [ ] t01 `pages/` optics from the FITS cards or typed: effective focal length, arcsec/px, field, pupils, area
 - [ ] t02 Worker star measures: star finder, FWHM in arcsec, background and noise, SNR, faintest star where solved
@@ -80,6 +75,8 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] t03 `hw/Session`, `core/Fits`, solve result: zero point and sky brightness in the session text and FITS
 - [ ] t04 `app/` Camera page readout, five languages, wiki
 - [ ] t05 `pages/calc`: takes the measured SQM from the Link page; marks measured vs assumed inputs
+- [ ] t07 optics in FITS and EXIF as separate values (user 2026-12-19): telescope focal length, eyepiece, Barlow, camera
+  lens, beside the effective focal length (`FOCALLEN`, kept); sky brightness in EXIF too
 - [ ] t06 sky night: the zero point against the catalog stars across the frame
 - Notes: user 2026-12-12. No real-sky frames exist yet (the 2026-12-08 night was an artificial rig), so t01-t02 test on
   synthetic frames and the numbers are unverified until t06's first clear night; m21 and m22 wait on that night too.
@@ -212,6 +209,21 @@ file. Slices and their order: `docs/architecture.md` §8.
   cheap. Terms: index offsets, cone, polar error.
   - Ask at start: the Link corrects targets before `:Sr`/`:Sd`/`:MS` (LCD GoTos stay uncorrected) or the Drive does (every
     GoTo, a Drive + Link change)?
+
+### m26-image-db — a shared image database in its own public repo, browsed on the Pages site · status: planned · est. 2 d
+- [ ] t01 the image repo: layout, licence, contribution guidelines with the required values (user decides the list)
+- [ ] t02 intake validator (CI in the image repo): rejects a file missing a required value, out of range, or carrying
+  exact coordinates; checks presence, range and consistency only (it cannot prove the device wrote them)
+- [ ] t03 `pages/compare`: contribution export (latitude rounded, no longitude, GPS stripped before the file leaves the browser)
+- [ ] t04 Pages gallery: index from the image repo, match by rig (latitude band, camera, telescope, eyepiece, Barlow,
+  temperature, sky brightness), opens images in the m16 viewer (`addImage`)
+- [ ] t05 five languages, wiki, CONTRIBUTING in the image repo
+- Notes: user 2026-12-19. Benchmark across similar rigs, show users what to expect, derive better settings later.
+  Contributions by e-mail or GitHub PR for now. Images in a separate public repo from the start (never in this repo's
+  history). Depends on m16 and m18 (sky brightness computed on the device, written to FITS and EXIF). Latitude rounded,
+  no longitude (the Link's location setting already has off / fuzzy / lat / exact: `core/Optics opticsSite`).
+  - Ask at start: the required values, the repo name and licence (CC BY 4.0 proposed), permission to create the repo,
+    FITS or JPEG plus metadata only (GitHub size limits).
 
 ## Fixes
 <!-- Bugs and small changes that are not worth a milestone; each ships as a fix. -->
