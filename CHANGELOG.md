@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Docs
+- Wiring and the wiki Hardware page: an optional power hold-up stage (Schottky D1 and a 2200-4700 uF C1 on the 15 V rail,
+  optional TVS and inrush NTC), the Mini-360 input capacitor C2 and alternatives for its output capacitors, with a new
+  picture (`wiring-power-holdup`); not bench-tested.
+
 ## [v0.22.0-beta.5] - 2026-12-13
 
 ### Added

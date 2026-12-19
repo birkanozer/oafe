@@ -207,6 +207,11 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
   join at the Mini-360 (IN- and OUT- are one node).
 - Filter at the output: **100 uF electrolytic (16 V or more, 8 x 12 mm) plus 10 uF ceramic** across OUT+ / OUT-,
   soldered at the Mini-360's output pads; the electrolytic is polarised: + to OUT+ (5.1 V), the striped (−) lead to OUT−.
+  C3 = the 100 uF 16 V electrolytic (alternatives: 47-470 uF at 10 V or more, or a 100-220 uF polymer at 10 V or more);
+  C4 = the 10 uF X7R ceramic, 16 V or more (0805 or 1206). When 10 uF is not in stock, 2 x 1 uF X7R in parallel, 4 x 1 uF, or
+  one 1-2.2 uF polyester film at 63 V do the same. Avoid Y5V / Z5U and 6.3 V / 10 V ceramics (they keep a fraction of
+  their value at 5 V) and, for C3, plain tantalum and 6.3 V parts.
+- Optional C2 at the Mini-360's input and the hold-up stage on the 15 V rail: [Power hold-up and filtering](#power-hold-up-and-filtering-optional-not-bench-tested).
 - **Set 5.1 V before connecting anything**: the Mini-360's factory output can be anywhere up to the input
   voltage and would destroy the ESP32. On the bench, power the bare board from the 15 V (nothing on its output
   but the meter), turn the trim pot until a meter reads 5.10 V (5.0 to 5.2 V is fine), then **seal the pot**
@@ -269,6 +274,36 @@ EXTI lines 0 and 11 are taken by the knob (PB0, PB11); no other pin numbered 0 o
 
 PB10 and PB11 are no longer reserved for a screen: PB11 is now encoder A, and PB10 is free (the
 filament-runout input is unused).
+
+## Power hold-up and filtering (optional, not bench-tested)
+
+Optional. A power bank can drop its output for a moment when a second device is plugged into it, and the Drive then
+resets (home, clock and tracking are runtime only) and so does the Link. A diode and a capacitor on the 15 V rail ride
+through a short dropout. Nothing here is on the bench yet; the values are estimates and the stage is not needed to run
+the rig.
+
+On the 15 V rail the order is: PD trigger output -> **D1** -> **C1** -> the existing 3 A fuse -> the loads (Robin E3
+Power in, and the tap for the link cable). The fuse stays after C1 so a short downstream still blows it.
+
+| Part | Value | Where | Notes |
+|---|---|---|---|
+| D1 | Schottky SS54 or SB540 (5 A, 40 V; through-hole: a 5 A part such as SB560 or MBR745; a 1N5822 is only 3 A, too small) | In the 15 V line right after the PD trigger, **anode at the trigger** | Without it C1 empties back into the trigger and the dead bank. Drops about 0.4 V (the Robin E3 takes 12-24 V). |
+| C1 | 2200-4700 uF low-ESR electrolytic, 105 °C | Across 15 V / GND after D1, before the fuse | 25 V on a fixed 15 V rail, 35 V when the bank can offer 20 V, 50 V when the Robin E3 runs from 24 V. Same total in 2 x 2200 uF or 4 x 1000 uF (easier to fit). Avoid ceramic, tantalum and a bare supercap. A hybrid polymer of 330-470 uF covers only about 10-20 ms. |
+| Inrush NTC (optional) | About 5 Ω, rated 3 A or more | In the source line ahead of D1 | Only if the bank trips on a big C1 (below). |
+| TVS (optional) | SMBJ16A | Across C1, **fixed 15 V rail only** | It conducts at 20 V. It limits spikes; it does not protect the Mini-360 (23 V input limit) from a 20 V source. |
+| C2 (optional) | 47 uF 35 V electrolytic + 100 nF 50 V ceramic | Across the Mini-360's IN+ / IN-, in the camera module | Its ESR damps the hot-plug ringing on the cable's VBUS; a ceramic alone can ring to about 2 x the supply. Alternatives: 22-100 uF at 25-35 V (electrolytic or polymer). Skip it if the board already has 22 uF or more at its input. |
+
+- Hold time from 15 V down to about 7 V (where the Mini-360 drops out; the Robin E3's own regulator may reset earlier, so these are upper bounds for the Drive): t ≈ 88 x C[F] / P[W]. At about 4.5 W (Link and camera): 2200 uF about 40 ms,
+  4700 uF about 90 ms, 2 x 4700 uF about 180 ms; roughly half with the Drive tracking (estimate).
+- A USB-PD renegotiation (0.3-1 s, VBUS to 0 V) is not covered by capacitors: that needs a small battery or supercap
+  UPS, or a separate bank.
+- Inrush: a large C1 can trip the bank's over-current protection when power comes back. Fit one capacitor first; if the
+  bank hiccups, add the NTC limiter ahead of D1.
+- Supply sense (tapped after the fuse) reads about 0.4 V low with D1 fitted and follows C1 during a dropout; the 20 V
+  calibration (`SUPPLY_SENSE_CAL`) absorbs the steady drop: see [Supply sense](#supply-sense-j8-bed-thermistor-pa1).
+- The picture is `docs/wiki/images/wiring-power-holdup.png`.
+- Capacitors do not make a wrong source safe: a charger that negotiates 20 V still gives the Mini-360 more than its
+  23 V limit.
 
 ## Supply sense (J8, bed thermistor, PA1)
 

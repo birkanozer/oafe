@@ -21,6 +21,11 @@ what you need to build one.
 | Fuse | 1 | 3 A fuse with holder | Between the supply and the board; the 15 V tap for the link cable comes after it. |
 | Camera module power | 1 | Mini-360 buck converter, set to 5.1 V | Inside the camera module, fed with 15 V over the link cable. |
 | Buck output capacitors | 1 + 1 | 100 µF electrolytic (16 V or more, 8 x 12 mm) and 10 µF ceramic | Across the Mini-360's output pads. The electrolytic is polarised: + to OUT+ (5.1 V), the striped (−) lead to OUT−. |
+| Hold-up diode D1 | 1 | Schottky SS54 or SB540 (5 A, 40 V; through-hole: SB560 or MBR745, not a 1N5822) | **Optional, not bench-tested.** In the 15 V line after the PD trigger, anode at the trigger. See [Power hold-up](#power-hold-up-optional). |
+| Hold-up capacitor C1 | 1 (or 2 or 4) | 2200-4700 µF low-ESR electrolytic, 105 °C, 25 V (35 V if the bank offers 20 V, 50 V on 24 V) | **Optional.** After D1, before the fuse. Or 2 x 2200 µF, 4 x 1000 µF. |
+| Mini-360 input capacitors C2 | 1 + 1 | 47 µF 35 V electrolytic and 100 nF 50 V ceramic | **Optional.** Across the Mini-360's input, in the camera module. Skip if it already has 22 µF or more there. |
+| Surge limiter | 1 | SMBJ16A TVS | **Optional**, fixed 15 V rail only. Across C1. |
+| Inrush limiter | 1 | NTC, about 5 Ω, 3 A or more | **Optional**, only if the bank trips on C1. In the source line ahead of D1. |
 | Link cable | 1 + 2 | A data-capable USB-C cable (a charge-only one carries no serial) between two USB-C breakout boards | Carries serial and 15 V: **not USB**. See below. |
 | Data line resistors | 2 | 220 Ω | One on each data line, at the controller end. |
 | Supply sense plug | 1 + 1 | 100 kΩ and 10 kΩ resistors, 1 % | Optional. Lets the board read its supply voltage ([Supply Sense](Supply-Sense)). |
@@ -141,10 +146,47 @@ cable (a charge-only one has no D+/D-). Meter the NeoPixel header and J24 first:
   destroy the ESP32. Power the bare converter from 15 V with only a meter on its output, turn the trim pot to 5.10 V
   (5.0 to 5.2 V is fine), then seal the pot (nail varnish or hot glue).
 - **Feed it 15 V only.** Its input limit is about 23 V: never tap a 20 or 24 V supply.
-- Solder a 100 µF electrolytic (16 V or more) and a 10 µF ceramic across its output.
+- Solder a 100 µF electrolytic (16 V or more; 47-470 µF at 10 V or more, or a 100-220 µF polymer, also work) and a
+  10 µF X7R ceramic (16 V or more, 0805 or 1206) across its output. Without a 10 µF ceramic, use 2 x 1 µF X7R in
+  parallel, 4 x 1 µF, or one 1-2.2 µF polyester film at 63 V. For the 100 µF, avoid plain tantalum and 6.3 V parts. Avoid Y5V / Z5U and 6.3 V / 10 V ceramics: they keep only
+  a fraction of their value at 5 V.
 - One ground path: the module's ground reaches the Drive only through the cable. Do not tie it to the telescope or the
   mount.
 - Use 22 AWG for the 15 V tap and keep it short, after the 3 A fuse.
+
+## Power hold-up (optional)
+
+*Optional, not bench-tested: the values are estimates and the rig runs without it.*
+
+A power bank can drop its output for a moment when a second device is plugged into it, and the Drive then resets
+(home, clock and tracking are runtime only) and so does the Link. A diode and a capacitor on the 15 V rail ride through
+a short dropout.
+
+[![Power hold-up: PD trigger, D1, C1, 3 A fuse and loads; C2 at the Mini-360 input in the camera module](images/wiring-power-holdup.png)](images/wiring-power-holdup.svg)
+
+On the 15 V rail the order is: PD trigger output, **D1**, **C1**, the existing 3 A fuse, then the loads (the Robin E3
+and the link-cable tap). The fuse stays after C1 so a short downstream still blows it.
+
+- **D1**: Schottky SS54 or SB540 (5 A, 40 V; through-hole: a 5 A part such as SB560 or MBR745; a 1N5822 is only 3 A, too small), anode at the PD trigger. Without it C1
+  empties back into the trigger and the dead bank. It drops about 0.4 V (the Robin E3 takes 12-24 V).
+- **C1**: 2200-4700 µF low-ESR electrolytic, 105 °C. Voltage: 25 V on a fixed 15 V rail, 35 V when the bank can offer
+  20 V, 50 V when the Robin E3 runs from 24 V. 2 x 2200 µF or 4 x 1000 µF give the same total and are easier to fit.
+  Avoid ceramic, tantalum and a bare supercap; a hybrid polymer of 330-470 µF covers only about 10-20 ms.
+- **Hold time** from 15 V down to about 7 V (where the Mini-360 drops out; the Robin E3's own regulator may reset earlier, so these are upper bounds for the Drive): t ≈ 88 x C[F] / P[W]. At about 4.5 W (Link and camera): 2200 µF about
+  40 ms, 4700 µF about 90 ms, 2 x 4700 µF about 180 ms; roughly half with the Drive tracking (estimate).
+- A **USB-PD renegotiation** (0.3-1 s, VBUS to 0 V) is not covered by capacitors: that needs a small battery or
+  supercap UPS, or a separate bank.
+- **Inrush**: a large C1 can trip the bank's over-current protection when power comes back. Fit one capacitor first; if
+  the bank hiccups, add an NTC inrush limiter (about 5 Ω, 3 A or more) in the source line ahead of D1.
+- **Supply sense** (tapped after the fuse) reads about 0.4 V low with D1 fitted and follows C1 during a dropout; the 20 V
+  calibration absorbs the steady drop: see [Supply Sense](Supply-Sense).
+- **TVS** (optional): an SMBJ16A across C1, only on a fixed 15 V rail (it conducts at 20 V). It limits spikes; it does
+  not protect the Mini-360 (23 V input limit) from a 20 V source.
+- **C2** (optional), at the Mini-360's input in the camera module: 47 µF 35 V electrolytic and 100 nF 50 V ceramic. Its
+  ESR damps the hot-plug ringing on the cable's VBUS; a ceramic alone can ring to about twice the supply. Alternatives:
+  22-100 µF at 25-35 V, electrolytic or polymer. Skip it if the board already has 22 µF or more at its input.
+- Capacitors do not make a wrong source safe: a charger that negotiates 20 V still gives the Mini-360 more than its
+  23 V limit.
 
 ## Safety
 

@@ -188,6 +188,10 @@ class Svg:
                      '<rect x="7" y="-11" width="9" height="22" rx="2" fill="#9db4e8"/>')
         elif kind == "ntc":
             g.append('<ellipse cx="0" cy="0" rx="9" ry="7" fill="#2b2b2b" stroke="#000"/>')
+        elif kind in ("diode", "tvs"):  # triangle points at the bar (cathode); a tvs has end1 the cathode (vertical: top)
+            flip = ' transform="scale(-1,1)"' if kind == "tvs" else ""
+            g.append(f'<g{flip}><polygon points="-9,-10 -9,10 7,0" fill="#2b2b2b" stroke="#000"/>'
+                     f'<rect x="7" y="-10" width="4" height="20" fill="#cfd8dc" stroke="#607d8b"/></g>')
         elif kind == "fuse":
             g.append('<rect x="-18" y="-7" width="36" height="14" rx="3" fill="#cfd8dc" stroke="#607d8b"/>'
                      '<line x1="-14" y1="0" x2="14" y2="0" stroke="#607d8b" stroke-width="1.5"/>')
@@ -485,6 +489,56 @@ def pic_temp():
     return s
 
 
+def pic_holdup():
+    s = Svg(960, 530, "Power hold-up and input filtering (optional, not bench-tested)",
+            ("D1 anode at the PD trigger, C1 after D1 and before the 3 A fuse: a short downstream still blows the fuse. "
+             "TVS only on a fixed 15 V rail.",
+             "Capacitors do not cover a USB-PD renegotiation (0.3-1 s), and they do not make a 20 V source safe for the "
+             "Mini-360."))
+    sup = s.board(20, 70, 170, "PD trigger", right=[("p", "+ 15 V"), ("n", "−")], fill=PCB["supply"],
+                  sub="from the power bank", row=60)
+    yp, yg = sup["p"][1], sup["n"][1]
+    na, nb = s.part(245, yp, "ntc", "NTC 5 Ω (opt.)")
+    da, db = s.part(360, yp, "diode", "D1 SS54 / SB540")
+    fa, fb = s.part(660, yp, "fuse", "3 A fuse")
+    rb = s.board(790, 70, 150, "Robin E3", right=[], left=[("p", "Power in +"), ("n", "Power in −")], row=60,
+                 sub="and the link cable tap")
+    s.wire(sup["p"], na, "supply", k=10)
+    s.wire(nb, da, "supply", k=10)
+    s.wire(db, fa, "supply")
+    s.wire(fb, rb["p"], "supply", k=10)
+    s.wire(sup["n"], rb["n"], "gnd")
+    for x, kind, val in ((430, "ecap", "C1 2200–4700 µF"), (610, "tvs", "TVS SMBJ16A (opt.)")):
+        s.part(x, (yp + yg) / 2, kind, val, vertical=True, lab_side="l")
+        dot(s, x, yp, "supply")
+        dot(s, x, yg, "gnd")
+    ub = s.stub(790, 280, 150, "USB-C breakout A", sub="link cable, Drive end", left=[("v", "VBUS"), ("g", "GND")],
+                row=34)
+    dot(s, 750, yp, "supply")
+    s.wire((750, yp, "b"), ub["v"], "supply", k=50)
+    dot(s, 720, yg, "gnd")
+    s.wire((720, yg, "b"), ub["g"], "gnd", k=50)
+    s.text(20, 270, "Hold time 15 V → 7 V: t ≈ 88 × C(F) ÷ P(W). At 4.5 W (Link + camera): 2200 µF ≈ 40 ms, 4700 µF "
+           "≈ 90 ms,", 12, "#333")
+    s.text(20, 288, "2 × 4700 µF ≈ 180 ms. About half with the Drive tracking (estimates).", 12, "#333")
+    s.text(20, 340, "Camera module: Mini-360 input, C2 (optional)", 14, "#111", weight="bold")
+    ucb = s.board(20, 360, 180, "USB-C breakout B", fill=PCB["usbc"], sub="link cable, camera end",
+                  right=[("v", "VBUS (15 V)"), ("g", "GND")], row=60)
+    mn = s.board(500, 360, 170, "Mini-360", fill=PCB["mini"], sub="buck, set 5.1 V first",
+                 left=[("i", "IN+"), ("ig", "IN−")], right=[], row=60)
+    s.wire(ucb["v"], mn["i"], "supply")
+    s.wire(ucb["g"], mn["ig"], "gnd")
+    y1, y2 = mn["i"][1], mn["ig"][1]
+    s.add(f'<rect x="258" y="{y1 - 16}" width="192" height="{y2 - y1 + 56}" rx="8" fill="none" stroke="#5d4037" '
+          f'stroke-width="2" stroke-dasharray="6 4"/>', "under")
+    s.text(264, y1 - 22, "optional", 12, "#5d4037", weight="bold")
+    for x, kind, val in ((310, "ecap", "C2 47 µF 35 V"), (400, "cap", "100 nF 50 V")):
+        s.part(x, (y1 + y2) / 2, kind, val, vertical=True, lab_side="b")
+        dot(s, x, y1, "supply")
+        dot(s, x, y2, "gnd")
+    return s
+
+
 PICTURES = {
     "overview": pic_overview,
     "robin-e3": pic_robin,
@@ -493,6 +547,7 @@ PICTURES = {
     "focus": pic_focus,
     "supply-sense": pic_supply_sense,
     "temp-sensor": pic_temp,
+    "power-holdup": pic_holdup,
 }
 
 
