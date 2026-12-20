@@ -594,7 +594,6 @@ export default {
   agDecTurn: "DEC 20° vom Pol weg",
   agSetHome: "setze Home",
   agShift: "RA {0} · DEC {1}",
-  agSouth: "übersprungen: nur Nordhalbkugel",
   agAtHome: "am Home",
   slvSynced: "SYNC erledigt: {0} von {1} Sternen erkannt.",
   help_alAuto: "Ein Knopf gleicht die Montierung am Himmel ab: Autofokus, Plate-Solving am Home und mit gedrehter RA, die ALT- und AZ-Motoren, bis die Polachse unter 3′ liegt, dann das wahre Home aus einer Lösung 20° vom Pol, und zurück zum Home. Vorher Home an den OAE-Marken setzen.",

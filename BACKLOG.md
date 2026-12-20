@@ -134,15 +134,16 @@ file. Slices and their order: `docs/architecture.md` §8.
     little else.
   - Frame counts in the hundreds also need dithering (shipped v0.22; hot pixels then reject in the sigma-clipped stack)
     and SD space (2.4 MB per binned RAW frame: 500 frames ~1.2 GB).
-### m24-southern-sky — automatic alignment and Set home from a solve work at southern sites · status: plan ready (plans/m24-southern-sky) · est. 1.5 d
-- [ ] t01 Drive Mount: upstream's `currentRA` +12 h rule and GoTo flip south (`CalculateStepperPositions`), guarded; tests
-- [ ] t02 Link `hw/Solve` true-home stage `:XHS` for southern sites (south celestial pole)
-- [ ] t03 Link `hw/Solve`: Set home from a solve at southern sites (the `homesouth` refusal goes)
-- [ ] t04 Link polar loop: plate solving against the south pole (refracted pole); tests with a typed southern site
-- [ ] t05 docs, wiki; bench with a typed southern site
-- Notes: roadmap, user 2026-12-07. Today a southern site only goes home in the true-home stage. A southern-sky check
-  needs a southern tester.
-  - Ask at start (open since 2026-12-10): build with host tests and a typed site, marked unverified, or wait?
+### m24-southern-sky — automatic alignment and Set home from a solve work at southern sites · status: shipped v0.22.0-beta.18, to bench (plans/archive/m24-southern-sky)
+- [x] t01 host simulation of the mount in both hemispheres (`test_south_sim.cpp`)
+- [x] t02 Drive: southern home reference, RA limit window, `checkRALimit`, `ends()`, `homeFix` (core helpers)
+- [x] t03 Link `hw/Solve` true-home stage and Set home from a solve at southern sites; `agSouth` and `homesouth` go
+- [x] t04 Link polar loop at a southern site (test)
+- [x] t05 docs, wiki, CHANGELOG, this BACKLOG
+- [ ] t06 bench with a typed southern site on the northern rig (needs the user's go to flash)
+- [x] t07 Link mirrors: `raAxisHours`, `polarTurnFits`, the equator rule
+- Notes: roadmap, user 2026-12-07. Ships marked "southern sites untested on a real mount". Follow-ups and the southern
+  tester's checklist: Fixes below.
 ### m25-pointing-model — GoTos corrected by a model fitted from solved points · status: planned · est. 2 d
 - [ ] t01 `plans/m25-pointing-model/design.md`: place, terms, storage, reset by STOP / Sync / Set home
 - [ ] t02 Link `core/Pointing`: least-squares fit; synthetic-data tests
@@ -172,6 +173,18 @@ file. Slices and their order: `docs/architecture.md` §8.
     FITS or JPEG plus metadata only (GitHub size limits).
 
 ## Fixes
+- Southern sites (m24) left: E1, `:Me`, the RA + pad and `core::raCounterSign` move west at southern sites (the counter
+  rises while the Drive's own RA falls; confirmed by reading, no hardware), and `startSlewing` EAST/WEST jog ends shift
+  by 2x the tracked hours (`:Me`'s past the ring end), against the 2026-12-05 "RA + = east = `:Me`" decision; the sign
+  tests only pin the table. Also the other `Declination::FromSeconds` users, the stock 16x2 POI menu
+  (`c722_menuPOI.hpp:86`) and the target-info query (`Mount::calculateStepperPositions`, `MeadeCommandProcessor.cpp:599`),
+  which read the wrong DEC sign in the south.
+- Southern tester's checklist (m24; none of it can be checked on a northern rig): the home reference LST - 6 h against
+  the real sky (Set home at the marks, a GoTo lands on the star); the meridian flip side and the tracking room before
+  the ring end after a southern GoTo; the RA tracking limit stopping at the ring; the polar loop's ALT/AZ motor sense
+  (the ALT motor sits in the body turned 180 deg, the AZ motor in the base); a solve near the south celestial pole; the
+  true-home stage and Set home from a solve end to end; E1 above; the hemisphere change shifting the home reference
+  (`configureHemisphere`, no host test: `Mount.cpp` is not host-built).
 - Moon sessions (m23) left: t07 bench (cap-on margin, camera task stack "camera task left" on a 100-frame run, forced
   `moonlost` by covering the scope); t08 Moon night; a run where all probes clip at 1 line is refused with the `nomoon`
   text (needs its own "Moon too bright" token); the LCD has no Moon preset.

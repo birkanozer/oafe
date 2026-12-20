@@ -27,7 +27,8 @@ struct RaRing
 ZenithTarget zenithTarget(double lstHours, double latDeg);
 
 // Whether the Drive can place the RA axis for that target inside the ring. The Drive's GoTo never refuses a limit; it
-// picks the unflipped solution (axis at HA + 6 h from home) or, past its RA limits, the flipped one (HA - 6 h), by
+// picks the unflipped solution (axis at HA + 6 h from home in the north, HA - 6 h in the south) or, past its RA limits,
+// the flipped one (the other sign), by
 // settings the Link does not read here, so both must fit (polarTurnFits' rule, a zero turn). The pair is the same in
 // either hemisphere, so latDeg only keeps the signature the run calls; NaN anywhere: false.
 bool zenithInRing(double raHours, double lstHours, double latDeg, const RaRing &ring);

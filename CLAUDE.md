@@ -131,7 +131,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-11-30 No microswitches; limits are software limits. No built-in object list on the Drive.
 - 2026-12-03 No level sensor (the MPU-6050 level of 2026-11-30 is removed): home is set at the OAE marks by eye
   (Adjust > Set home), then refined by plate solving: Solve & Sync for RA/DEC, and the automatic alignment (Adjust > Align:
-  the Link's loop moves ALT/AZ, then its true-home stage, `:XHS`, tracking on, northern sites, after the polar loop, moves
+  the Link's loop moves ALT/AZ, then its true-home stage, `:XHS`, tracking on, after the polar loop, moves
   the RA/DEC home step position; no separate buttons). Retired settings rows keep their id and store slot, never reused.
 - 2026-11-30 The phone page is phone-first: a bottom tab bar reaches every page and STOP is docked above it on all of them
   (above the iOS keyboard too).
@@ -276,6 +276,10 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   and locks only a measured unclipped exposure, shoots 50 or 100 frames at gain x1 with no master dark and no guiding,
   refuses (nomoon, moonedge, moonbig, field under 40′) before writing to the card, aligns by the disc centroid (moonlost
   after 10 lost frames) and stacks with its own Moon look.
+- 2026-12-20 Southern sites (m24, host-simulated, untested on a real mount): the true-home stage and Set home from a solve
+  run in both hemispheres; the southern home reference is LST - 6 h (`core::homeRaOffsetHours`), the GoTo flip window,
+  RA tracking limit and ring ends are hemisphere-free in counter space; the equator counts south on the Drive and the
+  Link. The southern `:Me` / RA + direction is a known open item (BACKLOG).
 - 2026-12-20 GoTo RA ring guard (U1): the GoTo step target and the flip test wrap the same way with tracked hours
   (`core::gotoMoveRaHours`), the flip limits count only within [12 h - raphys, raphys] (`core::gotoFlipLimit`), and a GoTo
   whose RA target still falls outside the ring ends is refused before anything moves (`core::gotoRaInRing`; `:MS`

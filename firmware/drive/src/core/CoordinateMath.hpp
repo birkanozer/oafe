@@ -63,4 +63,32 @@ struct SlewResult {
 /// - Solution 3: flip when past lower limit (moveRA += 12, moveDEC = -moveDEC)
 SlewResult calculateStepperPositions(const SlewGeometry &geo);
 
+// OAFE (m24, unit_tests/test_core/test_south_sim.cpp). The OAE's home reference: at home with the DEC counter up the tube
+// faces RA = LST + this. DEC turns one mechanical way and the southern body faces the other pole, so -6 h there (H1).
+inline float homeRaOffsetHours(bool north)
+{
+    return north ? 6.0f : -6.0f;
+}
+
+// Mount::checkRALimit's RA (hours, 0..24) with currentRA's +12 h (DEC below home) taken off again. Hemisphere-free: TRK
+// and the RA counter drive one motor with one inversion, so the counter bookkeeping is the same in the south (H4).
+inline float raLimitHourPos(float hourPos, float degreePos)
+{
+    if (degreePos < 0)
+    {
+        hourPos -= 12;
+        if (hourPos < 0)
+            hourPos += 24;
+    }
+    return hourPos;
+}
+
+// The RA counter at the two ring ends (physLimitHours each side of home), shifted by the tracked hours: TRK moves the
+// counter's zero the same way in both hemispheres (H5).
+inline void raRingEnds(float stepsPerRaDeg, float physLimitHours, float trackedHours, long &east, long &west)
+{
+    east = -static_cast<long>(stepsPerRaDeg * 15.0f * (physLimitHours + trackedHours));
+    west = static_cast<long>(stepsPerRaDeg * 15.0f * (physLimitHours - trackedHours));
+}
+
 }  // namespace core

@@ -343,18 +343,17 @@ bool lxParseTrackingSpeed(const char *p, size_t n, double &v)
     return end != buf && *end == '#' && std::isfinite(v) && v >= 0;
 }
 
-double raAxisHours(long raSteps, double stepsPerDeg, long trkSteps, double trkSpeed, double latDeg)
+// One sign in both hemispheres, as the Drive's core::raRingEnds (m24); the latitude stays in the signature for the callers.
+double raAxisHours(long raSteps, double stepsPerDeg, long trkSteps, double trkSpeed, double /*latDeg*/)
 {
-    const double sign = latDeg >= 0 ? 1 : -1;
-    const double trk  = trkSpeed > 0 ? trkSteps / trkSpeed / 3600 : 0;
-    return sign * raSteps / (stepsPerDeg * 15) + trk;
+    const double trk = trkSpeed > 0 ? trkSteps / trkSpeed / 3600 : 0;
+    return raSteps / (stepsPerDeg * 15) + trk;
 }
 
-bool polarTurnFits(double axisH, double angleDeg, double latDeg, double limitH, double &use)
+bool polarTurnFits(double axisH, double angleDeg, double /*latDeg*/, double limitH, double &use)
 {
-    const double sign = latDeg >= 0 ? 1 : -1;
     for (const double a : {angleDeg, -angleDeg})
-        if (std::fabs(axisH + sign * a / 15) <= limitH)
+        if (std::fabs(axisH + a / 15) <= limitH)
         {
             use = a;
             return std::isfinite(axisH);
@@ -1432,7 +1431,7 @@ bool polarAxis(const Orient &a, const Orient &b, double latDeg, double axis[3], 
     angleDeg       = std::atan2(s, c) * kR2D;
     if (angleDeg < 5 || s < 1e-9)
         return false;
-    const double sign = (v[2] >= 0) == (latDeg >= 0) ? 1 : -1;
+    const double sign = (v[2] >= 0) == (latDeg > 0) ? 1 : -1;  // the Drive counts latitude 0 as south
     for (int k = 0; k < 3; ++k)
         axis[k] = sign * v[k] / s;
     return true;
@@ -1462,7 +1461,7 @@ PolarError polarError(const double axis[3], double latDeg)
     const double alt = std::atan2(std::sin(dec) * std::sin(lat) + std::cos(dec) * std::cos(lat) * std::cos(ha),
                                   std::hypot(x, y)) * kR2D;
     const double az  = std::atan2(y, x) * kR2D;  // -180..180
-    const double poleAz = latDeg >= 0 ? 0.0 : 180.0;
+    const double poleAz = latDeg > 0 ? 0.0 : 180.0;
     const double dAz    = norm360(az - poleAz + 180) - 180;
     // Facing the pole, azimuth grows to the right in both hemispheres. Azimuth offsets are scaled by cos(alt) to an
     // angle on the sky (what the AZ knob turns, near the pole's altitude).

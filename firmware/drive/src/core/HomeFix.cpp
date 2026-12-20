@@ -45,7 +45,7 @@ HomeFixOut homeFix(const HomeFixIn &in)
         o.result = HomeFixResult::Idle;
     else if (std::fabs(raAxisDeg) > kHomeFixNearDeg || std::fabs(axisDec) > kHomeFixNearDeg)
         o.result = HomeFixResult::Far;
-    else if (!in.north || axisDec < 0)
+    else if (axisDec < 0)
         o.result = HomeFixResult::Side;
     else if (90.0f - std::fabs(in.solvedDecDeg) < kHomeFixPoleDeg)
         o.result = HomeFixResult::Pole;

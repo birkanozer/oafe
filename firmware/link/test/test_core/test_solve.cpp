@@ -937,6 +937,20 @@ TEST(Polar, AxisFromTwoSolves)
     EXPECT_FALSE(polarAxis(o, o, 40, axis, ang));
 }
 
+// The Drive counts latitude 0 as southern (Mount configureHemisphere(latitude > 0)); the Link's polar sign follows (m24).
+TEST(PolarSolve, TheEquatorIsSouthernAsTheDriveCountsIt)
+{
+    const Orient o1 = solveOrient({10, 20}, 0, 0), o2 = solveOrient({60, 10}, 30, 1.75);
+    double a0[3], as[3], ang = 0;
+    ASSERT_TRUE(polarAxis(o1, o2, 0, a0, ang));
+    ASSERT_TRUE(polarAxis(o1, o2, -33.9, as, ang));
+    for (int k = 0; k < 3; ++k)
+        EXPECT_DOUBLE_EQ(a0[k], as[k]);
+    const PolarError e0 = polarError(a0, 0), es = polarError(a0, -1e-9);  // the pole azimuth 180, as just south of it
+    EXPECT_NEAR(e0.alt, es.alt, 1e-6);
+    EXPECT_NEAR(e0.az, es.az, 1e-6);
+}
+
 // ---------------------------------------------------------------- API bodies
 namespace
 {
@@ -1374,7 +1388,13 @@ TEST(PolarLimit, AxisHoursAsTheFirmwareCountsThem)
     const long trk        = static_cast<long>(3600 * trkSpeed * 1.5);  // 1.5 h tracked
     EXPECT_NEAR(raAxisHours(-std::lround(spd * 15 * (7 + 1.5)), spd, trk, trkSpeed, 41), -7, 1e-3);
     EXPECT_NEAR(raAxisHours(std::lround(spd * 15 * (7 - 1.5)), spd, trk, trkSpeed, 41), 7, 1e-3);    // west limit
-    EXPECT_NEAR(raAxisHours(std::lround(spd * 15 * (7 + 1.5)), spd, trk, trkSpeed, -33), -7, 1e-3);  // south: mirrored
+    // The Drive's ring ends carry one sign in both hemispheres (m24: Mount::raStepMoveAllowed's ends(), core::raRingEnds),
+    // so the south, the equator (the Drive counts it south) and the north read alike.
+    for (const double lat : {-33.9, 0.0})
+    {
+        EXPECT_NEAR(raAxisHours(-std::lround(spd * 15 * (7 + 1.5)), spd, trk, trkSpeed, lat), -7, 1e-3) << lat;
+        EXPECT_NEAR(raAxisHours(std::lround(spd * 15 * (7 - 1.5)), spd, trk, trkSpeed, lat), 7, 1e-3) << lat;
+    }
     EXPECT_NEAR(raAxisHours(0, spd, 12345, 0, 41), 0, 1e-12);  // no tracking speed: tracked hours unknown, 0
 }
 
@@ -1387,8 +1407,14 @@ TEST(PolarLimit, TurnsTheOtherWayOrRefusesNearTheLimit)
     EXPECT_DOUBLE_EQ(use, -60);
     EXPECT_TRUE(polarTurnFits(4, -60, 41, 6.5, use));
     EXPECT_DOUBLE_EQ(use, -60);
-    EXPECT_TRUE(polarTurnFits(4, 60, -33, 6.5, use));  // south: steps up turn the axis the other way
-    EXPECT_DOUBLE_EQ(use, 60);
+    for (const double lat : {-33.0, 0.0})  // south and the equator: the same counter bookkeeping as the north (m24)
+    {
+        EXPECT_TRUE(polarTurnFits(4, 60, lat, 6.5, use));
+        EXPECT_DOUBLE_EQ(use, -60) << lat;
+        EXPECT_TRUE(polarTurnFits(-4, 60, lat, 6.5, use));
+        EXPECT_DOUBLE_EQ(use, 60) << lat;
+        EXPECT_FALSE(polarTurnFits(1, 90, lat, 4.5, use)) << lat;
+    }
     EXPECT_TRUE(polarTurnFits(-6, 90, 41, 6.5, use));  // 6 h toward home: to 0 h
     EXPECT_DOUBLE_EQ(use, 90);
     EXPECT_FALSE(polarTurnFits(1, 90, 41, 4.5, use));  // 7 h or -5 h: both past 4.5 h
@@ -1687,6 +1713,18 @@ TEST(SolveApi, HomeFromSolve)
     EXPECT_STREQ(homeFixVerdict("", 0), "nohome");  // a Drive before v0.19: no reply
     EXPECT_STREQ(homeFixVerdict("#", 1), "nohome");
     EXPECT_STREQ(homeFixVerdict("9,0,0#", 6), "nohome");
+}
+
+// The true-home stage runs at every site: the verdict has no site input and the :XHS text only carries the solved
+// position, so a southern Dec (-70 deg: 5 h 5 m, -252000") builds like a northern one and the replies map the same.
+TEST(SolveApi, HomeFixAtASouthernSite)
+{
+    char cmd[32];
+    ASSERT_EQ(lxBuildHomeFix(76.25, -70, cmd, sizeof(cmd)), 18u);
+    EXPECT_STREQ(cmd, ":XHS18300,-252000#");
+    EXPECT_EQ(homeFixVerdict("1,-40,25#", 9), nullptr);
+    EXPECT_STREQ(homeFixVerdict("5,10,10#", 8), "homeside");
+    EXPECT_STREQ(homeFixVerdict("4,600,0#", 8), "homebig");
 }
 
 // :XU fields 15-17 (v0.20 Drive): home per axis, site, the setup lock (0 ready, c date/time, s site, h home). A shorter

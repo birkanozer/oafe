@@ -38,7 +38,7 @@ size_t lxBuildSd(double decDeg, char *out, size_t cap);  // ":SdsDD*MM:SS#"
 size_t lxBuildHomeFix(double raDeg, double decDeg, char *out, size_t cap);
 // Its reply "<result>,<raShift>,<decShift>#": nullptr when taken, else the error token: "homerefused" (not idle or
 // tracking, no clock, a fault), "homefar" (not near home), "homepole" (near the pole), "homebig" (correction over
-// 5 deg), "homeside" (DEC turned the other way from home, or a southern site), "hometrack" (the mount does not track),
+// 5 deg), "homeside" (DEC turned the other way from home), "hometrack" (the mount does not track),
 // "nohome" (no or another reply: a Drive before v0.19).
 const char *homeFixVerdict(const char *reply, size_t n);
 // A taken one's shifts: "1,<raShift>,<decShift>#" -> axis arc-minutes. False for any other reply.
@@ -54,10 +54,11 @@ bool lxParseTrackingSpeed(const char *reply, size_t n, double &stepsPerS);
 
 // ---- The polar run's RA turn against the RA limits ----
 // The RA axis hours from home as the firmware's own slew limits count them (Mount.cpp startSlewing: east stops at
-// -RA_PHYSICAL_LIMIT, west at +RA_PHYSICAL_LIMIT): sign * raSteps / (stepsPerDeg * 15) + tracked hours (trkSteps /
-// trkSpeed / 3600), sign +1 north, -1 south. stepsPerDeg as :XCA0# (the RA stepper's own units).
+// -RA_PHYSICAL_LIMIT, west at +RA_PHYSICAL_LIMIT, core::raRingEnds, the same in both hemispheres since m24): raSteps /
+// (stepsPerDeg * 15) + tracked hours (trkSteps / trkSpeed / 3600). stepsPerDeg as :XCA0# (the RA stepper's own units).
+// latDeg is unused (kept for the callers).
 double raAxisHours(long raSteps, double stepsPerDeg, long trkSteps, double trkSpeed, double latDeg);
-// The turn by angleDeg (as :MXr, positive = raSteps up) moves the axis by sign * angle / 15 hours. False when neither
+// The turn by angleDeg (as :MXr, positive = raSteps up) moves the axis by angle / 15 hours (both hemispheres). False when neither
 // that turn nor the opposite one (toward home) stays within limitH; else `use` is the angle to send (the asked one
 // when it fits).
 bool polarTurnFits(double axisH, double angleDeg, double latDeg, double limitH, double &use);

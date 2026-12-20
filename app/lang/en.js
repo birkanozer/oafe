@@ -597,7 +597,6 @@ export default {
   agDecTurn: "DEC 20° off the pole",
   agSetHome: "setting home",
   agShift: "RA {0} · DEC {1}",
-  agSouth: "skipped: northern sites only",
   agAtHome: "at home",
   slvSynced: "Synced: {0} of {1} stars matched.",
   help_alAuto: "One button aligns the mount from the sky: autofocus, plate solves at home and with RA turned, the ALT and AZ motors until the polar axis is under 3′, then the true home from a solve 20° off the pole, and back home. Set home at the OAE marks first.",

@@ -198,3 +198,28 @@ mount" (release per milestone).
 - [ ] Go home, type the northern site back, Set home at the marks; one northern alignment passes as before.
 - [ ] Not checkable here (BACKLOG, southern tester): H1 on hardware, the flip against the sky, the RA tracking limit at
   the ring, the polar loop's motor sense, a solve near the south celestial pole.
+
+## Amendment after t01 (main loop, 2026-12-20)
+
+t01 findings (`test_south_sim.cpp` head comment): H1 fails (southern home faces LST - 6 h), H2 holds with the corrected
+reference, H3 fails (the `RALimitL/R` swap at `Mount.cpp:5224` keeps the northern window in the mount's own frame, so a
+southern GoTo can leave ~0 h of tracking before the ring end), H4 fails (`checkRALimit`'s southern branch, 12 h off),
+H5 fails while tracking (`ends()`'s southern sign), H6 fails only by `!in.north`, H7 holds.
+
+Rulings:
+- **H3 is fixed in t02**, not stopped on. Ruling 6 guarded against the +12 h rule or the flip itself being wrong; t01
+  shows both right (H2) and the fault in the limit-window swap, the same counter bookkeeping as H4/H5. A throwaway run
+  with the three rules hemisphere-free passed H3-H5 with the northern pins unchanged. This changes every southern GoTo's
+  flip choice and tracking room, not only the alignment path (design ruling "alignment path only" widens to these three
+  rules; `FromSeconds`, `calculateStepperPositions` and the POI menu still stay).
+- t02 scope: H6, H1 (home reference helper), H4, H5 and the `:5224` swap. Each changed rule becomes a small `core/`
+  helper that `Mount.cpp` calls (guarded `#if OAFE_STM32`) and the sim's H8 pins point at the helpers, so the northern
+  no-op is proven on the real code. The northern branch stays textually as it is where a south-only branch does the job.
+- clang-format v12 is not installed here and CI does not check it: format the touched lines by hand to
+  `firmware/drive/.clang-format`.
+- Out of m24: U1 (a GoTo flip after long tracking may drive RA past the ring end, both hemispheres; verified
+  separately, its own fix) and E1 (`:Me` / RA + direction in the south, from reading only: southern tester list).
+- t07 is now certain: it mirrors the home reference, the limit window and the ring-end signs on the Link and page
+  (`raAxisHours`, `polarTurnFits`, `app/axes.js`, `app/adjust.js`) and the equator rule (`latDeg >= 0` -> `> 0`, t04).
+- Review Focus adds: 8. The `:5224` window in the south: after a southern GoTo on either side the tracking room before
+  the ring end equals the north's for the mirrored target (sim), and the flip lands away from the near end.

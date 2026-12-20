@@ -594,7 +594,6 @@ export default {
   agDecTurn: "DEC 20° fuera del polo",
   agSetHome: "fijando el origen",
   agShift: "RA {0} · DEC {1}",
-  agSouth: "omitido: solo hemisferio norte",
   agAtHome: "en el origen",
   slvSynced: "Sincronizada: {0} de {1} estrellas reconocidas.",
   help_alAuto: "Un botón alinea la montura desde el cielo: autoenfoque, resoluciones en el origen y con RA girada, los motores de ALT y AZ hasta que el eje polar queda por debajo de 3′, luego el origen real desde una resolución a 20° del polo, y vuelta al origen. Antes fija el origen en las marcas de la OAE.",

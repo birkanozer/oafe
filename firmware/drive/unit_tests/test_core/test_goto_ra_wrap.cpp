@@ -22,7 +22,7 @@ struct Steps
     long ra, dec;
 };
 
-// Mount::calculateRAandDECSteppers with _zeroPosDEC 0. decDeg celestial; zeroRa = the home reference (LST at home + 6 h).
+// Mount::calculateRAandDECSteppers with _zeroPosDEC 0. decDeg celestial; zeroRa = the home reference (LST at home + 6 h north, - 6 h south).
 Steps calc(float raH, float decDeg, float zeroRa, float trk, bool north, bool fixed, float limLeft = kLimLeft,
            float limRight = kLimRight, float phys = kPhys)
 {
@@ -42,9 +42,10 @@ Steps calc(float raH, float decDeg, float zeroRa, float trk, bool north, bool fi
     float moveDEC = axisSec / 3600.0f;
     if (!north)
         moveDEC = -moveDEC;
+    // Upstream swaps the limits in the south; ours (m24: TRK and RA turn one motor in both hemispheres) does not and clamps to the ring.
     float limL = north ? -limLeft : -limRight, limR = north ? limRight : limLeft;
     if (fixed)
-        limL = -core::gotoFlipLimit(-limL, phys), limR = core::gotoFlipLimit(limR, phys);
+        limL = -core::gotoFlipLimit(limLeft, phys), limR = core::gotoFlipLimit(limRight, phys);
     if (delta > limR)
     {
         moveRA -= 12.0f;
@@ -96,13 +97,12 @@ TEST(GotoRaWrap, M101AfterThreeHoursTracked)
 }
 
 // Every hour angle, tracked hours 0..12 h (a night from a dusk home), both hemispheres: inside the ring and pointing at
-// the target, or refused (south only, past 7 h tracked: the 14.959 vs 15 deg/h scale moves the ring a little against the
-// flip thresholds, the other side fits there); where upstream's target was already inside the ring the numbers are
-// unchanged.
+// the target, never refused (with 5 / 7 h flip limits and a 7 h ring a side always fits); in the north, where upstream's
+// target was already inside the ring the numbers are unchanged (the south differs from upstream by m24's missing swap).
 TEST(GotoRaWrap, SweepInsideTheRingAndOnTarget)
 {
     const float lats[] = {40.0f, -33.9f};
-    int changed = 0, refused = 0;
+    int changed = 0;
     for (float lat : lats)
     {
         const bool north = lat > 0;
@@ -110,7 +110,7 @@ TEST(GotoRaWrap, SweepInsideTheRingAndOnTarget)
         {
             const float trk = trkQ * 0.25f;
             const float zeroRa = 5.5f;  // home at LST 23:30
-            const float lst = zeroRa - 6.0f + trk * 1.0027379f;
+            const float lst = zeroRa - (north ? 6.0f : -6.0f) + trk * 1.0027379f;
             for (int haQ = -240; haQ <= 240; ++haQ)  // HA -12..12 h in 3 min
             {
                 const float ha = haQ * 0.05f;
@@ -121,17 +121,13 @@ TEST(GotoRaWrap, SweepInsideTheRingAndOnTarget)
                     const Steps s = calc(raH, decDeg, zeroRa, trk, north, true);
                     const Steps up = calc(raH, decDeg, zeroRa, trk, north, false);
                     SCOPED_TRACE(::testing::Message() << "lat " << lat << " trk " << trk << " ha " << ha << " dec " << decDeg);
-                    if (!core::gotoRaInRing(s.ra, trk, kStepsPerRaDeg, kPhys))
-                    {
-                        ASSERT_FALSE(north) << "ring " << ringHours(s.ra, trk);
-                        ASSERT_GT(trk, 7.0f) << "ring " << ringHours(s.ra, trk);
-                        ++refused;
-                        continue;
-                    }
+                    ASSERT_TRUE(core::gotoRaInRing(s.ra, trk, kStepsPerRaDeg, kPhys)) << "ring " << ringHours(s.ra, trk);
                     float ra, dec;
                     model(s, zeroRa, north, ra, dec);
                     ASSERT_LT(raDiffDeg(ra, raH), 0.01f);
                     ASSERT_NEAR(dec, decDeg, 0.01f);
+                    if (!north)
+                        continue;  // m24: no southern swap, so upstream's southern numbers are no baseline (the checks above hold)
                     if (core::gotoRaInRing(up.ra, trk, kStepsPerRaDeg, kPhys))
                     {
                         ASSERT_EQ(up.ra, s.ra);
@@ -144,7 +140,6 @@ TEST(GotoRaWrap, SweepInsideTheRingAndOnTarget)
         }
     }
     EXPECT_GT(changed, 0);  // the sweep crosses upstream's bad band
-    EXPECT_LT(refused, 20);  // a few grid points at most
 }
 
 // The ring window: home is counter + tracked hours = 0, the ends raphys each side.

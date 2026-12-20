@@ -590,7 +590,6 @@ export default {
   agDecTurn: "DEC kutuptan 20° uzakta",
   agSetHome: "ev ayarlanıyor",
   agShift: "RA {0} · DEC {1}",
-  agSouth: "atlandı: yalnızca kuzey yarımküre",
   agAtHome: "evde",
   slvSynced: "Eşitlendi: {1} yıldızdan {0} tanesi eşleşti.",
   help_alAuto: "Tek düğme kundağı gökyüzünden hizalar: otomatik odak, evde ve RA döndürülmüş hâlde plaka çözümleri, kutup ekseni 3′ altına inene dek ALT ve AZ motorları, sonra kutuptan 20° uzakta bir çözümden gerçek ev ve eve dönüş. Önce evi OAE işaretlerinde ayarlayın.",

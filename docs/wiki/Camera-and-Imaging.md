@@ -467,7 +467,7 @@ press **Set home for all** first (under the tabs).
 | **Turn RA, solve again** | RA turns 60° (the other way if that would pass the RA limit), another solve: the RA axis from the two. |
 | **Polar error** | The first measured error, total and ALT / AZ. |
 | **Correct ALT/AZ** | The ALT and AZ motors move by the error and it solves again, round after round, until both are under 3′ (at most 5 rounds; the AZ/ALT limits apply). |
-| **Set the true home** | Go home, DEC 20° off the pole, a solve there, then the Drive's Set home from solve (`:XHS`): the home counters move by the solved offset ("RA +0.12° · DEC −0.03°"), so the RA limits and the meridian flip count from the true home. Northern sites only (skipped at southern sites). If the Drive refuses the solve's home, the run ends there, DEC 20° off the pole (Go home from Adjust). |
+| **Set the true home** | Go home, DEC 20° off the pole, a solve there, then the Drive's Set home from solve (`:XHS`): the home counters move by the solved offset ("RA +0.12° · DEC −0.03°"), so the RA limits and the meridian flip count from the true home. It runs at southern sites too (against the south celestial pole); that path is tested on a host simulation only, not on a real southern mount: please report what you see. If the Drive refuses the solve's home, the run ends there, DEC 20° off the pole (Go home from Adjust). |
 | **Back to home** | Go home; the mount tracks there. |
 
 Every mount move is the Link's own. **Any STOP ends the run** (the mount bar, which shows STOP for the whole run, the

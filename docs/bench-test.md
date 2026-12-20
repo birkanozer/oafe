@@ -668,7 +668,7 @@ Both good update paths must pass before the rig goes out.
   - [ ] `:XU#` returns to Tracking after `:MAL`/`:MAZ` and `:MXr` (the Link fails `stopped` and writes `:Q#` if tracking
         reads off twice).
   - [ ] The automatic loop end to end: rounds, convergence, `diverging`, STOP from the phone and from the LCD mid-round.
-- Automatic alignment (v0.20, Adjust > Align, under the sky, northern site, home set at the marks):
+- Automatic alignment (v0.20, Adjust > Align, under the sky, a northern site (the southern one: below), home set at the marks):
   - [ ] Readiness: each item crossed then ticked (clock and stored-site one taps, home, `stars.bin`, camera); the button
         locked until all are ticked. The optics advice names the 12.5 mm preset (about 1°, 1.4"/px).
   - [ ] Autofocus stage at the pole: Auto range and step (log `af: a..b step s`); a "no star in the centre" ending goes on
@@ -687,6 +687,16 @@ Both good update paths must pass before the rig goes out.
   - [ ] **LCD STOP gap**: an LCD STOP during the loop's ALT/AZ correction or the polar RA turn started from idle is missed (`:XU#` reads
         idle either way; the loop and the guide nudge need tracking and see it). Confirm; the fix is the STOP counter in
         BACKLOG Later.
+- Southern site on the northern rig (m24; a typed site, -33.9, home set at the marks; hand on STOP: tracking turns
+  backwards against the real sky, so nothing here proves a real southern mount):
+  - [ ] Type the site on the phone; the Drive holds it (`:Gt#`, LCD). Set home at the marks.
+  - [ ] The alignment's true-home stage (or the whole run, the polar loop meaningless here) is not skipped: Go home, DEC
+        counter +20 deg (`:XU#`, LCD DEC Pos), the real solve gives `4` (about 140 deg in DEC against a southern model);
+        the run ends 20 deg off the pole with that verdict.
+  - [ ] By hand (USB console or LX200), tracking on, after the DEC turn (at home `:XHC` answers `3`): `:XHC` with
+        `:GR#`/`:GD#`'s position plus about 1 deg answers `1,...`; with the DEC counter 20 deg below home it answers `5`.
+  - [ ] STOP mid-stage from the phone and from the LCD.
+  - [ ] Go home, type the northern site back, Set home at the marks: one northern alignment passes as before.
 - Drift correction (S4a), over a night with `polarFix` on:
   - [ ] The 5 min / 20 frame window and thresholds, the nudge sign, the re-centring (~12 frames of 2 s after a 2' nudge
         at 1.4"/px, longer with session frames), the session.txt line, no smeared light frame, `diverging` after a wrong

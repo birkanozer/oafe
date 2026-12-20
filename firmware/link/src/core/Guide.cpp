@@ -270,7 +270,7 @@ const char *guideStateName(GuideState s)
 PolarError driftPolarError(double decRateArcsecPerS, double haDeg, double latDeg)
 {
     constexpr double kD2R = 3.14159265358979323846 / 180;
-    const double s        = latDeg >= 0 ? 1 : -1;
+    const double s        = latDeg > 0 ? 1 : -1;  // the equator counts south, as the Drive and polarError
     const double eu       = -decRateArcsecPerS / kSiderealRad / 60;  // arcsec/s over rad/s = arcsec of error along u; arcmin
     return {eu * s * std::sin(haDeg * kD2R), eu * std::cos(haDeg * kD2R)};
 }

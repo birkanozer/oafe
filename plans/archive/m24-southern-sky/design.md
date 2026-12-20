@@ -276,3 +276,19 @@ A typed southern site on the northern bench rig checks the sequence and the Driv
 - If t01 shows the RA home reference (LST + 6 h) is wrong in the south, m24 fixes it in t02: southern GoTos and the
   true-home stage cannot work without it, and the user approved southern support (A).
 - After a refused `:XHS` at a southern site the run stops as in the north (no extra go-home).
+
+## Where the implementation deviated (t05, 2026-12-20)
+
+- The simulation (t01) failed H1, H3, H4, H5 and H6, so the amendment widened "alignment path only": the home reference
+  (LST - 6 h in the south), the flip window (the `RALimitL/R` swap goes), `checkRALimit` and `ends()` are fixed for
+  every southern GoTo and step move, not only the alignment. `FromSeconds`, `calculateStepperPositions` and the POI
+  menu stay (BACKLOG).
+- Each changed rule is a small helper in `core/CoordinateMath.hpp`, not a new file: `homeRaOffsetHours`, `raLimitHourPos`,
+  `raRingEnds` and `raLimitWindow` (the last added so the simulation's H3 pins call the real rule). Open question 1 was
+  answered yes (fixed in t02).
+- Extra to the plan: `configureHemisphere` shifts `_zeroPosRA` by the 12 h difference when the hemisphere changes after a
+  located home. It has no host test (`Mount.cpp` is not host-built); on the southern tester's list.
+- Link (t07): `raAxisHours` and `polarTurnFits` lost their hemisphere sign (`latDeg` stays in the signature); the polar
+  axis and error use `latDeg > 0`, as the Drive's equator rule. No app change was needed.
+- U1 (a GoTo flip after long tracking may drive RA past the ring end, both hemispheres) is a separate patch; E1 is
+  in BACKLOG.

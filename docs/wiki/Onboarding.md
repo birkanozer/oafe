@@ -118,8 +118,8 @@ targets within 15° of it, but check anyway.
 With the star catalog on the card ([Star Catalog](Star-Catalog)), the ALT and AZ motors and home set at the marks:
 Adjust > **Align**. When the readiness row is all ticked (tracking on too), put in the eyepiece it suggests and press **Start
 automatic alignment**. It focuses, solves at home, turns RA and solves again, corrects ALT and AZ with the motors until
-both are under 3′, then goes home, turns DEC 20° off the pole, solves and moves home to the solved position (northern
-sites), and goes home again ([Camera and Imaging](Camera-and-Imaging#polar-alignment-by-solving)). The RA limits and the
+both are under 3′, then goes home, turns DEC 20° off the pole, solves and moves home to the solved position (at southern
+sites too: untested on a real mount), and goes home again ([Camera and Imaging](Camera-and-Imaging#polar-alignment-by-solving)). The RA limits and the
 meridian flip then count from the corrected home. Any STOP ends it; keep the page open while it runs.
 
 ## Without a phone (LCD only)

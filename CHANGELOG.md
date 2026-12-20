@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.18] - 2026-12-20
+
+### Changed
+- **Southern sites (m24; host-simulated, untested on a real mount: please report).** The automatic alignment's true-home
+  stage (Go home, DEC 20 deg off the pole, a solve, `:XHS`) and Set home from a solve now run at southern sites too; the
+  stage is no longer skipped and the Drive no longer refuses with result `5` there. A host simulation of the mount in
+  both hemispheres found and fixed the Drive's southern rules. For every southern GoTo this changes the flip side and
+  the tracking room: the home reference is LST - 6 h (was LST + 6 h, 12 h off), and the flip window, the RA tracking
+  limit and the ring ends of a step move are the same as the north's instead of mirrored, so a GoTo no longer leaves
+  almost no tracking before the ring end. Northern behaviour is unchanged (pinned by the simulation). Known and left:
+  `:Me` and the RA + pad move west at southern sites, and their jog limits are off by twice the tracked hours there
+  (after 3 h of tracking, holding RA + aims about 6 h past the ring end: keep a hand on STOP); the POI menu and the
+  target-info query keep the old sign.
+
 ## [v0.22.0-beta.17] - 2026-12-20
 
 ### Fixed

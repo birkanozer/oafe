@@ -51,7 +51,7 @@
 //   "nocatalog"}. The polar RA turn first reads the RA axis (:GX#, :XGT#) and turns the other way, or fails with
 //   "limit", when the turn would pass cfg::kRaPhysicalLimitH - cfg::kPolarLimitGuardH from home.
 //   {"polar":true,"auto":true,"align":true,... as polar} the automatic alignment (v0.20): the automatic loop, then
-//   "polar":"homing" (Go home, :hF#, the mount tracking again at home), at a northern site "decturn" (:XCA1#, :MXd: DEC
+//   "polar":"homing" (Go home, :hF#, the mount tracking again at home), then "decturn" (:XCA1#, :MXd: DEC
 //   cfg::kAlignDecTurnDeg off the pole, the way :XHS counts it), "homesolve" (a solve, then :XHS: "homeRa"/"homeDec",
 //   the shifts in axis arcmin; its refusals as the Sync's), then "return" (Go home); a failure keeps its step in
 //   "polarAt". Before its first RA turn, both Go homes, the DEC turn and :XHS it reads :XU# and needs Tracking with no

@@ -291,6 +291,10 @@ void Mount::configureHemisphere(bool inNorthern, bool force)
         LOG(DEBUG_ANY, "[SYSTEM]: Stopping all steppers.");
         stopSlewing(ALL_DIRECTIONS | TRACKING);
         waitUntilStopped(ALL_DIRECTIONS);
+#if OAFE_STM32
+        // The home reference follows the hemisphere (m24 H1): a site typed after Set home moves it by 12 h.
+        _zeroPosRA.addHours(core::homeRaOffsetHours(inNorthern) - core::homeRaOffsetHours(inNorthernHemisphere));
+#endif
         inNorthernHemisphere = inNorthern;
         bool invertDir       = inNorthernHemisphere ? (RA_INVERT_DIR == 1) : (RA_INVERT_DIR != 1);
         LOG(DEBUG_ANY, "[SYSTEM]: Configured RA steppers, DIR Invert is %d", invertDir);
@@ -1448,7 +1452,11 @@ void Mount::setLST(const DayTime &lst)
     _LST       = lst;
     _zeroPosRA = lst;
 #if defined(OAM) || defined(OAE)
+    #if OAFE_STM32
+    _zeroPosRA.addHours(core::homeRaOffsetHours(inNorthernHemisphere));  // -6 h in the south (m24, test_south_sim H1)
+    #else
     _zeroPosRA.addHours(6);  // shift allcoordinates by 90° for EQ mount movement
+    #endif
 #endif
     LOG(DEBUG_MOUNT, "[MOUNT]: Set LST and ZeroPosRA to: %s", _LST.ToString());
 }
@@ -2760,14 +2768,11 @@ bool Mount::raStepMoveAllowed(long steps)
             return m.stepMoveBase(m._stepperRA);
         }
         // The RA ring ends (raphys) on both sides, shifted by the hours tracked since home, as startSlewing(EAST / WEST)
-        // does. Not the jog's West tracking limit: a step move there is physically safe, and the Link's polar turn
-        // guards only the ring end (cfg::kPolarLimitGuardH inside it).
+        // does in the north (its southern sign is m24's E1, open). Not the jog's West tracking limit: a step move there
+        // is physically safe, and the Link's polar turn guards only the ring end (cfg::kPolarLimitGuardH inside it).
         void ends(long &east, long &west)
         {
-            const int sign           = inNorthernHemisphere ? 1 : -1;
-            const float trackedHours = m.getTrackedHours();
-            east                     = -sign * static_cast<long>(m._stepsPerRADegree * 15.0f * (m._raPhysicalLimit + trackedHours));
-            west                     = sign * static_cast<long>(m._stepsPerRADegree * 15.0f * (m._raPhysicalLimit - trackedHours));
+            core::raRingEnds(m._stepsPerRADegree, m._raPhysicalLimit, m.getTrackedHours(), east, west);
         }
     } axis{*this};
     return core::raStepMoveAllowedNow(axis, steps);
@@ -4946,7 +4951,11 @@ void Mount::setHome(bool clearZeroPos)
     //LOG(DEBUG_MOUNT_VERBOSE, "[MOUNT]: setHomePre: zeroPos is %s", _zeroPosRA.ToString());
     _zeroPosRA = clearZeroPos ? DayTime(POLARIS_RA_HOUR, POLARIS_RA_MINUTE, POLARIS_RA_SECOND) : calculateLst();
 #if defined(OAM) || defined(OAE)
+    #if OAFE_STM32
+    _zeroPosRA.addHours(core::homeRaOffsetHours(inNorthernHemisphere));  // -6 h in the south (m24, test_south_sim H1)
+    #else
     _zeroPosRA.addHours(6);  // shift allcoordinates by 90° for EQ mount movement
+    #endif
 #endif
     _zeroPosDEC = 0.0f;
 
@@ -5010,7 +5019,7 @@ void Mount::setHomeAxis(int axis)
                 startSlewing(TRACKING);
             }
             _zeroPosRA = calculateLst();
-            _zeroPosRA.addHours(6);  // same as setHome()
+            _zeroPosRA.addHours(core::homeRaOffsetHours(inNorthernHemisphere));  // same as setHome()
             _stepperRA->setCurrentPosition(0);
             _stepperTRK->setCurrentPosition(0);
             _fineRem[0]           = 0;
@@ -5061,7 +5070,7 @@ void Mount::applyPendingHomeReference()
         return;
     }
     _zeroPosRA = calculateLst();
-    _zeroPosRA.addHours(6);  // same as setHome(): shift all coordinates by 90 degrees for the EQ mount
+    _zeroPosRA.addHours(core::homeRaOffsetHours(inNorthernHemisphere));  // same as setHome()
     _targetRA   = currentRA();  // DEC's reference (0) is never pending: a DEC-only home must survive this
 }
 
@@ -5075,10 +5084,10 @@ core::HomeFixOut Mount::homeFromSolve(float raHours, float decDeg, bool apply)
     in.stepsPerRaDeg        = _stepsPerRADegree;
     in.stepsPerSiderealHour = _stepsPerRADegree * siderealDegreesInHour;
     in.stepsPerDecDeg       = _stepsPerDECDegree;
-    // The sky reference the mechanical home has now: setHome()'s LST + 6 h, less what tracking turned since.
+    // The sky reference the mechanical home has now: setHome()'s LST + homeRaOffsetHours, less what tracking turned since.
     in.zeroRaHours = calculateLst().getTotalHours() - in.trackedHours;
     #if defined(OAM) || defined(OAE)
-    in.zeroRaHours += 6.0f;
+    in.zeroRaHours += core::homeRaOffsetHours(inNorthernHemisphere);
     #endif
     in.solvedRaHours = raHours;
     in.solvedDecDeg  = decDeg;
@@ -5244,9 +5253,10 @@ void Mount::calculateRAandDECSteppers(long &targetRASteps, long &targetDECSteps,
   * worst case if the target is located right before the 5h mark during slewing. 
   */
 #if OAFE_STM32
-    // Clamped to the ring, so the side chosen fits whenever one does (core::gotoFlipLimit).
-    float const RALimitL = -core::gotoFlipLimit(inNorthernHemisphere ? _raLimitLeft : _raLimitRight, _raPhysicalLimit);
-    float const RALimitR = core::gotoFlipLimit(inNorthernHemisphere ? _raLimitRight : _raLimitLeft, _raPhysicalLimit);
+    // No southern swap (m24, test_south_sim H3), clamped to the ring so the side chosen fits whenever one does
+    // (core::gotoFlipLimit).
+    float const RALimitL = -core::gotoFlipLimit(_raLimitLeft, _raPhysicalLimit);
+    float const RALimitR = core::gotoFlipLimit(_raLimitRight, _raPhysicalLimit);
 #else
     float const RALimitL = inNorthernHemisphere ? -_raLimitLeft : -_raLimitRight;
     float const RALimitR = inNorthernHemisphere ? _raLimitRight : _raLimitLeft;
@@ -5965,6 +5975,9 @@ float Mount::checkRALimit()
     const float degreePos = (_stepperDEC->currentPosition() / _stepsPerDECDegree) + _zeroPosDEC;
     float hourPos         = currentRA().getTotalHours();
     LOG(DEBUG_MOUNT_VERBOSE, "[MOUNT]: checkRALimit: degreePosDec: %f , RA hourpos : %f)", degreePos, hourPos);
+#if OAFE_STM32
+    hourPos = core::raLimitHourPos(hourPos, degreePos);  // currentRA's rule in both hemispheres (m24, test_south_sim H4)
+#else
     if (inNorthernHemisphere ? degreePos < 0 : degreePos > 0)
     {
         hourPos -= 12;
@@ -5972,6 +5985,7 @@ float Mount::checkRALimit()
             hourPos += 24;
         LOG(DEBUG_MOUNT_VERBOSE, "[MOUNT]: checkRALimit: switching RA hourPos to: %f", hourPos);
     }
+#endif
     LOG(DEBUG_MOUNT_VERBOSE, "[MOUNT]: checkRALimit: RA hourPos (adjusted): %f", hourPos);
     float homeCurrentDeltaRA = homeRA - hourPos;
     LOG(DEBUG_MOUNT_VERBOSE, "[MOUNT]: checkRALimit: DeltaRA: %f (home:%f - hour:%f)", homeCurrentDeltaRA, homeRA, hourPos);

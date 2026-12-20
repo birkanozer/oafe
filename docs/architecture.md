@@ -218,17 +218,29 @@ setup; the RA limits count from home as before (the counters are zero at boot un
 **Set home from solve** (Adjust > Align's automatic alignment, its true-home stage, `:XHC`/`:XHS`, [lx200-extensions.md](lx200-extensions.md)): a Sync shifts only
 the sky reference, so the limits and the flip would keep counting from the home set by eye. After a solve near home the
 Drive moves the RA and DEC step counters instead (`core/HomeFix`, host-tested): with the sky reference at its home
-value (DEC 0; RA = LST + 6 h - tracked hours, what the mechanical home faces now) the counters become what the mount's
+value (DEC 0; RA = LST + 6 h - tracked hours at northern sites, LST - 6 h - tracked hours at southern ones: the mechanical home faces that now) the counters become what the mount's
 own model (`currentRA`/`currentDEC` and the Sync's DEC rule) needs to show the solved position, so home = current
 position - solved offset. "Near home": both axes within 30° of home by the counters (a steps-per-degree error adds
 little), the solve at least 15° from the pole (at home the tube points at the pole, where the frame's centre does not
 show the RA angle and the polar alignment error would land in the RA home: move DEC 15-30° off home first), the
 correction at most 5° per axis (more is a bad solve or the other side of the pole), DEC turned the way GoTos turn it
-(north: the DEC counter up; on the other side upstream's `currentRA` (+12 h below home) and its GoTo maths disagree, and
-in the south on both sides, so it is refused there: a host test checks that a GoTo to the solve after the fix asks for
-the new counters), and only while the mount tracks (the solve was exposed a while before `:XHS`; the tracked hours
+(the DEC counter up, in both hemispheres; on the other side upstream's `currentRA` (+12 h below home) and its GoTo maths
+disagree, so it is refused there: a host test checks that a GoTo to the solve after the fix asks for the new counters),
+and only while the mount tracks (the solve was exposed a while before `:XHS`; the tracked hours
 cancel the sky's turn meanwhile, idle nothing would). Use it after fine polar alignment: the polar error, scaled by
 1/sin(15-30°), would otherwise land in the RA home. It counts as a Sync.
+
+**Southern sites (m24; host-simulated, untested on a real mount).** The mount's own position model (`test_south_sim.cpp`
+simulates the body in both hemispheres) fixed these rules, each a small helper in `core/CoordinateMath.hpp` that
+`Mount.cpp` calls: the home reference is LST + 6 h in the north and LST - 6 h in the south (`homeRaOffsetHours`: the
+body is turned 180°, so home faces the other side; five sites set it, and `configureHemisphere` shifts it by 12 h whenever
+the site's hemisphere changes); the GoTo flip window (`gotoFlipLimit`), the RA tracking limit
+(`raLimitHourPos`, `checkRALimit`) and the ring ends of a step move (`raRingEnds`, `ends()`) are the same in both
+hemispheres, in counter space, with no southern swap, so after a southern GoTo the tracking room before the ring end is
+the north's for the mirrored target. The southern RA and tracking motors are reversed by the DIR inversion alone, which
+keeps counter space identical. The Link mirrors this (`core::raAxisHours`, `polarTurnFits`: no hemisphere sign), and its
+equator rule follows the Drive's (latitude 0 counts south). Still open, in BACKLOG: `:Me`, the RA + pad and
+`core::raCounterSign` move west at southern sites (E1).
 
 ## 5. Startup sequence
 
@@ -1054,7 +1066,7 @@ share (below):
     stops with `diverging` when the total error grew twice in a row (`rounds` when not there after the last one).
   - The automatic alignment (v0.20, `{"polar":true,"auto":true,"align":true}`, Adjust > Align's one button after its
     own autofocus stage): the automatic loop, then `homing` (`:hF#`, the wait until the mount tracks again at home),
-    at a northern site `decturn` (`:XCA1#`, `:MXd`: DEC `kAlignDecTurnDeg` = 20° off the pole, positive in the Drive's
+    at every site (v0.22: southern sites too, untested on a real mount) `decturn` (`:XCA1#`, `:MXd`: DEC `kAlignDecTurnDeg` = 20° off the pole, positive in the Drive's
     own DEC sign, the side `:XHS` takes), `homesolve` (a solve, then `:XHS`: `homeRa`/`homeDec` the shifts), then
     `return` (`:hF#`). Every move is the Link's (`setTurning`: any end but the normal one halts it with `:Q#`), checked
     against a client's move since the start (`moved`), the LCD's STOP (tracking -> idle) and every STOP; a failure

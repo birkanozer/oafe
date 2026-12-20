@@ -1081,45 +1081,41 @@ const char *turnDec(double angle, uint32_t iv)
 }
 
 // The automatic alignment after the polar loop: Go home (the RA turn left the axis off home, and :XHS takes only 30 deg),
-// at a northern site DEC kAlignDecTurnDeg off the pole, a solve there, :XHS (the true home: the counters move by the
-// solved offset), then Go home. A southern site (:XHS refuses it) only goes home. Before every move and before :XHS the
-// mount must still track with no client move since the run began (alignGate). A refused :XHS ends the run where it is
-// (DEC 20 deg off the pole).
+// DEC kAlignDecTurnDeg off the pole, a solve there, :XHS (the true home: the counters move by the solved offset), then
+// Go home. It runs at every site, north or south. Before every move and before :XHS the mount must still track with no
+// client move since the run began (alignGate). A refused :XHS ends the run where it is (DEC 20 deg off the pole).
 const char *trueHome(const Job &j, uint32_t iv)
 {
     setPolarStep(8);
     if (const char *e = goHome(iv))
         return e;
-    if (j.req.lat > 0)
-    {
-        setPolarStep(9);
-        if (const char *e = turnDec(cfg::kAlignDecTurnDeg, iv))
-            return e;
-        char r[96];
-        if (const char *why = alignGate(iv))  // :XHS needs tracking; idle here is the LCD's STOP
-            return why;
-        setPolarStep(10);
-        RaDec now{};
-        double rot = 0, jd = 0;
-        if (const char *e = solveOnce(j, now, rot, jd))
-            return e;
-        if (const char *why = alignGate(iv))  // an LCD STOP during the solve reads as that, never as "hometrack"
-            return why;
-        char xhs[32];
-        const bool got = lxBuildHomeFix(now.ra, now.dec, xhs, sizeof(xhs)) > 0 && command(xhs, r, sizeof(r));
-        const char *why = got ? homeFixVerdict(r, std::strlen(r)) : stopped() ? "stopped" : "nohome";
-        blog::printf("align: set home from %s %s\n", xhs, why ? why : "done");
-        if (why)
-            return why;
-        double ra = 0, dec = 0;
-        homeFixShifts(r, std::strlen(r), ra, dec);
-        portENTER_CRITICAL(&lock);
-        st.homeFixed = true;
-        st.homeRa    = ra;
-        st.homeDec   = dec;
-        st.hasMount  = false;
-        portEXIT_CRITICAL(&lock);
-    }
+    setPolarStep(9);
+    if (const char *e = turnDec(cfg::kAlignDecTurnDeg, iv))
+        return e;
+    char r[96];
+    if (const char *why = alignGate(iv))  // :XHS needs tracking; idle here is the LCD's STOP
+        return why;
+    setPolarStep(10);
+    RaDec now{};
+    double rot = 0, jd = 0;
+    if (const char *e = solveOnce(j, now, rot, jd))
+        return e;
+    if (const char *why = alignGate(iv))  // an LCD STOP during the solve reads as that, never as "hometrack"
+        return why;
+    char xhs[32];
+    const bool got = lxBuildHomeFix(now.ra, now.dec, xhs, sizeof(xhs)) > 0 && command(xhs, r, sizeof(r));
+    const char *why = got ? homeFixVerdict(r, std::strlen(r)) : stopped() ? "stopped" : "nohome";
+    blog::printf("align: set home from %s %s\n", xhs, why ? why : "done");
+    if (why)
+        return why;
+    double ra = 0, dec = 0;
+    homeFixShifts(r, std::strlen(r), ra, dec);
+    portENTER_CRITICAL(&lock);
+    st.homeFixed = true;
+    st.homeRa    = ra;
+    st.homeDec   = dec;
+    st.hasMount  = false;
+    portEXIT_CRITICAL(&lock);
     setPolarStep(11);
     return goHome(iv);
 }

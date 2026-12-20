@@ -594,7 +594,6 @@ export default {
   agDecTurn: "DEC à 20° du pôle",
   agSetHome: "réglage de l'origine",
   agShift: "RA {0} · DEC {1}",
-  agSouth: "sauté : hémisphère nord seulement",
   agAtHome: "à l'origine",
   slvSynced: "Synchronisé : {0} étoiles sur {1} reconnues.",
   help_alAuto: "Un bouton aligne la monture sur le ciel : mise au point auto, résolutions à l'origine et avec RA tourné, les moteurs ALT et AZ jusqu'à ce que l'axe polaire soit sous 3′, puis la vraie origine depuis une résolution à 20° du pôle, et retour à l'origine. Réglez d'abord l'origine sur les repères de l'OAE.",

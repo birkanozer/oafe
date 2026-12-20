@@ -178,10 +178,7 @@ function stages() {
   if (at === 4) set(4, "run", [st.polarRound ? t("agRound", st.polarRound, st.polarRounds) : "",
     st.polarAlt !== undefined ? total(st.polarAlt, st.polarAz) : "", st.polar === "refresh" ? exposing() : ""].filter(Boolean).join(" · "));
   if (at === 5) set(5, "run", st.polar === "homing" ? t("agGoHome") : st.polar === "decturn" ? t("agDecTurn") : exposing() || t("agSetHome"));
-  if (at > 5) {
-    const south = S.site && S.site.lat < 0;
-    set(5, south ? "skip" : "ok", south ? t("agSouth") : st.homeRa !== undefined ? t("agShift", sgn(st.homeRa), sgn(st.homeDec)) : "");
-  }
+  if (at > 5) set(5, "ok", st.homeRa !== undefined ? t("agShift", sgn(st.homeRa), sgn(st.homeDec)) : "");
   if (at === 6) set(6, "run", t("agGoHome"));
   if (done) set(6, "ok", t("agAtHome"));
   return out;
