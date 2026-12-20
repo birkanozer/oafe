@@ -162,6 +162,8 @@ file. Slices and their order: `docs/architecture.md` §8.
     GoTo, a Drive + Link change)?
 
 ### m26-image-db — a shared image database in its own public repo, browsed on the Pages site · status: planned · est. 2 d
+- Notes: on hold for m28 (user 2026-12-21): the image repo is not created until the project name is settled; it starts
+  private and goes public later (user).
 - [ ] t01 the image repo: layout, licence, contribution guidelines with the required values (user decides the list)
 - [ ] t02 intake validator (CI in the image repo): rejects a file missing a required value, out of range, or carrying
   exact coordinates; checks presence, range and consistency only (it cannot prove the device wrote them)
@@ -501,3 +503,10 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Confirm "never" and delete:** hardware anti-rollback (IDF secure-version eFuse; irreversible, Decisions 2026-11-30
   say no) and the runtime config left out of the Motors rows (microstepping is compile-time throughout the step maths,
   AZ/ALT steps/deg are past the 4-digit `:XCS`, driver slots).
+
+### m28-project-name — a new project name now that the camera is central · status: to discuss · est. tbd
+- Notes: user 2026-12-21: the camera, once an optional add-on, is becoming the centre of the project; proposed name
+  "OpenAstroCamera". To settle first: possible confusion with OpenAstroTech's OpenAstro* family (ask them, or a name
+  without the prefix); scope of the rename (repo, README/wiki, Pages URL: GitHub Pages does not redirect, phone/LCD
+  text, release titles); wire and disk formats keep their old names as in the 2026-11-30 rename. m26's image repo
+  takes the settled name. Discuss in its own session.
