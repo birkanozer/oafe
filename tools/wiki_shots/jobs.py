@@ -2,8 +2,11 @@
 NN the page in the tab bar's order (01 Status, 02 Point, 03 Adjust, 04 Camera, 05 Images, 06 Settings; 90 shots that
 belong to no page), MM the screen in the order a user meets it (00 the page's main screen). page: the #hash; sub: a
 Settings tab; js: steps run in the page (a step may return a promise: the next waits for it); mock: /api replies for
-this job; mock_lx: LX200 replies for this job; clip: CSS selectors joined by | (the shot spans all of them, full width),
-else the 375 x 812 screen (always for a layer over the page: the clip resizes the viewport)."""
+this job; mock_lx: LX200 replies for this job; clip: CSS selectors joined by | (a close-up: the shot spans all of them,
+full width, and the clip resizes the viewport), else the 375 x 812 screen as the phone shows it (fixed layers, the dock and
+the tab bar where they sit). A page longer than one screen gets web-<name>-2.png, -3, ... (shoot.py scrolls one usable
+screen each time, no gap); not with a layer over the page, nor when the job has "one": True. Every page shot's controls
+below its first screen go to the below-the-fold report (FOLD_REPORT=<file>)."""
 import math
 
 
@@ -180,7 +183,8 @@ JOBS = [
      "mock": {"/api/update": {"current": "0.17.0", "latest": "v0.18.0", "internet": True, "newer": True, "quiet": True, "phase": "idle",
                               "channel": "stable", "official": True, "ahead": False}}},
     # 90 shots that belong to no page
-    {"name": "90-common-03-activity-banner", "page": "camera", "js": [click("#jobs .chip:last-child")],
+    # "one": the shot is the activity strip at the top; the rest of the page repeats 04-camera-00
+    {"name": "90-common-03-activity-banner", "page": "camera", "js": [click("#jobs .chip:last-child")], "one": True,
      "mock": {"/api/jobs": BANNER}},
     {"name": "90-common-04-activity-stop", "page": "camera", "js": [click("#jobs .chip:last-child"), click("#jobs .jobStop")],
      "mock": {"/api/jobs": BANNER}},
@@ -191,7 +195,8 @@ JOBS = [
 ]
 
 # The UI audit (shoot.py with SHOT_AUDIT=1): every page and state as a whole page, in every language and phone size.
-# full: False shoots the screen (fixed layers: the help sheet, the confirm box, the Point card, the sheets); size: one size only.
+# full: False shoots the screen (fixed layers: the help sheet, the confirm box, the Point card, the sheets), audit only (the
+# wiki shots are always the screen); size: one size only.
 UNSAVED = {":XU#": "1,1,1,1,0,0,0,00000,11111,1,20117,-19408,1#"}
 _BY = {j["name"]: j for j in JOBS}
 _WHOLE = lambda n, **k: {**_BY[n], "clip": None, **k}

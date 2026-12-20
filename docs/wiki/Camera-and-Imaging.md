@@ -200,6 +200,11 @@ the finder focal length instead).
 | --- | --- |
 | ![Finder preset](images/web-06-settings-07-optics-finder.png) | ![Finder layout](images/web-04-camera-10-finder.png) |
 
+The Camera page at the finder, scrolled one screen: below the **Guide view** / **Live** buttons comes the **Guiding**
+card, with the finder's own calibration and RMS:
+
+![Camera page at the finder, scrolled: the Guiding card with the finder calibration and the RMS plot](images/web-04-camera-10-finder-2.png)
+
 Defaults: nothing is set up (no telescope, eyepieces, Barlows or presets), only the camera's own values: the OV5640
 afocal behind the eyepiece through its ~3.6 mm lens, 1.4 µm pixels. Lists saved on the Link earlier stay as they are
 after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives about 1.43″/px and a 1.02 x 0.76° frame.

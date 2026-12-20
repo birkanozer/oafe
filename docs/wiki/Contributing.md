@@ -57,8 +57,10 @@ bash tools/wiki_shots/run.sh       # phone page screens -> docs/wiki/images/web-
   (`pio pkg install -e robin_e3` in `firmware/drive/`) and a native `g++`. New screen: add a scene to its `scenes()`.
 - `tools/wiki_shots` serves `app/` with a mock Link (`serve.py`: the `/api` replies and an LX200 WebSocket with the
   firmware's real settings rows) and shoots the jobs in `jobs.py` at 375 px, 2x, in English. New shot: add a job.
+  A phone shot is the screen as the phone shows it, plus as many further screens as a long page needs (`-2`, `-3`, ...);
+  `FOLD_REPORT=<file>` also writes the controls below the first screen.
   `compare_shots.py` makes the synthetic FITS and JPEG files and serves `pages/` for the Compare Images pictures
-  (`cmp-*.png`, taken by hand in a browser).
+  (`cmp-*.png`, taken by hand in a browser; `compare_shots.py --phone docs/wiki/images` shoots the phone screens).
 - `tools/wiki_fields.py` (run by `render.sh`) rewrites the generated tables in `Field-Reference.md` from
   `app/index.html`, `app/lang/en.js` and the firmware settings table.
 

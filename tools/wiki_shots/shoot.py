@@ -1,6 +1,10 @@
 """Headless Edge or Chrome over CDP: 375 px phone viewport at 2x, English, the clock at 2026-12-01 23:00 UTC+3. Jobs
-from jobs.py: navigate, run JS, then capture the viewport or a clip around elements -> <outdir>/web-<name>.png. Prints the
-page language, overflowing elements and console errors per job. Stdlib only.
+from jobs.py: navigate, run JS, then capture the phone screen or a clip around elements -> <outdir>/web-<name>.png. A page
+shot is the screen as the phone shows it (fixed layers where they sit); a page longer than one screen gets
+web-<name>-2.png, -3, ... each scrolled by one usable screen (below the sticky header, above the dock) less OVERLAP px:
+no gap, and a line cut at the edge shows whole in the next shot (a job with "one": True keeps its first screen only).
+FOLD_REPORT=<file> writes the controls below the first screen of every page shot (an unfiltered run only; it only
+reports). Prints the page language, overflowing elements and console errors per job. Stdlib only.
 Usage: shoot.py <outdir> <base url> [name-filter]   (BROWSER=<path> picks the browser)
 UI audit (not for the wiki): SHOT_AUDIT=1 shoots AUDIT_JOBS (whole pages) for every SHOT_LANGS (default en,tr,fr,de,es)
 x SHOT_SIZES (default 375x812,390x844,430x932,360x800) as <name>-<lang>-<width>.png and prints what AUDIT_JS finds:
@@ -9,9 +13,8 @@ import base64
 import io
 import json
 import os
+import re
 import shutil
-import socket
-import struct
 import subprocess
 import sys
 import tempfile
@@ -21,6 +24,7 @@ import urllib.request
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+from cdp import WS  # noqa: E402
 from jobs import JOBS, AUDIT_JOBS  # noqa: E402
 
 EDGE = os.environ.get("BROWSER", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
@@ -37,65 +41,6 @@ proc = subprocess.Popen([EDGE, "--headless=new", "--disable-gpu", "--no-first-ru
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-class WS:
-    def __init__(self, url):
-        host, path = url[len("ws://"):].split("/", 1)
-        h, p = host.split(":")
-        self.s = socket.create_connection((h, int(p)))
-        key = base64.b64encode(os.urandom(16)).decode()
-        self.s.sendall(("GET /%s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                        "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % (path, host, key)).encode())
-        buf = b""
-        while b"\r\n\r\n" not in buf:
-            buf += self.s.recv(1)
-        self.n = 0
-        self.events = []
-
-    def recvn(self, n):
-        b = b""
-        while len(b) < n:
-            c = self.s.recv(n - len(b))
-            if not c:
-                raise EOFError
-            b += c
-        return b
-
-    def send(self, method, **params):
-        self.n += 1
-        data = json.dumps({"id": self.n, "method": method, "params": params}).encode()
-        mask = os.urandom(4)
-        ln = len(data)
-        hdr = bytes([0x81]) + (bytes([0x80 | ln]) if ln < 126 else bytes([0x80 | 126]) + struct.pack(">H", ln) if ln < 65536
-                               else bytes([0x80 | 127]) + struct.pack(">Q", ln))
-        self.s.sendall(hdr + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
-        while True:
-            m = self.recv()
-            if m.get("id") == self.n:
-                if "error" in m:
-                    raise RuntimeError(m["error"])
-                return m.get("result", {})
-            self.events.append(m)
-
-    def recv(self):
-        data = b""
-        while True:
-            h = self.recvn(2)
-            ln = h[1] & 127
-            if ln == 126:
-                ln = struct.unpack(">H", self.recvn(2))[0]
-            elif ln == 127:
-                ln = struct.unpack(">Q", self.recvn(8))[0]
-            data += self.recvn(ln)
-            if h[0] & 0x80:
-                return json.loads(data)
-
-    def js(self, expr):
-        r = self.send("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=True)
-        if "exceptionDetails" in r:
-            return "JSERR " + json.dumps(r["exceptionDetails"])[:300]
-        return r["result"].get("value")
-
-
 RECT = """(sel => {
   const els = sel.split('|').flatMap(s => [...document.querySelectorAll(s)]).filter(e => e.getClientRects().length);
   if (!els.length) return null;
@@ -104,6 +49,30 @@ RECT = """(sel => {
     x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom + scrollY); }
   return {x: 0, y: Math.max(0, y0 - 8), w: document.documentElement.clientWidth, h: y1 - y0 + 16};
 })(%s)"""
+
+OVERLAP = 40  # px of the page shown again at the top of the next screen: about one line of text
+# The usable part of the screen (below the sticky header, above the dock), whether a layer covers the page, and the
+# interactive controls whose top edge is below it (the "?" help buttons only counted; controls in the dock, the header
+# and layers are left out).
+SCREEN = r"""(() => {
+  const hd = document.querySelector('header').getBoundingClientRect(), dk = document.querySelector('.dock').getBoundingClientRect();
+  const LAYERS = '.overlay, #vset, #helpSheet, #pickPanel, #camAlert, #pick', has = (e) => e.getClientRects().length;
+  const vis = (e) => has(e) && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[hidden]') &&
+    !e.closest('details:not([open]) > :not(summary)');
+  const below = [], lists = {};
+  let help = 0;
+  for (const e of document.querySelectorAll('button, input:not([type=hidden]), select, textarea, summary, a.hbtn, .list li')) {
+    if (!vis(e) || e.closest('.dock, header, ' + LAYERS)) continue;
+    const y = Math.round(e.getBoundingClientRect().top + scrollY);
+    if (y <= dk.top + 0.5) continue;
+    if (e.classList.contains('hq')) { help++; continue; }
+    if (e.matches('.list li')) { const l = e.closest('.list'), k = l.id || l.className; (lists[k] = lists[k] || {n: 0, y}).n++; continue; }
+    const label = ((e.labels && e.labels[0] || e).innerText || e.value || e.placeholder || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    below.push({y, id: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.dataset.t ? '[' + e.dataset.t + ']' : ''), label});
+  }
+  return {top: hd.bottom, bottom: dk.top, y: scrollY, h: document.documentElement.scrollHeight, vh: innerHeight,
+          layer: [...document.querySelectorAll(LAYERS)].some(has), below, lists, help};
+})()"""
 
 # The audit's checks, run in the page after each job's steps, at the phone's viewport (fixed layers where they sit).
 AUDIT_JS = r"""(() => {
@@ -188,6 +157,7 @@ try:
         except Exception:
             time.sleep(0.2)
     page = next(t for t in tabs if t["type"] == "page")
+    fold = []
     ws = WS(page["webSocketDebuggerUrl"])
     for m in ("Page.enable", "Runtime.enable", "Log.enable"):
         ws.send(m)
@@ -254,10 +224,31 @@ try:
             shot = ws.send("Page.captureScreenshot", format="png", captureBeyondViewport=True,
                            clip={"x": clip["x"], "y": clip["y"], "width": clip["w"], "height": clip["h"], "scale": 1})
         else:
+            scr = ws.js(SCREEN)
             shot = ws.send("Page.captureScreenshot", format="png")
         if not AUDIT:
             path = os.path.join(out, "web-%s.png" % name)
+            for f in os.listdir(out):  # screens an earlier, longer page left behind
+                if re.fullmatch(r"web-%s-\d+\.png" % re.escape(name), f):
+                    os.remove(os.path.join(out, f))
         open(path, "wb").write(base64.b64decode(shot["data"]))
+        more = 0
+        if not AUDIT and not clip:  # the rest of a page longer than one screen: one usable screen further each time
+            fold.append((name, scr))
+            while not scr["layer"] and not job.get("one"):
+                if more >= 12:
+                    print("   MORE SCREENS NOT SHOT: stopped at the 12-screen cap")
+                    break
+                y = ws.js("scrollY")
+                ws.js("scrollTo(0, %d)" % min(y + scr["bottom"] - scr["top"] - OVERLAP, scr["h"] - scr["vh"]))
+                time.sleep(0.4)
+                if ws.js("scrollY") <= y + 1:
+                    break
+                more += 1
+                open(os.path.join(out, "web-%s-%d.png" % (name, more + 1)), "wb").write(
+                    base64.b64decode(ws.send("Page.captureScreenshot", format="png")["data"]))
+                if ws.js("scrollY") + scr["vh"] >= scr["h"] - 1:
+                    break
         for api in job.get("mock", {}):
             urllib.request.urlopen(base + "/mock?api=" + api).read()
         if job.get("mock_lx"):
@@ -273,13 +264,34 @@ try:
                 msgs.append("LOG %s %s" % (p["entry"]["text"][:150], p["entry"].get("url", "")))
             elif e.get("method") == "Runtime.consoleAPICalled" and p.get("type") in ("error", "warning"):
                 msgs.append("CON " + " ".join(str(a.get("value", a.get("description", ""))) for a in p["args"])[:200])
-        print("%s: lang=%s w=%d h=%s clip=%s -> %d KB" % (name, info["lang"], VW, info["h"], clip and int(clip["h"]), os.path.getsize(path) // 1024))
+        print("%s: lang=%s w=%d h=%s clip=%s screens=%d -> %d KB" % (name, info["lang"], VW, info["h"], clip and int(clip["h"]),
+                                                                  1 + more, os.path.getsize(path) // 1024))
         for b in info["bad"]:
             print("   OVERFLOW", b)
         for f in found or []:
             print("   AUDIT", f)
         for m in msgs:
             print("  ", m)
+    if os.environ.get("FOLD_REPORT") and fold and not filt:  # a filtered run would overwrite the full report
+        lines = ["# Controls below the first screen", "",
+                 "Every page shot job (not the close-up clips): the buttons, inputs, selects and summaries whose top edge is below "
+                 "the first screen's usable area (above the dock), with the page height and y (px of the page, 375 px wide). "
+                 "The \"?\" help buttons are only counted. Generated by tools/wiki_shots/shoot.py; it reports and never fails.", ""]
+        for n, sc in fold:
+            lines.append("## %s" % n)
+            lines.append("page %d px, first screen ends at %d px%s" % (sc["h"], sc["bottom"], ", a layer covers the page" if sc["layer"] else ""))
+            if sc["layer"]:  # the controls under a layer are not what the shot shows
+                lines += ["- (not listed)", ""]
+                continue
+            lines += ["- y=%d %s %s" % (b["y"], b["id"], b["label"]) for b in sc["below"]]
+            lines += ["- list %s: %d rows, first at y=%d" % (k, v["n"], v["y"]) for k, v in sc["lists"].items()]  # a list is one line
+            if not sc["below"] and not sc["lists"]:
+                lines.append("- none")
+            if sc["help"]:
+                lines.append("- (+ %d \"?\" help buttons)" % sc["help"])
+            lines.append("")
+        os.makedirs(os.path.dirname(os.environ["FOLD_REPORT"]), exist_ok=True)
+        open(os.environ["FOLD_REPORT"], "w", encoding="utf-8").write("\n".join(lines))
 finally:
     # Edge outlives terminate() on Windows (its browser process is not the one started) and each profile grows to
     # hundreds of MB: stop every process on this profile, then delete it.

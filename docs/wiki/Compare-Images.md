@@ -41,6 +41,12 @@ files.
 
 ![Compare page, four images](images/cmp-01-grid.png)
 
+On a phone the page is one column. Its first screen: the title and language, the two open buttons, the limits and the
+privacy note, **Keep on this device**, the latitude box, the **View** switch (Images, Measures, Benchmark), **Linked
+stretch**, **Order** and **Blink**:
+
+![Compare page on a phone, first screen: Open files, Keep on this device, View, Linked stretch, Order and Blink](images/cmp-04-phone-blink.png)
+
 - **Open files (FITS, JPEG)** picks any number of files at once; you can also drop files anywhere on the page, or add
   more later. **Open a folder** (computers; not on iPhone) opens every FITS and JPEG in a folder.
 - A file that cannot be read is named with the reason ("cut short", "not a FITS or JPEG file", "a pixel format this page
@@ -50,6 +56,13 @@ files.
   over a limit is refused with the reason and nothing else changes: remove an image, then add it again.
 
 ## The grid
+
+On a phone the images stack, one under the other, each with its label, **In blink**, **Options** and the next image
+(the page scrolled, two more screens):
+
+| Grid, scrolled | Grid, scrolled |
+| --- | --- |
+| ![Compare grid on a phone: the 10 s frame, the 26 s frame and the 10 s stack under their labels, each with In blink and Options](images/cmp-04-phone-blink-3.png) | ![Compare grid on a phone: the 26 s frame and the JPEG with In blink and Options](images/cmp-04-phone-blink-4.png) |
 
 Images are grouped by target, then exposure and time, each group under its own heading; the label under each image says
 the target, exposure x gain, frames in the stack (or "dark master" / "dark frame"), the Link version, the file name and
@@ -92,7 +105,7 @@ A JPEG is already stretched: it is always shown as stored, with no sliders, and 
 
 ## Blink
 
-![Blink on a phone](images/cmp-04-phone-blink.png)
+![Blink on a phone, scrolled: the blink picture, Start, Step every, and the first image of the grid](images/cmp-04-phone-blink-2.png)
 
 **Blink** shows one image at a time, in the same place and zoom as the others, and steps through them: **Start** steps
 by itself every 0.5, 1 or 2 s; tapping the image, or the left and right arrow keys, steps by hand. What differs between
@@ -100,6 +113,10 @@ the images (a hot pixel, a satellite trail, a drifting star, a sensor that glows
 to include or leave it out.
 
 ## Header table
+
+On a phone the **Header table** is the closed row at the end of the page:
+
+![Compare page on a phone, the end of the page: the last image and the closed Header table row](images/cmp-04-phone-blink-5.png)
 
 ![Header table](images/cmp-03-table.png)
 

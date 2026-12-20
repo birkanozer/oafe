@@ -121,7 +121,14 @@ Switching the optics preset asks first, because plate solving and guiding use it
 
 | Coordinates and catalog | Search from the card | Target card |
 | --- | --- | --- |
-| ![Point](images/web-02-point-00.png) | ![Search from the card](images/web-02-point-01-card-search.png) | ![Target card](images/web-02-point-02-confirm.png) |
+| ![Point, first screen: Camera view, Coordinates, Check target](images/web-02-point-00.png) | ![Search from the card](images/web-02-point-01-card-search.png) | ![Target card](images/web-02-point-02-confirm.png) |
+
+The same page scrolled, one screen at a time: the **Catalog** search, then the list (stars, planets, deep-sky objects) to its end.
+With a target card open it stays above STOP while the page scrolls behind it:
+
+| Point, the catalog list | Further down | Further down | The end of the list | Target card open, scrolled |
+| --- | --- | --- | --- | --- |
+| ![Point scrolled: Catalog search and the start of the list](images/web-02-point-00-2.png) | ![Point scrolled: the list, Capella to Bellatrix](images/web-02-point-00-3.png) | ![Point scrolled: the list, Algol to Scheat](images/web-02-point-00-4.png) | ![Point scrolled: the end of the list](images/web-02-point-00-5.png) | ![Point with the target card open, scrolled: Check target, Catalog, the card with GO and SYNC](images/web-02-point-02-confirm-2.png) |
 
 | Field | What it is |
 | --- | --- |
@@ -148,6 +155,11 @@ there is no card ([Camera and Imaging](Camera-and-Imaging#framing)).
 | --- | --- |
 | ![Star chart](images/web-02-point-03-chart.png) | ![Arrived card](images/web-02-point-04-arrived.png) |
 
+The Arrived card (its centring result and the **Centre on target**, **Open in Camera** and **Close** buttons) sits above
+the Coordinates and Catalog boxes; the page goes on below it, scrolled one screen down:
+
+![Point scrolled with the Arrived card: Centre on target, Open in Camera, Close, then Coordinates, Check target and Catalog](images/web-02-point-04-arrived-2.png)
+
 ## Adjust
 
 Adjust sets the mount up: three tabs, **Step** (exact moves), **Hold** (press to move) and **Align** (the automatic
@@ -157,7 +169,15 @@ along the polar axis, ALT at the polar altitude) with **Set home for all**, afte
 
 | Step | Hold | Step with Focus |
 | --- | --- | --- |
-| ![Adjust Step](images/web-03-adjust-00-step.png) | ![Adjust Hold](images/web-03-adjust-02-hold.png) | ![Focus](images/web-03-adjust-01-focus.png) |
+| ![Adjust Step: axis, step size, RA - and RA +, Speed](images/web-03-adjust-00-step.png) | ![Adjust Hold: the pad, readout, Speed](images/web-03-adjust-02-hold.png) | ![Focus](images/web-03-adjust-01-focus.png) |
+
+Below them the page goes on (scrolled one screen): on Step **Set home for RA**, the **Speed** bar and the **Home**
+buttons (**Go home**, **Set home for all**); on Hold the pad's readout, the focuser (**In −**, **Out +**), **Speed** and
+**Home**:
+
+| Step, scrolled: Set home, Speed, Home | Hold, scrolled: readout, focuser, Speed, Home |
+| --- | --- |
+| ![Adjust Step scrolled: Set home for RA, Speed, Go home, Set home for all](images/web-03-adjust-00-step-2.png) | ![Adjust Hold scrolled: the pad readout, In and Out, Speed, Go home, Set home for all](images/web-03-adjust-02-hold-2.png) |
 
 | Field | What it is |
 | --- | --- |
@@ -185,7 +205,9 @@ Drive (Settings > Update).
 
 ### Align
 
-![Align](images/web-03-adjust-03-align.png)
+![Align, first screen](images/web-03-adjust-03-align.png)
+
+![Align scrolled: the stage list, Solve and sync here, Camera and focus settings, Home buttons](images/web-03-adjust-03-align-2.png)
 
 The automatic side of setting up, one card: the readiness row (clock, site, home, stars, camera, tracking), the optics
 advice, **Start automatic alignment** and its stages, **Test on a bright star**, **Solve and sync here**, and the closed
@@ -197,7 +219,9 @@ move).
 
 ## Camera
 
-![Camera](images/web-04-camera-00.png)
+| Camera, first screen | Scrolled: Framing, Autofocus, Imaging session | Scrolled: Start session, Last stack, Guiding | Scrolled: the end of Guiding |
+| --- | --- | --- | --- |
+| ![Camera, first screen: Optics, target, picture, Frame and Live, Framing](images/web-04-camera-00.png) | ![Camera scrolled: Keep centred, Autofocus, the start of Imaging session](images/web-04-camera-00-2.png) | ![Camera scrolled: Start session, Advanced, Last stack, the start of Guiding](images/web-04-camera-00-3.png) | ![Camera scrolled: the end of Last stack and the Guiding card](images/web-04-camera-00-4.png) |
 
 From the top: the **Optics** dropdown, the target line, the picture (**Frame** or **Live**; at the finder **Guide
 view** or Live) with its overlays, the cog for the view settings and the camera button (**Single shot**: a session of one frame), then the
@@ -208,7 +232,7 @@ the guide drift). With no camera one card says what still works, with Retry. Pla
 
 ## Images
 
-![Images](images/web-05-images-00.png)
+![Images, first screen: the newest night and its sessions](images/web-05-images-00.png)
 
 Every saved image: sessions by night (stack, frames, session.txt; single shots too), the master darks and the dark runs
 beside them, paged, with downloads, Stack again and Delete: [Images and Sessions](Images-and-Sessions).

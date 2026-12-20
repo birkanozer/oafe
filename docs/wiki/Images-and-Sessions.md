@@ -19,7 +19,7 @@ taking the card out. It replaces the Files page of earlier versions.
 
 ## Nights
 
-![Images page](images/web-05-images-00.png)
+![Images page, first screen: Nights, the open night and its first sessions](images/web-05-images-00.png)
 
 Nights come newest first, three at a time (**Older nights** loads the next three); the first one is open. A night
 starts at 10:00 local solar time (2 hours before the sun is highest at the site set on the Drive) and is named by the
@@ -32,6 +32,14 @@ internet time on the Link); it is always on top. Each night's line counts its se
 Inside a night, newest first, five at a time (**More sessions (n)**):
 
 ![More sessions](images/web-05-images-01-night.png)
+
+The page scrolled one screen further shows the rest of the open night and its **More sessions (n)** button:
+
+![Images page scrolled: more sessions of the open night, the line of an Auto session and More sessions](images/web-05-images-00-2.png)
+
+Under it come the older nights (closed, each with its session count), **Older nights** and then the master darks:
+
+![Images page scrolled: More sessions, the older nights, Older nights and the start of Master darks](images/web-05-images-00-3.png)
 
 | Group | Each line | Buttons |
 | --- | --- | --- |
@@ -133,6 +141,8 @@ the bias, the master used and the range of the dark scale k.
 
 ![Master darks](images/web-05-images-04-darks.png)
 
+![Images page scrolled: the end of Master darks and the first Dark runs](images/web-05-images-00-4.png)
+
 ## Dark runs
 
 Below the master darks, newest first, five at a time (**More dark runs (n)**): each pair of Create dark frames (or any
@@ -140,6 +150,8 @@ dark session) leaves a dark run in `OAFE/DARKS/RUNS/`, beside the masters: its R
 of the master it made. The line shows the date and time it started, then the exposure, gain and frame count.
 
 ![Dark runs](images/web-05-images-05-darkruns.png)
+
+![Images page scrolled to the end: Dark runs with Delete RAW](images/web-05-images-00-5.png)
 
 - **Delete RAW** shows once the run's master dark is on the card: it deletes the run's folder (its frames, text and
   JPEG, about 2.4 MB a frame) and **keeps the master dark**, which later sessions use. A dark run is only needed again to

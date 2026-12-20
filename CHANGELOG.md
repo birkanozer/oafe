@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Docs: the wiki's phone screenshots show the screen as the phone shows it, with as many further screens as a long page
+  needs (`web-<name>-2.png`, ...; the Compare page's phone shots likewise); `tools/wiki_shots` also writes a report of the
+  controls below the first screen.
+
 ## [v0.22.0-beta.10] - 2026-12-20
 
 ### Added

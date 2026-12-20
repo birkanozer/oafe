@@ -52,6 +52,8 @@ __pycache__/
 
 # LCD screen renderer build output (tools/lcd_render/render.sh)
 tools/lcd_render/.build/
+# wiki shots below-the-fold report (tools/wiki_shots/run.sh)
+tools/wiki_shots/.out/
 
 # installer (tools/installer.py): log, answers without passwords, downloaded release images
 install.log

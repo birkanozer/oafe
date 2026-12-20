@@ -1,20 +1,32 @@
 """Synthetic files and a local server for the Compare page's wiki screenshots (docs/wiki/Compare-Images.md): writes a
 few made-up star-field FITS files (Link-style headers, a fake site in SITELAT/SITELONG to show it is hidden) and a JPEG
 (stars.jpg) into <outdir>, then serves pages/ on http://127.0.0.1:<port>/compare.html until Ctrl-C. Open the files in
-a browser (a 390x844 viewport for the phone shots), take the pictures, save them as docs/wiki/images/cmp-*.png.
-Usage: compare_shots.py <outdir> [port]. Stdlib only; nothing here is a real image."""
+a browser, take the pictures, save them as docs/wiki/images/cmp-*.png (the desktop ones by hand).
+Usage: compare_shots.py <outdir> [port]. Stdlib only; nothing here is a real image.
+Phone shots: compare_shots.py --phone <imagesdir> (BROWSER=<Chrome or Edge>; docs/wiki/images) opens the four files in a
+headless browser at 390x844, switches Blink on and writes cmp-04-phone-blink.png, the screen as the phone shows it, then
+-2, -3, ... for the rest of the page: each scrolled one screen less OVERLAP px, so nothing is missed and a line cut at
+the edge shows whole in the next shot."""
+import base64
 import functools
 import http.server
+import json
 import math
 import os
 import random
 import shutil
 import struct
+import subprocess
 import sys
+import tempfile
+import threading
+import time
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = os.path.join(HERE, "..", "..", "pages")
 W, H = 320, 240
+VW, VH, OVERLAP = 390, 844, 40  # the phone screen of a Pages shot (px)
 
 
 def card(k, v, s=False):
@@ -48,9 +60,7 @@ def field(seed, noise, exp):
     return out
 
 
-def main():
-    out = sys.argv[1]
-    port = int(sys.argv[2]) if len(sys.argv) > 2 else 8791
+def make_files(out):
     os.makedirs(out, exist_ok=True)
     common = [card("SWCREATE", "OAFE Link 0.22.0", True), card("BAYERPAT", "RGGB", True), card("OBJECT", "M42", True),
               card("GAIN", 2), card("SITELAT", 12.5), card("SITELONG", 34.5)]  # a made-up place
@@ -68,9 +78,74 @@ def main():
     fits(os.path.join(out, "M42_10s_x2_n5_stack.fits"), -32, stack,
          common + [card("EXPTIME", 10), card("STACKCNT", 5)])
     shutil.copy(os.path.join(HERE, "stars.jpg"), os.path.join(out, "M42_stack.jpg"))
+
+
+def server(port):
     h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=os.path.abspath(PAGES))
+    return http.server.ThreadingHTTPServer(("127.0.0.1", port), h)
+
+
+def phone(images):
+    sys.path.insert(0, HERE)
+    from cdp import WS
+    port, cdp = 8791, 9335
+    files = tempfile.mkdtemp(prefix="oafe-cmp-files-")
+    prof = tempfile.mkdtemp(prefix="oafe-cmp-prof-")
+    srv = server(port)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    proc = subprocess.Popen([os.environ.get("BROWSER", "google-chrome"), "--headless=new", "--disable-gpu", "--no-first-run",
+                             "--hide-scrollbars", "--lang=en-US", "--remote-debugging-port=%d" % cdp, "--user-data-dir=" + prof,
+                             "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for f in os.listdir(images):  # screens an earlier, longer page left behind
+            if f.startswith("cmp-04-phone-blink") and f.endswith(".png"):
+                os.remove(os.path.join(images, f))
+        make_files(files)
+        for _ in range(50):
+            try:
+                tabs = json.load(urllib.request.urlopen("http://127.0.0.1:%d/json" % cdp))
+                break
+            except Exception:
+                time.sleep(0.2)
+        ws = WS(next(t for t in tabs if t["type"] == "page")["webSocketDebuggerUrl"])
+        for m in ("Page.enable", "DOM.enable", "Runtime.enable"):
+            ws.send(m)
+        ws.send("Emulation.setDeviceMetricsOverride", width=VW, height=VH, deviceScaleFactor=1, mobile=True)
+        ws.send("Page.navigate", url="http://127.0.0.1:%d/compare.html" % port)
+        time.sleep(2)
+        root = ws.send("DOM.getDocument")["root"]["nodeId"]
+        node = ws.send("DOM.querySelector", nodeId=root, selector="#files")["nodeId"]
+        ws.send("DOM.setFileInputFiles", nodeId=node, files=sorted(os.path.join(files, f) for f in os.listdir(files)))
+        time.sleep(6)
+        ws.js("document.getElementById('bkToggle').click()")
+        time.sleep(1)
+        h = ws.js("document.documentElement.scrollHeight")
+        y = n = 0
+        while True:
+            ws.js("scrollTo(0, %d)" % y)
+            time.sleep(0.4)
+            n += 1
+            name = "cmp-04-phone-blink%s.png" % ("" if n == 1 else "-%d" % n)
+            open(os.path.join(images, name), "wb").write(base64.b64decode(ws.send("Page.captureScreenshot", format="png")["data"]))
+            print(name, "page", h, "scrollY", ws.js("scrollY"))
+            if y + VH >= h - 1:
+                break
+            y = min(y + VH - OVERLAP, h - VH)
+    finally:
+        proc.terminate()
+        srv.shutdown()
+        shutil.rmtree(prof, ignore_errors=True)
+        shutil.rmtree(files, ignore_errors=True)
+
+
+def main():
+    if sys.argv[1] == "--phone":
+        return phone(sys.argv[2])
+    out = sys.argv[1]
+    port = int(sys.argv[2]) if len(sys.argv) > 2 else 8791
+    make_files(out)
     print("files in %s; http://127.0.0.1:%d/compare.html" % (out, port))
-    http.server.ThreadingHTTPServer(("127.0.0.1", port), h).serve_forever()
+    server(port).serve_forever()
 
 
 main()
