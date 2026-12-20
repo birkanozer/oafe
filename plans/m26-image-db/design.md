@@ -357,4 +357,8 @@ and `pages/lang/tr.js`. m26 changes `record.js`/`bench.js` (index shape, bench v
      share form may still ask for a name.
    The checker rules in the table above follow: `EYEPFL`/`CAMLENS` 0 at prime, `APTDIA` required at the finder too.
 3. Location `Off` writes no latitude at all (option B); the share form asks for the 5° band. Off keeps its meaning.
-Still open for the user: `notemp` accepted or refused; capture time to the hour or the date only.
+4. `notemp` is accepted as "temperature: none"; it drops out of temperature filters.
+5. The gallery copy keeps the capture **date only** (`DATE-OBS` as `YYYY-MM-DD`, no time), and keeps the 10° altitude
+   band (`SKYALTB`) for the zenith correction; `SKYALT` is dropped. Without a time the longitude cannot be worked out,
+   however many files one contributor shares. Moon and twilight stay as `SKYFLAG`. The checker refuses a `DATE-OBS`
+   with a time. Files on the card and on the user's device are never changed; only the shared copy is.
