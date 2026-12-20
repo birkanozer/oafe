@@ -118,7 +118,8 @@ function render() {
   $("sesForm").hidden = busy;
   $("sesRun").hidden = !busy;
   $("sesStart").hidden = $("sesAdv").hidden = busy;
-  $("sesStart").disabled = !ok || !darks;
+  $("sesStart").disabled = $("sesQuick").disabled = !ok || !darks;
+  $("sesQuick").hidden = $("sesStart").hidden || $("camEye").hidden; // the top shortcut mirrors Start (cam.js hides it too for the finder layout)
   $("sesStop").hidden = !busy; // also while stacking: a stop ends the stack (the frames stay)
   line();
   if (!ses) return;
@@ -291,7 +292,7 @@ async function darkLaterAsk(d) {
 
 async function startSession(body, msg = $("sesMsg")) {
   shotRun = false; // the camera button sets it again after its own start
-  $("sesStart").disabled = true;
+  $("sesStart").disabled = $("sesQuick").disabled = true;
   await stopLoop(); // the Frame loop holds the camera
   const r = await postJson("/api/cam/session", body);
   if (r.status !== 202) {
@@ -323,9 +324,10 @@ $("sesStart").onclick = async () => {
   darkNote = "";
   if (c.kind === "moon") return void (await startSession(bodyOf(c, c.count))); // no dark box, no dark advice
   if (c.kind !== "preset" && c.kind !== "ready") return void ((await startSession(bodyOf(c, c.count))) && keepLater({ advice: true }));
-  $("sesStart").disabled = true;
+  $("sesStart").disabled = $("sesQuick").disabled = true;
   if (!(await startWithDark(c, $("sesMsg")))) render();
 };
+$("sesQuick").onclick = () => $("sesStart").click(); // the same handler, the same asks
 // A preset or ready-made session c: for a ready-made one the card's free space first (a plan that does not fit is
 // shortened, after a confirm; none fits: a note), then the dark box (make it now, later, or go without), then the
 // start. msg: where a refusal is said. True when the session started, "dark" when its dark run started first (the

@@ -100,6 +100,12 @@
       <button type="button" data-sub="align" data-t="pAlign"></button>
     </div>
     <p id="adLock" class="warn"></p>
+    <h2 data-t="alHome" data-help="help_alHome"></h2>
+    <div class="row">
+      <button id="adGoHome" data-help="help_adGoHome" type="button" data-t="adGoHome" aria-describedby="adHomeLock"></button>
+      <button id="adSetAll" data-help="help_adHomeAll" type="button" data-t="adHomeAll"></button>
+    </div>
+    <p id="adHomeLock" class="hint"></p>
     <div data-sub="step">
       <h2 data-t="adAxisT" data-help="help_adTabs"></h2>
       <div class="tabs" id="adTabs"></div>
@@ -161,12 +167,12 @@
       <div class="row">
         <button id="alGo" data-help="help_alGo" type="button"></button>
         <button id="alStop" type="button" data-t="cancel" hidden></button>
+        <button id="slvGo" data-help="help_slvGo" type="button" data-t="slvGo"></button>
       </div>
       <ol id="alStages" class="stages" data-help="help_alStages"></ol>
       <p id="alMsg" class="msg" role="status"></p>
       <button id="alTest" data-help="help_alTest" type="button" data-t="alTest" hidden></button>
       <p id="alTestMsg" class="msg" role="status"></p>
-      <div class="row"><button id="slvGo" data-help="help_slvGo" type="button" data-t="slvGo"></button></div>
       <p id="slvMsg" class="msg" role="status"></p>
       <dl class="grid" id="slvGrid"></dl>
       <p id="slvUseHint" class="hint" data-t="slvUseHint" hidden></p>
@@ -190,12 +196,6 @@
       <h2 data-t="adSpeed" data-help="help_rate"></h2>
       <div class="seg" id="adRate"></div>
     </div>
-    <h2 data-t="alHome" data-help="help_alHome"></h2>
-    <div class="col">
-      <button id="adGoHome" data-help="help_adGoHome" type="button" data-t="adGoHome" aria-describedby="adHomeLock"></button>
-      <p id="adHomeLock" class="hint"></p>
-      <button id="adSetAll" data-help="help_adHomeAll" type="button" data-t="adHomeAll"></button>
-    </div>
     <p id="adMsg" class="msg" role="status"></p>
   </section>
 
@@ -210,7 +210,7 @@
     <div id="camAll">
       <label class="optchip"><span data-t="optChip"></span><select id="optChipCam" data-help="help_optChip"></select></label>
       <p id="optChipCamMsg" class="msg" role="status"></p>
-      <p class="tgtline"><span><span data-t="camTarget"></span> <b id="camTgt">-</b></span><a href="#point" data-t="camTgtChange"></a></p>
+      <p class="tgtline"><span><span data-t="camTarget"></span> <b id="camTgt">-</b></span><a href="#point" data-t="camTgtChange"></a><button id="sesQuick" type="button" data-t="sesStart"></button></p>
       <div class="view xh" id="camView">
         <img id="camImg" alt="">
         <button id="camZoomB" class="zfull" type="button"></button>
@@ -227,13 +227,15 @@
       <div id="camEye"><!-- eyepiece only; the finder layout hides it -->
         <div class="card tight">
           <h2 data-t="frTitle" data-help="help_frTitle"></h2>
-          <div class="col"><button id="frCentre" type="button" data-t="frCentre"></button></div>
+          <div class="row">
+            <button id="frCentre" type="button" data-t="frCentre"></button>
+            <label class="inline"><input id="frKeep" type="checkbox" checked> <span data-t="frKeep"></span></label>
+          </div>
           <p id="frMsg" class="msg" role="status"></p>
           <div class="nudge4" id="frNudge">
             <span class="ax">RA</span><button type="button" data-n="ra-" aria-label="RA −">−</button><button type="button" data-n="ra+" aria-label="RA +">+</button>
             <span class="ax">DEC</span><button type="button" data-n="dec-" aria-label="DEC −">−</button><button type="button" data-n="dec+" aria-label="DEC +">+</button>
           </div>
-          <label class="inline"><input id="frKeep" type="checkbox" checked> <span data-t="frKeep"></span></label>
           <p id="frKeepMsg" class="msg" role="status"></p>
         </div>
         <div class="card tight" id="camAf" hidden></div>

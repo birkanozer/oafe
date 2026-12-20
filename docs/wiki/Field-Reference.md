@@ -162,6 +162,9 @@ enforces them.
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
+| Home | Home | Home is the position every axis counts from, the RA limits and the meridian flip too. Set it by eye at the OAE marks; after fine polar alignment, refine it by plate solving. |  |
+| Go home | Home | Moves every axis back to its home position. It waits until home is set on every axis since power-up. |  |
+| Set home for all | Home | Takes the current position of every axis as home. |  |
 | Axis tabs | Axis | Choose the axis: RA and DEC are the main axes, AZ and ALT adjust the polar alignment, Focus is the focuser. The ? at Step size says which way each button turns it. |  |
 | Step size | Step size | Tap a size, then RA − or RA + moves RA by it at the speed below. RA + (RA increases, east): the RA axis turns anticlockwise, looking at it head on at the RA ring. RA − (west, the way tracking turns): clockwise. At southern sites RA turns the other way. If RA turns the wrong way, set the RA motor's Invert row (Settings > Mount). |  |
 | Set home for (axis) | Step size | Takes where the selected axis is now as its home. Do it with that axis at its OAE mark and the mount at rest. |  |
@@ -181,9 +184,9 @@ enforces them.
 | alOptics | Automatic alignment | The preset whose field suits the plate solver best (about 1° across, 0.7 to 3″ per pixel), from Settings › Optics: put that eyepiece and Barlow in the focuser. |  |
 | alUsePreset | Automatic alignment | Makes the suggested preset the one in use, so the solver expects its pixel scale. |  |
 | Start automatic alignment | Automatic alignment | Runs the whole alignment. The Link moves the mount itself: RA, the ALT and AZ motors, DEC 20° off the pole and back home. Any STOP ends it; so does locking the phone, switching apps or closing the page. Tapping another page leaves it running. |  |
+| Solve and sync here | Automatic alignment | Takes a picture, solves it and syncs the mount to where it really points. A plain solve needs no polar alignment. Nothing moves. |  |
 | alStages | Automatic alignment | Each step of the run and its result. A failed step says why; nothing moves after it. |  |
 | Test on a bright star | Automatic alignment | After the alignment: goes to a bright star that is up now, solves there and shows how far off the GoTo landed. |  |
-| Solve and sync here | Automatic alignment | Takes a picture, solves it and syncs the mount to where it really points. A plain solve needs no polar alignment. Nothing moves. |  |
 | Camera and focus settings | Camera and focus settings | Exposure, gain and search radius for the solves, range and step for the autofocus. Leave a field empty for Auto. |  |
 | Exposure (s) | Camera and focus settings | Exposure of the solve picture, in seconds. Empty: Auto (the Link raises it until enough stars show and lowers it when the picture clips). | 0.01 to 26, step 0.5 |
 | Gain | Camera and focus settings | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | choice |
@@ -192,9 +195,6 @@ enforces them.
 | Focus step | Camera and focus settings | The distance between two autofocus measurements, in steps. Empty: from the focal ratio (two critical focus zones). | 1 to 100000, step 1 |
 | Use measured | Camera and focus settings | Sets the camera lens focal length so the optics give the scale the last solve measured. |  |
 | Speed | Speed | One speed for every move on this page (the steps, the pad and the focuser): Guide is the slowest (fine nudges), then Center and Find, and Max for crossing the sky. |  |
-| Home | Home | Home is the position every axis counts from, the RA limits and the meridian flip too. Set it by eye at the OAE marks; after fine polar alignment, refine it by plate solving. |  |
-| Go home | Home | Moves every axis back to its home position. It waits until home is set on every axis since power-up. |  |
-| Set home for all | Home | Takes the current position of every axis as home. |  |
 
 ### Camera
 

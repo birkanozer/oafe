@@ -119,7 +119,7 @@ progress::-moz-progress-bar { background:var(--bd); }
 .steps { display:flex; flex-wrap:wrap; gap:var(--s1); margin:var(--s2) 0; }
 .steps button { flex:1 1 30%; padding:var(--s2) var(--s1); font-size:var(--fs-s); min-height:var(--tap); }
 /* The Hold pad (adjust.js): nine equal squares, labels only; the held one fills solid; the centre says what moves. */
-.pad3 { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s2); max-width:20rem; margin:var(--s2) auto; }
+.pad3 { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s2); max-width:14rem; margin:var(--s2) auto; }
 .pad3 > * { aspect-ratio:1; min-height:var(--tap); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:var(--s1); }
 .pad3 button { touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; line-height:1.1; }
 .pad3 button .ax { font-size:var(--fs-m); font-weight:600; }
@@ -294,6 +294,7 @@ dt > .hq, h2 > .hq, summary > .hq { margin-left:var(--s2); }
    Frame / Live, compact cards, the view settings sheet over the lower part (pickers and help above it) and the alert. */
 .tgtline { display:flex; justify-content:space-between; align-items:center; gap:var(--s2); margin:var(--s2) 0; }
 .tgtline a { display:inline-flex; align-items:center; min-height:var(--tap); white-space:nowrap; }
+.tgtline > span { min-width:0; overflow-wrap:anywhere; } /* a long target name wraps; Change and Start session keep their room */
 .view { position:relative; aspect-ratio:4/3; background:var(--card); border:1px solid var(--line); border-radius:var(--r1); overflow:hidden; margin:var(--s2) 0 0; }
 .view img { display:block; width:100%; height:100%; object-fit:contain; transform:scale(var(--z,1));
   filter:brightness(var(--k,1)) grayscale(1) sepia(1) hue-rotate(-50deg) saturate(4) brightness(.6); } /* --k: the page's stretch (white point 255/k) */
@@ -335,3 +336,4 @@ dt > .hq, h2 > .hq, summary > .hq { margin-left:var(--s2); }
   max-width:32rem; margin:0 auto; display:flex; gap:var(--s3); align-items:center; border-color:var(--fg); }
 #camAlert p { flex:1; margin:0; min-width:0; overflow-wrap:anywhere; }
 #optChipCamMsg:empty { min-height:0; margin:0; }
+#adLock + h2 { margin-top:var(--s2); } /* the Home block sits right under the sub-tabs, so every sub reaches it on the first screen */

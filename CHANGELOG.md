@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.15] - 2026-12-20
+
+### Changed
+- **Phone first screen (375x812).** Adjust: the Home buttons (Go home, Set home for all) sit side by side right under the Step / Hold / Align tabs, and the Hold pad is a little smaller to make room; Align: Solve and sync here sits right under Start automatic alignment; Camera: Keep centred sits beside Centre on target, and a Start session shortcut at the top (next to the target) starts the session like the Imaging session card's button.
+
 ## [v0.22.0-beta.14] - 2026-12-20
 
 ### Added

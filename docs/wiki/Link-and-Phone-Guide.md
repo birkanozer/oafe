@@ -179,21 +179,21 @@ the Coordinates and Catalog boxes; the page goes on below it, scrolled one scree
 ## Adjust
 
 Adjust sets the mount up: three tabs, **Step** (exact moves), **Hold** (press to move) and **Align** (the automatic
-alignment, below). Step and Hold share one **Speed** bar; the **Home** buttons (Go home, Set home for all) sit under all
-three. Home is the position every axis counts from: set it at the OAE marks (counterweight straight down, the telescope
+alignment, below). Step and Hold share one **Speed** bar; the **Home** buttons (Go home, Set home for all) sit right under
+the three tabs, so they are on the first screen of each.
+Home is the position every axis counts from: set it at the OAE marks (counterweight straight down, the telescope
 along the polar axis, ALT at the polar altitude) with **Set home for all**, after every power-up.
 
 | Step | Hold | Step with Focus |
 | --- | --- | --- |
 | ![Adjust Step: axis, step size, RA - and RA +, Speed](images/web-03-adjust-00-step.png) | ![Adjust Hold: the pad, readout, Speed](images/web-03-adjust-02-hold.png) | ![Focus](images/web-03-adjust-01-focus.png) |
 
-Below them the page goes on (scrolled one screen): on Step **Set home for RA**, the **Speed** bar and the **Home**
-buttons (**Go home**, **Set home for all**); on Hold the pad's readout, the focuser (**In −**, **Out +**), **Speed** and
-**Home**:
+On Hold the pad, its readout, the focuser (**In −**, **Out +**) and **Speed** all fit the first screen. On Step the page
+goes on (scrolled to the end) with **Set home for RA** and the **Speed** bar:
 
-| Step, scrolled: Set home, Speed, Home | Hold, scrolled: readout, focuser, Speed, Home |
-| --- | --- |
-| ![Adjust Step scrolled: Set home for RA, Speed, Go home, Set home for all](images/web-03-adjust-00-step-2.png) | ![Adjust Hold scrolled: the pad readout, In and Out, Speed, Go home, Set home for all](images/web-03-adjust-02-hold-2.png) |
+| Step, scrolled: Set home, Speed |
+| --- |
+| ![Adjust Step scrolled: Home, Set home for RA, Speed](images/web-03-adjust-00-step-2.png) |
 
 | Field | What it is |
 | --- | --- |
@@ -223,10 +223,10 @@ Drive (Settings > Update).
 
 ![Align, first screen](images/web-03-adjust-03-align.png)
 
-![Align scrolled: the stage list, Solve and sync here, Camera and focus settings, Home buttons](images/web-03-adjust-03-align-2.png)
+![Align scrolled: the stage list, Camera and focus settings](images/web-03-adjust-03-align-2.png)
 
 The automatic side of setting up, one card: the readiness row (clock, site, home, stars, camera, tracking), the optics
-advice, **Start automatic alignment** and its stages, **Test on a bright star**, **Solve and sync here**, and the closed
+advice, **Start automatic alignment** with **Solve and sync here** right under it, its stages, **Test on a bright star**, and the closed
 **Camera and focus settings** row (exposure, gain, search radius, autofocus range and step; empty = Auto):
 [Camera and Imaging](Camera-and-Imaging#polar-alignment-by-solving). While one of its jobs runs the mount bar shows
 STOP (it ends the job); locking the phone, switching apps or closing the page ends it too. Tapping another page, Step
@@ -235,11 +235,11 @@ move).
 
 ## Camera
 
-| Camera, first screen | Scrolled: Framing, Autofocus, Imaging session | Scrolled: Start session, Last stack, Guiding | Scrolled: the end of Guiding |
+| Camera, first screen | Scrolled: Framing nudges, Autofocus, Imaging session | Scrolled: Start session, Last stack, Guiding | Scrolled: the end of Guiding |
 | --- | --- | --- | --- |
-| ![Camera, first screen: Optics, target, picture, Frame and Live, Framing](images/web-04-camera-00.png) | ![Camera scrolled: Keep centred, Autofocus, the start of Imaging session](images/web-04-camera-00-2.png) | ![Camera scrolled: Start session, Advanced, Last stack, the start of Guiding](images/web-04-camera-00-3.png) | ![Camera scrolled: the end of Last stack and the Guiding card](images/web-04-camera-00-4.png) |
+| ![Camera, first screen: Optics, target and Start session, picture, Frame and Live, Centre on target and Keep centred](images/web-04-camera-00.png) | ![Camera scrolled: RA and DEC nudges, Autofocus, the start of Imaging session](images/web-04-camera-00-2.png) | ![Camera scrolled: Start session, Advanced, Last stack, the start of Guiding](images/web-04-camera-00-3.png) | ![Camera scrolled: the end of Last stack and the Guiding card](images/web-04-camera-00-4.png) |
 
-From the top: the **Optics** dropdown, the target line, the picture (**Frame** or **Live**; at the finder **Guide
+From the top: the **Optics** dropdown, the target line (with a **Start session** shortcut at the eyepiece: the same as the button on the Imaging session card), the picture (**Frame** or **Live**; at the finder **Guide
 view** or Live) with its overlays, the cog for the view settings and the camera button (**Single shot**: a session of one frame), then the
 **Framing** card (Centre on target, RA/DEC nudges, Keep centred), the **Imaging session** card (Frame preset or Auto,
 Shots, Start session, Advanced), **Last stack**, **Sky test** (a standard test of the rig, opens with a tap), **Measure sky** (the sky value at the zenith, one tap) and **Guiding** (automatic, no Start; the opt-in polar correction from

@@ -210,6 +210,7 @@ function renderView() {
   const o = getOptics(), fin = finder(), live = mode === "live", c = f && f.centre;
   const busy = sesBusy(), cBusy = !!c && ["exposing", "solving", "moving", "settling"].includes(c.state);
   $("camEye").hidden = fin;
+  $("sesQuick").hidden = fin || $("sesStart").hidden;
   for (const b of $("camMode").querySelectorAll("button")) {
     const sel = b.dataset.m === mode;
     b.classList.toggle("on", sel);
