@@ -29,7 +29,7 @@ struct DarkPlan
     int frames;  // per pair, 1..kDarkFramesMax
 };
 
-// 10 and 20 s at x2 and x4, 30 frames each (4 pairs).
+// 10, 20 and 25 s at x2 and x4, 30 frames each (6 pairs, kDefaultText).
 void darkPlanDefault(DarkPlan &p);
 
 // "10x1, 0.5x4;20x8": pairs of exposure (s) and gain, written <exp>x<gain>, apart by commas, semicolons or newlines

@@ -517,7 +517,7 @@ share (below):
     for them instead. Formats refuse both. `GET /api/catalog` → `{"card","present","stars","bytes","mag","source",
     "sha","phase":"idle|upload|build|waiting|done|failed","got","total","auto","step":"download|assemble","file",
     "files","found","eta","internet","piece","error"?}`; since v0.21 also `"what":"stars|objects|ids"` (the file the
-    job is about), `"objects":{"present","count","bytes","source","sha","time"}` and `"ids":{"present","stars"}`.
+    job is about), `"objects":{"present","count","bytes","source","sha","time","ver"}` and `"ids":{"present","stars"}`.
   - *Tycho IDs* (v0.21, `stars.ids`): a 16-byte header (`OAETYCID`, version, stars) and one u32 per `stars.bin` record
     in the same order, `TYC1 << 17 | TYC2 << 3 | TYC3` (0 = none), 8.0 MB for 2,008,703 stars; written by the same
     build (`core/Tycho`, byte-identical to `make_catalog.py`; Tycho ID as the last sort key, so `stars.bin` hashes as
@@ -529,19 +529,28 @@ share (below):
     from raw.githubusercontent.com; `cfg::kOpenNgcFiles`, `objects::kSource` and the tool's URLs change together).
     Built on the Link in the `oafe_cat` task slot only on the user's tap (`POST /api/catalog {"build":true,
     "file":"objects"}`, about 4 MB, no resume, fewer than 10,000 objects is `count`), or uploaded (`?file=objects`, every
-    record walked as it arrives). A 40-byte header (`OAFEOBJ1`, version, objects, bytes, source text), then one
-    variable record per kept row: length, RA in 0.01 s, Dec in 0.1″, magnitude (V, else B) in 0.01, major axis in 0.1′,
-    type, Messier number, the id (`NGC 224`), the common names; integers only, so Python and C++ agree. NonEx rows and
-    rows without a position are dropped; Dup rows keep their id but lose the Messier number. 14,023 objects, 334 KB.
+    record walked as it arrives). A 40-byte header (`OAFEOBJ1`, version 2, objects, bytes, source text), then one
+    variable record per kept row (v2, little-endian, offsets in bytes): length u8 @0, RA u32 in 0.01 s @1, Dec i32 in
+    0.1″ @5, magnitude i16 (V, else B) in 0.01 @9, major axis u16 in 0.1′ @11, minor axis u16 in 0.1′ @13, SurfBr i16 in
+    0.01 mag/arcsec² @15, type u8 @17, Messier number u8 @18, then the id (`NGC 224`) NUL @19 and the common names; a
+    missing mag or SurfBr is 32767, a missing axis 0. Integers only, so Python and C++ agree; the raw OpenNGC values are
+    stored and the phone derives a missing SurfBr itself. Version 1 (15 fixed bytes: no minor axis, no SurfBr, type @13,
+    Messier @14, id @15) is still read, for search only; only v2 is written. NonEx rows and
+    rows without a position are dropped; Dup rows keep their id but lose the Messier number. 14,023 objects, 390 KB.
     Never committed (the test fixture rows are made up). The header is written last, then the whole `.part` is walked
     and hashed before the swap; every read walks the records with bounds checked.
   - *`GET /api/objects?q=&limit=1..50`* (net/Files worker, 8 KB SD jobs; `q` 1..32 letters, digits, space and
     `' - . & +`): rank 0 an exact id, `M<n>` or whole common name, 1 a prefix, 2 a substring; then brightness, then file
     order -> `{"ok","total","results":[{"id","m"?,"type","ra","dec","mag"?,"size"?,"names"?}]}` (J2000 degrees). 404
     `noobjects`, 503 `nocard`/`busy`/`lowmem`.
+  - *`GET /api/objects?raw=1`* (m22): the whole `objects.bin` as a worker download (`application/octet-stream`,
+    `ETag: "<sha256>"` when the sidecar knows it, `Cache-Control: no-cache`, 304 on a matching `If-None-Match`; 404
+    `nocatalog`, the card refusals as the other routes); the phone filters and lists on its own. `GET /api/catalog`
+    `objects.ver` is the file's header version (1 or 2, 0 absent).
   - *`GET /api/stars?ra=&dec=&r=`* (J2000 degrees; `core/Stars` over the solver's tile reader, `stars::search`, one SD
     job for `stars.bin` and `stars.ids`): the 300 brightest stars to magnitude 11 within `r`, capped at the RAW frame's
-    full diagonal at the optics scale and at 5° -> `{"ok","ra","dec","r" (the radius used),"ids","count","stars":[{"ra",
+    full diagonal at the optics scale and at 5°; `&wide=1` skips that field cap and goes to 10° (a cone over `kMaxTiles`
+    shrinks x0.7, up to 4 times, `stars::searchFit`) -> `{"ok","ra","dec","r" (the radius used),"ids","count","stars":[{"ra",
     "dec","mag","tyc"?,"name"?}]}`. `name` is an IAU WGSN proper name from `core/StarNames.inc` (449 names of the
     2022-04-04 list, which ships: facts, credited in THIRD_PARTY_NOTICES), matched to the nearest unnamed star within
     120″ and 1.5 mag. 404 `nocatalog`, 500 `catalog`/`tiles`.

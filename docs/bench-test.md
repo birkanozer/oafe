@@ -589,7 +589,7 @@ Both good update paths must pass before the rig goes out.
   - [ ] **B8 first sky night**: in-session guide star SNR and stack star peaks against a full-resolution SNR RAW session
         on the same field (the defect-pixel cleanup question); `k=`, `sigma=`, `rejected_pct=` per frame in the cold.
 - Create dark frames (S6, since v0.19), real card and camera:
-  - [ ] The default 4 pairs (10 s and 20 s at x2 and x4) of 30 frames back to back (about 47 min estimated): compare
+  - [ ] The default 6 pairs (10, 20 and 25 s at x2 and x4) of 30 frames back to back (about 80 min estimated; 47 min for the old 4): compare
         `session.txt` with the constants of `darkPairSeconds` (init 5 s, bias 8 s, save 1.3 s hidden behind the next
         exposure, stack 30 s + 5 s per frame from the t10 bench; the 60 s settle is real).
   - [ ] One "Lens cap on?" confirm, the GB shown matching the RAW folders on the card (frames x pairs x 2.4 MB).

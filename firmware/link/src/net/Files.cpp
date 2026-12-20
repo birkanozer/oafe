@@ -29,6 +29,7 @@
 #include "core/Files.hpp"
 #include "core/Calib.hpp"
 #include "core/Fits.hpp"
+#include "core/HttpCache.hpp"
 #include "core/JsonLite.hpp"
 #include "core/Objects.hpp"
 #include "core/Stars.hpp"
@@ -61,12 +62,15 @@ struct Work
     Kind kind;
     httpd_req_t *req;         // the async copy; nullptr for a delete (answered 202 already), except a RAW-only one
     bool rawOnly;             // Delete: a dark run's folder only while its master is on the card (checked by the worker)
+    char sha[65];             // catalogRaw
+    bool catalogRaw;          // Send: GET /api/objects?raw=1 (sha: the file's SHA-256, its ETag)
     char path[kPathMax + 1];  // Send, Delete: the card path; List: the folder
     char after[kNameMax + 1];
     int n;
     ImagesQuery q;   // Images
     char text[objects::kQueryMax + 1];  // Objects: the query (n: the limit)
     double ra, dec, r;                  // Stars
+    bool wide;                          // Stars: wide=1, no field cap
 #ifdef OAFE_FILES_PROF
     // Bench knobs (query keys on /api/cam/file and /api/prof/blast): chunk KB (the read block, 0 = the normal buffer),
     // buffer kind ('i' internal DMA, 'p' PSRAM, 0 = the normal pick), slice KB (the send slice, 0 = cfg::kFileSendSlice),
@@ -681,9 +685,23 @@ void send(const Work &w, http::SendTimeout &slow)
     const char *name = baseName(w.path);
     char disp[160];
     disposition(name, disp, sizeof(disp));  // fits: a name is at most kNameMax
-    httpd_resp_set_type(req, contentType(name));
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    httpd_resp_set_hdr(req, "Content-Disposition", disp);
+    char etag[sizeof(w.sha) + 2];
+    if (w.catalogRaw)  // the phone keeps it and asks again with If-None-Match
+    {
+        httpd_resp_set_type(req, "application/octet-stream");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+        if (w.sha[0])
+        {
+            std::snprintf(etag, sizeof(etag), "\"%s\"", w.sha);
+            httpd_resp_set_hdr(req, "ETag", etag);
+        }
+    }
+    else
+    {
+        httpd_resp_set_type(req, contentType(name));
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        httpd_resp_set_hdr(req, "Content-Disposition", disp);
+    }
     const int nodelay = noDelayOf(w);
     NoDelay nd(req, nodelay);
     const size_t slice = sliceOf(w);
@@ -1063,7 +1081,7 @@ void starsQuery(const Work &w)
         reply(w.req, "503 Service Unavailable", "lowmem");
         return;
     }
-    const char *e = catalog::queryStars(w.ra, w.dec, w.r, out, stars::kBodyMax);
+    const char *e = catalog::queryStars(w.ra, w.dec, w.r, w.wide, out, stars::kBodyMax);
     if (!e)
         http::sendJson(w.req, "200 OK", out);
     else
@@ -1450,15 +1468,45 @@ esp_err_t getImages(httpd_req_t *req)
     return refused ? e : submit(req, w);
 }
 
+// GET /api/objects?raw=1: the whole objects.bin to the phone (it filters and lists on its own), as a download of the
+// worker; its ETag is the file's SHA-256 (the sidecar's: none, no ETag, when the Link does not know it).
+esp_err_t getObjectsRaw(httpd_req_t *req)
+{
+    bool refused = false;
+    const esp_err_t e = refuse(req, "OAFE/CATALOG", refused);
+    if (refused)
+        return e;
+    Work w{};
+    w.kind       = Kind::Send;
+    w.catalogRaw = true;
+    if (!catalog::objectsSha(w.sha))
+        return reply(req, "404 Not Found", "nocatalog");
+    char inm[96];  // a few tags; a longer list is answered in full
+    char etag[sizeof(w.sha) + 2];
+    std::snprintf(etag, sizeof(etag), "\"%s\"", w.sha);
+    if (w.sha[0] && httpd_req_get_hdr_value_str(req, "If-None-Match", inm, sizeof(inm)) == ESP_OK && etagMatches(inm, etag))
+    {
+        httpd_resp_set_hdr(req, "ETag", etag);
+        httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+        httpd_resp_set_status(req, "304 Not Modified");
+        httpd_resp_set_type(req, "application/octet-stream");
+        return httpd_resp_send(req, nullptr, 0);
+    }
+    std::snprintf(w.path, sizeof(w.path), "OAFE/CATALOG/objects.bin");
+    return submit(req, w);
+}
+
 esp_err_t getObjects(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return reply(req, "403 Forbidden", "host");
-    char query[3 * objects::kQueryMax + 48], q[3 * objects::kQueryMax + 1], lim[8] = "";
+    char query[3 * objects::kQueryMax + 48], q[3 * objects::kQueryMax + 1], lim[8] = "", raw[4];
     Work w{};
-    w.kind        = Kind::Objects;
-    const bool ok = rawQuery(req, query, sizeof(query)) && queryValue(query, "q", q, sizeof(q)) &&
-                    objects::queryOk(q, w.text, sizeof(w.text));
+    w.kind         = Kind::Objects;
+    const bool got = rawQuery(req, query, sizeof(query));
+    if (got && httpd_query_key_value(query, "raw", raw, sizeof(raw)) == ESP_OK && std::strcmp(raw, "1") == 0)
+        return getObjectsRaw(req);
+    const bool ok = got && queryValue(query, "q", q, sizeof(q)) && objects::queryOk(q, w.text, sizeof(w.text));
     const esp_err_t lq = ok ? httpd_query_key_value(query, "limit", lim, sizeof(lim)) : ESP_FAIL;
     if (!ok || (lq != ESP_OK && lq != ESP_ERR_NOT_FOUND) || !objects::limitOk(lim, lq == ESP_OK, w.n))
         return reply(req, "400 Bad Request", "query");
@@ -1471,7 +1519,7 @@ esp_err_t getStars(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return reply(req, "403 Forbidden", "host");
-    char query[96], ra[24], dec[24], r[24];
+    char query[112], ra[24], dec[24], r[24];
     Work w{};
     w.kind = Kind::Stars;
     RaDec c{};
@@ -1481,6 +1529,8 @@ esp_err_t getStars(httpd_req_t *req)
         return reply(req, "400 Bad Request", "query");
     w.ra  = c.ra;
     w.dec = c.dec;
+    char wide[4];
+    w.wide = httpd_query_key_value(query, "wide", wide, sizeof(wide)) == ESP_OK && std::strcmp(wide, "1") == 0;
     bool refused = false;
     const esp_err_t e = refuse(req, "OAFE/CATALOG", refused);
     return refused ? e : submit(req, w);

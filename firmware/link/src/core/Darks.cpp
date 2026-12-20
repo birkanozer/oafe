@@ -22,7 +22,7 @@ constexpr double kBiasS  = 8;    // 2 dropped + 10 bias frames at the 0.56 s min
 constexpr double kStackS = 30;   // a dark stack's fixed part: no stack rule (bench t11: 10 darks 80 s; a light stack ~50 s)
 constexpr double kStackFrameS = 5;  // per frame: its read, calibration and combine
 
-const char kDefaultText[] = "10x2,10x4,20x2,20x4";
+const char kDefaultText[] = "10x2,10x4,20x2,20x4,25x2,25x4";
 
 bool expOk(double exp)
 {

@@ -197,10 +197,10 @@ TEST(StarsTest, FastMoverMatchedAtTheCatalogEpoch)
 
 TEST(StarsTest, RadiusCappedByTheField)
 {
-    EXPECT_DOUBLE_EQ(coneCap(0), kMaxRadius);  // no optics: the hard cap
+    EXPECT_DOUBLE_EQ(coneCap(0), kFieldMaxRadius);  // no optics: the field cap
     // 1.5"/px over the 2556x1920 frame: a 1.33 deg diagonal is the cap.
     EXPECT_NEAR(coneCap(1.5), 1.5 * std::hypot(2556.0, 1920.0) / 3600, 1e-9);
-    EXPECT_DOUBLE_EQ(coneCap(50), kMaxRadius);  // a wide field never passes the hard cap
+    EXPECT_DOUBLE_EQ(coneCap(50), kFieldMaxRadius);  // a wide field never passes the field cap
     Files f({star(10.0, 0.0, 5.0, 1)});
     auto c = run(f, 10.0, 0.0, 1.0);
     EXPECT_EQ(c->fileStars, 1u);  // stars.bin's count, for the stars.ids check
@@ -216,13 +216,60 @@ TEST(StarsTest, QueryValidated)
     EXPECT_DOUBLE_EQ(r, 0.8);
     ASSERT_TRUE(queryOk("360", "90", "12", c, r));
     EXPECT_DOUBLE_EQ(c.ra, 0.0);        // 360 is 0
-    EXPECT_DOUBLE_EQ(r, kMaxRadius);    // capped
+    EXPECT_DOUBLE_EQ(r, 10.0);          // capped at the Wide chart's radius
+    EXPECT_DOUBLE_EQ(kMaxRadius, 10.0);
+    ASSERT_TRUE(queryOk("0", "0", "9.5", c, r));
+    EXPECT_DOUBLE_EQ(r, 9.5);
     for (const char *bad : {"", "abc", "1e2", "nan", "inf", "0x10", "-0.1", "360.01", "1.2.3", "12345678901234567"})
         EXPECT_FALSE(queryOk(bad, "0", "1", c, r)) << bad;
     for (const char *bad : {"-90.5", "91", ""})
         EXPECT_FALSE(queryOk("10", bad, "1", c, r)) << bad;
     for (const char *bad : {"0", "-1", ""})
         EXPECT_FALSE(queryOk("10", "0", bad, c, r)) << bad;
+}
+
+namespace
+{
+// A stars.bin of 90 bands of 2 deg with 90 RA cells each (make_catalog.py's cells are fewer toward the pole, so a real
+// 10 deg cone needs under 200 tiles; this one is dense) and one star in the last tile: a Wide cone at the pole needs
+// 540 tiles, over kMaxTiles.
+Mem denseBands()
+{
+    const uint32_t bands = 90, cells = 90, tiles = bands * cells;
+    Mem m;
+    m.bytes.assign(kCatHeaderBytes + 8u * bands + 4u * (tiles + 1) + kCatStarBytes, 0);
+    auto put32 = [&](size_t at, uint32_t v) { std::memcpy(&m.bytes[at], &v, 4); };
+    const float deg = 2.0f, mag = 12.0f;
+    std::memcpy(m.bytes.data(), "OAESTAR1", 8);
+    put32(8, 1);
+    put32(12, 1);
+    put32(16, bands);
+    put32(20, tiles);
+    std::memcpy(&m.bytes[24], &deg, 4);
+    std::memcpy(&m.bytes[28], &mag, 4);
+    for (uint32_t b = 0; b < bands; ++b)
+    {
+        put32(kCatHeaderBytes + 8 * b, b * cells);
+        put32(kCatHeaderBytes + 8 * b + 4, cells);
+    }
+    put32(kCatHeaderBytes + 8u * bands + 4u * tiles, 1);  // the last start: the one star is in the last tile
+    return m;
+}
+}  // namespace
+
+TEST(StarsTest, WideConeNearThePoleShrinksUntilItFits)
+{
+    Mem f = denseBands();
+    auto c = std::make_unique<Cone>();
+    ASSERT_STREQ(search(*c, Mem::read, &f, f.bytes.size(), {0.0, 89.0}, 10.0), "tiles");  // over kMaxTiles
+    double r = 10.0;
+    ASSERT_EQ(searchFit(*c, Mem::read, &f, f.bytes.size(), {0.0, 89.0}, r), nullptr);
+    EXPECT_NEAR(r, 7.0, 1e-9);  // one shrink fits
+    r = 3.0;  // a cone that fits is not touched
+    ASSERT_EQ(searchFit(*c, Mem::read, &f, f.bytes.size(), {83.0, 0.0}, r), nullptr);
+    EXPECT_DOUBLE_EQ(r, 3.0);
+    r = 1e6;  // never fits within the tries: the error stays
+    ASSERT_STREQ(searchFit(*c, Mem::read, &f, f.bytes.size(), {0.0, 89.0}, r), "tiles");
 }
 
 TEST(StarsTest, JsonBody)

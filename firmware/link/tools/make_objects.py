@@ -11,6 +11,8 @@ It also writes <out>.sha256 (sha256sum form). Put the file on the card from the 
 Objects: Upload) or with a card reader (OAFE/CATALOG/objects.bin). The Link builds the same file itself from the same
 release files (firmware/link/src/core/Objects.cpp mirrors this script byte for byte, the format is described there:
 change both together, then rerun this script with --fixture for the host test's fixture).
+Format version 2 (since m22): 19 fixed bytes per record, with the minor axis and OpenNGC's SurfBr after the major axis
+(raw values; the phone's Point filter derives a missing SurfBr itself). Version 1 files are still read, for search only.
 """
 import argparse
 import hashlib
@@ -26,7 +28,7 @@ SOURCE = b"OpenNGC " + RELEASE.encode()
 TYPES = ["Other", "*", "**", "*Ass", "OCl", "GCl", "Cl+N", "G", "GPair", "GTrpl", "GGroup", "PN", "HII", "DrkN", "EmN",
          "Neb", "RfN", "SNR", "Nova", "NonEx", "Dup"]
 MAX_LINE = 640  # core/Tycho Lines::kMaxLine
-FIXED = 15
+FIXED = 19  # version 2 (version 1 had 15: no minor axis, no surface brightness)
 ID_MAX = 23
 NAMES_MAX = 255 - FIXED - 2
 NO_MAG = 32767
@@ -140,7 +142,7 @@ def display(name):
 
 
 def parse_row(line):
-    """One CSV line (bytes, no LF, cut at MAX_LINE) -> (ra, dec, mag, size, type, m, id, names) or None."""
+    """One CSV line (bytes, no LF, cut at MAX_LINE) -> (ra, dec, mag, size, minor, surf, type, m, id, names) or None."""
     name, typ, ra, dec = (csv_field(line, i, cap) for i, cap in enumerate((48, 16, 24, 24)))
     if None in (name, typ, ra, dec) or name in (b"Name", b"") or typ == b"NonEx":
         return None
@@ -152,11 +154,19 @@ def parse_row(line):
     if len(ident) > ID_MAX:
         return None
     t = TYPES.index(typ.decode("latin-1")) if typ.decode("latin-1") in TYPES[1:] else 0
-    size = 0
+    size, minor, surf = 0, 0, NO_MAG
     f = csv_field(line, 5, 24)
     v = decimal(f, 1) if f is not None else None
     if v is not None and 0 < v <= 65535:
         size = v
+    f = csv_field(line, 6, 24)
+    v = decimal(f, 1) if f is not None else None
+    if v is not None and 0 < v <= 65535:
+        minor = v
+    f = csv_field(line, 13, 24)
+    v = decimal(f, 2) if f is not None else None
+    if v is not None and -32767 < v < NO_MAG:
+        surf = v
     mag = NO_MAG
     for col in (9, 8):
         f = csv_field(line, col, 24)
@@ -178,12 +188,12 @@ def parse_row(line):
         while k > 0 and names[k:k + 1] != b",":
             k -= 1
         names = names[:k if k > 0 else mx]
-    return r, d, mag, size, t, m, ident, names
+    return r, d, mag, size, minor, surf, t, m, ident, names
 
 
 def pack(row):
-    r, d, mag, size, t, m, ident, names = row
-    body = struct.pack("<IihHBB", r, d, mag, size, t, m) + ident + b"\0" + names
+    r, d, mag, size, minor, surf, t, m, ident, names = row
+    body = struct.pack("<IihHHhBB", r, d, mag, size, minor, surf, t, m) + ident + b"\0" + names
     return bytes([len(body) + 1]) + body
 
 
@@ -196,7 +206,7 @@ def build(texts):
             if row is not None:
                 recs.append(pack(row))
     body = b"".join(recs)
-    return struct.pack("<8sIII20s", b"OAFEOBJ1", 1, len(recs), HEAD + len(body), SOURCE) + body
+    return struct.pack("<8sIII20s", b"OAFEOBJ1", 2, len(recs), HEAD + len(body), SOURCE) + body
 
 
 def fetch(cache):
@@ -214,8 +224,9 @@ def fetch(cache):
 
 
 # ---- --fixture: firmware/link/test/test_core/objects_fixture.inc (made-up rows in OpenNGC's layout, no real data) ----
-def row(name, typ, ra, dec, majax="", bmag="", vmag="", m="", common="", notes=""):
-    f = [name, typ, ra, dec, "Xyz", majax, "", "", bmag, vmag] + [""] * 13 + [m, "", "", "", "", common, "", notes, "1"]
+def row(name, typ, ra, dec, majax="", bmag="", vmag="", m="", common="", notes="", minax="", surfbr=""):
+    f = ([name, typ, ra, dec, "Xyz", majax, minax, "", bmag, vmag] + [""] * 3 + [surfbr] + [""] * 9 +
+         [m, "", "", "", "", common, "", notes, "1"])
     return ";".join(f)
 
 
@@ -224,8 +235,10 @@ FIXTURE = [
     "Name;Type;RA;Dec;Const;MajAx;MinAx;PosAng;B-Mag;V-Mag;J-Mag;H-Mag;K-Mag;SurfBr;Hubble;Pax;Pm-RA;Pm-Dec;RadVel;"
     "Redshift;Cstar U-Mag;Cstar B-Mag;Cstar V-Mag;M;NGC;IC;Cstar Names;Identifiers;Common names;NED notes;"
     "OpenNGC notes;Sources",
-    row("NGC0007", "G", "00:01:02.34", "+01:02:03.4", "1.25", "12.30", "11.80", common="Test Galaxy"),
-    row("NGC0042", "Cl+N", "05:12:34.56", "-04:11:22.3", "70.00", "5.10", "5.20", "042", "Great Test Nebula,Test Nebula"),
+    row("NGC0007", "G", "00:01:02.34", "+01:02:03.4", "1.25", "12.30", "11.80", common="Test Galaxy",
+        minax="0.80", surfbr="22.46"),
+    row("NGC0042", "Cl+N", "05:12:34.56", "-04:11:22.3", "70.00", "5.10", "5.20", "042", "Great Test Nebula,Test Nebula",
+        minax="60.00", surfbr="-3.20"),
     row("NGC0043", "OCl", "05:13:00.00", "-00:27:13.6", "", "", "", "", "Test Nebula Cluster"),  # Dec -0 deg
     row("IC0005", "PN", "23:59:59.99", "+89:59:59.9", "", "13.10", ""),  # B only, at the pole, RA just below 24 h
     row("IC0006", "NonEx", "01:00:00.00", "+10:00:00.0"),  # dropped
@@ -233,7 +246,8 @@ FIXTURE = [
     row("IC0008", "G", "24:00:00.00", "+10:00:00.0"),  # RA out of range: dropped
     row("IC0009", "G", "10:00:00.00", "+91:00:00.0"),  # Dec out of range: dropped
     row("NGC0050", "Dup", "13:20:00.00", "+50:00:00.0", m="010"),  # a Dup keeps no Messier number
-    row("NGC0051", "G", "13:20:00.00", "+50:00:00.0", "20.00", "8.30", "7.86", "010", "Test Wheel Galaxy"),
+    row("NGC0051", "G", "13:20:00.00", "+50:00:00.0", "20.00", "8.30", "7.86", "010", "Test Wheel Galaxy",
+        minax="x", surfbr="23.455"),  # junk MinAx: none; SurfBr rounds
     row("NGC0052A", "G", "12:00:00.123", "-30:00:00", "", "", "14.567"),  # rounding, a suffix, Dec without decimals
     row("IC0080 NED01", "G", "01:20:00.00", "+20:00:00.0"),
     row("M040", "**", "12:00:00.0", "+57:00:00", m="040", common="Test Double"),
@@ -249,7 +263,9 @@ FIXTURE = [
     row("NGC0067", "G", "03:20:00.00", "+03:20:00.0", common="x" * 400),  # too long for its buffer: no names
     row("NGC0068", "G", "03:30:00.00", "+03:30:00.0", common="x" * 600),  # past the line cut: no names either
     row("IC0099", "G", "10:00:42949673", "+10:00:00.0"),  # seconds past 32 bits once scaled: dropped, never wrapped
-    row("IC0098", "G", "10:10:00.00", "+10:00:00.0", "9999999", "99999999", "99999999"),  # no size, no magnitude
+    row("IC0098", "G", "10:10:00.00", "+10:00:00.0", "9999999", "99999999", "99999999",
+        minax="9999999", surfbr="99999999"),  # no size, no magnitude, no minor axis, no surface brightness
+    row("LONGIDENTIFIERABCDEFGHI", "G", "04:00:00.00", "+04:00:00.0", common="N" * 220),  # the longest record: 254 bytes
 ]
 
 

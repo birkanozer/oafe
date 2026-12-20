@@ -87,13 +87,15 @@ file. Slices and their order: `docs/architecture.md` §8.
     noise, conditions (altitude, Moon phase and distance, sky background, sensor and die temperature).
   - The page asks before each run whether to include the location in its files, whatever the setting says.
   - Ask at start (open since 2026-12-10): ship the short test alone first? Which fixed sequence and report form?
-### m22-reach-filter — the catalog shows what the selected optics can reach from the site, with session presets · status: plan ready (plans/m22-reach-filter) · est. 2 d
-- [ ] t01 Link `core/` reach matrix from `objects.bin` per optics preset, `/OAFE/CATALOG/reach.bin`; test vs `reach_estimate.py`
-- [ ] t02 Link view-time site filter: "Tonight" / "Next 5 nights", dark hours, low and short-night hints
-- [ ] t03 `app/` catalog, object search and star chart layer: "Only what this optics can show"
-- [ ] t04 `app/` per-object session presets with total time, one tap starts the session
-- [ ] t05 five languages, wiki
-- [ ] t06 measured constants (m18, m21) in place of the assumptions; sky check of a few predictions
+### m22-reach-filter — the catalog shows what the selected optics can reach from the site, with session presets · status: shipped v0.22.0-beta.11, to bench (plans/archive/m22-reach-filter)
+- [x] t01 Turkish "mag" for magnitude
+- [x] t02 `objects.bin` v2 (minor axis, SurfBr), core and PC builder
+- [x] t03 Link serving: `?raw=1`, `"ver"`, wide stars, six Frame presets
+- [x] t04 Phone model: `app/reach.js` (copy of the Pages model) and `app/reachplan.js`
+- [x] t05 Point UI (switch, Tonight / Next 5 nights, Sky, Wide chart) and the ready-made session
+- [x] t06 Docs, screenshots
+- [ ] t07 Bench with the user (v2 catalog rebuild, `?raw=1` time and 304, night scan time, wide chart, one ready-made run, one 3 h run before stable)
+- [ ] t08 Measured constants (m18, m21) in place of the assumptions; sky check of a few predictions
 - Notes: user 2026-12-07. "Calibrate before building": after m18 and m21. The Pages calculator (`pages/reach.js`,
   m10/m13) already runs the same model for any rig and site.
   - Matrix: one row per object, one column per eyepiece x Barlow preset: frames for faint / clear / good, "core only"

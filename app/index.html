@@ -37,6 +37,7 @@
     <!-- point.js: after a GoTo with the camera on an eyepiece (the Link's automatic Centre, then one frame), or Camera view -->
     <div id="arrCard" class="card" hidden>
       <h2 id="arrH" data-help="help_arrived"></h2>
+      <div class="row" id="arrStartRow" hidden><button id="arrStart" type="button"></button></div>
       <div class="view xh"><img id="arrImg" alt=""><span class="tag tl" id="arrTL"></span><span class="tag bl" id="arrBL"></span></div>
       <p id="arrMsg" class="msg" role="status"></p>
       <div class="row">
@@ -46,16 +47,32 @@
       </div>
     </div>
     <div class="row" id="ptCamRow" hidden><button id="ptCamBtn" data-help="help_ptCamView" type="button" data-t="ptCamView"></button></div>
-    <h2 data-t="ptCoords" data-help="help_ptCoords"></h2>
+    <!-- typed coordinates folded, so the catalog and its lists start on the first screen of a phone -->
+    <details id="ptCoordBox">
+    <summary data-t="ptCoords" data-help="help_ptCoords"></summary>
     <div class="row">
       <label><span data-t="ra"></span><input id="ptRa" data-help="help_ra" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="12:34:56"></label>
       <label><span data-t="dec"></span><input id="ptDec" data-help="help_dec" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="+45:30:00"></label>
     </div>
     <p class="hint" data-t="ptNow"></p>
     <button id="ptCheck" data-help="help_ptCheck" type="button" data-t="ptCheck"></button>
+    </details>
     <h2 data-t="ptCatalog" data-help="help_ptCatalog"></h2>
     <input id="ptSearch" type="search" autocomplete="off" spellcheck="false">
     <label class="inline"><input id="ptUp" data-help="help_ptUp" type="checkbox" checked> <span data-t="ptUpOnly"></span></label>
+    <!-- point.js: what the active optics preset can reach (m22): the switch, Tonight / Next 5 nights, the site's sky -->
+    <label class="inline"><input id="ptOnly" data-help="help_ptOnly" type="checkbox"> <span data-t="ptOnly"></span></label>
+    <div class="tabs" id="ptNights">
+      <button id="ptTonight" type="button" data-t="ptTonight" aria-pressed="false"></button>
+      <button id="ptNext5" type="button" data-t="ptNext5" data-help="help_ptNights" aria-pressed="false"></button>
+      <button id="ptSkyBtn" type="button" aria-expanded="false" aria-controls="ptSky"></button>
+    </div>
+    <div id="ptSky" hidden>
+      <label><span data-t="ptSkyLabel"></span><input id="ptSkyIn" data-help="help_ptSky" type="number" min="16" max="22.5" step="0.1" inputmode="decimal"></label>
+      <p id="ptSkyMsg" class="msg" role="status"></p>
+      <p id="ptSkyOffer" class="hint" role="status"></p>
+    </div>
+    <p id="ptReach" class="hint" role="status"></p>
     <ul id="ptList" class="list"></ul>
     </div>
     <div class="sheet">
@@ -63,6 +80,7 @@
       <h2><span id="ptName"></span> <span id="ptMeta" class="meta"></span></h2>
       <dl class="grid" id="ptInfo"></dl>
       <p id="ptWarn" class="warn"></p>
+      <p id="ptPlan" class="hint"></p>
       <div class="row">
         <button id="ptGo" data-help="help_ptGo" type="button" data-t="go"></button>
         <button id="ptSync" data-help="help_sync" type="button" data-t="sync"></button>
@@ -552,7 +570,7 @@
     <h2 id="chH"></h2>
     <canvas id="chCv" width="600" height="600" tabindex="0" role="application"></canvas>
     <p id="chInfo" class="hint" role="status"></p>
-    <div class="row"><button id="chGo" type="button" data-t="chGo" disabled></button><button id="chX" type="button" data-t="close"></button></div>
+    <div class="row"><button id="chGo" type="button" data-t="chGo" disabled></button><button id="chWide" type="button" data-t="chWide" aria-pressed="false"></button><button id="chX" type="button" data-t="close"></button></div>
   </div>
 </div>
 <div id="fsView" class="overlay" hidden>

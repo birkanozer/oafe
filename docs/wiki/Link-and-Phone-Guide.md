@@ -136,10 +136,14 @@ With a target card open it stays above STOP while the page scrolls behind it:
 | **Check target** | Checks it (altitude, Sun distance, minimum altitude) and opens the target card. Nothing moves yet. |
 | **Catalog** search | Stars, planets, the Moon and deep-sky objects by name or number (M31, Vega, Jupiter). Catalog positions are converted to JNow for you. With the object catalog on the card (Settings > SD card) it also finds NGC and IC objects by name or number, listed after the built-in ones and marked "from the card". |
 | **Above the horizon only** | Hides objects below the horizon now. |
+| **Only what this optics can show** | Hides the catalog objects the active optics preset cannot show from your sky (an estimate: signal to noise 10 within 999 frames; the Sun, Moon, planets, stars and objects not in the object catalog stay). Needs the object catalog built or uploaded once with the current firmware (Settings > SD card); an older one searches as before and the page says "Rebuild the object catalog". Not for the finder preset. The line under the lists reads "estimate, ±1.5 mag". |
+| **Tonight** / **Next 5 nights** | What the active optics preset can reach above 30° in full darkness, each with a **ready-made session**: Frame preset, frames, shooting time, total time and whether its dark is ready (`25 s x2 · 64 fr`, `✓ dark` or `no dark yet`). Those that fit come first, by shooting time. **⚠ meridian flip may be needed, check RA limits** marks a run that crosses the meridian; **⚠ longer than its time in the dark** a run longer than the object's night. A plan over 3 h is capped, with the SNR it reaches and "longer than one session". Next 5 nights lists each object once with its best night. Needs the site, date, time and home (the words say which is missing); the switch still works without them. The model never draws on measured data yet: every figure is an estimate. |
+| **Sky (SQM)** | The site's sky brightness in mag/arcsec² (16.0 to 22.5, default 20.5), kept on this phone. When a recent light session measured the sky (the sky meter), its newest value is offered as "Measured 20.8 (night 2026-12-18)" with **Use**, and a note when the Moon or twilight made it brighter than your dark sky; nothing changes until you tap Use. |
 | List | Each object by its common name first ("Orion Nebula", with "M42 · Nebula" beside it), its magnitude and altitude. Tap one for its card. |
 | Target card | The name with its id and type, RA, Dec, Alt, Az, **Sun distance**, a warning line (no site, too close to the Sun, below the minimum altitude), then **GO** (GoTo, then track), **SYNC** (the mount points there now: corrects its position, no move), **Star chart** and **Cancel**. It stays above STOP while the list scrolls; with the phone sideways it sits beside the list. Never point a telescope at the Sun. |
-| **Star chart** | Not for the Sun, Moon and planets. The stars around the target from the star catalog on the card (to magnitude 11, at most 300), north up, the camera field framed. Tap a star (or pick one with the arrow keys) for its name (Vega, Alnilam), its Tycho number (`TYC 4766-2450-1`, with the Tycho IDs on the card) and magnitude, or "Star, mag 8.5"; **Point here** puts it in the target card. |
+| **Star chart** | Not for the Sun, Moon and planets. The stars around the target from the star catalog on the card (to magnitude 11, at most 300), north up, the camera field framed, with the catalog objects your optics can reach marked. **Wide** shows up to 10° around the target. A filled mark is an object in tonight's list that fits, a hollow one any other reachable object; tap a mark to pick that object. Tap a star (or pick one with the arrow keys) for its name (Vega, Alnilam), its Tycho number (`TYC 4766-2450-1`, with the Tycho IDs on the card) and magnitude, or "Star, mag 8.5"; **Point here** puts it in the target card. |
 | **Camera view** (top) | With the camera behind an eyepiece: opens the Arrived card (below) with one fresh frame, without a GoTo. |
+| Ready-made line (target card) | With a plan for the object: `Ready-made: 25 s x2 · 64 frames · shooting 27 min · total 33 min · 0.2 GB`. GO then offers it again on the Arrived card. The card must have room: a plan larger than the free space is shortened to what fits, after a question, and with no room at all nothing starts ("no room on the card"). |
 
 The mount refuses targets below the minimum altitude or within 15° of the Sun, and any GoTo before the date and time
 are set.
@@ -147,13 +151,25 @@ are set.
 **Arrived card.** After GO with the camera behind an eyepiece, a card at the top of Point follows the GoTo ("Slewing to
 Orion Nebula…"), then the Link's automatic centring (round, offset, "Centred: 0.6′ from the target.", or why it was
 skipped: the Sun, Moon or a planet, a typed position, no star catalog, Centre after every GoTo off), then shows one
-frame with the target and its distance from the centre. **Centre on target** runs it again, **Open in Camera** goes to
+frame with the target and its distance from the centre. With a ready-made plan for the object it also shows **Start M81 ready-made (25 s x2 · 64)**, which starts that session at once (it waits while the slew and the centring run; the dark box of the Camera page appears first when a pair has no master dark). The same session is the first option of the Camera page's Frame preset picker. **Centre on target** runs it again, **Open in Camera** goes to
 the Camera page, **Close** ends it (so do STOP, leaving or hiding the page). With the camera on the finder or no camera
 there is no card ([Camera and Imaging](Camera-and-Imaging#framing)).
 
 | Star chart, a star tapped | Arrived card |
 | --- | --- |
 | ![Star chart](images/web-02-point-03-chart.png) | ![Arrived card](images/web-02-point-04-arrived.png) |
+
+| Tonight list | Site sky | Wide star chart |
+| --- | --- | --- |
+| ![Tonight: what the active optics can reach, each with its ready-made session](images/web-02-point-05-tonight.png) | ![The Sky (SQM) panel with a measured value offered](images/web-02-point-06-sky.png) | ![The star chart on Wide, with reachable objects marked](images/web-02-point-07-chart-wide.png) |
+
+| Tonight list, further down | and further |
+| --- | --- |
+| ![The Tonight list continued](images/web-02-point-05-tonight-2.png) | ![The Tonight list, the last rows](images/web-02-point-05-tonight-3.png) |
+
+| Arrived card with its ready-made Start |
+| --- |
+| ![The Arrived card: Start M43 ready-made (25 s x2 · 108) above the frame](images/web-02-point-08-arrived-ready.png) |
 
 The Arrived card (its centring result and the **Centre on target**, **Open in Camera** and **Close** buttons) sits above
 the Coordinates and Catalog boxes; the page goes on below it, scrolled one screen down:
@@ -289,7 +305,7 @@ with its own focal length: see [Camera and Imaging](Camera-and-Imaging#telescope
 
 | Field | What it is |
 | --- | --- |
-| **Frame presets** | The exposure x gain pairs used everywhere: the session card's Frame preset list and Create dark frames. **Exposure x gain (s x gain)**, **Frames per master dark** (default 30; take them the same night as the lights, at the same temperature), the summary ("4 presets, 3 with a master dark; no dark yet: 20x4") and **Create dark frames** (lens cap on), with its progress and Cancel. |
+| **Frame presets** | The exposure x gain pairs used everywhere: the session card's Frame preset list and Create dark frames. **Exposure x gain (s x gain)**, **Frames per master dark** (default 30; take them the same night as the lights, at the same temperature), the summary ("6 presets, 4 with a master dark; no dark yet: 25x2, 25x4") and **Create dark frames** (lens cap on), with its progress and Cancel. |
 | Guiding: Eyepiece, Finder | Each camera position's guide calibration with its own **Calibrate**, enabled only while the camera sits there. |
 | Guide settings | **Guide automatically**, **Centre after every GoTo**, guide exposure and gain, RA and DEC aggressiveness, min move, max pulse, DEC corrections, **Settle after a move**, **Use as DEC backlash**. |
 | Camera temperature sensor | **Use the camera temperature sensor** (On by default; with no NTC fitted it shows no reading and darks stay `notemp`, switch it Off to silence it, [Hardware](Hardware#camera-temperature-sensor-optional-not-bench-tested)), **NTC B value** (2000 to 6000, default 3950), **NTC resistance at 25 °C** (1000 to 200000 ohm, default 10000) and **Divider resistor** (1000 to 200000 ohm, default 10000: enter the measured value). Not changeable while a session runs. |

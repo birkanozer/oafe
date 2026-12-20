@@ -7,7 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.11] - 2026-12-20
+
+### Added
+- **What your optics can reach (m22; built, not bench-tested: every figure is an estimate, "estimate, ±1.5 mag", until a
+  clear night measures the constants).** On Point, **Only what this optics can show** hides the catalog objects the active
+  optics preset cannot reach from the site's sky (signal to noise 10 within 999 frames), and **Tonight** and **Next 5
+  nights** list what stands above 30° in full darkness, the Moon included, each with a **ready-made session**: the Frame
+  preset picked from your list (the longest x2 pair; an open cluster the shortest x2 pair x 10 frames), frames, shooting
+  and total time, its dark, and hints for a run that may need a meridian flip or is longer than the object's night (a plan
+  over 3 h is capped, with the SNR it reaches). The reach model is the calculator's (`pages/reach.js`, copied byte for byte
+  to `app/reach.js`) and runs on the phone. **Sky (SQM)** is set per phone (16.0 to 22.5, default 20.5) and the sky meter's
+  newest value is offered, never applied unasked. **Start <object> ready-made** is on the Arrived card after GO and the first
+  option of the Camera page's Frame preset picker: it starts a Custom session (dither on over 20 frames, the dark box first when a pair has
+  no master, a plan larger than the card's free space shortened after a question). The star chart marks the
+  reachable objects, and its **Wide** shows 10°. Text in five languages; Turkish says "mag".
+- **`objects.bin` version 2** (the minor axis and OpenNGC's SurfBr; about 390 KB) and `GET /api/objects?raw=1` (the whole
+  file with the catalog's SHA-256 as ETag, 304 on a matching `If-None-Match`); `/api/stars?wide=1` goes to 10°. A catalog
+  built by an older Link still searches; **rebuild it once** (Settings > SD card) for the filter and the lists.
+
 ### Changed
+- The default Frame presets are six pairs: `10x2,10x4,20x2,20x4,25x2,25x4` (a stored list is kept; clear it once on a Link
+  that should take the new default). Point's coordinates fold into a section above the catalog.
 - Docs: the wiki's phone screenshots show the screen as the phone shows it, with as many further screens as a long page
   needs (`web-<name>-2.png`, ...; the Compare page's phone shots likewise); `tools/wiki_shots` also writes a report of the
   controls below the first screen.

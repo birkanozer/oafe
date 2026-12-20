@@ -36,6 +36,17 @@ banner moves control after the first phone agrees, or after 30 s without an answ
 Yes: telescope type Meade LX200, the Link's IP, port 4030 (over WiFi), or the Drive's USB port at 19200 baud.
 [Link and Phone Guide](Link-and-Phone-Guide#stellarium).
 
+**Why is an object I know not in Point's Tonight list?**
+The list shows what your active optics preset can reach: signal to noise 10 within 999 frames, standing above 30° in
+full darkness from your site, with the Moon counted. A faint nebula in a short eyepiece field, an object that never
+rises high enough, or one that is only up in twilight is left out. It also needs the object catalog built again once
+from v0.22.0-beta.11 and the site, date, time and home set. Search still finds everything. [Link and Phone Guide](Link-and-Phone-Guide#point).
+
+**How accurate is "estimate, ±1.5 mag"?**
+The reach model (the same as the [imaging calculator](Camera-and-Imaging#telescope-and-optics) on the project site) rests on assumed constants for
+the camera and the sky, not yet measured on a clear night, so a limit can be off by about 1.5 magnitudes either way. Set
+**Sky (SQM)** on Point to your site's sky (or use a measured value) and treat the lists as a guide to try, not a promise.
+
 **Which boards can I use?**
 The MKS Robin E3 v1.1 and the ESP32-S3 WROOM CAM are fully supported; a few others are built but not tested on hardware.
 [Supported Boards](Supported-Boards).

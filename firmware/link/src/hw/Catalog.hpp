@@ -48,7 +48,7 @@
 // - POST /api/catalog/upload?offset=<o>&total=<t>&file=objects: a PC-built objects.bin, pieces as for stars.bin; every
 //   record is checked as it arrives, the last piece answers {"ok":true,"done":true,"objects":n}. No `file` = stars.bin.
 // - GET /api/catalog: "what" names the file of the job the phase/got/file/found/error fields describe, and
-//   "objects":{"present","count","bytes","source","sha","time"} the object catalog on the card (core/Catalog statusJson).
+//   "objects":{"present","count","bytes","source","sha","time","ver"} the object catalog on the card (core/Catalog statusJson).
 // - GET /api/objects (net/Files, queryObjects): the search, from the card in pieces.
 // The Tycho IDs, OAFE/CATALOG/stars.ids (core/Tycho; a u32 per stars.bin record, same order, ~8.0 MB for 2.0 million
 // stars): written by the stars build with stars.bin (stars.ids.part, swapped in by the same card job after the new
@@ -57,13 +57,17 @@
 // stars of the stars.bin on the card; the last piece answers {"ok":true,"done":true,"ids":n}). GET /api/catalog
 // "ids":{"present","stars"}: present only while its count is stars.bin's. The build's temp files are now
 // OAFE/CATALOG/tidNN.bin (16-byte records); old tycNN.bin ones are never resumed, only removed.
-// - GET /api/stars (net/Files, queryStars): the star chart's cone (core/Stars), r capped by stars::coneCap(optics::scale()).
+// - GET /api/stars (net/Files, queryStars): the star chart's cone (core/Stars), r capped by stars::coneCap(optics::scale()), or not with wide=1 (10 deg).
 namespace bridge::catalog
 {
-// net/Files worker: GET /api/stars's body (core/Stars json) for a validated centre and radius: the cone from stars.bin
+// net/Files worker: GET /api/stars's body (core/Stars json) for a validated centre and radius (wide: no field cap; a cone
+// over kMaxTiles shrinks, and the body's "r" is the radius used): the cone from stars.bin
 // and the IDs from stars.ids in one SD job, then the proper names. nullptr = 200; else "nocatalog" (no stars.bin),
 // "catalog" (not a good one), "tiles", "lowmem", "card", "size".
-const char *queryStars(double ra, double dec, double r, char *out, size_t cap);
+const char *queryStars(double ra, double dec, double r, bool wide, char *out, size_t cap);
+// httpd task: an objects.bin with a good header is on the card (true); `sha` gets its SHA-256 as 64 hex digits, "" when
+// the Link does not know it (GET /api/objects?raw=1's ETag).
+bool objectsSha(char sha[65]);
 // net/Files worker (never the httpd task): GET /api/objects's body (core/Objects Scan json) for a validated query and
 // limit into out, objects.bin read in SD jobs piece by piece, every record checked. nullptr = 200; else "noobjects" (no
 // good objects.bin), "busy" (replaced meanwhile), "catalog" (a record that does not add up), "lowmem", "card", "size".

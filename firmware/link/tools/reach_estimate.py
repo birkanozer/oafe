@@ -1,8 +1,9 @@
 """Estimate which OpenNGC objects each eyepiece x Barlow combination can show from a site, and the stacking presets.
 
-Prototype of the reachable-objects filter (BACKLOG "Reachable objects filter"); the device matrix and the GitHub Pages
-calculator are to use the same model. Every constant below is an assumption until a plate-solved sky session measures
-the zero point and e-/ADU.
+The reference of the reach model: the GitHub Pages calculator (pages/reach.js) and the phone page's Point filter and
+ready-made sessions (app/reach.js, a byte copy of pages/reach.js, with app/reachplan.js on top) run the same model in JS.
+Every constant below is an assumption until a plate-solved sky session measures the zero point and e-/ADU; every
+result is labelled "estimate, +-1.5 mag" on the phone.
 
 usage: python reach_estimate.py <dir with OpenNGC NGC.csv and addendum.csv> --lat 40 --lon 30 [--date 2026-12-07]
        [--objects NGC6720,NGC6853]

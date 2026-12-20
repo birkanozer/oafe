@@ -31,14 +31,14 @@ DarksPost post(const std::string &body, DarksReq &r)
 }
 }  // namespace
 
-TEST(DarksTest, DefaultsAreFourPairsOfThirtyFrames)
+TEST(DarksTest, DefaultsAreSixPairsOfThirtyFrames)
 {
     DarkPlan p;
     darkPlanDefault(p);
-    EXPECT_EQ(p.n, 4);
+    EXPECT_EQ(p.n, 6);
     EXPECT_EQ(p.frames, 30);
     EXPECT_EQ(kDarkFramesDefault, 30);
-    EXPECT_EQ(text(p), "10x2,10x4,20x2,20x4");
+    EXPECT_EQ(text(p), "10x2,10x4,20x2,20x4,25x2,25x4");
 }
 
 TEST(DarksTest, ParseAcceptsSeparatorsAndCase)
@@ -71,9 +71,9 @@ TEST(DarksTest, ParseBlankRestoresDefaults)
     ASSERT_TRUE(parse("5x1", p));
     EXPECT_EQ(p.n, 1);
     ASSERT_TRUE(darkPairsParse("  ", p));
-    EXPECT_EQ(p.n, 4);
+    EXPECT_EQ(p.n, 6);
     ASSERT_TRUE(darkPairsParse("", p));
-    EXPECT_EQ(p.n, 4);
+    EXPECT_EQ(p.n, 6);
 }
 
 TEST(DarksTest, ParseRefusesBadPairsAndKeepsThePlan)

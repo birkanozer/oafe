@@ -264,6 +264,20 @@ export async function getJson(url) {
     return null;
   }
 }
+// Which Frame presets pairs (the list's, or {exp, gain}) lack a master dark, and how long they take: {todo, skip,
+// secs}, or null. The card is read by the Link's own task: this phone's check gets its own seq (another phone's check
+// waits its turn) and its answer is read back by it. (ses.js, camset.js, point.js)
+export async function darkCheck(pair) {
+  const r = await postJson("/api/cam/darks", pair ? { check: true, ...pair } : { check: true });
+  if (r.status !== 202 || !r.j.seq) return null;
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    const d = await getJson("/api/cam/darks?chk=" + r.j.seq);
+    if (d && d.chk && d.chk.seq === r.j.seq) return d.chk;
+  }
+  return null;
+}
+
 // Told about each POST: fn(url, done) before it goes (done false) and once it answered or failed (done true).
 // push.js holds that route's pushes meanwhile, so a frame built before the change cannot overwrite the fresher state.
 const postHooks = [];

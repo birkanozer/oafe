@@ -2,12 +2,16 @@
 // card, stacked on the Link; GET/POST /api/cam/darks: the Frame presets list and its master darks). A session is a Frame
 // preset (exposure x gain from the darks list, "· no dark yet" from its check marks), Auto x2/x4 (a probe frame
 // locks the exposure) or Advanced (any exposure, frames, gain, target). Before a preset without a dark the dark box
-// offers to make it; after Auto or Advanced the Link's darkAdvice offers it. The last choice is kept per phone.
+// offers to make it; after Auto or Advanced the Link's darkAdvice offers it. The last choice is kept per phone. When the
+// mount's target is an object the active optics preset can reach (point.js planFor, m22), its ready-made session is the
+// picker's first option: a Custom body with the plan's frames, dither on over 20 frames, through the same dark box.
 import { t, errText, getLang, framesText } from "./text.js";
-import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget, runAuto, fetchBlob } from "./ui.js";
+import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget, runAuto, fetchBlob, darkCheck } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf, alertMsg } from "./cam.js";
 import { commonName } from "./catalog.js";
+import { planFor, HINT } from "./point.js";
+import { PLAN, pairsOf, fitsCard, haveOf as marksOf } from "./reachplan.js";
 
 let ses = null, darks = null, cam = null, timer = 0, darkNote = "", custom = null, checked = "";
 const darkRunning = () => !!ses && ses.pairs > 0;
@@ -20,18 +24,30 @@ const gbOf = (n) => Math.max(0.1, (n * 2.4) / 1000).toFixed(1); // 2.4 MB per bi
 const store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* not kept */ } };
 const stored = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 
-// ---- Frame preset picker: the darks list's pairs first, then Auto x2/x4 ----
-const pairsOf = (s) => (s || "").split(",").map((p) => p.trim().match(/^(\d+(?:\.\d+)?)x(\d+)$/)).filter(Boolean).map((m) => ({ exp: +m[1], gain: +m[2] }));
+// ---- Frame preset picker: the ready-made session, the darks list's pairs, then Auto x2/x4 ----
+// The master dark marks of {exp, gain}: true, false, null (not known).
+const haveOf = (exp, gain) => marksOf(pairsOf(darks && darks.pairs), darks && darks.chk && darks.chk.have, exp, gain);
+// The target's ready-made session ({plan..., id}) when it has one, else null.
+function readyOf() {
+  const tg = targetOf(), p = tg && tg.id && darks ? planFor(tg, pairsOf(darks.pairs)) : null;
+  return p && { ...p, id: tg.id };
+}
+const readyChoice = (r) => ({ kind: "ready", exp: r.exp, gain: r.gain, count: r.frames, target: r.id, have: haveOf(r.exp, r.gain), plan: r });
+const readyVal = (r) => "r:" + r.id + ":" + r.exp + "x" + r.gain + "x" + r.frames;
+let readySeen = "", readyId = ""; // the ready option last offered; its target: a new target's is picked once (Start is the one tap)
 function fillPresets() {
-  const sel = $("sesPreset"), pairs = pairsOf(darks && darks.pairs), have = (darks && darks.chk && darks.chk.have) || "";
-  const marks = have.length === pairs.length;
-  const opts = pairs.map((p, i) => el("option", { value: "p:" + p.exp + "x" + p.gain },
-    t("sesPresetOpt", p.exp, p.gain) + (marks && have[i] === "0" ? t("sesNoDark") : "")));
+  const sel = $("sesPreset"), pairs = pairsOf(darks && darks.pairs), r = readyOf();
+  const opts = pairs.map((p) => el("option", { value: "p:" + p.exp + "x" + p.gain },
+    t("sesPresetOpt", p.exp, p.gain) + (haveOf(p.exp, p.gain) === false ? t("sesNoDark") : "")));
+  if (r) opts.unshift(el("option", { value: readyVal(r) }, t("sesReady", r.id, r.exp, r.gain, r.frames) + (haveOf(r.exp, r.gain) === false ? t("sesNoDark") : "")));
   for (const g of [2, 4]) opts.push(el("option", { value: "a:" + g }, t("sesAuto", g)));
-  const want = sel.value || stored("oae-ses-preset");
+  const cur = sel.value.startsWith("r:") ? "" : sel.value; // a ready option gone: back to the stored choice
+  const want = r && (r.id !== readyId || sel.value.startsWith("r:")) ? readyVal(r) : cur || stored("oae-ses-preset");
+  readySeen = r ? readyVal(r) : "";
+  readyId = r ? r.id : "";
   sel.replaceChildren(...opts);
   sel.value = want;
-  if (sel.selectedIndex < 0) sel.selectedIndex = 0; // a stored choice no longer in the list: the first preset
+  if (sel.selectedIndex < 0) sel.selectedIndex = 0; // a stored choice no longer in the list: the first option
 }
 $("sesShots").value = stored("oae-ses-shots") === "20" ? "20" : "10";
 // Dither between frames (v0.22, off by default): the Link's guider moves the star after every 3rd frame. Made here, so
@@ -40,29 +56,35 @@ const dither = el("input", { id: "sesDither", type: "checkbox" });
 dither.checked = stored("oae-ses-dither") === "1";
 dither.onchange = () => store("oae-ses-dither", dither.checked ? "1" : "0");
 $("sesLine").before(el("label", { class: "inline", "data-help": "help_sesDither" }, dither, " ", el("span", { "data-t": "sesDither" }, t("sesDither"))));
-$("sesPreset").onchange = (e) => { store("oae-ses-preset", e.target.value); line(); };
+$("sesPreset").onchange = (e) => { if (!e.target.value.startsWith("r:")) store("oae-ses-preset", e.target.value); line(); };
 $("sesShots").onchange = (e) => { store("oae-ses-shots", e.target.value); line(); };
 
-// The chosen session: {kind: "preset"|"auto"|"custom", exp, gain, count, target, have}.
+// The chosen session: {kind: "preset"|"ready"|"auto"|"custom", exp, gain, count, target, have}; ready: plan too.
 function choice() {
   const tg = targetOf(), target = tg ? tg.id : "";
   if (custom) return { kind: "custom", ...custom, target: custom.target || target };
   const v = $("sesPreset").value || "", count = +$("sesShots").value;
   if (v.startsWith("a:")) return { kind: "auto", gain: +v.slice(2), count, target };
-  const [exp, gain] = v.slice(2).split("x").map(Number), i = $("sesPreset").selectedIndex;
-  const have = (darks && darks.chk && darks.chk.have) || "";
-  return { kind: "preset", exp, gain, count, target, have: have.length === pairsOf(darks.pairs).length ? have[i] === "1" : null };
+  const r = v.startsWith("r:") ? readyOf() : null;
+  if (r) return readyChoice(r);
+  // a ready option whose plan is gone (until the next refill): the first preset
+  const [exp, gain] = v.startsWith("r:") ? [(pairsOf(darks.pairs)[0] || {}).exp, (pairsOf(darks.pairs)[0] || {}).gain] : v.slice(2).split("x").map(Number);
+  return { kind: "preset", exp, gain, count, target, have: haveOf(exp, gain) };
 }
 
 function line() {
   if (!darks) return void ($("sesLine").textContent = "");
   const c = choice(), min = c.exp ? minutes(c.count * (Math.max(c.exp, kFrameMinS) + kStackFrameS) + kFixedS) : 0;
   $("sesPick").hidden = !!custom;
+  $("sesShots").closest("label").hidden = dither.closest("label").hidden = c.kind === "ready"; // the plan sets frames and dither
   $("sesCustom").hidden = !custom;
   if (custom) $("sesCustomText").textContent = t("sesCustomLine", c.exp, c.gain, c.count) + (c.target ? " · " + c.target : "");
   $("sesLine").textContent =
     c.kind === "auto" ? t("sesSumAuto", minutes(c.count * (20 + kStackFrameS) + kFixedS + 5)) // its 20 s worst case, + 5 s probe
     : c.kind === "custom" ? t("sesSumCustom", min, gbOf(c.count))
+    : c.kind === "ready" ? [c.have === null ? "" : t(c.have ? "sesDarkReady" : "sesDarkMissing"), t("sesSumTime", min, gbOf(c.count)),
+      c.plan.capped ? t("ptCapped", Math.floor(c.plan.snr)) : "", c.plan.hint ? t(HINT[c.plan.hint]) : "",
+      t("ptEst", PLAN.label)].filter(Boolean).join(" · ")
     : (c.have === null ? "" : t(c.have ? "sesDarkReady" : "sesDarkMissing") + " · ") + t("sesSumTime", min, gbOf(c.count));
 }
 
@@ -156,20 +178,6 @@ const keepLater = (v) => {
   try { v ? localStorage.setItem("oae-darklater", JSON.stringify(v)) : localStorage.removeItem("oae-darklater"); } catch (e) { /* not kept */ }
 };
 
-// Which pairs (the list's, or {exp, gain}) lack a master dark, and how long they take: {todo, skip, secs}, or null. The
-// card is read by the Link's own task: this phone's check gets its own seq (another phone's check waits its turn) and
-// its answer is read back by it.
-export async function darkCheck(pair) {
-  const r = await postJson("/api/cam/darks", pair ? { check: true, ...pair } : { check: true });
-  if (r.status !== 202 || !r.j.seq) return null;
-  for (let i = 0; i < 40; i++) {
-    await sleep(250);
-    const d = await getJson("/api/cam/darks?chk=" + r.j.seq);
-    if (d && d.chk && d.chk.seq === r.j.seq) return d.chk;
-  }
-  return null;
-}
-
 // `light`: the session request that starts once this run is done (the "make it now" choice), else null. A refusal is
 // said in msg (the session card's, or Settings › Camera's). True when it started.
 let darkWatch = false; // a start was accepted and its run not seen to end yet (a run can end before the page sees it)
@@ -244,14 +252,14 @@ async function darkLaterAsk(d) {
   }
 }
 
-async function startSession(body) {
+async function startSession(body, msg = $("sesMsg")) {
   shotRun = false; // the camera button sets it again after its own start
   $("sesStart").disabled = true;
   await stopLoop(); // the Frame loop holds the camera
   const r = await postJson("/api/cam/session", body);
   if (r.status !== 202) {
     holdLoop(0);
-    $("sesMsg").textContent = t("fail", errText(r.j.error ?? r.status));
+    msg.textContent = t("fail", errText(r.j.error ?? r.status));
   }
   setTimeout(load, 500);
   return r.status === 202;
@@ -267,27 +275,53 @@ function nameOf(id) {
 const bodyOf = (c, count) => ({ ...(c.kind === "auto" ? { auto: true } : c.kind === "preset" ? { preset: true, exp: c.exp } : { exp: c.exp }),
   gain: c.gain, count, time: utcNow(), tz: -new Date().getTimezoneOffset(), // the session text's local times
   ...(c.target ? { target: c.target } : {}), ...(nameOf(c.target) ? { name: nameOf(c.target) } : {}),
-  ...(count > 1 && dither.checked ? { dither: true } : {}) });
+  // a ready-made session dithers by its frame count (over 20), not by the stored checkbox
+  ...(count > 1 && (c.kind === "ready" ? count > 20 : dither.checked) ? { dither: true } : {}) });
 const ntTarget = (c) => (c.target || "").toUpperCase() === "NT"; // whatever the target came from
 
 $("sesStart").onclick = async () => {
   const c = choice();
   if (ntTarget(c)) return void ($("sesMsg").textContent = t("sesTargetNt"));
   darkNote = "";
-  if (c.kind !== "preset") return void ((await startSession(bodyOf(c, c.count))) && keepLater({ advice: true }));
-  const body = bodyOf(c, c.count);
+  if (c.kind !== "preset" && c.kind !== "ready") return void ((await startSession(bodyOf(c, c.count))) && keepLater({ advice: true }));
   $("sesStart").disabled = true;
+  if (!(await startWithDark(c, $("sesMsg")))) render();
+};
+// A preset or ready-made session c: for a ready-made one the card's free space first (a plan that does not fit is
+// shortened, after a confirm; none fits: a note), then the dark box (make it now, later, or go without), then the
+// start. msg: where a refusal is said. True when the session started, "dark" when its dark run started first (the
+// session follows it, after the uncap ask on the Camera page), false when nothing did; a STOP meanwhile starts nothing.
+async function startWithDark(c, msg) {
+  const m = stopMark();
+  if (c.kind === "ready") {
+    const sd = await getJson("/api/sd"), fit = sd && sd.present ? fitsCard(c.plan, sd.freeMB) : null;
+    if (fit && !fit.frames) return void (msg.textContent = darkNote = t("sesReadyFull")); // the Camera page's render shows darkNote
+    if (fit && fit.shortened && !(await ask(t("sesReadyFit", fit.frames, c.count), t("sesStart")))) return false;
+    if (fit) c.count = fit.frames;
+  }
+  const body = bodyOf(c, c.count);
   // No master dark for this preset: make it now, later, or go without.
   const chk = c.have ? null : await darkCheck({ exp: c.exp, gain: c.gain });
   let later = false;
   if (chk && chk.todo) {
     const a = await ask(t("darkNeed", c.exp, c.gain), t("darkNow", minutes(chk.secs)), t("darkLater"), t("darkSkip"));
-    if (a === true) return runDarks({ exp: c.exp, gain: c.gain }, body);
+    if (a === true) return !stopped(m) && (await runDarks({ exp: c.exp, gain: c.gain }, body, msg)) && "dark";
     if (a === "alt") later = true;
-    else if (a !== "no") return render(); // Escape, STOP or another box over it: nothing starts
+    else if (a !== "no") return false; // Escape, STOP or another box over it: nothing starts
   }
-  if ((await startSession(body)) && later) keepLater({ exp: c.exp, gain: c.gain });
-};
+  if (stopped(m)) return false;
+  const ok = await startSession(body, msg);
+  if (ok && later) keepLater({ exp: c.exp, gain: c.gain });
+  return ok;
+}
+// The Arrived card's Start on Point (point.js, after this phone's GO): the target's ready-made session, as the picker's.
+on("ready:start", async ({ msg, done }) => {
+  darks = darks || (await getJson("/api/cam/darks"));
+  const r = darks && readyOf();
+  if (!r) return done(false);
+  darkNote = "";
+  done(await startWithDark(readyChoice(r), msg));
+});
 // The camera button: a single shot is a light session of one frame with the card's choice (no dark box, no advice);
 // it shows on the session card as any session.
 let shooting = false; // a tap's start is under way (stopLoop can take seconds): a second tap starts nothing
@@ -373,3 +407,12 @@ on("page", (p) => {
 });
 on("show", () => { if (S.page === "camera") load(); });
 on("lang", () => { if (S.page === "camera") { stackKey = ""; if (darks) fillPresets(); render(); } });
+// The ready-made option follows the target, the active preset and the object catalog (read on Point).
+const refill = () => {
+  if (S.page !== "camera" || !darks || sesBusy()) return;
+  const r = readyOf();
+  if ((r ? readyVal(r) : "") !== readySeen) { fillPresets(); line(); }
+};
+on("xu", refill);
+on("optics", refill);
+on("reach", refill);

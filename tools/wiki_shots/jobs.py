@@ -87,6 +87,9 @@ CATALOGS = {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes
             "piece": 65536, "what": "stars", "objects": {"present": True, "count": 14023, "bytes": 334032, "source": "OpenNGC v20260501",
                                                          "sha": "", "time": 1796165112}, "ids": {"present": True, "stars": 1052317}}
 SET = "section[data-page=settings] "
+# M43 (the mock mount tracks the Orion Nebula's place): reachable, so it has a ready-made plan and the Arrived card's Start
+READY_GO = [typ("#ptSearch", "M43"), until("document.querySelector('#ptList li')"), click("#ptList li"), click("#ptGo"),
+            until("document.querySelector('#arrImg').getAttribute('src')", 40)]
 POINT_M42 = [typ("#ptSearch", "M42"), until("document.querySelector('#ptList li')"), click("#ptList li")]
 FRAMES = until("document.querySelector('#imNights details[open] li.frow')")
 FIRST_RUN = "document.querySelector('#imNights details[open] li.frow')"
@@ -109,6 +112,14 @@ JOBS = [
     {"name": "02-point-04-arrived", "page": "point", "js": POINT_M42 + [click("#ptGo"),
                                                                          until("document.querySelector('#arrImg').getAttribute('src')", 40)],
      "step_wait": 1.5},
+    {"name": "02-point-05-tonight", "page": "point", "js": [click("#ptTonight"), until("document.querySelector('#ptList li')")],
+     "step_wait": 1.5},
+    {"name": "02-point-06-sky", "page": "point", "js": [click("#ptTonight"), until("document.querySelector('#ptList li')"), click("#ptSkyBtn")],
+     "step_wait": 1.5, "one": True},
+    {"name": "02-point-07-chart-wide", "page": "point", "js": POINT_M42 + [click("#ptChart"), until("/stars/.test(document.querySelector('#chInfo').textContent)"),
+                                                                            click("#chWide"), until("document.querySelector('#chWide').classList.contains('on')")],
+     "step_wait": 1.5},
+    {"name": "02-point-08-arrived-ready", "page": "point", "js": READY_GO, "step_wait": 2.5, "one": True},
     # 03 Adjust
     {"name": "03-adjust-00-step", "page": "adjust"},
     {"name": "03-adjust-01-focus", "page": "adjust", "js": ["[...document.querySelectorAll('#adTabs button')].pop().click()"],
@@ -141,6 +152,9 @@ JOBS = [
     {"name": "04-camera-10-finder", "page": "camera", "wait": 6, "mock": {"/api/optics": FINDER_OPT, "/api/guide": FINDER_GUIDE}},
     {"name": "04-camera-11-no-camera", "page": "camera", "mock": {"/api/cam": NO_CAM}},
     {"name": "04-camera-12-autofocus", "page": "camera", "clip": "#camAf"},
+    # the ready-made option of the session picker: set at a GO from Point, so GO first, then the Camera page
+    {"name": "04-camera-13-ready-made", "page": "point", "js": READY_GO + ["location.hash = '#camera'"],
+     "step_wait": 2, "clip": CAM + "h2[data-t=sesTitle]|#sesMsg"},
     # 05 Images (the newest night open; nothing else loads before a tap)
     {"name": "05-images-00", "page": "images"},
     {"name": "05-images-01-night", "page": "images", "js": [FRAMES],

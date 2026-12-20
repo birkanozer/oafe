@@ -173,11 +173,12 @@ size_t statusJson(const Status &s, size_t piece, char *out, size_t cap)
     char obj[320];
     std::snprintf(obj, sizeof(obj),
                   ",\"what\":\"%s\",\"objects\":{\"present\":%s,\"count\":%lu,\"bytes\":%lu,\"source\":\"%s\",\"sha\":\"%s\","
-                  "\"time\":%lld},\"ids\":{\"present\":%s,\"stars\":%lu}",
+                  "\"time\":%lld,\"ver\":%lu},\"ids\":{\"present\":%s,\"stars\":%lu}",
                   s.what ? s.what : "stars", s.objPresent ? "true" : "false",
                   static_cast<unsigned long>(s.objPresent ? s.objCount : 0),
                   static_cast<unsigned long>(s.objPresent ? s.objBytes : 0), s.objPresent ? s.objSource : "",
-                  s.objPresent ? s.objSha : "", s.objPresent ? s.objTime : 0LL, s.idsPresent ? "true" : "false",
+                  s.objPresent ? s.objSha : "", s.objPresent ? s.objTime : 0LL,
+                  static_cast<unsigned long>(s.objPresent ? s.objVer : 0), s.idsPresent ? "true" : "false",
                   static_cast<unsigned long>(s.idsPresent ? s.idsStars : 0));
     const int n = std::snprintf(
         out, cap,

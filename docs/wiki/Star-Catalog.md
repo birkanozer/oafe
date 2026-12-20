@@ -59,7 +59,7 @@ About 450 bright stars also show their IAU proper names (Vega, Alnilam); that sh
 
 ## Object catalog (`objects.bin`)
 
-Galaxies, nebulae and clusters with their common names (NGC, IC and Messier, 14,023 objects, about 330 KB) from
+Galaxies, nebulae and clusters with their common names (NGC, IC and Messier, 14,023 objects, about 390 KB) from
 **OpenNGC**, for Point's search ("from the card"). Like the star catalog it is never shipped: your Link or PC builds it.
 
 - On the Link: Settings > SD card > **Build from OpenNGC** (a joined hotspot with internet, about 4 MB of mobile data).
@@ -68,6 +68,12 @@ Galaxies, nebulae and clusters with their common names (NGC, IC and Messier, 14,
   `OAFE/CATALOG/objects.bin`.
 
 Both read the same pinned OpenNGC release (v20260501), so both give the same file.
+
+**Format 2 (from v0.22.0-beta.11).** Each record also holds the object's minor axis and OpenNGC's surface brightness (`SurfBr`),
+about 390 KB in all. Point's **Only what this optics can show**, its **Tonight** and **Next 5 nights** lists and the
+wide star chart's object marks need it: the phone downloads the file once per page load (about 1 s; later visits get
+"not modified") and works the rest out itself. A catalog built by an older Link still searches, but the page asks
+for **Build from OpenNGC** (or an upload) again; nothing else is lost, and one rebuild is all it takes.
 
 ## What the solver needs
 

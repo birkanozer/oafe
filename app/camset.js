@@ -5,8 +5,8 @@
 // (GET/POST /api/cam "ntc"). Read while the tab is open.
 import { t, errText, getLang } from "./text.js";
 import { link, send } from "./lx.js";
-import { $, S, on, emit, el, getJson, postJson, gainOpt } from "./ui.js";
-import { darkCheck, makeDarks } from "./ses.js";
+import { $, S, on, emit, el, getJson, postJson, gainOpt, darkCheck } from "./ui.js";
+import { makeDarks } from "./ses.js";
 import { utcNow } from "./cam.js";
 
 let darks = null, g = null, ntc = null, sub = "", timer = 0, wasRunning = false;

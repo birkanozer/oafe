@@ -204,7 +204,7 @@ TEST(ObjectsTest, EveryParsedRowPacks)
     EXPECT_EQ(std::strlen(o.id), kIdMax);
     uint8_t r[255];
     const size_t n = packRec(o, r);
-    EXPECT_GT(n, kFixedBytes + 1);
+    EXPECT_GT(n, kFixedBytesV2 + 1);
     EXPECT_LE(n, 255u);
     EXPECT_EQ(names.compare(0, std::strlen(o.names), o.names), 0);
     EXPECT_EQ(o.names[std::strlen(o.names) - 1], 'r');  // cut at a comma
@@ -350,12 +350,213 @@ TEST(ObjectsTest, BadFilesRefused)
         if (k == 0)
             r[0] = 5;
         else if (k == 1)
-            r[13] = kTypeCount;
+            r[17] = kTypeCount;
         else if (k == 2)
-            std::memset(r + kFixedBytes, 'A', r[0] - kFixedBytes);
+            std::memset(r + kFixedBytesV2, 'A', r[0] - kFixedBytesV2);
         else
             r[4] = 0xff;  // RA past 24 h
         Scan s("", 0);
         EXPECT_FALSE(s.feed(g.data() + kHeadBytes, g.size() - kHeadBytes)) << k;
     }
+}
+
+TEST(ObjectsTest, V2MinorAxisAndSurfaceBrightness)
+{
+    const Obj a = row("NGC0042;Cl+N;05:12:34.56;-04:11:22.3;Xyz;70.00;60.50;;5.10;5.20;;;;-3.20;;;;;;;;;;042;;;;;Big One");
+    EXPECT_EQ(a.size, 700);
+    EXPECT_EQ(a.minor, 605);
+    EXPECT_EQ(a.surf, -320);
+    // Empty or junk: no minor axis (0), no surface brightness (kNoMag); 25.125 rounds half up.
+    const Obj b = row("NGC0043;G;05:12:34.56;-04:11:22.3;Xyz;1.00");
+    EXPECT_EQ(b.minor, 0);
+    EXPECT_EQ(b.surf, kNoMag);
+    EXPECT_EQ(row("NGC0044;G;05:12:34.56;-04:11:22.3;Xyz;;x;;;;;;;25.125").surf, 2513);
+    EXPECT_EQ(row("NGC0044;G;05:12:34.56;-04:11:22.3;Xyz;;x;;;;;;;25.125").minor, 0);
+    // pack, then the Scan parse (version 2): the record keeps every field.
+    uint8_t r[255];
+    const size_t n = packRec(a, r);
+    ASSERT_EQ(n, kFixedBytesV2 + std::strlen("NGC 42") + 1 + std::strlen("Big One"));
+    EXPECT_EQ(r[0], n);
+    EXPECT_EQ(r[17], a.type);
+    EXPECT_EQ(r[18], 42);
+    std::vector<uint8_t> f(kHeadBytes);
+    header(1, static_cast<uint32_t>(kHeadBytes + n), f.data());
+    f.insert(f.end(), r, r + n);
+    EXPECT_EQ(f[8], 2);
+    uint32_t count = 0, version = 0;
+    ASSERT_TRUE(checkHead(f.data(), f.size(), f.size(), count, &version));
+    EXPECT_EQ(version, 2u);
+    Scan s("NGC 42", 5);
+    ASSERT_TRUE(s.feed(f.data() + kHeadBytes, n));
+    EXPECT_TRUE(s.finish(1));
+    EXPECT_EQ(s.total(), 1u);
+    // Packed with no minor axis and no surface brightness.
+    packRec(b, r);
+    EXPECT_EQ(r[13] | r[14] << 8, 0);
+    EXPECT_EQ(static_cast<int16_t>(r[15] | r[16] << 8), kNoMag);
+}
+
+namespace
+{
+// The fixture's rows as a version 1 file (what an older Link wrote): 15 fixed bytes, no minor axis, no surface
+// brightness; built from the v2 records.
+std::vector<uint8_t> asV1(const std::vector<uint8_t> &v2)
+{
+    std::vector<uint8_t> out(v2.begin(), v2.begin() + kHeadBytes);
+    for (size_t at = kHeadBytes; at < v2.size(); at += v2[at])
+    {
+        const uint8_t *r = v2.data() + at;
+        const size_t len = r[0] - 4;
+        out.push_back(static_cast<uint8_t>(len));
+        out.insert(out.end(), r + 1, r + 13);  // RA, Dec, mag, major axis
+        out.push_back(r[17]);
+        out.push_back(r[18]);
+        out.insert(out.end(), r + kFixedBytesV2, r + r[0]);
+    }
+    out[8] = 1;
+    const uint32_t bytes = static_cast<uint32_t>(out.size());
+    for (int i = 0; i < 4; ++i)
+        out[16 + i] = static_cast<uint8_t>(bytes >> (8 * i));
+    return out;
+}
+}  // namespace
+
+TEST(ObjectsTest, CheckHeadVersions)
+{
+    const std::vector<uint8_t> f2 = fixtureFile(), f1 = asV1(f2);
+    uint32_t count = 0, version = 0;
+    ASSERT_TRUE(checkHead(f1.data(), f1.size(), f1.size(), count, &version));
+    EXPECT_EQ(version, 1u);
+    EXPECT_EQ(count, kObjFixtureCount);
+    ASSERT_TRUE(checkHead(f2.data(), f2.size(), f2.size(), count, &version));
+    EXPECT_EQ(version, 2u);
+    ASSERT_TRUE(checkHead(f2.data(), f2.size(), f2.size(), count));  // the old call
+    for (uint8_t bad : {uint8_t{0}, uint8_t{3}})
+    {
+        std::vector<uint8_t> g = f2;
+        g[8]                   = bad;
+        EXPECT_FALSE(checkHead(g.data(), g.size(), g.size(), count)) << int(bad);
+    }
+    // Two records of 17 bytes fit version 1 only (version 2 needs 21 each).
+    std::vector<uint8_t> g(kHeadBytes + 34);
+    header(2, static_cast<uint32_t>(g.size()), g.data());
+    EXPECT_FALSE(checkHead(g.data(), g.size(), g.size(), count));
+    g[8] = 1;
+    EXPECT_TRUE(checkHead(g.data(), g.size(), g.size(), count));
+}
+
+TEST(ObjectsTest, ScanSameHitsOnV1AndV2)
+{
+    const std::vector<uint8_t> f2 = fixtureFile(), f1 = asV1(f2);
+    for (const char *q : {"NGC 42", "test", "m10", "ngc"})
+    {
+        std::string json[2];
+        for (int k = 0; k < 2; ++k)
+        {
+            const std::vector<uint8_t> &f = k ? f2 : f1;
+            uint32_t count = 0, version = 0;
+            ASSERT_TRUE(checkHead(f.data(), f.size(), f.size(), count, &version));
+            Scan s(q, 50);
+            s.version(version);
+            for (size_t i = kHeadBytes; i < f.size(); i += 13)
+                ASSERT_TRUE(s.feed(f.data() + i, std::min<size_t>(13, f.size() - i))) << q;
+            ASSERT_TRUE(s.finish(count));
+            char body[8192];
+            ASSERT_GT(s.json(body, sizeof(body)), 0u);
+            json[k] = body;
+            EXPECT_GT(s.total(), 0u) << q;
+        }
+        EXPECT_EQ(json[0], json[1]) << q;
+    }
+}
+
+TEST(ObjectsTest, RecordWalkRefusesShortRecords)
+{
+    const std::vector<uint8_t> f2 = fixtureFile(), f1 = asV1(f2);
+    // A v1 file walked as v2 (or any record under 21 bytes): refused.
+    Scan s("", 0);
+    EXPECT_FALSE(s.feed(f1.data() + kHeadBytes, f1.size() - kHeadBytes));
+    // A v2 record of 19 + 1 = 20 bytes (id NUL only): refused; 21 with a one-letter id: accepted.
+    uint8_t rec[21] = {};
+    rec[0]          = 20;
+    {
+        Scan t("", 0);
+        EXPECT_FALSE(t.feed(rec, 20));
+    }
+    rec[0]  = 21;
+    rec[19] = 'X';
+    Scan u("", 0);
+    EXPECT_TRUE(u.feed(rec, 21));
+    EXPECT_TRUE(u.finish(1));
+    // A v1 record of 16 bytes under version 1: refused.
+    uint8_t old[16] = {16};
+    Scan w("", 0);
+    w.version(1);
+    EXPECT_FALSE(w.feed(old, sizeof(old)));
+}
+
+namespace
+{
+// The json of one-record file f (header version `version`) searched for q.
+std::string oneRecordJson(const std::vector<uint8_t> &f, uint32_t version, const char *q)
+{
+    uint32_t count = 0, v = 0;
+    EXPECT_TRUE(checkHead(f.data(), f.size(), f.size(), count, &v));
+    EXPECT_EQ(v, version);
+    Scan s(q, 5);
+    s.version(v);
+    EXPECT_TRUE(s.feed(f.data() + kHeadBytes, f.size() - kHeadBytes));
+    EXPECT_TRUE(s.finish(1));
+    static char body[8192];
+    EXPECT_GT(s.json(body, sizeof(body)), 0u);
+    return body;
+}
+std::vector<uint8_t> oneRecordFile(const uint8_t *rec, size_t n, uint32_t version)
+{
+    std::vector<uint8_t> f(kHeadBytes);
+    header(1, static_cast<uint32_t>(kHeadBytes + n), f.data());
+    f[8] = static_cast<uint8_t>(version);
+    f.insert(f.end(), rec, rec + n);
+    return f;
+}
+}  // namespace
+
+TEST(ObjectsTest, V1RecordOf255BytesReads)
+{
+    // An older Link's largest record: 15 fixed bytes, id "X" NUL, 238 name bytes, which fill Obj::names exactly.
+    uint8_t r[255] = {};
+    r[0]  = 255;
+    r[13] = 7;  // G
+    r[15] = 'X';
+    std::memset(r + 17, 'a', 238);
+    const std::string json = oneRecordJson(oneRecordFile(r, sizeof(r), 1), 1, "x");
+    EXPECT_NE(json.find(std::string(238, 'a')), std::string::npos) << json;
+    EXPECT_EQ(json.find(std::string(239, 'a')), std::string::npos);
+}
+
+TEST(ObjectsTest, V2LongestRecordPacksAndReads)
+{
+    // The fixture's 23-character id with a comma-free names field longer than fits (make_objects.py writes the same
+    // bytes, SameFileAsMakeObjects): names cut to 255 - 19 - 2 - 23 = 211, a record of 254 bytes.
+    std::string line;
+    for (const auto &l : fixtureLines())
+        if (l.rfind("LONGIDENTIFIERABCDEFGHI;", 0) == 0)
+            line = l;
+    ASSERT_FALSE(line.empty());
+    const Obj o = row(line.c_str());
+    EXPECT_EQ(std::strlen(o.id), 23u);
+    EXPECT_EQ(std::strlen(o.names), 211u);
+    uint8_t r[255];
+    ASSERT_EQ(packRec(o, r), 254u);
+    EXPECT_EQ(r[0], 254);
+    std::string json = oneRecordJson(oneRecordFile(r, 254, 2), 2, "LONGIDENTIFIER");
+    EXPECT_NE(json.find(std::string(211, 'N')), std::string::npos) << json;
+    // A hand-built 255-byte v2 record (id "X", 234 name bytes) is accepted too.
+    uint8_t h[255] = {};
+    h[0]  = 255;
+    h[17] = 7;  // G
+    h[19] = 'X';
+    std::memset(h + 21, 'a', 234);
+    json = oneRecordJson(oneRecordFile(h, sizeof(h), 2), 2, "x");
+    EXPECT_NE(json.find(std::string(234, 'a')), std::string::npos) << json;
 }

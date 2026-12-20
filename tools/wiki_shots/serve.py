@@ -16,7 +16,8 @@ models the scalar settings, the lens rescale (Use measured), preset naming, remo
 (optics_post); every other Camera state (no camera, a session
 metering or running, guiding states) is a /mock override of /api/cam, /api/cam/session, /api/guide or /api/cam/frame.
 Point: :MS# slews for 3 s (:XU# state 2), then the Link's automatic Centre runs (source goto; skipped after a solar or
-typed mark); /api/objects and /api/stars answer from a small made-up list. Settings › Camera: POST /api/cam/darks pairs or
+typed mark); /api/objects and /api/stars answer from a small made-up list; /api/objects?raw=1 is a made-up objects.bin v2
+(raw_objects, with ETag and 304; /api/catalog's objects "ver" says which), /api/stars?wide=1 a 10 deg field. Settings › Camera: POST /api/cam/darks pairs or
 frames answers the new list, a POST /api/guide calibrate plays 8 s. /api/images pages a made-up card (7 nights, the
 first with 8 sessions, 4 master darks). The camera button (a single shot) is a POST /api/cam/session of one frame,
 answered 202 as any session start. GET /mockrun (shoot.py after every job) also puts the Frame loop and what POSTs changed back."""
@@ -99,7 +100,7 @@ API = {
     "/api/catalog": {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes": 16100672, "internet": True,
                      "phase": "idle", "piece": 65536, "what": "stars",
                      "objects": {"present": True, "count": 14023, "bytes": 334032, "source": "OpenNGC v20260501", "sha": "",
-                                 "time": 1796165112}, "ids": {"present": False, "stars": 0}},
+                                 "time": 1796165112, "ver": 2}, "ids": {"present": False, "stars": 0}},
     "/api/update": {"current": "0.18.0", "latest": "v0.18.0", "internet": True, "newer": False, "quiet": True, "phase": "idle",
                     "channel": "stable", "official": True, "ahead": False},
     "/api/robin/update": {"phase": "idle", "percent": 0, "robin": {"version": "0.18.0", "board": 3001, "official": True,
@@ -116,7 +117,7 @@ API = {
                          "done": 12, "stacked": 12, "stack": "OAFE/NIGHTS/2026-12-01/STACKED/" + SES_ID + ".jpg", "fits": SES_DIR + "/" + SES_ID + ".fits",
                          "over": False, "sat": 0.0},
     # chk.have: one mark per pair, '1' a master dark is there (20x4 has none); a POST check bumps seq (sim_post) and answers it
-    "/api/cam/darks": {"state": "idle", "pairs": "10x2,10x4,20x2,20x4", "frames": 30,
+    "/api/cam/darks": {"state": "idle", "pairs": "10x2,10x4,20x2,20x4,25x2,25x4", "frames": 30,
                        "todo": 0, "made": 0, "skipped": 0,
                        "chk": {"seq": 0, "todo": 1, "skip": 3, "secs": 600, "have": "1110"}},
     "/api/cam/solve": {"state": "done", "ra": "05:35:21", "dec": "-05°23′10″", "rot": 12.4, "mirror": False, "scale": 1.431,
@@ -491,6 +492,42 @@ OBJECTS = [{"id": "NGC 2024", "type": "HII", "ra": 85.42083, "dec": -1.85, "mag"
            {"id": "NGC 7000", "type": "HII", "ra": 314.75, "dec": 44.53333, "mag": 4.0, "size": 120.0, "names": ["North America Nebula"]}]
 
 
+# objects.bin v2 (firmware/link/src/core/Objects.hpp) for ?raw=1: the search list above plus made-up records around the
+# evening sky (approximate positions and sizes), one too faint for any rig and one without a surface brightness.
+RAW_TYPES = ["Other", "*", "**", "*Ass", "OCl", "GCl", "Cl+N", "G", "GPair", "GTrpl", "GGroup", "PN", "HII", "DrkN", "EmN",
+             "Neb", "RfN", "SNR", "Nova", "NonEx", "Dup"]
+RAW_EXTRA = [  # id, m, type, ra, dec (deg), mag, major, minor (arcmin), SB (None: none), names
+    ("NGC 224", 31, "G", 10.6847, 41.2690, 3.4, 190.0, 60.0, 22.3, ["Andromeda Galaxy"]),
+    ("NGC 598", 33, "G", 23.4621, 30.6599, 5.7, 70.0, 42.0, 23.0, ["Triangulum Galaxy"]),
+    ("NGC 1952", 1, "SNR", 83.6331, 22.0145, 8.4, 6.0, 4.0, 21.0, ["Crab Nebula"]),
+    ("NGC 6720", 57, "PN", 283.3962, 33.0291, 8.8, 1.4, 1.0, 17.8, ["Ring Nebula"]),
+    ("NGC 6853", 27, "PN", 299.9016, 22.7212, 7.4, 8.0, 5.7, 20.4, ["Dumbbell Nebula"]),
+    ("NGC 6205", 13, "GCl", 250.4235, 36.4613, 5.8, 20.0, 20.0, None, ["Hercules Cluster"]),
+    ("NGC 3031", 81, "G", 148.8882, 69.0653, 6.9, 26.9, 14.1, 22.0, ["Bode's Galaxy"]),
+    ("NGC 1982", 43, "HII", 83.8900, -5.2700, 9.0, 20.0, 15.0, 19.8, ["De Mairan's Nebula"]),
+    ("NGC 1981", 0, "OCl", 83.7875, -4.4317, 4.2, 25.0, 25.0, None, []),
+    ("NGC 1977", 0, "RfN", 83.8500, -4.8333, 7.0, 20.0, 10.0, 22.5, ["Running Man Nebula"]),
+    ("NGC 9999", 0, "G", 84.5000, -5.5000, 17.5, 0.6, 0.3, 25.5, []),
+]
+
+
+def raw_objects(ver):
+    """GET /api/objects?raw=1: objects.bin (v1 or v2) of the search list and RAW_EXTRA."""
+    nomag = 32767
+    rows = [(o["id"], o.get("m", 0), o["type"], o["ra"], o["dec"], o.get("mag"), o.get("size"), None, None, o["names"])
+            for o in OBJECTS] + RAW_EXTRA
+    recs = []
+    for ident, m, typ, ra, dec, mag, maj, mn, sb, names in rows:
+        head = struct.pack("<IihH", round(ra * 24000), round(dec * 36000), nomag if mag is None else round(mag * 100),
+                           round((maj or 0) * 10))
+        if ver == 2:
+            head += struct.pack("<Hh", round((mn or 0) * 10), nomag if sb is None else round(sb * 100))
+        body = head + bytes([RAW_TYPES.index(typ), m]) + ident.encode() + b"\0" + ",".join(names).encode()
+        recs.append(bytes([len(body) + 1]) + body)
+    body = b"".join(recs)
+    return struct.pack("<8sIII20s", b"OAFEOBJ1", ver, len(recs), 40 + len(body), b"OpenNGC mock") + body
+
+
 def objects(q):
     """GET /api/objects?q= (TL's shape) from a small made-up list."""
     from urllib.parse import unquote_plus
@@ -502,7 +539,7 @@ def objects(q):
 
 def stars(q):
     """GET /api/stars (TL's shape): a made-up field around ra/dec, a few named, some with Tycho IDs, at most 300."""
-    ra, dec, r = float(q.get("ra", 0)), float(q.get("dec", 0)), min(float(q.get("r", 1)), 1.3)
+    ra, dec, r = float(q.get("ra", 0)), float(q.get("dec", 0)), min(float(q.get("r", 1)), 10 if q.get("wide") == "1" else 1.3)
     seed = int(ra * 1000 + dec * 7919) & 0x7fffffff or 5
     out = []
     for i in range(160):
@@ -691,6 +728,24 @@ class H(BaseHTTPRequestHandler):
                 es = [{"name": "2045%02d_SHOT.jpg" % k, "dir": False, "size": 912384 + 1000 * k, "time": 1796164000 + 60 * k}
                       for k in range(8, 0, -1)]
             return self.send(200, json.dumps({"dir": d, "entries": es, "more": False}).encode(), "application/json")
+        if path == "/api/objects" and "raw=1" in query.split("&"):  # the whole catalog, cached by its ETag as the Link does
+            cat = STATE["overrides"].get("/api/catalog") or API["/api/catalog"]
+            body = raw_objects(1 if cat["objects"].get("ver") == 1 else 2)
+            tag = '"%s"' % hashlib.sha256(body).hexdigest()
+            if self.headers.get("If-None-Match") == tag:
+                self.send_response(304)
+                self.send_header("ETag", tag)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("ETag", tag)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path in ("/api/images", "/api/objects", "/api/stars") and path not in STATE["overrides"]:
             q = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
             body = images(q) if path == "/api/images" else objects(q) if path == "/api/objects" else stars(q)
@@ -754,7 +809,7 @@ class H(BaseHTTPRequestHandler):
         sim_post(path, body)
         d = API["/api/cam/darks"]
         if path == "/api/cam/darks" and ("pairs" in body or "frames" in body):  # a list change: 200 with the new state
-            d["pairs"] = re.sub(r"\s+", "", body.get("pairs", d["pairs"])) or "10x2,10x4,20x2,20x4"
+            d["pairs"] = re.sub(r"\s+", "", body.get("pairs", d["pairs"])) or "10x2,10x4,20x2,20x4,25x2,25x4"
             d["frames"] = int(body.get("frames", d["frames"]))
             d["chk"]["have"] = ""
             return self.send(200, json.dumps(d).encode(), "application/json")

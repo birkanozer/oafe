@@ -45,18 +45,24 @@ export function skyOfText(txt) {
 }
 const skyCache = new Map(); // text path -> the line's value (a row after a reload asks again)
 let skyChain = Promise.resolve(); // one text at a time: the Link's card reads are one job at a time
+// The sky line of the session text at path (skyOfText), read once, one text at a time; null: none or not read.
+export function skyOf(path) {
+  const r = skyChain.then(async () => {
+    if (!skyCache.has(path)) {
+      skyCache.set(path, await fetchApi(fileUrl(path), { cache: "no-store", ms: 30000 }, async (q) => (q.ok ? skyOfText(await q.text()) : null)).catch(() => null));
+    }
+    return skyCache.get(path);
+  });
+  skyChain = r;
+  return r;
+}
 // Fills `box` (the row's second meta line) once the row is on screen, from the session text.
 const skySeen = new IntersectionObserver((es) => es.forEach((e) => {
   if (!e.isIntersecting) return;
   skySeen.unobserve(e.target);
   const box = e.target, path = box.dataset.txt;
-  skyChain = skyChain.then(async () => {
-    if (!box.isConnected) return;
-    if (!skyCache.has(path)) {
-      skyCache.set(path, await fetchApi(fileUrl(path), { cache: "no-store", ms: 30000 }, async (r) => (r.ok ? skyOfText(await r.text()) : null)).catch(() => null));
-    }
-    const v = skyCache.get(path);
-    if (!v) return;
+  skyOf(path).then((v) => {
+    if (!v || !box.isConnected) return;
     const flag = { moon: t("imSkyMoon"), twilight: t("imSkyTwilight"), floor: t("imSkyFloor") }, why = { nosolve: t("imSkyNosolve"), nocat: t("imSkyNocat"), fewstars: t("imSkyFewstars"), nodark: t("imSkyNodark"), noscale: t("imSkyNoscale"), busy: t("imSkyBusy") };
     if (Number.isFinite(v.sqm)) {
       box.append([t("imSky", v.sqm.toFixed(1)), ...v.flags.map((f) => flag[f]).filter(Boolean)].join(" · ") + " ",
@@ -232,7 +238,7 @@ const GROUPS = [["sessions", "RAWS", "imSessions"], ["darkruns", "DARKRUNS", "im
 let nightsOff = 0, nightsSeq = 0, darksOff = 0, darksSeq = 0;
 // The Link's night rule (core/Nights nightOf): from 10:00 local solar time at the Drive's site once it is set since the
 // Drive's boot (:XU), else noon UTC.
-const tonight = () => new Date(Date.now() + (S.site && S.xu && S.xu.siteSet === true ? S.site.lonEast / 15 - 10 : -12) * 3600e3)
+export const tonight = () => new Date(Date.now() + (S.site && S.xu && S.xu.siteSet === true ? S.site.lonEast / 15 - 10 : -12) * 3600e3)
   .toISOString().slice(0, 10);
 const nightLabel = (n) => n === "NODATE" ? t("imNoDate") : n === tonight() ? t("imTonight", n) : n;
 // A short id's common name: the built-in catalog's, or the Sun, Moon or a planet ("MOON" -> "Moon"); "" when none.

@@ -39,7 +39,10 @@ export function skyOfQuery(search) {
   return { sky: Math.min(+v, 22.5), floor };
 }
 // Group index of an object (reach_estimate.py's GROUPS, same order): galaxies, nebulae, globulars, open clusters.
-export const GAL = 0, NEB = 1, GLOB = 2, OCL = 3;
+export const GAL = 0;
+export const NEB = 1;
+export const GLOB = 2;
+export const OCL = 3;
 export const SNR = [5, 10, 20]; // faint, clear, good
 
 const RAD = Math.PI / 180, DEG = 180 / Math.PI;

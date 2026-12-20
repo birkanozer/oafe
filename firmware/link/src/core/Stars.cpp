@@ -56,9 +56,9 @@ const ProperName *properNames(size_t &n)
 double coneCap(double scaleArcsecPx)
 {
     if (!(scaleArcsecPx > 0))
-        return kMaxRadius;
+        return kFieldMaxRadius;
     const double diag = scaleArcsecPx * std::hypot(double(kOpticsFrameW), double(kOpticsFrameH)) / 3600.0;
-    return std::min(diag, kMaxRadius);
+    return std::min(diag, kFieldMaxRadius);
 }
 
 const char *search(Cone &c, ReadFn read, void *ctx, uint64_t size, RaDec centre, double r)
@@ -98,6 +98,17 @@ const char *search(Cone &c, ReadFn read, void *ctx, uint64_t size, RaDec centre,
         return e;
     std::sort(c.stars, c.stars + c.n, fainter);
     return nullptr;
+}
+
+const char *searchFit(Cone &c, ReadFn read, void *ctx, uint64_t size, RaDec centre, double &r)
+{
+    const char *e = search(c, read, ctx, size, centre, r);
+    for (int i = 0; i < kShrinkTries && e && std::strcmp(e, "tiles") == 0; ++i)
+    {
+        r *= 0.7;
+        e = search(c, read, ctx, size, centre, r);
+    }
+    return e;
 }
 
 bool readIds(Cone &c, ReadFn read, void *ctx, uint64_t size, uint32_t stars)

@@ -245,6 +245,10 @@ bool parseRow(const char *line, size_t n, Obj &out)
     long v = 0;
     if (csvField(line, n, 5, f, sizeof(f)) && decimal(f, 1, v) && v > 0 && v <= 65535)
         o.size = static_cast<uint16_t>(v);
+    if (csvField(line, n, 6, f, sizeof(f)) && decimal(f, 1, v) && v > 0 && v <= 65535)
+        o.minor = static_cast<uint16_t>(v);
+    if (csvField(line, n, 13, f, sizeof(f)) && decimal(f, 2, v) && v > -32767 && v < kNoMag)
+        o.surf = static_cast<int16_t>(v);
     if ((csvField(line, n, 9, f, sizeof(f)) && decimal(f, 2, v) && v > -32767 && v < kNoMag) ||
         (csvField(line, n, 8, f, sizeof(f)) && decimal(f, 2, v) && v > -32767 && v < kNoMag))
         o.mag = static_cast<int16_t>(v);
@@ -256,7 +260,7 @@ bool parseRow(const char *line, size_t n, Obj &out)
     {
         sanitize(names);
         size_t len       = std::strlen(names);
-        const size_t max = kNamesMax - std::strlen(o.id);  // 255 - fixed - id - NUL
+        const size_t max = 255 - kFixedBytesV2 - 2 - std::strlen(o.id);  // a v2 record: 255 - fixed - id - NUL
         if (len > max)
         {
             size_t k = max;
@@ -274,7 +278,7 @@ bool parseRow(const char *line, size_t n, Obj &out)
 size_t packRec(const Obj &o, uint8_t *out)
 {
     const size_t idn = std::strlen(o.id), nn = std::strlen(o.names);
-    const size_t len = kFixedBytes + idn + 1 + nn;
+    const size_t len = kFixedBytesV2 + idn + 1 + nn;
     if (idn == 0 || idn > kIdMax || len > 255)
         return 0;
     out[0] = static_cast<uint8_t>(len);
@@ -282,10 +286,12 @@ size_t packRec(const Obj &o, uint8_t *out)
     put32(out + 5, static_cast<uint32_t>(o.dec));
     put16(out + 9, static_cast<uint16_t>(o.mag));
     put16(out + 11, o.size);
-    out[13] = o.type;
-    out[14] = o.m;
-    std::memcpy(out + kFixedBytes, o.id, idn + 1);
-    std::memcpy(out + kFixedBytes + idn + 1, o.names, nn);
+    put16(out + 13, o.minor);
+    put16(out + 15, static_cast<uint16_t>(o.surf));
+    out[17] = o.type;
+    out[18] = o.m;
+    std::memcpy(out + kFixedBytesV2, o.id, idn + 1);
+    std::memcpy(out + kFixedBytesV2 + idn + 1, o.names, nn);
     return len;
 }
 
@@ -293,21 +299,26 @@ void header(uint32_t objects, uint32_t bytes, uint8_t out[kHeadBytes])
 {
     std::memset(out, 0, kHeadBytes);
     std::memcpy(out, "OAFEOBJ1", 8);
-    put32(out + 8, 1);
+    put32(out + 8, 2);
     put32(out + 12, objects);
     put32(out + 16, bytes);
     std::memcpy(out + 20, kSource, sizeof(kSource) - 1);
 }
 
-bool checkHead(const uint8_t *p, size_t n, uint64_t total, uint32_t &objects)
+bool checkHead(const uint8_t *p, size_t n, uint64_t total, uint32_t &objects, uint32_t *version)
 {
-    if (n < kHeadBytes || std::memcmp(p, "OAFEOBJ1", 8) != 0 || get32(p + 8) != 1)
+    if (n < kHeadBytes || std::memcmp(p, "OAFEOBJ1", 8) != 0)
+        return false;
+    const uint32_t v = get32(p + 8);
+    if (v != 1 && v != 2)
         return false;
     const uint32_t count = get32(p + 12), bytes = get32(p + 16);
-    if (count > kMaxObjects || bytes != total || bytes < kHeadBytes + 17ULL * count ||
+    if (count > kMaxObjects || bytes != total || bytes < kHeadBytes + (fixedBytes(v) + 2ULL) * count ||
         bytes > kHeadBytes + 255ULL * count)
         return false;
     objects = count;
+    if (version)
+        *version = v;
     return true;
 }
 
@@ -407,26 +418,32 @@ Scan::Scan(const char *query, int limit) : limit_(limit < 0 ? 0 : limit > kLimit
 
 bool Scan::record(const uint8_t *r, size_t n)
 {
-    if (n < kFixedBytes + 2 || r[0] != n)
+    const size_t fixed = fixedBytes(version_);
+    if (n < fixed + 2 || r[0] != n)
         return false;
     Obj o;
     o.ra    = get32(r + 1);
     o.dec   = static_cast<int32_t>(get32(r + 5));
     o.mag   = static_cast<int16_t>(get16(r + 9));
     o.size  = get16(r + 11);
-    o.type  = r[13];
-    o.m     = r[14];
+    if (version_ != 1)
+    {
+        o.minor = get16(r + 13);
+        o.surf  = static_cast<int16_t>(get16(r + 15));
+    }
+    o.type  = r[fixed - 2];
+    o.m     = r[fixed - 1];
     if (o.ra >= 8640000 || o.dec > 3240000 || o.dec < -3240000 || o.type >= kTypeCount || o.m > 110)
         return false;
-    const uint8_t *id = r + kFixedBytes;
-    const void *nul   = std::memchr(id, 0, n - kFixedBytes);
+    const uint8_t *id = r + fixed;
+    const void *nul   = std::memchr(id, 0, n - fixed);
     if (!nul)
         return false;
     const size_t idn = static_cast<size_t>(static_cast<const uint8_t *>(nul) - id);
     if (idn == 0 || idn > kIdMax)
         return false;
     std::memcpy(o.id, id, idn + 1);
-    const size_t nn = n - kFixedBytes - idn - 1;
+    const size_t nn = n - fixed - idn - 1;
     std::memcpy(o.names, id + idn + 1, nn);
     o.names[nn] = '\0';
     if (std::memchr(o.names, 0, nn))
@@ -464,7 +481,7 @@ bool Scan::feed(const uint8_t *p, size_t n)
         if (carryN_ == 0)
         {
             const size_t len = p[0];
-            if (len < kFixedBytes + 2)
+            if (len < fixedBytes(version_) + 2)
                 return false;
             if (n >= len)
             {

@@ -198,6 +198,7 @@ void scanObjects()
     uint32_t count  = 0;
     uint64_t bytes  = 0;
     long long mtime = 0;
+    uint32_t ver    = 0;
     char source[21] = "", sha[65] = "";
     struct stat sb {};
     FILE *f = stat(kObj, &sb) == 0 && S_ISREG(sb.st_mode) ? std::fopen(kObj, "rb") : nullptr;
@@ -206,7 +207,7 @@ void scanObjects()
         uint8_t head[objects::kHeadBytes];
         const size_t n = std::fread(head, 1, sizeof(head), f);
         std::fclose(f);
-        if (objects::checkHead(head, n, static_cast<uint64_t>(sb.st_size), count))
+        if (objects::checkHead(head, n, static_cast<uint64_t>(sb.st_size), count, &ver))
         {
             present = true;
             bytes   = static_cast<uint64_t>(sb.st_size);
@@ -234,6 +235,7 @@ void scanObjects()
     st.objCount   = count;
     st.objBytes   = bytes;
     st.objTime    = mtime;
+    st.objVer     = ver;
     std::memcpy(st.objSource, source, sizeof(st.objSource));
     std::memcpy(st.objSha, sha, sizeof(st.objSha));
     portEXIT_CRITICAL(&lock);
@@ -1389,6 +1391,15 @@ bool offerBuild()
     return missing && !building && !buildWanted;
 }
 
+bool objectsSha(char sha[65])
+{
+    portENTER_CRITICAL(&lock);
+    const bool present = st.objPresent;
+    std::memcpy(sha, st.objSha, 65);
+    portEXIT_CRITICAL(&lock);
+    return present;
+}
+
 const char *statusBody(char *out, size_t cap)
 {
     portENTER_CRITICAL(&lock);
@@ -1416,6 +1427,7 @@ struct ObjRead
     uint8_t *buf;
     size_t n;  // in: the buffer's size; out: bytes read
     bool stale;
+    uint32_t ver = 2;  // the file's format version (header)
 };
 bool objOpenJob(void *c)
 {
@@ -1425,7 +1437,7 @@ bool objOpenJob(void *c)
         return false;
     uint8_t head[objects::kHeadBytes];
     const size_t n = std::fread(head, 1, sizeof(head), j->f);
-    if (!objects::checkHead(head, n, static_cast<uint64_t>(sb.st_size), j->count))
+    if (!objects::checkHead(head, n, static_cast<uint64_t>(sb.st_size), j->count, &j->ver))
     {
         sd::close(j->f);
         j->f = nullptr;
@@ -1463,6 +1475,7 @@ const char *queryObjects(const char *q, int limit, char *out, size_t cap)
     auto *scan      = new (m) objects::Scan(q, limit);
     ObjRead r{nullptr, 0, 0, buf, 0, false};
     const char *err = sd::job(objOpenJob, &r) ? nullptr : "noobjects";
+    scan->version(r.ver);
     while (!err)
     {
         r.n = cfg::kCatChunk;
@@ -1489,8 +1502,9 @@ namespace
 // GET /api/stars's card work, one SD job: the cone from stars.bin (core/Stars through a FILE port), then the IDs from
 // stars.ids when it belongs to that stars.bin. One job, so a swap (also one job) never falls between the two files.
 // ponytail: one job (ceiling: r is capped at the active preset's field diagonal, stars::coneCap, about 1.3 deg for an
-// eyepiece and a few tiles; with no optics 5 deg, ~70 tiles, plus up to 300 four-byte ID reads; not measured on the
-// bench); upgrade path: a job per tile with a swap generation check, as queryObjects does.
+// eyepiece and a few tiles; with no optics 5 deg, ~70 tiles; a Wide chart (wide=1) reads up to 10 deg, under 400
+// tiles of kMaxTiles 512, shrinking near a pole; plus up to 300 four-byte ID reads; the wide read is measured in m22
+// t07); upgrade path: a job per tile with a swap generation check, as queryObjects does.
 struct FilePort
 {
     FILE *f;
@@ -1520,7 +1534,7 @@ bool starsJob(void *p)
         return false;
     }
     FilePort fp{f};
-    j->err = stars::search(*j->c, portRead, &fp, static_cast<uint64_t>(sb.st_size), j->centre, j->r);
+    j->err = stars::searchFit(*j->c, portRead, &fp, static_cast<uint64_t>(sb.st_size), j->centre, j->r);
     std::fclose(f);
     if (j->err)
         return false;
@@ -1536,21 +1550,22 @@ bool starsJob(void *p)
 }
 }  // namespace
 
-const char *queryStars(double ra, double dec, double r, char *out, size_t cap)
+const char *queryStars(double ra, double dec, double r, bool wide, char *out, size_t cap)
 {
     void *m = heap_caps_malloc(sizeof(stars::Cone), MALLOC_CAP_SPIRAM);
     if (!m)
         return "lowmem";
     auto *c = new (m) stars::Cone();
-    r = std::min(r, stars::coneCap(optics::scale()));  // the active preset's field (finder included): a short SD job
+    if (!wide)
+        r = std::min(r, stars::coneCap(optics::scale()));  // the active preset's field (finder included): a short SD job
     StarsJob j{c, {ra, dec}, r, nullptr, false};
     const char *err = sd::job(starsJob, &j) ? nullptr : (j.err ? j.err : "card");
     if (!err)
     {
         size_t n                       = 0;
         const stars::ProperName *names = stars::properNames(n);
-        stars::matchNames(*c, names, n, {ra, dec}, r);
-        if (!stars::json(*c, {ra, dec}, r, j.ids, names, out, cap))
+        stars::matchNames(*c, names, n, {ra, dec}, j.r);  // j.r: the radius used (a shrunk one)
+        if (!stars::json(*c, {ra, dec}, j.r, j.ids, names, out, cap))
             err = "size";
     }
     heap_caps_free(m);  // trivially destructible
@@ -1711,6 +1726,7 @@ esp_err_t postUpload(httpd_req_t *req)
     const uint64_t before = upGot;  // the file offset this piece starts at
     portEXIT_CRITICAL(&lock);
     static uint32_t upCount = 0;  // objects.bin: the header's object count (httpd task only)
+    static uint32_t upVer   = 2;  // and its format version
     FileJob fj{part, start ? "wb" : "ab", nullptr, nullptr, 0};
     const char *err = sd::job(openFile, &fj) ? nullptr : "card";
     uint8_t head[kCatHeaderBytes];
@@ -1746,18 +1762,28 @@ esp_err_t postUpload(httpd_req_t *req)
                     else if (!have || idStars != stars)
                         err = "count";  // not the stars.ids of the stars.bin on the card (409)
                 }
-                else if (!(file == File::Objects ? objects::checkHead(head, sizeof(head), total, upCount)
+                else if (!(file == File::Objects ? objects::checkHead(head, sizeof(head), total, upCount, &upVer)
                                                  : catapi::checkHead(head, sizeof(head), total, cf)))
                     err = "type";
             }
         }
         if (!err && file == File::Objects)
         {
-            const uint64_t at  = before + done;  // the records start after the header
-            const size_t skip  = at < objects::kHeadBytes ? static_cast<size_t>(objects::kHeadBytes - at) : 0;
+            // The records start after the 40-byte header, but the walk is fed only once the whole first 64 bytes are
+            // in and checked, so it knows v1 or v2 (a short first read must not walk a v1 record as v2); the record
+            // bytes that came with the header are fed from head.
+            const uint64_t at = before + done;
             if (!upScan)
                 err = "offset";  // never: an objects upload always has its walk (start over)
-            else if (skip < k && !upScan->feed(buf + skip, k - skip))
+            else if (headChecked && at < kCatHeaderBytes)
+            {
+                const size_t inBuf = static_cast<size_t>(kCatHeaderBytes - at);  // this read's bytes still in head
+                upScan->version(upVer);
+                if (!upScan->feed(head + objects::kHeadBytes, kCatHeaderBytes - objects::kHeadBytes) ||
+                    (inBuf < k && !upScan->feed(buf + inBuf, k - inBuf)))
+                    err = "type";
+            }
+            else if (headChecked && !upScan->feed(buf, k))
                 err = "type";
         }
         FileJob w{nullptr, nullptr, fj.f, buf, k};

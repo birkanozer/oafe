@@ -10,12 +10,15 @@
 // (change both together, then rerun `make_objects.py --fixture` for test/test_core/objects_fixture.inc).
 //
 // File (little-endian):
-//   header, 40 bytes: "OAFEOBJ1", u32 version 1, u32 objects, u32 file bytes, char[20] source (NUL padded)
+//   header, 40 bytes: "OAFEOBJ1", u32 version 2, u32 objects, u32 file bytes, char[20] source (NUL padded)
 //   objects x record, in source order (NGC.csv, then addendum.csv):
-//     u8 record bytes (17..255), u32 RA (0.01 s of time, 0..8639999), i32 Dec (0.1 arcsec), i16 magnitude (0.01 mag,
-//     V else B, kNoMag = none), u16 major axis (0.1 arcmin, 0 = none), u8 type (kTypes index), u8 Messier number
+//     u8 record bytes (21..255), u32 RA (0.01 s of time, 0..8639999), i32 Dec (0.1 arcsec), i16 magnitude (0.01 mag,
+//     V else B, kNoMag = none), u16 major axis (0.1 arcmin, 0 = none), u16 minor axis (0.1 arcmin, 0 = none),
+//     i16 surface brightness (SurfBr, 0.01 mag/arcsec^2, kNoMag = none), u8 type (kTypes index), u8 Messier number
 //     (0 = none), then the id ("NGC 1976": letters, the number without leading zeros, the rest) NUL, then the common
 //     names, comma separated, to the record's end.
+// Version 1 (older Links' files, still readable: search only) has no minor axis and no surface brightness: 15 fixed
+// bytes, type at 13, Messier number at 14, records of 17..255 bytes. Links write version 2 only.
 // Rows kept: every row with a valid RA and Dec but the header and the NonEx type. A Dup row (another designation of an
 // object listed under its master id) stays searchable by its own id, without its Messier number (the master has it:
 // "M101" is NGC 5457 only; "M102" finds the Dup row's id).
@@ -23,9 +26,11 @@
 namespace bridge::objects
 {
 constexpr size_t kHeadBytes   = 40;
-constexpr size_t kFixedBytes  = 15;  // the record before the id
+constexpr size_t kFixedBytes  = 15;  // version 1: the record before the id
+constexpr size_t kFixedBytesV2 = 19;  // version 2 (what is written)
+constexpr size_t fixedBytes(uint32_t version) { return version == 1 ? kFixedBytes : kFixedBytesV2; }
 constexpr size_t kIdMax       = 23;  // longer ids: the row is skipped
-constexpr size_t kNamesMax    = 255 - kFixedBytes - 2;  // a record holds at most 255 bytes
+constexpr size_t kNamesMax    = 255 - kFixedBytes - 2;  // a record holds at most 255 bytes; v1 has the smaller fixed part, so the most names
 constexpr int16_t kNoMag      = 32767;
 constexpr uint32_t kMaxObjects = 100000;
 constexpr char kSource[]      = "OpenNGC v20260501";  // the pinned release (cfg::kOpenNgcFiles, make_objects.py URLS)
@@ -37,7 +42,9 @@ struct Obj
     uint32_t ra   = 0;
     int32_t dec   = 0;
     int16_t mag   = kNoMag;
-    uint16_t size = 0;
+    uint16_t size = 0;           // major axis
+    uint16_t minor = 0;          // minor axis, 0.1 arcmin
+    int16_t surf  = kNoMag;      // SurfBr, 0.01 mag/arcsec^2
     uint8_t type  = 0;
     uint8_t m     = 0;
     char id[kIdMax + 1] = "";
@@ -54,8 +61,9 @@ bool csvField(const char *line, size_t n, int index, char *out, size_t cap);
 // Record bytes (0 = cannot be packed). out holds 255.
 size_t packRec(const Obj &o, uint8_t *out);
 void header(uint32_t objects, uint32_t bytes, uint8_t out[kHeadBytes]);
-// A header that adds up: magic, version 1, objects <= kMaxObjects, bytes == total and room for that many records.
-bool checkHead(const uint8_t *p, size_t n, uint64_t total, uint32_t &objects);
+// A header that adds up: magic, version 1 or 2 (given back in *version), objects <= kMaxObjects, bytes == total and
+// room for that many records.
+bool checkHead(const uint8_t *p, size_t n, uint64_t total, uint32_t &objects, uint32_t *version = nullptr);
 
 // ---- GET /api/objects?q=<text>&limit=<n> ----
 constexpr size_t kQueryMax  = 32;
@@ -81,6 +89,7 @@ class Scan
   public:
     Scan(const char *query, int limit);
     bool feed(const uint8_t *p, size_t n);
+    void version(uint32_t v) { version_ = v; }  // from checkHead, before the first feed (default 2)
     bool finish(uint32_t objects) const;  // whole records only, exactly that many
     uint32_t seen() const { return seen_; }
     uint32_t total() const { return total_; }  // matches
@@ -93,6 +102,7 @@ class Scan
     bool record(const uint8_t *r, size_t n);
     char query_[kQueryMax + 1];
     int limit_;
+    uint32_t version_ = 2;
     struct Hit
     {
         int rank;

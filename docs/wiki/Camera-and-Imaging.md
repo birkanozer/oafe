@@ -219,9 +219,13 @@ after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives ab
 | --- | --- |
 | ![Metering](images/web-04-camera-06-session-metering.png) | ![Running](images/web-04-camera-07-session-running.png) |
 
+| Ready-made session (after a GO from Point) |
+| --- |
+| ![The Frame preset picker with the object's ready-made session first](images/web-04-camera-13-ready-made.png) |
+
 | Field | What it is |
 | --- | --- |
-| **Frame preset** | An exposure and gain from the Frame presets (Settings > Camera), so a preset normally has its master dark ready; "· no dark yet" marks one without. Then **Auto x2** and **Auto x4**: you pick the gain, the Link picks the exposure (below). |
+| **Frame preset** | An exposure and gain from the Frame presets (Settings > Camera), so a preset normally has its master dark ready; "· no dark yet" marks one without. After a GO from Point, when the object is in the object catalog and your optics can reach it, the first option is its **ready-made session** ("M81 ready-made (25 s x2 · 64)"): the Frame preset, frame count and dither the plan picked ([Link and Phone Guide](Link-and-Phone-Guide#point)). Then **Auto x2** and **Auto x4**: you pick the gain, the Link picks the exposure (below). |
 | **Shots** | 10 (the default) or 20 frames, stacked at the end. With today's master darks 10 is nearly as good as more; 20 is a little better. The camera button on the picture takes the same choice as a single shot (one frame). |
 | **Dither between frames** | Off by default. On: after every 3rd frame the guider moves the star a few pixels (within ±6 file pixels, never the same place twice), so the sensor's hot pixels land on different sky and the stack's rejection removes them. The frame exposed during each move is dropped, so a session takes about one frame longer per move. Needs guiding (the eyepiece's calibration); session.txt says how many moves were made. Never for dark frames. |
 | Summary line | "Dark ready · about 3 min, 0.1 GB", or that the dark is offered at Start or after the session. |
@@ -280,8 +284,8 @@ advice names the step and says which master was used and how far it was. Without
 **Frame presets** (Settings > Camera) is one list of exposure x gain pairs for two things: the session card's Frame
 preset picker and **Create dark frames**, so every preset can have its master dark. Pairs are written seconds x gain,
 such as `10x2, 10x4, 20x4` (up to 24, 0.01 to 26 s, gain 1 to 8), with the **Frames per master dark** (1 to 99,
-default 30). Leave the pairs empty to get the defaults back: 10 and 20 s at x2 and x4. The summary
-line counts them ("4 presets, 3 with a master dark; no dark yet: 20x4").
+default 30). Leave the pairs empty to get the defaults back: 10, 20 and 25 s at x2 and x4 (six pairs). The summary
+line counts them ("6 presets, 4 with a master dark; no dark yet: 25x2, 25x4").
 
 ![Frame presets and dark frames](images/web-06-settings-09-camera.png)
 

@@ -259,3 +259,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
 - 2026-12-20 Sky meter (m18): the Link measures the sky (SQM, mag/arcsec², no Bortle) on a light session's last frames
   before the stack (30 s budget, never fails the stack) and writes it with the optics as separate cards; SKYALT in
   whole degrees only in location mode `exact`, else the 10° SKYALTB band. The zenith Measure sky is m27.
+- 2026-12-20 Reach filter (m22): the phone shows what the selected optics can reach (SNR 10 within 999 frames) with the
+  Pages calculator's model (`app/reach.js` is a byte copy of `pages/reach.js`, constants marked "estimate" until the
+  sky nights); `objects.bin` v2 adds minor axis and SurfBr (v1 still read); the default Frame presets are
+  10/20/25 s at x2 and x4; a ready-made session starts after this phone's GO, from the Arrived card or the Camera picker.
