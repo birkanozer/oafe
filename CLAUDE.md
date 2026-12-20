@@ -276,3 +276,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   and locks only a measured unclipped exposure, shoots 50 or 100 frames at gain x1 with no master dark and no guiding,
   refuses (nomoon, moonedge, moonbig, field under 40′) before writing to the card, aligns by the disc centroid (moonlost
   after 10 lost frames) and stacks with its own Moon look.
+- 2026-12-20 GoTo RA ring guard (U1): the GoTo step target and the flip test wrap the same way with tracked hours
+  (`core::gotoMoveRaHours`), the flip limits count only within [12 h - raphys, raphys] (`core::gotoFlipLimit`), and a GoTo
+  whose RA target still falls outside the ring ends is refused before anything moves (`core::gotoRaInRing`; `:MS`
+  `1Invalid target#`, LCD "Past the limit"). Upstream's GoTo could drive RA ~24 h past the ring after hours of tracking.

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.17] - 2026-12-20
+
+### Fixed
+- **GoTo after a long track no longer turns RA past the ring end (safety).** After tracking for a while (hours since
+  Set home or Go home), a GoTo to a target about 6 h or more west of the meridian (for example a galaxy low in the
+  north-west, high declination) could make the Drive turn RA almost a whole extra turn, ~28 h of RA at full slew speed, through the
+  ring's end. Upstream OAT's meridian flip counted the tracked hours in its side choice but not in the step target. The
+  GoTo now takes the right side; the flip limits (`raliml`, `ralimr`) count only within 12 h minus `raphys` to `raphys`,
+  so a ring end set below a flip limit flips the GoTo instead of driving or refusing it. A target no side can reach (a
+  ring end under 6 h) is refused before anything moves: `:MS` answers `1Invalid target#`, the LCD beeps and shows
+  "Past the limit".
+
 ## [v0.22.0-beta.16] - 2026-12-20
 
 ### Changed

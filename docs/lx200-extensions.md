@@ -440,7 +440,11 @@ against the board's clock, site and the `minalt` setting:
 2. date or time not set since boot → refused; then (v0.20) the site, then home on every counted axis;
 3. impossible input (year outside 2000..2099, coordinates out of range) → refused;
 4. the target within 15° of the Sun → refused (this wins over the altitude check);
-5. the target below `minalt` now → refused.
+5. the target below `minalt` now → refused;
+6. a target neither side of the meridian flip reaches within the RA ring ends (`raphys` each side of home, tracked hours
+   included; possible only with `raphys` under 6 h) → refused (the LCD's GoTo: error beep and "Past the limit"). The
+   flip limits `raliml`/`ralimr` count only within 12 h minus `raphys` to `raphys`, so the GoTo takes a side that fits
+   whenever one does.
 
 Only an accepted GoTo moves anything. Replies (the refused form is Meade's `1<message>#`; the firmware never uses
 Meade's `2…#`, so the Link's `GotoReply` shape ends on any first byte other than `1`):
@@ -452,7 +456,7 @@ Meade's `2…#`, so the Link's `GotoReply` shape ends on any first byte other th
 | `1Set date and time first#` | the clock is not set since boot |
 | `1Set the site first#` | v0.20: the site is not set since boot (`:St`/`:Sg` or the LCD) |
 | `1Set home first#` | v0.20: home is not set since boot on every counted axis (`:XU` `home`) |
-| `1Invalid target#` | impossible input |
+| `1Invalid target#` | impossible input, or a target no side reaches within the RA ring ends (`raphys` under 6 h) |
 | `1Too close to the Sun#` | within 15° of the Sun |
 | `1Below minimum altitude#` | below the minimum altitude setting |
 

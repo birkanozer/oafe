@@ -175,6 +175,12 @@ void UiController::moveRefused(uint32_t nowMs)
     showMessage(TextId::MsgPastLimit, kMessageMs, nowMs);
 }
 
+void UiController::gotoRefused(uint32_t nowMs)
+{
+    _haveTarget = _prevHaveTarget, _tgtRa = _prevTgtRa, _tgtDec = _prevTgtDec;
+    moveRefused(nowMs);
+}
+
 // ---- input: safety first, then the screen ----
 
 bool UiController::mountMoving() const
@@ -396,6 +402,7 @@ void UiController::clickScreen(uint32_t nowMs)
                 clickTick();
                 push(UiAction::Kind::Goto, _ra, _dec);
             }
+            _prevHaveTarget = _haveTarget, _prevTgtRa = _tgtRa, _prevTgtDec = _tgtDec;
             _haveTarget = true, _tgtRa = _ra, _tgtDec = _dec;  // the next Point opens on it
             _screen = Screen::Status;
             break;

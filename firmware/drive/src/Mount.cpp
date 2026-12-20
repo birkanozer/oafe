@@ -24,6 +24,7 @@ PUSH_NO_WARNINGS
 #if OAFE_STM32
     #include "CountingStepper.hpp"
     #include "core/AzAltLimit.hpp"
+    #include "core/CoordinateMath.hpp"
     #include "core/RaStepLimit.hpp"
 using MountStepper = CountingStepper;  // RA/TRK/DEC/GUIDE/AZ/ALT count their steps for the backlash model
     #define AZALT_ALLOWED(axis, base, steps) azAltMoveAllowed(axis, base, steps)  // the AZ/ALT software limit (azlim, altlim)
@@ -1651,10 +1652,25 @@ void Mount::syncPosition(DayTime ra, Declination dec)
 /////////////////////////////////
 // Calculates movement parameters and program steppers to move
 // there. Must call loop() frequently to actually move.
+#if OAFE_STM32
+bool Mount::startSlewingToTarget()
+#else
 void Mount::startSlewingToTarget()
+#endif
 {
 #if OAFE_STM32
     endManualForMove();
+    {
+        // Never drive RA past a ring end (raphys): refused whole, before any state below changes (tracking, a move
+        // under way, guiding). The same target as below: endManualForMove has booked a fine move into the counters.
+        long raSteps, decSteps;
+        calculateRAandDECSteppers(raSteps, decSteps);
+        if (!core::gotoRaInRing(raSteps, getTrackedHours(), _stepsPerRADegree, _raPhysicalLimit))
+        {
+            LOG(DEBUG_MOUNT, "[MOUNT]: startSlewingToTarget: RA target %l past the ring end, refused", raSteps);
+            return false;
+        }
+    }
     _manual.resumed();  // this move's arrival decides about tracking, not a manual slew's record
     _homeReferencePending = false;  // located: the home reference is final
     _angleSpeed[0] = _angleSpeed[1] = 0.0f;  // full speed below, as every GoTo and home: an :XCM's rate ends here
@@ -1705,6 +1721,9 @@ void Mount::startSlewingToTarget()
     _totalDECMove = static_cast<float>(_stepperDEC->distanceToGo());
     _totalRAMove  = static_cast<float>(_stepperRA->distanceToGo());
     LOG(DEBUG_MOUNT, "[MOUNT]: RA Dist: %l,   DEC Dist: %l", _stepperRA->distanceToGo(), _stepperDEC->distanceToGo());
+#if OAFE_STM32
+    return true;
+#endif
 }
 
 /////////////////////////////////
@@ -5193,6 +5212,9 @@ void Mount::calculateRAandDECSteppers(long &targetRASteps, long &targetDECSteps,
             DayTime(moveRA).ToString(),
             _targetDEC.ToString());
     }
+#if OAFE_STM32
+    moveRA = core::gotoMoveRaHours(moveRA, homeTargetDeltaRA, trackedHours);  // wrapped as the flip test's delta
+#endif
 
     // How many u-steps moves the RA ring one sidereal hour along when slewing. One sidereal hour moves just shy of 15 degrees
     float stepsPerSiderealHour = _stepsPerRADegree * siderealDegreesInHour;  // u-steps/deg * deg/hr = u-steps/hr
@@ -5221,8 +5243,14 @@ void Mount::calculateRAandDECSteppers(long &targetRASteps, long &targetDECSteps,
   * sections around the home position of RA. The tracking time will still be limited to around 2h in
   * worst case if the target is located right before the 5h mark during slewing. 
   */
+#if OAFE_STM32
+    // Clamped to the ring, so the side chosen fits whenever one does (core::gotoFlipLimit).
+    float const RALimitL = -core::gotoFlipLimit(inNorthernHemisphere ? _raLimitLeft : _raLimitRight, _raPhysicalLimit);
+    float const RALimitR = core::gotoFlipLimit(inNorthernHemisphere ? _raLimitRight : _raLimitLeft, _raPhysicalLimit);
+#else
     float const RALimitL = inNorthernHemisphere ? -_raLimitLeft : -_raLimitRight;
     float const RALimitR = inNorthernHemisphere ? _raLimitRight : _raLimitLeft;
+#endif
     LOG(DEBUG_COORD_CALC, "[MOUNT]: CalcSteppersIn: Limits are : %f to %f", RALimitL, RALimitR);
 
     if (pSolutions != nullptr)

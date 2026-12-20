@@ -39,7 +39,9 @@ The bottom line of every screen says what a click and a hold do there (`click: m
   (the Drive has no clock battery and keeps no home). The menu tags them with the first one missing: `(time)`, `(site)`
   or `(home)`.
 - **GoTo refuses** targets below the minimum altitude or within 15° of the Sun. GoTos from the phone and Stellarium get
-  the same checks.
+  the same checks. A GoTo always takes the side of the meridian flip that keeps RA within the ring end (Settings >
+  Motors > RA Ring end); with a ring end under 6 h a target neither side reaches does not start: error beep and
+  "Past the limit" (the phone: "Invalid target").
 - A driver fault stops everything and shows the fault page.
 
 ## Status screen

@@ -22,7 +22,7 @@ class UiMountAdapter
     }
     void begin();  // reads and clears the reset-cause flags
     void fill(core::MountSnapshot &s);
-    void apply(const core::UiAction &a);  // mount actions only; beeps are the Knob's
+    bool apply(const core::UiAction &a);  // mount actions only; beeps are the Knob's. False: a GoTo refused (RA ring end)
     // Move axis id 0..4 by size (arc-seconds, Focus micrometres) at rate 0..3: the LCD's Adjust turns and :XCM. Focus on
     // the bridge becomes a :XNF order in half steps (its :XNP steps per mm); the rest is Mount::moveByAngle. False: refused.
     bool moveAngle(int axis, long size, uint8_t rate);

@@ -319,7 +319,11 @@ class Mount
 
     // Calculates movement parameters and program steppers to move
     // there. Must call loop() frequently to actually move.
+#if OAFE_STM32
+    bool startSlewingToTarget();  // false: refused, the RA target lies past a ring end (raphys); the GoTo does not start
+#else
     void startSlewingToTarget();
+#endif
 
     // Sends the mount to the home position
     void startSlewingToHome();

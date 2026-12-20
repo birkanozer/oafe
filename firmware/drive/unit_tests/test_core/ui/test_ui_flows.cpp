@@ -2276,6 +2276,28 @@ TEST(UiFlowsTest, AdjustTurnEmitsMoveAngle)
     EXPECT_EQ(0, u.c.violations);
 }
 
+TEST(UiFlowsTest, ARefusedGotoShowsThePastLimitMessageAndKeepsTheLastTarget)  // RA target past a ring end
+{
+    Ui u;
+    u.m.hasTarget = false;  // the adapter reports a target only while slewing
+    u.tick();
+    gotoConfirm(u);  // Point on the snapshot's RA 05:35:17
+    u.ui.noteTarget(3600, 7200);  // an earlier accepted GoTo (an LX200 one, while the LCD sat on Point)
+    u.tick(600);
+    u.click();
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::Goto));
+    int32_t ra = 0, dec = 0;
+    ASSERT_TRUE(u.ui.lastTarget(ra, dec));
+    EXPECT_NE(3600, ra);  // latched at GO
+    u.ui.gotoRefused(u.t);
+    u.tick();
+    EXPECT_TRUE(u.drew("Past the limit"));
+    ASSERT_TRUE(u.ui.lastTarget(ra, dec));
+    EXPECT_EQ(3600, ra);
+    EXPECT_EQ(7200, dec);
+    EXPECT_EQ(0, u.c.violations);
+}
+
 TEST(UiFlowsTest, ARefusedAdjustStepShowsThePastLimitMessage)  // the Drive refused it (AZ/ALT software limit)
 {
     Ui u;

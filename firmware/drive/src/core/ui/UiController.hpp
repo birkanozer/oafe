@@ -145,6 +145,9 @@ class UiController
     // The mount refused the Adjust step just popped (the AZ/ALT software limit): no STOP bar for a move that never starts,
     // and the footer says why for kMessageMs.
     void moveRefused(uint32_t nowMs);
+    // The mount refused the GoTo just popped (its RA target past a ring end): as moveRefused, and the last target goes back
+    // to the one before it (:XU's target, Point's prefill), as for a refused :MS.
+    void gotoRefused(uint32_t nowMs);
     void setLastSavedDate(int32_t yyyymmdd);  // prefill (S1b)
     // Persisted Settings: the adapter loads the stored block before the first tick and stores settings() on change.
     // Returns the stored manual supply volts to apply, 0 = none (Auto or no block: keep SUPPLY_VOLTAGE).
@@ -389,6 +392,8 @@ class UiController
     bool _homeAll = false;  // SetHomeConfirm: false = the Axis row's axis, true = all axes
     bool _haveTarget = false;  // last GoTo target latched (the snapshot only reports it while slewing): Point's prefill
     int32_t _tgtRa = 0, _tgtDec = 0;
+    bool _prevHaveTarget = false;  // the target before the last Point GO / SYNC (gotoRefused)
+    int32_t _prevTgtRa = 0, _prevTgtDec = 0;
     int32_t _pendingFirst = 0;  // fast path: the date (or latitude) until the time (or longitude) is confirmed
     uint32_t _screenFrom = 0;  // tick that opened the confirm screen (GO armed 600 ms later)
     TargetCheck _check = TargetCheck::Ok;

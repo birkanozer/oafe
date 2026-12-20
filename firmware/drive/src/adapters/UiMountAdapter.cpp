@@ -153,7 +153,7 @@ void UiMountAdapter::fill(core::MountSnapshot &s)
     #endif
 }
 
-void UiMountAdapter::apply(const core::UiAction &a)
+bool UiMountAdapter::apply(const core::UiAction &a)
 {
     using Kind = core::UiAction::Kind;
     switch (a.kind)
@@ -182,10 +182,11 @@ void UiMountAdapter::apply(const core::UiAction &a)
             _mount.stopTracking();
             break;
         case Kind::Goto:
-            _goingHome = false;
             _mount.targetRA().set(a.a / 3600, a.a / 60 % 60, a.a % 60);
             _mount.targetDEC() = Declination::fromCelestialSeconds(a.b);
-            _mount.startSlewingToTarget();
+            if (!_mount.startSlewingToTarget())
+                return false;
+            _goingHome = false;
             _hasTarget = true;
             break;
         case Kind::Sync:
@@ -274,6 +275,7 @@ void UiMountAdapter::apply(const core::UiAction &a)
         default:  // Beep, BeepError, BeepLong
             break;
     }
+    return true;
 }
 
 bool UiMountAdapter::moveAngle(int axis, long size, uint8_t rate)

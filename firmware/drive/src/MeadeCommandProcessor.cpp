@@ -1241,8 +1241,16 @@ meade::MeadeGotoResult MeadeCommandProcessor::onStartSlewToTarget()
         LOG(DEBUG_MEADE, "[MEADE]: GoTo refused (%d)", static_cast<int>(v));
         return static_cast<meade::MeadeGotoResult>(v);
     }
-    _mount->startSlewingToTarget();
+    if (!_mount->startSlewingToTarget())
+    {
+        return meade::MeadeGotoResult::Invalid;  // the RA target past a ring end: "1Invalid target#"
+    }
     lcdUiGotoStarted(ra, dec);
+#elif OAFE_STM32
+    if (!_mount->startSlewingToTarget())
+    {
+        return meade::MeadeGotoResult::Invalid;  // the RA target past a ring end: "1Invalid target#"
+    }
 #else
     _mount->startSlewingToTarget();
 #endif

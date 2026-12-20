@@ -3,6 +3,38 @@
 namespace core
 {
 
+// OAFE (fix/goto-ra-wrap). Mount::calculateRAandDECSteppers' moveRA (target - home reference, hours), wrapped the same
+// way as the flip test's homeTargetDeltaRA (target - tracked home, -12..12): the two then differ by exactly the tracked
+// hours. Upstream wraps each on its own, so near HA 6 h + tracked hours they wrap on opposite sides and the flip adds a
+// whole turn (a GoTo 24 h past the RA ring end). With them equal the ring angle is -delta, or 12 - delta / -12 - delta
+// after a flip.
+inline float gotoMoveRaHours(float moveRA, float homeTargetDeltaRA, float trackedHours)
+{
+    while (moveRA - trackedHours - homeTargetDeltaRA > 12.0f)
+        moveRA -= 24.0f;
+    while (moveRA - trackedHours - homeTargetDeltaRA < -12.0f)
+        moveRA += 24.0f;
+    return moveRA;
+}
+
+// A flip threshold (raliml / ralimr, hours from the tracked home) within [12 h - raphys, raphys]: no flip lands RA within
+// raphys of home up to the threshold, a flip lands it at 12 h - delta, so with the threshold there the GoTo takes a side
+// that fits whenever one does (raphys under 6 h leaves a band no side reaches). Settings may hold any 1..9 h.
+inline float gotoFlipLimit(float limitHours, float physLimitHours)
+{
+    const float lo = 12.0f - physLimitHours;
+    const float l = limitHours < lo ? lo : limitHours;
+    return l > physLimitHours ? physLimitHours : l;
+}
+
+// A GoTo's RA counter target (slew microsteps) within the RA ring ends: home is RA counter + tracked hours = 0 (Mount::
+// startSlewingToHome), the ends physLimitHours each side of it, in both hemispheres (TRK and RA turn one motor).
+inline bool gotoRaInRing(long targetRaSteps, float trackedHours, float stepsPerRaDeg, float physLimitHours)
+{
+    const float ringHours = targetRaSteps / (stepsPerRaDeg * 15.0f) + trackedHours;
+    return ringHours >= -physLimitHours && ringHours <= physLimitHours;
+}
+
 /// Input geometry for the slew calculation (pure, no Arduino deps).
 struct SlewGeometry {
     float moveRA;                /// Target RA in hours, normalized to [-12, 12]

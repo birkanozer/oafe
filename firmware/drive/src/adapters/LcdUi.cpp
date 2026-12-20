@@ -218,7 +218,11 @@ void lcdUiUpdate()
                 }
                 continue;
             }
-            adapter.apply(a);
+            if (!adapter.apply(a))  // a GoTo past the RA ring end: as a refused Adjust move
+            {
+                knob.beep(Kind::BeepError);
+                ui.gotoRefused(now);
+            }
         }
     }
 
