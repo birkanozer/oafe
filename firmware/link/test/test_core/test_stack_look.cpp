@@ -2,6 +2,7 @@
 // stack_look_fixture.inc come from stack_look_fixture.py (the same image, the prototype's own functions).
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -439,4 +440,89 @@ TEST(StackLookTest, RawLevelsWithoutAModel)
         EXPECT_NEAR(r.l.median[c], kFix1Med[c] + 140, 0.02f) << c;
     EXPECT_NEAR(r.l.sigma, kFix1Sigma, 1e-3f);
     EXPECT_NEAR(r.l.white, kFix1White, 0.1f);
+}
+
+// m23 t03: the Moon look. A bright disc on a noisy sky takes up to half the window and more, so the sky level is a low
+// percentile and the black sits 3 sigma above it; white is the 99.99 % point and the curve is linear.
+namespace
+{
+constexpr int kMW = 320, kMH = 240, kMcx = 160, kMcy = 120, kMr = 70;
+std::vector<float> moonImage()
+{
+    std::vector<float> v(static_cast<size_t>(kMW) * kMH);
+    uint32_t s = 7;
+    for (int y = 0; y < kMH; ++y)
+        for (int x = 0; x < kMW; ++x)
+        {
+            float n = 0;
+            for (int i = 0; i < 4; ++i)
+            {
+                s = lcg(s);
+                n += static_cast<float>((s >> 16) & 0xFFF) / 4096.0f;
+            }
+            float val = 68.0f + (n - 2.0f) * 2.5f;  // sky: ~68 ADU, noise sigma ~ 1.4
+            const int dx = x - kMcx, dy = y - kMcy;
+            if (dx * dx + dy * dy <= kMr * kMr)  // a ramp from 90 to 250 ADU left to right
+                val += 22.0f + 160.0f * static_cast<float>(dx + kMr) / (2 * kMr);
+            v[static_cast<size_t>(y) * kMW + x] = val;
+        }
+    return v;
+}
+}  // namespace
+
+TEST(StackLookTest, MoonLookKeepsTheSkyBlackAndTheDiscMonotonic)
+{
+    Img img;
+    img.px = moonImage();
+    img.w  = kMW;
+    std::vector<uint32_t> mem(stackLookWords(kMW, 0, 0, kMW, kMH));
+    StackLook l;
+    ASSERT_TRUE(stackLookBegin(l, kMW, kMH, 0, 0, kMW, kMH, mem.data()));
+    l.moon = true;  // as a dark: no stackLookAdd / stackLookEnd
+    ASSERT_TRUE(stackLookStats(l, rowOf, &img));
+    EXPECT_FLOAT_EQ(l.st.m, 0.5f);
+    EXPECT_GT(l.st.lo, 0.0f);  // black above the sky's mean
+    img.asked = -1;
+    struct Rgb
+    {
+        std::vector<uint8_t> v;
+    } o;
+    ASSERT_TRUE(stackLookRows(l, rowOf, &img, [](void *c, const uint8_t *rgb, int rows) {
+                    auto &r = *static_cast<Rgb *>(c);
+                    r.v.insert(r.v.end(), rgb, rgb + static_cast<size_t>(rows) * kMW * 3);
+                    return true;
+                }, &o));
+    ASSERT_EQ(o.v.size(), static_cast<size_t>(kMW) * kMH * 3);
+    int skyMax = 0, discMax = 0;
+    double colSum[kMW] = {};
+    int colN[kMW]      = {};
+    for (int y = 0; y < kMH; ++y)
+        for (int x = 0; x < kMW; ++x)
+        {
+            const int dx = x - kMcx, dy = y - kMcy, d2 = dx * dx + dy * dy;
+            const uint8_t *p = &o.v[(static_cast<size_t>(y) * kMW + x) * 3];
+            const int g = (p[0] + p[1] + p[2]) / 3;
+            if (d2 > (kMr + 10) * (kMr + 10))
+                skyMax = std::max(skyMax, static_cast<int>(*std::max_element(p, p + 3)));
+            if (d2 <= (kMr - 3) * (kMr - 3))
+            {
+                discMax = std::max(discMax, static_cast<int>(*std::max_element(p, p + 3)));
+                colSum[x] += g;
+                ++colN[x];
+            }
+        }
+    EXPECT_LE(skyMax, 5);
+    EXPECT_GE(discMax, 240);
+    // The output rises with the disc's brightness: the mean grey of columns 10 px apart never falls.
+    double prev = -1;
+    for (int x = kMcx - kMr + 8; x < kMcx + kMr - 8; x += 10)
+    {
+        double s = 0;
+        int n    = 0;
+        for (int k = x; k < x + 10; ++k)
+            s += colSum[k], n += colN[k];
+        ASSERT_GT(n, 0);
+        EXPECT_GE(s / n, prev) << x;
+        prev = s / n;
+    }
 }

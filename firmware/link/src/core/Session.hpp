@@ -30,8 +30,9 @@ enum class SessionMode : uint8_t
     Custom,  // zero: every SessionStart{} (dark runs, the guide loop) is custom
     Preset,
     Auto,
+    Moon,  // m23: gain x1, the exposure metered on the lunar disc (1..256 lines), no dark, sky meter, guiding or dither
 };
-const char *sessionModeName(SessionMode m);  // "custom", "preset", "auto"
+const char *sessionModeName(SessionMode m);  // "custom", "preset", "auto", "moon"
 
 struct SessionStart
 {
@@ -70,7 +71,9 @@ enum class SessionPost
 // (v0.22; never with "dark": a dark run has no stars to move). Preset: {"preset":true,"exp":20,"gain":2,"count":1|10|20[,"target","time"]} (exp and gain in the custom ranges;
 // whether they are in the Frame presets list is not checked here: it only decides the page's dark box). Auto:
 // {"auto":true,"gain":1|2|4,"count":1|10|20[,"target","time"]}, no exp (count 1: a single shot). A present
-// "preset"/"auto" must be true; neither takes "dark" or "stack". Or {"stop":true} / {"stop":true,"stack":false}. Anything else, another key mix or a value out
+// "preset"/"auto" must be true; neither takes "dark" or "stack". Moon (m23): {"moon":true,"count":1|50|100[,"time","tz","name"]},
+// nothing else: the Link sets gain 1, target "MOON" and the exposure (0 until the meter locks it); "moon" must be true.
+// Or {"stop":true} / {"stop":true,"stack":false}. Anything else, another key mix or a value out
 // of range: BadRequest.
 SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, bool &stack);
 
@@ -86,7 +89,8 @@ bool sessionTimeOfFits(const char *dateObs, char *out, size_t cap);
 // garbage: a card is untrusted), 0 any other line. A key=value reader takes the last value of a key.
 int sessionBiasLine(const char *line, double &bias);
 
-// The exposure as the id writes it: "0.5", "4", "30", "0.01", "2.25" (up to 3 decimals, trailing zeros dropped).
+// The exposure as the id writes it: "0.5", "4", "30", "0.01", "2.25" (up to 3 decimals, trailing zeros dropped). Under
+// 10 ms (lround(exp * 1000) < 10: the Moon's 1..256 sensor lines) up to 5 decimals: "0.00028", "0.00455", "0.0091".
 bool sessionExpText(double exp, char *out, size_t cap);
 
 // The session's run folder name, the <base> (core/Nights runLeaf): "M42_0.5s_x4_n20_20261129210304" from the UTC time
@@ -136,9 +140,18 @@ bool sessionPointing(const char *ra, const char *dec, uint32_t utc, char *raOut,
 // False with no time or no offset (kSessionTzNone).
 bool sessionLocalIso(uint32_t utc, int tzMin, char *out, size_t cap);
 
+// A Moon meter probe: its exposure lines and its statistic (ADU).
+constexpr int kSessionMoonProbesMax = 4;
+struct SessionMoonProbe
+{
+    int lines;
+    int stat;
+};
+
 // session.txt starts with what is known at the start as key=value lines (the rest of the file is the run's log, end
-// keys appended): mode (custom|preset|auto), type light|dark, target, exposure as asked (Auto: the locked one) and as
-// set, for Auto probe_exposure, probe_median and exposure_locked, gain, count, start_utc, night_noon_utc (the UTC
+// keys appended): mode (custom|preset|auto|moon), type light|dark, target, exposure as asked (Auto: the locked one) and as
+// set, for Auto probe_exposure, probe_median and exposure_locked, for the Moon exposure_locked, exposure_lines,
+// moon_probes=<lines>:<stat>/... and disc=<cx>,<cy>,<n> (no probe_median), gain, count, start_utc, night_noon_utc (the UTC
 // time of the night's local solar noon, noon UTC with no site; none for NODATE; with a site only when the location
 // setting lets the longitude out, from that longitude: it is 12:00 UTC minus the longitude), start_local (with the page's
 // offset), target_name (the common name), site_lat / site_lon (degrees north / east, only as the location setting lets
@@ -160,6 +173,14 @@ struct SessionLog
     const OpticsSite *site = nullptr;  // as the location setting allows (core/Optics opticsSite); nullptr: none
     const char *camera     = nullptr;  // "eyepiece" | "finder"
     const char *drive      = nullptr;
+    // A Moon run (m23): the locked exposure in sensor lines, the meter's probes (lines and the 2000th-brightest pixel's
+    // ADU, in order) and the disc the check passed (centroid in stored-frame px, lit binned pixels). 0 / false: no line.
+    int lines                              = 0;
+    int nProbes                            = 0;
+    SessionMoonProbe probes[kSessionMoonProbesMax]{};
+    bool disc                              = false;
+    float discCx = 0, discCy = 0;
+    int discN                              = 0;
 };
 bool sessionLogHead(const SessionLog &l, char *out, size_t cap);
 // The end keys a run adds beside frames_saved / end_utc / end_reason: end_local (sessionLocalIso), guide_rms
@@ -176,6 +197,12 @@ struct SessionTail
     int satFrames;
 };
 bool sessionLogTail(const SessionTail &t, char *out, size_t cap);
+// A Moon run's tail line, in place of the sky meter's: "moon: frames=47 skipped=3 sharp=<min>/<median>/<max> disc_n=<n>\n"
+// (sharpness 5 decimals, disc_n the median of the saved frames' lit binned pixels). False when it does not fit `cap`.
+bool sessionMoonLine(char *out, size_t cap, int saved, int skipped, float sMin, float sMed, float sMax, int nMed);
+// The mode of a run's session text (`n` bytes of its head, a re-stack's reader): the value of the last whole "mode=" line
+// (at a line start, newline-ended). False for none or a value that is not a mode (the card is untrusted).
+bool sessionModeOfText(const char *head, size_t n, SessionMode &m);
 
 // A light frame's calibration on its session.txt line: " k=<k|fallback> sigma=<ADU> die=<C>" (k only with a matching
 // master, die only when read: >= 0). False when it does not fit `cap` (kSessionCalibTextMax holds the widest).
@@ -207,6 +234,11 @@ struct StackHistory
     double rejectedPct;
     int hot, cold;      // the stack rule's repairs
     const char *off = nullptr;  // why a matching master was not applied ("drift 70 rows"), nullptr: it was
+    // A Moon run (m23): "moon: disc centroid alignment, <frames> frames, <skipped> skipped" (skipped < 0: not known, a
+    // re-stack: left out) in place of the master line, then "plain mean; repairs off (moon)" (no clip, no stack rule).
+    bool moon       = false;
+    int moonFrames  = 0;
+    int moonSkipped = -1;
 };
 bool sessionStackHistory(const StackHistory &h, char *out, size_t cap);
 // session.txt's end_reason: the error token, else the stop's reason ("cancel" from the page, "nudge" from the guide's
@@ -274,6 +306,7 @@ struct SessionStatus
     const char *adviceKey  = nullptr;  // the run's temperature step (nullptr or kTempKeyNone: none, as before)
     const char *adviceUsed = nullptr;  // the master's step the run used instead of its own ("" / nullptr: none)
     int adviceGap          = 0;        // C between the two
+    int skipped            = 0;        // a Moon run: frames dropped before their save (written for the Moon only)
 };
 
 // The dark advice after a run (decision 0001): an Auto or custom light session whose every frame was taken and stacked
@@ -286,8 +319,8 @@ bool sessionDarkAdvice(SessionMode mode, bool listed, bool dark, SessionState st
 // Over this share of pixels at 250 ADU or more (percent) a frame counts as overexposed ("over":true).
 constexpr float kSessionOverPct = 1.0f;
 // {"state":"exposing","mode":"custom","id":"...","dir":"OAFE/NIGHTS/...","exp":0.5,"count":20,"done":3,"stacked":0[,"error":"..."],
-// "stack":"","fits":"","sat":0.12,"over":false[,"pair":2,"pairs":9,"gain":4][,"darkAdvice":{"exp":30,"gain":4}]}
-// (pair/pairs/gain only during a dark run; darkAdvice only when set; with a temperature step it also has
+// "stack":"","fits":"","sat":0.12,"over":false[,"skipped":2][,"pair":2,"pairs":9,"gain":4][,"darkAdvice":{"exp":30,"gain":4}]}
+// (skipped only for a Moon run; pair/pairs/gain only during a dark run; darkAdvice only when set; with a temperature step it also has
 // "temp":"t5" and, when another step's master was subtracted, "used":"t10","gap":5; "used":"notemp" has "gap":0). exp: as requested; Auto: 0 while metering, then the
 // locked exposure.
 bool sessionStatusJson(const SessionStatus &s, char *out, size_t cap);

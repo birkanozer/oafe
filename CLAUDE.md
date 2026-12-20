@@ -272,3 +272,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   without a master dark before any move); one in-memory frame, m18's photometry, one line in the night's `SKY.txt`
   (no frame, pointing or time on the card); back to the tracked target with a Centre, or home. Idle arrival within 1°
   of the zenith still returns (no frame), farther counts as a STOP.
+- 2026-12-20 Moon sessions (m23): a Moon (x1) preset on the Camera page; the Link meters the disc with up to 4 short probes
+  and locks only a measured unclipped exposure, shoots 50 or 100 frames at gain x1 with no master dark and no guiding,
+  refuses (nomoon, moonedge, moonbig, field under 40′) before writing to the card, aligns by the disc centroid (moonlost
+  after 10 lost frames) and stacks with its own Moon look.

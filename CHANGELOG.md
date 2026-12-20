@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.14] - 2026-12-20
+
+### Added
+- **Moon sessions (m23; built, not bench-tested).** **Moon (x1)** is a new entry in the Camera page's Frame preset picker,
+  with 50 or 100 shots (kept apart from the 10 / 20 of other sessions). After the 60 s settle the Link meters the disc at gain x1 in
+  milliseconds (up to four probes, 0.28 to 72.8 ms in whole sensor lines), locks the exposure and shoots binned RAW frames.
+  You centre the Moon yourself (Adjust, Frame loop): a missing Moon, one touching the frame edge or one over 85 % of the
+  field is refused with a reason before anything is written, and the entry is greyed out on the phone when the optics'
+  field is under 40'. A frame without the whole disc is dropped before its save (ten in a row end the run); the rest are
+  aligned on the disc's centroid (live and in **Stack again**) and stacked by a plain mean with a Moon look for the JPEG.
+  No dark frames, no sky meter, no guiding or dither, and the mount never moves; each frame's sharpness goes into
+  session.txt for a later best-frames re-stack. Run names `MOON_<exposure>s_x1_n<count>_<time>`; the exposure text has
+  five decimals below 10 ms only. Text in five languages; wiki Camera and Imaging > The Moon.
+
 ## [v0.22.0-beta.13] - 2026-12-20
 
 ### Added

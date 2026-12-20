@@ -71,7 +71,9 @@ bool stacking();  // any task: a stack is queued or running (a session's or a re
 bool imagingRun();
 bool imaging(); // any task: an imaging session (not the guide loop) is queued or exposing
 bool lightImaging();  // any task: imaging() and not a dark session (the frames automatic guiding guides from)
-bool benchImaging();  // any task: a sky test session (SessionStart::bench) is queued or exposing: no automatic guiding
+// any task: a sky test session (SessionStart::bench, m21) or a Moon run (m23) is queued or exposing: no automatic
+// guiding or dither (GuideAutoIn::bench); still a light session for lightImaging()
+bool unguidedImaging();
 // Any task (hw/Guide: the httpd task for a calibration, the guide task for the finder's automatic loop): queues the
 // autoguider's exposure loop as a session job (same interlocks: live view, autofocus, settings and sessions
 // wait; POST /api/cam/session {"stop":true} ends it). False while busy().

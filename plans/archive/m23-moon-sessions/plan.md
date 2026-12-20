@@ -15,7 +15,7 @@ guider, dither); `hw/Guide` gets one skip input; `app/ses.js` gets the picker en
 **Tech Stack:** ESP32-S3 Link firmware (C++17, GoogleTest host tests in `firmware/link/test/test_core`), phone page
 `app/` (plain ES modules, five languages).
 
-**Spec:** `plans/m23-moon-sessions/design.md` (draft of 2026-12-20; user scope A and rulings settled, the design's own
+**Spec:** `plans/archive/m23-moon-sessions/design.md` (draft of 2026-12-20; user scope A and rulings settled, the design's own
 rulings open to the user's check).
 
 Branch `feature/m23-moon-sessions` off `dev` **after m21 has landed**, worktree `.claude/worktrees/m23-moon-sessions`.

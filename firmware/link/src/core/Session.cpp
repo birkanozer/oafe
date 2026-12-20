@@ -24,7 +24,7 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
     bool stop = false, stk = true, dark = false, preset = false, autoExp = false, dither = false;
     bool hasExp = false, hasCount = false, hasGain = false, hasTarget = false, hasTime = false, hasStop = false,
          hasStack = false, hasDark = false, hasPreset = false, hasAuto = false, hasTz = false, hasName = false,
-         hasDither = false;
+         hasDither = false, moon = false, hasMoon = false;
     long tz = 0;
     if (!jsonFlatDecimal(body, n, "exp", exp, hasExp) || !jsonFlatInt(body, n, "count", count, hasCount) ||
         !jsonFlatInt(body, n, "gain", gain, hasGain) ||
@@ -34,18 +34,26 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
         !jsonFlatBool(body, n, "dark", dark, hasDark) || !jsonFlatBool(body, n, "preset", preset, hasPreset) ||
         !jsonFlatBool(body, n, "auto", autoExp, hasAuto) || !jsonFlatInt(body, n, "tz", tz, hasTz) ||
         !jsonFlatString(body, n, "name", s.name, sizeof(s.name), hasName) ||
-        !jsonFlatBool(body, n, "dither", dither, hasDither))
+        !jsonFlatBool(body, n, "dither", dither, hasDither) || !jsonFlatBool(body, n, "moon", moon, hasMoon))
         return SessionPost::BadRequest;
     if (hasStop)
     {
         if (!stop || hasExp || hasCount || hasGain || hasTarget || hasTime || hasDark || hasPreset || hasAuto || hasTz ||
-            hasName || hasDither)
+            hasName || hasDither || hasMoon)
             return SessionPost::BadRequest;
         stack = !hasStack || stk;
         return SessionPost::Stop;
     }
     if ((hasPreset && !preset) || (hasAuto && !autoExp) || (hasPreset && hasAuto))
         return SessionPost::BadRequest;
+    if (hasMoon)
+    {
+        // The Link sets everything but the shots (1 or the two batch sizes), the time and the page's notes.
+        if (!moon || hasExp || hasGain || hasTarget || hasDark || hasDither || hasStack || hasPreset || hasAuto ||
+            !hasCount || (count != 1 && count != 50 && count != 100))
+            return SessionPost::BadRequest;
+        std::snprintf(s.target, sizeof(s.target), "MOON");
+    }
     if (hasPreset || hasAuto)
     {
         // Shots 10 or 20, or 1 (a single shot: the camera button), and the gain named; Auto's gain is x1/x2/x4 and its
@@ -54,7 +62,7 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
         if (hasDark || !hasGain || !gainOk || (count != 1 && count != 10 && count != 20) || (hasAuto && hasExp))
             return SessionPost::BadRequest;
     }
-    if (hasStack || (!hasExp && !hasAuto) || (hasExp && (exp < kSessionExpMin || exp > kSessionExpMax)) ||
+    if (hasStack || (!hasExp && !hasAuto && !hasMoon) || (hasExp && (exp < kSessionExpMin || exp > kSessionExpMax)) ||
         !hasCount || count < 1 || count > kSessionCountMax || gain < 0 || gain > kSessionGainMax || !nights::targetOk(s.target))
         return SessionPost::BadRequest;
     if (hasTime && s.time[0] && nights::phoneUtc(s.time) == 0)
@@ -67,7 +75,7 @@ SessionPost sessionPostVerdict(const char *body, size_t n, SessionStart &start, 
         if (*p < 0x20 || *p > 0x7E || *p == '"' || *p == '\\')
             return SessionPost::BadRequest;
     s.tzMin = hasTz ? static_cast<int>(tz) : kSessionTzNone;
-    s.mode  = hasAuto ? SessionMode::Auto : hasPreset ? SessionMode::Preset : SessionMode::Custom;
+    s.mode  = hasMoon ? SessionMode::Moon : hasAuto ? SessionMode::Auto : hasPreset ? SessionMode::Preset : SessionMode::Custom;
     s.exp   = exp;  // Auto: 0 until sessionAutoLock
     s.count = static_cast<int>(count);
     s.gain  = gain < 1 ? 1 : static_cast<int>(gain);
@@ -86,6 +94,7 @@ const char *sessionModeName(SessionMode m)
     case SessionMode::Custom: return "custom";
     case SessionMode::Preset: return "preset";
     case SessionMode::Auto: return "auto";
+    case SessionMode::Moon: return "moon";
     }
     return "custom";
 }
@@ -116,7 +125,7 @@ bool sessionAutoLock(SessionStart &s, double probeExp, int median)
 bool sessionDarkAdvice(SessionMode mode, bool listed, bool dark, SessionState state, int count, int done, int stacked,
                        bool masterThere)
 {
-    return !(mode == SessionMode::Preset && listed) && !dark && state == SessionState::Done && count > 0 &&
+    return mode != SessionMode::Moon && !(mode == SessionMode::Preset && listed) && !dark && state == SessionState::Done && count > 0 &&
            done == count && stacked == count && !masterThere;
 }
 
@@ -131,7 +140,16 @@ bool sessionExpText(double exp, char *out, size_t cap)
         return false;
     const long milli = std::lround(exp * 1000);
     int n;
-    if (milli % 1000 == 0)
+    if (milli < 10)  // the Moon's millisecond exposures: five decimals (every value of 10 ms or more keeps its bytes)
+    {
+        const long c = std::lround(exp * 1e5);
+        if (c < 1)
+            return false;
+        n = std::snprintf(out, cap, "0.%05ld", c);
+        while (n > 0 && static_cast<size_t>(n) < cap && out[n - 1] == '0')
+            out[--n] = '\0';
+    }
+    else if (milli % 1000 == 0)
         n = std::snprintf(out, cap, "%ld", milli / 1000);
     else
     {
@@ -217,6 +235,44 @@ bool sessionLogTail(const SessionTail &t, char *out, size_t cap)
     return k > 0 && static_cast<size_t>(k) < cap;
 }
 
+bool sessionMoonLine(char *out, size_t cap, int saved, int skipped, float sMin, float sMed, float sMax, int nMed)
+{
+    const int k = std::snprintf(out, cap, "moon: frames=%d skipped=%d sharp=%.5f/%.5f/%.5f disc_n=%d\n", saved, skipped,
+                                static_cast<double>(sMin), static_cast<double>(sMed), static_cast<double>(sMax), nMed);
+    return k > 0 && static_cast<size_t>(k) < cap;
+}
+
+bool sessionModeOfText(const char *head, size_t n, SessionMode &m)
+{
+    static const char kKey[] = "mode=";
+    const char *last         = nullptr;
+    size_t lastLen           = 0;
+    for (size_t i = 0; head && i < n;)
+    {
+        const char *nl = static_cast<const char *>(std::memchr(head + i, '\n', n - i));
+        if (!nl)
+            break;  // a cut line is not a line
+        const size_t len = static_cast<size_t>(nl - (head + i));
+        if (len >= sizeof(kKey) - 1 && std::strncmp(head + i, kKey, sizeof(kKey) - 1) == 0)
+        {
+            last    = head + i + sizeof(kKey) - 1;
+            lastLen = len - (sizeof(kKey) - 1);
+            if (lastLen && last[lastLen - 1] == '\r')
+                --lastLen;
+        }
+        i = static_cast<size_t>(nl - head) + 1;
+    }
+    if (!last)
+        return false;
+    for (SessionMode c : {SessionMode::Custom, SessionMode::Preset, SessionMode::Auto, SessionMode::Moon})
+        if (std::strlen(sessionModeName(c)) == lastLen && std::strncmp(last, sessionModeName(c), lastLen) == 0)
+        {
+            m = c;
+            return true;
+        }
+    return false;
+}
+
 bool sessionLogHead(const SessionLog &l, char *out, size_t cap)
 {
     const SessionStart &s = *l.s;
@@ -240,6 +296,19 @@ bool sessionLogHead(const SessionLog &l, char *out, size_t cap)
     line("exposure", exp);
     std::snprintf(num, sizeof(num), "%.6f", l.exposureSet);
     line("exposure_set", num);
+    if (s.mode == SessionMode::Moon)
+    {
+        line("exposure_locked", exp);
+        std::snprintf(num, sizeof(num), "%d", l.lines);
+        line("exposure_lines", l.lines > 0 ? num : nullptr);
+        char probes[64] = "";
+        for (int i = 0, k = 0; i < l.nProbes && i < kSessionMoonProbesMax; ++i)
+            k += std::snprintf(probes + k, sizeof(probes) - k, "%s%d:%d", i ? "/" : "", l.probes[i].lines, l.probes[i].stat);
+        line("moon_probes", probes[0] ? probes : nullptr);
+        char disc[48];
+        std::snprintf(disc, sizeof(disc), "%.1f,%.1f,%d", static_cast<double>(l.discCx), static_cast<double>(l.discCy), l.discN);
+        line("disc", l.disc ? disc : nullptr);
+    }
     if (s.mode == SessionMode::Auto)
     {
         char probe[16];
@@ -294,7 +363,14 @@ bool sessionStackHistory(const StackHistory &h, char *out, size_t cap)
     if (cap == 0)
         return false;
     int n = 0;
-    if (!h.dark && h.master && h.off)
+    if (h.moon)
+    {
+        char sk[24] = "";
+        if (h.moonSkipped >= 0)
+            std::snprintf(sk, sizeof(sk), ", %d skipped", h.moonSkipped);
+        n = std::snprintf(out, cap, "moon: disc centroid alignment, %d frames%s\n", h.moonFrames, sk);
+    }
+    else if (!h.dark && h.master && h.off)
     {
         const char *dot = std::strstr(h.master, ".fits");
         n = std::snprintf(out, cap, "%.*s not applied: %s\n", dot ? static_cast<int>(dot - h.master) : 40, h.master, h.off);
@@ -314,7 +390,8 @@ bool sessionStackHistory(const StackHistory &h, char *out, size_t cap)
         std::snprintf(comb, sizeof(comb), "sigma-clip kappa 3, %.2f %% rejected", h.rejectedPct);
     else
         std::snprintf(comb, sizeof(comb), "%s", h.comb == StackComb::Small ? "mean, N <= 4" : "mean, no temporal sigma");
-    const int m = h.dark ? std::snprintf(out + n, cap - n, "%s", comb)
+    const int m = h.moon ? std::snprintf(out + n, cap - n, "plain mean; repairs off (moon)")
+                : h.dark ? std::snprintf(out + n, cap - n, "%s", comb)
                          : std::snprintf(out + n, cap - n, "%s; repairs hot %d cold %d", comb, h.hot, h.cold);
     return m >= 0 && static_cast<size_t>(m) < cap - n && static_cast<size_t>(m) <= kFitsHistoryMax;
 }
@@ -419,12 +496,15 @@ bool sessionStatusJson(const SessionStatus &s, char *out, size_t cap)
                       s.adviceKey, s.adviceUsed, s.adviceGap);
     if (s.darkAdvice)
         std::snprintf(advice, sizeof(advice), ",\"darkAdvice\":{\"exp\":%s,\"gain\":%d%s}", exp, s.adviceGain, temp);
+    char skipped[24] = "";
+    if (s.mode == SessionMode::Moon)
+        std::snprintf(skipped, sizeof(skipped), ",\"skipped\":%d", s.skipped);
     const int n = std::snprintf(out, cap,
                                 "{\"state\":\"%s\",\"mode\":\"%s\",\"id\":\"%s\",\"dir\":\"%s\",\"exp\":%s,\"count\":%d,\"done\":%d,"
-                                "\"stacked\":%d%s,\"stack\":\"%s\",\"fits\":\"%s\",\"sat\":%.2f,\"over\":%s%s%s}",
+                                "\"stacked\":%d%s,\"stack\":\"%s\",\"fits\":\"%s\",\"sat\":%.2f,\"over\":%s%s%s%s}",
                                 sessionStateName(s.state), sessionModeName(s.mode), s.id ? s.id : "", s.dir ? s.dir : "", exp,
                                 s.count, s.done, s.stacked, error, s.stack ? s.stack : "", s.fits ? s.fits : "",
-                                static_cast<double>(s.sat), s.sat > kSessionOverPct ? "true" : "false", pair, advice);
+                                static_cast<double>(s.sat), s.sat > kSessionOverPct ? "true" : "false", skipped, pair, advice);
     return n > 0 && static_cast<size_t>(n) < cap;
 }
 

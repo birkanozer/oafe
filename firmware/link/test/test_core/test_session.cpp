@@ -1409,6 +1409,30 @@ TEST(SessionTest, StackHistoryCards)
     EXPECT_FALSE(sessionStackHistory(h, b, 10));
 }
 
+// m23: a Moon stack's cards: the disc alignment with its counts (a re-stack does not know the skips), then the plain
+// mean with no repairs; no master line.
+TEST(SessionTest, StackHistoryMoon)
+{
+    char b[2 * (kFitsHistoryMax + 1) + 1];
+    StackHistory h{false, nullptr, 0, 0, 0, 0, 0, StackComb::NoSigma, 0, 0, 0};
+    h.moon        = true;
+    h.moonFrames  = 47;
+    h.moonSkipped = 3;
+    ASSERT_TRUE(sessionStackHistory(h, b, sizeof(b)));
+    EXPECT_STREQ(b, "moon: disc centroid alignment, 47 frames, 3 skipped\nplain mean; repairs off (moon)");
+    h.moonSkipped = -1;  // a re-stack
+    h.comb        = StackComb::Small;
+    ASSERT_TRUE(sessionStackHistory(h, b, sizeof(b)));
+    EXPECT_STREQ(b, "moon: disc centroid alignment, 47 frames\nplain mean; repairs off (moon)");
+    h.moonFrames  = 999;
+    h.moonSkipped = 999999;
+    ASSERT_TRUE(sessionStackHistory(h, b, sizeof(b)));
+    const char *nl = std::strchr(b, '\n');
+    ASSERT_NE(nl, nullptr);
+    EXPECT_LE(static_cast<size_t>(nl - b), kFitsHistoryMax);
+    EXPECT_FALSE(sessionStackHistory(h, b, 20));
+}
+
 // The widest cards (the longest master name, every count at its most) stay within a FITS HISTORY card each.
 TEST(SessionTest, StackHistoryWorstCaseFitsCards)
 {
@@ -1601,4 +1625,219 @@ TEST(SessionModeTest, StatusAdviceCarriesTheTemperatureStep)
     d.adviceGap  = 5;
     ASSERT_TRUE(sessionStatusJson(d, out, sizeof(out)));
     EXPECT_NE(std::strstr(out, R"("darkAdvice":{"exp":30,"gain":4,"temp":"t5","used":"t10","gap":5}})"), nullptr) << out;
+}
+
+// m23: the Moon session mode (body, exposure text, names, text, status).
+TEST(SessionMoonTest, Body)
+{
+    SessionStart s{};
+    bool stack = true;
+    for (int n : {1, 50, 100})
+    {
+        const std::string b = "{\"moon\":true,\"count\":" + std::to_string(n) + "}";
+        ASSERT_EQ(post(b, s, stack), SessionPost::Start) << b;
+        EXPECT_EQ(s.mode, SessionMode::Moon);
+        EXPECT_EQ(s.count, n);
+        EXPECT_EQ(s.gain, 1);
+        EXPECT_EQ(s.exp, 0);  // metered, then locked
+        EXPECT_STREQ(s.target, "MOON");
+        EXPECT_FALSE(s.dark);
+        EXPECT_FALSE(s.dither);
+    }
+    ASSERT_EQ(post(R"({"moon":true,"count":50,"time":"20261220T213000Z","tz":120,"name":"Moon"})", s, stack),
+              SessionPost::Start);
+    EXPECT_STREQ(s.time, "20261220T213000Z");
+    EXPECT_EQ(s.tzMin, 120);
+    EXPECT_STREQ(s.name, "Moon");
+    EXPECT_EQ(post(R"({"moon":true,"count":50,"tz":900})", s, stack), SessionPost::BadRequest);
+    EXPECT_EQ(post(R"({"moon":true,"count":50,"time":"20190101T000000Z"})", s, stack), SessionPost::BadRequest);
+    for (const char *b : {R"({"moon":true,"count":0})", R"({"moon":true,"count":2})", R"({"moon":true,"count":10})",
+                          R"({"moon":true,"count":49})", R"({"moon":true,"count":101})", R"({"moon":true,"count":20})",
+                          R"({"moon":true})", R"({"moon":false,"count":50})", R"({"moon":"yes","count":50})",
+                          R"({"count":50,"moon":1})"})
+        EXPECT_EQ(post(b, s, stack), SessionPost::BadRequest) << b;
+    // Nothing the Link decides may come from the body.
+    for (const char *b : {R"({"moon":true,"count":50,"exp":0.005})", R"({"moon":true,"count":50,"gain":1})",
+                          R"({"moon":true,"count":50,"target":"M42"})", R"({"moon":true,"count":50,"dark":false})",
+                          R"({"moon":true,"count":50,"dither":false})", R"({"moon":true,"count":50,"stack":true})",
+                          R"({"moon":true,"count":50,"preset":true})", R"({"moon":true,"count":50,"auto":true})",
+                          R"({"moon":true,"stop":true})", R"({"stop":true,"moon":true})"})
+        EXPECT_EQ(post(b, s, stack), SessionPost::BadRequest) << b;
+    EXPECT_STREQ(sessionModeName(SessionMode::Moon), "moon");
+}
+
+// A Moon run that lost the disc after some frames (hw/Session: StackJob ended -> curError at the stack's Done): the
+// status stays done with its frames and carries the reason, which app/ses.js shows on a done state.
+TEST(SessionMoonTest, StatusDoneKeepsTheEndReason)
+{
+    char out[768];
+    SessionStatus s{SessionState::Done, "Moon_4.55ms_x1_n50_20261220213000", 0.00455, 50, 37, 37, "moonlost", "", "", 0};
+    s.mode = SessionMode::Moon;
+    ASSERT_TRUE(sessionStatusJson(s, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"({"state":"done","mode":"moon",)"), nullptr) << out;
+    EXPECT_NE(std::strstr(out, R"("done":37,"stacked":37,"error":"moonlost",)"), nullptr) << out;
+}
+
+TEST(SessionMoonTest, ExpTextKeepsItsBytesAboveTenMilliseconds)
+{
+    char out[16];
+    const auto t = [&](double e) { return sessionExpText(e, out, sizeof(out)) ? std::string(out) : "<fail>"; };
+    EXPECT_EQ(t(0.009954), "0.01");  // today's 10 ms master (35 lines)
+    EXPECT_EQ(t(0.01), "0.01");
+    EXPECT_EQ(t(0.5), "0.5");
+    EXPECT_EQ(t(26), "26");
+    EXPECT_EQ(t(1.0 / 3), "0.333");
+    // Byte for byte the old three-decimal text for every value of 10 ms or more (milli rounded as before), over the
+    // sensor's whole lines and a few typed values.
+    const auto old = [](double e) {
+        char b[40];
+        const long milli = std::lround(e * 1000);
+        if (milli % 1000 == 0)
+            std::snprintf(b, sizeof(b), "%ld", milli / 1000);
+        else
+        {
+            int n = std::snprintf(b, sizeof(b), "%ld.%03ld", milli / 1000, milli % 1000);
+            while (n > 0 && b[n - 1] == '0')
+                b[--n] = '\0';
+        }
+        return std::string(b);
+    };
+    std::vector<double> vals = {0.0105, 0.011, 0.0125, 0.02, 0.05, 1.5, 2.25, 12.345, 20, 25.9996};
+    for (int lines = 35; lines < 32759; lines += 7)
+        vals.push_back(sessionTiming(lines * 2844 / 1e7).exposure);
+    for (double e : vals)
+        ASSERT_EQ(t(e), old(e)) << e;
+    // Below 10 ms: up to five decimals, trailing zeros dropped. The sensor's whole lines at HTS 2844.
+    EXPECT_EQ(t(sessionTiming(0.00028).exposure), "0.00028");  // 1 line
+    EXPECT_EQ(t(16 * 2844 / 1e7), "0.00455");
+    EXPECT_EQ(t(32 * 2844 / 1e7), "0.0091");
+    EXPECT_EQ(t(64 * 2844 / 1e7), "0.018");
+    EXPECT_EQ(t(256 * 2844 / 1e7), "0.073");  // 72.8 ms: the old three decimals
+    EXPECT_EQ(t(1e-9), "<fail>");  // under half a unit of the fifth decimal
+    EXPECT_EQ(t(0), "<fail>");
+}
+
+TEST(SessionMoonTest, NamesAndFolder)
+{
+    SessionStart s{};
+    bool stack = false;
+    ASSERT_EQ(post(R"({"moon":true,"count":100,"time":"20261229T213000Z"})", s, stack), SessionPost::Start);
+    EXPECT_EQ(id(s), "<fail>");  // no name before the meter locks the exposure
+    char dir[nights::kRunDirMax];
+    EXPECT_FALSE(sessionDir(s, 0, dir, sizeof(dir)));
+    s.exp = 16 * 2844 / 1e7;
+    EXPECT_EQ(id(s), "MOON_0.00455s_x1_n100_20261229213000");  // a light run, no "auto"
+    ASSERT_TRUE(sessionDir(s, 0, dir, sizeof(dir)));
+    EXPECT_STREQ(dir, "OAFE/NIGHTS/2026-12-29/RAWS/MOON_0.00455s_x1_n100_20261229213000");
+    nights::Leaf l;
+    ASSERT_TRUE(nights::parseLeaf("MOON_0.00455s_x1_n100_20261229213000", l));
+    EXPECT_FALSE(l.legacy);
+    EXPECT_FALSE(l.autoExp);
+    EXPECT_STREQ(l.target, "MOON");
+    EXPECT_STREQ(l.exp, "0.00455");
+    EXPECT_EQ(l.gain, 1);
+    EXPECT_EQ(l.count, 100);
+    s.exp = 1 * 2844 / 1e7;  // the shortest
+    EXPECT_EQ(id(s, 0), "MOON_0.00028s_x1_n100_20261229213000");
+    ASSERT_TRUE(nights::parseLeaf("MOON_0.00028s_x1_n100_20261229213000", l));
+    EXPECT_STREQ(l.exp, "0.00028");
+    ASSERT_TRUE(nights::parseLeaf("MOON_0.0091s_x1_n1_S0007", l));
+    s.time[0] = '\0';
+    s.exp     = 32 * 2844 / 1e7;
+    EXPECT_EQ(id(s, 7), "MOON_0.0091s_x1_n100_S0007");
+}
+
+TEST(SessionMoonTest, LogHeadCarriesTheMeterAndTheDisc)
+{
+    SessionStart m{16 * 2844 / 1e7, 50, 1, "MOON", "20261220T213000Z", false};
+    m.mode = SessionMode::Moon;
+    SessionLog l{&m, 16 * 2844 / 1e7, nullptr, nullptr, nullptr, nullptr, "0.22.0"};
+    l.lines                     = 16;
+    l.nProbes                   = 3;
+    l.probes[0]                 = {16, 251};
+    l.probes[1]                 = {4, 180};
+    l.probes[2]                 = {5, 198};
+    l.disc                      = true;
+    l.discCx                    = 640.25f;
+    l.discCy                    = 474.5f;
+    l.discN                     = 61234;
+    char out[768];
+    ASSERT_TRUE(sessionLogHead(l, out, sizeof(out)));
+    EXPECT_STREQ(out, "mode=moon\ntype=light\ntarget=MOON\nexposure=0.00455\nexposure_set=0.004550\nexposure_locked=0.00455\n"
+                      "exposure_lines=16\nmoon_probes=16:251/4:180/5:198\ndisc=640.2,474.5,61234\ngain=1\ncount=50\n"
+                      "night_noon_utc=2026-12-20T12:00:00Z\nlink=0.22.0\n");
+    // No probe_exposure / probe_median for the Moon, and the other modes get nothing new.
+    EXPECT_EQ(std::strstr(out, "probe_"), nullptr);
+    SessionStart a{30, 20, 4, "M42", "20261205T213000Z", false};
+    a.mode = SessionMode::Auto;
+    SessionLog al{&a, 30.000102, nullptr, nullptr, nullptr, nullptr, "0.21.0"};
+    al.probeExp    = 5;
+    al.probeMedian = 80;
+    ASSERT_TRUE(sessionLogHead(al, out, sizeof(out)));
+    EXPECT_EQ(std::strstr(out, "exposure_lines"), nullptr);
+    EXPECT_EQ(std::strstr(out, "moon_probes"), nullptr);
+    EXPECT_EQ(std::strstr(out, "disc="), nullptr);
+}
+
+TEST(SessionMoonTest, TailLine)
+{
+    char out[96];
+    ASSERT_TRUE(sessionMoonLine(out, sizeof(out), 47, 3, 0.0123f, 0.0187f, 0.0241f, 61234));
+    EXPECT_STREQ(out, "moon: frames=47 skipped=3 sharp=0.01230/0.01870/0.02410 disc_n=61234\n");
+    EXPECT_FALSE(sessionMoonLine(out, 20, 47, 3, 0.0123f, 0.0187f, 0.0241f, 61234));
+    ASSERT_TRUE(sessionMoonLine(out, sizeof(out), 0, 10, 0, 0, 0, 0));  // no frame saved: zeros
+    EXPECT_STREQ(out, "moon: frames=0 skipped=10 sharp=0.00000/0.00000/0.00000 disc_n=0\n");
+}
+
+TEST(SessionMoonTest, ModeOfText)
+{
+    const auto of = [](const std::string &t, SessionMode &m) { return sessionModeOfText(t.data(), t.size(), m); };
+    SessionMode m = SessionMode::Custom;
+    ASSERT_TRUE(of("mode=moon\ntype=light\ntarget=MOON\n", m));
+    EXPECT_EQ(m, SessionMode::Moon);
+    ASSERT_TRUE(of("mode=auto\ntype=light\nmode=preset\ngain=1\n", m));  // the last wins (a re-stack appends)
+    EXPECT_EQ(m, SessionMode::Preset);
+    ASSERT_TRUE(of("mode=custom\nmode=moon\nframes_saved=3\n", m));
+    EXPECT_EQ(m, SessionMode::Moon);
+    ASSERT_TRUE(of("mode=moon\r\ntype=light\r\n", m));
+    EXPECT_EQ(m, SessionMode::Moon);
+    ASSERT_TRUE(of("mode=auto\nxmode=moon\nsubmode=moon\n", m));  // only a key at a line start
+    EXPECT_EQ(m, SessionMode::Auto);
+    EXPECT_FALSE(of("", m));
+    EXPECT_FALSE(of("type=light\n", m));  // no mode line (an old text)
+    EXPECT_FALSE(of("mode=banana\n", m));
+    EXPECT_FALSE(of("mode=moon\nmode=banana\n", m));  // the last decides, and it is junk
+    EXPECT_FALSE(of("mode=moon", m));  // a cut line is not a line
+    EXPECT_FALSE(sessionModeOfText(nullptr, 0, m));
+}
+
+TEST(SessionMoonTest, AdviceAndStatus)
+{
+    using S = SessionState;
+    EXPECT_FALSE(sessionDarkAdvice(SessionMode::Moon, false, false, S::Done, 50, 50, 50, false));  // no dark for the Moon
+    char out[768];
+    SessionStatus m{SessionState::Metering, "", 0, 50, 0, 0, nullptr, "", "", 0};
+    m.mode = SessionMode::Moon;
+    ASSERT_TRUE(sessionStatusJson(m, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"({"state":"metering","mode":"moon","id":"","dir":"","exp":0,"count":50,)"), nullptr) << out;
+    EXPECT_NE(std::strstr(out, R"("over":false,"skipped":0})"), nullptr) << out;
+    SessionStatus e{SessionState::Exposing, "MOON_0.00455s_x1_n50_20261220213000", 16 * 2844 / 1e7, 50, 37, 0, nullptr, "", "", 0};
+    e.mode    = SessionMode::Moon;
+    e.skipped = 1;
+    ASSERT_TRUE(sessionStatusJson(e, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, R"("exp":0.00455,"count":50,"done":37,)"), nullptr) << out;
+    EXPECT_NE(std::strstr(out, R"("over":false,"skipped":1})"), nullptr) << out;
+    // Only a Moon run says "skipped".
+    SessionStatus c{SessionState::Exposing, "x", 1, 5, 2, 0, nullptr, "", "", 0};
+    c.skipped = 4;
+    ASSERT_TRUE(sessionStatusJson(c, out, sizeof(out)));
+    EXPECT_EQ(std::strstr(out, "skipped"), nullptr) << out;
+    // The error tokens the page maps fit the status.
+    for (const char *tok : {"nomoon", "moonedge", "moonbig", "moonlost"})
+    {
+        m.error = tok;
+        m.state = SessionState::Failed;
+        ASSERT_TRUE(sessionStatusJson(m, out, sizeof(out)));
+        EXPECT_NE(std::strstr(out, tok), nullptr);
+    }
 }

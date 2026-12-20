@@ -144,6 +144,12 @@ constexpr float kLookHotK = 4.0f, kLookHotFloor = 0.05f;
 constexpr float kLookStar = 0.25f;    // a hot candidate whose left and right photosites hold this share of its excess: a star
 constexpr int kLookSample  = 7, kLookMedEvery = 17;
 constexpr float kLookBlackSigma = 2.8f, kLookBackground = 0.12f, kLookWhite = 0.9999f;
+// The Moon look (StackLook::moon; a bright disc can hold over half the window, so the median is not the sky): the sky
+// is the kLookMoonPct point of each channel and of the luminance, its noise the spread from the kLookMoonLow point up
+// to that (a Gaussian's 1.04 sigma), the sky level that point + 1.28 sigma; black at the sky level + 3 sigma, white at
+// the 99.99 % point, linear (m = 0.5).
+constexpr float kLookMoonPct = 0.10f, kLookMoonLow = 0.01f, kLookMoonSky = 1.2816f, kLookMoonSpread = 1.0435f,
+                kLookMoonBlackSigma = 3.0f;
 
 // The work block (4-byte words), held from the first pass to the last.
 constexpr int stackLookCellsX(int x0, int x1) { return (x1 - x0) / 2 / kLookGrid; }
@@ -174,6 +180,7 @@ struct StackLook
     // stackLookStats
     float median[3] = {0, 0, 0};  // per channel, ADU (before the gains)
     float sigma = 0, white = 0;   // the luminance's noise and 99.99 % point (after the medians), ADU
+    bool moon = false;  // the Moon's stretch (set after stackLookBegin, before stackLookStats): see kLookMoonPct
     Stretch st{0, 1, 0.5f};       // ADU here
     uint32_t hotFixed = 0;        // pixels the hot fix replaced in the last pass (stackLookRows: the whole frame)
     // internal

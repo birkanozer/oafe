@@ -47,6 +47,11 @@ The reach model (the same as the [imaging calculator](Camera-and-Imaging#telesco
 the camera and the sky, not yet measured on a clear night, so a limit can be off by about 1.5 magnitudes either way. Set
 **Sky (SQM)** on Point to your site's sky (or use a measured value) and treat the lists as a guide to try, not a promise.
 
+**Why does a Moon session have no dark frames and no sky value?**
+The Moon is metered in milliseconds, where a sensor's dark current is nearly nothing, so a master dark has nothing to take
+away (the stack JPEG removes the black level itself). The sky brightness (SQM) is measured on stars, and a stack of the
+Moon has none to measure, so a Moon run has no `sky:` line. [Camera and Imaging](Camera-and-Imaging#the-moon).
+
 **Which boards can I use?**
 The MKS Robin E3 v1.1 and the ESP32-S3 WROOM CAM are fully supported; a few others are built but not tested on hardware.
 [Supported Boards](Supported-Boards).

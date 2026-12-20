@@ -500,7 +500,8 @@ struct GuideAutoIn
     bool calibrating;  // the guider calibrates (the user's run)
     bool keep = false; // Keep centred (v0.21): the Frame loop runs at the eyepiece with Keep centred on and no session:
                        // the eyepiece guides from the loop's frames whenever the mount tracks, as the finder does
-    bool bench = false; // a sky test session (m21) is queued or exposing: guiding and dither are off for it (Busy)
+    bool bench = false; // a sky test session (m21) or a Moon run (m23) is queued or exposing: guiding and dither are
+                        // off for it (Busy)
 };
 enum class GuideAutoState : uint8_t
 {

@@ -18,6 +18,7 @@ target after a GoTo ([Link and Phone Guide](Link-and-Phone-Guide#point)). The sa
 - [Framing](#framing)
 - [Telescope and optics](#telescope-and-optics)
 - [Imaging sessions](#imaging-sessions)
+- [The Moon](#the-moon)
 - [Dark frames](#dark-frames)
 - [White balance of the stack JPEG](#white-balance-of-the-stack-jpeg)
 - [Files on the card](#files-on-the-card)
@@ -227,8 +228,8 @@ after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives ab
 
 | Field | What it is |
 | --- | --- |
-| **Frame preset** | An exposure and gain from the Frame presets (Settings > Camera), so a preset normally has its master dark ready; "· no dark yet" marks one without. After a GO from Point, when the object is in the object catalog and your optics can reach it, the first option is its **ready-made session** ("M81 ready-made (25 s x2 · 64)"): the Frame preset, frame count and dither the plan picked ([Link and Phone Guide](Link-and-Phone-Guide#point)). Then **Auto x2** and **Auto x4**: you pick the gain, the Link picks the exposure (below). |
-| **Shots** | 10 (the default) or 20 frames, stacked at the end. With today's master darks 10 is nearly as good as more; 20 is a little better. The camera button on the picture takes the same choice as a single shot (one frame). |
+| **Frame preset** | An exposure and gain from the Frame presets (Settings > Camera), so a preset normally has its master dark ready; "· no dark yet" marks one without. After a GO from Point, when the object is in the object catalog and your optics can reach it, the first option is its **ready-made session** ("M81 ready-made (25 s x2 · 64)"): the Frame preset, frame count and dither the plan picked ([Link and Phone Guide](Link-and-Phone-Guide#point)). Then **Auto x2** and **Auto x4**: you pick the gain, the Link picks the exposure (below). Last, **Moon (x1)** ([The Moon](#the-moon)). |
+| **Shots** | 10 (the default) or 20 frames, stacked at the end (the Moon: 50 or 100). With today's master darks 10 is nearly as good as more; 20 is a little better. The camera button on the picture takes the same choice as a single shot (one frame). |
 | **Dither between frames** | Off by default. On: after every 3rd frame the guider moves the star a few pixels (within ±6 file pixels, never the same place twice), so the sensor's hot pixels land on different sky and the stack's rejection removes them. The frame exposed during each move is dropped, so a session takes about one frame longer per move. Needs guiding (the eyepiece's calibration); session.txt says how many moves were made. Never for dark frames. |
 | Summary line | "Dark ready · about 3 min, 0.1 GB", or that the dark is offered at Start or after the session. |
 | **Start session** / **Cancel** | Cancel keeps (and stacks) the frames so far; during stacking it ends the stack (the frames stay). The mount bar's STOP does not end a session. |
@@ -256,6 +257,67 @@ scaled to the screen) and **Stack JPEG**, **Stack FITS** and **session.txt** und
 earlier session, and the frames, are on the Images page.
 
 ![Last stack](images/web-04-camera-08-last-stack.png)
+
+## The Moon
+
+The Moon is too bright for the long exposures of the other sessions and has no stars to align on, so it has its own
+entry in the Frame preset picker: **Moon (x1)**, after Auto x4. It is built, not bench-tested yet.
+
+![The session card with Moon (x1) chosen](images/web-04-camera-17-session-moon.png)
+
+1. **Centre the Moon yourself.** Use Adjust and the Frame loop (its shortest exposure shows the Moon as a white disc, which
+   is enough to centre it). Plate solving cannot help: the Moon is not in the star catalog, so **Centre on target** skips
+   it. The Link never moves the mount in a Moon run (no GoTo, no Centre, no guide pulse, no dither), and there is no
+   lunar tracking rate: at the sidereal rate the Moon drifts about 1.2' over a 100-frame run, and the Link follows it
+   in the frames (below).
+2. **Choose Moon (x1) and 50 or 100 shots** (50 is the default; the choice is kept apart from the 10 / 20 of the other
+   sessions). The card says "Exposure metered on the Moon · no dark needed" with the time. The camera button takes one
+   metered frame of the same kind.
+3. **Start.** After the 60 s the sensor settles, the Link meters the disc in milliseconds at gain x1: up to four probe
+   frames, from 0.28 ms to 72.8 ms in whole sensor lines, aiming at about 200 of 255 so the brightest part is not
+   clipped. It then locks the exposure (the card shows it, for example "Moon 4.55 ms") and shoots the frames, 2x2 binned
+   RAW as in any session, each saved in about 1.3 s.
+
+**The Moon must fit, and is checked first.** Before anything is written the Link looks for the disc in the last
+unclipped probe and refuses with a reason, leaving no folder and no file on the card:
+
+| Message | Meaning and fix |
+| --- | --- |
+| No Moon in the frame | No bright disc, or the lens cap is on. Point at the Moon (Adjust) and start again. A crescent thinner than about 1.5 days has too few lit pixels at 25 mm. |
+| The Moon touches the edge of the frame | Part of it is cut off. Centre it (Adjust) and start again. |
+| The Moon fills too much of the frame | The disc is wider or taller than 85 % of the field, so it cannot be centred to fit. Use a longer eyepiece or no Barlow. |
+
+The phone checks the field too: when the active optics preset's field is under **40'** on its short side (the Moon is
+29' to 34', plus margins), **Moon (x1)** is greyed out with the field it found ("field 27' x 23' is under 40'"). With
+the default kit that means a 12.5 mm eyepiece alone passes (54' x 46') and a 25 mm one does (107' x 92'), a 12.5 mm
+with the 2x Barlow (27' x 23') does not. With no optics set the Link decides.
+
+**Frames the Link drops.** Every frame is checked before it is saved: the whole disc must be in it, about the same size
+as the first frame's (within 25 %) and not shifted by more than a tenth of the frame. A frame that fails is not saved or
+counted and the run takes another (the running line says "N skipped"). Ten in a row end the run ("the Moon left the
+frame"); the frames saved so far are stacked.
+
+**What the stack is.** The saved frames are lined up on the disc's centroid (not on stars) and combined by a plain mean,
+with no master dark (at milliseconds the dark current is nearly nothing), no sigma clip and no hot-pixel repair (they
+would take crater highlights for hot pixels). The stack JPEG has its own **Moon look**: no background model, black at
+the sky level plus 3 sigma, white at the brightest 0.01 %, a plain linear stretch (a gentler curve may come after the
+first Moon night). The white balance is the same grey world.
+
+**What is not done.** No dark frames are asked for or offered. No sky brightness (SQM) is measured: it needs stars, and
+the stack has no `sky:` line. No autoguiding. A Moon session still counts as a light session: it shows in the activity
+banner, the finder's busy rule and Keep centred as any other. The Link does not check that the bright disc is the Moon:
+never point at the Sun without a proper solar filter, the Moon entry does not make it safe.
+
+**What the files say.** The run is named `MOON_<exposure>s_x1_n<count>_<time>` (for example
+`MOON_0.00455s_x1_n100_20261229213000`). session.txt has `mode=moon`, `exposure_lines`, the meter's probes
+(`moon_probes=lines:level/...`) and the disc found (`disc=x,y,pixels`), a line per frame with the disc and its
+**sharpness** (`disc=... sharp=...`; a number for ranking frames, higher is sharper) and, at the end,
+`moon: frames=... skipped=... sharp=min/median/max disc_n=...`. The frames are kept, so a later re-stack that keeps only
+the sharpest ones needs no new capture. **Stack again** ([Images and Sessions](Images-and-Sessions#a-session)) stacks a
+Moon run by its disc as the first time.
+
+Timing: the first frame comes about 2 minutes after Start (the settle, the probes); then about 1.3 s a frame; the stack
+takes about 5 s per frame. 100 frames take about 12 minutes and 0.25 GB.
 
 ## Dark frames
 

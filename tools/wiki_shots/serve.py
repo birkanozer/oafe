@@ -20,7 +20,8 @@ typed mark); /api/objects and /api/stars answer from a small made-up list; /api/
 (raw_objects, with ETag and 304; /api/catalog's objects "ver" says which), /api/stars?wide=1 a 10 deg field. Settings › Camera: POST /api/cam/darks pairs or
 frames answers the new list, a POST /api/guide calibrate plays 8 s. /api/images pages a made-up card (7 nights, the
 first with 8 sessions, 4 master darks; group=bench four sky tests, BENCH). The camera button (a single shot) is a POST /api/cam/session of one frame,
-answered 202 as any session start. GET /mockrun (shoot.py after every job) also puts the Frame loop and what POSTs changed back."""
+answered 202 as any session start; a Moon start (body "moon") shows a running Moon status, a Moon refusal is the /mock override
+{"state":"failed","mode":"moon","id":"","count":50,"done":0,"error":"nomoon"} of /api/cam/session. GET /mockrun (shoot.py after every job) also puts the Frame loop and what POSTs changed back."""
 import base64
 import datetime
 import hashlib
@@ -366,6 +367,11 @@ def sim_post(path, body):
         if path == "/api/guide" and body.get("calibrate"):
             CAL["t"] = time.time()
             return
+        if path == "/api/cam/session" and body.get("moon"):  # a Moon start: running at 37 of its frames, one skipped, 4.55 ms
+            n = body.get("count", 50)
+            STATE["overrides"][path] = {"state": "exposing" if n > 1 else "saving", "mode": "moon", "id": "MOON_0.00455s_x1_n%d_20261201213000" % n,
+                                        "exp": 0.00455, "gain": 1, "count": n, "done": min(37, n - 1), "skipped": 1, "over": False, "sat": 0.0}
+            return
         if path == "/api/focus/auto":
             if body.get("stop"):
                 a = SIM["af"]
@@ -398,6 +404,7 @@ def reset_sim():
     so one job's state does not show in the next one's shot."""
     FRAME.update(loop="off", t0=0.0, exp=2.0, gain=8, keep=True, centre=None, slew=0.0, arrived=True, mark="")
     CAL["t"] = 0.0
+    STATE["overrides"].pop("/api/cam/session", None)  # a Moon start's status (sim_post)
     for k in ("/api/optics", "/api/guide", "/api/cam", "/api/cam/darks"):
         API[k] = json.loads(json.dumps(INITIAL[k]))
 

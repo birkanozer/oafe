@@ -59,13 +59,18 @@ checker pattern: that is the data, not a fault. Use Siril or DeepSkyStacker on t
 **Stack again** stacks the session's frames once more on the Link, with today's master dark for its exposure and gain:
 use it for a session made before its dark (Later in the dark box), or one whose stack failed or was stopped. Its
 progress shows on the Camera page; the line here says **Stacked again.** when it is done, and the new stack replaces
-the old one only once it is whole. The frames stay as they are. It needs the camera free (no session running).
+the old one only once it is whole. The frames stay as they are. It needs the camera free (no session running). A Moon run ([Camera and Imaging](Camera-and-Imaging#the-moon)) is stacked again
+by its disc, with no dark, as the first time; a run with a card frame whose disc cannot be found takes zero offset for it,
+said in session.txt.
 
 session.txt starts with one `key=value` line per fact (mode, exposure, gain, frames, start in UTC and in your local
 time, the target and its common name, the site as the location setting allows, mount position, camera position, optics,
 the Link's and the Drive's versions), then the per-frame log, then more `key=value` lines at the end (frames saved, end
 in UTC and local time, why it ended, the guiding RMS over the last corrections, the most saturated frame and how many
 frames were over 1 %, the dark used, frames kept, the stack result).
+
+A Moon run's session.txt also has `mode=moon`, `exposure_lines`, `moon_probes`, `disc` and a `disc=... sharp=...` ending on each
+frame line, then a `moon:` line (frames saved, skipped, sharpness min/median/max): see [The Moon](Camera-and-Imaging#the-moon).
 
 What the files say about themselves:
 
@@ -84,7 +89,7 @@ What the files say about themselves:
 
 ## Sky brightness
 
-At the end of every light session (a single shot too; dark runs are never measured) the Link solves the session's last frame against the star catalog on the card, fits the camera's zero point
+At the end of every light session (a single shot too; dark runs and Moon runs are never measured) the Link solves the session's last frame against the star catalog on the card, fits the camera's zero point
 on the Tycho stars it matched and turns the sky around those stars into a **sky brightness in mag/arcsec² (SQM)**: a
 bigger number is a darker sky (a city is about 18, a dark site 21.5 to 22). It goes into the stack FITS, the stack JPEG's
 EXIF and session.txt, and the session's line on this page shows it ("SQM 20.4 mag/arcsec²") with **Open in the calculator**,

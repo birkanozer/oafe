@@ -99,7 +99,8 @@ session text, so a later best-N % re-stack needs no new capture (user).
   First probe 16 lines (4.6 ms). Target `kMoonTargetAdu` 200 (black 67, clip 250).
 - **Step** (`moonProbeNext`): a clipped probe (statistic >= 250) goes to lines / 4 (at least 1); else lines x
   (200 - 67) / (stat - 67), rounded down to the ladder, capped at 256. The meter locks when the next value equals the
-  probe's lines, after 4 probes, or at 1 line still clipped (the page's existing "over" warning shows it).
+  probe's lines, after 4 probes, or at 1 line still clipped. It locks only an exposure it measured unclipped: the probe's
+  own lines, else the last unclipped probe's; none (every probe clipped) refuses `nomoon` (fix round).
 - The disc check (below) runs on the last unclipped probe. Nothing is named or written before it passes.
 
 ### Disc and refusals (ruling)
@@ -200,7 +201,7 @@ Disabled: Moon (x1): the field is too small (27′ × 23′, needs 40′): use a
 ## Tests
 
 - **`test_core` (native):** `core/Moon`: the ladder rounding; a clipped probe to lines / 4; the lock rule; 1 line
-  still clipped locks; the statistic from a histogram. `moonDisc` on synthetic discs: full disc (centroid within 0.5
+  still clipped refuses (nothing measured unclipped); the statistic from a histogram. `moonDisc` on synthetic discs: full disc (centroid within 0.5
   px), a 2-day crescent at the 25 mm scale (found, metered), a disc touching the edge (`edge`), a disc over 85 %
   (`big`), an empty frame and a cap-on frame (`nomoon`), and a blurred disc scoring lower sharpness than the sharp one.
 - `core/Session`: the Moon body verdict (accepted forms, each forbidden key, counts 1/50/100 only); `sessionExpText`

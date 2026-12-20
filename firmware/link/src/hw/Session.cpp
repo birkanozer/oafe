@@ -29,6 +29,7 @@
 #include "core/Fits.hpp"
 #include "core/Jpeg.hpp"
 #include "core/JsonLite.hpp"
+#include "core/Moon.hpp"
 #include "core/Nights.hpp"
 #include "core/Optics.hpp"
 #include "core/Session.hpp"
@@ -162,7 +163,7 @@ int curCount       = 0;
 SessionMode curMode = SessionMode::Custom;
 int curGain        = 0;
 bool curDark       = false;
-bool curBench      = false;  // a sky test session (m21): automatic guiding leaves it alone (benchImaging)
+bool curBench      = false;  // a sky test session (m21): automatic guiding leaves it alone (unguidedImaging)
 char curSkyErr[12] = "";     // the last fresh stack's SKYERR ("" none or not measured yet; hw/Bench's repeat)
 bool curListed     = false;  // a preset whose pair is in the Frame presets list (hw/Darks listed)
 bool curMasterThere = true;  // the light stack found its own step's master (false: the dark advice)
@@ -172,6 +173,7 @@ char curTempKey[12] = "";
 char curUsed[12]    = "";
 int curGap          = 0;
 int curDone        = 0;
+int curSkipped     = 0;  // a Moon run's frames dropped before their save (status "skipped")
 float curSat       = 0;  // the last frame's pixels >= 250 ADU, percent (status "sat"/"over")
 int curStacked     = 0;
 const char *curError = nullptr;
@@ -212,6 +214,8 @@ struct StackJob
     MasterPick pick{};        // a light session's master, the camera task's pick (its prep); a re-stack picks in stack()
     Star ref[kMaxStars];      // frame 1's stars (star-image px): the stack rule's free mask; a re-stack finds them
     int nRef = 0;
+    int moonSkipped = -1;     // a Moon run's frames dropped before their save (HISTORY); -1: not known (a re-stack)
+    const char *ended = nullptr;  // why the capture ended early with frames saved (e.g. moonlost): the Done's error
 };
 bool stackQueued = false;
 // A dark run (hw/Darks) holds the camera across its pairs: busy() stays true between one session's end and the next
@@ -362,6 +366,37 @@ bool benchReadJob(void *p)
     static char line[320];  // the SD task only (off its stack)
     while (std::fgets(line, sizeof(line), f))
         j->found = parseBenchLine(line, j->info) || j->found;  // the last valid one wins
+    std::fclose(f);
+    return true;
+}
+
+// The run's mode from its session text (core/Session sessionModeOfText, the last whole mode= line): a re-stack of a
+// Moon run aligns by the disc. Only whole lines count, as biasJob's.
+struct ModeRead
+{
+    const char *path;
+    SessionMode mode = SessionMode::Custom;
+    bool found       = false;
+};
+bool modeReadJob(void *p)
+{
+    auto *j = static_cast<ModeRead *>(p);
+    FILE *f = std::fopen(j->path, "r");
+    if (!f)
+        return false;
+    static char line[96];  // the SD task only (off its stack)
+    bool start = true;
+    while (std::fgets(line, sizeof(line), f))
+    {
+        const size_t n = std::strlen(line);
+        SessionMode m;
+        if (start && sessionModeOfText(line, n, m))
+        {
+            j->mode  = m;
+            j->found = true;
+        }
+        start = n > 0 && line[n - 1] == '\n';
+    }
     std::fclose(f);
     return true;
 }
@@ -623,41 +658,41 @@ struct Stats
 constexpr int kHotAdu = 20;
 // A binned frame's statistics leave out rows 0-11 and columns 0-63 and 1244+ (core/Calib calibValid: the ISP's border
 // lines and the brighter right edge); a full-resolution frame counts every stored pixel.
+uint32_t statHist[256];  // the last frameStats' histogram (camera task): the Moon meter's statistic (core/Moon)
 Stats frameStats(const uint8_t *fb, const Geo &g)
 {
-    static uint32_t hist[256];
-    std::memset(hist, 0, sizeof(hist));
+    std::memset(statHist, 0, sizeof(statHist));
     const int y0 = g.binned ? kCalibValidY0 : 0, x0 = g.binned ? kCalibValidX0 : 0, x1 = g.binned ? kCalibValidX1 : g.w;
     for (int y = y0; y < g.h; ++y)
     {
         const uint8_t *row = fb + static_cast<size_t>(y) * g.fbW;
         for (int x = x0; x < x1; ++x)
-            ++hist[row[x]];
+            ++statHist[row[x]];
     }
     const uint32_t count = static_cast<uint32_t>(x1 - x0) * (g.h - y0);
     const double n       = count;
     double s = 0, q = 0, acc = 0;
-    Stats st{0, 0, 0, 255, 0, hist[0], 0, 0, count};
+    Stats st{0, 0, 0, 255, 0, statHist[0], 0, 0, count};
     bool med = false;
     for (int v = 0; v < 256; ++v)
     {
-        if (!hist[v])
+        if (!statHist[v])
             continue;
-        s += static_cast<double>(v) * hist[v];
-        q += static_cast<double>(v) * v * hist[v];
+        s += static_cast<double>(v) * statHist[v];
+        q += static_cast<double>(v) * v * statHist[v];
         st.min = v < st.min ? v : st.min;
         st.max = v;
-        acc += hist[v];
+        acc += statHist[v];
         if (!med && acc * 2 >= n)
         {
             st.median = v;
             med       = true;
         }
         if (v >= 250)
-            st.sat += hist[v];
+            st.sat += statHist[v];
     }
     for (int v = st.median + kHotAdu; v < 256; ++v)
-        st.hot += hist[v];
+        st.hot += statHist[v];
     st.mean = static_cast<float>(s / n);
     st.sd   = static_cast<float>(std::sqrt(std::fmax(0.0, q / n - (s / n) * (s / n))));
     return st;
@@ -692,6 +727,22 @@ int binnedStars(const uint8_t *rows, const Geo &g, uint16_t *bin, Star *out)
     return g.binned ? stackFindStars(bin, g.binW, g.binH, out, kMaxStars, kStarWin.x0, kStarWin.y0, kStarWin.x1, kStarWin.y1)
                     : stackFindStars(bin, g.binW, g.binH, out, kMaxStars);
 }
+
+// The Moon (m23, core/Moon): its disc on a binned frame's plain star image (rows of stride kFbW = kW; no background
+// subtraction, which would eat the disc), in the star search's window. A Moon probe's exposure in whole lines (HTS stays
+// kOvHtsMin at these lengths).
+static_assert(kSessionMoonProbesMax == kMoonProbes, "session.txt keeps every Moon probe");
+static_assert(kFbW == kW, "a card frame's rows and the camera's have one stride");
+MoonDisc moonDiscOf(const uint8_t *rows, uint16_t *bin)
+{
+    for (int by = 0; by < kBinH; ++by)
+        stackBinRow(rows + static_cast<size_t>(by) * kCell * kFbW, kFbW, kW, bin + by * kBinW, kCell);
+    return moonDisc(bin, kBinW, kBinH, kStarWin.x0, kStarWin.y0, kStarWin.x1, kStarWin.y1);
+}
+double moonExp(int lines) { return lines * static_cast<double>(kOvHtsMin) / 1e7; }
+// Binned px to stored-frame px, pixel centres at whole numbers as core/Solve (2c + 0.5: the centre of stored 2c..2c+1).
+float moonStored(float c) { return c * kCell + (kCell - 1) / 2.0f; }
+constexpr int kMoonLostSkips = 10;  // frames dropped in a row that end a Moon run "moonlost" (the frames so far stacked)
 
 // ---- Sensor setup (camera task) ----
 sensor_t *sensor()
@@ -1231,6 +1282,42 @@ const char *restackPass1(Stacker &s, BufSet &bufs, const char *darkPath, float b
     return nullptr;
 }
 
+// A Moon re-stack's pass 1 (m23): each card frame binned plainly and aligned by its disc to the first frame that passes
+// (core/Moon moonFrameSkip); a frame that fails (a hand-edited card) keeps the zero offset, logged. No calibration, so
+// no temporal sigma: the plain mean, as the live Moon stack. nullptr, or "lowmem", "frames", "stopped".
+const char *restackMoon(Stacker &s)
+{
+    BufSet p1(mem::port());
+    auto *frame = p1.get<uint8_t>(static_cast<size_t>(kW) * kH, MemKind::Psram);
+    auto *img   = p1.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
+    if (!p1.ok())
+        return "lowmem";
+    MoonDisc ref{};
+    bool have = false;
+    for (int k = 1; k <= s.job.frames; ++k)
+    {
+        if (stackCancelled())
+            return "stopped";
+        if (!readRows(s, k, 0, kH, frame))
+            return "frames";
+        const MoonDisc d = moonDiscOf(frame, img);
+        const char *why  = moonFrameSkip(have ? ref : d, d, kBinW, kBinH);
+        if (!why && !have)
+        {
+            ref  = d;
+            have = true;
+        }
+        FrameInfo &fi = s.job.info[k - 1];
+        fi.stars      = 0;
+        fi.aligned    = !why;
+        fi.dx         = static_cast<int16_t>(why ? 0 : stackEvenShift(d.cx - ref.cx, kCell));
+        fi.dy         = static_cast<int16_t>(why ? 0 : stackEvenShift(d.cy - ref.cy, kCell));
+        if (why)
+            logf(s, "frame %04d: disc %s, zero offset\n", k, why);
+    }
+    return nullptr;
+}
+
 // ---- The full-size colour JPEG of a stack ----
 constexpr int kJpegQuality = 90;
 struct OutFile
@@ -1362,9 +1449,11 @@ static_assert(kMemStackJpeg == 4 * kLookWords + static_cast<size_t>(kPrepRing) *
 // The colour JPEG (core/Stack StackLook, tools/stack_jpeg_proto.py) from the stack FITS at fitsPath, three reads of it:
 // the hot-pixel noise and the background model (not for a dark: its hot pixels and gradient are what it shows), the
 // medians and the stretch, then the rows, encoded 16 at a time (core/Jpeg, 4:2:0) into the card buffer's second half.
-// `gain`: the white balance's (1 for a dark). Returns nullptr or an error token; `info` gets the log's numbers, `times`
+// `gain`: the white balance's (1 for a dark). `moon`: the Moon look (core/Stack StackLook::moon), with the dark's skip of
+// the model and the hot fix. Returns nullptr or an error token; `info` gets the log's numbers, `times`
 // each pass's time (two session.txt lines: logf cuts at 255 characters).
-const char *colourJpeg(Stacker &s, const char *fitsPath, size_t head, const char *jpgPath, bool dark, const float gain[3],
+const char *colourJpeg(Stacker &s, const char *fitsPath, size_t head, const char *jpgPath, bool dark, bool moon,
+                       const float gain[3],
                        const FitsHeader &fh, size_t &bytes, char *info, size_t infoCap, char *times, size_t timesCap)
 {
     constexpr size_t kOut = kMemCardIo - kMemCardIoHalf;
@@ -1380,6 +1469,7 @@ const char *colourJpeg(Stacker &s, const char *fitsPath, size_t head, const char
         error = "lowmem";
     else if (!stackLookBegin(l, kW, kH, kCalibValidX0, kCalibValidY0, kCalibValidX1, kH, work))
         error = "window";
+    l.moon = moon;
     for (int c = 0; c < 3; ++c)
         l.gain[c] = gain[c];
     LookRows rows{fitsPath, s.io, ring};
@@ -1387,7 +1477,7 @@ const char *colourJpeg(Stacker &s, const char *fitsPath, size_t head, const char
     const auto failed = [&](const LookRows &p) { return stackCancelled() ? "stopped" : !p.ok ? "read" : "card"; };
     uint32_t ms[3] = {0, 0, 0}, readMs = 0;
     uint32_t t = millis();
-    if (!error && !dark)
+    if (!error && !dark && !moon)
     {
         LookRows p = rows;
         for (int y = 0; y < kH && !error; ++y)
@@ -1619,7 +1709,17 @@ void stack(Stacker &s)
             s.job.req.loc        = br.info.loc;
             s.job.req.benchAt.ver = br.info.ver;  // its own version (0: none), never today's kBenchVer
         }
+        ModeRead mr{s.logPath};
+        if (sd::job(modeReadJob, &mr) && mr.found && mr.mode == SessionMode::Moon)
+        {
+            s.job.req.mode = SessionMode::Moon;  // any other run's re-stack stays as it was
+            portENTER_CRITICAL(&lock);
+            curMode = SessionMode::Moon;  // Last stack shows it as a Moon run (ms)
+            portEXIT_CRITICAL(&lock);
+        }
     }
+    // A Moon run (m23): no master, sky meter or stack rule, aligned on the disc, the Moon look.
+    const bool moon = s.job.req.mode == SessionMode::Moon;
     const uint32_t t0 = millis();
     uint32_t readMs = 0, readBytes = 0, calibMs = 0, combMs = 0, ruleMs = 0;
     // Every buffer of the stack is the set's (freed on every path out); the session's card buffer, frame list and hot list
@@ -1685,13 +1785,13 @@ void stack(Stacker &s)
     }
     char darkKey[12];  // a dark run's master key
     tempKey(temps.n > 0, temps.med, darkKey, sizeof(darkKey));
-    const MasterPick pick = isDark || error ? MasterPick{"", 0, false}
+    const MasterPick pick = isDark || error || moon ? MasterPick{"", 0, false}
                             : restack       ? pickMaster(s.job.exposure, s.job.gain, s.job.tempKey, masterOnCard, nullptr)
                                             : s.job.pick;
     // No pick: darkFile is the own step's name, so `there` below answers as before (a cut file counts as there).
     const bool ownStep = !pick.found || std::strcmp(pick.key, s.job.tempKey) == 0;
-    if (!error && !darkName(s.job.exposure, s.job.gain, isDark ? darkKey : pick.found ? pick.key : s.job.tempKey,
-                            darkFile, sizeof(darkFile)))
+    if (!error && (moon || !darkName(s.job.exposure, s.job.gain, isDark ? darkKey : pick.found ? pick.key : s.job.tempKey,
+                                     darkFile, sizeof(darkFile))))
         darkFile[0] = '\0';
     if (!error && darkFile[0])
         std::snprintf(darkPath, sizeof(darkPath), "/sd/OAFE/DARKS/%s", darkFile);
@@ -1810,9 +1910,11 @@ void stack(Stacker &s)
     }
     if (!error && restack)
     {
-        error = restackPass1(s, bufs, masterOk ? darkPath : nullptr, bias);
+        error = moon ? restackMoon(s) : restackPass1(s, bufs, masterOk ? darkPath : nullptr, bias);
         if (!error)
-            logf(s, "re-stack: %d frames found, k, sigma and alignment from the files\n", N);
+            logf(s, moon ? "re-stack: %d Moon frames found, aligned on the disc from the files\n"
+                         : "re-stack: %d frames found, k, sigma and alignment from the files\n",
+                 N);
     }
     for (int k = 0; !error && isDark && k < N; ++k)  // a dark run: the sensor's own pixels, never shifted (k, sigma kept)
     {
@@ -1847,7 +1949,7 @@ void stack(Stacker &s)
     // The sky meter (m18): measured now, before the strip buffers are taken, or a re-stack's copy of the text's line; kept
     // beside fh (the header is written again with the HISTORY cards, the EXIF is built from it).
     SkyCards sky;
-    if (!error && !isDark && !restack)
+    if (!error && !isDark && !restack && !moon)  // a Moon run has none: its moon: line (capture) in its place
     {
         sky = skyMeasure(s, calib, darkPath, bias);
         portENTER_CRITICAL(&lock);
@@ -1857,7 +1959,7 @@ void stack(Stacker &s)
         if (skyLine(sky, line, sizeof(line)))
             logf(s, "%s", line);
     }
-    else if (!error && !isDark)
+    else if (!error && !isDark && !moon)
     {
         const uint8_t loc = benchLoc(s.job.req.loc, optics::location());
         SkyRead sr{s.logPath, skyWholeAlt(loc), {}};
@@ -1926,12 +2028,14 @@ void stack(Stacker &s)
             aligned += s.job.info[k].aligned;
         if (isDark)
             logf(s, "stack: %d dark frames, combined raw (no alignment, calibration or stack rule)\n", N);
+        else if (moon)
+            logf(s, "stack: %d Moon frames aligned on the disc centroid (no dark, no stack rule)\n", N);
         else if (stars0 < 3)
             logf(s, "stack: %d frames; the first frame has %d star(s), fewer than 3: no alignment, zero offsets\n", N,
                  stars0);
         else
             logf(s, "stack: %d frames, %d aligned to frame 1, the rest at zero offset\n", N, aligned);
-        for (int k = 0; k < N && !isDark; ++k)
+        for (int k = 0; k < N && !isDark && !moon; ++k)
             if (!s.job.info[k].aligned && stars0 >= 3 && k > 0)
                 logf(s, "frame %04d: not aligned (%u stars), zero offset\n", k + 1, s.job.info[k].stars);
         // Header, then strips.
@@ -2073,14 +2177,14 @@ void stack(Stacker &s)
         if (error)
             break;
         uint32_t c0 = millis();
-        float *out  = isDark ? S : calibRuleNext(rr, n);
+        float *out  = isDark || moon ? S : calibRuleNext(rr, n);  // the Moon: no stack rule (crater highlights stay)
         rejected += two ? calibClipEnd(m, mean, cnt, sum, kept, out, y0)  // y0: the valid area's only
                         : calibCombine(reinterpret_cast<int16_t *>(vbuf), N, m, floorAdu, out, y0);
         combMs += millis() - c0;
         calibYield();  // a strip's combine is seconds on core 0 without blocking (the rule paces itself)
         c0                = millis();
         const uint32_t w0 = ec.writeMs;
-        const bool put    = isDark ? stackEmit(&ec, y0, S, n) : calibRuleAdd(rr, n, stackEmit, &ec);
+        const bool put    = isDark || moon ? stackEmit(&ec, y0, S, n) : calibRuleAdd(rr, n, stackEmit, &ec);
         ruleMs += millis() - c0 - (ec.writeMs - w0);
         if (!put)
             error = "card";
@@ -2125,6 +2229,9 @@ void stack(Stacker &s)
     const double rejPct = values ? 100.0 * static_cast<double>(rejected) / static_cast<double>(values) : 0;
     StackHistory sh{isDark, calib || offWhy[0] ? darkFile : nullptr, bias, 0, 0, 0, 0, comb, rejPct, rr.hot, rr.cold,
                     !calib && offWhy[0] ? offWhy : nullptr};
+    sh.moon        = moon;
+    sh.moonFrames  = N;
+    sh.moonSkipped = s.job.moonSkipped;
     if (!error && calib)
     {
         std::sort(rep, rep + N);
@@ -2147,7 +2254,7 @@ void stack(Stacker &s)
              comb == StackComb::Clip ? "sigma-clip kappa 3, 3 rounds" : "plain mean", ts, rejPct,
              static_cast<unsigned long long>(rejected), static_cast<unsigned long long>(values),
              two ? ", two passes (each strip's frames read twice)" : "");
-        if (!isDark)
+        if (!isDark && !moon)
             logf(s, "stack rule: %d hot, %d cold repaired, sigma %.3f-%.3f ADU per part of up to %d rows\n", rr.hot,
                  rr.cold, rr.sigmaMin, rr.sigmaMax, R);
     }
@@ -2198,8 +2305,8 @@ void stack(Stacker &s)
         static char lookText[220], lookTimes[64];  // stack task only; each fits one logf line with its prefix
         const uint32_t j0 = millis();
         jpgStarted        = true;
-        error  = colourJpeg(s, fitsPath, hn, jpgPart, isDark, wb.gain, fh, jpgBytes, lookText, sizeof(lookText), lookTimes,
-                            sizeof(lookTimes));
+        error  = colourJpeg(s, fitsPath, hn, jpgPart, isDark, moon, wb.gain, fh, jpgBytes, lookText, sizeof(lookText),
+                            lookTimes, sizeof(lookTimes));
         jpegMs = millis() - j0;
         if (!error)
         {
@@ -2287,7 +2394,7 @@ void stack(Stacker &s)
                                : offWhy[0] ? "off:OAFE/DARKS/"
                                            : "none",
                                isDark || calib || offWhy[0] ? darkFile : "", N, bv, tv, rejPct);
-        if (!isDark && kn > 0 && static_cast<size_t>(kn) < sizeof(kv))
+        if (!isDark && !moon && kn > 0 && static_cast<size_t>(kn) < sizeof(kv))
             kn += std::snprintf(kv + kn, sizeof(kv) - kn, "repair_hot=%d\nrepair_cold=%d\n", rr.hot, rr.cold);
         char tt[kSessionTempTextMax];  // the sensor's min / median / max, the step, a light's gap to its master
         if (kn > 0 && static_cast<size_t>(kn) < sizeof(kv) &&
@@ -2325,7 +2432,7 @@ void stack(Stacker &s)
     std::snprintf(curFits, sizeof(curFits), "%s", fitsFinal + 4);
     curStacked = N;
     state      = SessionState::Done;
-    curError   = nullptr;
+    curError   = s.job.ended;
     portEXIT_CRITICAL(&lock);
 }
 
@@ -2608,10 +2715,10 @@ bool lightImaging()
     return i;
 }
 
-bool benchImaging()
+bool unguidedImaging()
 {
     portENTER_CRITICAL(&lock);
-    const bool i = (queued || capturing) && !loopJob && curBench;
+    const bool i = (queued || capturing) && !loopJob && (curBench || curMode == SessionMode::Moon);
     portEXIT_CRITICAL(&lock);
     return i;
 }
@@ -2698,8 +2805,12 @@ void capture(const Job &taken, void (*idle)())
     static Job job;  // camera task only
     job                 = taken;
     SessionStart &q     = job.req;
-    const bool metered  = q.mode == SessionMode::Auto;
-    SessionTiming t     = sessionTiming(metered ? kAutoProbeExp : q.exp);
+    // The Moon (m23): metered as Auto is, by up to kMoonProbes probes on the disc (core/Moon), then its disc checked;
+    // never calibrated, guided or dithered, and its frames aligned on the disc centroid.
+    const bool moon     = q.mode == SessionMode::Moon;
+    const bool metered  = q.mode == SessionMode::Auto || moon;
+    int moonLines       = kMoonFirstLines;
+    SessionTiming t     = sessionTiming(moon ? moonExp(moonLines) : metered ? kAutoProbeExp : q.exp);
     const int gainReg   = sessionGainReg(q.gain);
     const uint32_t started = millis();
     char dir[kRunPathMax], logPath[kRunPathMax];
@@ -2709,7 +2820,10 @@ void capture(const Job &taken, void (*idle)())
     };
     paths();
     const uint32_t startUtc = nights::utcOfCompact(q.time);  // 0 = no clock (NODATE)
-    if (metered)
+    if (moon)
+        blog::printf("session (moon): %d frames at gain x%d; first probe %d lines after the %lu s settle\n", q.count,
+                     q.gain, moonLines, static_cast<unsigned long>(cfg::kSessionSettleMs / 1000));
+    else if (metered)
         blog::printf("session (auto): %d frames at gain x%d; probe %.4f s after the %lu s settle\n", q.count, q.gain,
                       t.exposure, static_cast<unsigned long>(cfg::kSessionSettleMs / 1000));
     else
@@ -2754,6 +2868,7 @@ void capture(const Job &taken, void (*idle)())
     uint16_t *bin   = nullptr;
     FrameInfo *info = nullptr;
     char *text      = nullptr;
+    float *moonVals = nullptr;  // a Moon run's saved frames: sharpness [0, count), lit binned px [count, 2 count)
     int64_t setupUs = 0;  // when the sensor setup was last written, esp_timer us (fb->timestamp's clock)
     if (!error)
     {
@@ -2772,6 +2887,7 @@ void capture(const Job &taken, void (*idle)())
                 bin       = nullptr;
                 info      = nullptr;
                 text      = nullptr;
+                moonVals  = nullptr;
                 mem::recover("session RAW");
             }
             e = initRaw(kB2);
@@ -2784,6 +2900,8 @@ void capture(const Job &taken, void (*idle)())
             shot    = bufs.get<uint8_t>(kMemSessionCopy, MemKind::Psram);
             info    = bufs.get<FrameInfo>(q.count, MemKind::PsramZero);
             text    = bufs.get<char>(kTextCap, MemKind::Psram);
+            if (moon)
+                moonVals = bufs.get<float>(2 * static_cast<size_t>(q.count), MemKind::Psram);
             if (bufs.ok())
                 break;
         }
@@ -2893,7 +3011,56 @@ void capture(const Job &taken, void (*idle)())
         settleEndUs = setupUs + static_cast<int64_t>(cfg::kSessionSettleMs) * 1000;  // the settle as for a light run
     }
     int probeMedian = -1;
-    if (metered && !error)
+    SessionMoonProbe probes[kSessionMoonProbesMax]{};
+    int nProbes   = 0;
+    MoonDisc disc{};  // the start's disc check: the last unclipped probe's (every probe clipped: the last one's)
+    if (moon && !error)
+    {
+        // The probes (core/Moon moonProbeNext): the first after the settle, each next one after its setup's two frames
+        // (settle() again: the settle's end is past). Measured and handed straight back, as Auto's probe.
+        int good = 0;  // the last unclipped probe's lines (0: none yet)
+        for (;;)
+        {
+            settle();
+            camera_fb_t *fb = held;
+            held            = nullptr;
+            if (!fb)
+            {
+                if (!error && !stopRequested())
+                    error = "frame";
+                break;
+            }
+            frameStats(fb->buf, kB2);
+            const int stat     = moonMeterStat(statHist);
+            probes[nProbes++]  = SessionMoonProbe{moonLines, stat};
+            if (stat < kAutoSatAdu || !good)
+                disc = moonDiscOf(fb->buf, bin);
+            esp_camera_fb_return(fb);
+            const MoonStep next = moonProbeNext(moonLines, stat, nProbes, good);
+            if (stat < kAutoSatAdu)
+                good = moonLines;
+            blog::printf("session (moon): probe %d: %d lines, %dth brightest pixel %d ADU -> %d lines%s\n", nProbes,
+                         moonLines, kMoonMeterPx, stat, next.lines, next.locked ? ", locked" : "");
+            moonLines = next.lines;
+            if (next.locked)
+                break;
+            t       = sessionTiming(moonExp(moonLines));
+            frameMs = static_cast<uint32_t>(t.frame * 1000);
+            setupBin2(t, gainReg, regs, sizeof(regs));
+            setupUs = esp_timer_get_time();
+        }
+        // A refusal is the run's error before anything reaches the card (no folder, no text), as a stop while metering.
+        if (!error && !stopRequested())
+        {
+            blog::printf("session (moon): disc %d px at (%.1f, %.1f) box %d-%d x %d-%d%s%s%s\n", disc.n,
+                         static_cast<double>(disc.cx), static_cast<double>(disc.cy), disc.x0, disc.x1, disc.y0, disc.y1,
+                         disc.found ? "" : ", not found", disc.edge ? ", at the edge" : "", disc.big ? ", too big" : "");
+            error = moonLines ? moonRefusal(disc) : "nomoon";  // 0: every probe clipped, nothing measured to lock
+            if (!error)
+                q.exp = sessionTiming(moonExp(moonLines)).exposure;
+        }
+    }
+    else if (metered && !error)
     {
         // The probe: the first frame after the settle, measured and handed straight back. It never reaches the stars,
         // the guider (guide::onFrame), the stack's reference or the card.
@@ -2905,29 +3072,35 @@ void capture(const Job &taken, void (*idle)())
             probeMedian = frameStats(fb->buf, kB2).median;
             esp_camera_fb_return(fb);
             sessionAutoLock(q, kAutoProbeExp, probeMedian);
-            t       = sessionTiming(q.exp);
-            frameMs = static_cast<uint32_t>(t.frame * 1000);
-            setupBin2(t, gainReg, regs, sizeof(regs));
-            setupUs = esp_timer_get_time();
-            char locked[16] = "?";
-            sessionExpText(q.exp, locked, sizeof(locked));
-            blog::printf("session (auto): probe %.4f s median %d ADU -> %s s locked\n", kAutoProbeExp, probeMedian,
-                          locked);
-            if (!sessionId(q, job.seq, job.id, sizeof(job.id)) || !sessionDir(q, job.seq, job.dir, sizeof(job.dir)))
-                error = "full";
-            else
-            {
-                error = makeDir();
-                portENTER_CRITICAL(&lock);
-                std::memcpy(curId, job.id, sizeof(curId));
-                std::memcpy(curDir, job.dir, sizeof(curDir));
-                curExp = q.exp;  // the page shows it from here on
-                state  = SessionState::Exposing;
-                portEXIT_CRITICAL(&lock);
-            }
         }
         else if (!error && !stopRequested())
             error = "frame";
+    }
+    if (metered && !error && q.exp > 0)  // locked: the exposure set, the run named and its folder made
+    {
+        t       = sessionTiming(q.exp);
+        frameMs = static_cast<uint32_t>(t.frame * 1000);
+        setupBin2(t, gainReg, regs, sizeof(regs));
+        setupUs = esp_timer_get_time();
+        char locked[16] = "?";
+        sessionExpText(q.exp, locked, sizeof(locked));
+        if (moon)
+            blog::printf("session (moon): %d probes -> %d lines, %s s locked\n", nProbes, t.lines, locked);
+        else
+            blog::printf("session (auto): probe %.4f s median %d ADU -> %s s locked\n", kAutoProbeExp, probeMedian,
+                         locked);
+        if (!sessionId(q, job.seq, job.id, sizeof(job.id)) || !sessionDir(q, job.seq, job.dir, sizeof(job.dir)))
+            error = "full";
+        else
+        {
+            error = makeDir();
+            portENTER_CRITICAL(&lock);
+            std::memcpy(curId, job.id, sizeof(curId));
+            std::memcpy(curDir, job.dir, sizeof(curDir));
+            curExp = q.exp;  // the page shows it from here on
+            state  = SessionState::Exposing;
+            portEXIT_CRITICAL(&lock);
+        }
     }
     if (!error && q.exp > 0)  // Auto: only once locked (named, its folder made); a stop while metering leaves nothing
     {
@@ -2951,6 +3124,16 @@ void capture(const Job &taken, void (*idle)())
                       dec[0] ? dec : nullptr, optLine, kBridgeVersion};
         kv.probeExp    = kAutoProbeExp;
         kv.probeMedian = probeMedian;
+        if (moon)
+        {
+            kv.lines   = t.lines;
+            kv.nProbes = nProbes;
+            std::memcpy(kv.probes, probes, sizeof(probes));
+            kv.disc   = true;
+            kv.discCx = moonStored(disc.cx);
+            kv.discCy = moonStored(disc.cy);
+            kv.discN  = disc.n;
+        }
         kv.site        = &site;
         kv.camera      = atFinder ? "finder" : "eyepiece";
         char drive[24];
@@ -2993,7 +3176,7 @@ void capture(const Job &taken, void (*idle)())
                       "stats = the frame statistics above)\n",
                       job.id, kBridgeVersion, kBayer, q.target[0] ? q.target : "(none)",
                       q.time[0] ? q.time : "(none: NODATE, folder numbered)", exp,
-                      metered ? "locked by the Auto probe" : "requested", t.exposure, t.lines, t.hts, t.frame, q.count,
+                      moon ? "locked by the Moon meter" : metered ? "locked by the Auto probe" : "requested", t.exposure, t.lines, t.hts, t.frame, q.count,
                       q.gain, gainReg, regs, optLine, memStart, memRaw);
         if (hn < 0 || static_cast<size_t>(hn) >= kTextCap - head)
             blog::printf("session %s: session.txt head cut at %u bytes\n", job.id, static_cast<unsigned>(kTextCap));
@@ -3019,7 +3202,14 @@ void capture(const Job &taken, void (*idle)())
     bool calibOn = false, master = false;
     uint32_t *hot = nullptr;
     size_t nHot   = 0;
-    if (!error && headerWritten)  // an Auto run stopped while metering has no folder: nothing to calibrate or log
+    if (!error && headerWritten && moon)  // no master dark at milliseconds (design: the dark current is ~0)
+    {
+        portENTER_CRITICAL(&lock);
+        curUsed[0] = '\0';  // no master picked: the notemp one is not busy
+        portEXIT_CRITICAL(&lock);
+        appendText(logPath, "calib: none (Moon: no master dark, no calibration; frames aligned on the disc centroid)\n");
+    }
+    else if (!error && headerWritten)  // an Auto run stopped while metering has no folder: nothing to calibrate or log
     {
         const uint32_t p0 = millis();
         const size_t cap  = calibSampleCap(kW, kH);
@@ -3104,6 +3294,8 @@ void capture(const Job &taken, void (*idle)())
     // Dithering (q.dither, light runs): asked with every cfg::kGuideDitherEvery-th frame, waited for before the next.
     bool ditherWait = false;
     int ditherAsked = 0, ditherMoved = 0, ditherBase = 0;
+    MoonDisc moonRef{};  // a Moon run's reference: the first frame that passed (frame 1 on the card)
+    int skipped = 0, skipRun = 0;  // a Moon run's dropped frames, and in a row
     int64_t prevUs      = 0;  // the last kept frame's exposure start, and how late it reached this task (lost slots)
     int32_t prevLate = 0, prevWait = 0;
     uint32_t prevGot = 0;  // millis() when this task took it
@@ -3112,7 +3304,7 @@ void capture(const Job &taken, void (*idle)())
         setState(SessionState::Exposing);
         // A polar nudge goes between frames only: no light frame sees the ALT/AZ move.
         char nudgeLine[200];
-        if (guide::nudgeHold(idle, stopRequested, frameMs, nudgeLine, sizeof(nudgeLine)))
+        if (!moon && guide::nudgeHold(idle, stopRequested, frameMs, nudgeLine, sizeof(nudgeLine)))
         {
             notBeforeUs = esp_timer_get_time() - static_cast<int64_t>(frameMs) * 1000;  // nudgeHold waits a period after
             if (nudgeLine[0])  // empty when a session stop ended the wait before the nudge did
@@ -3184,6 +3376,36 @@ void capture(const Job &taken, void (*idle)())
         std::memcpy(shot, fb->buf, kMemSessionCopy);
         esp_camera_fb_return(fb);
         fb = nullptr;
+        // A Moon frame whose disc fails (core/Moon moonFrameSkip; the first against itself) is dropped before its save:
+        // logged, not counted, and another one taken. Every saved Moon frame is aligned.
+        MoonDisc md{};
+        if (moon)
+        {
+            md              = moonDiscOf(shot, bin);
+            const char *why = moonFrameSkip(k == 1 ? md : moonRef, md, kBinW, kBinH);
+            if (why)
+            {
+                ++skipped;
+                portENTER_CRITICAL(&lock);
+                curSkipped = skipped;
+                portEXIT_CRITICAL(&lock);
+                char sl[120];
+                std::snprintf(sl, sizeof(sl), "frame skipped: %s (disc %d px at %.1f,%.1f)\n", why, md.n,
+                              static_cast<double>(moonStored(md.cx)), static_cast<double>(moonStored(md.cy)));
+                blog::printf("session %s: %s", job.id, sl);
+                appendText(logPath, sl);
+                if (++skipRun >= kMoonLostSkips)
+                {
+                    error = "moonlost";
+                    break;
+                }
+                --k;  // the same frame number again
+                continue;
+            }
+            skipRun = 0;
+            if (k == 1)
+                moonRef = md;
+        }
         // Light frames: the stars of the calibrated star image (master check included); a dark run's as before.
         const uint32_t c0 = millis();
         CalibFrame cf{0, false, 0, 0};
@@ -3196,7 +3418,9 @@ void capture(const Job &taken, void (*idle)())
             cf = calibFrame(run, shot, k, bin, stars, 2 * kMaxStars, kStarWin);
             vTaskPrioritySet(nullptr, prio);
         }
-        const int ns = calibOn && !q.dark ? (cf.stars < kMaxStars ? cf.stars : kMaxStars) : binnedStars(shot, kB2, bin, stars);
+        const int ns = moon                 ? 0
+                       : calibOn && !q.dark ? (cf.stars < kMaxStars ? cf.stars : kMaxStars)
+                                            : binnedStars(shot, kB2, bin, stars);
         const uint32_t calibMs = millis() - c0;
         if (k == 2)
         {
@@ -3221,7 +3445,16 @@ void capture(const Job &taken, void (*idle)())
         fi.k                 = cf.k;
         fi.sigma             = cf.sigma;
         GuideFrame gf{false, 0, 0, 0, ns, startMs, endMs};
-        if (k == 1)
+        if (moon)  // the disc centroid's shift to the reference (frame = ref + d), even
+        {
+            fi.stars   = 0;
+            fi.aligned = true;
+            fi.dx      = static_cast<int16_t>(stackEvenShift(md.cx - moonRef.cx, kCell));
+            fi.dy      = static_cast<int16_t>(stackEvenShift(md.cy - moonRef.cy, kCell));
+            moonVals[k - 1]           = md.sharp;
+            moonVals[q.count + k - 1] = static_cast<float>(md.n);
+        }
+        else if (k == 1)
         {
             std::memcpy(ref, stars, sizeof(Star) * ns);
             nRef       = ns;
@@ -3244,7 +3477,8 @@ void capture(const Job &taken, void (*idle)())
             ditherBase = guide::dithers();
             ditherWait = guide::ditherNext(k / cfg::kGuideDitherEvery);  // carried by this frame's correction
         }
-        guide::onFrame(gf, GuideSource::Session);  // before the save: a correction runs while the card writes
+        if (!moon)  // a Moon run is never guided (session::unguidedImaging)
+            guide::onFrame(gf, GuideSource::Session);  // before the save: a correction runs while the card writes
         const uint32_t s0 = millis();
         const Stats st    = frameStats(shot, kB2);
         const uint32_t statsMs = millis() - s0;
@@ -3286,12 +3520,16 @@ void capture(const Job &taken, void (*idle)())
         framePath(job.dir, job.id, k, path, sizeof(path));
         if (calibOn && !sessionCalibText(master, cf.k, cf.fallback, cf.sigma, fh.die, ct, sizeof(ct)))
             ct[0] = '\0';
+        char mt[64] = "";  // a Moon frame's disc (stored-frame px, lit binned px) and sharpness
+        if (moon)
+            std::snprintf(mt, sizeof(mt), " disc=%.1f,%.1f,%d sharp=%.4g", static_cast<double>(moonStored(md.cx)),
+                          static_cast<double>(moonStored(md.cy)), md.n, static_cast<double>(md.sharp));
         const int ln = std::snprintf(
             line, sizeof(line),
-            "%04d t=%lu mean=%.2f median=%d sd=%.2f min=%d max=%d zero=%lu sat=%lu hot=%lu stars=%d dx=%d dy=%d%s%s\n",
+            "%04d t=%lu mean=%.2f median=%d sd=%.2f min=%d max=%d zero=%lu sat=%lu hot=%lu stars=%d dx=%d dy=%d%s%s%s\n",
             k, static_cast<unsigned long>(tMs), st.mean, st.median, st.sd, st.min, st.max,
             static_cast<unsigned long>(st.zero), static_cast<unsigned long>(st.sat), static_cast<unsigned long>(st.hot),
-            ns, fi.dx, fi.dy, ct, k == 1 ? " (reference)" : fi.aligned ? "" : " (not aligned: zero offset)");
+            ns, fi.dx, fi.dy, ct, mt, k == 1 ? " (reference)" : fi.aligned ? "" : " (not aligned: zero offset)");
         if (calibOn && ln > 0 && static_cast<size_t>(ln) < sizeof(line))  // B7 reads the camera task's time per frame
         {
             auto ms = [](uint32_t us) { return static_cast<unsigned long>(us / 1000); };
@@ -3369,6 +3607,17 @@ void capture(const Job &taken, void (*idle)())
         if (sessionLogTail(tail, line, sizeof(line)))
             appendText(logPath, line);
     }
+    if (moon && headerWritten)  // in place of the sky meter's line: the saved frames' sharpness and disc size
+    {
+        float *sh = moonVals, *nv = moonVals + q.count;
+        std::sort(sh, sh + done);
+        std::sort(nv, nv + done);
+        const auto med = [&](const float *v) { return done ? (v[(done - 1) / 2] + v[done / 2]) / 2 : 0.0f; };
+        char line[128];
+        if (sessionMoonLine(line, sizeof(line), done, skipped, done ? sh[0] : 0, med(sh), done ? sh[done - 1] : 0,
+                            static_cast<int>(std::lround(med(nv)))))
+            appendText(logPath, line);
+    }
     if (error && done == 0)
         blog::printf("session %s: FAILED: %s\n", job.id[0] ? job.id : "(auto)", error);
     else if (error)
@@ -3424,6 +3673,8 @@ void capture(const Job &taken, void (*idle)())
         sj.temporalSigma = run.temporalSigma;
         std::memcpy(sj.tempKey, tkey, sizeof(sj.tempKey));
         sj.pick = pick;
+        sj.moonSkipped = moon ? skipped : -1;
+        sj.ended       = error;
         if (!q.dark)
         {
             std::memcpy(sj.ref, ref, sizeof(Star) * nRef);
@@ -3688,6 +3939,7 @@ const char *statusBody(char *out, size_t cap)
     s.pairs = hold ? holdPairs : 0;
     s.gain  = holdGain;
     s.mode       = curMode;
+    s.skipped    = curSkipped;
     s.darkAdvice = sessionDarkAdvice(curMode, curListed, curDark, state, curCount, curDone, curStacked, curMasterThere);
     s.adviceGain = curGain;
     char tk[sizeof(curTempKey)], used[sizeof(curUsed)];
@@ -3767,7 +4019,7 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
             nights::compactOf(static_cast<uint32_t>(ms / 1000), j.req.time, sizeof(j.req.time));
     }
     const uint32_t seq = j.req.time[0] ? 0 : sd::reserveSessionSeq();
-    const bool metered = q.mode == SessionMode::Auto;  // named by capture() once its exposure is locked
+    const bool metered = q.mode == SessionMode::Auto || q.mode == SessionMode::Moon;  // named by capture() once locked
     if ((!j.req.time[0] && seq == 0) ||
         (!metered && (!sessionId(j.req, seq, j.id, sizeof(j.id)) || !sessionDir(j.req, seq, j.dir, sizeof(j.dir)))))
         return StartResult::Full;
@@ -3799,6 +4051,7 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
     std::strcpy(curUsed, kTempKeyNone);  // until the camera task's pick: the notemp name is busy, as before
     curGap = 0;
     curDone    = 0;
+    curSkipped = 0;
     curSat     = 0;
     curStacked = 0;
     curStack[0] = '\0';

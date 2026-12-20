@@ -161,6 +161,9 @@ JOBS = [
     {"name": "04-camera-16-sky-test-running", "page": "camera", "clip": "#bnCard",
      "mock": {"/api/cam/bench": {"state": "shooting", "test": "short", "try": 1, "pair": 1, "n": 1,
                                  "sessions": ["BENCH-NPS1_10s_x2_n10_20261201213000"], "end": "run"}}},
+    # the Moon chosen in the session picker: 50 shots, no dither box, no dark, the Start inside the card's first screen
+    {"name": "04-camera-17-session-moon", "page": "camera", "js": [change("#sesPreset", "m:1")], "step_wait": 1,
+     "clip": CAM + "h2[data-t=sesTitle]|#sesMsg"},
     # 05 Images (the newest night open; nothing else loads before a tap)
     {"name": "05-images-00", "page": "images"},
     {"name": "05-images-01-night", "page": "images", "js": [FRAMES],

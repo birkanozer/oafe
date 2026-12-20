@@ -135,16 +135,6 @@ file. Slices and their order: `docs/architecture.md` §8.
     little else.
   - Frame counts in the hundreds also need dithering (shipped v0.22; hot pixels then reject in the sigma-clipped stack)
     and SD space (2.4 MB per binned RAW frame: 500 frames ~1.2 GB).
-### m23-moon-sessions — a Moon preset: meter once, lock, many short frames · status: plan ready (plans/m23-moon-sessions) · est. 1.5 d
-- [ ] t01 Link `hw/Session` Moon kind: meter the disc once, lock the exposure, gain x1, 50+ frames, no dark
-- [ ] t02 Link `hw/Frame`/`hw/Solve`: re-centre the Moon by Centre on target every N frames (no Drive change)
-- [ ] t03 `app/` Camera session picker: Moon preset (dark-frame box skipped), five languages, wiki
-- [ ] t04 sky night
-- Notes: user decision 2026-12-05 (a later round). Builds on the session presets and Auto exposure of round v0.21.
-  Brightness changes with phase, altitude and haze, so meter at the start; turbulence averages out over many frames.
-  - Default chosen here: no lunar rate (the Moon drifts ~0.5 deg/h at the sidereal rate: re-centre) and binned RAW
-    (~1.3 s saves). Ask at start (open since 2026-12-10): a lunar tracking rate on the Drive instead (Drive + Link +
-    LCD tracking row, parity) and/or a smaller frame or JPEG mode for lucky imaging? Either adds a task.
 ### m24-southern-sky — automatic alignment and Set home from a solve work at southern sites · status: plan ready (plans/m24-southern-sky) · est. 1.5 d
 - [ ] t01 Drive Mount: upstream's `currentRA` +12 h rule and GoTo flip south (`CalculateStepperPositions`), guarded; tests
 - [ ] t02 Link `hw/Solve` true-home stage `:XHS` for southern sites (south celestial pole)
@@ -183,6 +173,9 @@ file. Slices and their order: `docs/architecture.md` §8.
     FITS or JPEG plus metadata only (GitHub size limits).
 
 ## Fixes
+- Moon sessions (m23) left: t07 bench (cap-on margin, camera task stack "camera task left" on a 100-frame run, forced
+  `moonlost` by covering the scope); t08 Moon night; a run where all probes clip at 1 line is refused with the `nomoon`
+  text (needs its own "Moon too bright" token); the LCD has no Moon preset.
 - Measure sky (m27) left: bench run on hardware (zenith GoTo, return, Centre, SKY.txt line); solve-task stack margin
   with runSky and the nested Centre unmeasured; the return can go to a stale target after a jog; `nosite` also covers
   a Drive that did not reply (`nomount`); SKY.txt is deletable from the files API; the sky buffer may be stale; an LCD

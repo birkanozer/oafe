@@ -2,10 +2,12 @@
 // card, stacked on the Link; GET/POST /api/cam/darks: the Frame presets list and its master darks). A session is a Frame
 // preset (exposure x gain from the darks list, "· no dark yet" from its check marks), Auto x2/x4 (a probe frame
 // locks the exposure) or Advanced (any exposure, frames, gain, target). Before a preset without a dark the dark box
-// offers to make it; after Auto or Advanced the Link's darkAdvice offers it. The last choice is kept per phone. When the
+// offers to make it; after Auto or Advanced the Link's darkAdvice offers it. Moon (x1, m23): the Link meters the disc
+// at the start and shoots 50 or 100 frames (1 from the camera button); no dark, no dither. The last choice is kept per phone. When the
 // mount's target is an object the active optics preset can reach (point.js planFor, m22), its ready-made session is the
 // picker's first option: a Custom body with the plan's frames, dither on over 20 frames, through the same dark box.
 import { t, errText, getLang, framesText } from "./text.js";
+import { getOptics } from "./optics.js";
 import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget, runAuto, fetchBlob, darkCheck } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf, alertMsg } from "./cam.js";
@@ -14,12 +16,14 @@ import { planFor, HINT } from "./point.js";
 import { PLAN, pairsOf, fitsCard, haveOf as marksOf } from "./reachplan.js";
 
 let ses = null, darks = null, cam = null, timer = 0, darkNote = "", custom = null, checked = "";
+const kMoonRefusals = ["nomoon", "moonedge", "moonbig"];
+const msText = (s) => +(s * 1000).toPrecision(3); // seconds as milliseconds, 3 digits: 0.00455 -> 4.55
 const darkRunning = () => !!ses && ses.pairs > 0;
 const sesRunning = () => !!ses && (["metering", "exposing", "saving"].includes(ses.state) || darkRunning());
 const minutes = (secs) => Math.max(1, Math.ceil(secs / 60));
 // Session estimate (m01 bench): a frame takes max(exposure, save + calibration, ~4.7 s with a master dark), the stack
 // 50 s + 5 s a frame, the RAW setup, master prep and settle ~70 s. Dark runs: core/Darks.
-const kFrameMinS = 4.7, kStackFrameS = 5, kFixedS = 70 + 50;
+const kFrameMinS = 4.7, kStackFrameS = 5, kFixedS = 70 + 50, kMoonFrameS = 1.3; // a Moon frame: save only, no master
 const gbOf = (n) => Math.max(0.1, (n * 2.4) / 1000).toFixed(1); // 2.4 MB per binned RAW frame
 const store = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* not kept */ } };
 const stored = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -33,6 +37,10 @@ function readyOf() {
   return p && { ...p, id: tg.id };
 }
 const readyChoice = (r) => ({ kind: "ready", exp: r.exp, gain: r.gain, count: r.frames, target: r.id, have: haveOf(r.exp, r.gain), plan: r });
+// Moon (x1): off when the active preset's field is too small for the disc (34' + margins); no optics set: on (the Link decides).
+const kMoonField = 40;
+const moonOff = () => { const o = getOptics(), s = o && o.fovW > 0 ? Math.min(o.fovW, o.fovH) * 60 : 0; return s && s < kMoonField ? o : null; };
+const isMoon = () => $("sesPreset").value === "m:1";
 const readyVal = (r) => "r:" + r.id + ":" + r.exp + "x" + r.gain + "x" + r.frames;
 let readySeen = "", readyId = ""; // the ready option last offered; its target: a new target's is picked once (Start is the one tap)
 function fillPresets() {
@@ -41,30 +49,44 @@ function fillPresets() {
     t("sesPresetOpt", p.exp, p.gain) + (haveOf(p.exp, p.gain) === false ? t("sesNoDark") : "")));
   if (r) opts.unshift(el("option", { value: readyVal(r) }, t("sesReady", r.id, r.exp, r.gain, r.frames) + (haveOf(r.exp, r.gain) === false ? t("sesNoDark") : "")));
   for (const g of [2, 4]) opts.push(el("option", { value: "a:" + g }, t("sesAuto", g)));
-  const cur = sel.value.startsWith("r:") ? "" : sel.value; // a ready option gone: back to the stored choice
+  const off = moonOff();
+  opts.push(el("option", { value: "m:1", disabled: !!off }, off ? t("sesMoonSmall", Math.round(off.fovW * 60), Math.round(off.fovH * 60)) : t("sesMoon")));
+  let cur = sel.value.startsWith("r:") ? "" : sel.value; // a ready option gone: back to the stored choice
+  if (off && cur === "m:1") cur = "";
   const want = r && (r.id !== readyId || sel.value.startsWith("r:")) ? readyVal(r) : cur || stored("oae-ses-preset");
-  readySeen = r ? readyVal(r) : "";
+  readySeen = (r ? readyVal(r) : "") + (off ? "!" : "");
   readyId = r ? r.id : "";
   sel.replaceChildren(...opts);
   sel.value = want;
-  if (sel.selectedIndex < 0) sel.selectedIndex = 0; // a stored choice no longer in the list: the first option
+  if (sel.selectedIndex < 0 || sel.options[sel.selectedIndex].disabled) sel.selectedIndex = 0; // a stored choice no longer in the list: the first option
+  syncShots();
 }
-$("sesShots").value = stored("oae-ses-shots") === "20" ? "20" : "10";
+// The Shots list follows the choice: 10 / 20 for light sessions, 50 / 100 for the Moon, each kept apart.
+function syncShots() {
+  const sel = $("sesShots"), m = isMoon(), vs = m ? ["50", "100"] : ["10", "20"];
+  if (sel.dataset.m === String(m)) return;
+  sel.dataset.m = String(m);
+  sel.replaceChildren(...vs.map((v) => el("option", { value: v }, v)));
+  sel.value = stored(m ? "oae-ses-moonshots" : "oae-ses-shots") === vs[1] ? vs[1] : vs[0];
+  $("sesPreset").dataset.help = m ? "help_sesMoon" : "help_sesPreset";
+}
+syncShots();
 // Dither between frames (v0.22, off by default): the Link's guider moves the star after every 3rd frame. Made here, so
 // the card's markup stays as it is.
 const dither = el("input", { id: "sesDither", type: "checkbox" });
 dither.checked = stored("oae-ses-dither") === "1";
 dither.onchange = () => store("oae-ses-dither", dither.checked ? "1" : "0");
 $("sesLine").before(el("label", { class: "inline", "data-help": "help_sesDither" }, dither, " ", el("span", { "data-t": "sesDither" }, t("sesDither"))));
-$("sesPreset").onchange = (e) => { if (!e.target.value.startsWith("r:")) store("oae-ses-preset", e.target.value); line(); };
-$("sesShots").onchange = (e) => { store("oae-ses-shots", e.target.value); line(); };
+$("sesPreset").onchange = (e) => { if (!e.target.value.startsWith("r:")) store("oae-ses-preset", e.target.value); syncShots(); line(); };
+$("sesShots").onchange = (e) => { store(isMoon() ? "oae-ses-moonshots" : "oae-ses-shots", e.target.value); line(); };
 
-// The chosen session: {kind: "preset"|"ready"|"auto"|"custom", exp, gain, count, target, have}; ready: plan too.
+// The chosen session: {kind: "preset"|"ready"|"auto"|"moon"|"custom", exp, gain, count, target, have}; ready: plan too.
 function choice() {
   const tg = targetOf(), target = tg ? tg.id : "";
   if (custom) return { kind: "custom", ...custom, target: custom.target || target };
   const v = $("sesPreset").value || "", count = +$("sesShots").value;
   if (v.startsWith("a:")) return { kind: "auto", gain: +v.slice(2), count, target };
+  if (v === "m:1") return { kind: "moon", gain: 1, count };
   const r = v.startsWith("r:") ? readyOf() : null;
   if (r) return readyChoice(r);
   // a ready option whose plan is gone (until the next refill): the first preset
@@ -76,11 +98,13 @@ function line() {
   if (!darks) return void ($("sesLine").textContent = "");
   const c = choice(), min = c.exp ? minutes(c.count * (Math.max(c.exp, kFrameMinS) + kStackFrameS) + kFixedS) : 0;
   $("sesPick").hidden = !!custom;
-  $("sesShots").closest("label").hidden = dither.closest("label").hidden = c.kind === "ready"; // the plan sets frames and dither
+  $("sesShots").closest("label").hidden = c.kind === "ready"; // the plan sets frames and dither
+  dither.closest("label").hidden = c.kind === "ready" || c.kind === "moon"; // the Moon is never dithered
   $("sesCustom").hidden = !custom;
   if (custom) $("sesCustomText").textContent = t("sesCustomLine", c.exp, c.gain, c.count) + (c.target ? " · " + c.target : "");
   $("sesLine").textContent =
-    c.kind === "auto" ? t("sesSumAuto", minutes(c.count * (20 + kStackFrameS) + kFixedS + 5)) // its 20 s worst case, + 5 s probe
+    c.kind === "moon" ? t("sesSumMoon", minutes(c.count * (kMoonFrameS + kStackFrameS) + kFixedS), gbOf(c.count))
+    : c.kind === "auto" ? t("sesSumAuto", minutes(c.count * (20 + kStackFrameS) + kFixedS + 5)) // its 20 s worst case, + 5 s probe
     : c.kind === "custom" ? t("sesSumCustom", min, gbOf(c.count))
     : c.kind === "ready" ? [c.have === null ? "" : t(c.have ? "sesDarkReady" : "sesDarkMissing"), t("sesSumTime", min, gbOf(c.count)),
       c.plan.capped ? t("ptCapped", Math.floor(c.plan.snr)) : "", c.plan.hint ? t(HINT[c.plan.hint]) : "",
@@ -98,23 +122,27 @@ function render() {
   $("sesStop").hidden = !busy; // also while stacking: a stop ends the stack (the frames stay)
   line();
   if (!ses) return;
-  const id = ses.id, n = ses.count, k = ses.done;
+  const id = ses.id, n = ses.count, k = ses.done, moon = ses.mode === "moon";
   if (busy) {
     $("sesState").textContent =
       darkRunning() ? (ses.pair === 0 ? t("darkStarting")
         : ses.state === "exposing" || ses.state === "saving" ? t("darkProgress", ses.pair, ses.pairs, ses.exp, ses.gain, k + 1, n)
         : ses.state === "stacking" ? t("darkStacking", ses.pair, ses.pairs) : t("darkNext", ses.pair, ses.pairs))
-      : ses.state === "metering" ? t("sesMetering")
+      : ses.state === "metering" ? t(moon ? "sesMeteringMoon" : "sesMetering")
+      : moon && (ses.state === "exposing" || ses.state === "saving") ? t("sesMoonRun", msText(ses.exp), k + 1, n) + (ses.skipped ? t("sesMoonSkipped", ses.skipped) : "")
       : ses.state === "exposing" ? t("sesExposing", id, k + 1, n)
       : ses.state === "saving" ? t("sesSaving", id, k + 1, n)
       : t("sesStacking", id, framesText(k || ses.stacked));
     $("sesBar").max = n || 1;
     $("sesBar").value = ses.state === "stacking" ? n || 1 : k;
-    $("sesSub").textContent = ses.exp > 0 && ses.state !== "stacking" ? t("sesLeft", minutes((n - k) * (ses.exp + 2))) : "";
+    $("sesSub").textContent = ses.exp > 0 && ses.state !== "stacking" ? t("sesLeft", minutes((n - k) * (moon ? kMoonFrameS : ses.exp + 2))) : "";
     // More than ~1 % of the last frame at 250 ADU or more (the Link says "over"): shorter exposure or less gain.
     $("sesOver").textContent = run && ses.over ? t("sesOver", ses.sat.toFixed(1)) : "";
   }
-  $("sesMsg").textContent = busy ? "" : darkNote || (ses.state === "failed" ? t("sesFailed", id, errText(ses.error), k) : "");
+  // a Moon refusal (nothing was shot or written) is said as it is; a run that ended early with frames stacked (the
+  // Moon lost, a frame or card error) is Done with the reason
+  $("sesMsg").textContent = busy ? "" : darkNote || (ses.state === "done" ? (ses.error ? errText(ses.error) : "")
+    : ses.state !== "failed" ? "" : kMoonRefusals.includes(ses.error) ? errText(ses.error) : t("sesFailed", id, errText(ses.error), k));
   renderStack();
 }
 
@@ -139,8 +167,10 @@ function renderStack() {
   if (key === stackKey) return;
   stackKey = key;
   const tgt = runTarget(ses.id); // NT (no target) reads back as ""
-  const name = S.goto && S.goto.id && S.goto.id === tgt ? S.goto.label : commonName(tgt, getLang()) || tgt || t("fsNoTarget");
-  $("lsState").replaceChildren(el("b", null, name), " · " + t(runAuto(ses.id) ? "stLineAuto" : "stLine", ses.exp, ses.gain, framesText(ses.done)), el("br"),
+  const moon = ses.mode === "moon";
+  const name = moon ? t("sesMoonName") : S.goto && S.goto.id && S.goto.id === tgt ? S.goto.label : commonName(tgt, getLang()) || tgt || t("fsNoTarget");
+  $("lsState").replaceChildren(el("b", null, name), " · " + (moon ? t("stLineMoon", msText(ses.exp), framesText(ses.done))
+    : t(runAuto(ses.id) ? "stLineAuto" : "stLine", ses.exp, ses.gain, framesText(ses.done))), el("br"),
     el("span", { class: "path" }, "/" + dir + "/"));
   showStack(ses.stack, key);
   const link = (path, label) => el("a", { href: "/api/cam/file?path=" + encodeURIComponent(path), download: path.split("/").pop() }, label);
@@ -279,7 +309,8 @@ function nameOf(id) {
   return n && n !== id && /^[\x20-\x7e]{1,40}$/.test(n) && !/["\\]/.test(n) ? n : "";
 }
 // The session body for choice `c` with `count` frames.
-const bodyOf = (c, count) => ({ ...(c.kind === "auto" ? { auto: true } : c.kind === "preset" ? { preset: true, exp: c.exp } : { exp: c.exp }),
+const moonBody = (count) => ({ moon: true, count, time: utcNow(), tz: -new Date().getTimezoneOffset(), name: "Moon" }); // the Link sets gain 1 and the target
+const bodyOf = (c, count) => c.kind === "moon" ? moonBody(count) : ({ ...(c.kind === "auto" ? { auto: true } : c.kind === "preset" ? { preset: true, exp: c.exp } : { exp: c.exp }),
   gain: c.gain, count, time: utcNow(), tz: -new Date().getTimezoneOffset(), // the session text's local times
   ...(c.target ? { target: c.target } : {}), ...(nameOf(c.target) ? { name: nameOf(c.target) } : {}),
   // a ready-made session dithers by its frame count (over 20), not by the stored checkbox
@@ -290,6 +321,7 @@ $("sesStart").onclick = async () => {
   const c = choice();
   if (ntTarget(c)) return void ($("sesMsg").textContent = t("sesTargetNt"));
   darkNote = "";
+  if (c.kind === "moon") return void (await startSession(bodyOf(c, c.count))); // no dark box, no dark advice
   if (c.kind !== "preset" && c.kind !== "ready") return void ((await startSession(bodyOf(c, c.count))) && keepLater({ advice: true }));
   $("sesStart").disabled = true;
   if (!(await startWithDark(c, $("sesMsg")))) render();
@@ -418,7 +450,7 @@ on("lang", () => { if (S.page === "camera") { stackKey = ""; if (darks) fillPres
 const refill = () => {
   if (S.page !== "camera" || !darks || sesBusy()) return;
   const r = readyOf();
-  if ((r ? readyVal(r) : "") !== readySeen) { fillPresets(); line(); }
+  if ((r ? readyVal(r) : "") + (moonOff() ? "!" : "") !== readySeen) { fillPresets(); line(); }
 };
 on("xu", refill);
 on("optics", refill);

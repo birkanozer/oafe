@@ -676,6 +676,18 @@ start:
     Serial.printf("SR stop-test %s\n", waitSession(b, sizeof(b), 600000) ? "ok" : "FAILED");
     Serial.printf("SR stop-test end: %s\n", b);
 
+    // A Moon start (m23): with the cap on it ends "nomoon" after the settle and the probes, and leaves no folder (an
+    // empty "dir"). On the lit bench scene it may pass the check and run: the outcome is printed, nothing waits on it.
+    st = post("/api/cam/session", "{\"moon\":true,\"count\":50}", r);
+    body(r, b, sizeof(b));
+    Serial.printf("SR moon start -> %d %s\n", st, b);
+    if (st == 202)
+    {
+        waitSession(b, sizeof(b), 900000);
+        const bool refused = std::strstr(b, "\"error\":\"nomoon\"") && std::strstr(b, "\"dir\":\"\"");
+        Serial.printf("SR moon (cap on: nomoon, no folder) %s: %s\n", refused ? "ok" : "FAILED", b);
+    }
+
     // Long exposures through the session code (8 s; 20 s takes the HTS branch, one frame as a single shot), the camera
     // settings and the live view after a session. All formatted away below.
     get("/api/cam", r);

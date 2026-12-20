@@ -718,8 +718,20 @@ bool stackLookStats(StackLook &l, StackRowFn row, void *ctx)
         }
     }
     for (int c = 0; c < 3; ++c)
-        l.median[c] = histAt(medH + c * kLookMedBins, kLookMedBins, kMedLo, kMedStep, (nm - 1) / 2.0);
+        l.median[c] = histAt(medH + c * kLookMedBins, kLookMedBins, kMedLo, kMedStep,
+                             (nm - 1) * (l.moon ? static_cast<double>(kLookMoonPct) : 0.5));
     const float shift = (g[0] * l.median[0] + g[1] * l.median[1] + g[2] * l.median[2]) / 3;
+    if (l.moon)
+    {
+        const float p10 = histAt(lumH, kLookLumBins, kLumLo, kLumStep, (nl - 1) * static_cast<double>(kLookMoonPct)) - shift;
+        const float p01 = histAt(lumH, kLookLumBins, kLumLo, kLumStep, (nl - 1) * static_cast<double>(kLookMoonLow)) - shift;
+        l.sigma = std::fmax((p10 - p01) / kLookMoonSpread, 1.0f / 16);
+        l.white = histAt(lumH, kLookLumBins, kLumLo, kLumStep, (nl - 1) * static_cast<double>(kLookWhite)) - shift;
+        l.st.lo = p10 + (kLookMoonSky + kLookMoonBlackSigma) * l.sigma;
+        l.st.hi = std::fmax(l.white, l.st.lo + 1.0f / 16);
+        l.st.m  = 0.5f;
+        return true;
+    }
     const float mid   = medianOf(samples, ns);
     for (size_t i = 0; i < ns; ++i)
         samples[i] = std::fabs(samples[i] - mid);
