@@ -179,6 +179,13 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Ask at start: the required values, the repo name and licence (CC BY 4.0 proposed), permission to create the repo,
     FITS or JPEG plus metadata only (GitHub size limits).
 
+### m28-project-name — a new project name now that the camera is central · status: to discuss · est. tbd
+- Notes: user 2026-12-21: the camera, once an optional add-on, is becoming the centre of the project; proposed name
+  "OpenAstroCamera". To settle first: possible confusion with OpenAstroTech's OpenAstro* family (ask them, or a name
+  without the prefix); scope of the rename (repo, README/wiki, Pages URL: GitHub Pages does not redirect, phone/LCD
+  text, release titles); wire and disk formats keep their old names as in the 2026-11-30 rename. m26's image repo
+  takes the settled name. Discuss in its own session.
+
 ## Fixes
 - Southern sites (m24) left: E1, `:Me`, the RA + pad and `core::raCounterSign` move west at southern sites (the counter
   rises while the Drive's own RA falls; confirmed by reading, no hardware), and `startSlewing` EAST/WEST jog ends shift
@@ -504,9 +511,3 @@ file. Slices and their order: `docs/architecture.md` §8.
   say no) and the runtime config left out of the Motors rows (microstepping is compile-time throughout the step maths,
   AZ/ALT steps/deg are past the 4-digit `:XCS`, driver slots).
 
-### m28-project-name — a new project name now that the camera is central · status: to discuss · est. tbd
-- Notes: user 2026-12-21: the camera, once an optional add-on, is becoming the centre of the project; proposed name
-  "OpenAstroCamera". To settle first: possible confusion with OpenAstroTech's OpenAstro* family (ask them, or a name
-  without the prefix); scope of the rename (repo, README/wiki, Pages URL: GitHub Pages does not redirect, phone/LCD
-  text, release titles); wire and disk formats keep their old names as in the 2026-11-30 rename. m26's image repo
-  takes the settled name. Discuss in its own session.
