@@ -5,6 +5,7 @@ cycle picks a set of them. Done items move to the cycle's `CHANGELOG.md` entry a
 file. Slices and their order: `docs/architecture.md` §8.
 
 ## Incoming
+- fix/first-screen-buttons (user 2026-12-20, after m21 and m22 land: both touch app/index.html): bring onto the first phone screen (375x812) Adjust Set home for all and Align Solve and sync here, Camera Keep centred; a Start shortcut at the top of Camera. Source: reports/20261220_0035_wiki-shots-screen/below-the-fold.md.
 <!-- The maintainer adds anything here, in any form. Claude empties it at every triage. -->
 
 ## Milestones
