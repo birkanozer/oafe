@@ -135,6 +135,9 @@ constexpr Entry kTable[] = {
                                 // "0#" malformed; sent only to a Drive whose :XU# has the lock field. Bridge only
     {"XNZ#", Shape::Hash},      // "1#" the Link zeroed its focus for a client: the Drive's Focus home flag (v0.20,
                                 // MeadeParserNetwork.cpp); a v0.19 Drive is silent (one reply cap): the Link never waits on it
+    {"XP", Shape::Hash},        // :XPR# :XPT :XPA :XPC# :XPG# the pointing model (v0.22, MeadeParserExtra.cpp): every
+                                // reply ends with '#' ("1#"/"0#", the raw read, the state). Not motion: a model only
+                                // changes where later GoTos go and what the readings say
     {"XS", Shape::None},        // hpp:987-1156 every :XS... set is silent (MeadeParserExtra.cpp:184)
     {"XSM1", Shape::None, kMove},  // Extra.cpp:264-267 -> MCP:653 setManualSlewMode: only '1' runs RA/DEC at the manual
                                    // speeds (Mount.cpp:1986, 3265-3268); any other :XSM ends the slew (Mount.cpp:1994-2003),

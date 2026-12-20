@@ -1171,7 +1171,7 @@ TEST(SolveApi, StatusJson)
     EXPECT_STREQ(out, R"({"state":"moving","stars":31,"sync":"failed","syncError":"moved","polar":"correcting",)"
                       R"("polarAlt":12.3,"polarAz":-5.5,"polarAngle":60.0,"polarRun":3,"altDone":true,"azDone":true,)"
                       R"("polarRound":2,"polarRounds":5})");
-    // The longest body fits the GET buffer (hw/Solve getSolve: 600).
+    // The longest body fits (hw/Solve getSolve's buffer is 1024 with the pm object: PmWire.StatusBodyWithPmFits).
     s.solved   = true;
     s.hasMount = true;
     s.error    = "diverging";
@@ -1778,4 +1778,192 @@ TEST(PolarLock, SiteSetFromXu)
     const char *d = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,x,0#";
     ASSERT_TRUE(lxParseXuMotors(d, std::strlen(d), x));
     EXPECT_EQ(x.siteSet, -1);
+}
+
+// ---- m25 pointing model: the Link's side of :XP (docs/lx200-extensions.md) ----
+// :XU field 18 (v0.22): the geometry epoch. Without it (an older Drive) no epoch is known: no :XP, no points.
+TEST(PmWire, EpochFromXu)
+{
+    XuMotors x{};
+    const char *a = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,1,0,4#";
+    ASSERT_TRUE(lxParseXuMotors(a, std::strlen(a), x));
+    EXPECT_EQ(x.pmEpoch, 4);
+    EXPECT_EQ(x.lock, '0');  // field 17 still read with a field after it
+    EXPECT_EQ(x.siteSet, 1);
+    const char *b = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,1,h#";  // 17 fields: no epoch
+    ASSERT_TRUE(lxParseXuMotors(b, std::strlen(b), x));
+    EXPECT_EQ(x.pmEpoch, -1);
+    EXPECT_EQ(x.lock, 'h');
+    const char *c = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,1,0,65535,9,9,9#";  // 21 fields: later ones ignored
+    ASSERT_TRUE(lxParseXuMotors(c, std::strlen(c), x));
+    EXPECT_EQ(x.pmEpoch, 65535);
+    EXPECT_EQ(x.lock, '0');
+    for (const char *bad : {"1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,1,0,65536#", "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,1,0,#",
+                            "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,1,0,-1#", "1,1,1,0,0,0,0,00000,11111,0,0,0,0,7,11111,1,0,4x#"})
+    {
+        ASSERT_TRUE(lxParseXuMotors(bad, std::strlen(bad), x)) << bad;
+        EXPECT_EQ(x.pmEpoch, -1) << bad;
+    }
+}
+
+TEST(PmWire, ParsesXprAndConvertsTheSide)
+{
+    XprRead r{};
+    const char *a = "786405,195322,0,4,73810#";  // the doc's example: RA 14:33:47.0, Dec +54:15:22, home side
+    ASSERT_TRUE(lxParseXpr(a, std::strlen(a), r));
+    EXPECT_NEAR(r.raDeg, 786405 / 3600.0, 1e-12);
+    EXPECT_NEAR(r.decDeg, 195322 / 3600.0, 1e-12);
+    EXPECT_EQ(r.side, 1);  // wire 0 = home side = +1
+    EXPECT_EQ(r.epoch, 4);
+    EXPECT_NEAR(r.lstDeg, 73810 / 240.0, 1e-12);
+    const char *b = "0,-324000,1,65535,0#";
+    ASSERT_TRUE(lxParseXpr(b, std::strlen(b), r));
+    EXPECT_EQ(r.side, -1);  // wire 1 = flipped = -1, never 0/1 into oafe_pointing
+    EXPECT_DOUBLE_EQ(r.decDeg, -90);
+    EXPECT_EQ(r.epoch, 65535);
+    for (const char *bad : {"", "#", "0#", "1296000,0,0,0,0#", "0,324001,0,0,0#", "0,0,2,0,0#", "0,0,0,65536,0#",
+                            "0,0,0,0,86400#", "0,0,0,0,0", "0,0,0,0,0#x", "-1,0,0,0,0#", "0,0,-0,0,0#", "0,+5,0,0,0#",
+                            "0,,0,0,0#", "0,0,0,0#", "0,0,0,0,0,0#", "0 ,0,0,0,0#", "0,0,0,0,1.5#"})
+        EXPECT_FALSE(lxParseXpr(bad, std::strlen(bad), r)) << bad;
+}
+
+TEST(PmWire, PointFromARawReadAndASolve)
+{
+    // LST 1 h, RA_raw 23 h: H = +2 h (30 deg), across the 0/24 h wrap; solved 36" east in RA and 18" north.
+    const XprRead raw{345.0, 41.0, -1, 7, 15.0};
+    const PmPoint p = pmPointOf(raw, RaDec{345.01, 41.005}, 1234);
+    EXPECT_NEAR(p.haDeg, 30.0, 1e-9);
+    EXPECT_NEAR(p.decDeg, 41.0, 1e-12);
+    EXPECT_EQ(p.side, -1);
+    EXPECT_NEAR(p.dRaDeg, 0.01, 1e-9);
+    EXPECT_NEAR(p.dDecDeg, 0.005, 1e-9);
+    EXPECT_EQ(p.epoch, 7);
+    EXPECT_EQ(p.ms, 1234u);
+    const PmPoint q = pmPointOf(XprRead{359.99, -33.9, 1, 0, 0.0}, RaDec{0.01, -33.9}, 0);  // RA across 0/360
+    EXPECT_NEAR(q.dRaDeg, 0.02, 1e-9);
+    EXPECT_NEAR(q.haDeg, 0.01, 1e-9);
+    EXPECT_EQ(q.side, 1);
+}
+
+TEST(PmWire, BuildsTermsAndTheCommit)
+{
+    char b[32];
+    const char *want[] = {":XPT0,-312#", ":XPT1,45#", ":XPT2,0#", ":XPT3,7200#", ":XPT4,-7200#", ":XPT5,13#"};
+    const double v[]   = {-312.4, 44.5, -0.4, 7199.6, -7200.4, 12.5};
+    for (int k = 0; k < 6; ++k)
+    {
+        ASSERT_GT(lxBuildXpt(k, v[k], b, sizeof(b)), 0u) << k;
+        EXPECT_STREQ(b, want[k]);
+    }
+    EXPECT_EQ(lxBuildXpt(6, 1, b, sizeof(b)), 0u);
+    EXPECT_EQ(lxBuildXpt(-1, 1, b, sizeof(b)), 0u);
+    EXPECT_EQ(lxBuildXpt(0, 7200.5, b, sizeof(b)), 0u);  // rounds past the cap
+    EXPECT_EQ(lxBuildXpt(0, NAN, b, sizeof(b)), 0u);
+    EXPECT_EQ(lxBuildXpt(5, -7200, b, 12), 0u);  // ":XPT5,-7200#" needs 13 bytes
+    EXPECT_EQ(lxBuildXpt(5, -7200, b, 13), 12u);
+    EXPECT_EQ(lxBuildXpa(65535, 3, b, sizeof(b)), 12u);
+    EXPECT_STREQ(b, ":XPA65535,3#");
+    EXPECT_GT(lxBuildXpa(4, 1, b, sizeof(b)), 0u);
+    EXPECT_STREQ(b, ":XPA4,1#");
+    EXPECT_EQ(lxBuildXpa(4, 0, b, sizeof(b)), 0u);  // no side: never sent, keep collecting
+    EXPECT_EQ(lxBuildXpa(4, 4, b, sizeof(b)), 0u);
+}
+
+TEST(PmWire, PushOnlyWhenTheDriveLacksIt)
+{
+    Pointing::Fit f{};
+    f.ok    = true;
+    f.group = 'A';
+    f.sides = 1;
+    f.t.v[0] = 100;
+    f.t.v[1] = -50;
+    oafe_pointing::Terms sent{};
+    sent.v[0] = 100;
+    sent.v[1] = -50;
+    EXPECT_TRUE(pmPushDue(f, false, false, sent, 1));   // the Drive holds none of ours
+    EXPECT_FALSE(pmPushDue(f, false, true, sent, 1));   // the same
+    EXPECT_FALSE(pmPushDue(f, true, false, sent, 1));   // Off
+    EXPECT_TRUE(pmPushDue(f, false, true, sent, 3));    // another side mask
+    f.t.v[1] = -55;
+    EXPECT_FALSE(pmPushDue(f, false, true, sent, 1));   // 5": not more than the threshold
+    f.t.v[1] = -56;
+    EXPECT_TRUE(pmPushDue(f, false, true, sent, 1));
+    f.sides = 0;
+    EXPECT_FALSE(pmPushDue(f, false, false, sent, 0));  // no side: never
+    f.sides = 1;
+    f.ok    = false;
+    EXPECT_FALSE(pmPushDue(f, false, false, sent, 1));  // no fit: the Drive keeps what it has
+}
+
+TEST(PmWire, PostActions)
+{
+    SolveRequest q{};
+    ASSERT_EQ(vpost(R"({"pm":"on"})", q), SolvePost::Pm);
+    EXPECT_EQ(q.pm, 'n');
+    ASSERT_EQ(vpost(R"({"pm":"off"})", q), SolvePost::Pm);
+    EXPECT_EQ(q.pm, 'f');
+    ASSERT_EQ(vpost(R"({"pm":"clear"})", q), SolvePost::Pm);
+    EXPECT_EQ(q.pm, 'c');
+    for (const char *bad : {R"({"pm":"On"})", R"({"pm":""})", R"({"pm":true})", R"({"pm":"clear","stop":true})",
+                            R"({"pm":"on","sync":true})", R"({"pm":"off","exp":2})", R"({"pm":"on","alt":true,"run":1})",
+                            R"({"pm":"on","lease":true})", R"({"pm":"averyverylongvalue"})", R"({"pm":"on","pm":"off"})"})
+        EXPECT_EQ(vpost(bad, q), SolvePost::BadRequest) << bad;
+}
+
+// The GET /api/cam/solve body with the pm object: the fullest status and the fullest pm fit hw/Solve getSolve's buffer.
+TEST(PmWire, StatusBodyWithPmFits)
+{
+    SolveStatus s{};
+    s.state      = SolveState::Failed;
+    s.error      = "diverging";
+    s.solved     = true;
+    s.hasMount   = true;
+    s.now        = {359.99999, -89.99999};
+    s.rot        = 359.99;
+    s.scale      = 99.9999;
+    s.stars      = 99999;
+    s.matched    = 99999;
+    s.rms        = 9999.99;
+    s.seconds    = 9999.9;
+    s.dRa        = s.dDec = -9999.99;
+    s.sync       = SyncState::Failed;
+    s.syncError  = "homerefused";
+    s.polar      = true;
+    s.polarStep  = 11;
+    s.failStep   = 11;
+    s.polarKnown = true;
+    s.polarAlt = s.polarAz = -9999.9;
+    s.polarAngle = -90;
+    s.polarRun   = 4294967295u;
+    s.autoRound  = 5;
+    s.autoRounds = 5;
+    s.exp        = 26.8;
+    s.gain       = 64;
+    s.homeFixed  = true;
+    s.homeRa = s.homeDec = -9999.9;
+    s.iv         = 4294967295u;
+    PmStatus pm{};
+    pm.on      = true;
+    pm.finder  = true;
+    pm.points  = 64;
+    pm.epoch   = 65535;
+    pm.fit.ok  = true;
+    pm.fit.group = 'C';
+    pm.fit.used  = 64;
+    pm.fit.sides = 3;
+    for (float &t : pm.fit.t.v)
+        t = -7200;
+    pm.fit.rms0 = pm.fit.rms1 = 999.99;
+    char out[1024];
+    ASSERT_TRUE(solveStatusPmJson(s, &pm, out, sizeof(out)));
+    const std::string j = out;
+    EXPECT_NE(j.find(R"(,"pm":{"on":true,"state":"fit")"), std::string::npos) << j;
+    EXPECT_EQ(j.substr(j.size() - 2), "}}");
+    EXPECT_LT(j.size() + 64, sizeof(out)) << j.size();  // room to spare
+    s = SolveStatus{};
+    ASSERT_TRUE(solveStatusPmJson(s, nullptr, out, sizeof(out)));
+    EXPECT_STREQ(out, R"({"state":"idle","stars":0,"sync":"idle"})");
+    // No room for the pm object: the plain status, not a failed body.
+    ASSERT_TRUE(solveStatusPmJson(s, &pm, out, 60));
+    EXPECT_STREQ(out, R"({"state":"idle","stars":0,"sync":"idle"})");
 }

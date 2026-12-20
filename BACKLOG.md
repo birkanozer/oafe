@@ -144,13 +144,18 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [x] t07 Link mirrors: `raAxisHours`, `polarTurnFits`, the equator rule
 - Notes: roadmap, user 2026-12-07. Ships marked "southern sites untested on a real mount". Follow-ups and the southern
   tester's checklist: Fixes below.
-### m25-pointing-model — GoTos corrected by a model fitted from solved points · status: planned · est. 2 d
-- [ ] t01 `plans/m25-pointing-model/design.md`: place, terms, storage, reset by STOP / Sync / Set home
-- [ ] t02 Link `core/Pointing`: least-squares fit; synthetic-data tests
-- [ ] t03 Link `hw/Solve`: every solve after a GoTo adds a (target, solved) point
-- [ ] t04 GoTos corrected (phone, Stellarium through the arbiter, Centre); Drive side with Link parity if chosen
-- [ ] t05 `app/` page: model status, points, clear; five languages, wiki
-- [ ] t06 sky night: GoTo error before and after across the sky
+### m25-pointing-model — GoTos corrected by a model fitted from solved points · status: shipped v0.22.0-beta.19, to bench (plans/archive/m25-pointing-model)
+- [x] t01 shared formula `firmware/common/oafe_pointing`
+- [x] t02 Link `core/Pointing`: points and fit
+- [x] t03 Drive: `:XP`, state, hooks, readings, `:XU#` field
+- [x] t04 Link wiring: capture, push, clears, `pm`
+- [x] t05 Phone card (Adjust > Align)
+- [x] t06 Drawings and the wiki page
+- [x] t07 Docs
+- [ ] t08 Bench (both parts flashed): the plan's t08 list, plus the Link wiring (never host-tested): boot `:XPC#`, the
+  first push at 3 points, a Sync after a push is not "moved", an LCD Sync drops the points, a position change, Off/On/Clear,
+  STOP mid-push, an older Drive (no card); a GoTo started in the gap before the next `:XU#` lands uncorrected (Centre fixes it)
+- [ ] t09 Sky night
 - Notes: today OAT keeps one sync offset; the second star only checks and re-syncs. Plate solving makes many points
   cheap. Terms: index offsets, cone, polar error.
   - Ask at start: the Link corrects targets before `:Sr`/`:Sd`/`:MS` (LCD GoTos stay uncorrected) or the Drive does (every

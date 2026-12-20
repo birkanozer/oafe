@@ -734,6 +734,23 @@ struct ExtraDecLimits {
     float hi = 0.0f;
 };
 
+/** @brief `:XPR#` (OAFE m25): the raw mount position (no pointing model), its pier side, the geometry epoch and the LST. */
+struct ExtraPointingRaw {
+    long raArcsec  = 0;      // 0..1295999
+    long decArcsec = 0;      // celestial, -324000..324000
+    bool flipped   = false;  // the DEC counter below home: side -1
+    unsigned epoch = 0;      // 0..65535
+    long lstSec    = 0;      // 0..86399
+};
+
+/** @brief `:XPG#` (OAFE m25): the pointing model's state. */
+struct ExtraPointingState {
+    bool on        = false;
+    unsigned epoch = 0;
+    long terms[6]  = {};  // arcsec, oafe_pointing's Term order (IH, ID, CH, NP, MA, ME)
+    unsigned sides = 0;   // bit 0 home side, bit 1 flipped
+};
+
 class IMeadeExtraHandlers
 {
   public:
@@ -836,6 +853,41 @@ class IMeadeExtraHandlers
      *  resets once the reply is out. Refused (false) while anything moves or tracks, or without a loader. */
     virtual bool onNetLoader()
     {
+        return false;
+    }
+
+    // ---- Pointing model (:XP, OAFE m25; any client may send them, the parser validates every value first) --------
+    // Every one answers false ("0#") on a board without the model.
+    /** @brief `:XPR#` — fills the raw position; false: no reply data ("0#"). */
+    virtual bool onPointingRaw(ExtraPointingRaw &out)
+    {
+        (void) out;
+        return false;
+    }
+    /** @brief `:XPT<k>,<arcsec>#` — stage term k (0..5), |arcsec| <= 7200 (checked by the parser). */
+    virtual bool onPointingStage(uint8_t term, long arcsec)
+    {
+        (void) term;
+        (void) arcsec;
+        return false;
+    }
+    /** @brief `:XPA<epoch>,<sides>#` — the staged terms become the model if epoch is current; sides 1..3 (bit 0 home side,
+     *  bit 1 flipped): the pier sides it applies on. */
+    virtual bool onPointingActivate(unsigned epoch, uint8_t sides)
+    {
+        (void) epoch;
+        (void) sides;
+        return false;
+    }
+    /** @brief `:XPC#` — no model; the epoch stays. */
+    virtual bool onPointingClear()
+    {
+        return false;
+    }
+    /** @brief `:XPG#` — the state; false: "0#". */
+    virtual bool onPointingState(ExtraPointingState &out)
+    {
+        (void) out;
         return false;
     }
 };

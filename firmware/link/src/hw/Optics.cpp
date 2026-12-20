@@ -272,6 +272,8 @@ esp_err_t postOptics(httpd_req_t *req)
     curScale  = after;
     curFinder = nowFinder;
     portEXIT_CRITICAL(&lock);
+    if (nowFinder != wasFinder)
+        solve::pointingClear();  // one pointing model per camera position: the module was re-seated
     save();
     return reply(req, o);
 }

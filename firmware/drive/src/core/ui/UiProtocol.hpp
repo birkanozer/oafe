@@ -48,7 +48,7 @@ GotoVerdict gotoVerdict(const MountSnapshot &m, int32_t raSec, int32_t decArcSec
 
 // Reply bodies without the '#'. Each returns the length written, 0 when the input names nothing (or it would not fit n).
 // :XU   "<state>,<date>,<time>,<synced>,<rebooted>,<low>,<fault>,<axisFaults>,<fitted>,<target>,<tgtRa>,<tgtDec>,
-//        <unsaved>,<limitRefused>,<home>,<site>,<lock>"
+//        <unsaved>,<limitRefused>,<home>,<site>,<lock>,<pmEpoch>"
 size_t formatUiState(char *out, size_t n, const MountSnapshot &m, bool haveTarget, int32_t tgtRa, int32_t tgtDec, bool belowMinAlt);
 // :XCL  "<id>,<type>,<min>,<max>,<def>,<value>,<group>,<key>,<unit>|<label EN>|<label TR>|<choices EN>|<choices TR>|<decimals>"
 size_t formatSettingRow(char *out, size_t n, uint8_t id, const UiSettings &s);

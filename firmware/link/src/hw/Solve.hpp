@@ -198,6 +198,21 @@ const char *stepError();
 esp_err_t getZenith(httpd_req_t *req);
 esp_err_t postZenith(httpd_req_t *req);
 
+// ---- The pointing model (m25, plans/archive/m25-pointing-model/design.md; core/Pointing) ----
+// Points: every good solve but a session frame's, the mount tracking at the read (a fresh :XU#) and unmoved until the
+// solve's end (no client move, a second :XPR# alike): the Drive's raw position (:XPR#, read right after :GR/:GD) and the
+// solved centre, for the active camera position. The task refits between jobs and sends the fit by itself (six :XPT,
+// :XPA<epoch>,<sides>) when a term moved more than kPmPushArcsec or the sides changed, only with the mount idle or
+// tracking and never during a job; Off and Clear send :XPC#, re-sent each pass until "1#". The points go with the
+// Drive's epoch change, a Drive reset, a refused :XPA, a camera position change, Clear and the Link's boot (which also
+// sends :XPC# once the Drive answers). A Drive whose :XU# has no pmEpoch (older) gets no :XP at all.
+// - POST /api/cam/solve {"pm":"off"|"on"|"clear"} -> 200 (the controlling phone, as every POST here; any time, acted on
+//   between jobs). Off lasts until the Link reboots.
+// - GET /api/cam/solve: "pm" (core/Pointing pmBody) while the Drive has the model.
+void pointingXu(long epoch, int state);  // loop task, every :XU# reply: field 18 (-1 none) and the state
+void pointingDriveReset();               // loop task: the Drive restarted (ClockSync::observeXu)
+void pointingClear();                    // any task: the points go and the Drive's model is cleared (Clear, position change)
+
 esp_err_t getSolve(httpd_req_t *req);
 const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/cam/solve's body, its status line
 esp_err_t postSolve(httpd_req_t *req);

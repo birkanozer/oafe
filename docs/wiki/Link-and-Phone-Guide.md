@@ -223,10 +223,13 @@ Drive (Settings > Update).
 
 ![Align, first screen](images/web-03-adjust-03-align.png)
 
-![Align scrolled: the stage list, Camera and focus settings](images/web-03-adjust-03-align-2.png)
+![Align scrolled: the stage list, the Pointing model card](images/web-03-adjust-03-align-2.png)
+
+![Align scrolled to the end: the Pointing model card, Camera and focus settings](images/web-03-adjust-03-align-3.png)
 
 The automatic side of setting up, one card: the readiness row (clock, site, home, stars, camera, tracking), the optics
-advice, **Start automatic alignment** with **Solve and sync here** right under it, its stages, **Test on a bright star**, and the closed
+advice, **Start automatic alignment** with **Solve and sync here** right under it, its stages, **Test on a bright star**, the
+**Pointing model** card ([Pointing Model](Pointing-Model)) and the closed
 **Camera and focus settings** row (exposure, gain, search radius, autofocus range and step; empty = Auto):
 [Camera and Imaging](Camera-and-Imaging#polar-alignment-by-solving). While one of its jobs runs the mount bar shows
 STOP (it ends the job); locking the phone, switching apps or closing the page ends it too. Tapping another page, Step

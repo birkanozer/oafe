@@ -27,6 +27,23 @@ inline float gotoFlipLimit(float limitHours, float physLimitHours)
     return l > physLimitHours ? physLimitHours : l;
 }
 
+// Hours wrapped to -12..12 as Mount::calculateRAandDECSteppers wraps homeTargetDeltaRA.
+inline float wrapHours12(float h)
+{
+    while (h > 12.0f)
+        h -= 24.0f;
+    while (h < -12.0f)
+        h += 24.0f;
+    return h;
+}
+
+// OAFE (m25). The flip solution Mount::calculateRAandDECSteppers takes for a target delta (hours from the tracked home,
+// wrapped): 0 the home side (DEC counter >= 0), 1 past limR (moveRA - 12, DEC flipped), 2 past limL (moveRA + 12).
+inline int gotoSolution(float delta, float limL, float limR)
+{
+    return delta > limR ? 1 : (delta < limL ? 2 : 0);
+}
+
 // A GoTo's RA counter target (slew microsteps) within the RA ring ends: home is RA counter + tracked hours = 0 (Mount::
 // startSlewingToHome), the ends physLimitHours each side of it, in both hemispheres (TRK and RA turn one motor).
 inline bool gotoRaInRing(long targetRaSteps, float trackedHours, float stepsPerRaDeg, float physLimitHours)

@@ -184,7 +184,9 @@ void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in f
         {
             arbiter.clearClientClock();
             siteRead.onDriveReset();  // a site set on its LCD before this poll showed no flag change: read it again
+            solve::pointingDriveReset();  // its pointing model went with it: the points go too
         }
+        solve::pointingXu(xuOk ? xm.pmEpoch : -1, xuOk ? xm.state : -1);  // the geometry epoch (m25)
     }
     uint8_t st;
     if (p && parseXuState(p, n, st))  // "#" alone (no LCD UI): nothing known, the stale rule lets it go

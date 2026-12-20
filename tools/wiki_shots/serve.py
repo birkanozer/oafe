@@ -21,7 +21,8 @@ typed mark); /api/objects and /api/stars answer from a small made-up list; /api/
 frames answers the new list, a POST /api/guide calibrate plays 8 s. /api/images pages a made-up card (7 nights, the
 first with 8 sessions, 4 master darks; group=bench four sky tests, BENCH). The camera button (a single shot) is a POST /api/cam/session of one frame,
 answered 202 as any session start; a Moon start (body "moon") shows a running Moon status, a Moon refusal is the /mock override
-{"state":"failed","mode":"moon","id":"","count":50,"done":0,"error":"nomoon"} of /api/cam/session. GET /mockrun (shoot.py after every job) also puts the Frame loop and what POSTs changed back."""
+{"state":"failed","mode":"moon","id":"","count":50,"done":0,"error":"nomoon"} of /api/cam/session. GET /mockrun (shoot.py after every job) also puts the Frame loop and what POSTs changed back.
+The Align tab's pointing model card reads the `pm` object GET /api/cam/solve carries: /mockpm?state=<name> picks its state (PM_STATES), a POST {"pm":...} acts on it."""
 import base64
 import datetime
 import hashlib
@@ -163,6 +164,18 @@ INITIAL = json.loads(json.dumps(API))  # what a job's POSTs may change (optics, 
 # /mockrun clears both. A STOP (POST {"stop":true}) ends a run "stopped" where it is; an :XU# override with state 0
 # (the LCD's STOP: tracking off) ends it "trackoff" at its next move, as the Link's gate does.
 SIM = {"solve": None, "af": None, "fail": {}, "speed": 1.0}
+# The pointing model (m25, pm of GET /api/cam/solve): /mockpm?state=<fit|side1|side2|collect|nofit|cap|offstate|offbusy|stillon|loading> picks
+# the body (default fit); a POST {"pm":"off"|"on"|"clear"} acts on it. The last POST's action is PM["last"] (GET /mockpm).
+PM_FIT = {"on": True, "state": "fit", "why": None, "pos": "eyepiece", "points": 14, "used": 13, "sides": 3, "group": "C",
+          "terms": [212, -318, 640, 95, -410, 220], "rms0": 18.4, "rms1": 0.9, "epoch": 3}
+PM_NOFIT = {"on": False, "state": "nofit", "why": "worse", "pos": "eyepiece", "points": 6, "used": 5, "sides": 1, "group": None,
+            "terms": None, "rms0": None, "rms1": None, "epoch": 3}
+PM_STATES = {"fit": PM_FIT, "side1": dict(PM_FIT, group="B", sides=1), "side2": dict(PM_FIT, group="A", sides=2, pos="finder"),
+             "loading": dict(PM_FIT, on=False), "nofit": PM_NOFIT, "cap": dict(PM_NOFIT, why="cap"),
+             "collect": dict(PM_NOFIT, state="collect", why="few", points=2, used=2, sides=0),
+             "offstate": dict(PM_FIT, on=False, state="off"),
+             "offbusy": dict(PM_FIT, on=True, state="off"), "stillon": dict(PM_NOFIT, on=True, why="cap")}
+PM = {"body": dict(PM_FIT), "last": None}
 SIM_LOCK = threading.Lock()
 # (polar step, state, seconds, round, polarAlt, polarAz): the measured error shows from the first correction on.
 ALIGN = [("first", "exposing", 2.0, 0, None, None), ("first", "solving", 1.5, 0, None, None),
@@ -359,6 +372,15 @@ def optics_post(body):
 
 def sim_post(path, body):
     with SIM_LOCK:
+        if path == "/api/cam/solve" and "pm" in body:
+            b, PM["last"] = PM["body"], body["pm"]
+            if body["pm"] == "off":
+                b.update(on=False, state="off")
+            elif body["pm"] == "on":
+                b.update(PM_FIT, on=True)
+            elif body["pm"] == "clear":
+                PM["body"] = dict(PM_STATES["collect"], points=0, used=0)
+            return
         if path == "/api/cam/darks" and body.get("check"):
             API["/api/cam/darks"]["chk"]["seq"] += 1  # the card was read: the page's darkCheck sees a new seq
             d = API["/api/cam/darks"]
@@ -404,6 +426,7 @@ def reset_sim():
     so one job's state does not show in the next one's shot."""
     FRAME.update(loop="off", t0=0.0, exp=2.0, gain=8, keep=True, centre=None, slew=0.0, arrived=True, mark="")
     CAL["t"] = 0.0
+    PM.update(body=dict(PM_FIT), last=None)
     STATE["overrides"].pop("/api/cam/session", None)  # a Moon start's status (sim_post)
     for k in ("/api/optics", "/api/guide", "/api/cam", "/api/cam/darks"):
         API[k] = json.loads(json.dumps(INITIAL[k]))
@@ -428,7 +451,8 @@ def api_body(api):
         return sim_guide()
     live = sim_solve() if api == "/api/cam/solve" else sim_af() if api == "/api/focus/auto" else \
         sim_frame() if api == "/api/cam/frame" else None
-    return live if live is not None else API.get(api, {})
+    body = live if live is not None else API.get(api, {})
+    return dict(body, pm=PM["body"]) if api == "/api/cam/solve" else body
 
 
 # The shots show 2026-12-01 23:00 at the site (UTC+3): M42 well up, dark sky. The page gets the same offset (/fake).
@@ -724,6 +748,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, STARS, "image/jpeg")
         if path == "/fake":
             return self.send(200, str(int(OFFSET.total_seconds() * 1000)).encode(), "text/plain")
+        if path == "/mockpm":  # ?state=<name> sets the body; without it, the last POST's action
+            q = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+            if "state" in q:
+                PM.update(body=dict(PM_STATES[q["state"]]), last=None)
+            return self.send(200, json.dumps({"last": PM["last"], "pm": PM["body"]}).encode(), "application/json")
         if path == "/mockold":
             OLD["on"] = "on=1" in query
             return self.send(200, b"ok", "text/plain")

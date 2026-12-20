@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.19] - 2026-12-20
+
+### Added
+- **Pointing model (m25; not bench-tested).** Every good plate solve while the mount tracks adds a point, and the Link
+  fits six small mount errors from them (index offsets, cone, non-perpendicularity, polar error) and gives them to the
+  Drive, which corrects every GoTo, from the phone, the LCD or Stellarium. After a few solves, GoTos land closer to the
+  middle of the frame and Centre on target needs fewer rounds. The Adjust > Align tab has a Pointing model card (state,
+  points, terms, error before and after, Off, On, Clear). The model belongs to the camera position (eyepiece or finder),
+  lives in RAM only, and is cleared by any change of the mount's geometry (a Sync, Set home, the clock or site, steps,
+  an ALT/AZ move) but not by STOP. With points on one pier side only, that side is corrected until the other has points.
+  The phone, LCD and Stellarium read the corrected position, so it jumps when the model loads or clears.
+
 ## [v0.22.0-beta.18] - 2026-12-20
 
 ### Changed

@@ -1,0 +1,251 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 560" width="1240" height="560" font-family="sans-serif"><title>Cone (CH): the tube is not square to the DEC axis</title><rect width="1240" height="560" fill="#fff"/>
+<text x="20" y="32" font-size="22" font-weight="bold" fill="#111">Cone (CH): the tube is not square to the DEC axis</text>
+<text x="21.0" y="68.0" font-size="12" fill="#666" text-anchor="start" font-weight="normal">Top view: the tube on the DEC axis (CH: not square to it)</text>
+<line x1="51.0" y1="221.0" x2="311.0" y2="221.0" stroke="#111" stroke-width="6" stroke-linecap="round"/>
+<text x="51.0" y="211.0" font-size="11" fill="#666" text-anchor="start" font-weight="normal">DEC axis</text>
+<line x1="181.0" y1="221.0" x2="181.0" y2="91.0" stroke="#9bb" stroke-width="7" stroke-linecap="round"/>
+<text x="181.0" y="87.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">square: should be</text>
+<line x1="181.0" y1="221.0" x2="212.4" y2="94.9" stroke="#1f6fd1" stroke-width="7" stroke-linecap="round"/>
+<line x1="181.0" y1="221.0" x2="149.6" y2="94.9" stroke="#e8590c" stroke-width="7" stroke-linecap="round"/>
+<text x="221.0" y="93.0" font-size="11" fill="#1f6fd1" text-anchor="start" font-weight="normal">home side</text>
+<text x="141.0" y="93.0" font-size="11" fill="#e8590c" text-anchor="end" font-weight="normal">flipped side</text>
+<path d="M181.0 131.0 A90.0 90.0 0 0 1 202.8 133.7" fill="none" stroke="#1f6fd1" stroke-width="2.5"/>
+<path d="M159.2 133.7 A90.0 90.0 0 0 1 181.0 131.0" fill="none" stroke="#e8590c" stroke-width="2.5"/>
+<text x="213.0" y="137.0" font-size="13" fill="#e8590c" text-anchor="start" font-weight="bold">CH</text>
+<circle cx="181.0" cy="221.0" r="5.0" fill="#111" stroke="#111" stroke-width="1"/>
+<rect x="360" y="50" width="426" height="380" rx="8" fill="#fafafa" stroke="#ccc"/>
+<text x="573.0" y="72.0" font-size="14" fill="#111" text-anchor="middle" font-weight="bold">Cone, 30′: no model</text>
+<rect x="400.0" y="84.0" width="376.0" height="312.0" fill="#fff" stroke="#bbb"/>
+<line x1="426.9" y1="84.0" x2="426.9" y2="396.0" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="426.9" y="412.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">-6h</text>
+<line x1="507.4" y1="84.0" x2="507.4" y2="396.0" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="507.4" y="412.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">-3h</text>
+<line x1="588.0" y1="84.0" x2="588.0" y2="396.0" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="588.0" y="412.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">0h</text>
+<line x1="668.6" y1="84.0" x2="668.6" y2="396.0" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="668.6" y="412.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">+3h</text>
+<line x1="749.1" y1="84.0" x2="749.1" y2="396.0" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="749.1" y="412.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">+6h</text>
+<line x1="400.0" y1="364.8" x2="776.0" y2="364.8" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="395.0" y="368.8" font-size="11" fill="#666" text-anchor="end" font-weight="normal">-60°</text>
+<line x1="400.0" y1="302.4" x2="776.0" y2="302.4" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="395.0" y="306.4" font-size="11" fill="#666" text-anchor="end" font-weight="normal">-30°</text>
+<line x1="400.0" y1="240.0" x2="776.0" y2="240.0" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="395.0" y="244.0" font-size="11" fill="#666" text-anchor="end" font-weight="normal">0°</text>
+<line x1="400.0" y1="177.6" x2="776.0" y2="177.6" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="395.0" y="181.6" font-size="11" fill="#666" text-anchor="end" font-weight="normal">30°</text>
+<line x1="400.0" y1="115.2" x2="776.0" y2="115.2" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="395.0" y="119.2" font-size="11" fill="#666" text-anchor="end" font-weight="normal">60°</text>
+<text x="588.0" y="426.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">hour angle (east -, west +)</text>
+<line x1="426.9" y1="364.8" x2="448.9" y2="364.8" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="451.9,364.8 446.9,367.3 446.9,362.3" fill="#1f6fd1"/>
+<circle cx="426.9" cy="364.8" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="426.9" y1="302.4" x2="438.3" y2="302.4" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="441.3,302.4 436.3,304.9 436.3,299.9" fill="#1f6fd1"/>
+<circle cx="426.9" cy="302.4" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="426.9" y1="240.0" x2="436.4" y2="240.0" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="439.4,240.0 434.4,242.5 434.4,237.5" fill="#1f6fd1"/>
+<circle cx="426.9" cy="240.0" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="426.9" y1="177.6" x2="438.3" y2="177.6" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="441.3,177.6 436.3,180.1 436.3,175.1" fill="#1f6fd1"/>
+<circle cx="426.9" cy="177.6" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="426.9" y1="115.2" x2="448.9" y2="115.2" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="451.9,115.2 446.9,117.7 446.9,112.7" fill="#1f6fd1"/>
+<circle cx="426.9" cy="115.2" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="507.4" y1="364.8" x2="529.5" y2="364.8" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="532.5,364.8 527.5,367.3 527.5,362.3" fill="#1f6fd1"/>
+<circle cx="507.4" cy="364.8" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="507.4" y1="302.4" x2="518.9" y2="302.4" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="521.9,302.4 516.9,304.9 516.9,299.9" fill="#1f6fd1"/>
+<circle cx="507.4" cy="302.4" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="507.4" y1="240.0" x2="517.0" y2="240.0" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="520.0,240.0 515.0,242.5 515.0,237.5" fill="#1f6fd1"/>
+<circle cx="507.4" cy="240.0" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="507.4" y1="177.6" x2="518.9" y2="177.6" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="521.9,177.6 516.9,180.1 516.9,175.1" fill="#1f6fd1"/>
+<circle cx="507.4" cy="177.6" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="507.4" y1="115.2" x2="529.5" y2="115.2" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="532.5,115.2 527.5,117.7 527.5,112.7" fill="#1f6fd1"/>
+<circle cx="507.4" cy="115.2" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="588.0" y1="364.8" x2="610.1" y2="364.8" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="613.1,364.8 608.1,367.3 608.1,362.3" fill="#1f6fd1"/>
+<circle cx="588.0" cy="364.8" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="588.0" y1="302.4" x2="599.5" y2="302.4" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="602.5,302.4 597.5,304.9 597.5,299.9" fill="#1f6fd1"/>
+<circle cx="588.0" cy="302.4" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="588.0" y1="240.0" x2="597.5" y2="240.0" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="600.5,240.0 595.5,242.5 595.5,237.5" fill="#1f6fd1"/>
+<circle cx="588.0" cy="240.0" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="588.0" y1="177.6" x2="599.5" y2="177.6" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="602.5,177.6 597.5,180.1 597.5,175.1" fill="#1f6fd1"/>
+<circle cx="588.0" cy="177.6" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="588.0" y1="115.2" x2="610.1" y2="115.2" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="613.1,115.2 608.1,117.7 608.1,112.7" fill="#1f6fd1"/>
+<circle cx="588.0" cy="115.2" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="668.6" y1="364.8" x2="690.6" y2="364.8" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="693.6,364.8 688.6,367.3 688.6,362.3" fill="#1f6fd1"/>
+<circle cx="668.6" cy="364.8" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="668.6" y1="302.4" x2="680.0" y2="302.4" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="683.0,302.4 678.0,304.9 678.0,299.9" fill="#1f6fd1"/>
+<circle cx="668.6" cy="302.4" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="668.6" y1="240.0" x2="678.1" y2="240.0" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="681.1,240.0 676.1,242.5 676.1,237.5" fill="#1f6fd1"/>
+<circle cx="668.6" cy="240.0" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="668.6" y1="177.6" x2="680.0" y2="177.6" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="683.0,177.6 678.0,180.1 678.0,175.1" fill="#1f6fd1"/>
+<circle cx="668.6" cy="177.6" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="668.6" y1="115.2" x2="690.6" y2="115.2" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="693.6,115.2 688.6,117.7 688.6,112.7" fill="#1f6fd1"/>
+<circle cx="668.6" cy="115.2" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="749.1" y1="364.8" x2="771.2" y2="364.8" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="774.2,364.8 769.2,367.3 769.2,362.3" fill="#1f6fd1"/>
+<circle cx="749.1" cy="364.8" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="749.1" y1="302.4" x2="760.6" y2="302.4" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="763.6,302.4 758.6,304.9 758.6,299.9" fill="#1f6fd1"/>
+<circle cx="749.1" cy="302.4" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="749.1" y1="240.0" x2="758.7" y2="240.0" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="761.7,240.0 756.7,242.5 756.7,237.5" fill="#1f6fd1"/>
+<circle cx="749.1" cy="240.0" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="749.1" y1="177.6" x2="760.6" y2="177.6" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="763.6,177.6 758.6,180.1 758.6,175.1" fill="#1f6fd1"/>
+<circle cx="749.1" cy="177.6" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="749.1" y1="115.2" x2="771.2" y2="115.2" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="774.2,115.2 769.2,117.7 769.2,112.7" fill="#1f6fd1"/>
+<circle cx="749.1" cy="115.2" r="1.8" fill="#1f6fd1" stroke="#1f6fd1" stroke-width="0.5"/>
+<line x1="426.9" y1="364.8" x2="404.8" y2="364.8" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="401.8,364.8 406.8,362.3 406.8,367.3" fill="#e8590c"/>
+<circle cx="426.9" cy="364.8" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="426.9" y1="302.4" x2="415.4" y2="302.4" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="412.4,302.4 417.4,299.9 417.4,304.9" fill="#e8590c"/>
+<circle cx="426.9" cy="302.4" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="426.9" y1="240.0" x2="417.3" y2="240.0" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="414.3,240.0 419.3,237.5 419.3,242.5" fill="#e8590c"/>
+<circle cx="426.9" cy="240.0" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="426.9" y1="177.6" x2="415.4" y2="177.6" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="412.4,177.6 417.4,175.1 417.4,180.1" fill="#e8590c"/>
+<circle cx="426.9" cy="177.6" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="426.9" y1="115.2" x2="404.8" y2="115.2" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="401.8,115.2 406.8,112.7 406.8,117.7" fill="#e8590c"/>
+<circle cx="426.9" cy="115.2" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="507.4" y1="364.8" x2="485.4" y2="364.8" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="482.4,364.8 487.4,362.3 487.4,367.3" fill="#e8590c"/>
+<circle cx="507.4" cy="364.8" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="507.4" y1="302.4" x2="496.0" y2="302.4" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="493.0,302.4 498.0,299.9 498.0,304.9" fill="#e8590c"/>
+<circle cx="507.4" cy="302.4" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="507.4" y1="240.0" x2="497.9" y2="240.0" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="494.9,240.0 499.9,237.5 499.9,242.5" fill="#e8590c"/>
+<circle cx="507.4" cy="240.0" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="507.4" y1="177.6" x2="496.0" y2="177.6" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="493.0,177.6 498.0,175.1 498.0,180.1" fill="#e8590c"/>
+<circle cx="507.4" cy="177.6" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="507.4" y1="115.2" x2="485.4" y2="115.2" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="482.4,115.2 487.4,112.7 487.4,117.7" fill="#e8590c"/>
+<circle cx="507.4" cy="115.2" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="588.0" y1="364.8" x2="565.9" y2="364.8" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="562.9,364.8 567.9,362.3 567.9,367.3" fill="#e8590c"/>
+<circle cx="588.0" cy="364.8" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="588.0" y1="302.4" x2="576.5" y2="302.4" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="573.5,302.4 578.5,299.9 578.5,304.9" fill="#e8590c"/>
+<circle cx="588.0" cy="302.4" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="588.0" y1="240.0" x2="578.5" y2="240.0" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="575.5,240.0 580.5,237.5 580.5,242.5" fill="#e8590c"/>
+<circle cx="588.0" cy="240.0" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="588.0" y1="177.6" x2="576.5" y2="177.6" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="573.5,177.6 578.5,175.1 578.5,180.1" fill="#e8590c"/>
+<circle cx="588.0" cy="177.6" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="588.0" y1="115.2" x2="565.9" y2="115.2" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="562.9,115.2 567.9,112.7 567.9,117.7" fill="#e8590c"/>
+<circle cx="588.0" cy="115.2" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="668.6" y1="364.8" x2="646.5" y2="364.8" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="643.5,364.8 648.5,362.3 648.5,367.3" fill="#e8590c"/>
+<circle cx="668.6" cy="364.8" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="668.6" y1="302.4" x2="657.1" y2="302.4" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="654.1,302.4 659.1,299.9 659.1,304.9" fill="#e8590c"/>
+<circle cx="668.6" cy="302.4" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="668.6" y1="240.0" x2="659.0" y2="240.0" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="656.0,240.0 661.0,237.5 661.0,242.5" fill="#e8590c"/>
+<circle cx="668.6" cy="240.0" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="668.6" y1="177.6" x2="657.1" y2="177.6" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="654.1,177.6 659.1,175.1 659.1,180.1" fill="#e8590c"/>
+<circle cx="668.6" cy="177.6" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="668.6" y1="115.2" x2="646.5" y2="115.2" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="643.5,115.2 648.5,112.7 648.5,117.7" fill="#e8590c"/>
+<circle cx="668.6" cy="115.2" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="749.1" y1="364.8" x2="727.1" y2="364.8" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="724.1,364.8 729.1,362.3 729.1,367.3" fill="#e8590c"/>
+<circle cx="749.1" cy="364.8" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="749.1" y1="302.4" x2="737.7" y2="302.4" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="734.7,302.4 739.7,299.9 739.7,304.9" fill="#e8590c"/>
+<circle cx="749.1" cy="302.4" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="749.1" y1="240.0" x2="739.6" y2="240.0" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="736.6,240.0 741.6,237.5 741.6,242.5" fill="#e8590c"/>
+<circle cx="749.1" cy="240.0" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="749.1" y1="177.6" x2="737.7" y2="177.6" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="734.7,177.6 739.7,175.1 739.7,180.1" fill="#e8590c"/>
+<circle cx="749.1" cy="177.6" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<line x1="749.1" y1="115.2" x2="727.1" y2="115.2" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="724.1,115.2 729.1,112.7 729.1,117.7" fill="#e8590c"/>
+<circle cx="749.1" cy="115.2" r="1.8" fill="#e8590c" stroke="#e8590c" stroke-width="0.5"/>
+<rect x="798" y="50" width="426" height="380" rx="8" fill="#fafafa" stroke="#ccc"/>
+<text x="1011.0" y="72.0" font-size="14" fill="#111" text-anchor="middle" font-weight="bold">With the model</text>
+<rect x="838.0" y="84.0" width="376.0" height="312.0" fill="#fff" stroke="#bbb"/>
+<line x1="864.9" y1="84.0" x2="864.9" y2="396.0" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="864.9" y="412.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">-6h</text>
+<line x1="945.4" y1="84.0" x2="945.4" y2="396.0" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="945.4" y="412.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">-3h</text>
+<line x1="1026.0" y1="84.0" x2="1026.0" y2="396.0" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="1026.0" y="412.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">0h</text>
+<line x1="1106.6" y1="84.0" x2="1106.6" y2="396.0" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="1106.6" y="412.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">+3h</text>
+<line x1="1187.1" y1="84.0" x2="1187.1" y2="396.0" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="1187.1" y="412.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">+6h</text>
+<line x1="838.0" y1="364.8" x2="1214.0" y2="364.8" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="833.0" y="368.8" font-size="11" fill="#666" text-anchor="end" font-weight="normal">-60°</text>
+<line x1="838.0" y1="302.4" x2="1214.0" y2="302.4" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="833.0" y="306.4" font-size="11" fill="#666" text-anchor="end" font-weight="normal">-30°</text>
+<line x1="838.0" y1="240.0" x2="1214.0" y2="240.0" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="833.0" y="244.0" font-size="11" fill="#666" text-anchor="end" font-weight="normal">0°</text>
+<line x1="838.0" y1="177.6" x2="1214.0" y2="177.6" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="833.0" y="181.6" font-size="11" fill="#666" text-anchor="end" font-weight="normal">30°</text>
+<line x1="838.0" y1="115.2" x2="1214.0" y2="115.2" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
+<text x="833.0" y="119.2" font-size="11" fill="#666" text-anchor="end" font-weight="normal">60°</text>
+<text x="1026.0" y="426.0" font-size="11" fill="#666" text-anchor="middle" font-weight="normal">hour angle (east -, west +)</text>
+<circle cx="864.9" cy="364.8" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="864.9" cy="302.4" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="864.9" cy="240.0" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="864.9" cy="177.6" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="864.9" cy="115.2" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="945.4" cy="364.8" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="945.4" cy="302.4" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="945.4" cy="240.0" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="945.4" cy="177.6" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="945.4" cy="115.2" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1026.0" cy="364.8" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1026.0" cy="302.4" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1026.0" cy="240.0" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1026.0" cy="177.6" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1026.0" cy="115.2" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1106.6" cy="364.8" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1106.6" cy="302.4" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1106.6" cy="240.0" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1106.6" cy="177.6" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1106.6" cy="115.2" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1187.1" cy="364.8" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1187.1" cy="302.4" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1187.1" cy="240.0" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1187.1" cy="177.6" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<circle cx="1187.1" cy="115.2" r="3.2" fill="#2a9d3f" stroke="#2a9d3f" stroke-width="0.5"/>
+<text x="1026.0" y="206.8" font-size="12" fill="#2a9d3f" text-anchor="middle" font-weight="bold">every GoTo lands on its target</text>
+<text x="1026.0" y="222.8" font-size="12" fill="#2a9d3f" text-anchor="middle" font-weight="normal">leftover under 0.1″</text>
+<line x1="366.0" y1="454.0" x2="389.0" y2="454.0" stroke="#1f6fd1" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="392.0,454.0 387.0,456.5 387.0,451.5" fill="#1f6fd1"/>
+<text x="398.0" y="458.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">home side</text>
+<line x1="476.0" y1="454.0" x2="499.0" y2="454.0" stroke="#e8590c" stroke-width="1.6" stroke-linecap="round"/>
+<polygon points="502.0,454.0 497.0,456.5 497.0,451.5" fill="#e8590c"/>
+<text x="508.0" y="458.0" font-size="12" fill="#111" text-anchor="start" font-weight="normal">flipped side</text>
+<text x="616.0" y="458.0" font-size="12" fill="#666" text-anchor="start" font-weight="normal">Arrows: target to where an uncorrected GoTo lands, drawn 14 times longer than the shift.</text>
+<text x="20" y="488" font-size="15" fill="#111">What it is: the optical axis leans off the plane square to the DEC axis, so the tube sweeps a cone instead of a great circle.</text>
+<text x="20" y="512" font-size="15" fill="#111">Shift: the GoTo misses along hour angle, more toward the poles (it grows as 1/cos of declination), and the opposite way after a flip.</text>
+<text x="20" y="536" font-size="15" fill="#111">The model fits CH from points on both pier sides (or a wide spread in declination) and moves the GoTo to cancel it.</text>
+</svg>

@@ -67,6 +67,7 @@ struct MountSnapshot
     uint8_t homeSet;
     bool siteSet;
     uint8_t faultCode;  // 0 = none
+    uint16_t pmEpoch;   // the pointing model's geometry epoch (m25, core/PointingState): the :XU field 18
     uint8_t supplyVoltage;  // applied: 12, 15, 20 or 24 (0 = unknown, shown as the default)
     // Supply sense (SUPPLY_SENSE): built in, smoothed reading in mV (0 = none), choice stable for 2 s (0 = none).
     bool supplySense;

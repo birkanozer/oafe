@@ -32,6 +32,10 @@ Yes, but one controls and the others watch: they see the status and images and c
 banner moves control after the first phone agrees, or after 30 s without an answer
 ([One controlling phone](Link-and-Phone-Guide#one-controlling-phone)).
 
+**Why did my GoTos get closer after a few solves, then drift back after a Sync?**
+
+The Link learns your mount's small errors from plate solves and corrects every GoTo ([Pointing Model](Pointing-Model)). A Sync, Set home, a new site or an ALT/AZ move changes the mount's geometry and clears it; it fills again from the next solves.
+
 **Does it work with Stellarium?**
 Yes: telescope type Meade LX200, the Link's IP, port 4030 (over WiFi), or the Drive's USB port at 19200 baud.
 [Link and Phone Guide](Link-and-Phone-Guide#stellarium).

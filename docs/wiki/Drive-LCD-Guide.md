@@ -239,6 +239,8 @@ Each row opens its editor:
 Changing the date, time, UTC offset or longitude after a Sync asks **Clears Sync. Sure?** first (click = yes, hold =
 cancel): the Sync is no longer valid then. The phone sets all of this for you when it connects.
 
+A Sync, Set home, the site or clock settings above, the motor steps and any ALT or AZ move also clear the [Pointing Model](Pointing-Model) (the phone's GoTo correction); a STOP does not. It fits itself again from the next plate solves.
+
 ## Network
 
 | Own WiFi | On a phone hotspot | No Link |

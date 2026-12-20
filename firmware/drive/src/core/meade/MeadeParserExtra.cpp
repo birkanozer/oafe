@@ -4,12 +4,13 @@
  *
  * Two-level dispatch: :X<family><leaf-payload> where family is one of
  * FR (factory reset), D (drift alignment), G (Get-leaves), S (Set-leaves),
- * L (Level-leaves) or N (network leaves, MeadeParserNetwork.cpp).
+ * L (Level-leaves), N (network leaves, MeadeParserNetwork.cpp) or P (the pointing model, OAFE m25).
  */
 
 #include "MeadeParser.hpp"
 #include "MeadeParserHelpers.hpp"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -366,6 +367,74 @@ void handleExtraLevelLeaf(MeadeResponse &r, const char *leafInput, IMeadeExtraHa
     fillLevelUnknownResponse(r, echoed);
 }
 
+// :XP (OAFE m25, docs/lx200-extensions.md): the pointing model. Any client may send it: every value is checked strictly
+// (digits, ranges, separators, nothing after the last field); anything malformed or refused replies "0#" and changes
+// nothing.
+void handleExtraPointingLeaf(MeadeResponse &r, const char *leaf, IMeadeExtraHandlers &h)
+{
+    const char *p = leaf + 1;
+    bool ok       = false;
+    char out[64];
+    switch (leaf[0])
+    {
+        case 'R':  // the raw position: <raArcsec>,<decArcSec>,<side 0|1>,<epoch>,<lstSec>
+            {
+                ExtraPointingRaw raw;
+                if (*p == '\0' && h.onPointingRaw(raw))
+                {
+                    snprintf(out, sizeof out, "%ld,%ld,%d,%u,%ld", raw.raArcsec, raw.decArcsec, raw.flipped ? 1 : 0, raw.epoch, raw.lstSec);
+                    fillFramedTextResponse(r, out);
+                    return;
+                }
+                break;
+            }
+        case 'T':  // <k 0..5>,<arcsec -7200..7200>
+            {
+                unsigned k = 0, v = 0;
+                ok                  = readUnsigned(p, 1, 5, k) && expect(p, ',');
+                const bool negative = ok && expect(p, '-');
+                ok                  = ok && readUnsigned(p, 4, 7200, v) && *p == '\0'
+                     && h.onPointingStage(static_cast<uint8_t>(k), negative ? -static_cast<long>(v) : static_cast<long>(v));
+                break;
+            }
+        case 'A':  // <epoch 0..65535>,<sides 1..3>
+            {
+                unsigned epoch = 0, sides = 0;
+                ok = readUnsigned(p, 5, 65535, epoch) && expect(p, ',') && readUnsigned(p, 1, 3, sides) && sides > 0 && *p == '\0'
+                     && h.onPointingActivate(epoch, static_cast<uint8_t>(sides));
+                break;
+            }
+        case 'C':
+            ok = *p == '\0' && h.onPointingClear();
+            break;
+        case 'G':  // <on>,<epoch>,<ih>,<id>,<ch>,<np>,<ma>,<me>,<sides>
+            {
+                ExtraPointingState st;
+                if (*p == '\0' && h.onPointingState(st))
+                {
+                    snprintf(out,
+                             sizeof out,
+                             "%d,%u,%ld,%ld,%ld,%ld,%ld,%ld,%u",
+                             st.on ? 1 : 0,
+                             st.epoch,
+                             st.terms[0],
+                             st.terms[1],
+                             st.terms[2],
+                             st.terms[3],
+                             st.terms[4],
+                             st.terms[5],
+                             st.sides);
+                    fillFramedTextResponse(r, out);
+                    return;
+                }
+                break;
+            }
+        default:
+            break;
+    }
+    fillIntResponse(r, ok ? 1 : 0);
+}
+
 }  // namespace
 
 void handleMeadeExtra(MeadeResponse &r, const char *suffix, IMeadeExtraHandlers &h)
@@ -410,6 +479,12 @@ void handleMeadeExtra(MeadeResponse &r, const char *suffix, IMeadeExtraHandlers 
     if (startsWith(suffix, "N"))
     {
         handleMeadeExtraNet(r, suffix + 1, h);
+        return;
+    }
+
+    if (startsWith(suffix, "P"))
+    {
+        handleExtraPointingLeaf(r, suffix + 1, h);
         return;
     }
 }

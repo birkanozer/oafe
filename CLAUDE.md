@@ -272,6 +272,9 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   without a master dark before any move); one in-memory frame, m18's photometry, one line in the night's `SKY.txt`
   (no frame, pointing or time on the card); back to the tracked target with a Centre, or home. Idle arrival within 1°
   of the zenith still returns (no frame), farther counts as a STOP.
+- 2026-12-20 Pointing model (m25): the Link fits six TPoint-form terms (IH, ID, CH, NP, MA, ME) from solved points, the Drive applies them
+  to every GoTo (`firmware/common/oafe_pointing` is the one formula); one model per camera position, RAM only, a side mask (a
+  one-sided fit corrects only its side), cleared by every geometry change (`:XU#` field 18), not by STOP.
 - 2026-12-20 Moon sessions (m23): a Moon (x1) preset on the Camera page; the Link meters the disc with up to 4 short probes
   and locks only a measured unclipped exposure, shoots 50 or 100 frames at gain x1 with no master dark and no guiding,
   refuses (nomoon, moonedge, moonbig, field under 40′) before writing to the card, aligns by the disc centroid (moonlost

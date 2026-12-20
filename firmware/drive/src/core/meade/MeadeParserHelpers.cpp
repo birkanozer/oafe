@@ -611,6 +611,38 @@ void fillLevelUnknownResponse(MeadeResponse &r, const char *echoedCmd)
     writeTerminator(r);
 }
 
+// 1..maxDigits decimal digits at p, value at most maxValue; p moves past them. No sign, no overflow.
+bool readUnsigned(const char *&p, int maxDigits, unsigned maxValue, unsigned &out)
+{
+    unsigned v = 0;
+    int n      = 0;
+    while (*p >= '0' && *p <= '9')
+    {
+        if (++n > maxDigits)
+        {
+            return false;
+        }
+        v = v * 10 + static_cast<unsigned>(*p - '0');
+        ++p;
+    }
+    if (n == 0 || v > maxValue)
+    {
+        return false;
+    }
+    out = v;
+    return true;
+}
+
+bool expect(const char *&p, char c)
+{
+    if (*p != c)
+    {
+        return false;
+    }
+    ++p;
+    return true;
+}
+
 }  // namespace meade
 }  // namespace core
 }  // namespace oat

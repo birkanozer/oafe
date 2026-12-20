@@ -163,6 +163,9 @@ void Mount::clearConfiguration()
     EEPROMStore::clearConfiguration();
     initializeVariables();
     readConfiguration();
+#if OAFE_STM32
+    _pointing.geometryChanged();  // m25: steps, limits and the references are reset
+#endif
 }
 
 /////////////////////////////////
@@ -304,6 +307,7 @@ void Mount::configureHemisphere(bool inNorthern, bool force)
         endFineForMove();       // a fine move booked before the counters reset (backlash observed too)
         _backlash[0].forget();  // the counter's direction sense flipped
         _fineRem[0] = 0;
+        _pointing.geometryChanged();  // m25: the RA counter and the home reference change
 #endif
 
         LOG(DEBUG_ANY, "[SYSTEM]: Reset RA and TRK positions to 0");
@@ -1189,6 +1193,12 @@ float Mount::getStepsPerDegree(StepperAxis which)
 // Function to set steps per degree for each axis. This function stores the value in persistent storage.
 void Mount::setStepsPerDegree(StepperAxis which, float steps)
 {
+#if OAFE_STM32
+    if ((which == DEC_STEPS && steps != _stepsPerDECDegree) || (which == RA_STEPS && steps != _stepsPerRADegree))
+    {
+        _pointing.geometryChanged();  // m25: the counters mean other angles now
+    }
+#endif
     if (which == DEC_STEPS)
     {
         _stepsPerDECDegree = steps;
@@ -1458,6 +1468,9 @@ void Mount::setLST(const DayTime &lst)
     _zeroPosRA.addHours(6);  // shift allcoordinates by 90° for EQ mount movement
     #endif
 #endif
+#if OAFE_STM32
+    _pointing.geometryChanged();  // m25: a new RA home reference (:SS, :SH, every date, time or longitude change)
+#endif
     LOG(DEBUG_MOUNT, "[MOUNT]: Set LST and ZeroPosRA to: %s", _LST.ToString());
 }
 
@@ -1543,6 +1556,11 @@ Declination &Mount::targetDEC()
 // Get current RA value.
 const DayTime Mount::currentRA() const
 {
+    return currentRAHours();
+}
+
+float Mount::currentRAHours() const
+{
     // How many steps moves the RA ring one sidereal hour along. One sidereal hour moves just shy of 15 degrees
     float stepsPerSiderealHour = _stepsPerRADegree * siderealDegreesInHour;              // u-steps/degree * degrees/hr = u-steps/hr
     float hourPos              = -_stepperRA->currentPosition() / stepsPerSiderealHour;  // u-steps / u-steps/hr = hr
@@ -1593,6 +1611,7 @@ void Mount::syncPosition(DayTime ra, Declination dec)
 #if OAFE_STM32
     _homeReferencePending = false;  // located: the home reference is final
     endFineForMove();               // the counters it reads hold a fine move only once it is booked
+    _pointing.geometryChanged();    // m25: first, so the Sync and its step computation below run with no model
 #endif
     long solutions[6];
     _targetDEC = dec;
@@ -2433,6 +2452,10 @@ void Mount::applyMotorConfig(const core::MotorConfig &want)
             if (ch.invert)
             {
                 drv->shaft(w.invert);
+                if (m < 2)
+                {
+                    _pointing.geometryChanged();  // m25: RA or DEC turns the other way
+                }
             }
         }
         if (fitted && ch.motion)
@@ -3184,6 +3207,9 @@ bool Mount::enableAzMotor()
         return false;  // UART did not answer at boot: never run on the board's VREF current, and do not step virtually
     }
     digitalWrite(AZ_EN_PIN, LOW);  // Logic LOW to enable driver
+        #if OAFE_STM32
+    _pointing.geometryChanged();  // m25: called right before every AZ move (all sources): it turns the polar axis
+        #endif
     // Let loop() disable the driver again, even if the move turns out to be zero steps
     // (e.g. move to home while already at home), so it never stays powered.
     _azAltWasRunning = true;
@@ -3199,6 +3225,9 @@ bool Mount::enableAltMotor()
         return false;  // See enableAzMotor()
     }
     digitalWrite(ALT_EN_PIN, LOW);  // Logic LOW to enable driver
+        #if OAFE_STM32
+    _pointing.geometryChanged();  // m25: see enableAzMotor()
+        #endif
     // See enableAzMotor()
     _azAltWasRunning = true;
     #endif
@@ -3375,6 +3404,9 @@ void Mount::setTrackingStepperPos(long stepPos)
 {
     BACKLASH_SETTLE();
     _stepperTRK->setCurrentPosition(stepPos);
+#if OAFE_STM32
+    _pointing.geometryChanged();  // m25: the tracked hours, so the RA home, change
+#endif
 }
 
 void Mount::setStatus(int state)
@@ -4958,6 +4990,9 @@ void Mount::setHome(bool clearZeroPos)
     #endif
 #endif
     _zeroPosDEC = 0.0f;
+#if OAFE_STM32
+    _pointing.geometryChanged();  // m25
+#endif
 
     BACKLASH_SETTLE();
     _stepperRA->setCurrentPosition(0);
@@ -5020,6 +5055,7 @@ void Mount::setHomeAxis(int axis)
             }
             _zeroPosRA = calculateLst();
             _zeroPosRA.addHours(core::homeRaOffsetHours(inNorthernHemisphere));  // same as setHome()
+            _pointing.geometryChanged();                                         // m25
             _stepperRA->setCurrentPosition(0);
             _stepperTRK->setCurrentPosition(0);
             _fineRem[0]           = 0;
@@ -5033,6 +5069,7 @@ void Mount::setHomeAxis(int axis)
             stopSlewing(NORTH | SOUTH);
             waitUntilStopped(NORTH | SOUTH);
             _zeroPosDEC = 0.0f;
+            _pointing.geometryChanged();  // m25
             _stepperDEC->setCurrentPosition(0);
             _stepperGUIDE->setCurrentPosition(0);
             _fineRem[1]    = 0;
@@ -5071,6 +5108,7 @@ void Mount::applyPendingHomeReference()
     }
     _zeroPosRA = calculateLst();
     _zeroPosRA.addHours(core::homeRaOffsetHours(inNorthernHemisphere));  // same as setHome()
+    _pointing.geometryChanged();                                         // m25
     _targetRA   = currentRA();  // DEC's reference (0) is never pending: a DEC-only home must survive this
 }
 
@@ -5101,10 +5139,49 @@ core::HomeFixOut Mount::homeFromSolve(float raHours, float decDeg, bool apply)
         _stepperDEC->setCurrentPosition(o.decSteps);
         _zeroPosRA            = DayTime(o.zeroRaHours);
         _zeroPosDEC           = 0.0f;
+        _pointing.geometryChanged();  // m25
         _targetRA             = currentRA();
         _homeReferencePending = false;  // located
     }
     return o;
+}
+
+void Mount::rawPosition(float &raHours, float &decDeg, bool &flipped) const
+{
+    raHours               = currentRAHours();
+    const float degreePos = (_stepperDEC->currentPosition() / _stepsPerDECDegree) + _zeroPosDEC;  // as currentDEC()
+    flipped               = degreePos < 0;
+    decDeg                = inNorthernHemisphere ? 90.0f - fabsf(degreePos) : fabsf(degreePos) - 90.0f;  // Declination.cpp
+}
+
+void Mount::skyPosition(DayTime &ra, Declination &dec)
+{
+    float raHours, decDeg;
+    bool flipped;
+    rawPosition(raHours, decDeg, flipped);
+    if (!_pointing.covers(flipped))
+    {
+        ra  = currentRA();
+        dec = currentDEC();
+        return;
+    }
+    _pointing.reading(calculateLst().getTotalHours(), flipped, raHours, decDeg);
+    ra  = DayTime(raHours);
+    dec = Declination::fromCelestialSeconds(lroundf(decDeg * 3600.0f));
+}
+
+int Mount::pointingTarget(float &raHours, Declination &dec, float limL, float limR) const
+{
+    float decDeg = core::Declination::axisToCelestialSeconds(dec.getTotalSeconds(), inNorthernHemisphere) / 3600.0f;
+    // calculateLst() only reads the clock; it is not const upstream
+    const float lst = _pointing.on() ? const_cast<Mount *>(this)->calculateLst().getTotalHours() : 0.0f;
+    const int solution
+        = _pointing.gotoTarget(lst, _zeroPosRA.getTotalHours() + getTrackedHours(), limL, limR, _raPhysicalLimit, raHours, decDeg);
+    if (_pointing.on())
+    {
+        dec = Declination::fromCelestialSeconds(lroundf(decDeg * 3600.0f));
+    }
+    return solution;
 }
 
 bool Mount::azDriverFailed() const
@@ -5177,6 +5254,18 @@ void Mount::calculateRAandDECSteppers(long &targetRASteps, long &targetDECSteps,
         _stepperTRK->currentPosition());
     DayTime raTarget      = _targetRA;
     Declination decTarget = _targetDEC;
+#if OAFE_STM32
+    // No southern swap (m24, test_south_sim H3), clamped to the ring so the side chosen fits whenever one does
+    // (core::gotoFlipLimit).
+    float const RALimitL = -core::gotoFlipLimit(_raLimitLeft, _raPhysicalLimit);
+    float const RALimitR = core::gotoFlipLimit(_raLimitRight, _raPhysicalLimit);
+    // m25: the pointing model's raw target on the side the GoTo takes (test_pointing_state). Every step below comes from
+    // it, so startSlewingToTarget's ring guard checks the corrected steps; _targetRA/_targetDEC stay the client's sky
+    // target. RA as a float shift (DayTime holds whole seconds), DEC as the raw target; the side drives the chain below.
+    float rawRAHours       = _targetRA.getTotalHours();
+    const int solution     = pointingTarget(rawRAHours, decTarget, RALimitL, RALimitR);
+    const float pointingRA = core::wrapHours12(rawRAHours - _targetRA.getTotalHours());
+#endif
 
     // Calculate how far from the home position this new target is.
     raTarget.subtractTime(_zeroPosRA);
@@ -5187,6 +5276,9 @@ void Mount::calculateRAandDECSteppers(long &targetRASteps, long &targetDECSteps,
 
     // Where do we want to move RA to?
     float moveRA = raTarget.getTotalHours();
+#if OAFE_STM32
+    moveRA += pointingRA;
+#endif
     LOG(DEBUG_COORD_CALC, "[MOUNT]: CalcSteppersIn: moveRA (target) is %f", moveRA);
 
     // Total hours of tracking-to-date
@@ -5199,6 +5291,9 @@ void Mount::calculateRAandDECSteppers(long &targetRASteps, long &targetDECSteps,
 
     // Delta between target RA and home position with a normalized range of -12 hr to 12 hr
     float homeTargetDeltaRA = _targetRA.getTotalHours() - homeRA;
+#if OAFE_STM32
+    homeTargetDeltaRA += pointingRA;
+#endif
     LOG(DEBUG_COORD_CALC,
         "[MOUNT]: CalcSteppersIn: Delta of home to targetRA (%f) is %f (will use to check limits) ",
         _targetRA.getTotalHours(),
@@ -5252,12 +5347,7 @@ void Mount::calculateRAandDECSteppers(long &targetRASteps, long &targetDECSteps,
   * sections around the home position of RA. The tracking time will still be limited to around 2h in
   * worst case if the target is located right before the 5h mark during slewing. 
   */
-#if OAFE_STM32
-    // No southern swap (m24, test_south_sim H3), clamped to the ring so the side chosen fits whenever one does
-    // (core::gotoFlipLimit).
-    float const RALimitL = -core::gotoFlipLimit(_raLimitLeft, _raPhysicalLimit);
-    float const RALimitR = core::gotoFlipLimit(_raLimitRight, _raPhysicalLimit);
-#else
+#if !OAFE_STM32
     float const RALimitL = inNorthernHemisphere ? -_raLimitLeft : -_raLimitRight;
     float const RALimitR = inNorthernHemisphere ? _raLimitRight : _raLimitLeft;
 #endif
@@ -5278,7 +5368,11 @@ void Mount::calculateRAandDECSteppers(long &targetRASteps, long &targetDECSteps,
     LOG(DEBUG_COORD_CALC, "[MOUNT]: CalcSteppersIn: Solution 3: %f, %f", -(moveRA + 12.0f), -moveDEC);
 
     // If we reach the limit in the positive direction ...
+#if OAFE_STM32
+    if (solution == 1)  // the same test without a model (core::gotoSolution); with one, the side pointingTarget picked
+#else
     if (homeTargetDeltaRA > RALimitR)
+#endif
     {
         LOG(DEBUG_COORD_CALC,
             "[MOUNT]: CalcSteppersIn: Using Solution 2, since hometargetDeltaRA %f (RA:%f) is past max limit %f, inverting both axes",
@@ -5292,7 +5386,11 @@ void Mount::calculateRAandDECSteppers(long &targetRASteps, long &targetDECSteps,
         LOG(DEBUG_COORD_CALC, "[MOUNT]: CalcSteppersIn: Adjusted Target. RA: %f, DEC: %f", moveRA, moveDEC);
     }
     // If we reach the limit in the negative direction...
+#if OAFE_STM32
+    else if (solution == 2)
+#else
     else if (homeTargetDeltaRA < RALimitL)
+#endif
     {
         LOG(DEBUG_COORD_CALC,
             "[MOUNT]: CalcSteppersIn: Using solution 3 since homeTargetDeltaRA %f (RA:%f) is past min limit: %f, inverting both axes",
@@ -5666,7 +5764,12 @@ String Mount::DECString(byte type, byte active)
     }
     else
     {
+#if OAFE_STM32
+        DayTime ra;
+        skyPosition(ra, dec);  // m25: :GX and the old LCD read what :GR/:GD read
+#else
         dec = currentDEC();
+#endif
     }
 
     dec.formatString(scratchBuffer, formatStringsDEC[type & FORMAT_STRING_MASK]);
@@ -5694,7 +5797,12 @@ String Mount::RAString(byte type, byte active)
     }
     else
     {
+#if OAFE_STM32
+        Declination dec;
+        skyPosition(ra, dec);  // m25: :GX and the old LCD read what :GR/:GD read
+#else
         ra = currentRA();
+#endif
     }
 
     sprintf(scratchBuffer, formatStringsRA[type & FORMAT_STRING_MASK], ra.getHours(), ra.getMinutes(), ra.getSeconds());

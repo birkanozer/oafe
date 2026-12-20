@@ -143,7 +143,14 @@ long siteSecondsFrom(uint16_t degrees, uint8_t minutes, bool negative)
 
 meade::RaCoordinate MeadeCommandProcessor::onCurrentRa()
 {
+#if OAFE_STM32
+    DayTime ra;
+    Declination dec;
+    _mount->skyPosition(ra, dec);  // m25: through the pointing model while it is on
+    return raFrom(ra);
+#else
     return raFrom(_mount->currentRA());
+#endif
 }
 
 meade::RaCoordinate MeadeCommandProcessor::onTargetRa()
@@ -153,7 +160,14 @@ meade::RaCoordinate MeadeCommandProcessor::onTargetRa()
 
 meade::DecCoordinate MeadeCommandProcessor::onCurrentDec()
 {
+#if OAFE_STM32
+    DayTime ra;
+    Declination dec;
+    _mount->skyPosition(ra, dec);
+    return decFrom(dec);
+#else
     return decFrom(_mount->currentDEC());
+#endif
 }
 
 meade::DecCoordinate MeadeCommandProcessor::onTargetDec()
@@ -992,6 +1006,74 @@ bool MeadeCommandProcessor::onHoldRun(uint8_t axis, int dir, uint8_t rate)
     (void) axis;
     (void) dir;
     (void) rate;
+    return false;
+#endif
+}
+
+// ---- Pointing model (:XP, m25; values already validated by the parser) ----
+
+bool MeadeCommandProcessor::onPointingRaw(meade::ExtraPointingRaw &out)
+{
+#if OAFE_STM32
+    float raHours, decDeg;
+    _mount->rawPosition(raHours, decDeg, out.flipped);
+    out.raArcsec  = lroundf(raHours * 54000.0f) % 1296000L;  // hours to arcseconds, 24 h reads 0
+    out.decArcsec = lroundf(decDeg * 3600.0f);
+    out.epoch     = _mount->pointing().epoch();
+    out.lstSec    = _mount->calculateLst().getTotalSeconds();
+    return true;
+#else
+    (void) out;
+    return false;
+#endif
+}
+
+bool MeadeCommandProcessor::onPointingStage(uint8_t term, long arcsec)
+{
+#if OAFE_STM32
+    return _mount->pointing().stage(term, arcsec);
+#else
+    (void) term;
+    (void) arcsec;
+    return false;
+#endif
+}
+
+bool MeadeCommandProcessor::onPointingActivate(unsigned epoch, uint8_t sides)
+{
+#if OAFE_STM32
+    return _mount->pointing().activate(static_cast<uint16_t>(epoch), sides);
+#else
+    (void) epoch;
+    (void) sides;
+    return false;
+#endif
+}
+
+bool MeadeCommandProcessor::onPointingClear()
+{
+#if OAFE_STM32
+    _mount->pointing().clear();
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool MeadeCommandProcessor::onPointingState(meade::ExtraPointingState &out)
+{
+#if OAFE_STM32
+    const core::PointingState &p = _mount->pointing();
+    out.on                       = p.on();
+    out.epoch                    = p.epoch();
+    for (int k = 0; k < 6; ++k)
+    {
+        out.terms[k] = lroundf(p.terms().v[k]);
+    }
+    out.sides = p.sides();
+    return true;
+#else
+    (void) out;
     return false;
 #endif
 }

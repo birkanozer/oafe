@@ -84,7 +84,7 @@ tracking, the catalog, Images, the settings) and **Retry**.
 | **RA −** / **RA +**, **DEC −** / **DEC +** | Nudge the mount 5″ a tap; hold to repeat. RA + is east, DEC + is north. |
 | **Keep centred** | On by default, only while no session runs: corrects every frame with short guide pulses and solves the frame every 5 minutes for slow drift; a nudge moves the spot it holds. Needs the eyepiece's guide calibration (Settings > Camera); during a session automatic guiding takes over. |
 
-Centre on target moves by a GoTo to the corrected position, never by a Sync, so one bad solve cannot spoil later GoTos.
+Centre on target moves by a GoTo to the corrected position, never by a Sync, so one bad solve cannot spoil later GoTos. Its solves also feed the [Pointing Model](Pointing-Model) (Adjust > Align): after a few of them every GoTo lands closer to the middle, so Centre needs fewer rounds.
 Before each move the Link checks that the mount still tracks and nobody moved or stopped it. It stops with a reason:
 3 moves did not get within 1′, the offset grew after a move, more than 3° off (check the home and the sync), the
 solver's own reasons (too few stars, no match).

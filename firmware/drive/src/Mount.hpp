@@ -22,6 +22,7 @@
     #include "core/HomeFix.hpp"
     #include "core/ManualSlewRamp.hpp"
     #include "core/MotorConfig.hpp"
+    #include "core/PointingState.hpp"
 #endif
 
 #if (INFO_DISPLAY_TYPE != INFO_DISPLAY_TYPE_NONE)
@@ -308,6 +309,7 @@ class Mount
 
     // Get current RA value.
     const DayTime currentRA() const;
+    float currentRAHours() const;  // the same, unrounded (DayTime holds whole seconds)
 
     // Get current DEC value.
     const Declination currentDEC() const;
@@ -417,6 +419,15 @@ class Mount
     }
     bool azDriverFailed() const;
     bool altDriverFailed() const;
+    // The pointing model (m25, core/PointingState): the :XP commands; every geometry change calls geometryChanged().
+    core::PointingState &pointing()
+    {
+        return _pointing;
+    }
+    // The raw position (counters, no model): RA hours unrounded, celestial DEC degrees, flipped = DEC below home.
+    void rawPosition(float &raHours, float &decDeg, bool &flipped) const;
+    // currentRA/currentDEC through the model on a side it covers: what :GR, :GD, :GX and the LCD show (raw while off).
+    void skyPosition(DayTime &ra, Declination &dec);
 #endif
 #if MOUNT_DRIVER_CHECK
     // Settings > Drivers: checks the RA, DEC, AZ and ALT TMC2209s from loop() (core/DriverCheck.hpp). A STOP or any
@@ -850,6 +861,12 @@ class Mount
     bool _altDriverFailed = false;  // ALT UART did not answer: enableAltMotor() keeps EN high
     bool _homeReferencePending = false;  // Set home here ran before date and time: sky reference still to take
     bool _focusDriverFailed = false;  // Focus UART did not answer: enableFocusMotor() keeps EN high
+#if OAFE_STM32
+    core::PointingState _pointing;  // m25: RAM only, no model at boot (the boot's hemisphere setup bumps the epoch)
+    // calculateRAandDECSteppers' m25 step: the raw target for the side the GoTo takes (RA hours, dec in place), that
+    // side's solution (core::gotoSolution's values)
+    int pointingTarget(float &raHours, Declination &dec, float limL, float limR) const;
+#endif
 #if MOUNT_DRIVER_CHECK
     struct CheckAxis
     {

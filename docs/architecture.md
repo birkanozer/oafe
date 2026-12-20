@@ -242,6 +242,30 @@ keeps counter space identical. The Link mirrors this (`core::raAxisHours`, `pola
 equator rule follows the Drive's (latitude 0 counts south). Still open, in BACKLOG: `:Me`, the RA + pad and
 `core::raCounterSign` move west at southern sites (E1).
 
+## 4b. Pointing model (m25; not bench-tested)
+
+The pointing model corrects every GoTo for the mount's own errors: hour-angle and declination index offsets (IH, ID),
+cone (CH), non-perpendicularity (NP) and the polar error (MA, ME), in TPoint form (hour angle H, declination d, pier side
+s = +1 home, -1 flipped): `dH = IH + s*CH*sec d + s*NP*tan d - MA*cos H*tan d + ME*sin H*tan d`,
+`dD = s*ID + MA*sin H + ME*cos H`, sky = raw + delta, RA_sky = RA_raw - dH. Design: `plans/archive/m25-pointing-model/design.md`
+(archived with the milestone).
+
+- **One formula, two users.** `firmware/common/oafe_pointing` (templates, float on the Drive, double on the Link) holds
+  `delta`, `skyFromRaw`, `rawFromSky` (iterated to 1e-5 deg) and the fit's `basis`; both parts link the same files.
+- **The Link fits, the Drive applies.** Every good plate solve taken while tracking and still adds a point (raw `:XPR#`
+  against the solved position) to `core/Pointing` (ring of 64, RAM only). The fit picks the largest of three term groups
+  the points support (A: IH, ID; B: adds MA, ME; C: adds CH, NP), refuses one that is not better than no model or past
+  2 deg, and carries a side mask (a side counts with 2 used points). The Link pushes the terms (`:XPT`, `:XPA<epoch>,<sides>`)
+  while the Drive is idle or tracking, when they change by more than 5 arcseconds.
+- **The Drive applies it inside `calculateRAandDECSteppers`**, so the ring guard checks the corrected steps; the side
+  mask decides per target side (the identity on an uncovered side). `:GR`, `:GD`, `:GX` and the LCD read the sky position
+  (model applied), so after a corrected GoTo they read the target; `:XPR#` reads the raw one.
+- **Per camera position, RAM only.** Eyepiece and finder each have their own points; a position change clears the model.
+  Nothing is stored: a Drive or Link restart starts empty.
+- **Cleared by every geometry change** (a geometry epoch in `:XU#` field 18): Sync, Set home, `:SS`/`:SH`, a park, a hemisphere change (latitude
+  across the equator only), date, time, UTC offset or longitude, steps and invert rows, `:XST`, `:XFR`, any ALT/AZ move. A STOP does not clear it. Wire: `:XP` in
+  `docs/lx200-extensions.md`. User guide: wiki Pointing Model.
+
 ## 5. Startup sequence
 
 1. Power on → firmware boots, motors disabled. The LCD shows the splash (3 s), then "Connecting to Link" until the

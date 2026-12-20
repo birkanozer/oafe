@@ -8,7 +8,8 @@
 // this page stops reading their status (a phone that locks), and hiding the page (lock, app switch, close) stops them at once; another page of the app does not.
 import { t, getLang, errText } from "./text.js";
 import { link, send } from "./lx.js";
-import { $, S, L, on, emit, el, fillGrid, fmtDeg, getJson, postJson, stopMark, stopped, lockText, sleep, lingering } from "./ui.js";
+import { $, S, L, on, emit, el, fillGrid, fmtDeg, getJson, postJson, stopMark, stopped, lockText, sleep, lingering, ask } from "./ui.js";
+import { watching } from "./prime.js";
 import { wantPush } from "./push.js";
 import * as A from "./astro.js";
 import { BODIES, position, rank } from "./align.js";
@@ -188,6 +189,35 @@ function renderStages() {
     el("span", { class: "mk", "aria-hidden": "true" }, mk), el("span", { class: "name" }, t(NAMES[i])), el("span", { class: "val" }, val))));
 }
 
+// ---- the pointing model card (st.pm, firmware/link/src/core/Pointing.hpp pmBody) ----
+const PM_TERMS = { A: "IH, ID", B: "IH, ID, MA, ME", C: "IH, ID, CH, NP, MA, ME" };
+let pmNote = "";
+function renderPm() {
+  const pm = st && st.pm;
+  $("pmCard").hidden = !pm; // a Link before the model
+  if (!pm) return;
+  const fit = pm.state === "fit", off = pm.state === "off", w = watching(), terms = PM_TERMS[pm.group] || "";
+  $("pmState").textContent = off ? t("pmOffLine") : fit ? t(pm.on ? "pmOnLine" : "pmLoading")
+    : pm.state === "collect" ? t("pmCollect", pm.points) : t(pm.why === "cap" ? "pmWhy_cap" : "pmWhy_worse");
+  $("pmStill").hidden = !pm.on || fit; // the Drive still corrects until the Link sends :XPC# between jobs
+  const rows = [[t("pmPoints"), fit ? t("pmPointsVal", pm.points, pm.used) : pm.points],
+    [t("pmPos"), t(pm.pos === "finder" ? "posFinderT" : "posEyepieceT")]];
+  if (fit) rows.push([t("pmTerms"), terms, "help_pmTerms"], [t("pmRms"), pm.rms0.toFixed(1) + "′ → " + pm.rms1.toFixed(1) + "′", "help_pmRms"]);
+  if (fit && (pm.sides === 1 || pm.sides === 2)) rows.push([t("pmSides"), t(pm.sides === 1 ? "pmSide1" : "pmSide2"), "help_pmSides"]);
+  fillGrid($("pmGrid"), rows);
+  $("pmToggle").textContent = t(off ? "pmBtnOn" : "pmBtnOff");
+  $("pmToggle").disabled = $("pmClear").disabled = w || !link.up;
+  $("pmMsg").textContent = w ? t("msNotPrime") : pmNote;
+}
+async function pmAct(a) {
+  if (a === "clear" && !(await ask(t("pmAsk"), t("pmClear")))) return;
+  const r = await postJson("/api/cam/solve", { pm: a });
+  pmNote = r.status === 200 || r.status === 202 ? "" : t("fail", errText(r.j.error ?? r.status));
+  await load();
+}
+$("pmToggle").onclick = () => pmAct(st && st.pm && st.pm.state === "off" ? "on" : "off");
+$("pmClear").onclick = () => pmAct("clear");
+
 // ---- render ----
 function render() {
   S.autoRun = !!job; // the docked bar offers STOP while a job of this page runs (app.js)
@@ -206,6 +236,7 @@ function render() {
   $("alTest").disabled = !!job || L.moving();
   $("alTestMsg").textContent = testMsg;
   renderStages();
+  renderPm();
   $("alMsg").textContent = msg || !run ? msg : run.end === "done" ? t("alDone")
     : run.end === "failed" ? t("alFailed", t(NAMES[run.final && run.final.state === "failed" && run.err !== "lease" ? AT[run.final.polarAt || "none"] || 1 : run.at]), errText(run.err !== "lease" && run.final && run.final.state === "failed" ? run.final.error : run.err))
     : job === "run" ? t("alRunning") : "";
@@ -427,6 +458,7 @@ on("linkUp", () => { if (shown() && !job) enter(); });
 on("show", () => { if (shown() && !job) enter(); });
 on("xu", () => { if (shown()) render(); });
 on("site", render);
+on("prime", render);
 on("lang", render);
 // The Link's push while the Align tab is open: shown only (a job's own wait reads GET).
 on("push:solve", (b) => {

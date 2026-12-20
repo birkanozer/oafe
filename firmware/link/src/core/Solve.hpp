@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Pointing.hpp"
+
 // The pure half of plate solving and polar alignment (hw/Solve): sky math (precession as app/astro.js, gnomonic
 // projection, sidereal time), the LX200 text the bridge reads and writes, the star catalog file
 // (firmware/link/tools/make_catalog.py), the matcher, the polar axis from two solves and the /api/cam/solve bodies.
@@ -101,6 +103,8 @@ struct XuMotors
     int refused = -1;
     char lock   = '\0';
     int siteSet = -1;  // field 16: 1 a site set (or confirmed) since the Drive's boot, 0 not, -1 no such field
+    long pmEpoch = -1; // field 18 (v0.22): the pointing model's geometry epoch 0..65535; -1 none sent (an older Drive: no
+                       // :XP at all, no points)
 };
 bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out);
 // The setup lock's error token: "noclock" (as altAzGate), "locksite", "lockhome", nullptr for '0', '\0' (no info) or anything else.
@@ -406,6 +410,7 @@ enum class SolvePost
     Az,          // Correct AZ by the polar result "run"
     Sync,
     Stop,
+    Pm,          // the pointing model (m25): {"pm":"on"|"off"|"clear"} alone, in SolveRequest pm
     BadRequest,
 };
 struct SolveRequest
@@ -426,12 +431,14 @@ struct SolveRequest
     bool lease;        // the run ends when its status is not read for cfg::kRunLeaseMs (core/Lease)
     bool hasSince;     // align: "since", the page's snapshot of the status "iv" before its autofocus
     long since;
+    char pm;           // Pm: 'n' on, 'f' off, 'c' clear
 };
 // {"exp":2,"gain":4,"radius":5,"time":"...","ra":..,"dec":..} (gain, radius, time, ra+dec optional);
 // {"source":"session",...radius/time/ra/dec}; {"polar":true,"exp":..,"lat":..,"lon":..,"time":..,"angle":60,...};
 // {"polar":true,"refresh":true,"exp":..,...}; {"polar":true,"auto":true,"exp":..,... as polar}; {"alt":true,"run":n};
 // {"az":true,"run":n}; {"sync":true} (with "home":true: set home from the solve); {"stop":true};
-// {"polar":true,"auto":true,"align":true,... as polar} the automatic alignment. "exp" and "gain" are optional (absent:
+// {"polar":true,"auto":true,"align":true,... as polar} the automatic alignment; {"pm":"on"|"off"|"clear"} (no other key)
+// the pointing model's Off, On and Clear. "exp" and "gain" are optional (absent:
 // Auto); "lease":true on any run that exposes. Anything else: BadRequest.
 SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, SolveRequest &out);
 
@@ -493,4 +500,30 @@ struct SolveStatus
                         // sends it back as the align POST's "since"
 };
 bool solveStatusJson(const SolveStatus &s, char *out, size_t cap);
+// The same with ,"pm":<core/Pointing pmBody> before its closing brace (pm nullptr: none, a Drive without the model).
+// False only when the status itself does not fit; a pm object that does not fit is left out (the card hides).
+bool solveStatusPmJson(const SolveStatus &s, const PmStatus *pm, char *out, size_t cap);
+
+// ---- The pointing model's wire (m25, docs/lx200-extensions.md ":XP") ----
+// :XPR# "<raArcsec>,<decArcSec>,<side>,<epoch>,<lstSec>#" -> the Drive's raw position (never the model) in degrees, its
+// geometry epoch and LST; side +1 home side (the wire's 0), -1 flipped (the wire's 1). False when malformed or out of range.
+struct XprRead
+{
+    double raDeg, decDeg;
+    int side;
+    uint16_t epoch;
+    double lstDeg;
+};
+bool lxParseXpr(const char *reply, size_t n, XprRead &out);
+// A solve's point (core/Pointing): H = LST - RA_raw, the offsets solved (JNow, as the Drive's) minus raw, each in
+// [-180, 180).
+PmPoint pmPointOf(const XprRead &raw, RaDec solved, uint32_t ms);
+// ":XPT<k>,<arcsec>#", the term rounded to whole arcseconds; 0 when k is not 0..5, the term past 7200 or cap is short.
+size_t lxBuildXpt(int k, double arcsec, char *out, size_t cap);
+// ":XPA<epoch>,<sides>#"; 0 when sides is not 1..3 (the Drive refuses it: keep collecting) or cap is short.
+size_t lxBuildXpa(uint16_t epoch, int sides, char *out, size_t cap);
+// Whether the fit goes to the Drive: a fit with a side, not switched Off, and the Drive holds none of ours (`held`
+// false), or another side mask, or a term more than kPmPushArcsec from what the Drive took (`sent`, `sentSides`).
+constexpr double kPmPushArcsec = 5;
+bool pmPushDue(const Pointing::Fit &f, bool off, bool held, const oafe_pointing::Terms &sent, int sentSides);
 }  // namespace bridge

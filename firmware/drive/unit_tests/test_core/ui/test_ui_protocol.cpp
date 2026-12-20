@@ -56,16 +56,16 @@ bool cleanLabel(const char *s)  // a label sits between '|'s ("Dil/Lang" is fine
 TEST(UiProtocolTest, StateFieldsInOrder)
 {
     MountSnapshot m = base();  // Tracking, date and time set, nothing fitted beyond RA and DEC
-    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,0,0,11---,1,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,0,0,11---,1,0,0", state(m));
     m.synced = true;
     m.rebooted = true;
     m.hasAz = m.hasAlt = m.hasFocus = true;
     m.state = MountState::Parked;
-    EXPECT_EQ("6,1,1,1,1,1,0,00000,11111,1,45296,-163800,0,0,11111,1,0", state(m, true, 45296, -163800, true));
+    EXPECT_EQ("6,1,1,1,1,1,0,00000,11111,1,45296,-163800,0,0,11111,1,0,0", state(m, true, 45296, -163800, true));
     m.dateSet = false;
     m.timeSet = false;
     m.state = MountState::Idle;
-    EXPECT_EQ("0,0,0,1,1,0,0,00000,11111,0,0,0,0,0,11111,1,c", state(m, false, 45296, -163800));  // no target: zeros
+    EXPECT_EQ("0,0,0,1,1,0,0,00000,11111,0,0,0,0,0,11111,1,c,0", state(m, false, 45296, -163800));  // no target: zeros
 }
 
 // Field 13 (v0.18): a settings change still waits for the flash write. Appended, so a 12-field reader still parses.
@@ -73,7 +73,7 @@ TEST(UiProtocolTest, StateUnsavedField)
 {
     MountSnapshot m = base();
     m.unsaved = true;
-    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,1,0,11---,1,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,1,0,11---,1,0,0", state(m));
 }
 
 // Field 14 (v0.20): how many AZ/ALT moves the software limit refused, a count 0..9 that wraps. A client compares two reads
@@ -82,7 +82,7 @@ TEST(UiProtocolTest, StateLimitRefusedField)
 {
     MountSnapshot m = base();
     m.limitRefused = 3;
-    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,0,3,11---,1,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,0,3,11---,1,0,0", state(m));
 }
 
 TEST(UiProtocolTest, StateAxisFaults)
@@ -90,12 +90,12 @@ TEST(UiProtocolTest, StateAxisFaults)
     MountSnapshot m = base();
     m.hasAz = m.hasAlt = m.hasFocus = true;
     m.faultCode = 1;
-    EXPECT_EQ("1,1,1,0,0,0,1,10000,11111,0,0,0,0,0,11111,1,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,1,10000,11111,0,0,0,0,0,11111,1,0,0", state(m));
     m.faultCode = 2;
-    EXPECT_EQ("1,1,1,0,0,0,2,01000,11111,0,0,0,0,0,11111,1,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,2,01000,11111,0,0,0,0,0,11111,1,0,0", state(m));
     m.faultCode = 3;  // another driver: which one is in its own flag (axis ids 2 AZ, 3 Focus, 4 ALT)
     m.azFault = m.focusFault = m.altFault = true;
-    EXPECT_EQ("1,1,1,0,0,0,3,00111,11111,0,0,0,0,0,11111,1,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,3,00111,11111,0,0,0,0,0,11111,1,0,0", state(m));
 }
 
 // Fields 15-17 (v0.20): home set since boot per axis (axis-id order, '-' = not counted: not fitted), the site set since
@@ -105,14 +105,22 @@ TEST(UiProtocolTest, StateHomeSiteLockFields)
     MountSnapshot m = base();
     m.hasAz = m.hasAlt = m.hasFocus = true;
     m.homeSet = 0x01 | 0x04;  // RA and AZ
-    EXPECT_EQ("1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,10100,1,h", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,10100,1,h,0", state(m));
     m.hasFocus = false;  // the Link's focus not reported: not counted
     m.homeSet = 0x1F & ~0x08;
-    EXPECT_EQ("1,1,1,0,0,0,0,00000,11101,0,0,0,0,0,111-1,1,0", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11101,0,0,0,0,0,111-1,1,0,0", state(m));
     m.siteSet = false;
-    EXPECT_EQ("1,1,1,0,0,0,0,00000,11101,0,0,0,0,0,111-1,0,s", state(m));
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11101,0,0,0,0,0,111-1,0,s,0", state(m));
     m.dateSet = false;
-    EXPECT_EQ("1,0,1,0,0,0,0,00000,11101,0,0,0,0,0,111-1,0,c", state(m));
+    EXPECT_EQ("1,0,1,0,0,0,0,00000,11101,0,0,0,0,0,111-1,0,c,0", state(m));
+}
+
+// Field 18 (m25): the pointing model's geometry epoch, 0..65535 (bumped by every geometry change). Appended.
+TEST(UiProtocolTest, StatePointingEpochField)
+{
+    MountSnapshot m = base();
+    m.pmEpoch       = 65535;
+    EXPECT_EQ("1,1,1,0,0,0,0,00000,11000,0,0,0,0,0,11---,1,0,65535", state(m));
 }
 
 // One rule for the LCD and LX200: clock, then site, then home; home counts every fitted axis (Focus while it is shown).
@@ -167,6 +175,7 @@ TEST(UiProtocolTest, StateWorstCaseFits)
     MountSnapshot m = base();
     m.state = MountState::Fault;
     m.faultCode = 255;
+    m.pmEpoch       = 65535;
     char b[128];
     const size_t n = core::formatUiState(b, sizeof b, m, true, 86399, -324000, true);
     EXPECT_GT(n, 0u);

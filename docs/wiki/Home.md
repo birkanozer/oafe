@@ -24,6 +24,7 @@ guide and take stacked images from a phone, or from the board's own small screen
 - [Compare Images](Compare-Images): the compare page on GitHub Pages: FITS and JPEG side by side, one zoom and stretch, blink, header table.
 - [Camera and Imaging](Camera-and-Imaging): the Frame and Live views, Centre on target, optics presets, sessions,
   darks, plate solving, polar alignment, automatic guiding, autofocus.
+- [Pointing Model](Pointing-Model): how GoTos are corrected for the mount's own errors, learned from your plate solves.
 - [Star Catalog](Star-Catalog): the plate-solving catalog, the Tycho IDs and the object catalog on the SD card.
 - [Field Reference](Field-Reference): every field and setting, its meaning, unit, range and default.
 - [Updates](Updates): signed Link updates from the phone, Drive updates, channels, releases.

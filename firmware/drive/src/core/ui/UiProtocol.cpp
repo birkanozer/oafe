@@ -123,10 +123,28 @@ size_t formatUiState(char *out, size_t n, const MountSnapshot &m, bool haveTarge
         tgtRa = tgtDec = 0;
     size_t len = 0;
     out[0] = '\0';
-    return append(out, n, len, "%u,%d,%d,%d,%d,%d,%u,%s,%s,%d,%ld,%ld,%d,%u,%s,%d,%c", static_cast<unsigned>(m.state), m.dateSet,
-                  m.timeSet, m.synced, m.rebooted, belowMinAlt, static_cast<unsigned>(m.faultCode), faults, fitted, haveTarget,
-                  static_cast<long>(tgtRa), static_cast<long>(tgtDec), m.unsaved, static_cast<unsigned>(m.limitRefused), home,
-                  m.siteSet, "0csh"[static_cast<uint8_t>(setupLock(m))])
+    return append(out,
+                  n,
+                  len,
+                  "%u,%d,%d,%d,%d,%d,%u,%s,%s,%d,%ld,%ld,%d,%u,%s,%d,%c,%u",
+                  static_cast<unsigned>(m.state),
+                  m.dateSet,
+                  m.timeSet,
+                  m.synced,
+                  m.rebooted,
+                  belowMinAlt,
+                  static_cast<unsigned>(m.faultCode),
+                  faults,
+                  fitted,
+                  haveTarget,
+                  static_cast<long>(tgtRa),
+                  static_cast<long>(tgtDec),
+                  m.unsaved,
+                  static_cast<unsigned>(m.limitRefused),
+                  home,
+                  m.siteSet,
+                  "0csh"[static_cast<uint8_t>(setupLock(m))],
+                  static_cast<unsigned>(m.pmEpoch))
                ? len
                : 0;
 }

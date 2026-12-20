@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 #include "BridgeConfig.hpp"
 #include "core/Frame.hpp"
@@ -124,6 +125,24 @@ uint32_t solvedInterv = 0;
 RaDec solvedMount{};
 bool solvedMountOk = false;
 uint32_t solvedMs  = 0;  // millis() of that mount read
+// The Drive's raw position (:XPR#, no model) at that read: Sync's "moved?" compares raw reads, which a model pushed or
+// cleared since does not shift (the :GR/:GD ones jump by its shift). False: a Drive without :XP (the :GR/:GD compare).
+RaDec solvedRaw{};
+bool solvedRawOk = false;
+// The pointing model (m25, core/Pointing; plans/archive/m25-pointing-model/design.md): the loop's :XU# (pointingXu) and the
+// asks (pointingClear, the pm POST, a Drive reset) land here; the task (pmWork, between jobs) acts on them.
+bool pmKnown       = false;  // the last :XU# carried pmEpoch (a v0.22 Drive): only then any :XP
+bool pmEpochOk     = false;
+uint16_t pmXuEpoch = 0;      // its geometry epoch
+int pmXuState      = -1;
+uint32_t pmXuMs    = 0;
+bool pmEpochNew    = false;  // the epoch changed (or a Drive reset): the Drive dropped its model, the points go
+bool pmClearAsk    = false;  // Clear or a camera position change: the points go
+bool pmClearDue    = true;   // :XPC# owed until its "1#" (Off, Clear, a position change, the Link's boot)
+bool pmOff         = false;  // the user's Off, until the Link reboots
+bool pmOn          = false;  // the Drive applies our model (stays true until a :XPC# is confirmed)
+Pointing::Fit pmFit{false, 0, "few", {}, 0, 0, 0, 0};  // the task's last fit and point count, for the status
+int pmPoints = 0;
 // The last good solve's frame centre for the sky test (lastFix): J2000, its millis(), Arbiter::interventions at its
 // start, and a Centre round's end ("run" until that Centre ends). A Link move (command(): any isMotion row) drops it.
 bool fixHave        = false;
@@ -160,6 +179,11 @@ double polarTurn = 0;  // deg RA turned in the last polar run
 RaDec lastNow{};
 CentreMemo memo;  // the Link's last Centre GoTo: the Drive's target reads its aim, not the target (written under lock)
 uint32_t skyUntil = 0;  // Measure sky's photometry deadline (millis(), 0 none): its solve ends "nomatch" past it
+Pointing *pts = nullptr;     // the points (PSRAM, ~3 KB; begin()); nullptr: no model at all
+uint16_t ptsEpoch = 0;       // the epoch the points were read at: :XPA carries it, never a later :XU# one
+bool pmDirty      = false;   // points changed since the last fit
+oafe_pointing::Terms pmSent{};  // what the Drive took with its last "1#" to :XPA (valid while pmOn)
+int pmSentSides = 0;
 
 void setState(SolveState s, const char *error = nullptr)
 {
@@ -481,6 +505,25 @@ const char *match(const SolveStar *img, int n, RaDec hint, double radius, uint32
     return nullptr;
 }
 
+// A pointing-model point from a good solve whose exposure began after the raw read `raw` with the mount tracking:
+// kept only when no client moved the mount since (interventions) and a second raw read finds it where it was (the
+// LCD's moves, any GoTo; tracking keeps the raw position fixed). The fit waits for pmWork (its stack, between jobs).
+void pmCapture(const XprRead &raw, RaDec solved, uint32_t ivAtStart, uint32_t ms)
+{
+    char r[64];
+    XprRead again{};
+    const bool still = command(":XPR#", r, sizeof(r)) && lxParseXpr(r, std::strlen(r), again) && again.epoch == raw.epoch &&
+                       again.side == raw.side &&
+                       skySeparation(RaDec{again.raDeg, again.decDeg}, RaDec{raw.raDeg, raw.decDeg}) < 1.0 / 60;
+    portENTER_CRITICAL(&lock);
+    const bool unmoved = interv == ivAtStart;
+    portEXIT_CRITICAL(&lock);
+    if (!still || !unmoved || !pts->add(pmPointOf(raw, solved, ms)))
+        return;
+    ptsEpoch = raw.epoch;  // add() dropped points of any other epoch
+    pmDirty  = true;
+}
+
 const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame, SolvedFrame *out = nullptr)
 {
     const uint32_t t0 = millis();
@@ -490,6 +533,17 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame, So
     RaDec mount{};
     const bool mountOk     = readMount(mount);
     const uint32_t mountMs = millis();
+    // The raw read beside it (a v0.22 Drive): Sync's "moved?" and a pointing-model point (not from a session frame,
+    // which may be minutes old), which also needs the mount tracking now (a fresh :XU#).
+    portENTER_CRITICAL(&lock);
+    const bool pmAsk = pmKnown;
+    portEXIT_CRITICAL(&lock);
+    char xr[64];
+    XprRead raw{};
+    const bool rawOk = pmAsk && command(":XPR#", xr, sizeof(xr)) && lxParseXpr(xr, std::strlen(xr), raw);
+    int xuState = -1;
+    const bool pmTrack = rawOk && j.kind != Kind::Session && pts && readXu(xr, sizeof(xr)) &&
+                         lxParseUiState(xr, std::strlen(xr), xuState) && xuState == 1;
     if (stopped())
         return "stopped";
     if (!j.req.hasHint && !mountOk)
@@ -595,6 +649,8 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame, So
     solvedMount   = mount;
     solvedMountOk = mountOk;
     solvedMs      = mountMs;
+    solvedRaw     = RaDec{raw.raDeg, raw.decDeg};
+    solvedRawOk   = rawOk;
     if (j.kind != Kind::Session)  // a session frame may be minutes old: never a fresh fix for the sky test
     {
         fixHave   = true;
@@ -610,6 +666,8 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame, So
     guide::solved(r.centre, r.rotDeg, r.scale, r.parity);  // the recalibrate hint
     lastSolved = true;
     lastNow    = now;
+    if (pmTrack)
+        pmCapture(raw, now, ivAtStart, mountMs);
     return nullptr;
 }
 
@@ -1157,14 +1215,21 @@ const char *syncStale()
     const bool same     = st.solved && interv == solvedInterv;
     const RaDec at      = solvedMount;
     const bool atOk     = solvedMountOk;
+    const RaDec atRaw   = solvedRaw;
+    const bool atRawOk  = solvedRawOk;
     const uint32_t atMs = solvedMs;
     portEXIT_CRITICAL(&lock);
     RaDec m{};
     if (!same)
         return "moved";
+    const double dt = (millis() - atMs) / 1000.0;
+    char r[64];
+    XprRead raw{};
+    if (atRawOk && command(":XPR#", r, sizeof(r)) && lxParseXpr(r, std::strlen(r), raw))  // a model loaded meanwhile is no move
+        return syncMountMoved(atRaw, RaDec{raw.raDeg, raw.decDeg}, dt, cfg::kSolveSyncMoveArcmin) ? "moved" : nullptr;
     if (!atOk || !readMount(m))
         return stopped() ? "stopped" : "nomount";
-    return syncMountMoved(at, m, (millis() - atMs) / 1000.0, cfg::kSolveSyncMoveArcmin) ? "moved" : nullptr;
+    return syncMountMoved(at, m, dt, cfg::kSolveSyncMoveArcmin) ? "moved" : nullptr;
 }
 
 // home: set home from the solve instead (the Drive's :XHS moves its step counters; core/Solve homeFixVerdict).
@@ -1201,6 +1266,7 @@ void runSync(bool home)
             st.hasMount = false;
             st.dRa = st.dDec = 0;
             solvedMount = lastNow;  // the mount reads the solve now: a Sync after it is not "moved"
+            solvedRaw   = lastNow;  // and so does the raw read (the home move cleared the model)
             solvedMs    = millis();
         }
         portEXIT_CRITICAL(&lock);
@@ -1220,6 +1286,7 @@ void runSync(bool home)
         st.hasMount = false;
         st.dRa = st.dDec = 0;
         solvedMount = lastNow;  // the mount reads the solve now: a Set home from solve after it is not "moved"
+        solvedRaw   = lastNow;  // and so does the raw read (the Sync cleared the model)
         solvedMs    = millis();
     }
     portEXIT_CRITICAL(&lock);
@@ -1771,18 +1838,105 @@ void runZenith(const Job &j)
     blog::printf("zenith: %s%s\n", e ? "failed: " : "done", e ? e : "");
 }
 
+// The pointing model's own work, in the task between jobs only: so a push never falls between a job's mount read and the
+// GoTo built from it (a Centre round, Align, Keep centred, a nudge, a plain solve). The asks first (points dropped), then
+// the fit, then one Drive exchange: an owed :XPC# (re-sent each pass until "1#"), else a push (six :XPT, then :XPA, each
+// after the previous reply) when the fit differs from what the Drive took, only with the mount idle or tracking. A
+// "0#" to :XPA (the geometry changed since the points) drops the points; a lost reply only waits for the next pass.
+void pmWork()
+{
+    if (!pts)
+        return;
+    portENTER_CRITICAL(&lock);
+    const bool idle = !running;  // a job queued meanwhile goes first
+    if (idle)
+        link.clearStop();  // a STOP-ended job leaves the link refusing until the next queue()
+    const bool drop = pmClearAsk, seen = pmEpochNew;
+    const uint16_t e = pmXuEpoch;
+    const bool talk  = idle && pmKnown && millis() - pmXuMs < 5000;  // a v0.22 Drive that answers
+    const bool still = pmXuState == 0 || pmXuState == 1;
+    const bool clear = pmClearDue, off = pmOff, on = pmOn;
+    pmClearAsk = pmEpochNew = false;
+    portEXIT_CRITICAL(&lock);
+    if (drop)
+        pts->clear();
+    else if (seen)
+        pts->epochSeen(e);  // the Drive's geometry changed: points of another epoch go
+    if (drop || seen || pmDirty)
+    {
+        pmDirty                = false;
+        const Pointing::Fit f  = pts->fit();
+        const int n            = pts->points();
+        portENTER_CRITICAL(&lock);
+        pmFit    = f;
+        pmPoints = n;
+        portEXIT_CRITICAL(&lock);
+    }
+    if (!talk)
+        return;
+    char r[32], c[32];
+    if (clear)
+    {
+        const bool ok = command(":XPC#", r, sizeof(r)) && std::strcmp(r, "1#") == 0;
+        blog::printf("pointing: clear %s\n", ok ? "done" : "no reply");
+        portENTER_CRITICAL(&lock);
+        if (ok)
+            pmClearDue = pmOn = false;  // any clear asked before this reply is served: only this task pushes
+        portEXIT_CRITICAL(&lock);
+        return;
+    }
+    portENTER_CRITICAL(&lock);
+    const Pointing::Fit f = pmFit;
+    portEXIT_CRITICAL(&lock);
+    if (!still || !pmPushDue(f, off, on, pmSent, pmSentSides))
+        return;
+    for (int k = 0; k < oafe_pointing::kTerms; ++k)
+        if (!lxBuildXpt(k, f.t.v[k], c, sizeof(c)) || !command(c, r, sizeof(r)) || std::strcmp(r, "1#") != 0)
+            return;  // a lost or refused term: the whole push again next pass (staging is overwritten)
+    if (!lxBuildXpa(ptsEpoch, f.sides, c, sizeof(c)) || !command(c, r, sizeof(r)))
+        return;
+    const bool took = std::strcmp(r, "1#") == 0;
+    blog::printf("pointing: %s %c, %d points, rms %.2f' -> %.2f', sides %d: %s\n", c, f.group, f.used, f.rms0, f.rms1,
+                 f.sides, took ? "on" : "refused (geometry changed), points dropped");
+    const bool refused = std::strcmp(r, "0#") == 0;
+    if (took)
+    {
+        pmSent      = f.t;
+        pmSentSides = f.sides;
+    }
+    Pointing::Fit none{};
+    if (refused)
+    {
+        pts->clear();
+        none = pts->fit();  // "few"
+    }
+    portENTER_CRITICAL(&lock);
+    if (took)
+        pmOn = !pmEpochNew;  // an epoch change seen since this pass began dropped it again
+    else if (refused)
+    {
+        pmOn     = false;  // the Drive dropped its model with the geometry change
+        pmFit    = none;
+        pmPoints = 0;
+    }
+    portEXIT_CRITICAL(&lock);
+}
+
 void run(void *)
 {
     for (;;)
     {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));  // a pass of the pointing model's work at least this often
         portENTER_CRITICAL(&lock);
         const bool have = jobQueued;
         const Job j     = job;
         jobQueued       = false;
         portEXIT_CRITICAL(&lock);
         if (!have)
+        {
+            pmWork();
             continue;
+        }
         if (j.kind == Kind::Sync)
             runSync(j.req.home);
         else if (j.kind == Kind::Alt || j.kind == Kind::Az)
@@ -1923,6 +2077,8 @@ bool begin()
     if (!(nvsDerived > 0 && nvsDerived < 100))
         nvsDerived = 0;
     st.state = SolveState::Idle;
+    if (void *m = heap_caps_malloc(sizeof(Pointing), MALLOC_CAP_SPIRAM))
+        pts = new (m) Pointing();  // never freed
     return xTaskCreatePinnedToCore(run, "solve", kStack, nullptr, tskIDLE_PRIORITY + 1, &task, 0) == pdPASS;
 }
 
@@ -2284,10 +2440,49 @@ void noReply()
 
 const char *statusBody(char *out, size_t cap)
 {
+    PmStatus pm{};
+    pm.finder = optics::finder();
     portENTER_CRITICAL(&lock);
     const SolveStatus s = st;
+    const bool withPm   = pmKnown && pts;  // a Drive without the model: no card
+    pm.on     = pmOn;
+    pm.off    = pmOff;
+    pm.points = pmPoints;
+    pm.fit    = pmFit;
+    pm.epoch  = pmXuEpoch;
     portEXIT_CRITICAL(&lock);
-    return solveStatusJson(s, out, cap) ? "200 OK" : nullptr;
+    return solveStatusPmJson(s, withPm ? &pm : nullptr, out, cap) ? "200 OK" : nullptr;
+}
+
+void pointingXu(long epoch, int state)
+{
+    portENTER_CRITICAL(&lock);
+    const bool known = epoch >= 0;
+    if (known && (!pmEpochOk || epoch != pmXuEpoch))
+    {
+        pmEpochNew = true;   // the Drive bumped it: its model is gone
+        pmOn       = false;
+    }
+    pmKnown   = pmEpochOk = known;
+    pmXuEpoch = known ? static_cast<uint16_t>(epoch) : pmXuEpoch;
+    pmXuState = state;
+    pmXuMs    = millis();
+    portEXIT_CRITICAL(&lock);
+}
+
+void pointingDriveReset()
+{
+    portENTER_CRITICAL(&lock);
+    pmClearAsk = true;  // its model is gone with it, and its epoch may be back at the points' number
+    pmOn       = false;
+    portEXIT_CRITICAL(&lock);
+}
+
+void pointingClear()
+{
+    portENTER_CRITICAL(&lock);
+    pmClearAsk = pmClearDue = true;
+    portEXIT_CRITICAL(&lock);
 }
 
 void tick(uint32_t now)
@@ -2334,7 +2529,7 @@ esp_err_t getSolve(httpd_req_t *req)
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
     renewOf(req);
-    char body[700];
+    char body[1024];  // core test PmWire.StatusBodyWithPmFits: the fullest status with the pm object
     return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
 
@@ -2352,6 +2547,18 @@ esp_err_t postSolve(httpd_req_t *req)
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
     case SolvePost::Stop:
         stop();
+        return http::sendJson(req, "200 OK", "{\"ok\":true}");
+    case SolvePost::Pm:  // never a job: the task acts between jobs (pmWork)
+        if (j.req.pm == 'c')
+            pointingClear();
+        else
+        {
+            portENTER_CRITICAL(&lock);
+            pmOff = j.req.pm == 'f';
+            if (pmOff)
+                pmClearDue = true;  // the points stay and keep collecting
+            portEXIT_CRITICAL(&lock);
+        }
         return http::sendJson(req, "200 OK", "{\"ok\":true}");
     case SolvePost::Sync:
         j.kind = Kind::Sync;

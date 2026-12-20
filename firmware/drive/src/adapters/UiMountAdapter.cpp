@@ -81,9 +81,13 @@ void UiMountAdapter::fill(core::MountSnapshot &s)
     if (st != MountState::Slewing)
         _hasTarget = false;
 
+    DayTime ra;
+    Declination dec;
+    _mount.skyPosition(ra, dec);  // m25: through the pointing model while it is on
     s.state           = st;
-    s.raSeconds       = _mount.currentRA().getTotalSeconds();
-    s.decArcSec       = core::Declination::axisToCelestialSeconds(_mount.currentDEC().getTotalSeconds(), inNorthernHemisphere);
+    s.raSeconds       = ra.getTotalSeconds();
+    s.decArcSec       = core::Declination::axisToCelestialSeconds(dec.getTotalSeconds(), inNorthernHemisphere);
+    s.pmEpoch         = _mount.pointing().epoch();
     s.targetRaSeconds = _mount.targetRA().getTotalSeconds();
     s.targetDecArcSec = core::Declination::axisToCelestialSeconds(_mount.targetDEC().getTotalSeconds(), inNorthernHemisphere);
     s.hasTarget       = _hasTarget;

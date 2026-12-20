@@ -158,6 +158,12 @@ TEST(ReplyShapeTest, EveryAppCommandKnown)
         // v0.20 AZ/ALT hold run: the start answers ("1#"/"0#", "#" on a v0.19 Drive), the stop is silent
         {":XCR2+1#", Shape::Hash},
         {":XSQ2#", Shape::None},
+        // v0.22 pointing model (the Link's own and any client's): every :XP answers "...#"
+        {":XPR#", Shape::Hash},
+        {":XPT5,-7200#", Shape::Hash},
+        {":XPA65535,3#", Shape::Hash},
+        {":XPC#", Shape::Hash},
+        {":XPG#", Shape::Hash},
     };
     for (const Case &c : cases)
         EXPECT_EQ(shapeOf(c.cmd), c.shape) << c.cmd;
@@ -194,7 +200,8 @@ TEST(ReplyShapeTest, MotionCommandsComeFromTheTable)
                           ":XHC20117,-19408#", ":XHS20117,-19408#",  // set home from a solve: counters, no motor
                           ":XHP0#", ":XHPA#", ":XNZ#",               // set home per axis, focus zeroed: counters only
                           ":XCI0#", ":XNP8192#",                      // the angle sizes, the focus scale
-                          ":XSQ2#", ":XSQ4#"})                        // the hold run's stop
+                          ":XSQ2#", ":XSQ4#",                         // the hold run's stop
+                          ":XPR#", ":XPT0,-312#", ":XPA4,1#", ":XPC#", ":XPG#"})  // the pointing model: no motor
         EXPECT_FALSE(motion(c)) << c;
 }
 

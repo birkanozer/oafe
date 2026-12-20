@@ -22,7 +22,7 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
   `firmware/common/oafe_loader`, also built here), `Console` (the USB console's line reader, parser, help, log ring),
   `FocusApi` (local `:F...` and `:XCM3` answers, the focus mm settings, `/api/focus` bodies), `Autofocus` (star HFD, sweep plan, V-curve
   fit, `/api/focus/auto` bodies), `Solve` (precession as astro.js, LX200 text, the `stars.bin` reader, the triangle
-  matcher, polar axis from two solves, `/api/cam/solve` bodies), `Frame` (the Frame loop's preview: histogram, stretch, grey JPEG; the brightest star's SNR, the target's distance
+  matcher, polar axis from two solves, `/api/cam/solve` bodies), `Pointing` (m25: the pointing model's points (ring of 64, task-only) and fit over `firmware/common/oafe_pointing`, the same formula the Drive links; `pmBody`, the side mask; the wire builders `lxBuildXpt`/`lxBuildXpa` are in `Solve`, the push and the `:XPC#` owed live in `hw/Solve`'s `pmWork`), `Frame` (the Frame loop's preview: histogram, stretch, grey JPEG; the brightest star's SNR, the target's distance
   carried from a Centre's solve by the field's shift; Centre on target's rounds and aim, the nudges, Keep
   centred's state and drift-solve timer, the GoTo end in `:XU#` and the automatic Centre's skips, `/api/cam/frame`
   bodies), `Optics` (telescope, eyepieces, Barlows, the presets with their

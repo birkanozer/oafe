@@ -23,7 +23,7 @@ clears it. The phone shows its state with Off and Clear. The wiki explains each 
 - Phone page `app/` in five languages.
 - `tools/` Python, stdlib.
 
-**Spec:** `plans/m25-pointing-model/design.md` (Rulings 1-15; open questions 1-3 for the user).
+**Spec:** `plans/archive/m25-pointing-model/design.md` (Rulings 1-15; open questions 1-3 for the user).
 
 Branch `feature/m25-pointing-model` off `dev` after m24 has landed, in worktree
 `.claude/worktrees/m25-pointing-model`. One commit per task.
@@ -306,14 +306,14 @@ tag and release (release per milestone).
 Tools: USB console or LX200.
 
 - [ ] `:XPG#` after boot: `0,0,...`. `:XPR#` reads raw and the epoch.
-- [ ] Push a synthetic model by hand (`:XPT0,600#`, `:XPA<epoch>#`):
+- [ ] Push a synthetic model by hand (`:XPT0,600#`, `:XPA<epoch>,3#`):
   - IH +600″ means RA_sky = RA_raw - 10′, so the GoTo goes to RA_raw = target RA + 40 s of time: `:XPR#` on
     arrival reads the target's RA plus 40 s, and the RA counter target differs by 10′ of axis from a GoTo with no
     model;
   - `:GR`/`:GD` read the target on arrival;
   - `:XPG#` shows it.
 - [ ] Each of these bumps the epoch and clears (`:XPG#`): an LCD Sync, an LCD Set home, an ALT jog, typing the
-  latitude, `:SS`.
+  latitude across the equator only (else the longitude), `:SS`.
 - [ ] A STOP does not clear the model.
 - [ ] A finder ↔ eyepiece position change clears it.
 - [ ] Off clears it; On reloads it.
@@ -326,3 +326,12 @@ Tools: USB console or LX200.
 - [ ] Ten GoTos across the sky (both sides) with Off: log the first Centre solve's distance. Then let points collect,
   turn On, and repeat the ten. Report the rms before and after, the terms used and the Centre rounds saved. If a
   residual pattern points to a seventh term (scale, flexure), add a BACKLOG item.
+
+## Amendment (main loop, 2026-12-20, from t02's findings)
+
+- No "degenerate" state: group A's two offsets are independent for any 3 distinct points; the phone has no "too close"
+  text.
+- A fit from one pier side only can be tens of arcminutes wrong on the other side (CH and NP change sign there). The
+  model carries a side mask (bit 0 side +1, bit 1 side -1; a side counts with at least 2 used points): the Drive applies
+  the terms only on a covered side and uses the identity on the other; the Link sends the mask with the terms, `pm`
+  carries `"sides"`. The ring guard still checks every final target.

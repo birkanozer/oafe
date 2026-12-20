@@ -170,6 +170,11 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     bool onNetLoader() override;
     void onNetFocusZero() override;
     void onNetFocusScale(long perMmX10) override;
+    bool onPointingRaw(oat::core::meade::ExtraPointingRaw &out) override;
+    bool onPointingStage(uint8_t term, long arcsec) override;
+    bool onPointingActivate(unsigned epoch, uint8_t sides) override;
+    bool onPointingClear() override;
+    bool onPointingState(oat::core::meade::ExtraPointingState &out) override;
 
     // IMeadeUiHandlers overrides (:XU, :XC; the LCD's state and settings table).
     const char *onUiState() override;

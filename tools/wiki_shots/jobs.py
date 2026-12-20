@@ -134,6 +134,7 @@ JOBS = [
     {"name": "03-adjust-07-align-failed", "page": "adjust", "js": [ALIGN, run("speed=6&fail=homesolve&error=homeside")], "step_wait": 10,
      "clip": "#alStages|#alMsg"},
     {"name": "03-adjust-08-align-camera", "page": "adjust", "js": [ALIGN, opened("#alCam")], "clip": "#alCam|#slvAdvMsg"},
+    {"name": "03-adjust-09-align-pointing", "page": "adjust", "js": [ALIGN], "clip": "#pmCard"},
     # 04 Camera (the Frame loop starts with the page: the first frames after ~2 s)
     {"name": "04-camera-00", "page": "camera", "wait": 7},
     {"name": "04-camera-01-frame-settings", "page": "camera", "wait": 7, "js": [click("#camCog")]},

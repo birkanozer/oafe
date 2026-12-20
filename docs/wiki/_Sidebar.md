@@ -10,6 +10,7 @@
 - [Drive LCD Guide](Drive-LCD-Guide)
 - [Link and Phone Guide](Link-and-Phone-Guide)
 - [Camera and Imaging](Camera-and-Imaging)
+- [Pointing Model](Pointing-Model)
 - [Images and Sessions](Images-and-Sessions)
 - [Compare Images](Compare-Images)
 - [Star Catalog](Star-Catalog)

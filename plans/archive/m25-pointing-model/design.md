@@ -107,7 +107,7 @@ sky = raw + (dH, dD), with RA_sky = RA_raw - dH
 - **Cap**: each term is at most 2° (7200″) and the applied shift (dH·cos d, dD) at most 2° in all. The Drive clamps; a
   fit past it is refused on the Link.
 - **One implementation** (ruling): `firmware/common/oafe_pointing/` (pure C++, `<cmath>` only, no STL) holds the terms
-  struct, `delta(terms, H, d, s)`, `skyFromRaw` and `rawFromSky` (two fixed-point iterations: raw = T - delta(raw)).
+  struct, `delta(terms, H, d, s)`, `skyFromRaw` and `rawFromSky` (fixed-point iterations: raw = T - delta(raw), to 1e-5 deg, at most 20 rounds; see "Where the implementation deviated").
   The Link (fit, residuals) and the Drive (apply, readings) link the same files through `symlink://` in `lib_deps`
   (the Drive's OAFE envs and its native env), so the fit and the apply cannot drift apart.
 
@@ -379,3 +379,25 @@ with the user. The sky night (t09) goes separately, best on an m21 night.
   steps and invert rows, `:XFR`, any AZ/ALT move, a Link boot): all change the geometry the model was fitted to.
 - t06 (drawings and wiki page) stays in the m25 branch: the user's separate-branch request was for the wiki screenshot
   patch; milestone docs ship with their milestone (CLAUDE.md wiki rule).
+
+## Where the implementation deviated
+
+- `rawFromSky` iterates to 1e-5 deg (at most 20 rounds), not two: two rounds left up to 263" at d=84 with 30' terms.
+  The functions are templates (float on the Drive, double on the Link).
+- **Side mask.** The fit carries `sides` (bit 0 side +1 home, bit 1 side -1 flipped; a side counts with at least 2 used
+  points). The Drive applies the terms only on a covered side and uses the identity on the other, because a one-side fit
+  can be tens of arcminutes wrong on the other side (CH, NP and ID change sign there). `pm` carries `"sides"`.
+- **No degenerate state.** Group A's two offsets are independent for any 3 distinct points; identical points collapse
+  to "few". The phone has no "too close" text; `why` is few, worse or cap.
+- **`:XPA<epoch>,<sides>#`** requires the mask (1..3); `0` is refused. `:XPG#` appends `sides`. `:XPC#` clears without
+  changing the epoch.
+- **Clear list as built.** A latitude clears only when the hemisphere changes (`configureHemisphere`); every date, time,
+  UTC offset or longitude set clears (`setLST` always rewrites `_zeroPosRA`, not only while the home is pending); a park
+  clears (its `setHome`).
+- **`:XU#` field 18** is `pmEpoch` (dev already used 17).
+- **Side rule at the ring end (Drive).** The side comes from the target, the raw position for that side; if it passes
+  that side's limit (home side: the flip limits; flipped side: the RA ring end) the other side is used once, only if
+  the raw position fits there. The ring guard checks the corrected steps.
+- **Link wiring.** The Link owes `:XPC#` first (Off, Clear, a position change, Link boot) and pushes (six `:XPT`, then
+  `:XPA`) only while the Drive is idle or tracking, from the solve task between jobs. A point is taken only with
+  tracking at the read and no intervention since the start; `:XPR#` (raw) is read with `:GR`/`:GD`.

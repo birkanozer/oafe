@@ -176,6 +176,18 @@
       <p id="slvMsg" class="msg" role="status"></p>
       <dl class="grid" id="slvGrid"></dl>
       <p id="slvUseHint" class="hint" data-t="slvUseHint" hidden></p>
+      <!-- Pointing model (solve.js, st.pm): the Link fits and loads it by itself; Off, On and Clear are the controlling phone's. -->
+      <div class="card" id="pmCard" hidden>
+        <h2 data-t="pmTitle" data-help="help_pm"></h2>
+        <p id="pmState"></p>
+        <p id="pmStill" class="hint" data-t="pmStill" hidden></p>
+        <dl class="grid" id="pmGrid"></dl>
+        <div class="row">
+          <button id="pmToggle" data-help="help_pmOff" type="button"></button>
+          <button id="pmClear" data-help="help_pmClear" type="button" data-t="pmClear"></button>
+        </div>
+        <p id="pmMsg" class="msg" role="status"></p>
+      </div>
       <details class="sub" id="alCam">
       <summary data-t="alCam" data-help="help_alCam"></summary>
       <p class="hint" data-t="alCamHint"></p>

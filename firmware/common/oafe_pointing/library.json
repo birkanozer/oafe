@@ -1,0 +1,12 @@
+{
+  "name": "oafe_pointing",
+  "version": "1.0.0",
+  "description": "OAFE pointing model: the six-term formula (IH, ID, CH, NP, MA, ME) the Link fits and the Drive applies (pure C++, <cmath> only, no STL). plans/m25-pointing-model/design.md",
+  "license": "GPL-3.0-or-later",
+  "frameworks": "*",
+  "platforms": "*",
+  "build": {
+    "srcDir": "src",
+    "includeDir": "src"
+  }
+}

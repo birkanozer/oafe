@@ -396,12 +396,12 @@ size_t lxBuildMaz(double polarAzArcmin, double latDeg, double maxArcmin, char *o
 
 bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out)
 {
-    // Fields 1 (state), 8 (axisFaults), 9 (fitted), 14 (limit refusals), 16 (site set), 17 (setup lock); the 5-character ones in axis-id
-    // order RA, DEC, AZ, Focus, ALT. Later fields are not read.
-    const char *f[17];
-    size_t len[17];
+    // Fields 1 (state), 8 (axisFaults), 9 (fitted), 14 (limit refusals), 16 (site set), 17 (setup lock), 18 (pmEpoch); the
+    // 5-character ones in axis-id order RA, DEC, AZ, Focus, ALT. Later fields are not read.
+    const char *f[18];
+    size_t len[18];
     size_t k = 0, start = 0;
-    for (size_t i = 0; i <= n && k < 17; ++i)
+    for (size_t i = 0; i <= n && k < 18; ++i)
         if (i == n || reply[i] == ',' || reply[i] == '#')
         {
             f[k]   = reply + start;
@@ -418,7 +418,16 @@ bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out)
     out.altOk   = f[8][4] == '1' && f[7][4] == '0';
     out.clock   = len[1] == 1 && f[1][0] == '1' && len[2] == 1 && f[2][0] == '1';
     out.refused = k >= 14 && len[13] == 1 && f[13][0] >= '0' && f[13][0] <= '9' ? f[13][0] - '0' : -1;
-    out.lock    = k == 17 && len[16] == 1 ? f[16][0] : 0;
+    out.lock    = k >= 17 && len[16] == 1 ? f[16][0] : 0;
+    out.pmEpoch = -1;
+    if (k == 18 && len[17] >= 1 && len[17] <= 5)
+    {
+        long e = 0;
+        size_t i = 0;
+        while (i < len[17] && f[17][i] >= '0' && f[17][i] <= '9')
+            e = e * 10 + (f[17][i++] - '0');
+        out.pmEpoch = i == len[17] && e <= 65535 ? e : -1;
+    }
     out.siteSet = k >= 16 && len[15] == 1 && (f[15][0] == '0' || f[15][0] == '1') ? f[15][0] - '0' : -1;
     return true;
 }
@@ -1578,7 +1587,10 @@ SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, Sol
     long since = 0;
     bool hExp, hGain, hRad, hRa, hDec, hTime, hStop, hSync, hSrc, hPolar, hRefresh, hAngle, hLat, hLon, hAlt, hRun, hAz,
         hAuto, hHome, hAlign, hLease, hSince;
-    char src[16] = "";
+    char src[16] = "", pm[8] = "";
+    bool hPm;
+    if (!jsonFlatString(body, n, "pm", pm, sizeof(pm), hPm))
+        return SolvePost::BadRequest;
     if (!jsonFlatDecimal(body, n, "exp", exp, hExp) || !jsonFlatInt(body, n, "gain", gain, hGain) ||
         !jsonFlatDecimal(body, n, "radius", radius, hRad) || !jsonFlatDecimal(body, n, "ra", ra, hRa) ||
         !jsonFlatDecimal(body, n, "dec", dec, hDec) ||
@@ -1596,6 +1608,14 @@ SolvePost solvePostVerdict(const char *body, size_t n, double defaultRadius, Sol
         return SolvePost::BadRequest;
     const bool any = hExp || hGain || hRad || hRa || hDec || hTime || hSrc || hPolar || hRefresh || hAngle || hLat ||
                      hLon || hAuto || hAlign || hLease || hSince;
+    if (hPm)
+    {
+        q.pm = !std::strcmp(pm, "on") ? 'n' : !std::strcmp(pm, "off") ? 'f' : !std::strcmp(pm, "clear") ? 'c' : 0;
+        if (!q.pm || any || hAlt || hAz || hRun || hStop || hSync || hHome)
+            return SolvePost::BadRequest;
+        out = q;
+        return SolvePost::Pm;
+    }
     if (hAlt || hAz || hRun)
     {
         if (hAlt == hAz || (hAlt && !alt) || (hAz && !az) || !hRun || run < 0 || any || hStop || hSync)
@@ -1739,5 +1759,99 @@ bool solveStatusJson(const SolveStatus &s, char *out, size_t cap)
         put(",\"iv\":%lu", static_cast<unsigned long>(s.iv));
     put("%s", "}");
     return ok;
+}
+bool solveStatusPmJson(const SolveStatus &s, const PmStatus *pm, char *out, size_t cap)
+{
+    if (!solveStatusJson(s, out, cap))
+        return false;
+    if (!pm)
+        return true;
+    const size_t n = std::strlen(out) - 1;  // the closing '}'
+    static const char kKey[] = ",\"pm\":";
+    if (n + sizeof(kKey) + 1 < cap)  // the key, at least one byte of pm, the '}' and the NUL
+    {
+        std::memcpy(out + n, kKey, sizeof(kKey));
+        const size_t at = n + sizeof(kKey) - 1;
+        if (pmBody(*pm, out + at, cap - at - 1))  // one byte kept for the '}'
+            return std::strcat(out, "}") != nullptr;
+    }
+    out[n]     = '}';  // no room: the status without it (the card hides) rather than no status at all
+    out[n + 1] = '\0';
+    return true;
+}
+
+// ---- The pointing model's wire ----
+namespace
+{
+// A whole number of 1..max digits with an optional '-' up to `end` (',' or '#'): the next field after it, else nullptr.
+const char *xpField(const char *p, const char *e, char end, bool sign, long lo, long hi, long &v)
+{
+    const bool neg = sign && p < e && *p == '-';
+    p += neg ? 1 : 0;
+    const char *d = p;
+    long x        = 0;
+    while (p < e && *p >= '0' && *p <= '9' && p - d < 8)
+        x = x * 10 + (*p++ - '0');
+    if (p == d || p >= e || *p != end)
+        return nullptr;
+    v = neg ? -x : x;
+    return v >= lo && v <= hi ? p + 1 : nullptr;
+}
+double wrap180(double d)
+{
+    d = std::fmod(d + 180.0, 360.0);
+    return (d < 0 ? d + 360 : d) - 180;
+}
+}  // namespace
+
+bool lxParseXpr(const char *reply, size_t n, XprRead &out)
+{
+    const char *p = reply, *e = reply + n;
+    long ra = 0, dec = 0, side = 0, epoch = 0, lst = 0;
+    if (!reply || !(p = xpField(p, e, ',', false, 0, 1295999, ra)) || !(p = xpField(p, e, ',', true, -324000, 324000, dec)) ||
+        !(p = xpField(p, e, ',', false, 0, 1, side)) || !(p = xpField(p, e, ',', false, 0, 65535, epoch)) ||
+        !(p = xpField(p, e, '#', false, 0, 86399, lst)) || p != e)
+        return false;
+    out.raDeg  = ra / 3600.0;
+    out.decDeg = dec / 3600.0;
+    out.side   = side ? -1 : 1;  // the wire's 1 = flipped
+    out.epoch  = static_cast<uint16_t>(epoch);
+    out.lstDeg = lst / 240.0;
+    return true;
+}
+
+PmPoint pmPointOf(const XprRead &raw, RaDec solved, uint32_t ms)
+{
+    return PmPoint{wrap180(raw.lstDeg - raw.raDeg), raw.decDeg, raw.side, wrap180(solved.ra - raw.raDeg),
+                   solved.dec - raw.decDeg, raw.epoch, ms};
+}
+
+size_t lxBuildXpt(int k, double arcsec, char *out, size_t cap)
+{
+    const double r = std::round(arcsec);
+    if (k < 0 || k >= oafe_pointing::kTerms || !(std::fabs(r) <= oafe_pointing::kMaxTermArcsec))
+        return 0;
+    const int w = std::snprintf(out, cap, ":XPT%d,%ld#", k, static_cast<long>(r));
+    return w > 0 && static_cast<size_t>(w) < cap ? static_cast<size_t>(w) : 0;
+}
+
+size_t lxBuildXpa(uint16_t epoch, int sides, char *out, size_t cap)
+{
+    if (sides < 1 || sides > 3)
+        return 0;
+    const int w = std::snprintf(out, cap, ":XPA%u,%d#", static_cast<unsigned>(epoch), sides);
+    return w > 0 && static_cast<size_t>(w) < cap ? static_cast<size_t>(w) : 0;
+}
+
+bool pmPushDue(const Pointing::Fit &f, bool off, bool held, const oafe_pointing::Terms &sent, int sentSides)
+{
+    if (!f.ok || off || f.sides < 1 || f.sides > 3)
+        return false;
+    if (!held || f.sides != sentSides)
+        return true;
+    for (int k = 0; k < oafe_pointing::kTerms; ++k)
+        if (std::fabs(f.t.v[k] - sent.v[k]) > kPmPushArcsec)
+            return true;
+    return false;
 }
 }  // namespace bridge

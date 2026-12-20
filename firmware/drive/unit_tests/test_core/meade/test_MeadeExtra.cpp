@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 #include <string>
 
+#include "core/PointingState.hpp"
 #include "core/meade/MeadeParser.hpp"
 
 namespace meade = oat::core::meade;
@@ -301,6 +302,44 @@ class FakeExtra : public meade::IMeadeExtraHandlers
     {
         ++holdStops;
         holdStopAxis = axis;
+    }
+
+    // Pointing model (:XP, m25): the real state behind the handlers, as MeadeCommandProcessor wires it
+    core::PointingState pm;
+    int pmCalls = 0;  // handler calls that reached the state
+    bool onPointingRaw(meade::ExtraPointingRaw &out) override
+    {
+        out.raArcsec  = 1295999;
+        out.decArcsec = -324000;
+        out.flipped   = true;
+        out.epoch     = pm.epoch();
+        out.lstSec    = 86399;
+        return true;
+    }
+    bool onPointingStage(uint8_t term, long arcsec) override
+    {
+        ++pmCalls;
+        return pm.stage(term, arcsec);
+    }
+    bool onPointingActivate(unsigned epoch, uint8_t sides) override
+    {
+        ++pmCalls;
+        return pm.activate(static_cast<uint16_t>(epoch), sides);
+    }
+    bool onPointingClear() override
+    {
+        ++pmCalls;
+        pm.clear();
+        return true;
+    }
+    bool onPointingState(meade::ExtraPointingState &out) override
+    {
+        out.on    = pm.on();
+        out.epoch = pm.epoch();
+        for (int k = 0; k < 6; ++k)
+            out.terms[k] = static_cast<long>(pm.terms().v[k]);
+        out.sides = pm.sides();
+        return true;
     }
     long focusScale = 0;
     void onNetFocusScale(long perMmX10) override
@@ -803,4 +842,50 @@ TEST(MeadeExtra, hold_run_stop_is_silent)
     for (const char *bad : {"SQ", "SQ5", "SQ22", "SQx", "SQ2,1"})
         EXPECT_STREQ("", dispatch(bad, h)) << bad;
     EXPECT_EQ(2, h.holdStops);
+}
+
+// ---- Pointing model (:XP, OAFE m25: any client, validated) ------------------
+
+TEST(MeadeExtra, pointing_stage_activate_state)
+{
+    FakeExtra h;
+    EXPECT_STREQ("0,0,0,0,0,0,0,0,0#", dispatch("PG", h));
+    EXPECT_STREQ("1#", dispatch("PT0,120", h));
+    EXPECT_STREQ("1#", dispatch("PT1,-7200", h));
+    EXPECT_STREQ("1#", dispatch("PT5,7200", h));
+    EXPECT_STREQ("1#", dispatch("PT2,-0", h));
+    EXPECT_STREQ("0,0,0,0,0,0,0,0,0#", dispatch("PG", h));  // staged, not applied
+    EXPECT_STREQ("1#", dispatch("PA0,3", h));
+    EXPECT_STREQ("1,0,120,-7200,0,0,0,7200,3#", dispatch("PG", h));
+    EXPECT_STREQ("1#", dispatch("PC", h));
+    EXPECT_STREQ("0,0,0,0,0,0,0,0,0#", dispatch("PG", h));
+    EXPECT_STREQ("1295999,-324000,1,0,86399#", dispatch("PR", h));
+}
+
+TEST(MeadeExtra, pointing_stale_epoch_refused)
+{
+    FakeExtra h;
+    h.pm.geometryChanged();
+    EXPECT_STREQ("1#", dispatch("PT0,60", h));
+    EXPECT_STREQ("0#", dispatch("PA0,1", h));
+    EXPECT_STREQ("0,1,0,0,0,0,0,0,0#", dispatch("PG", h));
+    EXPECT_STREQ("1#", dispatch("PA1,2", h));
+    EXPECT_STREQ("1,1,0,0,0,0,0,0,2#", dispatch("PG", h));  // the refusal dropped the staging
+}
+
+TEST(MeadeExtra, pointing_malformed_replies_zero_and_changes_nothing)
+{
+    const char *bad[] = {"PT6,1",     "PT0,7201", "PT0,-7201", "PT0",     "PT0,",
+                         "PT,5",      "PT05,1",   "PT0;5",     "PT0,5x",  "PT0,+5",
+                         "PT0,--5",   "PTa,5",    "PT0,12345", "PT0,1,2", "PT0,99999999999999999999",
+                         "PA",        "PA0",      "PA0,0",     "PA0,4",   "PA0,3x",
+                         "PA65536,3", "PA-1,3",   "PAx,3",     "PA0,33",  "PCx",
+                         "PRx",       "PGx",      "P",         "PX",      "PT0,1234567890123456789012345"};
+    for (const char *c : bad)
+    {
+        FakeExtra h;
+        EXPECT_STREQ("0#", dispatch(c, h)) << c;
+        EXPECT_EQ(0, h.pmCalls) << c;
+        EXPECT_FALSE(h.pm.on()) << c;
+    }
 }

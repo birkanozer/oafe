@@ -25,7 +25,7 @@ NAMES = {"help_stState": "State (big line)", "help_stFlags": "Synced / Target li
          "help_fcOut": "In − / Out +", "help_updVersion": "This Link / latest release",
          "help_sdInfo": "Card size and free space", "help_catInfo": "Catalog on the card",
          "help_sdCheck": "Folder check", "help_gdGraph": "Guide graph", "help_optPresets": "Preset list",
-         "help_gdBlApply": "Use as DEC backlash", "help_camMode": "Frame / Live", "help_hist": "Histogram", "help_gdRms": "RMS line", "help_slvUseScale": "Use measured"}
+         "help_gdBlApply": "Use as DEC backlash", "help_camMode": "Frame / Live", "help_hist": "Histogram", "help_gdRms": "RMS line", "help_slvUseScale": "Use measured", "help_pmOff": "Turn off / Turn on"}
 BLOCKS = {"ptConfirm": "Target card",
           "adFocus": "Step: Focus", "suConfirm": "Site confirm", "camAll": "View", "camCtl": "Live video settings", "vsFrame": "Frame settings",
           "apForm": "Own WiFi"}
@@ -152,9 +152,9 @@ def grid_rows(grid):
         call = js.find('fillGrid($("%s")' % grid)
         if call < 0:
             continue
-        end = js.find("]);", call) + 3
+        end = js.find(";", call) + 1
         prev = js.rfind("fillGrid(", 0, call)
-        start = js.rfind("\nfunction ", 0, call) if prev < 0 else js.find("]);", prev) + 3
+        start = js.rfind("\nfunction ", 0, call) if prev < 0 else js.find(";", prev) + 1
         start = max(start, js.rfind("\nfunction ", 0, call))
         return re.findall(r'\[t\("(\w+)"\)[^\[\]]*?"(help_\w+)"\]', js[start:end])
     return []

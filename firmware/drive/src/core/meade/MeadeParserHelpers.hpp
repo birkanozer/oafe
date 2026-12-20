@@ -122,6 +122,11 @@ bool startsWith(const char *input, const char *prefix);
 /// '*' of "<ra>*<dec>"); 0 when there is no digit. Not handled: "inf", "nan" and hex floats (read as 0).
 float parseDecimal(const char *s);
 
+/// Strict readers for untrusted payloads (:XN from the bridge, :XP from any client): 1..maxDigits decimal digits at p,
+/// value at most maxValue, p moved past them (no sign, no overflow); expect takes one exact character.
+bool readUnsigned(const char *&p, int maxDigits, unsigned maxValue, unsigned &out);
+bool expect(const char *&p, char c);
+
 }  // namespace meade
 }  // namespace core
 }  // namespace oat

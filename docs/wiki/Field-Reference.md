@@ -187,6 +187,9 @@ enforces them.
 | Solve and sync here | Automatic alignment | Takes a picture, solves it and syncs the mount to where it really points. A plain solve needs no polar alignment. Nothing moves. |  |
 | alStages | Automatic alignment | Each step of the run and its result. A failed step says why; nothing moves after it. |  |
 | Test on a bright star | Automatic alignment | After the alignment: goes to a bright star that is up now, solves there and shows how far off the GoTo landed. |  |
+| Pointing model | Pointing model | The Link fits six small errors of the mount from your plate solves (IH, ID, MA, ME, CH, NP) and sends them to the mount, which corrects every GoTo with them. It loads by itself: every good solve while the mount tracks adds a point. A Sync, Set home, an ALT or AZ move, a change of camera position and Clear start it again; STOP does not. The eyepiece and the finder each have their own model. |  |
+| Turn off / Turn on | Pointing model | Off stops correcting GoTos; points keep collecting and the model is kept. On applies it again. Off lasts until the Link restarts. |  |
+| Clear | Pointing model | Throws away the points and the model; collecting starts again. |  |
 | Camera and focus settings | Camera and focus settings | Exposure, gain and search radius for the solves, range and step for the autofocus. Leave a field empty for Auto. |  |
 | Exposure (s) | Camera and focus settings | Exposure of the solve picture, in seconds. Empty: Auto (the Link raises it until enough stars show and lowers it when the picture clips). | 0.01 to 26, step 0.5 |
 | Gain | Camera and focus settings | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | choice |
@@ -195,6 +198,15 @@ enforces them.
 | Focus step | Camera and focus settings | The distance between two autofocus measurements, in steps. Empty: from the focal ratio (two critical focus zones). | 1 to 100000, step 1 |
 | Use measured | Camera and focus settings | Sets the camera lens focal length so the optics give the scale the last solve measured. |  |
 | Speed | Speed | One speed for every move on this page (the steps, the pad and the focuser): Guide is the slowest (fine nudges), then Center and Find, and Max for crossing the sky. |  |
+| RA | Automatic alignment | Right ascension: the sky's version of longitude, written hours:minutes:seconds. With Dec it names a spot on the sky. | shown |
+| Dec | Automatic alignment | Declination: the sky's latitude in degrees. +90 is the north celestial pole, 0 the celestial equator, -90 the south pole. | shown |
+| Rotation | Automatic alignment | The angle of the camera against the sky. | shown |
+| Scale | Automatic alignment | Pixel scale: arc-seconds of sky per pixel. It follows from the focal length and the pixel size. | shown |
+| Fit error | Automatic alignment | Fit error: how well the matched stars fit, in arc-seconds. Small is good. | shown |
+| Exposure (s) | Automatic alignment | Exposure of the solve picture, in seconds. Empty: Auto (the Link raises it until enough stars show and lowers it when the picture clips). | shown |
+| Terms in use | Pointing model | IH, ID: RA and DEC index offsets. MA, ME: polar axis error in azimuth and altitude. CH: cone. NP: DEC axis not square to RA. More terms join as the points spread over the sky. | shown |
+| Error before → after | Pointing model | How far the solved points are from where the mount thought it pointed, before the model and after it (rms, arcminutes). | shown |
+| Corrects | Pointing model | A model fitted on one pier side can be wrong on the other. It is applied only on the side its points cover; the other side is corrected once points are taken there. | shown |
 
 ### Camera
 

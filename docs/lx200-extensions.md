@@ -57,12 +57,12 @@ Read it on connect and poll it (about once a second is plenty; it is cheap). The
 Tracking), the SNTP clock set and during a polar alignment's RA turn. It is built from a fresh snapshot of
 the mount, so it already shows a `:CM`, `:SC` or `:MS` sent just before.
 
-Reply: 17 comma-separated fields, then `#` (a Drive before v0.18 sends the first 12, before v0.20 the first 13; read
-field 13 as `0` and fields 14-17 as unknown when missing (unknown `lock` = no lock info: lock nothing for it), and accept
-more fields than you know):
+Reply: 18 comma-separated fields, then `#` (a Drive before v0.18 sends the first 12, before v0.20 the first 13, before
+v0.22 the first 17; read field 13 as `0` and fields 14-18 as unknown when missing (unknown `lock` = no lock info: lock
+nothing for it; unknown `pmEpoch` = no pointing model), and accept more fields than you know):
 
 ```
-<state>,<date>,<time>,<synced>,<rebooted>,<low>,<fault>,<axisFaults>,<fitted>,<target>,<tgtRa>,<tgtDec>,<unsaved>,<limitRefused>,<home>,<site>,<lock>#
+<state>,<date>,<time>,<synced>,<rebooted>,<low>,<fault>,<axisFaults>,<fitted>,<target>,<tgtRa>,<tgtDec>,<unsaved>,<limitRefused>,<home>,<site>,<lock>,<pmEpoch>#
 ```
 
 | # | Field | Values |
@@ -84,6 +84,7 @@ more fields than you know):
 | 15 | `home` | v0.20: 5 characters in axis-id order: `1` that axis's home was set since this boot, `0` not yet, `-` the axis does not count (not fitted as `fitted` shows it: Focus counts only while it is shown). Set by the LCD's Set home rows, `:SHP#` (RA, DEC), `:hZ#` (AZ, ALT), `:XHP` (below) and, for the Link's focus, `:XNZ#`. RAM only: every power-up starts at `0` (the AZ/ALT counters themselves stay stored) |
 | 16 | `site` | v0.20: `1` both halves of the site were set since this boot (`:St` and `:Sg` from any client, or the LCD's Latitude and Longitude rows), else `0`. The stored site still loads and is used; it only does not count until set or confirmed |
 | 17 | `lock` | v0.20: the setup lock. `0` setup ready, else the first missing of `c` date and time, `s` site, `h` home (every counted axis in `home`) |
+| 18 | `pmEpoch` | v0.22: the pointing model's geometry epoch, `0`..`65535` (wraps; a boot's own setup already bumps it once or twice); every change of the mount's geometry bumps it and drops the model (see `:XP` below) |
 
 The last target is the last of: an LCD Point GO or SYNC, an accepted LX200 `:MS#`, `:CM#` or `:SY…#`. It stays
 until reboot.
@@ -98,11 +99,11 @@ those while `synced` is `1`; the firmware does not ask.
 Examples:
 
 ```
-:XU#  ->  1,1,1,0,0,0,0,00000,11000,0,0,0,0,0,11---,1,0#                 tracking, clock set, RA and DEC only, no target
-:XU#  ->  2,1,1,1,0,0,0,00000,11110,1,45296,-163800,0,0,1111-,1,0#       slewing to 12:34:56 -45:30:00, synced, AZ and Focus fitted
-:XU#  ->  0,0,0,0,1,0,0,00000,11111,0,0,0,0,0,00000,0,c#                 idle after an unplanned reset: set date and time
-:XU#  ->  0,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11010,1,h#                 idle, setup waits for AZ and ALT home
-:XU#  ->  0,1,1,0,0,0,3,00100,11111,0,0,0,0,0,11111,1,0#                 idle, the AZ driver failed: fault page on the LCD
+:XU#  ->  1,1,1,0,0,0,0,00000,11000,0,0,0,0,0,11---,1,0,0#               tracking, clock set, RA and DEC only, no target
+:XU#  ->  2,1,1,1,0,0,0,00000,11110,1,45296,-163800,0,0,1111-,1,0,0#       slewing to 12:34:56 -45:30:00, synced, AZ and Focus fitted
+:XU#  ->  0,0,0,0,1,0,0,00000,11111,0,0,0,0,0,00000,0,c,0#               idle after an unplanned reset: set date and time
+:XU#  ->  0,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11010,1,h,0#               idle, setup waits for AZ and ALT home
+:XU#  ->  0,1,1,0,0,0,3,00100,11111,0,0,0,0,0,11111,1,0,0#               idle, the AZ driver failed: fault page on the LCD
 ```
 
 ### The LCD's locks, from `:XU`
@@ -497,6 +498,54 @@ page (`POST /api/cam/solve {"sync":true,"home":true}`, after the same "moved sin
 :XHC20117,252000#  ->  1,118,-34#    DEC 20° from home: the counters would move RA +1.97°, DEC -0.57°
 :XHS20117,252000#  ->  1,118,-34#    done
 :XHC20117,288000#  ->  3,412,-35#    Dec 80°: too near the pole (refused; the shifts say what it would move)
+```
+
+## `:XP` — the pointing model (v0.22)
+
+The Link fits a pointing model (six TPoint terms) from its plate solves and sends it here; the Drive applies it to
+every GoTo (any client, the LCD's Point GO, Centre's offset GoTo) and to its position readings. Design:
+`plans/archive/m25-pointing-model/design.md`; formula: `firmware/common/oafe_pointing` (shared by both parts); state:
+`firmware/drive/src/core/PointingState.cpp`. RAM only: a Drive boot starts with no model.
+
+| Command | Reply | Meaning |
+|---|---|---|
+| `:XPR#` | `<raArcsec>,<decArcSec>,<side>,<epoch>,<lstSec>#` | the raw position (the counters, never the model): RA in arc-seconds `0`..`1295999` (1″ steps, not the 15″ of a time second), Dec in arc-seconds `-324000`..`324000`, `side` `0` home side (the DEC counter at or above home) / `1` flipped, the geometry `epoch` `0`..`65535`, the Drive's LST in seconds of time `0`..`86399` |
+| `:XPT<k>,<arcsec>#` | `1#` / `0#` | stage term `k`: `0` IH, `1` ID, `2` CH, `3` NP, `4` MA, `5` ME; `arcsec` a whole number `-7200`..`7200` |
+| `:XPA<epoch>,<sides>#` | `1#` / `0#` | the staged terms become the model if `epoch` is the current one (else `0#`: the geometry changed since the points); `sides` `1`..`3` is the pier sides the fit's points cover, bit 0 the home side, bit 1 flipped (`3` both). The staging resets to zeros either way, so a model is never half sent |
+| `:XPC#` | `1#` | no model; the epoch stays |
+| `:XPG#` | `<on>,<epoch>,<ih>,<id>,<ch>,<np>,<ma>,<me>,<sides>#` | the state (console, bench): `on` `0`/`1`, the terms in arc-seconds, `sides` as `:XPA` (`0` with no model) |
+
+- Any client may send them; the Drive validates every value: a term past 7200″, `k` past 5, `sides` not `1`..`3`, a
+  missing comma, a sign on `k`, junk or anything after the last field answers `0#` and changes nothing. Unstaged terms
+  are zero. The longest command, `:XPA65535,3#`, is 12 characters.
+- **The model** (TPoint form, `oafe_pointing.hpp`): it is a function of the raw position, sky = raw + shift, with the
+  hour angle H = LST - RA and s = +1 on the home side, -1 flipped:
+  `dH = IH + s·CH·sec d + s·NP·tan d - MA·cos H·tan d + ME·sin H·tan d`, `dD = s·ID + MA·sin H + ME·cos H`;
+  RA_sky = RA_raw - dH, Dec_sky = Dec_raw + dD; sec and tan use d clamped to ±85°; the shift on the sky is capped at 2°.
+- **Sides**: on a pier side outside `sides` the model is the identity there (no correction on GoTos or readings):
+  CH, NP and ID change sign with the side, so a fit from one side's points can be tens of arcminutes off on the other.
+- **GoTo**: the side is picked from the target as without a model, then the raw position for that side is computed;
+  if it lies past that side's limit (the home side: `raliml`/`ralimr`; the flip side: the RA ring end) the GoTo takes
+  the other side once if it fits there, never back. The ring guard (`raphys`), the DEC limits and the flip see the corrected steps; the
+  minimum altitude and the Sun check stay on the sky target. `:Gr`/`:Gd`, `:XU` `tgtRa`/`tgtDec` stay the client's target.
+- **Readings**: `:GR`/`:GD`, `:GX`'s RA and Dec and the LCD show the sky position through the model (side from the DEC
+  counter) while one is on, so the mount reads the target after a corrected GoTo; they jump by the model's shift when
+  it loads or clears. `:XPR#` always reads raw.
+- **Geometry epoch** (`:XPR#`, `:XPG#`, `:XU` field 18): every one of these bumps it and drops the model and the
+  staging: a Sync (`:CM#`, the LCD), Set home (`:SHP#`, `:XHP` RA or DEC, the LCD), `:XHS`, `:SS`/`:SH` and every date,
+  time or longitude change that resets the RA home reference (`setLST`), the pending home reference being taken, a
+  hemisphere change (`:St`), `:XST` (tracking counter), a change of `rasteps`/`decsteps` (`:XSR`/`:XSD`, the LCD) or of
+  the RA/DEC invert rows, `:XFR`, and the start of any AZ or ALT motor move from any source (`:MAZ`/`:MAL`, `:MAA`,
+  `:XCM`, the hold run, the LCD's Adjust): those turn the polar axis. A STOP changes nothing. `:XPC#` does not bump it.
+
+```
+:XPR#           ->  786405,195322,0,4,73810#   RA 14:33:47.0, Dec +54:15:22, home side, epoch 4, LST 20:30:10
+:XPT0,-312#     ->  1#
+:XPT5,7201#     ->  0#                          past 7200″
+:XPA4,1#        ->  1#                          the six staged terms are the model, home side only
+:XPA3,3#        ->  0#                          stale epoch: refused, staging dropped
+:XPG#           ->  1,4,-312,45,0,0,120,-88,1#
+:XPC#           ->  1#
 ```
 
 ## `:XL` — removed
