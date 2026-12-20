@@ -27,6 +27,7 @@
 #include "hw/Guide.hpp"
 #include "hw/Optics.hpp"
 #include "hw/Sd.hpp"
+#include "hw/Bench.hpp"
 #include "hw/Darks.hpp"
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
@@ -547,6 +548,7 @@ bool begin()
            add("/api/cam/session", HTTP_GET, session::getSession) &&
            add("/api/cam/session", HTTP_POST, session::postSession) &&
            add("/api/cam/darks", HTTP_GET, darks::getDarks) && add("/api/cam/darks", HTTP_POST, darks::postDarks) &&
+           add("/api/cam/bench", HTTP_GET, bench::getBench) && add("/api/cam/bench", HTTP_POST, bench::postBench) &&
            add("/api/cam/stack", HTTP_POST, session::postStack) && add("/api/cam/file", HTTP_GET, files::getFile) &&
            add("/api/files", HTTP_GET, files::getList) && add("/api/files", HTTP_POST, files::postFiles) &&
            add("/api/images", HTTP_GET, files::getImages) &&

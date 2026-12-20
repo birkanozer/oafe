@@ -70,6 +70,7 @@ export function recordOf(rows, meas, typed = {}, fileKind = "fits") {
   if (lat != null) typedKeys.push("lat");
   return {
     meth: METH,
+    benchver: get("BENCHVER") ? String(get("BENCHVER")).slice(0, 40) : null, // a sky test's method version (m21), else null
     label: [object, d].filter(Boolean).join(" "),
     kind: jpeg ? "jpeg" : n > 1 ? "stack" : "frame",
     cls: CLASSES.includes(typed.cls) ? typed.cls : targetClass(object),
@@ -96,6 +97,7 @@ export function recordOf(rows, meas, typed = {}, fileKind = "fits") {
 // lat, alt }, each a widest difference.
 export function match(a, b, view, tol = {}) {
   const T = { sqm: 0.5, temp: 5, lat: 5, alt: 10, ...tol }, no = { ok: false, unknown: [] };
+  if (a.benchver && b.benchver && a.benchver !== b.benchver) return no; // sky tests compare within one version only
   if (view !== 3 && !MUST_EQUAL.every((k) => (a.rig[k] ?? null) === (b.rig[k] ?? null))) return no;
   if (view === 1) {
     const [x, y] = [a, b].map((r) => r.set.frames || 1);

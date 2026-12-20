@@ -62,6 +62,8 @@ bool wantRun     = false;
 bool saving      = false;  // a save task exists
 bool dirty       = false;  // the plan changed since it copied it
 bool hasOnly     = false;  // the run is for `only`, not the plan
+bool runBench    = false;  // the run is for the sky test's pairs (`benchOf`), not the plan (m21)
+BenchTest benchOf = BenchTest::Short;
 uint32_t runUtc  = 0;      // the start's phone UTC (0 = none: the Link's clock, else NODATE) at millis() runMs
 uint32_t runMs   = 0;
 DarkPair only{};
@@ -121,23 +123,21 @@ void batchKey(char *key, size_t cap)
     tempKey(r.have, r.celsius, key, cap);
 }
 
-// The plan, or only the pair the request names (the page's modal for one light session's exposure and gain).
-void planOf(DarkPlan &out, bool one, const DarkPair &pair)
+// The plan, only the pair the request names (the page's modal for one light session's exposure and gain), or the sky
+// test's pairs (core/Darks darkPlanOf). True: the whole plan (its "have" marks may change).
+bool planOf(DarkPlan &out, bool one, const DarkPair &pair, bool bench, BenchTest test)
 {
+    DarkPlan list;
     portENTER_CRITICAL(&lock);
-    out = plan;
+    list = plan;
     portEXIT_CRITICAL(&lock);
-    if (one)
-    {
-        out.n       = 1;
-        out.pair[0] = pair;
-    }
+    return darkPlanOf(list, one, pair, bench, test, out);
 }
 
 void check(const DarkCheckReq &r)
 {
     static DarkPlan p;  // this task only
-    planOf(p, r.hasPair, r.pair);
+    const bool whole = planOf(p, r.hasPair, r.pair, r.hasBench, r.bench);
     uint8_t idx[kDarkPairsMax];
     char key[12];
     batchKey(key, sizeof(key));
@@ -147,7 +147,7 @@ void check(const DarkCheckReq &r)
         have[0] = '\0';
     const uint32_t secs = darkRunSeconds(p, idx, n);
     portENTER_CRITICAL(&lock);
-    if (!r.hasPair)  // the marks are the whole list's; a one-pair check (the page's box) leaves them
+    if (whole)  // the marks are the whole list's; a one-pair or sky test check leaves them
         std::memcpy(chkHave, have, sizeof(chkHave));
     checks.answer(DarkCheckAns{r.seq, n, p.n - n, secs});
     portEXIT_CRITICAL(&lock);
@@ -175,8 +175,10 @@ void doRun()
     portENTER_CRITICAL(&lock);
     const bool one      = hasOnly;
     const DarkPair pair = only;
+    const bool bench    = runBench;
+    const BenchTest t   = benchOf;
     portEXIT_CRITICAL(&lock);
-    planOf(p, one, pair);
+    planOf(p, one, pair, bench, t);
     uint8_t idx[kDarkPairsMax];
     portENTER_CRITICAL(&lock);
     wantRun = false;
@@ -533,7 +535,7 @@ esp_err_t postDarks(httpd_req_t *req)
     if (verdict == DarksPost::Check)  // queued behind any other phone's check: its own seq, its own answer
     {
         portENTER_CRITICAL(&lock);
-        const uint32_t seq = checks.add(q.hasPair, q.pair);
+        const uint32_t seq = checks.add(q.hasPair, q.pair, q.hasBench, q.bench);
         const bool start   = seq && !checking;
         if (start)
             checking = true;
@@ -564,6 +566,8 @@ esp_err_t postDarks(httpd_req_t *req)
     portENTER_CRITICAL(&lock);
     hasOnly = q.hasPair;
     only    = q.pair;
+    runBench = q.hasBench;
+    benchOf  = q.bench;
     runUtc  = nights::phoneUtc(q.time);
     runMs   = millis();
     run     = Run::Running;

@@ -162,6 +162,8 @@ int curCount       = 0;
 SessionMode curMode = SessionMode::Custom;
 int curGain        = 0;
 bool curDark       = false;
+bool curBench      = false;  // a sky test session (m21): automatic guiding leaves it alone (benchImaging)
+char curSkyErr[12] = "";     // the last fresh stack's SKYERR ("" none or not measured yet; hw/Bench's repeat)
 bool curListed     = false;  // a preset whose pair is in the Frame presets list (hw/Darks listed)
 bool curMasterThere = true;  // the light stack found its own step's master (false: the dark advice)
 // A light run's temperature step and the master the camera task picked (core/Session pickMaster): the dark advice and
@@ -341,6 +343,25 @@ bool skyReadJob(void *p)
             j->cards = c;
             j->found = true;
         }
+    std::fclose(f);
+    return true;
+}
+
+struct BenchRead
+{
+    const char *path;
+    BenchInfo info{};
+    bool found = false;
+};
+bool benchReadJob(void *p)
+{
+    auto *j = static_cast<BenchRead *>(p);
+    FILE *f = std::fopen(j->path, "r");
+    if (!f)
+        return false;
+    static char line[320];  // the SD task only (off its stack)
+    while (std::fgets(line, sizeof(line), f))
+        j->found = parseBenchLine(line, j->info) || j->found;  // the last valid one wins
     std::fclose(f);
     return true;
 }
@@ -1116,7 +1137,7 @@ const char *restackScan(Stacker &s, BufSet &bufs)
         lat = std::strtod(v, nullptr);
     if (fitsCard(hdr, kFitsHeaderMax, "SITELONG", v, sizeof(v)))
         lon = std::strtod(v, nullptr);
-    s.job.site = opticsSite(optics::location(), !std::isnan(lat), lat, !std::isnan(lon), lon);
+    s.job.site = opticsSite(benchLoc(s.job.req.loc, optics::location()), !std::isnan(lat), lat, !std::isnan(lon), lon);
     // The run's temperature step (frame 1's OAFETEMP, rebuilt from its number: the card is untrusted; none: notemp) and
     // every frame's sensor reading (CCD-TEMP; NaN without one): the master pick, a dark's master key, the session text.
     int c = 0;
@@ -1485,7 +1506,7 @@ SkyCards skyMeasure(Stacker &s, bool calib, const char *darkPath, float bias)
         logf(s, "sky meter: no memory, not measured\n");
         return skyCardsErr("nosolve");
     }
-    const uint8_t loc = optics::location();
+    const uint8_t loc = benchShotLoc(s.job.req.loc, optics::location());  // a sky test's own choice replaces the global
     const bool whole  = skyWholeAlt(loc);  // else only the 10-degree band
     const nights::Site &site = s.job.req.site;  // the real site, for the altitude and flags only: never written
     RaDec hint{};
@@ -1549,7 +1570,7 @@ SkyCards skyMeasure(Stacker &s, bool calib, const char *darkPath, float bias)
         }
         else
         {
-            out      = skyCardsOf(g.phot, g.altDeg, whole);
+            out      = skyCardsOf(g.phot, benchAlt(s.job.req.bench, loc, g.altDeg), whole);
             fallback = !g.phot.ok && std::strcmp(g.phot.reason, "fewstars") == 0;
             logf(s, "sky meter: frame %04d: %d matched pairs %.2f cells rms off the catalog projection, %d catalog "
                     "stars, %d in the zero point%s%s (solve task left %u B)\n",
@@ -1590,6 +1611,14 @@ void stack(Stacker &s)
         std::snprintf(line, sizeof(line), "restack=%s\n",
                       ms > 0 && nights::isoOf(static_cast<uint32_t>(ms / 1000), iso, sizeof(iso)) ? iso : "none");
         appendText(s.logPath, line);
+        // A sky test run keeps its own location (its last `bench:` line), never wider than today's setting.
+        BenchRead br{s.logPath};
+        if (sd::job(benchReadJob, &br) && br.found)
+        {
+            s.job.req.bench      = true;
+            s.job.req.loc        = br.info.loc;
+            s.job.req.benchAt.ver = br.info.ver;  // its own version (0: none), never today's kBenchVer
+        }
     }
     const uint32_t t0 = millis();
     uint32_t readMs = 0, readBytes = 0, calibMs = 0, combMs = 0, ruleMs = 0;
@@ -1821,17 +1850,22 @@ void stack(Stacker &s)
     if (!error && !isDark && !restack)
     {
         sky = skyMeasure(s, calib, darkPath, bias);
+        portENTER_CRITICAL(&lock);
+        std::memcpy(curSkyErr, sky.err, sizeof(curSkyErr));
+        portEXIT_CRITICAL(&lock);
         char line[200];
         if (skyLine(sky, line, sizeof(line)))
             logf(s, "%s", line);
     }
     else if (!error && !isDark)
     {
-        const uint8_t loc = optics::location();
+        const uint8_t loc = benchLoc(s.job.req.loc, optics::location());
         SkyRead sr{s.logPath, skyWholeAlt(loc), {}};
         if (sd::job(skyReadJob, &sr) && sr.found)
         {
             sky = sr.cards;
+            if (s.job.req.bench && loc == kLocOff)  // a test run with off: no altitude (core/Bench benchAlt; the card is untrusted)
+                sky.alt = sky.altBand = kSkyAltNone;
             logf(s, "re-stack: sky values copied from the session text\n");
         }
     }
@@ -1922,6 +1956,9 @@ void stack(Stacker &s)
         if (s.job.req.time[0] && fitsDate(s.job.req.time, fhDate, sizeof(fhDate)))
             fh.dateObs = fhDate;
         fh.sky = &sky;  // written when it has a measurement (a dark run's never has)
+        static char benchVer[24];  // the stack task only; fh is written again at the end (HISTORY), so it must outlive this
+        if (s.job.req.bench)  // a sky test's stack (a re-stack: the run's own version, read from its text above)
+            fh.benchVer = benchVerText(s.job.req.benchAt.ver, benchVer, sizeof(benchVer));
         hn = fitsHeader(fh, hdr, kFitsHeaderMax);
         WriteJob w{fitsPath, "wb", reinterpret_cast<const uint8_t *>(hdr), hn, s.io, kIoRows * kRowBytes};
         fitsStarted = hn > 0;  // from here a failure leaves a cut part (removed below; the earlier stack stays)
@@ -2571,6 +2608,14 @@ bool lightImaging()
     return i;
 }
 
+bool benchImaging()
+{
+    portENTER_CRITICAL(&lock);
+    const bool i = (queued || capturing) && !loopJob && curBench;
+    portEXIT_CRITICAL(&lock);
+    return i;
+}
+
 bool startLoop(double exp, int gain, bool frame)
 {
     Job j{};
@@ -2900,7 +2945,8 @@ void capture(const Job &taken, void (*idle)())
         if (q.dark || !sessionPointing(ra, dec, startUtc, objRa, objDec))
             objRa[0] = objDec[0] = '\0';
         site = q.dark ? OpticsSite{}
-                      : opticsSite(optics::location(), q.site.latKnown, q.site.latNorth, q.site.known, q.site.lonEast);
+                      : opticsSite(benchShotLoc(q.loc, optics::location()), q.site.latKnown, q.site.latNorth, q.site.known,
+                                   q.site.lonEast);
         SessionLog kv{&q, t.exposure, startIso[0] ? startIso : nullptr, ra[0] ? ra : nullptr,
                       dec[0] ? dec : nullptr, optLine, kBridgeVersion};
         kv.probeExp    = kAutoProbeExp;
@@ -2913,6 +2959,16 @@ void capture(const Job &taken, void (*idle)())
             text[0] = '\0';
         if (bias >= 0)
             std::snprintf(text + std::strlen(text), kTextCap - std::strlen(text), "bias=%.2f\n", bias);
+        if (q.bench)  // a sky test run: its `bench:` line (hw/Bench writes the end one; the last one wins)
+        {
+            BenchInfo b = q.benchAt;
+            b.loc       = q.loc;
+            b.finder    = atFinder;
+            b.end       = BenchEnd::Run;
+            char bl[160];
+            if (benchLine(b, bl, sizeof(bl)))
+                std::snprintf(text + std::strlen(text), kTextCap - std::strlen(text), "%s", bl);
+        }
         const size_t head = std::strlen(text);
         char exp[16];
         sessionExpText(q.exp, exp, sizeof(exp));
@@ -3216,6 +3272,9 @@ void capture(const Job &taken, void (*idle)())
         fh.hasLon       = site.hasLon;
         fh.siteLat      = site.lat;
         fh.siteLon      = site.lon;
+        char benchVer[24];
+        if (q.bench)
+            fh.benchVer = benchVerText(q.benchAt.ver, benchVer, sizeof(benchVer));
         if (fh.die >= 0)
         {
             dieSum += fh.die;
@@ -3559,6 +3618,7 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
         return StartResult::LowMem;
     Job j{};
     j.req = q;
+    j.req.dither = q.dither && !q.bench;  // a sky test is shot unguided (m21)
     if (!q.nightUtc)  // the night is decided here, once: a later site change (or Auto's lock) keeps it
         j.req.site = netview::readSite();  // a dark batch brings its own (hw/Darks: its first pair's)
     if (!j.req.time[0])  // no phone time (a dark run, a page that sends none): the Link's clock from SNTP, else NODATE
@@ -3593,6 +3653,7 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
     curMode    = q.mode;
     curGain    = q.gain;
     curDark    = q.dark;
+    curBench   = q.bench;
     curListed  = inList;
     curMasterThere = true;
     curTempKey[0]  = '\0';
@@ -3603,12 +3664,31 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
     curStacked = 0;
     curStack[0] = '\0';
     curFits[0]  = '\0';
+    curSkyErr[0] = '\0';
     std::memcpy(curId, j.id, sizeof(curId));
     std::memcpy(curDir, j.dir, sizeof(curDir));
     portEXIT_CRITICAL(&lock);
     cam::wake();
     std::snprintf(id, idCap, "%s", j.id);
     return StartResult::Ok;
+}
+
+bool masterFor(double exp, int gain)
+{
+    char tkey[12];
+    const camtemp::Reading r = camtemp::read();
+    tempKey(r.have, r.celsius, tkey, sizeof(tkey));
+    return exp > 0 && pickMaster(sessionTiming(exp).exposure, gain, tkey, masterOnCard, nullptr).found;
+}
+
+void lastRun(LastRun &out)
+{
+    static_assert(sizeof(out.skyErr) == sizeof(curSkyErr), "one SKYERR size");
+    portENTER_CRITICAL(&lock);
+    std::memcpy(out.id, curId, sizeof(out.id));
+    std::memcpy(out.dir, curDir, sizeof(out.dir));
+    std::memcpy(out.skyErr, curSkyErr, sizeof(out.skyErr));
+    portEXIT_CRITICAL(&lock);
 }
 
 bool roomFor(int frames)
@@ -3752,6 +3832,7 @@ esp_err_t postStack(httpd_req_t *req)
     curError    = nullptr;
     curMode     = SessionMode::Custom;
     curDark     = false;
+    curBench    = false;
     curMasterThere = true;
     portEXIT_CRITICAL(&lock);
     queueStack(sj);

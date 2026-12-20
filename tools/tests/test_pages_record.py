@@ -64,7 +64,7 @@ class RecordTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        for n in ("record.js", "labels.js", "reach.js", "measure.js"):
+        for n in ("record.js", "labels.js", "reach.js", "measure.js", "imgcore.js"):
             shutil.copy(os.path.join(ROOT, "pages", n), cls.tmp.name)
         with open(os.path.join(cls.tmp.name, "package.json"), "w") as f:
             f.write('{"type":"module"}')
@@ -106,6 +106,19 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(r["typed"], [])
         self.assertNotIn("21:03", json.dumps(r))
         self.assertEqual(r["label"], "M42 2026-11-29")  # target + date, no file name
+
+    def test_sky_test_version(self):
+        self.assertIsNone(self.rec()["benchver"])
+        self.assertEqual(self.rec(BENCHVER="oafe-bench 1")["benchver"], "oafe-bench 1")
+        # a JPEG's UserComment carries it as a field of the same name
+        j = self.js("recordOf", [{"key": "BENCHVER", "value": "oafe-bench 1"}], None, {}, "jpeg")
+        self.assertEqual(j["benchver"], "oafe-bench 1")
+        a, b = self.rec(BENCHVER="oafe-bench 1"), self.rec(BENCHVER="oafe-bench 1")
+        for view in (1, 2, 3):
+            self.assertTrue(self.match(a, b, view)["ok"], view)
+            self.assertFalse(self.match(a, self.rec(BENCHVER="oafe-bench 2"), view)["ok"], view)
+        self.assertTrue(self.match(self.rec(), self.rec())["ok"])  # not tests: unaffected
+        self.assertTrue(self.match(a, self.rec())["ok"])  # a test beside an ordinary image: no version to compare
 
     def test_magnitude_only_with_zero_point(self):
         self.assertIsNone(self.rec(SKYZP=None)["meas"]["faintMag"])

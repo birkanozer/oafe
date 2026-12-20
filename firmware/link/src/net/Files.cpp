@@ -276,6 +276,7 @@ struct DirCtx
     Window *win;  // or rank it: the nights (winNights) or group `group`'s items (core/Files listItem)
     bool winNights;
     nights::Group group;
+    const char *prefix;  // rank: each name as "<prefix>/<name>" (the sky test list ranks several nights' runs in one window)
     const char *raws;  // Stacked: "/sd/OAFE/NIGHTS/<night>/RAWS"; a JPEG whose run folder is there is that item already
     char (*names)[kNameMax + 1];  // or collect up to `cap` files (a delete)
     int count;
@@ -339,6 +340,13 @@ bool dirReadJob(void *p)
                     continue;
                 name = base;
             }
+            char pre[kNameMax + 1];
+            if (c->prefix)
+            {
+                if (std::snprintf(pre, sizeof(pre), "%s/%s", c->prefix, name) >= static_cast<int>(sizeof(pre)))
+                    continue;  // a night and leaf too long for an entry: never one of ours (BENCH- leaves are short)
+                name = pre;
+            }
             c->win->add(key, name, dir, static_cast<uint32_t>(c->fi.fsize), fatTime(c->fi.fdate, c->fi.ftime));
         }
         else if (c->names)
@@ -385,17 +393,6 @@ struct Head
     size_t cap;
     size_t got;
 };
-bool headJob(void *p)
-{
-    auto *j = static_cast<Head *>(p);
-    FILE *f = std::fopen(j->path, "rb");
-    if (!f)
-        return false;
-    j->got = std::fread(j->buf, 1, j->cap, f);
-    std::fclose(f);
-    return true;
-}
-
 // A dark run's master dark that counts, by the stack's own lookup (core/Session darkMatches on its header: a whole
 // binned float master, IMAGETYP DARK, the run's gain and real exposure, mode and temperature keys, made after the
 // exposure fix, and the size of its data); false for a card error too (the page's Delete RAW offer and a RAW-only delete
@@ -821,9 +818,11 @@ void list(const Work &w)
 
 // One folder ranked into `win` (core/Files Window): the nights of OAFE/NIGHTS, or group g's items (Stacked: the JPEGs
 // whose RAWS folder `raws` does not hold their run). A folder that is not there is an empty one. Sort after the last.
-void rank(DirCtx &d, Window &win, const char *rel, bool nightsList, nights::Group g, const char *raws = nullptr)
+void rank(DirCtx &d, Window &win, const char *rel, bool nightsList, nights::Group g, const char *raws = nullptr,
+          const char *prefix = nullptr)
 {
     std::memset(&d, 0, sizeof(d));
+    d.prefix    = prefix;
     d.win       = &win;
     d.winNights = nightsList;
     d.group     = g;
@@ -881,12 +880,102 @@ void fillGroup(DirCtx &d, Ranked *store, const char *night, nights::Group g, int
     }
 }
 
+// A run's session text (the `bench:` start and end lines, the result and the `optics=` label): its first kBenchTextMax
+// bytes (a 10-frame test's text is a few KB), and of a longer one (re-stacks append) also its last kBenchTailMax after a
+// newline, where the end and result lines are (appended last; a cut first line there never starts with "bench").
+constexpr size_t kBenchTextMax = 16 * 1024, kBenchTailMax = 4 * 1024;
+bool benchTextJob(void *p)
+{
+    auto *j = static_cast<Head *>(p);
+    FILE *f = std::fopen(j->path, "rb");
+    if (!f)
+        return false;
+    j->got = std::fread(j->buf, 1, kBenchTextMax, f);
+    if (j->got == kBenchTextMax && std::fseek(f, -static_cast<long>(kBenchTailMax), SEEK_END) == 0)
+    {
+        j->buf[j->got++] = '\n';
+        j->got += std::fread(j->buf + j->got, 1, kBenchTailMax, f);
+    }
+    std::fclose(f);
+    return true;
+}
+
+// The sky test runs of every night (core/Files benchJson): the nights first, then each night's RAWS folders named BENCH-
+// ranked into one window as "<night>/<leaf>", newest first by the UTC in the name; each run's text is read in that order
+// (a run still written, one with no `bench:` line, and a retried one are left out and not counted) until the page is full.
+// shortcut: every night's RAWS folder is read and the texts above the page too (at most kWindowMax runs), and a retried
+// run beyond the page still counts in the total (one page may then end empty); fine for the few test runs a card holds,
+// upgrade with an early stop once the window is full and the next nights cannot rank above it.
+// False: low memory.
+bool fillBench(DirCtx &d, Ranked *store, int offset, int limit, BenchPage &out)
+{
+    out                = BenchPage{};
+    Ranked *nightStore = static_cast<Ranked *>(heap_caps_malloc(sizeof(Ranked) * kWindowMax, MALLOC_CAP_SPIRAM));
+    char *text         = static_cast<char *>(heap_caps_malloc(kBenchTextMax + 1 + kBenchTailMax + 1, MALLOC_CAP_SPIRAM));
+    if (!nightStore || !text)
+    {
+        heap_caps_free(nightStore);
+        heap_caps_free(text);
+        return false;
+    }
+    Window nw;
+    nw.reset(nightStore, kWindowMax);
+    rank(d, nw, "OAFE/NIGHTS", true, nights::Group::Sessions);
+    nw.sort();
+    Window win;
+    win.reset(store, kWindowMax);
+    for (int i = 0; i < nw.n; ++i)
+    {
+        char rel[kPathMax];
+        if (nights::groupDir(nw.e[i].name, nights::Group::Bench, rel, sizeof(rel)))
+            rank(d, win, rel, false, nights::Group::Bench, nullptr, nw.e[i].name);
+    }
+    win.sort();
+    int kept = 0, skipped = 0;
+    for (int i = 0; i < win.n && out.n < limit; ++i)
+    {
+        BenchItem &it = out.items[out.n];  // reused by a run that is left out
+        it            = BenchItem{};
+        char run[kPathMax], file[nights::kLeafMax + 16], full[kPathMax + 80];
+        if (!benchEntrySplit(win.e[i].name, it.night, it.id) ||
+            std::snprintf(run, sizeof(run), "OAFE/NIGHTS/%s/RAWS/%s", it.night, it.id) >= static_cast<int>(sizeof(run)) ||
+            writtenNow(run) || !nights::runFile(nights::RunFile::Text, it.id, 0, file, sizeof(file)) ||
+            std::snprintf(full, sizeof(full), "/sd/%s/%s", run, file) >= static_cast<int>(sizeof(full)))
+        {
+            ++skipped;
+            continue;
+        }
+        Head h{full, text, kBenchTextMax, 0};
+        if (!sd::job(benchTextJob, &h))
+            h.got = 0;
+        text[h.got] = '\0';
+        if (!parseBenchLine(text, it.info) || it.info.end == BenchEnd::Retried)
+        {
+            ++skipped;
+            continue;
+        }
+        if (kept++ < offset)
+            continue;
+        it.result = parseBenchResult(text, it.meas);
+        benchOptics(text, it.optics, sizeof(it.optics));
+        // The stack the phone measures is the FITS (a JPEG alone cannot be measured: never offered)
+        it.stack = nights::runFile(nights::RunFile::StackFits, it.id, 0, file, sizeof(file)) &&
+                   std::snprintf(full, sizeof(full), "/sd/%s/%s", run, file) > 0 && exists(full);
+        ++out.n;
+    }
+    out.total = win.total - skipped;
+    heap_caps_free(nightStore);
+    heap_caps_free(text);
+    return true;
+}
+
 Ranked *newStore(int n) { return static_cast<Ranked *>(heap_caps_malloc(sizeof(Ranked) * (n > 0 ? n : 1), MALLOC_CAP_SPIRAM)); }
 
 struct ImagesCtx
 {
     DirCtx dir;
     NightsPage page;  // a group request uses page.nights[0].sessions
+    BenchPage bench;  // group=bench
     char out[kImagesOutMax];
 };
 
@@ -894,7 +983,10 @@ void images(const Work &w)
 {
     const ImagesQuery &q = w.q;
     auto *c              = newCtx<ImagesCtx>();
-    const int want       = q.offset + q.limit > q.per ? q.offset + q.limit : q.per;
+    const bool bench     = !q.nights && q.group == nights::Group::Bench;
+    int want             = q.offset + q.limit > q.per ? q.offset + q.limit : q.per;
+    if (bench)
+        want = kWindowMax;  // every night's runs ranked together
     Ranked *store        = newStore(want);
     if (!c || !store)
     {
@@ -922,6 +1014,17 @@ void images(const Work &w)
             fillGroup(c->dir, store, nt.night, nights::Group::DarkRuns, 0, q.per, nt.darkRuns);
         }
         ok = nightsJson(p, c->out, sizeof(c->out));
+    }
+    else if (bench)
+    {
+        if (!fillBench(c->dir, store, q.offset, q.limit, c->bench))
+        {
+            heap_caps_free(store);
+            heap_caps_free(c);
+            reply(w.req, "503 Service Unavailable", "lowmem");
+            return;
+        }
+        ok = benchJson(q, c->bench, c->out, sizeof(c->out));
     }
     else
     {
@@ -1439,6 +1542,8 @@ esp_err_t getList(httpd_req_t *req)
 //         "darkruns":{"total":1,"items":[RUN...]}},...]}
 //   GET /api/images?night=2026-12-05&group=sessions|darkruns[&offset=5&limit=5]
 //     -> {"night":"2026-12-05","group":"sessions","total":7,"offset":5,"items":[RUN...]}
+//   GET /api/images?group=bench[&offset=0&limit=5] -> {"group":"bench","total":3,"offset":0,"items":[{"night","id","bench":{...,
+//         "ver"},"stack" (its FITS),"result":{...}|null,"unmeasured","optics"}...]}: the sky test runs of every night, newest first (core/Files benchJson)
 //   GET /api/images?group=darks[&offset=0&limit=6] -> {"group":"darks","total":4,"offset":0,"items":[DARK...]}
 //   GET /api/images?group=darkruns[&offset=0&limit=5] -> {"group":"darkruns",...,"items":[RUN...]}: OAFE/DARKS/RUNS
 //   RUN  {"name":"M42_20s_x2_n20_20261205213000","date":"20261205-213000","target":"M42","exp":20,"gain":2,"count":20,
@@ -1461,7 +1566,7 @@ esp_err_t getImages(httpd_req_t *req)
     if (!rawQuery(req, query, sizeof(query)) || !imagesQuery(query, w.q))
         return reply(req, "400 Bad Request", "query");
     char path[kPathMax] = "OAFE/NIGHTS";  // the folder the request lists (the busy rule, as /api/files)
-    if (!w.q.nights && !nights::groupDir(w.q.night, w.q.group, path, sizeof(path)))
+    if (!w.q.nights && w.q.group != nights::Group::Bench && !nights::groupDir(w.q.night, w.q.group, path, sizeof(path)))
         return reply(req, "400 Bad Request", "query");
     bool refused = false;
     const esp_err_t e = refuse(req, path, refused);

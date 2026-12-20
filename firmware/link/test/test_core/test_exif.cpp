@@ -325,6 +325,7 @@ TEST(ExifTest, EveryKeyInTheComment)
     h.stackCount = 999;
     h.bias       = 255;
     h.sky        = &sky;
+    h.benchVer   = "oafe-bench 1";
     h.hasLat = h.hasLon = true;
     h.siteLat           = -89.999999;
     h.siteLon           = -179.999999;
@@ -365,7 +366,8 @@ TEST(ExifTest, EveryKeyInTheComment)
     EXPECT_EQ(kv["SKYALTB"], "-90");
     EXPECT_EQ(kv["SKYFLAG"], std::string(31, 'f'));
     EXPECT_EQ(kv["SKYERR"], std::string(11, 'e'));
-    EXPECT_EQ(kv["SKYMETH"], "oafe-sky 1");  // the last key: whole, so nothing before it was cut
+    EXPECT_EQ(kv["SKYMETH"], "oafe-sky 1");
+    EXPECT_EQ(kv["BENCHVER"], "oafe-bench 1");  // the last key: whole, so nothing before it was cut
     EXPECT_EQ(kv.count("SITELAT"), 0u);      // the site goes to the GPS IFD only
     // Band only (location off): no SKYALT; a sky that did not run: no SKY key at all; no optics: no separate ones.
     sky.alt = bridge::kSkyAltNone;
@@ -388,4 +390,13 @@ TEST(ExifTest, EveryKeyInTheComment)
     }
     EXPECT_EQ(again.find("SKY"), std::string::npos);
     EXPECT_EQ(again.find("TELFOCAL"), std::string::npos);
+    EXPECT_NE(again.find("BENCHVER=oafe-bench 1"), std::string::npos);  // a test run's, with or without sky and optics
+    h.benchVer = nullptr;
+    {
+        const size_t m = exifApp1(h, buf, sizeof(buf));
+        ASSERT_GT(m, 0u);
+        const auto &u = parse(buf, m).exif.at(0x9286).v;
+        again.assign(u.begin() + 8, u.end());
+    }
+    EXPECT_EQ(again.find("BENCHVER"), std::string::npos);
 }

@@ -6,6 +6,9 @@ import unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # (app copy, pages original)
 PAIRS = [
+    ("app/measure.js", "pages/measure.js"),  # m21: the star measures (the benchmark's measuring Worker)
+    ("app/fits.js", "pages/fits.js"),  # m21: the FITS reader
+    ("app/imgcore.js", "pages/imgcore.js"),  # m21: units and Bayer pattern, imported by measure.js
     ("app/reach.js", "pages/reach.js"),  # m22: the reach model
 ]
 

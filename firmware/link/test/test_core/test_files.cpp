@@ -9,6 +9,9 @@
 #include "core/Files.hpp"
 
 using namespace bridge::files;
+using bridge::BenchEnd;
+using bridge::BenchTest;
+using bridge::kLocExact;
 using bridge::nights::Group;
 
 namespace
@@ -603,4 +606,179 @@ TEST(FilesTest, DarkRunsBesideTheMasters)
                  R"({"group":"darkruns","total":1,"offset":0,"items":[{"name":"DARK_20s_x2_n20_20261206023000",)"
                  R"("date":"20261206-023000","target":"DARK","exp":20,"gain":2,"count":20,"stack":true,"fits":false,)"
                  R"("raws":true,"txt":true,"master":true,"running":false}]})");
+}
+
+// ---- Sky test runs (GET /api/images?group=bench) ----
+TEST(FilesBenchTest, QueryParse)
+{
+    ImagesQuery q{};
+    ASSERT_TRUE(imagesQuery("group=bench", q));
+    EXPECT_FALSE(q.nights);
+    EXPECT_EQ(q.group, Group::Bench);
+    EXPECT_STREQ(q.night, "");
+    EXPECT_EQ(q.offset, 0);
+    EXPECT_EQ(q.limit, kGroupDefault);
+    ASSERT_TRUE(imagesQuery("group=bench&offset=7&limit=20", q));
+    EXPECT_EQ(q.offset, 7);
+    EXPECT_EQ(q.limit, 20);
+    for (const char *bad : {"group=bench&limit=0", "group=bench&limit=21", "group=bench&night=2026-12-05",
+                            "group=bench&per=2", "group=bench&offset=390&limit=20", "group=bench&offset=x",
+                            "group=bench&group=bench", "group=Bench"})
+        EXPECT_FALSE(imagesQuery(bad, q)) << bad;
+}
+
+TEST(FilesBenchTest, FolderFilter)
+{
+    uint32_t key = 0;
+    EXPECT_TRUE(listItem(Group::Bench, "BENCH-NPS1_10s_x2_n10_20261205213000", true, key));
+    EXPECT_GT(key, 0u);
+    EXPECT_TRUE(listItem(Group::Bench, "BENCH-NPS1_10s_x2_n10_20261205213000-2", true, key));
+    EXPECT_FALSE(listItem(Group::Bench, "BENCH-NPS1_10s_x2_n10_20261205213000", false, key));  // a file
+    EXPECT_FALSE(listItem(Group::Bench, "DARK_10s_x2_n10_20261205213000", true, key));
+    EXPECT_FALSE(listItem(Group::Bench, "M42_10s_x2_n10_20261205213000", true, key));
+    EXPECT_FALSE(listItem(Group::Bench, "NT_10s_x2_n10_20261205213000", true, key));
+    EXPECT_FALSE(listItem(Group::Bench, "oddname", true, key));
+    EXPECT_FALSE(listItem(Group::Bench, "BENCH_10s_x2_n10_20261205213000", true, key));  // no dash: a user's target
+}
+
+TEST(FilesBenchTest, OrderAcrossNights)
+{
+    // Entries "<night>/<leaf>" of two nights, in the arrival order a walk gives; newest first by the UTC in the name.
+    const struct
+    {
+        const char *night, *leaf;
+    } runs[] = {{"2026-12-05", "BENCH-NPS1_10s_x2_n10_20261205213000"},
+                {"2026-12-06", "BENCH-NPS1_10s_x2_n10_20261206230000"},
+                {"2026-12-05", "BENCH-NPS1_10s_x4_n10_20261205230000"},
+                {"2026-12-06", "BENCH-NPS1_10s_x2_n10_20261207010000"}};
+    std::vector<Ranked> store(8);
+    Window w;
+    w.reset(store.data(), 8);
+    for (const auto &r : runs)
+    {
+        char e[kNameMax + 1];
+        uint32_t key = 0;
+        ASSERT_TRUE(listItem(Group::Bench, r.leaf, true, key));
+        ASSERT_TRUE(benchEntry(r.night, r.leaf, e, sizeof(e)));
+        w.add(key, e, true, 0, 0);
+    }
+    w.sort();
+    ASSERT_EQ(w.n, 4);
+    const int want[] = {3, 1, 2, 0};
+    for (int i = 0; i < 4; ++i)
+    {
+        char night[bridge::nights::kNightMax], leaf[kNameMax + 1];
+        ASSERT_TRUE(benchEntrySplit(w.e[i].name, night, leaf));
+        EXPECT_STREQ(night, runs[want[i]].night);
+        EXPECT_STREQ(leaf, runs[want[i]].leaf);
+    }
+    char n[bridge::nights::kNightMax], l[kNameMax + 1];
+    EXPECT_FALSE(benchEntrySplit("noslash", n, l));
+    EXPECT_FALSE(benchEntrySplit("/leaf", n, l));
+    EXPECT_FALSE(benchEntrySplit("2026-12-05/", n, l));
+    EXPECT_FALSE(benchEntrySplit("2026-12-05-long/leaf", n, l));
+}
+
+TEST(FilesBenchTest, ResultLineAndOptics)
+{
+    BenchResult r{};
+    const char *line = "bench result: stars=42 fwhm=3.25 fwhmpx=- bg=101.5 noise=4.2 snr=-1.5e1 lim=60 limmag=17.2 "
+                       "sqm=20.4 limz=17.33 sqmz=20.53 am=1.52 meas=oafe-measure 1\n";
+    ASSERT_TRUE(parseBenchResult(line, r));
+    EXPECT_TRUE(r.has[0]);
+    EXPECT_DOUBLE_EQ(r.v[0], 42);
+    EXPECT_FALSE(r.has[2]);
+    EXPECT_DOUBLE_EQ(r.v[5], -15);
+    EXPECT_DOUBLE_EQ(r.v[7], 17.2);
+    EXPECT_DOUBLE_EQ(r.v[bridge::kMeasAm], 1.52);
+    // The last well-formed line wins; a bad one later never replaces it; the start line of a test is not a result.
+    std::string text = std::string("bench: test=short try=1 pair=1/1 loc=off field=NPS1 campos=eyepiece end=ok\n") + line +
+                       "bench result: stars=7 fwhm=nan fwhmpx=1 bg=1 noise=1 snr=1 lim=1 limmag=1\n"
+                       "bench result: stars=9 fwhm=1 fwhmpx=1 bg=1 noise=1 snr=1 lim=1\n"
+                       "bench result: stars=9 fwhm=1 fwhmpx=1 bg=1 noise=1 snr=1 lim=1 limmag=1\n"  // no zenith keys
+                       "bench result: stars=9x fwhm=1 fwhmpx=1 bg=1 noise=1 snr=1 lim=1 limmag=1\n"
+                       "bench result: stars=9 stars=9 fwhm=1 fwhmpx=1 bg=1 noise=1 snr=1 lim=1 limmag=1\n";
+    BenchResult r2{};
+    ASSERT_TRUE(parseBenchResult(text.c_str(), r2));
+    EXPECT_DOUBLE_EQ(r2.v[0], 42);
+    EXPECT_FALSE(parseBenchResult("stars=1\nbench: test=short\n", r2));
+    EXPECT_FALSE(parseBenchResult("", r2));
+    // Newer wins when valid; an unknown key and CRLF are fine.
+    ASSERT_TRUE(parseBenchResult((text + "bench result: stars=5 fwhm=1 fwhmpx=1 bg=1 noise=1 snr=1 lim=1 limmag=- "
+                                       "sqm=- limz=- sqmz=- am=- x=1\r\n").c_str(), r2));
+    EXPECT_DOUBLE_EQ(r2.v[0], 5);
+    EXPECT_FALSE(r2.has[7]);
+
+    char o[kBenchOpticsMax];
+    benchOptics("mode=x\noptics=Finder, eyepiece 25 mm\nlink=1\n", o, sizeof(o));
+    EXPECT_STREQ(o, "Finder, eyepiece 25 mm");
+    benchOptics("mode=x\n", o, sizeof(o));
+    EXPECT_STREQ(o, "");
+    char small[8];
+    benchOptics("optics=0123456789\n", small, sizeof(small));
+    EXPECT_STREQ(small, "0123456");
+}
+
+namespace
+{
+BenchItem benchItem(BenchEnd end, bool result, bool stack)
+{
+    BenchItem b{};
+    std::snprintf(b.night, sizeof(b.night), "2026-12-05");
+    std::snprintf(b.id, sizeof(b.id), "BENCH-NPS1_10s_x2_n10_20261205213000");
+    b.info.end = end;
+    b.result   = result;
+    b.stack    = stack;
+    for (int k = 0; k < kBenchKeys; ++k)
+        b.meas.has[k] = k != 2, b.meas.v[k] = k + 0.5;
+    return b;
+}
+}  // namespace
+
+TEST(FilesBenchTest, UnmeasuredRule)
+{
+    EXPECT_TRUE(benchUnmeasured(benchItem(BenchEnd::Ok, false, true)));
+    EXPECT_TRUE(benchUnmeasured(benchItem(BenchEnd::Tracking, false, true)));
+    EXPECT_FALSE(benchUnmeasured(benchItem(BenchEnd::Ok, true, true)));    // measured
+    EXPECT_FALSE(benchUnmeasured(benchItem(BenchEnd::Ok, false, false)));  // no stack
+    for (BenchEnd e : {BenchEnd::Cancel, BenchEnd::Error, BenchEnd::Run, BenchEnd::Retried})
+        EXPECT_FALSE(benchUnmeasured(benchItem(e, false, true)));
+}
+
+TEST(FilesBenchTest, Json)
+{
+    ImagesQuery q{};
+    ASSERT_TRUE(imagesQuery("group=bench&offset=5", q));
+    auto p     = std::make_unique<BenchPage>();
+    p->total   = 7;
+    p->n       = 2;
+    p->items[0] = benchItem(BenchEnd::Ok, true, true);
+    std::snprintf(p->items[0].optics, sizeof(p->items[0].optics), "Finder \"x\" \\ 25 mm\tok");
+    p->items[1] = benchItem(BenchEnd::Cancel, false, false);
+    p->items[1].info.test = BenchTest::Long;
+    p->items[1].info.n    = 6;
+    p->items[1].info.pair = 2;
+    p->items[1].info.loc  = kLocExact;
+    p->items[1].info.finder = true;
+    std::string body(4096, '\0');
+    ASSERT_TRUE(benchJson(q, *p, body.data(), body.size()));
+    EXPECT_STREQ(body.c_str(),
+                 R"({"group":"bench","total":7,"offset":5,"items":[{"night":"2026-12-05",)"
+                 R"("id":"BENCH-NPS1_10s_x2_n10_20261205213000","bench":{"test":"short","try":1,"pair":1,"n":1,)"
+                 R"("loc":"off","campos":"eyepiece","end":"ok","ver":1},"stack":true,"result":{"stars":0.5,"fwhm":1.5,)"
+                 R"("fwhmpx":null,"bg":3.5,"noise":4.5,"snr":5.5,"lim":6.5,"limmag":7.5,"sqm":8.5,"limz":9.5,)"
+                 R"("sqmz":10.5,"am":11.5},"unmeasured":false,)"
+                 R"("optics":"Finder \"x\" \\ 25 mm ok"},{"night":"2026-12-05",)"
+                 R"("id":"BENCH-NPS1_10s_x2_n10_20261205213000","bench":{"test":"long","try":1,"pair":2,"n":6,)"
+                 R"("loc":"exact","campos":"finder","end":"cancel","ver":1},"stack":false,"result":null,"unmeasured":false,)"
+                 R"("optics":""}]})");
+    // The worst page (20 runs, longest labels, every escape doubling) fits the Images body.
+    p->n = kGroupMax;
+    for (int i = 0; i < kGroupMax; ++i)
+    {
+        p->items[i] = benchItem(BenchEnd::Ok, true, true);
+        std::memset(p->items[i].optics, '"', kBenchOpticsMax - 1);
+    }
+    std::string big(kImagesOutMax, '\0');
+    EXPECT_TRUE(benchJson(q, *p, big.data(), big.size()));
 }

@@ -71,6 +71,7 @@ bool stacking();  // any task: a stack is queued or running (a session's or a re
 bool imagingRun();
 bool imaging(); // any task: an imaging session (not the guide loop) is queued or exposing
 bool lightImaging();  // any task: imaging() and not a dark session (the frames automatic guiding guides from)
+bool benchImaging();  // any task: a sky test session (SessionStart::bench) is queued or exposing: no automatic guiding
 // Any task (hw/Guide: the httpd task for a calibration, the guide task for the finder's automatic loop): queues the
 // autoguider's exposure loop as a session job (same interlocks: live view, autofocus, settings and sessions
 // wait; POST /api/cam/session {"stop":true} ends it). False while busy().
@@ -94,6 +95,18 @@ void stop(bool stack, const char *reason);
 StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap);
 // Any task: whether `frames` frames, a stack and the margin fit the card's free space.
 bool roomFor(int frames);
+// A task that may wait on the card (sd::job; never the httpd task or the loop): whether a light session of `exp`
+// (requested) x `gain` started now finds a master dark, as its own pick would (pickMaster with the step read now).
+bool masterFor(double exp, int gain);
+// Any task: the last session's run folder and name (as the camera task made them, a clash suffix included) and its
+// stack's SKYERR ("" none, or not measured yet: a fresh start clears it). hw/Bench's end line and repeat read them.
+struct LastRun
+{
+    char id[nights::kLeafMax];
+    char dir[nights::kRunDirMax];
+    char skyErr[12];
+};
+void lastRun(LastRun &out);
 // The dark run (hw/Darks) claims the camera for all its pairs: holdBegin() false while a session or stack runs or a run
 // holds (the finder's automatic guide loop does not count: it steps aside, the first pair's start waits for it); then busy() stays true until holdEnd(), also between one pair's end and the next one's start(chain = true).
 // holdAt() says which pair (1-based of `pairs`, at `gain`) the status shows. Any stop (POST /api/cam/session {"stop"},

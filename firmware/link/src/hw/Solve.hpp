@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Bench.hpp"
 #include "core/Frame.hpp"
 #include "core/Guide.hpp"
 #include "core/Photometry.hpp"
@@ -121,6 +122,11 @@ bool nudge(const DriftNudge &n);
 // writes :Q# at once (Arbiter::submit, outside the idle gate).
 bool takeStop();
 void noteInterventions(uint32_t n);  // loop task, every pass: Arbiter::interventions()
+// Any task: the last solve's or Centre round's frame centre (J2000), its age, whether a client moved or stopped the mount
+// since (Arbiter::interventions) and a Centre's end (core/Bench LastFix, benchPointed). A Link move after it (a Centre
+// GoTo, the polar turn, a nudge: any motion command of this task) drops it; the sky meter never sets it.
+void lastFix(LastFix &out);
+uint32_t interventions();  // any task: Arbiter::interventions as the loop last noted it
 void tick(uint32_t now);  // loop task, every pass: a "lease":true run nobody read for cfg::kRunLeaseMs stops ("lease")
 void leaseLapse();        // loop task: a handover (net/Prime): a leased run stops at the next tick, as if its phone left
 

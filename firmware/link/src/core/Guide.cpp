@@ -1043,7 +1043,8 @@ bool GuideAuto::decide(const GuideAutoIn &in, uint32_t nowMs, uint32_t settleMs)
 {
     if (settling_ && nowMs - settleFrom_ >= settleMs)
         settling_ = false;
-    const bool held = in.busy || (in.finder && in.live);
+    const bool busy = in.busy || in.bench;  // a sky test is shot unguided: held as another job's run
+    const bool held = busy || (in.finder && in.live);
     if (held_ && !held)
     {
         settling_   = true;  // the job or Live ended: settle before the run comes back (the holds still need tracking)
@@ -1068,7 +1069,7 @@ bool GuideAuto::decide(const GuideAutoIn &in, uint32_t nowMs, uint32_t settleMs)
         s = GuideAutoState::NoSession;
     else if (in.finder && in.live)
         s = GuideAutoState::Live;
-    else if (in.busy)
+    else if (busy)
         s = GuideAutoState::Busy;
     else if (fail_)
         s = GuideAutoState::Failed;

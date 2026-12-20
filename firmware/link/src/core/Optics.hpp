@@ -69,6 +69,9 @@ constexpr uint8_t kLocOff   = 0;  // no site
 constexpr uint8_t kLocFuzzy = 1;  // latitude and longitude in whole degrees (decimals dropped: about 100 km)
 constexpr uint8_t kLocLat   = 2;  // the latitude only
 constexpr uint8_t kLocExact = 3;  // both as the Drive stores them
+// A test session's own location left unset: the global setting (core/Bench benchLoc). Out of range on purpose:
+// opticsSite takes it as off.
+constexpr uint8_t kLocUnset = 0xFF;
 const char *opticsLocName(uint8_t mode);  // "off", "fuzzy", "lat", "exact"
 struct OpticsSite
 {

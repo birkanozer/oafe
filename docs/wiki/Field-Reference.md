@@ -209,6 +209,9 @@ enforces them.
 | Shots | Imaging session | How many frames go into the stack: 10 is the default and nearly as good as more with today's darks; 20 is a little better. | choice |
 | Advanced | Imaging session | Any exposure, frame count and gain, and your own target name. The matching dark is offered after the session. |  |
 | Last stack | Last stack | The last finished session: its folder on the card, its stack and its files. Every earlier session is in Images. |  |
+| Sky test | Sky test | A standard test of your rig on one fixed field near the celestial pole (NPS1: RA 12h40m, Dec +89°), the same on every rig: it shows what to expect, compares cameras and optics, and how your rig changes over time. The phone moves the mount there and centres it; then the Link shoots on its own (guiding and dither off), stacks, and the phone measures each stack: stars, FWHM, the faintest star (limit) and the sky brightness. Magnitudes are also brought to the zenith, so tests at other altitudes compare. Short is the standard (10 × 10 s at x2); Long runs six presets. |  |
+| Location for this test | Sky test | How much of the site goes into this test's images and text, for this test only (Settings › Optics keeps its own choice). At this field the altitude gives the latitude, so Latitude only and Fuzzy carry the latitude anyway; Off carries no altitude, and its magnitudes stay uncorrected for altitude. | choice |
+| Earlier tests | Earlier tests | Your earlier tests from the card, newest first, with their limit at the zenith. "same optics": the same optics preset and camera position as the newest one, the tests to compare it with. |  |
 | Guiding | Guiding | Keeps a star on the same pixel with small RA/DEC pulses. With Guide automatically on it guides during every imaging session (eyepiece, from the session's frames) or whenever the mount tracks (finder, from short exposures of its own). Every move pauses it until the mount has settled; STOP ends it until tracking starts again. Calibrate once per camera position on a star field with tracking on (Settings › Camera; again after turning the camera). |  |
 | Guide automatically | Guiding | On: guiding runs by itself, with no Start button. Eyepiece: during every imaging session. Finder: whenever the mount tracks. It pauses during every move and resumes once the mount has settled (settle time in Settings › Camera). After STOP it waits until tracking starts again. Off: no guiding. | on/off |
 | RMS line | Guiding | Guiding error (RMS): the typical wobble of the star in arc-seconds, in RA, in DEC and together. Smaller is better. |  |
@@ -228,6 +231,7 @@ enforces them.
 | Frames (1–999) | Custom session | How many frames to take. They are stacked at the end: more frames mean less noise. | 1 to 999, step 1, default 10 |
 | Gain | Custom session | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | choice |
 | Target name (letters, digits, -) | Custom session | A name for the session; it names its folder on the SD card. Letters, digits and dashes only. | up to 16 characters |
+| Limit (zenith) | Result | The faintest star the stack shows (SNR 5), as a magnitude brought to the zenith (an estimated 0.25 mag per airmass), so tests at different altitudes compare. "raw": no altitude (location Off). Without enough catalog stars for a zero point the limit stays in ADU/s: no magnitude this time. | shown |
 
 ### Images
 

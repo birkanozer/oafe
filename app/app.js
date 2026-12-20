@@ -9,6 +9,7 @@ import { focusMoving } from "./adjust.js";
 import { pushed } from "./push.js";
 import "./cam.js";
 import "./ses.js";
+import "./bench.js";
 import "./images.js";
 import "./camset.js";
 import "./optics.js";

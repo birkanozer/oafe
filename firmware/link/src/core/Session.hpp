@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Bench.hpp"
 #include "core/CamTemp.hpp"
 #include "core/Nights.hpp"
 #include "core/Optics.hpp"
@@ -48,6 +49,11 @@ struct SessionStart
     int tzMin = kSessionTzNone;  // the page's UTC offset, minutes east: the session text's local times
     char name[kSessionNameMax + 1] = "";  // the target's common name ("Orion Nebula"), "" = none
     bool dither = false;  // v0.22: the guider dithers between frames (cfg::kGuideDitherEvery; light runs only)
+    // A sky test session (m21; set only by hw/Bench, never from a session POST body): no guiding, no dither, its own
+    // location (kLocUnset: the global setting; core/Bench benchShotLoc, a re-stack benchLoc) and a `bench:` line in its text.
+    bool bench  = false;
+    uint8_t loc = kLocUnset;
+    BenchInfo benchAt{};  // its test, try and pair i/n (hw/Bench); the line's loc, campos and end are hw/Session's
 };
 
 enum class SessionPost

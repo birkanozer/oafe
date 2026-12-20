@@ -226,6 +226,8 @@ size_t exifApp1(const FitsHeader &h, uint8_t *out, size_t cap)
             std::snprintf(c + std::strlen(c), cc - std::strlen(c), " SKYERR=%s", sky->err);
         std::snprintf(c + std::strlen(c), cc - std::strlen(c), " SKYMETH=%s", kSkyMethod);
     }
+    if (h.benchVer && *h.benchVer)
+        std::snprintf(c + std::strlen(c), cc - std::strlen(c), " BENCHVER=%s", h.benchVer);
     for (char *p = c; *p; ++p)
         if (*p < 0x20 || *p > 0x7E)
             *p = '?';

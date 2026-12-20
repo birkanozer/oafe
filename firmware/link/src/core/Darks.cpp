@@ -259,6 +259,18 @@ DarksPost darksPostVerdict(const char *body, size_t n, DarksReq &req)
     bool hasTime = false;
     if (!jsonFlatString(body, n, "time", r.time, sizeof(r.time), hasTime) || (hasTime && (!hasStart || nights::phoneUtc(r.time) == 0)))
         return DarksPost::BadRequest;
+    char bench[8] = "";
+    long notText   = 0;
+    bool other     = false;  // "bench" there but not a string (jsonFlatInt: false or found for any other value)
+    if (!jsonFlatString(body, n, "bench", bench, sizeof(bench), r.hasBench) ||
+        (!r.hasBench && (!jsonFlatInt(body, n, "bench", notText, other) || other)))
+        return DarksPost::BadRequest;
+    if (r.hasBench)  // the test's pairs: start or check only, never with one pair
+    {
+        if ((!hasStart && !hasCheck) || hasExp || hasGain || (std::strcmp(bench, "short") && std::strcmp(bench, "long")))
+            return DarksPost::BadRequest;
+        r.bench = std::strcmp(bench, "long") ? BenchTest::Short : BenchTest::Long;
+    }
     if ((hasStart && !start) || (hasCheck && !check) || (hasStop && !stop) || hasExp != hasGain)
         return DarksPost::BadRequest;
     if (hasExp)
@@ -302,6 +314,26 @@ DarksPost darksPostVerdict(const char *body, size_t n, DarksReq &req)
     return DarksPost::Set;
 }
 
+bool darkPlanOf(const DarkPlan &list, bool hasPair, const DarkPair &pair, bool hasBench, BenchTest bench, DarkPlan &out)
+{
+    out = list;
+    if (hasBench)
+    {
+        const BenchPair *bp = nullptr;
+        out.n               = benchPairs(bench, bp);
+        for (int i = 0; i < out.n; ++i)
+            out.pair[i] = DarkPair{bp[i].exp, bp[i].gain};
+        return false;
+    }
+    if (hasPair)
+    {
+        out.n       = 1;
+        out.pair[0] = pair;
+        return false;
+    }
+    return true;
+}
+
 int darkPlanIndex(const DarkPlan &plan, double exp, int gain)
 {
     char want[40], have[40];
@@ -328,13 +360,13 @@ bool darkHaveText(const DarkPlan &plan, const uint8_t *idx, int n, char *out, si
     return true;
 }
 
-uint32_t DarkChecks::add(bool hasPair, const DarkPair &pair)
+uint32_t DarkChecks::add(bool hasPair, const DarkPair &pair, bool hasBench, BenchTest bench)
 {
     if (n >= kSlots)
         return 0;
     if (++next == 0)  // 0 means "none": skipped after a wrap
         ++next;
-    q[n++] = DarkCheckReq{next, hasPair, pair};
+    q[n++] = DarkCheckReq{next, hasPair, pair, hasBench, bench};
     return next;
 }
 

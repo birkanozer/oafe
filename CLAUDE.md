@@ -263,3 +263,8 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   Pages calculator's model (`app/reach.js` is a byte copy of `pages/reach.js`, constants marked "estimate" until the
   sky nights); `objects.bin` v2 adds minor axis and SurfBr (v1 still read); the default Frame presets are
   10/20/25 s at x2 and x4; a ready-made session starts after this phone's GO, from the Arrived card or the Camera picker.
+- 2026-12-20 Sky test (m21): the standard short test on the North Polar Sequence (`NPS1`), the long test optional; the Link
+  shoots on its own (guiding off, a missing master dark refuses, too few stars repeats once), the phone measures the
+  stack at the end in a Worker and posts the result to the card; the location is asked before each test (default
+  Latitude only, that test only); results carry raw and zenith values and `BENCHVER` (`oafe-bench 1`, compared within
+  one version only).

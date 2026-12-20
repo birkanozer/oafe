@@ -155,6 +155,12 @@ JOBS = [
     # the ready-made option of the session picker: set at a GO from Point, so GO first, then the Camera page
     {"name": "04-camera-13-ready-made", "page": "point", "js": READY_GO + ["location.hash = '#camera'"],
      "step_wait": 2, "clip": CAM + "h2[data-t=sesTitle]|#sesMsg"},
+    # the Sky test card opened: what a phone shows (its choice, checks and Start on the first screen)
+    {"name": "04-camera-14-sky-test", "page": "camera", "js": [click("#bnCard > summary")], "step_wait": 2},
+    {"name": "04-camera-15-sky-test-results", "page": "camera", "js": [click("#bnCard > summary")], "clip": "#bnRes|#bnPast"},
+    {"name": "04-camera-16-sky-test-running", "page": "camera", "clip": "#bnCard",
+     "mock": {"/api/cam/bench": {"state": "shooting", "test": "short", "try": 1, "pair": 1, "n": 1,
+                                 "sessions": ["BENCH-NPS1_10s_x2_n10_20261201213000"], "end": "run"}}},
     # 05 Images (the newest night open; nothing else loads before a tap)
     {"name": "05-images-00", "page": "images"},
     {"name": "05-images-01-night", "page": "images", "js": [FRAMES],

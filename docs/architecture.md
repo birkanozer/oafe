@@ -617,6 +617,31 @@ share (below):
     pair and the run (`holdCancelled`). A dark session that ends early or is stopped is not stacked (no partial master
     dark). `GET /api/cam/session` carries `"pair","pairs","gain"` while a run holds the camera, from the 202 on (`pair` 0 =
     starting), so a run that fails before its first pair still reaches the page.
+    `{"check":true,"bench":"short"|"long"}` and `{"start":true,"bench":...}` (m21) work on the sky test's fixed pairs
+    instead of the list, which stays as it is, and leave the `have` marks alone.
+  - `GET`/`POST /api/cam/bench` (`hw/Bench`, `core/Bench`; m21 sky test, `plans/m21-sky-benchmark/design.md`). `POST
+    {"test":"short"|"long","loc":"off"|"fuzzy"|"lat"|"exact"[,"time","tz"]}` -> 202 | 409 `busy` (a batch, dark run,
+    session, stack or solve) | 409 `notpointed` (no solve or Centre round under 2 min old within 5' of NPS1 in J2000 with
+    no move since, `solve::lastFix`; the last `:XU#` not tracking; or the Drive's GoTo/Sync target in `:XU#` changed since
+    the fix, an LCD GoTo too) | 503 `nocam`/card/`lowmem` | 400. The batch
+    (PSRAM-stack task, as the dark run) checks each pair's master with the session's own pick (missing: `failed`, `err`
+    `nodark`, `missing` `"25x2,25x4"`, before any exposure), then holds the camera and starts one session per pair
+    (target `BENCH-NPS1`, 10 frames, `bench`, its `loc`, no guiding or dither); each run's text gets a `bench:` end line
+    (`end=ok|tracking|cancel|error|retried`, then `meth=oafe-bench <ver>`; the run's frames, stacks and EXIF also carry
+    `BENCHVER`, `core/Bench` `kBenchVer`, bumped by any change to the test). Tracking lost (the loop's `:XU#` not tracking, or a client move or STOP)
+    stops a run still exposing with its frames stacked and starts no further pair. A short test whose stack says
+    `SKYERR fewstars` is shot once more (`try` 2; the first run `end=retried` once the repeat ends `ok`, else `ok`: it stays the
+    result). The pre-check does not refuse a held camera's guide loop: `holdBegin` takes the hold over the finder's automatic loop, as
+    for dark frames. Cancel is the session's stop. `POST
+    {"result":{"night","id","meas":{"stars","fwhm","fwhmpx","bg","noise","snr","lim","limmag","sqm","limz","sqmz","am"}}}`
+    (`lim` ADU/s, `limmag` and the stack's `sqm` raw, `limz`/`sqmz` the zenith values at airmass `am`, the phone's
+    estimate k 0.25 mag; the three null for a run with location Off) (512 B at most; fixed
+    keys, finite plain numbers in range or null) appends `bench result: stars=... meas=oafe-measure 1` (null as `-`) to
+    that run's text -> 202 `{"ok":true,"queued":true}` (the body checked on the httpd task; the append runs later in a
+    short task through one `sd::job`, so a STOP never waits behind card work; a run that is missing, has no `bench:` line
+    or says `end=run`/`retried` gets nothing, logged; the page re-reads `GET /api/images?group=bench`) | 409 `busy`
+    (four results waiting) | 503 card/`lowmem` | 400. `GET` -> `{"state":"idle|checking|
+    shooting|done|failed","test","try","pair","n","sessions":[ids],"end"[,"err"][,"missing"]}`.
   - `POST /api/cam/session {"exp":s,"count":1..999,"gain":1..8,"target":"M42","time":"YYYYMMDDTHHMMSSZ","dark":bool}` -> 202
     `{"ok":true,"id":...}`; 409 busy (a session or its stacking, a format, autofocus), 503 nocam/nocard/lowmem (no room for the RAW frame),
     507 space (the frames, the stack and a 32 MB margin do not fit the card's free space; `/api/sd` `freeMB` is counted

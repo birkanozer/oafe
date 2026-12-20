@@ -5,8 +5,8 @@ images, long RAW exposures saved as FITS and stacked on the board, dark frames, 
 alignment by solving, automatic guiding and autofocus. Camera frames never go through the Drive; guide pulses, solve
 syncs and centring moves are ordinary LX200 commands to it. Words you may not know: [Glossary](Glossary).
 
-Where it is on the phone: the **Camera** page has the view, the Framing card, the imaging session, the last stack and
-guiding. **Settings > Camera** holds the Frame presets (and Create dark frames), the guide calibrations and the guide
+Where it is on the phone: the **Camera** page has the view, the Framing card, the imaging session, the last stack, the
+Sky test and guiding. **Settings > Camera** holds the Frame presets (and Create dark frames), the guide calibrations and the guide
 settings. Plate solving and polar alignment are on Adjust's **Align** tab (Solve and sync here, the automatic run and
 the Camera and focus settings), autofocus on the Camera page, on Adjust > Step > Focus and as the run's first stage. Point centres the
 target after a GoTo ([Link and Phone Guide](Link-and-Phone-Guide#point)). The saved images are on the **Images** page
@@ -26,6 +26,7 @@ target after a GoTo ([Link and Phone Guide](Link-and-Phone-Guide#point)). The sa
 - [Autoguiding](#autoguiding)
   - [Polar correction from the guide drift](#polar-correction-from-the-guide-drift)
 - [Autofocus](#autofocus)
+- [Sky test](#sky-test)
 - [Limits of this camera](#limits-of-this-camera)
 
 ## The view: Frame and Live
@@ -534,6 +535,57 @@ interrupted, focus off on the Link.
 The automatic alignment ([above](#polar-alignment-by-solving)) runs the autofocus as its first stage, with the range and
 step from Adjust > Align > Camera and focus settings (Auto: from the telescope's focal ratio). A run started with a
 lease (Adjust > Align's) stops when its status is not read for 15 s (the phone locked, the app switched away or the page closed).
+
+## Sky test
+
+A standard test of your rig (Camera page, **Sky test**, a card that opens with a tap): one fixed field near the north
+celestial pole, **NPS1** (RA 12h40m, Dec +89°, J2000, 101' from Polaris, so Polaris stays out of a 25 mm eyepiece's
+field), and one fixed sequence, the same on every rig. It shows what to expect from your rig, compares cameras and
+optics, and shows how one rig changes over time. The field never sets and stays at about your latitude in altitude.
+
+| The card opened | While the Link shoots | Result and earlier tests |
+| --- | --- | --- |
+| ![Sky test](images/web-04-camera-14-sky-test.png) | ![Sky test running](images/web-04-camera-16-sky-test-running.png) | ![Sky test results](images/web-04-camera-15-sky-test-results.png) |
+
+- **Short (standard):** 10 frames of 10 s at x2, stacked; about 6 min with the GoTo, the download and the measuring.
+  When its stack has too few catalog stars for the sky meter's zero point, the Link shoots it once more on its own
+  (4.5 min more); if that one is short of stars too, the result is kept without magnitudes ("no magnitude this time":
+  the limit in ADU/s).
+- **Long (optional):** the six Frame presets 10x2, 10x4, 20x2, 20x4, 25x2 and 25x4, 10 frames each, about 38 min.
+  These pairs are the test's own, never your edited presets list.
+
+Before Start the card lists its checks: this phone controls the mount, clock, site and home set, a northern site at 20°
+N or more (below 35° N it warns: the field is low and haze weighs more; a southern field comes in a later version), the
+star catalog (`stars.bin`), an optics preset, and nothing else running (a session, dark frames, a solve, autofocus).
+**Location for this test** is asked every time, Latitude only by default, and holds for this test only (Settings ›
+Optics keeps its own choice). At this field the altitude gives the latitude, so Latitude only and Fuzzy carry the
+latitude anyway; Off writes no altitude at all.
+
+**Start** then:
+
+1. Checks the test's master darks. A missing one stops here and offers to make them (lens cap on); start the test
+   again when they are made.
+2. Moves the mount to the field (the ordinary GoTo) and centres it (the automatic Centre after a GoTo, or a Centre of
+   its own when that is off). Keep the page open until the shots start, about 1 min.
+3. Asks the Link to start. The Link checks the pointing itself: a solve under 2 min old, within 5' of the field, with no
+   move since. Otherwise it refuses ("not on the test field"): Start again centres once more.
+
+From the first exposure the Link runs the test on its own, with guiding and dither off: the phone may lock or close the
+page. A STOP or the tracking limit during the shots ends the test; its result is marked "not a standard result".
+**Cancel** ends it as a session's Cancel does.
+
+At the end the phone downloads each stack and measures it (stars, FWHM, background, noise, the limit at SNR 5) with the
+same code as the [compare page](Compare-Images), off the page's main thread, so STOP stays instant. Keep the phone on and
+the page open meanwhile: about 20 s per stack. The controlling phone writes the result into the run's session text (a
+`bench result:` line); another phone only shows it. A test not measured yet (the page was closed) is offered with
+**Measure now** the next time the Camera page opens.
+
+**Altitude:** magnitudes are also brought to the zenith with an estimated extinction of 0.25 mag per airmass, so tests
+at other altitudes compare. The result keeps both: the limit and the sky brightness as measured, and at the zenith, with
+the airmass used. The airmass follows the test's location choice: Exact the field's altitude, Latitude only and Fuzzy
+the middle of its 10° band, Off none (then the values stay as measured, marked "raw"). **Earlier tests** lists your
+tests from the card, newest first, with their zenith limit; "same optics" marks the ones with the same optics preset
+and camera position as the newest, the ones to compare it with.
 
 ## Limits of this camera
 

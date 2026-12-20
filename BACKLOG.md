@@ -69,24 +69,18 @@ file. Slices and their order: `docs/architecture.md` §8.
   RA/DEC); short check only; RA has no backlash figure (low load = "check the belt"); nightly verdicts are suggestions
   until measured (cold grease). After the spike: base branch (dev vs the m03/m08/m15 chain) and the low-sensitivity
   fallback (reduced current) are decided, then plan.md.
-### m21-sky-benchmark — one short and one long sky test, the same on every rig · status: plan ready (plans/m21-sky-benchmark) · est. 2 d
-- [ ] t01 `core/` field pick from the site latitude (north and south fields), Tycho magnitudes from the card; tests
-- [ ] t02 `hw/Session` short test: GoTo, plate solve, a fixed sequence
-- [ ] t03 `hw/Session` long test: every default Frame preset at the default frame count, with its dark
-- [ ] t04 `core/` metrics and report beside the session and in the FITS
-- [ ] t05 `app/` page: start, location prompt before each run, results; five languages, wiki
-- [ ] t06 sky nights (several)
-- Notes: user 2026-12-09. Depends on m18 (zero point) and sky nights. Compares telescopes, cameras and firmware
-  versions; sky conditions move the numbers as much as hardware does, so compare relative to the background and repeat
-  on several nights. Feeds the zero point and e-/ADU to m22.
-  - Fields: one that never sets, not a single bright star (Polaris mag 2 and Vega mag 0 clip in long 8-bit frames).
-    North: the North Polar Sequence (mag ~2 to 12+, near-constant altitude). South: the field around σ Octantis (mag
-    5.4) or a Cousins E-region at Dec -45° (circumpolar south of 45° S).
-  - Short test e.g. 10 x 10 s at x2; long test today `10x2,10x4,20x2,20x4`.
-  - Numbers: zero point (ADU/s for a star of a given magnitude), faintest star, FWHM in arcsec, background level and
-    noise, conditions (altitude, Moon phase and distance, sky background, sensor and die temperature).
-  - The page asks before each run whether to include the location in its files, whatever the setting says.
-  - Ask at start (open since 2026-12-10): ship the short test alone first? Which fixed sequence and report form?
+### m21-sky-benchmark — the standard sky test (short), an optional long test, measured on the phone · status: shipped v0.22.0-beta.12, to bench (plans/archive/m21-sky-benchmark)
+- [x] t01-t07 built: measureFile, Link test runs and batch, group=bench listing, measuring Worker, Sky test card, oafe-bench 1
+- [ ] t08 Bench with the user: the six test pairs' darks (~1.5 h), one short and one long test on the bench Link, the
+  batch task's stack high-water mark (logged at its end), the Sky test card on a real iPhone (Worker, STOP)
+- [ ] t09 Sky nights (at least 2): short tests on several nights, the extinction constant k (0.25 assumed) and the
+  zero point fed to m22's constants
+- [ ] t10 "Bright star in field" mark for a finder test (Polaris in a wide field; design "left to the builder", not built)
+- Notes: user rulings 2026-12-20: short test = the standard, long optional; north field only (NPS1), south with m24
+  (bench version bump); location asked before each test, default Latitude only; no dark -> refuse and offer darks; too few
+  stars -> one automatic repeat; raw and zenith values (airmass). The m17 Pages views use zenith values once m26's CI
+  writes them (zenith correction from the altitude band middle).
+
 ### m22-reach-filter — the catalog shows what the selected optics can reach from the site, with session presets · status: shipped v0.22.0-beta.11, to bench (plans/archive/m22-reach-filter)
 - [x] t01 Turkish "mag" for magnitude
 - [x] t02 `objects.bin` v2 (minor axis, SurfBr), core and PC builder

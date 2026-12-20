@@ -19,7 +19,7 @@ Point: :MS# slews for 3 s (:XU# state 2), then the Link's automatic Centre runs 
 typed mark); /api/objects and /api/stars answer from a small made-up list; /api/objects?raw=1 is a made-up objects.bin v2
 (raw_objects, with ETag and 304; /api/catalog's objects "ver" says which), /api/stars?wide=1 a 10 deg field. Settings › Camera: POST /api/cam/darks pairs or
 frames answers the new list, a POST /api/guide calibrate plays 8 s. /api/images pages a made-up card (7 nights, the
-first with 8 sessions, 4 master darks). The camera button (a single shot) is a POST /api/cam/session of one frame,
+first with 8 sessions, 4 master darks; group=bench four sky tests, BENCH). The camera button (a single shot) is a POST /api/cam/session of one frame,
 answered 202 as any session start. GET /mockrun (shoot.py after every job) also puts the Frame loop and what POSTs changed back."""
 import base64
 import datetime
@@ -120,6 +120,8 @@ API = {
     "/api/cam/darks": {"state": "idle", "pairs": "10x2,10x4,20x2,20x4,25x2,25x4", "frames": 30,
                        "todo": 0, "made": 0, "skipped": 0,
                        "chk": {"seq": 0, "todo": 1, "skip": 3, "secs": 600, "have": "1110"}},
+    # the Sky test (m21): no test running; GET /api/images?group=bench lists BENCH (images())
+    "/api/cam/bench": {"state": "idle", "test": "short", "try": 1, "pair": 0, "n": 1, "sessions": [], "end": "run"},
     "/api/cam/solve": {"state": "done", "ra": "05:35:21", "dec": "-05°23′10″", "rot": 12.4, "mirror": False, "scale": 1.431,
                        "rms": 2.1, "dRa": 1.2, "dDec": -0.8, "matched": 18, "stars": 41, "sync": "idle",
                        "polar": "done", "polarAlt": 4.2, "polarAz": -2.6, "polarRun": 1, "altDone": False, "azDone": False},
@@ -437,6 +439,27 @@ XCI = {0: "1,2|5,30,120,600,3600,36000", 1: "1,2|5,30,120,600,3600,36000", 2: "1
        3: "1,2|100,500,1000,2000,5000", 4: "1,2|1,10,60,600,3600,7200"}
 
 
+def bench_item(night, hhmm, test="short", exp=10, gain=2, campos="eyepiece", end="ok", optics="25 mm", **res):
+    """One sky test run as GET /api/images?group=bench lists it (core/Files benchJson)."""
+    r = None
+    if res:
+        r = {"stars": 61, "fwhm": 6.8, "fwhmpx": 4.7, "bg": 14.2, "noise": 2.1, "snr": 24.5, "lim": 0.42, "limmag": 12.1,
+             "sqm": 19.6, "limz": 12.24, "sqmz": 19.74, "am": 1.54}
+        r.update({k: v for k, v in res.items() if k != "result"})
+    pair = {(10, 2): 1, (10, 4): 2, (20, 2): 3, (20, 4): 4, (25, 2): 5, (25, 4): 6}[(exp, gain)] if test == "long" else 1
+    return {"night": night, "id": "BENCH-NPS1_%ds_x%d_n10_%s%s00" % (exp, gain, night.replace("-", ""), hhmm),
+            "bench": {"test": test, "try": 1, "pair": pair, "n": 6 if test == "long" else 1, "loc": "lat", "campos": campos,
+                      "end": end}, "stack": True, "result": r, "unmeasured": r is None and end in ("ok", "tracking"),
+            "optics": optics}
+
+
+# Newest first: a short test, an earlier one with the same optics, a long test's run at the finder with no magnitude,
+# a short one whose tracking stopped
+BENCH = [bench_item("2026-12-01", "2130", result=1), bench_item("2026-11-29", "2205", result=1, limz=11.92, fwhm=7.4, stars=48),
+         bench_item("2026-11-28", "2240", "long", 20, 4, "finder", optics="Finder", result=1, limmag=None, limz=None, fwhm=21.5),
+         bench_item("2026-11-26", "2310", end="tracking", result=1, limz=11.4, stars=30)]
+
+
 def images(q):
     """GET /api/images (L1's shapes): nights pages, one group's page, master darks, the dark runs (OAFE/DARKS/RUNS)."""
     n_ses = lambda k: 8 if k == 0 else 1 + k % 2
@@ -465,6 +488,8 @@ def images(q):
     if q.get("group") == "darkruns" and "night" not in q:
         rs = [run(0, i, True) for i in range(2)] + [run(2, 0, True)]
         return {"group": "darkruns", "total": len(rs), "offset": off, "items": rs[off:off + (lim or 5)]}
+    if q.get("group") == "bench":
+        return {"group": "bench", "total": len(BENCH), "offset": off, "items": BENCH[off:off + (lim or 5)]}
     if q.get("group") == "darks":
         ds = [{"name": "%ds_x%d_b2ispB_notemp.fits" % (e, g), "size": 4853760, "time": 1796165112} for e, g in ((10, 2), (10, 4), (20, 2))]
         ds += [{"name": "30s_x4_b2ispB_t%s.fits" % k, "size": 4853760, "time": 1796165112} for k in ("5", "-5")]  # temperature-step masters
@@ -816,7 +841,8 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/guide" and body.get("calibrate"):
             return self.send(202, b'{"ok":true}', "application/json")
         # the job routes answer 202 Accepted, as on the Link (solve.js, cam.js check it); settings and stops 200
-        accepted = self.path.split("?")[0] in ("/api/cam/solve", "/api/cam/session", "/api/cam/darks", "/api/focus/auto", "/api/files")
+        accepted = self.path.split("?")[0] in ("/api/cam/solve", "/api/cam/session", "/api/cam/darks", "/api/focus/auto", "/api/files",
+                                                "/api/cam/bench")
         if b'"stop"' in raw:  # a stop answers 200 on the Link
             accepted = False
         if path == "/api/cam/darks" and body.get("check"):  # its own seq: the page reads its answer back by it (?chk=)

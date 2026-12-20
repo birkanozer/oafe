@@ -84,6 +84,7 @@ struct FitsHeader
     double siteLat = 0;
     double siteLon = 0;
     const SkyCards *sky = nullptr;  // the SKY* cards when sky->has (a light stack, m18)
+    const char *benchVer = nullptr;  // BENCHVER (core/Bench kBenchVer): a sky test run's frames and stacks only (m21); two blocks
 };
 
 // The whole header (cards then END, space-padded to a 2880 multiple; with the separate optics or the sky cards at least

@@ -5,7 +5,13 @@ and the CSS inline, hashed language files, ETags). No node here, so the bundle o
 Run: .venv/Scripts/python.exe -m unittest discover -s tools/tests
 """
 import hashlib
+import json
+import math
+import random
 import re
+import shutil
+import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,10 +20,12 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "firmware/link/tools"))
 import app_bundle as B  # noqa: E402
+import test_pages_fits as F  # noqa: E402  (FITS file builders)
 
 APP = REPO / "app"
 INDEX = '<!doctype html>\n<link rel="stylesheet" href="style.css">\n<script type="module" src="app.js"></script>\n'
 FRESH = 'export const PAGE = "@PAGE_FINGERPRINT@";\n'
+WORKER_LAST = '__oafe_req(typeof WorkerGlobalScope !== "undefined" ? "measwork.js" : "%s");'
 
 
 def by_path(files):
@@ -43,7 +51,7 @@ class RealApp(unittest.TestCase):
         self.assertEqual(sorted(mods), sorted(want))
         self.assertEqual(len(mods), len(set(mods)))
         self.assertEqual(self.bundle.count("__oafe_def['"), len(mods))
-        self.assertTrue(self.bundle.rstrip().endswith("__oafe_req('app.js');"))
+        self.assertTrue(self.bundle.rstrip().endswith(WORKER_LAST % "app.js"))  # the measuring Worker's entry (m21)
 
     def test_no_module_syntax_left(self):
         for line in self.bundle.split("\n"):
@@ -290,6 +298,62 @@ class Synthetic(unittest.TestCase):
         self.write("style.css", "body{color:red}\n")
         _, fp2 = self.build()
         self.assertNotEqual(fp1, fp2)
+
+
+    def test_last_line_without_worker(self):
+        self.assertTrue(bundle_of(self.build()[0]).rstrip().endswith("\n__oafe_req('app.js');"))
+
+    def test_last_line_with_worker(self):
+        self.write("measwork.js", "export function startMeasureWorker() { return null; }\n")
+        self.write("app.js", (self.root / "app.js").read_text() + 'import { startMeasureWorker } from "./measwork.js";\n')
+        b = bundle_of(self.build()[0])
+        self.assertTrue(b.rstrip().endswith("\n" + WORKER_LAST % "app.js"))
+        self.assertNotIn("__oafe_req('app.js')", b)
+
+
+def link_stack():
+    """A small Link-style mosaic stack (BITPIX -32, mean ADU / 255) with 30 Gaussian stars, seeded."""
+    rnd, w, h = random.Random(7), 256, 192
+    d = [(40 + rnd.gauss(0, 3)) / 255 for _ in range(w * h)]
+    s = 3 / 2.3548
+    for _ in range(30):
+        cx, cy, fl = rnd.uniform(12, w - 12), rnd.uniform(12, h - 12), rnd.uniform(300, 560)
+        for y in range(int(cy) - 9, int(cy) + 10):
+            for x in range(int(cx) - 9, int(cx) + 10):
+                d[y * w + x] += fl * math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * s * s)) / (2 * math.pi * s * s) / 255
+    cards = F.image_cards(-32, w, h, [F.txt("SWCREATE", "OAFE Link 0.22"), F.txt("BAYERPAT", "RGGB"),
+                                      F.num("EXPTIME", 10), F.num("PIXSCALE", 2.5)])
+    return F.fits(cards, struct.pack(">%df" % (w * h), *d))
+
+
+# The real bundle run as the Worker would: a fake WorkerGlobalScope, `self` capturing postMessage.
+WORKER_DRIVER = """
+import { readFileSync } from "node:fs";
+const text = readFileSync("bundle.js", "utf8"), b = readFileSync("stack.fits"), msgs = [];
+const self = { postMessage: (m) => msgs.push(m) };
+new Function("self", "WorkerGlobalScope", text)(self, class {});
+const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
+self.onmessage({ data: { id: 5, buf } });
+self.onmessage({ data: { id: 6, buf: new ArrayBuffer(64) } });
+console.log(JSON.stringify(msgs));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node not found: the Worker test cannot run")
+class MeasureWorker(unittest.TestCase):
+    def test_bundle_in_a_worker_scope_measures(self):
+        files, _ = B.assets(str(APP))
+        with tempfile.TemporaryDirectory() as d:
+            for name, data in (("bundle.js", bundle_of(files).encode()), ("stack.fits", link_stack()),
+                               ("drive.mjs", WORKER_DRIVER.encode())):
+                (Path(d) / name).write_bytes(data)
+            out = subprocess.run(["node", "drive.mjs"], cwd=d, check=True, capture_output=True, text=True).stdout
+        ok, bad = json.loads(out)
+        self.assertEqual((ok["id"], ok["ok"]), (5, True))
+        self.assertGreater(ok["meas"]["stars"], 10)
+        self.assertGreater(ok["meas"]["fwhmPx"], 1)
+        self.assertIn("BAYERPAT", [c["key"] for c in ok["cards"]])  # the header comes back too (the sky test's SKYMAG)
+        self.assertEqual((bad["id"], bad["ok"], bad["error"]), (6, False, "notfits"))  # no FITS: an error, no throw
 
 
 if __name__ == "__main__":

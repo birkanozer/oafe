@@ -116,6 +116,10 @@ has them on one line, `sky: sqm=20.41 zp=18.32 n=14 rms=0.12 alt=43 altb=40 flag
 altitude can narrow down where a session was taken, so the compare page hides `SKYALT` and `SKYALTB` with the site
 values.
 
+The images of a [sky test](Camera-and-Imaging) also carry `BENCHVER` (`oafe-bench 1`: the field, the sequences and the
+rules of the test; the compare page matches test results only within one version), and its `bench:` line in
+session.txt ends with `meth=oafe-bench 1`.
+
 ## Master darks
 
 One line per master dark (exposure and gain), six at a time (**More (n)**): the FITS download and **Delete** (its

@@ -5,6 +5,8 @@
 // Units: fwhmPx, bg and noise per stored pixel (on a mosaic the FWHM reads high below about one cell) (a cell's sum / 4 and its noise / 2 on a mosaic); fluxes and the limit
 // in luminance ADU (the cell sum), per second of one frame's exposure.
 
+import { unitOf, weight } from "./imgcore.js";
+
 const PROBE_R = 3, AP_MIN = 2.5, AP_MAX = 8, FWHM_SNR = 20, MIN_SNR = 10, MIN_SKY = 20, SKY_SIG_MIN = 0.5;
 const COG_STARS = 10, CLIP = 3, BLEND_MAG = 2.5, MAX_FW = 64; // Photometry.cpp's constants
 const TILE = 32, K_DET = 5, MAX_CAND = 3000, FIT_STARS = 20, LIMIT_SNR = 5, LINE_SNR = 100;
@@ -234,3 +236,30 @@ export function measure(img, { bayer = false, unit = 1, scale = null, satLevel =
     reason: adus ? null : !stars.length ? "nostars" : !flux ? "fewstars" : "noexp",
   };
 }
+
+// The one measure entry for every caller (the compare page's Worker, the Link page's benchmark): a FITS's cards and image
+// -> measure()'s result, with the options read from the cards. bayer: the user's override ("auto" = the file's own
+// BAYERPAT); max: the prepared image's maximum for the satLevel of a file not in ADU (null = this image's own maximum).
+export function measureFile(cards, image, { bayer = "auto", max = null } = {}) {
+  const num = (k) => { const v = cards.find((c) => c.key === k)?.value; return typeof v === "number" ? v : null; };
+  const u = unitOf(cards), bias = num("BITPIX") === -32 ? Math.max(0, num("OAFEBIAS") ?? 0) : 0;
+  const mosaic = weight(image, cards, bayer) === 2;
+  if (max === null && u.unit !== "adu") { // one scan over the finite samples
+    max = -Infinity;
+    for (const v of image.data) if (Number.isFinite(v) && v * u.scale > max) max = v * u.scale;
+  }
+  return measure(image, {
+    bayer: mosaic, unit: u.scale, scale: num("PIXSCALE"), exp: num("EXPTIME"),
+    // the Link's rule: a raw level of 250 is saturated (a calibrated stack has its bias taken off); else the top 2 %
+    satLevel: u.unit === "adu" ? 250 - bias : 0.98 * max,
+    // SKYZP is per 2x2 cell sum: no magnitude on a mosaic shown as mono
+    zp: mosaic && String(cards.find((c) => c.key === "SKYMETH")?.value ?? "").trim() === "oafe-sky 1" ? num("SKYZP") : null,
+  });
+}
+
+// Altitude (m21 amendment 2026-12-20): the airmass at altDeg (Kasten & Young 1989; ~0.9997 at the zenith, ~38 at the
+// horizon) and a magnitude brought to the zenith with an extinction of k mag per airmass. k is an estimate (green,
+// clear sky), one constant to swap after the sky nights.
+export const EXTINCTION_K = 0.25;
+export const airmass = (altDeg) => 1 / (Math.sin(altDeg * Math.PI / 180) + 0.50572 * (altDeg + 6.07995) ** -1.6364);
+export const toZenith = (mag, altDeg, k = EXTINCTION_K) => mag + k * (airmass(altDeg) - 1);

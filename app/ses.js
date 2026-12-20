@@ -207,6 +207,13 @@ export async function makeDarks(msg, frames) {
   if ((await ask(q, t("darkCapOn"))) && (await runDarks(null, null, msg))) msg.textContent = t("darkStarting");
 }
 
+// The Sky test's missing master darks (the test's own pairs, hw/Darks "bench"; c: its darkCheck answer), after the
+// lens-cap confirm. Its progress shows on the session card as any dark run.
+export async function benchDarks(test, c, msg) {
+  if ((await ask(t("bnDarkAsk", c.todo, minutes(c.secs)), t("darkCapOn"))) && (await runDarks({ bench: test }, null, msg)))
+    msg.textContent = t("darkStarting");
+}
+
 // A dark run ended (the session status lost "pairs"): what it did, and what waits for it.
 let darkEnding = false;
 async function darkEnded() {

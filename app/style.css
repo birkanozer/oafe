@@ -152,6 +152,7 @@ progress::-moz-progress-bar { background:var(--bd); }
 details summary { display:flex; align-items:center; min-height:var(--tap); padding:var(--s2) 0; color:var(--acc); cursor:pointer; }
 details summary::before { content:"▸"; margin-right:var(--s2); } details[open] > summary::before { content:"▾"; }
 details summary::-webkit-details-marker { display:none; }
+#bnCard > summary { font-weight:700; } /* a card heading, as h2 */
 /* Adjust > Align: the readiness row (a tick or a cross per item, its fix beside it) and the automatic run's stages (a
    mark, the name, the stage's value; the running one bold, a failed one bold with its reason). */
 .ready { list-style:none; margin:var(--s2) 0; padding:0; display:flex; flex-wrap:wrap; gap:var(--s1) var(--s3); }

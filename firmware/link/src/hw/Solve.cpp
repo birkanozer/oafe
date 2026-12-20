@@ -17,6 +17,7 @@
 #include "core/Frame.hpp"
 #include "core/Lease.hpp"
 #include "core/Nights.hpp"
+#include "core/ReplyShape.hpp"
 #include "core/RobinFw.hpp"
 #include "core/Photometry.hpp"
 #include "core/Sky.hpp"
@@ -31,6 +32,7 @@
 #include "hw/Optics.hpp"
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
+#include "net/NetView.hpp"
 #include "net/Sntp.hpp"
 
 namespace bridge::solve
@@ -116,6 +118,15 @@ uint32_t solvedInterv = 0;
 RaDec solvedMount{};
 bool solvedMountOk = false;
 uint32_t solvedMs  = 0;  // millis() of that mount read
+// The last good solve's frame centre for the sky test (lastFix): J2000, its millis(), Arbiter::interventions at its
+// start, and a Centre round's end ("run" until that Centre ends). A Link move (command(): any isMotion row) drops it.
+bool fixHave        = false;
+RaDec fixCentre{};
+uint32_t fixMs      = 0;
+uint32_t fixIv      = 0;
+const char *fixEnd  = nullptr;
+bool fixTgtOk       = false;  // the Drive's target (:XU# fields 10-12) when the fix was made
+RaDec fixTgt{};
 CentreStatus cst{};        // the last Centre (or automatic skip): GET /api/cam/frame "centre"
 bool keepAnchored = false;  // Keep centred's spot (the field its first drift solve found), cleared by keepReset()
 RaDec keepAnchor{};
@@ -168,6 +179,8 @@ bool command(const char *text, char *reply, size_t cap, uint32_t timeoutMs = cfg
     xSemaphoreTake(cmdSem, 0);
     portENTER_CRITICAL(&lock);
     const bool queued = link.want(text);  // refused after a stop (a STOP itself still goes)
+    if (queued && isMotion(text, std::strlen(text)))
+        fixHave = false;  // the field moves: no sky test on the last solve (lastFix)
     portEXIT_CRITICAL(&lock);
     if (!queued)
         return false;
@@ -555,6 +568,11 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame, So
         out->scale  = r.scale;
         out->parity = r.parity;
     }
+    // The Drive's last GoTo/Sync target now (the loop's :XU#, fields 10-12): a later change says the mount was sent
+    // elsewhere, an LCD GoTo too (lastFix; not an intervention).
+    const netview::Mount xm = netview::readMount();
+    RaDec tgt{};
+    const bool tgtOk = xm.xuMs && xuTarget(xm.xu, std::strlen(xm.xu), tgt);
     portENTER_CRITICAL(&lock);
     st.solved  = true;
     st.now     = now;
@@ -568,6 +586,16 @@ const char *solveOnce(const Job &j, RaDec &now, double &rot, double &jdFrame, So
     solvedMount   = mount;
     solvedMountOk = mountOk;
     solvedMs      = mountMs;
+    if (j.kind != Kind::Session)  // a session frame may be minutes old: never a fresh fix for the sky test
+    {
+        fixHave   = true;
+        fixCentre = r.centre;
+        fixMs     = millis();
+        fixIv     = ivAtStart;
+        fixEnd    = j.kind == Kind::Centre ? "run" : nullptr;
+        fixTgtOk  = tgtOk;
+        fixTgt    = tgt;
+    }
     portEXIT_CRITICAL(&lock);
     publishMount(mountOk, mount);
     guide::solved(r.centre, r.rotDeg, r.scale, r.parity);  // the recalibrate hint
@@ -1372,6 +1400,10 @@ void runCentre(const Job &j)
         }
         cs.state = e ? "failed" : "done";
         cs.error = e;
+        portENTER_CRITICAL(&lock);
+        if (fixEnd)
+            fixEnd = e ? e : "done";
+        portEXIT_CRITICAL(&lock);
         publishCentre(cs);
         setState(e ? SolveState::Failed : SolveState::Done, e);
         blog::printf("centre (keep): spot %s%s\n", e ? "not taken: " : "taken", e ? e : "");
@@ -1413,6 +1445,10 @@ void runCentre(const Job &j)
     portEXIT_CRITICAL(&lock);
     cs.state = skip ? "skipped" : e ? "failed" : "done";
     cs.error = e;
+    portENTER_CRITICAL(&lock);
+    if (fixEnd)  // the last fix is a Centre round's: how that Centre ended (core/Bench benchPointed)
+        fixEnd = e ? e : "done";
+    portEXIT_CRITICAL(&lock);
     publishCentre(cs);
     setState(e ? SolveState::Failed : SolveState::Done, e);
     blog::printf("centre (%s): %s%s%s, %d move(s), %.2f' off\n", j.source, cs.state, e ? " " : "", e ? e : "", cs.round,
@@ -1823,6 +1859,27 @@ bool takeStop()
     const bool h = link.takeHalt();
     portEXIT_CRITICAL(&lock);
     return h;
+}
+
+void lastFix(LastFix &out)
+{
+    portENTER_CRITICAL(&lock);
+    out.have      = fixHave;
+    out.centre    = fixCentre;
+    out.ageMs     = millis() - fixMs;
+    out.moved     = interv != fixIv;
+    out.centreEnd = fixEnd;
+    out.tgtKnown  = fixTgtOk;
+    out.tgt       = fixTgt;
+    portEXIT_CRITICAL(&lock);
+}
+
+uint32_t interventions()
+{
+    portENTER_CRITICAL(&lock);
+    const uint32_t n = interv;
+    portEXIT_CRITICAL(&lock);
+    return n;
 }
 
 void noteInterventions(uint32_t n)

@@ -618,6 +618,18 @@ TEST(FitsTest, MixedHeaderBlocks)
 
 // Every card at once (the fullest stack and frame of FullestHeaderFitsOneBlock, the separate optics, every sky card at
 // its widest): it fits two blocks, END last of them at the most, and every card reads back.
+// m21 t07: BENCHVER only on a sky test's images; it fits an 8-character key and, like the optics, makes two blocks.
+TEST(FitsTest, BenchVersionOnlyWhenGiven)
+{
+    FitsHeader f = frame();
+    EXPECT_EQ(card(header(f), "BENCHVER"), "");
+    f.benchVer = "oafe-bench 1";
+    const std::string h = header(f);
+    EXPECT_EQ(value(h, "BENCHVER"), "oafe-bench 1");
+    EXPECT_EQ(h.size(), bridge::kFitsHeaderMax);
+    EXPECT_NE(card(h, "BENCHVER"), "");
+}
+
 TEST(FitsTest, FullestTwoBlockHeader)
 {
     bridge::FitsOptics o{2016.0, 76, 1.4, 0.1432, "500/5000 mm", "afocal, eyepiece 12.5 mm, reducer 0.333x, camera lens 99.99 mm"};

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -344,6 +345,14 @@ bool listItem(nights::Group g, const char *name, bool dir, uint32_t &key)
             return false;
         key = darkKey(name);
         return true;
+    case nights::Group::Bench:
+    {
+        nights::Leaf l;  // a test run: a run folder named BENCH-... (its text must still say bench:, the card task checks)
+        if (!dir || !nights::parseLeaf(name, l) || std::strncmp(l.target, "BENCH-", 6) != 0)
+            return false;
+        key = nights::orderKey(name);
+        return true;
+    }
     case nights::Group::Stacked:
     {
         const size_t n = std::strlen(name);
@@ -452,10 +461,13 @@ bool imagesQuery(const char *query, ImagesQuery &q)
         q.group = nights::Group::Sessions;
     else if (std::strcmp(g, "darkruns") == 0)
         q.group = nights::Group::DarkRuns;
+    else if (std::strcmp(g, "bench") == 0)
+        q.group = nights::Group::Bench;
     else
         return false;
     const bool darks = q.group == nights::Group::Darks, runs = q.group == nights::Group::DarkRuns;
-    if (p.has[kPer] || (darks && p.has[kNight]) || (!darks && !runs && !p.has[kNight]) ||
+    const bool noNight = darks || q.group == nights::Group::Bench;  // the darks and the test runs span the card
+    if (p.has[kPer] || (noNight && p.has[kNight]) || (!noNight && !runs && !p.has[kNight]) ||
         (p.has[kNight] && !nights::nightOk(p.val[kNight], std::strlen(p.val[kNight]))) ||
         !p.number(kLimit, darks ? kDarksDefault : kGroupDefault, 1, kGroupMax, q.limit) ||
         q.offset + q.limit > kWindowMax)
@@ -506,11 +518,153 @@ const char *groupKey(nights::Group g)
     case nights::Group::Sessions: return "sessions";
     case nights::Group::DarkRuns: return "darkruns";
     case nights::Group::Darks: return "darks";
+    case nights::Group::Bench: return "bench";
     case nights::Group::Stacked: return "sessions";  // never asked for: the sessions group lists them
     }
     return "sessions";
 }
 }  // namespace
+
+const char *const kBenchKeyNames[kBenchKeys] = {"stars", "fwhm", "fwhmpx", "bg", "noise", "snr", "lim", "limmag",
+                                              "sqm",   "limz", "sqmz",   "am"};
+
+bool benchEntry(const char *night, const char *leaf, char *out, size_t cap)
+{
+    const int n = std::snprintf(out, cap, "%s/%s", night, leaf);
+    return n > 0 && static_cast<size_t>(n) < cap;
+}
+
+bool benchEntrySplit(const char *entry, char *night, char *leaf)
+{
+    const char *slash = std::strchr(entry, '/');
+    const size_t nl   = slash ? static_cast<size_t>(slash - entry) : 0, ll = slash ? std::strlen(slash + 1) : 0;
+    if (nl == 0 || nl >= nights::kNightMax || ll == 0 || ll > kNameMax)
+        return false;
+    std::memcpy(night, entry, nl);
+    night[nl] = '\0';
+    std::memcpy(leaf, slash + 1, ll + 1);
+    return true;
+}
+
+namespace
+{
+// A number as the line writes it, or `-`: false for anything else (NaN, inf, a trailing letter).
+bool resultValue(const char *tok, size_t n, bool &has, double &v)
+{
+    char b[32];
+    if (n == 0 || n >= sizeof(b))
+        return false;
+    std::memcpy(b, tok, n);
+    b[n] = '\0';
+    has  = !(n == 1 && b[0] == '-');
+    if (!has)
+        return true;
+    char *end = nullptr;
+    v         = std::strtod(b, &end);
+    return end == b + n && std::isfinite(v);
+}
+
+bool resultLine(const char *line, size_t len, BenchResult &out)
+{
+    static const char kHead[] = "bench result: ";
+    if (len < sizeof(kHead) || std::strncmp(line, kHead, sizeof(kHead) - 1) != 0)
+        return false;
+    BenchResult r{};
+    bool seen[kBenchKeys] = {};
+    const char *end       = line + len;
+    for (const char *p = line + sizeof(kHead) - 1; p < end;)
+    {
+        const char *sp = static_cast<const char *>(std::memchr(p, ' ', static_cast<size_t>(end - p)));
+        const char *te = sp ? sp : end;
+        const char *eq = static_cast<const char *>(std::memchr(p, '=', static_cast<size_t>(te - p)));
+        for (int k = 0; eq && k < kBenchKeys; ++k)
+            if (std::strlen(kBenchKeyNames[k]) == static_cast<size_t>(eq - p) &&
+                std::strncmp(kBenchKeyNames[k], p, static_cast<size_t>(eq - p)) == 0)
+            {
+                if (seen[k] || !resultValue(eq + 1, static_cast<size_t>(te - eq - 1), r.has[k], r.v[k]))
+                    return false;
+                seen[k] = true;
+            }
+        p = te + 1;  // other tokens (meas=oafe-measure 1) are not ours
+    }
+    for (int k = 0; k < kBenchKeys; ++k)
+        if (!seen[k])
+            return false;
+    out = r;
+    return true;
+}
+}  // namespace
+
+bool parseBenchResult(const char *text, BenchResult &out)
+{
+    bool found = false;
+    for (const char *p = text; p && *p; p = std::strchr(p, '\n'), p = p ? p + 1 : nullptr)
+        if (resultLine(p, std::strcspn(p, "\r\n"), out))
+            found = true;
+    return found;
+}
+
+void benchOptics(const char *text, char *out, size_t cap)
+{
+    if (cap == 0)
+        return;
+    out[0] = '\0';
+    for (const char *p = text; p && *p; p = std::strchr(p, '\n'), p = p ? p + 1 : nullptr)
+        if (std::strncmp(p, "optics=", 7) == 0)
+        {
+            size_t n = std::strcspn(p + 7, "\r\n");
+            n        = n < cap - 1 ? n : cap - 1;
+            std::memcpy(out, p + 7, n);
+            out[n] = '\0';
+            return;
+        }
+}
+
+bool benchUnmeasured(const BenchItem &b)
+{
+    return !b.result && b.stack && (b.info.end == BenchEnd::Ok || b.info.end == BenchEnd::Tracking);
+}
+
+namespace
+{
+// The label inside a JSON string: the card is untrusted, so quotes, backslashes and control characters are neutralised.
+void jsonText(Out &o, const char *s)
+{
+    for (; *s; ++s)
+        o.add(*s == '"' || *s == '\\' ? "\\%c" : "%c", static_cast<unsigned char>(*s) < 0x20 ? ' ' : *s);
+}
+}  // namespace
+
+bool benchJson(const ImagesQuery &q, const BenchPage &p, char *out, size_t cap)
+{
+    Out o{out, cap};
+    o.add("{\"group\":\"bench\",\"total\":%d,\"offset\":%d,\"items\":[", p.total, q.offset);
+    for (int i = 0; i < p.n; ++i)
+    {
+        const BenchItem &b = p.items[i];
+        o.add("%s{\"night\":\"%s\",\"id\":\"%s\",\"bench\":{\"test\":\"%s\",\"try\":%u,\"pair\":%u,\"n\":%u,"
+              "\"loc\":\"%s\",\"campos\":\"%s\",\"end\":\"%s\",\"ver\":%u},\"stack\":%s,\"result\":",
+              i ? "," : "", b.night, b.id, benchTestName(b.info.test), b.info.tryN, b.info.pair, b.info.n,
+              opticsLocName(b.info.loc), b.info.finder ? "finder" : "eyepiece", benchEndName(b.info.end), b.info.ver,
+              b.stack ? "true" : "false");
+        if (!b.result)
+            o.add("null");
+        else
+            for (int k = 0; k < kBenchKeys; ++k)
+            {
+                o.add("%s\"%s\":", k ? "," : "{", kBenchKeyNames[k]);
+                if (b.meas.has[k])
+                    o.add("%.6g", b.meas.v[k]);
+                else
+                    o.add("null");
+            }
+        o.add("%s,\"unmeasured\":%s,\"optics\":\"", b.result ? "}" : "", benchUnmeasured(b) ? "true" : "false");
+        jsonText(o, b.optics);
+        o.add("\"}");
+    }
+    o.add("]}");
+    return o.ok;
+}
 
 bool nightsJson(const NightsPage &p, char *out, size_t cap)
 {

@@ -194,6 +194,8 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
             c.text("SKYERR", sky->err, "why no sky value");
         c.text("SKYMETH", kSkyMethod, "sky method and version");
     }
+    if (h.benchVer && *h.benchVer)
+        c.text("BENCHVER", h.benchVer, "sky test method and version");
     c.text("INSTRUME", h.instrument ? h.instrument : "OAFE OV5640", "");
     c.text("SWCREATE", h.software ? h.software : "OAFE Link", "");
     for (const char *p = h.history; p && *p;)
@@ -206,7 +208,7 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
         p += len + (e ? 1 : 0);
     }
     // The separate optics or the sky: at least two blocks, blank cards before END, so the HISTORY rewrite keeps the size.
-    if ((o && o->focalLen > 0 && o->telFocal > 0) || sky)
+    if ((o && o->focalLen > 0 && o->telFocal > 0) || sky || (h.benchVer && *h.benchVer))
         while (c.ok && c.n < kFitsBlock)
             c.raw("");
     c.raw("END");

@@ -107,6 +107,8 @@ struct DarkCheckReq
     uint32_t seq;
     bool hasPair;  // only `pair` (the page's box for one light session), else the whole list
     DarkPair pair;
+    bool hasBench = false;  // the sky test's pairs (core/Bench benchPairs) instead of the list
+    BenchTest bench = BenchTest::Short;
 };
 struct DarkCheckAns
 {
@@ -123,13 +125,19 @@ struct DarkChecks
     uint32_t next = 0;  // the last seq handed out
     DarkCheckAns a[kSlots]{};  // by seq % kSlots
     uint32_t last = 0;         // the newest seq answered
-    uint32_t add(bool hasPair, const DarkPair &pair);  // its seq; 0 when kSlots wait already
+    // Its seq; 0 when kSlots wait already.
+    uint32_t add(bool hasPair, const DarkPair &pair, bool hasBench = false, BenchTest bench = BenchTest::Short);
     bool take(DarkCheckReq &out);                      // the oldest waiting one; false when none
     void drop(uint32_t seq);                           // a waiting one taken back (its task could not start)
     void answer(const DarkCheckAns &ans);
     // The answer of `seq` (0: the newest); nullptr when it is not there yet or no longer kept.
     const DarkCheckAns *find(uint32_t seq) const;
 };
+
+// The pairs a check or a run works on: the sky test's (`hasBench`, with the list's frames), the one pair (`hasPair`), or
+// the user's whole list. True only for the whole list: only then may its "have" marks change (a bench or one-pair
+// check leaves the Frame presets' marks as they are).
+bool darkPlanOf(const DarkPlan &list, bool hasPair, const DarkPair &pair, bool hasBench, BenchTest bench, DarkPlan &out);
 
 enum class DarksPost
 {
@@ -147,8 +155,11 @@ struct DarksReq
     char pairs[kDarkPairsTextMax];  // checked: darkPairsParse takes it
     int frames;                     // 0 = unchanged
     char time[17];                  // a start's phone UTC "YYYYMMDDTHHMMSSZ" (nights phoneUtc), "" = none
+    bool hasBench;                  // "bench":"short"|"long" (start or check only): the sky test's pairs (m21)
+    BenchTest bench;
 };
-// {"start":true[,"exp":10,"gain":4][,"time":"20261205T213000Z"]} | {"check":true[,"exp":10,"gain":4]} | {"stop":true} |
+// {"start":true[,"exp":10,"gain":4][,"time":"20261205T213000Z"]} | {"check":true[,"exp":10,"gain":4]} (either may
+// carry "bench":"short"|"long" instead of exp and gain: the sky test's pairs, m21) | {"stop":true} |
 // {"pairs":"10x1,20x4"[,"frames":10]} | {"frames":10}. Anything else is BadRequest.
 DarksPost darksPostVerdict(const char *body, size_t n, DarksReq &req);
 

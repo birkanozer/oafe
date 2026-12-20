@@ -88,8 +88,9 @@ enum class Group : uint8_t
     DarkRuns,  // a dark run's folders: OAFE/DARKS/RUNS (night ""), or an older Link's NIGHTS/<night>/DARKRUNS
     Darks,    // not a night folder: /OAFE/DARKS (the listing's master darks)
     Stacked,  // the STACKED JPEGs
+    Bench,    // the sky test runs (m21): RAWS folders whose target is BENCH-, listed across every night
 };
-const char *groupFolder(Group g);  // "RAWS", "DARKRUNS", "DARKS", "STACKED"
+const char *groupFolder(Group g);  // "RAWS", "DARKRUNS", "DARKS", "STACKED" (Bench: "RAWS")
 
 // A run folder's name, the <base>: "<TARGET>_<exp>s_x<gain>_n<count>_<head>" (no target: NT; a dark run's target is
 // always DARK; `autoExp`: "auto<exp>s", the exposure the Auto metering locked). The exposure as core/Session

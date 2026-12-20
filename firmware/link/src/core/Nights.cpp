@@ -234,6 +234,7 @@ const char *groupFolder(Group g)
     case Group::DarkRuns: return "DARKRUNS";
     case Group::Darks: return "DARKS";
     case Group::Stacked: return "STACKED";
+    case Group::Bench: return "RAWS";
     }
     return "RAWS";
 }

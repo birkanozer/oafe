@@ -200,7 +200,7 @@
   </section>
 
   <section data-page="camera">
-    <!-- cam.js (view, framing), ses.js (session, last stack), guide.js (guiding), optics.js (the optics dropdown). -->
+    <!-- cam.js (view, framing), ses.js (session, last stack), bench.js (Sky test), guide.js (guiding), optics.js (the optics dropdown). -->
     <div id="camNo" class="card" hidden>
       <h2 data-t="camNoTitle" data-help="help_camNo"></h2>
       <p id="camNoWhy"></p>
@@ -267,6 +267,34 @@
           <div id="sesFiles" class="files"></div>
         </div>
       </div>
+      <details class="card" id="bnCard"><!-- bench.js: the Sky test (m21), at the eyepiece or the finder -->
+        <summary data-t="bnTitle" data-help="help_bnTitle"></summary>
+        <div id="bnForm"><!-- the choice before a test; hidden while one runs -->
+          <div class="seg2" id="bnTest">
+            <button type="button" data-v="short" data-t="bnShort" aria-pressed="true"></button>
+            <button type="button" data-v="long" data-t="bnLong" aria-pressed="false"></button>
+          </div>
+          <p id="bnTime" class="hint"></p>
+          <ul id="bnChecks" class="ready"></ul>
+          <label><span data-t="bnLoc"></span><select id="bnLoc" data-help="help_bnLoc"><option value="off" data-t="optLocOff"></option><option value="fuzzy" data-t="optLocFuzzy"></option><option value="lat" data-t="optLocLat" selected></option><option value="exact" data-t="optLocExact"></option></select></label>
+          <p class="hint" data-t="bnLocHint"></p>
+        </div>
+        <div class="row">
+          <button id="bnStart" type="button" data-t="bnStart"></button>
+          <button id="bnCancel" type="button" data-t="cancel" hidden></button>
+        </div>
+        <p id="bnMsg" class="msg" role="status"></p>
+        <p id="bnTodo" class="row" hidden><span id="bnTodoText"></span><button id="bnMeasure" type="button" data-t="bnMeasure"></button></p>
+        <div id="bnRes" hidden>
+          <h3 data-t="bnResultT"></h3>
+          <dl class="grid" id="bnGrid"></dl>
+          <p id="bnMarks" class="hint"></p>
+        </div>
+        <div id="bnPast" hidden>
+          <h3 data-t="bnEarlier" data-help="help_bnEarlier"></h3>
+          <ul id="bnList" class="list"></ul>
+        </div>
+      </details>
       <div class="card">
         <h2 data-t="gdTitle" data-help="help_gdTitle"></h2>
         <label class="inline"><input id="gdAuto" data-help="help_gdAutoOn" type="checkbox" checked> <span data-t="gdAutoOn"></span></label>

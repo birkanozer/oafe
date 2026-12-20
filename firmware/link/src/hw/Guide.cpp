@@ -164,6 +164,7 @@ bool wantsSession()
 struct World
 {
     bool camera, finder, session, live, busy;
+    bool bench;  // a sky test session runs (m21): shot unguided
     bool frame;  // the camera's job is the Frame loop (hw/Frame): the guider guides from its frames when it guides
     bool keep;   // Keep centred is on with it
     double scale;
@@ -176,6 +177,7 @@ World look()
     w.finder  = optics::finder();
     w.scale   = optics::scale();
     w.session = session::lightImaging();
+    w.bench   = session::benchImaging();
     w.live    = cam::liveHeld();
     w.frame   = session::frameLoop() || frame::running();  // asked counts: its own loop is not started again meanwhile
     w.keep    = frame::keep();
@@ -235,6 +237,7 @@ void tick(const World &w, bool sessionBusy, uint32_t now)
     GuideAutoIn in{};
     in.on          = store.prefs.autoOn || keepHere;
     in.keep        = keepHere;
+    in.bench       = w.bench;
     in.camera      = w.camera;
     in.finder      = w.finder;
     in.cal         = eff.valid;

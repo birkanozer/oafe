@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "core/Bench.hpp"
 #include "core/Nights.hpp"
 
 // The pure half of the card's file routes (net/Files): which paths a phone may list, download or delete, which folders
@@ -116,6 +117,7 @@ bool listItem(nights::Group g, const char *name, bool dir, uint32_t &key);
 //   night=<night>&group=sessions|darkruns[&offset=][&limit=]   more of one group of one night (5, 1..20)
 //   group=darkruns[&offset=][&limit=]    the dark runs in OAFE/DARKS/RUNS (5, 1..20)
 //   group=darks[&offset=][&limit=]       the master darks (6, 1..20)
+//   group=bench[&offset=][&limit=]       the sky test runs of every night (5, 1..20; no night)
 // offset + limit stays within kWindowMax.
 constexpr int kNightsDefault = 3;
 constexpr int kNightsMax     = 5;
@@ -179,6 +181,51 @@ struct NightsPage
 // DARK {"name":"20s_x2.fits","size":123,"time":1796506212}                     (OAFE/DARKS/<name>; .txt beside it)
 // date: the UTC start ("" for NODATE or a name that is not ours), exp/gain/count 0 when the name is not ours.
 constexpr size_t kImagesOutMax = 40 * 1024;
+
+// ---- Sky test runs (m21): GET /api/images?group=bench ----
+// A run folder whose target is "BENCH-..." across every night, newest first (orderKey: the UTC time in its name). The
+// ranking keeps "<night>/<leaf>" as a name (benchEntry / benchEntrySplit); the card task reads each run's text for its
+// `bench:` line (core/Bench), its last `bench result:` line and its `optics=` label (the tree is the index).
+constexpr int kBenchKeys = kBenchMeasN;
+extern const char *const kBenchKeyNames[kBenchKeys];  // core/Bench BenchMeas's keys, in its order
+struct BenchResult
+{
+    bool has[kBenchKeys];  // `-` (null) is false
+    double v[kBenchKeys];
+};
+constexpr size_t kBenchOpticsMax = 160;
+struct BenchItem
+{
+    char night[nights::kNightMax];
+    char id[kNameMax + 1];
+    BenchInfo info;
+    bool result;  // a valid `bench result:` line is in the text
+    BenchResult meas;
+    bool stack;   // its stack FITS is there (what the phone measures)
+    char optics[kBenchOpticsMax];
+};
+struct BenchPage
+{
+    int total;
+    int n;
+    BenchItem items[kGroupMax];
+};
+// "<night>/<leaf>" into out (kNameMax + 1); split back (night: kNightMax, leaf: kNameMax + 1). False when it does not fit
+// or is not that form.
+bool benchEntry(const char *night, const char *leaf, char *out, size_t cap);
+bool benchEntrySplit(const char *entry, char *night, char *leaf);
+// The last well-formed "bench result: stars=12 fwhm=3.1 ... limmag=17.2 meas=oafe-measure 1" line of a session text
+// (every key present, each a finite number or `-`; unknown keys ignored); false: none.
+bool parseBenchResult(const char *text, BenchResult &out);
+// The `optics=` line's value of a session text (up to kBenchOpticsMax - 1 characters); "" when it has none.
+void benchOptics(const char *text, char *out, size_t cap);
+// Not measured yet and worth offering: no result, a stack present, the batch ended ok or lost tracking. Runs that ended
+// cancel or error, or still say run (power lost), are never offered; a retried run is not listed at all.
+bool benchUnmeasured(const BenchItem &b);
+// {"group":"bench","total":3,"offset":0,"items":[{"night":"2026-12-05","id":"BENCH-NPS1_10s_x2_n10_20261205213000",
+//   "bench":{"test":"short","try":1,"pair":1,"n":1,"loc":"off","campos":"eyepiece","end":"ok","ver":1},"stack":true,
+//   "result":{"stars":12,"fwhm":3.1,...,"limmag":null}|null,"unmeasured":false,"optics":"..."}]}
+bool benchJson(const ImagesQuery &q, const BenchPage &p, char *out, size_t cap);
 bool nightsJson(const NightsPage &p, char *out, size_t cap);
 // {"night":"2026-12-05","group":"sessions","total":7,"offset":5,"items":[...]}; darks and OAFE/DARKS/RUNS: no "night"
 // ({"group":"darks",...}, {"group":"darkruns",...})

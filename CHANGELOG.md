@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.12] - 2026-12-20
+
+### Added
+- **Sky test (m21; built, not bench-tested).** A standard test on one fixed field near the pole (NPS1, RA 12h40m
+  Dec +89°): Camera page › Sky test, Short (10 x 10 s at x2, the standard) or Long (six presets). The card checks the
+  rig, asks the location for this test (Latitude only by default), offers the missing master darks, moves to the field
+  and centres; then the Link shoots on its own with guiding off, and repeats a short test once when its stack has too
+  few stars. The phone measures each stack in a Worker (the docked STOP stays live), the controlling phone writes the
+  result into the run's text, and tests not measured yet are offered at the next page open. Limit and sky brightness
+  are also given at the zenith (an estimated 0.25 mag per airmass; the airmass follows the test's location choice).
+  Five languages; wiki Camera and Imaging › Sky test. The test is versioned `oafe-bench 1` (a `BENCHVER` card in its
+  frames, stacks and EXIF, `meth=` in its `bench:` line, `benchver` in the compare page's records, which match test
+  results within one version only).
+
 ## [v0.22.0-beta.11] - 2026-12-20
 
 ### Added

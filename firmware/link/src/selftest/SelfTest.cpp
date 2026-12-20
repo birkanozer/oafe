@@ -414,6 +414,22 @@ void testRoutes()
     ok = post("/api/cam/darks", "{\"start\":true,\"exp\":100,\"gain\":1}", r);  // refused, nothing runs
     rec("post.bad.darks", ok && r.status == 400 && std::strstr(body(r), "\"invalid\""), "status %d %.40s", r.status,
         body(r));
+    // The sky test (m21): the status, a start with no solve (notpointed, nothing held) and a result for a run that is
+    // not on the card (queued 202: the task finds no run and writes nothing; 503 without a writable card).
+    ok = get("/api/cam/bench", r);
+    rec("http.bench", ok && r.status == 200 && isJson(r) && jHas(body(r), "state") && jHas(body(r), "sessions"),
+        "status %d %.80s", r.status, body(r));
+    ok = post("/api/cam/bench", "{\"test\":\"short\",\"loc\":\"lat\"}", r);
+    rec("post.bench.notpointed", ok && r.status == 409 && std::strstr(body(r), "\"notpointed\""), "status %d %.40s",
+        r.status, body(r));
+    ok = post("/api/cam/bench",
+              "{\"result\":{\"night\":\"2020-01-01\",\"id\":\"BENCH-NPS1_10s_x2_n10_20200101210000\",\"meas\":"
+              "{\"stars\":1,\"fwhm\":null,\"fwhmpx\":null,\"bg\":null,\"noise\":null,\"snr\":null,\"lim\":null,"
+              "\"limmag\":null,\"sqm\":null,\"limz\":null,\"sqmz\":null,\"am\":null}}}",
+              r);
+    rec("post.bench.result", ok && (r.status == 202 || r.status == 503), "status %d %.40s", r.status, body(r));
+    ok = post("/api/cam/bench", "{\"test\":\"short\",\"loc\":\"lat\",\"extra\":{}}", r);
+    rec("post.bad.bench", ok && r.status == 400, "status %d %.40s", r.status, body(r));
     // Guiding (v0.22 in the self-test): the status with the automatic state and both positions' calibrations; refusals
     // and a STOP only (no settings POST: it would write NVS; no calibration: it needs a Drive and a sky).
     ok = get("/api/guide", r);

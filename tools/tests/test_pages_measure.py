@@ -194,12 +194,15 @@ WORKER = r"""
 const sent = [];
 globalThis.postMessage = (m) => sent.push(m);
 const W = await import("./compare.worker.js");
+const { parseFits } = await import("./fits.js");
+const { unitOf, weight, prepare, stats } = await import("./imgcore.js");
+const { measure, measureFile } = await import("./measure.js");
 let seed = 7;
 const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
   t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
 const card = (k, v) => (k.padEnd(8) + "= " + (typeof v === "string" ? ("'" + v + "'").padEnd(20) : String(v).padStart(20))).padEnd(80);
-function fits(extra) {
+function fits(extra, link = true) {
   const w = 400, h = 300, n = w * h, d = new Float32Array(n);
   for (let i = 0; i < n; i++) d[i] = 10 + 1.5 * gauss();
   for (let j = 0; j < 5; j++) for (let i = 0; i < 7; i++) { // 35 stars, FWHM ~4 px
@@ -209,7 +212,7 @@ function fits(extra) {
   }
   const cards = [card("SIMPLE", "T"), card("BITPIX", -32), card("NAXIS", 2), card("NAXIS1", w), card("NAXIS2", h),
     card("EXPTIME", 10), card("BAYERPAT", "GRBG"), card("ROWORDER", "TOP-DOWN"), card("OAFEBIAS", 16), card("PIXSCALE", 2.5),
-    card("STACKCNT", 8), card("SITELAT", 41.5), ...extra, card("SWCREATE", "OAFE Link 0.22.0"), "END".padEnd(80)].join("");
+    card("STACKCNT", 8), card("SITELAT", 41.5), ...extra, ...(link ? [card("SWCREATE", "OAFE Link 0.22.0")] : []), "END".padEnd(80)].join("");
   const head = cards.padEnd(Math.ceil(cards.length / 2880) * 2880), body = Math.ceil(4 * n / 2880) * 2880;
   const buf = new ArrayBuffer(head.length + body), u8 = new Uint8Array(buf), dv = new DataView(buf);
   for (let i = 0; i < head.length; i++) u8[i] = head.charCodeAt(i);
@@ -226,6 +229,27 @@ out.noMeth = await call({ op: "measure", img: b.img });
 out.noImg = await call({ op: "measure", img: 999 });
 await call({ op: "set", img: a.img, bayer: "mono" });
 out.mono = await call({ op: "measure", img: a.img });
+// measureFile against the code the Worker held inline before (the reference copy, kept here verbatim).
+function inline(cards, image, bayerOpt, max) {
+  const num = (k) => { const v = cards.find((c) => c.key === k)?.value; return typeof v === "number" ? v : null; };
+  const u = unitOf(cards), bias = num("BITPIX") === -32 ? Math.max(0, num("OAFEBIAS") ?? 0) : 0;
+  const bayer = weight(image, cards, bayerOpt) === 2;
+  return measure(image, {
+    bayer, unit: u.scale, scale: num("PIXSCALE"), exp: num("EXPTIME"),
+    satLevel: u.unit === "adu" ? 250 - bias : 0.98 * max,
+    zp: bayer && String(cards.find((c) => c.key === "SKYMETH")?.value ?? "").trim() === "oafe-sky 1" ? num("SKYZP") : null,
+  });
+}
+out.parity = [];
+for (const [name, buf, link] of [["zp", fits([card("SKYZP", 15.5), card("SKYMETH", "oafe-sky 1")]), true], ["plain", fits([card("SKYZP", 15.5)], false), false]]) {
+  const { cards, image } = parseFits(buf);
+  for (const bayer of ["auto", "mono", "RGGB"]) {
+    const prep = prepare(image, cards, { bayer, flip: false }), max = stats(prep).max;
+    out.parity.push({ name, bayer, link,
+      given: [inline(cards, image, bayer, max), measureFile(cards, image, { bayer, max })],
+      own: [inline(cards, image, bayer, link ? 0 : max), measureFile(cards, image, { bayer })] });
+  }
+}
 process.stdout.write(JSON.stringify(out));
 """
 
@@ -250,7 +274,7 @@ def mag(a, b):
 class Measure(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.j = run_node(DRIVER, ("measure.js",))
+        cls.j = run_node(DRIVER, ("measure.js", "imgcore.js"))
 
     def test_synthetic_stars(self):
         a = self.j["a"]
@@ -355,6 +379,18 @@ class WorkerMeasure(unittest.TestCase):
         self.assertIsNone(b["meas"]["limit"]["mag"])  # SKYZP without SKYMETH = oafe-sky 1: no magnitude
         self.assertEqual((self.j["noImg"]["ok"], self.j["noImg"]["error"]), (False, "noimg"))
         self.assertIsNone(self.j["mono"]["meas"]["limit"]["mag"])  # shown as mono: SKYZP (per 2x2 cell) does not apply
+
+    def test_measure_file_equals_the_old_inline_code(self):
+        self.assertEqual(len(self.j["parity"]), 6)
+        for p in self.j["parity"]:
+            a, b = p["given"]
+            self.assertEqual(a, b, p["name"] + p["bayer"])
+            if p["link"] and p["bayer"] == "auto":
+                self.assertGreater(a["stars"], 0)  # the field is not measured empty
+            if not p["link"] and p["bayer"] == "mono":  # the max is the prepared image's: equal on a mono read only
+                self.assertEqual(p["own"][0], p["own"][1])
+            if p["link"]:  # an ADU file ignores max
+                self.assertEqual(*p["own"])
 
 
 if __name__ == "__main__":
