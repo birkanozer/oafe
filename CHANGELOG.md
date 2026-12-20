@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.16] - 2026-12-20
+
+### Changed
+- **Camera page top.** The Start session shortcut moved from the target line to its own row under Frame / Live, beside
+  Frame / Live's help button, so the target line keeps its room for Change in Point.
+
 ## [v0.22.0-beta.15] - 2026-12-20
 
 ### Changed

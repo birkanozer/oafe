@@ -210,7 +210,7 @@
     <div id="camAll">
       <label class="optchip"><span data-t="optChip"></span><select id="optChipCam" data-help="help_optChip"></select></label>
       <p id="optChipCamMsg" class="msg" role="status"></p>
-      <p class="tgtline"><span><span data-t="camTarget"></span> <b id="camTgt">-</b></span><a href="#point" data-t="camTgtChange"></a><button id="sesQuick" type="button" data-t="sesStart"></button></p>
+      <p class="tgtline"><span><span data-t="camTarget"></span> <b id="camTgt">-</b></span><a href="#point" data-t="camTgtChange"></a></p>
       <div class="view xh" id="camView">
         <img id="camImg" alt="">
         <button id="camZoomB" class="zfull" type="button"></button>
@@ -220,9 +220,12 @@
         <button id="camCog" class="ib itr" type="button" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
         <button id="camSave" class="ib ibr" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
       </div>
+      <div class="row" id="camModeRow"><!-- Frame / Live, then the Start session shortcut beside Frame / Live's "?" -->
       <div class="seg2" id="camMode" data-help="help_camMode">
         <button type="button" data-m="frame" aria-pressed="true"></button>
         <button type="button" data-m="live" data-t="camLive" aria-pressed="false"></button>
+      </div>
+      <button id="sesQuick" type="button" data-t="sesStart"></button>
       </div>
       <div id="camEye"><!-- eyepiece only; the finder layout hides it -->
         <div class="card tight">

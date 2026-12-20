@@ -294,7 +294,7 @@ dt > .hq, h2 > .hq, summary > .hq { margin-left:var(--s2); }
    Frame / Live, compact cards, the view settings sheet over the lower part (pickers and help above it) and the alert. */
 .tgtline { display:flex; justify-content:space-between; align-items:center; gap:var(--s2); margin:var(--s2) 0; }
 .tgtline a { display:inline-flex; align-items:center; min-height:var(--tap); white-space:nowrap; }
-.tgtline > span { min-width:0; overflow-wrap:anywhere; } /* a long target name wraps; Change and Start session keep their room */
+.tgtline > span { min-width:0; overflow-wrap:anywhere; } /* a long target name wraps; Change keeps its room */
 .view { position:relative; aspect-ratio:4/3; background:var(--card); border:1px solid var(--line); border-radius:var(--r1); overflow:hidden; margin:var(--s2) 0 0; }
 .view img { display:block; width:100%; height:100%; object-fit:contain; transform:scale(var(--z,1));
   filter:brightness(var(--k,1)) grayscale(1) sepia(1) hue-rotate(-50deg) saturate(4) brightness(.6); } /* --k: the page's stretch (white point 255/k) */
@@ -337,3 +337,8 @@ dt > .hq, h2 > .hq, summary > .hq { margin-left:var(--s2); }
 #camAlert p { flex:1; margin:0; min-width:0; overflow-wrap:anywhere; }
 #optChipCamMsg:empty { min-height:0; margin:0; }
 #adLock + h2 { margin-top:var(--s2); } /* the Home block sits right under the sub-tabs, so every sub reaches it on the first screen */
+/* Camera: Frame / Live on its own line, then the Start session shortcut with Frame / Live's "?" at its right */
+#camModeRow { flex-wrap:wrap; align-items:center; }
+#camModeRow > #camMode { flex:1 1 100%; margin:0; }
+#camModeRow > #sesQuick { order:1; }
+#camModeRow > .hq { order:2; margin:0 0 0 auto; }

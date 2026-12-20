@@ -237,9 +237,9 @@ move).
 
 | Camera, first screen | Scrolled: Framing nudges, Autofocus, Imaging session | Scrolled: Start session, Last stack, Guiding | Scrolled: the end of Guiding |
 | --- | --- | --- | --- |
-| ![Camera, first screen: Optics, target and Start session, picture, Frame and Live, Centre on target and Keep centred](images/web-04-camera-00.png) | ![Camera scrolled: RA and DEC nudges, Autofocus, the start of Imaging session](images/web-04-camera-00-2.png) | ![Camera scrolled: Start session, Advanced, Last stack, the start of Guiding](images/web-04-camera-00-3.png) | ![Camera scrolled: the end of Last stack and the Guiding card](images/web-04-camera-00-4.png) |
+| ![Camera, first screen: Optics, target, picture, Frame and Live, Start session, Centre on target and Keep centred](images/web-04-camera-00.png) | ![Camera scrolled: RA and DEC nudges, Autofocus, the start of Imaging session](images/web-04-camera-00-2.png) | ![Camera scrolled: Start session, Advanced, Last stack, the start of Guiding](images/web-04-camera-00-3.png) | ![Camera scrolled: the end of Last stack and the Guiding card](images/web-04-camera-00-4.png) |
 
-From the top: the **Optics** dropdown, the target line (with a **Start session** shortcut at the eyepiece: the same as the button on the Imaging session card), the picture (**Frame** or **Live**; at the finder **Guide
+From the top: the **Optics** dropdown, the target line, the picture (**Frame** or **Live** under it, and at the eyepiece a **Start session** shortcut: the same as the button on the Imaging session card; at the finder **Guide
 view** or Live) with its overlays, the cog for the view settings and the camera button (**Single shot**: a session of one frame), then the
 **Framing** card (Centre on target, RA/DEC nudges, Keep centred), the **Imaging session** card (Frame preset or Auto,
 Shots, Start session, Advanced), **Last stack**, **Sky test** (a standard test of the rig, opens with a tap), **Measure sky** (the sky value at the zenith, one tap) and **Guiding** (automatic, no Start; the opt-in polar correction from
