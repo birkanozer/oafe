@@ -268,3 +268,7 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   stack at the end in a Worker and posts the result to the card; the location is asked before each test (default
   Latitude only, that test only); results carry raw and zenith values and `BENCHVER` (`oafe-bench 1`, compared within
   one version only).
+- 2026-12-20 Measure sky (m27): a phone-only zenith run on the Link (HA -0.3 h, Dec = latitude, RA-ring check, refused
+  without a master dark before any move); one in-memory frame, m18's photometry, one line in the night's `SKY.txt`
+  (no frame, pointing or time on the card); back to the tracked target with a Centre, or home. Idle arrival within 1°
+  of the zenith still returns (no frame), farther counts as a STOP.

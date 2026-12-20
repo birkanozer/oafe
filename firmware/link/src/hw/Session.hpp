@@ -143,6 +143,14 @@ void capture(const Job &job, void (*idle)());
 // exposure lowers the exposure on it).
 int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*stopped)(), const char **error,
               double *satPct);
+// For Measure sky (hw/Solve's zenith run, m27). Camera task only, as snapStars: one light frame of exp x gain in the
+// session mode (binned set B) with the light session's master pick, prep and k fit, calibrated as the sky meter
+// calibrates a stored frame, into kSkyLumW x kSkyLumH luminance cells; nothing goes to the card (no file, no pointing,
+// no time). Returns the star count (star-image px, brightest first) with `lum` (PSRAM, heap_caps_malloc: the caller
+// frees it), or -1 with `error`: "nodark" (no master dark that matches: no frame taken), "lowmem", "card", "frame",
+// "stopped" (stopped() is polled while waiting for frames and during the prep).
+constexpr int kSkyLumW = 640, kSkyLumH = 474;
+int skyShot(double exp, int gain, float *&lum, Star *out, int max, void (*idle)(), bool (*stopped)(), const char **error);
 // Any task: the stars of the last frame of the running or last session (binned, brightest first), how many ms ago
 // that frame came (0xFFFFFFFF and 0 stars: none since boot) and its size in sensor pixels (a binned session's
 // 2560x1896, a Frame loop's 2556x1920), the frame core/Solve solveStarsFromBinned centres on.

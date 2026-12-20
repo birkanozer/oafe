@@ -430,6 +430,15 @@ void testRoutes()
     rec("post.bench.result", ok && (r.status == 202 || r.status == 503), "status %d %.40s", r.status, body(r));
     ok = post("/api/cam/bench", "{\"test\":\"short\",\"loc\":\"lat\",\"extra\":{}}", r);
     rec("post.bad.bench", ok && r.status == 400, "status %d %.40s", r.status, body(r));
+    // Measure sky (m27): the status, a start with no Drive (no :XU# reply: refused "nolink", nothing moves) and a bad body.
+    ok = get("/api/sky/zenith", r);
+    rec("http.zenith", ok && r.status == 200 && isJson(r) && jHas(body(r), "state") && jHas(body(r), "sky"),
+        "status %d %.80s", r.status, body(r));
+    ok = post("/api/sky/zenith", "{\"lease\":true,\"time\":\"20261220T210000Z\"}", r);
+    rec("post.zenith.nolink", ok && r.status == 409 && std::strstr(body(r), "\"nolink\""), "status %d %.40s", r.status,
+        body(r));
+    ok = post("/api/sky/zenith", "{\"lease\":7}", r);
+    rec("post.bad.zenith", ok && r.status == 400, "status %d %.40s", r.status, body(r));
     // Guiding (v0.22 in the self-test): the status with the automatic state and both positions' calibrations; refusals
     // and a STOP only (no settings POST: it would write NVS; no calibration: it needs a Drive and a sky).
     ok = get("/api/guide", r);

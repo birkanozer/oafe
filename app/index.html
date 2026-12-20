@@ -200,7 +200,7 @@
   </section>
 
   <section data-page="camera">
-    <!-- cam.js (view, framing), ses.js (session, last stack), bench.js (Sky test), guide.js (guiding), optics.js (the optics dropdown). -->
+    <!-- cam.js (view, framing), ses.js (session, last stack), bench.js (Sky test), zenith.js (Measure sky), guide.js (guiding), optics.js (the optics dropdown). -->
     <div id="camNo" class="card" hidden>
       <h2 data-t="camNoTitle" data-help="help_camNo"></h2>
       <p id="camNoWhy"></p>
@@ -295,6 +295,14 @@
           <ul id="bnList" class="list"></ul>
         </div>
       </details>
+      <div class="card tight" id="zeCard"><!-- zenith.js: Measure sky (m27): the mount goes near the zenith, one frame, the sky value -->
+        <h2 data-t="zeTitle" data-help="help_zeTitle"></h2>
+        <p class="hint" data-t="zeHint"></p>
+        <progress id="zeBar" max="4" value="0" hidden></progress>
+        <p id="zeWhy" class="warn" role="status"></p>
+        <div class="row"><button id="zeStart" type="button" data-t="zeStart"></button></div>
+        <p id="zeMsg" class="msg" role="status"></p>
+      </div>
       <div class="card">
         <h2 data-t="gdTitle" data-help="help_gdTitle"></h2>
         <label class="inline"><input id="gdAuto" data-help="help_gdAutoOn" type="checkbox" checked> <span data-t="gdAutoOn"></span></label>

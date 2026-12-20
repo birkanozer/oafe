@@ -49,12 +49,14 @@ TEST(FilesTest, Files)
                           "OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20/session.txt",
                           "OAFE/NIGHTS/NODATE/DARKRUNS/S0001_1s_x1_n1/0001.fits", "OAFE/DARKS/20s_x2.fits",
                           "OAFE/DARKS/20s_x2.txt", "OAFE/BACKUP/robin-settings-20261201-213000.json",
-                          "OAFE/FIRMWARE/robin-robin_e3-firmware.bin", "OAFE/FIRMWARE/robin-robin_e3-firmware.bin.sig"})
+                          "OAFE/FIRMWARE/robin-robin_e3-firmware.bin", "OAFE/FIRMWARE/robin-robin_e3-firmware.bin.sig",
+                          "OAFE/NIGHTS/2026-12-05/SKY.txt", "OAFE/NIGHTS/NODATE/SKY.txt"})
         EXPECT_TRUE(fileOk(p)) << p;
     for (const char *p : {"OAFE/DARKS/../NIGHTS/x.jpg", "OAFE/DARKS/a/b.fits", "/OAFE/DARKS/x.fits", "OAFE/DARKS/.jpg",
                           "OAFE/DARKS/a b.fits", "OAFE/DARKS/x..fits", "OAFE/DARKS/x.", "OAFE/DARKS/", "OAFE/DARKS",
                           "x.jpg", "OAFE/CATALOG/stars.bin", "OAFE/boot-check.txt", "DCIM/OAE_0001.jpg",
                           "OAFE/STACK/x_stack.jpg", "OAFE/NIGHTS/2026-12-05/x.jpg", "OAFE/NIGHTS/x.jpg",
+                          "OAFE/NIGHTS/SKY.txt", "OAFE/NIGHTS/2026-12-05/sky.txt",
                           "OAFE/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg", "OAFE/NIGHTS/2026-12-05/SHOTS/shots.txt",
                           "OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20/a/b.fits", "", "OAFE/DARKS/x\\y.fits"})
         EXPECT_FALSE(fileOk(p)) << p;

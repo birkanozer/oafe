@@ -242,7 +242,7 @@ move).
 From the top: the **Optics** dropdown, the target line, the picture (**Frame** or **Live**; at the finder **Guide
 view** or Live) with its overlays, the cog for the view settings and the camera button (**Single shot**: a session of one frame), then the
 **Framing** card (Centre on target, RA/DEC nudges, Keep centred), the **Imaging session** card (Frame preset or Auto,
-Shots, Start session, Advanced), **Last stack**, **Sky test** (a standard test of the rig, opens with a tap) and **Guiding** (automatic, no Start; the opt-in polar correction from
+Shots, Start session, Advanced), **Last stack**, **Sky test** (a standard test of the rig, opens with a tap), **Measure sky** (the sky value at the zenith, one tap) and **Guiding** (automatic, no Start; the opt-in polar correction from
 the guide drift). With no camera one card says what still works, with Retry. Plate solving and polar alignment are on
 [Align](#align). Every box: [Camera and Imaging](Camera-and-Imaging).
 

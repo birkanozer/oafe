@@ -77,9 +77,11 @@ struct Exposure
     double exp;
     int gain;
     uint32_t seq;  // handed back to exposureDone (a frame for a stopped solve is never taken by the next one)
+    bool sky = false;  // Measure sky's frame (session::skyShot) instead of a RAW solve frame
 };
 bool takeExposure(Exposure &e);
-void exposureDone(uint32_t seq, const Star *stars, int n, const char *error, double satPct);
+// lum: a sky frame's luminance cells (PSRAM), owned by the solve task from here (freed here when nobody waits for it).
+void exposureDone(uint32_t seq, const Star *stars, int n, const char *error, double satPct, float *lum = nullptr);
 bool stopRequested();  // any task (the camera task polls it while waiting for frames)
 
 // The sky meter (m18; hw/Session's stack task, before a light session's stack): one session frame solved and measured
@@ -175,6 +177,26 @@ void renew(uint32_t run);  // httpd task: GET /api/cam/frame?centre=<run> renews
 // queued, "busy" while a solve, a Centre or a guide calibration runs. stepError(): the last nudge's refusal (nullptr: none).
 const char *step(int axis, int sign);
 const char *stepError();
+
+// ---- Measure sky (m27, plans/m27-sky-zenith/design.md; core/Zenith) ----
+// A solve-task job (Kind::Zenith) run by the controlling phone with a lease: the mount goes near the zenith (hour angle
+// -0.3 h, DEC = latitude; :XGL#, :Gt#, checked against the RA ring first: "limit" before any move), one light frame in
+// the session mode at the longest Frame preset of x4 or less (session::skyShot through the camera task: the light
+// session's master pick and k fit, nothing kept on the card; no master dark: "nodark", refused before any move), m18's photometry run
+// inline in this task (runSky, the same 30 s budget; never through sky(), which would answer busy to its own job), its
+// line appended to /OAFE/NIGHTS/<night>/SKY.txt (core/Zenith zenithSkyLine; altitude by the location mode, no pointing,
+// on the SD task), then back: a GoTo to the target the mount tracked at the start (:XU# fields 10-12) and the Link's
+// Centre (skipped as the automatic one: "Centre after every GoTo" off, or at the finder), else Go home (:hF#). Its GoTos are the Link's own (ownArrival: no automatic Centre). The zenith GoTo may start from idle (zenithGate);
+// the frame and every later move need the mount tracking with no client move or STOP since the POST (alignGate), except
+// an idle arrival within 1 deg of the zenith (core/Zenith zenithIdleArrival: no frame, "notrack"; the return with
+// zenithGate, no Centre while idle; farther: "trackoff", a STOP). Both GoTos wait up to cfg::kAlignHomeMs. Any STOP, a
+// client's move or the lapsed lease ends it where the mount is (no return).
+// - POST /api/sky/zenith {"lease":true,"time":"YYYYMMDDTHHMMSSZ"} -> 202 {"ok":true,"run":n} | 409 {"error":
+//   "nolink"|"session"|"busy"|"parked"|"noclock"|"nosite"|"nohome"|"nocat"|optics scale tokens} | 503 nocard|nocam|lowmem |
+//   400 invalid | 403 (a watcher). "noclock" also when neither the phone's time nor the Link's SNTP clock is there.
+// - GET /api/sky/zenith[?run=n] -> core/Zenith zenithStatusJson (?run=n renews that run's lease).
+esp_err_t getZenith(httpd_req_t *req);
+esp_err_t postZenith(httpd_req_t *req);
 
 esp_err_t getSolve(httpd_req_t *req);
 const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/cam/solve's body, its status line

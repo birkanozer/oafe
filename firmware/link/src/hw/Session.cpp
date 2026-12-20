@@ -3502,6 +3502,145 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
     return n;
 }
 
+// Measure sky (m27): one light frame in the session mode for hw/Solve's zenith run, kept in memory only (no file, no
+// pointing, no DATE-OBS anywhere): the light session's master pick (pickMaster, the run's temperature step), its prep
+// and k fit (prepMaster, calibFrame), then the frame calibrated as skyMeasure calibrates a stored one (calibApply with
+// the master's rows) into luminance cells (skyLumRows). The sensor's settle as a session's (two frames after the setup,
+// its exposure beginning cfg::kSessionSettleMs after it).
+int skyShot(double exp, int gain, float *&lum, Star *out, int max, void (*idle)(), bool (*stopped)(), const char **error)
+{
+    static_assert(kSkyLumW == kBinW && kSkyLumH == kBinH, "the luminance cells are the star image's grid");
+    const SessionTiming t = sessionTiming(exp);
+    lum                   = nullptr;
+    *error                = nullptr;
+    esp_camera_deinit();  // the live view setup, on every path: the camera task re-inits it after this returns
+    char tkey[12], darkFile[40] = "", darkPath[96] = "";
+    {
+        const camtemp::Reading r = camtemp::read();
+        tempKey(r.have, r.celsius, tkey, sizeof(tkey));
+    }
+    const MasterPick pick = pickMaster(t.exposure, gain, tkey, masterOnCard, nullptr);
+    CalibRun run{kW, kH, nullptr, nullptr, nullptr, static_cast<float>(kAutoBlackAdu), nullptr, nullptr, nullptr, nullptr};
+    bool master = false;
+    {
+        BufSet hb(mem::port());  // the master's header in a card buffer of its own, given back before the RAW init
+        auto *hdr = reinterpret_cast<char *>(hb.get<uint8_t>(kMemCardIo, MemKind::Dma));
+        if (!hdr)
+            *error = "lowmem";
+        else if (pick.found && darkName(t.exposure, gain, pick.key, darkFile, sizeof(darkFile)))
+        {
+            std::snprintf(darkPath, sizeof(darkPath), "/sd/OAFE/DARKS/%s", darkFile);
+            ReadJob rj{darkPath, 0, 0, nullptr, nullptr, hdr};  // the header only
+            char b[24];
+            master = sd::job(readJob, &rj) && darkMatches(hdr, kFitsBlock, t.exposure, gain, kW, kH, pick.key);
+            if (master && fitsCard(hdr, kFitsBlock, "OAFEBIAS", b, sizeof(b)))
+                run.bias = static_cast<float>(std::atof(b));
+        }
+    }
+    if (!*error && !master)
+        *error = "nodark";  // no master: no frame (m18: no sky value without one)
+    blog::printf("zenith: %.3f s x%d, master %s%s\n", t.exposure, gain, master ? "OAFE/DARKS/" : "none for ",
+                 master ? darkFile : tkey);
+    if (*error)
+        return -1;
+    mem::log("zenith exposure start");
+    if (initRaw(kB2) != ESP_OK)
+    {
+        deinitRaw();
+        *error = "lowmem";
+        return -1;
+    }
+    char regs[400];
+    setupBin2(t, sessionGainReg(gain), regs, sizeof(regs));
+    const int64_t setupUs = esp_timer_get_time();
+    BufSet bufs(mem::port());  // after the RAW init, as a session's: they never split the blocks it needs
+    auto *io              = bufs.get<uint8_t>(kMemCardIo, MemKind::Dma);
+    auto *shot            = bufs.get<uint8_t>(kMemSessionCopy, MemKind::Psram);
+    auto *bin             = bufs.get<uint16_t>(static_cast<size_t>(kBinW) * kBinH, MemKind::Psram);
+    BufSet cb(mem::port());
+    auto *freeBits = cb.get<uint8_t>(static_cast<size_t>(kW) * kH / 8, MemKind::Psram);
+    run.y          = cb.get<int16_t>(calibSampleCap(kW, kH), MemKind::Psram);
+    run.work       = cb.get<int64_t>(calibWorkWords(kW), MemKind::Psram);
+    run.starWork   = cb.get<float>(calibStarWork(kW, kH), MemKind::Psram);
+    run.free       = freeBits;
+    uint32_t *hot  = nullptr;
+    size_t nHot = 0, nx = 0;
+    const char *why = !bufs.ok() || !cb.ok() ? "no memory for"
+                                             : prepMaster(cb, darkPath, io, freeBits, run, hot, nHot, nx, idle, stopped);
+    if (why)
+        *error = stopped() ? "stopped" : std::strcmp(why, "could not read") == 0 ? "card" : "lowmem";
+    static Star stars[2 * kMaxStars];  // calibFrame's search (camera task only)
+    CalibFrame cf{0, false, 0, 0};
+    int ns                 = -1;
+    const uint32_t frameMs = static_cast<uint32_t>(t.frame * 1000);
+    for (int gone = 0; !*error;)
+    {
+        camera_fb_t *fb = nullptr;
+        for (const uint32_t deadline = millis() + 3 * frameMs + 10000; !fb;)
+        {
+            if (idle)
+                idle();
+            if (stopped())
+                break;
+            fb = esp_camera_fb_get();
+            if (!fb && static_cast<int32_t>(millis() - deadline) > 0)
+                break;
+        }
+        if (!fb)
+        {
+            *error = stopped() ? "stopped" : "frame";
+            break;
+        }
+        const int64_t began = static_cast<int64_t>(fb->timestamp.tv_sec) * 1000000 + fb->timestamp.tv_usec -
+                              static_cast<int64_t>(frameMs) * 1000;
+        if (gone >= 2 && began >= setupUs + static_cast<int64_t>(cfg::kSessionSettleMs) * 1000)
+        {
+            std::memcpy(shot, fb->buf, kMemSessionCopy);
+            esp_camera_fb_return(fb);
+            const UBaseType_t prio = uxTaskPriorityGet(nullptr);
+            vTaskPrioritySet(nullptr, tskIDLE_PRIORITY + 1);  // as the session's calibFrame: card jobs share the core
+            cf = calibFrame(run, shot, 1, bin, stars, 2 * kMaxStars, kStarWin);
+            vTaskPrioritySet(nullptr, prio);
+            ns = std::min(std::min(cf.stars, kMaxStars), max);
+            std::memcpy(out, stars, sizeof(Star) * ns);
+            break;
+        }
+        if (began + static_cast<int64_t>(frameMs) * 1000 >= setupUs)
+            ++gone;  // its readout began after the setup
+        esp_camera_fb_return(fb);
+    }
+    deinitRaw();
+    cb.release();  // the prep's buffers before the strips and the cells
+    auto *D = *error ? nullptr : bufs.get<uint16_t>(static_cast<size_t>(kSkyRows) * kW, MemKind::Psram);
+    auto *C = *error ? nullptr : bufs.get<float>(static_cast<size_t>(kSkyRows) * kW, MemKind::Psram);
+    lum     = *error ? nullptr : static_cast<float *>(heap_caps_malloc(sizeof(float) * kBinW * kBinH, MALLOC_CAP_SPIRAM));
+    if (!*error && !(D && C && lum))
+        *error = "lowmem";
+    for (int y0 = 0; !*error && y0 < kH; y0 += kSkyRows)
+    {
+        const int n = kH - y0 < kSkyRows ? kH - y0 : kSkyRows;
+        DarkReadJob dr{darkPath, y0, n, D, io, kIoRows * kRowBytes};
+        if (!sd::job(darkReadJob, &dr))
+        {
+            *error = "card";
+            break;
+        }
+        calibApply(shot + static_cast<size_t>(y0) * kW, D, static_cast<size_t>(n) * kW, run.bias, cf.k, C);
+        for (int r = 0; r < n; r += 2)
+            skyLumRows(shot + static_cast<size_t>(y0 + r) * kW, C + static_cast<size_t>(r) * kW, kW, y0 + r,
+                       lum + static_cast<size_t>((y0 + r) / 2) * kBinW);
+    }
+    if (*error)
+    {
+        heap_caps_free(lum);
+        lum = nullptr;
+    }
+    bufs.release();
+    mem::log("zenith exposure end (RAW released)");
+    blog::printf("zenith: frame %s: %d stars, k %.3f\n", *error ? *error : "calibrated", ns, static_cast<double>(cf.k));
+    return *error ? -1 : ns;
+}
+
 bool cameraTaken()
 {
     // imaging() and darks: a session or a dark hold may begin while the finder loop's flag is still set (it ends at its

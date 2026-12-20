@@ -37,7 +37,8 @@ constexpr bool skyWholeAlt(uint8_t loc) { return loc == kLocExact; }
 // The cards of one measurement. altDeg NaN: no altitude (no solve, site or clock); else SKYALTB (the 10-degree band's
 // lower edge) always and SKYALT (whole degrees) only with wholeAlt (skyWholeAlt).
 SkyCards skyCardsOf(const PhotResult &r, double altDeg, bool wholeAlt);
-// The cards of a measurement that ended before photometry: SKYERR `reason` (one of the reasons above), SKYMETH, SKYFLAG ''.
+// The cards of a measurement that ended before photometry: SKYERR `reason` (one of the reasons above, or "notrack": Measure
+// sky's mount idle at the zenith, core/Zenith zenithIdleArrival), SKYMETH, SKYFLAG ''.
 SkyCards skyCardsErr(const char *reason);
 
 // The session text line: "sky: [sqm=20.41 ][zp=18.32 ][n=14 ][rms=0.12 ][alt=43 ][altb=40 ]flags=<moon,twilight,floor>

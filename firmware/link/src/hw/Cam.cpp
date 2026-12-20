@@ -606,7 +606,8 @@ void runSession(const session::Job &job)
     mem::log("live view back after the session");
 }
 
-// A plate solver exposure (hw/Solve): one RAW frame's stars, then the live view as before, on every path.
+// A plate solver exposure (hw/Solve): one RAW frame's stars (or Measure sky's binned frame, session::skyShot), then the
+// live view as before, on every path.
 void runSolveExposure(const solve::Exposure &e)
 {
     portENTER_CRITICAL(&lock);
@@ -618,10 +619,13 @@ void runSolveExposure(const solve::Exposure &e)
     Star stars[kSolveMaxImg];
     const char *error = nullptr;
     double sat        = 0;
-    const int n = session::snapStars(e.exp, e.gain, stars, kSolveMaxImg, sessionIdle, solve::stopRequested, &error, &sat);
+    float *lum  = nullptr;  // Measure sky's frame (m27): handed to the solve task, which frees it
+    const int n = e.sky ? session::skyShot(e.exp, e.gain, lum, stars, kSolveMaxImg, sessionIdle, solve::stopRequested, &error)
+                        : session::snapStars(e.exp, e.gain, stars, kSolveMaxImg, sessionIdle, solve::stopRequested, &error,
+                                             &sat);
     restoreLiveView(was);
     mem::log("live view back after the solve exposure");
-    solve::exposureDone(e.seq, stars, n, error, sat);
+    solve::exposureDone(e.seq, stars, n, error, sat, lum);
 }
 
 // ponytail: the sensor free-runs into its buffers with no viewer too (the driver has no pause short of deinit); a slow

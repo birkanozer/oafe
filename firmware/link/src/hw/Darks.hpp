@@ -30,6 +30,7 @@ namespace bridge::darks
 bool begin();  // setup(): the list from NVS
 bool running();  // any task: a run is going
 bool listed(double exp, int gain);  // any task: core/Darks darkPlanHas on the Frame presets list (session dark advice)
+void presets(DarkPlan &out);  // any task: the Frame presets list (Measure sky's exposure, core/Zenith zenithPreset)
 // hw/Session's stack task, after it wrote the master dark of `exposure` (real) x `gain`: its pair's "have" mark turns '1'.
 void masterMade(double exposure, int gain);
 esp_err_t getDarks(httpd_req_t *req);

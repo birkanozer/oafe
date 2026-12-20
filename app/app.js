@@ -10,6 +10,7 @@ import { pushed } from "./push.js";
 import "./cam.js";
 import "./ses.js";
 import "./bench.js";
+import "./zenith.js";
 import "./images.js";
 import "./camset.js";
 import "./optics.js";
@@ -47,7 +48,7 @@ addEventListener("hashchange", route);
 // Start tracking, parked Unpark (the starts only LINGER_MS after the last STOP reason or tap, and only after a fresh
 // :XU# read at the tap still gives them). The Link focuser's own Go to and tap moves count as moving (:Q# stops it too).
 // Software jobs (session, guiding, solve, autofocus, catalog) never change it, but while a job of the Align card runs
-// (S.autoRun, solve.js: the automatic alignment moves the mount between its solves) the action is STOP. A network stall (link down or no fresh
+// (S.autoRun, solve.js: the automatic alignment moves the mount between its solves; S.zenithRun, zenith.js: Measure sky) the action is STOP. A network stall (link down or no fresh
 // :XU#) keeps the last state words for GRACE_MS, but the action is STOP from its first moment (what it shows is what it
 // does: a tap then stops, never starts); after that "Not connected" / "No reply".
 const GRACE_MS = 3000;
@@ -68,7 +69,7 @@ function barNow() { // [state text key, action]
 function barLive(xu) {
   if (xu.fault || xu.state === 7) return ["stFault", "stop"];
   if (L.moving() || pageMoving() || focusMoving()) return [xu.state === 4 ? "stParking" : xu.state === 5 ? "stHoming" : "barMoving", "stop"];
-  if (S.autoRun) return [xu.state === 1 ? "stTracking" : "stIdle", "stop"]; // a job of the Align card runs: STOP ends it (solve.js)
+  if (S.autoRun || S.zenithRun) return [xu.state === 1 ? "stTracking" : "stIdle", "stop"]; // a job of the Align card runs: STOP ends it (solve.js)
   if (xu.state === 1) return ["stTracking", "track0"];
   if (xu.state === 6) return ["stParked", "unpark"];
   return ["stIdle", L.goto() ? "track1" : "stop"]; // Start tracking needs the clock (L.goto); a STOP is never wrong

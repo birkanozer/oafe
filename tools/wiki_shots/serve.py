@@ -648,6 +648,17 @@ def lx(cmd):
     return "0#"
 
 
+ZENITH = {"at": 0.0}  # the mock Measure sky run's start (POST /api/sky/zenith)
+
+
+def zenith_state():
+    """goto, expose, measure, return, then done with a value: 3 s each (steps only for the shots)."""
+    k = int((time.time() - ZENITH["at"]) // 3) if ZENITH["at"] else 99
+    if k < 4:
+        return {"state": ("goto", "expose", "measure", "return")[k], "sky": None}
+    return {"state": "done" if ZENITH["at"] else "idle", "sky": {"sqm": 20.41, "zp": 18.3, "n": 14, "alt": 86, "flags": "floor"} if ZENITH["at"] else None}
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -777,6 +788,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, json.dumps(body).encode(), "application/json")
         if path == "/api/mount" and path not in STATE["overrides"]:
             return self.send(200, json.dumps(mount()).encode(), "application/json")
+        if path == "/api/sky/zenith":  # Measure sky (m27): a run POSTed earlier walks its steps by the clock, then ends
+            return self.send(200, json.dumps(zenith_state()).encode(), "application/json")
         if path.startswith("/api/"):
             return self.send(200, json.dumps(api_body(path)).encode(), "application/json")
         f = APP / ("index.html" if path == "/" else path.lstrip("/"))
@@ -820,6 +833,9 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(n)
         path = self.path.split("?")[0]
+        if path == "/api/sky/zenith":
+            ZENITH["at"] = time.time()
+            return self.send(202, b'{"ok":true,"run":1}', "application/json")
         if path in ("/api/cam/frame", "/api/optics"):
             try:
                 body = json.loads(raw or b"{}")

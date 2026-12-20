@@ -7,6 +7,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <sys/stat.h>
 
 #include <cmath>
 #include <cstdlib>
@@ -22,9 +23,12 @@
 #include "core/Photometry.hpp"
 #include "core/Sky.hpp"
 #include "core/Solve.hpp"
+#include "core/Zenith.hpp"
 #include "hw/Autofocus.hpp"
+#include "hw/Bench.hpp"
 #include "hw/Cam.hpp"
 #include "hw/Catalog.hpp"
+#include "hw/Darks.hpp"
 #include "hw/Frame.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Guide.hpp"
@@ -58,6 +62,7 @@ enum class Kind : uint8_t
     Centre, // Centre on target (core/Frame centreRun): solve, GoTo by the offset, until within 1'
     Step,   // a nudge of the Frame page (:XCM, core/Frame frameNudgeCmd): nothing in the solve status
     Sky,    // the sky meter's frame (m18, sky()): nothing in the solve status
+    Zenith, // Measure sky (m27, runZenith): the zenith GoTo, one frame measured, SKY.txt, the return
 };
 struct Job
 {
@@ -78,6 +83,7 @@ struct Job
     bool fromFrame;
     uint32_t freshMs;
     int axis, sign;  // Step
+    DarkPair zen;    // Zenith: the exposure (core/Zenith zenithPreset)
 };
 
 // ---- Shared state (lock) ----
@@ -136,6 +142,8 @@ const SkyAsk *skyAsk = nullptr;
 SkyGot skyGot{};
 const char *skyErr   = nullptr;
 SemaphoreHandle_t skySem = nullptr;
+float *expLum = nullptr;  // a sky frame's luminance cells from the camera task (exposureDone), until skyFrame takes them
+ZenithStatus zst;          // Measure sky: GET /api/sky/zenith
 
 // ---- Task-only state ----
 float nvsScale   = 0;  // arcsec/px of the last good solve, 0 = none
@@ -151,6 +159,7 @@ double siteLat = 0;
 double polarTurn = 0;  // deg RA turned in the last polar run
 RaDec lastNow{};
 CentreMemo memo;  // the Link's last Centre GoTo: the Drive's target reads its aim, not the target (written under lock)
+uint32_t skyUntil = 0;  // Measure sky's photometry deadline (millis(), 0 none): its solve ends "nomatch" past it
 
 void setState(SolveState s, const char *error = nullptr)
 {
@@ -347,7 +356,7 @@ bool cancelCb(void *ctx)
         vTaskDelay(1);
         *last = millis();
     }
-    return stopped();
+    return stopped() || (skyUntil && static_cast<int32_t>(millis() - skyUntil) > 0);
 }
 
 void publishMount(bool known, RaDec mount)
@@ -789,6 +798,19 @@ uint32_t intervNow()
 
 const char *halt(const char *why);
 
+// How far from home the RA axis may go, hours: the Robin's own ring end (its raphys setting, the user's, kept across
+// updates) when it is shorter than the bridge's compile-time mirror, minus cfg::kPolarLimitGuardH. A v0.18 Drive checks a
+// step move itself (it answers 0, reported as `move`); against a v0.17 Drive, which does not, this is the only guard.
+double ringHours()
+{
+    char r[96], q[16];
+    double ringH = cfg::kRaPhysicalLimitH, robinH = 0;
+    std::snprintf(q, sizeof(q), ":XCL%d#", robinfw::kRaPhysRowId);
+    if (command(q, r, sizeof(r)) && robinfw::ringEndHours(r, std::strlen(r), robinH) && robinH < ringH)
+        ringH = robinH;
+    return ringH - cfg::kPolarLimitGuardH;
+}
+
 // RA turns by `angle` degrees through the arbiter (or the other way when that one would pass the RA limit); back when
 // the mount is back in its state `before` it (waitStill; -1: idle or tracking). The Drive resumes tracking after a step
 // move begun while tracking (Mount::moveStepperBy), so tracking -> idle meanwhile is the LCD's STOP.
@@ -804,16 +826,8 @@ const char *turnRa(double angle, double lat, int before)
         !command(":XGT#", r, sizeof(r)) || !lxParseTrackingSpeed(r, std::strlen(r), trkSpeed))
         return stopped() ? "stopped" : "move";
     const double axisH = raAxisHours(raSteps, spd, trkSteps, trkSpeed, lat);
-    // The Robin's own ring end (its raphys setting, the user's, kept across updates) when it is shorter than the
-    // bridge's compile-time mirror. A v0.18 Drive checks a step move itself (it answers 0, reported as `move`); against
-    // a v0.17 Drive, which does not, this is the only guard.
-    double ringH = cfg::kRaPhysicalLimitH, robinH = 0;
-    char q[16];
-    std::snprintf(q, sizeof(q), ":XCL%d#", robinfw::kRaPhysRowId);
-    if (command(q, r, sizeof(r)) && robinfw::ringEndHours(r, std::strlen(r), robinH) && robinH < ringH)
-        ringH = robinH;
     double use = 0;
-    if (!polarTurnFits(axisH, angle, lat, ringH - cfg::kPolarLimitGuardH, use))
+    if (!polarTurnFits(axisH, angle, lat, ringHours(), use))
     {
         blog::printf("polar: RA axis at %.2f h, a %.0f deg turn would pass the RA limit\n", axisH, angle);
         return "limit";
@@ -914,6 +928,21 @@ const char *alignGate(uint32_t iv)
     return why;
 }
 
+// Measure sky's gate before its zenith GoTo (m27): as alignGate, but the start from idle is allowed (core/Frame
+// frameNudgeGate: idle or tracking).
+const char *zenithGate(uint32_t iv)
+{
+    char r[96];
+    int state       = -1;
+    const bool read = readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), state);
+    if (!read && stopped())
+        return "stopped";
+    const char *why = movedSince(iv) ? "moved" : frameNudgeGate(read, state);
+    if (why)
+        blog::printf("zenith: no move (%s, state %d)\n", why, state);
+    return why;
+}
+
 // The axis from scratch: solve, turn RA, solve again. The automatic kinds (iv: the run's interventions snapshot) need the
 // mount tracking right before the RA turn (an LCD STOP during the first solve ends the run there).
 const char *measure(const Job &j, uint32_t iv = 0)
@@ -1010,18 +1039,18 @@ const char *autoLoop(const Job &j, uint32_t iv)
 
 // A Go home the automatic alignment sends (:hF#, silent) and its end: the mount tracking again at home (the Drive's
 // "track on arrival" with setup ready; the loop needed tracking). Idle twice meanwhile is the LCD's STOP; any other end
-// but the normal one halts it.
-const char *goHome(uint32_t iv)
+// but the normal one halts it. gate, before: as gotoAim's (Measure sky's return from an idle zenith: zenithGate, -1).
+const char *goHome(uint32_t iv, const char *(*gate)(uint32_t) = alignGate, int before = 1)
 {
     char r[16];
-    if (const char *why = alignGate(iv))  // an LCD STOP since the last move: no Go home
+    if (const char *why = gate(iv))  // an LCD STOP since the last move: no Go home
         return why;
     if (stopped())
         return "stopped";
     setState(SolveState::Moving);
     setTurning(true);
     command(":hF#", r, sizeof(r));  // silent: no reply is the normal end
-    if (const char *e = stopped() ? "stopped" : waitStill(1, nullptr, cfg::kAlignHomeMs))
+    if (const char *e = stopped() ? "stopped" : waitStill(before, nullptr, cfg::kAlignHomeMs))
         return halt(e);
     setTurning(false);
     return nullptr;
@@ -1277,7 +1306,11 @@ bool settleWait(uint32_t ms)
 // One Centre GoTo: :Sr/:Sd to the aim (the Drive's target is the aim from here: memo), :MS#, the wait for its end (the
 // mount tracking again; tracking -> idle meanwhile is the LCD's STOP) and the settle. Any end but the normal one after
 // :MS# halts it (:Q#).
-const char *gotoAim(RaDec aim, RaDec target, uint32_t gotoIv)
+// gate: the move's gate (alignGate: tracking; Measure sky's zenith GoTo: zenithGate), before: the state the wait expects
+// back (waitStill; -1 from idle: the Drive tracks on arrival, but idle cannot be told from an LCD STOP then), waitMs: the
+// wait's timeout (Measure sky's long slews: cfg::kAlignHomeMs, as Go home).
+const char *gotoAim(RaDec aim, RaDec target, uint32_t gotoIv, const char *(*gate)(uint32_t) = alignGate, int before = 1,
+                    uint32_t waitMs = cfg::kPolarMoveMs)
 {
     char sr[24], sd[24], r[96];
     lxBuildSr(aim.ra, sr, sizeof(sr));
@@ -1298,7 +1331,7 @@ const char *gotoAim(RaDec aim, RaDec target, uint32_t gotoIv)
     if (skySeparation(back, aim) * 3600 > 20)
         return "moved";
     // And a fresh :XU# gate right before the move (an LCD STOP shows only as tracking off; a client's STOP or move).
-    if (const char *why = alignGate(gotoIv))
+    if (const char *why = gate(gotoIv))
         return why;
     setTurning(true);  // from here a stop() owes the halt too
     if (!command(":MS#", r, sizeof(r)))
@@ -1311,7 +1344,7 @@ const char *gotoAim(RaDec aim, RaDec target, uint32_t gotoIv)
     }
     guide::yieldNow();  // the move is going: a guiding run's hold starts again from here
     blog::printf("centre: GoTo %s %s\n", sr, sd);
-    if (const char *e = waitStill(1))
+    if (const char *e = waitStill(before, nullptr, waitMs))
         return halt(e);
     setTurning(false);
     return settleWait(guide::settleMs()) ? nullptr : "stopped";
@@ -1480,6 +1513,268 @@ void runStep(const Job &j)
         blog::printf("nudge %s: %s\n", cmd, e);
 }
 
+// ---- Measure sky (m27, core/Zenith zenithRun) ----
+
+// Measure sky's frame from the camera task (session::skyShot). Unlike expose(), a stop never gives up a frame the camera
+// task has taken (its luminance buffer comes back with it; the camera task polls the stop): only one it never took.
+// nullptr with `lum` (PSRAM, the caller frees it) and the stars, else skyShot's error, "stopped" or "nocam".
+const char *skyFrame(double exp, int gain, float *&lum, Star *stars, int &ns)
+{
+    lum = nullptr;
+    ns  = 0;
+    xSemaphoreTake(expSem, 0);
+    portENTER_CRITICAL(&lock);
+    float *stale = expLum;  // a frame that came after a hung wait gave up (below)
+    expLum       = nullptr;
+    expReq       = Exposure{exp, gain, ++expSeq, true};
+    expWanted    = true;
+    expDone      = false;
+    const uint32_t mine = expSeq;
+    portEXIT_CRITICAL(&lock);
+    heap_caps_free(stale);
+    cam::wake();
+    const uint32_t t0 = millis(), waitMs = static_cast<uint32_t>(exp * 3000) + 60000;
+    for (;;)
+    {
+        xSemaphoreTake(expSem, pdMS_TO_TICKS(500));
+        portENTER_CRITICAL(&lock);
+        const uint32_t took = millis() - t0;
+        const bool done     = expDone && expDoneSeq == mine;
+        const bool untaken  = !done && expWanted && (stopReq || took > waitMs);  // nothing in the camera task's hands
+        const bool hung     = !done && !expWanted && took > 2 * waitMs;
+        if (untaken || hung)
+            expWanted = false;
+        const char *err = expError;
+        if (done)
+        {
+            ns = expCount;
+            std::memcpy(stars, expStars, sizeof(Star) * ns);
+            lum    = expLum;
+            expLum = nullptr;
+        }
+        portEXIT_CRITICAL(&lock);
+        if (done)
+            return err ? err : lum ? nullptr : "frame";
+        if (untaken)
+            return stopped() ? "stopped" : "nocam";
+        if (hung)
+        {
+            blog::printf("zenith: the camera task never ended the frame\n");
+            return "nocam";
+        }
+    }
+}
+
+struct ZenithTask : ZenithPort
+{
+    const Job &j;
+    int startState = -1;  // the :XU# state at the start (the zenith GoTo's gate and wait, the return)
+    bool tracked   = false;
+    bool idle      = false;  // arrived at the zenith without tracking (core/Zenith zenithIdleArrival): no frame, idle return
+    RaDec target{};  // the Drive's target at the start (JNow, deg; the Link's own Centre aim read back as its target)
+    RaDec zen{};     // the zenith (JNow, deg)
+    explicit ZenithTask(const Job &job) : j(job) {}
+    void step(ZenithStep s) override
+    {
+        portENTER_CRITICAL(&lock);
+        zst.step = s;
+        portEXIT_CRITICAL(&lock);
+    }
+    bool stopped() override { return solve::stopRequested(); }
+    const char *aim() override
+    {
+        char r[96];
+        if (!session::masterFor(j.zen.exp, j.zen.gain))  // ruling (a): no master dark, no move (this task may wait on the card)
+        {
+            blog::printf("zenith: no master dark for %.3f s x%d\n", j.zen.exp, j.zen.gain);
+            return "nodark";
+        }
+        if (!(readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), startState)))
+            return solve::stopRequested() ? "stopped" : "nomount";
+        RaDec read{};
+        const bool got = xuTarget(r, std::strlen(r), read);  // the Drive's last GoTo/Sync target; none since its boot: home
+        if (got)
+            target = centreTargetOf(read, memo);
+        tracked    = zenithBack(startState, got) == ZenithBack::Target;
+        double lst = 0, lat = 0;
+        if (!(command(":XGL#", r, sizeof(r)) && lxParseCompactHms(r, std::strlen(r), lst) && command(":Gt#", r, sizeof(r)) &&
+              lxParseDec(r, std::strlen(r), lat)))
+            return solve::stopRequested() ? "stopped" : "nosite";
+        const ZenithTarget z = zenithTarget(lst / 15, lat);
+        const RaRing ring{ringHours()};
+        if (solve::stopRequested())
+            return "stopped";
+        if (!zenithInRing(z.raHours, lst / 15, lat, ring))
+        {
+            blog::printf("zenith: RA %.2f h at LST %.2f h is past the RA ring (%.2f h)\n", z.raHours, lst / 15, ring.limitH);
+            return "limit";
+        }
+        zen = RaDec{z.raHours * 15, z.decDeg};
+        blog::printf("zenith: from state %d, back to %s\n", startState, tracked ? "the target" : "home");
+        return nullptr;
+    }
+    const char *go() override
+    {
+        guide::yieldNow();  // guiding pauses before the move, its queued pulses go
+        // The wait ends idle or tracking from either start (-1): an idle arrival is told from a STOP by where it stopped.
+        if (const char *e = gotoAim(zen, zen, j.iv, startState == 1 ? alignGate : zenithGate, -1, cfg::kAlignHomeMs))
+            return e;
+        const char *why = alignGate(j.iv);
+        if (!why || std::strcmp(why, "trackoff") != 0)
+            return why;
+        RaDec now{};
+        const bool got = readMount(now);
+        const double sep = got ? skySeparation(now, zen) : NAN;
+        idle             = zenithIdleArrival(got, sep);
+        blog::printf("zenith: idle %.2f deg from the zenith: %s\n", sep, idle ? "not tracking, back" : "a STOP, stays");
+        return idle ? nullptr : why;
+    }
+    const char *shoot(SkyCards &out) override
+    {
+        if (idle)  // ruling (b): the frame needs tracking (it would trail); the reason goes into SKY.txt, the mount returns
+        {
+            out = skyCardsErr("notrack");
+            return nullptr;
+        }
+        if (const char *why = alignGate(j.iv))  // the frame needs the mount tracking (an LCD STOP since the arrival)
+            return why;
+        float *lum = nullptr;
+        Star stars[kSolveMaxImg];
+        int ns        = 0;
+        const char *e = skyFrame(j.zen.exp, j.zen.gain, lum, stars, ns);
+        if (e && std::strcmp(e, "stopped") == 0)
+            return e;
+        bool fallback = false;
+        if (e)  // no frame (or no master, aim()'s backstop: "nodark", as m18 words it): no value, the mount still returns
+        {
+            blog::printf("zenith: frame: %s\n", e);
+            out = skyCardsErr(std::strcmp(e, "nodark") == 0 ? "nodark" : skyReasonOf(e, fallback));
+            return nullptr;
+        }
+        step(ZenithStep::Measure);
+        const double jd          = jdNow(j);
+        const nights::Site site  = netview::readSite();
+        const SkyAsk a{stars, ns, lum, session::kSkyLumW, session::kSkyLumH,
+                       static_cast<float>(sessionTiming(j.zen.exp).exposure), true, true, precessToJ2000(zen, jd), jd,
+                       site.known && site.latKnown, site.latNorth, site.lonEast};
+        skyAsk   = &a;
+        skyUntil = millis() + cfg::kSkyMaxMs;  // m18's budget: past it the solve ends "nomatch"
+        runSky(j);  // inline: this task runs it (sky() would queue behind this very job and answer busy)
+        skyUntil = 0;
+        skyAsk   = nullptr;
+        heap_caps_free(lum);
+        if (skyErr && solve::stopRequested())
+            return "stopped";
+        out = skyErr ? skyCardsErr(skyReasonOf(skyErr, fallback))
+                     : skyCardsOf(skyGot.phot, skyGot.altDeg, skyWholeAlt(optics::location()));
+        blog::printf("zenith: %s, %d matched pairs, %d catalog stars, %d in the zero point%s%s (solve task left %u B)\n",
+                     skyErr ? skyErr : "measured", skyGot.pairs, skyGot.catStars, skyGot.phot.nStars,
+                     out.err[0] ? ", " : "", out.err, skyGot.stackLeft);
+        return nullptr;
+    }
+    void record(const SkyCards &c) override
+    {
+        portENTER_CRITICAL(&lock);
+        zst.hasSky = true;
+        zst.sky    = c;
+        portEXIT_CRITICAL(&lock);
+        const uint32_t utc = static_cast<uint32_t>((jdNow(j) - 2440587.5) * 86400.0);
+        struct Log
+        {
+            char dir[40];
+            char path[56];
+            char line[256];
+        };
+        static Log w;  // this task only
+        char compact[24];
+        nights::Stamp stamp{};
+        if (!nights::compactOf(utc, compact, sizeof(compact)) || !nights::stampOf(utc, 0, netview::readSite(), stamp) ||
+            !zenithSkyLine(c, compact, w.line, sizeof(w.line)))
+        {
+            blog::printf("zenith: no clock, SKY.txt not written\n");
+            return;
+        }
+        if (!sd::writable())
+        {
+            blog::printf("zenith: card %s, SKY.txt not written\n", sd::cardError());
+            return;
+        }
+        std::snprintf(w.dir, sizeof(w.dir), "/sd/OAFE/NIGHTS/%s", stamp.night);
+        std::snprintf(w.path, sizeof(w.path), "%s/SKY.txt", w.dir);
+        const bool ok = sd::job(
+            [](void *p) {
+                auto *l = static_cast<Log *>(p);
+                mkdir(l->dir, 0775);  // the night's first file: its folder (SdCheck makes NIGHTS)
+                FILE *f = std::fopen(l->path, "a");
+                const bool put = f && std::fputs(l->line, f) >= 0;
+                return (f && std::fclose(f) == 0) && put;
+            },
+            &w);
+        blog::printf("zenith: %s %s: %s", w.path + 4, ok ? "appended" : "NOT written", w.line);
+    }
+    const char *back() override
+    {
+        if (!tracked)
+            return idle ? goHome(j.iv, zenithGate, -1) : goHome(j.iv);
+        if (const char *e = idle ? gotoAim(target, target, j.iv, zenithGate, -1, cfg::kAlignHomeMs)
+                                 : gotoAim(target, target, j.iv, alignGate, 1, cfg::kAlignHomeMs))
+            return e;
+        char r[96];
+        int state = -1;
+        if (idle && !(readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), state) && state == 1))
+        {
+            centreSkip("goto", "trackoff");  // ruling (b): no Centre while the mount is idle (it needs tracking)
+            return nullptr;
+        }
+        // The Link's Centre on the target (the automatic one never runs for the Link's own GoTos), unless "Centre after
+        // every GoTo" is off or the camera is on the finder (core/Frame autoCentreSkip). Its outcome is in the Centre
+        // status; only a STOP fails the run.
+        AutoCentreIn in{guide::centreGoto(), optics::finder(), true, false, false};
+        if (const char *why = autoCentreSkip(in))
+        {
+            centreSkip("goto", why);
+            return nullptr;
+        }
+        Job k        = j;
+        k.source     = "goto";
+        k.hasTarget  = true;
+        k.target     = target;
+        CentreStatus cs{};
+        cs.source = k.source;
+        cs.rounds = cfg::kCentreRounds;
+        cs.state  = "solving";
+        portENTER_CRITICAL(&lock);
+        ++cst.seq;
+        portEXIT_CRITICAL(&lock);
+        publishCentre(cs);
+        CentreTask t(k);
+        t.freshMs     = millis();
+        t.target      = target;
+        const char *e = centreRun(t, target, cfg::kCentreRounds, cs);
+        cs.state      = e ? "failed" : "done";
+        cs.error      = e;
+        publishCentre(cs);
+        blog::printf("zenith: centre %s%s\n", e ? "failed " : "done", e ? e : "");
+        return e && std::strcmp(e, "stopped") == 0 ? e : nullptr;
+    }
+};
+
+void runZenith(const Job &j)
+{
+    ZenithTask t(j);
+    SkyCards sky;
+    bool measured = false;
+    const char *e = zenithRun(t, sky, measured);
+    portENTER_CRITICAL(&lock);
+    if (e && leaseGone && std::strcmp(e, "stopped") == 0)
+        e = "lease";  // nobody read the status for a while: the phone locked or left; the mount stays where it is
+    zst.step = e ? ZenithStep::Failed : ZenithStep::Done;
+    zst.err  = e;
+    portEXIT_CRITICAL(&lock);
+    setState(e ? SolveState::Failed : SolveState::Done, e);
+    blog::printf("zenith: %s%s\n", e ? "failed: " : "done", e ? e : "");
+}
+
 void run(void *)
 {
     for (;;)
@@ -1502,6 +1797,13 @@ void run(void *)
             runStep(j);
         else if (j.kind == Kind::Sky)
             runSky(j);
+        else if (j.kind == Kind::Zenith)
+        {
+            portENTER_CRITICAL(&lock);
+            st.polar = false;  // its Centre's solves fill the plain solve status
+            portEXIT_CRITICAL(&lock);
+            runZenith(j);
+        }
         else if (j.kind == Kind::Centre)
         {
             portENTER_CRITICAL(&lock);
@@ -1567,6 +1869,11 @@ bool queue(const Job &j)
         }
         else if (j.kind == Kind::Step)
             stepErr = nullptr;
+        if (j.kind == Kind::Zenith)
+        {
+            zst      = ZenithStatus{};
+            zst.step = ZenithStep::Goto;
+        }
         if (j.kind == Kind::Centre)
         {
             const uint32_t seq = cst.seq + 1;
@@ -1794,7 +2101,7 @@ bool centring()
 bool ownArrival(const RaDec *tgt)
 {
     portENTER_CRITICAL(&lock);
-    const bool c       = running && job.kind == Kind::Centre;
+    const bool c       = running && (job.kind == Kind::Centre || job.kind == Kind::Zenith);  // their GoTos are the Link's
     const CentreMemo m = memo;
     portEXIT_CRITICAL(&lock);
     return centreOwnArrival(c, m, tgt);
@@ -1905,9 +2212,12 @@ bool takeExposure(Exposure &e)
     return want;
 }
 
-void exposureDone(uint32_t seq, const Star *stars, int n, const char *error, double satPct)
+void exposureDone(uint32_t seq, const Star *stars, int n, const char *error, double satPct, float *lum)
 {
     portENTER_CRITICAL(&lock);
+    float *drop = lum && (seq != expSeq || expLum) ? lum : nullptr;  // nobody waits for it: freed below
+    if (lum && !drop)
+        expLum = lum;
     expDoneSeq = seq;
     expSat     = satPct;
     expCount = n < 0 ? 0 : n > kSolveMaxImg ? kSolveMaxImg : n;
@@ -1915,6 +2225,7 @@ void exposureDone(uint32_t seq, const Star *stars, int n, const char *error, dou
     expError = n < 0 ? (error ? error : "frame") : nullptr;
     expDone  = true;
     portEXIT_CRITICAL(&lock);
+    heap_caps_free(drop);
     xSemaphoreGive(expSem);
 }
 
@@ -2009,22 +2320,24 @@ void leaseLapse()
     portEXIT_CRITICAL(&lock);
 }
 
+namespace
+{
+// Only the phone that started a leased run renews it (its GET carries ?run=<n> from the POST reply): another phone
+// reading the status, or a push, does not keep alive a run whose own phone locked.
+void renewOf(httpd_req_t *req)
+{
+    char query[32], val[12];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "run", val, sizeof(val)) == ESP_OK && http::controlGet(req))  // never a watcher's (P20)
+        renew(static_cast<uint32_t>(std::strtoul(val, nullptr, 10)));
+}
+}  // namespace
+
 esp_err_t getSolve(httpd_req_t *req)
 {
     if (!http::requestAllowed(req, false))
         return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
-    // Only the phone that started a leased run renews it (its GET carries ?run=<n> from the POST reply): another phone
-    // reading the status, or a push, does not keep alive a run whose own phone locked.
-    char query[32], val[12];
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
-        httpd_query_key_value(query, "run", val, sizeof(val)) == ESP_OK && http::controlGet(req))  // never a watcher's (P20)
-    {
-        const uint32_t run = static_cast<uint32_t>(std::strtoul(val, nullptr, 10));
-        portENTER_CRITICAL(&lock);
-        if (run == leaseRun)
-            lease.renew(millis());
-        portEXIT_CRITICAL(&lock);
-    }
+    renewOf(req);
     char body[700];
     return http::sendBody(req, statusBody(body, sizeof(body)), body);
 }
@@ -2140,6 +2453,82 @@ esp_err_t postSolve(httpd_req_t *req)
         guide::yieldNow();
     if (!queue(j))
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
+    if (!j.req.lease)
+        return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
+    portENTER_CRITICAL(&lock);
+    const uint32_t run = leaseRun;
+    portEXIT_CRITICAL(&lock);
+    char reply[48];
+    std::snprintf(reply, sizeof(reply), "{\"ok\":true,\"run\":%lu}", static_cast<unsigned long>(run));
+    return http::sendJson(req, "202 Accepted", reply);
+}
+
+esp_err_t getZenith(httpd_req_t *req)
+{
+    if (!http::requestAllowed(req, false))
+        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
+    renewOf(req);
+    portENTER_CRITICAL(&lock);
+    const ZenithStatus z = zst;
+    portEXIT_CRITICAL(&lock);
+    char body[320];
+    return http::sendBody(req, zenithStatusJson(z, body, sizeof(body)) ? "200 OK" : nullptr, body);
+}
+
+esp_err_t postZenith(httpd_req_t *req)
+{
+    char body[160];
+    const int got = http::readPost(req, body, sizeof(body));  // the controlling phone only
+    if (got < 0)
+        return ESP_FAIL;
+    Job j{};
+    j.kind       = Kind::Zenith;
+    j.postMs     = millis();
+    j.req.radius = cfg::kSolveRadiusDeg;  // the Centre's solves after the return: the mount's position as the hint
+    if (!zenithPostParse(body, static_cast<size_t>(got), j.req.lease, j.req.time, sizeof(j.req.time)))
+        return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
+    if (j.req.time[0] && !nights::phoneUtc(j.req.time))
+        j.req.time[0] = '\0';  // a phone clock never set: the Link's own, if any (jdNow)
+    auto refuse = [&](const char *status, const char *why) {
+        char reply[48];
+        std::snprintf(reply, sizeof(reply), "{\"ok\":false,\"error\":\"%s\"}", why);
+        return http::sendJson(req, status, reply);
+    };
+    // The phone's order (core/Zenith zenithRefusal on the last :XU# poll), then the catalog, the optics and the card.
+    const netview::Mount m = netview::readMount();
+    XuMotors xu{};
+    ZenithAsk a{};
+    a.xu      = m.xuMs && millis() - m.xuMs < 5000 && lxParseXuMotors(m.xu, std::strlen(m.xu), xu);
+    a.state   = xu.state;
+    a.lock    = xu.lock;
+    a.session = session::imaging() || session::stacking() || darks::running() || bench::running();
+    a.busy    = busy() || autofocus::running() || guide::calibrating() || (guide::running() && !guide::autoLoop()) ||
+             session::cameraTaken() || sd::formatting() || catalog::uploading();
+    if (const char *why = zenithRefusal(a))
+        return refuse("409 Conflict", why);
+    if (!j.req.time[0] && sntp::utcMs() / 1000 < nights::kClockFrom)  // never the build date (SKY.txt's night, the Moon)
+        return refuse("409 Conflict", "noclock");
+    if (!sd::mounted())
+        return refuse("503 Service Unavailable", "nocard");
+    if (!catalogPresent())
+        return refuse("409 Conflict", "nocat");
+    if (const char *why = opticsScaleError(optics::scale()))
+        return refuse("409 Conflict", why);
+    if (!cam::ready())
+        return refuse("503 Service Unavailable", "nocam");
+    // Loose totals (core/MemBudget): the binned frame's RAW and buffers, then the photometry's catalog.
+    // (the finder's automatic guide loop gives its RAW buffers back first: not counted, as a solve's).
+    if ((!guide::autoLoop() &&
+         mem::refusal("zenith exposure", memNeedRaw(kMemSessionPsram + kMemSessionBinned * 2, kMemSessionRaw))) ||
+        mem::refusal("zenith solve", memNeedCatalog(static_cast<uint32_t>(sizeof(CatStar) * cfg::kSolveMaxCatStars))))
+        return refuse("503 Service Unavailable", "lowmem");
+    DarkPlan plan{};
+    darks::presets(plan);
+    j.zen = zenithPreset(plan);
+    j.iv  = intervNow();  // a client's move or STOP from here ends the run
+    if (!queue(j))
+        return refuse("409 Conflict", "busy");
+    blog::printf("zenith: started, %.3f s x%d\n", j.zen.exp, j.zen.gain);
     if (!j.req.lease)
         return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
     portENTER_CRITICAL(&lock);

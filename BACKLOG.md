@@ -182,15 +182,12 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Ask at start: the required values, the repo name and licence (CC BY 4.0 proposed), permission to create the repo,
     FITS or JPEG plus metadata only (GitHub size limits).
 
-### m27-sky-zenith — Measure sky button: the mount goes to the zenith, measures the sky, goes back · status: ready (plan approved 2026-12-20, coded when its turn comes) · est. 1 d
-- [ ] t01 Link run: zenith GoTo (HA -0.3 h, Dec = latitude) from `:XGL#`/`:Gt#`, own move gate from idle, lease, STOP,
-  RA-ring limit check on the Link (the Drive never refuses for limits), return to the tracked target or home
-- [ ] t02 one session-mode frame (longer exposure allowed), m18 photometry, sky log `NIGHTS/<night>/SKY.txt`, card scan
-- [ ] t03 Camera page button and progress, five languages, wiki
-- Notes: design and plan `plans/m27-sky-zenith/` (rulings user 2026-12-19: zenith, SQM only). After the
-  m03 -> m08 -> m15 chain lands it also gets m03's STOP count and m15's LCD-move gate. Depends on m18.
-
 ## Fixes
+- Measure sky (m27) left: bench run on hardware (zenith GoTo, return, Centre, SKY.txt line); solve-task stack margin
+  with runSky and the nested Centre unmeasured; the return can go to a stale target after a jog; `nosite` also covers
+  a Drive that did not reply (`nomount`); SKY.txt is deletable from the files API; the sky buffer may be stale; an LCD
+  STOP during an idle-arrival return ends the run as done (should read stopped); wiki shot of the Measure sky card;
+  after the m03 -> m08 -> m15 chain lands: m03's STOP count and m15's LCD-move gate.
 - Compare page (m17) left: view 2's SNR per sqrt(total exposure) plot; tolerance sliders not remembered; a missing
   `GAIN` counts as x1; Keep and the benchmark untested in Safari and Firefox; measures unverified on real Link stacks (sky night).
 - Linux gcc -O2 `-Wformat-truncation`: `firmware/link/src/core/Session.cpp:520` copies a key into `MasterPick::key[12]`

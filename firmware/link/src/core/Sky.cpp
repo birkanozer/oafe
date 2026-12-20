@@ -14,7 +14,7 @@ namespace
 constexpr double kD2R = 3.14159265358979323846 / 180;
 const char *const kFlags[]   = {"moon", "twilight", "floor"};
 const uint8_t kFlagBits[]    = {kSkyMoon, kSkyTwilight, kSkyFloor};
-const char *const kReasons[] = {"nosolve", "nocat", "fewstars", "nodark", "noscale", "busy"};
+const char *const kReasons[] = {"nosolve", "nocat", "fewstars", "nodark", "noscale", "busy", "notrack"};
 
 bool knownReason(const char *r)
 {

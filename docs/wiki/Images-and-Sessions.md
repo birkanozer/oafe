@@ -99,11 +99,12 @@ What the value needs, and what it means:
   that is typical at a 25 mm eyepiece and often missing at 12.5 mm and shorter (`fewstars`). A frame that did not solve
   (`nosolve`), no catalog star (`nocat`: no star catalog on the card, or none of its stars in the frame), no optics set
   (`noscale`: set the telescope or a preset in Settings › Optics) or another plate solve running at that moment (`busy`)
-  gives no value either; clouds or a trailed last frame fall back to the
+  gives no value either (Measure sky adds `notrack`: the mount was not tracking at the zenith); clouds or a trailed last frame fall back to the
   frame before it, up to three.
 - **Flags**: *Moon up*, *twilight* (the Sun above -18 deg), and *at least this dark* (`floor`): under a dark sky the sky
   is under three times its own uncertainty, so the number is the faintest value still certain, a lower bound.
 - The numbers are a model until they have been checked under a clear sky; expect about 0.3 mag of error.
+- **Measure sky** (Camera page) measures the same way at the zenith, the value that compares across sites and nights ([Camera and Imaging](Camera-and-Imaging#measure-sky)). Each run is a line in the night's `SKY.txt`, listed on this page under **Zenith sky** inside the night.
 
 The cards, for programs that read them (the compare page, a future image database): `SKYMAG` (mag/arcsec²), `SKYZP` (the
 zero point, mag at 1 ADU/s for one 2x2 luminance cell and one frame's exposure), `SKYNSTAR`, `SKYRMS` (mag), `SKYALT`

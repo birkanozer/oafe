@@ -22,7 +22,9 @@ finishes first, the other merges `dev` before its gate.
 
 - Read `firmware/link/CLAUDE.md` first. No Drive change. No personal details in tracked files.
 - Every move behind the run's own gate; any STOP or foreign move ends the run; the controlling phone only.
-- Altitude ~86 deg is always written (no location rule applies); no pointing in `SKY.txt`.
+- Altitude ~86 deg by the location mode as m18 (whole degrees with `exact`, else the 10° band); no pointing in
+  `SKY.txt`, and no frame, stack, JPEG, text, pointing or DATE-OBS kept anywhere (ruling B, 2026-12-20: a no-file
+  capture in `hw/Session`).
 - Text keys in all five `app/lang/*.js` (`tools/check_app_text.py`).
 - Never flash; never modify `.venv`.
 
@@ -34,7 +36,8 @@ finishes first, the other merges `dev` before its gate.
 3. The phone page closed mid-run: the lease lapses and the run ends after its next step, the mount stops where it is
    (no return GoTo without the lease). Test in t03.
 4. No tracked target before the run: the return is Go home. Test in t03.
-5. Southern latitude (-35): the target is reachable unflipped. Test in t01.
+5. Southern latitude (-35): the target fits the default ring in both axis positions (the Drive may arrive flipped by
+   itself). Test in t01.
 
 ---
 
@@ -47,7 +50,7 @@ finishes first, the other merges `dev` before its gate.
 the alignment's `polarTurnFits` / `raphys` (read `hw/Solve.cpp` around the polar limit check and reuse its helper).
 
 - [ ] Tests: 40 N and LST 3 h gives RA 3.3 h (HA = LST - RA = -0.3 h) and Dec 40; -35 gives Dec -35 and is in
-  the default ring unflipped; a ring narrower than the target gives false; LST wrap at 23.9 h.
+  the default ring (both axis positions fit); a ring narrower than the target gives false; LST wrap at 23.9 h.
 - [ ] Implement; commit `feat(link): zenith target and ring check`.
 
 ### t02 phone button (S, sonnet/high; parallel with t01)

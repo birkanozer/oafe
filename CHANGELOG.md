@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.13] - 2026-12-20
+
+### Added
+- **Measure sky, the phone side (m27).** Camera page › Measure sky: one button for the standard zenith sky value (the
+  mount goes near the zenith, one frame, m18's measurement, back to the target or home), with the step, the result in the
+  session's words and the reason written under the button when it is off (another phone controls, a job runs, parked,
+  no clock, site, home or star catalog). The run's lease is renewed by reading its status, as the alignment's jobs do.
+  The Images page lists a night's zenith values (`SKY.txt`); a value measured before a failed return stays shown beside
+  the failure. Five languages; wiki Camera and Imaging › Measure sky.
+- **Measure sky, the Link side (m27).** `POST/GET /api/sky/zenith`: a solve-task run (controlling phone, lease) that
+  checks the zenith (hour angle -0.3 h, DEC = latitude) against the RA ring, goes there (also from idle), takes one
+  binned frame at the longest Frame preset of x4 or less with the session's master dark and k fit, kept in memory only
+  (no file, pointing or time on the card), measures it with m18's photometry (30 s budget), appends the result to
+  `OAFE/NIGHTS/<night>/SKY.txt` (altitude by the location mode) and goes back to the tracked target with a Centre, or
+  home, each GoTo waiting up to 180 s. No master dark: refused with `nodark` before any move. Arriving idle within 1° of
+  the zenith (the Drive did not start tracking): no frame (`notrack`), the mount still goes back, no Centre while idle;
+  farther, as a STOP. Any STOP, a client's move or a lapsed lease ends it where the mount is. The card check takes `SKY.txt` as the Link's, and the phone may read it.
+
 ## [v0.22.0-beta.12] - 2026-12-20
 
 ### Added

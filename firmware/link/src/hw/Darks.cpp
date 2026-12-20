@@ -443,6 +443,13 @@ bool listed(double exp, int gain)
     return darkPlanHas(p, exp, gain);
 }
 
+void presets(DarkPlan &out)
+{
+    portENTER_CRITICAL(&lock);
+    out = plan;
+    portEXIT_CRITICAL(&lock);
+}
+
 void masterMade(double exposure, int gain)
 {
     static DarkPlan p;  // the stack task only

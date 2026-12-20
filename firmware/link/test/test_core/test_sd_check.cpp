@@ -168,6 +168,18 @@ TEST(SdCheckTest, OursOnlyIsMarkedAndLeftAlone)
     EXPECT_NE(json(r).find(R"("state":"ok")"), std::string::npos);
 }
 
+// A night's zenith sky log (m27, Measure sky) is the Link's own.
+TEST(SdCheckTest, NightSkyLogIsOurs)
+{
+    FakeFs fs;
+    oursOnly(fs);
+    fs.file(kN5 + "/SKY.txt");
+    const Report r = check(fs, "/sd");
+    EXPECT_FALSE(r.unknown);
+    EXPECT_EQ(r.strangers, 0);
+    EXPECT_EQ(fs.kind(kN5 + "/SKY.txt"), Kind::File);
+}
+
 // A keyed master, its text and a cut master's .part in DARKS are the Link's own: no stranger, the card is not unknown.
 TEST(SdCheckTest, KeyedMasterAndItsPartAreOurs)
 {
@@ -288,6 +300,8 @@ TEST(SdCheckTest, AnythingTheLinkDoesNotMakeIsAStranger)
         {"/sd/OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000.fits", false},
         {"/sd/OAFE/NIGHTS/2026-12-05/DARKRUNS/darks", true},
         {"/sd/OAFE/NIGHTS/2026-12-05/SHOTS", true},  // an older Link's single shots: shots are sessions now
+        {"/sd/OAFE/NIGHTS/2026-12-05/SKY.txt", true},  // the zenith sky log is a file, never a folder
+        {"/sd/OAFE/NIGHTS/2026-12-05/RAWS/SKY.txt", false},  // only beside the night's folders
         {"/sd/OAFE/DARKS/sub", true},
         {"/sd/OAFE/DARKS/x.png", false},
         {"/sd/OAFE/CATALOG/sub", true},

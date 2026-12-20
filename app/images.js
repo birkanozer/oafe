@@ -41,7 +41,31 @@ export function skyOfText(txt) {
   if (!ls.length) return null;
   const k = {};
   for (const w of ls[ls.length - 1][1].split(" ")) k[w.slice(0, w.indexOf("="))] = w.slice(w.indexOf("=") + 1);
-  return { sqm: /^\d+(\.\d+)?$/.test(k.sqm) ? +k.sqm : NaN, flags: k.flags ? k.flags.split(",") : [], err: k.err || "" };
+  return skyOfFields(k);
+}
+// The sky line's fields {sqm, flags ("moon,floor" or a list), err} as a value {sqm (NaN: none), flags, err}; also the
+// Link's zenith status (GET /api/sky/zenith "sky", zenith.js).
+export function skyOfFields(k) {
+  const f = k.flags;
+  return { sqm: k.sqm != null && /^\d+(\.\d+)?$/.test(String(k.sqm)) ? +k.sqm : NaN, flags: Array.isArray(f) ? f : f ? String(f).split(",") : [], err: k.err || "" };
+}
+// A night's SKY.txt (one `sky: ... utc=<UTC time> kind=zenith meth=oafe-sky 1` line per zenith run, m27; the keys in any
+// order before or after meth) -> [{sqm, flags, err, utc}] in file order; lines of another method or none are left out.
+export function zenithOfText(txt) {
+  const out = [];
+  for (const line of String(txt).split(/\r?\n/)) {
+    if (!line.startsWith("sky: ") || !/(^| )meth=oafe-sky 1( |$)/.test(line)) continue;
+    const k = {};
+    for (const w of line.slice(5).replace(/meth=oafe-sky 1/, "").split(" ")) if (w.indexOf("=") > 0) k[w.slice(0, w.indexOf("="))] = w.slice(w.indexOf("=") + 1);
+    out.push({ ...skyOfFields(k), utc: k.utc || "" });
+  }
+  return out;
+}
+// The value in the m18 words, "SQM 20.4 mag/arcsec² · at least this dark", or "No sky value: <why>"; "" for neither.
+export function skyText(v) {
+  const flag = { moon: t("imSkyMoon"), twilight: t("imSkyTwilight"), floor: t("imSkyFloor") }, why = { nosolve: t("imSkyNosolve"), nocat: t("imSkyNocat"), fewstars: t("imSkyFewstars"), nodark: t("imSkyNodark"), noscale: t("imSkyNoscale"), busy: t("imSkyBusy"), notrack: t("imSkyNotrack") };
+  if (Number.isFinite(v.sqm)) return [t("imSky", v.sqm.toFixed(1)), ...v.flags.map((f) => flag[f]).filter(Boolean)].join(" · ");
+  return v.err ? t("imSkyNone", why[v.err] || v.err) : "";
 }
 const skyCache = new Map(); // text path -> the line's value (a row after a reload asks again)
 let skyChain = Promise.resolve(); // one text at a time: the Link's card reads are one job at a time
@@ -56,6 +80,11 @@ export function skyOf(path) {
   skyChain = r;
   return r;
 }
+// A night's zenith runs (its SKY.txt, same chain); [] when none or not read.
+const zenithOf = (night) => (skyChain = skyChain.then(() => fetchApi(fileUrl("OAFE/NIGHTS/" + night + "/SKY.txt"), { cache: "no-store", ms: 30000 },
+  async (q) => (q.ok ? zenithOfText(await q.text()) : [])).catch(() => [])));
+// "20261220T210304Z" (UTC) as the local time of day; the text as is when it is not that.
+const zenithAt = (utc) => { const m = /^(\d{8})T(\d{6})Z?$/.exec(utc); return m ? hhmm(m[1] + "-" + m[2]) : utc; };
 // Fills `box` (the row's second meta line) once the row is on screen, from the session text.
 const skySeen = new IntersectionObserver((es) => es.forEach((e) => {
   if (!e.isIntersecting) return;
@@ -63,11 +92,10 @@ const skySeen = new IntersectionObserver((es) => es.forEach((e) => {
   const box = e.target, path = box.dataset.txt;
   skyOf(path).then((v) => {
     if (!v || !box.isConnected) return;
-    const flag = { moon: t("imSkyMoon"), twilight: t("imSkyTwilight"), floor: t("imSkyFloor") }, why = { nosolve: t("imSkyNosolve"), nocat: t("imSkyNocat"), fewstars: t("imSkyFewstars"), nodark: t("imSkyNodark"), noscale: t("imSkyNoscale"), busy: t("imSkyBusy") };
     if (Number.isFinite(v.sqm)) {
-      box.append([t("imSky", v.sqm.toFixed(1)), ...v.flags.map((f) => flag[f]).filter(Boolean)].join(" · ") + " ",
+      box.append(skyText(v) + " ",
         el("a", { href: CALC + "?sky=" + v.sqm.toFixed(2) + (v.flags.includes("floor") ? "&floor=1" : ""), target: "_blank", rel: "noopener" }, t("imSkyCalc")));
-    } else if (v.err) box.append(t("imSkyNone", why[v.err] || v.err));
+    } else box.append(skyText(v));
   });
 }));
 
@@ -304,6 +332,21 @@ function runRow(g, dir, it, msg, reload) {
 function nightBox(n, open) {
   const counts = GROUPS.map(([g, , k]) => (n[g] && n[g].total ? t(k + "N", n[g].total) : "")).filter(Boolean).join(", ");
   const box = el("details", { class: "night", open }, el("summary", null, nightLabel(n.night) + (counts ? " · " + counts : "")));
+  // The night's zenith values (Measure sky, SKY.txt), read once when the night is open.
+  const zen = el("div", { hidden: true });
+  let zenRead = false;
+  const zenShow = async () => {
+    if (zenRead || !box.open) return;
+    zenRead = true;
+    const z = (await zenithOf(n.night)).filter((v) => skyText(v));
+    if (!z.length || !box.isConnected) return;
+    zen.replaceChildren(el("h3", null, t("zeNight")), el("ul", { class: "list" }, ...z.map((v) => el("li", { class: "frow" },
+      el("div", { class: "name" }, [zenithAt(v.utc), skyText(v)].filter(Boolean).join(" "))))));
+    zen.hidden = false;
+  };
+  box.addEventListener("toggle", zenShow);
+  box.append(zen);
+  zenShow();
   for (const [g, folder, k] of GROUPS) {
     const grp = n[g];
     if (!grp || !grp.total) continue;

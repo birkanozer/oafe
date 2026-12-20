@@ -27,6 +27,7 @@ target after a GoTo ([Link and Phone Guide](Link-and-Phone-Guide#point)). The sa
   - [Polar correction from the guide drift](#polar-correction-from-the-guide-drift)
 - [Autofocus](#autofocus)
 - [Sky test](#sky-test)
+- [Measure sky](#measure-sky)
 - [Limits of this camera](#limits-of-this-camera)
 
 ## The view: Frame and Live
@@ -586,6 +587,35 @@ the airmass used. The airmass follows the test's location choice: Exact the fiel
 the middle of its 10° band, Off none (then the values stay as measured, marked "raw"). **Earlier tests** lists your
 tests from the card, newest first, with their zenith limit; "same optics" marks the ones with the same optics preset
 and camera position as the newest, the ones to compare it with.
+
+## Measure sky
+
+**Measure sky** (Camera page, a card below **Sky test**) gives the standard sky value: how dark the sky is overhead, in
+mag/arcsec² (SQM; a bigger number is a darker sky). Values at the zenith compare across sites and nights, and tell
+nothing about where you are (the frame is always about 86° up). One tap: the mount goes near the zenith, the Link takes
+one frame (the exposure of your longest Frame preset at x4 or less, at most 26 s), measures the sky as at the end of a
+[session](Images-and-Sessions#sky-brightness) and the mount goes back to the target it tracked (centred again) or home.
+The card shows the step ("Going to the zenith...", "Taking the frame...", "Measuring the sky...", "Going back...") and
+then the result in the same words as a session: "Zenith sky: SQM 20.4 mag/arcsec²", with *Moon up*, *twilight* or
+*at least this dark* when they apply, or "No sky value: ..." with the reason.
+
+The button stays off, with the reason written under it, while another phone controls the mount, a session, a dark run,
+a solve, autofocus or a move runs, the mount is parked, or the clock, the site, home or the star catalog (`stars.bin`)
+is missing. A zenith past the mount's RA limit is refused before anything moves ("The zenith is past the mount's RA
+limit"): the Drive may place the RA axis on either side of home for it, up to about 6.3 h away, so a ring end (Settings
+› Motors › RA, `raphys`) below about 6.8 h refuses every run; the default 7 h fits. Keep the page open: the run stops
+when the phone stops watching (locked, switched away or closed) and the mount stays where it is. **STOP** ends it at
+once, also in the middle of a move or the return, and the mount stays where it stopped.
+
+The frame needs the master dark of that Frame preset ([Create dark frames](#dark-frames)): without one the run is
+refused before anything moves ("Failed: a master dark is missing"). If the mount arrives near the zenith without
+tracking (the Drive did not start it), no frame is taken ("No sky value: the mount was not tracking at the zenith") and
+the mount still goes back, with no Centre while it is not tracking. Stopped farther than 1° from the zenith (a STOP on
+the LCD), the run ends there. If the return fails after a measurement, the Measure sky card shows the value beside the failure.
+
+Each run adds one line to the night's `SKY.txt` on the card (`OAFE/NIGHTS/<night>/SKY.txt`, UTC time, value, altitude,
+flags; no pointing). The frame itself is not kept. The **Images** page lists the lines under **Zenith sky** inside the
+night.
 
 ## Limits of this camera
 

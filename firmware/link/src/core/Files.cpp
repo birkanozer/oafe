@@ -129,9 +129,10 @@ bool fileOk(const char *path)
     char dir[kPathMax];
     std::memcpy(dir, path, dirLen);
     dir[dirLen] = '\0';
-    // OAFE/NIGHTS and a night folder hold only folders.
+    // OAFE/NIGHTS and a night folder hold only folders, but for a night's zenith sky log SKY.txt (m27).
     const bool holder = std::strncmp(dir, "OAFE/NIGHTS", 11) == 0 && !std::strchr(dir + (dir[11] ? 12 : 11), '/');
-    return !holder && dirOk(dir) && nameOk(slash + 1, std::strlen(slash + 1));
+    const bool skyLog = holder && dir[11] == '/' && std::strcmp(slash + 1, "SKY.txt") == 0;
+    return (!holder || skyLog) && dirOk(dir) && nameOk(slash + 1, std::strlen(slash + 1));
 }
 
 const char *baseName(const char *path)
