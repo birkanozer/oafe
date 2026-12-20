@@ -149,7 +149,7 @@ and start), `net/Http.cpp` (2 routes), `src/selftest/` (route checks), `firmware
   which solve state already holds these; the builder reads `hw/Solve` first.
 
 - [ ] Step 1: failing tests (`core/Bench`): body parse (every field, bad values 400); pointing verdict: fix under
-  2 min, no move since, within 5' of `NPS1` precessed to the date passes; older, moved, 6' off, no fix give
+  2 min, no move since, within 5' of `NPS1` (both in J2000) passes; older, moved, 6' off, no fix give
   `notpointed`; a Centre ended `rounds`/`diverging` within 5' passes; end verdict: tracking lost -> `tracking`,
   Cancel -> `cancel`; repeat verdict: short, try 1, `SKYERR fewstars` -> repeat once; try 2 or long -> no repeat; result
   validation: the Review Focus 3 cases; result line format; a darks check or run with `bench` leaves the user list's
