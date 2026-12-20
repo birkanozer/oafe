@@ -6,6 +6,12 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Incoming
 <!-- The maintainer adds anything here, in any form. Claude empties it at every triage. -->
+- (bench 2026-12-21) DEC motor current: lower the standstill hold from 30 % to 15 % (`DEC_HOLD_PERCENT`). The
+  maintainer wants DEC to slew faster with more run current, but 800 mA ran the motor too hot before: find a run
+  current and DEC max speed/acceleration that slews faster without overheating (the worm is self-locking, so a low
+  hold is safe; check the position after hold drops, and DEC guide pulses).
+- (bench 2026-12-21) LCD Adjust page UX (milestone): after entering the hamburger menu and going back, the cursor
+  returns to the Focus axis and the next turn jumps back to the hamburger. Rework the Adjust page navigation.
 
 ## Milestones
 ### m12-prime-phone — one controlling phone, the others watch and STOP · status: active · est. 2 d
@@ -185,6 +191,21 @@ file. Slices and their order: `docs/architecture.md` §8.
   without the prefix); scope of the rename (repo, README/wiki, Pages URL: GitHub Pages does not redirect, phone/LCD
   text, release titles); wire and disk formats keep their old names as in the 2026-11-30 rename. m26's image repo
   takes the settled name. Discuss in its own session.
+
+### m29-pages-catalogs — Pages pages that build stars.bin, stars.ids and objects.bin in the browser · status: to design · est. tbd
+- Notes: user 2026-12-21 (during the bench): building the catalogs on the ESP32 is too laborious; instead the Pages
+  site fetches both sources live and converts them to our `.bin` files in the browser, for the user to put on the card
+  (phone upload or card reader). Nothing is hosted: the data goes from the source to the user's browser only (Tycho-2
+  CC BY-NC and OpenNGC CC BY-SA stay out of the repo and releases; credits shown on the page).
+  - Checked 2026-12-21: OpenNGC on raw.githubusercontent.com sends `Access-Control-Allow-Origin: *`; the CfA VizieR
+    mirror's FTP files (`/ftp/cats/I/259/*.gz`) send no CORS header, but its query interface
+    (`vizier.cfa.harvard.edu/viz-bin/asu-tsv?-source=I/259/tyc2`) sends `*`: Tycho-2 can come as chunked queries
+    (e.g. by Dec band, only the needed columns, plus `I/259/suppl_1`); the CDS primary paths answered 404.
+  - To settle in the design: a spike first (full Tycho-2 through asu-tsv: row count 2 539 913 + 17 588, size, time on
+    a phone and a PC, the column precision, rate limits); byte-identical output with `make_catalog.py` /
+    `make_objects.py` (one shared JS builder, a test against the Python scripts' fixtures); whether the Link's own
+    builders (`core/Tycho.cpp`, `core/Objects.cpp`) stay, become a fallback or go; the page's place on the site and
+    on the phone page (a link from Settings > SD card); a Gaia DR3 option later (Later list).
 
 ## Fixes
 - Southern sites (m24) left: E1, `:Me`, the RA + pad and `core::raCounterSign` move west at southern sites (the counter
