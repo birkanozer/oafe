@@ -138,7 +138,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     little else.
   - Frame counts in the hundreds also need dithering (shipped v0.22; hot pixels then reject in the sigma-clipped stack)
     and SD space (2.4 MB per binned RAW frame: 500 frames ~1.2 GB).
-### m23-moon-sessions — a Moon preset: meter once, lock, many short frames · status: planned · est. 1.5 d
+### m23-moon-sessions — a Moon preset: meter once, lock, many short frames · status: plan ready (plans/m23-moon-sessions) · est. 1.5 d
 - [ ] t01 Link `hw/Session` Moon kind: meter the disc once, lock the exposure, gain x1, 50+ frames, no dark
 - [ ] t02 Link `hw/Frame`/`hw/Solve`: re-centre the Moon by Centre on target every N frames (no Drive change)
 - [ ] t03 `app/` Camera session picker: Moon preset (dark-frame box skipped), five languages, wiki
@@ -148,7 +148,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Default chosen here: no lunar rate (the Moon drifts ~0.5 deg/h at the sidereal rate: re-centre) and binned RAW
     (~1.3 s saves). Ask at start (open since 2026-12-10): a lunar tracking rate on the Drive instead (Drive + Link +
     LCD tracking row, parity) and/or a smaller frame or JPEG mode for lucky imaging? Either adds a task.
-### m24-southern-sky — automatic alignment and Set home from a solve work at southern sites · status: planned · est. 1.5 d
+### m24-southern-sky — automatic alignment and Set home from a solve work at southern sites · status: plan ready (plans/m24-southern-sky) · est. 1.5 d
 - [ ] t01 Drive Mount: upstream's `currentRA` +12 h rule and GoTo flip south (`CalculateStepperPositions`), guarded; tests
 - [ ] t02 Link `hw/Solve` true-home stage `:XHS` for southern sites (south celestial pole)
 - [ ] t03 Link `hw/Solve`: Set home from a solve at southern sites (the `homesouth` refusal goes)

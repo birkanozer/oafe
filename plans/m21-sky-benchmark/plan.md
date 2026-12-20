@@ -268,3 +268,15 @@ summary), docs pass, squash to `dev`, beta tag and release (`docs/releasing.md`,
   time"; the long test once (~38 min), with the tracking end tried by an LCD STOP.
 - **Sky nights 2+:** the short test on other nights at the same eyepiece for repeatability; the finder position once
   (`CAMPOS`, "bright star in field").
+
+## Amendment 2026-12-20 (user): altitude (airmass) correction
+
+The user asked that the phone's measures take the field's altitude into account. Folded into t06 (before it starts):
+- `pages/measure.js` (byte-copied to `app/`): `airmass(altDeg)` (Kasten-Young 1989) and `toZenith(mag, altDeg, k = 0.25)`
+  = `mag + k * (airmass(altDeg) - 1)`; k is an estimate (0.25 mag per airmass, green), one constant to swap after the sky
+  nights. Tests: airmass(90) = 1, airmass(30) ~ 1.995, toZenith(13, 90) = 13, toZenith(13, 30) ~ 13.249.
+- The phone computes the field's altitude at the test's mid time from RA/Dec, the site and the clock (`app/astro.js`),
+  and corrects the limit magnitude and the SQM. The result line keeps both: `lim=` / `sqm=` raw and `limz=` / `sqmz=`
+  zenith values, plus `am=` (2 decimals); `am` follows the test's location mode like SKYALT (exact: as is; otherwise
+  from the 10° band's middle). Comparisons (the card's "your earlier tests", m17's benchmark views when the record has
+  `limz`) use the zenith values.
