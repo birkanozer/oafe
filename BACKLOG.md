@@ -6,6 +6,12 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Incoming
 <!-- The maintainer adds anything here, in any form. Claude empties it at every triage. -->
+- (user 2026-12-21) HTTPS on the Link page with a self-signed certificate (reverses the 2026-12-07 "no HTTPS" decision
+  and D1). Weigh in the design: `ws://` must become `wss://` (mixed content); the TLS cost (~40 KB internal RAM per
+  session, 1-2 s handshake, measured 2026-12-07) against lwIP's 16 sockets, all spoken for; the certificate warning on
+  every phone and how `oafe.local` and `http://<ip>` are handled (redirect?); Stellarium and the console stay plain TCP;
+  whether a click-through certificate gives a secure context on iOS Safari, Chrome and Firefox (Wake Lock,
+  geolocation: then the Pages GPS hop and the keep-awake video trick may go).
 
 ## Milestones
 ### m12-prime-phone — one controlling phone, the others watch and STOP · status: active · est. 2 d
@@ -213,7 +219,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     mirror's FTP files (`/ftp/cats/I/259/*.gz`) send no CORS header, but its query interface
     (`vizier.cfa.harvard.edu/viz-bin/asu-tsv?-source=I/259/tyc2`) sends `*`: Tycho-2 can come as chunked queries
     (e.g. by Dec band, only the needed columns, plus `I/259/suppl_1`); the CDS primary paths answered 404. The page
-    is plain HTTP (D1): an HTTPS fetch from it is allowed, check Chrome's private-network rules and iOS Safari.
+    will get HTTPS with a self-signed certificate (user 2026-12-21, Incoming item), so the fetches are HTTPS to HTTPS.
   - To settle in the design: a spike first (full Tycho-2 through asu-tsv on a phone: rows 2 539 913 + 17 588, bytes,
     time, memory, the column precision, rate limits; resume after a dropped link, by band); byte-identical output with
     the Link's current builders and `make_catalog.py` / `make_objects.py` (one JS builder, a test against fixtures);
