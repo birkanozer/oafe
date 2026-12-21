@@ -22,13 +22,21 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [x] t05 page: prime.js, five languages, mock
 - [x] t07 self-test cases, docs, wiki
 - [ ] t08 bench (two phones, Stellarium, a watcher's /update)
-### m03-drive-stop-rules — the Link sees every LCD STOP; Drive motion and LCD leftovers closed · status: built, waits for bench · est. 14 h
+### m03-drive-stop-rules — the Link sees every LCD STOP; Drive motion and LCD leftovers closed · status: active (bench 2026-12-21 fixes) · est. 14 h + 1 d
 - [x] t01 Drive `core/meade`, Mount: STOP counter, `:XU#` field 18 `stops` (LCD STOP, `:Q#`, RA tracking limit)
 - [x] t02 Link `XnPoller`, `core/Solve`, `core/Frame`: run gates compare the STOP count with their start
 - [x] t03 Drive motion: `:Q#` ends idle after a move begun from idle or a step/fine move; hold release by its owner
 - [x] t04 parity: `:XNZ0#` after a Link restart, `ClockSync` `:SC`/`:SL` again after a Drive reset, same-tick click
 - [x] t05 Drive LCD: lock tags fit fr/es/tr, SET SITE on a never-stored board, screen saver ended by motion
-- [ ] t06 bench (Drive on its 12/24 V supply + Link; one m08 build tests m03 and m08)
+- [x] t06 bench 2026-12-21 (m08 build): 1B.2-1B.5 and 1B.7 pass; 1B.1 fails (below); 1B.6 needs the sky
+- [ ] t07 merge dev (v0.22.0) and move `stops` to `:XU#` field 19: dev's field 18 is m25's `pmEpoch` (clash found
+  2026-12-21); an 18-field reply reads as "no STOP info"; `bench_prime.py` reads the new index
+- [ ] t08 every STOP (LCD and `:Q#`, user 2026-12-21: global) halts AZ and ALT at once, not by the stepper's ~2 s
+  ramp (bench 1B.1: ALT ran its whole short step); the hold release `:XSQ` keeps its ramp
+- [ ] t09 the counter missed one effective LCD STOP (bench 1B.1: a 1 deg RA step stopped, field stayed 20): find the
+  path, host test; doc: the counter counts STOP actions (each click while moving, each `:Q#`), not presses
+- [ ] t10 bench on the next beta: 1B.1 again (AZ/ALT at 1' and a large step), one client polling `:XU#` every 250 ms
+  across single LCD STOPs, 3.9 with `bench_prime.py`; 1B.6 at the next sky night
 - Notes: branch `feature/m03-drive-stop-rules`, local only. Closes the v0.20 parked Fixes B2, B3, B5, C2 (window), Z
   (both), "Step move during a GoTo started from idle" (+F1) and the v0.19 "STOP counter in `:XU#`" (fixes-triage
   2026-12-19 confirmed each on the branch). Left open from C2: the DEC turn sign and the Auto thresholds, first guesses
@@ -36,13 +44,15 @@ file. Slices and their order: `docs/architecture.md` §8.
   - t06 checks: +1 on field 18 per LCD STOP; step during a GoTo from idle ends idle; GoTo from tracking keeps tracking;
     Go home + STOP from idle and from tracking; two phones holding one axis; alignment ends on an LCD STOP; the Turkish
     "Burayi takip et" row.
-### m08-lcd-network — networks and the update channel from the LCD and the USB console · status: built, waits for bench · est. 16 h
+### m08-lcd-network — networks and the update channel from the LCD and the USB console · status: benched 2026-12-21, waits for m03 · est. 16 h
 - [x] t01 `:XNS` saved-network list, join, Own WiFi (Drive parser, Link `XnPoller`/`net/Wifi`, `ReplyShape`)
 - [x] t02 Drive LCD Network page: Saved networks bar, join, five LCD languages
 - [x] t03 Drive LCD Settings > System > Updates: channel row over `:XNC`
 - [x] t04 USB console `wifi scan|own|list|remove` (`core/Console`, `tools/oafe_console.py`)
 - [x] t05 `lcd_render`, wiki, `docs/lx200-extensions.md`, review fixes
-- [ ] t06 bench (with m03's build)
+- [x] t06 bench 2026-12-21 (with m03's build): 1C.1-1C.4 pass; notes: no LCD confirmation when joining the network
+  already joined, 3 join log lines per try
+- [ ] t07 merge m03 (after its t07-t09), `nets` moves to `:XU#` field 20
 - Notes: branch `feature/m08-lcd-network` (on m03), local only. `:XU#` field 19 `nets`.
   - t06 checks: the saved list matches `wifi list` (`*` on the joined one, long names cut); Own WiFi Auto -> On -> Off
     -> Auto followed by the access point within ~20 s; join the network the Link is already on; the Updates row matches
@@ -53,6 +63,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [x] t03 page: banner, `MS_REPLY`, five languages, shot
 - [x] t04 docs
 - [ ] t05 bench (needs m08): the Fixes item "Bench: Drive LCD priority (m15)"
+- [ ] t06 merge m08 (after its t07), `lcd` and `lcdn` move to `:XU#` fields 21 and 22; in the next release (user 2026-12-21)
 - Notes: branch `feature/m15-lcd-priority` (on m08), local only; `plans/m15-lcd-priority/` on the branch. `:XU#` fields
   20 `lcd`, 21 `lcdn`. User 2026-12-11: "the Drive LCD always has priority".
 ### m18-sky-meter — sky brightness (SQM) at each session's end, optics as separate values · status: shipped v0.22.0-beta.9, waits for the sky night
@@ -236,6 +247,14 @@ file. Slices and their order: `docs/architecture.md` §8.
     or a PC"); a Gaia DR3 option later (Later list).
 
 ## Fixes
+- [ ] (bench 2026-12-21, fix/bench-day-small) Stellarium Mobile Plus opens :4030 with `Ka` and the Link closes it;
+  Pages calculator does not recount on a Bortle/SQM change; no elevation from the GPS hop leaves a stale one and says
+  nothing (patch)
+- [ ] (bench 2026-12-21) Pages calculator UX: the object list sits far down under long help text; the year view has
+  no visible entry point (it runs by itself, low on the page) (patch)
+- [ ] (bench 2026-12-21) A watcher's refused Hold gives no feedback (Step and Align show a thin line) (trivial)
+- [ ] (bench 2026-12-21) The m12 bench script `bench_prime.py` read `:XU#` field 18 as the STOP count on beta.19
+  (that field is `pmEpoch`): fixed by m03/t07 (trivial)
 - (bench 2026-12-21) DEC motor current: lower the standstill hold from 30 % to 15 % (`DEC_HOLD_PERCENT`). The
   maintainer wants DEC to slew faster with more run current, but 800 mA ran the motor too hot before: find a run
   current and DEC max speed/acceleration that slews faster without overheating (the worm is self-locking, so a low
