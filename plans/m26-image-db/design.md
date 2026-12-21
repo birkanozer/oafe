@@ -1,25 +1,25 @@
 # m26-image-db: design
 
-Status: draft for the user's approval (2026-12-20). User rulings of 2026-12-19/20 are marked (user). This design's own
+Status: draft for the user's approval; the rulings of 2026-12-20 and the m28 names are folded in (2026-12-22). User rulings of 2026-12-19/20 are marked (user). This design's own
 calls are marked (ruling). Open questions only the user can answer are at the end. `plan.md` is the build plan.
 
 ## Intent
 
-A shared image database (user 2026-12-19). Users contribute Link stacks to a separate public repo, `oafe-images`. The
+A shared image database (user 2026-12-19). Users contribute Iris stacks to a separate public repo, `openastrocam-images`. The
 Pages compare page browses them by rig and opens them in the m16 viewer. m17's benchmark views then compare a user's
 images with other people's, and m21's standard sky tests compare across rigs. Users can still compare their own files
 without sharing anything (m16/m17, unchanged).
 
 ## Goals
 
-1. **The image repo** `github.com/birkanozer/oafe-images` (user: the name, public, created only with the user's OK at
-   m26 start). It holds the licence (CC BY-NC 4.0), the contributor licence (CLA), the attribution rule and the
+1. **The image repo** `github.com/birkanozer/openastrocam-images` (private at first, public later: user; created only with
+   the user's OK at m26 start). It holds the licence (CC BY-NC 4.0), the contributor licence (CLA), the attribution rule and the
    contribution guide.
 2. **One contribution** is a stack FITS, its JPEG and a small manifest (~5 MB), with no single frames (user). It comes
    in by GitHub PR only (user).
 3. **One schema and one checker** live in `pages/contrib.js` (pure, node-tested): the required, optional and forbidden
    values, the ranges and the consistency rules. The compare page runs it before the download. The image repo's CI runs
-   the same file from a pinned oafe commit. A change to the list is a change in one place (the user may revise it).
+   the same file from a pinned openastrocam commit. A change to the list is a change in one place (the user may revise it).
 4. **The export** on the compare page writes the three files: FITS cards on an allow-list, the latitude rounded to 5°,
    no longitude or GPS, the JPEG without its metadata, and a neutral file name.
 5. **The CI in the image repo** checks every PR (presence, range, consistency, the CLA acceptance) and builds the
@@ -33,7 +33,7 @@ without sharing anything (m16/m17, unchanged).
 - No e-mail contributions (user). No upload from the page: the page downloads the files and the user opens the PR on
   GitHub. There is no account, server or token on Pages.
 - No single frames, no dark masters, no session texts. m21's `bench result:` line and its `am=` never leave the card.
-- No proof that a Link wrote the values (user ruling 8). The checks are presence, range and consistency, plus the
+- No proof that an Iris wrote the values (user ruling 8). The checks are presence, range and consistency, plus the
   maintainer's review of every PR.
 - No Git LFS and no release assets for now. Plain git is used until the size limit below is near.
 - No images, records or index in this repo or a release (CLAUDE.md: no non-commercial data here). The page fetches
@@ -41,14 +41,14 @@ without sharing anything (m16/m17, unchanged).
 
 ## Constraints and facts (from the code and GitHub's docs)
 
-- **What the Link writes** (`core/Fits.cpp:75-200`): light stacks are float32 1280x948 with a two-block header, ~4.86 MB
+- **What Iris writes** (`core/Fits.cpp:75-200`): light stacks are float32 1280x948 with a two-block header, ~4.86 MB
   (`hw/Session.cpp:131`). The cards: `EXPTIME`, `GAIN`, `DATE-OBS` (full UTC seconds), `OBJECT` (only with a target),
-  `OBJCTRA`/`OBJCTDEC`, `SITELAT`/`SITELONG` (by the location setting), `BAYERPAT`, `IMAGETYP`, `OAFEMODE`,
-  `OAFETEMP` (`t<C>` or `notemp`), `OAFEBIAS`, `OAFEDIE`, `STACKCNT`, `TELESCOP`, `APTDIA` (absent for a finder preset),
+  `OBJCTRA`/`OBJCTDEC`, `SITELAT`/`SITELONG` (by the location setting), `BAYERPAT`, `IMAGETYP`, `OACMODE`,
+  `OACTEMP` (`t<C>` or `notemp`), `OACBIAS`, `OACDIE`, `STACKCNT`, `TELESCOP`, `APTDIA` (absent for a finder preset),
   `FOCALLEN`, `PIXSCALE`, a free-text `COMMENT optics:` (the user's optics note), `TELFOCAL`, `EYEPFL`/`EYEPAFOV`
   (absent at prime focus), `BARLOW`, `CAMLENS` (afocal only), `CAMPOS`, the m18 sky cards (`SKYMAG` absent on
   `SKYERR` `nodark`/`fewstars`/`noscale`; a lower bound with the `floor` flag), `SKYALT` (exact mode) or `SKYALTB`,
-  `INSTRUME`, `SWCREATE` (`OAFE Link <version>`), and `HISTORY` processing cards. Stacks carry no `CCD-TEMP`. m18's
+  `INSTRUME`, `SWCREATE` (`OAC Iris <version>`), and `HISTORY` processing cards. Stacks carry no `CCD-TEMP`. m18's
   optics and sky cards exist from **v0.22.0-beta.9**. m21 adds `BENCHVER` to test runs.
 - **File names** on the card carry the full UTC time (`<target>_..._<yyyymmddhhmmss>`, decision 2026-12-07).
 - **The JPEG** carries a GPS IFD, a UserComment with the FITS keys (site included) and an ImageDescription with the
@@ -68,16 +68,16 @@ without sharing anything (m16/m17, unchanged).
   recommended. A Pages site may be at most 1 GB, with a soft limit of 100 GB of bandwidth a month and a 10 min deploy
   timeout.
 - **Cross-origin:** `raw.githubusercontent.com` sends `Access-Control-Allow-Origin: *` and `cache-control: max-age=300`
-  (checked with curl 2026-12-20). `birkanozer.github.io/oafe-images/` is the **same origin** as the Pages site
-  (`birkanozer.github.io/oafe/`), so the index needs no CORS. The service worker's scope (`/oafe/`) does not cover
-  `/oafe-images/`, so the index is not cached offline.
+  (checked with curl 2026-12-20). `birkanozer.github.io/openastrocam-images/` is the **same origin** as the Pages site
+  (`birkanozer.github.io/openastrocam/`), so the index needs no CORS. The service worker's scope (`/openastrocam/`) does not cover
+  `/openastrocam-images/`, so the index is not cached offline.
 - **CLA bots:** CLA Assistant Lite (`contributor-assistant/github-action`), which keeps the signatures in a JSON file in
   the repo, was **archived on 2026-03-23** and is no longer maintained (its README). The hosted CLA Assistant
   (cla-assistant.io) was not read: where it keeps the acceptances is unverified.
 
 ## Design
 
-### The image repo (`oafe-images`)
+### The image repo (`openastrocam-images`)
 
 ```
 README.md          what it is, how to browse (the Pages gallery), how to contribute (link to CONTRIBUTING)
@@ -88,12 +88,12 @@ CLA.md             the contributor licence, "Version: 1" on its first line (lawy
 .github/pull_request_template.md   the CLA sentence and checklist
 .github/workflows/validate.yml     every PR (below)
 .github/workflows/index.yml        on merge: builds index.json, deploys it to the repo's Pages
-tools/validate.mjs, tools/build_index.mjs   thin wrappers: file IO plus calls into oafe's pages/contrib.js
+tools/validate.mjs, tools/build_index.mjs   thin wrappers: file IO plus calls into openastrocam's pages/contrib.js
 images/<name>.fits, <name>.jpg, <name>.json  one contribution = three files with one base name (flat folder)
 ```
 
-- **Name** (ruling): `<login>_<target>_<exp>x<gain>_n<count>_<yyyymmddhh>_<hash4>`, where the hour is UTC and
-  `hash4` is the first 4 hex digits of the FITS's SHA-256. It is unique, and it never carries minutes or the card's
+- **Name** (ruling): `<login>_<target>_<exp>x<gain>_n<count>_<yyyymmdd>_<hash4>`, where the date is UTC and
+  `hash4` is the first 4 hex digits of the FITS's SHA-256. It is unique, and it never carries a time or the card's
   name. The export builds it.
 - **A flat `images/` folder** (ruling): the export downloads three loose files, and dropping them onto the upload
   page of `images/` needs no folder step. Unverified (t03 checks it): whether the browser upload can create a
@@ -101,43 +101,43 @@ images/<name>.fits, <name>.jpg, <name>.json  one contribution = three files with
 
 ### One contribution
 
-- **FITS:** the stack as the Link wrote it, with its data bytes unchanged. The header is rewritten from an
+- **FITS:** the stack as Iris wrote it, with its data bytes unchanged. The header is rewritten from an
   **allow-list** (ruling): `SIMPLE BITPIX NAXIS NAXIS1 NAXIS2 EXPTIME GAIN DATE-OBS OBJECT OBJCTRA OBJCTDEC BAYERPAT
-  ROWORDER IMAGETYP OAFEVTS XBINNING YBINNING OAFEMODE OAFETEMP OAFEBIAS OAFEDIE STACKCNT TELESCOP APTDIA FOCALLEN XPIXSZ
+  ROWORDER IMAGETYP OACVTS XBINNING YBINNING OACMODE OACTEMP OACBIAS OACDIE STACKCNT TELESCOP APTDIA FOCALLEN XPIXSZ
   YPIXSZ PIXSCALE TELFOCAL EYEPFL EYEPAFOV BARLOW CAMLENS CAMPOS SKYMAG SKYZP SKYNSTAR SKYRMS SKYALTB SKYFLAG SKYERR
   SKYMETH INSTRUME SWCREATE BENCHVER END`. Every other card is dropped: `SITELAT`, `SITELONG`, `SKYALT`, any
-  `COMMENT` (the optics note is free text), `HISTORY` and foreign keys. `DATE-OBS` is rounded down to the hour
-  (`...T21:00:00`). A typed target or aperture (below) is written as its card. The header is padded to whole 2880-byte
+  `COMMENT` (the optics note is free text), `HISTORY` and foreign keys. `DATE-OBS` is cut to the date
+  (`YYYY-MM-DD`, UTC). A typed target (below) is written as its card. The header is padded to whole 2880-byte
   blocks.
-- **JPEG:** the Link's stack JPEG, with every APPn segment except APP0 (JFIF) removed, and every COM segment. That drops
+- **JPEG:** Iris's stack JPEG, with every APPn segment except APP0 (JFIF) removed, and every COM segment. That drops
   EXIF, GPS, UserComment, ImageDescription and any XMP. The scan data is unchanged, with no re-encode.
-- **Manifest `<name>.json`** (`oafe-contrib 1`): `{ format, github, credit, cla: "1", consent: true, licence:
-  "CC BY-NC 4.0", latBand, typed: { target?, aperture? }, note?, files: { fits: { sha256, bytes }, jpg: { sha256, bytes
+- **Manifest `<name>.json`** (`oac-contrib 1`): `{ format, github, credit, cla: "1", consent: true, licence:
+  "CC BY-NC 4.0", latBand, typed: { target? }, note?, files: { fits: { sha256, bytes }, jpg: { sha256, bytes
   } } }`. The credit name, the consent and the CLA version have no place in the FITS, so they live here. Each
   contribution records the CLA version it accepted (user).
 
 ### Required, optional, forbidden (user list; `contrib.js` `RULES`, one table)
 
-| Value | Where | Rule (ruling where the Link may not write it) |
+| Value | Where | Rule (ruling where Iris may not write it) |
 |---|---|---|
-| Link version | `SWCREATE` | `OAFE Link <semver>`, at least 0.22.0-beta.9 (the first with m18's cards) |
+| Iris version | `SWCREATE` | `OAC Iris <semver>`, at least the first release with t00's cards |
 | Exposure | `EXPTIME` | 0 < s <= 26.8 |
 | Gain | `GAIN` | integer 1..8 |
 | Frame count | `STACKCNT` | 1..999, `BITPIX -32`, `IMAGETYP LIGHT`: a stack, never a frame file (a 1-frame session's stack is allowed) |
 | Telescope focal length | `TELFOCAL` | 50..5000 mm |
-| Aperture | `APTDIA` | 20..1000 mm; a finder preset has none: typed in the export form (`typed.aperture`) |
-| Eyepiece | `EYEPFL` | 2..60 mm when `CAMPOS = eyepiece`; must be absent at `prime` |
+| Aperture | `APTDIA` | 20..1000 mm, at the finder too (Iris writes the finder preset's own aperture, t00) |
+| Eyepiece | `EYEPFL` | 2..60 mm when `CAMPOS = eyepiece`; `0` (none) at `prime` (t00) |
 | Barlow | `BARLOW` | 0.3..5 (1 = none) |
 | Camera | `INSTRUME` | 1..40 printable characters |
-| Camera lens | `CAMLENS` | 1..100 mm when afocal (`eyepiece`), absent otherwise |
+| Camera lens | `CAMLENS` | 1..100 mm when afocal (`eyepiece`); `0` (none) at `prime` (t00) |
 | Camera position | `CAMPOS` | `eyepiece`, `finder` or `prime` |
-| Sensor temperature | `OAFETEMP` | `t<C>` (-25..60) or `notemp` (the device's own "no reading"; matching treats it as unknown; open question 2) |
-| SQM | `SKYMAG` + `SKYMETH` | 14..23 with `oafe-sky 1`; the `floor` flag is allowed (a bound); `SKYERR` is refused (open question 1) |
-| Latitude | manifest `latBand` | a multiple of 5 in -90..90; rounded by the export from `SITELAT`, else picked from a list |
-| Target | `OBJECT` | `nights::targetOk` characters, at most 40; with no target the form asks (`field` allowed) |
-| Capture time | `DATE-OBS` | UTC, minutes and seconds 00 (open question 3) |
+| Sensor temperature | `OACTEMP` | `t<C>` (-25..60) or `notemp`, accepted as "temperature: none"; it drops out of temperature filters |
+| SQM | `SKYMAG` + `SKYMETH` | 14..23 with `oac-sky 1`; the `floor` flag is allowed (a bound). No `SKYMAG` (`SKYERR`) is accepted as "SQM not measured": in setup and exposure comparisons, out of SQM filters |
+| Latitude | manifest `latBand` | a multiple of 5 in -90..90; rounded by the export from `SITELAT`, else picked from a list (location `Off` writes no latitude) |
+| Target | `OBJECT` | `nights::targetOk` characters, at most 40; a session with no target carries `FIELD` (t00); the form may still ask for a name |
+| Capture time | `DATE-OBS` | UTC date only, `YYYY-MM-DD`; a value with a time is refused |
 | Licence consent | manifest | `consent: true`, `cla` = the current version, `github` = the PR author, `credit` 1..60 characters |
-| Optional: standard test | `BENCHVER` | `oafe-bench <n>`; m21 test results compare only within one version |
+| Optional: standard test | `BENCHVER` | `oac-bench <n>`; m21 test results compare only within one version |
 | Optional: note | manifest `note` | at most 200 characters, no URL, e-mail or decimal coordinate pattern |
 | Measures | (none) | always recomputed by the CI with `measureFile`, never taken from the contributor (ruling; the user's "optional measure record" comes for free) |
 | Forbidden | anywhere | a card outside the allow-list, any key or value that `labels.js` hides (`SITELAT`, `SITELONG`, `SKYALT`, `GPS`, the foreign site keys), a JPEG APPn/COM segment, a manifest key outside the schema |
@@ -145,16 +145,13 @@ images/<name>.fits, <name>.jpg, <name>.json  one contribution = three files with
 **Consistency** (ruling): `FOCALLEN` matches `opticsDerivePreset`'s rule from `TELFOCAL`, `EYEPFL`, `BARLOW` and
 `CAMLENS` within 1 %. `NAXIS1 x NAXIS2` is 1280x948 and the JPEG's SOF says the same. The file size equals the header
 plus the padded data. Both SHA-256 values and sizes match the manifest. The name matches the cards. Size caps: FITS
-6 MB, JPEG 4 MB (the Link's colour JPEG is `kW x kH` = 1280x948, `hw/Session.cpp:2169`; at most 3.6 MB raw), manifest 4 KB.
+6 MB, JPEG 4 MB (Iris's colour JPEG is `kW x kH` = 1280x948, `hw/Session.cpp:2169`; at most 3.6 MB raw), manifest 4 KB.
 
-### Privacy: time and altitude (ruling, open question 3)
+### Privacy: date and altitude (user, 2026-12-20)
 
-- The export keeps the 10° altitude band (`SKYALTB`; from `SKYALT` when the file has only that) and the capture time
-  rounded to the hour, and drops `SKYALT`. The rounding alone adds up to 15° of longitude (an hour of hour angle);
-  the band's own width adds more, but how much was not computed (it depends on the pointing). **The risk adds up:** the
-  file names and manifests carry the GitHub login, so one contributor's files can be put together, and the longitude
-  narrows with each one (m18 gave the same warning for the card). The stricter choice, the date only and no
-  altitude, loses the zenith correction and night-time matching. Open question 3.
+- The shared copy keeps the capture **date only** and the 10° altitude band (`SKYALTB`; from `SKYALT` when the file has
+  only that), and drops `SKYALT`. Without a time the longitude cannot be worked out, however many files one
+  contributor shares. Moon and twilight stay as `SKYFLAG`. Files on the card and on the user's device never change.
 - **Zenith correction** (user ruling 7, m21 amendment) happens in the CI, from the band's middle (`SKYALTB + 5`) with
   m21's `toZenith`, never from an exact altitude. It fills m21's zenith fields of the record. At `NPS1` the band says
   less than the 5° latitude band already does.
@@ -178,9 +175,9 @@ plus the padded data. Both SHA-256 values and sizes match the manifest. The name
   refuses such edits from others). Git history keeps the old files: a hard removal needs a history rewrite, which the
   CLA says may not be done. The lawyer check (U2) covers this, the credit-name text and the acceptance mechanism.
 - **Licences in the repo:** `LICENSE` (CC BY-NC 4.0) covers `images/` only. `tools/` and the workflows are GPL-3.0-or-later
-  like oafe (`LICENSE-CODE`), and the README says which licence covers which part.
-- **Outbound:** CC BY-NC 4.0. ATTRIBUTION.md gives the line: `Photo: <credit> / OAFE Images
-  (github.com/birkanozer/oafe-images), CC BY-NC 4.0`, with `, modified` when changed. The gallery shows the ready line
+  like openastrocam (`LICENSE-CODE`), and the README says which licence covers which part.
+- **Outbound:** CC BY-NC 4.0. ATTRIBUTION.md gives the line: `Photo: <credit> / OpenAstroCam Images
+  (github.com/birkanozer/openastrocam-images), CC BY-NC 4.0`, with `, modified` when changed. The gallery shows the ready line
   under every photo, with a Copy button.
 
 ### CI in the image repo (ruling)
@@ -188,7 +185,7 @@ plus the padded data. Both SHA-256 values and sizes match the manifest. The name
 - **`validate.yml`** runs on `pull_request_target`, so it uses the base branch's workflow and scripts. A fork PR cannot
   change what checks it. It checks out the base at the trusted ref. It fetches the PR head as **data** into a separate
   folder (`git fetch origin pull/<n>/head`, `persist-credentials: false`) and never runs anything from it. It checks out
-  oafe's `pages/` at the pinned `OAFE_REF` (a commit SHA in the workflow; bumping it is a reviewed PR).
+  openastrocam's `pages/` at the pinned `OAC_REF` (a commit SHA in the workflow; bumping it is a reviewed PR).
   `permissions: contents: read`. No secrets exist in the repo.
 - **What it refuses:** a PR that adds anything other than exactly three files `images/<name>.{fits,jpg,json}`, one that
   modifies or deletes a file, and one whose manifest or files fail `checkContribution`. The error list goes to the job
@@ -196,19 +193,19 @@ plus the padded data. Both SHA-256 values and sizes match the manifest. The name
 - **The ruleset on `main`** (user step): PRs only, the `validate` check required, no force push, and the owner merges
   each PR after looking at the JPEG (the photo-content check no script makes).
 - **`index.yml`** runs on push to `main` and by hand. It reads the live `index.json` (the Pages URL) and reuses the
-  entries whose FITS SHA-256 is unchanged, **only when the live index's `oafe` equals the current `OAFE_REF`**; after a
+  entries whose FITS SHA-256 is unchanged, **only when the live index's `oac` equals the current `OAC_REF`**; after a
   ref bump (a new `measure.js`, m21's `k` swapped after the sky nights) it measures everything again. It measures in
   node (`fits.js`, `measureFile`, `recordOf` with `typed.lat` = the manifest's `latBand`, so the record's
   `cond.latBand` is set; the typed target and aperture are already cards), adds the zenith fields and writes `index.json`. It deploys it to the repo's Pages (the site holds only `index.json`, a few
-  KB to a few MB). The images stay in git and are served from `raw.githubusercontent.com/<owner>/oafe-images/<commit>/
+  KB to a few MB). The images stay in git and are served from `raw.githubusercontent.com/<owner>/openastrocam-images/<commit>/
   images/...`, pinned to a commit.
 
-### Index (`oafe-index 1`)
+### Index (`oac-index 1`)
 
 ```
-{ "format": "oafe-index 1", "made": "2026-12-20T10:00Z", "oafe": "<OAFE_REF>",
+{ "format": "oac-index 1", "made": "2026-12-20T10:00Z", "oac": "<OAC_REF>",
   "entries": [ { "name", "record": { <recordOf's record: meth, label, kind, cls, rig, cond, set, meas, typed>,
-                 "bench": "oafe-bench 1" | null, <m21's zenith fields> },
+                 "bench": "oac-bench 1" | null, <m21's zenith fields> },
                  "credit", "line": "<the ready attribution line>", "cla": "1",
                  "fits": "<raw URL>", "jpg": "<raw URL>", "bytes": 5100000, "sha256": "..." } ] }
 ```
@@ -216,7 +213,7 @@ plus the padded data. Both SHA-256 values and sizes match the manifest. The name
 - An entry is about 0.8 KB. **Caps** (ruling): the CI fails above 4 MB (about 5000 entries), and the page refuses a body
   over 4 MB (it reads the text first and checks its length). Sharding by camera is the upgrade, when it passes 2 MB.
 - `bench.js loadIndex` takes the new shape. Each `entry.record` goes through `clean()`, and the URLs must start with
-  the raw prefix of `oafe-images`. `pages/bench/index.json` is deleted, and `sw.js` drops it from its lists (cache
+  the raw prefix of `openastrocam-images`. `pages/bench/index.json` is deleted, and `sw.js` drops it from its lists (cache
   name bumped).
 - **Capacity:** about 5 MB a contribution, so the repo reaches 1 GB (the recommended size) at about 180 contributions
   and 5 GB at about 900. Each file is far under the 25 MiB browser upload limit. Before 800 MB the user decides the next
@@ -226,12 +223,12 @@ plus the padded data. Both SHA-256 values and sizes match the manifest. The name
 
 - A **Share** button on a FITS panel opens a sheet. It pairs the JPEG among the open panels (same `DATE-OBS`, `OBJECT`
   and `STACKCNT`; otherwise an "Add the JPEG" picker).
-- The sheet shows the required values as a checklist (value, or what is missing and how to fix it on the Link). It asks
+- The sheet shows the required values as a checklist (value, or what is missing and how to fix it on Iris). It asks
   only for the typed values: the target, the aperture at the finder, and the latitude band when there is no `SITELAT`.
-  Then come the credit name, the GitHub login (both kept in `localStorage` `oafe-contrib-*` after the first share, on
+  Then come the credit name, the GitHub login (both kept in `localStorage` `oac-contrib-*` after the first share, on
   this device only), the CLA link with its version and the consent checkbox, and the optional note.
 - **Download 3 files** runs `checkContribution` on the export's own output and downloads the three files. Then it
-  shows four steps: open `github.com/birkanozer/oafe-images/upload/main/images`, drop the three files, "Propose
+  shows four steps: open `github.com/birkanozer/openastrocam-images/upload/main/images`, drop the three files, "Propose
   changes", "Create pull request".
 - Bytes: from the panel's file handle (`p.file`) or the kept copy (IndexedDB). The page never uploads anything itself.
 
@@ -256,8 +253,8 @@ Gallery · 14 match your rig
 [25 mm ✓][Barlow x1 ✓][t10 ±5 ✓][SQM ±0.5 ✓]
 ┌──────┐ M27 · 20 s x2 · 30 fr
 │thumb │ SQM 20.6 · 2027-01-12
-└──────┘ Photo: <credit> / OAFE Images
-         (github.com/birkanozer/oafe-
+└──────┘ Photo: <credit> / OpenAstroCam Images
+         (github.com/birkanozer/openastrocam-
          images), CC BY-NC 4.0  [Copy]
          [Open]
 ┌──────┐ BENCH-NPS1 · sky test 1 ...
@@ -275,18 +272,18 @@ bottom. The note sits under a fold. A sheet with nothing to type fits without sc
 - Untrusted input everywhere: a contributed FITS, JPEG or manifest in the CI, and the index and every fetched file on
   the page. The parsers are bounds-checked (`fits.js` already is). The index's texts are escaped (`bench.js`'s rule),
   and URLs must have the raw prefix.
-- No site value leaves the browser: an allow-list, the rounded latitude, the hour, the band, the JPEG without its
+- No site value leaves the browser: an allow-list, the rounded latitude, the date, the band, the JPEG without its
   metadata, and a neutral name.
-- No move, no Link or Drive change.
+- No move and no Motus change; Iris only writes more complete cards (t00).
 
 ## Tests
 
 - **`tools/tests/test_pages_contrib.py`** (node, the house pattern), on synthetic FITS and JPEG built in the test.
   Real m18 stacks come only after the sky night. It covers: the allow-list drop (`SITELAT`, `SITELONG`, `SKYALT`,
-  `COMMENT optics:`, `HISTORY`, `OBSGEO-B`, a site value inside `OBJECT`); `DATE-OBS` to the hour; the latitude band
+  `COMMENT optics:`, `HISTORY`, `OBSGEO-B`, a site value inside `OBJECT`); `DATE-OBS` to the date; the latitude band
   (41.3 -> 40, -2.4 -> 0, 87.6 -> 90); data bytes unchanged; JPEG APP1/APP13/COM removed and scan data unchanged; each
-  required value missing and out of range (prime without `EYEPFL`, finder with a typed aperture, `notemp`, `floor`,
-  `SKYERR`); the `FOCALLEN` consistency; a SHA mismatch; extra manifest keys; the note patterns; the name.
+  required value missing and out of range (prime with `EYEPFL` 0, finder without `APTDIA`, `notemp`, `floor`,
+  no `SKYMAG`, a `DATE-OBS` with a time); the `FOCALLEN` consistency; a SHA mismatch; extra manifest keys; the note patterns; the name.
 - **Index:** `loadIndex` on the new shape, on an over-cap body, on a bad URL, and on an entry failing `clean()`. A
   bench entry matches only the same version. The zenith fields come from the band middle.
 - **Image repo:** `tools/validate.mjs` against fixture PR folders (one good, one per refusal). `build_index.mjs` reuses
@@ -315,44 +312,50 @@ and `pages/lang/tr.js`. m26 changes `record.js`/`bench.js` (index shape, bench v
 
 ## Rulings (for the user to check)
 
-1. One schema and checker (`pages/contrib.js`), run by the page and by the image repo's CI from a pinned oafe commit.
+1. One schema and checker (`pages/contrib.js`), run by the page and by the image repo's CI from a pinned openastrocam commit.
 2. FITS cards on an allow-list; `COMMENT` and `HISTORY` dropped; data unchanged.
 3. JPEG: APPn (except JFIF) and COM removed, no re-encode.
-4. Time to the hour, the 10° altitude band kept, `SKYALT` dropped; zenith correction in the CI from the band middle.
+4. Date only (user), the 10° altitude band kept, `SKYALT` dropped; zenith correction in the CI from the band middle.
 5. The export reads `SITELAT` once to round it; the exact value is never shown or kept.
 6. Measures always recomputed by the CI (`measureFile`); submitted numbers are never used.
 7. CLA acceptance in the repo's own CI (manifest + PR author), not a bot (the Lite action is archived).
 8. `validate.yml` on `pull_request_target`, with the PR's files as data only; the owner merges each PR by hand.
 9. Index on the image repo's Pages (same origin), images from raw URLs pinned to a commit; caps 4 MB, shard later.
 10. A flat `images/` folder, three files a contribution with a neutral unique name.
-11. Finder images: aperture typed; prime focus: no eyepiece or lens; `notemp` accepted; `floor` accepted, `SKYERR`
-    refused (open questions 1, 2).
+11. Finder images carry their preset's aperture; prime focus writes 0 for eyepiece and lens; `notemp`, `floor` and a
+    missing `SKYMAG` are accepted (user).
 12. Standard tests compare only within one bench version, and never with ordinary images.
 
 ## Open questions (only the user can answer)
 
-1. **SQM required:** `SKYMAG` is missing when there is no master dark or too few stars (common at 12.5 mm and shorter;
-   m18). Refuse those stacks (proposed: fewer, cleaner records), or accept them with "SQM: not measured"?
-2. **Temperature:** accept `notemp` (proposed; the sensor may be off or untrusted), or require a reading?
-3. **Capture time:** the hour (proposed, with the 10° altitude band), or the date only with no altitude (stricter,
-   no zenith correction)? With the hour, one file leaves the longitude open by about 15° plus the band (not computed),
-   but a contributor's files share their login and together narrow it with each file.
-4. **The CLA record:** the repo's own CI check (proposed) or the hosted CLA Assistant (where it stores acceptances:
+1. **The CLA record:** the repo's own CI check (proposed) or the hosted CLA Assistant (where it stores acceptances:
    unverified)?
-5. **Growth:** fine to start without LFS and decide at ~800 MB (~150 contributions)?
+2. **Growth:** fine to start without LFS and decide at ~800 MB (~150 contributions)?
+3. **Private first:** the Gallery cannot work against a private repo (below). When does the repo go public?
+
+## Private first (user, 2026-12-21), and what it blocks
+
+- `raw.githubusercontent.com` serves a private repo's files only with a token, and the page has none: no Gallery and no
+  Open while the repo is private.
+- GitHub Pages and rulesets on a private repo need a paid plan; the account's plan was not readable with the current
+  token.
+- An outsider cannot fork or open a PR on a private repo, so the fork checks of t07 need a public repo too.
+- What works while private: the files of t02, the checker and index scripts with their fixtures (t03, run in Actions),
+  Share (t04), and the Gallery against a local index fixture (t05). So public is needed at t07, not before.
 
 ## Left to the builder
 
 - The sheet and list layouts, the chip order and the thumbnail size (`loading=lazy`, no CORS needed for `<img>`).
 - The JPEG pairing rule's details, and the error words.
 - The index build's cache details and its job summary.
-## User rulings, 2026-12-20
+
+## User rulings, 2026-12-20 (folded into the text above)
 
 1. A stack without `SKYMAG` (no master dark, too few stars) is accepted as "SQM not measured": it joins setup and
    exposure comparisons and drops out of SQM filters.
-2. The Link writes every required value it can (new task t00, Link and phone page, before t01):
+2. Iris writes every required value it can (new task t00, Iris and phone page, before t01):
    - prime focus writes `EYEPFL = 0` and `CAMLENS = 0` ("none"), so the checker sees prime focus, not a missing card;
-   - the finder preset gets an aperture field, asked at setup like the camera lens, and the Link writes `APTDIA` for it;
+   - the finder preset gets an aperture field, asked at setup like the camera lens, and Iris writes `APTDIA` for it;
    - a session with no target writes `OBJECT = 'FIELD'` (the solved centre is already in `OBJCTRA`/`OBJCTDEC`); the
      share form may still ask for a name.
    The checker rules in the table above follow: `EYEPFL`/`CAMLENS` 0 at prime, `APTDIA` required at the finder too.

@@ -203,8 +203,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   download cuts logged; review fixes (re-stack wait, catalog gates, crypto warm-up, settings during a pause, autofocus
   stops a catalog build). Bench: cards, shots, 5 forced update checks, 10/10 downloads idle and in a session.
 ### m26-image-db — a shared image database in its own public repo, browsed on the Pages site · status: planned · est. 2 d
-- Notes: on hold for m28 (user 2026-12-21): the image repo is not created until the project name is settled; it starts
-  private and goes public later (user).
+- Notes: starts after m28 (names and card keys). Repo `birkanozer/openastrocam-images`, private at first, public later
+  (user); the Gallery needs it public. The design in `plans/m26-image-db/` replaces the older notes below.
 - [ ] t01 the image repo: layout, licence, contribution guidelines with the required values (user decides the list)
 - [ ] t02 intake validator (CI in the image repo): rejects a file missing a required value, out of range, or carrying
   exact coordinates; checks presence, range and consistency only (it cannot prove the device wrote them)
