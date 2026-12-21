@@ -1,6 +1,8 @@
 #include <Arduino.h>
 #include <LittleFS.h>
+#include <aes/esp_aes.h>
 #include <esp_crypto_lock.h>
+#include <mbedtls/sha256.h>
 
 #include <cstdio>
 #include <cstring>
@@ -357,6 +359,17 @@ void setup()
     esp_crypto_mpi_lock_release();
     esp_crypto_sha_aes_lock_acquire();
     esp_crypto_sha_aes_lock_release();
+    // ... and the AES interrupt (esp_aes_init) and the SHA/AES shared GDMA channels (crypto_shared_gdma_init, at the
+    // first SHA over SHA_DMA_MODE_THRESHOLD, 256 B, or the first AES operation): made once and never freed; with the
+    // live view down for a session its GDMA group goes too and would be made again there.
+    {
+        esp_aes_context aes;
+        esp_aes_init(&aes);
+        esp_aes_free(&aes);
+        uint8_t block[512] = {};  // DMA mode: above the 256 B threshold
+        uint8_t digest[32];
+        mbedtls_sha256(block, sizeof(block), digest, 0);
+    }
     (void)time(nullptr);
     tlsmem::begin();  // mbedTLS's big blocks to PSRAM, before the WiFi supplicant or any HTTPS session uses it
     mem::reserveBegin();  // the RAW init's DMA block, before NVS, WiFi, httpd and the tasks split the internal heap

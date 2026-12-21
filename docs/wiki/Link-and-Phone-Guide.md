@@ -318,12 +318,15 @@ Every field: [Dark frames](Camera-and-Imaging#dark-frames) and [Autoguiding](Cam
 ![Temperatures card: chip and camera lines, now, min and max, the CSV link](images/web-06-settings-10-camera-temperature-chart.png)
 
 **Temperatures.** At the bottom of the tab, under the camera temperature sensor: a chart of the Link's chip temperature (solid line) and the camera sensor's (dashed
-line), the last 6 hours as one-minute means, with now, min and max under it. The camera line appears only with the camera
+line), the last 6 hours by date and time as one-minute means, with now, min and max under it. The chart keeps going across a
+restart of the Link (it reads the earlier hours back from the card), and the time the Link was off is a gap; the time labels
+carry the date when the 6 hours cross midnight. While the Link has no clock the card says it is waiting for it (samples taken
+before the clock arrives get their time then). The camera line appears only with the camera
 temperature sensor fitted and trusted; it has a gap where there was no reading. The card refreshes every
 minute while the tab is open. Every sample (one every 10 s, not the minute means) is also written to the SD card, in `/OAFE/LOGS`, one CSV per UTC day
 (`TEMP_<yyyymmdd>.csv`, or `TEMP_NODATE.csv` while the Link has no clock; there the `uptime_s` column going back down marks a reboot) with the columns `utc,uptime_s,chip_c,camera_c`;
 **Download today's log (CSV)** saves today's file, and Settings > SD card lists the folder for the older days. Without a card
-the chart still works (RAM only) but nothing is kept past 6 hours or a reboot.
+the chart still works (RAM only) but nothing is kept past a reboot.
 
 ## Settings > Network
 

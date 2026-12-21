@@ -25,6 +25,7 @@ struct Heap
 {
     uint32_t free;      // internal RAM (MALLOC_CAP_INTERNAL) free now
     uint32_t largest;   // its largest free block
+    uint32_t dma;       // the largest DMA-capable internal block (the RTC heap is internal but not DMA: the card's bounce, lwIP)
     uint32_t minEver;   // its lowest free since boot
     uint32_t psFree;    // PSRAM free now
     uint32_t psLargest; // its largest free block

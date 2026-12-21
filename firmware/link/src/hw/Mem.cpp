@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdio>
 
+#include "hw/Cam.hpp"
 #include "hw/Catalog.hpp"
 #include "net/Log.hpp"
 
@@ -46,6 +47,53 @@ const char *ownerName(uint8_t who)
 {
     return who == DmaReserve::Raw ? "raw" : who == DmaReserve::Tls ? "tls" : who == DmaReserve::Live ? "live" : "stack";
 }
+// The used blocks inside the lost block's old range, by offset and size (heap_caps_walk, no hooks needed): 92 B is a
+// lazily made lock, a few hundred bytes newlib's FILE glue, ~350 B a task's TCB. Collected under the heap lock, printed after.
+struct Pins
+{
+    uintptr_t from = 0, to = 0;
+    uint32_t off[8] = {}, size[8] = {};
+    int n = 0, more = 0;
+};
+
+bool pinWalk(walker_heap_into_t, walker_block_info_t b, void *user)
+{
+    auto *p             = static_cast<Pins *>(user);
+    const uintptr_t at  = reinterpret_cast<uintptr_t>(b.ptr);
+    if (b.used && at < p->to && at + b.size > p->from)
+    {
+        if (p->n < 8)
+        {
+            p->off[p->n]  = static_cast<uint32_t>(at - p->from);
+            p->size[p->n] = static_cast<uint32_t>(b.size);
+            ++p->n;
+        }
+        else
+            ++p->more;
+    }
+    return true;
+}
+
+void logPins(bool tls)
+{
+    Pins p;
+    xSemaphoreTake(reserveMutex, portMAX_DELAY);
+    p.from = reinterpret_cast<uintptr_t>(reserve.lastAt());
+    p.to   = p.from + reserve.lastBytes();
+    xSemaphoreGive(reserveMutex);
+    if (!p.from)
+        return;
+    heap_caps_walk(MALLOC_CAP_INTERNAL, pinWalk, &p);
+    char line[240];
+    // tls: the session's task still runs; its own objects (freed when it ends) show here too
+    int len = std::snprintf(line, sizeof(line), "heap reserve lost%s: %d used block(s)%s in its old %lu B:",
+                            tls ? " (https task still up)" : "", p.n, p.more ? " (and more)" : "",
+                            static_cast<unsigned long>(p.to - p.from));
+    for (int i = 0; i < p.n && len > 0 && len < static_cast<int>(sizeof(line)); ++i)
+        len += std::snprintf(line + len, sizeof(line) - len, " +%lu %lu B", static_cast<unsigned long>(p.off[i]),
+                             static_cast<unsigned long>(p.size[i]));
+    blog::printf("%s\n", line);
+}
 }  // namespace
 
 void reserveBegin()
@@ -64,6 +112,14 @@ void reserveLend(uint8_t who)
 {
     if (!reserveMutex)
         return;
+    xSemaphoreTake(reserveMutex, portMAX_DELAY);
+    const uint8_t out = reserve.out();
+    const bool live   = (out & DmaReserve::Live) && !(out & DmaReserve::Stack) && reserve.held() && !reserve.spare();
+    xSemaphoreGive(reserveMutex);
+    // The live view has the block in place (its usual state): it goes down for the session, else the lend frees nothing
+    // and the session starves the card and lwIP too (bench t02: TLS 0x8006, the card failing meanwhile).
+    if (live && who == DmaReserve::Tls)
+        log(cam::tlsPause(kMemLiveInitWaitMs) ? "reserve: live view down for tls" : "reserve: live view kept, tls without the block");
     bool freed  = false;
     uint32_t ms = 0;
     for (;; ms += 50)
@@ -109,7 +165,10 @@ void reserveBack(uint8_t who)
     if (n)
         lostMs = 0;
     else if (!lostMs.load())  // the first failure dates the loss (a failed RAW deinit's back must not renew it)
+    {
         lostMs = pdTICKS_TO_MS(xTaskGetTickCount()) | 1u;
+        logPins(who == DmaReserve::Tls);
+    }
     char where[48];  // FAILED: something long-lived sits in the hole; the next RAW init tries as without one
     if (n)
         std::snprintf(where, sizeof(where), "reserve back (%s) %lu", ownerName(who), static_cast<unsigned long>(n));
@@ -192,7 +251,9 @@ bool reserveLive()
     uint32_t n  = 0;
     for (int pass = 0; pass < 2 && reserveMutex; ++pass)
     {
-        const uint32_t waited = waitTlsLoan(nullptr, false);
+        // A block lost at a recent back() (an HTTPS session's TCP state in the hole) is waited for as a RAW init does:
+        // a 16 KB buffer of its own beside it would leave the camera-on heap with ~1-3 KB of DMA RAM again.
+        const uint32_t waited = waitTlsLoan(nullptr, true);
         xSemaphoreTake(reserveMutex, portMAX_DELAY);
         // A lend between the wait and this take freed the block: wait for it once more (the claim below holds off the
         // next). A loan the wait gave up on is not waited for twice.
@@ -202,7 +263,9 @@ bool reserveLive()
             continue;
         }
         reserve.back(DmaReserve::Live);  // a live view that ended without reserveLiveBack (a session that failed early)
-        block        = reserve.lendIfShort(view(), kMemLiveDmaNeed, DmaReserve::Live);
+        // Always the block itself when it is held and idle: a 16 KB buffer of its own beside the idle ~31 KB block left
+        // ~1-3 KB of DMA-capable RAM with the camera on, and the card's bounce buffer and lwIP's sends starved (t02).
+        block        = reserve.lendBlock(DmaReserve::Live);
         if (!block)
             reserve.claim(DmaReserve::Live);  // its own DMA buffer next: ended by reserveLiveBack() once the init placed it
         n            = reserve.held();
@@ -214,7 +277,7 @@ bool reserveLive()
     if (block)
     {
         char where[64];
-        std::snprintf(where, sizeof(where), "reserve camera %lu (live: no DMA block of its own)", static_cast<unsigned long>(n));
+        std::snprintf(where, sizeof(where), "reserve camera %lu (live)", static_cast<unsigned long>(n));
         log(where);
     }
     return block != nullptr;
@@ -231,17 +294,63 @@ void reserveRetry()
     if (!reserveMutex)
         return;
     xSemaphoreTake(reserveMutex, portMAX_DELAY);
+    const void *was  = reserve.lastAt();
     const bool tried = !reserve.held() && !reserve.out();
     const uint32_t n = tried ? reserve.take() : reserve.held();
+    const bool same  = reserve.lastAt() == was;
     reserveBytes     = reserve.spare();
     xSemaphoreGive(reserveMutex);
     if (n)
         lostMs = 0;
     if (tried && n)
     {
-        char where[40];
-        std::snprintf(where, sizeof(where), "reserve taken again %lu", static_cast<unsigned long>(n));
+        char where[56];
+        std::snprintf(where, sizeof(where), "reserve taken again %lu (%s)", static_cast<unsigned long>(n),
+                      same ? "same place" : "moved");
         log(where);
+    }
+}
+
+bool tlsOut()
+{
+    if (!reserveMutex)
+        return false;
+    xSemaphoreTake(reserveMutex, portMAX_DELAY);
+    const bool out = reserve.out() & DmaReserve::Tls;
+    xSemaphoreGive(reserveMutex);
+    return out;
+}
+
+bool reserveWaitHeld(uint32_t ms)
+{
+    if (!reserveMutex)
+        return true;
+    for (uint32_t t = 0;; t += 250)
+    {
+        xSemaphoreTake(reserveMutex, portMAX_DELAY);
+        const void *was = reserve.lastAt();
+        if (!reserve.held() && !reserve.out())
+            reserve.take();
+        const bool held = reserve.held() != 0, never = !reserve.lastAt();
+        const bool same = reserve.lastAt() == was;
+        reserveBytes    = reserve.spare();
+        xSemaphoreGive(reserveMutex);
+        if (held || never)  // never taken at boot: nothing to wait for (the live view mallocs its own as before)
+        {
+            if (held)
+                lostMs = 0;
+            if (held && t)  // the same place: what pinned it was short-lived (a task's own objects); moved: it stays
+            {
+                char where[64];
+                std::snprintf(where, sizeof(where), "reserve taken again after %lu ms (%s)", static_cast<unsigned long>(t),
+                              same ? "same place" : "moved");
+                log(where);
+            }
+            return true;
+        }
+        if (t >= ms)
+            return false;
+        vTaskDelay(pdMS_TO_TICKS(250));
     }
 }
 
@@ -291,6 +400,17 @@ void recover(const char *what)
 uint32_t reserved()
 {
     return reserveBytes.load();
+}
+
+uint32_t lendable()
+{
+    if (!reserveMutex)
+        return 0;
+    xSemaphoreTake(reserveMutex, portMAX_DELAY);
+    // idle, or in place for the live view only: reserveLend frees it then (the live view goes down for the session)
+    const uint32_t n = reserve.out() & ~DmaReserve::Live ? 0 : reserve.held();
+    xSemaphoreGive(reserveMutex);
+    return n;
 }
 
 const MemPort &port()

@@ -39,6 +39,7 @@
 #include "hw/Frame.hpp"
 #include "hw/RobinUpdate.hpp"
 #include "hw/Sd.hpp"
+#include "hw/Mem.hpp"
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
 #include "net/Log.hpp"
@@ -226,7 +227,8 @@ struct FileRead
     uint8_t *buf;
     size_t cap;
     size_t got;
-    int64_t us;  // OAFE_FILES_PROF: the read's own time in the SD task
+    int64_t us;   // OAFE_FILES_PROF: the read's own time in the SD task
+    int err = 0;  // a failed read's errno (-1: the card was remounted under the file)
 };
 int64_t now();
 bool fileReadJob(void *p)
@@ -234,10 +236,16 @@ bool fileReadJob(void *p)
     auto *j         = static_cast<FileRead *>(p);
     const int64_t t = now();
     if (!sd::live(j->f))
+    {
+        j->err = -1;
         return false;
+    }
+    errno           = 0;
     j->got          = std::fread(j->buf, 1, j->cap, j->f);
     j->us           = now() - t;
-    return !std::ferror(j->f);
+    const bool ok   = !std::ferror(j->f);
+    j->err          = ok ? 0 : errno;
+    return ok;
 }
 bool fileCloseJob(void *p)
 {
@@ -481,7 +489,7 @@ bool exists(const char *full, bool *dir = nullptr)
 // ---- The worker's jobs ----
 // The chunk buffer lives only for its download (its second buffer, PSRAM, beside it). A 16 KB internal DMA block when no session or stack runs and the
 // internal heap keeps a 48 KB block (the card reads straight into it); else PSRAM (the SD driver bounces it through
-// 512-byte internal copies: slower, but it never takes the ~30 KB internal DMA block a RAW re-init needs); 4 KB
+// its fixed 2 KB internal block, hw/Sd: slower, but it never takes the ~30 KB internal DMA block a RAW re-init needs); 4 KB
 // internal as the last resort.
 constexpr size_t kInternalChunkFrom = 48 * 1024;
 uint8_t *chunkBuffer(size_t &cap, const char *&kind)
@@ -557,14 +565,22 @@ size_t sliceOf(const Work &w)
 }
 
 // One block out in slices of `slice` bytes, each one chunk of the reply, timed when profiling. False: the phone went away.
-bool sendChunk(httpd_req_t *req, const uint8_t *buf, size_t n, size_t slice, Prof &p)
+// False: the send failed after `sent` (out) bytes of this chunk went; *err its errno (EAGAIN: no progress within
+// cfg::kFileSendTimeoutS, ENOMEM: lwIP had no buffer, ECONNRESET / ENOTCONN: the phone closed it).
+bool sendChunk(httpd_req_t *req, const uint8_t *buf, size_t n, size_t slice, Prof &p, size_t *sent = nullptr,
+               int *err = nullptr)
 {
     for (size_t off = 0; off < n; off += slice)
     {
         const size_t len = n - off < slice ? n - off : slice;
         const int64_t t  = now();
+        errno            = 0;
         const bool ok =
             httpd_resp_send_chunk(req, reinterpret_cast<const char *>(buf + off), static_cast<ssize_t>(len)) == ESP_OK;
+        if (!ok && sent)
+            *sent = off;
+        if (!ok && err)
+            *err = errno;
         if (kProf)
         {
             const int64_t d = esp_timer_get_time() - t;
@@ -710,12 +726,15 @@ void send(const Work &w, http::SendTimeout &slow)
     FileRead r{o.f, buf, cap, 0, 0};
     readInto(r, buf);
     bool pending = true;  // a posted read: collected before the file closes or a buffer goes, on every path
+    uint64_t done = 0;    // bytes sent, for the cut's log line
+    char why[64] = "";    // a cut's reason (every cut logs one line, bench t02d: cuts with nothing in the log)
     for (;;)
     {
         pending = false;
         if (!readDone(r, p))
         {
             ok = false;
+            std::snprintf(why, sizeof(why), "card read failed, errno %d", r.err);
             break;
         }
         if (r.got == 0)
@@ -728,11 +747,16 @@ void send(const Work &w, http::SendTimeout &slow)
             pending = true;
             spare   = cur;
         }
-        if (!sendChunk(req, cur, n, slice, p))
+        size_t part = 0;
+        int err     = 0;
+        if (!sendChunk(req, cur, n, slice, p, &part, &err))
         {
-            ok = false;  // the phone went away
+            ok = false;  // the phone went away, or no progress within cfg::kFileSendTimeoutS
+            done += part;
+            std::snprintf(why, sizeof(why), "send failed, errno %d", err);
             break;
         }
+        done += n;
         if (!pending)
         {
             readInto(r, cur);
@@ -748,7 +772,13 @@ void send(const Work &w, http::SendTimeout &slow)
         httpd_resp_send_chunk(req, nullptr, 0);
     profLog(name, p, kind, cap, bufs, slice, nodelay, ok);
     if (!ok)
+    {
+        char where[160];
+        std::snprintf(where, sizeof(where), "download cut: %s: %s, %llu B sent, %s buffer x%d", name, why,
+                      static_cast<unsigned long long>(done), kind, bufs);
+        mem::log(where);
         cut(req, slow, nd);
+    }
 }
 
 #ifdef OAFE_FILES_PROF

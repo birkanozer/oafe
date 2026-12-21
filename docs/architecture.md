@@ -495,11 +495,18 @@ share (below):
     `utc,uptime_s,chip_c,camera_c`, `utc` as `YYYY-MM-DDTHH:MM:SSZ` (empty with no clock), `camera_c` empty with no
     reading; the file is opened and closed per line (a pulled card loses one line) and a file that does not end in a
     newline gets one first (a torn last line; readers skip a line that does not parse). No card: RAM only.
-    `GET /api/temps` (read-only, open to every page): `{"step":60,"now":<utc s of the newest point or 0>,"up":<its uptime s>,
-    "chip":[45.2,...],"cam":[null,23.4,...]}`, oldest first, one decimal, `null` = no camera reading in that minute, point i at
-    `now - (n - 1 - i) x step`; the ring is empty after a boot (no gap bridging). The points are one-minute means of the 10 s
-    samples (`core/TempLog minuteMeans`: groups of 6 counted back from the newest, the oldest group may be shorter; at most 360
-    points, ~4-5 KB, so the httpd task is not held by a 25 KB reply; the ring and the card CSV stay at 10 s). The ring is copied under the
+    `GET /api/temps` (read-only, open to every page): `{"step":60,"now":<utc s of the end of the current UTC minute>,
+    "chip":[45.2,...],"cam":[null,23.4,...]}`: 360 one-minute slots of the 6 h before `now` (slot i covers
+    `[now - (360 - i) x 60, +60)`), oldest first, one decimal, `null` = no clocked sample in that minute (camera
+    absent or untrusted, or a power-off: the chart shows it as a gap); no clock yet: `{"step":60,"now":0,"chip":[],"cam":[]}`.
+    The slots are placed by time and are the means of the 10 s samples that have a clock (`core/TempLog slotMeans`;
+    samples without one stay out of the chart and in `TEMP_NODATE.csv`; ~2-5 KB, so the httpd task is not held by a 25 KB
+    reply; the ring and the card CSV stay at 10 s). Across a reboot: when the clock first becomes valid the loop gives
+    this boot's earlier samples their time (`Ring::stampClock`: now - (uptime now - uptime then)), and the writer task
+    (once, when the card is writable) reads the tail of today's and, if the window reaches back, yesterday's
+    `TEMP_<yyyymmdd>.csv` (the last ~86 KB through `sd::job`, PSRAM buffers), takes the rows of the last 6 h older than this
+    boot's first sample (`core/TempLog csvRows`, a torn or unparsable row is skipped) and puts them in the ring before it
+    (`Ring::prepend`, the oldest drop when the ring is full). The ring is copied under the
     mutex into a second PSRAM buffer (the loop's push never waits for it: a busy mutex skips the ring push, the card still gets the sample), then sent in 1 KB chunks (never built whole in internal RAM). The files
     API lists and downloads `OAFE/LOGS` (`text/csv`). An image older than this one treats `/OAFE/LOGS` as a foreign
     folder (Format or Use anyway on the phone) only on a card without the `/OAFE/LAYOUT` marker: a marked card skips the

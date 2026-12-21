@@ -55,7 +55,7 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
   automatic Centre after a GoTo from each `:XU#` reply; Keep centred's drift solve), `Darks` (Create dark frames: the batch of dark sessions on its own on-demand run, check and save tasks, `session::holdBegin` keeps the camera claimed between pairs; list in NVS `darkpairs2`/`darkfrm2`; `GET/POST /api/cam/darks`), `Bench` (the sky test's batch, m21: its own on-demand PSRAM-stack task as the dark run's, the masters by the session's pick, one held session per pair at NPS1, the tracking watch on the loop's `:XU#`, the repeat, the runs' `bench:` end lines; the result line queued to a short task of its own, one `sd::job` each, never waited on by the httpd task; `GET/POST /api/cam/bench`), `CamTemp` (the camera's NTC on `OAFE_CAM_TEMP_PIN`: the loop task probes the pin with its pull-down (< 200 mV: no sensor), then averages 32 ADC reads every 2 s (`camtemp::tick`); core `NtcTrust` (15 steady readings within 2 C, 30 s, -25..60 C, no 3 C step) makes `have`, so an unfitted board keeps `notemp`; `read()` / `cfg()` for any task, `set()` saves the setting (NVS `ntc1`, On by default, `kNtcDefaultOn`) in a short task of its own; shown in `GET/POST /api/cam` `"ntc"`; the sensor's step keys `hw/Session` and `hw/Darks`, see the master-pick trap), `Optics` (the optics settings in NVS, `OPT5`, an `OPT4`, `OPT3` or `OPT2` copy migrated at boot, saved by a short task of its
 own; `optics::get()` / `scale()` / `finder()` for any task; `GET/POST /api/optics`, refusing a pixel scale or camera
   position change while an imaging session, a solve or a guide calibration runs). `src/main.cpp` wires it all in the loop task (the Link's own commands,
-  guide pulses and the one `:XU#` poll go out there). `TempLog` (`hw/TempLog` + `core/TempLog`, m30: the temperature log; `add()` in the loop task at the 10 s die timer never waits (a busy ring mutex skips the ring push), a PSRAM ring of 2160 samples, a writer task appending `/OAFE/LOGS/TEMP_<yyyymmdd>.csv` through `sd::job`, `GET /api/temps` sends one-minute means (step 60, 360 points) in chunks from a httpd-only snapshot buffer; the writer's stack is in PSRAM).
+  guide pulses and the one `:XU#` poll go out there). `TempLog` (`hw/TempLog` + `core/TempLog`, m30: the temperature log; `add()` in the loop task at the 10 s die timer never waits (a busy ring mutex skips the ring push), a PSRAM ring of 2160 samples, a writer task appending `/OAFE/LOGS/TEMP_<yyyymmdd>.csv` through `sd::job`, `GET /api/temps` sends 360 one-minute slots placed by UTC time (null = gap, empty arrays with no clock) in chunks from httpd-only snapshot and slot buffers; the loop stamps this boot's unclocked samples when the clock first turns valid and the writer task backfills the ring once from the card's CSV tail; the writer's stack is in PSRAM).
 - `vendor/esp32-camera/` the patched esp32-camera 2.2.0 every env builds (`PATCHES.md`: frame size override, the app's DMA block, early hand-over of an override frame); a component update re-applies the patches.
 - `src/selftest/` the on-device self-test, built only with `-DOAFE_SELFTEST` (Commands); never part of a release.
 - `include/BridgeConfig.hpp` the one place the code reads pins and tunables from (`cfg::k...`, compile-time: rebuild and
@@ -212,15 +212,28 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   session puts ~40 KB of short-lived blocks in PSRAM: the session RAW buffer's one 4.9 MB block must still fit, so keep
   long-lived PSRAM allocations small. A new internal-RAM user of more than a few KB states its size and is checked
   against the boot log's `heap tasks up` / `cam ready` lines and the self-test's `tls.github` margin.
+  The SD driver's bounce for PSRAM buffers is one fixed 2 KB internal DMA block (`hw/Sd` `bounce`, the host's
+  `dma_aligned_buffer`): never a malloc per transfer (up to 8 KB each, competing with WiFi's TX buffers; bench t02d
+  cut downloads). A cut download logs `heap download cut: <name>: <card read|send> failed, errno <n>, <bytes> sent`.
   The RAW init's ~30 KB internal DMA buffer is the **RAW DMA reserve**'s block (`core/MemBudget DmaReserve`, `hw/Mem`
   `reserve*`, `heap reserve ...` lines): one block taken first in `setup()`, handed to the driver as its DMA buffer by
   `initRaw()` (`mem::reserveCamera`, `esp_camera_oafe_dma_buffer`; `heap reserve camera <bytes>`; a block lost to a
   failed take-back is taken again there first, none at all is logged and the driver's own malloc either finds a block
   or the init fails `lowmem`) and handed back by `deinitRaw()` (`hw/Session`; never freed while the camera has it: a
-  TLS lend meanwhile frees nothing), freed (lent) only for an outbound HTTPS session (`net/Update` `open()` to `~Req`; never
+  TLS lend meanwhile frees nothing), freed (lent) only for an outbound HTTPS session (`net/Update` `open()` to `~Req`; with the live view
+  holding it in place, its usual state, the live view goes down for the session and its viewer's stream ends:
+  `cam::tlsPause` from `reserveLend`, down while any session has the block out and 3 s more, then the block is taken
+  back (`mem::reserveWaitHeld`) before the live view's init: an init into the hole of a lost block kept it split (bench
+  t02b); not back within `kMemReserveRetakeWaitMs`: the camera is Failed `reserve` until the loop's retry takes it, and
+  a failed take-back logs the used blocks in the old range once (`heap reserve lost: ... +<offset> <size> B`; a later
+  take says `same place` when the pins were short-lived, e.g. the HTTPS task's own objects, freed when it ends, or
+  `moved`); `net/Update` makes the task's lwIP semaphore (`sys_thread_sem_get`, 104 B) before the lend (bench t02c's
+  pin); not while autofocus runs; never
   beside an imaging run, `session::imagingRun`: the Link and Drive update checks refuse or defer then; a camera init waits for a loan to come back, `kMemReserveTlsWaitMs`), and used in place, never freed, by the live view
-  setup (`hw/Cam`, `mem::reserveLive`, until that live view's deinit or the next RAW init) and a re-stack's card buffer
-  (`hw/Session` `stackRun`, `mem::reserveIfShort`) only when no DMA block of their own is free: freed for a long-lived
+  setup whenever the block is idle (`hw/Cam`, `mem::reserveLive`, until that live view's deinit or the next RAW init; a
+  16 KB buffer of its own beside the idle block left 1-3 KB of DMA-capable RAM and the card's bounce buffer and lwIP's
+  sends starved, t02; the RTC heap, the `largest` ~7.6 KB, is internal but not DMA: watch `DMA` in the `heap` lines) and
+  a re-stack's card buffer (`hw/Session` `stackRun`, `mem::reserveIfShort`) only when no DMA block of its own is free: freed for a long-lived
   buffer it was split for good (bench t10); the re-stack's refusal check counts it (`refusal(..., true)`), and
   `reserveIfShort` first waits for a loan and takes a lost block again. A live view setup that allocates its own DMA
   buffer claims the reserve over `esp_camera_init` (`DmaReserve::claim`, ended by `reserveLiveBack()` right after it):

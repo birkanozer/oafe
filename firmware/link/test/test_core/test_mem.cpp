@@ -469,20 +469,40 @@ TEST_F(ReserveTest, BackWithoutALendTakesNothing)
     EXPECT_EQ(r.held(), 0u);
 }
 
-TEST_F(ReserveTest, TheLiveViewUsesTheBlockInPlaceOnlyWithNoBlockOfItsOwn)
+TEST_F(ReserveTest, ALostBlockIsToldFromOneNeverTaken)
+{
+    DmaReserve r(kFake);
+    h.intCap = 0;
+    EXPECT_EQ(r.take(), 0u);  // none at boot: never taken, not lost
+    EXPECT_FALSE(r.lost());
+    EXPECT_EQ(r.lastAt(), nullptr);
+    h.intCap = 64 * 1024;
+    ASSERT_EQ(r.take(), kMemRawReserve);
+    const void *at = r.lastAt();
+    EXPECT_NE(at, nullptr);
+    EXPECT_EQ(r.lastBytes(), kMemRawReserve);
+    EXPECT_TRUE(r.lend(DmaReserve::Tls));
+    EXPECT_FALSE(r.lost());  // out to the session
+    void *pin = fakeAlloc(h.intCap - kMemRawDma + 1, MemKind::Dma);  // something stays in the hole
+    r.back(DmaReserve::Tls);
+    EXPECT_TRUE(r.lost());
+    EXPECT_EQ(r.lastAt(), at);  // where the hole was, for the pin walk
+    fakeFree(pin);
+    EXPECT_EQ(r.take(), kMemRawReserve);
+    EXPECT_FALSE(r.lost());
+}
+
+TEST_F(ReserveTest, TheLiveViewUsesTheIdleBlockInPlace)
 {
     DmaReserve r(kFake);
     r.take();
-    HeapView v{40000, 20000, kMemLiveDmaNeed, kFieldPsFree, 4194304};
-    EXPECT_EQ(r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Live), nullptr);
-    EXPECT_EQ(r.out(), 0);
-    v.dmaLargest = kMemLiveDmaNeed - 1;  // an aged heap after a session: its card buffer sits in the old hole
-    void *block  = r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Live);
+    const HeapView v{40000, 20000, kMemStackDmaNeed - 1, kFieldPsFree, 4194304};
+    void *block = r.lendBlock(DmaReserve::Live);  // hw/Mem reserveLive: always, a big DMA block free or not
     ASSERT_NE(block, nullptr);
     EXPECT_EQ(h.live.count(block), 1u);  // still allocated: nothing else can land in it (bench t10)
     EXPECT_EQ(r.held(), kMemRawReserve);
     EXPECT_EQ(r.spare(), 0u);
-    EXPECT_EQ(r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Stack), nullptr);  // in use: nothing to give
+    EXPECT_EQ(r.lendIfShort(v, kMemStackDmaNeed, DmaReserve::Stack), nullptr);  // in use: nothing to give
     EXPECT_FALSE(r.lend(DmaReserve::Tls));  // an HTTPS session meanwhile frees nothing under the live view
     EXPECT_FALSE(r.back(DmaReserve::Tls));
     // The session's RAW init after the live view's deinit: the live view's turn ends, the camera keeps the same block.
@@ -492,7 +512,7 @@ TEST_F(ReserveTest, TheLiveViewUsesTheBlockInPlaceOnlyWithNoBlockOfItsOwn)
     EXPECT_EQ(r.out(), 0);
     EXPECT_EQ(r.spare(), kMemRawReserve);
     EXPECT_EQ(h.live.size(), 1u);
-    EXPECT_GT(kMemLiveDmaNeed, kMemLiveDma);
+    EXPECT_GE(kMemRawReserve, kMemLiveDma);  // the driver takes the app's block only when its DMA buffer fits
 }
 
 TEST_F(ReserveTest, AReStackUsesTheBlockInPlaceOnlyWithNoBlockOfItsOwn)
@@ -526,8 +546,7 @@ TEST_F(ReserveTest, ALiveInitsClaimKeepsALostBlockOutOfItsWayUntilItsBuffersAreP
     r.back(DmaReserve::Tls);
     ASSERT_EQ(r.held(), 0u);
     fakeFree(pin);
-    const HeapView v{40000, 20000, kMemLiveDmaNeed, kFieldPsFree, 4194304};
-    EXPECT_EQ(r.lendIfShort(v, kMemLiveDmaNeed, DmaReserve::Live), nullptr);  // nothing held: its own block
+    EXPECT_EQ(r.lendBlock(DmaReserve::Live), nullptr);  // nothing held: its own block
     r.claim(DmaReserve::Live);
     EXPECT_EQ(r.take(), 0u);  // the loop's retry meanwhile takes nothing the init may need
     EXPECT_EQ(h.intUsed, 0u);

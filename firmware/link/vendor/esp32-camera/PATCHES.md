@@ -29,7 +29,7 @@ upstream. On a component update, copy the new sources here and re-apply the 4 pa
    frees it. So a RAW init after an aged heap (a USB drive remount, a TLS session) no longer needs a ~30 KB hole. A
    block too small for the init logs `OAFE: DMA buffer <n> > app block <n>, malloc` (ESP_LOGE) before the malloc. The
    release hands its RAW DMA reserve over before each RAW init and NULL after its deinit (`hw/Mem` `reserveCamera`), and
-   to a live view init that finds no DMA block of its own until that live view's deinit (`reserveLive`).
+   to every live view init while the block is idle, until that live view's deinit (`reserveLive`).
 
 4. `driver/cam_hal.c` `cam_task`: a non-JPEG frame (no PSRAM DMA mode) is handed over at the DMA EOF that completes it
    (`len == fb_size`), not at the next VSYNC; the task goes IDLE and the next VSYNC starts the next frame when a buffer

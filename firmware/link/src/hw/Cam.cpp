@@ -88,6 +88,22 @@ uint32_t fpsMs   = 0;
 uint8_t fpsCount = 0;
 bool inSession   = false;  // an imaging session holds the sensor (hw/Session): the live view refuses
 std::atomic<bool> stackWait{false};  // runSession waits for the session's stack: no live view, settings or grabs yet
+// tlsPause: 0 none, 1 asked, 2 the live view is down for an HTTPS session, 3 refused (autofocus, not ready)
+enum : uint8_t
+{
+    kTlsNone,
+    kTlsAsked,
+    kTlsDown,
+    kTlsRefused
+};
+std::atomic<uint8_t> tlsLive{kTlsNone};
+// One job opens several sessions in a row (Link lookup, Drive lookup, signature, image; a catalog file each): the live
+// view stays down this long after the last one, so it does not come up (and back down) between them.
+constexpr uint32_t kTlsLingerMs = 3000;
+// The reserve's block was not back after an HTTPS pause: the camera stays Failed "reserve" until the loop's retry takes
+// it (then the live view comes back with these settings), never with a 16 KB buffer of its own in the old hole.
+bool reserveLost = false;  // camera task only
+CamStatus lostWas{};
 
 void notify()
 {
@@ -187,8 +203,8 @@ void startCamera()
     // stale pair; autofocus already drops two (kAfDropFrames).
     c.grab_mode        = CAMERA_GRAB_WHEN_EMPTY;
     c.jpeg_buffer_size = static_cast<size_t>(kCamFramesize[FRAMESIZE_5MP].width) * kCamFramesize[FRAMESIZE_5MP].height / 5;
-    // Its 16 KB DMA buffer is the RAW DMA reserve's block itself only when no block of its own is free (an aged heap
-    // after a session): a live view left Failed refuses every camera job until POST init. Kept until its deinit.
+    // Its 16 KB DMA buffer is the RAW DMA reserve's block itself whenever that block is idle (a malloc of its own only
+    // when the block is out or lost): kept until its deinit, so the camera on costs no 16 KB of DMA-capable RAM.
     const bool lent    = mem::reserveLive();
     const esp_err_t e  = esp_camera_init(&c);  // releases everything itself when it fails (never the reserve's block)
     if (!lent || e != ESP_OK)
@@ -538,6 +554,7 @@ void stopCamera()
         blog::printf("cam: off refused: %s\n", why);
         return;
     }
+    reserveLost = false;  // `cam off` sticks: the reserve's take-back no longer brings the live view back
     if (state() != CamState::Ready)
     {
         blog::printf("cam: off: the camera is not running (already off or failed)\n");
@@ -586,7 +603,8 @@ void restoreLiveView(const CamStatus &was)
     c.hasHmirror   = true;
     c.hmirror      = was.hmirror;
     portENTER_CRITICAL(&lock);
-    camMerge(pending, c);  // applied below in the same pass
+    camMerge(c, pending);  // a setting POSTed meanwhile (during an HTTPS pause: not refused) wins over the one before
+    pending = c;           // applied below in the same pass
     portEXIT_CRITICAL(&lock);
 }
 
@@ -638,6 +656,69 @@ void runSolveExposure(const solve::Exposure &e)
     solve::exposureDone(e.seq, stars, n, error, sat, lum);
 }
 
+// An HTTPS session's lend (tlsPause): the live view down and its block idle for the lend to free, back after the session.
+void runTlsPause()
+{
+    uint8_t asked = kTlsAsked;
+    if (state() != CamState::Ready || autofocus::running())
+    {
+        tlsLive.compare_exchange_strong(asked, kTlsRefused);
+        return;
+    }
+    portENTER_CRITICAL(&lock);
+    const CamStatus was = shared;
+    portEXIT_CRITICAL(&lock);
+    restoring = true;  // a stale Ready meanwhile, as in a RAW run: jobs queue, autofocus waits for liveBack()
+    if (viewerFd >= 0)
+        dropViewer();
+    inSession = true;  // a live view request meanwhile gets 503
+    const esp_err_t e = esp_camera_deinit();
+    if (e != ESP_OK)  // still initialised, its block in use: the session goes without it
+    {
+        blog::printf("cam: live view kept for HTTPS: deinit %s\n", esp_err_to_name(e));
+        restoring = false;
+        inSession = false;
+        tlsLive.compare_exchange_strong(asked, kTlsRefused);
+        return;
+    }
+    mem::reserveLiveBack();  // the block is idle: the session's lend frees it
+    blog::printf("cam: live view down for an HTTPS session\n");
+    tlsLive.compare_exchange_strong(asked, kTlsDown);
+    // The lend first (the HTTPS task may be held off a while after tlsPause returned; a linger counted from here could
+    // end before it, the live view taking the block in place again and the lend freeing nothing), at most
+    // kMemLiveInitWaitMs.
+    for (const uint32_t t0 = millis(); !mem::tlsOut() && millis() - t0 < kMemLiveInitWaitMs;)
+    {
+        sessionIdle();
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
+    }
+    // Down while any session has the block out (a lend during the linger frees it at once: the live view is not in
+    // place), then kTlsLingerMs more; and while a re-stack started meanwhile runs (its PSRAM: the init would fail
+    // beside it, bench t10), as after a session.
+    for (uint32_t quiet = millis(); millis() - quiet < kTlsLingerMs || mem::tlsOut() || session::stacking();)
+    {
+        if (mem::tlsOut())
+            quiet = millis();
+        sessionIdle();
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
+    }
+    tlsLive = kTlsNone;
+    // The block first, then the live view's init: an init into a lost block's hole would keep it split (bench t02b:
+    // every RAW job "lowmem" after the boot update check).
+    if (!mem::reserveWaitHeld(kMemReserveRetakeWaitMs))
+    {
+        restoring   = false;
+        inSession   = false;
+        reserveLost = true;
+        lostWas     = was;
+        setState(CamState::Failed, "reserve");
+        mem::log("live view off: the RAW DMA reserve is not back after the HTTPS session (the loop tries again; a reboot frees it)");
+        return;
+    }
+    restoreLiveView(was);
+    mem::log("live view back after the HTTPS session");
+}
+
 // With no viewer the sensor stays powered and clocked but nothing is captured (GRAB_WHEN_EMPTY: both buffers full);
 // a slow viewer delays settings and autofocus frames by up to kCamFrameMs once, then it is dropped.
 void run(void *)
@@ -664,6 +745,17 @@ void run(void *)
     }
     for (;;)
     {
+        if (tlsLive.load() == kTlsAsked)
+            runTlsPause();
+        if (reserveLost && (state() == CamState::Ready || mem::reserved() > 0))  // the loop's retry took it (or POST init)
+        {
+            reserveLost = false;
+            if (state() != CamState::Ready)
+            {
+                restoreLiveView(lostWas);
+                mem::log("live view back: the RAW DMA reserve was taken again");
+            }
+        }
         portENTER_CRITICAL(&lock);
         const bool off     = offReq;
         offReq             = false;
@@ -833,6 +925,17 @@ void recheckViewer()
 {
     recheck = true;
     notify();
+}
+
+bool tlsPause(uint32_t waitMs)
+{
+    tlsLive = kTlsAsked;
+    notify();
+    for (uint32_t ms = 0; tlsLive.load() == kTlsAsked && ms < waitMs; ms += 50)
+        vTaskDelay(pdMS_TO_TICKS(50));
+    uint8_t asked = kTlsAsked;  // not taken up in time (a RAW run): withdrawn, no pause later with no session
+    tlsLive.compare_exchange_strong(asked, kTlsNone);
+    return tlsLive.load() == kTlsDown;
 }
 
 bool liveHeld()

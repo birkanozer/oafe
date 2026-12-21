@@ -12,6 +12,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <lwip/sockets.h>
+#include <lwip/sys.h>  // sys_thread_sem_get (arch/sys_arch.h)
 #include <mbedtls/sha512.h>
 
 #include <atomic>
@@ -450,6 +451,10 @@ int openOnce(Req &r, const char *url, bool follow, int64_t &len)
     if (!updapi::hostOf(url, r.host, sizeof r.host))
         std::strcpy(r.host, "?");
     tlsmem::log("tls open");
+    // This task's lwIP semaphore (LWIP_NETCONN_SEM_PER_THREAD: a binary semaphore, a 104 B block, made at the task's
+    // first socket call and freed only when the task ends) before the lend: made by the session's getaddrinfo inside
+    // the loan it pinned the reserve's hole until the task ended (bench t02c: "heap reserve lost: ... +8760 104 B").
+    (void)sys_thread_sem_get();
     mem::reserveLend(DmaReserve::Tls);  // the session gets the RAW DMA reserve's internal RAM; ~Req takes it back
     tlsmem::lowReset();
     esp_http_client_config_t c{};

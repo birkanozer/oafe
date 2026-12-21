@@ -178,6 +178,14 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] t09 bench: flash beta.20 (user OK), boot run camera on vs off, live view fps and first frame, 20-frame session,
   Drive link with live view on, autofocus, Frame mode -> Start session / Prepare dark / Later, Measure sky, the
   Temperatures card and `/OAFE/LOGS` CSV (a card pull mid-append), then bench 2026-12-14 5.4/5.5
+  Bench 2026-12-21 (beta.20 + test images): darkness and the not-ready fix passed; the card failed after the first
+  camera job (internal DMA RAM), fixed in m31. Left for a phone bench: live view fps and first frame on the phone (PC
+  pulls varied 3.7-21 fps with the Link's access point up), autofocus, Measure sky, Drive link, Frame mode Later.
+### m31-temp-history — temperature chart across reboots, DMA RAM for card and WiFi with the camera on · status: shipped v0.22.0-beta.21
+- [x] t01 `/api/temps` as 360 UTC one-minute slots, backfill from the card CSVs after a boot, date labels, gaps
+- [x] t02 live view uses the RAW DMA reserve in place; HTTPS lends it (live view paused); fixed 2 KB SD bounce buffer;
+  download cuts logged; review fixes (re-stack wait, catalog gates, crypto warm-up, settings during a pause, autofocus
+  stops a catalog build). Bench: cards, shots, 5 forced update checks, 10/10 downloads idle and in a session.
 ### m26-image-db — a shared image database in its own public repo, browsed on the Pages site · status: planned · est. 2 d
 - Notes: on hold for m28 (user 2026-12-21): the image repo is not created until the project name is settled; it starts
   private and goes public later (user).

@@ -69,11 +69,11 @@ TEST(TempLogTest, CsvLineWithAndWithoutClockAndCamera)
 }
 
 // What the handler does: head, chip series in slices of `cap`, the glue, cam series, the tail.
-static std::string render(const std::vector<Sample> &s, size_t cap, uint32_t now, uint32_t up)
+static std::string render(const std::vector<Slot> &s, size_t cap, uint32_t now)
 {
     std::string body;
     char b[1024];
-    size_t n = jsonHead(b, sizeof(b), now, up);
+    size_t n = jsonHead(b, sizeof(b), now);
     body.append(b, n);
     for (const bool cam : {false, true})
     {
@@ -92,50 +92,127 @@ static std::string render(const std::vector<Sample> &s, size_t cap, uint32_t now
     return body;
 }
 
-TEST(TempLogTest, JsonHasNullForNoCameraAndIsTheSameInAnySlice)
+static Slot slot(int16_t chip, int16_t cam) { return Slot{chip, cam, {0, 0}, {0, 0}}; }
+
+TEST(TempLogTest, JsonHasNullForNoReadingAndIsTheSameInAnySlice)
 {
-    const std::vector<Sample> s = {smp(0, 1, 452, kNone), smp(0, 2, -5, 230), smp(0, 3, 1000, 231)};
-    const std::string want =
-        "{\"step\":60,\"now\":1797840430,\"up\":77,\"chip\":[45.2,-0.5,100.0],\"cam\":[null,23.0,23.1]}";
-    EXPECT_EQ(render(s, 64, 1797840430, 77), want);
-    EXPECT_EQ(render(s, 6, 1797840430, 77), want);  // a slice that holds one element at a time
-    EXPECT_EQ(render({}, 64, 0, 3), "{\"step\":60,\"now\":0,\"up\":3,\"chip\":[],\"cam\":[]}");
+    const std::vector<Slot> s = {slot(452, kNone), slot(kNone, 230), slot(1000, -5)};
+    const std::string want    = "{\"step\":60,\"now\":1797840480,\"chip\":[45.2,null,100.0],\"cam\":[null,23.0,-0.5]}";
+    EXPECT_EQ(render(s, 64, 1797840480), want);
+    EXPECT_EQ(render(s, 6, 1797840480), want);  // a slice that holds one element at a time
+    EXPECT_EQ(render({}, 64, 0), "{\"step\":60,\"now\":0,\"chip\":[],\"cam\":[]}");
 }
 
-TEST(TempLogTest, FullRingIsAboutTwentyFiveKB)
+TEST(TempLogTest, FullReplyIsAboutFiveKB)
 {
-    std::vector<Sample> s(kRingCap, smp(0, 1, -123, 345));
-    const std::string b = render(s, 512, 0, 1);
-    EXPECT_LT(b.size(), 26000u);
-    EXPECT_EQ(std::count(b.begin(), b.end(), ','), static_cast<long>(2 * (kRingCap - 1) + 4));
+    std::vector<Slot> s(kSlots, slot(-123, 345));
+    const std::string b = render(s, 512, 1797840480);
+    EXPECT_LT(b.size(), 5000u);
+    EXPECT_EQ(std::count(b.begin(), b.end(), ','), static_cast<long>(2 * (kSlots - 1) + 3));
 }
 
-TEST(TempLogTest, MinuteMeansGroupBackFromTheNewest)
+TEST(TempLogTest, SlotMeansPlaceByTimeWithGapsAndNulls)
 {
-    std::vector<Sample> s;
-    for (int i = 0; i < 14; ++i)  // 14 = a short oldest group of 2, then two of 6
-        s.push_back(smp(1000 + i * 10, 5 + i * 10, static_cast<int16_t>(100 + i), i < 8 ? kNone : static_cast<int16_t>(-10 * i)));
-    std::vector<Sample> m(3);
-    ASSERT_EQ(minuteMeans(s.data(), s.size(), m.data()), 3u);
-    EXPECT_EQ(m[0].chip, 101);  // (100 + 101) / 2 = 100.5, half away
-    EXPECT_EQ(m[0].cam, kNone);
-    EXPECT_EQ(m[0].utc, 1010u);
-    EXPECT_EQ(m[1].chip, 105);  // i = 2..7: 102..107 -> 104.5
-    EXPECT_EQ(m[1].cam, kNone);
-    EXPECT_EQ(m[2].utc, 1130u);
-    EXPECT_EQ(m[2].up, 135u);
-    EXPECT_EQ(m[2].chip, 111);  // i = 8..13: 108..113 -> 110.5
-    EXPECT_EQ(m[2].cam, -105);  // -80..-130
+    const uint32_t now = 1797840480;  // a minute end
+    const uint32_t t0  = now - kSlots * kSlotS;
+    std::vector<Slot> o(kSlots);
+    const std::vector<Sample> s = {
+        smp(0, 1, 999, 999),                    // no clock: left out
+        smp(t0 - 1, 2, 999, 999),               // before the window
+        smp(t0, 3, 100, kNone),                 // slot 0
+        smp(t0 + 59, 4, 101, kNone),            // slot 0: mean 100.5 -> 101
+        smp(now - 61, 5, -5, 230),              // slot 358
+        smp(now - 60, 6, -6, kNone),            // slot 359: -6; cam none
+        smp(now - 1, 7, -7, 232),               // slot 359: chip -6.5 -> -7, cam 232
+        smp(now, 8, 999, 999),                  // after the window
+    };
+    slotMeans(s.data(), s.size(), now, o.data());
+    EXPECT_EQ(o[0].chip, 101);
+    EXPECT_EQ(o[0].cam, kNone);
+    EXPECT_EQ(o[1].chip, kNone);  // a gap (power off)
+    EXPECT_EQ(o[357].chip, kNone);
+    EXPECT_EQ(o[358].chip, -5);
+    EXPECT_EQ(o[358].cam, 230);
+    EXPECT_EQ(o[359].chip, -7);
+    EXPECT_EQ(o[359].cam, 232);
+    slotMeans(nullptr, 0, now, o.data());  // empty: all null
+    EXPECT_EQ(o[359].chip, kNone);
+    EXPECT_EQ(o[0].cam, kNone);
 }
 
-TEST(TempLogTest, MinuteMeansInPlaceAndSizes)
+TEST(TempLogTest, StampClockFillsUnclockedSamples)
 {
-    std::vector<Sample> s(kRingCap, smp(0, 1, 300, kNone));
-    EXPECT_EQ(minuteMeans(s.data(), s.size(), s.data()), 360u);  // a full ring: 360 points
-    EXPECT_EQ(s[359].chip, 300);
-    EXPECT_EQ(s[359].cam, kNone);
-    Sample one[1] = {smp(0, 1, -5, 7)};
-    EXPECT_EQ(minuteMeans(one, 1, one), 1u);
-    EXPECT_EQ(one[0].chip, -5);
-    EXPECT_EQ(minuteMeans(one, 0, one), 0u);
+    Sample store[8];
+    Ring r(store, 8);
+    r.push(smp(0, 100, 1, kNone));
+    r.push(smp(0, 110, 1, kNone));
+    EXPECT_EQ(r.oldestUtc(), 0u);
+    r.stampClock(1797840000, 130);
+    Sample out[8];
+    ASSERT_EQ(r.copyTo(out), 2u);
+    EXPECT_EQ(out[0].utc, 1797840000u - 30);
+    EXPECT_EQ(out[1].utc, 1797840000u - 20);
+    r.push(smp(5000, 140, 1, kNone));
+    r.stampClock(1797840100, 150);  // clocked ones stay
+    r.copyTo(out);
+    EXPECT_EQ(out[0].utc, 1797840000u - 30);
+    EXPECT_EQ(out[2].utc, 5000u);
+}
+
+TEST(TempLogTest, PrependPutsOlderBeforeAndDropsTheOldestOnOverflow)
+{
+    Sample store[5];
+    Ring r(store, 5);
+    for (uint32_t i = 10; i < 12; ++i)
+        r.push(smp(i, i, 0, kNone));
+    r.push(smp(12, 12, 0, kNone));  // wrap state: head not at 0 after more pushes
+    const Sample older[4] = {smp(1, 1, 0, kNone), smp(2, 2, 0, kNone), smp(3, 3, 0, kNone), smp(4, 4, 0, kNone)};
+    r.prepend(older, 4);  // 2 free: the newest two of them fit
+    Sample out[5];
+    ASSERT_EQ(r.copyTo(out), 5u);
+    const uint32_t want[5] = {3, 4, 10, 11, 12};
+    for (int i = 0; i < 5; ++i)
+        EXPECT_EQ(out[i].utc, want[i]);
+    r.push(smp(13, 13, 0, kNone));  // now full: the oldest (3) goes as usual
+    r.prepend(older, 4);            // no room: nothing
+    ASSERT_EQ(r.copyTo(out), 5u);
+    EXPECT_EQ(out[0].utc, 4u);
+}
+
+TEST(TempLogTest, ParseCsvRowReadsOurLinesAndRefusesTheRest)
+{
+    Sample s;
+    ASSERT_TRUE(parseCsvRow("2026-12-21T08:07:10Z,1234,45.2,23.4\n", 36, s));
+    EXPECT_EQ(s.utc, 1797840430u);
+    EXPECT_EQ(s.up, 1234u);
+    EXPECT_EQ(s.chip, 452);
+    EXPECT_EQ(s.cam, 234);
+    const char *noCam = "2026-12-21T08:07:10Z,5,-0.5,";
+    ASSERT_TRUE(parseCsvRow(noCam, strlen(noCam), s));
+    EXPECT_EQ(s.chip, -5);
+    EXPECT_EQ(s.cam, kNone);
+    for (const char *bad : {"utc,uptime_s,chip_c,camera_c", ",10,30.0,-12.3", "2026-12-21T08:07:10Z,12,4", "2026-12-21T08:07:1",
+                            "2026-12-21T08:07:10Z,x,4.0,", "2026-12-21T08:07:10Z,12,4,5", "", "2026-12-21 08:07:10Z,1,4.0,"})
+        EXPECT_FALSE(parseCsvRow(bad, strlen(bad), s)) << bad;
+}
+
+TEST(TempLogTest, CsvRowsKeepTheWindowSkipTornLinesAndTheCutFirstLine)
+{
+    const std::string f = "cut off,1,2.0,\n"                       // the tail started mid-line
+                          "2026-12-21T08:00:00Z,1,40.0,\n"          // before `from`
+                          "2026-12-21T08:10:00Z,2,41.0,10.0\n"
+                          "garbage line\n"
+                          "2026-12-21T08:10:10Z,3,42.0,\n"
+                          "2026-12-21T08:30:00Z,4,43.0,\n"          // at `before`: out
+                          "2026-12-21T08:20:00Z,5,4";                // torn, no newline
+    Sample out[8];
+    const uint32_t t0 = 1797840000;  // 08:00:00
+    const size_t n    = csvRows(f.data(), f.size(), true, t0 + 300, t0 + 1800, out, 0, 8);
+    ASSERT_EQ(n, 2u);
+    EXPECT_EQ(out[0].chip, 410);
+    EXPECT_EQ(out[0].cam, 100);
+    EXPECT_EQ(out[1].chip, 420);
+    EXPECT_EQ(csvRows(f.data(), f.size(), true, 0, 0xFFFFFFFFu, out, 0, 1), 1u);  // capacity: the newest row stays
+    EXPECT_EQ(out[0].chip, 430);  // the 08:30 row; the torn 08:20 one is not a row
+    EXPECT_EQ(csvRows(f.data(), 0, false, 0, 0xFFFFFFFFu, out, 0, 8), 0u);
 }

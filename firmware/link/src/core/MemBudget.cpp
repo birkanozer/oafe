@@ -132,7 +132,9 @@ uint32_t DmaReserve::take()
     for (const uint32_t n : {kMemRawReserve, kMemRawDma})
         if ((p_ = port_.alloc(n, MemKind::Dma)) != nullptr)
         {
-            bytes_ = n;
+            bytes_     = n;
+            last_      = p_;
+            lastBytes_ = n;
             break;
         }
     return bytes_;

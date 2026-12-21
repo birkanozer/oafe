@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <driver/sdmmc_host.h>
 #include <esp_err.h>
+#include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_vfs_fat.h>
 #include <ff.h>
@@ -88,12 +89,19 @@ int seenSerial      = 0;
 // IDF maps FR_DISK_ERR / FR_NOT_READY to ESP_FAIL too, so one read glitch must not make a card with data "unformatted".
 constexpr uint8_t kNoFatTries = 3;
 uint64_t cardBytes  = 0;
+// The driver's bounce for a read or write whose buffer is in PSRAM (FatFs' own sectors, a download's PSRAM chunk):
+// one internal DMA block for life, taken in begin(). Without it every such transfer mallocs up to 8 KB of internal DMA
+// RAM (16 sectors, halving down to 512 B, failing below): with the camera on that competed with WiFi's TX buffers and
+// a failed malloc failed the read (bench t02/t02d). 4 sectors a transfer; nullptr: the driver mallocs as before.
+constexpr size_t kBounceBytes = 2048;
+void *bounce                  = nullptr;
 
 sdmmc_host_t hostConfig()
 {
-    sdmmc_host_t h = SDMMC_HOST_DEFAULT();
-    h.flags        = SDMMC_HOST_FLAG_1BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
-    h.max_freq_khz = cfg::kSdFreqKhz;
+    sdmmc_host_t h       = SDMMC_HOST_DEFAULT();
+    h.flags              = SDMMC_HOST_FLAG_1BIT | SDMMC_HOST_FLAG_DEINIT_ARG;
+    h.max_freq_khz       = cfg::kSdFreqKhz;
+    h.dma_aligned_buffer = bounce;  // never freed by the driver (no SDMMC_HOST_FLAG_ALLOC_ALIGNED_BUF)
     return h;
 }
 
@@ -767,6 +775,7 @@ bool begin()
     postDone = xSemaphoreCreateBinary();
     if (jobMutex == nullptr || jobDone == nullptr || postDone == nullptr)
         return false;
+    bounce = heap_caps_malloc(kBounceBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);  // a heap block: the driver sizes it
     esp_log_level_set("sdmmc_init", ESP_LOG_NONE);  // a probe with no card fails card init every kSdProbeMs; our own lines say what happened
     return xTaskCreatePinnedToCore(run, "sd", kStack, nullptr, kPrio, &task, kCore) == pdPASS;
 }

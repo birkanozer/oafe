@@ -464,12 +464,13 @@ OFFSET = datetime.datetime(2026, 12, 1, 20, 0, 0) - utcnow()
 
 
 def temps():
-    """GET /api/temps (m30): 6 h as one-minute means, the chip 40-55 C, the camera 5-15 C with a short gap, ending at the mock's clock."""
+    """GET /api/temps (m31): 360 one-minute slots of the 6 h ending at the current minute, the chip 40-55 C, the camera 5-15 C
+    with a short gap, and a power-off hour (null in both)."""
     n = 360
-    chip = [round(47 + 6 * math.sin(i / 43) + 1.5 * math.sin(i / 6), 1) for i in range(n)]
-    cam = [None if 183 <= i < 223 else round(10 + 5 * math.sin(i / 117) - 3 * i / n, 1) for i in range(n)]
-    now = int((utcnow() + OFFSET).replace(tzinfo=datetime.timezone.utc).timestamp())
-    return {"step": 60, "now": now, "up": 7 * 3600, "chip": chip, "cam": cam}
+    chip = [None if 100 <= i < 160 else round(47 + 6 * math.sin(i / 43) + 1.5 * math.sin(i / 6), 1) for i in range(n)]
+    cam = [None if 100 <= i < 160 or 183 <= i < 223 else round(10 + 5 * math.sin(i / 117) - 3 * i / n, 1) for i in range(n)]
+    now = int((utcnow() + OFFSET).replace(tzinfo=datetime.timezone.utc).timestamp()) // 60 * 60 + 60
+    return {"step": 60, "now": now, "chip": chip, "cam": cam}
 
 
 LXO = {}  # /mocklx?cmd=...&reply=... replaces one LX200 reply

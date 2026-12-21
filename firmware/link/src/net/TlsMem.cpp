@@ -95,6 +95,7 @@ Heap heap()
     Heap h{};
     h.free      = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     h.largest   = static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    h.dma       = static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
     h.minEver   = static_cast<uint32_t>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
     h.psFree    = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     h.psLargest = static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
@@ -104,9 +105,9 @@ Heap heap()
 void describe(char *out, size_t cap)
 {
     const Heap h = heap();
-    std::snprintf(out, cap, "internal free %lu largest %lu min %lu, PSRAM free %lu largest %lu, TLS alloc fails %lu",
+    std::snprintf(out, cap, "internal free %lu largest %lu DMA %lu min %lu, PSRAM free %lu largest %lu, TLS alloc fails %lu",
                   static_cast<unsigned long>(h.free), static_cast<unsigned long>(h.largest),
-                  static_cast<unsigned long>(h.minEver), static_cast<unsigned long>(h.psFree),
+                  static_cast<unsigned long>(h.dma), static_cast<unsigned long>(h.minEver), static_cast<unsigned long>(h.psFree),
                   static_cast<unsigned long>(h.psLargest), static_cast<unsigned long>(fails()));
 }
 

@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.21] - 2026-12-21
+
+### Changed
+
+- The Temperatures chart (Settings > Camera) shows the last 6 h by date and time, also across a reboot: `GET /api/temps`
+  now returns 360 one-minute slots ending at the current UTC minute (`step`, `now`, `chip`, `cam`; `null` = nothing in
+  that minute, so a power-off is a gap), the Link takes the earlier rows back from the card's `TEMP_<yyyymmdd>.csv` after
+  a boot, and samples taken before the clock was set get their time when it arrives. The axis labels carry the date when
+  the window crosses local midnight. With no clock the card says it waits for it.
+
+### Fixed
+
+- With the camera in live view after its first job the Link's card stopped working (`sdmmc allocate_dma_buf: not enough
+  mem`: file lists, downloads, the temperature log, session starts) and the live stream and page loads stalled: the live
+  view kept a 16 KB DMA buffer of its own beside the idle RAW DMA reserve, leaving 1-3 KB of DMA-capable RAM. It now
+  uses the reserve's block in place (about 16 KB more free with the camera on), the temperature log's queue and lock
+  live in PSRAM, and the `heap` lines and the console's `status` show the largest DMA-capable block (`DMA`). For an
+  outbound HTTPS session (update check or download, catalog fetch) the live view goes down and its block is lent to the
+  session, then comes back; a phone watching the live view sees its stream end and gets it back after the session (not
+  while autofocus runs); the live view comes back only once the reserve's block is taken back (after a boot update
+  check every RAW job failed "lowmem"), and a lost block is logged with what sits in it; the HTTPS task's lwIP
+  semaphore is made before the block is lent, so it no longer pins the block during the session.
+- Master and frame downloads were cut part way (more often during a session) with nothing in the log: every card
+  read into a PSRAM buffer made the SD driver allocate up to 8 KB of internal DMA RAM, which competed with WiFi's send
+  buffers. The driver now bounces through one fixed 2 KB block, and a cut download logs which side failed, its errno,
+  the bytes sent and the heap.
+- During an HTTPS session's live view pause: camera settings sent meanwhile are kept, a re-stack started meanwhile is
+  waited for before the live view comes back, and autofocus stops a catalog build (its frames are the live view's).
+  A star catalog build no longer refuses "memory" when the live view holds the RAW DMA reserve it would lend. The temperature chart's
+  earlier samples are read from the card again after a failed read.
+
 ## [v0.22.0-beta.20] - 2026-12-21
 
 ### Added

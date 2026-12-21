@@ -30,6 +30,7 @@
 #include "core/Stars.hpp"
 #include "core/Tycho.hpp"
 #include "core/UpdateApi.hpp"
+#include "hw/Autofocus.hpp"
 #include "hw/Mem.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
@@ -559,7 +560,7 @@ const char *stopReason()
     // not start beside a build that keeps them.
     if (session::busy())
         return "session";
-    if (solve::busy() || robinfw::busy() || sd::formatting() || !sd::writable())
+    if (solve::busy() || robinfw::busy() || autofocus::running() || sd::formatting() || !sd::writable())  // autofocus: its frames are the live view's, down for each file's session
         return sd::writable() ? "busy" : sd::cardError();
     if (netview::mountMoving())
         return "mount busy";
@@ -1042,7 +1043,7 @@ void buildTask(void *)
             continue;
         if ((err = stopReason()) != nullptr)
             break;
-        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) + mem::reserved() < cfg::kTlsMinInternal)
+        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) + mem::lendable() < cfg::kTlsMinInternal)
         {
             tlsmem::log("catalog: too little for HTTPS");
             err = "memory";
@@ -1202,7 +1203,7 @@ const char *buildObjects(uint8_t *buf, uint8_t *out, uint32_t &count, uint64_t &
     {
         if ((err = stopReason()) != nullptr)
             break;
-        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) + mem::reserved() < cfg::kTlsMinInternal)
+        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) + mem::lendable() < cfg::kTlsMinInternal)
         {
             tlsmem::log("catalog: too little for HTTPS");
             err = "memory";
@@ -1272,7 +1273,7 @@ const char *startBuild(File kind)
     const uint32_t spaceMB = kind == File::Objects ? cfg::kObjBuildSpaceMB : cfg::kCatBuildSpaceMB;
     if (const char *e = catapi::startVerdict(gate(true), true, static_cast<uint64_t>(spaceMB) << 20))
         return e;
-    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) + mem::reserved() < cfg::kTlsMinInternal)
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) + mem::lendable() < cfg::kTlsMinInternal)
     {
         tlsmem::log("catalog: too little to start a build");
         return "memory";

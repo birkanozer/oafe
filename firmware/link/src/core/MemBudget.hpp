@@ -200,9 +200,10 @@ private:
 // ---- The RAW DMA reserve ----
 // One internal DMA block for the RAW init's DMA buffer, taken at boot before WiFi, httpd and the tasks fragment the heap.
 // A RAW init uses the block itself (lendBlock: the patched driver's esp_camera_oafe_dma_buffer, never freed meanwhile),
-// and so do the live view setup and a re-stack's card buffer when they find no block of their own (lendIfShort): freed
-// for them instead, their long-lived buffer and whatever else lands beside it split the hole for good (bench t10: the
-// live view's lend, then every session "lowmem" until a reboot). It goes back to the heap only while an outbound TLS
+// and so does the live view setup whenever the block is idle (lendBlock(Live): a 16 KB buffer of its own beside the idle
+// block left ~1-3 KB of DMA-capable RAM, bench t02) and a re-stack's card buffer when it finds no block of its own
+// (lendIfShort): freed for them instead, their long-lived buffer and whatever else lands beside it split the hole for
+// good (bench t10: the live view's lend, then every session "lowmem" until a reboot). It goes back to the heap only while an outbound TLS
 // session needs internal RAM (lend), for minutes at most. Taken again once
 // nobody has it out: kMemRawReserve (1 KB for the driver's small allocations or another task landing in the hole first),
 // else kMemRawDma alone (a long-lived block in that 1 KB tail); a failed take is tried again at the next back()
@@ -219,10 +220,8 @@ constexpr uint32_t kMemLiveInitWaitMs = 10000u;
 // A RAW init waits up to this after a failed take-back for the block (hw/Mem reserveCamera): bench 2026-12-10, the
 // closed connection's state left the hole 2-10 s after a check.
 constexpr uint32_t kMemReserveRetakeWaitMs = 15000u;
-// The live view setup's DMA block as the largest-block number must show it: kMemLiveDma, the allocator's size-class
+// A re-stack's own card buffer (kMemCardIo) as the largest-block number must show it: the allocator's size-class
 // rounding (up to 512 bytes here) and heap poisoning's 12.
-constexpr uint32_t kMemLiveDmaNeed = kMemLiveDma + 1024u;
-// The same for a re-stack's own card buffer (kMemCardIo).
 constexpr uint32_t kMemStackDmaNeed = kMemCardIo + 1024u;
 class DmaReserve
 {
@@ -231,7 +230,7 @@ public:
     {
         Raw   = 1,  // a RAW run's camera (lendBlock), from initRaw() until the RAW camera is deinitialised
         Tls   = 2,  // an outbound HTTPS session (net/Update open() until its client is cleaned up)
-        Live  = 4,  // the live view setup's DMA buffer, when it found no DMA block of its own (until its deinit)
+        Live  = 4,  // the live view setup's DMA buffer whenever the block is idle (until its deinit)
         Stack = 8,  // a re-stack's card buffer (hw/Session stackRun), when it found no DMA block of its own
     };
     explicit DmaReserve(const MemPort &port) : port_(port) {}
@@ -255,10 +254,17 @@ public:
     uint32_t held() const { return bytes_; }
     uint32_t spare() const { return inPlace_ ? 0 : bytes_; }  // held and not in use: what a lend would free
     uint8_t out() const { return out_; }
+    // Where the last block taken was and its size (hw/Mem names what pins that hole after a failed take-back).
+    const void *lastAt() const { return last_; }
+    uint32_t lastBytes() const { return lastBytes_; }
+    // A block was taken once and is neither held nor out now: lost to whatever sits in its hole (not: never taken).
+    bool lost() const { return !p_ && !out_ && last_; }
 
 private:
     const MemPort &port_;
     void *p_         = nullptr;
+    const void *last_ = nullptr;
+    uint32_t lastBytes_ = 0;
     uint32_t bytes_  = 0;
     uint8_t out_     = 0;
     uint8_t inPlace_ = 0;  // the owners using p_ itself (lendBlock)
