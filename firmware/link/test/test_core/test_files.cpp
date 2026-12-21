@@ -21,7 +21,7 @@ const char *kRun = "OAFE/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20";
 
 TEST(FilesTest, Folders)
 {
-    for (const char *d : {"OAFE/NIGHTS", "OAFE/DARKS", "OAFE/BACKUP", "OAFE/FIRMWARE", "OAFE/NIGHTS/2026-12-05",
+    for (const char *d : {"OAFE/NIGHTS", "OAFE/DARKS", "OAFE/BACKUP", "OAFE/FIRMWARE", "OAFE/LOGS", "OAFE/NIGHTS/2026-12-05",
                           "OAFE/NIGHTS/NODATE", "OAFE/NIGHTS/2026-12-05/RAWS",
                           "OAFE/NIGHTS/2026-12-05/DARKRUNS", kRun, "OAFE/NIGHTS/NODATE/DARKRUNS/S0001_1s_x1_n1",
                           "OAFE/NIGHTS/2026-12-05/RAWS/oddname"})
@@ -90,6 +90,8 @@ TEST(FilesTest, TypesAndDisposition)
     EXPECT_STREQ(contentType("a.JPG"), "image/jpeg");
     EXPECT_STREQ(contentType("a.fits"), "application/fits");
     EXPECT_STREQ(contentType("session.txt"), "text/plain");
+    EXPECT_STREQ(contentType("TEMP_20261221.csv"), "text/csv");
+    EXPECT_TRUE(fileOk("OAFE/LOGS/TEMP_20261221.csv"));
     EXPECT_STREQ(contentType("b.json"), "application/json");
     EXPECT_STREQ(contentType("f.bin"), "application/octet-stream");
     EXPECT_STREQ(contentType("f.bin.sig"), "application/octet-stream");

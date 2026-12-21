@@ -31,6 +31,12 @@ esp_err_t postCam(httpd_req_t *req);        // POST /api/cam
 // camera is not ready, no frame came or PSRAM ran out.
 uint8_t *grabJpeg(size_t &len, uint32_t timeoutMs);
 bool ready();  // the camera is initialised (any task)
+// Any task: ready(), or the live view coming back after a RAW run (a session, the Frame or guide loop, a solve
+// exposure). For starts that only queue a job for the camera task: it takes the job once the live view is back, or
+// refuses it "nocam" when that init failed. The Frame loop reports "off" before the re-init (bench m30: a session or
+// dark run started right after the page's stopLoop got "nocam").
+bool readySoon();
+bool liveBack();  // any task: ready() and no RAW run or restore under way (ready() is a stale Ready meanwhile)
 // Any task: live view holds the camera (a viewer streams) or asked for it within cfg::kCamLiveClaimMs while a RAW run
 // held it (refused 503): the finder's automatic guide loop steps aside for it (hw/Guide), so the page's next try gets in.
 bool liveHeld();

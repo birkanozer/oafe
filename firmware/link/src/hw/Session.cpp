@@ -2047,6 +2047,7 @@ void stack(Stacker &s)
         // The die is the frames' mean, or for a re-stack the one at stack time.
         fh.bias = isDark ? s.job.bias : calib ? bias : -1;
         fh.die  = s.job.die >= 0 ? s.job.die : dieNow.load();
+        fh.ccd  = temps.n > 0 ? ccdRound(temps.med) : NAN;  // the frames' median reading (m30), as the dark master's key
         fh.binning = kB2.bin;
         if (!isDark)  // a master carries neither
         {
@@ -3994,7 +3995,7 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
         catalog::uploading() ||  // a catalog upload writes the card (a catalog build steps aside instead)
         files::deleting())       // net/Files removes files meanwhile
         return StartResult::Busy;
-    if (!cam::ready())
+    if (!cam::readySoon())
         return StartResult::NoCam;
     if (!sd::writable())
         return StartResult::NoCard;

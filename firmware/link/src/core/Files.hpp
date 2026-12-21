@@ -18,7 +18,7 @@ constexpr int kPageDefault       = 20;
 
 // The folders the phone sees: OAFE/NIGHTS, OAFE/NIGHTS/<night>, its STACKED, RAWS and DARKRUNS, one level of
 // run folders below RAWS and DARKRUNS, OAFE/DARKS, OAFE/DARKS/RUNS and one level of dark run folders below it,
-// OAFE/BACKUP, OAFE/FIRMWARE. Nothing else on the card (catalog, boot check, an older layout's folders kept with Use
+// OAFE/BACKUP, OAFE/FIRMWARE, OAFE/LOGS. Nothing else on the card (catalog, boot check, an older layout's folders kept with Use
 // anyway) is reachable.
 bool nameOk(const char *s, size_t n);
 bool dirOk(const char *dir);

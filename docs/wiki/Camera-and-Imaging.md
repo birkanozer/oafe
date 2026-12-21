@@ -214,6 +214,8 @@ after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives ab
 
 ## Imaging sessions
 
+The Imaging session card sits right under the picture (eyepiece), above Framing.
+
 | Ready | Advanced |
 | --- | --- |
 | ![Session](images/web-04-camera-04-session.png) | ![Advanced](images/web-04-camera-05-session-advanced.png) |
@@ -232,7 +234,7 @@ after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives ab
 | **Shots** | 10 (the default) or 20 frames, stacked at the end (the Moon: 50 or 100). With today's master darks 10 is nearly as good as more; 20 is a little better. The camera button on the picture takes the same choice as a single shot (one frame). |
 | **Dither between frames** | Off by default. On: after every 3rd frame the guider moves the star a few pixels (within ±6 file pixels, never the same place twice), so the sensor's hot pixels land on different sky and the stack's rejection removes them. The frame exposed during each move is dropped, so a session takes about one frame longer per move. Needs guiding (the eyepiece's calibration); session.txt says how many moves were made. Never for dark frames. |
 | Summary line | "Dark ready · about 3 min, 0.1 GB", or that the dark is offered at Start or after the session. |
-| **Start session** / **Cancel** | At the eyepiece a second **Start session** button sits beside the target at the top of the page; it does exactly what this one does (same asks), so a session starts without scrolling. Cancel keeps (and stacks) the frames so far; during stacking it ends the stack (the frames stay). The mount bar's STOP does not end a session. |
+| **Start: ...** / **Cancel** | The button says what it starts, from the choice above it: `Start: 10 s, x2, 20 frames`, `Start: Auto x2, 10 frames`, `Start: Moon (x1), 50 frames`. At the eyepiece a second **Start session** shortcut sits beside the target at the top of the page; it does exactly what this one does (same asks), so a session starts without scrolling. Cancel keeps (and stacks) the frames so far; during stacking it ends the stack (the frames stay). The mount bar's STOP does not end a session. |
 | **Advanced** | Any **Exposure (s, 0.01–26)**, **Frames (1–999)**, **Gain** (x1, x2, x4 or x8) and **Target name** (letters, digits, -; up to 16; not `NT`, the name of a session with no target), then **Use these**; **Back to presets** returns. The matching dark is offered after the session. |
 | Progress line | `M42: exposing frame 5 of 12…`, `saving`, `stacking`, with a bar and the time left; `Metering: a probe frame picks the exposure…` for Auto. |
 | **Overexposed** warning | More than about 1 % of the last frame at full scale: use a shorter exposure or less gain. |
@@ -373,7 +375,8 @@ Create dark frames again.
 choices (Escape or the mount bar's STOP closes the box without starting anything; the last button, **Skip**, goes
 ahead without a dark): **Make the dark now** (cap on; it makes that one pair, then asks you to take the cap off and
 start the session), **Later** (the session starts; when it ends the page asks you to cap the scope and make the dark)
-or **Skip**. After a complete **Auto** or **Advanced** session the page offers the dark for its exposure and gain
+or **Skip**. When the page cannot check the card for that master dark (the Link busy, a weak link), it says so and
+offers the same three choices; a dark made then is skipped by the Link if it already exists. After a complete **Auto** or **Advanced** session the page offers the dark for its exposure and gain
 (lens cap on), unless that master dark exists. A dark made after a session applies to later sessions; **Stack again**
 on that session in [Images](Images-and-Sessions#a-session) applies it to that one too.
 
@@ -586,7 +589,7 @@ Camera page the view switches to Live for the run, so the star sharpening is see
 | ![Autofocus](images/web-03-adjust-01-focus.png) | ![Autofocus on the Camera page](images/web-04-camera-12-autofocus.png) |
 
 1. Point at a bright star near the centre of the frame. Set the camera to manual exposure and gain (Camera page,
-   Live, the cog: auto exposure drifts during the sweep).
+   Live, the cog: auto exposure drifts during the sweep). The card shows this as one short line; its **?** has the full text.
 2. The range and step come from Adjust > Align > Camera and focus settings (**Focus range (steps)**, **Focus step**;
    empty = Auto, from the telescope's focal ratio). Start with a range wide enough to pass through focus.
 3. **Start**. The focuser sweeps while the camera measures how sharp the star is, then goes to the sharpest position.

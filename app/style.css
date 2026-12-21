@@ -342,3 +342,13 @@ dt > .hq, h2 > .hq, summary > .hq { margin-left:var(--s2); }
 #camModeRow > #camMode { flex:1 1 100%; margin:0; }
 #camModeRow > #sesQuick { order:1; }
 #camModeRow > .hq { order:2; margin:0 0 0 auto; }
+
+/* Settings > Camera: the Temperatures chart (temps.js); the page's own colours, the camera line dashed so it reads without colour */
+#tmpChart svg { display:block; max-width:34rem; }
+#tmpChart .tg { stroke:var(--line); stroke-width:1; }
+#tmpChart .tt, .tmpStat .tt { fill:var(--dim); font-size:10px; }
+.tc1, .tc2 { fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.tc1 { stroke:var(--fg); }
+.tc2 { stroke:var(--acc); stroke-dasharray:5 3; }
+.tmpStat { margin:var(--s1) 0; font-variant-numeric:tabular-nums; }
+.tmpStat svg { vertical-align:middle; }

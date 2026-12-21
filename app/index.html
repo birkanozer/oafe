@@ -130,7 +130,7 @@
           <button type="submit" id="afStart" data-t="afStart"></button>
           <button type="button" id="afStop" data-t="cancel"></button>
         </form>
-        <p class="hint" data-t="afHint"></p>
+        <p class="hint" data-t="afHint" data-help="help_afHint"></p>
         <p id="afFov" class="hint"></p>
         <p id="afState" class="hint" data-help="help_afPlot" hidden></p>
         <svg id="afPlot" viewBox="0 0 300 120" class="plot" hidden></svg>
@@ -241,20 +241,6 @@
       </div>
       <div id="camEye"><!-- eyepiece only; the finder layout hides it -->
         <div class="card tight">
-          <h2 data-t="frTitle" data-help="help_frTitle"></h2>
-          <div class="row">
-            <button id="frCentre" type="button" data-t="frCentre"></button>
-            <label class="inline"><input id="frKeep" type="checkbox" checked> <span data-t="frKeep"></span></label>
-          </div>
-          <p id="frMsg" class="msg" role="status"></p>
-          <div class="nudge4" id="frNudge">
-            <span class="ax">RA</span><button type="button" data-n="ra-" aria-label="RA −">−</button><button type="button" data-n="ra+" aria-label="RA +">+</button>
-            <span class="ax">DEC</span><button type="button" data-n="dec-" aria-label="DEC −">−</button><button type="button" data-n="dec+" aria-label="DEC +">+</button>
-          </div>
-          <p id="frKeepMsg" class="msg" role="status"></p>
-        </div>
-        <div class="card tight" id="camAf" hidden></div>
-        <div class="card tight">
           <h2 data-t="sesTitle" data-help="help_sesTitle"></h2>
           <div id="sesForm">
             <div class="two" id="sesPick">
@@ -271,12 +257,26 @@
             <p id="sesOver" class="warn"></p>
           </div>
           <div class="row">
-            <button id="sesStart" type="button" data-t="sesStart"></button>
+            <button id="sesStart" type="button"></button><!-- its text is ses.js line(): the chosen session -->
             <button id="sesAdv" type="button" data-t="advanced" data-help="help_sesAdv"></button>
             <button id="sesStop" type="button" data-t="cancel" hidden></button>
           </div>
           <p id="sesMsg" class="msg" role="status"></p>
         </div>
+        <div class="card tight">
+          <h2 data-t="frTitle" data-help="help_frTitle"></h2>
+          <div class="row">
+            <button id="frCentre" type="button" data-t="frCentre"></button>
+            <label class="inline"><input id="frKeep" type="checkbox" checked> <span data-t="frKeep"></span></label>
+          </div>
+          <p id="frMsg" class="msg" role="status"></p>
+          <div class="nudge4" id="frNudge">
+            <span class="ax">RA</span><button type="button" data-n="ra-" aria-label="RA −">−</button><button type="button" data-n="ra+" aria-label="RA +">+</button>
+            <span class="ax">DEC</span><button type="button" data-n="dec-" aria-label="DEC −">−</button><button type="button" data-n="dec+" aria-label="DEC +">+</button>
+          </div>
+          <p id="frKeepMsg" class="msg" role="status"></p>
+        </div>
+        <div class="card tight" id="camAf" hidden></div>
         <div class="card" id="lsCard" hidden>
           <h2 data-t="stTitle" data-help="help_stTitle"></h2>
           <p id="lsState"></p>
@@ -503,6 +503,11 @@
       </div>
       <label><span data-t="ntcRf"></span><input id="ntcRf" data-help="help_ntcTitle" type="number" min="1000" max="200000" step="1" inputmode="numeric"></label>
       <p id="ntcMsg" class="msg" role="status"></p>
+      <h2 data-t="tmpTitle"></h2><!-- temps.js -->
+      <div id="tmpChart" role="img"></div>
+      <div id="tmpStats"></div>
+      <p id="tmpMsg" class="msg" role="status"></p>
+      <a id="tmpLog" class="hbtn" data-t="tmpLog" hidden></a>
     </div>
 
     <div data-sub="net">

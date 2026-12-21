@@ -563,7 +563,7 @@ esp_err_t postDarks(httpd_req_t *req)
     }
     // Start: the camera is claimed here, so nothing slips in before the task begins, and the run shows in the session
     // status ("pairs" 1, "pair" 0: starting) from this answer on, so even a run that fails at once reaches the page.
-    if (!cam::ready())
+    if (!cam::readySoon())
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
     if (!sd::writable())
         return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());

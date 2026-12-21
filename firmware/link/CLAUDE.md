@@ -55,7 +55,7 @@ in `plans/archive/bridge-webui/progress.md`). Root `CLAUDE.md` rules apply; GPL-
   automatic Centre after a GoTo from each `:XU#` reply; Keep centred's drift solve), `Darks` (Create dark frames: the batch of dark sessions on its own on-demand run, check and save tasks, `session::holdBegin` keeps the camera claimed between pairs; list in NVS `darkpairs2`/`darkfrm2`; `GET/POST /api/cam/darks`), `Bench` (the sky test's batch, m21: its own on-demand PSRAM-stack task as the dark run's, the masters by the session's pick, one held session per pair at NPS1, the tracking watch on the loop's `:XU#`, the repeat, the runs' `bench:` end lines; the result line queued to a short task of its own, one `sd::job` each, never waited on by the httpd task; `GET/POST /api/cam/bench`), `CamTemp` (the camera's NTC on `OAFE_CAM_TEMP_PIN`: the loop task probes the pin with its pull-down (< 200 mV: no sensor), then averages 32 ADC reads every 2 s (`camtemp::tick`); core `NtcTrust` (15 steady readings within 2 C, 30 s, -25..60 C, no 3 C step) makes `have`, so an unfitted board keeps `notemp`; `read()` / `cfg()` for any task, `set()` saves the setting (NVS `ntc1`, On by default, `kNtcDefaultOn`) in a short task of its own; shown in `GET/POST /api/cam` `"ntc"`; the sensor's step keys `hw/Session` and `hw/Darks`, see the master-pick trap), `Optics` (the optics settings in NVS, `OPT5`, an `OPT4`, `OPT3` or `OPT2` copy migrated at boot, saved by a short task of its
 own; `optics::get()` / `scale()` / `finder()` for any task; `GET/POST /api/optics`, refusing a pixel scale or camera
   position change while an imaging session, a solve or a guide calibration runs). `src/main.cpp` wires it all in the loop task (the Link's own commands,
-  guide pulses and the one `:XU#` poll go out there).
+  guide pulses and the one `:XU#` poll go out there). `TempLog` (`hw/TempLog` + `core/TempLog`, m30: the temperature log; `add()` in the loop task at the 10 s die timer never waits (a busy ring mutex skips the ring push), a PSRAM ring of 2160 samples, a writer task appending `/OAFE/LOGS/TEMP_<yyyymmdd>.csv` through `sd::job`, `GET /api/temps` sends one-minute means (step 60, 360 points) in chunks from a httpd-only snapshot buffer; the writer's stack is in PSRAM).
 - `vendor/esp32-camera/` the patched esp32-camera 2.2.0 every env builds (`PATCHES.md`: frame size override, the app's DMA block, early hand-over of an override frame); a component update re-applies the patches.
 - `src/selftest/` the on-device self-test, built only with `-DOAFE_SELFTEST` (Commands); never part of a release.
 - `include/BridgeConfig.hpp` the one place the code reads pins and tunables from (`cfg::k...`, compile-time: rebuild and
@@ -355,7 +355,8 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   (`readPost` does it; an upload route that skips `readPost` calls it); a route every phone may use goes into
   `prime::openPost`, a new STOP fan-out body into `prime::stopOnly`. A new WebSocket command is refused to watchers
   unless it is on `prime::watchCmd`'s read list (its test walks every `ReplyShape` row: a new row is classified
-  there). A GET that starts work, takes a resource or renews a lease asks `http::controlGet`. No body, push, log or
+  there). A GET that starts work, takes a resource or renews a lease asks `http::controlGet` (a tool, no `Origin`: only with
+  `X-OAFE-Tool: 1`; a navigation or `<img>` GET carries no `Origin` either). No body, push, log or
   console line gives the stored id. The arbiter's watcher refusal runs before `watch_`: a refused command leaves no
   trace.
 - **`:XN` is the Link's.** Clients are refused `:XN…`; the Link sends its own polls only between client commands.

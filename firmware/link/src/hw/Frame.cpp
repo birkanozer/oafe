@@ -656,7 +656,7 @@ esp_err_t postFrame(httpd_req_t *req)
                 std::snprintf(reply, sizeof(reply), "{\"ok\":true,\"run\":%lu}", static_cast<unsigned long>(n));
                 return http::sendJson(req, "202 Accepted", reply);
             }
-            if (!cam::ready())
+            if (!cam::readySoon())
                 return refuse("503 Service Unavailable", "nocam");
             if (cam::liveHeld())
                 return refuse("409 Conflict", "live");

@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0-beta.20] - 2026-12-21
+
+### Added
+
+- Temperature log on the Link (firmware part): every 10 s the ESP32 chip and the camera's NTC are sampled; the last 6 h
+  are kept in RAM and served by `GET /api/temps` (JSON of one-minute means, 360 points, oldest first, `null` = no camera
+  reading), and every 10 s sample is
+  appended to `/OAFE/LOGS/TEMP_<yyyymmdd>.csv` on the card (UTC date; `TEMP_NODATE.csv` with no clock; columns
+  `utc,uptime_s,chip_c,camera_c`), listed and downloadable through the files API. Going back to beta.19 or older makes that
+  Link treat `/OAFE/LOGS` as a foreign folder (the phone then offers Format or Use anyway) only on a card without the
+  `/OAFE/LAYOUT` marker; a marked card (every card the Link has initialised) skips that check.
+- A stack's FITS carries `CCD-TEMP` (the median of its frames' sensor readings, one decimal; a stack with a one-block
+  header grows to two blocks for it) and its JPEG the EXIF Temperature tag with the same value, so the camera's
+  temperature shows in Siril and in photo apps. No camera reading: neither is written.
+- Temperatures card (Settings > Camera): the chip and the camera over the last 6 h as a chart, with now, min and max,
+  and a link to today's CSV; the SD browser lists `/OAFE/LOGS`.
+
+### Fixed
+
+- The Link's WiFi no longer stalls while the camera is on: the camera driver's task runs on the other core than WiFi
+  and the network stack, so the page answers and live view keeps its rate (was 60-100 % packet loss and a frozen live
+  view at times). The live view also captures nothing while nobody watches (it filled PSRAM continuously before).
+- Start session, Make the dark now, the sky test, Measure sky and autofocus no longer fail "camera not ready" when
+  started from the Camera page in Frame mode: the Link answered "off" for the Frame loop before the live view was back,
+  and the start came in between. Such a start now waits for the live view; Measure sky moves the mount, and autofocus
+  the focuser, only once the camera is back (else "camera not ready" before any move). Watcher pages never restarted
+  the loop.
+- A dark check that gets no answer no longer starts a Frame preset session without a dark, unannounced: the page says
+  the check failed and offers Make the dark now, Later or Skip.
+- A tool (no `Origin`) can keep a Frame loop it started: its `GET /api/cam/frame?run=` renews the lease when it sends
+  `X-OAFE-Tool: 1` (the loop stopped after 15 s before).
+
+### Changed
+
+- Camera page: Start says what it starts ("Start: 10 s, x2, 20 frames"), the session card sits right under the camera
+  view, and the autofocus hint is one line (the rest behind its ?).
+- Wiring: camera ribbon length tested on the bench; 15 cm (extension included) works, 35 cm does not.
+
 ## [v0.22.0-beta.19] - 2026-12-20
 
 ### Added

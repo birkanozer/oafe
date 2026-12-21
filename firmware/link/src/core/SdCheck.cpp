@@ -12,9 +12,10 @@ namespace bridge::sdcheck
 {
 namespace
 {
-// FIRMWARE: controller images and their .sig (hw/RobinUpdate); BACKUP: the controller's settings before an update.
+// FIRMWARE: controller images and their .sig (hw/RobinUpdate); BACKUP: the controller's settings before an update;
+// LOGS: the temperature log's TEMP_<date>.csv (hw/TempLog, m30).
 constexpr const char *kFolders[] = {"/OAFE",          "/OAFE/NIGHTS", "/OAFE/DARKS", "/OAFE/CATALOG",
-                                    "/OAFE/FIRMWARE", "/OAFE/BACKUP"};
+                                    "/OAFE/FIRMWARE", "/OAFE/BACKUP", "/OAFE/LOGS"};
 // Where the Link's own temp files are (catalog uploads and builds, update downloads): never /OAFE itself, where a
 // *.part may be another tool's.
 constexpr const char *kTempFolders[] = {"/OAFE/CATALOG", "/OAFE/DARKS", "/OAFE/FIRMWARE", "/OAFE/BACKUP"};
@@ -166,7 +167,7 @@ void scanNight(Fs &fs, const std::string &root, const std::string &rel, Report &
 }
 
 // /OAFE: NIGHTS (night folders, scanNight), DARKS (master darks *.fits and their *.txt, RUNS with the dark run folders
-// in it), CATALOG, FIRMWARE and BACKUP
+// in it), CATALOG, FIRMWARE, BACKUP and LOGS
 // (the Link's own files, no folders in them), boot-check.txt and the layout marker. No /OAFE: an empty card.
 void scan(Fs &fs, const std::string &root, Report &r)
 {
@@ -199,7 +200,8 @@ void scan(Fs &fs, const std::string &root, Report &r)
                         stranger(r, rel + "/" + n.name);
                 }
         }
-        else if (darks || same(e.name, "CATALOG") || same(e.name, "FIRMWARE") || same(e.name, "BACKUP"))
+        else if (darks || same(e.name, "CATALOG") || same(e.name, "FIRMWARE") || same(e.name, "BACKUP") ||
+                 same(e.name, "LOGS"))
         {
             std::vector<Entry> list;
             if (entries(fs, root, rel, list, r))

@@ -6,12 +6,6 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Incoming
 <!-- The maintainer adds anything here, in any form. Claude empties it at every triage. -->
-- (bench 2026-12-21) DEC motor current: lower the standstill hold from 30 % to 15 % (`DEC_HOLD_PERCENT`). The
-  maintainer wants DEC to slew faster with more run current, but 800 mA ran the motor too hot before: find a run
-  current and DEC max speed/acceleration that slews faster without overheating (the worm is self-locking, so a low
-  hold is safe; check the position after hold drops, and DEC guide pulses).
-- (bench 2026-12-21) LCD Adjust page UX (milestone): after entering the hamburger menu and going back, the cursor
-  returns to the Focus axis and the next turn jumps back to the hamburger. Rework the Adjust page navigation.
 
 ## Milestones
 ### m12-prime-phone — one controlling phone, the others watch and STOP · status: active · est. 2 d
@@ -167,6 +161,17 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Ask at start: the Link corrects targets before `:Sr`/`:Sd`/`:MS` (LCD GoTos stay uncorrected) or the Drive does (every
     GoTo, a Drive + Link change)?
 
+### m30-camera-temp — camera off WiFi's core, Frame-mode starts fixed, temperature log · status: shipped v0.22.0-beta.20, to bench (plans/archive/m30-camera-temp)
+- [x] t00 camera driver task on core 1; ribbon length in wiring
+- [x] t01 Frame loop vs session / dark / autofocus / Measure sky start ("camera not ready"), Later path, tool GET header
+- [x] t03 Link temperature log: ring, card writer, `/api/temps`, `/OAFE/LOGS`
+- [x] t04 Temperatures card (Settings > Camera)
+- [x] t05 stack `CCD-TEMP` median, JPEG EXIF Temperature
+- [x] t06 Camera page: Start label, session card under the view, short autofocus hint
+- [x] t08 live view captures nothing with no viewer
+- [ ] t09 bench: flash beta.20 (user OK), boot run camera on vs off, live view fps and first frame, 20-frame session,
+  Drive link with live view on, autofocus, Frame mode -> Start session / Prepare dark / Later, Measure sky, the
+  Temperatures card and `/OAFE/LOGS` CSV (a card pull mid-append), then bench 2026-12-14 5.4/5.5
 ### m26-image-db — a shared image database in its own public repo, browsed on the Pages site · status: planned · est. 2 d
 - Notes: on hold for m28 (user 2026-12-21): the image repo is not created until the project name is settled; it starts
   private and goes public later (user).
@@ -208,6 +213,17 @@ file. Slices and their order: `docs/architecture.md` §8.
     on the phone page (a link from Settings > SD card); a Gaia DR3 option later (Later list).
 
 ## Fixes
+- (bench 2026-12-21) DEC motor current: lower the standstill hold from 30 % to 15 % (`DEC_HOLD_PERCENT`). The
+  maintainer wants DEC to slew faster with more run current, but 800 mA ran the motor too hot before: find a run
+  current and DEC max speed/acceleration that slews faster without overheating (the worm is self-locking, so a low
+  hold is safe; check the position after hold drops, and DEC guide pulses).
+- (m30 rulings, 2026-12-21) Small Camera/Settings page follow-ups: the dark check refused 409 because a dark run is
+  running shows the "check failed" box (say "a dark run is running" instead); the Temperatures card's CSV link shows
+  even with no card or no file for the day, a failed refresh keeps the old chart with no stale cue, a ring of one
+  sample overlaps its three time labels; the Camera row's quick Start button still reads "Start session". (patch)
+- (m30 final review) Three start gates still use `cam::ready()` (`hw/Solve.cpp` ~2199, ~2646; `hw/Guide.cpp` ~774):
+  Centre on target right after Frame -> Live can get a retryable "camera not ready". Moving them to `readySoon()`
+  needs a refusal path for queued solve exposures (else a long timeout). (patch)
 - Southern sites (m24) left: E1, `:Me`, the RA + pad and `core::raCounterSign` move west at southern sites (the counter
   rises while the Drive's own RA falls; confirmed by reading, no hardware), and `startSlewing` EAST/WEST jog ends shift
   by 2x the tracked hours (`:Me`'s past the ring end), against the 2026-12-05 "RA + = east = `:Me`" decision; the sign
@@ -261,6 +277,11 @@ file. Slices and their order: `docs/architecture.md` §8.
   after ~80 s but at 300-870 ms, and HTTP still timed out minutes later (die ~60-70 C). Measure properly: ping, API
   time and download speed with the stream on and off, the stream's frame rate and size, then find what blocks lwIP or
   httpd (stream task priority, socket send buffer, the :81 server holding a socket). Check the release build too. (patch)
+  Update 2026-12-21 (m30): cause found and fixed in two parts: the camera driver's task (priority 23) shared core 0
+  with WiFi and lwIP (now core 1), and live view captured into PSRAM with no viewer (now `CAMERA_GRAB_WHEN_EMPTY`).
+  Core 1 alone: live view 10-20 fps, 0 % loss once settled, but 60-560 ms pings in the first minutes after boot with
+  the camera on. Left: bench soak of the m30 beta (boot run camera on vs off, an hour with the stream on); close
+  this item then.
 - [ ] **Self-test of `/api/files` (written in fix/link-net-batch) not run yet:** run it on the bench on a card marked
   `SCRATCH.TXT` (its card tests format the card). (trivial)
 - [ ] **The 40 s x4 dark master on the bench card is bad** (median 132 against 94/104 for 30 s/50 s x4): redo it. (trivial)
@@ -319,6 +340,24 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Later
 
+- (bench 2026-12-21) LCD Adjust page UX (milestone): after entering the hamburger menu and going back, the cursor
+  returns to the Focus axis and the next turn jumps back to the hamburger. Rework the Adjust page navigation.
+- (bench 2026-12-21) Keep the phone screen on during long jobs (user): a locked screen drops the page's socket (it
+  ended the live view and the prime's control on the bench). The Screen Wake Lock API needs HTTPS and the Link is plain
+  HTTP (D1), so use the muted looping inline video trick (as NoSleep.js), started from a tap, only while a session,
+  dark run, alignment or live view runs. Check the battery cost on iPhone Safari.
+- (bench 2026-12-21) Image download should land in Photos, not Files (user; iOS and Android alike). On plain HTTP the
+  Web Share API (Share > Save Image) is not offered (secure context only), so a download always goes to Files /
+  Downloads. Option: open the JPEG full screen as an `<img>` with a hint "touch and hold > Save to Photos" (iOS) /
+  "Download image" (Android, Google Photos shows it under Device folders); keep the plain download for FITS.
+- (bench 2026-12-21) One place for page warnings (user): every warning except the status bar comes as an on-screen
+  alert (a modal the user dismisses), so it is clear what warned and where; today notes appear in thin lines under
+  the control that caused them. Needs its own design (which messages, stacking, night palette). (milestone)
+- (bench 2026-12-21) Why does Auto exposure drift during a scan (user question, Camera page)? Not yet understood:
+  reproduce at the bench with the Link log. (to look at)
+- (m30, 2026-12-21) Sensor heat with the live view armed: the sensor stays powered and clocked with no viewer (m30
+  stops only the capture). Once the camera NTC is fitted, compare the dark-frame temperature with the live view armed
+  vs the camera off; power the sensor down with no viewer only if it matters. (to measure)
 - **Bench test: [`docs/bench-test.md`](docs/bench-test.md)** (nothing since ~v0.4 has run on hardware). First: the
   `:MAZ` sign and unit and the LCD STOP gap during polar moves from idle (Solving, polar and guiding); Own WiFi Auto
   teardown (WiFi). (Update all, the Drive's GitHub download and the TLS memory ran on hardware 2026-12-07.) Then by area:

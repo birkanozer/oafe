@@ -393,7 +393,7 @@ esp_err_t postStart(httpd_req_t *req, const BenchReq &q)
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
     if (!pointed())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"notpointed\"}");
-    if (!cam::ready())
+    if (!cam::readySoon())
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
     if (!sd::writable())
         return http::sendJson(req, "503 Service Unavailable", sd::cardErrorJson());

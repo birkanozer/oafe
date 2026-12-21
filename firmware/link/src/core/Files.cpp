@@ -12,7 +12,7 @@ namespace bridge::files
 {
 namespace
 {
-const char *const kRoots[]  = {"OAFE/NIGHTS", "OAFE/DARKS", "OAFE/BACKUP", "OAFE/FIRMWARE"};
+const char *const kRoots[]  = {"OAFE/NIGHTS", "OAFE/DARKS", "OAFE/BACKUP", "OAFE/FIRMWARE", "OAFE/LOGS"};
 const char *const kGroups[] = {"RAWS", "STACKED", "DARKRUNS"};  // the folders of a night
 
 char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
@@ -163,6 +163,8 @@ const char *contentType(const char *name)
         return "application/fits";
     if (lowerEndsWith(name, ".txt"))
         return "text/plain";
+    if (lowerEndsWith(name, ".csv"))
+        return "text/csv";
     if (lowerEndsWith(name, ".json"))
         return "application/json";
     return "application/octet-stream";

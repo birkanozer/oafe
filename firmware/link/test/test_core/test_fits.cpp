@@ -338,7 +338,6 @@ TEST(FitsTest, FullestHeaderFitsOneBlock)
     frame16.k          = 0.9871;
     frame16.bias       = -1;     // a frame never carries OAFEBIAS: its card is CCD-TEMP's
     frame16.ccd        = -22.96; // the widest reading
-    f.ccd              = 25;     // a stack never writes CCD-TEMP (no card free)
     // The budget at the header writer: END is card 36 of both, nothing free.
     auto endCard = [&]() { return std::string(buf, kFitsBlock).find("END" + std::string(77, ' ')) / kFitsCard + 1; };
     ASSERT_EQ(fitsHeader(frame16, buf, sizeof(buf)), kFitsBlock);
@@ -350,7 +349,7 @@ TEST(FitsTest, FullestHeaderFitsOneBlock)
     EXPECT_STREQ(kv, "-180.");  // %.6G of -179.999999
     ASSERT_TRUE(bridge::fitsCard(buf, sizeof(buf), "CCD-TEMP", kv, sizeof(kv)));
     EXPECT_STREQ(kv, "-23.0");
-    ASSERT_EQ(fitsHeader(f, buf, sizeof(buf)), kFitsBlock);
+    ASSERT_EQ(fitsHeader(f, buf, sizeof(buf)), kFitsBlock);  // a stack with no reading: one block, as before
     EXPECT_EQ(endCard(), 36u);
     EXPECT_FALSE(bridge::fitsCard(buf, sizeof(buf), "CCD-TEMP", kv, sizeof(kv)));
     // One HISTORY card per line, none cut.
@@ -359,6 +358,73 @@ TEST(FitsTest, FullestHeaderFitsOneBlock)
     ASSERT_NE(first, std::string::npos);
     EXPECT_EQ(h.find("HISTORY sigma-clip kappa 3, 100.00 % rejected; repairs hot 1213440 cold 1213440", first),
               first + kFitsCard);
+    // m30 t05: the stack's median CCD-TEMP is card 37 here: the header grows to a second block (readers go through
+    // fitsHeaderBytes); a writer with a one-block buffer gets 0, never a cut header.
+    f.ccd = 25;
+    EXPECT_EQ(fitsHeader(f, buf, sizeof(buf)), 0u);
+    char two[bridge::kFitsHeaderMax];
+    ASSERT_EQ(fitsHeader(f, two, sizeof(two)), bridge::kFitsHeaderMax);
+    EXPECT_EQ(std::string(two, sizeof(two)).find("END" + std::string(77, ' ')) / kFitsCard + 1, 37u);
+    ASSERT_TRUE(bridge::fitsCard(two, sizeof(two), "CCD-TEMP", kv, sizeof(kv)));
+    EXPECT_STREQ(kv, "25.0");
+    EXPECT_EQ(bridge::fitsHeaderBytes(two, sizeof(two)), bridge::kFitsHeaderMax);
+}
+
+// m30 t05 review F1: hw/Session writes a stack's header without HISTORY, then rewrites it in place with it and needs the
+// same size. A light stack with optics (no TELFOCAL: a re-stack of a pre-m18 frame), pointing, site, bias and CCD-TEMP
+// is 36 cards without HISTORY and 38 with: both two blocks. A master (no optics) stays one block with the card.
+TEST(FitsTest, StackWithCcdTempKeepsItsSizeWhenHistoryIsAdded)
+{
+    bridge::FitsOptics o{2016.0, 76, 1.4, 0.1432, "500/5000 mm", "afocal"};
+    FitsHeader f = frame();
+    f.bitpix     = -32;
+    f.stackCount = 20;
+    f.optics     = &o;
+    f.mode       = "b2ispB";
+    f.temp       = "notemp";
+    f.bias       = 16.25;
+    f.die        = 58.5;
+    f.binning    = 2;
+    f.ccd        = 12.3;
+    f.objRa      = "05 35 17.3";
+    f.objDec     = "-05 23 28";
+    f.hasLat = f.hasLon = true;
+    f.siteLat           = 48.5;
+    f.siteLon           = 11.5;
+    const size_t first = header(f).size();
+    f.history          = "line one\nline two";
+    EXPECT_EQ(header(f).size(), first);
+    EXPECT_EQ(first, bridge::kFitsHeaderMax);
+    f.optics  = nullptr;  // a master
+    f.history = nullptr;
+    EXPECT_EQ(header(f).size(), kFitsBlock);
+    f.history = "line one\nline two";
+    EXPECT_EQ(header(f).size(), kFitsBlock);
+}
+
+// m30 t05: what hw/Session fills per light frame (fh.ccd from the reading, fh.die from the loop) both land in the frame's
+// header; a stack of the same readings carries CCD-TEMP (the median) and OAFEDIE, a stack without a reading only OAFEDIE,
+// a master (no optics, pointing or site) keeps one block with the card.
+TEST(FitsTest, FrameAndStackCarryCcdTempAndDie)
+{
+    FitsHeader f = frame();
+    f.ccd        = 12.3;
+    f.die        = 58.5;
+    for (const int bitpix : {16, -32})
+    {
+        f.bitpix     = bitpix;
+        f.stackCount = bitpix == 16 ? 0 : 20;
+        const std::string h = header(f);
+        EXPECT_EQ(h.size(), kFitsBlock) << bitpix;
+        char v[16];
+        ASSERT_TRUE(bridge::fitsCard(h.data(), h.size(), "CCD-TEMP", v, sizeof(v))) << bitpix;
+        EXPECT_STREQ(v, "12.3");
+        ASSERT_TRUE(bridge::fitsCard(h.data(), h.size(), "OAFEDIE", v, sizeof(v))) << bitpix;
+        EXPECT_STREQ(v, "58.5");
+    }
+    f.ccd = NAN;  // no reading: no CCD-TEMP, the die stays
+    EXPECT_EQ(card(header(f), "CCD-TEMP"), "");
+    EXPECT_NE(card(header(f), "OAFEDIE"), "");
 }
 
 // m04 t04: the pointing (both or neither) and the site parts the location setting let through, as Siril and ASTAP read

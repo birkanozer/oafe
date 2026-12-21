@@ -287,3 +287,12 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   (`core::gotoMoveRaHours`), the flip limits count only within [12 h - raphys, raphys] (`core::gotoFlipLimit`), and a GoTo
   whose RA target still falls outside the ring ends is refused before anything moves (`core::gotoRaInRing`; `:MS`
   `1Invalid target#`, LCD "Past the limit"). Upstream's GoTo could drive RA ~24 h past the ring after hours of tracking.
+- 2026-12-21 Camera vs WiFi (m30): the esp32-camera driver task runs on core 1 (`CONFIG_CAMERA_CORE1`), never with
+  WiFi and lwIP on core 0, and the live view captures nothing while nobody watches (`CAMERA_GRAB_WHEN_EMPTY`). The
+  camera ribbon, extension included, stays at 15 cm or shorter at the 20 MHz XCLK (`docs/wiring.md`).
+- 2026-12-21 Temperature log (m30, user): chip and camera every 10 s, the last 6 h in PSRAM for the phone
+  (`GET /api/temps`, Settings > Camera), every sample appended at once to `/OAFE/LOGS/TEMP_<yyyymmdd>.csv` (UTC;
+  `TEMP_NODATE.csv` without a clock) by its own task; the loop never waits on it. A stack carries the median camera
+  temperature (`CCD-TEMP`) and its JPEG the EXIF Temperature tag.
+- 2026-12-21 A tool controls a GET only with no `Origin` and `X-OAFE-Tool: 1` (m30); a request with neither header is
+  a navigation or an image load, never control (POSTs keep the no-`Origin` rule of 2026-12-11).

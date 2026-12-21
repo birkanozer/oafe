@@ -85,7 +85,8 @@ What the files say about themselves:
 - **Stacked JPEG**: the same in its EXIF block, which photo apps and galleries show: the date (UTC), exposure, ISO
   (100 x gain), focal length, the telescope as the camera make and the optics as the model, the target, stack count and
   pointing in the description, the other FITS values as text in the user comment (`KEY=value`), and GPS only as
-  **Location in images** allows.
+  **Location in images** allows, and the camera sensor's temperature as the EXIF Temperature tag when the stack has
+  one (the median of its frames' readings, the same value as `CCD-TEMP`; none without a reading).
 
 ## Sky brightness
 
@@ -145,7 +146,7 @@ A master from before binning (full resolution, no keys in its name) is listed wi
 
 The FITS files carry the camera's mode: `XBINNING` and `YBINNING` (2), `OAFEMODE` (`b2ispB`), `OAFETEMP` (the step, `notemp` without a reading),
 `OAFEVTS` (the sensor's frame length written), `EXPTIME`, `OAFEDIE` (the ESP32's die temperature, for information only),
-`CCD-TEMP` (the camera sensor's temperature in °C, on every frame with a reading),
+`CCD-TEMP` (the camera sensor's temperature in °C, on every frame with a reading; in a stack the median of its frames' readings),
 and in a master `OAFEBIAS` (the median of its bias frames) and `STACKCNT` (frames combined). A stack's `HISTORY` lists
 the bias, the master used and the range of the dark scale k.
 
@@ -190,10 +191,11 @@ OAFE/DARKS/RUNS/                 one folder per dark run (target DARK), its prev
 OAFE/NIGHTS/<night>/DARKRUNS/    an older Link's dark runs (listed, never moved)
 OAFE/CATALOG/                    the star and object catalogs (Settings > SD card)
 OAFE/BACKUP, OAFE/FIRMWARE       the Drive's settings backups and the Drive firmware the Link downloaded
+OAFE/LOGS/                       the temperature log (TEMP_<yyyymmdd>.csv, one line every 10 s)
 ```
 
-Names: [Files on the card](Camera-and-Imaging#files-on-the-card). Settings > SD card lists `OAFE/BACKUP` and
-`OAFE/FIRMWARE` (name, size, date) for downloads. Nothing outside these folders is reachable from the phone, and the
+Names: [Files on the card](Camera-and-Imaging#files-on-the-card). Settings > SD card lists `OAFE/BACKUP`,
+`OAFE/FIRMWARE` and `OAFE/LOGS` (name, size, date) for downloads. Nothing outside these folders is reachable from the phone, and the
 phone cannot upload images.
 
 ## A card from an older layout or another tool

@@ -363,6 +363,7 @@ share (below):
   - Their other LX200 commands are answered by the arbiter in their own shape (`:MS#` `1Not in control#`) before
     anything sees them (`prime::watchCmd`, a default-deny read list).
   - GETs that take something are control too: the `:81` live view (`?id=`), `/api/cam/frame?img=1`, lease renewals.
+    A tool's such GET (no `Origin`) sends `X-OAFE-Tool: 1` (a navigation, an `<img>` or a cross-site page cannot set it).
   - Watchers hold at most one of the two WebSocket slots, so the prime always gets one.
 
   Takeover: `POST /api/prime {"take":true}`. With the prime's socket live (open, or closed under 5 s ago), the prime
@@ -463,7 +464,7 @@ share (below):
     published as mounted, so nothing else touches it yet). First the layout: a card with the marker `/OAFE/LAYOUT` is
     the Link's; without it, everything under `/OAFE` is scanned and only what the Link makes may be there
     (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/}`,
-    `DARKS/*.fits|*.txt`, `DARKS/RUNS/<run>/`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `boot-check.txt`, `*.part`; run folders' own files
+    `DARKS/*.fits|*.txt`, `DARKS/RUNS/<run>/`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `LOGS`, `boot-check.txt`, `*.part`; run folders' own files
     are not looked into; nothing outside `/OAFE` is looked at). Anything else (an older layout's `SESSIONS`, `SHOTS`, `RAW`,
     `STACK`, `DARK`, another tool's files), or a folder that cannot be read, makes the layout unknown (the scan stops
     after more than 8 such entries): nothing is written, not even the folders or `boot-check.txt`; `sd::writable()`
@@ -475,7 +476,7 @@ share (below):
     nocard). The unknown entries stay untouched and are never listed. An empty card (a fresh format) or one holding only
     the Link's files gets the marker at once (a failed write: `"error":"marker"` too). No
     migration of older layouts: nothing is renamed or moved at mount (decision 2026-12-07). Then the expected tree
-    `/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`, `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`: a missing folder is
+    `/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`, `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`, `/OAFE/LOGS`: a missing folder is
     made (a file in its way is an error, left as it is); leftover `*.part` files (the catalog's) in `CATALOG`, `DARKS`, `FIRMWARE`, `BACKUP` (never `/OAFE` itself) are
     removed (at mount no writer can hold one, and the Link has no clock to compare dates); a catalog swap cut by a
     power loss is finished or undone (`stars.bin.old`); a run folder in a night's `RAWS` or `DARKRUNS`, or in `DARKS/RUNS`, without its stack
@@ -485,6 +486,25 @@ share (below):
     "errors","strangers","sessions":[...],"foreign":[...]}` (`foreign`: the first unknown entries). A card that answers
     but does not mount is never formatted on its own: `"check":{"state":"unreadable"}` and the page offers the Format
     (with its confirm).
+  - *Temperature log* (`hw/TempLog`, `core/TempLog`; m30). The loop task samples every 10 s at the die timer: the ESP32 die
+    (`temperatureRead()`, loop task only) and the camera NTC (`camtemp::read()`, only when trusted, else none) with the
+    SNTP UTC seconds (0 before the clock is set) and the uptime. The newest 2160 samples (6 h, 12 bytes each) live in a PSRAM
+    ring under a mutex; each sample also goes into a 12-deep queue (a full queue drops its oldest and counts it) to a
+    writer task (core 0, idle priority + 1, a 4 KB stack in PSRAM: it never touches flash, so no permanent internal RAM) that appends one line through `sd::job`, only while `sd::writable()`, to
+    `/OAFE/LOGS/TEMP_<yyyymmdd>.csv` (UTC date of the sample; `TEMP_NODATE.csv` with no clock): header
+    `utc,uptime_s,chip_c,camera_c`, `utc` as `YYYY-MM-DDTHH:MM:SSZ` (empty with no clock), `camera_c` empty with no
+    reading; the file is opened and closed per line (a pulled card loses one line) and a file that does not end in a
+    newline gets one first (a torn last line; readers skip a line that does not parse). No card: RAM only.
+    `GET /api/temps` (read-only, open to every page): `{"step":60,"now":<utc s of the newest point or 0>,"up":<its uptime s>,
+    "chip":[45.2,...],"cam":[null,23.4,...]}`, oldest first, one decimal, `null` = no camera reading in that minute, point i at
+    `now - (n - 1 - i) x step`; the ring is empty after a boot (no gap bridging). The points are one-minute means of the 10 s
+    samples (`core/TempLog minuteMeans`: groups of 6 counted back from the newest, the oldest group may be shorter; at most 360
+    points, ~4-5 KB, so the httpd task is not held by a 25 KB reply; the ring and the card CSV stay at 10 s). The ring is copied under the
+    mutex into a second PSRAM buffer (the loop's push never waits for it: a busy mutex skips the ring push, the card still gets the sample), then sent in 1 KB chunks (never built whole in internal RAM). The files
+    API lists and downloads `OAFE/LOGS` (`text/csv`). An image older than this one treats `/OAFE/LOGS` as a foreign
+    folder (Format or Use anyway on the phone) only on a card without the `/OAFE/LAYOUT` marker: a marked card skips the
+    scan, and the marker is written for every empty or Link-only card. `TEMP_NODATE.csv` collects every boot with no clock
+    (own access point only): the `uptime_s` column going back down marks a reboot.
   - *The nights tree* (`core/Nights`; v0.21). Every name is UTC; the night is the local date of the evening, from
     10:00 local solar time (`nightOf`: the date of `utc + lon/15 h - (12 h - cfg::kNightSwitchBeforeNoonH)`, the
     longitude the Link reads from the Drive with `:Gg#` at boot and after a client's `:Sg`), noon to noon UTC with no
@@ -594,7 +614,7 @@ share (below):
     instead of being read on.
 - **Camera (`/api/cam`, live view on :81).** esp32-camera from the Arduino core (Apache-2.0), sensor detected at
   init (OV5640, OV2640, OV3660 and the driver's others), JPEG, two frame buffers in PSRAM sized for the sensor's
-  largest frame. One camera task on core 0 owns the sensor: init (at boot; after a failure only on
+  largest frame. One camera task on core 0 owns the sensor (the esp32-camera driver's own capture task runs on core 1, `CONFIG_CAMERA_CORE1`, away from WiFi and lwIP, and the driver grabs with `CAMERA_GRAB_WHEN_EMPTY`: no capture while nobody reads frames, the live view drains the stale pair on start, autofocus drops two frames): init (at boot; after a failure only on
   `POST /api/cam {"init":true}`), settings, frame grabs and the MJPEG live view. The live view
   (`http://<bridge>:81/stream`, `multipart/x-mixed-replace`) is its own small raw-socket server, not the main httpd,
   so a slow viewer (dropped when a frame has not gone out within 2 s) never holds up a page, a WebSocket STOP or the loop; one viewer,
@@ -784,7 +804,7 @@ share (below):
 - **Card files (`/api/cam/file`, `/api/files`, `/api/images`; `net/Files`, rules in `core/Files`).**
   The phone's Images page, the Camera page's Last stack links and Settings > SD card's folder list reach the card's
   `OAFE/NIGHTS` (the nights, their `STACKED`, `RAWS`, `DARKRUNS` and one level of run folders; NIGHTS and a night
-  folder hold no reachable files), `OAFE/DARKS` (and `RUNS` with one level of dark run folders), `OAFE/BACKUP` and `OAFE/FIRMWARE`, nothing else: card-relative paths of
+  folder hold no reachable files), `OAFE/DARKS` (and `RUNS` with one level of dark run folders), `OAFE/BACKUP`, `OAFE/FIRMWARE` and `OAFE/LOGS`, nothing else: card-relative paths of
   `[A-Za-z0-9._-]` parts (1..96 chars, no leading or trailing dot, no `..`), checked after %-decoding. One worker task
   (the old `camfile` task; now a 6 KB stack in PSRAM, as it never writes flash or NVS, logging its low-water mark)
   does every request, one at a time with one more waiting (503 busy beyond that; each holds its httpd session); GETs reach it through `httpd_req_async_handler_begin`, so the httpd task never touches the card and a

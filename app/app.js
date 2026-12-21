@@ -13,6 +13,7 @@ import "./bench.js";
 import "./zenith.js";
 import "./images.js";
 import "./camset.js";
+import "./temps.js";
 import "./optics.js";
 import "./guide.js";
 import "./solve.js";

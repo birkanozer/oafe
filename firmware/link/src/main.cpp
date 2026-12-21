@@ -30,6 +30,7 @@
 #include "hw/Darks.hpp"
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
+#include "hw/TempLog.hpp"
 #include "net/Console.hpp"
 #include "net/Http.hpp"
 #include "net/Log.hpp"
@@ -363,6 +364,7 @@ void setup()
     optics::begin();  // the optics settings from NVS, before anything reads the pixel scale; before wifi::begin (which
                       // writes the hotspot list on a fresh Link): the upgrade check looks at keys earlier firmware left
     camtemp::setup();  // the camera temperature sensor's setting (NVS)
+    templog::begin();  // the temperature log's ring and card writer (off when out of memory)
     prime::begin();   // the controlling phone from NVS, before the first WebSocket upgrade
     robin.begin();
     update::begin();   // the update channel from NVS
@@ -593,7 +595,9 @@ void loop()
     if (dieAt == 0 || now - dieAt >= 10000)
     {
         dieAt = now ? now : 1;
-        session::noteDie(temperatureRead());
+        const float die = temperatureRead();
+        session::noteDie(die);
+        templog::add(die, now);  // the temperature log (chip + camera NTC)
     }
     camtemp::tick(now);  // the camera NTC, every 2 s
     catalog::tick(now, online);                      // the fetch of a missing star catalog

@@ -238,14 +238,14 @@ move).
 
 ## Camera
 
-| Camera, first screen | Scrolled: Framing nudges, Autofocus, Imaging session | Scrolled: Start session, Last stack, Guiding | Scrolled: the end of Guiding |
-| --- | --- | --- | --- |
-| ![Camera, first screen: Optics, target, picture, Frame and Live, Start session, Centre on target and Keep centred](images/web-04-camera-00.png) | ![Camera scrolled: RA and DEC nudges, Autofocus, the start of Imaging session](images/web-04-camera-00-2.png) | ![Camera scrolled: Start session, Advanced, Last stack, the start of Guiding](images/web-04-camera-00-3.png) | ![Camera scrolled: the end of Last stack and the Guiding card](images/web-04-camera-00-4.png) |
+| Camera, first screen | Scrolled: Start, Advanced, Framing, Autofocus | Scrolled: Last stack | Scrolled: Sky test, Measure sky, Guiding | Scrolled: the end of Guiding |
+| --- | --- | --- | --- | --- |
+| ![Camera, first screen: Optics, target, picture, Frame and Live, Start session and the start of the Imaging session card](images/web-04-camera-00.png) | ![Camera scrolled: the Start button saying what it starts, Advanced, Framing, Autofocus with its one-line hint](images/web-04-camera-00-2.png) | ![Camera scrolled: the end of Autofocus and Last stack](images/web-04-camera-00-3.png) | ![Camera scrolled: Sky test, Measure sky and the start of Guiding](images/web-04-camera-00-4.png) | ![Camera scrolled: the end of the Guiding card](images/web-04-camera-00-5.png) |
 
 From the top: the **Optics** dropdown, the target line, the picture (**Frame** or **Live** under it, and at the eyepiece a **Start session** shortcut: the same as the button on the Imaging session card; at the finder **Guide
 view** or Live) with its overlays, the cog for the view settings and the camera button (**Single shot**: a session of one frame), then the
-**Framing** card (Centre on target, RA/DEC nudges, Keep centred), the **Imaging session** card (Frame preset or Auto,
-Shots, Start session, Advanced), **Last stack**, **Sky test** (a standard test of the rig, opens with a tap), **Measure sky** (the sky value at the zenith, one tap) and **Guiding** (automatic, no Start; the opt-in polar correction from
+**Imaging session** card (Frame preset or Auto, Shots, Start, which says what it starts, e.g. "Start: 10 s, x2, 10 frames", and Advanced),
+the **Framing** card (Centre on target, RA/DEC nudges, Keep centred), **Autofocus**, **Last stack**, **Sky test** (a standard test of the rig, opens with a tap), **Measure sky** (the sky value at the zenith, one tap) and **Guiding** (automatic, no Start; the opt-in polar correction from
 the guide drift). With no camera one card says what still works, with Retry. Plate solving and polar alignment are on
 [Align](#align). Every box: [Camera and Imaging](Camera-and-Imaging).
 
@@ -315,6 +315,16 @@ with its own focal length: see [Camera and Imaging](Camera-and-Imaging#telescope
 
 Every field: [Dark frames](Camera-and-Imaging#dark-frames) and [Autoguiding](Camera-and-Imaging#autoguiding).
 
+![Temperatures card: chip and camera lines, now, min and max, the CSV link](images/web-06-settings-10-camera-temperature-chart.png)
+
+**Temperatures.** At the bottom of the tab, under the camera temperature sensor: a chart of the Link's chip temperature (solid line) and the camera sensor's (dashed
+line), the last 6 hours as one-minute means, with now, min and max under it. The camera line appears only with the camera
+temperature sensor fitted and trusted; it has a gap where there was no reading. The card refreshes every
+minute while the tab is open. Every sample (one every 10 s, not the minute means) is also written to the SD card, in `/OAFE/LOGS`, one CSV per UTC day
+(`TEMP_<yyyymmdd>.csv`, or `TEMP_NODATE.csv` while the Link has no clock; there the `uptime_s` column going back down marks a reboot) with the columns `utc,uptime_s,chip_c,camera_c`;
+**Download today's log (CSV)** saves today's file, and Settings > SD card lists the folder for the older days. Without a card
+the chart still works (RAM only) but nothing is kept past 6 hours or a reboot.
+
 ## Settings > Network
 
 ![Network](images/web-06-settings-11-network.png)
@@ -354,7 +364,7 @@ Every field: [Dark frames](Camera-and-Imaging#dark-frames) and [Autoguiding](Cam
 | **Cancel the build** | Stops the running build and deletes what it downloaded. |
 | **Catalog file (stars.bin, stars.ids or objects.bin)**, **Upload to the card** | Upload one made on a PC, in 64 KB pieces (the page tells the three apart by their first bytes). STOP keeps working; the old file stays until the new one is complete. |
 | Credits | "Objects: OpenNGC (Mattia Verga and contributors), CC BY-SA 4.0, built on your Link. Star names: IAU WGSN list, CC BY." |
-| Folders | `OAFE/BACKUP` (the Drive's settings backups) and `OAFE/FIRMWARE` (Drive firmware the Link downloaded): name, size, date, download. Images are on the Images page. |
+| Folders | `OAFE/BACKUP` (the Drive's settings backups), `OAFE/FIRMWARE` (Drive firmware the Link downloaded) and `OAFE/LOGS` (the temperature log, one CSV a day): name, size, date, download. Images are on the Images page. |
 
 More: [Star Catalog](Star-Catalog).
 
@@ -363,7 +373,7 @@ everything under `/OAFE` is the Link's own. A card with files from an older layo
 written until you choose Format or Use anyway on the Images page
 ([A card from an older layout or another tool](Images-and-Sessions#a-card-from-an-older-layout-or-another-tool));
 the Link still reads it meanwhile (the catalogs for plate solving, images, downloads). On its own card it makes the
-missing folders (`/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`, `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`), removes
+missing folders (`/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`, `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`, `/OAFE/LOGS`), removes
 its own leftover `*.part` files (one that is a stack's only copy is put back in place instead) and lists sessions whose stack never finished. It never moves or renames your files,
 never deletes photos, frames, stacks or darks, and never formats on its own. The last result is in
 `OAFE/boot-check.txt`.

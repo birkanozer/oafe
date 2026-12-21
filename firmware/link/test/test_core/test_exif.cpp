@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <string>
@@ -34,7 +35,7 @@ size_t typeSize(uint16_t t)
         case 1: case 2: case 7: return 1;
         case 3: return 2;
         case 4: return 4;
-        case 5: return 8;
+        case 5: case 10: return 8;
         default: return 0;
     }
 }
@@ -165,6 +166,30 @@ TEST(ExifTest, FieldsFromTheFitsHeader)
               "XBINNING=2 OAFEBIAS=67.25 BAYERPAT=GRBG OAFEMODE=b2ispB OBJCTRA=05 35 17.3 OBJCTDEC=-05 23 28");
     // Location Off: no GPS IFD at all.
     EXPECT_FALSE(p.hasGps);
+}
+
+// m30 t05: the stack's median sensor reading is EXIF Temperature (0x9400, SRATIONAL, C), the FITS CCD-TEMP value; no
+// reading, no tag (the chip's temperature is never written here).
+TEST(ExifTest, TemperatureTagFromTheStacksCcdTemp)
+{
+    FitsHeader h = stack(nullptr);
+    h.die        = 58.5;
+    uint8_t buf[bridge::kExifMax];
+    size_t n = exifApp1(h, buf, sizeof(buf));
+    ASSERT_GT(n, 0u);
+    EXPECT_EQ(parse(buf, n).exif.count(0x9400), 0u);  // no camera reading: no tag, whatever the die says
+    for (const double c : {-22.96, 7.0, 21.5})
+    {
+        h.ccd = std::round(c * 10) / 10;
+        n     = exifApp1(h, buf, sizeof(buf));
+        ASSERT_GT(n, 0u);
+        const Parsed p = parse(buf, n);
+        ASSERT_EQ(p.exif.count(0x9400), 1u);
+        const Entry &e = p.exif.at(0x9400);
+        EXPECT_EQ(e.type, 10);  // SRATIONAL
+        EXPECT_EQ(e.count, 1u);
+        EXPECT_NEAR(static_cast<double>(static_cast<int32_t>(rd32(&e.v[0]))) / static_cast<int32_t>(rd32(&e.v[4])), h.ccd, 1e-9);
+    }
 }
 
 TEST(ExifTest, ShortExposureAndNoOptics)
@@ -326,6 +351,7 @@ TEST(ExifTest, EveryKeyInTheComment)
     h.bias       = 255;
     h.sky        = &sky;
     h.benchVer   = "oafe-bench 1";
+    h.ccd        = -22.96;  // the Temperature tag is in the fullest block too
     h.hasLat = h.hasLon = true;
     h.siteLat           = -89.999999;
     h.siteLon           = -179.999999;

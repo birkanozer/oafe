@@ -324,9 +324,13 @@ void run(void *)
         // The finder's automatic guide loop may still hold the camera: it ends within one loop frame and the RAW
         // teardown once hw/Guide sees this run (cam::grabJpeg refuses while a session job runs).
         const uint32_t t0 = millis();
-        while (session::active() && !aborted() && millis() - t0 < kCamWaitMs)
+        // ... and the live view coming back after it (cam::readySoon): the sweep's frames are the live view's.
+        while ((session::active() || (cam::readySoon() && !cam::liveBack())) && !aborted() && millis() - t0 < kCamWaitMs)
             vTaskDelay(pdMS_TO_TICKS(50));
-        sweep();
+        if (!aborted() && !cam::liveBack())
+            finish(AfState::Failed, "nocam");  // no focuser move without the camera (a failed restore, the wait's end)
+        else
+            sweep();
         mem::log("autofocus end");
     }
 }
@@ -447,7 +451,7 @@ esp_err_t postAuto(httpd_req_t *req)
     // while autofocus runs; run() waits for the camera).
     if ((session::busy() && !guide::autoLoop()) || solve::busy())
         return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
-    if (!cam::ready())
+    if (!cam::readySoon())
         return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
     const FocusState f = focus::port().state();
     // Auto (range or step left out): from the focal ratio at the focuser and the focus mm settings (core afAutoFill).

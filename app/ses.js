@@ -95,12 +95,15 @@ function choice() {
 }
 
 function line() {
-  if (!darks) return void ($("sesLine").textContent = "");
+  if (!darks) return void ($("sesLine").textContent = "", $("sesStart").textContent = t("sesStart"));
   const c = choice(), min = c.exp ? minutes(c.count * (Math.max(c.exp, kFrameMinS) + kStackFrameS) + kFixedS) : 0;
   $("sesPick").hidden = !!custom;
   $("sesShots").closest("label").hidden = c.kind === "ready"; // the plan sets frames and dither
   dither.closest("label").hidden = c.kind === "ready" || c.kind === "moon"; // the Moon is never dithered
   $("sesCustom").hidden = !custom;
+  // The Start button says what it starts: "Start: 10 s, x2, 20 frames".
+  const what = c.kind === "auto" ? t("sesAuto", c.gain) : c.kind === "moon" ? t("sesMoon") : c.exp ? c.exp + " s, x" + c.gain : "";
+  $("sesStart").textContent = what ? t("sesStartWith", what + ", " + framesText(c.count)) : t("sesStart");
   if (custom) $("sesCustomText").textContent = t("sesCustomLine", c.exp, c.gain, c.count) + (c.target ? " · " + c.target : "");
   $("sesLine").textContent =
     c.kind === "moon" ? t("sesSumMoon", minutes(c.count * (kMoonFrameS + kStackFrameS) + kFixedS), gbOf(c.count))
@@ -341,11 +344,13 @@ async function startWithDark(c, msg) {
     if (fit) c.count = fit.frames;
   }
   const body = bodyOf(c, c.count);
-  // No master dark for this preset: make it now, later, or go without.
-  const chk = c.have ? null : await darkCheck({ exp: c.exp, gain: c.gain });
+  // No master dark for this preset, or a check that got no answer (409, timeout: said, never skipped): make it now,
+  // later, or go without.
+  const chk = c.have ? { todo: 0 } : await darkCheck({ exp: c.exp, gain: c.gain });
   let later = false;
-  if (chk && chk.todo) {
-    const a = await ask(t("darkNeed", c.exp, c.gain), t("darkNow", minutes(chk.secs)), t("darkLater"), t("darkSkip"));
+  if (!chk || chk.todo) {
+    const a = chk ? await ask(t("darkNeed", c.exp, c.gain), t("darkNow", minutes(chk.secs)), t("darkLater"), t("darkSkip"))
+      : await ask(t("darkChkFail", c.exp, c.gain), t("darkNowAny"), t("darkLater"), t("darkSkip"));
     if (a === true) return !stopped(m) && (await runDarks({ exp: c.exp, gain: c.gain }, body, msg)) && "dark";
     if (a === "alt") later = true;
     else if (a !== "no") return false; // Escape, STOP or another box over it: nothing starts
@@ -447,6 +452,7 @@ on("page", (p) => {
   }, 3000);
 });
 on("show", () => { if (S.page === "camera") load(); });
+on("render", line); // app.js render() resets data-t texts; Start has none, line() sets it
 on("lang", () => { if (S.page === "camera") { stackKey = ""; if (darks) fillPresets(); render(); } });
 // The ready-made option follows the target, the active preset and the object catalog (read on Point).
 const refill = () => {

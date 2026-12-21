@@ -8,7 +8,7 @@ namespace bridge
 {
 namespace
 {
-constexpr uint16_t kByte = 1, kAscii = 2, kShort = 3, kLong = 4, kRational = 5, kUndef = 7;
+constexpr uint16_t kByte = 1, kAscii = 2, kShort = 3, kLong = 4, kRational = 5, kUndef = 7, kSrational = 10;
 
 void le16(uint8_t *p, uint32_t v)
 {
@@ -64,6 +64,13 @@ class Ifd
         for (int i = 0; i < 2 * k; ++i)
             le32(t + 4 * i, nd[i]);
         add(tag, kRational, static_cast<uint32_t>(k), t, static_cast<size_t>(8 * k));
+    }
+    void srational(uint16_t tag, int32_t num, int32_t den)
+    {
+        uint8_t t[8];
+        le32(t, static_cast<uint32_t>(num));
+        le32(t + 4, static_cast<uint32_t>(den));
+        add(tag, kSrational, 1, t, 8);
     }
     void raw(uint16_t tag, uint16_t type, const uint8_t *v, size_t len) { add(tag, type, static_cast<uint32_t>(len), v, len); }
 
@@ -270,6 +277,8 @@ size_t exifApp1(const FitsHeader &h, uint8_t *out, size_t cap)
         exif.rationals(0x920A, nd, 1);  // FocalLength (effective)
     }
     exif.raw(0x9286, kUndef, reinterpret_cast<const uint8_t *>(comment), commentLen);  // UserComment
+    if (std::isfinite(h.ccd))  // Temperature, C: the stack's median sensor reading (m30); never the chip's
+        exif.srational(0x9400, static_cast<int32_t>(std::lround(h.ccd * 10)), 10);
     exif.raw(0xA000, kUndef, reinterpret_cast<const uint8_t *>("0100"), 4);           // FlashpixVersion
     exif.u16(0xA001, 1);                                                              // ColorSpace: sRGB
     exif.u32(0xA002, static_cast<uint32_t>(h.width));                                 // PixelXDimension

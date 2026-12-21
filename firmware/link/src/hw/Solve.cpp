@@ -1647,6 +1647,15 @@ struct ZenithTask : ZenithPort
     const char *aim() override
     {
         char r[96];
+        // Started while the live view was coming back (cam::readySoon): no move until it is back, none if it failed.
+        // As autofocus waits: the finder's guide loop's last frame (yielding to this job) or the Frame loop's close, then the
+        // restore's two inits with the memory recover between.
+        const uint32_t t0 = millis();
+        while (cam::readySoon() && !cam::liveBack() && !solve::stopRequested() &&
+               millis() - t0 < static_cast<uint32_t>(cfg::kGuideExpMax * 1000) + 15000)
+            vTaskDelay(pdMS_TO_TICKS(50));
+        if (!cam::liveBack())
+            return solve::stopRequested() ? "stopped" : "nocam";
         if (!session::masterFor(j.zen.exp, j.zen.gain))  // ruling (a): no master dark, no move (this task may wait on the card)
         {
             blog::printf("zenith: no master dark for %.3f s x%d\n", j.zen.exp, j.zen.gain);
@@ -2717,7 +2726,7 @@ esp_err_t postZenith(httpd_req_t *req)
         return refuse("409 Conflict", "nocat");
     if (const char *why = opticsScaleError(optics::scale()))
         return refuse("409 Conflict", why);
-    if (!cam::ready())
+    if (!cam::readySoon())
         return refuse("503 Service Unavailable", "nocam");
     // Loose totals (core/MemBudget): the binned frame's RAW and buffers, then the photometry's catalog.
     // (the finder's automatic guide loop gives its RAW buffers back first: not counted, as a solve's).

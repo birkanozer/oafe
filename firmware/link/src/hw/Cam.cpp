@@ -76,6 +76,7 @@ int viewerFd = -1;
 char viewerId[prime::kIdLen + 1] = "";  // the viewer's phone id (?id=): a handover closes a viewer that lost control
 std::atomic<bool> recheck{false};       // recheckViewer(): the camera task looks at it next pass
 std::atomic<uint32_t> liveWantMs{0};  // a live view request refused during a RAW run (liveHeld); 0 none
+std::atomic<bool> restoring{false};   // a RAW run or its live view restore (readySoon, liveBack): cleared after the restore
 struct Incoming
 {
     int fd         = -1;  // a connection whose request head is being read (one at a time, others wait in the backlog)
@@ -181,7 +182,10 @@ void startCamera()
     c.jpeg_quality     = cfg::kCamJpegQuality;
     c.fb_count         = 2;
     c.fb_location      = CAMERA_FB_IN_PSRAM;
-    c.grab_mode        = CAMERA_GRAB_LATEST;
+    // Once both buffers wait unread the driver starts no frame (no DMA into PSRAM) until one comes back: no capture
+    // with no viewer (bench m30: an idle LATEST live view cost WiFi 59-557 ms pings after boot). startViewer drops the
+    // stale pair; autofocus already drops two (kAfDropFrames).
+    c.grab_mode        = CAMERA_GRAB_WHEN_EMPTY;
     c.jpeg_buffer_size = static_cast<size_t>(kCamFramesize[FRAMESIZE_5MP].width) * kCamFramesize[FRAMESIZE_5MP].height / 5;
     // Its 16 KB DMA buffer is the RAW DMA reserve's block itself only when no block of its own is free (an aged heap
     // after a session): a live view left Failed refuses every camera job until POST init. Kept until its deinit.
@@ -396,6 +400,9 @@ void startViewer(int fd)
         ::close(fd);
         return;
     }
+    while (esp_camera_available_frames())  // frames left from before this viewer (GRAB_WHEN_EMPTY): maybe minutes old
+        if (camera_fb_t *fb = esp_camera_fb_get())
+            esp_camera_fb_return(fb);
     viewerFd = fd;
     fpsMs    = millis();
     fpsCount = 0;
@@ -559,6 +566,7 @@ void restoreLiveView(const CamStatus &was)
         mem::recover("live view");
         startCamera();
     }
+    restoring = false;
     inSession = false;
     CamSettings c{};
     c.hasFramesize = true;
@@ -589,6 +597,7 @@ void runSession(const session::Job &job)
     portENTER_CRITICAL(&lock);
     const CamStatus was = shared;
     portEXIT_CRITICAL(&lock);
+    restoring = true;  // the state stays a stale Ready until the restore
     if (viewerFd >= 0)
         dropViewer();
     inSession = true;
@@ -613,6 +622,7 @@ void runSolveExposure(const solve::Exposure &e)
     portENTER_CRITICAL(&lock);
     const CamStatus was = shared;
     portEXIT_CRITICAL(&lock);
+    restoring = true;
     if (viewerFd >= 0)
         dropViewer();
     inSession = true;
@@ -628,9 +638,8 @@ void runSolveExposure(const solve::Exposure &e)
     solve::exposureDone(e.seq, stars, n, error, sat, lum);
 }
 
-// ponytail: the sensor free-runs into its buffers with no viewer too (the driver has no pause short of deinit); a slow
-// viewer delays settings and autofocus frames by up to kCamFrameMs once, then it is dropped. Upgrade path:
-// esp_camera_deinit after a while without a viewer if the heat or current shows on the bench.
+// With no viewer the sensor stays powered and clocked but nothing is captured (GRAB_WHEN_EMPTY: both buffers full);
+// a slow viewer delays settings and autofocus frames by up to kCamFrameMs once, then it is dropped.
 void run(void *)
 {
     if (!openListener())
@@ -808,6 +817,16 @@ void requestOn()
 bool ready()
 {
     return state() == CamState::Ready;
+}
+
+bool readySoon()
+{
+    return restoring || ready() || restoring;  // set before its Starting, cleared after its end: no gap between the reads
+}
+
+bool liveBack()
+{
+    return !restoring && ready();
 }
 
 void recheckViewer()

@@ -85,7 +85,7 @@ class FakeFs : public Fs
 };
 
 const char *const kTree[] = {"/sd/OAFE",          "/sd/OAFE/NIGHTS",   "/sd/OAFE/DARKS", "/sd/OAFE/CATALOG",
-                             "/sd/OAFE/FIRMWARE", "/sd/OAFE/BACKUP"};
+                             "/sd/OAFE/FIRMWARE", "/sd/OAFE/BACKUP",   "/sd/OAFE/LOGS"};
 const std::string kN5     = "/sd/OAFE/NIGHTS/2026-12-05";
 const std::string kLayout = std::string("/sd") + kMarker;
 
@@ -127,6 +127,7 @@ void oursOnly(FakeFs &fs)
     fs.file("/sd/OAFE/CATALOG/objects.bin.sha256");
     fs.file("/sd/OAFE/FIRMWARE/robin-robin_e3-firmware.bin");
     fs.file("/sd/OAFE/BACKUP/settings-20261205.txt");
+    fs.file("/sd/OAFE/LOGS/TEMP_20261205.csv");
     fs.file("/sd/OAFE/boot-check.txt");
     fs.file("/sd/DCIM/IMG_0001.jpg");  // outside /OAFE: never looked at
     fs.dir("/sd/OAE");
@@ -137,7 +138,7 @@ TEST(SdCheckTest, EmptyCardGetsTheWholeTreeAndTheMarker)
 {
     FakeFs fs;
     const Report r = check(fs, "/sd");
-    EXPECT_EQ(r.created, 6);
+    EXPECT_EQ(r.created, 7);
     EXPECT_EQ(r.errors, 0);
     EXPECT_TRUE(r.marked);
     EXPECT_FALSE(r.unknown);
@@ -145,7 +146,7 @@ TEST(SdCheckTest, EmptyCardGetsTheWholeTreeAndTheMarker)
         EXPECT_EQ(fs.kind(d), Kind::Dir) << d;
     EXPECT_EQ(fs.kind(kLayout), Kind::File);
     EXPECT_EQ(fs.text[kLayout], kMarkerText);
-    EXPECT_EQ(json(r), R"({"state":"repaired","created":6,"removed":0,"restored":false,"unstacked":0,"errors":0,)"
+    EXPECT_EQ(json(r), R"({"state":"repaired","created":7,"removed":0,"restored":false,"unstacked":0,"errors":0,)"
                        R"("strangers":0,"sessions":[],"foreign":[]})");
 }
 
@@ -307,6 +308,7 @@ TEST(SdCheckTest, AnythingTheLinkDoesNotMakeIsAStranger)
         {"/sd/OAFE/CATALOG/sub", true},
         {"/sd/OAFE/FIRMWARE/old", true},
         {"/sd/OAFE/BACKUP/old", true},
+        {"/sd/OAFE/LOGS/old", true},
     };
     for (const auto &c : cases)
     {
@@ -338,7 +340,7 @@ TEST(SdCheckTest, UseAnywayWritesTheMarker)
     EXPECT_EQ(fs.text[kLayout], kMarkerText);
     EXPECT_FALSE(r.unknown);
     EXPECT_TRUE(r.marked);
-    EXPECT_EQ(r.created, 5);
+    EXPECT_EQ(r.created, 6);
     EXPECT_EQ(r.errors, 0);
     EXPECT_EQ(fs.kind("/sd/OAFE/RAW/x.part"), Kind::File);  // not one of the folders it cleans
     const auto after = fs.nodes;
@@ -368,7 +370,7 @@ TEST(SdCheckTest, MarkerThatCannotBeWrittenIsReported)
     r               = check(empty, "/sd");
     EXPECT_FALSE(r.unknown);
     EXPECT_TRUE(r.markerFailed);
-    EXPECT_EQ(r.created, 6);
+    EXPECT_EQ(r.created, 7);
     EXPECT_NE(json(r).find(R"({"state":"errors","error":"marker",)"), std::string::npos) << json(r);
 }
 

@@ -463,6 +463,15 @@ def utcnow():
 OFFSET = datetime.datetime(2026, 12, 1, 20, 0, 0) - utcnow()
 
 
+def temps():
+    """GET /api/temps (m30): 6 h as one-minute means, the chip 40-55 C, the camera 5-15 C with a short gap, ending at the mock's clock."""
+    n = 360
+    chip = [round(47 + 6 * math.sin(i / 43) + 1.5 * math.sin(i / 6), 1) for i in range(n)]
+    cam = [None if 183 <= i < 223 else round(10 + 5 * math.sin(i / 117) - 3 * i / n, 1) for i in range(n)]
+    now = int((utcnow() + OFFSET).replace(tzinfo=datetime.timezone.utc).timestamp())
+    return {"step": 60, "now": now, "up": 7 * 3600, "chip": chip, "cam": cam}
+
+
 LXO = {}  # /mocklx?cmd=...&reply=... replaces one LX200 reply
 OLD = {"on": False}  # /mockold: a v0.19 Drive
 SILENT = re.compile(r"^:(Q|M[ewns]#|MA[LZ]|R[SMCG]#|h[FP]#|F[1-4+\-QFS]#|XS)")  # app/lx.js shapeOf "n"
@@ -824,6 +833,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, json.dumps(body).encode(), "application/json")
         if path == "/api/mount" and path not in STATE["overrides"]:
             return self.send(200, json.dumps(mount()).encode(), "application/json")
+        if path == "/api/temps" and path not in STATE["overrides"]:
+            return self.send(200, json.dumps(temps()).encode(), "application/json")
         if path == "/api/sky/zenith":  # Measure sky (m27): a run POSTed earlier walks its steps by the clock, then ends
             return self.send(200, json.dumps(zenith_state()).encode(), "application/json")
         if path.startswith("/api/"):

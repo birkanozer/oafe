@@ -31,6 +31,7 @@
 #include "hw/Darks.hpp"
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
+#include "hw/TempLog.hpp"
 #include "net/Files.hpp"
 #include "net/NetView.hpp"
 #include "net/Prime.hpp"
@@ -540,7 +541,7 @@ bool begin()
            add("/api/robin/update", HTTP_POST, robinfw::post) && add("/api/robin/update", HTTP_GET, robinfw::get) &&
            add("/api/robin/backups", HTTP_GET, robinfw::backups) &&
            add("/update", HTTP_GET, getUpdatePage) &&
-           add("/api/sd", HTTP_GET, sd::getSd) && add("/api/sd/format", HTTP_POST, sd::postFormat) &&
+           add("/api/sd", HTTP_GET, sd::getSd) && add("/api/temps", HTTP_GET, templog::getTemps) && add("/api/sd/format", HTTP_POST, sd::postFormat) &&
            add("/api/sd/layout", HTTP_POST, sd::postLayout) &&
            add("/api/catalog", HTTP_GET, catalog::getCatalog) && add("/api/catalog", HTTP_POST, catalog::postCatalog) &&
            add("/api/catalog/upload", HTTP_POST, catalog::postUpload) &&
@@ -709,6 +710,14 @@ bool controlAllowed(httpd_req_t *req, const char *body, size_t n)
 
 bool controlGet(httpd_req_t *req)
 {
+    char origin[8], tool[4];
+    bool hasOrigin = false, hasTool = false;
+    readHeader(req, "Origin", origin, sizeof(origin), hasOrigin);
+    // A tool (curl, a script: no Origin) controls as its POSTs do (controlAllowed), but only with X-OAFE-Tool: 1. A
+    // navigation, <img> or <a href> GET carries no Origin either and cannot set a header, nor can a cross-site page
+    // without a CORS preflight, which the Link never answers.
+    if (!hasOrigin && readHeader(req, "X-OAFE-Tool", tool, sizeof(tool), hasTool) && hasTool && std::strcmp(tool, "1") == 0)
+        return true;
     char id[prime::kIdLen + 1];
     phoneId(req, id);
     return prime::control(id);

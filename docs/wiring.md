@@ -197,6 +197,9 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
 - Camera (the board's 24-pin DVP socket, driven since `camera-live`; the map that worked in the spike): XCLK GPIO15
   (20 MHz), SCCB SDA GPIO4 / SCL GPIO5, Y2..Y9 = GPIO11, 9, 8, 10, 12, 18, 17, 16, VSYNC GPIO6, HREF GPIO7, PCLK
   GPIO13, no PWDN/RESET line. The driver also takes LEDC timer 0 / channel 0 (XCLK) and I2C port 1 (SCCB).
+- Camera ribbon length (bench 2026-12-21, 20 MHz XCLK): the camera's own short FPC and a 15 cm FPC extension both give
+  a clean live view (20 fps on the 15 cm one); a 35 cm extension is detected but its live view freezes after about 5 s.
+  Keep the ribbon, extension included, at 15 cm or shorter.
 - Focus ULN2003 IN1-IN4 (camera module): GPIO1, GPIO14, GPIO21, GPIO47.
 - Power: the Drive no longer powers the module. A **Mini-360 buck converter** (MP2307 type, about 17 x 11 x 4 mm,
   input up to about 23 V, set to **5.1 V**) sits inside the camera module (`hardware/camera-cap/`). It is

@@ -62,11 +62,13 @@ struct Cards
 };
 }  // namespace
 
-// Card budget: one 2880-byte block = 36 cards, END included (hw/Session reads every file's data at kFitsBlock). Fullest
+// Card budget: one 2880-byte block = 36 cards, END included (a master's and a frame's header; a light stack's is one or two blocks, read through fitsHeaderBytes). Fullest
 // 16-bit frame (date, object, pointing, site, CFA, VTS, binning, mode, temp, CCD-TEMP, die, k, optics): 36 cards, END
 // the last (a frame never has OAFEBIAS: its card went to CCD-TEMP). Fullest float stack (the same with STACKCNT and the two processing
-// HISTORY cards of core/Session sessionStackHistory, without BZERO/DATAMAX or OAFEK): END is card 36, none free; a master
-// (no pointing, site or optics) has 1 HISTORY and room. A new card in the first block needs a card taken out first
+// HISTORY cards of core/Session sessionStackHistory, without BZERO/DATAMAX or OAFEK): END is card 36 without CCD-TEMP; a stack's
+// median CCD-TEMP (m30) is card 37 and makes the header two blocks, which every stack reader finds through fitsHeaderBytes
+// (the light stacks with the separate optics or the sky already are two). A master (no pointing, site or optics) has 1 HISTORY
+// and room for it in one block. A new card in the first block needs a card taken out first
 // (FitsTest.FullestHeaderFitsOneBlock counts them). m18: the separate optics (TELFOCAL..CAMPOS) and the sky cards come
 // after the optics cards and make the header two blocks (light frames and stacks; FitsTest.FullestTwoBlockHeader counts
 // them): the cards before them stay in block 1 (BAYERPAT and OAFEMODE among them: hw/BayerFix reads only it), the ones
@@ -125,7 +127,7 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
         c.text("OAFETEMP", h.temp, "sensor temperature key, 5 C steps");
     if (h.bias >= 0)
         c.real("OAFEBIAS", h.bias, "ADU, bias level");
-    if (h.bitpix == 16 && std::isfinite(h.ccd))
+    if (std::isfinite(h.ccd))
     {
         char v[24];
         std::snprintf(v, sizeof(v), "%.1f", h.ccd);
@@ -208,7 +210,9 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
         p += len + (e ? 1 : 0);
     }
     // The separate optics or the sky: at least two blocks, blank cards before END, so the HISTORY rewrite keeps the size.
-    if ((o && o->focalLen > 0 && o->telFocal > 0) || sky || (h.benchVer && *h.benchVer))
+    // A light stack with optics and CCD-TEMP (m30) also takes two: its cards may pass 36 once the HISTORY is added. A master has no optics: one block.
+    const bool stackTemp = h.bitpix == -32 && std::isfinite(h.ccd) && o && o->focalLen > 0;
+    if ((o && o->focalLen > 0 && o->telFocal > 0) || sky || (h.benchVer && *h.benchVer) || stackTemp)
         while (c.ok && c.n < kFitsBlock)
             c.raw("");
     c.raw("END");

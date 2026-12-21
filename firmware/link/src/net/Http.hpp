@@ -45,8 +45,9 @@ int readPost(httpd_req_t *req, char *buf, size_t cap);
 bool controlAllowed(httpd_req_t *req, const char *body, size_t n);
 // The X-OAFE-Id header's phone id, "" when there is none or it is not valid. Server task.
 void phoneId(httpd_req_t *req, char out[prime::kIdLen + 1]);
-// A GET that starts work, takes a resource or renews a lease (design P20): the X-OAFE-Id header names a control phone
-// (a GET carries no Origin, so a tool sends the id too). Server task.
+// A GET that starts work, takes a resource or renews a lease (design P20): the X-OAFE-Id header names a control phone;
+// a tool (no Origin) controls with the header X-OAFE-Tool: 1, as its POSTs do in controlAllowed (a tool's POST may
+// start the Frame loop, its GET ?run= must renew the lease). Server task.
 bool controlGet(httpd_req_t *req);
 // Loop task: a POST /api/stop came since the last call (the loop submits :Q# as Arbiter::kHttpStop).
 bool takeStop();

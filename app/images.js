@@ -10,7 +10,7 @@ import { t, errText, getLang, framesText } from "./text.js";
 import { $, S, on, el, ask, sleep, runFile, fetchApi, getJson } from "./ui.js";
 import { commonName } from "./catalog.js";
 
-const ROOTS = ["OAFE/BACKUP", "OAFE/FIRMWARE"]; // the SD card browser; images are the Images page's
+const ROOTS = ["OAFE/BACKUP", "OAFE/FIRMWARE", "OAFE/LOGS"]; // the SD card browser; images are the Images page's
 const fileUrl = (path) => "/api/cam/file?path=" + encodeURIComponent(path);
 
 // A request that may wait behind a download on the Link: 60 s, not the usual 8 s; in the page limiter's long lane,
