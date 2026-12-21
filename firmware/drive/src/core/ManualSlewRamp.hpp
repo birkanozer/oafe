@@ -69,8 +69,36 @@ class ManualSlewGate
     void resumed() { _resume = false; }         // tracking is back (arrival of a move, :XSM0#)
     bool resumeTracking() const { return _resume; }
     // A positional move (step move, jog) starting now ends with tracking if it is on, a move still running stopped it
-    // (compensating) or a manual slew did (disarming does not forget that, the move starting now needs it).
-    bool resumesAfterMove(bool trackingOn, bool compensating) const { return trackingOn || compensating || _resume; }
+    // (compensating) or a manual slew did (disarming does not forget that, the move starting now needs it), or when an
+    // RA/DEC move still running (raDecRunning) would end with tracking (its arrival not set to stay idle, endsIdle false:
+    // a GoTo started from idle, L49); a STOP's ramp-down, a jog or a step move from idle end idle and so does this one.
+    bool resumesAfterMove(bool trackingOn, bool compensating, bool raDecRunning = false, bool endsIdle = true) const
+    {
+        return trackingOn || compensating || (raDecRunning && !endsIdle) || _resume;
+    }
+    // B5: an RA/DEC step or fine move starting now is a step run of its own (:Q# then leaves tracking off) when nothing
+    // else moves RA/DEC, or another step run does; one started inside a GoTo or a jog keeps that move's rule.
+    static bool stepRunStarts(bool raDecRunning, bool stepRun)
+    {
+        return !raDecRunning || stepRun;
+    }
+    // :Q# (Mount::lxStop) while an RA/DEC move still runs: it ends idle, as the LCD's STOP, unless it began while tracking
+    // (trackedBefore: tracking on before the STOP, stopped by a move still running, or a manual slew armed from tracking)
+    // and is not a step run of its own (B5). So a GoTo started from idle, and a jog or step inside one, end idle too.
+    static bool lxStopEndsIdle(bool running, bool stepRun, bool trackedBefore)
+    {
+        return running && (stepRun || !trackedBefore);
+    }
+    // A GoTo or home starting now stops tracking for a catch-up on arrival only when tracking is on: from idle there is
+    // nothing to catch up, and :Q# during it then ends idle (lxStopEndsIdle).
+    static bool moveCatchesUp(bool trackingOn) { return trackingOn; }
+    // Mount::slewStatus()'s RA or DEC bit: that axis's slew stepper or its fine move runs. Upstream hides both while a guide
+    // pulse runs; a step move still running under one (a DEC step with tracking on takes pulses) stays a move, so the
+    // LCD's click is a STOP and :XU#, :GU show it (bench 1B.3b). A fine move never runs with a pulse (each ends the other).
+    static bool axisSlewing(bool guiding, bool slewRunning, bool fineRunning)
+    {
+        return slewRunning || (fineRunning && !guiding);
+    }
     bool accepts(bool busy) const { return _armed && !busy; }  // a :XSX/:XSY speed may be applied
     // :XSM0# does something (ends the slews, restarts tracking) only while armed or the manual flag is still up: once a
     // GoTo, home or jog disarmed it, a late :XSM0# (the bridge sends one when the arming client goes) must

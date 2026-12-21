@@ -82,14 +82,16 @@ edit-minalt         lcd-06-settings-10-edit-minalt
 network             lcd-06-settings-11-network
 network-hotspot     lcd-06-settings-12-network-hotspot
 network-none        lcd-06-settings-13-network-none
-drivers             lcd-06-settings-14-drivers
-motors              lcd-06-settings-15-motors
-motor-ra            lcd-06-settings-16-motor-ra
-motor-ra-edit       lcd-06-settings-17-motor-ra-edit
-motor-ra-2          lcd-06-settings-18-motor-ra-page2
-motor-ra-limits     lcd-06-settings-19-motor-ra-limits
-motor-alt           lcd-06-settings-20-motor-alt
-system              lcd-06-settings-21-system
+network-saved       lcd-06-settings-14-network-saved
+network-saved-list  lcd-06-settings-15-network-saved-list
+drivers             lcd-06-settings-16-drivers
+motors              lcd-06-settings-17-motors
+motor-ra            lcd-06-settings-18-motor-ra
+motor-ra-edit       lcd-06-settings-19-motor-ra-edit
+motor-ra-2          lcd-06-settings-20-motor-ra-page2
+motor-ra-limits     lcd-06-settings-21-motor-ra-limits
+motor-alt           lcd-06-settings-22-motor-alt
+system              lcd-06-settings-23-system
 EOF
 have=$(ls "$build"/png/lcd-*.png | wc -l)
 [ "$n" -eq "$have" ] || { echo "render.sh: $have scenes, $n in the map: name the new scene in the map" >&2; exit 1; }

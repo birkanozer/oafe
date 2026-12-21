@@ -374,7 +374,7 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
   - [ ] Watcher refusals: `409 notprime` on POSTs (with an id and without), `1Not in control#` for `:MS#` on its
         socket, reads still answered; a second watcher socket gets 503 (watchers hold one slot).
   - [ ] Watcher STOP: `:Q#` on its socket and `POST /api/stop` are both taken (the Drive's STOP count moves, a Drive
-        after v0.22.0-beta.3); its `:Qe#` is dropped.
+        after v0.22.0, `:XU#` field 19); its `:Qe#` is dropped.
   - [ ] Stellarium: a zero-size `:MXr0#` on :4030 shows as `stel` "move" for the prime.
   - [ ] Takeover with a live prime: pending, Keep control refuses, then 30 s without an answer hands over and the old
         prime's socket is closed; with no prime socket (closed over 5 s ago) the handover is immediate.
@@ -814,6 +814,9 @@ No change made; decide on the bench.
       catch-up (upstream behaviour, `onStopAll`; the LCD STOP leaves tracking off): a 60 s GoTo gives ~15' and ~1.4 s
       deaf; the wiki says so. Consider changing `onStopAll` (clear `_compensateForTrackerOff`, set
       `_suppressTrackingOnArrival` while an axis runs, as `Mount::stopAll()`); no host test covers `:Q#` mid-slew.
+      Step and fine moves (`:MXr`/`:MXd`, `:XCM`, the LCD's Adjust) and every move begun from idle (a GoTo from idle and a
+      jog or step inside it) no longer resume (m03, `Mount::lxStop`): only a GoTo or jog begun while tracking keeps the
+      upstream rule; still open for those.
 - [ ] (b) `:Q#` does not clear the manual-slew record when no axis runs (`_manual.resumed()` is only in the LCD
       `stopAll()`): a client arms `:XSM1#` from tracking, sends `:Q#`, disconnects: `:XSM0#` restarts tracking after the
       user's STOP. The fix is `_manual.resumed()` in `onStopAll`.

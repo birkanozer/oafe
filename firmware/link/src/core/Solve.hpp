@@ -105,8 +105,62 @@ struct XuMotors
     int siteSet = -1;  // field 16: 1 a site set (or confirmed) since the Drive's boot, 0 not, -1 no such field
     long pmEpoch = -1; // field 18 (v0.22): the pointing model's geometry epoch 0..65535; -1 none sent (an older Drive: no
                        // :XP at all, no points)
+    int stops = -1;    // field 19: the Drive's STOPs since boot, 0..255 wrapping; -1 no such field (an older Drive)
+    int nets  = -2;    // field 20: the saved-network list the Drive holds (0..999), -1 none; -2 no such field (it takes
+                       // no :XNS / :XNC: core/XnPoller kNoNetsField)
+    bool lcd = false;  // field 21: a move started from the Drive's LCD runs (it refuses every other mover meanwhile,
+                       // docs/lx200-extensions.md); false with no such field (an older Drive)
+    int lcdn = -1;     // field 22: the Drive's LCD-move starts, 0..255 wrapping (as field 19); -1 no such field (core LcdStarts)
 };
 bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out);
+// Field 21 of one :XU# reply alone (false: no such field, malformed or a Drive without the LCD UI).
+bool lxXuLcd(const char *reply, size_t n);
+// The Drive's refusal of the Link's own :MS# while its LCD runs a move; a run that meets it (or the lcd flag above) ends
+// with the reason "lcd" ("The mount's LCD is in use"); no STOP follows: the move is the LCD's.
+constexpr const char *kLcdInUseReply = "1LCD in use#";
+// The Drive's LCD-move starts from :XU# field 22 (lcdn, 0..255 wrapping): count() only grows, one per start; a run
+// snapshots it and every :XU# it reads compares (hw/Solve, as DriveStops for the STOPs), so an LCD step that began and
+// ended between two polls (its lcd flag never read as 1) still shows. onXu(-1) (an older Drive, a garbled reply): nothing
+// counted and the baseline kept, so a start between a bad reply and the next good one still counts (an older Drive never
+// sets a baseline); a Drive reset (the count back down) counts as starts, the safe side. Returns whether this reply
+// showed new starts.
+class LcdStarts
+{
+  public:
+    bool onXu(int lcdn)
+    {
+        if (lcdn < 0 || lcdn > 255)
+            return false;
+        const uint32_t d = last_ < 0 ? 0 : static_cast<uint32_t>((lcdn - last_) & 0xFF);
+        last_            = lcdn;
+        count_ += d;
+        return d != 0;
+    }
+    uint32_t count() const { return count_; }
+
+  private:
+    uint32_t count_ = 0;
+    int last_       = -1;
+};
+// The Drive's LCD took the mount since a run's snapshot of LcdStarts::count(): lcd=1 at this read (field 21), or a start
+// counted meanwhile (field 22). shortcut: a step that starts and ends inside one poll AND whose count the Drive does not
+// carry (an older Drive) is never seen; upgrade: none needed, the older Drive has no LCD priority either.
+inline bool lcdTaken(bool lcd, uint32_t starts, uint32_t runStarts)
+{
+    return lcd || starts != runStarts;
+}
+// A read during the Link's own move (hw waitStill): the LCD first ("lcd", no :Q#: an LCD STOP followed by a new LCD move
+// within one poll shows both, and a :Q# would stop that move), then a Drive STOP since the run began ("stopped"), else
+// nullptr.
+inline const char *moveWaitInterrupt(bool lcdTakenNow, bool driveStopped)
+{
+    return lcdTakenNow ? "lcd" : driveStopped ? "stopped" : nullptr;
+}
+// A move of the Link's own the Drive refused with a plain "0" (:MX*) or "0#" (:XCM): `why` is the reason it would end with
+// ("move", "refused"); `taken`: lcdTaken() at the :XU# read right after. Taken: the refusal was the LCD's priority, "lcd".
+const char *lxRefusalReason(const char *why, bool taken);
+// Whether a run ending with `why` owes the Drive a :Q#: never for "lcd", the LCD's move is not ours to stop.
+bool lxHaltOwed(const char *why);
 // The setup lock's error token: "noclock" (as altAzGate), "locksite", "lockhome", nullptr for '0', '\0' (no info) or anything else.
 // The polar loop and Set home from solve / Sync refuse to start with it (the Drive would refuse their commands anyway).
 const char *lxLockVerdict(char lock);
@@ -123,7 +177,8 @@ bool lxParseCompactHms(const char *reply, size_t n, double &deg);
 
 // ---- The Link's ALT/AZ moves (hw/Solve moveAltAz: Correct ALT/AZ, the automatic loop, the guider's nudge) ----
 // The gate before every :MAL/:MAZ, from a fresh :XU#. moved: a client's move or STOP since the caller's snapshot
-// (Arbiter::interventions). nullptr = go, else in this order "moved", "nomotor" (a motor asked for is not fitted or its
+// (Arbiter::interventions). nullptr = go, else in this order "moved", "lcd" (xu.lcd: the Drive's LCD runs a move),
+// "nomotor" (a motor asked for is not fitted or its
 // driver failed), "noclock" (clock asked for: date or time not set), then with `tracking` the mount must track:
 // "stopped" when it is idle after it was seen tracking (`wasTracking`: the LCD's STOP is stopAll, tracking off),
 // "notracking" when idle otherwise; "busy" for any state but idle or tracking.
@@ -138,9 +193,9 @@ struct AltAzAsk
 const char *altAzGate(const XuMotors &xu, const AltAzAsk &ask, bool moved);
 // The automatic run's gate before each of its own moves (the first RA turn, both Go homes, the DEC turn) and before
 // :XHS, from a fresh :XU# (read false: no reply): nullptr = go, else "moved" (a client's move or STOP since the run
-// began), "nomount" (no reply), "trackoff" (idle: the LCD's STOP, which the Link sees only as tracking off, or tracking
+// began), "nomount" (no reply), "lcd" (the Drive's LCD runs a move, :XU# field 21), "trackoff" (idle: the LCD's STOP, which the Link sees only as tracking off, or tracking
 // turned off), "busy" (any other state). The mount must track: every step of the run keeps tracking on.
-const char *alignMoveGate(bool read, int state, bool moved);
+const char *alignMoveGate(bool read, int state, bool moved, bool lcd = false);
 // The wait after a move the Link started (:XU# state 3 while the motors run), one :XU# read at a time (read false: no
 // reply). Done once the state from before the move (-1: idle or tracking) reads twice after 1.5 s; Stopped when it
 // went from tracking to idle, read twice in a row (the LCD's STOP; from idle it cannot be told from the end); Timeout

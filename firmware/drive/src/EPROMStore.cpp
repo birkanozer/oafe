@@ -1182,6 +1182,11 @@ void EEPROMStore::storeALTPosition(int32_t altPosition)
 }
 
 #if USE_LCD_UI == 1
+bool EEPROMStore::siteStored()
+{
+    return isPresent(LATITUDE_FLAG) && isPresent(LONGITUDE_FLAG);
+}
+
 bool EEPROMStore::getUiSettings(uint8_t *out, uint8_t n)
 {
     for (uint8_t i = 0; i < n && i < UI_SETTINGS_BYTES; i++)

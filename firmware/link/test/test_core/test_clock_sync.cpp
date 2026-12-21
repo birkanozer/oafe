@@ -315,6 +315,47 @@ TEST(ClockSyncTest, ADriveResetGetsTheClockAgain)
     EXPECT_EQ(r.next(), "");
 }
 
+// B3: a Drive reset after our :SC was taken and before our :SL: date and time both go again, from the date. Also when
+// the :SL itself landed on the new boot (time set, date not).
+TEST(ClockSyncTest, ADriveResetBetweenDateAndTimeSendsBothAgain)
+{
+    Steps r;
+    r.next();
+    r.reply("-03#");
+    r.next();
+    r.reply(kXuUnset);
+    EXPECT_EQ(r.next(), ":SC11/30/26#");
+    r.reply("1Updating Planetary Data#                              #");
+    EXPECT_FALSE(r.cs.observeXu(kXuUnset, std::strlen(kXuUnset)));  // the reset, before the :SL went
+    EXPECT_EQ(r.next(), ":SC11/30/26#");
+    r.reply("1Updating Planetary Data#                              #");
+    EXPECT_EQ(r.next(), ":SL21:45:10#");
+    r.reply("1");
+    EXPECT_EQ(r.cs.state(), State::Done);
+    const char *timeOnly = "0,0,1,0,0,0,0,00000,11000,0,0,0#";  // the :SL landed on a new boot
+    EXPECT_FALSE(r.cs.observeXu(timeOnly, std::strlen(timeOnly)));
+    EXPECT_EQ(r.next(), ":SC11/30/26#");
+    r.reply("1Updating Planetary Data#                              #");
+    EXPECT_EQ(r.next(), ":SL21:45:10#");
+    r.reply("1");
+    EXPECT_FALSE(r.cs.observeXu(kXuSet, std::strlen(kXuSet)));
+    EXPECT_EQ(r.next(), "");
+}
+
+// A clock someone else set (Skipped) is never resent for a lost date: only our own.
+TEST(ClockSyncTest, ALostDateOfAClockSomeoneSetIsLeftAlone)
+{
+    Steps r;
+    r.next();
+    r.reply("-03#");
+    r.next();
+    r.reply(kXuSet);
+    EXPECT_EQ(r.cs.state(), State::Skipped);
+    const char *timeOnly = "0,0,1,0,0,0,0,00000,11000,0,0,0#";
+    EXPECT_FALSE(r.cs.observeXu(timeOnly, std::strlen(timeOnly)));
+    EXPECT_EQ(r.next(), "");
+}
+
 // Both unset, never seen set: nothing to re-arm (a phone may be mid-way through its own clock commands).
 TEST(ClockSyncTest, UnsetWithoutHavingBeenSetReArmsNothing)
 {

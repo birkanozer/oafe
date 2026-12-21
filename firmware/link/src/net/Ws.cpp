@@ -360,6 +360,13 @@ void adopt(uint8_t index, uint8_t gen, Arbiter &arbiter)
     arbiter.disconnect(idOf(index));  // whatever the previous session left
     p.ctl = control(index);
     arbiter.setWatcher(idOf(index), !p.ctl);  // before its first byte reaches the arbiter
+    char id[prime::kIdLen + 1];
+    portENTER_CRITICAL(&lock);
+    std::memcpy(id, slots[index].id, sizeof(id));
+    if (slots[index].local)
+        id[0] = '\0';  // a tool: only its own slot is itself
+    portEXIT_CRITICAL(&lock);
+    arbiter.setIdentity(idOf(index), id);  // a reconnecting phone's hold release (Z rule)
     p.gen      = gen;
     p.live     = true;
     p.pingMs   = millis();

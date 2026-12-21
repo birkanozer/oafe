@@ -114,13 +114,15 @@ const char *guideCmdError(GuideCmd c);
 // :XU# state field 1 = Tracking (docs/lx200-extensions.md): the only state guide pulses are sent in.
 bool guideMountTracking(const char *reply, size_t n);
 // The mount as one :XU# reply shows it: Unknown (no reply, "#" or malformed), Tracking (1), Moving (2 Slewing, 3 Jogging,
-// 4 Parking, 5 Homing, as RobinMotion), Idle (0, 6 Parked, 7 Fault: not tracking, not moving).
+// 4 Parking, 5 Homing, as RobinMotion), Idle (0, 6 Parked, 7 Fault: not tracking, not moving), Lcd (field 21: a move
+// started from the Drive's LCD runs, whatever the state says: guiding pauses as for Moving, and a calibration ends "lcd").
 enum class XuMount : uint8_t
 {
     Unknown,
     Idle,
     Tracking,
-    Moving
+    Moving,
+    Lcd
 };
 XuMount guideXuMount(const char *reply, size_t n);
 

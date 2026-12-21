@@ -47,7 +47,7 @@ constexpr uint32_t keepMs(Topic t)
 // The mnt body (GET /api/mount and its push): the Link's own last :XU#, :GR#, :GD# replies as the page reads them (one
 // trailing '#' dropped, JSON-escaped) and age, the ms since that :XU# reply came (-1: none yet). Inputs are C strings;
 // the :XU# text past kMntXu bytes and RA/DEC past kMntPos are cut. False when it does not fit cap (kMntBody always does).
-// ponytail: kMntXu holds a 17-field :XU# (about 60 bytes) with room; a longer future reply would be cut (the page then
+// ponytail: kMntXu holds a 22-field :XU# (78 bytes at worst) with room; a longer future reply would be cut (the page then
 // reads fewer fields). Upgrade: raise it with the reply.
 constexpr size_t kMntXu   = 96;
 constexpr size_t kMntPos  = 24;  // "HH:MM:SS#", "sDD*MM'SS#" and their high-precision forms

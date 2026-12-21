@@ -56,6 +56,7 @@ def run(q):
 
 
 NOT_READY = {":XU#": "1,1,1,1,0,0,0,00000,11111,1,20117,-19408,0,0,10101,0,s#"}  # site not set since boot, home missing
+LCD_BUSY = {":XU#": "2,1,1,1,0,0,0,00000,11111,1,20117,-19408,0,0,11111,1,0,0,0,-,1#"}  # field 21: an LCD move runs
 HIST = [[round(1.1 * math.sin(i / 4.0), 2), round(0.7 * math.cos(i / 5.0), 2)] for i in range(60)]
 CALS = {"eyepiece": {"present": True, "date": "2026-12-01T19:02:00Z", "scale": 1.452},
         "finder": {"present": True, "date": "2026-11-30T18:40:00Z", "scale": 7.86}}
@@ -217,6 +218,7 @@ JOBS = [
     {"name": "90-common-02-banner-password", "page": "status", "mock": {"/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2,
      "ssid": "OAFE-Link", "defaultPass": True, "defaultPassIgnored": False, "sta": "", "staIp": "0.0.0.0", "join": "idle"}},
      "clip": "header|#banners"},
+    {"name": "90-common-05-banner-lcd", "page": "status", "mock_lx": LCD_BUSY, "clip": "header|#banners"},
 ]
 
 # The UI audit (shoot.py with SHOT_AUDIT=1): every page and state as a whole page, in every language and phone size.

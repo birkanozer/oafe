@@ -72,14 +72,17 @@ bool ownWifiKnown = false;      // the first :XNG# answer came: until then (5 s 
 // :XU# reply the mount state; a Clock reply to the SNTP clock push
 // (core/ClockSync), a Solve reply to the plate solver (hw/Solve), a Fw reply to the controller update (hw/RobinUpdate),
 // an Ra/Dec reply (:GR#/:GD#, sent only while a page subscribes to the mnt push or guiding runs) to the mount view, a Site reply (:Gg#)
-// to the night rule's longitude (core/ClockSync SiteRead).
-enum class Poll : uint8_t { Other, G, F, U, Clock, Solve, Fw, Ra, Dec, Site };
+// to the night rule's longitude (core/ClockSync SiteRead), a C reply (:XNC) to the LCD's network orders, a Console reply
+// to the USB console's wifi own (:XCS).
+enum class Poll : uint8_t { Other, G, F, U, Clock, Solve, Fw, Ra, Dec, Site, C, Console };
 Poll lastPoll   = Poll::Other;
 bool focusOn    = false;  // the bridge drives the focus motor and answers :F... itself
 Poll unanswered = Poll::Other;  // a command whose reply someone waits for went out and no reply came yet
 uint32_t stopsSeen = 0;         // Arbiter::stops() at the last pass: a new STOP ends a plate solve
 uint32_t focusZeros = 0;        // focus::zeroCount() already known to the Drive: a newer one sends :XNZ# (its Focus home)
 bool driveLocks     = false;    // the last :XU# had the setup lock field (a v0.20 Drive): only it takes :XNZ# and :XNP
+bool driveStopField = false;    // the last :XU# had the STOP count (field 19): only such a Drive takes :XNZ0#
+bool focusUnsetSent = false;    // :XNZ0# went once this Link boot: the Drive's Focus home is not ours any more
 int32_t focusScaleSent = 0;     // the focus half steps per mm (* 10) the Drive was told with :XNP<n>#; 0 = tell it
 bool xuLost            = false; // an :XU# went unanswered: the Drive may have restarted (it forgets :XNP)
 // One :XU# owner: the poller's poll (XnPoller::nextUi, every cfg::kXuPollMs) is the only :XU# the bridge sends. Every
@@ -88,6 +91,8 @@ bool xuLost            = false; // an :XU# went unanswered: the Drive may have r
 // RA turn: stopped yet?) asks for it (xuWanted): the poll goes at once (XnPoller::uiNow), and the reply (or its loss)
 // goes to the modules that were waiting when that poll went out, not to one that asked later.
 RobinMotion robinMotion;  // the Robin's own moving state, from :XU#
+LcdStarts lcdStarts;      // the Drive's LCD-move starts, from :XU# field 22 (hw/Solve run gates, guiding's pause)
+DriveStops driveStops;    // the Drive's STOPs the Link did not write, from :XU# field 19 (hw/Solve run gates)
 netview::Mount mount{};   // the last :XU#, :GR#, :GD# replies for the mnt push (net/NetView)
 enum : uint8_t { kXuGuide = 1, kXuClock = 4, kXuSolve = 8 };
 uint8_t xuWaiters = 0;      // who the :XU# in flight answers
@@ -129,6 +134,7 @@ struct Sink : ClientSink
 
 Arbiter arbiter(robin, sink);
 XnPoller poller;
+NetState net{};  // refreshState(): the polls' WiFi state, the saved list and the channel (the :XNC reply reads it too)
 ClockSync clockSync;  // the Robin's clock from SNTP when no phone sets it
 SiteRead siteRead;    // the site longitude (:Gg#) for the card's night rule
 
@@ -169,18 +175,28 @@ void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in f
         netview::publishMount(mount);
     }
     if (!p)
+    {
         xuLost = true;  // tell it :XNP again, but only once it answers (a silent Drive must not get one per pass)
+        poller.driveNets(kNoNetsField);  // a deaf Drive (or none) gets no :XNC / :XNS until it answers with field 20
+    }
     else if (xuLost)
     {
         xuLost         = false;
         focusScaleSent = 0;
         siteRead.again();  // the Drive may have restarted (a site set on its LCD meanwhile)
     }
+    bool lcdNew = false;  // this reply showed an LCD move start (field 22 counted up), whether or not lcd read 1
     if (p)  // a v0.19 Drive (no lock field) gets no :XNZ# (each would cost it a reply cap)
     {
         XuMotors xm{};
         const bool xuOk = lxParseXuMotors(p, n, xm);
         driveLocks      = xuOk && xm.lock != 0;
+        driveStopField  = xuOk && xm.stops >= 0;
+        poller.driveNets(xuOk ? xm.nets : kNoNetsField);  // field 20: the LCD's saved networks and update channel
+        driveStops.onXu(xuOk ? xm.stops : -1, arbiter.driveQ());  // before solve::onXu below hands this reply over
+        solve::noteDriveStops(driveStops.count());
+        lcdNew = lcdStarts.onXu(xuOk ? xm.lcdn : -1);
+        solve::noteLcdStarts(lcdStarts.count());  // before solve::onXu below, as the STOP count
         siteRead.onXu(xuOk ? xm.siteSet : -1);  // the longitude counts only while the Drive says a site is set
         netview::publishSite(siteRead.site());
         if (clockSync.observeXu(p, n))  // the Drive reset with the Link up: its clock is unset again, set it once more
@@ -194,7 +210,10 @@ void onXu(const char *p, size_t n, uint32_t now)  // p == nullptr: the :XU# in f
     uint8_t st;
     if (p && parseXuState(p, n, st))  // "#" alone (no LCD UI): nothing known, the stale rule lets it go
         robinMotion.onState(st, now);
-    guide::mountState(p ? guideXuMount(p, n) : XuMount::Unknown, xuSentMs);  // automatic guiding: moves, STOPs, tracking
+    XuMount gm = p ? guideXuMount(p, n) : XuMount::Unknown;
+    if (lcdNew && gm != XuMount::Unknown)
+        gm = XuMount::Lcd;  // an LCD step that began and ended between two polls: guiding pauses for it all the same
+    guide::mountState(gm, xuSentMs);  // automatic guiding: moves, STOPs, tracking
     frame::onXu(p, n, arbiter.interventions(), arbiter.gotos());  // a GoTo's end: the automatic Centre on target
     if (w & kXuGuide)
     {
@@ -226,6 +245,7 @@ void Sink::reply(ClientId c, const char *p, size_t n)
     {
         OwnWifi o;
         FocusOrders f;
+        NetOrders no;
         if (lastPoll == Poll::Solve)
         {
             unanswered = Poll::Other;
@@ -235,6 +255,11 @@ void Sink::reply(ClientId c, const char *p, size_t n)
         {
             unanswered = Poll::Other;
             robinfw::onReply(p, n);
+        }
+        else if (lastPoll == Poll::Console)
+        {
+            unanswered = Poll::Other;
+            console::onReply(p, n);
         }
         else if (lastPoll == Poll::Clock)
         {
@@ -251,6 +276,17 @@ void Sink::reply(ClientId c, const char *p, size_t n)
         {
             ownWifi      = o;
             ownWifiKnown = true;
+        }
+        else if (lastPoll == Poll::C && parseXnc(p, n, no))  // the LCD's orders (Settings > Network, System)
+        {
+            if (no.channel != poller.channelSent())  // its pick; an echo of what went out changes nothing
+                update::setChannel(no.channel ? updapi::Channel::Beta : updapi::Channel::Stable);
+            // a join of the list the Drive showed: the tag must still be this one (a phone may have edited it since)
+            if (no.join >= 0 && no.join < net.saved && no.tag == static_cast<int>(poller.netsTag(net)))
+            {
+                blog::printf("wifi: join of saved network %d asked on the LCD\n", no.join + 1);  // names stay out of the log
+                wifi::joinNet(net.savedSsid[no.join]);
+            }
         }
         else if (lastPoll == Poll::U)
         {
@@ -302,7 +338,6 @@ void Sink::reply(ClientId c, const char *p, size_t n)
         kick(c);
     }
 }
-NetState net{};
 uint32_t stateMs = 0;
 }  // namespace
 
@@ -323,6 +358,7 @@ void refreshState(uint32_t now)
         return;
     stateMs = now;
     net     = wifi::state();
+    net.channel = update::channel() == updapi::Channel::Beta ? 1 : 0;
     netview::View v{};
     v.mode = net.mode;
     v.ip   = net.ipv4;
@@ -347,6 +383,7 @@ void setup()
     Serial.setTxBufferSize(4096);
     Serial.begin(115200);
     Serial.setTxTimeoutMs(2);
+    poller.seedTag(esp_random());  // the saved-list tag starts elsewhere each boot: a Drive may hold the last boot's
     // The console's write locks (UART and USB-JTAG VFS) are created at the first stdout write: an IDF error log during
     // an HTTPS loan (esp-tls "select() timeout") put both in the RAW DMA reserve's hole for good (bench 2026-12-10,
     // heap hooks). Created now, before the reserve is taken.
@@ -518,6 +555,8 @@ void loop()
             siteRead.noReply(now);
         else if (unanswered == Poll::Fw)
             robinfw::noReply();
+        else if (unanswered == Poll::Console)
+            console::noReply();
         unanswered = Poll::Other;
         char cmd[40];
         size_t len = 0;
@@ -526,9 +565,17 @@ void loop()
             kind = Poll::Fw;
         else if ((len = solve::nextCommand(cmd, sizeof(cmd))) > 0)
             kind = Poll::Solve;
+        else if ((len = console::nextCommand(cmd, sizeof(cmd))) > 0)  // wifi own: the Drive's Own WiFi row
+            kind = Poll::Console;
         GuidePulse gp;
         if (!guideWaitsXu && guide::ask(gp, guideId))  // a correction: ask the mount whether it tracks (no pulse otherwise)
             guideWaitsXu = true;
+        if (!len && focusOn && driveStopField && !focusUnsetSent)  // this boot's focus counter is not the Drive's home
+        {
+            focusUnsetSent = true;
+            std::memcpy(cmd, ":XNZ0#", 7);  // "1#", dropped; before any :XNZ# of this boot (the next pass)
+            len = 6;
+        }
         if (!driveLocks)  // a zero meanwhile is not sent later to a Drive that rebooted into v0.20 (not zeroed since its boot)
             focusZeros = focus::zeroCount();
         else if (!len && focusOn && focus::zeroCount() != focusZeros)  // a client zeroed the focus: tell the Drive, fire and forget
@@ -568,6 +615,8 @@ void loop()
             kind = cmd[2] == 'R' ? Poll::Ra : Poll::Dec;
         if (!len && (len = poller.next(net, now, cmd, sizeof(cmd))) > 0)
             kind = std::strncmp(cmd, ":XNG", 4) == 0 ? Poll::G : Poll::Other;
+        if (!len && (len = poller.nextNets(net, now, cmd, sizeof(cmd))) > 0)  // :XNS replies are dropped
+            kind = cmd[3] == 'C' ? Poll::C : Poll::Other;
         // The site read waits only for client commands and Drive-reported motion: guiding, a session or a download would
         // hold it all night (the night rule's 5-minute recheck and an :Sg's read never went).
         const bool siteQuiet = arbiter.quiet(now, cfg::kUpdateQuietMs) && !robinMotion.moving(now);
@@ -578,8 +627,10 @@ void loop()
         if (len)
         {
             lastPoll   = kind;
-            // G, Ra, Dec: nothing waits on a lost reply (the next round sends them again).
-            unanswered = kind == Poll::G || kind == Poll::Other || kind == Poll::Ra || kind == Poll::Dec ? Poll::Other : kind;
+            // G, C, Ra, Dec: nothing waits on a lost reply (the next round sends them again).
+            unanswered = kind == Poll::G || kind == Poll::C || kind == Poll::Other || kind == Poll::Ra || kind == Poll::Dec
+                             ? Poll::Other
+                             : kind;
             arbiter.submit(0, cmd, len);
         }
     }
@@ -593,7 +644,7 @@ void loop()
     http::poll();
     const bool online = netview::read().staIp != 0;  // a joined hotspot: the only way to GitHub
     update::tick(now, online);                       // the background release check (never installs)
-    console::poll(now, moving, quiet);               // the USB console (net/Console): a few bytes a pass
+    console::poll(now, moving, quiet, static_cast<uint8_t>(ownWifi), ownWifiKnown);  // the USB console (net/Console)
 #ifdef OAFE_FILES_PROF
     static uint32_t chipAt = 0;  // bench builds: the chip temperature and the signal once a minute, for slow drifts
     if (now - chipAt >= 60000)

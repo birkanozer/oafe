@@ -250,7 +250,7 @@ GoTo starts a new slew (`onStartSlewToTarget` has no source check).
 Later task (plan.md, "Later: t06"):
 - On the Drive, LX200 motion is refused on both UARTs while a move the LCD started runs.
 - `:MS#` answers `1LCD in use#`.
-- `:XU#` gets field 20 `lcd`, appended (m08 took field 19).
+- `:XU#` gets field 21 `lcd`, appended (after 18 pmEpoch, 19 stops, 20 nets; m15 t06).
 - The page shows that the LCD is in use.
 - `:Q#` and every other STOP form are never refused.
 
@@ -379,7 +379,7 @@ in `Arbiter.cpp` and `test_arbiter.cpp`.
 | P8 | The USB console is local, LCD level, not gated; `prime` / `prime clear` |
 | P9 | Stellarium prompts for motion and Sync only; Stop = `:Q#`; Sync is a notice |
 | P10 | Stellarium runs with no prime page; the notice waits 30 s |
-| P11 | LCD priority (refusing LX200 moves while an LCD-started move runs, `:XU#` field 20) is split out of m12 into a later task; `:Q#` is never refused. m12 never gates the LCD |
+| P11 | LCD priority (refusing LX200 moves while an LCD-started move runs, `:XU#` field 21) is split out of m12 into a later task; `:Q#` is never refused. m12 never gates the LCD |
 | P12 | No Arbiter rule is removed; the gate goes in front |
 | P13 | No `Origin` on a POST or upgrade = local (tools, self-test), as `originAllowed` already treats it |
 | P14 | Handover kicks the old prime's sockets and stops its leased runs; Link-owned work goes on |

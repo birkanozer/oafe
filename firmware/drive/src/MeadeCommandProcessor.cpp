@@ -870,6 +870,25 @@ uint8_t MeadeCommandProcessor::onNetOwnWifi()
 #endif
 }
 
+// :XNS / :XNC: the Link's saved networks and update channel, and the LCD's orders for them (core/ui/UiProtocol.hpp).
+void MeadeCommandProcessor::onNetSaved(unsigned tag, unsigned count, unsigned index, bool joined, const char *ssid)
+{
+#if USE_LCD_UI == 1
+    ::core::netListEntry(lcdUiNet(), tag, count, index, joined, ssid, millis());
+#else
+    (void) tag, (void) count, (void) index, (void) joined, (void) ssid;
+#endif
+}
+
+void MeadeCommandProcessor::onNetChannel(uint8_t channel, char *orders, size_t cap)
+{
+#if USE_LCD_UI == 1
+    ::core::netReply(lcdUiNet(), channel, millis(), orders, cap);
+#else
+    IMeadeExtraHandlers::onNetChannel(channel, orders, cap);
+#endif
+}
+
 // :XNV / :XNB: the firmware and the OAFE loader (adapters/LoaderLink.cpp, docs/loader-protocol.md).
 const char *MeadeCommandProcessor::onNetFirmware()
 {
@@ -1117,6 +1136,13 @@ void MeadeCommandProcessor::onNetFocusZero()
 #endif
 }
 
+void MeadeCommandProcessor::onNetFocusUnzero()
+{
+#if OAFE_STM32
+    _mount->clearHomeSet(1u << 3);  // the Link restarted: its focus counter starts anywhere, Focus home not set
+#endif
+}
+
 void MeadeCommandProcessor::onNetFocusScale(long perMmX10)
 {
 #if USE_LCD_UI == 1 && FOCUS_ON_BRIDGE == 1
@@ -1145,10 +1171,16 @@ void MeadeCommandProcessor::onNetFocus(long pos, bool moving, char *orders, size
 void MeadeCommandProcessor::onStopAll()
 {
     // :Q# stops all motors but remains in Control mode.
+#if OAFE_STM32
+    const bool tracked = _mount->isTracking();  // before the stop (also under a guide pulse, which isSlewingTRK hides)
+#endif
     _mount->stopSlewing(ALL_DIRECTIONS | TRACKING);
     _mount->stopSlewing(AZIMUTH_STEPS);
     _mount->stopSlewing(ALTITUDE_STEPS);
     _mount->stopSlewing(FOCUS_STEPS);
+#if OAFE_STM32
+    _mount->lxStop(tracked);  // before the wait: it runs the arrival
+#endif
     _mount->waitUntilAllStopped(2000);  // bounded: a motor that never reports stopped must not hang the command loop
 }
 
@@ -1492,6 +1524,10 @@ const char *MeadeCommandProcessor::processCommand(String inCmd)
 {
     LOG(DEBUG_MEADE, "[MEADE]: Received command   '%s'", inCmd.c_str());
     _mount->commandReceived();
+#if OAFE_STM32 && USE_LCD_UI == 1
+    if (const char *refused = lcdUiRefusal(inCmd.c_str()))
+        return refused;  // a move started on the LCD runs: LX200 moves wait (every STOP passes)
+#endif
     meade::dispatchMeadeCommand(_response, inCmd.c_str(), *this);
     return _response.c_str();
 }

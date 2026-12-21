@@ -361,7 +361,7 @@ class Mount
 
     // Stop manual slewing in one of two directions or tracking. NS is the same. EW is the same
     void stopSlewing(int direction);
-    void stopSlewing(StepperAxis axis);
+    void stopSlewing(StepperAxis axis);  // OAFE: AZ and ALT halt at once (only STOPs call it: the LCD's, :Q#)
 
     // Block until the motors specified (NORTH, EAST, TRACKING, etc.) are stopped
     void waitUntilStopped(byte direction);
@@ -412,6 +412,10 @@ class Mount
     void markHomeSet(uint8_t mask)
     {
         _homeSet |= mask;
+    }
+    void clearHomeSet(uint8_t mask)
+    {
+        _homeSet &= static_cast<uint8_t>(~mask);
     }
     bool isSiteSet() const
     {
@@ -501,6 +505,18 @@ class Mount
     {
         return _azAltRefused;
     }
+    // STOPs since boot, 0..255 wrapping, for :XU field 19 (a Link run compares it with its start): the LCD's STOP (stopAll,
+    // the fault page's too), :Q# (lxStop) and the RA tracking limit stopping tracking (checkRALimit). One per STOP
+    // action, not per press: each LCD click or hold while anything moves, each :Q# (also one to a mount at rest).
+    uint8_t stopCount() const
+    {
+        return _stops;
+    }
+    // :Q# after its stopSlewing() calls, before its wait (which runs loop(), so the arrival): counts the STOP and leaves
+    // tracking off with no catch-up, as stopAll(), after an RA/DEC step or fine move of its own (B5) or a move that began
+    // from idle (core ManualSlewGate::lxStopEndsIdle). A GoTo or a jog begun while tracking keeps the upstream rule:
+    // tracking comes back after the ramp-down.
+    void lxStop(bool wasTracking);  // wasTracking: isTracking() (true under a guide pulse) before :Q#'s stopSlewing() calls
     // Move by an angle (v0.20, :XCM and the LCD's Adjust page; core/AngleMove): RA, DEC, AZ, ALT by arcSec, the Drive's own
     // focus motor by micrometres (FOCUS_STEPS_PER_MM_X10), at rate 0..3 (Guide, Centre, Find, Max: that factor of the axis's
     // max speed; the last :R is left alone). An RA/DEC move of 2' or less runs at the fine microstepping (moveFine). Ends
@@ -725,6 +741,9 @@ class Mount
     int _azLimitDeg       = core::kAzAltLimitDefaultDeg;  // setAzAltLimits
     int _altLimitDeg      = core::kAzAltLimitDefaultDeg;
     uint8_t _azAltRefused = 0;
+    uint8_t _stops        = 0;         // stopCount
+    bool _stepRun         = false;     // the RA/DEC move running is a step or fine move of its own (lxStop; cleared on arrival)
+    bool moveResumesTracking() const;  // a step move, fine move or jog starting now ends with tracking (F1, L49)
     bool azAltMoveAllowed(StepperAxis axis, long base, long steps);  // the shared check; counts a refusal
     bool azAltAxis(StepperAxis axis, AccelStepper *&stepper, int &limitDeg, float &stepsPerDeg);
 #endif
@@ -927,6 +946,7 @@ class Mount
     long fineLogical(uint8_t a) const;  // the counter with the unfolded rest, in fine steps
     void fineFold();                    // fold every fine move whose stepper stands still
     void endFineForMove(uint8_t mask = 3);
+    void haltNow(AccelStepper *stepper);  // a STOP's AZ/ALT halt at once (stopSlewing)
     AccelStepper *fineStepper(uint8_t a) const
     {
         return a == 0 ? _stepperTRK : _stepperGUIDE;

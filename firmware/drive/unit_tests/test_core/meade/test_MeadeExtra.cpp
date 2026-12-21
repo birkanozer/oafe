@@ -32,6 +32,9 @@ class FakeExtra : public meade::IMeadeExtraHandlers
     bool levelAvailable     = true;
     bool startupCalled      = false;
     bool shutdownCalled     = false;
+    int manualRaCalls       = 0;
+    int manualDecCalls      = 0;
+    float manualSpeed       = -1.0f;
 
     // Returned values
     float raSpd  = 100.5f;
@@ -207,11 +210,15 @@ class FakeExtra : public meade::IMeadeExtraHandlers
     {
         setManualSlew = enable;
     }
-    void onSetRaManualSpeed(float) override
+    void onSetRaManualSpeed(float v) override
     {
+        ++manualRaCalls;
+        manualSpeed = v;
     }
-    void onSetDecManualSpeed(float) override
+    void onSetDecManualSpeed(float v) override
     {
+        ++manualDecCalls;
+        manualSpeed = v;
     }
     void onSetBacklashCorrection(int v) override
     {
@@ -303,6 +310,22 @@ class FakeExtra : public meade::IMeadeExtraHandlers
         ++holdStops;
         holdStopAxis = axis;
     }
+    int saved = 0;
+    unsigned savedTag = 0, savedCount = 0, savedIndex = 0;
+    bool savedJoined = false;
+    std::string savedName;
+    void onNetSaved(unsigned tag, unsigned count, unsigned index, bool joined, const char *ssid) override
+    {
+        ++saved;
+        savedTag = tag, savedCount = count, savedIndex = index, savedJoined = joined, savedName = ssid;
+    }
+    int channel = -1;
+    std::string netOrders = "1J2042";
+    void onNetChannel(uint8_t c, char *out, size_t cap) override
+    {
+        channel = c;
+        snprintf(out, cap, "%s", netOrders.c_str());
+    }
 
     // Pointing model (:XP, m25): the real state behind the handlers, as MeadeCommandProcessor wires it
     core::PointingState pm;
@@ -351,6 +374,11 @@ class FakeExtra : public meade::IMeadeExtraHandlers
     {
         ++focusZeros;
     }
+    int focusUnzeros = 0;
+    void onNetFocusUnzero() override
+    {
+        ++focusUnzeros;
+    }
     long focusPos       = -1;
     int focusMoving     = -1;  // -1 = not called
     std::string orders  = "S-12";
@@ -387,6 +415,22 @@ TEST(MeadeExtra, drift_alignment_emits_empty_and_passes_duration_minus_three)
     EXPECT_STREQ("", dispatch("D5", h));
     EXPECT_TRUE(h.driftCalled);
     EXPECT_EQ(2, h.driftDuration);
+}
+
+// m15: :XSX / :XSY run the manual RA / DEC speed and answer nothing (the LCD-move gate refuses them silently).
+TEST(MeadeExtra, manual_speeds_run_their_axis_and_emit_empty)
+{
+    FakeExtra h;
+    EXPECT_STREQ("", dispatch("SX1.5", h));
+    EXPECT_STREQ("", dispatch("SY-0.5", h));
+    EXPECT_EQ(1, h.manualRaCalls);
+    EXPECT_EQ(1, h.manualDecCalls);
+    for (const char *stop : {"SX0", "SX0.0", "SX+0", "SX-0", "SX", "SY0", "SY-0.00", "SY+0"})  // speed 0: the run's STOP
+    {
+        h.manualSpeed = -1.0f;
+        EXPECT_STREQ("", dispatch(stop, h));
+        EXPECT_EQ(0.0f, h.manualSpeed) << stop;
+    }
 }
 
 TEST(MeadeExtra, unknown_family_emits_empty)
@@ -802,15 +846,19 @@ TEST(MeadeExtra, net_unknown_leaf_emits_empty)
     EXPECT_EQ(-1, h.netMode);
 }
 
-// v0.20 :XNZ#: the Link zeroed its focus for a client (phone Set home, :FP0#): the Drive's Focus home flag. "1#"; any
-// other spelling is ignored (no reply, as every unknown :XN leaf).
+// v0.20 :XNZ#: the Link zeroed its focus for a client (phone Set home, :FP0#): the Drive's Focus home flag. :XNZ0#: the
+// Link restarted, the flag goes. "1#"; any other spelling is ignored (no reply, as every unknown :XN leaf).
 TEST(MeadeExtra, net_focus_zero)
 {
     FakeExtra h;
     EXPECT_STREQ("1#", dispatch("NZ", h));
     EXPECT_EQ(1, h.focusZeros);
-    EXPECT_STREQ("", dispatch("NZ0", h));
+    EXPECT_STREQ("1#", dispatch("NZ0", h));  // :XNZ0#: the Link restarted, the Focus home is unset
     EXPECT_EQ(1, h.focusZeros);
+    EXPECT_EQ(1, h.focusUnzeros);
+    EXPECT_STREQ("", dispatch("NZ1", h));
+    EXPECT_STREQ("", dispatch("NZ00", h));
+    EXPECT_EQ(1, h.focusUnzeros);
 }
 
 // v0.20 :XNP<n>#: the Link's focus half steps per mm, times 10 (1..9999999), for the LCD's Focus sizes. "1#" taken, "0#"
@@ -842,6 +890,48 @@ TEST(MeadeExtra, hold_run_stop_is_silent)
     for (const char *bad : {"SQ", "SQ5", "SQ22", "SQx", "SQ2,1"})
         EXPECT_STREQ("", dispatch(bad, h)) << bad;
     EXPECT_EQ(2, h.holdStops);
+}
+
+// :XNS<tag><count>[<index><joined><ssid>]#: one of the Link's saved networks. "1#" taken, "0#" malformed (never reaches
+// the handler). The name is cut and cleaned as :XNN's.
+TEST(MeadeExtra, net_saved_network)
+{
+    FakeExtra h;
+    EXPECT_STREQ("1#", dispatch("NS042310Home Net", h));
+    EXPECT_EQ(1, h.saved);
+    EXPECT_EQ(42u, h.savedTag);
+    EXPECT_EQ(3u, h.savedCount);
+    EXPECT_EQ(1u, h.savedIndex);
+    EXPECT_FALSE(h.savedJoined);
+    EXPECT_EQ("Home Net", h.savedName);
+    EXPECT_STREQ("1#", dispatch("NS999101a\x01" "b\x7F", h));
+    EXPECT_TRUE(h.savedJoined);
+    EXPECT_EQ("a?b?", h.savedName);
+    EXPECT_STREQ("1#", dispatch("NS00594012345678901234567890EXTRA", h));
+    EXPECT_EQ("12345678901234567890", h.savedName);
+    EXPECT_STREQ("1#", dispatch("NS0070", h));  // an empty list
+    EXPECT_EQ(0u, h.savedCount);
+    EXPECT_EQ("", h.savedName);
+    EXPECT_EQ(4, h.saved);
+    for (const char *bad : {"NS", "NS042", "NS0423", "NS04231", "NS0423Net", "NS04233xNet", "NS04220Net", "NS042312Net",
+                            "NSa4231Net", "NS0070x", "NS04x1", "NS042310"})
+        EXPECT_STREQ("0#", dispatch(bad, h)) << bad;
+    EXPECT_EQ(4, h.saved);
+}
+
+// :XNC<channel>#: the Link's update channel; the reply is the handler's orders, "#" alone when malformed.
+TEST(MeadeExtra, net_channel_returns_orders)
+{
+    FakeExtra h;
+    EXPECT_STREQ("1J2042#", dispatch("NC0", h));
+    EXPECT_EQ(0, h.channel);
+    h.netOrders = "1";
+    EXPECT_STREQ("1#", dispatch("NC1", h));
+    EXPECT_EQ(1, h.channel);
+    h.channel = -1;
+    for (const char *bad : {"NC", "NC2", "NC01", "NCx", "NC-1"})
+        EXPECT_STREQ("#", dispatch(bad, h)) << bad;
+    EXPECT_EQ(-1, h.channel);
 }
 
 // ---- Pointing model (:XP, OAFE m25: any client, validated) ------------------

@@ -142,7 +142,7 @@ void UiController::editorDone()
             if (_fastPath)  // the SET SITE bar: then the longitude, on its last group too; both applied together
             {
                 _pendingFirst = v;
-                openEditor(Edit::Lon, _m.lonArcSec, true);
+                openEditor(Edit::Lon, _m.lonArcSec, !_m.siteDefault);
                 _fastPath = true;
                 break;
             }
@@ -323,17 +323,31 @@ uint8_t UiController::items(Item *out) const
             add(t(TextId::SystemRow), nullptr, false);  // systemRow()
             break;
         case Screen::System:  // the System rows (one with no choice is not shown), then the firmware's build
-            for (uint8_t i = 0; i < kItems - 4; ++i)
+            for (uint8_t i = 0; i < kItems - 5; ++i)  // room for Updates, the three build lines and Back
             {
                 const SettingId id = systemSetting(i);
                 if (id == SettingId::Count)
                     break;
                 add(t(settingRow(id).label), settingChoice(id, _settings.get(id), lang()), false);
             }
+            add(t(TextId::UpdatesRow), channelShown() < 0 ? "-" : t(channelShown() ? TextId::UpdBeta : TextId::UpdStable),
+                !netsFresh(_m.net));  // the Link's channel (:XNC): a click switches it
             snprintf(v, sizeof v, "Drive %s", _fwVersion);  // OAFE Drive: "OAFE Drive " + a 15-char version would not fit
             add(v, nullptr, false);
             add(_fwBoard, nullptr, false);
             add(t(_fwOfficial ? TextId::Official : TextId::CustomBuild), nullptr, false);
+            break;
+        case Screen::Saved:  // the Link's saved networks, the joined one marked
+            for (uint8_t i = 0; i < _m.net.nets && netsFresh(_m.net); ++i)
+            {
+                if ((_m.net.joinedBits >> i) & 1)  // a list row holds 19 columns (the selection box); the mark takes one
+                    snprintf(v, sizeof v, "*%.18s", _m.net.net[i]);
+                else
+                    snprintf(v, sizeof v, "%.19s", _m.net.net[i]);
+                add(v, nullptr, false);
+            }
+            if (n == 0)
+                add(t(TextId::NetNoneSaved), nullptr, false);
             break;
         case Screen::Motors:  // MotorConfig order
             for (uint8_t i = 0; i < kMotors; ++i)
@@ -405,6 +419,7 @@ void UiController::clickList(uint32_t nowMs)
         push(UiAction::Kind::BeepError);
         showMessage(_screen == Screen::AdjustOptions ? optionLock(_sel)
                     : _screen == Screen::MotorAxis   ? TextId::MsgStopFirst
+                    : _screen == Screen::System      ? netsLock()  // the Updates row without a Link, or an older one
                                                      : faultText(),
                     kMessageMs, nowMs);
         return;
@@ -435,6 +450,13 @@ void UiController::clickList(uint32_t nowMs)
         case Screen::System:
             clickSystem(_sel);
             break;
+        case Screen::Saved:  // a name: the Link joins it (refused there while it cannot, see docs); "None saved" does nothing
+            if (_sel < _m.net.nets && netsFresh(_m.net))
+            {
+                push(UiAction::Kind::JoinNet, _sel);
+                showMessage(TextId::NetJoinAsked, kMessageMs, nowMs);
+            }
+            break;
         default:
             break;
     }
@@ -462,12 +484,22 @@ SettingId UiController::systemSetting(uint8_t row) const
     return SettingId::Count;
 }
 
-// A System row cycles its choice; the version, board and build lines do nothing.
+uint8_t UiController::systemSettings() const
+{
+    uint8_t n = 0;
+    while (systemSetting(n) != SettingId::Count)
+        ++n;
+    return n;
+}
+
+// A System row cycles its choice, the Updates row the Link's channel; the version, board and build lines do nothing.
 void UiController::clickSystem(uint8_t row)
 {
     const SettingId id = systemSetting(row);
     if (id != SettingId::Count)
         applySetting(id, _settings.next(id));
+    else if (row == systemSettings())  // locked without a Link (clickList said so)
+        push(UiAction::Kind::SetChannel, channelShown() == 1 ? 0 : 1);
 }
 
 // A choice row cycles at once; a number row opens its edit (turn, click saves, hold cancels).
@@ -750,6 +782,8 @@ void UiController::renderList(Canvas &c) const
     const uint8_t n = items(it);
     if (_screen == Screen::System)
         return list(c, TextId::HdrSystem, it, n, _sel < n ? _sel : n - 1);
+    if (_screen == Screen::Saved)
+        return list(c, TextId::HdrNetwork, it, n, _sel < n ? _sel : n - 1);
     if (_screen == Screen::Motors || _screen == Screen::MotorAxis)
         return list(c, TextId::HdrMotors, it, n, _sel < n ? _sel : n - 1,
                     _screen == Screen::MotorAxis ? t(kAxisNames[kMotorAxisId[_motor]]) : nullptr);
@@ -922,7 +956,8 @@ void UiController::renderRefused(Canvas &c) const
 }
 
 // Network: mode, name (up to 20 characters, a line of its own), address, clients (+ signal in Hotspot mode), and the
-// Own WiFi choice as the click bar. Name, address and clients only while the bridge reports.
+// click bar the knob picks: the Own WiFi choice, or Saved networks (while the Link reports them). Name, address and clients
+// only while the bridge reports.
 void UiController::renderNetwork(Canvas &c) const
 {
     static const TextId kModes[] = {TextId::Off, TextId::NetHotspot, TextId::NetOwnWifi, TextId::NetConnecting};
@@ -947,7 +982,12 @@ void UiController::renderNetwork(Canvas &c) const
             snprintf(l, sizeof l, "%s: %u", t(TextId::NetClients), n.clients % 10u);
         c.text(Font::F6x10, 0, 43, l, false);
     }
-    snprintf(l, sizeof l, "%s: %s", t(TextId::NetOwnWifi), settingChoice(SettingId::OwnWifi, _settings.get(SettingId::OwnWifi), lang()));
+    if (_netSaved && netsFresh(n))
+        snprintf(l, sizeof l, "%s: %u", t(TextId::NetSaved), static_cast<unsigned>(n.nets));
+    else if (_netSaved)  // the bar stays where the user put it; a click says why it is empty
+        snprintf(l, sizeof l, "%s: -", t(TextId::NetSaved));
+    else
+        snprintf(l, sizeof l, "%s: %s", t(TextId::NetOwnWifi), settingChoice(SettingId::OwnWifi, _settings.get(SettingId::OwnWifi), lang()));
     if (stopBar() || messageActive())
         footer(c, "");
     else

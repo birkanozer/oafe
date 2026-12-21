@@ -425,6 +425,35 @@ TEST_F(ArbiterTest, GotoReplyBothForms)
     EXPECT_EQ(sink.got, (Replies{{1, "0"}, {1, "1Below horizon#"}}));
 }
 
+// The Drive's LCD runs a move: its refusal "1LCD in use#" reaches the client whole, the next command goes on, and the
+// silent refusals (a jog, a guide pulse) leave nothing in flight.
+TEST_F(ArbiterTest, LcdInUseRefusalPassesAndSilentOnesLeaveNothingInFlight)
+{
+    submit(1, ":MS#");
+    submit(1, ":Me#");
+    submit(1, ":GR#");
+    tick();
+    robin("1LCD in use#");
+    EXPECT_EQ(sink.got, (Replies{{1, "1LCD in use#"}}));
+    EXPECT_EQ(port.writes.size(), 3u);  // :Me# is silent and went at once; :GR# is next
+}
+
+// A client's jog / manual run ends with its disconnect: only the directional stops and :XSM0# go out (they act on the Drive,
+// also during an LCD move), never an escalation to :Qa# or :Q#.
+TEST_F(ArbiterTest, ADisconnectNeverEscalatesToAStopAll)
+{
+    submit(1, ":Me#");
+    submit(1, ":XSM1#");
+    submit(1, ":XSX2.0#");
+    submit(1, ":XSY2.0#");
+    tick();
+    port.writes.clear();
+    arb.disconnect(1);
+    for (const auto &w : port.writes)
+        EXPECT_TRUE(w == ":Qe#" || w == ":Qn#" || w == ":XSM0#") << w;
+    EXPECT_FALSE(port.writes.empty());
+}
+
 // fw-ui-protocol replies (docs/lx200-extensions.md): the refused :MS form and the longest :XCL row arrive whole.
 TEST_F(ArbiterTest, FirmwareUiRepliesPassWhole)
 {
@@ -1407,6 +1436,182 @@ TEST_F(ArbiterTest, HoldRunStopRightBehindItsStartInFlight)
     EXPECT_TRUE(port.writes.empty());
 }
 
+// Z: a late release (:XSQ) from a client whose run another client took over (or is taking over: its :XCR in flight)
+// never reaches the Drive, which keys :XSQ on the axis; the owner's own release and a STOP still do.
+TEST_F(ArbiterTest, HoldRunLateReleaseOfAnotherClientIsDropped)
+{
+    submit(1, ":XCR2+1#");
+    tick();
+    robin("1#");
+    submit(2, ":XCR2-1#");  // phone 2 takes the axis over
+    tick();
+    port.writes.clear();
+    submit(1, ":XSQ2#");  // phone 1's late release, with 2's start in flight
+    EXPECT_TRUE(port.writes.empty());
+    robin("1#");
+    tick();
+    submit(1, ":XSQ2#");  // and once 2 owns it
+    EXPECT_TRUE(port.writes.empty());
+    submit(1, ":XSQ4#");  // another axis: nobody's run, goes out
+    EXPECT_EQ(port.writes, (Writes{":XSQ4#"}));
+    port.writes.clear();
+    submit(2, ":XSQ2#");  // the owner's release
+    EXPECT_EQ(port.writes, (Writes{":XSQ2#"}));
+}
+
+// A phone that reconnected on another WebSocket slot (its old socket not yet seen dead) is the same client for its hold
+// run: its re-sent release goes out at once. Another phone (another id) and an id-less tool are still kept off (Z).
+TEST_F(ArbiterTest, HoldRunReleaseFromTheSamePhoneAfterAReconnect)
+{
+    arb.setIdentity(1, "phone-a");
+    arb.setIdentity(2, "phone-b");
+    submit(1, ":XCR2+1#");
+    tick();
+    robin("1#");
+    tick();
+    port.writes.clear();
+    submit(2, ":XSQ2#");  // another phone: dropped
+    EXPECT_TRUE(port.writes.empty());
+    arb.setIdentity(2, "phone-a");  // phone A reconnects on slot 2 while slot 1 lingers
+    submit(2, ":XSQ2#");  // its owed release
+    EXPECT_EQ(port.writes, (Writes{":XSQ2#"}));
+    port.writes.clear();
+    arb.setIdentity(1, "");  // tools (no id) never share an identity
+    arb.setIdentity(2, "");
+    submit(1, ":XCR4+1#");
+    tick();
+    robin("1#");
+    tick();
+    port.writes.clear();
+    submit(2, ":XSQ4#");
+    EXPECT_TRUE(port.writes.empty());
+    submit(1, ":XSQ4#");
+    EXPECT_EQ(port.writes, (Writes{":XSQ4#"}));
+}
+
+// A client's own release goes out while its own :XCR is in flight, even when another client owns the axis: phone 2
+// quick-taps AZ- over phone 1's run; its release stops the run its start takes over, and phone 1's release still goes.
+TEST_F(ArbiterTest, HoldRunOwnReleaseWithItsStartInFlightOverAnotherRun)
+{
+    submit(1, ":XCR2+1#");
+    tick();
+    robin("1#");
+    submit(2, ":XCR2-1#");  // phone 2's quick tap
+    tick();
+    port.writes.clear();
+    submit(2, ":XSQ2#");  // its release, the start still in flight
+    EXPECT_EQ(port.writes, (Writes{":XSQ2#"}));
+    robin("1#");  // the late "1#" makes the run nobody's
+    tick();
+    port.writes.clear();
+    submit(1, ":XSQ2#");  // phone 1's release: nobody owns the axis, goes out (harmless)
+    EXPECT_EQ(port.writes, (Writes{":XSQ2#"}));
+    port.writes.clear();
+    arb.disconnect(2);
+    EXPECT_TRUE(port.writes.empty());
+}
+
+// A release held back only by another client's start in flight is written when that start does not answer "1#": the
+// owner's run would otherwise go on with its release lost.
+TEST_F(ArbiterTest, HoldRunReleaseHeldBackByAStartThatFails)
+{
+    const char *answers[] = {"0#", "#", nullptr};  // refused, a v0.19 Drive, no answer
+    for (const char *a : answers)
+    {
+        submit(1, ":XCR2+1#");
+        tick();
+        robin("1#");
+        submit(2, ":XCR2-1#");
+        tick();
+        port.writes.clear();
+        submit(1, ":XSQ2#");  // phone 1's release, phone 2's start in flight
+        EXPECT_TRUE(port.writes.empty());
+        if (a)
+            robin(a);
+        else
+        {
+            tick(bridge::Arbiter::kReplyCapMs + 10);  // given up, then drained to silence
+            tick(bridge::Arbiter::kSilenceMs + 10);
+        }
+        tick();
+        EXPECT_EQ(port.writes, (Writes{":XSQ2#"})) << (a ? a : "none");
+        port.writes.clear();
+        arb.disconnect(1);
+        arb.disconnect(2);
+        EXPECT_TRUE(port.writes.empty()) << (a ? a : "none");  // nobody's run any more
+    }
+    // A start that answers "1#" takes the axis: the held-back release stays dropped.
+    submit(1, ":XCR2+1#");
+    tick();
+    robin("1#");
+    submit(2, ":XCR2-1#");
+    tick();
+    port.writes.clear();
+    submit(1, ":XSQ2#");
+    robin("1#");
+    tick();
+    EXPECT_TRUE(port.writes.empty());
+    arb.disconnect(2);
+    EXPECT_EQ(port.writes, (Writes{":XSQ2#"}));
+}
+
+// The held-back release belongs to that one start: a STOP or the owner's own release in between ends it, so a later
+// refused start never writes a stale :XSQ over someone's new run.
+TEST_F(ArbiterTest, HoldRunHeldBackReleaseEndsWithItsStart)
+{
+    submit(1, ":XCR2+1#");
+    tick();
+    robin("1#");
+    submit(2, ":XCR2-1#");
+    tick();
+    submit(1, ":XSQ2#");  // held back
+    submit(3, ":Q#");     // every STOP ends it
+    port.writes.clear();
+    robin("0#");
+    tick();
+    EXPECT_TRUE(port.writes.empty());
+    submit(1, ":XCR2+1#");
+    tick();
+    robin("1#");
+    submit(2, ":XCR2-1#");
+    tick();
+    submit(1, ":XSQ2#");  // held back
+    submit(2, ":XSQ2#");  // phone 2's own release: goes out, the axis stops
+    port.writes.clear();
+    robin("0#");
+    tick();
+    EXPECT_TRUE(port.writes.empty());
+}
+
+// A start with no clear answer may run with nobody to end it: the Link stops it at once (:XSQ), the axis is nobody's
+// and the previous owner's release still goes out; the starter presses again.
+TEST_F(ArbiterTest, HoldRunStartWithNoClearAnswerIsStopped)
+{
+    submit(1, ":XCR2+1#");
+    tick();
+    robin("1#");
+    submit(2, ":XCR2-1#");
+    tick();
+    port.writes.clear();
+    robin("x#");  // garbled
+    tick();
+    EXPECT_EQ(port.writes, (Writes{":XSQ2#"}));
+    port.writes.clear();
+    arb.disconnect(2);
+    EXPECT_TRUE(port.writes.empty());  // nobody's run
+    submit(1, ":XSQ2#");               // the previous owner's release is not dropped
+    EXPECT_EQ(port.writes, (Writes{":XSQ2#"}));
+    submit(1, ":XCR4+1#");
+    tick();
+    port.writes.clear();
+    tick(bridge::Arbiter::kReplyCapMs + 10);  // no answer: given up, drained to silence
+    tick(bridge::Arbiter::kSilenceMs + 10);
+    EXPECT_EQ(port.writes, (Writes{":XSQ4#"}));
+    port.writes.clear();
+    arb.disconnect(1);
+    EXPECT_TRUE(port.writes.empty());
+}
+
 TEST_F(ArbiterTest, JogAndManualSlewOfOneClientBothStopped)
 {
     submit(1, ":Me#");
@@ -1528,6 +1733,9 @@ TEST_F(ArbiterTest, StopsCounted)
     EXPECT_EQ(arb.stops(), 3u);
     arb.disconnect(1);  // its own end writes no STOP of a client
     EXPECT_EQ(arb.stops(), 3u);
+    EXPECT_EQ(arb.driveQ(), 1u);  // only :Q# moves the Drive's :XU field 19 (core DriveStops)
+    submit(0, ":Q#");             // the Link's own halt (solve::takeStop) too
+    EXPECT_EQ(arb.driveQ(), 2u);
 }
 
 // Only the bridge's own updater talks to the controller's loader: a client can neither ask the Robin to enter it

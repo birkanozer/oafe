@@ -68,6 +68,13 @@ def ask_password(words):
     return words
 
 
+def quiet_for(words, wait):
+    """Seconds of silence that end a one-shot answer: `wifi scan` and `wifi own <choice>` print their result a few
+    seconds after the command line (a scan, the Drive's answer), so they wait longer."""
+    slow = words[:2] == ["wifi", "scan"] or (words[:2] == ["wifi", "own"] and len(words) == 3)
+    return max(wait, 8.0) if slow else wait
+
+
 def one_shot(s, line, quiet_s):
     s.reset_input_buffer()
     s.write((line + "\n").encode("ascii", "replace"))
@@ -124,7 +131,8 @@ def main(argv=None):
         sys.exit(f"oafe_console: {e}")
     with s:
         if a.command:
-            one_shot(s, join_command(ask_password(a.command)), a.wait)
+            words = ask_password(a.command)
+            one_shot(s, join_command(words), quiet_for(words, a.wait))
         else:
             interactive(s)
 

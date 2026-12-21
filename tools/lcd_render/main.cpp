@@ -126,6 +126,11 @@ MountSnapshot base()
     m.net.clients = 1;
     m.net.ip[0] = 192, m.net.ip[1] = 168, m.net.ip[2] = 4, m.net.ip[3] = 1;
     strcpy(m.net.ssid, "OAFE-Link");
+    m.net.channel = 0;  // the Link reports its channel (Stable) and two saved networks (:XNC, :XNS)
+    m.net.tag = 42;
+    m.net.nets = 2;
+    strcpy(m.net.net[0], "Phone Hotspot");
+    strcpy(m.net.net[1], "Home WiFi");
     return m;
 }
 
@@ -247,6 +252,8 @@ const std::vector<Scene> &scenes()
              strcpy(u.m.net.ssid, "Phone Hotspot");
              u.tick(), toSettings(u, 5), u.click();
          }},
+        {"network-saved", [](Ui &u) { toSettings(u, 5), u.click(), u.turn(1); }},
+        {"network-saved-list", [](Ui &u) { toSettings(u, 5), u.click(), u.turn(1), u.click(); }},
         {"network-none", [](Ui &u) { u.m.net.seen = false, u.tick(), toSettings(u, 5), u.click(); }},
         {"drivers", [](Ui &u) {
              u.m.state = MountState::Idle;

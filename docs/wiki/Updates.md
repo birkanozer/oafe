@@ -2,7 +2,7 @@
 
 ## Channels, official images and custom builds
 
-- **Update channel** (Settings > Update, kept by the Link): **Stable** gets the tested releases (`vX.Y.Z`, the
+- **Update channel** (Settings > Update, or the Drive's LCD: Settings > System > Updates; kept by the Link): **Stable** gets the tested releases (`vX.Y.Z`, the
   default); **Beta** also gets the pre-releases (`vX.Y.Z-beta.N`) before they become stable, and a stable release when
   it is the newest. The Drive's update follows the same channel. Going back from Beta to Stable never installs an older
   version on its own: the page says the Link runs a newer beta, offers nothing until a newer stable release is out,

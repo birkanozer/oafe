@@ -56,6 +56,7 @@ class ClockSync
     bool awaiting_ = false;
     bool waitSet_  = false;  // retryMs_ holds a time to wait for
     bool clockSeen_ = false;  // the Drive's clock was seen set (or set by us) since the last unset reading
+    bool ownSet_    = false;  // Done by our own :SC and :SL (not Skipped): a date lost after it is ours to send again
     uint32_t retryMs_ = 0;
     int gg_       = 0;
     int64_t day_  = 0;  // the local day (days since 1970) the :SC carried

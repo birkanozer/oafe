@@ -191,6 +191,13 @@ inline constexpr LangText kEnText[] = {
     {TextId::TagHome, "(home)"},
     {TextId::ConnectingLink, "Connecting to Link"},
     {TextId::FootSkip, "click: skip"},
+    {TextId::NetSaved, "Saved networks"},
+    {TextId::NetNoneSaved, "None saved"},
+    {TextId::NetJoinAsked, "Join asked"},
+    {TextId::UpdatesRow, "Updates"},
+    {TextId::UpdStable, "Stable"},
+    {TextId::UpdBeta, "Beta"},
+    {TextId::NetLinkOld, "Link too old"},
 };
 static_assert(textOrderOk(kEnText), "lang/en.hpp: one line per TextId, in TextId order");
 inline constexpr LangTable en = makeLang(Lang::EN, kEnText);

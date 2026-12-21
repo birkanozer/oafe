@@ -1192,6 +1192,8 @@ share (below):
   | `:XNG#` | the Own WiFi choice from the LCD | `0#` Auto, `1#` On, `2#` Off |
   | `:XNF<pos>,<m>#` | the Link's focus motor: position in half steps, m 1 while moving (its own period ahead of the rotation: 250 ms while the motor moves, an autofocus run is live or for 10 s after a reply with an order, else 1 s) | the LCD's focus orders since the last poll, `[S][Z]<n>#`: S stop, then Z set zero, then move by n (n may be 0), e.g. `0#`, `-120#`, `S0#` (repeated until confirmed), `Z40#`; `0#` without `FOCUS_ON_BRIDGE`; `#` if malformed |
   | `:XNZ#` | v0.20: a client zeroed the Link's focus (phone Set zero, `:FP0#`); sent once per zero, not a poll, fire and forget | `1#` (the Drive's Focus home flag); a v0.19 Drive is silent |
+  | `:XNS<tag><count>[<index><joined><ssid>]#` | after v0.22.0: one saved network for the LCD (no password), in turn every 250 ms while the Drive's `:XU#` field 20 is not the list's tag, only to a Drive with that field | `1#`, `0#` malformed |
+  | `:XNC<channel>#` | after v0.22.0: the update channel, every second, only to a Drive whose `:XU#` has field 20 | the LCD's orders, `<channel>[J<index><tag>]#`: the channel to use (Settings > System > Updates), a join from Settings > Network > Saved networks |
   | `:XNP<n>#` | v0.20: the Link's focus half steps per mm * 10 (Focus card settings), for the LCD's Focus sizes in mm; at boot, on a change and once the Drive answers after a lost `:XU#` reply, only to a Drive whose `:XU#` has the lock field | `1#` (`0#` malformed) |
 
   The Link is not a pure byte pipe: its polls share the stream with client traffic, so it sends one
@@ -1216,7 +1218,9 @@ share (below):
   the reply text, `:GR#` and `:GD#` sent after each answered `:XU#` only while a page subscribes or guiding runs (v0.22), at most once a second,
   and the age of the `:XU#` reply), so it sends no mount polls of its own.
 
-  The LCD's Settings > Network page shows the status and **No Link** after 5 s without `:XNM`.
+  The LCD's Settings > Network page shows the status and **No Link** after 5 s without `:XNM`; turning the knob there
+  picks the click bar, Own WiFi or Saved networks (the list, a click joins one: `:XNC`), and Settings > System has the
+  Link's update channel (Updates). Both lock without `:XNC` for 5 s.
   The values are untrusted (the Link is a trust boundary): the Drive checks digits, ranges and
   separators strictly and keeps them in fixed buffers.
 

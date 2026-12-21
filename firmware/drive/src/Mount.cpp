@@ -1699,6 +1699,7 @@ void Mount::startSlewingToTarget()
         }
     }
     _manual.resumed();  // this move's arrival decides about tracking, not a manual slew's record
+    _stepRun              = false;  // a step move it takes over follows its rule
     _homeReferencePending = false;  // located: the home reference is final
     _angleSpeed[0] = _angleSpeed[1] = 0.0f;  // full speed below, as every GoTo and home: an :XCM's rate ends here
 #endif
@@ -1765,6 +1766,7 @@ void Mount::startSlewingToHome()
 #if OAFE_STM32
     endManualForMove();
     _manual.resumed();  // this move's arrival decides about tracking, not a manual slew's record
+    _stepRun              = false;  // a step move it takes over follows its rule
     _homeReferencePending = false;  // located: the home reference is final
     _angleSpeed[0] = _angleSpeed[1] = 0.0f;  // full speed below, as every GoTo and home: an :XCM's rate ends here
 #endif
@@ -1797,10 +1799,15 @@ void Mount::startSlewingToHome()
     {
         // Only stop tracking if we're actually going to slew somewhere else, otherwise the
         // mount::loop() code won't detect the end of the slewing operation...
-        LOG(DEBUG_STEPPERS, "[MOUNT]: Stop tracking (NEMA steppers)");
-        stopSlewing(TRACKING);
-        _trackerStoppedAt        = millis();
-        _compensateForTrackerOff = true;
+#if OAFE_STM32
+        if (core::ManualSlewGate::moveCatchesUp(isSlewingTRK()))  // as startSlewingToTarget: from idle, :Q# then ends idle
+#endif
+        {
+            LOG(DEBUG_STEPPERS, "[MOUNT]: Stop tracking (NEMA steppers)");
+            stopSlewing(TRACKING);
+            _trackerStoppedAt        = millis();
+            _compensateForTrackerOff = true;
+        }
 
 // set Slew microsteps for TMC2209 UART once the TRK stepper has stopped
 #if RA_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART
@@ -2507,6 +2514,7 @@ void Mount::stopAll()
     stopSlewing(ALL_DIRECTIONS | TRACKING);
 #if OAFE_STM32
     _manual.resumed();  // STOP leaves tracking off: a manual slew armed from tracking must not bring it back
+    ++_stops;
 #endif
     cancelPark();
     _compensateForTrackerOff = false;  // no catch-up move after STOP (it would move RA and block loop())
@@ -2961,6 +2969,22 @@ long Mount::fineLogical(uint8_t a) const
     return (a == 0 ? _stepperRA : _stepperDEC)->currentPosition() * kFineRatio[a] + _fineRem[a];
 }
 
+bool Mount::moveResumesTracking() const
+{
+    return _manual.resumesAfterMove(isSlewingTRK(), _compensateForTrackerOff, isSlewingRAorDEC(), _suppressTrackingOnArrival);
+}
+
+void Mount::lxStop(bool wasTracking)
+{
+    ++_stops;
+    const bool running = _stepperWasRunning || _stepperRA->isRunning() || _stepperDEC->isRunning();
+    if (core::ManualSlewGate::lxStopEndsIdle(running, _stepRun, wasTracking || _compensateForTrackerOff || _manual.resumeTracking()))
+    {
+        _compensateForTrackerOff   = false;
+        _suppressTrackingOnArrival = true;
+    }
+}
+
 // RA (a 0) or DEC (a 1) by n fine steps, its slew stepper and every fine move at rest (moveByAngle ended them).
 bool Mount::moveFine(uint8_t a, long n, float factor)
 {
@@ -2996,7 +3020,8 @@ bool Mount::moveFine(uint8_t a, long n, float factor)
         return true;  // nothing left to move (at a DEC limit): taken, as a step move there
     }
     // F1: tracking before the move resumes on arrival, idle stays idle (as moveStepperBy)
-    _suppressTrackingOnArrival = !_manual.resumesAfterMove(isSlewingTRK(), _compensateForTrackerOff);
+    _suppressTrackingOnArrival = !moveResumesTracking();
+    _stepRun                   = core::ManualSlewGate::stepRunStarts(isSlewingRAorDEC(), _stepRun);
     if (a == 0)
     {
         if (isSlewingTRK())
@@ -3556,14 +3581,19 @@ byte Mount::slewStatus() const
     {
         return NOT_SLEWING;
     }
+#if OAFE_STM32
+    const bool guiding = isGuiding();  // hides tracking as upstream, but not an RA/DEC step still running under a pulse
+    byte slewState = core::ManualSlewGate::axisSlewing(guiding, _stepperRA->isRunning(), fineRunning(0)) ? SLEWING_RA : NOT_SLEWING;
+    slewState |= core::ManualSlewGate::axisSlewing(guiding, _stepperDEC->isRunning(), fineRunning(1)) ? SLEWING_DEC : NOT_SLEWING;
+    if (guiding)
+    {
+        return slewState;
+    }
+#else
     if (isGuiding())
     {
         return NOT_SLEWING;
     }
-#if OAFE_STM32
-    byte slewState = (_stepperRA->isRunning() || fineRunning(0)) ? SLEWING_RA : NOT_SLEWING;
-    slewState |= (_stepperDEC->isRunning() || fineRunning(1)) ? SLEWING_DEC : NOT_SLEWING;
-#else
     byte slewState = _stepperRA->isRunning() ? SLEWING_RA : NOT_SLEWING;
     slewState |= _stepperDEC->isRunning() ? SLEWING_DEC : NOT_SLEWING;
 #endif
@@ -3667,6 +3697,9 @@ void Mount::startSlewing(int direction)
 #endif
     if (!isParking())
     {
+#if OAFE_STM32
+        const bool endsIdle = _suppressTrackingOnArrival;  // the running move's arrival rule, before the reset below (L49)
+#endif
         _suppressTrackingOnArrival = false;
         stopGuiding();
 
@@ -3693,7 +3726,8 @@ void Mount::startSlewing(int direction)
 #if OAFE_STM32
             endManualForMove();  // not for TRACKING: every arrival and :XSM0# start it, manual mode must survive that
             // A jog from idle ends idle; tracking on (or stopped by a move still running, a second axis) resumes at its end.
-            _suppressTrackingOnArrival = !_manual.resumesAfterMove(isSlewingTRK(), _compensateForTrackerOff);
+            _suppressTrackingOnArrival = !_manual.resumesAfterMove(isSlewingTRK(), _compensateForTrackerOff, isSlewingRAorDEC(), endsIdle);
+            _stepRun                   = false;  // a jog's rule from here (:Q# lets tracking that was on come back)
 #endif
             // Start slewing
             int sign = inNorthernHemisphere ? 1 : -1;
@@ -3862,6 +3896,18 @@ void Mount::stopSlewing(int direction)
     }
 }
 
+#if OAFE_STM32
+// A STOP's AZ/ALT halt, main loop only: speed 0, target = position (as stepManualRamp's end), with the step ISR masked so
+// it never runs run() half-way through. Synchronous, so nothing is left to cancel a move aimed after it; loop() then stores
+// the position and releases the motor as after any move.
+void Mount::haltNow(AccelStepper *stepper)
+{
+    noInterrupts();
+    stepper->setCurrentPosition(stepper->currentPosition());
+    interrupts();
+}
+#endif
+
 void Mount::stopSlewing(StepperAxis axis)
 {
     if (axis == RA_STEPS)
@@ -3875,18 +3921,22 @@ void Mount::stopSlewing(StepperAxis axis)
     else if (axis == AZIMUTH_STEPS)
     {
 #if (AZ_STEPPER_TYPE != STEPPER_TYPE_NONE)
-        _stepperAZ->stop();
     #if OAFE_STM32
+        haltNow(_stepperAZ);  // a STOP (LCD, :Q#) halts at once: stop()'s ramp ran a short step to its end (:XSQ keeps it)
         _holdRun[0] = false;  // a STOP ends a hold run: a later :XSQ leaves the next move alone
+    #else
+        _stepperAZ->stop();
     #endif
 #endif
     }
     else if (axis == ALTITUDE_STEPS)
     {
 #if (ALT_STEPPER_TYPE != STEPPER_TYPE_NONE)
-        _stepperALT->stop();
     #if OAFE_STM32
+        haltNow(_stepperALT);
         _holdRun[1] = false;
+    #else
+        _stepperALT->stop();
     #endif
 #endif
     }
@@ -4650,6 +4700,7 @@ void Mount::loop()
 #endif
 #if OAFE_STM32
             const bool stayIdle = _suppressTrackingOnArrival;  // STOP, jog from standstill, UI/:hP go home: no tracking, no catch-up
+            _stepRun            = false;
 #else
             const bool stayIdle = false;
 #endif
@@ -5501,7 +5552,8 @@ void Mount::moveStepperBy(StepperAxis direction, long steps)
         case RA_STEPS:
 #if OAFE_STM32
             // Tracking before the move (or stopped by an earlier step move still running): resume on arrival. Idle: stay idle.
-            _suppressTrackingOnArrival = !_manual.resumesAfterMove(isSlewingTRK(), _compensateForTrackerOff);
+            _suppressTrackingOnArrival = !moveResumesTracking();
+            _stepRun                   = core::ManualSlewGate::stepRunStarts(isSlewingRAorDEC(), _stepRun);
 #endif
             if (steps != 0)
             {
@@ -5539,7 +5591,8 @@ void Mount::moveStepperBy(StepperAxis direction, long steps)
             {
                 setStatusFlag(STATUS_SLEWING | STATUS_SLEWING_TO_TARGET);
 #if OAFE_STM32
-                _suppressTrackingOnArrival = !_manual.resumesAfterMove(isSlewingTRK(), _compensateForTrackerOff);
+                _suppressTrackingOnArrival = !moveResumesTracking();
+                _stepRun                   = core::ManualSlewGate::stepRunStarts(isSlewingRAorDEC(), _stepRun);
 #else
                 _suppressTrackingOnArrival = false;
 #endif
@@ -6111,6 +6164,12 @@ float Mount::checkRALimit()
             RALimit,
             trackedHours,
             homeRA);
+#if OAFE_STM32
+        if (isTracking())  // not isSlewingTRK: false under a guide pulse
+        {
+            ++_stops;  // the limit stopped tracking (it is checked every 5 s while idle too)
+        }
+#endif
         stopSlewing(TRACKING);
     }
     _lastTRKCheck = millis();

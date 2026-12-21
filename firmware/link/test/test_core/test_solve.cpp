@@ -1058,6 +1058,11 @@ TEST(AlignGate, TrackingAndNoInterventionBeforeEveryMove)
     EXPECT_STREQ(alignMoveGate(false, 1, false), "nomount");
     EXPECT_STREQ(alignMoveGate(true, 1, true), "moved");      // a client's move or STOP comes first
     EXPECT_STREQ(alignMoveGate(false, 0, true), "moved");
+    // The Drive's LCD runs a move (:XU# field 21): "lcd", before the state ("busy") says it; a client's move still first.
+    EXPECT_STREQ(alignMoveGate(true, 1, false, true), "lcd");  // the start latch: the state still shows tracking
+    EXPECT_STREQ(alignMoveGate(true, 2, false, true), "lcd");
+    EXPECT_STREQ(alignMoveGate(true, 1, true, true), "moved");
+    EXPECT_EQ(alignMoveGate(true, 1, false, false), nullptr);
 }
 
 TEST(AutoExposureTest, RaisesOnFewStarsLowersOnClippingAndStops)
@@ -1519,6 +1524,139 @@ TEST(PolarAz, ParsesTheMotorsAndTheClockFromXu)
     EXPECT_FALSE(lxParseXuMotors("1,1,1,0,0,0,0,000", 17, x));
 }
 
+// :XU# field 21 (lcd, m15): 1 while a move started from the Drive's LCD runs; absent (an older Drive) or anything else = 0.
+// :XU# field 22 (lcdn): the Drive's LCD-move starts, 0..255 wrapping like field 19; absent or malformed = no count (-1).
+// A reply that stops at nets (20 fields: v0.22.0 with m03 and m08) is no LCD-move info: never an LCD move, no count.
+TEST(PolarAz, ParsesTheLcdStartCountFromXu)
+{
+    XuMotors x{};
+    const char *a = "1,1,1,1,0,0,0,00000,11111,1,45296,-163800,0,0,00000,1,0,12,7,123,0,255#";
+    ASSERT_TRUE(lxParseXuMotors(a, std::strlen(a), x));
+    EXPECT_EQ(x.lcdn, 255);
+    EXPECT_FALSE(x.lcd);
+    EXPECT_EQ(x.stops, 7);
+    const char *b = "2,1,1,1,0,0,0,00000,11111,1,45296,-163800,0,0,00000,1,0,12,7,123,1,0#";
+    ASSERT_TRUE(lxParseXuMotors(b, std::strlen(b), x));
+    EXPECT_EQ(x.lcdn, 0);
+    EXPECT_TRUE(x.lcd);
+    const char *c = "1,1,1,1,0,0,0,00000,11111,1,45296,-163800,0,0,00000,1,0,12,7,123,1#";  // 21 fields: no count yet
+    ASSERT_TRUE(lxParseXuMotors(c, std::strlen(c), x));
+    EXPECT_EQ(x.lcdn, -1);
+    EXPECT_TRUE(x.lcd);
+    const char *d = "2,1,1,1,0,0,0,00000,11111,1,45296,-163800,0,0,00000,1,0,1,1,001#";  // 20 fields: nets 001, no LCD info
+    ASSERT_TRUE(lxParseXuMotors(d, std::strlen(d), x));
+    EXPECT_EQ(x.lcdn, -1);
+    EXPECT_FALSE(x.lcd);
+    EXPECT_EQ(x.nets, 1);
+    EXPECT_EQ(x.stops, 1);
+    EXPECT_EQ(x.pmEpoch, 1);
+    EXPECT_FALSE(lxXuLcd(d, std::strlen(d)));
+    for (const char *bad : {"1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123,0,256#",
+                            "1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123,0,x#",
+                            "1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123,0,#"})
+    {
+        ASSERT_TRUE(lxParseXuMotors(bad, std::strlen(bad), x)) << bad;
+        EXPECT_EQ(x.lcdn, -1) << bad;
+    }
+}
+
+TEST(PolarAz, LcdStartsCountsWhatTheReplyShowsAndWraps)
+{
+    LcdStarts c;
+    EXPECT_FALSE(c.onXu(3));  // the baseline
+    EXPECT_EQ(c.count(), 0u);
+    EXPECT_FALSE(c.onXu(3));
+    EXPECT_TRUE(c.onXu(4));
+    EXPECT_EQ(c.count(), 1u);
+    EXPECT_TRUE(c.onXu(6));  // two starts between two polls
+    EXPECT_EQ(c.count(), 3u);
+    EXPECT_TRUE(c.onXu(255));
+    EXPECT_TRUE(c.onXu(1));  // wrapped: 255 -> 1 is two
+    EXPECT_EQ(c.count(), 3u + 249 + 2);
+    const uint32_t kept = c.count();
+    EXPECT_FALSE(c.onXu(-1));  // a garbled reply: nothing counted, the baseline stays
+    EXPECT_TRUE(c.onXu(2));    // a start between the bad reply and the next good one (1 -> 2) still counts
+    EXPECT_EQ(c.count(), kept + 1);
+    LcdStarts older;  // an older Drive sends no count: no baseline, nothing ever counted
+    EXPECT_FALSE(older.onXu(-1));
+    EXPECT_FALSE(older.onXu(-1));
+    EXPECT_EQ(older.count(), 0u);
+}
+
+// A run taken over by the Drive's LCD: lcd=1 at a read, or a start counted since the run's snapshot, also when the whole
+// LCD step fell between two polls (its flag never read as 1). Then "lcd": no :Q#, never :XHS.
+TEST(PolarAz, ALcdStepBetweenTwoPollsEndsTheRunLcdWithNoStopAndNoHomeFix)
+{
+    const char *r1 = "1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123,0,3#";  // the run starts: tracking, lcd 0, 3 starts
+    const char *r2 = "1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123,0,4#";  // our :hF# was silently dropped; the step is over
+    XuMotors x{};
+    LcdStarts c;
+    ASSERT_TRUE(lxParseXuMotors(r1, std::strlen(r1), x));
+    c.onXu(x.lcdn);
+    const uint32_t snap = c.count();
+    EXPECT_FALSE(lcdTaken(x.lcd, c.count(), snap));
+    ASSERT_TRUE(lxParseXuMotors(r2, std::strlen(r2), x));
+    c.onXu(x.lcdn);
+    EXPECT_FALSE(x.lcd);
+    ASSERT_TRUE(lcdTaken(x.lcd, c.count(), snap));
+    EXPECT_STREQ(alignMoveGate(true, 1, false, true), "lcd");  // the gate before :XHS says no
+    const char *why = lxRefusalReason("move", true);
+    EXPECT_STREQ(why, "lcd");
+    EXPECT_FALSE(lxHaltOwed(why));  // no :Q#: the move is the LCD's
+    // lcd=1 alone (an older Drive with field 21 but no count) counts too; nothing at all does not.
+    EXPECT_TRUE(lcdTaken(true, 0, 0));
+    EXPECT_FALSE(lcdTaken(false, 0, 0));
+    // Not taken: the old reason and its stop.
+    why = lxRefusalReason("move", false);
+    EXPECT_STREQ(why, "move");
+    EXPECT_TRUE(lxHaltOwed(why));
+    EXPECT_TRUE(lxHaltOwed("stopped"));
+    EXPECT_TRUE(lxHaltOwed("goto"));
+    // An older Drive (20 fields, no lcd): never taken.
+    const char *old = "1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123#";
+    ASSERT_TRUE(lxParseXuMotors(old, std::strlen(old), x));
+    LcdStarts o;
+    o.onXu(x.lcdn);
+    EXPECT_FALSE(lcdTaken(x.lcd, o.count(), 0));
+}
+
+// A wait during the Link's own move: an LCD STOP and a new LCD move in one poll end it "lcd" with no :Q# (the STOP count
+// alone ends it "stopped", which owes the halt).
+TEST(PolarAz, MoveWaitChecksTheLcdBeforeTheStopCount)
+{
+    EXPECT_STREQ(moveWaitInterrupt(true, true), "lcd");
+    EXPECT_FALSE(lxHaltOwed(moveWaitInterrupt(true, true)));
+    EXPECT_STREQ(moveWaitInterrupt(true, false), "lcd");
+    EXPECT_STREQ(moveWaitInterrupt(false, true), "stopped");
+    EXPECT_TRUE(lxHaltOwed(moveWaitInterrupt(false, true)));
+    EXPECT_EQ(moveWaitInterrupt(false, false), nullptr);
+}
+
+TEST(PolarAz, ParsesTheLcdFlagFromXu)
+{
+    XuMotors x{};
+    const char *a = "2,1,1,1,0,0,0,00000,11111,1,45296,-163800,0,0,00000,1,0,12,7,123,1#";
+    ASSERT_TRUE(lxParseXuMotors(a, std::strlen(a), x));
+    EXPECT_TRUE(x.lcd);
+    EXPECT_EQ(x.nets, 123);  // the field before it still reads
+    EXPECT_TRUE(lxXuLcd(a, std::strlen(a)));
+    const char *b = "1,1,1,1,0,0,0,00000,11111,1,45296,-163800,0,0,00000,1,0,12,7,123,0#";
+    ASSERT_TRUE(lxParseXuMotors(b, std::strlen(b), x));
+    EXPECT_FALSE(x.lcd);
+    EXPECT_FALSE(lxXuLcd(b, std::strlen(b)));
+    const char *c = "1,1,1,1,0,0,0,00000,11111,1,45296,-163800,0,0,00000,1,0,12,7,123#";  // 20 fields: an older Drive
+    ASSERT_TRUE(lxParseXuMotors(c, std::strlen(c), x));
+    EXPECT_FALSE(x.lcd);
+    for (const char *bad : {"1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123,2#", "1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123,11#",
+                            "1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123,#"})
+    {
+        ASSERT_TRUE(lxParseXuMotors(bad, std::strlen(bad), x)) << bad;
+        EXPECT_FALSE(x.lcd) << bad;
+    }
+    EXPECT_FALSE(lxXuLcd("#", 1));
+    EXPECT_FALSE(lxXuLcd(nullptr, 0));
+}
+
 // :XU field 14 (v0.20 Drive): how many AZ/ALT moves its software limit refused, 0..9 wrapping. :MAL/:MAZ are silent, so the
 // Link compares the field before and after its move; an older Drive sends none (-1: it cannot tell).
 TEST(PolarLimit, RefusedCountFromXuAndTheRefusalsOfAMove)
@@ -1542,6 +1680,73 @@ TEST(PolarLimit, RefusedCountFromXuAndTheRefusalsOfAMove)
     EXPECT_EQ(lxLimitRefusals(9, 1), 2);   // the count wrapped
     EXPECT_EQ(lxLimitRefusals(-1, 4), -1); // a Drive that does not send it
     EXPECT_EQ(lxLimitRefusals(4, -1), -1);
+}
+
+// :XU field 19 (stops, after v0.22.0, appended after pmEpoch): the Drive's STOPs since boot, 0..255. A v0.22.0 Drive
+// (18 fields, pmEpoch last) and an older 17-field one have none (-1: no STOP info, the runs keep the tracking-state
+// gates; a pmEpoch is never read as a STOP) and still give their lock and epoch.
+TEST(PolarLimit, StopCountFromXuEveryForm)
+{
+    XuMotors x{};
+    const char *a = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,h#";  // 17 fields
+    ASSERT_TRUE(lxParseXuMotors(a, std::strlen(a), x));
+    EXPECT_EQ(x.stops, -1);
+    EXPECT_EQ(x.pmEpoch, -1);
+    EXPECT_EQ(x.lock, 'h');
+    EXPECT_EQ(x.siteSet, 1);
+    const char *b = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,s,12#";  // 18: a v0.22.0 Drive, pmEpoch 12
+    ASSERT_TRUE(lxParseXuMotors(b, std::strlen(b), x));
+    EXPECT_EQ(x.stops, -1);
+    EXPECT_EQ(x.pmEpoch, 12);
+    EXPECT_EQ(x.lock, 's');
+    const char *c = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,s,12,255#";  // 19
+    ASSERT_TRUE(lxParseXuMotors(c, std::strlen(c), x));
+    EXPECT_EQ(x.stops, 255);
+    EXPECT_EQ(x.pmEpoch, 12);
+    EXPECT_EQ(x.lock, 's');
+    const char *d = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,0,300,7,9#";  // a field still to come
+    ASSERT_TRUE(lxParseXuMotors(d, std::strlen(d), x));
+    EXPECT_EQ(x.stops, 7);
+    EXPECT_EQ(x.pmEpoch, 300);
+    EXPECT_EQ(x.lock, '0');
+    for (const char *bad : {"1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,0,4,256#", "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,0,4,x#",
+                            "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,0,4,#", "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,0,4,1234#"})
+    {
+        ASSERT_TRUE(lxParseXuMotors(bad, std::strlen(bad), x)) << bad;
+        EXPECT_EQ(x.stops, -1) << bad;  // unknown, never a count
+        EXPECT_EQ(x.pmEpoch, 4) << bad;
+    }
+}
+
+// :XU field 20 (after stops): the saved-network list the Drive holds (3 digits), '-' none; no field (an 18- or 19-field
+// Drive): it takes no :XNS / :XNC, and its epoch or STOP count is never read as a list.
+TEST(PolarLimit, NetsFieldFromXu)
+{
+    XuMotors x{};
+    const char *a = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,0,12#";  // 18: v0.22.0
+    ASSERT_TRUE(lxParseXuMotors(a, std::strlen(a), x));
+    EXPECT_EQ(x.nets, -2);
+    const char *b = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,0,12,042#";  // 19: stops, no list field
+    ASSERT_TRUE(lxParseXuMotors(b, std::strlen(b), x));
+    EXPECT_EQ(x.nets, -2);
+    EXPECT_EQ(x.stops, 42);
+    EXPECT_EQ(x.pmEpoch, 12);
+    const char *c = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,0,12,7,-#";  // 20, no list held
+    ASSERT_TRUE(lxParseXuMotors(c, std::strlen(c), x));
+    EXPECT_EQ(x.nets, -1);
+    EXPECT_EQ(x.stops, 7);
+    EXPECT_EQ(x.pmEpoch, 12);
+    const char *d = "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,0,12,7,042,x#";  // a field still to come
+    ASSERT_TRUE(lxParseXuMotors(d, std::strlen(d), x));
+    EXPECT_EQ(x.nets, 42);
+    EXPECT_EQ(x.stops, 7);
+    for (const char *bad : {"1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,0,12,7,42#", "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,0,12,7,4x2#",
+                            "1,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11111,1,0,12,7,#"})
+    {
+        ASSERT_TRUE(lxParseXuMotors(bad, std::strlen(bad), x)) << bad;
+        EXPECT_EQ(x.nets, -2) << bad;
+        EXPECT_EQ(x.stops, 7) << bad;
+    }
 }
 
 // Any refusal in the window ends the run "altazlimit". The count is global (another client's refusal counts too), so it
@@ -1573,6 +1778,10 @@ TEST(PolarMove, GateBeforeEveryMove)
     EXPECT_EQ(altAzGate(track, loop, false), nullptr);
     EXPECT_STREQ(altAzGate(idle, loop, false), "stopped");  // an LCD STOP between rounds (stopAll: tracking off)
     EXPECT_STREQ(altAzGate(track, loop, true), "moved");    // a client's GoTo or jog between rounds
+    XuMotors lcd = track;  // the Drive's LCD runs a move (field 21)
+    lcd.lcd      = true;
+    EXPECT_STREQ(altAzGate(lcd, correct, false), "lcd");
+    EXPECT_STREQ(altAzGate(lcd, correct, true), "moved");
     EXPECT_STREQ(altAzGate(jog, loop, false), "busy");
     AltAzAsk first = loop;  // tracking asked for, never seen yet
     first.wasTracking = false;

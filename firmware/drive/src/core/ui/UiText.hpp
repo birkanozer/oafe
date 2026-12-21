@@ -219,6 +219,14 @@ enum class TextId : uint8_t
     TagHome,
     ConnectingLink,  // v0.20 B3: the boot step after the splash
     FootSkip,
+    // Settings > Network: the Link's saved networks (the second click bar, its list), Settings > System: the update channel
+    NetSaved,
+    NetNoneSaved,
+    NetJoinAsked,
+    UpdatesRow,
+    UpdStable,
+    UpdBeta,
+    NetLinkOld,  // the Link answers but sends no saved networks or channel (older than this Drive)
     Count
 };
 

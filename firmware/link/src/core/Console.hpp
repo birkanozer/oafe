@@ -21,10 +21,12 @@ enum class Kind : uint8_t
     UpdateAll,     // update all [--yes] [--downgrade]: both from the channel's latest release, the Drive first
     Progress,      // progress: both update jobs' phase and percent
     Log,           // log [n]: the last n log lines (default 20, at most kLogLines)
-    Wifi,          // wifi: the saved networks (names only, never a password) and the link
+    Wifi,          // wifi | wifi list: the saved networks (names only, never a password) and the link
     WifiJoin,      // wifi join <name>: join a saved network now (`arg` the name)
     WifiAdd,       // wifi add <name> <password>: save a network (`arg` the name, `arg2` the password, "" = open)
-    WifiForget,    // wifi forget <name>: remove a saved network (`arg` the name)
+    WifiForget,    // wifi forget|remove <name>: remove a saved network (`arg` the name)
+    WifiScan,      // wifi scan: the networks in range (one scan, under the join cycle's gates)
+    WifiOwn,       // wifi own [auto|on|off]: show, or set the Drive's Own WiFi setting (`n` 0 Auto, 1 On, 2 Off; -1 show)
     Ping,          // ping [host] [count]: ICMP echo from the Link's station (`hasIp`/`ip` the IPv4 target, else the gateway; `n` the count)
     TxPower,       // wifi txpower [dBm]: show, or set 2..20 dBm, runtime only (the WiFi driver may reset it when WiFi restarts; `status` shows the live value) (`n`; 0 = show); network diagnosis
     CamOff,        // cam off: stop the camera completely (esp_camera_deinit) until cam on; for network diagnosis
@@ -66,6 +68,10 @@ Command parse(const char *line, size_t n);
 
 // Zeroes n bytes in a way the compiler cannot drop (a line, a copy of it or a command may hold a password).
 void wipe(void *p, size_t n);
+
+// A network name from outside (a scan) made safe for the terminal: control bytes (below 0x20, 0x7F, C1 0x80..0x9F raw
+// or as UTF-8) and broken UTF-8 become '?', valid UTF-8 stays; cut to cap - 1 bytes, never inside a sequence.
+void printable(const char *in, char *out, size_t cap);
 
 // A strict dotted IPv4 address ("203.0.113.9": four decimal numbers 0..255, nothing else); false when it is not one.
 bool parseIp4(const char *s, uint8_t out[4]);

@@ -307,6 +307,12 @@ TEST(GuideTest, MountFromXu)
     EXPECT_EQ(m("6,1#"), XuMount::Idle);
     EXPECT_EQ(m("7,1#"), XuMount::Idle);
     EXPECT_EQ(m("#"), XuMount::Unknown);
+    // :XU# field 21: a move started from the Drive's LCD, also in the start latch while the state still shows tracking
+    EXPECT_EQ(m("1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123,1#"), XuMount::Lcd);
+    EXPECT_EQ(m("2,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123,1#"), XuMount::Lcd);
+    EXPECT_EQ(m("1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123,0#"), XuMount::Tracking);
+    EXPECT_EQ(m("1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123#"), XuMount::Tracking);  // an older Drive
+    EXPECT_EQ(m("1,1,1,1,0,0,0,00000,11111,1,0,0,0,0,00000,1,0,12,7,123,0,9#"), XuMount::Tracking);  // field 22 alone is not a move
     EXPECT_EQ(m(""), XuMount::Unknown);
     EXPECT_EQ(guideXuMount(nullptr, 0), XuMount::Unknown);
 }
@@ -1794,6 +1800,46 @@ TEST(GuideAuto, TheLcdsMovesShowOnlyInXu)
     EXPECT_FALSE(a.decide(in, 11100, kSettle));
     EXPECT_EQ(said(a), "paused:settling");
     EXPECT_TRUE(a.decide(in, 11100 + kSettle, kSettle));
+}
+
+// The Drive's LCD moves the mount while the guider's own nudge runs (nudging), or a whole LCD step falls between two polls
+// (main.cpp hands Lcd for a changed :XU# field 22 count though lcd was never read as 1): guiding pauses and resumes after
+// the settle time, never Failed.
+TEST(GuideAuto, AnLcdMoveDuringANudgePausesAndResumes)
+{
+    const GuideAutoIn in = eyepieceIn();
+    uint32_t t;
+    GuideAuto a = guidingAuto(in, t);
+    a.mount(XuMount::Lcd, 10000, 10100, true);  // nudging: Lcd still sets the Pause (Moving would be ignored)
+    a.failed("lcd");                            // the nudge ended "lcd" (the guide task may still report it)
+    EXPECT_FALSE(a.decide(in, 10100, kSettle));
+    EXPECT_EQ(said(a), "paused:moving");
+    a.mount(XuMount::Tracking, 11000, 11100, false);
+    EXPECT_FALSE(a.decide(in, 11100, kSettle));
+    EXPECT_EQ(said(a), "paused:settling");
+    EXPECT_TRUE(a.decide(in, 11100 + kSettle, kSettle));
+    EXPECT_EQ(said(a), "guiding");
+    a.mount(XuMount::Moving, 20000, 20100, true);  // the guider's own move while nudging: still ignored
+    EXPECT_TRUE(a.decide(in, 20100, kSettle));
+}
+
+// A nudge that ends "lcd" does not end the run (the pause does): the run stays Guiding for the guide task to pause it.
+TEST(GuideDrift, ANudgeEndedByTheLcdKeepsTheRun)
+{
+    const GuideCal cal = calOf(20, 5.4f, 5.4f);
+    Sim s              = driftSim(cal, 30 * 60 * kSidereal, 1.4f, 0.5f);
+    Guider g;
+    g.cal         = cal;
+    g.arcsecPerPx = 1.4f;
+    g.polarFix    = true;
+    ASSERT_TRUE(g.start(GuideSource::Loop));
+    uint32_t t = 0;
+    DriftNudge n{};
+    ASSERT_TRUE(guideToNudge(g, s, t, n));
+    g.nudgeEnd("lcd", false, {}, 0);
+    EXPECT_EQ(g.state(), GuideState::Guiding);
+    EXPECT_EQ(g.error(), nullptr);
+    EXPECT_NEAR(g.nightUsed(), 0, 1e-9);  // refunded
 }
 
 TEST(GuideAuto, StopWaitsUntilTrackingIsOnAgain)

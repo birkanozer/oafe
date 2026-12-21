@@ -340,6 +340,7 @@ function banner() {
     else if (lockText()) b.push([lockText()]);
     if (S.xu.low) b.push([t("bLow")]);
     if (S.xu.unsaved) b.push([t("bUnsaved")]);
+    if (S.xu.lcd) b.push([t("bLcd")]);
   }
   if (S.clockOff) b.push([t("bClockOff", Math.round(S.clockOff)), t("bClockFix"), async () => {
     if (await ask(t("askClock"), t("bClockFix"))) pushTime();

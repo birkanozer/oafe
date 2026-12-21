@@ -3,7 +3,8 @@
  * @brief `:XN...` network leaves: the ESP32 bridge reports its WiFi state, the Robin shows it on the LCD.
  *
  * The bridge is a trust boundary: every value is checked strictly (digits, ranges, separators, nothing
- * after the last field) before a handler is called. A malformed M or I command replies `0`, a malformed F `#`.
+ * after the last field) before a handler is called. A malformed M or I command replies `0`, a malformed F or C `#`, a
+ * malformed S `0#`.
  */
 
 #include "MeadeParser.hpp"
@@ -86,6 +87,44 @@ void handleMeadeExtraNet(MeadeResponse &r, const char *leaf, IMeadeExtraHandlers
             fillFramedTextResponse(r, orders);  // "#" alone when malformed: nothing taken
             return;
         }
+        case 'S':  // <tag 3 digits><count>[<index><joined><ssid>]: one of the Link's saved networks (count 0: none)
+        {
+            const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+            bool ok = digit(p[0]) && digit(p[1]) && digit(p[2]) && digit(p[3]);
+            const unsigned tag = ok ? static_cast<unsigned>((p[0] - '0') * 100 + (p[1] - '0') * 10 + (p[2] - '0')) : 0;
+            const unsigned count = ok ? static_cast<unsigned>(p[3] - '0') : 0;
+            char ssid[21] = "";
+            unsigned index = 0;
+            bool joined = false;
+            if (ok && count == 0)
+                ok = p[4] == '\0';
+            else if (ok)
+            {
+                // as :XNN: the first 20 bytes, bytes outside 0x20..0x7E become '?'; an empty name is malformed
+                ok = digit(p[4]) && static_cast<unsigned>(p[4] - '0') < count && (p[5] == '0' || p[5] == '1') && p[6] != '\0';
+                index = ok ? static_cast<unsigned>(p[4] - '0') : 0;
+                joined = ok && p[5] == '1';
+                for (int k = 0; ok && p[6 + k] != '\0' && k < 20; ++k)
+                {
+                    const unsigned char c = static_cast<unsigned char>(p[6 + k]);
+                    ssid[k] = (c >= 0x20 && c <= 0x7E) ? static_cast<char>(c) : '?';
+                    ssid[k + 1] = '\0';
+                }
+            }
+            if (ok)
+                h.onNetSaved(tag, count, index, joined, ssid);
+            fillIntResponse(r, ok ? 1 : 0);
+            return;
+        }
+        case 'C':  // <channel>: the Link's update channel; the reply carries the LCD's network orders
+        {
+            const bool ok = (p[0] == '0' || p[0] == '1') && p[1] == '\0';
+            char orders[12] = "";
+            if (ok)
+                h.onNetChannel(static_cast<uint8_t>(p[0] - '0'), orders, sizeof orders);
+            fillFramedTextResponse(r, orders);  // "#" alone when malformed: nothing taken
+            return;
+        }
         case 'G':
             if (leaf[1] == '\0')
             {
@@ -98,10 +137,15 @@ void handleMeadeExtraNet(MeadeResponse &r, const char *leaf, IMeadeExtraHandlers
                 fillFramedTextResponse(r, h.onNetFirmware());
             }
             return;
-        case 'Z':  // the bridge zeroed its focus for a client: the Focus home is set (v0.20)
+        case 'Z':  // the bridge zeroed its focus for a client: the Focus home is set (v0.20); Z0: the bridge restarted, unset
             if (leaf[1] == '\0')
             {
                 h.onNetFocusZero();
+                fillIntResponse(r, 1);
+            }
+            else if (leaf[1] == '0' && leaf[2] == '\0')
+            {
+                h.onNetFocusUnzero();
                 fillIntResponse(r, 1);
             }
             return;

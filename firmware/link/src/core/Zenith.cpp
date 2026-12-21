@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "core/Frame.hpp"
 #include "core/JsonLite.hpp"
 #include "core/Session.hpp"
 #include "core/Sky.hpp"
@@ -136,6 +137,15 @@ bool zenithStatusJson(const ZenithStatus &s, char *out, size_t cap)
 }
 
 bool zenithIdleArrival(bool posRead, double sepDeg) { return posRead && sepDeg <= kZenithArrivedDeg; }  // NaN: false
+
+const char *zenithMoveGate(bool read, int state, bool moved, bool driveStopped, bool lcd)
+{
+    if (moved)
+        return "moved";
+    if (read && lcd)
+        return "lcd";
+    return read && driveStopped ? "stopped" : frameNudgeGate(read, state);
+}
 
 const char *zenithRun(ZenithPort &p, SkyCards &sky, bool &measured)
 {

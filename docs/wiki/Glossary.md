@@ -67,7 +67,7 @@
 | **Stack** | Many frames aligned on the stars and averaged into one cleaner picture. |
 | **Stealth / Spread** | The TMC2209's quiet stealthChop and stronger spreadCycle modes. |
 | **Stellarium** | A free planetarium program (desktop and mobile) that can drive the mount over LX200. |
-| **STOP** | Halts every motor at once: on every phone page (the docked mount bar, while anything moves), on every LCD screen (any click), and from Stellarium. A phone or Stellarium STOP during a move that began while tracking is followed by tracking again; the LCD's STOP leaves tracking off. |
+| **STOP** | Halts every motor at once: on every phone page (the docked mount bar, while anything moves), on every LCD screen (any click), and from Stellarium. A phone or Stellarium STOP during a GoTo or hand move that began while tracking is followed by tracking again; the LCD's STOP, any STOP during a step move and a STOP during a move begun from idle leave tracking off. |
 | **SYNC** | Telling the mount that it points at a known object now. It corrects the mount's position without moving it. |
 | **TMC2209** | The stepper driver chip on the Robin E3; its current and mode are set over a UART wire. |
 | **Tracking** | Turning RA slowly against the Earth's rotation so the stars stay in place. |

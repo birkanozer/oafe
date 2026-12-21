@@ -101,6 +101,26 @@ TEST(ConsoleTest, Commands)
     EXPECT_EQ(p("wifi join \"\"").kind, Kind::BadArgs);
     EXPECT_EQ(p("wifi forget").kind, Kind::BadArgs);
     EXPECT_EQ(p("wifi forget 123456789012345678901234567890123").kind, Kind::BadArgs);
+    // list, remove: aliases of wifi and forget; scan; own [auto|on|off]
+    EXPECT_EQ(p("wifi list").kind, Kind::Wifi);
+    EXPECT_EQ(p("wifi list x").kind, Kind::BadArgs);
+    c = p("wifi remove My Home Net");
+    EXPECT_EQ(c.kind, Kind::WifiForget);
+    EXPECT_STREQ(c.arg, "My Home Net");
+    EXPECT_EQ(p("wifi remove").kind, Kind::BadArgs);
+    EXPECT_EQ(p("wifi scan").kind, Kind::WifiScan);
+    EXPECT_EQ(p("wifi scan now").kind, Kind::BadArgs);
+    c = p("wifi own");
+    EXPECT_EQ(c.kind, Kind::WifiOwn);
+    EXPECT_EQ(c.n, -1);
+    EXPECT_EQ(p("wifi own auto").n, 0);
+    EXPECT_EQ(p("wifi own on").n, 1);
+    EXPECT_EQ(p("wifi own off").n, 2);
+    c = p("wifi own maybe");
+    EXPECT_EQ(c.kind, Kind::BadArgs);
+    EXPECT_EQ(c.about, Kind::WifiOwn);
+    EXPECT_EQ(p("wifi own on off").kind, Kind::BadArgs);
+    EXPECT_EQ(p("wifi own On").kind, Kind::BadArgs);  // case-sensitive, as every command
 
     // wifi add <name> <password>: bare words or "quoted" (spaces kept); "" is an open network
     c = p("wifi add Home secret123");
@@ -173,7 +193,9 @@ TEST(ConsoleTest, Commands)
     EXPECT_NE(std::string(helpText()).find("prime | prime clear"), std::string::npos);
     EXPECT_NE(std::string(helpText()).find("wifi txpower [2..20]"), std::string::npos);
     EXPECT_NE(std::string(helpText()).find("wifi add <name> <password>"), std::string::npos);
-    EXPECT_NE(std::string(helpText()).find("wifi forget <name>"), std::string::npos);
+    EXPECT_NE(std::string(helpText()).find("wifi remove <name>"), std::string::npos);
+    EXPECT_NE(std::string(helpText()).find("wifi scan"), std::string::npos);
+    EXPECT_NE(std::string(helpText()).find("wifi own [auto|on|off]"), std::string::npos);
     EXPECT_NE(std::string(helpText()).find("ping [IPv4] [count]"), std::string::npos);
 
     c = p("reboot");
@@ -275,4 +297,20 @@ TEST(ConsoleTest, LineReaderScrub)
     wipe(b, sizeof b);
     EXPECT_EQ(b[0], 0);
     EXPECT_EQ(b[5], 0);
+}
+
+// A scanned name is outside input: control bytes (ESC included) never reach the terminal.
+TEST(ConsoleTest, PrintableNames)
+{
+    char b[33];
+    printable("Cafe \x1b[2J\x7f" "\xC3\xA7", b, sizeof b);
+    EXPECT_STREQ(b, "Cafe ?[2J?\xC3\xA7");  // UTF-8 kept
+    printable("a\x9b" "b\xC2\x85" "c\xC2\xA0" "d\xF0\x9F\x98\x80" "e\xC3", b, sizeof b);
+    EXPECT_STREQ(b, "a?b??c\xC2\xA0" "d\xF0\x9F\x98\x80" "e?");  // C1 raw and as UTF-8 go, an emoji stays, a cut one goes
+    printable("ab\xF0\x9F\x98\x80", b, 5);
+    EXPECT_STREQ(b, "ab");  // never half a sequence
+    printable("123456789", b, 5);
+    EXPECT_STREQ(b, "1234");
+    printable(nullptr, b, sizeof b);
+    EXPECT_STREQ(b, "");
 }

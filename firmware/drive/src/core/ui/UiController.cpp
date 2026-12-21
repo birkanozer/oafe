@@ -258,7 +258,7 @@ void UiController::onTurn(int8_t detents, uint32_t nowMs, bool fast)
 void UiController::applyClick(uint32_t nowMs)
 {
     _lastInputMs = nowMs;
-    const bool skipConnect = connecting();
+    const bool skipConnect = connecting() || _wasConnecting;
     _inputSeen = true;
     if (moving())  // M1: any click on any screen stops
         return stop(nowMs);
@@ -353,7 +353,7 @@ void UiController::clickScreen(uint32_t nowMs)
             }
             else if (w == TextId::AlertSite)  // the stored site, one click per value: Latitude, then Longitude
             {
-                openEditor(Edit::Lat, _m.latArcSec, true);
+                openEditor(Edit::Lat, _m.latArcSec, !_m.siteDefault);  // never stored: every group (no 2-click default)
                 _fastPath = true;
             }
             else if (w == TextId::AlertHome)  // jog to the OAE marks, then Set home in the options
@@ -434,9 +434,21 @@ void UiController::clickScreen(uint32_t nowMs)
             clickTick();
             openEditor(Edit::PointRa, _ra);
             break;
-        case Screen::Network:  // Own WiFi: Auto -> On -> Off
+        case Screen::Network:  // Own WiFi: Auto -> On -> Off, or the saved networks (the bar as shown)
+            if (_netSaved && !netsFresh(_m.net))  // the Link stopped reporting them: say why, change nothing
+            {
+                push(UiAction::Kind::BeepError);
+                showMessage(netsLock(), kMessageMs, nowMs);
+                break;
+            }
             clickTick();
-            _settings.set(SettingId::OwnWifi, _settings.next(SettingId::OwnWifi));
+            if (_netSaved)
+            {
+                _sel = 0;
+                _screen = Screen::Saved;
+            }
+            else
+                _settings.set(SettingId::OwnWifi, _settings.next(SettingId::OwnWifi));
             break;
         case Screen::Drivers:  // a running check reports Jogging: a click there is the global STOP, not this
             if (driversLock() != TextId::Count)
@@ -543,6 +555,10 @@ void UiController::holdScreen()
         case Screen::Network:  // back to its row
             _screen = Screen::Settings;
             _sel = kNetworkRow - rowShift();
+            _netSaved = false;
+            break;
+        case Screen::Saved:  // back to the Network page, on its Saved networks bar
+            _screen = Screen::Network;
             break;
         case Screen::Drivers:  // back to its row
             _screen = Screen::Settings;
@@ -593,6 +609,9 @@ void UiController::turnScreen(int8_t detents, uint32_t nowMs)
         case Screen::PointConfirm:  // GO <-> SYNC, clamped
             _pointSync = detents > 0 ? true : (detents < 0 ? false : _pointSync);
             break;
+        case Screen::Network:  // Own WiFi <-> Saved networks, clamped; Saved networks only while the Link reports them
+            _netSaved = detents > 0 ? netsFresh(_m.net) : (detents < 0 ? false : _netSaved);
+            break;
         case Screen::Adjust:
             turnAdjust(detents, nowMs);
             break;
@@ -602,6 +621,7 @@ void UiController::turnScreen(int8_t detents, uint32_t nowMs)
         case Screen::Motors:
         case Screen::MotorAxis:
         case Screen::System:
+        case Screen::Saved:
         {
             if (_rowEdit && _screen == Screen::MotorAxis)  // one row step per detent (the knob's fast turns add more)
             {
@@ -733,6 +753,7 @@ TextId UiController::warning() const
 bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
 {
     _now = nowMs;
+    _wasConnecting = connecting();  // before the snapshot: a click queued with the first :XNM still only skips the step
     if (m.net.seen)
         _linkSeen = true;
     const MountState prev = _started ? _m.state : m.state;
@@ -872,7 +893,10 @@ bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
 
     // M3: saver only while idle or tracking (and the focus at rest), never over the fault page; leaves at once otherwise.
     if (_faultPage || (m.state != MountState::Idle && m.state != MountState::Tracking) || focusMoving())
-        _saver = false;
+    {
+        if (_saver)
+            wake();  // ended by motion as by input: the status screen, not the one it covered
+    }
     else if (static_cast<int32_t>(nowMs - _lastInputMs) >= static_cast<int32_t>(kSaverMs))
     {
         _saver = true;
@@ -933,6 +957,7 @@ void UiController::renderScreen(Canvas &c) const
         case Screen::Motors:
         case Screen::MotorAxis:
         case Screen::System:
+        case Screen::Saved:
             renderList(c);
             break;
         case Screen::Adjust:

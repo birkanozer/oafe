@@ -70,6 +70,12 @@ ZenithBack zenithBack(int stateAtStart, bool targetKnown);
 constexpr double kZenithArrivedDeg = 1.0;
 bool zenithIdleArrival(bool posRead, double sepDeg);
 
+// Measure sky's gate before each of its own moves (hw/Solve zenithGate, on a fresh :XU#): "moved" a client moved or
+// stopped the mount since the run began, "lcd" the Drive's LCD took the mount (lcdTaken; before the STOP count, as
+// waitStill), "stopped" the Drive took a STOP the Link did not write since then (driveStopped: the :XU# STOP count, an
+// LCD STOP even from idle), else core/Frame frameNudgeGate (idle or tracking).
+const char *zenithMoveGate(bool read, int state, bool moved, bool driveStopped, bool lcd = false);
+
 // The night's SKY.txt line (ruling 3): core/Sky skyLine's `sky:` line with "utc=<utc> kind=zenith " before meth= (utc ""
 // leaves utc= out). Its length, 0 when it does not fit.
 size_t zenithSkyLine(const SkyCards &c, const char *utc, char *out, size_t cap);

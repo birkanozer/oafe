@@ -129,12 +129,18 @@ constexpr Entry kTable[] = {
     {"XNI", Shape::OneChar},    // hpp:665 "1" or "0"
     {"XNM", Shape::OneChar},    // hpp:655 "1" or "0"
     {"XNN", Shape::OneChar},    // hpp:671 "1"
+    {"XNS", Shape::Hash},       // :XNS<tag><count>[<index><joined><ssid>]# a saved network for the LCD: "1#", "0#" malformed;
+                                // only to a Drive whose :XU# has field 20 (MeadeParserNetwork.cpp). Bridge only
+    {"XNC", Shape::Hash},       // :XNC<channel># the update channel: "<channel>[J<index><tag>]#" the LCD's orders back,
+                                // "#" malformed; only to a Drive whose :XU# has field 20. Bridge only
     {"XNV#", Shape::Hash},      // "0.16.0,3001,O,1#" firmware info (OAFE, MeadeParserNetwork.cpp); bridge only
     {"XNB#", Shape::Hash},      // "1#" restart into the OAFE loader / "0#" refused (OAFE); the bridge's updater only
     {"XNP", Shape::Hash},       // :XNP<n># the Link's focus half steps per mm * 10 (v0.20, MeadeParserNetwork.cpp): "1#",
                                 // "0#" malformed; sent only to a Drive whose :XU# has the lock field. Bridge only
     {"XNZ#", Shape::Hash},      // "1#" the Link zeroed its focus for a client: the Drive's Focus home flag (v0.20,
                                 // MeadeParserNetwork.cpp); a v0.19 Drive is silent (one reply cap): the Link never waits on it
+    {"XNZ0#", Shape::Hash},     // "1#" the Link restarted: the Drive's Focus home flag goes (MeadeParserNetwork.cpp); sent
+                                // only to a Drive whose :XU# has the STOP count (field 19), once per Link boot. Bridge only
     {"XP", Shape::Hash},        // :XPR# :XPT :XPA :XPC# :XPG# the pointing model (v0.22, MeadeParserExtra.cpp): every
                                 // reply ends with '#' ("1#"/"0#", the raw read, the state). Not motion: a model only
                                 // changes where later GoTos go and what the readings say

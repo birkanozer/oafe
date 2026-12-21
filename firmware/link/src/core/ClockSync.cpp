@@ -163,6 +163,7 @@ void ClockSync::reply(const char *p, size_t n, uint32_t nowMs)
             {
                 state_     = State::Done;
                 clockSeen_ = true;  // the Drive has a clock now: unset again means it reset
+                ownSet_    = true;
             }
             else
                 retry(nowMs);
@@ -177,6 +178,15 @@ bool ClockSync::observeXu(const char *p, size_t n)
     bool date = false, time = false;
     if (!parseXuClock(p, n, date, time))
         return false;
+    // B3: the Drive reset after our :SC was taken and before (or as) our :SL landed: its date is gone, the time may be
+    // ours on its new boot. Both again, from the date (no :GG#: the offset is the stored one).
+    if (!date && !awaiting_ && (state_ == State::Time || (state_ == State::Done && time && ownSet_)))
+    {
+        state_     = State::Date;
+        waitSet_   = false;
+        clockSeen_ = false;
+        return false;
+    }
     if (date || time)
     {
         clockSeen_ = true;
@@ -189,6 +199,7 @@ bool ClockSync::observeXu(const char *p, size_t n)
         return false;
     state_   = State::Wait;
     waitSet_ = false;
+    ownSet_  = false;
     return true;
 }
 

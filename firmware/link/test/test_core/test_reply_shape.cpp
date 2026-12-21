@@ -39,6 +39,8 @@ TEST(ReplyShapeTest, FixedCommandsAreExactAndPrefixCommandsTakeAPayload)
     EXPECT_EQ(shapeOf(":Qe#"), Shape::None);
     EXPECT_EQ(shapeOf(":XNI192.168.4.1#"), Shape::OneChar);
     EXPECT_EQ(shapeOf(":XNNMy WiFi#"), Shape::OneChar);
+    EXPECT_EQ(shapeOf(":XNS1235201Home Net#"), Shape::Hash);  // the LCD's saved networks and channel (field 20 Drives)
+    EXPECT_EQ(shapeOf(":XNC0#"), Shape::Hash);
     EXPECT_EQ(shapeOf(":XNG#"), Shape::Hash);
     EXPECT_EQ(shapeOf(":XSR12.5#"), Shape::None);
     EXPECT_EQ(shapeOf(":XGAA#"), Shape::Hash);
@@ -150,6 +152,7 @@ TEST(ReplyShapeTest, EveryAppCommandKnown)
         {":XHP3#", Shape::Hash},
         {":XHPA#", Shape::Hash},
         {":XNZ#", Shape::Hash},
+        {":XNZ0#", Shape::Hash},  // the Link restarted: the Focus home goes ("1#")
         // v0.20 move by angle: the sizes and the move ("1#"/"0#", "#" on a v0.19 Drive); the Link's focus scale ("1#")
         {":XCI0#", Shape::Hash},
         {":XCM0,5,1#", Shape::Hash},
@@ -198,7 +201,7 @@ TEST(ReplyShapeTest, MotionCommandsComeFromTheTable)
                           ":XU#", ":XCN#", ":XCL3#", ":XCG3#", ":XCS3,2#", ":XCA0#", ":XLGS#", ":XLC41.25#", ":XLCD#", ":XLGC#", ":XL1#",
                           ":XLH#", ":XLA#", ":XLR#", ":XLD#",  // the removed level runs: the Drive answers "0#"
                           ":XHC20117,-19408#", ":XHS20117,-19408#",  // set home from a solve: counters, no motor
-                          ":XHP0#", ":XHPA#", ":XNZ#",               // set home per axis, focus zeroed: counters only
+                          ":XHP0#", ":XHPA#", ":XNZ#", ":XNZ0#",     // set home per axis, focus zeroed/unset: counters only
                           ":XCI0#", ":XNP8192#",                      // the angle sizes, the focus scale
                           ":XSQ2#", ":XSQ4#",                         // the hold run's stop
                           ":XPR#", ":XPT0,-312#", ":XPA4,1#", ":XPC#", ":XPG#"})  // the pointing model: no motor

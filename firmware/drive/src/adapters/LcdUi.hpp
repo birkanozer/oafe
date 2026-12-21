@@ -25,6 +25,9 @@ bool lcdUiSettingSet(uint8_t id, int value);      // :XCS, with the LCD's side e
 const char *lcdUiAdjustSteps(uint8_t axis);       // :XCA, "" for an unknown axis
 const char *lcdUiAngleList(uint8_t axis);         // :XCI, "" for an unknown axis
 bool lcdUiMoveAngle(uint8_t axis, long size, uint8_t rate);  // :XCM, the LCD's own path (UiMountAdapter::moveAngle)
+// m15: the LCD-move gate (MeadeCommandProcessor::processCommand, every port): while a move started on the LCD runs, the
+// canned refusal of an LX200 move (core::lcdGate), else nullptr (dispatch it). Every STOP passes; :Q# also ends the flag.
+const char *lcdUiRefusal(const char *cmd);
 core::GotoVerdict lcdUiGotoCheck(int32_t raSeconds, int32_t decArcSec);  // :MS, the LCD's Point checks on a fresh snapshot
 void lcdUiGotoStarted(int32_t raSeconds, int32_t decArcSec);              // an accepted :MS: the last target
 void lcdUiSyncedTo(int32_t raSeconds, int32_t decArcSec);                 // :CM, :SY: synced, and the last target

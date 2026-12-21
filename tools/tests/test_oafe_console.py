@@ -15,6 +15,13 @@ class ConsoleLineTest(unittest.TestCase):
         self.assertEqual(oafe_console.join_command(["wifi", "add", "Cafe", ""]), 'wifi add Cafe ""')
         self.assertEqual(oafe_console.join_command(["wifi", "add", "Home", "secret123"]), "wifi add Home secret123")
 
+    def test_late_answers_wait_longer(self):
+        self.assertEqual(oafe_console.quiet_for(["wifi", "scan"], 1.5), 8.0)
+        self.assertEqual(oafe_console.quiet_for(["wifi", "own", "on"], 1.5), 8.0)
+        self.assertEqual(oafe_console.quiet_for(["wifi", "own"], 1.5), 1.5)  # a show answers at once
+        self.assertEqual(oafe_console.quiet_for(["status"], 1.5), 1.5)
+        self.assertEqual(oafe_console.quiet_for(["wifi", "scan"], 20), 20)
+
     def test_other_commands_joined_as_before(self):
         self.assertEqual(oafe_console.join_command(["wifi", "join", "My", "Net"]), "wifi join My Net")
         self.assertEqual(oafe_console.join_command(["update", "drive", "--yes"]), "update drive --yes")

@@ -207,10 +207,10 @@ def open_console(name, boot):
 
 
 def stops(ws):
-    """The Drive's STOP count (:XU# field 18), or None with an older Drive."""
+    """The Drive's STOP count (:XU# field 19, after pmEpoch), or None with an older Drive."""
     r = ws.cmd(":XU#")
     f = (r or "").rstrip("#").split(",")
-    return int(f[17]) if len(f) >= 18 and f[17].isdigit() else None
+    return int(f[18]) if len(f) >= 19 and f[18].isdigit() else None
 
 
 def role(host, pid):

@@ -292,7 +292,8 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   runs as before. `core/Photometry` measures at the solved catalog positions (the finder's 30 are mostly saturated), so
   its star list must carry every projected star; the `sky:` text line is what a re-stack copies (`core/Sky skyLine`).
 - **Measure sky is a Zenith solve job that keeps no frame (m27).** `hw/Solve` `runZenith` (core/Zenith `zenithRun`): the
-  zenith GoTo (`gotoAim` with `zenithGate`, which allows the start from idle; the RA ring check first), one frame from
+  zenith GoTo (`gotoAim` with `zenithGate`, core `zenithMoveGate`, which allows the start from idle but not a Drive STOP
+  since the run began; the RA ring check first), one frame from
   `session::skyShot` through the camera task (the solve exposure's hand-over with `Exposure::sky`; the light session's
   master pick, prep and k fit, calibrated in memory; no master: `nodark`, refused in `aim()` before any move, `skyShot`'s own check a backstop; its luminance buffer comes back with
   `exposureDone` and a stop never gives up a frame the camera task took), `runSky` inline (never `sky()`, which would answer
@@ -313,6 +314,22 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   The automatic alignment (`Align` in `hw/Solve`, v0.20) moves the mount itself: a fresh `:XU#` (`core/Solve` `alignMoveGate`,
   `altAzGate`) must show it still tracking and no client move or STOP since the start (`Arbiter::interventions`) before every
   one of its moves and before `:XHS`; an LCD STOP (tracking off) ends it `trackoff`. A new move in that run needs the gate.
+  The Drive's STOP count (`:XU#` field 19; `core/XnPoller DriveStops`, the `:Q#` the arbiter wrote left out) is the
+  LCD STOP's sure sign: every `:XU#` a job reads (`readXu`) that shows it above the job's start ends its gates and move
+  waits (`driveStopped`), even when a move of ours overrode the STOP and tracking reads on again. Older Drives send none.
+- **The Drive LCD has priority (m15).** `:XU#` field 21 (`XuMotors::lcd`, `lxXuLcd`; absent = 0) is 1 while a move the LCD
+  started runs, and field 22 (`XuMotors::lcdn`, 0..255 wrapping, absent = -1) counts the LCD-move starts: `main.cpp` feeds it
+  to core `LcdStarts` (`hw/Solve::noteLcdStarts`), a job snapshots the count at its start (`runLcd`, as `runStops`) and every
+  `:XU#` it reads compares (`lcdTaken`: flag now, or a start counted since), so an LCD step that began and ended between two
+  polls (our silent `:hF#`/`:MAL` dropped) still ends the run. Every Link run that moves the mount then ends with the reason
+  `"lcd"`: `altAzGate`, `alignMoveGate` (also before `:XHS`) and `frameNudgeGate` return it, `waitStill` returns it,
+  `gotoAim` maps `:MS#`'s `1LCD in use#`, and a refused `:MXr`/`:MXd`/`:XCM` reads `:XU#` once (`lxRefusalReason`).
+  `halt("lcd")` sends no `:Q#` (`lxHaltOwed`): the move is the LCD's and a `:Q#` would stop it. Guiding: `guideXuMount`
+  maps the flag to `XuMount::Lcd`, `main.cpp` hands `Lcd` also for a changed count, and `GuideAuto` pauses on it even during
+  the guider's own nudge (a nudge ending `"lcd"` does not stop the run; the pause does; resume after the settle time); a
+  calibration running then ends `"lcd"`. The arbiter needs nothing: `1LCD in use#` is a `GotoReply` that ends on `#`, the
+  silent refusals are `Shape::None`, and `drop()` writes only the directional `:Qx#`, `:XSM0#`, a hold run's `:XSQ2#`/`:XSQ4#` and `:FQ#` (every STOP acts on the
+  Drive), never an escalation to `:Qa#`/`:Q#` because of an LCD move. A new Link move must read fields 21 and 22 in its gate and end `"lcd"`, never `:Q#`.
 - **Centre on target and the nudges move the mount from the Link (v0.21).** They are `hw/Solve` jobs (every STOP ends
   them); before every Centre GoTo a fresh `:XU#` passes `alignMoveGate` (tracking, no client move or STOP since the
   start) and before a nudge `frameNudgeGate` (idle or tracking); both call `guide::yieldNow()` (a Pause also when no run
@@ -347,7 +364,10 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
   Frame page's nudge `:XCM0`/`:XCM1` (v0.21, solve task, `Poll::Solve`), `:XNZ#` after a
   client zeroed the focus (fire and forget, `Poll::Other`; the Drive's Focus home flag), `:XNP<n>#` (the focus half steps per mm
   for the LCD's Focus sizes: at boot, on a Focus card change and once the Drive answers after a lost `:XU#`; fire and forget, only to a Drive
-  whose `:XU#` has the lock field, as `:XNZ#`) and the SNTP clock set (`:GG#`, `:SC`, `:SL`; `core/ClockSync`, once per Drive boot: the Link's own, or a Drive reset with the Link up seen as `:XU` date and time unset after set (`observeXu`, which also forgets the old boot's client clock commands); never over a clock
+  whose `:XU#` has the lock field, as `:XNZ#`), `:XNC` (the update channel each second, `Poll::C`: its reply carries the
+  LCD's channel pick and saved-network join) and `:XNS` (the saved list in turn while the Drive's `:XU#` field 20 is not its
+  tag; `XnPoller::nextNets`, both only to a Drive with that field), the USB console's `wifi own` (`:XCS4,<v>#`,
+  `Poll::Console`) and the SNTP clock set (`:GG#`, `:SC`, `:SL`; `core/ClockSync`, once per Drive boot: the Link's own, or a Drive reset with the Link up seen as `:XU` date and time unset after set (`observeXu`, which also forgets the old boot's client clock commands); never over a clock
   a client or the LCD set, nor under a Sync; not while the mount tracks or moves), and `:Gg#` then `:Gt#` (`core/ClockSync SiteRead`,
   `Poll::Site`: the site longitude for the night rule and the latitude for the images' site, trusted only while `:XU#` field 16 says a site is set since the
   Drive's boot; read when that flag comes on, after a client's `:Sg` or `:St`, when the Drive answers after a lost `:XU#` or
@@ -408,7 +428,7 @@ Run from `firmware/link/` (PlatformIO is `../../.venv/Scripts/pio.exe`) unless n
 - **A client's runs end with it.** The arbiter stops a client's jog (`:Qx#` for each direction whose `:Mx#` it sent
   last), the axis of its `:XSX`/`:XSY` manual slew (`:Qe#` RA, `:Qn#` DEC; forgotten once a jog, `:hF#`, `:hP#` or
   `:MXr`/`:MXd` ended it in the firmware), the manual mode its `:XSM1#` armed last (`:XSM0#`, unless another client
-  still owns a manual slew), its AZ/ALT hold run (`:XCR`, stopped with the silent `:XSQ<id>#`, v0.20; `:XSQ2#`/`:XSQ4#` are STOP class for their client: written at once, a queued `:XCR` of that client is answered `0#`) and its
+  still owns a manual slew), its AZ/ALT hold run (`:XCR`, stopped with the silent `:XSQ<id>#`, v0.20; `:XSQ2#`/`:XSQ4#` are STOP class for their client: written at once, a queued `:XCR` of that client is answered `0#`; another client's release of the run is dropped, the same phone reconnected on another slot counts as its owner: `Arbiter::setIdentity`) and its
   `:F+#`/`:F-#` focus run when it disconnects, is kicked or overflows; all go through `Arbiter::drop`.
   A new way to start a continuous run must be tracked there too.
 - **A controller update owns the controller UART.** After its `:XNB#` (or for a recovery install, only when the Drive

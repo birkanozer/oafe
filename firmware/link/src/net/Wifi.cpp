@@ -43,6 +43,16 @@ bool defaultIgnored = false;
 // Stored in NVS but applied kWifiApplyDelayMs later (applyStored()), so the HTTP reply that stored them goes out first.
 char newApPass[64];
 bool netsPending      = false;
+// The console's scan: Asked by scanAsk(), Running once loop() started it, Done with the result in seen[] (Failed: none).
+enum class ConScan : uint8_t { None, Asked, Running, Done, Failed };
+ConScan conScan   = ConScan::None;
+Seen seen[kSeenMax];
+int seenN         = 0;
+bool lastIdle     = false;  // loop()'s quiet && !work, and phones on the access point, for scanAsk()
+bool lastApClients = false;
+bool joinAsked        = false;  // joinNet(): drop a link to another network for a round once quiet (kJoinAskWaitMs at most)
+uint32_t joinAskMs    = 0;
+bool joinFirst        = false;  // joinNet(): the next scan tries the first network first, also with the access point up
 bool apPending        = false;
 uint32_t netsStoredMs = 0;
 uint32_t apStoredMs   = 0;
@@ -171,10 +181,59 @@ void pollScan()
         std::memcpy(seenBssid[k], ap->bssid, sizeof(seenBssid[k]));
     }
     uint8_t order[cfg::kMaxSavedNets];
-    const uint8_t n = apOn ? nets.byRssi(rssi, cfg::kAutoJoinMinRssi, order)
-                           : nets.seenInOrder([&](const char *ssid) { return rssi[nets.find(ssid)] != SavedNets::kNotSeen; }, order);
+    uint8_t n = apOn ? nets.byRssi(rssi, cfg::kAutoJoinMinRssi, order)
+                     : nets.seenInOrder([&](const char *ssid) { return rssi[nets.find(ssid)] != SavedNets::kNotSeen; }, order);
+    if (joinFirst && nets.count() && rssi[0] != SavedNets::kNotSeen)  // a join asked: that one first, past the floor too
+    {
+        uint8_t k = 0;
+        while (k < n && order[k] != 0) ++k;
+        if (k == n) ++n;  // below the floor: added (n < count here)
+        for (; k > 0; --k) order[k] = order[k - 1];
+        order[0] = 0;
+    }
+    joinFirst = false;
     WiFi.scanDelete();
     cycle.scanned(order, n);
+}
+
+// The console's scan: started once nothing else uses the radio, collected when it ends (the strongest kSeenMax, hidden
+// names left out), then the station's mode as it was (the driver turns the station on for a scan). Aborted, as the join
+// cycle's, when the mount or the focus starts moving or a phone comes onto the access point (cut: a STOP must not wait).
+void conScanStep(WifiAction act, bool cut)
+{
+    if (conScan == ConScan::Asked && (cut || !lastIdle))
+        conScan = ConScan::Failed;
+    if (conScan == ConScan::Asked && act == WifiAction::None && !cycle.scanning())
+        conScan = WiFi.scanNetworks(true, false, false, cfg::kScanChanMs) == WIFI_SCAN_FAILED ? ConScan::Failed : ConScan::Running;
+    if (conScan != ConScan::Running) return;
+    int16_t r = WiFi.scanComplete();
+    if (r == WIFI_SCAN_RUNNING && !cut) return;
+    if (r == WIFI_SCAN_RUNNING)
+    {
+        esp_wifi_scan_stop();
+        r = WIFI_SCAN_FAILED;
+    }
+    seenN = 0;
+    for (int16_t i = 0; i < r; ++i)
+    {
+        const auto *ap = static_cast<const wifi_ap_record_t *>(WiFi.getScanInfoByIndex(i));
+        if (!ap || ap->ssid[0] == '\0') continue;
+        int k = seenN < kSeenMax ? seenN++ : kSeenMax;  // insertion by signal, strongest first
+        while (k > 0 && seen[k - 1].rssi < ap->rssi)
+        {
+            if (k < kSeenMax) seen[k] = seen[k - 1];
+            --k;
+        }
+        if (k >= kSeenMax) continue;
+        std::memcpy(seen[k].ssid, ap->ssid, sizeof(seen[k].ssid) - 1);
+        seen[k].ssid[sizeof(seen[k].ssid) - 1] = '\0';
+        seen[k].rssi    = ap->rssi;
+        seen[k].channel = ap->primary;
+        seen[k].open    = ap->authmode == WIFI_AUTH_OPEN;
+    }
+    WiFi.scanDelete();
+    if (!staOn) applyMode();
+    conScan = r < 0 ? ConScan::Failed : ConScan::Done;
 }
 
 void publishNets()
@@ -317,10 +376,24 @@ void loop(OwnWifi ownWifi, bool ownKnown, bool quiet, bool moving, bool apClient
     const bool idle    = quiet && !work;
     const uint32_t now = millis();
     applyStored(now);
+    // Waits for the rest, for the station the list may start, and for the phones to leave Own WiFi On's access point
+    // (nothing joins then: the link would only be dropped).
+    if (joinAsked && !netsPending && (!idle || !staOn || (apOn && apClients && ownWifi != OwnWifi::Auto)))
+        joinFirst = joinAsked = now - joinAskMs < cfg::kJoinAskWaitMs;
+    else if (joinAsked && !netsPending)
+    {
+        joinAsked = false;
+        // A round that starts with the first network, unless the station tries or holds it already
+        if (nets.count() && std::strcmp(linkSsid, nets[0].ssid) != 0) cycle.restart();
+    }
     const bool linked    = staOn && WiFi.status() == WL_CONNECTED;
     const WifiAction act = policy.step(WifiInputs{haveNets, linked, ownWifi, !idle, now, ownKnown});
     apply(act);
-    if (staOn && act == WifiAction::None)  // one radio change per pass: a scan right after a mode change can fail
+    lastIdle      = idle;
+    lastApClients = apClients;
+    conScanStep(act, moving || apClients);
+    const bool conHolds = conScan == ConScan::Asked || conScan == ConScan::Running;  // the join cycle waits for it
+    if (staOn && act == WifiAction::None && !conHolds)  // one radio change per pass: a scan right after a mode change can fail
     {
         pollScan();
         // A join under Auto's access point with a phone on it also waits for a session, a download or an update (idle),
@@ -347,6 +420,44 @@ NetEdit removeNet(const char *ssid)
 NetEdit upNet(const char *ssid)
 {
     return edit([&](SavedNets &l) { return l.up(ssid); });
+}
+
+const char *scanAsk()
+{
+    if (conScan == ConScan::Asked || conScan == ConScan::Running) return "a scan runs already";
+    if (!lastIdle) return "the mount moves, or a session, download or update runs";
+    if (lastApClients) return "a phone is on the Link's own WiFi (a scan would cut it off for a moment)";
+    if (staOn && cycle.phase() != JoinPhase::Idle) return "the Link is searching or joining; try again in a moment";
+    conScan = ConScan::Asked;
+    return nullptr;
+}
+
+int scanTake(const Seen *&out)
+{
+    if (conScan == ConScan::Failed)
+    {
+        conScan = ConScan::None;
+        return -2;
+    }
+    if (conScan != ConScan::Done) return -1;
+    conScan = ConScan::None;
+    out     = seen;
+    return seenN;
+}
+
+NetEdit joinNet(const char *ssid)
+{
+    const NetEdit r = edit([&](SavedNets &l) {
+        if (l.find(ssid) < 0) return NetEdit::Unknown;
+        while (l.find(ssid) > 0) l.up(ssid);
+        return NetEdit::Ok;
+    });
+    if (r == NetEdit::Ok)
+    {
+        joinAsked = joinFirst = true;
+        joinAskMs = millis();
+    }
+    return r;
 }
 
 bool setApPass(const char *pass)
@@ -437,6 +548,9 @@ NetState state()
         s.ipv4 = static_cast<uint32_t>(WiFi.localIP());
         std::strncpy(s.ssid, linkSsid, sizeof(s.ssid) - 1);
     }
+    s.saved  = nets.count();
+    s.joined = static_cast<int8_t>(staIp() ? nets.find(linkSsid) : -1);
+    for (uint8_t i = 0; i < s.saved; ++i) std::strcpy(s.savedSsid[i], nets[i].ssid);
     return s;
 }
 }  // namespace bridge::wifi

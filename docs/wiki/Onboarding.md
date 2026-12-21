@@ -126,7 +126,8 @@ meridian flip then count from the corrected home. Any STOP ends it; keep the pag
 
 1. Status > click the **SET DATE & TIME** bar: enter the date, then the time.
 2. Settings > Setup: UTC offset, latitude, longitude (once). After every power-up click the **SET SITE** bar: the stored
-   latitude, one click, then the longitude, one click (GoTo and tracking wait for both).
+   latitude, one click, then the longitude, one click (GoTo and tracking wait for both; a board that never stored a site
+   opens them field by field).
 3. At the OAE marks: click the **SET HOME** bar (it opens Adjust), then the `≡` cell > **Set home all**. The menu's
    fourth row then reads **Go home**.
 4. Menu > **Point**: type the RA and Dec of a bright star (of date), GO, centre it with Adjust, then Point again with

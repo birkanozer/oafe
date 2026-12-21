@@ -374,6 +374,7 @@ export const MS_REPLY = {
   "1Driver fault": "msFault", "1Set date and time first": "bClock", "1Invalid target": "msInvalid",
   "1Too close to the Sun": "wSun", "1Below minimum altitude": "msLow", "1Queue full": "msQueue", "1Stopped": "msStopped",
   "1Target expired": "msExpired", "1Set the site first": "lkSite", "1Set home first": "lkHome", "1Not in control": "msNotPrime",
+  "1LCD in use": "bLcd",
 };
 // m: the caller's stopMark(); a STOP since sends nothing more (false).
 export async function setTarget(p, m) {

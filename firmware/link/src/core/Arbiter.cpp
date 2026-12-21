@@ -117,8 +117,12 @@ void Arbiter::submit(ClientId c, const char *cmd, size_t len)
         // R20: out at once, even with a reply in flight. The Robin answers strictly in order and a STOP has no reply,
         // so the reply in flight is still framed and goes to its owner.
         robin_.write(cmd, len);
-        if (local_ && len == 3 && std::memcmp(cmd, ":Q#", 3) == 0)
-            local_->stopAll();
+        if (len == 3 && std::memcmp(cmd, ":Q#", 3) == 0)
+        {
+            ++driveQ_;  // the Drive counts it in :XU# field 19 (core DriveStops)
+            if (local_)
+                local_->stopAll();
+        }
         noteStop(cmd, len);
         if (c != 0)
             ++interventions_;
@@ -133,10 +137,25 @@ void Arbiter::submit(ClientId c, const char *cmd, size_t len)
     {
         const int a = cmd[4] == '4';
         dropMotionOf(c);
+        // Z: another client's run on the axis (answered, or its start in flight) is not this client's to stop: a late
+        // release of an older run (the Drive keys :XSQ on the axis, not the owner) leaves it. Its own queue still drops.
+        // Its own start in flight goes over any older run: its release always goes out.
+        // The same phone on another slot (a reconnect while its old socket lingers: setIdentity) counts as its own.
+        const bool ownStart   = busy_ && same(owner_, c) && runCmd_ == a + 1;
+        const bool otherStart = busy_ && !drain_ && !same(owner_, c) && runCmd_ == a + 1;
+        if (!ownStart && ((run_[a] != 0 && !same(run_[a], c)) || otherStart))
+        {
+            if (otherStart && (run_[a] == 0 || same(run_[a], c)))
+                lostQ_ = true;  // held back only by that start: finish() writes it unless the start answers "1#"
+            return;
+        }
         robin_.write(cmd, len);
         run_[a] = 0;
         if (busy_ && runCmd_ == a + 1)
+        {
             runCmd_ = 0;  // a start in flight before it: its "1#" no longer makes the run anybody's
+            lostQ_  = false;
+        }
         if (c != 0)
             ++interventions_;
         return;
@@ -233,6 +252,21 @@ bool Arbiter::quiet(uint32_t nowMs, uint32_t ms) const
 bool Arbiter::moved(uint32_t nowMs, uint32_t ms) const
 {
     return motionSent_ && nowMs - motionMs_ < ms;
+}
+
+void Arbiter::setIdentity(ClientId c, const char *id)
+{
+    if (c == 0 || c >= kClients)
+        return;
+    uint32_t h = 0;
+    if (id && id[0])
+    {
+        h = 2166136261u;
+        for (const char *p = id; *p; ++p)
+            h = (h ^ static_cast<uint8_t>(*p)) * 16777619u;
+        h |= 1;  // never 0: 0 means no id
+    }
+    ident_[c] = h;
 }
 
 void Arbiter::disconnect(ClientId c)
@@ -512,7 +546,8 @@ void Arbiter::send(ClientId c, uint32_t now)
         else
             manual_[0] = manual_[1] = armer_ = 0;  // :XSM with anything but 1 leaves manual mode: both slews end
     }
-    // An AZ/ALT hold run (:XCR2+1#) is its starter's once the Drive answers "1#" (finish), until a stop (:XSQ2#) from anyone.
+    // An AZ/ALT hold run (:XCR2+1#) is its starter's once the Drive answers "1#" (finish), until :Q# from anyone or a stop
+    // (:XSQ2#) from its owner or the same phone on another slot (Z rule, setIdentity).
     runCmd_ = 0;
     if (cmd.len == 8 && std::memcmp(cmd.text, ":XCR", 4) == 0 && (cmd.text[4] == '2' || cmd.text[4] == '4'))
         runCmd_ = static_cast<uint8_t>(cmd.text[4] == '4' ? 2 : 1);
@@ -558,12 +593,22 @@ void Arbiter::send(ClientId c, uint32_t now)
 void Arbiter::finish(uint32_t now)
 {
     busy_ = false;
-    if (runCmd_ && !orphan_ && !drain_ && got_ == 2 && reply_[0] == '1' && reply_[1] == '#')
+    const bool started = runCmd_ && !orphan_ && !drain_ && got_ == 2 && reply_[0] == '1' && reply_[1] == '#';
+    const bool refused = (got_ == 1 && reply_[0] == '#') || (got_ == 2 && reply_[0] == '0' && reply_[1] == '#');
+    if (started)
         run_[runCmd_ - 1] = owner_;  // a started run: refused (0#) or a v0.19 Drive (#) leaves the owner as it was
+    else if (runCmd_ && (lostQ_ || (!orphan_ && !refused)))
+    {
+        // The release it held back (the older run goes on otherwise), or no clear answer: it may run with nobody to end
+        // it, so it is stopped now and the starter presses again (drop() already stopped an orphan's).
+        robin_.write(runCmd_ == 2 ? ":XSQ4#" : ":XSQ2#", 6);
+        run_[runCmd_ - 1] = 0;
+    }
     runCmd_ = 0;
     if (gotoCmd_ && !drain_ && got_ >= 1 && reply_[0] == '0')
         ++gotos_;  // accepted: the mount slews (its client may have gone meanwhile)
     gotoCmd_ = false;
+    lostQ_   = false;
     if (held_ && owner_ == holder_)
         holdMs_ += now - sentMs_;
 }
@@ -580,7 +625,10 @@ void Arbiter::noteStop(const char *cmd, size_t len)
     if (len < 3 || cmd[0] != ':' || cmd[1] != 'Q')
         return;
     if (len == 3 && cmd[2] == '#')
+    {
         focusRun_ = run_[0] = run_[1] = 0;  // :Q# also stops AZ, ALT and the focus
+        lostQ_                        = false;
+    }
     const bool all = (len == 3 && cmd[2] == '#') || (len == 4 && cmd[2] == 'a' && cmd[3] == '#');
     const char *d  = len == 4 && cmd[3] == '#' ? std::strchr(kDirs, cmd[2]) : nullptr;
     for (int i = 0; i < 4; ++i)

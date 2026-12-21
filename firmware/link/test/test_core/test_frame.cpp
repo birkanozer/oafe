@@ -277,6 +277,8 @@ TEST(FrameTest, NudgeMapping)
     EXPECT_STREQ(frameNudgeGate(true, 2), "busy");
     EXPECT_STREQ(frameNudgeGate(true, 3), "busy");
     EXPECT_STREQ(frameNudgeGate(false, 1), "nomount");
+    EXPECT_STREQ(frameNudgeGate(true, 1, true), "lcd");  // the Drive's LCD runs a move (:XU# field 21)
+    EXPECT_STREQ(frameNudgeGate(true, 2, true), "lcd");
     EXPECT_EQ(frameNudgeVerdict("1#"), nullptr);
     EXPECT_STREQ(frameNudgeVerdict("0#"), "refused");
     EXPECT_STREQ(frameNudgeVerdict("#"), "nodrive");

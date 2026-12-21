@@ -55,7 +55,7 @@ Order: t01 → t02 → t03 → t04 → t05 → t07 (t08 after the user's go). t0
   `1LCD in use#` (a new `GotoVerdict` beside `lcdUiGotoCheck`). `:MX`, `:MT1` and `:MAA` answer `0`; `:XCM` and
   `:XCR` answer `0#`; silent moves do nothing.
 - **Never refused:** `:Q#` and every other STOP form, `:MT0#`, `:XSQ`, reads, settings.
-- **`:XU#` field 20 `lcd`**, appended (m08 took field 19). Older Links ignore it; a missing field reads as 0.
+- **`:XU#` field 21 `lcd`**, appended (after 18 pmEpoch, 19 stops, 20 nets; m15 t06). Older Links ignore it; a missing field reads as 0.
 - **Page and docs:** the page shows "The mount's LCD is in use" and maps the reason; `docs/lx200-extensions.md`.
 - **Rules:** Drive ↔ Link parity in the same change; upstream diffs guarded (`#if OAFE_STM32`).
 - Size M. It needs the Drive's UI move call sites checked first.

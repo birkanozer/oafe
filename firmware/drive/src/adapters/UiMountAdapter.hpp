@@ -4,7 +4,10 @@
 
     #include "inc/Globals.hpp"
     #include "Mount.hpp"
+    #include "EPROMStore.hpp"
     #include "core/ui/UiController.hpp"
+    #include "core/ui/UiProtocol.hpp"
+    #include "core/meade/MeadeLcdGate.hpp"
     #if SUPPLY_SENSE == 1
         #include "core/SupplySense.hpp"
     #endif
@@ -21,6 +24,12 @@ class UiMountAdapter
     {
     }
     void begin();  // reads and clears the reset-cause flags
+    // The site was never stored (the firmware default loads; again after :XFR): SET SITE then edits it from the first
+    // group. Read at begin() and after a factory reset, not every tick (the store may be an I2C EEPROM).
+    void reloadSite()
+    {
+        _siteDefault = !EEPROMStore::siteStored();
+    }
     void fill(core::MountSnapshot &s);
     bool apply(const core::UiAction &a);  // mount actions only; beeps are the Knob's. False: a GoTo refused (RA ring end)
     // Move axis id 0..4 by size (arc-seconds, Focus micrometres) at rate 0..3: the LCD's Adjust turns and :XCM. Focus on
@@ -47,6 +56,20 @@ class UiMountAdapter
     {
         _goingHome = true;
     }
+    // m15: the LCD's Adjust move (moveAngle at kLcdRate) under the LCD-move flag; the bridge's focus is the Link's motor.
+    bool lcdMoveAngle(int axis, long size)
+    {
+        if (!moveAngle(axis, size, kLcdRate))
+            return false;
+        if (axis != 3 || FOCUS_ON_BRIDGE == 0)
+            _lcd.start(millis());
+        return true;
+    }
+    // The LCD-move gate on an LX200 command (one bool test while the flag is off: it runs for every command).
+    const char *lcdRefusal(const char *cmd)
+    {
+        return _lcd.busy ? oat::core::meade::lcdGateRun(_lcd, state(), millis(), cmd) : nullptr;
+    }
     #if FOCUS_ON_BRIDGE == 1
     core::FocusLink &bridgeFocus()  // the LCD's Focus axis is the bridge's motor (:XNF)
     {
@@ -64,6 +87,8 @@ class UiMountAdapter
     bool _wasParking      = false;
     bool _parked          = false;
     bool _goingHome       = false;  // UI "Go home" running: reported as Homing until the axes stop
+    bool _siteDefault     = false;  // reloadSite
+    core::LcdMoveLatch _lcd;        // a move started on the LCD runs (set in apply/lcdMoveAngle only: :XCM shares moveAngle)
     #if FOCUS_ON_BRIDGE == 1
     core::FocusLink _bridgeFocus;
     #endif

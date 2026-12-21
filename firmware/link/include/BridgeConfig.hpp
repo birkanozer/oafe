@@ -264,6 +264,8 @@ constexpr uint32_t kAutoJoinBackoffMs = 600000;  // a backed-off network is skip
 constexpr uint32_t kScanChanMs       = 100;           // active scan time per channel: the longest the access point is off its channel
 constexpr uint32_t kWifiSettleMs     = 1000;          // longest wait after a drop for the driver's disconnect before the next connect/scan
 constexpr uint32_t kWifiRetryMs      = 1000;          // softAP / mDNS retry period after a failure
+constexpr uint32_t kJoinAskWaitMs    = 60000;         // a join asked (LCD, console) while the station holds another network
+                                                       // waits this long at most for the mount to rest and no work to run
 constexpr uint32_t kWifiApplyDelayMs = 500;           // stored WiFi changes apply this long later, so the HTTP reply goes out first
 constexpr const char *kMdnsHost      = OAFE_MDNS_HOST;  // http://oafe.local; lowercase letters, digits, '-'
 constexpr const char *kNvsNamespace  = "oae";         // Preferences namespace, at most 15 chars; kept from before OAFE (renamed = settings lost)

@@ -36,8 +36,9 @@ bool parseMeadeCommand(const char *input, MeadeParseResult &result)
     size_t nlen = 0;
     for (const char *cursor = input; *cursor != '\0' && nlen + 1 < sizeof(normalized); ++cursor)
     {
-        // :XNN carries the bridge's WiFi name: its spaces are data, not padding.
-        if (*cursor != ' ' || (nlen >= 4 && normalized[1] == 'X' && normalized[2] == 'N' && normalized[3] == 'N'))
+        // :XNN and :XNS carry WiFi names: their spaces are data, not padding.
+        if (*cursor != ' ' ||
+            (nlen >= 4 && normalized[1] == 'X' && normalized[2] == 'N' && (normalized[3] == 'N' || normalized[3] == 'S')))
         {
             normalized[nlen++] = *cursor;
         }

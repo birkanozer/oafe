@@ -243,6 +243,8 @@ XuMount guideXuMount(const char *reply, size_t n)
     uint8_t st;
     if (!parseXuState(reply, n, st))
         return XuMount::Unknown;
+    if (lxXuLcd(reply, n))
+        return XuMount::Lcd;
     if (st == 1)
         return XuMount::Tracking;
     return st >= 2 && st <= 5 ? XuMount::Moving : XuMount::Idle;  // as RobinMotion
@@ -409,8 +411,8 @@ void Guider::nudgeEnd(const char *error, bool moved, PolarError applied, double 
     }
     if (turnsOff)
         off_ = error;  // this run goes on guiding without the correction
-    else if (error && running())
-        stop(error);  // not over an earlier stop's error (a nudge timeout's "nudge" stays)
+    else if (error && running() && std::strcmp(error, "lcd") != 0)
+        stop(error);  // not over an earlier stop's error (a nudge timeout's "nudge" stays); "lcd": the pause ends the run
     else if (!error && moved)
     {
         ++nudges_;
@@ -999,9 +1001,10 @@ void GuideAuto::mount(XuMount m, uint32_t sentMs, uint32_t nowMs, bool nudging)
             }
             settling_ = false;
             return;
+        case XuMount::Lcd:  // as Moving: guiding pauses and comes back after the settle time, also during a nudge
         case XuMount::Moving:
-            if (nudging)
-                return;  // the guider's own ALT/AZ nudge
+            if (nudging && m == XuMount::Moving)
+                return;  // the guider's own ALT/AZ nudge (the LCD's move is never ours)
             if (hold_ == Hold::Stop)
                 offSeen_ = offSeen_ || fresh;  // homing, a GoTo after the STOP: not tracking meanwhile
             else

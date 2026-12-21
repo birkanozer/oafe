@@ -183,6 +183,7 @@ void lcdUiSetup()
 void lcdUiReloadSettings()
 {
     loadStoredSettings();       // after :XFR the store is blank: defaults apply
+    adapter.reloadSite();       // and the site is the default again
     settingsLatch.reset();      // the next pass records the block (and the mirrored supply) without writing
 }
 
@@ -206,11 +207,19 @@ void lcdUiUpdate()
             knob.beep(a.kind);
         else
         {
+            if (a.kind == Kind::JoinNet || a.kind == Kind::SetChannel)  // orders for the Link, handed over by :XNC
+            {
+                if (a.kind == Kind::JoinNet)
+                    core::netJoin(net, static_cast<uint8_t>(a.a), now);
+                else
+                    core::netPickChannel(net, static_cast<uint8_t>(a.a), now);
+                continue;
+            }
             // The Adjust page's move, as :XCM: refused past the RA ring ends or the AZ/ALT software limit (azlim, altlim):
             // the error beep, nothing moves, and the footer says why.
             if (a.kind == Kind::MoveAngle)
             {
-                if (!adapter.moveAngle(a.b, a.a, UiMountAdapter::kLcdRate))
+                if (!adapter.lcdMoveAngle(a.b, a.a))
                 {
                     knob.beep(Kind::BeepError);
                     if (a.b != 3)  // RA ring end, AZ/ALT limit: "Past the limit" (a stale bridge focus: the beep only)
@@ -327,6 +336,11 @@ const char *lcdUiAngleList(uint8_t axis)
 bool lcdUiMoveAngle(uint8_t axis, long size, uint8_t rate)
 {
     return adapter.moveAngle(axis, size, rate);
+}
+
+const char *lcdUiRefusal(const char *cmd)
+{
+    return adapter.lcdRefusal(cmd);
 }
 
 core::GotoVerdict lcdUiGotoCheck(int32_t raSeconds, int32_t decArcSec)

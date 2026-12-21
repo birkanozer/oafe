@@ -34,16 +34,43 @@ struct NetStatus
     int8_t rssi;  // dBm, 0 = unknown
     uint8_t ip[4];  // 0.0.0.0 = none
     char ssid[21];  // printable ASCII, at most 20
+    // The Link's saved networks (:XNS, names cut as :XNN cuts them) and update channel (:XNC), and the LCD's orders for
+    // them, handed over in the :XNC reply (core/ui/UiProtocol.hpp netReply). Orders and the list go when :XNC stops.
+    int8_t channel = -1;  // the Link's update channel, 0 Stable, 1 Beta; -1 = no :XNC within kNoBridgeMs (no list either)
+    uint32_t chanAtMs;  // the last :XNC
+    int16_t tag = -1;  // the complete list held (0..999, the Link's tag of it), -1 none: :XU field 20
+    uint8_t nets;  // its entries (at most kNetsMax shown)
+    uint8_t joinedBits;  // bit i: the Link's station holds entry i
+    char net[5][21];  // kNetsMax names
+    int16_t loadTag = -1;  // the list being received (-1 none) and the entries of it seen so far (bit i)
+    uint8_t loadBits;
+    int8_t chanOrder = -1;  // LCD orders: the channel picked (-1 none), the entry to join (-1 none) of list joinTag
+    int8_t joinOrder = -1;
+    int16_t joinTag = -1;
+    uint32_t orderAtMs;  // the last order: both expire kNetOrderMs after it
+    uint8_t orderSends;  // :XNC replies that carried the orders: sent kNetOrderSends times (a reply may be lost), then dropped
 };
 
 constexpr uint32_t kNoBridgeMs = 5000;  // Network: No bridge after this long without a :XNM status
+constexpr uint8_t kNetsMax = 5;  // saved networks the LCD lists (the Link keeps up to cfg::kMaxSavedNets, 5 today)
+constexpr uint32_t kNetOrderMs = 10000;  // an LCD order not taken by an :XNC this long is dropped, never sent later
+constexpr uint8_t kNetOrderSends = 3;    // ... and one is handed over in this many :XNC replies (the first and 2 resends)
 
 // Latch it off once it is stale: a signed difference would turn positive again after 2^31 ms (about 24.8 days).
+// Without :XNC the list, the channel and the orders go (a Link that comes back sends its list again: :XU field 20 '-').
 inline void expireNet(NetStatus &n, uint32_t nowMs)
 {
     if (n.seen && static_cast<int32_t>(nowMs - n.atMs) >= static_cast<int32_t>(kNoBridgeMs))
         n.seen = false;
+    if (n.channel >= 0 && static_cast<int32_t>(nowMs - n.chanAtMs) >= static_cast<int32_t>(kNoBridgeMs))
+    {
+        n.channel = n.chanOrder = n.joinOrder = -1;
+        n.tag = n.loadTag = -1;
+        n.nets = n.joinedBits = n.loadBits = 0;
+    }
 }
+// The Link reports its list and channel (an :XNC within kNoBridgeMs): the LCD's Saved networks and Updates rows work.
+inline bool netsFresh(const NetStatus &n) { return n.channel >= 0; }
 
 // What the UI needs from the mount, filled by the adapter before every tick().
 // dateSet/timeSet: set since this boot. rebooted: the last reset was unplanned (only selects the
@@ -62,10 +89,14 @@ struct MountSnapshot
     bool dateSet, timeSet, rebooted, synced;
     bool unsaved;  // a settings change waits for the flash write (flash-emulated store: until the mount is idle)
     uint8_t limitRefused;  // AZ/ALT moves the software limit refused, one digit 0..9 wrapping (Mount wraps it): the :XU field 14
+    uint8_t stops;         // STOPs since boot, 0..255 wrapping (Mount::stopCount): the :XU field 19
+    bool lcdMove;          // a move started on the LCD runs (core::LcdMoveLatch): LX200 moves are refused, the :XU field 21
+    uint8_t lcdStarts;     // LCD-move starts since boot, 0..255 wrapping (LcdMoveLatch::starts): the :XU field 22
     // Setup locks (v0.20), both since this boot (RAM only): homeSet has bit (1 << axis id) per axis whose home was set
     // (Set home on the LCD, :SHP, :hZ, :XHP; the Link's focus also by :XNZ); siteSet: both :St and :Sg (or the LCD's rows).
     uint8_t homeSet;
     bool siteSet;
+    bool siteDefault;   // the site was never stored (the 45N/100E default loaded): SET SITE edits it from the first group
     uint8_t faultCode;  // 0 = none
     uint16_t pmEpoch;   // the pointing model's geometry epoch (m25, core/PointingState): the :XU field 18
     uint8_t supplyVoltage;  // applied: 12, 15, 20 or 24 (0 = unknown, shown as the default)
@@ -118,7 +149,9 @@ struct UiAction
         DriverCheck,  // start the driver check of RA, DEC, AZ and ALT
         StopFocus,  // stop the focus motor only (the bridge's, or the Robin's own); the mount keeps tracking
         SetStepsPerDeg,  // a = the steps row's value (RA 0.1 steps/deg, DEC whole steps/deg), b = axis (0 RA, 1 DEC)
-        SetDecLimit  // a = degrees from home, b = 0 up, 1 down (the mount stores it, as :XSDLU/:XSDLL)
+        SetDecLimit,  // a = degrees from home, b = 0 up, 1 down (the mount stores it, as :XSDLU/:XSDLL)
+        JoinNet,  // a = the saved network's entry (NetStatus::net): the Link joins it (netJoin, handed over by :XNC)
+        SetChannel  // a = the update channel for the Link, 0 Stable, 1 Beta (netPickChannel, handed over by :XNC)
     };
     Kind kind;
     // Goto/Sync: raSeconds; SetDate: yyyymmdd; SetTime: seconds of day;
@@ -195,7 +228,8 @@ class UiController
         Adjust,  // step moves per detent on the selected axis
         AdjustOptions,  // axis, step size, set home (axis, all), go home
         SetHomeConfirm,
-        Network,  // under Settings: what the bridge reports, Own WiFi (click cycles it)
+        Network,  // under Settings: what the bridge reports; the knob picks the click bar: Own WiFi (click cycles it) or Saved networks
+        Saved,  // under Network: the Link's saved networks (click: join one), Back
         Drivers,  // under Settings: result of the driver check per axis (click runs it)
         Motors,  // under Settings: RA, DEC, AZ, ALT
         MotorAxis,  // one motor's Motors rows: a click cycles a choice or edits a number (turn, click saves, hold cancels)
@@ -302,6 +336,10 @@ class UiController
     void clickMotorAxis(uint8_t row);
     void clickSystem(uint8_t row);
     SettingId systemSetting(uint8_t row) const;  // the System page's setting on line `row`, Count for an info line
+    uint8_t systemSettings() const;  // how many: the Updates row follows them
+    int8_t channelShown() const { return _m.net.chanOrder >= 0 ? _m.net.chanOrder : _m.net.channel; }  // -1 no Link
+    bool linkUp() const { return _m.net.seen && within(_now, _m.net.atMs, kNoBridgeMs); }  // :XNM within 5 s
+    TextId netsLock() const { return linkUp() ? TextId::NetLinkOld : TextId::NetNoBridge; }  // why no list / channel
     SettingId motorRow(uint8_t row) const;  // the Motors row on line `row` of the MotorAxis page
     uint8_t motorPageRows() const { return kMotorRows[_motor] + 1 + kMotorLimitRows[_motor]; }  // rows, backlash, limits
     // Not after an unplanned reset (watchdog, software, low power: `rebooted`): only a power-on or the reset pin shows it
@@ -391,6 +429,7 @@ class UiController
     int32_t _ra = 0, _dec = 0;  // Point values being edited or confirmed
     bool _pointSync = false;  // PointConfirm: false = GO, true = SYNC
     bool _homeAll = false;  // SetHomeConfirm: false = the Axis row's axis, true = all axes
+    bool _netSaved = false;  // Network: the click bar is Saved networks (offered while the Link reports its list), not Own WiFi
     bool _haveTarget = false;  // last GoTo target latched (the snapshot only reports it while slewing): Point's prefill
     int32_t _tgtRa = 0, _tgtDec = 0;
     bool _prevHaveTarget = false;  // the target before the last Point GO / SYNC (gotoRefused)
@@ -446,6 +485,7 @@ class UiController
     uint32_t _bootMs = 0;  // the first tick: the splash shows until kSplashMs after it
     bool _linkSeen = false;  // the Link's :XNM was seen since boot (the Connecting step is over for good)
     bool _inputSeen = false;  // a click, hold or turn since boot (ends the Connecting step)
+    bool _wasConnecting    = false;  // the Connecting step showed before this tick's snapshot (B3: a same-tick click)
     bool _autoTrackDone = false;  // Start track: the first time setup became ready has passed (started or not)
     const char *_fwVersion = "";
     const char *_fwBoard = "";

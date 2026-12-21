@@ -234,10 +234,25 @@ Command parse(const char *line, size_t n)
     }
     if (is(cmd, "wifi"))
     {
-        if (w.n == 1)
+        if (w.n == 1 || (w.n == 2 && is(w.w[1], "list")))
         {
             c.kind = Kind::Wifi;
             return c;
+        }
+        if (w.n == 2 && is(w.w[1], "scan"))
+        {
+            c.kind = Kind::WifiScan;
+            return c;
+        }
+        if (is(w.w[1], "own"))
+        {
+            static const char *const kOwn[] = {"auto", "on", "off"};  // the Drive's values 0, 1, 2
+            c.kind = Kind::WifiOwn;
+            c.n    = -1;
+            for (int i = 0; i < 3 && w.n == 3; ++i)
+                if (is(w.w[2], kOwn[i]))
+                    c.n = i;
+            return w.n == 2 || (w.n == 3 && c.n >= 0) ? c : bad(Kind::WifiOwn);
         }
         if (is(w.w[1], "txpower"))
         {
@@ -254,8 +269,8 @@ Command parse(const char *line, size_t n)
             c.kind = Kind::TxPower;
             return c;
         }
-        // "wifi join|forget <name>": a name with spaces is the rest of the line
-        if (w.n >= 3 && (is(w.w[1], "join") || is(w.w[1], "forget")))
+        // "wifi join|forget|remove <name>": a name with spaces is the rest of the line
+        if (w.n >= 3 && (is(w.w[1], "join") || is(w.w[1], "forget") || is(w.w[1], "remove")))
         {
             const bool join = is(w.w[1], "join");
             c.kind          = join ? Kind::WifiJoin : Kind::WifiForget;
@@ -327,10 +342,13 @@ const char *usage(Kind k)
         case Kind::Progress: return "progress";
         case Kind::Log: return "log [n]";
         case Kind::Wifi:
-            return "wifi | wifi join <name> | wifi add <name> <password> | wifi forget <name> | wifi txpower [2..20]";
+            return "wifi [list] | wifi scan | wifi join <name> | wifi add <name> <password> | wifi remove <name> | wifi own "
+                   "[auto|on|off] | wifi txpower [2..20]";
         case Kind::WifiJoin: return "wifi join <saved network name>";
+        case Kind::WifiScan: return "wifi scan";
+        case Kind::WifiOwn: return "wifi own [auto|on|off]";
         case Kind::WifiAdd: return "wifi add <name> <password>  (\"quotes\" around a name or password with spaces; \"\" = open network)";
-        case Kind::WifiForget: return "wifi forget <saved network name>";
+        case Kind::WifiForget: return "wifi remove <saved network name>  (or wifi forget)";
         case Kind::Ping: return "ping [IPv4 address] [count 1..30]";
         case Kind::TxPower: return "wifi txpower [2..20]";
         case Kind::CamOff:
@@ -357,10 +375,13 @@ const char *helpText()
            "                               install the OAFE Drive image from GitHub (or the one on the card)\n"
            "  progress                     both update jobs: phase and percent\n"
            "  log [n]                      the last n log lines (default 20)\n"
-           "  wifi                         saved networks and the link (no passwords)\n"
-           "  wifi join <name>             join a saved network now\n"
+           "  wifi [list]                  saved networks and the link (no passwords)\n"
+           "  wifi scan                    the networks in range (a few seconds; not while the mount moves or a phone is\n"
+           "                               on the Link's own WiFi)\n"
+           "  wifi join <name>             join a saved network now (it goes first in the list)\n"
            "  wifi add <name> <password>   save a network (\"quotes\" for spaces; \"\" = open); the password is never shown\n"
-           "  wifi forget <name>           remove a saved network\n"
+           "  wifi remove <name>           remove a saved network (also: wifi forget)\n"
+           "  wifi own [auto|on|off]       show or set Own WiFi (the Drive's setting, as on its LCD)\n"
            "  ping [IPv4] [count]          ICMP echo from the Link's station (default: the gateway, 10)\n"
            "  wifi txpower [2..20]         show or set the radio's transmit power in dBm (network diagnosis)\n"
            "  cam off | cam on             stop the camera completely / start it again (network diagnosis)\n"
@@ -368,6 +389,39 @@ const char *helpText()
            "  reboot [--yes]               restart the Link\n"
            "Without --yes an install or reboot only says what it would do. The same gates as the phone page apply:\n"
            "nothing installs while the mount moves or tracks, or a session, solve, guiding or autofocus runs.\n";
+}
+
+void printable(const char *in, char *out, size_t cap)
+{
+    if (cap == 0)
+        return;
+    size_t o = 0;
+    const auto put = [&](char c) {
+        if (o + 1 < cap)
+            out[o++] = c;
+    };
+    for (size_t i = 0; in && in[i];)
+    {
+        const unsigned char c = static_cast<unsigned char>(in[i]);
+        // A UTF-8 sequence is kept whole when it is valid and no C1 control (U+0080..U+009F, as C2 80..C2 9F);
+        // every other byte below 0x20, 0x7F and 0x80..0xFF on its own becomes '?' (raw C1 bytes included).
+        const size_t len = c >= 0xF0 && c <= 0xF4 ? 4 : c >= 0xE0 ? (c <= 0xEF ? 3 : 0) : c >= 0xC2 ? 2 : 0;
+        bool ok = len > 0 && !(c == 0xC2 && static_cast<unsigned char>(in[i + 1]) < 0xA0);
+        for (size_t k = 1; ok && k < len; ++k)
+            ok = (static_cast<unsigned char>(in[i + k]) & 0xC0) == 0x80;
+        if (ok && o + len < cap)
+        {
+            for (size_t k = 0; k < len; ++k)
+                put(in[i + k]);
+            i += len;
+            continue;
+        }
+        if (ok)  // a sequence that no longer fits: stop rather than cut it
+            break;
+        put(c < 0x20 || c >= 0x7F ? '?' : static_cast<char>(c));
+        ++i;
+    }
+    out[o] = '\0';
 }
 
 bool parseIp4(const char *s, uint8_t out[4])

@@ -33,7 +33,8 @@ The bottom line of every screen says what a click and a hold do there (`click: m
 ## Safety rules on every screen
 
 - **Any click or hold stops motion.** While the mount slews, jogs, parks or homes, a click or hold on any screen is
-  STOP: every motor halts, tracking included. The footer then shows `click: STOP`.
+  STOP: every motor halts, tracking included (AZ and ALT at once, RA and DEC within a fraction of a second). The
+  footer then shows `click: STOP`.
 - Turning the knob does nothing during motion, except on the Adjust screen.
 - **Point and Track here stay locked** until the date and time, the site and home are all set since the board booted
   (the Drive has no clock battery and keeps no home). The menu tags them with the first one missing: `(time)`, `(site)`
@@ -42,6 +43,11 @@ The bottom line of every screen says what a click and a hold do there (`click: m
   the same checks. A GoTo always takes the side of the meridian flip that keeps RA within the ring end (Settings >
   Motors > RA Ring end); with a ring end under 6 h a target neither side reaches does not start: error beep and
   "Past the limit" (the phone: "Invalid target").
+- **The LCD has priority.** While a move you started here runs (a GoTo, Go home, an Adjust step move or the driver
+  check), the phone, Stellarium and the Link's own runs cannot start or steer motion: the phone shows "The mount's LCD is
+  in use" and a GoTo from it answers `1LCD in use`. A phone STOP and every other STOP still work: a phone STOP stops the mount and ends
+  the priority. The phone's direction pad does nothing during an LCD move. The priority ends when the move ends or at a
+  STOP (the LCD's or the phone's). Tracking and the Focus page are not moves here.
 - A driver fault stops everything and shows the fault page.
 
 ## Status screen
@@ -72,7 +78,8 @@ During a GoTo the LST line shows the target instead (`> 18:36:56 +38°47'`); whi
   it is on a hotspot with internet (a few seconds after **Connecting to Link**).
 - **SET SITE**: the site was not sent since power-up (the stored one loads but does not count). Click the bar: the
   latitude editor opens on the stored value with the cursor on N/S, click once, then the longitude the same way; both
-  are applied together. Hold goes back to change a field; on the latitude's first field it opens the menu without
+  are applied together. On a board that never stored a site (it loads the firmware's 45N/100E default) both editors
+  open on their first field instead: type the real site field by field. Hold goes back to change a field; on the latitude's first field it opens the menu without
   applying anything. The phone's Use phone location or Use typed site does it too.
 - **SET HOME**: home is not set on every axis since power-up (with the Link connected Focus counts too). Click the bar to
   open Adjust: line the mount up with the OAE marks, then Set home in the options.
@@ -195,10 +202,10 @@ Use Adjust to line the mount up with the OAE marks, then set home. It works befo
 | **Min alt** | -10 to 30°, default 0° | GoTos below this altitude are refused; tracking below it shows BELOW MIN ALT. Click opens an editor. |
 | **Beep** | On, Off | Click ticks. Safety beeps (fault, arrival, low) always sound. |
 | **Supply** | Auto, 12, 15, 20, 24 V | The motor supply: sets the TMC2209 starting values and caps slew speed (70 % on 12 V, 87.5 % on 15 V). The row shows the applied and measured voltage (`Auto 15 15.1`). See [Supply Sense](Supply-Sense). |
-| **Network** | | What the OAFE Link (ESP32) reports; Own WiFi. |
+| **Network** | | What the OAFE Link (ESP32) reports; Own WiFi; the saved networks (join one). |
 | **Drivers** | | Checks the four TMC2209 drivers. |
 | **Motors** | | Currents, speeds, steps, backlash and the software limits per motor (RA: limit L / R, track limit, ring end in hours; DEC: limit up / down in degrees; AZ and ALT: one limit in degrees). |
-| **System** | | Start track (once setup is ready), Knob invert, then the firmware: `Drive <version>`, the board, **Official build** or **Custom build**. |
+| **System** | | Start track (once setup is ready), Knob invert, the Link's update channel, then the firmware: `Drive <version>`, the board, **Official build** or **Custom build**. |
 
 Language, minimum altitude, beep, supply, Own WiFi and every Motors and System row are kept across power cycles and
 firmware updates; the date and time are not (no clock battery). At power-on (and after the reset button or an update)
@@ -224,7 +231,7 @@ Français, Deutsch, Español).
 | **Polar alt** | Read-only: the latitude without its sign. Set the mount's polar axis to this elevation. |
 | **Longitude** | Site longitude, degrees and arc-minutes, E or W. |
 
-The stored site loads at every power-up, but GoTo, tracking and Sync wait until both Latitude and Longitude are set or confirmed again (the status screen's SET SITE bar does both in two clicks; or open each here and click through) or the phone sends the site.
+The stored site loads at every power-up, but GoTo, tracking and Sync wait until both Latitude and Longitude are set or confirmed again (the status screen's SET SITE bar does both in two clicks, field by field on a board that never stored one; or open each here and click through) or the phone sends the site.
 
 Each row opens its editor:
 
@@ -254,10 +261,23 @@ A Sync, Set home, the site or clock settings above, the motor steps and any ALT 
 | **IP** | The Link's address (`192.168.4.1` on its own WiFi). |
 | **Clients** | Phones on its own WiFi; in Hotspot mode also the signal (dBm, closer to 0 is stronger). |
 | **Own WiFi** (bottom bar) | Click to change: **Auto** (default since v0.20: hotspot first, the own access point only when no saved hotspot links within about 20 s, and it goes down again when one does), **On** (the Link's own access point always up), **Off** (phone hotspot only). A choice you stored before v0.20 is kept. |
+| **Saved networks** (bottom bar) | Turn the knob right for it (left goes back to Own WiFi): the number of hotspots saved on the Link. Click for the list. |
+
+| Saved networks bar | The list |
+| --- | --- |
+| ![Saved networks](images/lcd-06-settings-14-network-saved.png) | ![Saved list](images/lcd-06-settings-15-network-saved-list.png) |
+
+The list shows the hotspots saved on the Link, in its join order (`*` marks the one it is on). Click a name to join it:
+**Join asked** shows, the network moves to the top of the Link's list, and the Link switches to it at its next round,
+once the mount rests and no session, download or update runs (within a minute; with Own WiFi On not while a phone is
+on its own WiFi), trying that network first. Your phone may have to rejoin the Link on the new network. Add, rename or remove hotspots on
+the phone (Settings > Network) or the USB console ([Advanced Usage](Advanced-Usage)); passwords never reach the LCD. With no Link
+(or a Link older than this Drive) the bar does not move to Saved networks; if the Link stops reporting while it shows
+there, it reads `Saved networks: -` and a click only says **No Link** (or **Link too old**). Hold goes back.
 
 ## Drivers
 
-![Drivers](images/lcd-06-settings-14-drivers.png)
+![Drivers](images/lcd-06-settings-16-drivers.png)
 
 Click runs a check of the RA, DEC, AZ and ALT TMC2209 drivers: each axis makes a short out-and-back move (about 3 s a
 leg) while the board reads its driver. Any click stops it. Turn moves between the rows. During the check the motors
@@ -287,11 +307,11 @@ check the pairs by continuity ([Hardware](Hardware)).
 
 | Motors | RA rows | RA rows (end) |
 | --- | --- | --- |
-| ![Motors](images/lcd-06-settings-15-motors.png) | ![RA](images/lcd-06-settings-16-motor-ra.png) | ![RA 2](images/lcd-06-settings-18-motor-ra-page2.png) |
+| ![Motors](images/lcd-06-settings-17-motors.png) | ![RA](images/lcd-06-settings-18-motor-ra.png) | ![RA 2](images/lcd-06-settings-20-motor-ra-page2.png) |
 
 | Editing a number | ALT rows | RA limits |
 | --- | --- | --- |
-| ![Editing](images/lcd-06-settings-17-motor-ra-edit.png) | ![ALT](images/lcd-06-settings-20-motor-alt.png) | ![RA limits](images/lcd-06-settings-19-motor-ra-limits.png) |
+| ![Editing](images/lcd-06-settings-19-motor-ra-edit.png) | ![ALT](images/lcd-06-settings-22-motor-alt.png) | ![RA limits](images/lcd-06-settings-21-motor-ra-limits.png) |
 
 Pick a motor (RA, DEC, AZ, ALT), then its rows. A click on a choice row switches it; a click on a number row starts an
 edit (`>` before the value): turn changes it, click saves, hold cancels. Changes apply at once and are stored. The rows
@@ -323,7 +343,7 @@ Ranges and defaults: [Field Reference](Field-Reference#lcd-and-board-settings). 
 
 | Boot splash | Connecting to Link | System |
 | --- | --- | --- |
-| ![Splash](images/lcd-01-boot-01-splash.png) | ![Connecting](images/lcd-01-boot-02-connecting.png) | ![System](images/lcd-06-settings-21-system.png) |
+| ![Splash](images/lcd-01-boot-01-splash.png) | ![Connecting](images/lcd-01-boot-02-connecting.png) | ![System](images/lcd-06-settings-23-system.png) |
 
 At power-on the LCD shows OAFE, the version, the board and **Official build** (a signed release image) or **Custom
 build** (your own compile: it updates only with the installer) for 3 s. Then **Connecting to Link** waits for the
@@ -336,6 +356,7 @@ power-up with the Link already running (a Drive reset), the Link sets the clock 
 | --- | --- |
 | **Start track** | Start tracking once, as soon as the date and time, the site and home are set after power-on (if the mount is idle then). |
 | **Knob invert** | Reverses the knob. |
+| **Updates** | The update channel of the Link (and of the Drive's updates through it): **Stable** or **Beta**, as on the phone (Settings > Update). A click switches it. `-` while the Link does not report it: a click says **No Link**, or **Link too old** for a Link older than this Drive. |
 | `Drive 0.16.0`, board, build | The firmware: version, board, Official build / Custom build. |
 
 ## Warnings, faults and the screen saver
@@ -350,4 +371,4 @@ power-up with the Link already running (a Drive reset), the Link sets the clock 
   Run Settings > Drivers to see which coil.
 - **Screen saver**: after 2 minutes without input while idle or tracking: big clock, state and position (or the active
   warning). The first turn, click or hold wakes it to the status screen and does nothing else (a STOP while moving
-  still comes first).
+  still comes first). Motion started elsewhere (the phone, Stellarium) ends it on the status screen too.

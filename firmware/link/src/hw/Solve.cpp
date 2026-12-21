@@ -118,7 +118,14 @@ SemaphoreHandle_t cmdSem = nullptr;
 // reply (xuGot, xuText) or its loss, and gives cmdSem.
 bool xuWant = false;
 bool xuGot  = false;
-char xuText[96];  // the longest :XU# reply is about 50 characters today; room for the fields still to come
+char xuText[96];  // the longest :XU# reply is about 72 characters today; room for the fields still to come
+// The Drive's STOPs the Link did not write (core DriveStops, noteDriveStops every :XU# reply): now, and as of the reply
+// handed to the task (xuText).
+uint32_t dstops  = 0;
+uint32_t xuStops = 0;
+// The Drive's LCD-move starts (core LcdStarts, noteLcdStarts every :XU# reply): now, and as of the reply handed to the task.
+uint32_t dlcd  = 0;
+uint32_t xuLcd = 0;
 // Stale solves: the loop's Arbiter::interventions() now, and at the last good solve with the mount's :GR/:GD then.
 uint32_t interv       = 0;
 uint32_t solvedInterv = 0;
@@ -165,6 +172,10 @@ float *expLum = nullptr;  // a sky frame's luminance cells from the camera task 
 ZenithStatus zst;          // Measure sky: GET /api/sky/zenith
 
 // ---- Task-only state ----
+uint32_t runStops  = 0;  // dstops when the job began
+uint32_t readStops = 0;  // dstops as of the last :XU# readXu returned
+uint32_t runLcd    = 0;  // dlcd when the job began
+uint32_t readLcd   = 0;  // dlcd as of the last :XU# readXu returned
 float nvsScale   = 0;  // arcsec/px of the last good solve, 0 = none
 float nvsDerived = 0;  // the optics' scale when it was stored (hw/Optics), 0 = stored before the optics settings
 int nvsParity    = 0;
@@ -242,10 +253,28 @@ bool readXu(char *reply, size_t cap, uint32_t timeoutMs = cfg::kReplyCapMs + 200
     portENTER_CRITICAL(&lock);
     const bool ok = xuGot;
     if (ok)
+    {
         std::snprintf(reply, cap, "%s", xuText);
+        readStops = xuStops;
+        readLcd   = xuLcd;
+    }
     xuWant = xuGot = false;
     portEXIT_CRITICAL(&lock);
     return ok;
+}
+
+// A Drive STOP the Link did not write since the job began, as of the last :XU# read (an LCD STOP even when a move of
+// ours overrode it, so tracking shows on again: the C2 window and the :MS race). Never with an older Drive (no count).
+bool driveStopped()
+{
+    return readStops != runStops;
+}
+
+// The Drive's LCD took the mount since the job began, as of the last :XU# read `r` (core lcdTaken): its flag, or a move
+// start counted in field 22 (a whole LCD step between two polls, which also silently dropped our :hF# / :MAL).
+bool lcdTakenAt(const char *r)
+{
+    return lcdTaken(lxXuLcd(r, std::strlen(r)), readLcd, runLcd);
 }
 
 bool readMount(RaDec &now)
@@ -823,6 +852,13 @@ const char *waitStill(int before, int *refused = nullptr, uint32_t timeoutMs = c
         const bool read = readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), state);
         XuMotors xm{};
         const int count = read && lxParseXuMotors(r, std::strlen(r), xm) ? xm.refused : -1;
+        // The LCD took the mount over: not ours to wait for or halt (halt()); checked before the STOP count.
+        if (const char *why = read ? moveWaitInterrupt(lcdTaken(xm.lcd, readLcd, runLcd), driveStopped()) : nullptr)
+        {
+            if (std::strcmp(why, "stopped") == 0)
+                blog::printf("polar: a Drive STOP during the move (its count)\n");
+            return why;
+        }
         switch (w.step(read, state, millis() - t0))
         {
             case MoveWaitStep::Done:
@@ -855,6 +891,13 @@ uint32_t intervNow()
 }
 
 const char *halt(const char *why);
+
+// A move the Drive refused: one :XU# read tells whether its LCD was the cause ("lcd", no :Q# in halt()) or not (`why`).
+const char *refusedWhy(const char *why)
+{
+    char r[96];
+    return lxRefusalReason(why, readXu(r, sizeof(r)) && lcdTakenAt(r));  // the count also names a step that ended already
+}
 
 // How far from home the RA axis may go, hours: the Robin's own ring end (its raphys setting, the user's, kept across
 // updates) when it is shorter than the bridge's compile-time mirror, minus cfg::kPolarLimitGuardH. A v0.18 Drive checks a
@@ -896,7 +939,7 @@ const char *turnRa(double angle, double lat, int before)
     // Any end but the normal one halts the turn at once: the loop writes :Q# (takeStop), outside the idle gate.
     setTurning(true);  // from here a stop() owes the halt too
     if (!command(cmd, r, sizeof(r)) || std::strcmp(r, "1") != 0)
-        return halt(stopped() ? "stopped" : "move");
+        return halt(stopped() ? "stopped" : refusedWhy("move"));
     if (const char *e = waitStill(before))
         return halt(e);
     setTurning(false);
@@ -908,7 +951,10 @@ const char *turnRa(double angle, double lat, int before)
 const char *halt(const char *why)
 {
     portENTER_CRITICAL(&lock);
-    link.haltTurn();  // once: nothing when a stop() already owed it
+    if (lxHaltOwed(why))
+        link.haltTurn();  // once: nothing when a stop() already owed it
+    else
+        link.turnEnded();  // the LCD's move runs: a :Q# would be ours stopping it (the Drive refuses our move already)
     portEXIT_CRITICAL(&lock);
     return why;
 }
@@ -924,6 +970,9 @@ const char *moveAltAz(double altErr, double azErr, double lat, const AltAzAsk &a
     XuMotors xu{};
     if (!readXu(r, sizeof(r)) || !lxParseXuMotors(r, std::strlen(r), xu))
         return stopped() ? "stopped" : "nomount";
+    if (driveStopped() && !movedSince(iv))
+        return "stopped";  // the LCD's STOP since the job began, also when tracking shows on again
+    xu.lcd = lcdTakenAt(r);  // the flag now or an LCD move started since the job began
     if (const char *why = altAzGate(xu, ask, movedSince(iv)))
         return why;
     const bool doAlt = ask.alt && lxBuildMal(altErr, cfg::kPolarAltMaxArcmin, mal, sizeof(mal)) > 0;
@@ -980,14 +1029,16 @@ const char *alignGate(uint32_t iv)
     const bool read = readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), state);
     if (!read && stopped())
         return "stopped";
-    const char *why = alignMoveGate(read, state, movedSince(iv));
+    if (read && driveStopped())
+        state = 0;  // the LCD's STOP since the job began reads as tracking off ("trackoff"), even if a move overrode it
+    const char *why = alignMoveGate(read, state, movedSince(iv), read && lcdTakenAt(r));
     if (why)
         blog::printf("align: no move (%s, state %d)\n", why, state);
     return why;
 }
 
-// Measure sky's gate before its zenith GoTo (m27): as alignGate, but the start from idle is allowed (core/Frame
-// frameNudgeGate: idle or tracking).
+// Measure sky's gate before its zenith GoTo and its return (m27, core/Zenith zenithMoveGate): as alignGate, but the
+// start from idle is allowed; an LCD STOP since the run began (the Drive's STOP count) ends it, idle or not.
 const char *zenithGate(uint32_t iv)
 {
     char r[96];
@@ -995,7 +1046,7 @@ const char *zenithGate(uint32_t iv)
     const bool read = readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), state);
     if (!read && stopped())
         return "stopped";
-    const char *why = movedSince(iv) ? "moved" : frameNudgeGate(read, state);
+    const char *why = zenithMoveGate(read, state, movedSince(iv), read && driveStopped(), read && lcdTakenAt(r));
     if (why)
         blog::printf("zenith: no move (%s, state %d)\n", why, state);
     return why;
@@ -1026,6 +1077,8 @@ const char *measure(const Job &j, uint32_t iv = 0)
     }
     else if (!(readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), before) && (before == 0 || before == 1)))
         before = -1;
+    if (driveStopped())
+        return "stopped";  // a Drive STOP since the job began: no RA turn
     if ((e = turnRa(j.req.angle, j.req.lat, before)) != nullptr)
         return e;
     setPolarStep(3);
@@ -1130,7 +1183,7 @@ const char *turnDec(double angle, uint32_t iv)
     setState(SolveState::Moving);
     setTurning(true);
     if (!command(cmd, r, sizeof(r)) || std::strcmp(r, "1") != 0)
-        return halt(stopped() ? "stopped" : "move");
+        return halt(stopped() ? "stopped" : refusedWhy("move"));
     if (const char *e = waitStill(1))
         return halt(e);
     setTurning(false);
@@ -1403,7 +1456,7 @@ const char *gotoAim(RaDec aim, RaDec target, uint32_t gotoIv, const char *(*gate
     {
         setTurning(false);
         blog::printf("centre: GoTo refused: %s\n", r);
-        return "goto";
+        return std::strcmp(r, kLcdInUseReply) == 0 ? "lcd" : "goto";
     }
     guide::yieldNow();  // the move is going: a guiding run's hold starts again from here
     blog::printf("centre: GoTo %s %s\n", sr, sd);
@@ -1561,12 +1614,14 @@ void runStep(const Job &j)
     // the drop never takes our :XCM with them (a client-0 command queued in the same pass would be canned).
     guide::yieldNow();
     const bool read = readXu(r, sizeof(r)) && lxParseUiState(r, std::strlen(r), state);
-    const char *e   = stopped() ? "stopped" : frameNudgeGate(read, state);
+    const char *e   = stopped() || (read && driveStopped()) ? "stopped" : frameNudgeGate(read, state, read && lcdTakenAt(r));
     if (!e && frameNudgeCmd(j.axis, j.sign, cfg::kNudgeArcsec, cmd, sizeof(cmd)) == 0)
         e = "invalid";
     if (!e)
     {
         e = command(cmd, r, sizeof(r)) ? frameNudgeVerdict(r) : stopped() ? "stopped" : "nodrive";
+        if (e && std::strcmp(e, "refused") == 0)
+            e = refusedWhy(e);  // the LCD's priority shows in :XU# field 21
         guide::yieldNow();  // the move runs now: Keep centred takes its new reference after the settle
     }
     portENTER_CRITICAL(&lock);
@@ -1940,6 +1995,8 @@ void run(void *)
         const bool have = jobQueued;
         const Job j     = job;
         jobQueued       = false;
+        runStops = readStops = dstops;
+        runLcd = readLcd = dlcd;
         portEXIT_CRITICAL(&lock);
         if (!have)
         {
@@ -2329,6 +2386,20 @@ bool takeStop()
     return h;
 }
 
+void noteDriveStops(uint32_t n)
+{
+    portENTER_CRITICAL(&lock);
+    dstops = n;
+    portEXIT_CRITICAL(&lock);
+}
+
+void noteLcdStarts(uint32_t n)
+{
+    portENTER_CRITICAL(&lock);
+    dlcd = n;
+    portEXIT_CRITICAL(&lock);
+}
+
 void lastFix(LastFix &out)
 {
     portENTER_CRITICAL(&lock);
@@ -2428,6 +2499,8 @@ void onXu(const char *p, size_t n)
         const size_t k = n < sizeof(xuText) - 1 ? n : sizeof(xuText) - 1;
         std::memcpy(xuText, p, k);
         xuText[k] = '\0';
+        xuStops   = dstops;
+        xuLcd     = dlcd;
         xuGot     = true;
     }
     else if (mine)

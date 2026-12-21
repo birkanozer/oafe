@@ -165,10 +165,13 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     void onNetIp(const uint8_t ip[4]) override;
     void onNetName(const char *ssid) override;
     uint8_t onNetOwnWifi() override;
+    void onNetSaved(unsigned tag, unsigned count, unsigned index, bool joined, const char *ssid) override;
+    void onNetChannel(uint8_t channel, char *orders, size_t cap) override;
     void onNetFocus(long pos, bool moving, char *orders, size_t cap) override;
     const char *onNetFirmware() override;
     bool onNetLoader() override;
     void onNetFocusZero() override;
+    void onNetFocusUnzero() override;
     void onNetFocusScale(long perMmX10) override;
     bool onPointingRaw(oat::core::meade::ExtraPointingRaw &out) override;
     bool onPointingStage(uint8_t term, long arcsec) override;

@@ -264,6 +264,47 @@ TEST(ManualSlewGateTest, MoveFromIdleEndsIdleAndFromTrackingResumes)
     EXPECT_TRUE(g.resumesAfterMove(false, true));    // tracking stopped by a move still running (a second jog axis)
 }
 
+// L49: a step move, fine move or jog started while another RA/DEC move runs ends as that move would (Mount passes
+// isSlewingRAorDEC() and _suppressTrackingOnArrival, the running move's arrival rule).
+TEST(ManualSlewGateTest, MoveDuringARunningMoveKeepsItsEnd)
+{
+    ManualSlewGate g;
+    EXPECT_TRUE(g.resumesAfterMove(false, false, true, false));    // a GoTo from idle runs: it ends tracking, so does the step
+    EXPECT_FALSE(g.resumesAfterMove(false, false, true, true));    // a step move or jog from idle runs: idle
+    EXPECT_FALSE(g.resumesAfterMove(false, false, true, true));    // a STOP's ramp-down (stopAll / lxStop set it): idle
+    EXPECT_FALSE(g.resumesAfterMove(false, false, false, false));  // nothing runs: a stale arrival flag does not count
+    EXPECT_TRUE(g.resumesAfterMove(false, true, true, true));      // tracking a running move stopped (compensating): as before
+}
+
+// B5: :Q# leaves tracking off after a step or fine move of its own; one started inside a GoTo or jog keeps that move's
+// rule, and a GoTo or jog started during a step run takes it over (Mount clears the mark there).
+TEST(ManualSlewGateTest, StepRunOnlyFromRestOrAnotherStepRun)
+{
+    EXPECT_TRUE(ManualSlewGate::stepRunStarts(false, false));  // from rest (idle or tracking)
+    EXPECT_TRUE(ManualSlewGate::stepRunStarts(true, true));    // a second step while the first still runs
+    EXPECT_FALSE(ManualSlewGate::stepRunStarts(true, false));  // inside a GoTo or a jog
+    EXPECT_TRUE(ManualSlewGate::stepRunStarts(false, true));   // a mark left at rest: a new step run anyway
+}
+
+// :Q# ends idle after a step run of its own or a move begun from idle (a GoTo from idle, a jog or step inside one: :MS
+// from idle, a jog, :Q# -> idle); a GoTo or jog begun while tracking brings tracking back (upstream).
+TEST(ManualSlewGateTest, LxStopEndsIdleUnlessAMoveBegunWhileTracking)
+{
+    EXPECT_TRUE(ManualSlewGate::lxStopEndsIdle(true, false, false));   // GoTo from idle, or a jog/step inside it
+    EXPECT_TRUE(ManualSlewGate::lxStopEndsIdle(true, true, true));     // a step from tracking (B5)
+    EXPECT_FALSE(ManualSlewGate::lxStopEndsIdle(true, false, true));   // GoTo or jog begun while tracking: resumes
+    EXPECT_FALSE(ManualSlewGate::lxStopEndsIdle(false, true, false));  // nothing runs: no arrival to keep idle
+}
+
+// A GoTo or home stops tracking for a catch-up on arrival only when tracking is on: begun from idle, :Q# during it ends
+// idle (:hF# from idle, :Q# -> idle; it used to set the catch-up from idle too and :Q# brought tracking back).
+TEST(ManualSlewGateTest, HomeFromIdleThenLxStopEndsIdle)
+{
+    EXPECT_FALSE(ManualSlewGate::moveCatchesUp(false));
+    EXPECT_TRUE(ManualSlewGate::lxStopEndsIdle(true, false, ManualSlewGate::moveCatchesUp(false)));
+    EXPECT_FALSE(ManualSlewGate::lxStopEndsIdle(true, false, ManualSlewGate::moveCatchesUp(true)));  // from tracking: resumes
+}
+
 TEST(ManualSlewGateTest, MoveThatDisarmsAManualSlewFromTrackingResumes)
 {
     ManualSlewGate g;
@@ -302,4 +343,15 @@ TEST(ManualSlewGateTest, MoveThatDisarmsAManualSlewFromIdleStaysIdle)
     g.arm(false);
     g.positionalMove();
     EXPECT_FALSE(g.resumesAfterMove(false, false));
+}
+
+// Mount::slewStatus (bench 1B.3b): a guide pulse no longer hides an RA/DEC step still running under it (a DEC step with
+// tracking on takes pulses), so the LCD reads Slewing and its click is a STOP; a pulse alone shows no slew, as upstream.
+TEST(ManualSlewGateTest, AStepUnderAGuidePulseStillSlews)
+{
+    EXPECT_TRUE(ManualSlewGate::axisSlewing(true, true, false));    // DEC step, pulse running
+    EXPECT_FALSE(ManualSlewGate::axisSlewing(true, false, false));  // the pulse alone
+    EXPECT_TRUE(ManualSlewGate::axisSlewing(false, true, false));
+    EXPECT_TRUE(ManualSlewGate::axisSlewing(false, false, true));   // a fine move
+    EXPECT_FALSE(ManualSlewGate::axisSlewing(false, false, false));
 }

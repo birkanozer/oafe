@@ -145,8 +145,8 @@ bool frameNudgeParse(const char *s, int &axis, int &sign);
 // direction RA increases = east = :Me# (root CLAUDE.md 2026-12-05), DEC + = :Mn#. 0 when cap is short.
 size_t frameNudgeCmd(int axis, int sign, int arcsec, char *out, size_t cap);
 // The gate before a nudge, from a fresh :XU# (read false: none): nullptr = go, "nomount", "busy" (anything but idle or
-// tracking: a GoTo, a jog, homing, parked, a fault).
-const char *frameNudgeGate(bool read, int state);
+// tracking: a GoTo, a jog, homing, parked, a fault), "lcd" (the Drive's LCD runs a move: :XU# field 21).
+const char *frameNudgeGate(bool read, int state, bool lcd = false);
 // Its reply: "1#" taken; "0#" refused (a limit, the axis not fitted) -> "refused"; anything else (a v0.19 Drive's "#")
 // -> "nodrive".
 const char *frameNudgeVerdict(const char *reply);

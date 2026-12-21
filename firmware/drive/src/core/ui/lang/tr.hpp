@@ -191,6 +191,13 @@ inline constexpr LangText kTrText[] = {
     {TextId::TagHome, "(ev)"},
     {TextId::ConnectingLink, "Link'e baglaniyor"},
     {TextId::FootSkip, "tikla: gec"},
+    {TextId::NetSaved, "Kayitli aglar"},
+    {TextId::NetNoneSaved, "Kayitli yok"},
+    {TextId::NetJoinAsked, "Baglanma istendi"},
+    {TextId::UpdatesRow, "Guncelleme"},
+    {TextId::UpdStable, "Kararli"},
+    {TextId::UpdBeta, "Beta"},
+    {TextId::NetLinkOld, "Link eski"},
 };
 static_assert(textOrderOk(kTrText), "lang/tr.hpp: one line per TextId, in TextId order");
 inline constexpr LangTable tr = makeLang(Lang::TR, kTrText);

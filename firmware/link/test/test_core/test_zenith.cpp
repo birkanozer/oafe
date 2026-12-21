@@ -298,3 +298,19 @@ TEST(Zenith, IdleArrivalOnlyWithinOneDegreeOfTheZenith)
     EXPECT_FALSE(zenithIdleArrival(false, 0.0));  // :GR#/:GD# not read
     EXPECT_FALSE(zenithIdleArrival(true, NAN));
 }
+
+// The gate before each own move (m03 contract, ruling 2026-12-21): an LCD STOP since the run began (the Drive's STOP
+// count) ends the run, also from idle, where the state alone shows nothing; a client move or STOP first says "moved".
+TEST(Zenith, MoveGateSeesAnLcdStopFromIdle)
+{
+    EXPECT_EQ(zenithMoveGate(true, 0, false, false), nullptr);  // idle start: allowed
+    EXPECT_EQ(zenithMoveGate(true, 1, false, false), nullptr);  // tracking
+    EXPECT_STREQ(zenithMoveGate(true, 0, false, true), "stopped");  // an LCD STOP while idle
+    EXPECT_STREQ(zenithMoveGate(true, 1, false, true), "stopped");
+    EXPECT_STREQ(zenithMoveGate(true, 0, true, true), "moved");
+    EXPECT_STREQ(zenithMoveGate(true, 2, false, false), "busy");
+    EXPECT_STREQ(zenithMoveGate(true, 2, false, false, true), "lcd");  // the Drive's LCD runs a move (field 21)
+    EXPECT_STREQ(zenithMoveGate(true, 0, false, true, true), "lcd");   // an LCD STOP and a new LCD move: the LCD's
+    EXPECT_STREQ(zenithMoveGate(true, 2, true, false, true), "moved");
+    EXPECT_STREQ(zenithMoveGate(false, -1, false, true), "nomount");  // no fresh :XU#: no count either
+}

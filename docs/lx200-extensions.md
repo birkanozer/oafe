@@ -9,13 +9,14 @@ The Link's own `:XN` commands (WiFi status to the Drive) are in [architecture.md
 (the focus motor on the Link) is below.
 
 `:XNV#` (firmware version, board, official/custom, loader) and `:XNB#` (restart into the OAFE loader) are Link-only
-too; formats and rules in [loader-protocol.md](loader-protocol.md). `:XNZ#` (the Link zeroed its focus, v0.20) and `:XNP` (its
-focus steps per mm, v0.20) are below.
+too; formats and rules in [loader-protocol.md](loader-protocol.md). `:XNZ#` (the Link zeroed its focus, v0.20), `:XNP` (its
+focus steps per mm, v0.20), `:XNS` and `:XNC` (its saved networks and update channel for the LCD, after v0.22.0) are
+below.
 
 ## General rules
 
 - A command is `:` + text + `#`, at most **31 characters** in all (the Link's framer and the Drive's serial
-  buffer). Every command below is far shorter.
+  buffer). Every command below is far shorter; the Link's `:XNS` with a 20-character name is exactly 31.
 - **Every reply ends with exactly one `#`**, and no `#` appears inside it. The Link's arbiter ends the reply on
   that `#` (shape `Hash`); a reply never exceeds 127 characters (126 plus the `#`).
 - Numbers are plain decimal ASCII. Negative numbers have a leading `-`, positive ones no sign. Text is ASCII
@@ -57,17 +58,20 @@ Read it on connect and poll it (about once a second is plenty; it is cheap). The
 Tracking), the SNTP clock set and during a polar alignment's RA turn. It is built from a fresh snapshot of
 the mount, so it already shows a `:CM`, `:SC` or `:MS` sent just before.
 
-Reply: 18 comma-separated fields, then `#` (a Drive before v0.18 sends the first 12, before v0.20 the first 13, before
-v0.22 the first 17; read field 13 as `0` and fields 14-18 as unknown when missing (unknown `lock` = no lock info: lock
-nothing for it; unknown `pmEpoch` = no pointing model), and accept more fields than you know):
+Reply: 22 comma-separated fields, then `#` (a Drive before v0.18 sends the first 12, before v0.20 the first 13, before
+v0.22 the first 17, v0.22 the first 18, then 19 until the saved networks came, then 20 until the LCD priority, then 21
+until the LCD-move count; read field 13 as `0` and fields 14-22 as unknown when missing (unknown `lock` = no lock info:
+lock nothing for it; unknown `pmEpoch` = no pointing model; unknown `stops` = no STOP count: fall back to tracking state
+and your own counts; no `nets` = send no `:XNS`/`:XNC`; no `lcd` = `0`; no `lcdn` = no count: rely on `lcd` alone), and
+accept more fields than you know):
 
 ```
-<state>,<date>,<time>,<synced>,<rebooted>,<low>,<fault>,<axisFaults>,<fitted>,<target>,<tgtRa>,<tgtDec>,<unsaved>,<limitRefused>,<home>,<site>,<lock>,<pmEpoch>#
+<state>,<date>,<time>,<synced>,<rebooted>,<low>,<fault>,<axisFaults>,<fitted>,<target>,<tgtRa>,<tgtDec>,<unsaved>,<limitRefused>,<home>,<site>,<lock>,<pmEpoch>,<stops>,<nets>,<lcd>,<lcdn>#
 ```
 
 | # | Field | Values |
 |---|---|---|
-| 1 | `state` | `0` Idle, `1` Tracking, `2` Slewing (GoTo), `3` Jogging (manual jog, a step move, AZ/ALT or the Drive's own Focus moving, or the driver check running; the Link's focus motor never changes `state`: with `FOCUS_ON_BRIDGE` (the example config) a client that must know whether the focus moves asks the Link, `GET /api/focus` `moving`), `4` Parking, `5` Homing (the LCD's Go home, `:hF#`, `:hP#`, until the axes stop), `6` Parked, `7` Fault. `4`, `6` and `7` do not occur on the Robin E3 (there is no park: `:hP#` goes home; a fault shows in `fault`, with `state` from the motion); treat them as moving, idle and fault if they ever appear |
+| 1 | `state` | `0` Idle, `1` Tracking, `2` Slewing (a GoTo, or an RA/DEC step or fine move: `:MX`, `:XCM`, the LCD's Adjust; after v0.22.0 also while a guide pulse runs during it, which upstream showed as Tracking), `3` Jogging (a manual jog or `:XSM1#` slew, AZ/ALT moving (step moves and hold runs) or the Drive's own Focus moving, or the driver check running; the Link's focus motor never changes `state`: with `FOCUS_ON_BRIDGE` (the example config) a client that must know whether the focus moves asks the Link, `GET /api/focus` `moving`), `4` Parking, `5` Homing (the LCD's Go home, `:hF#`, `:hP#`, until the axes stop), `6` Parked, `7` Fault. `4`, `6` and `7` do not occur on the Robin E3 (there is no park: `:hP#` goes home; a fault shows in `fault`, with `state` from the motion); treat them as moving, idle and fault if they ever appear |
 | 2 | `date` | `1` the date was set since this boot, else `0` |
 | 3 | `time` | `1` the time was set since this boot, else `0` |
 | 4 | `synced` | `1` a Sync is in effect (LCD Point SYNC, LX200 `:CM#` or `:SY…#`), else `0` |
@@ -85,6 +89,10 @@ nothing for it; unknown `pmEpoch` = no pointing model), and accept more fields t
 | 16 | `site` | v0.20: `1` both halves of the site were set since this boot (`:St` and `:Sg` from any client, or the LCD's Latitude and Longitude rows), else `0`. The stored site still loads and is used; it only does not count until set or confirmed |
 | 17 | `lock` | v0.20: the setup lock. `0` setup ready, else the first missing of `c` date and time, `s` site, `h` home (every counted axis in `home`) |
 | 18 | `pmEpoch` | v0.22: the pointing model's geometry epoch, `0`..`65535` (wraps; a boot's own setup already bumps it once or twice); every change of the mount's geometry bumps it and drops the model (see `:XP` below) |
+| 19 | `stops` | after v0.22.0: how many STOPs the Drive took since boot, `0`..`255`, wrapping to `0`. One per STOP action, not per press: each LCD click or hold while anything moves (and the fault page's own stop), each `:Q#` from any client (also the Link's own halts and a STOP sent while nothing moves), and the RA tracking limit stopping tracking. Not counted: `:Qe#`/`:Qw#`/`:Qn#`/`:Qs#`/`:Qa#` (the end of a jog), `:XSQ`, `:MT0#`, a move refused by a limit (field 14). A client compares two reads: a different value means a STOP came between them (the Link's runs check it against their start, so an LCD STOP in the gap before their next move is never missed) |
+| 20 | `nets` | after v0.22.0: the Link's saved-network list the Drive holds for its LCD, as the list's 3-digit tag (`:XNS`, below), or `-` while it holds none (boot, or 5 s without `:XNC`). A Drive that sends the field takes `:XNS` and `:XNC`; the Link sends them only then, and its list again whenever the tag differs from its own |
+| 21 | `lcd` | after the LCD priority (m15): `1` while a move the Drive's LCD started runs (a GoTo, Go home, an Adjust step move or the driver check; [below](#lcd-priority)), else `0`. Not set by Track on, the boot auto-track or the Focus page |
+| 22 | `lcdn` | after the LCD-move count (m15): how many LCD moves (the kinds that set field 21) started since boot, `0`..`255`, wrapping to `0`, as field 19. One per start, also a step too short to ever show `lcd` = `1`; refusals and STOPs do not count. A client compares two reads: a different value means an LCD move started between them, even one that ended before the second read |
 
 The last target is the last of: an LCD Point GO or SYNC, an accepted LX200 `:MS#`, `:CM#` or `:SY…#`. It stays
 until reboot.
@@ -99,11 +107,11 @@ those while `synced` is `1`; the firmware does not ask.
 Examples:
 
 ```
-:XU#  ->  1,1,1,0,0,0,0,00000,11000,0,0,0,0,0,11---,1,0,0#               tracking, clock set, RA and DEC only, no target
-:XU#  ->  2,1,1,1,0,0,0,00000,11110,1,45296,-163800,0,0,1111-,1,0,0#       slewing to 12:34:56 -45:30:00, synced, AZ and Focus fitted
-:XU#  ->  0,0,0,0,1,0,0,00000,11111,0,0,0,0,0,00000,0,c,0#               idle after an unplanned reset: set date and time
-:XU#  ->  0,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11010,1,h,0#               idle, setup waits for AZ and ALT home
-:XU#  ->  0,1,1,0,0,0,3,00100,11111,0,0,0,0,0,11111,1,0,0#               idle, the AZ driver failed: fault page on the LCD
+:XU#  ->  1,1,1,0,0,0,0,00000,11000,0,0,0,0,0,11---,1,0,0,0,-,0,0#            tracking, clock set, RA and DEC only, no target
+:XU#  ->  2,1,1,1,0,0,0,00000,11110,1,45296,-163800,0,0,1111-,1,0,0,0,-,0,0#  slewing to 12:34:56 -45:30:00, synced, AZ and Focus fitted
+:XU#  ->  0,0,0,0,1,0,0,00000,11111,0,0,0,0,0,00000,0,c,0,0,-,0,0#            idle after an unplanned reset: set date and time
+:XU#  ->  0,1,1,0,0,0,0,00000,11111,0,0,0,0,0,11010,1,h,0,0,-,0,0#            idle, setup waits for AZ and ALT home
+:XU#  ->  0,1,1,0,0,0,3,00100,11111,0,0,0,0,0,11111,1,0,0,0,-,0,0#            idle, the AZ driver failed: fault page on the LCD
 ```
 
 ### The LCD's locks, from `:XU`
@@ -123,6 +131,33 @@ and does nothing, and the reason is in `lock` / `home`:
 `:hF#` on an OAFE Drive keeps its "track on arrival" only with setup ready; before that it ends idle at home, as `:hP#`.
 Settings > System > Start track no longer starts at power-up: it starts tracking once, the first time setup becomes
 ready, if the mount is idle then.
+
+### LCD priority (m15)
+
+While a move the Drive's LCD started runs (`:XU` field 21 `lcd` = `1`), the Drive refuses motion from every other
+input: USB, the Link's UART and WiFi pass one gate (`lcdGate`, before the command is dispatched). A refused command
+does nothing and answers with its own refusal shape:
+
+| Command | Reply while `lcd` = `1` |
+|---|---|
+| `:MS#` | `1LCD in use#` |
+| `:MXr`, `:MXd`, `:MXz`, `:MXl`, `:MXf` `<steps>#`, `:MT1#`, `:MAA#` (`0` here; otherwise always `1`), `:MHR*`, `:MHD*` | `0` |
+| `:XCM<a>,<size>,<rate>#`, `:XCR<a><+/-><r>#` | `0#` |
+| `:Me/:Mw/:Mn/:Ms`, `:MG*`/`:Mg*` guide pulses, `:MAZ`/`:MAL<arcmin>#`, `:hF#`, `:hP#`, `:FM<steps>#`, `:F+#`, `:F-#`, `:XSX`/`:XSY` with a speed other than 0, `:XSM1#` (arming a manual run would stop the LCD's move) | none (these commands are silent): a client that must know reads `lcd` |
+
+Never refused: every STOP form (`:Q#`, `:Qe/:Qw/:Qn/:Qs/:Qa`, `:Qq`, `:XSQ<axis>#`, `:MT0#`, `:FQ#`, `:XSM0#` (any `:XSM` but `:XSM1`), and
+`:XSX`/`:XSY` with speed 0, which is a manual run's stop; "0", "0.0", "+0", "-0" or empty). They act even when they cut
+an axis of the LCD's move (`:Qe` stops RA, `:Qn` DEC, any direction ends a driver check): a swallowed STOP would be
+worse. Also every read, every setting (`:XS*` other than `:XSX`/`:XSY` with a speed, `:XCS`, `:S*`), `:XN*`, `:XHC`, `:XHS`, `:XHP*` and `:CM`. Anything not listed passes: a new STOP form
+is never caught. A native test runs both lists through the real parser and the gate.
+
+The flag is set by the LCD's GoTo, Go home, Adjust step moves and the driver check, never by `:XCM` (which shares the
+move code), Track on, the boot auto-track or the Focus page. It starts as the move is accepted and clears when the mount
+has been seen moving and then not moving (Idle, Tracking, Parked or Fault: a GoTo that ends in tracking counts as ended),
+or 500 ms after the start when no motion showed (a step too short). It is worked out inside the same `:XU#` reply that
+first shows the move ended, so that reply already says `lcd` = `0`. Only `:Q#` and the LCD's own STOP clear it at
+once; a jog release (`:Qe...`, `:XSQ`) does not, so a refused jog's release never hands control back by itself (the
+motion rule clears the flag once the mount was seen stopping). Each start also counts in field 22 `lcdn`. Older Drives never set the field (read as `0`) and refuse nothing.
 
 ## `:XHP<id>#`, `:XHPA#` — set home per axis (v0.20)
 
@@ -393,9 +428,13 @@ reverses). Never setup-locked.
 write it beside a reply in flight. At the Link it is STOP class for its own client, as a jog's `:Qe#`: that client's
 queued motion (an `:XCR` still waiting behind another client's command) answers failure and never reaches the Drive
 after it, and the stop goes out at once (other clients' queues stay). On the Drive it acts only while that axis still runs a hold run: a step move, `:MAZ`/`:MAL` or
-`:XCM` on the axis since the start takes over and is left alone. Every STOP ends a run too: `:Q#`, the LCD's click. The
+`:XCM` on the axis since the start takes over and is left alone. Every STOP ends a run too: `:Q#`, the LCD's click; a
+STOP halts AZ and ALT at once, with no ramp (after v0.22.0; a step move too), only `:XSQ` ramps down. The
 Link stops a client's run (one the Drive answered `1#`, or whose reply is still in flight) with `:XSQ<axis>#` when that
-client disconnects, is kicked or overflows; a refused or v0.19-answered `:XCR` leaves the run's owner as it was. A run
+client disconnects, is kicked or overflows; a refused or v0.19-answered `:XCR` leaves the run's owner as it was. A
+client's `:XSQ` while another client owns the run on that axis (or has its `:XCR` in flight) is dropped at the Link:
+the Drive keys the stop on the axis, so a late release would stop the newer run; a start with no clear answer is
+nobody's, and then anyone's release goes out. A run
 pauses guiding (the start is motion; it resumes after the settle time, v0.21).
 
 ```
@@ -460,6 +499,7 @@ Meade's `2…#`, so the Link's `GotoReply` shape ends on any first byte other th
 | `1Invalid target#` | impossible input, or a target no side reaches within the RA ring ends (`raphys` under 6 h) |
 | `1Too close to the Sun#` | within 15° of the Sun |
 | `1Below minimum altitude#` | below the minimum altitude setting |
+| `1LCD in use#` | a move the Drive's LCD started is running (`:XU` `lcd`, [LCD priority](#lcd-priority-m15)) |
 
 The Link may also answer `:MS#` itself with `1Queue full#`, `1Stopped#`, `1Target expired#` or `1Not in control#`
 (a watching phone: another phone controls the mount, m12) (arbiter, see `firmware/link/src/core/Arbiter.cpp`). Match the exact strings to show your own text (EN/TR).
@@ -595,6 +635,54 @@ The Link sends it, as its own command, after a client set its focus counter to 0
 home (the Drive set the flag already), and only to a Drive whose `:XU#` has the `lock` field (a v0.19 Drive would cost a
 reply cap per zero). Reply `1#`. A Drive before v0.20 does not answer (one reply cap); the Link never
 waits on it. Clients are refused it, as every `:XN`.
+
+## `:XNZ0#` — the Link restarted (Link only, after v0.22.0)
+
+The Link sends it once per Link boot, as its own command, when it drives the focus (`FOCUS_ON_BRIDGE`): its focus
+counter starts anywhere after a restart, so the Drive drops the Focus `home` flag (`:XU#` field 15) until the focus is
+zeroed again (`:XNZ#`, the LCD's Set Focus home). Sent before any `:XNZ#` of that boot, and only to a Drive whose `:XU#`
+has the `stops` field (an older Drive ignores the leaf and would cost a reply cap). Reply `1#`. Clients are refused it,
+as every `:XN`.
+
+## `:XNS<tag><count>[<index><joined><ssid>]#` — a saved network for the LCD (Link only, after v0.22.0)
+
+The Link hands the Drive its saved networks one entry per command, for the LCD's Settings > Network > Saved networks
+list: `tag` 3 digits, the Link's name for the whole list (a counter, mod 1000, the Link bumps whenever the names, their
+order or the joined entry change, starting at a random value each Link boot), `count` 1 digit (the Link keeps up to 5), then for `count` > 0 `index` 1 digit (`0`..`count`-1), `joined` `1` while
+the Link's station holds that network, else `0`, and the name, cut and cleaned as `:XNN`'s (at most 20 characters, `#` and
+control bytes as `?`, spaces kept: the Drive's parser keeps them for `:XNS` too). An empty list is `:XNS<tag>0#`. The
+longest command is exactly 31 characters. Passwords never cross the link.
+
+The Drive drops the list it holds when the tag changes (none is shown or joinable meanwhile) and holds the new one
+(`:XU#` field 20) once every entry it shows (5) has come.
+The Link sends the entries in turn, one every 250 ms, whenever field 20 differs from its own tag (a list edit, a join, the
+Drive's restart), and only to a Drive whose `:XU#` has field 20 (an unanswered `:XU#` stops both until one answers with it). Reply `1#`, `0#` malformed. Clients are refused it, as
+every `:XN`.
+
+```
+:XNS042200Home Net#     ->  1#        entry 0 of 2, list tag 042
+:XNS042211Phone#        ->  1#        entry 1, the joined one
+:XNS1370#               ->  1#        no saved network
+```
+
+## `:XNC<channel>#` — the update channel, and the LCD's network orders (Link only, after v0.22.0)
+
+The Link's update channel, `0` Stable, `1` Beta, about once a second, only to a Drive whose `:XU#` has field 20. The reply
+hands over the LCD's orders: `<channel>[J<index><tag>]#`, the channel the Link is to use (the LCD's Settings > System >
+Updates pick, else the one it sent) and, when the LCD's Saved networks list asked to join one, `J`, its index and the tag
+of the list it showed. The Link switches the channel when the reply differs from what it sent, and joins only when the tag
+is still its own (a phone may have edited the list since): the network goes first in its list, and a link to another one
+is dropped for a round once the mount rests and no session, download or update runs and, with Own WiFi On, no phone is
+on its access point (60 s at most, else the new order alone stays); that round tries it first. Orders go out in three replies (a reply may be lost; a join
+taken twice changes nothing, its tag has moved on), a channel pick ends as soon as `:XNC` reports it; one not sent within
+10 s is dropped, and 5 s without `:XNC` drops the list, the channel and the orders on the Drive (its LCD rows lock: **No
+Link**, or **Link too old** while `:XNM` still comes). `#` alone: malformed, nothing taken.
+
+```
+:XNC0#  ->  0#          nothing asked
+:XNC0#  ->  1#          the LCD picked Beta
+:XNC1#  ->  1J0042#     join entry 0 of list 042
+```
 
 ## `:XNP<n>#` — the Link's focus steps per mm (Link only, v0.20)
 

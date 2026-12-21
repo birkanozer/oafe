@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "BridgeConfig.hpp"
+
 // The bridge's own `:XN` polls to the Robin (docs/architecture.md section 6). Builders return the command length,
 // or 0 when `cap` is too small; nothing partial is promised in that case.
 namespace bridge
@@ -18,12 +20,34 @@ struct NetState
     int8_t rssi;
     uint32_t ipv4;
     char ssid[33];
+    // For :XNS / :XNC (the Drive's LCD lists them): the saved networks in list order, the one the station holds
+    // (-1 none) and the update channel (0 Stable, 1 Beta; main.cpp sets it). Never the passwords.
+    uint8_t saved;
+    int8_t joined;
+    char savedSsid[cfg::kMaxSavedNets][33];
+    uint8_t channel;
 };
 
 size_t buildXnm(const NetState &s, char *out, size_t cap);  // ":XNM2,1,0#"
 size_t buildXni(uint32_t ip, char *out, size_t cap);        // ":XNI192.168.4.1#"
 size_t buildXnn(const char *ssid, char *out, size_t cap);   // ":XNN<ssid>#", at most 20 chars, bytes outside 0x20..0x7E and '#' become '?'
 bool parseXng(const char *reply, size_t n, OwnWifi &out);   // "0#" "1#" "2#"
+
+// :XNS<tag><count>[<index><joined><ssid>]# hands the Drive one saved network (names cut and cleaned as :XNN's, an empty
+// list as ":XNS<tag>0#"); tag (0..999, XnPoller::netsTag) names the whole list with its joined flags. :XNC<channel># reports the
+// update channel; its reply carries the LCD's orders: "<channel>[J<index><tag>]#", the channel the Link is to use and a
+// join of entry index of list tag (docs/lx200-extensions.md).
+uint32_t netsHash(const NetState &s);  // FNV-1a over the names, their order and the joined entry
+size_t buildXns(const NetState &s, unsigned tag, uint8_t index, char *out, size_t cap);  // 0: index past the list (count 0 takes 0)
+size_t buildXnc(uint8_t channel, char *out, size_t cap);
+struct NetOrders
+{
+    uint8_t channel;
+    int8_t join;  // -1 none
+    int16_t tag;
+};
+bool parseXnc(const char *reply, size_t n, NetOrders &out);  // false: malformed or "#" (do nothing)
+constexpr int kNoNetsField = -2;  // :XU# without field 20: the Drive takes no :XNS / :XNC
 
 // :XNF<pos>,<moving># reports the focus motor to the Robin (LCD Adjust page); the reply carries the LCD's focus moves
 // queued since the last poll: [S][Z]<n># = stop first (S), then set zero (Z), then move by n half steps (n may be 0),
@@ -54,6 +78,27 @@ class RobinMotion
   private:
     bool moving_ = false;
     uint32_t ms_ = 0;
+};
+
+// The Drive's STOPs the Link did not write itself (the LCD's STOP, the RA tracking limit, a client on the Drive's USB),
+// from :XU# field 19 (stops, 0..255 wrapping) against how many :Q# the arbiter wrote (Arbiter::driveQ: every client's
+// and the Link's own halts, which end their runs anyway). count only grows; a run snapshots it at its start and every
+// :XU# it reads compares (hw/Solve). A :Q# shows in the reply after it or the one after that; one still unmatched
+// then is forgotten (a :Q# the Drive missed must not hide a later LCD STOP). An older Drive (stops -1) never counts:
+// its runs keep the tracking-state gates. The first reply after none (boot, a Drive without the field, two bad replies in
+// a row; one garbled reply keeps it) is the baseline; a Drive reset (the count back to 0) counts as STOPs, the safe side.
+class DriveStops
+{
+  public:
+    void onXu(int stops, uint32_t qWritten);
+    uint32_t count() const { return count_; }
+
+  private:
+    uint32_t count_ = 0;
+    int last_       = -1;
+    uint32_t q_     = 0;
+    uint32_t prev_  = 0;  // :Q# from before the last reply, still unmatched (carried once)
+    bool bad_       = false;  // the last reply had no count: one keeps the baseline, two in a row reset it
 };
 
 // One command slot every 250 ms, rotating M, I, N, G: M and G every second, I and N only when changed or every 10 s.
@@ -90,6 +135,15 @@ class XnPoller
     // RA and DEC for the mnt push: ":GR#", then ":GD#" after an answered :XU# (uiAnswered); 0 otherwise. They follow
     // the :XU# answers, so a deaf Drive (or the :XU# backoff) costs no reply cap for them.
     size_t nextPos(char *out, size_t cap);
+    // The list's tag: a counter (mod 1000) bumped whenever netsHash(s) changes, so two lists never share a tag until 1000
+    // changes later; seedTag() starts it somewhere else each Link boot (a Drive may still hold the last boot's tag).
+    unsigned netsTag(const NetState &s);
+    void seedTag(unsigned t) { tag_ = t % 1000; }
+    // :XNC every cfg::kXnPollPeriodMs, and while the Drive's list (its :XU# field 20, driveNets) is not netsTag(s) the
+    // :XNS entries in turn, one per quarter period. Only to a Drive with the field (kNoNetsField: nothing).
+    size_t nextNets(const NetState &s, uint32_t nowMs, char *out, size_t cap);
+    void driveNets(int tag) { driveTag_ = tag; }  // from each answered :XU#: field 20, -1 '-', kNoNetsField none
+    uint8_t channelSent() const { return cSent_; }  // in the last :XNC: a reply that differs is the LCD's pick
     // Someone needs the mount state now (main.cpp: a guide pulse, the clock push, the solver's RA turn):
     // the next nextUi() sends at once, past the period and a backoff.
     void uiNow() { uNow_ = true; }
@@ -110,6 +164,16 @@ class XnPoller
     uint8_t fMisses_ = 0;     // :XNF polls unanswered in a row
     bool fOrder_    = false;
     uint32_t fOrderMs_ = 0;   // the last reply that carried an order
+    int driveTag_   = kNoNetsField;
+    bool hashed_    = false;
+    uint32_t hash_  = 0;
+    unsigned tag_   = 0;
+    bool cStarted_  = false;
+    uint32_t cMs_   = 0;
+    uint8_t cSent_  = 0;
+    bool sStarted_  = false;
+    uint32_t sMs_   = 0;
+    uint8_t sIdx_   = 0;  // the next :XNS entry
     bool started_   = false;
     uint8_t slot_   = 0;  // 0 M, 1 I, 2 N, 3 G
     uint32_t tickMs_ = 0;

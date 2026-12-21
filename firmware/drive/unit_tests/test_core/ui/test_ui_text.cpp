@@ -54,6 +54,11 @@ const Room kRoomy[] = {
     {14, {I::HdrSystem}},
     {6, {I::MotSteps}},  // RA Steps edits as ">999.9st/deg": 12 columns, a space, of the row's 19
     {6, {I::ModeRow}},
+    {20, {I::NetJoinAsked, I::NetLinkOld}},  // footer messages
+    {18, {I::NetSaved}},                     // the Network click bar, + ": 5"
+    {17, {I::NetNoneSaved}},                 // a list row of its own
+    {12, {I::UpdatesRow}},                   // label + "Kararli" / "Estable"
+    {7, {I::UpdStable, I::UpdBeta}},
 };
 
 int cols(const char *s)
@@ -126,6 +131,22 @@ TEST(UiTextTest, EveryLanguageHasEveryTextWithinItsRoom)
         for (TextId id : {I::LtrNorth, I::LtrSouth, I::LtrEast, I::LtrWest})
             EXPECT_EQ(1u, strlen(t->text[static_cast<int>(id)]));
     }
+}
+
+// The menu's setup lock tag (S6) shows right-aligned at column 19 only when label, a space and tag fit: every language
+// keeps it on both rows that carry one (renderMenu), except Turkish "Burayi takip et" (user 2026-12-10: the label
+// stays, its row shows no tag; Point below it carries them).
+TEST(UiTextTest, EveryLockTagFitsItsMenuRow)
+{
+    for (const core::LangTable *t : kAll)
+        for (TextId row : {I::TrackHere, I::Point})
+            for (TextId tag : {I::TagTime, I::TagSite, I::TagHome})
+            {
+                if (t->lang == core::Lang::TR && row == I::TrackHere)
+                    continue;
+                const char *l = t->text[static_cast<int>(row)], *g = t->text[static_cast<int>(tag)];
+                EXPECT_LE(cols(l) + 1 + cols(g), 19) << static_cast<int>(t->lang) << " " << l << " " << g;
+            }
 }
 
 TEST(UiTextTest, TurkishExamples)

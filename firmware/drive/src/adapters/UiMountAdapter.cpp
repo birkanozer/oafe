@@ -14,6 +14,7 @@ void UiMountAdapter::begin()
     // (The F1 has no brown-out flag: a brown-out reads as power-on.) Cleared so the next boot sees only its own cause.
     _rebooted = (RCC->CSR & (RCC_CSR_IWDGRSTF | RCC_CSR_WWDGRSTF | RCC_CSR_SFTRSTF | RCC_CSR_LPWRRSTF)) != 0;
     RCC->CSR |= RCC_CSR_RMVF;
+    reloadSite();
     #if SUPPLY_SENSE == 1
     analogReadResolution(12);  // the core defaults to 10 bits
     #endif
@@ -80,6 +81,8 @@ void UiMountAdapter::fill(core::MountSnapshot &s)
         st = MountState::Parked;
     if (st != MountState::Slewing)
         _hasTarget = false;
+    s.lcdMove = _lcd.update(st, millis());  // in the same reply that first shows the move ended
+    s.lcdStarts = _lcd.starts;
 
     DayTime ra;
     Declination dec;
@@ -106,6 +109,8 @@ void UiMountAdapter::fill(core::MountSnapshot &s)
     s.synced          = _synced;
     s.unsaved         = EEPROMStore::unsaved();
     s.limitRefused    = _mount.azAltRefused();
+    s.stops           = _mount.stopCount();
+    s.siteDefault     = _siteDefault;
     s.homeSet         = _mount.homeSetMask();
     s.siteSet         = _mount.isSiteSet();
     s.faultCode       = _mount.driverFault();
@@ -164,6 +169,7 @@ bool UiMountAdapter::apply(const core::UiAction &a)
     {
         case Kind::Stop:
             _goingHome = false;
+            _lcd.stop();
             _mount.stopAll();  // stays stopped: the arrival block does not restart tracking; also ends a driver check
             _mount.stopSlewing(AZIMUTH_STEPS);  // stopAll() only covers RA, DEC and tracking
             _mount.stopSlewing(ALTITUDE_STEPS);
@@ -192,6 +198,7 @@ bool UiMountAdapter::apply(const core::UiAction &a)
                 return false;
             _goingHome = false;
             _hasTarget = true;
+            _lcd.start(millis());
             break;
         case Kind::Sync:
             _mount.syncPosition(DayTime(a.a / 3600, a.a / 60 % 60, a.a % 60), Declination::fromCelestialSeconds(a.b));
@@ -233,6 +240,7 @@ bool UiMountAdapter::apply(const core::UiAction &a)
             _mount.startSlewingToHome();
             _mount.suppressTrackingOnArrival();  // after a UI home the mount is idle, not tracking (startSlewingToHome clears the flag)
             _goingHome = true;
+            _lcd.start(millis());
             break;
         case Kind::SetHome:  // b = axis; the UI offers it only when idle: the Mount waits for the axis
     #if FOCUS_ON_BRIDGE == 1
@@ -247,8 +255,8 @@ bool UiMountAdapter::apply(const core::UiAction &a)
             _mount.setHomeAll();  // a bridge focus keeps its zero (its 0 is the inner limit): only Set Focus home sets it
             _synced = false;
             break;
-        case Kind::MoveAngle:  // LcdUi calls moveAngle itself (it answers a refusal); here for completeness
-            moveAngle(a.b, a.a, kLcdRate);
+        case Kind::MoveAngle:  // LcdUi calls lcdMoveAngle itself (it answers a refusal); here for completeness
+            lcdMoveAngle(a.b, a.a);
             break;
         case Kind::Park:
             _goingHome = false;
@@ -261,6 +269,7 @@ bool UiMountAdapter::apply(const core::UiAction &a)
         case Kind::DriverCheck:  // the UI offers it only when idle (a boot driver fault is allowed: it reads No UART)
     #if MOUNT_DRIVER_CHECK
             _mount.startDriverCheck();
+            _lcd.start(millis());
     #endif
             break;
         case Kind::SetSupplyVoltage:

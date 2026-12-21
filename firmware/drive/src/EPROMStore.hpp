@@ -89,6 +89,7 @@ class EEPROMStore
     // is all a reset needs.
     static constexpr uint8_t UI_SETTINGS_BYTES = 182;
     static bool getUiSettings(uint8_t *out, uint8_t n);  // false when a read failed: the block is not to be trusted
+    static bool siteStored();                            // latitude and longitude were both stored once (else the 45N/100E default loads)
     static void storeUiSettings(const uint8_t *in, uint8_t n);
 #endif
 

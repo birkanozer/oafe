@@ -260,10 +260,12 @@ size_t frameNudgeCmd(int axis, int sign, int arcsec, char *out, size_t cap)
     return n > 0 && static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : 0;
 }
 
-const char *frameNudgeGate(bool read, int state)
+const char *frameNudgeGate(bool read, int state, bool lcd)
 {
     if (!read)
         return "nomount";
+    if (lcd)
+        return "lcd";
     return state == 0 || state == 1 ? nullptr : "busy";
 }
 

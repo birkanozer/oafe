@@ -191,6 +191,13 @@ inline constexpr LangText kDeText[] = {
     {TextId::TagHome, "(Home)"},
     {TextId::ConnectingLink, "Verbinde mit Link"},
     {TextId::FootSkip, "Klick: weiter"},
+    {TextId::NetSaved, "Gespeich. Netze"},
+    {TextId::NetNoneSaved, "Keins gespeichert"},
+    {TextId::NetJoinAsked, "Verbinden angefragt"},
+    {TextId::UpdatesRow, "Updates"},
+    {TextId::UpdStable, "Stabil"},
+    {TextId::UpdBeta, "Beta"},
+    {TextId::NetLinkOld, "Link zu alt"},
 };
 static_assert(textOrderOk(kDeText), "lang/de.hpp: one line per TextId, in TextId order");
 inline constexpr LangTable de = makeLang(Lang::DE, kDeText);

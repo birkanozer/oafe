@@ -35,6 +35,12 @@ constexpr int kBytesPerPass = 64;  // keeps a pass short while a paste arrives
 LineReader reader;
 bool rebootArmed    = false;
 uint32_t rebootAtMs = 0;
+bool scanWaits      = false;  // wifi scan asked: poll() prints its result once it is there
+int ownWant         = -1;     // wifi own <choice>: the value to send (-1 none), then ownSent until its reply
+bool ownSent        = false;
+uint8_t ownNow      = 1;      // the Own WiFi setting as the Link has it (poll), and whether the Drive said so
+bool ownSeen        = false;
+const char *const kOwnNames[] = {"Auto", "On", "Off"};
 
 void out(const char *s)
 {
@@ -370,20 +376,31 @@ void run(const Command &c, bool moving, bool quiet)
         }
         case Kind::WifiJoin:
         {
-            // Moves the network to the top of the list (one place per step); the join cycle tries it at its next
-            // round, never while a phone is on the access point.
-            for (int i = 0; i < static_cast<int>(cfg::kMaxSavedNets); ++i)
-            {
-                const netview::Nets now = netview::readNets();
-                if ((now.count && std::strcmp(now.ssid[0], c.arg) == 0) || wifi::upNet(c.arg) != NetEdit::Ok)
-                    break;  // first already (no needless NVS write), or not saved
-            }
-            const netview::Nets nets = netview::readNets();
-            if (nets.count == 0 || std::strcmp(nets.ssid[0], c.arg) != 0)
-                return refused("wifi join", "not a saved network");
-            outf("wifi join: %s is first in the list; the Link joins it at its next round\n", c.arg);
+            // As the LCD's Saved networks: the network goes first, and a link to another one is dropped for a round
+            // once the mount rests (net/Wifi joinNet). With the access point up and a phone on it nothing joins yet.
+            const netview::View v = netview::read();
+            if (v.staIp && std::strcmp(v.sta, c.arg) == 0)
+                return outf("wifi join: already joined to %s\n", c.arg);
+            if (const NetEdit r = wifi::joinNet(c.arg); r != NetEdit::Ok)
+                return outf("wifi join: refused: %s\n", editWhy(r));
+            outf("wifi join: %s is first in the list; the Link joins it at its next round (once the mount rests)\n", c.arg);
             return;
         }
+        case Kind::WifiScan:
+            if (const char *why = wifi::scanAsk())
+                return refused("wifi scan", why);
+            scanWaits = true;
+            out("wifi scan: scanning (a few seconds)\n");
+            return;
+        case Kind::WifiOwn:
+            if (c.n < 0)
+                return outf("own wifi: %s%s (the Drive's setting: its LCD, Settings > Network)\n", kOwnNames[ownNow < 3 ? ownNow : 1],
+                            ownSeen ? "" : ", assumed: no answer from the Drive");
+            if (!ownSeen)
+                return refused("wifi own", "no answer from the Drive (it keeps the setting)");
+            ownWant = c.n;
+            ownSent = false;
+            return;
         case Kind::WifiAdd:
         {
             // The page's save (SavedNets rules, same list and NVS blob): a known name gets the new password, a new one
@@ -457,10 +474,64 @@ void run(const Command &c, bool moving, bool quiet)
             return;
     }
 }
+
+// The scan's result, once: strongest first, names made safe for the terminal (a neighbour's name is outside input).
+void scanPump()
+{
+    const wifi::Seen *s = nullptr;
+    const int n         = scanWaits ? wifi::scanTake(s) : -1;
+    if (n == -1)
+        return;
+    scanWaits = false;
+    if (n == -2)
+        return out("wifi scan: the scan failed or was cut (the mount moved, or a phone came onto the Link's own WiFi); try again\n");
+    outf("wifi scan: %d network%s in range (strongest first%s):\n", n, n == 1 ? "" : "s", n == wifi::kSeenMax ? ", the first only" : "");
+    const netview::Nets saved = netview::readNets();
+    for (int i = 0; i < n; ++i)
+    {
+        char name[33];
+        printable(s[i].ssid, name, sizeof name);
+        bool isSaved = false;
+        for (uint8_t k = 0; k < saved.count && !isSaved; ++k)
+            isSaved = std::strcmp(saved.ssid[k], s[i].ssid) == 0;
+        outf("  %4d dBm  ch %2u  %-7s %s%s\n", static_cast<int>(s[i].rssi), static_cast<unsigned>(s[i].channel),
+             s[i].open ? "open" : "secured", name, isSaved ? "  (saved)" : "");
+    }
+}
 }  // namespace
 
-void poll(uint32_t nowMs, bool moving, bool quiet)
+size_t nextCommand(char *cmd, size_t cap)
 {
+    if (ownWant < 0 || ownSent)
+        return 0;
+    const int n = std::snprintf(cmd, cap, ":XCS4,%d#", ownWant);
+    if (n <= 0 || static_cast<size_t>(n) >= cap)
+        return 0;
+    ownSent = true;
+    return static_cast<size_t>(n);
+}
+
+void onReply(const char *p, size_t n)
+{
+    const bool ok = n == 2 && p[0] == '1' && p[1] == '#';
+    if (ownWant >= 0)
+        outf(ok ? "wifi own: the Drive stores %s\n" : "wifi own: the Drive refused %s\n", kOwnNames[ownWant]);
+    ownWant = -1;
+    ownSent = false;
+}
+
+void noReply()
+{
+    if (ownWant >= 0)
+        out("wifi own: no answer from the Drive; nothing changed\n");
+    ownWant = -1;
+    ownSent = false;
+}
+
+void poll(uint32_t nowMs, bool moving, bool quiet, uint8_t own, bool ownKnown)
+{
+    ownNow  = own;
+    ownSeen = ownKnown;
 #if defined(OAFE_SELFTEST) || defined(OAFE_SESSIONTEST) || defined(OAFE_CARDDUMP)
     (void) nowMs, (void) moving, (void) quiet;  // these bench builds read the port themselves
 #else
@@ -483,6 +554,7 @@ void poll(uint32_t nowMs, bool moving, bool quiet)
         }
     }
     pingPump();
+    scanPump();
     // Never in the middle of a controller update: a restart after its START leaves the Robin in its loader with no app.
     if (rebootArmed && quiet && !robinfw::busy() && nowMs - rebootAtMs > 500)
     {

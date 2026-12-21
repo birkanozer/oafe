@@ -250,6 +250,10 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   table (`tools/make_pages_ngc.py`, CC BY-SA 4.0, credited on the page) for the Pages calculator; never committed or
   attached to a release, and the Link still builds `objects.bin` itself. The calculator's model (`pages/reach.js`) is
   `reach_estimate.py`'s, kept equal by a test.
+- 2026-12-19 Drive LCD priority (m15, user): while a move the Drive's LCD started runs (GoTo, Go home, Adjust step moves,
+  driver check), one pre-dispatch gate in the Drive (`MeadeLcdGate`) refuses LX200 motion from every other input and `:XU#`
+  field 21 `lcd` says so; every STOP still works, only `:Q#` and the LCD's STOP clear the flag, Link runs end `"lcd"` with
+  no `:Q#`, guiding pauses, the phone shows a banner (`docs/lx200-extensions.md`, "LCD priority"). Built, not bench-tested.
 - 2026-12-19 Compare page (m16) on GitHub Pages only: files are read in the browser and never uploaded; they stay in memory unless
   the user switches on Keep on this device (m17: IndexedDB `oafe-cmp`, files unchanged plus records); the
   site's location (SITELAT/SITELONG, GPS, foreign site keys, SKYALT/SKYALTB) is never shown or copied (`pages/labels.js`).
@@ -296,3 +300,9 @@ Feature work follows the global **`feature-workflow`** skill. Keys it reads:
   temperature (`CCD-TEMP`) and its JPEG the EXIF Temperature tag.
 - 2026-12-21 A tool controls a GET only with no `Origin` and `X-OAFE-Tool: 1` (m30); a request with neither header is
   a navigation or an image load, never control (POSTs keep the no-`Origin` rule of 2026-12-11).
+- 2026-12-21 `:XU#` fields are append-only: a field number is never reused or moved once released (bench day: m03's
+  `stops` had taken m25's field 18). After `pmEpoch` (18): 19 `stops`, 20 `nets`, 21 `lcd`, 22 `lcdn`; a shorter reply
+  means "no info" for each missing field, never an event.
+- 2026-12-21 Every STOP (the LCD's and `:Q#` from any client, user) halts AZ and ALT at once, not by the stepper's ramp;
+  the hold-pad release `:XSQ` keeps its ramp. A hold release is matched to its run by the phone's page id, not the
+  WebSocket slot (a reconnected phone can stop its own run).

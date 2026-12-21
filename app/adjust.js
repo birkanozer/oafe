@@ -236,6 +236,9 @@ export function renderPads() {
 }
 function startHold(btn, id, sg) {
   if (watching()) return; // a watching phone holds nothing: its release (:Qe#...) would stop the controlling phone's move
+  // m15: while the Drive's LCD moves (the banner), the pad starts nothing, so its release sends no :Qe# that would cut the
+  // LCD's GoTo. The focuser (id 3) is the Link's motor and stays.
+  if (id !== 3 && S.xu && S.xu.lcd) return;
   const plan = holdPlan(id, sg, rate), h = { btn, plan };
   held = h;
   holdActive(plan.stops);

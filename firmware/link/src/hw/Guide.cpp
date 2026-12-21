@@ -590,6 +590,8 @@ void mountState(XuMount m, uint32_t sentMs)
 {
     if (!mtx)
         return;
+    if (m == XuMount::Lcd && calibrating())
+        stop("lcd");  // the Drive's LCD moves the mount: a calibration measures nothing now (an automatic run just pauses)
     const bool nudging = nudgeBusy || static_cast<int32_t>(sentMs - nudgeEndMs.load()) <= 0;
     portENTER_CRITICAL(&owedMux);
     post(Ev{true, nudging, static_cast<uint8_t>(m), sentMs, millis()});

@@ -5,10 +5,74 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v0.23.0-beta.1] - 2026-12-22
+
+The bench-day fixes and three local milestones in one beta: m03 (the Drive's STOP rules), m08 (networks and the update
+channel from the LCD) and m15 (the Drive LCD has priority over LX200 moves). Built and host-tested, not bench-tested
+yet. **Update the Drive and the Link together** (Settings > Update > Update all): an older Link with this Drive sends
+`:Q#` over a refused move and so stops an LCD move. `:XU#` grows by four fields after v0.22's `pmEpoch` (19 `stops`,
+20 `nets`, 21 `lcd`, 22 `lcdn`); field 18 keeps its meaning, so a v0.22.0 Link still reads it.
+
+### Added
+- **The Drive LCD has priority over every other input (m15; built, not bench-tested, needs m08).** While a move the LCD
+  started runs (GoTo, Go home, an Adjust step move, the driver check), the Drive refuses LX200 motion from the phone,
+  Stellarium, tools and the Link (`:MS#` answers `1LCD in use#`, other commands their own refusal or nothing); every STOP
+  form still works, and only `:Q#` and the LCD's STOP end the priority early. `:XU#` gains field 21 `lcd` and field 22 `lcdn` (LCD-move starts, so a client sees a short
+  step between two polls). The Link's runs
+  (automatic alignment, Centre on target, Frame nudges, guide calibration) end "stopped: the mount's LCD is in use" without
+  sending a STOP, and guiding pauses and resumes after the settle time. The phone page shows a banner, in five languages, and its direction pad starts nothing meanwhile
+  (docs/lx200-extensions.md, wiki Drive LCD Guide and Link and Phone Guide).
+- **Saved networks and the update channel on the LCD.** Settings > Network: turn the knob for the second click bar,
+  **Saved networks**, and click for the Link's saved hotspots (`*` the one it is on); a click joins one (it goes first in
+  the Link's list, and a link to another network is dropped for a round once the mount rests and no session, download
+  or update runs). Settings > System > **Updates**: the Link's channel, Stable or Beta, a click switches it. Five LCD
+  languages. Over two new Link commands, `:XNS` (the list, one entry at a time, no passwords) and `:XNC` (the channel;
+  its reply carries the LCD's orders), sent only to a Drive whose `:XU#` has the new field 20 (the list it holds), so
+  older Drives and Links mix as before (docs/lx200-extensions.md).
+- **USB console WiFi commands**: `wifi scan` (the networks in range, never logged), `wifi own [auto|on|off]` (sets the
+  Drive's Own WiFi), `wifi list` and `wifi remove` (aliases of `wifi` and `wifi forget`). `wifi join` now also switches
+  from a network the Link is on, as the LCD's join.
+- **The Drive counts its STOPs in `:XU#`.** A new last field (19, `stops`, 0..255 wrapping, after v0.22's `pmEpoch`)
+  counts every STOP action since boot (not presses): each LCD click or hold while anything moves, each `:Q#` from any
+  client and the RA tracking limit stopping tracking. A
+  client that compares two reads sees a STOP between them even when it shows no other trace
+  (docs/lx200-extensions.md). Older Links ignore it.
+- **The Link's runs see every LCD STOP.** The automatic alignment, the polar loop's moves and RA turn, Correct ALT/AZ,
+  Centre on target and the nudges compare that count with their start (the Link's own and the phones' `:Q#` left out):
+  an LCD STOP in the moment between the Link's check and its move, which the move would override, now ends the run at
+  the next read and halts the move. One garbled status reply keeps the count. With an older Drive (no count) the runs
+  keep today's checks.
+- **`:XNZ0#`: after a Link restart the Drive's Focus home is unset** (the Link's focus counter starts anywhere); sent once
+  per Link boot to a Drive with the STOP count.
 
 ### Fixed
-
+- **Every STOP halts AZ and ALT at once.** The LCD's STOP and `:Q#` from any client no longer let AZ or ALT ramp down
+  (up to 2 s, so a short Adjust step ran to its end after the click); the phone's hold-pad release (`:XSQ`) still ramps.
+- **LCD: a click during a DEC step with tracking on is a STOP again.** A guide pulse arriving during the step made the
+  Drive report Tracking for the pulse's length, so the click cycled the axis and DEC kept moving (bench 1B.3b). A step
+  still running under a pulse now reads as moving (LCD, `:XU#` state 2, `:GU`/`:GX` slew flags); a pulse alone does not.
+- **Measure sky started from idle ends on an LCD STOP** taken before its GoTo or its return, as the automatic alignment
+  does (the Drive's STOP count since the run began).
+- **A phone STOP during a step move leaves tracking off.** `:Q#` while an RA/DEC step or fine move runs (`:XCM`,
+  `:MXr`/`:MXd`, the LCD's Adjust) now ends idle with no catch-up, as the LCD's STOP, and so does one during a move
+  begun from idle (a GoTo or Go home from idle, a jog or step inside it, which would otherwise have started tracking on
+  arrival);
+  a GoTo or hold move begun while tracking keeps the old rule (tracking comes back).
+- **A step move or jog during a GoTo started from idle no longer ends idle**: the GoTo still starts tracking on arrival.
+- **LCD: the menu's lock tags fit in French and Spanish** (`(orig.)`). Turkish "Burayi takip et" keeps its label and
+  shows no tag (none fits beside it); the Point row below carries them.
+- **A late hold-pad release from one phone no longer stops another phone's newer AZ/ALT hold run** on the same axis:
+  the Link drops a release (`:XSQ`) of a run another client owns or is starting. A phone's own release still goes out
+  while its start is in flight (a quick tap over another phone's run could leave the axis running to its limit), one
+  held back by another phone's start goes out after it when that start does not begin, and a start with no clear
+  answer is stopped at once (press again). The same phone reconnected on another socket (a WiFi blip) still stops its
+  own run with the release it re-sends.
+- **A Drive reset between the Link's date and time** (`:SC`, `:SL`) no longer leaves the date unset: both go again.
+- **LCD: a knob click in the same moment as the Link's first status** only ends Connecting to Link (it opened the SET
+  DATE editor).
+- **LCD: SET SITE on a board that never stored a site** opens both editors on their first field, so two clicks no longer
+  confirm the 45N/100E default.
+- **LCD: a screen saver ended by motion** (a phone or Stellarium move) returns to the status screen, as a wake by input.
 - Stellarium Mobile Plus can connect on TCP :4030: it opens with the Celestron probe `Ka`, which the Link used to refuse
   as a non-LX200 first byte (so it closed the connection). `K` now passes the stream-start check (no HTTP method starts
   with it); the framer drops the probe unanswered and the app's `#` and ACK go through as before.

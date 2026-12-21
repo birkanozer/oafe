@@ -188,9 +188,16 @@ inline constexpr LangText kEsText[] = {
     {TextId::AlertSite, "LUGAR ?"},
     {TextId::AlertHome, "ORIGEN ?"},
     {TextId::TagSite, "(lugar)"},
-    {TextId::TagHome, "(origen)"},
+    {TextId::TagHome, "(orig.)"},
     {TextId::ConnectingLink, "Conectando al Link"},
     {TextId::FootSkip, "clic: omitir"},
+    {TextId::NetSaved, "Redes guardadas"},
+    {TextId::NetNoneSaved, "Ninguna guardada"},
+    {TextId::NetJoinAsked, "Conexión pedida"},
+    {TextId::UpdatesRow, "Actualiz."},
+    {TextId::UpdStable, "Estable"},
+    {TextId::UpdBeta, "Beta"},
+    {TextId::NetLinkOld, "Link antiguo"},
 };
 static_assert(textOrderOk(kEsText), "lang/es.hpp: one line per TextId, in TextId order");
 inline constexpr LangTable es = makeLang(Lang::ES, kEsText);

@@ -24,6 +24,7 @@ export function parseXu(s) {
     // first missing: c date/time, s site, h home). Absent from older Drives: "", no lock info, nothing locked for it.
     home: f[14] || "", lock: f[16] || "",
     siteSet: f[15] === undefined ? null : f[15] === "1", // v0.20: a site set since this boot (null: an older Drive)
+    lcd: b(20), // m15 Drive (field 21): an LCD move runs, the Drive refuses the phone's moves meanwhile (absent from older Drives: false)
   };
 }
 

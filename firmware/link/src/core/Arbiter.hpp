@@ -91,6 +91,9 @@ class Arbiter
             watchMask_ = static_cast<uint8_t>(watcher ? watchMask_ | (1u << c) : watchMask_ & ~(1u << c));
     }
     bool watcher(ClientId c) const { return c < kClients && (watchMask_ & (1u << c)); }
+    // The phone behind c (net/Ws: its m12 page id, "" for none or a tool): a phone that reconnected on another slot
+    // while its old socket still lingers is the same client for its own AZ/ALT hold run (Z rule below).
+    void setIdentity(ClientId c, const char *id);
     bool offline() const { return offline_; }
     // Drops c's queued motion commands as a STOP drops everyone's (R15): the bridge's guide pulses, when guiding ends.
     void dropMotionOf(ClientId c);
@@ -127,6 +130,7 @@ class Arbiter
     void clearClientClock() { clientClock_ = false; }
     // STOPs submitted so far (any client, any STOP form): the loop compares it to end the bridge's own runs (solve).
     uint32_t stops() const { return stops_; }
+    uint32_t driveQ() const { return driveQ_; }  // :Q# written to the Drive (any client and the Link's own; core DriveStops)
 
   private:
     struct Cmd
@@ -166,6 +170,11 @@ class Arbiter
     ClientId rr_ = 0;  // last client (1..4) served
     uint8_t kickedMask_ = 0;  // bit c: kicked() from a callback, not dropped yet
     uint8_t watchMask_  = 0;  // bit c: c is a watcher (setWatcher)
+    uint32_t ident_[kClients] = {};  // FNV-1a of c's page id (setIdentity), 0 = none: only c itself is c
+    bool same(ClientId a, ClientId b) const
+    {
+        return a == b || (a != 0 && b != 0 && a < kClients && b < kClients && ident_[a] != 0 && ident_[a] == ident_[b]);
+    }
     bool motionSent_    = false;
     bool offline_       = false;
     bool clientClock_   = false;
@@ -184,18 +193,24 @@ class Arbiter
     // firmware (a jog, :hF#, :hP#, :MXr/:MXd). Skipped, and handed over, while another client still owns a manual slew:
     // that client's end writes it.
     ClientId armer_ = 0;
-    // The client whose :XCR<id>... started an AZ (0) / ALT (1) hold run last, answered "1#" (0 = none, v0.20; a start still
-    // in flight counts for its own client through runCmd_): its end writes the silent
+    // The client whose :XCR<id>... started an AZ (0) / ALT (1) hold run last, answered "1#" (0 = none, v0.20; a start with
+    // no clear answer is stopped at once; a start still in flight counts for its own client through runCmd_): its end
+    // writes the silent
     // :XSQ<id>#, which the Drive takes only while that axis still runs a hold run (a step move or :MAZ/:MAL since then is
-    // left alone). :XSQ<id># and :Q# from anyone clear it.
+    // left alone). :Q# from anyone clears it; :XSQ<id># clears it from its owner or the same phone on another slot (setIdentity;
+    // another client's release is dropped, Z rule).
     ClientId run_[2] = {};
     uint8_t runCmd_  = 0;  // the command in flight is an :XCR of AZ (1) / ALT (2): finish() takes its owner on "1#"
+    // An :XSQ of that axis held back only by that start in flight (from the run's owner, or with no owner): finish()
+    // writes it unless the start answers "1#". Ends with the start, the starter's own release and :Q#.
+    bool lostQ_ = false;
     ClientId focusRun_ = 0;
     uint32_t motionMs_  = 0;  // last motion command sent
     uint32_t interventions_ = 0;
     uint32_t gotos_         = 0;
     bool gotoCmd_           = false;  // the command in flight is a client's :MS#
     uint32_t stops_     = 0;
+    uint32_t driveQ_    = 0;
 
     // the command in flight
     bool busy_       = false;

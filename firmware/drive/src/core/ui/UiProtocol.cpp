@@ -107,11 +107,90 @@ GotoVerdict gotoVerdict(const MountSnapshot &m, int32_t raSec, int32_t decArcSec
     }
 }
 
+bool LcdMoveLatch::update(MountState st, uint32_t nowMs)
+{
+    if (!busy)
+        return false;
+    if (st == MountState::Slewing || st == MountState::Jogging || st == MountState::Parking || st == MountState::Homing)
+        seen = true;
+    else if (seen || nowMs - sinceMs >= kLcdMoveLatchMs)
+        busy = false;
+    return busy;
+}
+
+void netListEntry(NetStatus &n, unsigned tag, unsigned count, unsigned i, bool joined, const char *ssid, uint32_t nowMs)
+{
+    (void) nowMs;
+    if (static_cast<int>(tag) != n.loadTag)  // a new list: start over; none is shown or joinable until it is complete
+    {
+        n.loadTag = static_cast<int16_t>(tag);
+        n.loadBits = 0;
+        n.tag = -1;
+        n.nets = 0;
+    }
+    const unsigned shown = count < kNetsMax ? count : kNetsMax;
+    if (i < shown)
+    {
+        snprintf(n.net[i], sizeof n.net[i], "%s", ssid);
+        n.joinedBits = static_cast<uint8_t>(joined ? n.joinedBits | (1u << i) : n.joinedBits & ~(1u << i));
+        n.loadBits = static_cast<uint8_t>(n.loadBits | (1u << i));
+    }
+    if (n.loadBits == (1u << shown) - 1)
+    {
+        n.tag = n.loadTag;
+        n.nets = static_cast<uint8_t>(shown);
+        n.joinedBits = static_cast<uint8_t>(n.joinedBits & n.loadBits);
+    }
+}
+
+size_t netReply(NetStatus &n, unsigned channel, uint32_t nowMs, char *out, size_t cap)
+{
+    if (cap < 8)
+    {
+        if (cap)
+            out[0] = '\0';
+        return 0;
+    }
+    n.channel = static_cast<int8_t>(channel);
+    n.chanAtMs = nowMs;
+    if (n.chanOrder == static_cast<int>(channel))  // the Link took the pick
+        n.chanOrder = -1;
+    if (n.orderSends >= kNetOrderSends || static_cast<int32_t>(nowMs - n.orderAtMs) >= static_cast<int32_t>(kNetOrderMs))
+        n.chanOrder = n.joinOrder = -1;
+    if (n.chanOrder >= 0)  // the LCD's pick wins until the Link reports it (shown at once)
+        n.channel = n.chanOrder;
+    int len = snprintf(out, cap, "%d", n.channel);
+    if (n.joinOrder >= 0)  // resent with the next replies: a join taken twice changes nothing (the tag moved on)
+        len += snprintf(out + len, cap - len, "J%d%03d", n.joinOrder, n.joinTag);
+    if (n.chanOrder >= 0 || n.joinOrder >= 0)
+        ++n.orderSends;
+    return static_cast<size_t>(len);
+}
+
+void netJoin(NetStatus &n, uint8_t i, uint32_t nowMs)
+{
+    if (!netsFresh(n) || n.tag < 0 || i >= n.nets)
+        return;
+    n.joinOrder = static_cast<int8_t>(i);
+    n.joinTag = n.tag;
+    n.orderAtMs = nowMs;
+    n.orderSends = 0;
+}
+
+void netPickChannel(NetStatus &n, uint8_t channel, uint32_t nowMs)
+{
+    if (!netsFresh(n) || channel > 1)
+        return;
+    n.chanOrder = static_cast<int8_t>(channel);
+    n.orderAtMs = nowMs;
+    n.orderSends = 0;
+}
+
 size_t formatUiState(char *out, size_t n, const MountSnapshot &m, bool haveTarget, int32_t tgtRa, int32_t tgtDec, bool belowMinAlt)
 {
     if (n == 0)
         return 0;
-    char faults[6], fitted[6], home[6];
+    char faults[6], fitted[6], home[6], nets[8] = "-";
     for (uint8_t a = 0; a < 5; ++a)
     {
         faults[a] = axisFault(m, a) ? '1' : '0';
@@ -121,12 +200,14 @@ size_t formatUiState(char *out, size_t n, const MountSnapshot &m, bool haveTarge
     faults[5] = fitted[5] = home[5] = '\0';
     if (!haveTarget)
         tgtRa = tgtDec = 0;
+    if (m.net.tag >= 0)
+        snprintf(nets, sizeof nets, "%03u", static_cast<unsigned>(m.net.tag % 1000));
     size_t len = 0;
     out[0] = '\0';
     return append(out,
                   n,
                   len,
-                  "%u,%d,%d,%d,%d,%d,%u,%s,%s,%d,%ld,%ld,%d,%u,%s,%d,%c,%u",
+                  "%u,%d,%d,%d,%d,%d,%u,%s,%s,%d,%ld,%ld,%d,%u,%s,%d,%c,%u,%u,%s,%d,%u",
                   static_cast<unsigned>(m.state),
                   m.dateSet,
                   m.timeSet,
@@ -144,7 +225,11 @@ size_t formatUiState(char *out, size_t n, const MountSnapshot &m, bool haveTarge
                   home,
                   m.siteSet,
                   "0csh"[static_cast<uint8_t>(setupLock(m))],
-                  static_cast<unsigned>(m.pmEpoch))
+                  static_cast<unsigned>(m.pmEpoch),
+                  static_cast<unsigned>(m.stops),
+                  nets,
+                  m.lcdMove,
+                  static_cast<unsigned>(m.lcdStarts))
                ? len
                : 0;
 }

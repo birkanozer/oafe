@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -1794,6 +1795,140 @@ TEST(UiFlowsTest, NetworkPageClickWhileMovingStops)
     EXPECT_TRUE(u.drew("STOPPED"));
 }
 
+namespace {
+// The Link reports its channel (:XNC) and a saved list of two, the second one joined.
+void savedList(Ui &u)
+{
+    u.m.net.channel = 0;
+    u.m.net.chanAtMs = u.t;
+    u.m.net.tag = 42;
+    u.m.net.nets = 2;
+    u.m.net.joinedBits = 0x2;
+    snprintf(u.m.net.net[0], sizeof u.m.net.net[0], "Home Net");
+    snprintf(u.m.net.net[1], sizeof u.m.net.net[1], "Phone");
+}
+}  // namespace
+
+// The knob picks the Network page's click bar: Own WiFi or, while the Link reports its list, Saved networks. A name's
+// click is a JoinNet order; hold goes back one level each time.
+TEST(UiFlowsTest, NetworkSavedNetworksJoinOne)
+{
+    Ui u;
+    bridge(u, 1, "Phone");
+    u.tick();
+    network(u);
+    u.turn(1);  // no list from the Link yet: the bar stays Own WiFi
+    EXPECT_TRUE(u.inv("Own WiFi: Auto"));
+    savedList(u);
+    u.turn(1);
+    EXPECT_TRUE(u.inv("Saved networks: 2"));
+    u.actions();
+    u.click();
+    EXPECT_TRUE(u.drew("NETWORK"));
+    EXPECT_TRUE(u.inv("Home Net"));
+    EXPECT_TRUE(u.drew("*Phone"));  // the joined one
+    EXPECT_TRUE(u.drew("Back"));
+    EXPECT_EQ(0, u.ui.settings().get(SettingId::OwnWifi));  // not cycled
+    u.actions();
+    u.click();
+    UiAction a{};
+    EXPECT_TRUE(Ui::find(u.acts(), Kind::JoinNet, a));
+    EXPECT_EQ(0, a.a);
+    EXPECT_TRUE(u.drew("Join asked"));
+    u.tick(2100);  // the message goes
+    u.hold();
+    EXPECT_TRUE(u.inv("Saved networks: 2"));  // back on the Network page, same bar
+    u.turn(-1);
+    EXPECT_TRUE(u.inv("Own WiFi: Auto"));
+    u.hold();
+    EXPECT_TRUE(u.inv("Network"));
+    EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiFlowsTest, NetworkSavedListEmptyAndLinkGone)
+{
+    Ui u;
+    bridge(u, 2, "OAFE-Link");
+    savedList(u);
+    u.m.net.nets = 0;
+    u.tick();
+    network(u);
+    u.turn(1);
+    u.click();
+    EXPECT_TRUE(u.inv("None saved"));
+    u.actions();
+    u.click();  // nothing to join
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::JoinNet));
+    u.m.net.channel = -1;  // the Link stopped reporting: the bar stays, a click says why and changes nothing
+    u.hold();
+    EXPECT_TRUE(u.inv("Saved networks: -"));
+    u.actions();
+    u.click();
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::BeepError));
+    EXPECT_TRUE(u.drew("Link too old"));  // :XNM still comes: an older Link
+    EXPECT_EQ(0, u.ui.settings().get(SettingId::OwnWifi));
+    u.m.net.seen = false;  // no Link at all
+    u.tick(2100);
+    u.click();
+    EXPECT_TRUE(u.drew("No Link"));
+    u.tick(2100);
+    u.turn(-1);  // back to Own WiFi: only now a click cycles it
+    EXPECT_TRUE(u.inv("Own WiFi: Auto"));
+    u.click();
+    EXPECT_EQ(1, u.ui.settings().get(SettingId::OwnWifi));
+}
+
+// A name of 20 characters (the most :XNS carries) fills the row's 19 columns; the joined one gives a column to its mark.
+TEST(UiFlowsTest, NetworkSavedListShowsLongNames)
+{
+    Ui u;
+    bridge(u, 1, "x");
+    savedList(u);
+    snprintf(u.m.net.net[0], sizeof u.m.net.net[0], "ABCDEFGHIJKLMNOPQRST");
+    snprintf(u.m.net.net[1], sizeof u.m.net.net[1], "abcdefghijklmnopqrst");
+    u.tick();
+    network(u);
+    u.turn(1);
+    u.click();
+    EXPECT_TRUE(u.inv("ABCDEFGHIJKLMNOPQRS"));
+    EXPECT_TRUE(u.drew("*abcdefghijklmnopqr"));
+    EXPECT_EQ(0, u.c.violations);
+}
+
+// Settings > System: the Link's update channel; locked ("No Link") until the Link reports it, a click switches it.
+TEST(UiFlowsTest, SystemUpdatesRowSwitchesTheLinkChannel)
+{
+    Ui u;
+    u.tick();
+    menu(u, 4);
+    u.turn(8);  // System
+    u.click();
+    EXPECT_TRUE(u.drew("SYSTEM"));
+    u.turn(2);  // after Start track and Knob invert
+    EXPECT_TRUE(u.inv("Updates           -"));
+    u.actions();
+    u.click();
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::SetChannel));
+    EXPECT_TRUE(u.drew("No Link"));
+    u.m.net.seen = true;  // a Link that sends :XNM but no :XNC: older than this Drive
+    u.m.net.atMs = u.t;
+    u.tick(2100);
+    u.click();
+    EXPECT_TRUE(u.drew("Link too old"));
+    savedList(u);
+    u.tick(3000);
+    EXPECT_TRUE(u.inv("Updates      Stable"));
+    u.actions();
+    u.click();
+    UiAction a{};
+    EXPECT_TRUE(Ui::find(u.acts(), Kind::SetChannel, a));
+    EXPECT_EQ(1, a.a);
+    u.m.net.chanOrder = 1;  // the adapter took it: shown at once
+    u.tick(10);
+    EXPECT_TRUE(u.inv("Updates        Beta"));
+    EXPECT_EQ(0, u.c.violations);
+}
+
 // Auto since v0.20 (was On): a fresh store and a reset load it, a stored choice is kept.
 TEST(UiFlowsTest, OwnWifiDefaultsToAuto)
 {
@@ -2482,6 +2617,53 @@ TEST(UiFlowsTest, AdjustOptionsStopOpensTheOptionsList)
     EXPECT_TRUE(u.drew("ADJUST"));
     EXPECT_FALSE(u.drew("MENU"));
     EXPECT_EQ(0, u.c.violations);
+}
+
+// The STOP counter (:XU field 19) counts STOP actions: an Adjust step and one click while it runs is exactly one Stop
+// (the adapter's stopAll counts it); the same click once the snapshot shows the step ended is an axis click, no Stop.
+// Counts Kind::Stop: Mount (stopAll's ++_stops) and the adapter are not in the host build.
+TEST(UiFlowsTest, AdjustStepClickIsOneStopAction)
+{
+    Ui u;
+    u.tick();
+    adjust(u);
+    u.turn(1);  // an RA step: the 300 ms latch counts it as moving before the snapshot does
+    u.actions();
+    u.click();
+    auto a = u.actions();
+    EXPECT_EQ(1, std::count(a.begin(), a.end(), Kind::Stop));
+    u.tick(2100);
+    u.turn(1);
+    u.state(MountState::Slewing);
+    u.actions();
+    u.click();
+    a = u.actions();
+    EXPECT_EQ(1, std::count(a.begin(), a.end(), Kind::Stop));
+    u.state(MountState::Idle);
+    u.tick(2100);
+    u.actions();
+    u.click();  // the step is over: DEC
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::Stop));
+    EXPECT_TRUE(u.inv("DEC"));
+}
+
+// Bench 1B.3b: a DEC step with tracking on (a guide pulse no longer hides it: Mount::slewStatus) reads Slewing, so one
+// click is exactly one STOP action and the axis stays DEC, never an axis cycle. The UI half only: Mount is not in the host
+// build, so slewStatus' wiring (its rule is ManualSlewGateTest.AStepUnderAGuidePulseStillSlews) is a bench check.
+TEST(UiFlowsTest, AdjustDecStepWhileTrackingClickIsOneStop)
+{
+    Ui u;
+    u.state(MountState::Tracking);
+    adjust(u);
+    u.click();  // DEC
+    u.tick(2100);
+    u.turn(1);  // a DEC step from tracking
+    u.state(MountState::Slewing);
+    u.actions();
+    u.click();
+    const auto a = u.actions();
+    EXPECT_EQ(1, std::count(a.begin(), a.end(), Kind::Stop));
+    EXPECT_TRUE(u.inv("DEC"));
 }
 
 TEST(UiFlowsTest, AdjustStopStaysOnAdjust)
@@ -4043,6 +4225,38 @@ TEST(UiFlowsTest, SetSiteBarConfirmsTheStoredSiteInTwoClicks)
     EXPECT_TRUE(v.drew("SETTINGS"));
 }
 
+// B2: on a board that never stored a site (the 45N/100E default loaded, siteDefault) the bar opens both editors on their
+// first group, so two clicks never confirm the default: every group is walked, as a Setup edit.
+TEST(UiFlowsTest, SetSiteBarWalksEveryGroupOfANeverStoredSite)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.m.siteSet = false;
+    u.m.siteDefault = true;
+    u.tick();
+    u.actions();
+    u.click();  // the latitude editor, its first group
+    EXPECT_TRUE(u.drew("SETUP LAT"));
+    EXPECT_FALSE(u.inv("N"));
+    u.click();
+    u.click();
+    EXPECT_TRUE(u.drew("SETUP LAT"));  // two clicks in: still the latitude
+    EXPECT_TRUE(u.inv("N"));           // its last group now
+    u.click();
+    EXPECT_TRUE(u.drew("SETUP LON"));  // the longitude, its first group too
+    EXPECT_FALSE(u.inv("E"));
+    u.click();
+    u.click();
+    EXPECT_TRUE(u.inv("E"));
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::SetLatitude));
+    u.click();
+    const auto a = u.acts();
+    UiAction lat{}, lon{};
+    EXPECT_TRUE(Ui::find(a, Kind::SetLatitude, lat));
+    EXPECT_TRUE(Ui::find(a, Kind::SetLongitude, lon));
+    EXPECT_EQ(0, u.c.violations);
+}
+
 TEST(UiFlowsTest, SetHomeBarOpensAdjust)
 {
     Ui u;
@@ -4077,6 +4291,24 @@ TEST(UiFlowsTest, SaverWakesToStatus)
         EXPECT_FALSE(u.drew("SETTINGS")) << how;
         EXPECT_TRUE(u.actions().empty()) << how;  // the first input only wakes
     }
+}
+
+// B2: a saver that motion ends (an LX200 GoTo, a phone jog) leaves to the status screen too, never back to the screen it
+// covered.
+TEST(UiFlowsTest, SaverEndedByMotionShowsStatus)
+{
+    Ui u;
+    u.tick();
+    menu(u, 4);  // Settings
+    EXPECT_TRUE(u.drew("SETTINGS"));
+    u.tick(120000);
+    EXPECT_TRUE(u.drew("turn to wake"));
+    u.state(MountState::Slewing);
+    EXPECT_FALSE(u.drew("turn to wake"));
+    EXPECT_FALSE(u.drew("SETTINGS"));
+    EXPECT_TRUE(contains(u, "LST") || contains(u, "> "));  // the status screen's third line (the target while slewing)
+    u.state(MountState::Tracking);  // no input for 2 minutes: the saver is back at once, its wake goes to status anyway
+    EXPECT_TRUE(u.drew("turn to wake"));
 }
 
 TEST(UiFlowsTest, AdjustStripEndsWithTheOptionsCell)

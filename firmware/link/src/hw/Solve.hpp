@@ -29,7 +29,9 @@
 //   Correct AZ the same way (:MAZ by the AZ error as AZ-axis arcmin, core/Solve lxBuildMaz and its kMazRightSign, at
 //   most cfg::kPolarAzMaxArcmin; "azDone"); both read :XU# first and wait until the motor stopped (state "moving",
 //   then "done" or "failed" with "nomotor": not fitted or its driver failed, "altazlimit": the Drive refused a move
-//   (its AZ/ALT software limit, read from :XU# field 14 after the move: :MAL/:MAZ are silent), "busy": the mount moves, "moved": a client
+//   (its AZ/ALT software limit, read from :XU# field 14 after the move: :MAL/:MAZ are silent), "busy": the mount moves, "lcd": the
+//   Drive's LCD runs a move (:XU# field 21; the same reason ends a polar, align or Centre run, also from a refused ":MS#" reply
+//   "1LCD in use#"; no :Q# follows, the move is the LCD's), "moved": a client
 //   moved or stopped the mount since the POST, "stopped", "move": timeout, "nomount": no parsable :XU# reply, also every
 //   time with a Drive built with USE_LCD_UI 0, whose :XU# is "#"); a refusal that sent nothing leaves altDone / azDone
 //   false (the button may go again); {"polar":true,"auto":true,... as polar} the automatic loop (the mount must track:
@@ -124,6 +126,12 @@ bool nudge(const DriftNudge &n);
 // writes :Q# at once (Arbiter::submit, outside the idle gate).
 bool takeStop();
 void noteInterventions(uint32_t n);  // loop task, every pass: Arbiter::interventions()
+// Loop task, at every :XU# reply before onXu(): core DriveStops::count(). Every :XU# a job reads after its start that
+// shows a higher count ends its next gate or move wait "stopped" / "trackoff" (an LCD STOP the tracking state may hide).
+void noteDriveStops(uint32_t n);
+// Loop task, at every :XU# reply before onXu(): core LcdStarts::count() (the Drive's LCD-move starts, field 22). A job
+// snapshots it at its start; a read that shows lcd=1 or a higher count ends its next gate or wait "lcd" (no :Q#).
+void noteLcdStarts(uint32_t n);
 // Any task: the last solve's or Centre round's frame centre (J2000), its age, whether a client moved or stopped the mount
 // since (Arbiter::interventions) and a Centre's end (core/Bench LastFix, benchPointed). A Link move after it (a Centre
 // GoTo, the polar turn, a nudge: any motion command of this task) drops it; the sky meter never sets it.

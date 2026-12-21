@@ -394,14 +394,33 @@ size_t lxBuildMaz(double polarAzArcmin, double latDeg, double maxArcmin, char *o
     return w > 0 && static_cast<size_t>(w) < cap ? static_cast<size_t>(w) : 0;
 }
 
+namespace
+{
+// A 0..255 counter field (1-3 digits): its value, -1 when absent, malformed or over 255.
+int count255(const char *f, size_t len)
+{
+    if (len < 1 || len > 3)
+        return -1;
+    int v = 0;
+    for (size_t i = 0; i < len; ++i)
+    {
+        if (f[i] < '0' || f[i] > '9')
+            return -1;
+        v = v * 10 + (f[i] - '0');
+    }
+    return v <= 255 ? v : -1;
+}
+}  // namespace
+
 bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out)
 {
-    // Fields 1 (state), 8 (axisFaults), 9 (fitted), 14 (limit refusals), 16 (site set), 17 (setup lock), 18 (pmEpoch); the
-    // 5-character ones in axis-id order RA, DEC, AZ, Focus, ALT. Later fields are not read.
-    const char *f[18];
-    size_t len[18];
+    // Fields 1 (state), 8 (axisFaults), 9 (fitted), 14 (limit refusals), 16 (site set), 17 (setup lock), 18 (pmEpoch),
+    // 19 (STOP count), 20 (the saved-network list held), 21 (an LCD move runs), 22 (the LCD-move starts); the 5-character
+    // ones in axis-id order RA, DEC, AZ, Focus, ALT. Later fields are not read.
+    const char *f[22];
+    size_t len[22];
     size_t k = 0, start = 0;
-    for (size_t i = 0; i <= n && k < 18; ++i)
+    for (size_t i = 0; i <= n && k < 22; ++i)
         if (i == n || reply[i] == ',' || reply[i] == '#')
         {
             f[k]   = reply + start;
@@ -420,7 +439,7 @@ bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out)
     out.refused = k >= 14 && len[13] == 1 && f[13][0] >= '0' && f[13][0] <= '9' ? f[13][0] - '0' : -1;
     out.lock    = k >= 17 && len[16] == 1 ? f[16][0] : 0;
     out.pmEpoch = -1;
-    if (k == 18 && len[17] >= 1 && len[17] <= 5)
+    if (k >= 18 && len[17] >= 1 && len[17] <= 5)
     {
         long e = 0;
         size_t i = 0;
@@ -428,8 +447,33 @@ bool lxParseXuMotors(const char *reply, size_t n, XuMotors &out)
             e = e * 10 + (f[17][i++] - '0');
         out.pmEpoch = i == len[17] && e <= 65535 ? e : -1;
     }
+    out.stops   = k >= 19 ? count255(f[18], len[18]) : -1;
+    out.lcdn    = k >= 22 ? count255(f[21], len[21]) : -1;
     out.siteSet = k >= 16 && len[15] == 1 && (f[15][0] == '0' || f[15][0] == '1') ? f[15][0] - '0' : -1;
+    out.nets    = -2;
+    if (k >= 20 && len[19] == 1 && f[19][0] == '-')
+        out.nets = -1;
+    else if (k >= 20 && len[19] == 3 && f[19][0] >= '0' && f[19][0] <= '9' && f[19][1] >= '0' && f[19][1] <= '9' && f[19][2] >= '0' &&
+             f[19][2] <= '9')
+        out.nets = (f[19][0] - '0') * 100 + (f[19][1] - '0') * 10 + (f[19][2] - '0');
+    out.lcd = k >= 21 && len[20] == 1 && f[20][0] == '1';
     return true;
+}
+
+bool lxXuLcd(const char *reply, size_t n)
+{
+    XuMotors x{};
+    return reply && lxParseXuMotors(reply, n, x) && x.lcd;
+}
+
+const char *lxRefusalReason(const char *why, bool taken)
+{
+    return taken ? "lcd" : why;
+}
+
+bool lxHaltOwed(const char *why)
+{
+    return std::strcmp(why, "lcd") != 0;
 }
 
 const char *lxLockVerdict(char lock)
@@ -472,6 +516,8 @@ const char *altAzGate(const XuMotors &xu, const AltAzAsk &ask, bool moved)
 {
     if (moved)
         return "moved";
+    if (xu.lcd)
+        return "lcd";
     if ((ask.alt && !xu.altOk) || (ask.az && !xu.azOk))
         return "nomotor";
     if (ask.clock && !xu.clock)
@@ -483,12 +529,14 @@ const char *altAzGate(const XuMotors &xu, const AltAzAsk &ask, bool moved)
     return nullptr;
 }
 
-const char *alignMoveGate(bool read, int state, bool moved)
+const char *alignMoveGate(bool read, int state, bool moved, bool lcd)
 {
     if (moved)
         return "moved";
     if (!read)
         return "nomount";
+    if (lcd)
+        return "lcd";
     return state == 1 ? nullptr : state == 0 ? "trackoff" : "busy";
 }
 

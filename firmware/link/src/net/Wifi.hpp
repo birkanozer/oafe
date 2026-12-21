@@ -22,6 +22,25 @@ void loop(OwnWifi ownWifi, bool ownKnown, bool quiet, bool moving, bool apClient
 NetEdit putNet(const char *ssid, const char *pass);
 NetEdit removeNet(const char *ssid);
 NetEdit upNet(const char *ssid);
+// Join a saved network now (the LCD's Saved networks, console wifi join): it goes first in the list, and a station that
+// holds another network drops it for a round once the mount rests and no work runs (`quiet` and not `work` in loop(),
+// at most cfg::kJoinAskWaitMs later, else the order alone stays). Unknown when not saved.
+NetEdit joinNet(const char *ssid);
+// The console's wifi scan: one scan of every channel, asked here and started by loop() (which holds the join cycle while
+// it runs). Refused (the reason) while the join cycle scans or joins, the mount moves or work runs (as at the last
+// loop()), or a phone is on the access point; nullptr when asked. Results stay in the Link (never logged).
+struct Seen
+{
+    char ssid[33];
+    int8_t rssi;
+    uint8_t channel;
+    bool open;
+};
+constexpr int kSeenMax = 12;  // the strongest this many are kept
+const char *scanAsk();
+// -1 still running or none asked; -2 the scan failed; else how many (strongest first) and `out` points at them, once
+// per scan (valid until the next scanAsk()).
+int scanTake(const Seen *&out);
 bool setApPass(const char *pass);  // stores to NVS, applies cfg::kWifiApplyDelayMs later; a running access point restarts with it
 bool defaultApPass();              // the stored access point password is still the public default
 bool ignoreDefaultPass();          // dismiss the banner for it (NVS, so every phone): setApPass() clears it

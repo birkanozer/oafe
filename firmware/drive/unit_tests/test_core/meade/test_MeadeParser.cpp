@@ -127,4 +127,6 @@ TEST(MeadeParser, keeps_spaces_in_the_bridge_ssid)
     EXPECT_STREQ("NN My iPhone", result.payload.c_str());
     parseMeadeCommand(":XNM1, 3,-58#", result);
     EXPECT_STREQ("NM1,3,-58", result.payload.c_str());
+    parseMeadeCommand(":XNS123201Home Net #", result);  // :XNS carries a saved network's name too
+    EXPECT_STREQ("NS123201Home Net ", result.payload.c_str());
 }

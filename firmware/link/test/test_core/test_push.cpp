@@ -182,6 +182,14 @@ TEST(Push, MntSubscribeAndBody)
     const char *xu17 = "7,1,1,1,1,1,9,11111,11111,1,86399,-324000,1,99999,99999,99999,99999#";
     ASSERT_TRUE(mntBody(xu17, "", "", 0, out, sizeof(out)));
     EXPECT_NE(std::strstr(out, "99999,99999,99999,99999\""), nullptr);
+    // The 21-field worst case (field 21: the Drive's LCD runs a move) keeps its last field.
+    const char *xu21 = "7,1,1,1,1,1,1,11111,11111,1,86399,-324000,1,1,11111,1,h,65535,255,999,1#";
+    ASSERT_TRUE(mntBody(xu21, "", "", 0, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, ",999,1\""), nullptr);
+    // And the 22-field one (field 22: the LCD-move start count, 0..255), the longest today (78 bytes with the '#').
+    const char *xu22 = "9,1,1,1,1,1,255,11111,11111,1,86399,-324000,1,9,11111,1,h,65535,255,999,1,255#";
+    ASSERT_TRUE(mntBody(xu22, "", "", 0, out, sizeof(out)));
+    EXPECT_NE(std::strstr(out, ",999,1,255\""), nullptr);
 }
 
 // mnt is a heartbeat: due again at every push round (kWsPushMs) even when unchanged, so the page can tell a deaf Drive

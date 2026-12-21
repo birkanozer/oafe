@@ -46,9 +46,46 @@ enum class GotoVerdict : uint8_t
 // :MS: the LCD's Point locks first (no fault, then setupLock), then gotoTargetCheck.
 GotoVerdict gotoVerdict(const MountSnapshot &m, int32_t raSec, int32_t decArcSec, int minAltDeg);
 
+// m15: the LCD has priority. The flag of a move started on the LCD (GoTo, Go home, an Adjust step, the driver check):
+// on from start() until the mount was seen moving and then not (a GoTo ending in tracking counts as ended), or
+// kLcdMoveLatchMs with no motion seen (the snapshot lags; a step can be too short to show); stop() (:Q# and the LCD's
+// own STOP, core/meade/MeadeLcdGate.hpp) ends it at once.
+constexpr uint32_t kLcdMoveLatchMs = 500;
+struct LcdMoveLatch
+{
+    bool busy = false;
+    bool seen = false;
+    uint32_t sinceMs = 0;
+    uint8_t starts = 0;  // LCD-move starts since boot, wrapping (the :XU field 22: a client's poll can miss a short one)
+    void start(uint32_t nowMs)
+    {
+        ++starts;
+        busy = true;
+        seen = false;
+        sinceMs = nowMs;
+    }
+    void stop()
+    {
+        busy = false;
+    }
+    bool update(MountState st, uint32_t nowMs);  // the flag after this state: call with every snapshot's state
+};
+
+// The Link's saved networks and update channel (:XNS, :XNC; docs/lx200-extensions.md) and the LCD's orders for them.
+// :XNS: entry i of the Link's list `tag` (count entries; count 0: an empty list). Entries of a new tag start the list over;
+// it counts (tag, nets, :XU field 20) once every entry up to kNetsMax has come. ssid as the parser cut it (1..20 chars).
+void netListEntry(NetStatus &n, unsigned tag, unsigned count, unsigned i, bool joined, const char *ssid, uint32_t nowMs);
+// :XNC: the Link's channel (0 Stable, 1 Beta). Writes the reply body: the channel the Link is to use (the LCD's pick,
+// else its own), then "J<i><tag>" (tag 3 digits) when the LCD asked to join entry i of that list. Orders older than
+// kNetOrderMs are dropped; the ones written are taken. cap >= 8.
+size_t netReply(NetStatus &n, unsigned channel, uint32_t nowMs, char *out, size_t cap);
+// The LCD's orders: join entry i of the list held, pick a channel. Ignored while the Link does not report (netsFresh).
+void netJoin(NetStatus &n, uint8_t i, uint32_t nowMs);
+void netPickChannel(NetStatus &n, uint8_t channel, uint32_t nowMs);
+
 // Reply bodies without the '#'. Each returns the length written, 0 when the input names nothing (or it would not fit n).
 // :XU   "<state>,<date>,<time>,<synced>,<rebooted>,<low>,<fault>,<axisFaults>,<fitted>,<target>,<tgtRa>,<tgtDec>,
-//        <unsaved>,<limitRefused>,<home>,<site>,<lock>,<pmEpoch>"
+//        <unsaved>,<limitRefused>,<home>,<site>,<lock>,<pmEpoch>,<stops>,<nets>,<lcd>,<lcdn>"
 size_t formatUiState(char *out, size_t n, const MountSnapshot &m, bool haveTarget, int32_t tgtRa, int32_t tgtDec, bool belowMinAlt);
 // :XCL  "<id>,<type>,<min>,<max>,<def>,<value>,<group>,<key>,<unit>|<label EN>|<label TR>|<choices EN>|<choices TR>|<decimals>"
 size_t formatSettingRow(char *out, size_t n, uint8_t id, const UiSettings &s);

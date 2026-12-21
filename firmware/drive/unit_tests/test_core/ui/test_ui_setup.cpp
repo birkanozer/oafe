@@ -264,6 +264,23 @@ TEST(UiSetupTest, ConnectingToLinkIsSkippedByAClickOnly)
     EXPECT_FALSE(shows(early, "Connecting to Link"));
 }
 
+// B3: a click queued in the same tick as the first :XNM only ends the step, as it would a pass earlier (no editor).
+TEST(UiSetupTest, AClickWithTheFirstXnmOnlySkipsTheStep)
+{
+    Ui u = bootUi();
+    u.tick();
+    u.tick(UiController::kSplashMs + 10);
+    EXPECT_TRUE(shows(u, "Connecting to Link"));
+    u.acts();
+    u.m.net.seen = true;
+    u.t += 10;
+    u.ui.onClick(u.t);
+    u.tick();
+    EXPECT_FALSE(shows(u, "Connecting to Link"));
+    EXPECT_TRUE(u.inv("SET DATE & TIME"));  // Status: the click opened no date editor
+    EXPECT_FALSE(shows(u, "SETUP DATE"));
+}
+
 TEST(UiSetupTest, ConnectingToLinkNeverOverARebootOrALinkSeenInTheSplash)
 {
     Ui r = bootUi();

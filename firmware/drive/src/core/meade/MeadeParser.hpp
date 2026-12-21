@@ -838,11 +838,34 @@ class IMeadeExtraHandlers
     virtual void onNetFocusZero()
     {
     }
+    /** @brief `:XNZ0#` — the bridge restarted and lost its focus position (after v0.22.0): the Focus home is unset.
+     *  Replies "1#". */
+    virtual void onNetFocusUnzero()
+    {
+    }
     /** @brief `:XNP<n>#` — the bridge's focus half steps per mm times 10, 1..9999999 (OAFE v0.20): the LCD's Focus sizes in
      *  mm move by it. Replies "1#", "0#" when malformed (checked by the parser first). */
     virtual void onNetFocusScale(long perMmX10)
     {
         (void) perMmX10;
+    }
+    /** @brief `:XNS<tag><count>[<index><joined><ssid>]#` — one of the Link's saved networks: tag 0..999 names the list,
+     *  count 0..9 (0: no entry follows), index < count, joined 0/1, ssid 1..20 characters cut as :XNN's. Replies "1#",
+     *  "0#" when malformed (checked by the parser first). */
+    virtual void onNetSaved(unsigned tag, unsigned count, unsigned index, bool joined, const char *ssid)
+    {
+        (void) tag, (void) count, (void) index, (void) joined, (void) ssid;
+    }
+    /** @brief `:XNC<channel>#` — the Link's update channel, 0 Stable, 1 Beta. Writes the reply body: the channel the Link
+     *  is to use, then "J<index><tag>" for an LCD join order (core/ui/UiProtocol.hpp netReply); cap >= 12. The default
+     *  echoes the channel. */
+    virtual void onNetChannel(uint8_t channel, char *orders, size_t cap)
+    {
+        if (cap >= 2)
+        {
+            orders[0] = static_cast<char>('0' + channel);
+            orders[1] = '\0';
+        }
     }
     /** @brief `:XSQ<id>#` — stop the AZ (2) / ALT (4) hold run (OAFE v0.20); silent, nothing when none runs on it. */
     virtual void onHoldStop(uint8_t axis)
