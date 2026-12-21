@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.22.0] - 2026-12-21
+
+Stable release of v0.22.0-beta.21: the same firmware and phone page, see the v0.22.0-beta.1 to v0.22.0-beta.21 sections
+(everything since v0.20.0). Update with Settings > Update > Update all, which installs the Drive first and then the Link.
+Known open items from the 2026-12-21 bench: live view fps on a phone not re-measured after the memory fixes, and the
+items listed under Fixes in BACKLOG.md.
+
 ## [v0.22.0-beta.21] - 2026-12-21
 
 ### Changed
