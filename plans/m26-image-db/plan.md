@@ -35,15 +35,14 @@ commits on its `main` (first commit) and then by PR like any contributor.
 
 ## Steps that need the user
 
-- **U1 (before t01):** the OK to create the repo `birkanozer/openastrocam-images`, private at first (`gh repo create --private`),
-  and the answers to the design's open questions.
+- **U1 (before t01):** the answers to the design's open questions (the private repo already exists).
 - **U2 (after t02, before the first outside PR):** a lawyer reads `CLA.md`, `ATTRIBUTION.md`, the credit-name text,
   the acceptance mechanism (manifest + PR author) and the takedown rule.
   Until then the README says "not open for contributions yet" and only the owner's seed PR is merged.
 - **U3 (t03):** turn on Pages (Settings › Pages › Source: GitHub Actions) and the `main` ruleset (PRs only, the
   `validate` check required, no force push). The user gave the OK for both with `gh api`
   (2026-12-20). On a private repo both need a paid plan: without one, do them when the repo goes public.
-- **U4 (t07):** the repo goes public (design, "Private first"), then the seed contribution (a real stack after the sky night, or a marked synthetic one, deleted later), one
+- **U4 (t07):** the user says when the repo goes public (design, "Private first"); t07 waits for it. Then the seed contribution (a real stack after the sky night, or a marked synthetic one, deleted later), one
   PR from a second, non-collaborator GitHub account (the web-upload fork, `pull_request_target` on a fork, the author
   check: the owner's own PR bypasses all three), and merging every PR after looking at its JPEG.
 
@@ -118,7 +117,8 @@ creativecommons.org unchanged, for `images/`), `LICENSE-CODE` (GPL-3.0-or-later,
 5, the "my own photo, no person or private place" statement, the credit-name note; marked "draft, lawyer check
 pending"), `.github/pull_request_template.md`, `images/.gitkeep`.
 
-- [ ] Create the repo only after U1's OK; write the files; README says "not open for contributions yet" until U2.
+- [x] The private repo exists (2026-12-22, empty).
+- [ ] Write the files; README says "not open for contributions yet" until U2.
 - [ ] Commit to `main` (the only direct commit; everything later by PR).
 
 ### t03 The image repo's CI (M, opus/high; after t01 and t02, parallel with t04)

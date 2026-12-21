@@ -331,7 +331,6 @@ and `pages/lang/tr.js`. m26 changes `record.js`/`bench.js` (index shape, bench v
 1. **The CLA record:** the repo's own CI check (proposed) or the hosted CLA Assistant (where it stores acceptances:
    unverified)?
 2. **Growth:** fine to start without LFS and decide at ~800 MB (~150 contributions)?
-3. **Private first:** the Gallery cannot work against a private repo (below). When does the repo go public?
 
 ## Private first (user, 2026-12-21), and what it blocks
 
@@ -341,7 +340,9 @@ and `pages/lang/tr.js`. m26 changes `record.js`/`bench.js` (index shape, bench v
   token.
 - An outsider cannot fork or open a PR on a private repo, so the fork checks of t07 need a public repo too.
 - What works while private: the files of t02, the checker and index scripts with their fixtures (t03, run in Actions),
-  Share (t04), and the Gallery against a local index fixture (t05). So public is needed at t07, not before.
+  Share (t04), and the Gallery against a local index fixture (t05). So t07 waits for the repo to go public.
+- **The user says when it goes public** (user, 2026-12-22); nobody changes the visibility before that. The empty
+  private repo was created on 2026-12-22.
 
 ## Left to the builder
 
