@@ -17,7 +17,7 @@ index.json` (same origin) and the files from `raw.githubusercontent.com` (CORS `
 **Tech Stack:** Pages ES modules (`pages/`), node-driven Python unittests (`tools/tests`), GitHub Actions in the image
 repo (node, no secrets), five `pages/lang/*.js`.
 
-**Spec:** `plans/m26-image-db/design.md` (Rulings 1-12, the user rulings and the open questions; approval pending).
+**Spec:** `plans/m26-image-db/design.md` (Rulings 1-12, the user rulings ; approved 2026-12-22).
 
 Branch `feature/m26-image-db` off `dev` **after m28 merges** (names, card keys; m21's `measureFile` and
 `toZenith` are already in), worktree `.claude/worktrees/m26-image-db`. One commit per task in this repo; the image repo gets its own
@@ -35,7 +35,7 @@ commits on its `main` (first commit) and then by PR like any contributor.
 
 ## Steps that need the user
 
-- **U1 (before t01):** the answers to the design's open questions (the private repo already exists).
+- **U1:** done (2026-12-22): the private repo exists, the open questions are answered.
 - **U2 (after t02, before the first outside PR):** a lawyer reads `CLA.md`, `ATTRIBUTION.md`, the credit-name text,
   the acceptance mechanism (manifest + PR author) and the takedown rule.
   Until then the README says "not open for contributions yet" and only the owner's seed PR is merged.

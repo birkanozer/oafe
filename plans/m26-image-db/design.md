@@ -1,6 +1,6 @@
 # m26-image-db: design
 
-Status: draft for the user's approval; the rulings of 2026-12-20 and the m28 names are folded in (2026-12-22). User rulings of 2026-12-19/20 are marked (user). This design's own
+Status: approved (user, 2026-12-22), starts after m28; the rulings of 2026-12-20 and the m28 names are folded in (2026-12-22). User rulings of 2026-12-19/20 are marked (user). This design's own
 calls are marked (ruling). Open questions only the user can answer are at the end. `plan.md` is the build plan.
 
 ## Intent
@@ -326,11 +326,10 @@ and `pages/lang/tr.js`. m26 changes `record.js`/`bench.js` (index shape, bench v
     missing `SKYMAG` are accepted (user).
 12. Standard tests compare only within one bench version, and never with ordinary images.
 
-## Open questions (only the user can answer)
+## Settled (user, 2026-12-22)
 
-1. **The CLA record:** the repo's own CI check (proposed) or the hosted CLA Assistant (where it stores acceptances:
-   unverified)?
-2. **Growth:** fine to start without LFS and decide at ~800 MB (~150 contributions)?
+- The CLA acceptance is recorded by the repo's own CI check, not by the hosted CLA Assistant.
+- Plain git to start with; the next step (LFS, release assets) is decided near 800 MB.
 
 ## Private first (user, 2026-12-21), and what it blocks
 
