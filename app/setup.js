@@ -46,7 +46,7 @@ function renderSetup() {
   if (pending) {
     const p = pending;
     $("suAsk").textContent = t("suAsk", p.lat.toFixed(4), p.lon.toFixed(4)) +
-      (p.alt != null ? " " + t("suAskAlt", Math.round(p.alt)) : "") + (p.acc != null ? " " + t("suAskAcc", Math.round(p.acc)) : "") +
+      " " + (p.alt != null ? t("suAskAlt", Math.round(p.alt)) : t("suAskNoAlt")) + (p.acc != null ? " " + t("suAskAcc", Math.round(p.acc)) : "") +
       (S.xu && S.xu.synced ? " " + t("clearsSync") : "");
   }
 }
@@ -79,7 +79,9 @@ async function applySite(p) {
   const ok = await sendSite(p.lat, p.lon);
   $("suMsg").textContent = ok ? t("suApplied") : t("refused");
   try {
+    if (!ok) return emit("siteChanged"); // the Drive kept its old site: keep its elevation too
     if (p.alt != null) localStorage.setItem("oae-alt", String(p.alt));
+    else localStorage.removeItem("oae-alt"); // never keep another site's elevation
   } catch (e) { /* not kept */ }
   emit("siteChanged");
 }

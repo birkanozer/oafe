@@ -247,6 +247,7 @@ export default {
   suTyped: "Yazılan konumu kullan",
   suAsk: "Kundağın konumu enlem {0}°, boylam {1}° olarak ayarlansın mı?",
   suAskAlt: "Rakım {0} m (telefonda tutulur).",
+  suAskNoAlt: "Bu konum için rakım yok; kayıtlı rakım silinir.",
   suAskAcc: "Doğruluk ±{0} m.",
   suApplied: "Konum ayarlandı.",
   suBad: "Geçerli bir konum değil (enlem -90..90, boylam -180..180).",

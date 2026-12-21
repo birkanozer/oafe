@@ -265,7 +265,7 @@ beside them, paged, with downloads, Stack again and Delete: [Images and Sessions
 | **Clock** | Whether the mount knows the date and time ("Set from the phone", "not set", or how far off it is). GoTo needs it. |
 | Local time, **UTC offset** | The mount's local time and time zone (whole hours). |
 | **Latitude**, **Polar alt**, **Longitude** | The site stored in the mount; Polar alt = the latitude without its sign, the elevation the polar axis must have. |
-| **Elevation (phone only)** | Height from the phone's GPS; it stays on the phone. |
+| **Elevation (phone only)** | Height from the phone's GPS; it stays on the phone. When the new site comes with no elevation, the confirmation card says so and Apply clears the stored one (the row shows a dash). |
 | **Set clock from phone** | Sends the phone's date, time and time zone. |
 | **Use phone location** | A plain-HTTP page gets no GPS from the browser, so this opens one small GitHub Pages page (needs internet) that asks for GPS and hands the fix back. |
 | **Latitude**, **Longitude** (typed), **Use typed site** | Without internet type the site: decimal degrees (a decimal comma works too: `41,0082`), north and east positive, or add N/S, E/W. The board keeps the last one, but after every power-up GoTo and tracking wait until the site is sent again (this button or **Use phone location**). A confirm card shows before it is applied. |

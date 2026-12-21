@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Stellarium Mobile Plus can connect on TCP :4030: it opens with the Celestron probe `Ka`, which the Link used to refuse
+  as a non-LX200 first byte (so it closed the connection). `K` now passes the stream-start check (no HTTP method starts
+  with it); the framer drops the probe unanswered and the app's `#` and ACK go through as before.
+- The imaging calculator recounts the object list when Bortle, a custom SQM, the optics, the camera or an eyepiece is
+  changed (it waited for Calculate before).
+- After the GPS hop the Setup confirmation card says when the phone gave no elevation, and Apply then clears the
+  elevation stored from an earlier site instead of keeping it.
+
 ## [v0.22.0] - 2026-12-21
 
 Stable release of v0.22.0-beta.21: the same firmware and phone page, see the v0.22.0-beta.1 to v0.22.0-beta.21 sections

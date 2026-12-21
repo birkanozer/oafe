@@ -254,6 +254,7 @@ export default {
   suTyped: "Use typed site",
   suAsk: "Set the mount's site to latitude {0}°, longitude {1}°?",
   suAskAlt: "Elevation {0} m (kept on the phone).",
+  suAskNoAlt: "No elevation with this site; a stored one is cleared.",
   suAskAcc: "Accuracy ±{0} m.",
   suApplied: "Site set.",
   suBad: "Not a valid site (latitude -90..90, longitude -180..180).",

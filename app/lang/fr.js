@@ -251,6 +251,7 @@ export default {
   suTyped: "Utiliser le lieu saisi",
   suAsk: "Régler le lieu de la monture sur latitude {0}°, longitude {1}° ?",
   suAskAlt: "Altitude {0} m (gardée sur le téléphone).",
+  suAskNoAlt: "Pas d'altitude pour ce site ; une altitude enregistrée est effacée.",
   suAskAcc: "Précision ±{0} m.",
   suApplied: "Lieu réglé.",
   suBad: "Lieu non valide (latitude -90..90, longitude -180..180).",

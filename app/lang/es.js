@@ -251,6 +251,7 @@ export default {
   suTyped: "Usar lugar escrito",
   suAsk: "¿Fijar el lugar de la montura en latitud {0}°, longitud {1}°?",
   suAskAlt: "Altitud {0} m (se queda en el móvil).",
+  suAskNoAlt: "Sin altitud para este sitio; la guardada se borra.",
   suAskAcc: "Precisión ±{0} m.",
   suApplied: "Lugar fijado.",
   suBad: "Lugar no válido (latitud -90..90, longitud -180..180).",

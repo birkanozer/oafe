@@ -324,7 +324,7 @@ share (below):
   `Origin` is the Link itself (`http://oafe.local`, the station or access-point IP), so a page from
   another site open on the phone cannot drive the mount; `/api/*` also checks `Host` (anti DNS
   rebinding), and so does the camera's live view on :81. A device on the WiFi is stopped by the WiFi password, not by these checks. A TCP :4030
-  connection whose first byte is not `:`, `#` or `0x06` is closed (a web page cannot fetch it).
+  connection whose first byte is not `:`, `#`, `0x06` or `K` (the Celestron probe `Ka` of Stellarium Mobile) is closed (a web page cannot fetch it).
   At most 2 WebSocket and 2 TCP clients.
   The Link pings each WebSocket client every 5 s and closes one that sent no frame for 12 s (a locked phone),
   so its slot and arbiter state free in about that time instead of after the TCP keepalive.

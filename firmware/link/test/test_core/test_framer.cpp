@@ -175,7 +175,18 @@ TEST(FramerTest, StreamStartRejectsHttp)
     EXPECT_TRUE(bridge::lx200StreamStartOk(':'));
     EXPECT_TRUE(bridge::lx200StreamStartOk('#'));
     EXPECT_TRUE(bridge::lx200StreamStartOk(0x06));
+    EXPECT_TRUE(bridge::lx200StreamStartOk('K'));  // Stellarium Mobile Plus opens with the Celestron probe "Ka"
     for (const char *method : {"GET", "POST", "PUT", "OPTIONS", "HEAD", "PATCH", "DELETE"})
         EXPECT_FALSE(bridge::lx200StreamStartOk(static_cast<uint8_t>(method[0]))) << method;
     EXPECT_FALSE(bridge::lx200StreamStartOk(0x0D));  // CR
+}
+
+TEST(FramerTest, CelestronProbeIsDroppedAndAckStillAnswers)
+{
+    bridge::Lx200Framer f;
+    Collected r;
+    r.feed(f, "Ka###\x06");  // the app's "Ka", "##", then "#\x06" in one stream
+    ASSERT_EQ(r.cmds.size(), 1u);
+    EXPECT_EQ(r.cmds[0], "\x06");
+    EXPECT_EQ(r.refused, 0);
 }

@@ -275,6 +275,7 @@ function redrawText() {
 }
 
 Rig.build($("rig"));
+$("rig").addEventListener("change", calculate); // Bortle, SQM, optics: recount at once (a change then submit: the run counter drops the older)
 const kept = Rig.stored();
 Rig.fill(Object.assign({}, M.DEFAULTS, kept));
 for (const k of ["lat", "lon"]) if (kept[k] != null) $(k).value = kept[k];

@@ -251,6 +251,7 @@ export default {
   suTyped: "Eingetippten Standort nutzen",
   suAsk: "Standort der Montierung auf Breite {0}°, Länge {1}° setzen?",
   suAskAlt: "Höhe {0} m (bleibt auf dem Handy).",
+  suAskNoAlt: "Keine Höhe für diesen Standort; eine gespeicherte Höhe wird gelöscht.",
   suAskAcc: "Genauigkeit ±{0} m.",
   suApplied: "Standort gesetzt.",
   suBad: "Kein gültiger Standort (Breite -90..90, Länge -180..180).",

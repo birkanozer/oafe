@@ -64,11 +64,12 @@ class Lx200Framer
     bool discarding_    = false;
 };
 
-// A raw LX200 TCP stream starts with ':' (a command), '#' (some apps clear the line first) or 0x06 (ACK query).
-// Anything else, such as an HTTP request line from a web page's fetch() to port 4030 (cross-protocol forgery, which
+// A raw LX200 TCP stream starts with ':' (a command), '#' (some apps clear the line first), 0x06 (ACK query) or 'K'
+// (Stellarium Mobile Plus opens with the Celestron probe "Ka"; the framer drops it unanswered, and no HTTP method starts
+// with K). Anything else, such as an HTTP request line from a web page's fetch() to port 4030 (cross-protocol forgery, which
 // would put a command from the page's body on the mount), closes the connection before any byte is framed.
 inline bool lx200StreamStartOk(uint8_t first)
 {
-    return first == ':' || first == '#' || first == 0x06;
+    return first == ':' || first == '#' || first == 0x06 || first == 'K';
 }
 }  // namespace bridge
