@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.23.0] - 2026-12-22
+
+Stable release of v0.23.0-beta.1: the same firmware and phone page, see that section. **Update the Drive and the Link
+together** (Settings > Update > Update all, which installs the Drive first and then the Link). Built and host-tested;
+not bench-tested on hardware yet: the instant AZ/ALT halt on STOP, the STOP count in `:XU#` field 19, the LCD network
+menu and the LCD's priority over phone moves (BACKLOG m03 t10, m08, m15 t05).
+
 ## [v0.23.0-beta.1] - 2026-12-22
 
 The bench-day fixes and three local milestones in one beta: m03 (the Drive's STOP rules), m08 (networks and the update
