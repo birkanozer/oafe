@@ -247,6 +247,9 @@ file. Slices and their order: `docs/architecture.md` §8.
     or a PC"); a Gaia DR3 option later (Later list).
 
 ## Fixes
+- [ ] (user 2026-12-21) Site elevation in the image metadata by the location mode, like SKYALT/SKYALTB: whole metres
+  only in `exact`, else a 100 m band (e.g. 800-900 m); none without an elevation. Today the phone keeps it (`oae-alt`)
+  and no file carries it. Bench at the next manual day: the GPS hop's card shows "Elevation N m" or "not given" (patch)
 - [ ] (bench 2026-12-21, fix/bench-day-small) Stellarium Mobile Plus opens :4030 with `Ka` and the Link closes it;
   Pages calculator does not recount on a Bortle/SQM change; no elevation from the GPS hop leaves a stale one and says
   nothing (patch)
