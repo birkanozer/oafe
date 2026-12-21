@@ -53,7 +53,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [x] t06 bench 2026-12-21 (with m03's build): 1C.1-1C.4 pass; notes: no LCD confirmation when joining the network
   already joined, 3 join log lines per try
 - [ ] t07 merge m03 (after its t07-t09), `nets` moves to `:XU#` field 20
-- Notes: branch `feature/m08-lcd-network` (on m03), local only. `:XU#` field 19 `nets`.
+- Notes: branch `feature/m08-lcd-network` (on m03), local only. `:XU#` field 20 `nets` (19 until the 2026-12-21 renumbering).
   - t06 checks: the saved list matches `wifi list` (`*` on the joined one, long names cut); Own WiFi Auto -> On -> Off
     -> Auto followed by the access point within ~20 s; join the network the Link is already on; the Updates row matches
     `channel` (end on Beta); `wifi scan` with the access point up; an old Drive with the new Link.
@@ -65,7 +65,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] t05 bench (needs m08): the Fixes item "Bench: Drive LCD priority (m15)"
 - [ ] t06 merge m08 (after its t07), `lcd` and `lcdn` move to `:XU#` fields 21 and 22; in the next release (user 2026-12-21)
 - Notes: branch `feature/m15-lcd-priority` (on m08), local only; `plans/m15-lcd-priority/` on the branch. `:XU#` fields
-  20 `lcd`, 21 `lcdn`. User 2026-12-11: "the Drive LCD always has priority".
+  21 `lcd`, 22 `lcdn` (after the 2026-12-21 renumbering). User 2026-12-11: "the Drive LCD always has priority".
 ### m18-sky-meter — sky brightness (SQM) at each session's end, optics as separate values · status: shipped v0.22.0-beta.9, waits for the sky night
 - [ ] t06 sky night (bench, user's go to flash): values vs a typical SQM, zero point across the frame, star counts per
   eyepiece, the matched-pair rms in the session text, the 30 s budget, PSRAM use (sky buffers ~1.8 MB, catalog stars
