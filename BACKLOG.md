@@ -197,20 +197,29 @@ file. Slices and their order: `docs/architecture.md` §8.
   text, release titles); wire and disk formats keep their old names as in the 2026-11-30 rename. m26's image repo
   takes the settled name. Discuss in its own session.
 
-### m29-pages-catalogs — Pages pages that build stars.bin, stars.ids and objects.bin in the browser · status: to design · est. tbd
-- Notes: user 2026-12-21 (during the bench): building the catalogs on the ESP32 is too laborious; instead the Pages
-  site fetches both sources live and converts them to our `.bin` files in the browser, for the user to put on the card
-  (phone upload or card reader). Nothing is hosted: the data goes from the source to the user's browser only (Tycho-2
-  CC BY-NC and OpenNGC CC BY-SA stay out of the repo and releases; credits shown on the page).
+### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to the Link · status: to design · est. tbd
+- Notes: user 2026-12-21 (during the bench): building the catalogs on the ESP32 is too laborious. The phone page (the
+  Link's web UI, not the Pages site: either way it needs internet) fetches both sources live, converts them to our
+  `.bin` files in the browser and uploads only the finished files to the Link. The Link's own builders
+  (`core/Tycho.cpp`, `core/Objects.cpp` and their endpoints) are removed, so the build lives in one place. The page
+  keeps its current place (Settings > SD card); the buttons start the phone build instead of the Link's.
+  - Before a build: a modal says it needs internet (phone on a hotspot the Link has joined, or mobile data), the
+    download size and time, and to keep the page open and the screen on until it ends; during the build a visible
+    warning stays up and leaving the page asks first (`beforeunload`). The keep-awake trick is the BACKLOG item
+    "Keep the phone screen on during long jobs": do it here.
+  - Nothing is hosted: the data goes from the source to the phone and then the Link's card (Tycho-2 CC BY-NC and
+    OpenNGC CC BY-SA stay out of the repo and releases; credits shown in the modal).
   - Checked 2026-12-21: OpenNGC on raw.githubusercontent.com sends `Access-Control-Allow-Origin: *`; the CfA VizieR
     mirror's FTP files (`/ftp/cats/I/259/*.gz`) send no CORS header, but its query interface
     (`vizier.cfa.harvard.edu/viz-bin/asu-tsv?-source=I/259/tyc2`) sends `*`: Tycho-2 can come as chunked queries
-    (e.g. by Dec band, only the needed columns, plus `I/259/suppl_1`); the CDS primary paths answered 404.
-  - To settle in the design: a spike first (full Tycho-2 through asu-tsv: row count 2 539 913 + 17 588, size, time on
-    a phone and a PC, the column precision, rate limits); byte-identical output with `make_catalog.py` /
-    `make_objects.py` (one shared JS builder, a test against the Python scripts' fixtures); whether the Link's own
-    builders (`core/Tycho.cpp`, `core/Objects.cpp`) stay, become a fallback or go; the page's place on the site and
-    on the phone page (a link from Settings > SD card); a Gaia DR3 option later (Later list).
+    (e.g. by Dec band, only the needed columns, plus `I/259/suppl_1`); the CDS primary paths answered 404. The page
+    is plain HTTP (D1): an HTTPS fetch from it is allowed, check Chrome's private-network rules and iOS Safari.
+  - To settle in the design: a spike first (full Tycho-2 through asu-tsv on a phone: rows 2 539 913 + 17 588, bytes,
+    time, memory, the column precision, rate limits; resume after a dropped link, by band); byte-identical output with
+    the Link's current builders and `make_catalog.py` / `make_objects.py` (one JS builder, a test against fixtures);
+    the upload path to the card (chunked, checked, written to a temp name and renamed only when complete); whether the
+    PC scripts stay as the card-reader route and the test oracle; changes the 2026-12-06 decision ("built on the Link
+    or a PC"); a Gaia DR3 option later (Later list).
 
 ## Fixes
 - (bench 2026-12-21) DEC motor current: lower the standstill hold from 30 % to 15 % (`DEC_HOLD_PERCENT`). The
