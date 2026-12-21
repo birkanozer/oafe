@@ -14,14 +14,15 @@ file. Slices and their order: `docs/architecture.md` §8.
   geolocation: then the Pages GPS hop and the keep-awake video trick may go).
 
 ## Milestones
-### m12-prime-phone — one controlling phone, the others watch and STOP · status: active · est. 2 d
+### m12-prime-phone — one controlling phone, the others watch and STOP · status: benched 2026-12-21 (v0.22.0-beta.19) · est. 2 d
 - [x] t01 core/Prime, net/Prime (NVS), console `prime`
 - [x] t02 Arbiter watcher gate, HTTP STOP pseudo-client
 - [x] t03 WebSocket ids and roles, Stellarium notices, handover
 - [x] t04 HTTP gate, /api/prime, /api/stop, push `prm`, control GETs
 - [x] t05 page: prime.js, five languages, mock
 - [x] t07 self-test cases, docs, wiki
-- [ ] t08 bench (two phones, Stellarium, a watcher's /update)
+- [x] t08 bench 2026-12-21: 3.1-3.6, 3.8, 3.10 pass; 3.7 Stellarium Mobile (`Ka`) fixed in v0.23.0-beta.1, retest with
+  m03 t10; 3.9 was the script reading `pmEpoch` (field 18), retest with m03 t10
 ### m03-drive-stop-rules — the Link sees every LCD STOP; Drive motion and LCD leftovers closed · status: shipped v0.23.0-beta.1, to bench (t10) · est. 14 h + 1 d
 - [x] t01 Drive `core/meade`, Mount: STOP counter, `:XU#` field 19 `stops` (after pmEpoch, t07) (LCD STOP, `:Q#`, RA tracking limit)
 - [x] t02 Link `XnPoller`, `core/Solve`, `core/Frame`: run gates compare the STOP count with their start
@@ -35,8 +36,12 @@ file. Slices and their order: `docs/architecture.md` §8.
   ramp (bench 1B.1: ALT ran its whole short step); the hold release `:XSQ` keeps its ramp
 - [x] t09 (no uncounted path found in code; the 250 ms bench poll decides) the counter missed one effective LCD STOP (bench 1B.1: a 1 deg RA step stopped, field stayed 20): find the
   path, host test; doc: the counter counts STOP actions (each click while moving, each `:Q#`), not presses
-- [ ] t10 bench on the next beta: 1B.1 again (AZ/ALT at 1' and a large step), one client polling `:XU#` every 250 ms
-  across single LCD STOPs, 3.9 with `bench_prime.py`; 1B.6 at the next sky night
+- [ ] t10 bench on v0.23.0-beta.1 (both boards): AZ/ALT at 1' and 10' with an LCD STOP mid-move halt within ~0.1 s
+  and the readout stays consistent (lost steps?), the same from the phone and Stellarium; a DEC 10' step with tracking
+  and automatic guiding on, click mid-step = one STOP; one client polling `:XU#` every 250 ms across single LCD STOPs
+  (the bench +0 is still unexplained); 3.9 with `bench_prime.py`; Stellarium Mobile Plus (3.7); hold AZ on the phone
+  and toggle its WiFi: the release after the reconnect stops the run; `:Q#` during automatic guiding: tracking resumes;
+  1B.6 at the next sky night
 - Notes: shipped in v0.23.0-beta.1 (squash of the m03 -> m08 -> m15 chain). Closes the v0.20 parked Fixes B2, B3, B5, C2 (window), Z
   (both), "Step move during a GoTo started from idle" (+F1) and the v0.19 "STOP counter in `:XU#`" (fixes-triage
   2026-12-19 confirmed each on the branch). Left open from C2: the DEC turn sign and the Auto thresholds, first guesses
@@ -62,7 +67,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [x] t02 Link: field 20 (21 since t06), runs end "lcd", guiding pauses
 - [x] t03 page: banner, `MS_REPLY`, five languages, shot
 - [x] t04 docs
-- [ ] t05 bench (needs m08): the Fixes item "Bench: Drive LCD priority (m15)"
+- [ ] t05 bench on v0.23.0-beta.1: the Fixes item "Bench: Drive LCD priority (m15)", against a Drive sending 22 fields
 - [x] t06 merge m08 (after its t07: 2eed2b5), `lcd` and `lcdn` move to `:XU#` fields 21 and 22; in the next release (user 2026-12-21)
 - Notes: shipped in v0.23.0-beta.1; plan in `plans/archive/m15-lcd-priority/`. `:XU#` fields
   21 `lcd`, 22 `lcdn` (after 18 pmEpoch, 19 stops, 20 nets; t06). User 2026-12-11: "the Drive LCD always has priority".
@@ -247,14 +252,20 @@ file. Slices and their order: `docs/architecture.md` §8.
     or a PC"); a Gaia DR3 option later (Later list).
 
 ## Fixes
+- [ ] (review 2026-12-22, deferred) The sky test ends "tracking" when an LCD move takes the mount; "lcd" needs a new
+  card word, page text and a card-format change (patch)
+- [ ] (review 2026-12-22) `Arbiter::drop()` leaves the slot's phone id (`ident_`) until the next adopt: harmless today
+  (drop also runs on a live slot's overflow, so clearing it needs care) (trivial)
+- [ ] (review 2026-12-22) `tools/lcd_render/render.sh` rewrites phone-page rows of `docs/wiki/Field-Reference.md`
+  that dev's copy lacks: regenerate and commit them once (trivial)
+- [ ] (review 2026-12-22) One `:XU#` read in `hw/Solve.cpp` (~574) uses a 64-byte buffer and cuts the 78-byte reply;
+  it reads only field 1 today: size it as the others (96) before a new field is read there (trivial)
 - [ ] (user 2026-12-21) Site elevation in the image metadata by the location mode, like SKYALT/SKYALTB: whole metres
   only in `exact`, else a 100 m band (e.g. 800-900 m); none without an elevation. Today the phone keeps it (`oae-alt`)
   and no file carries it. Bench at the next manual day: the GPS hop's card shows "Elevation N m" or "not given" (patch)
 - [ ] (bench 2026-12-21) Pages calculator UX: the object list sits far down under long help text; the year view has
   no visible entry point (it runs by itself, low on the page) (patch)
 - [ ] (bench 2026-12-21) A watcher's refused Hold gives no feedback (Step and Align show a thin line) (trivial)
-- [ ] (bench 2026-12-21) The m12 bench script `bench_prime.py` read `:XU#` field 18 as the STOP count on beta.19
-  (that field is `pmEpoch`): fixed by m03/t07 (trivial)
 - (bench 2026-12-21) DEC motor current: lower the standstill hold from 30 % to 15 % (`DEC_HOLD_PERCENT`). The
   maintainer wants DEC to slew faster with more run current, but 800 mA ran the motor too hot before: find a run
   current and DEC max speed/acceleration that slews faster without overheating (the worm is self-locking, so a low
