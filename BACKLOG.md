@@ -220,13 +220,17 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Ask at start: the required values, the repo name and licence (CC BY 4.0 proposed), permission to create the repo,
     FITS or JPEG plus metadata only (GitHub size limits).
 
-### m28-project-name — rename the project to OpenAstroCam (OAC), Link to Head, Drive to Base · status: designing · est. tbd
-- Notes: user 2026-12-22: name OpenAstroCam, short name OAC, OAFE Link -> Head, OAFE Drive -> Base; the whole codebase
-  and the wiki change, code identifiers included. The user keeps the OpenAstro prefix knowing of OpenAstroTech and the
-  unrelated openastro.net group: the README says the project is affiliated with neither. Trademark registers not checked.
-  - To settle in the design: which wire and disk formats keep their old names (signature domains, catalog magics, NVS,
-    `/OAFE` on the card, FITS keys), the GitHub repo and Pages URL (Pages does not redirect), the one-time step for
-    boards that run the old names. Board names (Robin E3) and upstream OAT names stay. m26's image repo waits for this.
+### m28-project-name — rename the project to OpenAstroCam (OAC), Link to Iris, Drive to Motus · status: planned · est. 2-4 h + bench
+- [ ] t01 folders, shared libraries, `OAC_*` macros
+- [ ] t02 Motus and the loader: identifiers, magics, signature domain, LCD text
+- [ ] t03 Iris: identifiers, API, NVS, card folder, FITS keys, catalog magics, defaults
+- [ ] t04 phone page and Pages, five languages
+- [ ] t05 tools, installer, signing, CI, `check_names.py` in the gate
+- [ ] t06 README, docs, wiki, screens, CLAUDE.md files
+- [ ] t07 review, full gate, squash
+- [ ] t08 switch-over: repo rename, beta, both boards by cable, card format
+- Notes: user 2026-12-22, `plans/m28-project-name/`. No old name is kept, wire and disk formats included; no migration.
+  Trademark registers not checked. m26's image repo waits for this.
 
 ### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to the Link · status: to design · est. tbd
 - Notes: user 2026-12-21 (during the bench): building the catalogs on the ESP32 is too laborious. The phone page (the
