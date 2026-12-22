@@ -44,9 +44,20 @@ logged with it, because a fragmented heap can fail with free RAM left.
 **Order:** step 1 on the plain-HTTP firmware first, measured before and after; then HTTPS; then the acceptance run. Step 2
 or 3 only as needed. Android is tried before the HTTPS code is written, since no plain-HTTP fallback remains.
 
+## Certificate
+
+- **H4** (user, 2026-12-22) One fixed, self-signed certificate per device: ECDSA P-256, key and certificate made at first
+  boot and kept in NVS. The key never leaves the device. Names: `oac.local` and the own network's fixed address.
+- It is never remade when the IP address changes or the firmware is updated; only an erased NVS makes a new one (one
+  more warning). The page, the LCD and the wiki show `https://oac.local` as the address.
+- Dates are fixed in the firmware (the clock may be unset at first boot), with a far end date.
+- Not chosen: remaking it per IP address (a new warning each time), a certificate installed on the phone (may come later
+  as an option).
+- To try from a PC before coding, on iPhone and Android: the long lifetime, and opening an IP address the certificate does
+  not list. The spike certificate ran one year and listed the address.
+
 ## Still open
 
-- The certificate: names, lifetime, a warning per address.
 - The handshake off the httpd task, so a silent client cannot delay STOP.
 - The live view: its own port or the page's; its rate over TLS.
 - The redirect on port 80, and tools that use plain HTTP today.
