@@ -6,7 +6,7 @@ Rough estimate: 3 to 5 h of work plus one bench session; not measured. Every fla
 - [ ] **t03 certificate probe (no board).** From a PC: a certificate with the far end date, and an IP address it does not
   list, on the iPhone and on an Android phone. Page, `wss`, live image, wake lock, location, share.
   *Stop and ask the user if either phone cannot use the page:* there is no plain-HTTP fallback.
-- [ ] **t04 memory step 1, still on plain HTTP.** Buffers to PSRAM, malloc limit, page sockets. Lowest internal free RAM
+- [x] **t04 memory step 1, still on plain HTTP.** Buffers to PSRAM, malloc limit, page sockets. Lowest internal free RAM
   and largest DMA block before and after: idle, live view, camera session.
 - [ ] **t05 certificate.** Made at first boot, kept in NVS, never remade while it is valid there. Native tests: names, dates,
   a damaged stored entry.

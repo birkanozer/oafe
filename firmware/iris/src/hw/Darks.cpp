@@ -20,6 +20,7 @@
 #include "core/Session.hpp"
 #include "hw/Cam.hpp"
 #include "hw/CamTemp.hpp"
+#include "hw/Mem.hpp"
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
@@ -87,6 +88,8 @@ struct HaveCtx
     bool found;
 };
 
+char (&statHdr)[2880] = mem::psramArray<char, 2880>();  // SD task only (off its 10 KB stack)
+
 bool statJob(void *p)
 {
     auto *c = static_cast<HaveCtx *>(p);
@@ -98,12 +101,11 @@ bool statJob(void *p)
     bool current     = false;
     if (there && st.st_size > 0)  // a master made before the exposure fix counts as missing (darkCurrent)
     {
-        static char hdr[2880];  // SD task only (off its 10 KB stack)
         const int fd = open(path, O_RDONLY);
-        const ssize_t n = fd >= 0 ? read(fd, hdr, sizeof(hdr)) : 0;
+        const ssize_t n = fd >= 0 ? read(fd, statHdr, sizeof(statHdr)) : 0;
         if (fd >= 0)
             close(fd);
-        current = n > 0 && darkCurrent(hdr, static_cast<size_t>(n));
+        current = n > 0 && darkCurrent(statHdr, static_cast<size_t>(n));
     }
     c->found = masterHave(err, there ? static_cast<long>(st.st_size) : -1, current);
     return true;

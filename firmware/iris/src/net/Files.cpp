@@ -413,10 +413,11 @@ struct MasterJob
     const char *key;  // its temperature step (OACTEMP)
     bool ok;
 };
+char (&masterHdr)[kFitsBlock] = mem::psramArray<char, kFitsBlock>();  // the SD task only (off its stack)
 bool masterJob(void *p)
 {
     auto *j = static_cast<MasterJob *>(p);
-    static char hdr[kFitsBlock];  // the SD task only (off its stack)
+    auto &hdr    = masterHdr;
     j->ok        = false;
     const int fd = open(j->path, O_RDONLY);
     if (fd < 0)

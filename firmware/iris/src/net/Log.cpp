@@ -7,13 +7,14 @@
 #include <cstring>
 
 #include "core/Console.hpp"
+#include "hw/Mem.hpp"
 
 namespace iris::blog
 {
 namespace
 {
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
-console::LogRing ring;  // ~6 KB
+console::LogRing &ring = mem::psramArray<console::LogRing, 1>()[0];  // ~6 KB; all zero is its empty state
 volatile bool muted = false;
 }  // namespace
 

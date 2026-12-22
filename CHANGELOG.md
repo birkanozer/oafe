@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The options lose their Step row (Axis, Set home, Set home all, Go home, Back); Set home, Back and a hold return to Axes
   on `≡`. If Iris goes quiet while FOCUS is selected, the page returns to Axes on `≡`. Five LCD languages. Host-tested;
   not run on the board yet.
+- **Iris keeps more internal RAM free.** The log ring, FITS headers, optics reply and update buffer (37 KB) moved to
+  PSRAM, a plain `malloc` over 512 bytes and every TLS block come from PSRAM first.
+
+### Fixed
+- **The camera no longer stays off after an update check or a catalog build.** Iris freed the camera's ~31 KB DMA block
+  for each outbound HTTPS session and often could not take it back, because other tasks (access point, mDNS) had put
+  long-lived objects in it: the camera failed with `reserve` until a reboot. The block is now never freed, the live
+  view only holds its picture while Iris downloads (an update check, an update, a catalog build), then goes on.
 
 ## [v0.24.0-beta.1] - 2026-12-22
 

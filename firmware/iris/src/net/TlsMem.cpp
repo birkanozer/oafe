@@ -29,15 +29,14 @@ uintptr_t thisTask()
 constexpr uint32_t kPsram    = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 constexpr uint32_t kInternal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
 
-// mbedTLS's calloc: big blocks to PSRAM, small ones internal, each with the other as fallback. Never called with the
-// cache off (mbedTLS runs in ordinary tasks), so PSRAM is always reachable here.
+// mbedTLS's calloc: PSRAM, internal RAM as fallback. Never called with the cache off (mbedTLS runs in ordinary tasks),
+// so PSRAM is always reachable here.
 void *tlsCalloc(size_t n, size_t size)
 {
     const size_t bytes = n * size;
     if (size != 0 && bytes / size != n)
         return nullptr;
-    const bool big = bytes >= cfg::kTlsPsramFrom;
-    void *p        = heap_caps_calloc_prefer(n, size, 2, big ? kPsram : kInternal, big ? kInternal : kPsram);
+    void *p = heap_caps_calloc_prefer(n, size, 2, kPsram, kInternal);
     if (p == nullptr && bytes != 0)
     {
         const uintptr_t task = thisTask();

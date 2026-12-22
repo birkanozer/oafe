@@ -1,8 +1,9 @@
 #
 # OAC Iris: the ESP-IDF 5.5.5 configuration of the esp32s3cam build (framework = arduino, espidf).
 # This is the prebuilt Arduino core's own sdkconfig (its dio_opi variant) with only the lwIP TCP send buffer and window
-# changed (CONFIG_LWIP_TCP_SND_BUF_DEFAULT / CONFIG_LWIP_TCP_WND_DEFAULT 23360, were 5744 / 5760) and
-# CONFIG_APP_REPRODUCIBLE_BUILD on (no build date/time and no build-machine paths in the image; the app description's
+# changed (CONFIG_LWIP_TCP_SND_BUF_DEFAULT / CONFIG_LWIP_TCP_WND_DEFAULT 23360, were 5744 / 5760),
+# CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL 512 (was 4096: a plain malloc over it comes from PSRAM; internal RAM runs out
+# first) and CONFIG_APP_REPRODUCIBLE_BUILD on (no build date/time and no build-machine paths in the image; the app description's
 # version comes from src/core/Version.hpp through CMakeLists.txt, never git describe).
 # The build writes the full configuration to sdkconfig.esp32s3cam (git-ignored); tools/sdkconfig_fresh.py deletes that
 # file whenever this one is newer, so an edit here always reaches the next build. Edit this file, never the generated one.
@@ -2131,7 +2132,7 @@ CONFIG_SPIRAM_PRE_CONFIGURE_MEMORY_PROTECTION=y
 # CONFIG_SPIRAM_USE_MEMMAP is not set
 # CONFIG_SPIRAM_USE_CAPS_ALLOC is not set
 CONFIG_SPIRAM_USE_MALLOC=y
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=512
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=0
 # CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY is not set

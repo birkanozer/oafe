@@ -10,6 +10,7 @@
 
 #include "IrisConfig.hpp"
 #include "hw/Guide.hpp"
+#include "hw/Mem.hpp"
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
 #include "net/Http.hpp"
@@ -120,12 +121,13 @@ bool inUse()
     return session::imaging() || solve::busy() || guide::calibrating();
 }
 
+char (&json)[kMaxJson] = mem::psramArray<char, kMaxJson>();  // httpd task only, one handler at a time
+
 esp_err_t reply(httpd_req_t *req, const Optics &o)
 {
-    static char body[kMaxJson];  // httpd task only, one handler at a time
-    if (!opticsJson(o, cfg::kOpticsLensOpeningMm, inUse(), body, sizeof(body)))
+    if (!opticsJson(o, cfg::kOpticsLensOpeningMm, inUse(), json, sizeof(json)))
         return http::sendJson(req, "500 Internal Server Error", "{\"ok\":false,\"error\":\"internal\"}");
-    return http::sendJson(req, "200 OK", body);
+    return http::sendJson(req, "200 OK", json);
 }
 }  // namespace
 

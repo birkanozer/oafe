@@ -250,7 +250,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   the location without the Pages hop, images into Photos through the share sheet (three Later items).
   - All or nothing per page: an HTTPS page may not open `ws://` or the plain `:81` live stream, so page, socket, stream
     and downloads move together. Stellarium (:4030) and the console stay plain.
-  - Known limits: internal RAM (one outbound HTTPS session already takes the live view down to borrow its DMA block),
+  - Known limits: internal RAM,
     16 lwIP sockets all spoken for, sends that bypass httpd's TLS layer (`shutdown(fd)`, `:81`'s own server).
   - Rulings (user, 2026-12-22): everything moves to HTTPS, port 80 only redirects; internal RAM is cut first and must
     stay at or above 20 KB free in the worst case, or HTTPS does not ship.

@@ -341,7 +341,8 @@ TEST_F(ReserveTest, TakesTheBlockWithItsMarginAtBoot)
     EXPECT_EQ(h.intUsed, kMemRawReserve);
     EXPECT_EQ(r.take(), kMemRawReserve);  // held: no second block
     EXPECT_EQ(h.live.size(), 1u);
-    EXPECT_GE(kMemRawReserve, kMemRawDma);  // the driver's DMA buffer fits the freed block
+    EXPECT_GE(kMemRawReserve, kMemRawDma);  // the driver takes the app's block only when its DMA buffer fits
+    EXPECT_GE(kMemRawReserve, kMemLiveDma);
 }
 
 TEST_F(ReserveTest, FallsBackToTheDriversSizeWhenTheMarginIsTaken)
@@ -352,231 +353,44 @@ TEST_F(ReserveTest, FallsBackToTheDriversSizeWhenTheMarginIsTaken)
     h.intCap = kMemRawDma - 1;
     DmaReserve none(kFake);
     EXPECT_EQ(none.take(), 0u);
+    EXPECT_EQ(none.use(DmaReserve::Cam), nullptr);  // the driver mallocs its own
+    EXPECT_EQ(none.spare(), 0u);
 }
 
-TEST_F(ReserveTest, ARawRunUsesTheBlockItselfAndNobodyFreesItMeanwhile)
+TEST_F(ReserveTest, TheCameraUsesTheBlockInPlaceAndNothingEverFreesIt)
 {
     DmaReserve r(kFake);
     r.take();
-    void *block = r.lendBlock();  // the driver's DMA buffer: still allocated, still the reserve's
+    void *block = r.use(DmaReserve::Cam);  // the live view
     ASSERT_NE(block, nullptr);
-    EXPECT_EQ(h.live.count(block), 1u);
-    EXPECT_EQ(r.held(), kMemRawReserve);
-    EXPECT_EQ(r.spare(), 0u);  // nothing an HTTPS session could get back now
-    EXPECT_EQ(r.out(), DmaReserve::Raw);
-    EXPECT_FALSE(r.lend(DmaReserve::Tls));  // an HTTPS session meanwhile: out, nothing freed under the camera
-    EXPECT_EQ(h.live.count(block), 1u);
-    const HeapView aged{40000, 9000, 9000, kFieldPsFree, 4194304};
-    EXPECT_EQ(r.lendIfShort(aged, kMemStackDmaNeed, DmaReserve::Stack), nullptr);  // nor for a re-stack
-    EXPECT_EQ(r.out(), DmaReserve::Raw | DmaReserve::Tls);
-    EXPECT_FALSE(r.back(DmaReserve::Raw));  // camera off: the block stays held, nothing to take
-    EXPECT_EQ(r.spare(), kMemRawReserve);
-    EXPECT_FALSE(r.back(DmaReserve::Tls));
-    EXPECT_EQ(r.out(), 0);
-    EXPECT_TRUE(r.lend(DmaReserve::Tls));  // the camera is done: lendable again
-    EXPECT_TRUE(r.back(DmaReserve::Tls));
-    EXPECT_EQ(r.held(), kMemRawReserve);
-    EXPECT_EQ(h.live.size(), 1u);
-}
-
-TEST_F(ReserveTest, ARawInitWithTheBlockOutGetsNoneAndTakesItAfter)
-{
-    DmaReserve r(kFake);
-    r.take();
-    EXPECT_TRUE(r.lend(DmaReserve::Tls));
-    EXPECT_EQ(r.lendBlock(), nullptr);  // the driver mallocs its own, as without a reserve
-    EXPECT_FALSE(r.back(DmaReserve::Tls));  // the camera is still up
-    EXPECT_EQ(r.held(), 0u);
-    EXPECT_TRUE(r.back(DmaReserve::Raw));
-    EXPECT_EQ(r.held(), kMemRawReserve);
-    EXPECT_EQ(r.spare(), kMemRawReserve);
-}
-
-TEST_F(ReserveTest, OverlappingOwnersTakeItBackOnlyWhenBothAreDone)
-{
-    DmaReserve r(kFake);
-    r.take();
-    EXPECT_TRUE(r.lend(DmaReserve::Raw));
-    EXPECT_FALSE(r.lend(DmaReserve::Tls));  // already out
-    EXPECT_FALSE(r.back(DmaReserve::Tls));  // the RAW run still has it
-    EXPECT_EQ(r.held(), 0u);
-    EXPECT_EQ(h.intUsed, 0u);
-    EXPECT_TRUE(r.back(DmaReserve::Raw));
-    EXPECT_EQ(r.held(), kMemRawReserve);
-    EXPECT_EQ(r.out(), 0);
-}
-
-TEST_F(ReserveTest, LendingTwiceIsOneLend)
-{
-    DmaReserve r(kFake);
-    r.take();
-    EXPECT_TRUE(r.lend(DmaReserve::Tls));
-    EXPECT_FALSE(r.lend(DmaReserve::Tls));  // open()'s retry
-    EXPECT_TRUE(r.back(DmaReserve::Tls));
-    EXPECT_EQ(r.held(), kMemRawReserve);
-    EXPECT_FALSE(r.back(DmaReserve::Tls));  // a second Req's destructor: nothing out
-    EXPECT_EQ(h.live.size(), 1u);
-}
-
-TEST_F(ReserveTest, AFailedTakeIsTriedAgainAtTheNextBack)
-{
-    DmaReserve r(kFake);
-    r.take();
-    r.lend(DmaReserve::Tls);
-    void *pin = fakeAlloc(h.intCap - kMemRawDma + 1, MemKind::Dma);  // something long-lived landed in the hole
-    ASSERT_NE(pin, nullptr);
-    EXPECT_TRUE(r.back(DmaReserve::Tls));
-    EXPECT_EQ(r.held(), 0u);  // lost for now; the next RAW init tries as it would without one
-    fakeFree(pin);
-    r.lend(DmaReserve::Raw);  // nothing to free
-    EXPECT_EQ(h.intUsed, 0u);
-    EXPECT_TRUE(r.back(DmaReserve::Raw));
-    EXPECT_EQ(r.held(), kMemRawReserve);
-}
-
-TEST_F(ReserveTest, ALostReserveIsTakenAgainLaterWhileNobodyHasItOut)
-{
-    DmaReserve r(kFake);
-    r.take();
-    r.lend(DmaReserve::Tls);
-    void *pin = fakeAlloc(h.intCap - kMemRawDma + 1, MemKind::Dma);  // a closed connection's TCP state in the hole
-    ASSERT_NE(pin, nullptr);
-    r.back(DmaReserve::Tls);
-    EXPECT_EQ(r.held(), 0u);
-    EXPECT_EQ(r.take(), 0u);  // the loop's retry: still in the hole
-    fakeFree(pin);
-    r.lend(DmaReserve::Raw);
-    EXPECT_EQ(r.take(), 0u);  // out to a RAW run: the retry leaves the memory to it
-    EXPECT_EQ(h.intUsed, 0u);
-    r.back(DmaReserve::Raw);
-    EXPECT_EQ(r.held(), kMemRawReserve);
-    r.lend(DmaReserve::Tls);
-    pin = fakeAlloc(h.intCap - kMemRawDma + 1, MemKind::Dma);
-    r.back(DmaReserve::Tls);
-    fakeFree(pin);
-    EXPECT_EQ(r.take(), kMemRawReserve);  // the hole is whole again: taken by the retry
-}
-
-TEST_F(ReserveTest, BackWithoutALendTakesNothing)
-{
-    DmaReserve r(kFake);
-    h.intCap = 0;
-    r.take();  // none at boot
-    h.intCap = 64 * 1024;
-    const int calls = h.calls;
-    EXPECT_FALSE(r.back(DmaReserve::Raw));  // a session that failed before its RAW init still deinits
-    EXPECT_EQ(h.calls, calls);
-    EXPECT_EQ(r.held(), 0u);
-}
-
-TEST_F(ReserveTest, ALostBlockIsToldFromOneNeverTaken)
-{
-    DmaReserve r(kFake);
-    h.intCap = 0;
-    EXPECT_EQ(r.take(), 0u);  // none at boot: never taken, not lost
-    EXPECT_FALSE(r.lost());
-    EXPECT_EQ(r.lastAt(), nullptr);
-    h.intCap = 64 * 1024;
-    ASSERT_EQ(r.take(), kMemRawReserve);
-    const void *at = r.lastAt();
-    EXPECT_NE(at, nullptr);
-    EXPECT_EQ(r.lastBytes(), kMemRawReserve);
-    EXPECT_TRUE(r.lend(DmaReserve::Tls));
-    EXPECT_FALSE(r.lost());  // out to the session
-    void *pin = fakeAlloc(h.intCap - kMemRawDma + 1, MemKind::Dma);  // something stays in the hole
-    r.back(DmaReserve::Tls);
-    EXPECT_TRUE(r.lost());
-    EXPECT_EQ(r.lastAt(), at);  // where the hole was, for the pin walk
-    fakeFree(pin);
-    EXPECT_EQ(r.take(), kMemRawReserve);
-    EXPECT_FALSE(r.lost());
-}
-
-TEST_F(ReserveTest, TheLiveViewUsesTheIdleBlockInPlace)
-{
-    DmaReserve r(kFake);
-    r.take();
-    const HeapView v{40000, 20000, kMemStackDmaNeed - 1, kFieldPsFree, 4194304};
-    void *block = r.lendBlock(DmaReserve::Live);  // hw/Mem reserveLive: always, a big DMA block free or not
-    ASSERT_NE(block, nullptr);
-    EXPECT_EQ(h.live.count(block), 1u);  // still allocated: nothing else can land in it (bench t10)
-    EXPECT_EQ(r.held(), kMemRawReserve);
     EXPECT_EQ(r.spare(), 0u);
-    EXPECT_EQ(r.lendIfShort(v, kMemStackDmaNeed, DmaReserve::Stack), nullptr);  // in use: nothing to give
-    EXPECT_FALSE(r.lend(DmaReserve::Tls));  // an HTTPS session meanwhile frees nothing under the live view
-    EXPECT_FALSE(r.back(DmaReserve::Tls));
-    // The session's RAW init after the live view's deinit: the live view's turn ends, the camera keeps the same block.
-    EXPECT_FALSE(r.back(DmaReserve::Live));
-    EXPECT_EQ(r.lendBlock(DmaReserve::Raw), block);
-    EXPECT_FALSE(r.back(DmaReserve::Raw));
-    EXPECT_EQ(r.out(), 0);
+    const HeapView aged{40000, 9000, 9000, kFieldPsFree, 4194304};
+    EXPECT_EQ(r.useIfShort(aged, kMemStackDmaNeed, DmaReserve::Stack), nullptr);  // in use: nothing for a re-stack
+    r.back(DmaReserve::Stack);                                                   // which never had it
+    EXPECT_EQ(r.owner(), DmaReserve::Cam);
+    EXPECT_EQ(r.use(DmaReserve::Cam), block);  // a RAW init after the live view's deinit: the same block
+    r.back(DmaReserve::Cam);
+    r.back(DmaReserve::Cam);  // a run that failed before its init still deinits
     EXPECT_EQ(r.spare(), kMemRawReserve);
+    EXPECT_EQ(h.live.count(block), 1u);
     EXPECT_EQ(h.live.size(), 1u);
-    EXPECT_GE(kMemRawReserve, kMemLiveDma);  // the driver takes the app's block only when its DMA buffer fits
 }
 
-TEST_F(ReserveTest, AReStackUsesTheBlockInPlaceOnlyWithNoBlockOfItsOwn)
+TEST_F(ReserveTest, AReStackUsesTheBlockOnlyWithNoBlockOfItsOwn)
 {
     DmaReserve r(kFake);
     r.take();
     HeapView v{40000, 20000, kMemStackDmaNeed, kFieldPsFree, 4194304};
-    EXPECT_EQ(r.lendIfShort(v, kMemStackDmaNeed, DmaReserve::Stack), nullptr);  // a block of its own is free
+    EXPECT_EQ(r.useIfShort(v, kMemStackDmaNeed, DmaReserve::Stack), nullptr);  // a block of its own is free
+    EXPECT_EQ(r.owner(), 0);
     v.dmaLargest = kMemStackDmaNeed - 1;
-    void *io     = r.lendIfShort(v, kMemStackDmaNeed, DmaReserve::Stack);  // the card buffer is the block itself
-    ASSERT_NE(io, nullptr);
-    EXPECT_EQ(r.out(), DmaReserve::Stack);
-    EXPECT_EQ(r.lendBlock(DmaReserve::Raw), nullptr);  // the stack's buffer: the driver mallocs its own
-    EXPECT_FALSE(r.back(DmaReserve::Raw));
-    EXPECT_FALSE(r.lend(DmaReserve::Tls));  // an HTTPS session meanwhile: nothing freed under the stack
-    EXPECT_EQ(h.live.count(io), 1u);
-    EXPECT_FALSE(r.back(DmaReserve::Stack));  // still held: nothing to take (the HTTPS session still has it out)
-    EXPECT_TRUE(r.lend(DmaReserve::Tls));  // the stack is done: lendable again
-    EXPECT_TRUE(r.back(DmaReserve::Tls));
-    EXPECT_EQ(r.held(), kMemRawReserve);
-    EXPECT_FALSE(r.back(DmaReserve::Stack));  // never lent twice
-    EXPECT_GT(kMemStackDmaNeed, kMemCardIo);
-}
-
-TEST_F(ReserveTest, ALiveInitsClaimKeepsALostBlockOutOfItsWayUntilItsBuffersArePlaced)
-{
-    DmaReserve r(kFake);
-    r.take();
-    r.lend(DmaReserve::Tls);
-    void *pin = fakeAlloc(h.intCap - kMemRawDma + 1, MemKind::Dma);  // a closed connection's TCP state in the hole
-    r.back(DmaReserve::Tls);
-    ASSERT_EQ(r.held(), 0u);
-    fakeFree(pin);
-    EXPECT_EQ(r.lendBlock(DmaReserve::Live), nullptr);  // nothing held: its own block
-    r.claim(DmaReserve::Live);
-    EXPECT_EQ(r.take(), 0u);  // the loop's retry meanwhile takes nothing the init may need
-    EXPECT_EQ(h.intUsed, 0u);
-    EXPECT_FALSE(r.back(DmaReserve::Tls));  // nor a late back of another owner
-    EXPECT_TRUE(r.back(DmaReserve::Live));  // the init placed its buffer: the block is taken again
-    EXPECT_EQ(r.held(), kMemRawReserve);
-    EXPECT_EQ(r.out(), 0);
-    r.claim(DmaReserve::Live);  // a held block: the claim frees nothing and keeps it lendable
+    EXPECT_NE(r.useIfShort(v, kMemStackDmaNeed, DmaReserve::Stack), nullptr);  // the card buffer is the block itself
+    EXPECT_EQ(r.use(DmaReserve::Cam), nullptr);                               // the driver mallocs its own
+    r.back(DmaReserve::Cam);
+    EXPECT_EQ(r.owner(), DmaReserve::Stack);
+    r.back(DmaReserve::Stack);
     EXPECT_EQ(r.spare(), kMemRawReserve);
-    EXPECT_FALSE(r.back(DmaReserve::Live));
-    EXPECT_EQ(h.live.size(), 1u);
-}
-
-TEST_F(ReserveTest, AReStacksClaimKeepsALostBlockOutOfItsCardBufferUntilBack)
-{
-    DmaReserve r(kFake);
-    r.take();
-    r.lend(DmaReserve::Tls);
-    void *pin = fakeAlloc(h.intCap - kMemRawDma + 1, MemKind::Dma);  // a closed connection's TCP state in the hole
-    r.back(DmaReserve::Tls);
-    ASSERT_EQ(r.held(), 0u);
-    const HeapView v{40000, 20000, kMemStackDmaNeed, kFieldPsFree, 4194304};
-    EXPECT_EQ(r.lendIfShort(v, kMemStackDmaNeed, DmaReserve::Stack), nullptr);  // nothing held: its own buffer
-    r.claim(DmaReserve::Stack);  // hw/Mem reserveIfShort
-    fakeFree(pin);               // the hole clears before the stack's malloc
-    EXPECT_EQ(r.take(), 0u);     // the loop's retry meanwhile takes nothing
-    EXPECT_EQ(h.intUsed, 0u);
-    EXPECT_TRUE(r.back(DmaReserve::Stack));  // stackRun, right after its malloc: the block is taken again
-    EXPECT_EQ(r.held(), kMemRawReserve);
-    EXPECT_EQ(r.out(), 0);
+    EXPECT_GT(kMemStackDmaNeed, kMemCardIo);
 }
 
 TEST(MemBudget, TheParkedReserveCountsForAReStack)

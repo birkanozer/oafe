@@ -7,8 +7,7 @@
 // is built with CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC: every TLS buffer from internal RAM, ~40 KB per session with two
 // ~17 KB blocks, which a running Iris (camera DMA, task stacks, WiFi, lwIP, httpd) could not give (field report
 // 2026-12-01: mbedtls_ssl_setup -0x7F00). begin() replaces that allocator through mbedtls_platform_set_calloc_free:
-// blocks of cfg::kTlsPsramFrom bytes or more from PSRAM first, smaller ones from internal RAM first, each falling back
-// to the other. It covers every mbedTLS user (esp_http_client sessions, the WiFi supplicant, SHA-512 of the signature
+// every block from PSRAM first, internal RAM as the fallback. It covers every mbedTLS user (esp_http_client sessions, the WiFi supplicant, SHA-512 of the signature
 // check).
 namespace iris::tlsmem
 {

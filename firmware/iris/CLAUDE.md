@@ -83,12 +83,14 @@ Run from `firmware/iris/` with `../../.venv/bin/pio` (Windows: `../../.venv/Scri
   client slot must take its sockets from one of these; an outbound client shares the `net/Outbound` slot.
 - **Internal RAM and TLS.** Internal RAM runs out first; PSRAM has megabytes. The rules (reasons in the code map):
   - `net/TlsMem::begin()` stays first in `setup()`; no second allocator, no TLS option that pins buffers internal.
-  - Every outbound HTTPS session goes through `net/Update` `open()`: it lends the RAW DMA reserve, logs the heap and
+  - Every outbound HTTPS session goes through `net/Update` `open()`: it logs the heap and
     reports an allocation failure as `tlsmem`.
   - A task that touches flash (NVS reads too) needs an internal stack; a PSRAM stack only for one that never does.
-  - The ~30 KB RAW DMA reserve (`mem::reserve*`) is taken in `setup()` and used in place. A new RAW init path or HTTPS
-    client lends it too. Anything long-lived first allocated during a loan splits it until a reboot, so lazily made
-    objects (IDF and newlib locks) are made in `setup()` before it.
+  - The ~30 KB RAW DMA reserve (`mem::reserve*`) is taken first in `setup()`, used in place by the camera (or a
+    re-stack) and **never freed**: a block lent to the heap comes back split, because any task's long-lived object
+    (access point start, mDNS) can land in it.
+  - A buffer of ordinary tasks over ~2 KB goes to PSRAM: `mem::psramArray` for a static one; a plain `malloc` over
+    512 bytes does it by itself. Ask for internal RAM by capability when a DMA or a cache-off path needs it.
   - Keep long-lived PSRAM allocations small: the Frame loop and a solve need one free 4.9 MB block.
   - A new internal-RAM user of more than a few KB states its size and is checked against the boot log's `heap` lines.
 - **The loop never waits for the guider's mutex** (`hw/Guide`): the loop uses `guide::running()`, `stop()`, `ask()` and

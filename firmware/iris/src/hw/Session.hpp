@@ -65,9 +65,8 @@ bool begin();  // setup(): starts the stack task
 bool active();  // any task: the camera is busy with a session (queued or exposing), or a dark run holds it between pairs
 bool busy();    // any task: active, or its frames are being stacked
 bool stacking();  // any task: a stack is queued or running (a session's or a re-stack)
-// Any task: an imaging session (not a loop), a dark run (between its pairs too) or a stack. It has the RAW DMA reserve
-// and most of the heap: no outbound HTTPS beside it (bench t10: an update check during a dark run cost the reserve until
-// a reboot); net/Update and hw/MotusUpdate refuse their checks ("session") or defer the background one.
+// Any task: an imaging session (not a loop), a dark run (between its pairs too) or a stack. It has most of the heap: no
+// outbound HTTPS beside it; net/Update and hw/MotusUpdate refuse their checks ("session") or defer the background one.
 bool imagingRun();
 bool imaging(); // any task: an imaging session (not the guide loop) is queued or exposing
 bool lightImaging();  // any task: imaging() and not a dark session (the frames automatic guiding guides from)

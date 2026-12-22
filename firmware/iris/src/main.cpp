@@ -1,8 +1,5 @@
 #include <Arduino.h>
 #include <LittleFS.h>
-#include <aes/esp_aes.h>
-#include <esp_crypto_lock.h>
-#include <mbedtls/sha256.h>
 
 #include <cstdio>
 #include <cstring>
@@ -384,31 +381,7 @@ void setup()
     Serial.begin(115200);
     Serial.setTxTimeoutMs(2);
     poller.seedTag(esp_random());  // the saved-list tag starts elsewhere each boot: a Motus may hold the last boot's
-    // The console's write locks (UART and USB-JTAG VFS) are created at the first stdout write: an IDF error log during
-    // an HTTPS loan (esp-tls "select() timeout") put both in the RAW DMA reserve's hole for good (bench 2026-12-10,
-    // heap hooks). Created now, before the reserve is taken.
-    std::fputs("\n", stdout);
-    std::fflush(stdout);
-    // Same for the lazy locks of the first HTTPS session: the MPI and SHA/AES hardware locks (the first certificate
-    // key check took the MPI lock inside the hole for good, bench 2026-12-11) and newlib's time locks (time() in the
-    // certificate date check).
-    esp_crypto_mpi_lock_acquire();
-    esp_crypto_mpi_lock_release();
-    esp_crypto_sha_aes_lock_acquire();
-    esp_crypto_sha_aes_lock_release();
-    // ... and the AES interrupt (esp_aes_init) and the SHA/AES shared GDMA channels (crypto_shared_gdma_init, at the
-    // first SHA over SHA_DMA_MODE_THRESHOLD, 256 B, or the first AES operation): made once and never freed; with the
-    // live view down for a session its GDMA group goes too and would be made again there.
-    {
-        esp_aes_context aes;
-        esp_aes_init(&aes);
-        esp_aes_free(&aes);
-        uint8_t block[512] = {};  // DMA mode: above the 256 B threshold
-        uint8_t digest[32];
-        mbedtls_sha256(block, sizeof(block), digest, 0);
-    }
-    (void)time(nullptr);
-    tlsmem::begin();  // mbedTLS's big blocks to PSRAM, before the WiFi supplicant or any HTTPS session uses it
+    tlsmem::begin();  // mbedTLS's memory from PSRAM, before the WiFi supplicant or any HTTPS session uses it
     mem::reserveBegin();  // the RAW init's DMA block, before NVS, WiFi, httpd and the tasks split the internal heap
     tlsmem::log("boot");
     optics::begin();  // the optics settings from NVS, before anything reads the pixel scale; before wifi::begin (which
@@ -475,12 +448,6 @@ void loop()
     if (http::takeStop())  // POST /api/stop: a phone with no socket pressed STOP (a client STOP, written at once)
         arbiter.submit(Arbiter::kHttpStop, ":Q#", 3);
     const uint32_t now = millis();
-    static uint32_t reserveTried = 0;
-    if (now - reserveTried >= kMemReserveRetryMs)  // a reserve lost at a back() (hw/Mem reserveRetry)
-    {
-        reserveTried = now;
-        mem::reserveRetry();
-    }
     // A polar or ALT/AZ solve (or a Centre/nudge) ended the finder's guiding at its accept: a pulse already queued is
     // dropped before tick() could send it in this pass.
     if (guide::takeDrop())

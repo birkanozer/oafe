@@ -759,7 +759,7 @@ void reg(int r, int v)
 // to the driver here and taken back by deinitRaw() (every RAW run ends there, its init failed or not).
 esp_err_t initRaw(const Geo &g)
 {
-    mem::reserveCamera(stopRequested);
+    mem::reserveCamera();
     camera_config_t c{};
     c.pin_pwdn     = cfg::kCamPwdnPin;
     c.pin_reset    = cfg::kCamResetPin;
@@ -1095,10 +1095,11 @@ void logf(Stacker &s, const char *fmt, ...)
 // A re-stack takes binned runs only: frame 1 with an OACMODE card and 1280 wide. A full-resolution run made before the
 // binned sessions (or an old-form folder, all of them older) is refused "oldrun" before anything is written; no frame 1:
 // "frames". nullptr when it is a binned run.
-// The stack task's one header buffer (internal RAM, used in turn): a re-stack's frame 1 for notBinnedRun and restackScan's
+// The stack task's one header buffer (used in turn): a re-stack's frame 1 for notBinnedRun and restackScan's
 // fields, then each frame's in its CCD-TEMP loop; the old master's (a dark run) or the master's (a light run); the
 // stack's own header, written, then rewritten with the HISTORY cards.
-char stackHdr[kFitsHeaderMax];
+char (&stackHdr)[kFitsHeaderMax] = mem::psramArray<char, kFitsHeaderMax>();
+char (&frameHdr)[kFitsHeaderMax] = mem::psramArray<char, kFitsHeaderMax>();  // capture()'s: a light frame's is two blocks (m18)
 
 const char *notBinnedRun(const StackJob &j)
 {
@@ -2455,17 +2456,14 @@ void stackRun(void *)
         // itself when no internal DMA block of its size is free, back once the stack is done (stack() returns on every path).
         if (j.io == nullptr)
         {
-            j.io        = static_cast<uint8_t *>(mem::reserveIfShort(kMemStackDmaNeed, DmaReserve::Stack));
+            j.io        = static_cast<uint8_t *>(mem::reserveIfShort(kMemStackDmaNeed));
             j.ioReserve = j.io != nullptr;
-            if (!j.io)  // its own block, under the reserve's claim; stack() adopts it (a failed malloc: stack()'s lowmem)
-            {
+            if (!j.io)  // its own block; stack() adopts it (a failed malloc: stack()'s lowmem)
                 j.io = static_cast<uint8_t *>(mem::port().alloc(kMemCardIo, MemKind::Dma));
-                mem::reserveBack(DmaReserve::Stack);  // the claim ends
-            }
         }
         stack(s);
         if (j.ioReserve)
-            mem::reserveBack(DmaReserve::Stack);
+            mem::reserveStackBack();
     }
 }
 
@@ -3189,7 +3187,7 @@ void capture(const Job &taken, void (*idle)())
     // Live calibration (design §5.1-§5.4): the master prep now, inside the settle (the frames meanwhile are judged by their
     // timestamps, so frame 1 always comes after it), then per frame core/Calib calibFrame. Its own set: no memory for it
     // leaves the frames uncalibrated, the session goes on.
-    static char hdr[kFitsHeaderMax];  // a light frame's header is two blocks (m18)
+    char *const hdr = frameHdr;
     // The run's temperature step, read at its start (hw/CamTemp; the sensor Off: notemp): its frames' OACTEMP and the
     // master a light run takes (core/Session pickMaster: its own step, the nearest within 10 C, notemp, none).
     char tkey[12];

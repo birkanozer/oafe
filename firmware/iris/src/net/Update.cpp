@@ -4,15 +4,16 @@
 #include <Preferences.h>
 #include <Update.h>
 #include <esp_crt_bundle.h>
+#include <esp_heap_caps.h>
 #include <esp_http_client.h>
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_system.h>
 #include <esp_timer.h>
+#include <spi_flash_mmap.h>  // SPI_FLASH_SEC_SIZE
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <lwip/sockets.h>
-#include <lwip/sys.h>  // sys_thread_sem_get (arch/sys_arch.h)
 #include <mbedtls/sha512.h>
 
 #include <atomic>
@@ -54,7 +55,7 @@ constexpr size_t kBuf            = 4096;     // download read size
 constexpr uint8_t kInstall = 1, kCheck = 2;
 std::atomic<uint8_t> busy{0};
 std::atomic<bool> rebooting{false};
-uint8_t buf[kBuf];
+uint8_t (&buf)[kBuf] = mem::psramArray<uint8_t, kBuf>();
 
 // The image's version marker: tools/sign_release.py finds it in the built .bin and signs this version with the image.
 // Used below (GET /api/update), so the linker keeps it.
@@ -154,7 +155,12 @@ class Writer
     {
         mbedtls_sha512_init(&sha_);
         open_ = true;
-        return mbedtls_sha512_starts(&sha_, 0) == 0 && Update.begin(total, U_FLASH);
+        // begin() news the library's 4 KB buffer, which must be internal RAM: esp_flash_write takes a PSRAM one in 32 B
+        // pieces, the caches off for each. Another task's malloc meanwhile may land in internal RAM too: harmless.
+        heap_caps_malloc_extmem_enable(SPI_FLASH_SEC_SIZE);
+        const bool ok = mbedtls_sha512_starts(&sha_, 0) == 0 && Update.begin(total, U_FLASH);
+        heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
+        return ok;
     }
     bool write(uint8_t *p, size_t n)
     {
@@ -420,7 +426,6 @@ struct Req
             esp_http_client_close(c);
             esp_http_client_cleanup(c);
         }
-        mem::reserveBack(DmaReserve::Tls);  // the session's memory is back: the RAW DMA reserve again, best effort
     }
 };
 
@@ -451,11 +456,6 @@ int openOnce(Req &r, const char *url, bool follow, int64_t &len)
     if (!updapi::hostOf(url, r.host, sizeof r.host))
         std::strcpy(r.host, "?");
     tlsmem::log("tls open");
-    // This task's lwIP semaphore (LWIP_NETCONN_SEM_PER_THREAD: a binary semaphore, a 104 B block, made at the task's
-    // first socket call and freed only when the task ends) before the lend: made by the session's getaddrinfo inside
-    // the loan it pinned the reserve's hole until the task ended (bench t02c: "heap reserve lost: ... +8760 104 B").
-    (void)sys_thread_sem_get();
-    mem::reserveLend(DmaReserve::Tls);  // the session gets the RAW DMA reserve's internal RAM; ~Req takes it back
     tlsmem::lowReset();
     esp_http_client_config_t c{};
     c.url                   = url;

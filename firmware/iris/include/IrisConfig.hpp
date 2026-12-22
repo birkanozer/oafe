@@ -316,13 +316,11 @@ constexpr const char *kReleaseAsset = "iris-firmware.bin";    // release asset n
 constexpr uint32_t kGhTimeoutMs    = 15000;   // one HTTPS request (connect, headers, a read) to GitHub
 constexpr uint32_t kGhRetryPauseMs = 2000;    // before a failed connection is tried once more
 constexpr uint32_t kGhStackBytes   = 12288;   // the download task (TLS handshake)
-// Outbound HTTPS (net/TlsMem): mbedTLS allocations of kTlsPsramFrom bytes or more come from PSRAM first (the two
-// ~17 KB record buffers, certificates, the handshake), smaller ones from internal RAM first; each falls back to the
-// other. What a session still takes from internal RAM (the task stack is apart): the HTTP client's buffers (4 + 2 KB,
-// PSRAM when internal is short), the socket, small mbedTLS pieces, the AES/SHA DMA bounce chunks: about 12 KB at most.
-constexpr size_t kTlsPsramFrom      = 256;
+// Outbound HTTPS (net/TlsMem): mbedTLS allocates in PSRAM. What a session still takes from internal RAM (the task stack
+// is apart): the socket, mallocs of 512 bytes or less, WiFi frames, the AES/SHA DMA bounce chunks: about 2 KB of
+// its own, the rest WiFi buffers.
 // Free internal heap and largest block a job wants before it opens a session (the catalog build before each file;
-// below it it reports "memory" and log the heap): the session's ~12 KB + kTlsMinMargin.
+// below it it reports "memory" and log the heap): kTlsMinMargin and as much again for WiFi.
 constexpr uint32_t kTlsMinInternal  = 24576;
 constexpr uint32_t kTlsMinBlock     = 8192;
 constexpr uint32_t kTlsMinMargin    = 12288;  // internal heap left during a session (the self-test's tls.github rule)

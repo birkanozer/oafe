@@ -48,11 +48,4 @@ void wake();   // any task: the camera task looks at its requests now (a queued 
 // nullptr when asked, else why not (a session, solve, autofocus, dark frames or guiding runs; fixed text).
 const char *requestOff();
 void requestOn();  // the same as POST {"init":true}
-// An outbound HTTPS session (hw/Mem reserveLend, any task but the camera task) needs the RAW DMA reserve's block the live
-// view holds in place: the camera task ends a viewer's stream (the page's next try gets 503 until the restore, as during
-// a RAW run), deinitialises the live view and hands the block back, keeps it down while any session has the block out
-// and a few seconds more, takes the block back and only then inits the live view (none back within
-// kMemReserveRetakeWaitMs: Failed "reserve" until the loop's retry takes it). Not while autofocus runs (its sweep's
-// frames are the live view's). Waits up to waitMs; true when the live view is down.
-bool tlsPause(uint32_t waitMs);
 }  // namespace iris::cam

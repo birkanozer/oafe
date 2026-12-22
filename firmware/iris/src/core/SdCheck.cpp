@@ -237,23 +237,24 @@ void scan(Fs &fs, const std::string &root, Report &r)
 // kept, counted as an error, never removed on a failed read).
 int wholeFits(Fs &fs, const std::string &root, const std::string &path, Report &r)
 {
-    static char hdr[kFitsHeaderMax];  // the SD task only (off its 10 KB stack)
+    std::vector<char> buf(kFitsHeaderMax);  // off the SD task's 10 KB stack; over the malloc limit: PSRAM
+    char *const hdr = buf.data();
     char v[32];
-    const long size = fs.head(path, hdr, sizeof(hdr));
+    const long size = fs.head(path, hdr, buf.size());
     if (size < 0)
     {
         ++r.errors;
         note(r, "cannot read " + path.substr(root.size()) + ": kept");
         return -1;
     }
-    auto num        = [&](const char *key) { return fitsCard(hdr, sizeof(hdr), key, v, sizeof(v)) ? std::atof(v) : 0.0; };
+    auto num        = [&](const char *key) { return fitsCard(hdr, buf.size(), key, v, sizeof(v)) ? std::atof(v) : 0.0; };
     auto dim        = [&](const char *key) {  // a whole number 1..4096 or 0 (a card is untrusted: "nan" must not reach a cast)
         char *end = nullptr;
-        const long d = fitsCard(hdr, sizeof(hdr), key, v, sizeof(v)) ? std::strtol(v, &end, 10) : 0;
+        const long d = fitsCard(hdr, buf.size(), key, v, sizeof(v)) ? std::strtol(v, &end, 10) : 0;
         return end && *end == '\0' && d >= 1 && d <= 4096 ? d : 0;
     };
     const long w = dim("NAXIS1"), h = dim("NAXIS2");
-    const long head = static_cast<long>(fitsHeaderBytes(hdr, static_cast<size_t>(size) < sizeof(hdr) ? size : sizeof(hdr)));
+    const long head = static_cast<long>(fitsHeaderBytes(hdr, static_cast<size_t>(size) < buf.size() ? size : buf.size()));
     if (head == 0 || num("BITPIX") != -32 || w == 0 || h == 0)
         return 0;
     const long data = w * h * 4, block = static_cast<long>(kFitsBlock);
