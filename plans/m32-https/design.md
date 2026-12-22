@@ -1,6 +1,7 @@
 # m32: the phone page over HTTPS
 
-Status: in design. The memory part below is approved (user, 2026-12-22); the other parts are still open.
+Status: design complete, waiting for the user's review. H1 to H6 are the user's rulings; the rest are defaults.
+Starts after m28.
 Names are the ones after m28 (Iris = today's Link).
 
 ## Rulings (user, 2026-12-22)
@@ -56,9 +57,40 @@ or 3 only as needed. Android is tried before the HTTPS code is written, since no
 - To try from a PC before coding, on iPhone and Android: the long lifetime, and opening an IP address the certificate does
   not list. The spike certificate ran one year and listed the address.
 
-## Still open
+## Connections
 
-- The handshake off the httpd task, so a silent client cannot delay STOP.
-- The live view: its own port or the page's; its rate over TLS.
-- The redirect on port 80, and tools that use plain HTTP today.
-- The strict origin check for `https://`.
+- **H5** (user, 2026-12-22) A small front-door task owns ports 443 and 80. It accepts, runs the TLS handshake with a short
+  limit, and gives only a ready connection to httpd. Today the handshake runs in the httpd task: a silent client holds
+  every request for about 4 s, a normal handshake for about 0.5 s. A stalled client now delays only new connections.
+  - httpd has no public call to take over a socket. The hand-over queues work into the httpd task and calls the internal
+    `httpd_sess_new`; the component version is pinned, and an ESP-IDF upgrade must recheck this. httpd's own listener
+    must not serve the app: its open hook refuses every socket the front door did not hand over.
+  - The task's stack counts against the 20 KB floor.
+- **Port 80** answers every request with a temporary redirect (302) to `https://` and the same host, if that host is the
+  device's own (`oac.local`, own network or joined address), else to its own address. It serves nothing else.
+- No `Strict-Transport-Security` header, ever: with it browsers no longer let the user pass a certificate warning.
+- **H6** (user, 2026-12-22) The live view moves from `:81` to the page's port and origin. Its own task still sends the
+  frames, so it never holds httpd. It takes one place in the page's socket pool; the pool size of step 1c counts it.
+  The separate server, its host check and `streamPort` go away.
+- TLS 1.2, software AES, session tickets on (a resumed handshake took about 45 ms, a full one about 0.46 s).
+- Code that uses the raw socket and so bypasses TLS (`shutdown(fd)`, direct sends) moves to the session's own calls.
+- **Origin check:** the same strict host list, scheme `https://`, default port only. `http://` origins are refused. The rule
+  for tools without `Origin` does not change.
+
+## Phone page
+
+- `wss://` and same-origin image and download addresses.
+- Screen wake lock during long jobs, released at their end and asked again when the page becomes visible.
+- Location read directly by the page. The Pages hop (`pages/loc.html`, the `loc` message) is removed; typing the site stays.
+- Images: Share, which offers Photos on the iPhone; Download stays where file sharing is missing.
+- The address shown everywhere is `https://oac.local`, with `https://192.168.4.1` as the second one (some Android phones do
+  not resolve `.local`). A short wiki text explains the warning before the user meets it.
+
+## Tools
+
+- `tools/ota.py`, the installer's texts, the self-test and the bench scripts move to HTTPS. A tool accepts the
+  self-signed certificate without checking it; firmware images stay protected by their release signature.
+
+## Not in this milestone
+
+A certificate installed on the phone, an installable app (PWA), HTTPS for Stellarium.
