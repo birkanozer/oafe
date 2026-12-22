@@ -230,7 +230,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   except the Iris settings (NVS `oae` copied to `oac` by a custom build before the switch, user 2026-12-22).
   Trademark registers not checked. m26's image repo waits for this.
 
-### m32-https — the phone page over HTTPS with a self-signed certificate · status: to design (phone side proven, board side to measure) · est. tbd
+### m32-https — the phone page over HTTPS with a self-signed certificate · status: in design ([design](plans/m32-https/design.md); memory plan approved) · est. tbd
 - [x] t01 phone spike (2026-12-22, a PC server, iPhone, iOS browsers version 27.2): after a clicked-through certificate
   Safari and Brave both give a secure context, `wss`, wake lock, file share, geolocation (with the phone's own permission)
   and a cross-origin fetch; after closing and reopening Safari the warning did not come back. Android not tested.
@@ -249,7 +249,9 @@ file. Slices and their order: `docs/architecture.md` §8.
     and downloads move together. Stellarium (:4030) and the console stay plain.
   - Known limits: internal RAM (one outbound HTTPS session already takes the live view down to borrow its DMA block),
     16 lwIP sockets all spoken for, sends that bypass httpd's TLS layer (`shutdown(fd)`, `:81`'s own server).
-  - To settle: port 80 keeps the full app or only redirects; the certificate (made on the device, its names: the mDNS
+  - Rulings (user, 2026-12-22): everything moves to HTTPS, port 80 only redirects; internal RAM is cut first and must
+    stay at or above 20 KB free in the worst case, or HTTPS does not ship.
+  - To settle: the certificate (made on the device, its names: the mDNS
     name and the changing hotspot IP, a warning per address, lifetime without a clock); the origin check for `https://`.
 
 ### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to the Link · status: to design · est. tbd
