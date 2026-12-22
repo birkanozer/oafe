@@ -74,9 +74,12 @@ file. Slices and their order: `docs/architecture.md` §8.
   retry when another solve is busy; each stack strip re-reads the two-block header; the phone downloads the whole
   session text for one line; photometry inherits the solver's catalog density cap.
 ### m20-mount-check — RA and DEC load (TMC2209 StallGuard) against a baseline: belt tension, binding, balance · status: waits for the t01 bench spike · est. 4.5 d (~2.5 elapsed)
-- [ ] t01 bench spike (user's next bench day, go to flash a debug Motus build): `SG_RESULT` at 25, 60 and 120 full
-  steps/s, free, braked by hand, belt one notch tighter, at home and in the balance pose with a weight; no lost step
-  after 20 runs. No movement with load: m20 stops. The numbers fix speed, thresholds and the plan.
+- [ ] t01 bench spike. Measured 2026-12-22, unloaded, at 60 full steps/s: `SG_RESULT` is valid in stealthChop and repeats
+  (run-to-run SD 0.6 % on RA at a mean of 122, 1.1 % on DEC at 69; no lost step seen in 60 runs). For the design: average
+  steps 24-224 (bins 7-31 include the ramp-down), one baseline per speed, let the motor warm up first (DEC drifts 3 %).
+  **Open, needs the user's hands (about 40 min):** finger drag, belt one notch tighter, looser and back, balance pose with
+  a weight. A notch must move the mean by more than 2.5 % (RA) or 5 % (DEC) and the first setting must read the same
+  again; otherwise m20 stops.
 - Notes: design draft `plans/m20-mount-check/design.md` (approach A chosen by the user 2026-12-20: Motus measures,
   Iris evaluates). User 2026-12-20: first-setup profile and adjust; automatic short check right after Align plus a
   manual check (phone and LCD); GoTo-time reading dropped (spreadCycle above TPWMTHRS); tension from load with the DEC
