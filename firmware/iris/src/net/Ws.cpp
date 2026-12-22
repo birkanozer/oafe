@@ -6,18 +6,21 @@
 #include <freertos/queue.h>
 #include <lwip/sockets.h>
 
-#include <cerrno>
 #include <cstring>
 
 #include "IrisConfig.hpp"
+#include "core/HttpWait.hpp"
 #include "core/Lx200Framer.hpp"
 #include "core/OriginCheck.hpp"
 #include "core/Push.hpp"
 #include "core/UpgradeGate.hpp"
+#include "hw/Mem.hpp"
+#include "net/FrontDoor.hpp"
 #include "net/Http.hpp"
 #include "net/Log.hpp"
 #include "net/NetView.hpp"
 #include "net/Prime.hpp"
+#include "net/Tls.hpp"
 
 namespace iris::ws
 {
@@ -81,8 +84,11 @@ struct Session
     UpgradeGate gate;
     Verdict verdict = Verdict::Pending;
 };
-Session sessions[CONFIG_LWIP_MAX_SOCKETS];
-int currentFd = -1;  // the session the server last read from: the one whose request it is matching now
+Session (&sessions)[CONFIG_LWIP_MAX_SOCKETS] = mem::psramArray<Session, CONFIG_LWIP_MAX_SOCKETS>();  // onOpen resets each
+TaskHandle_t serverTask = nullptr;  // net/Files' page tasks use the hooks too: their waits hold nobody
+HttpWait httpWait;
+int waitFd         = -1;  // the request httpWait counts for (door::requestCount): -1 none, the next read starts one
+uint64_t waitCount = 0;
 uint8_t frame[512];  // one WebSocket frame; a bigger one closes the client (LX200 commands are <= 31 bytes)
 char *pushBuf = nullptr;  // cfg::kWsPushBytes (PSRAM, from begin()): one push frame, header in its first 4 bytes
 
@@ -174,24 +180,6 @@ void decide(int fd, Session &s)
     }
 }
 
-int recvHook(httpd_handle_t, int fd, char *buf, size_t len, int flags)
-{
-    if (buf == nullptr)
-        return HTTPD_SOCK_ERR_INVALID;
-    const int n = recv(fd, buf, len, flags);
-    if (n < 0)
-        return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR ? HTTPD_SOCK_ERR_TIMEOUT : HTTPD_SOCK_ERR_FAIL;
-    currentFd  = fd;
-    Session *s = session(fd);
-    if (s && n > 0 && !(flags & MSG_PEEK) && !s->gate.done())
-    {
-        s->gate.feed(buf, static_cast<size_t>(n));
-        if (s->gate.done())
-            decide(fd, *s);
-    }
-    return n;
-}
-
 bool slotOf(int fd, uint8_t &index, uint8_t &gen)
 {
     bool found = false;
@@ -210,8 +198,53 @@ bool slotOf(int fd, uint8_t &index, uint8_t &gen)
     return found;
 }
 
+// The first read or send of a request starts its time (a pipelined one may need no read).
+void countRequest(int fd)
+{
+    if (waitFd == fd && waitCount == door::requestCount())
+        return;
+    waitFd        = fd;
+    waitCount     = door::requestCount();
+    uint8_t index = 0, gen = 0;
+    httpWait.start(millis(), slotOf(fd, index, gen) ? cfg::kBodyMs : cfg::kRequestCrowdedMs);
+}
+
+int recvHook(httpd_handle_t, int fd, char *buf, size_t len, int)
+{
+    if (buf == nullptr)
+        return HTTPD_SOCK_ERR_INVALID;
+    if (xTaskGetCurrentTaskHandle() != serverTask)
+        return tls::recv(fd, buf, len, cfg::kHttpStallMs);
+    countRequest(fd);
+    const int n = httpWait.read(millis, [&](uint32_t ms) { return tls::recv(fd, buf, len, ms); }, HTTPD_SOCK_ERR_TIMEOUT);
+    if (n < 0)
+        return n;
+    Session *s = session(fd);
+    if (s && n > 0 && !s->gate.done())
+    {
+        s->gate.feed(buf, static_cast<size_t>(n));
+        if (s->gate.done())
+            decide(fd, *s);
+    }
+    return n;
+}
+
+int sendHook(httpd_handle_t, int fd, const char *buf, size_t len, int)
+{
+    if (buf == nullptr)
+        return HTTPD_SOCK_ERR_INVALID;
+    if (xTaskGetCurrentTaskHandle() != serverTask)
+        return tls::send(fd, buf, len);
+    countRequest(fd);
+    return httpWait.send(millis, [&](uint32_t ms) { return tls::send(fd, buf, len, ms); });
+}
+
+int pendingHook(httpd_handle_t, int fd) { return static_cast<int>(tls::pending(fd)); }
+
 // Server task work: sends the slot's queued replies in order, then closes it if kicked. Runs where onClose runs, so the
-// fd it reads under the lock is still that session's.
+// fd it reads under the lock is still that session's. As a push, a reply waits at most cfg::kWsPushSendMs for a phone that
+// takes nothing and is then tried again with the next work item: a stalled link costs the other clients nothing and the
+// phone keeps its WebSocket, until its outbox is full or it stays silent (kicks).
 void flush(void *arg)
 {
     const uint8_t i = static_cast<uint8_t>(reinterpret_cast<uintptr_t>(arg));
@@ -221,38 +254,47 @@ void flush(void *arg)
     {
         Out out;
         portENTER_CRITICAL(&lock);
-        Slot &s      = slots[i];
-        const int fd = s.fd;
+        Slot &s         = slots[i];
+        const int fd    = s.fd;
+        const bool kick = s.closeReq;
         if (!s.open || (s.outCount == 0 && !s.pingReq))
         {
-            const bool closeIt = s.open && s.closeReq;
+            const bool closeIt = s.open && kick;
             s.flushPosted      = false;
             portEXIT_CRITICAL(&lock);
             if (closeIt)
-                shutdown(fd, SHUT_RDWR);  // the server then reads EOF and ends the session (onClose); no mailbox needed
+                tls::end(fd);  // the server then reads EOF and ends the session (onClose); no mailbox needed
             return;
         }
         const bool ping = s.pingReq;
-        if (ping)
+        if (!ping)
+            out = s.out[s.outHead];
+        portEXIT_CRITICAL(&lock);
+        const size_t len = ping ? 0 : out.len;  // ping: empty payload
+        char msg[4 + sizeof(out.data)];
+        const size_t hl = push::frameHeader(len, reinterpret_cast<uint8_t *>(msg));
+        msg[0]          = static_cast<char>(0x80 | (ping ? HTTPD_WS_TYPE_PING : HTTPD_WS_TYPE_TEXT));
+        std::memcpy(msg + hl, out.data, len);
+        const int n = tls::push(fd, msg, hl + len, cfg::kWsPushSendMs);
+        if (n == HTTPD_SOCK_ERR_TIMEOUT && !kick)
+            return;  // flushPosted stays: ensureFlush posts the next try after kRepostMs
+        portENTER_CRITICAL(&lock);
+        if (n < 0)
+        {
+            s.outCount    = 0;
+            s.flushPosted = false;
+        }
+        else if (ping)
             s.pingReq = false;
         else
         {
-            out       = s.out[s.outHead];
             s.outHead = static_cast<uint8_t>((s.outHead + 1) % cfg::kWsOutbox);
             --s.outCount;
         }
         portEXIT_CRITICAL(&lock);
-        httpd_ws_frame_t f{};
-        f.type    = ping ? HTTPD_WS_TYPE_PING : HTTPD_WS_TYPE_TEXT;
-        f.payload = reinterpret_cast<uint8_t *>(out.data);  // ping: empty payload (len 0)
-        f.len     = ping ? 0 : out.len;
-        if (httpd_ws_send_frame_async(server, fd, &f) != ESP_OK)
+        if (n < 0)
         {
-            portENTER_CRITICAL(&lock);
-            s.outCount    = 0;
-            s.flushPosted = false;
-            portEXIT_CRITICAL(&lock);
-            shutdown(fd, SHUT_RDWR);  // a lost reply (or ping) would shift every later one: end the client
+            tls::end(fd);  // a lost reply (or ping) would shift every later one: end the client
             return;
         }
     }
@@ -261,9 +303,9 @@ void flush(void *arg)
 // Server task work: sends the next subscribed topic whose body changed since it last went out, as one binary frame
 // `<topic> <json>` (core/Push), and returns: the loop posts the next item while pushDue holds, so WebSocket reads (a
 // STOP) and reply flushes run between frames. Never while the slot has replies queued (they go first) or is kicked.
-// The send waits at most cfg::kWsPushSendMs (the socket's timeout is lowered for this frame only), so a phone that
-// is not reading never holds the httpd task (another client's STOP) for the server's 1 s: nothing taken -> skipped,
-// tried again next round; part of the frame taken -> the stream is broken, the client is closed (as for a lost reply).
+// The send waits at most cfg::kWsPushSendMs, so a phone that is not reading never holds the httpd task (another client's
+// STOP) for the server's 1 s: an earlier frame still waiting -> this one skipped, tried again next round; taken in part
+// -> net/Tls holds the rest of the record and sends it first next time.
 void pushWork(void *arg)
 {
     const uint8_t i = static_cast<uint8_t>(reinterpret_cast<uintptr_t>(arg));
@@ -299,15 +341,8 @@ void pushWork(void *arg)
     uint8_t head[kHead];
     const size_t hl = push::frameHeader(len, head);
     std::memcpy(pushBuf + kHead - hl, head, hl);
-    // Runs where onClose runs, so fd is still this session's. httpd_socket_send returns what send() took.
-    timeval keep{}, quick{};
-    quick.tv_usec    = static_cast<suseconds_t>(cfg::kWsPushSendMs * 1000);
-    socklen_t kl     = sizeof(keep);
-    const bool timed = getsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &keep, &kl) == 0 &&
-                       setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &quick, sizeof(quick)) == 0;
-    const int n = httpd_socket_send(server, fd, pushBuf + kHead - hl, hl + len, timed ? 0 : MSG_DONTWAIT);
-    if (timed)
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &keep, sizeof(keep));
+    // Runs where onClose runs, so fd is still this session's.
+    const int n              = tls::push(fd, pushBuf + kHead - hl, hl + len, cfg::kWsPushSendMs);
     const push::SendResult r = push::sendResult(n, hl + len);
     portENTER_CRITICAL(&lock);
     if (r == push::SendResult::Sent && s.gen == gen)
@@ -322,7 +357,7 @@ void pushWork(void *arg)
     s.pushPosted = false;
     portEXIT_CRITICAL(&lock);
     if (r == push::SendResult::Cut)
-        shutdown(fd, SHUT_RDWR);
+        tls::end(fd);
 }
 
 // ---- loop task only ----
@@ -429,8 +464,26 @@ esp_err_t onOpen(httpd_handle_t hd, int fd)
     Session *s = session(fd);
     if (s == nullptr)
         return ESP_FAIL;
-    *s = Session{};
+    *s         = Session{};
+    serverTask = xTaskGetCurrentTaskHandle();
+    waitFd     = -1;  // the counter alone does not tell this session from the last one with this fd
+    if (!tls::has(fd))
+        return ESP_FAIL;
+    httpd_sess_set_send_override(hd, fd, sendHook);
+    httpd_sess_set_pending_override(hd, fd, pendingHook);
     return httpd_sess_set_recv_override(hd, fd, recvHook);
+}
+
+void keepFresh()
+{
+    int fds[cfg::kMaxWsClients];
+    portENTER_CRITICAL(&lock);
+    for (uint8_t i = 0; i < cfg::kMaxWsClients; ++i)
+        fds[i] = slots[i].open ? slots[i].fd : -1;
+    portEXIT_CRITICAL(&lock);
+    for (const int fd : fds)
+        if (fd >= 0)
+            httpd_sess_update_lru_counter(server, fd);
 }
 
 // Every session end passes here: client close, keepalive timeout, LRU purge, a handler's ESP_FAIL, a kick.
@@ -453,18 +506,16 @@ void onClose(httpd_handle_t, int fd)
     portEXIT_CRITICAL(&lock);
     if (Session *s = session(fd))
         *s = Session{};
-    if (currentFd == fd)
-        currentFd = -1;
-    close(fd);  // a custom close_fn must close the socket itself
+    tls::close(fd);  // a custom close_fn must close the socket itself
 }
 
-// Also called by httpd_register_uri_handler's duplicate check, outside any session: currentFd is then -1 or a closed
-// session's, whose verdict is Pending, so the answer there is fixed.
+// Also called by httpd_register_uri_handler's duplicate check, outside any request: door::requestFd() is then -1 and the
+// verdict Pending, so the answer there is fixed.
 bool match(const char *reference, const char *uri, size_t len)
 {
     const bool isWs = len == 3 && std::memcmp(uri, "/ws", 3) == 0;
     if (std::strcmp(reference, kUri) == 0)
-        return isWs && verdictOf(currentFd) == Verdict::Granted;
+        return isWs && verdictOf(door::requestFd()) == Verdict::Granted;
     if (std::strcmp(reference, kRefusedUri) == 0)
         return isWs;
     return httpd_uri_match_wildcard(reference, uri, len);
@@ -473,6 +524,7 @@ bool match(const char *reference, const char *uri, size_t len)
 esp_err_t handler(httpd_req_t *req)
 {
     const int fd = httpd_req_to_sockfd(req);
+    door::endOnce(fd);  // every path below that ends the session returns ESP_FAIL
     if (httpd_ws_get_fd_info(req->handle, fd) != HTTPD_WS_CLIENT_WEBSOCKET)
     {
         httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "WebSocket upgrade expected");  // plain GET /ws
@@ -488,6 +540,10 @@ esp_err_t handler(httpd_req_t *req)
     f.payload = frame;
     if (f.len > 0 && httpd_ws_recv_frame(req, &f, f.len) != ESP_OK)
         return ESP_FAIL;
+    // A second frame in the same TLS record is already decrypted, so the server's select() would not see it: a STOP
+    // behind another command would wait for the next traffic. A work item wakes the server, which then asks pendingHook.
+    if (tls::pending(fd))
+        httpd_queue_work(server, [](void *) {}, nullptr);  // a full queue wakes it as well
     portENTER_CRITICAL(&lock);
     slots[index].rxMs = millis();  // any frame (a browser's automatic PONG included) proves the client is there
     portEXIT_CRITICAL(&lock);
@@ -546,6 +602,10 @@ esp_err_t refusedHandler(httpd_req_t *req)
     }
     return ESP_FAIL;  // closed at once
 }
+
+void smallBody() { httpWait.body(); }
+Upload::Upload(uint32_t ms) { httpWait.upload(millis(), ms); }
+Upload::~Upload() { httpWait.uploadEnd(millis()); }
 
 bool begin()
 {

@@ -1,4 +1,4 @@
-// Text of the Pages (calculator, explainer, compare, location hop): one file per language in pages/lang/ (a default export {key: text}, the
+// Text of the Pages (calculator, explainer, compare): one file per language in pages/lang/ (a default export {key: text}, the
 // app's pattern: pages/lang/en.js is the reference, tools/check_app_text.py checks the others). The language: ?lang=
 // else the last one picked here, else the browser's; English fills missing keys.
 import en from "./lang/en.js";

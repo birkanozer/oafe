@@ -107,7 +107,7 @@ bool running(const Inputs &in, Kind k)
     case Kind::Motus: return motusInstall(in);
     case Kind::All: return is(in.all, "checking") || is(in.all, "running");
     case Kind::Catalog:
-        return in.cat == catapi::Phase::Build || in.cat == catapi::Phase::Waiting || in.cat == catapi::Phase::Upload;
+        return in.cat == catapi::Phase::Upload;
     }
     return false;
 }
@@ -124,12 +124,7 @@ Verdict cancelVerdict(const Inputs &in, Kind k)
     case Kind::Iris: return in.iris == updapi::Phase::Downloading && in.irisGot == 0 ? Verdict::Ok : Verdict::NotNow;
     case Kind::Motus: return motusBeforeLoader(in.motus) ? Verdict::Ok : Verdict::NotNow;
     case Kind::All: return is(in.all, "checking") || is(in.allStep, "motus") ? Verdict::Ok : Verdict::NotNow;
-    case Kind::Catalog:
-    {
-        const bool finishing = in.catAssembling || (in.catFiles && in.catFile >= in.catFiles);
-        return in.cat == catapi::Phase::Upload || (in.cat == catapi::Phase::Build && finishing) ? Verdict::NotNow
-                                                                                                : Verdict::Ok;
-    }
+    case Kind::Catalog: return Verdict::NotNow;  // the phone that uploads stops it
     }
     return Verdict::NoJob;
 }
@@ -187,8 +182,7 @@ bool toJson(const Inputs &in, char *out, size_t cap)
         job(Kind::All, in.all, ex, in.allPercent);
     }
     if (running(in, Kind::Catalog))
-        job(Kind::Catalog, catapi::phaseName(in.cat), "",
-            in.cat == catapi::Phase::Build && in.catFiles ? pct(in.catFile, in.catFiles) : -1);
+        job(Kind::Catalog, catapi::phaseName(in.cat), "", -1);
     add("%s", "]}");
     return ok;
 }

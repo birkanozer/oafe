@@ -83,8 +83,8 @@ FINDER_GUIDE = dict(GUIDE, source="loop", position="finder", scale=7.9, calScale
 RUNNING = {"state": "exposing", "mode": "preset", "id": "M42_10s_x4_n12_20261201204512", "count": 12, "done": 4, "exp": 10, "gain": 4,
            "over": True, "sat": 1.8}
 METERING = {"state": "metering", "mode": "auto", "id": "", "count": 10, "done": 0, "exp": 0, "gain": 2, "over": False, "sat": 0.0}
-NO_CAM = {"ok": False, "state": "failed", "error": "0x105", "sensor": "", "streamPort": 0}
-CATALOGS = {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes": 16100672, "internet": True, "phase": "idle",
+NO_CAM = {"ok": False, "state": "failed", "error": "0x105", "sensor": ""}
+CATALOGS = {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes": 16100672, "phase": "idle",
             "piece": 65536, "what": "stars", "objects": {"present": True, "count": 14023, "bytes": 334032, "source": "OpenNGC v20260501",
                                                          "sha": "", "time": 1796165112}, "ids": {"present": True, "stars": 1052317}}
 SET = "section[data-page=settings] "
@@ -95,10 +95,10 @@ POINT_M42 = [typ("#ptSearch", "M42"), until("document.querySelector('#ptList li'
 FRAMES = until("document.querySelector('#imNights details[open] li.frow:has(.acts button)')")
 FIRST_RUN = "document.querySelector('#imNights details[open] li.frow:has(.acts button)')"
 
-# The activity banner: a session and an Iris update that can still be stopped, and a catalog build.
+# The activity banner: a session and an Iris update that can still be stopped, and a catalog upload.
 BANNER = {"jobs": [{"kind": "light", "state": "exposing", "done": 7, "count": 12, "cancel": True},
                    {"kind": "iris", "state": "downloading", "percent": 0, "cancel": True},
-                   {"kind": "catalog", "state": "build", "percent": 38, "cancel": True}]}
+                   {"kind": "catalog", "state": "upload", "cancel": False}]}
 
 JOBS = [
     # 01 Status
@@ -128,7 +128,7 @@ JOBS = [
     {"name": "03-adjust-02-hold", "page": "adjust", "js": [click("#adSub [data-sub=hold]")]},
     {"name": "03-adjust-03-align", "page": "adjust", "js": [ALIGN]},
     {"name": "03-adjust-04-align-ready", "page": "adjust", "js": [ALIGN], "mock_lx": NOT_READY, "clip": "#alSolve > h2|#alGo",
-     "mock": {"/api/catalog": {"card": True, "present": False, "internet": False, "phase": "idle"}}},
+     "mock": {"/api/catalog": {"card": True, "present": False, "phase": "idle"}}},
     {"name": "03-adjust-05-align-running", "page": "adjust", "js": [ALIGN, run("speed=1")], "step_wait": 13,
      "clip": "#alSolve > h2|#alStages|#alMsg"},
     {"name": "03-adjust-06-align-done", "page": "adjust", "js": [ALIGN, run("speed=6")], "step_wait": 12, "clip": "#alSolve > h2|#alTest"},
@@ -200,19 +200,18 @@ JOBS = [
     {"name": "06-settings-13-sd-format", "page": "settings", "sub": "sd", "js": [click("#sdFormat")], "clip": "#sdInfo|#sdConfirm|#sdMsg"},
     {"name": "06-settings-14-sd-catalogs", "page": "settings", "sub": "sd", "mock": {"/api/catalog": CATALOGS},
      "clip": SET + "h2[data-t=catTitle]|" + SET + "p[data-t=catCredit]"},
-    {"name": "06-settings-15-sd-build", "page": "settings", "sub": "sd", "clip": SET + "h2[data-t=catTitle]|" + SET + "p[data-t=catCredit]",
-     "mock": {"/api/catalog": {"card": True, "present": False, "stars": 0, "mag": 0, "bytes": 0, "internet": True, "phase": "build",
-                               "what": "stars", "step": "download", "file": 6, "files": 21, "got": 47185920, "found": 612304,
-                               "eta": 540, "piece": 65536, "objects": {"present": False, "count": 0}, "ids": {"present": False, "stars": 0}}}},
+    {"name": "06-settings-15-sd-build", "page": "settings", "sub": "sd", "js": [click("#catBuild")], "one": True,  # the question, never the download
+     "mock": {"/api/catalog": {"card": True, "present": False, "stars": 0, "mag": 0, "bytes": 0, "phase": "idle", "what": "stars",
+                               "piece": 65536, "objects": {"present": False, "count": 0}, "ids": {"present": False, "stars": 0}}}},
     {"name": "06-settings-16-update", "page": "settings", "sub": "upd", "clip": "#setTabs|" + SET + "div[data-sub=upd] h2:last-of-type|" + SET + "div[data-sub=upd] p.hint:last-child"},
     {"name": "06-settings-17-update-newer", "page": "settings", "sub": "upd", "clip": "#setTabs|#updMsg|#updInstall",
      "mock": {"/api/update": {"current": "0.17.0", "latest": "v0.18.0", "internet": True, "newer": True, "quiet": True, "phase": "idle",
                               "channel": "stable", "official": True, "ahead": False}}},
     # 90 shots that belong to no page
     # "one": the shot is the activity strip at the top; the rest of the page repeats 04-camera-00
-    {"name": "90-common-03-activity-banner", "page": "camera", "js": [click("#jobs .chip:last-child")], "one": True,
+    {"name": "90-common-03-activity-banner", "page": "camera", "js": [click("#jobs [data-kind=iris]")], "one": True,
      "mock": {"/api/jobs": BANNER}},
-    {"name": "90-common-04-activity-stop", "page": "camera", "js": [click("#jobs .chip:last-child"), click("#jobs .jobStop")],
+    {"name": "90-common-04-activity-stop", "page": "camera", "js": [click("#jobs [data-kind=iris]"), click("#jobs .jobStop")],
      "mock": {"/api/jobs": BANNER}},
     {"name": "90-common-01-help", "page": "status", "js": [help_btn("help_stState")]},
     {"name": "90-common-02-banner-password", "page": "status", "mock": {"/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2,

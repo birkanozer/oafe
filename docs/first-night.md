@@ -7,18 +7,18 @@ bench checks: [bench-test.md](bench-test.md).
 ## Before leaving
 
 - [ ] Put a stars.bin you built on the card as `OAC/CATALOG/stars.bin` (card reader, Settings > SD card > Star
-      catalog upload, or OAC Iris (the camera module)'s own Tycho-2 build over a hotspot). Put the card in Iris.
+      catalog upload), or build it there on the phone page (Build from Tycho-2). Put the card in OAC Iris (the camera module).
 - [ ] Charge the power bank (15 V PD) and the phone.
-- [ ] Phone hotspot with **mobile data** saved in Iris (Settings > Network): needed for the catalog build and the
-      GitHub update check. Everything else works on `OAC-Iris` alone.
+- [ ] Phone hotspot with **mobile data** saved in Iris (Settings > Network): needed for the GitHub update check,
+      and for the catalog build with the phone on the same hotspot. Everything else works on `OAC-Iris` alone.
 - [ ] Iris is on the beta you are testing (Settings > Update shows its version).
 
 ## Set-up
 
 - [ ] Power OAC Motus (the mount controller) and Iris (cable: 15 V, not USB; power Motus off before plugging it).
 - [ ] Phone on `OAC-Iris` (Own WiFi Auto: ~20 s after power-up with a hotspot saved, and none while Iris is on
-      that hotspot: put the phone on the hotspot then), open `http://oac.local` (or `http://192.168.4.1`).
-- [ ] Settings > Setup: time (automatic from the phone) and site (GPS hop or typed).
+      that hotspot: put the phone on the hotspot then), open `https://oac.local` (or `https://192.168.4.1`; tap through the certificate warning once).
+- [ ] Settings > Setup: time (automatic from the phone) and site (the phone's location or typed).
 - [ ] Align the mount to the OAE marks by eye (RA counterweight down, DEC along the polar axis) and set home (LCD
       Adjust > Set home all, or the phone's Adjust > Set home for all). The automatic alignment (below) refines it: ALT/AZ with the
       motors, then home itself from a plate solve.

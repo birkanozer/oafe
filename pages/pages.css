@@ -1,4 +1,4 @@
-/* The calculator and explainer (night red on black, like the Iris page and loc.html). */
+/* The calculator and explainer (night red on black, like the Iris page). */
 :root { color-scheme:dark; --fg:#dd4444; --dim:#c83c3c; --line:#3a1414; --btn:#140606; --bd:#822; }
 * { box-sizing:border-box; }
 body { margin:0; background:#000; color:var(--fg); font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }

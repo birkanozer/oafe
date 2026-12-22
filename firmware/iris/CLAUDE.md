@@ -1,6 +1,6 @@
 # CLAUDE.md (firmware/iris/)
 
-OAC Iris (ESP32-S3 CAM): phone hotspot or own access point, plain HTTP app + WebSocket `/ws` + TCP :4030, one arbiter
+OAC Iris (ESP32-S3 CAM): phone hotspot or own access point, HTTPS app + WebSocket `/ws` + TCP :4030, one arbiter
 in front of the Robin E3's USART2. Root `CLAUDE.md` rules apply. This file holds only what you need before touching the
 code. On demand:
 
@@ -79,8 +79,12 @@ Run from `firmware/iris/` with `../../.venv/bin/pio` (Windows: `../../.venv/Scri
 - **Threading rule.** The arbiter, framers, poller and WiFi glue run only in the Arduino loop task. The httpd task hands
   bytes over through queues and one pending-request slot (`net/Ws`, `net/Http`): never call the arbiter or `wifi::*`
   from it. Keep a loop pass under 5 ms (STOP latency).
-- **Sockets.** lwIP has 16, all spoken for (httpd 5 + 3, :4030 4, live view 3, one outbound HTTPS). A new server or
-  client slot must take its sockets from one of these; an outbound client shares the `net/Outbound` slot.
+- **Sockets.** lwIP has 22, all spoken for (httpd 8 + 2, front door 7, :4030 4, one outbound HTTPS). A new
+  server or client slot must take its sockets from one of these; an outbound client shares the `net/Outbound` slot.
+- **HTTPS sockets belong to `net/Tls`.** Never a raw `send`/`recv`/`shutdown`/`setsockopt` timeout on one: `tls::end`,
+  `http::SendTimeout`, `http::asyncDone` (never `httpd_sess_trigger_close` or `httpd_req_async_handler_complete`).
+- **The httpd task's waits are bounded** (`core/HttpWait`), since every WebSocket STOP waits behind them: a longer body
+  read needs `ws::Upload` and a new worst case in the code map ("Sockets").
 - **Internal RAM and TLS.** Internal RAM runs out first; PSRAM has megabytes. The rules (reasons in the code map):
   - `net/TlsMem::begin()` stays first in `setup()`; no second allocator, no TLS option that pins buffers internal.
   - Every outbound HTTPS session goes through `net/Update` `open()`: it logs the heap and
@@ -188,7 +192,8 @@ Run from `firmware/iris/` with `../../.venv/bin/pio` (Windows: `../../.venv/Scri
   `nights::stackJpg`, the night through `nights::nightOf`. Names are UTC; parsers must take the old and the new form. A
   night's `DARKRUNS` is read, never written. Code map: "The card's tree".
 - **The catalog is data with its own licence.** `stars.bin` and `stars.ids` (Tycho-2, CC BY-NC) and `objects.bin`
-  (OpenNGC, CC BY-SA) are never committed or shipped: Iris or a PC builds them. `core/Tycho` and `core/Objects` must
-  stay byte-identical to `tools/make_catalog.py` and `tools/make_objects.py`: change both and regenerate the fixtures
+  (OpenNGC, CC BY-SA) are never committed or shipped: the phone page or a PC builds them, never Iris. `app/catwork.js`
+  (the page's builder) must stay byte-identical to `tools/make_catalog.py` and `tools/make_objects.py`: change both (and
+  the readers, `core/Solve`, `core/Stars`, `core/Tycho`, `core/Objects`), raise `FORMAT` in `catwork.js` and regenerate the fixtures
   (`make_tycho_fixture.py`, `make_objects.py --fixture`). Writes go through `hw/Catalog`; a new heavy card writer must
-  be in its `stopReason()`.
+  be in its `gate()`.

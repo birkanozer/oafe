@@ -307,6 +307,15 @@ TEST(UpdateApiTest, RollbackRule)
     EXPECT_EQ(versionAllowed(nullptr, "0.12.0", true), Allow::Bad);
 }
 
+TEST(UpdateApiTest, UploadTooSlow)
+{
+    EXPECT_FALSE(uploadTooSlow(9999, 0, 120000, 4096));  // the first 10 s are free (the timeouts end a silent one)
+    EXPECT_TRUE(uploadTooSlow(10000, 40959, 120000, 4096));
+    EXPECT_FALSE(uploadTooSlow(10000, 40960, 120000, 4096));
+    EXPECT_FALSE(uploadTooSlow(119999, 4000000, 120000, 16384));
+    EXPECT_TRUE(uploadTooSlow(120000, 4000000, 120000, 16384));
+}
+
 TEST(UpdateApiTest, DrainStep)
 {
     EXPECT_EQ(drainStep(10000, 65536, 2048), 2048u);

@@ -1,6 +1,6 @@
 import { pid } from "./pid.js";
 
-// The LX200 link: WebSocket /ws on the page's own origin, through Iris's arbiter to Motus.
+// The LX200 link: WebSocket /ws (wss on HTTPS) on the page's own origin, through Iris's arbiter to Motus.
 // The socket carries raw reply bytes, so the page frames them itself by the command's reply shape (Iris's
 // core/ReplyShape.cpp, docs/lx200-extensions.md): one reply-bearing command in flight, replies in order. Replies come
 // as text frames; binary frames are Iris's status pushes (push.js), which come only after the page asked for them.
@@ -169,7 +169,7 @@ function drop() {
 
 export function connect() {
   try {
-    sock = new WebSocket("ws://" + location.host + "/ws?id=" + pid); // the id: Iris's prime rule (pid.js)
+    sock = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?id=" + pid); // the id: Iris's prime rule (pid.js)
   } catch (e) {
     return retry();
   }
@@ -196,6 +196,9 @@ export function connect() {
   };
   sock.onerror = () => sock.close();
 }
+// The page goes away: Chrome keeps a left page, its socket open, for the Back button, and two of those take both of
+// Iris's places, so the page loaded next would wait ~20 s for one. A page brought back connects again (onclose).
+export const hangUp = () => sock && sock.close();
 function retry() {
   // A stop owed: a few quick tries, then the normal backoff (an Iris that stays down is not hammered).
   if (owed.size && fast < 5) {

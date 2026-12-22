@@ -309,13 +309,4 @@ export default {
   cmpDead: "Görüntü motoru durdu (büyük olasılıkla bellek yetmedi). Sayfayı yeniden yükleyin ve daha az ya da daha küçük görüntü açın.",
   cmpBad: "{0} açılmadı: {1}.",
   cmpErrs: {"notfits": "FITS ya da JPEG dosyası değil", "bitpix": "bu sayfanın okumadığı bir piksel biçimi (BITPIX)", "naxis": "2B görüntü ya da RGB küpü değil", "short": "dosya yarım kalmış", "jpeg": "JPEG çözülemedi", "read": "dosya okunamadı"},
-  locTitle: "OpenAstroCam konum",
-  locQ: "Konumunuz şu adrese gönderilsin mi?",
-  locSend: "Gönder",
-  locCancel: "Vazgeç",
-  locCancelled: "Gönderilmedi. Bu sekmeyi kapatabilirsiniz.",
-  locSent: "Konum OAC Iris sayfasına gönderildi. Bu sekmeyi kapatabilirsiniz.",
-  locBack: "OAC Iris sayfasına dönülüyor…",
-  locBad: "Dönüş adresi geçersiz: bu sayfa yalnızca yerel ağdaki OAC Iris'e döner.",
-  locNote: "Konumunuz yalnızca OAC Iris (kamera modülü) sayfasına gider; bu site hiçbir şey kaydetmez veya göndermez.",
 };

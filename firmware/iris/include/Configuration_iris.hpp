@@ -28,7 +28,7 @@
 #define OAC_AP_CHANNEL 1  // 1..13 (follows the hotspot's channel while joined)
 #endif
 #ifndef OAC_MDNS_HOST
-#define OAC_MDNS_HOST "oac"  // http://oac.local; lowercase letters, digits, '-'
+#define OAC_MDNS_HOST "oac"  // https://oac.local; lowercase letters, digits, '-'
 #endif
 
 // A home network Iris also joins (beside its own access point, while no phone is on it): added to the saved list

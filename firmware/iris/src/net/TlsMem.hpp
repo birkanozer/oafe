@@ -7,11 +7,12 @@
 // is built with CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC: every TLS buffer from internal RAM, ~40 KB per session with two
 // ~17 KB blocks, which a running Iris (camera DMA, task stacks, WiFi, lwIP, httpd) could not give (field report
 // 2026-12-01: mbedtls_ssl_setup -0x7F00). begin() replaces that allocator through mbedtls_platform_set_calloc_free:
-// every block from PSRAM first, internal RAM as the fallback. It covers every mbedTLS user (esp_http_client sessions, the WiFi supplicant, SHA-512 of the signature
+// every block from an own piece of PSRAM (cfg::kTlsArena), then other PSRAM, internal RAM as the last fallback. It covers every mbedTLS user (esp_http_client sessions, the WiFi supplicant, SHA-512 of the signature
 // check).
 namespace iris::tlsmem
 {
-void begin();  // setup(), before wifi::begin()
+void begin();      // setup(), before wifi::begin()
+void openSmall();  // the end of setup(): PSRAM's own heap for small objects (cfg::kPsramSmall)
 
 // mbedTLS allocations that found no memory anywhere since boot, in any task (the console's `status`, the logs).
 uint32_t fails();
@@ -36,7 +37,8 @@ Heap heap();
 void lowReset();
 uint32_t low();
 
-// "internal free 123456 largest 45056 min 98304, PSRAM free 6123456 largest 4194304, TLS alloc fails 0" (cap >= 128).
+// "internal free 123456 largest 45056 min 98304, PSRAM free 6123456 largest 4194304, TLS arena low
+// 204800, alloc fails 0" (cap >= 192). The arena's low is its least free since boot.
 void describe(char *out, size_t cap);
 // blog line "heap <where>: " + describe().
 void log(const char *where);

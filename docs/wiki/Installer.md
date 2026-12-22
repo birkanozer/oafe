@@ -92,7 +92,7 @@ bash install.sh [options]
      connects under reset, so wire the board's NRST (RST) pin to the ST-Link's RST too.
    - ESP32: unplug the controller <-> ESP32 cable while the ESP32's own USB is connected, press Enter; it lists the USB
      serial ports (the ESP32-S3 is USB id 303A), uploads bootloader, partitions and app, then tells you the WiFi to
-     join and to open `http://oac.local` (or `http://192.168.4.1`).
+     join and to open `https://oac.local` (or `https://192.168.4.1`; the browser warns once about the certificate).
 
 It never writes under `backup/` (the factory flash image), never runs `sudo` or installs outside the folder without a
 yes from you (unattended runs never do), and logs to `install.log` (git-ignored, passwords masked).

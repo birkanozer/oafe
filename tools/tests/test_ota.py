@@ -1,4 +1,7 @@
-"""tools/ota.py: the .sig check and the refusal hints (no network)."""
+"""tools/ota.py: the .sig check, the refusal hints, https or http (loopback only)."""
+import contextlib
+import io
+import socket
 import sys
 import tempfile
 import unittest
@@ -30,6 +33,25 @@ class OtaTest(unittest.TestCase):
         with self.assertRaisesRegex(ota.OtaError, "--downgrade"):
             ota.check(409, {"ok": False, "error": "older"}, "Iris upload")
 
+
+
+class SchemeTest(unittest.TestCase):
+    def setUp(self):
+        ota.SCHEME.clear()
+        self.addCleanup(ota.SCHEME.clear)
+
+    def test_an_iris_without_port_443_gets_http(self):
+        with socket.socket() as s:  # bound, not listening: refused
+            s.bind(("127.0.0.1", 0))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(ota.scheme("127.0.0.1", s.getsockname()[1]), "http")
+                self.assertEqual(ota.scheme("127.0.0.1"), "http")  # found once, said once
+            self.assertEqual(out.getvalue().count("using http "), 1)
+
+    def test_the_self_made_certificate_is_taken_for_iris_only(self):
+        self.assertFalse(ota.device_tls().check_hostname)
+        self.assertNotIn("CERT_NONE", (Path(ota.__file__).parent / "installer.py").read_text(encoding="utf-8"))
 
 
 class PartTest(unittest.TestCase):

@@ -151,20 +151,11 @@ TEST(JobsTest, UpdateAllOwnsMotusSteps)
     EXPECT_EQ(cancelVerdict(in, Kind::All), Verdict::NoJob);
 }
 
-TEST(JobsTest, CatalogBuild)
+TEST(JobsTest, CatalogUpload)
 {
     Inputs in;
-    in.cat      = catapi::Phase::Build;
-    in.catFile  = 8;
-    in.catFiles = 21;
-    EXPECT_EQ(json(in), "{\"jobs\":[{\"kind\":\"catalog\",\"state\":\"build\",\"percent\":38,\"cancel\":true}]}");
-    in.catAssembling = true;
-    EXPECT_EQ(cancelVerdict(in, Kind::Catalog), Verdict::NotNow);
-    in.catAssembling = false;
-    in.cat           = catapi::Phase::Waiting;  // stopped for now, resumes on its own: cancel ends the wait
-    EXPECT_EQ(cancelVerdict(in, Kind::Catalog), Verdict::Ok);
-    EXPECT_NE(json(in).find("\"state\":\"waiting\",\"cancel\":true"), std::string::npos);  // no percent while waiting
-    in.cat = catapi::Phase::Upload;  // a phone upload is not a build
+    in.cat = catapi::Phase::Upload;  // only the phone that sends it stops it
+    EXPECT_EQ(json(in), "{\"jobs\":[{\"kind\":\"catalog\",\"state\":\"upload\",\"cancel\":false}]}");
     EXPECT_EQ(cancelVerdict(in, Kind::Catalog), Verdict::NotNow);
     for (catapi::Phase p : {catapi::Phase::Idle, catapi::Phase::Done, catapi::Phase::Failed})
     {
@@ -194,8 +185,7 @@ TEST(JobsTest, WorstCaseFits)
     in.allStep     = "install";
     in.allStepNo   = in.allSteps = 4;
     in.allPercent  = 100;
-    in.cat         = catapi::Phase::Build;
-    in.catFile     = in.catFiles = 21;
+    in.cat         = catapi::Phase::Upload;
     const std::string s = json(in);
     EXPECT_NE(s, "<fail>");
     EXPECT_LT(s.size(), kBodyMax);
@@ -214,21 +204,6 @@ TEST(JobsTest, UpdateAllLaterStepsAreNotNowEvenWithMotusPhaseToCancel)
         EXPECT_EQ(cancelVerdict(in, Kind::All), Verdict::NotNow) << step;
         EXPECT_EQ(cancelVerdict(in, Kind::Motus), Verdict::NoJob) << step;
     }
-}
-
-TEST(JobsTest, CatalogAssemblyAndTheLastFileAreNotCancellable)
-{
-    Inputs in;
-    in.cat           = catapi::Phase::Build;
-    in.catAssembling = true;
-    in.catFile       = in.catFiles = 21;
-    EXPECT_EQ(json(in), "{\"jobs\":[{\"kind\":\"catalog\",\"state\":\"build\",\"percent\":100,\"cancel\":false}]}");
-    in.catAssembling = false;  // the objects build: read-back, hash and swap after its last file ignore a cancel
-    EXPECT_EQ(cancelVerdict(in, Kind::Catalog), Verdict::NotNow);
-    in.catFile = 20;
-    EXPECT_EQ(cancelVerdict(in, Kind::Catalog), Verdict::Ok);
-    in.catFile = in.catFiles = 0;  // no file count yet (a build just started)
-    EXPECT_EQ(cancelVerdict(in, Kind::Catalog), Verdict::Ok);
 }
 
 TEST(JobsTest, IrisBytesWrittenWithNoTotalAndPercentClamp)

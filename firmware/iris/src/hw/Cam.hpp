@@ -3,13 +3,13 @@
 #include <esp_http_server.h>
 
 // Camera (esp32-camera from the Arduino core, Apache-2.0; pins and tunables in IrisConfig.hpp). One task owns the
-// sensor: init (at boot, then only on request), settings, frame grabs and the MJPEG live view server. The
+// sensor: init (at boot, then only on request), settings, frame grabs and the live view's frames. The
 // HTTP handlers only read its published state and leave requests for it, so a slow viewer or a long frame never holds
 // up the main httpd or the loop. With no camera, or a failed init, everything else keeps working (ok:false).
 //
-// - Live view: GET http://<iris>:cfg::kCamStreamPort/stream -> multipart/x-mixed-replace MJPEG (boundary oacframe),
-//   own raw-socket server. One viewer; another connection gets 503, as does any while the camera is not ready. 403 for
-//   a Host that does not name Iris on that port, 404 for another path, 400 for another method.
+// - Live view: GET /stream?id=<phone id> -> multipart/x-mixed-replace MJPEG (boundary oacframe), sent by the camera
+//   task on the request's own session. One viewer; another gets 503, as does any while the camera is not ready. 403 for
+//   a Host that does not name Iris, 409 {"error":"notprime"} without a controlling phone's id.
 // - GET /api/cam -> core/CamApi.hpp camStatusJson.
 // - POST /api/cam, a flat JSON object: {"framesize":"SVGA","quality":10,"aec":false,"exposure":800,"agc":false,
 //   "gain":8,"vflip":true,"hmirror":false} (any subset) or {"init":true} (retry a failed init; no-op when ready).
@@ -24,6 +24,7 @@ bool begin();  // setup(): starts the camera task (it inits the camera itself); 
 esp_err_t getCam(httpd_req_t *req);         // GET /api/cam (registered by http::begin())
 const char *statusBody(char *out, size_t cap);  // httpd task: GET /api/cam's body, its status line (nullptr: none)
 esp_err_t postCam(httpd_req_t *req);        // POST /api/cam
+esp_err_t getStream(httpd_req_t *req);      // GET /stream
 
 // For autofocus only (one caller, its own task; blocks up to timeoutMs: never from the loop or the httpd task). A copy
 // of a live view frame (JPEG, the current frame size and settings) the camera task took after dropping

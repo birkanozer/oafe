@@ -127,7 +127,7 @@ Piece pieceVerdict(uint64_t offset, size_t len, uint64_t total, bool active, uin
 }
 
 
-const char *startVerdict(const Gate &g, bool build, uint64_t bytes)
+const char *startVerdict(const Gate &g, uint64_t bytes)
 {
     if (!g.mounted)
         return "nocard";
@@ -135,10 +135,6 @@ const char *startVerdict(const Gate &g, bool build, uint64_t bytes)
         return "session";
     if (g.busy)
         return "busy";
-    if (build && !g.internet)
-        return "offline";
-    if (build && !g.quiet)
-        return "mount busy";
     constexpr uint64_t kMarginMB = 8;
     if (bytes && (bytes >> 20) + 1 + kMarginMB > g.freeMB)
         return "space";
@@ -151,10 +147,6 @@ const char *phaseName(Phase p)
     {
     case Phase::Upload:
         return "upload";
-    case Phase::Build:
-        return "build";
-    case Phase::Waiting:
-        return "waiting";
     case Phase::Done:
         return "done";
     case Phase::Failed:
@@ -168,7 +160,7 @@ const char *phaseName(Phase p)
 size_t statusJson(const Status &s, size_t piece, char *out, size_t cap)
 {
     char err[48] = "";
-    if ((s.phase == Phase::Failed || s.phase == Phase::Waiting) && s.error)
+    if (s.phase == Phase::Failed && s.error)
         std::snprintf(err, sizeof(err), ",\"error\":\"%s\"", s.error);
     char obj[320];
     std::snprintf(obj, sizeof(obj),
@@ -183,14 +175,11 @@ size_t statusJson(const Status &s, size_t piece, char *out, size_t cap)
     const int n = std::snprintf(
         out, cap,
         "{\"card\":%s,\"present\":%s,\"stars\":%lu,\"bytes\":%lu,\"mag\":%.1f,\"source\":\"%s\",\"sha\":\"%s\","
-        "\"phase\":\"%s\",\"got\":%lu,\"total\":%lu,\"step\":\"%s\",\"file\":%u,\"files\":%u,\"found\":%lu,"
-        "\"eta\":%lu,\"internet\":%s,\"piece\":%lu%s%s}",
+        "\"phase\":\"%s\",\"got\":%lu,\"total\":%lu,\"piece\":%lu%s%s}",
         s.card ? "true" : "false", s.present ? "true" : "false", static_cast<unsigned long>(s.present ? s.stars : 0),
         static_cast<unsigned long>(s.present ? s.bytes : 0), s.present ? static_cast<double>(s.mag) : 0.0,
         s.present ? s.source : "", s.present ? s.sha : "", phaseName(s.phase), static_cast<unsigned long>(s.got),
-        static_cast<unsigned long>(s.total), s.assembling ? "assemble" : "download",
-        static_cast<unsigned>(s.file), static_cast<unsigned>(s.files), static_cast<unsigned long>(s.found),
-        static_cast<unsigned long>(s.etaS), s.internet ? "true" : "false", static_cast<unsigned long>(piece), err, obj);
+        static_cast<unsigned long>(s.total), static_cast<unsigned long>(piece), err, obj);
     return n > 0 && static_cast<size_t>(n) < cap ? static_cast<size_t>(n) : 0;
 }
 }  // namespace iris::catapi

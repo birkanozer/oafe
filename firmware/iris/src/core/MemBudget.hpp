@@ -132,7 +132,7 @@ struct MemNeed
 // of RAW frame buffers (kMemRawFrame full resolution, kMemSessionRaw a binned run): the live view's buffers come back
 // first, so this is a PSRAM total only. Internal RAM is left to the RAW init and the run's
 // own allocations (they end the run with "lowmem"): what is free internally when the request comes is no guide (a
-// catalog build or a download gives its blocks back when a session starts, the live view its DMA buffer).
+// download gives its blocks back when a session starts, the live view its DMA buffer).
 MemNeed memNeedRaw(uint32_t extraPsram, uint32_t frames = kMemRawFrame);
 // A stack of `frames` (its memStackPsram and memStackBlock; 0: not known yet, a re-stack: the peaks over every count).
 // restack: POST /api/cam/stack, which also takes its own card buffer.

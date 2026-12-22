@@ -45,10 +45,6 @@ Nets readNets();                  // any task
 // Arbiter::quiet() as last seen by the loop (no client command, no recent motion): gates updates and their reboot.
 void setMountQuiet(bool quiet);  // loop task, every pass
 bool mountQuiet();               // any task
-// The mount moves (a motion command in the last 5 s, Motus's :XU moving state, or one of Iris's own runs);
-// unlike mountQuiet() a client's status polls do not count. Gates the catalog build.
-void setMountMoving(bool moving);  // loop task, every pass
-bool mountMoving();                // any task
 
 // Iris's own last :XU#, :GR#, :GD# replies as they came ('#' included), for the mnt push (core/Push mntBody).
 // xuMs: millis() of that :XU# reply, 0 while there is none.

@@ -11,11 +11,11 @@ with OpenAstroTech or OpenAstro (openastro.net). "OAE" names the mount, "Robin E
 
 - **OAC Motus**, `firmware/motus/`: the mount controller, an OpenAstroTracker-Firmware (OAT) v1.14.0 fork on the MKS
   Robin E3 v1.1 (STM32F103RC) and other 3D-printer boards. It owns motion, limits, homing and settings.
-- **OAC Iris**, `firmware/iris/`: the ESP32-S3 camera module (phone hotspot or own access point, plain HTTP,
-  WebSocket, TCP :4030). It shares the Motus UART between clients through one arbiter, one command in flight. **Read
+- **OAC Iris**, `firmware/iris/`: the ESP32-S3 camera module (phone hotspot or own access point, HTTPS with its own
+  certificate, WebSocket, TCP :4030). It shares the Motus UART between clients through one arbiter, one command in flight. **Read
   `firmware/iris/CLAUDE.md` before touching it.**
-- `app/`: the phone page Iris serves; it owns the astronomy math and the UI. `pages/`: the GitHub Pages site (location
-  hop, imaging calculator and explainer, image compare).
+- `app/`: the phone page Iris serves; it owns the astronomy math and the UI. `pages/`: the GitHub Pages site (imaging
+  calculator and explainer, image compare).
 - `firmware/loader/` the Motus loader, `firmware/common/` code both parts link, `tools/`, `docs/`, `hardware/`.
 
 ## Workflow
@@ -115,8 +115,8 @@ Settings and data
   committed. `app/reach.js` is a byte copy of `pages/reach.js`, equal to `reach_estimate.py`.
 
 Phone and network
-- Plain HTTP only: no HTTPS, certificates, PWA or service worker on Iris (D1). Phone GPS comes through the Pages hop
-  (D2).
+- HTTPS only, one self-signed certificate per device kept in NVS; port 80 only redirects, no HSTS ever. No PWA or
+  service worker. The phone reads its own location. TCP :4030 and the USB console stay plain (m32, reverses D1, D2).
 - One controlling phone; the others watch, STOP or take control. Tools without `Origin`, TCP :4030 and the USB console
   control too, but a tool's GET needs `X-OAC-Tool: 1`.
 - Guiding is automatic, with no Start button: a STOP ends it until tracking is on again, any other move pauses it.

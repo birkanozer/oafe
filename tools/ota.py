@@ -13,12 +13,16 @@ ST-Link (tools/installer.py, or pio run -e robin_e3 -t upload). A custom Iris re
   python tools/ota.py channel stable|beta
   python tools/ota.py check
 
-Standard library only. Uses plain HTTP to Iris (http://oac.local or the address the phone page shows).
+Standard library only. Talks HTTPS to Iris (oac.local or the address the phone page shows) without checking its
+self-made certificate, or plain HTTP to one from before HTTPS (v0.24.0-beta.2 and older): the image's signature, which
+Iris checks, is the protection. The first line says which one is used.
 """
 import argparse
 import http.client
 import json
 import re
+import socket
+import ssl
 import sys
 import time
 
@@ -29,13 +33,43 @@ class OtaError(Exception):
     pass
 
 
+def device_tls():
+    """For Iris only, never for a download: its certificate is self-made, so nothing could vouch for it."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+SCHEME = {}  # host -> "https" or "http", found once per run
+
+
+def scheme(host, port=443):
+    """https when the host completes a TLS handshake, else http: tried without a request, so nothing is sent twice."""
+    if host not in SCHEME:
+        try:
+            with socket.create_connection((host, port), timeout=10) as s, device_tls().wrap_socket(s, server_hostname=host):
+                SCHEME[host] = "https"
+        except socket.gaierror:
+            raise  # no such name: http would not find it either
+        except OSError:
+            SCHEME[host] = "http"
+        print(f"{host}: using {SCHEME[host]}" + ("" if SCHEME[host] == "https" else " (no answer on port 443: an Iris from before HTTPS?)"))
+    return SCHEME[host]
+
+
 def request(host, method, path, body=None, ctype="application/json", timeout=120):
-    c = http.client.HTTPConnection(host, 80, timeout=timeout)
+    if scheme(host) == "https":
+        c = http.client.HTTPSConnection(host, 443, timeout=timeout, context=device_tls())
+    else:
+        c = http.client.HTTPConnection(host, 80, timeout=timeout)
     headers = {"Content-Type": ctype} if body is not None else {}
     c.request(method, path, body=body, headers=headers)
     r = c.getresponse()
     data = r.read()
     c.close()
+    if r.status == 302:  # an update to an HTTPS build finished meanwhile, or port 443 failed only for a moment
+        raise OSError(f"{host} answers over https only: run the command again")
     try:
         j = json.loads(data.decode("utf-8") or "{}")
     except ValueError:

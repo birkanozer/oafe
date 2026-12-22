@@ -168,7 +168,8 @@ power the board up with it, or flash over ST-Link behind the bootloader. These b
 3. In `firmware/iris/`: `pio run -e esp32s3cam -t upload`. This writes the bootloader, the partition table and the
    app. If the upload does not start: hold BOOT, tap RESET, release BOOT, try again.
 4. Unplug the USB cable, power Motus off, plug the link cable back in, power up.
-5. Join the WiFi **`OAC-Iris`** (password `oac12345`) and open `http://oac.local` or `http://192.168.4.1`. Change
+5. Join the WiFi **`OAC-Iris`** (password `oac12345`) and open `https://oac.local` or `https://192.168.4.1` (the browser
+   warns once about the certificate: [Onboarding](Onboarding#the-certificate-warning)). Change
    the password straight away: [Onboarding](Onboarding).
 
 The first install must be done over USB this way (only a PlatformIO build writes the bootloader and partition table).
@@ -180,7 +181,8 @@ over USB.
 Plate solving, polar alignment by solving and "Solve & Sync" need `OAC/CATALOG/stars.bin` on Iris's microSD
 card. The project never ships it (the Tycho-2 data is CC BY-NC); you make it yourself:
 
-- **On Iris:** join it to a phone hotspot with mobile data, then Settings > SD card > **Build from Tycho-2**.
+- **On the phone:** with the phone and Iris on one network with internet (a shared hotspot), Settings > SD card >
+  **Build from Tycho-2**.
 - **On a PC:** `.venv/Scripts/python.exe firmware/iris/tools/make_catalog.py --cache <download folder> --out <folder>/stars.bin`
   (macOS / Linux: `.venv/bin/python`), then upload it from the phone or copy it with a card reader.
 

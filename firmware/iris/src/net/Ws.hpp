@@ -24,11 +24,22 @@ constexpr const char *kRefusedUri = "/ws (refused)";  // never a real path: the 
 
 // Server task
 void attach(httpd_handle_t server);  // call once after httpd_start, before any session opens
-esp_err_t onOpen(httpd_handle_t hd, int fd);
+esp_err_t onOpen(httpd_handle_t hd, int fd);  // refuses a socket that is no net/Tls session: only the front door's come in
+void keepFresh();  // before a full pool closes its least recently used session: never a WebSocket
 void onClose(httpd_handle_t hd, int fd);
 bool match(const char *reference, const char *uri, size_t len);
 esp_err_t handler(httpd_req_t *req);
 esp_err_t refusedHandler(httpd_req_t *req);
+void smallBody();  // a handler is about to read a body of a few hundred bytes (core/HttpWait)
+// While it lives this request's body may take `ms` in all to come in, instead of core/HttpWait's few seconds (which hold
+// again after it): around an upload's reads only, since every other client waits meanwhile.
+struct Upload
+{
+    explicit Upload(uint32_t ms);
+    ~Upload();
+    Upload(const Upload &)            = delete;
+    Upload &operator=(const Upload &) = delete;
+};
 
 // Loop task
 bool begin();  // creates the handoff queue; false when out of memory

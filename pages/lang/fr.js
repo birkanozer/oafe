@@ -309,13 +309,4 @@ export default {
   cmpDead: "Le moteur d'images s'est arrêté (probablement faute de mémoire). Rechargez la page et ouvrez moins d'images ou des images plus petites.",
   cmpBad: "{0} non ouvert : {1}.",
   cmpErrs: {"notfits": "pas un fichier FITS ou JPEG", "bitpix": "un format de pixel (BITPIX) que cette page ne lit pas", "naxis": "pas une image 2D ni un cube RVB", "short": "le fichier est tronqué", "jpeg": "le JPEG n'a pas pu être décodé", "read": "le fichier n'a pas pu être lu"},
-  locTitle: "Position OpenAstroCam",
-  locQ: "Envoyer votre position à cette adresse ?",
-  locSend: "Envoyer",
-  locCancel: "Annuler",
-  locCancelled: "Non envoyée. Vous pouvez fermer cet onglet.",
-  locSent: "Position envoyée à la page d'OAC Iris. Vous pouvez fermer cet onglet.",
-  locBack: "Retour à la page d'OAC Iris…",
-  locBad: "Adresse de retour invalide : cette page ne revient que vers OAC Iris sur le réseau local.",
-  locNote: "Votre position ne va qu'à la page d'OAC Iris (le module caméra) ; ce site n'enregistre et n'envoie rien.",
 };

@@ -815,6 +815,31 @@ void deinitRaw()
     mem::reserveCameraBack();
 }
 
+// The error token of a failed initRaw: the driver says ESP_FAIL or NO_MEM when it finds no memory for its buffers, any
+// other code means the sensor did not answer.
+const char *rawError(esp_err_t e)
+{
+    return e == ESP_FAIL || e == ESP_ERR_NO_MEM ? "lowmem" : "nocam";
+}
+
+// initRaw, tried once more after mem::recover as a session does (its loop also takes its buffers again): bench m32: one
+// probe in dozens found no sensor. nullptr or the error token; the caller's deinitRaw() follows either way.
+const char *startRaw(const Geo &g, const char *what)
+{
+    esp_err_t e = initRaw(g);
+    if (e != ESP_OK)
+    {
+        blog::printf("%s: RAW init %s: recovering\n", what, esp_err_to_name(e));
+        deinitRaw();
+        mem::recover(what);
+        e = initRaw(g);
+    }
+    if (e == ESP_OK)
+        return nullptr;
+    blog::printf("%s: RAW init %s after recovery\n", what, esp_err_to_name(e));
+    return rawError(e);
+}
+
 // SNR RAW, the window of `g` (kFull: 2560x1920 at (32,16)), manual exposure and gain, no flip or mirror (they would move the Bayer phase), the
 // black level calibration off, then the timing. Fills `regs` with what was written (session.txt).
 void setupRaw(const SessionTiming &t, int gainReg, char *regs, size_t cap, const Geo &g = kFull)
@@ -2517,11 +2542,7 @@ void guideLoop(const Job &job, void (*idle)())
     };
     for (;;)
     {
-        if (initRaw(*geo) != ESP_OK)
-        {
-            mem::log("guide loop RAW init failed");
-            error = "lowmem";
-        }
+        error = startRaw(*geo, "guide loop RAW");
         if (!error)
         {
             setupRaw(t, sessionGainReg(curGain), regs, sizeof(regs), *geo);
@@ -2913,7 +2934,7 @@ void capture(const Job &taken, void (*idle)())
                          job.id, esp_err_to_name(e), static_cast<unsigned long>(kMemSessionRaw),
                          static_cast<unsigned long>(kMemRawDma));
             mem::log("RAW init failed");
-            error = "lowmem";
+            error = rawError(e);
         }
         else if (!bufs.ok())
         {
@@ -3697,13 +3718,10 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
     *satPct               = 0;
     mem::log("solve exposure start");
     esp_camera_deinit();  // the live view setup; the camera task re-inits it after this returns
-    const esp_err_t e = initRaw(kFull);
-    if (e != ESP_OK)
+    *error = startRaw(kFull, "solve RAW");
+    if (*error)
     {
-        blog::printf("solve: RAW init %s\n", esp_err_to_name(e));
-        mem::log("solve RAW init failed");
         deinitRaw();
-        *error = "lowmem";
         return -1;
     }
     char regs[400];
@@ -3794,10 +3812,10 @@ int skyShot(double exp, int gain, float *&lum, Star *out, int max, void (*idle)(
     if (*error)
         return -1;
     mem::log("zenith exposure start");
-    if (initRaw(kB2) != ESP_OK)
+    *error = startRaw(kB2, "zenith RAW");
+    if (*error)
     {
         deinitRaw();
-        *error = "lowmem";
         return -1;
     }
     char regs[400];
@@ -3990,7 +4008,7 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
     const bool held = working() || (hold && !chain);
     portEXIT_CRITICAL(&lock);
     if (held || sd::formatting() || autofocus::running() || solve::busy() ||
-        catalog::uploading() ||  // a catalog upload writes the card (a catalog build steps aside instead)
+        catalog::uploading() ||  // it writes the card
         files::deleting())       // net/Files removes files meanwhile
         return StartResult::Busy;
     if (!cam::readySoon())
@@ -3999,8 +4017,7 @@ StartResult start(const SessionStart &q, bool chain, char *id, size_t idCap)
         return StartResult::NoCard;
     if (!sessionFitsCard(q.count, kFrameFileBytes, kStackFileBytes, sd::freeSpaceMB()))
         return StartResult::Space;
-    // A loose PSRAM total (the live view's buffers come back first; none while a catalog build runs, which steps aside and
-    // gives its PSRAM back: mem::refusal); the RAW init and the session's buffers are the exact check (internal RAM too)
+    // A loose PSRAM total (the live view's buffers come back first); the RAW init and the session's buffers are the exact check (internal RAM too)
     // and end the session with "lowmem".
     if (mem::refusal("session", memNeedRaw(kMemSessionPsram + static_cast<uint32_t>(q.count * sizeof(FrameInfo)),
                                            kMemSessionRaw)) ||

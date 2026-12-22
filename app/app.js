@@ -1,6 +1,6 @@
 // Entry: router, header, the docked STOP bar, the mount polls, Status, banners and the automatic clock.
 import { t, errText, getLang, setLang, LANGS, ready } from "./text.js";
-import { link, onLink, send, stop, connect, stopPending, onStopOwed, pageMoving, onMove, lastAct } from "./lx.js";
+import { link, onLink, send, stop, connect, hangUp, stopPending, onStopOwed, pageMoving, onMove, lastAct } from "./lx.js";
 import { $, S, L, parseXu, lockText, on, emit, ask, el, fillGrid, fmtDeg, getJson, postJson, setText, stopMark, stopped, sleep, LINGER_MS } from "./ui.js";
 import "./help.js";
 import * as A from "./astro.js";
@@ -17,7 +17,7 @@ import "./temps.js";
 import "./optics.js";
 import "./guide.js";
 import "./solve.js";
-import { confirmSite } from "./setup.js";
+import { confirmSite, phoneAlt } from "./setup.js";
 import "./net.js";
 import "./jobs.js";
 import "./fresh.js";
@@ -303,6 +303,8 @@ function renderStatus() {
     rows.push([t("alt"), fmtDeg(h.alt), "help_alt"], [t("az"), fmtDeg(h.az), "help_az"]);
   }
   if (S.site) rows.push([t("site"), fmtDeg(S.site.lat, 2) + " " + fmtDeg(S.site.lonEast, 2), "help_site"]);
+  const elev = phoneAlt();
+  if (S.site && elev !== null) rows.push([t("suElev"), Math.round(elev) + " m", "help_suElev"]);
   fillGrid($("stGrid"), rows);
   const flags = [];
   if (xu) {
@@ -363,7 +365,7 @@ function banner() {
     document.querySelector("#setTabs [data-sub=upd]").click();
     emit("updAll");
   }]);
-  // No star catalog on the card and internet: the ~160 MB Tycho-2 build is offered, never started on its own.
+  // No star catalog on the card: the page's ~150 MB Tycho-2 build (net.js) is offered, never started on its own.
   if (S.info && S.info.catMissing && S.page !== "settings") b.push([t("bCatalog"), t("bCatalogGo"), () => {
     location.hash = "#settings";
     document.querySelector("#setTabs [data-sub=sd]").click();
@@ -435,7 +437,10 @@ document.addEventListener("visibilitychange", () => {
   renderBar(); // back from the background: the old state is stale now (timers may have slept)
   if (!document.hidden) poll();
 });
-addEventListener("pagehide", () => emit("hide"));
+addEventListener("pagehide", () => {
+  emit("hide"); // first: a held pad's STOP goes out before the close
+  hangUp();
+});
 
 // First run. The link comes up at once (a STOP owed from before goes out on open); the page waits for the language
 // file at most LANG_WAIT_MS, then shows in English and redraws when a slow file arrives (none: it stays English).

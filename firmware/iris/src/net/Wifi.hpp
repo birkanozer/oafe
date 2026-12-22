@@ -14,7 +14,7 @@ void begin();  // load NVS (migrating the single hotspot of earlier versions); c
 // Motus's state, Iris's runs) or the focus moves (aborts a running scan); apClients: phones on the own access point
 // (while it runs, nothing scans or joins then and a running scan or join is aborted: JoinCycle auto-join; not so for Own
 // WiFi Auto's fallback access point, see JoinCycle). work: an imaging session, file download, controller update, catalog
-// build or Iris update runs: under Auto's access point with phones on it a scan or join starts only without it and one
+// upload or Iris update runs: under Auto's access point with phones on it a scan or join starts only without it and one
 // running ends when it starts; Auto drops its access point only while quiet and without it.
 void loop(OwnWifi ownWifi, bool ownKnown, bool quiet, bool moving, bool apClients, bool work);
 // Saved hotspot list edits (SavedNets rules): stored to NVS first (Store when that fails, nothing changed), the list

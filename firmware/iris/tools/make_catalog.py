@@ -9,10 +9,10 @@ Tycho-2 reference above.
 Run from the repo root (about 170 MB download the first time, cached in --cache):
     .venv/Scripts/python.exe firmware/iris/tools/make_catalog.py --cache <dir> --out <dir>/stars.bin [--mag 12]
 It also writes <out>.sha256 (sha256sum form: "<64 hex>  stars.bin") and stars.ids beside it (the Tycho IDs, below).
-Put the file on the card from the phone page
-(Settings > SD card > Star catalog: Upload) or with a card reader (OAC/CATALOG/stars.bin), stars.ids after it the same way (OAC/CATALOG/stars.ids). Iris can also build
-the same file itself from the same CDS files (firmware/iris/src/core/Tycho.cpp mirrors this script byte for byte: change both
-together, then rerun firmware/iris/tools/make_tycho_fixture.py). The project never ships the data.
+Put the file on the card from the phone page (Settings > SD card > Star catalog: Upload) or with a card reader
+(OAC/CATALOG/stars.bin), stars.ids after it the same way (OAC/CATALOG/stars.ids). The phone page builds the same files
+itself (app/catwork.js mirrors this script byte for byte: change both together, then rerun
+firmware/iris/tools/make_tycho_fixture.py). The project never ships the data.
 
 File layout (little-endian; the reader is firmware/iris/src/core/Solve.cpp, keep both in step):
     header, 64 bytes: "OACSTAR1", u32 version 1, u32 stars, u32 bands, u32 tiles, f32 band height (deg),
@@ -20,7 +20,8 @@ File layout (little-endian; the reader is firmware/iris/src/core/Solve.cpp, keep
     bands x {u32 first tile, u32 RA cells}: band b covers Dec -90 + b*h .. -90 + (b+1)*h, split into equal RA cells
     (tiles + 1) x u32: the first star of each tile (the last entry = stars)
     stars x 8 bytes: u16 RA offset in the cell and u16 Dec offset in the band (0..65535 of the cell's width / the
-                     band's height), i16 VT magnitude (mmag), i16 BT-VT (mmag, -32768 = unknown)
+                     band's height), i16 VT magnitude (mmag), i16 BT-VT (mmag, -32768 = unknown; files made before
+                     m29 hold -32767 for it, the reader takes both)
 Tiles are stored band by band, RA cell by cell; stars within a tile brightest first (ties: the Tycho ID decides, so
 stars.ids has one order). Positions are ICRS (= J2000 equinox) at epoch --epoch (proper motion applied; Tycho-2 stars
 without a mean position keep their observed one).
@@ -144,8 +145,8 @@ def main():
         r = min(n - 1, int(ra / w))
         x = min(65535, max(0, round((ra - r * w) / w * 65535)))
         y = min(65535, max(0, round((dec - (-90 + b * BAND)) / BAND * 65535)))
-        col = round((bt - vt) * 1000) if bt is not None and vt is not None else -32768
-        tiles[first + r].append((round(mag * 1000), x, y, max(-32767, min(32767, col)), tyc))
+        col = max(-32767, min(32767, round((bt - vt) * 1000))) if bt is not None and vt is not None else -32768
+        tiles[first + r].append((round(mag * 1000), x, y, col, tyc))
         kept += 1
     with open(a.out, "wb") as f:
         f.write(struct.pack("<8sIIIIff32s", b"OACSTAR1", 1, kept, len(bands), ntiles, BAND, a.mag,

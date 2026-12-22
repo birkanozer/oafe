@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Bench check of the one-controlling-phone rule (m12, plans/m12-prime-phone/design.md) against a running Iris, from a PC
-with no phones: each "phone" is its own id over plain HTTP and WebSocket, the console over USB (tools/oac_console.py).
+with no phones: each "phone" is its own id over HTTPS and WebSocket, the console over USB (tools/oac_console.py).
 
   python firmware/iris/tools/bench_prime.py --host <iris ip>               HTTP and WebSocket steps only
   python firmware/iris/tools/bench_prime.py --console /dev/ttyACM0 [--host <ip>]
@@ -20,7 +20,9 @@ import base64
 import json
 import os
 import queue
+import select
 import socket
+import ssl
 import struct
 import sys
 import threading
@@ -36,6 +38,14 @@ def rec(name, ok, detail=""):
     print("%s %s %s" % (tag, name, detail), flush=True)
 
 
+def connect(host):
+    """An HTTPS connection to Iris; its certificate is self-made, so it is not checked."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx.wrap_socket(socket.create_connection((host, 443), timeout=10), server_hostname=host)
+
+
 def http(host, *a, **k):
     """http1, tried again twice when the connection fails (the bench WiFi drops a connect now and then)."""
     for i in range(3):
@@ -47,18 +57,17 @@ def http(host, *a, **k):
             time.sleep(2)
 
 
-def http1(host, method, path, body=None, pid=None, origin=True, port=80, raw=None):
+def http1(host, method, path, body=None, pid=None, origin=True, stream=False, raw=None):
     """One request on its own connection -> (status, parsed JSON or text)."""
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else b"")
-    head = ["%s %s HTTP/1.1" % (method, path), "Host: %s%s" % (host, "" if port == 80 else ":%d" % port),
-            "Connection: close"]
+    head = ["%s %s HTTP/1.1" % (method, path), "Host: %s" % host, "Connection: close"]
     if origin:
-        head.append("Origin: http://%s" % host)
+        head.append("Origin: https://%s" % host)
     if pid:
         head.append("X-OAC-Id: %s" % pid)
     if method == "POST":
         head += ["Content-Type: application/json", "Content-Length: %d" % len(data)]
-    s = socket.create_connection((host, port), timeout=10)
+    s = connect(host)
     try:
         s.sendall(("\r\n".join(head) + "\r\n\r\n").encode() + data)
         buf = b""
@@ -71,7 +80,7 @@ def http1(host, method, path, body=None, pid=None, origin=True, port=80, raw=Non
                 break
             buf += chunk
             end = buf.find(b"\r\n\r\n")
-            if end >= 0 and port != 80:  # the live view streams: the head is enough
+            if end >= 0 and stream:  # the live view streams: the head is enough
                 break
             if end >= 0:  # a whole body by Content-Length (the server may keep the socket open after it)
                 for line in buf[:end].split(b"\r\n"):
@@ -97,11 +106,11 @@ class Ws:
 
     def __init__(self, host, pid=None, origin=True):
         self.q, self.closed, self.status = queue.Queue(), False, 0
-        self.s = socket.create_connection((host, 80), timeout=10)
+        self.s, self.lock = connect(host), threading.Lock()  # one TLS session, two threads
         key = base64.b64encode(os.urandom(16)).decode()
         path = "/ws" + ("?id=" + pid if pid else "")
         req = ("GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n"
-               "Sec-WebSocket-Version: 13\r\n%s\r\n" % (path, host, key, "Origin: http://%s\r\n" % host if origin else ""))
+               "Sec-WebSocket-Version: 13\r\n%s\r\n" % (path, host, key, "Origin: https://%s\r\n" % host if origin else ""))
         self.s.sendall(req.encode())
         head = b""
         while b"\r\n\r\n" not in head:
@@ -111,7 +120,6 @@ class Ws:
             head += chunk
         self.status = int(head[9:12]) if head[:5] == b"HTTP/" else 0
         if self.status == 101:
-            self.s.settimeout(None)
             threading.Thread(target=self._read, daemon=True).start()
         else:
             self.close()
@@ -120,7 +128,8 @@ class Ws:
         mask = os.urandom(4)
         n = len(payload)
         head = bytes([0x80 | op]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n))
-        self.s.sendall(head + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(payload)))
+        with self.lock:
+            self.s.sendall(head + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(payload)))
 
     def _read(self):
         try:
@@ -138,14 +147,17 @@ class Ws:
                     self.q.put(data.decode("utf-8", "replace"))
                 elif op == 0x8:
                     break
-        except (OSError, ConnectionError):
+        except (OSError, ValueError):  # ValueError: select on a socket close() has closed
             pass
         self.closed = True
 
     def _exact(self, n):
         buf = b""
         while len(buf) < n:
-            chunk = self.s.recv(n - len(buf))
+            if not self.s.pending() and not select.select([self.s], [], [], 0.2)[0]:
+                continue
+            with self.lock:
+                chunk = self.s.recv(n - len(buf))
             if not chunk:
                 raise ConnectionError("closed")
             buf += chunk
@@ -332,8 +344,8 @@ def main():
     # Live view: the prime's stream, a watcher refused, closed by a handover
     wa = Ws(h, A)
     time.sleep(0.5)
-    v = socket.create_connection((h, 81), timeout=10)
-    v.sendall(("GET /stream?id=%s HTTP/1.1\r\nHost: %s:81\r\n\r\n" % (A, h)).encode())
+    v = connect(h)
+    v.sendall(("GET /stream?id=%s HTTP/1.1\r\nHost: %s\r\n\r\n" % (A, h)).encode())
     v.settimeout(8)
     try:
         first = v.recv(64)
@@ -344,7 +356,7 @@ def main():
         v.close()
     else:
         rec("live.prime", True, "")
-        st, _ = http(h, "GET", "/stream?id=%s" % B, origin=False, port=81)
+        st, _ = http(h, "GET", "/stream?id=%s" % B, origin=False, stream=True)
         rec("live.watcher.refused", st == 409, "status %d" % st)
         http(h, "POST", "/api/prime", {"take": True}, pid=B)
         http(h, "POST", "/api/prime", {"give": True}, pid=A)

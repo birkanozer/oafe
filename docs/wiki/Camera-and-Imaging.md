@@ -143,7 +143,7 @@ telescope and camera you pick at its top (the same rig as the calculator): surfa
 exit pupil, read noise, throughput, gain, darks, how to pick your sky (the Bortle class by eye; later Iris
 measures it from its own frames), the Moon, and why removing sky glow (background extraction,
 also done by Iris's stack) takes away its level and gradient but not its noise, so a bright sky still needs more
-frames. The pages and the GPS location hop work in English, Turkish, German, French and Spanish (the browser's
+frames. The pages work in English, Turkish, German, French and Spanish (the browser's
 language unless you pick one), nothing typed leaves the browser, and from the second visit on they work offline too.
 Object data: OpenNGC by Mattia Verga, CC BY-SA 4.0.
 

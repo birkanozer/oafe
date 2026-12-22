@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -15,22 +16,83 @@ using namespace iris::stars;
 
 namespace
 {
-// A made-up star as a tyc2.dat line (no proper motion: the position stays), through the build's own parser.
-tycho::Rec star(double ra, double dec, double vt, int tyc1)
+// A small stars.bin and stars.ids of made-up stars for the readers (the builders are app/catwork.js and make_catalog.py):
+// 2 degree bands of 2 degree cells, the stars of a tile bright first, the Tycho ID "tyc1-1-1".
+struct Rec
 {
-    std::string l(206, ' ');
-    char f[16];
-    std::snprintf(f, sizeof(f), "%4d %5d %1d", tyc1 % 10000, 1, 1);
-    l.replace(0, 12, f);
-    std::snprintf(f, sizeof(f), "%12.8f", ra);
-    l.replace(15, 12, f);
-    std::snprintf(f, sizeof(f), "%12.8f", dec);
-    l.replace(28, 12, f);
-    std::snprintf(f, sizeof(f), "%6.3f", vt);
-    l.replace(123, 6, f);
-    tycho::Rec r{};
-    EXPECT_TRUE(tycho::parseLine(l.c_str(), l.size(), false, r)) << ra << " " << dec;
-    return r;
+    uint32_t tile;
+    int16_t mag;
+    uint16_t x, y;
+    uint32_t tyc;
+};
+std::vector<CatBand> bands()
+{
+    std::vector<CatBand> b;
+    uint32_t first = 0;
+    for (int d = -90; d < 90; d += 2)
+    {
+        const double edge = std::min(std::abs(d), std::abs(d + 2)) * M_PI / 180;
+        b.push_back({first, static_cast<uint32_t>(std::max(1.0, std::ceil(180 * std::cos(edge))))});
+        first += b.back().cells;
+    }
+    return b;
+}
+Rec star(double ra, double dec, double vt, int tyc1)
+{
+    const int b        = static_cast<int>((dec + 90) / 2);
+    const CatBand band = bands()[b];
+    const double w     = 360.0 / band.cells;
+    const uint32_t c   = static_cast<uint32_t>(ra / w);
+    return {band.first + c, static_cast<int16_t>(std::lround(vt * 1000)), static_cast<uint16_t>(std::lround((ra - c * w) / w * 65535)),
+            static_cast<uint16_t>(std::lround((dec + 90 - 2 * b) / 2 * 65535)), static_cast<uint32_t>(tyc1) << 17 | 1u << 3 | 1u};
+}
+void put(std::vector<uint8_t> &v, uint32_t x, int n = 4)
+{
+    for (int i = 0; i < n; ++i)
+        v.push_back(static_cast<uint8_t>(x >> (8 * i)));
+}
+void put(std::vector<uint8_t> &v, float f)
+{
+    uint32_t x;
+    std::memcpy(&x, &f, 4);
+    put(v, x);
+}
+void put(std::vector<uint8_t> &v, const char *s, size_t n)
+{
+    v.insert(v.end(), s, s + std::strlen(s));
+    v.resize(v.size() + n - std::strlen(s));
+}
+void write(std::vector<Rec> recs, std::vector<uint8_t> &bin, std::vector<uint8_t> &ids)
+{
+    std::sort(recs.begin(), recs.end(), [](const Rec &a, const Rec &b) { return a.tile != b.tile ? a.tile < b.tile : a.mag < b.mag; });
+    const auto bs        = bands();
+    const uint32_t n     = static_cast<uint32_t>(recs.size()), tiles = bs.back().first + bs.back().cells;
+    put(bin, "OACSTAR1", 8);
+    for (uint32_t x : {1u, n, static_cast<uint32_t>(bs.size()), tiles})
+        put(bin, x);
+    put(bin, 2.0f);
+    put(bin, 12.0f);
+    put(bin, "made up", 32);
+    for (const CatBand &b : bs)
+    {
+        put(bin, b.first);
+        put(bin, b.cells);
+    }
+    for (uint32_t t = 0, k = 0; t <= tiles; ++t)
+    {
+        while (k < n && recs[k].tile < t)
+            ++k;
+        put(bin, k);
+    }
+    put(ids, "OACTYCID", 8);
+    put(ids, 1u);
+    put(ids, n);
+    for (const Rec &r : recs)
+    {
+        for (uint16_t x : {r.x, r.y, static_cast<uint16_t>(r.mag), uint16_t{0x8000}})  // no colour
+            put(bin, x, 2);
+        put(ids, r.tyc);
+    }
 }
 
 struct Mem
@@ -49,7 +111,7 @@ struct Mem
 struct Files
 {
     Mem bin, ids;
-    explicit Files(const std::vector<tycho::Rec> &recs) { bin.bytes = tycho::buildInMemory(recs, &ids.bytes); }
+    explicit Files(const std::vector<Rec> &recs) { write(recs, bin.bytes, ids.bytes); }
 };
 
 std::unique_ptr<Cone> run(Files &f, double ra, double dec, double r, bool ids = true)
@@ -68,7 +130,7 @@ std::unique_ptr<Cone> run(Files &f, double ra, double dec, double r, bool ids = 
 
 TEST(StarsTest, BrightestToMag11WithinTheRadius)
 {
-    std::vector<tycho::Rec> recs = {
+    std::vector<Rec> recs = {
         star(83.80, -5.40, 10.9, 1), star(83.81, -5.40, 11.0, 2), star(83.82, -5.40, 11.1, 3),  // mag cut at 11.0
         star(83.80, -5.38, 2.5, 4), star(85.50, -5.40, 3.0, 5),  // the second is 1.7 deg away: outside r 1
     };
@@ -87,7 +149,7 @@ TEST(StarsTest, BrightestToMag11WithinTheRadius)
 
 TEST(StarsTest, AtMost300Brightest)
 {
-    std::vector<tycho::Rec> recs;
+    std::vector<Rec> recs;
     for (int i = 0; i < 450; ++i)  // spread over several tiles, magnitudes not in tile order
         recs.push_back(star(100.0 + (i % 30) * 0.05, 20.0 + (i / 30) * 0.05, 4.0 + ((i * 37) % 450) * 0.01, i + 1));
     Files f(recs);
@@ -108,7 +170,7 @@ TEST(StarsTest, AtMost300Brightest)
 
 TEST(StarsTest, RaWrapsAndPoles)
 {
-    std::vector<tycho::Rec> recs = {
+    std::vector<Rec> recs = {
         star(359.8, 10.0, 5.0, 1), star(0.3, 10.0, 6.0, 2), star(2.0, 10.0, 7.0, 3),         // around RA 0
         star(200.0, 89.8, 5.0, 4), star(20.0, 89.6, 6.0, 5), star(180.0, 88.9, 7.0, 6),     // the north pole
         star(10.0, -89.9, 5.0, 7), star(190.0, -89.9, 6.0, 8),                               // the south pole
@@ -294,7 +356,7 @@ TEST(StarsTest, JsonBody)
     Cone big{};
     big.n = kMaxStars;
     for (int i = 0; i < kMaxStars; ++i)
-        big.stars[i] = {-359.99999f, -89.99999f, -10.0f, 0, tycho::packTyc(9537, 12121, 4), 0};
+        big.stars[i] = {-359.99999f, -89.99999f, -10.0f, 0, 9537u << 17 | 12121u << 3 | 4u, 0};
     const ProperName longName[] = {{"Polaris Australis", 0, 0, 0, 0, 0}};
     std::vector<char> body(kBodyMax);
     EXPECT_GT(json(big, {0, 0}, 5, true, longName, body.data(), body.size()), 0u);
@@ -304,7 +366,7 @@ TEST(StarsTest, JsonBody)
 // records of each tile, in file order (brightest first), and a visitor may end the walk ("stop": catstars).
 TEST(StarsTest, CatWalkPerTileCapAndStop)
 {
-    std::vector<tycho::Rec> recs = {star(83.80, -5.40, 9.0, 1), star(83.81, -5.41, 4.0, 2), star(83.82, -5.42, 7.0, 3),
+    std::vector<Rec> recs = {star(83.80, -5.40, 9.0, 1), star(83.81, -5.41, 4.0, 2), star(83.82, -5.42, 7.0, 3),
                                     star(83.83, -5.43, 6.0, 4)};
     Files f(recs);
     CatFile cf{};

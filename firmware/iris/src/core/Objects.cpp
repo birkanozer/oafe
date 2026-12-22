@@ -3,8 +3,6 @@
 #include <cstdio>
 #include <cstring>
 
-#include "core/Tycho.hpp"
-
 namespace iris::objects
 {
 const char *const kTypes[] = {"Other", "*",    "**",  "*Ass", "OCl",  "GCl",  "Cl+N", "G",   "GPair", "GTrpl", "GGroup",
@@ -17,125 +15,11 @@ bool digit(char c) { return c >= '0' && c <= '9'; }
 bool letter(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); }
 char upper(char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c; }
 
-void put16(uint8_t *p, uint16_t v)
-{
-    p[0] = static_cast<uint8_t>(v);
-    p[1] = static_cast<uint8_t>(v >> 8);
-}
-void put32(uint8_t *p, uint32_t v)
-{
-    for (int i = 0; i < 4; ++i)
-        p[i] = static_cast<uint8_t>(v >> (8 * i));
-}
 uint16_t get16(const uint8_t *p) { return static_cast<uint16_t>(p[0] | p[1] << 8); }
 uint32_t get32(const uint8_t *p)
 {
     return static_cast<uint32_t>(p[0]) | static_cast<uint32_t>(p[1]) << 8 | static_cast<uint32_t>(p[2]) << 16 |
            static_cast<uint32_t>(p[3]) << 24;
-}
-
-// Printable ASCII but '"' and '\\'; anything else '?'.
-void sanitize(char *s)
-{
-    for (; *s; ++s)
-        if (*s < 0x20 || *s > 0x7e || *s == '"' || *s == '\\')
-            *s = '?';
-}
-
-// "[-]digits[.digits]" scaled by 10^decimals, the first dropped digit rounding half up. False beyond 9 digits
-// once scaled (`long` is 32 bits on the ESP32 and MinGW; the sexagesimal total stays under 2^31 too).
-bool decimal(const char *s, int decimals, long &out)
-{
-    bool neg = false;
-    if (*s == '-')
-    {
-        neg = true;
-        ++s;
-    }
-    long v     = 0;
-    int digits = 0, frac = -1;
-    bool round = false;
-    for (; *s; ++s)
-    {
-        if (*s == '.' && frac < 0)
-        {
-            frac = 0;
-            continue;
-        }
-        if (!digit(*s))
-            return false;
-        if (frac >= decimals)
-        {
-            if (frac == decimals)
-                round = *s >= '5';
-            ++frac;
-            continue;
-        }
-        if (++digits > 9)
-            return false;
-        v = v * 10 + (*s - '0');
-        if (frac >= 0)
-            ++frac;
-    }
-    const int pad = decimals - (frac < 0 ? 0 : (frac > decimals ? decimals : frac));
-    if (digits == 0 || digits + pad > 9)  // 9 digits once scaled: a 32-bit long never wraps (make_objects.py: same)
-        return false;
-    for (int f = 0; f < pad; ++f)
-        v *= 10;
-    v += round;
-    out = neg ? -v : v;
-    return true;
-}
-
-// "D:M:S[.s]" (D 1..3 digits, M 1..2, S a decimal under 60) in units of 10^-decimals seconds; `sign`: an optional
-// leading '+' or '-'.
-bool sexagesimal(const char *s, int decimals, bool sign, long &out)
-{
-    bool neg = false;
-    if (sign && (*s == '+' || *s == '-'))
-        neg = *s++ == '-';
-    const char *c1 = std::strchr(s, ':');
-    const char *c2 = c1 ? std::strchr(c1 + 1, ':') : nullptr;
-    if (!c2 || std::strchr(c2 + 1, ':') || c1 == s || c1 - s > 3 || c2 == c1 + 1 || c2 - c1 > 3 || c2[1] == '-')
-        return false;
-    long d = 0, m = 0, sec = 0;
-    for (const char *p = s; p < c2; ++p)
-        if (p != c1 && !digit(*p))
-            return false;
-    for (const char *p = s; p < c1; ++p)
-        d = d * 10 + (*p - '0');
-    for (const char *p = c1 + 1; p < c2; ++p)
-        m = m * 10 + (*p - '0');
-    if (!decimal(c2 + 1, decimals, sec))
-        return false;
-    long unit = 1;
-    for (int i = 0; i < decimals; ++i)
-        unit *= 10;
-    if (m >= 60 || sec >= 60 * unit)
-        return false;
-    const long v = (d * 3600 + m * 60) * unit + sec;
-    out          = neg ? -v : v;
-    return true;
-}
-
-// "NGC0224" -> "NGC 224": the letters, a space, the number without leading zeros, the rest.
-void display(const char *name, char *out, size_t cap)
-{
-    size_t i = 0;
-    while (letter(name[i]))
-        ++i;
-    if (i == 0 || !digit(name[i]))
-    {
-        std::snprintf(out, cap, "%s", name);
-        return;
-    }
-    size_t j = i;
-    while (digit(name[j]))
-        ++j;
-    size_t z = i;
-    while (z + 1 < j && name[z] == '0')
-        ++z;
-    std::snprintf(out, cap, "%.*s %.*s%s", static_cast<int>(i), name, static_cast<int>(j - z), name + z, name + j);
 }
 
 bool ciEqual(const char *a, size_t an, const char *b)
@@ -163,147 +47,6 @@ bool ciContains(const char *a, size_t an, const char *b)
     return false;
 }
 }  // namespace
-
-bool csvField(const char *line, size_t n, int index, char *out, size_t cap)
-{
-    if (n && line[n - 1] == '\r')
-        --n;
-    size_t pos = 0, o = 0;
-    bool fits  = true;
-    for (int k = 0;; ++k)
-    {
-        const bool want = k == index;
-        o               = 0;
-        auto add        = [&](char c) {
-            if (!want)
-                return;
-            if (o + 1 < cap)
-                out[o++] = c;
-            else
-                fits = false;
-        };
-        if (pos < n && line[pos] == '"')
-        {
-            ++pos;
-            while (pos < n)
-            {
-                if (line[pos] == '"')
-                {
-                    if (pos + 1 < n && line[pos + 1] == '"')
-                    {
-                        add('"');
-                        pos += 2;
-                        continue;
-                    }
-                    ++pos;
-                    break;
-                }
-                add(line[pos++]);
-            }
-            while (pos < n && line[pos] != ';')  // text after the closing quote: dropped
-                ++pos;
-        }
-        else
-            while (pos < n && line[pos] != ';')
-                add(line[pos++]);
-        if (want)
-        {
-            if (cap)
-                out[o] = '\0';
-            return fits && cap;
-        }
-        if (pos >= n)
-            return false;
-        ++pos;  // the ';'
-    }
-}
-
-bool parseRow(const char *line, size_t n, Obj &out)
-{
-    char name[48], type[16], ra[24], dec[24], f[24];
-    if (!csvField(line, n, 0, name, sizeof(name)) || !csvField(line, n, 1, type, sizeof(type)) ||
-        !csvField(line, n, 2, ra, sizeof(ra)) || !csvField(line, n, 3, dec, sizeof(dec)))
-        return false;
-    if (std::strcmp(name, "Name") == 0 || std::strcmp(type, "NonEx") == 0 || !name[0])
-        return false;
-    long r = 0, d = 0;
-    if (!sexagesimal(ra, 2, false, r) || r >= 8640000 || !sexagesimal(dec, 1, true, d) || d > 3240000 ||
-        d < -3240000)
-        return false;
-    Obj o;
-    sanitize(name);
-    char id[64];
-    display(name, id, sizeof(id));
-    if (std::strlen(id) > kIdMax)
-        return false;
-    std::strcpy(o.id, id);
-    o.ra  = static_cast<uint32_t>(r);
-    o.dec = static_cast<int32_t>(d);
-    for (int t = 1; t < kTypeCount; ++t)
-        if (std::strcmp(type, kTypes[t]) == 0)
-            o.type = static_cast<uint8_t>(t);
-    long v = 0;
-    if (csvField(line, n, 5, f, sizeof(f)) && decimal(f, 1, v) && v > 0 && v <= 65535)
-        o.size = static_cast<uint16_t>(v);
-    if (csvField(line, n, 6, f, sizeof(f)) && decimal(f, 1, v) && v > 0 && v <= 65535)
-        o.minor = static_cast<uint16_t>(v);
-    if (csvField(line, n, 13, f, sizeof(f)) && decimal(f, 2, v) && v > -32767 && v < kNoMag)
-        o.surf = static_cast<int16_t>(v);
-    if ((csvField(line, n, 9, f, sizeof(f)) && decimal(f, 2, v) && v > -32767 && v < kNoMag) ||
-        (csvField(line, n, 8, f, sizeof(f)) && decimal(f, 2, v) && v > -32767 && v < kNoMag))
-        o.mag = static_cast<int16_t>(v);
-    if (std::strcmp(type, "Dup") != 0 && csvField(line, n, 23, f, sizeof(f)) && f[0] != '-' && decimal(f, 0, v) &&
-        v > 0 && v <= 110)
-        o.m = static_cast<uint8_t>(v);
-    char names[400];
-    if (csvField(line, n, 28, names, sizeof(names)))
-    {
-        sanitize(names);
-        size_t len       = std::strlen(names);
-        const size_t max = 255 - kFixedBytesV2 - 2 - std::strlen(o.id);  // a v2 record: 255 - fixed - id - NUL
-        if (len > max)
-        {
-            size_t k = max;
-            while (k > 0 && names[k] != ',')
-                --k;
-            len = k > 0 ? k : max;
-        }
-        std::memcpy(o.names, names, len);
-        o.names[len] = '\0';
-    }
-    out = o;
-    return true;
-}
-
-size_t packRec(const Obj &o, uint8_t *out)
-{
-    const size_t idn = std::strlen(o.id), nn = std::strlen(o.names);
-    const size_t len = kFixedBytesV2 + idn + 1 + nn;
-    if (idn == 0 || idn > kIdMax || len > 255)
-        return 0;
-    out[0] = static_cast<uint8_t>(len);
-    put32(out + 1, o.ra);
-    put32(out + 5, static_cast<uint32_t>(o.dec));
-    put16(out + 9, static_cast<uint16_t>(o.mag));
-    put16(out + 11, o.size);
-    put16(out + 13, o.minor);
-    put16(out + 15, static_cast<uint16_t>(o.surf));
-    out[17] = o.type;
-    out[18] = o.m;
-    std::memcpy(out + kFixedBytesV2, o.id, idn + 1);
-    std::memcpy(out + kFixedBytesV2 + idn + 1, o.names, nn);
-    return len;
-}
-
-void header(uint32_t objects, uint32_t bytes, uint8_t out[kHeadBytes])
-{
-    std::memset(out, 0, kHeadBytes);
-    std::memcpy(out, "OACNOBJ1", 8);
-    put32(out + 8, 2);
-    put32(out + 12, objects);
-    put32(out + 16, bytes);
-    std::memcpy(out + 20, kSource, sizeof(kSource) - 1);
-}
 
 bool checkHead(const uint8_t *p, size_t n, uint64_t total, uint32_t &objects, uint32_t *version)
 {
@@ -346,11 +89,13 @@ bool limitOk(const char *text, bool present, int &limit)
         limit = kLimitDefault;
         return true;
     }
-    long v = 0;
-    if (!text[0] || text[0] == '-' || std::strlen(text) > 3 || !decimal(text, 0, v) || std::strchr(text, '.') ||
-        v < 1 || v > kLimitMax)
+    int v    = 0;
+    size_t n = 0;
+    for (; digit(text[n]) && n < 3; ++n)
+        v = v * 10 + (text[n] - '0');
+    if (text[n] || v < 1 || v > kLimitMax)
         return false;
-    limit = static_cast<int>(v);
+    limit = v;
     return true;
 }
 
@@ -428,8 +173,6 @@ bool Scan::record(const uint8_t *r, size_t n)
     o.size  = get16(r + 11);
     if (version_ != 1)
     {
-        o.minor = get16(r + 13);
-        o.surf  = static_cast<int16_t>(get16(r + 15));
     }
     o.type  = r[fixed - 2];
     o.m     = r[fixed - 1];
@@ -578,24 +321,4 @@ size_t Scan::json(char *out, size_t cap) const
     return at < cap ? at : 0;
 }
 
-std::vector<uint8_t> buildInMemory(const std::vector<const char *> &lines)
-{
-    std::vector<uint8_t> f(kHeadBytes);
-    uint32_t count = 0;
-    for (const char *l : lines)
-    {
-        Obj o;
-        uint8_t rec[255];
-        size_t n = std::strlen(l);
-        if (n > tycho::Lines::kMaxLine)
-            n = tycho::Lines::kMaxLine;
-        if (!parseRow(l, n, o))
-            continue;
-        const size_t len = packRec(o, rec);
-        f.insert(f.end(), rec, rec + len);
-        ++count;
-    }
-    header(count, static_cast<uint32_t>(f.size()), f.data());
-    return f;
-}
 }  // namespace iris::objects

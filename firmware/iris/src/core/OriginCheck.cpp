@@ -24,14 +24,15 @@ bool isIp(const char *host, size_t len, uint32_t ip)
     return sameHost(host, len, dotted);
 }
 
-// "<host>" or "<host>:<port>" naming Iris: oac.local or a live interface IP, on `want` (port).
-bool irisAuthority(const char *authority, uint32_t staIp, uint32_t apIp, uint16_t want = cfg::kHttpPort)
+// "<host>" or "<host>:<port>" naming Iris: oac.local or a live interface IP; a port, when there, is `want` (its
+// scheme's default, which browsers leave out).
+bool irisAuthority(const char *authority, uint32_t staIp, uint32_t apIp, uint16_t want)
 {
     const char *colon = std::strchr(authority, ':');
     const size_t len  = colon ? static_cast<size_t>(colon - authority) : std::strlen(authority);
     char port[8];
     std::snprintf(port, sizeof(port), "%u", static_cast<unsigned>(want));
-    if (colon ? std::strcmp(colon + 1, port) != 0 : want != 80)  // browsers leave out only the default port
+    if (colon && std::strcmp(colon + 1, port) != 0)
         return false;
     char mdns[72];
     std::snprintf(mdns, sizeof(mdns), "%s.local", cfg::kMdnsHost);
@@ -43,10 +44,10 @@ bool originAllowed(const char *origin, uint32_t staIp, uint32_t apIp)
 {
     if (origin == nullptr)
         return true;
-    static constexpr char kScheme[] = "http://";
+    static constexpr char kScheme[] = "https://";
     if (std::strncmp(origin, kScheme, sizeof(kScheme) - 1) != 0)
         return false;
-    return irisAuthority(origin + sizeof(kScheme) - 1, staIp, apIp);
+    return irisAuthority(origin + sizeof(kScheme) - 1, staIp, apIp, cfg::kHttpsPort);
 }
 
 bool hostAllowed(const char *host, uint32_t staIp, uint32_t apIp, uint16_t port)

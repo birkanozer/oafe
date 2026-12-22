@@ -16,7 +16,7 @@ namespace
 // LOGS: the temperature log's TEMP_<date>.csv (hw/TempLog, m30).
 constexpr const char *kFolders[] = {"/OAC",          "/OAC/NIGHTS", "/OAC/DARKS", "/OAC/CATALOG",
                                     "/OAC/FIRMWARE", "/OAC/BACKUP", "/OAC/LOGS"};
-// Where Iris's own temp files are (catalog uploads and builds, update downloads): never /OAC itself, where a
+// Where Iris's own temp files are (catalog uploads, update downloads): never /OAC itself, where a
 // *.part may be another tool's.
 constexpr const char *kTempFolders[] = {"/OAC/CATALOG", "/OAC/DARKS", "/OAC/FIRMWARE", "/OAC/BACKUP"};
 
@@ -52,6 +52,25 @@ void ensureDir(Fs &fs, const std::string &root, const char *rel, Report &r)
 }
 
 // `keep`: parts that are the only copy and could not be put back (restoreMasters): never removed.
+bool same(const std::string &a, const char *b)  // ASCII case folded: FAT finds either
+{
+    const size_t n = std::strlen(b);
+    if (a.size() != n)
+        return false;
+    for (size_t i = 0; i < n; ++i)
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+            return false;
+    return true;
+}
+
+// tidNN.bin, tycNN.bin in CATALOG: pieces of a build by an older Iris (the phone builds the catalogs now).
+bool oldBuildPiece(const char *rel, const std::string &n)
+{
+    return same(rel, "/OAC/CATALOG") && n.size() == 9 && (same(n.substr(0, 3), "tid") || same(n.substr(0, 3), "tyc")) &&
+           std::isdigit(static_cast<unsigned char>(n[3])) && std::isdigit(static_cast<unsigned char>(n[4])) &&
+           same(n.substr(5), ".bin");
+}
+
 void removeTemps(Fs &fs, const std::string &root, const char *rel, Report &r, const std::vector<std::string> &keep)
 {
     const std::string dir = root + rel;
@@ -66,7 +85,7 @@ void removeTemps(Fs &fs, const std::string &root, const char *rel, Report &r, co
     }
     for (const Entry &e : list)  // listed first, removed after: no removal while the folder is read
     {
-        if (e.dir || !isTempName(e.name.c_str()))
+        if (e.dir || (!isTempName(e.name.c_str()) && !oldBuildPiece(rel, e.name)))
             continue;
         bool kept = false;
         for (const std::string &k : keep)
@@ -87,17 +106,6 @@ void removeTemps(Fs &fs, const std::string &root, const char *rel, Report &r, co
 }
 
 // ---- What Iris makes under /OAC (anything else: an older layout or another tool's files) ----
-bool same(const std::string &a, const char *b)  // ASCII case folded: FAT finds either
-{
-    const size_t n = std::strlen(b);
-    if (a.size() != n)
-        return false;
-    for (size_t i = 0; i < n; ++i)
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
-            return false;
-    return true;
-}
-
 bool endsWith(const std::string &s, const char *tail)  // case folded too
 {
     const size_t n = std::strlen(tail);

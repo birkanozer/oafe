@@ -29,7 +29,7 @@
 // Background check: tick() from the loop starts one on each new hotspot connection and then every
 // cfg::kUpdateCheckMs (failed: cfg::kUpdateRetryMs, outbound slot busy: cfg::kUpdateBusyMs); it only sets "latest" and
 // "newer", never installs, never changes the page's phase or error. An install (upload or GitHub) is refused (409 busy)
-// while a catalog upload or download runs.
+// while a catalog upload runs.
 namespace iris::update
 {
 esp_err_t handle(httpd_req_t *req);  // POST /api/update
@@ -72,7 +72,7 @@ jobs::Verdict cancel();
 // The newest release of the channel the background check found ("v0.19.0"; "" = not known yet).
 void latest(char *tag, size_t cap);
 
-// Any HTTPS file (hw/Catalog's Tycho-2 source files from CDS), streamed in the caller's own task, which holds
+// Any HTTPS file (hw/MotusUpdate's image and signature), streamed in the caller's own task, which holds
 // outbound::take(); redirects followed, the IDF certificate bundle. size() once with the Content-Length (0 = not sent,
 // chunked: read to the end), then data() per read of at most `cap` bytes into `buf`; a non-null return aborts with
 // that code. nullptr on success, else "net", "tlsmem" (out of memory for the session), "notfound", "ratelimit"
@@ -82,7 +82,7 @@ struct Sink
     virtual const char *size(uint64_t total)              = 0;
     virtual const char *data(const uint8_t *p, size_t n) = 0;
 };
-// `step` labels the update log lines ("motus sig", "catalog"): the step, the host (and a redirect's host), the HTTP
+// `step` labels the update log lines ("motus sig", "motus image"): the step, the host (and a redirect's host), the HTTP
 // status, the esp-tls and socket errors and the time of each connection. A failed connection is retried once after
 // cfg::kGhRetryPauseMs.
 const char *fetchUrl(const char *url, uint8_t *buf, size_t cap, Sink &sink, const char *step = "fetch");

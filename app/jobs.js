@@ -2,7 +2,7 @@
 // core/Jobs.hpp). One chip per job; a tap opens its line with Stop (a confirm box first: Stop / Keep going) or the note that
 // it cannot be stopped now. The server decides what is safe: "cancel":false on the job, 409 "notnow" when it passed that point.
 import { t } from "./text.js";
-import { $, on, el, ask, getJson, postJson } from "./ui.js";
+import { $, on, el, ask, getJson, postJson, keepAwake } from "./ui.js";
 import { pushed } from "./push.js";
 
 const POLL_MS = 3000; // while Iris does not push
@@ -31,6 +31,7 @@ function refocus(kind) {
   to.focus({ preventScroll: true });
 }
 function render() {
+  keepAwake("jobs", jobs.length > 0); // a session, darks, a catalog upload, an update: the screen stays on
   const box = $("jobs"), f = document.activeElement;
   const had = box.contains(f) && f !== box ? (f.classList.contains("jobStop") ? "stop" : f.dataset.kind) : null;
   const wasOpen = open;

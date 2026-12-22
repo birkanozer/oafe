@@ -44,17 +44,33 @@ and 5).
 
 1. Join the WiFi **`OAC-Iris`**, password **`oac12345`**. With a phone hotspot saved on Iris it can take about
    20 s to appear (Own WiFi Auto, the default), and not at all while Iris is on your hotspot.
-2. Open **`http://oac.local`** (or `http://192.168.4.1`) in Safari, Chrome or Firefox.
+2. Open **`https://oac.local`** (or `https://192.168.4.1`) in Safari, Chrome or Firefox. The first time the browser
+   warns about the certificate: [what to tap](#the-certificate-warning).
 3. **Change the WiFi password** on Settings > Network (8 or more characters). The access point restarts; rejoin with
    the new password.
-4. Optional: add your phone's hotspot (with mobile data) on the same page, for updates and the star catalog build.
+4. Optional: add your phone's hotspot (with mobile data) on the same page: Iris gets internet for updates, and a phone on the
+   same hotspot can build the star catalog.
 5. Optional: add the page to the phone as an icon ([Iris and Phone Guide](Iris-and-Phone-Guide#phone-icon)).
+
+### The certificate warning
+
+The page is served over HTTPS, so the browser needs a certificate. Iris makes its own, once, on first power-up. No
+company vouches for it, so the browser warns on the first visit: it cannot tell that the page really comes from Iris.
+Accept it only on your own hotspot or on `OAC-Iris`; the connection is encrypted from then on. Tap through it once:
+
+- **iPhone, Safari** (tried): **Show Details**, then **visit this website**, then **Visit Website**.
+- **Android, Chrome** (not tried yet; expected): **Advanced**, then **Proceed to oac.local (unsafe)**.
+
+It normally comes once per phone and per address: `https://oac.local` and `https://192.168.4.1` are two addresses, so
+each can ask once. It comes back only if the browser forgets its choice (cleared site data) or Iris's stored data is erased (a full
+flash erase); an update or a new IP address does not change the certificate. Port 80
+(`http://`) serves nothing: it only forwards to `https://`, so an old bookmark still arrives.
 
 ## 4. Clock and site
 
 - **Clock:** the page sets the board's date, time and time zone from the phone by itself when it connects. Check on
   Settings > Setup that Clock says "Set from the phone"; **Set clock from phone** does it by hand.
-- **Site:** **Use phone location** (needs internet on the phone: it opens a small GitHub page for the GPS fix), or type
+- **Site:** **Use phone location** (the browser asks once for the phone's location; it goes only to Iris), or type
   the latitude and longitude (decimal degrees, north and east positive) and **Use typed site**. The board keeps it, but
   after every power-up it counts only once sent again: repeat **Use phone location** or **Use typed site** each time
   (or on the LCD open Settings > Setup > Latitude, then Longitude, and click through each). GoTo and tracking wait for it.
@@ -142,8 +158,8 @@ Under the sky for the first time? Work through this in order; stop and note what
 
 - [ ] `stars.bin` on the card as `OAC/CATALOG/stars.bin` ([Star Catalog](Star-Catalog)).
 - [ ] Power bank (15 V PD) and phone charged.
-- [ ] A phone hotspot with mobile data saved in Iris (for the catalog build and updates; everything else works on
-      `OAC-Iris` alone).
+- [ ] A phone hotspot with mobile data saved in Iris (for updates, and for the catalog build with the phone on it too;
+      everything else works on `OAC-Iris` alone).
 - [ ] Iris on the latest release (Settings > Update).
 
 **Set-up**: power Motus and Iris (power off before plugging the cable), phone on `OAC-Iris`, clock and

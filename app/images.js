@@ -102,12 +102,13 @@ const skySeen = new IntersectionObserver((es) => es.forEach((e) => {
 // ---- Preview (overlay): a JPEG in an <img>, a FITS frame or stack drawn on a canvas, both at full size ----
 // Both are fetched through the page's limiter (the body holds a socket), with a 10 min timer only (a big stack on weak
 // WiFi takes minutes). Close (or STOP) aborts the transfer, so Iris's worker is free again.
-let view = 0, abort = null, viewUrl = "";
+let view = 0, abort = null, viewUrl = "", shareFile = null;
 function closeView() {
   $("fsView").hidden = true;
   $("fsImg").removeAttribute("src");
   if (viewUrl) URL.revokeObjectURL(viewUrl);
   viewUrl = "";
+  shareFile = null;
   if (abort) abort.abort();
   abort = null;
   $("fsCanvas").hidden = true;
@@ -119,6 +120,8 @@ async function openView(path) {
   $("fsViewName").textContent = name;
   $("fsViewDl").href = fileUrl(path);
   $("fsViewDl").download = name;
+  $("fsViewShare").hidden = true;
+  shareFile = null;
   $("fsViewMsg").textContent = t("fsLoading");
   $("fsCanvas").hidden = true;
   $("fsImg").removeAttribute("src");
@@ -131,6 +134,15 @@ async function openView(path) {
       return jpg ? r.blob() : r.arrayBuffer();
     });
     if (my !== view) return;
+    // Share (the phone's share sheet: Photos, Files, ...) takes the bytes already here, so the tap shares at once, whatever
+    // the size; Download stays beside it (no sheet may be the only way to the file).
+    try {
+      const file = new File([body], name, { type: jpg ? "image/jpeg" : "application/fits" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        shareFile = file;
+        $("fsViewShare").hidden = false;
+      }
+    } catch (e) { /* no File or canShare here: Download only; the preview goes on */ }
     if (jpg) {
       $("fsImg").onload = () => { if (my === view) $("fsViewMsg").textContent = ""; };
       $("fsImg").onerror = () => { if (my === view) $("fsViewMsg").textContent = t("fsNoView"); };
@@ -144,6 +156,10 @@ async function openView(path) {
     if (my === view) $("fsViewMsg").textContent = t("fsNoView") + (e && e.message ? " (" + e.message + ")" : "");
   }
 }
+$("fsViewShare").onclick = () => {
+  // a cancelled sheet is AbortError: not an error
+  if (shareFile) navigator.share({ files: [shareFile] }).catch((e) => { if (e.name !== "AbortError") $("fsViewMsg").textContent = t("fsShareFail"); });
+};
 $("fsViewClose").onclick = closeView;
 on("stop", closeView);
 

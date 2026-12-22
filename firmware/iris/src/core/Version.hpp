@@ -2,7 +2,7 @@
 
 // Iris's product version (the release tag without its "v"). The macro also builds the image's version marker
 // (net/Update.cpp), which tools/sign_release.py reads from the built .bin and signs together with the image.
-#define OAC_IRIS_VERSION "0.24.0-beta.2"
+#define OAC_IRIS_VERSION "0.24.0-beta.3"
 
 namespace iris
 {

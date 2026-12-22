@@ -141,13 +141,13 @@ While developing, the USB and ST-Link paths always work, whatever the loader and
 - **Over Iris's USB console**: `tools/oac_console.py update motus --yes` etc. with only Iris's USB cable
   in a PC (the wiki's Advanced Usage page: read its power warning first).
 
-## GitHub Pages (location hop)
+## GitHub Pages
 
-"Use phone location" on the phone page opens `pages/loc.html` on GitHub Pages (`https://birkanozer.github.io/openastrocam/`),
+The Pages site (`https://birkanozer.github.io/openastrocam/`: imaging calculator, explainer, image compare) is
 published by `.github/workflows/pages.yml` on every push to `dev` (the default branch) that changes `pages/` or the
-workflow, or by hand (Actions > pages > Run workflow). **Pages is not enabled on the repository yet:** until the owner
-sets Settings > Pages > Source: GitHub Actions (once; nothing else is needed when deploying from the default branch),
-that page does not exist and phones fall back to a typed site.
+workflow, or by hand (Actions > pages > Run workflow). Once, the owner sets Settings > Pages > Source: GitHub Actions;
+nothing else is needed when deploying from the default branch. The phone page does not use it: its location is read
+directly.
 
 ## CI
 

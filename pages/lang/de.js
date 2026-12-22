@@ -309,13 +309,4 @@ export default {
   cmpDead: "Die Bildverarbeitung wurde beendet (wahrscheinlich zu wenig Speicher). Laden Sie die Seite neu und öffnen Sie weniger oder kleinere Bilder.",
   cmpBad: "{0} nicht geöffnet: {1}.",
   cmpErrs: {"notfits": "keine FITS- oder JPEG-Datei", "bitpix": "ein Pixelformat (BITPIX), das diese Seite nicht liest", "naxis": "kein 2D-Bild und kein RGB-Würfel", "short": "die Datei ist abgeschnitten", "jpeg": "das JPEG konnte nicht dekodiert werden", "read": "die Datei konnte nicht gelesen werden"},
-  locTitle: "OpenAstroCam-Standort",
-  locQ: "Ihren Standort an diese Adresse senden?",
-  locSend: "Senden",
-  locCancel: "Abbrechen",
-  locCancelled: "Nicht gesendet. Sie können diesen Tab schließen.",
-  locSent: "Standort an die Seite von OAC Iris gesendet. Sie können diesen Tab schließen.",
-  locBack: "Zurück zur Seite von OAC Iris…",
-  locBad: "Ungültige Rücksprungadresse: Diese Seite kehrt nur zu OAC Iris im lokalen Netz zurück.",
-  locNote: "Ihre Position geht nur an die Seite von OAC Iris (dem Kameramodul); diese Seite speichert und sendet nichts.",
 };

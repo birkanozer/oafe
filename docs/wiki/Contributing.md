@@ -40,7 +40,7 @@ Details: [docs/releasing.md](https://github.com/birkanozer/openastrocam/blob/dev
 | `docs/` | Architecture, wiring (the single source for pins), LX200 extensions, configuration, boards, installer |
 | `docs/wiki/` | This wiki's pages and images |
 | `tools/` | `gate.sh`, `installer.py`, `sign_release.py`, `lcd_render/`, `wiki_shots/`, `wiki_fields.py`, bench pages |
-| `pages/` | The one static GitHub Pages page that hands the phone's GPS fix to the Iris page |
+| `pages/` | The static GitHub Pages site: imaging calculator, explainer, image compare |
 | `licenses/` | Full texts of the other licences |
 | `backup/` | Factory flash image of the board (git-ignored) |
 | `install.ps1`, `install.sh` | The installer's entry points |

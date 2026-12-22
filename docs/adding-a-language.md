@@ -55,7 +55,7 @@ wiki copy of this page has the steps). README, wiki and docs stay in English.
   DE "Polausrichtung", ES "alineación polar"). Use one term for one thing across the file.
 - The `row_*` and `opt_*` keys name the rows of the firmware settings table on the Settings page. English comes from the
   firmware; every other language uses these keys. The `help_*` keys are the texts behind the small `?` buttons.
-- The imaging calculator, explainer and location hop on the GitHub Pages site have their own small files,
+- The imaging calculator, explainer and compare page on the GitHub Pages site have their own small files,
   `pages/lang/<code>.js` (registered in `LANGS` in `pages/text.js`): the same steps, the same rules, checked by the same
   script.
 - Right-to-left scripts (Arabic, Hebrew) are not supported yet: the layout is left-to-right only.

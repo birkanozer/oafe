@@ -1,6 +1,6 @@
 """Mock Iris for the wiki screenshots: serves app/ (argv[1]) on PORT, every /api the page reads, a WebSocket /ws
 answering LX200 like Motus on a Robin E3 (tracking M42, clock and site set; settings rows and step lists from lcd_render --xcl in
-argv[3], a file of `lcd_render --xcl` lines), and stars.jpg (a made-up star field) as the live view on PORT+1 (an
+argv[3], a file of `lcd_render --xcl` lines), and stars.jpg (a made-up star field) as the live view (GET /stream on PORT, an
 MJPEG stream, the same frame twice a second). Stdlib only. Started by tools/wiki_shots/run.sh.
 
 Like Iris, /ws answers LX200 in text frames and pushes the subscribed topics' API bodies in binary frames
@@ -22,7 +22,9 @@ frames answers the new list, a POST /api/guide calibrate plays 8 s. /api/images 
 first with 8 sessions, 4 master darks; group=bench four sky tests, BENCH). The camera button (a single shot) is a POST /api/cam/session of one frame,
 answered 202 as any session start; a Moon start (body "moon") shows a running Moon status, a Moon refusal is the /mock override
 {"state":"failed","mode":"moon","id":"","count":50,"done":0,"error":"nomoon"} of /api/cam/session. GET /mockrun (shoot.py after every job) also puts the Frame loop and what POSTs changed back.
-The Align tab's pointing model card reads the `pm` object GET /api/cam/solve carries: /mockpm?state=<name> picks its state (PM_STATES), a POST {"pm":...} acts on it."""
+The Align tab's pointing model card reads the `pm` object GET /api/cam/solve carries: /mockpm?state=<name> picks its state (PM_STATES), a POST {"pm":...} acts on it.
+The catalog uploads (POST /api/catalog/upload, in pieces as on Iris) are kept in memory: GET /mockupload answers {file: [bytes, sha256]}
+of the finished ones, ?cut=<n> lets the nth piece from now go unanswered."""
 import base64
 import datetime
 import hashlib
@@ -99,8 +101,8 @@ API = {
     # one controlling phone: this page is the prime (POST /api/prime and /api/stop answer 200 ok as any other POST)
     "/api/prime": {"role": "prime", "mine": False, "has": True, "live": True, "take": 0, "stel": None},
     "/api/sd": {"present": True, "sizeMB": 30436, "freeMB": 28911, "busy": False, "check": {"state": "ok", "unstacked": 0}},
-    "/api/catalog": {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes": 16100672, "internet": True,
-                     "phase": "idle", "piece": 65536, "what": "stars",
+    "/api/catalog": {"card": True, "present": True, "stars": 2012584, "mag": 12.0, "bytes": 16100672, "phase": "idle",
+                     "piece": 65536, "what": "stars",
                      "objects": {"present": True, "count": 14023, "bytes": 334032, "source": "OpenNGC v20260501", "sha": "",
                                  "time": 1796165112, "ver": 2}, "ids": {"present": False, "stars": 0}},
     "/api/update": {"current": "0.18.0", "latest": "v0.18.0", "internet": True, "newer": False, "quiet": True, "phase": "idle",
@@ -113,7 +115,7 @@ API = {
     "/api/cam": {"ok": True, "state": "ready", "sensor": "OV5640", "width": 1280, "height": 960, "fps": 12,
                  "sizes": ["QVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", "UXGA", "QXGA"], "framesize": "SXGA", "quality": 12,
                  "aec": False, "exposure": 1200, "exposureMax": 2000, "agc": False, "gain": 8, "gainMax": 8,
-                 "vflip": False, "hmirror": False, "streamPort": PORT + 1,
+                 "vflip": False, "hmirror": False,
                  "ntc": {"on": True, "b": 3950, "r25": 10000, "rf": 10000, "c": 12.3}},
     "/api/cam/session": {"state": "done", "mode": "preset", "id": SES_ID, "dir": SES_DIR, "exp": 10, "gain": 4, "count": 12,
                          "done": 12, "stacked": 12, "stack": "OAC/NIGHTS/2026-12-01/STACKED/" + SES_ID + ".jpg", "fits": SES_DIR + "/" + SES_ID + ".fits",
@@ -700,6 +702,29 @@ def zenith_state():
     return {"state": "done" if ZENITH["at"] else "idle", "sky": {"sqm": 20.41, "zp": 18.3, "n": 14, "alt": 86, "flags": "floor"} if ZENITH["at"] else None}
 
 
+UP = {"file": "", "buf": bytearray(), "done": {}, "cut": 0}
+
+
+def upload(q, raw):
+    """One piece: (status, reply), or None to drop the connection. The offset rule is Iris's (core/Catalog pieceVerdict)."""
+    with SIM_LOCK:
+        name, off, total = q.get("file", "stars"), int(q["offset"]), int(q["total"])
+        if off == 0:
+            UP.update(file=name, buf=bytearray())
+        if UP["file"] != name or off != len(UP["buf"]):
+            return 409, {"ok": False, "error": "offset"}
+        UP["cut"] -= 1
+        if UP["cut"] == 0:
+            UP["file"] = ""  # Iris drops the whole upload too
+            return None
+        UP["buf"] += raw
+        if len(UP["buf"]) < total:
+            return 200, {"ok": True, "got": len(UP["buf"])}
+        UP["done"][name] = [total, hashlib.sha256(UP["buf"]).hexdigest()]
+        UP["file"] = ""
+        return 200, {"ok": True, "done": True}
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -733,7 +758,7 @@ class H(BaseHTTPRequestHandler):
                 body = json.dumps(STATS).encode()
             return self.send(200, body, "application/json")
         count("requests", "%d %s" % (self.port, path))
-        if path == "/stream" and self.port == PORT + 1:
+        if path == "/stream":
             return self.mjpeg()
         if path == "/ws":
             try:
@@ -747,7 +772,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, ("mode=session\n" + sky).encode(), "text/plain")
         if path == "/api/cam/file" and ".fits" in query.lower():
             return self.send(200, FITS, "application/fits")
-        if path in ("/stream", "/api/cam/file"):
+        if path == "/api/cam/file":
             return self.send(200, STARS, "image/jpeg")
         if path == "/api/cam/frame" and "img=" in query:  # the Frame loop's preview: 204 before the first frame
             if FRAME["loop"] != "running" and path not in STATE["overrides"]:
@@ -763,6 +788,10 @@ class H(BaseHTTPRequestHandler):
             if "state" in q:
                 PM.update(body=dict(PM_STATES[q["state"]]), last=None)
             return self.send(200, json.dumps({"last": PM["last"], "pm": PM["body"]}).encode(), "application/json")
+        if path == "/mockupload":
+            if "cut=" in query:
+                UP["cut"] = int(query.split("cut=")[1])
+            return self.send(200, json.dumps(UP["done"]).encode(), "application/json")
         if path == "/mockold":
             OLD["on"] = "on=1" in query
             return self.send(200, b"ok", "text/plain")
@@ -880,7 +909,13 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(n)
-        path = self.path.split("?")[0]
+        path, _, query = self.path.partition("?")
+        if path == "/api/catalog/upload":
+            r = upload(dict(p.split("=", 1) for p in query.split("&")), raw)
+            if r is None:
+                self.close_connection = True
+                return
+            return self.send(r[0], json.dumps(r[1]).encode(), "application/json")
         if path == "/api/sky/zenith":
             ZENITH["at"] = time.time()
             return self.send(202, b'{"ok":true,"run":1}', "application/json")
@@ -1000,5 +1035,4 @@ class Server(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
-threading.Thread(target=Server(("127.0.0.1", PORT + 1), H).serve_forever, daemon=True).start()
 Server(("127.0.0.1", PORT), H).serve_forever()

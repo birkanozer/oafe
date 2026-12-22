@@ -30,6 +30,7 @@
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
 #include "hw/TempLog.hpp"
+#include "net/Cert.hpp"
 #include "net/Console.hpp"
 #include "net/Http.hpp"
 #include "net/Log.hpp"
@@ -394,6 +395,8 @@ void setup()
     motusfw::begin();  // controller updates through the OAC loader (its locks before the first HTTP request)
     wifi::begin();
     tlsmem::log("wifi up");
+    cert::begin();  // the TLS key and certificate (first boot: made; before the radio, the ADC and the camera start)
+    tlsmem::log("cert");
     const bool fs   = LittleFS.begin(true, "/littlefs", 10, "littlefs");  // data only: a failed mount is formatted
     const bool web  = http::begin();
     tlsmem::log("httpd up");
@@ -422,6 +425,7 @@ void setup()
     // esp_reset_reason_t: 1 power-on, 3 software, 4 panic, 5-7 watchdogs, 9 brownout, 11 USB, 14 power glitch, 15 CPU
     // lockup (bench t11: one silent reset, its reason not logged)
     blog::printf("reset reason %d\n", static_cast<int>(esp_reset_reason()));
+    tlsmem::openSmall();
     tlsmem::log("tasks up");  // the camera's own init (DMA buffers) follows in its task: "cam: ... ready" has its line
 #ifdef OAC_SELFTEST
     selftest::begin();  // test build only (firmware/iris/CLAUDE.md "Self-test")
@@ -480,7 +484,6 @@ void loop()
     // A controller update starts only with the mount quiet and the camera jobs and the focus idle (hw/MotusUpdate).
     motusfw::setGate(quietUpd && !session::fileBusy(), camUpd || solve::busy() || (guide::running() && !autoLoop) ||
                      autofocus::running(), focusOn && focus::port().state().moving);
-    netview::setMountMoving(moving);
     refreshState(now);
     solve::noteInterventions(arbiter.interventions());  // a client's move makes the last solve stale
     prime::tick();  // a take request's window and lease (net/Prime)
@@ -601,13 +604,13 @@ void loop()
             arbiter.submit(0, cmd, len);
         }
     }
-    // Auto drops its access point only with nothing running: quiet and no work (plus Iris's own update or upload and
-    // the catalog, kept out of mountQuiet, which their own gates read).
+    // Auto drops its access point only with nothing running: quiet and no work (plus Iris's own update and a
+    // catalog upload, kept out of mountQuiet, which their own gates read).
     // The focus counts as motion for WiFi (a phone's focus STOP must not wait for a scan); net.clients: phones on the own
     // access point (0 in other modes).
     const bool focusMoving = (focusOn && focus::port().state().moving) || autofocus::running();
     wifi::loop(ownWifi, ownWifiKnown, quiet, moving || focusMoving, net.clients > 0,
-               work || update::running() || catalog::busy());
+               work || update::running() || catalog::uploading());
     http::poll();
     const bool online = netview::read().staIp != 0;  // a joined hotspot: the only way to GitHub
     update::tick(now, online);                       // the background release check (never installs)
@@ -631,6 +634,5 @@ void loop()
         templog::add(die, now);  // the temperature log (chip + camera NTC)
     }
     camtemp::tick(now);  // the camera NTC, every 2 s
-    catalog::tick(now, online);                      // the fetch of a missing star catalog
     delay(cfg::kLoopSleepMs);
 }

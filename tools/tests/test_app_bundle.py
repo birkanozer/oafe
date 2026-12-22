@@ -25,7 +25,7 @@ import test_pages_fits as F  # noqa: E402  (FITS file builders)
 APP = REPO / "app"
 INDEX = '<!doctype html>\n<link rel="stylesheet" href="style.css">\n<script type="module" src="app.js"></script>\n'
 FRESH = 'export const PAGE = "@PAGE_FINGERPRINT@";\n'
-WORKER_LAST = '__oac_req(typeof WorkerGlobalScope !== "undefined" ? "measwork.js" : "%s");'
+WORKER_LAST = '__oac_req(typeof WorkerGlobalScope !== "undefined" ? self.oacEntry : "%s");'
 
 
 def by_path(files):
@@ -311,8 +311,8 @@ class Synthetic(unittest.TestCase):
         self.assertTrue(bundle_of(self.build()[0]).rstrip().endswith("\n__oac_req('app.js');"))
 
     def test_last_line_with_worker(self):
-        self.write("measwork.js", "export function startMeasureWorker() { return null; }\n")
-        self.write("app.js", (self.root / "app.js").read_text() + 'import { startMeasureWorker } from "./measwork.js";\n')
+        self.write("measwork.js", "export function startWorker() { return null; }\n")
+        self.write("app.js", (self.root / "app.js").read_text() + 'import { startWorker } from "./measwork.js";\n')
         b = bundle_of(self.build()[0])
         self.assertTrue(b.rstrip().endswith("\n" + WORKER_LAST % "app.js"))
         self.assertNotIn("__oac_req('app.js')", b)
@@ -337,7 +337,7 @@ def link_stack():
 WORKER_DRIVER = """
 import { readFileSync } from "node:fs";
 const text = readFileSync("bundle.js", "utf8"), b = readFileSync("stack.fits"), msgs = [];
-const self = { postMessage: (m) => msgs.push(m) };
+const self = { oacEntry: "measwork.js", postMessage: (m) => msgs.push(m) };
 new Function("self", "WorkerGlobalScope", text)(self, class {});
 const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
 self.onmessage({ data: { id: 5, buf } });

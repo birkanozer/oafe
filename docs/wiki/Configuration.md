@@ -162,7 +162,7 @@ MCU-level choices: `board`, the serial port flags (`PIO_FRAMEWORK_ARDUINO_ENABLE
 | `OAC_AP_PASS_DEFAULT` | `"oac12345"` | its default password (WPA2, 8..63 chars); the app warns while it is in use |
 | `OAC_AP_CHANNEL` | 1 | 1..13 |
 | `OAC_HOME_WIFI_SSID`, `OAC_HOME_WIFI_PASS` | `""`, `""` | a home network added once to the saved list at boot (per name: a delete in the app sticks); the installer writes them; local file only (password) |
-| `OAC_MDNS_HOST` | `"oac"` | `http://oac.local` |
+| `OAC_MDNS_HOST` | `"oac"` | `https://oac.local`; also the name in the certificate, which Iris makes once at first boot |
 | `OAC_MOTUS_BAUD` | 115200 | controller link, equal to `IRIS_SERIAL_BAUDRATE` |
 | `OAC_FOCUS_ON_IRIS` | 1 | 0: forward `:F...` to the controller's focus |
 | `OAC_FOCUS_INVERT` | 0 | focus direction |

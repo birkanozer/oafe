@@ -297,6 +297,10 @@ void testRoutes()
                          ip[0] && jHas(body(r), "ssid") && jHas(body(r), "sta") && jHas(body(r), "join") &&
                          jHas(body(r), "defaultPass") && jHas(body(r), "defaultPassIgnored"),
         "status %d version %s ip %s body %.60s", r.status, v, ip, body(r));
+    ok = request("GET", "/api/info", r, nullptr, nullptr, nullptr, SIZE_MAX, cfg::kHttpPort);
+    header(r, "Location", v, sizeof(v));
+    rec("http.redirect", ok && r.status == 302 && std::strncmp(v, "https://", 8) == 0 && r.bodyLen == 0,
+        "port 80: status %d to %s", r.status, v);
     ok = request("GET", "/api/info", r, nullptr, nullptr, "evil.example");
     rec("http.host.foreign", ok && r.status == 403, "status %d", r.status);
     ok = request("GET", "/api/info", r, nullptr, nullptr, "");
@@ -391,7 +395,7 @@ void testRoutes()
         "status %d %.90s", r.status, body(r));
     ok = get("/api/cam", r);
     rec("http.cam", ok && r.status == 200 && isJson(r) && jHas(body(r), "ok") && jHas(body(r), "state") &&
-                        jInt(body(r), "streamPort") == 81 && !jHas(body(r), "capture"),
+                        !jHas(body(r), "capture"),
         "status %d %.90s", r.status, body(r));
     // Gone (a single shot is a session of one frame): 404, or 405 since the page's "/*" route takes GET only.
     ok = post("/api/cam/capture", "{}", r);
@@ -452,7 +456,7 @@ void testRoutes()
     ok = post("/api/guide", "{\"settle\":1}", r);  // out of range: nothing stored
     rec("post.bad.guide", ok && r.status == 400 && std::strstr(body(r), "\"invalid\""), "status %d %.40s", r.status,
         body(r));
-    ok = request("POST", "/api/guide", r, "{\"stop\":true}", "http://evil.example");
+    ok = request("POST", "/api/guide", r, "{\"stop\":true}", "https://evil.example");
     rec("post.origin.guide", ok && r.status == 403, "status %d %.40s", r.status, body(r));
     ok = post("/api/guide", "{\"stop\":true}", r);  // a STOP for automatic guiding (no Motus: it waits anyway)
     rec("post.guide.stop", ok && r.status == 200, "status %d %.40s", r.status, body(r));
@@ -466,17 +470,17 @@ void testRoutes()
         "status %d %.40s", r.status, body(r));
 
     // POST refusals (bodies that never change anything)
-    ok = request("POST", "/api/focus", r, "{\"stop\":true}", "http://evil.example");
+    ok = request("POST", "/api/focus", r, "{\"stop\":true}", "https://evil.example");
     rec("post.origin.focus", ok && r.status == 403, "status %d %.40s", r.status, body(r));
-    ok = request("POST", "/api/wifi", r, "{\"ssid\":\"x\",\"pass\":\"12345678\"}", "http://evil.example");
+    ok = request("POST", "/api/wifi", r, "{\"ssid\":\"x\",\"pass\":\"12345678\"}", "https://evil.example");
     rec("post.origin.wifi", ok && r.status == 403, "status %d", r.status);
     // The controller update: a page from another site must start nothing, neither a job nor an upload to the card.
-    ok = request("POST", "/api/motus/update", r, "{\"install\":\"card\"}", "http://evil.example");
+    ok = request("POST", "/api/motus/update", r, "{\"install\":\"card\"}", "https://evil.example");
     rec("post.origin.motusfw", ok && r.status == 403, "status %d %.40s", r.status, body(r));
-    ok = request("POST", "/api/motus/update?sig=0.16.0:00", r, "x", "http://evil.example");
+    ok = request("POST", "/api/motus/update?sig=0.16.0:00", r, "x", "https://evil.example");
     rec("post.origin.motusfw.upload", ok && r.status == 403, "status %d", r.status);
     // A body that cannot format: a broken origin check answers 400 here, never a format.
-    ok = request("POST", "/api/sd/format", r, "{\"confirm\":\"nope\"}", "http://192.168.4.1:8080");
+    ok = request("POST", "/api/sd/format", r, "{\"confirm\":\"nope\"}", "https://192.168.4.1:8443");
     rec("post.origin.port", ok && r.status == 403, "status %d", r.status);
     ok = request("POST", "/api/focus", r, "{\"stop\":true}", "https://192.168.4.1");
     rec("post.origin.https", ok && r.status == 403, "status %d", r.status);
@@ -509,7 +513,7 @@ void testRoutes()
         ok       = request("POST", "/api/wifi", r, big, origin(), nullptr, 100000);
         rec("post.oversize.wifi", ok && r.status == 400, "declared 100000, 512 sent: status %d", r.status);
         big[512] = 'x';
-        ok       = request("POST", "/api/focus", r, big, "http://evil.example");
+        ok       = request("POST", "/api/focus", r, big, "https://evil.example");
         rec("post.oversize.origin", ok && r.status == 403, "2048 B body, foreign Origin: status %d", r.status);
         ok = request("POST", "/api/focus", r, nullptr, origin(), nullptr, 5000);
         note("POST with Content-Length 5000 and no body bytes: status %d (httpd waits for the body)", r.status);
@@ -523,7 +527,7 @@ int wsOpen(const char *org, int &status, char *accept, size_t acap, const char *
 {
     status       = 0;
     accept[0]    = '\0';
-    const int fd = dial(80, 3000);
+    const int fd = dial(cfg::kHttpsPort, 3000);
     if (fd < 0)
         return -1;
     char req[400];
@@ -577,10 +581,10 @@ void testWs()
 {
     char acc[48];
     int st = 0;
-    int bad = wsOpen("http://evil.example", st, acc, sizeof(acc));
+    int bad = wsOpen("https://evil.example", st, acc, sizeof(acc));
     rec("ws.origin.bad", st == 403, "status %d", st);
     if (bad >= 0)
-        ::close(bad);
+        hangUp(bad);
     int a = wsOpen(origin(), st, acc, sizeof(acc));
     rec("ws.open.1", st == 101 && std::strcmp(acc, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") == 0, "status %d accept %s", st, acc);
     int st2 = 0;
@@ -590,7 +594,7 @@ void testWs()
     int c   = wsOpen(origin(), st3, acc, sizeof(acc));
     rec("ws.open.3.refused", st3 == 503, "status %d", st3);
     if (c >= 0)
-        ::close(c);
+        hangUp(c);
     if (a >= 0 && st == 101)
     {
         char out[32];
@@ -601,14 +605,14 @@ void testWs()
         rec("ws.lx.fp", n > 0 && std::strcmp(out, want) == 0, "reply '%s' want '%s'", n > 0 ? out : "", want);
     }
     if (a >= 0)
-        ::close(a);
+        hangUp(a);
     if (b >= 0)
-        ::close(b);
+        hangUp(b);
     sleepMs(500);
     int d = wsOpen(origin(), st, acc, sizeof(acc));
     rec("ws.slot.freed", st == 101, "status %d after closing both", st);
     if (d >= 0)
-        ::close(d);
+        hangUp(d);
     sleepMs(300);
 }
 
@@ -646,9 +650,7 @@ void testPrime()
     ok = request("GET", "/api/prime", r);
     rec("prime.get.watch", ok && r.status == 200 && std::strstr(body(r), "\"role\":\"watch\"") && !std::strstr(body(r), kA),
         "status %d %.90s", r.status, body(r));
-    char camHost[32];
-    std::snprintf(camHost, sizeof(camHost), "%s:%u", host(), static_cast<unsigned>(cfg::kCamStreamPort));  // :81 needs its port
-    ok = request("GET", "/stream", r, nullptr, nullptr, camHost, SIZE_MAX, cfg::kCamStreamPort);
+    ok = request("GET", "/stream", r);
     rec("prime.stream.watcher", ok && r.status == 409, "status %d", r.status);
     ok = request("POST", "/api/prime", r, "{\"take\":true}", origin());
     rec("prime.take.pending", ok && r.status == 202, "status %d %.40s", r.status, body(r));
@@ -663,9 +665,9 @@ void testPrime()
     rec("prime.give", ok && r.status == 200 && prime::control(kB) && !prime::control(kA), "status %d %.40s", r.status, body(r));
     setPhoneId(nullptr);
     if (a >= 0)
-        ::close(a);
+        hangUp(a);
     if (w >= 0)
-        ::close(w);
+        hangUp(w);
     prime::clear();
     sleepMs(500);
 }
@@ -773,9 +775,10 @@ bool waitFramesize(const char *name, uint32_t ms)
 
 void testStream()
 {
-    int fd = dial(81, 3000);
+    int fd  = dial(cfg::kHttpsPort, 3000);
+    int fd2 = dial(cfg::kHttpsPort, 3000);  // the second viewer's, now: a handshake beside the stream would stall it
     char req[160];
-    std::snprintf(req, sizeof(req), "GET /stream HTTP/1.1\r\nHost: %s:81\r\n\r\n", host());
+    std::snprintf(req, sizeof(req), "GET /stream HTTP/1.1\r\nHost: %s\r\n\r\n", host());
     Resp h;
     const bool head = fd >= 0 && sendStr(fd, req) && readHead(fd, h.head, sizeof(h.head));
     char ct[80];
@@ -785,7 +788,9 @@ void testStream()
     if (!head)
     {
         if (fd >= 0)
-            ::close(fd);
+            hangUp(fd);
+        if (fd2 >= 0)
+            hangUp(fd2);
         return;
     }
     constexpr size_t kCap = 512 * 1024;
@@ -825,9 +830,7 @@ void testStream()
     rec("cam.stream.viewer", c.viewer, "api viewer %d fps %ld", c.viewer, c.fps);
 
     // Second viewer while the first streams: 503. Drain the first meanwhile so its sends never stall the camera task.
-    int fd2 = dial(81, 3000);
     char second[256] = "";
-    size_t n2        = 0;
     if (fd2 >= 0 && sendStr(fd2, req))
     {
         const uint32_t t1 = millis();
@@ -841,21 +844,18 @@ void testStream()
             if (select((fd > fd2 ? fd : fd2) + 1, &rs, nullptr, nullptr, &tv) <= 0)
                 continue;
             if (FD_ISSET(fd, &rs) && buf)
-                recv(fd, buf, kCap, MSG_DONTWAIT);
+                recv(fd, buf, kCap, MSG_DONTWAIT);  // past its TLS session: nothing reads that one again
             if (FD_ISSET(fd2, &rs))
             {
-                const int r = recv(fd2, second + n2, sizeof(second) - 1 - n2, MSG_DONTWAIT);
-                if (r <= 0)
-                    break;
-                n2 += static_cast<size_t>(r);
-                second[n2] = '\0';
+                readHead(fd2, second, sizeof(second));
+                break;
             }
         }
     }
     rec("cam.stream.second", std::strncmp(second, "HTTP/1.1 503", 12) == 0, "reply '%.24s'", second);
     if (fd2 >= 0)
-        ::close(fd2);
-    ::close(fd);
+        hangUp(fd2);
+    hangUp(fd);
     heap_caps_free(buf);
     // The viewer slot frees once the camera task sees the close.
     uint32_t t2 = millis();
@@ -864,26 +864,20 @@ void testStream()
         sleepMs(200);
     rec("cam.stream.freed", freed, "viewer cleared after %lu ms", static_cast<unsigned long>(millis() - t2));
 
-    // Host and path checks on :81
+    // Host check
     auto once = [&](const char *r, char *out, size_t cap) {
-        const int f = dial(81, 3000);
+        const int f = dial(cfg::kHttpsPort, 3000);
         out[0]      = '\0';
         if (f < 0)
             return;
         Resp x;
         if (sendStr(f, r) && readHead(f, x.head, sizeof(x.head)))
             std::snprintf(out, cap, "%.12s", x.head);
-        ::close(f);
+        hangUp(f);
     };
     char got[16];
-    once("GET /stream HTTP/1.1\r\nHost: evil.example:81\r\n\r\n", got, sizeof(got));
+    once("GET /stream HTTP/1.1\r\nHost: evil.example\r\n\r\n", got, sizeof(got));
     rec("cam.stream.host", std::strcmp(got, "HTTP/1.1 403") == 0, "'%s'", got);
-    std::snprintf(req, sizeof(req), "GET /other HTTP/1.1\r\nHost: %s:81\r\n\r\n", host());
-    once(req, got, sizeof(got));
-    rec("cam.stream.404", std::strcmp(got, "HTTP/1.1 404") == 0, "'%s'", got);
-    std::snprintf(req, sizeof(req), "GET /stream HTTP/1.1\r\nHost: %s\r\n\r\n", host());
-    once(req, got, sizeof(got));
-    rec("cam.stream.port", std::strcmp(got, "HTTP/1.1 403") == 0, "Host without :81 -> '%s'", got);
 }
 
 bool camReady = false;
@@ -1057,7 +1051,7 @@ void testFiles()
     const int s2 = r.status;
     post("/api/files", "{\"delete\":\"OAC/BACKUP\"}", r);  // a top folder, never
     const int s3 = r.status;
-    request("POST", "/api/files", r, "{\"delete\":\"OAC/BACKUP/st_a.bin\"}", "http://evil.example");
+    request("POST", "/api/files", r, "{\"delete\":\"OAC/BACKUP/st_a.bin\"}", "https://evil.example");
     const int s4 = r.status;
     get("/api/cam/file?path=OAC/BACKUP/st_c.bin", r);
     const int s5 = r.status;
@@ -1136,7 +1130,7 @@ void testFocusApi(long p0)
     std::snprintf(cmd, sizeof(cmd), ":FP%ld#", p0);
     const int n = fd >= 0 ? lx(fd, cmd, out, sizeof(out)) : -1;
     if (fd >= 0)
-        ::close(fd);
+        hangUp(fd);
     f = focusNow();
     rec("focus.lx.setpos", n > 0 && std::strcmp(out, "1") == 0 && f.pos == p0, "reply '%s' pos %ld want %ld",
         n > 0 ? out : "", f.pos, p0);
@@ -1172,7 +1166,7 @@ void testFocusLx(long p0)
     n = lx(fd, ":F2#", out, sizeof(out), 300);
     rec("lx.rate.silent", n == 0, "':F2#' reply '%s'", out);
     sendStr(fd, ":FF#");
-    ::close(fd);
+    hangUp(fd);
     focusTo(p0);
 
     // Jog, then the client vanishes: the arbiter stops its run.
@@ -1180,7 +1174,7 @@ void testFocusLx(long p0)
     sendStr(j, ":FF#:F-#");
     sleepMs(500);
     const Focus f = focusNow();
-    ::close(j);
+    hangUp(j);
     const uint32_t t0 = millis();
     const long rest   = waitFocusRest(4000);
     rec("lx.jog.disconnect", f.moving && rest >= 0, "moving %d before close, rested %ld ms after the close",
@@ -1231,7 +1225,7 @@ void testArbiter(long p0)
     rec("arb.q.silent", n == 0, "stray bytes '%s'", out);
     n = lx(fd, ":Fp#", out, sizeof(out), 8000);
     rec("arb.q.after", n > 0 && out[n - 1] == '#', ":Fp# '%s'", out);
-    ::close(fd);
+    hangUp(fd);
     focusTo(p0);
 }
 
@@ -1318,9 +1312,9 @@ void testWsKeepalive()
     rec("ws.keepalive.silent", bClosedMs >= 11000 && bClosedMs <= 19000, "silent client: %d pings, closed after %ld ms "
         "(pong timeout 12000)", pb, bClosedMs);
     if (a >= 0)
-        ::close(a);
+        hangUp(a);
     if (b >= 0)
-        ::close(b);
+        hangUp(b);
     sleepMs(500);
 }
 
@@ -1340,7 +1334,7 @@ void testTcpLimits(long p0)
     const int c = lxOpen();
     rec("tcp.third", a >= 0 && b >= 0 && (c < 0 || closedSoon(c, 1500)), "two open, third closed at once");
     if (c >= 0)
-        ::close(c);
+        hangUp(c);
     char out[32], want[24];
     std::snprintf(want, sizeof(want), "%ld#", p0);
     int n = lx(b, ":Fp#", out, sizeof(out));
@@ -1350,15 +1344,15 @@ void testTcpLimits(long p0)
     n           = lx(a, ":XNG#", out, sizeof(out), 6000);
     rec("arb.xn.refused", n > 0 && millis() - t0 < 1000, "':XNG#' -> '%s' in %lu ms", out,
         static_cast<unsigned long>(millis() - t0));
-    ::close(a);
-    ::close(b);
+    hangUp(a);
+    hangUp(b);
     sleepMs(300);
 
     const int d = lxOpen();
     sendStr(d, "GET / HTTP/1.1\r\n\r\n");
     rec("tcp.notlx", d >= 0 && closedSoon(d, 1500), "an HTTP request on :4030 is closed");
     if (d >= 0)
-        ::close(d);
+        hangUp(d);
 
     // Ring overflow: more than kSlots commands ahead of their replies kicks the client; the next client works.
     const int e = lxOpen();
@@ -1380,12 +1374,12 @@ void testTcpLimits(long p0)
     }
     rec("arb.overflow.kick", kicked, "20 x :GVP# pipelined: kicked after %lu ms", static_cast<unsigned long>(millis() - t0));
     if (e >= 0)
-        ::close(e);
+        hangUp(e);
     const int f = lxOpen();
     n           = f >= 0 ? lx(f, ":Fp#", out, sizeof(out), 2000) : -1;
     rec("arb.overflow.next", n > 0 && std::strcmp(out, want) == 0, "next client :Fp# '%s'", n > 0 ? out : "");
     if (f >= 0)
-        ::close(f);
+        hangUp(f);
 }
 
 void testAutofocus(long p0)
@@ -1439,7 +1433,7 @@ void testAutofocus(long p0)
     const uint32_t stopMs = millis() - t1;
     const long rest       = waitFocusRest(3000);
     if (fd >= 0)
-        ::close(fd);
+        hangUp(fd);
     rec("af.stop.lx", ok && r.status == 202 && !std::strcmp(mid.state, "running") && !std::strcmp(e.state, "failed") &&
                           !std::strcmp(e.error, "stopped") && rest >= 0,
         "was %s, after :Q# %s/%s in %lu ms, motor rest %ld", mid.state, e.state, e.error, static_cast<unsigned long>(stopMs),
@@ -1626,7 +1620,7 @@ void run(void *)
         if (fd >= 0)
         {
             lx(fd, ":FP50000#", out, sizeof(out));
-            ::close(fd);
+            hangUp(fd);
         }
         p0 = 50000;
         note("focus counter %ld moved to 50000 for the tests (restored at the end)", orig);
@@ -1646,7 +1640,7 @@ void run(void *)
         if (fd >= 0)
         {
             lx(fd, cmd, out, sizeof(out));
-            ::close(fd);
+            hangUp(fd);
         }
     }
     const Focus fe = focusNow();

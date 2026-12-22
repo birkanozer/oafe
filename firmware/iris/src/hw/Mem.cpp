@@ -8,7 +8,6 @@
 
 #include <cstdio>
 
-#include "hw/Catalog.hpp"
 #include "net/Log.hpp"
 
 namespace iris::mem
@@ -137,11 +136,8 @@ void log(const char *where, char *line, size_t cap)
         std::snprintf(line, cap, "memory %s: %s\n", where, t);
 }
 
-const char *refusal(const char *what, const MemNeed &asked, bool reserveToo)
+const char *refusal(const char *what, const MemNeed &need, bool reserveToo)
 {
-    MemNeed need = asked;
-    if (catalog::busy() && !catalog::uploading())  // a build: it steps aside and its PSRAM comes back
-        need.psFree = need.psBlock = 0;
     HeapView h = view();
     if (reserveToo && reserveMutex)
     {

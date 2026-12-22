@@ -284,6 +284,7 @@ void startMdns(uint32_t now)
     mdnsTryMs = now;
     mdnsOn    = MDNS.begin(cfg::kMdnsHost);
     if (!mdnsOn) MDNS.end();  // a begin that failed after mdns_init() would make every retry fail
+    else MDNS.addService("https", "tcp", cfg::kHttpsPort);
 }
 
 void applyStored(uint32_t now)
@@ -360,6 +361,7 @@ void begin()
 {
     Network.begin();  // esp_netif/lwIP init: the HTTP and TCP servers open sockets before WiFi.mode() would do it
     prefsOk = prefs.begin(cfg::kNvsNamespace, false);
+    WiFi.useStaticBuffers(true);  // misnamed: the core then takes sdkconfig's buffer counts, not its own 32 TX
     WiFi.persistent(false);  // credentials live only in our NVS namespace, not also in the WiFi library's copy
     WiFi.setSleep(false);    // modem sleep adds 100-300 ms inbound latency, against the 20 ms STOP budget
     WiFi.setScanTimeout(cfg::kJoinTimeoutMs);  // a scan (about 2 s) still running after this is lost: retried after the gap

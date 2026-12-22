@@ -154,9 +154,7 @@ void checkRefusals()
     Serial.printf("SR refuse: format -> %d\n", post("/api/sd/format", "{\"confirm\":\"format\"}", r));
     Serial.printf("SR refuse: autofocus -> %d\n", post("/api/focus/auto", "{\"start\":true,\"range\":400,\"step\":100}", r));
     Serial.printf("SR refuse: camera setting -> %d\n", post("/api/cam", "{\"quality\":10}", r));
-    char host[64];
-    std::snprintf(host, sizeof(host), "%s:81", selftest::host());
-    selftest::request("GET", "/stream", r, nullptr, nullptr, host, SIZE_MAX, 81);
+    selftest::request("GET", "/stream", r);
     Serial.printf("SR refuse: live view -> %d\n", r.status);
     Serial.printf("SR refuse: bad path -> %d\n", get("/api/cam/file?path=OAC/RAW/x/x_0001.fits", r));
     Serial.printf("SR refuse: bad body -> %d\n", post("/api/cam/session", "{\"exp\":100,\"count\":1}", r));
@@ -191,17 +189,17 @@ void checkRefusals()
 #endif
 const char *const kNightRuns[] = {OAC_SESSIONTEST_NIGHT_RUNS};
 
-// Reads the MJPEG stream on :81 for `ms`; prints the bytes it got.
+// Reads the MJPEG stream for `ms`; prints the bytes it got.
 void streamFor(uint32_t ms)
 {
-    const int fd = selftest::dial(81, 3000);
+    const int fd = selftest::dial(cfg::kHttpsPort, 3000);
     if (fd < 0)
     {
         Serial.println("SR stream: no connection");
         return;
     }
     char req[96];
-    std::snprintf(req, sizeof(req), "GET /stream HTTP/1.1\r\nHost: %s:81\r\n\r\n", selftest::host());
+    std::snprintf(req, sizeof(req), "GET /stream HTTP/1.1\r\nHost: %s\r\n\r\n", selftest::host());
     selftest::sendStr(fd, req);
     static uint8_t buf[2048];
     size_t total      = 0;
@@ -213,7 +211,7 @@ void streamFor(uint32_t ms)
         if (n == 0)
             break;
     }
-    ::close(fd);
+    selftest::hangUp(fd);
     Serial.printf("SR stream %lu s: %u bytes\n", static_cast<unsigned long>((millis() - t0) / 1000),
                   static_cast<unsigned>(total));
 }
@@ -704,14 +702,12 @@ start:
     get("/api/cam", r);
     char after[768];
     body(r, after, sizeof(after));
-    // fps and viewer change on their own; compare the settings part (up to "streamPort").
-    const char *cb = std::strstr(before, "\"streamPort\"");
-    const char *ca = std::strstr(after, "\"streamPort\"");
+    // fps and viewer change on their own; compare the settings part (up to "fps").
+    const char *cb = std::strstr(before, "\"fps\"");
+    const char *ca = std::strstr(after, "\"fps\"");
     const bool same = cb && ca && (cb - before) == (ca - after) && !std::strncmp(before, after, cb - before);
     Serial.printf("SR settings after sessions %s: %s\n", same ? "restored" : "DIFFER", after);
-    char host[64];
-    std::snprintf(host, sizeof(host), "%s:81", selftest::host());
-    selftest::request("GET", "/stream", r, nullptr, nullptr, host, SIZE_MAX, 81);
+    selftest::request("GET", "/stream", r);
     Serial.printf("SR live view after sessions -> %d\n", r.status);
     format();  // the card holds only the real sessions afterwards
 

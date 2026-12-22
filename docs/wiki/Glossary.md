@@ -51,7 +51,7 @@
 | **OAC** | OpenAstroCam: this project. |
 | **OAE** | OpenAstroExplorer, the mount by OpenAstroTech that OAC drives. |
 | **OAT** | OpenAstroTracker-Firmware, OpenAstroTech's firmware that Motus forks. |
-| **OpenNGC** | A free catalog of NGC, IC and Messier objects with common names (CC BY-SA 4.0); Iris builds its object catalog from it. |
+| **OpenNGC** | A free catalog of NGC, IC and Messier objects with common names (CC BY-SA 4.0); the phone page (or a PC) builds the object catalog from it. |
 | **Pointing model** | The small errors of one mount (index offsets, cone, non-perpendicularity, polar error) fitted from plate solves and removed from every GoTo; see [Pointing Model](Pointing-Model). |
 | **Pixel scale** | How much sky one pixel covers, in arc-seconds per pixel (″/px). Plate solving and guiding need it. |
 | **Plate solving** | Finding where the telescope really points by matching the stars in a picture against a star catalog. |

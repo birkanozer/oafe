@@ -460,13 +460,13 @@ void useAnyway()
 }
 
 // What the BAYERPAT walk steps aside for: a job or post waiting, a format or layout choice, a session, a file transfer,
-// listing or delete, a catalog upload or build.
+// listing or delete, a catalog upload.
 bool walkHeld()
 {
     portENTER_CRITICAL(&lock);
     const bool queued = jobFn || postFn || formatQueued || layoutQueued;
     portEXIT_CRITICAL(&lock);
-    return queued || session::busy() || session::fileBusy() || catalog::busy();
+    return queued || session::busy() || session::fileBusy() || catalog::uploading();
 }
 
 void run(void *)
@@ -561,7 +561,7 @@ esp_err_t postFormat(httpd_req_t *req)
     // Parsed outside the lock. busy cannot turn true meanwhile (only this task sets it); a card pulled meanwhile makes
     // the format fail, which it reports.
     switch (sdFormatVerdict(body, static_cast<size_t>(got), s.present, s.busy,
-                            session::busy() || session::fileBusy() || catalog::busy() || motusfw::busy()))
+                            session::busy() || session::fileBusy() || catalog::uploading() || motusfw::busy()))
     {
     case SdFormatVerdict::BadRequest:
         return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
@@ -631,7 +631,7 @@ uint32_t mountGen() { return mounts; }
 
 namespace
 {
-constexpr int kMaxKept = 8;  // a catalog build keeps 2, an object query 1, a download 1, a stack 2 (its JPEG part, the FITS it reads back)
+constexpr int kMaxKept = 8;  // a catalog upload keeps 1, an object query 1, a download 1, a stack 2 (its JPEG part, the FITS it reads back)
 struct Kept
 {
     FILE *f;

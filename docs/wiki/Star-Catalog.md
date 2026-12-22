@@ -7,28 +7,27 @@ chart its Tycho number, and **`objects.bin`** adds about 14,000 galaxies, nebula
 ([below](#object-catalog-objectsbin)).
 
 **This project never ships the catalog.** It is built from the original Tycho-2 data, which is CC BY-NC 3.0 IGO
-(free for non-commercial use with credit), on your own Iris or PC.
+(free for non-commercial use with credit), on your own phone or PC.
 
 Settings > SD card > **Star catalog** shows what is on the card ([Iris and Phone Guide](Iris-and-Phone-Guide#settings--sd-card)).
 
 ## Three ways to get it there
 
-### 1. Build it on Iris
+### 1. Build it on the phone
 
-1. Save a phone hotspot that has **mobile data** (Settings > Network) and let Iris join it (with Own WiFi On it joins while no
-   phone is on its own WiFi, and your phone can rejoin `OAC-Iris` after; with Auto it joins at once and its access
-   point goes down, so put the phone on the same hotspot).
-2. Settings > SD card > **Build from Tycho-2**.
+1. The phone needs internet **and** Iris at the same time. On Iris's own WiFi `OAC-Iris` a phone may have none: put the
+   phone and Iris on a shared hotspot first (Settings > Network).
+2. Settings > SD card > **Build from Tycho-2**, then confirm.
 
-Iris downloads the original Tycho-2 files from CDS (`tyc2.dat.00..19.gz` and `suppl_1.dat.gz`, about 160 MB of
-mobile data; the CfA VizieR mirror if CDS fails), unpacks and converts them one at a time and writes the same
-`stars.bin` and `stars.ids` as the PC script. Expect roughly 10 to 20 minutes (an estimate, not yet timed on the board).
+The page downloads the Tycho-2 data from VizieR (CDS) in parts, about 150 MB with this phone's internet (mobile data too),
+builds the same `stars.bin` and `stars.ids` as the PC script and sends them (24 MB) to Iris's card. It takes a few minutes;
+the page shows the progress.
 
-- It pauses while the mount moves or a session or plate solve runs and carries on later from the last finished file,
-  also after a restart (tap **Build** again: it skips the finished files).
-- **Cancel the build** deletes what it downloaded (the banner's Stop does the same, after a confirm, while the build downloads; not while it writes `stars.bin`).
-- Iris never starts it by itself: while the card has no catalog and the hotspot has internet, the page shows a
-  "Star catalog missing" banner with a **Build** button.
+- Keep the page open; it keeps the screen on while it works. The downloaded parts stay on this phone until the files are
+  on the card, so after a closed page or a lost connection tap **Build** again: it goes on from them.
+- **Cancel the build** stops it and keeps the downloaded parts too.
+- It never starts by itself: while the card has no catalog, the page shows a "Star catalog missing" banner with a
+  **Build** button.
 
 ![Building the catalog](images/web-06-settings-15-sd-build.png)
 
@@ -52,7 +51,7 @@ Copy `stars.bin` to the card as `OAC/CATALOG/stars.bin` (and `stars.ids` as `OAC
 
 About 8 MB: one Tycho-2 number per star of `stars.bin`, in the same order. Point's star chart shows it for a tapped star
 (`TYC 4766-2450-1`); plate solving never reads it. A `stars.bin` built before v0.21 works as before but has no
-`stars.ids`: build the catalog again on Iris, or make both on a PC and upload them. Any new `stars.bin` removes the
+`stars.ids`: build the catalog again on the phone page, or make both on a PC and upload them. Any new `stars.bin` removes the
 old `stars.ids`, so the two always belong together.
 
 About 450 bright stars also show their IAU proper names (Vega, Alnilam); that short list ships with the firmware.
@@ -60,9 +59,9 @@ About 450 bright stars also show their IAU proper names (Vega, Alnilam); that sh
 ## Object catalog (`objects.bin`)
 
 Galaxies, nebulae and clusters with their common names (NGC, IC and Messier, 14,023 objects, about 390 KB) from
-**OpenNGC**, for Point's search ("from the card"). Like the star catalog it is never shipped: your Iris or PC builds it.
+**OpenNGC**, for Point's search ("from the card"). Like the star catalog it is never shipped: your phone or PC builds it.
 
-- On Iris: Settings > SD card > **Build from OpenNGC** (a joined hotspot with internet, about 4 MB of mobile data).
+- On the phone: Settings > SD card > **Build from OpenNGC** (about 4 MB over the phone's own internet).
 - On a PC: `.venv/Scripts/python.exe firmware/iris/tools/make_objects.py --cache <download folder> --out
   <folder>/objects.bin`, then upload it like `stars.bin` (it starts with `OACNOBJ1`) or copy it to
   `OAC/CATALOG/objects.bin`.
@@ -88,13 +87,13 @@ The catalog is data, not code, and not under this project's licence.
 
 - Source: the Tycho-2 Catalogue (Høg et al. 2000, A&A 355, L27), CDS catalogue I/259, based on observations made with
   the ESA Hipparcos satellite.
-- Read from `https://cdsarc.cds.unistra.fr/ftp/I/259/` or the CfA VizieR mirror
-  `https://vizier.cfa.harvard.edu/ftp/cats/I/259/`.
+- The phone page reads it from VizieR in parts; the PC script reads `https://cdsarc.cds.unistra.fr/ftp/I/259/` or the CfA
+  VizieR mirror `https://vizier.cfa.harvard.edu/ftp/cats/I/259/`.
 - Licence CC BY-NC 3.0 IGO: non-commercial use with credit. Never commit it to a repository or attach it to a release.
 - Acknowledgement: this uses the VizieR catalogue access tool, CDS, Strasbourg, France.
 - `stars.ids` is Tycho-2 data too: the same licence and credit.
 
 The object catalog: OpenNGC by Mattia Verga and contributors (`https://github.com/mattiaverga/OpenNGC`), CC BY-SA 4.0.
-`objects.bin` is an adaptation of it, built on your own Iris or PC and not shipped by this project. The star names: the
+`objects.bin` is an adaptation of it, built on your own phone or PC and not shipped by this project. The star names: the
 IAU Working Group on Star Names (WGSN) list; the names are facts, the list's file is released under Creative Commons
 Attribution. Both credits are also in Settings > SD card and `THIRD_PARTY_NOTICES.md`.

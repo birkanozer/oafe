@@ -103,6 +103,11 @@ struct Status
 // switch back to Stable: nothing is offered until a newer stable appears; a downgrade needs the explicit confirm).
 size_t statusJson(const Status &s, const char *current, char *out, size_t cap);
 
+// An upload is dropped: `limitMs` are over, or after its first 10 s it has come in slower than `minRate` bytes/s on average
+// (the server task, and with it every WebSocket STOP, waits for it).
+bool uploadTooSlow(uint32_t elapsedMs, size_t received, uint32_t limitMs, uint32_t minRate);
+constexpr uint8_t kMaxTimeouts = 3;  // or this many reads in a row brought nothing (1 s each)
+
 // A refusal reads and drops at most `budget` more body bytes: the next read size, 0 when done.
 size_t drainStep(size_t left, size_t budget, size_t chunk);
 // A transfer with a total deadline (net/Files' page tasks: a page asset's send, a refused upload's linger): the next
@@ -114,8 +119,7 @@ size_t timedStep(size_t left, uint32_t elapsedMs, uint32_t limitMs, size_t chunk
 // A page asset's whole-send deadline: 2 KB/s (a weak-WiFi phone) plus 10 s.
 uint32_t pageSendMs(size_t bytes);
 
-// When a background job that needs the internet is due (net/Update's release check, hw/Catalog's fetch of a missing
-// catalog): on each new station connection (up after down), then periodMs after a success (0 = not again on this
+// When a background job that needs the internet is due (net/Update's release check): on each new station connection (up after down), then periodMs after a success (0 = not again on this
 // connection), retryMs after a soft failure (no route, rate limit), busyMs when it could not start (the outbound slot
 // or the mount was busy). A hard failure waits for the next connection. Never due while down. Loop task only.
 class OnlineTimer

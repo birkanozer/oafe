@@ -14,8 +14,9 @@
 # import.meta, top-level await, import cycles, a named import the module does not export, a .js file the page never
 # imports (outside app/lang/). A small scanner (_tokens: strings, templates, comments and regex literals skipped,
 # brackets counted) checks what the line patterns cannot see.
-# The Worker entry: when the graph holds app/measwork.js (the measuring Worker, started from the inline bundle's text),
-# the bundle's last line requires it in a WorkerGlobalScope and the page's entry otherwise; no second served file.
+# The Worker entry: when the graph holds app/measwork.js (its startWorker runs the inline bundle's text in a Worker), the
+# bundle's last line requires the module named by self.oacEntry in a WorkerGlobalScope and the page's entry otherwise; no
+# second served file.
 #
 # assets(): every served file with its gzip bytes, a strong ETag (SHA-256 of the raw bytes, so independent of the zlib
 # build) and its Cache-Control. index.html is the whole page in one file: the bundle goes inline into its
@@ -349,8 +350,8 @@ def bundle(root, entry, lang_urls, fingerprint=None):
         out.extend(body)
         out.append("return Object.freeze({ %s });" % ", ".join(ret))
         out.append("};")
-    # A measuring Worker started from the page's own bundle text (app/measwork.js) runs it with its module as the entry.
-    last = ('%sreq(typeof WorkerGlobalScope !== "undefined" ? "measwork.js" : "%s");' % (PREFIX, entry)
+    # A Worker started from the page's own bundle text (app/measwork.js startWorker) runs it with its own module as the entry.
+    last = ('%sreq(typeof WorkerGlobalScope !== "undefined" ? self.oacEntry : "%s");' % (PREFIX, entry)
             if "measwork.js" in order else "%sreq(%r);" % (PREFIX, entry))
     out += ["", last, ""]
     text = "\n".join(out)

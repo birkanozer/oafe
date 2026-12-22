@@ -414,7 +414,7 @@ TEST(MemBudget, RawCountsWhatTheLiveViewGivesBack)
     EXPECT_EQ(n.psFree, kMemRawFrame + kMemSessionPsram - kMemLiveFrames);
     EXPECT_EQ(n.psBlock, 0u);  // blocks are the RAW init's own check
     EXPECT_EQ(memNeedRaw(0).psFree, kMemRawFrame - kMemLiveFrames);
-    // Internal RAM is the RAW init's check too: a catalog build or a download holding internal blocks at the request
+    // Internal RAM is the RAW init's check too: a download holding internal blocks at the request
     // gives them back when the session starts, so a low number then never refuses a session v0.17 would run.
     EXPECT_EQ(n.intFree, 0u);
     EXPECT_EQ(n.dmaBlock, 0u);

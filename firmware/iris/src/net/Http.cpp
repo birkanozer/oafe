@@ -4,7 +4,6 @@
 #include <esp_http_server.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
-#include <lwip/sockets.h>
 
 #include <atomic>
 #include <cstdio>
@@ -33,9 +32,11 @@
 #include "hw/Solve.hpp"
 #include "hw/TempLog.hpp"
 #include "net/Files.hpp"
+#include "net/FrontDoor.hpp"
 #include "net/NetView.hpp"
 #include "net/Prime.hpp"
 #include "hw/MotusUpdate.hpp"
+#include "net/Tls.hpp"
 #include "net/Update.hpp"
 #include "net/Wifi.hpp"
 #include "net/Ws.hpp"
@@ -190,8 +191,8 @@ const char *infoBody(char *out, size_t cap)
     // motusOld: Motus is older than this Iris or than the channel's latest release (the page's "Motus firmware
     // update available" banner, until both match).
     const bool motusOld = motusfw::motusBehind();
-    // catMissing: no star catalog on the card and a way out: the page offers the Tycho-2 build (never started alone).
-    const bool catMissing = v.staIp != 0 && catalog::offerBuild();
+    // catMissing: no star catalog on the card: the page offers its Tycho-2 build (never started alone).
+    const bool catMissing = catalog::missing();
     // page: the phone page's build fingerprint (embed_app.py); a cached page shell from another build refreshes itself
     // (app/fresh.js).
     const int n = std::snprintf(out, cap,
@@ -288,7 +289,7 @@ esp_err_t getJobs(httpd_req_t *req)
     return sendBody(req, jobsBody(body, sizeof(body)), body);
 }
 
-// POST /api/jobs/cancel {"kind":"restack"|"iris"|"motus"|"all"|"catalog"}: stops that job when it is still safe. 200
+// POST /api/jobs/cancel {"kind":"restack"|"iris"|"motus"|"all"}: stops that job when it is still safe. 200
 // {"ok":true}; 409 {"ok":false,"error":"notnow"} (past its safe point) or "nojob" (not running); 400 invalid (also light
 // and dark: the session's own stop, POST /api/cam/session {"stop":true}). Every rule is core/Jobs cancelVerdict.
 esp_err_t postJobsCancel(httpd_req_t *req)
@@ -314,8 +315,6 @@ esp_err_t postJobsCancel(httpd_req_t *req)
         v = update::cancel();
     else if (std::strcmp(kind, "motus") == 0 || std::strcmp(kind, "all") == 0)
         v = motusfw::cancel(kind[0] == 'a');
-    else if (std::strcmp(kind, "catalog") == 0)
-        v = catalog::cancel();
     else
         return sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
     if (v == jobs::Verdict::Ok)
@@ -512,26 +511,21 @@ bool begin()
     if (!done || !ws::begin())
         return false;
     httpd_config_t c     = HTTPD_DEFAULT_CONFIG();
-    c.server_port        = cfg::kHttpPort;
+    c.server_port        = 0;  // any: its listener is closed at once, clients come through net/FrontDoor
     c.max_open_sockets   = cfg::kHttpMaxSockets;
     c.max_uri_handlers   = 58;    // L4 frame/centre routes + /api/objects, /api/stars, /api/sky/zenith (/* last): room for later ones; raise with each new route
     c.stack_size         = 10240; // /api/update: the Update library and the signature check (~3 KB) need more than the default
     // One server task reads every session: while it waits on a slow peer, an upload or the loop (POST /api/wifi),
-    // WebSocket frames are not read, so a WebSocket STOP waits too (TCP :4030 STOP does not). Hence short timeouts.
-    c.recv_wait_timeout  = 1;
-    c.send_wait_timeout  = 1;
-    c.lru_purge_enable   = true;  // a full pool closes its least recently used session; WebSocket ones reach ws::onClose too
-    c.keep_alive_enable  = true;
-    c.keep_alive_idle    = cfg::kKeepIdleS;
-    c.keep_alive_interval = cfg::kKeepIntervalS;
-    c.keep_alive_count   = cfg::kKeepCount;
+    // WebSocket frames are not read, so a WebSocket STOP waits too (TCP :4030 STOP does not). Hence the short
+    // cfg::kHttpStallMs of net/Tls. The keepalive and the closing of the least recently used session are net/FrontDoor's.
     c.open_fn            = ws::onOpen;
     c.close_fn           = ws::onClose;
     c.uri_match_fn       = ws::match;
     if (httpd_start(&server, &c) != ESP_OK)
         return false;
     ws::attach(server);
-    // Order matters: the first match wins. A /ws request matches kUri only with a granted slot, else kRefusedUri.
+    // Order matters: the first match wins. A /ws request matches kUri only with a granted slot, else kRefusedUri. The
+    // front door last: no request before every handler is there.
     return add(ws::kUri, HTTP_GET, ws::handler, true) && add(ws::kRefusedUri, HTTP_GET, ws::refusedHandler) &&
            add("/api/info", HTTP_GET, getInfo) && add("/api/mount", HTTP_GET, getMount) &&
            add("/api/jobs", HTTP_GET, getJobs) && add("/api/jobs/cancel", HTTP_POST, postJobsCancel) && add("/api/wifi", HTTP_GET, getWifi) &&
@@ -543,9 +537,10 @@ bool begin()
            add("/update", HTTP_GET, getUpdatePage) &&
            add("/api/sd", HTTP_GET, sd::getSd) && add("/api/temps", HTTP_GET, templog::getTemps) && add("/api/sd/format", HTTP_POST, sd::postFormat) &&
            add("/api/sd/layout", HTTP_POST, sd::postLayout) &&
-           add("/api/catalog", HTTP_GET, catalog::getCatalog) && add("/api/catalog", HTTP_POST, catalog::postCatalog) &&
+           add("/api/catalog", HTTP_GET, catalog::getCatalog) &&
            add("/api/catalog/upload", HTTP_POST, catalog::postUpload) &&
            add("/api/cam", HTTP_GET, cam::getCam) && add("/api/cam", HTTP_POST, cam::postCam) &&
+           add("/stream", HTTP_GET, cam::getStream) &&
            add("/api/cam/session", HTTP_GET, session::getSession) &&
            add("/api/cam/session", HTTP_POST, session::postSession) &&
            add("/api/cam/darks", HTTP_GET, darks::getDarks) && add("/api/cam/darks", HTTP_POST, darks::postDarks) &&
@@ -564,7 +559,7 @@ bool begin()
 #ifdef OAC_FILES_PROF
            add("/api/prof/blast", HTTP_GET, files::getBlast) &&
 #endif
-           add("/*", HTTP_GET, getStatic);
+           add("/*", HTTP_GET, getStatic) && door::begin(server);
 }
 
 void poll()
@@ -635,18 +630,23 @@ size_t pushBody(uint8_t topic, char *out, size_t cap)
 
 SendTimeout::SendTimeout(httpd_req_t *req, uint32_t seconds) : fd_(req ? httpd_req_to_sockfd(req) : -1)
 {
-    timeval want{};
-    want.tv_sec   = static_cast<time_t>(seconds);
-    socklen_t len = sizeof(old_);
-    set_          = fd_ >= 0 && getsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &old_, &len) == 0 &&
-           setsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &want, sizeof(want)) == 0;
+    if (fd_ >= 0)
+        old_ = tls::setSendTimeout(fd_, seconds * 1000);
 }
 
 void SendTimeout::restore()
 {
-    if (set_)
-        setsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &old_, sizeof(old_));
-    set_ = false;
+    if (fd_ >= 0)
+        tls::setSendTimeout(fd_, old_);
+    fd_ = -1;
+}
+
+void asyncDone(httpd_req_t *req)
+{
+    const int fd = httpd_req_to_sockfd(req);
+    if (tls::stalled(fd))
+        tls::end(fd);
+    door::giveBack(req);
 }
 
 int readPost(httpd_req_t *req, char *buf, size_t cap)
@@ -657,17 +657,18 @@ int readPost(httpd_req_t *req, char *buf, size_t cap)
     if (!requestAllowed(req, true))
     {
         sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"origin\"}");
-        shutdown(httpd_req_to_sockfd(req), SHUT_WR);
+        tls::end(httpd_req_to_sockfd(req), false);
         return -1;
     }
     if (req->content_len == 0 || req->content_len > cap)
     {
         sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"size\"}");
-        shutdown(httpd_req_to_sockfd(req), SHUT_WR);
+        tls::end(httpd_req_to_sockfd(req), false);
         return -1;
     }
     size_t got       = 0;
     uint8_t timeouts = 0;
+    ws::smallBody();
     while (got < req->content_len)
     {
         const int r = httpd_req_recv(req, buf + got, req->content_len - got);

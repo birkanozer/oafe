@@ -10,12 +10,9 @@ using iris::CamPostVerdict;
 using iris::CamSettings;
 using iris::CamState;
 using iris::CamStatus;
-using iris::StreamRequest;
 
 namespace
 {
-constexpr uint32_t kAp  = 0x0104A8C0;  // 192.168.4.1
-constexpr uint32_t kSta = 0x030A14AC;  // 172.20.10.3
 
 CamStatus ready()
 {
@@ -40,18 +37,13 @@ CamStatus ready()
 std::string json(const CamStatus &s, size_t cap = 1024)
 {
     char out[1024];
-    return iris::camStatusJson(s, 81, out, cap) ? std::string(out) : std::string("<no fit>");
+    return iris::camStatusJson(s, out, cap) ? std::string(out) : std::string("<no fit>");
 }
 
 CamPostVerdict post(const std::string &body, CamSettings &out, bool isReady = true)
 {
     const CamLimits lim{isReady, iris::camFramesizeIndex("5MP"), 64};
     return iris::camPostVerdict(body.data(), body.size(), lim, out);
-}
-
-StreamRequest stream(const std::string &req)
-{
-    return iris::streamRequestVerdict(req.data(), req.size(), kSta, kAp, 81);
 }
 }  // namespace
 
@@ -73,7 +65,7 @@ TEST(CamApiTest, StatusReady)
               R"({"ok":true,"state":"ready","sensor":"OV5640","framesize":"VGA","width":640,"height":480,)"
               R"("maxFramesize":"QVGA","sizes":["96X96","QQVGA","128X128","QCIF","HQVGA","240X240","QVGA"],)"
               R"("quality":12,"aec":true,"exposure":300,"exposureMax":984,"agc":false,"gain":8,"gainMax":64,)"
-              R"("vflip":false,"hmirror":true,"streamPort":81,"viewer":true,"fps":15,)"
+              R"("vflip":false,"hmirror":true,"viewer":true,"fps":15,)"
               R"("ntc":{"on":false,"b":3950,"r25":10000,"rf":10000,"c":null}})");
 }
 
@@ -82,10 +74,10 @@ TEST(CamApiTest, StatusNotReady)
     CamStatus s{};
     s.state = CamState::Failed;
     s.error = "ESP_ERR_NOT_FOUND";
-    EXPECT_EQ(json(s), R"({"ok":false,"state":"failed","error":"ESP_ERR_NOT_FOUND","streamPort":81,)"
+    EXPECT_EQ(json(s), R"({"ok":false,"state":"failed","error":"ESP_ERR_NOT_FOUND",)"
                         R"("ntc":{"on":false,"b":3950,"r25":10000,"rf":10000,"c":null}})");
     s.state = CamState::Starting;
-    EXPECT_EQ(json(s), R"({"ok":false,"state":"starting","streamPort":81,)" R"("ntc":{"on":false,"b":3950,"r25":10000,"rf":10000,"c":null}})");
+    EXPECT_EQ(json(s), R"({"ok":false,"state":"starting",)" R"("ntc":{"on":false,"b":3950,"r25":10000,"rf":10000,"c":null}})");
 }
 
 TEST(CamApiTest, StatusNtc)
@@ -249,22 +241,4 @@ TEST(CamApiTest, Merge)
     i.init = true;
     iris::camMerge(a, i);
     EXPECT_TRUE(a.init);
-}
-
-TEST(CamApiTest, StreamRequest)
-{
-    EXPECT_EQ(stream("GET /stream HTTP/1.1\r\nHost: oac.local:81\r\n\r\n"), StreamRequest::Ok);
-    EXPECT_EQ(stream("GET /stream?t=123 HTTP/1.1\r\nhost:192.168.4.1:81 \r\nAccept: */*\r\n\r\n"), StreamRequest::Ok);
-    EXPECT_EQ(stream("GET /stream HTTP/1.0\r\n\r\n"), StreamRequest::Ok);  // no Host: allowed, as on :80
-    EXPECT_EQ(stream("GET /stream HTTP/1.1\r\nHost: oac.local:81\r\n"), StreamRequest::Incomplete);
-    EXPECT_EQ(stream("GET /str"), StreamRequest::Incomplete);
-    EXPECT_EQ(stream(""), StreamRequest::Incomplete);
-    EXPECT_EQ(stream("POST /stream HTTP/1.1\r\n\r\n"), StreamRequest::BadRequest);
-    EXPECT_EQ(stream("GET / HTTP/1.1\r\nHost: oac.local:81\r\n\r\n"), StreamRequest::NotFound);
-    EXPECT_EQ(stream("GET /streamx HTTP/1.1\r\n\r\n"), StreamRequest::NotFound);
-    EXPECT_EQ(stream("GET /stream HTTP/1.1\r\nHost: evil.com:81\r\n\r\n"), StreamRequest::Forbidden);
-    EXPECT_EQ(stream("GET /stream HTTP/1.1\r\nHost: oac.local\r\n\r\n"), StreamRequest::Forbidden);  // port 80
-    EXPECT_EQ(stream("GET /stream HTTP/1.1\r\nX-Host: a\r\nHost: " + std::string(120, 'a') + "\r\n\r\n"),
-              StreamRequest::Forbidden);
-    EXPECT_EQ(stream("GET /stream HTTP/1.1\r\nX-Host: evil.com\r\nHost: oac.local:81\r\n\r\n"), StreamRequest::Ok);
 }

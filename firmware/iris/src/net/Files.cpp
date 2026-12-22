@@ -43,6 +43,7 @@
 #include "hw/Session.hpp"
 #include "net/Http.hpp"
 #include "net/Log.hpp"
+#include "net/Tls.hpp"
 
 namespace iris::files
 {
@@ -203,7 +204,7 @@ esp_err_t submit(httpd_req_t *req, Work &w)
         if (!w.req)
             return reply(req, "503 Service Unavailable", "busy");
         reply(w.req, "503 Service Unavailable", "busy");
-        httpd_req_async_handler_complete(w.req);
+        http::asyncDone(w.req);
         return ESP_OK;
     }
     return del && !w.rawOnly ? http::sendJson(req, "202 Accepted", "{\"ok\":true}") : ESP_OK;
@@ -659,7 +660,7 @@ void cut(httpd_req_t *req, http::SendTimeout &slow, NoDelay &nd)
 {
     nd.restore();    // before the close: the fd may be closed and reused by then
     slow.restore();
-    httpd_sess_trigger_close(req->handle, httpd_req_to_sockfd(req));
+    tls::end(httpd_req_to_sockfd(req));
 }
 
 void send(const Work &w, http::SendTimeout &slow)
@@ -1242,7 +1243,7 @@ void run(void *)
                 http::sendJson(w.req, "202 Accepted", "{\"ok\":true}");
             else
                 reply(w.req, "409 Conflict", "nomaster");
-            httpd_req_async_handler_complete(w.req);
+            http::asyncDone(w.req);
             w.req = nullptr;
             if (!there)
             {
@@ -1271,7 +1272,7 @@ void run(void *)
             }
         }
         if (w.req)
-            httpd_req_async_handler_complete(w.req);
+            http::asyncDone(w.req);
         release(w.kind == Kind::Delete);
         const UBaseType_t mark = uxTaskGetStackHighWaterMark(nullptr);
         if (mark < low)
@@ -1285,12 +1286,10 @@ void run(void *)
 // ---- The page tasks: bundled page assets and refused uploads' lingering close, off the httpd task ----
 // Their own tasks, not the worker's: a page never waits behind a download, never holds a delete off (busy()) and never
 // goes out on the httpd task, which also reads every WebSocket STOP. Bounded three ways, since a handed-off request is
-// an async session the server's LRU purge skips (only idle sessions, the WebSockets among them, can be purged to make
-// room): at most kPageTasks jobs at once, each with its own task (a slow phone holds one of them, never all), one only
-// while the worker or a Frame preview holds async sessions too, nothing waits (the next one is refused 503 and closed,
-// so its socket frees), and each job has a total deadline (an asset's send updapi::pageSendMs, 2 KB/s plus 10 s; a
-// linger updapi::kLingerMs). net/Ws refreshes a WebSocket's LRU place on every push, so an idle
-// keep-alive socket is purged before it.
+// an async session, which a new one never replaces (net/FrontDoor makeRoom): at most kPageTasks jobs at once, each with
+// its own task (a slow phone holds one of them, never all), one only while the worker or a Frame preview holds async
+// sessions too, nothing waits (the next one is refused 503 and closed, so its socket frees), and each job has a total
+// deadline (an asset's send updapi::pageSendMs, 2 KB/s plus 10 s; a linger updapi::kLingerMs).
 struct PageJob
 {
     httpd_req_t *req;            // the async copy
@@ -1346,7 +1345,7 @@ void sendPage(const PageJob &p)
                      static_cast<unsigned>(a.len), static_cast<unsigned long>(msNow() - t0), ok ? "deadline" : "send failed, errno",
                      ok ? static_cast<int>(limit) : err);
         slow.restore();
-        httpd_sess_trigger_close(p.req->handle, httpd_req_to_sockfd(p.req));
+        tls::end(httpd_req_to_sockfd(p.req));
     }
 }
 
@@ -1365,7 +1364,7 @@ void drainClose(const PageJob &p)
             break;
         left -= static_cast<size_t>(r);
     }
-    httpd_sess_trigger_close(p.req->handle, httpd_req_to_sockfd(p.req));
+    tls::end(httpd_req_to_sockfd(p.req));
 }
 
 void pageRun(void *)
@@ -1378,7 +1377,7 @@ void pageRun(void *)
             sendPage(p);
         else
             drainClose(p);
-        httpd_req_async_handler_complete(p.req);
+        http::asyncDone(p.req);
         portENTER_CRITICAL(&lock);
         --pageBusy;
         portEXIT_CRITICAL(&lock);
@@ -1389,7 +1388,7 @@ void pageRun(void *)
 bool handOff(httpd_req_t *req, PageJob p)
 {
     // One only beside the worker's or a Frame preview's async sessions (frame::running: the loop may be sending one),
-    // so an idle session besides the WebSockets stays purgeable.
+    // so that a place besides the WebSockets' stays free for a new session.
     const int cap = frame::running() ? 1 : kPageTasks;
     portENTER_CRITICAL(&lock);
     const bool room = pageQueue && pageBusy < (inFlight > 0 ? 1 : cap);

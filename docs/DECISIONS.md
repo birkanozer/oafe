@@ -28,9 +28,9 @@ gets an entry here, and a line there when a session could break it without knowi
 - 2026-11-28 The LCD's Adjust page moves only by step sizes, one list per axis; continuous jog stays on the phone
   (LX200).
 - 2026-11-29 Iris serves the app over plain HTTP (`http://oac.local`, `http://<ip>`) with `ws://` on the same origin:
-  no HTTPS, no certificate on phones (D1).
+  no HTTPS, no certificate on phones (D1; reversed 2026-12-22).
 - 2026-11-29 Phone GPS comes through one static GitHub Pages page (HTTPS, returns the fix to the Iris page); with no
-  internet the site is typed (D2). A plain-HTTP page gets no GPS from the browser.
+  internet the site is typed (D2; reversed 2026-12-22). A plain-HTTP page gets no GPS from the browser.
 - 2026-11-29 Several clients at once (web app, Stellarium on TCP :4030, Iris's polls) share Motus through one arbiter:
   one command in flight, STOP first, a 2 s target hold (D6).
 - 2026-11-29 Own WiFi has a fixed default name and password, documented and changeable from the app (D7); the app
@@ -134,8 +134,9 @@ gets an entry here, and a line there when a session could break it without knowi
   every later GoTo). Iris centres after every GoTo with the camera behind an eyepiece (seen in its `:XU#` poll, so LCD
   and Stellarium GoTos get it too; the LCD needs no change).
 - 2026-12-06 The object catalog (`objects.bin`, OpenNGC) and the Tycho IDs (`stars.ids`) are built on Iris or a PC,
-  never shipped; the IAU proper names ship as a table. (Changed 2026-12-11 for the Pages calculator.)
-- 2026-12-07 No HTTPS and no PWA for now: Iris stays plain HTTP (D1). A certificate made on the device is self-signed
+  never shipped; the IAU proper names ship as a table. (Changed 2026-12-11 for the Pages calculator, 2026-12-22: not on
+  Iris.)
+- 2026-12-07 (HTTPS part reversed 2026-12-22) No HTTPS and no PWA for now: Iris stays plain HTTP (D1). A certificate made on the device is self-signed
   (warnings, no app install without a hand-installed CA on every phone); a trusted one needs a public domain and
   renewals; each TLS session costs ~40 KB of internal RAM and a 1-2 s handshake. "Add to Home Screen" (an icon; full
   screen on iOS) covers most of it. Revisit only if a PWA-only browser feature becomes necessary.
@@ -169,7 +170,7 @@ gets an entry here, and a line there when a session could break it without knowi
   at every mount and add writes that can corrupt on a card pull. Revisit only if listings measure slow.
 - 2026-12-11 OpenNGC on GitHub Pages only (changes 2026-12-06's "never shipped" for Pages): `pages.yml` builds a
   reduced table (`tools/make_pages_ngc.py`, CC BY-SA 4.0, credited on the page) for the Pages calculator; never
-  committed or attached to a release, and Iris still builds `objects.bin` itself. The calculator's model
+  committed or attached to a release, and Iris still builds `objects.bin` itself (until 2026-12-22). The calculator's model
   (`pages/reach.js`) is `reach_estimate.py`'s, kept equal by a test.
 - 2026-12-19 Camera temperature (m14): an NTC on the camera module (GPIO2, Off by default, set on the phone) keys
   master darks in 5 C steps (`_t<C>`, `notemp` without a reading); every subtraction takes its master from one pick
@@ -249,3 +250,12 @@ gets an entry here, and a line there when a session could break it without knowi
 - 2026-12-22 The LCD's Adjust page selects first and moves after (m33, user): Axes (the knob walks the strip, no motor), Step
   (the knob sets the size), Move (the knob moves the axis); two clicks before the first move, so a touched knob never moves
   the mount; the options lose their Step row. Spec: `plans/m33-lcd-adjust/design.md`.
+- 2026-12-22 The catalogs (`stars.bin`, `stars.ids`, `objects.bin`) are built on the phone page or a PC, no longer on
+  Iris (m29; changes 2026-12-06). Iris only takes the finished files.
+- 2026-12-22 The phone page moves to HTTPS (m32, user; reverses D1, D2 and 2026-12-07's "no HTTPS"): page, `/ws`, live
+  view (`GET /stream`, `:81` is gone), downloads and uploads on port 443 with one self-signed ECDSA P-256 certificate per
+  device, made at first boot and kept in NVS (names `oac.local` and `192.168.4.1`, one browser warning per phone); a front
+  door task does the handshakes so a silent client never holds STOP; port 80 only redirects, no HSTS ever; the page reads
+  the location itself (no Pages hop), keeps the screen on in long jobs and offers Share. TCP :4030 and the USB console stay
+  plain. No PWA or service worker (that half of D1 stays). The 20 KB internal RAM floor decides it at the bench (m32 t10).
+  Spec: `plans/m32-https/design.md`.

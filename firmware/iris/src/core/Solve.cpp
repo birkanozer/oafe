@@ -635,9 +635,9 @@ CatStar catDecode(const CatFile &f, const CatBand *bands, const CatTile &t, cons
     const double x  = (rec[0] | (rec[1] << 8)) / 65535.0;
     const double y  = (rec[2] | (rec[3] << 8)) / 65535.0;
     const int16_t m = static_cast<int16_t>(rec[4] | (rec[5] << 8));
-    const int16_t c = static_cast<int16_t>(rec[6] | (rec[7] << 8));  // BT-VT, mmag; -32768 unknown
+    const int16_t c = static_cast<int16_t>(rec[6] | (rec[7] << 8));  // BT-VT, mmag; -32768 unknown (-32767 before m29)
     return {static_cast<float>((t.cell + x) * w), static_cast<float>(-90.0 + (t.band + y) * f.bandDeg), m / 1000.0f,
-            c == INT16_MIN ? NAN : c / 1000.0f};
+            c <= -32767 ? NAN : c / 1000.0f};
 }
 
 const char *catWalk(const CatFile &cf, CatRead read, void *ctx, CatBand *bands, uint32_t maxBands, CatTile *tiles,

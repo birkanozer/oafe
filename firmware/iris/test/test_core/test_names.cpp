@@ -28,6 +28,6 @@ TEST(NamesTest, ReleaseRepoAndAssets)
 
 TEST(NamesTest, OnlyTheNewHostIsOurs)
 {
-    EXPECT_TRUE(originAllowed("http://oac.local", 0, 0));
-    EXPECT_FALSE(originAllowed("http://oafe.local", 0, 0));
+    EXPECT_TRUE(originAllowed("https://oac.local", 0, 0));
+    EXPECT_FALSE(originAllowed("https://oafe.local", 0, 0));
 }

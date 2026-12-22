@@ -422,6 +422,11 @@ TEST(SdCheckTest, TempFilesGoUserDataStays)
     FakeFs fs;
     marked(fs);
     fs.file("/sd/OAC/CATALOG/stars.bin.part");
+    for (const char *f : {"tid07.bin", "TYC20.BIN"})  // an older Iris's catalog build
+        fs.file(std::string("/sd/OAC/CATALOG/") + f);
+    for (const char *f : {"stars.bin", "tid7.bin", "tidxx.bin", "tid07.txt"})
+        fs.file(std::string("/sd/OAC/CATALOG/") + f);
+    fs.file("/sd/OAC/FIRMWARE/tid07.bin");
     fs.file("/sd/OAC/FIRMWARE/x.PART");  // FAT short names come upper case
     fs.file("/sd/OAC/DARKS/5s_x1.fits");
     fs.dir("/sd/OAC/DARKS/old.part");  // a folder with that name is not a temp file
@@ -429,8 +434,13 @@ TEST(SdCheckTest, TempFilesGoUserDataStays)
     fs.file("/sd/OAC/other.part");  // /OAC itself: maybe another tool's (kept with Use anyway), never removed
     const Report r = check(fs, "/sd");
     EXPECT_EQ(fs.kind("/sd/OAC/other.part"), Kind::File);
-    EXPECT_EQ(r.removed, 2);
+    EXPECT_EQ(r.removed, 4);
     EXPECT_EQ(fs.kind("/sd/OAC/CATALOG/stars.bin.part"), Kind::None);
+    for (const char *f : {"tid07.bin", "TYC20.BIN"})
+        EXPECT_EQ(fs.kind(std::string("/sd/OAC/CATALOG/") + f), Kind::None);
+    for (const char *f : {"stars.bin", "tid7.bin", "tidxx.bin", "tid07.txt"})
+        EXPECT_EQ(fs.kind(std::string("/sd/OAC/CATALOG/") + f), Kind::File);
+    EXPECT_EQ(fs.kind("/sd/OAC/FIRMWARE/tid07.bin"), Kind::File);
     EXPECT_EQ(fs.kind("/sd/OAC/FIRMWARE/x.PART"), Kind::None);
     EXPECT_EQ(fs.kind("/sd/OAC/DARKS/5s_x1.fits"), Kind::File);
     EXPECT_EQ(fs.kind("/sd/OAC/DARKS/old.part"), Kind::Dir);

@@ -1,4 +1,4 @@
-// English: the reference language of the Pages (calculator, explainer, location hop). Every other file in pages/lang/
+// English: the reference language of the Pages (calculator, explainer, compare page). Every other file in pages/lang/
 // has exactly these keys (tools/check_app_text.py); {0}, {1} are filled by t(). Adding a language:
 // docs/adding-a-language.md.
 export default {
@@ -226,12 +226,4 @@ export default {
   cmpErrs: { notfits: "not a FITS or JPEG file", bitpix: "a pixel format (BITPIX) this page does not read",
     naxis: "not a 2-D image or an RGB cube", short: "the file is cut short", jpeg: "the JPEG could not be decoded",
     read: "the file could not be read" },
-  // The location hop (loc.html)
-  locTitle: "OpenAstroCam location",
-  locQ: "Send your location to this address?", locSend: "Send", locCancel: "Cancel",
-  locCancelled: "Not sent. You can close this tab.",
-  locSent: "Location sent to the OAC Iris page. You can close this tab.",
-  locBack: "Going back to the OAC Iris page…",
-  locBad: "Bad return address: this page only returns to OAC Iris on the local network.",
-  locNote: "Your position goes only to the page of OAC Iris (the camera module); this site stores and sends nothing.",
 };

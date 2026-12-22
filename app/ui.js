@@ -148,6 +148,34 @@ export function setText(e, v) {
 export const gainOpt = (g) => [1, 2, 4, 8].reduce((a, x) => (x <= g ? x : a), 1);
 export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)); // the one wait helper
 
+// The screen stays on while a long job runs (keepAwake(key, true) ... keepAwake(key, false); one key per kind of job).
+// The browser drops the lock when the page is hidden: it is asked again when the page shows. Silent where unsupported.
+const holds = new Set();
+let lock = null, asking = false;
+async function grab() {
+  if (!holds.size || lock || asking || document.hidden || !navigator.wakeLock) return;
+  asking = true;
+  try {
+    const l = await navigator.wakeLock.request("screen");
+    l.onrelease = () => { if (lock === l) lock = null; };
+    lock = l;
+    if (!holds.size) drop(); // the job ended while it was asked
+  } catch (e) { /* refused (low battery, no gesture yet): the next change asks again */ }
+  asking = false;
+}
+function drop() {
+  const l = lock;
+  lock = null;
+  if (l) l.release().catch(() => {});
+}
+export function keepAwake(key, on) {
+  if (on) holds.add(key);
+  else holds.delete(key);
+  if (holds.size) grab();
+  else drop();
+}
+document.addEventListener("visibilitychange", grab);
+
 // A run folder's name on the card (Iris's core/Nights). New form: "<target>_<exp>s_x<gain>_n<count>_<start>", the start a
 // 14-digit UTC time or Snnnn (NT = no target, auto50s = an Auto session), its files named after it: <name>.jpg, .fits, .txt.
 // Old form: "<HHMMSS|Snnnn>[_<target>]_<exp>s_x<gain>_n<count>", with stack.jpg, stack.fits and session.txt in it.
@@ -170,14 +198,21 @@ function timeoutSignal(ms, also) {
   else if (also) also.addEventListener("abort", () => c.abort(), { once: true });
   return c.signal;
 }
-// At most 2 API requests in flight, the rest queue (FIFO). Iris's httpd has 5 sockets and purges the least recently
-// used one: the WebSocket, which only receives pushes, was closed ~1 s after 8 parallel GETs (3 keep it; the Camera page
+// At most 2 API requests in flight, the rest queue (FIFO). Iris's httpd has 8 sockets and closes the least recently used
+// one; when it had 5, the WebSocket, which only receives pushes, was closed ~1 s after 8 parallel GETs (the Camera page
 // opens with ~7). A stop or cancel POST and the lease-renewing status GETs (?run=, ?centre=) never wait behind slow
-// ones: they go first and may use a 3rd slot, a stop or cancel ahead of the lease GETs. A slot frees when the headers
+// ones: they go first and may use a 3rd slot, a stop or cancel ahead of the lease GETs. Worst case
+// 5 sockets: WebSocket + 2 normal + 1 urgent + 1 long. The live view (GET /stream, one more held socket on the same
+// server) lowers the 2 to 1 while it runs (liveView): WebSocket + stream + 1 normal + 1 urgent + 1 long = 5; the other 3
+// are for file links, uploads and a second, watching phone. A slot frees when the headers
 // arrive (the caller reads a small body after), or, with fetchApi's `read`, once the body is read. Long transfers
 // (opts.long: a stack picture, the Images viewer and its card listings and deletes) have a lane of their own, one at a
 // time, outside those slots, so they never starve the pollers; STOP and leaving the page abort them, a delete excepted.
-const MAX_FLIGHT = 2;
+let maxFlight = 2;
+export function liveView(on) { // the stream holds a socket: one request fewer in flight
+  maxFlight = on ? 1 : 2;
+  pump();
+}
 const queues = { urgent: [], normal: [], long: [] };
 let inFlight = 0, longBusy = false;
 const longs = new Set(); // the long lane's AbortControllers, queued or running
@@ -191,7 +226,7 @@ function pump() {
     queues.long.shift()();
   }
   for (;;) {
-    const q = inFlight <= MAX_FLIGHT && queues.urgent.length ? queues.urgent : inFlight < MAX_FLIGHT ? queues.normal : null;
+    const q = inFlight <= maxFlight && queues.urgent.length ? queues.urgent : inFlight < maxFlight ? queues.normal : null;
     if (!q || !q.length) return;
     inFlight++;
     q.shift()();

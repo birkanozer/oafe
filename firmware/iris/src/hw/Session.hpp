@@ -13,7 +13,8 @@
 //   (a session or its stacking, a format or autofocus runs), 503 {"error":"nocam"|"nocard"}, 400 invalid,
 //   403 origin, 507 {"error":"space"} (count frames, the stack and a margin do not fit the card's free space), 503
 //   {"error":"lowmem"} (core/MemBudget memNeedRaw: not enough memory on Iris; a RAW setup or session buffer that
-//   finds no memory later ends the session with error "lowmem" too, as a stack does).
+//   finds no memory later ends the session with error "lowmem" too, as a stack does; a sensor that does not answer the
+//   RAW setup, tried twice, with "nocam").
 //   {"stop":true[,"stack":false]} -> 200 {"ok":true}: ends the exposures after the current frame is dropped; frames
 //   on the card stay and are stacked unless "stack":false. While stacking, a stop ends the stack at its next strip or
 //   frame: state "failed", error "stopped", no stack files (session.txt says so); POST /api/cam/stack redoes it.
@@ -139,7 +140,7 @@ void capture(const Job &job, void (*idle)());
 
 // For the plate solver (hw/Solve). Camera task only: one RAW exposure with the session setup (the caller deinits
 // nothing: the live view setup is deinit here and the caller re-inits it, as after capture()), then the stars of its
-// 4x4 binned luminance (core/Stack), brightest first. Returns the count, or -1 with `error` ("lowmem", "frame",
+// 4x4 binned luminance (core/Stack), brightest first. Returns the count, or -1 with `error` ("lowmem", "nocam", "frame",
 // "stopped"). stopped() is polled while waiting for frames. satPct: the frame's pixels at 250 ADU or more, percent (Auto
 // exposure lowers the exposure on it).
 int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*stopped)(), const char **error,
@@ -148,7 +149,7 @@ int snapStars(double exp, int gain, Star *out, int max, void (*idle)(), bool (*s
 // session mode (binned set B) with the light session's master pick, prep and k fit, calibrated as the sky meter
 // calibrates a stored frame, into kSkyLumW x kSkyLumH luminance cells; nothing goes to the card (no file, no pointing,
 // no time). Returns the star count (star-image px, brightest first) with `lum` (PSRAM, heap_caps_malloc: the caller
-// frees it), or -1 with `error`: "nodark" (no master dark that matches: no frame taken), "lowmem", "card", "frame",
+// frees it), or -1 with `error`: "nodark" (no master dark that matches: no frame taken), "lowmem", "nocam", "card", "frame",
 // "stopped" (stopped() is polled while waiting for frames and during the prep).
 constexpr int kSkyLumW = 640, kSkyLumH = 474;
 int skyShot(double exp, int gain, float *&lum, Star *out, int max, void (*idle)(), bool (*stopped)(), const char **error);

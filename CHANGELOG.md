@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.24.0-beta.3] - 2026-12-22
+
+The phone page moves to HTTPS and builds the catalogs itself. Tested on the board with Chrome on a PC, not from a phone yet.
+**Known:** on a weak, busy WiFi a STOP from a page that is not connected (it must open a new connection first) took 3 to 4 s
+during a catalog upload, 10.6 s at most; an open page keeps its connection. No STOP was lost in the tests.
+
+### Changed
+- **The phone page is served over HTTPS.** Open `https://oac.local` (or `https://192.168.4.1` on `OAC-Iris`). Iris
+  makes its own certificate at first boot and keeps it, so each phone warns once per address and you tap through
+  ([what to tap](https://github.com/birkanozer/openastrocam/wiki/Onboarding#the-certificate-warning); tried on an
+  iPhone, Android not yet). Port 80 only forwards to `https://`; the live view is `GET /stream` on the same port (`:81` is
+  gone). Gains: **Use phone location** asks the browser directly (no GitHub page, no internet needed), the screen stays on
+  during long jobs, and an image viewed on the page has a **Share** button (Photos on an iPhone). A silent client no longer
+  holds STOP. **After the update, reload the page at once:** the
+  page that was open before cannot reach Iris any more, so its STOP does nothing. Then each phone takes control once, and its language and optics choice start fresh (the
+  page has a new address). The location button of every older version, v0.24.0-beta.2 and the stable releases included,
+  stops working now, because its page on the Pages site is gone: update Iris, or type the site. Stellarium (:4030) and the USB console stay plain. `tools/ota.py`, the installer and the self-test speak
+  HTTPS. Tested on the board with Chrome on a PC; not run on a phone yet.
+- **More internal RAM stays free under load:** WiFi uses at most 24 send buffers instead of 32.
+- **The live view holds its picture while a file downloads from the card**, as it does while Iris itself downloads.
+- **The phone page builds the catalogs.** Settings > SD card > Build from Tycho-2 (about 150 MB from VizieR) and Build from
+  OpenNGC (about 4 MB) now run on the phone, with its own internet, and send the finished files to Iris's card: the same
+  bytes as the PC scripts. A closed page or a lost connection goes on from the parts already downloaded. The phone needs
+  internet and Iris at once (a shared hotspot). The "Star catalog missing" banner shows without internet on Iris too.
+  Tested on the board with Chrome on a PC: 2,008,703 stars, the same bytes as the PC script; not from a phone yet.
+
+### Added
+- **Status shows the site's elevation** below the site, when the phone has it (from **Use phone location**).
+
+### Removed
+- Iris's own catalog builds (`POST /api/catalog`, their fields in `GET /api/catalog`, the banner's Stop for them). Uploads,
+  `make_catalog.py` and `make_objects.py` stay. The firmware is 20 KB smaller.
+
+### Fixed
+- **A card taken out during a catalog upload** no longer replaces the good catalog with a cut one; the upload starts over.
+- **Live view:** it starts when chosen while the Frame loop still holds the camera, and comes back by itself after Iris
+  dropped it on weak WiFi (the picture stood still before).
+- **Frame loop, plate solving and Measure sky try the camera a second time** when its sensor does not answer, as a session
+  does. If it still fails they say "camera not ready", not "not enough memory".
+
 ## [v0.24.0-beta.2] - 2026-12-22
 
 Fixes the camera going missing after Iris was online, which v0.24.0-beta.1 can show at every start. Tested on the board:

@@ -21,6 +21,21 @@
 - **From a PC**: [Advanced Usage](Advanced-Usage) (Iris's USB console) and `tools/ota.py` (WiFi, for images
   Iris accepts) trigger the same updates; custom builds go by USB and ST-Link.
 
+## The update that moves the page to HTTPS
+
+The first release with HTTPS changes the page's address to `https://oac.local` (or `https://192.168.4.1` on `OAC-Iris`).
+**After it, reload the page at once**: the page that was open before cannot reach Iris any more, so its STOP does nothing. An old `http://` bookmark still arrives, port 80 forwards it. Per phone, once:
+
+- the browser warns about the certificate ([what to tap](Onboarding#the-certificate-warning));
+- the phone takes control once (**Take control** on the banner), because Iris knows a phone by its page's address, which is new;
+- the page's language and optics choice start fresh, as they are kept per address: pick them again.
+
+Nothing on the board changes: the mount's settings and Iris's own settings stay. Updating from `tools/ota.py` or the
+installer works as before.
+
+If you go back to a version before HTTPS, `https://` no longer answers: type `http://oac.local` (or
+`http://192.168.4.1`) yourself, as the browser may add the `https://`.
+
 ## Update all (both parts, Motus first)
 
 Settings > Update > **Update all to X.Y.Z** (also the update banner's **Update all**, and `update all --yes` on the
@@ -61,7 +76,7 @@ Iris's version and the latest GitHub release.
   **Install X.Y.Z**. Iris downloads the release itself, checks the signature and restarts.
 - **Offline:** download `iris-firmware.bin` and `iris-firmware.bin.sig` from the
   [release page](https://github.com/birkanozer/openastrocam/releases/latest) onto the phone, pick both under **Update
-  from files (offline)** and **Upload**. If the page itself is broken, `http://oac.local/update` is a bare uploader
+  from files (offline)** and **Upload**. If the page itself is broken, `https://oac.local/update` is a bare uploader
   that still works.
 
 Either way:
@@ -162,8 +177,8 @@ a release. `install --release` refuses a Motus image without a valid `.sig` for 
 have none) and needs `motus-robin_e3-full.bin` (v0.16.0 and newer). The Motus images are signed with the domain
 `"oac-motus "`; the OAC loader checks the app's signature again before it commits it.
 
-### GitHub Pages (location hop)
+### GitHub Pages
 
-"Use phone location" opens `pages/loc.html` on GitHub Pages. `.github/workflows/pages.yml` publishes `pages/` on every
+The Pages site (imaging calculator, explainer, image compare) is published by `.github/workflows/pages.yml` from `pages/` on every
 push to `dev` (the default branch) that changes `pages/` or the workflow, or when run by hand. Once, the repository
 owner sets Settings > Pages > Source: GitHub Actions; nothing else is needed when deploying from the default branch.

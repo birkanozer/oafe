@@ -107,7 +107,7 @@ void status(bool moving, bool quiet)
     out("motus   ");
     out(r.c_str());
     out("\n");
-    char m[160];
+    char m[192];
     tlsmem::describe(m, sizeof m);  // what an HTTPS session can get (firmware/iris/CLAUDE.md "Internal RAM and TLS")
     outf("memory  %s\n", m);
     if (!kIrisOfficial)

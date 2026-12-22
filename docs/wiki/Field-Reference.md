@@ -133,6 +133,7 @@ enforces them.
 | Alt |  | Altitude: the angle above the horizon in degrees. 0 is on the horizon, 90 straight up. | shown |
 | Az |  | Azimuth: the compass direction in degrees. 0 is north, 90 east, 180 south, 270 west. | shown |
 | Site |  | Your latitude and longitude as stored in the mount (east is positive). The sky maths and GoTo need it. | shown |
+| Elevation (phone only) |  | Height above sea level from the phone's GPS. It stays on the phone. | shown |
 
 ### Point
 
@@ -260,7 +261,7 @@ enforces them.
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
 | Set clock from phone |  | Sends the phone's date, time and time zone to the mount. |  |
-| Use phone location |  | Gets your position from the phone's GPS through a small GitHub page (needs internet), then sets the mount's site. Without internet, type the site: decimal degrees, east and north positive (or add E/W, N/S). |  |
+| Use phone location |  | Reads your position from the phone's GPS (the browser asks once) and sets the mount's site. The position goes only to Iris, nowhere else. Without a position, type the site: decimal degrees, east and north positive (or add E/W, N/S). |  |
 | Latitude |  | Latitude in degrees, north positive. Decimal degrees, or add N or S. | e.g. 41.0082 |
 | Longitude |  | Longitude in degrees, east positive. Decimal degrees, or add E or W. | e.g. 28.9784 |
 | Clock |  | Whether the mount knows the date and time. GoTo needs it. Set clock from phone fills it in. | shown |
@@ -330,10 +331,10 @@ enforces them.
 | --- | --- | --- | --- |
 | OAC Iris |  | The version of OAC Iris, the firmware of the ESP32 that serves this page. |  |
 | Connection |  | How this page reaches Iris: through its own WiFi or through a phone hotspot. |  |
-| Address |  | The address of Iris on the network, for example to type into a browser. |  |
+| Address |  | The address of Iris on the network. Open https://oac.local, or https://192.168.4.1 on Iris's own WiFi (some Android phones do not find .local names). The browser warns once about the certificate. |  |
 | WiFi name |  | The name of the WiFi network Iris is on. |  |
 | Hotspot connection |  | Whether Iris is connected to a phone hotspot, and the signal if so. |  |
-| Phone hotspots | Phone hotspots | Hotspots Iris may join, so it can reach the internet for updates and the star catalog. Saved hotspots. With Own WiFi off Iris tries them in this order; with Own WiFi up it joins the strongest one (the order breaks ties). With Own WiFi On, while no phone is on Iris's own WiFi, it looks for these hotspots about once a minute and joins the strongest it can see; its own WiFi stays up. With Auto it also looks while a phone is on its own WiFi, and once it has stayed joined for about 20 s with the mount at rest and no session, download or update running, its own WiFi goes down (the phone rejoins through the hotspot). A new order applies the next time it joins. Hidden hotspots (Android option) can't be joined. |  |
+| Phone hotspots | Phone hotspots | Hotspots Iris may join, so it can reach the internet for updates. Saved hotspots. With Own WiFi off Iris tries them in this order; with Own WiFi up it joins the strongest one (the order breaks ties). With Own WiFi On, while no phone is on Iris's own WiFi, it looks for these hotspots about once a minute and joins the strongest it can see; its own WiFi stays up. With Auto it also looks while a phone is on its own WiFi, and once it has stayed joined for about 20 s with the mount at rest and no session, download or update running, its own WiFi goes down (the phone rejoins through the hotspot). A new order applies the next time it joins. Hidden hotspots (Android option) can't be joined. |  |
 | Phone hotspot name | Phone hotspots | The name of your phone's hotspot, exactly as it shows on the phone. | up to 32 characters |
 | Hotspot password (empty for an open hotspot) | Phone hotspots | The hotspot's password. Leave empty for an open hotspot. | up to 63 characters |
 | Own WiFi password (8 or more characters) | Own WiFi | The password of Iris's own WiFi, 8 or more characters. Change it from the default. | up to 63 characters, at least 8 |
@@ -345,15 +346,15 @@ enforces them.
 | Card size and free space |  | Size and free space of the SD card, where pictures, sessions and the star catalog live. |  |
 | Format card… |  | Erases the whole card and formats it. Everything on it is lost, so copy what you need first. |  |
 | Folder check |  | What Iris found and repaired in the card's folders when it started. |  |
-| Star catalog (plate solving) | Star catalog (plate solving) | The star catalog is what plate solving matches its pictures against. It lives on the SD card. Iris builds the catalog itself from the original Tycho-2 files at CDS (about 160 MB of mobile data, roughly 10-20 minutes; it pauses while the mount moves or a session or plate solve runs and picks up where it stopped). It starts only when you tap Build (here or on the “catalog missing” banner); after a restart tap it again and it carries on from the last finished file. Or upload a stars.bin made on a PC with firmware/iris/tools/make_catalog.py, or copy it with a card reader. |  |
+| Star catalog (plate solving) | Star catalog (plate solving) | The star catalog is what plate solving matches its pictures against. It lives on the SD card. This page builds the catalog from the Tycho-2 data on VizieR (CDS) and sends it to the card: about 150 MB over this phone's internet (mobile data too), a few minutes. Keep the page open; if it was closed or the internet went away, tap Build again and it goes on from the parts already on this phone. It starts only when you tap Build (here or on the “catalog missing” banner). A phone on Iris's own WiFi may have no internet: put the phone and Iris on a shared hotspot first. Or upload a stars.bin made on a PC with firmware/iris/tools/make_catalog.py, or copy it with a card reader. |  |
 | Catalog on the card | Star catalog (plate solving) | How many stars the catalog holds, down to which magnitude (smaller number = brighter), and its size. |  |
 | Tycho IDs for the star chart: on the card. | Star catalog (plate solving) | stars.ids gives every star of the star chart its Tycho-2 number (TYC 1234-5678-1). Plate solving does not need it. |  |
-| Object catalog (search) | Object catalog (search) | Galaxies, nebulae and clusters with their common names (OpenNGC) for Point's search. Iris builds objects.bin itself from OpenNGC over a joined hotspot (about 4 MB of mobile data); nothing of it ships with the firmware. |  |
+| Object catalog (search) | Object catalog (search) | Galaxies, nebulae and clusters with their common names (OpenNGC) for Point's search. This page builds objects.bin itself from OpenNGC (about 4 MB over this phone's internet); nothing of it ships with the firmware. |  |
 | Catalog file (stars.bin, stars.ids or objects.bin) | Object catalog (search) | A stars.bin and stars.ids made on a PC with firmware/iris/tools/make_catalog.py, or an objects.bin from make_objects.py. Iris tells them apart. | file |
 | Upload to the card | Object catalog (search) | Sends the chosen file to Iris's card in small pieces. The old one stays until the new one is complete and checked. |  |
-| Build from Tycho-2 | Object catalog (search) | Iris downloads Tycho-2 from CDS over the joined hotspot (about 160 MB) and writes stars.bin itself. |  |
-| Build from OpenNGC | Object catalog (search) | Iris downloads OpenNGC over the joined hotspot and writes objects.bin to the card. |  |
-| Cancel the build | Object catalog (search) | Stops the build and deletes what it downloaded. |  |
+| Build from Tycho-2 | Object catalog (search) | This page downloads Tycho-2 from VizieR (about 150 MB) with this phone's internet, builds stars.bin and stars.ids and sends them to Iris's card. What is downloaded stays on this phone until then, so an interrupted build goes on where it stopped. |  |
+| Build from OpenNGC | Object catalog (search) | This page downloads OpenNGC (about 4 MB) with this phone's internet, builds objects.bin and sends it to the card. |  |
+| Cancel the build | Object catalog (search) | Stops the build. What was downloaded stays on this phone: Build goes on from there. |  |
 | Files on the card | Files on the card | The settings backups and Motus firmware images that Iris keeps on the card. View shows a picture; Download saves the file to the phone; Delete removes it from the card for good. |  |
 
 ### Settings > Update
@@ -377,5 +378,5 @@ enforces them.
 | Restore Motus settings | Restore Motus settings | Writes a settings backup from the card back to Motus. Backups are saved to /OAC/BACKUP before every Motus update. |  |
 | Backup | Restore Motus settings | Writes a settings backup from the card back to Motus. Backups are saved to /OAC/BACKUP before every Motus update. | choice |
 | Restore | Restore Motus settings | Writes a settings backup from the card back to Motus. Backups are saved to /OAC/BACKUP before every Motus update. |  |
-| Phone icon | Phone icon | This is a bookmark with an icon, not an installed app: Iris serves plain HTTP. |  |
+| Phone icon | Phone icon | This is a bookmark with an icon, not an installed app. |  |
 <!-- /generated:web-fields -->

@@ -13,7 +13,6 @@
 #include <spi_flash_mmap.h>  // SPI_FLASH_SEC_SIZE
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include <lwip/sockets.h>
 #include <mbedtls/sha512.h>
 
 #include <atomic>
@@ -34,7 +33,9 @@
 #include "net/Log.hpp"
 #include "net/NetView.hpp"
 #include "net/Outbound.hpp"
+#include "net/Tls.hpp"
 #include "net/TlsMem.hpp"
+#include "net/Ws.hpp"
 
 namespace iris::update
 {
@@ -42,7 +43,6 @@ namespace
 {
 constexpr size_t kChunk          = 2048;     // upload body read size
 constexpr size_t kHead           = 16;       // bytes read first: enough to check the app image magic
-constexpr uint8_t kMaxTimeouts   = 3;        // consecutive recv timeouts (recv_wait_timeout 1 s each, ~3 s) before giving up
 constexpr uint32_t kRebootMs     = 1000;     // after the success reply
 constexpr size_t kDrainMax       = 64u << 10;  // a refused body is read and dropped up to this much after the reply
 constexpr uint8_t kAppMagic      = 0xE9;     // ESP image header
@@ -221,11 +221,7 @@ class Writer
 uint32_t startMs = 0;
 size_t received  = 0;
 
-bool tooSlow()
-{
-    const uint32_t t = nowMs() - startMs;
-    return t >= cfg::kUpdateDeadlineMs || (t >= 10000 && static_cast<uint64_t>(received) * 1000 < static_cast<uint64_t>(cfg::kUpdateMinRate) * t);
-}
+bool tooSlow() { return updapi::uploadTooSlow(nowMs() - startMs, received, cfg::kUpdateDeadlineMs, cfg::kUpdateMinRate); }
 
 esp_err_t reply(httpd_req_t *req, const char *status, const char *body)
 {
@@ -240,7 +236,7 @@ int recvSome(httpd_req_t *req, uint8_t *dst, size_t want)
         if (tooSlow())
             return -1;
         const int r = httpd_req_recv(req, reinterpret_cast<char *>(dst), want);
-        if (r == HTTPD_SOCK_ERR_TIMEOUT && timeouts < kMaxTimeouts)
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && timeouts < updapi::kMaxTimeouts)
             continue;
         if (r > 0)
             received += static_cast<size_t>(r);
@@ -271,7 +267,7 @@ esp_err_t refuse(httpd_req_t *req, size_t consumed, const char *status, const ch
 {
     httpd_resp_set_hdr(req, "Connection", "close");
     reply(req, status, body);
-    shutdown(httpd_req_to_sockfd(req), SHUT_WR);
+    tls::end(httpd_req_to_sockfd(req), false);
     size_t left = req->content_len > consumed ? req->content_len - consumed : 0;
     if (left > kDrainMax && files::lingerClose(req, left))
         return ESP_OK;  // a page task's now (both busy: the short drain below)
@@ -334,6 +330,7 @@ esp_err_t upload(httpd_req_t *req)
     if (catalog::uploading() || !claim())  // a catalog upload (the reboot would cut it) or a GitHub download
         return refuse(req, 0, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
 
+    const ws::Upload time(cfg::kUpdateDeadlineMs);  // recvSome is stricter
     const char *err = nullptr;
     if (!recvAll(req, buf, kHead))
         err = "recv";
@@ -760,11 +757,11 @@ const char *startJob(updapi::Cmd c, const char *tag, bool down, const char **sta
         return "session";
     if (c != updapi::Cmd::Check && !netview::mountQuiet())
         return "mount busy";
-    if (c != updapi::Cmd::Check && catalog::uploading())  // the reboot would cut it (a build resumes after one)
+    if (c != updapi::Cmd::Check && catalog::uploading())  // the reboot would cut it
         return "busy";
     if (!claim(c == updapi::Cmd::Check))
         return "busy";
-    if (!outbound::take())  // the catalog download holds the one outbound HTTPS socket
+    if (!outbound::take())  // a Motus download holds the one outbound HTTPS socket
     {
         busy = false;
         return "busy";
@@ -966,7 +963,7 @@ void tick(uint32_t now, bool online)
         return autoTimer.ran(updapi::OnlineTimer::Result::Busy, now);
     if (rebooting || !claim(true))  // an upload or a page-started GitHub job
         return autoTimer.ran(updapi::OnlineTimer::Result::Busy, now);
-    if (!outbound::take())  // the catalog download
+    if (!outbound::take())  // a Motus download
     {
         busy = false;
         return autoTimer.ran(updapi::OnlineTimer::Result::Busy, now);

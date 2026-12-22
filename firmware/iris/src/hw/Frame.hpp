@@ -13,7 +13,7 @@
 //   camera task, each binned 4x4 (639x480), stretched (core/Stack's automatic stretch) and encoded as a grey JPEG into
 //   one of two PSRAM buffers (kFrameJpegCap each, only while the loop runs; latest wins, a frame is skipped while the
 //   page still reads the other buffer). It owns the camera like the guide loop: sessions, autofocus, solves,
-//   dark frames and the Live view wait; a Live view request (a :81 stream request refused while the loop holds the camera
+//   dark frames and the Live view wait; a Live view request (a GET /stream refused while the loop holds the camera
 //   stamps cam::liveHeld) ends it ("live"; the page's next try gets the stream); at the finder it replaces
 //   automatic guiding's own loop (the guider guides from its frames) and, when it ends, automatic guiding starts its loop
 //   again. Its lease: no GET /api/cam/frame?run=<n> for cfg::kRunLeaseMs ends it ("lease").

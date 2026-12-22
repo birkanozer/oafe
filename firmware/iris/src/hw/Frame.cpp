@@ -133,7 +133,7 @@ void txRun(void *)
             http::SendTimeout slow(t.req, cfg::kFileSendTimeoutS);  // 40-190 KB: not the server's 1 s
             httpd_resp_send(t.req, reinterpret_cast<const char *>(t.p), static_cast<ssize_t>(t.n));
         }
-        httpd_req_async_handler_complete(t.req);
+        http::asyncDone(t.req);
         sendEnded();
     }
 }
@@ -582,7 +582,7 @@ esp_err_t getFrame(httpd_req_t *req)
         {
             if (xQueueSend(txQueue, &t, 0) == pdTRUE)
                 return ESP_OK;
-            httpd_req_async_handler_complete(t.req);  // never: `reading` admits one at a time
+            http::asyncDone(t.req);  // never: `reading` admits one at a time
             t.req = nullptr;
         }
         if (b >= 0)

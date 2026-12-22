@@ -13,7 +13,7 @@ import { getOptics } from "./optics.js";
 import { setTarget, MS_REPLY } from "./point.js";
 import { stopLoop, holdLoop, utcNow, sesBusy } from "./cam.js";
 import { benchDarks } from "./ses.js";
-import { startMeasureWorker } from "./measwork.js";
+import { startWorker } from "./measwork.js";
 import * as K from "./benchkit.js";
 
 let test = "short", st = null, cat = null, solveSt = null, items = [], timer = 0;
@@ -220,7 +220,7 @@ async function start() {
 // ---- measuring: one stack at a time, in the Worker ----
 let worker = null, wseq = 0;
 function measureBuf(buf) {
-  worker ||= startMeasureWorker();
+  worker ||= startWorker("measwork.js");
   if (!worker) return Promise.reject(new Error("noworker")); // never measured on the page's own thread
   const id = ++wseq, w = worker;
   return new Promise((ok, fail) => {

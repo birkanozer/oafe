@@ -2,12 +2,12 @@
 // sheet and the Framing card (the camera button's single shot is a session of one frame: ses.js). Frame (finder: Guide view) is Iris's loop of short RAW exposures
 // (GET/POST /api/cam/frame): each comes as a stretched grey preview (?img=1, fetched when "frame" changes, one at a
 // time); the status GET (1 s, ?run= renews the loop's 15 s lease, ?centre= a leased Centre on target) carries the
-// histogram, Keep centred, Centre on target and the nudge result. Live is the MJPEG stream on Iris's
-// second port (one viewer). The loop and the stream are stopped whenever this page is left or hidden. The imaging
+// histogram, Keep centred, Centre on target and the nudge result. Live is the MJPEG stream (GET /stream on
+// the page's own origin, one viewer). The loop and the stream are stopped whenever this page is left or hidden. The imaging
 // session and the last stack are ses.js, guiding guide.js, the optics dropdown optics.js.
 import { t, errText } from "./text.js";
 import { pid } from "./pid.js";
-import { $, S, on, emit, getJson, postJson, fetchBlob, sleep, gainOpt } from "./ui.js";
+import { $, S, on, emit, getJson, postJson, fetchBlob, sleep, gainOpt, liveView } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { getOptics } from "./optics.js";
 import { reasonText } from "./guide.js";
@@ -15,7 +15,7 @@ import * as A from "./astro.js";
 
 let cam = null, f = null, mode = "frame", zoom = 1, timer = 0, ticks = 0;
 let run = 0, centreRun = 0, startAt = 0, starting = false, polling = false;
-let streaming = false, liveTries = 0, liveTimer = 0, fetching = false, shown = 0;
+let streaming = false, liveTries = 0, liveTimer = 0, fetching = false, shown = 0, viewed = false;
 let noteMsg = "", nudgeMsg = "", lastNudgeErr = "", alertTimer = 0, held = null, nudgeAt = 0;
 const img = $("camImg");
 const showing = () => S.page === "camera" && !document.hidden;
@@ -147,18 +147,22 @@ export async function oneFrame() {
 function startStream() {
   if (mode !== "live" || streaming || !showing() || !camOk() || sesBusy()) return;
   streaming = true;
-  img.src = "http://" + location.hostname + ":" + cam.streamPort + "/stream?id=" + pid + "&" + Date.now(); // control only (Iris's prime rule)
+  viewed = false;
+  liveView(true);
+  img.src = "/stream?id=" + pid + "&" + Date.now(); // control only (Iris's prime rule)
 }
 function stopStream() {
   clearTimeout(liveTimer);
   if (!streaming) return;
   streaming = false;
+  liveView(false);
   img.removeAttribute("src"); // aborts the request, so Iris frees its one viewer slot
 }
 img.onload = () => { if (mode === "live") liveTries = 0; };
 img.onerror = () => {
   if (mode !== "live" || !streaming) return;
   streaming = false;
+  liveView(false);
   // The Frame loop and finder guiding give the camera up after one refused stream request: try again for ~20 s.
   if (++liveTries < 10) liveTimer = setTimeout(startStream, 2000);
   else { noteMsg = t("camNoStream"); renderView(); }
@@ -457,7 +461,13 @@ async function load() {
   poll();
 }
 function update(c) {
+  const was = camOk();
   if (c) cam = c;
+  // Iris ends the stream of a phone that takes no frame for 2 s (weak WiFi); the browser says nothing, the picture just
+  // stands still: ask again.
+  if (streaming && c && c.viewer) { viewed = true; liveTries = 0; }
+  else if (streaming && c && viewed) img.onerror();
+  if (!was && camOk()) startStream(); // Live was chosen while the Frame loop still held the camera
   renderCam();
   renderTarget();
   renderView();

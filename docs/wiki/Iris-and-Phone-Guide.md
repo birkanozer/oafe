@@ -30,6 +30,7 @@ autofocus, optics presets) have their own page: [Camera and Imaging](Camera-and-
 - [Stellarium](#stellarium)
 - [Several clients at once](#several-clients-at-once)
 - [One controlling phone](#one-controlling-phone)
+- [Screen stays on](#screen-stays-on)
 - [Phone icon](#phone-icon)
 
 ## Connect
@@ -38,8 +39,9 @@ autofocus, optics presets) have their own page: [Camera and Imaging](Camera-and-
 2. Join the WiFi **`OAC-Iris`**, password **`oac12345`** (the fixed default, the same on every unit). Own WiFi is
    Auto by default: with a saved hotspot the access point comes up only after about 20 s without it (and not at all
    while Iris is on that hotspot: join the hotspot instead).
-3. Open **`http://oac.local`** or **`http://192.168.4.1`**. Plain `http://`: Iris has no HTTPS and needs no
-   certificate.
+3. Open **`https://oac.local`** or **`https://192.168.4.1`** (some Android phones do not find `.local` names). The
+   browser warns about the certificate once: [what to tap](Onboarding#the-certificate-warning). Typing `http://`
+   works too: port 80 only forwards to `https://`.
 4. Until you change the WiFi password the page shows a banner:
 
    ![Default password banner](images/web-90-common-02-banner-password.png)
@@ -65,9 +67,9 @@ point, so it runs at most once a minute). In every mode it never searches or joi
 roams once joined. A hotspot that fails 3 times in a row is skipped for 10 minutes. With **On**, after adding a hotspot
 from a phone on `OAC-Iris`, switch that phone off `OAC-Iris` (or forget it) and Iris joins about 10 s later.
 
-A joined hotspot with mobile data gives Iris internet: for updates, the star catalog build and the clock. With
+A joined hotspot with mobile data gives Iris internet: for updates and the clock; the phone needs its own for the star catalog build. With
 **On** your phone can stay on `OAC-Iris` meanwhile; with **Auto** the access point is down while a hotspot is
-joined, so put the phone on the same hotspot. With Auto linked, open the page at `http://oac.local` or at the IP
+joined, so put the phone on the same hotspot. With Auto linked, open the page at `https://oac.local` or at the IP
 on the LCD Network page (not `192.168.4.1`); an IP address is a different origin from `oac.local`, so the page
 starts with empty stored settings there.
 
@@ -80,7 +82,7 @@ starts with empty stored settings there.
 | Language menu (top right) | English, Türkçe, Français, Deutsch, Español. The first visit follows the phone's language. A language is fetched from Iris when you pick it (tried three times); if it does not arrive the page stays as it was and a banner says so. |
 | Banners | Default password (with **Ignore**), board clock off ("Board clock off by 11 s" with **Update**), a newer release or a Motus older than Iris or the latest release ("Motus firmware update available"; both with **Update all**, until both match), a missing star catalog, a language that did not load (with **Try again**), "Settings not saved yet: written once the mount stops." (a settings change Motus keeps until the mount is quiet). |
 | Mount bar (docked) | The only mount button, on every page (above the iOS keyboard too). It shows the mount's state and the one action it offers, in one line: `MOVING · STOP` while anything moves (a GoTo, a jog or step move, a polar turn, the Iris focuser's Go to or step; `HOMING` and `PARKING` the same), `TRACKING · Stop tracking` (asks first, so a stray tap does not end a night's tracking; while the box is open the bar reads `TRACKING · STOP` and a tap on it is a STOP, which ends tracking (nothing else moves): a quick double tap on the bar is therefore a STOP, kept on purpose so the bar always stops the mount), `IDLE · Start tracking` (tracking from where it points; needs the date and time, the site and home since power-up: until then the bar offers STOP and the banner says what is missing), `PARKED · Unpark`. Red is a stop, dark is a start. **STOP** stops the mount, a GoTo, hand moves, Iris's focuser and guiding (and a polar turn) at once. Tracking: a STOP while the mount only tracks, or while only the Iris focuser moves, ends tracking; a STOP during a GoTo or a hold move that started while tracking ramps the axes down and then tracking comes back after a short catch-up (Motus's own rule; the LCD's STOP, a STOP during a step move and a STOP during a move begun from idle, such as a GoTo from idle, leave tracking off). Check the bar after such a STOP and tap Stop tracking if you want it off. It shows plain STOP with a fault, with no fresh reply from the mount (`NO REPLY · STOP`) and with the link down (`NOT CONNECTED · STOP`): then it is queued and goes out first when the link is back, use the LCD knob meanwhile. A short WiFi stall first keeps the last state words for 3 s with STOP as the action (e.g. `TRACKING · STOP`), so the bar does not flicker and a tap in that time is still a STOP; after 3 s it shows `NO REPLY` or `NOT CONNECTED`. Start tracking and Unpark appear only 2.5 s after the last motion or tap (a quick second tap after STOP never starts anything), and a tap on them first reads the mount's state again: if it moves meanwhile, the tap is a STOP. Camera jobs (session, dark frames, guiding, solve, autofocus) never change it; each has its own **Cancel** on its card. |
-| Activity banner (docked above the mount bar) | Shown only while something runs: an imaging session, dark frames, a stack, an Iris or Motus update (or Update all), the star catalog build. One chip per job with its progress (`Session 7/12`, `Iris update 41%`); tap a chip to open its line. **Stop** asks first (**Stop** or **Keep going**; Esc also keeps it going) and is offered only while stopping is safe: an Iris update before it starts writing its image, a Motus update until Motus enters its loader, a catalog build while it downloads (the finished tile files are deleted and a new build starts from the beginning). Past that point the line says so (`Cannot be stopped now`), and a Stop that arrives too late is refused with a note. A session or dark run keeps its frames. |
+| Activity banner (docked above the mount bar) | Shown only while something runs: an imaging session, dark frames, a stack, an Iris or Motus update (or Update all), a catalog upload. One chip per job with its progress (`Session 7/12`, `Iris update 41%`); tap a chip to open its line. **Stop** asks first (**Stop** or **Keep going**; Esc also keeps it going) and is offered only while stopping is safe: an Iris update before it starts writing its image, a Motus update until Motus enters its loader; a catalog upload stops only on the phone that sends it. Otherwise the line says so (`Cannot be stopped now`), and a Stop that arrives too late is refused with a note. A session or dark run keeps its frames. |
 | Tab bar | Status, Point, Adjust (with its Step, Hold and Align tabs), Camera, Images, Settings. While a confirm box is open the tab bar is greyed out and does nothing (answer the box first); the mount bar still works and is then a plain STOP (it also closes the box). |
 | **?** buttons | Open a short explanation at the bottom of the screen. Next to a button the **?** sits in the button's right end. |
 
@@ -267,7 +269,7 @@ beside them, paged, with downloads, Stack again and Delete: [Images and Sessions
 | **Latitude**, **Polar alt**, **Longitude** | The site stored in the mount; Polar alt = the latitude without its sign, the elevation the polar axis must have. |
 | **Elevation (phone only)** | Height from the phone's GPS; it stays on the phone. When the new site comes with no elevation, the confirmation card says so and Apply clears the stored one (the row shows a dash). |
 | **Set clock from phone** | Sends the phone's date, time and time zone. |
-| **Use phone location** | A plain-HTTP page gets no GPS from the browser, so this opens one small GitHub Pages page (needs internet) that asks for GPS and hands the fix back. |
+| **Use phone location** | The browser asks once for the phone's location (allow it for this page) and the page sends it to Iris, nowhere else; it needs no internet. If it says location is blocked, allow it in the browser's site settings; if it finds no position, try outdoors, or type the site. |
 | **Latitude**, **Longitude** (typed), **Use typed site** | Without internet type the site: decimal degrees (a decimal comma works too: `41,0082`), north and east positive, or add N/S, E/W. The board keeps the last one, but after every power-up GoTo and tracking wait until the site is sent again (this button or **Use phone location**). A confirm card shows before it is applied. |
 
 ## Settings > Mount
@@ -350,7 +352,7 @@ the chart still works (RAM only) but nothing is kept past a reboot.
 | --- | --- |
 | ![SD card](images/web-06-settings-12-sd.png) | ![Format](images/web-06-settings-13-sd-format.png) |
 
-| Catalogs | Catalog build running |
+| Catalogs | Before a catalog build |
 | --- | --- |
 | ![Catalogs](images/web-06-settings-14-sd-catalogs.png) | ![Build](images/web-06-settings-15-sd-build.png) |
 
@@ -361,12 +363,12 @@ the chart still works (RAM only) but nothing is kept past a reboot.
 | Folder check | What Iris found and repaired in the card's folders when it mounted the card (below). |
 | **Star catalog (plate solving)** | How many stars, to which magnitude, and the size; or "No star catalog on the card". |
 | Tycho IDs line | Whether `stars.ids` is on the card (the star chart's Tycho numbers); if not, build the star catalog again or upload `stars.ids`. |
-| **Build from Tycho-2** | Iris downloads Tycho-2 from CDS over the joined hotspot (about 160 MB) and writes `stars.bin` and `stars.ids` itself. Shows progress and the time left. |
+| **Build from Tycho-2** | This page downloads Tycho-2 from VizieR (about 150 MB, with this phone's internet), builds `stars.bin` and `stars.ids` and sends them to the card. Keep the page open; a second tap goes on from the parts already downloaded. |
 | **Object catalog (search)** | How many objects and when it was built, or "No object catalog on the card". Point's search uses it. |
-| **Build from OpenNGC** | Iris downloads OpenNGC over the joined hotspot (about 4 MB) and writes `objects.bin`. |
-| **Cancel the build** | Stops the running build and deletes what it downloaded. |
+| **Build from OpenNGC** | This page downloads OpenNGC (about 4 MB), builds `objects.bin` and sends it to the card. |
+| **Cancel the build** | Stops the running build. What was downloaded stays on this phone for the next one. |
 | **Catalog file (stars.bin, stars.ids or objects.bin)**, **Upload to the card** | Upload one made on a PC, in 64 KB pieces (the page tells the three apart by their first bytes). STOP keeps working; the old file stays until the new one is complete. |
-| Credits | "Objects: OpenNGC (Mattia Verga and contributors), CC BY-SA 4.0, built on your Iris. Star names: IAU WGSN list, CC BY." |
+| Credits | "Objects: OpenNGC (Mattia Verga and contributors), CC BY-SA 4.0, built on this phone. Star names: IAU WGSN list, CC BY." |
 | Folders | `OAC/BACKUP` (Motus's settings backups), `OAC/FIRMWARE` (Motus firmware Iris downloaded) and `OAC/LOGS` (the temperature log, one CSV a day): name, size, date, download. Images are on the Images page. |
 
 More: [Star Catalog](Star-Catalog).
@@ -434,7 +436,7 @@ refused with that reason.
 - If the controlling phone has no page open (screen locked, page closed, phone gone), control moves at once.
 - A run the old phone started and watches (an automatic alignment, a Frame loop, an autofocus) stops when control moves.
   Sessions, guiding and downloads go on; the new phone can stop them.
-- Iris knows a phone by the address you open: `http://oac.local` and `http://192.168.4.1` count as two phones,
+- Iris knows a phone by the address you open: `https://oac.local` and `https://192.168.4.1` count as two phones,
   and so does a private tab. Use the same address each time, or tap Take control.
 - Motus's LCD and knob are never blocked, and its click stops any move. Stellarium and other LX200 programs on
   port 4030 always control. So does the USB console, where `prime` shows the state and `prime clear` forgets the
@@ -453,8 +455,15 @@ Centre on target, the Frame nudges, a guide calibration) ends with "stopped: the
 a STOP, so the LCD's move goes on; guiding only pauses and resumes after the settle time. The banner goes when the move
 ends. A Centre after an LCD GoTo (camera behind an eyepiece) is not refused.
 
+## Screen stays on
+
+While a long job runs (an imaging session, a dark run, an update, a catalog upload or a file upload) the page asks the
+browser to keep the screen on, and lets go when the job ends. If you leave the page or lock the phone the browser drops
+it; it is asked again when the page shows. This needs HTTPS and a browser that has it (current Safari, Chrome and
+Firefox do); where it is missing nothing breaks, the screen just sleeps as usual.
+
 ## Phone icon
 
-The page is a bookmark with an icon, not an installed app (plain HTTP cannot be installed). iPhone: open it in
+The page is a bookmark with an icon, not an installed app. iPhone: open it in
 Safari, Share, **Add to Home Screen** (Safari's own menu item). Android: in Chrome, ⋮, **Add to home screen** (Chrome's).
 The page calls it **Phone icon** (Settings > Update).

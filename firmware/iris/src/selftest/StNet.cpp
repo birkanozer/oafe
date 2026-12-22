@@ -3,13 +3,18 @@
 #include "selftest/StNet.hpp"
 
 #include <esp_heap_caps.h>
+#include <esp_random.h>
 #include <lwip/sockets.h>
+#include <mbedtls/net_sockets.h>
+#include <mbedtls/ssl.h>
 
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <strings.h>
+
+#include "IrisConfig.hpp"
 
 namespace iris::selftest
 {
@@ -18,8 +23,79 @@ namespace
 constexpr size_t kBodyCap = 256 * 1024;
 uint8_t *bodyBuf          = nullptr;
 char hostBuf[24]          = "192.168.4.1";
-char originBuf[40]        = "http://192.168.4.1";
+char originBuf[40]        = "https://192.168.4.1";
 const char *phoneId       = nullptr;  // X-OAC-Id on every request (setPhoneId)
+
+// ---- TLS client sessions, by socket. One task uses them (the test's).
+struct Tls
+{
+    mbedtls_ssl_context ssl;
+    mbedtls_net_context net;  // .fd
+    bool open = false;
+};
+Tls sessions[8];
+mbedtls_ssl_config conf;
+mbedtls_ssl_session last;  // the newest handshake's, offered to the next one
+bool haveConf = false, haveLast = false;
+
+Tls *tlsOf(int fd)
+{
+    for (Tls &t : sessions)
+        if (t.open && t.net.fd == fd)
+            return &t;
+    return nullptr;
+}
+
+int rng(void *, unsigned char *p, size_t n)
+{
+    esp_fill_random(p, n);
+    return 0;
+}
+
+bool handshake(int fd)
+{
+    if (!haveConf)
+    {
+        mbedtls_ssl_config_init(&conf);
+        mbedtls_ssl_session_init(&last);
+        if (mbedtls_ssl_config_defaults(&conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT) != 0)
+            return false;
+        mbedtls_ssl_conf_rng(&conf, rng, nullptr);
+        mbedtls_ssl_conf_max_tls_version(&conf, MBEDTLS_SSL_VERSION_TLS1_2);
+        mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_NONE);
+        haveConf = true;
+    }
+    Tls *t = nullptr;
+    for (Tls &x : sessions)
+        if (!x.open)
+            t = &x;
+    if (!t)
+        return false;
+    mbedtls_ssl_init(&t->ssl);
+    t->net.fd = fd;
+    t->open   = true;  // hangUp() frees it from here on
+    if (mbedtls_ssl_setup(&t->ssl, &conf) != 0 || (haveLast && mbedtls_ssl_set_session(&t->ssl, &last) != 0))
+        return false;
+    mbedtls_ssl_set_bio(&t->ssl, &t->net, mbedtls_net_send, mbedtls_net_recv, nullptr);
+    if (mbedtls_ssl_handshake(&t->ssl) != 0)  // the socket's timeouts end it (WANT_READ)
+        return false;
+    mbedtls_ssl_session_free(&last);
+    mbedtls_ssl_session_init(&last);
+    haveLast = mbedtls_ssl_get_session(&t->ssl, &last) == 0;
+    return true;
+}
+
+// As recv() and send() on the socket or its TLS session.
+int rx(int fd, void *p, size_t n)
+{
+    Tls *t = tlsOf(fd);
+    return t ? mbedtls_ssl_read(&t->ssl, static_cast<unsigned char *>(p), n) : recv(fd, p, n, 0);
+}
+int tx(int fd, const void *p, size_t n)
+{
+    Tls *t = tlsOf(fd);
+    return t ? mbedtls_ssl_write(&t->ssl, static_cast<const unsigned char *>(p), n) : send(fd, p, n, 0);
+}
 
 // One CRLF-terminated line into out (without CRLF).
 bool readLine(int fd, char *out, size_t cap)
@@ -28,7 +104,7 @@ bool readLine(int fd, char *out, size_t cap)
     for (;;)
     {
         char c;
-        if (recv(fd, &c, 1, 0) != 1)
+        if (rx(fd, &c, 1) != 1)
             return false;
         if (c == '\n')
         {
@@ -48,7 +124,7 @@ size_t readN(int fd, uint8_t *p, size_t n)
     size_t got = 0;
     while (got < n)
     {
-        const int r = recv(fd, p + got, n - got, 0);
+        const int r = rx(fd, p + got, n - got);
         if (r <= 0)
             break;
         got += static_cast<size_t>(r);
@@ -64,7 +140,7 @@ void setPhoneId(const char *id)
 void setHost(const char *dottedIp)
 {
     std::snprintf(hostBuf, sizeof(hostBuf), "%s", dottedIp);
-    std::snprintf(originBuf, sizeof(originBuf), "http://%s", dottedIp);
+    std::snprintf(originBuf, sizeof(originBuf), "https://%s", dottedIp);
 }
 const char *host() { return hostBuf; }
 const char *origin() { return originBuf; }
@@ -90,7 +166,23 @@ int dial(uint16_t port, uint32_t timeoutMs)
         ::close(fd);
         return -1;
     }
+    if (port == cfg::kHttpsPort && !handshake(fd))
+    {
+        hangUp(fd);
+        return -1;
+    }
     return fd;
+}
+
+void hangUp(int fd)
+{
+    if (Tls *t = tlsOf(fd))
+    {
+        mbedtls_ssl_close_notify(&t->ssl);
+        mbedtls_ssl_free(&t->ssl);
+        t->open = false;
+    }
+    ::close(fd);
 }
 
 bool sendBytes(int fd, const void *p, size_t n)
@@ -98,7 +190,7 @@ bool sendBytes(int fd, const void *p, size_t n)
     const char *c = static_cast<const char *>(p);
     while (n)
     {
-        const int r = send(fd, c, n, 0);
+        const int r = tx(fd, c, n);
         if (r <= 0)
             return false;
         c += r;
@@ -118,7 +210,7 @@ bool readHead(int fd, char *head, size_t cap)
     while (n + 1 < cap)
     {
         char c;
-        if (recv(fd, &c, 1, 0) != 1)
+        if (rx(fd, &c, 1) != 1)
             break;
         head[n++] = c;
         if (n >= 4 && std::memcmp(head + n - 4, "\r\n\r\n", 4) == 0)
@@ -225,7 +317,7 @@ bool request(const char *method, const char *path, Resp &r, const char *body, co
     }
     else
         ok = false;
-    ::close(fd);
+    hangUp(fd);
     return ok;
 }
 }  // namespace iris::selftest

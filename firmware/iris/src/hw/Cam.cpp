@@ -7,10 +7,8 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
-#include <lwip/sockets.h>
 
 #include <atomic>
-#include <cerrno>
 #include <cstdio>
 #include <cstring>
 
@@ -26,10 +24,12 @@
 #include "hw/Sd.hpp"
 #include "hw/Session.hpp"
 #include "hw/Solve.hpp"
+#include "net/Files.hpp"
 #include "net/Http.hpp"
 #include "net/NetView.hpp"
 #include "net/Outbound.hpp"
 #include "net/Prime.hpp"
+#include "net/Tls.hpp"
 #include "net/TlsMem.hpp"
 
 namespace iris::cam
@@ -46,7 +46,6 @@ constexpr uint32_t kStack   = 8192;
 constexpr UBaseType_t kPrio = 2;
 constexpr BaseType_t kCore  = 0;
 constexpr size_t kMaxBody   = 256;   // POST /api/cam
-constexpr size_t kReqCap    = 1024;  // live view request head; longer is refused (400)
 // A failed boot probe is tried again (bench t11: "Detected camera not supported" after a software reset stayed nocam
 // until `cam on`); still failed after these, only POST {"init":true} or `cam on` tries again.
 constexpr int kBootRetries      = 3;
@@ -72,19 +71,14 @@ size_t grabLen    = 0;
 SemaphoreHandle_t grabDone = nullptr;
 
 // Camera task only.
-int listenFd = -1;
-int viewerFd = -1;
+httpd_req_t *viewer = nullptr;  // GET /stream's async request while its frames go out
 char viewerId[prime::kIdLen + 1] = "";  // the viewer's phone id (?id=): a handover closes a viewer that lost control
 std::atomic<bool> recheck{false};       // recheckViewer(): the camera task looks at it next pass
 std::atomic<uint32_t> liveWantMs{0};  // a live view request refused during a RAW run (liveHeld); 0 none
 std::atomic<bool> restoring{false};   // a RAW run or its live view restore (readySoon, liveBack): cleared after the restore
-struct Incoming
-{
-    int fd         = -1;  // a connection whose request head is being read (one at a time, others wait in the backlog)
-    uint32_t since = 0;
-    size_t len     = 0;
-    char buf[kReqCap];
-} incoming;
+// getStream() -> the camera task: one live view request at a time; its phone id is written before the request is.
+std::atomic<httpd_req_t *> offered{nullptr};
+char offeredId[prime::kIdLen + 1] = "";
 uint32_t fpsMs   = 0;
 uint8_t fpsCount = 0;
 bool inSession   = false;  // an imaging session holds the sensor (hw/Session): the live view refuses
@@ -217,8 +211,7 @@ void startCamera()
     portEXIT_CRITICAL(&lock);
     publishSensor();
     setState(CamState::Ready, nullptr);
-    blog::printf("cam: %s ready, max %s, live view on :%u/stream, PSRAM free %u\n", info->name,
-                  kCamFramesize[max].name, static_cast<unsigned>(cfg::kCamStreamPort),
+    blog::printf("cam: %s ready, max %s, PSRAM free %u\n", info->name, kCamFramesize[max].name,
                   static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
     tlsmem::log("cam ready");  // after the driver's DMA buffers: what is left for HTTPS
 }
@@ -305,64 +298,7 @@ void serveGrab()
         heap_caps_free(copy);  // the caller timed out
 }
 
-// ---- Live view server (raw sockets, like net/Tcp4030) ----
-
-bool openListener()
-{
-    listenFd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (listenFd < 0)
-        return false;
-    int one = 1;
-    setsockopt(listenFd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    sockaddr_in addr{};
-    addr.sin_family      = AF_INET;
-    addr.sin_port        = htons(cfg::kCamStreamPort);
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(listenFd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) != 0 || listen(listenFd, 1) != 0 ||
-        fcntl(listenFd, F_SETFL, fcntl(listenFd, F_GETFL, 0) | O_NONBLOCK) != 0)
-    {
-        ::close(listenFd);
-        listenFd = -1;
-        return false;
-    }
-    return true;
-}
-
-// Sends all of p by `deadline` (millis()). Each send may block only for the time left (SO_SNDTIMEO set per call), so a
-// slow viewer costs the camera task at most cfg::kCamFrameMs per frame, however it trickles.
-bool sendAll(int fd, const void *p, size_t n, uint32_t deadline)
-{
-    const char *c = static_cast<const char *>(p);
-    while (n > 0)
-    {
-        const int32_t left = static_cast<int32_t>(deadline - millis());
-        if (left <= 0)
-            return false;
-        timeval tv{};
-        tv.tv_sec  = left / 1000;
-        tv.tv_usec = (left % 1000) * 1000;
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
-        const int r = send(fd, c, n, 0);
-        if (r <= 0)
-            return false;
-        c += r;
-        n -= static_cast<size_t>(r);
-    }
-    return true;
-}
-
-// A short status reply, then close. Everything the peer sent has been read, so the close sends FIN, not RST.
-void refuse(int fd, const char *status)
-{
-    char head[192];
-    const int n = std::snprintf(head, sizeof(head),
-                                "HTTP/1.1 %s\r\nContent-Type: text/plain\r\nContent-Length: %u\r\n"
-                                "Cache-Control: no-store\r\nConnection: close\r\n\r\n%s",
-                                status, static_cast<unsigned>(std::strlen(status)), status);
-    if (n > 0)
-        send(fd, head, static_cast<size_t>(n), MSG_DONTWAIT);
-    ::close(fd);
-}
+// ---- Live view: the frames of GET /stream, sent from this task on its HTTPS session (net/Tls) ----
 
 void setViewer(bool on, uint8_t fps)
 {
@@ -374,113 +310,59 @@ void setViewer(bool on, uint8_t fps)
 
 void dropViewer()
 {
-    ::close(viewerFd);
-    viewerFd = -1;
+    tls::end(httpd_req_to_sockfd(viewer));  // the server reads the end and closes the session
+    http::asyncDone(viewer);
+    viewer   = nullptr;
     fpsCount = 0;
     setViewer(false, 0);
 }
 
-void startViewer(int fd)
+void startViewer(httpd_req_t *req)
 {
-    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) & ~O_NONBLOCK);
-    int v = 1;
-    setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &v, sizeof(v));
-    v = cfg::kKeepIdleS;
-    setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &v, sizeof(v));
-    v = cfg::kKeepIntervalS;
-    setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &v, sizeof(v));
-    v = cfg::kKeepCount;
-    setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &v, sizeof(v));
     static const char kHead[] = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace;boundary=oacframe\r\n"
                                 "Cache-Control: no-store\r\nConnection: close\r\n\r\n";
-    if (!sendAll(fd, kHead, sizeof(kHead) - 1, millis() + cfg::kCamFrameMs))
-    {
-        ::close(fd);
-        return;
-    }
+    viewer   = req;
+    fpsMs    = millis();
+    fpsCount = 0;
+    if (!tls::sendBy(httpd_req_to_sockfd(req), kHead, sizeof(kHead) - 1, millis() + cfg::kCamFrameMs))
+        return dropViewer();
     while (esp_camera_available_frames())  // frames left from before this viewer (GRAB_WHEN_EMPTY): maybe minutes old
         if (camera_fb_t *fb = esp_camera_fb_get())
             esp_camera_fb_return(fb);
-    viewerFd = fd;
-    fpsMs    = millis();
-    fpsCount = 0;
     setViewer(true, 0);
 }
 
-// Takes one new connection at a time, reads its request head (non-blocking, between frames) and answers it: the viewer,
-// or a refusal (503 while a viewer streams or the camera is not ready).
-void serviceIncoming(uint32_t now)
+// Takes the live view request getStream() left: the viewer, or 503 while a viewer streams or the camera is not ready.
+void serviceOffer()
 {
-    if (incoming.fd < 0)
-    {
-        const int fd = accept(listenFd, nullptr, nullptr);
-        if (fd < 0)
-            return;
-        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
-        incoming.fd    = fd;
-        incoming.since = now;
-        incoming.len   = 0;
-    }
-    while (incoming.len < sizeof(incoming.buf))
-    {
-        const int r = recv(incoming.fd, incoming.buf + incoming.len, sizeof(incoming.buf) - incoming.len, MSG_DONTWAIT);
-        if (r > 0)
-        {
-            incoming.len += static_cast<size_t>(r);
-            continue;
-        }
-        if (r == 0 || (errno != EAGAIN && errno != EWOULDBLOCK))
-        {
-            ::close(incoming.fd);  // gone before its request ended
-            incoming.fd = -1;
-            return;
-        }
-        break;
-    }
-    const netview::View v = netview::read();
-    StreamRequest verdict = streamRequestVerdict(incoming.buf, incoming.len, v.staIp, v.apIp, cfg::kCamStreamPort);
-    if (verdict == StreamRequest::Incomplete)
-    {
-        if (incoming.len < sizeof(incoming.buf) && now - incoming.since < cfg::kCamRequestMs)
-            return;
-        verdict = StreamRequest::BadRequest;  // too long or too slow
-    }
-    const int fd = incoming.fd;
-    incoming.fd  = -1;
-    char id[prime::kIdLen + 1] = "";
-    if (verdict == StreamRequest::Ok)
-    {
-        // The viewer claims the camera and holds the one viewer socket: control only (design P4), named by ?id=.
-        prime::queryId(incoming.buf, incoming.len, id);
-        if (!prime::control(id))
-            return refuse(fd, "409 Conflict");
-    }
-    if (verdict == StreamRequest::Ok && viewerFd < 0 && state() == CamState::Ready && !inSession)
+    httpd_req_t *req = offered;
+    if (!req)
+        return;
+    char id[prime::kIdLen + 1];
+    std::memcpy(id, offeredId, sizeof(id));
+    offered = nullptr;
+    if (!viewer && state() == CamState::Ready && !inSession && prime::control(id))  // it may have lost control meanwhile
     {
         std::memcpy(viewerId, id, sizeof(viewerId));
-        startViewer(fd);
+        return startViewer(req);
     }
-    else
-    {
-        if (verdict == StreamRequest::Ok && inSession)
-            liveWantMs = millis() | 1;  // the finder's automatic guide loop steps aside (hw/Guide)
-        refuse(fd, verdict == StreamRequest::Ok          ? "503 Service Unavailable"
-                   : verdict == StreamRequest::Forbidden ? "403 Forbidden"
-                   : verdict == StreamRequest::NotFound  ? "404 Not Found"
-                                                         : "400 Bad Request");
-    }
+    if (inSession)
+        liveWantMs = millis() | 1;  // the finder's automatic guide loop steps aside (hw/Guide)
+    http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"busy\"}");
+    http::asyncDone(req);
 }
 
 void streamFrame(uint32_t now)
 {
-    char tmp[64];
-    const int r = recv(viewerFd, tmp, sizeof(tmp), MSG_DONTWAIT);  // a viewer that closed shows here
-    if (r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK))
+    const int fd = httpd_req_to_sockfd(viewer);
+    if (tls::gone(fd))
     {
         dropViewer();
         return;
     }
-    if (outbound::held)  // the picture stands still meanwhile: a stream beside a download leaves ~8 KB of internal RAM
+    // The picture stands still during a download, Iris's own or one from the card: the WiFi send buffers of two streams
+    // leave 8 to 19 KB of internal RAM.
+    if (outbound::held || files::busy())
     {
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(cfg::kCamIdlePollMs));
         return;
@@ -492,8 +374,8 @@ void streamFrame(uint32_t now)
     const int n = std::snprintf(head, sizeof(head), "--oacframe\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n",
                                 static_cast<unsigned>(fb->len));
     const uint32_t deadline = millis() + cfg::kCamFrameMs;  // one deadline for the whole frame
-    const bool ok = sendAll(viewerFd, head, static_cast<size_t>(n), deadline) &&
-                    sendAll(viewerFd, fb->buf, fb->len, deadline) && sendAll(viewerFd, "\r\n", 2, deadline);
+    const bool ok = tls::sendBy(fd, head, static_cast<size_t>(n), deadline) &&
+                    tls::sendBy(fd, fb->buf, fb->len, deadline) && tls::sendBy(fd, "\r\n", 2, deadline);
     esp_camera_fb_return(fb);
     if (!ok)
     {
@@ -509,12 +391,8 @@ void streamFrame(uint32_t now)
     }
 }
 
-// Live view connections while a session waits for a frame: answered (503) instead of left in the backlog.
-void sessionIdle()
-{
-    if (listenFd >= 0)
-        serviceIncoming(millis());
-}
+// Live view requests while a session waits for a frame: answered (503) instead of left waiting.
+void sessionIdle() { serviceOffer(); }
 
 // Why `cam off` must wait: something that needs the sensor runs. nullptr: nothing does.
 const char *busyReason()
@@ -553,7 +431,7 @@ void stopCamera()
         return;
     }
     mem::reserveCameraBack();  // its block, if the live view had the reserve's
-    if (viewerFd >= 0)
+    if (viewer)
         dropViewer();
     setState(CamState::Failed, "off");
     blog::printf("cam: off by console\n");
@@ -602,7 +480,7 @@ void runSession(const session::Job &job)
     const CamStatus was = shared;
     portEXIT_CRITICAL(&lock);
     restoring = true;  // the state stays a stale Ready until the restore
-    if (viewerFd >= 0)
+    if (viewer)
         dropViewer();
     inSession = true;
     session::capture(job, sessionIdle);
@@ -627,7 +505,7 @@ void runSolveExposure(const solve::Exposure &e)
     const CamStatus was = shared;
     portEXIT_CRITICAL(&lock);
     restoring = true;
-    if (viewerFd >= 0)
+    if (viewer)
         dropViewer();
     inSession = true;
     Star stars[kSolveMaxImg];
@@ -646,8 +524,6 @@ void runSolveExposure(const solve::Exposure &e)
 // a slow viewer delays settings and autofocus frames by up to kCamFrameMs once, then it is dropped.
 void run(void *)
 {
-    if (!openListener())
-        blog::printf("cam: live view port %u FAILED\n", static_cast<unsigned>(cfg::kCamStreamPort));
     startCamera();  // the boot try and its retries; after that only on POST {"init":true}
     for (int i = 1; i <= kBootRetries && state() != CamState::Ready; ++i)
     {
@@ -691,17 +567,16 @@ void run(void *)
             applySettings();
         if (doGrab)
             serveGrab();  // nullptr to the caller while not ready
-        if (recheck.exchange(false) && viewerFd >= 0 && !prime::control(viewerId))
+        if (recheck.exchange(false) && viewer && !prime::control(viewerId))
         {
             blog::printf("cam: live view closed, its phone lost control\n");
             dropViewer();  // the camera and the one viewer socket go to the new controlling phone
         }
-        if (listenFd >= 0)
-            serviceIncoming(millis());
-        if (viewerFd >= 0)
+        serviceOffer();
+        if (viewer)
             streamFrame(millis());
         else
-            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(incoming.fd >= 0 ? 10 : cfg::kCamIdlePollMs));  // requests wake it
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(cfg::kCamIdlePollMs));  // requests wake it
     }
 }
 }  // namespace
@@ -716,7 +591,29 @@ const char *statusBody(char *out, size_t cap)
     s.ntc     = t.ntc;
     s.ntcHave = t.have;
     s.ntcC    = t.celsius;
-    return camStatusJson(s, cfg::kCamStreamPort, out, cap) ? "200 OK" : nullptr;
+    return camStatusJson(s, out, cap) ? "200 OK" : nullptr;
+}
+
+// GET /stream?id=<phone id>. The httpd task only checks it and leaves it for the camera task, which answers it.
+esp_err_t getStream(httpd_req_t *req)
+{
+    if (!http::requestAllowed(req, false))
+        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
+    // The viewer claims the camera and holds the one viewer place: control only (design P4), named by ?id= (an <img>
+    // sends no header of ours).
+    char query[96] = "", v[prime::kIdLen + 2] = "", id[prime::kIdLen + 1];
+    httpd_req_get_url_query_str(req, query, sizeof(query));
+    httpd_query_key_value(query, "id", v, sizeof(v));
+    prime::idFrom(v, id);
+    if (!prime::control(id))
+        return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"notprime\"}");
+    httpd_req_t *async = nullptr;
+    if (!task || offered || httpd_req_async_handler_begin(req, &async) != ESP_OK)
+        return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"busy\"}");
+    std::memcpy(offeredId, id, sizeof(offeredId));
+    offered = async;
+    notify();
+    return ESP_OK;
 }
 
 esp_err_t getCam(httpd_req_t *req)

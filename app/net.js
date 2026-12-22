@@ -1,8 +1,11 @@
 // Settings > Network (Iris info, saved hotspots, own WiFi password), SD card and Update. Iris HTTP API only.
 import { t, errText, getLang } from "./text.js";
-import { $, S, on, emit, el, ask, getJson, postJson, fetchApi, sleep } from "./ui.js";
+import { $, S, on, emit, el, ask, getJson, postJson, fetchApi, sleep, keepAwake } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { pid } from "./pid.js";
+import { watching } from "./prime.js";
+import { startWorker } from "./measwork.js";
+import { JOBS, keptParts, dropParts, sendFile } from "./catwork.js";
 
 const state = { nets: null, max: 5, sd: null, sdAsk: false };
 const fmtMB = (n) => (typeof n !== "number" ? "?" : n >= 1024 ? (n / 1024).toLocaleString(getLang(), { maximumFractionDigits: 1 }) + " GB" : n + " MB");
@@ -83,18 +86,25 @@ function checkText(c) {
   return s;
 }
 
-// ---- Star catalog, its Tycho IDs (stars.ids) and the object catalog (GET /api/catalog; upload in pieces, or Iris
-// builds them itself: stars.bin + stars.ids from Tycho-2, objects.bin from OpenNGC; one job at a time, "what" says which) ----
-let cat = null, catTimer = 0, catUp = false;
-const fmtEta = (s) => (s >= 60 ? Math.round(s / 60) + " min" : s + " s");
-function buildText(c) {
-  if (c.phase === "waiting") return t("catWaiting", errText(c.error), c.file, c.files); // either build
-  const mb = Math.round(c.got / 1048576);
-  const stars = c.found.toLocaleString(getLang());
-  // ponytail: the objects build shares the star catalog's progress line, bar and Cancel (one catalog job at a time).
-  if (c.what === "objects") return t("objBuilding", Math.min(c.file + 1, c.files), c.files, stars);
-  if (c.step === "assemble") return t("catAssembling", stars);
-  return t("catBuilding", Math.min(c.file + 1, c.files), c.files, mb, stars) + (c.eta ? " " + t("catEta", fmtEta(c.eta)) : "");
+// ---- Star catalog, its Tycho IDs (stars.ids) and the object catalog (GET /api/catalog; upload in pieces: a
+// chosen file, or what this page builds itself in a Worker, catwork.js: stars.bin + stars.ids from Tycho-2, objects.bin
+// from OpenNGC). One job at a time ----
+let cat = null, catUp = false; // catUp: this page uploads or builds
+let mk = null; // the build on this page: {stop: AbortController, end(result): ends the Worker's part}
+let upOpen = false; // an upload of this page, and 30 s after one that failed: Iris may still count it as running
+const upElsewhere = (c) => !!c && c.phase === "upload" && !upOpen; // a first piece from here would end that one
+// Another tab of this browser says so when it builds or uploads (navigator.locks needs HTTPS).
+const catTabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("oac-cat");
+let tabBusy = false;
+if (catTabs) catTabs.onmessage = ({ data }) => {
+  if (data !== "?") tabBusy = true;
+  else if (catUp) catTabs.postMessage("busy");
+};
+async function otherTab() {
+  tabBusy = false;
+  if (catTabs) catTabs.postMessage("?");
+  await sleep(200);
+  return tabBusy;
 }
 function renderCat() {
   const c = cat;
@@ -104,91 +114,142 @@ function renderCat() {
   const o = c && c.objects;
   $("objInfo").textContent = !c ? "-" : !c.card ? t("sdNone") : !o || !o.present ? t("objNone")
     : t("objInfo", o.count.toLocaleString(getLang()), o.time ? new Date(o.time * 1000).toLocaleDateString(getLang()) : "-");
-  const building = !!c && (c.phase === "build" || c.phase === "waiting");
-  $("catUpload").disabled = !c || !c.card || catUp || building;
-  $("catBuild").disabled = $("objBuild").disabled = !c || !c.card || !c.internet || catUp || building;
-  $("catCancel").hidden = !building;
-  if (building && !catUp) {
-    const prog = $("catProg");
-    prog.hidden = false;
-    prog.value = c.step === "assemble" ? 100 : Math.floor((100 * c.file) / (c.files || 21));
-    $("catMsg").textContent = buildText(c);
-  }
+  $("catUpload").disabled = $("catBuild").disabled = $("objBuild").disabled = !c || !c.card || catUp;
+  $("catCancel").hidden = !mk;
 }
 async function loadCat() {
-  clearTimeout(catTimer);
   showCat(await getJson("/api/catalog"));
-  if (cat && (cat.phase === "build" || cat.phase === "waiting") && S.page === "settings" && sub === "sd" && !pushed("cat")) catTimer = setTimeout(loadCat, 2000);
 }
 function showCat(c) {
-  const was = cat ? cat.phase : "";
-  if (c) {
-    cat = c;
-    if ((was === "build" || was === "waiting") && c.phase !== "build" && c.phase !== "waiting") {
-      $("catProg").hidden = true;
-      $("catMsg").textContent = c.phase === "done" ? t("catDone") : c.phase === "failed" ? t("fail", errText(c.error)) : "";
-    }
-  }
+  if (c) cat = c;
   renderCat();
 }
-// One piece per request, in order: Iris writes each before it answers, so a STOP never waits behind the whole file.
 async function uploadCat() {
   if (catUp) return;
-  const f = $("catFile").files[0], msg = $("catMsg"), prog = $("catProg");
+  const f = $("catFile").files[0], msg = $("catMsg");
   if (!f) return void (msg.textContent = t("catPick"));
   // Which file it is, by its first 8 bytes: stars.bin, stars.ids or objects.bin.
   const magic = String.fromCharCode(...new Uint8Array(await f.slice(0, 8).arrayBuffer().catch(() => new ArrayBuffer(0))));
-  const kind = { OACSTAR1: "", OACTYCID: "&file=ids", OACNOBJ1: "&file=objects" }[magic];
+  const kind = { OACSTAR1: "stars", OACTYCID: "ids", OACNOBJ1: "objects" }[magic];
   if (kind === undefined) return void (msg.textContent = t("catWrong"));
-  catUp = true;
-  renderCat();
-  const piece = (cat && cat.piece) || 65536;
-  prog.value = 0;
-  prog.hidden = false;
-  msg.textContent = t("catUploading", 0);
-  let off = 0, err = null;
-  while (off < f.size) {
-    const body = f.slice(off, Math.min(off + piece, f.size));
-    let r = null, j = {};
-    try {
-      r = await fetchApi("/api/catalog/upload?offset=" + off + "&total=" + f.size + kind,
-        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body });
-      j = await r.json().catch(() => ({}));
-    } catch (e) {
-      err = "network";
-      break;
-    }
-    if (!r.ok || !j.ok) {
-      err = j.error ?? r.status;
-      break;
-    }
-    off += body.size;
-    prog.value = Math.floor((100 * off) / f.size);
-    msg.textContent = t("catUploading", prog.value);
+  let err;
+  try {
+    catBusy(true);
+    err = await sendCat([{ file: kind, blob: f }]);
+  } catch (e) {
+    err = String(e?.message || e);
+  } finally {
+    catBusy(false);
   }
-  catUp = false;
-  prog.hidden = true;
   msg.textContent = err === null ? t("catDone") : err === "type" ? t("catWrong") : t("fail", errText(err));
   loadCat();
 }
+// [{file, blob}] one after the other, one progress for all; null or the error (sendFile's), and `sent` on each file that is in
+// place. A file whose piece got lost starts again, twice at most: Iris takes the pieces in order only.
+async function sendCat(files, signal) {
+  if (upElsewhere(await getJson("/api/catalog"))) return "busy";
+  upOpen = true;
+  try {
+    const all = files.reduce((n, f) => n + f.blob.size, 0);
+    let sent = 0;
+    for (const f of files) {
+      let err = "";
+      for (let n = 0; n < 3 && ["", "network", "offset"].includes(err); n++) {
+        err = await sendFile(f.file, f.blob, (cat && cat.piece) || 65536, fetchApi, (off) => {
+          $("catProg").value = Math.floor((100 * (sent + off)) / all);
+          $("catMsg").textContent = t("catUploading", $("catProg").value);
+        }, signal);
+      }
+      if (err !== null) return err;
+      f.sent = true;
+      sent += f.blob.size;
+    }
+    upOpen = false;
+    return null;
+  } finally {
+    if (upOpen) setTimeout(() => { upOpen = false; }, 30000);
+  }
+}
+const warnLeave = (e) => { // the browser asks before the page closes or reloads
+  e.preventDefault();
+  e.returnValue = "";
+};
+function catBusy(on) {
+  catUp = on;
+  $("catProg").value = 0;
+  $("catProg").hidden = !on;
+  (on ? addEventListener : removeEventListener)("beforeunload", warnLeave);
+  keepAwake("catUp", on);
+  renderCat();
+}
 $("catUpload").addEventListener("click", uploadCat);
-// The build starts only on a tap: this button, or the "catalog missing" banner (app.js emits catBuild).
-async function buildCat(objects) {
-  $("catBuild").disabled = $("objBuild").disabled = true;
-  const r = await postJson("/api/catalog", objects === true ? { build: true, file: "objects" } : { build: true });
-  $("catMsg").textContent = r.status !== 202 ? t("fail", errText(r.j.error ?? r.status))
-    : r.j.waiting ? t("catWaiting", errText(r.j.waiting), 0, objects === true ? 2 : 21) : t("catStarted"); // OpenNGC: 2 files
+
+// The build starts only on a tap (and a yes): the buttons, or the "catalog missing" banner (app.js emits catBuild). The
+// downloaded parts stay on this phone until the files are on the card: the next build goes on from them.
+async function buildCat(kind) {
+  if (catUp) return;
+  catUp = true; // a second tap while this one asks
+  renderCat();
+  const [c, j, kept, other] = await Promise.all([getJson("/api/catalog"), getJson("/api/jobs"), keptParts(kind), otherTab()]);
+  catUp = false;
+  showCat(c);
+  // What Iris would refuse at the upload is said before the download. No answer from Iris: the parts can come first.
+  const no = watching() ? "notprime" : c && !c.card ? "nocard" : other || upElsewhere(c) ? "busy"
+    : j && (j.jobs || []).some((x) => ["light", "dark", "restack"].includes(x.kind)) ? "session" : "";
+  if (no) return void ($("catMsg").textContent = t("fail", errText(no)));
+  const text = t(kind === "stars" ? "catAsk" : "objAsk") + (kept ? "\n" + t("catAskKept", kept, JOBS[kind].length) : "");
+  if (!(await ask(text, t("bCatalogGo"))) || catUp) return;
+  const run = mk = { stop: new AbortController(), end: null };
+  let err, files = [];
+  try {
+    catBusy(true);
+    $("catMsg").textContent = "";
+    $("catProg").scrollIntoView({ block: "center" }); // from the banner the page opens at its top
+    if (await otherTab()) err = "busy"; // the question may have been open in both
+    else if (run.stop.signal.aborted) err = "cancelled";
+    else ({ error: err, files = [] } = await makeCat(kind, run));
+    err ||= await sendCat(files, run.stop.signal);
+    if (!err) await dropParts(kind);
+  } catch (e) {
+    err = e instanceof RangeError ? "memory" : String(e?.message || e);
+  } finally {
+    mk = null;
+    catBusy(false);
+  }
+  const left = err && await keptParts(kind);
+  $("catMsg").textContent = [!err ? t("catDone") : err === "cancelled" ? t("catCancelled") : t("fail", errText(err)),
+    err && files[0]?.sent ? t("catNoIds") : "", // stars.bin is new, and its stars.ids did not follow
+    left ? t("catStay") : "", ["srcnet", "srcbad", "server"].includes(err) ? t("catNoSrc") : ""].filter(Boolean).join(" ");
   loadInfo(); // the banner goes
   loadCat();
 }
-$("catBuild").addEventListener("click", () => buildCat(false));
-$("objBuild").addEventListener("click", () => buildCat(true));
-on("catBuild", buildCat);
-$("catCancel").addEventListener("click", async () => {
-  if (!(await ask(t("catCancelAsk")))) return;
-  const r = await postJson("/api/catalog", { cancel: true });
-  $("catMsg").textContent = r.status === 200 ? t("catCancelled") : t("fail", errText(r.j.error ?? r.status));
-  loadCat();
+// The Worker's part: {files: [{file, blob}]} or {error}.
+async function makeCat(kind, run) {
+  const w = startWorker("catwork.js"), prog = $("catProg"), msg = $("catMsg");
+  if (!w) return { error: "nobuild" };
+  const { error, files = [] } = await new Promise((end) => {
+    let line = "";
+    run.end = end;
+    w.onerror = () => end({ error: "nobuild" });
+    w.onmessage = ({ data: d }) => {
+      if (d.error || d.files) return end(d);
+      if (d.of) {
+        prog.value = Math.floor((100 * d.done) / d.of);
+        line = t("catDown", d.done, d.of, Math.round(d.mb));
+      }
+      msg.textContent = d.making ? t("catMake") : line + (d.retry ? " " + t("catRetry") : "");
+    };
+    w.postMessage(kind);
+  }).finally(() => w.terminate());
+  return { error, files: files.map((f) => ({ file: f.file, blob: new Blob([f.buf]) })) }; // the buffers go here
+}
+$("catBuild").addEventListener("click", () => buildCat("stars"));
+$("objBuild").addEventListener("click", () => buildCat("objects"));
+on("catBuild", () => buildCat("stars"));
+$("catCancel").addEventListener("click", () => { // the downloaded parts stay, so no question
+  if (!mk) return;
+  mk.stop.abort();
+  if (mk.end) mk.end({ error: "cancelled" });
 });
 
 // ---- /api/info (the default-password banner needs it on every page) ----
@@ -349,6 +410,7 @@ async function upload(input) {
   prog.value = 0;
   prog.hidden = false;
   msg.textContent = t("uploading", 0);
+  keepAwake("upload", true);
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/update?target=app&sig=" + sig.text + (down ? "&downgrade=1" : ""));
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
@@ -365,11 +427,13 @@ async function upload(input) {
     msg.textContent = j.ok ? t("done") : t("fail", errText(j.error ?? xhr.status));
     if (!j.ok) prog.hidden = true;
     uploading = false; // after a good one Iris reboots; the page is reloaded anyway
+    keepAwake("upload", false);
   };
   xhr.onerror = xhr.ontimeout = () => {
     msg.textContent = t("netErr");
     prog.hidden = true;
     uploading = false;
+    keepAwake("upload", false);
   };
   xhr.send(file);
 }
@@ -595,6 +659,7 @@ $("rfwForm").addEventListener("submit", async (e) => {
   rfwBusy = true;
   rfwJob = "save";
   renderRfw();
+  keepAwake("rfwUp", true);
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/motus/update?sig=" + sig.text);
   xhr.setRequestHeader("Content-Type", "application/octet-stream");
@@ -602,6 +667,7 @@ $("rfwForm").addEventListener("submit", async (e) => {
   xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) msg.textContent = t("uploading", Math.floor((100 * ev.loaded) / ev.total)); };
   xhr.onload = () => {
     let j = {};
+    keepAwake("rfwUp", false);
     try { j = JSON.parse(xhr.responseText); } catch (err) { /* not JSON */ }
     if (!j.ok) {
       rfwBusy = false;
@@ -610,7 +676,7 @@ $("rfwForm").addEventListener("submit", async (e) => {
     }
     rfwPoll = setTimeout(loadRfw, 500);
   };
-  xhr.onerror = xhr.ontimeout = () => { rfwBusy = false; msg.textContent = t("netErr"); renderRfw(); };
+  xhr.onerror = xhr.ontimeout = () => { rfwBusy = false; keepAwake("rfwUp", false); msg.textContent = t("netErr"); renderRfw(); };
   xhr.send(file);
 });
 
@@ -750,5 +816,5 @@ setInterval(() => {
   if (!pushed("info")) loadInfo();
   if (S.page === "settings" && sub === "net" && !pushed("nets")) loadNets();
   if (S.page === "settings" && sub === "sd" && !pushed("sd") && !(state.sd && state.sd.busy)) loadSd(); // a busy card is polled every second
-  if (S.page === "settings" && sub === "sd" && !pushed("cat") && !(cat && (cat.phase === "build" || cat.phase === "waiting"))) loadCat(); // a build: every 2 s
+  if (S.page === "settings" && sub === "sd" && !pushed("cat")) loadCat();
 }, 10000);

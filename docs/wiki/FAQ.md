@@ -7,15 +7,17 @@ go to [OpenAstroTech](https://github.com/OpenAstroTech).
 
 **Do I need internet in the field?**
 No. OAC Iris (the camera module) makes its own WiFi and serves the page; the sky maths runs on the phone. Internet (through a phone
-hotspot Iris joins) is only needed for updates, building the star catalog on Iris, the phone-GPS hop and
-the clock without a phone.
+hotspot Iris joins) is only needed for updates, the clock without a phone and, on the phone, building the star catalog.
+The phone's location needs none.
 
 **Do I need to install an app?**
 No. Safari, Chrome or Firefox on any phone. You can add the page to the phone as an icon.
 
-**Why plain `http://` and not `https://`?**
-Iris serves the page on your own WiFi with no certificate to install. The only cost: browsers give a plain-HTTP
-page no GPS, so "Use phone location" hops through one small HTTPS page on GitHub Pages (or you type the site).
+**Why does the browser warn about a certificate?**
+Iris serves the page over HTTPS (`https://oac.local`), because browsers give a plain page no GPS, no Share button and
+no way to keep the screen on. Iris makes its own certificate, which no authority vouches for, so each phone warns once:
+[what to tap](Onboarding#the-certificate-warning). Port 80 (`http://`) only forwards to `https://`. Stellarium (port
+4030) and the USB console stay plain.
 
 **Can I use it without a phone?**
 Yes. The Ender-3 LCD and knob run the mount alone: clock and site, GoTo by coordinates, tracking, step moves, homing,
@@ -61,8 +63,8 @@ The MKS Robin E3 v1.1 and the ESP32-S3 WROOM CAM are fully supported; a few othe
 [Supported Boards](Supported-Boards).
 
 **Why is the star catalog not included?**
-Tycho-2 is licensed CC BY-NC (non-commercial), which does not fit this GPL project or its releases. Your Iris or PC
-downloads it from CDS and builds `stars.bin` in a few minutes. [Star Catalog](Star-Catalog).
+Tycho-2 is licensed CC BY-NC (non-commercial), which does not fit this GPL project or its releases. Your phone or
+PC downloads it from CDS and builds `stars.bin` in a few minutes. [Star Catalog](Star-Catalog).
 
 **Will flashing Motus brick it?**
 Flashing at `0x08000000` overwrites the factory image (probably the MKS bootloader), so SD-card updates of the stock

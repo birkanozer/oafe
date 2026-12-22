@@ -299,7 +299,8 @@ Board on its supply, ST-Link attached for the first install.
 
 Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
 
-- [ ] First run: join `OAC-Iris`, open `http://192.168.4.1` and `http://oac.local`; a new AP password restarts the AP
+- [ ] First run: join `OAC-Iris`, open `https://192.168.4.1` and `https://oac.local` (one certificate warning; `http://`
+      redirects); a new AP password restarts the AP
       and the phone must rejoin.
 - [ ] Every route answers on a phone: `/`, `/update`, `/api/info`, `/api/mount`, `/api/wifi`, `/api/sd`, `/manifest.json`,
       `/icon-180.png`.
@@ -313,7 +314,7 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
 - [ ] Android keeps Iris's WiFi without internet.
 - [ ] Phone connections: handshakes and TIME_WAIT pcbs at page entry; push rate; STOP latency while guiding with the
       Camera page open; Safari/Firefox binary frames and MJPEG close.
-- [ ] Sockets: free heap and the 5 httpd sockets with the live view, a download and a WebSocket open at once.
+- [ ] Sockets: free heap and the 8 HTTPS sessions with the live view, a download and a WebSocket open at once.
 - Network stalls (60 s bursts; USB console, `docs/wiki/Advanced-Usage.md`): Iris answers pings 0.5-1.9 s late in ~20 s
   bursts on an exact 60 s period while the loop task stays responsive (console replies ~55 ms).
   - [ ] Iris on the bench, PC on its WiFi, phone pages closed. Run `status` and `wifi`: note the station and access
@@ -336,7 +337,7 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
         WiFi power-save mode in `status`, then the router's rekey or broadcast interval, and the channel). `ws` kicks
         during the run point at a client, not the radio. Record the numbers in BACKLOG.
 - [ ] Every page (since v0.11): GO M31 then SYNC; the hold pad with release and with the WiFi dropped mid-hold; the
-      automatic clock (SNTP over a joined hotspot, or the phone); the GPS hop after Pages is enabled; catalog spot
+      automatic clock (SNTP over a joined hotspot, or the phone); Use phone location from a phone; catalog spot
       checks.
 - [ ] Night page: no white areas; Add to Home Screen shows the red icon.
 - [ ] Page details (since v0.12): keyboard lift, notch insets, slider styling, the landscape Point layout (card beside
@@ -492,8 +493,9 @@ Both good update paths must pass before the rig goes out.
 - [ ] GitHub download: progress, signature check, restart; serial log `update: vX.Y.Z signed and selected`. Note the
       internal heap during the HTTPS download (`ST HEALTH` in a self-test build), the redirect handling, the verify time
       and how long a download takes.
-- [ ] Download by hand: `curl -X POST -H "Origin: http://oac.local" -H "Content-Type: application/json"
-      -d '{"github":"vX.Y.Z","downgrade":true}' http://oac.local/api/update`, then `curl http://oac.local/api/update`
+- [ ] Download by hand: `curl -k -X POST -H "Origin: https://oac.local" -H "Content-Type: application/json"
+      -d '{"github":"vX.Y.Z","downgrade":true}' https://oac.local/api/update`, then
+      `curl -k https://oac.local/api/update`
       until `done`. Without `downgrade` the same request ends `older`.
 - [ ] Offline form, from each phone (page form and `/update`): the matching `.bin` + `.sig` installs and restarts (a
       same-version reinstall asks to confirm). Refused, the old image running on each time: a `.sig` from another
@@ -528,17 +530,13 @@ Both good update paths must pass before the rig goes out.
   - [ ] USB console `update check` ends in `update: ... latest vX` (no `-0x7F00`); the log shows
         `heap tls open: internal free ...` and `heap tls up (session low N)` with N >= 12288; `status` shows the
         `memory` line.
-  - [ ] Repeat a few checks and one Iris + one Motus download without a reboot, then a catalog build file.
+  - [ ] Repeat a few checks and one Iris + one Motus download without a reboot.
   - [ ] Self-test build once on a bench joined to a hotspot: `ST PASS tls.github`, margin in its `ST NOTE`.
   - [ ] Read the boot lines `heap boot` / `wifi up` / `httpd up` / `tasks up` / `cam ready`: what the camera's DMA
         buffers and the task stacks really take.
   - If the margin is thin: PSRAM stacks (`xTaskCreatePinnedToCoreWithCaps`) for tasks that never write flash/NVS
-    (solve 12 KB, stack 8 KB, autofocus 8 KB, camfile 4 KB), never for `oac_gh`, `oac_cat`, `oac_rfw`, guide, focus
+    (solve 12 KB, stack 8 KB, autofocus 8 KB, camfile 4 KB), never for `oac_gh`, `oac_rfw`, guide, focus
     or the NVS savers.
-  - Catalog build residual risk: its task (18 KB stack) and two 8 KB internal buffers are taken before the per-file gate
-    (`cfg::kTlsMinInternal`, 24 KB free). If the boot lines show only ~40-50 KB free, the build may stop with `memory`
-    (Waiting) and log `heap catalog: too little for HTTPS`; then move those two buffers to PSRAM (card writes through
-    the SD task) or lower the gate.
 
 ## Camera and imaging
 
@@ -634,9 +632,8 @@ Both good update paths must pass before the rig goes out.
   - [ ] **Auto exposure under the sky**: the 67 ADU black (BLC off) and the 5 s probe; the locked exposure against the
         stack background (130-170 of 255 in session.txt); whether dropping 2 frames after the probe -> locked change is
         enough (compare the first kept frames' level with the last ones; `ponytail:` in `hw/Session.cpp`).
-  - [ ] **Objects and Tycho IDs builds over a hotspot**: Build from OpenNGC (about 4 MB) and Build from Tycho-2 (now
-        also `stars.ids`, 2 M records): time, no stack overflow in `oac_cat` (its line buffer grew by 384 B), the 64 MB
-        free-space rule; uploads of `objects.bin` and `stars.ids` from the PC tools.
+  - [ ] **Catalog builds on the phone** over a shared hotspot: Build from OpenNGC and Build from Tycho-2 (time, a page
+        reload in the middle, a cut upload); uploads of `objects.bin` and `stars.ids` from the PC tools.
   - [ ] **Star chart cone**: query time at the field's radius and at 5° (one SD job on the SD task's 10 KB stack); names
         and Tycho IDs right for a few bright stars (Alnilam, Polaris, Arcturus).
   - [ ] **NVS migrations**: Iris with a v0.20 optics blob (`OPT3`) and calibration (`GDE1`) updated: the presets are
@@ -647,8 +644,7 @@ Both good update paths must pass before the rig goes out.
 - microSD (pins 38-40 unverified; since v0.10):
   - [ ] Size and free match a PC; a new exFAT card shows "unformatted"; Format gives FAT32.
   - [ ] A card pulled mid-format reports "format failed" and Iris keeps running; STOP stays fast during a format.
-- [ ] Catalog build on the board: time, TLS heap beside the live view, tinfl speed with its window in PSRAM, the ROM
-      CRC-32 against the gzip trailer (only logged until confirmed); the 64 KB piece upload rate.
+- [ ] The 64 KB piece upload rate of a catalog.
 
 ## Solving, polar and guiding
 
@@ -810,7 +806,7 @@ same night:
 - [ ] STOP from the phone, `:Q#` and the LCD each stop guiding (until tracking is on again) and end a solve running at once (the LCD's STOP is seen at the next `:XU#`, within ~1 s).
 - [ ] Both signed-update paths ([Iris and Motus updates](#iris-and-motus-updates)) pass before the rig goes out.
 - [ ] The clock (SNTP over a joined hotspot, or the phone) is set before the first GoTo.
-- [ ] Free heap and the 5 httpd sockets with the live view, a download and a WebSocket open at once.
+- [ ] Free heap and the 8 HTTPS sessions with the live view, a download and a WebSocket open at once.
 - [ ] Save `session.txt`, the solve results and the guiding RMS.
 
 ## Open points of the v0.19 final review
@@ -833,6 +829,6 @@ No change made; decide on the bench.
       beside `oac_rfw`'s 12 KB stack: read `heap tasks up` and the heap lines of a real Update all.
 - [ ] (e) Add a reply-shape test for `:XGL#` (no `XG` row: it is framed as text by the rule for unknown `:X` commands;
       `:XGT#` the same).
-- [ ] (f) F4 `idle` also covers Iris's own update, an upload and a catalog build: an AP-side Iris upload under Auto
+- [ ] (f) F4 `idle` also covers Iris's own update and a catalog upload: an AP-side Iris upload under Auto
       with the hotspot linked: the AP must stay.
 - [ ] (g) The banner's Update all asks in the page's box: with the mount moving, a STOP on the bar closes it in one tap.

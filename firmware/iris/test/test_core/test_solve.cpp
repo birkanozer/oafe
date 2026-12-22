@@ -328,11 +328,13 @@ TEST(SolveCatalog, HeaderTilesAndDecode)
     EXPECT_NEAR(s.dec, 10.5, 1e-3);
     EXPECT_NEAR(s.mag, 9.5, 1e-6);
     EXPECT_NEAR(s.bv, 0.0, 1e-6);
-    // BT-VT (bytes 6-7, mmag): 0.651 mag; -32768 = unknown.
+    // BT-VT (bytes 6-7, mmag): 0.651 mag; -32768 = unknown, and -32767 in a file made before m29.
     const uint8_t rec2[8] = {0xFF, 0x7F, 0xFF, 0x3F, 0x1C, 0x25, 0x8B, 0x02};
     EXPECT_NEAR(catDecode(cf, bands.data(), tt, rec2).bv, 0.651, 1e-6);
     const uint8_t rec3[8] = {0xFF, 0x7F, 0xFF, 0x3F, 0x1C, 0x25, 0x00, 0x80};
     EXPECT_TRUE(std::isnan(catDecode(cf, bands.data(), tt, rec3).bv));
+    const uint8_t rec4[8] = {0xFF, 0x7F, 0xFF, 0x3F, 0x1C, 0x25, 0x01, 0x80};
+    EXPECT_TRUE(std::isnan(catDecode(cf, bands.data(), tt, rec4).bv));
 }
 
 TEST(SolveCatalog, BinnedStarsToPixels)

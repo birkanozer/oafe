@@ -66,9 +66,7 @@ constexpr int kCamResetPin = OAC_CAM_RESET_PIN;
 constexpr uint32_t kCamXclkHz         = 20000000;  // sensor clock, as in the spike; the driver's sensor timings assume 20 MHz
 constexpr const char *kCamStreamSize  = "VGA";     // live view frame size at boot, a core/CamApi kCamFramesize name
 constexpr int kCamJpegQuality         = 12;        // JPEG quality at boot, 4..63 (lower = better and bigger)
-constexpr uint16_t kCamStreamPort     = 81;        // MJPEG live view http://<iris>:81/stream, one viewer
 constexpr uint32_t kCamFrameMs        = 2000;      // a viewer that has not taken a whole frame within this is dropped
-constexpr uint32_t kCamRequestMs      = 1000;      // a live view connection must send its request head within this
 constexpr uint32_t kCamIdlePollMs     = 50;        // live view task's poll for a new viewer / request while it streams nothing
 constexpr uint32_t kCamLiveClaimMs    = 15000;     // a live view request refused while a RAW run held the camera claims it
                                                    // this long: the finder's automatic guide loop steps aside (cam::liveHeld)
@@ -267,9 +265,10 @@ constexpr uint32_t kWifiRetryMs      = 1000;          // softAP / mDNS retry per
 constexpr uint32_t kJoinAskWaitMs    = 60000;         // a join asked (LCD, console) while the station holds another network
                                                        // waits this long at most for the mount to rest and no work to run
 constexpr uint32_t kWifiApplyDelayMs = 500;           // stored WiFi changes apply this long later, so the HTTP reply goes out first
-constexpr const char *kMdnsHost      = OAC_MDNS_HOST;  // http://oac.local; lowercase letters, digits, '-'
+constexpr const char *kMdnsHost      = OAC_MDNS_HOST;  // https://oac.local; lowercase letters, digits, '-'
 constexpr const char *kNvsNamespace  = "oac";         // Preferences namespace, at most 15 chars (renamed = settings lost)
-constexpr uint16_t kHttpPort         = 80;            // plain HTTP app, API and WebSocket /ws (D1)
+constexpr uint16_t kHttpsPort        = 443;           // the app, API, live view and WebSocket /ws (net/FrontDoor, net/Http)
+constexpr uint16_t kHttpPort         = 80;            // only a redirect to https://
 constexpr uint16_t kLx200TcpPort     = 4030;          // raw LX200 for Stellarium and other planetarium apps
 constexpr uint8_t kMaxWsClients      = 2;             // WebSocket clients; a further one is refused at the upgrade
 constexpr uint8_t kMaxTcpClients     = 2;             // TCP :4030 clients; a further one is closed at once
@@ -282,25 +281,53 @@ constexpr uint32_t kWsPongTimeoutMs  = 12000;         // no frame (pong or other
 constexpr uint32_t kWsPushMs         = 1000;
 constexpr size_t kWsPushBytes        = 2112;
 constexpr uint32_t kWsPushSendMs     = 100;  // a push send waits at most this (replies keep the server's 1 s): a slow phone never holds the httpd task
-// The httpd sockets send with a 1 s timeout (Http.cpp: a send that stalls longer fails and cuts the body). A longer
+// The httpd sockets send with a 1 s timeout (kHttpStallMs: a send that stalls longer fails and cuts the body). A longer
 // one, per send() call (a stall, not the whole transfer), set for the bodies below and restored after (http::SendTimeout):
 // - files, folder pages and previews, sent by net/Files' worker and hw/Frame's send task, off the httpd task: a phone
 //   on weak WiFi (bench: ~2 KB/s stalls) must not cut a download or a stack preview.
 // (The bundled page and its assets go out from net/Files' page tasks with 2 s per stall and 2 KB/s plus 10 s in all: 1 s truncated
 // the page on the bench, GET / came back cut, 87 519 and 144 034 bytes in two tries.)
 constexpr uint32_t kFileSendTimeoutS = 10;
-// httpd session pool (page loads + WebSocket clients); LWIP_MAX_SOCKETS is 16: this + 3 httpd-internal + the :4030
-// listener, its clients and one being refused + the live view's listener, viewer and one being refused + one outbound
-// HTTPS client (net/Outbound: the GitHub update download or check, the catalog build, one at a
-// time) must fit: 5 + 3 + 4 + 3 + 1 = 16 of 16, nothing spare. SNTP, DNS and mDNS use lwIP pcbs, not sockets; guiding and plate solving open none, and a
-// net/Files request keeps its httpd session while the worker serves it (one running + one waiting: at most 2 held).
-// Idle HTTP sessions are purged (LRU) when the pool is full.
-// 5 is tight, not ample: since the page is one bundled script (tools/app_bundle.py) a first load is index.html, style,
-// script, manifest, apple-touch-icon and /favicon.ico (404), then the WebSocket (held for the whole visit), /api/info,
-// /api/optics and the language file; a cached open is the index.html revalidation (304) and the API calls. Browsers
-// reuse keep-alive sessions and idle ones are purged, and the page retries what fails (app/text.js, app/fresh.js);
-// raising it would need sockets taken from one of the slots above.
-constexpr uint16_t kHttpMaxSockets = 5;
+// httpd session pool: page loads, WebSocket clients, the live view. LWIP_MAX_SOCKETS is 22, all counted: this (8) + 2
+// httpd-internal (its own listener is closed, net/FrontDoor) + the front door's 2 listeners, kHandshakes (3) and
+// kPlainClients (2) + the :4030 listener, its 2 clients and one being refused + one outbound HTTPS client (net/Outbound:
+// an update download or check, one at a time) = 22. SNTP, DNS and mDNS use lwIP pcbs, not sockets; guiding and plate
+// solving open none.
+// 8: the page uses at most 5 (app/ui.js: WebSocket, live view, 1 normal, 1 urgent, 1 long); a file link, an upload and a
+// second, watching phone come on top. A new session in a full pool closes the least recently used one, never one a task
+// is still sending on (async) and never a WebSocket (at most 2). Async at most 6: the live view or a Frame preview, 2 of
+// net/Files, 2 page assets, and for a camera pass (up to 2 s) a second /stream waiting for its 503. All 6 beside 2
+// WebSockets leave no place: the new session is then refused, the WebSockets and their STOP stay.
+constexpr uint16_t kHttpMaxSockets = 8;
+// The front door: handshakes under way at once, and how long each may take. A client that sends nothing goes after
+// kSilentMs; with every place taken the shorter limits hold, so a flood of silent clients delays a new connection by
+// about kSilentCrowdedMs per 3 of them, and an open one never. A full handshake is about 0.5 s of this chip's time
+// and 3 round trips: 3 at once over a weak link (up to 1 s each, bench m32 t10) take more than 3 s, and a phone cut there
+// loses a page load or its STOP over HTTP. So one that gets on gets long, but with every place taken each step (not each
+// byte) must come within kHandshakeStepMs: a packet lost twice (1 + 2 s), a round trip and the others' chip time. Measured with
+// 8 good clients: 2.3 s at most in 437, but in a minute with radio gaps 3 s cut 12 of about 210.
+constexpr uint8_t kHandshakes          = 3;
+constexpr uint32_t kHandshakeMs        = 10000;
+constexpr uint32_t kHandshakeCrowdedMs = 8000;
+constexpr uint32_t kHandshakeStepMs    = 4500;
+constexpr uint32_t kSilentMs           = 2000;
+constexpr uint32_t kSilentCrowdedMs    = 1000;
+constexpr uint8_t kPlainClients        = 2;     // port 80 connections at once
+constexpr uint32_t kPlainMs            = 2000;  // a port 80 request head must have come within this
+constexpr uint32_t kHttpStallMs        = 1000;  // each stall of an HTTPS session's read or send (http::SendTimeout: longer)
+constexpr uint32_t kHttpReadMs         = 5000;  // one read in all, stalls or not: a 16 KB record comes whole or not at all
+constexpr uint32_t kHttpSendMs         = 20000;  // one record (4 KB) sent off the httpd task, stalls or not
+// core/HttpWait: what the httpd task waits for one request in all, at least when slow clients follow each other, and for
+// a small body even then (once per kBodyEveryMs, for all clients together).
+constexpr uint32_t kRequestMs        = 3000;
+constexpr uint32_t kRequestCrowdedMs = 250;
+constexpr uint32_t kBodyMs           = 1000;
+constexpr uint32_t kBodyEveryMs      = 10000;
+// PSRAM the TLS sessions take their blocks from (net/TlsMem), made at boot: about 23 KB each (16 KB in, 4 KB out), so
+// kHttpMaxSockets + kHandshakes + one outbound fit, and a page that stays open never splits the 4.9 MB block a full
+// frame needs.
+constexpr size_t kTlsArena   = 320 * 1024;
+constexpr size_t kPsramSmall = 256 * 1024;  // PSRAM kept for small objects (net/TlsMem begin)
 // TCP keepalive on httpd and :4030 sockets: a vanished peer (phone gone, no FIN) is closed after about
 // idle + interval * count = 11 s, which frees its client slot.
 constexpr int kKeepIdleS     = 5;
@@ -317,44 +344,30 @@ constexpr uint32_t kGhTimeoutMs    = 15000;   // one HTTPS request (connect, hea
 constexpr uint32_t kGhRetryPauseMs = 2000;    // before a failed connection is tried once more
 constexpr uint32_t kGhStackBytes   = 12288;   // the download task (TLS handshake)
 // Outbound HTTPS (net/TlsMem): mbedTLS allocates in PSRAM. What a session still takes from internal RAM (the task stack
-// is apart): the socket, mallocs of 512 bytes or less, WiFi frames, the AES/SHA DMA bounce chunks: about 2 KB of
-// its own, the rest WiFi buffers.
-// Free internal heap and largest block a job wants before it opens a session (the catalog build before each file;
-// below it it reports "memory" and log the heap): kTlsMinMargin and as much again for WiFi.
-constexpr uint32_t kTlsMinInternal  = 24576;
-constexpr uint32_t kTlsMinBlock     = 8192;
+// is apart): the socket, mallocs of 512 bytes or less, WiFi frames, the SHA DMA bounce chunks: about 2 KB of its own, the
+// rest WiFi buffers.
 constexpr uint32_t kTlsMinMargin    = 12288;  // internal heap left during a session (the self-test's tls.github rule)
 constexpr uint32_t kUpdateQuietMs   = 5000;    // refused (409) and the reboot deferred unless no client command and no motion this long
 constexpr uint32_t kUpdateDeadlineMs = 120000;  // whole upload; the HTTP server task (and every WebSocket STOP) waits meanwhile
 constexpr uint32_t kUpdateMinRate   = 16384;   // bytes/s on average after the first 10 s, else the upload is dropped
+constexpr uint32_t kMotusMinRate    = 4096;    // the same for a Motus image (at most 256 KB)
 
 // Release check on internet (net/Update): on each new hotspot connection, then this often while joined; never installs.
 constexpr uint32_t kUpdateCheckMs = 6UL * 3600 * 1000;  // after a good check
 constexpr uint32_t kUpdateRetryMs = 600000;             // after a failed one (no route, rate limit)
 constexpr uint32_t kUpdateBusyMs  = 30000;              // the outbound slot or the updater was busy
 
-// ---- Star catalog (hw/Catalog: OAC/CATALOG/stars.bin built on Iris from Tycho-2, or a WiFi upload) ----
-// Tycho-2 (CC BY-NC 3.0 IGO, credit: Hog et al. 2000, CDS) is never shipped by the project: the user's Iris downloads
-// the original files from CDS (the mirror second) and builds the same stars.bin as firmware/iris/tools/make_catalog.py.
-constexpr const char *kTychoBases[] = {"https://cdsarc.cds.unistra.fr/ftp/I/259/",
-                                       "https://vizier.cfa.harvard.edu/ftp/cats/I/259/"};
-constexpr size_t kCatBuildBufBytes  = 3u << 20;  // PSRAM for one tile range while stars.bin is assembled (halved if short)
-constexpr uint32_t kCatBuildSpaceMB = 64;        // free card space a build needs: 32 MB of temp files + the new stars.bin (16 MB) and stars.ids (8 MB)
+// ---- Star catalog (hw/Catalog: OAC/CATALOG/stars.bin and stars.ids, uploaded by the phone page or a PC) ----
+// Tycho-2 (CC BY-NC 3.0 IGO, credit: Hog et al. 2000, CDS) is never shipped by the project: the user's phone (app/catwork.js)
+// or PC (tools/make_catalog.py) downloads it and builds the files.
 constexpr uint64_t kCatMaxBytes        = 64ULL << 20;        // bigger uploads are refused ("size")
-constexpr size_t kCatPieceBytes        = 65536;   // one upload request: the httpd task (WebSocket STOPs) waits at most this long
-constexpr size_t kCatChunk             = 8192;    // card write and download read size (internal RAM, per request or job)
+constexpr size_t kCatPieceBytes        = 65536;   // one upload request: the httpd task (WebSocket STOPs) waits for it,
+constexpr uint32_t kCatPieceMs         = 20000;   // at most this long (3.3 KB/s)
+constexpr size_t kCatChunk             = 8192;    // card write size (internal RAM, per request)
 constexpr uint32_t kCatUploadIdleMs    = 30000;   // an upload with no piece this long no longer counts as busy (the phone left)
-constexpr uint32_t kCatRetryMs         = 600000;  // a build that failed (no route, server error) is tried again after this
-constexpr uint32_t kCatBusyMs          = 30000;   // a build waiting for a quiet mount, no session or solve, the outbound slot
-// The object catalog (hw/Catalog, core/Objects): OAC/CATALOG/objects.bin built on the user's Iris from OpenNGC (Mattia
-// Verga, CC BY-SA 4.0), never shipped. The pinned release (core/Objects kSource, tools/make_objects.py URLS): a bump
-// changes all three together. About 3.9 MB of downloads, a 334 KB file.
-constexpr const char *kObjectsPath    = "/sd/OAC/CATALOG/objects.bin";
-constexpr const char *kOpenNgcFiles[] = {
-    "https://raw.githubusercontent.com/mattiaverga/OpenNGC/v20260501/database_files/NGC.csv",
-    "https://raw.githubusercontent.com/mattiaverga/OpenNGC/v20260501/database_files/addendum.csv"};
-constexpr uint32_t kObjMinCount     = 10000;  // a whole build keeps 14 023 objects; fewer: a source file was cut
-constexpr uint32_t kObjBuildSpaceMB = 2;      // the new objects.bin next to the old one
+// The object catalog (hw/Catalog, core/Objects): OAC/CATALOG/objects.bin, built the same way from OpenNGC (Mattia Verga,
+// CC BY-SA 4.0), never shipped.
+constexpr const char *kObjectsPath  = "/sd/OAC/CATALOG/objects.bin";
 constexpr size_t kObjBodyBytes      = 24576;  // GET /api/objects body (PSRAM, per request): 50 results of real rows fit
 
 // ---- Arbiter (design section 6) ----

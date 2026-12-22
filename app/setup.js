@@ -1,13 +1,10 @@
-// Settings > Setup (clock, site through the GitHub Pages hop or typed, Polar alt) and the firmware settings rows (:XC).
+// Settings > Setup (clock, site from the phone's GPS or typed, Polar alt) and the firmware settings rows (:XC).
 import { t, getLang, TEXT } from "./text.js";
 import { link, send } from "./lx.js";
 import { $, S, on, emit, ask, el, fillGrid, fmtDeg } from "./ui.js";
 import { pad } from "./astro.js";
 
-// The location hop (pages/loc.html, design section 8). Only messages from this origin, from the window we opened, count.
-const HOP_URL = "https://birkanozer.github.io/openastrocam/loc.html";
-const HOP_ORIGIN = "https://birkanozer.github.io";
-let hopWin = null, pending = null; // pending: {lat, lon, alt, acc, src} waiting for the user's Apply
+let pending = null; // pending: {lat, lon, alt, acc, src} waiting for the user's Apply
 let sub = "setup";
 
 // ---- sub-pages ----
@@ -21,7 +18,7 @@ function showSub(name) {
 for (const b of $("setTabs").children) b.onclick = () => showSub(b.dataset.sub);
 
 // ---- Setup ----
-function phoneAlt() {
+export function phoneAlt() {
   try {
     const v = parseFloat(localStorage.getItem("oac-alt"));
     return isNaN(v) ? null : v;
@@ -125,42 +122,31 @@ function parseCoord(text, hemis) {
   return sign * (parts[0] + (parts[1] || 0) / 60 + (parts[2] || 0) / 3600);
 }
 
-// "Use phone location": open the hop in a window (it posts the fix back), or in this tab when popups are blocked (it
-// comes back with #loc=). Opened synchronously in the click, without noopener, so window.opener reaches us.
-// A fresh nonce per request, kept in localStorage (the #loc= return may land in another tab) and used once.
-const NONCE = "oac-loc-nonce";
-function takeNonce(n) {
-  let want = null;
-  try {
-    want = localStorage.getItem(NONCE);
-    if (want && n === want) localStorage.removeItem(NONCE);
-  } catch (e) { /* storage blocked: no reply can match */ }
-  return !!want && n === want;
-}
+// "Use phone location": the browser's own GPS read (this page is HTTPS), then the same confirm as a typed site. The fix
+// goes nowhere but to Iris (the mount's site, :St/:Sg); the elevation stays on this phone.
+const GEO_ERR = { 1: "suLocDenied", 2: "suLocUnavail", 3: "suLocTimeout" }; // GeolocationPositionError.code
 $("suLoc").onclick = () => {
-  const n = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-  try { localStorage.setItem(NONCE, n); } catch (e) { /* the reply will be refused */ }
-  const url = HOP_URL + "?r=" + encodeURIComponent(location.origin + location.pathname) + "&n=" + n;
-  hopWin = window.open(url, "oac-loc");
-  if (!hopWin) location.href = url;
+  const msg = $("suMsg");
+  if (!navigator.geolocation || !window.isSecureContext) return void (msg.textContent = t("suLocNone"));
+  $("suLoc").disabled = true;
+  msg.textContent = t("suLocAsk");
+  // The browser's own timeout starts only after the prompt is answered: a prompt left open frees the button after 40 s,
+  // and the one answer that comes later (the call's callbacks run once) is dropped.
+  let over = false;
+  const free = setTimeout(() => { over = true; $("suLoc").disabled = false; msg.textContent = t("suLocTimeout"); }, 40000);
+  navigator.geolocation.getCurrentPosition((pos) => {
+    if (over) return;
+    clearTimeout(free);
+    $("suLoc").disabled = false;
+    const c = pos.coords;
+    offer({ lat: c.latitude, lon: c.longitude, alt: c.altitude, acc: c.accuracy });
+  }, (e) => {
+    if (over) return;
+    clearTimeout(free);
+    $("suLoc").disabled = false;
+    msg.textContent = t(GEO_ERR[e && e.code] || "suLocUnavail");
+  }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 60000 });
 };
-addEventListener("message", (ev) => {
-  if (ev.origin !== HOP_ORIGIN || !hopWin || ev.source !== hopWin) return;
-  const d = ev.data;
-  if (!d || d.type !== "oac-loc" || !takeNonce(d.nonce)) return;
-  offer({ lat: +d.lat, lon: +d.lon, alt: d.alt == null ? null : +d.alt, acc: d.acc == null ? null : +d.acc });
-});
-// Back from the hop in this tab: #loc=<lat>,<lon>,<alt>,<acc>,<time>,<nonce>. Taken before the router (this module's
-// listener is registered first), then replaced by #settings. A reply without our nonce is dropped.
-function takeLocHash() {
-  if (!location.hash.startsWith("#loc=")) return;
-  const f = location.hash.slice(5).split(",");
-  const [lat, lon, alt, acc] = f.slice(0, 4).map((x) => (x === "" ? NaN : Number(x)));
-  history.replaceState(null, "", location.pathname + "#settings");
-  if (takeNonce(f[5]) && !isNaN(lat) && !isNaN(lon)) setTimeout(() => offer({ lat, lon, alt: isNaN(alt) ? null : alt, acc: isNaN(acc) ? null : acc }));
-}
-takeLocHash();
-addEventListener("hashchange", takeLocHash);
 
 // ---- firmware settings rows (:XCN#, :XCL<id>#, :XCS<id>,<v>#) ----
 // <id>,<type>,<min>,<max>,<def>,<value>,<group>,<key>,<unit>|<label EN>|<label TR>|<choices EN>|<choices TR>|<decimals>

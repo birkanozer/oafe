@@ -1,12 +1,12 @@
 # m29: the phone page builds the catalogs
 
 Status: approved (user, 2026-12-22), proven on an iPhone. Starts after
-m28 and m32. Names below are today's (Link = Iris after m28).
+m28 and m32.
 
 ## Goal
 
-The page the Link serves downloads Tycho-2 and OpenNGC, builds `stars.bin`, `stars.ids` and `objects.bin` in the browser and
-uploads only the finished files. The Link's own builders are removed.
+The page Iris serves downloads Tycho-2 and OpenNGC, builds `stars.bin`, `stars.ids` and `objects.bin` in the browser and
+uploads only the finished files. Iris's own builders are removed.
 
 ## What the spike showed (2026-12-22, `spike-worker.js`, throwaway)
 
@@ -53,13 +53,13 @@ uploads only the finished files. The Link's own builders are removed.
 - The dialog says: about 150 MB (mobile data is named), the internet it needs, keep the page open, and the credits.
 - During the build: progress, Cancel, a warning on leaving, the screen kept on (from m32).
 - Refused during a session, as an upload is today.
-- Limit: a phone that is only on the Link's own WiFi may have no internet. The dialog then offers the shared hotspot or the
-  PC script. Stored parts allow this too: download on any network with the page open, upload once back on the Link.
+- Limit: a phone that is only on Iris's own WiFi may have no internet. The dialog then offers the shared hotspot or the
+  PC script. Stored parts allow this too: download on any network with the page open, upload once back on Iris.
 
 ## Removed and kept
 
-- Removed from the Link: the download, gunzip and build code in `hw/Catalog.cpp`, the parsers in `core/Tycho.cpp` and
+- Removed from Iris: the download, gunzip and build code in `hw/Catalog.cpp`, the parsers in `core/Tycho.cpp` and
   `core/Objects.cpp` that only the build uses, `POST /api/catalog {build}` and its texts.
 - Kept: the readers, the upload, and what the star names and the chart use (`tycho::move`, `tycText`).
 - Kept: `make_catalog.py` and `make_objects.py`, for the card reader route and as the test's reference.
-- Changes the 2026-12-06 decision ("built on the Link or a PC") to "on the phone page or a PC".
+- Changes the 2026-12-06 decision ("built on Iris or a PC") to "on the phone page or a PC".

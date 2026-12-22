@@ -1,13 +1,16 @@
 #include "net/TlsMem.hpp"
 
 #include <esp_heap_caps.h>
+#include <esp_heap_caps_init.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <mbedtls/platform.h>
+#include <multi_heap.h>
 
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #include "IrisConfig.hpp"
 #include "core/TlsFails.hpp"
@@ -29,14 +32,30 @@ uintptr_t thisTask()
 constexpr uint32_t kPsram    = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 constexpr uint32_t kInternal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
 
-// mbedTLS's calloc: PSRAM, internal RAM as fallback. Never called with the cache off (mbedTLS runs in ordinary tasks),
-// so PSRAM is always reachable here.
+// The sessions' own piece of PSRAM (cfg::kTlsArena), a small heap of its own: a page keeps its sessions open for hours,
+// and blocks of theirs in the common heap would split the 4.9 MB one a full RAW frame needs.
+uint8_t *arenaMem         = nullptr;
+multi_heap_handle_t arena = nullptr;
+portMUX_TYPE arenaLock    = portMUX_INITIALIZER_UNLOCKED;
+
+// A PSRAM heap of its own, which the IDF asks before the big one (a new region goes first in its list): small objects
+// that live long (lwIP's connections, a page keeps up to 5 open) stay in here, whatever free pieces the camera's buffers
+// leave between them. In the big heap they left less than the 4.9 MB in one piece a full frame needs. Taken at boot, so
+// it lies low; opened after setup's own blocks, which stay for good and would fill it.
+void *smallMem = nullptr;
+
+// mbedTLS's calloc: the arena, else other PSRAM, internal RAM as fallback. Never called with the cache off (mbedTLS
+// runs in ordinary tasks), so PSRAM is always reachable here.
 void *tlsCalloc(size_t n, size_t size)
 {
     const size_t bytes = n * size;
     if (size != 0 && bytes / size != n)
         return nullptr;
-    void *p = heap_caps_calloc_prefer(n, size, 2, kPsram, kInternal);
+    void *p = arena && bytes ? multi_heap_malloc(arena, bytes) : nullptr;
+    if (p)
+        std::memset(p, 0, bytes);
+    else
+        p = heap_caps_calloc_prefer(n, size, 2, kPsram, kInternal);
     if (p == nullptr && bytes != 0)
     {
         const uintptr_t task = thisTask();
@@ -53,13 +72,27 @@ void *tlsCalloc(size_t n, size_t size)
 
 void tlsFree(void *p)
 {
+    if (arena && p >= arenaMem && p < arenaMem + cfg::kTlsArena)
+        return multi_heap_free(arena, p);
     heap_caps_free(p);  // either region; also blocks the stock allocator gave before begin()
 }
 }  // namespace
 
 void begin()
 {
+    arenaMem = static_cast<uint8_t *>(heap_caps_malloc(cfg::kTlsArena, kPsram));
+    arena    = arenaMem ? multi_heap_register(arenaMem, cfg::kTlsArena) : nullptr;
+    if (arena)
+        multi_heap_set_lock(arena, &arenaLock);
+    smallMem = heap_caps_malloc(cfg::kPsramSmall, kPsram);
     mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree);
+}
+
+void openSmall()
+{
+    const intptr_t s = reinterpret_cast<intptr_t>(smallMem);
+    if (smallMem && heap_caps_add_region(s, s + cfg::kPsramSmall) != ESP_OK)
+        heap_caps_free(smallMem);
 }
 
 uint32_t fails()
@@ -104,15 +137,17 @@ Heap heap()
 void describe(char *out, size_t cap)
 {
     const Heap h = heap();
-    std::snprintf(out, cap, "internal free %lu largest %lu DMA %lu min %lu, PSRAM free %lu largest %lu, TLS alloc fails %lu",
+    std::snprintf(out, cap, "internal free %lu largest %lu DMA %lu min %lu, PSRAM free %lu largest %lu, TLS arena low %lu, "
+                  "alloc fails %lu",
                   static_cast<unsigned long>(h.free), static_cast<unsigned long>(h.largest),
                   static_cast<unsigned long>(h.dma), static_cast<unsigned long>(h.minEver), static_cast<unsigned long>(h.psFree),
-                  static_cast<unsigned long>(h.psLargest), static_cast<unsigned long>(fails()));
+                  static_cast<unsigned long>(h.psLargest),
+                  static_cast<unsigned long>(arena ? multi_heap_minimum_free_size(arena) : 0), static_cast<unsigned long>(fails()));
 }
 
 void log(const char *where)
 {
-    char d[160];
+    char d[192];
     describe(d, sizeof d);
     blog::printf("heap %s: %s\n", where, d);
 }

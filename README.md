@@ -73,8 +73,6 @@ Web pages (GitHub Pages, no install, any phone or computer):
   throughput, the sky, the Moon and sky-glow removal, in plain words, worked out for your own rig.
 - [Image compare](https://birkanozer.github.io/openastrocam/compare.html): FITS and JPEG files from Iris (or FITS from any
   software) side by side with one zoom, one stretch, blink, a pixel probe and a header table; nothing leaves the browser.
-- [Location hop](https://birkanozer.github.io/openastrocam/loc.html): hands the phone's GPS position to the Iris page (opened
-  from Iris's Settings > Location).
 
 The wiki's source is [docs/wiki/](docs/wiki/) in this repository. Design and roadmap:
 [docs/architecture.md](docs/architecture.md). Pins: [docs/wiring.md](docs/wiring.md). What changed:
@@ -169,7 +167,7 @@ Full rules and wiring: [Hardware](https://github.com/birkanozer/openastrocam/wik
 **GPL-3.0-or-later** ([LICENSE](LICENSE)), the Motus and Iris firmware images included. Files taken from
 OpenAstroTracker-Firmware keep their MIT notice ([firmware/motus/LICENSE](firmware/motus/LICENSE)) and are combined
 here under GPL-3.0; the other third-party parts are GPL-3.0-compatible. The Tycho-2 star catalog (CC BY-NC) is never
-shipped: Iris or your PC builds it from CDS. The OAE mechanical design (CC BY-NC, OpenAstroTech) is not
+shipped: your phone or PC builds it from CDS data. The OAE mechanical design (CC BY-NC, OpenAstroTech) is not
 redistributed here.
 
 ## Disclaimer

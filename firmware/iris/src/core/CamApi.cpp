@@ -1,13 +1,11 @@
 #include "core/CamApi.hpp"
 
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string_view>
 
 #include "core/JsonLite.hpp"
-#include "core/OriginCheck.hpp"
 
 namespace iris
 {
@@ -58,7 +56,7 @@ struct Out
 };
 }  // namespace
 
-bool camStatusJson(const CamStatus &s, uint16_t streamPort, char *out, size_t cap)
+bool camStatusJson(const CamStatus &s, char *out, size_t cap)
 {
     if (out == nullptr || cap == 0)
         return false;
@@ -80,7 +78,6 @@ bool camStatusJson(const CamStatus &s, uint16_t streamPort, char *out, size_t ca
               "\"vflip\":%s,\"hmirror\":%s",
               s.quality, b(s.aec), s.exposure, s.exposureMax, b(s.agc), s.gain, s.gainMax, b(s.vflip), b(s.hmirror));
     }
-    o.add(",\"streamPort\":%u", static_cast<unsigned>(streamPort));
     if (s.state == CamState::Ready)
         o.add(",\"viewer\":%s,\"fps\":%u", b(s.viewer), static_cast<unsigned>(s.fps));
     o.add(",\"ntc\":{\"on\":%s,\"b\":%ld,\"r25\":%ld,\"rf\":%ld,\"c\":", b(s.ntcOn), std::lround(s.ntc.b),
@@ -219,70 +216,5 @@ CamPostVerdict camPostVerdict(const char *body, size_t n, const CamLimits &lim, 
     out.exposure = static_cast<int>(exposure);
     out.gain     = static_cast<int>(gain);
     return CamPostVerdict::Apply;
-}
-
-namespace
-{
-bool startsWithNoCase(const char *p, const char *e, const char *prefix)
-{
-    for (; *prefix; ++p, ++prefix)
-        if (p >= e || std::tolower(static_cast<unsigned char>(*p)) != *prefix)
-            return false;
-    return true;
-}
-}  // namespace
-
-StreamRequest streamRequestVerdict(const char *req, size_t n, uint32_t staIp, uint32_t apIp, uint16_t port)
-{
-    if (req == nullptr)
-        return StreamRequest::Incomplete;
-    const char *e   = req + n;
-    const char *end = nullptr;
-    for (const char *p = req; p + 4 <= e; ++p)
-        if (std::memcmp(p, "\r\n\r\n", 4) == 0)
-        {
-            end = p + 2;  // keeps the last header line's CRLF
-            break;
-        }
-    if (end == nullptr)
-        return StreamRequest::Incomplete;
-    if (end - req < 4 || std::memcmp(req, "GET ", 4) != 0)
-        return StreamRequest::BadRequest;
-    const char *path = req + 4;
-    const char *sp   = path;
-    while (sp < end && *sp != ' ' && *sp != '\r')
-        ++sp;
-    static constexpr char kPath[] = "/stream";
-    const size_t len              = static_cast<size_t>(sp - path);
-    const size_t want             = sizeof(kPath) - 1;
-    if (len < want || std::memcmp(path, kPath, want) != 0 || (len > want && path[want] != '?'))
-        return StreamRequest::NotFound;
-
-    // The first Host header, if any.
-    const char *line = static_cast<const char *>(std::memchr(path, '\n', static_cast<size_t>(end - path)));
-    while (line && ++line < end)
-    {
-        const char *eol = static_cast<const char *>(std::memchr(line, '\n', static_cast<size_t>(end - line)));
-        if (eol == nullptr)
-            break;
-        if (startsWithNoCase(line, eol, "host:"))
-        {
-            const char *v = line + 5;
-            const char *w = eol;  // trims the CR and surrounding blanks
-            while (v < w && (*v == ' ' || *v == '\t'))
-                ++v;
-            while (w > v && (w[-1] == '\r' || w[-1] == ' ' || w[-1] == '\t'))
-                --w;
-            char host[96];
-            const size_t hl = static_cast<size_t>(w - v);
-            if (hl >= sizeof(host))
-                return StreamRequest::Forbidden;
-            std::memcpy(host, v, hl);
-            host[hl] = '\0';
-            return hostAllowed(host, staIp, apIp, port) ? StreamRequest::Ok : StreamRequest::Forbidden;
-        }
-        line = eol;
-    }
-    return hostAllowed(nullptr, staIp, apIp, port) ? StreamRequest::Ok : StreamRequest::Forbidden;
 }
 }  // namespace iris

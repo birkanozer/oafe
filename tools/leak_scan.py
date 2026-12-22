@@ -37,8 +37,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PERSONAL = ".leak-scan-personal.txt"
 
 # Expected public strings, blanked before the scan (case-insensitive): the GitHub repo Iris updates from and its
-# Pages host (pages/loc.html), and the documented default access point name and password (CLAUDE.md D7). A repo
-# rename changes the first entry (OAC_RELEASE_REPO in firmware/iris/include/Configuration_iris.hpp).
+# Pages host (the page's links to the calculator), and the documented default access point name and password
+# (CLAUDE.md D7). A repo rename changes the first entry (OAC_RELEASE_REPO in firmware/iris/include/Configuration_iris.hpp).
 ALLOW = (
     "birkanozer/openastrocam",
     "birkanozer.github.io",

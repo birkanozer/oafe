@@ -7,7 +7,7 @@
 
 // The pure half of the star catalog on the card (hw/Catalog): OAC/CATALOG/stars.bin (firmware/iris/tools/make_catalog.py)
 // checked against its header, its SHA-256 (our sidecar file), the upload pieces, the start rules and the GET
-// /api/catalog body. The build from the Tycho-2 source files is core/Tycho.
+// /api/catalog body. The files are built by the phone page (app/catwork.js) or a PC, never here.
 namespace iris::catapi
 {
 // The whole file's size from its header: header, band table, tile starts, 8 bytes per star.
@@ -40,31 +40,27 @@ enum class Piece : uint8_t
 Piece pieceVerdict(uint64_t offset, size_t len, uint64_t total, bool active, uint64_t activeTotal, uint64_t got,
                    size_t pieceMax, uint64_t maxBytes);
 
-// ---- Start rules for an upload or a build ----
+// ---- Start rules for an upload ----
 struct Gate
 {
     bool mounted;     // a FAT is mounted and no format runs
-    bool busy;        // a format, capture, solve, file download, firmware update or another catalog job
+    bool busy;        // a format, capture, solve, file download, firmware update 
     bool session;     // an imaging session runs or stacks
-    bool quiet;       // the mount is quiet (build only)
-    bool internet;    // the station is joined (build only)
     uint32_t freeMB;  // free space on the card
 };
-// nullptr = start; else the error code: "nocard", "session", "busy", "offline", "mount busy", "space" (`bytes` of new
-// files next to the old one, plus 8 MB). `bytes` 0 = no space check.
-const char *startVerdict(const Gate &g, bool build, uint64_t bytes);
+// nullptr = start; else the error code: "nocard", "session", "busy", "space" (`bytes` of a new file next to the old one,
+// plus 8 MB). `bytes` 0 = no space check.
+const char *startVerdict(const Gate &g, uint64_t bytes);
 
 // ---- GET /api/catalog ----
 enum class Phase : uint8_t
 {
     Idle,
     Upload,   // pieces arriving
-    Build,    // Iris builds stars.bin from the Tycho-2 source files (step "download" or "assemble")
-    Waiting,  // a build stopped for now (error says why: mount busy, session, offline, busy); it resumes on its own
-    Done,     // the last job put a new stars.bin in place
+    Done,     // the last upload put its file in place
     Failed,
 };
-const char *phaseName(Phase p);  // "idle", "upload", "build", "waiting", "done", "failed"
+const char *phaseName(Phase p);  // "idle", "upload", "done", "failed"
 
 struct Status
 {
@@ -74,18 +70,12 @@ struct Status
     uint64_t bytes;
     float mag;          // faintest magnitude
     char source[33];    // headSource
-    char sha[65];       // its SHA-256 when known (written by an upload or a build), else ""
+    char sha[65];       // its SHA-256 when known (written by an upload), else ""
     Phase phase;
-    uint64_t got;       // upload: bytes so far; build: source bytes downloaded (compressed) this run
-    uint64_t total;     // upload: the file's size; build: 0
-    const char *error;  // fixed ASCII code, when Failed or Waiting
-    bool assembling;    // build step: false = downloading the source files, true = writing stars.bin
-    uint8_t file;       // build: source files finished (0..files)
-    uint8_t files;
-    uint32_t found;     // build: stars kept so far (finished files)
-    uint32_t etaS;      // build: seconds left, 0 = not known yet
-    bool internet;
-    const char *what;    // the job's file (phase, got, total, step, file, found, eta, error): "stars" (nullptr) or "objects"
+    uint64_t got;       // the upload's bytes so far
+    uint64_t total;     // the upload's file size
+    const char *error;  // fixed ASCII code, when Failed
+    const char *what;    // the upload's file (phase, got, total, error): "stars" (nullptr), "objects" or "ids"
     bool objPresent;     // objects.bin (core/Objects): a good header and size
     uint32_t objCount;
     uint64_t objBytes;
@@ -97,7 +87,7 @@ struct Status
     uint32_t idsStars;
 };
 // {"card":..,"present":..,"stars":n,"bytes":n,"mag":12.0,"source":"..","sha":"..","phase":"..","got":n,"total":n,
-// "step":"download|assemble","file":k,"files":n,"found":n,"eta":s,"internet":..,"piece":n[,"error":".."],
+// "piece":n[,"error":".."],
 // "what":"stars|objects|ids","objects":{"present":..,"count":n,"bytes":n,"source":"..","sha":"..","time":s,"ver":1|2},
 // "ids":{"present":..,"stars":n}}.
 constexpr size_t kStatusMax = 1024;  // the worst case fits (CatalogTest.StatusBodyWorstCaseFits)

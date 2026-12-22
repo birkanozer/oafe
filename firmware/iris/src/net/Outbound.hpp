@@ -2,8 +2,8 @@
 
 #include <atomic>
 
-// The one outbound HTTPS client socket (firmware/iris/CLAUDE.md "Sockets"): the GitHub update download or check (net/Update),
-// the catalog build's source files (hw/Catalog, one file per take) take turns.
+// The one outbound HTTPS client socket (firmware/iris/CLAUDE.md "Sockets"): Iris's update download or check (net/Update)
+// and the Motus image's download (hw/MotusUpdate) take turns.
 // take() never blocks: false while another holds it (the caller answers or records "busy"); give() after the client is
 // cleaned up, on every way out.
 namespace iris::outbound

@@ -141,17 +141,12 @@ TEST(CatalogTest, UploadPieces)
 
 TEST(CatalogTest, StartRules)
 {
-    const Gate ok{true, false, false, true, true, 1000};
-    EXPECT_EQ(startVerdict(ok, true, 20u << 20), nullptr);
-    EXPECT_STREQ(startVerdict({false, false, false, true, true, 1000}, false, 0), "nocard");
-    EXPECT_STREQ(startVerdict({true, true, true, true, true, 1000}, false, 0), "session");
-    EXPECT_STREQ(startVerdict({true, true, false, true, true, 1000}, false, 0), "busy");
-    EXPECT_STREQ(startVerdict({true, false, false, true, false, 1000}, true, 0), "offline");
-    EXPECT_EQ(startVerdict({true, false, false, true, false, 1000}, false, 0), nullptr);  // an upload needs no internet
-    EXPECT_STREQ(startVerdict({true, false, false, false, true, 1000}, true, 0), "mount busy");
-    EXPECT_EQ(startVerdict({true, false, false, false, true, 1000}, false, 0), nullptr);  // an upload: the mount may move
-    EXPECT_STREQ(startVerdict({true, false, false, true, true, 28}, false, 20u << 20), "space");
-    EXPECT_EQ(startVerdict({true, false, false, true, true, 29}, false, 20u << 20), nullptr);
+    EXPECT_EQ(startVerdict({true, false, false, 1000}, 20u << 20), nullptr);
+    EXPECT_STREQ(startVerdict({false, false, false, 1000}, 0), "nocard");
+    EXPECT_STREQ(startVerdict({true, true, true, 1000}, 0), "session");
+    EXPECT_STREQ(startVerdict({true, true, false, 1000}, 0), "busy");
+    EXPECT_STREQ(startVerdict({true, false, false, 28}, 20u << 20), "space");
+    EXPECT_EQ(startVerdict({true, false, false, 29}, 20u << 20), nullptr);
 }
 
 TEST(CatalogTest, StatusBody)
@@ -170,21 +165,12 @@ TEST(CatalogTest, StatusBody)
     EXPECT_EQ(std::string(out),
               std::string(R"({"card":true,"present":true,"stars":2500000,"bytes":20123456,"mag":12.0,"source":"Tycho-2","sha":")") +
                   kHex +
-                  R"(","phase":"idle","got":0,"total":0,"step":"download","file":0,"files":0,"found":0,"eta":0,"internet":false,"piece":65536,"what":"stars","objects":{"present":false,"count":0,"bytes":0,"source":"","sha":"","time":0,"ver":0},"ids":{"present":false,"stars":0}})");
+                  R"(","phase":"idle","got":0,"total":0,"piece":65536,"what":"stars","objects":{"present":false,"count":0,"bytes":0,"source":"","sha":"","time":0,"ver":0},"ids":{"present":false,"stars":0}})");
     s.phase = Phase::Failed;
     s.error = "sha";
     ASSERT_GT(statusJson(s, 65536, out, sizeof(out)), 0u);
     EXPECT_NE(std::string(out).find(R"("phase":"failed")"), std::string::npos);
     EXPECT_NE(std::string(out).find(R"(,"error":"sha","what")"), std::string::npos);
-    s.phase      = Phase::Waiting;
-    s.error      = "mount busy";
-    s.assembling = true;
-    s.file       = 21;
-    s.files      = 21;
-    ASSERT_GT(statusJson(s, 65536, out, sizeof(out)), 0u);
-    EXPECT_NE(std::string(out).find(R"("phase":"waiting")"), std::string::npos);
-    EXPECT_NE(std::string(out).find(R"("step":"assemble","file":21,"files":21)"), std::string::npos);
-    EXPECT_NE(std::string(out).find(R"(,"error":"mount busy","what")"), std::string::npos);
     char small[40];
     EXPECT_EQ(statusJson(s, 65536, small, sizeof(small)), 0u);
     // The object catalog's own status, and the job's file.
@@ -210,11 +196,10 @@ TEST(CatalogTest, StatusBody)
 TEST(CatalogTest, StatusBodyWorstCaseFits)
 {
     Status s{};
-    s.card = s.present = s.objPresent = s.idsPresent = s.internet = true;
+    s.card = s.present = s.objPresent = s.idsPresent = true;
     s.idsStars = 0xFFFFFFFFu;
     s.stars = s.objCount = 0xFFFFFFFFu;
     s.bytes = s.objBytes = s.got = s.total = 0xFFFFFFFFull;
-    s.found = s.etaS = 0xFFFFFFFFu;
     s.objTime = -9223372036854775807LL;
     s.objVer  = 0xFFFFFFFFu;
     s.mag     = -1e30f;
@@ -222,10 +207,9 @@ TEST(CatalogTest, StatusBodyWorstCaseFits)
     std::memset(s.objSource, 'x', sizeof(s.objSource) - 1);
     std::memset(s.sha, 'f', sizeof(s.sha) - 1);
     std::memset(s.objSha, 'f', sizeof(s.objSha) - 1);
-    s.phase = Phase::Waiting;
-    s.error = "mount busy";
+    s.phase = Phase::Failed;
+    s.error = "stopped";
     s.what  = "objects";
-    s.file = s.files = 255;
     char out[kStatusMax];
     EXPECT_GT(statusJson(s, 65536, out, sizeof(out)), 0u);
 }
@@ -273,7 +257,7 @@ TEST(OnlineTimerTest, ErrorClasses)
     EXPECT_EQ(updapi::resultOf("mount busy"), R::Busy);
     EXPECT_EQ(updapi::resultOf("net"), R::Soft);
     EXPECT_EQ(updapi::resultOf("ratelimit"), R::Soft);
-    EXPECT_EQ(updapi::resultOf("tlsmem"), R::Soft);  // the background check retries; a catalog build waits
+    EXPECT_EQ(updapi::resultOf("tlsmem"), R::Soft);  // the background check retries
     EXPECT_EQ(updapi::resultOf("notfound"), R::Hard);
     EXPECT_EQ(updapi::resultOf("sha"), R::Hard);
 }

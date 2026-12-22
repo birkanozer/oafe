@@ -209,7 +209,7 @@ offers two buttons:
 - **Use anyway** (after a confirm) keeps those files exactly as they are; Iris does not show them and writes its
   own next to them. It leaves a small file, `OAC/LAYOUT`, so it does not ask again for this card.
 
-Until you choose, Iris writes nothing to the card: sessions (single shots too), dark frames, catalog builds, Motus
+Until you choose, Iris writes nothing to the card: sessions (single shots too), dark frames, catalog uploads, Motus
 update downloads and deletes are refused with a message pointing here, and Settings > SD card says the same. Reading
 goes on: Iris's own images are listed and can be downloaded, and plate solving uses the catalogs on the card. Files outside `OAC` (a camera's `DCIM`,
 your own folders) are never looked at. A new or freshly formatted card is taken as Iris's at once. Iris never
@@ -227,7 +227,9 @@ A RAW frame is about 2.4 MB and a stack FITS about 4.9 MB; over Iris's WiFi that
 ![Preview](images/web-05-images-03-view.png)
 
 **View** opens a JPEG or a FITS file at full size above the page; **Download** there saves it, **Close** (or STOP) ends
-the transfer.
+the transfer. Where the browser can share files (Safari on an iPhone, Chrome on Android) a **Share** button sits beside
+it: it opens the phone's share sheet, which on an iPhone offers **Save Image** (into Photos) for a JPEG. The list rows
+keep **Download** only.
 
 To set images side by side (two stacks, a frame and its stack, tonight and last week) with one zoom, one stretch, blink
 and a header table, open the downloaded files in the [compare page](Compare-Images); nothing is uploaded.

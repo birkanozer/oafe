@@ -2,12 +2,11 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
-// The object catalog, OAC/CATALOG/objects.bin (hw/Catalog builds it on Iris, uploads it, serves GET /api/objects):
-// the NGC, IC and addendum objects of OpenNGC (Mattia Verga, CC BY-SA 4.0; never in the repo or a release, the user's
-// Iris or PC builds it from the pinned release files), byte for byte what firmware/iris/tools/make_objects.py writes
-// (change both together, then rerun `make_objects.py --fixture` for test/test_core/objects_fixture.inc).
+// The object catalog, OAC/CATALOG/objects.bin (hw/Catalog takes the upload and serves GET /api/objects): the NGC, IC and
+// addendum objects of OpenNGC (Mattia Verga, CC BY-SA 4.0; never in the repo or a release). The phone page
+// (app/catwork.js) or a PC (firmware/iris/tools/make_objects.py) builds it, both the same bytes: change the format in both
+// and here, then rerun `make_objects.py --fixture` for test/test_core/objects_fixture.inc.
 //
 // File (little-endian):
 //   header, 40 bytes: "OACNOBJ1", u32 version 2, u32 objects, u32 file bytes, char[20] source (NUL padded)
@@ -18,11 +17,11 @@
 //     (0 = none), then the id ("NGC 1976": letters, the number without leading zeros, the rest) NUL, then the common
 //     names, comma separated, to the record's end.
 // Version 1 (files of older Iris versions, still readable: search only) has no minor axis and no surface brightness: 15 fixed
-// bytes, type at 13, Messier number at 14, records of 17..255 bytes. Iris writes version 2 only.
+// bytes, type at 13, Messier number at 14, records of 17..255 bytes. The builders write version 2 only.
 // Rows kept: every row with a valid RA and Dec but the header and the NonEx type. A Dup row (another designation of an
 // object listed under its master id) stays searchable by its own id, without its Messier number (the master has it:
 // "M101" is NGC 5457 only; "M102" finds the Dup row's id).
-// Text bytes outside printable ASCII, '"' and '\\' become '?'. A row line is cut at tycho::Lines::kMaxLine bytes.
+// Text bytes outside printable ASCII, '"' and '\\' become '?'. A row line is cut at 640 bytes.
 namespace iris::objects
 {
 constexpr size_t kHeadBytes   = 40;
@@ -33,7 +32,6 @@ constexpr size_t kIdMax       = 23;  // longer ids: the row is skipped
 constexpr size_t kNamesMax    = 255 - kFixedBytes - 2;  // a record holds at most 255 bytes; v1 has the smaller fixed part, so the most names
 constexpr int16_t kNoMag      = 32767;
 constexpr uint32_t kMaxObjects = 100000;
-constexpr char kSource[]      = "OpenNGC v20260501";  // the pinned release (cfg::kOpenNgcFiles, make_objects.py URLS)
 extern const char *const kTypes[];  // "Other" at 0, then the OpenNGC type codes
 constexpr int kTypeCount = 21;
 
@@ -43,24 +41,12 @@ struct Obj
     int32_t dec   = 0;
     int16_t mag   = kNoMag;
     uint16_t size = 0;           // major axis
-    uint16_t minor = 0;          // minor axis, 0.1 arcmin
-    int16_t surf  = kNoMag;      // SurfBr, 0.01 mag/arcsec^2
     uint8_t type  = 0;
     uint8_t m     = 0;
     char id[kIdMax + 1] = "";
     char names[kNamesMax + 1] = "";  // as many as fit the record
 };
 
-// One OpenNGC CSV line (semicolon separated, double-quoted fields may hold ';' and "" for a quote; a CR before the LF
-// is ignored). False: not kept (header, NonEx, no or bad position, id too long).
-bool parseRow(const char *line, size_t n, Obj &out);
-// Field `index` of a CSV line, unquoted, NUL-terminated. False when the line has fewer fields or the field holds cap
-// bytes or more (parseRow then treats it as missing, as make_objects.py does with the same caps).
-bool csvField(const char *line, size_t n, int index, char *out, size_t cap);
-
-// Record bytes (0 = cannot be packed). out holds 255.
-size_t packRec(const Obj &o, uint8_t *out);
-void header(uint32_t objects, uint32_t bytes, uint8_t out[kHeadBytes]);
 // A header that adds up: magic, version 1 or 2 (given back in *version), objects <= kMaxObjects, bytes == total and
 // room for that many records.
 bool checkHead(const uint8_t *p, size_t n, uint64_t total, uint32_t &objects, uint32_t *version = nullptr);
@@ -116,7 +102,4 @@ class Scan
     size_t carryN_ = 0;
     uint32_t seen_ = 0, total_ = 0;
 };
-
-// The whole file from CSV lines (the host tests; Iris streams the same steps to the card).
-std::vector<uint8_t> buildInMemory(const std::vector<const char *> &lines);
 }  // namespace iris::objects

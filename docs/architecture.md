@@ -295,7 +295,7 @@ share (below):
   the last 5 s, Motus's own `:XU` motion state, an Iris run, the focus) and are aborted as soon as anything moves
   (not for reads). Own WiFi is **Auto** by
   default (since v0.20; a stored choice is kept). At boot Iris raises no access point until Motus's first `:XNG#` answer or 5 s without one (`cfg::kOwnWifiWaitMs`, then On; saved hotspots join meanwhile). Auto starts the access point only when no hotspot shows up within
-  ~20 s and stops it again once one has stayed linked for ~20 s with the mount at rest and no session, download, catalog build or update running; **On** always runs the access point, **Off** never starts it. An Iris unit that gets no `:XNG` answer (no Motus) assumes On. Both phones are served the same way (`core/WifiPolicy`: `WifiPolicy`, `JoinCycle`).
+  ~20 s and stops it again once one has stayed linked for ~20 s with the mount at rest and no session, download, catalog upload or update running; **On** always runs the access point, **Off** never starts it. An Iris unit that gets no `:XNG` answer (no Motus) assumes On. Both phones are served the same way (`core/WifiPolicy`: `WifiPolicy`, `JoinCycle`).
   - *Access point down* (Off, Auto before its fallback): the station is the only way in. Saved hotspots in
     list order (the priority), rounds every 10 s while nothing is joined, at once at boot, after a lost link
     or a list edit.
@@ -305,7 +305,7 @@ share (below):
     the last 5 s) and nothing scans or joins while the
     access point has a client, and a client arriving aborts a running scan or try (not a failure); **Auto's** fallback
     access point is the exception (a join ends it, so clients hold nothing: the phone rejoins through the hotspot),
-    except while the mount or the focus moves or a session, download, catalog build or update runs: then nothing starts,
+    except while the mount or the focus moves or a session, download, catalog upload or update runs: then nothing starts,
     and a scan or try already running ends at once (not a failure; the scan gap stays); a move started on
     Motus's LCD shows only in the next `:XU#` (up to 1 s). The first
     scan runs 10 s after the access point comes up or its last client leaves, then every 60 s
@@ -316,15 +316,46 @@ share (below):
     roaming). With On, a hotspot added from a phone on the access point is joined only after that phone leaves.
   - `GET /api/info` carries the station: `sta` (SSID), `staIp`, `staRssi` (0 when not joined) and `join`
     (`idle`, `scanning`, `joining`); the Network page shows it as the hotspot link.
-- **Serving over plain HTTP, no certificates (D1).** The web app is built into the firmware (gzipped from `app/` at build time) and served from flash over
-  `http://<ip>` or `http://oac.local` (mDNS, both modes); the LX200 pipe is a WebSocket `ws://` at
-  `/ws` on the same origin, and TCP :4030 carries raw LX200 for Stellarium. No HTTPS, no project CA,
-  nothing to install on the phone. Because the page is plain HTTP there is no service worker (the app
-  loads from Iris each time) and the browser gives it no GPS (see the Pages hop below).
+- **Serving over HTTPS with one self-signed certificate (m32; reverses D1 and 2026-12-07).** The web app is built into
+  the firmware (gzipped from `app/` at build time) and served from flash over `https://oac.local` (mDNS, both modes) or
+  `https://<ip>`; the LX200 pipe is a WebSocket `wss://` at `/ws` on the same origin, the camera's live view is
+  `GET /stream` on it too, and TCP :4030 carries raw LX200 for Stellarium (plain, as is the USB console). Nothing to
+  install on the phone; the page needs HTTPS for the browser's location, Share and wake lock. There is still no service
+  worker and no PWA install (D1's other half).
+  - **The certificate** (`core/Cert`, `net/Cert`): ECDSA P-256, self-signed, made on the device at the first boot and kept in NVS with its key, which never leaves it. Names (SAN): `oac.local`
+    (`OAC_MDNS_HOST`) and `192.168.4.1`. The dates are fixed, 2019-01-01 to 2099-12-31: the clock may be unset at first boot,
+    and Apple's 825-day limit is said to apply only to certificates starting from 2019-07-01 (iPhone Safari 27.2 accepted these exact dates after the usual warning, 2026-12-22; Android not tried). It is never remade when the IP address changes or the
+    firmware is updated, only after an erased NVS, which costs each phone one more warning. A damaged stored entry
+    gives a pair for that boot only; with no certificate at all port 443 stays closed and port 80 answers 503 in plain
+    text, while :4030 and the USB console work. A phone warns once per address, because no authority vouches for it;
+    there is no `Strict-Transport-Security` header, ever: with it browsers no longer let the user pass the warning.
+  - **The front door** (`net/FrontDoor`, `net/Tls`, `core/FrontDoor`): one task owns ports 443 and 80. It accepts, runs
+    the TLS handshake (mbedTLS straight on the lwIP sockets, TLS 1.2, ECDHE-ECDSA, AES-128-GCM in software because
+    hardware AES finds no DMA RAM with the camera on, session tickets so a resumed handshake takes about 45 ms against
+    about 0.46 s) and hands only a finished session to httpd. Up to 3 handshakes run side by side; a silent client
+    is dropped after 2 s (1 s when all three places are taken), a talking one after 5 s (3 s). Before, the handshake ran
+    in the httpd task and a client that connected and said nothing held every request, STOP included, for about 4 s.
+    httpd's own listener is closed; the hand-over uses the component's internals (`httpd_sess_new`), so an ESP-IDF
+    upgrade must recheck `net/FrontDoor`.
+  - **Port 80** answers every request with a 302 to `https://` and the same host if that host is one of Iris's own
+    (`oac.local`, the station or access-point IP), else to the address the client reached; it serves nothing else
+    (2 clients, 2 s, a 1 KB head). Iris runs no DNS server, so the phones' captive-portal probes never reach it by
+    name and nothing special is done for them.
+  - **Memory.** An HTTPS session takes about 2 KB of internal RAM besides its task stack; its short-lived blocks (about
+    40 KB) go to PSRAM, in `net/TlsMem`'s own 320 KB piece first so that long-lived sessions never split the 4.9 MB block a
+    full RAW frame needs (`docs/iris-code-map.md` "Internal RAM and TLS"). Before the front door the log ring, FITS headers,
+    optics reply and update buffer (37 KB) moved to PSRAM and a plain `malloc` over 512 bytes comes from PSRAM. The
+    acceptance is a lowest internal free RAM of 20 KB (a chosen margin) with a camera session, the live view and one
+    phone: measured on the board 2026-12-22 (m32 t10): lows of 45 KB (session, stack, live view), 26.5 KB
+    (live view, page, card download) and, with 24 WiFi send buffers, 30.5 KB (a page reloading in a loop).
+  - **Sockets and STOP.** lwIP has 22 sockets, all spoken for (`docs/iris-code-map.md` "Sockets"). A full pool closes
+    the least recently used session, never an async one or a WebSocket. A request waits for a slow client at most 3 s
+    (`core/HttpWait`), so STOP's worst case is about 7 s behind a pool full of the slowest possible clients and a
+    normal client holds it not measurably; TCP :4030 and the Motus LCD never wait for any of it.
   Guards: `/ws` and every `POST /api/*` (wifi, update, sd/format, cam, cam/session, focus, focus/auto) accept a browser request only when its
-  `Origin` is Iris itself (`http://oac.local`, the station or access-point IP), so a page from
+  `Origin` is Iris itself (`https://oac.local`, the station or access-point IP), so a page from
   another site open on the phone cannot drive the mount; `/api/*` also checks `Host` (anti DNS
-  rebinding), and so does the camera's live view on :81. A device on the WiFi is stopped by the WiFi password, not by these checks. A TCP :4030
+  rebinding), and so does the live view. The origin is `https://` with the same strict host list and the default port; an `http://` origin is refused. A device on the WiFi is stopped by the WiFi password, not by these checks. A TCP :4030
   connection whose first byte is not `:`, `#`, `0x06` or `K` (the Celestron probe `Ka` of Stellarium Mobile) is closed (a web page cannot fetch it).
   At most 2 WebSocket and 2 TCP clients.
   Iris pings each WebSocket client every 5 s and closes one that sent no frame for 12 s (a locked phone),
@@ -347,10 +378,10 @@ share (below):
   Iris runs: `{"jobs":[{"kind":"light|dark|restack|iris|motus|all|catalog","state":...,"cancel":bool,...}]}`
   (`core/Jobs`, built from the status accessors of `hw/Session`, `net/Update`, `hw/MotusUpdate`, `hw/Catalog`; `jobs` is
   on every page). `cancel` says whether the job is still before its safe point; `POST /api/jobs/cancel {"kind":...}`
-  (restack, iris, motus, all, catalog) stops it, or answers `409 notnow` (past that point) / `409 nojob`. The rules
+  (restack, iris, motus, all) stops it, or answers `409 notnow` (past that point) / `409 nojob`. The rules
   (`cancelVerdict`): an Iris update only before its first OTA write, a Motus update until Motus enters its loader
-  (the cancel and that hand-over meet under one lock), Update all in its Motus download step, a catalog build while it
-  downloads or waits (its finished tile files go, the page's confirm says so). A session or dark run stops through its
+  (the cancel and that hand-over meet under one lock), Update all in its Motus download step; a catalog upload never
+  (the phone that sends it stops it). A session or dark run stops through its
   own `POST /api/cam/session {"stop":true}`. The page confirms every stop (Stop / Keep going).
 - **One controlling phone (m12, `core/Prime`, `net/Prime`, `app/prime.js`; design `plans/m12-prime-phone/design.md`).**
   The first page to open `/ws` with a phone id (`/ws?id=<16 hex>`, kept per origin in `localStorage` `oac-pid`) becomes
@@ -363,7 +394,7 @@ share (below):
     never locks Iris.
   - Their other LX200 commands are answered by the arbiter in their own shape (`:MS#` `1Not in control#`) before
     anything sees them (`prime::watchCmd`, a default-deny read list).
-  - GETs that take something are control too: the `:81` live view (`?id=`), `/api/cam/frame?img=1`, lease renewals.
+  - GETs that take something are control too: the live view (`GET /stream?id=`), `/api/cam/frame?img=1`, lease renewals.
     A tool's such GET (no `Origin`) sends `X-OAC-Tool: 1` (a navigation, an `<img>` or a cross-site page cannot set it).
   - Watchers hold at most one of the two WebSocket slots, so the prime always gets one.
 
@@ -375,8 +406,8 @@ share (below):
   `prm`). No endpoint ever gives the stored id. It coordinates people at one rig, not access control. Motus's LCD is
   never gated; refusing LX200 moves during an LCD move is a later task.
 - **First run and default WiFi (D7).** With no hotspot stored, the own access point comes up at once
-  as **`OAC-Iris`**, password **`oac12345`**. Join it, open `http://192.168.4.1` (or
-  `http://oac.local`) and change the password on the Network page (the app shows a banner while the
+  as **`OAC-Iris`**, password **`oac12345`**. Join it, open `https://192.168.4.1` (or
+  `https://oac.local`; the browser warns once about the certificate) and change the password on the Network page (the app shows a banner while the
   default is still in use). The phone hotspots are added, removed and reordered there too
   (`GET`/`POST /api/wifi`; passwords never leave Iris).
 - **Phone updates (`/api/update`), signed images only.** App and Iris ship in one image
@@ -452,7 +483,7 @@ share (below):
     an imaging session. One image at a time (409 `busy`). An upload slower than 120 s in all is dropped. A refusal
     sends its reply, then a FIN, then reads and drops at most 64 KB of the body; a big body refused late can still
     end in a reset, so the page asks `GET /api/update` (`quiet`, `current`) before it uploads and stops on its own.
-    A catalog upload also refuses an install (409 `busy`): the reboot would cut it (a catalog build resumes after it).
+    A catalog upload also refuses an install (409 `busy`): the reboot would cut it.
 - **microSD (`/api/sd`).** The board's slot on SDMMC 1-bit at 40 MHz, mounted at `/sd`, never formatted on its own. One
   priority-1 task on core 0 owns the card (above the idle task, which halved its throughput when they shared a
   priority): it probes every 3 s (no card-detect line), mounts, counts free space and
@@ -469,7 +500,7 @@ share (below):
     are not looked into; nothing outside `/OAC` is looked at). Anything else (an older layout's `SESSIONS`, `SHOTS`, `RAW`,
     `STACK`, `DARK`, another tool's files), or a folder that cannot be read, makes the layout unknown (the scan stops
     after more than 8 such entries): nothing is written, not even the folders or `boot-check.txt`; `sd::writable()`
-    stays false, so every writer (sessions, re-stack, darks, catalog builds and uploads, Motus update
+    stays false, so every writer (sessions, re-stack, darks, catalog uploads, Motus update
     downloads and backups, deletes) refuses with `"layout"`, while reads go on (`sd::mounted()`: solves, catalogs,
     lists, downloads, backups, the Motus image). The phone offers Format (the format below) or Use anyway
     (`POST /api/sd/layout {"confirm":"use"}` -> 202: the marker first, then the check as Iris's card; a marker that
@@ -547,57 +578,40 @@ share (below):
     key).
 - **Star catalog (`/api/catalog`, `hw/Catalog`, `core/Catalog`, `core/Tycho`).** The plate solver's
   `OAC/CATALOG/stars.bin` lives on Iris's card only (never Motus). Tycho-2 is CC BY-NC 3.0 IGO data (credit
-  Høg et al. 2000, CDS), not under the code's licence, and the project never ships or redistributes it: the user's
-  own Iris downloads it from CDS and builds the file, or the user uploads or copies one made on a PC with
-  `make_catalog.py`. Every write goes to `stars.bin.part` through SD jobs, is checked (the header's layout must add up
+  Høg et al. 2000, CDS), not under the code's licence, and the project never ships or redistributes it: the phone
+  page downloads it and builds the file (below), or the user uploads or copies one made on a PC with
+  `make_catalog.py`. Iris itself builds nothing (since 2026-12-22). Every write goes to `stars.bin.part` through SD jobs, is checked (the header's layout must add up
   to the exact file size) and hashed (SHA-256) on the way in, then swapped in (`stars.bin` -> `.old`, `.part` ->
   `stars.bin`, `.old` removed) with a sidecar `stars.bin.sha256` (hash, size, date; a later card-reader copy is not
-  mistaken for it). An Iris-built file hashes the same as a PC build with the same defaults.
-  - *Build* `POST /api/catalog {"build":true}`, only on the user's tap (about 160 MB of their mobile data): while the
-    card has no good catalog and the hotspot is joined, `GET /api/info` says `"catMissing":true` and the page shows a
-    banner offering it. A started build that stops for now is tried again (a soft failure after 10 min, waiting after
-    30 s); after a reboot the user taps again and it resumes at the first unfinished file. Its own low-priority task, per source file
-    (`tyc2.dat.00..19.gz`, `suppl_1.dat.gz`, about 160 MB in all, from `https://cdsarc.cds.unistra.fr/ftp/I/259/`, the
-    CfA VizieR mirror second; the server that answered last is tried first): HTTPS through the one outbound socket (`net/Outbound`, taken per file, so the firmware
-    checks get it between files; `update::fetchUrl`), the gzip header parsed (`core/Tycho`), the
-    deflate stream through the ROM's tinfl into a 32 KB window (the stream's end ends the file; the gzip trailer's
-    length and CRC-32 are only logged, as the ROM tinfl keeps its read-ahead bytes), each 207-byte record parsed exactly as `make_catalog.py` (fields as Python's
-    `float()`, proper motion to 2027.0, VT else BT to 12.0, tile, half-to-even rounding) into 12-byte records in
-    `OAC/CATALOG/tycNN.part`, renamed `tycNN.bin` when whole: the finished files are the progress record, so a reboot,
-    a lost link or a pause resumes at the first missing one. Then the assembly: counts per tile from one pass over the
-    temp files, header, band table and tile starts, then the stars tile range by tile range (as many as a 3 MB PSRAM
-    buffer holds, sorted as the script sorts), about 2.0 million stars, checked against the header and a minimum count,
-    swapped in, temp files removed. It runs only while the mount does not move and no session, solve or format runs
-    (checked at every 8 KB piece; it waits and resumes, `phase:"waiting"`); `{"cancel":true}` stops it and removes its
-    files. Host speed of the parser: 0.66 us per record (-O2, x86-64); on the ESP32-S3 (soft double maths) an
-    estimated 40-60 us, so 2-3 minutes of parsing for 2.56 million records, plus gunzip of about 520 MB and the
-    download: roughly 10-20 minutes in all (not yet timed on the board).
+  mistaken for it). A page-built file hashes the same as a PC build with the same defaults.
+  - *Build* on the phone page (`app/catwork.js` in a Worker, `buildCat` in `app/net.js`; design
+    `plans/m29-phone-catalogs/design.md`), only on the user's tap and a yes: while the card has no good catalog,
+    `GET /api/info` says `"catMissing":true` and the page shows a banner offering it. About 150 MB from VizieR with the
+    phone's internet, in parts (ranges of TYC1) kept in IndexedDB until the upload is through, so a reload goes on from them; the same
+    bytes as `make_catalog.py`, a minimum count, then the upload below. One build or upload per browser
+    (`BroadcastChannel`), and none while another phone uploads.
   - *Upload* `POST /api/catalog/upload?offset=&total=`: the phone sends the file in 64 KB pieces, in order, one request
     each; the httpd task receives and writes one piece, so a WebSocket STOP waits at most one piece (not 16 MB).
     Offset 0 starts over; a piece out of step is 409 `offset`; the last one swaps the file in. An upload with no piece
     for 30 s no longer counts (its `.part` goes at the next start or mount).
-  - *Interlocks.* Uploads and builds start only with no session, solve, format or firmware update running.
-    During an upload, sessions, re-stacks, solves and firmware installs are refused (409 `busy`); a build steps aside
-    for them instead. Formats refuse both. `GET /api/catalog` → `{"card","present","stars","bytes","mag","source",
-    "sha","phase":"idle|upload|build|waiting|done|failed","got","total","auto","step":"download|assemble","file",
-    "files","found","eta","internet","piece","error"?}`; since v0.21 also `"what":"stars|objects|ids"` (the file the
+  - *Interlocks.* An upload starts only with no session, solve, format or firmware update running (the finder's
+    automatic guide loop uses no card and runs beside it). While it runs,
+    sessions, re-stacks, solves, formats and firmware installs are refused (409 `busy`). `GET /api/catalog` → `{"card","present","stars","bytes","mag","source",
+    "sha","phase":"idle|upload|done|failed","got","total","piece","error"?}`; since v0.21 also `"what":"stars|objects|ids"` (the file the
     job is about), `"objects":{"present","count","bytes","source","sha","time","ver"}` and `"ids":{"present","stars"}`.
   - *Tycho IDs* (v0.21, `stars.ids`): a 16-byte header (`OACTYCID`, version, stars) and one u32 per `stars.bin` record
     in the same order, `TYC1 << 17 | TYC2 << 3 | TYC3` (0 = none), 8.0 MB for 2,008,703 stars; written by the same
-    build (`core/Tycho`, byte-identical to `make_catalog.py`; Tycho ID as the last sort key, so `stars.bin` hashes as
-    before) and swapped in the same card job after the new `stars.bin`. Any other `stars.bin` swap removes it first; it
-    is used only while its count matches. Upload `?file=ids` (409 `count` when its header does not count `stars.bin`'s
-    stars). Build temp files are `tidNN.bin` (16-byte records).
-  - *Object catalog* (v0.21, `objects.bin`, `core/Objects`, byte-identical to `firmware/iris/tools/make_objects.py`):
+    build (Tycho ID as the last sort key, so `stars.bin` hashes as before) and uploaded after its `stars.bin`. Any
+    `stars.bin` swap removes the old one first; it is used only while its count matches. Upload `?file=ids` (409 `count` when its header does not count `stars.bin`'s
+    stars).
+  - *Object catalog* (v0.21, `objects.bin`, `core/Objects` reads it; `app/catwork.js` and `firmware/iris/tools/make_objects.py` build it, the same bytes):
     OpenNGC (CC BY-SA 4.0, by Mattia Verga and contributors) pinned to release v20260501 (`NGC.csv` and `addendum.csv`
-    from raw.githubusercontent.com; `cfg::kOpenNgcFiles`, `objects::kSource` and the tool's URLs change together).
-    Built on Iris in the `oac_cat` task slot only on the user's tap (`POST /api/catalog {"build":true,
-    "file":"objects"}`, about 4 MB, no resume, fewer than 10,000 objects is `count`), or uploaded (`?file=objects`, every
-    record walked as it arrives). A 40-byte header (`OACNOBJ1`, version 2, objects, bytes, source text), then one
+    from raw.githubusercontent.com; `NGC` in `catwork.js` and the tool's URLs change together).
+    Uploaded (`?file=objects`, every record walked as it arrives); the builders refuse fewer than 10,000 objects. A 40-byte header (`OACNOBJ1`, version 2, objects, bytes, source text), then one
     variable record per kept row (v2, little-endian, offsets in bytes): length u8 @0, RA u32 in 0.01 s @1, Dec i32 in
     0.1″ @5, magnitude i16 (V, else B) in 0.01 @9, major axis u16 in 0.1′ @11, minor axis u16 in 0.1′ @13, SurfBr i16 in
     0.01 mag/arcsec² @15, type u8 @17, Messier number u8 @18, then the id (`NGC 224`) NUL @19 and the common names; a
-    missing mag or SurfBr is 32767, a missing axis 0. Integers only, so Python and C++ agree; the raw OpenNGC values are
+    missing mag or SurfBr is 32767, a missing axis 0. Integers only, so Python and JavaScript agree; the raw OpenNGC values are
     stored and the phone derives a missing SurfBr itself. Version 1 (15 fixed bytes: no minor axis, no SurfBr, type @13,
     Messier @14, id @15) is still read, for search only; only v2 is written. NonEx rows and
     rows without a position are dropped; Dup rows keep their id but lose the Messier number. 14,023 objects, 390 KB.
@@ -620,13 +634,14 @@ share (below):
     120″ and 1.5 mag. 404 `nocatalog`, 500 `catalog`/`tiles`.
   - Since v0.21 a `stars.bin` whose band table or tile ranges do not add up fails the solve and the cone with `catalog`
     instead of being read on.
-- **Camera (`/api/cam`, live view on :81).** esp32-camera from the Arduino core (Apache-2.0), sensor detected at
+- **Camera (`/api/cam`, live view `GET /stream`).** esp32-camera from the Arduino core (Apache-2.0), sensor detected at
   init (OV5640, OV2640, OV3660 and the driver's others), JPEG, two frame buffers in PSRAM sized for the sensor's
   largest frame. One camera task on core 0 owns the sensor (the esp32-camera driver's own capture task runs on core 1, `CONFIG_CAMERA_CORE1`, away from WiFi and lwIP, and the driver grabs with `CAMERA_GRAB_WHEN_EMPTY`: no capture while nobody reads frames, the live view drains the stale pair on start, autofocus drops two frames): init (at boot; after a failure only on
   `POST /api/cam {"init":true}`), settings, frame grabs and the MJPEG live view. The live view
-  (`http://<iris>:81/stream`, `multipart/x-mixed-replace`) is its own small raw-socket server, not the main httpd,
-  so a slow viewer (dropped when a frame has not gone out within 2 s) never holds up a page, a WebSocket STOP or the loop; one viewer,
-  another connection gets 503. `GET /api/cam` reports sensor, frame size, quality, exposure, gain, flips, viewer and
+  (`GET /stream` on the page's HTTPS port, `multipart/x-mixed-replace`) is answered by the camera task on the request's own
+  session, not the httpd task (the request is left as an async one, which takes one of the page's sockets), so a slow viewer
+  (dropped when a frame has not gone out within 2 s) never holds up a page, a WebSocket STOP or the loop; one viewer,
+  another connection gets 503. The separate :81 server and `streamPort` are gone. `GET /api/cam` reports sensor, frame size, quality, exposure, gain, flips, viewer and
   `ntc` (the camera temperature sensor's setting, On by default, and its trusted reading, `hw/CamTemp`: a pin probe and 30 s of steady values first, else `c` null); `POST /api/cam` changes them (202, applied
   between frames; an `ntc`-only body is applied at once, also during a session, and never claims the camera). There is no capture route (v0.21.x): a single shot is an
   imaging session of one frame (`POST /api/cam/session` with count 1, below). No camera, or a failed init: `ok:false`,
@@ -1067,7 +1082,7 @@ share (below):
     (`"source":"session"`, allowed while a session runs). The stacker's star finder on the 4x4-binned luminance
     (hot pixels are not stars), brightest 40, those beyond `kSolveMaskPx` from the centre (vignetting) dropped.
   - Catalog: `OAC/CATALOG/stars.bin` on the card (Tycho-2 to VT 12, 2 deg Dec bands of RA tiles, stars brightest first;
-    `firmware/iris/tools/make_catalog.py`, wiki Star Catalog; built on Iris from CDS or uploaded, "Star catalog" above). The tiles within the radius plus a field are loaded into PSRAM, at most
+    `firmware/iris/tools/make_catalog.py`, wiki Star Catalog; built on the phone page or a PC, "Star catalog" above). The tiles within the radius plus a field are loaded into PSRAM, at most
     `kSolveDensity` stars per square degree.
   - Search: triangles of the 12 brightest image stars (side ratios: scale and rotation free, either parity) against
     triangles of the 16 brightest catalog stars in field-sized patches laid out from the hint outwards, every scale
@@ -1150,8 +1165,8 @@ share (below):
     less the same way, else the correction turns off (`diverging`). Host-tested only.
   - Memory: `POST` is refused 503 `lowmem` when the frame or the catalog does not fit; a run can still end with error
     `lowmem` (RAW init, catalog load) or `catstars` (more catalog stars in the cone than the room sized for them).
-  Socket budget: lwIP has 16 sockets, all spoken for: httpd 5 + 3, :4030 4, the live view 3, and one outbound HTTPS
-  client shared by the GitHub update download and the catalog build (`net/Outbound`, one at a time; the other gets busy).
+  Socket budget: `docs/iris-code-map.md` "Sockets". One outbound HTTPS client is shared by the Iris and Motus update
+  downloads (`net/Outbound`, one at a time; the other gets busy).
 - **One arbiter for all clients (D6).** Web app(s), Stellarium and Iris's own polls share the
   Motus link:
   - Client bytes are framed into `:…#` commands (and the `0x06` ACK query); other bytes are dropped,
@@ -1246,15 +1261,12 @@ share (below):
      again after 30 s. With no internet (own access point only) nothing happens: the phone sets the clock as before.
   3. **The LCD** (Settings > Setup), by hand.
 
-- **Location: the GitHub Pages hop (D2).** A plain-HTTP page gets no GPS, and an HTTPS page cannot
-  talk to Iris over HTTP from Safari or Firefox. So "Use phone location" opens one static HTTPS page
-  on GitHub Pages (`pages/loc.html`, slice `webui-core`) that asks for GPS and hands the position back
-  to the Iris page (`postMessage`, or a `#loc=` fragment redirect) to private addresses only
-  (10/8, 172.16/12, 192.168/16, `*.local`, `http://`). It needs the phone to have internet; with none,
-  the site is typed (the board keeps the last one). The hop sends nothing until the user taps Send under the return address it shows, and the
-  reply carries back a one-time nonce the app made. It posts the fix only to the window that opened it (aimed
-  at its origin), and the app takes messages only from the Pages origin and that window. Publishing it needs the
-  GitHub Actions Pages source (branch deploys serve only `/` or `/docs`).
+- **Location: read by the page (m32; reverses D2).** The page is a secure context over HTTPS, so "Use phone location"
+  calls the browser's own location (`navigator.geolocation`, 30 s limit, the browser asks the user once) and sends the
+  fix to Iris only; there is no GitHub Pages page in the path and no internet is needed. A denied, unavailable or timed-out
+  request says so on the page and the site is typed (the board keeps the last one). The earlier hop (`pages/loc.html`) is
+  removed: a v0.24.0-beta.1 page still opens it, so its location button stops working once the Pages site is updated,
+  until Iris is updated.
 
 - **Camera module and focus (decision 2026-11-26; camera since `camera-live`, focus since `focus-esp32`).** The ESP32-S3 CAM, its OV5640, a ULN2003 board and the
   USB-C breakout sit in one magnetic module that snaps onto a kinematic ring left on each eyepiece
@@ -1323,9 +1335,11 @@ The Robin E3 runs our own loader in its first 16 KB (`firmware/loader/`, `robin_
 
 ## 7. Phone app (`app/`)
 
-One plain web app (HTML, CSS, ES modules), served over plain HTTP by the ESP32 from its firmware image and loaded
-from it each time ("Add to Home Screen" is only a shortcut). There is no service worker (a plain-HTTP origin
-cannot register one) and no PWA install; offline works because the app lives on Iris. No framework
+One plain web app (HTML, CSS, ES modules), served over HTTPS by the ESP32 from its firmware image and loaded
+from it each time ("Add to Home Screen" is only a shortcut). There is no service worker and no PWA install (decided
+against, D1); offline works because the app lives on Iris. Because the origin is HTTPS the page keeps the screen on during
+long jobs (wake lock, released at their end and asked again when the page shows), offers Share for a viewed image (the
+phone's share sheet, Photos on an iPhone; Download stays) and reads the location itself. No framework
 build step unless it earns its place. Pages (slice `webui-core`, they mirror the LCD, §3a): Status, Point (RA/Dec editors, catalog search, confirm with Alt, Az and Sun distance, GO / SYNC),
 Adjust (three tabs. Step: axis tabs, the LCD's angle lists from `:XCI` moved by `:XCM` (v0.19 Motus: `:XCA`
 and `:MX`), the position from home and Set home per axis; Hold: the 3x3 pad (RA/DEC jog, AZ/ALT `:XCR`/`:XSQ`) and the
@@ -1358,7 +1372,7 @@ from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (
   (§6); the page also owes every stop it sends (a release, STOP, the held run's stop when the socket drops) until the
   reply to a later command proves it went out, and writes the owed ones first on every reconnect. A STOP pressed with
   the link down is latched that way and shown in a banner until it goes out.
-- **Setup:** time from the phone → firmware; GPS through the Pages hop (§6) or typed; status.
+- **Setup:** time from the phone → firmware; the phone's location (§6) or typed; status.
 - **Manual:** jog pad with speed steps per axis, stop button always visible.
 - **GoTo:** offline catalog (Messier and about 120 bright stars, J2000, precessed to date) + Sun, Moon (topocentric)
   and planets computed on the phone (`astro.js`, own code: JPL approximate Keplerian elements, truncated Meeus lunar
@@ -1393,7 +1407,7 @@ are specified in `plans/archive/bridge-webui/design.md` §11 (the rows marked �
 | – | camera test: throwaway spike (longest exposure, MJPEG rate, stacking speed) | camera module on an eyepiece |
 | – | `bridge-core`: HTTP + `/ws` + TCP :4030 through the arbiter, WiFi, phone updates, first-run page | ESP32 wired (USB-C serial cable), bench |
 | – | `camera-live`: MJPEG live view, camera controls, frames to SD | after camera test, `bridge-core` |
-| – | `webui-core`: the pages (Status, Point, Adjust, Settings, ...), Pages location hop, EN/TR | after `fw-ui-protocol`, `bridge-core` |
+| – | `webui-core`: the pages (Status, Point, Adjust, Settings, ...), EN/TR | after `fw-ui-protocol`, `bridge-core` |
 | – | `camera-stack`: long RAW exposures (register timing), sessions to SD as FITS, ESP32 stacking, preview | after `camera-live` |
 | – | `focus-esp32`: Iris drives the camera module's focus motor, LCD focus queue | after `bridge-core` |
 | – | `autofocus`: HFD V-curve sweep on Iris, `/api/focus/auto` | after `camera-live`, `focus-esp32` |

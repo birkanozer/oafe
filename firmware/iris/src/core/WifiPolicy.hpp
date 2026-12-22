@@ -8,7 +8,7 @@
 // WiFi policy (docs/architecture.md section 6): Off = phone hotspot only, retried forever; On = own access point always
 // (at boot none is raised before Motus's first :XNG# answer, or cfg::kOwnWifiWaitMs without one, then On; saved networks join meanwhile);
 // Auto = hotspot first: the own access point starts after 20 s without one, keeps looking for a saved network (JoinCycle,
-// phones on it or not) and goes down again once one has stayed linked for 20 s with the mount at rest and no session, download, catalog build or update running. JoinCycle picks which saved network the station joins, and
+// phones on it or not) and goes down again once one has stayed linked for 20 s with the mount at rest and no session, download, catalog upload or update running. JoinCycle picks which saved network the station joins, and
 // when (beside a running access point too: auto-join).
 namespace iris
 {
@@ -17,7 +17,7 @@ struct WifiInputs
     bool haveCreds;  // at least one saved hotspot
     bool staConnected;
     OwnWifi ownWifi;
-    bool busy;  // the mount moves or a session, download, catalog build or update runs (not main's idle): Auto keeps its access point
+    bool busy;  // the mount moves or a session, download, catalog upload or update runs (not main's idle): Auto keeps its access point
     uint32_t nowMs;
     bool ownKnown = true;  // Motus has answered :XNG# (ownWifi is its choice); false: ownWifi is the On assumption
 };
@@ -60,7 +60,7 @@ struct JoinInputs
     bool apUp;        // the own access point runs (auto-join rules, below)
     bool autoAp;      // ... as Own WiFi Auto's fallback: clients do not hold the cycle (a join ends the access point)
     uint32_t nowMs;
-    bool work = false;  // a session, download, card job, update or catalog build runs: with phones on Auto's access
+    bool work = false;  // a session, download, card job, update or catalog upload runs: with phones on Auto's access
                         // point a running scan or try ends (a join would cut it); the next scan waits for the gap
 };
 

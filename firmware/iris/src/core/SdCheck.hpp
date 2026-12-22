@@ -19,9 +19,10 @@
 //   Files outside /OAC are not looked at.
 // - Expected tree: /OAC, /OAC/NIGHTS, /OAC/DARKS, /OAC/CATALOG, /OAC/FIRMWARE, /OAC/BACKUP, /OAC/LOGS (core/Nights has the
 //   nights tree). A missing folder is created; a FILE where a folder belongs is an error (left as it is).
-// - Leftover temp files (*.part: the catalog upload and download write one) are removed from CATALOG, DARKS, FIRMWARE
-//   and BACKUP (never /OAC itself: one there may be another tool's). At mount time no writer can have one open, so
-//   every one found is from before this mount.
+// - Leftover temp files (*.part: a catalog upload and an update download write one) are removed from CATALOG, DARKS, FIRMWARE
+//   and BACKUP (never /OAC itself: one there may be another tool's), and an older Iris's catalog
+//   build pieces (tidNN.bin, tycNN.bin) from CATALOG. At mount time no writer can have one open, so every one found is from
+//   before this mount.
 // - A master dark's swap (DARKS/<name>.fits.part, then the old one removed, then the part renamed): a part whose master
 //   is missing and whose size is exactly a whole master (its own header: BITPIX -32, NAXIS1/2, one 2880-byte block of
 //   cards, 4 bytes a pixel, padded to 2880) is renamed to <name>.fits (a power cut between the remove and the rename;

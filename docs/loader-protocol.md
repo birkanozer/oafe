@@ -147,7 +147,7 @@ power after every single frame and check exactly that.
 kept in `/OAC/FIRMWARE/` on the card (`motus-<env>-firmware.bin`, e.g. `motus-robin_e3-firmware.bin`); the settings
 backup goes to `/OAC/BACKUP/motus-settings-<UTC>.json` (every `:XCL` row: id, key, value and the raw row) before
 `:XNB#`. During the session the update owns the UART: the arbiter answers every client command with a refusal and
-nothing can move. Iris's own OTA reboot, card format and catalog build wait for it.
+nothing can move. Iris's own OTA reboot and card format wait for it.
 
 ## Boards
 

@@ -285,6 +285,12 @@ size_t drainStep(size_t left, size_t budget, size_t chunk)
     return w < budget ? w : budget;
 }
 
+bool uploadTooSlow(uint32_t elapsedMs, size_t received, uint32_t limitMs, uint32_t minRate)
+{
+    return elapsedMs >= limitMs ||
+           (elapsedMs >= 10000 && static_cast<uint64_t>(received) * 1000 < static_cast<uint64_t>(minRate) * elapsedMs);
+}
+
 size_t timedStep(size_t left, uint32_t elapsedMs, uint32_t limitMs, size_t chunk)
 {
     return elapsedMs >= limitMs ? 0 : left < chunk ? left : chunk;

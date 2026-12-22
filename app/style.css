@@ -198,6 +198,7 @@ details.night { border-top:1px solid var(--line); } details.night > summary { fo
 .overlay { position:fixed; inset:0; z-index:20; background:rgba(0,0,0,.8); display:flex; align-items:center; justify-content:center;
   padding:calc(var(--s4) + var(--sat)) calc(var(--s4) + var(--sar)) calc(var(--dock) + var(--kb) + var(--s4)) calc(var(--s4) + var(--sal)); }
 .overlay .card { max-width:28rem; width:100%; max-height:100%; overflow:auto; }
+#askText { white-space:pre-line; }
 .overlay .row button:not(.hq) { flex:1 1 40%; }
 /* The dock: STOP (never scrolled away, above the keyboard on iOS through --kb) and the tab bar under the thumb. */
 .dock { position:fixed; left:0; right:0; bottom:var(--kb); z-index:30; display:flex; flex-direction:column; gap:var(--s1); align-items:center;

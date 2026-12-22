@@ -1,10 +1,17 @@
 #
 # OAC Iris: the ESP-IDF 5.5.5 configuration of the esp32s3cam build (framework = arduino, espidf).
-# This is the prebuilt Arduino core's own sdkconfig (its dio_opi variant) with only the lwIP TCP send buffer and window
-# changed (CONFIG_LWIP_TCP_SND_BUF_DEFAULT / CONFIG_LWIP_TCP_WND_DEFAULT 23360, were 5744 / 5760),
+# This is the prebuilt Arduino core's own sdkconfig (its dio_opi variant) with only the lwIP TCP send buffer and
+# window changed (CONFIG_LWIP_TCP_SND_BUF_DEFAULT / CONFIG_LWIP_TCP_WND_DEFAULT 23360, were 5744 / 5760),
 # CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL 512 (was 4096: a plain malloc over it comes from PSRAM; internal RAM runs out
-# first) and CONFIG_APP_REPRODUCIBLE_BUILD on (no build date/time and no build-machine paths in the image; the app description's
-# version comes from src/core/Version.hpp through CMakeLists.txt, never git describe).
+# first), CONFIG_LWIP_MAX_SOCKETS / CONFIG_LWIP_MAX_ACTIVE_TCP 22 / 32 (were 16: IrisConfig.hpp kHttpMaxSockets has
+# the count), CONFIG_LWIP_TCP_RTO_TIME 1000 (was 3000: one lost packet in a TLS handshake over a weak link cost 3 s;
+# RFC 6298 says 1 s), CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM 24 (was 32: each is ~1.6 KB of internal RAM while in use;
+# page loads in a loop left 18.5 KB with 32, 30.5 KB with 24, at the same :4030 latency; 16 was slow) with
+# CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM 4 (the Arduino core's own count; both apply only through
+# WiFi.useStaticBuffers(true), net/Wifi), CONFIG_MBEDTLS_HARDWARE_AES off (its DMA finds no internal RAM with the camera on), TLS records
+# out of 4 KB (CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN: 12 KB less per HTTPS session) and CONFIG_APP_REPRODUCIBLE_BUILD
+# on (no build date/time and no build-machine paths in the image; the app description's version comes from
+# src/core/Version.hpp through CMakeLists.txt, never git describe).
 # The build writes the full configuration to sdkconfig.esp32s3cam (git-ignored); tools/sdkconfig_fresh.py deletes that
 # file whenever this one is newer, so an edit here always reaches the next build. Edit this file, never the generated one.
 #
@@ -2285,12 +2292,12 @@ CONFIG_ESP_TIMER_IMPL_SYSTIMER=y
 # Wi-Fi
 #
 CONFIG_ESP_WIFI_ENABLED=y
-CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
 # CONFIG_ESP_WIFI_STATIC_TX_BUFFER is not set
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER=y
 CONFIG_ESP_WIFI_TX_BUFFER_TYPE=1
-CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=24
 CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM=16
 CONFIG_ESP_WIFI_STATIC_RX_MGMT_BUFFER=y
 # CONFIG_ESP_WIFI_DYNAMIC_RX_MGMT_BUFFER is not set
@@ -2606,7 +2613,7 @@ CONFIG_LWIP_DNS_SUPPORT_MDNS_QUERIES=y
 CONFIG_LWIP_TIMERS_ONDEMAND=y
 CONFIG_LWIP_ND6=y
 # CONFIG_LWIP_FORCE_ROUTER_FORWARDING is not set
-CONFIG_LWIP_MAX_SOCKETS=16
+CONFIG_LWIP_MAX_SOCKETS=22
 # CONFIG_LWIP_USE_ONLY_LWIP_SELECT is not set
 # CONFIG_LWIP_SO_LINGER is not set
 CONFIG_LWIP_SO_REUSE=y
@@ -2663,7 +2670,7 @@ CONFIG_LWIP_LOOPBACK_MAX_PBUFS=8
 #
 # TCP
 #
-CONFIG_LWIP_MAX_ACTIVE_TCP=16
+CONFIG_LWIP_MAX_ACTIVE_TCP=32
 CONFIG_LWIP_MAX_LISTENING_TCP=16
 CONFIG_LWIP_TCP_HIGH_SPEED_RETRANSMISSION=y
 CONFIG_LWIP_TCP_MAXRTX=12
@@ -2684,7 +2691,7 @@ CONFIG_LWIP_TCP_OVERSIZE_MSS=y
 # CONFIG_LWIP_TCP_OVERSIZE_QUARTER_MSS is not set
 # CONFIG_LWIP_TCP_OVERSIZE_DISABLE is not set
 # CONFIG_LWIP_WND_SCALE is not set
-CONFIG_LWIP_TCP_RTO_TIME=3000
+CONFIG_LWIP_TCP_RTO_TIME=1000
 # end of TCP
 
 #
@@ -2805,8 +2812,9 @@ CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC=y
 # CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC is not set
 # CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC is not set
 # CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC is not set
-CONFIG_MBEDTLS_SSL_MAX_CONTENT_LEN=16384
-# CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN is not set
+CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN=y
+CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096
 # CONFIG_MBEDTLS_DEBUG is not set
 
 #
@@ -2842,9 +2850,7 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_MAX_CERTS=200
 
 # CONFIG_MBEDTLS_ECP_RESTARTABLE is not set
 CONFIG_MBEDTLS_CMAC_C=y
-CONFIG_MBEDTLS_HARDWARE_AES=y
-CONFIG_MBEDTLS_AES_USE_INTERRUPT=y
-CONFIG_MBEDTLS_AES_INTERRUPT_LEVEL=0
+# CONFIG_MBEDTLS_HARDWARE_AES is not set
 CONFIG_MBEDTLS_GCM_SUPPORT_NON_AES_CIPHER=y
 CONFIG_MBEDTLS_HARDWARE_MPI=y
 # CONFIG_MBEDTLS_LARGE_KEY_SOFTWARE_MPI is not set

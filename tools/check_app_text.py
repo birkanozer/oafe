@@ -127,7 +127,7 @@ def main():
     en = parse(langdir / "en.js")
     counts = check_langs(app, langdir, en, bad)
 
-    # The Pages calculator, explainer and location hop (pages/lang/, the same rules) and the keys their pages use.
+    # The Pages calculator, explainer and compare page (pages/lang/, the same rules) and the keys their pages use.
     pages = root / "pages"
     pen = parse(pages / "lang" / "en.js")
     counts += check_langs(pages, pages / "lang", pen, bad, "pages/")

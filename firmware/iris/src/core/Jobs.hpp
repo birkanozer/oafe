@@ -17,8 +17,8 @@
 //          {"kind":"iris","state":"downloading","percent":41,"cancel":false},
 //          {"kind":"motus","state":"writing","percent":12,"cancel":false},
 //          {"kind":"all","state":"running","step":1,"steps":4,"name":"motus","percent":10,"cancel":true},
-//          {"kind":"catalog","state":"build","percent":38,"cancel":true}]}
-// Session order first, then updates, then the catalog; at most one job of each kind. "percent" only when known.
+//          {"kind":"catalog","state":"upload","cancel":false}]}
+// Session order first, then updates, then a catalog upload; at most one job of each kind. "percent" only when known.
 namespace iris::jobs
 {
 enum class Kind : uint8_t { Light, Dark, Restack, Iris, Motus, All, Catalog };
@@ -46,8 +46,6 @@ struct Inputs
     uint8_t allStepNo = 0, allSteps = 0, allPercent = 0;
     // hw/Catalog's status.
     catapi::Phase cat = catapi::Phase::Idle;
-    bool catAssembling = false;
-    uint8_t catFile = 0, catFiles = 0;
 };
 
 // Whether `k` runs now (the other kinds' fields are ignored).
@@ -66,9 +64,7 @@ enum class Verdict : uint8_t
 //    NotNow from there on.
 //  - all: Ok while checking and in its Motus download step (nothing installed, nothing selected); NotNow from Iris
 //    download on.
-//  - catalog: Ok while a build downloads or waits; NotNow while the stars build assembles, or once every file is done (the
-//    objects build's read-back, hash and swap ignore a cancel); an upload is not a build: NotNow. A cancel deletes the
-//    finished tidNN.bin files, which the confirm text must say.
+//  - catalog: an upload; NotNow, only the phone that sends it stops it.
 Verdict cancelVerdict(const Inputs &in, Kind k);
 const char *verdictCode(Verdict v);  // "ok", "notnow", "nojob"
 

@@ -1,21 +1,18 @@
 #pragma once
 
 #include <esp_http_server.h>
-#include <sys/time.h>
 
 #include <cstddef>
 #include <cstdint>
 
 #include "core/Prime.hpp"
 
-// HTTP server (ESP-IDF esp_http_server) on cfg::kHttpPort: the phone page from the firmware image (gzip table generated
-// from app/ by tools/embed_app.py), the built-in firmware uploader GET /update, GET /api/info, GET /api/mount (the
-// mount state from Iris's own polls), GET + POST /api/wifi
-// (saved hotspots, access point password),
-// GET + POST /api/update (net/Update.hpp), /api/sd (hw/Sd.hpp), /api/cam (hw/Cam.hpp), /api/focus (hw/Focus.hpp), /api/optics (hw/Optics.hpp), /api/guide
-// (hw/Guide.hpp) and the
-// WebSocket /ws (net/Ws.hpp). The camera's MJPEG live view is not here: it has its own server on cfg::kCamStreamPort
-// (hw/Cam.hpp).
+// HTTPS server (ESP-IDF esp_http_server behind net/FrontDoor, port cfg::kHttpsPort): the phone page from the firmware
+// image (gzip table generated from app/ by tools/embed_app.py), the built-in firmware uploader GET /update,
+// GET /api/info, GET /api/mount (the mount state from Iris's own polls), GET + POST /api/wifi (saved hotspots, access
+// point password), GET + POST /api/update (net/Update.hpp), /api/sd (hw/Sd.hpp), /api/cam (hw/Cam.hpp), /api/focus
+// (hw/Focus.hpp), /api/optics (hw/Optics.hpp), /api/guide (hw/Guide.hpp) and the WebSocket /ws (net/Ws.hpp). The camera's
+// live view is GET /stream (hw/Cam.hpp).
 namespace iris::assets
 {
 struct Asset;  // generated: app_assets.hpp
@@ -53,7 +50,8 @@ bool controlGet(httpd_req_t *req);
 bool takeStop();
 
 
-// For a scope: SO_SNDTIMEO of req's socket is `seconds` (the server's own is 1 s, which cuts a body at the first stall),
+// For a scope: a send on req's session may stall for `seconds` (the server's own is 1 s, which cuts a body at the first
+// stall),
 // the old value back at the end, on every path. restore() does it early (and once): before a socket close or
 // httpd_req_async_handler_complete, so the value never lands on a closed or reused fd.
 class SendTimeout
@@ -67,7 +65,10 @@ public:
 
 private:
     int fd_;
-    timeval old_{};
-    bool set_ = false;
+    uint32_t old_ = 0;
 };
+
+// Any task: hands an async request (httpd_req_async_handler_begin) back to the server. A session whose last send stalled
+// half-way is ended first: nothing else could be sent on it.
+void asyncDone(httpd_req_t *req);
 }  // namespace iris::http

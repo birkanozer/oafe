@@ -382,23 +382,9 @@ bool catJob(void *p)
     return ok;
 }
 
-bool catalogPresent()
-{
-    struct P
-    {
-        bool there;
-    } p{false};
-    sd::job(
-        [](void *c) {
-            FILE *f = std::fopen(cfg::kSolveCatalogPath, "rb");
-            static_cast<P *>(c)->there = f != nullptr;
-            if (f)
-                std::fclose(f);
-            return true;
-        },
-        &p);
-    return p.there;
-}
+// Known from the mount scan, never a card job: the httpd task asks too, and a job waits for whatever the card does. True
+// also while the scan has not run: the solve then reports a missing file itself.
+bool catalogPresent() { return !catalog::missing(); }
 
 bool cancelCb(void *ctx)
 {
@@ -2714,17 +2700,16 @@ esp_err_t postSolve(httpd_req_t *req)
         const bool camera = j.kind != Kind::Session;
         if (camera && session::cameraTaken())
             return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
-        if (sd::formatting() || catalog::uploading())  // an upload may be swapping stars.bin (a build steps aside)
+        if (sd::formatting() || catalog::uploading())  // an upload may be swapping stars.bin
             return http::sendJson(req, "409 Conflict", "{\"ok\":false,\"error\":\"busy\"}");
         if (camera && !cam::ready())
             return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocam\"}");
         if (!sd::mounted())
             return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocard\"}");
-        // The stat waits behind session frame writes: only when no session runs (the task reports it otherwise).
-        if (!session::busy() && !catalogPresent())
+        if (!catalogPresent())
             return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"nocatalog\"}");
         // Loose totals (core/MemBudget): the catalog stars at their cap and one DMA block, and the RAW exposure's PSRAM
-        // from the live view; PSRAM unchecked while a catalog build runs (it steps aside: mem::refusal).
+        // from the live view.
         if (mem::refusal("solve", memNeedCatalog(static_cast<uint32_t>(sizeof(CatStar) * cfg::kSolveMaxCatStars))) ||
             (camera && !autoLoop && mem::refusal("solve exposure", memNeedRaw(kMemBinned))))  // the loop's RAW goes first
             return http::sendJson(req, "503 Service Unavailable", "{\"ok\":false,\"error\":\"lowmem\"}");

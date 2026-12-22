@@ -6,7 +6,6 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
-#include <lwip/sockets.h>
 #include <dirent.h>
 #include <sys/stat.h>
 
@@ -35,7 +34,9 @@
 #include "net/NetView.hpp"
 #include "net/Outbound.hpp"
 #include "net/Sntp.hpp"
+#include "net/Tls.hpp"
 #include "net/Update.hpp"
+#include "net/Ws.hpp"
 
 namespace iris::motusfw
 {
@@ -864,13 +865,15 @@ esp_err_t upload(httpd_req_t *req)
     auto refuse = [&](const char *status, const char *body) {
         httpd_resp_set_hdr(req, "Connection", "close");
         http::sendJson(req, status, body);
-        shutdown(httpd_req_to_sockfd(req), SHUT_WR);
+        tls::end(httpd_req_to_sockfd(req), false);
         return ESP_FAIL;
     };
     if (!http::requestAllowed(req, true))
         return refuse("403 Forbidden", "{\"ok\":false,\"error\":\"origin\"}");
     if (!http::controlAllowed(req, nullptr, 0))  // one controlling phone (net/Prime)
         return refuse("409 Conflict", "{\"ok\":false,\"error\":\"notprime\"}");
+    if (!gQuiet)  // a WebSocket STOP waits while the body comes in
+        return refuse("409 Conflict", "{\"ok\":false,\"error\":\"mount busy\"}");
     if (httpd_req_get_url_query_str(req, query, sizeof query) != ESP_OK ||
         httpd_query_key_value(query, "sig", sigText, sizeof sigText) != ESP_OK)
         return refuse("400 Bad Request", "{\"ok\":false,\"error\":\"nosig\"}");
@@ -892,13 +895,16 @@ esp_err_t upload(httpd_req_t *req)
         return refuse("500 Internal Server Error", "{\"ok\":false,\"error\":\"memory\"}");
     }
     const uint32_t t0 = millis();
-    size_t got = 0;
+    size_t got       = 0;
+    uint8_t timeouts = 0;
+    const ws::Upload time(cfg::kUpdateDeadlineMs);
     while (got < req->content_len)
     {
         const int r = httpd_req_recv(req, reinterpret_cast<char *>(upBuf + got), req->content_len - got);
-        if (r == HTTPD_SOCK_ERR_TIMEOUT && millis() - t0 < cfg::kUpdateDeadlineMs)
+        const bool slow = updapi::uploadTooSlow(millis() - t0, got, cfg::kUpdateDeadlineMs, cfg::kMotusMinRate);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && !slow && ++timeouts < updapi::kMaxTimeouts)
             continue;
-        if (r <= 0)
+        if (r <= 0 || slow)
         {
             heap_caps_free(upBuf);
             upBuf   = nullptr;
@@ -906,6 +912,7 @@ esp_err_t upload(httpd_req_t *req)
             return ESP_FAIL;
         }
         got += static_cast<size_t>(r);
+        timeouts = 0;
     }
     upLen = got;
     if (!start(Job::Save, false))
@@ -1048,7 +1055,7 @@ esp_err_t post(httpd_req_t *req)
     {
         httpd_resp_set_hdr(req, "Connection", "close");
         http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"origin\"}");
-        shutdown(httpd_req_to_sockfd(req), SHUT_WR);  // the reply first, then the unread body is dropped with the close
+        tls::end(httpd_req_to_sockfd(req), false);  // the reply first, then the unread body is dropped with the close
         return ESP_FAIL;
     }
     if (httpd_req_get_url_query_len(req) > 0)

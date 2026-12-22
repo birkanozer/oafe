@@ -15,7 +15,6 @@ Nets nets{};
 Mount mount{};
 nights::Site site{};
 std::atomic<bool> quiet{false};
-std::atomic<bool> moving{false};
 }  // namespace
 
 void dotted(uint32_t ip, char *out, size_t cap)
@@ -32,16 +31,6 @@ void setMountQuiet(bool q)
 bool mountQuiet()
 {
     return quiet.load();
-}
-
-void setMountMoving(bool m)
-{
-    moving.store(m);
-}
-
-bool mountMoving()
-{
-    return moving.load();
 }
 
 void publish(const View &v)

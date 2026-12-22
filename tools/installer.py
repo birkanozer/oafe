@@ -1249,7 +1249,8 @@ def wifi_help(a):
     host = c_unstring(parse_defines(IRIS_DEFAULTS.read_text(encoding="utf-8")).get("OAC_MDNS_HOST", ('"oac"', True))[0])
     pw = f"{PUBLIC_AP_PASS} (the public default: change it in the app)" if a["ap_pass"] == PUBLIC_AP_PASS else "the password you chose"
     OUT.say(f"\n  Plug the controller <-> ESP32 cable back in and power the mount. On the phone, join the WiFi\n"
-            f"  \"{a['ap_ssid']}\" (password: {pw}) and open http://{host}.local (or http://192.168.4.1).")
+            f"  \"{a['ap_ssid']}\" (password: {pw}) and open https://{host}.local (or https://192.168.4.1).",
+            "  The browser warns once: Iris makes its own certificate. Accept it for this address.")
     if a.get("lat") is not None:
         OUT.say(f"  Site: enter {a['lat']}, {a['lon'] if a['lon'] is not None else '?'} in the app (Site) if the phone"
                 " gives no GPS.")

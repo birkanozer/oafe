@@ -5,6 +5,14 @@ cycle picks a set of them. Done items move to the cycle's `CHANGELOG.md` entry a
 file. Slices and their order: `docs/architecture.md` §8.
 
 ## Incoming
+- (2026-12-22) The update check can name a version that is not published yet: GitHub's `releases.atom` lists a pushed tag
+  before its release is out. Skip an entry without release files, or check the release first.
+- (bench 2026-12-22, once) After a USB flash of beta.2 Iris was off the network until the serial port was opened. Not seen
+  again, cause unknown.
+- (2026-12-22, beta.3 review) The elevation on Status and Setup can belong to another site: it is this phone's own, and
+  another phone may have set a new site since. Store the site with it and hide it when they differ.
+- (2026-12-22, beta.3 review) `sdkconfig.defaults`: the comment on the WiFi buffers does not say that cache TX buffers go
+  from the core's 4 to 0, and `=16` for them has no effect.
 <!-- The maintainer adds anything here, in any form. Claude empties it at every triage. -->
 
 ## Milestones
@@ -233,31 +241,16 @@ file. Slices and their order: `docs/architecture.md` §8.
   except the Iris settings (NVS `oae` copied to `oac` by a custom build before the switch, user 2026-12-22).
   Trademark registers not checked. m26's image repo waits for this.
 
-### m32-https — the phone page over HTTPS with a self-signed certificate · status: planned ([design](plans/m32-https/design.md), [plan](plans/m32-https/plan.md)), after m28, approved 2026-12-22 · est. 3-5 h + bench
-- [x] t01 phone spike (2026-12-22, a PC server, iPhone, iOS browsers version 27.2): after a clicked-through certificate
-  Safari and Brave both give a secure context, `wss`, wake lock, file share, geolocation (with the phone's own permission)
-  and a cross-origin fetch; after closing and reopening Safari the warning did not come back. Android not tested.
-- [ ] t02 board spike (2026-12-22, throwaway build on v0.22.0, page, `/ws` and `:81` over TLS, used from an iPhone over a
-  relay; the user: speed acceptable, one phone is the target). Still open: live view rate, a camera session running.
-  - Hardware AES cuts the page at ~32 KB (`esp-aes` finds no DMA RAM with the camera on); software AES works.
-  - Page 1.3 s (plain 0.35 s), page transfer 239 KB/s, handshake ~0.46 s, resumed ~45 ms (needs session tickets).
-  - A client that connects and stays silent blocks every request ~3.9 s (the handshake runs in the httpd task), STOP
-    included: the handshake must leave that task.
-  - With one phone internal RAM fell to 32 bytes free and some handshakes failed: must be fixed before this can ship.
-    From a PC the 4th open connection already failed.
-  - The key is made on each device at first boot and kept in NVS; the origin check stays strict (scheme, host, port).
-- Notes: user 2026-12-21; reverses the 2026-12-07 "no HTTPS" decision and D1. Gains: the screen stays on in long jobs,
-  the location without the Pages hop, images into Photos through the share sheet (three Later items).
-  - All or nothing per page: an HTTPS page may not open `ws://` or the plain `:81` live stream, so page, socket, stream
-    and downloads move together. Stellarium (:4030) and the console stay plain.
-  - Known limits: internal RAM,
-    16 lwIP sockets all spoken for, sends that bypass httpd's TLS layer (`shutdown(fd)`, `:81`'s own server).
-  - Rulings (user, 2026-12-22): everything moves to HTTPS, port 80 only redirects; internal RAM is cut first and must
-    stay at or above 20 KB free in the worst case, or HTTPS does not ship.
-  - Settled 2026-12-22: one fixed certificate per device, handshakes in their own task, the live view on the page's port.
+### m32-https — the phone page over HTTPS with a self-signed certificate · status: code done, ships in v0.24.0-beta.3 ([design](plans/m32-https/design.md), [plan](plans/m32-https/plan.md))
+- [x] t01 phone spike, t02 to t09 code and docs, t10 bench on the board with Chrome on a PC (2026-12-22): internal RAM stays
+  above 20 KB, no STOP lost in the hostile tests.
+- [ ] a real iPhone and an Android phone: certificate warning, **Use phone location**, screen stays on, **Share**.
+- [ ] STOP latency limits (1.0 s, with hostile clients 1.5 s) on a quiet WiFi: the bench radio was too bad to judge them.
 
-### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to Iris · status: planned ([design](plans/m29-phone-catalogs/design.md), [plan](plans/m29-phone-catalogs/plan.md)), approved 2026-12-22, after m32 · est. 2-3 h + bench
+### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to Iris · status: code done, ships in v0.24.0-beta.3 ([design](plans/m29-phone-catalogs/design.md), [plan](plans/m29-phone-catalogs/plan.md))
 - [x] phone spike (2026-12-22): 149 MB, 2.0 million stars, about 1 to 2.5 min on an iPhone, files equal to the PC script's.
+- [x] on the board with Chrome on a PC (2026-12-22): star catalog built and uploaded, a reload and a cut upload in the middle.
+- [ ] the build from an iPhone, an upload with the guide loop on, a plate solve with the new catalog (clear night).
 - Notes: user 2026-12-21 (during the bench): building the catalogs on the ESP32 is too laborious. The phone page (Iris's
   web UI, not the Pages site: either way it needs internet) fetches both sources live, converts them to our
   `.bin` files in the browser and uploads only the finished files to Iris. Iris's own builders
@@ -291,7 +284,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   to about a second. (trivial)
 - [ ] **Card folder message keeps the old language:** Settings > SD card, "This folder is empty" stays in the previous
   language after a language change. (trivial)
-- [ ] (m29 spike, 2026-12-22) Unknown star colour is stored as -32767, but the reader takes only -32768 as unknown:
+- [x] (m29 spike, 2026-12-22) Unknown star colour is stored as -32767, but the reader takes only -32768 as unknown:
   `make_catalog.py` and `core/Tycho.cpp` clamp the marker, `core/Solve.cpp` then reads a colour of -32.767 mag (2 182 of
   2 008 703 stars). It reaches the sky meter's colour term. Fix: write -32768, and let the reader take both.
 - [ ] (review 2026-12-22, deferred) The sky test ends "tracking" when an LCD move takes the mount; "lcd" needs a new
@@ -434,15 +427,12 @@ file. Slices and their order: `docs/architecture.md` §8.
   pass and a fallback (needs the gate and a bench flash); dropping a clip iteration changes results (not done). (patch)
 
 ## Later
+- **Card jobs on Iris's server task** (m32 review): `GET /api/motus/backups` and `POST /api/catalog/upload` wait for the SD
+  task there, so a WebSocket STOP waits behind a long card job (a wide star query, a slow card). Move the list to
+  `net/Files`' worker and the upload's writes to a posted job.
+- **Two endless slow downloads hold both `net/Files` workers** (m32 review): only a 10 s stall ends one, so lists and other
+  downloads get `busy` meanwhile. STOP is not touched. A limit needs a rate that no honest weak phone falls under.
 
-- (bench 2026-12-21) Keep the phone screen on during long jobs (user): a locked screen drops the page's socket (it
-  ended the live view and the prime's control on the bench). The Screen Wake Lock API needs HTTPS and Iris is plain
-  HTTP (D1), so use the muted looping inline video trick (as NoSleep.js), started from a tap, only while a session,
-  dark run, alignment or live view runs. Check the battery cost on iPhone Safari.
-- (bench 2026-12-21) Image download should land in Photos, not Files (user; iOS and Android alike). On plain HTTP the
-  Web Share API (Share > Save Image) is not offered (secure context only), so a download always goes to Files /
-  Downloads. Option: open the JPEG full screen as an `<img>` with a hint "touch and hold > Save to Photos" (iOS) /
-  "Download image" (Android, Google Photos shows it under Device folders); keep the plain download for FITS.
 - (bench 2026-12-21) One place for page warnings (user): every warning except the status bar comes as an on-screen
   alert (a modal the user dismisses), so it is clear what warned and where; today notes appear in thin lines under
   the control that caused them. Needs its own design (which messages, stacking, night palette). (milestone)

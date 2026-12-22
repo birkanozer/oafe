@@ -58,12 +58,12 @@ struct CamStatus
 
 // Ready: {"ok":true,"state":"ready","sensor":"OV5640","framesize":"VGA","width":640,"height":480,"maxFramesize":"5MP",
 // "sizes":["96X96",...,"5MP"],"quality":12,"aec":true,"exposure":0,"exposureMax":984,"agc":true,"gain":0,
-// "gainMax":8,"vflip":false,"hmirror":false,"streamPort":81,"viewer":false,"fps":0,
+// "gainMax":8,"vflip":false,"hmirror":false,"viewer":false,"fps":0,
 // "ntc":{"on":false,"b":3950,"r25":10000,"rf":10000,"c":null}}
-// Else: {"ok":false,"state":"starting"|"failed"[,"error":"..."],"streamPort":81,"ntc":{...}}
+// Else: {"ok":false,"state":"starting"|"failed"[,"error":"..."],"ntc":{...}}
 // "ntc" is always there; "c" is the sensor's C (one decimal) or null (off or no reading).
 // False when it does not fit `cap` (with NUL).
-bool camStatusJson(const CamStatus &s, uint16_t streamPort, char *out, size_t cap);
+bool camStatusJson(const CamStatus &s, char *out, size_t cap);
 
 // One POST /api/cam body; has* says which keys it carried.
 struct CamSettings
@@ -114,17 +114,4 @@ struct CamLimits
 // (true/false), "exposure" (0..kCamExposureMax), "gain" (0..gainMax); "ntc":{"on":b,"b":2000..6000,"r25":1000..200000,
 // "rf":1000..200000} (integers, any subset, needs no camera); or {"init":true} alone.
 CamPostVerdict camPostVerdict(const char *body, size_t n, const CamLimits &lim, CamSettings &out);
-
-enum class StreamRequest
-{
-    Incomplete,  // no blank line yet: read more
-    Ok,          // GET /stream (query ignored) with an allowed Host
-    BadRequest,  // not a GET
-    NotFound,    // another path
-    Forbidden,   // Host names something else (anti DNS rebinding) or is unreadable
-};
-
-// The live view server's check of the request head received so far (req need not be NUL-terminated). `port`: the
-// server's port, which the Host header must carry.
-StreamRequest streamRequestVerdict(const char *req, size_t n, uint32_t staIp, uint32_t apIp, uint16_t port);
 }  // namespace iris

@@ -86,7 +86,7 @@ class Scan(unittest.TestCase):
         self.assertEqual(self.rules(b"ab\x00"), set())  # too short to be meaningful
 
     def test_allow_list(self):
-        self.assertEqual(self.rules(b"birkanozer/openastrocam\x00https://birkanozer.github.io/openastrocam/loc.html\x00"
+        self.assertEqual(self.rules(b"birkanozer/openastrocam\x00https://birkanozer.github.io/openastrocam/calc.html\x00"
                                     b"OAC-Iris\x00oac12345\x00", users={"birkanozer"}), set())
         # an allowed string inside a local path never hides the path (~/openastrocam is the installer's default folder)
         self.assertIn("posix path", self.rules(b"/home/birkanozer/openastrocam/x.c\x00", users={"birkanozer"}))

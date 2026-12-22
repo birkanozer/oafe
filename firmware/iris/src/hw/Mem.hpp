@@ -24,9 +24,8 @@ const MemPort &port();  // heap_caps_malloc/calloc by MemKind, heap_caps_free
 HeapView view();
 // blog line "heap <where>: <memText>"; also into `line` (cap >= 160) when given, ending in '\n' (for session.txt).
 void log(const char *where, char *line = nullptr, size_t cap = 0);
-// memRefusal against the heap now; a refusal is logged with `what`. While a catalog build runs, PSRAM is not checked:
-// the build steps aside for a session, stack or solve and gives its PSRAM back. `reserveToo`: the caller takes the RAW
-// DMA reserve when it finds no block of its own (reserveIfShort), so the idle reserve counts as free.
+// memRefusal against the heap now; a refusal is logged with `what`. `reserveToo`: the caller takes the RAW DMA
+// reserve when it finds no block of its own (reserveIfShort), so the idle reserve counts as free.
 const char *refusal(const char *what, const MemNeed &need, bool reserveToo = false);
 
 // The RAW DMA reserve (core/MemBudget DmaReserve) under one mutex (the camera and stack tasks use it). Never freed: an
